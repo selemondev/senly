@@ -31,6 +31,7 @@ import type {
 	SubscriptionIncompleteExpiryJobData,
 	SubscriptionPauseResumeJobData,
 	SubscriptionRenewalJobData,
+	SubscriptionThresholdCheckJobData,
 	SubscriptionTrialEndJobData,
 	SubscriptionReminderJobData,
 	TestClockAdvanceJobData,
@@ -494,6 +495,24 @@ export const scheduleSubscriptionTrialEnd = async (
 	if (onTestClock()) return null;
 	const delay = Math.max(0, trialEnd.getTime() - now().getTime());
 	return enqueueSubscriptionTrialEnd(queues, data, { delay });
+};
+
+const THRESHOLD_CHECK_DEBOUNCE_MS = 2_000;
+
+export const enqueueSubscriptionThresholdCheck = async (
+	queues: InternalQueues,
+	data: SubscriptionThresholdCheckJobData,
+	onTestClockRow: boolean,
+) => {
+	const jobData: SubscriptionJobData = { type: "threshold_check", data };
+	return queues.subscription.add("subscription:threshold_check", jobData, {
+		jobId: `sub-threshold-${data.subscription_id}-${randomUUID()}`,
+		deduplication: {
+			id: `sub-threshold-${data.subscription_id}`,
+			keepLastIfActive: true,
+		},
+		delay: onTestClockRow ? 0 : THRESHOLD_CHECK_DEBOUNCE_MS,
+	});
 };
 
 export const scheduleDunningAttemptAt = async (

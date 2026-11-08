@@ -291,6 +291,7 @@ export const createSubscriptionItem = (rateLimiter: RateLimiters) =>
 										[
 											"VALIDATION_ERROR",
 											"INVALID_JSON",
+											"BILLING_THRESHOLDS_NOT_SUPPORTED",
 											"IDEMPOTENCY_KEY_REQUIRED",
 											"IDEMPOTENCY_KEY_TOO_LONG",
 											"INVOICE_TOTAL_NEGATIVE",
@@ -726,6 +727,7 @@ export const updateSubscriptionItem = (rateLimiter: RateLimiters) =>
 										[
 											"VALIDATION_ERROR",
 											"INVALID_JSON",
+											"BILLING_THRESHOLDS_NOT_SUPPORTED",
 											"INVOICE_TOTAL_NEGATIVE",
 											"PAYMENT_AMOUNT_EXCEEDS_LIMIT",
 											"PRICE_BILLING_INTERVAL_MISMATCH",

@@ -481,7 +481,7 @@ const getWorkerApiEventMeta = (
 const getWorkerAuditMetadata = (requestId?: string | null) =>
 	requestId ? { metadata: { request_id: requestId } } : {};
 
-const runWorkerResourceTransitionEffects = async (options: {
+export const runWorkerResourceTransitionEffects = async (options: {
 	context: PaymentContext;
 	internalAdapter: InternalAdapter;
 	change: {

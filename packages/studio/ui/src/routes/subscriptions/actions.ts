@@ -5,7 +5,8 @@ export type SubscriptionAction =
 	| "cancel_now"
 	| "keep"
 	| "pause"
-	| "resume";
+	| "resume"
+	| "threshold";
 
 export type SubscriptionActionOffer = {
 	action: SubscriptionAction;
@@ -24,14 +25,17 @@ export const subscriptionActionsFor = (
 	switch (status) {
 		case "ACTIVE":
 			return cancelAtPeriodEnd
-				? [offer("keep"), offer("pause")]
-				: [offer("cancel"), offer("pause")];
+				? [offer("keep"), offer("pause"), offer("threshold")]
+				: [offer("cancel"), offer("pause"), offer("threshold")];
 		case "TRIALING":
-			return cancelAtPeriodEnd ? [offer("keep")] : [offer("cancel")];
+			return cancelAtPeriodEnd
+				? [offer("keep"), offer("threshold")]
+				: [offer("cancel"), offer("threshold")];
 		case "PAUSED":
-			return [offer("resume"), offer("cancel_now")];
+			return [offer("resume"), offer("threshold"), offer("cancel_now")];
 		case "PAST_DUE":
 		case "UNPAID":
+			return [offer("threshold"), offer("cancel_now")];
 		case "INCOMPLETE":
 			return [offer("cancel_now")];
 		case "CANCELED":

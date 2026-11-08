@@ -187,6 +187,10 @@ export interface SubscriptionReminderJobData {
 	period_end: string;
 }
 
+export interface SubscriptionThresholdCheckJobData {
+	subscription_id: string;
+}
+
 export interface TestClockAdvanceJobData {
 	test_clock_id: string;
 }
@@ -206,6 +210,7 @@ export type SubscriptionJobData =
 	| { type: "resume"; data: SubscriptionPauseResumeJobData }
 	| { type: "incomplete_expiry"; data: SubscriptionIncompleteExpiryJobData }
 	| { type: "reminder"; data: SubscriptionReminderJobData }
+	| { type: "threshold_check"; data: SubscriptionThresholdCheckJobData }
 	| { type: "renewal_check" }
 	| { type: "trial_end_check" }
 	| { type: "resume_check" }

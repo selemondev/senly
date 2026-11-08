@@ -2662,6 +2662,7 @@ export const invoiceFullSchema = invoiceSummarySchema.extend({
 	voidedAt: z.string().nullable(),
 	markedUncollectibleAt: z.string().nullable(),
 	externalReferences: z.array(invoiceExternalReferenceSchema),
+	billingReason: z.enum(["THRESHOLD"]).nullable(),
 });
 export type InvoiceFull = z.infer<typeof invoiceFullSchema>;
 
@@ -2816,6 +2817,7 @@ export const subscriptionFullSchema = subscriptionSummarySchema.extend({
 	billingTimeZone: z.string(),
 	billingCycleAnchor: z.string().nullable(),
 	daysUntilDue: z.number().int().nullable(),
+	billingThresholdAmountGte: z.number().int().positive().nullable(),
 });
 export type SubscriptionFull = z.infer<typeof subscriptionFullSchema>;
 
@@ -2969,6 +2971,13 @@ export const subscriptionPauseInputSchema = z.object({
 });
 export type SubscriptionPauseInput = z.infer<
 	typeof subscriptionPauseInputSchema
+>;
+
+export const subscriptionBillingThresholdInputSchema = z.object({
+	amountGte: z.number().int().positive().nullable(),
+});
+export type SubscriptionBillingThresholdInput = z.infer<
+	typeof subscriptionBillingThresholdInputSchema
 >;
 
 export const subscriptionResumeInputSchema = z.object({
@@ -3677,6 +3686,7 @@ export const domainOpSchema = z.enum([
 	"subscriptions.pause",
 	"subscriptions.resume",
 	"subscriptions.cancel_change",
+	"subscriptions.billing_threshold",
 	"checkout_sessions.list",
 	"checkout_sessions.get",
 	"checkout_sessions.create",

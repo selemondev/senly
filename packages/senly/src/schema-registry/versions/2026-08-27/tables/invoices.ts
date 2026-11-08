@@ -80,6 +80,9 @@ export const invoiceSchema = defineTable(
 			.defaultNow()
 			.notNull()
 			.runtimeOnUpdateNow(),
+		billingReason: column.enum("billing_reason", ["THRESHOLD"] as const, {
+			enumName: "invoice_billing_reason",
+		}),
 	},
 	(table) => ({
 		invoicesCustomerStatusIdxIndex: index("invoices_customer_status_idx").on(
