@@ -36,6 +36,7 @@ import { getCurrentUnixTimestamp } from "@/core/utils/time";
 import type { ResolvedDunningConfig, RetryClass } from "./retry-policy";
 import {
 	classifyRetryCode,
+	dunningEndAt,
 	dunningEpisodeEnd,
 	dunningReminderLeadMs,
 	maxDunningAttempts,
@@ -293,30 +294,42 @@ export const recordInvoicePaymentFailure = async (
 		const plan = planNextRetry({ ...retry, code: options.error.code });
 		retryClass = plan.retryClass;
 		episodeEnd = plan.episodeEnd;
-		if (plan.retryClass === "provider" && invoice.attempt_count > 0) {
+		if (plan.retryClass === "stop") {
+			await internalAdapter.stopOpenInvoiceAutoAdvance(invoiceId);
+		}
+		const scheduled =
+			plan.retryClass === "stop"
+				? planNextRetry({ ...retry, code: null }).nextAttemptAt
+				: plan.nextAttemptAt;
+		if (scheduled === null) {
+			invoice = await internalAdapter.updateInvoicePaymentAttempt(invoiceId, {
+				attempt_count: Math.max(
+					invoice.attempt_count,
+					maxDunningAttempts(config),
+				),
+				next_payment_attempt: toUnixSeconds(
+					dunningEndAt(plan.episodeEnd, failedAt),
+				),
+			});
+		} else if (plan.retryClass === "provider" && invoice.attempt_count > 0) {
 			invoice =
 				(await internalAdapter.refundInvoiceDunningAttempt(
 					invoiceId,
 					invoice.attempt_count,
-					plan.nextAttemptAt,
+					scheduled,
 				)) ??
 				(await internalAdapter.findInvoiceById(invoiceId)) ??
 				invoice;
 		} else {
-			if (plan.retryClass === "stop") {
-				await internalAdapter.stopOpenInvoiceAutoAdvance(invoiceId);
-			}
-			const next =
-				plan.retryClass === "stop"
-					? planNextRetry({ ...retry, code: null }).nextAttemptAt
-					: plan.nextAttemptAt;
 			invoice = await internalAdapter.updateInvoicePaymentAttempt(invoiceId, {
 				attempt_count: invoice.attempt_count,
-				next_payment_attempt: next ? toUnixSeconds(next) : null,
+				next_payment_attempt: toUnixSeconds(scheduled),
 			});
 		}
 		nextAttemptAt =
-			plan.retryClass !== "stop" && invoice.next_payment_attempt !== null
+			plan.retryClass !== "stop" &&
+			scheduled !== null &&
+			invoice.next_payment_attempt !== null
 				? new Date(invoice.next_payment_attempt * 1000)
 				: null;
 		await settleCloseRetryReminder(internalAdapter, invoice, config);
@@ -413,9 +426,10 @@ export const recordInvoiceAutoChargeRefusal = async (
 			episodeEnd = lastAttempt.episodeEnd;
 			invoice = await internalAdapter.updateInvoicePaymentAttempt(physicalId, {
 				attempt_count: maxAttempts,
-				next_payment_attempt: lastAttempt.nextAttemptAt
-					? toUnixSeconds(lastAttempt.nextAttemptAt)
-					: null,
+				next_payment_attempt: toUnixSeconds(
+					lastAttempt.nextAttemptAt ??
+						dunningEndAt(lastAttempt.episodeEnd, failedAt),
+				),
 			});
 		}
 	}
@@ -535,7 +549,7 @@ export const runInvoicePaymentFailureEffects = async (
 			amount_due: failure.invoice.amount_due,
 			payment_link: await invoicePaymentLink(context, failure.invoice.id),
 			attempt:
-				failure.retryClass === "provider"
+				failure.retryClass === "provider" && failure.nextAttemptAt !== null
 					? failure.invoice.attempt_count + 1
 					: failure.invoice.attempt_count,
 			max_attempts: maxDunningAttempts(context.dunning),
