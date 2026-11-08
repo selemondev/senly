@@ -189,6 +189,7 @@ import type {
 	WebhookEndpointResponse,
 	WebhookEndpointUpdateRequest,
 } from "@/core/schemas";
+import type { ReminderLeadDays } from "@/core/subscriptions/reminders";
 import type { ResolvedDunningConfig } from "@/core/subscriptions/retry-policy";
 import type { Tracing } from "@/core/tracing";
 import type { Metadata } from "@/core/utils/metadata";
@@ -258,6 +259,13 @@ export type TestClockResponse = {
 export type TestClockDueEvent =
 	| { type: "meter_credit_expiry"; at: Date; credit_id: string }
 	| { type: "renewal"; at: Date; subscription_id: string; period_end: string }
+	| {
+			type: "reminder";
+			at: Date;
+			subscription_id: string;
+			kind: "trial" | "renewal";
+			period_end: string;
+	  }
 	| { type: "trial_end"; at: Date; subscription_id: string }
 	| { type: "resume"; at: Date; subscription_id: string }
 	| { type: "incomplete_expiry"; at: Date; subscription_id: string }
@@ -1654,6 +1662,8 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		before: Date,
 		page?: SweepPage,
 	): Promise<{ id: string; current_period_end: number }[]>;
+	/** Licensed amount, after discount and tax, of the next period invoice; metered usage is not included. */
+	estimateSubscriptionRenewalAmount(subscription_id: string): Promise<number>;
 	findSubscriptionsWithExpiringTrials(
 		before: Date,
 		page?: SweepPage,
@@ -2306,6 +2316,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 			at: Date;
 		}>,
 		dunning?: ResolvedDunningConfig,
+		leads?: ReminderLeadDays,
 	): Promise<TestClockDueEvent | null>;
 }
 export type InfoContext = {

@@ -117,6 +117,16 @@ export type SenlyOptions = {
 	/** Default IANA time zone for billing periods; `Africa/Nairobi` when unset. */
 	billingTimeZone?: string | undefined;
 
+	/** Lead times for trial-ending and renewal reminders. */
+	subscriptions?:
+		| {
+				/** Days before a trial ends to send `subscription.trial_will_end` and the trial-ending email; defaults to 3. */
+				trialWillEndDays?: number;
+				/** Days before an automatic renewal to send `invoice.upcoming` and its email; `false` turns it off; defaults to 3. */
+				upcomingRenewalDays?: number | false;
+		  }
+		| undefined;
+
 	/** M-PESA retry schedule, prompt hours and emails for failed subscription payments. */
 	dunning?:
 		| {

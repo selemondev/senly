@@ -27,6 +27,7 @@ import {
 	ProviderCallbackOutcome,
 	RefundStatus,
 	SubscriptionStatus,
+	TrialMissingPaymentMethod,
 	toKenyanPhoneNumber,
 	TransactionStatus,
 } from "@senly/shared";
@@ -5087,6 +5088,7 @@ const endScheduledCancellation = async (options: {
 	subscriptionId: string;
 	subscription: SubscriptionResponse;
 	scope: string;
+	stillDue?: () => Promise<boolean>;
 }) => {
 	const { context, job, internalAdapter, subscriptionId, subscription } =
 		options;
@@ -5104,6 +5106,9 @@ const endScheduledCancellation = async (options: {
 					job,
 					subscription,
 				);
+				if (options.stillDue && !(await options.stillDue())) {
+					throw new LostSubscriptionUpdate();
+				}
 				const canceled = await internalAdapter.cancelSubscription(
 					subscriptionId,
 					{
@@ -5453,6 +5458,46 @@ const endSubscriptionTrial = async (
 	>;
 
 	if (subscription.status !== "TRIALING") return;
+	if (
+		subscription.trial_end !== null &&
+		subscription.trial_end * 1000 > now().getTime()
+	) {
+		return;
+	}
+
+	const cancelsWithoutPaymentMethod = async (current: SubscriptionResponse) =>
+		current.status === SubscriptionStatus.TRIALING &&
+		current.trial_end !== null &&
+		current.trial_end * 1000 <= now().getTime() &&
+		current.trial_settings.end_behavior.missing_payment_method ===
+			TrialMissingPaymentMethod.CANCEL &&
+		current.collection_method === "CHARGE_AUTOMATICALLY" &&
+		!current.payment_method_id &&
+		!(await requireCustomer(internalAdapter, current.customer_id))
+			.default_payment_method;
+
+	if (
+		!subscription.cancel_at_period_end &&
+		(await cancelsWithoutPaymentMethod(subscription))
+	) {
+		await endScheduledCancellation({
+			context,
+			job,
+			internalAdapter,
+			adapter,
+			apiVersion,
+			subscriptionId: data.subscription_id,
+			subscription,
+			scope: "subscription.canceled.trial_missing_payment_method",
+			stillDue: async () => {
+				const locked = await internalAdapter.findSubscriptionById(
+					data.subscription_id,
+				);
+				return locked !== null && (await cancelsWithoutPaymentMethod(locked));
+			},
+		});
+		return;
+	}
 
 	if (subscription.cancel_at_period_end) {
 		await endScheduledCancellation({
@@ -5481,6 +5526,7 @@ const endSubscriptionTrial = async (
 				{
 					expectedStatuses: [SubscriptionStatus.TRIALING],
 					newStatus: SubscriptionStatus.ACTIVE,
+					expectedPeriodEnd: subscription.current_period_end,
 				},
 			);
 			if (!period) return null;
@@ -5590,21 +5636,6 @@ const endSubscriptionTrial = async (
 			new Date(trialPeriodEnd * 1000),
 		);
 	}
-
-	const customer = await requireCustomer(
-		internalAdapter,
-		subscription.customer_id,
-	);
-
-	await enqueueEmail(queues, {
-		type: "subscription.trial_ending",
-		to: customer.email,
-		customer_id: subscription.customer_id,
-		data: {
-			subscription_id: data.subscription_id,
-			invoice_id: invoice.id,
-		},
-	});
 };
 
 export const handleSubscriptionDunning = async (

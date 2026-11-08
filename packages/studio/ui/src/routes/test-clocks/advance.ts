@@ -72,6 +72,7 @@ export const parseAdvanceTo = (
 
 type DueEventType =
 	| "renewal"
+	| "reminder"
 	| "trial_end"
 	| "resume"
 	| "incomplete_expiry"
@@ -101,6 +102,11 @@ const DUE_EVENTS: Record<
 > = {
 	renewal: {
 		label: "Subscription renewal",
+		record: "Subscription",
+		objectType: "subscription",
+	},
+	reminder: {
+		label: "Trial-ending or renewal reminder",
 		record: "Subscription",
 		objectType: "subscription",
 	},
