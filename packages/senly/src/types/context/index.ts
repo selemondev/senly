@@ -43,6 +43,7 @@ import type {
 	CustomerBalanceWriter,
 	InvoiceFinalizationBalance,
 } from "@/core/customer-balance";
+import type { CustomerPortalSessionMethods } from "@/core/db/adapters/internal/customer-portal-sessions";
 import type { AsyncLocalStorage } from "@/core/hooks";
 import type { PartialPaymentsSetting } from "@/core/invoices/partial-payments";
 import type { MeterRollupRebuild } from "@/core/metering/rollups";
@@ -455,7 +456,9 @@ export interface CheckoutSessionLineAmount {
 	tax_amount: number;
 }
 
-export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
+export interface InternalAdapter<
+	_Options extends SenlyOptions = SenlyOptions,
+> extends CustomerPortalSessionMethods {
 	createAgentIdentity(
 		identity: AgentIdentityCreateRequest,
 	): Promise<AgentIdentityRecord>;

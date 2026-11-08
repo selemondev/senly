@@ -131,6 +131,48 @@ import "@senly/svelte/styles.css";
 
 <include meta='tab="svelte" title="src/lib/CustomerPortal.svelte"'>../../snippets/ui/svelte/CustomerPortal.svelte</include>
 
+### Portal sessions
+
+`POST /customer_portal/sessions` returns a signed token and a portal page URL for one customer. The token lasts one hour by default, from 5 minutes to 24 hours with `expires_in`.
+
+```bash title="Terminal"
+curl -X POST http://localhost:3000/api/billing/customer_portal/sessions \
+  -H "content-type: application/json" \
+  -d '{ "customer_id": "cus_01923f3a-7c2e-7000-8000-000000000001", "portal": { "base_url": "https://shop.example.co.ke" } }'
+```
+
+```json title="Response"
+{
+	"id": "cps_01923f3a-7c2e-7000-8000-0000000000c1",
+	"object": "customer_portal_session",
+	"customer_id": "cus_01923f3a-7c2e-7000-8000-000000000001",
+	"expires_at": 1762617600,
+	"revoked_at": null,
+	"created_at": 1762614000,
+	"token": "cps_01923f3a-7c2e-7000-8000-0000000000c1.cus_01923f3a-7c2e-7000-8000-000000000001.1762617600.Qm9n…",
+	"url": "https://shop.example.co.ke/portal/cps_01923f3a-7c2e-7000-8000-0000000000c1.cus_…"
+}
+```
+
+The routes under `/customer_portal/:token` serve the portal page:
+
+| Route                               | Result                                                                                    |
+| ----------------------------------- | ----------------------------------------------------------------------------------------- |
+| `GET /`                             | Customer, default M-PESA number, open invoice count, amount due and credit balance        |
+| `GET /invoices`                     | Finalized invoices with `balance_applied`, `amount_due` and a `pay_url` when money is due |
+| `POST /invoices/:id/pay`            | STK push for the amount due, under the same prompt limits as the pay link                 |
+| `GET /subscriptions`                | Subscriptions with product, price and cancellation state                                  |
+| `POST /subscriptions/:id/cancel`    | Cancellation at the end of the current period                                             |
+| `POST /subscriptions/:id/resume`    | Renewal again after a scheduled cancellation                                              |
+| `GET /payment_methods`              | Saved M-PESA numbers, masked, with the default marked                                     |
+| `POST /payment_methods`             | New M-PESA number as the default                                                          |
+| `POST /payment_methods/:id/default` | Saved M-PESA number as the default                                                        |
+| `GET /usage`                        | Measured, credited and billable usage per meter for the current period                    |
+
+A new default M-PESA number also becomes the payment method of every subscription charged automatically. `GET /customer_portal/sessions/:id` returns a session without its token, and `POST /customer_portal/sessions/:id/revoke` ends it early. An expired or revoked token answers `401 CUSTOMER_PORTAL_SESSION_EXPIRED`. Every change through a token writes an audit log entry with the session id as the actor.
+
+<include meta='title="src/billing-page.tsx"'>../../snippets/ui/react/customer-portal-api.tsx</include>
+
 ## Components
 
 All three packages export the same 17 components under the same names.

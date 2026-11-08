@@ -94,6 +94,21 @@ import {
 	retrieveCustomerBalanceTransaction,
 } from "./routes/customer-balance-transactions";
 import {
+	cancelCustomerPortalSubscription,
+	createCustomerPortalPaymentMethod,
+	createCustomerPortalSession,
+	listCustomerPortalInvoices,
+	listCustomerPortalPaymentMethods,
+	listCustomerPortalSubscriptions,
+	listCustomerPortalUsage,
+	payCustomerPortalInvoice,
+	resumeCustomerPortalSubscription,
+	retrieveCustomerPortal,
+	retrieveCustomerPortalSession,
+	revokeCustomerPortalSession,
+	setCustomerPortalDefaultPaymentMethod,
+} from "./routes/customer-portal";
+import {
 	createCustomer,
 	deleteCustomer,
 	listCustomers,
@@ -494,6 +509,29 @@ export const createEndpointTree = (rateLimiters: RateLimiters) => {
 		benefitsPortal: {
 			retrieve: retrieveBenefitPortal(rateLimiters),
 			fileDownload: retrieveBenefitPortalFileDownload(rateLimiters),
+		},
+		customerPortal: {
+			sessions: {
+				create: createCustomerPortalSession(rateLimiters),
+				retrieve: retrieveCustomerPortalSession(rateLimiters),
+				revoke: revokeCustomerPortalSession(rateLimiters),
+			},
+			retrieve: retrieveCustomerPortal(rateLimiters),
+			invoices: {
+				list: listCustomerPortalInvoices(rateLimiters),
+				pay: payCustomerPortalInvoice(rateLimiters),
+			},
+			subscriptions: {
+				list: listCustomerPortalSubscriptions(rateLimiters),
+				cancel: cancelCustomerPortalSubscription(rateLimiters),
+				resume: resumeCustomerPortalSubscription(rateLimiters),
+			},
+			paymentMethods: {
+				list: listCustomerPortalPaymentMethods(rateLimiters),
+				create: createCustomerPortalPaymentMethod(rateLimiters),
+				setDefault: setCustomerPortalDefaultPaymentMethod(rateLimiters),
+			},
+			usage: listCustomerPortalUsage(rateLimiters),
 		},
 		licenseKeys: {
 			validate: validateLicenseKey(rateLimiters),
