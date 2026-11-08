@@ -1,0 +1,84 @@
+---
+title: Checkout
+description: Checkout sessions for one-time purchases, guest buyers and discounts.
+---
+
+A checkout session charges a buyer for one or more prices over M-PESA and holds the link to the checkout page.
+
+## Session creation
+
+`POST /checkout/sessions` creates an `OPEN` session. The response holds the session, its `public_token` and its checkout link in `url`.
+
+```bash title="Terminal"
+curl -X POST http://localhost:3000/api/billing/checkout/sessions \
+  -H "content-type: application/json" \
+  -d '{
+    "mode": "PAYMENT",
+    "customer_id": "cus_01923f3a-7c2e-7000-8000-000000000010",
+    "line_items": [
+      { "price_id": "price_01923f3a-7c2e-7000-8000-000000000020", "quantity": 2 }
+    ],
+    "success_url": "/checkout/success",
+    "cancel_url": "/checkout/cancel",
+    "checkout": { "base_url": "https://duka.example.co.ke" }
+  }'
+```
+
+| Body field              | Value                                                                                            |
+| ----------------------- | ------------------------------------------------------------------------------------------------ |
+| `mode`                  | `PAYMENT` for one-time prices, `SUBSCRIPTION` for recurring prices. Required.                    |
+| `line_items`            | Prices and quantities, each `{ price_id, quantity }`. Required.                                  |
+| `success_url`           | The app path the buyer returns to after payment. Required.                                       |
+| `cancel_url`            | The app path the buyer returns to after canceling. Required.                                     |
+| `customer_id`           | The paying customer, prefixed `cus_`.                                                            |
+| `customer_email`        | The buyer's email for a guest checkout, in place of `customer_id`.                               |
+| `customer_name`         | The buyer's name for a guest checkout.                                                           |
+| `checkout`              | `{ base_url, path }`. The link is `base_url`, then `path` (default `/checkout`), then the token. |
+| `trial_period_days`     | Trial days for a `SUBSCRIPTION` session, from `1` to `730`.                                      |
+| `allow_promotion_codes` | `true` lets the buyer enter a [promotion code](/docs/promotion-codes). Default `false`.          |
+| `discounts`             | One preset discount, `[{ "discount_id": "di_…" }]`.                                              |
+| `metadata`              | Key-value pairs stored on the session.                                                           |
+
+- The checkout page reads the session with `GET /checkout/sessions/public/{token}` and charges it with `POST /checkout/sessions/public/{token}/pay`.
+- A recurring price in a `PAYMENT` session, or a one-time price in a `SUBSCRIPTION` session, returns `400 PRICE_TYPE_MISMATCH`.
+- A session created from a [payment link](/docs/payment-links) carries the link's id in `payment_link_id`.
+
+## Guest checkout
+
+A session created with `customer_email` in place of `customer_id` sells to a buyer with no customer record.
+
+```bash title="Terminal"
+curl -X POST http://localhost:3000/api/billing/checkout/sessions \
+  -H "content-type: application/json" \
+  -d '{
+    "mode": "PAYMENT",
+    "customer_email": "amina.wanjiru@example.co.ke",
+    "customer_name": "Amina Wanjiru",
+    "line_items": [
+      { "price_id": "price_01923f3a-7c2e-7000-8000-000000000020", "quantity": 1 }
+    ],
+    "success_url": "/checkout/success",
+    "cancel_url": "/checkout/cancel",
+    "checkout": { "base_url": "https://duka.example.co.ke" }
+  }'
+```
+
+- The session reuses the customer with that email, or creates one with `customer_name`.
+- The session's `customer_id` names that customer from the start.
+- A body with both or neither of `customer_id` and `customer_email` returns `400 VALIDATION_ERROR`.
+- `payment_method_id` without `customer_id` returns `400 CHECKOUT_SESSION_CUSTOMER_REQUIRED`.
+
+## Discounts at checkout
+
+- `discounts: [{ "discount_id": "di_…" }]` applies one discount from the start.
+- `allow_promotion_codes: true` lets the buyer enter a code on the checkout page; [Promotion codes](/docs/promotion-codes) lists the rules.
+- The public session shows the reduction in `amount_discount` and the applied code in `discount`.
+
+## Checkout events
+
+| Event                        | Sent when                                      | `data`             |
+| ---------------------------- | ---------------------------------------------- | ------------------ |
+| `checkout_session.created`   | A session is created.                          | `checkout_session` |
+| `checkout_session.updated`   | A promotion code is applied to the session.    | `checkout_session` |
+| `checkout_session.completed` | The session's payment succeeds.                | `checkout_session` |
+| `customer.created`           | A guest checkout creates the buyer's customer. | `customer`         |
