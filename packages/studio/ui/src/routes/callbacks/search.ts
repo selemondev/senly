@@ -67,6 +67,7 @@ export const CALLBACK_OUTCOME_LABELS: Record<ProviderCallbackOutcome, string> =
 		refused: "Refused",
 		dropped: "Dropped",
 		failed: "Failed",
+		interim_result: "Interim result",
 	};
 
 export const CALLBACK_OUTCOME_TONES: Record<
@@ -80,4 +81,5 @@ export const CALLBACK_OUTCOME_TONES: Record<
 	refused: "negative",
 	dropped: "warning",
 	failed: "negative",
+	interim_result: "neutral",
 };
