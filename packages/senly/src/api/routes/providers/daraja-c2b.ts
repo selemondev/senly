@@ -342,6 +342,14 @@ const confirmMatchedDarajaC2BPaymentOnce = async (
 	result: C2BProcessResult,
 	paymentPhoneNumber: string,
 ): Promise<C2BConfirmationAtomicResult | null> => {
+	if (
+		await isC2BConflictRecorded(
+			ctx.context.options.redis,
+			result.callback.transaction_id,
+		)
+	) {
+		return null;
+	}
 	const change = await atomicStateChange(
 		ctx.context.adapter,
 		ctx.context.internalAdapter,
@@ -373,13 +381,7 @@ const confirmMatchedDarajaC2BPaymentOnce = async (
 						PaymentProviders.DARAJA,
 						result.callback.transaction_id,
 					);
-				if (
-					isConflictingC2BReceipt(existingReceipt) ||
-					(await isC2BConflictRecorded(
-						ctx.context.options.redis,
-						result.callback.transaction_id,
-					))
-				) {
+				if (isConflictingC2BReceipt(existingReceipt)) {
 					return null;
 				}
 				const recordedPaymentIntent = existingReceipt?.payment_intent_id
