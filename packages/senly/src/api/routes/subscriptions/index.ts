@@ -1933,7 +1933,8 @@ export const cancelSubscription = (rateLimiter: RateLimiters) =>
 							throw new ApiError(
 								`Subscription '${id}' is '${existing.status}' and can only be canceled immediately`,
 								"INVALID_STATUS_TRANSITION",
-								400,
+								409,
+								{ status: existing.status },
 							);
 						}
 
