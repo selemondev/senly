@@ -53,6 +53,8 @@ The `invoice.payment_retry_upcoming` event fires at the reminder time whether or
 
 An invoice sent for manual payment gets reminders before, at and after the due date at `invoiceReminders.offsetsDays`, `[-3, 0, 3]` by default. Each reminder lands inside the prompt hours. The invoice turns `UNCOLLECTIBLE` after `invoiceReminders.uncollectibleAfterDays`, 7 by default, and never sooner than one hour after its last reminder.
 
+A `SEND_INVOICE` subscription's first invoice is finalized and emailed with its payment link when the subscription starts. A proration invoice from `proration_behavior: "ALWAYS_INVOICE"` is finalized the moment the change is made, and the `invoice.finalized` event fires for both.
+
 ## Configuration
 
 The dunning block is a top-level option of `createSenly`:
