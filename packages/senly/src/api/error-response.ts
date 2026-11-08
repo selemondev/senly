@@ -219,6 +219,68 @@ export const createPersistenceApiError = (cause: unknown): ApiError | null => {
 	return null;
 };
 
+const UNAVAILABLE_DRIVER_CODES: Partial<Record<string, true>> = {
+	"08000": true,
+	"08001": true,
+	"08003": true,
+	"08004": true,
+	"08006": true,
+	"57P01": true,
+	"57P02": true,
+	"57P03": true,
+	"53300": true,
+	ECONNREFUSED: true,
+	ECONNRESET: true,
+	ETIMEDOUT: true,
+	EPIPE: true,
+	ENOTFOUND: true,
+	EAI_AGAIN: true,
+	PROTOCOL_CONNECTION_LOST: true,
+	ER_CON_COUNT_ERROR: true,
+};
+
+export const createUnavailableApiError = (cause: unknown): ApiError | null => {
+	const { originalError } = getEndpointErrorDetails(cause);
+	if (originalError instanceof ApiError || originalError instanceof APIError) {
+		return null;
+	}
+	const seen = new Set<unknown>();
+	let current = originalError;
+	while (current && typeof current === "object" && !seen.has(current)) {
+		seen.add(current);
+		// SAFETY: pg, PGlite, mysql2, pg-pool, ioredis and Node socket errors are objects whose code, name, message and cause fields are all optional.
+		const record = current as {
+			code?: unknown;
+			name?: unknown;
+			message?: unknown;
+			cause?: unknown;
+		};
+		if (
+			UNAVAILABLE_DRIVER_CODES[String(record.code ?? "")] ||
+			record.name === "MaxRetriesPerRequestError" ||
+			record.message === "timeout exceeded when trying to connect" ||
+			record.message === "Connection is closed."
+		) {
+			return Object.defineProperty(
+				new ApiError(
+					"The database or Redis is unreachable. Send the request again in 30 seconds.",
+					"DATABASE_UNAVAILABLE",
+					503,
+				),
+				"cause",
+				{
+					value: current,
+					enumerable: false,
+					writable: true,
+					configurable: true,
+				},
+			);
+		}
+		current = record.cause;
+	}
+	return null;
+};
+
 export const logPersistenceRefusal = (
 	logger: PaymentContext["logger"],
 	request: Request,
@@ -414,6 +476,13 @@ export const errorResponse = (
 					timestamp: realClock.now().getTime(),
 				},
 			},
+		};
+	}
+	const unavailable = createUnavailableApiError(thrown);
+	if (unavailable) {
+		return {
+			...apiErrorResponse(unavailable, requestId),
+			unexpected: error instanceof Error ? error : new Error(String(error)),
 		};
 	}
 	return {
