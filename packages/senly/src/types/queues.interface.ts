@@ -39,7 +39,6 @@ export interface PaymentCallbackJobData {
 	transaction_date?: string;
 	result_code: number;
 	result_description: string;
-	raw_callback: Record<string, unknown>;
 	verify_with_provider?: boolean;
 	verification_attempt?: number;
 	provider_callback_id?: string;
@@ -71,7 +70,6 @@ export interface RefundResultJobData {
 	result_code: number | string;
 	result_description: string;
 	provider_transaction_id?: string;
-	raw_callback: Record<string, unknown>;
 	provider_callback_id?: string;
 }
 
