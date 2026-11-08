@@ -166,6 +166,7 @@ type DocumentedEndpoint = {
 	path: string;
 	methods: string[];
 	operationId: string | null;
+	serverOnly: boolean;
 	openapi: JsonRecord;
 	body: unknown;
 	bodySchemaName: string | null;
@@ -225,7 +226,7 @@ const readEndpoint = (
 	}
 
 	const metadata = isRecord(options.metadata) ? options.metadata : {};
-	if (metadata.SERVER_ONLY === true || metadata.hideFromReference === true) {
+	if (metadata.hideFromReference === true) {
 		return null;
 	}
 
@@ -246,6 +247,7 @@ const readEndpoint = (
 		path,
 		methods,
 		operationId: topLevelOperationId ?? metadataOperationId,
+		serverOnly: metadata.SERVER_ONLY === true,
 		openapi,
 		body: options.body,
 		bodySchemaName:
@@ -846,6 +848,9 @@ export const buildOpenApiDocument = async <Options extends SenlyOptions>(
 			operationIds[operationId] = endpoint.key;
 
 			const operation: JsonRecord = { operationId, tags };
+			if (endpoint.serverOnly) {
+				operation["x-senly-server-only"] = true;
+			}
 
 			if (typeof endpoint.openapi.summary === "string") {
 				operation.summary = endpoint.openapi.summary;
