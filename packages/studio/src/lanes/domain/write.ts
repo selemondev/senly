@@ -2034,7 +2034,7 @@ export const cancelSubscription = async (
 	requireSubscriptionId(subscriptionId);
 	const parsed = subscriptionCancelInputSchema.safeParse(input);
 	if (!parsed.success) throw invalidInput(parsed.error);
-	const { atPeriodEnd, prorate } = parsed.data;
+	const { atPeriodEnd, prorate, refund } = parsed.data;
 
 	const answer = await subscriptionCall(() =>
 		api.subscriptions.cancel({
@@ -2042,14 +2042,32 @@ export const cancelSubscription = async (
 			body: {
 				cancel_at_period_end: atPeriodEnd,
 				prorate: atPeriodEnd ? false : prorate,
+				refund: !atPeriodEnd && prorate && refund === true,
 			},
 		}),
 	);
+	const refunded = (
+		answer as {
+			proration_refund?: {
+				amount: number;
+				currency: string;
+				refunds: Array<{ id: string }>;
+			} | null;
+		}
+	).proration_refund;
 	return {
 		subscription: await summaryAfterWrite(summaryOf, subscriptionId, answer),
 		credit: creditFrom(
 			answer as { proration_credit?: SdkProrationCredit | null },
 		),
+		refund:
+			refunded === undefined || refunded === null
+				? null
+				: {
+						amount: refunded.amount,
+						currency: refunded.currency,
+						refundIds: refunded.refunds.map((entry) => entry.id),
+					},
 	};
 };
 

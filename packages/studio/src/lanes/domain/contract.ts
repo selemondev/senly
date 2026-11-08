@@ -2924,6 +2924,7 @@ export const decodeSubscriptionListQuery = (
 export const subscriptionCancelInputSchema = z.object({
 	atPeriodEnd: z.boolean(),
 	prorate: z.boolean(),
+	refund: z.boolean().optional(),
 });
 export type SubscriptionCancelInput = z.infer<
 	typeof subscriptionCancelInputSchema
@@ -2951,9 +2952,17 @@ export const subscriptionCreditSchema = z.object({
 });
 export type SubscriptionCredit = z.infer<typeof subscriptionCreditSchema>;
 
+export const subscriptionRefundSchema = z.object({
+	amount: z.number().int(),
+	currency: z.string(),
+	refundIds: z.array(z.string()),
+});
+export type SubscriptionRefund = z.infer<typeof subscriptionRefundSchema>;
+
 export const subscriptionCancelResultSchema = z.object({
 	subscription: subscriptionSummarySchema,
 	credit: subscriptionCreditSchema.nullable(),
+	refund: subscriptionRefundSchema.nullable().optional(),
 });
 export type SubscriptionCancelResult = z.infer<
 	typeof subscriptionCancelResultSchema
