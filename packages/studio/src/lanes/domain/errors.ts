@@ -399,7 +399,7 @@ const TEST_CLOCK_DELETE_REFUSALS: Readonly<Record<string, string>> = {
 	TEST_CLOCK_ADVANCING:
 		"This test clock is advancing. Wait for the advance to finish, then delete the clock.",
 	PAYMENT_IN_PROGRESS:
-		"A payment, refund or partly paid invoice on this clock has not settled. Advance the clock until it settles, or pay the invoice, then delete the clock.",
+		"A payment or refund on this clock is still in progress, or an invoice is partly paid. Advance the clock until the payment or refund settles, or pay the invoice, then delete the clock.",
 };
 
 export const toTestClockDeleteDomainError = (
