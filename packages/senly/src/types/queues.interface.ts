@@ -219,6 +219,7 @@ export type SubscriptionJobData =
 export interface MeterUsageRebuildJobData {
 	meter_id: string;
 	customer_id?: string;
+	mark_ready?: boolean;
 }
 
 export type EmailJobData =

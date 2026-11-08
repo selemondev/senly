@@ -858,6 +858,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 						return internalAdapter.rebuildMeterUsageRollups(
 							job.data.data.meter_id,
 							job.data.data.customer_id,
+							job.data.data.mark_ready,
 						);
 					case "benefit_fulfillment_sweep":
 						return handleBenefitFulfillmentSweep(
