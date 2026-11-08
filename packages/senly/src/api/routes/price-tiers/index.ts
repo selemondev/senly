@@ -21,8 +21,10 @@ import { openapi, publicIdOpenApi } from "@/core/api/utils/openapi";
 import {
 	errorSchema,
 	internalErrorResponse,
+	originForbiddenResponse,
 	rateLimitResponse,
 	serviceUnavailableResponse,
+	unsupportedMediaTypeResponse,
 } from "@/core/api/utils/openapi-responses";
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { getDurationMs } from "@/core/api/utils/request-timing";
@@ -436,18 +438,24 @@ export const createPriceTiers = (rateLimiter: RateLimiters) =>
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"INVALID_PRICING_MODEL",
-										"INVALID_TIERS",
-										"INVALID_TIER_ORDER",
-										"INVALID_TIER_VALUE",
-										"MISSING_INFINITY_TIER",
-										"MULTIPLE_INFINITY_TIERS",
-										"DUPLICATE_UP_TO",
-									]),
+									schema: errorSchema(
+										"invalid_request_error",
+										[
+											"VALIDATION_ERROR",
+											"INVALID_JSON",
+											"INVALID_PRICING_MODEL",
+											"INVALID_TIER_ORDER",
+											"INVALID_TIER_VALUE",
+											"INVALID_TIERS",
+											"MISSING_INFINITY_TIER",
+											"MULTIPLE_INFINITY_TIERS",
+										],
+										{ includeParam: true },
+									),
 								},
 							},
 						},
+						"403": originForbiddenResponse,
 						"404": {
 							description: "Price not found",
 							headers: { ...commonHeaders },
@@ -466,12 +474,13 @@ export const createPriceTiers = (rateLimiter: RateLimiters) =>
 							content: {
 								"application/json": {
 									schema: errorSchema("invalid_request_error", [
-										"TIERS_ALREADY_EXIST",
 										"PRICE_HAS_ACTIVE_SUBSCRIPTIONS",
+										"TIERS_ALREADY_EXIST",
 									]),
 								},
 							},
 						},
+						"415": unsupportedMediaTypeResponse,
 						"429": rateLimitResponse,
 						"500": internalErrorResponse,
 						"503": serviceUnavailableResponse,
@@ -679,18 +688,24 @@ export const replacePriceTiers = (rateLimiter: RateLimiters) =>
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"INVALID_PRICING_MODEL",
-										"INVALID_TIERS",
-										"INVALID_TIER_ORDER",
-										"INVALID_TIER_VALUE",
-										"MISSING_INFINITY_TIER",
-										"MULTIPLE_INFINITY_TIERS",
-										"DUPLICATE_UP_TO",
-									]),
+									schema: errorSchema(
+										"invalid_request_error",
+										[
+											"VALIDATION_ERROR",
+											"INVALID_JSON",
+											"INVALID_PRICING_MODEL",
+											"INVALID_TIER_ORDER",
+											"INVALID_TIER_VALUE",
+											"INVALID_TIERS",
+											"MISSING_INFINITY_TIER",
+											"MULTIPLE_INFINITY_TIERS",
+										],
+										{ includeParam: true },
+									),
 								},
 							},
 						},
+						"403": originForbiddenResponse,
 						"404": {
 							description: "Price not found",
 							headers: { ...commonHeaders },
@@ -713,6 +728,7 @@ export const replacePriceTiers = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
+						"415": unsupportedMediaTypeResponse,
 						"429": rateLimitResponse,
 						"500": internalErrorResponse,
 						"503": serviceUnavailableResponse,
@@ -912,16 +928,24 @@ export const listPriceTiers = (rateLimiter: RateLimiters) =>
 							},
 						},
 						"400": {
-							description: "Invalid pricing model",
+							description:
+								"Invalid path or query parameter, or the price is not tiered",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"INVALID_PRICING_MODEL",
-									]),
+									schema: errorSchema(
+										"invalid_request_error",
+										[
+											"VALIDATION_ERROR",
+											"INVALID_CURSOR",
+											"INVALID_PRICING_MODEL",
+										],
+										{ includeParam: true },
+									),
 								},
 							},
 						},
+						"403": originForbiddenResponse,
 						"404": {
 							description: "Price not found",
 							headers: { ...commonHeaders },
@@ -1015,24 +1039,27 @@ export const deletePriceTiers = (rateLimiter: RateLimiters) =>
 							},
 						},
 						"400": {
-							description: "Invalid pricing model",
+							description: "Invalid path parameter, or the price is not tiered",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"INVALID_PRICING_MODEL",
-									]),
+									schema: errorSchema(
+										"invalid_request_error",
+										["VALIDATION_ERROR", "INVALID_PRICING_MODEL"],
+										{ includeParam: true },
+									),
 								},
 							},
 						},
+						"403": originForbiddenResponse,
 						"404": {
 							description: "Price not found or no tiers exist",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
 									schema: errorSchema("invalid_request_error", [
-										"PRICE_NOT_FOUND",
 										"NO_TIERS_FOUND",
+										"PRICE_NOT_FOUND",
 									]),
 								},
 							},
