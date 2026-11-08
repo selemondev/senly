@@ -25,6 +25,7 @@ import type {
 	SubscriptionScheduleStatus,
 	SubscriptionStatus,
 	Transaction,
+	CustomerStateUsageLimit,
 	TransactionStatus,
 	WebHookStatus,
 	WebHookTrigger,
@@ -173,6 +174,11 @@ import type {
 	SubscriptionUpdateRequest,
 	TransactionListResponse,
 	TransactionResponse,
+	UsageAlertCreateRequest,
+	UsageAlertDeletedResponse,
+	UsageAlertListResponse,
+	UsageAlertResponse,
+	UsageAlertThreshold,
 	UsageEventCreate,
 	UsageEventListResponse,
 	UsageEventResponse,
@@ -466,6 +472,23 @@ export interface CheckoutSessionLineAmount {
 	amount: number;
 	tax_amount: number;
 }
+
+export type UsageAlertTarget =
+	| { customer_id: string; event_name: string }
+	| { customer_id: string; meter_ids: string[] }
+	| { subscription_item_id: string };
+
+export type UsageAlertEvaluation = {
+	usage_alert: UsageAlertResponse;
+	usage: number;
+	period_start: number;
+	reached: UsageAlertThreshold[];
+	blocked: boolean;
+};
+
+export type UsageWriteOptions = {
+	onUsageAlertsMeasured?: (evaluations: UsageAlertEvaluation[]) => void;
+};
 
 export interface InternalAdapter<
 	_Options extends SenlyOptions = SenlyOptions,
@@ -1493,7 +1516,10 @@ export interface InternalAdapter<
 		ending_before?: string,
 		where?: { active?: boolean; event_name?: string },
 	): Promise<AdapterList<MeterListResponse>>;
-	createUsageEvent(input: UsageEventCreate): Promise<UsageEventResponse>;
+	createUsageEvent(
+		input: UsageEventCreate,
+		options?: UsageWriteOptions,
+	): Promise<UsageEventResponse>;
 	findUsageEventById(event_id: string): Promise<UsageEventResponse | null>;
 	/** Null when no such event exists; an event canceled before is returned unchanged. */
 	cancelUsageEvent(event_id: string): Promise<UsageEventResponse | null>;
@@ -2097,7 +2123,30 @@ export interface InternalAdapter<
 
 	createUsageRecord(
 		record: UsageRecordCreateRequest,
+		options?: UsageWriteOptions,
 	): Promise<UsageRecordResponse>;
+
+	createUsageAlert(input: UsageAlertCreateRequest): Promise<UsageAlertResponse>;
+	findUsageAlertById(alert_id: string): Promise<UsageAlertResponse | null>;
+	listUsageAlerts(
+		limit?: number,
+		starting_after?: string,
+		ending_before?: string,
+		where?: {
+			customer_id?: string;
+			meter_id?: string;
+			subscription_item_id?: string;
+		},
+	): Promise<AdapterList<UsageAlertListResponse>>;
+	deleteUsageAlert(alert_id: string): Promise<UsageAlertDeletedResponse | null>;
+	/** Locks the target's usage alerts for the transaction and measures each in its current period, reusing `measured` evaluations. */
+	evaluateUsageAlerts(
+		target: UsageAlertTarget,
+		measured?: UsageAlertEvaluation[],
+	): Promise<UsageAlertEvaluation[]>;
+	/** True when one of the target's usage alerts refuses usage past its limit. */
+	hasUsageCap(target: UsageAlertTarget): Promise<boolean>;
+	findUsageLimits(customer_id: string): Promise<CustomerStateUsageLimit[]>;
 	findUsageRecordById(record_id: string): Promise<UsageRecordResponse | null>;
 	findUsageRecordByIdempotencyKey(
 		key: string,

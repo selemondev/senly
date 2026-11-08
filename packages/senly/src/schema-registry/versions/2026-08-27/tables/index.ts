@@ -53,6 +53,7 @@ import { subscriptionSeatSchema } from "./subscription-seats";
 import { subscriptionSchema } from "./subscriptions";
 import { testClockSchema } from "./test-clocks";
 import { transactionSchema } from "./transactions";
+import { usageAlertSchema } from "./usage-alerts";
 import { usageEventSchema } from "./usage-events";
 import { usageRecordSchema } from "./usage-records";
 import { webhookDeliverySchema } from "./webhook-deliveries";
@@ -113,6 +114,7 @@ export { subscriptionSeatSchema } from "./subscription-seats";
 export { subscriptionSchema } from "./subscriptions";
 export { testClockSchema } from "./test-clocks";
 export { transactionSchema } from "./transactions";
+export { usageAlertSchema } from "./usage-alerts";
 export { usageEventSchema } from "./usage-events";
 export { usageRecordSchema } from "./usage-records";
 export { webhookDeliverySchema } from "./webhook-deliveries";
@@ -178,4 +180,5 @@ export const tables_2026_08_27 = {
 	invoiceNumberSequenceSchema: invoiceNumberSequenceSchema,
 	entitlementOverrideSchema: entitlementOverrideSchema,
 	customerPortalSessionSchema: customerPortalSessionSchema,
+	usageAlertSchema: usageAlertSchema,
 } as const;

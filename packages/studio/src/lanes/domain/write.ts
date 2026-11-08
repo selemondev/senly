@@ -466,6 +466,20 @@ const sdkCustomerStateSchema = z.object({
 			}),
 		)
 		.default([]),
+	usage_limits: z
+		.array(
+			z.object({
+				usage_alert_id: z.string(),
+				meter_id: z.string().nullable(),
+				meter_slug: z.string().nullable(),
+				subscription_item_id: z.string().nullable(),
+				limit: z.number().int().nullable(),
+				usage: z.number(),
+				period_start: z.number().int(),
+				blocked: z.boolean(),
+			}),
+		)
+		.optional(),
 });
 
 type SdkCustomerState = z.infer<typeof sdkCustomerStateSchema>;
@@ -600,6 +614,16 @@ export const customerState = async (
 		generatedAt: isoFromUnix(answer.data.generated_at),
 		benefits: answer.data.benefits.map(toCustomerStateBenefit),
 		limits: answer.data.limits.map(toCustomerStateLimit),
+		usageLimits: answer.data.usage_limits?.map((limit) => ({
+			usageAlertId: limit.usage_alert_id,
+			meterId: limit.meter_id,
+			meterSlug: limit.meter_slug,
+			subscriptionItemId: limit.subscription_item_id,
+			limit: limit.limit,
+			usage: limit.usage,
+			periodStart: isoFromUnix(limit.period_start),
+			blocked: limit.blocked,
+		})),
 	};
 };
 
@@ -2295,6 +2319,7 @@ const sdkMeterUsageSchema = z.object({
 	period_end: z.number(),
 	measured_usage: z.number(),
 	available_credits: z.number(),
+	credited_usage: z.number(),
 	billable_usage: z.number(),
 });
 
@@ -2376,7 +2401,7 @@ export const meterUsage = async (
 		periodStart: isoFromUnix(usage.period_start),
 		periodEnd: isoFromUnix(usage.period_end),
 		measured: usage.measured_usage,
-		credited: usage.available_credits,
+		credited: usage.credited_usage,
 		billable: usage.billable_usage,
 	};
 };

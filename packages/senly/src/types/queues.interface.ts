@@ -346,6 +346,18 @@ export type EmailJobData =
 			data: {
 				portal_link: string;
 			};
+	  }
+	| {
+			type: "usage_alert.threshold_reached";
+			to: string;
+			customer_id: string;
+			data: {
+				meter_name: string | null;
+				usage: number;
+				limit: number | null;
+				threshold: { type: "PERCENT" | "UNITS"; value: number };
+				blocked: boolean;
+			};
 	  };
 
 export interface InternalQueues {
