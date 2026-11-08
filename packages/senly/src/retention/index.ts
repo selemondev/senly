@@ -10,7 +10,9 @@ import {
 } from "./webhook-retention";
 
 export type RetentionOptions = {
+	/** Days a finished webhook delivery keeps its payload, response body and event data; default 30. */
 	webhookPayloadDays?: number;
+	/** Days a finished webhook delivery row is kept; default 90. */
 	webhookDeliveryDays?: number;
 	/** Days M-PESA callback log rows are kept; a whole number of at least 1, default 90. */
 	callbackLogDays?: number;
@@ -39,12 +41,17 @@ const DEFAULT_WEBHOOK_PAYLOAD_DAYS = 30;
 const DEFAULT_WEBHOOK_DELIVERY_DAYS = 90;
 const DEFAULT_CALLBACK_LOG_DAYS = 90;
 
-const positiveIntegerDays = (option: string, value: number): number => {
-	if (!Number.isInteger(value) || value <= 0)
+const positiveIntegerDays = (
+	option: keyof RetentionOptions,
+	value: number | undefined,
+	defaultDays: number,
+): number => {
+	const days = value ?? defaultDays;
+	if (!Number.isInteger(days) || days <= 0)
 		throw new SenlyError(
-			`retention.${option} is ${value}. Set it to a whole number of days of at least 1, or remove it to use ${DEFAULT_CALLBACK_LOG_DAYS}.`,
+			`retention.${option} is ${days}. Set it to a whole number of days of at least 1, or remove it to use ${defaultDays}.`,
 		);
-	return value;
+	return days;
 };
 
 export const resolveRetentionOptions = (
@@ -52,15 +59,18 @@ export const resolveRetentionOptions = (
 ): ResolvedRetentionOptions => ({
 	webhookPayloadDays: positiveIntegerDays(
 		"webhookPayloadDays",
-		options?.webhookPayloadDays ?? DEFAULT_WEBHOOK_PAYLOAD_DAYS,
+		options?.webhookPayloadDays,
+		DEFAULT_WEBHOOK_PAYLOAD_DAYS,
 	),
 	webhookDeliveryDays: positiveIntegerDays(
 		"webhookDeliveryDays",
-		options?.webhookDeliveryDays ?? DEFAULT_WEBHOOK_DELIVERY_DAYS,
+		options?.webhookDeliveryDays,
+		DEFAULT_WEBHOOK_DELIVERY_DAYS,
 	),
 	callbackLogDays: positiveIntegerDays(
 		"callbackLogDays",
-		options?.callbackLogDays ?? DEFAULT_CALLBACK_LOG_DAYS,
+		options?.callbackLogDays,
+		DEFAULT_CALLBACK_LOG_DAYS,
 	),
 });
 
