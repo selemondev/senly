@@ -6033,7 +6033,8 @@ const cancelSubscriptionJob = async (
 		const refusal = new ApiError(
 			`Subscription '${data.subscription_id}' is '${current.status}' and cannot be canceled ${data.cancel_at_period_end ? "at period end" : "now"}`,
 			"INVALID_STATUS_TRANSITION",
-			400,
+			409,
+			{ status: current.status },
 		);
 		emitEvent(context, {
 			type: "subscription.cancel_failed",
