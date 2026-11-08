@@ -64,6 +64,7 @@ const RETRY_CLASSES: Record<string, RetryClass> = {
 	internal_server_error: "provider",
 	invalid_credentials: "provider",
 	invalid_access_token: "provider",
+	payment_initiation_failed: "provider",
 	invalid_phone_number: "stop",
 	NO_PAYMENT_METHOD: "stop",
 	PAYMENT_AMOUNT_EXCEEDS_LIMIT: "stop",
