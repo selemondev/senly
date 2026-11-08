@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from "node:util";
+
 import {
 	ApiError,
 	InvalidTimeZoneError,
@@ -991,6 +993,23 @@ export const updateCustomer = (rateLimiter: RateLimiters) =>
 						customerId: existing.id,
 						testClockId: existing.test_clock_id,
 					});
+				}
+
+				if (
+					(email === undefined || email.toLowerCase() === existing.email) &&
+					(first_name === undefined || first_name === existing.first_name) &&
+					(last_name === undefined || last_name === existing.last_name) &&
+					(phone_number === undefined ||
+						phone_number === existing.phone_number) &&
+					(default_payment_method === undefined ||
+						default_payment_method === existing.default_payment_method) &&
+					(external_id === undefined || external_id === existing.external_id) &&
+					(billingTimeZone === undefined ||
+						billingTimeZone === existing.time_zone) &&
+					(metadata === undefined ||
+						isDeepStrictEqual(metadata, existing.metadata))
+				) {
+					return ctx.json(existing, { status: 200 });
 				}
 
 				const previous_attributes: Record<string, unknown> = {};
