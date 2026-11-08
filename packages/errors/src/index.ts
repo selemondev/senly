@@ -233,7 +233,7 @@ export class IdempotencyKeyReuseError extends ApiError {
 		super(
 			"This idempotency key was already used with a different request.",
 			"IDEMPOTENCY_KEY_REUSE",
-			400 as Status,
+			422 as Status,
 			{ scope },
 		);
 		initializeError(this, "IdempotencyKeyReuseError");
