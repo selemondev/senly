@@ -76,6 +76,11 @@ import {
 	signingSecrets,
 	WebhookSecretUnreadableError,
 } from "@/core/security/webhook-signing";
+import {
+	dunningPolicyOf,
+	recordInvoicePaymentFailure,
+	runInvoicePaymentFailureEffects,
+} from "@/core/subscriptions/dunning";
 import type { RetryClass } from "@/core/subscriptions/retry-policy";
 import { resolveBillingTimeZone } from "@/core/subscriptions/zoned-time";
 import {
@@ -1345,21 +1350,37 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 			"payment_initiation_failed",
 		);
 
-		await atomicStateChange(adapter, internalAdapter, {
-			execute: () =>
-				internalAdapter.updatePaymentIntentStatusIfCurrent(
-					paymentIntentId,
-					[
-						PaymentIntentStatus.REQUIRES_CONFIRMATION,
-						PaymentIntentStatus.REQUIRES_ACTION,
-						PaymentIntentStatus.PROCESSING,
-					],
-					{
-						status: PaymentIntentStatus.FAILED,
-						last_error: paymentError,
-					},
-				),
-			event: (paymentIntent) =>
+		const live = await internalAdapter.findPaymentIntentById(paymentIntentId);
+		const failed = await atomicStateChange(adapter, internalAdapter, {
+			requireTransaction: true,
+			execute: async () => {
+				if (live?.invoice_id) {
+					await internalAdapter.lockInvoiceWithOwners(live.invoice_id);
+				}
+				const paymentIntent =
+					await internalAdapter.updatePaymentIntentStatusIfCurrent(
+						paymentIntentId,
+						[
+							PaymentIntentStatus.REQUIRES_CONFIRMATION,
+							PaymentIntentStatus.REQUIRES_ACTION,
+							PaymentIntentStatus.PROCESSING,
+						],
+						{
+							status: PaymentIntentStatus.FAILED,
+							last_error: paymentError,
+						},
+					);
+				const invoiceFailure = paymentIntent
+					? await recordInvoicePaymentFailure(internalAdapter, paymentIntent, {
+							apiVersion,
+							requestId: `job:${job.id}`,
+							error: { code: paymentError.code, message: paymentError.message },
+							dunning: dunningPolicyOf(deps.context),
+						})
+					: null;
+				return { paymentIntent, invoiceFailure };
+			},
+			event: ({ paymentIntent }) =>
 				paymentIntent
 					? {
 							type: EventsEnum.PAYMENT_INTENT_FAILED,
@@ -1378,6 +1399,10 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 						}
 					: null,
 		});
+		await runInvoicePaymentFailureEffects(
+			deps.context,
+			failed.result.invoiceFailure,
+		);
 	});
 
 	const dueDateTimeZone = async (email: EmailJobData): Promise<string> => {
