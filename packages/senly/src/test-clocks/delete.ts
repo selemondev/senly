@@ -1,4 +1,10 @@
-import { ApiError, TestClockNotFoundError } from "@senly/errors";
+import {
+	ApiError,
+	paymentErrorFor,
+	TestClockNotFoundError,
+} from "@senly/errors";
+import type { PaymentError } from "@senly/errors/types";
+import { transitionRefund } from "@senly/machines/refund/refund.transition.machine";
 import {
 	AuditAction,
 	EventsEnum,
@@ -26,6 +32,7 @@ import {
 	type VoidInvoiceWriter,
 	voidInvoiceInTransaction,
 } from "@/core/invoices/void-invoice";
+import { isReconciliationPending } from "@/core/payments/refund-reversal-claim";
 import type {
 	EventResponse,
 	RefundResponse,
@@ -68,6 +75,7 @@ export type TestClockDeletion = {
 	invoices: VoidedInvoice[];
 	paymentIntents: CanceledInvoicePaymentIntent[];
 	refunds: CanceledRefund[];
+	failedRefunds: (CanceledRefund & { lastError: PaymentError })[];
 };
 
 const moneyInFlight = (
@@ -75,7 +83,7 @@ const moneyInFlight = (
 	object: { type: string; id: string },
 ) =>
 	new ApiError(
-		`Test clock '${testClockId}' has money in flight on ${object.type} '${object.id}'. Advance the clock until the payment or refund settles, then delete the clock again.`,
+		`Test clock '${testClockId}' has money in flight on ${object.type} '${object.id}'. Advance the clock until the payment or refund settles, or pay the invoice, then delete the clock again.`,
 		"PAYMENT_IN_PROGRESS",
 		409,
 		{
@@ -116,6 +124,7 @@ export const deleteTestClockInTransaction = async (
 		invoices: [],
 		paymentIntents: [],
 		refunds: [],
+		failedRefunds: [],
 	};
 
 	const [inFlightIntent] = await findMany(
@@ -136,15 +145,24 @@ export const deleteTestClockInTransaction = async (
 			id: addPrefix("payment_intents", inFlightIntent.id),
 		});
 	}
-	const [inFlightRefund] = await findMany(
-		"refunds",
-		[onClock, { field: "status", value: RefundStatus.PROCESSING }],
-		{ limit: 1 },
-	);
-	if (inFlightRefund) {
+	const unansweredRefunds = new Map<string, string>();
+	for (const row of await findMany("refunds", [
+		onClock,
+		{ field: "status", value: RefundStatus.PROCESSING },
+	])) {
+		const reference = row.provider_reference;
+		if (
+			reference &&
+			isReconciliationPending({ provider_metadata: row.provider_metadata }) &&
+			(await internalAdapter.findSimulatedResult(clock.id, reference)) ===
+				"no_response"
+		) {
+			unansweredRefunds.set(row.id, reference);
+			continue;
+		}
 		throw moneyInFlight(clock.id, {
 			type: "refund",
-			id: addPrefix("refunds", inFlightRefund.id),
+			id: addPrefix("refunds", row.id),
 		});
 	}
 	const [paidInvoice] = await findMany(
@@ -343,6 +361,65 @@ export const deleteTestClockInTransaction = async (
 		},
 	);
 
+	for (const [refundId, reference] of [...unansweredRefunds].toSorted(
+		([a], [b]) => a.localeCompare(b),
+	)) {
+		const current = await internalAdapter.lockRefund(refundId);
+		if (current?.status !== RefundStatus.PROCESSING) {
+			continue;
+		}
+		if (
+			current.provider_reference !== reference ||
+			!isReconciliationPending(current)
+		) {
+			throw moneyInFlight(clock.id, { type: "refund", id: current.id });
+		}
+		transitionRefund(RefundStatus.PROCESSING, { type: "REFUND_FAILED" });
+		const lastError = paymentErrorFor(
+			"reversal_no_response",
+			now(),
+			null,
+			current.provider,
+		);
+		const refund = await internalAdapter.updateRefundStatusIfCurrent(
+			refundId,
+			[RefundStatus.PROCESSING],
+			{ status: RefundStatus.FAILED, failed_at: now(), last_error: lastError },
+		);
+		if (!refund) {
+			throw moneyInFlight(clock.id, { type: "refund", id: current.id });
+		}
+		const event = await internalAdapter.createEvent({
+			type: EventsEnum.REFUND_FAILED,
+			data: { refund, error: lastError },
+			object_type: "refund",
+			object_id: refundId,
+			api_version: writer.apiVersion,
+			request_id: writer.requestId ?? undefined,
+			idempotency_key: generateEventIdempotencyKey(
+				EventsEnum.REFUND_FAILED,
+				`${refundId}:failed`,
+			),
+		});
+		await internalAdapter.createAuditLog({
+			action: AuditAction.UPDATE,
+			object_type: "refund",
+			object_id: refundId,
+			changes: {
+				before: { status: RefundStatus.PROCESSING },
+				after: { status: RefundStatus.FAILED, last_error: lastError },
+			},
+			api_version: writer.apiVersion,
+			...writer.audit,
+		});
+		deletion.failedRefunds.push({
+			refund,
+			previousStatus: RefundStatus.PROCESSING,
+			event,
+			lastError,
+		});
+	}
+
 	return deletion;
 };
 
@@ -408,6 +485,39 @@ export const runTestClockDeletionEffects = async (
 								previousStatus,
 								cancellation_reason: CANCELLATION_REASON,
 							},
+						}),
+					});
+				},
+			},
+		);
+	}
+	for (const {
+		refund,
+		previousStatus,
+		event,
+		lastError,
+	} of deletion.failedRefunds) {
+		await runPostCommitEffects(
+			{ context },
+			{
+				event,
+				scope: "refund.failed",
+				task: async () => {
+					emitEvent(context, {
+						type: "refund.failed",
+						data: buildEventData({
+							domain: "refund",
+							action: "failed",
+							outcome: "failed",
+							resource: refund,
+							apiEvent: getApiEventMeta(event),
+							error: {
+								name: "ProviderError",
+								message: lastError.message,
+								code: lastError.code,
+								statusCode: 402,
+							},
+							details: { previousStatus },
 						}),
 					});
 				},
