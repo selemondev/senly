@@ -305,6 +305,37 @@ export const CheckoutSessionDetailPage = (): ReactElement => {
 							)
 						}
 					/>
+					<Field
+						label="Promotion code"
+						mono
+						hideWhenNull
+						value={
+							detail.data.discount === null ? null : (
+								<Link
+									className="domain-field__link"
+									to="/discounts/$id"
+									params={{ id: detail.data.discount.id }}
+									title={detail.data.discount.id}
+									translate="no"
+								>
+									{detail.data.discount.code ??
+										shortId(detail.data.discount.id)}
+								</Link>
+							)
+						}
+					/>
+					<Field
+						label="Payment link"
+						mono
+						hideWhenNull
+						value={
+							detail.data.paymentLinkId === null ? null : (
+								<span translate="no" title={detail.data.paymentLinkId}>
+									{detail.data.paymentLinkId}
+								</span>
+							)
+						}
+					/>
 					{session.status === "COMPLETE" ? null : (
 						<Field
 							label={session.status === "EXPIRED" ? "Expired" : "Expires"}

@@ -114,6 +114,10 @@ import type {
 	PaymentMethodListQuery,
 	PaymentMethodState,
 	PaymentMethodSummary,
+	PaymentLinkLineItem,
+	PaymentLinkList,
+	PaymentLinkListQuery,
+	PaymentLinkSummary,
 	PriceDetail,
 	PriceFull,
 	PriceList,
@@ -245,6 +249,8 @@ export type SdkCheckoutSession = {
 	payment_intent_id: string | null;
 	subscription_id: string | null;
 	line_items: SdkCheckoutSessionLineItem[];
+	discount_id?: string | null;
+	payment_link_id?: string | null;
 	expires_at: number;
 	completed_at: number | null;
 	metadata?: unknown;
@@ -811,6 +817,16 @@ type PriceRow = {
 	created_at: Date;
 };
 
+export type PaymentLinkRow = {
+	id: string;
+	mode: CheckoutSessionMode;
+	active: boolean;
+	allow_promotion_codes: boolean;
+	line_items: Array<{ price_id: string; quantity: number }>;
+	url: string;
+	created_at: Date;
+};
+
 type CustomerOwnedFilter = { customer_id?: string };
 
 type SubscriptionSnapshotRow = {
@@ -945,6 +961,12 @@ export type DomainContext = {
 			limit?: number;
 			sortBy?: { field: string; direction: "asc" | "desc" };
 		}): Promise<Array<Partial<{ id: string }>>>;
+		findMany(data: {
+			model: "payment_links";
+			where?: DomainWhere[];
+			limit?: number;
+			sortBy?: { field: string; direction: "asc" | "desc" };
+		}): Promise<PaymentLinkRow[]>;
 		findMany(data: {
 			model: "events";
 			where?: DomainWhere[];
@@ -5343,6 +5365,7 @@ export const readSubscriptionDetail = async (
 };
 
 const CHECKOUT_SESSION_ID_PREFIX = "cs_";
+const PAYMENT_LINK_ID_PREFIX = "plink_";
 
 const linesInOrder = (session: {
 	line_items: SdkCheckoutSessionLineItem[];
@@ -5385,15 +5408,13 @@ export const toCheckoutSessionSummary = (
 	};
 };
 
-const readCheckoutPrices = (
+const readLinePrices = (
 	ctx: DomainContext,
-	sessions: SdkCheckoutSession[],
+	lines: ReadonlyArray<{ price_id: string }>,
 ): Promise<Map<string, CheckoutPrice>> =>
 	readPricesById(
 		ctx,
-		sessions.flatMap((session) =>
-			session.line_items.map((line) => line.price_id),
-		),
+		lines.map((line) => line.price_id),
 	);
 
 const readPricesById = async (
@@ -5454,7 +5475,10 @@ export const readCheckoutSessions = async (
 			ctx,
 			page.data.map((session) => session.customer_id),
 		),
-		readCheckoutPrices(ctx, page.data),
+		readLinePrices(
+			ctx,
+			page.data.flatMap((session) => session.line_items),
+		),
 	]);
 
 	return {
@@ -5513,7 +5537,7 @@ export const readCheckoutSessionSummary = async (
 	const session = await findCheckoutSession(ctx, sessionId);
 	const [customerName, prices] = await Promise.all([
 		readCustomerName(ctx, session.customer_id),
-		readCheckoutPrices(ctx, [session]),
+		readLinePrices(ctx, session.line_items),
 	]);
 	return toCheckoutSessionSummary(session, customerName, prices, now);
 };
@@ -5527,9 +5551,12 @@ export const readCheckoutSessionDetail = async (
 	const physicalId = sessionId.slice(CHECKOUT_SESSION_ID_PREFIX.length);
 	const intentId = session.payment_intent_id;
 
-	const [customerName, prices, intent, events] = await Promise.all([
+	const discountId = session.discount_id ?? null;
+	const paymentLinkId = session.payment_link_id ?? null;
+
+	const [customerName, prices, intent, events, discount] = await Promise.all([
 		readCustomerName(ctx, session.customer_id),
-		readCheckoutPrices(ctx, [session]),
+		readLinePrices(ctx, session.line_items),
 		intentId === null
 			? null
 			: ctx.internalAdapter.findPaymentIntentById(
@@ -5539,6 +5566,13 @@ export const readCheckoutSessionDetail = async (
 			object_type: "checkout_session",
 			object_id: physicalId,
 		}),
+		discountId === null
+			? null
+			: ctx.internalAdapter.findDiscountById(
+					discountId.startsWith(DISCOUNT_ID_PREFIX)
+						? discountId.slice(DISCOUNT_ID_PREFIX.length)
+						: discountId,
+				),
 	]);
 
 	return {
@@ -5566,7 +5600,90 @@ export const readCheckoutSessionDetail = async (
 			intent === null
 				? null
 				: ((await toPaymentIntentSummaries(ctx, [intent]))[0] ?? null),
+		discount:
+			discountId === null
+				? null
+				: {
+						id: discountId.startsWith(DISCOUNT_ID_PREFIX)
+							? discountId
+							: `${DISCOUNT_ID_PREFIX}${discountId}`,
+						code: discount?.code ?? null,
+					},
+		paymentLinkId:
+			paymentLinkId === null || paymentLinkId.startsWith(PAYMENT_LINK_ID_PREFIX)
+				? paymentLinkId
+				: `${PAYMENT_LINK_ID_PREFIX}${paymentLinkId}`,
 		timeline: events.data.map(toEventSummary),
+	};
+};
+
+const publicPriceId = (id: string): string =>
+	id.startsWith(PRICE_ID_PREFIX) ? id : `${PRICE_ID_PREFIX}${id}`;
+
+const toPaymentLinkSummary = (
+	row: PaymentLinkRow,
+	prices: ReadonlyMap<string, CheckoutPrice>,
+): PaymentLinkSummary => {
+	const lineItems = row.line_items.flatMap((line): PaymentLinkLineItem[] => {
+		const priceId = publicPriceId(line.price_id);
+		const price = prices.get(priceId);
+		return price === undefined
+			? []
+			: [
+					{
+						priceId,
+						productName: price.productName,
+						unitAmount: price.unitAmount,
+						currency: price.currency,
+						quantity: line.quantity,
+					},
+				];
+	});
+	return {
+		id: `${PAYMENT_LINK_ID_PREFIX}${row.id}`,
+		url: row.url,
+		mode: row.mode,
+		active: row.active,
+		allowPromotionCodes: row.allow_promotion_codes,
+		lineItems,
+		amount: lineItems.reduce(
+			(total, line) => total + line.unitAmount * line.quantity,
+			0,
+		),
+		currency: lineItems[0]?.currency ?? null,
+		createdAt: row.created_at.toISOString(),
+	};
+};
+
+export const readPaymentLinks = async (
+	ctx: DomainContext,
+	query: PaymentLinkListQuery,
+): Promise<PaymentLinkList> => {
+	const where: DomainWhere[] = [];
+	if (query.active !== undefined) {
+		where.push({ field: "active", value: query.active });
+	}
+	const { direction, bound } = cursorWindow(query, PAYMENT_LINK_ID_PREFIX);
+	if (bound !== null) where.push(pastBound(direction, bound));
+
+	const found = await ctx.adapter.findMany({
+		model: "payment_links",
+		where,
+		limit: query.limit + 1,
+		sortBy: { field: "id", direction },
+	});
+	const page = cursorPage(found, query.limit, direction);
+	const prices = await readLinePrices(
+		ctx,
+		page.rows.flatMap((row) =>
+			row.line_items.map((line) => ({
+				price_id: publicPriceId(line.price_id),
+			})),
+		),
+	);
+	return {
+		data: page.rows.map((row) => toPaymentLinkSummary(row, prices)),
+		hasMore: page.hasMore,
 	};
 };
 
