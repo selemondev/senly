@@ -1,18 +1,15 @@
-import { AuditAction, EventsEnum, InvoiceStatus } from "@senly/shared";
+import { InvoiceStatus } from "@senly/shared";
 
 import { emitEvent } from "@/core/api/utils/emit-events";
 import { buildEventData, getApiEventMeta } from "@/core/api/utils/event-schema";
-import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
-import { stripPrefix } from "@/core/db/utils";
-import type { VoidInvoiceWriter } from "@/core/invoices/void-invoice";
-import type { EventResponse, InvoiceResponse } from "@/core/schemas";
+import {
+	markInvoiceUncollectibleInTransaction,
+	runCanceledInvoicePaymentIntentEffects,
+	type UncollectibleInvoice,
+	type VoidInvoiceWriter,
+} from "@/core/invoices/void-invoice";
 import type { InternalAdapter, PaymentContext } from "@/core/types/context";
-
-export interface UncollectibleInvoice {
-	invoice: InvoiceResponse;
-	event: EventResponse;
-}
 
 export const markSubscriptionInvoicesUncollectibleInTransaction = async (
 	internalAdapter: InternalAdapter,
@@ -25,36 +22,12 @@ export const markSubscriptionInvoicesUncollectibleInTransaction = async (
 
 	for (const open of pending) {
 		if (open.status !== InvoiceStatus.OPEN) continue;
-		const invoice = await internalAdapter.markUncollectible(open.id);
-		if (!invoice) continue;
-
-		const event = await internalAdapter.createEvent({
-			type: EventsEnum.INVOICE_MARKED_UNCOLLECTIBLE,
-			data: { invoice },
-			object_type: "invoice",
-			object_id: stripPrefix(invoice.id),
-			api_version: writer.apiVersion,
-			request_id: writer.requestId ?? undefined,
-			idempotency_key: generateEventIdempotencyKey(
-				EventsEnum.INVOICE_MARKED_UNCOLLECTIBLE,
-				invoice.id,
-			),
-		});
-		await internalAdapter.createAuditLog({
-			action: AuditAction.UPDATE,
-			object_type: "invoice",
-			object_id: stripPrefix(invoice.id),
-			changes: {
-				before: { status: open.status },
-				after: {
-					status: invoice.status,
-					marked_uncollectible_at: invoice.marked_uncollectible_at,
-				},
-			},
-			api_version: writer.apiVersion,
-			...writer.audit,
-		});
-		marked.push({ invoice, event });
+		const result = await markInvoiceUncollectibleInTransaction(
+			internalAdapter,
+			open.id,
+			writer,
+		);
+		if (result) marked.push(result);
 	}
 
 	return marked;
@@ -77,10 +50,15 @@ export const runUncollectibleInvoiceEffects = async (
 						action: "marked_uncollectible",
 						resource: marked.invoice,
 						apiEvent: getApiEventMeta(marked.event),
-						details: { previousStatus: InvoiceStatus.OPEN },
+						details: { previousStatus: marked.previousStatus },
 					}),
 				});
 			},
 		},
+	);
+	await runCanceledInvoicePaymentIntentEffects(
+		context,
+		marked.paymentIntents,
+		"invoice_marked_uncollectible",
 	);
 };
