@@ -2180,8 +2180,8 @@ export const createExternalReversal = (rateLimiter: RateLimiters) =>
 						"payment intent takes the amount from the customer balance, down " +
 						"to 0. The paid invoice stays PAID. The provider_reference " +
 						"identifies the reversal: sending it again for the same payment " +
-						"intent returns the recorded refund with status 200 and changes " +
-						"nothing.",
+						"intent and amount returns the recorded refund with status 200 and " +
+						"changes nothing.",
 					requestBody: {
 						content: {
 							"application/json": {
@@ -2240,14 +2240,19 @@ export const createExternalReversal = (rateLimiter: RateLimiters) =>
 						},
 						"400": {
 							description:
-								"The payment intent has not succeeded, or the amount is above what remains refundable",
+								"The payment intent has not succeeded, the amount is above what remains refundable, or reversed_at is in the future or before the payment",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"REFUND_PAYMENT_INTENT_NOT_SUCCEEDED",
-										"REFUND_AMOUNT_EXCEEDS_PAYMENT",
-									]),
+									schema: errorSchema(
+										"invalid_request_error",
+										[
+											"REFUND_PAYMENT_INTENT_NOT_SUCCEEDED",
+											"REFUND_AMOUNT_EXCEEDS_PAYMENT",
+											"VALIDATION_ERROR",
+										],
+										{ includeParam: true },
+									),
 								},
 							},
 						},
@@ -2264,13 +2269,16 @@ export const createExternalReversal = (rateLimiter: RateLimiters) =>
 						},
 						"409": {
 							description:
-								"Another payment intent's refund already holds this provider_reference",
+								"A refund of another payment intent, or one with a different amount, already holds this provider_reference, or the payment intent is already fully reversed",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
 									schema: errorSchema(
 										"invalid_request_error",
-										["REFUND_PROVIDER_REFERENCE_IN_USE"],
+										[
+											"REFUND_PROVIDER_REFERENCE_IN_USE",
+											"PAYMENT_INTENT_ALREADY_REVERSED",
+										],
 										{
 											context: {
 												type: "object",
@@ -2278,7 +2286,7 @@ export const createExternalReversal = (rateLimiter: RateLimiters) =>
 													refund_id: {
 														type: "string",
 														description:
-															"The refund that holds the provider_reference",
+															"The refund that holds the provider_reference, or the external reversal that already reversed the payment intent",
 													},
 												},
 											},
