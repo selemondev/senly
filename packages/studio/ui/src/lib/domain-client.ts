@@ -39,6 +39,7 @@ import {
 	encodeTestClockListQuery,
 	encodeMeterUsageQuery,
 	encodePaymentIntentListQuery,
+	encodePaymentLinkListQuery,
 	encodePaymentMethodListQuery,
 	encodePriceListQuery,
 	encodeProductListQuery,
@@ -63,6 +64,7 @@ import {
 	meterUsageSchema,
 	paymentIntentDetailSchema,
 	paymentIntentListSchema,
+	paymentLinkListSchema,
 	paymentMethodDeletedSchema,
 	paymentMethodDetailSchema,
 	paymentMethodListSchema,
@@ -118,6 +120,8 @@ import type {
 	CheckoutSessionList,
 	CheckoutSessionListQueryInput,
 	CheckoutSessionSummary,
+	PaymentLinkList,
+	PaymentLinkListQueryInput,
 	CustomerCreateInput,
 	CustomerDeleted,
 	CustomerDetail,
@@ -552,6 +556,10 @@ export type DomainClient = {
 		id: string,
 		signal?: AbortSignal,
 	): Promise<CheckoutSessionSummary>;
+	listPaymentLinks(
+		query: PaymentLinkListQueryInput,
+		signal?: AbortSignal,
+	): Promise<PaymentLinkList>;
 	getMeter(id: string, signal?: AbortSignal): Promise<MeterDetail>;
 	createMeter(
 		input: MeterCreateInput,
@@ -1259,6 +1267,14 @@ export const createDomainClient = (
 				signal,
 				{ method: "POST", body: input },
 			),
+		listPaymentLinks: (query, signal) => {
+			const encoded = encodePaymentLinkListQuery(query);
+			return request(
+				`${DOMAIN_LANE_BASE}/payment-links${encoded === "" ? "" : `?${encoded}`}`,
+				paymentLinkListSchema,
+				signal,
+			);
+		},
 		expireCheckoutSession: (id, signal) =>
 			request(
 				`${checkoutSessionPath(id)}/expire`,

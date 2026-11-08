@@ -3054,6 +3054,14 @@ export type CheckoutSessionLineItem = z.infer<
 	typeof checkoutSessionLineItemSchema
 >;
 
+export const checkoutSessionDiscountSchema = z.object({
+	id: z.string(),
+	code: z.string().nullable(),
+});
+export type CheckoutSessionDiscount = z.infer<
+	typeof checkoutSessionDiscountSchema
+>;
+
 export const checkoutSessionDetailSchema = z.object({
 	session: checkoutSessionSummarySchema,
 	successPath: z.string().nullable(),
@@ -3061,6 +3069,8 @@ export const checkoutSessionDetailSchema = z.object({
 	metadata: z.unknown(),
 	lineItems: z.array(checkoutSessionLineItemSchema),
 	paymentIntent: paymentIntentSummarySchema.nullable(),
+	discount: checkoutSessionDiscountSchema.nullable(),
+	paymentLinkId: z.string().nullable(),
 	timeline: z.array(eventSummarySchema),
 });
 export type CheckoutSessionDetail = z.infer<typeof checkoutSessionDetailSchema>;
@@ -3148,6 +3158,92 @@ export const checkoutSessionCreateInputSchema = z.object({
 export type CheckoutSessionCreateInput = z.input<
 	typeof checkoutSessionCreateInputSchema
 >;
+
+export const paymentLinkIdSchema = z
+	.string()
+	.regex(
+		/^plink_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
+		"Expected a payment link id of the form plink_<uuid>",
+	);
+
+export const paymentLinkLineItemSchema = z.object({
+	priceId: z.string(),
+	productName: z.string(),
+	unitAmount: z.number().int(),
+	currency: z.string(),
+	quantity: z.number().int(),
+});
+export type PaymentLinkLineItem = z.infer<typeof paymentLinkLineItemSchema>;
+
+export const paymentLinkSummarySchema = z.object({
+	id: paymentLinkIdSchema,
+	url: z.string(),
+	mode: checkoutSessionModeSchema,
+	active: z.boolean(),
+	allowPromotionCodes: z.boolean(),
+	lineItems: z.array(paymentLinkLineItemSchema),
+	amount: z.number().int(),
+	currency: z.string().nullable(),
+	createdAt: z.string(),
+});
+export type PaymentLinkSummary = z.infer<typeof paymentLinkSummarySchema>;
+
+export const paymentLinkListSchema = z.object({
+	data: z.array(paymentLinkSummarySchema),
+	hasMore: z.boolean(),
+});
+export type PaymentLinkList = z.infer<typeof paymentLinkListSchema>;
+
+export const paymentLinkListQuerySchema = z
+	.object({
+		limit: z
+			.number()
+			.int()
+			.min(1)
+			.max(DOMAIN_LIST_LIMIT_MAX)
+			.default(DOMAIN_LIST_LIMIT_DEFAULT),
+		startingAfter: paymentLinkIdSchema.optional(),
+		endingBefore: paymentLinkIdSchema.optional(),
+		active: z.boolean().optional(),
+	})
+	.refine(
+		(query) =>
+			query.startingAfter === undefined || query.endingBefore === undefined,
+		{ message: "startingAfter and endingBefore are mutually exclusive" },
+	);
+
+export type PaymentLinkListQuery = z.infer<typeof paymentLinkListQuerySchema>;
+export type PaymentLinkListQueryInput = z.input<
+	typeof paymentLinkListQuerySchema
+>;
+
+export const encodePaymentLinkListQuery = (
+	query: PaymentLinkListQueryInput,
+): string => {
+	const params = new URLSearchParams();
+	if (query.limit !== undefined) params.set("limit", String(query.limit));
+	if (query.startingAfter !== undefined) {
+		params.set("starting_after", query.startingAfter);
+	}
+	if (query.endingBefore !== undefined) {
+		params.set("ending_before", query.endingBefore);
+	}
+	if (query.active !== undefined) params.set("active", String(query.active));
+	return params.toString();
+};
+
+export const decodePaymentLinkListQuery = (
+	params: URLSearchParams,
+): z.ZodSafeParseResult<PaymentLinkListQuery> => {
+	const limit = params.get("limit");
+	const active = params.get("active");
+	return paymentLinkListQuerySchema.safeParse({
+		limit: limit === null ? undefined : Number(limit),
+		startingAfter: params.get("starting_after") ?? undefined,
+		endingBefore: params.get("ending_before") ?? undefined,
+		active: active === null ? undefined : activeParam(active),
+	});
+};
 
 const isoInstantSchema = z.iso.datetime({ offset: true });
 
@@ -3585,6 +3681,7 @@ export const domainOpSchema = z.enum([
 	"checkout_sessions.get",
 	"checkout_sessions.create",
 	"checkout_sessions.expire",
+	"payment_links.list",
 	"test_clocks.list",
 	"test_clocks.retrieve",
 	"test_clocks.create",
