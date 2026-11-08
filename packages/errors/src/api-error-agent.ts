@@ -1192,6 +1192,10 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		"Use an authorization policy that belongs to the agent identity in the request.",
 		"Do not retry as is; create a new quote with POST /agents/quotes and an authorization_policy_id of this agent identity.",
 	),
+	AGENT_AUTHORIZATION_POLICY_UNAVAILABLE: refusal(
+		"Create a new quote with POST /agents/quotes under a policy of the quote's agent identity.",
+		"Do not retry this quote; create a new quote with POST /agents/quotes and an authorization_policy_id of this agent identity from GET /agents/policies.",
+	),
 	AGENT_POLICY_MAX_AMOUNT_EXCEEDED: refusal(
 		"Raise max_amount on the policy with PATCH /agents/policies/:id, or quote a smaller total.",
 		"Do not retry this quote; quote a total at or below the policy's max_amount.",
