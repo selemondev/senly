@@ -1753,7 +1753,8 @@ export const cancelSubscription = (rateLimiter: RateLimiters) =>
 					summary: "Cancel a subscription",
 					tags: ["Subscriptions"],
 					description:
-						"Cancel a subscription. By default, cancels at the end of the current billing period. Set cancel_at_period_end to false to cancel immediately.",
+						"Cancel a subscription. By default, cancels at the end of the current billing period. Set cancel_at_period_end to false to cancel immediately. " +
+						"An immediate cancel after the period end and before the renewal runs ends the subscription at the period end.",
 					requestBody: {
 						content: {
 							"application/json": {
@@ -2138,7 +2139,8 @@ export const pauseSubscription = (rateLimiter: RateLimiters) =>
 					summary: "Pause a subscription",
 					tags: ["Subscriptions"],
 					description:
-						"Pause an active subscription. Optionally schedule automatic resumption and control how pending draft/open invoices are handled.",
+						"Pause an active subscription. Optionally schedule automatic resumption and control how pending draft/open invoices are handled. " +
+						"A pause after the period end and before the renewal runs starts at the period end.",
 					requestBody: {
 						content: {
 							"application/json": {

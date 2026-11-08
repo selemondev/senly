@@ -7776,11 +7776,15 @@ export const createInternalAdapter = (
 				if (!result) return null;
 			} else {
 				const canceledAt = now();
-				const endedAt =
-					data?.end_at_period_end &&
-					current.current_period_end.getTime() < canceledAt.getTime()
-						? current.current_period_end
-						: canceledAt;
+				const awaitingRenewal =
+					current.current_period_end <= canceledAt &&
+					(data?.end_at_period_end === true ||
+						current.status === SubscriptionStatus.ACTIVE ||
+						current.status === SubscriptionStatus.PAST_DUE ||
+						current.status === SubscriptionStatus.UNPAID);
+				const endedAt = awaitingRenewal
+					? current.current_period_end
+					: canceledAt;
 				result = await update(
 					"subscriptions",
 					[
@@ -7797,6 +7801,14 @@ export const createInternalAdapter = (
 							],
 							operator: "in",
 						},
+						...(awaitingRenewal
+							? [
+									{
+										field: "current_period_end",
+										value: current.current_period_end,
+									},
+								]
+							: []),
 					],
 					{
 						canceled_at: data?.end_at_period_end
@@ -7908,6 +7920,14 @@ export const createInternalAdapter = (
 			subscriptionId: string,
 			data?: Pick<SubscriptionPauseRequest, "resumes_at">,
 		) => {
+			const current = await findOne("subscriptions", [
+				{ field: "id", value: subscriptionId },
+			]);
+			if (!current) return null;
+			const pausedAt = now();
+			const awaitingRenewal =
+				current.status === SubscriptionStatus.ACTIVE &&
+				current.current_period_end <= pausedAt;
 			const result = await update(
 				"subscriptions",
 				[
@@ -7917,10 +7937,14 @@ export const createInternalAdapter = (
 						value: [SubscriptionStatus.ACTIVE, SubscriptionStatus.TRIALING],
 						operator: "in",
 					},
+					{
+						field: "current_period_end",
+						value: current.current_period_end,
+					},
 				],
 				{
 					status: SubscriptionStatus.PAUSED,
-					paused_at: now(),
+					paused_at: awaitingRenewal ? current.current_period_end : pausedAt,
 					resumes_at: data?.resumes_at
 						? new Date(data.resumes_at * 1000)
 						: undefined,
