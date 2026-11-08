@@ -4424,7 +4424,7 @@ const retrySubscriptionPayment = async (
 	if (subscription.status !== "PAST_DUE") return;
 
 	const invoice = await internalAdapter.findInvoiceById(data.invoice_id);
-	if (invoice?.status !== InvoiceStatus.OPEN) return;
+	if (invoice?.status !== InvoiceStatus.OPEN || invoice.amount_due <= 0) return;
 
 	const attempt = invoice.attempt_count + 1;
 	if (attempt > data.max_attempts) {
