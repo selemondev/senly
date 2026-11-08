@@ -386,6 +386,36 @@ alter table `usage_records` modify column `price_id` varchar(36) character set a
 
 Run `migrate` again afterwards. It adds the foreign key `usage_records_price_id_prices_id_fk_2`.
 
+### Usage line meters
+
+Renewal and closing invoices record the meter each usage line billed in `invoice_line_items.meter_id`. `migrate` adds the column empty, so usage lines written before the upgrade carry no meter. Events those lines billed can bill a second time on another subscription of the same customer on the same meter.
+
+No exact rule tells those lines apart from invoice items added through the API. This query lists the lines on a metered price that billed an elapsed period of a subscription, which covers every renewal and closing usage line:
+
+```sql tab="PostgreSQL"
+select l."id", l."invoice_id", l."description", p."meter_id"
+from "invoice_line_items" l
+join "invoices" i on i."id" = l."invoice_id"
+join "prices" p on p."id" = l."price_id"
+where p."type" = 'METERED'
+  and i."subscription_id" is not null
+  and l."meter_id" is null
+  and (i."period_start" is null or l."period_end" <= i."period_start");
+```
+
+```sql tab="MySQL"
+select l.`id`, l.`invoice_id`, l.`description`, p.`meter_id`
+from `invoice_line_items` l
+join `invoices` i on i.`id` = l.`invoice_id`
+join `prices` p on p.`id` = l.`price_id`
+where p.`type` = 'METERED'
+  and i.`subscription_id` is not null
+  and l.`meter_id` is null
+  and (i.`period_start` is null or l.`period_end` <= i.`period_start`);
+```
+
+Renewal and closing usage lines have the description `<meter name>: <n> measured units; <n> credited; <n> billable`. Set `meter_id` to the listed `meter_id` on those lines only, and leave invoice items added through the API empty.
+
 ## generate
 
 Writes the statements `migrate` would run to a SQL file instead of running them, for teams that apply migrations with their own tool.
