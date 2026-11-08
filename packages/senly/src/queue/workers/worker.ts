@@ -53,6 +53,7 @@ import {
 	revokeBenefitsForRefundedPayment,
 	revokeBenefitsForScope,
 } from "@/core/benefits/grant-service";
+import { syncSubscriptionBenefits } from "@/core/benefits/plan-change";
 import { emitCustomerStateChanged } from "@/core/benefits/state-changed";
 import {
 	isBreakerOpen,
@@ -235,6 +236,14 @@ import {
 	planNextRetry,
 	snapToWindow,
 } from "@/core/subscriptions/retry-policy";
+import type {
+	RecordedScheduleChange,
+	RecordedScheduleTransition,
+} from "@/core/subscriptions/schedule-events";
+import {
+	applyDueSubscriptionSchedule,
+	cancelPendingSubscriptionSchedule,
+} from "@/core/subscriptions/schedule-events";
 import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
 import type {
 	InternalAdapter,
@@ -523,6 +532,64 @@ const runWorkerResourceTransitionEffects = async (options: {
 			});
 		},
 	);
+};
+
+const runScheduleTransitionEffects = async (
+	context: PaymentContext,
+	internalAdapter: InternalAdapter,
+	options: {
+		change: RecordedScheduleChange | RecordedScheduleTransition;
+		customerId: string;
+		subscriptionId: string;
+		scope: string;
+	},
+) => {
+	const { change } = options;
+	await runWorkerPostCommitEffects(
+		context,
+		change.event,
+		options.scope,
+		async () => {
+			emitEvent(context, {
+				type: change.event.type,
+				data: buildEventData({
+					domain: "subscription_schedule",
+					action: change.event.type.replace(/^subscription_schedule\./, ""),
+					resource: change.schedule,
+					apiEvent: getWorkerApiEventMeta(change.event),
+					related: {
+						subscription: { id: options.subscriptionId },
+						customer: { id: options.customerId },
+					},
+				}),
+			});
+			await internalAdapter.createAuditLog({
+				action: AuditAction.UPDATE,
+				actor_type: AuditActor.SYSTEM,
+				object_type: "subscription_schedule",
+				object_id: change.schedule.id,
+				changes: { before: change.previous, after: change.schedule },
+				api_version: change.event.api_version ?? DEFAULT_VERSION,
+				...getWorkerAuditMetadata(change.event.request_id),
+			});
+		},
+	);
+	if ("outcome" in change && change.outcome !== "failed") {
+		await syncSubscriptionBenefits(context, {
+			customerId: options.customerId,
+			subscriptionId: options.subscriptionId,
+		}).catch((error: unknown) => {
+			context.logger.error(
+				error instanceof Error ? error : new Error(String(error)),
+				{
+					details: {
+						operation: "benefit_sync_after_scheduled_change_failed",
+						subscriptionId: options.subscriptionId,
+					},
+				},
+			);
+		});
+	}
 };
 
 const requireCustomer = async (
@@ -5094,6 +5161,8 @@ const endScheduledCancellation = async (options: {
 		options;
 	const requestId = `job:${job.id}`;
 	let balanceEffects: CustomerBalanceEffectsInput[] = [];
+	let canceledSchedule: RecordedScheduleChange | null = null;
+
 	const subscriptionCanceled = await atomicStateChange(
 		options.adapter,
 		internalAdapter,
@@ -5126,6 +5195,11 @@ const endScheduledCancellation = async (options: {
 					...sub
 				} = canceled;
 				balanceEffects = balance_effects ? [balance_effects] : [];
+				canceledSchedule = await cancelPendingSubscriptionSchedule(
+					internalAdapter,
+					subscriptionId,
+					{ apiVersion: options.apiVersion, requestId: `job:${job.id}` },
+				);
 				return sub;
 			},
 			event: (sub) => ({
@@ -5166,6 +5240,14 @@ const endScheduledCancellation = async (options: {
 		await runCustomerBalanceEffects(context, effects);
 	}
 
+	if (canceledSchedule) {
+		await runScheduleTransitionEffects(context, internalAdapter, {
+			change: canceledSchedule,
+			customerId: subscription.customer_id,
+			subscriptionId,
+			scope: "subscription_schedule.canceled.subscription_ended",
+		});
+	}
 	if (canceledSubscription.status === "CANCELED") {
 		const finalInvoicePending =
 			(await internalAdapter.findSubscriptionRenewalDueAt(subscriptionId)) !==
@@ -5339,6 +5421,9 @@ const renewSubscription = async (
 	}
 
 	let renewedPeriodEnd: number | null = null;
+	let scheduleChange: RecordedScheduleTransition | null = null;
+	let itemSwap: { result: SubscriptionResponse; event: EventResponse } | null =
+		null;
 
 	const invoiceCreated = await atomicStateChange(adapter, internalAdapter, {
 		requireTransaction: true,
@@ -5352,15 +5437,49 @@ const renewSubscription = async (
 			);
 			if (!period) return null;
 			renewedPeriodEnd = period.current_period_end;
+			scheduleChange = await applyDueSubscriptionSchedule(
+				internalAdapter,
+				data.subscription_id,
+				new Date(jobPeriodEnd * 1000),
+				{ apiVersion, requestId: `job:${job.id}` },
+			);
+			if (scheduleChange && scheduleChange.outcome !== "failed") {
+				const swapped = await internalAdapter.findSubscriptionById(
+					data.subscription_id,
+				);
+				if (swapped) {
+					itemSwap = {
+						result: swapped,
+						event: await internalAdapter.createEvent({
+							type: EventsEnum.SUBSCRIPTION_UPDATED,
+							data: {
+								subscription: swapped,
+								previous_attributes: { items: subscription.items },
+							},
+							object_type: "subscription",
+							object_id: data.subscription_id,
+							api_version: apiVersion,
+							request_id: `job:${job.id}`,
+							idempotency_key: generateEventIdempotencyKey(
+								EventsEnum.SUBSCRIPTION_UPDATED,
+								`${data.subscription_id}:schedule:${jobPeriodEnd}`,
+							),
+						}),
+					};
+				}
+			}
 			await emitJobStateChanged(
 				internalAdapter,
 				apiVersion,
 				job,
 				subscription.customer_id,
 			);
+			const usageItems = scheduleChange?.usageItems;
 			return internalAdapter.createRenewalInvoice(
 				data.subscription_id,
-				period.ended_period,
+				usageItems
+					? { ...period.ended_period, usageItems }
+					: period.ended_period,
 			);
 		},
 		event: (inv) =>
@@ -5381,6 +5500,30 @@ const renewSubscription = async (
 	});
 
 	const invoice = invoiceCreated.result;
+
+	if (scheduleChange) {
+		await runScheduleTransitionEffects(context, internalAdapter, {
+			change: scheduleChange,
+			customerId: subscription.customer_id,
+			subscriptionId: data.subscription_id,
+			scope: "subscription_schedule.renewal",
+		});
+	}
+
+	if (itemSwap) {
+		await runWorkerResourceTransitionEffects({
+			context,
+			internalAdapter,
+			change: itemSwap,
+			scope: "subscription.updated.schedule",
+			runtimeType: "subscription.updated",
+			domain: "subscription",
+			action: "updated",
+			objectType: "subscription",
+			objectId: data.subscription_id,
+			before: subscription,
+		});
+	}
 
 	if (invoice) {
 		await runWorkerResourceTransitionEffects({
@@ -5529,6 +5672,7 @@ const endSubscriptionTrial = async (
 		ReturnType<typeof internalAdapter.findSubscriptionById>
 	> = null;
 	let trialPeriodEnd: number | null = null;
+	let scheduleChange: RecordedScheduleTransition | null = null;
 
 	const invoiceCreated = await atomicStateChange(adapter, internalAdapter, {
 		requireTransaction: true,
@@ -5543,6 +5687,12 @@ const endSubscriptionTrial = async (
 			);
 			if (!period) return null;
 			trialPeriodEnd = period.current_period_end;
+			scheduleChange = await applyDueSubscriptionSchedule(
+				internalAdapter,
+				data.subscription_id,
+				new Date(subscription.current_period_end * 1000),
+				{ apiVersion, requestId: `job:${job.id}` },
+			);
 			await emitJobStateChanged(
 				internalAdapter,
 				apiVersion,
@@ -5575,7 +5725,10 @@ const endSubscriptionTrial = async (
 				type: EventsEnum.SUBSCRIPTION_UPDATED,
 				data: {
 					subscription: activatedSubscription,
-					previous_attributes: { status: "TRIALING" },
+					previous_attributes:
+						scheduleChange && scheduleChange.outcome !== "failed"
+							? { status: "TRIALING", items: subscription.items }
+							: { status: "TRIALING" },
 				},
 				object_type: "subscription",
 				object_id: data.subscription_id,
@@ -5590,6 +5743,14 @@ const endSubscriptionTrial = async (
 	});
 
 	const invoice = invoiceCreated.result;
+	if (scheduleChange) {
+		await runScheduleTransitionEffects(context, internalAdapter, {
+			change: scheduleChange,
+			customerId: subscription.customer_id,
+			subscriptionId: data.subscription_id,
+			scope: "subscription_schedule.trial_end",
+		});
+	}
 	if (!invoice) return;
 
 	await runWorkerResourceTransitionEffects({
@@ -6177,6 +6338,7 @@ const cancelSubscriptionJob = async (
 	const requestId = `job:${job.id}`;
 	let voidedInvoices: VoidedInvoice[] = [];
 	let balanceEffects: CustomerBalanceEffectsInput[] = [];
+	let canceledSchedule: RecordedScheduleChange | null = null;
 	const subscriptionCanceled = await atomicStateChange(
 		adapter,
 		internalAdapter,
@@ -6216,6 +6378,13 @@ const cancelSubscriptionJob = async (
 								...getWorkerAuditMetadata(requestId),
 							},
 						},
+					);
+				}
+				if (sub.status === SubscriptionStatus.CANCELED) {
+					canceledSchedule = await cancelPendingSubscriptionSchedule(
+						internalAdapter,
+						data.subscription_id,
+						{ apiVersion, requestId },
 					);
 				}
 				return sub;
@@ -6278,6 +6447,15 @@ const cancelSubscriptionJob = async (
 		objectId: data.subscription_id,
 		before: subscription,
 	});
+
+	if (canceledSchedule) {
+		await runScheduleTransitionEffects(context, internalAdapter, {
+			change: canceledSchedule,
+			customerId: subscription.customer_id,
+			subscriptionId: data.subscription_id,
+			scope: "subscription_schedule.canceled.subscription_ended",
+		});
+	}
 
 	for (const voided of voidedInvoices) {
 		await runVoidedInvoiceEffects(context, voided);
@@ -6823,6 +7001,29 @@ const resumePausedSubscription = async (
 
 	const resumed = subscriptionResumed.result;
 	if (!resumed) return;
+
+	if (resumed.scheduleChange) {
+		await runScheduleTransitionEffects(context, internalAdapter, {
+			change: resumed.scheduleChange,
+			customerId: subscription.customer_id,
+			subscriptionId: data.subscription_id,
+			scope: "subscription_schedule.resume",
+		});
+	}
+	if (resumed.itemSwap) {
+		await runWorkerResourceTransitionEffects({
+			context,
+			internalAdapter,
+			change: resumed.itemSwap,
+			scope: "subscription.updated.schedule.resume",
+			runtimeType: "subscription.updated",
+			domain: "subscription",
+			action: "updated",
+			objectType: "subscription",
+			objectId: data.subscription_id,
+			before: subscription,
+		});
+	}
 
 	await runWorkerResourceTransitionEffects({
 		context,

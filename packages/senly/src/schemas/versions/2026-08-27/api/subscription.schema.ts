@@ -11,6 +11,7 @@ import { metadataSchema } from "@/core/utils/metadata";
 import { publicIdSchema } from "@/core/utils/public-id";
 
 import { priceResponseSchema } from "./price.schema";
+import { subscriptionScheduleResponseSchema } from "./subscription-schedule.schema";
 
 const MetadataSchema = metadataSchema;
 const SubscriptionStatusSchema = z.enum(
@@ -87,6 +88,8 @@ export const subscriptionRetrieveRequestSchema = z.object({
 	id: SubscriptionIdSchema,
 });
 
+export const SUBSCRIPTION_UPDATE_APPLY_AT = ["now", "period_end"] as const;
+
 export const subscriptionUpdateRequestSchema = z
 	.object({
 		items: z.array(subscriptionItemRequestSchema).min(1).optional(),
@@ -98,18 +101,72 @@ export const subscriptionUpdateRequestSchema = z
 		proration_behavior: ProrationBehaviorSchema.optional(),
 		trial_end: z.union([TimestampSchema, z.literal("now")]).optional(),
 		trial_settings: TrialSettingsSchema.optional(),
+		apply_at: z.enum(SUBSCRIPTION_UPDATE_APPLY_AT).optional(),
 		metadata: MetadataSchema.optional(),
 	})
 	.refine(
 		(data) => {
-			const { proration_behavior: _proration_behavior, ...updateFields } = data;
+			const {
+				proration_behavior: _proration_behavior,
+				apply_at: _apply_at,
+				...updateFields
+			} = data;
 			return Object.values(updateFields).some((val) => val !== undefined);
 		},
 		{
 			message:
-				"At least one field must be provided (excluding proration_behavior)",
+				"At least one field must be provided (excluding proration_behavior and apply_at)",
 		},
-	);
+	)
+	.superRefine((data, issue) => {
+		if (data.apply_at !== "period_end") return;
+		if (data.items === undefined) {
+			issue.addIssue({
+				code: "custom",
+				path: ["items"],
+				message: "items is required when apply_at is period_end",
+			});
+		}
+		for (const [index, item] of (data.items ?? []).entries()) {
+			if (item.metadata !== undefined) {
+				issue.addIssue({
+					code: "custom",
+					path: ["items", index, "metadata"],
+					message:
+						"Item metadata is not scheduled; set it with POST /subscription_items/:id after the change applies",
+				});
+			}
+		}
+		for (const field of [
+			"payment_method_id",
+			"discount_id",
+			"cancel_at_period_end",
+			"collection_method",
+			"days_until_due",
+			"metadata",
+			"trial_end",
+			"trial_settings",
+		] as const) {
+			if (data[field] !== undefined) {
+				issue.addIssue({
+					code: "custom",
+					path: [field],
+					message: `${field} applies now; send it in a separate request without apply_at`,
+				});
+			}
+		}
+		if (
+			data.proration_behavior !== undefined &&
+			data.proration_behavior !== ProrationBehavior.NONE
+		) {
+			issue.addIssue({
+				code: "custom",
+				path: ["proration_behavior"],
+				message:
+					"A change at period end has nothing to prorate; send proration_behavior NONE or leave it out",
+			});
+		}
+	});
 
 export const subscriptionCancelRequestSchema = z.object({
 	cancel_at_period_end: z.boolean().default(true),
@@ -197,8 +254,16 @@ export const subscriptionCancelResponseSchema =
 		proration_credit: subscriptionProrationCreditSchema.nullable(),
 	});
 
+export const subscriptionScheduledUpdateResponseSchema =
+	subscriptionResponseSchema.extend({
+		schedule: subscriptionScheduleResponseSchema.optional(),
+	});
+
 export type SubscriptionProrationCredit = z.infer<
 	typeof subscriptionProrationCreditSchema
+>;
+export type SubscriptionScheduledUpdateResponse = z.infer<
+	typeof subscriptionScheduledUpdateResponseSchema
 >;
 export type SubscriptionItemRequest = z.infer<
 	typeof subscriptionItemRequestSchema
