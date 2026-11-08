@@ -179,6 +179,8 @@ import type {
 	SubscriptionSeatResponse,
 	SubscriptionUpdateRequest,
 	TransactionResponse,
+	UsageAlertResponse,
+	UsageAlertThreshold,
 	UsageEventCreate,
 	UsageEventListResponse,
 	UsageEventResponse,
@@ -234,6 +236,7 @@ import type {
 	SweepPage,
 	TestClockRef,
 	TestClockResponse,
+	UsageWriteOptions,
 	WebhookEndpointSigningState,
 } from "@/core/types/context";
 import type { DBAdapter, Where } from "@/core/types/db/adapter";
@@ -305,6 +308,7 @@ import { createInvoiceExternalReferenceMethods } from "./internal/invoice-extern
 import { createCursorPager, createKeysetPager } from "./internal/pagination";
 import { createSubscriptionScheduleMethods } from "./internal/subscription-schedules";
 import { createTransactionMethods } from "./internal/transactions";
+import { createUsageAlertMethods } from "./internal/usage-alerts";
 
 type UnknownRecord = Record<string, unknown>;
 
@@ -556,6 +560,15 @@ type EventDataMap = {
 	};
 
 	[EventsEnum.USAGE_RECORD_CREATED]: { usage_record: UsageRecordResponse };
+
+	[EventsEnum.METER_THRESHOLD_REACHED]: {
+		usage_alert: UsageAlertResponse;
+		threshold: UsageAlertThreshold;
+		usage: number;
+		limit: number | null;
+		period_start: number;
+		blocked: boolean;
+	};
 
 	[EventsEnum.INVOICE_CREATED]: { invoice: InvoiceResponse };
 	[EventsEnum.INVOICE_UPDATED]: {
@@ -3391,6 +3404,20 @@ export const createInternalAdapter = (
 			inRecordedOrder(readings),
 		);
 	};
+
+	const usageAlerts = createUsageAlertMethods({
+		ops: { create, findOne, findMany, remove },
+		measuredMeterUsage,
+		reportedItemUsage: (price, item, periodStart, periodEnd) =>
+			reportedPriceUsage(
+				price,
+				item.subscription_id,
+				[item],
+				periodStart,
+				periodEnd,
+			),
+		readMeterProperty,
+	});
 
 	const licensedLineAmount = async (
 		price: DbPrice,
@@ -12878,6 +12905,7 @@ export const createInternalAdapter = (
 
 		createUsageEvent: async (
 			input: UsageEventCreate,
+			options?: UsageWriteOptions,
 		): Promise<UsageEventResponse> => {
 			const customer = await findOne("customers", [
 				{ field: "external_id", value: input.external_customer_id },
@@ -12952,6 +12980,11 @@ export const createInternalAdapter = (
 								400,
 							);
 						}
+						const checkUsageCaps = await usageAlerts.guardUsageCaps(
+							{ customer_id: customer.id, meter_ids: [...acceptingMeterIds] },
+							input.timestamp,
+							{ properties: input.properties },
+						);
 						const created = await create("usage_events", {
 							external_customer_id: input.external_customer_id,
 							customer_id: customer.id,
@@ -12961,6 +12994,7 @@ export const createInternalAdapter = (
 							timestamp: input.timestamp,
 						});
 						await applyEventToRollups(adapter, rollupOps, created);
+						options?.onUsageAlertsMeasured?.(await checkUsageCaps());
 						return created;
 					},
 					{ nested: "savepoint", requireTransaction: true },
@@ -13422,6 +13456,7 @@ export const createInternalAdapter = (
 			}),
 
 		...createCustomerPortalSessionMethods({ create, findOne, update }),
+		...usageAlerts.methods,
 
 		...createTransactionMethods({
 			ops: { create, findOne, findMany, update },
@@ -13878,13 +13913,16 @@ export const createInternalAdapter = (
 			} satisfies AdapterList<AgentOrderApprovalListResponse>;
 		},
 
-		createUsageRecord: async (record: {
-			subscription_item_id: string;
-			quantity: number;
-			recorded_at?: number;
-			idempotency_key: string;
-			metadata?: Metadata;
-		}) =>
+		createUsageRecord: async (
+			record: {
+				subscription_item_id: string;
+				quantity: number;
+				recorded_at?: number;
+				idempotency_key: string;
+				metadata?: Metadata;
+			},
+			options?: UsageWriteOptions,
+		) =>
 			runWithTransaction(adapter, async () => {
 				const unlockedItem = await findOne("subscription_items", [
 					{ field: "id", value: record.subscription_item_id },
@@ -13951,6 +13989,11 @@ export const createInternalAdapter = (
 					);
 				}
 
+				const checkUsageCaps = await usageAlerts.guardUsageCaps(
+					{ subscription_item_id: subscriptionItem.id },
+					recordedAt,
+					{ quantity: record.quantity },
+				);
 				const result = await create("usage_records", {
 					subscription_id: subscriptionItem.subscription_id,
 					subscription_item_id: record.subscription_item_id,
@@ -13960,6 +14003,7 @@ export const createInternalAdapter = (
 					idempotency_key: record.idempotency_key,
 					metadata: record.metadata ?? {},
 				});
+				options?.onUsageAlertsMeasured?.(await checkUsageCaps());
 				return usageRecordResponse(result);
 			}),
 

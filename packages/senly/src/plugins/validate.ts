@@ -30,6 +30,7 @@ const CORE_NAMESPACE_KEYS = new Set([
 	"meters",
 	"meterEvents",
 	"usageRecords",
+	"usageAlerts",
 	"testClocks",
 	"reports",
 	"ledgerEntries",
