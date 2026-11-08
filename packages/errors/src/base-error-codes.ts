@@ -17,6 +17,7 @@ export const SENLY_BASE_ERROR_CODES = defineErrorCodes({
 	INVALID_UUID: "Invalid UUID format",
 	INVALID_LIMIT: "Invalid pagination limit",
 	INVALID_CURSOR: "Pagination cursor names no object in this list",
+	INVALID_TIME_ZONE: "Time zone is not an IANA time zone name",
 	INVALID_STATUS: "Invalid status value",
 	INVALID_URL: "Invalid URL format",
 	URL_NOT_HTTPS: "Webhook endpoint URL must use HTTPS",
