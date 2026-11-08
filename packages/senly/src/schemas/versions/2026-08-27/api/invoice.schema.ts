@@ -1,4 +1,9 @@
-import { CollectionMethod, Currency, InvoiceStatus } from "@senly/shared";
+import {
+	CollectionMethod,
+	Currency,
+	InvoiceBillingReason,
+	InvoiceStatus,
+} from "@senly/shared";
 import * as z from "zod";
 
 import { PARTIAL_PAYMENTS_SETTINGS } from "@/core/invoices/partial-payments";
@@ -27,6 +32,9 @@ const CollectionMethodSchema = z.enum(
 	Object.values(CollectionMethod) as [string, ...string[]],
 );
 const PartialPaymentsSchema = z.enum(PARTIAL_PAYMENTS_SETTINGS);
+const InvoiceBillingReasonSchema = z.enum(
+	Object.values(InvoiceBillingReason) as [string, ...string[]],
+);
 
 export const invoiceRetrieveRequestSchema = z.object({
 	id: InvoiceIdSchema,
@@ -103,7 +111,7 @@ export const invoiceItemResponseSchema = z.object({
 	object: z.literal("invoice_item"),
 	price_id: PriceIdSchema.nullable(),
 	description: z.string(),
-	quantity: z.number().int().positive(),
+	quantity: z.number().int().nonnegative(),
 	unit_amount: z.number().int(),
 	amount: z.number().int(),
 	currency: CurrencySchema,
@@ -166,6 +174,7 @@ export const invoiceResponseSchema = z.object({
 	period: InvoicePeriodSchema,
 	due_date: z.number().nullable(),
 	collection_method: CollectionMethodSchema,
+	billing_reason: InvoiceBillingReasonSchema.nullable(),
 	auto_advance: z.boolean(),
 	attempt_count: z.number().int(),
 	next_payment_attempt: z.number().nullable(),

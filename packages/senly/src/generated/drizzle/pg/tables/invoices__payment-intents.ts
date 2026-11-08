@@ -24,6 +24,7 @@ import { uuidv7 } from "uuidv7";
 import {
 	collectionMethodType,
 	currencyType,
+	invoiceBillingReason,
 	invoicePartialPayments,
 	invoiceStatus,
 	paymentIntentStatus,
@@ -133,6 +134,7 @@ export const invoiceSchema: any = pgTable(
 		})
 			.notNull()
 			.defaultNow(),
+		billingReason: invoiceBillingReason("billing_reason"),
 	},
 	(table) => [
 		foreignKey({

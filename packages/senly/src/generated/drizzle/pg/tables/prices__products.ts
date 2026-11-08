@@ -123,6 +123,7 @@ export const priceSchema: any = pgTable(
 		})
 			.notNull()
 			.defaultNow(),
+		billingThresholdAmountGte: integer("billing_threshold_amount_gte"),
 	},
 	(table) => [
 		foreignKey({

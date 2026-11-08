@@ -104,6 +104,10 @@ export const invoiceStatus = pgEnum("invoice_status", [
 	"UNCOLLECTIBLE",
 ]);
 
+export const invoiceBillingReason = pgEnum("invoice_billing_reason", [
+	"THRESHOLD",
+]);
+
 export const webhookEventShape = pgEnum("webhook_event_shape", [
 	"snapshot",
 	"thin",

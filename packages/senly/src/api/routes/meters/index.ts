@@ -38,6 +38,7 @@ import {
 	usageEventListSchema,
 	usageEventRetrieveSchema,
 } from "@/core/schemas";
+import { enqueueThresholdChecks } from "@/core/subscriptions/threshold-invoicing";
 import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
 import type {
 	PaymentContext,
@@ -164,6 +165,13 @@ const recordMeterEvent = async (
 			throw error;
 		}
 	});
+	if (customer) {
+		await enqueueThresholdChecks(
+			ctx.context,
+			stripPrefix(customer.id),
+			customer.test_clock_id ?? null,
+		);
+	}
 	const customerId = event.customer_id;
 	if (measured && customerId) {
 		const evaluations = measured;

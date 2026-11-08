@@ -40,6 +40,10 @@ const TransformQuantityResponseSchema = z.object({
 	round: QuantityRoundSchema.nullable(),
 });
 
+export const billingThresholdsSchema = z.object({
+	amount_gte: z.number().int().positive(),
+});
+
 export const priceCreateSchema = z
 	.object({
 		product_id: SenlyProductIdSchema,
@@ -54,6 +58,7 @@ export const priceCreateSchema = z
 		usage_aggregation: UsageAggregationSchema.optional(),
 		active: z.boolean().default(true),
 		transform_quantity: TransformQuantityCreateSchema.optional(),
+		billing_thresholds: billingThresholdsSchema.optional(),
 		metadata: PriceMetadataSchema.optional(),
 	})
 	.refine(
@@ -98,6 +103,11 @@ export const priceCreateSchema = z
 			message:
 				"transform_quantity.divide_by (the package size) required for PACKAGE prices",
 		},
+	)
+	.refine(
+		(data) =>
+			data.billing_thresholds === undefined || data.type === Price.METERED,
+		{ message: "billing_thresholds is allowed only for METERED prices" },
 	);
 
 export const priceRetrieveSchema = z.object({
@@ -146,6 +156,7 @@ export const priceResponseSchema = z.object({
 	trial_period_days: z.number().int().nullable(),
 	usage_aggregation: UsageAggregationSchema.nullable(),
 	transform_quantity: TransformQuantityResponseSchema,
+	billing_thresholds: billingThresholdsSchema.nullable(),
 	active: z.boolean(),
 	archived_at: z.number().int().nullable(),
 	metadata: PriceMetadataSchema.default({}),

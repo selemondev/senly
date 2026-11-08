@@ -37,6 +37,8 @@ create type "trial_missing_payment_method_type" as enum ('CANCEL', 'CREATE_INVOI
 
 create type "invoice_status" as enum ('DRAFT', 'OPEN', 'PAID', 'VOID', 'UNCOLLECTIBLE');
 
+create type "invoice_billing_reason" as enum ('THRESHOLD');
+
 create type "webhook_event_shape" as enum ('snapshot', 'thin');
 
 create type "webhook_endpoint_disabled_reason" as enum ('manual', 'gone', 'failing');
@@ -247,6 +249,7 @@ create table "prices" (
   "metadata" jsonb,
   "created_at" timestamp(6) with time zone not null default statement_timestamp(),
   "updated_at" timestamp(6) with time zone not null default statement_timestamp(),
+  "billing_threshold_amount_gte" integer,
   constraint "price_recurring_fields_check" check ((("type" in ('RECURRING', 'METERED')) AND ("billing_interval" is not null) AND ("billing_interval_count" is not null) AND ("billing_interval_count" > 0)) OR (("type" = 'ONE_TIME') AND ("billing_interval" is null) AND ("billing_interval_count" is null) AND ("trial_period_days" is null))),
   constraint "price_meter_check" check ((("type" = 'METERED') AND ("meter_id" is not null)) OR (("type" != 'METERED') AND ("meter_id" is null))),
   constraint "price_usage_aggregation_check" check ((("model" in ('PER_UNIT', 'TIERED', 'VOLUME')) AND ("usage_aggregation" is not null)) OR (("model" not in ('PER_UNIT', 'TIERED', 'VOLUME')) AND ("usage_aggregation" is null))),
@@ -436,6 +439,7 @@ create table "subscriptions" (
   "usage_invoice_due_at" timestamp(6) with time zone,
   "usage_period_start" timestamp(6) with time zone,
   "usage_period_end" timestamp(6) with time zone,
+  "billing_threshold_amount_gte" integer,
   constraint "subscriptions_collection_method_days_check" check ((("collection_method" = 'SEND_INVOICE') AND ("days_until_due" is not null) AND ("days_until_due" > 0)) OR ("collection_method" = 'CHARGE_AUTOMATICALLY')),
   constraint "subscriptions_period_range_check" check ("current_period_start" < "current_period_end"),
   constraint "subscriptions_trial_range_check" check (("trial_start" is null) OR ("trial_end" is null) OR ("trial_start" < "trial_end")),
@@ -631,6 +635,7 @@ create table "invoices" (
   "test_clock_id" uuid,
   "created_at" timestamp(6) with time zone not null default statement_timestamp(),
   "updated_at" timestamp(6) with time zone not null default statement_timestamp(),
+  "billing_reason" "invoice_billing_reason",
   constraint "invoices_subtotal_non_negative_check" check ("subtotal" >= 0),
   constraint "invoices_tax_non_negative_check" check ("tax" >= 0),
   constraint "invoices_discount_non_negative_check" check ("discount" >= 0),
