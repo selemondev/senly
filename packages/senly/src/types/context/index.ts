@@ -888,6 +888,10 @@ export interface InternalAdapter<
 		invoice: InvoiceResponse | null;
 		balanceEffects: CustomerBalanceEffectsInput | null;
 	} | null>;
+	createDeferredUsageInvoice(
+		subscriptionId: string,
+		writer?: CustomerBalanceWriter,
+	): Promise<InvoiceResponse | null>;
 	voidInvoice(invoice_id: string): Promise<InvoiceResponse | null>;
 	returnAppliedInvoiceBalance(
 		invoice_id: string,
@@ -1690,6 +1694,13 @@ export interface InternalAdapter<
 	): Promise<{ id: string; current_period_end: number }[]>;
 	/** Licensed amount, after discount and tax, of the next period invoice; metered usage is not included. */
 	estimateSubscriptionRenewalAmount(subscription_id: string): Promise<number>;
+	findSubscriptionUsageInvoiceDue(
+		subscription_id: string,
+	): Promise<{ due_at: Date; period_end: Date } | null>;
+	findSubscriptionsDueForUsageInvoice(
+		before: Date,
+		page?: SweepPage,
+	): Promise<{ id: string; current_period_end: number }[]>;
 	findSubscriptionsWithExpiringTrials(
 		before: Date,
 		page?: SweepPage,

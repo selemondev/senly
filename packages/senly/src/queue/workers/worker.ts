@@ -5357,6 +5357,62 @@ const billDeferredFinalInvoice = async (
 	await enqueueInvoiceFinalize(queues, { invoice_id: invoice.id });
 };
 
+const billDeferredUsageInvoice = async (
+	context: PaymentContext,
+	job: Job<SubscriptionJobData>,
+	internalAdapter: InternalAdapter,
+	queues: InternalQueues,
+	adapter: DBAdapter,
+	apiVersion: ApiVersion,
+	subscription: SubscriptionResponse,
+) => {
+	const invoiceCreated = await atomicStateChange(adapter, internalAdapter, {
+		requireTransaction: true,
+		execute: async () => {
+			await lockSubscriptionAndEmitStateChanged(
+				internalAdapter,
+				apiVersion,
+				job,
+				subscription,
+			);
+			return internalAdapter.createDeferredUsageInvoice(subscription.id, {
+				apiVersion,
+				requestId: `job:${job.id}`,
+			});
+		},
+		event: (invoice) =>
+			invoice
+				? {
+						type: EventsEnum.INVOICE_CREATED,
+						data: { invoice },
+						object_type: "invoice",
+						object_id: invoice.id,
+						api_version: apiVersion,
+						request_id: `job:${job.id}`,
+						idempotency_key: generateEventIdempotencyKey(
+							EventsEnum.INVOICE_CREATED,
+							invoice.id,
+						),
+					}
+				: null,
+	});
+	const invoice = invoiceCreated.result;
+	if (!invoice) return;
+	await runWorkerResourceTransitionEffects({
+		context,
+		internalAdapter,
+		change: { result: invoice, event: invoiceCreated.event },
+		scope: "invoice.created.usage",
+		runtimeType: "invoice.created",
+		domain: "invoice",
+		action: "created",
+		objectType: "invoice",
+		objectId: invoice.id,
+		auditAction: AuditAction.CREATE,
+	});
+	await enqueueInvoiceFinalize(queues, { invoice_id: invoice.id });
+};
+
 const renewSubscription = async (
 	context: PaymentContext,
 	job: Job<SubscriptionJobData>,
@@ -5370,6 +5426,21 @@ const renewSubscription = async (
 		SubscriptionJobData,
 		{ type: "renewal" }
 	>;
+
+	const usageDue = await internalAdapter.findSubscriptionUsageInvoiceDue(
+		data.subscription_id,
+	);
+	if (usageDue && usageDue.due_at <= now()) {
+		await billDeferredUsageInvoice(
+			context,
+			job,
+			internalAdapter,
+			queues,
+			adapter,
+			apiVersion,
+			subscription,
+		);
+	}
 
 	if (
 		subscription.status !== "CANCELED" &&
