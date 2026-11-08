@@ -30,9 +30,13 @@ import {
 	publicIdOpenApi,
 } from "@/core/api/utils/openapi";
 import {
+	errorSchema,
 	internalErrorResponse,
+	originForbiddenResponse,
 	rateLimitResponse,
 	serviceUnavailableResponse,
+	transactionalInternalErrorResponse,
+	unsupportedMediaTypeResponse,
 } from "@/core/api/utils/openapi-responses";
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { getDurationMs } from "@/core/api/utils/request-timing";
@@ -325,66 +329,37 @@ export const createInvoice = (rateLimiter: RateLimiters) =>
 							},
 						},
 						"400": {
-							description: "Invalid request",
+							description:
+								"Invalid request body, or the subscription belongs to another customer",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
-									schema: {
-										type: "object",
-										properties: {
-											error: {
-												type: "object",
-												properties: {
-													type: {
-														type: "string",
-														enum: ["invalid_request_error"],
-													},
-													code: {
-														type: "string",
-														enum: ["DAYS_UNTIL_DUE_REQUIRED"],
-													},
-													message: { type: "string" },
-													request_id: { type: "string" },
-												},
-												required: ["type", "code", "message", "request_id"],
-											},
-										},
-									},
+									schema: errorSchema(
+										"invalid_request_error",
+										[
+											"VALIDATION_ERROR",
+											"INVALID_JSON",
+											"SUBSCRIPTION_CUSTOMER_MISMATCH",
+										],
+										{ includeParam: true },
+									),
 								},
 							},
 						},
+						"403": originForbiddenResponse,
 						"404": {
 							description: "Customer or subscription not found",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
-									schema: {
-										type: "object",
-										properties: {
-											error: {
-												type: "object",
-												properties: {
-													type: {
-														type: "string",
-														enum: ["invalid_request_error"],
-													},
-													code: {
-														type: "string",
-														enum: [
-															"CUSTOMER_NOT_FOUND",
-															"SUBSCRIPTION_NOT_FOUND",
-														],
-													},
-													message: { type: "string" },
-													request_id: { type: "string" },
-												},
-												required: ["type", "code", "message", "request_id"],
-											},
-										},
-									},
+									schema: errorSchema("invalid_request_error", [
+										"CUSTOMER_NOT_FOUND",
+										"SUBSCRIPTION_NOT_FOUND",
+									]),
 								},
 							},
 						},
+						"415": unsupportedMediaTypeResponse,
 						"429": rateLimitResponse,
 						"500": internalErrorResponse,
 						"503": serviceUnavailableResponse,
@@ -564,29 +539,28 @@ export const retrieveInvoice = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
+						"400": {
+							description: "Invalid path parameter",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema(
+										"invalid_request_error",
+										["VALIDATION_ERROR"],
+										{ includeParam: true },
+									),
+								},
+							},
+						},
+						"403": originForbiddenResponse,
 						"404": {
 							description: "Invoice not found",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
-									schema: {
-										type: "object",
-										properties: {
-											error: {
-												type: "object",
-												properties: {
-													type: {
-														type: "string",
-														enum: ["invalid_request_error"],
-													},
-													code: { type: "string", enum: ["INVOICE_NOT_FOUND"] },
-													message: { type: "string" },
-													request_id: { type: "string" },
-												},
-												required: ["type", "code", "message", "request_id"],
-											},
-										},
-									},
+									schema: errorSchema("invalid_request_error", [
+										"INVOICE_NOT_FOUND",
+									]),
 								},
 							},
 						},
@@ -704,28 +678,27 @@ export const updateInvoice = (rateLimiter: RateLimiters) =>
 							},
 						},
 						"400": {
-							description: "Invoice cannot be updated",
+							description: "Invalid path parameter or request body",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
-									schema: {
-										type: "object",
-										properties: {
-											error: {
-												type: "object",
-												properties: {
-													type: {
-														type: "string",
-														enum: ["invalid_request_error"],
-													},
-													code: { type: "string", enum: ["INVOICE_NOT_DRAFT"] },
-													message: { type: "string" },
-													request_id: { type: "string" },
-												},
-												required: ["type", "code", "message", "request_id"],
-											},
-										},
-									},
+									schema: errorSchema(
+										"invalid_request_error",
+										["VALIDATION_ERROR", "INVALID_JSON"],
+										{ includeParam: true },
+									),
+								},
+							},
+						},
+						"403": originForbiddenResponse,
+						"404": {
+							description: "Invoice not found",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"INVOICE_NOT_FOUND",
+									]),
 								},
 							},
 						},
@@ -734,53 +707,13 @@ export const updateInvoice = (rateLimiter: RateLimiters) =>
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
-									schema: {
-										type: "object",
-										properties: {
-											error: {
-												type: "object",
-												properties: {
-													type: {
-														type: "string",
-														enum: ["invalid_request_error"],
-													},
-													code: { type: "string", enum: ["INVOICE_NOT_DRAFT"] },
-													message: { type: "string" },
-													request_id: { type: "string" },
-												},
-												required: ["type", "code", "message", "request_id"],
-											},
-										},
-									},
+									schema: errorSchema("invalid_request_error", [
+										"INVOICE_NOT_DRAFT",
+									]),
 								},
 							},
 						},
-						"404": {
-							description: "Invoice not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: {
-										type: "object",
-										properties: {
-											error: {
-												type: "object",
-												properties: {
-													type: {
-														type: "string",
-														enum: ["invalid_request_error"],
-													},
-													code: { type: "string", enum: ["INVOICE_NOT_FOUND"] },
-													message: { type: "string" },
-													request_id: { type: "string" },
-												},
-												required: ["type", "code", "message", "request_id"],
-											},
-										},
-									},
-								},
-							},
-						},
+						"415": unsupportedMediaTypeResponse,
 						"429": rateLimitResponse,
 						"500": internalErrorResponse,
 						"503": serviceUnavailableResponse,
@@ -1007,67 +940,53 @@ export const finalizeInvoice = (rateLimiter: RateLimiters) =>
 							},
 						},
 						"400": {
-							description: "Invoice cannot be finalized",
+							description:
+								"Invalid request, the invoice is not a draft, or it has no line items",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
-									schema: {
-										type: "object",
-										properties: {
-											error: {
-												type: "object",
-												properties: {
-													type: {
-														type: "string",
-														enum: ["invalid_request_error"],
-													},
-													code: {
-														type: "string",
-														enum: [
-															"INVOICE_ALREADY_FINALIZED",
-															"INVOICE_ALREADY_PAID",
-															"INVOICE_NO_LINE_ITEMS",
-															"INVALID_STATUS_TRANSITION",
-														],
-													},
-													message: { type: "string" },
-													request_id: { type: "string" },
-												},
-												required: ["type", "code", "message", "request_id"],
-											},
-										},
-									},
+									schema: errorSchema(
+										"invalid_request_error",
+										[
+											"VALIDATION_ERROR",
+											"INVALID_JSON",
+											"INVOICE_ALREADY_FINALIZED",
+											"INVOICE_ALREADY_PAID",
+											"INVOICE_ALREADY_UNCOLLECTIBLE",
+											"INVOICE_ALREADY_VOIDED",
+											"INVOICE_NO_LINE_ITEMS",
+										],
+										{ includeParam: true },
+									),
 								},
 							},
 						},
+						"403": originForbiddenResponse,
 						"404": {
 							description: "Invoice not found",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
-									schema: {
-										type: "object",
-										properties: {
-											error: {
-												type: "object",
-												properties: {
-													type: {
-														type: "string",
-														enum: ["invalid_request_error"],
-													},
-													code: { type: "string", enum: ["INVOICE_NOT_FOUND"] },
-													message: { type: "string" },
-													request_id: { type: "string" },
-												},
-												required: ["type", "code", "message", "request_id"],
-											},
-										},
-									},
+									schema: errorSchema("invalid_request_error", [
+										"INVOICE_NOT_FOUND",
+									]),
 								},
 							},
 						},
+						"409": {
+							description: "Conflicts with the current state",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"INVALID_STATUS_TRANSITION",
+									]),
+								},
+							},
+						},
+						"415": unsupportedMediaTypeResponse,
 						"429": rateLimitResponse,
-						"500": internalErrorResponse,
+						"500": transactionalInternalErrorResponse,
 						"503": serviceUnavailableResponse,
 					},
 				}),
@@ -1320,75 +1239,73 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 							},
 						},
 						"400": {
-							description: "Invoice cannot be paid",
+							description:
+								"Invalid request or Idempotency-Key, the invoice is a draft, paid or void, or the payment method is missing, mismatched or the amount is above the M-PESA limit",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
-									schema: {
-										type: "object",
-										properties: {
-											error: {
-												type: "object",
-												properties: {
-													type: {
-														type: "string",
-														enum: ["invalid_request_error"],
-													},
-													code: {
-														type: "string",
-														enum: [
-															"INVOICE_NOT_FINALIZED",
-															"INVOICE_ALREADY_PAID",
-															"NO_PAYMENT_METHOD",
-															"PAYMENT_METHOD_MISMATCH",
-															"INVALID_STATUS_TRANSITION",
-															"PAYMENT_AMOUNT_EXCEEDS_LIMIT",
-														],
-													},
-													message: { type: "string" },
-													request_id: { type: "string" },
-												},
-												required: ["type", "code", "message", "request_id"],
-											},
-										},
-									},
+									schema: errorSchema(
+										"invalid_request_error",
+										[
+											"VALIDATION_ERROR",
+											"INVALID_JSON",
+											"IDEMPOTENCY_KEY_REQUIRED",
+											"IDEMPOTENCY_KEY_TOO_LONG",
+											"INVOICE_ALREADY_PAID",
+											"INVOICE_ALREADY_VOIDED",
+											"INVOICE_NOT_FINALIZED",
+											"NO_PAYMENT_METHOD",
+											"PAYMENT_AMOUNT_EXCEEDS_LIMIT",
+											"PAYMENT_METHOD_MISMATCH",
+										],
+										{ includeParam: true },
+									),
 								},
 							},
 						},
+						"403": originForbiddenResponse,
 						"404": {
 							description: "Invoice or payment method not found",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
-									schema: {
-										type: "object",
-										properties: {
-											error: {
-												type: "object",
-												properties: {
-													type: {
-														type: "string",
-														enum: ["invalid_request_error"],
-													},
-													code: {
-														type: "string",
-														enum: [
-															"INVOICE_NOT_FOUND",
-															"PAYMENT_METHOD_NOT_FOUND",
-														],
-													},
-													message: { type: "string" },
-													request_id: { type: "string" },
-												},
-												required: ["type", "code", "message", "request_id"],
-											},
-										},
-									},
+									schema: errorSchema("invalid_request_error", [
+										"CUSTOMER_NOT_FOUND",
+										"INVOICE_NOT_FOUND",
+										"PAYMENT_METHOD_NOT_FOUND",
+									]),
+								},
+							},
+						},
+						"409": {
+							description:
+								"A payment for the invoice is in progress, or a request with this Idempotency-Key is in progress, expired or lost its lock",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"IDEMPOTENCY_IN_PROGRESS",
+										"IDEMPOTENCY_OWNERSHIP_LOST",
+										"IDEMPOTENCY_RECORD_EXPIRED",
+										"PAYMENT_INTENT_ALREADY_PROCESSING",
+									]),
+								},
+							},
+						},
+						"415": unsupportedMediaTypeResponse,
+						"422": {
+							description: "Idempotency key reused with a different request",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"IDEMPOTENCY_KEY_REUSE",
+									]),
 								},
 							},
 						},
 						"429": paymentPromptLimitResponse,
-						"500": internalErrorResponse,
+						"500": transactionalInternalErrorResponse,
 						"503": serviceUnavailableResponse,
 					},
 				}),
@@ -1951,61 +1868,33 @@ export const voidInvoice = (rateLimiter: RateLimiters) =>
 							},
 						},
 						"400": {
-							description: "Invoice cannot be voided",
+							description:
+								"Invalid path parameter, or the invoice is paid, void or uncollectible",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
-									schema: {
-										type: "object",
-										properties: {
-											error: {
-												type: "object",
-												properties: {
-													type: {
-														type: "string",
-														enum: ["invalid_request_error"],
-													},
-													code: {
-														type: "string",
-														enum: [
-															"INVOICE_ALREADY_PAID",
-															"INVOICE_ALREADY_VOIDED",
-															"INVALID_STATUS_TRANSITION",
-														],
-													},
-													message: { type: "string" },
-													request_id: { type: "string" },
-												},
-												required: ["type", "code", "message", "request_id"],
-											},
-										},
-									},
+									schema: errorSchema(
+										"invalid_request_error",
+										[
+											"VALIDATION_ERROR",
+											"INVOICE_ALREADY_PAID",
+											"INVOICE_ALREADY_UNCOLLECTIBLE",
+											"INVOICE_ALREADY_VOIDED",
+										],
+										{ includeParam: true },
+									),
 								},
 							},
 						},
+						"403": originForbiddenResponse,
 						"404": {
 							description: "Invoice not found",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
-									schema: {
-										type: "object",
-										properties: {
-											error: {
-												type: "object",
-												properties: {
-													type: {
-														type: "string",
-														enum: ["invalid_request_error"],
-													},
-													code: { type: "string", enum: ["INVOICE_NOT_FOUND"] },
-													message: { type: "string" },
-													request_id: { type: "string" },
-												},
-												required: ["type", "code", "message", "request_id"],
-											},
-										},
-									},
+									schema: errorSchema("invalid_request_error", [
+										"INVOICE_NOT_FOUND",
+									]),
 								},
 							},
 						},
@@ -2015,35 +1904,15 @@ export const voidInvoice = (rateLimiter: RateLimiters) =>
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
-									schema: {
-										type: "object",
-										properties: {
-											error: {
-												type: "object",
-												properties: {
-													type: {
-														type: "string",
-														enum: ["invalid_request_error"],
-													},
-													code: {
-														type: "string",
-														enum: [
-															"INVALID_STATUS_TRANSITION",
-															"PAYMENT_IN_PROGRESS",
-														],
-													},
-													message: { type: "string" },
-													request_id: { type: "string" },
-												},
-												required: ["type", "code", "message", "request_id"],
-											},
-										},
-									},
+									schema: errorSchema("invalid_request_error", [
+										"INVALID_STATUS_TRANSITION",
+										"PAYMENT_IN_PROGRESS",
+									]),
 								},
 							},
 						},
 						"429": rateLimitResponse,
-						"500": internalErrorResponse,
+						"500": transactionalInternalErrorResponse,
 						"503": serviceUnavailableResponse,
 					},
 				}),
@@ -2181,62 +2050,34 @@ export const markUncollectible = (rateLimiter: RateLimiters) =>
 							},
 						},
 						"400": {
-							description: "Invoice cannot be marked uncollectible",
+							description:
+								"Invalid path parameter, or the invoice is a draft, paid, void or already uncollectible",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
-									schema: {
-										type: "object",
-										properties: {
-											error: {
-												type: "object",
-												properties: {
-													type: {
-														type: "string",
-														enum: ["invalid_request_error"],
-													},
-													code: {
-														type: "string",
-														enum: [
-															"INVOICE_NOT_FINALIZED",
-															"INVOICE_ALREADY_PAID",
-															"INVOICE_ALREADY_UNCOLLECTIBLE",
-															"INVALID_STATUS_TRANSITION",
-														],
-													},
-													message: { type: "string" },
-													request_id: { type: "string" },
-												},
-												required: ["type", "code", "message", "request_id"],
-											},
-										},
-									},
+									schema: errorSchema(
+										"invalid_request_error",
+										[
+											"VALIDATION_ERROR",
+											"INVOICE_ALREADY_PAID",
+											"INVOICE_ALREADY_UNCOLLECTIBLE",
+											"INVOICE_ALREADY_VOIDED",
+											"INVOICE_NOT_FINALIZED",
+										],
+										{ includeParam: true },
+									),
 								},
 							},
 						},
+						"403": originForbiddenResponse,
 						"404": {
 							description: "Invoice not found",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
-									schema: {
-										type: "object",
-										properties: {
-											error: {
-												type: "object",
-												properties: {
-													type: {
-														type: "string",
-														enum: ["invalid_request_error"],
-													},
-													code: { type: "string", enum: ["INVOICE_NOT_FOUND"] },
-													message: { type: "string" },
-													request_id: { type: "string" },
-												},
-												required: ["type", "code", "message", "request_id"],
-											},
-										},
-									},
+									schema: errorSchema("invalid_request_error", [
+										"INVOICE_NOT_FOUND",
+									]),
 								},
 							},
 						},
@@ -2246,35 +2087,15 @@ export const markUncollectible = (rateLimiter: RateLimiters) =>
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
-									schema: {
-										type: "object",
-										properties: {
-											error: {
-												type: "object",
-												properties: {
-													type: {
-														type: "string",
-														enum: ["invalid_request_error"],
-													},
-													code: {
-														type: "string",
-														enum: [
-															"INVALID_STATUS_TRANSITION",
-															"PAYMENT_IN_PROGRESS",
-														],
-													},
-													message: { type: "string" },
-													request_id: { type: "string" },
-												},
-												required: ["type", "code", "message", "request_id"],
-											},
-										},
-									},
+									schema: errorSchema("invalid_request_error", [
+										"INVALID_STATUS_TRANSITION",
+										"PAYMENT_IN_PROGRESS",
+									]),
 								},
 							},
 						},
 						"429": rateLimitResponse,
-						"500": internalErrorResponse,
+						"500": transactionalInternalErrorResponse,
 						"503": serviceUnavailableResponse,
 					},
 				}),
@@ -2472,34 +2293,19 @@ export const listInvoices = (rateLimiter: RateLimiters) =>
 							},
 						},
 						"400": {
-							description: "Invalid query parameters",
+							description: "Invalid query parameter",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
-									schema: {
-										type: "object",
-										properties: {
-											error: {
-												type: "object",
-												properties: {
-													type: {
-														type: "string",
-														enum: ["invalid_request_error"],
-													},
-													code: {
-														type: "string",
-														enum: ["VALIDATION_ERROR"],
-													},
-													message: { type: "string" },
-													request_id: { type: "string" },
-												},
-												required: ["type", "code", "message", "request_id"],
-											},
-										},
-									},
+									schema: errorSchema(
+										"invalid_request_error",
+										["VALIDATION_ERROR", "INVALID_CURSOR"],
+										{ includeParam: true },
+									),
 								},
 							},
 						},
+						"403": originForbiddenResponse,
 						"429": rateLimitResponse,
 						"500": internalErrorResponse,
 						"503": serviceUnavailableResponse,
