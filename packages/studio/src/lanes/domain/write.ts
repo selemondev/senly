@@ -96,6 +96,7 @@ import {
 	toMeterDomainError,
 	toPaymentMethodDomainError,
 	toSubscriptionDomainError,
+	toTestClockDeleteDomainError,
 	toTestClockDomainError,
 } from "./errors";
 import {
@@ -2297,6 +2298,6 @@ export const deleteTestClock = async (
 			"test clock",
 		);
 	} catch (error) {
-		throw toTestClockDomainError(error);
+		throw toTestClockDeleteDomainError(error);
 	}
 };
