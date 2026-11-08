@@ -147,7 +147,6 @@ export const requeueStoredReversalResult = async (
 		result_code: stored.reversal_result_code,
 		result_description: stored.reversal_result_desc,
 		provider_transaction_id: stored.reversal_transaction_id ?? undefined,
-		raw_callback: recheck,
 	});
 };
 

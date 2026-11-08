@@ -320,7 +320,7 @@ export const enqueueProviderPaymentResult = async (
 		result_code: number;
 		result_description: string;
 		amount: number;
-		raw_callback: Record<string, unknown>;
+		provider_payload: Record<string, unknown>;
 	},
 ) => {
 	const providerEventPayload = {
@@ -328,14 +328,28 @@ export const enqueueProviderPaymentResult = async (
 		provider_account_id: data.provider_account_id,
 		checkout_request_id: data.provider_transaction_id,
 		result_code: data.result_code,
-		raw_callback: data.raw_callback,
+		raw_callback: data.provider_payload,
 	};
 
+	const { provider_payload: providerPayload, ...job } = data;
 	await enqueuePaymentCallback(queues, {
-		...data,
+		...job,
 		provider_event_id: hashProviderPayload(providerEventPayload),
-		provider_event_payload_hash: hashProviderPayload(data.raw_callback),
+		provider_event_payload_hash: hashProviderPayload(providerPayload),
 	});
+};
+
+const storedProviderPayload = async (
+	internalAdapter: Pick<InternalAdapter, "findProviderCallbackById">,
+	providerCallbackId: string | undefined,
+	summary: Record<string, unknown>,
+) => {
+	const stored = providerCallbackId
+		? await internalAdapter.findProviderCallbackById(
+				stripPrefix(providerCallbackId),
+			)
+		: null;
+	return serializeProviderPayload(stored?.body ?? summary);
 };
 
 const recoverWorkerPaymentIntentInitiationFailure = async (
@@ -1122,7 +1136,7 @@ const confirmStkCallbackWithDaraja = async (
 				: Number(resultCode),
 		result_description: queryResult.ResultDesc,
 		amount: quantizeToShillingMinorUnits(paymentIntent.amount),
-		raw_callback: queryResult as unknown as Record<string, unknown>,
+		provider_payload: queryResult as unknown as Record<string, unknown>,
 	});
 	return false;
 };
@@ -1197,6 +1211,18 @@ const settlePaymentCallback = async (
 		}
 	}
 
+	const rawPayload = await storedProviderPayload(
+		internalAdapter,
+		data.provider_callback_id,
+		{
+			checkout_request_id: data.provider_transaction_id,
+			merchant_request_id: data.merchant_request_id,
+			provider_receipt_number: data.provider_receipt_number,
+			result_code: data.result_code,
+			result_desc: data.result_description,
+		},
+	);
+
 	if (success) {
 		const paymentIntentSucceeded = await (async () => {
 			try {
@@ -1215,7 +1241,7 @@ const settlePaymentCallback = async (
 								event_id: data.provider_event_id,
 								event_type: "stk.callback",
 								payment_intent_id: data.payment_intent_id,
-								raw_payload: serializeProviderPayload(data.raw_callback),
+								raw_payload: rawPayload,
 								payload_hash: data.provider_event_payload_hash,
 								status: "processing",
 							});
@@ -1790,7 +1816,7 @@ const settlePaymentCallback = async (
 								event_id: data.provider_event_id,
 								event_type: "stk.callback",
 								payment_intent_id: data.payment_intent_id,
-								raw_payload: serializeProviderPayload(data.raw_callback),
+								raw_payload: rawPayload,
 								payload_hash: data.provider_event_payload_hash,
 								status: "processing",
 							});
@@ -2109,7 +2135,7 @@ const checkPaymentStatus = async (
 				result_code: 0,
 				result_description: queryResult.ResultDesc,
 				amount: quantizeToShillingMinorUnits(paymentIntent.amount),
-				raw_callback: queryResult as unknown as Record<string, unknown>,
+				provider_payload: queryResult as unknown as Record<string, unknown>,
 			});
 			return;
 		}
@@ -2124,7 +2150,7 @@ const checkPaymentStatus = async (
 				result_code: Number.isNaN(Number(resultCode)) ? -1 : Number(resultCode),
 				result_description: queryResult.ResultDesc,
 				amount: quantizeToShillingMinorUnits(paymentIntent.amount),
-				raw_callback: queryResult as unknown as Record<string, unknown>,
+				provider_payload: queryResult as unknown as Record<string, unknown>,
 			});
 			return;
 		}
@@ -2233,7 +2259,7 @@ export const resolveUnconfirmedPaymentInitiations = async (
 			result_description:
 				"M-PESA never confirmed an STK prompt for this payment attempt.",
 			amount: quantizeToShillingMinorUnits(intent.amount),
-			raw_callback: {
+			provider_payload: {
 				payment_intent_id: intent.id,
 				initiation_attempt: initiationAttempt(intent) ?? null,
 			},
@@ -2274,7 +2300,7 @@ export const handlePaymentStatusPoll = async (
 				result_code: resultCode,
 				result_description: description,
 				amount: quantizeToShillingMinorUnits(intent.amount),
-				raw_callback: state.raw as Record<string, unknown>,
+				provider_payload: state.raw as Record<string, unknown>,
 			});
 		try {
 			const outcome = await sweepIntent(intent, {
@@ -2984,6 +3010,15 @@ const applyRefundResult = async (
 	const reportsReversed =
 		data.result_code === 0 ||
 		data.result_code === DARAJA_REVERSAL_ALREADY_REVERSED;
+	const rawPayload = await storedProviderPayload(
+		internalAdapter,
+		data.provider_callback_id,
+		{
+			result_code: data.result_code,
+			result_desc: data.result_description,
+			transaction_id: data.provider_transaction_id ?? null,
+		},
+	);
 
 	const change = await (async () => {
 		try {
@@ -2999,7 +3034,7 @@ const applyRefundResult = async (
 							event_id: data.provider_event_id,
 							event_type: "reversal.result",
 							payment_intent_id: refund.payment_intent_id,
-							raw_payload: serializeProviderPayload(data.raw_callback),
+							raw_payload: rawPayload,
 							payload_hash: data.provider_event_payload_hash,
 							status: "processing",
 						},
