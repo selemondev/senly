@@ -1,5 +1,5 @@
 import { Buffer } from "node:buffer";
-import { hkdfSync } from "node:crypto";
+import { createHash, hkdfSync, timingSafeEqual } from "node:crypto";
 
 const KEY_BYTES = 32;
 const INSTANCE_KEY_SALT = "senly:instance-key:v1";
@@ -62,3 +62,24 @@ export const tunnelEventsToken = (instanceSecret: string): string =>
 	Buffer.from(deriveInstanceKey(instanceSecret, "tunnel-events")).toString(
 		"base64url",
 	);
+
+const BEARER_SCHEME = "bearer ";
+
+export const hasTunnelEventsToken = (
+	authorization: string | null | undefined,
+	secret: string | undefined,
+): boolean => {
+	if (
+		!secret ||
+		authorization?.slice(0, BEARER_SCHEME.length).toLowerCase() !==
+			BEARER_SCHEME
+	) {
+		return false;
+	}
+	return timingSafeEqual(
+		createHash("sha256")
+			.update(authorization.slice(BEARER_SCHEME.length))
+			.digest(),
+		createHash("sha256").update(tunnelEventsToken(secret)).digest(),
+	);
+};

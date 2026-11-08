@@ -29,6 +29,7 @@ import { createRateLimiters } from "../redis/rate-limit";
 import { resolveRetentionOptions } from "../retention";
 import { logStartupWarning } from "../runtime/instance";
 import { createServiceAppLogger, initRuntimeLogging } from "../runtime/logging";
+import { hasTunnelEventsToken } from "../security/instance-key";
 import { resolveFinalizationGraceMs } from "../subscriptions/finalization-grace";
 import { resolveDunningConfig } from "../subscriptions/retry-policy";
 import { canonicalTimeZone } from "../subscriptions/zoned-time";
@@ -483,7 +484,17 @@ export const initSenly = <Options extends SenlyOptions>(
 					{ status: 413, headers: { [REQUEST_ID_HEADER]: requestId } },
 				);
 			}
-			const { handler } = router({ ...ctx });
+			const { handler } = router(
+				{ ...ctx },
+				{
+					routeServerOnly:
+						isDevelopment() &&
+						hasTunnelEventsToken(
+							boundedRequest.headers.get("authorization"),
+							ctx.secret,
+						),
+				},
+			);
 			return traceRequest(
 				ctx.tracing ?? noopTracing,
 				boundedRequest,

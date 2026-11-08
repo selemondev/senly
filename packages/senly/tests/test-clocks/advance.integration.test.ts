@@ -32,6 +32,7 @@ import {
 	priceCreateSchema,
 	productCreateRequestSchema,
 } from "@/core/schemas";
+import { tunnelEventsToken } from "@/core/security";
 import {
 	runTestClockAdvance,
 	type TestClockAdvanceDeps,
@@ -448,6 +449,7 @@ describe.skipIf(unavailable !== null)(
 						headers: {
 							"content-type": "application/json",
 							"idempotency-key": crypto.randomUUID(),
+							authorization: `Bearer ${tunnelEventsToken("advance-test-secret")}`,
 						},
 						body: JSON.stringify(body),
 					}),
