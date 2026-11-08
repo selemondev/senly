@@ -509,6 +509,24 @@ export const DARAJA_ERROR_REGISTRY = {
 		url: "https://senly.app/docs/errors/reversal-late-success",
 	},
 
+	reversal_amount_mismatch: {
+		code: "reversal_amount_mismatch",
+		type: ERROR_TYPE.PROVIDER,
+		statusCode: 502,
+		message:
+			"M-PESA reported a reversal amount that differs from the amount Senly requested.",
+		action:
+			"Compare the reversal in the M-PESA business portal with the refund amount and record the difference; the ledger has no entry for this reversal.",
+		agent: {
+			retry: "none",
+			needs_customer: false,
+			instruction:
+				"Do not create another refund for this payment; report the refund id to an operator, who checks the M-PESA business portal.",
+		},
+		customerMessage: GENERIC_CUSTOMER_REFUND_MESSAGE,
+		url: "https://senly.app/docs/errors/reversal-amount-mismatch",
+	},
+
 	reversal_missing_transaction: {
 		code: "reversal_missing_transaction",
 		type: ERROR_TYPE.INVALID_REQUEST,
