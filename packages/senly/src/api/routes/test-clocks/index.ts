@@ -17,13 +17,17 @@ import {
 	SubscriptionStatus,
 } from "@senly/shared";
 
-import { commonHeaders } from "@/core/api/constant";
+import {
+	commonHeaders,
+	endingBeforeDescription,
+	startingAfterDescription,
+} from "@/core/api/constant";
 import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
 import { versionMiddleware } from "@/core/api/middlewares/version";
 import { emitEvent } from "@/core/api/utils/emit-events";
 import { buildEventData, getApiEventMeta } from "@/core/api/utils/event-schema";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
-import { openapi } from "@/core/api/utils/openapi";
+import { openapi, publicIdOpenApi } from "@/core/api/utils/openapi";
 import {
 	internalErrorResponse,
 	rateLimitResponse,
@@ -268,6 +272,34 @@ export const listTestClocks = (r: RateLimiters) =>
 					summary: "List test clocks",
 					tags: ["Test Clocks"],
 					description: "List test clocks, newest first.",
+					parameters: [
+						{
+							name: "limit",
+							in: "query",
+							required: false,
+							schema: {
+								type: "integer",
+								minimum: 1,
+								maximum: 100,
+								default: 10,
+							},
+							description: "Number of test clocks to return (1-100)",
+						},
+						{
+							name: "starting_after",
+							in: "query",
+							required: false,
+							schema: publicIdOpenApi("clock"),
+							description: startingAfterDescription,
+						},
+						{
+							name: "ending_before",
+							in: "query",
+							required: false,
+							schema: publicIdOpenApi("clock"),
+							description: endingBeforeDescription,
+						},
+					],
 					responses: responses("Test clocks listed"),
 				}),
 			},
@@ -278,6 +310,7 @@ export const listTestClocks = (r: RateLimiters) =>
 				await ctx.context.internalAdapter.listTestClocks({
 					limit: ctx.query.limit ?? 10,
 					starting_after: ctx.query.starting_after,
+					ending_before: ctx.query.ending_before,
 				});
 			return ctx.json({
 				object: "list" as const,
