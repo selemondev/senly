@@ -13,8 +13,10 @@ import { openapi, publicIdOpenApi } from "@/core/api/utils/openapi";
 import {
 	errorSchema,
 	internalErrorResponse,
+	originForbiddenResponse,
 	rateLimitResponse,
 	serviceUnavailableResponse,
+	unsupportedMediaTypeResponse,
 } from "@/core/api/utils/openapi-responses";
 import { emitCustomerStateChanged } from "@/core/benefits/state-changed";
 import { runWithTransaction } from "@/core/context";
@@ -72,10 +74,32 @@ export const validateLicenseKey = (rateLimiter: RateLimiters) =>
 							description: "Validation result",
 							headers: { ...commonHeaders },
 						},
+						"400": {
+							description: "Invalid request body",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema(
+										"invalid_request_error",
+										["VALIDATION_ERROR", "INVALID_JSON"],
+										{ includeParam: true },
+									),
+								},
+							},
+						},
+						"403": originForbiddenResponse,
 						"409": {
 							description: "Activation limit reached",
 							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"LICENSE_KEY_ACTIVATION_LIMIT",
+									]),
+								},
+							},
 						},
+						"415": unsupportedMediaTypeResponse,
 						"429": rateLimitResponse,
 						"500": internalErrorResponse,
 						"503": serviceUnavailableResponse,
@@ -215,6 +239,31 @@ export const retrieveLicenseKey = (rateLimiter: RateLimiters) =>
 							description: "License key retrieved",
 							headers: { ...commonHeaders },
 						},
+						"400": {
+							description: "Invalid path parameter",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema(
+										"invalid_request_error",
+										["VALIDATION_ERROR"],
+										{ includeParam: true },
+									),
+								},
+							},
+						},
+						"403": originForbiddenResponse,
+						"404": {
+							description: "License key not found",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"LICENSE_KEY_NOT_FOUND",
+									]),
+								},
+							},
+						},
 						"429": rateLimitResponse,
 						"500": internalErrorResponse,
 						"503": serviceUnavailableResponse,
@@ -256,6 +305,20 @@ export const listLicenseKeys = (rateLimiter: RateLimiters) =>
 							description: "License keys retrieved",
 							headers: { ...commonHeaders },
 						},
+						"400": {
+							description: "Invalid query parameter",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema(
+										"invalid_request_error",
+										["VALIDATION_ERROR", "INVALID_CURSOR"],
+										{ includeParam: true },
+									),
+								},
+							},
+						},
+						"403": originForbiddenResponse,
 						"429": rateLimitResponse,
 						"500": internalErrorResponse,
 						"503": serviceUnavailableResponse,
@@ -311,26 +374,48 @@ export const updateLicenseKey = (rateLimiter: RateLimiters) =>
 							headers: { ...commonHeaders },
 						},
 						"400": {
-							description: "Illegal status transition",
+							description:
+								"Invalid request body, or an illegal status transition",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
 									schema: errorSchema(
 										"invalid_request_error",
-										["LICENSE_KEY_INVALID_STATUS_TRANSITION"],
+										[
+											"VALIDATION_ERROR",
+											"INVALID_JSON",
+											"LICENSE_KEY_INVALID_STATUS_TRANSITION",
+										],
 										{ includeParam: true },
 									),
 								},
 							},
 						},
+						"403": originForbiddenResponse,
 						"404": {
 							description: "License key not found",
 							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"CUSTOMER_NOT_FOUND",
+										"LICENSE_KEY_NOT_FOUND",
+									]),
+								},
+							},
 						},
 						"409": {
 							description: "License key revoked (immutable)",
 							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"LICENSE_KEY_REVOKED_IMMUTABLE",
+									]),
+								},
+							},
 						},
+						"415": unsupportedMediaTypeResponse,
 						"429": rateLimitResponse,
 						"500": internalErrorResponse,
 						"503": serviceUnavailableResponse,
@@ -524,9 +609,30 @@ export const listLicenseKeyActivations = (rateLimiter: RateLimiters) =>
 							description: "Activations retrieved",
 							headers: { ...commonHeaders },
 						},
+						"400": {
+							description: "Invalid path parameter or query parameter",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema(
+										"invalid_request_error",
+										["VALIDATION_ERROR", "INVALID_CURSOR"],
+										{ includeParam: true },
+									),
+								},
+							},
+						},
+						"403": originForbiddenResponse,
 						"404": {
 							description: "License key not found",
 							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"LICENSE_KEY_NOT_FOUND",
+									]),
+								},
+							},
 						},
 						"429": rateLimitResponse,
 						"500": internalErrorResponse,
@@ -577,9 +683,31 @@ export const deactivateLicenseKeyActivation = (rateLimiter: RateLimiters) =>
 							description: "Activation deactivated",
 							headers: { ...commonHeaders },
 						},
+						"400": {
+							description: "Invalid path parameter",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema(
+										"invalid_request_error",
+										["VALIDATION_ERROR"],
+										{ includeParam: true },
+									),
+								},
+							},
+						},
+						"403": originForbiddenResponse,
 						"404": {
 							description: "License key or activation not found",
 							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"LICENSE_KEY_ACTIVATION_NOT_FOUND",
+										"LICENSE_KEY_NOT_FOUND",
+									]),
+								},
+							},
 						},
 						"429": rateLimitResponse,
 						"500": internalErrorResponse,
