@@ -14,7 +14,8 @@ import {
 	earlierCheckoutRequestIds,
 } from "@/core/payments/initiation-attempt";
 import {
-	minorUnitsToShillings,
+	isWholeShillingAmount,
+	minorUnitsToShillingText,
 	quantizeToShillingMinorUnits,
 } from "@/core/payments/money-scale";
 import {
@@ -469,7 +470,7 @@ const judgeC2BConfirmation = (
 		kind: "confirmed",
 		settlement: {
 			...confirmation,
-			TransAmount: String(minorUnitsToShillings(result.amount)),
+			TransAmount: minorUnitsToShillingText(result.amount),
 		},
 	};
 };
@@ -852,12 +853,13 @@ export const settlesC2BConfirmation = (
 	invoice: Pick<InvoiceResponse, "status" | "amount_due">,
 	callback: Pick<ParsedC2BCallback, "transaction_amount">,
 ) =>
-	invoice.status === InvoiceStatus.PAID ||
-	invoice.status === InvoiceStatus.VOID ||
-	((invoice.status === InvoiceStatus.OPEN ||
-		invoice.status === InvoiceStatus.UNCOLLECTIBLE) &&
-		quantizeToShillingMinorUnits(invoice.amount_due) ===
-			callback.transaction_amount);
+	isWholeShillingAmount(callback.transaction_amount) &&
+	(invoice.status === InvoiceStatus.PAID ||
+		invoice.status === InvoiceStatus.VOID ||
+		((invoice.status === InvoiceStatus.OPEN ||
+			invoice.status === InvoiceStatus.UNCOLLECTIBLE) &&
+			quantizeToShillingMinorUnits(invoice.amount_due) ===
+				callback.transaction_amount));
 
 // STRUCTURAL: the C2B confirmation route's body is `z.unknown()`; the C2B decoder types it.
 export const processC2BConfirmation = async (
@@ -1049,7 +1051,7 @@ export const buildC2BConfirmationFromPull = (
 	TransTime: formatDarajaTimestamp(
 		pull.transaction_at ?? options?.nowMs ?? realClock.now().getTime(),
 	),
-	TransAmount: String(minorUnitsToShillings(pull.amount)),
+	TransAmount: minorUnitsToShillingText(pull.amount),
 	BusinessShortCode: normalizeShortCode(options?.shortCode),
 	BillRefNumber: pull.bill_ref_number,
 	InvoiceNumber: "",
