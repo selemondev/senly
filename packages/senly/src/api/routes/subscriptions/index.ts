@@ -1893,6 +1893,14 @@ export const cancelSubscription = (rateLimiter: RateLimiters) =>
 						let voidedInvoices: VoidedInvoice[] = [];
 						const finalizedInvoices: InvoiceResponse[] = [];
 						const finalizedInvoiceEvents: EventResponse[] = [];
+						const chargeQueues =
+							!cancel_at_period_end &&
+							prorate &&
+							existing.collection_method === "CHARGE_AUTOMATICALLY" &&
+							existing.status !== SubscriptionStatus.TRIALING &&
+							existing.status !== SubscriptionStatus.INCOMPLETE
+								? requireSubscriptionQueues(ctx)
+								: null;
 
 						const { result, event } = await atomicStateChange(
 							ctx.context.adapter,
@@ -2063,8 +2071,13 @@ export const cancelSubscription = (rateLimiter: RateLimiters) =>
 							finalizedInvoice.auto_advance &&
 							finalizedInvoice.collection_method === "CHARGE_AUTOMATICALLY"
 						) {
-							await enqueueInvoiceAutoCharge(requireSubscriptionQueues(ctx), {
-								invoice_id: finalizedInvoice.id,
+							await runPostCommitEffects(ctx, {
+								scope: "subscription.cancel.invoice_auto_charge",
+								task: () =>
+									enqueueInvoiceAutoCharge(
+										chargeQueues ?? requireSubscriptionQueues(ctx),
+										{ invoice_id: finalizedInvoice.id },
+									),
 							});
 						}
 						if (finalizedInvoice) {

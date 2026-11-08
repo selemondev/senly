@@ -4389,32 +4389,26 @@ export const createInternalAdapter = (
 	};
 
 	const netPaidOnInvoice = async (invoice: DbInvoice) => {
-		if (invoice.amount_paid <= 0) return 0;
-		const intents = await findMany("payment_intents", [
-			{ field: "invoice_id", value: invoice.id },
+		if (invoice.amount_paid <= 0 || !invoice.payment_intent_id) return 0;
+		const intent = await findOne("payment_intents", [
+			{ field: "id", value: invoice.payment_intent_id },
 		]);
-		const refunds =
-			intents.length > 0
-				? await findMany("refunds", [
-						{
-							field: "payment_intent_id",
-							value: intents.map((intent) => intent.id),
-							operator: "in",
-						},
-						{
-							field: "status",
-							value: [
-								RefundStatus.PENDING,
-								RefundStatus.PROCESSING,
-								RefundStatus.SUCCEEDED,
-							],
-							operator: "in",
-						},
-					])
-				: [];
-		return (
-			invoice.amount_paid -
-			refunds.reduce((sum, refund) => sum + refund.amount, 0)
+		if (!intent) return 0;
+		const refunds = await findMany("refunds", [
+			{ field: "payment_intent_id", value: intent.id },
+			{
+				field: "status",
+				value: [
+					RefundStatus.PENDING,
+					RefundStatus.PROCESSING,
+					RefundStatus.SUCCEEDED,
+				],
+				operator: "in",
+			},
+		]);
+		return Math.min(
+			invoice.amount_paid,
+			intent.amount - refunds.reduce((sum, refund) => sum + refund.amount, 0),
 		);
 	};
 
@@ -7739,7 +7733,7 @@ export const createInternalAdapter = (
 							metadata: { cancel_proration: true },
 						},
 					);
-					if (!credited) {
+					if (!credited || credited.applied < requestedCredit) {
 						throw new CodedError(
 							PRORATION_CREDIT_NOT_SUPPORTED_MESSAGE,
 							"PRORATION_CREDIT_NOT_SUPPORTED",
