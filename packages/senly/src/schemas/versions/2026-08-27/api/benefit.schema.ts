@@ -215,6 +215,16 @@ export const benefitListSchema = z
 		message: "starting_after and ending_before are mutually exclusive",
 	});
 
+export const productBenefitListSchema = z
+	.object({
+		limit: z.coerce.number().int().positive().max(100).default(10),
+		starting_after: BenefitIdSchema.optional(),
+		ending_before: BenefitIdSchema.optional(),
+	})
+	.refine((data) => !(data.starting_after && data.ending_before), {
+		message: "starting_after and ending_before are mutually exclusive",
+	});
+
 export const productBenefitAttachSchema = z.object({
 	benefit_id: BenefitIdSchema,
 });
@@ -286,4 +296,7 @@ export type ProductBenefitResponse = z.infer<
 >;
 export type ProductBenefitListResponse = z.infer<
 	typeof productBenefitListResponseSchema
+>;
+export type ProductBenefitListRequest = z.infer<
+	typeof productBenefitListSchema
 >;

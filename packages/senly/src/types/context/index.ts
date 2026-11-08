@@ -67,6 +67,7 @@ import type {
 	AuditLogListResponse,
 	AuditLogResponse,
 	BenefitFileResponse,
+	BenefitFileListResponse,
 	BenefitFulfillmentProvider,
 	BenefitFulfillmentResponse,
 	BenefitGrantResponse,
@@ -952,6 +953,12 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		tiers: PriceTierCreateRequest[],
 	): Promise<PriceTierResponse[]>;
 	findPriceTiersByPrice(price_id: string): Promise<PriceTierListResponse>;
+	listPriceTiers(
+		price_id: string,
+		limit?: number,
+		starting_after?: number,
+		ending_before?: number,
+	): Promise<PriceTierListResponse>;
 	deletePriceTiersByPrice(price_id: string): Promise<void>;
 	replacePriceTiers(
 		price_id: string,
@@ -1214,6 +1221,9 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 	): Promise<boolean>;
 	listProductBenefits(
 		product_id: string,
+		limit?: number,
+		starting_after?: string,
+		ending_before?: string,
 	): Promise<AdapterList<ProductBenefitListResponse>>;
 	findBenefitsForProducts(product_ids: string[]): Promise<BenefitResponse[]>;
 	/** Live benefit ids linked to the products of the subscription's current items, active or not. */
@@ -1327,6 +1337,12 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		metadata?: Metadata | null;
 	}): Promise<BenefitFileResponse>;
 	findBenefitFilesByBenefit(benefit_id: string): Promise<BenefitFileResponse[]>;
+	listBenefitFiles(
+		benefit_id: string,
+		limit?: number,
+		starting_after?: string,
+		ending_before?: string,
+	): Promise<AdapterList<BenefitFileListResponse>>;
 	findBenefitFilesByBenefits(
 		benefit_ids: string[],
 	): Promise<BenefitFileResponse[]>;
@@ -1392,8 +1408,14 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 	}): Promise<LicenseKeyActivationResponse>;
 	listLicenseKeyActivations(
 		license_key_id: string,
+		limit?: number,
+		starting_after?: string,
+		ending_before?: string,
 	): Promise<AdapterList<LicenseKeyActivationListResponse>>;
-	deleteLicenseKeyActivation(activation_id: string): Promise<boolean>;
+	deleteLicenseKeyActivation(
+		license_key_id: string,
+		activation_id: string,
+	): Promise<boolean>;
 	listLicenseKeys(
 		limit?: number,
 		starting_after?: string,
@@ -1971,6 +1993,9 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 	countAgentOrderApprovals(order_id: string): Promise<number>;
 	listAgentOrderApprovals(
 		order_id: string,
+		limit?: number,
+		starting_after?: string,
+		ending_before?: string,
 	): Promise<AdapterList<AgentOrderApprovalListResponse>>;
 
 	createUsageRecord(

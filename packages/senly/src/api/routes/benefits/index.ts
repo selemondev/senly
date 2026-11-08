@@ -14,13 +14,17 @@ export {
 
 import { AuditAction, AuditActor, EventsEnum } from "@senly/shared";
 
-import { commonHeaders } from "@/core/api/constant";
+import {
+	commonHeaders,
+	endingBeforeDescription,
+	startingAfterDescription,
+} from "@/core/api/constant";
 import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
 import { versionMiddleware } from "@/core/api/middlewares/version";
 import { emitEvent } from "@/core/api/utils/emit-events";
 import { buildEventData } from "@/core/api/utils/event-schema";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
-import { openapi } from "@/core/api/utils/openapi";
+import { openapi, publicIdOpenApi } from "@/core/api/utils/openapi";
 import {
 	internalErrorResponse,
 	rateLimitResponse,
@@ -36,6 +40,7 @@ import type {
 	BenefitTypeName,
 	BenefitUpdateRequest,
 	ProductBenefitAttachRequest,
+	ProductBenefitListRequest,
 } from "@/core/schemas";
 import {
 	benefitCreateSchema,
@@ -44,6 +49,7 @@ import {
 	benefitRetrieveRequestSchema,
 	benefitUpdateSchema,
 	productBenefitAttachSchema,
+	productBenefitListSchema,
 	productBenefitRequestSchema,
 	productRetrieveRequestSchema,
 } from "@/core/schemas";
@@ -646,11 +652,42 @@ export const listProductBenefits = (rateLimiter: RateLimiters) =>
 			operationId: "listProductBenefits",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
 			params: productRetrieveRequestSchema,
+			query: productBenefitListSchema,
 			metadata: {
+				$Infer: { query: {} as ProductBenefitListRequest },
 				openapi: openapi({
 					summary: "List product benefits",
 					tags: ["Benefits"],
-					description: "List the benefits attached to a product.",
+					description:
+						"List the benefits attached to a product, most recently attached first.",
+					parameters: [
+						{
+							name: "limit",
+							in: "query",
+							required: false,
+							schema: {
+								type: "integer",
+								minimum: 1,
+								maximum: 100,
+								default: 10,
+							},
+							description: "Number of benefits to return (1-100)",
+						},
+						{
+							name: "starting_after",
+							in: "query",
+							required: false,
+							schema: publicIdOpenApi("ben"),
+							description: startingAfterDescription,
+						},
+						{
+							name: "ending_before",
+							in: "query",
+							required: false,
+							schema: publicIdOpenApi("ben"),
+							description: endingBeforeDescription,
+						},
+					],
 					responses: {
 						"200": {
 							description: "Product benefits retrieved",
@@ -669,7 +706,13 @@ export const listProductBenefits = (rateLimiter: RateLimiters) =>
 			if (!product) {
 				throw new ApiError(`Product ${id} not found`, "PRODUCT_NOT_FOUND", 404);
 			}
-			const result = await ctx.context.internalAdapter.listProductBenefits(id);
+			const { limit, starting_after, ending_before } = ctx.query;
+			const result = await ctx.context.internalAdapter.listProductBenefits(
+				id,
+				limit,
+				starting_after,
+				ending_before,
+			);
 			return ctx.json(result, { status: 200 });
 		},
 	);
