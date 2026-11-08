@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from "node:util";
+
 import { ApiError } from "@senly/errors";
 
 import type { RateLimiters } from "@/core/types/redis";
@@ -332,6 +334,18 @@ export const updateBenefit = (rateLimiter: RateLimiters) =>
 					type: existing.type,
 					properties: validatedProperties,
 				});
+			}
+
+			if (
+				(name === undefined || name === existing.name) &&
+				(description === undefined || description === existing.description) &&
+				(validatedProperties === undefined ||
+					isDeepStrictEqual(validatedProperties, existing.properties)) &&
+				(active === undefined || active === existing.active) &&
+				(metadata === undefined ||
+					isDeepStrictEqual(metadata, existing.metadata))
+			) {
+				return ctx.json(existing, { status: 200 });
 			}
 
 			const { result } = await atomicStateChange(
