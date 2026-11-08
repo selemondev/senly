@@ -11,16 +11,16 @@ All amounts are in KES minor units: `58000` is KES 580.00.
 
 A credit note credits an `OPEN` or `PAID` invoice by a single `amount` or by invoice item in `lines`. A request sends one of the two, never both. The `Idempotency-Key` header is required; a repeated request with the same key returns the first credit note.
 
-```bash title="Terminal"
-curl -X POST http://localhost:3000/api/billing/credit_notes \
-  -H "content-type: application/json" \
-  -H "idempotency-key: credit-march-outage" \
-  -d '{
-    "invoice_id": "in_0199a4d6-8f43-7b52-9b0f-3a1c2e4d5f60",
-    "amount": 58000,
-    "outcome": "CUSTOMER_BALANCE",
-    "reason": "PRODUCT_UNSATISFACTORY"
-  }'
+```ts title="src/credit-notes.ts"
+const creditNote = await billing.creditNotes.create(
+	{
+		invoice_id: "in_0199a4d6-8f43-7b52-9b0f-3a1c2e4d5f60",
+		amount: 58000,
+		outcome: "CUSTOMER_BALANCE",
+		reason: "PRODUCT_UNSATISFACTORY",
+	},
+	{ idempotencyKey: "credit-march-outage" },
+);
 ```
 
 ```json title="Response"
@@ -97,8 +97,10 @@ Credit notes are numbered in one sequence: `CN-000001`, then `CN-000002`. Voided
 
 `POST /credit_notes/:id/void` turns an `ISSUED` credit note `VOID`, sets `voided_at`, and reverses its effect.
 
-```bash title="Terminal"
-curl -X POST http://localhost:3000/api/billing/credit_notes/cn_0199a4d6-9c10-7d2e-8b41-6f0a3e5c7d92/void
+```ts title="src/credit-notes.ts"
+const creditNote = await billing.creditNotes.void({
+	id: "cn_0199a4d6-9c10-7d2e-8b41-6f0a3e5c7d92",
+});
 ```
 
 | Outcome             | Voidable when                                       | Void result                                                        |

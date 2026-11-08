@@ -59,12 +59,6 @@ const report = await billing.reports.mrr({
 });
 ```
 
-The same over HTTP, with the handler mounted at `/api/billing`:
-
-```bash title="Terminal"
-curl "http://localhost:3000/api/billing/reports/mrr?start=1767225600&end=1769904000&interval=month"
-```
-
 ```json title="Response"
 {
 	"object": "mrr_report",
@@ -226,10 +220,6 @@ const page = await billing.ledgerEntries.list({
 });
 ```
 
-```bash title="Terminal"
-curl "http://localhost:3000/api/billing/ledger/entries?account=REVENUE&created_gte=1767225600&created_lt=1769904000&limit=100"
-```
-
 | Query            | Description                                                                                                                                                    |
 | ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `account`        | Only entries on this account: `MPESA_CLEARING`, `CUSTOMER_RECEIVABLE`, `REVENUE`, `REFUNDS_PAYABLE`, `CREDITS_LIABILITY`, `VAT_PAYABLE` or `CUSTOMER_BALANCE`. |
@@ -260,9 +250,11 @@ The response is a list: `{ object: "list", data, has_more, url }`. `has_more` is
 
 `GET /ledger/entries/export` returns every entry that matches `account`, `created_gte` and `created_lt` as a CSV file named `ledger-entries.csv`. It takes no paging parameters.
 
-```bash title="Terminal"
-curl -o ledger-entries.csv \
-  "http://localhost:3000/api/billing/ledger/entries/export?created_gte=1767225600&created_lt=1769904000"
+```ts title="scripts/ledger.ts"
+const csv: Response = await billing.ledgerEntries.export({
+	created_gte: 1767225600,
+	created_lt: 1769904000,
+});
 ```
 
 - The first row is the header. Columns come in this order: `id,created_at,entry_group_id,account,direction,amount,currency,source_type,source_id,transaction_id,description`.
