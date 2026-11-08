@@ -17,6 +17,7 @@
     "customer-balance",
     "entitlements",
     "reports",
+    "plugins",
     "test-clocks",
     "logging-and-errors",
     "errors",
