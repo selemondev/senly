@@ -92,7 +92,7 @@ An earlier run built a second set of features and fixes on `338f7465` (#187). No
 | Feature                                                                                                     | Port                                                                                            |
 | ----------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
 | Subscription checkout, guest checkout, promotion codes, payment links                                       | Whole feature                                                                                   |
-| Tax model: VAT-inclusive prices, tax classes, KRA PINs, zero-rated and exempt revenue                       | Whole feature, after customer balance                                                           |
+| Tax model: VAT-inclusive prices, tax classes, KRA PINs, zero-rated and exempt revenue                       | Not built (owner, 2026-11-08), neither in core nor as a plugin                                  |
 | Invoice PDFs and receipts                                                                                   | PDFs and receipts; `dev` already assigns sequential numbers                                     |
 | Plugin invoice hooks                                                                                        | Whole feature                                                                                   |
 | CLI tracing: `listen --forward-to`, `trigger --allow-remote`, Daraja codes on spans                         | Whole feature                                                                                   |
