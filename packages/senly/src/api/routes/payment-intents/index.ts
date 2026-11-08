@@ -2100,7 +2100,7 @@ export const receiveDarajaCallback = () =>
 						related: {
 							clientIp,
 						},
-						details: result,
+						details: { ...callbackOutcome, kind: result.kind },
 					}),
 				});
 
