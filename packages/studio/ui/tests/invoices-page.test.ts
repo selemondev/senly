@@ -331,6 +331,7 @@ describe("invoiceTotalsRows", () => {
 		total: 1_160_000,
 		amountPaid: 0,
 		amountDue: 1_160_000,
+		balanceApplied: 0,
 		currency: "KES",
 	};
 	const layout = (rows: TotalsRow[]) =>

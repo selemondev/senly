@@ -40,12 +40,16 @@ export const receiptQueryFromSearch = (
 
 export const RECEIPT_MATCH_LABELS: Record<ReceiptMatch, string> = {
 	matched: "Matched",
+	credited: "Credited",
 	claimed: "Claimed",
 	unmatched: "Unmatched",
+	unverified: "Unverified",
 };
 
 export const RECEIPT_MATCH_TONES: Record<ReceiptMatch, StatusTone> = {
 	matched: "positive",
+	credited: "positive",
 	claimed: "info",
 	unmatched: "warning",
+	unverified: "neutral",
 };

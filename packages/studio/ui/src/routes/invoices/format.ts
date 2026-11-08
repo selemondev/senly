@@ -93,6 +93,7 @@ export const invoiceTotalsRows = (
 		| "discount"
 		| "total"
 		| "amountPaid"
+		| "balanceApplied"
 		| "amountDue"
 		| "currency"
 	>,
@@ -127,6 +128,14 @@ export const invoiceTotalsRows = (
 		rows.push({
 			label: "Amount paid",
 			value: money(invoice.amountPaid),
+			emphasis: false,
+			rule: false,
+		});
+	}
+	if (invoice.balanceApplied !== 0) {
+		rows.push({
+			label: "Paid from balance",
+			value: money(invoice.balanceApplied),
 			emphasis: false,
 			rule: false,
 		});

@@ -2,7 +2,7 @@ import { Badge } from "@senly/ui/badge";
 import { Card } from "@senly/ui/card";
 import type { RawHotkey } from "@tanstack/react-hotkeys";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import { Pencil, Plus } from "lucide-react";
+import { Pencil, Plus, Scale } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import type { ReactElement } from "react";
 
@@ -63,6 +63,11 @@ import { SubscriptionStatusBadge } from "../subscriptions/detail";
 import { periodEnd } from "../subscriptions/format";
 import { initialSubscriptionsSearch } from "../subscriptions/search";
 import { initialTransactionsSearch } from "../transactions/search";
+import {
+	BalanceAdjustSheet,
+	BalanceHistoryCard,
+	formatBalance,
+} from "./balance";
 import { useDomainClient } from "./client";
 
 import "../domain.css";
@@ -76,7 +81,8 @@ const route = getRouteApi("/customers/$id");
 const EDIT_HOTKEY: RawHotkey = { key: "E" };
 
 const SKELETON: ReadonlyArray<SkeletonCard> = [
-	{ kind: "fields", title: "Details", count: 3 },
+	{ kind: "fields", title: "Details", count: 4 },
+	{ kind: "table", title: "Balance history", rows: 2 },
 	{ kind: "table", title: "Payment methods", rows: 1 },
 	{ kind: "table", title: "Subscriptions", rows: 3 },
 	{ kind: "table", title: "Invoices", rows: 3 },
@@ -333,6 +339,7 @@ export const CustomerDetailPage = (): ReactElement => {
 	const [editing, setEditing] = useState(false);
 	const [removing, setRemoving] = useState(false);
 	const [addingMethod, setAddingMethod] = useState(false);
+	const [adjusting, setAdjusting] = useState(false);
 	const heading = useRef<HTMLHeadingElement>(null);
 	const writable =
 		detail.error === null && detail.data !== undefined && !handshake.readOnly;
@@ -347,6 +354,13 @@ export const CustomerDetailPage = (): ReactElement => {
 							hotkey: EDIT_HOTKEY,
 							keywords: ["update", "change"],
 							run: () => setEditing(true),
+						},
+						{
+							id: "customer.balance",
+							label: "Grant or debit balance…",
+							group: "This page",
+							keywords: ["credit", "balance", "adjust"],
+							run: () => setAdjusting(true),
 						},
 						{
 							id: "customer.delete",
@@ -522,8 +536,30 @@ export const CustomerDetailPage = (): ReactElement => {
 						}
 						mono={customer.timeZone !== null}
 					/>
+					<Field label="Balance" value={formatBalance(customer.balance)} />
 				</FieldGrid>
 			</Card>
+
+			<BalanceHistoryCard
+				client={client}
+				customerId={customer.id}
+				enabled={!deleted}
+				actions={
+					<DetailActions
+						menuLabel="More balance actions"
+						secondary={[
+							{
+								id: "adjust-balance",
+								label: "Grant or debit",
+								name: "Grant or debit balance",
+								icon: <Scale aria-hidden="true" data-icon="inline-start" />,
+								disabledReason: readOnly,
+								onSelect: () => setAdjusting(true),
+							},
+						]}
+					/>
+				}
+			/>
 
 			<RelatedCard
 				title="Payment methods"
@@ -684,6 +720,13 @@ export const CustomerDetailPage = (): ReactElement => {
 				customerId={customer.id}
 				open={addingMethod}
 				onOpenChange={setAddingMethod}
+			/>
+			<BalanceAdjustSheet
+				customerId={customer.id}
+				customerName={name}
+				balance={customer.balance}
+				open={adjusting}
+				onOpenChange={setAdjusting}
 			/>
 		</DetailPage>
 	);

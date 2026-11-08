@@ -98,9 +98,9 @@ const LANE_COPY: Record<DomainErrorCode, LaneCopy> = {
 		title: "This subscription is already canceled",
 		body: "It was canceled before this action reached the instance, so nothing else can change. The subscription has been reloaded with its current status.",
 	},
-	proration_credit_not_supported: {
-		title: "This subscription cannot be credited",
-		body: "The instance cannot credit the unused part of the period for this subscription. Untick the credit and try again.",
+	customer_balance_insufficient: {
+		title: "The balance is too low",
+		body: "The debit is larger than the customer's balance. The balance has been reloaded.",
 	},
 	unknown_checkout_session: {
 		title: "No such checkout session",
@@ -277,6 +277,13 @@ const STALE_PAYMENT_METHOD_CODES: Partial<Record<DomainErrorCode, true>> = {
 export const isStalePaymentMethodWrite = (error: Error): boolean =>
 	error instanceof DomainLaneError &&
 	STALE_PAYMENT_METHOD_CODES[error.code] === true;
+
+const STALE_BALANCE_CODES: Partial<Record<DomainErrorCode, true>> = {
+	customer_balance_insufficient: true,
+};
+
+export const isStaleBalanceWrite = (error: Error): boolean =>
+	error instanceof DomainLaneError && STALE_BALANCE_CODES[error.code] === true;
 
 const STALE_BENEFIT_CODES: Partial<Record<DomainErrorCode, true>> = {
 	unknown_benefit: true,
