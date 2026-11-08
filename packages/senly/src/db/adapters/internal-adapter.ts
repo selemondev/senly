@@ -1284,6 +1284,7 @@ const refundResponse = (result: DbRefund): RefundResponse => ({
 		: null,
 	customer_id: addPrefix("customers", result.customer_id),
 	amount: result.amount,
+	from_balance: result.from_balance,
 	currency: result.currency,
 	reason: result.reason,
 	status: result.status,
@@ -10886,6 +10887,7 @@ export const createInternalAdapter = (
 			description?: string;
 			idempotency_key?: string;
 			metadata?: Metadata;
+			from_balance?: boolean;
 		}) => {
 			const { currency, provider, reason, ...rest } = refund;
 			const timestamps = createTimestampPair();

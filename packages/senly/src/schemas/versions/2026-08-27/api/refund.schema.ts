@@ -58,6 +58,7 @@ export const refundResponseSchema = z.object({
 	transaction_id: TransactionIdSchema.nullable(),
 	customer_id: CustomerIdSchema,
 	amount: z.number().int(),
+	from_balance: z.boolean(),
 	currency: CurrencySchema,
 	reason: RefundReasonSchema,
 	status: RefundStatusSchema,

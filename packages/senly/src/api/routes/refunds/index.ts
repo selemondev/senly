@@ -36,6 +36,11 @@ import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { getDurationMs } from "@/core/api/utils/request-timing";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { now, realClock, runWithClock } from "@/core/context/clock";
+import {
+	debitBalance,
+	isBalanceFundingIntent,
+	runCustomerBalanceEffects,
+} from "@/core/customer-balance";
 import { stripPrefix } from "@/core/db/utils";
 import {
 	claimIdempotencyRecord,
@@ -47,6 +52,7 @@ import {
 	violatesConstraint,
 } from "@/core/idempotency";
 import { isWholeShillingAmount } from "@/core/payments/money-scale";
+import { returnRefundBalance } from "@/core/payments/refund-balance";
 import {
 	failUnsentRefund,
 	findRefundsFlaggedAgainst,
@@ -68,6 +74,7 @@ import {
 	refundInitiationJobId,
 } from "@/core/queue/queues/jobs";
 import type {
+	EventResponse,
 	RefundCancelRequest,
 	RefundCreateRequest,
 	RefundListRequest,
@@ -171,13 +178,31 @@ const refuseUnconfirmedReversal = async (
 	throw unconfirmedReversalError(refund.id);
 };
 
-const refundResponseOpenApiSchema = {
+export const refundResponseOpenApiSchema = {
 	type: "object" as const,
 	properties: {
 		id: { type: "string" },
 		object: { type: "string", enum: ["refund"] },
 		payment_intent_id: { type: "string" },
 		amount: { type: "integer" },
+		from_balance: {
+			type: "boolean",
+			description:
+				"Whether the refund pays out money the customer holds as balance",
+		},
+		reason: {
+			type: "string",
+			enum: [
+				"REQUESTED_BY_CUSTOMER",
+				"DUPLICATE",
+				"FRAUDULENT",
+				"OTHER",
+				"EXTERNAL_REVERSAL",
+			],
+			description:
+				"EXTERNAL_REVERSAL marks an M-PESA reversal recorded through POST /payment_intents/:id/external_reversals",
+		},
+		provider_reference: { type: "string", nullable: true },
 		status: {
 			type: "string",
 			enum: ["PENDING", "PROCESSING", "SUCCEEDED", "FAILED", "CANCELED"],
@@ -216,7 +241,12 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 						"must be processed via POST /refunds/:id/process to trigger the " +
 						"mobile money reversal. M-PESA reverses whole shillings only, so " +
 						"a partial amount must be a multiple of 100 unless it is the full " +
-						"remaining refundable balance.",
+						"remaining refundable balance. A refund of a credited paybill " +
+						"receipt's payment intent sets from_balance and debits the " +
+						"customer balance when created; a balance below the amount " +
+						"returns 409 CUSTOMER_BALANCE_INSUFFICIENT. A failed or canceled " +
+						"refund with from_balance returns its amount to the balance. The " +
+						"EXTERNAL_REVERSAL reason is reserved for external reversals.",
 					parameters: [idempotencyKeyParameter(true)],
 					responses: {
 						"201": {
@@ -261,17 +291,33 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 						},
 						"409": {
 							description:
-								"A refund is already in flight, the amount exceeds the refundable balance, or a request with this Idempotency-Key is in progress, expired or lost its lock",
+								"A refund is already in flight, the amount exceeds the refundable balance, the customer balance does not cover a balance-funded refund, or a request with this Idempotency-Key is in progress, expired or lost its lock",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"IDEMPOTENCY_IN_PROGRESS",
-										"IDEMPOTENCY_OWNERSHIP_LOST",
-										"IDEMPOTENCY_RECORD_EXPIRED",
-										"REFUND_ALREADY_IN_FLIGHT",
-										"REFUND_AMOUNT_EXCEEDS_PAYMENT",
-									]),
+									schema: errorSchema(
+										"invalid_request_error",
+										[
+											"CUSTOMER_BALANCE_INSUFFICIENT",
+											"IDEMPOTENCY_IN_PROGRESS",
+											"IDEMPOTENCY_OWNERSHIP_LOST",
+											"IDEMPOTENCY_RECORD_EXPIRED",
+											"REFUND_ALREADY_IN_FLIGHT",
+											"REFUND_AMOUNT_EXCEEDS_PAYMENT",
+										],
+										{
+											context: {
+												type: "object",
+												properties: {
+													balance: {
+														type: "integer",
+														description:
+															"The credit the customer holds, in minor units",
+													},
+												},
+											},
+										},
+									),
 								},
 							},
 						},
@@ -397,24 +443,47 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 							);
 						}
 
+						const fromBalance = isBalanceFundingIntent(intent);
 						const { result, event } = await atomicStateChange(
 							ctx.context.adapter,
 							ctx.context.internalAdapter,
 							{
 								requireTransaction: true,
-								execute: () =>
-									ctx.context.internalAdapter.createRefund({
-										payment_intent_id,
-										customer_id: intent.customer_id,
-										amount: requestedAmount,
-										currency: intent.currency,
-										reason: reason as RefundReason | undefined,
-										provider: intent.provider as Providers,
-										description,
-										idempotency_key: idempotencyKey,
-										metadata,
-									}),
-								event: (refund) => ({
+								execute: async () => {
+									const refund = await ctx.context.internalAdapter.createRefund(
+										{
+											payment_intent_id,
+											customer_id: intent.customer_id,
+											amount: requestedAmount,
+											currency: intent.currency,
+											reason: reason as RefundReason | undefined,
+											provider: intent.provider as Providers,
+											description,
+											idempotency_key: idempotencyKey,
+											metadata,
+											from_balance: fromBalance,
+										},
+									);
+									const debit = fromBalance
+										? await debitBalance(
+												ctx.context.internalAdapter,
+												ctx.context.adapter,
+												{
+													customerId: intent.customer_id,
+													type: "REFUND",
+													amount: requestedAmount,
+													refundId: refund.id,
+													paymentIntentId: intent.id,
+												},
+												{
+													apiVersion: ctx.context.version,
+													requestId: ctx.context.requestId,
+												},
+											)
+										: null;
+									return { refund, balanceEvent: debit?.event ?? null };
+								},
+								event: ({ refund }) => ({
 									type: EventsEnum.REFUND_CREATED,
 									data: { refund },
 									object_type: "refund",
@@ -426,7 +495,7 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 										refund.id,
 									),
 								}),
-								afterEvent: async ({ result: refund, event }) => {
+								afterEvent: async ({ result: { refund }, event }) => {
 									await ctx.context.internalAdapter.createAuditLog({
 										action: AuditAction.CREATE,
 										actor_type: AuditActor.API,
@@ -451,12 +520,15 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 							event,
 							scope: "refund.create",
 							task: async () => {
+								await runCustomerBalanceEffects(ctx.context, {
+									event: result.balanceEvent,
+								});
 								emitEvent(ctx.context, {
 									type: "refund.created",
 									data: buildEventData({
 										domain: "refund",
 										action: "created",
-										resource: result,
+										resource: result.refund,
 										request: getRefundRequestMeta(
 											ctx,
 											"/refunds",
@@ -469,7 +541,7 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 							},
 						});
 
-						return ctx.json(result, { status: 201 });
+						return ctx.json(result.refund, { status: 201 });
 					},
 				);
 			} catch (error) {
@@ -617,6 +689,13 @@ export const processRefund = (rateLimiter: RateLimiters) =>
 			const existing = await ctx.context.internalAdapter.findRefundById(id);
 			if (!existing) {
 				throw new ApiError(`Refund ${id} not found`, "REFUND_NOT_FOUND", 404);
+			}
+			if (existing.from_balance && existing.status === RefundStatus.FAILED) {
+				throw new ApiError(
+					`Refund ${id} returned its amount to the customer balance when it failed; create a new refund instead`,
+					"REFUND_ALREADY_FAILED",
+					409,
+				);
 			}
 
 			const previousStatus = existing.status;
@@ -907,6 +986,7 @@ export const cancelRefund = (rateLimiter: RateLimiters) =>
 						await refuseUnconfirmedReversal(ctx.context, existing);
 					}
 
+					let returnedBalanceEvent: EventResponse | null = null;
 					const { result, event } = await atomicStateChange(
 						ctx.context.adapter,
 						ctx.context.internalAdapter,
@@ -948,6 +1028,15 @@ export const cancelRefund = (rateLimiter: RateLimiters) =>
 										409,
 									);
 								}
+								returnedBalanceEvent = await returnRefundBalance(
+									ctx.context.internalAdapter,
+									ctx.context.adapter,
+									canceled,
+									{
+										apiVersion: ctx.context.version,
+										requestId: ctx.context.requestId,
+									},
+								);
 								return {
 									refund: canceled,
 									flaggedRefunds: await findRefundsFlaggedAgainst(
@@ -991,6 +1080,9 @@ export const cancelRefund = (rateLimiter: RateLimiters) =>
 						event,
 						scope: "refund.cancel",
 						task: async () => {
+							await runCustomerBalanceEffects(ctx.context, {
+								event: returnedBalanceEvent,
+							});
 							emitEvent(ctx.context, {
 								type: "refund.canceled",
 								data: buildEventData({

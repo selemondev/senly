@@ -136,6 +136,10 @@ import type {
 } from "@/core/payments/provider-registry";
 import { createDarajaProvider } from "@/core/payments/providers/daraja-provider";
 import {
+	heldRefundBalance,
+	returnRefundBalance,
+} from "@/core/payments/refund-balance";
+import {
 	claimReversalRequest,
 	DARAJA_REVERSAL_ALREADY_REVERSED,
 	findRefundsFlaggedAgainst,
@@ -2481,6 +2485,7 @@ export const markRefundInitiationFailed = async (
 		transitionRefund(RefundStatus.PROCESSING, { type: "REFUND_FAILED" });
 	}
 
+	let returnedBalanceEvent: EventResponse | null = null;
 	const change = await atomicStateChange(adapter, internalAdapter, {
 		requireTransaction: true,
 		execute: async () => {
@@ -2497,6 +2502,12 @@ export const markRefundInitiationFailed = async (
 						...extraMetadata,
 					},
 				},
+			);
+			returnedBalanceEvent = await returnRefundBalance(
+				internalAdapter,
+				adapter,
+				failed,
+				{ apiVersion, requestId: `refund:${refund.id}` },
 			);
 			return failed
 				? {
@@ -2530,6 +2541,8 @@ export const markRefundInitiationFailed = async (
 
 	if (!change.result) return;
 	const failedRefund = change.result.refund;
+
+	await runCustomerBalanceEffects(context, { event: returnedBalanceEvent });
 
 	await emitRefundLifecycle(
 		context,
@@ -2989,6 +3002,7 @@ const resolveReversalClaim = async (
 
 const failRefundsFlaggedAgainst = async (
 	internalAdapter: InternalAdapter,
+	adapter: DBAdapter,
 	apiVersion: ApiVersion,
 	settled: RefundResponse,
 	settledBy: { providerEventId: string; requestId: string },
@@ -2998,6 +3012,7 @@ const failRefundsFlaggedAgainst = async (
 		refund: RefundResponse;
 		event: EventResponse;
 		lastError: PaymentError;
+		balanceEvent: EventResponse | null;
 	}[] = [];
 	const siblings = await internalAdapter.findRefundsByPaymentIntent(
 		settled.payment_intent_id,
@@ -3064,7 +3079,19 @@ const failRefundsFlaggedAgainst = async (
 				failed.id,
 			),
 		});
-		released.push({ before: current, refund: failed, event, lastError });
+		const balanceEvent = await returnRefundBalance(
+			internalAdapter,
+			adapter,
+			failed,
+			{ apiVersion, requestId: settledBy.requestId },
+		);
+		released.push({
+			before: current,
+			refund: failed,
+			event,
+			lastError,
+			balanceEvent,
+		});
 	}
 	return released;
 };
@@ -3116,6 +3143,7 @@ const applyRefundResult = async (
 		typeof data.result_code === "string" &&
 		mapDarajaTransactionStatus(data.result_code) === TransactionStatus.FAILED;
 
+	let returnedBalanceEvent: EventResponse | null = null;
 	const change = await (async () => {
 		try {
 			return await atomicStateChange(adapter, internalAdapter, {
@@ -3429,6 +3457,12 @@ const applyRefundResult = async (
 					}
 
 					if (!success) {
+						returnedBalanceEvent = await returnRefundBalance(
+							internalAdapter,
+							adapter,
+							transitioned,
+							{ apiVersion, requestId: `cb:${data.provider_event_id}` },
+						);
 						return {
 							refund: transitioned,
 							providerEvent,
@@ -3443,6 +3477,7 @@ const applyRefundResult = async (
 
 					const releasedRefunds = await failRefundsFlaggedAgainst(
 						internalAdapter,
+						adapter,
 						apiVersion,
 						transitioned,
 						{
@@ -3491,12 +3526,28 @@ const applyRefundResult = async (
 						refund,
 						internalAdapter,
 					);
+					const fromBalance = await heldRefundBalance(adapter, refund);
+					if (refund.from_balance && fromBalance === 0) {
+						context.logger.error(
+							new Error(
+								`Refund ${refund.id} succeeded at M-PESA after its amount returned to the customer balance; the payout posts against revenue`,
+							),
+							{
+								details: {
+									operation: "refund_late_success_after_balance_return",
+									refundId: refund.id,
+									paymentIntentId: refund.payment_intent_id,
+								},
+							},
+						);
+					}
 					await postLedgerGroup(
 						adapter,
 						refundSettledPosting({
 							amount: refund.amount,
 							tax: refundTax,
 							settlementExcess,
+							fromBalance,
 							sourceId: refund.id,
 						}),
 					);
@@ -3633,6 +3684,8 @@ const applyRefundResult = async (
 		provider_event_record_id: change.result.providerEvent?.id,
 	});
 
+	await runCustomerBalanceEffects(context, { event: returnedBalanceEvent });
+
 	const { lastError } = change.result;
 	const success = lastError === null;
 	await emitRefundLifecycle(
@@ -3674,6 +3727,7 @@ const applyRefundResult = async (
 	}
 
 	for (const released of change.result.releasedRefunds) {
+		await runCustomerBalanceEffects(context, { event: released.balanceEvent });
 		await emitRefundLifecycle(
 			context,
 			internalAdapter,
