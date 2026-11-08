@@ -4,13 +4,14 @@ import {
 	IdempotencyKeyReuseError,
 } from "@senly/errors";
 import { transitionRefund } from "@senly/machines/refund/refund.transition.machine";
-import type { Providers, RefundReason } from "@senly/shared";
+import type { Providers } from "@senly/shared";
 import {
 	AuditAction,
 	AuditActor,
 	EventsEnum,
 	PaymentIntentStatus,
 	PaymentProviders,
+	RefundReason,
 	RefundStatus,
 } from "@senly/shared";
 
@@ -421,8 +422,20 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 						existing != null &&
 						stripPrefix(existing.payment_intent_id) ===
 							stripPrefix(payment_intent_id);
+					const sameAmount =
+						samePaymentIntent &&
+						(amount !== undefined
+							? existing.amount === amount
+							: existing.amount ===
+								(
+									await ctx.context.internalAdapter.findPaymentIntentById(
+										payment_intent_id,
+									)
+								)?.amount);
+					const sameRequest =
+						sameAmount && existing.reason === (reason ?? RefundReason.OTHER);
 
-					if (samePaymentIntent) {
+					if (sameRequest) {
 						if (acquiredIdempotencyRecordId) {
 							await completeIdempotencyRecord(ctx.context, {
 								recordId: acquiredIdempotencyRecordId,
