@@ -14629,11 +14629,11 @@ export const createInternalAdapter = (
 			return result ? testClockResponse(result) : null;
 		},
 
-		listTestClocks: async ({ limit, starting_after }) => {
+		listTestClocks: async ({ limit, starting_after, ending_before }) => {
 			const { rows, hasMore } = await cursorPage(
 				"test_clocks",
 				[{ field: "deleted_at", value: null }],
-				{ limit, startingAfter: starting_after, endingBefore: undefined },
+				{ limit, startingAfter: starting_after, endingBefore: ending_before },
 			);
 			return { data: rows.map(testClockResponse), has_more: hasMore };
 		},
