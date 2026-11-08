@@ -29,7 +29,7 @@ curl -X POST http://localhost:3000/api/billing/refunds \
 | `metadata`          | Key-value pairs stored on the refund.                                           |
 
 - The request requires an `Idempotency-Key` header; without one it returns `400 IDEMPOTENCY_KEY_REQUIRED`.
-- A repeat with the same key and body returns the first refund with status `201`. The same key with a different body, or a key that already created a refund on another payment intent, returns `400 IDEMPOTENCY_KEY_REUSE`.
+- A repeat with the same key and body returns the first refund with status `201`. The same key with a different body, or a key that already created a refund on another payment intent, returns `422 IDEMPOTENCY_KEY_REUSE`.
 - The key lives for 24 hours; [Idempotency keys](/docs/logging-and-errors#idempotency-keys) lists the other rules.
 - The response is the refund, with status `201` and the key in `idempotency_key`.
 - A payment intent in any other status returns `400 REFUND_PAYMENT_INTENT_NOT_SUCCEEDED`; an unknown one returns `404 PAYMENT_INTENT_NOT_FOUND`.
@@ -60,7 +60,7 @@ curl -X POST http://localhost:3000/api/billing/refunds/ref_01923f3a-7c2e-7000-80
 An `amount` below the remaining refundable balance makes a partial refund. One payment can take several partial refunds, one after another.
 
 - The remaining refundable balance is the payment amount minus every `PENDING`, `PROCESSING` and `SUCCEEDED` refund on the payment. `FAILED` and `CANCELED` refunds count for nothing.
-- An `amount` above the remaining balance returns `REFUND_AMOUNT_EXCEEDS_PAYMENT`, on create and on process.
+- An `amount` above the remaining balance returns `409 REFUND_AMOUNT_EXCEEDS_PAYMENT`, on create and on process.
 - A partial `amount` follows the whole-shilling rule under [Refund limits](#refund-limits).
 
 ## Statuses and events
