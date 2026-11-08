@@ -5260,11 +5260,6 @@ export const createInternalAdapter = (
 				billing.collectionMethod === CollectionMethod.CHARGE_AUTOMATICALLY &&
 				billing.paymentMethodId
 			) {
-				await update("invoices", [{ field: "id", value: invoice.id }], {
-					status: InvoiceStatus.OPEN,
-					finalized_at: now(),
-				});
-
 				const paymentMethod = await findOne("payment_methods", [
 					{ field: "id", value: billing.paymentMethodId },
 				]);
@@ -7400,11 +7395,6 @@ export const createInternalAdapter = (
 						subscription.collection_method === "CHARGE_AUTOMATICALLY" &&
 						total > 0
 					) {
-						await update("invoices", [{ field: "id", value: invoice.id }], {
-							status: InvoiceStatus.OPEN,
-							finalized_at: now,
-						});
-
 						const paymentMethod = await findOne("payment_methods", [
 							{ field: "id", value: effectivePaymentMethodId! },
 						]);
@@ -8340,11 +8330,6 @@ export const createInternalAdapter = (
 								CollectionMethod.CHARGE_AUTOMATICALLY &&
 							result.payment_method_id
 						) {
-							await update("invoices", [{ field: "id", value: invoice.id }], {
-								status: InvoiceStatus.OPEN,
-								finalized_at: now,
-							});
-
 							const paymentMethod = await findOne("payment_methods", [
 								{ field: "id", value: result.payment_method_id },
 							]);

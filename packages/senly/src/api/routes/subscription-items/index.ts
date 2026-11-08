@@ -10,6 +10,7 @@ import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
 import { versionMiddleware } from "@/core/api/middlewares/version";
 import {
 	ensureSubscriptionModifiable,
+	finalizeSubscriptionDrafts,
 	startSubscriptionProrationAutoCharge,
 } from "@/core/api/routes/subscriptions/index";
 import { emitEvent } from "@/core/api/utils/emit-events";
@@ -37,6 +38,8 @@ import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { syncSubscriptionBenefits } from "@/core/benefits/plan-change";
 import { realClock, runWithClock } from "@/core/context/clock";
 import { violatesConstraint } from "@/core/idempotency";
+import type { FinalizedInvoice } from "@/core/invoices/finalize-invoice";
+import { runFinalizedInvoiceEffects } from "@/core/invoices/finalize-invoice";
 import type {
 	SubscriptionItemCreateRequest,
 	SubscriptionItemDeleteResponse,
@@ -246,7 +249,7 @@ export const createSubscriptionItem = (rateLimiter: RateLimiters) =>
 											type: "string",
 											enum: ["CREATE_PRORATIONS", "NONE", "ALWAYS_INVOICE"],
 											description:
-												"How to prorate the added item for the rest of the current period. CREATE_PRORATIONS defers the adjustment to the next renewal invoice. ALWAYS_INVOICE creates an immediate proration invoice when an additional charge is due. Omitted means no proration.",
+												"How to prorate the added item for the rest of the current period. CREATE_PRORATIONS defers the adjustment to the next renewal invoice. ALWAYS_INVOICE creates and finalizes a proration invoice at once when an additional charge is due. Omitted means no proration.",
 										},
 									},
 									required: ["subscription_id", "price_id"],
@@ -380,6 +383,7 @@ export const createSubscriptionItem = (rateLimiter: RateLimiters) =>
 						}
 						const claimed = idempotency;
 
+						let finalizedInvoices: FinalizedInvoice[] = [];
 						const { result, event } =
 							await atomicStateChange<SubscriptionItemsResponse>(
 								ctx.context.adapter,
@@ -421,6 +425,13 @@ export const createSubscriptionItem = (rateLimiter: RateLimiters) =>
 												ctx.request?.headers.get("user-agent") ?? undefined,
 											metadata: { request_id: ctx.context.requestId },
 										});
+										if (proration_behavior === "ALWAYS_INVOICE") {
+											finalizedInvoices = await finalizeSubscriptionDrafts(
+												ctx,
+												subscription.id,
+												SUBSCRIPTION_PRORATION_UPDATE_PURPOSE,
+											);
+										}
 										await claimed.complete(item, 201);
 									},
 								},
@@ -468,6 +479,7 @@ export const createSubscriptionItem = (rateLimiter: RateLimiters) =>
 								});
 							},
 						});
+						await runFinalizedInvoiceEffects(ctx.context, finalizedInvoices);
 
 						try {
 							await syncSubscriptionBenefits(ctx.context, {
@@ -626,7 +638,7 @@ export const updateSubscriptionItem = (rateLimiter: RateLimiters) =>
 											type: "string",
 											enum: ["CREATE_PRORATIONS", "NONE", "ALWAYS_INVOICE"],
 											description:
-												"How to prorate a price or quantity change for the rest of the current period. CREATE_PRORATIONS defers the adjustment to the next renewal invoice. ALWAYS_INVOICE creates an immediate proration invoice when an additional charge is due. Omitted means no proration.",
+												"How to prorate a price or quantity change for the rest of the current period. CREATE_PRORATIONS defers the adjustment to the next renewal invoice. ALWAYS_INVOICE creates and finalizes a proration invoice at once when an additional charge is due. Omitted means no proration.",
 										},
 									},
 								},
@@ -758,6 +770,7 @@ export const updateSubscriptionItem = (rateLimiter: RateLimiters) =>
 							previousAttributes.metadata = existing.metadata;
 						}
 
+						let finalizedInvoices: FinalizedInvoice[] = [];
 						const { result, event } =
 							await atomicStateChange<SubscriptionItemsResponse>(
 								ctx.context.adapter,
@@ -804,6 +817,13 @@ export const updateSubscriptionItem = (rateLimiter: RateLimiters) =>
 												ctx.request?.headers.get("user-agent") ?? undefined,
 											metadata: { request_id: ctx.context.requestId },
 										});
+										if (proration_behavior === "ALWAYS_INVOICE") {
+											finalizedInvoices = await finalizeSubscriptionDrafts(
+												ctx,
+												subscription.id,
+												SUBSCRIPTION_PRORATION_UPDATE_PURPOSE,
+											);
+										}
 									},
 								},
 							);
@@ -856,6 +876,7 @@ export const updateSubscriptionItem = (rateLimiter: RateLimiters) =>
 								});
 							},
 						});
+						await runFinalizedInvoiceEffects(ctx.context, finalizedInvoices);
 
 						if (nextPrice) {
 							try {
