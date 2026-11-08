@@ -219,7 +219,9 @@ export const createMeterEvent = (r: RateLimiters) =>
 						"customer and event name, so one request id can record several event names. A timestamp more than " +
 						"5 minutes after the current time is refused (400 TIMESTAMP_IN_FUTURE), and one more than 35 days before it " +
 						"is refused (400 TIMESTAMP_TOO_OLD). An event dated before the open billing period of a " +
-						"subscription that bills it is refused (400 TIMESTAMP_IN_INVOICED_PERIOD).",
+						"subscription that bills it is refused (400 TIMESTAMP_IN_INVOICED_PERIOD). A subscription with a metered, " +
+						"tiered or volume price keeps its ended period open until metering.finalizationGraceMinutes (60 by default) " +
+						"after the period end, when its renewal invoice bills that period's usage.",
 					responses: responses("Meter event recorded", "201"),
 				}),
 			},
