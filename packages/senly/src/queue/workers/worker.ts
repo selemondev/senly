@@ -532,6 +532,19 @@ const isCollectionSuspended = async (
 	return subscription?.status === SubscriptionStatus.PAUSED;
 };
 
+const isAutoChargeWithheld = async (
+	internalAdapter: InternalAdapter,
+	subscriptionId: string | null,
+) => {
+	if (!subscriptionId) return false;
+	const subscription =
+		await internalAdapter.findSubscriptionById(subscriptionId);
+	return (
+		subscription?.status === SubscriptionStatus.PAUSED ||
+		subscription?.status === SubscriptionStatus.UNPAID
+	);
+};
+
 const runOnRowClock = async <T>(
 	internalAdapter: InternalAdapter,
 	testClockId: string | null,
@@ -3904,7 +3917,7 @@ const autoChargeInvoice = async (
 
 	if (invoice.status !== "OPEN" || !invoice.auto_advance) return;
 	if (invoice.amount_due <= 0) return;
-	if (await isCollectionSuspended(internalAdapter, invoice.subscription_id)) {
+	if (await isAutoChargeWithheld(internalAdapter, invoice.subscription_id)) {
 		return;
 	}
 	if (invoice.amount_due > MPESA_MAX_TRANSACTION_MINOR_UNITS) {
