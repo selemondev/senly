@@ -19,9 +19,14 @@ export {
 	refundSettledPosting,
 } from "./postings";
 export {
+	calculateLineTax,
 	captureTaxPortion,
 	getVatBasis,
 	largestRemainderSplit,
+	type LineTax,
+	type LineTaxCalculator,
+	type LineTaxInput,
+	lineTaxCalculator,
 	productTaxAmount,
 	refundTaxPortion,
 	type VatBasis,

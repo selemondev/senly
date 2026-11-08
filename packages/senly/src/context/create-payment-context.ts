@@ -7,6 +7,7 @@ import { queueAfterTransactionHook } from "@/core/context/transaction";
 import { createInternalAdapter } from "@/core/db/adapters/internal-adapter";
 import { getTables } from "@/core/db/get-tables";
 import { enqueueInvoicePaidEmail } from "@/core/invoices/paid-email";
+import { lineTaxCalculator } from "@/core/ledger/tax-allocation";
 import { queuePluginLifecycleHookForEvent } from "@/core/plugins/lifecycle";
 
 import { RATE_LIMIT_CATEGORIES } from "../api/middlewares/rate-limit";
@@ -232,6 +233,7 @@ export const createPaymentContext = async <Options extends SenlyOptions>(
 				options.metering?.allowSharedMeterSubscriptions === true,
 			defaultBillingTimeZone: options.billingTimeZone,
 			finalizationGraceMs: resolveFinalizationGraceMs(options.metering),
+			calculateLineTax: lineTaxCalculator(options),
 		},
 	);
 

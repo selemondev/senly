@@ -98,7 +98,7 @@ export const productCreateRequestSchema = z.object({
 	shippable: z.boolean().optional(),
 	url: z.url().optional(),
 	default_price_data: defaultPriceDataSchema.optional(),
-	tax: z.number().int().positive().optional(),
+	tax: z.number().int().min(0).max(100).optional(),
 });
 
 export const productRetrieveRequestSchema = z.object({
