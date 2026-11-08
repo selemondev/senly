@@ -401,6 +401,14 @@ export const BalanceAdjustSheet = ({
 					setIdempotencyKey(crypto.randomUUID());
 					onOpenChange(false);
 				},
+				onError: (error) => {
+					if (
+						error instanceof DomainLaneError &&
+						error.code === "balance_write_reused"
+					) {
+						setIdempotencyKey(crypto.randomUUID());
+					}
+				},
 			},
 		);
 	};
