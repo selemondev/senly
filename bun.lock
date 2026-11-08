@@ -410,6 +410,7 @@
       "version": "0.0.0",
       "devDependencies": {
         "@electric-sql/pglite": "0.5.8",
+        "@noble/ciphers": "^2.4.0",
         "@noble/hashes": "^2.4.0",
         "@senly/studio": "workspace:*",
         "@tailwindcss/vite": "^4.3.3",
