@@ -28,6 +28,12 @@ export const refundCreateRequestSchema = z.object({
 	metadata: MetadataSchema.optional(),
 });
 
+export const externalReversalCreateRequestSchema = z.object({
+	amount: z.number().int().positive().max(2_147_483_647).optional(),
+	provider_reference: z.string().trim().min(1).max(255),
+	reversed_at: TimestampSchema.nonnegative().optional(),
+});
+
 export const refundRetrieveRequestSchema = z.object({
 	id: RefundIdSchema,
 });
@@ -85,6 +91,9 @@ export const refundListResponseSchema = z.object({
 });
 
 export type RefundCreateRequest = z.infer<typeof refundCreateRequestSchema>;
+export type ExternalReversalCreateRequest = z.infer<
+	typeof externalReversalCreateRequestSchema
+>;
 export type RefundRetrieveRequest = z.infer<typeof refundRetrieveRequestSchema>;
 export type RefundCancelRequest = z.infer<typeof refundCancelRequestSchema>;
 export type RefundListRequest = z.infer<typeof refundListRequestSchema>;
