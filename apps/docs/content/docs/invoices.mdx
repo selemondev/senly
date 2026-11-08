@@ -1,6 +1,6 @@
 ---
 title: Invoices
-description: Sequential invoice numbers, invoice PDFs, payment receipts, seller details and till payments.
+description: Sequential invoice numbers, invoice PDFs, payment receipts, seller details, till payments and part payments.
 ---
 
 Each finalized invoice takes the next number in one sequence, such as `INV-000001`, and downloads as a PDF invoice and, once paid, a PDF receipt.
@@ -110,3 +110,18 @@ export const billing = createSenly({
 - `tillNumber` takes the 5 to 10 digit till number; any other value fails startup.
 - `DARAJA_BUSINESS_SHORT_CODE` and `DARAJA_PASS_KEY` hold the Buy Goods store number and its passkey.
 - Refunds and payment status queries still use `DARAJA_BUSINESS_SHORT_CODE` as a paybill short code.
+## Part payments
+
+An open invoice accepts payments smaller than its `amount_due`. Each payment lowers `amount_due`, raises `amount_paid` and leaves the invoice `OPEN` until the last shilling is paid.
+
+- `POST /invoices/:id/pay` takes an optional `amount` in minor units, in whole shillings. Without it, the prompt asks for the full `amount_due`.
+- An amount above `amount_due`, below the minimum or not in whole shillings returns 422 `INVOICE_PAYMENT_AMOUNT_INVALID`, with `reason`, `amount_due` and `minimum` in `error.context`.
+- Each applied payment sends `invoice.payment_succeeded` with the amount and `partial: true` while money is still due. The last one also sends `invoice.paid`.
+- The VAT in each payment follows the share of the invoice already paid, so the parts add up to the invoice's tax.
+- Reminder emails for a partly paid invoice show the amount remaining and the amount paid so far.
+
+## Part payment settings
+
+`invoices: { partialPayments: "disallowed" }` in `createSenly` makes every invoice take only full payments. `minimumPartialPayment` sets the smallest part in minor units; the default is `100`, one shilling. A remainder smaller than the minimum is always accepted as the last payment.
+
+An invoice's own `partial_payments` field, `allowed` or `disallowed`, wins over the instance setting. `POST /invoices` and `POST /invoices/:id` set it on a draft; `null` returns the draft to the instance setting.
