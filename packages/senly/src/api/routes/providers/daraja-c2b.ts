@@ -6,6 +6,8 @@ import {
 	InvoiceStatus,
 	PaymentIntentStatus,
 	PaymentProviders,
+	ProviderCallbackKind,
+	ProviderCallbackOutcome,
 	toKenyanPhoneNumber,
 	Transaction,
 	TransactionStatus,
@@ -44,6 +46,18 @@ import {
 	isRejectedDarajaCallback,
 	recordDarajaCallbackFailure,
 } from "@/core/providers/daraja/callback-failure-limit";
+import type {
+	CallbackLog,
+	CallbackLogClose,
+	CallbackLogOutcome,
+} from "@/core/providers/daraja/callback-log";
+import {
+	c2bReceiptLinks,
+	c2bValidationOutcome,
+	callbackErrorClose,
+	closeCallbackLog,
+	openCallbackLog,
+} from "@/core/providers/daraja/callback-log";
 import { c2bCallbackSchema } from "@/core/providers/daraja/contracts";
 import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
 import {
@@ -918,12 +932,21 @@ export const receiveDarajaC2BValidation = () =>
 		async (ctx) => {
 			const startedAt = realClock.now().getTime();
 			const sourceIp = getCallbackSourceIp(ctx.request, ctx.context.options);
+			let callbackLog: CallbackLog | null = null;
+			let callbackLogClose: CallbackLogClose | undefined;
 			try {
 				await assertDarajaCallbackSourceNotBlocked(
 					ctx.context,
 					ctx.request,
 					sourceIp,
 				);
+				callbackLog = await openCallbackLog(ctx.context, {
+					route: "/providers/daraja/c2b/validation",
+					request: ctx.request,
+					kind: ProviderCallbackKind.C2B_VALIDATION,
+					sourceIp,
+					body: ctx.body,
+				});
 				const clientIp = assertDarajaCallbackIp(sourceIp);
 				const providerLog = createProviderLog({
 					provider: {
@@ -1003,8 +1026,14 @@ export const receiveDarajaC2BValidation = () =>
 					},
 				});
 
+				callbackLogClose = {
+					...c2bValidationOutcome(result.callback, result.validation_response),
+					http_status: 200,
+					response_body: result.validation_response,
+				};
 				return ctx.json(result.validation_response, { status: 200 });
 			} catch (error) {
+				callbackLogClose = callbackErrorClose(error);
 				if (isRejectedDarajaCallback(error)) {
 					await recordDarajaCallbackFailure(ctx.context, ctx.request, sourceIp);
 				}
@@ -1044,6 +1073,10 @@ export const receiveDarajaC2BValidation = () =>
 					}),
 				});
 				throw error;
+			} finally {
+				if (callbackLogClose) {
+					await closeCallbackLog(ctx.context, callbackLog, callbackLogClose);
+				}
 			}
 		},
 	);
@@ -1085,12 +1118,24 @@ export const receiveDarajaC2BConfirmation = () =>
 		async (ctx) => {
 			const startedAt = realClock.now().getTime();
 			const sourceIp = getCallbackSourceIp(ctx.request, ctx.context.options);
+			let callbackLog: CallbackLog | null = null;
+			let callbackLogClose: CallbackLogClose | undefined;
 			try {
 				await assertDarajaCallbackSourceNotBlocked(
 					ctx.context,
 					ctx.request,
 					sourceIp,
 				);
+				callbackLog = await openCallbackLog(ctx.context, {
+					route: "/providers/daraja/c2b/confirmation",
+					request: ctx.request,
+					kind: ProviderCallbackKind.C2B_CONFIRMATION,
+					sourceIp,
+					body: ctx.body,
+				});
+				const providerCallbackField = callbackLog.id
+					? { provider_callback_id: callbackLog.id }
+					: {};
 				const clientIp = assertDarajaCallbackIp(sourceIp);
 				const providerLog = createProviderLog({
 					provider: {
@@ -1158,8 +1203,23 @@ export const receiveDarajaC2BConfirmation = () =>
 						pending_verification: result.pending_verification ?? false,
 					},
 				});
+				const confirmationFields = {
+					kind: ProviderCallbackKind.C2B_CONFIRMATION,
+					provider_reference: result.callback.transaction_id,
+					receipt_number: result.callback.transaction_id,
+					amount: result.callback.transaction_amount,
+				};
+				let callbackOutcome: CallbackLogOutcome = {
+					...confirmationFields,
+					outcome: ProviderCallbackOutcome.RECEIVED,
+				};
 
 				if (result.rejection) {
+					callbackOutcome = {
+						...confirmationFields,
+						outcome: ProviderCallbackOutcome.REFUSED,
+						outcome_code: result.rejection,
+					};
 					providerLog.warn(
 						"Daraja C2B confirmation names a different BusinessShortCode; settled nothing",
 						{
@@ -1183,6 +1243,7 @@ export const receiveDarajaC2BConfirmation = () =>
 								business_short_code: result.callback.business_short_code,
 								bill_ref_number: result.callback.bill_ref_number,
 								attempt: 0,
+								...providerCallbackField,
 							},
 						);
 					} else if (
@@ -1218,11 +1279,26 @@ export const receiveDarajaC2BConfirmation = () =>
 							},
 						};
 						if (binding.kind === "unavailable") {
-							await recordUnverifiedC2BConfirmation(
+							const stored = await recordUnverifiedC2BConfirmation(
 								ctx,
 								c2bCallbackSchema.parse(ctx.body),
 								"verification_unavailable",
 							);
+							callbackOutcome =
+								stored === "duplicate"
+									? {
+											...confirmationFields,
+											outcome: ProviderCallbackOutcome.DUPLICATE,
+										}
+									: {
+											...confirmationFields,
+											outcome: ProviderCallbackOutcome.UNMATCHED,
+											outcome_code: "verification_unavailable",
+											...(await c2bReceiptLinks(
+												ctx.context,
+												result.callback.transaction_id,
+											)),
+										};
 							providerLog.warn(
 								"Daraja C2B confirmation cannot be verified: the Redis client cannot record its TransID binding atomically; stored as an unmatched receipt",
 								{
@@ -1238,10 +1314,17 @@ export const receiveDarajaC2BConfirmation = () =>
 									transaction_id: result.callback.transaction_id,
 									attempt: 1,
 									confirmation: c2bCallbackSchema.parse(ctx.body),
+									...providerCallbackField,
 								},
 								{ delay: C2B_STATUS_QUERY_AT_MS[1] },
 							);
 						} else if (!first) {
+							callbackOutcome = {
+								...confirmationFields,
+								outcome: ProviderCallbackOutcome.REFUSED,
+								outcome_code: "conflicting_confirmations",
+								payment_receipt_id: receipt?.id,
+							};
 							providerLog.error(
 								"Daraja C2B confirmation arrived for a TransID whose receipt is already marked conflicting_confirmations; settled nothing",
 								conflictDetails,
@@ -1253,6 +1336,15 @@ export const receiveDarajaC2BConfirmation = () =>
 								"conflicting_confirmations",
 								[first, current],
 							);
+							callbackOutcome = {
+								...confirmationFields,
+								outcome: ProviderCallbackOutcome.UNMATCHED,
+								outcome_code: "conflicting_confirmations",
+								...(await c2bReceiptLinks(
+									ctx.context,
+									result.callback.transaction_id,
+								)),
+							};
 							providerLog.error(
 								"Daraja C2B confirmation names a different account, amount or payer than an earlier confirmation with the same TransID; settling neither and storing the receipt unmatched with reason conflicting_confirmations and both confirmations",
 								conflictDetails,
@@ -1263,6 +1355,13 @@ export const receiveDarajaC2BConfirmation = () =>
 								receipt.id,
 								[first, current],
 							);
+							callbackOutcome = {
+								...confirmationFields,
+								outcome: ProviderCallbackOutcome.REFUSED,
+								outcome_code: "conflicting_confirmations",
+								payment_receipt_id: receipt.id,
+								payment_intent_id: receipt.payment_intent_id ?? undefined,
+							};
 							providerLog.error(
 								receipt.matched_invoice_id
 									? "Daraja C2B confirmation names a different account, amount or payer than an earlier confirmation with the same TransID; the payment already paid an invoice from the first confirmation, this confirmation was ignored and the receipt is flagged conflicting_confirmations"
@@ -1273,11 +1372,26 @@ export const receiveDarajaC2BConfirmation = () =>
 							);
 						}
 					} else {
-						await recordUnverifiedC2BConfirmation(
+						const stored = await recordUnverifiedC2BConfirmation(
 							ctx,
 							c2bCallbackSchema.parse(ctx.body),
 							"verification_unavailable",
 						);
+						callbackOutcome =
+							stored === "duplicate"
+								? {
+										...confirmationFields,
+										outcome: ProviderCallbackOutcome.DUPLICATE,
+									}
+								: {
+										...confirmationFields,
+										outcome: ProviderCallbackOutcome.UNMATCHED,
+										outcome_code: "verification_unavailable",
+										...(await c2bReceiptLinks(
+											ctx.context,
+											result.callback.transaction_id,
+										)),
+									};
 						ctx.context.logger.warn(
 							"Daraja C2B confirmation cannot be verified: neither Pull nor the Transaction Status initiator is configured; stored as an unmatched receipt",
 							{
@@ -1331,15 +1445,37 @@ export const receiveDarajaC2BConfirmation = () =>
 						result.callback.msisdn;
 
 					if (paymentPhoneNumber) {
-						await confirmMatchedDarajaC2BPayment(
+						const confirmation = await confirmMatchedDarajaC2BPayment(
 							ctx,
 							result,
 							paymentPhoneNumber,
 						);
+						callbackOutcome = confirmation
+							? {
+									...confirmationFields,
+									outcome: confirmation.duplicate
+										? ProviderCallbackOutcome.DUPLICATE
+										: ProviderCallbackOutcome.PROCESSED,
+									payment_receipt_id: confirmation.receipt.id,
+									payment_intent_id:
+										confirmation.paymentIntent?.id ?? result.payment_intent_id,
+								}
+							: {
+									...confirmationFields,
+									outcome: ProviderCallbackOutcome.REFUSED,
+									outcome_code: "conflicting_confirmations",
+								};
+					} else {
+						callbackOutcome = {
+							...confirmationFields,
+							outcome: ProviderCallbackOutcome.UNMATCHED,
+							outcome_code: "payer_phone_missing",
+						};
 					}
 				} else if (!result.duplicate) {
+					let receiptId: string | undefined;
 					try {
-						await atomicStateChange(
+						const change = await atomicStateChange(
 							ctx.context.adapter,
 							ctx.context.internalAdapter,
 							{
@@ -1350,11 +1486,26 @@ export const receiveDarajaC2BConfirmation = () =>
 								event: () => null,
 							},
 						);
+						receiptId = change.result.id;
 					} catch (error) {
 						if (!isUniqueConstraintViolation(error)) {
 							throw error;
 						}
 					}
+					callbackOutcome = {
+						...confirmationFields,
+						outcome: receiptId
+							? ProviderCallbackOutcome.UNMATCHED
+							: ProviderCallbackOutcome.DUPLICATE,
+						payment_receipt_id: receiptId,
+					};
+				} else {
+					callbackOutcome = {
+						...confirmationFields,
+						outcome: ProviderCallbackOutcome.DUPLICATE,
+						payment_receipt_id: result.receipt_id,
+						payment_intent_id: result.payment_intent_id,
+					};
 				}
 
 				emitEvent(ctx.context, {
@@ -1386,11 +1537,15 @@ export const receiveDarajaC2BConfirmation = () =>
 					},
 				});
 
-				return ctx.json(
-					{ ResultCode: 0, ResultDesc: "Accepted" },
-					{ status: 200 },
-				);
+				const responseBody = { ResultCode: 0, ResultDesc: "Accepted" };
+				callbackLogClose = {
+					...callbackOutcome,
+					http_status: 200,
+					response_body: responseBody,
+				};
+				return ctx.json(responseBody, { status: 200 });
 			} catch (error) {
+				callbackLogClose = callbackErrorClose(error);
 				if (isRejectedDarajaCallback(error)) {
 					await recordDarajaCallbackFailure(ctx.context, ctx.request, sourceIp);
 				}
@@ -1430,6 +1585,10 @@ export const receiveDarajaC2BConfirmation = () =>
 					}),
 				});
 				throw error;
+			} finally {
+				if (callbackLogClose) {
+					await closeCallbackLog(ctx.context, callbackLog, callbackLogClose);
+				}
 			}
 		},
 	);

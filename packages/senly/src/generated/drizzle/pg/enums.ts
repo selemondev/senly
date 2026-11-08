@@ -241,3 +241,24 @@ export const testClockStatus = pgEnum("test_clock_status", [
 	"ADVANCING",
 	"FAILED",
 ]);
+
+export const providerCallbackKind = pgEnum("provider_callback_kind", [
+	"stk",
+	"transaction_status",
+	"transaction_status_timeout",
+	"reversal",
+	"c2b_validation",
+	"c2b_confirmation",
+	"pull",
+	"unknown",
+]);
+
+export const providerCallbackOutcome = pgEnum("provider_callback_outcome", [
+	"received",
+	"processed",
+	"duplicate",
+	"unmatched",
+	"refused",
+	"dropped",
+	"failed",
+]);

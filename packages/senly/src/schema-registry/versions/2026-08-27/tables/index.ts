@@ -38,6 +38,7 @@ import { priceTierSchema } from "./price-tiers";
 import { priceSchema } from "./prices";
 import { productBenefitSchema } from "./product-benefits";
 import { productSchema } from "./products";
+import { providerCallbackSchema } from "./provider-callbacks";
 import { providerEventRecordSchema } from "./provider-event-records";
 import { refundSchema } from "./refunds";
 import { sessionEventSchema } from "./session-events";
@@ -92,6 +93,7 @@ export { priceTierSchema } from "./price-tiers";
 export { priceSchema } from "./prices";
 export { productBenefitSchema } from "./product-benefits";
 export { productSchema } from "./products";
+export { providerCallbackSchema } from "./provider-callbacks";
 export { providerEventRecordSchema } from "./provider-event-records";
 export { refundSchema } from "./refunds";
 export { sessionEventSchema } from "./session-events";
@@ -160,4 +162,5 @@ export const tables_2026_08_27 = {
 	benefitOauthLinkSchema: benefitOauthLinkSchema,
 	benefitFileSchema: benefitFileSchema,
 	testClockSchema: testClockSchema,
+	providerCallbackSchema: providerCallbackSchema,
 } as const;

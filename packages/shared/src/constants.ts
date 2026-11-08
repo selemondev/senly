@@ -281,6 +281,27 @@ export enum WebhookEndpointDisabledReason {
 	FAILING = "failing",
 }
 
+export enum ProviderCallbackKind {
+	STK = "stk",
+	TRANSACTION_STATUS = "transaction_status",
+	TRANSACTION_STATUS_TIMEOUT = "transaction_status_timeout",
+	REVERSAL = "reversal",
+	C2B_VALIDATION = "c2b_validation",
+	C2B_CONFIRMATION = "c2b_confirmation",
+	PULL = "pull",
+	UNKNOWN = "unknown",
+}
+
+export enum ProviderCallbackOutcome {
+	RECEIVED = "received",
+	PROCESSED = "processed",
+	DUPLICATE = "duplicate",
+	UNMATCHED = "unmatched",
+	REFUSED = "refused",
+	DROPPED = "dropped",
+	FAILED = "failed",
+}
+
 export enum CheckoutSessionMode {
 	PAYMENT = "PAYMENT",
 	SUBSCRIPTION = "SUBSCRIPTION",

@@ -84,6 +84,10 @@ create type "benefit_oauth_provider" as enum ('DISCORD', 'GITHUB_REPOSITORY');
 
 create type "test_clock_status" as enum ('READY', 'ADVANCING', 'FAILED');
 
+create type "provider_callback_kind" as enum ('stk', 'transaction_status', 'transaction_status_timeout', 'reversal', 'c2b_validation', 'c2b_confirmation', 'pull', 'unknown');
+
+create type "provider_callback_outcome" as enum ('received', 'processed', 'duplicate', 'unmatched', 'refused', 'dropped', 'failed');
+
 create table "customers" (
   "id" uuid not null primary key,
   "payment_method_id" text collate pg_catalog.ucs_basic,
@@ -1523,6 +1527,48 @@ create table "test_clocks" (
   constraint "senly_domain_d728dae8" check ("updated_at" is null or (isfinite("updated_at") and "updated_at" >= '1000-01-01 00:00:00.000000+00' and "updated_at" <= '9999-12-31 23:59:59.499999+00'))
 );
 
+create table "provider_callbacks" (
+  "id" uuid not null primary key,
+  "provider" "provider_type" not null default 'DARAJA',
+  "route" varchar(255) collate pg_catalog.ucs_basic not null,
+  "kind" "provider_callback_kind" not null default 'unknown',
+  "source_ip" varchar(64) collate pg_catalog.ucs_basic,
+  "headers" jsonb not null,
+  "token_present" boolean not null default false,
+  "body" jsonb,
+  "body_bytes" integer not null default 0,
+  "body_sha256" varchar(64) collate pg_catalog.ucs_basic,
+  "body_truncated" boolean not null default false,
+  "http_status" integer,
+  "response_body" jsonb,
+  "outcome" "provider_callback_outcome" not null default 'received',
+  "outcome_code" varchar(100) collate pg_catalog.ucs_basic,
+  "result_code" varchar(20) collate pg_catalog.ucs_basic,
+  "provider_reference" varchar(255) collate pg_catalog.ucs_basic,
+  "receipt_number" varchar(64) collate pg_catalog.ucs_basic,
+  "amount" integer,
+  "payment_intent_id" uuid,
+  "refund_id" uuid,
+  "payment_receipt_id" uuid,
+  "provider_event_record_id" uuid,
+  "duration_ms" integer,
+  "created_at" timestamp(6) with time zone not null default statement_timestamp(),
+  "processed_at" timestamp(6) with time zone,
+  "updated_at" timestamp(6) with time zone not null default statement_timestamp(),
+  constraint "provider_callbacks_body_bytes_check" check ("body_bytes" >= 0),
+  constraint "senly_domain_951b0c77" check ("created_at" is null or (isfinite("created_at") and "created_at" >= '1000-01-01 00:00:00.000000+00' and "created_at" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "senly_domain_e6014eab" check ("processed_at" is null or (isfinite("processed_at") and "processed_at" >= '1000-01-01 00:00:00.000000+00' and "processed_at" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "senly_domain_f80a1f1a" check ("updated_at" is null or (isfinite("updated_at") and "updated_at" >= '1000-01-01 00:00:00.000000+00' and "updated_at" <= '9999-12-31 23:59:59.499999+00'))
+);
+
+create index "provider_callbacks_created_at_idx" on "provider_callbacks" ("created_at");
+
+create index "provider_callbacks_outcome_idx" on "provider_callbacks" ("outcome", "created_at");
+
+create index "provider_callbacks_provider_reference_idx" on "provider_callbacks" ("provider_reference");
+
+create index "provider_callbacks_payment_intent_idx" on "provider_callbacks" ("payment_intent_id");
+
 alter table "customers" add constraint "customers_test_clock_id_test_clocks_id_fk_0" foreign key ("test_clock_id") references "test_clocks" ("id") on delete restrict;
 
 alter table "agent_authorization_policies" add constraint "agent_auth_policies_agent_identity_id_fk" foreign key ("agent_identity_id") references "agent_identities" ("id") on delete cascade;
@@ -1746,3 +1792,11 @@ alter table "benefit_fulfillments" add constraint "benefit_fulfillments_benefit_
 alter table "benefit_oauth_links" add constraint "benefit_oauth_links_customer_id_customers_id_fk_0" foreign key ("customer_id") references "customers" ("id") on delete restrict;
 
 alter table "benefit_files" add constraint "benefit_files_benefit_id_benefits_id_fk_0" foreign key ("benefit_id") references "benefits" ("id") on delete cascade;
+
+alter table "provider_callbacks" add constraint "provider_callbacks_payment_intent_id_payment_intents_id_fk_0" foreign key ("payment_intent_id") references "payment_intents" ("id") on delete set null;
+
+alter table "provider_callbacks" add constraint "provider_callbacks_refund_id_refunds_id_fk_1" foreign key ("refund_id") references "refunds" ("id") on delete set null;
+
+alter table "provider_callbacks" add constraint "provider_callbacks_payment_receipt_id_payment_receipts_id_fk_2" foreign key ("payment_receipt_id") references "payment_receipts" ("id") on delete set null;
+
+alter table "provider_callbacks" add constraint "provider_callbacks_provider_event_record_id_fk_3" foreign key ("provider_event_record_id") references "provider_event_records" ("id") on delete set null;
