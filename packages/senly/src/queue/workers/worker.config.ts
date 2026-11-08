@@ -44,6 +44,7 @@ import {
 } from "@/core/payments/status-sweeper";
 import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
 import {
+	isC2BConfirmationConflicting,
 	isC2BContradicted,
 	issueTransactionStatusQuery,
 } from "@/core/providers/daraja/status-query";
@@ -980,6 +981,11 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 							isC2BReceiptSettled(internalAdapter, transactionId),
 						isContradicted: (transactionId) =>
 							isC2BContradicted(deps.context.options.redis, transactionId),
+						isConflicting: (transactionId) =>
+							isC2BConfirmationConflicting(
+								deps.context.options.redis,
+								transactionId,
+							),
 						query: (data) =>
 							issueTransactionStatusQuery(
 								darajaClient,
