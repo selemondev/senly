@@ -50,7 +50,7 @@ On 2026-11-08 the owner accepted every proposed default in all five designs, wit
 | Balance            | Customer credit balance for unplaced proration credit; unmatched paybill money as balance with an API; ledger entries for credit grants and disputes | about 39           | Unfinished on `feat/customer-balance`                          |
 | Time               | Billing periods in the customer's time zone; billing anchors in East Africa Time (also fixes renewals computed on the UTC calendar)                  | about 11           | Merged (#354–#370)                                             |
 | Metering           | Stored per-credit remainder; credit expiry; `UNIQUE_COUNT`, `MIN` and `AVG` aggregations                                                             | about 22           | Merged                                                         |
-| Webhooks           | Per-endpoint secrets and rotation; auto-disable; `410` and `Retry-After`; PII retention                                                              | about 34.5         | Built on `feat/webhook-endpoint-health`; not reviewed          |
+| Webhooks           | Per-endpoint secrets and rotation; auto-disable; `410` and `Retry-After`; PII retention                                                              | about 34.5         | Merged (#373–#391)                                             |
 | Dunning and M-PESA | Dunning cadence and smart retry timing; inbound callback log                                                                                         | about 31           | Built on `feat/dunning-cadence-and-callback-log`; not reviewed |
 
 ## 5. Merging and housekeeping
