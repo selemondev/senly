@@ -1126,6 +1126,14 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		10,
 		"poll GET /pay/:token/status until paid is true and request the receipt again.",
 	),
+	CHECKOUT_SUBSCRIPTION_NOT_STARTABLE: refusal(
+		"The message names the price, meter or limit that stops the subscription; change the session's prices or the customer's subscriptions.",
+		"Do not retry this session unchanged; create a new checkout session.",
+	),
+	CHECKOUT_SESSION_CHANGED: refusal(
+		"Read the checkout session again; a payment or subscription started after it was read.",
+		"Retry only after reading the session again.",
+	),
 	WEBHOOK_ENDPOINT_NOT_FOUND: notFound(
 		"webhook endpoints",
 		"/webhook-endpoints",

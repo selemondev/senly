@@ -60,11 +60,7 @@ import {
 	claimCheckoutDiscount,
 	recordCheckoutDiscountRedemption,
 } from "@/core/checkout/session-discount";
-import {
-	type CheckoutSubscriptionStart,
-	runCheckoutSubscriptionEffects,
-	startCheckoutSubscription,
-} from "@/core/checkout/subscription-checkout";
+import { grantCheckoutSubscriptionBenefits } from "@/core/checkout/subscription-checkout";
 import {
 	isBreakerOpen,
 	type ProviderCircuitBreakers,
@@ -1695,7 +1691,6 @@ const settlePaymentCallback = async (
 					: null;
 			if (checkoutSession.status !== CheckoutSessionStatus.COMPLETE) {
 				const completedAt = getCurrentUnixTimestamp();
-				let subscriptionStart: CheckoutSubscriptionStart | null = null;
 				let discountRefusedEvent: EventResponse | null = null;
 
 				const checkoutSessionCompleted = await atomicStateChange(
@@ -1726,18 +1721,24 @@ const settlePaymentCallback = async (
 								};
 							}
 
-							const chargedDiscountAmount = checkoutSession.discount_id
-								? (readCheckoutChargeSnapshot(
-										checkoutSession.metadata,
-										data.payment_intent_id,
-									)?.discount_amount ?? 0)
-								: 0;
-							if (checkoutSession.discount_id && chargedDiscountAmount > 0) {
+							const chargeSnapshot = readCheckoutChargeSnapshot(
+								checkoutSession.metadata,
+								data.payment_intent_id,
+							);
+							const chargedDiscountAmount =
+								checkoutSession.mode === CheckoutSessionMode.PAYMENT
+									? (chargeSnapshot?.discount_amount ?? 0)
+									: 0;
+							const chargedDiscountId =
+								chargedDiscountAmount > 0
+									? (chargeSnapshot?.discount_id ?? checkoutSession.discount_id)
+									: null;
+							if (chargedDiscountId) {
 								await internalAdapter.lockCustomer(
 									stripPrefix(checkoutSession.customer_id),
 								);
 								const claimed = await claimCheckoutDiscount(adapter, {
-									discount_id: checkoutSession.discount_id,
+									discount_id: chargedDiscountId,
 									customer_id: checkoutSession.customer_id,
 								});
 								if (!claimed) {
@@ -1768,49 +1769,12 @@ const settlePaymentCallback = async (
 									completedAt,
 									completionMetadata,
 								);
-							if (!completed) return completed;
-							if (completed.mode === CheckoutSessionMode.SUBSCRIPTION) {
-								const checkoutPayment =
-									await internalAdapter.findPaymentIntentById(
-										data.payment_intent_id,
-									);
-								if (!checkoutPayment) {
-									throw new Error(
-										`Payment intent ${data.payment_intent_id} not found`,
-									);
-								}
-								subscriptionStart = await startCheckoutSubscription(
-									adapter,
-									internalAdapter,
-									completed,
-									{
-										phoneNumber: checkoutPayment.phone_number,
-										paymentIntent: checkoutPayment,
-										writer: {
-											apiVersion,
-											requestId: `cb:${data.provider_transaction_id}`,
-											actor: AuditActor.SYSTEM,
-										},
-									},
-								);
-								return (
-									(await internalAdapter.findCheckoutSessionById(
-										stripPrefix(completed.id),
-									)) ?? completed
-								);
-							}
-							const chargedDiscount = completed.discount_id
-								? (readCheckoutChargeSnapshot(
-										checkoutSession.metadata,
-										data.payment_intent_id,
-									)?.discount_amount ?? 0)
-								: 0;
-							if (completed.discount_id && chargedDiscount > 0) {
+							if (completed && chargedDiscountId) {
 								await recordCheckoutDiscountRedemption(adapter, {
-									discount_id: completed.discount_id,
+									discount_id: chargedDiscountId,
 									customer_id: completed.customer_id,
 									subscription_id: null,
-									discount_amount: chargedDiscount,
+									discount_amount: chargedDiscountAmount,
 								});
 							}
 							return completed;
@@ -1955,7 +1919,10 @@ const settlePaymentCallback = async (
 							provider_transaction_id: data.provider_transaction_id,
 						},
 					);
-					if (currentSession?.status === CheckoutSessionStatus.EXPIRED) {
+					if (
+						currentSession?.status === CheckoutSessionStatus.EXPIRED &&
+						currentSession.mode !== CheckoutSessionMode.SUBSCRIPTION
+					) {
 						await refundPaymentForExpiredCheckoutSession(
 							context,
 							internalAdapter,
@@ -2003,11 +1970,10 @@ const settlePaymentCallback = async (
 							});
 						},
 					);
-					if (subscriptionStart) {
-						await runCheckoutSubscriptionEffects(
+					if (completedSession.mode === CheckoutSessionMode.SUBSCRIPTION) {
+						await grantCheckoutSubscriptionBenefits(
 							context,
-							subscriptionStart,
-							data.provider_account_id,
+							completedSession.subscription_id,
 						);
 					}
 				}

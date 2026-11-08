@@ -5,6 +5,7 @@ import { buildEventData, getApiEventMeta } from "@/core/api/utils/event-schema";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
+import { CHECKOUT_REUSED_CUSTOMER_KEY } from "@/core/checkout/subscription-checkout";
 import type {
 	CheckoutSessionCreateRequest,
 	CheckoutSessionResponse,
@@ -181,6 +182,9 @@ export const createCheckoutSessionForVisitor = async (
 		metadata: Record<string, unknown> | null;
 	},
 ): Promise<CheckoutSessionResponse> => {
+	const reusedCustomer =
+		(await ctx.context.internalAdapter.findCustomerByEmail(input.email)) !==
+		null;
 	const customer = await findOrCreateCheckoutCustomer(ctx, {
 		email: input.email,
 		name: input.name,
@@ -212,6 +216,7 @@ export const createCheckoutSessionForVisitor = async (
 		metadata: {
 			...((input.metadata ?? {}) as Metadata),
 			_senly_benefit_ids: benefits.map((benefit) => benefit.id),
+			...(reusedCustomer ? { [CHECKOUT_REUSED_CUSTOMER_KEY]: true } : {}),
 		},
 	});
 };
