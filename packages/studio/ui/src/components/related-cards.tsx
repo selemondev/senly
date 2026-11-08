@@ -126,6 +126,7 @@ export const RelatedTable = <T extends { id: string }>({
 };
 
 export type RelatedCardProps<T extends { id: string }> = {
+	id?: string | undefined;
 	title: string;
 	columns: ReadonlyArray<DomainColumn<T>>;
 	rows: ReadonlyArray<T>;
@@ -141,6 +142,7 @@ export type RelatedCardProps<T extends { id: string }> = {
 };
 
 export const RelatedCard = <T extends { id: string }>({
+	id,
 	title,
 	columns,
 	rows,
@@ -157,7 +159,7 @@ export const RelatedCard = <T extends { id: string }>({
 	const count = { shown: rows.length, limit, total };
 	const note = relatedCapNote(count);
 	return (
-		<Card className="domain-card" aria-busy={busy}>
+		<Card id={id} className="domain-card" aria-busy={busy}>
 			<div className="domain-related__head">
 				<h2 className="domain-card__title">
 					{title}

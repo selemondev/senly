@@ -12,6 +12,7 @@ import { buildEventData, getApiEventMeta } from "@/core/api/utils/event-schema";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { now } from "@/core/context/clock";
+import { runCustomerBalanceEffects } from "@/core/customer-balance";
 import { stripPrefix } from "@/core/db/utils";
 import type {
 	EventResponse,
@@ -55,18 +56,15 @@ export interface CanceledInvoicePaymentIntent {
 	event: EventResponse;
 }
 
-export interface VoidedInvoice {
+export interface UncollectibleInvoice {
 	invoice: InvoiceResponse;
 	previousStatus: InvoiceResponse["status"];
 	event: EventResponse;
 	paymentIntents: CanceledInvoicePaymentIntent[];
 }
 
-export interface UncollectibleInvoice {
-	invoice: InvoiceResponse;
-	previousStatus: InvoiceResponse["status"];
-	event: EventResponse;
-	paymentIntents: CanceledInvoicePaymentIntent[];
+export interface VoidedInvoice extends UncollectibleInvoice {
+	balanceEvents: EventResponse[];
 }
 
 export type InvoicePaymentCancellationReason =
@@ -76,7 +74,8 @@ export type InvoicePaymentCancellationReason =
 	| "invoice_collection_stopped"
 	| "payment_initiation_failed"
 	| "payment_superseded"
-	| "test_clock_deleted";
+	| "test_clock_deleted"
+	| "invoice_amount_reduced";
 
 export const cancelUnsentPaymentIntentInTransaction = async (
 	internalAdapter: InternalAdapter,
@@ -142,7 +141,7 @@ const closeInvoiceInTransaction = async (
 		after: (invoice: InvoiceResponse) => Partial<InvoiceResponse>;
 		cancellationReason: InvoicePaymentCancellationReason;
 	},
-): Promise<VoidedInvoice | null> => {
+): Promise<UncollectibleInvoice | null> => {
 	const before = await internalAdapter.findInvoiceById(invoiceId);
 	if (!before) return null;
 
@@ -202,20 +201,32 @@ const closeInvoiceInTransaction = async (
 	};
 };
 
-export const voidInvoiceInTransaction = (
+export const voidInvoiceInTransaction = async (
 	internalAdapter: InternalAdapter,
 	invoiceId: string,
 	writer: VoidInvoiceWriter,
-): Promise<VoidedInvoice | null> =>
-	closeInvoiceInTransaction(internalAdapter, invoiceId, writer, {
-		apply: (id) => internalAdapter.voidInvoice(id),
-		eventType: EventsEnum.INVOICE_VOIDED,
-		after: (invoice) => ({
-			status: invoice.status,
-			voided_at: invoice.voided_at,
-		}),
-		cancellationReason: "invoice_voided",
-	});
+): Promise<VoidedInvoice | null> => {
+	const voided = await closeInvoiceInTransaction(
+		internalAdapter,
+		invoiceId,
+		writer,
+		{
+			apply: (id) => internalAdapter.voidInvoice(id),
+			eventType: EventsEnum.INVOICE_VOIDED,
+			after: (invoice) => ({
+				status: invoice.status,
+				voided_at: invoice.voided_at,
+			}),
+			cancellationReason: "invoice_voided",
+		},
+	);
+	if (!voided) return null;
+	const returned = await internalAdapter.returnAppliedInvoiceBalance(
+		invoiceId,
+		{ apiVersion: writer.apiVersion, requestId: writer.requestId },
+	);
+	return { ...voided, balanceEvents: returned?.events ?? [] };
+};
 
 export const markInvoiceUncollectibleInTransaction = (
 	internalAdapter: InternalAdapter,
@@ -240,30 +251,34 @@ export const voidSubscriptionInvoicesInTransaction = async (
 	subscriptionId: string,
 	writer: VoidInvoiceWriter,
 ): Promise<VoidedInvoice[]> => {
-	const voided: VoidedInvoice[] = [];
+	const invoiceIds: string[] = [];
 	for (const status of VOIDABLE_INVOICE_STATUSES) {
-		// Each void drops its invoice out of the filter, so every pass reads the
-		// first page again rather than following a cursor over moving rows.
+		let startingAfter: string | undefined;
 		for (;;) {
 			const page = await internalAdapter.listInvoices(
 				INVOICE_PAGE,
-				undefined,
+				startingAfter,
 				undefined,
 				{ subscription_id: subscriptionId, status },
 			);
-			let progressed = false;
-			for (const invoice of page.data) {
-				const result = await voidInvoiceInTransaction(
-					internalAdapter,
-					invoice.id,
-					writer,
-				);
-				if (!result) continue;
-				voided.push(result);
-				progressed = true;
-			}
-			if (!page.has_more || !progressed) break;
+			invoiceIds.push(...page.data.map((invoice) => stripPrefix(invoice.id)));
+			const last = page.data[page.data.length - 1];
+			if (!page.has_more || !last) break;
+			startingAfter = last.id;
 		}
+	}
+	invoiceIds.sort();
+	for (const invoiceId of invoiceIds) {
+		await internalAdapter.lockInvoice(invoiceId);
+	}
+	const voided: VoidedInvoice[] = [];
+	for (const invoiceId of invoiceIds) {
+		const result = await voidInvoiceInTransaction(
+			internalAdapter,
+			invoiceId,
+			writer,
+		);
+		if (result) voided.push(result);
 	}
 	return voided;
 };
@@ -297,6 +312,7 @@ export const runVoidedInvoiceEffects = async (
 		voided.paymentIntents,
 		"invoice_voided",
 	);
+	await runCustomerBalanceEffects(context, { events: voided.balanceEvents });
 };
 
 export const runCanceledInvoicePaymentIntentEffects = async (

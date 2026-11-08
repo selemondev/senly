@@ -192,7 +192,6 @@ describe("isStaleSubscriptionWrite", () => {
 
 	it("leaves every other failure to the toast alone", () => {
 		for (const [code, status] of [
-			["proration_credit_not_supported", 400],
 			["invoice_status_changed", 409],
 			["invalid_input", 400],
 		] as const) {

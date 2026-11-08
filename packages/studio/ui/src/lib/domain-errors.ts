@@ -98,9 +98,37 @@ const LANE_COPY: Record<DomainErrorCode, LaneCopy> = {
 		title: "This subscription is already canceled",
 		body: "It was canceled before this action reached the instance, so nothing else can change. The subscription has been reloaded with its current status.",
 	},
-	proration_credit_not_supported: {
-		title: "This subscription cannot be credited",
-		body: "The instance cannot credit the unused part of the period for this subscription. Untick the credit and try again.",
+	customer_balance_insufficient: {
+		title: "The balance is too low",
+		body: "The debit is larger than the customer's balance. The balance has been reloaded.",
+	},
+	balance_write_in_progress: {
+		title: "This change is still being saved",
+		body: "The first attempt with these details is still running on the instance. Submit again in a moment.",
+	},
+	balance_write_reused: {
+		title: "The details changed after the first attempt",
+		body: "The instance already holds a change under this request with other details. Submit again to save the details shown.",
+	},
+	customer_has_balance: {
+		title: "This customer still has a balance",
+		body: "A customer with a balance cannot be deleted. Debit the balance to KES 0.00 first.",
+	},
+	customer_has_balance_refund: {
+		title: "A balance refund is still open",
+		body: "A refund from this customer's balance has not succeeded or been canceled. Wait for it to succeed, or cancel it once M-PESA confirms the reversal failed, then delete the customer.",
+	},
+	receipt_already_applied: {
+		title: "This receipt is already applied",
+		body: "An invoice or a customer balance already holds this payment. The receipt has been reloaded.",
+	},
+	receipt_unverified: {
+		title: "Safaricom has not confirmed this payment",
+		body: "The receipt can be credited once Safaricom confirms the payment. The receipt has been reloaded.",
+	},
+	receipt_conflicting: {
+		title: "Safaricom sent conflicting confirmations",
+		body: "The confirmations for this payment disagree on account, amount or payer. Check the transaction with Safaricom and record the payment by hand.",
 	},
 	unknown_checkout_session: {
 		title: "No such checkout session",
@@ -277,6 +305,26 @@ const STALE_PAYMENT_METHOD_CODES: Partial<Record<DomainErrorCode, true>> = {
 export const isStalePaymentMethodWrite = (error: Error): boolean =>
 	error instanceof DomainLaneError &&
 	STALE_PAYMENT_METHOD_CODES[error.code] === true;
+
+const STALE_BALANCE_CODES: Partial<Record<DomainErrorCode, true>> = {
+	customer_balance_insufficient: true,
+	balance_write_reused: true,
+};
+
+export const isStaleBalanceWrite = (error: Error): boolean =>
+	error instanceof DomainLaneError && STALE_BALANCE_CODES[error.code] === true;
+
+const STALE_RECEIPT_CREDIT_CODES: Partial<Record<DomainErrorCode, true>> = {
+	invoice_status_changed: true,
+	payment_in_progress: true,
+	receipt_already_applied: true,
+	receipt_unverified: true,
+	receipt_conflicting: true,
+};
+
+export const isStaleReceiptCredit = (error: Error): boolean =>
+	error instanceof DomainLaneError &&
+	STALE_RECEIPT_CREDIT_CODES[error.code] === true;
 
 const STALE_BENEFIT_CODES: Partial<Record<DomainErrorCode, true>> = {
 	unknown_benefit: true,

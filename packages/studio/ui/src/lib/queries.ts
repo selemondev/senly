@@ -32,6 +32,10 @@ import type {
 	CheckoutSessionList,
 	CheckoutSessionListQueryInput,
 	CheckoutSessionSummary,
+	CustomerBalanceTransaction,
+	CustomerBalanceTransactionCreateInput,
+	CustomerBalanceTransactionList,
+	CustomerBalanceTransactionListQueryInput,
 	CustomerCreateInput,
 	CustomerDeleted,
 	CustomerDetail,
@@ -101,6 +105,7 @@ import type {
 	ProviderCallbackDetail,
 	ProviderCallbackList,
 	ProviderCallbackListQueryInput,
+	ReceiptCreditInput,
 	ReceiptDetail,
 	ReceiptList,
 	ReceiptListQueryInput,
@@ -155,10 +160,12 @@ import type { DatabaseClient } from "./database-client";
 import { DomainLaneError } from "./domain-client";
 import type { DomainClient } from "./domain-client";
 import {
+	isStaleBalanceWrite,
 	isStaleBenefitWrite,
 	isStaleCheckoutSessionWrite,
 	isStaleInvoiceWrite,
 	isStalePaymentMethodWrite,
+	isStaleReceiptCredit,
 	isStaleSubscriptionWrite,
 } from "./domain-errors";
 import { JobsLaneError } from "./jobs-client";
@@ -205,6 +212,11 @@ export const studioQueryKeys = {
 			"customerState",
 			id,
 		],
+		customerBalanceTransactions: (
+			clientId: string,
+			id: string,
+			query: CustomerBalanceTransactionListQueryInput,
+		): unknown[] => ["domain", clientId, "customerBalance", id, query],
 		paymentIntents: (
 			clientId: string,
 			query: PaymentIntentListQueryInput,
@@ -611,6 +623,55 @@ export const useDeleteCustomer = (
 	client: DomainClient,
 ): UseMutationResult<CustomerDeleted, Error, string> =>
 	useDomainWrite(client, "toast", (id: string) => client.deleteCustomer(id));
+
+export const useCustomerBalanceTransactions = (
+	client: DomainClient,
+	customerId: string,
+	query: CustomerBalanceTransactionListQueryInput,
+	enabled = true,
+): UseQueryResult<CustomerBalanceTransactionList, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.customerBalanceTransactions(
+			client.id,
+			customerId,
+			query,
+		),
+		queryFn: ({ signal }) =>
+			client.listCustomerBalanceTransactions(customerId, query, signal),
+		enabled,
+		placeholderData: keepPreviousData,
+		staleTime: 5_000,
+		retry: retryTransportOnly,
+	});
+
+export const useCreateCustomerBalanceTransaction = (
+	client: DomainClient,
+	customerId: string,
+	surface: MutationSurface,
+): UseMutationResult<
+	CustomerBalanceTransaction,
+	Error,
+	CustomerBalanceTransactionCreateInput
+> =>
+	useDomainWrite(
+		client,
+		surface,
+		(input: CustomerBalanceTransactionCreateInput) =>
+			client.createCustomerBalanceTransaction(customerId, input),
+		isStaleBalanceWrite,
+	);
+
+export const useCreditReceipt = (
+	client: DomainClient,
+	id: string,
+	surface: MutationSurface,
+): UseMutationResult<ReceiptDetail, Error, ReceiptCreditInput> =>
+	useDomainWrite(
+		client,
+		surface,
+		(input: ReceiptCreditInput) => client.creditReceipt(id, input),
+		isStaleReceiptCredit,
+	);
 
 export const usePaymentIntentList = (
 	client: DomainClient,

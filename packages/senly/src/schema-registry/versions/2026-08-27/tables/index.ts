@@ -11,6 +11,7 @@ import { benefitOauthLinkSchema } from "./benefit-oauth-links";
 import { benefitSchema } from "./benefits";
 import { checkoutSessionLineItemSchema } from "./checkout-session-line-items";
 import { checkoutSessionSchema } from "./checkout-sessions";
+import { customerBalanceTransactionSchema } from "./customer-balance-transactions";
 import { customerMeterCreditAdjustmentSchema } from "./customer-meter-credit-adjustments";
 import { customerMeterCreditAllocationSchema } from "./customer-meter-credit-allocations";
 import { customerMeterCreditBalanceSchema } from "./customer-meter-credit-balances";
@@ -67,6 +68,7 @@ export { benefitOauthLinkSchema } from "./benefit-oauth-links";
 export { benefitSchema } from "./benefits";
 export { checkoutSessionLineItemSchema } from "./checkout-session-line-items";
 export { checkoutSessionSchema } from "./checkout-sessions";
+export { customerBalanceTransactionSchema } from "./customer-balance-transactions";
 export { customerMeterCreditAdjustmentSchema } from "./customer-meter-credit-adjustments";
 export { customerMeterCreditAllocationSchema } from "./customer-meter-credit-allocations";
 export { customerMeterCreditBalanceSchema } from "./customer-meter-credit-balances";
@@ -112,6 +114,7 @@ export { webHookEndpointSchema } from "./webhook-endpoints";
 
 export const tables_2026_08_27 = {
 	customerSchema: customerSchema,
+	customerBalanceTransactionSchema: customerBalanceTransactionSchema,
 	agentIdentitySchema: agentIdentitySchema,
 	agentAuthorizationPolicySchema: agentAuthorizationPolicySchema,
 	productSchema: productSchema,

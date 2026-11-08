@@ -38,6 +38,7 @@ export const SEEDED_EXTRA_TABLES = [
 	"benefit_oauth_links",
 	"benefit_fulfillments",
 	"payment_receipts",
+	"customer_balance_transactions",
 	"provider_event_records",
 	"idempotency_records",
 	"session_events",
@@ -82,6 +83,15 @@ const DISCOUNT_PRICE = 123;
 const DISCOUNT_CUSTOMER = 124;
 const PRODUCT_BENEFIT = 125;
 const BENEFIT_EVENT = 126;
+const BALANCE_TRANSACTION = 134;
+const BALANCE_INTENT = 135;
+const BALANCE_PAYMENT = 129;
+const BALANCE_LEDGER = 130;
+const BALANCE_LEDGER_GROUP = 131;
+const REVERSAL_REFUND = 132;
+const REVERSAL_TRANSACTION = 133;
+const CREDITED_RECEIPT_INDEX = 0xf00;
+const UNVERIFIED_RECEIPT_INDEX = 0xf01;
 
 let ctx: ExtraSeedContext;
 let random: () => number;
@@ -2994,6 +3004,33 @@ const MIDDLE_NAMES = [
 	"Chepkoech",
 ];
 
+const PAYMENT_RECEIPT_COLUMNS = [
+	"id",
+	"payment_provider",
+	"provider_transaction_id",
+	"payment_reference",
+	"amount",
+	"currency",
+	"provider_transaction_time",
+	"provider_recorded_at",
+	"receiver_account_id",
+	"receiver_reference",
+	"account_balance_snapshot",
+	"external_reference",
+	"payer_phone_number",
+	"normalized_payer_phone_number",
+	"payer_phone_number_is_masked",
+	"payer_first_name",
+	"payer_middle_name",
+	"payer_last_name",
+	"matched_invoice_id",
+	"payment_intent_id",
+	"transaction_record_id",
+	"raw_payload",
+	"created_at",
+	"updated_at",
+];
+
 const seedPaymentReceipts = async (core: Core) => {
 	interface Receipt {
 		at: number;
@@ -3143,35 +3180,604 @@ const seedPaymentReceipts = async (core: Core) => {
 			iso(createdAt + 400),
 		]);
 	}
+	await ctx.insertRows("payment_receipts", PAYMENT_RECEIPT_COLUMNS, rows);
+};
+
+interface BalanceInvoiceRow {
+	id: string;
+	customer_id: string;
+	amount_due: number;
+	created_at: Date;
+}
+
+const UNVERIFIED_MARKER = {
+	status: "unverified",
+	code: "DARAJA_C2B_VERIFICATION_UNAVAILABLE",
+	reason: "no_transaction_status_result",
+};
+
+const seedCustomerBalance = async (core: Core) => {
+	const live = (customerId: string) =>
+		core.customerById.get(customerId)?.deleted === false;
+	const openInvoices = await query<BalanceInvoiceRow>(
+		`select id, customer_id, amount_due, created_at
+		from invoices where status = 'OPEN' and amount_due > 1 order by created_at, id`,
+	);
+	const pair =
+		core.subscriptions
+			.filter((sub) => sub.status === "CANCELED" && live(sub.customer_id))
+			.flatMap((subscription) => {
+				const invoice = openInvoices.find(
+					(row) => row.customer_id === subscription.customer_id,
+				);
+				return invoice === undefined ? [] : [{ subscription, invoice }];
+			})[0] ??
+		openInvoices.flatMap((invoice) => {
+			const subscription = core.subscriptions.find(
+				(sub) => sub.customer_id === invoice.customer_id,
+			);
+			return subscription === undefined || !live(invoice.customer_id)
+				? []
+				: [{ subscription, invoice }];
+		})[0];
+	const customer =
+		pair === undefined
+			? undefined
+			: core.customerById.get(pair.invoice.customer_id);
+	if (pair === undefined || customer === undefined) {
+		throw new Error(
+			"studio fixture: no live customer has both a subscription and an open invoice for the balance history",
+		);
+	}
+	const { subscription, invoice } = pair;
+
+	const appliedAt = toMs(invoice.created_at) + HOUR_MS;
+	const fundedAt = appliedAt - 30 * MINUTE_MS;
+	const canceledAt =
+		subscription.canceled_at === null ? null : toMs(subscription.canceled_at);
+	const creditedAt =
+		canceledAt !== null && canceledAt < fundedAt - HOUR_MS
+			? canceledAt + MINUTE_MS
+			: fundedAt - 5 * DAY_MS;
+	const grantedAt = Math.max(
+		appliedAt + 10 * MINUTE_MS,
+		Math.min(appliedAt + 2 * DAY_MS, EPOCH - HOUR_MS),
+	);
+	const debitedAt = grantedAt + 10 * MINUTE_MS;
+
+	const prorationCredit = 125_000;
+	const receiptAmount = 300_000;
+	const applied = Math.min(
+		prorationCredit + receiptAmount,
+		Math.floor(invoice.amount_due / 2),
+	);
+	const granted = 50_000;
+	const debited = 20_000;
+
+	const phone = customer.phone_number ?? "+254700000000";
+	const transId = `SLB${base64url(`balance:${customer.id}`, 7)
+		.toUpperCase()
+		.replace(/[^A-Z0-9]/g, "5")}`;
+	const intentId = ctx.mintId(BALANCE_INTENT, 0, fundedAt);
+	const paymentId = ctx.mintId(BALANCE_PAYMENT, 0, fundedAt + SECOND_MS);
+	const creditedReceiptId = ctx.mintId(
+		PAYMENT_RECEIPT,
+		CREDITED_RECEIPT_INDEX,
+		fundedAt - MINUTE_MS,
+	);
+
+	const receiptRow = (receipt: {
+		id: string;
+		at: number;
+		transId: string;
+		amount: number;
+		billRef: string;
+		payer: CustomerRow;
+		intentId: string | null;
+		transactionId: string | null;
+		verification: typeof UNVERIFIED_MARKER | null;
+	}): unknown[] => {
+		const payerMsisdn = (receipt.payer.phone_number ?? "+254700000000").replace(
+			/^\+/,
+			"",
+		);
+		const middleName = MIDDLE_NAMES[receipt.amount % MIDDLE_NAMES.length];
+		const lastName = receipt.payer.last_name ?? "";
+		const transTime = darajaTime(receipt.at);
+		const payload = {
+			TransactionType: "Pay Bill",
+			TransID: receipt.transId,
+			TransTime: transTime,
+			TransAmount: (receipt.amount / 100).toFixed(2),
+			BusinessShortCode: PAYBILL_SHORT_CODE,
+			BillRefNumber: receipt.billRef,
+			InvoiceNumber: "",
+			OrgAccountBalance: "",
+			ThirdPartyTransID: "",
+			MSISDN: payerMsisdn,
+			FirstName: receipt.payer.first_name,
+			MiddleName: middleName,
+			LastName: lastName,
+		};
+		const callback = {
+			transaction_type: payload.TransactionType,
+			trans_id: payload.TransID,
+			trans_time: payload.TransTime,
+			trans_amount: receipt.amount,
+			business_short_code: payload.BusinessShortCode,
+			bill_ref_number: payload.BillRefNumber,
+			msisdn: payerMsisdn,
+			first_name: payload.FirstName,
+			middle_name: middleName,
+			last_name: lastName,
+		};
+		const createdAt = receipt.at + 2 * SECOND_MS;
+		return [
+			receipt.id,
+			"DARAJA",
+			receipt.transId,
+			receipt.billRef,
+			receipt.amount,
+			"KES",
+			transTime,
+			iso(receipt.at),
+			PAYBILL_SHORT_CODE,
+			receipt.billRef,
+			null,
+			null,
+			payerMsisdn,
+			`+${payerMsisdn}`,
+			false,
+			receipt.payer.first_name,
+			middleName,
+			lastName,
+			null,
+			receipt.intentId,
+			receipt.transactionId,
+			JSON.stringify(
+				receipt.verification === null
+					? { callback, payload }
+					: { callback, payload, verification: receipt.verification },
+			),
+			iso(createdAt),
+			iso(receipt.intentId === null ? createdAt + 400 : fundedAt),
+		];
+	};
+
 	await ctx.insertRows(
-		"payment_receipts",
+		"payment_intents",
 		[
 			"id",
-			"payment_provider",
-			"provider_transaction_id",
-			"payment_reference",
+			"customer_id",
 			"amount",
 			"currency",
-			"provider_transaction_time",
-			"provider_recorded_at",
-			"receiver_account_id",
-			"receiver_reference",
-			"account_balance_snapshot",
-			"external_reference",
-			"payer_phone_number",
-			"normalized_payer_phone_number",
-			"payer_phone_number_is_masked",
-			"payer_first_name",
-			"payer_middle_name",
-			"payer_last_name",
-			"matched_invoice_id",
-			"payment_intent_id",
-			"transaction_record_id",
-			"raw_payload",
+			"phone_number",
+			"payment_provider",
+			"status",
+			"provider_transaction_id",
+			"provider_metadata",
+			"description",
+			"metadata",
+			"completed_at",
 			"created_at",
 			"updated_at",
 		],
-		rows,
+		[
+			[
+				intentId,
+				customer.id,
+				receiptAmount,
+				"KES",
+				phone,
+				"DARAJA",
+				"SUCCEEDED",
+				transId,
+				JSON.stringify({ provider_receipt_number: transId }),
+				"Paybill payment credited to the customer balance",
+				JSON.stringify({
+					kind: "balance_funding",
+					payment_receipt_id: creditedReceiptId,
+				}),
+				iso(fundedAt),
+				iso(fundedAt),
+				iso(fundedAt),
+			],
+		],
+	);
+
+	const unverifiedPayer =
+		core.liveCustomers.find((row) => row.id !== customer.id) ?? customer;
+	const unverifiedAt = EPOCH - 3 * HOUR_MS;
+	const reversal = core.intents
+		.filter(
+			(intent) =>
+				intent.status === "SUCCEEDED" &&
+				intent.invoice_id !== null &&
+				intent.completed_at !== null &&
+				!core.refunds.some(
+					(refund) => refund.payment_intent_id === intent.id,
+				) &&
+				core.transactions.some(
+					(row) =>
+						row.payment_intent_id === intent.id &&
+						row.type === "PAYMENT" &&
+						row.status === "COMPLETED",
+				),
+		)
+		.at(-1);
+	if (reversal === undefined || reversal.completed_at === null) {
+		throw new Error(
+			"studio fixture: no succeeded invoice payment is left to reverse",
+		);
+	}
+	const reversedPayment = core.transactions.find(
+		(row) =>
+			row.payment_intent_id === reversal.id &&
+			row.type === "PAYMENT" &&
+			row.status === "COMPLETED",
+	);
+	const reversedAt = Math.min(
+		toMs(reversal.completed_at) + 3 * DAY_MS,
+		EPOCH - 2 * HOUR_MS,
+	);
+	const reversalReference = `OEI${base64url(`reversal:${reversal.id}`, 7)
+		.toUpperCase()
+		.replace(/[^A-Z0-9]/g, "3")}`;
+	const reversalRefundId = ctx.mintId(REVERSAL_REFUND, 0, reversedAt);
+	const reversalTransactionId = ctx.mintId(REVERSAL_TRANSACTION, 0, reversedAt);
+
+	await ctx.insertRows(
+		"transactions",
+		[
+			"id",
+			"customer_id",
+			"payment_intent_id",
+			"amount",
+			"currency",
+			"type",
+			"status",
+			"payment_provider",
+			"provider_reference",
+			"provider_metadata",
+			"description",
+			"metadata",
+			"created_at",
+			"updated_at",
+		],
+		[
+			[
+				paymentId,
+				customer.id,
+				intentId,
+				receiptAmount,
+				"KES",
+				"PAYMENT",
+				"COMPLETED",
+				"DARAJA",
+				transId,
+				JSON.stringify({
+					receiptNumber: transId,
+					transactionDate: darajaTime(fundedAt),
+				}),
+				"Paybill payment credited to the customer balance",
+				JSON.stringify({}),
+				iso(fundedAt + SECOND_MS),
+				iso(fundedAt + SECOND_MS),
+			],
+			[
+				reversalTransactionId,
+				reversal.customer_id,
+				reversal.id,
+				reversal.amount,
+				"KES",
+				"REFUND",
+				"COMPLETED",
+				"DARAJA",
+				reversalReference,
+				JSON.stringify({
+					receiptNumber: reversalReference,
+					originalReceipt: reversal.provider_transaction_id,
+					transactionDate: darajaTime(reversedAt),
+				}),
+				"M-PESA reversed the payment",
+				JSON.stringify({ reason: "EXTERNAL_REVERSAL" }),
+				iso(reversedAt),
+				iso(reversedAt),
+			],
+		],
+	);
+	if (reversedPayment !== undefined) {
+		await ctx.pool.query(
+			`update "transactions" set "status" = 'REVERSED', "updated_at" = $2 where "id" = $1`,
+			[reversedPayment.id, iso(reversedAt)],
+		);
+	}
+
+	await ctx.insertRows("payment_receipts", PAYMENT_RECEIPT_COLUMNS, [
+		receiptRow({
+			id: creditedReceiptId,
+			at: fundedAt - MINUTE_MS,
+			transId,
+			amount: receiptAmount,
+			billRef: `ACC ${customer.first_name.toUpperCase()}`,
+			payer: customer,
+			intentId,
+			transactionId: paymentId,
+			verification: null,
+		}),
+		receiptRow({
+			id: ctx.mintId(PAYMENT_RECEIPT, UNVERIFIED_RECEIPT_INDEX, unverifiedAt),
+			at: unverifiedAt,
+			transId: `SLV${base64url("unverified:0", 7)
+				.toUpperCase()
+				.replace(/[^A-Z0-9]/g, "8")}`,
+			amount: 75_000,
+			billRef: "INV-9999",
+			payer: unverifiedPayer,
+			intentId: null,
+			transactionId: null,
+			verification: UNVERIFIED_MARKER,
+		}),
+	]);
+
+	await ctx.insertRows(
+		"refunds",
+		[
+			"id",
+			"payment_intent_id",
+			"transaction_id",
+			"customer_id",
+			"amount",
+			"currency",
+			"reason",
+			"status",
+			"payment_provider",
+			"provider_reference",
+			"provider_metadata",
+			"idempotency_key",
+			"description",
+			"metadata",
+			"succeeded_at",
+			"created_at",
+			"updated_at",
+		],
+		[
+			[
+				reversalRefundId,
+				reversal.id,
+				reversalTransactionId,
+				reversal.customer_id,
+				reversal.amount,
+				"KES",
+				"EXTERNAL_REVERSAL",
+				"SUCCEEDED",
+				"DARAJA",
+				reversalReference,
+				JSON.stringify({
+					reversal_receipt: reversalReference,
+					original_receipt: reversal.provider_transaction_id,
+				}),
+				`ext_rev_${reversalReference}`,
+				"M-PESA reversed the payment",
+				JSON.stringify({ source: "transaction_status" }),
+				iso(reversedAt),
+				iso(reversedAt),
+				iso(reversedAt),
+			],
+		],
+	);
+
+	const history: Array<{
+		at: number;
+		amount: number;
+		type: string;
+		description: string;
+		idempotencyKey: string | null;
+		invoiceId: string | null;
+		subscriptionId: string | null;
+		receiptId: string | null;
+		intentId: string | null;
+	}> = [
+		{
+			at: creditedAt,
+			amount: prorationCredit,
+			type: "PRORATION_CREDIT",
+			description: "Unused time on the canceled subscription",
+			idempotencyKey: null,
+			invoiceId: null,
+			subscriptionId: subscription.id,
+			receiptId: null,
+			intentId: null,
+		},
+		{
+			at: fundedAt,
+			amount: receiptAmount,
+			type: "PAYMENT_RECEIPT",
+			description: `Paybill receipt ${transId}`,
+			idempotencyKey: null,
+			invoiceId: null,
+			subscriptionId: null,
+			receiptId: creditedReceiptId,
+			intentId,
+		},
+		{
+			at: appliedAt,
+			amount: -applied,
+			type: "INVOICE_APPLIED",
+			description: "Applied to an open invoice",
+			idempotencyKey: null,
+			invoiceId: invoice.id,
+			subscriptionId: null,
+			receiptId: null,
+			intentId: null,
+		},
+		{
+			at: grantedAt,
+			amount: granted,
+			type: "ADJUSTMENT",
+			description: "Goodwill credit for a delayed delivery",
+			idempotencyKey: "studio-fixture-goodwill",
+			invoiceId: null,
+			subscriptionId: null,
+			receiptId: null,
+			intentId: null,
+		},
+		{
+			at: debitedAt,
+			amount: -debited,
+			type: "ADJUSTMENT",
+			description: "Correction of a duplicate goodwill credit",
+			idempotencyKey: "studio-fixture-correction",
+			invoiceId: null,
+			subscriptionId: null,
+			receiptId: null,
+			intentId: null,
+		},
+	];
+
+	const balanceRows: unknown[][] = [];
+	const ledgerRows: unknown[][] = [];
+	let groups = 0;
+	const post = (
+		at: number,
+		amount: number,
+		sourceType: string,
+		sourceId: string,
+		transactionId: string | null,
+		debit: string,
+		credit: string,
+	) => {
+		const groupId = ctx.mintId(BALANCE_LEDGER_GROUP, groups, at);
+		groups += 1;
+		for (const [account, direction] of [
+			[debit, "DEBIT"],
+			[credit, "CREDIT"],
+		]) {
+			ledgerRows.push([
+				ctx.mintId(BALANCE_LEDGER, ledgerRows.length, at),
+				groupId,
+				account,
+				direction,
+				amount,
+				"KES",
+				sourceType,
+				sourceId,
+				transactionId,
+				iso(at),
+			]);
+		}
+	};
+
+	let balance = 0;
+	for (let i = 0; i < history.length; i += 1) {
+		const entry = history[i];
+		balance += entry.amount;
+		const id = ctx.mintId(BALANCE_TRANSACTION, i, entry.at);
+		balanceRows.push([
+			id,
+			customer.id,
+			entry.amount,
+			balance,
+			entry.type,
+			"KES",
+			entry.description,
+			JSON.stringify({}),
+			entry.idempotencyKey,
+			entry.invoiceId,
+			entry.subscriptionId,
+			entry.receiptId,
+			entry.intentId,
+			null,
+			iso(entry.at),
+		]);
+		if (entry.type === "PAYMENT_RECEIPT" && entry.intentId !== null) {
+			post(
+				entry.at,
+				entry.amount,
+				"payment_intent",
+				entry.intentId,
+				paymentId,
+				"MPESA_CLEARING",
+				"CUSTOMER_BALANCE",
+			);
+		} else if (entry.amount > 0) {
+			post(
+				entry.at,
+				entry.amount,
+				"customer_balance_transaction",
+				id,
+				null,
+				"REVENUE",
+				"CUSTOMER_BALANCE",
+			);
+		} else {
+			post(
+				entry.at,
+				-entry.amount,
+				"customer_balance_transaction",
+				id,
+				null,
+				"CUSTOMER_BALANCE",
+				"REVENUE",
+			);
+		}
+	}
+	post(
+		reversedAt,
+		reversal.amount,
+		"refund",
+		reversalRefundId,
+		reversalTransactionId,
+		"REFUNDS_PAYABLE",
+		"MPESA_CLEARING",
+	);
+
+	await ctx.insertRows(
+		"customer_balance_transactions",
+		[
+			"id",
+			"customer_id",
+			"amount",
+			"ending_balance",
+			"type",
+			"currency",
+			"description",
+			"metadata",
+			"idempotency_key",
+			"invoice_id",
+			"subscription_id",
+			"payment_receipt_id",
+			"payment_intent_id",
+			"refund_id",
+			"created_at",
+		],
+		balanceRows,
+	);
+	await ctx.insertRows(
+		"ledger_entries",
+		[
+			"id",
+			"entry_group_id",
+			"account",
+			"direction",
+			"amount",
+			"currency",
+			"source_type",
+			"source_id",
+			"transaction_id",
+			"created_at",
+		],
+		ledgerRows,
+	);
+	await ctx.pool.query(
+		`update "customers" set "balance" = $2 where "id" = $1`,
+		[customer.id, balance],
+	);
+	await ctx.pool.query(
+		`update "invoices" set "amount_paid" = "amount_paid" + $2, "amount_due" = "amount_due" - $2,
+			"balance_applied" = $2, "updated_at" = $3
+		where "id" = $1`,
+		[invoice.id, applied, iso(appliedAt)],
 	);
 };
 
@@ -3826,6 +4432,7 @@ export const seedExtra = async (context: ExtraSeedContext): Promise<void> => {
 	const fulfillments = await seedBenefitDelivery(grants);
 	await seedBenefitEvents(benefits, grants, fulfillments);
 	await seedPaymentReceipts(core);
+	await seedCustomerBalance(core);
 	await seedProviderEvents(core);
 	await seedIdempotencyRecords(core);
 	await seedSessionEvents(core);

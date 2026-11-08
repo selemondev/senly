@@ -179,7 +179,11 @@ const checkSourcePostings = async (
 				{ field: "direction", value: LedgerDirection.DEBIT },
 				{
 					field: "account",
-					value: [LedgerAccount.REVENUE, LedgerAccount.VAT_PAYABLE],
+					value: [
+						LedgerAccount.REVENUE,
+						LedgerAccount.VAT_PAYABLE,
+						LedgerAccount.CUSTOMER_BALANCE,
+					],
 					operator: "in",
 				},
 			]),
@@ -199,6 +203,56 @@ const checkSourcePostings = async (
 		});
 	}
 	return violations;
+};
+
+const checkCustomerBalancePostings = async (
+	adapter: DBAdapter | DBTransactionAdapter,
+): Promise<Violation[]> => {
+	const customerBalanceLeg = (direction: LedgerDirection) => ({
+		model: "ledger_entries" as const,
+		field: "amount",
+		where: [
+			{ field: "account", value: LedgerAccount.CUSTOMER_BALANCE },
+			{ field: "direction", value: direction },
+		],
+	});
+	const [balances = 0, reserved = 0, credited = 0, debited = 0] =
+		await getAdapterOperations(adapter).sumEach([
+			{ model: "customers", field: "balance" },
+			{
+				model: "refunds",
+				field: "amount",
+				where: [
+					{ field: "from_balance", value: true },
+					{
+						field: "status",
+						value: [
+							RefundStatus.PENDING,
+							RefundStatus.PROCESSING,
+							RefundStatus.FAILED,
+						],
+						operator: "in",
+					},
+				],
+			},
+			customerBalanceLeg(LedgerDirection.CREDIT),
+			customerBalanceLeg(LedgerDirection.DEBIT),
+		]);
+	const posted = credited - debited;
+	if (balances + reserved === posted) return [];
+	return [
+		{
+			invariant: "I13_CUSTOMER_BALANCE_POSTED",
+			severity: "CRITICAL",
+			detail:
+				"customer balances plus in-flight refunds from balance disagree with the CUSTOMER_BALANCE ledger account",
+			evidence: {
+				customerBalances: balances,
+				inFlightBalanceRefunds: reserved,
+				customerBalancePosted: posted,
+			},
+		},
+	];
 };
 
 const PAYMENT_LOOKUP_BATCH = 100;
@@ -293,5 +347,6 @@ export const checkLedgerConservation = async (
 		]),
 		...(await checkSourcePostings(adapter)),
 		...(await checkPaymentPostings(adapter)),
+		...(await checkCustomerBalancePostings(adapter)),
 	];
 };

@@ -42,6 +42,10 @@ export const SENLY_BASE_ERROR_CODES = defineErrorCodes({
 	METER_EVENT_PERIOD_INVOICED:
 		"Meter event falls in a billing period that is already invoiced",
 	CUSTOMER_NOT_FOUND: "Customer not found",
+	CUSTOMER_HAS_BALANCE: "Customer has a balance above 0 and cannot be deleted",
+	CUSTOMER_BALANCE_INSUFFICIENT: "Debit is larger than the customer's balance",
+	CUSTOMER_BALANCE_TRANSACTION_NOT_FOUND:
+		"Customer balance transaction not found",
 	PRODUCT_NOT_FOUND: "Product not found",
 	PRICE_NOT_FOUND: "Price not found",
 	INVALID_PRICING_MODEL:
@@ -85,11 +89,15 @@ export const SENLY_BASE_ERROR_CODES = defineErrorCodes({
 	USAGE_AGGREGATION_NEEDS_METER:
 		"UNIQUE_COUNT needs a meter; a price billed from usage records cannot count unique values",
 	INVOICE_NOT_FOUND: "Invoice not found",
+	INVOICE_PAYMENT_IN_PROGRESS:
+		"Invoice has a payment in progress; apply the balance after it ends",
 	PAYMENT_INTENT_NOT_FOUND: "Payment intent not found",
 	PAYMENT_INTENT_NOT_UPDATABLE:
 		"Payment intent cannot be updated in its current state",
 	PAYMENT_INTENT_NOT_CONFIRMED: "Payment intent has not been confirmed",
 	PAYMENT_INTENT_ALREADY_PROCESSING: "Payment intent is already processing",
+	PAYMENT_INTENT_AMOUNT_STALE:
+		"Payment intent amount is above its invoice's amount due",
 	PAYMENT_INTENT_ALREADY_SUCCEEDED: "Payment intent has already succeeded",
 	PAYMENT_INTENT_ALREADY_FAILED: "Payment intent has already failed",
 	PAYMENT_INTENT_ALREADY_CANCELED: "Payment intent has already been canceled",
@@ -97,6 +105,17 @@ export const SENLY_BASE_ERROR_CODES = defineErrorCodes({
 		"Payment intent already requires action",
 	INVALID_STATUS_TRANSITION:
 		"Invalid status transition for this payment intent",
+	PAYMENT_RECEIPT_NOT_FOUND: "Payment receipt not found",
+	PAYMENT_RECEIPT_ALREADY_APPLIED:
+		"Payment receipt is already applied to an invoice or a customer balance",
+	PAYMENT_RECEIPT_UNVERIFIED:
+		"Payment receipt is not yet confirmed with Safaricom",
+	PAYMENT_RECEIPT_CONFLICTING:
+		"Payment receipt has conflicting confirmations from Safaricom",
+	PAYMENT_INTENT_ALREADY_REVERSED:
+		"Payment intent has nothing left to reverse, and an external reversal is recorded on it",
+	REFUND_PROVIDER_REFERENCE_IN_USE:
+		"Another refund already holds this provider reference",
 	PAYMENT_METHOD_NOT_FOUND: "Payment method not found",
 	STK_PUSH_FAILED: "STK push initiation failed",
 	PAYMENT_FAILED: "Payment processing failed",

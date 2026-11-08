@@ -1,5 +1,6 @@
 import { deliveryStatusSchema } from "../../../src/lanes/domain/contract";
 import type {
+	CustomerBalanceTransactionType,
 	DeliveryStatus,
 	DeliveryTrigger,
 	TransactionStatus,
@@ -63,6 +64,7 @@ export const LEDGER_ACCOUNT_LABELS: Record<string, string> = {
 	REFUNDS_PAYABLE: "Refunds payable",
 	CREDITS_LIABILITY: "Credits liability",
 	VAT_PAYABLE: "VAT payable",
+	CUSTOMER_BALANCE: "Customer balance",
 };
 export const ledgerAccountLabel = (account: string): string =>
 	LEDGER_ACCOUNT_LABELS[account.toUpperCase()] ?? sentenceCase(account);
@@ -70,6 +72,7 @@ export const ledgerAccountLabel = (account: string): string =>
 export const LEDGER_SOURCE_LABELS: Record<string, string> = {
 	payment_intent: "Payment intent",
 	refund: "Refund",
+	customer_balance_transaction: "Balance transaction",
 };
 export const ledgerSourceLabel = (source: string): string =>
 	LEDGER_SOURCE_LABELS[source.toLowerCase()] ?? sentenceCase(source);
@@ -79,8 +82,23 @@ export const REFUND_REASON_LABELS: Record<string, string> = {
 	DUPLICATE: "Duplicate",
 	FRAUDULENT: "Fraudulent",
 	OTHER: "Other",
+	EXTERNAL_REVERSAL: "External reversal",
 };
 export const refundReasonLabel = (reason: string | null): string =>
 	reason === null
 		? "—"
 		: (REFUND_REASON_LABELS[reason.toUpperCase()] ?? sentenceCase(reason));
+
+export const BALANCE_TRANSACTION_TYPE_LABELS: Record<
+	CustomerBalanceTransactionType,
+	string
+> = {
+	PRORATION_CREDIT: "Proration credit",
+	PAYMENT_RECEIPT: "Paybill payment",
+	INVOICE_APPLIED: "Applied to invoice",
+	INVOICE_VOID_RETURNED: "Returned from void",
+	REFUND: "Refund",
+	REFUND_RETURNED: "Refund returned",
+	REFUND_RECLAIMED: "Refund reclaimed",
+	ADJUSTMENT: "Adjustment",
+};
