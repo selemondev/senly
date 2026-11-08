@@ -91,6 +91,10 @@ export const invoicePartialPayments = pgEnum("invoice_partial_payments", [
 	"allowed",
 	"disallowed",
 ]);
+export const trialMissingPaymentMethodType = pgEnum(
+	"trial_missing_payment_method_type",
+	["CANCEL", "CREATE_INVOICE"],
+);
 
 export const invoiceStatus = pgEnum("invoice_status", [
 	"DRAFT",

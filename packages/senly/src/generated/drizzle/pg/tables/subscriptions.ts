@@ -18,7 +18,11 @@ import {
 } from "drizzle-orm/pg-core";
 import { uuidv7 } from "uuidv7";
 
-import { collectionMethodType, subscriptionStatusType } from "../enums";
+import {
+	collectionMethodType,
+	subscriptionStatusType,
+	trialMissingPaymentMethodType,
+} from "../enums";
 import { customerSchema } from "./customers";
 import { discountSchema } from "./discounts";
 import { paymentMethodSchema } from "./payment-methods";
@@ -127,6 +131,21 @@ export const subscriptionSchema: any = pgTable(
 			withTimezone: true,
 			mode: "date",
 		}),
+		trialReminderSentFor: timestamp("trial_reminder_sent_for", {
+			precision: 6,
+			withTimezone: true,
+			mode: "date",
+		}),
+		renewalReminderSentFor: timestamp("renewal_reminder_sent_for", {
+			precision: 6,
+			withTimezone: true,
+			mode: "date",
+		}),
+		trialMissingPaymentMethod: trialMissingPaymentMethodType(
+			"trial_missing_payment_method",
+		)
+			.notNull()
+			.default("CREATE_INVOICE"),
 	},
 	(table) => [
 		foreignKey({

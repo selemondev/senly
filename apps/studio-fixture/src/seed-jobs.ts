@@ -1271,7 +1271,7 @@ const planSubscriptions = (rows: SubscriptionRow[], invoices: InvoiceRow[]) => {
 	}
 	for (const row of rows.filter((entry) => entry.status === "TRIALING")) {
 		const delayMs = int(12, 140) * HOUR_MS;
-		const trialEnd = new Date(anchor + delayMs).toISOString();
+		const trialEnd = Math.floor((anchor + delayMs) / 1000);
 		live.push({
 			queue: "subscription",
 			name: "subscription:trial_end",
@@ -1291,8 +1291,9 @@ const planSubscriptions = (rows: SubscriptionRow[], invoices: InvoiceRow[]) => {
 				to: row.email,
 				customer_id: ids.customer(row.customer_id),
 				data: {
-					trial_end: trialEnd,
 					subscription_id: ids.subscription(row.id),
+					trial_end: trialEnd,
+					time_zone: "Africa/Nairobi",
 				},
 			},
 			delayMs: Math.max(HOUR_MS, delayMs - 3 * DAY_MS),
