@@ -358,6 +358,27 @@ The billing instance writes these records through the same drains as `billing.lo
 | `webhook.secret_unreadable` | `warn`  | A delivery inside a rotation window signs with the current secret only; the previous secret no longer opens. |
 | `retention.purge`           | `info`  | The hourly retention job reports how many payloads, event data entries and delivery rows it removed.         |
 
+## Tracing
+
+Senly creates OpenTelemetry spans when `@opentelemetry/api` is installed and the app registers a tracer provider. `tracing.tracer` passes a tracer directly, and `tracing.enabled: false` turns spans off.
+
+```ts title="src/billing.ts"
+import { trace } from "@opentelemetry/api";
+
+export const billing = createSenly({
+	tracing: { tracer: trace.getTracer("billing") },
+	// database, redis, ...
+});
+```
+
+| Span                                | Attributes                                                                                                                                     |
+| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /payment_intents/:id` (server) | `http.request.method`, `http.route`, `http.response.status_code`, `senly.request_id`, `senly.payment_intent.id`                                |
+| `payment callback` (consumer)       | `messaging.destination.name`, `senly.job.type`, `senly.job.attempt`, `senly.payment_intent.id`, `senly.invoice.id`, `senly.daraja.result_code` |
+| `Daraja POST /mpesa/...` (client)   | `url.path`, `senly.daraja.response_code`, `senly.daraja.result_code`, `senly.daraja.error_code`                                                |
+
+Spans carry route templates, never path values, and never carry phone numbers, request bodies or secrets. A response of 500 or above, a failed job and a Daraja error mark the span as an error.
+
 ## Exports
 
 | Import path          | Exports                                                                                                                                                                                                                                                                                                                                                                         |
