@@ -156,6 +156,7 @@ import {
 	nextBillingPeriodEnd,
 } from "@/core/subscriptions/billing-period";
 import {
+	PRORATION_CREDIT_NOT_SUPPORTED_MESSAGE,
 	SUBSCRIPTION_PRORATION_PURPOSE_KEY,
 	SUBSCRIPTION_PRORATION_RESUME_PURPOSE,
 	SUBSCRIPTION_PRORATION_UPDATE_PURPOSE,
@@ -4282,8 +4283,8 @@ export const createInternalAdapter = (
 		);
 	};
 
-	const creditPendingInvoice = async (
-		subscriptionId: string,
+	const creditDraftInvoice = async (
+		invoiceId: string,
 		credit: { net: number; tax: number },
 		line: {
 			description: string;
@@ -4297,24 +4298,12 @@ export const createInternalAdapter = (
 		appliedNet: number;
 		appliedTax: number;
 	} | null> => {
-		const requestedCredit = credit.net + credit.tax;
-		if (requestedCredit <= 0) return null;
-		const [latest] = await findMany(
-			"invoices",
-			[
-				{ field: "subscription_id", value: subscriptionId },
-				{ field: "status", value: InvoiceStatus.DRAFT },
-				{ field: "auto_advance", value: true },
-			],
-			{ sortBy: { field: "created_at", direction: "desc" }, limit: 1 },
-		);
-		if (!latest) return null;
-
-		await update("invoices", [{ field: "id", value: latest.id }], {
+		if (credit.net + credit.tax <= 0) return null;
+		await update("invoices", [{ field: "id", value: invoiceId }], {
 			updated_at: realClock.now(),
 		});
 		const invoice = await findOne("invoices", [
-			{ field: "id", value: latest.id },
+			{ field: "id", value: invoiceId },
 		]);
 		if (
 			!invoice ||
@@ -4352,6 +4341,48 @@ export const createInternalAdapter = (
 		});
 		await recalculateInvoiceTotals(invoice);
 		return { invoice, applied, appliedNet, appliedTax };
+	};
+
+	const creditPendingInvoice = async (
+		subscriptionId: string,
+		credit: { net: number; tax: number },
+		line: Parameters<typeof creditDraftInvoice>[2],
+	) => {
+		if (credit.net + credit.tax <= 0) return null;
+		const [latest] = await findMany(
+			"invoices",
+			[
+				{ field: "subscription_id", value: subscriptionId },
+				{ field: "status", value: InvoiceStatus.DRAFT },
+				{ field: "auto_advance", value: true },
+			],
+			{ sortBy: { field: "created_at", direction: "desc" }, limit: 1 },
+		);
+		return latest ? creditDraftInvoice(latest.id, credit, line) : null;
+	};
+
+	const findCurrentPeriodInvoice = async (subscription: DbSubscription) => {
+		if (!subscription.current_period_start) return null;
+		const invoices = await findMany(
+			"invoices",
+			[
+				{ field: "subscription_id", value: subscription.id },
+				{
+					field: "period_start",
+					value: subscription.current_period_start,
+				},
+				{ field: "status", value: InvoiceStatus.VOID, operator: "ne" },
+			],
+			{ sortBy: { field: "created_at", direction: "desc" } },
+		);
+		return (
+			invoices.find(
+				(invoice) =>
+					!(invoice.metadata as Metadata | null)?.[
+						SUBSCRIPTION_PRORATION_PURPOSE_KEY
+					],
+			) ?? null
+		);
 	};
 
 	const createSubscriptionPeriodInvoice = async (
@@ -4767,7 +4798,7 @@ export const createInternalAdapter = (
 						appliedGross !== pendingGross
 					) {
 						throw new CodedError(
-							"Canceling is only supported when an unpaid invoice can absorb the subscription's pending proration credit",
+							"Canceling now needs the closing invoice to absorb the subscription's full proration credit, and a finalized invoice is never lowered. Cancel without prorate, or cancel at period end so the next invoice absorbs the credit.",
 							"PRORATION_CREDIT_NOT_SUPPORTED",
 						);
 					}
@@ -7530,6 +7561,23 @@ export const createInternalAdapter = (
 					? { net: -cancelPricing.subtotal, tax: -cancelPricing.tax }
 					: { net: 0, tax: 0 };
 			const requestedCredit = cancelCredit.net + cancelCredit.tax;
+			const periodInvoice =
+				requestedCredit > 0 ? await findCurrentPeriodInvoice(current) : null;
+			const creditDraft =
+				periodInvoice?.status === InvoiceStatus.DRAFT &&
+				periodInvoice.auto_advance
+					? periodInvoice
+					: null;
+			const paidForPeriod =
+				periodInvoice?.status === InvoiceStatus.PAID
+					? periodInvoice.amount_paid
+					: 0;
+			if (requestedCredit > 0 && !creditDraft && paidForPeriod <= 0) {
+				throw new CodedError(
+					PRORATION_CREDIT_NOT_SUPPORTED_MESSAGE,
+					"PRORATION_CREDIT_NOT_SUPPORTED",
+				);
+			}
 
 			let result: DbSubscription | null;
 
@@ -7603,6 +7651,15 @@ export const createInternalAdapter = (
 							operator: "in",
 						},
 						{ field: "auto_advance", value: true },
+						...(creditDraft
+							? [
+									{
+										field: "id",
+										value: creditDraft.id,
+										operator: "ne" as const,
+									},
+								]
+							: []),
 					],
 					{ auto_advance: false },
 				);
@@ -7615,11 +7672,42 @@ export const createInternalAdapter = (
 				current.status !== SubscriptionStatus.TRIALING &&
 				current.status !== SubscriptionStatus.INCOMPLETE
 			) {
-				if (requestedCredit > 0) {
+				let creditedOnClosing = 0;
+				if (creditDraft) {
+					const credited = await creditDraftInvoice(
+						creditDraft.id,
+						cancelCredit,
+						{
+							description: "Cancellation proration credit",
+							period_start: current.current_period_start,
+							period_end: current.current_period_end,
+							metadata: { cancel_proration: true },
+						},
+					);
+					if (!credited) {
+						throw new CodedError(
+							PRORATION_CREDIT_NOT_SUPPORTED_MESSAGE,
+							"PRORATION_CREDIT_NOT_SUPPORTED",
+						);
+					}
+					prorationCredit = {
+						invoice_id: addPrefix("invoices", credited.invoice.id),
+						invoice_number: credited.invoice.number,
+						amount: credited.applied,
+						currency: credited.invoice.currency,
+					};
+				} else if (requestedCredit > 0) {
+					creditedOnClosing = Math.min(requestedCredit, paidForPeriod);
+					const closingTax =
+						creditedOnClosing === requestedCredit
+							? cancelCredit.tax
+							: roundHalfAwayFromZero(
+									(cancelCredit.tax * creditedOnClosing) / requestedCredit,
+								);
 					await adjustPendingProration(
 						subscriptionId,
-						-cancelCredit.net,
-						-cancelCredit.tax,
+						-(creditedOnClosing - closingTax),
+						-closingTax,
 					);
 				}
 				const closingInvoice = await createSubscriptionPeriodInvoice(
@@ -7630,11 +7718,11 @@ export const createInternalAdapter = (
 						keepUnplacedCredit: data?.keep_unplaced_credit ?? false,
 					},
 				);
-				if (requestedCredit > 0 && closingInvoice) {
+				if (creditedOnClosing > 0 && closingInvoice) {
 					prorationCredit = {
 						invoice_id: closingInvoice.id,
 						invoice_number: closingInvoice.number,
-						amount: requestedCredit,
+						amount: creditedOnClosing,
 						currency: closingInvoice.currency,
 					};
 				}
