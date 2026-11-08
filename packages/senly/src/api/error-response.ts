@@ -10,6 +10,7 @@ import { APIError } from "better-call";
 
 import { realClock } from "../context/clock";
 import type { ApiErrorEnvelope } from "../errors";
+import { PaymentPromptEnqueueError } from "../payments/prompt-enqueue-error";
 import { isSenlyPluginError } from "../plugins/runtime";
 import type { PaymentContext } from "../types/context";
 import { apiErrorType } from "./utils/error-type";
@@ -258,6 +259,7 @@ export const createUnavailableApiError = (cause: unknown): ApiError | null => {
 	let current = originalError;
 	let underDatabaseQuery = false;
 	while (current && typeof current === "object" && !seen.has(current)) {
+		if (current instanceof PaymentPromptEnqueueError) return null;
 		seen.add(current);
 		// SAFETY: pg, PGlite, mysql2, pg-pool, ioredis, Drizzle and Node socket errors are objects whose fields read here are all optional.
 		const record = current as {
