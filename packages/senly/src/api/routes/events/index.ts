@@ -12,7 +12,9 @@ import { versionMiddleware } from "@/core/api/middlewares/version";
 import type { SenlyStructuredEventData } from "@/core/api/utils/event-schema";
 import { openapi, publicIdOpenApi } from "@/core/api/utils/openapi";
 import {
+	errorSchema,
 	internalErrorResponse,
+	originForbiddenResponse,
 	rateLimitResponse,
 	serviceUnavailableResponse,
 } from "@/core/api/utils/openapi-responses";
@@ -76,32 +78,28 @@ export const retrieveEvent = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
+						"400": {
+							description: "Invalid path parameter",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema(
+										"invalid_request_error",
+										["VALIDATION_ERROR"],
+										{ includeParam: true },
+									),
+								},
+							},
+						},
+						"403": originForbiddenResponse,
 						"404": {
 							description: "Event not found",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
-									schema: {
-										type: "object",
-										properties: {
-											error: {
-												type: "object",
-												properties: {
-													type: {
-														type: "string",
-														enum: ["invalid_request_error"],
-													},
-													code: {
-														type: "string",
-														enum: ["EVENT_NOT_FOUND"],
-													},
-													message: { type: "string" },
-													request_id: { type: "string" },
-												},
-												required: ["type", "code", "message", "request_id"],
-											},
-										},
-									},
+									schema: errorSchema("invalid_request_error", [
+										"EVENT_NOT_FOUND",
+									]),
 								},
 							},
 						},
@@ -209,34 +207,19 @@ export const listEvents = (rateLimiter: RateLimiters) =>
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
-									schema: {
-										type: "object",
-										properties: {
-											error: {
-												type: "object",
-												properties: {
-													type: {
-														type: "string",
-														enum: ["invalid_request_error"],
-													},
-													code: {
-														type: "string",
-														enum: [
-															"INVALID_FIELD_TYPE",
-															"INVALID_EVENT_TYPE",
-															"VALIDATION_ERROR",
-														],
-													},
-													message: { type: "string" },
-													request_id: { type: "string" },
-												},
-												required: ["type", "code", "message", "request_id"],
-											},
-										},
-									},
+									schema: errorSchema(
+										"invalid_request_error",
+										[
+											"VALIDATION_ERROR",
+											"INVALID_CURSOR",
+											"INVALID_EVENT_TYPE",
+										],
+										{ includeParam: true },
+									),
 								},
 							},
 						},
+						"403": originForbiddenResponse,
 						"429": rateLimitResponse,
 						"500": internalErrorResponse,
 						"503": serviceUnavailableResponse,
@@ -363,6 +346,20 @@ export const streamEvents = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
+						"400": {
+							description: "Invalid query parameter",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema(
+										"invalid_request_error",
+										["VALIDATION_ERROR"],
+										{ includeParam: true },
+									),
+								},
+							},
+						},
+						"403": originForbiddenResponse,
 						"429": rateLimitResponse,
 						"500": internalErrorResponse,
 						"503": serviceUnavailableResponse,
