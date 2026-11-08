@@ -14815,10 +14815,11 @@ export const createInternalAdapter = (
 		},
 
 		...createSubscriptionScheduleMethods({
-			ops: { create, findOne, findMany, update, remove, count },
+			ops: { create, findOne, findMany, update, count },
 			keysetPage,
 			createTimestampPair,
 			lockSubscription,
+			endOrRemoveSubscriptionItem,
 		}),
 
 		createTestClock: async ({ name, frozen_time }) =>
