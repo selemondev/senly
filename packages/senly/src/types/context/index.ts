@@ -808,12 +808,6 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		data?: InvoiceFinalizeRequest,
 		options?: { requireAutoAdvance?: boolean },
 	): Promise<InvoiceResponse | null>;
-	payInvoice(
-		invoice_id: string,
-		data?: InvoicePayRequest & {
-			paid_at?: number;
-		},
-	): Promise<InvoiceResponse>;
 	payInvoiceIfCurrent(
 		invoice_id: string,
 		current_statuses: InvoiceStatus[],
@@ -942,10 +936,6 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 	findProductsByIds(ids: string[]): Promise<ProductResponse[]>;
 	findPricesByIds(ids: string[]): Promise<PriceResponse[]>;
 	findCustomersByIds(ids: string[]): Promise<CustomerResponse[]>;
-	createPriceTier(
-		price_id: string,
-		tier: PriceTierCreateRequest,
-	): Promise<PriceTierResponse>;
 	createPriceTiers(
 		price_id: string,
 		tiers: PriceTierCreateRequest[],
