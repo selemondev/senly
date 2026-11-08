@@ -1,4 +1,4 @@
-import { CodedError } from "@senly/errors";
+import { ApiError } from "@senly/errors";
 import {
 	InvoiceBillingReason,
 	InvoiceStatus,
@@ -192,31 +192,30 @@ export const createBillingThresholds = (
 			])
 		).map((invoice) => invoice.id);
 
-	const discountTaken = async (
-		subscription: DbSubscription,
-		discountId: string,
-		withPeriodInvoice: boolean,
+	const periodDiscountAmount = async (
+		subscriptionId: string,
+		usagePeriodStart: Date,
+		discount: {
+			id: string;
+			type: string;
+			value: number;
+			maximum_discount_amount: number | null;
+		},
+		amount: number,
 	): Promise<number> => {
-		const lines = await periodThresholdLines(
-			subscription.id,
-			subscription.current_period_start,
-			[{ field: "discount_id", value: discountId }],
-		);
-		if (withPeriodInvoice) {
-			const periodInvoices = await allInvoices([
-				{ field: "subscription_id", value: subscription.id },
-				{ field: "period_start", value: subscription.current_period_start },
-				{ field: "proration_purpose", value: null },
-				notVoid,
-			]);
-			lines.push(
-				...(await allLines(
-					periodInvoices.map((invoice) => invoice.id),
-					[{ field: "discount_id", value: discountId }],
-				)),
-			);
-		}
-		return lines.reduce((sum, line) => sum + line.discount_amount, 0);
+		const allowance =
+			discount.type === "FIXED_AMOUNT"
+				? Math.min(
+						discount.value,
+						discount.maximum_discount_amount ?? Number.POSITIVE_INFINITY,
+					)
+				: discount.maximum_discount_amount;
+		if (!allowance || amount <= 0) return amount;
+		const lines = await periodThresholdLines(subscriptionId, usagePeriodStart, [
+			{ field: "discount_id", value: discount.id },
+		]);
+		const taken = lines.reduce((sum, line) => sum + line.discount_amount, 0);
+		return Math.min(amount, Math.max(0, allowance - taken));
 	};
 
 	const invoicedUsage = async (
@@ -253,9 +252,10 @@ export const createBillingThresholds = (
 	): Promise<void> => {
 		if (price.type !== "METERED") return;
 		if (price.model === "VOLUME") {
-			throw new CodedError(
+			throw new ApiError(
 				`billing_thresholds cannot be used with ${label}: it uses the VOLUME pricing model`,
 				"BILLING_THRESHOLDS_NOT_SUPPORTED",
+				400,
 			);
 		}
 		const meter = price.meter_id
@@ -265,9 +265,10 @@ export const createBillingThresholds = (
 			meter &&
 			THRESHOLD_UNSUPPORTED_AGGREGATIONS.includes(meter.aggregation)
 		) {
-			throw new CodedError(
+			throw new ApiError(
 				`billing_thresholds cannot be used with ${label}: its meter ${addPrefix("meters", meter.id)} uses ${meter.aggregation} aggregation`,
 				"BILLING_THRESHOLDS_NOT_SUPPORTED",
+				400,
 			);
 		}
 	};
@@ -281,6 +282,48 @@ export const createBillingThresholds = (
 				`price ${addPrefix("prices", price.id)}`,
 			);
 		}
+	};
+
+	const refuseUnsupportedBilledPrices = async (
+		subscriptionAmountGte: number | null,
+		prices: Iterable<DbPrice>,
+	): Promise<void> => {
+		const list = [...prices];
+		if (
+			!subscriptionAmountGte &&
+			!list.some(
+				(price) =>
+					price.type === "METERED" && price.billing_threshold_amount_gte,
+			)
+		) {
+			return;
+		}
+		await refuseUnsupportedPrices(list);
+	};
+
+	const refuseUnsupportedItemPrices = async (
+		subscriptionId: string,
+		priceIds: string[],
+	): Promise<void> => {
+		const subscription = await findOne("subscriptions", [
+			{ field: "id", value: subscriptionId },
+		]);
+		const unique = [...new Set(priceIds)];
+		const prices: DbPrice[] = [];
+		for (let index = 0; index < unique.length; index += ID_BATCH) {
+			const batch = unique.slice(index, index + ID_BATCH);
+			prices.push(
+				...(await findMany(
+					"prices",
+					[{ field: "id", value: batch, operator: "in" }],
+					{ limit: batch.length },
+				)),
+			);
+		}
+		await refuseUnsupportedBilledPrices(
+			subscription?.billing_threshold_amount_gte ?? null,
+			prices,
+		);
 	};
 
 	const thresholdPrices = async (priceIds: string[]): Promise<DbPrice[]> => {
@@ -378,10 +421,12 @@ export const createBillingThresholds = (
 	return {
 		coverage,
 		draftThresholdInvoiceIds,
-		discountTaken,
+		periodDiscountAmount,
 		invoicedUsage,
 		refuseUnsupportedPrice,
 		refuseUnsupportedPrices,
+		refuseUnsupportedBilledPrices,
+		refuseUnsupportedItemPrices,
 		subscriptionThreshold,
 		billedSubscriptionIds,
 	};

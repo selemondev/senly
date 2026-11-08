@@ -550,8 +550,12 @@ export const SubscriptionThresholdDialog = ({
 	const submit = (): void => {
 		const text = amount.trim();
 		const amountGte = text === "" ? null : toMinorUnits(text);
-		if (amountGte === 0 || (text !== "" && amountGte === null)) {
-			setError("Enter an amount above 0, such as 1,000.00.");
+		if (
+			amountGte === 0 ||
+			(amountGte !== null && amountGte > 2_147_483_647) ||
+			(text !== "" && amountGte === null)
+		) {
+			setError("Enter an amount from 0.01 to 21,474,836.47, such as 1,000.00.");
 			return;
 		}
 		setError(null);

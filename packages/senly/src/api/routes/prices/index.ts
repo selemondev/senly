@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 
-import { ApiError, CodedError } from "@senly/errors";
+import { ApiError } from "@senly/errors";
 import {
 	AuditAction,
 	AuditActor,
@@ -511,12 +511,7 @@ export const createPrice = (rateLimiter: RateLimiters) =>
 				});
 
 				return ctx.json(result, { status: 201 });
-			} catch (cause) {
-				const error =
-					cause instanceof CodedError &&
-					cause.code === "BILLING_THRESHOLDS_NOT_SUPPORTED"
-						? new ApiError(cause.message, cause.code, 400)
-						: cause;
+			} catch (error) {
 				emitPriceFailure(ctx, {
 					type: "price.create_failed",
 					route,
