@@ -4,9 +4,13 @@ import { Link } from "@tanstack/react-router";
 import { useMemo } from "react";
 import type { ReactElement } from "react";
 
-import type { CustomerStateBenefit } from "../../../../src/lanes/domain/contract";
+import type {
+	CustomerStateBenefit,
+	CustomerStateLimit,
+} from "../../../../src/lanes/domain/contract";
 import type { DomainColumn } from "../../components/domain-columns";
 import { RelatedCard } from "../../components/related-cards";
+import { StatusBadge } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import type { DomainClient } from "../../lib/domain-client";
 import { shortId } from "../../lib/domain-format";
@@ -21,25 +25,66 @@ import {
 	accessView,
 	newestGrant,
 	otherGrantsLabel,
+	overrideOnlyLimits,
 	sourceView,
 	stateUnavailableNote,
 } from "./customer-state-view";
+import type { OverrideLimitView } from "./customer-state-view";
 import { DomainErrorPanel } from "./errors";
 
 const TITLE = "Current benefits";
 
 const EMPTY = "No current benefits for this customer.";
 
+const OVERRIDE_NAME = "Entitlement override";
+
 type BenefitRow = CustomerStateBenefit & {
+	kind: "benefit";
 	id: string;
 	customerId: string;
 	generatedAt: number;
+	limits: ReadonlyArray<CustomerStateLimit>;
 };
+
+type OverrideRow = OverrideLimitView & { kind: "override"; id: string };
+
+type Row = BenefitRow | OverrideRow;
 
 const muted = <span className="domain-cell--muted">—</span>;
 
+const LimitAccess = ({
+	limit,
+	limitKey,
+	overridden,
+}: {
+	limit: string;
+	limitKey: string;
+	overridden: boolean;
+}): ReactElement => (
+	<span className="customer-benefits__stack">
+		<span className="customer-benefits__item">
+			<span>{limit}</span>
+			{overridden ? <StatusBadge tone="info">Override</StatusBadge> : null}
+		</span>
+		<code translate="no">{limitKey}</code>
+	</span>
+);
+
+const SubscriptionLink = ({ id }: { id: string }): ReactElement => (
+	<Link
+		to="/subscriptions/$id"
+		params={{ id }}
+		className="domain-row-link"
+		title={id}
+	>
+		<span className="domain-row-link__id" translate="no">
+			{shortId(id)}
+		</span>
+	</Link>
+);
+
 const AccessCell = ({ row }: { row: BenefitRow }): ReactElement => {
-	const access = accessView(row);
+	const access = accessView(row, row.limits);
 	switch (access.kind) {
 		case "credits":
 			return (
@@ -112,6 +157,14 @@ const AccessCell = ({ row }: { row: BenefitRow }): ReactElement => {
 			);
 		case "flag":
 			return <code translate="no">{access.flag}</code>;
+		case "limit":
+			return (
+				<LimitAccess
+					limit={access.limit}
+					limitKey={access.key}
+					overridden={access.overridden}
+				/>
+			);
 		case "none":
 			return muted;
 	}
@@ -126,16 +179,7 @@ const SourceCell = ({ row }: { row: BenefitRow }): ReactElement => {
 		<span className="customer-benefits__stack">
 			{source.kind === "subscription" ? (
 				<>
-					<Link
-						to="/subscriptions/$id"
-						params={{ id: source.id }}
-						className="domain-row-link"
-						title={source.id}
-					>
-						<span className="domain-row-link__id" translate="no">
-							{shortId(source.id)}
-						</span>
-					</Link>
+					<SubscriptionLink id={source.id} />
 					<TimeCell
 						iso={source.periodEnd}
 						format="date"
@@ -172,29 +216,34 @@ const SourceCell = ({ row }: { row: BenefitRow }): ReactElement => {
 	);
 };
 
-const COLUMNS: ReadonlyArray<DomainColumn<BenefitRow>> = [
+const COLUMNS: ReadonlyArray<DomainColumn<Row>> = [
 	{
 		id: "benefit",
 		header: "Benefit",
 		kind: "text",
 		priority: 1,
-		cell: (row) => (
-			<Link
-				to="/benefits/$id"
-				params={{ id: row.benefitId }}
-				className="domain-field__link"
-				title={`Open ${row.benefitId}`}
-			>
-				<span className="customer-benefits__name">{row.name}</span>
-			</Link>
-		),
+		cell: (row) =>
+			row.kind === "override" ? (
+				<span className="customer-benefits__name">{OVERRIDE_NAME}</span>
+			) : (
+				<Link
+					to="/benefits/$id"
+					params={{ id: row.benefitId }}
+					className="domain-field__link"
+					title={`Open ${row.benefitId}`}
+				>
+					<span className="customer-benefits__name">{row.name}</span>
+				</Link>
+			),
 	},
 	{
 		id: "type",
 		header: "Type",
 		kind: "status",
 		priority: 2,
-		cell: (row) => <BenefitTypeBadge type={row.type} />,
+		cell: (row) => (
+			<BenefitTypeBadge type={row.kind === "override" ? "LIMIT" : row.type} />
+		),
 	},
 	{
 		id: "access",
@@ -202,14 +251,24 @@ const COLUMNS: ReadonlyArray<DomainColumn<BenefitRow>> = [
 		kind: "text",
 		priority: 1,
 		className: "customer-benefits__access",
-		cell: (row) => <AccessCell row={row} />,
+		cell: (row) =>
+			row.kind === "override" ? (
+				<LimitAccess limit={row.limit} limitKey={row.key} overridden />
+			) : (
+				<AccessCell row={row} />
+			),
 	},
 	{
 		id: "source",
 		header: "Source",
 		kind: "text",
 		priority: 2,
-		cell: (row) => <SourceCell row={row} />,
+		cell: (row) =>
+			row.kind === "override" ? (
+				<SubscriptionLink id={row.subscriptionId} />
+			) : (
+				<SourceCell row={row} />
+			),
 	},
 	{
 		id: "granted",
@@ -217,7 +276,7 @@ const COLUMNS: ReadonlyArray<DomainColumn<BenefitRow>> = [
 		kind: "datetime",
 		priority: 3,
 		cell: (row) => {
-			const grant = newestGrant(row.grants);
+			const grant = row.kind === "override" ? null : newestGrant(row.grants);
 			return grant === null ? muted : <TimeCell iso={grant.grantedAt} />;
 		},
 	},
@@ -233,15 +292,25 @@ export const CurrentBenefitsCard = ({
 	enabled: boolean;
 }): ReactElement => {
 	const state = useCustomerState(client, customerId, enabled);
-	const rows = useMemo<BenefitRow[]>(() => {
+	const rows = useMemo<Row[]>(() => {
 		if (state.data === undefined) return [];
+		const { benefits, limits = [] } = state.data;
 		const generatedAt = Date.parse(state.data.generatedAt);
-		return state.data.benefits.map((benefit) => ({
-			...benefit,
-			id: benefit.benefitId,
-			customerId,
-			generatedAt,
-		}));
+		return [
+			...benefits.map((benefit): Row => ({
+				...benefit,
+				kind: "benefit",
+				id: benefit.benefitId,
+				customerId,
+				generatedAt,
+				limits,
+			})),
+			...overrideOnlyLimits(benefits, limits).map((override): Row => ({
+				...override,
+				kind: "override",
+				id: override.overrideId,
+			})),
+		];
 	}, [state.data, customerId]);
 	const note = state.error === null ? null : stateUnavailableNote(state.error);
 

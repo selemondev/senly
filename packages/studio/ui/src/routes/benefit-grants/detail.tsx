@@ -83,6 +83,7 @@ const DELIVERED_TYPES: Record<BenefitType, boolean> = {
 	DISCORD: true,
 	GITHUB_REPOSITORY: true,
 	SLACK_CONNECT: true,
+	LIMIT: false,
 };
 
 const PROVIDER_LABELS: Record<string, string> = {

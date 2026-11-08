@@ -24,6 +24,7 @@ import { discountPriceSchema } from "./discount-prices";
 import { discountProductSchema } from "./discount-products";
 import { discountRedemptionSchema } from "./discount-redemptions";
 import { discountSchema } from "./discounts";
+import { entitlementOverrideSchema } from "./entitlement-overrides";
 import { eventSchema } from "./events";
 import { idempotencyRecordSchema } from "./idempotency-records";
 import { invoiceLineItemSchema } from "./invoice-line-items";
@@ -77,6 +78,7 @@ export { customerMeterCreditRemainderSchema } from "./customer-meter-credit-rema
 export { customerMeterCreditSchema } from "./customer-meter-credits";
 export { customerSchema } from "./customers";
 export { discountCustomerSchema } from "./discount-customers";
+export { entitlementOverrideSchema } from "./entitlement-overrides";
 export { discountPriceSchema } from "./discount-prices";
 export { discountProductSchema } from "./discount-products";
 export { discountRedemptionSchema } from "./discount-redemptions";
@@ -169,4 +171,5 @@ export const tables_2026_08_27 = {
 	testClockSchema: testClockSchema,
 	providerCallbackSchema: providerCallbackSchema,
 	invoiceNumberSequenceSchema: invoiceNumberSequenceSchema,
+	entitlementOverrideSchema: entitlementOverrideSchema,
 } as const;

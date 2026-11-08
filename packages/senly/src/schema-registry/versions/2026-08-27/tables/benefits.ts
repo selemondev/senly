@@ -16,6 +16,7 @@ export const benefitSchema = defineTable(
 					"DISCORD",
 					"GITHUB_REPOSITORY",
 					"SLACK_CONNECT",
+					"LIMIT",
 				] as const,
 				{ enumName: "benefit_type" },
 			)

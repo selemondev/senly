@@ -78,6 +78,7 @@ const benefitResponseOpenApiSchema = {
 				"DISCORD",
 				"GITHUB_REPOSITORY",
 				"SLACK_CONNECT",
+				"LIMIT",
 			],
 		},
 		name: { type: "string" },
@@ -101,7 +102,8 @@ export const createBenefit = (rateLimiter: RateLimiters) =>
 					description:
 						"Create a benefit. `properties` are validated against the benefit " +
 						"`type` (CUSTOM, CREDITS, LICENSE_KEYS, FEATURE_FLAG, FILE_DOWNLOADS, " +
-						"DISCORD, GITHUB_REPOSITORY, SLACK_CONNECT).",
+						"DISCORD, GITHUB_REPOSITORY, SLACK_CONNECT, LIMIT). A LIMIT benefit " +
+						"carries `{ key, limit }`, a whole number such as 5 seats or 10 projects.",
 					responses: {
 						"201": {
 							description: "Benefit created",

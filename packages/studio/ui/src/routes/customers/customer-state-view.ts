@@ -2,6 +2,7 @@ import type {
 	BenefitFulfillmentStatus,
 	CustomerStateBenefit,
 	CustomerStateGrant,
+	CustomerStateLimit,
 } from "../../../../src/lanes/domain/contract";
 import { DomainLaneError } from "../../lib/domain-client";
 import { explainDomainError } from "../../lib/domain-errors";
@@ -39,6 +40,7 @@ export type AccessView =
 	| { kind: "files"; count: string; size: string }
 	| { kind: "deliveries"; deliveries: DeliveryView[] }
 	| { kind: "flag"; flag: string }
+	| { kind: "limit"; limit: string; key: string; overridden: boolean }
 	| { kind: "none" };
 
 export const creditsBalance = (available: number): string =>
@@ -50,7 +52,10 @@ export const fileCountLabel = (count: number): string =>
 export const accountLinkLabel = (linked: boolean): string =>
 	linked ? "Account linked" : "Account not linked";
 
-export const accessView = (benefit: CustomerStateBenefit): AccessView => {
+export const accessView = (
+	benefit: CustomerStateBenefit,
+	limits: ReadonlyArray<CustomerStateLimit> = [],
+): AccessView => {
 	switch (benefit.type) {
 		case "CREDITS":
 			return {
@@ -94,9 +99,48 @@ export const accessView = (benefit: CustomerStateBenefit): AccessView => {
 			};
 		case "FEATURE_FLAG":
 			return { kind: "flag", flag: benefit.flag };
+		case "LIMIT": {
+			const enforced = limits.find((entry) => entry.key === benefit.key);
+			return {
+				kind: "limit",
+				limit: COUNT.format(enforced?.limit ?? benefit.limit),
+				key: benefit.key,
+				overridden: enforced?.source.kind === "override",
+			};
+		}
 		case "CUSTOM":
 			return { kind: "none" };
 	}
+};
+
+export type OverrideLimitView = {
+	overrideId: string;
+	subscriptionId: string;
+	key: string;
+	limit: string;
+};
+
+export const overrideOnlyLimits = (
+	benefits: ReadonlyArray<CustomerStateBenefit>,
+	limits: ReadonlyArray<CustomerStateLimit>,
+): OverrideLimitView[] => {
+	const benefitKeys = new Set(
+		benefits.flatMap((benefit) =>
+			benefit.type === "LIMIT" ? [benefit.key] : [],
+		),
+	);
+	return limits.flatMap((entry) =>
+		entry.source.kind === "override" && !benefitKeys.has(entry.key)
+			? [
+					{
+						overrideId: entry.source.overrideId,
+						subscriptionId: entry.source.subscriptionId,
+						key: entry.key,
+						limit: COUNT.format(entry.limit),
+					},
+				]
+			: [],
+	);
 };
 
 const instant = (iso: string): number => {
