@@ -364,6 +364,28 @@ drop trigger `senly_guard_ledger_entries_delete`;
 delete from `ledger_entries` where `entry_group_id` = '<duplicate entry_group_id>';
 ```
 
+### Usage record prices
+
+Each usage record stores the price it bills at in `usage_records.price_id`, a required column with no default. On a database whose `usage_records` table has no `price_id` column, `migrate` and `generate` stop with `usage_records.price_id: Adds a required column without a default`. These statements add the column, fill each record with the price of its subscription item, and make the column required:
+
+```sql tab="PostgreSQL"
+alter table "usage_records" add column "price_id" uuid;
+update "usage_records" set "price_id" = "subscription_items"."price_id"
+from "subscription_items"
+where "subscription_items"."id" = "usage_records"."subscription_item_id";
+alter table "usage_records" alter column "price_id" set not null;
+```
+
+```sql tab="MySQL"
+alter table `usage_records` add column `price_id` varchar(36) character set ascii collate ascii_bin;
+update `usage_records`
+join `subscription_items` on `subscription_items`.`id` = `usage_records`.`subscription_item_id`
+set `usage_records`.`price_id` = `subscription_items`.`price_id`;
+alter table `usage_records` modify column `price_id` varchar(36) character set ascii collate ascii_bin not null;
+```
+
+Run `migrate` again afterwards. It adds the foreign key `usage_records_price_id_prices_id_fk_2`.
+
 ## generate
 
 Writes the statements `migrate` would run to a SQL file instead of running them, for teams that apply migrations with their own tool.
