@@ -37,6 +37,7 @@ import { licenseKeySchema } from "./license-keys";
 import { meterUsageRollupSchema } from "./meter-usage-rollups";
 import { meterSchema } from "./meters";
 import { paymentIntentSchema } from "./payment-intents";
+import { paymentLinkSchema } from "./payment-links";
 import { paymentMethodSchema } from "./payment-methods";
 import { paymentReceiptSchema } from "./payment-receipts";
 import { priceTierSchema } from "./price-tiers";
@@ -113,6 +114,7 @@ export { subscriptionScheduleSchema } from "./subscription-schedules";
 export { subscriptionSeatSchema } from "./subscription-seats";
 export { subscriptionSchema } from "./subscriptions";
 export { testClockSchema } from "./test-clocks";
+export { paymentLinkSchema } from "./payment-links";
 export { transactionSchema } from "./transactions";
 export { usageAlertSchema } from "./usage-alerts";
 export { usageEventSchema } from "./usage-events";
@@ -181,4 +183,5 @@ export const tables_2026_08_27 = {
 	entitlementOverrideSchema: entitlementOverrideSchema,
 	customerPortalSessionSchema: customerPortalSessionSchema,
 	usageAlertSchema: usageAlertSchema,
+	paymentLinkSchema: paymentLinkSchema,
 } as const;
