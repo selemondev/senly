@@ -17,7 +17,6 @@ export interface PaymentInitiationJobData {
 	payment_intent_id: string;
 	provider: PaymentProvider;
 	provider_account_id: string;
-	phone_number: string;
 	amount: number;
 	currency: string;
 	description?: string;
@@ -35,7 +34,7 @@ export interface PaymentCallbackJobData {
 	merchant_request_id?: string;
 	provider_receipt_number?: string;
 	amount?: number;
-	phone_number?: string;
+	phone_mismatch?: boolean;
 	transaction_date?: string;
 	result_code: number;
 	result_description: string;
