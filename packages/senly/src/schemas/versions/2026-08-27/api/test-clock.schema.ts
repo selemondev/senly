@@ -17,10 +17,15 @@ export const testClockRetrieveSchema = z.object({
 	id: TestClockIdSchema,
 });
 
-export const testClockListSchema = z.object({
-	limit: z.coerce.number().int().positive().max(100).optional(),
-	starting_after: TestClockIdSchema.optional(),
-});
+export const testClockListSchema = z
+	.object({
+		limit: z.coerce.number().int().positive().max(100).optional(),
+		starting_after: TestClockIdSchema.optional(),
+		ending_before: TestClockIdSchema.optional(),
+	})
+	.refine((data) => !(data.starting_after && data.ending_before), {
+		message: "starting_after and ending_before are mutually exclusive",
+	});
 
 export const testClockAdvanceSchema = z.object({
 	to: TimestampSchema,

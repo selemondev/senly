@@ -2202,6 +2202,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 	listTestClocks(input: {
 		limit: number;
 		starting_after?: string;
+		ending_before?: string;
 	}): Promise<{ data: TestClockResponse[]; has_more: boolean }>;
 	countTestClockCustomers(id: string): Promise<number>;
 	/** Compare-and-set on `status`; null when the clock is not in one of `from`. */
