@@ -17,9 +17,12 @@ import { buildEventData, getErrorMeta } from "@/core/api/utils/event-schema";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import { openapi, publicIdOpenApi } from "@/core/api/utils/openapi";
 import {
+	errorSchema,
 	internalErrorResponse,
+	originForbiddenResponse,
 	rateLimitResponse,
 	serviceUnavailableResponse,
+	unsupportedMediaTypeResponse,
 } from "@/core/api/utils/openapi-responses";
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { getDurationMs } from "@/core/api/utils/request-timing";
@@ -354,41 +357,29 @@ export const createDiscount = (rateLimiter: RateLimiters) =>
 							},
 						},
 						"400": {
-							description: "Invalid request",
+							description: "Invalid request body",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
-									schema: {
-										type: "object",
-										properties: {
-											error: {
-												type: "object",
-												properties: {
-													type: {
-														type: "string",
-														enum: ["invalid_request_error"],
-													},
-													code: {
-														type: "string",
-														enum: [
-															"INVALID_JSON",
-															"INVALID_FIELD_TYPE",
-															"PERCENTAGE_VALUE_OUT_OF_RANGE",
-															"DURATION_IN_MONTHS_REQUIRED",
-															"STARTS_AT_MUST_BE_BEFORE_EXPIRES_AT",
-														],
-													},
-													message: { type: "string" },
-													param: {
-														type: "string",
-														description: "The field that caused the error",
-													},
-													request_id: { type: "string" },
-												},
-												required: ["type", "code", "message", "request_id"],
-											},
-										},
-									},
+									schema: errorSchema(
+										"invalid_request_error",
+										["VALIDATION_ERROR", "INVALID_JSON"],
+										{ includeParam: true },
+									),
+								},
+							},
+						},
+						"403": originForbiddenResponse,
+						"404": {
+							description: "Customer, price or product not found",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"CUSTOMER_NOT_FOUND",
+										"PRICE_NOT_FOUND",
+										"PRODUCT_NOT_FOUND",
+									]),
 								},
 							},
 						},
@@ -397,30 +388,14 @@ export const createDiscount = (rateLimiter: RateLimiters) =>
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
-									schema: {
-										type: "object",
-										properties: {
-											error: {
-												type: "object",
-												properties: {
-													type: {
-														type: "string",
-														enum: ["invalid_request_error"],
-													},
-													code: {
-														type: "string",
-														enum: ["DISCOUNT_CODE_TAKEN"],
-													},
-													message: { type: "string" },
-													request_id: { type: "string" },
-												},
-												required: ["type", "code", "message", "request_id"],
-											},
-										},
-									},
+									schema: errorSchema("invalid_request_error", [
+										"DISCOUNT_ALREADY_EXISTS",
+										"DISCOUNT_CODE_TAKEN",
+									]),
 								},
 							},
 						},
+						"415": unsupportedMediaTypeResponse,
 						"429": rateLimitResponse,
 						"500": internalErrorResponse,
 						"503": serviceUnavailableResponse,
@@ -749,32 +724,28 @@ export const retrieveDiscount = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
+						"400": {
+							description: "Invalid path parameter",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema(
+										"invalid_request_error",
+										["VALIDATION_ERROR"],
+										{ includeParam: true },
+									),
+								},
+							},
+						},
+						"403": originForbiddenResponse,
 						"404": {
 							description: "Discount not found",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
-									schema: {
-										type: "object",
-										properties: {
-											error: {
-												type: "object",
-												properties: {
-													type: {
-														type: "string",
-														enum: ["invalid_request_error"],
-													},
-													code: {
-														type: "string",
-														enum: ["DISCOUNT_NOT_FOUND"],
-													},
-													message: { type: "string" },
-													request_id: { type: "string" },
-												},
-												required: ["type", "code", "message", "request_id"],
-											},
-										},
-									},
+									schema: errorSchema("invalid_request_error", [
+										"DISCOUNT_NOT_FOUND",
+									]),
 								},
 							},
 						},
@@ -963,35 +934,32 @@ export const updateDiscount = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
+						"400": {
+							description: "Invalid path parameter or request body",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema(
+										"invalid_request_error",
+										["VALIDATION_ERROR", "INVALID_JSON"],
+										{ includeParam: true },
+									),
+								},
+							},
+						},
+						"403": originForbiddenResponse,
 						"404": {
 							description: "Discount not found",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
-									schema: {
-										type: "object",
-										properties: {
-											error: {
-												type: "object",
-												properties: {
-													type: {
-														type: "string",
-														enum: ["invalid_request_error"],
-													},
-													code: {
-														type: "string",
-														enum: ["DISCOUNT_NOT_FOUND"],
-													},
-													message: { type: "string" },
-													request_id: { type: "string" },
-												},
-												required: ["type", "code", "message", "request_id"],
-											},
-										},
-									},
+									schema: errorSchema("invalid_request_error", [
+										"DISCOUNT_NOT_FOUND",
+									]),
 								},
 							},
 						},
+						"415": unsupportedMediaTypeResponse,
 						"429": rateLimitResponse,
 						"500": internalErrorResponse,
 						"503": serviceUnavailableResponse,
@@ -1150,32 +1118,28 @@ export const deleteDiscount = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
+						"400": {
+							description: "Invalid path parameter",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema(
+										"invalid_request_error",
+										["VALIDATION_ERROR"],
+										{ includeParam: true },
+									),
+								},
+							},
+						},
+						"403": originForbiddenResponse,
 						"404": {
 							description: "Discount not found",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
-									schema: {
-										type: "object",
-										properties: {
-											error: {
-												type: "object",
-												properties: {
-													type: {
-														type: "string",
-														enum: ["invalid_request_error"],
-													},
-													code: {
-														type: "string",
-														enum: ["DISCOUNT_NOT_FOUND"],
-													},
-													message: { type: "string" },
-													request_id: { type: "string" },
-												},
-												required: ["type", "code", "message", "request_id"],
-											},
-										},
-									},
+									schema: errorSchema("invalid_request_error", [
+										"DISCOUNT_NOT_FOUND",
+									]),
 								},
 							},
 						},
@@ -1460,34 +1424,19 @@ export const listDiscounts = (rateLimiter: RateLimiters) =>
 							},
 						},
 						"400": {
-							description: "Invalid query parameters",
+							description: "Invalid query parameter",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
-									schema: {
-										type: "object",
-										properties: {
-											error: {
-												type: "object",
-												properties: {
-													type: {
-														type: "string",
-														enum: ["invalid_request_error"],
-													},
-													code: {
-														type: "string",
-														enum: ["VALIDATION_ERROR"],
-													},
-													message: { type: "string" },
-													request_id: { type: "string" },
-												},
-												required: ["type", "code", "message", "request_id"],
-											},
-										},
-									},
+									schema: errorSchema(
+										"invalid_request_error",
+										["VALIDATION_ERROR", "INVALID_CURSOR"],
+										{ includeParam: true },
+									),
 								},
 							},
 						},
+						"403": originForbiddenResponse,
 						"429": rateLimitResponse,
 						"500": internalErrorResponse,
 						"503": serviceUnavailableResponse,
