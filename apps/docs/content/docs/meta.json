@@ -8,6 +8,7 @@
     "billing-periods",
     "invoices",
     "metering",
+    "benefits",
     "webhooks",
     "dunning",
     "mpesa-callbacks",
