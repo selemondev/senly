@@ -29,7 +29,10 @@ export const DARAJA_REVERSAL_ALREADY_REVERSED = "R000001";
 
 const reconciliationSchema = z.object({
 	reconciliation: z
-		.looseObject({ reason: z.string().optional().catch(undefined) })
+		.looseObject({
+			reason: z.string().optional().catch(undefined),
+			pending: z.boolean().optional().catch(undefined),
+		})
 		.nullish()
 		.catch(undefined),
 });
@@ -37,6 +40,10 @@ const reconciliationSchema = z.object({
 const reconciliationState = (refund: { provider_metadata: unknown }) =>
 	reconciliationSchema.safeParse(refund.provider_metadata ?? {}).data
 		?.reconciliation ?? undefined;
+
+export const isReconciliationPending = (refund: {
+	provider_metadata: unknown;
+}) => reconciliationState(refund)?.pending === true;
 
 const exhaustedResultsSchema = z.object({
 	exhausted_result_event_ids: z.array(z.string()).catch([]).default([]),
