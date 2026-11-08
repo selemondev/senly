@@ -27,6 +27,7 @@ export const invoiceMachine = createMachine({
 		[InvoiceStatus.UNCOLLECTIBLE]: {
 			on: {
 				PAY: InvoiceStatus.PAID,
+				VOID: InvoiceStatus.VOID,
 			},
 		},
 	},
