@@ -368,6 +368,19 @@ export class ProviderCallbackNotFoundError extends ApiError {
 	}
 }
 
+/** Thrown at startup when a `dunning` option in createSenly is outside its allowed range. */
+export class InvalidDunningConfigError extends ApiError {
+	constructor(input: { field: string; allowed: string }) {
+		super(
+			`dunning.${input.field} is out of range. Set it to ${input.allowed}, or remove it to use the default.`,
+			"INVALID_DUNNING_CONFIG",
+			500 as Status,
+			{ field: input.field, allowed: input.allowed },
+		);
+		initializeError(this, "InvalidDunningConfigError");
+	}
+}
+
 export class TestClockTimeBackwardsError extends ApiError {
 	constructor(input: {
 		testClockId: string;

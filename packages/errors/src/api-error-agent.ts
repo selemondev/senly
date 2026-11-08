@@ -346,4 +346,8 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		"List provider callbacks with GET /provider_callbacks to find the id.",
 		"Do not retry this id; list provider callbacks with GET /provider_callbacks and use an id from that list.",
 	),
+	INVALID_DUNNING_CONFIG: refusal(
+		"Set the dunning field named in details.field to a value in details.allowed in createSenly, then restart the server.",
+		"Do not retry; report the dunning field in details.field to the app's engineers.",
+	),
 };

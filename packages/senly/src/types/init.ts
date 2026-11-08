@@ -98,6 +98,31 @@ export type SenlyOptions = {
 	/** Default IANA time zone for billing periods; `Africa/Nairobi` when unset. */
 	billingTimeZone?: string | undefined;
 
+	/** M-PESA retry schedule, prompt hours and emails for failed subscription payments. */
+	dunning?:
+		| {
+				/** Whole days to wait after each failed attempt, 1 to 8 entries of 1 to 30; defaults to [1, 3, 5, 7]. */
+				retryDelaysDays?: number[];
+				/** Local hours between which retry prompts run, end exclusive; defaults to { start: 8, end: 20 }. */
+				retryHours?: { start: number; end: number };
+				/** Minutes retries spread over at the window opening; defaults to 60. */
+				spreadMinutes?: number;
+				/** Paydays of the month that attract insufficient-funds retries; defaults to { fromDay: 25, toDay: 5 }, false disables the shift. */
+				paydayWindow?: { fromDay: number; toDay: number } | false;
+				/** Dunning emails to send; paymentFailed, retryUpcoming (24-hour lead) and unpaid default to on. */
+				emails?: {
+					paymentFailed?: boolean;
+					retryUpcoming?: boolean | { leadHours: number };
+					unpaid?: boolean;
+				};
+				/** Reminder days around the invoice due date and the uncollectible cutoff; defaults to [-3, 0, 3] and 7. */
+				invoiceReminders?: {
+					offsetsDays: number[];
+					uncollectibleAfterDays: number;
+				};
+		  }
+		| undefined;
+
 	telemetry?: { enabled?: boolean; debug?: boolean } | undefined;
 };
 

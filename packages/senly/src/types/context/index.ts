@@ -179,6 +179,7 @@ import type {
 	WebhookEndpointResponse,
 	WebhookEndpointUpdateRequest,
 } from "@/core/schemas";
+import type { ResolvedDunningConfig } from "@/core/subscriptions/retry-policy";
 import type { Metadata } from "@/core/utils/metadata";
 
 import type { DBAdapter, DBTransactionAdapter } from "../db/adapter";
@@ -249,6 +250,13 @@ export type TestClockDueEvent =
 	| { type: "incomplete_expiry"; at: Date; subscription_id: string }
 	| {
 			type: "dunning";
+			at: Date;
+			subscription_id: string;
+			invoice_id: string;
+			attempt: number;
+	  }
+	| {
+			type: "dunning_reminder";
 			at: Date;
 			subscription_id: string;
 			invoice_id: string;
@@ -839,6 +847,37 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 			next_payment_attempt?: number | null;
 		},
 	): Promise<InvoiceResponse>;
+	startInvoiceDunning(
+		invoice_id: string,
+		started_at: Date,
+	): Promise<Date | null>;
+	refundInvoiceDunningAttempt(
+		invoice_id: string,
+		expected_attempt_count: number,
+		next_payment_attempt: Date | null,
+	): Promise<InvoiceResponse | null>;
+	claimInvoiceDunningReminder(
+		invoice_id: string,
+		attempt: number,
+	): Promise<InvoiceResponse | null>;
+	findInvoiceDunningState(invoice_id: string): Promise<{
+		dunning_started_at: Date | null;
+		dunning_reminded_attempt: number | null;
+		billing_time_zone: string | null;
+	} | null>;
+	ensureInvoicePaymentToken(invoice_id: string): Promise<string | null>;
+	findInvoicesDueForDunningReminder(
+		before: Date,
+		max_attempts: number,
+		limit: number,
+	): Promise<
+		{
+			subscription_id: string;
+			invoice_id: string;
+			attempt: number;
+			next_payment_attempt: Date;
+		}[]
+	>;
 
 	createInvoiceItem(
 		item: InvoiceItemCreateRequest,
@@ -2147,6 +2186,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 			id: string;
 			at: Date;
 		}>,
+		dunning?: ResolvedDunningConfig,
 	): Promise<TestClockDueEvent | null>;
 }
 export type InfoContext = {
@@ -2160,6 +2200,7 @@ export type PaymentContext<Options extends SenlyOptions = SenlyOptions> =
 	InfoContext & {
 		options: Options;
 		adapter: DBAdapter<Options>;
+		dunning: ResolvedDunningConfig;
 		internalAdapter: InternalAdapter<Options>;
 		secret: string;
 		tables: SenlyDBSchema;
