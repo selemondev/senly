@@ -26,6 +26,7 @@ export { ProductDetailPage } from "./routes/products/detail";
 export { ProductsListPage } from "./routes/products/list";
 export { ReceiptDetailPage } from "./routes/receipts/detail";
 export { ReceiptsListPage } from "./routes/receipts/list";
+export { ReportsPage } from "./routes/reports/page";
 export { SubscriptionDetailPage } from "./routes/subscriptions/detail";
 export { SubscriptionsListPage } from "./routes/subscriptions/list";
 export { TestClockDetailPage } from "./routes/test-clocks/detail";

@@ -45,6 +45,7 @@ export const DOMAIN_ERROR_STATUS: Record<DomainErrorCode, number> = {
 	github_not_configured: 404,
 	github_repositories_unavailable: 502,
 	customer_state_unavailable: 404,
+	reports_unavailable: 404,
 	domain_unavailable: 501,
 	invalid_query: 400,
 	read_only: 403,
