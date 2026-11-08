@@ -1347,7 +1347,6 @@ const benefitFileResponse = (result: DbBenefitFile): BenefitFileResponse => ({
 	id: addPrefix("benefit_files", result.id),
 	object: "benefit_file" as const,
 	benefit_id: addPrefix("benefits", result.benefit_id),
-	storage_key: result.storage_key,
 	filename: result.filename,
 	size: result.size,
 	content_type: result.content_type,
@@ -11605,7 +11604,9 @@ export const createInternalAdapter = (
 			const result = await findOne("benefit_files", [
 				{ field: "id", value: benefitFileId },
 			]);
-			return result ? benefitFileResponse(result) : null;
+			return result
+				? { ...benefitFileResponse(result), storage_key: result.storage_key }
+				: null;
 		},
 
 		deleteBenefitFile: async (benefitFileId) => {
