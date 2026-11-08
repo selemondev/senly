@@ -2021,7 +2021,7 @@ export const voidInvoice = (rateLimiter: RateLimiters) =>
 							"invoice_voided",
 						);
 						await runCustomerBalanceEffects(ctx.context, {
-							event: voided.balanceEvent,
+							events: voided.balanceEvents,
 						});
 
 						return ctx.json(result, { status: 200 });

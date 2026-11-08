@@ -4502,7 +4502,7 @@ export const handleInvoiceVoid = async (
 
 	if (invoice.status === "VOID" || invoice.status === "PAID") return;
 
-	let balanceEvent: InvoiceFinalizationBalance["events"][number] | null = null;
+	let balanceEvents: InvoiceFinalizationBalance["events"] = [];
 	const invoiceVoided = await atomicStateChange(adapter, internalAdapter, {
 		requireTransaction: true,
 		execute: async () => {
@@ -4512,7 +4512,7 @@ export const handleInvoiceVoid = async (
 				data.invoice_id,
 				{ apiVersion, requestId: `job:${job.id}` },
 			);
-			balanceEvent = returned?.event ?? null;
+			balanceEvents = returned?.events ?? [];
 			return voided;
 		},
 		event: (inv) =>
@@ -4547,7 +4547,7 @@ export const handleInvoiceVoid = async (
 		objectId: data.invoice_id,
 		before: invoice,
 	});
-	await runCustomerBalanceEffects(context, { event: balanceEvent });
+	await runCustomerBalanceEffects(context, { events: balanceEvents });
 };
 
 const DUNNING_SWEEP_BATCH_LIMIT = 100;

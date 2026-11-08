@@ -334,9 +334,6 @@ const uniqueMovementFilter = (
 		case "PAYMENT_RECEIPT":
 			byType("payment_receipt_id", movement.paymentReceiptId);
 			break;
-		case "INVOICE_VOID_RETURNED":
-			byType("invoice_id", movement.invoiceId);
-			break;
 		case "REFUND":
 		case "REFUND_RETURNED":
 			byType("refund_id", movement.refundId);
@@ -1054,7 +1051,7 @@ export const returnAppliedBalance = async (
 	adapter: DBAdapter,
 	input: { invoiceId: string },
 	writer: CustomerBalanceWriter,
-): Promise<CustomerBalanceMovement | null> =>
+): Promise<{ events: EventResponse[] } | null> =>
 	runWithTransaction(
 		adapter,
 		async () => {
@@ -1072,36 +1069,37 @@ export const returnAppliedBalance = async (
 					409,
 				);
 			}
-			const amount = Number(invoice.balance_applied);
-			if (amount > MAX_MOVEMENT) {
-				throw new Error(
-					`Invoice ${invoice.id} holds ${amount} of applied balance, above the ${MAX_MOVEMENT} limit of one balance movement.`,
+			const total = Number(invoice.balance_applied);
+			const totalTax = await appliedVatForInvoice(ops, invoice.id);
+			const chunks = Math.ceil(total / MAX_MOVEMENT);
+			const events: EventResponse[] = [];
+			let balance = Number(customer.balance);
+			let taxSoFar = 0;
+			for (let index = 0; index < chunks; index += 1) {
+				const amount = Math.min(MAX_MOVEMENT, total - index * MAX_MOVEMENT);
+				const tax =
+					index === chunks - 1
+						? totalTax - taxSoFar
+						: Math.round((totalTax * amount) / total);
+				taxSoFar += tax;
+				const recorded = await recordMovement(
+					internalAdapter,
+					adapter,
+					{ ...customer, balance },
+					{
+						type: "INVOICE_VOID_RETURNED",
+						amount,
+						invoiceId: invoice.id,
+						idempotencyKey: `invoice_void_returned:${invoice.id}:${index}`,
+						description: `Returned from void invoice ${invoice.number}`,
+					},
+					(sourceId) => balanceReturnedPosting({ amount, tax, sourceId }),
+					writer,
 				);
+				if (recorded.created) balance = recorded.balance;
+				if (recorded.event) events.push(recorded.event);
 			}
-			const movement: MovementInsert = {
-				type: "INVOICE_VOID_RETURNED",
-				amount,
-				invoiceId: invoice.id,
-				description: `Returned from void invoice ${invoice.number}`,
-			};
-			const existing = await findExistingMovement(ops, customer.id, movement);
-			if (existing) {
-				return {
-					transaction: customerBalanceTransactionResponse(existing),
-					event: null,
-					created: false,
-				};
-			}
-			const tax = await appliedVatForInvoice(ops, invoice.id);
-			const { transaction, event, created } = await recordMovement(
-				internalAdapter,
-				adapter,
-				customer,
-				movement,
-				(sourceId) => balanceReturnedPosting({ amount, tax, sourceId }),
-				writer,
-			);
-			return { transaction, event, created };
+			return { events };
 		},
 		{ requireTransaction: true },
 	);
