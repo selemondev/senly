@@ -658,7 +658,7 @@ export const rotateWebhookEndpointSecret = (rateLimiter: RateLimiters) =>
 						"For expires_in_hours after the rotation, deliveries carry a second signature from the previous secret; 0 drops the previous secret at once. " +
 						"A previous secret that does not open with the current SENLY_WEBHOOK_SECRET is dropped at once. " +
 						"A second rotation inside that window drops the older previous secret. " +
-						"shared set to true on an endpoint that already signs with SENLY_WEBHOOK_SECRET changes nothing. " +
+						"shared set to true on an endpoint that already signs with SENLY_WEBHOOK_SECRET changes nothing, except that a previous secret that does not open with the current SENLY_WEBHOOK_SECRET is dropped. " +
 						"Accepts an Idempotency-Key header.",
 					parameters: [
 						{
@@ -796,7 +796,17 @@ export const rotateWebhookEndpointSecret = (rateLimiter: RateLimiters) =>
 					await ctx.context.internalAdapter.findWebhookEndpointSigningState(id);
 				if (!current) throw webhookEndpointNotFound(id);
 
-				if (shared === true && current.secret_sealed === null) {
+				const previousUnreadable = (
+					state: Pick<WebhookEndpointSigningState, "previous_secret_sealed">,
+				): boolean =>
+					state.previous_secret_sealed !== null &&
+					!webhookSecretOpens(state.previous_secret_sealed, instanceSecret);
+
+				if (
+					shared === true &&
+					current.secret_sealed === null &&
+					!previousUnreadable(current)
+				) {
 					const unchanged = endpointSecretResponse(
 						current,
 						instanceSecret,
@@ -844,12 +854,19 @@ export const rotateWebhookEndpointSecret = (rateLimiter: RateLimiters) =>
 											nextSecretSealed === null &&
 											locked.secret_sealed === null
 										) {
-											return {
-												secret_sealed: null,
-												previous_secret_sealed: locked.previous_secret_sealed,
-												previous_secret_expires_at:
-													locked.previous_secret_expires_at,
-											};
+											return previousUnreadable(locked)
+												? {
+														secret_sealed: null,
+														previous_secret_sealed: null,
+														previous_secret_expires_at: null,
+													}
+												: {
+														secret_sealed: null,
+														previous_secret_sealed:
+															locked.previous_secret_sealed,
+														previous_secret_expires_at:
+															locked.previous_secret_expires_at,
+													};
 										}
 										const keepPrevious =
 											previousSecretExpiresAt !== null &&

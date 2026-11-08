@@ -74,7 +74,7 @@ curl -X POST http://localhost:3000/api/billing/webhook-endpoints \
 - A previous secret sealed under an earlier `SENLY_WEBHOOK_SECRET` ends at once, regardless of `expires_in_hours`.
 - A second rotation inside the window keeps only the newest previous secret.
 - The call accepts an `Idempotency-Key` header and returns the secret object with `previous_secret_expires_at` set to the end of the window.
-- `{ shared: true }` on an endpoint already on the instance secret changes nothing and returns the current state.
+- `{ shared: true }` on an endpoint already on the instance secret changes nothing and returns the current state. A previous secret sealed under an earlier `SENLY_WEBHOOK_SECRET` is dropped.
 
 ```bash title="Terminal"
 curl -X POST http://localhost:3000/api/billing/webhook-endpoints/we_01923f3a-7c2e-7000-8000-000000000001/rotate_secret \
