@@ -210,6 +210,7 @@ import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
 import type {
 	InternalAdapter,
 	PaymentContext,
+	SweepPage,
 	TestClockRef,
 } from "@/core/types/context";
 import type { DBAdapter } from "@/core/types/db/adapter";
@@ -5861,6 +5862,71 @@ export const handleSubscriptionPause = async (
 		objectId: data.subscription_id,
 		before: subscription,
 	});
+};
+
+const sweepCursorSchema = z.object({ id: z.string().min(1) });
+
+const warnSweepCursorFailure = (
+	context: PaymentContext,
+	sweep: string,
+	action: "cursor_read_failed" | "cursor_write_failed",
+	message: string,
+	error: unknown,
+) => {
+	context.logger.warn(message, {
+		domain: "queue",
+		action: `${sweep}.${action}`,
+		outcome: "degraded",
+		error:
+			error instanceof Error
+				? { name: error.name, message: error.message }
+				: { message: String(error) },
+		details: { operation: `${sweep}_sweep` },
+	});
+};
+
+export const sweepDueRows = async <T extends { id: string }>(
+	context: PaymentContext,
+	sweep: string,
+	limit: number,
+	find: (page: SweepPage) => Promise<T[]>,
+	enqueue: (row: T) => Promise<unknown>,
+) => {
+	const { redis } = context.options;
+	const key = `sweep:${sweep}:cursor`;
+	let after: string | undefined;
+	try {
+		after = sweepCursorSchema.safeParse(await redis.get(key)).data?.id;
+	} catch (error) {
+		warnSweepCursorFailure(
+			context,
+			sweep,
+			"cursor_read_failed",
+			"A sweep could not read its saved position; this run starts from the first due row",
+			error,
+		);
+	}
+	const page = await find({ limit, after });
+	for (const row of page) {
+		await enqueue(row);
+	}
+	const last = page.at(-1);
+	try {
+		if (last && page.length >= limit) {
+			await redis.set(key, { id: stripPrefix(last.id) });
+		} else {
+			await redis.del(key);
+		}
+	} catch (error) {
+		warnSweepCursorFailure(
+			context,
+			sweep,
+			"cursor_write_failed",
+			"A sweep could not save its position; the next run starts from the last saved position",
+			error,
+		);
+	}
+	return { due: page.length, enqueued: page.length };
 };
 
 export const enqueueDueSubscriptionResumes = async (
