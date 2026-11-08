@@ -51,6 +51,7 @@ import { meterAggregation } from "./list";
 import { initialMetersSearch } from "./search";
 import { MeterUsagePanel, useUsageSeries } from "./usage-panel";
 import type { UsageScope } from "./usage-panel";
+import { uniqueValue } from "./usage-series";
 import { MeterActiveDialog, MeterRenameSheet } from "./write";
 
 const route = getRouteApi("/meters/$id");
@@ -171,6 +172,7 @@ const PRICE_COLUMNS: ReadonlyArray<DomainColumn<PriceListRow>> = [
 
 const eventColumns = (
 	property: string | null,
+	unique: boolean,
 ): ReadonlyArray<DomainColumn<UsageEventSummary>> => [
 	{
 		id: "customer",
@@ -196,9 +198,17 @@ const eventColumns = (
 				{
 					id: "value",
 					header: property.charAt(0).toUpperCase() + property.slice(1),
-					kind: "count",
+					kind: unique ? "id" : "count",
 					priority: 1,
 					cell: (event) => {
+						if (unique) {
+							const value = uniqueValue(event.properties, property);
+							return value === null ? (
+								<span className="domain-cell--muted">—</span>
+							) : (
+								<span translate="no">{value}</span>
+							);
+						}
 						const { value } = splitMetered(event.properties, property);
 						return value === null ? (
 							<span className="domain-cell--muted">—</span>
@@ -412,6 +422,7 @@ export const MeterDetailPage = (): ReactElement => {
 				title="Recent events"
 				columns={eventColumns(
 					meter.aggregation === "COUNT" ? null : meter.aggregationProperty,
+					meter.aggregation === "UNIQUE_COUNT",
 				)}
 				rows={
 					scoped

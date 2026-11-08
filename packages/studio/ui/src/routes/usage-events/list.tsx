@@ -29,7 +29,7 @@ import { useDomainClient } from "../customers/client";
 
 import "../domain.css";
 import { DomainErrorPanel } from "../customers/errors";
-import { meteredValue } from "../meters/usage-series";
+import { meteredValue, uniqueValue } from "../meters/usage-series";
 import { UsageHead } from "../meters/usage-tabs";
 import { useListHotkeys } from "../use-list-hotkeys";
 import { dateDraftVerdict, usageEventQueryFromSearch } from "./search";
@@ -51,7 +51,21 @@ export const splitMetered = (
 		.join(", "),
 });
 
-type MeteredBy = ReadonlyMap<string, string | null>;
+type MeteredBy = ReadonlyMap<
+	string,
+	{ property: string | null; unique: boolean }
+>;
+
+const meteredText = (
+	properties: UsageEventSummary["properties"],
+	metered: { property: string | null; unique: boolean } | undefined,
+): string | null => {
+	if (metered === undefined) return null;
+	if (metered.property === null) return COUNT.format(1);
+	if (metered.unique) return uniqueValue(properties, metered.property);
+	const value = meteredValue(properties, metered.property);
+	return value === null ? null : COUNT.format(value);
+};
 
 const usageColumns = (
 	meteredBy: MeteredBy,
@@ -100,12 +114,14 @@ const usageColumns = (
 		kind: "text",
 		priority: 3,
 		title: (event) =>
-			splitMetered(event.properties, meteredBy.get(event.eventName) ?? null)
-				.rest || undefined,
+			splitMetered(
+				event.properties,
+				meteredBy.get(event.eventName)?.property ?? null,
+			).rest || undefined,
 		cell: (event) => {
 			const { rest } = splitMetered(
 				event.properties,
-				meteredBy.get(event.eventName) ?? null,
+				meteredBy.get(event.eventName)?.property ?? null,
 			);
 			return rest === "" ? (
 				<span className="domain-cell__empty">—</span>
@@ -122,23 +138,22 @@ const usageColumns = (
 		kind: "count",
 		priority: 1,
 		title: (event) => {
-			const property = meteredBy.get(event.eventName);
-			return property === undefined
+			const metered = meteredBy.get(event.eventName);
+			return metered === undefined
 				? undefined
-				: property === null
+				: metered.property === null
 					? "Counted once"
-					: property;
+					: metered.property;
 		},
 		cell: (event) => {
-			const property = meteredBy.get(event.eventName);
-			const value =
-				property === null
-					? 1
-					: meteredValue(event.properties, property ?? null);
+			const value = meteredText(
+				event.properties,
+				meteredBy.get(event.eventName),
+			);
 			return value === null ? (
 				<span className="domain-cell__empty">—</span>
 			) : (
-				COUNT.format(value)
+				value
 			);
 		},
 	},
@@ -235,7 +250,13 @@ export const UsageEventsListPage = (): ReactElement => {
 				new Map(
 					(meters ?? []).map((meter) => [
 						meter.eventName,
-						meter.aggregation === "COUNT" ? null : meter.aggregationProperty,
+						{
+							property:
+								meter.aggregation === "COUNT"
+									? null
+									: meter.aggregationProperty,
+							unique: meter.aggregation === "UNIQUE_COUNT",
+						},
 					]),
 				),
 			),
