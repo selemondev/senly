@@ -1,5 +1,10 @@
 import { ApiError } from "@senly/errors";
 
+import { now, realClock } from "@/core/context/clock";
+import {
+	calculateDiscountAmount,
+	priceInvoiceLines,
+} from "@/core/db/adapters/internal-adapter";
 import { getAdapterOperations } from "@/core/db/hooks";
 import { stripPrefix } from "@/core/db/utils";
 import { resolveDiscountApplicability } from "@/core/discounts/applicability";
@@ -25,29 +30,40 @@ export type CheckoutTotals = {
 	total: number;
 };
 
-const discountFor = (discount: DiscountResponse, base: number): number => {
-	if (base <= 0) return 0;
-	const raw =
-		discount.type === "PERCENTAGE"
-			? Math.floor((base * discount.value) / 100)
-			: discount.value;
-	const capped = discount.maximum_discount_amount
-		? Math.min(raw, discount.maximum_discount_amount)
-		: raw;
-	return Math.max(0, Math.min(capped, base));
-};
-
 export const priceCheckoutLines = (
 	lines: readonly CheckoutSessionLineAmount[],
 	discount: DiscountResponse | null,
 	eligible: readonly boolean[] = lines.map(() => true),
+	options: { invoicePricing?: boolean } = {},
 ): CheckoutTotals => {
 	const base = lines.reduce(
 		(sum, line, index) =>
 			eligible[index] && line.amount > 0 ? sum + line.amount : sum,
 		0,
 	);
-	const applied = discount ? discountFor(discount, base) : 0;
+	const applied = discount ? calculateDiscountAmount(discount, base) : 0;
+	if (options.invoicePricing) {
+		const pricing = priceInvoiceLines(
+			lines.map((line, index) => ({
+				amount: line.amount,
+				taxRate: line.tax_rate,
+				discountable: eligible[index] ?? false,
+			})),
+			applied,
+		);
+		return {
+			lines: lines.map((line, index) => ({
+				...line,
+				discount_amount: pricing.lines[index]?.discount_amount ?? 0,
+				tax_amount: pricing.lines[index]?.tax_amount ?? 0,
+			})),
+			subtotal: pricing.subtotal,
+			discount: pricing.discount,
+			net: pricing.subtotal - pricing.discount,
+			tax: pricing.tax,
+			total: pricing.total,
+		};
+	}
 	const allocated = lines.map((line, index) =>
 		applied > 0 && eligible[index] && line.amount > 0
 			? Math.floor((applied * line.amount) / base)
@@ -101,6 +117,7 @@ export const resolveCheckoutDiscount = async (
 		discount: DiscountResponse;
 		customer_id: string;
 		lines: readonly CheckoutSessionLineAmount[];
+		invoicePricing?: boolean;
 	},
 ): Promise<CheckoutTotals> => {
 	const { discount } = input;
@@ -137,8 +154,16 @@ export const resolveCheckoutDiscount = async (
 		input.lines,
 		discount,
 		applicability.eligible,
+		{ invoicePricing: input.invoicePricing },
 	);
-	if (totals.subtotal < discount.minimum_amount) {
+	const eligibleBase = input.lines.reduce(
+		(sum, line, index) =>
+			applicability.eligible[index] && line.amount > 0
+				? sum + line.amount
+				: sum,
+		0,
+	);
+	if (eligibleBase < discount.minimum_amount) {
 		throw notApplicable(
 			`Discount '${discount.code}' needs a subtotal of at least ${discount.minimum_amount}`,
 			"DISCOUNT_MINIMUM_NOT_MET",
@@ -146,6 +171,46 @@ export const resolveCheckoutDiscount = async (
 		);
 	}
 	return totals;
+};
+
+export const claimCheckoutDiscount = async (
+	adapter: DBAdapter | DBTransactionAdapter,
+	input: { discount_id: string; customer_id: string },
+): Promise<boolean> => {
+	const { findOne, update, count } = getAdapterOperations(adapter);
+	const discountId = stripPrefix(input.discount_id);
+	const customerId = stripPrefix(input.customer_id);
+	const locked = await update(
+		"discounts",
+		[{ field: "id", value: discountId }],
+		{
+			updated_at: realClock.now(),
+		},
+	);
+	const discount =
+		locked ??
+		(await findOne("discounts", [{ field: "id", value: discountId }]));
+	if (!discount || discount.deleted || !discount.active) return false;
+	const nowMs = now().getTime();
+	if (discount.starts_at && discount.starts_at.getTime() > nowMs) return false;
+	if (discount.expires_at && discount.expires_at.getTime() <= nowMs) {
+		return false;
+	}
+	if (
+		discount.max_uses !== null &&
+		(await count("discount_redemptions", [
+			{ field: "discount_id", value: discountId },
+		])) >= discount.max_uses
+	) {
+		return false;
+	}
+	return !(
+		discount.max_uses_per_customer !== null &&
+		(await count("discount_redemptions", [
+			{ field: "discount_id", value: discountId },
+			{ field: "customer_id", value: customerId },
+		])) >= discount.max_uses_per_customer
+	);
 };
 
 export const recordCheckoutDiscountRedemption = async (
