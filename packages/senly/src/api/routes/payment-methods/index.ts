@@ -177,7 +177,7 @@ const mapPaymentMethodUniqueViolation = (cause: unknown): ApiError | null => {
 		return new ApiError(
 			"A payment method with this phone number already exists for this customer",
 			"PAYMENT_METHOD_ALREADY_EXISTS",
-			400,
+			409,
 		);
 	}
 	if (violatesConstraint(cause, "payment_method_single_default_idx")) {
@@ -343,7 +343,8 @@ export const createPaymentMethod = (rateLimiter: RateLimiters) =>
 					throw new ApiError(
 						`A payment method with phone number '${phone_number}' already exists for this customer`,
 						"PAYMENT_METHOD_ALREADY_EXISTS",
-						400,
+						409,
+						{ payment_method_id: existing.id },
 					);
 				}
 
@@ -820,7 +821,8 @@ export const attachPaymentMethod = (rateLimiter: RateLimiters) =>
 					throw new ApiError(
 						`Customer '${customer_id}' already has a payment method with phone number '${existing.phone_number}'`,
 						"PAYMENT_METHOD_ALREADY_EXISTS",
-						400,
+						409,
+						{ payment_method_id: duplicate.id },
 					);
 				}
 
@@ -1022,13 +1024,14 @@ export const detachPaymentMethod = (rateLimiter: RateLimiters) =>
 						SubscriptionStatus.ACTIVE,
 					);
 
-				const inUse = subscriptions.some((sub) => sub.payment_method_id === id);
+				const inUse = subscriptions.find((sub) => sub.payment_method_id === id);
 
 				if (inUse) {
 					throw new ApiError(
 						`Payment method '${id}' is the default payment method on an active subscription and cannot be detached`,
 						"PAYMENT_METHOD_IN_USE",
-						400,
+						409,
+						{ subscription_id: inUse.id },
 					);
 				}
 
@@ -1210,7 +1213,8 @@ export const deletePaymentMethod = (rateLimiter: RateLimiters) =>
 					throw new ApiError(
 						`Payment method '${id}' must be detached before it can be deleted`,
 						"PAYMENT_METHOD_IN_USE",
-						400,
+						409,
+						{ customer_id: existing.customer_id },
 					);
 				}
 
@@ -1224,7 +1228,8 @@ export const deletePaymentMethod = (rateLimiter: RateLimiters) =>
 					throw new ApiError(
 						`Payment method '${id}' is referenced by an active subscription and cannot be deleted`,
 						"PAYMENT_METHOD_IN_USE",
-						400,
+						409,
+						{ subscription_id: activeSubscriptions[0]?.id },
 					);
 				}
 
