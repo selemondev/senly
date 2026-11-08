@@ -149,6 +149,7 @@ export const NAV_GROUPS: NavGroup[] = [
 				icon: CartIcon,
 				to: "/checkout-sessions",
 				goKey: "O",
+				alsoOwns: ["/payment-links", "/promotion-codes"],
 			},
 			{
 				id: "usage",
@@ -270,6 +271,8 @@ const JOBS_TAB_TITLES: Record<string, string> = {
 
 const SIBLING_TAB_TITLES: Record<string, string> = {
 	"/benefit-grants": "Grants",
+	"/payment-links": "Payment links",
+	"/promotion-codes": "Promotion codes",
 };
 
 const siblingTab = (

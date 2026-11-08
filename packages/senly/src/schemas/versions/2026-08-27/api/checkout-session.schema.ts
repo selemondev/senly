@@ -42,19 +42,41 @@ const CheckoutSessionIdSchema = publicIdSchema("cs");
 const PaymentIntentIdSchema = publicIdSchema("pi");
 const SubscriptionIdSchema = publicIdSchema("sub");
 const TestClockIdSchema = publicIdSchema("clock");
+const DiscountIdSchema = publicIdSchema("di");
+const PaymentLinkIdSchema = publicIdSchema("plink");
 const CheckoutSessionIdRequestSchema = z.object({
 	id: CheckoutSessionIdSchema,
 });
 
-export const CheckoutSessionCreateRequestSchema = z.object({
-	mode: CheckoutSessionModeSchema,
-	customer_id: CustomerIdSchema,
-	success_url: RedirectPathSchema,
-	cancel_url: RedirectPathSchema,
-	line_items: z.array(checkoutSessionLineItemCreateRequestSchema).min(1),
-	payment_method_id: PaymentMethodIdSchema.optional(),
-	metadata: MetadataSchema.optional(),
-	checkout: CheckoutLinkConfigSchema.optional(),
+export const CheckoutSessionCreateRequestSchema = z
+	.object({
+		mode: CheckoutSessionModeSchema,
+		customer_id: CustomerIdSchema.optional(),
+		customer_email: z.email().max(255).optional(),
+		customer_name: z.string().trim().min(1).max(255).optional(),
+		success_url: RedirectPathSchema,
+		cancel_url: RedirectPathSchema,
+		line_items: z.array(checkoutSessionLineItemCreateRequestSchema).min(1),
+		payment_method_id: PaymentMethodIdSchema.optional(),
+		metadata: MetadataSchema.optional(),
+		checkout: CheckoutLinkConfigSchema.optional(),
+		trial_period_days: z.number().int().min(1).max(730).optional(),
+		allow_promotion_codes: z.boolean().optional(),
+		discounts: z
+			.array(z.object({ discount_id: DiscountIdSchema }))
+			.max(1)
+			.optional(),
+	})
+	.refine(
+		(data) => Boolean(data.customer_id) !== Boolean(data.customer_email),
+		{
+			message: "Pass exactly one of customer_id or customer_email",
+			path: ["customer_id"],
+		},
+	);
+
+export const CheckoutSessionApplyDiscountRequestSchema = z.object({
+	code: z.string().trim().min(1).max(50),
 });
 
 export const CheckoutSessionRetrieveRequestSchema =
@@ -89,6 +111,10 @@ export const CheckoutSessionResponseSchema = z.object({
 	cancel_url: RedirectPathSchema.nullable(),
 	payment_intent_id: PaymentIntentIdSchema.nullable(),
 	subscription_id: SubscriptionIdSchema.nullable(),
+	payment_link_id: PaymentLinkIdSchema.nullable(),
+	discount_id: DiscountIdSchema.nullable(),
+	allow_promotion_codes: z.boolean(),
+	trial_period_days: z.number().int().nullable(),
 	test_clock_id: TestClockIdSchema.nullable(),
 	line_items: z.array(checkoutSessionLineItemResponseSchema),
 	expires_at: z.number().int(),
@@ -115,10 +141,14 @@ const CheckoutSessionPublicLineItemSchema =
 				"Price of one unit in minor units. Null when the line total is not unit_amount times quantity, as with tiered and package prices.",
 			),
 		amount: z.number().int().describe("Line total before tax, in minor units."),
+		discount_amount: z
+			.number()
+			.int()
+			.describe("The session discount's share of the line, in minor units."),
 		tax_amount: z
 			.number()
 			.int()
-			.describe("Product tax on the line, in minor units."),
+			.describe("Product tax on the line after its discount, in minor units."),
 	});
 
 export const CheckoutSessionPublicResponseSchema =
@@ -128,6 +158,8 @@ export const CheckoutSessionPublicResponseSchema =
 		payment_intent_id: true,
 		test_clock_id: true,
 		metadata: true,
+		discount_id: true,
+		payment_link_id: true,
 		line_items: true,
 	}).extend({
 		line_items: z.array(CheckoutSessionPublicLineItemSchema),
@@ -141,16 +173,31 @@ export const CheckoutSessionPublicResponseSchema =
 			.number()
 			.int()
 			.describe("Sum of the line totals before tax, in minor units."),
+		amount_discount: z
+			.number()
+			.int()
+			.describe("Sum of the discount on every line, in minor units."),
 		amount_tax: z
 			.number()
 			.int()
-			.describe("Sum of the product tax on every line, in minor units."),
+			.describe(
+				"Sum of the product tax on every line after its discount, in minor units.",
+			),
 		amount_total: z
 			.number()
 			.int()
 			.describe(
-				"Amount the payment charges: amount_subtotal plus amount_tax, in minor units.",
+				"Amount the payment charges: amount_subtotal minus amount_discount plus amount_tax, in minor units.",
 			),
+		discount: z
+			.object({
+				code: z.string(),
+				name: z.string().nullable(),
+				type: z.enum(["PERCENTAGE", "FIXED_AMOUNT"]),
+				value: z.number().int(),
+			})
+			.nullable()
+			.describe("The discount applied to the session, or null."),
 		payment: CheckoutSessionPublicPaymentSchema.nullable(),
 	});
 
@@ -163,6 +210,9 @@ export const CheckoutSessionListResponseSchema = z.object({
 
 export type CheckoutSessionCreateRequest = z.infer<
 	typeof CheckoutSessionCreateRequestSchema
+>;
+export type CheckoutSessionApplyDiscountRequest = z.infer<
+	typeof CheckoutSessionApplyDiscountRequestSchema
 >;
 export type CheckoutSessionRetrieveRequest = z.infer<
 	typeof CheckoutSessionRetrieveRequestSchema

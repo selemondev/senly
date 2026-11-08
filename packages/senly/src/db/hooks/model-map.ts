@@ -107,6 +107,8 @@ import type {
 	DbSubscriptionSeatInsert,
 	DbTestClock,
 	DbTestClockInsert,
+	DbPaymentLink,
+	DbPaymentLinkInsert,
 	DbTransaction,
 	DbTransactionInsert,
 	DbUsageAlert,
@@ -423,6 +425,11 @@ export type ModelMap = {
 		select: DbEntitlementOverride;
 		insert: DbEntitlementOverrideInsert;
 		update: DefaultUpdate<DbEntitlementOverrideInsert>;
+	};
+	payment_links: {
+		select: DbPaymentLink;
+		insert: DbPaymentLinkInsert;
+		update: DefaultUpdate<DbPaymentLinkInsert>;
 	};
 };
 

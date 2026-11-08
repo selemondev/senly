@@ -36,6 +36,13 @@ export const checkoutSessionSchema = defineTable(
 		checkoutUrl: column.string("checkout_url", { length: 2048 }),
 		paymentIntentId: column.uuid("payment_intent_id"),
 		subscriptionId: column.uuid("subscription_id"),
+		paymentLinkId: column.uuid("payment_link_id"),
+		discountId: column.uuid("discount_id"),
+		allowPromotionCodes: column
+			.boolean("allow_promotion_codes")
+			.default(false)
+			.notNull(),
+		trialPeriodDays: column.integer("trial_period_days"),
 		expiresAt: column.timestamptz("expires_at").notNull(),
 		completedAt: column.timestamptz("completed_at"),
 		metadata: column.json("metadata"),
@@ -104,6 +111,18 @@ export const checkoutSessionSchema = defineTable(
 			.columns(table.subscriptionId)
 			.references((schema) => schema.subscriptionSchema!.id!)
 			.onDelete("set_null"),
+		checkoutSessionsPaymentLinkIdPaymentLinksIdFk3ForeignKey: foreignKey(
+			"checkout_sessions_payment_link_id_payment_links_id_fk_3",
+		)
+			.columns(table.paymentLinkId)
+			.references((schema) => schema.paymentLinkSchema!.id!)
+			.onDelete("set_null"),
+		checkoutSessionsDiscountIdDiscountsIdFk4ForeignKey: foreignKey(
+			"checkout_sessions_discount_id_discounts_id_fk_4",
+		)
+			.columns(table.discountId)
+			.references((schema) => schema.discountSchema!.id!)
+			.onDelete("restrict"),
 		checkoutSessionsTestClockIdxIndex: index(
 			"checkout_sessions_test_clock_idx",
 		).on(table.testClockId),

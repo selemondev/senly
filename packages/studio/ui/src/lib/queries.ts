@@ -32,6 +32,8 @@ import type {
 	CheckoutSessionList,
 	CheckoutSessionListQueryInput,
 	CheckoutSessionSummary,
+	PaymentLinkList,
+	PaymentLinkListQueryInput,
 	CustomerBalanceTransaction,
 	CustomerBalanceTransactionCreateInput,
 	CustomerBalanceTransactionList,
@@ -418,6 +420,10 @@ export const studioQueryKeys = {
 			"checkout-session",
 			id,
 		],
+		paymentLinks: (
+			clientId: string,
+			query: PaymentLinkListQueryInput,
+		): unknown[] => ["domain", clientId, "payment-links", query],
 		meter: (clientId: string, id: string): unknown[] => [
 			"domain",
 			clientId,
@@ -1605,6 +1611,18 @@ export const useCheckoutSessionList = (
 	useQuery({
 		queryKey: studioQueryKeys.domain.checkoutSessions(client.id, query),
 		queryFn: ({ signal }) => client.listCheckoutSessions(query, signal),
+		placeholderData: keepPreviousData,
+		staleTime: 5_000,
+		retry: retryTransportOnly,
+	});
+
+export const usePaymentLinkList = (
+	client: DomainClient,
+	query: PaymentLinkListQueryInput,
+): UseQueryResult<PaymentLinkList, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.paymentLinks(client.id, query),
+		queryFn: ({ signal }) => client.listPaymentLinks(query, signal),
 		placeholderData: keepPreviousData,
 		staleTime: 5_000,
 		retry: retryTransportOnly,
