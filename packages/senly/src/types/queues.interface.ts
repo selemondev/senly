@@ -1,7 +1,7 @@
 import type { PaymentProvider } from "@senly/shared";
 import type { ConnectionOptions, Queue } from "bullmq";
 
-import type { C2BCallbackBody } from "../providers/daraja/types";
+import type { ProtectedC2BConfirmation } from "../providers/daraja/status-query";
 import type { RetryClass } from "../subscriptions/retry-policy";
 
 export interface WebhookDeliveryJobData {
@@ -85,7 +85,7 @@ export interface C2BConfirmationVerificationJobData {
 export interface C2BTransactionStatusVerificationJobData {
 	transaction_id: string;
 	attempt: number;
-	confirmation: C2BCallbackBody;
+	confirmation: ProtectedC2BConfirmation;
 	provider_callback_id?: string;
 }
 
