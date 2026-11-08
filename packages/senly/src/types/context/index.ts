@@ -123,6 +123,7 @@ import type {
 	MeterListResponse,
 	MeterResponse,
 	MeterUpdate,
+	MeterUsageRebuildResponse,
 	MeterUsageResponse,
 	PaymentIntentCancelRequest,
 	PaymentIntentConfirmRequest,
@@ -1458,6 +1459,10 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 	findMeterBySlug(slug: string): Promise<MeterResponse | null>;
 	findMetersBySlugs(slugs: string[]): Promise<MeterResponse[]>;
 	updateMeter(meter_id: string, input: MeterUpdate): Promise<MeterResponse>;
+	rebuildMeterUsageRollups(
+		meter_id: string,
+		customer_id?: string,
+	): Promise<MeterUsageRebuildResponse | null>;
 	listMeters(
 		limit?: number,
 		starting_after?: string,

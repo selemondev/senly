@@ -38,6 +38,7 @@ export * from "./tables/ledger-entries";
 export * from "./tables/license-key-activations";
 export * from "./tables/license-keys";
 export * from "./tables/meters";
+export * from "./tables/meter-usage-rollups";
 export * from "./tables/payment-methods";
 export * from "./tables/payment-receipts";
 export * from "./tables/price-tiers";

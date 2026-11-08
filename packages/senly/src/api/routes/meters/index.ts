@@ -18,8 +18,11 @@ import type {
 	MeterList,
 	MeterUpdate,
 	MeterUsageQuery,
+	MeterUsageRebuild,
+	UsageEventBatchCreateRequest,
 	UsageEventCreateRequest,
 	UsageEventList,
+	UsageEventResponse,
 } from "@/core/schemas";
 import {
 	meterCreateSchema,
@@ -27,11 +30,14 @@ import {
 	meterRetrieveSchema,
 	meterUpdateSchema,
 	meterUsageQuerySchema,
+	meterUsageRebuildSchema,
+	usageEventBatchCreateSchema,
 	usageEventCreateSchema,
 	usageEventListSchema,
 	usageEventRetrieveSchema,
 } from "@/core/schemas";
 import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
+import type { InternalAdapter } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
 
 import { createPaymentEndpoint } from "../..";
@@ -51,6 +57,50 @@ const notFound = (message: string, code: string): never => {
 const responses = (description: string, status = "200") => ({
 	[status]: { description, headers: { ...commonHeaders } },
 });
+
+const recordMeterEvent = async (
+	internalAdapter: InternalAdapter,
+	body: UsageEventCreateRequest,
+): Promise<UsageEventResponse> => {
+	const {
+		data: [customer],
+	} = await internalAdapter.listCustomers(1, undefined, undefined, {
+		external_id: body.external_customer_id,
+	});
+	return runWithClock(
+		await resolveRowClock(internalAdapter, customer?.test_clock_id ?? null),
+		async () => {
+			if (customer) {
+				const replay = await internalAdapter.findUsageEventByIdempotencyKey(
+					customer.id,
+					body.event_name,
+					body.idempotency_key,
+				);
+				if (replay) return replay;
+			}
+			const current = now();
+			const timestamp = body.timestamp ?? current;
+			const offset = timestamp.getTime() - current.getTime();
+			if (offset > METER_EVENT_MAX_FUTURE_MS) {
+				throw new ApiError(
+					`Event timestamp ${timestamp.toISOString()} is more than 5 minutes after the current time ${current.toISOString()}`,
+					"TIMESTAMP_IN_FUTURE",
+					400,
+					{ param: "timestamp" },
+				);
+			}
+			if (-offset > METER_EVENT_MAX_AGE_MS) {
+				throw new ApiError(
+					`Event timestamp ${timestamp.toISOString()} is more than 35 days before the current time ${current.toISOString()}`,
+					"TIMESTAMP_TOO_OLD",
+					400,
+					{ param: "timestamp" },
+				);
+			}
+			return internalAdapter.createUsageEvent({ ...body, timestamp });
+		},
+	);
+};
 
 export const createMeter = (r: RateLimiters) =>
 	createPaymentEndpoint(
@@ -420,57 +470,163 @@ export const createMeterEvent = (r: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const {
-				data: [customer],
-			} = await ctx.context.internalAdapter.listCustomers(
-				1,
-				undefined,
-				undefined,
-				{
-					external_id: ctx.body.external_customer_id,
-				},
-			);
-			const event = await runWithClock(
-				await resolveRowClock(
-					ctx.context.internalAdapter,
-					customer?.test_clock_id ?? null,
-				),
-				async () => {
-					if (customer) {
-						const replay =
-							await ctx.context.internalAdapter.findUsageEventByIdempotencyKey(
-								customer.id,
-								ctx.body.event_name,
-								ctx.body.idempotency_key,
-							);
-						if (replay) return replay;
-					}
-					const current = now();
-					const timestamp = ctx.body.timestamp ?? current;
-					const offset = timestamp.getTime() - current.getTime();
-					if (offset > METER_EVENT_MAX_FUTURE_MS) {
-						throw new ApiError(
-							`Event timestamp ${timestamp.toISOString()} is more than 5 minutes after the current time ${current.toISOString()}`,
-							"TIMESTAMP_IN_FUTURE",
-							400,
-							{ param: "timestamp" },
-						);
-					}
-					if (-offset > METER_EVENT_MAX_AGE_MS) {
-						throw new ApiError(
-							`Event timestamp ${timestamp.toISOString()} is more than 35 days before the current time ${current.toISOString()}`,
-							"TIMESTAMP_TOO_OLD",
-							400,
-							{ param: "timestamp" },
-						);
-					}
-					return ctx.context.internalAdapter.createUsageEvent({
-						...ctx.body,
-						timestamp,
-					});
-				},
+			const event = await recordMeterEvent(
+				ctx.context.internalAdapter,
+				ctx.body,
 			);
 			return ctx.json(event, { status: 201 });
+		},
+	);
+
+const meterEventErrorCodes = [
+	"VALIDATION_ERROR",
+	"INVALID_JSON",
+	"INVALID_METER_PROPERTY",
+	"NO_ACTIVE_METER",
+	"TIMESTAMP_IN_FUTURE",
+	"TIMESTAMP_IN_INVOICED_PERIOD",
+	"TIMESTAMP_TOO_OLD",
+];
+
+export const createMeterEventBatch = (r: RateLimiters) =>
+	createPaymentEndpoint(
+		"/meter_events/batch",
+		{
+			method: "POST",
+			operationId: "createMeterEventBatch",
+			use: use(r, "create"),
+			body: usageEventBatchCreateSchema,
+			metadata: {
+				$Infer: { body: {} as UsageEventBatchCreateRequest },
+				openapi: openapi({
+					summary: "Create meter events in a batch",
+					tags: ["Meters"],
+					description:
+						"Record 1 to 100 meter events in order, each under the same rules as Create a meter event. " +
+						"The first refused event fails the request with that event's error and its index in param " +
+						"(events.<index>.<field>); events before it stay recorded. Sending the same batch again " +
+						"returns the recorded events by idempotency key and records the rest.",
+					responses: {
+						...responses("Meter events recorded", "201"),
+						"400": {
+							description:
+								"Invalid request body, no active meter for an event, an invalid meter property, or a timestamp outside the accepted window",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema(
+										"invalid_request_error",
+										meterEventErrorCodes,
+										{ includeParam: true },
+									),
+								},
+							},
+						},
+						"403": originForbiddenResponse,
+						"404": {
+							description: "Customer not found",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema(
+										"invalid_request_error",
+										["CUSTOMER_NOT_FOUND"],
+										{ includeParam: true },
+									),
+								},
+							},
+						},
+						"415": unsupportedMediaTypeResponse,
+						"429": rateLimitResponse,
+						"500": internalErrorResponse,
+						"503": serviceUnavailableResponse,
+					},
+				}),
+			},
+		},
+		async (ctx) => {
+			const data: UsageEventResponse[] = [];
+			for (const [index, body] of ctx.body.events.entries()) {
+				try {
+					data.push(await recordMeterEvent(ctx.context.internalAdapter, body));
+				} catch (error) {
+					if (!(error instanceof ApiError)) throw error;
+					const field =
+						typeof error.context?.param === "string"
+							? `.${error.context.param}`
+							: "";
+					throw new ApiError(error.message, error.errorCode, error.statusCode, {
+						...error.context,
+						param: `events.${index}${field}`,
+					});
+				}
+			}
+			return ctx.json({ object: "list", data }, { status: 201 });
+		},
+	);
+
+export const rebuildMeterUsage = (r: RateLimiters) =>
+	createPaymentEndpoint(
+		"/meters/:id/rebuild_usage",
+		{
+			method: "POST",
+			operationId: "rebuildMeterUsage",
+			use: use(r, "update"),
+			params: meterRetrieveSchema,
+			body: meterUsageRebuildSchema,
+			metadata: {
+				$Infer: { body: {} as MeterUsageRebuild },
+				openapi: openapi({
+					summary: "Rebuild meter usage rollups",
+					tags: ["Meters"],
+					description:
+						"Recompute a meter's hourly usage rollups from its meter events that are not canceled, for one " +
+						"customer when customer_id is given and for every customer otherwise. Running it again gives the " +
+						"same rollups. Meter usage and invoices read the same totals before and after.",
+					responses: {
+						...responses("Meter usage rollups rebuilt"),
+						"400": {
+							description: "Invalid path parameter or request body",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema(
+										"invalid_request_error",
+										["VALIDATION_ERROR", "INVALID_JSON"],
+										{ includeParam: true },
+									),
+								},
+							},
+						},
+						"403": originForbiddenResponse,
+						"404": {
+							description: "Meter not found",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"METER_NOT_FOUND",
+									]),
+								},
+							},
+						},
+						"415": unsupportedMediaTypeResponse,
+						"429": rateLimitResponse,
+						"500": internalErrorResponse,
+						"503": serviceUnavailableResponse,
+					},
+				}),
+			},
+		},
+		async (ctx) => {
+			const rebuilt =
+				await ctx.context.internalAdapter.rebuildMeterUsageRollups(
+					ctx.params.id,
+					ctx.body.customer_id,
+				);
+			if (!rebuilt)
+				notFound(`Meter ${ctx.params.id} not found`, "METER_NOT_FOUND");
+			return ctx.json(rebuilt);
 		},
 	);
 export const retrieveMeterEvent = (r: RateLimiters) =>
