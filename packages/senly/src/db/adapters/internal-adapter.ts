@@ -2633,6 +2633,7 @@ export const createInternalAdapter = (
 			{ field: "subscription_id", value: subscription.id },
 			{ field: "period_start", value: periodStart },
 			{ field: "status", value: InvoiceStatus.VOID, operator: "ne" },
+			{ field: "proration_purpose", value: null },
 		]);
 		if (
 			periodInvoice &&
@@ -4537,6 +4538,7 @@ export const createInternalAdapter = (
 						{ field: "subscription_id", value: subscriptionId },
 						{ field: "period_start", value: subscription.current_period_start },
 						{ field: "status", value: InvoiceStatus.VOID, operator: "ne" },
+						{ field: "proration_purpose", value: null },
 					]);
 					if (periodInvoice) {
 						return null;
@@ -4859,6 +4861,7 @@ export const createInternalAdapter = (
 				amount_paid: 0,
 				period_start: changedAt,
 				period_end: current.current_period_end,
+				proration_purpose: SUBSCRIPTION_PRORATION_UPDATE_PURPOSE,
 				due_date:
 					billing.collectionMethod === CollectionMethod.SEND_INVOICE &&
 					billing.daysUntilDue
@@ -7880,6 +7883,7 @@ export const createInternalAdapter = (
 							amount_paid: 0,
 							period_start: now,
 							period_end: current.current_period_end,
+							proration_purpose: SUBSCRIPTION_PRORATION_RESUME_PURPOSE,
 							due_date:
 								result.collection_method === CollectionMethod.SEND_INVOICE &&
 								result.days_until_due
