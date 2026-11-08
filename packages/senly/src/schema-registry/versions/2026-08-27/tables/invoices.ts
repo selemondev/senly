@@ -7,6 +7,7 @@ import {
 	foreignKey,
 	index,
 	nonNegative,
+	requiredWhen,
 	unique,
 } from "@senly/schema";
 
@@ -14,7 +15,7 @@ export const invoiceSchema = defineTable(
 	"invoices",
 	{
 		id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
-		number: column.string("number", { length: 20 }).notNull(),
+		number: column.string("number", { length: 20 }),
 		paymentIntentId: column.uuid("payment_intent_id"),
 		customerId: column.uuid("customer_id").notNull(),
 		subscriptionId: column.uuid("subscription_id"),
@@ -99,7 +100,9 @@ export const invoiceSchema = defineTable(
 			table.nextPaymentAttempt,
 			table.status,
 		),
-		invoicesNumberIdxUnique: unique("invoices_number_idx").on(table.number),
+		invoicesNumberIdxUnique: unique("invoices_number_idx")
+			.on(table.number)
+			.when(table.number.isNotNull()),
 		invoicesPaymentTokenIdxUnique: unique("invoices_payment_token_idx")
 			.on(table.paymentToken)
 			.when(table.paymentToken.isNotNull()),
@@ -140,6 +143,10 @@ export const invoiceSchema = defineTable(
 			"invoices_amount_paid_check",
 			and(table.amountPaid.gte(0n), table.amountPaid.lte(table.total)),
 		),
+		invoicesNumberCheck: requiredWhen("invoices_number_check", {
+			when: table.finalizedAt.isNotNull(),
+			require: table.number,
+		}),
 		invoicesPeriodRangeCheck: dateRange("invoices_period_range_check", {
 			start: table.periodStart,
 			end: table.periodEnd,

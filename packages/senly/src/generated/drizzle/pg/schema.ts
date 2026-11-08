@@ -30,6 +30,7 @@ export * from "./tables/discounts";
 export * from "./tables/events";
 export * from "./tables/idempotency-records";
 export * from "./tables/invoice-line-items";
+export * from "./tables/invoice-number-sequences";
 export * from "./tables/invoices__payment-intents";
 export * from "./tables/ledger-entries";
 export * from "./tables/license-key-activations";

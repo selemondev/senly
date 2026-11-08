@@ -58,7 +58,12 @@ import { useDomainClient } from "../customers/client";
 import { initialEventsSearch } from "../events/search";
 import { invoiceActionsFor } from "./actions";
 import type { InvoiceAction } from "./actions";
-import { attemptOf, formatZonedTime, invoiceTotalsRows } from "./format";
+import {
+	attemptOf,
+	formatZonedTime,
+	invoiceNumberLabel,
+	invoiceTotalsRows,
+} from "./format";
 import { initialInvoicesSearch } from "./search";
 import {
 	InvoiceEditSheet,
@@ -537,7 +542,7 @@ export const InvoiceDetailPage = (): ReactElement => {
 		invoice.status === "UNCOLLECTIBLE";
 
 	return (
-		<DetailPage title={invoice.number} section="Invoices">
+		<DetailPage title={invoiceNumberLabel(invoice)} section="Invoices">
 			<DetailHeader
 				back={back}
 				headingRef={heading}
@@ -551,7 +556,7 @@ export const InvoiceDetailPage = (): ReactElement => {
 				}
 				meta={[
 					<DetailStamp key="number">
-						<span translate="no">{invoice.number}</span>
+						<span translate="no">{invoiceNumberLabel(invoice)}</span>
 					</DetailStamp>,
 					<InvoiceDueStamp key="due" invoice={invoice} />,
 					<CreatedStamp key="created" iso={invoice.createdAt} />,

@@ -1,5 +1,3 @@
-import { uuidv7 } from "uuidv7";
-
 import type { Where } from "@/core/types/db/adapter";
 export const toUnix = (d: Date | null) =>
 	d ? Math.floor(d.getTime() / 1000) : null;
@@ -109,8 +107,4 @@ export const addPrefix = (model: keyof typeof PREFIXES, id: string): string => {
 	const prefix = PREFIXES[model];
 	if (id.startsWith(`${prefix}_`)) return id;
 	return `${prefix}_${id}`;
-};
-export const generateInvoiceNumber = () => {
-	const rand = uuidv7().replace(/-/g, "").slice(-8).toUpperCase();
-	return `INV-${rand}`;
 };

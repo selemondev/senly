@@ -15,11 +15,11 @@ const MONTHS = ["Aug", "Sep", "Oct", "Nov", "Dec", "Jan"] as const;
 const STARTS = [0, 31, 61, 92, 122, 153] as const;
 const PERIODS = 5;
 const INVOICE_IDS = [
-	"INV-4A7C2E91",
-	"INV-0F081716",
-	"INV-7B31D0C4",
-	"INV-C25E9A38",
-	"INV-93E04B6F",
+	"INV-000001",
+	"INV-000002",
+	"INV-000003",
+	"INV-000004",
+	"INV-000005",
 ] as const;
 
 type InvoiceState = "charging" | "paid" | "failed" | "retrying";
