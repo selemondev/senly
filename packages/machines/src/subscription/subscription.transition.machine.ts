@@ -60,7 +60,8 @@ export const transitionSubscription = (
 		throw new ApiError(
 			`Cannot '${event.type}' a subscription in '${currentStatus}' status`,
 			"INVALID_STATUS_TRANSITION",
-			400,
+			409,
+			{ status: currentStatus },
 		);
 	}
 
