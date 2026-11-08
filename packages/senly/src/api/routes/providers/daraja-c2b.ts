@@ -28,7 +28,7 @@ import {
 } from "@/core/api/utils/openapi-responses";
 import { getDurationMs } from "@/core/api/utils/request-timing";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
-import { now, realClock } from "@/core/context/clock";
+import { now, realClock, runWithClock } from "@/core/context/clock";
 import type { CreateEventInput } from "@/core/db/adapters/internal-adapter";
 import { stripPrefix } from "@/core/db/utils";
 import { isUniqueConstraintViolation } from "@/core/idempotency";
@@ -98,6 +98,7 @@ import type {
 	PaymentIntentResponse,
 	TransactionResponse,
 } from "@/core/schemas";
+import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
 import type {
 	GenericEndpointContext,
 	InternalAdapter,
@@ -691,7 +692,7 @@ const confirmMatchedDarajaC2BPaymentOnce = async (
 	return change.result;
 };
 
-export const confirmMatchedDarajaC2BPayment = async (
+const settleMatchedDarajaC2BPayment = async (
 	ctx: GenericEndpointContext,
 	result: C2BProcessResult,
 	paymentPhoneNumber: string,
@@ -750,6 +751,23 @@ export const confirmMatchedDarajaC2BPayment = async (
 		);
 	}
 	return confirmation;
+};
+
+export const confirmMatchedDarajaC2BPayment = async (
+	ctx: GenericEndpointContext,
+	result: C2BProcessResult,
+	paymentPhoneNumber: string,
+) => {
+	const invoice = result.invoice_id
+		? await ctx.context.internalAdapter.findInvoiceById(result.invoice_id)
+		: null;
+	return runWithClock(
+		await resolveRowClock(
+			ctx.context.internalAdapter,
+			invoice?.test_clock_id ?? null,
+		),
+		() => settleMatchedDarajaC2BPayment(ctx, result, paymentPhoneNumber),
+	);
 };
 
 export const settleC2BConfirmationBody = async (
