@@ -241,6 +241,7 @@ export type EmailJobData =
 				invoice_id: string;
 				invoice_number: string;
 				amount_paid: number;
+				receipt_link: string | null;
 			};
 	  }
 	| {
