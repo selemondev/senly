@@ -30,7 +30,7 @@ import {
 	SubscriptionStatus,
 } from "@senly/shared";
 import type { Job } from "bullmq";
-import { UnrecoverableError } from "bullmq";
+import { DelayedError, UnrecoverableError } from "bullmq";
 import * as z from "zod";
 
 import { getCompletedAgentOrderUpdate } from "@/core/agents/order-state-machine";
@@ -187,10 +187,13 @@ import {
 import type { ResolvedDunningConfig } from "@/core/subscriptions/retry-policy";
 import {
 	DEFAULT_DUNNING_CONFIG,
+	dunningEndAt,
+	dunningEpisodeEnd,
 	dunningReminderLeadMs,
 	maxDunningAttempts,
 	planNextRetry,
 	snapReminderToWindow,
+	snapToWindow,
 } from "@/core/subscriptions/retry-policy";
 import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
 import type {
@@ -3513,6 +3516,7 @@ export const handleInvoiceAutoCharge = async (
 	internalAdapter: InternalAdapter,
 	queues: InternalQueues,
 	adapter: DBAdapter,
+	token?: string,
 ) => {
 	const { data } = job.data as Extract<InvoiceJobData, { type: "auto_charge" }>;
 
@@ -3521,7 +3525,15 @@ export const handleInvoiceAutoCharge = async (
 		throw new Error(`Invoice ${data.invoice_id} not found`);
 	}
 	return runOnRowClock(internalAdapter, invoice.test_clock_id, () =>
-		autoChargeInvoice(context, job, internalAdapter, queues, adapter, invoice),
+		autoChargeInvoice(
+			context,
+			job,
+			internalAdapter,
+			queues,
+			adapter,
+			invoice,
+			token,
+		),
 	);
 };
 
@@ -3532,6 +3544,7 @@ const autoChargeInvoice = async (
 	queues: InternalQueues,
 	adapter: DBAdapter,
 	invoice: InvoiceResponse,
+	token: string | undefined,
 ) => {
 	const { data } = job.data as Extract<InvoiceJobData, { type: "auto_charge" }>;
 
@@ -3591,6 +3604,23 @@ const autoChargeInvoice = async (
 		);
 		await runInvoicePaymentFailureEffects(context, refusal);
 		return;
+	}
+	if (data.dunning_attempt !== undefined && !invoice.test_clock_id) {
+		const at = now();
+		const { zone } = await resolveInvoiceDunningState(
+			internalAdapter,
+			invoice.id,
+			dunningPolicyOf(context),
+		);
+		const windowAt = snapToWindow(at, {
+			zone,
+			invoiceId: stripPrefix(invoice.id),
+			config: context.dunning,
+		});
+		if (windowAt.getTime() > at.getTime()) {
+			await job.moveToDelayed(windowAt.getTime(), token);
+			throw new DelayedError();
+		}
 	}
 	const paymentIntentId = data.payment_intent_id ?? invoice.payment_intent_id;
 	let paymentIntent = paymentIntentId
@@ -4759,6 +4789,7 @@ export const handleSubscriptionDunning = async (
 	queues: InternalQueues,
 	adapter: DBAdapter,
 	apiVersion: ApiVersion,
+	token?: string,
 ) => {
 	const { data } = job.data as Extract<
 		SubscriptionJobData,
@@ -4778,6 +4809,7 @@ export const handleSubscriptionDunning = async (
 			adapter,
 			apiVersion,
 			subscription,
+			token,
 		),
 	);
 };
@@ -4790,6 +4822,7 @@ const retrySubscriptionPayment = async (
 	adapter: DBAdapter,
 	apiVersion: ApiVersion,
 	subscription: SubscriptionResponse,
+	token: string | undefined,
 ) => {
 	const { data } = job.data as Extract<
 		SubscriptionJobData,
@@ -4803,7 +4836,19 @@ const retrySubscriptionPayment = async (
 
 	const attempt = invoice.attempt_count + 1;
 	if (attempt <= data.max_attempts && attempt !== data.attempt) return;
-	if (attempt > data.max_attempts) {
+	const dunningState = await resolveInvoiceDunningState(
+		internalAdapter,
+		invoice.id,
+		dunningPolicyOf(context),
+	);
+	const startedAt = now();
+	const episodeEnd = dunningState.startedAt
+		? dunningEpisodeEnd(dunningState.startedAt, context.dunning)
+		: null;
+	if (
+		attempt > data.max_attempts ||
+		(episodeEnd !== null && startedAt.getTime() >= episodeEnd.getTime())
+	) {
 		const requestId = `job:${job.id}`;
 		const uncollectible: UncollectibleInvoice[] = [];
 		const subscriptionUpdated = await atomicStateChange(
@@ -4936,28 +4981,28 @@ const retrySubscriptionPayment = async (
 		return;
 	}
 
-	const dunningState = await resolveInvoiceDunningState(
-		internalAdapter,
-		invoice.id,
-		dunningPolicyOf(context),
-	);
 	const retryAt = planNextRetry({
 		code: null,
 		attempt,
-		failedAt: now(),
-		firstFailureAt: dunningState.startedAt ?? now(),
+		failedAt: startedAt,
+		firstFailureAt: dunningState.startedAt ?? startedAt,
 		zone: dunningState.zone,
 		invoiceId: stripPrefix(invoice.id),
 		config: context.dunning,
-	}).nextAttemptAt;
-	const fallbackAttemptAt = retryAt
-		? Math.floor(retryAt.getTime() / 1000)
-		: null;
+	});
+	const fallbackAttemptAt = Math.floor(
+		(
+			retryAt.nextAttemptAt ?? dunningEndAt(retryAt.episodeEnd, startedAt)
+		).getTime() / 1000,
+	);
 
 	if (!invoice.auto_advance) {
 		const spent = await internalAdapter.updateInvoicePaymentAttempt(
 			data.invoice_id,
-			{ attempt_count: attempt, next_payment_attempt: fallbackAttemptAt },
+			{
+				attempt_count: retryAt.nextAttemptAt ? attempt : data.max_attempts,
+				next_payment_attempt: fallbackAttemptAt,
+			},
 		);
 		await settleCloseRetryReminder(internalAdapter, spent, context.dunning);
 		await scheduleDunningFollowUps(
@@ -4967,6 +5012,39 @@ const retrySubscriptionPayment = async (
 			spent,
 		);
 		return;
+	}
+
+	const windowAt = snapToWindow(startedAt, {
+		zone: dunningState.zone,
+		invoiceId: stripPrefix(invoice.id),
+		config: context.dunning,
+	});
+	if (windowAt.getTime() > startedAt.getTime()) {
+		const lastChance =
+			episodeEnd !== null && windowAt.getTime() >= episodeEnd.getTime();
+		const deferred = await internalAdapter.updateInvoicePaymentAttempt(
+			data.invoice_id,
+			{
+				attempt_count: lastChance
+					? Math.max(invoice.attempt_count, data.max_attempts)
+					: invoice.attempt_count,
+				next_payment_attempt: Math.floor(
+					(lastChance && episodeEnd ? episodeEnd : windowAt).getTime() / 1000,
+				),
+			},
+		);
+		if (lastChance) {
+			await scheduleDunningFollowUps(
+				context,
+				queues,
+				data.subscription_id,
+				deferred,
+			);
+			return;
+		}
+		if (subscription.test_clock_id) return;
+		await job.moveToDelayed(windowAt.getTime(), token);
+		throw new DelayedError();
 	}
 
 	await internalAdapter.updateInvoicePaymentAttempt(data.invoice_id, {
