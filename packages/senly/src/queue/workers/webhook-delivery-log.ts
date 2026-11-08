@@ -89,6 +89,27 @@ export const logWebhookSecretUnreadable = (
 	);
 };
 
+export const logWebhookPreviousSecretUnreadable = (
+	unreadable: Omit<WebhookSecretUnreadable, "error">,
+) => {
+	createWorkerLog({
+		queue: {
+			queueName: "webhook",
+			attempt: unreadable.attempt,
+			workerName: "webhook-worker",
+		},
+		action: "webhook.secret_unreadable",
+		outcome: "degraded",
+		details: {
+			endpointId: unreadable.endpointId,
+			deliveryId: unreadable.deliveryId,
+			attempt: unreadable.attempt,
+		},
+	}).warn(
+		`Webhook delivery ${unreadable.deliveryId} to ${unreadable.endpointId} signed with the current secret only: the previous signing secret does not open with the current instance secret.`,
+	);
+};
+
 export interface WebhookEndpointDisabled {
 	endpointId: string;
 	reason: string;
