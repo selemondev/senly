@@ -98,6 +98,7 @@ type DatabaseErrorRecord = {
 	errno?: number;
 	message?: string;
 	constraint?: string;
+	constraint_name?: string;
 	cause?: unknown;
 };
 
@@ -107,7 +108,7 @@ const databaseErrorChain = (cause: unknown): DatabaseErrorRecord[] => {
 	let current = cause;
 	while (current && typeof current === "object" && !seen.has(current)) {
 		seen.add(current);
-		// SAFETY: pg, mysql2 and PGlite errors are objects whose code, message, constraint and cause fields are all optional.
+		// SAFETY: pg, mysql2 and PGlite errors are objects whose code, message, constraint, constraint_name and cause fields are all optional.
 		const record = current as DatabaseErrorRecord;
 		chain.push(record);
 		current = record.cause;
@@ -128,7 +129,12 @@ export const violatesConstraint = (
 	constraint: string,
 ): boolean =>
 	databaseErrorChain(cause).some((record) => {
-		if (record.constraint === constraint) return true;
+		if (
+			record.constraint === constraint ||
+			record.constraint_name === constraint
+		) {
+			return true;
+		}
 		if (typeof record.errno !== "number") return false;
 		const message = record.message ?? "";
 		return (
