@@ -53,6 +53,7 @@ import { initialCheckoutSessionsSearch } from "../checkout-sessions/search";
 import { encodeFilter, initialTableSearch } from "../database/search";
 import { initialEventsSearch } from "../events/search";
 import { InvoiceStatusBadge } from "../invoices/detail";
+import { invoiceNumberLabel } from "../invoices/format";
 import { initialInvoicesSearch } from "../invoices/search";
 import { COLLECTION_METHOD_LABELS } from "../invoices/write-form";
 import { initialPaymentIntentsSearch } from "../payment-intents/search";
@@ -63,9 +64,9 @@ import { periodEnd } from "../subscriptions/format";
 import { initialSubscriptionsSearch } from "../subscriptions/search";
 import { initialTransactionsSearch } from "../transactions/search";
 import { useDomainClient } from "./client";
-import { CurrentBenefitsCard } from "./current-benefits";
 
 import "../domain.css";
+import { CurrentBenefitsCard } from "./current-benefits";
 import { customerName, defaultTimeZoneLabel } from "./format";
 import { initialCustomersSearch } from "./search";
 import { CustomerDeleteDialog, CustomerEditDialog } from "./write";
@@ -211,7 +212,7 @@ const INVOICE_COLUMNS: ReadonlyArray<DomainColumn<CustomerInvoice>> = [
 				title={row.id}
 			>
 				<span className="domain-row-link__id" translate="no">
-					{row.number}
+					{invoiceNumberLabel(row)}
 				</span>
 			</Link>
 		),

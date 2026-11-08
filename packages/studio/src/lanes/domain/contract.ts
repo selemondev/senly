@@ -232,7 +232,7 @@ export type CustomerPaymentIntent = z.infer<typeof customerPaymentIntentSchema>;
 
 export const customerInvoiceSchema = z.object({
 	id: z.string(),
-	number: z.string(),
+	number: z.string().nullable(),
 	status: invoiceStatusSchema,
 	total: z.number().int(),
 	amountDue: z.number().int(),
@@ -2270,7 +2270,7 @@ export type InvoiceCollectionMethod = z.infer<
 
 export const invoiceSummarySchema = z.object({
 	id: z.string(),
-	number: z.string(),
+	number: z.string().nullable(),
 	status: invoiceStatusSchema,
 	customerId: z.string(),
 	customerName: z.string().nullable(),

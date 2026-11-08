@@ -226,6 +226,14 @@ export const init = async <Options extends SenlyOptions>(
 			);
 		}
 	}
+	try {
+		await ctx.internalAdapter.ensureInvoiceNumberSequence();
+	} catch (error) {
+		ctx.logger.error(
+			error instanceof Error ? error : new Error(String(error)),
+			{ details: { operation: "ensure_invoice_number_sequence" } },
+		);
+	}
 
 	void recordCoreBoot(options, runtimeCtx);
 	return ctx as PaymentContext<Options>;

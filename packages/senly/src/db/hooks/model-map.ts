@@ -57,6 +57,8 @@ import type {
 	DbInvoiceInsert,
 	DbInvoiceLineItem,
 	DbInvoiceLineItemInsert,
+	DbInvoiceNumberSequence,
+	DbInvoiceNumberSequenceInsert,
 	DbLedgerEntry,
 	DbLedgerEntryInsert,
 	DbLicenseKey,
@@ -221,6 +223,11 @@ export type ModelMap = {
 		select: DbInvoiceLineItem;
 		insert: DbInvoiceLineItemInsert;
 		update: DefaultUpdate<DbInvoiceLineItemInsert>;
+	};
+	invoice_number_sequences: {
+		select: DbInvoiceNumberSequence;
+		insert: DbInvoiceNumberSequenceInsert;
+		update: DefaultUpdate<DbInvoiceNumberSequenceInsert>;
 	};
 	events: {
 		select: DbEvent;

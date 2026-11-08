@@ -57,5 +57,6 @@ export default defineTableVersionManifest({
 		"benefit_files",
 		"test_clocks",
 		"provider_callbacks",
+		"invoice_number_sequences",
 	],
 });

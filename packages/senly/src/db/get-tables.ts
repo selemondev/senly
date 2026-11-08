@@ -3023,12 +3023,12 @@ const getLegacyTables = (): SenlyDBSchema => {
 				number: {
 					type: "string",
 					fieldName: "number",
-					required: true,
+					required: false,
 					unique: true,
 					sortable: true,
 					validator: {
-						input: z.string().max(20),
-						output: z.string(),
+						input: z.string().max(20).nullable().optional(),
+						output: z.string().nullable(),
 					},
 					index: true,
 				},

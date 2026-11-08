@@ -1,0 +1,24 @@
+---
+title: Invoices
+description: Sequential invoice numbers, the number prefix and drafts without numbers.
+---
+
+Each finalized invoice takes the next number in one sequence: `INV-000001`, `INV-000002`, `INV-000003`.
+
+## Invoice numbers
+
+An invoice gets its number when it is finalized, in the same step that moves it from `DRAFT` to `OPEN`.
+
+- A draft has no number: its `number` field is `null`, and Studio shows `Draft` in its place.
+- A voided draft uses no number.
+- A number already held by an older invoice is skipped.
+
+The digits run to six places and grow past `999999`.
+
+## Number prefix
+
+`invoices: { numberPrefix: "ACME-" }` in `createSenly` sets the text before the digits. The default is `INV-`.
+
+- The prefix takes 1 to 12 uppercase letters, digits or hyphens, and starts with a letter or digit.
+- An invalid prefix fails startup with an error that names it.
+- Each prefix keeps its own sequence: after a switch from `INV-` to `ACME-`, the next invoice is `ACME-000001`.

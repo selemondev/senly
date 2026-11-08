@@ -1,3 +1,4 @@
+import { finalizedInvoiceNumber } from "@/core/invoices/invoice-number";
 import { enqueueEmail } from "@/core/queue/queues/jobs";
 import type { InvoiceResponse } from "@/core/schemas";
 import type { InternalAdapter, PaymentContext } from "@/core/types/context";
@@ -43,7 +44,7 @@ export const enqueueInvoiceFinalizedEmail = async (
 		customer_id: invoice.customer_id,
 		data: {
 			invoice_id: invoice.id,
-			invoice_number: invoice.number,
+			invoice_number: finalizedInvoiceNumber(invoice),
 			amount_due: invoice.amount_due,
 			...(paymentLink ? { payment_link: paymentLink } : {}),
 			...(invoice.due_date ? { due_date: invoice.due_date } : {}),

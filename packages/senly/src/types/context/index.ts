@@ -470,6 +470,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		where?: { agent_identity_id?: string; active?: boolean },
 	): Promise<AdapterList<AgentAuthorizationPolicyListResponse>>;
 
+	ensureInvoiceNumberSequence(): Promise<void>;
 	createCustomer(customer: CustomerCreate): Promise<CustomerResponse>;
 	findCustomerById(customer_id: string): Promise<CustomerResponse | null>;
 	findCustomerByEmail(email: string): Promise<CustomerResponse | null>;

@@ -40,7 +40,7 @@ export const invoiceSchema: any = pgTable(
 			.primaryKey()
 			.notNull()
 			.$defaultFn(() => uuidv7()),
-		number: varchar("number", { length: 20 }).notNull(),
+		number: varchar("number", { length: 20 }),
 		paymentIntentId: uuid("payment_intent_id"),
 		customerId: uuid("customer_id").notNull(),
 		subscriptionId: uuid("subscription_id"),
@@ -163,7 +163,9 @@ export const invoiceSchema: any = pgTable(
 			table.nextPaymentAttempt,
 			table.status,
 		),
-		uniqueIndex("invoices_number_idx").on(table.number),
+		uniqueIndex("invoices_number_idx")
+			.on(table.number)
+			.where(sql.raw('"number" IS NOT NULL')),
 		uniqueIndex("invoices_payment_token_idx")
 			.on(table.paymentToken)
 			.where(sql.raw('"payment_token" IS NOT NULL')),
@@ -185,6 +187,12 @@ export const invoiceSchema: any = pgTable(
 		check(
 			"invoices_amount_paid_check",
 			sql.raw('("amount_paid" >= 0) AND ("amount_paid" <= "total")'),
+		),
+		check(
+			"invoices_number_check",
+			sql.raw(
+				'(("finalized_at" IS NOT NULL) != true) OR (("number" IS NOT NULL))',
+			),
 		),
 		check(
 			"invoices_period_range_check",
