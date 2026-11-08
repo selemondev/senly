@@ -83,6 +83,7 @@ import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency"
 import {
 	enqueueInvoiceAutoCharge,
 	enqueueRefundInitiation,
+	scheduleSubscriptionRenewal,
 } from "@/core/queue/queues/jobs";
 import type {
 	EventResponse,
@@ -1526,7 +1527,7 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 						},
 						"409": {
 							description:
-								"A billing interval switch was sent while a cancellation is scheduled, an invoice of the current period is unpaid, or the subscription bills usage with a finalization grace, another live subscription of the customer bills the meter of one of the new items' prices, one of the new items' prices bills an inactive meter, a new tiered or volume price has no tier with up_to null, the subscription is canceled, an item's quantity is below its assigned seats, a new metered item is added after the current period ended and before its renewal, or a price appears on two items",
+								"A billing interval switch was sent while a cancellation is scheduled, an invoice of the current period is unpaid, or the usage of the period before an earlier switch is not billed yet, another live subscription of the customer bills the meter of one of the new items' prices, one of the new items' prices bills an inactive meter, a new tiered or volume price has no tier with up_to null, the subscription is canceled, an item's quantity is below its assigned seats, a new metered item is added after the current period ended and before its renewal, or a price appears on two items",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
@@ -1536,13 +1537,13 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 										"PRICE_TIERS_INCOMPLETE",
 										"SEAT_QUANTITY_BELOW_ASSIGNED",
 										"SUBSCRIPTION_ALREADY_CANCELED",
-										"INTERVAL_SWITCH_USAGE_OPEN",
 										"SUBSCRIPTION_CANCELLATION_SCHEDULED",
 										"SUBSCRIPTION_PERIOD_NOT_PAID",
 										"SUBSCRIPTION_ITEM_DUPLICATE_PRICE",
 										"SUBSCRIPTION_NOT_ACTIVE",
 										"SUBSCRIPTION_NOT_TRIALING",
 										"SUBSCRIPTION_PERIOD_PENDING_RENEWAL",
+										"SUBSCRIPTION_USAGE_INVOICE_PENDING",
 									]),
 								},
 							},
@@ -2070,6 +2071,20 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 									itemSwap: null,
 								},
 							);
+							const usageDue =
+								await ctx.context.internalAdapter.findSubscriptionUsageInvoiceDue(
+									subscription.id,
+								);
+							if (usageDue) {
+								await scheduleSubscriptionRenewal(
+									periodQueues ?? requireSubscriptionQueues(ctx),
+									{
+										subscription_id: subscription.id,
+										period_end: usageDue.period_end.toISOString(),
+									},
+									usageDue.due_at,
+								);
+							}
 						}
 
 						if (items !== undefined) {

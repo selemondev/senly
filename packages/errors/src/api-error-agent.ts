@@ -966,9 +966,9 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		"Collect, void or mark uncollectible the current period's unpaid invoice, then switch the billing interval.",
 		"Do not retry as is; settle the period's unpaid invoice first, then send the switch again.",
 	),
-	INTERVAL_SWITCH_USAGE_OPEN: refusal(
-		"Switch the billing interval of a subscription that bills usage at its renewal.",
-		"Do not retry as is; send the switch after the subscription renews.",
+	SUBSCRIPTION_USAGE_INVOICE_PENDING: refusal(
+		"Wait until the usage of the period before the last billing interval switch is invoiced, then switch again.",
+		"Do not retry now; send the switch again after the time in the message.",
 	),
 	SUBSCRIPTION_CANCELLATION_SCHEDULED: refusal(
 		"Remove the scheduled cancellation with cancel_at_period_end: false, then switch the billing interval.",
