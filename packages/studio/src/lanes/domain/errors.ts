@@ -27,6 +27,11 @@ export const DOMAIN_ERROR_STATUS: Record<DomainErrorCode, number> = {
 	unknown_discount: 404,
 	unknown_invoice: 404,
 	unknown_invoice_line: 404,
+	unknown_credit_note: 404,
+	credit_note_not_voidable: 409,
+	credit_note_amount_exceeded: 409,
+	credit_note_refund_unavailable: 409,
+	credit_note_refund_not_whole: 400,
 	unknown_subscription: 404,
 	unknown_checkout_session: 404,
 	unknown_meter: 404,
@@ -302,6 +307,25 @@ export const RECEIPT_ERROR_CODES: Readonly<Record<string, DomainErrorCode>> = {
 
 export const toReceiptDomainError = (cause: unknown): StudioDomainError =>
 	recodeBySdkCode(cause, RECEIPT_ERROR_CODES);
+
+export const CREDIT_NOTE_ERROR_CODES: Readonly<
+	Record<string, DomainErrorCode>
+> = {
+	INVOICE_NOT_FOUND: "unknown_invoice",
+	CREDIT_NOTE_NOT_FOUND: "unknown_credit_note",
+	CREDIT_NOTE_INVOICE_NOT_CREDITABLE: "invoice_status_changed",
+	CREDIT_NOTE_OUTCOME_NOT_ALLOWED: "invoice_status_changed",
+	CREDIT_NOTE_AMOUNT_EXCEEDS_INVOICE: "credit_note_amount_exceeded",
+	CREDIT_NOTE_LINE_NOT_FOUND: "unknown_invoice_line",
+	CREDIT_NOTE_REFUND_UNAVAILABLE: "credit_note_refund_unavailable",
+	CREDIT_NOTE_NOT_VOIDABLE: "credit_note_not_voidable",
+	REFUND_AMOUNT_NOT_WHOLE_SHILLINGS: "credit_note_refund_not_whole",
+	INVOICE_PAYMENT_IN_PROGRESS: "payment_in_progress",
+	PAYMENT_IN_PROGRESS: "payment_in_progress",
+};
+
+export const toCreditNoteDomainError = (cause: unknown): StudioDomainError =>
+	recodeBySdkCode(cause, CREDIT_NOTE_ERROR_CODES);
 
 export const CHECKOUT_SESSION_ERROR_CODES: Readonly<
 	Record<string, DomainErrorCode>

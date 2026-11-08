@@ -11,6 +11,7 @@ import { initialBenefitGrantsSearch } from "../benefit-grants/search";
 import { initialBenefitsSearch } from "../benefits/search";
 import { initialCallbacksSearch } from "../callbacks/search";
 import { initialCheckoutSessionsSearch } from "../checkout-sessions/search";
+import { initialCreditNotesSearch } from "../credit-notes/search";
 import { initialDiscountsSearch } from "../discounts/search";
 import { initialEventsSearch } from "../events/search";
 import { initialInvoicesSearch } from "../invoices/search";
@@ -192,6 +193,16 @@ const backToList = (code: DomainErrorCode | null): ReactNode => {
 			return (
 				<Link to="/test-clocks" className={LINK_CLASS}>
 					Back to test clocks
+				</Link>
+			);
+		case "unknown_credit_note":
+			return (
+				<Link
+					to="/credit-notes"
+					search={initialCreditNotesSearch}
+					className={LINK_CLASS}
+				>
+					Back to credit notes
 				</Link>
 			);
 		default:

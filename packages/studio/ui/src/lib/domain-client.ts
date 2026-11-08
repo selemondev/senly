@@ -9,6 +9,8 @@ import {
 	checkoutSessionDetailSchema,
 	checkoutSessionListSchema,
 	checkoutSessionSummarySchema,
+	creditNoteDetailSchema,
+	creditNoteListSchema,
 	customerBalanceTransactionListSchema,
 	customerBalanceTransactionSchema,
 	customerDeletedSchema,
@@ -29,6 +31,7 @@ import {
 	encodeBenefitGrantListQuery,
 	encodeBenefitListQuery,
 	encodeCheckoutSessionListQuery,
+	encodeCreditNoteListQuery,
 	encodeCustomerBalanceTransactionListQuery,
 	encodeCustomerListQuery,
 	encodeDeliveryListQuery,
@@ -112,6 +115,10 @@ import type {
 	BenefitProductAttachInput,
 	BenefitUpdateInput,
 	CheckoutSessionCreateInput,
+	CreditNoteCreateInput,
+	CreditNoteDetail,
+	CreditNoteList,
+	CreditNoteListQueryInput,
 	CustomerBalanceTransaction,
 	CustomerBalanceTransactionCreateInput,
 	CustomerBalanceTransactionList,
@@ -509,6 +516,16 @@ export type DomainClient = {
 		lineId: string,
 		signal?: AbortSignal,
 	): Promise<InvoiceLineDeleted>;
+	listCreditNotes(
+		query: CreditNoteListQueryInput,
+		signal?: AbortSignal,
+	): Promise<CreditNoteList>;
+	getCreditNote(id: string, signal?: AbortSignal): Promise<CreditNoteDetail>;
+	createCreditNote(
+		input: CreditNoteCreateInput,
+		signal?: AbortSignal,
+	): Promise<CreditNoteDetail>;
+	voidCreditNote(id: string, signal?: AbortSignal): Promise<CreditNoteDetail>;
 	listSubscriptions(
 		query: SubscriptionListQueryInput,
 		signal?: AbortSignal,
@@ -706,6 +723,8 @@ export const createDomainClient = (
 		`${DOMAIN_LANE_BASE}/invoices/${encodeURIComponent(id)}`;
 	const linePath = (invoiceId: string, lineId: string): string =>
 		`${invoicePath(invoiceId)}/lines/${encodeURIComponent(lineId)}`;
+	const creditNotePath = (id: string): string =>
+		`${DOMAIN_LANE_BASE}/credit-notes/${encodeURIComponent(id)}`;
 	const subscriptionPath = (id: string): string =>
 		`${DOMAIN_LANE_BASE}/subscriptions/${encodeURIComponent(id)}`;
 	const checkoutSessionPath = (id: string): string =>
@@ -1207,6 +1226,27 @@ export const createDomainClient = (
 		deleteInvoiceLine: (invoiceId, lineId, signal) =>
 			request(linePath(invoiceId, lineId), invoiceLineDeletedSchema, signal, {
 				method: "DELETE",
+			}),
+		listCreditNotes: (query, signal) => {
+			const encoded = encodeCreditNoteListQuery(query);
+			return request(
+				`${DOMAIN_LANE_BASE}/credit-notes${encoded === "" ? "" : `?${encoded}`}`,
+				creditNoteListSchema,
+				signal,
+			);
+		},
+		getCreditNote: (id, signal) =>
+			request(creditNotePath(id), creditNoteDetailSchema, signal),
+		createCreditNote: (input, signal) =>
+			request(
+				`${DOMAIN_LANE_BASE}/credit-notes`,
+				creditNoteDetailSchema,
+				signal,
+				{ method: "POST", body: input },
+			),
+		voidCreditNote: (id, signal) =>
+			request(`${creditNotePath(id)}/void`, creditNoteDetailSchema, signal, {
+				method: "POST",
 			}),
 		listSubscriptions: (query, signal) => {
 			const encoded = encodeSubscriptionListQuery(query);

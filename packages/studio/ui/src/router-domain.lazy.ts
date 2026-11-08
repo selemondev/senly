@@ -6,6 +6,8 @@ export { CallbackDetailPage } from "./routes/callbacks/detail";
 export { CallbacksListPage } from "./routes/callbacks/list";
 export { CheckoutSessionDetailPage } from "./routes/checkout-sessions/detail";
 export { CheckoutSessionsListPage } from "./routes/checkout-sessions/list";
+export { CreditNoteDetailPage } from "./routes/credit-notes/detail";
+export { CreditNotesListPage } from "./routes/credit-notes/list";
 export { CustomerDetailPage } from "./routes/customers/detail";
 export { CustomersListPage } from "./routes/customers/list";
 export { DiscountDetailPage } from "./routes/discounts/detail";
