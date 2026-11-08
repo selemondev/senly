@@ -49,6 +49,11 @@ import { nowUnix, realClock, runWithClock } from "@/core/context/clock";
 import { stripPrefix } from "@/core/db/utils";
 import { resolveDiscountApplicability } from "@/core/discounts/applicability";
 import { assertDiscountAttachable } from "@/core/discounts/attachable";
+import type { FinalizedInvoice } from "@/core/invoices/finalize-invoice";
+import {
+	finalizeSubscriptionDraftsInTransaction,
+	runFinalizedInvoiceEffects,
+} from "@/core/invoices/finalize-invoice";
 import { enqueueInvoiceFinalizedEmail } from "@/core/invoices/finalized-email";
 import type { VoidedInvoice } from "@/core/invoices/void-invoice";
 import {
@@ -189,6 +194,25 @@ const getSubscriptionAuditContext = (
 			: {}),
 	};
 };
+
+export const finalizeSubscriptionDrafts = (
+	ctx: SubscriptionRouteContext,
+	subscriptionId: string,
+	prorationPurpose: string | null,
+) =>
+	finalizeSubscriptionDraftsInTransaction(
+		ctx.context.internalAdapter,
+		subscriptionId,
+		prorationPurpose,
+		{
+			apiVersion: ctx.context.version,
+			requestId: ctx.context.requestId,
+			audit: {
+				actor_type: AuditActor.API,
+				...getSubscriptionAuditContext(ctx, ctx.context.version),
+			},
+		},
+	);
 
 const emitSubscriptionStateChanged = (
 	ctx: SubscriptionRouteContext,
@@ -633,7 +657,7 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 											enum: ["CHARGE_AUTOMATICALLY", "SEND_INVOICE"],
 											default: "CHARGE_AUTOMATICALLY",
 											description:
-												"How to collect payment. SEND_INVOICE requires days_until_due.",
+												"How to collect payment. SEND_INVOICE requires days_until_due and finalizes and emails the first invoice when the subscription starts.",
 										},
 										days_until_due: {
 											type: "integer",
@@ -944,6 +968,7 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 							);
 						}
 
+						let finalizedInvoices: FinalizedInvoice[] = [];
 						const { result, event } = await atomicStateChange(
 							ctx.context.adapter,
 							ctx.context.internalAdapter,
@@ -988,6 +1013,11 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 										changes: { after: subscription },
 										...getSubscriptionAuditContext(ctx, event.api_version),
 									});
+									finalizedInvoices = await finalizeSubscriptionDrafts(
+										ctx,
+										subscription.id,
+										null,
+									);
 									await claimed.complete(subscription, 201);
 								},
 							},
@@ -1029,6 +1059,7 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 								});
 							},
 						});
+						await runFinalizedInvoiceEffects(ctx.context, finalizedInvoices);
 
 						if (result.status === "ACTIVE" || result.status === "TRIALING") {
 							await grantBenefitsForPurchase(ctx.context, {
@@ -1210,7 +1241,7 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 											type: "string",
 											enum: ["CREATE_PRORATIONS", "NONE", "ALWAYS_INVOICE"],
 											description:
-												"How to handle prorations when items change mid-cycle. CREATE_PRORATIONS defers the adjustment to the next renewal invoice. ALWAYS_INVOICE creates an immediate proration invoice when an additional charge is due.",
+												"How to handle prorations when items change mid-cycle. CREATE_PRORATIONS defers the adjustment to the next renewal invoice. ALWAYS_INVOICE creates and finalizes a proration invoice at once when an additional charge is due.",
 										},
 										metadata: {
 											type: "object",
@@ -1594,6 +1625,7 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 							previousAttributes.metadata = existing.metadata;
 						}
 
+						let finalizedInvoices: FinalizedInvoice[] = [];
 						const { result: subscription, event } = await atomicStateChange(
 							ctx.context.adapter,
 							ctx.context.internalAdapter,
@@ -1643,6 +1675,13 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 										},
 										...getSubscriptionAuditContext(ctx, event.api_version),
 									});
+									if (proration_behavior === "ALWAYS_INVOICE") {
+										finalizedInvoices = await finalizeSubscriptionDrafts(
+											ctx,
+											subscription.id,
+											SUBSCRIPTION_PRORATION_UPDATE_PURPOSE,
+										);
+									}
 								},
 							},
 						);
@@ -1698,6 +1737,7 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 								});
 							},
 						});
+						await runFinalizedInvoiceEffects(ctx.context, finalizedInvoices);
 
 						if (items !== undefined) {
 							try {
@@ -2441,7 +2481,7 @@ export const resumeSubscription = (rateLimiter: RateLimiters) =>
 											type: "string",
 											enum: ["CREATE_PRORATIONS", "NONE", "ALWAYS_INVOICE"],
 											description:
-												"How to handle the resumed portion of the current billing period. CREATE_PRORATIONS defers the adjustment to the next renewal invoice. ALWAYS_INVOICE creates an immediate proration invoice.",
+												"How to handle the resumed portion of the current billing period. CREATE_PRORATIONS defers the adjustment to the next renewal invoice. ALWAYS_INVOICE creates and finalizes a proration invoice at once.",
 										},
 									},
 								},
@@ -2528,6 +2568,7 @@ export const resumeSubscription = (rateLimiter: RateLimiters) =>
 							type: "RESUME",
 						});
 
+						let finalizedInvoices: FinalizedInvoice[] = [];
 						const { result: resumed, event } = await atomicStateChange(
 							ctx.context.adapter,
 							ctx.context.internalAdapter,
@@ -2597,6 +2638,13 @@ export const resumeSubscription = (rateLimiter: RateLimiters) =>
 										},
 										...getSubscriptionAuditContext(ctx, event.api_version),
 									});
+									if (proration_behavior === "ALWAYS_INVOICE") {
+										finalizedInvoices = await finalizeSubscriptionDrafts(
+											ctx,
+											id,
+											SUBSCRIPTION_PRORATION_RESUME_PURPOSE,
+										);
+									}
 								},
 							},
 						);
@@ -2642,6 +2690,7 @@ export const resumeSubscription = (rateLimiter: RateLimiters) =>
 								});
 							},
 						});
+						await runFinalizedInvoiceEffects(ctx.context, finalizedInvoices);
 
 						await runPostCommitEffects(ctx, {
 							scope: "subscription.resume.billing",
