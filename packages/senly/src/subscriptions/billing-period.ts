@@ -1,40 +1,29 @@
-const MS_PER_DAY = 24 * 60 * 60 * 1000;
+import {
+	addZonedDays,
+	addZonedMonths,
+	zonedParts,
+} from "@/core/subscriptions/zoned-time";
 
 export const INCOMPLETE_SUBSCRIPTION_EXPIRY_MS = 23 * 60 * 60 * 1000;
 
-const addMonthsClamped = (anchor: Date, months: number): Date => {
-	const totalMonths = anchor.getUTCMonth() + months;
-	const year = anchor.getUTCFullYear() + Math.floor(totalMonths / 12);
-	const month = ((totalMonths % 12) + 12) % 12;
-	const lastDay = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
-	return new Date(
-		Date.UTC(
-			year,
-			month,
-			Math.min(anchor.getUTCDate(), lastDay),
-			anchor.getUTCHours(),
-			anchor.getUTCMinutes(),
-			anchor.getUTCSeconds(),
-			anchor.getUTCMilliseconds(),
-		),
-	);
-};
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
 export const addBillingPeriods = (
 	anchor: Date,
 	interval: string | null,
 	count: number,
+	zone: string,
 	periods = 1,
 ): Date => {
 	switch (interval) {
 		case "DAY":
-			return new Date(anchor.getTime() + periods * count * MS_PER_DAY);
+			return addZonedDays(anchor, periods * count, zone);
 		case "WEEK":
-			return new Date(anchor.getTime() + periods * count * 7 * MS_PER_DAY);
+			return addZonedDays(anchor, periods * count * 7, zone);
 		case "YEAR":
-			return addMonthsClamped(anchor, periods * count * 12);
+			return addZonedMonths(anchor, periods * count * 12, zone);
 		default:
-			return addMonthsClamped(anchor, periods * count);
+			return addZonedMonths(anchor, periods * count, zone);
 	}
 };
 
@@ -43,27 +32,37 @@ export const nextBillingPeriodEnd = (
 	periodEnd: Date,
 	interval: string | null,
 	count: number,
+	zone: string,
 ): Date => {
-	const stepMs =
-		interval === "DAY"
-			? count * MS_PER_DAY
-			: interval === "WEEK"
-				? count * 7 * MS_PER_DAY
-				: null;
-	const elapsedMonths =
-		(periodEnd.getUTCFullYear() - anchor.getUTCFullYear()) * 12 +
-		periodEnd.getUTCMonth() -
-		anchor.getUTCMonth();
-	let periods = Math.max(
-		1,
-		stepMs !== null
-			? Math.floor((periodEnd.getTime() - anchor.getTime()) / stepMs)
-			: Math.floor(elapsedMonths / (count * (interval === "YEAR" ? 12 : 1))),
-	);
-	let end = addBillingPeriods(anchor, interval, count, periods);
+	const periodsPerStep = interval === "YEAR" ? count * 12 : count;
+	let periods: number;
+	if (interval === "DAY" || interval === "WEEK") {
+		const stepMs =
+			interval === "DAY" ? count * MS_PER_DAY : count * 7 * MS_PER_DAY;
+		periods = Math.max(
+			1,
+			Math.floor((periodEnd.getTime() - anchor.getTime()) / stepMs),
+		);
+	} else {
+		const anchorParts = zonedParts(anchor, zone);
+		const endParts = zonedParts(periodEnd, zone);
+		const elapsedMonths =
+			(endParts.year - anchorParts.year) * 12 +
+			(endParts.month - anchorParts.month);
+		periods = Math.max(1, Math.floor(elapsedMonths / periodsPerStep));
+	}
+	let end = addBillingPeriods(anchor, interval, count, zone, periods);
+	while (
+		periods > 1 &&
+		addBillingPeriods(anchor, interval, count, zone, periods - 1).getTime() >
+			periodEnd.getTime()
+	) {
+		periods -= 1;
+		end = addBillingPeriods(anchor, interval, count, zone, periods);
+	}
 	while (end.getTime() <= periodEnd.getTime()) {
 		periods += 1;
-		end = addBillingPeriods(anchor, interval, count, periods);
+		end = addBillingPeriods(anchor, interval, count, zone, periods);
 	}
 	return end;
 };
