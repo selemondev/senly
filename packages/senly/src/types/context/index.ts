@@ -1694,6 +1694,17 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 			raw_payload?: Record<string, unknown>;
 		},
 	): Promise<PaymentReceiptRecord>;
+	lockPaymentReceiptByProviderTransactionId(
+		provider: Providers,
+		provider_transaction_id: string,
+	): Promise<PaymentReceiptRecord | null>;
+	updatePaymentReceiptUnderLock(
+		receipt_id: string,
+		change: (current: PaymentReceiptRecord) => {
+			amount?: number;
+			raw_payload: Record<string, unknown>;
+		} | null,
+	): Promise<PaymentReceiptRecord | null>;
 	findUnclaimedPaymentReceipts(query: {
 		provider: Providers;
 		payment_reference: string;

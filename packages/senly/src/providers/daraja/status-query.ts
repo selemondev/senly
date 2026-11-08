@@ -172,15 +172,19 @@ export const c2bConfirmationDiffersFromReceipt = (
 };
 
 export const markC2BReceiptConflicting = (
-	internalAdapter: Pick<InternalAdapter, "updatePaymentReceipt">,
-	receipt: Pick<PaymentReceiptRecord, "id" | "raw_payload">,
+	internalAdapter: Pick<InternalAdapter, "updatePaymentReceiptUnderLock">,
+	receiptId: string,
 ) =>
-	internalAdapter.updatePaymentReceipt(receipt.id, {
-		raw_payload: {
-			...receipt.raw_payload,
-			verification: unverifiedC2BMarker(CONFLICTING_CONFIRMATIONS),
-		},
-	});
+	internalAdapter.updatePaymentReceiptUnderLock(receiptId, (current) =>
+		isConflictingC2BReceipt(current)
+			? null
+			: {
+					raw_payload: {
+						...current.raw_payload,
+						verification: unverifiedC2BMarker(CONFLICTING_CONFIRMATIONS),
+					},
+				},
+	);
 
 export const isC2BConflictRecorded = async (
 	redis: Pick<RedisClient, "get">,
