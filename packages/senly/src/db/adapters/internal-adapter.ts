@@ -7371,6 +7371,7 @@ export const createInternalAdapter = (
 			data?: SubscriptionCancelRequest & {
 				cancel_at?: number;
 				keep_unplaced_credit?: boolean;
+				end_at_period_end?: boolean;
 			},
 		) => {
 			const current = await findOne("subscriptions", [
@@ -7470,6 +7471,12 @@ export const createInternalAdapter = (
 				);
 				if (!result) return null;
 			} else {
+				const canceledAt = now();
+				const endedAt =
+					data?.end_at_period_end &&
+					current.current_period_end.getTime() < canceledAt.getTime()
+						? current.current_period_end
+						: canceledAt;
 				result = await update(
 					"subscriptions",
 					[
@@ -7488,9 +7495,11 @@ export const createInternalAdapter = (
 						},
 					],
 					{
-						canceled_at: now(),
+						canceled_at: data?.end_at_period_end
+							? (current.canceled_at ?? endedAt)
+							: canceledAt,
 						status: SubscriptionStatus.CANCELED,
-						ended_at: now(),
+						ended_at: endedAt,
 					},
 				);
 				if (!result) return null;
