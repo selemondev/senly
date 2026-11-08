@@ -1839,7 +1839,7 @@ export const cancelSubscription = (rateLimiter: RateLimiters) =>
 										updated_at: 1757500000,
 										proration_credit: {
 											invoice_id: "in_01923f3a-7c2e-7000-8000-000000000040",
-											invoice_number: "INV-0F081716",
+											invoice_number: "INV-000124",
 											amount: 120000,
 											currency: "KES",
 										},

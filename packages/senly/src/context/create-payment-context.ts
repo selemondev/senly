@@ -225,6 +225,7 @@ export const createPaymentContext = async <Options extends SenlyOptions>(
 	const rawInternalAdapter = createInternalAdapter(
 		adapter as unknown as DBAdapter<SenlyOptions>,
 		{
+			invoiceNumberPrefix: options.invoices?.numberPrefix,
 			allowSharedMeterSubscriptions:
 				options.metering?.allowSharedMeterSubscriptions === true,
 			defaultBillingTimeZone: options.billingTimeZone,

@@ -26,6 +26,7 @@ import { discountSchema } from "./discounts";
 import { eventSchema } from "./events";
 import { idempotencyRecordSchema } from "./idempotency-records";
 import { invoiceLineItemSchema } from "./invoice-line-items";
+import { invoiceNumberSequenceSchema } from "./invoice-number-sequences";
 import { invoiceSchema } from "./invoices";
 import { ledgerEntrySchema } from "./ledger-entries";
 import { licenseKeyActivationSchema } from "./license-key-activations";
@@ -81,6 +82,7 @@ export { discountSchema } from "./discounts";
 export { eventSchema } from "./events";
 export { idempotencyRecordSchema } from "./idempotency-records";
 export { invoiceLineItemSchema } from "./invoice-line-items";
+export { invoiceNumberSequenceSchema } from "./invoice-number-sequences";
 export { invoiceSchema } from "./invoices";
 export { ledgerEntrySchema } from "./ledger-entries";
 export { licenseKeyActivationSchema } from "./license-key-activations";
@@ -163,4 +165,5 @@ export const tables_2026_08_27 = {
 	benefitFileSchema: benefitFileSchema,
 	testClockSchema: testClockSchema,
 	providerCallbackSchema: providerCallbackSchema,
+	invoiceNumberSequenceSchema: invoiceNumberSequenceSchema,
 } as const;

@@ -493,7 +493,7 @@ type SdkPaymentIntent = {
 
 export type SdkInvoice = {
 	id: string;
-	number: string;
+	number: string | null;
 	status: string;
 	customer_id: string;
 	subscription_id: string | null;
@@ -628,7 +628,7 @@ export type ProviderCallbackRow = {
 	updated_at: Date;
 };
 
-type InvoiceNumberRow = { id: string; number: string };
+type InvoiceNumberRow = { id: string; number: string | null };
 
 export type InvoiceDunningRow = {
 	id: string;
