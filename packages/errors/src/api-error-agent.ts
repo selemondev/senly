@@ -271,6 +271,10 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 				"Wait until GET /subscriptions/:id shows a current_period_end in the future, then send the same request again.",
 		},
 	},
+	SUBSCRIPTION_ITEM_DUPLICATE_PRICE: refusal(
+		"Raise the quantity of the existing item on the price named in context.price_id instead of adding a second item on it.",
+		"Do not retry; raise the quantity of the subscription's existing item on the price named in context.price_id.",
+	),
 	USAGE_RECORD_ON_METERED_PRICE: refusal(
 		"Send this usage as a meter event with POST /meter_events for the price's meter.",
 		"Do not retry as a usage record; send this usage with POST /meter_events for the meter named in context.meter_id.",
