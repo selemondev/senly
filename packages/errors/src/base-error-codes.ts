@@ -103,6 +103,11 @@ export const SENLY_BASE_ERROR_CODES = defineErrorCodes({
 		"Payment intent already requires action",
 	INVALID_STATUS_TRANSITION:
 		"Invalid status transition for this payment intent",
+	PAYMENT_RECEIPT_NOT_FOUND: "Payment receipt not found",
+	PAYMENT_RECEIPT_ALREADY_APPLIED:
+		"Payment receipt is already applied to an invoice or a customer balance",
+	PAYMENT_RECEIPT_UNVERIFIED:
+		"Payment receipt is not yet confirmed with Safaricom",
 	PAYMENT_METHOD_NOT_FOUND: "Payment method not found",
 	STK_PUSH_FAILED: "STK push initiation failed",
 	PAYMENT_FAILED: "Payment processing failed",

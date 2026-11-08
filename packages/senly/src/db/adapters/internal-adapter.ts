@@ -130,6 +130,7 @@ import type {
 	PaymentMethodCreateRequest,
 	PaymentMethodListResponse,
 	PaymentMethodResponse,
+	PaymentReceiptResponse,
 	PriceDeleteResponse,
 	PriceListResponse,
 	PriceResponse,
@@ -359,6 +360,13 @@ type EventDataMap = {
 	};
 	[EventsEnum.PAYMENT_METHOD_DETACHED]: {
 		payment_method: PaymentMethodResponse;
+	};
+
+	[EventsEnum.PAYMENT_RECEIPT_UNMATCHED]: {
+		payment_receipt: PaymentReceiptResponse;
+	};
+	[EventsEnum.PAYMENT_RECEIPT_CREDITED]: {
+		payment_receipt: PaymentReceiptResponse;
 	};
 
 	[EventsEnum.PAYMENT_INTENT_CREATED]: {
@@ -10888,16 +10896,23 @@ export const createInternalAdapter = (
 			idempotency_key?: string;
 			metadata?: Metadata;
 			from_balance?: boolean;
+			external_reversal?: { provider_reference: string; reversed_at: Date };
 		}) => {
-			const { currency, provider, reason, ...rest } = refund;
+			const { currency, provider, reason, external_reversal, ...rest } = refund;
 			const timestamps = createTimestampPair();
 
 			const result = await create("refunds", {
 				...rest,
 				test_clock_id: await customerTestClockId(refund.customer_id),
 				currency,
-				reason: reason ?? "OTHER",
-				status: RefundStatus.PENDING,
+				reason: external_reversal ? "EXTERNAL_REVERSAL" : (reason ?? "OTHER"),
+				...(external_reversal
+					? {
+							status: RefundStatus.SUCCEEDED,
+							provider_reference: external_reversal.provider_reference,
+							succeeded_at: external_reversal.reversed_at,
+						}
+					: { status: RefundStatus.PENDING }),
 				payment_provider: provider,
 				metadata: refund.metadata ?? {},
 				...timestamps,
