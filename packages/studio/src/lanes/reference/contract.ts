@@ -14,3 +14,7 @@ export type ApiVersionList = {
 };
 
 export type ReferenceSchema = OpenApiDocument;
+
+export type ReferencePlayground = {
+	authorization: string | null;
+};

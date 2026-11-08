@@ -17,9 +17,11 @@ import { VersionSelect } from "./components/version-select.tsx";
 import {
 	type ApiVersionList,
 	fetchDocument,
+	fetchPlaygroundAuthorization,
 	fetchVersions,
 	type OpenApiDocument,
 } from "./lib/connector.ts";
+import { setPlaygroundAuthorization } from "./lib/event-stream.ts";
 import { buildReferenceModel } from "./lib/operations.ts";
 import {
 	capturePairingFromBrowser,
@@ -77,6 +79,13 @@ const Reference = (props: { pairing: Pairing; onForgetToken: () => void }) => {
 		`versions:${props.pairing.port}:${props.pairing.token}`,
 		() => fetchVersions(props.pairing),
 	);
+	const playground = useAsync(
+		`playground:${props.pairing.port}:${props.pairing.token}`,
+		() => fetchPlaygroundAuthorization(props.pairing),
+	);
+	useEffect(() => {
+		setPlaygroundAuthorization(playground.value);
+	}, [playground.value]);
 
 	if (versions.error !== null) {
 		return (

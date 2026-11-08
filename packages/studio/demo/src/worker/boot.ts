@@ -73,6 +73,7 @@ export const bootDemo = async (
 	const started = performance.now();
 	const modules = Promise.all([
 		import("@senly/core"),
+		import("@senly/core/security"),
 		import("@senly/studio/runtime"),
 	]);
 
@@ -101,11 +102,14 @@ export const bootDemo = async (
 	const databaseReady = performance.now();
 	onProgress(DOWNLOAD_SHARE + DATABASE_SHARE);
 
-	const [{ createSenly }, { createStudioHandler }] = await modules;
+	const [{ createSenly }, { tunnelEventsToken }, { createStudioHandler }] =
+		await modules;
+	const secret = "senly-studio-docs-demo-secret-not-used-for-anything";
+	const devAuthorization = `Bearer ${tunnelEventsToken(secret)}`;
 	const instance = createSenly({
 		appName: DEMO_APP_NAME,
 		baseURL: DEMO_API_ORIGIN,
-		secret: "senly-studio-docs-demo-secret-not-used-for-anything",
+		secret,
 		database: createPglitePool(db) as never,
 		redis: createMemoryRedis(),
 		queueConnection: { host: "127.0.0.1", port: 6379, lazyConnect: true },
@@ -121,7 +125,16 @@ export const bootDemo = async (
 	onProgress(1);
 
 	return {
-		services: { studio: handler, api: (request) => instance.handler(request) },
+		services: {
+			studio: handler,
+			api: (request) => {
+				const headers = new Headers(request.headers);
+				if (!headers.has("authorization")) {
+					headers.set("authorization", devAuthorization);
+				}
+				return instance.handler(new Request(request, { headers }));
+			},
+		},
 		timings: {
 			downloadMs: Math.round(downloaded - started),
 			databaseMs: Math.round(databaseReady - downloaded),

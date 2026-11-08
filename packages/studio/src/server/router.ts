@@ -246,7 +246,8 @@ export const handleStudioRequest = async (
 
 	if (
 		url.pathname === `${REFERENCE_LANE_BASE}/versions` ||
-		url.pathname === `${REFERENCE_LANE_BASE}/schema`
+		url.pathname === `${REFERENCE_LANE_BASE}/schema` ||
+		url.pathname === `${REFERENCE_LANE_BASE}/playground`
 	) {
 		return serveReference(request, response, url, ctx, corsOrigin);
 	}
@@ -884,6 +885,8 @@ const readReference = async (
 ): Promise<unknown> => {
 	if (url.pathname === `${REFERENCE_LANE_BASE}/versions`)
 		return lane.versions();
+	if (url.pathname === `${REFERENCE_LANE_BASE}/playground`)
+		return lane.playground();
 
 	const requested = url.searchParams.get(REFERENCE_VERSION_PARAM);
 	return lane.schema(requested ?? undefined);
