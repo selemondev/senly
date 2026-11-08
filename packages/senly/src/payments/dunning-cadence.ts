@@ -28,15 +28,32 @@ export type DunningAction =
 	  }
 	| { kind: "wait"; nextAttemptAt: number };
 
-const scheduledAtFor = (
-	dueDate: number,
-	graceAt: number,
-	index: number,
-	offsetsDays: readonly number[],
-): number =>
-	index < offsetsDays.length
-		? dueDate + offsetsDays[index]! * SECONDS_PER_DAY
-		: graceAt;
+type ReminderSchedule = {
+	dueDate: number;
+	offsetsDays?: readonly number[];
+	uncollectibleAfterDays?: number;
+	snapStage?: (at: number) => number;
+};
+
+const reminderTimes = (input: ReminderSchedule) => {
+	const offsetsDays =
+		input.offsetsDays ?? REMINDER_STAGES.map((stage) => stage.offsetDays);
+	const graceAt =
+		input.dueDate +
+		(input.uncollectibleAfterDays ?? UNCOLLECTIBLE_GRACE_DAYS) *
+			SECONDS_PER_DAY;
+	const stageAt = (index: number): number => {
+		const at = input.dueDate + offsetsDays[index]! * SECONDS_PER_DAY;
+		return input.snapStage ? input.snapStage(at) : at;
+	};
+	const scheduledAt = (index: number): number =>
+		index < offsetsDays.length ? stageAt(index) : graceAt;
+	return { offsetsDays, graceAt, stageAt, scheduledAt };
+};
+
+export const nextReminderCheckAt = (
+	input: ReminderSchedule & { attemptCount: number },
+): number => reminderTimes(input).scheduledAt(Math.max(0, input.attemptCount));
 
 const stageForOffset = (offsetDays: number): DunningStage => {
 	if (offsetDays < 0) {
@@ -46,27 +63,19 @@ const stageForOffset = (offsetDays: number): DunningStage => {
 };
 
 // After missed runs it sends only the latest due stage and skips the rest, never a burst.
-export const planDunningAction = (input: {
-	dueDate: number;
-	attemptCount: number;
-	now: number;
-	offsetsDays?: readonly number[];
-	uncollectibleAfterDays?: number;
-}): DunningAction => {
-	const { dueDate, attemptCount, now } = input;
-	const offsetsDays =
-		input.offsetsDays ?? REMINDER_STAGES.map((stage) => stage.offsetDays);
-	const uncollectibleAfterDays =
-		input.uncollectibleAfterDays ?? UNCOLLECTIBLE_GRACE_DAYS;
+export const planDunningAction = (
+	input: ReminderSchedule & { attemptCount: number; now: number },
+): DunningAction => {
+	const { attemptCount, now } = input;
+	const { offsetsDays, graceAt, stageAt, scheduledAt } = reminderTimes(input);
 
-	const graceAt = dueDate + uncollectibleAfterDays * SECONDS_PER_DAY;
 	if (now >= graceAt) {
 		return { kind: "uncollectible" };
 	}
 
 	let dueIndex = -1;
 	for (let i = 0; i < offsetsDays.length; i++) {
-		if (now >= dueDate + offsetsDays[i]! * SECONDS_PER_DAY) {
+		if (now >= stageAt(i)) {
 			dueIndex = i;
 		}
 	}
@@ -74,15 +83,7 @@ export const planDunningAction = (input: {
 	const safeAttemptCount = Math.max(0, attemptCount);
 
 	if (dueIndex < 0 || safeAttemptCount > dueIndex) {
-		return {
-			kind: "wait",
-			nextAttemptAt: scheduledAtFor(
-				dueDate,
-				graceAt,
-				safeAttemptCount,
-				offsetsDays,
-			),
-		};
+		return { kind: "wait", nextAttemptAt: scheduledAt(safeAttemptCount) };
 	}
 
 	const attemptCountAfter = dueIndex + 1;
@@ -90,11 +91,6 @@ export const planDunningAction = (input: {
 		kind: "remind",
 		stage: stageForOffset(offsetsDays[dueIndex]!),
 		attemptCount: attemptCountAfter,
-		nextAttemptAt: scheduledAtFor(
-			dueDate,
-			graceAt,
-			attemptCountAfter,
-			offsetsDays,
-		),
+		nextAttemptAt: scheduledAt(attemptCountAfter),
 	};
 };
