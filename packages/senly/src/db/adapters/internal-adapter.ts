@@ -3475,9 +3475,10 @@ export const createInternalAdapter = (
 		invoiceId: string,
 		requested: number,
 		periodEnd: Date,
+		keySuffix = "",
 	): Promise<number> => {
 		if (requested <= 0) return 0;
-		const idempotencyKey = `meter-credit:${invoiceId}:${meterId}`;
+		const idempotencyKey = `meter-credit:${invoiceId}:${meterId}${keySuffix}`;
 		const existing = await findOne("customer_meter_credit_consumptions", [
 			{ field: "idempotency_key", value: idempotencyKey },
 		]);
@@ -4323,7 +4324,7 @@ export const createInternalAdapter = (
 
 	const createSubscriptionPeriodInvoice = async (
 		subscriptionId: string,
-		usagePeriod?: { start: Date; end: Date } | null,
+		usagePeriod?: { start: Date; end: Date; creditCutoff?: Date } | null,
 		closing?: { endedAt: Date; keepUnplacedCredit: boolean },
 	) => {
 		return runWithTransaction(
@@ -4347,6 +4348,13 @@ export const createInternalAdapter = (
 							start: subscription.current_period_start,
 							end: subscription.current_period_end,
 						});
+				const creditCutoff =
+					!closing &&
+					usagePeriod?.creditCutoff &&
+					usagePeriod.creditCutoff > meterPeriod.start &&
+					usagePeriod.creditCutoff < meterPeriod.end
+						? usagePeriod.creditCutoff
+						: null;
 				const items = (
 					await findMany("subscription_items", [
 						{ field: "subscription_id", value: subscriptionId },
@@ -4371,6 +4379,7 @@ export const createInternalAdapter = (
 					period_end: Date;
 					meter_id?: string;
 					measured_usage?: number;
+					late_usage?: number;
 					price?: DbPrice;
 					tiers?: DbPriceTier[];
 				}> = [];
@@ -4477,6 +4486,18 @@ export const createInternalAdapter = (
 						usageEnd,
 						billedElsewhere,
 					);
+					const lateUsage =
+						creditCutoff &&
+						usageEnd > creditCutoff &&
+						(meter.aggregation === "SUM" || meter.aggregation === "COUNT")
+							? await measuredMeterUsage(
+									meter,
+									subscription.customer_id,
+									creditCutoff,
+									usageEnd,
+									billedElsewhere,
+								)
+							: 0;
 					const tiers =
 						price.model === "TIERED" || price.model === "VOLUME"
 							? await findMany("price_tiers", [
@@ -4494,6 +4515,7 @@ export const createInternalAdapter = (
 						period_end: usageEnd,
 						meter_id: meterId,
 						measured_usage: measuredUsage,
+						late_usage: lateUsage,
 						price,
 						tiers,
 					});
@@ -4584,32 +4606,45 @@ export const createInternalAdapter = (
 									line,
 									meterId: line.meter_id,
 									usage: line.measured_usage,
+									lateUsage: line.late_usage ?? 0,
 									price: line.price,
 								},
 							]
 						: [],
 				);
-				const requestedByMeter = new Map<string, number>();
-				for (const { meterId, usage } of meteredLines) {
-					requestedByMeter.set(
-						meterId,
-						(requestedByMeter.get(meterId) ?? 0) + usage,
-					);
+				const requestedByMeter = new Map<
+					string,
+					{ early: number; late: number }
+				>();
+				for (const { meterId, usage, lateUsage } of meteredLines) {
+					const requested = requestedByMeter.get(meterId) ?? {
+						early: 0,
+						late: 0,
+					};
+					requested.early += usage - lateUsage;
+					requested.late += lateUsage;
+					requestedByMeter.set(meterId, requested);
 				}
 				const unallocatedCredits = new Map<string, number>();
 				for (const [meterId, requested] of [...requestedByMeter].sort(
 					([a], [b]) => a.localeCompare(b),
 				)) {
-					unallocatedCredits.set(
+					const early = await consumeMeterCreditsForInvoice(
+						subscription.customer_id,
 						meterId,
-						await consumeMeterCreditsForInvoice(
-							subscription.customer_id,
-							meterId,
-							invoice.id,
-							requested,
-							meterPeriod.end,
-						),
+						invoice.id,
+						requested.early,
+						creditCutoff ?? meterPeriod.end,
 					);
+					const late = await consumeMeterCreditsForInvoice(
+						subscription.customer_id,
+						meterId,
+						invoice.id,
+						requested.late,
+						meterPeriod.end,
+						":after-period-end",
+					);
+					unallocatedCredits.set(meterId, early + late);
 				}
 				for (const { line, meterId, usage, price } of meteredLines) {
 					const credits = Math.min(usage, unallocatedCredits.get(meterId) ?? 0);
@@ -7796,7 +7831,11 @@ export const createInternalAdapter = (
 					period_restarted: true,
 					unbilled_usage_period: periodWasTrial
 						? null
-						: { start: current.current_period_start ?? now, end: now },
+						: {
+								start: current.current_period_start ?? now,
+								end: now,
+								creditCutoff: current.current_period_end,
+							},
 				};
 			}
 
@@ -8200,7 +8239,7 @@ export const createInternalAdapter = (
 
 		createRenewalInvoice: (
 			subscriptionId: string,
-			usagePeriod?: { start: Date; end: Date } | null,
+			usagePeriod?: { start: Date; end: Date; creditCutoff?: Date } | null,
 		) => createSubscriptionPeriodInvoice(subscriptionId, usagePeriod),
 
 		findSubscriptionsDueForRenewal: async (before) => {

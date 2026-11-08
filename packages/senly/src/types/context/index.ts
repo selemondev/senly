@@ -413,7 +413,11 @@ export interface SenlyGlobal {
 export interface SubscriptionResumeResult {
 	subscription: SubscriptionResponse;
 	period_restarted: boolean;
-	unbilled_usage_period: { start: Date; end: Date } | null;
+	unbilled_usage_period: {
+		start: Date;
+		end: Date;
+		creditCutoff?: Date;
+	} | null;
 }
 
 /** A checkout session line priced from its stored price and product tax, in minor units. */
@@ -820,8 +824,8 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 	): Promise<{ invoice: InvoiceResponse; unapplied: number } | null>;
 	createRenewalInvoice(
 		subscriptionId: string,
-		/** `null` bills no metered or reported usage; omitted bills the current period. */
-		usagePeriod?: { start: Date; end: Date } | null,
+		/** `null` bills no metered or reported usage; omitted bills the current period; SUM and COUNT units after `creditCutoff` spend only credits live at `end`. */
+		usagePeriod?: { start: Date; end: Date; creditCutoff?: Date } | null,
 	): Promise<InvoiceResponse | null>;
 	voidInvoice(invoice_id: string): Promise<InvoiceResponse | null>;
 	markUncollectible(invoice_id: string): Promise<InvoiceResponse | null>;
