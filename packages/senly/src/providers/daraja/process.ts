@@ -6,6 +6,7 @@ import {
 } from "@senly/shared";
 
 import { realClock } from "@/core/context/clock";
+import { isBalanceFundingIntent } from "@/core/customer-balance";
 import { stripPrefix } from "@/core/db/utils";
 import { isUniqueConstraintViolation } from "@/core/idempotency";
 import { isCallbackAmountAcceptable } from "@/core/payments/callback-amount";
@@ -880,6 +881,15 @@ export const settlesC2BConfirmation = (
 			quantizeToShillingMinorUnits(invoice.amount_due) ===
 				callback.transaction_amount));
 
+const fundsBalanceFromC2BConfirmation = (
+	invoice: Pick<InvoiceResponse, "status" | "amount_due">,
+	callback: Pick<ParsedC2BCallback, "transaction_amount">,
+) =>
+	(invoice.status === InvoiceStatus.OPEN ||
+		invoice.status === InvoiceStatus.UNCOLLECTIBLE) &&
+	quantizeToShillingMinorUnits(invoice.amount_due) !==
+		callback.transaction_amount;
+
 // STRUCTURAL: the C2B confirmation route's body is `z.unknown()`; the C2B decoder types it.
 export const processC2BConfirmation = async (
 	context: DarajaProcessingContext,
@@ -919,7 +929,17 @@ export const processC2BConfirmation = async (
 	if (existingReceipt) {
 		const receiptUnverified = Boolean(existingReceipt.raw_payload.verification);
 		const receiptConflicting = isConflictingC2BReceipt(existingReceipt);
-		if (!existingReceipt.matched_invoice_id && !receiptConflicting) {
+		const creditedIntent =
+			existingReceipt.payment_intent_id && !existingReceipt.matched_invoice_id
+				? await context.internalAdapter.findPaymentIntentById(
+						existingReceipt.payment_intent_id,
+					)
+				: null;
+		if (
+			!existingReceipt.matched_invoice_id &&
+			!receiptConflicting &&
+			!(creditedIntent && isBalanceFundingIntent(creditedIntent))
+		) {
 			const invoice = await context.internalAdapter.findInvoiceByNumber(
 				callback.bill_ref_number,
 			);
@@ -935,6 +955,24 @@ export const processC2BConfirmation = async (
 					receipt_unverified: receiptUnverified,
 					invoice_id: invoice.id,
 					payment_intent_id: invoice.payment_intent_id ?? undefined,
+				};
+			}
+
+			if (
+				invoice &&
+				!existingReceipt.payment_intent_id &&
+				fundsBalanceFromC2BConfirmation(invoice, callback)
+			) {
+				return {
+					received: true as const,
+					callback,
+					handled: false,
+					matched: true,
+					partial: true as const,
+					duplicate: true,
+					receipt_id: existingReceipt.id,
+					receipt_unverified: receiptUnverified,
+					invoice_id: invoice.id,
 				};
 			}
 		}
@@ -958,7 +996,7 @@ export const processC2BConfirmation = async (
 		callback.bill_ref_number,
 	);
 
-	if (!invoice || !settlesC2BConfirmation(invoice, callback)) {
+	if (!invoice) {
 		return {
 			received: true as const,
 			callback,
@@ -966,6 +1004,26 @@ export const processC2BConfirmation = async (
 			matched: false,
 			duplicate: false,
 		};
+	}
+
+	if (!settlesC2BConfirmation(invoice, callback)) {
+		return fundsBalanceFromC2BConfirmation(invoice, callback)
+			? {
+					received: true as const,
+					callback,
+					handled: false,
+					matched: true,
+					partial: true as const,
+					duplicate: false,
+					invoice_id: invoice.id,
+				}
+			: {
+					received: true as const,
+					callback,
+					handled: false,
+					matched: false,
+					duplicate: false,
+				};
 	}
 
 	return {
