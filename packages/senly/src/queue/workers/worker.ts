@@ -2623,7 +2623,7 @@ const reverseRefund = async (
 				z.object({ ResponseCode: z.string() }).safeParse(ack.raw).data
 					?.ResponseCode ?? null,
 			),
-			{ reversal_ack: ack.raw },
+			{ reversal_ack: ack.raw, [REVERSAL_REQUESTED_AT]: undefined },
 		);
 		return;
 	}
