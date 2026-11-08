@@ -22,8 +22,19 @@ export type DeliveryView = {
 	linked: string;
 };
 
+export type CreditView = {
+	key: string;
+	remaining: string;
+	expiresAt: string | null;
+};
+
 export type AccessView =
-	| { kind: "credits"; balance: string; meterSlug: string }
+	| {
+			kind: "credits";
+			balance: string;
+			meterSlug: string;
+			credits: CreditView[];
+	  }
 	| { kind: "keys"; keys: LicenseKeyView[] }
 	| { kind: "files"; count: string; size: string }
 	| { kind: "deliveries"; deliveries: DeliveryView[] }
@@ -46,6 +57,11 @@ export const accessView = (benefit: CustomerStateBenefit): AccessView => {
 				kind: "credits",
 				balance: creditsBalance(benefit.available),
 				meterSlug: benefit.meterSlug,
+				credits: benefit.credits.map((credit, index) => ({
+					key: `${credit.grantId}:${index}`,
+					remaining: creditsBalance(credit.remaining),
+					expiresAt: credit.expiresAt,
+				})),
 			};
 		case "LICENSE_KEYS":
 			return {
