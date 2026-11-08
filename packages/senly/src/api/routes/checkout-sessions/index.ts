@@ -15,6 +15,7 @@ import {
 	EventsEnum,
 	PaymentProviders,
 	Price,
+	SubscriptionStatus,
 } from "@senly/shared";
 
 import {
@@ -1387,6 +1388,20 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 											startedSubscriptionId,
 										);
 										if (!invoice) {
+											const started =
+												await internalAdapter.findSubscriptionById(
+													startedSubscriptionId,
+												);
+											if (
+												started?.status !== SubscriptionStatus.ACTIVE &&
+												started?.status !== SubscriptionStatus.TRIALING
+											) {
+												throw new ApiError(
+													"The subscription this checkout session started has ended unpaid; create a new checkout session.",
+													"CHECKOUT_SUBSCRIPTION_NOT_STARTABLE",
+													409,
+												);
+											}
 											return {
 												kind: "complete",
 												session:

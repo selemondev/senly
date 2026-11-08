@@ -60,7 +60,10 @@ import {
 	claimCheckoutDiscount,
 	recordCheckoutDiscountRedemption,
 } from "@/core/checkout/session-discount";
-import { grantCheckoutSubscriptionBenefits } from "@/core/checkout/subscription-checkout";
+import {
+	grantCheckoutSubscriptionBenefits,
+	isCheckoutCollectingInvoice,
+} from "@/core/checkout/subscription-checkout";
 import {
 	isBreakerOpen,
 	type ProviderCircuitBreakers,
@@ -4184,6 +4187,11 @@ const autoChargeInvoice = async (
 	if (invoice.status !== "OPEN" || !invoice.auto_advance) return;
 	if (invoice.amount_due <= 0) return;
 	if (await isAutoChargeWithheld(internalAdapter, invoice.subscription_id)) {
+		return;
+	}
+	if (
+		await isCheckoutCollectingInvoice(internalAdapter, invoice.subscription_id)
+	) {
 		return;
 	}
 	if (invoice.amount_due > MPESA_MAX_TRANSACTION_MINOR_UNITS) {
