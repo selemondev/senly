@@ -1,0 +1,170 @@
+---
+title: Plugins
+description: Plugin invoice and refund hooks, retried plugin jobs with onFailed, and a tax-authority plugin recipe.
+---
+
+import { Callout } from "fumadocs-ui/components/callout";
+
+A plugin adds behaviour to Senly without changes to core. It reacts to billing hooks and runs background jobs with retries. A tax-authority integration, such as KRA eTIMS, is a plugin built from these two parts.
+
+## Invoice and refund hooks
+
+Each hook runs after the database transaction that caused it commits. A rolled-back change runs no hook.
+
+| Hook                 | Runs when                      | Payload                                     |
+| -------------------- | ------------------------------ | ------------------------------------------- |
+| `onInvoiceFinalized` | A draft invoice becomes `OPEN` | `invoiceId`, `invoice`, `customer`          |
+| `onInvoicePaid`      | An invoice becomes `PAID`      | `invoiceId`, `invoice`, `customer`          |
+| `onInvoiceVoided`    | An invoice becomes `VOID`      | `invoiceId`, `invoice`, `customer`          |
+| `onRefundSucceeded`  | M-PESA confirms a refund       | `refundId`, `refund`, `invoice`, `customer` |
+
+- `invoiceId` and `refundId` are the stored IDs, the same `id` the API returns for the invoice or refund.
+- `invoice` is the stored invoice with its `lines`, `subtotal`, `tax`, `discount` and `total`.
+- `customer` is the invoice's customer, or `null` when the customer no longer exists.
+- In `onInvoiceFinalized`, `invoice` is the invoice at finalization. A zero-total invoice, or one the customer balance covers in full, is paid at finalization: it arrives with `status: "PAID"`, and `onInvoicePaid` runs after it.
+- In `onRefundSucceeded`, `invoice` is `null` when the refunded payment has no invoice, for example a one-time checkout.
+- Every finalization runs `onInvoiceFinalized`: `POST /invoices/:id/finalize`, the scheduled finalize job, and a subscription create, change, resume or renewal that opens an invoice.
+- Hooks run once per transition, one at a time, in the order the transitions committed in that process.
+- A slow hook never delays the `invoice.*` and `refund.*` webhooks or the M-PESA auto-charge.
+- A hook that throws is logged and skipped. Senly does not run it again.
+
+<Callout type="warn" title="Hooks run once">
+	A hook runs in the process that committed the change. When that process stops
+	between the commit and the hook, the hook does not run. Work that must happen,
+	such as a submission to a tax authority, goes into a plugin job from the hook.
+	A periodic check for `OPEN` invoices the plugin has not recorded covers the
+	rare missed hook.
+</Callout>
+
+## Retried jobs
+
+A plugin declares jobs in `jobs`. `options` takes BullMQ job options, so `attempts` and `backoff` set the retry schedule. `onFailed` runs once, after the last attempt fails or after the handler throws `UnrecoverableError` from `bullmq`.
+
+```ts title="src/etims/jobs.ts"
+import { defineSenlyJob } from "@senly/core";
+
+import { receipts } from "./receipts";
+
+export const submitInvoice = defineSenlyJob<{ invoiceId: string }>({
+	options: { attempts: 8, backoff: { type: "exponential", delay: 30_000 } },
+	async handler({ invoiceId }, ctx) {
+		// The submission runs here; a throw schedules the next attempt.
+	},
+	async onFailed({ invoiceId }, error) {
+		await receipts.save(invoiceId, { status: "failed", error: error.message });
+	},
+});
+```
+
+- `onFailed` receives the job payload, the error from the last attempt and the plugin context.
+- An `onFailed` that throws is logged. Senly does not run it again.
+- Jobs need Redis. Without a queue connection, `ctx.jobs.enqueue` logs a warning and returns `null`.
+
+## Recipe: tax-authority plugin
+
+The plugin below registers each finalized invoice with a tax authority, retries while the authority is down and records the authority's receipt. `authority` stands for the app's own client for the tax authority's API, and `receipts` for the app's own table of receipts.
+
+### 1. Queue the submission
+
+`onInvoiceFinalized` queues the submission. The job ID makes a second enqueue for the same invoice a no-op.
+
+```ts title="src/etims/plugin.ts"
+import { defineSenlyPlugin } from "@senly/core";
+
+import { cancelInvoice, submitCreditNote, submitInvoice } from "./jobs";
+
+export const etims = defineSenlyPlugin({
+	id: "etims",
+	hooks: {
+		async onInvoiceFinalized({ invoiceId }, ctx) {
+			await ctx.jobs.enqueue(
+				"submitInvoice",
+				{ invoiceId },
+				{ jobId: `submit-${invoiceId}` },
+			);
+		},
+		async onInvoiceVoided({ invoiceId }, ctx) {
+			await ctx.jobs.enqueue(
+				"cancelInvoice",
+				{ invoiceId },
+				{ jobId: `cancel-${invoiceId}` },
+			);
+		},
+		async onRefundSucceeded({ refund, invoice }, ctx) {
+			if (!invoice) return;
+			await ctx.jobs.enqueue(
+				"submitCreditNote",
+				{ invoiceId: invoice.id, refundId: refund.id, amount: refund.amount },
+				{ jobId: `credit-${refund.id}` },
+			);
+		},
+	},
+	jobs: () => ({ submitInvoice, cancelInvoice, submitCreditNote }),
+});
+```
+
+### 2. Submit and store the receipt
+
+The job reads the invoice again, so it sends the current lines and tax. A thrown error retries the job on the backoff schedule. `cancelInvoice` and `submitCreditNote` follow the same shape.
+
+```ts title="src/etims/jobs.ts"
+import { defineSenlyJob } from "@senly/core";
+
+import { authority } from "./authority";
+import { receipts } from "./receipts";
+
+export const submitInvoice = defineSenlyJob<{ invoiceId: string }>({
+	options: { attempts: 8, backoff: { type: "exponential", delay: 30_000 } },
+	async handler({ invoiceId }, ctx) {
+		const invoice = await ctx.internalAdapter.findInvoiceById(invoiceId);
+		const stored = await receipts.find(invoiceId);
+		if (
+			!invoice ||
+			invoice.status === "VOID" ||
+			stored?.status === "accepted" ||
+			stored?.status === "canceled"
+		) {
+			return;
+		}
+		const receipt = await authority.submit({
+			number: invoice.number,
+			buyerPhone: invoice.customer_phone,
+			lines: invoice.lines.map((line) => ({
+				description: line.description,
+				quantity: line.quantity,
+				unitAmount: line.unit_amount,
+				amount: line.amount,
+			})),
+			tax: invoice.tax,
+			total: invoice.total,
+		});
+		await receipts.save(invoiceId, {
+			status: "accepted",
+			controlUnitNumber: receipt.controlUnitInvoiceNumber,
+			verificationUrl: receipt.verificationUrl,
+		});
+	},
+	async onFailed({ invoiceId }, error) {
+		await receipts.save(invoiceId, { status: "failed", error: error.message });
+	},
+});
+```
+
+### 3. Register the plugin
+
+```ts title="src/billing.ts"
+import { createSenly } from "@senly/core";
+
+import { etims } from "./etims/plugin";
+
+export const billing = createSenly({
+	appName: "Acme",
+	database: pool,
+	redis: ioRedisAdapter({ client: redis }),
+	plugins: [etims],
+});
+```
+
+## Test the plugin
+
+A test clock runs the whole flow with a fake authority: finalize an invoice, let the fake authority fail twice, then check that the stored receipt becomes `accepted` after the third attempt. [Test clocks](/docs/test-clocks) covers clock setup.
