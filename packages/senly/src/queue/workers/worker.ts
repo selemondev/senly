@@ -2710,6 +2710,52 @@ export const markRefundResultExhausted = (
 		});
 	});
 
+const reversalStateSchema = z.object({
+	originator_conversation_id: z.string().min(1).optional().catch(undefined),
+	conflicting_refund_id: z.string().optional().catch(undefined),
+	reversal_result_code: z
+		.union([z.number(), z.string()])
+		.optional()
+		.catch(undefined),
+});
+
+const reversalState = (refund: RefundResponse) =>
+	reversalStateSchema.safeParse(refund.provider_metadata ?? {}).data ?? {};
+
+const findRefundClaimingSameReversal = async (
+	internalAdapter: InternalAdapter,
+	refund: RefundResponse,
+	resultCode: RefundResultJobData["result_code"],
+) => {
+	const claimsAlreadyReversed =
+		resultCode === DARAJA_REVERSAL_ALREADY_REVERSED ||
+		reversalState(refund).conflicting_refund_id !== undefined;
+	if (!claimsAlreadyReversed && refund.status !== RefundStatus.FAILED) {
+		return null;
+	}
+	const siblings = (
+		await internalAdapter.findRefundsByPaymentIntent(refund.payment_intent_id)
+	).filter((sibling) => sibling.id !== refund.id);
+	return (
+		siblings.find((sibling) => {
+			const siblingState = reversalState(sibling);
+			if (!claimsAlreadyReversed) {
+				return (
+					sibling.status === RefundStatus.SUCCEEDED &&
+					siblingState.reversal_result_code === DARAJA_REVERSAL_ALREADY_REVERSED
+				);
+			}
+			return (
+				sibling.status === RefundStatus.SUCCEEDED ||
+				((sibling.status === RefundStatus.PROCESSING ||
+					sibling.status === RefundStatus.FAILED) &&
+					(siblingState.originator_conversation_id !== undefined ||
+						isReversalRequestOutstanding(sibling)))
+			);
+		}) ?? null
+	);
+};
+
 const handleRefundResultDurable = async (
 	data: RefundResultJobData,
 	context: PaymentContext,
@@ -2743,12 +2789,7 @@ const applyRefundResult = async (
 ) => {
 	const success =
 		data.result_code === 0 ||
-		(data.result_code === DARAJA_REVERSAL_ALREADY_REVERSED &&
-			(await internalAdapter.sumRefundAmountByPaymentIntent(
-				refund.payment_intent_id,
-				[RefundStatus.SUCCEEDED],
-				refund.id,
-			)) === 0);
+		data.result_code === DARAJA_REVERSAL_ALREADY_REVERSED;
 	const nextStatus = success ? RefundStatus.SUCCEEDED : RefundStatus.FAILED;
 	const lastError = success
 		? null
@@ -2759,6 +2800,7 @@ const applyRefundResult = async (
 			return await atomicStateChange(adapter, internalAdapter, {
 				requireTransaction: true,
 				execute: async () => {
+					await internalAdapter.lockPaymentIntent(refund.payment_intent_id);
 					const providerEvent = await internalAdapter.createProviderEventRecord(
 						{
 							provider: data.provider,
@@ -2772,14 +2814,79 @@ const applyRefundResult = async (
 						},
 					);
 
+					const ignored = async () => {
+						await internalAdapter.updateProviderEventRecord(providerEvent.id, {
+							status: "ignored",
+							processed_at: realClock.now(),
+						});
+						return {
+							refund: null,
+							providerEvent,
+							revokedGrants: [],
+							conflictingRefundId: null,
+						};
+					};
+
 					const settleableStatuses = success
 						? [RefundStatus.PROCESSING, RefundStatus.FAILED]
 						: [RefundStatus.PROCESSING];
-					if (settleableStatuses.includes(refund.status as RefundStatus)) {
-						transitionRefund(refund.status as RefundStatus, {
-							type: success ? "REFUND_SUCCEEDED" : "REFUND_FAILED",
-						});
+					const current = await internalAdapter.lockRefund(data.refund_id);
+					if (
+						!current ||
+						!settleableStatuses.includes(current.status as RefundStatus)
+					) {
+						return ignored();
 					}
+
+					const reversalResultMetadata = {
+						...(current.provider_metadata as Record<string, unknown>),
+						reversal_result: data.raw_callback,
+						reversal_result_code: data.result_code,
+						reversal_result_desc: data.result_description,
+						reversal_transaction_id: data.provider_transaction_id ?? null,
+					};
+
+					const conflictingRefund = success
+						? await findRefundClaimingSameReversal(
+								internalAdapter,
+								current,
+								data.result_code,
+							)
+						: null;
+					if (conflictingRefund) {
+						const flaggedAt = realClock.now();
+						await internalAdapter.updateRefund(current.id, {
+							last_error: paymentErrorFor(
+								"reversal_claimed_by_another_refund",
+								flaggedAt,
+								data.result_code,
+								current.provider,
+							),
+							provider_metadata: {
+								...reversalResultMetadata,
+								conflicting_refund_id: conflictingRefund.id,
+								reconciliation: {
+									pending: true,
+									reason: "reversal_claimed_by_another_refund",
+									flagged_at_ms: flaggedAt.getTime(),
+								},
+							},
+						});
+						await internalAdapter.updateProviderEventRecord(providerEvent.id, {
+							status: "processed",
+							processed_at: flaggedAt,
+						});
+						return {
+							refund: null,
+							providerEvent,
+							revokedGrants: [],
+							conflictingRefundId: conflictingRefund.id,
+						};
+					}
+
+					transitionRefund(current.status as RefundStatus, {
+						type: success ? "REFUND_SUCCEEDED" : "REFUND_FAILED",
+					});
 
 					const transitioned =
 						await internalAdapter.updateRefundStatusIfCurrent(
@@ -2797,21 +2904,14 @@ const applyRefundResult = async (
 												: {}),
 										}
 									: { failed_at: now(), last_error: lastError }),
-								provider_metadata: {
-									...(refund.provider_metadata as Record<string, unknown>),
-									reversal_result: data.raw_callback,
-									reversal_result_code: data.result_code,
-									reversal_result_desc: data.result_description,
-									reversal_transaction_id: data.provider_transaction_id ?? null,
-								},
+								provider_metadata: reversalResultMetadata,
 							},
 						);
+					if (!transitioned) {
+						return ignored();
+					}
 
-					if (
-						success &&
-						transitioned &&
-						refund.status === RefundStatus.FAILED
-					) {
+					if (success && current.status === RefundStatus.FAILED) {
 						const [paymentIntent, consumedByOthers] = await Promise.all([
 							internalAdapter.findPaymentIntentById(refund.payment_intent_id),
 							internalAdapter.sumRefundAmountByPaymentIntent(
@@ -2842,15 +2942,13 @@ const applyRefundResult = async (
 						}
 					}
 
-					if (!transitioned) {
-						await internalAdapter.updateProviderEventRecord(providerEvent.id, {
-							status: "ignored",
-							processed_at: realClock.now(),
-						});
-						return { refund: null, providerEvent, revokedGrants: [] };
-					}
 					if (!success) {
-						return { refund: transitioned, providerEvent, revokedGrants: [] };
+						return {
+							refund: transitioned,
+							providerEvent,
+							revokedGrants: [],
+							conflictingRefundId: null,
+						};
 					}
 					const refundTax = await resolveRefundTaxPortion(
 						refund,
@@ -2875,7 +2973,12 @@ const applyRefundResult = async (
 						{ paymentIntentId: refund.payment_intent_id },
 					);
 
-					return { refund: transitioned, providerEvent, revokedGrants };
+					return {
+						refund: transitioned,
+						providerEvent,
+						revokedGrants,
+						conflictingRefundId: null,
+					};
 				},
 				event: (result) =>
 					result.refund
@@ -2910,13 +3013,35 @@ const applyRefundResult = async (
 		} catch (error) {
 			if (isUniqueConstraintViolation(error)) {
 				return {
-					result: { refund: null, providerEvent: null, revokedGrants: [] },
+					result: {
+						refund: null,
+						providerEvent: null,
+						revokedGrants: [],
+						conflictingRefundId: null,
+					},
 					event: null,
 				};
 			}
 			throw error;
 		}
 	})();
+
+	if (change.result.conflictingRefundId) {
+		context.logger.error(
+			new Error(
+				`Refund ${refund.id}: M-PESA reported the payment reversed, and refund ${change.result.conflictingRefundId} on the same payment also claims that reversal; left for reconciliation`,
+			),
+			{
+				details: {
+					operation: "refund_reversal_claimed_by_another_refund",
+					refundId: refund.id,
+					paymentIntentId: refund.payment_intent_id,
+					conflictingRefundId: change.result.conflictingRefundId,
+				},
+			},
+		);
+		return;
+	}
 
 	if (!change.result.refund) return;
 
