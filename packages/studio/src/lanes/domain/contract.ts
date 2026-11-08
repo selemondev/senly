@@ -43,6 +43,7 @@ export const domainErrorCodeSchema = z.enum([
 	"unknown_payment_intent",
 	"unknown_transaction",
 	"unknown_receipt",
+	"unknown_provider_callback",
 	"unknown_payment_method",
 	"unknown_benefit",
 	"unknown_benefit_grant",
@@ -1082,6 +1083,144 @@ export const decodeReceiptListQuery = (
 	});
 };
 
+export const providerCallbackIdSchema = z
+	.string()
+	.regex(
+		/^pcb_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
+		"Expected a provider callback id of the form pcb_<uuid>",
+	);
+
+export const providerCallbackKindSchema = z.enum([
+	"stk",
+	"transaction_status",
+	"transaction_status_timeout",
+	"reversal",
+	"c2b_validation",
+	"c2b_confirmation",
+	"pull",
+	"unknown",
+]);
+export type ProviderCallbackKind = z.infer<typeof providerCallbackKindSchema>;
+
+export const providerCallbackOutcomeSchema = z.enum([
+	"received",
+	"processed",
+	"duplicate",
+	"unmatched",
+	"refused",
+	"dropped",
+	"failed",
+]);
+export type ProviderCallbackOutcome = z.infer<
+	typeof providerCallbackOutcomeSchema
+>;
+
+export const providerCallbackSummarySchema = z.object({
+	id: z.string(),
+	kind: providerCallbackKindSchema,
+	outcome: providerCallbackOutcomeSchema,
+	outcomeCode: z.string().nullable(),
+	resultCode: z.string().nullable(),
+	amount: z.number().int().nullable(),
+	currency: z.string(),
+	providerReference: z.string().nullable(),
+	paymentIntentId: z.string().nullable(),
+	createdAt: z.string(),
+});
+export type ProviderCallbackSummary = z.infer<
+	typeof providerCallbackSummarySchema
+>;
+
+export const providerCallbackListSchema = z.object({
+	data: z.array(providerCallbackSummarySchema),
+	hasMore: z.boolean(),
+});
+export type ProviderCallbackList = z.infer<typeof providerCallbackListSchema>;
+
+export const providerCallbackDetailSchema = z.object({
+	callback: providerCallbackSummarySchema.extend({
+		provider: z.string(),
+		route: z.string(),
+		sourceIp: z.string().nullable(),
+		httpStatus: z.number().int().nullable(),
+		receiptNumber: z.string().nullable(),
+		tokenPresent: z.boolean(),
+		bodyBytes: z.number().int(),
+		bodySha256: z.string().nullable(),
+		bodyTruncated: z.boolean(),
+		durationMs: z.number().int().nullable(),
+		refundId: z.string().nullable(),
+		paymentReceiptId: z.string().nullable(),
+		processedAt: z.string().nullable(),
+		updatedAt: z.string(),
+	}),
+	headers: z.record(z.string(), z.string()),
+	body: z.unknown(),
+	responseBody: z.unknown(),
+});
+export type ProviderCallbackDetail = z.infer<
+	typeof providerCallbackDetailSchema
+>;
+
+export const providerCallbackListQuerySchema = z
+	.object({
+		limit: z
+			.number()
+			.int()
+			.min(1)
+			.max(DOMAIN_LIST_LIMIT_MAX)
+			.default(DOMAIN_LIST_LIMIT_DEFAULT),
+		startingAfter: providerCallbackIdSchema.optional(),
+		endingBefore: providerCallbackIdSchema.optional(),
+		outcome: providerCallbackOutcomeSchema.optional(),
+		kind: providerCallbackKindSchema.optional(),
+		paymentIntent: paymentIntentIdSchema.optional(),
+	})
+	.refine(
+		(query) =>
+			query.startingAfter === undefined || query.endingBefore === undefined,
+		{ message: "startingAfter and endingBefore are mutually exclusive" },
+	);
+export type ProviderCallbackListQuery = z.infer<
+	typeof providerCallbackListQuerySchema
+>;
+export type ProviderCallbackListQueryInput = z.input<
+	typeof providerCallbackListQuerySchema
+>;
+
+export const encodeProviderCallbackListQuery = (
+	query: ProviderCallbackListQueryInput,
+): string => {
+	const params = new URLSearchParams();
+	if (query.limit !== undefined) params.set("limit", String(query.limit));
+	if (query.startingAfter !== undefined) {
+		params.set("starting_after", query.startingAfter);
+	}
+	if (query.endingBefore !== undefined) {
+		params.set("ending_before", query.endingBefore);
+	}
+	if (query.outcome !== undefined) params.set("outcome", query.outcome);
+	if (query.kind !== undefined) params.set("kind", query.kind);
+	if (query.paymentIntent !== undefined) {
+		params.set("payment_intent", query.paymentIntent);
+	}
+	return params.toString();
+};
+
+export const decodeProviderCallbackListQuery = (
+	params: URLSearchParams,
+): z.ZodSafeParseResult<ProviderCallbackListQuery> => {
+	const limit = params.get("limit");
+	return providerCallbackListQuerySchema.safeParse({
+		limit: limit === null ? undefined : Number(limit),
+		startingAfter: params.get("starting_after") ?? undefined,
+		endingBefore: params.get("ending_before") ?? undefined,
+		outcome: params.get("outcome") ?? undefined,
+		kind: params.get("kind") ?? undefined,
+		paymentIntent: params.get("payment_intent") ?? undefined,
+	});
+};
+
 export const eventListSchema = z.object({
 	data: z.array(eventSummarySchema),
 	hasMore: z.boolean(),
@@ -1199,6 +1338,7 @@ export const paymentIntentDetailSchema = z.object({
 	transactions: z.array(transactionSummarySchema),
 	refunds: z.array(refundSummarySchema),
 	paybillReceiptId: z.string().nullable().default(null),
+	callbacks: z.array(providerCallbackSummarySchema).default([]),
 });
 export type PaymentIntentDetail = z.infer<typeof paymentIntentDetailSchema>;
 
@@ -2172,11 +2312,24 @@ export const invoiceFullSchema = invoiceSummarySchema.extend({
 });
 export type InvoiceFull = z.infer<typeof invoiceFullSchema>;
 
+export const invoiceCollectionSchema = z.object({
+	attemptCount: z.number().int(),
+	maxAttempts: z.number().int(),
+	lastFailureCode: z.string().nullable(),
+	promptsStopped: z.boolean(),
+	nextPromptAt: z.string().nullable(),
+	plannedPrompts: z.array(z.string()),
+	endsUnpaidBy: z.string().nullable(),
+	timeZone: z.string(),
+});
+export type InvoiceCollection = z.infer<typeof invoiceCollectionSchema>;
+
 export const invoiceDetailSchema = z.object({
 	invoice: invoiceFullSchema,
 	lines: z.array(invoiceLineSchema),
 	paymentIntents: z.array(paymentIntentSummarySchema),
 	timeline: z.array(eventSummarySchema),
+	collection: invoiceCollectionSchema.nullable().default(null),
 });
 export type InvoiceDetail = z.infer<typeof invoiceDetailSchema>;
 
@@ -2337,12 +2490,20 @@ export const subscriptionItemSchema = z.object({
 });
 export type SubscriptionItem = z.infer<typeof subscriptionItemSchema>;
 
+export const subscriptionPastDueSchema = z.object({
+	invoiceId: z.string(),
+	invoiceNumber: z.string(),
+	collection: invoiceCollectionSchema,
+});
+export type SubscriptionPastDue = z.infer<typeof subscriptionPastDueSchema>;
+
 export const subscriptionDetailSchema = z.object({
 	subscription: subscriptionFullSchema,
 	items: z.array(subscriptionItemSchema),
 	invoices: z.array(invoiceSummarySchema),
 	paymentIntents: z.array(paymentIntentSummarySchema),
 	timeline: z.array(eventSummarySchema),
+	pastDue: subscriptionPastDueSchema.nullable().default(null),
 });
 export type SubscriptionDetail = z.infer<typeof subscriptionDetailSchema>;
 
@@ -2941,6 +3102,8 @@ export const domainOpSchema = z.enum([
 	"transactions.get",
 	"receipts.list",
 	"receipts.get",
+	"provider_callbacks.list",
+	"provider_callbacks.get",
 	"payment_methods.list",
 	"payment_methods.get",
 	"payment_methods.create",

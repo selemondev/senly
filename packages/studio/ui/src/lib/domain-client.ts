@@ -38,6 +38,7 @@ import {
 	encodePaymentMethodListQuery,
 	encodePriceListQuery,
 	encodeProductListQuery,
+	encodeProviderCallbackListQuery,
 	encodeReceiptListQuery,
 	encodeSubscriptionListQuery,
 	encodeTransactionListQuery,
@@ -69,6 +70,8 @@ import {
 	productDetailSchema,
 	productListSchema,
 	productSummarySchema,
+	providerCallbackDetailSchema,
+	providerCallbackListSchema,
 	receiptDetailSchema,
 	receiptListSchema,
 	subscriptionCancelResultSchema,
@@ -173,6 +176,9 @@ import type {
 	ProductListQueryInput,
 	ProductSummary,
 	ProductUpdateInput,
+	ProviderCallbackDetail,
+	ProviderCallbackList,
+	ProviderCallbackListQueryInput,
 	ReceiptDetail,
 	ReceiptList,
 	ReceiptListQueryInput,
@@ -260,6 +266,14 @@ export type DomainClient = {
 		signal?: AbortSignal,
 	): Promise<ReceiptList>;
 	getReceipt(id: string, signal?: AbortSignal): Promise<ReceiptDetail>;
+	listProviderCallbacks(
+		query: ProviderCallbackListQueryInput,
+		signal?: AbortSignal,
+	): Promise<ProviderCallbackList>;
+	getProviderCallback(
+		id: string,
+		signal?: AbortSignal,
+	): Promise<ProviderCallbackDetail>;
 	listPaymentMethods(
 		query: PaymentMethodListQueryInput,
 		signal?: AbortSignal,
@@ -718,6 +732,20 @@ export const createDomainClient = (
 			request(
 				`${DOMAIN_LANE_BASE}/receipts/${encodeURIComponent(id)}`,
 				receiptDetailSchema,
+				signal,
+			),
+		listProviderCallbacks: (query, signal) => {
+			const encoded = encodeProviderCallbackListQuery(query);
+			return request(
+				`${DOMAIN_LANE_BASE}/callbacks${encoded === "" ? "" : `?${encoded}`}`,
+				providerCallbackListSchema,
+				signal,
+			);
+		},
+		getProviderCallback: (id, signal) =>
+			request(
+				`${DOMAIN_LANE_BASE}/callbacks/${encodeURIComponent(id)}`,
+				providerCallbackDetailSchema,
 				signal,
 			),
 		listPaymentMethods: (query, signal) => {
