@@ -35,6 +35,7 @@ import {
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { violatesConstraint } from "@/core/idempotency";
+import { requireInvoicePaymentAmount } from "@/core/invoices/partial-payments";
 import {
 	type CanceledInvoicePaymentIntent,
 	cancelUnsentPaymentIntentInTransaction,
@@ -55,6 +56,26 @@ import {
 	requirePaymentPhoneNumber,
 	requirePayQueues,
 } from "./link-payment";
+
+const payLinkRequestBody = {
+	content: {
+		"application/json": {
+			schema: {
+				...paymentPhoneNumberRequestBody.content["application/json"].schema,
+				properties: {
+					...paymentPhoneNumberRequestBody.content["application/json"].schema
+						.properties,
+					amount: {
+						type: "integer",
+						minimum: 1,
+						description:
+							"Amount to pay in minor units, in whole shillings. Defaults to amount_due. A smaller amount pays part of the invoice.",
+					},
+				},
+			},
+		},
+	},
+};
 
 export const payLinkErrorResponse = (
 	description: string,
@@ -349,7 +370,7 @@ export const initiatePaymentByToken = (rateLimiter: RateLimiters) =>
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.create],
 			metadata: {
 				$Infer: {
-					body: {} as { phone_number: string },
+					body: {} as { phone_number: string; amount?: number },
 				},
 				openapi: openapi({
 					summary: "Initiate a link payment",
@@ -364,7 +385,7 @@ export const initiatePaymentByToken = (rateLimiter: RateLimiters) =>
 							schema: { type: "string" },
 						},
 					],
-					requestBody: paymentPhoneNumberRequestBody,
+					requestBody: payLinkRequestBody,
 					responses: {
 						"202": {
 							description: "STK push initiated; poll the status endpoint",
@@ -405,6 +426,11 @@ export const initiatePaymentByToken = (rateLimiter: RateLimiters) =>
 						),
 						"410": unavailableTokenResponse,
 						"415": unsupportedMediaTypeResponse,
+						"422": payLinkErrorResponse(
+							"The amount is above amount_due, below the minimum, not in whole shillings, or the invoice takes only full payments",
+							["INVOICE_PAYMENT_AMOUNT_INVALID"],
+							{ refusal: true },
+						),
 						"429": paymentPromptLimitResponse,
 						"500": internalErrorResponse,
 						"503": serviceUnavailableResponse,
@@ -478,6 +504,11 @@ export const initiatePaymentByToken = (rateLimiter: RateLimiters) =>
 						if (current.amount_due <= 0) {
 							throw payLinkRefusal("nothing_due", "INVOICE_NOT_PAYABLE", 400);
 						}
+						const chargeAmount = requireInvoicePaymentAmount(
+							ctx.context.options,
+							current,
+							ctx.body?.amount,
+						);
 
 						const open = (
 							await internalAdapter.findPaymentIntentsByInvoice(invoice.id)
@@ -509,7 +540,7 @@ export const initiatePaymentByToken = (rateLimiter: RateLimiters) =>
 						}
 
 						const created = await internalAdapter.createPaymentIntent({
-							amount: current.amount_due,
+							amount: chargeAmount,
 							currency: Currency.KES,
 							phone_number: phoneNumber,
 							customer_id: current.customer_id,
