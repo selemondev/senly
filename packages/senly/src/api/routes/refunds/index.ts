@@ -21,7 +21,7 @@ import { versionMiddleware } from "@/core/api/middlewares/version";
 import { emitEvent } from "@/core/api/utils/emit-events";
 import { buildEventData } from "@/core/api/utils/event-schema";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
-import { openapi } from "@/core/api/utils/openapi";
+import { idempotencyKeyParameter, openapi } from "@/core/api/utils/openapi";
 import {
 	internalErrorResponse,
 	lastErrorOpenApi,
@@ -213,6 +213,7 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 						"mobile money reversal. M-PESA reverses whole shillings only, so " +
 						"a partial amount must be a multiple of 100 unless it is the full " +
 						"remaining refundable balance.",
+					parameters: [idempotencyKeyParameter(true)],
 					responses: {
 						"201": {
 							description: "Refund created",

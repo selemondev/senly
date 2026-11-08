@@ -24,7 +24,11 @@ import type {
 } from "@/core/api/utils/event-schema";
 import { buildEventData, getErrorMeta } from "@/core/api/utils/event-schema";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
-import { openapi, publicIdOpenApi } from "@/core/api/utils/openapi";
+import {
+	idempotencyKeyParameter,
+	openapi,
+	publicIdOpenApi,
+} from "@/core/api/utils/openapi";
 import {
 	errorSchema,
 	internalErrorResponse,
@@ -599,6 +603,7 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 					description:
 						"Create a new subscription for a customer. Each subscription must have at least one item with a recurring price. " +
 						"A retry with the same Idempotency-Key and body returns the first response; the same key with a different body returns 422 IDEMPOTENCY_KEY_REUSE.",
+					parameters: [idempotencyKeyParameter(false)],
 					requestBody: {
 						content: {
 							"application/json": {

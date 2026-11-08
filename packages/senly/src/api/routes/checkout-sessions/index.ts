@@ -29,6 +29,7 @@ import { buildEventData, getApiEventMeta } from "@/core/api/utils/event-schema";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import {
 	type BetterCallOpenAPISchema,
+	idempotencyKeyParameter,
 	openapi,
 	publicIdOpenApi,
 } from "@/core/api/utils/openapi";
@@ -291,6 +292,7 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 					tags: ["Checkout Sessions"],
 					description:
 						"Create a new checkout session. A checkout session represents a single payment or subscription setup flow for a customer.",
+					parameters: [idempotencyKeyParameter(true)],
 					requestBody: {
 						content: {
 							"application/json": {
