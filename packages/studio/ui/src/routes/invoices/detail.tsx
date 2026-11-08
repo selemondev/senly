@@ -8,6 +8,7 @@ import { Fragment, useMemo, useRef, useState } from "react";
 import type { ReactElement } from "react";
 
 import type {
+	InvoiceCollection,
 	InvoiceFull,
 	InvoiceLine,
 	InvoiceStatus,
@@ -57,7 +58,7 @@ import { useDomainClient } from "../customers/client";
 import { initialEventsSearch } from "../events/search";
 import { invoiceActionsFor } from "./actions";
 import type { InvoiceAction } from "./actions";
-import { invoiceTotalsRows } from "./format";
+import { attemptOf, formatZonedTime, invoiceTotalsRows } from "./format";
 import { initialInvoicesSearch } from "./search";
 import {
 	InvoiceEditSheet,
@@ -130,6 +131,80 @@ const InvoiceDueStamp = ({
 	}
 	return null;
 };
+
+export const ZonedTime = ({
+	iso,
+	zone,
+}: {
+	iso: string;
+	zone: string;
+}): ReactElement => (
+	<time dateTime={iso} title={`${zone} · ${iso}`}>
+		{formatZonedTime(iso, zone)}
+	</time>
+);
+
+const nextPromptValue = (
+	collection: InvoiceCollection,
+): ReactElement | string | null => {
+	if (collection.promptsStopped) return "Prompts stopped";
+	if (collection.attemptCount >= collection.maxAttempts) {
+		return "No prompts left";
+	}
+	return collection.nextPromptAt === null ? null : (
+		<ZonedTime iso={collection.nextPromptAt} zone={collection.timeZone} />
+	);
+};
+
+const InvoiceCollectionCard = ({
+	collection,
+}: {
+	collection: InvoiceCollection;
+}): ReactElement => (
+	<Card className="domain-card">
+		<h2 className="domain-card__title">Collection</h2>
+		<FieldGrid>
+			<Field
+				label="Attempts"
+				value={attemptOf(collection.attemptCount, collection.maxAttempts)}
+			/>
+			<Field label="Last failure" mono value={collection.lastFailureCode} />
+			<Field label="Next prompt" value={nextPromptValue(collection)} />
+			<Field
+				label="Ends unpaid by"
+				hideWhenNull
+				value={
+					collection.endsUnpaidBy === null ? null : (
+						<ZonedTime
+							iso={collection.endsUnpaidBy}
+							zone={collection.timeZone}
+						/>
+					)
+				}
+			/>
+			<Field label="Time zone" mono value={collection.timeZone} />
+			<Field
+				label="Planned prompts"
+				span="full"
+				hideWhenNull
+				value={
+					collection.plannedPrompts.length === 0 ? null : (
+						<ol className="domain-field__list">
+							{collection.plannedPrompts.map((iso, index) => (
+								<li key={iso}>
+									{`Attempt ${COUNT.format(
+										collection.attemptCount + index + 1,
+									)} · `}
+									<ZonedTime iso={iso} zone={collection.timeZone} />
+								</li>
+							))}
+						</ol>
+					)
+				}
+			/>
+		</FieldGrid>
+	</Card>
+);
 
 type LineRow = InvoiceLine & { currency: string };
 
@@ -398,7 +473,7 @@ export const InvoiceDetailPage = (): ReactElement => {
 		return <DetailSkeleton back={back} cards={SKELETON} />;
 	}
 
-	const { invoice, lines, paymentIntents, timeline } = detail.data;
+	const { invoice, lines, paymentIntents, timeline, collection } = detail.data;
 	const readOnly = handshake.readOnly ? READ_ONLY_REASON : null;
 	const offers = invoiceActionsFor(invoice.status, lines.length);
 	const offer = (action: InvoiceAction) =>
@@ -582,6 +657,9 @@ export const InvoiceDetailPage = (): ReactElement => {
 					/>
 				</FieldGrid>
 			</Card>
+			{collection === null ? null : (
+				<InvoiceCollectionCard collection={collection} />
+			)}
 
 			<RelatedCard
 				title="Lines"

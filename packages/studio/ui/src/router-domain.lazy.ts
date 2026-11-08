@@ -2,6 +2,8 @@ export { BenefitGrantDetailPage } from "./routes/benefit-grants/detail";
 export { BenefitGrantsListPage } from "./routes/benefit-grants/list";
 export { BenefitDetailPage } from "./routes/benefits/detail";
 export { BenefitsListPage } from "./routes/benefits/list";
+export { CallbackDetailPage } from "./routes/callbacks/detail";
+export { CallbacksListPage } from "./routes/callbacks/list";
 export { CheckoutSessionDetailPage } from "./routes/checkout-sessions/detail";
 export { CheckoutSessionsListPage } from "./routes/checkout-sessions/list";
 export { CustomerDetailPage } from "./routes/customers/detail";
