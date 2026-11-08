@@ -7,6 +7,12 @@ import type {
 	CustomerSummary,
 	CustomerUpdateInput,
 } from "../../../../src/lanes/domain/contract";
+import { DomainLaneError } from "../../lib/domain-client";
+
+export type EditableCustomer = CustomerSummary & {
+	metadata?: unknown;
+	timeZone?: string | null;
+};
 
 export type CustomerFormValues = {
 	first_name: string;
@@ -14,6 +20,7 @@ export type CustomerFormValues = {
 	email: string;
 	phone_number: string;
 	external_id: string;
+	time_zone: string;
 	metadata: MetadataRow[];
 };
 
@@ -27,6 +34,7 @@ export const EMPTY_CUSTOMER_FORM: CustomerFormValues = {
 	email: "",
 	phone_number: "",
 	external_id: "",
+	time_zone: "",
 	metadata: [],
 };
 
@@ -85,13 +93,14 @@ export const removeMetadataRow = (
 ): MetadataRow[] => rows.filter((row) => row.id !== id);
 
 export const customerFormValues = (
-	customer: CustomerSummary & { metadata?: unknown },
+	customer: EditableCustomer,
 ): CustomerFormValues => ({
 	first_name: customer.firstName ?? "",
 	last_name: customer.lastName ?? "",
 	email: customer.email ?? "",
 	phone_number: customer.phoneNumber ?? "",
 	external_id: customer.externalId ?? "",
+	time_zone: customer.timeZone ?? "",
 	metadata: metadataRows(customer.metadata),
 });
 
@@ -101,7 +110,7 @@ export type CustomerEditForm = {
 };
 
 export const customerEditForm = (
-	customer: CustomerSummary & { metadata?: unknown },
+	customer: EditableCustomer,
 ): CustomerEditForm => {
 	const shown = customerFormValues(customer);
 	return { shown, values: shown };
@@ -122,6 +131,7 @@ export type CustomerFormErrors = {
 	email?: string;
 	phone_number?: string;
 	external_id?: string;
+	time_zone?: string;
 	metadata?: string;
 	metadataRows?: Record<string, string>;
 };
@@ -233,6 +243,7 @@ export const validateCustomerCreate = (
 		last_name: blankToUndefined(values.last_name),
 		phone_number: blankToUndefined(values.phone_number),
 		external_id: blankToUndefined(values.external_id),
+		time_zone: blankToUndefined(values.time_zone),
 		metadata: Object.keys(metadata.map).length === 0 ? undefined : metadata.map,
 	});
 	return parsed.success
@@ -247,7 +258,7 @@ const NOT_CLEARABLE = [
 	"phone_number",
 ] as const;
 
-const TEXT_FIELDS = [...NOT_CLEARABLE, "external_id"] as const;
+const TEXT_FIELDS = [...NOT_CLEARABLE, "external_id", "time_zone"] as const;
 
 export const customerUpdatePatch = (
 	form: CustomerEditForm,
@@ -272,6 +283,11 @@ export const customerUpdatePatch = (
 		patch.external_id = externalId === "" ? null : externalId;
 	}
 
+	const timeZone = values.time_zone.trim();
+	if (timeZone !== before.time_zone.trim()) {
+		patch.time_zone = timeZone === "" ? null : timeZone;
+	}
+
 	const metadata = metadataPatch(before.metadata, values.metadata);
 	if (metadata.state === "invalid") errors.metadataRows = metadata.rows;
 	else if (metadata.state === "changed") patch.metadata = metadata.map;
@@ -284,6 +300,20 @@ export const customerUpdatePatch = (
 		? { state: "ready", input: parsed.data }
 		: { state: "invalid", errors: fieldErrors(parsed.error.issues) };
 };
+
+const TIME_ZONES: readonly string[] = Intl.supportedValuesOf("timeZone");
+
+export const timeZoneOptions = (current: string): readonly string[] =>
+	current === "" || TIME_ZONES.includes(current)
+		? TIME_ZONES
+		: [current, ...TIME_ZONES];
+
+export const timeZoneRefusal = (error: Error | null): string | undefined =>
+	error instanceof DomainLaneError &&
+	error.code === "invalid_input" &&
+	/time zone/iu.test(error.message)
+		? error.message
+		: undefined;
 
 export const metadataTrace = (rows: readonly MetadataRow[]): string =>
 	JSON.stringify(

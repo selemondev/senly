@@ -695,7 +695,10 @@ export const benefitGrantDetailSchema = z.object({
 export type BenefitGrantDetail = z.infer<typeof benefitGrantDetailSchema>;
 
 export const customerDetailSchema = z.object({
-	customer: customerSummarySchema.extend({ metadata: z.unknown() }),
+	customer: customerSummarySchema.extend({
+		metadata: z.unknown(),
+		timeZone: z.string().nullable().default(null),
+	}),
 	subscriptions: z.array(customerSubscriptionSchema),
 	paymentIntents: z.array(customerPaymentIntentSchema),
 	invoices: z.array(customerInvoiceSchema),
@@ -2258,6 +2261,8 @@ export const subscriptionFullSchema = subscriptionSummarySchema.extend({
 	endedAt: z.string().nullable(),
 	pausedAt: z.string().nullable(),
 	resumesAt: z.string().nullable(),
+	billingTimeZone: z.string(),
+	billingCycleAnchor: z.string().nullable(),
 	daysUntilDue: z.number().int().nullable(),
 });
 export type SubscriptionFull = z.infer<typeof subscriptionFullSchema>;

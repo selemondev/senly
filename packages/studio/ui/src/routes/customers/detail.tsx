@@ -35,7 +35,11 @@ import {
 } from "../../components/related-cards";
 import { TimeCell } from "../../components/time-cell";
 import { physicalId, READ_ONLY_REASON } from "../../lib/detail-copy";
-import { formatMoney, shortId } from "../../lib/domain-format";
+import {
+	formatMoney,
+	handshakeTimeZone,
+	shortId,
+} from "../../lib/domain-format";
 import { useCustomer } from "../../lib/queries";
 import { useRegisterActions } from "../../shell/action-registry";
 import type { StudioAction } from "../../shell/action-registry";
@@ -62,7 +66,7 @@ import { useDomainClient } from "./client";
 import { CurrentBenefitsCard } from "./current-benefits";
 
 import "../domain.css";
-import { customerName } from "./format";
+import { customerName, defaultTimeZoneLabel } from "./format";
 import { initialCustomersSearch } from "./search";
 import { CustomerDeleteDialog, CustomerEditDialog } from "./write";
 
@@ -509,6 +513,14 @@ export const CustomerDetailPage = (): ReactElement => {
 						}
 					/>
 					<Field label="External ID" value={customer.externalId} mono />
+					<Field
+						label="Time zone"
+						value={
+							customer.timeZone ??
+							defaultTimeZoneLabel(handshakeTimeZone(handshake))
+						}
+						mono={customer.timeZone !== null}
+					/>
 				</FieldGrid>
 			</Card>
 

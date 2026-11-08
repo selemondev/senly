@@ -6,6 +6,7 @@ import type { StudioEnvironment } from "./handshake";
 import { resolveInstance } from "./instance";
 import { createRpcJournal } from "./journal";
 import {
+	billingTimeZoneOf,
 	createStudioLanes,
 	resolveApiVersion,
 	testClocksEnabled,
@@ -137,6 +138,7 @@ export const launchStudio = async (input: {
 		nodeEnv: input.env.NODE_ENV,
 		readOnly,
 		testClocks: testClocksEnabled(instance),
+		billingTimeZone: billingTimeZoneOf(instance),
 	});
 
 	const lanes = createStudioLanes({

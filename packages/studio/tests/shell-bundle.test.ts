@@ -43,6 +43,7 @@ const boot = async (options: {
 				nodeEnv: "development",
 				readOnly: true,
 				testClocks: false,
+				billingTimeZone: "Africa/Nairobi",
 			}),
 			shellRoot: options.shellRoot,
 			referenceAssets:

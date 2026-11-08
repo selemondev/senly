@@ -151,16 +151,58 @@ export const isPastDue = (dueDate: string | null, now: Date): boolean => {
 	return at !== null && at.getTime() < now.getTime();
 };
 
-export const formatDateTime = (iso: string | null): string => {
-	if (iso === null) return "—";
-	const at = new Date(iso);
-	return Number.isNaN(at.getTime()) ? iso : DATE_TIME.format(at);
+export const DEFAULT_BILLING_TIME_ZONE = "Africa/Nairobi";
+
+export const handshakeTimeZone = (handshake: {
+	billingTimeZone?: string | undefined;
+}): string => handshake.billingTimeZone ?? DEFAULT_BILLING_TIME_ZONE;
+
+const ZONED = new Map<string, Intl.DateTimeFormat>();
+
+const zonedFormat = (
+	kind: "date" | "dateTime",
+	timeZone: string,
+): Intl.DateTimeFormat => {
+	const key = `${kind}:${timeZone}`;
+	const cached = ZONED.get(key);
+	if (cached !== undefined) return cached;
+	const format = new Intl.DateTimeFormat(
+		"en-US",
+		kind === "date"
+			? { month: "short", day: "numeric", year: "numeric", timeZone }
+			: {
+					month: "short",
+					day: "numeric",
+					year: "numeric",
+					hour: "numeric",
+					minute: "2-digit",
+					timeZone,
+					timeZoneName: "short",
+				},
+	);
+	ZONED.set(key, format);
+	return format;
 };
 
-export const formatDate = (iso: string | null): string => {
+export const formatDateTime = (
+	iso: string | null,
+	timeZone?: string,
+): string => {
 	if (iso === null) return "—";
 	const at = new Date(iso);
-	return Number.isNaN(at.getTime()) ? iso : DATE.format(at);
+	if (Number.isNaN(at.getTime())) return iso;
+	return (
+		timeZone === undefined ? DATE_TIME : zonedFormat("dateTime", timeZone)
+	).format(at);
+};
+
+export const formatDate = (iso: string | null, timeZone?: string): string => {
+	if (iso === null) return "—";
+	const at = new Date(iso);
+	if (Number.isNaN(at.getTime())) return iso;
+	return (timeZone === undefined ? DATE : zonedFormat("date", timeZone)).format(
+		at,
+	);
 };
 
 export type StatusTone =

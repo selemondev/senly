@@ -8,6 +8,7 @@ export type HandshakeInfo = {
 	environment: StudioEnvironment;
 	readOnly: boolean;
 	testClocks: boolean;
+	billingTimeZone: string;
 };
 
 export const PROTOCOL_VERSION = "1.0" as const;
@@ -29,6 +30,7 @@ export const buildHandshake = (input: {
 	nodeEnv: string | undefined;
 	readOnly: boolean;
 	testClocks: boolean;
+	billingTimeZone: string;
 }): HandshakeInfo => {
 	const resolved = resolveEnvironment(input.nodeEnv);
 	return {
@@ -39,5 +41,6 @@ export const buildHandshake = (input: {
 		environment: resolved === "unknown" ? "production" : resolved,
 		readOnly: input.readOnly,
 		testClocks: input.testClocks,
+		billingTimeZone: input.billingTimeZone,
 	};
 };

@@ -109,6 +109,7 @@ const bootJournalled = async (
 				nodeEnv: "development",
 				readOnly: false,
 				testClocks: false,
+				billingTimeZone: "Africa/Nairobi",
 			}),
 			domain: ROUTES,
 			journal,
