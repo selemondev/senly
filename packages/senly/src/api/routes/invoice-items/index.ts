@@ -351,11 +351,12 @@ export const updateInvoiceItem = (rateLimiter: RateLimiters) =>
 						},
 						"409": {
 							description:
-								"The invoice is not a draft, or the request changes the period of an invoice item that bills meter usage",
+								"The invoice is not a draft, the request changes the period of an invoice item that bills meter usage, or a tax plugin is installed and the request sends price_id without quantity and unit_amount on a usage or tiered item",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
 									schema: errorSchema("invalid_request_error", [
+										"INVOICE_ITEM_AMOUNT_REQUIRED",
 										"INVOICE_ITEM_USAGE_PERIOD_FIXED",
 										"INVOICE_NOT_DRAFT",
 									]),

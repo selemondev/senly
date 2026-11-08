@@ -1,3 +1,5 @@
+import { ApiError } from "@senly/errors";
+
 import type { SenlyOptions } from "@/core/types/init";
 
 export type VatBasis = "cash" | "accrual";
@@ -7,6 +9,53 @@ export const getVatBasis = (options: SenlyOptions): VatBasis =>
 
 export const productTaxAmount = (amount: number, taxRate: number): number =>
 	Math.floor((amount * taxRate) / 100);
+
+export type LineTaxInput = {
+	amount: number;
+	taxRate: number;
+	productId: string;
+	priceId?: string | undefined;
+	customerId?: string | undefined;
+	currency: string;
+};
+
+export type LineTax = { amount: number; taxAmount: number };
+
+export type LineTaxCalculator = (input: LineTaxInput) => LineTax;
+
+export const lineTaxCalculator = (
+	options: Pick<SenlyOptions, "plugins">,
+): LineTaxCalculator | undefined =>
+	options.plugins?.find((plugin) => plugin.calculateLineTax)?.calculateLineTax;
+
+export const calculateLineTax = (
+	input: LineTaxInput,
+	calculator: LineTaxCalculator | undefined,
+): LineTax => {
+	if (!calculator) {
+		return {
+			amount: input.amount,
+			taxAmount: productTaxAmount(input.amount, input.taxRate),
+		};
+	}
+	const result = calculator(input);
+	const sign = input.amount < 0 ? -1 : 1;
+	if (
+		!Number.isSafeInteger(result?.amount) ||
+		!Number.isSafeInteger(result?.taxAmount) ||
+		result.amount * sign < 0 ||
+		result.taxAmount * sign < 0 ||
+		Math.abs(result.amount) > Math.abs(input.amount) ||
+		Math.abs(result.taxAmount) > Math.abs(input.amount)
+	) {
+		throw new ApiError(
+			`calculateLineTax returned an invalid result for product ${input.productId}: amount and taxAmount must be integers with the sign of the line amount, each at most the line amount`,
+			"INVALID_LINE_TAX",
+			500,
+		);
+	}
+	return { amount: result.amount, taxAmount: result.taxAmount };
+};
 
 export const largestRemainderSplit = (
 	total: number,
