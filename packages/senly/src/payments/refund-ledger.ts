@@ -70,7 +70,7 @@ export const resolveRefundTaxPortion = async (
 	});
 };
 
-const resolveReversalShillings = async (
+export const resolveReversalShillings = async (
 	refund: LedgerRefund,
 	paymentIntentAmount: number,
 	internalAdapter: InternalAdapter,
