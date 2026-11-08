@@ -210,6 +210,7 @@ import {
 	advanceTestClock,
 	createCustomer,
 	createCustomerBalanceTransaction,
+	creditReceipt,
 	customerState,
 	createInvoice,
 	createPaymentMethod,
@@ -329,6 +330,7 @@ export type DomainLane = {
 		query: ProviderCallbackListQueryInput,
 	): Promise<ProviderCallbackList>;
 	getProviderCallback(callbackId: string): Promise<ProviderCallbackDetail>;
+	creditReceipt(receiptId: string, input: unknown): Promise<ReceiptDetail>;
 	listPaymentMethods(
 		query: PaymentMethodListQueryInput,
 	): Promise<PaymentMethodList>;
@@ -662,6 +664,10 @@ export const createDomainLane = (input: {
 		},
 		getProviderCallback: (callbackId) =>
 			run((ctx) => readProviderCallbackDetail(ctx, callbackId)),
+		creditReceipt: async (receiptId, payload) =>
+			creditReceipt(callables(), receiptId, payload, (id) =>
+				run((ctx) => readReceiptDetail(ctx, id)),
+			),
 		listPaymentMethods: (query) => {
 			const parsed = paymentMethodListQuerySchema.safeParse(query);
 			if (!parsed.success) {
@@ -1034,6 +1040,7 @@ const RECEIPTS_PATH = `${DOMAIN_LANE_BASE}/receipts`;
 const RECEIPT_DETAIL_PATH = `${RECEIPTS_PATH}/${ID_SEGMENT}`;
 const CALLBACKS_PATH = `${DOMAIN_LANE_BASE}/callbacks`;
 const CALLBACK_DETAIL_PATH = `${CALLBACKS_PATH}/${ID_SEGMENT}`;
+const RECEIPT_CREDIT_PATH = `${RECEIPT_DETAIL_PATH}/credit`;
 const PAYMENT_METHODS_PATH = `${DOMAIN_LANE_BASE}/payment-methods`;
 const PAYMENT_METHOD_DETAIL_PATH = `${PAYMENT_METHODS_PATH}/${ID_SEGMENT}`;
 const PAYMENT_METHOD_ATTACH_PATH = `${PAYMENT_METHOD_DETAIL_PATH}/attach`;
@@ -1315,6 +1322,19 @@ export const domainRoutes = (lane: DomainLane): DomainRoute[] => [
 		path: RECEIPT_DETAIL_PATH,
 		handle: (url) =>
 			byId(RECEIPTS_PATH, url, "receipt", (id) => lane.getReceipt(id)),
+	},
+	{
+		method: "POST",
+		op: "receipts.credit",
+		path: RECEIPT_CREDIT_PATH,
+		handle: (url, body) =>
+			byId(
+				RECEIPTS_PATH,
+				url,
+				"receipt",
+				(id) => lane.creditReceipt(id, body),
+				"credit",
+			),
 	},
 	{
 		method: "GET",

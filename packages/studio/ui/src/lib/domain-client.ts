@@ -186,6 +186,7 @@ import type {
 	ProviderCallbackDetail,
 	ProviderCallbackList,
 	ProviderCallbackListQueryInput,
+	ReceiptCreditInput,
 	ReceiptDetail,
 	ReceiptList,
 	ReceiptListQueryInput,
@@ -291,6 +292,11 @@ export type DomainClient = {
 		id: string,
 		signal?: AbortSignal,
 	): Promise<ProviderCallbackDetail>;
+	creditReceipt(
+		id: string,
+		input: ReceiptCreditInput,
+		signal?: AbortSignal,
+	): Promise<ReceiptDetail>;
 	listPaymentMethods(
 		query: PaymentMethodListQueryInput,
 		signal?: AbortSignal,
@@ -781,6 +787,13 @@ export const createDomainClient = (
 				`${DOMAIN_LANE_BASE}/callbacks/${encodeURIComponent(id)}`,
 				providerCallbackDetailSchema,
 				signal,
+			),
+		creditReceipt: (id, input, signal) =>
+			request(
+				`${DOMAIN_LANE_BASE}/receipts/${encodeURIComponent(id)}/credit`,
+				receiptDetailSchema,
+				signal,
+				{ method: "POST", body: input },
 			),
 		listPaymentMethods: (query, signal) => {
 			const encoded = encodePaymentMethodListQuery(query);
