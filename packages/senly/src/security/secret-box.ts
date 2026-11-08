@@ -1,41 +1,18 @@
 import { Buffer } from "node:buffer";
-import {
-	createCipheriv,
-	createDecipheriv,
-	hkdfSync,
-	randomBytes,
-} from "node:crypto";
+import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
+
+import { deriveInstanceKey } from "./instance-key";
 
 const VERSION = "sb1";
 const SEPARATOR = ".";
 const IV_BYTES = 12;
 const TAG_BYTES = 16;
-const KEY_BYTES = 32;
-
-const HKDF_SALT = "senly:secret-box:v1";
-const HKDF_INFO = "senly:field-encryption:aes-256-gcm";
 
 const b64url = (bytes: Uint8Array): string =>
 	Buffer.from(bytes).toString("base64url");
 
-const deriveKey = (masterSecret: string): Uint8Array => {
-	if (!masterSecret) {
-		throw new Error(
-			"secret-box: a non-empty instance secret is required to derive the field-encryption key",
-		);
-	}
-	const derived = hkdfSync(
-		"sha256",
-		Buffer.from(masterSecret, "utf8"),
-		Buffer.from(HKDF_SALT, "utf8"),
-		Buffer.from(HKDF_INFO, "utf8"),
-		KEY_BYTES,
-	);
-	return Buffer.from(derived);
-};
-
 export const sealSecret = (plaintext: string, masterSecret: string): string => {
-	const key = deriveKey(masterSecret);
+	const key = deriveInstanceKey(masterSecret, "field-encryption");
 	const iv = randomBytes(IV_BYTES);
 	const cipher = createCipheriv("aes-256-gcm", key, iv);
 	const ciphertext = Buffer.concat([
@@ -61,7 +38,7 @@ export const openSecret = (sealed: string, masterSecret: string): string => {
 	if (iv.length !== IV_BYTES || tag.length !== TAG_BYTES) {
 		throw new Error("secret-box: sealed envelope has invalid IV or tag length");
 	}
-	const key = deriveKey(masterSecret);
+	const key = deriveInstanceKey(masterSecret, "field-encryption");
 	const decipher = createDecipheriv("aes-256-gcm", key, iv);
 	decipher.setAuthTag(tag);
 	const plaintext = Buffer.concat([
