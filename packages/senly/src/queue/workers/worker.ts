@@ -56,7 +56,10 @@ import {
 import { syncSubscriptionBenefits } from "@/core/benefits/plan-change";
 import { emitCustomerStateChanged } from "@/core/benefits/state-changed";
 import { readCheckoutChargeSnapshot } from "@/core/checkout/charge-snapshot";
-import { recordCheckoutDiscountRedemption } from "@/core/checkout/session-discount";
+import {
+	claimCheckoutDiscount,
+	recordCheckoutDiscountRedemption,
+} from "@/core/checkout/session-discount";
 import {
 	type CheckoutSubscriptionStart,
 	runCheckoutSubscriptionEffects,
@@ -1693,6 +1696,7 @@ const settlePaymentCallback = async (
 			if (checkoutSession.status !== CheckoutSessionStatus.COMPLETE) {
 				const completedAt = getCurrentUnixTimestamp();
 				let subscriptionStart: CheckoutSubscriptionStart | null = null;
+				let discountRefusedEvent: EventResponse | null = null;
 
 				const checkoutSessionCompleted = await atomicStateChange(
 					adapter,
@@ -1720,6 +1724,42 @@ const settlePaymentCallback = async (
 									...checkoutSession.metadata,
 									_senly_benefit_ids: benefits.map((benefit) => benefit.id),
 								};
+							}
+
+							const chargedDiscountAmount = checkoutSession.discount_id
+								? (readCheckoutChargeSnapshot(
+										checkoutSession.metadata,
+										data.payment_intent_id,
+									)?.discount_amount ?? 0)
+								: 0;
+							if (checkoutSession.discount_id && chargedDiscountAmount > 0) {
+								await internalAdapter.lockCustomer(
+									stripPrefix(checkoutSession.customer_id),
+								);
+								const claimed = await claimCheckoutDiscount(adapter, {
+									discount_id: checkoutSession.discount_id,
+									customer_id: checkoutSession.customer_id,
+								});
+								if (!claimed) {
+									const expired = await internalAdapter.expireCheckoutSession(
+										stripPrefix(checkoutSession.id),
+									);
+									if (expired) {
+										discountRefusedEvent = await internalAdapter.createEvent({
+											type: EventsEnum.CHECKOUT_SESSION_EXPIRED,
+											data: { checkout_session: expired },
+											object_type: "checkout_session",
+											object_id: stripPrefix(expired.id),
+											api_version: apiVersion,
+											request_id: `cb:${data.provider_transaction_id}`,
+											idempotency_key: generateEventIdempotencyKey(
+												EventsEnum.CHECKOUT_SESSION_EXPIRED,
+												stripPrefix(expired.id),
+											),
+										});
+									}
+									return null;
+								}
 							}
 
 							const completed =
@@ -1891,6 +1931,13 @@ const settlePaymentCallback = async (
 				);
 
 				const completedSession = checkoutSessionCompleted.result;
+				if (discountRefusedEvent) {
+					await runWorkerPostCommitEffects(
+						context,
+						discountRefusedEvent,
+						"checkout_session.expired",
+					);
+				}
 
 				if (!completedSession) {
 					const currentSession = await internalAdapter.findCheckoutSessionById(
