@@ -3992,6 +3992,66 @@ const autoChargeInvoice = async (
 	}
 };
 
+export const settleExhaustedInvoiceAutoCharge = async (
+	context: PaymentContext,
+	internalAdapter: InternalAdapter,
+	adapter: DBAdapter,
+	job: Job<InvoiceJobData>,
+) => {
+	const { data } = job.data as Extract<InvoiceJobData, { type: "auto_charge" }>;
+	const invoice = await internalAdapter.findInvoiceById(data.invoice_id);
+	const paymentIntentId = invoice?.payment_intent_id;
+	if (!invoice || !paymentIntentId) return;
+	const requestId = `job:${job.id}`;
+	const error = paymentErrorFor("payment_initiation_failed", realClock.now());
+	const settled = await runWithTransaction(
+		adapter,
+		async () => {
+			await internalAdapter.lockInvoiceWithOwners(invoice.id);
+			const live = await internalAdapter.findPaymentIntentById(paymentIntentId);
+			if (
+				live?.status !== PaymentIntentStatus.REQUIRES_CONFIRMATION ||
+				live.provider_transaction_id
+			) {
+				return null;
+			}
+			const canceled = await cancelUnsentPaymentIntentInTransaction(
+				internalAdapter,
+				live,
+				{
+					apiVersion: context.version,
+					requestId,
+					audit: {
+						actor_type: AuditActor.SYSTEM,
+						...getWorkerAuditMetadata(requestId),
+					},
+				},
+				"payment_initiation_failed",
+			);
+			if (!canceled) return null;
+			const failure = await recordInvoicePaymentFailure(
+				internalAdapter,
+				canceled.paymentIntent,
+				{
+					apiVersion: context.version,
+					requestId,
+					error: { code: error.code, message: error.message },
+					dunning: dunningPolicyOf(context),
+				},
+			);
+			return { canceled, failure };
+		},
+		{ requireTransaction: true },
+	);
+	if (!settled) return;
+	await runCanceledInvoicePaymentIntentEffects(
+		context,
+		[settled.canceled],
+		"payment_initiation_failed",
+	);
+	await runInvoicePaymentFailureEffects(context, settled.failure);
+};
+
 export const handleInvoiceVoid = async (
 	context: PaymentContext,
 	job: Job<InvoiceJobData>,
