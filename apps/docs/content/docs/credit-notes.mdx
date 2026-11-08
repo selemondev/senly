@@ -70,28 +70,28 @@ The invoice's status decides which outcomes a credit note can use.
 
 An invoice paid off by a credit note sends `invoice.paid`, and its `PAST_DUE` or `UNPAID` subscription returns to `ACTIVE`.
 
-A `REFUND` credit note's refund is sent to M-PESA with `POST /refunds/:id/process`, like any other [refund](/docs/refunds).
+A `REFUND` credit note's refund is sent to M-PESA with `POST /refunds/:id/process`, like any other [refund](/docs/refunds). It posts the credit note's own `tax` as VAT, and `POST /refunds/:id/cancel` refuses it with `REFUND_LINKED_TO_CREDIT_NOTE` (409).
 
 ### Amount limits
 
 - **All credit notes** on an invoice add up to at most the invoice `total`. Credit by line stops at each line's total after discount and VAT.
 - **`REDUCE_AMOUNT_DUE`** credits at most the current `amount_due`, and waits for a payment in progress to end.
-- **`REFUND` and `CUSTOMER_BALANCE`** credit at most `amount_paid`, less earlier refunds and earlier credit notes with those outcomes.
+- **`REFUND` and `CUSTOMER_BALANCE`** credit at most `amount_paid`, less earlier refunds and earlier credit notes with those outcomes. A refund of one payment stays within that payment and within this invoice limit.
 - **`REFUND`** needs a succeeded M-PESA payment on the invoice, and an amount in whole shillings (a multiple of `100`) unless it is the whole amount still refundable.
 
 ## Numbers
 
-Credit notes are numbered in one sequence: `CN-000001`, then `CN-000002`. Voided credit notes keep their numbers.
+Credit notes are numbered in one sequence: `CN-000001`, then `CN-000002`. Voided credit notes keep their numbers. `invoices.numberPrefix` cannot be `CN-`.
 
 ## VAT
 
 `tax` holds the VAT inside the credit note's `amount`, in the invoice's VAT share. On an invoice with a total of `116000` and VAT of `16000`, a credit note for `58000` carries `tax: 8000`. Credit by line takes each line's VAT share, and each entry in `lines` carries its own `tax`. VAT credited across all credit notes never exceeds the invoice's VAT.
 
-| Outcome             | Ledger                                                                                   |
-| ------------------- | ---------------------------------------------------------------------------------------- |
-| `REDUCE_AMOUNT_DUE` | No entry; later payments book VAT on `total - amount_credited` and `tax - tax_credited`. |
-| `CUSTOMER_BALANCE`  | Debits `REVENUE` and `VAT_PAYABLE`, credits `CUSTOMER_BALANCE`.                          |
-| `REFUND`            | The refund books its entries when M-PESA confirms the reversal.                          |
+| Outcome             | Ledger                                                                 |
+| ------------------- | ---------------------------------------------------------------------- |
+| `REDUCE_AMOUNT_DUE` | No entry; later payments book VAT up to `tax - tax_credited` in total. |
+| `CUSTOMER_BALANCE`  | Debits `REVENUE` and `VAT_PAYABLE`, credits `CUSTOMER_BALANCE`.        |
+| `REFUND`            | The refund books its entries when M-PESA confirms the reversal.        |
 
 ## Voiding
 
@@ -147,4 +147,5 @@ A `REFUND` credit note also sends `refund.created`, and a `CUSTOMER_BALANCE` cre
 | `CREDIT_NOTE_LINE_NOT_FOUND`         | 409    | An `invoice_item_id` is not on the invoice.                                         |
 | `CREDIT_NOTE_REFUND_UNAVAILABLE`     | 409    | The invoice has no succeeded M-PESA payment, or too little of it is left to refund. |
 | `INVOICE_PAYMENT_IN_PROGRESS`        | 409    | A payment on the invoice is in progress.                                            |
+| `REFUND_LINKED_TO_CREDIT_NOTE`       | 409    | A cancel targets the refund of an issued `REFUND` credit note.                      |
 | `CREDIT_NOTE_NOT_VOIDABLE`           | 409    | The credit note is already void, is a `REFUND`, or its credit is already spent.     |
