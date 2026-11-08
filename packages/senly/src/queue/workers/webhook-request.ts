@@ -127,3 +127,31 @@ export const webhookFailureMessage = (
 	response.status >= 300 && response.status < 400
 		? `HTTP ${response.status}: redirect to ${response.headers.get("location") ?? "no Location header"} not followed; register the final webhook URL`
 		: `HTTP ${response.status}: ${responseSummary}`;
+
+const DELAY_SECONDS = /^\d+$/;
+
+export const parseRetryAfter = (
+	header: string | null,
+	now: Date,
+	maxRetryAfterSeconds = 86_400,
+): number | null => {
+	if (header === null) return null;
+	const value = header.trim();
+	if (value === "") return null;
+	const capMs = maxRetryAfterSeconds * 1000;
+	if (DELAY_SECONDS.test(value)) return Math.min(Number(value) * 1000, capMs);
+	const at = Date.parse(value);
+	if (Number.isNaN(at)) return null;
+	return Math.min(Math.max(at - now.getTime(), 0), capMs);
+};
+
+export const webhookThrottleMessage = (
+	status: number,
+	until: Date,
+	retryAfterMs: number | null,
+): string =>
+	`HTTP ${status}: throttled until ${until.toISOString().slice(11, 16)} UTC (${
+		retryAfterMs === null
+			? "no Retry-After"
+			: `Retry-After ${Math.round(retryAfterMs / 1000)} s`
+	})`;

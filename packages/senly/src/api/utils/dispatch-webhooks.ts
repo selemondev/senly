@@ -21,7 +21,7 @@ export const enqueueWebhookDeliveriesForEvent = async (
 		try {
 			await enqueueWebhookDelivery(
 				context.internalQueues as InternalQueues,
-				webhookDeliveryJobData(delivery, context.version),
+				webhookDeliveryJobData(delivery),
 			);
 		} catch (error) {
 			const log = createLogContext({

@@ -664,6 +664,12 @@ export const updateWebhookEndpoint = (rateLimiter: RateLimiters) =>
 									404,
 								);
 							}
+							if (is_active === false) {
+								await ctx.context.internalAdapter.failQueuedWebhookDeliveries(
+									id,
+									"Webhook endpoint disabled before delivery",
+								);
+							}
 							return updated;
 						},
 						event: (updated) => ({
