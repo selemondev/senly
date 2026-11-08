@@ -261,6 +261,10 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		"Send this usage as a meter event with POST /meter_events for the price's meter.",
 		"Do not retry as a usage record; send this usage with POST /meter_events for the meter named in context.meter_id.",
 	),
+	USAGE_AGGREGATION_NEEDS_METER: refusal(
+		"Use COUNT, SUM, MAX, MIN, AVG, LAST_DURING_PERIOD or LAST_EVER on a price billed from usage records, or bill unique values through a meter with a metered price.",
+		"Do not retry as is; set usage_aggregation to COUNT, SUM, MAX, MIN, AVG, LAST_DURING_PERIOD or LAST_EVER, or create a METERED price with the meter_id of a UNIQUE_COUNT meter.",
+	),
 	WEBHOOK_DELIVERY_IN_PROGRESS: {
 		action:
 			"Wait for the current attempt to finish, then replay the webhook delivery only if GET /webhook-deliveries/:id shows FAILED.",
