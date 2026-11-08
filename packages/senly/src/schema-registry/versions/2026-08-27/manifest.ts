@@ -64,5 +64,6 @@ export default defineTableVersionManifest({
 		"customer_portal_sessions",
 		"usage_alerts",
 		"payment_links",
+		"credit_notes",
 	],
 });

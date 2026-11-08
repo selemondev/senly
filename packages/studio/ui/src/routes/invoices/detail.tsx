@@ -62,6 +62,7 @@ import { useDomainClient } from "../customers/client";
 import { initialEventsSearch } from "../events/search";
 import { invoiceActionsFor, invoiceHasPdf } from "./actions";
 import type { InvoiceAction } from "./actions";
+import { InvoiceCreditNotesCard } from "./credit-notes-card";
 import {
 	attemptOf,
 	formatZonedTime,
@@ -804,6 +805,13 @@ export const InvoiceDetailPage = (): ReactElement => {
 					)
 				}
 			/>
+			{invoice.status === "DRAFT" ? null : (
+				<InvoiceCreditNotesCard
+					invoice={invoice}
+					lines={lines}
+					readOnly={readOnly}
+				/>
+			)}
 			<PaymentIntentsCard
 				intents={paymentIntents}
 				record="invoice"

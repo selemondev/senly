@@ -67,7 +67,10 @@ import {
 import type { ModelMap } from "@/core/db/hooks";
 import { resolveDiscountApplicability } from "@/core/discounts/applicability";
 import { isUniqueConstraintViolation } from "@/core/idempotency";
-import { createInvoiceNumberAllocator } from "@/core/invoices/invoice-number";
+import {
+	CREDIT_NOTE_NUMBER_PREFIX,
+	createInvoiceNumberAllocator,
+} from "@/core/invoices/invoice-number";
 import type { PartialPaymentsSetting } from "@/core/invoices/partial-payments";
 import {
 	calculateLineTax,
@@ -119,6 +122,7 @@ import type {
 	BenefitOauthLinkResponse,
 	BenefitResponse,
 	CheckoutSessionResponse as PublicCheckoutSessionResponse,
+	CreditNoteResponse,
 	CustomerBalanceTransactionResponse,
 	CustomerCreate as PublicCustomerCreate,
 	CustomerDeleteResponse,
@@ -375,6 +379,14 @@ type EventDataMap = {
 	};
 	[EventsEnum.CUSTOMER_BALANCE_TRANSACTION_CREATED]: {
 		customer_balance_transaction: CustomerBalanceTransactionResponse;
+	};
+	[EventsEnum.CREDIT_NOTE_CREATED]: {
+		credit_note: CreditNoteResponse;
+		invoice: InvoiceResponse;
+	};
+	[EventsEnum.CREDIT_NOTE_VOIDED]: {
+		credit_note: CreditNoteResponse;
+		invoice: InvoiceResponse;
 	};
 
 	[EventsEnum.DISCOUNT_CREATED]: { discount: DiscountResponse };
@@ -1271,6 +1283,8 @@ const invoiceResponse = (result: DbInvoice) => ({
 	total: result.total,
 	amount_paid: result.amount_paid,
 	balance_applied: result.balance_applied,
+	amount_credited: result.amount_credited,
+	tax_credited: result.tax_credited,
 	amount_due: result.amount_due,
 	amount_remaining: result.amount_due,
 	partial_payments: result.partial_payments ?? null,
@@ -2454,6 +2468,11 @@ export const createInternalAdapter = (
 	const invoiceNumbers = createInvoiceNumberAllocator(
 		{ create, findOne, increment },
 		options.invoiceNumberPrefix,
+	);
+	const creditNoteNumbers = createInvoiceNumberAllocator(
+		{ create, findOne, increment },
+		CREDIT_NOTE_NUMBER_PREFIX,
+		"credit_notes",
 	);
 
 	const failQueuedDeliveries = (endpointId: string, error: string) =>
@@ -4701,7 +4720,8 @@ export const createInternalAdapter = (
 			if (lines.length < INVOICE_LINE_BATCH) break;
 		}
 		const total = subtotal + tax - discount;
-		const amountDue = total - BigInt(invoice.amount_paid);
+		const amountDue =
+			total - BigInt(invoice.amount_paid) - BigInt(invoice.amount_credited);
 		if (subtotal < 0n || total < 0n || amountDue < 0n) {
 			throw new ApiError(
 				"This change would make the invoice total negative.",
@@ -6054,7 +6074,10 @@ export const createInternalAdapter = (
 
 		lockCustomer,
 
-		ensureInvoiceNumberSequence: invoiceNumbers.ensureSequence,
+		ensureInvoiceNumberSequence: async () => {
+			await invoiceNumbers.ensureSequence();
+			await creditNoteNumbers.ensureSequence();
+		},
 
 		bumpCustomerStateVersion: async (customerId: string) => {
 			const version = await increment(
@@ -10884,7 +10907,7 @@ export const createInternalAdapter = (
 						],
 						{
 							status: InvoiceStatus.PAID,
-							amount_paid: result.total,
+							amount_paid: result.total - result.amount_credited,
 							amount_due: 0,
 							paid_at: finalizedAt,
 						},
@@ -10915,11 +10938,12 @@ export const createInternalAdapter = (
 			);
 			if (!invoice) return null;
 
+			const payable = invoice.total - invoice.amount_credited;
 			const amountPaid = Math.min(
-				invoice.total,
+				payable,
 				invoice.amount_paid + data.amount_paid,
 			);
-			const amountDue = invoice.total - amountPaid;
+			const amountDue = payable - amountPaid;
 			const result = await update(
 				"invoices",
 				[{ field: "id", value: invoiceId }],

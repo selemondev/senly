@@ -14,6 +14,7 @@ import { ChartColumnIncreasingIcon } from "../icons/chart-column-increasing";
 import { ClockIcon } from "../icons/clock";
 import { CreditCardIcon } from "../icons/credit-card";
 import { DollarSignIcon } from "../icons/dollar-sign";
+import { FileMinusIcon } from "../icons/file-minus";
 import { FileTextIcon } from "../icons/file-text";
 import { GaugeIcon } from "../icons/gauge";
 import { HistoryIcon } from "../icons/history";
@@ -142,6 +143,13 @@ export const NAV_GROUPS: NavGroup[] = [
 				icon: FileTextIcon,
 				to: "/invoices",
 				goKey: "I",
+			},
+			{
+				id: "credit-notes",
+				label: "Credit notes",
+				icon: FileMinusIcon,
+				to: "/credit-notes",
+				goKey: "X",
 			},
 			{
 				id: "checkout",

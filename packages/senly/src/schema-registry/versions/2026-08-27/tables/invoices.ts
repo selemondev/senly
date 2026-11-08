@@ -35,6 +35,8 @@ export const invoiceSchema = defineTable(
 		amountPaid: column.bigint("amount_paid").default(0n).notNull(),
 		amountDue: column.bigint("amount_due").default(0n).notNull(),
 		balanceApplied: column.bigint("balance_applied").default(0n).notNull(),
+		amountCredited: column.bigint("amount_credited").default(0n).notNull(),
+		taxCredited: column.bigint("tax_credited").default(0n).notNull(),
 		currency: column
 			.enum("currency", ["KES"] as const, { enumName: "currency_type" })
 			.default("KES")
@@ -160,6 +162,14 @@ export const invoiceSchema = defineTable(
 		invoicesBalanceAppliedNonNegativeCheck: nonNegative(
 			"invoices_balance_applied_non_negative_check",
 			table.balanceApplied,
+		),
+		invoicesAmountCreditedNonNegativeCheck: nonNegative(
+			"invoices_amount_credited_non_negative_check",
+			table.amountCredited,
+		),
+		invoicesTaxCreditedNonNegativeCheck: nonNegative(
+			"invoices_tax_credited_non_negative_check",
+			table.taxCredited,
 		),
 		invoicesPeriodRangeCheck: dateRange("invoices_period_range_check", {
 			start: table.periodStart,

@@ -14,6 +14,8 @@ export const customerBalanceTransactionType = pgEnum(
 		"REFUND_RETURNED",
 		"REFUND_RECLAIMED",
 		"ADJUSTMENT",
+		"CREDIT_NOTE",
+		"CREDIT_NOTE_VOID",
 	],
 );
 
@@ -292,4 +294,23 @@ export const providerCallbackOutcome = pgEnum("provider_callback_outcome", [
 	"dropped",
 	"failed",
 	"interim_result",
+]);
+
+export const creditNoteStatus = pgEnum("credit_note_status", [
+	"ISSUED",
+	"VOID",
+]);
+
+export const creditNoteOutcome = pgEnum("credit_note_outcome", [
+	"REDUCE_AMOUNT_DUE",
+	"REFUND",
+	"CUSTOMER_BALANCE",
+]);
+
+export const creditNoteReason = pgEnum("credit_note_reason", [
+	"DUPLICATE",
+	"FRAUDULENT",
+	"ORDER_CHANGE",
+	"PRODUCT_UNSATISFACTORY",
+	"OTHER",
 ]);
