@@ -24,6 +24,7 @@ export interface InvoiceRow {
 	readonly discount: number;
 	readonly total: number;
 	readonly amountPaid: number;
+	readonly amountCredited?: number;
 	readonly amountDue: number;
 	readonly status: string;
 }
