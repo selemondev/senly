@@ -1,0 +1,52 @@
+import { enqueueEmail } from "@/core/queue/queues/jobs";
+import type { InvoiceResponse } from "@/core/schemas";
+import type { InternalAdapter, PaymentContext } from "@/core/types/context";
+import type { InternalQueues } from "@/core/types/queues.interface";
+import { buildInvoicePaymentUrl } from "@/core/utils/checkout-links";
+
+export const enqueueInvoiceFinalizedEmail = async (
+	context: PaymentContext,
+	internalAdapter: InternalAdapter,
+	queues: InternalQueues,
+	invoice: InvoiceResponse,
+) => {
+	const customer = await internalAdapter.findCustomerById(invoice.customer_id);
+	if (!customer) {
+		throw new Error(`Customer ${invoice.customer_id} not found`);
+	}
+
+	const paymentToken =
+		invoice.collection_method === "SEND_INVOICE"
+			? await internalAdapter.findInvoicePaymentToken(invoice.id)
+			: null;
+	const paymentLink =
+		paymentToken && context.baseURL
+			? buildInvoicePaymentUrl(context.baseURL, paymentToken)
+			: undefined;
+
+	if (invoice.collection_method === "SEND_INVOICE" && !paymentLink) {
+		context.logger.warn(
+			"Finalized a SEND_INVOICE invoice without a payment link; customers cannot pay it over email. Ensure baseURL (SENLY_URL) is configured.",
+			{
+				invoice: { invoiceId: invoice.id },
+				details: {
+					hasBaseUrl: Boolean(context.baseURL),
+					hasPaymentToken: Boolean(paymentToken),
+				},
+			},
+		);
+	}
+
+	await enqueueEmail(queues, {
+		type: "invoice.finalized",
+		to: customer.email,
+		customer_id: invoice.customer_id,
+		data: {
+			invoice_id: invoice.id,
+			invoice_number: invoice.number,
+			amount_due: invoice.amount_due,
+			...(paymentLink ? { payment_link: paymentLink } : {}),
+			...(invoice.due_date ? { due_date: invoice.due_date } : {}),
+		},
+	});
+};

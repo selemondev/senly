@@ -61,6 +61,7 @@ import { now, realClock, runWithClock } from "@/core/context/clock";
 import { getAdapterOperations } from "@/core/db/hooks";
 import { stripPrefix } from "@/core/db/utils";
 import { isUniqueConstraintViolation } from "@/core/idempotency";
+import { enqueueInvoiceFinalizedEmail } from "@/core/invoices/finalized-email";
 import type { InvoicePaymentOutcome } from "@/core/invoices/settle-invoice";
 import {
 	applySucceededPaymentToInvoice,
@@ -3561,42 +3562,7 @@ const finalizeDraftInvoice = async (
 		});
 	}
 
-	const customer = await requireCustomer(internalAdapter, result.customer_id);
-
-	const paymentToken =
-		result.collection_method === "SEND_INVOICE"
-			? await internalAdapter.findInvoicePaymentToken(data.invoice_id)
-			: null;
-	const paymentLink =
-		paymentToken && context.baseURL
-			? buildInvoicePaymentUrl(context.baseURL, paymentToken)
-			: undefined;
-
-	if (result.collection_method === "SEND_INVOICE" && !paymentLink) {
-		context.logger.warn(
-			"Finalized a SEND_INVOICE invoice without a payment link; customers cannot pay it over email. Ensure baseURL (SENLY_URL) is configured.",
-			{
-				invoice: { invoiceId: data.invoice_id },
-				details: {
-					hasBaseUrl: Boolean(context.baseURL),
-					hasPaymentToken: Boolean(paymentToken),
-				},
-			},
-		);
-	}
-
-	await enqueueEmail(queues, {
-		type: "invoice.finalized",
-		to: customer.email,
-		customer_id: result.customer_id,
-		data: {
-			invoice_id: result.id,
-			invoice_number: result.number,
-			amount_due: result.amount_due,
-			...(paymentLink ? { payment_link: paymentLink } : {}),
-			...(result.due_date ? { due_date: result.due_date } : {}),
-		},
-	});
+	await enqueueInvoiceFinalizedEmail(context, internalAdapter, queues, result);
 };
 
 export const handleInvoiceAutoCharge = async (
