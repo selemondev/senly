@@ -15,6 +15,25 @@ A meter adds up a customer's usage events, and each renewal invoice of a subscri
 - An event resent with the idempotency key of a stored event returns the stored event, whatever its timestamp.
 - A usage record on a subscription item whose price is METERED is refused with `400 USAGE_RECORD_ON_METERED_PRICE`; a metered price bills from meter events.
 
+## Aggregations
+
+A meter's `aggregation` sets the quantity each period bills from the customer's matching events. Every aggregation except `COUNT` reads the event property named in `aggregation_property`.
+
+- `COUNT`: the number of events; 0 for a period with no events.
+- `SUM`: the total of the values; 0 for a period with no values.
+- `MAX`: the highest value; 0 for a period with no values.
+- `MIN`: the lowest value; 0 for a period with no values.
+- `AVG`: the mean of the values, rounded half up to a whole unit once per period (3, 4 and 10 give 6); 0 for a period with no values.
+- `UNIQUE_COUNT`: the number of distinct values in the period, with `"42"` and `42` counted as one value; 0 for a period with no values.
+- `LAST_DURING_PERIOD`: the value of the period's latest event; 0 for a period with no values.
+- `LAST_EVER`: the value of the latest event up to the period's end, from any period; 0 when no event has a value.
+
+### Property values
+
+- `SUM`, `MAX`, `MIN`, `AVG`, `LAST_DURING_PERIOD` and `LAST_EVER` read whole numbers from 0 to 2,147,483,647. An event with another value is refused with `400 INVALID_METER_PROPERTY`.
+- `UNIQUE_COUNT` reads strings and integers. An event with another value is refused with `400 INVALID_METER_PROPERTY`.
+- A price billed from usage records accepts every aggregation except `UNIQUE_COUNT`, which is refused with `400 USAGE_AGGREGATION_NEEDS_METER`.
+
 ## Subscriptions on one meter
 
 Usage on a meter belongs to the customer. Each live subscription with a price on that meter bills all of the customer's usage for its period.
