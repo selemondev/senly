@@ -30,6 +30,8 @@ import type {
 	DbCustomer,
 	DbCustomerBalanceTransaction,
 	DbCustomerBalanceTransactionInsert,
+	DbCustomerPortalSession,
+	DbCustomerPortalSessionInsert,
 	DbCustomerInsert,
 	DbCustomerMeterCredit,
 	DbCustomerMeterCreditBalance,
@@ -154,6 +156,11 @@ export type ModelMap = {
 		select: DbCustomerBalanceTransaction;
 		insert: DbCustomerBalanceTransactionInsert;
 		update: DefaultUpdate<DbCustomerBalanceTransactionInsert>;
+	};
+	customer_portal_sessions: {
+		select: DbCustomerPortalSession;
+		insert: DbCustomerPortalSessionInsert;
+		update: DefaultUpdate<DbCustomerPortalSessionInsert>;
 	};
 	products: {
 		select: DbProduct;

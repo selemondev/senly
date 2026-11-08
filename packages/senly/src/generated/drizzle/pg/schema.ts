@@ -22,6 +22,7 @@ export * from "./tables/customer-meter-credit-balances";
 export * from "./tables/customer-meter-credit-consumptions";
 export * from "./tables/customer-meter-credit-remainders";
 export * from "./tables/customer-meter-credits";
+export * from "./tables/customer-portal-sessions";
 export * from "./tables/customers";
 export * from "./tables/discount-customers";
 export * from "./tables/discount-prices";

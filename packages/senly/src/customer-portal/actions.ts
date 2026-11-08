@@ -1,0 +1,776 @@
+import {
+	ApiError,
+	type PayLinkUnavailableReason,
+	payLinkUnavailableGuidance,
+} from "@senly/errors";
+import {
+	AuditAction,
+	CollectionMethod,
+	Currency,
+	EventsEnum,
+	InvoiceStatus,
+	PaymentProviders,
+	SubscriptionStatus,
+} from "@senly/shared";
+
+import { startInvoiceTokenPayment } from "@/core/api/routes/pay";
+import { requirePaymentPhoneNumber } from "@/core/api/routes/pay/link-payment";
+import { ensureSubscriptionModifiable } from "@/core/api/routes/subscriptions";
+import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
+import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
+import { atomicStateChange } from "@/core/atom/atomic-state-change";
+import { emitCustomerStateChanged } from "@/core/benefits/state-changed";
+import { runWithTransaction } from "@/core/context";
+import { runWithClock } from "@/core/context/clock";
+import { violatesConstraint } from "@/core/idempotency";
+import { maskPhoneNumber } from "@/core/payments/progress-events";
+import type {
+	CustomerPortalInvoice,
+	CustomerPortalMeterUsage,
+	CustomerPortalPaymentMethod,
+	CustomerPortalSubscription,
+	EventResponse,
+	InvoiceResponse,
+	PaymentMethodResponse,
+	SubscriptionResponse,
+} from "@/core/schemas";
+import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
+import { buildInvoicePaymentUrl } from "@/core/utils/checkout-links";
+
+import type { PortalRouteContext, PortalSession } from "./session";
+import { auditPortalAction } from "./session";
+
+const OPEN_INVOICE_PAGE = 100;
+
+const portalActor = ({ sessionId, customer }: PortalSession) => ({
+	sessionId,
+	customerId: customer.id,
+});
+
+const portalPaymentMethodView = (
+	method: PaymentMethodResponse,
+	defaultId: string | null,
+): CustomerPortalPaymentMethod => ({
+	id: method.id,
+	object: "payment_method",
+	provider: method.provider,
+	phone_number: maskPhoneNumber(method.phone_number),
+	is_default: method.id === defaultId,
+});
+
+const isPayable = (invoice: InvoiceResponse) =>
+	(invoice.status === InvoiceStatus.OPEN ||
+		invoice.status === InvoiceStatus.UNCOLLECTIBLE) &&
+	invoice.amount_due > 0;
+
+const portalInvoiceView = async (
+	ctx: PortalRouteContext,
+	invoice: InvoiceResponse,
+): Promise<CustomerPortalInvoice> => {
+	const paymentToken = isPayable(invoice)
+		? await ctx.context.internalAdapter.findInvoicePaymentToken(invoice.id)
+		: null;
+	return {
+		id: invoice.id,
+		object: "invoice",
+		number: invoice.number,
+		status: invoice.status,
+		currency: invoice.currency,
+		total: invoice.total,
+		amount_paid: invoice.amount_paid,
+		balance_applied: invoice.balance_applied,
+		amount_due: invoice.amount_due,
+		due_date: invoice.due_date,
+		period: invoice.period,
+		created_at: invoice.created_at,
+		finalized_at: invoice.finalized_at,
+		paid_at: invoice.paid_at,
+		pay_url: paymentToken
+			? buildInvoicePaymentUrl(ctx.context.baseURL, paymentToken)
+			: null,
+	};
+};
+
+const portalSubscriptionView = async (
+	ctx: PortalRouteContext,
+	subscription: SubscriptionResponse,
+): Promise<CustomerPortalSubscription> => ({
+	id: subscription.id,
+	object: "subscription",
+	status: subscription.status,
+	items: await Promise.all(
+		subscription.items.map(async (item) => {
+			const product = await ctx.context.internalAdapter.findProductById(
+				item.price.product_id,
+			);
+			return {
+				id: item.id,
+				price_id: item.price.id,
+				product_id: item.price.product_id,
+				product_name: product?.name ?? null,
+				unit_amount: item.price.unit_amount,
+				currency: item.price.currency,
+				billing_interval: item.price.billing_interval,
+				billing_interval_count: item.price.billing_interval_count,
+				quantity: item.quantity,
+			};
+		}),
+	),
+	current_period_start: subscription.current_period_start,
+	current_period_end: subscription.current_period_end,
+	trial_end: subscription.trial_end,
+	cancel_at_period_end: subscription.cancel_at_period_end,
+	cancel_at: subscription.cancel_at,
+	canceled_at: subscription.canceled_at,
+	ended_at: subscription.ended_at,
+	paused_at: subscription.paused_at,
+});
+
+const sumOpenInvoices = async (ctx: PortalRouteContext, customerId: string) => {
+	let count = 0;
+	let amountDue = 0;
+	let startingAfter: string | undefined;
+	for (;;) {
+		const page = await ctx.context.internalAdapter.listInvoices(
+			OPEN_INVOICE_PAGE,
+			startingAfter,
+			undefined,
+			{ customer_id: customerId, status: InvoiceStatus.OPEN },
+		);
+		for (const invoice of page.data) {
+			count += 1;
+			amountDue += invoice.amount_due;
+		}
+		const last = page.data.at(-1);
+		if (!page.has_more || !last) return { count, amountDue };
+		startingAfter = last.id;
+	}
+};
+
+export const portalSummary = async (
+	ctx: PortalRouteContext,
+	portal: PortalSession,
+) => {
+	const { customer } = portal;
+	const defaultId = customer.default_payment_method ?? null;
+	const defaultMethod = defaultId
+		? await ctx.context.internalAdapter.findPaymentMethodById(defaultId)
+		: null;
+	const open = await sumOpenInvoices(ctx, customer.id);
+	const name = [customer.first_name, customer.last_name]
+		.filter(Boolean)
+		.join(" ");
+
+	return {
+		object: "customer_portal" as const,
+		customer: {
+			id: customer.id,
+			name: name || null,
+			email: customer.email ?? null,
+			phone_number: customer.phone_number
+				? maskPhoneNumber(customer.phone_number)
+				: null,
+		},
+		merchant: { name: ctx.context.appName },
+		default_payment_method: defaultMethod
+			? portalPaymentMethodView(defaultMethod, defaultId)
+			: null,
+		open_invoice_count: open.count,
+		amount_due: open.amountDue,
+		credit_balance: customer.balance,
+		currency: Currency.KES,
+		expires_at: portal.expiresAt,
+	};
+};
+
+export const listPortalInvoices = async (
+	ctx: PortalRouteContext,
+	{ customer }: PortalSession,
+	page: { limit: number; starting_after?: string },
+) => {
+	const list = await ctx.context.internalAdapter.listInvoices(
+		page.limit,
+		page.starting_after,
+		undefined,
+		{ customer_id: customer.id },
+	);
+	const visible = list.data.filter(
+		(invoice) => invoice.status !== InvoiceStatus.DRAFT,
+	);
+	return {
+		object: "list" as const,
+		data: await Promise.all(
+			visible.map((invoice) => portalInvoiceView(ctx, invoice)),
+		),
+		has_more: list.has_more,
+	};
+};
+
+const UNPAYABLE_REASON = new Map<
+	string,
+	readonly [PayLinkUnavailableReason, string]
+>([
+	[InvoiceStatus.PAID, ["paid", "This invoice is already paid."]],
+	[InvoiceStatus.VOID, ["void", "This invoice is void."]],
+	[InvoiceStatus.DRAFT, ["draft", "This invoice is not finalized yet."]],
+]);
+
+export const payPortalInvoice = async (
+	ctx: PortalRouteContext,
+	portal: PortalSession,
+	invoiceId: string,
+	body: { phone_number?: string },
+) => {
+	const { customer } = portal;
+	const invoice = await ctx.context.internalAdapter.findInvoiceById(invoiceId);
+	if (!invoice || invoice.customer_id !== customer.id) {
+		throw new ApiError(
+			`No invoice found with id: '${invoiceId}'`,
+			"INVOICE_NOT_FOUND",
+			404,
+		);
+	}
+	const refusal =
+		invoice.status === InvoiceStatus.OPEN ||
+		invoice.status === InvoiceStatus.UNCOLLECTIBLE
+			? null
+			: (UNPAYABLE_REASON.get(invoice.status) ??
+				UNPAYABLE_REASON.get(InvoiceStatus.DRAFT));
+	if (refusal) {
+		const [reason, message] = refusal;
+		const error = new ApiError(message, "INVOICE_NOT_PAYABLE", 409, {
+			reason,
+			status: invoice.status,
+		});
+		error.guidance = payLinkUnavailableGuidance(reason);
+		throw error;
+	}
+
+	const defaultMethod = customer.default_payment_method
+		? await ctx.context.internalAdapter.findPaymentMethodById(
+				customer.default_payment_method,
+			)
+		: null;
+	const phoneNumber = requirePaymentPhoneNumber({
+		phone_number:
+			body.phone_number ??
+			defaultMethod?.phone_number ??
+			customer.phone_number ??
+			undefined,
+	});
+
+	const attempt = await startInvoiceTokenPayment(ctx, invoice, phoneNumber, {
+		scope: "customer_portal.invoice.pay",
+		audit: {
+			actor_id: portal.sessionId,
+			metadata: {
+				request_id: ctx.context.requestId ?? null,
+				customer_id: customer.id,
+				customer_portal_action: "invoice.pay",
+			},
+		},
+	});
+
+	return {
+		object: "payment_attempt" as const,
+		status: attempt.status,
+		invoice_id: invoice.id,
+		invoice_status: attempt.invoice_status,
+	};
+};
+
+export const listPortalSubscriptions = async (
+	ctx: PortalRouteContext,
+	{ customer }: PortalSession,
+) => {
+	const subscriptions =
+		await ctx.context.internalAdapter.findSubscriptionsByCustomer(customer.id);
+	const sorted = [...subscriptions].sort((a, b) => b.created_at - a.created_at);
+	return {
+		object: "list" as const,
+		data: await Promise.all(
+			sorted.map((subscription) => portalSubscriptionView(ctx, subscription)),
+		),
+		has_more: false,
+	};
+};
+
+const requireCustomerSubscription = async (
+	ctx: PortalRouteContext,
+	customerId: string,
+	subscriptionId: string,
+) => {
+	const subscription =
+		await ctx.context.internalAdapter.findSubscriptionById(subscriptionId);
+	if (!subscription || subscription.customer_id !== customerId) {
+		throw new ApiError(
+			`No subscription found with id: '${subscriptionId}'`,
+			"SUBSCRIPTION_NOT_FOUND",
+			404,
+		);
+	}
+	return subscription;
+};
+
+const stateChangedContext = (ctx: PortalRouteContext) => ({
+	internalAdapter: ctx.context.internalAdapter,
+	version: ctx.context.version,
+	requestId: ctx.context.requestId,
+});
+
+const concurrentChange = (subscriptionId: string, status?: string) =>
+	new ApiError(
+		`Subscription '${subscriptionId}' changed during the request`,
+		"INVALID_STATUS_TRANSITION",
+		409,
+		status ? { status } : undefined,
+	);
+
+export const cancelPortalSubscription = async (
+	ctx: PortalRouteContext,
+	portal: PortalSession,
+	subscriptionId: string,
+) => {
+	const existing = await requireCustomerSubscription(
+		ctx,
+		portal.customer.id,
+		subscriptionId,
+	);
+	ensureSubscriptionModifiable(existing);
+	if (existing.cancel_at_period_end) {
+		return portalSubscriptionView(ctx, existing);
+	}
+
+	const clock = await resolveRowClock(
+		ctx.context.internalAdapter,
+		existing.test_clock_id,
+	);
+	const { result, event } = await runWithClock(clock, () =>
+		atomicStateChange(ctx.context.adapter, ctx.context.internalAdapter, {
+			execute: async () => {
+				await ctx.context.internalAdapter.lockSubscription(existing.id);
+				const current = await ctx.context.internalAdapter.findSubscriptionById(
+					existing.id,
+				);
+				if (!current) throw concurrentChange(existing.id);
+				ensureSubscriptionModifiable(current);
+				if (current.cancel_at_period_end) {
+					throw concurrentChange(existing.id, current.status);
+				}
+				await emitCustomerStateChanged(
+					stateChangedContext(ctx),
+					existing.customer_id,
+				);
+				const canceled = await ctx.context.internalAdapter.cancelSubscription(
+					existing.id,
+					{ cancel_at_period_end: true, prorate: false },
+					{ apiVersion: ctx.context.version, requestId: ctx.context.requestId },
+				);
+				if (!canceled) throw concurrentChange(existing.id);
+				const {
+					proration_credit: _credit,
+					balance_effects: _balance,
+					...subscription
+				} = canceled;
+				return subscription;
+			},
+			event: (subscription) => ({
+				type: EventsEnum.SUBSCRIPTION_CANCELED,
+				data: { subscription },
+				object_type: "subscription",
+				object_id: subscription.id,
+				api_version: ctx.context.version,
+				request_id: ctx.context.requestId,
+				idempotency_key: generateEventIdempotencyKey(
+					EventsEnum.SUBSCRIPTION_CANCELED,
+					subscription.id,
+				),
+			}),
+			afterEvent: ({ result: subscription }) =>
+				auditPortalAction(ctx, portalActor(portal), {
+					action: AuditAction.UPDATE,
+					object_type: "subscription",
+					object_id: subscription.id,
+					changes: {
+						before: { cancel_at_period_end: false },
+						after: {
+							cancel_at_period_end: subscription.cancel_at_period_end,
+							canceled_at: subscription.canceled_at,
+							cancel_at: subscription.cancel_at,
+						},
+					},
+					portal_action: "subscription.cancel",
+				}),
+		}),
+	);
+
+	await runPostCommitEffects(ctx, {
+		event,
+		scope: "customer_portal.subscription.cancel",
+	});
+	const fresh = await ctx.context.internalAdapter.findSubscriptionById(
+		result.id,
+	);
+	return portalSubscriptionView(ctx, fresh ?? existing);
+};
+
+const notCanceling = (subscriptionId: string) =>
+	new ApiError(
+		`Subscription '${subscriptionId}' is not set to cancel`,
+		"SUBSCRIPTION_NOT_CANCELING",
+		409,
+	);
+
+export const resumePortalSubscription = async (
+	ctx: PortalRouteContext,
+	portal: PortalSession,
+	subscriptionId: string,
+) => {
+	const existing = await requireCustomerSubscription(
+		ctx,
+		portal.customer.id,
+		subscriptionId,
+	);
+	ensureSubscriptionModifiable(existing);
+	if (!existing.cancel_at_period_end && existing.cancel_at === null) {
+		throw notCanceling(existing.id);
+	}
+
+	const clock = await resolveRowClock(
+		ctx.context.internalAdapter,
+		existing.test_clock_id,
+	);
+	const { result, event } = await runWithClock(clock, () =>
+		atomicStateChange(ctx.context.adapter, ctx.context.internalAdapter, {
+			execute: async () => {
+				await ctx.context.internalAdapter.lockSubscription(existing.id);
+				const current = await ctx.context.internalAdapter.findSubscriptionById(
+					existing.id,
+				);
+				if (!current) throw concurrentChange(existing.id);
+				ensureSubscriptionModifiable(current);
+				if (!current.cancel_at_period_end && current.cancel_at === null) {
+					throw notCanceling(existing.id);
+				}
+				const subscription =
+					await ctx.context.internalAdapter.updateSubscription(existing.id, {
+						cancel_at_period_end: false,
+					});
+				await emitCustomerStateChanged(
+					stateChangedContext(ctx),
+					subscription.customer_id,
+				);
+				return {
+					subscription,
+					previous: {
+						cancel_at_period_end: current.cancel_at_period_end,
+						canceled_at: current.canceled_at,
+						cancel_at: current.cancel_at,
+					},
+				};
+			},
+			event: ({ subscription, previous }) => ({
+				type: EventsEnum.SUBSCRIPTION_UPDATED,
+				data: { subscription, previous_attributes: previous },
+				object_type: "subscription",
+				object_id: subscription.id,
+				api_version: ctx.context.version,
+				request_id: ctx.context.requestId,
+				idempotency_key: generateEventIdempotencyKey(
+					EventsEnum.SUBSCRIPTION_UPDATED,
+					subscription.id,
+				),
+			}),
+			afterEvent: ({ result: { subscription, previous } }) =>
+				auditPortalAction(ctx, portalActor(portal), {
+					action: AuditAction.UPDATE,
+					object_type: "subscription",
+					object_id: subscription.id,
+					changes: {
+						before: previous,
+						after: {
+							cancel_at_period_end: subscription.cancel_at_period_end,
+							canceled_at: subscription.canceled_at,
+							cancel_at: subscription.cancel_at,
+						},
+					},
+					portal_action: "subscription.resume",
+				}),
+		}),
+	);
+
+	await runPostCommitEffects(ctx, {
+		event,
+		scope: "customer_portal.subscription.resume",
+	});
+	return portalSubscriptionView(ctx, result.subscription);
+};
+
+export const listPortalPaymentMethods = async (
+	ctx: PortalRouteContext,
+	{ customer }: PortalSession,
+) => {
+	const methods =
+		await ctx.context.internalAdapter.findPaymentMethodsByCustomer(customer.id);
+	const defaultId = customer.default_payment_method ?? null;
+	return {
+		object: "list" as const,
+		data: methods.map((method) => portalPaymentMethodView(method, defaultId)),
+		has_more: false,
+	};
+};
+
+const MOVABLE_SUBSCRIPTION_STATUSES = [
+	SubscriptionStatus.ACTIVE,
+	SubscriptionStatus.TRIALING,
+	SubscriptionStatus.PAST_DUE,
+	SubscriptionStatus.UNPAID,
+	SubscriptionStatus.PAUSED,
+] as const;
+
+const MOVABLE_STATUS_SET = new Set<string>(MOVABLE_SUBSCRIPTION_STATUSES);
+
+const makeDefaultPaymentMethod = async (
+	ctx: PortalRouteContext,
+	portal: PortalSession,
+	methodId: string,
+	options: { phoneNumber?: string; portalAction: string },
+): Promise<{ method: PaymentMethodResponse; events: EventResponse[] }> => {
+	const { internalAdapter } = ctx.context;
+	const customerId = portal.customer.id;
+	const actor = portalActor(portal);
+	const event = (
+		type: EventsEnum,
+		objectType: string,
+		objectId: string,
+		data: Parameters<typeof internalAdapter.createEvent>[0]["data"],
+	) =>
+		internalAdapter.createEvent({
+			type,
+			data,
+			object_type: objectType,
+			object_id: objectId,
+			api_version: ctx.context.version,
+			request_id: ctx.context.requestId,
+			idempotency_key: generateEventIdempotencyKey(type, objectId),
+		});
+
+	return runWithTransaction(ctx.context.adapter, async () => {
+		const events: EventResponse[] = [];
+		const movable = (
+			await internalAdapter.findSubscriptionsByCustomer(customerId)
+		)
+			.filter(
+				(subscription) =>
+					MOVABLE_STATUS_SET.has(subscription.status) &&
+					subscription.collection_method ===
+						CollectionMethod.CHARGE_AUTOMATICALLY,
+			)
+			.sort((a, b) => a.id.localeCompare(b.id));
+		for (const subscription of movable) {
+			await internalAdapter.lockSubscription(subscription.id);
+		}
+		await internalAdapter.lockCustomer(customerId);
+
+		const customer = await internalAdapter.findCustomerById(customerId);
+		if (!customer || customer.deleted_at !== null) {
+			throw new ApiError(
+				"This customer portal link is invalid.",
+				"CUSTOMER_PORTAL_SESSION_NOT_FOUND",
+				404,
+			);
+		}
+
+		let method = options.phoneNumber
+			? await internalAdapter.findPaymentMethodByCustomerPhone(
+					customerId,
+					options.phoneNumber,
+				)
+			: await internalAdapter.findPaymentMethodById(methodId);
+		if (!method && options.phoneNumber) {
+			method = await internalAdapter.createPaymentMethod({
+				customer_id: customerId,
+				phone_number: options.phoneNumber,
+				provider: PaymentProviders.DARAJA,
+			});
+			events.push(
+				await event(
+					EventsEnum.PAYMENT_METHOD_CREATED,
+					"payment_method",
+					method.id,
+					{ payment_method: method },
+				),
+			);
+			await auditPortalAction(ctx, actor, {
+				action: AuditAction.CREATE,
+				object_type: "payment_method",
+				object_id: method.id,
+				changes: {
+					after: {
+						id: method.id,
+						phone_number: maskPhoneNumber(method.phone_number),
+					},
+				},
+				portal_action: options.portalAction,
+			});
+		}
+		if (!method || method.customer_id !== customerId) {
+			throw new ApiError(
+				`No payment method found with id: '${methodId}'`,
+				"PAYMENT_METHOD_NOT_FOUND",
+				404,
+			);
+		}
+
+		const previousDefault = customer.default_payment_method ?? null;
+		if (previousDefault !== method.id) {
+			const updated = await internalAdapter.updateCustomer(customerId, {
+				default_payment_method: method.id,
+			});
+			events.push(
+				await event(EventsEnum.CUSTOMER_UPDATED, "customer", customerId, {
+					customer: updated,
+					previous_attributes: { default_payment_method: previousDefault },
+				}),
+			);
+			await auditPortalAction(ctx, actor, {
+				action: AuditAction.UPDATE,
+				object_type: "customer",
+				object_id: customerId,
+				changes: {
+					before: { default_payment_method: previousDefault },
+					after: { default_payment_method: method.id },
+				},
+				portal_action: options.portalAction,
+			});
+		}
+
+		for (const subscription of movable) {
+			if (subscription.payment_method_id === method.id) continue;
+			const changed = await internalAdapter.moveSubscriptionPaymentMethod(
+				subscription.id,
+				method.id,
+				MOVABLE_SUBSCRIPTION_STATUSES,
+			);
+			if (!changed) continue;
+			const moved = await internalAdapter.findSubscriptionById(subscription.id);
+			if (!moved) continue;
+			events.push(
+				await event(EventsEnum.SUBSCRIPTION_UPDATED, "subscription", moved.id, {
+					subscription: moved,
+					previous_attributes: {
+						payment_method_id: subscription.payment_method_id,
+					},
+				}),
+			);
+			await auditPortalAction(ctx, actor, {
+				action: AuditAction.UPDATE,
+				object_type: "subscription",
+				object_id: moved.id,
+				changes: {
+					before: { payment_method_id: subscription.payment_method_id },
+					after: { payment_method_id: method.id },
+				},
+				portal_action: options.portalAction,
+			});
+		}
+
+		return { method, events };
+	});
+};
+
+const commitDefaultChange = async (
+	ctx: PortalRouteContext,
+	portal: PortalSession,
+	methodId: string,
+	options: { phoneNumber?: string; portalAction: string },
+): Promise<CustomerPortalPaymentMethod> => {
+	const { method, events } = await makeDefaultPaymentMethod(
+		ctx,
+		portal,
+		methodId,
+		options,
+	).catch((error: unknown) => {
+		if (
+			options.phoneNumber &&
+			violatesConstraint(error, "payment_method_customer_phone_idx")
+		) {
+			return makeDefaultPaymentMethod(ctx, portal, methodId, options);
+		}
+		throw error;
+	});
+	for (const event of events) {
+		await runPostCommitEffects(ctx, {
+			event,
+			scope: `customer_portal.${options.portalAction}`,
+		});
+	}
+	return portalPaymentMethodView(method, method.id);
+};
+
+export const addPortalPaymentMethod = (
+	ctx: PortalRouteContext,
+	portal: PortalSession,
+	body: { phone_number?: string },
+) =>
+	commitDefaultChange(ctx, portal, "", {
+		phoneNumber: requirePaymentPhoneNumber(body),
+		portalAction: "payment_method.create",
+	});
+
+export const setPortalDefaultPaymentMethod = (
+	ctx: PortalRouteContext,
+	portal: PortalSession,
+	paymentMethodId: string,
+) =>
+	commitDefaultChange(ctx, portal, paymentMethodId, {
+		portalAction: "payment_method.default",
+	});
+
+const LIVE_SUBSCRIPTION_STATUSES = new Set<string>([
+	SubscriptionStatus.ACTIVE,
+	SubscriptionStatus.TRIALING,
+	SubscriptionStatus.PAST_DUE,
+]);
+
+export const listPortalUsage = async (
+	ctx: PortalRouteContext,
+	{ customer }: PortalSession,
+) => {
+	const { internalAdapter } = ctx.context;
+	const subscriptions = await internalAdapter.findSubscriptionsByCustomer(
+		customer.id,
+	);
+	const data: CustomerPortalMeterUsage[] = [];
+	for (const subscription of subscriptions) {
+		if (!LIVE_SUBSCRIPTION_STATUSES.has(subscription.status)) continue;
+		const meterIds = new Set(
+			subscription.items.flatMap((item) => {
+				const meterId = item.meter_id ?? item.price.meter_id;
+				return meterId ? [meterId] : [];
+			}),
+		);
+		for (const meterId of meterIds) {
+			const meter = await internalAdapter.findMeterById(meterId);
+			if (!meter) continue;
+			const usage = await internalAdapter.getMeterUsage(
+				meterId,
+				customer.id,
+				new Date(subscription.current_period_start * 1000),
+				new Date(subscription.current_period_end * 1000),
+			);
+			data.push({
+				object: "meter_usage",
+				meter_id: usage.meter_id,
+				meter_name: meter.name,
+				subscription_id: subscription.id,
+				period_start: usage.period_start,
+				period_end: usage.period_end,
+				measured_usage: usage.measured_usage,
+				available_credits: usage.available_credits,
+				billable_usage: usage.billable_usage,
+			});
+		}
+	}
+	return { object: "list" as const, data, has_more: false };
+};

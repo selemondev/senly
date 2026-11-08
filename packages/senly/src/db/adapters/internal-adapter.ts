@@ -287,6 +287,7 @@ import { DEFAULT_VERSION } from "@/core/utils/version";
 
 import { getAdapterOperations } from "../hooks";
 import { addPrefix, stripPrefix, toUnix } from "../utils";
+import { createCustomerPortalSessionMethods } from "./internal/customer-portal-sessions";
 import { createEntitlementOverrideMethods } from "./internal/entitlement-overrides";
 import { createInvoiceExternalReferenceMethods } from "./internal/invoice-external-references";
 import { createCursorPager, createKeysetPager } from "./internal/pagination";
@@ -12774,6 +12775,8 @@ export const createInternalAdapter = (
 					expired,
 				};
 			}),
+
+		...createCustomerPortalSessionMethods({ create, findOne, update }),
 
 		...createTransactionMethods({
 			ops: { create, findOne, findMany, update },
