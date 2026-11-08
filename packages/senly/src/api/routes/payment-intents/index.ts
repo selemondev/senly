@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from "node:util";
+
 import {
 	ApiError,
 	IdempotencyKeyRequiredError,
@@ -964,6 +966,12 @@ export const retrievePaymentIntent = (rateLimiter: RateLimiters) =>
 			}
 		},
 	);
+class UnchangedPaymentIntent extends Error {
+	constructor(readonly paymentIntent: PaymentIntentResponse) {
+		super();
+	}
+}
+
 export const updatePaymentIntent = (rateLimiter: RateLimiters) =>
 	createPaymentEndpoint(
 		"/payment_intents/:id",
@@ -1107,23 +1115,6 @@ export const updatePaymentIntent = (rateLimiter: RateLimiters) =>
 					type: "UPDATE",
 				});
 
-				if (amount !== undefined && existing.invoice_id) {
-					const invoice = await ctx.context.internalAdapter.findInvoiceById(
-						existing.invoice_id,
-					);
-					if (!invoice) {
-						throw new ApiError(
-							`Invoice ${existing.invoice_id} not found`,
-							"INVOICE_NOT_FOUND",
-							404,
-						);
-					}
-					assertInvoiceAcceptsPayment(invoice, {
-						customerId: existing.customer_id,
-						amount,
-					});
-				}
-
 				const updateData: {
 					amount?: number;
 					phone_number?: string;
@@ -1149,6 +1140,42 @@ export const updatePaymentIntent = (rateLimiter: RateLimiters) =>
 					ctx.context.internalAdapter,
 					{
 						execute: async () => {
+							await ctx.context.internalAdapter.lockPaymentIntent(id);
+							const locked =
+								await ctx.context.internalAdapter.findPaymentIntentById(id);
+							if (locked) {
+								transitionPaymentIntent(locked.status as PaymentIntentStatus, {
+									type: "UPDATE",
+								});
+								if (
+									(amount === undefined || amount === locked.amount) &&
+									(phone_number === undefined ||
+										phone_number === locked.phone_number) &&
+									(description === undefined ||
+										description === locked.description) &&
+									(metadata === undefined ||
+										isDeepStrictEqual(metadata, locked.metadata))
+								) {
+									throw new UnchangedPaymentIntent(locked);
+								}
+							}
+							if (amount !== undefined && existing.invoice_id) {
+								const invoice =
+									await ctx.context.internalAdapter.findInvoiceById(
+										existing.invoice_id,
+									);
+								if (!invoice) {
+									throw new ApiError(
+										`Invoice ${existing.invoice_id} not found`,
+										"INVOICE_NOT_FOUND",
+										404,
+									);
+								}
+								assertInvoiceAcceptsPayment(invoice, {
+									customerId: existing.customer_id,
+									amount,
+								});
+							}
 							const updated =
 								await ctx.context.internalAdapter.updatePaymentIntentIfUpdatable(
 									id,
@@ -1233,6 +1260,9 @@ export const updatePaymentIntent = (rateLimiter: RateLimiters) =>
 
 				return ctx.json(result, { status: 200 });
 			} catch (error) {
+				if (error instanceof UnchangedPaymentIntent) {
+					return ctx.json(error.paymentIntent, { status: 200 });
+				}
 				emitPaymentIntentFailure(ctx, {
 					type: "payment_intent.update_failed",
 					route: "/payment_intents/:id",
