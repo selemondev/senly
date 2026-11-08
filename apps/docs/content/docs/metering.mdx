@@ -38,6 +38,12 @@ A meter's `aggregation` sets the quantity each period bills from the customer's 
 - `UNIQUE_COUNT` reads strings and integers. An event with another value is refused with `400 INVALID_METER_PROPERTY`.
 - A price billed from usage records accepts every aggregation except `UNIQUE_COUNT`, which is refused with `400 USAGE_AGGREGATION_NEEDS_METER`.
 
+## Tiered prices
+
+- A graduated or volume price on a meter bills its first tier's flat fee for a period with no usage.
+- A graduated or volume price bills that flat fee when meter credits cover all of a period's usage.
+- A graduated or volume price whose first tier has no flat fee bills 0 for those periods.
+
 ## Subscriptions on one meter
 
 Usage on a meter belongs to the customer. Each live subscription with a price on that meter bills all of the customer's usage for its period.
