@@ -1,6 +1,8 @@
 import {
 	ApiError,
 	CodedError,
+	type CursorParam,
+	InvalidCursorError,
 	TestClockAdvancingError,
 	TestClockNotFoundError,
 	type TestClockOutcomeName,
@@ -6272,6 +6274,21 @@ export const createInternalAdapter = (
 				object: "list" as const,
 				data: sortedData.map((tier) => priceTierResponse(tier)),
 				price_id: priceId,
+				has_more: false,
+			};
+		},
+
+		listPriceTiers: async (priceId, limit, starting_after, ending_before) => {
+			const { rows, hasMore } = await cursorPage(
+				"price_tiers",
+				[{ field: "price_id", value: priceId }],
+				{ limit, startingAfter: starting_after, endingBefore: ending_before },
+			);
+			return {
+				object: "list" as const,
+				data: rows.map((tier) => priceTierResponse(tier)),
+				price_id: priceId,
+				has_more: hasMore,
 			};
 		},
 
@@ -11076,29 +11093,65 @@ export const createInternalAdapter = (
 			return true;
 		},
 
-		listProductBenefits: async (productId) => {
-			const links = await findMany("product_benefits", [
-				{ field: "product_id", value: productId },
-			]);
-			const data: ProductBenefitResponse[] = [];
-			for (const link of links) {
-				const benefit = await findOne("benefits", [
-					{ field: "id", value: link.benefit_id },
-					{ field: "deleted", value: false },
+		listProductBenefits: async (
+			productId,
+			limit,
+			starting_after,
+			ending_before,
+		) => {
+			const linkCursor = async (
+				param: CursorParam,
+				benefitId: string | undefined,
+			) => {
+				if (benefitId === undefined) return undefined;
+				const link = await findOne("product_benefits", [
+					{ field: "product_id", value: productId },
+					{ field: "benefit_id", value: benefitId },
 				]);
-				if (!benefit) continue;
-				data.push({
-					object: "product_benefit" as const,
-					product_id: addPrefix("products", link.product_id),
-					benefit_id: addPrefix("benefits", link.benefit_id),
-					benefit: benefitResponse(benefit),
-					created_at: Math.floor(link.created_at.getTime() / 1000),
-				});
-			}
+				if (!link) throw new InvalidCursorError(param);
+				return link.id;
+			};
+			const { rows: links, hasMore } = await cursorPage(
+				"product_benefits",
+				[{ field: "product_id", value: productId }],
+				{
+					limit,
+					startingAfter: await linkCursor("starting_after", starting_after),
+					endingBefore: await linkCursor("ending_before", ending_before),
+				},
+			);
+			const benefits =
+				links.length === 0
+					? []
+					: await findMany("benefits", [
+							{
+								field: "id",
+								value: links.map((link) => link.benefit_id),
+								operator: "in",
+							},
+							{ field: "deleted", value: false },
+						]);
+			const benefitsById = new Map(
+				benefits.map((benefit) => [benefit.id, benefit]),
+			);
+			const data: ProductBenefitResponse[] = links.flatMap((link) => {
+				const benefit = benefitsById.get(link.benefit_id);
+				return benefit
+					? [
+							{
+								object: "product_benefit" as const,
+								product_id: addPrefix("products", link.product_id),
+								benefit_id: addPrefix("benefits", link.benefit_id),
+								benefit: benefitResponse(benefit),
+								created_at: Math.floor(link.created_at.getTime() / 1000),
+							},
+						]
+					: [];
+			});
 			return {
 				object: "list" as const,
 				data,
-				has_more: false,
+				has_more: hasMore,
 			};
 		},
 
@@ -11450,6 +11503,24 @@ export const createInternalAdapter = (
 			return results.map(benefitFileResponse);
 		},
 
+		listBenefitFiles: async (
+			benefitId,
+			limit,
+			starting_after,
+			ending_before,
+		) => {
+			const { rows, hasMore } = await cursorPage(
+				"benefit_files",
+				[{ field: "benefit_id", value: benefitId }],
+				{ limit, startingAfter: starting_after, endingBefore: ending_before },
+			);
+			return {
+				object: "list" as const,
+				data: rows.map(benefitFileResponse),
+				has_more: hasMore,
+			};
+		},
+
 		findBenefitFilesByBenefits: async (benefitIds) => {
 			if (benefitIds.length === 0) return [];
 			const results = await findMany("benefit_files", [
@@ -11659,27 +11730,33 @@ export const createInternalAdapter = (
 			return licenseKeyActivationResponse(result);
 		},
 
-		listLicenseKeyActivations: async (licenseKeyId) => {
-			const results = await findMany(
+		listLicenseKeyActivations: async (
+			licenseKeyId,
+			limit,
+			starting_after,
+			ending_before,
+		) => {
+			const { rows, hasMore } = await cursorPage(
 				"license_key_activations",
 				[
 					{ field: "license_key_id", value: licenseKeyId },
 					{ field: "deleted", value: false },
 				],
-				{ sortBy: { field: "created_at", direction: "desc" } },
+				{ limit, startingAfter: starting_after, endingBefore: ending_before },
 			);
 			return {
 				object: "list" as const,
-				data: results.map(licenseKeyActivationResponse),
-				has_more: false,
+				data: rows.map(licenseKeyActivationResponse),
+				has_more: hasMore,
 			} satisfies AdapterList<LicenseKeyActivationListResponse>;
 		},
 
-		deleteLicenseKeyActivation: async (activationId) => {
+		deleteLicenseKeyActivation: async (licenseKeyId, activationId) => {
 			const result = await update(
 				"license_key_activations",
 				[
 					{ field: "id", value: activationId },
+					{ field: "license_key_id", value: licenseKeyId },
 					{ field: "deleted", value: false },
 				],
 				{ deleted: true, deleted_at: realClock.now() },
@@ -12800,16 +12877,21 @@ export const createInternalAdapter = (
 				{ field: "agent_order_id", value: orderId },
 			]),
 
-		listAgentOrderApprovals: async (orderId) => {
-			const results = await findMany(
+		listAgentOrderApprovals: async (
+			orderId,
+			limit,
+			starting_after,
+			ending_before,
+		) => {
+			const { rows, hasMore } = await cursorPage(
 				"agent_order_approvals",
 				[{ field: "agent_order_id", value: orderId }],
-				{ sortBy: { field: "created_at", direction: "desc" } },
+				{ limit, startingAfter: starting_after, endingBefore: ending_before },
 			);
 			return {
 				object: "list",
-				data: results.map(agentOrderApprovalResponse),
-				has_more: false,
+				data: rows.map(agentOrderApprovalResponse),
+				has_more: hasMore,
 			} satisfies AdapterList<AgentOrderApprovalListResponse>;
 		},
 

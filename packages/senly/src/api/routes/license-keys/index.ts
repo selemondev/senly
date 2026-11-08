@@ -1,11 +1,15 @@
 import { ApiError } from "@senly/errors";
 import { EventsEnum, LicenseKeyStatus } from "@senly/shared";
 
-import { commonHeaders } from "@/core/api/constant";
+import {
+	commonHeaders,
+	endingBeforeDescription,
+	startingAfterDescription,
+} from "@/core/api/constant";
 import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
 import { versionMiddleware } from "@/core/api/middlewares/version";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
-import { openapi } from "@/core/api/utils/openapi";
+import { openapi, publicIdOpenApi } from "@/core/api/utils/openapi";
 import {
 	errorSchema,
 	internalErrorResponse,
@@ -16,6 +20,7 @@ import { emitCustomerStateChanged } from "@/core/benefits/state-changed";
 import { runWithTransaction } from "@/core/context";
 import { nowUnix, runWithClock } from "@/core/context/clock";
 import type {
+	LicenseKeyActivationListRequest,
 	LicenseKeyListRequest,
 	LicenseKeyResponse,
 	LicenseKeyUpdateRequest,
@@ -23,6 +28,7 @@ import type {
 	LicenseKeyValidateResponse,
 } from "@/core/schemas";
 import {
+	licenseKeyActivationListSchema,
 	licenseKeyActivationRetrieveRequestSchema,
 	licenseKeyListSchema,
 	licenseKeyRetrieveRequestSchema,
@@ -477,12 +483,42 @@ export const listLicenseKeyActivations = (rateLimiter: RateLimiters) =>
 			operationId: "listLicenseKeyActivations",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
 			params: licenseKeyRetrieveRequestSchema,
+			query: licenseKeyActivationListSchema,
 			metadata: {
+				$Infer: { query: {} as LicenseKeyActivationListRequest },
 				openapi: openapi({
 					summary: "List license key activations",
 					tags: ["License Keys"],
 					description:
-						"List a license key's active (non-deactivated) activations.",
+						"List a license key's active (non-deactivated) activations, newest first.",
+					parameters: [
+						{
+							name: "limit",
+							in: "query",
+							required: false,
+							schema: {
+								type: "integer",
+								minimum: 1,
+								maximum: 100,
+								default: 10,
+							},
+							description: "Number of activations to return (1-100)",
+						},
+						{
+							name: "starting_after",
+							in: "query",
+							required: false,
+							schema: publicIdOpenApi("lka"),
+							description: startingAfterDescription,
+						},
+						{
+							name: "ending_before",
+							in: "query",
+							required: false,
+							schema: publicIdOpenApi("lka"),
+							description: endingBeforeDescription,
+						},
+					],
 					responses: {
 						"200": {
 							description: "Activations retrieved",
@@ -509,8 +545,14 @@ export const listLicenseKeyActivations = (rateLimiter: RateLimiters) =>
 					404,
 				);
 			}
+			const { limit, starting_after, ending_before } = ctx.query;
 			const result =
-				await ctx.context.internalAdapter.listLicenseKeyActivations(id);
+				await ctx.context.internalAdapter.listLicenseKeyActivations(
+					id,
+					limit,
+					starting_after,
+					ending_before,
+				);
 			return ctx.json(result, { status: 200 });
 		},
 	);
@@ -556,14 +598,11 @@ export const deactivateLicenseKeyActivation = (rateLimiter: RateLimiters) =>
 					404,
 				);
 			}
-			const { data: activations } =
-				await ctx.context.internalAdapter.listLicenseKeyActivations(id);
-			const owned = activations.some((a) => a.id === activationId);
-			const deactivated = owned
-				? await ctx.context.internalAdapter.deleteLicenseKeyActivation(
-						activationId,
-					)
-				: false;
+			const deactivated =
+				await ctx.context.internalAdapter.deleteLicenseKeyActivation(
+					id,
+					activationId,
+				);
 			if (!deactivated) {
 				throw new ApiError(
 					`Activation ${activationId} not found for license key ${id}`,

@@ -303,6 +303,16 @@ export const agentOrderApprovalResponseSchema = z.object({
 	created_at: TimestampSchema,
 });
 
+export const agentOrderApprovalListRequestSchema = z
+	.object({
+		limit: z.coerce.number().int().positive().max(100).default(10),
+		starting_after: AgentOrderApprovalIdSchema.optional(),
+		ending_before: AgentOrderApprovalIdSchema.optional(),
+	})
+	.refine((data) => !(data.starting_after && data.ending_before), {
+		message: "starting_after and ending_before are mutually exclusive",
+	});
+
 export const agentOrderApprovalListResponseSchema = z.object({
 	object: z.literal("list"),
 	data: z.array(agentOrderApprovalResponseSchema),
@@ -366,6 +376,9 @@ export type AgentOrderListResponse = z.infer<
 >;
 export type AgentOrderApprovalResponse = z.infer<
 	typeof agentOrderApprovalResponseSchema
+>;
+export type AgentOrderApprovalListRequest = z.infer<
+	typeof agentOrderApprovalListRequestSchema
 >;
 export type AgentOrderApprovalListResponse = z.infer<
 	typeof agentOrderApprovalListResponseSchema
