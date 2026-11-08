@@ -61,6 +61,15 @@ export const initiationNotBefore = (intent: IntentMetadata) => {
 	return Number.isNaN(notBefore) ? null : new Date(notBefore);
 };
 
+export const latestPromptAt = (
+	intent: Pick<PaymentIntentResponse, "provider_metadata" | "updated_at">,
+) =>
+	Math.max(
+		initiationNotBefore(intent)?.getTime() ?? 0,
+		// Rounding updated_at up a second can space a prompt a second longer, never shorter.
+		((intent.updated_at ?? 0) + 1) * 1000,
+	);
+
 export type StkAttemptState =
 	| "prompt_stored"
 	| "sent_without_prompt"
