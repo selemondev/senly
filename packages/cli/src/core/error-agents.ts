@@ -92,11 +92,17 @@ export const CLI_ERROR_AGENT = {
 	SECRET_MISSING: none(
 		"Add SENLY_WEBHOOK_SECRET to .env with the secret the app runs with, then run the command again.",
 	),
+	SECRET_INVALID: none(
+		"Run the command again with --secret set to the app's whsec_ secret, or set SENLY_WEBHOOK_SECRET in .env to it.",
+	),
 	EVENTS_UNAVAILABLE: none(
 		"Restart the dev server with NODE_ENV=development, then run the command again.",
 	),
 	EVENTS_FAILED: doctor,
 	STREAM_CLOSED: none("Start the dev server, then run the command again."),
+	INVALID_FORWARD_URL: none(
+		"Run the command again with --forward-to set to the http or https URL of the app's webhook route.",
+	),
 	MIGRATION_FAILED: none(
 		"Correct the database error named in why, then run migrate again; it continues from the last saved change.",
 	),
