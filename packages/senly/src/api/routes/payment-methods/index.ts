@@ -970,6 +970,18 @@ export const detachPaymentMethod = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
+						"409": {
+							description:
+								"The payment method was detached, attached to another customer or deleted during the request",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"PAYMENT_METHOD_CHANGED",
+									]),
+								},
+							},
+						},
 						"429": rateLimitResponse,
 						"500": internalErrorResponse,
 						"503": serviceUnavailableResponse,
@@ -995,7 +1007,8 @@ export const detachPaymentMethod = (rateLimiter: RateLimiters) =>
 					);
 				}
 
-				if (!existing.customer_id) {
+				const customerId = existing.customer_id;
+				if (!customerId) {
 					throw new ApiError(
 						`Payment method '${id}' is already detached`,
 						"PAYMENT_METHOD_ALREADY_DETACHED",
@@ -1005,7 +1018,7 @@ export const detachPaymentMethod = (rateLimiter: RateLimiters) =>
 
 				const subscriptions =
 					await ctx.context.internalAdapter.findSubscriptionsByCustomer(
-						existing.customer_id,
+						customerId,
 						SubscriptionStatus.ACTIVE,
 					);
 
@@ -1025,7 +1038,7 @@ export const detachPaymentMethod = (rateLimiter: RateLimiters) =>
 						ctx.context.internalAdapter,
 						{
 							execute: () =>
-								ctx.context.internalAdapter.detachPaymentMethod(id),
+								ctx.context.internalAdapter.detachPaymentMethod(id, customerId),
 							event: (paymentMethod) => ({
 								type: EventsEnum.PAYMENT_METHOD_DETACHED,
 								data: { payment_method: paymentMethod },
@@ -1153,6 +1166,18 @@ export const deletePaymentMethod = (rateLimiter: RateLimiters) =>
 								"application/json": {
 									schema: errorSchema("invalid_request_error", [
 										"PAYMENT_METHOD_NOT_FOUND",
+									]),
+								},
+							},
+						},
+						"409": {
+							description:
+								"The payment method was attached to a customer or deleted during the request",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"PAYMENT_METHOD_CHANGED",
 									]),
 								},
 							},
