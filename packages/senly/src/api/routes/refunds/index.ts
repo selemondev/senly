@@ -315,7 +315,8 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 							throw new ApiError(
 								`Refund amount ${requestedAmount} exceeds the refundable balance ${refundable} for payment intent ${payment_intent_id}`,
 								"REFUND_AMOUNT_EXCEEDS_PAYMENT",
-								400,
+								409,
+								{ refundable_amount: refundable },
 							);
 						}
 
@@ -598,6 +599,7 @@ export const processRefund = (rateLimiter: RateLimiters) =>
 								`Refund ${id} amount ${transitioned.amount} exceeds the refundable balance ${refundable} for payment intent ${transitioned.payment_intent_id}`,
 								"REFUND_AMOUNT_EXCEEDS_PAYMENT",
 								409,
+								{ refundable_amount: refundable },
 							);
 						}
 						return transitioned;
