@@ -296,6 +296,8 @@ export const createSubscriptionScheduleMethods = (
 				{ sortBy: { field: "created_at", direction: "asc" } },
 			);
 			const existing = heldItems.filter((item) => !item.ended_at);
+			const renewedAt = now();
+			const usageEndsAt = renewedAt > boundary ? renewedAt : boundary;
 			const priceIds = [
 				...new Set([
 					...phase.items.map((item) => item.price_id),
@@ -374,7 +376,7 @@ export const createSubscriptionScheduleMethods = (
 						meter_id: item.meter_id,
 						quantity: item.quantity,
 						metadata: item.metadata ?? {},
-						ended_at: boundary,
+						ended_at: usageEndsAt,
 						copied_from_item_id: item.id,
 						...createTimestampPair(),
 					});
@@ -401,7 +403,7 @@ export const createSubscriptionScheduleMethods = (
 						"subscription_items",
 						[{ field: "id", value: item.id }],
 						{
-							ended_at: boundary,
+							ended_at: usageEndsAt,
 						},
 					);
 				} else {
