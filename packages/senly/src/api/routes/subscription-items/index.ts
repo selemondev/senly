@@ -389,6 +389,7 @@ export const createSubscriptionItem = (rateLimiter: RateLimiters) =>
 								ctx.context.adapter,
 								ctx.context.internalAdapter,
 								{
+									requireTransaction: claimed.hasKey,
 									execute: () =>
 										ctx.context.internalAdapter.createSubscriptionItem({
 											subscription_id,
