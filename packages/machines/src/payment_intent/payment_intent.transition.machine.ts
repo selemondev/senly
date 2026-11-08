@@ -13,6 +13,7 @@ const PAYMENT_INTENT_ERROR_MAP: Record<
 		message:
 			"Payment intent is already being processed. Wait for the provider to respond.",
 		code: "PAYMENT_INTENT_ALREADY_PROCESSING",
+		status: 409,
 	},
 	[`CONFIRM:${PaymentIntentStatus.SUCCEEDED}`]: {
 		message: "Payment intent has already succeeded",
@@ -153,7 +154,8 @@ export const transitionPaymentIntent = (
 		throw new ApiError(
 			`Cannot '${event.type}' a payment intent in '${currentStatus}' status`,
 			"INVALID_STATUS_TRANSITION",
-			400,
+			409,
+			{ status: currentStatus },
 		);
 	}
 
