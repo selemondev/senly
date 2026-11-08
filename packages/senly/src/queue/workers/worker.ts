@@ -120,11 +120,12 @@ import type {
 import { createDarajaProvider } from "@/core/payments/providers/daraja-provider";
 import {
 	claimReversalRequest,
+	findRefundsFlaggedAgainst,
 	isReversalClaimedByAnotherRefund,
 	isReversalRequestOutstanding,
 	REVERSAL_CLAIMED_BY_ANOTHER_REFUND,
 	REVERSAL_REQUESTED_AT,
-	refundProcessingAttempt,
+	requeueStoredReversalResult,
 } from "@/core/payments/refund-reversal-claim";
 import { ProviderCapability, paymentRegistry } from "@/core/payments/registry";
 import { sweepIntent } from "@/core/payments/status-sweeper";
@@ -225,7 +226,6 @@ import {
 	enqueueInvoiceFinalize,
 	enqueuePaymentCallback,
 	enqueueRefundInitiation,
-	enqueueRefundResult,
 	enqueueSubscriptionDunning,
 	enqueueSubscriptionIncompleteExpiry,
 	enqueueSubscriptionResume,
@@ -2395,18 +2395,15 @@ export const markRefundInitiationFailed = async (
 					},
 				},
 			);
-			if (!failed) return null;
-			const siblings = await internalAdapter.findRefundsByPaymentIntent(
-				failed.payment_intent_id,
-			);
-			return {
-				refund: failed,
-				flaggedRefunds: siblings.filter(
-					(sibling) =>
-						sibling.status === RefundStatus.PROCESSING &&
-						reversalState(sibling).conflicting_refund_id === failed.id,
-				),
-			};
+			return failed
+				? {
+						refund: failed,
+						flaggedRefunds: await findRefundsFlaggedAgainst(
+							internalAdapter,
+							failed,
+						),
+					}
+				: null;
 		},
 		event: (result) =>
 			result
@@ -2452,7 +2449,11 @@ export const markRefundInitiationFailed = async (
 
 	for (const flagged of change.result.flaggedRefunds) {
 		await runWorkerPostCommitEffects(context, null, "refund.recheck", () =>
-			requeueStoredReversalResult(context, flagged, failedRefund),
+			requeueStoredReversalResult(
+				context.internalQueues,
+				flagged,
+				failedRefund,
+			),
 		);
 	}
 };
@@ -2808,7 +2809,7 @@ const reversalStateSchema = z.object({
 const reversalState = (refund: RefundResponse) =>
 	reversalStateSchema.safeParse(refund.provider_metadata ?? {}).data ?? {};
 
-const holdsReversalClaim = (sibling: RefundResponse) => {
+export const holdsReversalClaim = (sibling: RefundResponse) => {
 	const state = reversalState(sibling);
 	return (
 		(sibling.status === RefundStatus.PROCESSING ||
@@ -2817,44 +2818,6 @@ const holdsReversalClaim = (sibling: RefundResponse) => {
 		(state.originator_conversation_id !== undefined ||
 			isReversalRequestOutstanding(sibling))
 	);
-};
-
-const storedReversalResultSchema = z.object({
-	reversal_result: z.record(z.string(), z.unknown()),
-	reversal_result_code: z.union([z.number(), z.string()]),
-	reversal_result_desc: z.string(),
-	reversal_transaction_id: z.string().nullish(),
-});
-
-const requeueStoredReversalResult = async (
-	context: PaymentContext,
-	flagged: RefundResponse,
-	released: RefundResponse,
-) => {
-	if (!context.internalQueues) {
-		throw new Error(
-			`Payment queues are not configured; refund ${flagged.id} cannot have its reversal Result decided again`,
-		);
-	}
-	const stored = storedReversalResultSchema.parse(flagged.provider_metadata);
-	await enqueueRefundResult(context.internalQueues, {
-		refund_id: flagged.id,
-		provider: flagged.provider,
-		provider_account_id: DARAJA_PROVIDER_ACCOUNT_ID,
-		provider_event_id: hashProviderPayload({
-			provider: flagged.provider,
-			kind: "reversal.recheck",
-			refund_id: flagged.id,
-			refund_attempt: refundProcessingAttempt(flagged),
-			released_refund_id: released.id,
-			released_refund_attempt: refundProcessingAttempt(released),
-		}),
-		provider_event_payload_hash: hashProviderPayload(stored.reversal_result),
-		result_code: stored.reversal_result_code,
-		result_description: stored.reversal_result_desc,
-		provider_transaction_id: stored.reversal_transaction_id ?? undefined,
-		raw_callback: stored.reversal_result,
-	});
 };
 
 type ReversalClaim =
