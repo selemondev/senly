@@ -819,7 +819,8 @@ export const updateInvoice = (rateLimiter: RateLimiters) =>
 							throw new ApiError(
 								`Invoice '${id}' is '${existing.status}' and can only be updated in DRAFT status`,
 								"INVOICE_NOT_DRAFT",
-								400,
+								409,
+								{ status: existing.status },
 							);
 						}
 
