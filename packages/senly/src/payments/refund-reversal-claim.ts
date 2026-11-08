@@ -358,9 +358,10 @@ export const markReversalResultNotReceived = (
 				provider_metadata: {
 					...(current.provider_metadata as Record<string, unknown>),
 					reconciliation: {
-						...(isReversalClaimedByAnotherRefund(current)
-							? reconciliationState(current)
-							: { reason: "reversal_result_not_received" }),
+						...reconciliationState(current),
+						reason:
+							reconciliationState(current)?.reason ??
+							"reversal_result_not_received",
 						pending: true,
 						last_reconcile_attempt_at_ms: realClock.now().getTime(),
 						status_query_initiated: statusQueried,
