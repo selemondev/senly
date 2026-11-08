@@ -1516,6 +1516,13 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 							].includes(paymentIntent.status as PaymentIntentStatus) &&
 							paymentIntent.amount !== paymentAmount
 						) {
+							if (!isUnsentPaymentIntent(paymentIntent)) {
+								throw new ApiError(
+									`Invoice '${id}' already has a payment attempt in progress`,
+									"PAYMENT_INTENT_ALREADY_PROCESSING",
+									409,
+								);
+							}
 							const stale = paymentIntent;
 							const { result: canceled, event: canceledEvent } =
 								await atomicStateChange(
