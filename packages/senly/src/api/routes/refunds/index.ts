@@ -44,11 +44,13 @@ import {
 } from "@/core/idempotency";
 import { isWholeShillingAmount } from "@/core/payments/money-scale";
 import {
+	findRefundsFlaggedAgainst,
 	isReversalClaimedByAnotherRefund,
 	newAttemptMetadata,
 	nextProcessingAttempt,
 	previousAttemptMetadata,
 	releaseUnsentRefund,
+	requeueStoredReversalResult,
 } from "@/core/payments/refund-reversal-claim";
 import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
 import {
@@ -661,6 +663,9 @@ export const cancelRefund = (rateLimiter: RateLimiters) =>
 						{
 							requireTransaction: true,
 							execute: async () => {
+								await ctx.context.internalAdapter.lockPaymentIntent(
+									existing.payment_intent_id,
+								);
 								const current =
 									await ctx.context.internalAdapter.lockRefund(id);
 								const reversalClaimedByAnotherRefund =
@@ -690,9 +695,15 @@ export const cancelRefund = (rateLimiter: RateLimiters) =>
 										409,
 									);
 								}
-								return canceled;
+								return {
+									refund: canceled,
+									flaggedRefunds: await findRefundsFlaggedAgainst(
+										ctx.context.internalAdapter,
+										canceled,
+									),
+								};
 							},
-							event: (refund) => ({
+							event: ({ refund }) => ({
 								type: EventsEnum.REFUND_CANCELED,
 								data: { refund },
 								object_type: "refund",
@@ -732,7 +743,7 @@ export const cancelRefund = (rateLimiter: RateLimiters) =>
 								data: buildEventData({
 									domain: "refund",
 									action: "canceled",
-									resource: result,
+									resource: result.refund,
 									request: getRefundRequestMeta(
 										ctx,
 										"/refunds/:id/cancel",
@@ -748,7 +759,19 @@ export const cancelRefund = (rateLimiter: RateLimiters) =>
 						},
 					});
 
-					return ctx.json(result, { status: 200 });
+					for (const flagged of result.flaggedRefunds) {
+						await runPostCommitEffects(ctx, {
+							scope: "refund.recheck",
+							task: () =>
+								requeueStoredReversalResult(
+									ctx.context.internalQueues,
+									flagged,
+									result.refund,
+								),
+						});
+					}
+
+					return ctx.json(result.refund, { status: 200 });
 				},
 			);
 		},
