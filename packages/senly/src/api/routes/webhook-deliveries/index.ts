@@ -146,7 +146,19 @@ export const replayWebhookDelivery = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"404": { description: "Webhook delivery not found" },
+						"404": {
+							description:
+								"Webhook delivery not found, or its endpoint was deleted",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"WEBHOOK_DELIVERY_NOT_FOUND",
+										"WEBHOOK_ENDPOINT_NOT_FOUND",
+									]),
+								},
+							},
+						},
 						"409": {
 							description:
 								"Webhook delivery is being sent, its endpoint is disabled, or its payload was removed by retention",
@@ -200,7 +212,13 @@ export const replayWebhookDelivery = (rateLimiter: RateLimiters) =>
 				await ctx.context.internalAdapter.findWebhookEndpointById(
 					stripPrefix(delivery.endpoint_id),
 				);
-			if (!endpoint || !endpoint.is_active)
+			if (!endpoint)
+				throw new ApiError(
+					`Webhook endpoint ${delivery.endpoint_id} of delivery ${ctx.params.id} was deleted`,
+					"WEBHOOK_ENDPOINT_NOT_FOUND",
+					404,
+				);
+			if (!endpoint.is_active)
 				throw new ApiError(
 					`Webhook endpoint ${delivery.endpoint_id} is disabled; enable it before replaying delivery ${ctx.params.id}`,
 					"WEBHOOK_ENDPOINT_DISABLED",
