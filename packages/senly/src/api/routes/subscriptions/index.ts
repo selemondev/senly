@@ -1766,7 +1766,7 @@ export const cancelSubscription = (rateLimiter: RateLimiters) =>
 											type: "boolean",
 											default: true,
 											description:
-												"If canceling immediately, reduce the latest unpaid invoice for the unused portion of the current period when possible.",
+												"If canceling immediately, credit the unused portion of the current period on the closing invoice. The cancel is refused when that invoice cannot absorb the full credit.",
 										},
 									},
 								},
