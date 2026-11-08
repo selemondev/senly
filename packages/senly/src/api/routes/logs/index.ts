@@ -10,7 +10,9 @@ import { commonHeaders } from "@/core/api/constant";
 import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
 import { openapi } from "@/core/api/utils/openapi";
 import {
+	errorSchema,
 	internalErrorResponse,
+	originForbiddenResponse,
 	rateLimitResponse,
 	serviceUnavailableResponse,
 } from "@/core/api/utils/openapi-responses";
@@ -107,6 +109,20 @@ export const streamLogs = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
+						"400": {
+							description: "Invalid query parameter",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema(
+										"invalid_request_error",
+										["VALIDATION_ERROR"],
+										{ includeParam: true },
+									),
+								},
+							},
+						},
+						"403": originForbiddenResponse,
 						"429": rateLimitResponse,
 						"500": internalErrorResponse,
 						"503": serviceUnavailableResponse,
