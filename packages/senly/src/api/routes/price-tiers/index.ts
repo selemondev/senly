@@ -72,7 +72,8 @@ const priceTierResponseOpenApiSchema: BetterCallOpenAPISchema = {
 		},
 		flat_amount: {
 			type: "integer",
-			description: "Fixed fee in the smallest currency unit for this tier",
+			description:
+				"Fixed fee in the smallest currency unit for this tier. The first tier's fee is billed for a period with zero quantity or usage.",
 		},
 		created_at: {
 			type: "integer",
