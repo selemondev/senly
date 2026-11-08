@@ -86,6 +86,11 @@ export const webhookEventShape = pgEnum("webhook_event_shape", [
 	"thin",
 ]);
 
+export const webhookEndpointDisabledReason = pgEnum(
+	"webhook_endpoint_disabled_reason",
+	["manual", "gone", "failing"],
+);
+
 export const webhookEventStatus = pgEnum("webhook_event_status", [
 	"PENDING",
 	"PROCESSING",

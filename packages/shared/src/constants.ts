@@ -228,6 +228,7 @@ export enum EventsEnum {
 	WEBHOOK_ENDPOINT_CREATED = "webhook_endpoint.created",
 	WEBHOOK_ENDPOINT_UPDATED = "webhook_endpoint.updated",
 	WEBHOOK_ENDPOINT_DELETED = "webhook_endpoint.deleted",
+	WEBHOOK_ENDPOINT_DISABLED = "webhook_endpoint.disabled",
 	WEBHOOK_DELIVERY_CREATED = "webhook_delivery.created",
 	WEBHOOK_DELIVERY_UPDATED = "webhook_delivery.updated",
 
@@ -272,6 +273,12 @@ export enum WebHookTrigger {
 export enum WebhookEventShape {
 	SNAPSHOT = "snapshot",
 	THIN = "thin",
+}
+
+export enum WebhookEndpointDisabledReason {
+	MANUAL = "manual",
+	GONE = "gone",
+	FAILING = "failing",
 }
 
 export enum CheckoutSessionMode {

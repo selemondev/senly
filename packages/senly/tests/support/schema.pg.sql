@@ -34,6 +34,8 @@ create type "invoice_status" as enum ('DRAFT', 'OPEN', 'PAID', 'VOID', 'UNCOLLEC
 
 create type "webhook_event_shape" as enum ('snapshot', 'thin');
 
+create type "webhook_endpoint_disabled_reason" as enum ('manual', 'gone', 'failing');
+
 create type "webhook_event_status" as enum ('PENDING', 'PROCESSING', 'SUCCEEDED', 'FAILED', 'RETRYING');
 
 create type "webhook_trigger" as enum ('SYSTEM', 'MANUAL', 'RETRY');
@@ -614,8 +616,10 @@ create table "events" (
   "successful_deliveries" integer not null default 0,
   "failed_deliveries" integer not null default 0,
   "request_id" varchar(255) collate pg_catalog.ucs_basic,
+  "data_redacted_at" timestamp(6) with time zone,
   "created_at" timestamp(6) with time zone not null default statement_timestamp(),
   constraint "senly_domain_3ae45ca3" check ("last_delivered_at" is null or (isfinite("last_delivered_at") and "last_delivered_at" >= '1000-01-01 00:00:00.000000+00' and "last_delivered_at" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "senly_domain_031e2221" check ("data_redacted_at" is null or (isfinite("data_redacted_at") and "data_redacted_at" >= '1000-01-01 00:00:00.000000+00' and "data_redacted_at" <= '9999-12-31 23:59:59.499999+00')),
   constraint "senly_domain_11da8dd6" check ("created_at" is null or (isfinite("created_at") and "created_at" >= '1000-01-01 00:00:00.000000+00' and "created_at" <= '9999-12-31 23:59:59.499999+00'))
 );
 
@@ -624,6 +628,8 @@ create index "events_type_idx" on "events" ("type");
 create index "events_object_idx" on "events" ("object_type", "object_id");
 
 create index "events_created_at_idx" on "events" ("created_at");
+
+create index "events_redaction_idx" on "events" ("data_redacted_at", "created_at");
 
 create unique index "events_idempotency_key_idx" on "events" ("idempotency_key") where "idempotency_key" is not null;
 
@@ -664,12 +670,25 @@ create table "webhook_endpoints" (
   "is_active" boolean not null default true,
   "event_shape" "webhook_event_shape" not null default 'snapshot',
   "api_version" varchar(20) collate pg_catalog.ucs_basic not null,
+  "secret_sealed" text collate pg_catalog.ucs_basic,
+  "previous_secret_sealed" text collate pg_catalog.ucs_basic,
+  "previous_secret_expires_at" timestamp(6) with time zone,
+  "disabled_reason" "webhook_endpoint_disabled_reason",
+  "disabled_at" timestamp(6) with time zone,
+  "failing_since" timestamp(6) with time zone,
+  "consecutive_failures" integer not null default 0,
+  "throttled_until" timestamp(6) with time zone,
   "metadata" jsonb,
   "deleted" boolean not null default false,
   "deleted_at" timestamp(6) with time zone,
   "created_at" timestamp(6) with time zone not null default statement_timestamp(),
   "updated_at" timestamp(6) with time zone not null default statement_timestamp(),
+  constraint "webhook_endpoint_consecutive_failures_check" check ("consecutive_failures" >= 0),
   constraint "webhook_endpoint_url_format_check" check ("url" like 'https://%'),
+  constraint "senly_domain_852a1928" check ("previous_secret_expires_at" is null or (isfinite("previous_secret_expires_at") and "previous_secret_expires_at" >= '1000-01-01 00:00:00.000000+00' and "previous_secret_expires_at" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "senly_domain_f86514fd" check ("disabled_at" is null or (isfinite("disabled_at") and "disabled_at" >= '1000-01-01 00:00:00.000000+00' and "disabled_at" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "senly_domain_dae131bc" check ("failing_since" is null or (isfinite("failing_since") and "failing_since" >= '1000-01-01 00:00:00.000000+00' and "failing_since" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "senly_domain_c10c6fb2" check ("throttled_until" is null or (isfinite("throttled_until") and "throttled_until" >= '1000-01-01 00:00:00.000000+00' and "throttled_until" <= '9999-12-31 23:59:59.499999+00')),
   constraint "senly_domain_6d50e04c" check ("deleted_at" is null or (isfinite("deleted_at") and "deleted_at" >= '1000-01-01 00:00:00.000000+00' and "deleted_at" <= '9999-12-31 23:59:59.499999+00')),
   constraint "senly_domain_09d5481b" check ("created_at" is null or (isfinite("created_at") and "created_at" >= '1000-01-01 00:00:00.000000+00' and "created_at" <= '9999-12-31 23:59:59.499999+00')),
   constraint "senly_domain_2d8e3af6" check ("updated_at" is null or (isfinite("updated_at") and "updated_at" >= '1000-01-01 00:00:00.000000+00' and "updated_at" <= '9999-12-31 23:59:59.499999+00'))
@@ -695,11 +714,13 @@ create table "webhook_deliveries" (
   "next_retry_at" timestamp(6) with time zone,
   "delivered_at" timestamp(6) with time zone,
   "trigger" "webhook_trigger" not null default 'SYSTEM',
+  "payload_redacted_at" timestamp(6) with time zone,
   "created_at" timestamp(6) with time zone not null default statement_timestamp(),
   "updated_at" timestamp(6) with time zone not null default statement_timestamp(),
   constraint "webhook_deliveries_attempts_check" check ("attempts" >= 0),
   constraint "senly_domain_a43f5e15" check ("next_retry_at" is null or (isfinite("next_retry_at") and "next_retry_at" >= '1000-01-01 00:00:00.000000+00' and "next_retry_at" <= '9999-12-31 23:59:59.499999+00')),
   constraint "senly_domain_caec8f13" check ("delivered_at" is null or (isfinite("delivered_at") and "delivered_at" >= '1000-01-01 00:00:00.000000+00' and "delivered_at" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "senly_domain_9555f80c" check ("payload_redacted_at" is null or (isfinite("payload_redacted_at") and "payload_redacted_at" >= '1000-01-01 00:00:00.000000+00' and "payload_redacted_at" <= '9999-12-31 23:59:59.499999+00')),
   constraint "senly_domain_2624f86f" check ("created_at" is null or (isfinite("created_at") and "created_at" >= '1000-01-01 00:00:00.000000+00' and "created_at" <= '9999-12-31 23:59:59.499999+00')),
   constraint "senly_domain_25025032" check ("updated_at" is null or (isfinite("updated_at") and "updated_at" >= '1000-01-01 00:00:00.000000+00' and "updated_at" <= '9999-12-31 23:59:59.499999+00'))
 );
@@ -711,6 +732,8 @@ create index "webhook_deliveries_event_idx" on "webhook_deliveries" ("event_id")
 create index "webhook_deliveries_status_idx" on "webhook_deliveries" ("status", "created_at");
 
 create index "webhook_deliveries_retry_idx" on "webhook_deliveries" ("status", "next_retry_at");
+
+create index "webhook_deliveries_redaction_idx" on "webhook_deliveries" ("payload_redacted_at", "created_at");
 
 create table "checkout_sessions" (
   "id" uuid not null primary key,
