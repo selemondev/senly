@@ -8385,6 +8385,23 @@ export const createInternalAdapter = (
 			return buildInvoiceResponseWithLines(result, findMany);
 		},
 
+		findInvoiceBillingTimeZone: async (invoiceId) => {
+			const invoice = await findOne("invoices", [
+				{ field: "id", value: invoiceId },
+			]);
+			if (!invoice) return null;
+			if (invoice.subscription_id) {
+				const subscription = await findOne("subscriptions", [
+					{ field: "id", value: invoice.subscription_id },
+				]);
+				if (subscription) return subscription.billing_time_zone;
+			}
+			const customer = await findOne("customers", [
+				{ field: "id", value: invoice.customer_id },
+			]);
+			return customer?.time_zone ?? null;
+		},
+
 		findInvoiceByNumber: async (number) => {
 			const result = await findOne("invoices", [
 				{ field: "number", value: number },
