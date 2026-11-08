@@ -37,6 +37,7 @@ import {
 	receiptIdSchema,
 	TEST_CLOCK_TIMELINE_LIMIT,
 	transactionIdSchema,
+	usageAlertThresholdSchema,
 	webhookDeliveryIdSchema,
 	webhookEndpointIdSchema,
 } from "./contract";
@@ -950,6 +951,18 @@ export type DomainContext = {
 			limit?: number;
 			sortBy?: { field: string; direction: "asc" | "desc" };
 		}): Promise<Array<Partial<EventRow>>>;
+		findMany(data: {
+			model: "usage_alerts";
+			where?: DomainWhere[];
+			limit?: number;
+			sortBy?: { field: string; direction: "asc" | "desc" };
+		}): Promise<Array<Partial<UsageAlertRow>>>;
+		findMany(data: {
+			model: "meters";
+			where?: DomainWhere[];
+			limit?: number;
+			sortBy?: { field: string; direction: "asc" | "desc" };
+		}): Promise<Array<Partial<{ id: string; name: string }>>>;
 	};
 	internalAdapter: {
 		findCustomerById(customerId: string): Promise<SdkCustomer | null>;
@@ -1846,6 +1859,7 @@ export const readCustomerDetail = async (
 		events,
 		paymentMethods,
 		benefitGrants,
+		usageAlerts,
 	] = await Promise.all([
 		ctx.internalAdapter.listSubscriptions(
 			CUSTOMER_DETAIL_RELATED_LIMIT,
@@ -1888,6 +1902,7 @@ export const readCustomerDetail = async (
 			ctx,
 			customer.id.slice(CUSTOMER_ID_PREFIX.length),
 		),
+		readCustomerUsageAlerts(ctx, customer.id.slice(CUSTOMER_ID_PREFIX.length)),
 	]);
 	const testClock =
 		customer.test_clock_id === null || customer.test_clock_id === undefined
@@ -1908,6 +1923,7 @@ export const readCustomerDetail = async (
 		events: events.data.map(toEventSummary),
 		paymentMethods,
 		benefitGrants,
+		usageAlerts,
 		testClock,
 	};
 };
@@ -3589,6 +3605,91 @@ const readCustomerBenefitGrants = async (
 		sortBy: { field: "id", direction: "desc" },
 	});
 	return toBenefitGrantSummaries(ctx, found as BenefitGrantRow[]);
+};
+
+const USAGE_ALERT_ID_PREFIX = "ua_";
+
+type UsageAlertRow = {
+	id: string;
+	meter_id: string | null;
+	subscription_item_id: string | null;
+	usage_limit: number | null;
+	thresholds: unknown;
+	stop_at_limit: boolean;
+	created_at: Date;
+};
+
+const usageAlertThresholdsOf = (
+	value: unknown,
+): CustomerDetail["usageAlerts"][number]["thresholds"] => {
+	const parsed = z.array(usageAlertThresholdSchema).safeParse(value);
+	return parsed.success ? parsed.data : [];
+};
+
+const readCustomerUsageAlerts = async (
+	ctx: DomainContext,
+	customerUuid: string,
+): Promise<CustomerDetail["usageAlerts"]> => {
+	const found = (await ctx.adapter.findMany({
+		model: "usage_alerts",
+		where: [{ field: "customer_id", value: customerUuid }],
+		limit: CUSTOMER_DETAIL_RELATED_LIMIT,
+		sortBy: { field: "id", direction: "desc" },
+	})) as UsageAlertRow[];
+	const meterIds = uniqueIds(found.map((row) => row.meter_id));
+	const itemIds = uniqueIds(found.map((row) => row.subscription_item_id));
+	const [meters, items] = await Promise.all([
+		meterIds.length === 0
+			? []
+			: ctx.adapter.findMany({
+					model: "meters",
+					where: [{ field: "id", value: meterIds, operator: "in" }],
+					limit: meterIds.length,
+				}),
+		itemIds.length === 0
+			? []
+			: ctx.adapter.findMany({
+					model: "subscription_items",
+					where: [{ field: "id", value: itemIds, operator: "in" }],
+					limit: itemIds.length,
+				}),
+	]);
+	const meterNames = new Map(
+		(meters as Array<{ id: string; name: string }>).map((meter) => [
+			meter.id,
+			meter.name,
+		]),
+	);
+	const itemSubscriptions = new Map(
+		(items as Array<{ id: string; subscription_id: string }>).map((item) => [
+			item.id,
+			item.subscription_id,
+		]),
+	);
+	return found.map((row) => {
+		const subscriptionUuid =
+			row.subscription_item_id === null
+				? undefined
+				: itemSubscriptions.get(row.subscription_item_id);
+		return {
+			id: `${USAGE_ALERT_ID_PREFIX}${row.id}`,
+			meterId: prefixedOrNull(METER_ID_PREFIX, row.meter_id),
+			meterName:
+				row.meter_id === null ? null : (meterNames.get(row.meter_id) ?? null),
+			subscriptionItemId: prefixedOrNull(
+				SUBSCRIPTION_ITEM_ID_PREFIX,
+				row.subscription_item_id,
+			),
+			subscriptionId:
+				subscriptionUuid === undefined
+					? null
+					: `${SUBSCRIPTION_ID_PREFIX}${subscriptionUuid}`,
+			limit: row.usage_limit,
+			thresholds: usageAlertThresholdsOf(row.thresholds),
+			stopAtLimit: row.stop_at_limit,
+			createdAt: isoFromUnix(unixFromDate(row.created_at)),
+		};
+	});
 };
 
 const readProductBenefits = async (
