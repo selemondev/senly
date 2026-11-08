@@ -106,6 +106,8 @@ Key matching ignores case, dashes and underscores: `apiKey` and `API-KEY` both m
 
 `redactLogValue(value, config)` and `redactStringValue(text, config)` apply the same rules to any value outside the logger.
 
+Runtime events, on the `/events` stream and in Studio's event stream, replace payer and customer names, full phone numbers under any key containing `phone` or `msisdn`, and account references made only of phone number digits with `[redacted]`. The `daraja.callback.processed` event carries the callback outcome, not the callback body.
+
 ### Sampling
 
 Sampling decides which records reach the drains:
