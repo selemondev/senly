@@ -23,10 +23,14 @@ import { buildEventData } from "@/core/api/utils/event-schema";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import { idempotencyKeyParameter, openapi } from "@/core/api/utils/openapi";
 import {
+	errorSchema,
 	internalErrorResponse,
 	lastErrorOpenApi,
+	originForbiddenResponse,
 	rateLimitResponse,
 	serviceUnavailableResponse,
+	transactionalInternalErrorResponse,
+	unsupportedMediaTypeResponse,
 } from "@/core/api/utils/openapi-responses";
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { getDurationMs } from "@/core/api/utils/request-timing";
@@ -222,8 +226,69 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 								"application/json": { schema: refundResponseOpenApiSchema },
 							},
 						},
+						"400": {
+							description:
+								"Invalid request or Idempotency-Key, the payment intent has not succeeded, or a partial M-PESA amount is not in whole shillings",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema(
+										"invalid_request_error",
+										[
+											"VALIDATION_ERROR",
+											"INVALID_JSON",
+											"IDEMPOTENCY_KEY_REQUIRED",
+											"IDEMPOTENCY_KEY_TOO_LONG",
+											"REFUND_AMOUNT_NOT_WHOLE_SHILLINGS",
+											"REFUND_PAYMENT_INTENT_NOT_SUCCEEDED",
+										],
+										{ includeParam: true },
+									),
+								},
+							},
+						},
+						"403": originForbiddenResponse,
+						"404": {
+							description: "Payment intent not found",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"PAYMENT_INTENT_NOT_FOUND",
+									]),
+								},
+							},
+						},
+						"409": {
+							description:
+								"A refund is already in flight, the amount exceeds the refundable balance, or a request with this Idempotency-Key is in progress, expired or lost its lock",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"IDEMPOTENCY_IN_PROGRESS",
+										"IDEMPOTENCY_OWNERSHIP_LOST",
+										"IDEMPOTENCY_RECORD_EXPIRED",
+										"REFUND_ALREADY_IN_FLIGHT",
+										"REFUND_AMOUNT_EXCEEDS_PAYMENT",
+									]),
+								},
+							},
+						},
+						"415": unsupportedMediaTypeResponse,
+						"422": {
+							description: "Idempotency key reused with a different request",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"IDEMPOTENCY_KEY_REUSE",
+									]),
+								},
+							},
+						},
 						"429": rateLimitResponse,
-						"500": internalErrorResponse,
+						"500": transactionalInternalErrorResponse,
 						"503": serviceUnavailableResponse,
 					},
 				}),
@@ -497,8 +562,54 @@ export const processRefund = (rateLimiter: RateLimiters) =>
 								"application/json": { schema: refundResponseOpenApiSchema },
 							},
 						},
+						"400": {
+							description:
+								"Invalid request, or the refund status does not allow processing",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema(
+										"invalid_request_error",
+										[
+											"VALIDATION_ERROR",
+											"INVALID_JSON",
+											"REFUND_ALREADY_CANCELED",
+											"REFUND_ALREADY_FAILED",
+											"REFUND_ALREADY_SUCCEEDED",
+											"REFUND_NOT_FAILED",
+										],
+										{ includeParam: true },
+									),
+								},
+							},
+						},
+						"403": originForbiddenResponse,
+						"404": {
+							description: "Refund not found",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"REFUND_NOT_FOUND",
+									]),
+								},
+							},
+						},
+						"409": {
+							description: "Conflicts with the current state",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"REFUND_ALREADY_PROCESSING",
+										"REFUND_AMOUNT_EXCEEDS_PAYMENT",
+									]),
+								},
+							},
+						},
+						"415": unsupportedMediaTypeResponse,
 						"429": rateLimitResponse,
-						"500": internalErrorResponse,
+						"500": transactionalInternalErrorResponse,
 						"503": serviceUnavailableResponse,
 					},
 				}),
@@ -717,8 +828,51 @@ export const cancelRefund = (rateLimiter: RateLimiters) =>
 								"application/json": { schema: refundResponseOpenApiSchema },
 							},
 						},
+						"400": {
+							description:
+								"Invalid request, or the refund already succeeded or was canceled",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema(
+										"invalid_request_error",
+										[
+											"VALIDATION_ERROR",
+											"INVALID_JSON",
+											"REFUND_ALREADY_CANCELED",
+											"REFUND_ALREADY_SUCCEEDED",
+										],
+										{ includeParam: true },
+									),
+								},
+							},
+						},
+						"403": originForbiddenResponse,
+						"404": {
+							description: "Refund not found",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"REFUND_NOT_FOUND",
+									]),
+								},
+							},
+						},
+						"409": {
+							description: "Conflicts with the current state",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"REFUND_ALREADY_PROCESSING",
+									]),
+								},
+							},
+						},
+						"415": unsupportedMediaTypeResponse,
 						"429": rateLimitResponse,
-						"500": internalErrorResponse,
+						"500": transactionalInternalErrorResponse,
 						"503": serviceUnavailableResponse,
 					},
 				}),
@@ -893,6 +1047,31 @@ export const retrieveRefund = (rateLimiter: RateLimiters) =>
 								"application/json": { schema: refundResponseOpenApiSchema },
 							},
 						},
+						"400": {
+							description: "Invalid path parameter",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema(
+										"invalid_request_error",
+										["VALIDATION_ERROR"],
+										{ includeParam: true },
+									),
+								},
+							},
+						},
+						"403": originForbiddenResponse,
+						"404": {
+							description: "Refund not found",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"REFUND_NOT_FOUND",
+									]),
+								},
+							},
+						},
 						"429": rateLimitResponse,
 						"500": internalErrorResponse,
 						"503": serviceUnavailableResponse,
@@ -944,6 +1123,20 @@ export const listRefunds = (rateLimiter: RateLimiters) =>
 							description: "Refunds retrieved",
 							headers: { ...commonHeaders },
 						},
+						"400": {
+							description: "Invalid query parameter",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema(
+										"invalid_request_error",
+										["VALIDATION_ERROR", "INVALID_CURSOR"],
+										{ includeParam: true },
+									),
+								},
+							},
+						},
+						"403": originForbiddenResponse,
 						"429": rateLimitResponse,
 						"500": internalErrorResponse,
 						"503": serviceUnavailableResponse,
