@@ -30,6 +30,7 @@ export interface ResumedSubscription {
 	renewalInvoice: InvoiceResponse | null;
 	renewalInvoiceEvent: EventResponse | null;
 	scheduleChange: RecordedScheduleTransition | null;
+	itemSwap: { result: SubscriptionResponse; event: EventResponse } | null;
 }
 
 export const resumeSubscriptionInTransaction = async (
@@ -50,6 +51,7 @@ export const resumeSubscriptionInTransaction = async (
 			renewalInvoice: null,
 			renewalInvoiceEvent: null,
 			scheduleChange: null,
+			itemSwap: null,
 		};
 	}
 
@@ -64,6 +66,28 @@ export const resumeSubscriptionInTransaction = async (
 		? ((await internalAdapter.findSubscriptionById(subscriptionId)) ??
 			resumed.subscription)
 		: resumed.subscription;
+	const boundaryUnix = resumed.subscription.current_period_start;
+	const itemSwap =
+		scheduleChange && scheduleChange.outcome !== "failed"
+			? {
+					result: subscription,
+					event: await internalAdapter.createEvent({
+						type: EventsEnum.SUBSCRIPTION_UPDATED,
+						data: {
+							subscription,
+							previous_attributes: { items: resumed.subscription.items },
+						},
+						object_type: "subscription",
+						object_id: subscriptionId,
+						api_version: writer.apiVersion,
+						request_id: writer.requestId ?? undefined,
+						idempotency_key: generateEventIdempotencyKey(
+							EventsEnum.SUBSCRIPTION_UPDATED,
+							`${subscriptionId}:schedule:${boundaryUnix}`,
+						),
+					}),
+				}
+			: null;
 	const usagePeriod = resumed.unbilled_usage_period;
 	const invoice = await internalAdapter.createRenewalInvoice(
 		subscriptionId,
@@ -76,6 +100,7 @@ export const resumeSubscriptionInTransaction = async (
 			renewalInvoice: null,
 			renewalInvoiceEvent: null,
 			scheduleChange,
+			itemSwap,
 		};
 	}
 
@@ -106,6 +131,7 @@ export const resumeSubscriptionInTransaction = async (
 		renewalInvoice: invoice,
 		renewalInvoiceEvent: event,
 		scheduleChange,
+		itemSwap,
 	};
 };
 
