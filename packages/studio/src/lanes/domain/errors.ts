@@ -58,6 +58,7 @@ export const DOMAIN_ERROR_STATUS: Record<DomainErrorCode, number> = {
 	customer_has_balance_refund: 409,
 	receipt_already_applied: 409,
 	receipt_unverified: 409,
+	receipt_conflicting: 409,
 	customer_has_no_external_id: 400,
 	write_failed: 500,
 };
@@ -290,6 +291,7 @@ export const RECEIPT_ERROR_CODES: Readonly<Record<string, DomainErrorCode>> = {
 	PAYMENT_RECEIPT_NOT_FOUND: "unknown_receipt",
 	PAYMENT_RECEIPT_ALREADY_APPLIED: "receipt_already_applied",
 	PAYMENT_RECEIPT_UNVERIFIED: "receipt_unverified",
+	PAYMENT_RECEIPT_CONFLICTING: "receipt_conflicting",
 	CUSTOMER_NOT_FOUND: "invalid_input",
 	INVOICE_NOT_FOUND: "invalid_input",
 	INVOICE_CUSTOMER_MISMATCH: "invalid_input",
