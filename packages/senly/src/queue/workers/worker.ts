@@ -201,7 +201,10 @@ import {
 	INCOMPLETE_SUBSCRIPTION_EXPIRY_MS,
 	RENEWING_SUBSCRIPTION_STATUSES,
 } from "@/core/subscriptions/billing-period";
-import type { InvoicePaymentFailure } from "@/core/subscriptions/dunning";
+import type {
+	InvoicePaymentFailure,
+	SubscriptionStatusChange,
+} from "@/core/subscriptions/dunning";
 import {
 	dunningPolicyOf,
 	invoicePaymentLink,
@@ -209,7 +212,9 @@ import {
 	recordInvoicePaymentFailure,
 	recordUnstartedInvoiceChargeFailure,
 	resolveInvoiceDunningState,
+	restoreSubscriptionAfterPayment,
 	runInvoicePaymentFailureEffects,
+	runSubscriptionRestoredEffects,
 	scheduleDunningFollowUps,
 	settleCloseRetryReminder,
 } from "@/core/subscriptions/dunning";
@@ -3863,6 +3868,7 @@ const finalizeDraftInvoice = async (
 	}
 
 	let balanceEvents: InvoiceFinalizationBalance["events"] = [];
+	let restored: SubscriptionStatusChange | null = null;
 	const invoiceFinalized = await atomicStateChange(adapter, internalAdapter, {
 		requireTransaction: true,
 		execute: async () => {
@@ -3877,6 +3883,13 @@ const finalizeDraftInvoice = async (
 				{ requireAutoAdvance: invoice.subscription_id !== null, balance },
 			);
 			balanceEvents = balance.events;
+			restored =
+				finalized && balance.events.length > 0
+					? await restoreSubscriptionAfterPayment(internalAdapter, finalized, {
+							apiVersion,
+							requestId: `job:${job.id}`,
+						})
+					: null;
 			return finalized;
 		},
 		event: (inv) =>
@@ -3935,6 +3948,7 @@ const finalizeDraftInvoice = async (
 		);
 	}
 	await runCustomerBalanceEffects(context, { events: balanceEvents });
+	await runSubscriptionRestoredEffects(context, restored);
 
 	if (
 		result.auto_advance &&
