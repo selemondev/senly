@@ -3437,6 +3437,21 @@ const getLegacyTables = (): SenlyDBSchema => {
 					index: true,
 				},
 
+				meterId: {
+					type: "uuid",
+					fieldName: "meter_id",
+					required: false,
+					references: {
+						model: "meters",
+						field: "id",
+						onDelete: "set null",
+					},
+					validator: {
+						input: z.uuid().optional(),
+						output: z.uuid().optional(),
+					},
+				},
+
 				discountId: {
 					type: "uuid",
 					fieldName: "discount_id",

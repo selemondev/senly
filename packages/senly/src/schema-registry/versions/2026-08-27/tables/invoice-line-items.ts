@@ -13,6 +13,7 @@ export const invoiceLineItemSchema = defineTable(
 		invoiceId: column.uuid("invoice_id").notNull(),
 		subscriptionItemId: column.uuid("subscription_item_id"),
 		priceId: column.uuid("price_id"),
+		meterId: column.uuid("meter_id"),
 		discountId: column.uuid("discount_id"),
 		description: column.text("description").notNull(),
 		quantity: column.bigint("quantity").notNull(),
@@ -65,6 +66,12 @@ export const invoiceLineItemSchema = defineTable(
 		)
 			.columns(table.discountId)
 			.references((schema) => schema.discountSchema!.id!)
+			.onDelete("set_null"),
+		invoiceLineItemsMeterIdMetersIdFk4ForeignKey: foreignKey(
+			"invoice_line_items_meter_id_meters_id_fk_4",
+		)
+			.columns(table.meterId)
+			.references((schema) => schema.meterSchema!.id!)
 			.onDelete("set_null"),
 	}),
 );

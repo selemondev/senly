@@ -579,6 +579,7 @@ create table "invoice_line_items" (
   "invoice_id" uuid not null,
   "subscription_item_id" uuid,
   "price_id" uuid,
+  "meter_id" uuid,
   "discount_id" uuid,
   "description" text collate pg_catalog.ucs_basic not null,
   "quantity" bigint not null,
@@ -1592,6 +1593,8 @@ alter table "invoice_line_items" add constraint "invoice_line_items_subscription
 alter table "invoice_line_items" add constraint "invoice_line_items_price_id_prices_id_fk_2" foreign key ("price_id") references "prices" ("id") on delete set null;
 
 alter table "invoice_line_items" add constraint "invoice_line_items_discount_id_discounts_id_fk_3" foreign key ("discount_id") references "discounts" ("id") on delete set null;
+
+alter table "invoice_line_items" add constraint "invoice_line_items_meter_id_meters_id_fk_4" foreign key ("meter_id") references "meters" ("id") on delete set null;
 
 alter table "webhook_deliveries" add constraint "webhook_deliveries_endpoint_id_webhook_endpoints_id_fk_0" foreign key ("endpoint_id") references "webhook_endpoints" ("id") on delete restrict;
 
