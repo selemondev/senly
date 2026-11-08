@@ -22,7 +22,13 @@ import {
 } from "@/core/customer-balance";
 import { getAdapterOperations } from "@/core/db/hooks";
 import { addPrefix, stripPrefix, toUnix } from "@/core/db/utils";
+import { quantizeToShillingMinorUnits } from "@/core/payments/money-scale";
 import { maskPhoneNumber } from "@/core/payments/progress-events";
+import {
+	stkAccountReference,
+	stkReceiptNumber,
+} from "@/core/payments/stk-receipt";
+import { isConflictingC2BReceipt } from "@/core/providers/daraja/status-query";
 import type {
 	EventResponse,
 	PaymentIntentResponse,
@@ -71,6 +77,65 @@ const SETTLEABLE_STATUSES: ReadonlyArray<string> = [
 ];
 
 const RECEIPT_SCAN_BATCH = 100;
+
+const STK_RECEIPT_LOOKBACK_MS = 30 * 60_000;
+const STK_RECEIPT_LEAD_MS = 60_000;
+const STK_RECEIPT_STATUSES = [
+	PaymentIntentStatus.SUCCEEDED,
+	PaymentIntentStatus.PROCESSING,
+	PaymentIntentStatus.REQUIRES_ACTION,
+];
+
+export const findStkPaymentIntentForReceipt = async (
+	adapter: DBAdapter,
+	receipt: Pick<
+		PaymentReceiptRecord,
+		"provider_transaction_id" | "payment_reference" | "amount"
+	> & { provider_recorded_at: Date | number },
+): Promise<string | null> => {
+	const recordedAtMs =
+		typeof receipt.provider_recorded_at === "number"
+			? receipt.provider_recorded_at * 1000
+			: receipt.provider_recorded_at.getTime();
+	const candidates = await getAdapterOperations(adapter).findMany(
+		"payment_intents",
+		[
+			{ field: "status", value: STK_RECEIPT_STATUSES, operator: "in" },
+			{ field: "amount", value: receipt.amount - 100, operator: "gt" },
+			{ field: "amount", value: receipt.amount + 100, operator: "lt" },
+			{
+				field: "created_at",
+				value: new Date(recordedAtMs - STK_RECEIPT_LOOKBACK_MS),
+				operator: "gte",
+			},
+			{
+				field: "created_at",
+				value: new Date(recordedAtMs + STK_RECEIPT_LEAD_MS),
+				operator: "lte",
+			},
+		],
+		{ limit: 1000 },
+	);
+	const matches = candidates.filter((candidate) => {
+		if (
+			quantizeToShillingMinorUnits(candidate.amount) !== receipt.amount ||
+			isBalanceFundingIntent({
+				metadata: candidate.metadata as Metadata | null,
+			})
+		) {
+			return false;
+		}
+		const receiptNumber = stkReceiptNumber({
+			provider_metadata: candidate.provider_metadata,
+		});
+		return receiptNumber
+			? receiptNumber === receipt.provider_transaction_id
+			: stkAccountReference({ id: String(candidate.id) }) ===
+					receipt.payment_reference;
+	});
+	const [match] = matches;
+	return match && matches.length === 1 ? String(match.id) : null;
+};
 
 export const isUnverifiedPaymentReceipt = (receipt: {
 	raw_payload: unknown;
@@ -230,6 +295,21 @@ const receiptStatusFilters = (
 			];
 		case "credited":
 			return [{ field: "payment_intent_id", value: null, operator: "ne" }];
+		case "matched":
+			return [
+				{
+					field: "matched_invoice_id",
+					value: null,
+					operator: "ne",
+					connector: "OR",
+				},
+				{
+					field: "payment_intent_id",
+					value: null,
+					operator: "ne",
+					connector: "OR",
+				},
+			];
 		default:
 			return [];
 	}
@@ -441,11 +521,50 @@ export const creditPaymentReceipt = async (
 				);
 			}
 
+			// SAFETY: payment_receipts.raw_payload is a JSON object column written only by buildC2BReceiptInput.
+			const rawPayload = row.raw_payload as Record<string, unknown>;
+			if (isConflictingC2BReceipt({ raw_payload: rawPayload })) {
+				throw new ApiError(
+					`Payment receipt ${publicReceiptId} has conflicting confirmations from Safaricom`,
+					"PAYMENT_RECEIPT_CONFLICTING",
+					409,
+				);
+			}
 			if (isUnverifiedPaymentReceipt(asReceiptFields(row))) {
 				throw new ApiError(
 					`Payment receipt ${publicReceiptId} is not yet confirmed with Safaricom`,
 					"PAYMENT_RECEIPT_UNVERIFIED",
 					409,
+				);
+			}
+
+			const recordedBy =
+				(
+					await internalAdapter.findPaymentIntentByProviderTransactionId(
+						row.provider_transaction_id,
+					)
+				)?.id ??
+				(
+					await internalAdapter.findTransactionByProviderReference(
+						row.provider_transaction_id,
+					)
+				)?.payment_intent_id ??
+				(await findStkPaymentIntentForReceipt(adapter, {
+					provider_transaction_id: row.provider_transaction_id,
+					payment_reference: row.payment_reference,
+					amount: row.amount,
+					provider_recorded_at: row.provider_recorded_at,
+				}));
+			if (recordedBy) {
+				const paymentIntentId = addPrefix(
+					"payment_intents",
+					stripPrefix(recordedBy),
+				);
+				throw new ApiError(
+					`Payment receipt ${publicReceiptId} is already recorded by payment intent ${paymentIntentId}`,
+					"PAYMENT_RECEIPT_ALREADY_APPLIED",
+					409,
+					{ payment_intent_id: paymentIntentId },
 				);
 			}
 
@@ -527,25 +646,21 @@ export const creditPaymentReceipt = async (
 				);
 			}
 
-			const existingTransaction =
-				await internalAdapter.findTransactionByProviderReference(receiptNumber);
-			const transaction =
-				existingTransaction ??
-				(await internalAdapter.createTransaction({
-					customer_id: customerId,
-					payment_intent_id: paymentIntent.id,
-					amount: row.amount,
-					type: Transaction.PAYMENT,
-					status: TransactionStatus.COMPLETED,
-					payment_provider: PaymentProviders.DARAJA,
-					provider_reference: receiptNumber,
-					provider_metadata: { payment_receipt_id: publicReceiptId },
-					description: `Daraja paybill payment ${receiptNumber} kept as customer balance`,
-					metadata: {
-						payment_receipt_id: publicReceiptId,
-						...(invoice ? { invoice_number: invoice.number } : {}),
-					},
-				}));
+			const transaction = await internalAdapter.createTransaction({
+				customer_id: customerId,
+				payment_intent_id: paymentIntent.id,
+				amount: row.amount,
+				type: Transaction.PAYMENT,
+				status: TransactionStatus.COMPLETED,
+				payment_provider: PaymentProviders.DARAJA,
+				provider_reference: receiptNumber,
+				provider_metadata: { payment_receipt_id: publicReceiptId },
+				description: `Daraja paybill payment ${receiptNumber} kept as customer balance`,
+				metadata: {
+					payment_receipt_id: publicReceiptId,
+					...(invoice ? { invoice_number: invoice.number } : {}),
+				},
+			});
 
 			const credit = await creditBalance(
 				internalAdapter,
@@ -599,20 +714,18 @@ export const creditPaymentReceipt = async (
 					paymentIntent.id,
 				),
 			});
-			const transactionEvent = existingTransaction
-				? null
-				: await internalAdapter.createEvent({
-						type: EventsEnum.TRANSACTION_CREATED,
-						data: { transaction },
-						object_type: "transaction",
-						object_id: transaction.id,
-						api_version: writer.apiVersion,
-						request_id: requestId,
-						idempotency_key: generateEventIdempotencyKey(
-							EventsEnum.TRANSACTION_CREATED,
-							transaction.id,
-						),
-					});
+			const transactionEvent = await internalAdapter.createEvent({
+				type: EventsEnum.TRANSACTION_CREATED,
+				data: { transaction },
+				object_type: "transaction",
+				object_id: transaction.id,
+				api_version: writer.apiVersion,
+				request_id: requestId,
+				idempotency_key: generateEventIdempotencyKey(
+					EventsEnum.TRANSACTION_CREATED,
+					transaction.id,
+				),
+			});
 			const creditedEvent = await internalAdapter.createEvent({
 				type: EventsEnum.PAYMENT_RECEIPT_CREDITED,
 				data: { payment_receipt: receipt },
@@ -634,7 +747,7 @@ export const creditPaymentReceipt = async (
 				application,
 				events: [
 					intentEvent,
-					...(transactionEvent ? [transactionEvent] : []),
+					transactionEvent,
 					...(credit.event ? [credit.event] : []),
 					...(application?.events ?? []),
 					creditedEvent,

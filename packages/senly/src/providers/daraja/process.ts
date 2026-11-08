@@ -1005,7 +1005,7 @@ export const settlesC2BConfirmation = (
 			quantizeToShillingMinorUnits(invoice.amount_due) ===
 				callback.transaction_amount));
 
-const fundsBalanceFromC2BConfirmation = (
+export const fundsBalanceFromC2BConfirmation = (
 	invoice: Pick<InvoiceResponse, "status" | "amount_due">,
 	callback: Pick<ParsedC2BCallback, "transaction_amount">,
 ) =>
