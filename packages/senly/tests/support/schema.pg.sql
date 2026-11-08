@@ -419,6 +419,7 @@ create table "subscription_items" (
   "metadata" jsonb,
   "meter_id" uuid,
   "ended_at" timestamp(6) with time zone,
+  "copied_from_item_id" uuid,
   "created_at" timestamp(6) with time zone not null default statement_timestamp(),
   "updated_at" timestamp(6) with time zone not null default statement_timestamp(),
   constraint "subscription_items_quantity_check" check ("quantity" > 0),
@@ -430,6 +431,8 @@ create table "subscription_items" (
 create index "subscription_item_subscription_idx" on "subscription_items" ("subscription_id");
 
 create index "subscription_item_price_idx" on "subscription_items" ("price_id");
+
+create index "subscription_item_copied_from_item_idx" on "subscription_items" ("copied_from_item_id");
 
 create table "usage_records" (
   "id" uuid not null primary key,
@@ -1567,6 +1570,8 @@ alter table "subscription_items" add constraint "subscription_items_subscription
 alter table "subscription_items" add constraint "subscription_items_price_id_prices_id_fk_1" foreign key ("price_id") references "prices" ("id") on delete restrict;
 
 alter table "subscription_items" add constraint "subscription_items_meter_id_meters_id_fk_2" foreign key ("meter_id") references "meters" ("id") on delete restrict;
+
+alter table "subscription_items" add constraint "subscription_items_copied_from_item_id_fk_3" foreign key ("copied_from_item_id") references "subscription_items" ("id") on delete no action;
 
 alter table "usage_records" add constraint "usage_records_subscription_id_subscriptions_id_fk_0" foreign key ("subscription_id") references "subscriptions" ("id") on delete restrict;
 
