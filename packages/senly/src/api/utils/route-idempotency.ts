@@ -7,7 +7,7 @@ import type { IdempotencySettleContext } from "@/core/idempotency";
 import {
 	claimIdempotencyRecord,
 	completeIdempotencyRecord,
-	getIdempotencyReplay,
+	findIdempotencyReplay,
 	hashIdempotencyRequest,
 	readIdempotencyKey,
 	settleIdempotencyFailure,
@@ -57,16 +57,16 @@ export const findOptionalIdempotencyReplay = async <TResponse>(
 	const key = readOptionalKey(ctx, params.scope);
 	if (key == null) return null;
 
-	const replay = await getIdempotencyReplay(ctx.context, {
+	const replay = await findIdempotencyReplay(ctx.context, {
 		scope: params.scope,
 		key,
 		requestHash: hashIdempotencyRequest(params.request),
 	});
-	if (replay?.kind !== "completed") return null;
+	if (!replay) return null;
 	return {
 		// SAFETY: every route that claims a key completes it with the TResponse it returned.
 		body: replay.response as TResponse,
-		status: replay.record.response_status,
+		status: replay.responseStatus,
 	};
 };
 
