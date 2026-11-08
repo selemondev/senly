@@ -1,6 +1,12 @@
-import { LedgerAccount, LedgerDirection, RefundStatus } from "@senly/shared";
+import {
+	CustomerBalanceTransactionType,
+	LedgerAccount,
+	LedgerDirection,
+	RefundStatus,
+} from "@senly/shared";
 
 import { getAdapterOperations } from "@/core/db/hooks";
+import { stripPrefix } from "@/core/db/utils";
 import { refundTaxPortion } from "@/core/ledger";
 import {
 	minorUnitsToShillings,
@@ -22,7 +28,7 @@ export const resolveRefundTaxPortion = async (
 	internalAdapter: InternalAdapter,
 	adapter: DBAdapter,
 ): Promise<number> => {
-	const { sumBy } = getAdapterOperations(adapter);
+	const { sumBy, findMany } = getAdapterOperations(adapter);
 	const capturedCredits = await sumBy("ledger_entries", "account", "amount", [
 		{ field: "source_type", value: "payment_intent" },
 		{ field: "source_id", value: refund.payment_intent_id },
@@ -59,6 +65,43 @@ export const resolveRefundTaxPortion = async (
 		);
 		previouslyRefundedGross =
 			previouslyRefundedTax + sumForAccount(priorDebits, LedgerAccount.REVENUE);
+	}
+
+	const paymentIntent = await internalAdapter.findPaymentIntentById(
+		refund.payment_intent_id,
+	);
+	const creditNoteMovementIds = paymentIntent?.invoice_id
+		? (
+				await findMany("customer_balance_transactions", [
+					{ field: "invoice_id", value: stripPrefix(paymentIntent.invoice_id) },
+					{
+						field: "type",
+						value: [
+							CustomerBalanceTransactionType.CREDIT_NOTE,
+							CustomerBalanceTransactionType.CREDIT_NOTE_VOID,
+						],
+						operator: "in",
+					},
+				])
+			).map((movement) => movement.id)
+		: [];
+	if (creditNoteMovementIds.length > 0) {
+		const creditNoteLegs = (direction: LedgerDirection) =>
+			sumBy("ledger_entries", "account", "amount", [
+				{ field: "source_type", value: "customer_balance_transaction" },
+				{ field: "source_id", value: creditNoteMovementIds, operator: "in" },
+				{ field: "direction", value: direction },
+			]);
+		const reversed = await creditNoteLegs(LedgerDirection.DEBIT);
+		const restored = await creditNoteLegs(LedgerDirection.CREDIT);
+		const creditedTax =
+			sumForAccount(reversed, LedgerAccount.VAT_PAYABLE) -
+			sumForAccount(restored, LedgerAccount.VAT_PAYABLE);
+		previouslyRefundedTax += creditedTax;
+		previouslyRefundedGross +=
+			creditedTax +
+			sumForAccount(reversed, LedgerAccount.REVENUE) -
+			sumForAccount(restored, LedgerAccount.REVENUE);
 	}
 
 	return refundTaxPortion({

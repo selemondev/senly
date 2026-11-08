@@ -6,7 +6,7 @@ set timezone = 'UTC';
 
 set datestyle = 'ISO, YMD';
 
-create type "customer_balance_transaction_type" as enum ('PRORATION_CREDIT', 'PAYMENT_RECEIPT', 'INVOICE_APPLIED', 'INVOICE_VOID_RETURNED', 'REFUND', 'REFUND_RETURNED', 'REFUND_RECLAIMED', 'ADJUSTMENT');
+create type "customer_balance_transaction_type" as enum ('PRORATION_CREDIT', 'PAYMENT_RECEIPT', 'INVOICE_APPLIED', 'INVOICE_VOID_RETURNED', 'REFUND', 'REFUND_RETURNED', 'REFUND_RECLAIMED', 'ADJUSTMENT', 'CREDIT_NOTE', 'CREDIT_NOTE_VOID');
 
 create type "currency_type" as enum ('KES');
 
@@ -94,6 +94,12 @@ create type "test_clock_status" as enum ('READY', 'ADVANCING', 'FAILED');
 create type "provider_callback_kind" as enum ('stk', 'transaction_status', 'transaction_status_timeout', 'reversal', 'c2b_validation', 'c2b_confirmation', 'pull', 'unknown');
 
 create type "provider_callback_outcome" as enum ('received', 'processed', 'duplicate', 'unmatched', 'refused', 'dropped', 'failed', 'interim_result');
+
+create type "credit_note_status" as enum ('ISSUED', 'VOID');
+
+create type "credit_note_outcome" as enum ('REDUCE_AMOUNT_DUE', 'REFUND', 'CUSTOMER_BALANCE');
+
+create type "credit_note_reason" as enum ('DUPLICATE', 'FRAUDULENT', 'ORDER_CHANGE', 'PRODUCT_UNSATISFACTORY', 'OTHER');
 
 create table "customers" (
   "id" uuid not null primary key,
@@ -608,6 +614,8 @@ create table "invoices" (
   "amount_paid" bigint not null default 0,
   "amount_due" bigint not null default 0,
   "balance_applied" bigint not null default 0,
+  "amount_credited" bigint not null default 0,
+  "tax_credited" bigint not null default 0,
   "currency" "currency_type" not null default 'KES',
   "period_start" timestamp(6) with time zone,
   "period_end" timestamp(6) with time zone,
@@ -644,6 +652,8 @@ create table "invoices" (
   constraint "invoices_amount_paid_check" check (("amount_paid" >= 0) AND ("amount_paid" <= "total")),
   constraint "invoices_number_check" check ((("finalized_at" is not null) != true) OR (("number" is not null))),
   constraint "invoices_balance_applied_non_negative_check" check ("balance_applied" >= 0),
+  constraint "invoices_amount_credited_non_negative_check" check ("amount_credited" >= 0),
+  constraint "invoices_tax_credited_non_negative_check" check ("tax_credited" >= 0),
   constraint "invoices_period_range_check" check (("period_start" is null) OR ("period_end" is null) OR ("period_start" < "period_end")),
   constraint "senly_domain_4cdfb83b" check ("period_start" is null or (isfinite("period_start") and "period_start" >= '1000-01-01 00:00:00.000000+00' and "period_start" <= '9999-12-31 23:59:59.499999+00')),
   constraint "senly_domain_67e7d2ba" check ("period_end" is null or (isfinite("period_end") and "period_end" >= '1000-01-01 00:00:00.000000+00' and "period_end" <= '9999-12-31 23:59:59.499999+00')),
@@ -1708,6 +1718,39 @@ create table "invoice_number_sequences" (
 
 create unique index "invoice_number_sequences_prefix_idx" on "invoice_number_sequences" ("prefix");
 
+create table "credit_notes" (
+  "id" uuid not null primary key,
+  "number" varchar(32) collate pg_catalog.ucs_basic not null,
+  "invoice_id" uuid not null,
+  "customer_id" uuid not null,
+  "status" "credit_note_status" not null default 'ISSUED',
+  "outcome" "credit_note_outcome" not null,
+  "reason" "credit_note_reason" not null default 'OTHER',
+  "amount" integer not null,
+  "tax" integer not null default 0,
+  "currency" "currency_type" not null default 'KES',
+  "lines" jsonb,
+  "refund_id" uuid,
+  "memo" text collate pg_catalog.ucs_basic,
+  "metadata" jsonb,
+  "voided_at" timestamp(6) with time zone,
+  "created_at" timestamp(6) with time zone not null default statement_timestamp(),
+  "updated_at" timestamp(6) with time zone not null,
+  constraint "credit_notes_amount_check" check ("amount" > 0),
+  constraint "credit_notes_tax_non_negative_check" check ("tax" >= 0),
+  constraint "senly_domain_da82160d" check ("voided_at" is null or (isfinite("voided_at") and "voided_at" >= '1000-01-01 00:00:00.000000+00' and "voided_at" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "senly_domain_d269f2e8" check ("created_at" is null or (isfinite("created_at") and "created_at" >= '1000-01-01 00:00:00.000000+00' and "created_at" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "senly_domain_2b23bf11" check ("updated_at" is null or (isfinite("updated_at") and "updated_at" >= '1000-01-01 00:00:00.000000+00' and "updated_at" <= '9999-12-31 23:59:59.499999+00'))
+);
+
+create index "credit_notes_invoice_idx" on "credit_notes" ("invoice_id", "created_at");
+
+create index "credit_notes_customer_idx" on "credit_notes" ("customer_id", "created_at");
+
+create unique index "credit_notes_number_idx" on "credit_notes" ("number");
+
+create unique index "credit_notes_refund_idx" on "credit_notes" ("refund_id") where "refund_id" is not null;
+
 create table "entitlement_overrides" (
   "id" uuid not null primary key,
   "subscription_id" uuid not null,
@@ -1753,6 +1796,12 @@ alter table "customer_balance_transactions" add constraint "customer_balance_tra
 alter table "customer_balance_transactions" add constraint "customer_balance_transactions_payment_intent_fk" foreign key ("payment_intent_id") references "payment_intents" ("id") on delete restrict;
 
 alter table "customer_balance_transactions" add constraint "customer_balance_transactions_refund_fk" foreign key ("refund_id") references "refunds" ("id") on delete restrict;
+
+alter table "credit_notes" add constraint "credit_notes_invoice_fk" foreign key ("invoice_id") references "invoices" ("id") on delete restrict;
+
+alter table "credit_notes" add constraint "credit_notes_customer_fk" foreign key ("customer_id") references "customers" ("id") on delete restrict;
+
+alter table "credit_notes" add constraint "credit_notes_refund_fk" foreign key ("refund_id") references "refunds" ("id") on delete restrict;
 
 alter table "agent_authorization_policies" add constraint "agent_auth_policies_agent_identity_id_fk" foreign key ("agent_identity_id") references "agent_identities" ("id") on delete cascade;
 

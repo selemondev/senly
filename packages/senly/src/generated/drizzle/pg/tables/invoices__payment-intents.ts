@@ -57,6 +57,12 @@ export const invoiceSchema: any = pgTable(
 		balanceApplied: bigint("balance_applied", { mode: "number" })
 			.notNull()
 			.default(0),
+		amountCredited: bigint("amount_credited", { mode: "number" })
+			.notNull()
+			.default(0),
+		taxCredited: bigint("tax_credited", { mode: "number" })
+			.notNull()
+			.default(0),
 		currency: currencyType("currency").notNull().default("KES"),
 		periodStart: timestamp("period_start", {
 			precision: 6,
@@ -205,6 +211,14 @@ export const invoiceSchema: any = pgTable(
 		check(
 			"invoices_balance_applied_non_negative_check",
 			sql.raw('"balance_applied" >= 0'),
+		),
+		check(
+			"invoices_amount_credited_non_negative_check",
+			sql.raw('"amount_credited" >= 0'),
+		),
+		check(
+			"invoices_tax_credited_non_negative_check",
+			sql.raw('"tax_credited" >= 0'),
 		),
 		check(
 			"invoices_period_range_check",

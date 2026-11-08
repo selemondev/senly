@@ -341,6 +341,24 @@ export const balanceReturnedPosting = (
 		"Applied customer balance returned from voided invoice",
 	);
 
+export const creditNoteCreditedPosting = (
+	input: TaxedBalancePostingInput,
+): LedgerGroup =>
+	taxedBalancePosting(
+		input,
+		LedgerDirection.CREDIT,
+		"Credit note credited to customer balance",
+	);
+
+export const creditNoteVoidedPosting = (
+	input: TaxedBalancePostingInput,
+): LedgerGroup =>
+	taxedBalancePosting(
+		input,
+		LedgerDirection.DEBIT,
+		"Voided credit note taken back from customer balance",
+	);
+
 export const creditsGrantedPosting = ({
 	amount,
 	sourceId,

@@ -38,6 +38,10 @@ import { getDurationMs } from "@/core/api/utils/request-timing";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { now, realClock, runWithClock } from "@/core/context/clock";
 import {
+	creditableOnPayment,
+	creditedToBalanceOnInvoice,
+} from "@/core/credit-notes/credit-notes";
+import {
 	debitBalance,
 	isBalanceFundingIntent,
 	lockCustomer,
@@ -481,14 +485,10 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 									await ctx.context.internalAdapter.lockPaymentIntent(
 										payment_intent_id,
 									);
-									const consumed =
-										await ctx.context.internalAdapter.sumRefundAmountByPaymentIntent(
-											payment_intent_id,
-											REFUND_CONSUMING_STATUSES,
-										);
-									const refundable = computeRefundableAmount(
-										intent.amount,
-										consumed,
+									const refundable = await creditableOnPayment(
+										ctx.context.internalAdapter,
+										ctx.context.adapter,
+										intent,
 									);
 									const requestedAmount = amount ?? refundable;
 									if (requestedAmount <= 0 || requestedAmount > refundable) {
@@ -847,9 +847,13 @@ export const processRefund = (rateLimiter: RateLimiters) =>
 								REFUND_CONSUMING_STATUSES,
 								transitioned.id,
 							);
-						const refundable = computeRefundableAmount(
-							intent?.amount ?? 0,
-							consumedByOthers,
+						const refundable = Math.max(
+							0,
+							computeRefundableAmount(intent?.amount ?? 0, consumedByOthers) -
+								(await creditedToBalanceOnInvoice(
+									ctx.context.adapter,
+									intent?.invoice_id,
+								)),
 						);
 						if (transitioned.amount > refundable) {
 							throw new ApiError(
