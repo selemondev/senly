@@ -55,7 +55,10 @@ import {
 	testClockRetrieveSchema,
 } from "@/core/schemas";
 import { resolveBillingTimeZone } from "@/core/subscriptions/zoned-time";
-import { latestAllowedAdvance } from "@/core/test-clocks";
+import {
+	failLostTestClockAdvance,
+	latestAllowedAdvance,
+} from "@/core/test-clocks";
 import { settleTestClock } from "@/core/test-clocks/events";
 import type { PaymentContext, TestClockResponse } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
@@ -317,14 +320,17 @@ export const deleteTestClock = (r: RateLimiters) =>
 					summary: "Delete a test clock",
 					tags: ["Test Clocks"],
 					description:
-						"Delete a test clock and its customers. A clock can't be deleted while it is advancing (409 TEST_CLOCK_ADVANCING).",
+						"Delete a test clock and its customers. A clock can't be deleted while it is advancing (409 TEST_CLOCK_ADVANCING). An ADVANCING clock that has not changed for 60 seconds and has no advance job queued turns FAILED with cause TEST_CLOCK_ADVANCE_LOST, and the delete goes ahead.",
 					responses: responses("Test clock deleted"),
 				}),
 			},
 		},
 		async (ctx) => {
 			assertEnabled(ctx.context);
-			const clock = await requireClock(ctx.context, ctx.params.id);
+			const clock = await failLostTestClockAdvance(
+				ctx.context,
+				await requireClock(ctx.context, ctx.params.id),
+			);
 			if (clock.status === "ADVANCING") {
 				throw new TestClockAdvancingError({
 					testClockId: clock.id,
@@ -389,7 +395,7 @@ export const advanceTestClock = (r: RateLimiters) =>
 					summary: "Advance a test clock",
 					tags: ["Test Clocks"],
 					description:
-						"Start moving the clock to `to` (unix seconds). Returns the clock as ADVANCING; `test_clock.ready` fires when the worker finishes. One advance covers at most two billing periods of the shortest subscription on the clock, or two years without subscriptions.",
+						"Start moving the clock to `to` (unix seconds). Returns the clock as ADVANCING; `test_clock.ready` fires when the worker finishes. One advance covers at most two billing periods of the shortest subscription on the clock, or two years without subscriptions. An ADVANCING clock that has not changed for 60 seconds and has no advance job queued turns FAILED with cause TEST_CLOCK_ADVANCE_LOST, and the new advance starts from the clock's current time.",
 					responses: responses("Test clock advancing"),
 				}),
 			},
@@ -397,7 +403,10 @@ export const advanceTestClock = (r: RateLimiters) =>
 		async (ctx) => {
 			assertEnabled(ctx.context);
 			const { internalAdapter } = ctx.context;
-			const clock = await requireClock(ctx.context, ctx.params.id);
+			const clock = await failLostTestClockAdvance(
+				ctx.context,
+				await requireClock(ctx.context, ctx.params.id),
+			);
 			const { to } = ctx.body;
 			if (clock.status === "ADVANCING") {
 				throw new TestClockAdvancingError({
