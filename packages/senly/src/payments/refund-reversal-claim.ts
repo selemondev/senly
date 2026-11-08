@@ -115,7 +115,6 @@ export const isReversalRecheckDue = (
 	);
 
 const storedReversalResultSchema = z.object({
-	reversal_result: z.record(z.string(), z.unknown()),
 	reversal_result_code: z.union([z.number(), z.string()]),
 	reversal_result_desc: z.string(),
 	reversal_transaction_id: z.string().nullish(),
@@ -132,16 +131,23 @@ export const requeueStoredReversalResult = async (
 		);
 	}
 	const stored = storedReversalResultSchema.parse(flagged.provider_metadata);
+	const recheck = {
+		refund_id: flagged.id,
+		released_refund_id: released.id,
+		result_code: stored.reversal_result_code,
+		result_desc: stored.reversal_result_desc,
+		transaction_id: stored.reversal_transaction_id ?? null,
+	};
 	await enqueueRefundResult(queues, {
 		refund_id: flagged.id,
 		provider: flagged.provider,
 		provider_account_id: DARAJA_PROVIDER_ACCOUNT_ID,
 		provider_event_id: reversalRecheckEventId(flagged, released),
-		provider_event_payload_hash: hashProviderPayload(stored.reversal_result),
+		provider_event_payload_hash: hashProviderPayload(recheck),
 		result_code: stored.reversal_result_code,
 		result_description: stored.reversal_result_desc,
 		provider_transaction_id: stored.reversal_transaction_id ?? undefined,
-		raw_callback: stored.reversal_result,
+		raw_callback: recheck,
 	});
 };
 
@@ -202,6 +208,7 @@ const ATTEMPT_STATE_KEYS = new Set([
 	"reversal_result_code",
 	"reversal_result_desc",
 	"reversal_transaction_id",
+	"provider_callback_id",
 ]);
 
 export const newAttemptMetadata = (
