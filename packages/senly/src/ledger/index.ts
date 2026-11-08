@@ -15,6 +15,7 @@ export {
 	creditsGrantedPosting,
 	paymentCapturedPosting,
 	prorationCreditedPosting,
+	refundReclaimedPosting,
 	refundSettledPosting,
 } from "./postings";
 export {

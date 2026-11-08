@@ -50,6 +50,7 @@ Every movement writes one immutable balance transaction. A single transaction mo
 | `INVOICE_VOID_RETURNED` | An open invoice the balance paid in part is voided.  |
 | `REFUND`                | A refund of balance money takes it from the balance. |
 | `REFUND_RETURNED`       | A refund from the balance is canceled.               |
+| `REFUND_RECLAIMED`      | M-PESA pays out a refund after its cancel.           |
 | `ADJUSTMENT`            | A grant or debit is made through the API.            |
 
 | Route                                      | Body or query                            | Returns                    |
@@ -222,7 +223,7 @@ curl -X POST http://localhost:3000/api/billing/payment_receipts/rcpt_01923f3a-7c
 - A receipt that already paid an invoice or went to another customer is refused with `PAYMENT_RECEIPT_ALREADY_APPLIED` (409); `context.invoice_id` or `context.customer_id` names where the money went.
 - An unverified receipt is refused with `PAYMENT_RECEIPT_UNVERIFIED` (409). Unverified money is never credited.
 
-A refund of a credited paybill payment takes the money from the customer's balance. When the balance has already been spent, the refund is refused with `CUSTOMER_BALANCE_INSUFFICIENT`. A failed refund keeps the money out of the balance: `POST /refunds/:id/process` retries it, and `POST /refunds/:id/cancel` returns the amount with a `REFUND_RETURNED` transaction. When the reversal request reached M-PESA, both answer `REFUND_REVERSAL_UNCONFIRMED` (409) until M-PESA confirms the failure, and each refusal queues that check.
+A refund of a credited paybill payment takes the money from the customer's balance. When the balance has already been spent, the refund is refused with `CUSTOMER_BALANCE_INSUFFICIENT`. A failed refund keeps the money out of the balance: `POST /refunds/:id/process` retries it, and `POST /refunds/:id/cancel` returns the amount with a `REFUND_RETURNED` transaction. When the reversal request reached M-PESA, both answer `REFUND_REVERSAL_UNCONFIRMED` (409) until M-PESA confirms the failure, and each refusal queues that check. A canceled refund that M-PESA pays out later takes the returned amount back with a `REFUND_RECLAIMED` transaction, up to the balance left.
 
 ## External reversals
 

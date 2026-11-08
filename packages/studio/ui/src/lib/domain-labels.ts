@@ -99,5 +99,6 @@ export const BALANCE_TRANSACTION_TYPE_LABELS: Record<
 	INVOICE_VOID_RETURNED: "Returned from void",
 	REFUND: "Refund",
 	REFUND_RETURNED: "Refund returned",
+	REFUND_RECLAIMED: "Refund reclaimed",
 	ADJUSTMENT: "Adjustment",
 };

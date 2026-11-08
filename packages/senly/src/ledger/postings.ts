@@ -360,3 +360,31 @@ export const creditsDebitedPosting = ({
 		LedgerDirection.DEBIT,
 		"Customer balance debited",
 	);
+
+export const refundReclaimedPosting = ({
+	amount,
+	sourceId,
+}: GrantPostingInput): LedgerGroup => {
+	assertPositiveAmount(amount, {
+		sourceType: CUSTOMER_BALANCE_SOURCE,
+		sourceId,
+	});
+	return {
+		sourceType: CUSTOMER_BALANCE_SOURCE,
+		sourceId,
+		description:
+			"Returned refund balance reclaimed after M-PESA paid the refund",
+		legs: [
+			{
+				account: LedgerAccount.CUSTOMER_BALANCE,
+				direction: LedgerDirection.DEBIT,
+				amount,
+			},
+			{
+				account: LedgerAccount.MPESA_CLEARING,
+				direction: LedgerDirection.CREDIT,
+				amount,
+			},
+		],
+	};
+};
