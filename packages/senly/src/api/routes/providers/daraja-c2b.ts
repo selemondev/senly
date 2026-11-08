@@ -1308,13 +1308,26 @@ export const receiveDarajaC2BConfirmation = () =>
 								},
 							);
 						} else if (!first && !isConflictingC2BReceipt(receipt)) {
+							const alreadySettled = Boolean(
+								receipt &&
+								(receipt.matched_invoice_id ||
+									!receipt.raw_payload.verification),
+							);
+							if (receipt && alreadySettled) {
+								callbackOutcome = {
+									...confirmationFields,
+									outcome: ProviderCallbackOutcome.DUPLICATE,
+									payment_receipt_id: receipt.id,
+									payment_intent_id: receipt.payment_intent_id ?? undefined,
+								};
+							}
 							await enqueueC2BTransactionStatusVerification(
 								ctx.context.internalQueues,
 								{
 									transaction_id: result.callback.transaction_id,
 									attempt: 1,
 									confirmation: c2bCallbackSchema.parse(ctx.body),
-									...providerCallbackField,
+									...(alreadySettled ? {} : providerCallbackField),
 								},
 								{ delay: C2B_STATUS_QUERY_AT_MS[1] },
 							);
