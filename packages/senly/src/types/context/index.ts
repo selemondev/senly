@@ -806,6 +806,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 	finalizeInvoice(
 		invoice_id: string,
 		data?: InvoiceFinalizeRequest,
+		options?: { requireAutoAdvance?: boolean },
 	): Promise<InvoiceResponse | null>;
 	payInvoice(
 		invoice_id: string,
