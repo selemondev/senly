@@ -26,6 +26,7 @@ import { violatesConstraint } from "@/core/idempotency";
 import { maskPhoneNumber } from "@/core/payments/progress-events";
 import type {
 	CustomerPortalInvoice,
+	CustomerPortalMeterUsage,
 	CustomerPortalPaymentMethod,
 	CustomerPortalSubscription,
 	EventResponse,
@@ -710,3 +711,51 @@ export const setPortalDefaultPaymentMethod = (
 	commitDefaultChange(ctx, portal, paymentMethodId, {
 		portalAction: "payment_method.default",
 	});
+
+const LIVE_SUBSCRIPTION_STATUSES = new Set<string>([
+	SubscriptionStatus.ACTIVE,
+	SubscriptionStatus.TRIALING,
+	SubscriptionStatus.PAST_DUE,
+]);
+
+export const listPortalUsage = async (
+	ctx: PortalRouteContext,
+	{ customer }: PortalSession,
+) => {
+	const { internalAdapter } = ctx.context;
+	const subscriptions = await internalAdapter.findSubscriptionsByCustomer(
+		customer.id,
+	);
+	const data: CustomerPortalMeterUsage[] = [];
+	for (const subscription of subscriptions) {
+		if (!LIVE_SUBSCRIPTION_STATUSES.has(subscription.status)) continue;
+		const meterIds = new Set(
+			subscription.items.flatMap((item) => {
+				const meterId = item.meter_id ?? item.price.meter_id;
+				return meterId ? [meterId] : [];
+			}),
+		);
+		for (const meterId of meterIds) {
+			const meter = await internalAdapter.findMeterById(meterId);
+			if (!meter) continue;
+			const usage = await internalAdapter.getMeterUsage(
+				meterId,
+				customer.id,
+				new Date(subscription.current_period_start * 1000),
+				new Date(subscription.current_period_end * 1000),
+			);
+			data.push({
+				object: "meter_usage",
+				meter_id: usage.meter_id,
+				meter_name: meter.name,
+				subscription_id: subscription.id,
+				period_start: usage.period_start,
+				period_end: usage.period_end,
+				measured_usage: usage.measured_usage,
+				available_credits: usage.available_credits,
+				billable_usage: usage.billable_usage,
+			});
+		}
+	}
+	return { object: "list" as const, data, has_more: false };
+};

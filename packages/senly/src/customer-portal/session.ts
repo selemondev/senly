@@ -1,9 +1,11 @@
 import { ApiError } from "@senly/errors";
 import { AuditAction, AuditActor } from "@senly/shared";
 
+import { runWithTransaction } from "@/core/context";
 import { realClock } from "@/core/context/clock";
 import type {
 	CustomerPortalSessionCreateRequest,
+	CustomerPortalSessionResponse,
 	CustomerResponse,
 } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
@@ -17,7 +19,6 @@ import type { Metadata } from "@/core/utils/metadata";
 import { getTrustedRequestIp } from "@/core/utils/request-ip";
 
 import {
-	generateCustomerPortalSessionId,
 	signCustomerPortalToken,
 	verifyCustomerPortalToken,
 } from "./session-token";
@@ -104,43 +105,88 @@ export const createPortalSession = async (
 		throw customerNotFound(input.customer_id);
 	}
 
-	const now = realClock.now();
-	const createdAt = Math.floor(now.getTime() / 1000);
-	const expiresAt = createdAt + input.expires_in;
-	const sessionId = generateCustomerPortalSessionId();
+	const expiresAt = new Date(
+		realClock.now().getTime() + input.expires_in * 1000,
+	);
+	const session = await runWithTransaction(ctx.context.adapter, async () => {
+		const created =
+			await ctx.context.internalAdapter.createCustomerPortalSession({
+				customer_id: customer.id,
+				expires_at: expiresAt,
+			});
+		await auditPortalAction(
+			ctx,
+			{ sessionId: created.id, customerId: customer.id },
+			{
+				action: AuditAction.CREATE,
+				object_type: "customer_portal_session",
+				object_id: created.id,
+				changes: { after: created },
+				portal_action: "session.create",
+			},
+		);
+		return created;
+	});
+
 	const token = signCustomerPortalToken(
-		{ sessionId, customerId: customer.id, expiresAt },
+		{
+			sessionId: session.id,
+			customerId: customer.id,
+			expiresAt: session.expires_at,
+		},
 		ctx.context.secret,
 	);
-
-	await auditPortalAction(
-		ctx,
-		{ sessionId, customerId: customer.id },
-		{
-			action: AuditAction.CREATE,
-			object_type: "customer_portal_session",
-			object_id: sessionId,
-			changes: {
-				after: {
-					id: sessionId,
-					customer_id: customer.id,
-					expires_at: expiresAt,
-				},
-			},
-			portal_action: "session.create",
-		},
-	);
-
 	return {
-		id: sessionId,
-		object: "customer_portal_session" as const,
-		customer_id: customer.id,
-		expires_at: expiresAt,
-		created_at: createdAt,
+		...session,
 		token,
 		url: buildCustomerPortalUrl(ctx.context.baseURL, token, input.portal),
 	};
 };
+
+const sessionNotFound = (sessionId: string) =>
+	new ApiError(
+		`No customer portal session found with id: '${sessionId}'`,
+		"CUSTOMER_PORTAL_SESSION_NOT_FOUND",
+		404,
+	);
+
+export const retrievePortalSession = async (
+	ctx: PortalRouteContext,
+	sessionId: string,
+): Promise<CustomerPortalSessionResponse> => {
+	const session =
+		await ctx.context.internalAdapter.findCustomerPortalSessionById(sessionId);
+	if (!session) throw sessionNotFound(sessionId);
+	return session;
+};
+
+export const revokePortalSession = async (
+	ctx: PortalRouteContext,
+	sessionId: string,
+): Promise<CustomerPortalSessionResponse> =>
+	runWithTransaction(ctx.context.adapter, async () => {
+		const outcome =
+			await ctx.context.internalAdapter.revokeCustomerPortalSession(sessionId);
+		if (!outcome) throw sessionNotFound(sessionId);
+		const { session, revoked } = outcome;
+		if (revoked) {
+			await auditPortalAction(
+				ctx,
+				{ sessionId: session.id, customerId: session.customer_id },
+				{
+					action: AuditAction.UPDATE,
+					object_type: "customer_portal_session",
+					object_id: session.id,
+					changes: {
+						before: { revoked_at: null },
+						after: { revoked_at: session.revoked_at },
+					},
+					portal_action: "session.revoke",
+				},
+			);
+		}
+		return session;
+	});
 
 const invalidLink = () =>
 	new ApiError(
@@ -149,30 +195,41 @@ const invalidLink = () =>
 		404,
 	);
 
+const expiredLink = (expiresAt: number) =>
+	new ApiError(
+		"This customer portal link has expired.",
+		"CUSTOMER_PORTAL_SESSION_EXPIRED",
+		401,
+		{ expires_at: expiresAt },
+	);
+
 export const requirePortalSession = async (
 	ctx: PortalRouteContext,
 	token: string,
 ): Promise<PortalSession> => {
 	const claims = verifyCustomerPortalToken(token, ctx.context.secret);
 	if (!claims) throw invalidLink();
-
 	if (claims.expiresAt * 1000 <= realClock.now().getTime()) {
-		throw new ApiError(
-			"This customer portal link has expired.",
-			"CUSTOMER_PORTAL_SESSION_EXPIRED",
-			401,
-			{ expires_at: claims.expiresAt },
-		);
+		throw expiredLink(claims.expiresAt);
 	}
 
+	const session =
+		await ctx.context.internalAdapter.findCustomerPortalSessionById(
+			claims.sessionId,
+		);
+	if (
+		!session ||
+		session.customer_id !== claims.customerId ||
+		session.expires_at !== claims.expiresAt
+	) {
+		throw invalidLink();
+	}
+	if (session.revoked_at !== null) throw expiredLink(session.expires_at);
+
 	const customer = await ctx.context.internalAdapter.findCustomerById(
-		claims.customerId,
+		session.customer_id,
 	);
 	if (!customer || customer.deleted_at !== null) throw invalidLink();
 
-	return {
-		sessionId: claims.sessionId,
-		expiresAt: claims.expiresAt,
-		customer,
-	};
+	return { sessionId: session.id, expiresAt: session.expires_at, customer };
 };
