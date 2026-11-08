@@ -370,7 +370,6 @@ const assertInvoiceAcceptsPayment = (
 const revertUnsentConfirmation = (
 	ctx: PaymentIntentRouteContext,
 	paymentIntent: PaymentIntentResponse,
-	idempotency: { recordId: string; lockToken: number },
 ) =>
 	atomicStateChange(ctx.context.adapter, ctx.context.internalAdapter, {
 		requireTransaction: true,
@@ -390,16 +389,6 @@ const revertUnsentConfirmation = (
 						),
 					},
 				);
-			await ctx.context.internalAdapter.updateIdempotencyRecord(
-				idempotency.recordId,
-				{
-					status: "pending",
-					response_body: null,
-					response_status: null,
-					completed_at: null,
-					locked_until: new Date(idempotency.lockToken),
-				},
-			);
 			return reverted;
 		},
 		event: (reverted) =>
@@ -1656,12 +1645,6 @@ export const confirmPaymentIntent = (rateLimiter: RateLimiters) =>
 								},
 								...getPaymentIntentAuditContext(ctx, event.api_version),
 							});
-							await completeIdempotencyRecord(ctx.context, {
-								recordId: idempotency.recordId,
-								lockToken: idempotency.lockToken,
-								responseBody: paymentIntent,
-								responseStatus: 200,
-							});
 						},
 					},
 				);
@@ -1669,11 +1652,7 @@ export const confirmPaymentIntent = (rateLimiter: RateLimiters) =>
 				try {
 					await initiateProviderPayment(requirePaymentQueues(ctx), result);
 				} catch (error) {
-					const reverted = await revertUnsentConfirmation(
-						ctx,
-						existing,
-						idempotency,
-					);
+					const reverted = await revertUnsentConfirmation(ctx, existing);
 					await runPostCommitEffects(ctx, {
 						event: reverted.event,
 						scope: "payment_intent.confirm_reverted",
@@ -1682,6 +1661,12 @@ export const confirmPaymentIntent = (rateLimiter: RateLimiters) =>
 				}
 				acquiredIdempotencyRecordId = null;
 				acquiredIdempotencyLockToken = null;
+				await completeIdempotencyRecord(ctx.context, {
+					recordId: idempotency.recordId,
+					lockToken: idempotency.lockToken,
+					responseBody: result,
+					responseStatus: 200,
+				});
 
 				const apiEvent = requireApiEvent(getPaymentIntentApiEventMeta(event));
 
