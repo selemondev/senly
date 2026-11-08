@@ -267,19 +267,20 @@ Errors use the standard Senly error body. `message` says what happened and what 
 }
 ```
 
-| Code                                    | Status  | Meaning                                                          | Fix                                                                                      |
-| --------------------------------------- | ------- | ---------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| `TEST_CLOCKS_DISABLED`                  | 404     | `testClocks` is not set.                                         | Add `testClocks: true` to `createSenly` and restart the app with `NODE_ENV=development`. |
-| `TEST_CLOCKS_NOT_ALLOWED_IN_PRODUCTION` | Startup | `testClocks` is set while `NODE_ENV` is not `development`.       | Run the app with `NODE_ENV=development`, or remove `testClocks: true`.                   |
-| `TEST_CLOCK_NOT_FOUND`                  | 404     | No clock has this id.                                            | List clocks to find the right id.                                                        |
-| `TEST_CLOCK_TIME_BACKWARDS`             | 400     | `to` is not after the clock's `frozen_time`.                     | Choose a later time. Clocks only move forward.                                           |
-| `TEST_CLOCK_ADVANCING`                  | 409     | The clock is already advancing, or is being deleted mid-advance. | Wait for `test_clock.ready`, then try again.                                             |
-| `TEST_CLOCK_ADVANCE_TOO_FAR`            | 400     | `to` is past the advance limit.                                  | Advance to `context.latest_allowed_to`, then advance again.                              |
-| `TEST_CLOCK_CUSTOMER_LIMIT`             | 400     | The clock already has 100 customers.                             | Create another clock.                                                                    |
-| `TEST_CLOCK_CUSTOMER_IMMUTABLE`         | 400     | A customer update tried to change `test_clock_id`.               | Create a new customer on the other clock.                                                |
-| `INVALID_TEST_CLOCK_OUTCOME`            | 400     | A queued outcome is not one of the allowed names.                | Use a value from `context.allowed`.                                                      |
-| `TEST_CLOCK_ACCOUNT_NOT_ON_CLOCK`       | 400     | The paybill account belongs to a customer outside the clock.     | Use an account on this clock, or an unknown one to test a rejected payment.              |
-| `TEST_CLOCK_ADVANCE_FAILED`             | 500     | An event failed during the advance. Thrown by `advanceAndWait`.  | Read `context.cause`, fix it, and advance again to resume.                               |
+| Code                                    | Status  | Meaning                                                                              | Fix                                                                                      |
+| --------------------------------------- | ------- | ------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------- |
+| `TEST_CLOCKS_DISABLED`                  | 404     | `testClocks` is not set.                                                             | Add `testClocks: true` to `createSenly` and restart the app with `NODE_ENV=development`. |
+| `TEST_CLOCKS_NOT_ALLOWED_IN_PRODUCTION` | Startup | `testClocks` is set while `NODE_ENV` is not `development`.                           | Run the app with `NODE_ENV=development`, or remove `testClocks: true`.                   |
+| `TEST_CLOCK_NOT_FOUND`                  | 404     | No clock has this id.                                                                | List clocks to find the right id.                                                        |
+| `TEST_CLOCK_TIME_BACKWARDS`             | 400     | `to` is not after the clock's `frozen_time`.                                         | Choose a later time. Clocks only move forward.                                           |
+| `TEST_CLOCK_ADVANCING`                  | 409     | The clock is already advancing, or is being deleted mid-advance.                     | Wait for `test_clock.ready`, then try again.                                             |
+| `TEST_CLOCK_ADVANCE_TOO_FAR`            | 400     | `to` is past the advance limit.                                                      | Advance to `context.latest_allowed_to`, then advance again.                              |
+| `TEST_CLOCK_CUSTOMER_LIMIT`             | 400     | The clock already has 100 customers.                                                 | Create another clock.                                                                    |
+| `TEST_CLOCK_CUSTOMER_IMMUTABLE`         | 400     | A customer update tried to change `test_clock_id`.                                   | Create a new customer on the other clock.                                                |
+| `INVALID_TEST_CLOCK_OUTCOME`            | 400     | A queued outcome is not one of the allowed names.                                    | Use a value from `context.allowed`.                                                      |
+| `TEST_CLOCK_ACCOUNT_NOT_ON_CLOCK`       | 400     | The paybill account belongs to a customer outside the clock.                         | Use an account on this clock, or an unknown one to test a rejected payment.              |
+| `TEST_CLOCK_ADVANCE_FAILED`             | 500     | An event failed during the advance. Thrown by `advanceAndWait`.                      | Read `context.cause`, fix it, and advance again to resume.                               |
+| `PAYMENT_IN_PROGRESS`                   | 409     | A delete met a payment intent or refund still in progress, or a partly paid invoice. | Advance the clock until the payment settles, then delete the clock again.                |
 
 A `FAILED` clock's `failure` and the `test_clock.failed` webhook carry the same `{ code, message, context }` as the thrown `TEST_CLOCK_ADVANCE_FAILED` error. The CLI reports each code with the same name, a reason, and a command that fixes it.
 
@@ -460,7 +461,7 @@ Pay with `+254708000003`, then advance the clock five minutes past the payment: 
 - **Forward only.** A clock never moves back.
 - **100 customers** per clock, and a customer never moves to another clock.
 - **One advance at a time.** A clock can't be advanced or deleted while it is `ADVANCING`.
-- **Deleting** a clock also deletes its customers.
+- **Deleting** a clock also deletes its customers, cancels their subscriptions, voids their draft and open invoices, and cancels their unsent payment intents and pending refunds.
 - **M-PESA only.** The simulator covers M-PESA through Daraja.
 - **No emails.** Customers on a clock receive no invoice, payment, subscription or benefit emails.
 - **Real time stays real** for record timestamps (`created_at`, `updated_at`), logs, metrics and webhook delivery.
