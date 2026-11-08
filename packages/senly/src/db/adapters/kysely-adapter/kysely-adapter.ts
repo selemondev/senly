@@ -264,6 +264,32 @@ const idGeneratorsOf = (schema: SenlyDBSchema): Map<string, IdGenerator> => {
 	return generators;
 };
 
+type OnUpdateField = { column: string; onUpdate: () => DBPrimitive };
+
+const onUpdateFieldsBySchema = new WeakMap<
+	SenlyDBSchema,
+	Map<string, OnUpdateField[]>
+>();
+
+const onUpdateFieldsOf = (
+	schema: SenlyDBSchema,
+): Map<string, OnUpdateField[]> => {
+	const cached = onUpdateFieldsBySchema.get(schema);
+	if (cached) return cached;
+	const onUpdateFields = new Map<string, OnUpdateField[]>();
+	for (const [key, table] of Object.entries(schema)) {
+		const fields = Object.entries(table.fields).flatMap(([name, field]) =>
+			field.onUpdate
+				? [{ column: field.fieldName ?? name, onUpdate: field.onUpdate }]
+				: [],
+		);
+		onUpdateFields.set(key, fields);
+		onUpdateFields.set(table.modelName, fields);
+	}
+	onUpdateFieldsBySchema.set(schema, onUpdateFields);
+	return onUpdateFields;
+};
+
 export const kyselyAdapter = (
 	db: DynamicKyselyDatabase,
 	config?: KyselyAdapterConfig | undefined,
@@ -278,6 +304,20 @@ export const kyselyAdapter = (
 
 			const bigintFields = bigintFieldsOf(schema);
 			const idGenerators = idGeneratorsOf(schema);
+			const onUpdateFields = onUpdateFieldsOf(schema);
+
+			const stampOnUpdate = (
+				model: string,
+				values: Record<string, unknown>,
+			): Record<string, unknown> => {
+				const fields = onUpdateFields.get(model);
+				if (!fields?.length) return values;
+				const stamped = { ...values };
+				for (const { column, onUpdate } of fields) {
+					if (stamped[column] === undefined) stamped[column] = onUpdate();
+				}
+				return stamped;
+			};
 
 			type KyselyRow = Record<string, unknown>;
 
@@ -373,7 +413,7 @@ export const kyselyAdapter = (
 				async update({ model, where, update: values }) {
 					const query = applyWhereToUpdate(
 						(db.updateTable(model as string) as AnyUpdateBuilder).set(
-							values as Record<string, unknown>,
+							stampOnUpdate(model, values as Record<string, unknown>),
 						),
 						model,
 						where,
@@ -386,7 +426,7 @@ export const kyselyAdapter = (
 				async updateMany({ model, where, update: values }) {
 					const query = applyWhereToUpdate(
 						(db.updateTable(model as string) as AnyUpdateBuilder).set(
-							values as Record<string, unknown>,
+							stampOnUpdate(model, values as Record<string, unknown>),
 						),
 						model,
 						where,
@@ -459,6 +499,7 @@ export const kyselyAdapter = (
 					const column = getFieldName({ model, field });
 					const query = applyWhereToUpdate(
 						(db.updateTable(model as string) as AnyUpdateBuilder).set((eb) => ({
+							...stampOnUpdate(model, {}),
 							[column]: eb(column, "+", by),
 						})),
 						model,
