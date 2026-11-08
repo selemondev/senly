@@ -49,6 +49,7 @@ import { useSubscription } from "../../lib/queries";
 import { useRegisterActions } from "../../shell/action-registry";
 import type { StudioAction } from "../../shell/action-registry";
 import { useConnection } from "../../shell/connection";
+import { BALANCE_HISTORY_ANCHOR } from "../customers/balance";
 import { useDomainClient } from "../customers/client";
 
 import "../domain.css";
@@ -418,8 +419,15 @@ export const SubscriptionDetailPage = (): ReactElement => {
 		return <DetailSkeleton back={back} cards={SKELETON} />;
 	}
 
-	const { subscription, items, invoices, paymentIntents, timeline, pastDue } =
-		detail.data;
+	const {
+		subscription,
+		items,
+		invoices,
+		paymentIntents,
+		timeline,
+		pastDue,
+		balanceCredit,
+	} = detail.data;
 	const readOnly = handshake.readOnly ? READ_ONLY_REASON : null;
 	const secondary: DetailAction[] = [];
 	const menu: DetailMenuItem[] = [];
@@ -568,6 +576,23 @@ export const SubscriptionDetailPage = (): ReactElement => {
 						label="Paused"
 						value={timeValue(subscription.pausedAt)}
 						hideWhenNull
+					/>
+					<Field
+						label="Credit moved to balance"
+						hideWhenNull
+						value={
+							balanceCredit === null ? null : (
+								<Link
+									className="domain-field__link"
+									to="/customers/$id"
+									params={{ id: subscription.customerId }}
+									hash={BALANCE_HISTORY_ANCHOR}
+									title={balanceCredit.id}
+								>
+									{formatMoney(balanceCredit.amount, balanceCredit.currency)}
+								</Link>
+							)
+						}
 					/>
 				</FieldGrid>
 			</Card>

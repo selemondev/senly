@@ -59,6 +59,10 @@ import type {
 	CheckoutSessionMode,
 	CheckoutSessionStatus,
 	CheckoutSessionSummary,
+	CustomerBalanceTransaction,
+	CustomerBalanceTransactionList,
+	CustomerBalanceTransactionListQuery,
+	CustomerBalanceTransactionType,
 	CustomerDetail,
 	TestClockDetail,
 	CustomerInvoice,
@@ -189,6 +193,7 @@ export type SdkCustomer = {
 	metadata?: unknown;
 	test_clock_id?: string | null;
 	time_zone?: string | null;
+	balance: number;
 	created_at: number;
 };
 
@@ -504,6 +509,7 @@ export type SdkInvoice = {
 	discount: number;
 	total: number;
 	amount_paid: number;
+	balance_applied: number;
 	amount_due: number;
 	description: string | null;
 	period: { start: number | null; end: number | null };
@@ -628,6 +634,22 @@ export type ProviderCallbackRow = {
 	updated_at: Date;
 };
 
+export type CustomerBalanceTransactionRow = {
+	id: string;
+	customer_id: string;
+	amount: number;
+	ending_balance: number;
+	type: CustomerBalanceTransactionType;
+	currency: string;
+	description: string | null;
+	invoice_id: string | null;
+	subscription_id: string | null;
+	payment_receipt_id: string | null;
+	payment_intent_id: string | null;
+	refund_id: string | null;
+	created_at: Date;
+};
+
 type InvoiceNumberRow = { id: string; number: string | null };
 
 export type InvoiceDunningRow = {
@@ -638,6 +660,8 @@ export type InvoiceDunningRow = {
 	next_payment_attempt: Date | null;
 	last_failure_code: string | null;
 };
+
+type ReceiptIntentRow = { id: string; metadata: unknown };
 
 export type PaymentMethodRow = {
 	id: string;
@@ -891,7 +915,12 @@ export type DomainContext = {
 			sortBy?: { field: string; direction: "asc" | "desc" };
 		}): Promise<Array<Partial<SubscriptionItemRow>>>;
 		findMany(data: {
-			model: "invoices" | "payment_intents" | "checkout_sessions" | "refunds";
+			model:
+				| "invoices"
+				| "payment_intents"
+				| "checkout_sessions"
+				| "refunds"
+				| "customer_balance_transactions";
 			where?: DomainWhere[];
 			limit?: number;
 			sortBy?: { field: string; direction: "asc" | "desc" };
@@ -1516,6 +1545,7 @@ export const toInvoiceFull = (
 	tax: invoice.tax,
 	discount: invoice.discount,
 	amountPaid: invoice.amount_paid,
+	balanceApplied: invoice.balance_applied,
 	daysUntilDue: daysUntilDueOf(invoice),
 	periodStart: isoOrNull(invoice.period.start),
 	periodEnd: isoOrNull(invoice.period.end),
@@ -1838,6 +1868,7 @@ export const readCustomerDetail = async (
 			...toCustomerSummary(customer),
 			metadata: customer.metadata ?? null,
 			timeZone: customer.time_zone ?? null,
+			balance: customer.balance,
 		},
 		subscriptions: subscriptions.data.map(toSubscription),
 		paymentIntents: paymentIntents.data.map(toPaymentIntent),
@@ -1855,6 +1886,133 @@ const TRANSACTION_ID_PREFIX = "txn_";
 const EVENT_ID_PREFIX = "evt_";
 const ENDPOINT_ID_PREFIX = "we_";
 const DELIVERY_ID_PREFIX = "whd_";
+const BALANCE_TRANSACTION_ID_PREFIX = "cbt_";
+
+const prefixedOrNull = (prefix: string, id: string | null): string | null =>
+	id === null ? null : `${prefix}${id}`;
+
+const uniqueIds = (ids: ReadonlyArray<string | null>): string[] => [
+	...new Set(ids.flatMap((id) => (id === null ? [] : [id]))),
+];
+
+const readInvoiceNumbers = async (
+	ctx: DomainContext,
+	invoiceIds: string[],
+): Promise<Map<string, string | null>> => {
+	if (invoiceIds.length === 0) return new Map();
+	const invoices = await ctx.adapter.findMany({
+		model: "invoices",
+		where: [{ field: "id", value: invoiceIds, operator: "in" }],
+		limit: invoiceIds.length,
+	});
+	return new Map(
+		(invoices as InvoiceNumberRow[]).map((invoice) => [
+			invoice.id,
+			invoice.number,
+		]),
+	);
+};
+
+const readReceiptNumbers = async (
+	ctx: DomainContext,
+	receiptIds: string[],
+): Promise<Map<string, string>> => {
+	if (receiptIds.length === 0) return new Map();
+	const receipts = await ctx.adapter.findMany({
+		model: "payment_receipts",
+		where: [{ field: "id", value: receiptIds, operator: "in" }],
+		limit: receiptIds.length,
+	});
+	return new Map(
+		(receipts as PaymentReceiptRow[]).map((receipt) => [
+			receipt.id,
+			receipt.provider_transaction_id,
+		]),
+	);
+};
+
+const toCustomerBalanceTransactions = async (
+	ctx: DomainContext,
+	rows: CustomerBalanceTransactionRow[],
+): Promise<CustomerBalanceTransaction[]> => {
+	const [invoiceNumbers, receiptNumbers] = await Promise.all([
+		readInvoiceNumbers(ctx, uniqueIds(rows.map((row) => row.invoice_id))),
+		readReceiptNumbers(
+			ctx,
+			uniqueIds(rows.map((row) => row.payment_receipt_id)),
+		),
+	]);
+	return rows.map((row) => ({
+		id: `${BALANCE_TRANSACTION_ID_PREFIX}${row.id}`,
+		customerId: `${CUSTOMER_ID_PREFIX}${row.customer_id}`,
+		type: row.type,
+		amount: row.amount,
+		endingBalance: Number(row.ending_balance),
+		currency: row.currency,
+		description: row.description,
+		invoiceId: prefixedOrNull(INVOICE_ID_PREFIX, row.invoice_id),
+		invoiceNumber:
+			row.invoice_id === null
+				? null
+				: (invoiceNumbers.get(row.invoice_id) ?? null),
+		subscriptionId: prefixedOrNull(SUBSCRIPTION_ID_PREFIX, row.subscription_id),
+		paymentReceiptId: row.payment_receipt_id,
+		receiptNumber:
+			row.payment_receipt_id === null
+				? null
+				: (receiptNumbers.get(row.payment_receipt_id) ?? null),
+		paymentIntentId: prefixedOrNull(INTENT_ID_PREFIX, row.payment_intent_id),
+		refundId: prefixedOrNull(REFUND_ID_PREFIX, row.refund_id),
+		createdAt: isoFromUnix(unixFromDate(row.created_at)),
+	}));
+};
+
+export const readCustomerBalanceTransactions = async (
+	ctx: DomainContext,
+	customerId: string,
+	query: CustomerBalanceTransactionListQuery,
+): Promise<CustomerBalanceTransactionList> => {
+	if (!customerIdSchema.safeParse(customerId).success) {
+		throw new StudioDomainError(
+			"unknown_customer",
+			`"${customerId}" is not a customer id.`,
+		);
+	}
+	const customer = await ctx.internalAdapter.findCustomerById(customerId);
+	if (customer === null) {
+		throw new StudioDomainError(
+			"unknown_customer",
+			`no customer "${customerId}" on this instance.`,
+		);
+	}
+
+	const { direction, bound } = cursorWindow(
+		query,
+		BALANCE_TRANSACTION_ID_PREFIX,
+	);
+	const where: DomainWhere[] = [
+		{
+			field: "customer_id",
+			value: customerId.slice(CUSTOMER_ID_PREFIX.length),
+		},
+	];
+	if (bound !== null) where.push(pastBound(direction, bound));
+	const rows = await ctx.adapter.findMany({
+		model: "customer_balance_transactions",
+		where,
+		limit: query.limit + 1,
+		sortBy: { field: "id", direction },
+	});
+	const cut = cursorPage(
+		rows as CustomerBalanceTransactionRow[],
+		query.limit,
+		direction,
+	);
+	return {
+		data: await toCustomerBalanceTransactions(ctx, cut.rows),
+		hasMore: cut.hasMore,
+	};
+};
 
 export const readPaymentIntents = async (
 	ctx: DomainContext,
@@ -2041,23 +2199,73 @@ export const readTransactionDetail = async (
 	};
 };
 
+const UNLINKED_RECEIPT: DomainWhere[] = [
+	{ field: "matched_invoice_id", value: null },
+	{ field: "payment_intent_id", value: null },
+];
+
+const INTENT_ONLY_RECEIPT: DomainWhere[] = [
+	{ field: "matched_invoice_id", value: null },
+	{ field: "payment_intent_id", value: null, operator: "ne" },
+];
+
 const RECEIPT_MATCH_WHERE: Record<ReceiptMatch, DomainWhere[]> = {
 	matched: [{ field: "matched_invoice_id", value: null, operator: "ne" }],
-	claimed: [
-		{ field: "matched_invoice_id", value: null },
-		{ field: "payment_intent_id", value: null, operator: "ne" },
-	],
-	unmatched: [
-		{ field: "matched_invoice_id", value: null },
-		{ field: "payment_intent_id", value: null },
-	],
+	credited: INTENT_ONLY_RECEIPT,
+	claimed: INTENT_ONLY_RECEIPT,
+	unmatched: UNLINKED_RECEIPT,
+	unverified: UNLINKED_RECEIPT,
+};
+
+const balanceFundingMetadataSchema = z.object({
+	kind: z.literal("balance_funding"),
+});
+
+const receiptVerificationSchema = z.object({ verification: z.unknown() });
+
+const isUnverifiedReceipt = (
+	row: Pick<PaymentReceiptRow, "raw_payload">,
+): boolean => {
+	const parsed = receiptVerificationSchema.safeParse(row.raw_payload);
+	return parsed.success && Boolean(parsed.data.verification);
 };
 
 const receiptMatchOf = (
-	row: Pick<PaymentReceiptRow, "matched_invoice_id" | "payment_intent_id">,
+	row: Pick<
+		PaymentReceiptRow,
+		"matched_invoice_id" | "payment_intent_id" | "raw_payload"
+	>,
+	fundingIntentIds: ReadonlySet<string>,
 ): ReceiptMatch => {
 	if (row.matched_invoice_id !== null) return "matched";
-	return row.payment_intent_id === null ? "unmatched" : "claimed";
+	if (row.payment_intent_id !== null) {
+		return fundingIntentIds.has(row.payment_intent_id) ? "credited" : "claimed";
+	}
+	return isUnverifiedReceipt(row) ? "unverified" : "unmatched";
+};
+
+const readFundingIntentIds = async (
+	ctx: DomainContext,
+	rows: ReadonlyArray<PaymentReceiptRow>,
+): Promise<Set<string>> => {
+	const intentIds = uniqueIds(
+		rows.map((row) =>
+			row.matched_invoice_id === null ? row.payment_intent_id : null,
+		),
+	);
+	if (intentIds.length === 0) return new Set();
+	const intents = await ctx.adapter.findMany({
+		model: "payment_intents",
+		where: [{ field: "id", value: intentIds, operator: "in" }],
+		limit: intentIds.length,
+	});
+	return new Set(
+		(intents as ReceiptIntentRow[]).flatMap((intent) =>
+			balanceFundingMetadataSchema.safeParse(intent.metadata).success
+				? [intent.id]
+				: [],
+		),
+	);
 };
 
 const blankToNull = (value: string | null): string | null =>
@@ -2122,9 +2330,10 @@ const receiptSearchClauses = (term: string): DomainWhere[] => {
 const toReceiptSummary = (
 	row: PaymentReceiptRow,
 	invoiceNumber: string | null,
+	fundingIntentIds: ReadonlySet<string>,
 ): ReceiptSummary => ({
 	id: row.id,
-	match: receiptMatchOf(row),
+	match: receiptMatchOf(row, fundingIntentIds),
 	provider: row.payment_provider,
 	receiptNumber: row.provider_transaction_id,
 	accountReference: row.payment_reference,
@@ -2154,27 +2363,11 @@ const toReceiptSummary = (
 const toReceiptSummaries = async (
 	ctx: DomainContext,
 	rows: PaymentReceiptRow[],
+	fundingIntentIds: ReadonlySet<string>,
 ): Promise<ReceiptSummary[]> => {
-	const invoiceIds = [
-		...new Set(
-			rows.flatMap((row) =>
-				row.matched_invoice_id === null ? [] : [row.matched_invoice_id],
-			),
-		),
-	];
-	const invoices =
-		invoiceIds.length === 0
-			? []
-			: await ctx.adapter.findMany({
-					model: "invoices",
-					where: [{ field: "id", value: invoiceIds, operator: "in" }],
-					limit: invoiceIds.length,
-				});
-	const numbers = new Map(
-		(invoices as InvoiceNumberRow[]).map((invoice) => [
-			invoice.id,
-			invoice.number,
-		]),
+	const numbers = await readInvoiceNumbers(
+		ctx,
+		uniqueIds(rows.map((row) => row.matched_invoice_id)),
 	);
 	return rows.map((row) =>
 		toReceiptSummary(
@@ -2182,6 +2375,7 @@ const toReceiptSummaries = async (
 			row.matched_invoice_id === null
 				? null
 				: (numbers.get(row.matched_invoice_id) ?? null),
+			fundingIntentIds,
 		),
 	);
 };
@@ -2191,14 +2385,17 @@ export const readReceipts = async (
 	query: ReceiptListQuery,
 ): Promise<ReceiptList> => {
 	const { direction, bound: start } = cursorWindow(query, "");
-	const filters =
-		query.match === undefined ? [] : RECEIPT_MATCH_WHERE[query.match];
+	const match = query.match;
+	const filters = match === undefined ? [] : RECEIPT_MATCH_WHERE[match];
 	const term = query.search;
 	const or = term === undefined ? [] : receiptSearchClauses(term);
-	const batch = term === undefined ? query.limit + 1 : SEARCH_SCAN_BATCH;
+	const scans =
+		term !== undefined || (match !== undefined && match !== "matched");
+	const batch = scans ? SEARCH_SCAN_BATCH : query.limit + 1;
 
 	let bound = start;
 	const kept: PaymentReceiptRow[] = [];
+	const fundingIntentIds = new Set<string>();
 	for (;;) {
 		const and = [...filters];
 		if (bound !== null) and.push(pastBound(direction, bound));
@@ -2210,19 +2407,27 @@ export const readReceipts = async (
 			sortBy: { field: "id", direction },
 		});
 		const rows = page as PaymentReceiptRow[];
-
-		for (const row of rows) {
-			if (term === undefined || receiptMatchesTerm(row, term)) kept.push(row);
+		for (const id of await readFundingIntentIds(ctx, rows)) {
+			fundingIntentIds.add(id);
 		}
 
-		if (term === undefined || kept.length > query.limit) break;
+		for (const row of rows) {
+			if (
+				(term === undefined || receiptMatchesTerm(row, term)) &&
+				(match === undefined || receiptMatchOf(row, fundingIntentIds) === match)
+			) {
+				kept.push(row);
+			}
+		}
+
+		if (!scans || kept.length > query.limit) break;
 		if (rows.length < batch) break;
 		bound = rows[rows.length - 1]?.id ?? null;
 	}
 
 	const cut = cursorPage(kept, query.limit, direction);
 	return {
-		data: await toReceiptSummaries(ctx, cut.rows),
+		data: await toReceiptSummaries(ctx, cut.rows, fundingIntentIds),
 		hasMore: cut.hasMore,
 	};
 };
@@ -2264,10 +2469,17 @@ export const readReceiptDetail = async (
 	const customerId = invoice?.customer_id ?? intent?.customer_id ?? null;
 	const customerName =
 		customerId === null ? null : await readCustomerName(ctx, customerId);
+	const fundingIntentIds = new Set(
+		intent !== null &&
+			row.payment_intent_id !== null &&
+			balanceFundingMetadataSchema.safeParse(intent.metadata).success
+			? [row.payment_intent_id]
+			: [],
+	);
 
 	return {
 		receipt: {
-			...toReceiptSummary(row, invoice?.number ?? null),
+			...toReceiptSummary(row, invoice?.number ?? null, fundingIntentIds),
 			receiverReference: blankToNull(row.receiver_reference),
 			externalReference: blankToNull(row.external_reference),
 			balanceAfter: blankToNull(row.account_balance_snapshot),
@@ -4886,33 +5098,48 @@ export const readSubscriptionDetail = async (
 	const subscription = await findSubscription(ctx, subscriptionId);
 	const physicalId = subscriptionId.slice(SUBSCRIPTION_ID_PREFIX.length);
 
-	const [customerName, productNames, items, invoices, intents, events] =
-		await Promise.all([
-			readCustomerName(ctx, subscription.customer_id),
-			readProductNames(
-				ctx,
-				subscription.items.map((item) => item.price.product_id),
-			),
-			Promise.all(
-				itemsInOrder(subscription).map(async (item) => ({
-					item,
-					seats: await readSeats(ctx, item.id),
-				})),
-			),
-			ctx.internalAdapter.listInvoices(
-				DETAIL_RELATED_LIMIT,
-				undefined,
-				undefined,
-				{ subscription_id: subscription.id },
-			),
-			ctx.internalAdapter.findPaymentIntentsBySubscription(physicalId),
-			ctx.internalAdapter.listEvents(
-				DETAIL_RELATED_LIMIT,
-				undefined,
-				undefined,
-				{ object_type: "subscription", object_id: physicalId },
-			),
-		]);
+	const [
+		customerName,
+		productNames,
+		items,
+		invoices,
+		intents,
+		events,
+		[credit],
+	] = await Promise.all([
+		readCustomerName(ctx, subscription.customer_id),
+		readProductNames(
+			ctx,
+			subscription.items.map((item) => item.price.product_id),
+		),
+		Promise.all(
+			itemsInOrder(subscription).map(async (item) => ({
+				item,
+				seats: await readSeats(ctx, item.id),
+			})),
+		),
+		ctx.internalAdapter.listInvoices(
+			DETAIL_RELATED_LIMIT,
+			undefined,
+			undefined,
+			{ subscription_id: subscription.id },
+		),
+		ctx.internalAdapter.findPaymentIntentsBySubscription(physicalId),
+		ctx.internalAdapter.listEvents(DETAIL_RELATED_LIMIT, undefined, undefined, {
+			object_type: "subscription",
+			object_id: physicalId,
+		}),
+		ctx.adapter.findMany({
+			model: "customer_balance_transactions",
+			where: [
+				{ field: "subscription_id", value: physicalId },
+				{ field: "type", value: "PRORATION_CREDIT" },
+			],
+			limit: 1,
+		}),
+	]);
+	const prorationCredit =
+		credit === undefined ? null : (credit as CustomerBalanceTransactionRow);
 
 	const intentsNewestFirst = [...intents].sort(
 		(a, b) => b.created_at - a.created_at,
@@ -4944,6 +5171,15 @@ export const readSubscriptionDetail = async (
 			physicalId,
 			intentsNewestFirst,
 		),
+		balanceCredit:
+			prorationCredit === null
+				? null
+				: {
+						id: `${BALANCE_TRANSACTION_ID_PREFIX}${prorationCredit.id}`,
+						amount: prorationCredit.amount,
+						currency: prorationCredit.currency,
+						createdAt: isoFromUnix(unixFromDate(prorationCredit.created_at)),
+					},
 	};
 };
 

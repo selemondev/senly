@@ -51,7 +51,7 @@ export const DOMAIN_ERROR_STATUS: Record<DomainErrorCode, number> = {
 	invalid_input: 400,
 	invalid_time_zone: 400,
 	invoice_has_no_lines: 400,
-	proration_credit_not_supported: 400,
+	customer_balance_insufficient: 409,
 	customer_has_no_external_id: 400,
 	write_failed: 500,
 };
@@ -237,12 +237,19 @@ export const SUBSCRIPTION_ERROR_CODES: Readonly<
 	SUBSCRIPTION_NOT_PAUSED: "subscription_status_changed",
 	SUBSCRIPTION_NOT_ACTIVE: "subscription_status_changed",
 	SUBSCRIPTION_ALREADY_CANCELED: "subscription_already_canceled",
-	PRORATION_CREDIT_NOT_SUPPORTED: "proration_credit_not_supported",
 	PAYMENT_IN_PROGRESS: "payment_in_progress",
 };
 
 export const toSubscriptionDomainError = (cause: unknown): StudioDomainError =>
 	recodeBySdkCode(cause, SUBSCRIPTION_ERROR_CODES);
+
+export const BALANCE_ERROR_CODES: Readonly<Record<string, DomainErrorCode>> = {
+	CUSTOMER_NOT_FOUND: "unknown_customer",
+	CUSTOMER_BALANCE_INSUFFICIENT: "customer_balance_insufficient",
+};
+
+export const toBalanceDomainError = (cause: unknown): StudioDomainError =>
+	recodeBySdkCode(cause, BALANCE_ERROR_CODES);
 
 export const CHECKOUT_SESSION_ERROR_CODES: Readonly<
 	Record<string, DomainErrorCode>
