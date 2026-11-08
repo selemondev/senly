@@ -1,0 +1,76 @@
+---
+title: Customer portal
+description: Benefit portal links, the benefit portal summary, file downloads, account connections and errors.
+---
+
+A benefit portal link opens one customer's benefits: files to download, license keys, and Discord and GitHub accounts to connect.
+
+## Portal links
+
+Each customer has one link, `https://<app origin>/benefits/<token>`. The "Your benefits are ready" email carries it after a purchase grants a new benefit to a customer with an email address.
+
+- The link never expires.
+- A new `secret` in `createSenly` stops every link.
+- The app renders the page at `/benefits/:token` from the two routes below.
+
+## Portal summary
+
+`GET /benefits/portal/:token` returns the customer and every `GRANTED` benefit.
+
+```bash title="Terminal"
+curl http://localhost:3000/api/billing/benefits/portal/cus_01923f3a-7c2e-7000-8000-000000000001.5f0c2a7e3d1b4c8e
+```
+
+```json title="Response"
+{
+	"object": "benefit_portal",
+	"customer": {
+		"id": "cus_01923f3a-7c2e-7000-8000-000000000001",
+		"email": "wanjiku@example.com"
+	},
+	"benefits": [
+		{
+			"benefit_grant_id": "bgr_01923f3a-7c2e-7000-8000-000000000020",
+			"benefit": {
+				"id": "ben_01923f3a-7c2e-7000-8000-000000000070",
+				"type": "FILE_DOWNLOADS",
+				"name": "Handbook",
+				"description": null
+			},
+			"status": "GRANTED",
+			"granted_at": 1756290000,
+			"files": [
+				{
+					"id": "bfi_01923f3a-7c2e-7000-8000-000000000071",
+					"filename": "handbook.pdf",
+					"size": 482113,
+					"content_type": "application/pdf"
+				}
+			],
+			"license_keys": [],
+			"fulfillment": null,
+			"connect": null
+		}
+	]
+}
+```
+
+| Field          | Content                                                                                                                    |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `files`        | `FILE_DOWNLOADS` files with `id`, `filename`, `size` and `content_type`.                                                   |
+| `license_keys` | `LICENSE_KEYS` keys with `display_key`, `status` and `expires_at`. The full key never appears.                             |
+| `fulfillment`  | The `provider` and delivery `status` of a `DISCORD`, `GITHUB_REPOSITORY` or `SLACK_CONNECT` benefit, `PENDING` at first.   |
+| `connect`      | For `DISCORD` and `GITHUB_REPOSITORY`: `linked`, and a `connect_url` that opens the account connection until it is linked. |
+
+## File downloads
+
+`GET /benefits/portal/:token/files/:fileId` returns `{ "url": "…" }`, a download link that works for 5 minutes. The file must belong to a benefit the customer holds. [Benefit files](/docs/benefits#benefit-files) covers uploads.
+
+## Errors
+
+| Code                       | Status | Meaning                                       |
+| -------------------------- | ------ | --------------------------------------------- |
+| `BENEFIT_PORTAL_NOT_FOUND` | 404    | The token is invalid or its customer is gone. |
+| `BENEFIT_FILE_FORBIDDEN`   | 403    | The customer holds no benefit with this file. |
+| `BENEFIT_FILE_NOT_FOUND`   | 404    | No file has this ID.                          |
+| `STORAGE_NOT_CONFIGURED`   | 501    | `createSenly` has no `storage` adapter.       |
