@@ -10554,6 +10554,39 @@ export const createInternalAdapter = (
 			return paymentReceiptResponse(result);
 		},
 
+		lockPaymentReceiptByProviderTransactionId: async (
+			provider,
+			providerTransactionId,
+		) => {
+			const [row] = await findMany(
+				"payment_receipts",
+				[
+					{ field: "payment_provider", value: provider },
+					{ field: "provider_transaction_id", value: providerTransactionId },
+				],
+				{ limit: 1, lock: "update" },
+			);
+			return row ? paymentReceiptResponse(row) : null;
+		},
+
+		updatePaymentReceiptUnderLock: async (receiptId, change) =>
+			await runWithTransaction(adapter, async () => {
+				const [row] = await findMany(
+					"payment_receipts",
+					[{ field: "id", value: receiptId }],
+					{ limit: 1, lock: "update" },
+				);
+				if (!row) return null;
+				const data = change(paymentReceiptResponse(row));
+				if (!data) return null;
+				const updated = await update(
+					"payment_receipts",
+					[{ field: "id", value: receiptId }],
+					data,
+				);
+				return updated ? paymentReceiptResponse(updated) : null;
+			}),
+
 		findUnclaimedPaymentReceipts: async (query) => {
 			const rows = await findMany(
 				"payment_receipts",
