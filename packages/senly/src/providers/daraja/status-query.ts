@@ -1,3 +1,10 @@
+import { PaymentProviders } from "@senly/shared";
+
+import type { UnverifiedC2BReason } from "@/core/api/routes/providers/daraja-c2b";
+import type {
+	InternalAdapter,
+	PaymentReceiptRecord,
+} from "@/core/types/context";
 import type { RedisClient } from "@/core/types/redis";
 
 import type {
@@ -117,7 +124,33 @@ export const recordC2BConfirmationBinding = async (
 	return "conflict";
 };
 
+const CONFLICTING_CONFIRMATIONS =
+	"conflicting_confirmations" satisfies UnverifiedC2BReason;
+
+export const isConflictingC2BReceipt = (
+	receipt: Pick<PaymentReceiptRecord, "raw_payload"> | null,
+) => {
+	const verification = receipt?.raw_payload.verification;
+	return (
+		typeof verification === "object" &&
+		verification !== null &&
+		"reason" in verification &&
+		verification.reason === CONFLICTING_CONFIRMATIONS
+	);
+};
+
 export const isC2BConfirmationConflicting = async (
 	redis: Pick<RedisClient, "get">,
+	internalAdapter: Pick<
+		InternalAdapter,
+		"findPaymentReceiptByProviderTransactionId"
+	>,
 	transactionId: string,
-) => (await redis.get<boolean>(c2bConflictKey(transactionId))) === true;
+) =>
+	(await redis.get<boolean>(c2bConflictKey(transactionId))) === true ||
+	isConflictingC2BReceipt(
+		await internalAdapter.findPaymentReceiptByProviderTransactionId(
+			PaymentProviders.DARAJA,
+			transactionId,
+		),
+	);

@@ -987,6 +987,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 						isConflicting: (transactionId) =>
 							isC2BConfirmationConflicting(
 								deps.context.options.redis,
+								internalAdapter,
 								transactionId,
 							),
 						query: (data) =>
