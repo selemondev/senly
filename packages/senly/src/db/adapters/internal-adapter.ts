@@ -4596,7 +4596,12 @@ export const createInternalAdapter = (
 
 	const createSubscriptionPeriodInvoice = async (
 		subscriptionId: string,
-		usagePeriod?: { start: Date; end: Date; creditCutoff?: Date } | null,
+		usagePeriod?: {
+			start: Date;
+			end: Date;
+			creditCutoff?: Date;
+			usageItems?: DbSubscriptionItem[];
+		} | null,
 		closing?: { endedAt: Date; usageEnd: Date },
 		writer?: { apiVersion: string; requestId?: string | null },
 	) => {
@@ -4635,6 +4640,25 @@ export const createInternalAdapter = (
 						{ field: "subscription_id", value: subscriptionId },
 					])
 				).filter((item) => !item.ended_at || item.ended_at > meterPeriod.start);
+				const usageItems =
+					usagePeriod?.usageItems?.filter(
+						(item) => !item.ended_at || item.ended_at > meterPeriod.start,
+					) ?? items;
+				const billedItems =
+					usageItems === items
+						? items.map((item) => ({ item, licensed: true, usage: true }))
+						: [
+								...items.map((item) => ({
+									item,
+									licensed: true,
+									usage: false,
+								})),
+								...usageItems.map((item) => ({
+									item,
+									licensed: false,
+									usage: true,
+								})),
+							];
 				const billsUsage = closing !== undefined || usagePeriod !== null;
 				const invoicePeriod = closing
 					? { start: null, end: closing.endedAt }
@@ -4661,7 +4685,7 @@ export const createInternalAdapter = (
 				const reportedUsagePrices = new Set<string>();
 				const liveMeterIds = new Set<string>();
 				const endedMeterItems = new Map<string, DbSubscriptionItem>();
-				for (const candidate of billsUsage ? items : []) {
+				for (const candidate of billsUsage ? usageItems : []) {
 					const candidatePrice = await findOne("prices", [
 						{ field: "id", value: candidate.price_id },
 					]);
@@ -4683,7 +4707,7 @@ export const createInternalAdapter = (
 					[...new Set([...liveMeterIds, ...endedMeterItems.keys()])],
 					meterPeriod,
 				);
-				for (const item of items) {
+				for (const { item, licensed, usage } of billedItems) {
 					const price = await findOne("prices", [
 						{ field: "id", value: item.price_id },
 					]);
@@ -4691,7 +4715,7 @@ export const createInternalAdapter = (
 
 					if (price.type !== "METERED") {
 						const quantity = item.quantity ?? 1;
-						if (!closing && !item.ended_at) {
+						if (licensed && !closing && !item.ended_at) {
 							const licensed = await licensedLineAmount(price, quantity);
 							lineItemsData.push({
 								price_id: price.id,
@@ -4703,14 +4727,14 @@ export const createInternalAdapter = (
 								period_end: subscription.current_period_end,
 							});
 						}
-						if (!billsUsage) continue;
+						if (!billsUsage || !usage) continue;
 						if (price.model !== "TIERED" && price.model !== "VOLUME") continue;
 						if (reportedUsagePrices.has(price.id)) continue;
 						reportedUsagePrices.add(price.id);
 						const reportedUsage = await reportedPriceUsage(
 							price,
 							subscriptionId,
-							items,
+							usageItems,
 							meterPeriod.start,
 							meterPeriod.end,
 						);
@@ -4728,7 +4752,7 @@ export const createInternalAdapter = (
 						continue;
 					}
 
-					if (!billsUsage) continue;
+					if (!billsUsage || !usage) continue;
 					const meterId = item.meter_id ?? price.meter_id;
 					if (!meterId)
 						throw new Error(`Metered price ${price.id} has no meter`);

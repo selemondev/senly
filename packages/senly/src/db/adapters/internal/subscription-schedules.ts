@@ -158,6 +158,7 @@ export const createSubscriptionScheduleMethods = (
 				last_error: failure,
 			}),
 		),
+		usageItems: null,
 	});
 
 	return {
@@ -289,13 +290,12 @@ export const createSubscriptionScheduleMethods = (
 			const phase = phases[row.applied_phases];
 			if (!phase) return null;
 
-			const existing = (
-				await findMany(
-					"subscription_items",
-					[{ field: "subscription_id", value: subscriptionId }],
-					{ sortBy: { field: "created_at", direction: "asc" } },
-				)
-			).filter((item) => !item.ended_at);
+			const heldItems = await findMany(
+				"subscription_items",
+				[{ field: "subscription_id", value: subscriptionId }],
+				{ sortBy: { field: "created_at", direction: "asc" } },
+			);
+			const existing = heldItems.filter((item) => !item.ended_at);
 			const priceIds = [
 				...new Set([
 					...phase.items.map((item) => item.price_id),
@@ -452,6 +452,7 @@ export const createSubscriptionScheduleMethods = (
 				outcome: next ? "applied" : "completed",
 				previous: subscriptionScheduleResponse(row),
 				schedule: subscriptionScheduleResponse(settled),
+				usageItems: heldItems,
 			};
 		},
 	};
