@@ -9,10 +9,14 @@ import { stripPrefix } from "@/core/db/utils";
 import { initiationAttempt } from "@/core/payments/initiation-attempt";
 import {
 	conflictingRefundId,
+	isRefundStatusCheckDue,
 	isReversalRecheckDue,
+	markReversalResultNotReceived,
 	requeueStoredReversalResult,
 } from "@/core/payments/refund-reversal-claim";
+import { reconcileStaleRefund } from "@/core/payments/status-sweeper";
 import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
+import { issueTransactionStatusQuery } from "@/core/providers/daraja/status-query";
 import {
 	handleInvoiceFinalize,
 	handlePaymentStatusCheck,
@@ -68,6 +72,7 @@ const eventRowId = (event: TestClockDueEvent): string => {
 		case "meter_credit_expiry":
 			return event.credit_id;
 		case "refund_recheck":
+		case "refund_status_check":
 			return event.refund_id;
 	}
 };
@@ -259,6 +264,32 @@ const runDueEvent = async (
 				return;
 			}
 			await requeueStoredReversalResult(queues, flagged, claimant);
+			return;
+		}
+		case "refund_status_check": {
+			const refund = await internalAdapter.findRefundById(event.refund_id);
+			const reference = refund?.provider_reference;
+			if (!refund || !reference || !isRefundStatusCheckDue(refund)) return;
+			const darajaClientFor = deps.darajaClientFor ?? (() => deps.darajaClient);
+			await reconcileStaleRefund(
+				{ id: refund.id },
+				{
+					queryReversalStatus: () =>
+						issueTransactionStatusQuery(
+							darajaClientFor(refund.test_clock_id),
+							context.options.redis,
+							{ original_conversation_id: reference },
+						),
+					markReconciliationPending: (statusQueried) =>
+						markReversalResultNotReceived(
+							adapter,
+							internalAdapter,
+							refund.id,
+							statusQueried,
+						),
+					logger: context.logger,
+				},
+			);
 			return;
 		}
 	}
