@@ -15,7 +15,7 @@ A meter adds up a customer's usage events, and each renewal invoice of a subscri
 - An event resent with the idempotency key of a stored event returns the stored event, whatever its timestamp.
 - A usage record on a subscription item whose price is METERED is refused with `400 USAGE_RECORD_ON_METERED_PRICE`; a metered price bills from meter events.
 - A usage record bills at the price its subscription item had when the record was reported. A record reported before an item price change bills once, at the old price, on the invoice for its period.
-- A change between two tiered or volume prices with `LAST_EVER` aggregation carries the latest reading to the new price. The new price bills that reading on the invoice for the period of the change and on later invoices; the old price bills nothing for that period.
+- A change between two tiered or volume prices billed from usage records with `LAST_EVER` aggregation carries the latest reading to the new price. The new price bills that reading on the invoice for the period of the change and on later invoices; the old price bills nothing for that period.
 
 ## Aggregations
 
