@@ -78,6 +78,18 @@ export const subscriptionSchema = defineTable(
 			.default("UTC")
 			.notNull(),
 		finalInvoiceDueAt: column.timestamptz("final_invoice_due_at"),
+		trialReminderSentFor: column.timestamptz("trial_reminder_sent_for"),
+		renewalReminderSentFor: column.timestamptz("renewal_reminder_sent_for"),
+		trialMissingPaymentMethod: column
+			.enum(
+				"trial_missing_payment_method",
+				["CANCEL", "CREATE_INVOICE"] as const,
+				{
+					enumName: "trial_missing_payment_method_type",
+				},
+			)
+			.default("CREATE_INVOICE")
+			.notNull(),
 	},
 	(table) => ({
 		subscriptionsCustomerStatusIdxIndex: index(

@@ -170,12 +170,35 @@ const getSubscriptionApiEventMeta = (
 			}
 		: null;
 
+const trialSettingsOpenApi = {
+	type: "object",
+	properties: {
+		end_behavior: {
+			type: "object",
+			properties: {
+				missing_payment_method: {
+					type: "string",
+					enum: ["CANCEL", "CREATE_INVOICE"],
+					default: "CREATE_INVOICE",
+					description:
+						"What happens at trial end when the subscription has no payment method and collection_method is CHARGE_AUTOMATICALLY. CANCEL cancels the subscription; CREATE_INVOICE invoices the first period.",
+				},
+			},
+			required: ["missing_payment_method"],
+		},
+	},
+	required: ["end_behavior"],
+} as const;
+
 // STRUCTURAL: a caught throwable has no type; unrecognised ones are returned for the caller to rethrow.
 const mapSubscriptionRouteError = (cause: unknown): unknown => {
 	if (cause instanceof CodedError) {
 		switch (cause.code) {
 			case "PRORATION_CREDIT_NOT_SUPPORTED":
+			case "TRIAL_END_IN_PAST":
 				return new ApiError(cause.message, cause.code, 400);
+			case "SUBSCRIPTION_NOT_TRIALING":
+				return new ApiError(cause.message, cause.code, 409);
 			case "SUBSCRIPTION_ALREADY_CANCELED":
 				return new ApiError(cause.message, cause.code, 409, {
 					status: SubscriptionStatus.CANCELED,
@@ -584,6 +607,9 @@ const subscriptionExample = {
 	billing_time_zone: "Africa/Nairobi",
 	trial_start: null,
 	trial_end: null,
+	trial_settings: {
+		end_behavior: { missing_payment_method: "CREATE_INVOICE" },
+	},
 	cancel_at_period_end: false,
 	canceled_at: null,
 	cancel_at: null,
@@ -664,8 +690,14 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 											type: "integer",
 											minimum: 0,
 											description:
-												"Number of trial days before the first charge.",
+												"Number of trial days before the first charge. Cannot be sent with trial_end.",
 										},
+										trial_end: {
+											type: "integer",
+											description:
+												"Unix timestamp in seconds when the trial ends. Must be in the future. Cannot be sent with trial_period_days.",
+										},
+										trial_settings: trialSettingsOpenApi,
 										cancel_at_period_end: {
 											type: "boolean",
 											default: false,
@@ -751,6 +783,7 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 											"PRICE_BILLING_INTERVAL_MISMATCH",
 											"PRICE_NOT_ACTIVE",
 											"PRICE_NOT_RECURRING",
+											"TRIAL_END_IN_PAST",
 										],
 										{ includeParam: true },
 									),
@@ -819,6 +852,8 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 				payment_method_id,
 				discount_id,
 				trial_period_days,
+				trial_end,
+				trial_settings,
 				cancel_at_period_end,
 				collection_method,
 				days_until_due,
@@ -918,12 +953,24 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 						const effectivePaymentMethodId =
 							payment_method_id ?? customer.default_payment_method ?? undefined;
 
+						if (trial_end !== undefined && trial_end <= nowUnix()) {
+							throw new ApiError(
+								`trial_end ${trial_end} is not in the future`,
+								"TRIAL_END_IN_PAST",
+								400,
+							);
+						}
+						const startsTrial =
+							trial_end !== undefined ||
+							(trial_period_days ?? prices[0]?.trial_period_days ?? 0) > 0;
+
 						if (
 							collection_method === "CHARGE_AUTOMATICALLY" &&
-							!effectivePaymentMethodId
+							!effectivePaymentMethodId &&
+							!startsTrial
 						) {
 							throw new ApiError(
-								"payment_method_id is required when collection_method is CHARGE_AUTOMATICALLY and the customer has no default payment method",
+								"payment_method_id is required when collection_method is CHARGE_AUTOMATICALLY, the customer has no default payment method and the subscription starts without a trial",
 								"PAYMENT_METHOD_REQUIRED",
 								400,
 							);
@@ -1027,6 +1074,8 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 											payment_method_id: effectivePaymentMethodId,
 											discount_id,
 											trial_period_days,
+											trial_end,
+											trial_settings,
 											cancel_at_period_end,
 											collection_method,
 											days_until_due,
@@ -1282,7 +1331,13 @@ const changesSubscription = (
 		(data.days_until_due !== undefined &&
 			data.days_until_due !== current.days_until_due) ||
 		(data.metadata !== undefined &&
-			!isDeepStrictEqual(data.metadata, current.metadata))
+			!isDeepStrictEqual(data.metadata, current.metadata)) ||
+		data.trial_end === "now" ||
+		(typeof data.trial_end === "number" &&
+			data.trial_end !== current.trial_end) ||
+		(data.trial_settings !== undefined &&
+			data.trial_settings.end_behavior.missing_payment_method !==
+				current.trial_settings.end_behavior.missing_payment_method)
 	);
 };
 
@@ -1355,6 +1410,15 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 											description:
 												"How to handle prorations when items change mid-cycle. CREATE_PRORATIONS defers the adjustment to the next renewal invoice. ALWAYS_INVOICE creates and finalizes a proration invoice at once when an additional charge is due.",
 										},
+										trial_end: {
+											oneOf: [
+												{ type: "integer" },
+												{ type: "string", enum: ["now"] },
+											],
+											description:
+												'Moves the trial end of a TRIALING subscription to this Unix timestamp in seconds, or ends the trial within a minute with "now".',
+										},
+										trial_settings: trialSettingsOpenApi,
 										metadata: {
 											type: "object",
 											additionalProperties: {
@@ -1418,6 +1482,7 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 											"PRICE_BILLING_INTERVAL_MISMATCH",
 											"PRICE_NOT_ACTIVE",
 											"PRICE_NOT_RECURRING",
+											"TRIAL_END_IN_PAST",
 										],
 										{ includeParam: true },
 									),
@@ -1454,6 +1519,7 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 										"SUBSCRIPTION_ALREADY_CANCELED",
 										"SUBSCRIPTION_ITEM_DUPLICATE_PRICE",
 										"SUBSCRIPTION_NOT_ACTIVE",
+										"SUBSCRIPTION_NOT_TRIALING",
 										"SUBSCRIPTION_PERIOD_PENDING_RENEWAL",
 									]),
 								},
@@ -1479,6 +1545,8 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 				collection_method,
 				days_until_due,
 				proration_behavior,
+				trial_end,
+				trial_settings,
 				metadata,
 			} = ctx.body;
 
@@ -1496,7 +1564,26 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 
 				ensureSubscriptionModifiable(existing);
 
+				if (
+					trial_end !== undefined &&
+					existing.status !== SubscriptionStatus.TRIALING
+				) {
+					throw new ApiError(
+						`Subscription '${id}' is '${existing.status}'; trial_end changes only while it is TRIALING`,
+						"SUBSCRIPTION_NOT_TRIALING",
+						409,
+						{ status: existing.status },
+					);
+				}
+
 				const previousAttributes: Record<string, unknown> = {};
+				if (trial_end !== undefined) {
+					previousAttributes.trial_end = existing.trial_end;
+					previousAttributes.current_period_end = existing.current_period_end;
+				}
+				if (trial_settings !== undefined) {
+					previousAttributes.trial_settings = existing.trial_settings;
+				}
 				const nextPrices: SubscriptionResponse["items"][number]["price"][] = [];
 
 				if (items !== undefined) {
@@ -1711,11 +1798,20 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 						if (
 							changesPaymentTerms &&
 							effectiveCollectionMethod === "CHARGE_AUTOMATICALLY" &&
-							!effectivePaymentMethodId
+							!effectivePaymentMethodId &&
+							existing.status !== SubscriptionStatus.TRIALING
 						) {
 							throw new ApiError(
 								"payment_method_id is required when collection_method is CHARGE_AUTOMATICALLY",
 								"PAYMENT_METHOD_REQUIRED",
+								400,
+							);
+						}
+
+						if (typeof trial_end === "number" && trial_end <= nowUnix()) {
+							throw new ApiError(
+								`trial_end ${trial_end} is not in the future; send "now" to end the trial at once`,
+								"TRIAL_END_IN_PAST",
 								400,
 							);
 						}
@@ -1760,6 +1856,8 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 										collection_method,
 										days_until_due,
 										proration_behavior,
+										trial_end,
+										trial_settings,
 										metadata,
 									};
 									await ctx.context.internalAdapter.lockSubscription(id);

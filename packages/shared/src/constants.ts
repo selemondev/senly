@@ -118,6 +118,11 @@ export enum CollectionMethod {
 	SEND_INVOICE = "SEND_INVOICE",
 }
 
+export enum TrialMissingPaymentMethod {
+	CANCEL = "CANCEL",
+	CREATE_INVOICE = "CREATE_INVOICE",
+}
+
 export enum UsageAction {
 	INCREMENT = "INCREMENT",
 	SET = "SET",
@@ -187,6 +192,7 @@ export enum EventsEnum {
 	SUBSCRIPTION_CANCELED = "subscription.canceled",
 	SUBSCRIPTION_PAUSED = "subscription.paused",
 	SUBSCRIPTION_RESUMED = "subscription.resumed",
+	SUBSCRIPTION_TRIAL_WILL_END = "subscription.trial_will_end",
 
 	SUBSCRIPTION_ITEM_CREATED = "subscription_item.created",
 	SUBSCRIPTION_ITEM_UPDATED = "subscription_item.updated",
@@ -217,6 +223,7 @@ export enum EventsEnum {
 	INVOICE_VOIDED = "invoice.voided",
 	INVOICE_MARKED_UNCOLLECTIBLE = "invoice.marked_uncollectible",
 	INVOICE_SENT = "invoice.sent",
+	INVOICE_UPCOMING = "invoice.upcoming",
 	INVOICE_ITEM_CREATED = "invoice_item.created",
 	INVOICE_ITEM_UPDATED = "invoice_item.updated",
 	INVOICE_ITEM_DELETED = "invoice_item.deleted",
