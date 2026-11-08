@@ -5147,7 +5147,10 @@ export const createInternalAdapter = (
 				);
 				const covered = billsUsage
 					? await billingThresholds.coverage(subscriptionId, meterPeriod.start)
-					: () => NO_METERED_COVERAGE;
+					: () => ({ coveredUsage: 0, own: NO_METERED_COVERAGE });
+				const livePriceIds = new Set(
+					usageItems.flatMap((item) => (item.ended_at ? [] : [item.price_id])),
+				);
 				for (const { item, licensed, usage } of billedItems) {
 					const price = await findOne("prices", [
 						{ field: "id", value: item.price_id },
@@ -5245,8 +5248,12 @@ export const createInternalAdapter = (
 									{ field: "price_id", value: price.id },
 								])
 							: [];
-					const meterCoverage = covered(meterId, price.id);
-					const newUsage = Math.max(0, measuredUsage - meterCoverage.usage);
+					const priceWindow = covered(meterId, price.id, livePriceIds);
+					const meterCoverage = priceWindow.own;
+					const newUsage = Math.max(
+						0,
+						measuredUsage - priceWindow.coveredUsage,
+					);
 					const measuredLine = meteredRemainder(
 						price,
 						tiers,
@@ -9517,6 +9524,9 @@ export const createInternalAdapter = (
 
 		findThresholdBilledSubscriptionIds: (customerId: string) =>
 			billingThresholds.billedSubscriptionIds(customerId),
+
+		findDraftThresholdInvoiceIds: (subscriptionId: string) =>
+			billingThresholds.draftThresholdInvoiceIds(subscriptionId),
 
 		createThresholdInvoice: async (subscriptionId: string) =>
 			runWithTransaction(

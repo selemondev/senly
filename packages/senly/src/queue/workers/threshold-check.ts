@@ -57,19 +57,24 @@ export const handleSubscriptionThresholdCheck = async (
 					: null,
 		});
 		const invoice = created.result;
-		if (!invoice) return;
-		await runWorkerResourceTransitionEffects({
-			context,
-			internalAdapter,
-			change: { result: invoice, event: created.event },
-			scope: "invoice.created.threshold",
-			runtimeType: "invoice.created",
-			domain: "invoice",
-			action: "created",
-			objectType: "invoice",
-			objectId: invoice.id,
-			auditAction: AuditAction.CREATE,
-		});
-		await enqueueInvoiceFinalize(queues, { invoice_id: invoice.id });
+		if (invoice) {
+			await runWorkerResourceTransitionEffects({
+				context,
+				internalAdapter,
+				change: { result: invoice, event: created.event },
+				scope: "invoice.created.threshold",
+				runtimeType: "invoice.created",
+				domain: "invoice",
+				action: "created",
+				objectType: "invoice",
+				objectId: invoice.id,
+				auditAction: AuditAction.CREATE,
+			});
+		}
+		for (const invoiceId of await internalAdapter.findDraftThresholdInvoiceIds(
+			data.subscription_id,
+		)) {
+			await enqueueInvoiceFinalize(queues, { invoice_id: invoiceId });
+		}
 	});
 };
