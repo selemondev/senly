@@ -63,6 +63,11 @@ const IN_FLIGHT_INTENT_STATUSES: string[] = [
 	PaymentIntentStatus.REQUIRES_ACTION,
 ];
 
+const UNSENT_INTENT_STATUSES: string[] = [
+	PaymentIntentStatus.REQUIRES_CONFIRMATION,
+	PaymentIntentStatus.FAILED,
+];
+
 export interface CustomerBalanceWriter {
 	apiVersion: string;
 	requestId?: string | null;
@@ -127,7 +132,7 @@ export interface InvoiceFinalizationBalance extends CustomerBalanceWriter {
 export interface FinalizationBalanceApplication {
 	invoice: DbInvoice;
 	transaction: CustomerBalanceTransactionResponse;
-	event: EventResponse;
+	events: EventResponse[];
 }
 
 type MovementType =
@@ -625,7 +630,56 @@ interface LockedApplication {
 	balance: number;
 	transaction: CustomerBalanceTransactionResponse | null;
 	event: EventResponse | null;
+	canceledIntentEvents: EventResponse[];
 }
+
+const cancelStaleUnsentIntents = async (
+	internalAdapter: InternalAdapter,
+	invoiceId: string,
+	amountDue: number,
+	writer: CustomerBalanceWriter,
+): Promise<EventResponse[]> => {
+	const events: EventResponse[] = [];
+	for (const intent of await internalAdapter.findPaymentIntentsByInvoice(
+		invoiceId,
+	)) {
+		if (
+			!UNSENT_INTENT_STATUSES.includes(intent.status) ||
+			intent.amount <= amountDue
+		) {
+			continue;
+		}
+		const canceled = await internalAdapter.updatePaymentIntentStatusIfCurrent(
+			intent.id,
+			[intent.status as PaymentIntentStatus],
+			{
+				status: PaymentIntentStatus.CANCELED,
+				canceled_at: now(),
+				metadata: {
+					...intent.metadata,
+					canceled_from_status: intent.status,
+					cancellation_reason: "invoice_balance_applied",
+				},
+			},
+		);
+		if (!canceled) continue;
+		events.push(
+			await internalAdapter.createEvent({
+				type: EventsEnum.PAYMENT_INTENT_CANCELED,
+				data: { payment_intent: canceled },
+				object_type: "payment_intent",
+				object_id: stripPrefix(canceled.id),
+				api_version: writer.apiVersion,
+				request_id: writer.requestId ?? undefined,
+				idempotency_key: generateEventIdempotencyKey(
+					EventsEnum.PAYMENT_INTENT_CANCELED,
+					canceled.id,
+				),
+			}),
+		);
+	}
+	return events;
+};
 
 const applyToLockedInvoice = async (
 	internalAdapter: InternalAdapter,
@@ -647,6 +701,7 @@ const applyToLockedInvoice = async (
 		balance,
 		transaction: null,
 		event: null,
+		canceledIntentEvents: [],
 	};
 	if (!APPLICABLE_INVOICE_STATUSES.includes(invoice.status)) return unchanged;
 
@@ -737,6 +792,12 @@ const applyToLockedInvoice = async (
 		balance: recorded.balance,
 		transaction: recorded.transaction,
 		event: recorded.event,
+		canceledIntentEvents: await cancelStaleUnsentIntents(
+			internalAdapter,
+			invoice.id,
+			nextDue,
+			writer,
+		),
 	};
 };
 
@@ -758,7 +819,10 @@ const completeApplication = async (
 			restored: null,
 		};
 	}
-	const events: EventResponse[] = locked.event ? [locked.event] : [];
+	const events: EventResponse[] = [
+		...(locked.event ? [locked.event] : []),
+		...locked.canceledIntentEvents,
+	];
 	const requestId = writer.requestId ?? undefined;
 	const paid =
 		locked.after.status === InvoiceStatus.PAID &&
@@ -917,10 +981,41 @@ export const applyBalanceOnFinalize = async (
 			if (locked.applied === 0 || !locked.transaction || !locked.event) {
 				return null;
 			}
+			const events: EventResponse[] = [
+				locked.event,
+				...locked.canceledIntentEvents,
+			];
+			if (Number(locked.after.amount_due) > 0) {
+				const updated = await internalAdapter.findInvoiceById(locked.after.id);
+				if (!updated) {
+					throw new Error(`Invoice ${locked.after.id} disappeared mid-update.`);
+				}
+				events.push(
+					await internalAdapter.createEvent({
+						type: EventsEnum.INVOICE_UPDATED,
+						data: {
+							invoice: updated,
+							previous_attributes: {
+								amount_paid: Number(locked.before.amount_paid),
+								amount_due: Number(locked.before.amount_due),
+								balance_applied: Number(locked.before.balance_applied),
+							},
+						},
+						object_type: "invoice",
+						object_id: locked.after.id,
+						api_version: writer.apiVersion,
+						request_id: writer.requestId ?? undefined,
+						idempotency_key: generateEventIdempotencyKey(
+							EventsEnum.INVOICE_UPDATED,
+							locked.after.id,
+						),
+					}),
+				);
+			}
 			return {
 				invoice: locked.after,
 				transaction: locked.transaction,
-				event: locked.event,
+				events,
 			};
 		},
 		{ requireTransaction: true },
