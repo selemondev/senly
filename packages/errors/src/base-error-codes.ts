@@ -116,6 +116,7 @@ export const SENLY_BASE_ERROR_CODES = defineErrorCodes({
 		"Webhook delivery payload was removed after the retention window",
 	EVENTS_REQUIRED: "At least one event type is required",
 	EVENT_NOT_FOUND: "Event not found",
+	PROVIDER_CALLBACK_NOT_FOUND: "Provider callback not found",
 	TEST_CLOCKS_DISABLED:
 		"Test clocks are turned off. Set testClocks: true in createSenly and run the app with NODE_ENV=development to use them.",
 	TEST_CLOCKS_NOT_ALLOWED_IN_PRODUCTION:

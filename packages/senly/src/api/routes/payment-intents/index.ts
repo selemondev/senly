@@ -60,6 +60,19 @@ import {
 	isRejectedDarajaCallback,
 	recordDarajaCallbackFailure,
 } from "@/core/providers/daraja/callback-failure-limit";
+import type {
+	CallbackLog,
+	CallbackLogClose,
+} from "@/core/providers/daraja/callback-log";
+import {
+	c2bReceiptLinks,
+	callbackErrorClose,
+	callbackKindForEnvelope,
+	closeCallbackLog,
+	darajaCallbackOutcome,
+	openCallbackLog,
+	PULLED_RECOVERY_OUTCOMES,
+} from "@/core/providers/daraja/callback-log";
 import {
 	checkStkCallbackToken,
 	extractStkCheckoutRequestId,
@@ -68,6 +81,7 @@ import {
 	verifyCallbackToken,
 } from "@/core/providers/daraja/callback-token";
 import {
+	darajaCallbackEnvelope,
 	mayOwnUnrecordedStkPrompt,
 	processDarajaCallback,
 } from "@/core/providers/daraja/process";
@@ -1916,12 +1930,21 @@ export const receiveDarajaCallback = () =>
 		async (ctx) => {
 			const startedAt = realClock.now().getTime();
 			const clientIp = getCallbackSourceIp(ctx.request, ctx.context.options);
+			let callbackLog: CallbackLog | null = null;
+			let callbackLogClose: CallbackLogClose | undefined;
 			try {
 				await assertDarajaCallbackSourceNotBlocked(
 					ctx.context,
 					ctx.request,
 					clientIp,
 				);
+				callbackLog = await openCallbackLog(ctx.context, {
+					route: "/payment_intents/callback",
+					request: ctx.request,
+					kind: callbackKindForEnvelope(darajaCallbackEnvelope(ctx.body)),
+					sourceIp: clientIp,
+					body: ctx.body,
+				});
 				if (!clientIp) {
 					throw new ApiError(
 						"Could not determine the callback source IP. Set trustedIpHeaders in createSenly to the header the proxy or tunnel writes the client IP to.",
@@ -2009,7 +2032,9 @@ export const receiveDarajaCallback = () =>
 
 				const result = await processDarajaCallback(ctx.context, ctx.body, {
 					attestedIntentId,
+					providerCallbackId: callbackLog.id ?? undefined,
 				});
+				let callbackOutcome = darajaCallbackOutcome(result);
 				if (
 					result.kind === "stk" &&
 					result.matched &&
@@ -2028,7 +2053,19 @@ export const receiveDarajaCallback = () =>
 					);
 				}
 				if (result.kind === "transaction_status" && result.c2b_settlement) {
-					await settleC2BConfirmationBody(ctx, result.c2b_settlement);
+					const settlement = await settleC2BConfirmationBody(
+						ctx,
+						result.c2b_settlement,
+					);
+					callbackOutcome = {
+						...callbackOutcome,
+						outcome: PULLED_RECOVERY_OUTCOMES[settlement],
+						receipt_number: result.c2b_settlement.TransID,
+						...(await c2bReceiptLinks(
+							ctx.context,
+							result.c2b_settlement.TransID,
+						)),
+					};
 				}
 
 				emitEvent(ctx.context, {
@@ -2054,15 +2091,18 @@ export const receiveDarajaCallback = () =>
 					}),
 				});
 
-				if (result.kind === "c2b") {
-					return ctx.json(result.validation_response, { status: 200 });
-				}
-
-				return ctx.json(
-					{ ResultCode: 0, ResultDesc: "Accepted" },
-					{ status: 200 },
-				);
+				const responseBody =
+					result.kind === "c2b"
+						? result.validation_response
+						: { ResultCode: 0, ResultDesc: "Accepted" };
+				callbackLogClose = {
+					...callbackOutcome,
+					http_status: 200,
+					response_body: responseBody,
+				};
+				return ctx.json(responseBody, { status: 200 });
 			} catch (error) {
+				callbackLogClose = callbackErrorClose(error);
 				if (isRejectedDarajaCallback(error)) {
 					await recordDarajaCallbackFailure(ctx.context, ctx.request, clientIp);
 				}
@@ -2085,6 +2125,10 @@ export const receiveDarajaCallback = () =>
 					}),
 				});
 				throw error;
+			} finally {
+				if (callbackLogClose) {
+					await closeCallbackLog(ctx.context, callbackLog, callbackLogClose);
+				}
 			}
 		},
 	);

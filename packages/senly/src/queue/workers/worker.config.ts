@@ -6,6 +6,7 @@ import type { RefundStatus } from "@senly/shared";
 import {
 	EventsEnum,
 	PaymentIntentStatus,
+	ProviderCallbackOutcome,
 	WebHookStatus,
 	WebhookEndpointDisabledReason,
 } from "@senly/shared";
@@ -30,10 +31,14 @@ import { now, realClock } from "@/core/context/clock";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
 import { purgeExpiredIdempotencyRecords } from "@/core/idempotency";
 import { checkLedgerConservation } from "@/core/ledger/ledger-reconciliation";
-import { verifyC2BWithTransactionStatus } from "@/core/payments/c2b-status-verification";
+import {
+	recordC2BStatusVerificationOutcome,
+	verifyC2BWithTransactionStatus,
+} from "@/core/payments/c2b-status-verification";
 import { paymentErrorFromCause } from "@/core/payments/payment-error";
 import {
 	formatPullWindowDate,
+	recordC2BConfirmationVerificationOutcome,
 	sweepPulledTransactions,
 	verifyC2BConfirmation,
 } from "@/core/payments/pull-sweeper";
@@ -48,6 +53,10 @@ import {
 	reconcileStaleRefund,
 	selectStaleRefunds,
 } from "@/core/payments/status-sweeper";
+import {
+	recordCallbackOutcome,
+	recordPulledTransaction,
+} from "@/core/providers/daraja/callback-log";
 import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
 import {
 	isC2BConfirmationConflicting,
@@ -1130,6 +1139,8 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 								})
 								.then(darajaClient.parsePullTransactions),
 						recover: (tx) => recoverPulledC2BTransaction(recoveryCtx, tx),
+						record: (tx, outcome) =>
+							recordPulledTransaction(deps.context, tx, outcome),
 					});
 				}
 				case "c2b_confirmation_verification": {
@@ -1137,7 +1148,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 					const recoveryCtx = {
 						context: deps.context,
 					} as GenericEndpointContext;
-					return verifyC2BConfirmation(verification, {
+					const outcome = await verifyC2BConfirmation(verification, {
 						nowMs: realClock.now().getTime(),
 						logger: deps.context.logger,
 						pullPage: (window, offset) =>
@@ -1152,10 +1163,16 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 						reschedule: (data, delay) =>
 							enqueueC2BConfirmationVerification(queues, data, { delay }),
 					});
+					await recordC2BConfirmationVerificationOutcome(
+						deps.context,
+						verification,
+						outcome,
+					);
+					return outcome;
 				}
 				case "c2b_transaction_status_verification": {
 					const verification = job.data.data;
-					return verifyC2BWithTransactionStatus(verification, {
+					const outcome = await verifyC2BWithTransactionStatus(verification, {
 						logger: deps.context.logger,
 						isSettled: (transactionId) =>
 							isC2BReceiptSettled(internalAdapter, transactionId),
@@ -1183,6 +1200,12 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 								reason,
 							),
 					});
+					await recordC2BStatusVerificationOutcome(
+						deps.context,
+						verification,
+						outcome,
+					);
+					return outcome;
 				}
 			}
 		},
@@ -1194,7 +1217,8 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 			!job ||
 			(job.data.type !== "payment_initiation" &&
 				job.data.type !== "refund_initiation" &&
-				job.data.type !== "refund_result")
+				job.data.type !== "refund_result" &&
+				job.data.type !== "callback")
 		) {
 			return;
 		}
@@ -1206,11 +1230,32 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 			return;
 		}
 
+		if (job.data.type === "callback") {
+			await recordCallbackOutcome(
+				deps.context,
+				job.data.data.provider_callback_id,
+				{
+					outcome: ProviderCallbackOutcome.FAILED,
+					outcome_code: "internal_error",
+				},
+			);
+			return;
+		}
+
 		if (job.data.type === "refund_result") {
 			await markRefundResultExhausted(
 				internalAdapter,
 				adapter,
 				job.data.data.refund_id,
+			);
+			await recordCallbackOutcome(
+				deps.context,
+				job.data.data.provider_callback_id,
+				{
+					outcome: ProviderCallbackOutcome.FAILED,
+					outcome_code: "reversal_result_unapplied",
+					refund_id: job.data.data.refund_id,
+				},
 			);
 			return;
 		}

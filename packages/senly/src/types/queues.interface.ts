@@ -41,6 +41,7 @@ export interface PaymentCallbackJobData {
 	raw_callback: Record<string, unknown>;
 	verify_with_provider?: boolean;
 	verification_attempt?: number;
+	provider_callback_id?: string;
 }
 
 export interface PaymentStatusCheckJobData {
@@ -70,6 +71,7 @@ export interface RefundResultJobData {
 	result_description: string;
 	provider_transaction_id?: string;
 	raw_callback: Record<string, unknown>;
+	provider_callback_id?: string;
 }
 
 export interface C2BConfirmationVerificationJobData {
@@ -79,12 +81,14 @@ export interface C2BConfirmationVerificationJobData {
 	business_short_code: string;
 	bill_ref_number: string;
 	attempt: number;
+	provider_callback_id?: string;
 }
 
 export interface C2BTransactionStatusVerificationJobData {
 	transaction_id: string;
 	attempt: number;
 	confirmation: C2BCallbackBody;
+	provider_callback_id?: string;
 }
 
 export type PaymentJobData =
