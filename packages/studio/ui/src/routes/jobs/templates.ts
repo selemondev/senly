@@ -431,6 +431,7 @@ export const EMAIL_TEMPLATES = [
 				invoice_id: INVOICE,
 				invoice_number: "INV-000042",
 				amount_paid: 1500,
+				receipt_link: null,
 			},
 		},
 	},
