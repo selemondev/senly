@@ -170,6 +170,11 @@ import {
 	updatePaymentMethod,
 } from "./routes/payment-methods";
 import {
+	creditPaymentReceipt,
+	listPaymentReceipts,
+	retrievePaymentReceipt,
+} from "./routes/payment-receipts";
+import {
 	createPriceTiers,
 	deletePriceTiers,
 	listPriceTiers,
@@ -561,6 +566,11 @@ export const createEndpointTree = (rateLimiters: RateLimiters) => {
 			confirm: confirmPaymentIntent(rateLimiters),
 			cancel: cancelPaymentIntent(rateLimiters),
 			callback: receiveDarajaCallback(),
+		},
+		paymentReceipts: {
+			list: listPaymentReceipts(rateLimiters),
+			retrieve: retrievePaymentReceipt(rateLimiters),
+			credit: creditPaymentReceipt(rateLimiters),
 		},
 		refunds: {
 			create: createRefund(rateLimiters),
