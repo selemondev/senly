@@ -1412,6 +1412,8 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 	): Promise<AdapterList<MeterListResponse>>;
 	createUsageEvent(input: UsageEventCreate): Promise<UsageEventResponse>;
 	findUsageEventById(event_id: string): Promise<UsageEventResponse | null>;
+	/** Null when no such event exists; an event canceled before is returned unchanged. */
+	cancelUsageEvent(event_id: string): Promise<UsageEventResponse | null>;
 	findUsageEventByIdempotencyKey(
 		customer_id: string,
 		event_name: string,
