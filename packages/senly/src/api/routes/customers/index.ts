@@ -1,5 +1,6 @@
 import {
 	ApiError,
+	InvalidTimeZoneError,
 	TestClockCustomerImmutableError,
 	TestClockCustomerLimitError,
 	TestClockNotFoundError,
@@ -57,6 +58,7 @@ import {
 	customerRetrieveSchema,
 	customerUpdateSchema,
 } from "@/core/schemas";
+import { canonicalTimeZone } from "@/core/subscriptions/zoned-time";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
 
@@ -109,6 +111,12 @@ const customerResponseSchema: BetterCallOpenAPISchema = {
 			type: "string",
 			nullable: true,
 			description: "Customer identifier in an external system",
+		},
+		time_zone: {
+			type: "string",
+			nullable: true,
+			description:
+				"The customer's IANA time zone, or null for the default zone",
 		},
 		default_payment_method: {
 			type: "string",
@@ -235,6 +243,7 @@ const customerExample = {
 	last_name: "Wanjiru",
 	phone_number: "+254712345678",
 	external_id: "crm_8842",
+	time_zone: "Africa/Nairobi",
 	default_payment_method: null,
 	test_clock_id: null,
 	deleted: false,
@@ -377,6 +386,12 @@ export const createCustomer = (rateLimiter: RateLimiters) =>
 											maxLength: 255,
 											description: "Customer identifier in an external system",
 										},
+										time_zone: {
+											type: "string",
+											maxLength: 64,
+											description:
+												"IANA time zone for the customer's new subscriptions, such as Africa/Nairobi",
+										},
 										metadata: {
 											type: "object",
 											additionalProperties: {
@@ -397,6 +412,7 @@ export const createCustomer = (rateLimiter: RateLimiters) =>
 									first_name: "Amina",
 									last_name: "Wanjiru",
 									phone_number: "+254712345678",
+									time_zone: "Africa/Nairobi",
 									external_id: "crm_8842",
 									metadata: {
 										plan_tier: "growth",
@@ -424,6 +440,7 @@ export const createCustomer = (rateLimiter: RateLimiters) =>
 									schema: errorSchema("invalid_request_error", [
 										"INVALID_JSON",
 										"INVALID_FIELD_TYPE",
+										"INVALID_TIME_ZONE",
 									]),
 								},
 							},
@@ -456,11 +473,18 @@ export const createCustomer = (rateLimiter: RateLimiters) =>
 				last_name,
 				phone_number,
 				external_id,
+				time_zone,
 				metadata,
 				test_clock_id,
 			} = ctx.body;
 
 			try {
+				let billingTimeZone: string | undefined;
+				if (time_zone !== undefined) {
+					const zone = canonicalTimeZone(time_zone);
+					if (zone === null) throw new InvalidTimeZoneError(time_zone);
+					billingTimeZone = zone;
+				}
 				if (test_clock_id !== undefined) {
 					await assertTestClockAcceptsCustomer(ctx.context, test_clock_id);
 				}
@@ -476,6 +500,7 @@ export const createCustomer = (rateLimiter: RateLimiters) =>
 								last_name,
 								phone_number,
 								external_id,
+								time_zone: billingTimeZone,
 								metadata,
 								test_clock_id,
 							});
@@ -575,6 +600,7 @@ export const createCustomer = (rateLimiter: RateLimiters) =>
 						email,
 						first_name,
 						last_name: last_name ?? null,
+						time_zone: time_zone ?? null,
 						phone_number: phone_number ?? null,
 						external_id: external_id ?? null,
 						metadata: metadata ?? {},
@@ -833,6 +859,13 @@ export const updateCustomer = (rateLimiter: RateLimiters) =>
 											description:
 												"Customer identifier in an external system; set null to clear it",
 										},
+										time_zone: {
+											type: "string",
+											maxLength: 64,
+											nullable: true,
+											description:
+												"IANA time zone for the customer's new subscriptions, such as Europe/London; set null to use the default zone",
+										},
 										metadata: {
 											type: "object",
 											additionalProperties: {
@@ -848,6 +881,7 @@ export const updateCustomer = (rateLimiter: RateLimiters) =>
 								},
 								example: {
 									phone_number: "+254722334455",
+									time_zone: "Europe/London",
 									metadata: {
 										plan_tier: "scale",
 									},
@@ -865,11 +899,25 @@ export const updateCustomer = (rateLimiter: RateLimiters) =>
 									example: {
 										...customerExample,
 										phone_number: "+254722334455",
+										time_zone: "Europe/London",
 										metadata: {
 											plan_tier: "scale",
 										},
 										updated_at: 1756293600,
 									},
+								},
+							},
+						},
+						"400": {
+							description: "Invalid request body",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"INVALID_JSON",
+										"INVALID_FIELD_TYPE",
+										"INVALID_TIME_ZONE",
+									]),
 								},
 							},
 						},
@@ -915,10 +963,19 @@ export const updateCustomer = (rateLimiter: RateLimiters) =>
 				phone_number,
 				default_payment_method,
 				external_id,
+				time_zone,
 				metadata,
 			} = ctx.body;
 
 			try {
+				const billingTimeZone =
+					time_zone === undefined || time_zone === null
+						? time_zone
+						: canonicalTimeZone(time_zone);
+				if (typeof time_zone === "string" && billingTimeZone === null) {
+					throw new InvalidTimeZoneError(time_zone);
+				}
+
 				const existing = await ctx.context.internalAdapter.findCustomerById(id);
 
 				if (!existing) {
@@ -956,6 +1013,11 @@ export const updateCustomer = (rateLimiter: RateLimiters) =>
 						existing.default_payment_method;
 				if (external_id !== undefined && external_id !== existing.external_id)
 					previous_attributes.external_id = existing.external_id;
+				if (
+					billingTimeZone !== undefined &&
+					billingTimeZone !== existing.time_zone
+				)
+					previous_attributes.time_zone = existing.time_zone;
 				if (metadata !== undefined)
 					previous_attributes.metadata = existing.metadata;
 
@@ -972,6 +1034,7 @@ export const updateCustomer = (rateLimiter: RateLimiters) =>
 								default_payment_method,
 								external_id,
 								metadata,
+								time_zone: billingTimeZone,
 							});
 						},
 
@@ -1079,6 +1142,7 @@ export const updateCustomer = (rateLimiter: RateLimiters) =>
 						phone_number: phone_number ?? null,
 						default_payment_method: default_payment_method ?? null,
 						external_id: external_id ?? null,
+						time_zone: time_zone ?? null,
 						metadata: metadata ?? null,
 					},
 				});
