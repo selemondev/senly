@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from "node:util";
+
 import { ApiError } from "@senly/errors";
 import {
 	AuditAction,
@@ -715,6 +717,14 @@ export const updatePrice = (rateLimiter: RateLimiters) =>
 							400,
 						);
 					}
+				}
+
+				if (
+					(active === undefined || active === existing.active) &&
+					(metadata === undefined ||
+						isDeepStrictEqual(metadata, existing.metadata))
+				) {
+					return ctx.json(existing, { status: 200 });
 				}
 
 				const previousAttributes: Record<string, unknown> = {};
