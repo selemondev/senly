@@ -3418,11 +3418,13 @@ export const createInternalAdapter = (
 				periodEnd,
 			),
 		readMeterProperty,
+		openUsageBoundary,
 	});
 
 	const liveMeterCredits = createLiveMeterCredits({
 		ops: { findMany },
 		measuredMeterUsage,
+		openUsageBoundary,
 	});
 
 	const licensedLineAmount = async (

@@ -1,5 +1,5 @@
 import type { AdapterOperations } from "@/core/db/hooks";
-import type { DbMeter } from "@/core/types/db/schema/db";
+import type { DbMeter, DbSubscription } from "@/core/types/db/schema/db";
 
 const UNSETTLED_USAGE_END = new Date("9999-12-31T00:00:00.000Z");
 
@@ -11,11 +11,13 @@ export interface LiveMeterCreditDeps {
 		periodStart: Date,
 		periodEnd: Date,
 	) => Promise<number>;
+	openUsageBoundary: (subscription: DbSubscription) => Date;
 }
 
 export const createLiveMeterCredits = ({
 	ops: { findMany },
 	measuredMeterUsage,
+	openUsageBoundary,
 }: LiveMeterCreditDeps) => {
 	const unsettledUsageStart = async (
 		customerId: string,
@@ -65,9 +67,7 @@ export const createLiveMeterCredits = ({
 		);
 		const starts = subscriptions
 			.filter((subscription) => billing.has(subscription.id))
-			.map((subscription) =>
-				(subscription.ended_at ?? subscription.current_period_start).getTime(),
-			);
+			.map((subscription) => openUsageBoundary(subscription).getTime());
 		if (starts.length > 0) return new Date(Math.max(...starts));
 		const [firstGrant] = await findMany(
 			"customer_meter_credits",
