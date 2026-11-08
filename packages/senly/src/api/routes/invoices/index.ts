@@ -1596,7 +1596,11 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 							throw new ApiError(
 								`Invoice '${id}' already has a payment attempt in progress`,
 								"PAYMENT_INTENT_ALREADY_PROCESSING",
-								400,
+								409,
+								{
+									payment_intent_id: paymentIntent.id,
+									status: paymentIntent.status,
+								},
 							);
 						}
 
@@ -1733,7 +1737,7 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 									throw new ApiError(
 										`Invoice '${id}' already has a payment attempt in progress`,
 										"PAYMENT_INTENT_ALREADY_PROCESSING",
-										400,
+										409,
 									);
 								}
 								throw error;
