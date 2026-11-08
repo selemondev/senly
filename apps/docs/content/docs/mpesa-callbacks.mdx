@@ -74,6 +74,7 @@ Common `outcome_code` values:
 | `conflicting_confirmations`           | `refused` or `unmatched` | Confirmations for one `TransID` name different accounts, amounts or payers.   |
 | `reversal_claimed_by_another_refund`  | `refused`                | Another refund on the same payment already claims the reversal.               |
 | `reversal_late_success`               | `refused`                | A reversal succeeded for a refund that was canceled or sent again.            |
+| `reversal_amount_mismatch`            | `refused`                | The reversal amount differs from the amount requested.                        |
 | `C2B00011` to `C2B00016`              | `refused`                | A rejected C2B validation carries its C2B reject code.                        |
 | `verification_exhausted`              | `dropped`                | Provider verification ran out of attempts.                                    |
 | `queue_unavailable`                   | `dropped`                | No job queue was configured to take the callback.                             |
