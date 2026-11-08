@@ -1,6 +1,8 @@
 import * as z from "zod";
 
 import {
+	customerBalanceTransactionCreateInputSchema,
+	customerBalanceTransactionTypeSchema,
 	benefitCreateInputSchema,
 	benefitIdSchema,
 	benefitProductAttachInputSchema,
@@ -47,6 +49,7 @@ import type {
 	BenefitDeleted,
 	BenefitDetail,
 	CheckoutSessionSummary,
+	CustomerBalanceTransaction,
 	CustomerDeleted,
 	CustomerState,
 	CustomerStateBenefit,
@@ -88,6 +91,7 @@ import type {
 } from "./contract";
 import {
 	StudioDomainError,
+	toBalanceDomainError,
 	toBenefitDomainError,
 	toCheckoutSessionDomainError,
 	toCustomerDomainError,
@@ -138,6 +142,9 @@ export type DomainWriteCallables = {
 		update: DomainWriteCallable;
 		delete: DomainWriteCallable;
 		state?: DomainWriteCallable;
+		balanceTransactions?: {
+			create: DomainWriteCallable;
+		};
 	};
 	webhooks?: {
 		update: DomainWriteCallable;
@@ -529,6 +536,84 @@ export const customerState = async (
 		version: answer.data.version,
 		generatedAt: isoFromUnix(answer.data.generated_at),
 		benefits: answer.data.benefits.map(toCustomerStateBenefit),
+	};
+};
+
+const RECEIPT_ID_PREFIX = "rcpt_";
+
+const sdkBalanceTransactionSchema = z.object({
+	id: z.string(),
+	customer_id: z.string(),
+	amount: z.number().int(),
+	ending_balance: z.number().int(),
+	type: customerBalanceTransactionTypeSchema,
+	currency: z.string(),
+	description: z.string().nullable(),
+	invoice_id: z.string().nullable(),
+	subscription_id: z.string().nullable(),
+	payment_receipt_id: z.string().nullable(),
+	payment_intent_id: z.string().nullable(),
+	refund_id: z.string().nullable(),
+	created_at: z.number(),
+});
+
+export const createCustomerBalanceTransaction = async (
+	api: DomainWriteCallables,
+	customerId: string,
+	input: unknown,
+): Promise<CustomerBalanceTransaction> => {
+	if (!customerIdSchema.safeParse(customerId).success) {
+		throw new StudioDomainError(
+			"unknown_customer",
+			`"${customerId}" is not a customer id.`,
+		);
+	}
+	const parsed = customerBalanceTransactionCreateInputSchema.safeParse(input);
+	if (!parsed.success) throw invalidInput(parsed.error);
+	const { amount, description, idempotencyKey } = parsed.data;
+	const create = api.customers.balanceTransactions?.create;
+	if (create === undefined) {
+		throw new StudioDomainError(
+			"invalid_input",
+			"This app's @senly/core is too old to grant or debit a customer balance. Upgrade @senly/core.",
+		);
+	}
+
+	let raw: unknown;
+	try {
+		raw = await create({
+			params: { id: customerId },
+			body: description === undefined ? { amount } : { amount, description },
+			headers: { "idempotency-key": idempotencyKey },
+		});
+	} catch (error) {
+		throw toBalanceDomainError(error);
+	}
+	const answer = sdkBalanceTransactionSchema.safeParse(raw);
+	if (!answer.success) {
+		throw new StudioDomainError(
+			"write_failed",
+			"the instance answered a balance write with something that is not a balance transaction.",
+		);
+	}
+	const row = answer.data;
+	return {
+		id: row.id,
+		customerId: row.customer_id,
+		type: row.type,
+		amount: row.amount,
+		endingBalance: row.ending_balance,
+		currency: row.currency,
+		description: row.description,
+		invoiceId: row.invoice_id,
+		invoiceNumber: null,
+		subscriptionId: row.subscription_id,
+		paymentReceiptId:
+			row.payment_receipt_id?.replace(RECEIPT_ID_PREFIX, "") ?? null,
+		receiptNumber: null,
+		paymentIntentId: row.payment_intent_id,
+		refundId: row.refund_id,
+		createdAt: isoFromUnix(row.created_at),
 	};
 };
 

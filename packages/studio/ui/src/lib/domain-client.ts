@@ -9,6 +9,8 @@ import {
 	checkoutSessionDetailSchema,
 	checkoutSessionListSchema,
 	checkoutSessionSummarySchema,
+	customerBalanceTransactionListSchema,
+	customerBalanceTransactionSchema,
 	customerDeletedSchema,
 	customerDetailSchema,
 	customerListSchema,
@@ -26,6 +28,7 @@ import {
 	encodeBenefitGrantListQuery,
 	encodeBenefitListQuery,
 	encodeCheckoutSessionListQuery,
+	encodeCustomerBalanceTransactionListQuery,
 	encodeCustomerListQuery,
 	encodeDeliveryListQuery,
 	encodeDiscountListQuery,
@@ -105,6 +108,10 @@ import type {
 	BenefitProductAttachInput,
 	BenefitUpdateInput,
 	CheckoutSessionCreateInput,
+	CustomerBalanceTransaction,
+	CustomerBalanceTransactionCreateInput,
+	CustomerBalanceTransactionList,
+	CustomerBalanceTransactionListQueryInput,
 	CheckoutSessionDetail,
 	CheckoutSessionList,
 	CheckoutSessionListQueryInput,
@@ -248,6 +255,16 @@ export type DomainClient = {
 		signal?: AbortSignal,
 	): Promise<CustomerSummary>;
 	deleteCustomer(id: string, signal?: AbortSignal): Promise<CustomerDeleted>;
+	listCustomerBalanceTransactions(
+		customerId: string,
+		query: CustomerBalanceTransactionListQueryInput,
+		signal?: AbortSignal,
+	): Promise<CustomerBalanceTransactionList>;
+	createCustomerBalanceTransaction(
+		customerId: string,
+		input: CustomerBalanceTransactionCreateInput,
+		signal?: AbortSignal,
+	): Promise<CustomerBalanceTransaction>;
 	listPaymentIntents(
 		query: PaymentIntentListQueryInput,
 		signal?: AbortSignal,
@@ -632,6 +649,8 @@ export const createDomainClient = (
 		return readConnectorBody(response, schema, path, client.target);
 	};
 
+	const customerPath = (id: string): string =>
+		`${DOMAIN_LANE_BASE}/customers/${encodeURIComponent(id)}`;
 	const invoicePath = (id: string): string =>
 		`${DOMAIN_LANE_BASE}/invoices/${encodeURIComponent(id)}`;
 	const linePath = (invoiceId: string, lineId: string): string =>
@@ -691,6 +710,21 @@ export const createDomainClient = (
 				customerDeletedSchema,
 				signal,
 				{ method: "DELETE" },
+			),
+		listCustomerBalanceTransactions: (customerId, query, signal) => {
+			const encoded = encodeCustomerBalanceTransactionListQuery(query);
+			return request(
+				`${customerPath(customerId)}/balance-transactions${encoded === "" ? "" : `?${encoded}`}`,
+				customerBalanceTransactionListSchema,
+				signal,
+			);
+		},
+		createCustomerBalanceTransaction: (customerId, input, signal) =>
+			request(
+				`${customerPath(customerId)}/balance-transactions`,
+				customerBalanceTransactionSchema,
+				signal,
+				{ method: "POST", body: input },
 			),
 		listPaymentIntents: (query, signal) => {
 			const encoded = encodePaymentIntentListQuery(query);

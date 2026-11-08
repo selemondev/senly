@@ -20,6 +20,7 @@ const customer: SdkCustomer = {
 	last_name: "Lovelace",
 	external_id: null,
 	created_at: CREATED,
+	balance: 0,
 };
 
 const draft: SdkInvoice = {
@@ -36,6 +37,7 @@ const draft: SdkInvoice = {
 	total: 11_020,
 	amount_paid: 3_000,
 	amount_due: 8_020,
+	balance_applied: 0,
 	description: null,
 	period: { start: null, end: null },
 	due_date: CREATED + 14 * DAY,
