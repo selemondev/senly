@@ -2662,6 +2662,7 @@ export const invoiceFullSchema = invoiceSummarySchema.extend({
 	voidedAt: z.string().nullable(),
 	markedUncollectibleAt: z.string().nullable(),
 	externalReferences: z.array(invoiceExternalReferenceSchema),
+	billingReason: z.enum(["THRESHOLD"]).nullable(),
 });
 export type InvoiceFull = z.infer<typeof invoiceFullSchema>;
 
