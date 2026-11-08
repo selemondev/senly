@@ -1054,7 +1054,6 @@ export const updatePaymentIntent = (rateLimiter: RateLimiters) =>
 									schema: errorSchema("invalid_request_error", [
 										"INVALID_JSON",
 										"INVALID_FIELD_TYPE",
-										"PAYMENT_INTENT_NOT_UPDATABLE",
 										"PAYMENT_INTENT_ALREADY_SUCCEEDED",
 										"PAYMENT_INTENT_ALREADY_CANCELED",
 										"PAYMENT_INTENT_ALREADY_PROCESSING",
@@ -1079,13 +1078,21 @@ export const updatePaymentIntent = (rateLimiter: RateLimiters) =>
 							},
 						},
 						"409": {
-							description: "The linked invoice is not open or uncollectible",
+							description:
+								"The payment intent is processing or changed state during the update, or the linked invoice is not open or uncollectible",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"INVOICE_NOT_OPEN",
-									]),
+									schema: errorSchema(
+										"invalid_request_error",
+										["PAYMENT_INTENT_NOT_UPDATABLE", "INVOICE_NOT_OPEN"],
+										{
+											context: {
+												type: "object",
+												properties: { status: { type: "string" } },
+											},
+										},
+									),
 								},
 							},
 						},
@@ -1198,7 +1205,8 @@ export const updatePaymentIntent = (rateLimiter: RateLimiters) =>
 								throw new ApiError(
 									`Payment intent ${id} was modified concurrently and can no longer be updated`,
 									"PAYMENT_INTENT_NOT_UPDATABLE",
-									400,
+									409,
+									current ? { status: current.status } : undefined,
 								);
 							}
 
