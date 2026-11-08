@@ -788,7 +788,8 @@ export const attachPaymentMethod = (rateLimiter: RateLimiters) =>
 					throw new ApiError(
 						`Payment method '${id}' is already attached to customer '${customer_id}'`,
 						"PAYMENT_METHOD_ALREADY_ATTACHED",
-						400,
+						409,
+						{ customer_id: existing.customer_id },
 					);
 				}
 
@@ -796,7 +797,8 @@ export const attachPaymentMethod = (rateLimiter: RateLimiters) =>
 					throw new ApiError(
 						`Payment method '${id}' must be detached before it can be attached to another customer`,
 						"PAYMENT_METHOD_ALREADY_ATTACHED",
-						400,
+						409,
+						{ customer_id: existing.customer_id },
 					);
 				}
 
