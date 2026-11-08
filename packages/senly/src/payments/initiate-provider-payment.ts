@@ -8,6 +8,7 @@ import { realClock } from "@/core/context/clock";
 import type { PaymentIntentResponse } from "../schemas";
 import type { PaymentRequestContext } from "../types/context";
 import type { InternalQueues } from "../types/queues.interface";
+import { hasInitiationClaim } from "./initiation-attempt";
 import { ProviderCapability, paymentRegistry } from "./registry";
 
 export const initiateProviderPayment = async (
@@ -37,12 +38,19 @@ export const initiateProviderPaymentOrFail = async (
 			realClock.now(),
 		);
 		await atomicStateChange(context.adapter, context.internalAdapter, {
-			execute: () =>
-				context.internalAdapter.updatePaymentIntentStatusIfCurrent(
+			requireTransaction: true,
+			execute: async () => {
+				await context.internalAdapter.lockPaymentIntent(paymentIntent.id);
+				const live = await context.internalAdapter.findPaymentIntentById(
+					paymentIntent.id,
+				);
+				if (!live || hasInitiationClaim(live)) return null;
+				return context.internalAdapter.updatePaymentIntentStatusIfCurrent(
 					paymentIntent.id,
 					[PaymentIntentStatus.PROCESSING],
 					{ status: PaymentIntentStatus.FAILED, last_error: paymentError },
-				),
+				);
+			},
 			event: (failed) =>
 				failed
 					? {
