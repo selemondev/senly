@@ -3,6 +3,7 @@ import type { LoggerOptions } from "@senly/logger";
 import type { ConnectionOptions } from "bullmq";
 
 import type { SenlyAnyPlugin } from "../plugins/types";
+import type { RetentionOptions } from "../retention";
 import type { ApiVersion } from "../utils/version";
 import type { DBAdapterInstance, KyselyDatabaseType } from "./db/adapter";
 import type { SenlyQueueOptions } from "./queues.interface";
@@ -83,6 +84,12 @@ export type SenlyOptions = {
 				allowSharedMeterSubscriptions?: boolean;
 		  }
 		| undefined;
+
+	/**
+	 * Days before webhook payloads and event data are removed, and before finished delivery rows are deleted.
+	 * @default { webhookPayloadDays: 30, webhookDeliveryDays: 90 }
+	 */
+	retention?: RetentionOptions | undefined;
 
 	/** Enables test clocks and the M-PESA simulator; not allowed when NODE_ENV is production. */
 	testClocks?: boolean | undefined;

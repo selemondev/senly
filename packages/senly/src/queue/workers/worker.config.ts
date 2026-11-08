@@ -51,6 +51,7 @@ import {
 } from "@/core/providers/daraja/status-query";
 import type { DarajaClient } from "@/core/providers/daraja/types";
 import { isDarajaPullConfigured } from "@/core/providers/daraja/utils";
+import { resolveRetentionOptions, runRetentionPurge } from "@/core/retention";
 import type { WebhookDeliveryResponse } from "@/core/schemas";
 import { resolveBillingTimeZone } from "@/core/subscriptions/zoned-time";
 import {
@@ -161,6 +162,10 @@ const SCHEDULED_CHECK_BATCH_LIMIT = 100;
 const IDEMPOTENCY_PURGE_BATCH_SIZE = 500;
 
 const IDEMPOTENCY_PURGE_MAX_BATCHES = 20;
+
+const RETENTION_PURGE_BATCH_SIZE = 500;
+
+const RETENTION_PURGE_MAX_BATCHES = 20;
 
 const PAYMENT_STATUS_POLL_STALE_MS = 5 * 60_000;
 
@@ -789,6 +794,18 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 							},
 						),
 					};
+				case "retention_purge":
+					return runRetentionPurge(
+						{ internalAdapter },
+						{
+							now: realClock.now(),
+							retention: resolveRetentionOptions(
+								deps.context.options.retention,
+							),
+							batchSize: RETENTION_PURGE_BATCH_SIZE,
+							maxBatches: RETENTION_PURGE_MAX_BATCHES,
+						},
+					);
 				case "refund_status_sweep": {
 					const staleBefore = new Date(
 						realClock.now().getTime() - REFUND_STATUS_SWEEP_STALE_MS,

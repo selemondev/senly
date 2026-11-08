@@ -218,6 +218,21 @@ export const registerScheduledJobs = async (
 		},
 	);
 
+	await queues.payment.upsertJobScheduler(
+		"retention-purge",
+		{
+			every: 60 * 60_000,
+		},
+		{
+			name: "purge-retained-data",
+			data: { type: "retention_purge" },
+			opts: {
+				removeOnComplete: true,
+				removeOnFail: { count: 100 },
+			},
+		},
+	);
+
 	await queues.subscription.upsertJobScheduler(
 		"dunning-retry-check",
 		{
@@ -270,4 +285,5 @@ export const removeScheduledJobs = async (
 	await queues.payment.removeJobScheduler("ledger-conservation-check");
 	await queues.payment.removeJobScheduler("checkout-session-expiry-sweep");
 	await queues.payment.removeJobScheduler("idempotency-record-purge");
+	await queues.payment.removeJobScheduler("retention-purge");
 };

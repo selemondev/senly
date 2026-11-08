@@ -104,6 +104,7 @@ export type PaymentJobData =
 	| { type: "ledger_conservation_check" }
 	| { type: "checkout_session_expiry_sweep" }
 	| { type: "idempotency_record_purge" }
+	| { type: "retention_purge" }
 	| { type: "refund_initiation"; data: RefundInitiationJobData }
 	| { type: "refund_result"; data: RefundResultJobData }
 	| {

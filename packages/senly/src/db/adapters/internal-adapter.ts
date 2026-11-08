@@ -827,6 +827,7 @@ type EventResponse<T extends EventType = EventType> = {
 	failed_deliveries: number;
 	request_id: string | null;
 	created_at: number;
+	redacted_at: number | null;
 };
 
 type Discount_Response = {
@@ -1609,6 +1610,7 @@ const eventResponse = <T extends EventType = EventType>(result: DbEvent) => ({
 	successful_deliveries: result.successful_deliveries,
 	failed_deliveries: result.failed_deliveries,
 	request_id: result.request_id,
+	redacted_at: toUnix(result.data_redacted_at),
 	created_at: Math.floor(result.created_at.getTime() / 1000),
 });
 
@@ -2024,9 +2026,31 @@ const webhookDeliveryResponse = (result: DbWebhookDelivery) => ({
 	next_retry_at: toUnix(result.next_retry_at),
 	delivered_at: toUnix(result.delivered_at),
 	trigger: result.trigger,
+	payload_redacted_at: toUnix(result.payload_redacted_at),
 	created_at: Math.floor(result.created_at.getTime() / 1000),
 	updated_at: toUnix(result.updated_at),
 });
+
+const WEBHOOK_DELIVERY_ENVELOPE_KEYS = [
+	"id",
+	"object",
+	"type",
+	"object_type",
+	"object_id",
+	"api_version",
+	"request_id",
+	"created_at",
+] as const;
+
+const webhookDeliveryEnvelope = (
+	payload: WebhookDeliveryResponse["payload"],
+): WebhookDeliveryResponse["payload"] => {
+	const envelope: WebhookDeliveryResponse["payload"] = {};
+	for (const key of WEBHOOK_DELIVERY_ENVELOPE_KEYS) {
+		if (payload[key] !== undefined) envelope[key] = payload[key];
+	}
+	return envelope;
+};
 
 const auditLogResponse = (result: DbAuditLog) => ({
 	id: addPrefix("audit_logs", result.id),
@@ -12305,6 +12329,84 @@ export const createInternalAdapter = (
 				"WEBHOOK_DELIVERY_IN_PROGRESS",
 				409,
 			);
+		},
+
+		redactWebhookDeliveryPayloads: async (before, limit, now) => {
+			const rows = await findMany(
+				"webhook_deliveries",
+				[
+					{
+						field: "status",
+						value: [WebHookStatus.SUCCEEDED, WebHookStatus.FAILED],
+						operator: "in",
+					},
+					{ field: "created_at", value: before, operator: "lt" },
+					{ field: "payload_redacted_at", value: null },
+				],
+				{ limit, sortBy: { field: "created_at", direction: "asc" } },
+			);
+			let redacted = 0;
+			for (const row of rows) {
+				const result = await update(
+					"webhook_deliveries",
+					[
+						{ field: "id", value: row.id },
+						{ field: "payload_redacted_at", value: null },
+					],
+					{
+						payload: webhookDeliveryEnvelope(
+							webhookDeliveryResponse(row).payload,
+						),
+						response_body: null,
+						payload_redacted_at: now,
+					},
+				);
+				if (result) redacted += 1;
+			}
+			return redacted;
+		},
+
+		redactEventData: async (before, limit, now) => {
+			const rows = await findMany(
+				"events",
+				[
+					{ field: "created_at", value: before, operator: "lt" },
+					{ field: "data_redacted_at", value: null },
+				],
+				{ limit, sortBy: { field: "created_at", direction: "asc" } },
+			);
+			if (rows.length === 0) return 0;
+			return updateMany(
+				"events",
+				[
+					{ field: "id", value: rows.map((row) => row.id), operator: "in" },
+					{ field: "data_redacted_at", value: null },
+				],
+				{ data: {}, data_redacted_at: now },
+			);
+		},
+
+		deleteExpiredWebhookDeliveries: async (before, limit) => {
+			const expired = await findMany(
+				"webhook_deliveries",
+				[
+					{
+						field: "status",
+						value: [WebHookStatus.SUCCEEDED, WebHookStatus.FAILED],
+						operator: "in",
+					},
+					{ field: "created_at", value: before, operator: "lt" },
+				],
+				{ limit, sortBy: { field: "created_at", direction: "asc" } },
+			);
+			if (expired.length === 0) return 0;
+			return removeMany("webhook_deliveries", [
+				{
+					field: "id",
+					value: expired.map((delivery) => delivery.id),
+					operator: "in",
+				},
+			]);
 		},
 
 		createAuditLog: async (log) => {
