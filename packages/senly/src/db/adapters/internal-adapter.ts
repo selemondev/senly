@@ -161,7 +161,7 @@ import {
 	DEFAULT_DUNNING_CONFIG,
 	dunningReminderLeadMs,
 	maxDunningAttempts,
-	snapReminderToWindow,
+	snapToWindow,
 } from "@/core/subscriptions/retry-policy";
 import {
 	addZonedDays,
@@ -14243,7 +14243,7 @@ export const createInternalAdapter = (
 						dunning.invoiceReminders.uncollectibleAfterDays,
 					snapStage: (stageAt) =>
 						Math.floor(
-							snapReminderToWindow(new Date(stageAt * 1000), {
+							snapToWindow(new Date(stageAt * 1000), {
 								zone,
 								invoiceId: row.id,
 								config: dunning,
