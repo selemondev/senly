@@ -16,6 +16,7 @@
     "refunds",
     "customer-balance",
     "entitlements",
+    "reports",
     "test-clocks",
     "logging-and-errors",
     "errors",
