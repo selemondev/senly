@@ -1,6 +1,7 @@
 import {
 	ApiError,
 	CodedError,
+	TestClockAdvancingError,
 	TestClockNotFoundError,
 	type TestClockOutcomeName,
 } from "@senly/errors";
@@ -14237,10 +14238,24 @@ export const createInternalAdapter = (
 		softDeleteTestClock: async (id) =>
 			runWithTransaction(adapter, async () => {
 				const deletedAt = realClock.now();
-				const deleted = await update("test_clocks", liveTestClock(id), {
-					deleted_at: deletedAt,
-				});
-				if (!deleted) return false;
+				const deleted = await update(
+					"test_clocks",
+					[
+						...liveTestClock(id),
+						{ field: "status", value: ["READY", "FAILED"], operator: "in" },
+					],
+					{ deleted_at: deletedAt },
+				);
+				if (!deleted) {
+					const current = await findOne("test_clocks", liveTestClock(id));
+					if (!current) return false;
+					const clock = testClockResponse(current);
+					throw new TestClockAdvancingError({
+						testClockId: clock.id,
+						// SAFETY: the table's check constraint requires advance_target while ADVANCING.
+						advanceTarget: clock.advance_target as number,
+					});
+				}
 				await updateMany(
 					"customers",
 					[
