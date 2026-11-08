@@ -9344,10 +9344,16 @@ export const createInternalAdapter = (
 						{ field: "id", value: invoice.subscription_id },
 					])
 				: null;
+			const customer = subscription
+				? null
+				: await findOne("customers", [
+						{ field: "id", value: invoice.customer_id },
+					]);
 			return {
 				dunning_started_at: invoice.dunning_started_at,
 				dunning_reminded_attempt: invoice.dunning_reminded_attempt,
-				billing_time_zone: subscription?.billing_time_zone ?? null,
+				billing_time_zone:
+					subscription?.billing_time_zone ?? customer?.time_zone ?? null,
 			};
 		},
 
