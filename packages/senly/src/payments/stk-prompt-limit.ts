@@ -35,19 +35,26 @@ export const consumeStkPromptAllowance = async (
 	const phoneKey = createHmac("sha256", context.secret)
 		.update(toKenyanPhoneNumber(phoneNumber) ?? phoneNumber)
 		.digest("hex");
+	const limits = [
+		{
+			name: "payment link",
+			key: `stk_prompts:link:${paymentLinkId}`,
+			...STK_PROMPT_LIMITS.perPaymentLink,
+		},
+		{
+			name: "phone",
+			key: `stk_prompts:phone:${phoneKey}`,
+			...STK_PROMPT_LIMITS.perPhone,
+		},
+	];
 	const outcomes = await context.options.redis
-		.consumeAll([
-			{
-				key: `stk_prompts:link:${paymentLinkId}`,
-				maxRequests: STK_PROMPT_LIMITS.perPaymentLink.maxPrompts,
-				windowSeconds: STK_PROMPT_LIMITS.perPaymentLink.windowSeconds,
-			},
-			{
-				key: `stk_prompts:phone:${phoneKey}`,
-				maxRequests: STK_PROMPT_LIMITS.perPhone.maxPrompts,
-				windowSeconds: STK_PROMPT_LIMITS.perPhone.windowSeconds,
-			},
-		])
+		.consumeAll(
+			limits.map(({ key, maxPrompts, windowSeconds }) => ({
+				key,
+				maxRequests: maxPrompts,
+				windowSeconds,
+			})),
+		)
 		.catch((error: unknown) => {
 			context.logger.logWarning(
 				"An M-PESA prompt was refused because Redis could not count prompts for the payment link.",
@@ -69,13 +76,37 @@ export const consumeStkPromptAllowance = async (
 			);
 		});
 
-	const refused = outcomes.filter((outcome) => !outcome.admitted);
+	const refused = limits.flatMap((limit, index) => {
+		const outcome = outcomes[index];
+		return outcome && !outcome.admitted
+			? [{ ...limit, reset: outcome.reset }]
+			: [];
+	});
 	if (refused.length === 0) return;
 
 	const now = realClock.now().getTime();
 	const reset = Math.max(...refused.map((outcome) => outcome.reset));
 	const retryAfter = Math.max(1, Math.ceil((reset - now) / 1000));
 	const minutes = Math.ceil(retryAfter / 60);
+	context.logger.logWarning(
+		`An M-PESA prompt for ${paymentLinkId} was refused: the prompt limit per ${refused.map(({ name }) => name).join(" and per ")} is used up for ${retryAfter} more seconds.`,
+		{
+			domain: "payment",
+			action: "stk_prompt_limit.excess_rate_limit_exceeded",
+			outcome: "failed",
+			request: { requestId: context.requestId ?? null },
+			details: {
+				payment_link_id: paymentLinkId,
+				phone_hash: phoneKey,
+				limits: refused.map(({ name, maxPrompts, windowSeconds }) => ({
+					limit: name,
+					max_prompts: maxPrompts,
+					window_seconds: windowSeconds,
+				})),
+				retry_after: retryAfter,
+			},
+		},
+	);
 	const error = new ApiError(
 		`Too many payment requests for now. Try again in ${minutes === 1 ? "1 minute" : `${minutes} minutes`}.`,
 		PAYMENT_PROMPT_LIMIT_EXCEEDED,
