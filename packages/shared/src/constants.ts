@@ -235,6 +235,9 @@ export enum EventsEnum {
 	CHECKOUT_SESSION_EXPIRED = "checkout_session.expired",
 	CHECKOUT_SESSION_UPDATED = "checkout_session.updated",
 
+	PAYMENT_LINK_CREATED = "payment_link.created",
+	PAYMENT_LINK_UPDATED = "payment_link.updated",
+
 	AGENT_IDENTITY_CREATED = "agent_identity.created",
 	AGENT_IDENTITY_UPDATED = "agent_identity.updated",
 	AGENT_AUTHORIZATION_POLICY_CREATED = "agent_authorization_policy.created",

@@ -25,9 +25,11 @@ import {
 import { logsSearchSchema } from "./routes/logs/view";
 import { metersSearchSchema } from "./routes/meters/search";
 import { paymentIntentsSearchSchema } from "./routes/payment-intents/search";
+import { paymentLinksSearchSchema } from "./routes/payment-links/search";
 import { paymentMethodsSearchSchema } from "./routes/payment-methods/search";
 import { pricesSearchSchema } from "./routes/prices/search";
 import { productsSearchSchema } from "./routes/products/search";
+import { promotionCodesSearchSchema } from "./routes/promotion-codes/search";
 import { receiptsSearchSchema } from "./routes/receipts/search";
 import { reportsSearchSchema } from "./routes/reports/search";
 import { subscriptionsSearchSchema } from "./routes/subscriptions/search";
@@ -265,6 +267,28 @@ const checkoutSessionDetailRoute = createRoute({
 	component: lazyRoute(
 		() => import("./router-domain.lazy"),
 		"CheckoutSessionDetailPage",
+	),
+});
+
+const paymentLinksRoute = createRoute({
+	getParentRoute: () => rootRoute,
+	path: "/payment-links",
+	validateSearch: (input: Record<string, unknown>) =>
+		paymentLinksSearchSchema.parse(input),
+	component: lazyRoute(
+		() => import("./router-domain.lazy"),
+		"PaymentLinksListPage",
+	),
+});
+
+const promotionCodesRoute = createRoute({
+	getParentRoute: () => rootRoute,
+	path: "/promotion-codes",
+	validateSearch: (input: Record<string, unknown>) =>
+		promotionCodesSearchSchema.parse(input),
+	component: lazyRoute(
+		() => import("./router-domain.lazy"),
+		"PromotionCodesListPage",
 	),
 });
 
@@ -628,6 +652,8 @@ const routeTree = rootRoute.addChildren([
 		checkoutSessionsListRoute,
 		checkoutSessionDetailRoute,
 	]),
+	paymentLinksRoute,
+	promotionCodesRoute,
 	metersRoute.addChildren([metersListRoute, meterDetailRoute]),
 	usageEventsRoute,
 	benefitsRoute.addChildren([benefitsListRoute, benefitDetailRoute]),

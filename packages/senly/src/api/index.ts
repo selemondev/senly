@@ -80,6 +80,7 @@ import {
 	retrieveBenefitPortalFileDownload,
 } from "./routes/benefits-portal";
 import {
+	applyCheckoutSessionDiscountByPublicToken,
 	createCheckoutSession,
 	expireCheckoutSession,
 	listCheckoutSessionLineItems,
@@ -183,6 +184,14 @@ import {
 	retrievePaymentIntent,
 	updatePaymentIntent,
 } from "./routes/payment-intents";
+import {
+	createPaymentLink,
+	createPaymentLinkSession,
+	listPaymentLinks,
+	retrievePaymentLink,
+	retrievePaymentLinkByPublicToken,
+	updatePaymentLink,
+} from "./routes/payment-links";
 import {
 	attachPaymentMethod,
 	createPaymentMethod,
@@ -489,6 +498,8 @@ export const createEndpointTree = (rateLimiters: RateLimiters) => {
 				retrieveByPublicToken:
 					retrieveCheckoutSessionByPublicToken(rateLimiters),
 				payByPublicToken: payCheckoutSessionByPublicToken(rateLimiters),
+				applyDiscountByPublicToken:
+					applyCheckoutSessionDiscountByPublicToken(rateLimiters),
 				list: listCheckoutSessions(rateLimiters),
 				expire: expireCheckoutSession(rateLimiters),
 				listLineItems: listCheckoutSessionLineItems(rateLimiters),
@@ -638,6 +649,14 @@ export const createEndpointTree = (rateLimiters: RateLimiters) => {
 			status: retrievePaymentStatusByToken(rateLimiters),
 			receipt: retrieveReceiptPdfByToken(rateLimiters),
 			initiate: initiatePaymentByToken(rateLimiters),
+		},
+		paymentLinks: {
+			create: createPaymentLink(rateLimiters),
+			retrieve: retrievePaymentLink(rateLimiters),
+			update: updatePaymentLink(rateLimiters),
+			list: listPaymentLinks(rateLimiters),
+			retrieveByPublicToken: retrievePaymentLinkByPublicToken(rateLimiters),
+			createSession: createPaymentLinkSession(rateLimiters),
 		},
 		paymentIntents: {
 			create: createPaymentIntent(rateLimiters),

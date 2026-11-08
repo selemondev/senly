@@ -57,6 +57,7 @@ import {
 } from "./detail";
 import { checkoutSessionQueryFromSearch } from "./search";
 import type { CheckoutSessionsSearch } from "./search";
+import { CheckoutTabs } from "./tabs";
 import { CheckoutSessionCreateSheet } from "./write";
 
 const route = getRouteApi("/checkout-sessions/");
@@ -223,7 +224,7 @@ export const CheckoutSessionsListPage = (): ReactElement => {
 		<div className="domain-list">
 			<div className="domain-list__head">
 				<div className="domain-list__heading">
-					<h1 className="domain-list__title">Checkout sessions</h1>
+					<CheckoutTabs view="sessions" />
 				</div>
 
 				<div className="domain-list__primary">

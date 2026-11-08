@@ -232,6 +232,10 @@ export type DbSubscriptionSeatInsert = InferInsertModel<
 	typeof schema.subscriptionSeatSchema
 >;
 export type DbRefundInsert = InferInsertModel<typeof schema.refundSchema>;
+export type DbPaymentLink = InferSelectModel<typeof schema.paymentLinkSchema>;
+export type DbPaymentLinkInsert = InferInsertModel<
+	typeof schema.paymentLinkSchema
+>;
 export type DbTestClockInsert = Omit<
 	DbTestClock,
 	| "id"

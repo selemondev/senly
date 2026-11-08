@@ -17,6 +17,7 @@ import {
 	decodeMeterListQuery,
 	decodeMeterUsageQuery,
 	decodePaymentIntentListQuery,
+	decodePaymentLinkListQuery,
 	decodePaymentMethodListQuery,
 	decodePriceListQuery,
 	decodeProductListQuery,
@@ -34,6 +35,7 @@ import {
 	meterListQuerySchema,
 	meterUsageQuerySchema,
 	paymentIntentListQuerySchema,
+	paymentLinkListQuerySchema,
 	paymentMethodListQuerySchema,
 	priceIdSchema,
 	priceListQuerySchema,
@@ -101,6 +103,8 @@ import type {
 	PaymentIntentDetail,
 	PaymentIntentList,
 	PaymentIntentListQueryInput,
+	PaymentLinkList,
+	PaymentLinkListQueryInput,
 	PaymentMethodDeleted,
 	PaymentMethodDetail,
 	PaymentMethodList,
@@ -179,6 +183,7 @@ import {
 	readMeters,
 	readPaymentIntentDetail,
 	readPaymentIntents,
+	readPaymentLinks,
 	readPaymentMethodDetail,
 	readPaymentMethods,
 	readPriceDetail,
@@ -457,6 +462,7 @@ export type DomainLane = {
 	getCheckoutSession(sessionId: string): Promise<CheckoutSessionDetail>;
 	createCheckoutSession(input: unknown): Promise<CheckoutSessionSummary>;
 	expireCheckoutSession(sessionId: string): Promise<CheckoutSessionSummary>;
+	listPaymentLinks(query: PaymentLinkListQueryInput): Promise<PaymentLinkList>;
 	listUsageEvents(query: UsageEventListQueryInput): Promise<UsageEventList>;
 	createMeter(input: unknown): Promise<MeterSummary>;
 	updateMeter(meterId: string, input: unknown): Promise<MeterSummary>;
@@ -981,6 +987,18 @@ export const createDomainLane = (input: {
 			createCheckoutSession(callables(), payload, checkoutSessionSummaryOf),
 		expireCheckoutSession: async (sessionId) =>
 			expireCheckoutSession(callables(), sessionId, checkoutSessionSummaryOf),
+		listPaymentLinks: (query) => {
+			const parsed = paymentLinkListQuerySchema.safeParse(query);
+			if (!parsed.success) {
+				return Promise.reject(
+					invalidQuery(
+						parsed.error,
+						"the payment link query could not be parsed.",
+					),
+				);
+			}
+			return run((ctx) => readPaymentLinks(ctx, parsed.data));
+		},
 		listUsageEvents: (query) => {
 			const parsed = usageEventListQuerySchema.safeParse(query);
 			if (!parsed.success) {
@@ -1135,6 +1153,7 @@ const SUBSCRIPTIONS_PATH = `${DOMAIN_LANE_BASE}/subscriptions`;
 const SUBSCRIPTION_DETAIL_PATH = `${SUBSCRIPTIONS_PATH}/${ID_SEGMENT}`;
 const CHECKOUT_SESSIONS_PATH = `${DOMAIN_LANE_BASE}/checkout-sessions`;
 const CHECKOUT_SESSION_DETAIL_PATH = `${CHECKOUT_SESSIONS_PATH}/${ID_SEGMENT}`;
+const PAYMENT_LINKS_PATH = `${DOMAIN_LANE_BASE}/payment-links`;
 const TEST_CLOCKS_PATH = `${DOMAIN_LANE_BASE}/test-clocks`;
 const TEST_CLOCK_DETAIL_PATH = `${TEST_CLOCKS_PATH}/${ID_SEGMENT}`;
 
@@ -2163,6 +2182,18 @@ export const domainRoutes = (lane: DomainLane): DomainRoute[] => [
 				"checkout session",
 				(id) => lane.expireCheckoutSession(id),
 				"expire",
+			),
+	},
+	{
+		method: "GET",
+		op: "payment_links.list",
+		path: PAYMENT_LINKS_PATH,
+		handle: (url) =>
+			listing(
+				decodePaymentLinkListQuery,
+				url,
+				"the payment link query could not be parsed.",
+				(query) => lane.listPaymentLinks(query),
 			),
 	},
 	{
