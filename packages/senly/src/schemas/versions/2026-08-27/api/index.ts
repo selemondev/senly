@@ -121,6 +121,8 @@ export {
 	benefitOauthLinkResponseSchema,
 } from "./benefit-fulfillment.schema";
 export {
+	type CheckoutSessionApplyDiscountRequest,
+	CheckoutSessionApplyDiscountRequestSchema,
 	type CheckoutSessionCreateRequest,
 	CheckoutSessionCreateRequestSchema,
 	type CheckoutSessionExpireRequest,
@@ -408,6 +410,26 @@ export {
 	paymentIntentRetrieveRequestSchema,
 	paymentIntentUpdateRequestSchema,
 } from "./payment-intent.schema";
+
+export {
+	type PaymentLinkCreateRequest,
+	type PaymentLinkListResponse,
+	type PaymentLinkPublicResponse,
+	type PaymentLinkResponse,
+	type PaymentLinkUpdateRequest,
+	type PaymentLinkVisitRequest,
+	type PaymentLinkVisitResponse,
+	paymentLinkCreateRequestSchema,
+	paymentLinkIdRequestSchema,
+	paymentLinkListRequestSchema,
+	paymentLinkListResponseSchema,
+	paymentLinkPublicResponseSchema,
+	paymentLinkResponseSchema,
+	paymentLinkTokenRequestSchema,
+	paymentLinkUpdateRequestSchema,
+	paymentLinkVisitRequestSchema,
+	paymentLinkVisitResponseSchema,
+} from "./payment-link.schema";
 
 export {
 	type PaymentMethodAttachRequest,

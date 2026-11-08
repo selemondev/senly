@@ -46,7 +46,16 @@ import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { withCheckoutChargeSnapshot } from "@/core/checkout/charge-snapshot";
 import { expireOpenCheckoutSession } from "@/core/checkout/expire-session";
+import {
+	priceCheckoutLines,
+	resolveCheckoutDiscount,
+} from "@/core/checkout/session-discount";
+import {
+	createCheckoutSessionRecord,
+	findOrCreateCheckoutCustomer,
+} from "@/core/checkout/visitor-session";
 import { nowUnix, runWithClock } from "@/core/context/clock";
+import { resolveDiscountApplicability } from "@/core/discounts/applicability";
 import {
 	claimIdempotencyRecord,
 	completeIdempotencyRecord,
@@ -58,10 +67,13 @@ import {
 import { initiateProviderPaymentOrFail } from "@/core/payments/initiate-provider-payment";
 import { consumeStkPromptAllowance } from "@/core/payments/stk-prompt-limit";
 import type {
+	CheckoutSessionApplyDiscountRequest,
 	CheckoutSessionCreateRequest,
 	CheckoutSessionPublicResponse,
+	CheckoutSessionResponse,
 } from "@/core/schemas";
 import {
+	CheckoutSessionApplyDiscountRequestSchema,
 	CheckoutSessionCreateRequestSchema,
 	CheckoutSessionExpireRequestSchema,
 	CheckoutSessionListRequestSchema,
@@ -69,10 +81,8 @@ import {
 	checkoutSessionLineItemListRequestSchema,
 } from "@/core/schemas";
 import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
-import type {
-	CheckoutSessionLineAmount,
-	InternalAdapter,
-} from "@/core/types/context";
+import type { InternalAdapter } from "@/core/types/context";
+import type { DBAdapter } from "@/core/types/db/adapter";
 import type { RateLimiters } from "@/core/types/redis";
 
 import { createPaymentEndpoint } from "../..";
@@ -253,10 +263,93 @@ const closedSessionRefusal = (
 	);
 };
 
-const sumCheckoutLines = (lines: readonly CheckoutSessionLineAmount[]) => {
-	const subtotal = lines.reduce((sum, line) => sum + line.amount, 0);
-	const tax = lines.reduce((sum, line) => sum + line.tax_amount, 0);
-	return { subtotal, tax, total: subtotal + tax };
+const priceSession = async (
+	context: { adapter: DBAdapter; internalAdapter: InternalAdapter },
+	session: { id: string; customer_id: string; discount_id: string | null },
+) => {
+	const lines = await context.internalAdapter.priceCheckoutSessionLineItems(
+		session.id,
+	);
+	const discount = session.discount_id
+		? await context.internalAdapter.findDiscountById(session.discount_id)
+		: null;
+	if (!discount) {
+		return { discount: null, totals: priceCheckoutLines(lines, null) };
+	}
+	const applicability = await resolveDiscountApplicability(context.adapter, {
+		discount_id: discount.id,
+		customer_id: session.customer_id,
+		items: lines.map((line) => ({
+			price_id: line.price_id,
+			product_id: line.product_id,
+		})),
+		include_deleted: true,
+	});
+	return {
+		discount,
+		totals: priceCheckoutLines(lines, discount, applicability.eligible),
+	};
+};
+
+const buildPublicSession = async (
+	context: { adapter: DBAdapter; internalAdapter: InternalAdapter },
+	session: CheckoutSessionResponse,
+): Promise<CheckoutSessionPublicResponse> => {
+	const { totals, discount } = await priceSession(context, session);
+	const currencies = new Set(totals.lines.map((line) => line.currency));
+	const currency =
+		currencies.size === 1 ? (totals.lines[0]?.currency ?? null) : null;
+	return {
+		id: session.id,
+		object: session.object,
+		mode: session.mode,
+		public_token: session.public_token,
+		status: session.status,
+		url: session.url,
+		checkout_link: session.checkout_link,
+		success_url: session.success_url,
+		cancel_url: session.cancel_url,
+		subscription_id: session.subscription_id,
+		allow_promotion_codes: session.allow_promotion_codes,
+		trial_period_days: session.trial_period_days,
+		line_items: session.line_items.map((item, index) => {
+			const line = totals.lines[index];
+			if (!line || line.price_id !== item.price_id) {
+				throw new Error(
+					`Checkout session ${session.id} line ${item.id} was not priced`,
+				);
+			}
+			return {
+				...item,
+				description: line.description,
+				unit_amount: line.unit_amount,
+				amount: line.amount,
+				discount_amount: line.discount_amount,
+				tax_amount: line.tax_amount,
+			};
+		}),
+		currency,
+		amount_subtotal: totals.subtotal,
+		amount_discount: totals.discount,
+		amount_tax: totals.tax,
+		amount_total: totals.total,
+		discount: discount
+			? {
+					code: discount.code,
+					name: discount.name,
+					type: discount.type,
+					value: discount.value,
+				}
+			: null,
+		expires_at: session.expires_at,
+		created_at: session.created_at,
+		updated_at: session.updated_at,
+		completed_at: session.completed_at,
+		payment: await findPublicPayment(
+			context.internalAdapter,
+			session.payment_intent_id,
+		),
+	};
 };
 
 const findPublicPayment = async (
@@ -485,29 +578,39 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 			const {
 				mode,
 				customer_id,
+				customer_email,
+				customer_name,
 				success_url,
 				cancel_url,
 				line_items,
 				payment_method_id,
 				metadata,
 				checkout,
+				trial_period_days,
+				allow_promotion_codes,
+				discounts,
 			} = ctx.body;
 
 			const idempotencyKey = readIdempotencyKey(ctx) ?? "";
-			const idempotencyScope = `checkout_session.create:${customer_id}`;
+			const idempotencyScope = `checkout_session.create:${customer_id ?? customer_email?.toLowerCase()}`;
 			if (!idempotencyKey) {
 				throw new IdempotencyKeyRequiredError(idempotencyScope);
 			}
 
 			const requestHash = hashIdempotencyRequest({
 				mode,
-				customer_id,
+				customer_id: customer_id ?? null,
+				customer_email: customer_email ?? null,
+				customer_name: customer_name ?? null,
 				success_url,
 				cancel_url,
 				line_items,
 				payment_method_id: payment_method_id ?? null,
 				metadata: metadata ?? null,
 				checkout: checkout ?? null,
+				trial_period_days: trial_period_days ?? null,
+				allow_promotion_codes: allow_promotion_codes ?? false,
+				discounts: discounts ?? null,
 			});
 
 			const replay = await findIdempotencyReplay(ctx.context, {
@@ -521,16 +624,54 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 				});
 			}
 
-			const customer =
-				await ctx.context.internalAdapter.findCustomerById(customer_id);
+			if (trial_period_days && mode !== CheckoutSessionMode.SUBSCRIPTION) {
+				throw new ApiError(
+					"trial_period_days applies only to SUBSCRIPTION checkout sessions",
+					"CHECKOUT_SESSION_TRIAL_NOT_ALLOWED",
+					400,
+					{ param: "trial_period_days" },
+				);
+			}
+			if (payment_method_id && !customer_id) {
+				throw new ApiError(
+					"payment_method_id needs customer_id",
+					"CHECKOUT_SESSION_CUSTOMER_REQUIRED",
+					400,
+					{ param: "payment_method_id" },
+				);
+			}
 
-			if (!customer) {
+			const presetDiscountId = discounts?.[0]?.discount_id ?? null;
+			if (presetDiscountId) {
+				const discount =
+					await ctx.context.internalAdapter.findDiscountById(presetDiscountId);
+				if (!discount) {
+					throw new ApiError(
+						`No discount found with id: '${presetDiscountId}'`,
+						"DISCOUNT_NOT_FOUND",
+						404,
+						{ param: "discounts" },
+					);
+				}
+			}
+
+			const existingCustomer = customer_id
+				? await ctx.context.internalAdapter.findCustomerById(customer_id)
+				: null;
+
+			if (customer_id && !existingCustomer) {
 				throw new ApiError(
 					`No customer found with id: '${customer_id}'`,
 					"CUSTOMER_NOT_FOUND",
 					404,
 				);
 			}
+			const customer =
+				existingCustomer ??
+				(await findOrCreateCheckoutCustomer(ctx, {
+					email: customer_email as string,
+					name: customer_name ?? null,
+				}));
 			return await runWithClock(
 				await resolveRowClock(
 					ctx.context.internalAdapter,
@@ -626,68 +767,40 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 						});
 					}
 
-					const { result: session, event } = await atomicStateChange(
-						ctx.context.adapter,
-						ctx.context.internalAdapter,
+					const purchaseBenefits =
+						mode === CheckoutSessionMode.PAYMENT
+							? await ctx.context.internalAdapter.findBenefitsForProducts([
+									...productIds,
+								])
+							: [];
+					const session = await createCheckoutSessionRecord(
+						ctx,
 						{
-							requireTransaction: true,
-							execute: async () => {
-								const purchaseBenefits =
-									mode === CheckoutSessionMode.PAYMENT
-										? await ctx.context.internalAdapter.findBenefitsForProducts(
-												[...productIds],
-											)
-										: [];
-								return ctx.context.internalAdapter.createCheckoutSession({
-									mode,
-									customer_id,
-									customer_email: customer.email,
-									success_url,
-									cancel_url,
-									line_items,
-									payment_method_id,
-									metadata: {
-										...metadata,
-										_senly_benefit_ids: purchaseBenefits.map(
-											(benefit) => benefit.id,
-										),
-									},
-									checkout,
-								});
-							},
-
-							event: (session) => ({
-								type: EventsEnum.CHECKOUT_SESSION_CREATED,
-								data: { checkout_session: session },
-								object_type: "checkout_session",
-								object_id: session.id,
-								api_version: ctx.context.version,
-								request_id: ctx.context.requestId,
-								idempotency_key: generateEventIdempotencyKey(
-									EventsEnum.CHECKOUT_SESSION_CREATED,
-									session.id,
+							mode,
+							customer,
+							line_items,
+							success_url,
+							cancel_url,
+							checkout,
+							payment_method_id,
+							allow_promotion_codes: allow_promotion_codes ?? false,
+							trial_period_days: trial_period_days ?? null,
+							discount_id: presetDiscountId,
+							payment_link_id: null,
+							metadata: {
+								...metadata,
+								_senly_benefit_ids: purchaseBenefits.map(
+									(benefit) => benefit.id,
 								),
-							}),
-
-							afterEvent: async ({ result: session, event }) => {
-								await ctx.context.internalAdapter.createAuditLog({
-									action: AuditAction.CREATE,
-									actor_type: AuditActor.API,
-									object_type: "checkout_session",
-									object_id: session.id,
-									changes: { after: session },
-									api_version: event.api_version,
-									metadata: {
-										request_id: ctx.context.requestId,
-									},
-								});
-								await completeIdempotencyRecord(ctx.context, {
-									recordId: idempotency.recordId,
-									lockToken: idempotency.lockToken,
-									responseBody: session,
-									responseStatus: 201,
-								});
 							},
+						},
+						async (created) => {
+							await completeIdempotencyRecord(ctx.context, {
+								recordId: idempotency.recordId,
+								lockToken: idempotency.lockToken,
+								responseBody: created,
+								responseStatus: 201,
+							});
 						},
 					).catch(async (error: unknown) => {
 						throw await settleIdempotencyFailure(ctx.context, {
@@ -696,22 +809,6 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 							error,
 							requestId: ctx.context.requestId,
 						});
-					});
-
-					await runPostCommitEffects(ctx, {
-						event,
-						scope: "checkout.session.create",
-						task: async () => {
-							emitEvent(ctx.context, {
-								type: "checkout_session.created",
-								data: buildEventData({
-									domain: "checkout_session",
-									action: "created",
-									resource: session,
-									apiEvent: getApiEventMeta(event),
-								}),
-							});
-						},
 					});
 
 					return ctx.json(session, { status: 201 });
@@ -873,57 +970,9 @@ export const retrieveCheckoutSessionByPublicToken = (
 				);
 			}
 
-			const lines =
-				await ctx.context.internalAdapter.priceCheckoutSessionLineItems(
-					session.id,
-				);
-			const totals = sumCheckoutLines(lines);
-			const currencies = new Set(lines.map((line) => line.currency));
-			const currency =
-				currencies.size === 1 ? (lines[0]?.currency ?? null) : null;
-
-			return ctx.json(
-				{
-					id: session.id,
-					object: session.object,
-					mode: session.mode,
-					public_token: session.public_token,
-					status: session.status,
-					url: session.url,
-					checkout_link: session.checkout_link,
-					success_url: session.success_url,
-					cancel_url: session.cancel_url,
-					subscription_id: session.subscription_id,
-					line_items: session.line_items.map((item, index) => {
-						const line = lines[index];
-						if (!line || line.price_id !== item.price_id) {
-							throw new Error(
-								`Checkout session ${session.id} line ${item.id} was not priced`,
-							);
-						}
-						return {
-							...item,
-							description: line.description,
-							unit_amount: line.unit_amount,
-							amount: line.amount,
-							tax_amount: line.tax_amount,
-						};
-					}),
-					currency,
-					amount_subtotal: totals.subtotal,
-					amount_tax: totals.tax,
-					amount_total: totals.total,
-					expires_at: session.expires_at,
-					created_at: session.created_at,
-					updated_at: session.updated_at,
-					completed_at: session.completed_at,
-					payment: await findPublicPayment(
-						ctx.context.internalAdapter,
-						session.payment_intent_id,
-					),
-				} satisfies CheckoutSessionPublicResponse,
-				{ status: 200 },
-			);
+			return ctx.json(await buildPublicSession(ctx.context, session), {
+				status: 200,
+			});
 		},
 	);
 
@@ -1074,11 +1123,25 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 							400,
 						);
 					}
+					const sessionDiscount = session.discount_id
+						? await internalAdapter.findDiscountById(session.discount_id)
+						: null;
 					const {
-						subtotal: netAmount,
+						net: netAmount,
 						tax: taxAmount,
 						total: amount,
-					} = sumCheckoutLines(lines);
+						discount: discountAmount,
+					} = sessionDiscount
+						? await resolveCheckoutDiscount(
+								ctx.context.adapter,
+								internalAdapter,
+								{
+									discount: sessionDiscount,
+									customer_id: session.customer_id,
+									lines,
+								},
+							)
+						: priceCheckoutLines(lines, null);
 					if (amount <= 0) {
 						throw checkoutRefusal(
 							{ reason: "nothing_due" },
@@ -1149,6 +1212,7 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 												payment_intent_id: paymentIntent.id,
 												net_amount: netAmount,
 												tax_amount: taxAmount,
+												discount_amount: discountAmount,
 											}),
 										);
 									if (!linked) throw new PaymentAttemptSuperseded();
@@ -1715,5 +1779,228 @@ export const listCheckoutSessionLineItems = (rateLimiter: RateLimiters) =>
 				);
 
 			return ctx.json(lineItems, { status: 200 });
+		},
+	);
+
+export const applyCheckoutSessionDiscountByPublicToken = (
+	rateLimiter: RateLimiters,
+) =>
+	createPaymentEndpoint(
+		"/checkout/sessions/public/:token/discount",
+		{
+			method: "POST",
+			operationId: "applyCheckoutSessionDiscountByToken",
+			use: [versionMiddleware, requestIdMiddleware, rateLimiter.create],
+			body: CheckoutSessionApplyDiscountRequestSchema,
+			metadata: {
+				$Infer: {
+					body: {} as CheckoutSessionApplyDiscountRequest,
+				},
+				openapi: openapi({
+					summary: "Apply a promotion code by token",
+					tags: ["Checkout Sessions"],
+					description:
+						"Apply a promotion code to an open checkout session that allows promotion codes. The code is a discount code; its dates, redemption limits, minimum amount and customer, product and price restrictions apply. A new code replaces the one applied before it. The response is the public session with amount_discount and the new amount_total.",
+					parameters: [
+						{
+							name: "token",
+							in: "path",
+							required: true,
+							schema: { type: "string" },
+						},
+					],
+					requestBody: {
+						content: {
+							"application/json": {
+								schema: {
+									type: "object",
+									properties: {
+										code: {
+											type: "string",
+											minLength: 1,
+											maxLength: 50,
+											description: "The promotion code the buyer entered.",
+										},
+									},
+									required: ["code"],
+								},
+								example: { code: "KARIBU10" },
+							},
+						},
+					},
+					responses: {
+						"200": {
+							description: "Promotion code applied",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: {
+										$ref: "#/components/schemas/CheckoutSessionPublicResponse",
+									},
+									example: checkoutSessionPublicExample,
+								},
+							},
+						},
+						"400": checkoutSessionErrorResponse("Invalid request body", [
+							"VALIDATION_ERROR",
+							"INVALID_JSON",
+						]),
+						"403": originForbiddenResponse,
+						"404": checkoutSessionErrorResponse(
+							"Checkout session or promotion code not found",
+							["CHECKOUT_SESSION_NOT_FOUND", "DISCOUNT_NOT_FOUND"],
+						),
+						"409": checkoutSessionErrorResponse(
+							"The session does not allow promotion codes, or a payment is in progress",
+							["PROMOTION_CODES_NOT_ALLOWED", "PAYMENT_IN_PROGRESS"],
+						),
+						"410": checkoutSessionErrorResponse(
+							"The session is already paid, expired or no longer open; context.reason names which",
+							["CHECKOUT_SESSION_NOT_PAYABLE"],
+							checkoutRefusalContextOpenApi,
+						),
+						"415": unsupportedMediaTypeResponse,
+						"422": checkoutSessionErrorResponse(
+							"The promotion code cannot be used on this session; context.reason names the rule",
+							["DISCOUNT_NOT_APPLICABLE"],
+							{
+								type: "object",
+								properties: {
+									reason: {
+										type: "string",
+										enum: [
+											"DISCOUNT_INACTIVE",
+											"DISCOUNT_NOT_STARTED",
+											"DISCOUNT_EXPIRED",
+											"DISCOUNT_MAX_USES_REACHED",
+											"DISCOUNT_CUSTOMER_LIMIT_REACHED",
+											"DISCOUNT_MINIMUM_NOT_MET",
+											"DISCOUNT_NOT_APPLICABLE_TO_CUSTOMER",
+											"DISCOUNT_FIRST_TIME_CUSTOMER_ONLY",
+											"DISCOUNT_NOT_APPLICABLE_TO_ITEMS",
+										],
+									},
+								},
+							},
+						),
+						"429": rateLimitResponse,
+						"500": transactionalInternalErrorResponse,
+						"503": serviceUnavailableResponse,
+					},
+				}),
+			},
+		},
+		async (ctx) => {
+			const { token } = ctx.params;
+			const { internalAdapter } = ctx.context;
+			const session =
+				await internalAdapter.findCheckoutSessionByPublicToken(token);
+			if (!session) {
+				throw new ApiError(
+					`No checkout session found with token: '${token}'`,
+					"CHECKOUT_SESSION_NOT_FOUND",
+					404,
+				);
+			}
+
+			return await runWithClock(
+				await resolveRowClock(internalAdapter, session.test_clock_id),
+				async () => {
+					if (
+						session.status !== CheckoutSessionStatus.OPEN ||
+						session.expires_at <= nowUnix()
+					) {
+						throw closedSessionRefusal(session);
+					}
+					if (!session.allow_promotion_codes) {
+						throw new ApiError(
+							"This checkout session does not accept promotion codes.",
+							"PROMOTION_CODES_NOT_ALLOWED",
+							409,
+						);
+					}
+					const intent = session.payment_intent_id
+						? await internalAdapter.findPaymentIntentById(
+								session.payment_intent_id,
+							)
+						: null;
+					if (intent && !RETRYABLE_PRIOR_INTENT_STATUSES.has(intent.status)) {
+						throw new ApiError(
+							"A payment for this checkout session is in progress.",
+							"PAYMENT_IN_PROGRESS",
+							409,
+						);
+					}
+
+					const discount = await internalAdapter.findDiscountByCode(
+						ctx.body.code,
+					);
+					if (!discount) {
+						throw new ApiError(
+							`No promotion code '${ctx.body.code}' exists`,
+							"DISCOUNT_NOT_FOUND",
+							404,
+							{ param: "code" },
+						);
+					}
+					const lines = await internalAdapter.priceCheckoutSessionLineItems(
+						session.id,
+					);
+					await resolveCheckoutDiscount(ctx.context.adapter, internalAdapter, {
+						discount,
+						customer_id: session.customer_id,
+						lines,
+					});
+
+					const { result: updated, event } = await atomicStateChange(
+						ctx.context.adapter,
+						internalAdapter,
+						{
+							execute: () =>
+								internalAdapter.updateCheckoutSession(session.id, {
+									discount_id: discount.id,
+								}),
+							event: (next) => ({
+								type: EventsEnum.CHECKOUT_SESSION_UPDATED,
+								data: {
+									checkout_session: next,
+									previous_attributes: { discount_id: session.discount_id },
+								},
+								object_type: "checkout_session",
+								object_id: next.id,
+								api_version: ctx.context.version,
+								request_id: ctx.context.requestId,
+								idempotency_key: generateEventIdempotencyKey(
+									EventsEnum.CHECKOUT_SESSION_UPDATED,
+									`${next.id}:discount:${discount.id}:${ctx.context.requestId}`,
+								),
+							}),
+							afterEvent: async ({ result: next, event }) => {
+								await internalAdapter.createAuditLog({
+									action: AuditAction.UPDATE,
+									actor_type: AuditActor.API,
+									object_type: "checkout_session",
+									object_id: next.id,
+									changes: {
+										before: { discount_id: session.discount_id },
+										after: { discount_id: next.discount_id },
+									},
+									api_version: event.api_version,
+									metadata: { request_id: ctx.context.requestId },
+								});
+							},
+						},
+					);
+
+					await runPostCommitEffects(ctx, {
+						event,
+						scope: "checkout.session.discount",
+					});
+
+					return ctx.json(await buildPublicSession(ctx.context, updated), {
+						status: 200,
+					});
+				},
+			);
 		},
 	);

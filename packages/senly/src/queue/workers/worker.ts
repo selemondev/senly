@@ -55,6 +55,8 @@ import {
 } from "@/core/benefits/grant-service";
 import { syncSubscriptionBenefits } from "@/core/benefits/plan-change";
 import { emitCustomerStateChanged } from "@/core/benefits/state-changed";
+import { readCheckoutChargeSnapshot } from "@/core/checkout/charge-snapshot";
+import { recordCheckoutDiscountRedemption } from "@/core/checkout/session-discount";
 import {
 	isBreakerOpen,
 	type ProviderCircuitBreakers,
@@ -1714,11 +1716,27 @@ const settlePaymentCallback = async (
 								};
 							}
 
-							return internalAdapter.completeOpenCheckoutSession(
-								stripPrefix(checkoutSession.id),
-								completedAt,
-								completionMetadata,
-							);
+							const completed =
+								await internalAdapter.completeOpenCheckoutSession(
+									stripPrefix(checkoutSession.id),
+									completedAt,
+									completionMetadata,
+								);
+							const chargedDiscount = completed?.discount_id
+								? (readCheckoutChargeSnapshot(
+										checkoutSession.metadata,
+										data.payment_intent_id,
+									)?.discount_amount ?? 0)
+								: 0;
+							if (completed?.discount_id && chargedDiscount > 0) {
+								await recordCheckoutDiscountRedemption(adapter, {
+									discount_id: completed.discount_id,
+									customer_id: completed.customer_id,
+									subscription_id: completed.subscription_id,
+									discount_amount: chargedDiscount,
+								});
+							}
+							return completed;
 						},
 						event: (session) =>
 							session
