@@ -63,6 +63,10 @@ import {
 	minorUnitsToShillings,
 	refuseAmountAboveMpesaLimit,
 } from "@/core/payments/money-scale";
+import {
+	conflictingRefundId,
+	isReversalRecheckDue,
+} from "@/core/payments/refund-reversal-claim";
 import type {
 	AgentAuthorizationPolicyResponse,
 	AgentIdentityCreateRequest,
@@ -2191,6 +2195,7 @@ const TEST_CLOCK_EVENT_ORDER: readonly TestClockDueEvent["type"][] = [
 	"invoice_reminder",
 	"checkout_expiry",
 	"payment_status_check",
+	"refund_recheck",
 ];
 
 const earliestDue = <T>(
@@ -14376,6 +14381,56 @@ export const createInternalAdapter = (
 						type: "payment_status_check",
 						at: statusCheck.at,
 						payment_intent_id: addPrefix("payment_intents", statusCheck.row.id),
+					});
+				}
+			}
+
+			const flaggedRefunds = (
+				await findMany("refunds", [
+					onClock,
+					{ field: "status", value: RefundStatus.PROCESSING },
+				])
+			).flatMap((row) => {
+				const refund = refundResponse(row);
+				const claimantId = conflictingRefundId(refund);
+				return claimantId ? [{ refund, claimantId }] : [];
+			});
+			if (flaggedRefunds.length) {
+				const claimants = new Map(
+					(
+						await findMany("refunds", [
+							{
+								field: "id",
+								value: flaggedRefunds.map(({ claimantId }) =>
+									stripPrefix(claimantId),
+								),
+								operator: "in",
+							},
+						])
+					).map((row) => [addPrefix("refunds", row.id), row]),
+				);
+				const recheck = earliestDue(
+					flaggedRefunds.flatMap(({ refund, claimantId }) => {
+						const claimant = claimants.get(claimantId);
+						if (
+							!claimant ||
+							!isReversalRecheckDue(refund, refundResponse(claimant))
+						) {
+							return [];
+						}
+						const id = stripPrefix(refund.id);
+						const at = claimant.canceled_at ?? claimant.failed_at;
+						return isSkipped("refund_recheck", id, at)
+							? []
+							: [{ row: refund, id, at }];
+					}),
+					notAfter,
+				);
+				if (recheck) {
+					candidates.push({
+						type: "refund_recheck",
+						at: recheck.at,
+						refund_id: recheck.row.id,
 					});
 				}
 			}
