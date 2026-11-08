@@ -93,6 +93,7 @@ export const subscriptionSchema = defineTable(
 		usageInvoiceDueAt: column.timestamptz("usage_invoice_due_at"),
 		usagePeriodStart: column.timestamptz("usage_period_start"),
 		usagePeriodEnd: column.timestamptz("usage_period_end"),
+		billingThresholdAmountGte: column.integer("billing_threshold_amount_gte"),
 	},
 	(table) => ({
 		subscriptionsCustomerStatusIdxIndex: index(

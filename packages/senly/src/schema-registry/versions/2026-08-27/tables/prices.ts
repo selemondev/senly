@@ -70,6 +70,7 @@ export const priceSchema = defineTable(
 			.defaultNow()
 			.notNull()
 			.runtimeOnUpdateNow(),
+		billingThresholdAmountGte: column.integer("billing_threshold_amount_gte"),
 	},
 	(table) => ({
 		priceProductIdIdxIndex: index("price_product_id_idx").on(table.productId),

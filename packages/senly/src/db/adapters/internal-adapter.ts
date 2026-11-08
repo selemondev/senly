@@ -29,6 +29,7 @@ import {
 	BenefitGrantStatus,
 	CheckoutSessionStatus,
 	CollectionMethod,
+	InvoiceBillingReason,
 	InvoiceStatus,
 	Model,
 	PaymentIntentStatus,
@@ -303,6 +304,11 @@ import { DEFAULT_VERSION } from "@/core/utils/version";
 
 import { getAdapterOperations } from "../hooks";
 import { addPrefix, stripPrefix, toUnix } from "../utils";
+import {
+	createBillingThresholds,
+	type MeteredCoverage,
+	NO_METERED_COVERAGE,
+} from "./internal/billing-thresholds";
 import { createCustomerPortalSessionMethods } from "./internal/customer-portal-sessions";
 import { createEntitlementOverrideMethods } from "./internal/entitlement-overrides";
 import { createInvoiceExternalReferenceMethods } from "./internal/invoice-external-references";
@@ -1129,6 +1135,9 @@ const priceResponse = (result: DbPrice) => ({
 		divide_by: result.transform_quantity_divide_by,
 		round: result.transform_quantity_round,
 	},
+	billing_thresholds: result.billing_threshold_amount_gte
+		? { amount_gte: result.billing_threshold_amount_gte }
+		: null,
 	updated_at: toUnix(result.updated_at),
 });
 
@@ -1227,6 +1236,9 @@ const subscriptionResponse = (
 		cancel_at: toUnix(result.cancel_at),
 		collection_method: result.collection_method as string,
 		days_until_due: result.days_until_due,
+		billing_thresholds: result.billing_threshold_amount_gte
+			? { amount_gte: result.billing_threshold_amount_gte }
+			: null,
 		ended_at: toUnix(result.ended_at),
 		metadata: result.metadata as Metadata,
 		paused_at: toUnix(result.paused_at),
@@ -1271,6 +1283,7 @@ const invoiceResponse = (result: DbInvoice) => ({
 	lines: [],
 	due_date: toUnix(result.due_date),
 	collection_method: result.collection_method,
+	billing_reason: result.billing_reason ?? null,
 	auto_advance: result.auto_advance,
 	attempt_count: result.attempt_count,
 	next_payment_attempt: toUnix(result.next_payment_attempt),
@@ -1954,6 +1967,31 @@ const meteredLineAmount = (
 	};
 };
 
+const meteredRemainder = (
+	price: DbPrice,
+	tiers: DbPriceTier[],
+	covered: MeteredCoverage,
+	newUsage: number,
+	credits: number,
+): { quantity: number; unitAmount: number; amount: number } => {
+	const cumulative = meteredLineAmount(
+		price,
+		Math.max(0, covered.usage + newUsage - covered.credited - credits),
+		tiers,
+	);
+	if (covered.usage === 0) return cumulative;
+	const billed = meteredLineAmount(
+		price,
+		Math.max(0, covered.usage - covered.credited),
+		tiers,
+	);
+	return {
+		quantity: Math.max(0, cumulative.quantity - billed.quantity),
+		unitAmount: cumulative.unitAmount,
+		amount: Math.max(0, cumulative.amount - covered.amount),
+	};
+};
+
 const carriesLastEverReading = (price: DbPrice | null | undefined): boolean =>
 	price?.usage_aggregation === "LAST_EVER" &&
 	price.type !== "METERED" &&
@@ -2412,6 +2450,7 @@ export const createInternalAdapter = (
 	const cursorPage = createCursorPager({ findMany, findOne });
 	const keysetPage = createKeysetPager({ findMany, findOne });
 	const rollupOps = { create, findMany, update, removeMany };
+	const billingThresholds = createBillingThresholds({ findMany, findOne });
 	const invoiceNumbers = createInvoiceNumberAllocator(
 		{ create, findOne, increment },
 		options.invoiceNumberPrefix,
@@ -4983,6 +5022,7 @@ export const createInternalAdapter = (
 		closing?: { endedAt: Date; usageEnd: Date },
 		writer?: { apiVersion: string; requestId?: string | null },
 		usageOnly?: { start: Date; end: Date },
+		threshold?: { cutoff: Date; amountGte: number },
 	) => {
 		return runWithTransaction(
 			adapter,
@@ -5002,10 +5042,15 @@ export const createInternalAdapter = (
 				const meterPeriod = closing
 					? { start: subscription.current_period_start, end: closing.usageEnd }
 					: (usageOnly ??
-						usagePeriod ?? {
-							start: subscription.current_period_start,
-							end: subscription.current_period_end,
-						});
+						(threshold
+							? {
+									start: subscription.current_period_start,
+									end: threshold.cutoff,
+								}
+							: (usagePeriod ?? {
+									start: subscription.current_period_start,
+									end: subscription.current_period_end,
+								})));
 				const requestedCutoff = closing
 					? closing.endedAt
 					: usagePeriod?.creditCutoff;
@@ -5051,10 +5096,12 @@ export const createInternalAdapter = (
 					? { start: null, end: closing.endedAt }
 					: usageOnly
 						? { start: usageOnly.start, end: usageOnly.end }
-						: {
-								start: subscription.current_period_start,
-								end: subscription.current_period_end,
-							};
+						: threshold
+							? { start: null, end: threshold.cutoff }
+							: {
+									start: subscription.current_period_start,
+									end: subscription.current_period_end,
+								};
 				const adjustmentPeriodEnd =
 					closing?.endedAt ?? subscription.current_period_end;
 				const lineItemsData: Array<{
@@ -5068,6 +5115,8 @@ export const createInternalAdapter = (
 					meter_id?: string;
 					measured_usage?: number;
 					late_usage?: number;
+					covered?: MeteredCoverage;
+					metadata?: Metadata;
 					price?: DbPrice;
 					tiers?: DbPriceTier[];
 				}> = [];
@@ -5096,6 +5145,9 @@ export const createInternalAdapter = (
 					[...new Set([...liveMeterIds, ...endedMeterItems.keys()])],
 					meterPeriod,
 				);
+				const covered = billsUsage
+					? await billingThresholds.coverage(subscriptionId, meterPeriod.start)
+					: () => NO_METERED_COVERAGE;
 				for (const { item, licensed, usage } of billedItems) {
 					const price = await findOne("prices", [
 						{ field: "id", value: item.price_id },
@@ -5103,6 +5155,7 @@ export const createInternalAdapter = (
 					if (!price) continue;
 
 					if (price.type !== "METERED") {
+						if (threshold) continue;
 						const quantity = item.quantity ?? 1;
 						if (licensed && !closing && !usageOnly && !item.ended_at) {
 							const licensed = await licensedLineAmount(price, quantity);
@@ -5192,27 +5245,38 @@ export const createInternalAdapter = (
 									{ field: "price_id", value: price.id },
 								])
 							: [];
-					const measuredLine = meteredLineAmount(price, measuredUsage, tiers);
+					const meterCoverage = covered(meterId, price.id);
+					const newUsage = Math.max(0, measuredUsage - meterCoverage.usage);
+					const measuredLine = meteredRemainder(
+						price,
+						tiers,
+						meterCoverage,
+						newUsage,
+						0,
+					);
 					lineItemsData.push({
 						price_id: price.id,
-						description: `${meter.name}: ${measuredUsage} measured units`,
+						description: `${meter.name}: ${newUsage} measured units`,
 						quantity: measuredLine.quantity,
 						unit_amount: measuredLine.unitAmount,
 						amount: measuredLine.amount,
 						period_start: meterPeriod.start,
 						period_end: usageEnd,
 						meter_id: meterId,
-						measured_usage: measuredUsage,
-						late_usage: lateUsage,
+						measured_usage: newUsage,
+						late_usage: Math.min(lateUsage, newUsage),
+						covered: meterCoverage,
 						price,
 						tiers,
 					});
 				}
 
-				let pendingNet = usageOnly
-					? 0
-					: subscription.pending_proration_adjustment;
-				let pendingTax = usageOnly ? 0 : subscription.pending_proration_tax;
+				let pendingNet =
+					usageOnly || threshold
+						? 0
+						: subscription.pending_proration_adjustment;
+				let pendingTax =
+					usageOnly || threshold ? 0 : subscription.pending_proration_tax;
 				if (usageOnly && lineItemsData.length === 0) {
 					return { invoice: null, balanceEffects: null };
 				}
@@ -5256,7 +5320,46 @@ export const createInternalAdapter = (
 					};
 				}
 
-				if (!closing && !usageOnly) {
+				if (threshold) {
+					const creditsLeft = new Map<string, number>();
+					let unbilled = 0;
+					for (const line of lineItemsData) {
+						if (
+							!line.meter_id ||
+							!line.price ||
+							line.measured_usage === undefined
+						) {
+							continue;
+						}
+						if (!creditsLeft.has(line.meter_id)) {
+							const remainders = await findLiveMeterCreditRemainders(
+								subscription.customer_id,
+								[line.meter_id],
+							);
+							creditsLeft.set(
+								line.meter_id,
+								remainders
+									.filter((remainder) =>
+										meterCreditLiveAfter(remainder, meterPeriod.end),
+									)
+									.reduce((sum, remainder) => sum + remainder.remaining, 0),
+							);
+						}
+						const left = creditsLeft.get(line.meter_id) ?? 0;
+						const credits = Math.min(line.measured_usage, left);
+						creditsLeft.set(line.meter_id, left - credits);
+						unbilled += meteredRemainder(
+							line.price,
+							line.tiers ?? [],
+							line.covered ?? NO_METERED_COVERAGE,
+							line.measured_usage,
+							credits,
+						).amount;
+					}
+					if (unbilled < threshold.amountGte) {
+						return { invoice: null, balanceEffects: null };
+					}
+				} else if (!closing && !usageOnly) {
 					const periodInvoice = await findOne("invoices", [
 						{ field: "subscription_id", value: subscriptionId },
 						{ field: "period_start", value: subscription.current_period_start },
@@ -5296,6 +5399,7 @@ export const createInternalAdapter = (
 					customer_email: customer.email,
 					customer_phone: customer.phone_number,
 					metadata: {},
+					billing_reason: threshold ? InvoiceBillingReason.THRESHOLD : null,
 					...invoiceTimestamps,
 				});
 
@@ -5353,15 +5457,24 @@ export const createInternalAdapter = (
 						(unallocatedCredits.get(meterId) ?? 0) - credits,
 					);
 					const billableUsage = usage - credits;
-					const billableLine = meteredLineAmount(
+					const billableLine = meteredRemainder(
 						price,
-						billableUsage,
 						line.tiers ?? [],
+						line.covered ?? NO_METERED_COVERAGE,
+						usage,
+						credits,
 					);
 					line.quantity = billableLine.quantity;
 					line.unit_amount = billableLine.unitAmount;
 					line.amount = billableLine.amount;
 					line.description = `${line.description}; ${credits} credited; ${billableUsage} billable`;
+					if (threshold) {
+						line.metadata = {
+							metered_usage: usage,
+							credited_usage: credits,
+							metered_amount: billableLine.amount,
+						};
+					}
 				}
 
 				const linePriceIds = [
@@ -5412,7 +5525,20 @@ export const createInternalAdapter = (
 					),
 				);
 				const chargeLines = resolvedDiscount?.lines ?? pricingLines;
-				const discountAmount = resolvedDiscount?.amount ?? 0;
+				const discountAmount = !resolvedDiscount
+					? 0
+					: resolvedDiscount.discount.type === "FIXED_AMOUNT" &&
+						  (threshold || closing)
+						? Math.max(
+								0,
+								resolvedDiscount.amount -
+									(await billingThresholds.discountTaken(
+										subscription,
+										resolvedDiscount.discount.id,
+										threshold !== undefined,
+									)),
+							)
+						: resolvedDiscount.amount;
 				const chargeLineTax = invoiceLineTax(subscription.customer_id);
 				const chargeTotal = priceInvoiceLines(
 					chargeLines,
@@ -5485,7 +5611,7 @@ export const createInternalAdapter = (
 						invoice_id: invoice.id,
 						price_id: line.price_id,
 						meter_id:
-							closing || usagePeriod || usageOnly
+							closing || usagePeriod || usageOnly || threshold
 								? (line.meter_id ?? null)
 								: null,
 						discount_id: chargeLines[index]?.discountable
@@ -5501,7 +5627,7 @@ export const createInternalAdapter = (
 						tax_amount: pricing.lines[index]?.tax_amount ?? 0,
 						period_start: line.period_start,
 						period_end: line.period_end,
-						metadata: {},
+						metadata: line.metadata ?? {},
 					});
 				}
 
@@ -6406,6 +6532,16 @@ export const createInternalAdapter = (
 				price.meter_id,
 				price.usage_aggregation,
 			);
+			if (price.billing_thresholds) {
+				await billingThresholds.refuseUnsupportedPrice(
+					{
+						type: price.type,
+						model: price.pricing_model ?? null,
+						meter_id: price.meter_id ?? null,
+					},
+					"this price",
+				);
+			}
 			const response = await create("prices", {
 				product_id: price.product_id,
 				meter_id: price.meter_id ?? null,
@@ -7679,6 +7815,9 @@ export const createInternalAdapter = (
 					),
 				];
 				await refuseIncompleteTierSets([...priceMap.values()]);
+				if (subscription.billing_thresholds) {
+					await billingThresholds.refuseUnsupportedPrices(priceMap.values());
+				}
 				await refuseSharedMeterSubscription(
 					customer.id,
 					null,
@@ -8345,6 +8484,19 @@ export const createInternalAdapter = (
 					}
 				}
 
+				const effectiveThreshold =
+					data.billing_thresholds === undefined
+						? current.billing_threshold_amount_gte
+						: data.billing_thresholds;
+				if (
+					effectiveThreshold &&
+					(data.items !== undefined || data.billing_thresholds !== undefined)
+				) {
+					await billingThresholds.refuseUnsupportedPrices(
+						data.items ? nextPrices : existingPrices,
+					);
+				}
+
 				const updated = await update(
 					"subscriptions",
 					[{ field: "id", value: subscriptionId }],
@@ -8371,6 +8523,10 @@ export const createInternalAdapter = (
 						}),
 						...(data.days_until_due !== undefined && {
 							days_until_due: data.days_until_due,
+						}),
+						...(data.billing_thresholds !== undefined && {
+							billing_threshold_amount_gte:
+								data.billing_thresholds?.amount_gte ?? null,
 						}),
 						...(data.metadata !== undefined && { metadata: data.metadata }),
 						...(trialEnd !== undefined && {
@@ -9358,6 +9514,43 @@ export const createInternalAdapter = (
 		) =>
 			(await createSubscriptionPeriodInvoice(subscriptionId, usagePeriod))
 				.invoice,
+
+		findThresholdBilledSubscriptionIds: (customerId: string) =>
+			billingThresholds.billedSubscriptionIds(customerId),
+
+		createThresholdInvoice: async (subscriptionId: string) =>
+			runWithTransaction(
+				adapter,
+				async () => {
+					const [subscription] = await findMany(
+						"subscriptions",
+						[{ field: "id", value: subscriptionId }],
+						{ limit: 1, lock: "update" },
+					);
+					if (subscription?.status !== SubscriptionStatus.ACTIVE) return null;
+					const amountGte =
+						await billingThresholds.subscriptionThreshold(subscription);
+					if (!amountGte) return null;
+					const cutoff = new Date(
+						Math.min(
+							now().getTime() + 1,
+							subscription.current_period_end.getTime(),
+						),
+					);
+					if (cutoff <= subscription.current_period_start) return null;
+					return (
+						await createSubscriptionPeriodInvoice(
+							subscriptionId,
+							undefined,
+							undefined,
+							undefined,
+							undefined,
+							{ cutoff, amountGte },
+						)
+					).invoice;
+				},
+				{ requireTransaction: true },
+			),
 
 		createFinalSubscriptionInvoice: async (
 			subscriptionId: string,
@@ -13076,17 +13269,21 @@ export const createInternalAdapter = (
 				adapter,
 				async () => {
 					const invoiced = event.customer_id
-						? await invoicedItemForUsage(
+						? ((
+								await invoicedItemForUsage(
+									event.customer_id,
+									event.timestamp,
+									meterIds,
+								)
+							)?.subscription_id ??
+							(await billingThresholds.invoicedUsage(
 								event.customer_id,
 								event.timestamp,
 								meterIds,
-							)
-						: undefined;
+							)))
+						: null;
 					if (invoiced) {
-						const subscription = addPrefix(
-							"subscriptions",
-							invoiced.subscription_id,
-						);
+						const subscription = addPrefix("subscriptions", invoiced);
 						throw new ApiError(
 							`Meter event ${meterEventId} falls in a billing period of subscription ${subscription} that is already invoiced`,
 							"METER_EVENT_PERIOD_INVOICED",
