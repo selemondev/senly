@@ -120,8 +120,7 @@ import {
 import {
 	enqueueC2BConfirmationVerification,
 	enqueueC2BTransactionStatusVerification,
-	enqueueRefundInitiation,
-	refundInitiationJobId,
+	requeueRefundInitiation,
 	enqueueInvoiceFinalize,
 	enqueueSubscriptionRenewal,
 	enqueueSubscriptionTrialEnd,
@@ -1034,19 +1033,14 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 								continue;
 							}
 							if (isRefundUnsent(refund)) {
-								await enqueueRefundInitiation(
+								await requeueRefundInitiation(
 									queues,
 									{
 										refund_id: refund.id,
 										provider: refund.provider,
 										provider_account_id: DARAJA_PROVIDER_ACCOUNT_ID,
 									},
-									{
-										jobId: refundInitiationJobId(
-											refund.id,
-											refundProcessingAttempt(refund),
-										),
-									},
+									refundProcessingAttempt(refund),
 								);
 								reenqueued++;
 								continue;
