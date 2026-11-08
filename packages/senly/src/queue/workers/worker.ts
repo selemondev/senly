@@ -3940,6 +3940,11 @@ export const runInvoiceDunningAction = async (
 	}
 	const dueDate = invoice.due_date;
 
+	const { zone } = await resolveInvoiceDunningState(
+		internalAdapter,
+		invoice.id,
+		dunningPolicyOf(context),
+	);
 	const action = planDunningAction({
 		dueDate,
 		attemptCount: invoice.attempt_count,
@@ -3947,6 +3952,14 @@ export const runInvoiceDunningAction = async (
 		offsetsDays: context.dunning.invoiceReminders.offsetsDays,
 		uncollectibleAfterDays:
 			context.dunning.invoiceReminders.uncollectibleAfterDays,
+		snapStage: (at) =>
+			Math.floor(
+				snapReminderToWindow(new Date(at * 1000), {
+					zone,
+					invoiceId: stripPrefix(invoice.id),
+					config: context.dunning,
+				}).getTime() / 1000,
+			),
 	});
 
 	if (action.kind === "uncollectible") {
@@ -4066,20 +4079,9 @@ export const runInvoiceDunningAction = async (
 
 	if (action.kind !== "remind") return "skipped";
 
-	const { zone } = await resolveInvoiceDunningState(
-		internalAdapter,
-		invoice.id,
-		dunningPolicyOf(context),
-	);
 	const nextReminder = {
 		attempt_count: action.attemptCount,
-		next_payment_attempt: Math.floor(
-			snapReminderToWindow(new Date(action.nextAttemptAt * 1000), {
-				zone,
-				invoiceId: stripPrefix(invoice.id),
-				config: context.dunning,
-			}).getTime() / 1000,
-		),
+		next_payment_attempt: action.nextAttemptAt,
 	};
 
 	if (!invoice.customer_email) {
