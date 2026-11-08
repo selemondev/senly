@@ -4,6 +4,7 @@ import type { ConnectionOptions } from "bullmq";
 
 import type { SenlyAnyPlugin } from "../plugins/types";
 import type { RetentionOptions } from "../retention";
+import type { SenlyTracingOptions } from "../tracing";
 import type { ApiVersion } from "../utils/version";
 import type { WebhookAutoDisableOptions } from "../webhooks/endpoint-health";
 import type { DBAdapterInstance, KyselyDatabaseType } from "./db/adapter";
@@ -133,6 +134,9 @@ export type SenlyOptions = {
 		| undefined;
 
 	telemetry?: { enabled?: boolean; debug?: boolean } | undefined;
+
+	/** OpenTelemetry spans around routes, queue jobs and Daraja calls; uses `@opentelemetry/api` when it is installed. */
+	tracing?: SenlyTracingOptions | undefined;
 };
 
 export type RateLimitOptions = {

@@ -8,6 +8,7 @@ import type {
 import {
 	APIError,
 	createEndpoint,
+	createMiddleware,
 	createRouter,
 	generator,
 	getHTML,
@@ -16,6 +17,7 @@ import * as z from "zod";
 
 import { runWithEndpointContext } from "../context/endpoint-context";
 import { createRateLimiters } from "../redis/rate-limit";
+import { recordRoute } from "../tracing";
 import type { PaymentContext, PaymentRequestContext } from "../types/context";
 import type { Awaitable } from "../types/helper";
 import type { SenlyOptions } from "../types/init";
@@ -840,8 +842,15 @@ export function createPaymentEndpoint<
 	Opts extends PaymentEndpointOptions,
 	R,
 >(path: Path, options: Opts, handler: EndpointHandler<Path, Opts, R>) {
+	const runtimeEndpointOptions = buildRuntimeEndpointOptions(options);
 	const runtimeOptions = {
-		...buildRuntimeEndpointOptions(options),
+		...runtimeEndpointOptions,
+		use: [
+			createMiddleware(async (ctx) => {
+				if (ctx.request) recordRoute(path, ctx.params);
+			}),
+			...(runtimeEndpointOptions.use ?? []),
+		],
 		onValidationError: rejectRouterValidation,
 	};
 	const versioned = hasVersionedInputs(options);

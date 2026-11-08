@@ -1,9 +1,6 @@
-import { setTimeout as sleep } from "node:timers/promises";
-
 import { defineCommand } from "citty";
 
 import { withSpinner } from "../../core/dev-app";
-import { CLI_ERROR_AGENT } from "../../core/error-agents";
 import { CliError, EXIT } from "../../core/errors";
 import { createOutput } from "../../core/output";
 import { cli, quote } from "../../core/runner";
@@ -17,7 +14,8 @@ import {
 	showClock,
 	type TestClock,
 } from "./app";
-import { clockError, iso } from "./errors";
+import { iso } from "./errors";
+import { waitForClock } from "./wait";
 
 const POLL_MS = 1000;
 
@@ -144,45 +142,14 @@ export default defineCommand({
 			clock = await withSpinner(
 				output,
 				"Running the billing that falls due",
-				async () => {
-					const deadline = Date.now() + timeout * 1000;
-					let current = await clockRequest<TestClock>(app, clockPath(args.id), {
-						method: "GET",
-					});
-					while (current.status === "ADVANCING") {
-						const left = deadline - Date.now();
-						if (left <= 0) {
-							throw new CliError({
-								code: "TEST_CLOCK_WAIT_TIMEOUT",
-								message: `${args.id} is still advancing after ${args.timeout}s`,
-								why: "The advance runs as a job on the Senly worker, and the clock didn't reach READY or FAILED in time. This usually means no worker is processing the test-clock-advance queue.",
-								fix: `check that a Senly worker processing the test-clock-advance queue is running, then watch the clock with ${cli("clock", "list")}`,
-							});
-						}
-						await sleep(Math.min(POLL_MS, left));
-						current = await clockRequest<TestClock>(app, clockPath(args.id), {
-							method: "GET",
-						});
-					}
-					if (current.status === "FAILED") {
-						const failure = current.failure ?? {
-							code: "TEST_CLOCK_ADVANCE_FAILED",
-							message: "The test clock stopped at an event that failed.",
-							context: { test_clock_id: current.id },
-						};
-						throw (
-							clockError(failure, resume) ??
-							new CliError({
-								code: failure.code,
-								message: failure.message,
-								why: `The clock stopped at ${iso(current.frozen_time)}.`,
-								fix: `fix the cause, then run ${resume} to resume`,
-								agent: CLI_ERROR_AGENT.TEST_CLOCK_ADVANCE_FAILED,
-							})
-						);
-					}
-					return current;
-				},
+				() =>
+					waitForClock({
+						app,
+						id: args.id,
+						timeoutMs: timeout * 1000,
+						intervalMs: POLL_MS,
+						resume,
+					}),
 				(ready) => `Clock is at ${iso(ready.frozen_time)}`,
 			);
 		}

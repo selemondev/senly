@@ -82,7 +82,7 @@ export const resolveDevApp = (
 	return { apiURL, origin: url.origin, secret, rerun };
 };
 
-const connectionFailure = (error: unknown): string => {
+export const connectionFailure = (error: unknown): string => {
 	if (error instanceof AggregateError) {
 		const reasons = [...new Set(error.errors.map(connectionFailure))].filter(
 			Boolean,
@@ -98,7 +98,7 @@ export const callApp = async (
 	app: DevApp,
 	path: string,
 	init: {
-		method?: "GET" | "POST" | "DELETE";
+		method?: "GET" | "POST" | "PUT" | "DELETE";
 		body?: object;
 		headers?: Record<string, string>;
 		signal?: AbortSignal;
@@ -272,6 +272,11 @@ const fractionDigits = (currency: string): number => {
 		return 2;
 	}
 };
+
+export const shorten = (id: string, prefix: string): string =>
+	id.startsWith(prefix) && id.length > prefix.length + 4
+		? `${prefix}…${id.slice(-4)}`
+		: id;
 
 export const formatAmount = (amount: number, currency?: string): string => {
 	if (currency === undefined) return String(amount);
