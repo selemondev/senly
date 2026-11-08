@@ -12,6 +12,7 @@ import {
 export type RetentionOptions = {
 	webhookPayloadDays?: number;
 	webhookDeliveryDays?: number;
+	/** Days M-PESA callback log rows are kept; a whole number of at least 1, default 90. */
 	callbackLogDays?: number;
 };
 
