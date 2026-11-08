@@ -27,7 +27,11 @@ import { emitEvent } from "@/core/api/utils/emit-events";
 import { buildEventData, getErrorMeta } from "@/core/api/utils/event-schema";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import type { BetterCallOpenAPISchema } from "@/core/api/utils/openapi";
-import { openapi, publicIdOpenApi } from "@/core/api/utils/openapi";
+import {
+	idempotencyKeyParameter,
+	openapi,
+	publicIdOpenApi,
+} from "@/core/api/utils/openapi";
 import {
 	errorSchema,
 	internalErrorResponse,
@@ -463,6 +467,7 @@ export const createPaymentIntent = (rateLimiter: RateLimiters) =>
 						"Create a payment intent to initiate a mobile money payment. " +
 						"The payment intent starts in REQUIRES_CONFIRMATION status and must be " +
 						"confirmed via POST /payment_intents/:id/confirm to trigger the STK push.",
+					parameters: [idempotencyKeyParameter(true)],
 					requestBody: {
 						content: {
 							"application/json": {
@@ -1431,6 +1436,7 @@ export const confirmPaymentIntent = (rateLimiter: RateLimiters) =>
 						"The payment intent must be in REQUIRES_CONFIRMATION, REQUIRES_ACTION, or FAILED status. " +
 						"Optionally override the phone number for this confirmation. " +
 						"After confirmation, the status transitions to PROCESSING.",
+					parameters: [idempotencyKeyParameter(true)],
 					requestBody: {
 						content: {
 							"application/json": {

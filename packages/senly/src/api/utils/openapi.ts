@@ -59,3 +59,12 @@ export const publicIdOpenApi = (
 	example: `${prefix}_${EXAMPLE_UUID}`,
 	...options,
 });
+
+export const idempotencyKeyParameter = (required: boolean) => ({
+	name: "Idempotency-Key",
+	in: "header",
+	required,
+	description:
+		"Unique key for this request, at most 255 characters, such as a UUID. A retry with the same key and body within 24 hours returns the first response. The same key with a different body returns 422 IDEMPOTENCY_KEY_REUSE. A retry while the first request is still running returns 409 IDEMPOTENCY_IN_PROGRESS for up to 5 minutes.",
+	schema: { type: "string", maxLength: 255 },
+});
