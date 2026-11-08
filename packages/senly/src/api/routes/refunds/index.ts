@@ -141,6 +141,12 @@ const refundResponseOpenApiSchema = {
 			enum: ["PENDING", "PROCESSING", "SUCCEEDED", "FAILED", "CANCELED"],
 		},
 		last_error: lastErrorOpenApi("refund"),
+		provider_metadata: {
+			type: "object",
+			nullable: true,
+			description:
+				"M-PESA reversal references: originator_conversation_id, conversation_id, reversal_ack (response_code, response_description), reversal_result_code, reversal_result_desc, reversal_transaction_id and provider_callback_id, plus reversal state such as processing_attempt, conflicting_refund_id and reconciliation. Holds no payer name, phone number or raw Result body; GET /provider_callbacks/{id} returns the redacted body.",
+		},
 		test_clock_id: {
 			type: "string",
 			nullable: true,

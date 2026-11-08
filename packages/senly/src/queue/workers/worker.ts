@@ -113,6 +113,11 @@ import {
 	maskPhoneNumber,
 	PaymentProgress,
 } from "@/core/payments/progress-events";
+import {
+	reversalAckFields,
+	reversalResultFields,
+	stkResultMetadata,
+} from "@/core/payments/provider-metadata";
 import type {
 	NormalizedReversalAck,
 	NormalizedTransactionState,
@@ -1228,12 +1233,7 @@ const settlePaymentCallback = async (
 								{
 									status: PaymentIntentStatus.SUCCEEDED,
 									provider_transaction_id: data.provider_transaction_id,
-									provider_metadata: {
-										...data.raw_callback,
-										merchant_request_id: merchantRequestId,
-										checkout_request_id: data.provider_transaction_id,
-										provider_receipt_number: data.provider_receipt_number,
-									},
+									provider_metadata: stkResultMetadata(data, merchantRequestId),
 									completed_at: now(),
 								},
 							);
@@ -1805,12 +1805,7 @@ const settlePaymentCallback = async (
 								],
 								{
 									status: PaymentIntentStatus.FAILED,
-									provider_metadata: {
-										...data.raw_callback,
-										merchant_request_id: merchantRequestId,
-										checkout_request_id: data.provider_transaction_id,
-										provider_receipt_number: data.provider_receipt_number,
-									},
+									provider_metadata: stkResultMetadata(data, merchantRequestId),
 									last_error: paymentError,
 								},
 							);
@@ -2721,7 +2716,10 @@ const reverseRefund = async (
 				z.object({ ResponseCode: z.string() }).safeParse(ack.raw).data
 					?.ResponseCode ?? null,
 			),
-			{ reversal_ack: ack.raw, [REVERSAL_REQUESTED_AT]: undefined },
+			{
+				reversal_ack: reversalAckFields(ack.raw),
+				[REVERSAL_REQUESTED_AT]: undefined,
+			},
 		);
 		return;
 	}
@@ -2735,7 +2733,7 @@ const reverseRefund = async (
 			awaiting_receipt: undefined,
 			originator_conversation_id: ack.originatorConversationId,
 			conversation_id: ack.conversationId,
-			reversal_ack: ack.raw,
+			reversal_ack: reversalAckFields(ack.raw),
 		},
 	});
 };
@@ -3035,10 +3033,7 @@ const applyRefundResult = async (
 
 					const reversalResultMetadata = {
 						...(current.provider_metadata as Record<string, unknown>),
-						reversal_result: data.raw_callback,
-						reversal_result_code: data.result_code,
-						reversal_result_desc: data.result_description,
-						reversal_transaction_id: data.provider_transaction_id ?? null,
+						...reversalResultFields(data),
 					};
 
 					const claim: ReversalClaim = reportsReversed
