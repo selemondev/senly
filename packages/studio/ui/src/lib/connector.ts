@@ -12,6 +12,7 @@ export const handshakeSchema = z.object({
 	environment: z.enum(["development", "test", "production"]),
 	readOnly: z.boolean(),
 	testClocks: z.boolean().optional(),
+	billingTimeZone: z.string().optional(),
 });
 
 export type Handshake = z.infer<typeof handshakeSchema>;

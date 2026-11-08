@@ -35,11 +35,14 @@ describe("usageWindow", () => {
 			usageWindow(
 				"2026-01-04T23:30:00-07:00",
 				new Date("2026-10-09T12:00:00Z"),
+				"UTC",
 			),
 		).toEqual({ from: "2025-12-07", to: "2026-01-05" });
 	});
 	it("ends today when the meter has no events", () => {
-		expect(usageWindow(null, new Date("2028-03-01T08:00:00Z"), 7)).toEqual({
+		expect(
+			usageWindow(null, new Date("2028-03-01T08:00:00Z"), "UTC", 7),
+		).toEqual({
 			from: "2028-02-24",
 			to: "2028-03-01",
 		});
@@ -75,6 +78,7 @@ describe("usageFigure", () => {
 			{ aggregation: "SUM", aggregationProperty: "gb" },
 			"2025-12-31",
 			"2026-01-02",
+			"UTC",
 		);
 		expect(days).toEqual([
 			{ day: "2025-12-31", value: 0, events: 0 },

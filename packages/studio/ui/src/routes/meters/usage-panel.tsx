@@ -16,41 +16,36 @@ import type {
 } from "../../../../src/lanes/domain/contract";
 import { CustomerSelect } from "../../components/catalog-pickers";
 import type { DomainClient } from "../../lib/domain-client";
-import { useMeterUsage } from "../../lib/queries";
+import { handshakeTimeZone } from "../../lib/domain-format";
+import { useCustomer, useMeterUsage } from "../../lib/queries";
+import { useConnection } from "../../shell/connection";
 import { useDomainClient } from "../customers/client";
 import { DomainErrorPanel } from "../customers/errors";
 import { DateFilter } from "../usage-events/list";
 import { initialUsageEventsSearch } from "../usage-events/search";
-import { usagePeriodQuery, utcDayEnd, utcDayStart } from "./search";
+import { usagePeriodQuery } from "./search";
 import {
 	busiestDay,
 	dailyUsage,
+	dayLabel,
 	distinctCustomers,
 	figureLabel,
+	nextDay,
 	PERIOD_DAYS_MAX,
 	PERIOD_TOO_LONG,
 	periodDays,
 	usageFigure,
 	usageWindow,
+	zonedDayEnd,
+	zonedDayStart,
 } from "./usage-series";
 import type { Period } from "./usage-series";
 
 const UsageChart = lazy(() => import("./usage-chart"));
 
 const COUNT = new Intl.NumberFormat();
-const DAY_LABEL = new Intl.DateTimeFormat(undefined, {
-	month: "short",
-	day: "numeric",
-	timeZone: "UTC",
-});
-const DAY_LABEL_YEAR = new Intl.DateTimeFormat(undefined, {
-	month: "short",
-	day: "numeric",
-	year: "numeric",
-	timeZone: "UTC",
-});
-const dayLabel = (day: string, year = false): string =>
-	(year ? DAY_LABEL_YEAR : DAY_LABEL).format(new Date(`${day}T00:00:00.000Z`));
+
+const isoAt = (ms: number): string => new Date(ms).toISOString();
 
 export const SERIES_EVENTS_MAX = 20 * DOMAIN_LIST_LIMIT_MAX;
 
@@ -59,6 +54,7 @@ export type SeriesQuery = {
 	customer: string | null;
 	from: string;
 	to: string;
+	timeZone: string;
 };
 
 type Series = { events: UsageEventSummary[]; complete: boolean };
@@ -79,8 +75,8 @@ export const useUsageSeries = (
 							const pageQuery: UsageEventListQueryInput = {
 								limit: DOMAIN_LIST_LIMIT_MAX,
 								eventName: query.eventName,
-								from: utcDayStart(query.from),
-								to: utcDayEnd(query.to),
+								from: isoAt(zonedDayStart(query.from, query.timeZone)),
+								to: isoAt(zonedDayEnd(query.to, query.timeZone)),
 							};
 							if (query.customer !== null) pageQuery.customer = query.customer;
 							if (startingAfter !== undefined) {
@@ -160,6 +156,8 @@ export const MeterUsagePanel = ({
 	onScope,
 }: MeterUsagePanelProps): ReactElement => {
 	const client = useDomainClient();
+	const { handshake } = useConnection();
+	const defaultZone = handshakeTimeZone(handshake);
 	const errorId = useId();
 	const [picked, setPicked] = useState<{
 		id: string;
@@ -170,9 +168,17 @@ export const MeterUsagePanel = ({
 		picked !== null && (boxText === null || boxText === picked.label)
 			? picked.id
 			: null;
+	const owner = useCustomer(client, customer ?? "", customer !== null);
+	const ownerZone =
+		customer === null
+			? defaultZone
+			: owner.data === undefined
+				? null
+				: (owner.data.customer.timeZone ?? defaultZone);
+	const timeZone = ownerZone ?? defaultZone;
 	const fallback = useMemo(
-		() => usageWindow(newestEvent, new Date()),
-		[newestEvent],
+		() => usageWindow(newestEvent, new Date(), timeZone),
+		[newestEvent, timeZone],
 	);
 	const [edited, setEdited] = useState<Period | null>(null);
 	const [draft, setDraft] = useState<Period | null>(null);
@@ -186,22 +192,27 @@ export const MeterUsagePanel = ({
 				: undefined;
 	const query = useMemo<SeriesQuery | null>(
 		() =>
-			periodError === undefined
+			periodError === undefined && ownerZone !== null
 				? {
 						eventName: meter.eventName,
 						customer,
 						from: period.from,
 						to: period.to,
+						timeZone: ownerZone,
 					}
 				: null,
-		[periodError, meter.eventName, customer, period.from, period.to],
+		[periodError, ownerZone, meter.eventName, customer, period.from, period.to],
 	);
 	const series = useUsageSeries(client, query);
 	const billed = useMeterUsage(
 		client,
 		meter.id,
-		verdict.state === "ready" && periodError === undefined
-			? verdict.query
+		verdict.state === "ready" && periodError === undefined && ownerZone !== null
+			? {
+					...verdict.query,
+					start: isoAt(zonedDayStart(period.from, ownerZone)),
+					end: isoAt(zonedDayStart(nextDay(period.to), ownerZone)),
+				}
 			: null,
 	);
 
@@ -210,10 +221,10 @@ export const MeterUsagePanel = ({
 	const events = series.data?.events;
 	const days = useMemo(
 		() =>
-			events === undefined
+			events === undefined || query === null
 				? undefined
-				: dailyUsage(events, meter, period.from, period.to),
-		[events, meter, period.from, period.to],
+				: dailyUsage(events, meter, query.from, query.to, query.timeZone),
+		[events, meter, query],
 	);
 	const busiest = days === undefined ? undefined : busiestDay(days);
 	const charted =
@@ -223,8 +234,14 @@ export const MeterUsagePanel = ({
 		events !== undefined &&
 		events.length > 0;
 	const sameYear = period.from.slice(0, 4) === period.to.slice(0, 4);
-	const range = `${dayLabel(period.from, !sameYear)} – ${dayLabel(period.to, true)}`;
-	const between = `between ${dayLabel(period.from, !sameYear)} and ${dayLabel(period.to, true)}`;
+	const fromLabel = dayLabel(
+		period.from,
+		sameYear ? "short" : "year",
+		timeZone,
+	);
+	const toLabel = dayLabel(period.to, "year", timeZone);
+	const range = `${fromLabel} – ${toLabel}`;
+	const between = `between ${fromLabel} and ${toLabel}`;
 	const customerLabel = customer === null ? null : (picked?.label ?? null);
 	const datesEdited = edited !== null;
 	useEffect(() => {
@@ -278,7 +295,7 @@ export const MeterUsagePanel = ({
 							? undefined
 							: busiest === null
 								? "—"
-								: `${dayLabel(busiest.day)} · ${COUNT.format(busiest.value)}`
+								: `${dayLabel(busiest.day, "short", timeZone)} · ${COUNT.format(busiest.value)}`
 					}
 				/>
 			</>
@@ -300,6 +317,13 @@ export const MeterUsagePanel = ({
 			<p className="meter-usage__empty">
 				Fix the dates above to chart this meter's usage.
 			</p>
+		) : owner.error !== null && customer !== null ? (
+			<DomainErrorPanel
+				error={owner.error}
+				headingLevel={2}
+				showBack={false}
+				onRetry={() => void owner.refetch()}
+			/>
 		) : series.error !== null ? (
 			<DomainErrorPanel
 				error={series.error}
@@ -344,18 +368,21 @@ export const MeterUsagePanel = ({
 					aria-label={`${label} per day, ${range}`}
 					className="meter-usage__plot"
 				>
-					<UsageChart days={days} label={label} />
+					<UsageChart days={days} label={label} timeZone={timeZone} />
 				</div>
 			</Suspense>
 		);
 
 	return (
-		<Card className="domain-card meter-usage" aria-busy={series.isFetching}>
+		<Card
+			className="domain-card meter-usage"
+			aria-busy={series.isFetching || owner.isFetching}
+		>
 			<div className="meter-usage__head">
 				<div className="meter-usage__heading">
 					<h2 className="domain-card__title">Usage</h2>
 					<p className="meter-usage__caption">
-						{label} per day, {range} (UTC)
+						{label} per day, {range} ({timeZone})
 					</p>
 				</div>
 				<div className="meter-usage__filters">

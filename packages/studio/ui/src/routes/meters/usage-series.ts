@@ -6,35 +6,110 @@ import type {
 export const USAGE_WINDOW_DAYS = 30;
 
 const DAY_MS = 86_400_000;
+const HOUR_MS = 3_600_000;
 
-const dayOf = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
+const calendarDay = (ms: number): string =>
+	new Date(ms).toISOString().slice(0, 10);
+
+const calendarMs = (day: string): number => Date.parse(`${day}T00:00:00.000Z`);
+
+const WALL_CLOCKS = new Map<string, Intl.DateTimeFormat>();
+
+const wallClock = (ms: number, timeZone: string): number => {
+	let format = WALL_CLOCKS.get(timeZone);
+	if (format === undefined) {
+		format = new Intl.DateTimeFormat("en-US", {
+			timeZone,
+			year: "numeric",
+			month: "2-digit",
+			day: "2-digit",
+			hour: "2-digit",
+			minute: "2-digit",
+			second: "2-digit",
+			hourCycle: "h23",
+		});
+		WALL_CLOCKS.set(timeZone, format);
+	}
+	const parts = format.formatToParts(ms);
+	const part = (type: Intl.DateTimeFormatPartTypes): number =>
+		Number(parts.find((entry) => entry.type === type)?.value ?? 0);
+	return Date.UTC(
+		part("year"),
+		part("month") - 1,
+		part("day"),
+		part("hour"),
+		part("minute"),
+		part("second"),
+	);
+};
+
+export const dayIn = (ms: number, timeZone: string): string =>
+	calendarDay(wallClock(ms, timeZone));
+
+export const nextDay = (day: string): string =>
+	calendarDay(calendarMs(day) + DAY_MS);
+
+export const zonedDayStart = (day: string, timeZone: string): number => {
+	const midnight = calendarMs(day);
+	const guess = midnight - (wallClock(midnight, timeZone) - midnight);
+	const start = midnight - (wallClock(guess, timeZone) - guess);
+	return dayIn(start, timeZone) < day ? start + HOUR_MS : start;
+};
+
+export const zonedDayEnd = (day: string, timeZone: string): number =>
+	zonedDayStart(nextDay(day), timeZone) - 1;
+
+export type DayStyle = "short" | "year" | "long";
+
+const DAY_STYLES: Record<DayStyle, Intl.DateTimeFormatOptions> = {
+	short: { month: "short", day: "numeric" },
+	year: { month: "short", day: "numeric", year: "numeric" },
+	long: { weekday: "short", month: "short", day: "numeric", year: "numeric" },
+};
+
+const DAY_LABELS = new Map<string, Intl.DateTimeFormat>();
+
+export const dayLabel = (
+	day: string,
+	style: DayStyle,
+	timeZone: string,
+): string => {
+	const key = `${style}:${timeZone}`;
+	let format = DAY_LABELS.get(key);
+	if (format === undefined) {
+		format = new Intl.DateTimeFormat(undefined, {
+			...DAY_STYLES[style],
+			timeZone,
+		});
+		DAY_LABELS.set(key, format);
+	}
+	return format.format(zonedDayStart(day, timeZone));
+};
 
 export type Period = { from: string; to: string };
 
 export const usageWindow = (
 	newestEvent: string | null,
 	now: Date,
+	timeZone: string,
 	days: number = USAGE_WINDOW_DAYS,
 ): Period => {
 	const anchor = newestEvent === null ? now.getTime() : Date.parse(newestEvent);
-	const end = Date.parse(`${dayOf(anchor)}T00:00:00.000Z`);
-	return { from: dayOf(end - (days - 1) * DAY_MS), to: dayOf(end) };
+	const end = calendarMs(dayIn(anchor, timeZone));
+	return { from: calendarDay(end - (days - 1) * DAY_MS), to: calendarDay(end) };
 };
 
 export const PERIOD_DAYS_MAX = 366;
 export const PERIOD_TOO_LONG = "Choose a period of 366 days or fewer";
 
 export const periodDays = (from: string, to: string): number =>
-	Math.round(
-		(Date.parse(`${to}T00:00:00.000Z`) - Date.parse(`${from}T00:00:00.000Z`)) /
-			DAY_MS,
-	) + 1;
+	Math.round((calendarMs(to) - calendarMs(from)) / DAY_MS) + 1;
 
 export const daysBetween = (from: string, to: string): string[] => {
 	const days: string[] = [];
-	const end = Date.parse(`${to}T00:00:00.000Z`);
-	for (let at = Date.parse(`${from}T00:00:00.000Z`); at <= end; at += DAY_MS) {
-		days.push(dayOf(at));
+	const end = calendarMs(to);
+	for (let at = calendarMs(from); at <= end; at += DAY_MS) {
+		days.push(calendarDay(at));
 	}
 	return days;
 };
@@ -126,10 +201,11 @@ export const dailyUsage = (
 	meter: Meter,
 	from: string,
 	to: string,
+	timeZone: string,
 ): UsageDay[] => {
 	const byDay = new Map<string, UsageEventSummary[]>();
 	for (const event of events) {
-		const day = dayOf(Date.parse(event.timestamp));
+		const day = dayIn(Date.parse(event.timestamp), timeZone);
 		const own = byDay.get(day);
 		if (own === undefined) byDay.set(day, [event]);
 		else own.push(event);
