@@ -832,6 +832,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 							if (!refund.provider_reference) {
 								if (
 									await flagUnconfirmedReversal(
+										adapter,
 										internalAdapter,
 										refund,
 										realClock.now().getTime(),
