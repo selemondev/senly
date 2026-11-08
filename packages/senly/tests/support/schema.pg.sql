@@ -531,6 +531,7 @@ create table "invoices" (
   "next_payment_attempt" timestamp(6) with time zone,
   "dunning_started_at" timestamp(6) with time zone,
   "dunning_reminded_attempt" integer,
+  "last_failure_code" varchar(100) collate pg_catalog.ucs_basic,
   "customer_name" varchar(255) collate pg_catalog.ucs_basic,
   "customer_email" varchar(255) collate pg_catalog.ucs_basic,
   "customer_phone" varchar(20) collate pg_catalog.ucs_basic,
