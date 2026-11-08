@@ -9,6 +9,7 @@
     "invoices",
     "metering",
     "benefits",
+    "customer-portal",
     "webhooks",
     "dunning",
     "mpesa-callbacks",
