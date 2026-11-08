@@ -47,7 +47,7 @@ import { nowUnix, runWithClock } from "@/core/context/clock";
 import {
 	claimIdempotencyRecord,
 	completeIdempotencyRecord,
-	getIdempotencyReplay,
+	findIdempotencyReplay,
 	hashIdempotencyRequest,
 	readIdempotencyKey,
 	settleIdempotencyFailure,
@@ -512,14 +512,14 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 				checkout: checkout ?? null,
 			});
 
-			const replay = await getIdempotencyReplay(ctx.context, {
+			const replay = await findIdempotencyReplay(ctx.context, {
 				scope: idempotencyScope,
 				key: idempotencyKey,
 				requestHash,
 			});
-			if (replay?.kind === "completed") {
+			if (replay) {
 				return ctx.json(replay.response as Record<string, unknown>, {
-					status: replay.record.response_status ?? 201,
+					status: replay.responseStatus ?? 201,
 				});
 			}
 
