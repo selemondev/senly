@@ -1231,7 +1231,9 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 			(job.data.type !== "payment_initiation" &&
 				job.data.type !== "refund_initiation" &&
 				job.data.type !== "refund_result" &&
-				job.data.type !== "callback")
+				job.data.type !== "callback" &&
+				job.data.type !== "c2b_confirmation_verification" &&
+				job.data.type !== "c2b_transaction_status_verification")
 		) {
 			return;
 		}
@@ -1243,13 +1245,20 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 			return;
 		}
 
-		if (job.data.type === "callback") {
+		if (
+			job.data.type === "callback" ||
+			job.data.type === "c2b_confirmation_verification" ||
+			job.data.type === "c2b_transaction_status_verification"
+		) {
 			await recordCallbackOutcome(
 				deps.context,
 				job.data.data.provider_callback_id,
 				{
 					outcome: ProviderCallbackOutcome.FAILED,
-					outcome_code: "internal_error",
+					outcome_code:
+						job.data.type === "callback"
+							? "internal_error"
+							: "verification_failed",
 				},
 			);
 			return;

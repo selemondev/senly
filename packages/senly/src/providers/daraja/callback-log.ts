@@ -7,9 +7,11 @@ import {
 	ProviderCallbackKind,
 	ProviderCallbackOutcome,
 } from "@senly/shared";
+import { APIError } from "better-call";
 import type { Queue } from "bullmq";
 import * as z from "zod";
 
+import { createPersistenceApiError } from "@/core/api/error-response";
 import { REDACTED_EVENT_KEYS } from "@/core/api/utils/event-schema";
 import { realClock } from "@/core/context/clock";
 import { stripPrefix } from "@/core/db/utils";
@@ -415,7 +417,18 @@ export const callbackKindForEnvelope = (
 	}
 };
 
-export const callbackErrorClose = (cause: unknown): CallbackLogClose => {
+export const callbackErrorClose = (thrown: unknown): CallbackLogClose => {
+	const cause =
+		thrown instanceof ApiError
+			? thrown
+			: (createPersistenceApiError(thrown) ?? thrown);
+	if (cause instanceof APIError) {
+		return {
+			outcome: ProviderCallbackOutcome.FAILED,
+			outcome_code: String(cause.body?.code ?? cause.status),
+			http_status: cause.statusCode,
+		};
+	}
 	if (!(cause instanceof ApiError)) {
 		return {
 			outcome: ProviderCallbackOutcome.FAILED,
