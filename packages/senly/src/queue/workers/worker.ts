@@ -4943,6 +4943,12 @@ const retrySubscriptionPayment = async (
 						[SubscriptionStatus.PAST_DUE],
 					);
 					if (unpaid) {
+						await emitJobStateChanged(
+							internalAdapter,
+							apiVersion,
+							job,
+							unpaid.customer_id,
+						);
 						const marked = await markInvoiceUncollectibleInTransaction(
 							internalAdapter,
 							data.invoice_id,
@@ -4956,12 +4962,6 @@ const retrySubscriptionPayment = async (
 							},
 						);
 						if (marked) uncollectible.push(marked);
-						await emitJobStateChanged(
-							internalAdapter,
-							apiVersion,
-							job,
-							unpaid.customer_id,
-						);
 					}
 					return unpaid;
 				},
@@ -5718,6 +5718,12 @@ const expireIncompleteSubscription = async (
 				[SubscriptionStatus.INCOMPLETE],
 			);
 			if (!after) return null;
+			await emitJobStateChanged(
+				internalAdapter,
+				apiVersion,
+				job,
+				after.customer_id,
+			);
 			voidedInvoices = await voidSubscriptionInvoicesInTransaction(
 				internalAdapter,
 				subscriptionId,
@@ -5729,12 +5735,6 @@ const expireIncompleteSubscription = async (
 						...getWorkerAuditMetadata(requestId),
 					},
 				},
-			);
-			await emitJobStateChanged(
-				internalAdapter,
-				apiVersion,
-				job,
-				after.customer_id,
 			);
 			return after;
 		},
