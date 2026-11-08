@@ -16,11 +16,11 @@ import { createCursorPager } from "@/core/db/adapters/internal/pagination";
 import { type AdapterOperations, getAdapterOperations } from "@/core/db/hooks";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
 import { isUniqueConstraintViolation } from "@/core/idempotency";
+import { invoicePaymentTax } from "@/core/invoices/invoice-vat";
 import {
 	balanceAppliedPosting,
 	balanceFundedPosting,
 	balanceReturnedPosting,
-	captureTaxPortion,
 	creditNoteCreditedPosting,
 	creditNoteVoidedPosting,
 	creditsDebitedPosting,
@@ -839,12 +839,19 @@ const applyToLockedInvoice = async (
 		};
 	}
 
-	const tax = captureTaxPortion({
-		gross: applied,
-		invoiceTotal: total,
-		invoiceTax: Number(invoice.tax) - Number(invoice.tax_credited),
-		paidBefore: amountPaid,
-	});
+	const tax = await invoicePaymentTax(
+		adapter,
+		{
+			id: invoice.id,
+			total: invoice.total,
+			tax: invoice.tax,
+			amount_paid: amountPaid,
+			amount_credited: invoice.amount_credited,
+			tax_credited: invoice.tax_credited,
+		},
+		applied,
+		null,
+	);
 	const recorded = await recordMovement(
 		internalAdapter,
 		adapter,
