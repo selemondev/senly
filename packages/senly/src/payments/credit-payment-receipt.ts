@@ -591,13 +591,19 @@ export const creditPaymentReceipt = async (
 					404,
 				);
 			}
-			if (target?.subscription_id) {
-				await internalAdapter.lockSubscription(target.subscription_id);
+			if (target && target.customer_id !== stripPrefix(input.customerId)) {
+				throw new ApiError(
+					`Invoice ${addPrefix("invoices", target.id)} belongs to customer ${addPrefix("customers", target.customer_id)}; set customer to ${addPrefix("customers", target.customer_id)}`,
+					"INVOICE_CUSTOMER_MISMATCH",
+					400,
+				);
 			}
-			const customer = await lockCustomer(adapter, input.customerId);
-			const invoice = target
+			const locked = target
 				? await lockInvoiceForBalance(internalAdapter, adapter, target.id)
 				: null;
+			const customer =
+				locked?.customer ?? (await lockCustomer(adapter, input.customerId));
+			const invoice = locked?.invoice ?? null;
 			if (customer.deleted) {
 				throw new ApiError(
 					`No customer found with id: '${input.customerId}'`,
@@ -606,13 +612,6 @@ export const creditPaymentReceipt = async (
 				);
 			}
 			const customerId = addPrefix("customers", customer.id);
-			if (invoice && invoice.customer_id !== customer.id) {
-				throw new ApiError(
-					`Invoice ${addPrefix("invoices", invoice.id)} belongs to customer ${addPrefix("customers", invoice.customer_id)}; set customer to ${addPrefix("customers", invoice.customer_id)}`,
-					"INVOICE_CUSTOMER_MISMATCH",
-					400,
-				);
-			}
 			const invoiceAcceptsBalance =
 				invoice !== null && SETTLEABLE_STATUSES.includes(invoice.status);
 			if (invoice && !invoiceAcceptsBalance && !input.bestEffort) {

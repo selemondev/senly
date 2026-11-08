@@ -997,6 +997,7 @@ export const cancelRefund = (rateLimiter: RateLimiters) =>
 						{
 							requireTransaction: true,
 							execute: async () => {
+								await lockCustomer(ctx.context.adapter, existing.customer_id);
 								await ctx.context.internalAdapter.lockPaymentIntent(
 									existing.payment_intent_id,
 								);
