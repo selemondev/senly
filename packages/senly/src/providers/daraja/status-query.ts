@@ -250,9 +250,10 @@ export const recordC2BValidationBinding = async (
 	instanceSecret: string,
 	callback: ParsedC2BCallback,
 ) => {
+	const binding = storedC2BBinding(callback, instanceSecret);
 	await redis.setIfAbsent?.(
 		c2bValidationBindingKey(callback.transaction_id),
-		storedC2BBinding(callback, instanceSecret),
+		{ ...binding, msisdn: binding.msisdn_masked },
 		ISSUED_QUERY_TTL_MS,
 	);
 };
