@@ -5,6 +5,7 @@ import type { ConnectionOptions } from "bullmq";
 import type { SenlyAnyPlugin } from "../plugins/types";
 import type { RetentionOptions } from "../retention";
 import type { ApiVersion } from "../utils/version";
+import type { WebhookAutoDisableOptions } from "../webhooks/endpoint-health";
 import type { DBAdapterInstance, KyselyDatabaseType } from "./db/adapter";
 import type { SenlyQueueOptions } from "./queues.interface";
 import type { RateLimitCategory, RateLimitConfig, RedisClient } from "./redis";
@@ -66,6 +67,12 @@ export type SenlyOptions = {
 	/** How long each queue keeps completed and failed job data in Redis. */
 	queues?: SenlyQueueOptions;
 
+	/** Webhook endpoint auto-disable; defaults to disabling after 120 hours and 10 failed attempts, `false` turns it off. */
+	webhooks?: { autoDisable?: WebhookAutoDisableOptions } | undefined;
+
+	/** Days kept before webhook payloads and event data are redacted (default 30) and webhook delivery rows are deleted (default 90). */
+	retention?: RetentionOptions | undefined;
+
 	email?: EmailAdapter;
 
 	/** Bucket that stores FILE_DOWNLOADS benefit files. */
@@ -84,12 +91,6 @@ export type SenlyOptions = {
 				allowSharedMeterSubscriptions?: boolean;
 		  }
 		| undefined;
-
-	/**
-	 * Days before webhook payloads and event data are removed, and before finished delivery rows are deleted.
-	 * @default { webhookPayloadDays: 30, webhookDeliveryDays: 90 }
-	 */
-	retention?: RetentionOptions | undefined;
 
 	/** Enables test clocks and the M-PESA simulator; not allowed when NODE_ENV is production. */
 	testClocks?: boolean | undefined;

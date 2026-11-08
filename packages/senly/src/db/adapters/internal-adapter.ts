@@ -168,6 +168,7 @@ import type {
 	TestClockOutcome,
 	TestClockRef,
 	TestClockResponse,
+	WebhookEndpointSigningState,
 } from "@/core/types/context";
 import type { DBAdapter, Where } from "@/core/types/db/adapter";
 import type {
@@ -2005,8 +2006,28 @@ const webhookEndpointResponse = (result: DbWebhookEndpoint) => ({
 	metadata: result.metadata as Metadata,
 	deleted: result.deleted,
 	deleted_at: toUnix(result.deleted_at),
+	disabled_reason:
+		result.disabled_reason as WebhookEndpointDisabledReason | null,
+	disabled_at: toUnix(result.disabled_at),
+	failing_since: toUnix(result.failing_since),
+	throttled_until: toUnix(result.throttled_until),
 	created_at: Math.floor(result.created_at.getTime() / 1000),
 	updated_at: toUnix(result.updated_at),
+});
+
+const webhookEndpointSigningState = (
+	result: DbWebhookEndpoint,
+): WebhookEndpointSigningState => ({
+	id: result.id,
+	url: result.url,
+	is_active: result.is_active,
+	deleted: result.deleted,
+	secret_sealed: result.secret_sealed ?? null,
+	previous_secret_sealed: result.previous_secret_sealed ?? null,
+	previous_secret_expires_at: result.previous_secret_expires_at ?? null,
+	failing_since: result.failing_since ?? null,
+	consecutive_failures: result.consecutive_failures ?? 0,
+	throttled_until: result.throttled_until ?? null,
 });
 
 const webhookDeliveryResponse = (result: DbWebhookDelivery) => ({
@@ -2150,6 +2171,20 @@ export const createInternalAdapter = (
 	} = getAdapterOperations(adapter);
 	const cursorPage = createCursorPager({ findMany, findOne });
 	const keysetPage = createKeysetPager({ findMany, findOne });
+
+	const failQueuedDeliveries = (endpointId: string, error: string) =>
+		updateMany(
+			"webhook_deliveries",
+			[
+				{ field: "endpoint_id", value: endpointId },
+				{
+					field: "status",
+					value: [WebHookStatus.PENDING, WebHookStatus.RETRYING],
+					operator: "in",
+				},
+			],
+			{ status: WebHookStatus.FAILED, error, next_retry_at: null },
+		);
 
 	const customerTestClockId = async (customerId: string) =>
 		(await findOne("customers", [{ field: "id", value: customerId }]))
@@ -12002,41 +12037,117 @@ export const createInternalAdapter = (
 			return webhookEndpointResponse(result);
 		},
 
-		updateWebhookEndpoint: async (endpointId, data) => {
+		updateWebhookEndpoint: async (endpointId, data) =>
+			runWithTransaction(adapter, async () => {
+				const endpointWhere: Where[] = [
+					{ field: "id", value: endpointId },
+					{ field: "deleted", value: false },
+				];
+				if (data.is_active === false) {
+					await update(
+						"webhook_endpoints",
+						[...endpointWhere, { field: "is_active", value: true }],
+						{
+							is_active: false,
+							disabled_reason: WebhookEndpointDisabledReason.MANUAL,
+							disabled_at: realClock.now(),
+						},
+					);
+				}
+				const result = await update("webhook_endpoints", endpointWhere, {
+					...data,
+					...(data.metadata !== undefined ? { metadata: data.metadata } : {}),
+					...(data.is_active === true
+						? {
+								disabled_reason: null,
+								disabled_at: null,
+								failing_since: null,
+								throttled_until: null,
+								consecutive_failures: 0,
+							}
+						: {}),
+					updated_at: realClock.now(),
+				});
+				if (!result) return null;
+				return webhookEndpointResponse(result);
+			}),
+
+		recordWebhookEndpointFailure: async (endpointId, now) => {
+			const consecutiveFailures = await increment(
+				"webhook_endpoints",
+				[{ field: "id", value: endpointId }],
+				"consecutive_failures",
+				1,
+			);
+			if (consecutiveFailures === null) return null;
+			await update(
+				"webhook_endpoints",
+				[
+					{ field: "id", value: endpointId },
+					{ field: "failing_since", value: null },
+				],
+				{ failing_since: now },
+			);
+			const row = await findOne("webhook_endpoints", [
+				{ field: "id", value: endpointId },
+			]);
+			if (!row?.failing_since) return null;
+			return {
+				consecutive_failures: consecutiveFailures,
+				failing_since: row.failing_since,
+			};
+		},
+
+		resetWebhookEndpointFailures: async (endpointId) => {
+			await update("webhook_endpoints", [{ field: "id", value: endpointId }], {
+				consecutive_failures: 0,
+				failing_since: null,
+			});
+		},
+
+		throttleWebhookEndpoint: async (endpointId, until) => {
+			await update(
+				"webhook_endpoints",
+				[
+					{ field: "id", value: endpointId },
+					{ field: "throttled_until", value: null },
+				],
+				{ throttled_until: until },
+			);
+			await update(
+				"webhook_endpoints",
+				[
+					{ field: "id", value: endpointId },
+					{ field: "throttled_until", value: until, operator: "lt" },
+				],
+				{ throttled_until: until },
+			);
+		},
+
+		disableWebhookEndpointIfActive: async (endpointId, reason, at) => {
 			const result = await update(
 				"webhook_endpoints",
 				[
 					{ field: "id", value: endpointId },
+					{ field: "is_active", value: true },
 					{ field: "deleted", value: false },
 				],
 				{
-					...data,
-					...(data.metadata !== undefined ? { metadata: data.metadata } : {}),
+					is_active: false,
+					disabled_reason: reason,
+					disabled_at: at,
 					updated_at: realClock.now(),
 				},
 			);
-			if (!result) return null;
-			return webhookEndpointResponse(result);
+			return result ? webhookEndpointResponse(result) : null;
 		},
 
 		deleteWebhookEndpoint: async (endpointId) => {
 			return runWithTransaction(adapter, async () => {
-				const pendingDeliveries = await findMany("webhook_deliveries", [
-					{ field: "endpoint_id", value: endpointId },
-					{ field: "status", value: WebHookStatus.PENDING },
-				]);
-
-				for (const delivery of pendingDeliveries) {
-					await update(
-						"webhook_deliveries",
-						[{ field: "id", value: delivery.id }],
-						{
-							status: WebHookStatus.FAILED,
-							error: "Webhook endpoint deleted before delivery",
-							next_retry_at: null,
-						},
-					);
-				}
+				await failQueuedDeliveries(
+					endpointId,
+					"Webhook endpoint deleted before delivery",
+				);
 
 				const updatedEndpoint = await update(
 					"webhook_endpoints",
@@ -12061,6 +12172,9 @@ export const createInternalAdapter = (
 				};
 			});
 		},
+
+		failQueuedWebhookDeliveries: async (endpointId, error) =>
+			failQueuedDeliveries(endpointId, error),
 
 		listWebhookEndpoints: async (
 			limit: number | undefined,
@@ -12125,6 +12239,20 @@ export const createInternalAdapter = (
 			]);
 			if (!result) return null;
 			return webhookDeliveryResponse(result);
+		},
+
+		findWebhookDeliveryForSend: async (deliveryId) => {
+			const delivery = await findOne("webhook_deliveries", [
+				{ field: "id", value: deliveryId },
+			]);
+			if (!delivery) return null;
+			const endpoint = await findOne("webhook_endpoints", [
+				{ field: "id", value: delivery.endpoint_id },
+			]);
+			return {
+				delivery: webhookDeliveryResponse(delivery),
+				endpoint: endpoint ? webhookEndpointSigningState(endpoint) : null,
+			};
 		},
 
 		listWebhookDeliveries: async (
@@ -12224,6 +12352,7 @@ export const createInternalAdapter = (
 				headers?: Record<string, string>;
 				next_retry_at?: number | null;
 				delivered_at?: number | null;
+				url?: string;
 			},
 		) => {
 			const result = await update(
@@ -12231,6 +12360,7 @@ export const createInternalAdapter = (
 				[{ field: "id", value: deliveryId }],
 				{
 					status: data.status,
+					url: data.url,
 					status_code: data.status_code,
 					response_body: data.response_body,
 					response_time_ms: data.response_time_ms,
@@ -12266,6 +12396,7 @@ export const createInternalAdapter = (
 				headers?: Record<string, string>;
 				next_retry_at?: number | null;
 				delivered_at?: number | null;
+				url?: string;
 			},
 			expectedAttempts?: number,
 		) => {
@@ -12280,6 +12411,7 @@ export const createInternalAdapter = (
 				],
 				{
 					status: data.status,
+					url: data.url,
 					status_code: data.status_code,
 					response_body: data.response_body,
 					response_time_ms: data.response_time_ms,

@@ -1,4 +1,4 @@
-import { createWorkerLog } from "@senly/logger";
+import { createLogContext, createWorkerLog } from "@senly/logger";
 
 const MAX_REASON_LENGTH = 200;
 
@@ -57,4 +57,62 @@ export const logWebhookDeliveryFailure = (failure: WebhookDeliveryFailure) => {
 	} else {
 		log.warn(`${summary} on ${attempts}: ${reason}. Senly retries it.`);
 	}
+};
+
+export interface WebhookSecretUnreadable {
+	endpointId: string;
+	deliveryId: string;
+	attempt: number;
+	error: unknown;
+}
+
+export const logWebhookSecretUnreadable = (
+	failure: WebhookSecretUnreadable,
+) => {
+	const { error } = failure;
+	if (typeof error === "object" && error !== null) loggedFailures.add(error);
+	createWorkerLog({
+		queue: {
+			queueName: "webhook",
+			attempt: failure.attempt,
+			workerName: "webhook-worker",
+		},
+		action: "webhook.secret_unreadable",
+		outcome: "failed",
+		details: {
+			endpointId: failure.endpointId,
+			deliveryId: failure.deliveryId,
+			attempt: failure.attempt,
+		},
+	}).error(
+		`Webhook delivery ${failure.deliveryId} to ${failure.endpointId} not sent: the endpoint signing secret does not open with the current instance secret. Senly retries it.`,
+	);
+};
+
+export interface WebhookEndpointDisabled {
+	endpointId: string;
+	reason: string;
+	description: string;
+	failingSince: Date | null;
+	lastStatusCode: number | null;
+	requestId: string;
+}
+
+export const logWebhookEndpointDisabled = (
+	disabled: WebhookEndpointDisabled,
+) => {
+	createLogContext({
+		domain: "webhook",
+		action: "webhook.endpoint_disabled",
+		outcome: "failed",
+		request: { requestId: disabled.requestId },
+		details: {
+			endpointId: disabled.endpointId,
+			reason: disabled.reason,
+			failingSince: disabled.failingSince?.toISOString() ?? null,
+			lastStatusCode: disabled.lastStatusCode,
+		},
+	}).error(
+		`Webhook endpoint ${disabled.endpointId} disabled: ${disabled.description}. Senly stops delivering to it.`,
+	);
 };
