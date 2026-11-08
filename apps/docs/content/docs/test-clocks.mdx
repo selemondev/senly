@@ -180,6 +180,8 @@ The worker finds the earliest billing event due on the clock, sets the clock to 
 
 If an event fails, the clock turns `FAILED` and keeps the cause in `failure`. Events before it stay done. Advancing a `FAILED` clock again resumes from its current time, and no event is billed twice.
 
+A clock can stay `ADVANCING` after its advance job is lost, for example when the worker process is killed or Redis is flushed. When such a clock has not changed for 60 seconds and no advance job is queued for it, the next advance or delete turns it `FAILED` with the cause `TEST_CLOCK_ADVANCE_LOST` and then goes ahead.
+
 ## Test Phone Numbers
 
 The phone number a payment is sent to decides how it ends: the `phone_number` sent to the pay route or set on the payment intent, or, for renewals and other automatic charges, the `phone_number` of the payment method. The customer's own `phone_number` does not decide the outcome, and each customer needs its own phone number and email.
