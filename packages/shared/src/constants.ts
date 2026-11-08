@@ -80,6 +80,9 @@ export enum UsageAggregation {
 	MAX = "MAX",
 	LAST_DURING_PERIOD = "LAST_DURING_PERIOD",
 	LAST_EVER = "LAST_EVER",
+	UNIQUE_COUNT = "UNIQUE_COUNT",
+	MIN = "MIN",
+	AVG = "AVG",
 }
 
 export enum TransformQuantityRound {

@@ -358,6 +358,7 @@ export const createPrice = (rateLimiter: RateLimiters) =>
 								"application/json": {
 									schema: errorSchema("invalid_request_error", [
 										"PRODUCT_NOT_ACTIVE",
+										"USAGE_AGGREGATION_NEEDS_METER",
 									]),
 								},
 							},
