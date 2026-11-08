@@ -6,10 +6,13 @@ import {
 	priceInvoiceLines,
 } from "@/core/db/adapters/internal-adapter";
 import { getAdapterOperations } from "@/core/db/hooks";
-import { stripPrefix } from "@/core/db/utils";
+import { addPrefix, stripPrefix } from "@/core/db/utils";
 import { resolveDiscountApplicability } from "@/core/discounts/applicability";
 import { assertDiscountAttachable } from "@/core/discounts/attachable";
-import { productTaxAmount } from "@/core/ledger/tax-allocation";
+import {
+	calculateLineTax,
+	type LineTaxCalculator,
+} from "@/core/ledger/tax-allocation";
 import type { DiscountResponse } from "@/core/schemas";
 import type {
 	CheckoutSessionLineAmount,
@@ -34,7 +37,11 @@ export const priceCheckoutLines = (
 	lines: readonly CheckoutSessionLineAmount[],
 	discount: DiscountResponse | null,
 	eligible: readonly boolean[] = lines.map(() => true),
-	options: { invoicePricing?: boolean } = {},
+	options: {
+		invoicePricing?: boolean;
+		lineTax?: LineTaxCalculator;
+		customerId?: string;
+	} = {},
 ): CheckoutTotals => {
 	const base = lines.reduce(
 		(sum, line, index) =>
@@ -85,7 +92,17 @@ export const priceCheckoutLines = (
 			tax_amount:
 				discountAmount === 0
 					? line.tax_amount
-					: productTaxAmount(line.amount - discountAmount, line.tax_rate),
+					: calculateLineTax(
+							{
+								amount: line.amount - discountAmount,
+								taxRate: line.tax_rate,
+								productId: addPrefix("products", stripPrefix(line.product_id)),
+								priceId: line.price_id,
+								customerId: options.customerId,
+								currency: line.currency,
+							},
+							options.lineTax,
+						).taxAmount,
 		};
 	});
 	const subtotal = priced.reduce((sum, line) => sum + line.amount, 0);
@@ -118,6 +135,7 @@ export const resolveCheckoutDiscount = async (
 		customer_id: string;
 		lines: readonly CheckoutSessionLineAmount[];
 		invoicePricing?: boolean;
+		lineTax?: LineTaxCalculator;
 	},
 ): Promise<CheckoutTotals> => {
 	const { discount } = input;
@@ -154,7 +172,11 @@ export const resolveCheckoutDiscount = async (
 		input.lines,
 		discount,
 		applicability.eligible,
-		{ invoicePricing: input.invoicePricing },
+		{
+			invoicePricing: input.invoicePricing,
+			lineTax: input.lineTax,
+			customerId: input.customer_id,
+		},
 	);
 	const eligibleBase = input.lines.reduce(
 		(sum, line, index) =>
