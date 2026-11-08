@@ -491,14 +491,7 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 							stripPrefix(payment_intent_id);
 					const sameAmount =
 						samePaymentIntent &&
-						(amount !== undefined
-							? existing.amount === amount
-							: existing.amount ===
-								(
-									await ctx.context.internalAdapter.findPaymentIntentById(
-										payment_intent_id,
-									)
-								)?.amount);
+						(amount === undefined || existing.amount === amount);
 					const sameRequest =
 						sameAmount && existing.reason === (reason ?? RefundReason.OTHER);
 
