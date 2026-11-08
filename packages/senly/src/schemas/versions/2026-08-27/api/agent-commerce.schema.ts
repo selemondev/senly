@@ -109,7 +109,7 @@ export const agentIdentityResponseSchema = z.object({
 
 export const agentIdentityListRequestSchema = z.object({
 	status: AgentIdentityStatusSchema.optional(),
-	limit: PositiveIntegerSchema.max(100).default(10),
+	limit: z.coerce.number().int().positive().max(100).default(10),
 	starting_after: AgentIdentityIdSchema.optional(),
 	ending_before: AgentIdentityIdSchema.optional(),
 });
@@ -164,7 +164,7 @@ export const agentAuthorizationPolicyResponseSchema = z.object({
 export const agentAuthorizationPolicyListRequestSchema = z.object({
 	agent_identity_id: AgentIdentityIdSchema.optional(),
 	active: z.boolean().optional(),
-	limit: PositiveIntegerSchema.max(100).default(10),
+	limit: z.coerce.number().int().positive().max(100).default(10),
 	starting_after: AgentAuthorizationPolicyIdSchema.optional(),
 	ending_before: AgentAuthorizationPolicyIdSchema.optional(),
 });
@@ -210,7 +210,7 @@ export const agentQuoteListRequestSchema = z.object({
 	agent_identity_id: AgentIdentityIdSchema.optional(),
 	customer_id: CustomerIdSchema.optional(),
 	status: AgentQuoteStatusSchema.optional(),
-	limit: PositiveIntegerSchema.max(100).default(10),
+	limit: z.coerce.number().int().positive().max(100).default(10),
 	starting_after: AgentQuoteIdSchema.optional(),
 	ending_before: AgentQuoteIdSchema.optional(),
 });
@@ -281,7 +281,7 @@ export const agentOrderListRequestSchema = z.object({
 	agent_identity_id: AgentIdentityIdSchema.optional(),
 	customer_id: CustomerIdSchema.optional(),
 	status: AgentOrderStatusSchema.optional(),
-	limit: PositiveIntegerSchema.max(100).default(10),
+	limit: z.coerce.number().int().positive().max(100).default(10),
 	starting_after: AgentOrderIdSchema.optional(),
 	ending_before: AgentOrderIdSchema.optional(),
 });

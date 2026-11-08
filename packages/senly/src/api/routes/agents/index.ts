@@ -1,6 +1,7 @@
 import { ApiError } from "@senly/errors";
 import type { Currency, Providers } from "@senly/shared";
 import {
+	AgentIdentityStatus,
 	AgentOrderStatus,
 	AgentQuoteStatus,
 	AuditAction,
@@ -466,7 +467,45 @@ export const listAgentIdentities = (rateLimiter: RateLimiters) =>
 				openapi: openapi({
 					summary: "List agent identities",
 					tags: ["Agents"],
-					description: "List agent identities.",
+					description: "List agent identities, newest first.",
+					parameters: [
+						{
+							name: "status",
+							in: "query",
+							required: false,
+							schema: {
+								type: "string",
+								enum: Object.values(AgentIdentityStatus),
+							},
+							description: "Filter by identity status",
+						},
+						{
+							name: "limit",
+							in: "query",
+							required: false,
+							schema: {
+								type: "integer",
+								minimum: 1,
+								maximum: 100,
+								default: 10,
+							},
+							description: "Number of identities to return (1-100)",
+						},
+						{
+							name: "starting_after",
+							in: "query",
+							required: false,
+							schema: publicIdOpenApi("agi"),
+							description: startingAfterDescription,
+						},
+						{
+							name: "ending_before",
+							in: "query",
+							required: false,
+							schema: publicIdOpenApi("agi"),
+							description: endingBeforeDescription,
+						},
+					],
 					responses: {
 						"200": {
 							description: "Agent identities listed",
@@ -729,7 +768,49 @@ export const listAgentAuthorizationPolicies = (rateLimiter: RateLimiters) =>
 				openapi: openapi({
 					summary: "List authorization policies",
 					tags: ["Agents"],
-					description: "List agent authorization policies.",
+					description: "List agent authorization policies, newest first.",
+					parameters: [
+						{
+							name: "agent_identity_id",
+							in: "query",
+							required: false,
+							schema: publicIdOpenApi("agi"),
+							description: "Filter by agent identity",
+						},
+						{
+							name: "active",
+							in: "query",
+							required: false,
+							schema: { type: "boolean" },
+							description: "Filter by active status",
+						},
+						{
+							name: "limit",
+							in: "query",
+							required: false,
+							schema: {
+								type: "integer",
+								minimum: 1,
+								maximum: 100,
+								default: 10,
+							},
+							description: "Number of policies to return (1-100)",
+						},
+						{
+							name: "starting_after",
+							in: "query",
+							required: false,
+							schema: publicIdOpenApi("agp"),
+							description: startingAfterDescription,
+						},
+						{
+							name: "ending_before",
+							in: "query",
+							required: false,
+							schema: publicIdOpenApi("agp"),
+							description: endingBeforeDescription,
+						},
+					],
 					responses: {
 						"200": {
 							description: "Agent authorization policies listed",
@@ -995,7 +1076,56 @@ export const listAgentQuotes = (rateLimiter: RateLimiters) =>
 				openapi: openapi({
 					summary: "List agent quotes",
 					tags: ["Agents"],
-					description: "List agent quotes.",
+					description: "List agent quotes, newest first.",
+					parameters: [
+						{
+							name: "agent_identity_id",
+							in: "query",
+							required: false,
+							schema: publicIdOpenApi("agi"),
+							description: "Filter by agent identity",
+						},
+						{
+							name: "customer_id",
+							in: "query",
+							required: false,
+							schema: publicIdOpenApi("cus"),
+							description: "Filter by customer",
+						},
+						{
+							name: "status",
+							in: "query",
+							required: false,
+							schema: { type: "string", enum: Object.values(AgentQuoteStatus) },
+							description: "Filter by quote status",
+						},
+						{
+							name: "limit",
+							in: "query",
+							required: false,
+							schema: {
+								type: "integer",
+								minimum: 1,
+								maximum: 100,
+								default: 10,
+							},
+							description: "Number of quotes to return (1-100)",
+						},
+						{
+							name: "starting_after",
+							in: "query",
+							required: false,
+							schema: publicIdOpenApi("agq"),
+							description: startingAfterDescription,
+						},
+						{
+							name: "ending_before",
+							in: "query",
+							required: false,
+							schema: publicIdOpenApi("agq"),
+							description: endingBeforeDescription,
+						},
+					],
 					responses: {
 						"200": {
 							description: "Agent quotes listed",
@@ -1410,7 +1540,56 @@ export const listAgentOrders = (rateLimiter: RateLimiters) =>
 				openapi: openapi({
 					summary: "List agent orders",
 					tags: ["Agents"],
-					description: "List agent orders.",
+					description: "List agent orders, newest first.",
+					parameters: [
+						{
+							name: "agent_identity_id",
+							in: "query",
+							required: false,
+							schema: publicIdOpenApi("agi"),
+							description: "Filter by agent identity",
+						},
+						{
+							name: "customer_id",
+							in: "query",
+							required: false,
+							schema: publicIdOpenApi("cus"),
+							description: "Filter by customer",
+						},
+						{
+							name: "status",
+							in: "query",
+							required: false,
+							schema: { type: "string", enum: Object.values(AgentOrderStatus) },
+							description: "Filter by order status",
+						},
+						{
+							name: "limit",
+							in: "query",
+							required: false,
+							schema: {
+								type: "integer",
+								minimum: 1,
+								maximum: 100,
+								default: 10,
+							},
+							description: "Number of orders to return (1-100)",
+						},
+						{
+							name: "starting_after",
+							in: "query",
+							required: false,
+							schema: publicIdOpenApi("ago"),
+							description: startingAfterDescription,
+						},
+						{
+							name: "ending_before",
+							in: "query",
+							required: false,
+							schema: publicIdOpenApi("ago"),
+							description: endingBeforeDescription,
+						},
+					],
 					responses: {
 						"200": {
 							description: "Agent orders listed",
