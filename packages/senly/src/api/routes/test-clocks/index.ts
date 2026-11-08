@@ -54,6 +54,7 @@ import {
 	testClockPaybillSchema,
 	testClockRetrieveSchema,
 } from "@/core/schemas";
+import { resolveBillingTimeZone } from "@/core/subscriptions/zoned-time";
 import { latestAllowedAdvance } from "@/core/test-clocks";
 import type { PaymentContext, TestClockResponse } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
@@ -413,6 +414,9 @@ export const advanceTestClock = (r: RateLimiters) =>
 			const allowed = latestAllowedAdvance({
 				frozenTime: new Date(clock.frozen_time * 1000),
 				shortestInterval: await findShortestInterval(ctx.context, clock.id),
+				zone: resolveBillingTimeZone({
+					defaultTimeZone: ctx.context.options.billingTimeZone,
+				}),
 			});
 			const latestAllowedTo = Math.floor(allowed.at.getTime() / 1000);
 			if (to > latestAllowedTo) {

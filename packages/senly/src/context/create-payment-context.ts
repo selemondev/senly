@@ -225,6 +225,7 @@ export const createPaymentContext = async <Options extends SenlyOptions>(
 		{
 			allowSharedMeterSubscriptions:
 				options.metering?.allowSharedMeterSubscriptions === true,
+			defaultBillingTimeZone: options.billingTimeZone,
 		},
 	);
 
