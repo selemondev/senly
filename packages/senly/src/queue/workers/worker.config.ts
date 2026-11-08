@@ -139,6 +139,10 @@ import {
 import { sendEmailOnce } from "./email-send-guard";
 import { reportLedgerConservation } from "./ledger-conservation-log";
 import {
+	enqueueDueSubscriptionReminders,
+	handleSubscriptionReminder,
+} from "./subscription-reminders";
+import {
 	isWebhookDeliveryFailureLogged,
 	logWebhookDeliveryFailure,
 	logWebhookPreviousSecretUnreadable,
@@ -758,6 +762,15 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 							adapter,
 							apiVersion,
 						);
+					case "reminder":
+						return handleSubscriptionReminder(
+							deps.context,
+							job,
+							internalAdapter,
+							queues,
+							adapter,
+							apiVersion,
+						);
 					case "renewal_check": {
 						const enqueueRenewal = (subscription: {
 							id: string;
@@ -824,6 +837,13 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 					case "incomplete_expiry_check":
 						return enqueueDueIncompleteExpiries(
 							internalAdapter,
+							queues,
+							SCHEDULED_CHECK_BATCH_LIMIT,
+						);
+					case "reminder_check":
+						return enqueueDueSubscriptionReminders(
+							deps.context,
+							adapter,
 							queues,
 							SCHEDULED_CHECK_BATCH_LIMIT,
 						);
@@ -1959,18 +1979,27 @@ const buildEmailContent = (
 				EmailJobData,
 				{ type: "invoice.upcoming" }
 			>["data"];
+			const renewsOn = formatDueDate(payload.renews_at, payload.time_zone);
+			const line = `The subscription renews on ${renewsOn}. An M-PESA prompt for ${formatKesMinorUnits(payload.amount_due)} arrives that day.`;
 			return {
-				subject: "Upcoming invoice",
-				html: `<p>Your next invoice is coming up on ${payload.due_date}.</p>`,
-				text: `Your next invoice is coming up on ${payload.due_date}.`,
+				subject: `Subscription renews on ${renewsOn}`,
+				html: `<p>${line}</p>`,
+				text: line,
 			};
 		}
-		case "subscription.trial_ending":
+		case "subscription.trial_ending": {
+			const payload = data as Extract<
+				EmailJobData,
+				{ type: "subscription.trial_ending" }
+			>["data"];
+			const endsOn = formatDueDate(payload.trial_end, payload.time_zone);
+			const line = `The trial ends on ${endsOn}. The first payment is due that day.`;
 			return {
-				subject: "Your trial is ending soon",
-				html: `<p>Your trial period is ending. You'll be charged on your next billing date.</p>`,
-				text: "Your trial period is ending. You'll be charged on your next billing date.",
+				subject: `Trial ends on ${endsOn}`,
+				html: `<p>${line}</p>`,
+				text: line,
 			};
+		}
 		case "subscription.canceled": {
 			const payload = data as Extract<
 				EmailJobData,

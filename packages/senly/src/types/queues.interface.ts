@@ -181,6 +181,12 @@ export interface SubscriptionIncompleteExpiryJobData {
 	subscription_id: string;
 }
 
+export interface SubscriptionReminderJobData {
+	subscription_id: string;
+	kind: "trial" | "renewal";
+	period_end: string;
+}
+
 export interface TestClockAdvanceJobData {
 	test_clock_id: string;
 }
@@ -199,11 +205,13 @@ export type SubscriptionJobData =
 	| { type: "pause"; data: SubscriptionPauseResumeJobData }
 	| { type: "resume"; data: SubscriptionPauseResumeJobData }
 	| { type: "incomplete_expiry"; data: SubscriptionIncompleteExpiryJobData }
+	| { type: "reminder"; data: SubscriptionReminderJobData }
 	| { type: "renewal_check" }
 	| { type: "trial_end_check" }
 	| { type: "resume_check" }
 	| { type: "dunning_check" }
 	| { type: "incomplete_expiry_check" }
+	| { type: "reminder_check" }
 	| { type: "benefit_fulfillment_sweep" }
 	| { type: "meter_credit_expiry_check" };
 
@@ -299,8 +307,10 @@ export type EmailJobData =
 			to: string;
 			customer_id: string;
 			data: {
-				invoice_id: string;
-				due_date: number;
+				subscription_id: string;
+				amount_due: number;
+				renews_at: number;
+				time_zone: string;
 			};
 	  }
 	| {
@@ -309,8 +319,8 @@ export type EmailJobData =
 			customer_id: string;
 			data: {
 				subscription_id: string;
-				invoice_id?: string;
-				trial_end?: string;
+				trial_end: number;
+				time_zone: string;
 			};
 	  }
 	| {

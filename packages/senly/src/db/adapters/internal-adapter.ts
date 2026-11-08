@@ -38,6 +38,7 @@ import {
 	RefundStatus,
 	SubscriptionScheduleStatus,
 	SubscriptionStatus,
+	TrialMissingPaymentMethod,
 	WebHookStatus,
 	WebHookTrigger,
 	WebhookEndpointDisabledReason,
@@ -183,6 +184,11 @@ import {
 	SUBSCRIPTION_PRORATION_RESUME_PURPOSE,
 	SUBSCRIPTION_PRORATION_UPDATE_PURPOSE,
 } from "@/core/subscriptions/proration";
+import {
+	DEFAULT_REMINDER_LEAD_DAYS,
+	findClockReminders,
+	type ReminderLeadDays,
+} from "@/core/subscriptions/reminders";
 import {
 	DEFAULT_DUNNING_CONFIG,
 	dunningReminderLeadMs,
@@ -470,6 +476,9 @@ type EventDataMap = {
 	};
 	[EventsEnum.SUBSCRIPTION_PAUSED]: { subscription: SubscriptionResponse };
 	[EventsEnum.SUBSCRIPTION_RESUMED]: { subscription: SubscriptionResponse };
+	[EventsEnum.SUBSCRIPTION_TRIAL_WILL_END]: {
+		subscription: SubscriptionResponse;
+	};
 	[EventsEnum.SUBSCRIPTION_CANCELED]: {
 		subscription: SubscriptionResponse;
 	};
@@ -555,6 +564,12 @@ type EventDataMap = {
 	[EventsEnum.INVOICE_VOIDED]: { invoice: InvoiceResponse };
 	[EventsEnum.INVOICE_MARKED_UNCOLLECTIBLE]: { invoice: InvoiceResponse };
 	[EventsEnum.INVOICE_SENT]: { invoice: InvoiceResponse };
+	[EventsEnum.INVOICE_UPCOMING]: {
+		subscription: SubscriptionResponse;
+		amount_due: number;
+		currency: string;
+		renews_at: number;
+	};
 
 	[EventsEnum.INVOICE_ITEM_CREATED]: { invoice_item: InvoiceItemsResponse };
 	[EventsEnum.INVOICE_ITEM_UPDATED]: {
@@ -1067,6 +1082,11 @@ const subscriptionResponse = (
 		billing_time_zone: result.billing_time_zone,
 		trial_start: toUnix(result.trial_start),
 		trial_end: toUnix(result.trial_end),
+		trial_settings: {
+			end_behavior: {
+				missing_payment_method: result.trial_missing_payment_method,
+			},
+		},
 		cancel_at_period_end: result.cancel_at_period_end,
 		canceled_at: toUnix(result.canceled_at),
 		cancel_at: toUnix(result.cancel_at),
@@ -2281,6 +2301,7 @@ const NON_TERMINAL_PAYMENT_INTENT_STATUSES = [
 const TEST_CLOCK_EVENT_ORDER: readonly TestClockDueEvent["type"][] = [
 	"meter_credit_expiry",
 	"renewal",
+	"reminder",
 	"trial_end",
 	"resume",
 	"incomplete_expiry",
@@ -7440,15 +7461,6 @@ export const createInternalAdapter = (
 					);
 				}
 
-				if (
-					subscription.collection_method === "CHARGE_AUTOMATICALLY" &&
-					!effectivePaymentMethodId
-				) {
-					throw new Error(
-						"payment_method_id is required when collection_method is CHARGE_AUTOMATICALLY",
-					);
-				}
-
 				const firstPrice = priceMap.get(subscription.items[0]!.price_id)!;
 				const trialDays =
 					subscription.trial_period_days ??
@@ -7460,7 +7472,28 @@ export const createInternalAdapter = (
 					defaultTimeZone: defaultBillingTimeZone,
 				});
 
-				const trialEnd = trialDays ? addZonedDays(now, trialDays, zone) : null;
+				const trialEnd =
+					subscription.trial_end !== undefined
+						? new Date(subscription.trial_end * 1000)
+						: trialDays
+							? addZonedDays(now, trialDays, zone)
+							: null;
+				if (trialEnd && trialEnd.getTime() <= now.getTime()) {
+					throw new CodedError(
+						`trial_end ${subscription.trial_end} is not in the future`,
+						"TRIAL_END_IN_PAST",
+					);
+				}
+
+				if (
+					subscription.collection_method === "CHARGE_AUTOMATICALLY" &&
+					!effectivePaymentMethodId &&
+					!trialEnd
+				) {
+					throw new Error(
+						"payment_method_id is required when collection_method is CHARGE_AUTOMATICALLY",
+					);
+				}
 
 				const periodStart = now;
 				const periodEnd =
@@ -7498,6 +7531,10 @@ export const createInternalAdapter = (
 					cancel_at: subscription.cancel_at_period_end ? periodEnd : null,
 					collection_method: subscription.collection_method as CollectionMethod,
 					days_until_due: subscription.days_until_due ?? null,
+					trial_missing_payment_method:
+						(subscription.trial_settings?.end_behavior
+							.missing_payment_method as TrialMissingPaymentMethod) ??
+						TrialMissingPaymentMethod.CREATE_INVOICE,
 					metadata: subscription.metadata ?? {},
 					...subscriptionTimestamps,
 				});
@@ -7710,6 +7747,29 @@ export const createInternalAdapter = (
 						"days_until_due required when collection_method is SEND_INVOICE",
 					);
 				}
+				const trialEnd =
+					data.trial_end === undefined
+						? undefined
+						: data.trial_end === "now"
+							? now()
+							: new Date(data.trial_end * 1000);
+				if (trialEnd !== undefined) {
+					if (current.status !== SubscriptionStatus.TRIALING) {
+						throw new CodedError(
+							`Subscription ${addPrefix("subscriptions", subscriptionId)} is ${current.status}; trial_end changes only while it is TRIALING`,
+							"SUBSCRIPTION_NOT_TRIALING",
+						);
+					}
+					if (
+						data.trial_end !== "now" &&
+						trialEnd.getTime() <= now().getTime()
+					) {
+						throw new CodedError(
+							`trial_end ${data.trial_end} is not in the future; send "now" to end the trial at once`,
+							"TRIAL_END_IN_PAST",
+						);
+					}
+				}
 
 				const existingItems = await findMany(
 					"subscription_items",
@@ -7741,7 +7801,8 @@ export const createInternalAdapter = (
 						data.collection_method !== undefined ||
 						data.items !== undefined) &&
 					effectiveCollectionMethod === CollectionMethod.CHARGE_AUTOMATICALLY &&
-					!effectivePaymentMethodId
+					!effectivePaymentMethodId &&
+					current.status !== SubscriptionStatus.TRIALING
 				) {
 					throw new Error(
 						"payment_method_id is required when collection_method is CHARGE_AUTOMATICALLY",
@@ -7950,6 +8011,20 @@ export const createInternalAdapter = (
 							days_until_due: data.days_until_due,
 						}),
 						...(data.metadata !== undefined && { metadata: data.metadata }),
+						...(trialEnd !== undefined && {
+							trial_end: trialEnd,
+							current_period_end: trialEnd,
+							billing_cycle_anchor: trialEnd,
+							trial_reminder_sent_for: null,
+							...((data.cancel_at_period_end ??
+								current.cancel_at_period_end) && {
+								cancel_at: trialEnd,
+							}),
+						}),
+						...(data.trial_settings !== undefined && {
+							trial_missing_payment_method: data.trial_settings.end_behavior
+								.missing_payment_method as TrialMissingPaymentMethod,
+						}),
 						...(data.items !== undefined && { updated_at: realClock.now() }),
 					},
 				);
@@ -8977,6 +9052,55 @@ export const createInternalAdapter = (
 				const subItems = itemsBySubscription.get(sub.id) ?? [];
 				return subscriptionResponse(sub, subItems, prices);
 			});
+		},
+
+		estimateSubscriptionRenewalAmount: async (subscriptionId) => {
+			const subscription = await findOne("subscriptions", [
+				{ field: "id", value: subscriptionId },
+			]);
+			if (!subscription) {
+				throw new Error(`Subscription ${subscriptionId} not found`);
+			}
+			const items = await findMany("subscription_items", [
+				{ field: "subscription_id", value: subscription.id },
+				{ field: "ended_at", value: null },
+			]);
+			const priceIds = [...new Set(items.map((item) => item.price_id))];
+			const prices = priceIds.length
+				? await findMany("prices", [
+						{ field: "id", value: priceIds, operator: "in" },
+					])
+				: [];
+			const priceById = new Map(prices.map((price) => [price.id, price]));
+			const taxRates = await productTaxRates(prices);
+			const linePrices: (DbPrice | undefined)[] = [];
+			const lines: InvoicePricingLine[] = [];
+			for (const item of items) {
+				const price = priceById.get(item.price_id);
+				if (!price || price.type === "METERED") continue;
+				linePrices.push(price);
+				lines.push({
+					amount: (await licensedLineAmount(price, item.quantity)).amount,
+					taxRate: taxRates.get(price.product_id) ?? 0,
+					discountable: true,
+				});
+			}
+			const discount = await resolveInvoiceDiscount(
+				subscription,
+				subscription.current_period_end,
+				lines,
+				linePrices,
+			);
+			const pricing = priceInvoiceLines(
+				discount?.lines ?? lines,
+				discount?.amount ?? 0,
+			);
+			return Math.max(
+				0,
+				pricing.total +
+					subscription.pending_proration_adjustment +
+					subscription.pending_proration_tax,
+			);
 		},
 
 		findSubscriptionsWithExpiringTrials: async (before, page) => {
@@ -15139,6 +15263,7 @@ export const createInternalAdapter = (
 			notAfter,
 			skip = [],
 			dunning = DEFAULT_DUNNING_CONFIG,
+			leads: ReminderLeadDays = DEFAULT_REMINDER_LEAD_DAYS,
 		) => {
 			const onClock: Where = { field: "test_clock_id", value: testClockId };
 			const isSkipped = (
@@ -15256,6 +15381,29 @@ export const createInternalAdapter = (
 					type: "incomplete_expiry",
 					at: incomplete.at,
 					subscription_id: addPrefix("subscriptions", incomplete.id),
+				});
+			}
+			const subscriptionReminder = earliestDue(
+				(
+					await findClockReminders(
+						{ findMany, findOne },
+						leads,
+						testClockId,
+						notAfter,
+						() => limitFor("reminder"),
+					)
+				)
+					.filter(({ id, at }) => !isSkipped("reminder", id, at))
+					.map((due) => ({ row: due, id: due.id, at: due.at })),
+				notAfter,
+			);
+			if (subscriptionReminder) {
+				candidates.push({
+					type: "reminder",
+					at: subscriptionReminder.at,
+					subscription_id: addPrefix("subscriptions", subscriptionReminder.id),
+					kind: subscriptionReminder.row.kind,
+					period_end: subscriptionReminder.row.period_end.toISOString(),
 				});
 			}
 

@@ -82,6 +82,21 @@ export const registerScheduledJobs = async (
 	);
 
 	await queues.subscription.upsertJobScheduler(
+		"subscription-reminder-check",
+		{
+			every: 15 * 60_000,
+		},
+		{
+			name: "check-subscription-reminders",
+			data: { type: "reminder_check" },
+			opts: {
+				removeOnComplete: true,
+				removeOnFail: { count: 100 },
+			},
+		},
+	);
+
+	await queues.subscription.upsertJobScheduler(
 		"meter-credit-expiry-sweep",
 		{
 			every: 60_000,
@@ -274,6 +289,7 @@ export const removeScheduledJobs = async (
 	await queues.subscription.removeJobScheduler(
 		"subscription-incomplete-expiry-check",
 	);
+	await queues.subscription.removeJobScheduler("subscription-reminder-check");
 	await queues.subscription.removeJobScheduler("meter-credit-expiry-sweep");
 	await queues.subscription.removeJobScheduler("dunning-retry-check");
 	await queues.subscription.removeJobScheduler("benefit-fulfillment-sweep");

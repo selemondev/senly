@@ -902,6 +902,14 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		"Change a subscription or report its usage only while it is ACTIVE, TRIALING or PAST_DUE.",
 		"/subscriptions/:id",
 	),
+	SUBSCRIPTION_NOT_TRIALING: settled(
+		"Send trial_end only while the subscription's status is TRIALING.",
+		"/subscriptions/:id",
+	),
+	TRIAL_END_IN_PAST: refusal(
+		'Send a trial_end Unix timestamp later than the current time, or "now" on update to end the trial.',
+		'Send the request again with a later trial_end, or "now" on update.',
+	),
 	SUBSCRIPTION_ALREADY_CANCELED: refusal(
 		"Create a new subscription with POST /subscriptions; a canceled subscription takes no changes.",
 		"Do not retry; this subscription is canceled.",
