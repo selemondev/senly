@@ -1318,6 +1318,13 @@ const USAGE_SPECS: UsageSpec[] = [
 	},
 ];
 
+const LICENSED_USAGE_ITEMS = [
+	{ subscription: 4, price: GRADUATED_PRICE },
+	{ subscription: 10, price: VOLUME_PRICE },
+	{ subscription: 14, price: GRADUATED_PRICE },
+	{ subscription: 16, price: VOLUME_PRICE },
+];
+
 const seedSubscriptions = async () => {
 	const columns = [
 		"id",
@@ -1429,6 +1436,24 @@ const seedSubscriptions = async () => {
 			]);
 			addOn += 1;
 		}
+	}
+	for (const usage of LICENSED_USAGE_ITEMS) {
+		const addedAt =
+			Math.max(
+				SUBSCRIPTIONS[usage.subscription].createdAt,
+				priceCreatedAt(usage.price),
+			) + DAY_MS;
+		itemRows.push([
+			mintId(SUBSCRIPTION_ITEM, addOn, addedAt),
+			uuidFor(SUBSCRIPTION, usage.subscription),
+			uuidFor(PRICE, usage.price),
+			1,
+			JSON.stringify({}),
+			null,
+			iso(addedAt),
+			iso(addedAt),
+		]);
+		addOn += 1;
 	}
 	await insertRows(
 		"subscription_items",

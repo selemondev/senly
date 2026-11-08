@@ -171,6 +171,8 @@ interface PriceRow {
 	meter_id: string | null;
 	unit_amount: number;
 	type: string;
+	model: string;
+	usage_aggregation: string | null;
 	billing_interval: string | null;
 	active: boolean;
 	archived_at: Date | null;
@@ -369,7 +371,8 @@ const loadCore = async (): Promise<Core> => {
 		"select id, name, type, created_at from products order by created_at, id",
 	);
 	const prices = await query<PriceRow>(
-		`select id, product_id, meter_id, unit_amount, type, billing_interval, active, archived_at, created_at, updated_at
+		`select id, product_id, meter_id, unit_amount, type, model, usage_aggregation, billing_interval, active, archived_at,
+			created_at, updated_at
 		from prices order by created_at, id`,
 	);
 	const intents = await query<PaymentIntentRow>(
@@ -2660,7 +2663,13 @@ const USAGE_RECORDS_PER_ITEM = 8;
 const seedUsageRecords = async (core: Core) => {
 	const rows: unknown[][] = [];
 	for (const item of core.items) {
-		if (item.meter_id === null) {
+		const price = core.priceById.get(item.price_id);
+		if (
+			price === undefined ||
+			price.type === "METERED" ||
+			(price.model !== "TIERED" && price.model !== "VOLUME") ||
+			price.usage_aggregation === null
+		) {
 			continue;
 		}
 		const from = Math.max(toMs(item.created_at), EPOCH - 28 * DAY_MS);
