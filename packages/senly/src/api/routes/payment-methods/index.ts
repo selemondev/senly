@@ -29,8 +29,10 @@ import { openapi, publicIdOpenApi } from "@/core/api/utils/openapi";
 import {
 	errorSchema,
 	internalErrorResponse,
+	originForbiddenResponse,
 	rateLimitResponse,
 	serviceUnavailableResponse,
+	unsupportedMediaTypeResponse,
 } from "@/core/api/utils/openapi-responses";
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { getDurationMs } from "@/core/api/utils/request-timing";
@@ -289,16 +291,19 @@ export const createPaymentMethod = (rateLimiter: RateLimiters) =>
 							},
 						},
 						"400": {
-							description: "Invalid request",
+							description: "Invalid request body",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"PAYMENT_METHOD_ALREADY_EXISTS",
-									]),
+									schema: errorSchema(
+										"invalid_request_error",
+										["VALIDATION_ERROR", "INVALID_JSON"],
+										{ includeParam: true },
+									),
 								},
 							},
 						},
+						"403": originForbiddenResponse,
 						"404": {
 							description: "Customer not found",
 							headers: { ...commonHeaders },
@@ -310,6 +315,19 @@ export const createPaymentMethod = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
+						"409": {
+							description: "Conflicts with the current state",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"PAYMENT_METHOD_ALREADY_EXISTS",
+										"PAYMENT_METHOD_DEFAULT_CONFLICT",
+									]),
+								},
+							},
+						},
+						"415": unsupportedMediaTypeResponse,
 						"429": rateLimitResponse,
 						"500": internalErrorResponse,
 						"503": serviceUnavailableResponse,
@@ -461,6 +479,20 @@ export const retrievePaymentMethod = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
+						"400": {
+							description: "Invalid path parameter",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema(
+										"invalid_request_error",
+										["VALIDATION_ERROR"],
+										{ includeParam: true },
+									),
+								},
+							},
+						},
+						"403": originForbiddenResponse,
 						"404": {
 							description: "Payment method not found",
 							headers: { ...commonHeaders },
@@ -569,6 +601,20 @@ export const updatePaymentMethod = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
+						"400": {
+							description: "Invalid path parameter or request body",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema(
+										"invalid_request_error",
+										["VALIDATION_ERROR", "INVALID_JSON"],
+										{ includeParam: true },
+									),
+								},
+							},
+						},
+						"403": originForbiddenResponse,
 						"404": {
 							description: "Payment method not found",
 							headers: { ...commonHeaders },
@@ -580,6 +626,7 @@ export const updatePaymentMethod = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
+						"415": unsupportedMediaTypeResponse,
 						"429": rateLimitResponse,
 						"500": internalErrorResponse,
 						"503": serviceUnavailableResponse,
@@ -756,29 +803,45 @@ export const attachPaymentMethod = (rateLimiter: RateLimiters) =>
 							},
 						},
 						"400": {
-							description: "Payment method already attached",
+							description: "Invalid path parameter or request body",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"PAYMENT_METHOD_ALREADY_ATTACHED",
-										"PAYMENT_METHOD_ALREADY_EXISTS",
-									]),
+									schema: errorSchema(
+										"invalid_request_error",
+										["VALIDATION_ERROR", "INVALID_JSON"],
+										{ includeParam: true },
+									),
 								},
 							},
 						},
+						"403": originForbiddenResponse,
 						"404": {
 							description: "Resource not found",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
 									schema: errorSchema("invalid_request_error", [
-										"PAYMENT_METHOD_NOT_FOUND",
 										"CUSTOMER_NOT_FOUND",
+										"PAYMENT_METHOD_NOT_FOUND",
 									]),
 								},
 							},
 						},
+						"409": {
+							description: "Conflicts with the current state",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"PAYMENT_METHOD_ALREADY_ATTACHED",
+										"PAYMENT_METHOD_ALREADY_EXISTS",
+										"PAYMENT_METHOD_DEFAULT_CONFLICT",
+									]),
+								},
+							},
+						},
+						"415": unsupportedMediaTypeResponse,
 						"429": rateLimitResponse,
 						"500": internalErrorResponse,
 						"503": serviceUnavailableResponse,
@@ -973,17 +1036,20 @@ export const detachPaymentMethod = (rateLimiter: RateLimiters) =>
 							},
 						},
 						"400": {
-							description: "Payment method cannot be detached",
+							description:
+								"Invalid path parameter, or the payment method is already detached",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"PAYMENT_METHOD_IN_USE",
-										"PAYMENT_METHOD_ALREADY_DETACHED",
-									]),
+									schema: errorSchema(
+										"invalid_request_error",
+										["VALIDATION_ERROR", "PAYMENT_METHOD_ALREADY_DETACHED"],
+										{ includeParam: true },
+									),
 								},
 							},
 						},
+						"403": originForbiddenResponse,
 						"404": {
 							description: "Payment method not found",
 							headers: { ...commonHeaders },
@@ -1003,6 +1069,7 @@ export const detachPaymentMethod = (rateLimiter: RateLimiters) =>
 								"application/json": {
 									schema: errorSchema("invalid_request_error", [
 										"PAYMENT_METHOD_CHANGED",
+										"PAYMENT_METHOD_IN_USE",
 									]),
 								},
 							},
@@ -1175,16 +1242,19 @@ export const deletePaymentMethod = (rateLimiter: RateLimiters) =>
 							},
 						},
 						"400": {
-							description: "Payment method cannot be deleted",
+							description: "Invalid path parameter",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"PAYMENT_METHOD_IN_USE",
-									]),
+									schema: errorSchema(
+										"invalid_request_error",
+										["VALIDATION_ERROR"],
+										{ includeParam: true },
+									),
 								},
 							},
 						},
+						"403": originForbiddenResponse,
 						"404": {
 							description: "Payment method not found",
 							headers: { ...commonHeaders },
@@ -1204,6 +1274,7 @@ export const deletePaymentMethod = (rateLimiter: RateLimiters) =>
 								"application/json": {
 									schema: errorSchema("invalid_request_error", [
 										"PAYMENT_METHOD_CHANGED",
+										"PAYMENT_METHOD_IN_USE",
 									]),
 								},
 							},
@@ -1400,16 +1471,19 @@ export const listPaymentMethods = (rateLimiter: RateLimiters) =>
 							},
 						},
 						"400": {
-							description: "Invalid query parameters",
+							description: "Invalid query parameter",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"VALIDATION_ERROR",
-									]),
+									schema: errorSchema(
+										"invalid_request_error",
+										["VALIDATION_ERROR", "INVALID_CURSOR"],
+										{ includeParam: true },
+									),
 								},
 							},
 						},
+						"403": originForbiddenResponse,
 						"429": rateLimitResponse,
 						"500": internalErrorResponse,
 						"503": serviceUnavailableResponse,
