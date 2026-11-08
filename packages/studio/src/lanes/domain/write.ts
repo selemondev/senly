@@ -2319,6 +2319,7 @@ const sdkMeterUsageSchema = z.object({
 	period_end: z.number(),
 	measured_usage: z.number(),
 	available_credits: z.number(),
+	credited_usage: z.number(),
 	billable_usage: z.number(),
 });
 
@@ -2400,7 +2401,7 @@ export const meterUsage = async (
 		periodStart: isoFromUnix(usage.period_start),
 		periodEnd: isoFromUnix(usage.period_end),
 		measured: usage.measured_usage,
-		credited: usage.available_credits,
+		credited: usage.credited_usage,
 		billable: usage.billable_usage,
 	};
 };
