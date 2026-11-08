@@ -55,7 +55,7 @@ export const BENEFIT_TYPE_FIELDS: Readonly<
 	Record<BenefitType, readonly BenefitField[]>
 > = {
 	CUSTOM: ["note"],
-	CREDITS: ["meterSlug", "units"],
+	CREDITS: ["meterSlug", "units", "expiresDays"],
 	LICENSE_KEYS: ["prefix", "limitActivations", "expiresDays"],
 	FEATURE_FLAG: ["flag"],
 	FILE_DOWNLOADS: [],
@@ -259,6 +259,12 @@ const NUMBERS: Partial<Record<TextField, string>> = {
 	expiresDays: "Enter a whole number of days, 1 or more, or leave it empty",
 };
 
+const NUMBER_UNITS: Partial<Record<TextField, string>> = {
+	units: "units",
+	limitActivations: "activations",
+	expiresDays: "days",
+};
+
 const FORMATS: Partial<Record<TextField, string>> = {
 	slug: "Use lowercase letters and digits joined by single hyphens, like priority-support",
 	prefix: "Use up to 20 uppercase letters and digits, like PRO",
@@ -288,6 +294,10 @@ const messageFor = (field: TextField, issue: Issue, text: string): string => {
 	const required = REQUIRED[field];
 	if (text === "" && required !== undefined) return required;
 	const number = NUMBERS[field];
+	const unit = NUMBER_UNITS[field];
+	if (issue.code === "too_big" && "maximum" in issue && unit !== undefined) {
+		return `Enter ${COUNT.format(Number(issue.maximum))} ${unit} or fewer`;
+	}
 	if (number !== undefined) return number;
 	if (issue.code === "too_big" && "maximum" in issue) {
 		return `Shorten the ${NOUNS[field]} to ${COUNT.format(Number(issue.maximum))} characters or fewer`;

@@ -93,6 +93,7 @@ const STATE_ANSWER = {
 			meter_slug: "api-calls",
 			units: 1000,
 			available: 640,
+			credits: [],
 		},
 		{
 			benefit_id: ben(4),
@@ -204,6 +205,7 @@ const STATE: CustomerState = {
 			meterSlug: "api-calls",
 			units: 1000,
 			available: 640,
+			credits: [],
 		},
 		{
 			benefitId: ben(4),

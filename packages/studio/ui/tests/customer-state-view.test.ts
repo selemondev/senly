@@ -53,6 +53,7 @@ describe("current benefits access", () => {
 			meterSlug: "api-calls",
 			units: 10000,
 			available: 1250,
+			credits: [],
 		};
 		expect(accessView(benefit)).toEqual({
 			kind: "credits",
