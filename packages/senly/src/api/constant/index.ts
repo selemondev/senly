@@ -3,9 +3,9 @@ export const commonHeaders = {
 		schema: { type: "string" },
 		description: "Unique request identifier",
 	},
-	"X-Api-Version": {
+	"X-Senly-Version": {
 		schema: { type: "string" },
-		description: "API version",
+		description: "API version that served the request, such as 2026-08-27",
 	},
 };
 
@@ -20,7 +20,7 @@ export const rateLimitHeaders = {
 	},
 	"X-RateLimit-Reset": {
 		schema: { type: "integer" },
-		description: "Unix timestamp when the window resets",
+		description: "Time the window resets, in Unix epoch seconds",
 	},
 };
 
