@@ -62,6 +62,7 @@ import {
 import { queueAfterTransactionHook, runWithTransaction } from "@/core/context";
 import { now, realClock, runWithClock } from "@/core/context/clock";
 import {
+	type CustomerBalanceEffectsInput,
 	type InvoiceFinalizationBalance,
 	runCustomerBalanceEffects,
 } from "@/core/customer-balance";
@@ -4969,7 +4970,8 @@ const endScheduledCancellation = async (options: {
 }) => {
 	const { context, job, internalAdapter, subscriptionId, subscription } =
 		options;
-
+	const requestId = `job:${job.id}`;
+	let balanceEffects: CustomerBalanceEffectsInput[] = [];
 	const subscriptionCanceled = await atomicStateChange(
 		options.adapter,
 		internalAdapter,
@@ -4987,13 +4989,18 @@ const endScheduledCancellation = async (options: {
 					{
 						cancel_at_period_end: false,
 						prorate: false,
-						keep_unplaced_credit: true,
 						end_at_period_end: true,
 						defer_final_invoice: true,
 					},
+					{ apiVersion: options.apiVersion, requestId },
 				);
 				if (!canceled) throw new LostSubscriptionUpdate();
-				const { proration_credit: _prorationCredit, ...sub } = canceled;
+				const {
+					proration_credit: _prorationCredit,
+					balance_effects,
+					...sub
+				} = canceled;
+				balanceEffects = balance_effects ? [balance_effects] : [];
 				return sub;
 			},
 			event: (sub) => ({
@@ -5002,7 +5009,7 @@ const endScheduledCancellation = async (options: {
 				object_type: "subscription",
 				object_id: subscriptionId,
 				api_version: options.apiVersion,
-				request_id: `job:${job.id}`,
+				request_id: requestId,
 				idempotency_key: generateEventIdempotencyKey(
 					EventsEnum.SUBSCRIPTION_CANCELED,
 					subscriptionId,
@@ -5029,6 +5036,10 @@ const endScheduledCancellation = async (options: {
 		objectId: subscriptionId,
 		before: subscription,
 	});
+
+	for (const effects of balanceEffects) {
+		await runCustomerBalanceEffects(context, effects);
+	}
 
 	if (canceledSubscription.status === "CANCELED") {
 		const finalInvoicePending =
@@ -5090,20 +5101,23 @@ const billDeferredFinalInvoice = async (
 				job,
 				subscription,
 			);
-			return internalAdapter.createFinalSubscriptionInvoice(subscription.id);
+			return internalAdapter.createFinalSubscriptionInvoice(subscription.id, {
+				apiVersion,
+				requestId: `job:${job.id}`,
+			});
 		},
-		event: (inv) =>
-			inv
+		event: (final) =>
+			final?.invoice
 				? {
 						type: EventsEnum.INVOICE_CREATED,
-						data: { invoice: inv },
+						data: { invoice: final.invoice },
 						object_type: "invoice",
-						object_id: inv.id,
+						object_id: final.invoice.id,
 						api_version: apiVersion,
 						request_id: `job:${job.id}`,
 						idempotency_key: generateEventIdempotencyKey(
 							EventsEnum.INVOICE_CREATED,
-							inv.id,
+							final.invoice.id,
 						),
 					}
 				: null,
@@ -5113,7 +5127,13 @@ const billDeferredFinalInvoice = async (
 		subscriptionId: subscription.id,
 		meterCredits: "only",
 	});
-	const invoice = invoiceCreated.result;
+	if (invoiceCreated.result?.balanceEffects) {
+		await runCustomerBalanceEffects(
+			context,
+			invoiceCreated.result.balanceEffects,
+		);
+	}
+	const invoice = invoiceCreated.result?.invoice;
 	if (!invoice) return;
 	await runWorkerResourceTransitionEffects({
 		context,
@@ -5993,6 +6013,7 @@ const cancelSubscriptionJob = async (
 
 	const requestId = `job:${job.id}`;
 	let voidedInvoices: VoidedInvoice[] = [];
+	let balanceEffects: CustomerBalanceEffectsInput[] = [];
 	const subscriptionCanceled = await atomicStateChange(
 		adapter,
 		internalAdapter,
@@ -6010,14 +6031,16 @@ const cancelSubscriptionJob = async (
 				);
 				const canceled = await internalAdapter.cancelSubscription(
 					data.subscription_id,
-					{
-						cancel_at_period_end: data.cancel_at_period_end,
-						prorate: false,
-						keep_unplaced_credit: true,
-					},
+					{ cancel_at_period_end: data.cancel_at_period_end, prorate: false },
+					{ apiVersion, requestId },
 				);
 				if (!canceled) throw new LostSubscriptionUpdate();
-				const { proration_credit: _prorationCredit, ...sub } = canceled;
+				const {
+					proration_credit: _prorationCredit,
+					balance_effects,
+					...sub
+				} = canceled;
+				balanceEffects = balance_effects ? [balance_effects] : [];
 				if (subscription.status === SubscriptionStatus.INCOMPLETE) {
 					voidedInvoices = await voidSubscriptionInvoicesInTransaction(
 						internalAdapter,
@@ -6095,6 +6118,10 @@ const cancelSubscriptionJob = async (
 
 	for (const voided of voidedInvoices) {
 		await runVoidedInvoiceEffects(context, voided);
+	}
+
+	for (const effects of balanceEffects) {
+		await runCustomerBalanceEffects(context, effects);
 	}
 
 	if (canceledSubscription.status === "CANCELED") {
