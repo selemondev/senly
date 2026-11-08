@@ -10,6 +10,7 @@ import type {
 } from "../../../../src/lanes/domain/contract";
 import { cursorSearchFields, pageSizeField } from "../../lib/cursor-pager";
 import { toActive } from "../webhooks/search";
+import { nextDay, zonedDayEnd, zonedDayStart } from "./usage-series";
 
 export const eventNameSearch = z
 	.string()
@@ -63,14 +64,11 @@ export const isCalendarDay = (text: string): boolean => {
 	return !Number.isNaN(at.getTime()) && at.toISOString().slice(0, 10) === text;
 };
 
-export const utcDayStart = (day: string): string => `${day}T00:00:00.000Z`;
-export const utcDayEnd = (day: string): string => `${day}T23:59:59.999Z`;
+export const dayStartIso = (day: string, timeZone: string): string =>
+	new Date(zonedDayStart(day, timeZone)).toISOString();
 
-const utcNextDay = (day: string): string => {
-	const at = new Date(utcDayStart(day));
-	at.setUTCDate(at.getUTCDate() + 1);
-	return at.toISOString();
-};
+export const dayEndIso = (day: string, timeZone: string): string =>
+	new Date(zonedDayEnd(day, timeZone)).toISOString();
 
 const DAY_REQUIRED = "Enter a date";
 export const PERIOD_ORDER = "Choose a To date on or after the From date";
@@ -84,6 +82,7 @@ export const usagePeriodQuery = (
 	customer: string | null,
 	from: string,
 	to: string,
+	timeZone: string,
 ): UsagePeriod => {
 	const errors: { from?: string; to?: string } = {};
 	if (!isCalendarDay(from)) errors.from = DAY_REQUIRED;
@@ -95,6 +94,10 @@ export const usagePeriodQuery = (
 	if (customer === null) return { state: "idle" };
 	return {
 		state: "ready",
-		query: { customer, start: utcDayStart(from), end: utcNextDay(to) },
+		query: {
+			customer,
+			start: dayStartIso(from, timeZone),
+			end: dayStartIso(nextDay(to), timeZone),
+		},
 	};
 };

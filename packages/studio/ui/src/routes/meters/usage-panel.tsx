@@ -23,29 +23,24 @@ import { useDomainClient } from "../customers/client";
 import { DomainErrorPanel } from "../customers/errors";
 import { DateFilter } from "../usage-events/list";
 import { initialUsageEventsSearch } from "../usage-events/search";
-import { usagePeriodQuery } from "./search";
+import { dayEndIso, dayStartIso, usagePeriodQuery } from "./search";
 import {
 	busiestDay,
 	dailyUsage,
 	dayLabel,
 	distinctCustomers,
 	figureLabel,
-	nextDay,
 	PERIOD_DAYS_MAX,
 	PERIOD_TOO_LONG,
 	periodDays,
 	usageFigure,
 	usageWindow,
-	zonedDayEnd,
-	zonedDayStart,
 } from "./usage-series";
 import type { Period } from "./usage-series";
 
 const UsageChart = lazy(() => import("./usage-chart"));
 
 const COUNT = new Intl.NumberFormat();
-
-const isoAt = (ms: number): string => new Date(ms).toISOString();
 
 export const SERIES_EVENTS_MAX = 20 * DOMAIN_LIST_LIMIT_MAX;
 
@@ -75,8 +70,8 @@ export const useUsageSeries = (
 							const pageQuery: UsageEventListQueryInput = {
 								limit: DOMAIN_LIST_LIMIT_MAX,
 								eventName: query.eventName,
-								from: isoAt(zonedDayStart(query.from, query.timeZone)),
-								to: isoAt(zonedDayEnd(query.to, query.timeZone)),
+								from: dayStartIso(query.from, query.timeZone),
+								to: dayEndIso(query.to, query.timeZone),
 							};
 							if (query.customer !== null) pageQuery.customer = query.customer;
 							if (startingAfter !== undefined) {
@@ -183,7 +178,7 @@ export const MeterUsagePanel = ({
 	const [edited, setEdited] = useState<Period | null>(null);
 	const [draft, setDraft] = useState<Period | null>(null);
 	const period = edited ?? fallback;
-	const verdict = usagePeriodQuery(customer, period.from, period.to);
+	const verdict = usagePeriodQuery(customer, period.from, period.to, timeZone);
 	const periodError =
 		verdict.state === "invalid"
 			? (verdict.to ?? verdict.from)
@@ -208,11 +203,7 @@ export const MeterUsagePanel = ({
 		client,
 		meter.id,
 		verdict.state === "ready" && periodError === undefined && ownerZone !== null
-			? {
-					...verdict.query,
-					start: isoAt(zonedDayStart(period.from, ownerZone)),
-					end: isoAt(zonedDayStart(nextDay(period.to), ownerZone)),
-				}
+			? verdict.query
 			: null,
 	);
 
