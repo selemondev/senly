@@ -925,6 +925,7 @@ export interface InternalAdapter<
 		writer?: CustomerBalanceWriter,
 	): Promise<InvoiceResponse | null>;
 	findThresholdBilledSubscriptionIds(customerId: string): Promise<string[]>;
+	findDraftThresholdInvoiceIds(subscriptionId: string): Promise<string[]>;
 	createThresholdInvoice(
 		subscriptionId: string,
 	): Promise<InvoiceResponse | null>;
