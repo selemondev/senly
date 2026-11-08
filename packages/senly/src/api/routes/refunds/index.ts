@@ -617,7 +617,7 @@ export const cancelRefund = (rateLimiter: RateLimiters) =>
 					summary: "Cancel a refund",
 					tags: ["Refunds"],
 					description:
-						"Cancel a refund. Only PENDING or FAILED refunds, and PROCESSING refunds flagged reversal_claimed_by_another_refund, can be canceled.",
+						"Cancel a refund. Only PENDING or FAILED refunds, and PROCESSING refunds whose reversal another refund claims (provider_metadata.conflicting_refund_id set), can be canceled.",
 					responses: {
 						"200": {
 							description: "Refund canceled",
