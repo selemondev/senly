@@ -1545,7 +1545,11 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 	): Promise<SubscriptionResponse>;
 	cancelSubscription(
 		subscription_id: string,
-		data?: SubscriptionCancelRequest & { keep_unplaced_credit?: boolean },
+		data?: SubscriptionCancelRequest & {
+			keep_unplaced_credit?: boolean;
+			/** Ends the subscription at its current period end and keeps the requested `canceled_at`. */
+			end_at_period_end?: boolean;
+		},
 	): Promise<SubscriptionCancelResponse | null>;
 	/** Null when the subscription is no longer ACTIVE. */
 	pauseSubscription(
