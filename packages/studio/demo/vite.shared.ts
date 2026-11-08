@@ -43,7 +43,7 @@ export const workerAliases: Alias[] = [
 		find: /^(node:)?events$/,
 		replacement: require.resolve("events/events.js"),
 	},
-	{ find: /^(node:)?buffer$/, replacement: require.resolve("buffer/index.js") },
+	{ find: /^(node:)?buffer$/, replacement: local("./src/stubs/buffer.ts") },
 ];
 
 const STUB_PREFIX = "\0demo-node:";
