@@ -1099,6 +1099,20 @@ export const settleC2BConfirmationBody = async (
 				event: change.event,
 				scope: EventsEnum.PAYMENT_RECEIPT_UNMATCHED,
 			});
+		} else if (receiptId && !result.invoice_id && !result.payment_intent_id) {
+			const stored =
+				await ctx.context.internalAdapter.findPaymentReceiptByProviderTransactionId(
+					PaymentProviders.DARAJA,
+					result.callback.transaction_id,
+				);
+			if (
+				stored &&
+				!stored.payment_intent_id &&
+				!stored.matched_invoice_id &&
+				!stored.raw_payload.verification
+			) {
+				await claimStkC2BReceipt(ctx, stored);
+			}
 		}
 		return "duplicate";
 	}
