@@ -168,10 +168,20 @@ export const subscriptionUpdateRequestSchema = z
 		}
 	});
 
-export const subscriptionCancelRequestSchema = z.object({
-	cancel_at_period_end: z.boolean().default(true),
-	prorate: z.boolean().default(true),
-});
+export const subscriptionCancelRequestSchema = z
+	.object({
+		cancel_at_period_end: z.boolean().default(true),
+		prorate: z.boolean().default(true),
+		refund: z.boolean().default(false),
+	})
+	.refine(
+		(data) => !data.refund || (!data.cancel_at_period_end && data.prorate),
+		{
+			message:
+				"refund: true needs cancel_at_period_end: false and prorate: true",
+			path: ["refund"],
+		},
+	);
 
 export const subscriptionPauseRequestSchema = z.object({
 	resumes_at: TimestampSchema.optional(),
@@ -249,9 +259,23 @@ export const subscriptionProrationCreditSchema = z.object({
 	currency: z.string(),
 });
 
+export const subscriptionProrationRefundSchema = z.object({
+	amount: z.number().int().positive(),
+	currency: z.string(),
+	refunds: z.array(
+		z.object({
+			id: publicIdSchema("ref"),
+			payment_intent_id: publicIdSchema("pi"),
+			amount: z.number().int().positive(),
+			status: z.string(),
+		}),
+	),
+});
+
 export const subscriptionCancelResponseSchema =
 	subscriptionResponseSchema.extend({
 		proration_credit: subscriptionProrationCreditSchema.nullable(),
+		proration_refund: subscriptionProrationRefundSchema.nullable(),
 	});
 
 export const subscriptionScheduledUpdateResponseSchema =
@@ -264,6 +288,9 @@ export type SubscriptionProrationCredit = z.infer<
 >;
 export type SubscriptionScheduledUpdateResponse = z.infer<
 	typeof subscriptionScheduledUpdateResponseSchema
+>;
+export type SubscriptionProrationRefund = z.infer<
+	typeof subscriptionProrationRefundSchema
 >;
 export type SubscriptionItemRequest = z.infer<
 	typeof subscriptionItemRequestSchema

@@ -79,14 +79,21 @@ import {
 	latestPromptAt,
 	withInitiationNotBefore,
 } from "@/core/payments/initiation-attempt";
-import { enqueueInvoiceAutoCharge } from "@/core/queue/queues/jobs";
+import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
+import {
+	enqueueInvoiceAutoCharge,
+	enqueueRefundInitiation,
+	scheduleSubscriptionRenewal,
+} from "@/core/queue/queues/jobs";
 import type {
 	EventResponse,
 	InvoiceResponse,
+	RefundResponse,
 	SubscriptionCancelRequest,
 	SubscriptionCreateRequest,
 	SubscriptionPauseRequest,
 	SubscriptionProrationCredit,
+	SubscriptionProrationRefund,
 	SubscriptionResponse,
 	SubscriptionResumeRequest,
 	SubscriptionUpdateRequest,
@@ -201,6 +208,8 @@ const mapSubscriptionRouteError = (cause: unknown): unknown => {
 			case "TRIAL_END_IN_PAST":
 				return new ApiError(cause.message, cause.code, 400);
 			case "SUBSCRIPTION_NOT_TRIALING":
+			case "PRORATION_REFUND_NOT_AVAILABLE":
+			case "SUBSCRIPTION_CANCELLATION_SCHEDULED":
 				return new ApiError(cause.message, cause.code, 409);
 			case "SUBSCRIPTION_ALREADY_CANCELED":
 				return new ApiError(cause.message, cause.code, 409, {
@@ -1411,7 +1420,7 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 											type: "string",
 											enum: ["CREATE_PRORATIONS", "NONE", "ALWAYS_INVOICE"],
 											description:
-												"How to handle prorations when items change mid-cycle. CREATE_PRORATIONS defers the adjustment to the next renewal invoice. ALWAYS_INVOICE creates and finalizes a proration invoice at once when an additional charge is due.",
+												"How to handle prorations when items change mid-cycle. CREATE_PRORATIONS defers the adjustment to the next renewal invoice. ALWAYS_INVOICE creates and finalizes a proration invoice at once when an additional charge is due. Items on a different billing interval start a new period now on an ACTIVE subscription and invoice it at once; CREATE_PRORATIONS and ALWAYS_INVOICE credit the unused time of the old period on that invoice, up to the amount paid for it net of refunds, and NONE gives no credit. On a TRIALING subscription the new interval starts when the trial ends.",
 										},
 										trial_end: {
 											oneOf: [
@@ -1468,7 +1477,7 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 						},
 						"400": {
 							description:
-								"Invalid request body, a price that is inactive, not recurring or on a different interval, a missing or mismatched payment method, a discount that cannot apply, or a proration charge that is invalid or above the M-PESA limit",
+								"Invalid request body, a price that is inactive or not recurring, items on more than one interval, a missing or mismatched payment method, a discount that cannot apply, or a proration charge that is invalid or above the M-PESA limit",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
@@ -1518,7 +1527,7 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 						},
 						"409": {
 							description:
-								"Another live subscription of the customer bills the meter of one of the new items' prices, one of the new items' prices bills an inactive meter, a new tiered or volume price has no tier with up_to null, the subscription is canceled, an item's quantity is below its assigned seats, a new metered item is added after the current period ended and before its renewal, or a price appears on two items",
+								"A billing interval switch was sent while a cancellation is scheduled, an invoice of the current period is unpaid, or the usage of the period before an earlier switch is not billed yet, another live subscription of the customer bills the meter of one of the new items' prices, one of the new items' prices bills an inactive meter, a new tiered or volume price has no tier with up_to null, the subscription is canceled, an item's quantity is below its assigned seats, a new metered item is added after the current period ended and before its renewal, or a price appears on two items",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
@@ -1528,10 +1537,13 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 										"PRICE_TIERS_INCOMPLETE",
 										"SEAT_QUANTITY_BELOW_ASSIGNED",
 										"SUBSCRIPTION_ALREADY_CANCELED",
+										"SUBSCRIPTION_CANCELLATION_SCHEDULED",
+										"SUBSCRIPTION_PERIOD_NOT_PAID",
 										"SUBSCRIPTION_ITEM_DUPLICATE_PRICE",
 										"SUBSCRIPTION_NOT_ACTIVE",
 										"SUBSCRIPTION_NOT_TRIALING",
 										"SUBSCRIPTION_PERIOD_PENDING_RENEWAL",
+										"SUBSCRIPTION_USAGE_INVOICE_PENDING",
 									]),
 								},
 							},
@@ -1618,6 +1630,7 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 					previousAttributes.trial_settings = existing.trial_settings;
 				}
 				const nextPrices: SubscriptionResponse["items"][number]["price"][] = [];
+				let switchesInterval = false;
 
 				if (items !== undefined) {
 					previousAttributes.items = existing.items;
@@ -1663,20 +1676,6 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 							);
 						}
 
-						if (
-							existingReferencePrice &&
-							(price.billing_interval !==
-								existingReferencePrice.billing_interval ||
-								(price.billing_interval_count ?? 1) !==
-									(existingReferencePrice.billing_interval_count ?? 1))
-						) {
-							throw new ApiError(
-								"Updated subscription items must preserve the existing billing interval",
-								"PRICE_BILLING_INTERVAL_MISMATCH",
-								400,
-							);
-						}
-
 						if (billingInterval === null) {
 							billingInterval = price.billing_interval;
 							billingIntervalCount = price.billing_interval_count ?? 1;
@@ -1693,6 +1692,12 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 
 						nextPrices.push(price);
 					}
+
+					switchesInterval =
+						existingReferencePrice !== null &&
+						(billingInterval !== existingReferencePrice.billing_interval ||
+							billingIntervalCount !==
+								(existingReferencePrice.billing_interval_count ?? 1));
 				}
 
 				if (payment_method_id !== undefined) {
@@ -1876,6 +1881,11 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 						}
 
 						let finalizedInvoices: FinalizedInvoice[] = [];
+						let periodInvoice: InvoiceResponse | null = null;
+						let periodInvoiceEvent: EventResponse | null = null;
+						const periodQueues = switchesInterval
+							? requireSubscriptionQueues(ctx)
+							: null;
 						const { result: subscription, event } = await atomicStateChange(
 							ctx.context.adapter,
 							ctx.context.internalAdapter,
@@ -1905,6 +1915,26 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 											id,
 											update,
 										);
+									if (
+										current &&
+										subscription.current_period_start !==
+											current.current_period_start
+									) {
+										previousAttributes.current_period_start =
+											current.current_period_start;
+										previousAttributes.current_period_end =
+											current.current_period_end;
+										periodInvoice =
+											(
+												await ctx.context.internalAdapter.findPendingSubscriptionInvoices(
+													id,
+												)
+											).find(
+												(invoice) =>
+													invoice.period.start ===
+													subscription.current_period_start,
+											) ?? null;
+									}
 									await emitSubscriptionStateChanged(
 										ctx,
 										subscription.customer_id,
@@ -1938,6 +1968,29 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 										},
 										...getSubscriptionAuditContext(ctx, event.api_version),
 									});
+									if (periodInvoice) {
+										periodInvoiceEvent =
+											await ctx.context.internalAdapter.createEvent({
+												type: EventsEnum.INVOICE_CREATED,
+												data: { invoice: periodInvoice },
+												object_type: "invoice",
+												object_id: stripPrefix(periodInvoice.id),
+												api_version: event.api_version,
+												request_id: ctx.context.requestId,
+												idempotency_key: generateEventIdempotencyKey(
+													EventsEnum.INVOICE_CREATED,
+													periodInvoice.id,
+												),
+											});
+										await ctx.context.internalAdapter.createAuditLog({
+											action: AuditAction.CREATE,
+											actor_type: AuditActor.API,
+											object_type: "invoice",
+											object_id: stripPrefix(periodInvoice.id),
+											changes: { after: periodInvoice },
+											...getSubscriptionAuditContext(ctx, event.api_version),
+										});
+									}
 									if (proration_behavior === "ALWAYS_INVOICE") {
 										finalizedInvoices = await finalizeSubscriptionDrafts(
 											ctx,
@@ -2001,6 +2054,38 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 							},
 						});
 						await runFinalizedInvoiceEffects(ctx.context, finalizedInvoices);
+
+						if (
+							subscription.current_period_start !==
+							existing.current_period_start
+						) {
+							await startRestartedPeriod(
+								ctx.context,
+								periodQueues ?? requireSubscriptionQueues(ctx),
+								{
+									subscription,
+									periodRestarted: true,
+									renewalInvoice: periodInvoice,
+									renewalInvoiceEvent: periodInvoiceEvent,
+									scheduleChange: null,
+									itemSwap: null,
+								},
+							);
+							const usageDue =
+								await ctx.context.internalAdapter.findSubscriptionUsageInvoiceDue(
+									subscription.id,
+								);
+							if (usageDue) {
+								await scheduleSubscriptionRenewal(
+									periodQueues ?? requireSubscriptionQueues(ctx),
+									{
+										subscription_id: subscription.id,
+										period_end: usageDue.period_end.toISOString(),
+									},
+									usageDue.due_at,
+								);
+							}
+						}
 
 						if (items !== undefined) {
 							try {
@@ -2103,6 +2188,12 @@ export const cancelSubscription = (rateLimiter: RateLimiters) =>
 											description:
 												"If canceling immediately, credit the unused portion of the current period. A period invoice still in draft is reduced to the used part and finalized in the same request. A paid period invoice credits the closing invoice, up to the amount paid net of refunds, and the part the closing invoice cannot absorb goes to the customer's balance. The cancel is refused when the period invoice is open, uncollectible or void, or when a proration invoice for the period is unpaid.",
 										},
+										refund: {
+											type: "boolean",
+											default: false,
+											description:
+												"With cancel_at_period_end: false and prorate: true, refunds the unused part of the current period to the M-PESA payments that paid for it, up to the amount paid net of refunds, instead of crediting it to the closing invoice and the customer's balance. A partial M-PESA refund rounds down to whole shillings; the remainder goes to the customer's balance. The response lists each refund in proration_refund.",
+										},
 									},
 								},
 								example: {
@@ -2133,6 +2224,7 @@ export const cancelSubscription = (rateLimiter: RateLimiters) =>
 											amount: 120000,
 											currency: "KES",
 										},
+										proration_refund: null,
 									},
 								},
 							},
@@ -2171,13 +2263,14 @@ export const cancelSubscription = (rateLimiter: RateLimiters) =>
 						},
 						"409": {
 							description:
-								"Subscription is already canceled, changed status while it was being canceled, or its unpaid invoice has a payment in progress",
+								"Subscription is already canceled, changed status while it was being canceled, its unpaid invoice has a payment in progress, or refund: true found no paid cash for the current period to refund",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
 									schema: errorSchema("invalid_request_error", [
 										"INVALID_STATUS_TRANSITION",
 										"PAYMENT_IN_PROGRESS",
+										"PRORATION_REFUND_NOT_AVAILABLE",
 										"SUBSCRIPTION_ALREADY_CANCELED",
 									]),
 								},
@@ -2195,7 +2288,7 @@ export const cancelSubscription = (rateLimiter: RateLimiters) =>
 			const startedAt = realClock.now().getTime();
 			const route = "/subscriptions/:id/cancel";
 			const { id } = ctx.params;
-			const { cancel_at_period_end, prorate } = ctx.body;
+			const { cancel_at_period_end, prorate, refund } = ctx.body;
 
 			try {
 				const existing =
@@ -2244,6 +2337,12 @@ export const cancelSubscription = (rateLimiter: RateLimiters) =>
 								: null;
 						let balanceEffects: CustomerBalanceEffectsInput[] = [];
 						let canceledSchedule: RecordedScheduleChange | null = null;
+						let prorationRefund: SubscriptionProrationRefund | null = null;
+						const createdRefunds: Array<{
+							refund: RefundResponse;
+							event: EventResponse;
+						}> = [];
+						const refundQueues = refund ? requireSubscriptionQueues(ctx) : null;
 
 						const { result, event } = await atomicStateChange(
 							ctx.context.adapter,
@@ -2259,7 +2358,7 @@ export const cancelSubscription = (rateLimiter: RateLimiters) =>
 									const canceled =
 										await ctx.context.internalAdapter.cancelSubscription(
 											id,
-											{ cancel_at_period_end, prorate },
+											{ cancel_at_period_end, prorate, refund },
 											{
 												apiVersion: ctx.context.version,
 												requestId: ctx.context.requestId,
@@ -2274,9 +2373,14 @@ export const cancelSubscription = (rateLimiter: RateLimiters) =>
 										);
 									}
 
-									const { proration_credit, balance_effects, ...subscription } =
-										canceled;
+									const {
+										proration_credit,
+										proration_refund,
+										balance_effects,
+										...subscription
+									} = canceled;
 									prorationCredit = proration_credit;
+									prorationRefund = proration_refund;
 									balanceEffects = balance_effects ? [balance_effects] : [];
 
 									const credited = proration_credit
@@ -2390,6 +2494,40 @@ export const cancelSubscription = (rateLimiter: RateLimiters) =>
 										},
 										...getSubscriptionAuditContext(ctx, event.api_version),
 									});
+									for (const created of prorationRefund?.refunds ?? []) {
+										const refundRow =
+											await ctx.context.internalAdapter.findRefundById(
+												stripPrefix(created.id),
+											);
+										if (!refundRow) {
+											throw new Error(`Refund ${created.id} not found`);
+										}
+										const refundEvent =
+											await ctx.context.internalAdapter.createEvent({
+												type: EventsEnum.REFUND_CREATED,
+												data: { refund: refundRow },
+												object_type: "refund",
+												object_id: refundRow.id,
+												api_version: event.api_version,
+												request_id: ctx.context.requestId,
+												idempotency_key: generateEventIdempotencyKey(
+													EventsEnum.REFUND_CREATED,
+													refundRow.id,
+												),
+											});
+										await ctx.context.internalAdapter.createAuditLog({
+											action: AuditAction.CREATE,
+											actor_type: AuditActor.API,
+											object_type: "refund",
+											object_id: refundRow.id,
+											changes: { after: refundRow },
+											...getSubscriptionAuditContext(ctx, event.api_version),
+										});
+										createdRefunds.push({
+											refund: refundRow,
+											event: refundEvent,
+										});
+									}
 								},
 							},
 						);
@@ -2419,6 +2557,7 @@ export const cancelSubscription = (rateLimiter: RateLimiters) =>
 											previousStatus: existing.status,
 											cancelAtPeriodEnd: cancel_at_period_end,
 											prorate,
+											refund,
 										},
 									}),
 								});
@@ -2513,8 +2652,44 @@ export const cancelSubscription = (rateLimiter: RateLimiters) =>
 							});
 						}
 
+						for (const created of createdRefunds) {
+							await runPostCommitEffects(ctx, {
+								event: created.event,
+								scope: "subscription.cancel.refund",
+								task: async () => {
+									await enqueueRefundInitiation(
+										refundQueues ?? requireSubscriptionQueues(ctx),
+										{
+											refund_id: created.refund.id,
+											provider: created.refund.provider,
+											provider_account_id: DARAJA_PROVIDER_ACCOUNT_ID,
+										},
+									);
+									emitEvent(ctx.context, {
+										type: "refund.created",
+										data: buildEventData({
+											domain: "refund",
+											action: "created",
+											resource: created.refund,
+											request: getSubscriptionRequestMeta(
+												ctx,
+												route,
+												startedAt,
+												200,
+											),
+											related: { subscriptionId: id },
+										}),
+									});
+								},
+							});
+						}
+
 						return ctx.json(
-							{ ...result, proration_credit: prorationCredit },
+							{
+								...result,
+								proration_credit: prorationCredit,
+								proration_refund: prorationRefund,
+							},
 							{ status: 200 },
 						);
 					},
