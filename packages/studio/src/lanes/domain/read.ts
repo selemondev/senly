@@ -1,3 +1,10 @@
+import {
+	dunningEpisodeEnd,
+	maxDunningAttempts,
+	plannedDunningRetries,
+	resolveBillingTimeZone,
+} from "@senly/core";
+import type { ResolvedDunningConfig } from "@senly/core";
 import { customerPaymentMessage } from "@senly/core/errors";
 import * as z from "zod";
 
@@ -25,6 +32,7 @@ import {
 	paymentMethodIdSchema,
 	priceIdSchema,
 	productIdSchema,
+	providerCallbackIdSchema,
 	receiptIdSchema,
 	TEST_CLOCK_TIMELINE_LIMIT,
 	transactionIdSchema,
@@ -75,6 +83,7 @@ import type {
 	EventList,
 	EventListQuery,
 	EventSummary,
+	InvoiceCollection,
 	InvoiceCollectionMethod,
 	InvoiceDetail,
 	InvoiceFull,
@@ -112,6 +121,12 @@ import type {
 	ProductListQuery,
 	ProductListRow,
 	ProductSummary,
+	ProviderCallbackDetail,
+	ProviderCallbackKind,
+	ProviderCallbackList,
+	ProviderCallbackListQuery,
+	ProviderCallbackOutcome,
+	ProviderCallbackSummary,
 	ReceiptDetail,
 	ReceiptList,
 	ReceiptListQuery,
@@ -120,6 +135,7 @@ import type {
 	RefundSummary,
 	SeatSummary,
 	SubscriptionDetail,
+	SubscriptionPastDue,
 	SubscriptionFull,
 	SubscriptionItem,
 	SubscriptionList,
@@ -581,7 +597,45 @@ export type PaymentReceiptRow = {
 	updated_at: Date;
 };
 
+export type ProviderCallbackRow = {
+	id: string;
+	provider: string;
+	route: string;
+	kind: ProviderCallbackKind;
+	source_ip: string | null;
+	headers: unknown;
+	token_present: boolean;
+	body: unknown;
+	body_bytes: number;
+	body_sha256: string | null;
+	body_truncated: boolean;
+	http_status: number | null;
+	response_body: unknown;
+	outcome: ProviderCallbackOutcome;
+	outcome_code: string | null;
+	result_code: string | null;
+	provider_reference: string | null;
+	receipt_number: string | null;
+	amount: number | null;
+	payment_intent_id: string | null;
+	refund_id: string | null;
+	payment_receipt_id: string | null;
+	provider_event_record_id: string | null;
+	duration_ms: number | null;
+	created_at: Date;
+	processed_at: Date | null;
+	updated_at: Date;
+};
+
 type InvoiceNumberRow = { id: string; number: string };
+
+export type InvoiceDunningRow = {
+	id: string;
+	number: string;
+	auto_advance: boolean;
+	attempt_count: number;
+	next_payment_attempt: Date | null;
+};
 
 export type PaymentMethodRow = {
 	id: string;
@@ -750,6 +804,12 @@ export type DomainContext = {
 			limit?: number;
 			sortBy?: { field: string; direction: "asc" | "desc" };
 		}): Promise<Array<Partial<PaymentReceiptRow>>>;
+		findMany(data: {
+			model: "provider_callbacks";
+			where?: DomainWhere[];
+			limit?: number;
+			sortBy?: { field: string; direction: "asc" | "desc" };
+		}): Promise<Array<Partial<ProviderCallbackRow>>>;
 		findMany(data: {
 			model: "payment_methods";
 			where?: DomainWhere[];
@@ -984,6 +1044,10 @@ export type DomainContext = {
 		findPaymentIntentsByInvoice(
 			invoiceId: string,
 		): Promise<SdkPaymentIntentFull[]>;
+		findInvoiceDunningState(invoiceId: string): Promise<{
+			dunning_started_at: Date | null;
+			billing_time_zone: string | null;
+		} | null>;
 		listCheckoutSessions(
 			limit?: number,
 			startingAfter?: string,
@@ -1007,6 +1071,8 @@ export type DomainContext = {
 		): Promise<SdkList<SdkUsageEvent>>;
 	};
 	pluginEndpoints?: { get(namespace: string): unknown };
+	dunning: ResolvedDunningConfig;
+	options: { billingTimeZone?: string | undefined };
 };
 
 const STATUS = {
@@ -1842,15 +1908,27 @@ export const readPaymentIntentDetail = async (
 	}
 
 	const physicalId = intent.id.slice(INTENT_ID_PREFIX.length);
-	const [events, transactions, refunds, paybillReceiptId] = await Promise.all([
-		ctx.internalAdapter.listEvents(DETAIL_RELATED_LIMIT, undefined, undefined, {
-			object_type: "payment_intent",
-			object_id: physicalId,
-		}),
-		ctx.internalAdapter.findTransactionsByPaymentIntent(physicalId),
-		ctx.internalAdapter.findRefundsByPaymentIntent(physicalId),
-		findPaybillReceiptId(ctx, "payment_intent_id", physicalId),
-	]);
+	const [events, transactions, refunds, paybillReceiptId, callbackRows] =
+		await Promise.all([
+			ctx.internalAdapter.listEvents(
+				DETAIL_RELATED_LIMIT,
+				undefined,
+				undefined,
+				{
+					object_type: "payment_intent",
+					object_id: physicalId,
+				},
+			),
+			ctx.internalAdapter.findTransactionsByPaymentIntent(physicalId),
+			ctx.internalAdapter.findRefundsByPaymentIntent(physicalId),
+			findPaybillReceiptId(ctx, "payment_intent_id", physicalId),
+			ctx.adapter.findMany({
+				model: "provider_callbacks",
+				where: [{ field: "payment_intent_id", value: physicalId }],
+				limit: DETAIL_RELATED_LIMIT,
+				sortBy: { field: "id", direction: "desc" },
+			}),
+		]);
 	const newestTransactions = [...transactions]
 		.sort((a, b) => b.created_at - a.created_at)
 		.slice(0, DETAIL_RELATED_LIMIT);
@@ -1886,6 +1964,9 @@ export const readPaymentIntentDetail = async (
 			.slice(0, DETAIL_RELATED_LIMIT)
 			.map(toRefundSummary),
 		paybillReceiptId,
+		callbacks: (callbackRows as ProviderCallbackRow[]).map(
+			toProviderCallbackSummary,
+		),
 	};
 };
 
@@ -2194,6 +2275,127 @@ export const readReceiptDetail = async (
 			updatedAt: isoFromUnix(unixFromDate(row.updated_at)),
 		},
 		rawPayload: row.raw_payload,
+	};
+};
+
+const PROVIDER_CALLBACK_ID_PREFIX = "pcb_";
+const REFUND_ID_PREFIX = "ref_";
+const DARAJA_CURRENCY = "KES";
+
+const callbackHeaders = (raw: unknown): Record<string, string> => {
+	if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return {};
+	return Object.fromEntries(
+		Object.entries(raw).filter(
+			(entry): entry is [string, string] => typeof entry[1] === "string",
+		),
+	);
+};
+
+const toProviderCallbackSummary = (
+	row: ProviderCallbackRow,
+): ProviderCallbackSummary => ({
+	id: `${PROVIDER_CALLBACK_ID_PREFIX}${row.id}`,
+	kind: row.kind,
+	outcome: row.outcome,
+	outcomeCode: row.outcome_code,
+	resultCode: row.result_code,
+	amount: row.amount,
+	currency: DARAJA_CURRENCY,
+	providerReference: row.provider_reference,
+	paymentIntentId:
+		row.payment_intent_id === null
+			? null
+			: `${INTENT_ID_PREFIX}${row.payment_intent_id}`,
+	createdAt: isoFromUnix(unixFromDate(row.created_at)),
+});
+
+export const readProviderCallbacks = async (
+	ctx: DomainContext,
+	query: ProviderCallbackListQuery,
+): Promise<ProviderCallbackList> => {
+	const { direction, bound } = cursorWindow(query, PROVIDER_CALLBACK_ID_PREFIX);
+	const where: DomainWhere[] = [];
+	if (query.outcome !== undefined) {
+		where.push({ field: "outcome", value: query.outcome });
+	}
+	if (query.kind !== undefined) {
+		where.push({ field: "kind", value: query.kind });
+	}
+	if (query.paymentIntent !== undefined) {
+		where.push({
+			field: "payment_intent_id",
+			value: query.paymentIntent.slice(INTENT_ID_PREFIX.length),
+		});
+	}
+	if (bound !== null) where.push(pastBound(direction, bound));
+
+	const rows = await ctx.adapter.findMany({
+		model: "provider_callbacks",
+		where,
+		limit: query.limit + 1,
+		sortBy: { field: "id", direction },
+	});
+	const cut = cursorPage(rows as ProviderCallbackRow[], query.limit, direction);
+	return {
+		data: cut.rows.map(toProviderCallbackSummary),
+		hasMore: cut.hasMore,
+	};
+};
+
+export const readProviderCallbackDetail = async (
+	ctx: DomainContext,
+	callbackId: string,
+): Promise<ProviderCallbackDetail> => {
+	if (!providerCallbackIdSchema.safeParse(callbackId).success) {
+		throw new StudioDomainError(
+			"unknown_provider_callback",
+			`"${callbackId}" is not a provider callback id.`,
+		);
+	}
+
+	const [found] = await ctx.adapter.findMany({
+		model: "provider_callbacks",
+		where: [
+			{
+				field: "id",
+				value: callbackId.slice(PROVIDER_CALLBACK_ID_PREFIX.length),
+			},
+		],
+		limit: 1,
+	});
+	if (found === undefined) {
+		throw new StudioDomainError(
+			"unknown_provider_callback",
+			`no provider callback "${callbackId}" on this instance.`,
+		);
+	}
+	const row = found as ProviderCallbackRow;
+
+	return {
+		callback: {
+			...toProviderCallbackSummary(row),
+			provider: row.provider,
+			route: row.route,
+			sourceIp: row.source_ip,
+			httpStatus: row.http_status,
+			receiptNumber: row.receipt_number,
+			tokenPresent: row.token_present,
+			bodyBytes: row.body_bytes,
+			bodySha256: row.body_sha256,
+			bodyTruncated: row.body_truncated,
+			durationMs: row.duration_ms,
+			refundId:
+				row.refund_id === null ? null : `${REFUND_ID_PREFIX}${row.refund_id}`,
+			paymentReceiptId: row.payment_receipt_id,
+			processedAt:
+				row.processed_at === null
+					? null
+					: isoFromUnix(unixFromDate(row.processed_at)),
+			updatedAt: isoFromUnix(unixFromDate(row.updated_at)),
+		},
+		headers: callbackHeaders(row.headers),
+		body: row.body,
+		responseBody: row.response_body,
 	};
 };
 
@@ -4163,6 +4365,116 @@ export const readInvoices = async (
 	};
 };
 
+const CHARGE_AUTOMATICALLY = "CHARGE_AUTOMATICALLY";
+
+export type InvoiceDunningState = { zone: string; startedAt: Date | null };
+
+export const toInvoiceCollection = (input: {
+	row: InvoiceDunningRow;
+	state: InvoiceDunningState;
+	config: ResolvedDunningConfig;
+	lastFailureCode: string | null;
+}): InvoiceCollection => {
+	const { row, config } = input;
+	const { zone, startedAt } = input.state;
+	const maxAttempts = maxDunningAttempts(config);
+	const exhausted = row.attempt_count >= maxAttempts;
+	const promptsStopped = !row.auto_advance;
+	const episodeEnd =
+		startedAt === null ? null : dunningEpisodeEnd(startedAt, config);
+	const endsUnpaidBy =
+		exhausted && row.next_payment_attempt !== null
+			? row.next_payment_attempt
+			: promptsStopped || exhausted
+				? episodeEnd
+				: null;
+	return {
+		attemptCount: row.attempt_count,
+		maxAttempts,
+		lastFailureCode: input.lastFailureCode,
+		promptsStopped,
+		nextPromptAt:
+			promptsStopped || exhausted || row.next_payment_attempt === null
+				? null
+				: row.next_payment_attempt.toISOString(),
+		plannedPrompts: plannedDunningRetries({
+			attemptCount: row.attempt_count,
+			nextPaymentAttempt: row.next_payment_attempt,
+			dunningStartedAt: startedAt,
+			zone,
+			invoiceId: row.id,
+			config,
+			autoCharge: row.auto_advance,
+		}).map((at) => at.toISOString()),
+		endsUnpaidBy: endsUnpaidBy === null ? null : endsUnpaidBy.toISOString(),
+		timeZone: zone,
+	};
+};
+
+const findInvoiceDunningRow = async (
+	ctx: DomainContext,
+	where: DomainWhere[],
+): Promise<InvoiceDunningRow | null> => {
+	const rows = await ctx.adapter.findMany({
+		model: "invoices",
+		where,
+		limit: 1,
+		sortBy: { field: "created_at", direction: "desc" },
+	});
+	return (rows as InvoiceDunningRow[])[0] ?? null;
+};
+
+const readDunningState = async (
+	ctx: DomainContext,
+	physicalInvoiceId: string,
+): Promise<InvoiceDunningState> => {
+	const state =
+		await ctx.internalAdapter.findInvoiceDunningState(physicalInvoiceId);
+	return {
+		zone: resolveBillingTimeZone({
+			customerTimeZone: state?.billing_time_zone ?? undefined,
+			defaultTimeZone: ctx.options.billingTimeZone,
+		}),
+		startedAt: state?.dunning_started_at ?? null,
+	};
+};
+
+const latestFailureCode = (
+	intentsNewestFirst: readonly SdkPaymentIntentFull[],
+): string | null => {
+	const failed = intentsNewestFirst.find(
+		(intent) => intent.status === "FAILED",
+	);
+	return failed === undefined ? null : failureCodeOf(failed.last_error);
+};
+
+const readInvoiceCollection = async (
+	ctx: DomainContext,
+	invoice: SdkInvoice,
+	physicalId: string,
+	intentsNewestFirst: readonly SdkPaymentIntentFull[],
+): Promise<InvoiceCollection | null> => {
+	if (
+		invoice.status !== STATUS.openInvoice ||
+		invoice.collection_method !== CHARGE_AUTOMATICALLY ||
+		invoice.subscription_id === null
+	) {
+		return null;
+	}
+	const [row, state] = await Promise.all([
+		findInvoiceDunningRow(ctx, [{ field: "id", value: physicalId }]),
+		readDunningState(ctx, physicalId),
+	]);
+	return row === null
+		? null
+		: toInvoiceCollection({
+				row,
+				state,
+				config: ctx.dunning,
+				lastFailureCode: latestFailureCode(intentsNewestFirst),
+			});
+};
+
 export const readInvoiceDetail = async (
 	ctx: DomainContext,
 	invoiceId: string,
@@ -4193,6 +4505,10 @@ export const readInvoiceDetail = async (
 		}),
 	]);
 
+	const intentsNewestFirst = [...intents].sort(
+		(a, b) => b.created_at - a.created_at,
+	);
+
 	return {
 		invoice: toInvoiceFull(invoice, customerName),
 		lines: [...lines]
@@ -4200,11 +4516,15 @@ export const readInvoiceDetail = async (
 			.map(toInvoiceLine),
 		paymentIntents: await toPaymentIntentSummaries(
 			ctx,
-			[...intents]
-				.sort((a, b) => b.created_at - a.created_at)
-				.slice(0, DETAIL_RELATED_LIMIT),
+			intentsNewestFirst.slice(0, DETAIL_RELATED_LIMIT),
 		),
 		timeline: events.data.map(toEventSummary),
+		collection: await readInvoiceCollection(
+			ctx,
+			invoice,
+			physicalId,
+			intentsNewestFirst,
+		),
 	};
 };
 
@@ -4459,6 +4779,37 @@ const toSubscriptionFull = (
 	daysUntilDue: subscription.days_until_due,
 });
 
+const readPastDue = async (
+	ctx: DomainContext,
+	subscription: SdkSubscription,
+	physicalId: string,
+	intentsNewestFirst: readonly SdkPaymentIntentFull[],
+): Promise<SubscriptionPastDue | null> => {
+	if (subscription.status !== "PAST_DUE") return null;
+	const row = await findInvoiceDunningRow(ctx, [
+		{ field: "subscription_id", value: physicalId },
+		{ field: "status", value: STATUS.openInvoice },
+		{ field: "collection_method", value: CHARGE_AUTOMATICALLY },
+	]);
+	if (row === null) return null;
+	const state = await readDunningState(ctx, row.id);
+	const invoiceId = `${INVOICE_ID_PREFIX}${row.id}`;
+	return {
+		invoiceId,
+		invoiceNumber: row.number,
+		collection: toInvoiceCollection({
+			row,
+			state,
+			config: ctx.dunning,
+			lastFailureCode: latestFailureCode(
+				intentsNewestFirst.filter((intent) =>
+					sameId(intent.invoice_id, invoiceId),
+				),
+			),
+		}),
+	};
+};
+
 export const readSubscriptionDetail = async (
 	ctx: DomainContext,
 	subscriptionId: string,
@@ -4494,6 +4845,10 @@ export const readSubscriptionDetail = async (
 			),
 		]);
 
+	const intentsNewestFirst = [...intents].sort(
+		(a, b) => b.created_at - a.created_at,
+	);
+
 	return {
 		subscription: toSubscriptionFull(subscription, customerName, productNames),
 		items: items.map(({ item, seats }): SubscriptionItem => ({
@@ -4511,11 +4866,15 @@ export const readSubscriptionDetail = async (
 		invoices: await toInvoiceSummaries(ctx, invoices.data),
 		paymentIntents: await toPaymentIntentSummaries(
 			ctx,
-			[...intents]
-				.sort((a, b) => b.created_at - a.created_at)
-				.slice(0, DETAIL_RELATED_LIMIT),
+			intentsNewestFirst.slice(0, DETAIL_RELATED_LIMIT),
 		),
 		timeline: events.data.map(toEventSummary),
+		pastDue: await readPastDue(
+			ctx,
+			subscription,
+			physicalId,
+			intentsNewestFirst,
+		),
 	};
 };
 

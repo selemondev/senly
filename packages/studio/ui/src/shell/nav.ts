@@ -17,6 +17,7 @@ import { FileTextIcon } from "../icons/file-text";
 import { GaugeIcon } from "../icons/gauge";
 import { HistoryIcon } from "../icons/history";
 import { LayoutGridIcon } from "../icons/layout-grid";
+import { PhoneIncomingIcon } from "../icons/phone-incoming";
 import { ReceiptIcon } from "../icons/receipt";
 import { RefreshCWIcon } from "../icons/refresh-cw";
 import { TerminalIcon } from "../icons/terminal";
@@ -105,6 +106,13 @@ export const NAV_GROUPS: NavGroup[] = [
 				icon: ReceiptIcon,
 				to: "/receipts",
 				goKey: "V",
+			},
+			{
+				id: "callbacks",
+				label: "M-Pesa callbacks",
+				icon: PhoneIncomingIcon,
+				to: "/callbacks",
+				goKey: "Y",
 			},
 			{
 				id: "payment-methods",

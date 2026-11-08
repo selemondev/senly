@@ -76,6 +76,7 @@ type DueEventType =
 	| "resume"
 	| "incomplete_expiry"
 	| "dunning"
+	| "dunning_reminder"
 	| "invoice_finalize"
 	| "invoice_reminder"
 	| "checkout_expiry"
@@ -116,6 +117,11 @@ const DUE_EVENTS: Record<
 		objectType: "subscription",
 	},
 	dunning: { label: "Payment retry", record: "Invoice", objectType: "invoice" },
+	dunning_reminder: {
+		label: "Dunning reminder",
+		record: "Invoice",
+		objectType: "invoice",
+	},
 	invoice_finalize: {
 		label: "Invoice finalization",
 		record: "Invoice",

@@ -4,7 +4,10 @@ import { useRef } from "react";
 import type { ReactElement } from "react";
 
 import { DETAIL_RELATED_LIMIT } from "../../../../src/lanes/domain/contract";
-import type { RefundSummary } from "../../../../src/lanes/domain/contract";
+import type {
+	ProviderCallbackSummary,
+	RefundSummary,
+} from "../../../../src/lanes/domain/contract";
 import {
 	Field,
 	FieldGrid,
@@ -38,6 +41,11 @@ import { physicalId } from "../../lib/detail-copy";
 import { formatMoney, shortId, statusTone } from "../../lib/domain-format";
 import { providerLabel, refundReasonLabel } from "../../lib/domain-labels";
 import { usePaymentIntent } from "../../lib/queries";
+import { CallbackOutcomeBadge } from "../callbacks/list";
+import {
+	CALLBACK_KIND_LABELS,
+	initialCallbacksSearch,
+} from "../callbacks/search";
 import { useDomainClient } from "../customers/client";
 import { initialEventsSearch } from "../events/search";
 import { mpesaFields, PAYMENT_INTENT_STATUS_LABELS } from "./format";
@@ -51,6 +59,7 @@ const SKELETON: ReadonlyArray<SkeletonCard> = [
 	{ kind: "fields", title: "Details", count: 8 },
 	{ kind: "table", title: "Transactions", rows: 1 },
 	{ kind: "table", title: "Refunds", rows: 1 },
+	{ kind: "table", title: "Callbacks", rows: 1 },
 	{ kind: "table", title: "Timeline", rows: 2 },
 	{ kind: "json", title: "Raw data" },
 ];
@@ -84,6 +93,55 @@ const REFUND_COLUMNS: ReadonlyArray<DomainColumn<RefundSummary>> = [
 		kind: "datetime",
 		priority: 2,
 		cell: (refund) => <TimeCell iso={refund.createdAt} />,
+	},
+];
+
+const CALLBACK_COLUMNS: ReadonlyArray<DomainColumn<ProviderCallbackSummary>> = [
+	{
+		id: "received",
+		header: "Received",
+		kind: "datetime",
+		priority: 1,
+		cell: (callback) => (
+			<Link
+				to="/callbacks/$id"
+				params={{ id: callback.id }}
+				className="domain-row-link"
+			>
+				<TimeCell iso={callback.createdAt} />
+			</Link>
+		),
+	},
+	{
+		id: "kind",
+		header: "Kind",
+		kind: "text",
+		priority: 1,
+		cell: (callback) => CALLBACK_KIND_LABELS[callback.kind],
+	},
+	{
+		id: "outcome",
+		header: "Outcome",
+		kind: "status",
+		priority: 1,
+		cell: (callback) => (
+			<CallbackOutcomeBadge
+				outcome={callback.outcome}
+				code={callback.outcomeCode}
+			/>
+		),
+	},
+	{
+		id: "resultCode",
+		header: "Result code",
+		kind: "id",
+		priority: 2,
+		cell: (callback) =>
+			callback.resultCode === null ? (
+				<span className="domain-cell__empty">—</span>
+			) : (
+				<span translate="no">{callback.resultCode}</span>
+			),
 	},
 ];
 
@@ -124,7 +182,7 @@ export const PaymentIntentDetailPage = (): ReactElement => {
 		return <DetailSkeleton back={back} cards={SKELETON} />;
 	}
 
-	const { intent, events, transactions, refunds, paybillReceiptId } =
+	const { intent, events, transactions, refunds, paybillReceiptId, callbacks } =
 		detail.data;
 	const amount = formatMoney(intent.amount, intent.currency);
 	const mpesa = mpesaFields(intent.providerMetadata);
@@ -316,6 +374,24 @@ export const PaymentIntentDetailPage = (): ReactElement => {
 						</div>
 					),
 				)}
+			/>
+
+			<RelatedCard
+				title="Callbacks"
+				columns={CALLBACK_COLUMNS}
+				rows={callbacks}
+				limit={DETAIL_RELATED_LIMIT}
+				empty="No M-Pesa callbacks for this payment intent yet."
+				viewAll={
+					<Link
+						to="/callbacks"
+						search={{ ...initialCallbacksSearch, paymentIntent: intent.id }}
+						className="domain-field__link"
+						aria-label="View all callbacks"
+					>
+						View all
+					</Link>
+				}
 			/>
 
 			<TimelineCard
