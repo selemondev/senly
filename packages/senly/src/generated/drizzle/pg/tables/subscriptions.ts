@@ -122,6 +122,11 @@ export const subscriptionSchema: any = pgTable(
 		billingTimeZone: varchar("billing_time_zone", { length: 64 })
 			.notNull()
 			.default("UTC"),
+		finalInvoiceDueAt: timestamp("final_invoice_due_at", {
+			precision: 6,
+			withTimezone: true,
+			mode: "date",
+		}),
 	},
 	(table) => [
 		foreignKey({

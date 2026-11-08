@@ -77,6 +77,7 @@ export const subscriptionSchema = defineTable(
 			.string("billing_time_zone", { length: 64 })
 			.default("UTC")
 			.notNull(),
+		finalInvoiceDueAt: column.timestamptz("final_invoice_due_at"),
 	},
 	(table) => ({
 		subscriptionsCustomerStatusIdxIndex: index(

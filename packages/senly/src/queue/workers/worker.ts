@@ -4946,6 +4946,7 @@ const endScheduledCancellation = async (options: {
 						prorate: false,
 						keep_unplaced_credit: true,
 						end_at_period_end: true,
+						defer_final_invoice: true,
 					},
 				);
 				if (!canceled) throw new LostSubscriptionUpdate();
@@ -5024,6 +5025,59 @@ export const handleSubscriptionRenewal = async (
 	);
 };
 
+const billDeferredFinalInvoice = async (
+	context: PaymentContext,
+	job: Job<SubscriptionJobData>,
+	internalAdapter: InternalAdapter,
+	queues: InternalQueues,
+	adapter: DBAdapter,
+	apiVersion: ApiVersion,
+	subscription: SubscriptionResponse,
+) => {
+	const invoiceCreated = await atomicStateChange(adapter, internalAdapter, {
+		requireTransaction: true,
+		execute: async () => {
+			await lockSubscriptionAndEmitStateChanged(
+				internalAdapter,
+				apiVersion,
+				job,
+				subscription,
+			);
+			return internalAdapter.createFinalSubscriptionInvoice(subscription.id);
+		},
+		event: (inv) =>
+			inv
+				? {
+						type: EventsEnum.INVOICE_CREATED,
+						data: { invoice: inv },
+						object_type: "invoice",
+						object_id: inv.id,
+						api_version: apiVersion,
+						request_id: `job:${job.id}`,
+						idempotency_key: generateEventIdempotencyKey(
+							EventsEnum.INVOICE_CREATED,
+							inv.id,
+						),
+					}
+				: null,
+	});
+	const invoice = invoiceCreated.result;
+	if (!invoice) return;
+	await runWorkerResourceTransitionEffects({
+		context,
+		internalAdapter,
+		change: { result: invoice, event: invoiceCreated.event },
+		scope: "invoice.created.final",
+		runtimeType: "invoice.created",
+		domain: "invoice",
+		action: "created",
+		objectType: "invoice",
+		objectId: invoice.id,
+		auditAction: AuditAction.CREATE,
+	});
+	await enqueueInvoiceFinalize(queues, { invoice_id: invoice.id });
+};
+
 const renewSubscription = async (
 	context: PaymentContext,
 	job: Job<SubscriptionJobData>,
@@ -5038,13 +5092,27 @@ const renewSubscription = async (
 		{ type: "renewal" }
 	>;
 
-	if (subscription.status !== "ACTIVE") return;
-	const jobPeriodEnd = Math.floor(Date.parse(data.period_end) / 1000);
-	if (subscription.current_period_end !== jobPeriodEnd) return;
+	if (subscription.status !== "ACTIVE" && subscription.status !== "CANCELED") {
+		return;
+	}
 	const dueAt = await internalAdapter.findSubscriptionRenewalDueAt(
 		data.subscription_id,
 	);
 	if (!dueAt || dueAt > now()) return;
+	if (subscription.status === "CANCELED") {
+		await billDeferredFinalInvoice(
+			context,
+			job,
+			internalAdapter,
+			queues,
+			adapter,
+			apiVersion,
+			subscription,
+		);
+		return;
+	}
+	const jobPeriodEnd = Math.floor(Date.parse(data.period_end) / 1000);
+	if (subscription.current_period_end !== jobPeriodEnd) return;
 
 	if (subscription.cancel_at_period_end) {
 		await endScheduledCancellation({
