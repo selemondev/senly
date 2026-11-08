@@ -201,6 +201,7 @@ const checkEndpointSecrets = async (
 	const now = Date.now();
 	let sealed = 0;
 	const unreadable: string[] = [];
+	const previousUnreadable: string[] = [];
 	for (const {
 		id,
 		secret_sealed: current,
@@ -211,29 +212,45 @@ const checkEndpointSecrets = async (
 			expiresAt instanceof Date || typeof expiresAt === "string"
 				? new Date(expiresAt).getTime()
 				: Number.NaN;
-		const secrets = [
-			typeof current === "string" ? current : null,
-			typeof previous === "string" && expiry > now ? previous : null,
-		].filter((value): value is string => value !== null);
-		sealed += secrets.length;
-		if (secrets.some((value) => !sealedSecretOpens(value, secret)))
-			unreadable.push(`we_${String(id)}`);
+		const endpointId = `we_${String(id)}`;
+		if (typeof current === "string") {
+			sealed += 1;
+			if (!sealedSecretOpens(current, secret)) {
+				unreadable.push(endpointId);
+				continue;
+			}
+		}
+		if (typeof previous === "string" && expiry > now) {
+			sealed += 1;
+			if (!sealedSecretOpens(previous, secret))
+				previousUnreadable.push(
+					typeof current === "string" ? endpointId : `${endpointId} (shared)`,
+				);
+		}
 	}
 
-	if (unreadable.length === 0) {
-		return pass(
-			"endpointSecrets",
-			sealed === 0
-				? "No endpoint has its own secret"
-				: `${sealed} endpoint secret${sealed === 1 ? "" : "s"} open with the instance secret`,
-		);
+	if (unreadable.length > 0) {
+		return {
+			id: "endpointSecrets",
+			status: "fail",
+			message: `${unreadable.length} endpoint${unreadable.length === 1 ? "" : "s"} with a secret that doesn't open with the instance secret: ${unreadable.join(", ")}`,
+			fix: "rotate the endpoint secret with POST /webhook-endpoints/:id/rotate_secret and expires_in_hours 0",
+		};
 	}
-	return {
-		id: "endpointSecrets",
-		status: "fail",
-		message: `${unreadable.length} endpoint${unreadable.length === 1 ? "" : "s"} with a secret that doesn't open with the instance secret: ${unreadable.join(", ")}`,
-		fix: "rotate the endpoint secret with POST /webhook-endpoints/:id/rotate_secret and expires_in_hours 0",
-	};
+	if (previousUnreadable.length > 0) {
+		return {
+			id: "endpointSecrets",
+			status: "warn",
+			message: `The previous secret doesn't open with the instance secret on ${previousUnreadable.length} endpoint${previousUnreadable.length === 1 ? "" : "s"}, which sign with their current secret only: ${previousUnreadable.join(", ")}`,
+			fix: "send POST /webhook-endpoints/:id/rotate_secret with shared: true for a shared endpoint; on the others the previous secret ends with its rotation window",
+		};
+	}
+	return pass(
+		"endpointSecrets",
+		sealed === 0
+			? "No endpoint has its own secret"
+			: `${sealed} endpoint secret${sealed === 1 ? "" : "s"} open with the instance secret`,
+	);
 };
 
 const checkProviders = (env: Env): Check => {
