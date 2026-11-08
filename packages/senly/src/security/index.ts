@@ -31,3 +31,6 @@ export const checkWebhookEndpointSecrets = (
 };
 
 export { findWebhookSecretProblem } from "@senly/webhooks";
+
+/** Bearer token for the dev tunnel event stream, derived from the instance secret. */
+export { tunnelEventsToken } from "./instance-key";

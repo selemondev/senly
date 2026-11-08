@@ -1,4 +1,5 @@
 import type { AgentGuidance } from "@senly/core/errors";
+import { tunnelEventsToken } from "@senly/core/security";
 
 import type { LoadedConfig } from "./config";
 import { CliError, EXIT } from "./errors";
@@ -104,8 +105,8 @@ export const callApp = async (
 	} = {},
 ): Promise<Response> => {
 	const headers = new Headers(init.headers);
-	if (app.secret !== undefined)
-		headers.set("authorization", `Bearer ${app.secret}`);
+	if (app.secret)
+		headers.set("authorization", `Bearer ${tunnelEventsToken(app.secret)}`);
 	if (init.body !== undefined) headers.set("content-type", "application/json");
 	try {
 		return await fetch(`${app.apiURL}${path}`, {
