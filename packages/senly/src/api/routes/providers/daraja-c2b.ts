@@ -28,6 +28,7 @@ import {
 	transactionalInternalErrorResponse,
 	unsupportedMediaTypeResponse,
 } from "@/core/api/utils/openapi-responses";
+import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { getDurationMs } from "@/core/api/utils/request-timing";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { now, realClock, runWithClock } from "@/core/context/clock";
@@ -49,6 +50,7 @@ import { postPaymentCapture } from "@/core/payments/capture";
 import {
 	creditPaymentReceipt,
 	type PaymentReceiptCredit,
+	toPaymentReceiptResponse,
 } from "@/core/payments/credit-payment-receipt";
 import { c2bPaymentMetadata } from "@/core/payments/provider-metadata";
 import type { PulledRecoveryOutcome } from "@/core/payments/pull-sweeper";
@@ -926,6 +928,58 @@ export const confirmMatchedDarajaC2BPayment = async (
 	);
 };
 
+const unmatchedC2BReceiptEvent = (
+	ctx: GenericEndpointContext,
+	receipt: PaymentReceiptRecord,
+): CreateEventInput => {
+	const paymentReceipt = toPaymentReceiptResponse(receipt, {
+		fundsBalance: false,
+		customerId: null,
+	});
+	return {
+		type: EventsEnum.PAYMENT_RECEIPT_UNMATCHED,
+		data: { payment_receipt: paymentReceipt },
+		object_type: "payment_receipt",
+		object_id: paymentReceipt.id,
+		api_version: ctx.context.version,
+		request_id: ctx.context.requestId,
+		idempotency_key: generateEventIdempotencyKey(
+			EventsEnum.PAYMENT_RECEIPT_UNMATCHED,
+			paymentReceipt.id,
+		),
+	};
+};
+
+const storeUnmatchedC2BReceipt = async (
+	ctx: GenericEndpointContext,
+	result: C2BProcessResult,
+	body: unknown,
+) => {
+	try {
+		const change = await atomicStateChange(
+			ctx.context.adapter,
+			ctx.context.internalAdapter,
+			{
+				execute: () =>
+					ctx.context.internalAdapter.createPaymentReceipt(
+						buildC2BReceiptInput(result, body),
+					),
+				event: (receipt) => unmatchedC2BReceiptEvent(ctx, receipt),
+			},
+		);
+		await runPostCommitEffects(ctx, {
+			event: change.event,
+			scope: EventsEnum.PAYMENT_RECEIPT_UNMATCHED,
+		});
+		return change.result.id;
+	} catch (error) {
+		if (!isUniqueConstraintViolation(error)) {
+			throw error;
+		}
+		return undefined;
+	}
+};
+
 export const settleC2BConfirmationBody = async (
 	ctx: GenericEndpointContext,
 	body: C2BCallbackBody,
@@ -956,34 +1010,39 @@ export const settleC2BConfirmationBody = async (
 	}
 
 	if (result.duplicate) {
-		if (result.receipt_id && result.receipt_unverified) {
-			await ctx.context.internalAdapter.updatePaymentReceiptUnderLock(
-				result.receipt_id,
-				(current) =>
-					isConflictingC2BReceipt(current) || !current.raw_payload.verification
-						? null
-						: {
-								amount: result.callback.transaction_amount,
-								raw_payload: { callback: result.callback, payload: body },
-							},
+		const receiptId = result.receipt_id;
+		if (receiptId && result.receipt_unverified) {
+			const change = await atomicStateChange(
+				ctx.context.adapter,
+				ctx.context.internalAdapter,
+				{
+					execute: () =>
+						ctx.context.internalAdapter.updatePaymentReceiptUnderLock(
+							receiptId,
+							(current) =>
+								isConflictingC2BReceipt(current) ||
+								!current.raw_payload.verification
+									? null
+									: {
+											amount: result.callback.transaction_amount,
+											raw_payload: { callback: result.callback, payload: body },
+										},
+						),
+					event: (receipt) =>
+						receipt && !receipt.matched_invoice_id && !receipt.payment_intent_id
+							? unmatchedC2BReceiptEvent(ctx, receipt)
+							: null,
+				},
 			);
+			await runPostCommitEffects(ctx, {
+				event: change.event,
+				scope: EventsEnum.PAYMENT_RECEIPT_UNMATCHED,
+			});
 		}
 		return "duplicate";
 	}
 
-	try {
-		await atomicStateChange(ctx.context.adapter, ctx.context.internalAdapter, {
-			execute: () =>
-				ctx.context.internalAdapter.createPaymentReceipt(
-					buildC2BReceiptInput(result, body),
-				),
-			event: () => null,
-		});
-	} catch (error) {
-		if (!isUniqueConstraintViolation(error)) {
-			throw error;
-		}
-	}
+	await storeUnmatchedC2BReceipt(ctx, result, body);
 	return "unmatched";
 };
 
@@ -1780,25 +1839,11 @@ export const receiveDarajaC2BConfirmation = () =>
 						};
 					}
 				} else if (!result.duplicate) {
-					let receiptId: string | undefined;
-					try {
-						const change = await atomicStateChange(
-							ctx.context.adapter,
-							ctx.context.internalAdapter,
-							{
-								execute: () =>
-									ctx.context.internalAdapter.createPaymentReceipt(
-										buildC2BReceiptInput(result, ctx.body),
-									),
-								event: () => null,
-							},
-						);
-						receiptId = change.result.id;
-					} catch (error) {
-						if (!isUniqueConstraintViolation(error)) {
-							throw error;
-						}
-					}
+					const receiptId = await storeUnmatchedC2BReceipt(
+						ctx,
+						result,
+						ctx.body,
+					);
 					callbackOutcome = {
 						...confirmationFields,
 						outcome: receiptId
