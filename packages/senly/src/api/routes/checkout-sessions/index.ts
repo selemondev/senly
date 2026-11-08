@@ -75,6 +75,7 @@ import {
 	readIdempotencyKey,
 	settleIdempotencyFailure,
 } from "@/core/idempotency";
+import { lineTaxCalculator } from "@/core/ledger/tax-allocation";
 import { initiateProviderPaymentOrFail } from "@/core/payments/initiate-provider-payment";
 import { consumeStkPromptAllowance } from "@/core/payments/stk-prompt-limit";
 import type {
@@ -92,8 +93,7 @@ import {
 	checkoutSessionLineItemListRequestSchema,
 } from "@/core/schemas";
 import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
-import type { InternalAdapter } from "@/core/types/context";
-import type { DBAdapter } from "@/core/types/db/adapter";
+import type { InternalAdapter, PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
 
 import { createPaymentEndpoint } from "../..";
@@ -275,7 +275,7 @@ const closedSessionRefusal = (
 };
 
 const priceSession = async (
-	context: { adapter: DBAdapter; internalAdapter: InternalAdapter },
+	context: Pick<PaymentContext, "adapter" | "internalAdapter" | "options">,
 	session: {
 		id: string;
 		mode: string;
@@ -309,12 +309,14 @@ const priceSession = async (
 		discount,
 		totals: priceCheckoutLines(lines, discount, applicability.eligible, {
 			invoicePricing,
+			lineTax: lineTaxCalculator(context.options),
+			customerId: session.customer_id,
 		}),
 	};
 };
 
 const buildPublicSession = async (
-	context: { adapter: DBAdapter; internalAdapter: InternalAdapter },
+	context: Pick<PaymentContext, "adapter" | "internalAdapter" | "options">,
 	session: CheckoutSessionResponse,
 ): Promise<CheckoutSessionPublicResponse> => {
 	const { totals, discount } = await priceSession(context, session);
@@ -1262,6 +1264,7 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 									customer_id: session.customer_id,
 									lines,
 									invoicePricing: subscriptionMode,
+									lineTax: lineTaxCalculator(ctx.context.options),
 								},
 							)
 						: priceCheckoutLines(lines, null, undefined, {
