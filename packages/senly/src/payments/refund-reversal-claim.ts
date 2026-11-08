@@ -137,6 +137,7 @@ const storedReversalResultSchema = z.object({
 	reversal_result_code: z.union([z.number(), z.string()]),
 	reversal_result_desc: z.string(),
 	reversal_transaction_id: z.string().nullish(),
+	reversal_result_amount: z.number().int().optional().catch(undefined),
 });
 
 export const requeueStoredReversalResult = async (
@@ -156,6 +157,7 @@ export const requeueStoredReversalResult = async (
 		result_code: stored.reversal_result_code,
 		result_desc: stored.reversal_result_desc,
 		transaction_id: stored.reversal_transaction_id ?? null,
+		amount: stored.reversal_result_amount ?? null,
 	};
 	await enqueueRefundResult(queues, {
 		refund_id: flagged.id,
@@ -166,6 +168,7 @@ export const requeueStoredReversalResult = async (
 		result_code: stored.reversal_result_code,
 		result_description: stored.reversal_result_desc,
 		provider_transaction_id: stored.reversal_transaction_id ?? undefined,
+		reversed_amount: stored.reversal_result_amount,
 	});
 };
 
@@ -236,6 +239,7 @@ const ATTEMPT_STATE_KEYS = new Set([
 	"reversal_result_code",
 	"reversal_result_desc",
 	"reversal_transaction_id",
+	"reversal_result_amount",
 	"provider_callback_id",
 ]);
 

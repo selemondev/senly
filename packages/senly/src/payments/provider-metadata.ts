@@ -58,6 +58,7 @@ export const reversalResultFields = (
 		| "result_code"
 		| "result_description"
 		| "provider_transaction_id"
+		| "reversed_amount"
 		| "provider_callback_id"
 	>,
 ) => ({
@@ -65,6 +66,7 @@ export const reversalResultFields = (
 	reversal_result_code: data.result_code,
 	reversal_result_desc: data.result_description,
 	reversal_transaction_id: data.provider_transaction_id ?? null,
+	reversal_result_amount: data.reversed_amount,
 	...providerCallbackIdField(data.provider_callback_id),
 });
 
