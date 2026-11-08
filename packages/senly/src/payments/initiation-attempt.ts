@@ -100,6 +100,13 @@ export const stkAttemptState = (
 	return "not_sent";
 };
 
+export const hasInitiationClaim = (
+	intent: Pick<
+		PaymentIntentResponse,
+		"provider_metadata" | "provider_transaction_id"
+	>,
+) => stkAttemptState(intent, initiationAttempt(intent)) !== "not_sent";
+
 export const claimedInitiationMetadata = (
 	intent: Pick<
 		PaymentIntentResponse,

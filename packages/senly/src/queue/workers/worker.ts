@@ -99,6 +99,7 @@ import {
 import { initiateProviderPayment } from "@/core/payments/initiate-provider-payment";
 import {
 	earlierCheckoutRequestIds,
+	hasInitiationClaim,
 	initiationAttempt,
 	isUnsentPaymentIntent,
 	providerMetadataRecord,
@@ -366,16 +367,29 @@ const storedProviderPayload = async (
 };
 
 const recoverWorkerPaymentIntentInitiationFailure = async (
+	adapter: DBAdapter,
 	internalAdapter: InternalAdapter,
 	paymentIntentId: string,
 ) => {
-	await internalAdapter.updatePaymentIntentStatusIfCurrent(
-		paymentIntentId,
-		[PaymentIntentStatus.PROCESSING],
-		{
-			status: PaymentIntentStatus.REQUIRES_CONFIRMATION,
-			last_error: paymentErrorFor("payment_initiation_failed", realClock.now()),
+	await runWithTransaction(
+		adapter,
+		async () => {
+			await internalAdapter.lockPaymentIntent(paymentIntentId);
+			const live = await internalAdapter.findPaymentIntentById(paymentIntentId);
+			if (!live || hasInitiationClaim(live)) return;
+			await internalAdapter.updatePaymentIntentStatusIfCurrent(
+				paymentIntentId,
+				[PaymentIntentStatus.PROCESSING],
+				{
+					status: PaymentIntentStatus.REQUIRES_CONFIRMATION,
+					last_error: paymentErrorFor(
+						"payment_initiation_failed",
+						realClock.now(),
+					),
+				},
+			);
 		},
+		{ requireTransaction: true },
 	);
 };
 
@@ -4074,6 +4088,7 @@ const autoChargeInvoice = async (
 		await initiateProviderPayment(queues, confirmedPaymentIntent);
 	} catch (error) {
 		await recoverWorkerPaymentIntentInitiationFailure(
+			adapter,
 			internalAdapter,
 			paymentIntent.id,
 		);
