@@ -9,6 +9,7 @@ import { DomainLaneError } from "../../lib/domain-client";
 import { explainDomainError } from "../../lib/domain-errors";
 import { initialBenefitGrantsSearch } from "../benefit-grants/search";
 import { initialBenefitsSearch } from "../benefits/search";
+import { initialCallbacksSearch } from "../callbacks/search";
 import { initialCheckoutSessionsSearch } from "../checkout-sessions/search";
 import { initialDiscountsSearch } from "../discounts/search";
 import { initialEventsSearch } from "../events/search";
@@ -66,6 +67,16 @@ const backToList = (code: DomainErrorCode | null): ReactNode => {
 					className={LINK_CLASS}
 				>
 					Back to receipts
+				</Link>
+			);
+		case "unknown_provider_callback":
+			return (
+				<Link
+					to="/callbacks"
+					search={initialCallbacksSearch}
+					className={LINK_CLASS}
+				>
+					Back to callbacks
 				</Link>
 			);
 		case "unknown_payment_method":

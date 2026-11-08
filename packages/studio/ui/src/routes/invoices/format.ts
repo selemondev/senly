@@ -1,9 +1,62 @@
 import type {
+	InvoiceCollection,
 	InvoiceFull,
 	InvoiceStatus,
 	InvoiceSummary,
 } from "../../../../src/lanes/domain/contract";
-import { formatMoney } from "../../lib/domain-format";
+import { formatListTime, formatMoney } from "../../lib/domain-format";
+
+const COUNT = new Intl.NumberFormat("en-US");
+
+const zonedFormats = new Map<string, Intl.DateTimeFormat | null>();
+
+const zonedFormat = (
+	zone: string,
+	withYear: boolean,
+): Intl.DateTimeFormat | null => {
+	const key = `${zone}|${withYear}`;
+	const cached = zonedFormats.get(key);
+	if (cached !== undefined) return cached;
+	let format: Intl.DateTimeFormat | null;
+	try {
+		format = new Intl.DateTimeFormat("en-US", {
+			timeZone: zone,
+			year: withYear ? "numeric" : undefined,
+			month: "short",
+			day: "numeric",
+			hour: "numeric",
+			minute: "2-digit",
+			timeZoneName: "short",
+		});
+	} catch {
+		format = null;
+	}
+	zonedFormats.set(key, format);
+	return format;
+};
+
+export const formatZonedTime = (
+	iso: string,
+	zone: string,
+	now: Date = new Date(),
+): string => {
+	const at = new Date(iso);
+	if (Number.isNaN(at.getTime())) return iso;
+	const format = zonedFormat(
+		zone,
+		at.getUTCFullYear() !== now.getUTCFullYear(),
+	);
+	return format === null
+		? `${formatListTime(iso, now)} ${zone}`
+		: format.format(at);
+};
+
+export const attemptOf = (attempt: number, maxAttempts: number): string =>
+	`${COUNT.format(attempt)} of ${COUNT.format(maxAttempts)}`;
+
+export const nextAttempt = (
+	collection: Pick<InvoiceCollection, "attemptCount" | "maxAttempts">,
+): number => Math.min(collection.attemptCount + 1, collection.maxAttempts);
 
 export const dueOrPaid = (
 	invoice: Pick<InvoiceSummary, "status" | "paidAt" | "dueDate">,
