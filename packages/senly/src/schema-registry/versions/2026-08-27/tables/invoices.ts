@@ -51,6 +51,8 @@ export const invoiceSchema = defineTable(
 		autoAdvance: column.boolean("auto_advance").default(true).notNull(),
 		attemptCount: column.integer("attempt_count").default(0).notNull(),
 		nextPaymentAttempt: column.timestamptz("next_payment_attempt"),
+		dunningStartedAt: column.timestamptz("dunning_started_at"),
+		dunningRemindedAttempt: column.integer("dunning_reminded_attempt"),
 		customerName: column.string("customer_name", { length: 255 }),
 		customerEmail: column.string("customer_email", { length: 255 }),
 		customerPhone: column.string("customer_phone", { length: 20 }),

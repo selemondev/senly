@@ -15,6 +15,9 @@ export const DUNNING_SCAN_LEAD_DAYS = Math.max(
 	-REMINDER_STAGES[0].offsetDays,
 );
 
+export const dunningScanLeadDays = (offsetsDays: readonly number[]): number =>
+	Math.max(0, -(offsetsDays[0] ?? 0));
+
 export type DunningAction =
 	| { kind: "uncollectible" }
 	| {
@@ -29,27 +32,41 @@ const scheduledAtFor = (
 	dueDate: number,
 	graceAt: number,
 	index: number,
+	offsetsDays: readonly number[],
 ): number =>
-	index < REMINDER_STAGES.length
-		? dueDate + REMINDER_STAGES[index]!.offsetDays * SECONDS_PER_DAY
+	index < offsetsDays.length
+		? dueDate + offsetsDays[index]! * SECONDS_PER_DAY
 		: graceAt;
+
+const stageForOffset = (offsetDays: number): DunningStage => {
+	if (offsetDays < 0) {
+		return "upcoming";
+	}
+	return offsetDays === 0 ? "due" : "overdue";
+};
 
 // After missed runs it sends only the latest due stage and skips the rest, never a burst.
 export const planDunningAction = (input: {
 	dueDate: number;
 	attemptCount: number;
 	now: number;
+	offsetsDays?: readonly number[];
+	uncollectibleAfterDays?: number;
 }): DunningAction => {
 	const { dueDate, attemptCount, now } = input;
+	const offsetsDays =
+		input.offsetsDays ?? REMINDER_STAGES.map((stage) => stage.offsetDays);
+	const uncollectibleAfterDays =
+		input.uncollectibleAfterDays ?? UNCOLLECTIBLE_GRACE_DAYS;
 
-	const graceAt = dueDate + UNCOLLECTIBLE_GRACE_DAYS * SECONDS_PER_DAY;
+	const graceAt = dueDate + uncollectibleAfterDays * SECONDS_PER_DAY;
 	if (now >= graceAt) {
 		return { kind: "uncollectible" };
 	}
 
 	let dueIndex = -1;
-	for (let i = 0; i < REMINDER_STAGES.length; i++) {
-		if (now >= dueDate + REMINDER_STAGES[i]!.offsetDays * SECONDS_PER_DAY) {
+	for (let i = 0; i < offsetsDays.length; i++) {
+		if (now >= dueDate + offsetsDays[i]! * SECONDS_PER_DAY) {
 			dueIndex = i;
 		}
 	}
@@ -59,15 +76,25 @@ export const planDunningAction = (input: {
 	if (dueIndex < 0 || safeAttemptCount > dueIndex) {
 		return {
 			kind: "wait",
-			nextAttemptAt: scheduledAtFor(dueDate, graceAt, safeAttemptCount),
+			nextAttemptAt: scheduledAtFor(
+				dueDate,
+				graceAt,
+				safeAttemptCount,
+				offsetsDays,
+			),
 		};
 	}
 
 	const attemptCountAfter = dueIndex + 1;
 	return {
 		kind: "remind",
-		stage: REMINDER_STAGES[dueIndex]!.stage,
+		stage: stageForOffset(offsetsDays[dueIndex]!),
 		attemptCount: attemptCountAfter,
-		nextAttemptAt: scheduledAtFor(dueDate, graceAt, attemptCountAfter),
+		nextAttemptAt: scheduledAtFor(
+			dueDate,
+			graceAt,
+			attemptCountAfter,
+			offsetsDays,
+		),
 	};
 };

@@ -78,6 +78,12 @@ export const invoiceSchema: any = pgTable(
 			withTimezone: true,
 			mode: "date",
 		}),
+		dunningStartedAt: timestamp("dunning_started_at", {
+			precision: 6,
+			withTimezone: true,
+			mode: "date",
+		}),
+		dunningRemindedAttempt: integer("dunning_reminded_attempt"),
 		customerName: varchar("customer_name", { length: 255 }),
 		customerEmail: varchar("customer_email", { length: 255 }),
 		customerPhone: varchar("customer_phone", { length: 20 }),
