@@ -52,7 +52,10 @@ import {
 	voidSubscriptionInvoicesInTransaction,
 } from "@/core/invoices/void-invoice";
 import { initiateProviderPayment } from "@/core/payments/initiate-provider-payment";
-import { withInitiationNotBefore } from "@/core/payments/initiation-attempt";
+import {
+	latestPromptAt,
+	withInitiationNotBefore,
+} from "@/core/payments/initiation-attempt";
 import type {
 	SubscriptionCancelRequest,
 	SubscriptionCreateRequest,
@@ -309,6 +312,25 @@ const pendingProrationInvoices = async (
 
 const PRORATION_PROMPT_SPACING_MS = 60_000;
 
+const promptDelayAfterPromptsInFlight = async (
+	ctx: SubscriptionRouteContext,
+	paymentIntent: { customer_id: string; phone_number: string },
+) => {
+	const inFlight =
+		await ctx.context.internalAdapter.findLivePaymentIntentsInFlight(
+			paymentIntent.customer_id,
+			paymentIntent.phone_number,
+		);
+	const latest = inFlight.reduce(
+		(latest, intent) => Math.max(latest, latestPromptAt(intent)),
+		0,
+	);
+	return Math.max(
+		0,
+		latest + PRORATION_PROMPT_SPACING_MS - realClock.now().getTime(),
+	);
+};
+
 export const startSubscriptionProrationAutoCharge = async (
 	ctx: SubscriptionRouteContext,
 	subscriptionId: string,
@@ -320,16 +342,9 @@ export const startSubscriptionProrationAutoCharge = async (
 		purposes,
 	);
 	let firstFailure: unknown = null;
-	let livePrompts = 0;
 	for (const invoice of invoices) {
 		try {
-			const queued = await chargeProrationInvoice(
-				ctx,
-				subscriptionId,
-				invoice,
-				livePrompts * PRORATION_PROMPT_SPACING_MS,
-			);
-			if (queued === "live") livePrompts++;
+			await chargeProrationInvoice(ctx, subscriptionId, invoice);
 		} catch (error) {
 			firstFailure ??= error;
 		}
@@ -341,8 +356,7 @@ const chargeProrationInvoice = async (
 	ctx: SubscriptionRouteContext,
 	subscriptionId: string,
 	invoice: { id: string; payment_intent_id: string },
-	liveDelayMs: number,
-): Promise<"live" | "clocked" | null> => {
+) => {
 	const startedAt = realClock.now().getTime();
 	const route = ctx.request?.url
 		? new URL(ctx.request.url).pathname
@@ -355,10 +369,12 @@ const chargeProrationInvoice = async (
 		!paymentIntent ||
 		paymentIntent.status !== PaymentIntentStatus.REQUIRES_CONFIRMATION
 	) {
-		return null;
+		return;
 	}
 
-	const delayMs = paymentIntent.test_clock_id ? 0 : liveDelayMs;
+	const delayMs = paymentIntent.test_clock_id
+		? 0
+		: await promptDelayAfterPromptsInFlight(ctx, paymentIntent);
 	const { result, event } = await atomicStateChange(
 		ctx.context.adapter,
 		ctx.context.internalAdapter,
@@ -424,7 +440,7 @@ const chargeProrationInvoice = async (
 		},
 	);
 
-	if (!result) return null;
+	if (!result) return;
 
 	try {
 		await initiateProviderPayment(requireSubscriptionQueues(ctx), result, {
@@ -468,7 +484,6 @@ const chargeProrationInvoice = async (
 			},
 		}),
 	});
-	return paymentIntent.test_clock_id ? "clocked" : "live";
 };
 
 const subscriptionExample = {
