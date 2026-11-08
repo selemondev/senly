@@ -261,4 +261,5 @@ export const providerCallbackOutcome = pgEnum("provider_callback_outcome", [
 	"refused",
 	"dropped",
 	"failed",
+	"interim_result",
 ]);

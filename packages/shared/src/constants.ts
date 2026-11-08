@@ -301,6 +301,7 @@ export enum ProviderCallbackOutcome {
 	REFUSED = "refused",
 	DROPPED = "dropped",
 	FAILED = "failed",
+	INTERIM_RESULT = "interim_result",
 }
 
 export enum CheckoutSessionMode {
