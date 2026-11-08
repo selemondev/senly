@@ -283,7 +283,8 @@ export const ensureSubscriptionModifiable = (
 		throw new ApiError(
 			`Subscription '${subscription.id}' is '${subscription.status}' and cannot be modified`,
 			"SUBSCRIPTION_NOT_ACTIVE",
-			400,
+			409,
+			{ status: subscription.status },
 		);
 	}
 };

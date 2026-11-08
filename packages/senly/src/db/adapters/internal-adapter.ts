@@ -12845,7 +12845,8 @@ export const createInternalAdapter = (
 						`Cannot report usage for a subscription in ${subscription.status} status. ` +
 							`Subscription must be ACTIVE, TRIALING or PAST_DUE.`,
 						"SUBSCRIPTION_NOT_ACTIVE",
-						400,
+						409,
+						{ status: subscription.status },
 					);
 				}
 				const price = await findOne("prices", [
