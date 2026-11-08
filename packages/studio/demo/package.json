@@ -15,12 +15,12 @@
     "check-types": "tsc --noEmit --project tsconfig.json"
   },
   "devDependencies": {
-    "@electric-sql/pglite": "0.5.8",
+    "@electric-sql/pglite": "0.5.14",
     "@noble/ciphers": "^2.4.0",
     "@noble/hashes": "^2.4.0",
     "@senly/studio": "workspace:*",
     "@tailwindcss/vite": "^4.3.3",
-    "@types/node": "^26.6.5",
+    "@types/node": "^26.6.6",
     "@types/pg": "^8.23.1",
     "@vitejs/plugin-react": "^6.1.2",
     "buffer": "^6.0.3",
