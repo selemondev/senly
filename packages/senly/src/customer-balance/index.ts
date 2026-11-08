@@ -193,12 +193,12 @@ export const stalePaymentIntentAmount = async (
 	if (
 		!invoice ||
 		!APPLICABLE_INVOICE_STATUSES.includes(invoice.status) ||
-		invoice.amount_due === intent.amount
+		intent.amount <= invoice.amount_due
 	) {
 		return null;
 	}
 	return new ApiError(
-		`Payment intent '${intent.id}' is for ${intent.amount}, but invoice '${invoice.id}' now has ${invoice.amount_due} due; pay the invoice's current amount due instead.`,
+		`Payment intent '${intent.id}' is for ${intent.amount}, but invoice '${invoice.id}' now has only ${invoice.amount_due} due; pay the invoice's current amount due instead.`,
 		"PAYMENT_INTENT_AMOUNT_STALE",
 		409,
 		{
