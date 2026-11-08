@@ -2909,9 +2909,13 @@ type UnappliedReversalResult =
 			code: "reversal_late_success";
 			reason:
 				| "reversal_succeeded_after_cancel"
-				| "reversal_succeeded_on_earlier_attempt";
+				| "reversal_succeeded_on_two_attempts";
 	  }
 	| { code: "reversal_amount_mismatch"; reason: "reversal_amount_mismatch" };
+
+const settledByRetiredAttemptSchema = z.object({
+	settled_by_retired_attempt: z.literal(true),
+});
 
 const resolveReversalClaim = async (
 	internalAdapter: InternalAdapter,
@@ -3163,19 +3167,23 @@ const applyRefundResult = async (
 					};
 
 					const current = await internalAdapter.lockRefund(data.refund_id);
-					if (data.retired_attempt && current) {
-						if (data.result_code !== 0) {
-							return ignored();
-						}
-						if (
-							current.status === RefundStatus.PROCESSING ||
-							current.status === RefundStatus.SUCCEEDED
-						) {
-							return flagUnapplied(current, {
-								code: "reversal_late_success",
-								reason: "reversal_succeeded_on_earlier_attempt",
-							});
-						}
+					if (
+						data.retired_attempt &&
+						(data.result_code !== 0 ||
+							current?.status === RefundStatus.SUCCEEDED)
+					) {
+						return ignored();
+					}
+					if (
+						current?.status === RefundStatus.SUCCEEDED &&
+						data.result_code === 0 &&
+						settledByRetiredAttemptSchema.safeParse(current.provider_metadata)
+							.success
+					) {
+						return flagUnapplied(current, {
+							code: "reversal_late_success",
+							reason: "reversal_succeeded_on_two_attempts",
+						});
 					}
 					if (
 						current?.status === RefundStatus.CANCELED &&
@@ -3202,6 +3210,9 @@ const applyRefundResult = async (
 						...reversalResultFields(data),
 						...(statusConfirmsFailure
 							? { [REVERSAL_FAILURE_CONFIRMED_AT]: realClock.now().getTime() }
+							: {}),
+						...(data.retired_attempt
+							? { settled_by_retired_attempt: true }
 							: {}),
 					};
 
