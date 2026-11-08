@@ -27,6 +27,14 @@ A meter adds up a customer's usage events, and each renewal invoice of a subscri
 - An event or usage record dated in the ended period and sent before the grace ends bills once, on that period's renewal invoice.
 - After the renewal, an event dated in the ended period is refused with `TIMESTAMP_IN_INVOICED_PERIOD` and a usage record with `RECORDED_AT_IN_INVOICED_PERIOD`.
 
+## Event cancellation
+
+`billing.meterEvents.cancel({ id })` and `POST /meter_events/:id/cancel` cancel one meter event. A canceled event keeps its record with `canceled_at` and leaves meter usage, renewal invoices, `GET /meter_events` and Studio.
+
+- An event recorded more than 24 hours ago is refused with `409 METER_EVENT_CANCEL_WINDOW_CLOSED`.
+- An event dated before the open period of a subscription that bills its meter is refused with `409 METER_EVENT_PERIOD_INVOICED`; during the finalization grace, an event in the ended period can still be canceled.
+- A second cancel returns the canceled event unchanged, and resending the event's idempotency key returns the canceled event.
+
 ## Aggregations
 
 A meter's `aggregation` sets the quantity each period bills from the customer's matching events. Every aggregation except `COUNT` reads the event property named in `aggregation_property`.

@@ -5,6 +5,7 @@ import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
 import { versionMiddleware } from "@/core/api/middlewares/version";
 import { openapi } from "@/core/api/utils/openapi";
 import {
+	errorSchema,
 	internalErrorResponse,
 	rateLimitResponse,
 	serviceUnavailableResponse,
@@ -32,6 +33,7 @@ import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
 import type { RateLimiters } from "@/core/types/redis";
 
 import { createPaymentEndpoint } from "../..";
+import { resolveCustomerClock } from "../customer-clock";
 
 const METER_EVENT_MAX_FUTURE_MS = 5 * 60 * 1000;
 const METER_EVENT_MAX_AGE_MS = 35 * 24 * 60 * 60 * 1000;
@@ -292,7 +294,8 @@ export const retrieveMeterEvent = (r: RateLimiters) =>
 				openapi: openapi({
 					summary: "Retrieve a meter event",
 					tags: ["Meters"],
-					description: "Retrieve a meter event.",
+					description:
+						"Retrieve a meter event. A canceled event carries canceled_at in Unix seconds.",
 					responses: responses("Meter event retrieved"),
 				}),
 			},
@@ -309,6 +312,76 @@ export const retrieveMeterEvent = (r: RateLimiters) =>
 			return ctx.json(result);
 		},
 	);
+export const cancelMeterEvent = (r: RateLimiters) =>
+	createPaymentEndpoint(
+		"/meter_events/:id/cancel",
+		{
+			method: "POST",
+			operationId: "cancelMeterEvent",
+			use: use(r, "update"),
+			params: usageEventRetrieveSchema,
+			metadata: {
+				openapi: openapi({
+					summary: "Cancel a meter event",
+					tags: ["Meters"],
+					description:
+						"Cancel a meter event within 24 hours of recording it, while its billing period is not invoiced. " +
+						"A canceled event leaves meter usage, invoices and the meter event list, and keeps canceled_at. " +
+						"Canceling a canceled event returns it unchanged. An event recorded more than 24 hours ago is " +
+						"refused (409 METER_EVENT_CANCEL_WINDOW_CLOSED), and one dated in an invoiced billing period is " +
+						"refused (409 METER_EVENT_PERIOD_INVOICED).",
+					responses: {
+						...responses("Meter event canceled"),
+						"404": {
+							description: "Meter event not found",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"METER_EVENT_NOT_FOUND",
+									]),
+								},
+							},
+						},
+						"409": {
+							description:
+								"The event was recorded more than 24 hours ago, or its billing period is invoiced",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"METER_EVENT_CANCEL_WINDOW_CLOSED",
+										"METER_EVENT_PERIOD_INVOICED",
+									]),
+								},
+							},
+						},
+					},
+				}),
+			},
+		},
+		async (ctx) => {
+			const { internalAdapter } = ctx.context;
+			const existing = await internalAdapter.findUsageEventById(ctx.params.id);
+			if (!existing)
+				notFound(
+					`Meter event ${ctx.params.id} not found`,
+					"METER_EVENT_NOT_FOUND",
+				);
+			const clock = existing?.customer_id
+				? await resolveCustomerClock(internalAdapter, existing.customer_id)
+				: await resolveRowClock(internalAdapter, null);
+			const canceled = await runWithClock(clock, () =>
+				internalAdapter.cancelUsageEvent(ctx.params.id),
+			);
+			if (!canceled)
+				notFound(
+					`Meter event ${ctx.params.id} not found`,
+					"METER_EVENT_NOT_FOUND",
+				);
+			return ctx.json(canceled);
+		},
+	);
 export const listMeterEvents = (r: RateLimiters) =>
 	createPaymentEndpoint(
 		"/meter_events",
@@ -322,7 +395,7 @@ export const listMeterEvents = (r: RateLimiters) =>
 				openapi: openapi({
 					summary: "List meter events",
 					tags: ["Meters"],
-					description: "List meter events.",
+					description: "List meter events that are not canceled.",
 					responses: responses("Meter events listed"),
 				}),
 			},

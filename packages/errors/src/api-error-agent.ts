@@ -264,6 +264,14 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		"Send meter events within 35 days of the usage they record.",
 		"Do not resend this event; usage older than 35 days is no longer accepted as a meter event.",
 	),
+	METER_EVENT_CANCEL_WINDOW_CLOSED: refusal(
+		"Leave this event in place; correct its usage with a refund through POST /refunds after it is billed, or with meter credits for the customer.",
+		"Do not retry; a meter event can be canceled only within 24 hours of being recorded (context.created_at).",
+	),
+	METER_EVENT_PERIOD_INVOICED: refusal(
+		"Leave this event in place; correct its billed usage with a refund through POST /refunds or with meter credits for the customer.",
+		"Do not retry; the billing period of this event on the subscription named in context.subscription_id is already invoiced.",
+	),
 	METER_ALREADY_SUBSCRIBED: refusal(
 		"Add the metered price to the subscription named in context.subscription_id, or cancel that subscription first; to bill one customer's usage on several subscriptions, set metering.allowSharedMeterSubscriptions: true in createSenly.",
 		"Do not retry; add the metered price to the subscription named in context.subscription_id instead of creating another subscription on the same meter.",

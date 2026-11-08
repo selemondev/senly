@@ -1929,6 +1929,7 @@ const usageEventResponse = (result: DbUsageEvent): UsageEventResponse => ({
 	idempotency_key: result.idempotency_key,
 	timestamp: Math.floor(result.timestamp.getTime() / 1000),
 	created_at: Math.floor(result.created_at.getTime() / 1000),
+	canceled_at: toUnix(result.canceled_at ?? null),
 });
 
 const usageRecordResponse = (result: DbUsageRecord) => ({
@@ -2917,6 +2918,7 @@ export const createInternalAdapter = (
 			{ field: "customer_id", value: customerId },
 			{ field: "name", value: meter.event_name },
 			{ field: "timestamp", value: periodEnd, operator: "lt" },
+			{ field: "canceled_at", value: null },
 		];
 		if (meter.aggregation !== "LAST_EVER") {
 			filters.push({
@@ -2993,6 +2995,49 @@ export const createInternalAdapter = (
 							),
 					),
 		);
+	};
+
+	const invoicedItemForUsage = async (
+		customerId: string,
+		timestamp: Date,
+		meterIds: ReadonlySet<string>,
+	): Promise<DbSubscriptionItem | undefined> => {
+		const closedSubscriptions = (
+			await findMany(
+				"subscriptions",
+				[{ field: "customer_id", value: customerId }],
+				{ limit: 1000, lock: "share" },
+			)
+		).filter(
+			(subscription) =>
+				timestamp <
+				(subscription.ended_at ?? subscription.current_period_start),
+		);
+		if (closedSubscriptions.length === 0 || meterIds.size === 0) {
+			return undefined;
+		}
+		const items = (
+			await findMany(
+				"subscription_items",
+				[
+					{
+						field: "subscription_id",
+						value: closedSubscriptions.map((subscription) => subscription.id),
+						operator: "in",
+					},
+				],
+				{ limit: 1000 },
+			)
+		).filter((item) => item.ended_at === null || timestamp < item.ended_at);
+		const priceMeterIds = new Map(
+			[...(await pricesById(items.map((item) => item.price_id)))].map(
+				([id, price]) => [id, price.meter_id],
+			),
+		);
+		return items.find((item) => {
+			const meterId = item.meter_id ?? priceMeterIds.get(item.price_id);
+			return !!meterId && meterIds.has(meterId);
+		});
 	};
 
 	const findAllUsageRecords = async (
@@ -11675,59 +11720,17 @@ export const createInternalAdapter = (
 				const result = await runWithTransaction(
 					adapter,
 					async () => {
-						const closedSubscriptions = (
-							await findMany(
-								"subscriptions",
-								[{ field: "customer_id", value: customer.id }],
-								{ limit: 1000, lock: "share" },
-							)
-						).filter(
-							(subscription) =>
-								input.timestamp <
-								(subscription.ended_at ?? subscription.current_period_start),
+						const closedItem = await invoicedItemForUsage(
+							customer.id,
+							input.timestamp,
+							acceptingMeterIds,
 						);
-						if (closedSubscriptions.length > 0) {
-							const items = (
-								await findMany(
-									"subscription_items",
-									[
-										{
-											field: "subscription_id",
-											value: closedSubscriptions.map(
-												(subscription) => subscription.id,
-											),
-											operator: "in",
-										},
-									],
-									{ limit: 1000 },
-								)
-							).filter(
-								(item) =>
-									item.ended_at === null || input.timestamp < item.ended_at,
+						if (closedItem) {
+							throw new ApiError(
+								`Event timestamp ${input.timestamp.toISOString()} falls before the open billing period of subscription ${addPrefix("subscriptions", closedItem.subscription_id)}, which is already invoiced`,
+								"TIMESTAMP_IN_INVOICED_PERIOD",
+								400,
 							);
-							const priceIds = [...new Set(items.map((item) => item.price_id))];
-							const priceMeterIds = new Map(
-								(priceIds.length > 0
-									? await findMany(
-											"prices",
-											[{ field: "id", value: priceIds, operator: "in" }],
-											{ limit: priceIds.length },
-										)
-									: []
-								).map((price) => [price.id, price.meter_id]),
-							);
-							const closedItem = items.find((item) => {
-								const meterId =
-									item.meter_id ?? priceMeterIds.get(item.price_id);
-								return !!meterId && acceptingMeterIds.has(meterId);
-							});
-							if (closedItem) {
-								throw new ApiError(
-									`Event timestamp ${input.timestamp.toISOString()} falls before the open billing period of subscription ${addPrefix("subscriptions", closedItem.subscription_id)}, which is already invoiced`,
-									"TIMESTAMP_IN_INVOICED_PERIOD",
-									400,
-								);
-							}
 						}
 						return create("usage_events", {
 							external_customer_id: input.external_customer_id,
@@ -11756,6 +11759,68 @@ export const createInternalAdapter = (
 			return result ? usageEventResponse(result) : null;
 		},
 
+		cancelUsageEvent: async (eventId: string) => {
+			const event = await findOne("usage_events", [
+				{ field: "id", value: eventId },
+			]);
+			if (!event) return null;
+			if (event.canceled_at) return usageEventResponse(event);
+			const meterEventId = addPrefix("usage_events", event.id);
+			if (realClock.now().getTime() - event.created_at.getTime() > MS_PER_DAY) {
+				throw new ApiError(
+					`Meter event ${meterEventId} was recorded more than 24 hours ago and can no longer be canceled`,
+					"METER_EVENT_CANCEL_WINDOW_CLOSED",
+					409,
+					{
+						meter_event_id: meterEventId,
+						created_at: toUnix(event.created_at),
+					},
+				);
+			}
+			const meterIds = new Set(
+				(
+					await findMany("meters", [{ field: "event_name", value: event.name }])
+				).flatMap((meter) =>
+					!meter.filter || isJsonSubset(meter.filter, event.properties)
+						? [meter.id]
+						: [],
+				),
+			);
+			return runWithTransaction(adapter, async () => {
+				const invoiced = event.customer_id
+					? await invoicedItemForUsage(
+							event.customer_id,
+							event.timestamp,
+							meterIds,
+						)
+					: undefined;
+				if (invoiced) {
+					const subscription = addPrefix(
+						"subscriptions",
+						invoiced.subscription_id,
+					);
+					throw new ApiError(
+						`Meter event ${meterEventId} falls in a billing period of subscription ${subscription} that is already invoiced`,
+						"METER_EVENT_PERIOD_INVOICED",
+						409,
+						{ meter_event_id: meterEventId, subscription_id: subscription },
+					);
+				}
+				const canceled = await update(
+					"usage_events",
+					[
+						{ field: "id", value: event.id },
+						{ field: "canceled_at", value: null },
+					],
+					{ canceled_at: now() },
+				);
+				const current =
+					canceled ??
+					(await findOne("usage_events", [{ field: "id", value: event.id }]));
+				return current ? usageEventResponse(current) : null;
+			});
+		},
+
 		findUsageEventByIdempotencyKey: async (
 			customerId: string,
 			eventName: string,
@@ -11775,7 +11840,7 @@ export const createInternalAdapter = (
 			endingBefore,
 			where,
 		): Promise<AdapterList<UsageEventListResponse>> => {
-			const filters: Where[] = [];
+			const filters: Where[] = [{ field: "canceled_at", value: null }];
 			if (where?.customer_id) {
 				filters.push({ field: "customer_id", value: where.customer_id });
 			}
