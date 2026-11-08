@@ -449,14 +449,25 @@ export const creditPaymentReceipt = async (
 				);
 			}
 
-			const invoice = input.applyToInvoiceId
-				? await lockInvoiceForBalance(
-						internalAdapter,
-						adapter,
-						input.applyToInvoiceId,
-					)
+			const target = input.applyToInvoiceId
+				? await getAdapterOperations(adapter).findOne("invoices", [
+						{ field: "id", value: input.applyToInvoiceId },
+					])
 				: null;
+			if (input.applyToInvoiceId && !target) {
+				throw new ApiError(
+					`No invoice found with id: '${input.applyToInvoiceId}'`,
+					"INVOICE_NOT_FOUND",
+					404,
+				);
+			}
+			if (target?.subscription_id) {
+				await internalAdapter.lockSubscription(target.subscription_id);
+			}
 			const customer = await lockCustomer(adapter, input.customerId);
+			const invoice = target
+				? await lockInvoiceForBalance(internalAdapter, adapter, target.id)
+				: null;
 			if (customer.deleted) {
 				throw new ApiError(
 					`No customer found with id: '${input.customerId}'`,
@@ -566,7 +577,9 @@ export const creditPaymentReceipt = async (
 			const record = await internalAdapter.updatePaymentReceipt(row.id, {
 				payment_intent_id: paymentIntent.id,
 				transaction_record_id: transaction.id,
-				...(invoice ? { matched_invoice_id: invoice.id } : {}),
+				...(invoice && application && application.applied > 0
+					? { matched_invoice_id: invoice.id }
+					: {}),
 			});
 			const receipt = toPaymentReceiptResponse(record, {
 				fundsBalance: true,
