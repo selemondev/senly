@@ -18,9 +18,14 @@ export const REVERSAL_REQUESTED_AT = "reversal_requested_at_ms";
 export const REVERSAL_CLAIMED_BY_ANOTHER_REFUND =
 	"reversal_claimed_by_another_refund";
 
+export const DARAJA_REVERSAL_ALREADY_REVERSED = "R000001";
+
 const reconciliationSchema = z.object({
 	reconciliation: z
-		.looseObject({ reason: z.string().optional().catch(undefined) })
+		.looseObject({
+			reason: z.string().optional().catch(undefined),
+			provider_event_id: z.string().optional().catch(undefined),
+		})
 		.nullish()
 		.catch(undefined),
 });
@@ -56,6 +61,51 @@ export const findRefundsFlaggedAgainst = async (
 			conflictingRefundId(sibling) === claimant.id,
 	);
 
+const claimStateSchema = z.object({
+	originator_conversation_id: z.string().min(1).optional().catch(undefined),
+	reversal_result_code: z
+		.union([z.number(), z.string()])
+		.optional()
+		.catch(undefined),
+});
+
+export const holdsReversalClaim = (sibling: RefundResponse) => {
+	const state =
+		claimStateSchema.safeParse(sibling.provider_metadata ?? {}).data ?? {};
+	return (
+		(sibling.status === RefundStatus.PROCESSING ||
+			sibling.status === RefundStatus.FAILED) &&
+		state.reversal_result_code !== DARAJA_REVERSAL_ALREADY_REVERSED &&
+		(state.originator_conversation_id !== undefined ||
+			isReversalRequestOutstanding(sibling))
+	);
+};
+
+const reversalRecheckEventId = (
+	flagged: RefundResponse,
+	released: RefundResponse,
+) =>
+	hashProviderPayload({
+		provider: flagged.provider,
+		kind: "reversal.recheck",
+		refund_id: flagged.id,
+		refund_attempt: refundProcessingAttempt(flagged),
+		released_refund_id: released.id,
+		released_refund_attempt: refundProcessingAttempt(released),
+	});
+
+export const isReversalRecheckDue = (
+	flagged: RefundResponse,
+	claimant: RefundResponse,
+) =>
+	isReversalClaimedByAnotherRefund(flagged) &&
+	conflictingRefundId(flagged) === claimant.id &&
+	(claimant.status === RefundStatus.FAILED ||
+		claimant.status === RefundStatus.CANCELED) &&
+	!holdsReversalClaim(claimant) &&
+	reconciliationState(flagged)?.provider_event_id !==
+		reversalRecheckEventId(flagged, claimant);
+
 const storedReversalResultSchema = z.object({
 	reversal_result: z.record(z.string(), z.unknown()),
 	reversal_result_code: z.union([z.number(), z.string()]),
@@ -78,14 +128,7 @@ export const requeueStoredReversalResult = async (
 		refund_id: flagged.id,
 		provider: flagged.provider,
 		provider_account_id: DARAJA_PROVIDER_ACCOUNT_ID,
-		provider_event_id: hashProviderPayload({
-			provider: flagged.provider,
-			kind: "reversal.recheck",
-			refund_id: flagged.id,
-			refund_attempt: refundProcessingAttempt(flagged),
-			released_refund_id: released.id,
-			released_refund_attempt: refundProcessingAttempt(released),
-		}),
+		provider_event_id: reversalRecheckEventId(flagged, released),
 		provider_event_payload_hash: hashProviderPayload(stored.reversal_result),
 		result_code: stored.reversal_result_code,
 		result_description: stored.reversal_result_desc,
