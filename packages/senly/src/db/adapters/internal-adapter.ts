@@ -6504,12 +6504,19 @@ export const createInternalAdapter = (
 		): Promise<{ id: string; object: "discount"; deleted: true }> => {
 			const response = await update(
 				"discounts",
-				[{ field: "id", value: discountId }],
+				[
+					{ field: "id", value: discountId },
+					{ field: "deleted", value: false },
+				],
 				{ deleted: true, deleted_at: realClock.now() },
 			);
 
 			if (!response) {
-				throw new Error("Discount not found");
+				throw new ApiError(
+					`No discount found with id: '${addPrefix("discounts", discountId)}'`,
+					"DISCOUNT_NOT_FOUND",
+					404,
+				);
 			}
 
 			return {
