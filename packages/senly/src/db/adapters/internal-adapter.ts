@@ -1647,10 +1647,7 @@ const isJsonSubset = (expected: unknown, actual: unknown): boolean => {
 
 const MAX_METER_VALUE = 2_147_483_647;
 
-const readMeterProperty = (
-	properties: unknown,
-	property: string,
-): number | undefined => {
+const readMeterPath = (properties: unknown, property: string): unknown => {
 	let value: unknown = properties;
 	for (const segment of property.split(".")) {
 		if (value === null || typeof value !== "object" || Array.isArray(value)) {
@@ -1658,9 +1655,34 @@ const readMeterProperty = (
 		}
 		value = (value as Record<string, unknown>)[segment];
 	}
+	return value;
+};
+
+const readMeterProperty = (
+	properties: unknown,
+	property: string,
+): number | undefined => {
+	const value = readMeterPath(properties, property);
 	return Number.isSafeInteger(value) && (value as number) >= 0
 		? (value as number)
 		: undefined;
+};
+
+const readUniqueMeterValue = (
+	properties: unknown,
+	property: string,
+): string | undefined => {
+	const value = readMeterPath(properties, property);
+	if (typeof value === "string") return value;
+	return Number.isSafeInteger(value) ? String(value) : undefined;
+};
+
+const roundedMean = (values: readonly number[]): number => {
+	if (values.length === 0) return 0;
+	let sum = 0n;
+	for (const value of values) sum += BigInt(value);
+	const count = BigInt(values.length);
+	return Number((2n * sum + count) / (2n * count));
 };
 
 const aggregateUsageEvents = (
@@ -1676,6 +1698,14 @@ const aggregateUsageEvents = (
 	if (!property) {
 		throw new Error(`Meter ${meter.id} requires aggregation_property`);
 	}
+	if (meter.aggregation === "UNIQUE_COUNT") {
+		const distinct = new Set<string>();
+		for (const event of matching) {
+			const value = readUniqueMeterValue(event.properties, property);
+			if (value !== undefined) distinct.add(value);
+		}
+		return distinct.size;
+	}
 	const values: number[] = [];
 	for (const event of matching) {
 		const value = readMeterProperty(event.properties, property);
@@ -1688,6 +1718,10 @@ const aggregateUsageEvents = (
 			return values.reduce((sum, value) => sum + value, 0);
 		case "MAX":
 			return values.reduce((maximum, value) => Math.max(maximum, value), 0);
+		case "MIN":
+			return values.reduce((minimum, value) => Math.min(minimum, value));
+		case "AVG":
+			return roundedMean(values);
 		case "LAST_DURING_PERIOD":
 		case "LAST_EVER":
 			return values[values.length - 1] ?? 0;
@@ -1769,6 +1803,13 @@ const aggregateUsageRecords = (
 				(maximum, record) => Math.max(maximum, record.quantity),
 				0,
 			);
+		case "MIN":
+			return records.reduce(
+				(minimum, record) => Math.min(minimum, record.quantity),
+				records[0]?.quantity ?? 0,
+			);
+		case "AVG":
+			return roundedMean(records.map((record) => record.quantity));
 		case "LAST_DURING_PERIOD":
 		case "LAST_EVER":
 			return records[records.length - 1]?.quantity ?? 0;
@@ -3163,12 +3204,23 @@ export const createInternalAdapter = (
 		);
 	};
 
-	const validateMeteredPrice = async (
+	const validatePriceUsage = async (
 		type: string,
 		meterId: string | null | undefined,
 		aggregation: string | null | undefined,
+		param = "usage_aggregation",
 	): Promise<void> => {
-		if (type !== "METERED") return;
+		if (type !== "METERED") {
+			if (aggregation === "UNIQUE_COUNT") {
+				throw new ApiError(
+					`${param} UNIQUE_COUNT needs a meter, and a ${type} price is billed from usage records`,
+					"USAGE_AGGREGATION_NEEDS_METER",
+					400,
+					{ param },
+				);
+			}
+			return;
+		}
 		if (!meterId) throw new Error("METERED prices require meter_id");
 		const meter = await findOne("meters", [{ field: "id", value: meterId }]);
 
@@ -4692,10 +4744,11 @@ export const createInternalAdapter = (
 				let defaultPrice: PriceResponse | null = null;
 				if (product.default_price_data) {
 					const priceTimestamps = createTimestampPair();
-					await validateMeteredPrice(
+					await validatePriceUsage(
 						product.default_price_data.type,
 						product.default_price_data.meter_id,
 						product.default_price_data.usage_aggregation,
+						"default_price_data.usage_aggregation",
 					);
 					const createdPrice = await create("prices", {
 						product_id: createProduct.id,
@@ -4816,10 +4869,11 @@ export const createInternalAdapter = (
 
 				if (data.default_price_data) {
 					const priceTimestamps = createTimestampPair();
-					await validateMeteredPrice(
+					await validatePriceUsage(
 						data.default_price_data.type,
 						data.default_price_data.meter_id,
 						data.default_price_data.usage_aggregation,
+						"default_price_data.usage_aggregation",
 					);
 					const createdPrice = await create("prices", {
 						product_id: productId,
@@ -4966,7 +5020,7 @@ export const createInternalAdapter = (
 
 		createPrice: async (price) => {
 			const timestamps = createTimestampPair();
-			await validateMeteredPrice(
+			await validatePriceUsage(
 				price.type,
 				price.meter_id,
 				price.usage_aggregation,
@@ -10468,10 +10522,18 @@ export const createInternalAdapter = (
 				}
 				acceptingMeterIds.add(meter.id);
 				const property = meter.aggregation_property;
-				const value =
-					meter.aggregation !== "COUNT" && property
-						? readMeterProperty(input.properties, property)
-						: 0;
+				if (meter.aggregation === "COUNT" || !property) continue;
+				if (meter.aggregation === "UNIQUE_COUNT") {
+					if (readUniqueMeterValue(input.properties, property) === undefined) {
+						throw new ApiError(
+							`Event property '${property}' must be a string or an integer`,
+							"INVALID_METER_PROPERTY",
+							400,
+						);
+					}
+					continue;
+				}
+				const value = readMeterProperty(input.properties, property);
 				if (value === undefined || value > MAX_METER_VALUE) {
 					throw new ApiError(
 						`Event property '${property}' must be an integer from 0 to ${MAX_METER_VALUE}`,
