@@ -57,6 +57,7 @@ export interface InvoicePaymentFailure {
 	pastDue: SubscriptionStatusChange | null;
 	dunningSubscriptionId: string | null;
 	retryClass: RetryClass;
+	attempt: number;
 	nextAttemptAt: Date | null;
 	episodeEnd: Date;
 	zone: string;
@@ -73,6 +74,8 @@ export const dunningPolicyOf = (context: PaymentContext): DunningPolicy => ({
 });
 
 const toUnixSeconds = (at: Date): number => Math.floor(at.getTime() / 1000);
+
+export const DUNNING_ATTEMPT_METADATA_KEY = "dunning_attempt";
 
 export const resolveInvoiceDunningState = async (
 	internalAdapter: InternalAdapter,
@@ -278,7 +281,17 @@ export const recordInvoicePaymentFailure = async (
 		}
 	}
 
-	if (dunningSubscriptionId) {
+	const collectionCharge =
+		pastDue !== null ||
+		paymentIntent.metadata?.[DUNNING_ATTEMPT_METADATA_KEY] ===
+			invoice.attempt_count;
+	const attempt = invoice.attempt_count;
+	if (dunningSubscriptionId && !collectionCharge) {
+		nextAttemptAt =
+			invoice.next_payment_attempt === null
+				? null
+				: new Date(invoice.next_payment_attempt * 1000);
+	} else if (dunningSubscriptionId) {
 		const invoiceId = stripPrefix(invoice.id);
 		const startedAt =
 			(await internalAdapter.startInvoiceDunning(invoiceId, failedAt)) ??
@@ -354,6 +367,7 @@ export const recordInvoicePaymentFailure = async (
 		pastDue,
 		dunningSubscriptionId,
 		retryClass,
+		attempt,
 		nextAttemptAt,
 		episodeEnd,
 		zone: state.zone,
@@ -453,6 +467,7 @@ export const recordInvoiceAutoChargeRefusal = async (
 		pastDue,
 		dunningSubscriptionId,
 		retryClass: classifyRetryCode(options.error.code),
+		attempt: invoice.attempt_count,
 		nextAttemptAt: null,
 		episodeEnd,
 		zone: state.zone,
@@ -548,10 +563,7 @@ export const runInvoicePaymentFailureEffects = async (
 			invoice_number: failure.invoice.number,
 			amount_due: failure.invoice.amount_due,
 			payment_link: await invoicePaymentLink(context, failure.invoice.id),
-			attempt:
-				failure.retryClass === "provider" && failure.nextAttemptAt !== null
-					? failure.invoice.attempt_count + 1
-					: failure.invoice.attempt_count,
+			attempt: failure.attempt,
 			max_attempts: maxDunningAttempts(context.dunning),
 			error_code: failure.error.code,
 			retry_class: failure.retryClass,
