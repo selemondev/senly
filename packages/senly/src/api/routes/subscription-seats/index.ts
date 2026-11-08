@@ -348,6 +348,7 @@ export const assignSubscriptionSeat = (rateLimiter: RateLimiters) =>
 								ctx.context.adapter,
 								ctx.context.internalAdapter,
 								{
+									requireTransaction: claimed.hasKey,
 									execute: () =>
 										ctx.context.internalAdapter.assignSubscriptionSeat({
 											subscription_item_id: id,
