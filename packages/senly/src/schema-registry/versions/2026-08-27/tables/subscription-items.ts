@@ -16,6 +16,7 @@ export const subscriptionItemSchema = defineTable(
 		metadata: column.json("metadata"),
 		meterId: column.uuid("meter_id"),
 		endedAt: column.timestamptz("ended_at"),
+		copiedFromItemId: column.uuid("copied_from_item_id"),
 		createdAt: column.timestamptz("created_at").defaultNow().notNull(),
 		updatedAt: column
 			.timestamptz("updated_at")
@@ -30,6 +31,9 @@ export const subscriptionItemSchema = defineTable(
 		subscriptionItemPriceIdxIndex: index("subscription_item_price_idx").on(
 			table.priceId,
 		),
+		subscriptionItemCopiedFromItemIdxIndex: index(
+			"subscription_item_copied_from_item_idx",
+		).on(table.copiedFromItemId),
 		subscriptionItemsQuantityCheck: positive(
 			"subscription_items_quantity_check",
 			table.quantity,
@@ -52,5 +56,10 @@ export const subscriptionItemSchema = defineTable(
 			.columns(table.meterId)
 			.references((schema) => schema.meterSchema!.id!)
 			.onDelete("restrict"),
+		subscriptionItemsCopiedFromItemIdSubscriptionItemsIdFk3ForeignKey:
+			foreignKey("subscription_items_copied_from_item_id_fk_3")
+				.columns(table.copiedFromItemId)
+				.references((schema) => schema.subscriptionItemSchema!.id!)
+				.onDelete("no_action"),
 	}),
 );

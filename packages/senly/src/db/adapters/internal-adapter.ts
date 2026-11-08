@@ -2885,6 +2885,45 @@ export const createInternalAdapter = (
 		}
 	};
 
+	const pricesById = async (ids: string[]): Promise<Map<string, DbPrice>> => {
+		const unique = [...new Set(ids)];
+		if (unique.length === 0) return new Map();
+		const prices = await findMany(
+			"prices",
+			[{ field: "id", value: unique, operator: "in" }],
+			{ limit: unique.length },
+		);
+		return new Map(prices.map((price) => [price.id, price]));
+	};
+
+	const latestReadingHolders = async (
+		periodItems: DbSubscriptionItem[],
+		periodEnd: Date,
+	): Promise<Map<string, { item: DbSubscriptionItem; end: Date }>> => {
+		const itemPrices = await pricesById(
+			periodItems.map((item) => item.price_id),
+		);
+		const holders = new Map<string, { item: DbSubscriptionItem; end: Date }>();
+		for (const item of periodItems) {
+			if (!carriesLastEverReading(itemPrices.get(item.price_id))) continue;
+			const lineage = item.copied_from_item_id ?? item.id;
+			const end =
+				item.ended_at && item.ended_at < periodEnd ? item.ended_at : periodEnd;
+			const held = holders.get(lineage);
+			const later =
+				!held ||
+				end > held.end ||
+				(end.getTime() === held.end.getTime() &&
+					(item.id === lineage ||
+						(held.item.id !== lineage &&
+							(item.created_at > held.item.created_at ||
+								(item.created_at.getTime() === held.item.created_at.getTime() &&
+									item.id > held.item.id)))));
+			if (later) holders.set(lineage, { item, end });
+		}
+		return holders;
+	};
+
 	const reportedPriceUsage = async (
 		price: DbPrice,
 		subscriptionId: string,
@@ -2892,60 +2931,58 @@ export const createInternalAdapter = (
 		periodStart: Date,
 		periodEnd: Date,
 	): Promise<number> => {
-		const lastEver = price.usage_aggregation === "LAST_EVER";
-		const window: Where[] = [
-			{ field: "recorded_at", value: periodEnd, operator: "lt" },
-		];
-		if (!lastEver) {
-			window.push({
-				field: "recorded_at",
-				value: periodStart,
-				operator: "gte",
-			});
+		const inRecordedOrder = (records: DbUsageRecord[]) =>
+			records.sort(
+				(left, right) =>
+					left.recorded_at.getTime() - right.recorded_at.getTime() ||
+					left.id.localeCompare(right.id),
+			);
+		if (price.usage_aggregation !== "LAST_EVER") {
+			return aggregateUsageRecords(
+				price.usage_aggregation,
+				inRecordedOrder(
+					await findAllUsageRecords([
+						{ field: "subscription_id", value: subscriptionId },
+						{ field: "price_id", value: price.id },
+						{ field: "recorded_at", value: periodStart, operator: "gte" },
+						{ field: "recorded_at", value: periodEnd, operator: "lt" },
+					]),
+				),
+			);
 		}
-		const records = await findAllUsageRecords([
-			{ field: "subscription_id", value: subscriptionId },
-			{ field: "price_id", value: price.id },
-			...window,
-		]);
-		const liveItemIds = periodItems.flatMap((item) =>
-			item.price_id === price.id && !item.ended_at ? [item.id] : [],
-		);
-		if (lastEver && liveItemIds.length > 0) {
-			const pricesInPeriod = new Set(periodItems.map((item) => item.price_id));
-			const carried = (
-				await findAllUsageRecords([
-					{ field: "subscription_item_id", value: liveItemIds, operator: "in" },
-					{ field: "price_id", value: price.id, operator: "ne" },
-					...window,
-				])
-			).filter((record) => !pricesInPeriod.has(record.price_id));
-			const carriedPriceIds = [
-				...new Set(carried.map((record) => record.price_id)),
-			];
-			if (carriedPriceIds.length > 0) {
-				const lastEverPriceIds = new Set(
-					(
-						await findMany(
-							"prices",
-							[{ field: "id", value: carriedPriceIds, operator: "in" }],
-							{ limit: carriedPriceIds.length },
-						)
-					).flatMap((carriedPrice) =>
-						carriesLastEverReading(carriedPrice) ? [carriedPrice.id] : [],
-					),
-				);
-				records.push(
-					...carried.filter((record) => lastEverPriceIds.has(record.price_id)),
-				);
+		const readingEnds = new Map<string, Date>();
+		for (const [lineage, holder] of await latestReadingHolders(
+			periodItems,
+			periodEnd,
+		)) {
+			if (holder.item.price_id === price.id) {
+				readingEnds.set(lineage, holder.end);
 			}
 		}
-		records.sort(
-			(left, right) =>
-				left.recorded_at.getTime() - right.recorded_at.getTime() ||
-				left.id.localeCompare(right.id),
+		if (readingEnds.size === 0) return 0;
+		const lineageRecords = await findAllUsageRecords([
+			{
+				field: "subscription_item_id",
+				value: [...readingEnds.keys()],
+				operator: "in",
+			},
+			{ field: "recorded_at", value: periodEnd, operator: "lt" },
+		]);
+		const recordPrices = await pricesById(
+			lineageRecords.map((record) => record.price_id),
 		);
-		return aggregateUsageRecords(price.usage_aggregation, records);
+		const readings = lineageRecords.filter((record) => {
+			const readingEnd = readingEnds.get(record.subscription_item_id);
+			return (
+				!!readingEnd &&
+				record.recorded_at < readingEnd &&
+				carriesLastEverReading(recordPrices.get(record.price_id))
+			);
+		});
+		return aggregateUsageRecords(
+			price.usage_aggregation,
+			inRecordedOrder(readings),
+		);
 	};
 
 	const licensedLineAmount = async (
@@ -3676,6 +3713,9 @@ export const createInternalAdapter = (
 			price?.type === "METERED" ||
 			!!(await findOne("usage_records", [
 				{ field: "subscription_item_id", value: item.id },
+			])) ||
+			!!(await findOne("subscription_items", [
+				{ field: "copied_from_item_id", value: item.id },
 			]));
 		if (!billsUsage) {
 			await remove("subscription_items", [{ field: "id", value: item.id }]);
@@ -8386,7 +8426,9 @@ export const createInternalAdapter = (
 					) &&
 					!!(await findOne("usage_records", [
 						{ field: "subscription_item_id", value: locked.id },
-						{ field: "price_id", value: locked.price_id },
+						...(carriesLastEverReading(previousPrice)
+							? []
+							: [{ field: "price_id", value: locked.price_id }]),
 					]));
 				if (leavesMeter || leavesReportedUsage) {
 					await create("subscription_items", {
@@ -8396,6 +8438,7 @@ export const createInternalAdapter = (
 						quantity: locked.quantity,
 						metadata: locked.metadata ?? {},
 						ended_at: now(),
+						copied_from_item_id: locked.id,
 						...createTimestampPair(),
 					});
 				}
