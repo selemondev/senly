@@ -106,6 +106,7 @@ export const createInvoiceItem = (rateLimiter: RateLimiters) =>
 					ctx.context.adapter,
 					ctx.context.internalAdapter,
 					{
+						requireTransaction: true,
 						execute: () =>
 							ctx.context.internalAdapter.createInvoiceItem({
 								...rest,
@@ -220,6 +221,7 @@ export const updateInvoiceItem = (rateLimiter: RateLimiters) =>
 					ctx.context.adapter,
 					ctx.context.internalAdapter,
 					{
+						requireTransaction: true,
 						execute: async () => {
 							const before =
 								await ctx.context.internalAdapter.lockInvoiceItem(id);
@@ -316,6 +318,7 @@ export const deleteInvoiceItem = (rateLimiter: RateLimiters) =>
 					ctx.context.adapter,
 					ctx.context.internalAdapter,
 					{
+						requireTransaction: true,
 						execute: async () => {
 							const existing =
 								await ctx.context.internalAdapter.lockInvoiceItem(id);

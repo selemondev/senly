@@ -288,7 +288,7 @@ export class DatabaseTransactionsRequiredError extends ApiError {
 		super(
 			missing === "async_local_storage"
 				? "Database transactions need AsyncLocalStorage from node:async_hooks, and this runtime has none. Run the server on Node.js 24 or later."
-				: "Payment settlement, refunds, ledger postings, subscription period invoices, invoice finalize, pay, void and mark-uncollectible, and credit grants and revocations need database transactions, and this database adapter has them turned off. Remove transaction: false from the database option.",
+				: "Payment settlement, refunds, ledger postings, subscription period invoices, invoice finalize, pay, void and mark-uncollectible, invoice item create, update and delete, and credit grants and revocations need database transactions, and this database adapter has them turned off. Remove transaction: false from the database option.",
 			"DATABASE_TRANSACTIONS_REQUIRED",
 			500 as Status,
 			{ missing },
