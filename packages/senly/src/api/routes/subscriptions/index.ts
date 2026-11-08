@@ -1766,7 +1766,7 @@ export const cancelSubscription = (rateLimiter: RateLimiters) =>
 											type: "boolean",
 											default: true,
 											description:
-												"If canceling immediately, credit the unused portion of the current period on the closing invoice. The cancel is refused when that invoice cannot absorb the full credit.",
+												"If canceling immediately, credit the unused portion of the current period. A period invoice still in draft is reduced to the used part and issued; a paid period invoice credits the closing invoice, up to the amount paid. The cancel is refused when the period invoice is open, unpaid or void, or when the closing invoice cannot absorb the credit.",
 										},
 									},
 								},
