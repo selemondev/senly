@@ -16,6 +16,13 @@ const RefundIdSchema = publicIdSchema("ref");
 const PaymentReceiptIdSchema = publicIdSchema("rcpt");
 const IntegerSchema = z.number().int();
 const TimestampSchema = IntegerSchema;
+const LATEST_UNIX_SECONDS = 253_402_300_799;
+const CreatedFilterSchema = z.coerce
+	.number()
+	.int()
+	.min(0)
+	.max(LATEST_UNIX_SECONDS)
+	.optional();
 
 export const providerCallbackRetrieveRequestSchema = z.object({
 	id: ProviderCallbackIdSchema,
@@ -26,8 +33,8 @@ export const providerCallbackListRequestSchema = z
 		outcome: ProviderCallbackOutcomeSchema.optional(),
 		kind: ProviderCallbackKindSchema.optional(),
 		payment_intent: PaymentIntentIdSchema.optional(),
-		"created[gte]": z.coerce.number().int().optional(),
-		"created[lt]": z.coerce.number().int().optional(),
+		"created[gte]": CreatedFilterSchema,
+		"created[lt]": CreatedFilterSchema,
 		limit: z.coerce.number().int().positive().max(100).default(10),
 		starting_after: ProviderCallbackIdSchema.optional(),
 		ending_before: ProviderCallbackIdSchema.optional(),
