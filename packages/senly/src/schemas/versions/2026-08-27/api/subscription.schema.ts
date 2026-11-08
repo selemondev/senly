@@ -10,7 +10,7 @@ import * as z from "zod";
 import { metadataSchema } from "@/core/utils/metadata";
 import { publicIdSchema } from "@/core/utils/public-id";
 
-import { priceResponseSchema } from "./price.schema";
+import { billingThresholdsSchema, priceResponseSchema } from "./price.schema";
 import { subscriptionScheduleResponseSchema } from "./subscription-schedule.schema";
 
 const MetadataSchema = metadataSchema;
@@ -65,6 +65,7 @@ export const subscriptionCreateRequestSchema = z
 			CollectionMethod.CHARGE_AUTOMATICALLY,
 		),
 		days_until_due: z.number().int().positive().optional(),
+		billing_thresholds: billingThresholdsSchema.optional(),
 		metadata: MetadataSchema.optional(),
 	})
 	.refine(
@@ -98,6 +99,7 @@ export const subscriptionUpdateRequestSchema = z
 		cancel_at_period_end: z.boolean().optional(),
 		collection_method: CollectionMethodSchema.optional(),
 		days_until_due: z.number().int().positive().optional(),
+		billing_thresholds: billingThresholdsSchema.nullable().optional(),
 		proration_behavior: ProrationBehaviorSchema.optional(),
 		trial_end: z.union([TimestampSchema, z.literal("now")]).optional(),
 		trial_settings: TrialSettingsSchema.optional(),
@@ -237,6 +239,7 @@ export const subscriptionResponseSchema = z.object({
 	ended_at: TimestampSchema.nullable(),
 	collection_method: CollectionMethodSchema,
 	days_until_due: TimestampSchema.nullable(),
+	billing_thresholds: billingThresholdsSchema.nullable(),
 	test_clock_id: TestClockIdSchema.nullable(),
 	metadata: MetadataSchema.default({}),
 	created_at: TimestampSchema,

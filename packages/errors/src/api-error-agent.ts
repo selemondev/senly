@@ -1471,4 +1471,8 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		"Use a key from GET /subscriptions/:id/entitlement_overrides.",
 		"Do not retry; GET /subscriptions/:id/entitlement_overrides lists the keys that have an override.",
 	),
+	BILLING_THRESHOLDS_NOT_SUPPORTED: refusal(
+		"Leave out billing_thresholds for VOLUME prices and for prices on a meter with MIN, AVG, LAST_DURING_PERIOD or LAST_EVER aggregation.",
+		"Do not repeat the request as sent; remove billing_thresholds, or use a PER_UNIT, PACKAGE, FLAT or TIERED price on a COUNT, SUM, MAX or UNIQUE_COUNT meter, then send it again.",
+	),
 };

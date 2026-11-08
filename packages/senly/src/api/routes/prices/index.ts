@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 
-import { ApiError } from "@senly/errors";
+import { ApiError, CodedError } from "@senly/errors";
 import {
 	AuditAction,
 	AuditActor,
@@ -368,6 +368,7 @@ export const createPrice = (rateLimiter: RateLimiters) =>
 											"INVALID_JSON",
 											"PRODUCT_NOT_ACTIVE",
 											"USAGE_AGGREGATION_NEEDS_METER",
+											"BILLING_THRESHOLDS_NOT_SUPPORTED",
 										],
 										{ includeParam: true },
 									),
@@ -410,6 +411,7 @@ export const createPrice = (rateLimiter: RateLimiters) =>
 				usage_aggregation,
 				active,
 				transform_quantity,
+				billing_thresholds,
 				metadata,
 			} = ctx.body;
 
@@ -451,6 +453,7 @@ export const createPrice = (rateLimiter: RateLimiters) =>
 								usage_aggregation,
 								active,
 								transform_quantity,
+								billing_thresholds,
 								metadata,
 							}),
 						event: (price) => ({
@@ -508,7 +511,12 @@ export const createPrice = (rateLimiter: RateLimiters) =>
 				});
 
 				return ctx.json(result, { status: 201 });
-			} catch (error) {
+			} catch (cause) {
+				const error =
+					cause instanceof CodedError &&
+					cause.code === "BILLING_THRESHOLDS_NOT_SUPPORTED"
+						? new ApiError(cause.message, cause.code, 400)
+						: cause;
 				emitPriceFailure(ctx, {
 					type: "price.create_failed",
 					route,

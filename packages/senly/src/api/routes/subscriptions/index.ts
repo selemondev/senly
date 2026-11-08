@@ -206,6 +206,7 @@ const mapSubscriptionRouteError = (cause: unknown): unknown => {
 		switch (cause.code) {
 			case "PRORATION_CREDIT_NOT_SUPPORTED":
 			case "TRIAL_END_IN_PAST":
+			case "BILLING_THRESHOLDS_NOT_SUPPORTED":
 				return new ApiError(cause.message, cause.code, 400);
 			case "SUBSCRIPTION_NOT_TRIALING":
 			case "PRORATION_REFUND_NOT_AVAILABLE":
@@ -628,6 +629,7 @@ const subscriptionExample = {
 	ended_at: null,
 	collection_method: "CHARGE_AUTOMATICALLY",
 	days_until_due: null,
+	billing_thresholds: { amount_gte: 50_000 },
 	test_clock_id: null,
 	metadata: {
 		plan_tier: "growth",
@@ -729,6 +731,15 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 											description:
 												"Number of days to pay an invoice. Required when collection_method is SEND_INVOICE.",
 										},
+										billing_thresholds: {
+											type: "object",
+											required: ["amount_gte"],
+											properties: {
+												amount_gte: { type: "integer", minimum: 1 },
+											},
+											description:
+												"Finalizes an interim invoice for metered usage when the unbilled usage amount in the current period reaches amount_gte.",
+										},
 										metadata: {
 											type: "object",
 											additionalProperties: {
@@ -779,6 +790,7 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 										[
 											"VALIDATION_ERROR",
 											"INVALID_JSON",
+											"BILLING_THRESHOLDS_NOT_SUPPORTED",
 											"DISCOUNT_CUSTOMER_LIMIT_REACHED",
 											"DISCOUNT_EXPIRED",
 											"DISCOUNT_FIRST_TIME_CUSTOMER_ONLY",
@@ -869,6 +881,7 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 				cancel_at_period_end,
 				collection_method,
 				days_until_due,
+				billing_thresholds,
 				metadata,
 			} = ctx.body;
 			let idempotency: RouteIdempotency<SubscriptionResponse> | undefined;
@@ -1091,6 +1104,7 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 											cancel_at_period_end,
 											collection_method,
 											days_until_due,
+											billing_thresholds,
 											metadata,
 										});
 									await emitSubscriptionStateChanged(
@@ -1342,6 +1356,9 @@ const changesSubscription = (
 			data.collection_method !== current.collection_method) ||
 		(data.days_until_due !== undefined &&
 			data.days_until_due !== current.days_until_due) ||
+		(data.billing_thresholds !== undefined &&
+			data.billing_thresholds?.amount_gte !==
+				current.billing_thresholds?.amount_gte) ||
 		(data.metadata !== undefined &&
 			!isDeepStrictEqual(data.metadata, current.metadata)) ||
 		data.trial_end === "now" ||
@@ -1416,6 +1433,14 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 											type: "integer",
 											minimum: 1,
 										},
+										billing_thresholds: {
+											type: ["object", "null"],
+											required: ["amount_gte"],
+											properties: {
+												amount_gte: { type: "integer", minimum: 1 },
+											},
+											description: "Pass null to stop threshold invoicing.",
+										},
 										proration_behavior: {
 											type: "string",
 											enum: ["CREATE_PRORATIONS", "NONE", "ALWAYS_INVOICE"],
@@ -1486,6 +1511,7 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 										[
 											"VALIDATION_ERROR",
 											"INVALID_JSON",
+											"BILLING_THRESHOLDS_NOT_SUPPORTED",
 											"DAYS_UNTIL_DUE_REQUIRED",
 											"DISCOUNT_CUSTOMER_LIMIT_REACHED",
 											"DISCOUNT_EXPIRED",
@@ -1567,6 +1593,7 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 				cancel_at_period_end,
 				collection_method,
 				days_until_due,
+				billing_thresholds,
 				proration_behavior,
 				trial_end,
 				trial_settings,
@@ -1876,6 +1903,10 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 						if (days_until_due !== undefined) {
 							previousAttributes.days_until_due = existing.days_until_due;
 						}
+						if (billing_thresholds !== undefined) {
+							previousAttributes.billing_thresholds =
+								existing.billing_thresholds;
+						}
 						if (metadata !== undefined) {
 							previousAttributes.metadata = existing.metadata;
 						}
@@ -1898,6 +1929,7 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 										cancel_at_period_end,
 										collection_method,
 										days_until_due,
+										billing_thresholds,
 										proration_behavior,
 										trial_end,
 										trial_settings,
