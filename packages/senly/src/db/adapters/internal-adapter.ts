@@ -4316,7 +4316,13 @@ export const createInternalAdapter = (
 		const invoice = await findOne("invoices", [
 			{ field: "id", value: invoiceId },
 		]);
-		if (!invoice) throw new Error(`Invoice ${invoiceId} not found`);
+		if (!invoice) {
+			throw new ApiError(
+				`No invoice found with id: '${addPrefix("invoices", invoiceId)}'`,
+				"INVOICE_NOT_FOUND",
+				404,
+			);
+		}
 		if (invoice.status !== InvoiceStatus.DRAFT) {
 			throw new ApiError(
 				`Invoice '${addPrefix("invoices", invoiceId)}' is '${invoice.status}' and can only be changed in DRAFT status`,
