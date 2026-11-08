@@ -1967,6 +1967,13 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		expected_attempts?: number,
 	): Promise<WebhookDeliveryResponse | null>;
 	retryWebhookDelivery(delivery_id: string): Promise<WebhookDeliveryResponse>;
+	redactWebhookDeliveryPayloads(
+		before: Date,
+		limit: number,
+		now: Date,
+	): Promise<number>;
+	redactEventData(before: Date, limit: number, now: Date): Promise<number>;
+	deleteExpiredWebhookDeliveries(before: Date, limit: number): Promise<number>;
 
 	createTestClock(input: {
 		name: string;
