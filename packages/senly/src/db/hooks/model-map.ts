@@ -79,6 +79,8 @@ import type {
 	DbProductBenefit,
 	DbProductBenefitInsert,
 	DbProductInsert,
+	DbProviderCallback,
+	DbProviderCallbackInsert,
 	DbProviderEventRecord,
 	DbProviderEventRecordInsert,
 	DbRefund,
@@ -364,6 +366,11 @@ export type ModelMap = {
 		select: DbPaymentReceipt;
 		insert: DbPaymentReceiptInsert;
 		update: DefaultUpdate<DbPaymentReceiptInsert>;
+	};
+	provider_callbacks: {
+		select: DbProviderCallback;
+		insert: DbProviderCallbackInsert;
+		update: DefaultUpdate<DbProviderCallbackInsert>;
 	};
 	audit_logs: {
 		select: DbAuditLog;

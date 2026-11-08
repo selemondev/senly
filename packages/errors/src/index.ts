@@ -356,6 +356,18 @@ export class TestClockNotFoundError extends ApiError {
 	}
 }
 
+export class ProviderCallbackNotFoundError extends ApiError {
+	constructor(providerCallbackId: string) {
+		super(
+			"No provider callback with this id. List callbacks to find the right one.",
+			"PROVIDER_CALLBACK_NOT_FOUND",
+			404 as Status,
+			{ provider_callback_id: providerCallbackId },
+		);
+		initializeError(this, "ProviderCallbackNotFoundError");
+	}
+}
+
 export class TestClockTimeBackwardsError extends ApiError {
 	constructor(input: {
 		testClockId: string;

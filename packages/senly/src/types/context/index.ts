@@ -17,6 +17,8 @@ import type {
 	Model,
 	PaymentIntentStatus,
 	Price as PriceType,
+	ProviderCallbackKind,
+	ProviderCallbackOutcome,
 	Providers,
 	RefundReason,
 	RefundStatus,
@@ -137,6 +139,7 @@ import type {
 	ProductListResponse,
 	ProductResponse,
 	ProductUpdateRequest,
+	ProviderCallbackResponse,
 	RefundListResponse,
 	RefundResponse as PublicRefundResponse,
 	SubscriptionCancelRequest,
@@ -281,6 +284,43 @@ export interface PaymentReceiptRecord {
 	created_at: number;
 	updated_at: number;
 }
+
+export type ProviderCallbackInsert = {
+	route: string;
+	kind: ProviderCallbackKind;
+	source_ip: string | null;
+	headers: Record<string, string>;
+	token_present: boolean;
+	body: unknown;
+	body_bytes: number;
+	body_sha256: string | null;
+	body_truncated: boolean;
+	provider_reference?: string | null;
+	result_code?: string | null;
+	amount?: number | null;
+	payment_intent_id?: string | null;
+};
+
+export type ProviderCallbackPatch = Partial<{
+	kind: ProviderCallbackKind;
+	body: unknown;
+	body_sha256: string | null;
+	body_truncated: boolean;
+	http_status: number | null;
+	response_body: unknown;
+	outcome: ProviderCallbackOutcome;
+	outcome_code: string | null;
+	result_code: string | null;
+	provider_reference: string | null;
+	receipt_number: string | null;
+	amount: number | null;
+	payment_intent_id: string | null;
+	refund_id: string | null;
+	payment_receipt_id: string | null;
+	provider_event_record_id: string | null;
+	duration_ms: number | null;
+	processed_at: Date | null;
+}>;
 
 export type IdempotencyRecordStatus =
 	| "pending"
@@ -1984,6 +2024,33 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		before: Date,
 		limit: number,
 	): Promise<WebhookDeliveryResponse[]>;
+	createProviderCallback(
+		input: ProviderCallbackInsert,
+	): Promise<{ id: string }>;
+	updateProviderCallback(
+		id: string,
+		patch: ProviderCallbackPatch,
+	): Promise<void>;
+	findProviderCallbackById(
+		id: string,
+	): Promise<ProviderCallbackResponse | null>;
+	listProviderCallbacks(
+		limit: number | undefined,
+		starting_after: string | undefined,
+		ending_before: string | undefined,
+		where?: {
+			outcome?: ProviderCallbackOutcome;
+			kind?: ProviderCallbackKind;
+			payment_intent_id?: string;
+			created_gte?: Date;
+			created_lt?: Date;
+		},
+	): Promise<{
+		object: "list";
+		data: ProviderCallbackResponse[];
+		has_more: boolean;
+	}>;
+	deleteProviderCallbacksBefore(before: Date, limit: number): Promise<number>;
 	updateWebhookDeliveryStatus(
 		delivery_id: string,
 		data: {
