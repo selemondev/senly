@@ -41,12 +41,14 @@ import {
 	DARAJA_PROVIDER_ACCOUNT_ID,
 } from "./idempotency";
 import {
-	c2bConfirmationDiffersFromReceipt,
+	c2bConfirmationBinding,
 	findIssuedTransactionStatusQuery,
 	isC2BConflictRecorded,
 	isConflictingC2BReceipt,
 	markC2BReceiptConflicting,
+	receiptC2BConfirmationBinding,
 	recordC2BContradiction,
+	sameC2BConfirmationBinding,
 } from "./status-query";
 import { formatDarajaTimestamp } from "./time";
 import type {
@@ -499,20 +501,25 @@ export const processTransactionStatusResult = async (
 				transactionId,
 			);
 		const receiptConflicting = isConflictingC2BReceipt(receipt);
+		const queried = c2bConfirmationBinding(
+			parseC2BCallbackBody(issuedQuery.c2b_confirmation),
+		);
+		const stored =
+			receipt && !receipt.matched_invoice_id
+				? receiptC2BConfirmationBinding(receipt)
+				: null;
 		const differsFromReceipt =
-			receipt !== null &&
-			!receipt.matched_invoice_id &&
-			c2bConfirmationDiffersFromReceipt(
-				receipt,
-				parseC2BCallbackBody(issuedQuery.c2b_confirmation),
-			);
+			stored !== null && !sameC2BConfirmationBinding(stored, queried);
 		if (
 			receiptConflicting ||
 			differsFromReceipt ||
 			(await isC2BConflictRecorded(context.options.redis, transactionId))
 		) {
-			if (receipt && differsFromReceipt && !receiptConflicting) {
-				await markC2BReceiptConflicting(context.internalAdapter, receipt.id);
+			if (receipt && stored && differsFromReceipt && !receiptConflicting) {
+				await markC2BReceiptConflicting(context.internalAdapter, receipt.id, [
+					stored,
+					queried,
+				]);
 			}
 			context.logger?.error(
 				differsFromReceipt
