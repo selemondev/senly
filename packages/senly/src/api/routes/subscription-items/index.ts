@@ -993,6 +993,30 @@ export const updateSubscriptionItem = (rateLimiter: RateLimiters) =>
 				);
 			} catch (error) {
 				if (error instanceof UnchangedSubscriptionItem) {
+					if (proration_behavior === "ALWAYS_INVOICE") {
+						const subscription =
+							await ctx.context.internalAdapter.findSubscriptionById(
+								error.item.subscription_id,
+							);
+						if (subscription?.collection_method === "CHARGE_AUTOMATICALLY") {
+							await runWithClock(
+								await resolveRowClock(
+									ctx.context.internalAdapter,
+									subscription.test_clock_id,
+								),
+								() =>
+									runPostCommitEffects(ctx, {
+										scope: "subscription_item.update",
+										task: () =>
+											startSubscriptionProrationAutoCharge(
+												ctx,
+												subscription.id,
+												new Set([SUBSCRIPTION_PRORATION_UPDATE_PURPOSE]),
+											),
+									}),
+							);
+						}
+					}
 					return ctx.json(error.item, { status: 200 });
 				}
 				emitSubscriptionItemFailure(ctx, {
