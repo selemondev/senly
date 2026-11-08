@@ -1,3 +1,4 @@
+import { createDecipheriv, hkdfSync } from "node:crypto";
 import { relative } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
@@ -31,6 +32,7 @@ export type CheckId =
 	| "database"
 	| "redis"
 	| "schema"
+	| "endpointSecrets"
 	| "providers"
 	| "tunnel"
 	| "route";
@@ -71,6 +73,7 @@ const TITLES = {
 	database: "Database",
 	redis: "Redis",
 	schema: "Schema",
+	endpointSecrets: "Endpoint secrets",
 	providers: "Provider keys",
 	tunnel: "Tunnel",
 	route: "Routes",
@@ -153,6 +156,112 @@ const checkSecret = (env: Env, config: LoadedConfig | null): Check => {
 	};
 };
 
+const instanceSecret = (env: Env, config: LoadedConfig): string | null => {
+	const options = config.instance.options;
+	if (
+		"secret" in options &&
+		typeof options.secret === "string" &&
+		options.secret
+	)
+		return options.secret;
+	return env.SENLY_WEBHOOK_SECRET || null;
+};
+
+// Trade-off: this repeats the secret-box envelope format because @senly/core has no runtime export for it, so a format change must land in both places.
+const sealedSecretOpens = (sealed: string, key: Buffer): boolean => {
+	const [version, iv, tag, ciphertext, ...rest] = sealed.split(".");
+	if (
+		version !== "sb1" ||
+		iv === undefined ||
+		tag === undefined ||
+		ciphertext === undefined ||
+		rest.length > 0
+	)
+		return false;
+	try {
+		const decipher = createDecipheriv(
+			"aes-256-gcm",
+			key,
+			Buffer.from(iv, "base64url"),
+		);
+		decipher.setAuthTag(Buffer.from(tag, "base64url"));
+		decipher.update(Buffer.from(ciphertext, "base64url"));
+		decipher.final();
+		return true;
+	} catch {
+		return false;
+	}
+};
+
+const checkEndpointSecrets = async (
+	database: Database,
+	secret: string,
+): Promise<Check> => {
+	let rows: Record<string, unknown>[];
+	try {
+		({ rows } = await within(
+			database.query(
+				"SELECT id, secret_sealed, previous_secret_sealed, previous_secret_expires_at FROM webhook_endpoints WHERE deleted = false AND (secret_sealed IS NOT NULL OR previous_secret_sealed IS NOT NULL)",
+			),
+			DATABASE_TIMEOUT_MS,
+			`No answer within ${DATABASE_TIMEOUT_MS / 1000}s`,
+		));
+	} catch (error) {
+		return {
+			id: "endpointSecrets",
+			status: "fail",
+			message: `Couldn't read webhook endpoints: ${describeError(error)}`,
+			fix: `check the database connection, then rerun ${rerun()}`,
+		};
+	}
+
+	const key = Buffer.from(
+		hkdfSync(
+			"sha256",
+			secret,
+			"senly:secret-box:v1",
+			"senly:field-encryption:aes-256-gcm",
+			32,
+		),
+	);
+	const now = Date.now();
+	let sealed = 0;
+	const unreadable: string[] = [];
+	for (const {
+		id,
+		secret_sealed: current,
+		previous_secret_sealed: previous,
+		previous_secret_expires_at: expiresAt,
+	} of rows) {
+		const expiry =
+			expiresAt instanceof Date || typeof expiresAt === "string"
+				? new Date(expiresAt).getTime()
+				: Number.NaN;
+		const secrets = [
+			typeof current === "string" ? current : null,
+			typeof previous === "string" && expiry > now ? previous : null,
+		].filter((value): value is string => value !== null);
+		sealed += secrets.length;
+		if (secrets.some((value) => !sealedSecretOpens(value, key)))
+			unreadable.push(`we_${String(id)}`);
+	}
+
+	if (unreadable.length === 0) {
+		return pass(
+			"endpointSecrets",
+			sealed === 0
+				? "No endpoint has its own secret"
+				: `${sealed} endpoint secret${sealed === 1 ? "" : "s"} open with the instance secret`,
+		);
+	}
+	return {
+		id: "endpointSecrets",
+		status: "fail",
+		message: `${unreadable.length} endpoint${unreadable.length === 1 ? "" : "s"} with a secret that doesn't open with the instance secret: ${unreadable.join(", ")}`,
+		fix: "rotate the endpoint secret with POST /webhook-endpoints/:id/rotate_secret and expires_in_hours 0",
+	};
+};
+
 const checkProviders = (env: Env): Check => {
 	const absent = PROVIDER_KEYS.filter((key) => !env[key]?.trim());
 	if (absent.length > 0) {
@@ -212,8 +321,10 @@ const checkRedis = (env: Env, client: RedisId): Check => {
 const checkDatabase = async (
 	config: LoadedConfig,
 	shown: string,
+	secret: string | null,
 	deps: DoctorDeps,
-): Promise<[Check, Check]> => {
+): Promise<[Check, Check, Check]> => {
+	const notConnected = `fix the database check, then rerun ${rerun()}`;
 	let database: Database;
 	try {
 		database = await (deps.openDatabase ?? openDatabase)(
@@ -231,11 +342,8 @@ const checkDatabase = async (
 						? error.fix
 						: `edit the database option in ${shown}, then rerun ${rerun()}`,
 			},
-			skipped(
-				"schema",
-				"the database isn't connected",
-				`fix the database check, then rerun ${rerun()}`,
-			),
+			skipped("schema", "the database isn't connected", notConnected),
+			skipped("endpointSecrets", "the database isn't connected", notConnected),
 		];
 	}
 	noteRun({ database: database.dialect });
@@ -258,23 +366,36 @@ const checkDatabase = async (
 				message: `Couldn't reach the database: ${describeError(error)}`,
 				fix: `start the database or fix its connection settings, then rerun ${rerun()}`,
 			},
-			skipped(
-				"schema",
-				"the database isn't connected",
-				`fix the database check, then rerun ${rerun()}`,
-			),
+			skipped("schema", "the database isn't connected", notConnected),
+			skipped("endpointSecrets", "the database isn't connected", notConnected),
 		];
 	}
-	await database.close().catch(() => {});
 
 	const reached = pass("database", `Connected (${database.dialect})`);
+	const schemaBehind = skipped(
+		"endpointSecrets",
+		"the schema isn't up to date",
+		`fix the schema check, then rerun ${rerun()}`,
+	);
 	try {
 		const plan = diffSchema({
 			schema: config.instance.$schema,
 			live,
 			dialect: database.dialect,
 		});
-		if (plan.upToDate) return [reached, pass("schema", "Schema is up to date")];
+		if (plan.upToDate) {
+			return [
+				reached,
+				pass("schema", "Schema is up to date"),
+				secret === null
+					? skipped(
+							"endpointSecrets",
+							"SENLY_WEBHOOK_SECRET isn't set",
+							`fix the webhook secret check, then rerun ${rerun()}`,
+						)
+					: await checkEndpointSecrets(database, secret),
+			];
+		}
 		const pending = countChanges(plan);
 		const held = plan.refusals.length;
 		const parts = [
@@ -291,6 +412,7 @@ const checkDatabase = async (
 				message: `Schema is behind: ${parts.join(", ")}`,
 				fix: cli("migrate"),
 			},
+			schemaBehind,
 		];
 	} catch (error) {
 		return [
@@ -301,7 +423,10 @@ const checkDatabase = async (
 				message: `Couldn't compare the schema: ${describeError(error)}`,
 				fix: cli("migrate", "--dry-run"),
 			},
+			schemaBehind,
 		];
+	} finally {
+		await database.close().catch(() => {});
 	}
 };
 
@@ -396,6 +521,7 @@ export const runChecks = async (opts: {
 			skipped("database", "the config didn't load", fix),
 			redis,
 			skipped("schema", "the config didn't load", fix),
+			skipped("endpointSecrets", "the config didn't load", fix),
 			checkProviders(env),
 			skipped("tunnel", "the config didn't load", fix),
 			skipped("route", "the config didn't load", fix),
@@ -404,15 +530,17 @@ export const runChecks = async (opts: {
 	}
 
 	const shown = relative(opts.cwd, config.path) || config.path;
-	const [database, schema] = await checkDatabase(
+	const [database, schema, endpointSecrets] = await checkDatabase(
 		config,
 		shown,
+		instanceSecret(env, config),
 		opts.deps ?? {},
 	);
 	checks.push(
 		database,
 		redis,
 		schema,
+		endpointSecrets,
 		checkProviders(env),
 		checkTunnel(env, config),
 		await checkRoute(config),

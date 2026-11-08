@@ -30,6 +30,9 @@ export const webhookEndpointCreateRequestSchema = z.object({
 	event_shape: WebhookEventShapeSchema.default(WebhookEventShape.SNAPSHOT),
 	api_version: z.string(),
 	metadata: MetadataSchema.optional(),
+	secret: z
+		.union([z.literal("generate"), z.string().startsWith("whsec_")])
+		.optional(),
 });
 
 export const webhookEndpointRetrieveRequestSchema =
@@ -72,6 +75,8 @@ export const webhookEndpointResponseSchema = z.object({
 	event_shape: WebhookEventShapeSchema,
 	api_version: z.string(),
 	metadata: MetadataSchema.default({}),
+	shared_secret: z.boolean(),
+	previous_secret_expires_at: TimestampSchema.nullable(),
 	disabled_reason: z.enum(WebhookEndpointDisabledReason).nullable(),
 	disabled_at: TimestampSchema.nullable(),
 	failing_since: TimestampSchema.nullable(),
@@ -88,6 +93,29 @@ export const webhookEndpointListResponseSchema = z.object({
 	has_more: z.boolean(),
 	url: z.string(),
 });
+
+export const webhookEndpointCreateResponseSchema =
+	webhookEndpointResponseSchema.extend({
+		secret: z.string().optional(),
+	});
+
+export const webhookEndpointSecretResponseSchema = z.object({
+	object: z.literal("webhook_endpoint_secret"),
+	endpoint_id: WebhookEndpointIdSchema,
+	shared: z.boolean(),
+	secret: z.string().nullable(),
+	previous_secret_expires_at: TimestampSchema.nullable(),
+});
+
+export const webhookEndpointRotateSecretRequestSchema = z
+	.object({
+		expires_in_hours: z.number().int().min(0).max(168).default(24),
+		secret: z.string().startsWith("whsec_").optional(),
+		shared: z.literal(true).optional(),
+	})
+	.refine((data) => !(data.secret !== undefined && data.shared !== undefined), {
+		message: "secret and shared are mutually exclusive",
+	});
 
 export const webhookEndpointDeleteResponseSchema = z.object({
 	id: WebhookEndpointIdSchema,
@@ -112,6 +140,15 @@ export type WebhookEndpointListRequest = z.infer<
 >;
 export type WebhookEndpointResponse = z.infer<
 	typeof webhookEndpointResponseSchema
+>;
+export type WebhookEndpointCreateResponse = z.infer<
+	typeof webhookEndpointCreateResponseSchema
+>;
+export type WebhookEndpointSecretResponse = z.infer<
+	typeof webhookEndpointSecretResponseSchema
+>;
+export type WebhookEndpointRotateSecretRequest = z.infer<
+	typeof webhookEndpointRotateSecretRequestSchema
 >;
 export type WebhookEndpointListResponse = z.infer<
 	typeof webhookEndpointListResponseSchema
