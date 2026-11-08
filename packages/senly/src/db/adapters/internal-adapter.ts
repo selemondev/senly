@@ -436,10 +436,6 @@ type EventDataMap = {
 	[EventsEnum.SUBSCRIPTION_DELETED]: {
 		subscription: { id: string; object: "subscription"; deleted: true };
 	};
-	[EventsEnum.SUBSCRIPTION_TRIAL_WILL_END]: {
-		subscription: SubscriptionResponse;
-		trial_end: number;
-	};
 	[EventsEnum.SUBSCRIPTION_PAUSED]: { subscription: SubscriptionResponse };
 	[EventsEnum.SUBSCRIPTION_RESUMED]: { subscription: SubscriptionResponse };
 	[EventsEnum.SUBSCRIPTION_CANCELED]: {
