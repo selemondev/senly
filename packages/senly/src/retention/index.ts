@@ -1,6 +1,7 @@
 import { createLogContext } from "@senly/logger";
 
 import type { InternalAdapter } from "../types/context";
+import { providerCallbacksStep } from "./callback-log-retention";
 import {
 	eventDataStep,
 	webhookDeliveriesStep,
@@ -10,11 +11,13 @@ import {
 export type RetentionOptions = {
 	webhookPayloadDays?: number;
 	webhookDeliveryDays?: number;
+	callbackLogDays?: number;
 };
 
 export type ResolvedRetentionOptions = {
 	webhookPayloadDays: number;
 	webhookDeliveryDays: number;
+	callbackLogDays: number;
 };
 
 export type RetentionPurgeStep = {
@@ -32,6 +35,7 @@ export type RetentionPurgeStep = {
 
 const DEFAULT_WEBHOOK_PAYLOAD_DAYS = 30;
 const DEFAULT_WEBHOOK_DELIVERY_DAYS = 90;
+const DEFAULT_CALLBACK_LOG_DAYS = 90;
 
 const positiveIntegerDays = (option: string, value: number): number => {
 	if (!Number.isInteger(value) || value <= 0)
@@ -52,12 +56,17 @@ export const resolveRetentionOptions = (
 		"webhookDeliveryDays",
 		options?.webhookDeliveryDays ?? DEFAULT_WEBHOOK_DELIVERY_DAYS,
 	),
+	callbackLogDays: positiveIntegerDays(
+		"callbackLogDays",
+		options?.callbackLogDays ?? DEFAULT_CALLBACK_LOG_DAYS,
+	),
 });
 
 export const RETENTION_PURGE_STEPS: readonly RetentionPurgeStep[] = [
 	webhookDeliveryPayloadsStep,
 	eventDataStep,
 	webhookDeliveriesStep,
+	providerCallbacksStep,
 ];
 
 export const runRetentionPurge = async (
