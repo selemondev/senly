@@ -2680,6 +2680,14 @@ const getLegacyTables = (): SenlyDBSchema => {
 					index: true,
 				},
 
+				priceId: {
+					type: "uuid",
+					fieldName: "price_id",
+					required: true,
+					references: { model: "prices", field: "id", onDelete: "restrict" },
+					validator: { input: z.uuid(), output: z.uuid() },
+				},
+
 				quantity: {
 					type: "number",
 					fieldName: "quantity",
@@ -2766,6 +2774,7 @@ const getLegacyTables = (): SenlyDBSchema => {
 					model: "subscription_item",
 					foreignKey: "subscriptionItemId",
 				},
+				price: { kind: "one", model: "prices", foreignKey: "priceId" },
 			},
 		},
 
