@@ -40,7 +40,6 @@ import type { ConnectionOptions } from "bullmq";
 import type { Clock } from "@/core/context/clock";
 import type {
 	CustomerBalanceEffectsInput,
-	CustomerBalanceMovement,
 	CustomerBalanceWriter,
 	InvoiceFinalizationBalance,
 } from "@/core/customer-balance";
@@ -848,7 +847,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 	returnAppliedInvoiceBalance(
 		invoice_id: string,
 		writer: CustomerBalanceWriter,
-	): Promise<CustomerBalanceMovement | null>;
+	): Promise<{ events: EventResponse[] } | null>;
 	markUncollectible(invoice_id: string): Promise<InvoiceResponse | null>;
 	stopOpenInvoiceAutoAdvance(
 		invoice_id: string,

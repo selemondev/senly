@@ -56,9 +56,6 @@ export const customerBalanceTransactionSchema = defineTable(
 		cbtPaymentReceiptIdx: unique("cbt_payment_receipt_idx")
 			.on(table.paymentReceiptId)
 			.when(table.type.eq("PAYMENT_RECEIPT")),
-		cbtInvoiceVoidReturnedIdx: unique("cbt_invoice_void_returned_idx")
-			.on(table.invoiceId)
-			.when(table.type.eq("INVOICE_VOID_RETURNED")),
 		cbtRefundIdx: unique("cbt_refund_idx")
 			.on(table.refundId)
 			.when(table.type.eq("REFUND")),

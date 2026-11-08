@@ -99,9 +99,6 @@ export const customerBalanceTransactionSchema: any = pgTable(
 		uniqueIndex("cbt_payment_receipt_idx")
 			.on(table.paymentReceiptId)
 			.where(sql.raw("\"type\" = 'PAYMENT_RECEIPT'")),
-		uniqueIndex("cbt_invoice_void_returned_idx")
-			.on(table.invoiceId)
-			.where(sql.raw("\"type\" = 'INVOICE_VOID_RETURNED'")),
 		uniqueIndex("cbt_refund_idx")
 			.on(table.refundId)
 			.where(sql.raw("\"type\" = 'REFUND'")),
