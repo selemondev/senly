@@ -1176,7 +1176,7 @@ create table "subscription_schedules" (
   "subscription_id" uuid not null,
   "customer_id" uuid not null,
   "status" "subscription_schedule_status" not null default 'PENDING',
-  "phases" jsonb not null,
+  "phases" jsonb not null default '[]'::jsonb,
   "applied_phases" integer not null default 0,
   "next_phase_at" timestamp(6) with time zone,
   "completed_at" timestamp(6) with time zone,

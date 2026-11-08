@@ -2855,6 +2855,7 @@ const getLegacyTables = (): SenlyDBSchema => {
 					type: "json",
 					fieldName: "phases",
 					required: true,
+					defaultValue: () => [],
 					validator: { input: z.unknown(), output: z.unknown() },
 				},
 
