@@ -66,6 +66,7 @@ import {
 	emitPaymentProgress,
 	PaymentProgress,
 } from "@/core/payments/progress-events";
+import { PaymentPromptEnqueueError } from "@/core/payments/prompt-enqueue-error";
 import { consumeStkPromptAllowance } from "@/core/payments/stk-prompt-limit";
 import {
 	assertDarajaCallbackSourceNotBlocked,
@@ -1802,7 +1803,7 @@ export const confirmPaymentIntent = (rateLimiter: RateLimiters) =>
 						event: reverted.event,
 						scope: "payment_intent.confirm_reverted",
 					});
-					throw error;
+					throw new PaymentPromptEnqueueError(error);
 				}
 				acquiredIdempotencyRecordId = null;
 				acquiredIdempotencyLockToken = null;
