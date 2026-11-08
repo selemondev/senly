@@ -45,6 +45,52 @@ const refusal = (action: string, instruction: string): ErrorGuidance => ({
 	agent: { retry: "none", needs_customer: false, instruction },
 });
 
+const waitThen = (
+	action: string,
+	waitSeconds: number,
+	instruction: string,
+): ErrorGuidance => ({
+	action,
+	agent: {
+		retry: "after_wait",
+		wait_seconds: waitSeconds,
+		needs_customer: false,
+		instruction: `Wait ${waitSeconds} seconds, then ${instruction}`,
+	},
+});
+
+const customerRefusal = (
+	action: string,
+	instruction: string,
+): ErrorGuidance => ({
+	action,
+	agent: { retry: "none", needs_customer: true, instruction },
+});
+
+const notFound = (noun: string, listPath: string): ErrorGuidance =>
+	refusal(
+		`List ${noun} with GET ${listPath} to find the right id.`,
+		`Do not retry this id; list ${noun} with GET ${listPath} and use an id from that list.`,
+	);
+
+const invalidValue = (field: string, rule: string): ErrorGuidance =>
+	refusal(
+		`Send ${field} as ${rule}.`,
+		`Do not resend this value; set ${field} to ${rule}, then send the request again.`,
+	);
+
+const serverFault = (action: string): ErrorGuidance =>
+	refusal(
+		action,
+		"Do not retry; report the request_id to the app's engineers.",
+	);
+
+const settled = (action: string, readPath: string): ErrorGuidance =>
+	refusal(
+		action,
+		`Do not retry; read the current status with GET ${readPath} and take the step it allows.`,
+	);
+
 /** Why a checkout session refused a pay request; sent as `context.reason`. */
 export const CHECKOUT_SESSION_NOT_PAYABLE_REASONS = [
 	"expired",
@@ -376,5 +422,879 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 	INVALID_DUNNING_CONFIG: refusal(
 		"Set the dunning field named in details.field to a value in details.allowed in createSenly, then restart the server.",
 		"Do not retry; report the dunning field in details.field to the app's engineers.",
+	),
+	METHOD_NOT_ALLOWED: refusal(
+		"Call this path with one of the methods listed in the Allow header.",
+		"Do not retry with this method; send the request with a method listed in the Allow header.",
+	),
+	UNSUPPORTED_MEDIA_TYPE: refusal(
+		"Send request bodies with the Content-Type application/json.",
+		"Send the request again with the Content-Type header set to application/json.",
+	),
+	REQUEST_ORIGIN_FORBIDDEN: refusal(
+		"Add the calling site's origin to trustedOrigins in createSenly, or call the API from the origin of baseURL.",
+		"Do not retry from this origin; report the Origin header value to the app's engineers.",
+	),
+	INTERNAL_ERROR: serverFault(
+		"Find the request_id in the server log and fix the error recorded there.",
+	),
+	INVALID_API_VERSION: serverFault(
+		"Set version in createSenly to a supported API version, then restart the server.",
+	),
+	invalid_schema_version: serverFault(
+		"Set version in createSenly to a supported API version, then restart the server.",
+	),
+	invalid_schema: serverFault(
+		"Find the request_id in the server log and report the missing schema it names to the Senly maintainers.",
+	),
+	DRIZZLE_ADAPTER_DELETE_MANY_INVALID_RESULT: serverFault(
+		"Check that the Drizzle and database driver versions match the ones Senly supports; deleteMany returned no row count.",
+	),
+	LEDGER_GROUP_INVALID: serverFault(
+		"Find the request_id in the server log and report the ledger posting it names to the Senly maintainers.",
+	),
+	LEDGER_GROUP_UNBALANCED: serverFault(
+		"Find the request_id in the server log and report the ledger posting it names to the Senly maintainers.",
+	),
+	TEST_CLOCKS_NOT_ALLOWED_IN_PRODUCTION: serverFault(
+		"Remove testClocks: true from createSenly, or run the app with NODE_ENV=development, then restart the server.",
+	),
+	STORAGE_NOT_CONFIGURED: serverFault(
+		"Pass a StorageAdapter as storage in createSenly, then restart the server.",
+	),
+	IDEMPOTENCY_OWNERSHIP_LOST: waitThen(
+		"Send the request again with the same Idempotency-Key to read the result of the request that took over the key.",
+		5,
+		"send the same request with the same Idempotency-Key.",
+	),
+	INVALID_FIELD_TYPE: refusal(
+		"Send each field with the type the API Reference lists for it.",
+		"Do not resend this body; correct the type of the field named in param, then send it again.",
+	),
+	NO_FIELDS_PROVIDED: refusal(
+		"Send at least one field to change in the request body.",
+		"Do not resend an empty body; include at least one field to change.",
+	),
+	MUTUALLY_EXCLUSIVE_PARAMS: refusal(
+		"Page with starting_after or ending_before, never both.",
+		"Send the request again with only one of starting_after and ending_before.",
+	),
+	INVALID_UUID: refusal(
+		"Send ids exactly as the API returned them, prefix included.",
+		"Do not resend this id; use an id exactly as the API returned it.",
+	),
+	INVALID_LIMIT: invalidValue("limit", "an integer from 1 to 100"),
+	INVALID_STATUS: refusal(
+		"Send a status value the API Reference lists for this object.",
+		"Do not resend this status; use a status value listed for this object.",
+	),
+	INVALID_URL: invalidValue("url", "an absolute URL"),
+	URL_NOT_HTTPS: invalidValue("url", "an https:// URL"),
+	INVALID_AMOUNT: invalidValue(
+		"amount",
+		"a positive integer in minor units (100 is KES 1)",
+	),
+	INVALID_QUANTITY: invalidValue("quantity", "a positive integer"),
+	INVALID_PROVIDER: invalidValue("provider", "DARAJA"),
+	DATABASE_CONSTRAINT_VIOLATION: refusal(
+		"Correct the value of the field named in context.field.",
+		"Do not resend this value; correct the field named in context.field, then send the request again.",
+	),
+	REQUIRED_FIELD_MISSING: refusal(
+		"Send the field named in context.field.",
+		"Send the request again with the field named in context.field.",
+	),
+	INVALID_PHONE_NUMBER: customerRefusal(
+		"Accept Kenyan M-PESA numbers in the form 07XXXXXXXX, 01XXXXXXXX or 2547XXXXXXXX.",
+		"Ask the customer for a Kenyan M-PESA number in the form 07XXXXXXXX, 01XXXXXXXX or 2547XXXXXXXX, then send it as phone_number.",
+	),
+	PHONE_NUMBER_REQUIRED: customerRefusal(
+		"Collect the payer's M-PESA phone number and send it as phone_number.",
+		"Ask the customer for an M-PESA phone number, then send it as phone_number.",
+	),
+	"[TOKEN_FETCH_FAILURE]": waitThen(
+		"Check DARAJA_CONSUMER_KEY, DARAJA_CONSUMER_SECRET and the server's connection to Daraja; no payment prompt was sent.",
+		30,
+		"send the same request again with the same Idempotency-Key.",
+	),
+	DARAJA_INVALID_RESPONSE: refusal(
+		"Check GET /payment_intents/:id for the outcome before charging again; Daraja's reply could not be read.",
+		"Check GET /payment_intents/:id until it reaches a final state; never charge again while PROCESSING.",
+	),
+	DARAJA_CALLBACK_RATE_LIMITED: {
+		action:
+			"Find the rejected Daraja callbacks from this source in the server log and fix their cause; the source is accepted again after the Retry-After seconds.",
+		agent: {
+			retry: "after_wait",
+			needs_customer: false,
+			instruction:
+				"Wait the Retry-After seconds, then send the callback again.",
+		},
+	},
+	DARAJA_CALLBACK_SOURCE_IP_MISSING: serverFault(
+		"Set trustedIpHeaders in createSenly to the header the proxy or tunnel writes the client IP to, then restart the server.",
+	),
+	DARAJA_CALLBACK_SOURCE_IP_FORBIDDEN: serverFault(
+		"Check that Daraja callbacks come from Safaricom's callback IPs and that trustedIpHeaders names the header carrying the client IP.",
+	),
+	DARAJA_CALLBACK_TOKEN_INVALID: serverFault(
+		"Check that Daraja calls the CallBackURL Senly sent with the STK push, token included.",
+	),
+	C2B_CONFIRMATION_INVOICE_MISSING: serverFault(
+		"Find the request_id in the server log and report the paybill confirmation it names to the Senly maintainers.",
+	),
+	INVALID_PROVIDER_STATE_TRANSITION: serverFault(
+		"Read the payment intent named in the message with GET /payment_intents/:id and reconcile the paybill receipt against it.",
+	),
+	PAYMENT_PROVIDER_NOT_SUPPORTED: refusal(
+		"Use a payment method whose provider is DARAJA.",
+		"Do not retry; send a payment method whose provider is DARAJA.",
+	),
+	PAYMENT_CAPABILITY_UNSUPPORTED: refusal(
+		"Use a provider that supports the operation named in the message.",
+		"Do not retry; this payment provider does not support the operation.",
+	),
+	STK_PUSH_FAILED: refusal(
+		"Check GET /payment_intents/:id for the outcome before starting a new payment.",
+		"Check GET /payment_intents/:id until it reaches a final state; start a new payment only after FAILED or CANCELED.",
+	),
+	PAYMENT_FAILED: refusal(
+		"Check GET /payment_intents/:id for the outcome before starting a new payment.",
+		"Check GET /payment_intents/:id until it reaches a final state; start a new payment only after FAILED or CANCELED.",
+	),
+	PAYMENT_INITIATION_FAILED: waitThen(
+		"Check that Redis and the payment queues are running, then pay the subscription's OPEN invoice with POST /invoices/:id/pay; the subscription change is saved.",
+		30,
+		"pay the subscription's OPEN invoice from GET /invoices with POST /invoices/:id/pay; do not resend the subscription change.",
+	),
+	PAYMENT_IN_PROGRESS: waitThen(
+		"Wait for the payment in progress to finish before voiding the invoice or expiring the checkout session.",
+		60,
+		"send the same request again unless GET /invoices/:id or GET /checkout/sessions/:id shows it paid.",
+	),
+	PAYMENT_INTENT_NOT_FOUND: notFound("payment intents", "/payment_intents"),
+	PAYMENT_INTENT_NOT_UPDATABLE: settled(
+		"Change a payment intent only before it is confirmed; read it with GET /payment_intents/:id.",
+		"/payment_intents/:id",
+	),
+	PAYMENT_INTENT_STATUS_CHANGED: waitThen(
+		"Read the payment intent with GET /payment_intents/:id and cancel again only if its status still allows it.",
+		5,
+		"send the same cancel request again unless GET /payment_intents/:id shows SUCCEEDED, FAILED or CANCELED.",
+	),
+	PAYMENT_INTENT_NOT_CONFIRMED: refusal(
+		"Confirm the payment intent with POST /payment_intents/:id/confirm first.",
+		"Confirm with POST /payment_intents/:id/confirm, then check GET /payment_intents/:id for the outcome.",
+	),
+	PAYMENT_INTENT_ALREADY_REQUIRES_ACTION: refusal(
+		"Wait for the customer to answer the M-PESA prompt; GET /payment_intents/:id shows the outcome.",
+		"Check GET /payment_intents/:id until it reaches a final state; never charge again while REQUIRES_ACTION.",
+	),
+	PAYMENT_INTENT_REQUIRES_ACTION: refusal(
+		"Wait for the customer to answer the M-PESA prompt; GET /payment_intents/:id shows the outcome.",
+		"Check GET /payment_intents/:id until it reaches a final state; never charge again while REQUIRES_ACTION.",
+	),
+	PAYMENT_INTENT_ALREADY_SUCCEEDED: refusal(
+		"Show the payment as succeeded; refund it with POST /refunds if money must go back.",
+		"Do not retry; the payment intent already succeeded.",
+	),
+	PAYMENT_INTENT_ALREADY_FAILED: refusal(
+		"Create a new payment intent with POST /payment_intents to charge again.",
+		"Do not retry this payment intent; create a new one with POST /payment_intents.",
+	),
+	PAYMENT_INTENT_ALREADY_CANCELED: refusal(
+		"Create a new payment intent with POST /payment_intents to charge again.",
+		"Do not retry this payment intent; create a new one with POST /payment_intents.",
+	),
+	PAYMENT_AMOUNT_EXCEEDS_INVOICE_BALANCE: refusal(
+		"Charge at most the invoice's amount_due.",
+		"Do not retry as is; set amount to at most the invoice's amount_due from GET /invoices/:id.",
+	),
+	PAYMENT_METHOD_NOT_FOUND: notFound("payment methods", "/payment_methods"),
+	PAYMENT_METHOD_ALREADY_ATTACHED: refusal(
+		"Detach the payment method with POST /payment_methods/:id/detach before attaching it to another customer.",
+		"Do not retry; the payment method is already attached to a customer.",
+	),
+	PAYMENT_METHOD_ALREADY_DETACHED: refusal(
+		"Skip the detach; the payment method is already detached.",
+		"Do not retry; the payment method is already detached.",
+	),
+	PAYMENT_METHOD_ALREADY_EXISTS: refusal(
+		"Use the customer's existing payment method for this phone number from GET /payment_methods.",
+		"Do not retry; use the customer's existing payment method with this phone number.",
+	),
+	PAYMENT_METHOD_DEFAULT_CONFLICT: waitThen(
+		"Send the request again once the other change to this customer's default payment method finishes.",
+		5,
+		"send the same request again.",
+	),
+	PAYMENT_METHOD_IN_USE: refusal(
+		"Move the subscription to another payment method with PUT /subscriptions/:id, and detach this one with POST /payment_methods/:id/detach before deleting it.",
+		"Do not retry; change the subscription's payment method or detach this one first.",
+	),
+	PAYMENT_METHOD_MISMATCH: refusal(
+		"Use a payment method that belongs to the same customer.",
+		"Do not retry as is; use a payment method of this customer from GET /payment_methods.",
+	),
+	PAYMENT_METHOD_REQUIRED: refusal(
+		"Send payment_method_id, or give the customer a default payment method, when collection_method is CHARGE_AUTOMATICALLY.",
+		"Send the request again with payment_method_id, or with collection_method SEND_INVOICE.",
+	),
+	NO_PAYMENT_METHOD: refusal(
+		"Add a payment method for the customer with POST /payment_methods, or send payment_method_id with the pay request.",
+		"Send the request again with payment_method_id.",
+	),
+	REFUND_NOT_FOUND: notFound("refunds", "/refunds"),
+	REFUND_ALREADY_IN_FLIGHT: refusal(
+		"Let the payment intent's PENDING or PROCESSING refund finish, or cancel it with POST /refunds/:id/cancel, before creating another.",
+		"Do not retry now; find the open refund with GET /refunds?payment_intent_id= and create another only after it is SUCCEEDED, FAILED or CANCELED.",
+	),
+	REFUND_ALREADY_PROCESSING: settled(
+		"Read the refund with GET /refunds/:id; it is already processing or past it.",
+		"/refunds/:id",
+	),
+	REFUND_ALREADY_SUCCEEDED: refusal(
+		"Show the refund as succeeded; the money is already returned.",
+		"Do not retry; the refund already succeeded.",
+	),
+	REFUND_ALREADY_FAILED: refusal(
+		"Process the failed refund again with POST /refunds/:id/process.",
+		"Do not retry this step; send POST /refunds/:id/process to process the failed refund again.",
+	),
+	REFUND_ALREADY_CANCELED: refusal(
+		"Create a new refund with POST /refunds if money must still go back.",
+		"Do not retry; the refund is canceled, so create a new one with POST /refunds if needed.",
+	),
+	REFUND_NOT_FAILED: settled(
+		"Process a PENDING refund with POST /refunds/:id/process; only FAILED refunds are retried.",
+		"/refunds/:id",
+	),
+	REFUND_NOT_PROCESSING: settled(
+		"Read the refund with GET /refunds/:id; it has not started processing.",
+		"/refunds/:id",
+	),
+	REFUND_AMOUNT_EXCEEDS_PAYMENT: refusal(
+		"Refund at most the refundable balance named in the message.",
+		"Do not retry as is; set amount to at most the refundable balance named in the message.",
+	),
+	REFUND_AMOUNT_NOT_WHOLE_SHILLINGS: refusal(
+		"Refund a multiple of 100 (whole shillings), or the full refundable balance.",
+		"Do not retry as is; set amount to a multiple of 100 or to the full refundable balance named in the message.",
+	),
+	REFUND_PAYMENT_INTENT_NOT_SUCCEEDED: refusal(
+		"Refund only SUCCEEDED payment intents; cancel an unpaid one with POST /payment_intents/:id/cancel.",
+		"Do not retry; the payment intent has not succeeded, so nothing can be refunded.",
+	),
+	CUSTOMER_NOT_FOUND: notFound("customers", "/customers"),
+	CUSTOMER_ALREADY_EXISTS: refusal(
+		"Use the existing customer from GET /customers, or send a different email, phone number or external ID.",
+		"Do not retry; find the existing customer with GET /customers and use its id.",
+	),
+	EMAIL_ALREADY_IN_USE: refusal(
+		"Use a different email, or update the customer that already has it.",
+		"Do not resend this email; another customer has it.",
+	),
+	PHONE_NUMBER_ALREADY_IN_USE: refusal(
+		"Use a different phone number, or update the customer that already has it.",
+		"Do not resend this phone number; another customer has it.",
+	),
+	EXTERNAL_ID_ALREADY_IN_USE: refusal(
+		"Use a different external ID, or update the customer that already has it.",
+		"Do not resend this external ID; another customer has it.",
+	),
+	CUSTOMER_HAS_ACTIVE_SUBSCRIPTIONS: refusal(
+		"Cancel the customer's active subscriptions with POST /subscriptions/:id/cancel, then delete the customer.",
+		"Do not retry; cancel each ACTIVE subscription of this customer from GET /subscriptions first.",
+	),
+	PRODUCT_NOT_FOUND: notFound("products", "/products"),
+	PRODUCT_NAME_TAKEN: refusal(
+		"Give the product a name no other product uses.",
+		"Do not resend this name; choose a different product name.",
+	),
+	PRODUCT_HAS_ACTIVE_PRICES: refusal(
+		"Set active: false on each of the product's prices with PUT /prices/:id, then delete the product.",
+		"Do not retry; deactivate the product's active prices with PUT /prices/:id first.",
+	),
+	PRODUCT_NOT_ACTIVE: refusal(
+		"Set active: true on the product with PUT /products/:id, or use an active product.",
+		"Do not retry; use an active product from GET /products.",
+	),
+	PRODUCT_TYPE_REQUIRED: refusal(
+		"Set type on the product with PUT /products/:id before quoting its prices.",
+		"Do not retry; report the product named in the message to the app's engineers.",
+	),
+	PRICE_NOT_FOUND: notFound("prices", "/prices"),
+	PRICE_NOT_ACTIVE: refusal(
+		"Use an active price, or set active: true on this one with PUT /prices/:id.",
+		"Do not retry; use an active price from GET /prices.",
+	),
+	PRICE_ALREADY_ARCHIVED: refusal(
+		"Create a new price with POST /prices; an archived price takes no changes.",
+		"Do not retry; this price is archived, so use or create another price.",
+	),
+	PRICE_NOT_QUOTABLE: refusal(
+		"Quote only prices with a fixed unit_amount.",
+		"Do not retry; quote prices with a fixed unit_amount instead.",
+	),
+	PRICE_NOT_RECURRING: refusal(
+		"Use recurring or metered prices on subscriptions; sell one-time prices through a checkout session in PAYMENT mode.",
+		"Do not retry; use a recurring or metered price for this subscription.",
+	),
+	PRICE_TYPE_MISMATCH: refusal(
+		"Use recurring prices in SUBSCRIPTION mode and one-time prices in PAYMENT mode, and never mix the two in one quote.",
+		"Do not retry as is; match the checkout mode to the price type, or split one-time and recurring items.",
+	),
+	PRICE_BILLING_INTERVAL_MISMATCH: refusal(
+		"Use prices with the same billing interval on every item of a subscription.",
+		"Do not retry as is; use prices whose billing interval matches the subscription's.",
+	),
+	PRICE_HAS_ACTIVE_SUBSCRIPTIONS: refusal(
+		"Create a new price with the new tiers, or cancel the subscription named in context.subscription_id first.",
+		"Do not retry; the subscription named in context.subscription_id still bills this price, so create a new price with the new tiers.",
+	),
+	CURRENCY_MISMATCH: refusal(
+		"Quote line items in one currency, KES.",
+		"Do not retry as is; quote KES prices only.",
+	),
+	INVALID_PRICING_MODEL: refusal(
+		"Add tiers only to prices whose pricing_model is TIERED or VOLUME.",
+		"Do not retry; this price's pricing model takes no tiers.",
+	),
+	INVALID_TIERS: invalidValue("tiers", "a list with at least one tier"),
+	TIERS_REQUIRED: invalidValue("tiers", "a list with at least one tier"),
+	TIERS_MAX_EXCEEDED: refusal(
+		"Send fewer tiers for this price.",
+		"Do not resend these tiers; send fewer tiers.",
+	),
+	INVALID_TIER_ORDER: refusal(
+		"Order tiers by up_to ascending, with the up_to: null tier last.",
+		"Do not resend these tiers; sort them by up_to ascending with the up_to: null tier last.",
+	),
+	INVALID_TIER_VALUE: refusal(
+		"Send up_to as a positive integer and every amount as a non-negative integer on each tier.",
+		"Do not resend these tiers; correct the tier at the index named in the message.",
+	),
+	INVALID_UP_TO: invalidValue(
+		"up_to",
+		"a positive integer, or null on the last tier",
+	),
+	INVALID_UNIT_AMOUNT: invalidValue(
+		"unit_amount",
+		"a non-negative integer in minor units",
+	),
+	INVALID_FLAT_AMOUNT: invalidValue(
+		"flat_amount",
+		"a non-negative integer in minor units",
+	),
+	MISSING_INFINITY_TIER: refusal(
+		"End the tiers with one tier whose up_to is null.",
+		"Do not resend these tiers; add a last tier with up_to: null.",
+	),
+	MULTIPLE_INFINITY_TIERS: refusal(
+		"Set up_to: null on the last tier only.",
+		"Do not resend these tiers; keep up_to: null on the last tier only.",
+	),
+	DUPLICATE_UP_TO: refusal(
+		"Give every tier a different up_to.",
+		"Do not resend these tiers; give every tier a different up_to.",
+	),
+	TIERS_ALREADY_EXIST: refusal(
+		"Replace the tiers with PUT /prices/:price_id/tiers, or delete them with DELETE /prices/:price_id/tiers first.",
+		"Do not retry; send the tiers with PUT /prices/:price_id/tiers instead.",
+	),
+	NO_TIERS_FOUND: refusal(
+		"Skip the delete; this price has no tiers.",
+		"Do not retry; GET /prices/:price_id/tiers shows this price has no tiers.",
+	),
+	DISCOUNT_NOT_FOUND: notFound("discounts", "/discounts"),
+	DISCOUNT_CODE_TAKEN: refusal(
+		"Give the discount a code no other discount uses.",
+		"Do not resend this code; choose a different discount code.",
+	),
+	DISCOUNT_NOT_ACTIVE: refusal(
+		"Set active: true on the discount with POST /discounts/:id, or send another discount_id.",
+		"Do not resend this discount_id; send the request without discount_id or with an active discount.",
+	),
+	DISCOUNT_NOT_APPLICABLE_TO_CUSTOMER: refusal(
+		"Use a discount open to this customer, or send the request without discount_id.",
+		"Do not resend this discount_id for this customer; send the request without discount_id.",
+	),
+	DISCOUNT_FIRST_TIME_CUSTOMER_ONLY: refusal(
+		"Use a discount without first_time_customer_only for returning customers, or send the request without discount_id.",
+		"Do not resend this discount_id for this customer; send the request without discount_id.",
+	),
+	DISCOUNT_NOT_APPLICABLE_TO_ITEMS: refusal(
+		"Use a discount that covers at least one of the subscription's products or prices, or send the request without discount_id.",
+		"Do not resend this discount_id; send the request without discount_id or with a discount that covers these items.",
+	),
+	SUBSCRIPTION_NOT_FOUND: notFound("subscriptions", "/subscriptions"),
+	SUBSCRIPTION_ITEM_NOT_FOUND: notFound(
+		"the subscription's items",
+		"/subscription_items?subscription_id=",
+	),
+	MISSING_SUBSCRIPTION_ID: refusal(
+		"Send subscription_id when listing subscription items.",
+		"Send the request again with the subscription_id query parameter.",
+	),
+	SUBSCRIPTION_NOT_ACTIVE: settled(
+		"Change a subscription or report its usage only while it is ACTIVE, TRIALING or PAST_DUE.",
+		"/subscriptions/:id",
+	),
+	SUBSCRIPTION_ALREADY_CANCELED: refusal(
+		"Create a new subscription with POST /subscriptions; a canceled subscription takes no changes.",
+		"Do not retry; this subscription is canceled.",
+	),
+	SUBSCRIPTION_ALREADY_PAUSED: refusal(
+		"Skip the pause; the subscription is already paused.",
+		"Do not retry; the subscription is already paused.",
+	),
+	SUBSCRIPTION_NOT_PAUSED: settled(
+		"Resume only paused subscriptions.",
+		"/subscriptions/:id",
+	),
+	SUBSCRIPTION_CUSTOMER_MISMATCH: refusal(
+		"Send the customer_id that owns the subscription.",
+		"Do not retry as is; set customer_id to the subscription's customer from GET /subscriptions/:id.",
+	),
+	SUBSCRIPTION_ITEM_HAS_USAGE: refusal(
+		"Keep the item; an item with recorded usage stays on the subscription until the subscription is canceled with POST /subscriptions/:id/cancel.",
+		"Do not retry; this subscription item has recorded usage and cannot be deleted.",
+	),
+	LAST_ITEM: refusal(
+		"Cancel the subscription with POST /subscriptions/:id/cancel instead of deleting its last item.",
+		"Do not retry; cancel the subscription with POST /subscriptions/:id/cancel instead.",
+	),
+	DAYS_UNTIL_DUE_REQUIRED: refusal(
+		"Send days_until_due with collection_method SEND_INVOICE.",
+		"Send the request again with days_until_due.",
+	),
+	RESUMES_AT_IN_PAST: invalidValue("resumes_at", "a time in the future"),
+	PRORATION_CREDIT_NOT_SUPPORTED: refusal(
+		"Cancel without prorate, then void the open invoice with POST /invoices/:id/void or refund the paid one with POST /refunds.",
+		"Do not retry with prorate; cancel without it, then void or refund the period's invoice.",
+	),
+	INVALID_STATUS_TRANSITION: refusal(
+		"Read the object again and take the step its current status allows.",
+		"Do not retry; read the object with its GET endpoint and take the step its current status allows.",
+	),
+	NOT_USAGE_BASED: refusal(
+		"Create usage records only for items on TIERED or VOLUME prices with usage_aggregation set; send meter usage with POST /meter_events.",
+		"Do not retry; this item's price takes no usage records.",
+	),
+	INVALID_RECORDED_AT: invalidValue(
+		"recorded_at",
+		"the time the usage happened",
+	),
+	RECORDED_AT_IN_FUTURE: invalidValue(
+		"recorded_at",
+		"the time the usage happened, no later than now",
+	),
+	RECORDED_AT_IN_INVOICED_PERIOD: refusal(
+		"Record usage inside the subscription's open billing period; bill usage from an invoiced period as an invoice item with POST /invoice_line_items.",
+		"Do not resend this usage; its period is already invoiced, so bill it as an invoice item with POST /invoice_line_items.",
+	),
+	TIMESTAMP_IN_INVOICED_PERIOD: refusal(
+		"Send meter events inside the subscription's open billing period; bill usage from an invoiced period as an invoice item with POST /invoice_line_items.",
+		"Do not resend this event; its period is already invoiced, so bill it as an invoice item with POST /invoice_line_items.",
+	),
+	SEAT_NOT_FOUND: notFound("the item's seats", "/subscription_items/:id/seats"),
+	SEAT_ALREADY_ASSIGNED: refusal(
+		"Skip the assignment; this seat is already on the item.",
+		"Do not retry; GET /subscription_items/:id/seats already lists this seat.",
+	),
+	SEAT_ALREADY_REVOKED: refusal(
+		"Skip the revoke; this seat is already revoked.",
+		"Do not retry; this seat is already revoked.",
+	),
+	SEAT_LIMIT_REACHED: refusal(
+		"Raise the item's quantity with PUT /subscription_items/:id, or revoke a seat with DELETE /subscription_items/:id/seats/:seatId first.",
+		"Do not retry; every seat on this item is assigned.",
+	),
+	SEAT_QUANTITY_BELOW_ASSIGNED: refusal(
+		"Revoke seats with DELETE /subscription_items/:id/seats/:seatId until the assigned seats fit the new quantity.",
+		"Do not retry; revoke seats first, or keep quantity at or above the assigned seats.",
+	),
+	SEAT_SUBSCRIPTION_NOT_ACTIVE: settled(
+		"Assign seats only while the subscription is ACTIVE or TRIALING.",
+		"/subscriptions/:id",
+	),
+	INVOICE_NOT_FOUND: notFound("invoices", "/invoices"),
+	INVOICE_ITEM_NOT_FOUND: notFound("invoice items", "/invoice_line_items"),
+	INVOICE_NOT_DRAFT: refusal(
+		"Change only DRAFT invoices; void an OPEN invoice with POST /invoices/:id/void and create a new one for the corrected amount.",
+		"Do not retry; the invoice is no longer a DRAFT, and context.status holds its status when present.",
+	),
+	INVOICE_NOT_OPEN: refusal(
+		"Finalize a DRAFT invoice with POST /invoices/:id/finalize before taking payment; PAID and VOID invoices take no payment.",
+		"Do not retry; only OPEN or UNCOLLECTIBLE invoices accept payments.",
+	),
+	INVOICE_NOT_FINALIZED: refusal(
+		"Finalize the invoice with POST /invoices/:id/finalize first.",
+		"Finalize the invoice with POST /invoices/:id/finalize, then send the request again.",
+	),
+	INVOICE_ALREADY_FINALIZED: refusal(
+		"Skip the finalize; the invoice is already finalized.",
+		"Do not retry; the invoice is already finalized.",
+	),
+	INVOICE_ALREADY_PAID: refusal(
+		"Show the invoice as paid; refund its payment with POST /refunds if money must go back.",
+		"Do not retry; the invoice is already paid.",
+	),
+	INVOICE_ALREADY_VOIDED: refusal(
+		NEW_INVOICE_ACTION,
+		"Do not retry; the invoice is void, so create a new invoice with POST /invoices for any amount still owed.",
+	),
+	INVOICE_ALREADY_UNCOLLECTIBLE: refusal(
+		"Collect payment on the invoice with POST /invoices/:id/pay; an uncollectible invoice cannot be voided or finalized.",
+		"Do not retry; the invoice is marked uncollectible.",
+	),
+	INVOICE_NO_LINE_ITEMS: refusal(
+		"Add an invoice item with POST /invoice_line_items, then finalize the invoice.",
+		"Do not retry; add at least one invoice item with POST /invoice_line_items first.",
+	),
+	INVOICE_TOTAL_NEGATIVE: refusal(
+		"Lower the credit or discount so the invoice total stays at zero or more.",
+		"Do not retry as is; the change would bring the invoice total below zero.",
+	),
+	INVOICE_CUSTOMER_MISMATCH: refusal(
+		"Set customer_id to the invoice's customer named in the message.",
+		"Do not retry as is; set customer_id to the invoice's customer named in the message.",
+	),
+	CHECKOUT_SESSION_NOT_FOUND: notFound(
+		"checkout sessions",
+		"/checkout/sessions",
+	),
+	LINE_ITEMS_REQUIRED: invalidValue(
+		"line_items",
+		"a list with at least one item",
+	),
+	SESSION_NOT_OPEN: refusal(
+		"Skip the expire; the checkout session is no longer OPEN.",
+		"Do not retry; the checkout session is already complete or expired.",
+	),
+	CHECKOUT_SESSION_ALREADY_COMPLETE: refusal(
+		"Show the checkout session as paid; no further payment is needed.",
+		"Do not pay or expire this checkout session; it is already complete.",
+	),
+	CHECKOUT_SESSION_EXPIRED: refusal(
+		NEW_CHECKOUT_SESSION_ACTION,
+		"Create a new checkout session; this one expired.",
+	),
+	CHECKOUT_SESSION_ALREADY_EXPIRED: refusal(
+		"Skip the expire; the checkout session is already expired.",
+		"Do not retry; the checkout session is already expired.",
+	),
+	PAYMENT_LINK_NOT_FOUND: customerRefusal(
+		"Check that the link matches the payment link sent with the invoice.",
+		"Do not retry this token; ask the customer for the payment link sent with their invoice.",
+	),
+	WEBHOOK_ENDPOINT_NOT_FOUND: notFound(
+		"webhook endpoints",
+		"/webhook-endpoints",
+	),
+	WEBHOOK_DELIVERY_NOT_FOUND: notFound(
+		"webhook deliveries",
+		"/webhook-deliveries",
+	),
+	DUPLICATE_WEBHOOK_URL: refusal(
+		"Change the existing endpoint for this URL with PUT /webhook-endpoints/:id instead of adding another.",
+		"Do not retry; GET /webhook-endpoints already lists an endpoint with this URL.",
+	),
+	INVALID_EVENT_TYPE: refusal(
+		"Use an event type the API Reference lists or a plugin registers.",
+		"Do not resend this value; use an event type the API Reference lists.",
+	),
+	EVENTS_REQUIRED: invalidValue(
+		"enabled_events",
+		"a list with at least one event type",
+	),
+	EVENT_NOT_FOUND: notFound("events", "/events"),
+	USAGE_RECORD_NOT_FOUND: notFound("usage records", "/usage_records"),
+	METER_NOT_FOUND: notFound("meters", "/meters"),
+	METER_EVENT_NOT_FOUND: notFound("meter events", "/meter_events"),
+	NO_ACTIVE_METER: refusal(
+		"Create a meter for this event_name with POST /meters, or set active: true on its meter with PUT /meters/:id.",
+		"Do not retry; check event_name against the active meters in GET /meters.",
+	),
+	INVALID_METER_PROPERTY: refusal(
+		"Send the event property named in the message with the type and range the message states.",
+		"Do not resend this event; correct the property named in the message, then send it again.",
+	),
+	METER_IN_USE: refusal(
+		"Create a new meter with POST /meters for a changed definition; to deactivate this one, cancel the subscription named in context.subscription_id first.",
+		"Do not retry; create a new meter instead of changing one a price or live subscription uses.",
+	),
+	BENEFIT_NOT_FOUND: notFound("benefits", "/benefits"),
+	BENEFIT_NOT_ATTACHED: notFound(
+		"the product's benefits",
+		"/products/:id/benefits",
+	),
+	BENEFIT_FILE_NOT_FOUND: notFound(
+		"the benefit's files",
+		"/benefits/:id/files",
+	),
+	BENEFIT_ALREADY_ATTACHED: refusal(
+		"Skip the attach; the benefit is already on this product.",
+		"Do not retry; GET /products/:id/benefits already lists this benefit.",
+	),
+	BENEFIT_FILE_FORBIDDEN: refusal(
+		"Link customers only to files in the benefits they hold.",
+		"Do not retry; this customer holds no benefit that includes this file.",
+	),
+	BENEFIT_FILE_TOO_LARGE: refusal(
+		"Upload files of at most 500 MB.",
+		"Do not resend this file; upload a file of at most 500 MB.",
+	),
+	BENEFIT_HAS_ACTIVE_GRANTS: refusal(
+		"Keep the benefit until no customer holds an active grant of it; detach it from products with DELETE /products/:id/benefits/:benefitId to stop new grants.",
+		"Do not retry; customers still hold active grants of this benefit.",
+	),
+	BENEFIT_INVALID_PROPERTIES: refusal(
+		"Correct the benefit properties named in the message; a GitHub benefit needs an organization repository the GitHub credential administers.",
+		"Do not resend these properties; correct the ones named in the message.",
+	),
+	BENEFIT_NOT_FILE_DOWNLOADS: refusal(
+		"Attach files only to FILE_DOWNLOADS benefits.",
+		"Do not retry; this benefit is not a FILE_DOWNLOADS benefit.",
+	),
+	BENEFIT_PORTAL_NOT_FOUND: customerRefusal(
+		"Send the customer the benefits link from their latest benefits email.",
+		"Do not retry this token; ask the customer to open the benefits link from their latest benefits email.",
+	),
+	BENEFIT_SLUG_CONFLICT: refusal(
+		"Give the benefit a slug no other benefit uses.",
+		"Do not resend this slug; choose a different benefit slug.",
+	),
+	BENEFIT_SLUG_IMMUTABLE: refusal(
+		"Leave slug out of the update; create a new benefit with POST /benefits for a different slug.",
+		"Send the update again without slug.",
+	),
+	BENEFIT_TYPE_IMMUTABLE: refusal(
+		"Leave type out of the update; create a new benefit with POST /benefits for a different type.",
+		"Send the update again without type.",
+	),
+	BENEFIT_GRANT_INVALID_PROPERTIES: refusal(
+		"Set meter_slug and units in the credits benefit's properties with PUT /benefits/:id.",
+		"Do not retry; report the benefit named in the message to the app's engineers.",
+	),
+	BENEFIT_GRANT_METER_NOT_FOUND: refusal(
+		"Create a meter with the slug named in the message with POST /meters, or point the benefit's meter_slug at an existing meter with PUT /benefits/:id.",
+		"Do not retry; report the benefit named in the message to the app's engineers.",
+	),
+	BENEFIT_GRANT_ALREADY_GRANTED: settled(
+		"Skip this step; the customer already holds the benefit.",
+		"/customers/:id/state",
+	),
+	BENEFIT_GRANT_ALREADY_FAILED: settled(
+		"Retry the failed grant instead of repeating this step.",
+		"/customers/:id/state",
+	),
+	BENEFIT_GRANT_ALREADY_REVOKED: settled(
+		"Grant the benefit again instead of repeating this step; the grant is revoked.",
+		"/customers/:id/state",
+	),
+	BENEFIT_GRANT_NOT_FAILED: settled(
+		"Retry only failed grants.",
+		"/customers/:id/state",
+	),
+	BENEFIT_GRANT_NOT_REVOKED: settled(
+		"Grant again only revoked grants.",
+		"/customers/:id/state",
+	),
+	BENEFIT_FULFILLMENT_ALREADY_DELIVERED: settled(
+		"Skip this step; the benefit is already delivered.",
+		"/customers/:id/state",
+	),
+	BENEFIT_FULFILLMENT_ALREADY_FAILED: settled(
+		"Retry the failed delivery instead of repeating this step.",
+		"/customers/:id/state",
+	),
+	BENEFIT_FULFILLMENT_NOT_FAILED: settled(
+		"Retry only failed deliveries; redeliver a delivered benefit instead.",
+		"/customers/:id/state",
+	),
+	BENEFIT_FULFILLMENT_NOT_DELIVERED: settled(
+		"Redeliver only delivered benefits; retry a failed delivery instead.",
+		"/customers/:id/state",
+	),
+	CONTENT_LENGTH_REQUIRED: refusal(
+		"Send uploads with a Content-Length header.",
+		"Send the upload again with a Content-Length header.",
+	),
+	INVALID_MULTIPART_BODY: refusal(
+		"Send uploads as multipart/form-data with the file in a field named file.",
+		"Send the upload again as multipart/form-data with the file in a field named file.",
+	),
+	FILE_FIELD_REQUIRED: refusal(
+		"Send uploads as multipart/form-data with the file in a field named file.",
+		"Send the upload again with the file in a field named file.",
+	),
+	UPLOAD_REQUEST_UNREADABLE: refusal(
+		"Upload benefit files over HTTP with POST /benefits/:id/files.",
+		"Do not retry; upload the file over HTTP with POST /benefits/:id/files.",
+	),
+	DISCORD_BENEFIT_MISSING_GUILD_ID: refusal(
+		"Set guild_id in the Discord benefit's properties with PUT /benefits/:id.",
+		"Do not retry; report the benefit named in the message to the app's engineers.",
+	),
+	GITHUB_BENEFIT_MISSING_REPO: refusal(
+		"Set owner and repository in the GitHub benefit's properties with PUT /benefits/:id.",
+		"Do not retry; report the benefit named in the message to the app's engineers.",
+	),
+	DISCORD_LINK_MISSING_TOKEN: customerRefusal(
+		"Ask the customer to connect Discord again from the benefits link.",
+		"Ask the customer to connect their Discord account again from the benefits link.",
+	),
+	GITHUB_LINK_MISSING_USERNAME: customerRefusal(
+		"Ask the customer to connect GitHub again from the benefits link.",
+		"Ask the customer to connect their GitHub account again from the benefits link.",
+	),
+	GITHUB_REPOSITORIES_UNAVAILABLE: waitThen(
+		"Check the GitHub plugin credential and GitHub's status; the message carries GitHub's error.",
+		30,
+		"send the same request again.",
+	),
+	LICENSE_KEY_NOT_FOUND: notFound("license keys", "/license_keys"),
+	LICENSE_KEY_ACTIVATION_NOT_FOUND: notFound(
+		"the key's activations",
+		"/license_keys/:id/activations",
+	),
+	LICENSE_KEY_ACTIVATION_LIMIT: refusal(
+		"Remove an activation with DELETE /license_keys/:id/activations/:activationId, or raise limit_activations with PATCH /license_keys/:id.",
+		"Do not retry; the key has no free activation until one is removed.",
+	),
+	LICENSE_KEY_INVALID_STATUS_TRANSITION: settled(
+		"Read the key with GET /license_keys/:id; its status does not allow the change named in the message.",
+		"/license_keys/:id",
+	),
+	LICENSE_KEY_REVOKED_IMMUTABLE: refusal(
+		"Use another license key; a revoked key takes no changes.",
+		"Do not retry; this license key is revoked.",
+	),
+	AGENT_IDENTITY_NOT_FOUND: notFound("agent identities", "/agents/identities"),
+	AGENT_IDENTITY_NOT_ACTIVE: refusal(
+		"Use an ACTIVE agent identity; a REVOKED identity takes no new quotes or orders.",
+		"Do not retry with this agent identity; it is not ACTIVE.",
+	),
+	AGENT_AUTHORIZATION_POLICY_NOT_FOUND: notFound(
+		"agent authorization policies",
+		"/agents/policies",
+	),
+	AGENT_AUTHORIZATION_POLICY_REQUIRED: refusal(
+		"Send authorization_policy_id with the quote; create a policy with POST /agents/policies if the agent has none.",
+		"Send the request again with authorization_policy_id of a policy from GET /agents/policies.",
+	),
+	AGENT_AUTHORIZATION_POLICY_INACTIVE: refusal(
+		"Set active: true on the policy with PATCH /agents/policies/:id, or quote with another active policy.",
+		"Do not retry; send authorization_policy_id of an active policy from GET /agents/policies.",
+	),
+	AGENT_AUTHORIZATION_POLICY_MISMATCH: refusal(
+		"Use an authorization policy that belongs to the agent identity in the request.",
+		"Do not retry as is; create a new quote with POST /agents/quotes and an authorization_policy_id of this agent identity.",
+	),
+	AGENT_POLICY_MAX_AMOUNT_EXCEEDED: refusal(
+		"Raise max_amount on the policy with PATCH /agents/policies/:id, or quote a smaller total.",
+		"Do not retry this quote; quote a total at or below the policy's max_amount.",
+	),
+	AGENT_POLICY_PROVIDER_NOT_ALLOWED: refusal(
+		"Add the provider to allowed_providers with PATCH /agents/policies/:id.",
+		"Do not retry; this policy does not allow the provider named in the message.",
+	),
+	AGENT_COMMERCE_CURRENCY_NOT_SUPPORTED: refusal(
+		"Quote KES prices only.",
+		"Do not retry; quote KES prices only.",
+	),
+	AGENT_COMMERCE_MODE_NOT_SUPPORTED: refusal(
+		"Quote one-time prices only; start subscriptions with POST /subscriptions.",
+		"Do not retry; quote one-time prices only.",
+	),
+	AGENT_QUOTE_NOT_FOUND: notFound("agent quotes", "/agents/quotes"),
+	AGENT_QUOTE_EXPIRED: refusal(
+		"Create a new quote with POST /agents/quotes.",
+		"Do not retry; create a new quote with POST /agents/quotes.",
+	),
+	AGENT_QUOTE_NOT_OPEN: refusal(
+		"Create a new quote with POST /agents/quotes; this quote is no longer open.",
+		"Do not retry; create a new quote with POST /agents/quotes.",
+	),
+	AGENT_ORDER_NOT_FOUND: notFound("agent orders", "/agents/orders"),
+	AGENT_ORDER_APPROVAL_EXPIRED: refusal(
+		"Create a new quote and order; the approval window of this order closed and the order is expired.",
+		"Do not retry; create a new quote with POST /agents/quotes and a new order with POST /agents/orders.",
+	),
+	AGENT_ORDER_APPROVAL_NOT_REQUIRED: settled(
+		"Approve only orders in REQUIRES_APPROVAL.",
+		"/agents/orders/:id",
+	),
+	AGENT_ORDER_INVALID_STATE_TRANSITION: settled(
+		"Read the order with GET /agents/orders/:id and take the step its status allows.",
+		"/agents/orders/:id",
+	),
+	AGENT_ORDER_REJECTION_NOT_ALLOWED: settled(
+		"Reject only orders in REQUIRES_APPROVAL or APPROVED.",
+		"/agents/orders/:id",
+	),
+	AGENT_ORDER_NOT_APPROVED: refusal(
+		"Approve the order with POST /agents/orders/:id/approve before creating its checkout session.",
+		"Do not retry until GET /agents/orders/:id shows status APPROVED.",
+	),
+	AGENT_ORDER_PAYMENT_METHOD_REQUIRED: refusal(
+		"Send payment_method_id with POST /agents/orders/:id/checkout_session.",
+		"Send the request again with payment_method_id.",
+	),
+	AGENT_ORDER_PROVIDER_MISMATCH: refusal(
+		"Use a payment method whose provider matches the order's provider.",
+		"Do not retry as is; send a payment_method_id whose provider matches the order's.",
+	),
+	AGENT_ORDER_PAYMENT_IN_PROGRESS: waitThen(
+		"Wait for the order's payment intent to reach a final state before creating another checkout session.",
+		30,
+		"send the same request again.",
+	),
+	AGENT_ORDER_PAYMENT_ALREADY_SUCCEEDED: refusal(
+		"Show the order as paid; its payment intent already succeeded.",
+		"Do not pay again; this agent order is already paid.",
+	),
+	AGENT_ORDER_PAYMENT_REQUIRES_CANCELLATION: refusal(
+		"Cancel the payment intent named in the message with POST /payment_intents/:id/cancel, then create the checkout session again.",
+		"Cancel the payment intent named in the message with POST /payment_intents/:id/cancel, then send the request again.",
+	),
+	AGENT_ORDER_PAYMENT_CANCELLATION_UNVERIFIED: refusal(
+		"Check the M-PESA statement for the canceled payment intent named in the message before charging this order again; its prompt may have reached the phone.",
+		"Do not retry; report the agent order to the app's engineers to confirm whether the canceled payment collected money.",
+	),
+	TEST_CLOCK_NOT_FOUND: notFound("test clocks", "/test_clocks"),
+	TEST_CLOCK_TIME_BACKWARDS: refusal(
+		"Advance to a time after the clock's frozen_time.",
+		"Do not resend this time; set to to a time after context.frozen_time.",
+	),
+	TEST_CLOCK_ADVANCING: waitThen(
+		"Wait for the test_clock.ready event, or for GET /test_clocks/:id to show status READY, before advancing again.",
+		5,
+		"advance again once GET /test_clocks/:id shows status READY.",
+	),
+	TEST_CLOCK_ADVANCE_TOO_FAR: refusal(
+		"Advance to context.latest_allowed_to first, then advance again.",
+		"Advance to context.latest_allowed_to, then send another advance to the later time.",
+	),
+	TEST_CLOCK_CUSTOMER_LIMIT: refusal(
+		"Create another test clock with POST /test_clocks for more customers.",
+		"Do not retry; create another test clock with POST /test_clocks.",
+	),
+	TEST_CLOCK_CUSTOMER_IMMUTABLE: refusal(
+		"Create a new customer with POST /customers on the other test clock.",
+		"Do not retry; create a new customer on the other test clock instead.",
+	),
+	INVALID_TEST_CLOCK_OUTCOME: invalidValue(
+		"outcome",
+		"one of the values in context.allowed",
+	),
+	TEST_CLOCK_ACCOUNT_NOT_ON_CLOCK: refusal(
+		"Use the paybill account of a customer on this clock, or an unknown account to test unmatched payments.",
+		"Do not resend this account; use an account of a customer on this clock.",
+	),
+	TEST_CLOCK_ADVANCE_FAILED: refusal(
+		"Fix the failure in context.cause for the event in context.event, then advance again to resume.",
+		"Do not retry as is; report context.cause to the app's engineers, then advance again after the fix.",
 	),
 };
