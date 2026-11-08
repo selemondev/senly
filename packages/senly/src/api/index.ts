@@ -87,6 +87,11 @@ import {
 	retrieveCheckoutSessionByPublicToken,
 } from "./routes/checkout-sessions";
 import {
+	createCustomerBalanceTransaction,
+	listCustomerBalanceTransactions,
+	retrieveCustomerBalanceTransaction,
+} from "./routes/customer-balance-transactions";
+import {
 	createCustomer,
 	deleteCustomer,
 	listCustomers,
@@ -111,6 +116,7 @@ import {
 	updateInvoiceItem,
 } from "./routes/invoice-items";
 import {
+	applyInvoiceBalance,
 	createInvoice,
 	finalizeInvoice,
 	listInvoices,
@@ -148,6 +154,7 @@ import {
 import {
 	cancelPaymentIntent,
 	confirmPaymentIntent,
+	createExternalReversal,
 	createPaymentIntent,
 	listPaymentIntents,
 	receiveDarajaCallback,
@@ -163,6 +170,11 @@ import {
 	retrievePaymentMethod,
 	updatePaymentMethod,
 } from "./routes/payment-methods";
+import {
+	creditPaymentReceipt,
+	listPaymentReceipts,
+	retrievePaymentReceipt,
+} from "./routes/payment-receipts";
 import {
 	createPriceTiers,
 	deletePriceTiers,
@@ -418,6 +430,13 @@ export const createEndpointTree = (rateLimiters: RateLimiters) => {
 			list: listCustomers(rateLimiters),
 			state: retrieveCustomerState(rateLimiters),
 			stateByExternalId: retrieveCustomerStateByExternalId(rateLimiters),
+			balanceTransactions: {
+				list: listCustomerBalanceTransactions(rateLimiters),
+				create: createCustomerBalanceTransaction(rateLimiters),
+			},
+		},
+		customerBalanceTransactions: {
+			retrieve: retrieveCustomerBalanceTransaction(rateLimiters),
 		},
 		checkout: {
 			sessions: {
@@ -525,6 +544,7 @@ export const createEndpointTree = (rateLimiters: RateLimiters) => {
 			pay: payInvoice(rateLimiters),
 			void: voidInvoice(rateLimiters),
 			markUncollectible: markUncollectible(rateLimiters),
+			applyBalance: applyInvoiceBalance(rateLimiters),
 			list: listInvoices(rateLimiters),
 		},
 		invoiceItems: {
@@ -547,6 +567,14 @@ export const createEndpointTree = (rateLimiters: RateLimiters) => {
 			confirm: confirmPaymentIntent(rateLimiters),
 			cancel: cancelPaymentIntent(rateLimiters),
 			callback: receiveDarajaCallback(),
+			externalReversals: {
+				create: createExternalReversal(rateLimiters),
+			},
+		},
+		paymentReceipts: {
+			list: listPaymentReceipts(rateLimiters),
+			retrieve: retrievePaymentReceipt(rateLimiters),
+			credit: creditPaymentReceipt(rateLimiters),
 		},
 		refunds: {
 			create: createRefund(rateLimiters),

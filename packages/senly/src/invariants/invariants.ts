@@ -310,6 +310,7 @@ const VAT_PAYABLE_ACCOUNT = "VAT_PAYABLE";
 const ALLOWED_VAT_DEBIT_SOURCE_TYPES: ReadonlySet<string> = new Set([
 	"refund",
 	"vat_remittance",
+	"customer_balance_transaction",
 ]);
 
 export const taxLiability: Invariant = {
@@ -332,7 +333,7 @@ export const taxLiability: Invariant = {
 						invariant: "I10_TAX_LIABILITY",
 						severity: "CRITICAL",
 						detail:
-							"VAT_PAYABLE debited by a source that may not reduce tax liability (only a refund or a tax remittance may)",
+							"VAT_PAYABLE debited by a source that may not reduce tax liability (only a refund, a customer balance transaction or a tax remittance may)",
 						evidence: {
 							entryGroupId: leg.entryGroupId,
 							sourceType: leg.sourceType,

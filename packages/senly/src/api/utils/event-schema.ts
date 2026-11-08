@@ -147,6 +147,7 @@ const PERSON_NAME_SUFFIXES = ["firstname", "middlename", "lastname"];
 const EVENT_NAME_KEYS = new Set([
 	...NAME_KEYS,
 	normalizeRedactionKey("customer_name"),
+	normalizeRedactionKey("payer_name"),
 ]);
 const MIN_FULL_PHONE_DIGITS = 9;
 const ACCOUNT_REFERENCE_KEYS = new Set(

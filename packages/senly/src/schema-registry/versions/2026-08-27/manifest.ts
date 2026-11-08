@@ -4,6 +4,7 @@ export default defineTableVersionManifest({
 	version: "2026-08-27",
 	added: [
 		"customers",
+		"customer_balance_transactions",
 		"agent_identities",
 		"agent_authorization_policies",
 		"products",

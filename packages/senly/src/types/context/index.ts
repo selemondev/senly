@@ -38,6 +38,11 @@ import type {
 import type { ConnectionOptions } from "bullmq";
 
 import type { Clock } from "@/core/context/clock";
+import type {
+	CustomerBalanceEffectsInput,
+	CustomerBalanceWriter,
+	InvoiceFinalizationBalance,
+} from "@/core/customer-balance";
 import type { AsyncLocalStorage } from "@/core/hooks";
 import type { ResolvedSenlyPlugin } from "@/core/plugins/runtime";
 import type {
@@ -811,7 +816,10 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 	finalizeInvoice(
 		invoice_id: string,
 		data?: InvoiceFinalizeRequest,
-		options?: { requireAutoAdvance?: boolean },
+		options?: {
+			requireAutoAdvance?: boolean;
+			balance?: InvoiceFinalizationBalance;
+		},
 	): Promise<InvoiceResponse | null>;
 	payInvoiceIfCurrent(
 		invoice_id: string,
@@ -830,8 +838,16 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 	/** Bills a canceled subscription's deferred final invoice once its due time passed; null when none is due or nothing is billed. */
 	createFinalSubscriptionInvoice(
 		subscriptionId: string,
-	): Promise<InvoiceResponse | null>;
+		writer?: CustomerBalanceWriter,
+	): Promise<{
+		invoice: InvoiceResponse | null;
+		balanceEffects: CustomerBalanceEffectsInput | null;
+	} | null>;
 	voidInvoice(invoice_id: string): Promise<InvoiceResponse | null>;
+	returnAppliedInvoiceBalance(
+		invoice_id: string,
+		writer: CustomerBalanceWriter,
+	): Promise<{ events: EventResponse[] } | null>;
 	markUncollectible(invoice_id: string): Promise<InvoiceResponse | null>;
 	stopOpenInvoiceAutoAdvance(
 		invoice_id: string,
@@ -1079,6 +1095,8 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		description?: string;
 		idempotency_key?: string;
 		metadata?: Metadata;
+		from_balance?: boolean;
+		external_reversal?: { provider_reference: string; reversed_at: Date };
 	}): Promise<RefundResponse>;
 	findRefundById(refund_id: string): Promise<RefundResponse | null>;
 	findRefundByIdempotencyKey(key: string): Promise<RefundResponse | null>;
@@ -1579,13 +1597,18 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 	cancelSubscription(
 		subscription_id: string,
 		data?: SubscriptionCancelRequest & {
-			keep_unplaced_credit?: boolean;
 			/** Ends the subscription at its current period end and keeps the requested `canceled_at`. */
 			end_at_period_end?: boolean;
 			/** Defers the final invoice of a subscription that bills usage until the finalization grace after its end. */
 			defer_final_invoice?: boolean;
 		},
-	): Promise<SubscriptionCancelResponse | null>;
+		writer?: { apiVersion: string; requestId?: string | null },
+	): Promise<
+		| (SubscriptionCancelResponse & {
+				balance_effects: CustomerBalanceEffectsInput | null;
+		  })
+		| null
+	>;
 	/** Null when the subscription is no longer ACTIVE. */
 	pauseSubscription(
 		subscription_id: string,
@@ -1860,6 +1883,13 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		} | null,
 	): Promise<PaymentReceiptRecord | null>;
 	findUnclaimedPaymentReceipts(query: {
+		provider: Providers;
+		payment_reference: string;
+		amount: number;
+		recorded_from: number;
+		recorded_to: number;
+	}): Promise<PaymentReceiptRecord[]>;
+	findPaymentReceiptsByReference(query: {
 		provider: Providers;
 		payment_reference: string;
 		amount: number;

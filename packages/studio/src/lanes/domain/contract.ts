@@ -61,7 +61,14 @@ export const domainErrorCodeSchema = z.enum([
 	"unknown_subscription",
 	"subscription_status_changed",
 	"subscription_already_canceled",
-	"proration_credit_not_supported",
+	"customer_balance_insufficient",
+	"balance_write_in_progress",
+	"balance_write_reused",
+	"customer_has_balance",
+	"customer_has_balance_refund",
+	"receipt_already_applied",
+	"receipt_unverified",
+	"receipt_conflicting",
 	"unknown_checkout_session",
 	"checkout_session_not_open",
 	"checkout_create_in_progress",
@@ -702,6 +709,7 @@ export const customerDetailSchema = z.object({
 	customer: customerSummarySchema.extend({
 		metadata: z.unknown(),
 		timeZone: z.string().nullable().default(null),
+		balance: z.number().int(),
 	}),
 	subscriptions: z.array(customerSubscriptionSchema),
 	paymentIntents: z.array(customerPaymentIntentSchema),
@@ -727,6 +735,129 @@ export const customerDetailSchema = z.object({
 		.default(null),
 });
 export type CustomerDetail = z.infer<typeof customerDetailSchema>;
+
+export const CUSTOMER_BALANCE_CURRENCY = "KES";
+
+export const BALANCE_TRANSACTION_AMOUNT_MAX = 2_147_483_647;
+
+export const BALANCE_TRANSACTION_DESCRIPTION_MAX = 500;
+
+export const customerBalanceTransactionIdSchema = z
+	.string()
+	.regex(
+		/^cbt_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
+		"Expected a balance transaction id of the form cbt_<uuid>",
+	);
+
+export const customerBalanceTransactionTypeSchema = z.enum([
+	"PRORATION_CREDIT",
+	"PAYMENT_RECEIPT",
+	"INVOICE_APPLIED",
+	"INVOICE_VOID_RETURNED",
+	"REFUND",
+	"REFUND_RETURNED",
+	"REFUND_RECLAIMED",
+	"ADJUSTMENT",
+]);
+export type CustomerBalanceTransactionType = z.infer<
+	typeof customerBalanceTransactionTypeSchema
+>;
+
+export const customerBalanceTransactionSchema = z.object({
+	id: z.string(),
+	customerId: z.string(),
+	type: customerBalanceTransactionTypeSchema,
+	amount: z.number().int(),
+	endingBalance: z.number().int(),
+	currency: z.string(),
+	description: z.string().nullable(),
+	invoiceId: z.string().nullable(),
+	invoiceNumber: z.string().nullable(),
+	subscriptionId: z.string().nullable(),
+	paymentReceiptId: z.string().nullable(),
+	receiptNumber: z.string().nullable(),
+	paymentIntentId: z.string().nullable(),
+	refundId: z.string().nullable(),
+	createdAt: z.string(),
+});
+export type CustomerBalanceTransaction = z.infer<
+	typeof customerBalanceTransactionSchema
+>;
+
+export const customerBalanceTransactionListSchema = z.object({
+	data: z.array(customerBalanceTransactionSchema),
+	hasMore: z.boolean(),
+});
+export type CustomerBalanceTransactionList = z.infer<
+	typeof customerBalanceTransactionListSchema
+>;
+
+export const customerBalanceTransactionListQuerySchema = z
+	.object({
+		limit: z
+			.number()
+			.int()
+			.min(1)
+			.max(DOMAIN_LIST_LIMIT_MAX)
+			.default(DOMAIN_LIST_LIMIT_DEFAULT),
+		startingAfter: customerBalanceTransactionIdSchema.optional(),
+		endingBefore: customerBalanceTransactionIdSchema.optional(),
+	})
+	.refine(
+		(query) =>
+			query.startingAfter === undefined || query.endingBefore === undefined,
+		{ message: "startingAfter and endingBefore are mutually exclusive" },
+	);
+export type CustomerBalanceTransactionListQuery = z.infer<
+	typeof customerBalanceTransactionListQuerySchema
+>;
+export type CustomerBalanceTransactionListQueryInput = z.input<
+	typeof customerBalanceTransactionListQuerySchema
+>;
+
+export const encodeCustomerBalanceTransactionListQuery = (
+	query: CustomerBalanceTransactionListQueryInput,
+): string => {
+	const params = new URLSearchParams();
+	if (query.limit !== undefined) params.set("limit", String(query.limit));
+	if (query.startingAfter !== undefined) {
+		params.set("starting_after", query.startingAfter);
+	}
+	if (query.endingBefore !== undefined) {
+		params.set("ending_before", query.endingBefore);
+	}
+	return params.toString();
+};
+
+export const decodeCustomerBalanceTransactionListQuery = (
+	params: URLSearchParams,
+): z.ZodSafeParseResult<CustomerBalanceTransactionListQuery> => {
+	const limit = params.get("limit");
+	return customerBalanceTransactionListQuerySchema.safeParse({
+		limit: limit === null ? undefined : Number(limit),
+		startingAfter: params.get("starting_after") ?? undefined,
+		endingBefore: params.get("ending_before") ?? undefined,
+	});
+};
+
+export const customerBalanceTransactionCreateInputSchema = z.object({
+	amount: z
+		.number()
+		.int()
+		.min(-BALANCE_TRANSACTION_AMOUNT_MAX)
+		.max(BALANCE_TRANSACTION_AMOUNT_MAX)
+		.refine((amount) => amount !== 0, { message: "Enter an amount above 0" }),
+	description: z
+		.string()
+		.trim()
+		.min(1)
+		.max(BALANCE_TRANSACTION_DESCRIPTION_MAX)
+		.optional(),
+	idempotencyKey: z.string().trim().min(1).max(255),
+});
+export type CustomerBalanceTransactionCreateInput = z.input<
+	typeof customerBalanceTransactionCreateInputSchema
+>;
 
 export const benefitListQuerySchema = z
 	.object({
@@ -989,7 +1120,13 @@ export const transactionListSchema = z.object({
 });
 export type TransactionList = z.infer<typeof transactionListSchema>;
 
-export const receiptMatchSchema = z.enum(["matched", "claimed", "unmatched"]);
+export const receiptMatchSchema = z.enum([
+	"matched",
+	"credited",
+	"claimed",
+	"unmatched",
+	"unverified",
+]);
 export type ReceiptMatch = z.infer<typeof receiptMatchSchema>;
 
 export const receiptSummarySchema = z.object({
@@ -2311,6 +2448,7 @@ export const invoiceFullSchema = invoiceSummarySchema.extend({
 	tax: z.number().int(),
 	discount: z.number().int(),
 	amountPaid: z.number().int(),
+	balanceApplied: z.number().int(),
 	daysUntilDue: z.number().int().nullable(),
 	periodStart: z.string().nullable(),
 	periodEnd: z.string().nullable(),
@@ -2512,6 +2650,14 @@ export const subscriptionDetailSchema = z.object({
 	paymentIntents: z.array(paymentIntentSummarySchema),
 	timeline: z.array(eventSummarySchema),
 	pastDue: subscriptionPastDueSchema.nullable().default(null),
+	balanceCredit: z
+		.object({
+			id: z.string(),
+			amount: z.number().int(),
+			currency: z.string(),
+			createdAt: z.string(),
+		})
+		.nullable(),
 });
 export type SubscriptionDetail = z.infer<typeof subscriptionDetailSchema>;
 
@@ -3090,6 +3236,12 @@ export const testClockAdvanceInputSchema = z.object({
 });
 export type TestClockAdvanceInput = z.input<typeof testClockAdvanceInputSchema>;
 
+export const receiptCreditInputSchema = z.object({
+	customerId: customerIdSchema,
+	invoiceId: invoiceIdSchema.optional(),
+});
+export type ReceiptCreditInput = z.input<typeof receiptCreditInputSchema>;
+
 export const testClockDeletedSchema = z.object({
 	id: z.string(),
 	deleted: z.literal(true),
@@ -3104,6 +3256,8 @@ export const domainOpSchema = z.enum([
 	"customers.update",
 	"customers.delete",
 	"customers.state",
+	"customers.balance_transactions.list",
+	"customers.balance_transactions.create",
 	"payment_intents.list",
 	"payment_intents.get",
 	"transactions.list",
@@ -3112,6 +3266,7 @@ export const domainOpSchema = z.enum([
 	"receipts.get",
 	"provider_callbacks.list",
 	"provider_callbacks.get",
+	"receipts.credit",
 	"payment_methods.list",
 	"payment_methods.get",
 	"payment_methods.create",

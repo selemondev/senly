@@ -298,6 +298,10 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 				"Wait 5 minutes, then send the same request again; never create another refund for this payment while the request is refused.",
 		},
 	},
+	PAYMENT_INTENT_AMOUNT_STALE: refusal(
+		"Retrieve the invoice and create or confirm a payment intent for its current amount_due.",
+		"Do not confirm this payment intent again; GET /invoices/:id, then pay context.amount_due with POST /invoices/:id/pay.",
+	),
 	PAYMENT_AMOUNT_EXCEEDS_LIMIT: refusal(
 		"Collect at most KES 250,000 per payment; split a larger invoice into several invoices or collect it outside M-PESA.",
 		"Do not retry this amount; create payments of at most KES 250,000 (context.limit minor units) each.",
@@ -410,6 +414,52 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 	DISCOUNT_CUSTOMER_LIMIT_REACHED: refusal(
 		"Attach a different discount for this customer, or send the request without discount_id.",
 		"Do not resend this discount_id for this customer; send the request without discount_id or with a different discount.",
+	),
+	CUSTOMER_BALANCE_INSUFFICIENT: refusal(
+		"Debit at most `error.context.balance`.",
+		"Do not resend this amount; debit at most context.balance minor units, the customer's current balance.",
+	),
+	CUSTOMER_HAS_BALANCE: refusal(
+		"Refund or debit the customer's balance to 0 and let balance refunds succeed or cancel them, then delete the customer.",
+		"Do not retry the delete yet; bring context.balance to 0 with a refund or a negative POST /customers/:id/balance_transactions, and when context.in_flight_refunds is above 0 wait for those refunds to succeed or cancel them, then delete the customer.",
+	),
+	INVOICE_PAYMENT_IN_PROGRESS: {
+		action:
+			"Apply the balance after the payment in `error.context.payment_intent_id` ends.",
+		agent: {
+			retry: "after_wait",
+			wait_seconds: 60,
+			needs_customer: false,
+			instruction:
+				"Wait 60 seconds, then send the same request again unless GET /invoices/:id shows status PAID.",
+		},
+	},
+	PAYMENT_RECEIPT_ALREADY_APPLIED: refusal(
+		"Leave the receipt as it is; it already paid the invoice in context.invoice_id or credited the customer in context.customer_id.",
+		"Do not credit this receipt again; GET /payment_receipts/:id shows the invoice or customer it went to.",
+	),
+	PAYMENT_RECEIPT_UNVERIFIED: {
+		action:
+			"Credit the receipt after the verification sweep confirms it with Safaricom.",
+		agent: {
+			retry: "after_wait",
+			wait_seconds: 300,
+			needs_customer: false,
+			instruction:
+				"Wait 300 seconds, then send the same request again once GET /payment_receipts/:id no longer shows status unverified.",
+		},
+	},
+	PAYMENT_RECEIPT_CONFLICTING: refusal(
+		"Check the transaction with Safaricom and record the payment by hand; Senly never credits a receipt with conflicting confirmations.",
+		"Do not retry; a person must resolve this receipt with Safaricom.",
+	),
+	PAYMENT_INTENT_ALREADY_REVERSED: refusal(
+		"Leave the payment as it is; refunds and reversals already cover all of it, and context.refund_id names an external reversal recorded on it.",
+		"Do not retry; GET /refunds?payment_intent_id= shows the refunds and reversals that cover the payment, including context.refund_id.",
+	),
+	REFUND_PROVIDER_REFERENCE_IN_USE: refusal(
+		"Check the reversal's M-PESA receipt number against the refund in context.refund_id; send the request again only with the receipt number of this reversal and its exact amount.",
+		"Do not retry; GET /refunds/:id with context.refund_id shows which payment and amount already hold this provider_reference.",
 	),
 	DARAJA_C2B_VERIFICATION_UNAVAILABLE: refusal(
 		"Set DARAJA_PULL_NOMINATED_NUMBER for Pull, or DARAJA_INITIATOR_NAME with DARAJA_SECURITY_CREDENTIAL or DARAJA_INITIATOR_PASSWORD for Transaction Status, then restart the server; until then paybill payments are stored as unmatched receipts.",
