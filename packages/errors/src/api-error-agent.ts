@@ -1038,8 +1038,8 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		"Do not retry; this customer holds no benefit that includes this file.",
 	),
 	BENEFIT_FILE_TOO_LARGE: refusal(
-		"Upload files of at most 500 MB.",
-		"Do not resend this file; upload a file of at most 500 MB.",
+		"Upload files of at most 25 MB.",
+		"Do not resend this file; upload a file of at most 25 MB.",
 	),
 	BENEFIT_HAS_ACTIVE_GRANTS: refusal(
 		"Keep the benefit until no customer holds an active grant of it; detach it from products with DELETE /products/:id/benefits/:benefitId to stop new grants.",

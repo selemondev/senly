@@ -15,17 +15,15 @@ export const memoryStorageAdapter = (): StorageAdapter & {
 } => {
 	const store = new Map<string, { body: Uint8Array; contentType?: string }>();
 
-	const toBytes = (body: StoragePutInput["body"]): Uint8Array => {
-		if (body instanceof Uint8Array) return Buffer.from(body);
-		throw new Error(
-			"memoryStorageAdapter: pass a Buffer or Uint8Array (streams unsupported in the fake)",
-		);
-	};
+	const toBytes = async (body: StoragePutInput["body"]): Promise<Uint8Array> =>
+		body instanceof Uint8Array
+			? Buffer.from(body)
+			: new Uint8Array(await new Response(body).arrayBuffer());
 
 	return {
 		async put(input: StoragePutInput): Promise<void> {
 			store.set(input.key, {
-				body: toBytes(input.body),
+				body: await toBytes(input.body),
 				contentType: input.contentType,
 			});
 		},
