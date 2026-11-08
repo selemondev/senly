@@ -888,7 +888,7 @@ export const listPriceTiers = (rateLimiter: RateLimiters) =>
 					summary: "List price tiers",
 					tags: ["Price Tiers"],
 					description:
-						"List the tiers of a TIERED or VOLUME pricing model price, newest first: the infinity tier, then the other tiers by descending up_to.",
+						"List the tiers of a TIERED or VOLUME pricing model price in ascending up_to order, with the infinity tier last.",
 					parameters: [
 						{
 							name: "limit",
