@@ -2439,6 +2439,7 @@ export const receiveDarajaCallback = () =>
 			use: [requestIdMiddleware],
 			body: z.unknown(),
 			metadata: {
+				public: true,
 				hideFromReference: true,
 				openapi: openapi({
 					summary: "Receive a Daraja callback",

@@ -208,6 +208,7 @@ export const betterAuth = (options: BetterAuthPluginOptions) => {
 				"/better-auth/session",
 				{
 					method: "GET",
+					metadata: { public: true },
 					requireHeaders: true,
 					use: [ctx.rateLimit("read")],
 				},
@@ -221,6 +222,7 @@ export const betterAuth = (options: BetterAuthPluginOptions) => {
 				"/better-auth/customer",
 				{
 					method: "GET",
+					metadata: { public: true },
 					requireHeaders: true,
 					use: [ctx.rateLimit("read")],
 				},
@@ -259,6 +261,7 @@ export const betterAuth = (options: BetterAuthPluginOptions) => {
 				"/better-auth/customer/resolve",
 				{
 					method: "POST",
+					metadata: { public: true },
 					requireHeaders: true,
 					use: [ctx.rateLimit({ max: 120, window: 60 })],
 				},
@@ -295,7 +298,7 @@ export const betterAuth = (options: BetterAuthPluginOptions) => {
 				"/better-auth/webhooks/subject-deleted",
 				{
 					method: "POST",
-					metadata: { scope: "http" },
+					metadata: { scope: "http", public: true },
 					body: z.object({ auth_subject_id: z.string().min(1) }),
 				},
 				async ({ body }) => {
@@ -311,7 +314,7 @@ export const betterAuth = (options: BetterAuthPluginOptions) => {
 				"/better-auth/webhooks/subject-updated",
 				{
 					method: "POST",
-					metadata: { scope: "http" },
+					metadata: { scope: "http", public: true },
 					body: z.object({
 						auth_subject_id: z.string().min(1),
 						email: z.email(),

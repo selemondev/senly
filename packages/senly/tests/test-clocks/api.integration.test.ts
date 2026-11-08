@@ -12,6 +12,7 @@ import { stripPrefix } from "@/core/db/utils";
 import { createSenly } from "@/core/init";
 import { resetRedis } from "@/core/redis";
 import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
+import { tunnelEventsToken } from "@/core/security";
 import { latestAllowedAdvance } from "@/core/test-clocks";
 import type { PaymentContext } from "@/core/types/context";
 import type { SenlyOptions } from "@/core/types/init";
@@ -104,6 +105,7 @@ describe.skipIf(unavailable !== null)(
 					headers: {
 						"content-type": "application/json",
 						"idempotency-key": crypto.randomUUID(),
+						authorization: `Bearer ${tunnelEventsToken("test-clocks-api-secret")}`,
 					},
 					...(body !== undefined && { body: JSON.stringify(body) }),
 				}),

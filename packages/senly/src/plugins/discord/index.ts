@@ -89,7 +89,7 @@ export const discord = (options: DiscordPluginOptions) => {
 				"/discord/connect",
 				{
 					method: "GET",
-					metadata: { scope: "http" },
+					metadata: { scope: "http", public: true },
 					query: z.object({ token: z.string().min(1) }),
 					use: [ctx.rateLimit({ max: 30, window: 60 })],
 				},
@@ -127,7 +127,7 @@ export const discord = (options: DiscordPluginOptions) => {
 				"/discord/oauth/callback",
 				{
 					method: "GET",
-					metadata: { scope: "http" },
+					metadata: { scope: "http", public: true },
 					query: z.object({
 						code: z.string().min(1),
 						state: z.string().min(1),

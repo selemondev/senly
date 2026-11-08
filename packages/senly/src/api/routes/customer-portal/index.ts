@@ -232,6 +232,7 @@ export const retrieveCustomerPortal = (rateLimiter: RateLimiters) =>
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
 			params: customerPortalTokenRequestSchema,
 			metadata: {
+				public: true,
 				openapi: openapi({
 					summary: "Retrieve the customer portal summary",
 					tags: [TAG],
@@ -265,6 +266,7 @@ export const listCustomerPortalInvoices = (rateLimiter: RateLimiters) =>
 			params: customerPortalTokenRequestSchema,
 			query: customerPortalInvoiceListRequestSchema,
 			metadata: {
+				public: true,
 				$Infer: { query: {} as CustomerPortalInvoiceListRequest },
 				openapi: openapi({
 					summary: "List the customer's invoices",
@@ -299,6 +301,7 @@ export const payCustomerPortalInvoice = (rateLimiter: RateLimiters) =>
 			params: customerPortalInvoiceRequestSchema,
 			body: customerPortalInvoicePayRequestSchema,
 			metadata: {
+				public: true,
 				$Infer: { body: {} as CustomerPortalInvoicePayRequest },
 				openapi: openapi({
 					summary: "Pay an invoice from the portal",
@@ -359,6 +362,7 @@ export const listCustomerPortalSubscriptions = (rateLimiter: RateLimiters) =>
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
 			params: customerPortalTokenRequestSchema,
 			metadata: {
+				public: true,
 				openapi: openapi({
 					summary: "List the customer's subscriptions",
 					tags: [TAG],
@@ -399,6 +403,7 @@ export const cancelCustomerPortalSubscription = (rateLimiter: RateLimiters) =>
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.update],
 			params: customerPortalSubscriptionRequestSchema,
 			metadata: {
+				public: true,
 				openapi: openapi({
 					summary: "Cancel a subscription at period end",
 					tags: [TAG],
@@ -441,6 +446,7 @@ export const resumeCustomerPortalSubscription = (rateLimiter: RateLimiters) =>
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.update],
 			params: customerPortalSubscriptionRequestSchema,
 			metadata: {
+				public: true,
 				openapi: openapi({
 					summary: "Undo a scheduled cancellation",
 					tags: [TAG],
@@ -484,6 +490,7 @@ export const listCustomerPortalPaymentMethods = (rateLimiter: RateLimiters) =>
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
 			params: customerPortalTokenRequestSchema,
 			metadata: {
+				public: true,
 				openapi: openapi({
 					summary: "List the customer's M-PESA numbers",
 					tags: [TAG],
@@ -517,6 +524,7 @@ export const createCustomerPortalPaymentMethod = (rateLimiter: RateLimiters) =>
 			params: customerPortalTokenRequestSchema,
 			body: customerPortalPaymentMethodCreateRequestSchema,
 			metadata: {
+				public: true,
 				$Infer: { body: {} as CustomerPortalPaymentMethodCreateRequest },
 				openapi: openapi({
 					summary: "Add an M-PESA number",
@@ -558,6 +566,7 @@ export const setCustomerPortalDefaultPaymentMethod = (
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.update],
 			params: customerPortalPaymentMethodRequestSchema,
 			metadata: {
+				public: true,
 				openapi: openapi({
 					summary: "Make an M-PESA number the default",
 					tags: [TAG],
@@ -596,6 +605,7 @@ export const listCustomerPortalUsage = (rateLimiter: RateLimiters) =>
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
 			params: customerPortalTokenRequestSchema,
 			metadata: {
+				public: true,
 				openapi: openapi({
 					summary: "List usage per meter",
 					tags: [TAG],
