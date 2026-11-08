@@ -72,6 +72,7 @@ import {
 	signingSecrets,
 	WebhookSecretUnreadableError,
 } from "@/core/security/webhook-signing";
+import type { RetryClass } from "@/core/subscriptions/retry-policy";
 import { resolveBillingTimeZone } from "@/core/subscriptions/zoned-time";
 import {
 	failDeadTestClockAdvance,
@@ -156,6 +157,7 @@ import {
 	handleRefundResult,
 	handleSubscriptionCancel,
 	handleSubscriptionDunning,
+	handleSubscriptionDunningReminder,
 	handleSubscriptionIncompleteExpiry,
 	handleSubscriptionPause,
 	handleSubscriptionRenewal,
@@ -695,6 +697,15 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 						adapter,
 						apiVersion,
 					);
+				case "dunning_reminder":
+					return handleSubscriptionDunningReminder(
+						deps.context,
+						job,
+						internalAdapter,
+						queues,
+						adapter,
+						apiVersion,
+					);
 				case "cancel":
 					return handleSubscriptionCancel(
 						deps.context,
@@ -765,6 +776,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 						internalAdapter,
 						queues,
 						SCHEDULED_CHECK_BATCH_LIMIT,
+						deps.context.dunning,
 					);
 				case "incomplete_expiry_check":
 					return enqueueDueIncompleteExpiries(
@@ -1474,37 +1486,99 @@ const formatDueDate = (dueDateUnixSeconds: number, timeZone: string): string =>
 const renderPayButton = (paymentLink: string): string =>
 	`<p style="margin:24px 0;"><a href="${paymentLink}" style="display:inline-block;background:#111827;color:#ffffff;text-decoration:none;padding:12px 24px;border-radius:8px;font-weight:600;font-family:sans-serif;">Pay invoice</a></p>`;
 
+const formatZonedDateTime = (unixSeconds: number, timeZone: string): string =>
+	new Intl.DateTimeFormat("en-KE", {
+		timeZone,
+		weekday: "short",
+		day: "numeric",
+		month: "short",
+		hour: "2-digit",
+		minute: "2-digit",
+		timeZoneName: "short",
+	}).format(new Date(unixSeconds * 1000));
+
+const formatZonedDate = (unixSeconds: number, timeZone: string): string =>
+	new Intl.DateTimeFormat("en-KE", {
+		timeZone,
+		weekday: "short",
+		day: "numeric",
+		month: "short",
+	}).format(new Date(unixSeconds * 1000));
+
+const RETRY_CLASS_REASONS: Record<RetryClass, string> = {
+	funds: "The M-PESA account had insufficient funds.",
+	unreachable: "The phone did not respond to the M-PESA prompt.",
+	declined: "The M-PESA prompt was cancelled or the PIN was wrong.",
+	provider: "M-PESA was unavailable.",
+	stop: "The M-PESA number on file cannot receive prompts.",
+};
+
 const buildArrearsEmailBody = (args: {
 	intro: string;
 	amountDue: number;
 	paymentLink: string;
-	dueDate?: number;
-	timeZone: string;
+	due?: { date: number | undefined; timeZone: string };
+	details?: string[];
+	linkFallback?: string;
 }): { html: string; text: string } => {
 	const amount = formatKesMinorUnits(args.amountDue);
 	const dueLine =
-		args.dueDate !== undefined
-			? `Due by ${formatDueDate(args.dueDate, args.timeZone)}.`
+		args.due?.date !== undefined
+			? `Due by ${formatDueDate(args.due.date, args.due.timeZone)}.`
 			: undefined;
+	const details = args.details ?? [];
+	const linkFallback =
+		args.linkFallback ??
+		"If the button does not work, paste this link into your browser:";
 
 	const html = `<div style="font-family:sans-serif;color:#111827;line-height:1.6;">
   <p style="margin:0 0 8px;">${args.intro}</p>
   <p style="margin:0 0 4px;font-size:24px;font-weight:700;">${amount}</p>
   ${dueLine ? `<p style="margin:0 0 8px;color:#6b7280;">${dueLine}</p>` : ""}
+  ${details.map((line) => `<p style="margin:0 0 8px;">${line}</p>`).join("")}
   ${renderPayButton(args.paymentLink)}
-  <p style="margin:0;color:#6b7280;font-size:13px;">If the button does not work, paste this link into your browser:<br />${args.paymentLink}</p>
+  <p style="margin:0;color:#6b7280;font-size:13px;">${linkFallback}<br />${args.paymentLink}</p>
 </div>`;
 
 	const text = [
 		args.intro,
 		`Amount due: ${amount}`,
 		dueLine,
+		...details,
 		`Pay here: ${args.paymentLink}`,
 	]
 		.filter(Boolean)
 		.join("\n");
 
 	return { html, text };
+};
+
+const buildDunningEmailBody = (args: {
+	intro: string;
+	amountDue: number;
+	paymentLink: string | null;
+	details: string[];
+}): { html: string; text: string } => {
+	if (args.paymentLink) {
+		return buildArrearsEmailBody({
+			intro: args.intro,
+			amountDue: args.amountDue,
+			paymentLink: args.paymentLink,
+			details: args.details,
+			linkFallback: "Payment link:",
+		});
+	}
+	const lines = [
+		args.intro,
+		`Amount due: ${formatKesMinorUnits(args.amountDue)}`,
+		...args.details,
+	];
+	return {
+		html: `<div style="font-family:sans-serif;color:#111827;line-height:1.6;">
+  ${lines.map((line) => `<p style="margin:0 0 8px;">${line}</p>`).join("")}
+</div>`,
+		text: lines.join("\n"),
+	};
 };
 
 const buildEmailContent = (
@@ -1529,8 +1603,7 @@ const buildEmailContent = (
 				intro: `Invoice #${payload.invoice_number} is ready. Amount due:`,
 				amountDue: payload.amount_due,
 				paymentLink: payload.payment_link,
-				dueDate: payload.due_date,
-				timeZone,
+				due: { date: payload.due_date, timeZone },
 			});
 			return {
 				subject: `Invoice #${payload.invoice_number} — ${formatKesMinorUnits(payload.amount_due)} due`,
@@ -1561,8 +1634,7 @@ const buildEmailContent = (
 				intro: stageCopy.intro,
 				amountDue: payload.amount_due,
 				paymentLink: payload.payment_link,
-				dueDate: payload.due_date,
-				timeZone,
+				due: { date: payload.due_date, timeZone },
 			});
 			return {
 				subject: stageCopy.subject,
@@ -1587,16 +1659,96 @@ const buildEmailContent = (
 				{ type: "invoice.payment_failed" }
 			>["data"];
 			if (payload.error_code === "PAYMENT_AMOUNT_EXCEEDS_LIMIT") {
+				const body = buildDunningEmailBody({
+					intro:
+						"This invoice is above the M-PESA limit of KES 250,000 per payment and cannot be charged automatically. Contact the merchant to arrange payment.",
+					amountDue: payload.amount_due,
+					paymentLink: payload.payment_link,
+					details: [],
+				});
+				return { subject: "Invoice above the M-PESA limit", ...body };
+			}
+			const endsOn = formatZonedDate(payload.episode_end, payload.time_zone);
+			const nextLine =
+				payload.retry_class !== "stop" && payload.next_attempt_at !== null
+					? `Next M-PESA prompt: ${formatZonedDateTime(payload.next_attempt_at, payload.time_zone)}.`
+					: payload.payment_link
+						? `The invoice stays open until ${endsOn}; pay with the link below.`
+						: `The invoice stays open until ${endsOn}.`;
+			const body = buildDunningEmailBody({
+				intro: `The M-PESA payment for invoice #${payload.invoice_number} failed.`,
+				amountDue: payload.amount_due,
+				paymentLink: payload.payment_link,
+				details: [
+					`Attempt ${payload.attempt} of ${payload.max_attempts}.`,
+					RETRY_CLASS_REASONS[payload.retry_class],
+					nextLine,
+				],
+			});
+			return {
+				subject: `M-PESA payment failed — invoice #${payload.invoice_number}`,
+				...body,
+			};
+		}
+		case "invoice.payment_retry_upcoming": {
+			const payload = data as Extract<
+				EmailJobData,
+				{ type: "invoice.payment_retry_upcoming" }
+			>["data"];
+			const date = formatZonedDate(payload.next_attempt_at, payload.time_zone);
+			const dateTime = formatZonedDateTime(
+				payload.next_attempt_at,
+				payload.time_zone,
+			);
+			const amount = formatKesMinorUnits(payload.amount_due);
+			if (!payload.auto_charge) {
+				const body = buildDunningEmailBody({
+					intro: `Invoice #${payload.invoice_number} for ${amount} is unpaid.`,
+					amountDue: payload.amount_due,
+					paymentLink: payload.payment_link,
+					details: [
+						payload.payment_link
+							? `Pay with the link below by ${dateTime}.`
+							: `Payment due by ${dateTime}.`,
+					],
+				});
 				return {
-					subject: "Invoice above the M-PESA limit",
-					html: "<p>This invoice is above the M-PESA limit of KES 250,000 per payment and cannot be charged automatically. Contact the merchant to arrange payment.</p>",
-					text: "This invoice is above the M-PESA limit of KES 250,000 per payment and cannot be charged automatically. Contact the merchant to arrange payment.",
+					subject: `Payment due by ${date} — invoice #${payload.invoice_number}`,
+					...body,
 				};
 			}
+			const body = buildDunningEmailBody({
+				intro: `An M-PESA prompt for ${amount} arrives on ${dateTime}.`,
+				amountDue: payload.amount_due,
+				paymentLink: payload.payment_link,
+				details: payload.final_attempt
+					? ["After this prompt the subscription ends as unpaid."]
+					: [],
+			});
 			return {
-				subject: "Payment failed — action required",
-				html: `<p>We were unable to process your payment (attempt ${payload.attempt}/${payload.max_attempts}). Please update your payment method.</p>`,
-				text: `We were unable to process your payment (attempt ${payload.attempt}/${payload.max_attempts}). Please update your payment method.`,
+				subject: `${payload.final_attempt ? "Final M-PESA prompt" : "M-PESA prompt"} on ${date} — invoice #${payload.invoice_number}`,
+				...body,
+			};
+		}
+		case "subscription.unpaid": {
+			const payload = data as Extract<
+				EmailJobData,
+				{ type: "subscription.unpaid" }
+			>["data"];
+			const amount = formatKesMinorUnits(payload.amount_due);
+			const body = buildDunningEmailBody({
+				intro: `The subscription is unpaid after ${payload.max_attempts} M-PESA attempts.`,
+				amountDue: payload.amount_due,
+				paymentLink: payload.payment_link,
+				details: [
+					payload.payment_link
+						? `Invoice #${payload.invoice_number} for ${amount} stays payable with the link below.`
+						: `Invoice #${payload.invoice_number} for ${amount} stays payable.`,
+				],
+			});
+			return {
+				subject: `Subscription unpaid — invoice #${payload.invoice_number}`,
+				...body,
 			};
 		}
 		case "invoice.upcoming": {
