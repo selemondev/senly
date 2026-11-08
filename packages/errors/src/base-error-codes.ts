@@ -98,6 +98,14 @@ export const SENLY_BASE_ERROR_CODES = defineErrorCodes({
 	WEBHOOK_DELIVERY_IN_PROGRESS:
 		"Webhook delivery is being sent; replay it after the attempt finishes",
 	DUPLICATE_WEBHOOK_URL: "A webhook endpoint with this URL already exists",
+	WEBHOOK_ENDPOINT_SECRET_SHARED:
+		"Webhook endpoint signs with the shared instance secret; rotate the secret to give it one of its own",
+	INVALID_WEBHOOK_SECRET:
+		"Webhook secret must be whsec_ plus base64 of 24 to 64 random bytes",
+	WEBHOOK_ENDPOINT_DISABLED:
+		"Webhook endpoint is disabled; enable it before sending or replaying deliveries",
+	WEBHOOK_DELIVERY_PAYLOAD_REDACTED:
+		"Webhook delivery payload was removed after the retention window",
 	EVENTS_REQUIRED: "At least one event type is required",
 	EVENT_NOT_FOUND: "Event not found",
 	TEST_CLOCKS_DISABLED:
