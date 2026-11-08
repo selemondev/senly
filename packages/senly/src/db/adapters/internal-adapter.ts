@@ -571,6 +571,34 @@ type InvoicePricingLine = {
 const roundHalfAwayFromZero = (value: number): number =>
 	Math.sign(value) * Math.round(Math.abs(value));
 
+const LINE_TAX_LIMIT_MESSAGE = `each line tax amount must be at most ${Number.MAX_SAFE_INTEGER}`;
+
+const INVOICE_TOTAL_LIMIT_MESSAGE = `the invoice subtotal, tax, discount, total and amount due must each be at most ${Number.MAX_SAFE_INTEGER}`;
+
+const bodyValidationError = (detail: string): ApiError => {
+	const message = `body: ${detail}.`;
+	return new ApiError(message, "VALIDATION_ERROR", 400, {
+		param: "body",
+		location: "body",
+		errors: [{ param: "body", location: "body", message }],
+	});
+};
+
+type InvoiceTotals = {
+	subtotal: number;
+	tax: number;
+	discount: number;
+	total: number;
+	amount_due: number;
+};
+
+const checkedInvoiceTotals = (totals: InvoiceTotals): InvoiceTotals => {
+	if (!Object.values(totals).every((value) => Number.isSafeInteger(value))) {
+		throw bodyValidationError(INVOICE_TOTAL_LIMIT_MESSAGE);
+	}
+	return totals;
+};
+
 type InvoicePricing = {
 	lines: Array<{ discount_amount: number; tax_amount: number }>;
 	subtotal: number;
@@ -640,19 +668,26 @@ const priceInvoiceLines = (
 		]);
 	});
 	for (const [rate, indexes] of indexesByRate) {
-		const scaled = indexes.map((index) => (nets[index] ?? 0) * rate);
-		const scaledTotal = scaled.reduce((sum, value) => sum + value, 0);
-		let remaining =
-			roundHalfAwayFromZero(scaledTotal / 100) -
-			scaled.reduce((sum, value) => sum + Math.floor(value / 100), 0);
+		const scaled = indexes.map(
+			(index) => BigInt(nets[index] ?? 0) * BigInt(rate),
+		);
+		const floors = scaled.map(
+			(value) => value / 100n - (value % 100n < 0n ? 1n : 0n),
+		);
+		const scaledTotal = scaled.reduce((sum, value) => sum + value, 0n);
+		const magnitude = scaledTotal < 0n ? -scaledTotal : scaledTotal;
+		const rounded = ((magnitude + 50n) / 100n) * (scaledTotal < 0n ? -1n : 1n);
+		let remaining = Number(
+			rounded - floors.reduce((sum, value) => sum + value, 0n),
+		);
 		const byRemainder = scaled
 			.map((value, position) => ({
 				position,
-				remainder: value - Math.floor(value / 100) * 100,
+				remainder: Number(value - (floors[position] ?? 0n) * 100n),
 			}))
 			.sort((a, b) => b.remainder - a.remainder || a.position - b.position);
 		indexes.forEach((index, position) => {
-			taxAmounts[index] = Math.floor((scaled[position] ?? 0) / 100);
+			taxAmounts[index] = Number(floors[position] ?? 0n);
 		});
 		for (const { position, remainder } of byRemainder) {
 			if (remaining <= 0 || remainder === 0) break;
@@ -660,20 +695,26 @@ const priceInvoiceLines = (
 			taxAmounts[index] = (taxAmounts[index] ?? 0) + 1;
 			remaining -= 1;
 		}
+		if (indexes.some((index) => !Number.isSafeInteger(taxAmounts[index]))) {
+			throw bodyValidationError(LINE_TAX_LIMIT_MESSAGE);
+		}
 	}
 	const priced = lines.map((_, index) => ({
 		discount_amount: allocated[index] ?? 0,
 		tax_amount: taxAmounts[index] ?? 0,
 	}));
-	const subtotal = lines.reduce((sum, line) => sum + line.amount, 0);
-	const discount = priced.reduce((sum, line) => sum + line.discount_amount, 0);
-	const tax = priced.reduce((sum, line) => sum + line.tax_amount, 0);
+	const subtotal = lines.reduce((sum, line) => sum + BigInt(line.amount), 0n);
+	const discount = priced.reduce(
+		(sum, line) => sum + BigInt(line.discount_amount),
+		0n,
+	);
+	const tax = priced.reduce((sum, line) => sum + BigInt(line.tax_amount), 0n);
 	return {
 		lines: priced,
-		subtotal,
-		discount,
-		tax,
-		total: subtotal - discount + tax,
+		subtotal: Number(subtotal),
+		discount: Number(discount),
+		tax: Number(tax),
+		total: Number(subtotal - discount + tax),
 	};
 };
 
@@ -3379,9 +3420,14 @@ export const createInternalAdapter = (
 			{ field: "id", value: price.product_id },
 		]);
 		const rate = product?.tax ?? 0;
-		return rate > 0
-			? roundHalfAwayFromZero((Math.max(taxableAmount, 0) * rate) / 100)
-			: 0;
+		if (rate <= 0) return 0;
+		const tax = Number(
+			(BigInt(Math.max(taxableAmount, 0)) * BigInt(rate) + 50n) / 100n,
+		);
+		if (!Number.isSafeInteger(tax)) {
+			throw bodyValidationError(LINE_TAX_LIMIT_MESSAGE);
+		}
+		return tax;
 	};
 
 	const retaxPricedLines = async (invoiceId: string): Promise<void> => {
@@ -3448,9 +3494,9 @@ export const createInternalAdapter = (
 	const recalculateInvoiceTotals = async (
 		invoice: DbInvoice,
 	): Promise<void> => {
-		let subtotal = 0;
-		let tax = 0;
-		let discount = 0;
+		let subtotal = 0n;
+		let tax = 0n;
+		let discount = 0n;
 		for (let offset = 0; ; offset += INVOICE_LINE_BATCH) {
 			const lines = await findMany(
 				"invoice_line_items",
@@ -3462,28 +3508,32 @@ export const createInternalAdapter = (
 				},
 			);
 			for (const line of lines) {
-				subtotal += line.amount;
-				tax += line.tax_amount;
-				discount += line.discount_amount;
+				subtotal += BigInt(line.amount);
+				tax += BigInt(line.tax_amount);
+				discount += BigInt(line.discount_amount);
 			}
 			if (lines.length < INVOICE_LINE_BATCH) break;
 		}
 		const total = subtotal + tax - discount;
-		const amountDue = total - invoice.amount_paid;
-		if (subtotal < 0 || total < 0 || amountDue < 0) {
+		const amountDue = total - BigInt(invoice.amount_paid);
+		if (subtotal < 0n || total < 0n || amountDue < 0n) {
 			throw new ApiError(
 				"This change would make the invoice total negative.",
 				"INVOICE_TOTAL_NEGATIVE",
 				400,
 			);
 		}
-		await update("invoices", [{ field: "id", value: invoice.id }], {
-			subtotal,
-			tax,
-			discount,
-			total,
-			amount_due: amountDue,
-		});
+		await update(
+			"invoices",
+			[{ field: "id", value: invoice.id }],
+			checkedInvoiceTotals({
+				subtotal: Number(subtotal),
+				tax: Number(tax),
+				discount: Number(discount),
+				total: Number(total),
+				amount_due: Number(amountDue),
+			}),
+		);
 	};
 
 	const creditPendingInvoice = async (
@@ -3950,13 +4000,13 @@ export const createInternalAdapter = (
 				const updatedInvoice = await update(
 					"invoices",
 					[{ field: "id", value: invoice.id }],
-					{
+					checkedInvoiceTotals({
 						subtotal: pricing.subtotal,
 						discount: pricing.discount,
 						tax: pricing.tax,
 						total: pricing.total,
 						amount_due: pricing.total,
-					},
+					}),
 				);
 				if (!updatedInvoice) throw new Error(`Invoice ${invoice.id} not found`);
 				invoice = updatedInvoice;
@@ -4066,12 +4116,14 @@ export const createInternalAdapter = (
 				subscription_id: subscriptionId,
 				payment_method_id: billing.paymentMethodId,
 				status: InvoiceStatus.DRAFT,
-				subtotal: invoiced.pricing.subtotal,
-				tax: invoiced.pricing.tax,
-				discount: 0,
-				total: prorationAmount,
+				...checkedInvoiceTotals({
+					subtotal: invoiced.pricing.subtotal,
+					tax: invoiced.pricing.tax,
+					discount: 0,
+					total: prorationAmount,
+					amount_due: prorationAmount,
+				}),
 				amount_paid: 0,
-				amount_due: prorationAmount,
 				period_start: changedAt,
 				period_end: current.current_period_end,
 				due_date:
@@ -6216,12 +6268,14 @@ export const createInternalAdapter = (
 						subscription_id: sub.id,
 						payment_method_id: effectivePaymentMethodId,
 						status: InvoiceStatus.DRAFT,
-						subtotal: pricing.subtotal,
-						tax: pricing.tax,
-						discount: pricing.discount,
-						total,
+						...checkedInvoiceTotals({
+							subtotal: pricing.subtotal,
+							tax: pricing.tax,
+							discount: pricing.discount,
+							total,
+							amount_due: total,
+						}),
 						amount_paid: 0,
-						amount_due: total,
 						period_start: now,
 						period_end: periodEnd,
 						due_date:
@@ -7049,12 +7103,14 @@ export const createInternalAdapter = (
 							subscription_id: subscriptionId,
 							payment_method_id: result.payment_method_id,
 							status: InvoiceStatus.DRAFT,
-							subtotal: proration.pricing.subtotal,
-							tax: proration.pricing.tax,
-							discount: 0,
-							total: prorationAmount,
+							...checkedInvoiceTotals({
+								subtotal: proration.pricing.subtotal,
+								tax: proration.pricing.tax,
+								discount: 0,
+								total: prorationAmount,
+								amount_due: prorationAmount,
+							}),
 							amount_paid: 0,
-							amount_due: prorationAmount,
 							period_start: now,
 							period_end: current.current_period_end,
 							due_date:
@@ -8549,29 +8605,33 @@ export const createInternalAdapter = (
 		},
 
 		createInvoiceItem: async (item: InvoiceItemCreateRequest) =>
-			runWithTransaction(adapter, async () => {
-				const invoice = await lockDraftInvoice(item.invoice_id);
-				const amount = item.quantity * item.unit_amount;
-				const result = await create("invoice_line_items", {
-					invoice_id: item.invoice_id,
-					description: item.description,
-					quantity: item.quantity,
-					unit_amount: item.unit_amount,
-					amount,
-					tax_amount: await lineTaxAmount(item.price_id, amount),
-					currency: item.currency,
-					price_id: item.price_id,
-					period_start: item.invoice_period_start,
-					period_end: item.invoice_period_end,
-					metadata: item.metadata ?? {},
-				});
-				await retaxPricedLines(invoice.id);
-				await recalculateInvoiceTotals(invoice);
-				const line = await findOne("invoice_line_items", [
-					{ field: "id", value: result.id },
-				]);
-				return lineItemResponse(line ?? result);
-			}),
+			runWithTransaction(
+				adapter,
+				async () => {
+					const invoice = await lockDraftInvoice(item.invoice_id);
+					const amount = item.quantity * item.unit_amount;
+					const result = await create("invoice_line_items", {
+						invoice_id: item.invoice_id,
+						description: item.description,
+						quantity: item.quantity,
+						unit_amount: item.unit_amount,
+						amount,
+						tax_amount: await lineTaxAmount(item.price_id, amount),
+						currency: item.currency,
+						price_id: item.price_id,
+						period_start: item.invoice_period_start,
+						period_end: item.invoice_period_end,
+						metadata: item.metadata ?? {},
+					});
+					await retaxPricedLines(invoice.id);
+					await recalculateInvoiceTotals(invoice);
+					const line = await findOne("invoice_line_items", [
+						{ field: "id", value: result.id },
+					]);
+					return lineItemResponse(line ?? result);
+				},
+				{ requireTransaction: true },
+			),
 
 		findInvoiceItemById: async (itemId: string) => {
 			const result = await findOne("invoice_line_items", [
@@ -8585,68 +8645,74 @@ export const createInternalAdapter = (
 			lineItemResponse((await lockInvoiceLine(itemId)).line),
 
 		updateInvoiceItem: async (itemId: string, data: InvoiceItemUpdateRequest) =>
-			runWithTransaction(adapter, async () => {
-				const { invoice, line: existing } = await lockInvoiceLine(itemId);
+			runWithTransaction(
+				adapter,
+				async () => {
+					const { invoice, line: existing } = await lockInvoiceLine(itemId);
 
-				const amountChanged =
-					data.quantity !== undefined || data.unit_amount !== undefined;
-				const amount = amountChanged
-					? (data.quantity ?? existing.quantity) *
-						(data.unit_amount ?? existing.unit_amount)
-					: existing.amount;
-				if (!Number.isSafeInteger(amount)) {
-					const message = `body: ${LINE_AMOUNT_LIMIT_MESSAGE}.`;
-					throw new ApiError(message, "VALIDATION_ERROR", 400, {
-						param: "body",
-						location: "body",
-						errors: [{ param: "body", location: "body", message }],
-					});
-				}
-				const priceId =
-					data.price_id !== undefined ? data.price_id : existing.price_id;
-				const retax = amountChanged || data.price_id !== undefined;
+					const amountChanged =
+						data.quantity !== undefined || data.unit_amount !== undefined;
+					const amount = amountChanged
+						? (data.quantity ?? existing.quantity) *
+							(data.unit_amount ?? existing.unit_amount)
+						: existing.amount;
+					if (!Number.isSafeInteger(amount)) {
+						throw bodyValidationError(LINE_AMOUNT_LIMIT_MESSAGE);
+					}
+					const priceId =
+						data.price_id !== undefined ? data.price_id : existing.price_id;
+					const retax = amountChanged || data.price_id !== undefined;
 
-				const result = await update(
-					"invoice_line_items",
-					[{ field: "id", value: itemId }],
-					{
-						description: data.description,
-						quantity: data.quantity,
-						unit_amount: data.unit_amount,
-						price_id: data.price_id,
-						currency: data.currency,
-						period_start: data.invoice_period_start,
-						period_end: data.invoice_period_end,
-						metadata: data.metadata,
-						amount: amountChanged ? amount : undefined,
-						tax_amount: retax
-							? await lineTaxAmount(priceId, amount - existing.discount_amount)
-							: undefined,
-					},
-				);
-				if (!result) throw new Error(`Invoice line item ${itemId} not found`);
-				if (retax) await retaxPricedLines(invoice.id);
-				await recalculateInvoiceTotals(invoice);
-				const line = retax
-					? await findOne("invoice_line_items", [
-							{ field: "id", value: itemId },
-						])
-					: result;
-				return lineItemResponse(line ?? result);
-			}),
+					const result = await update(
+						"invoice_line_items",
+						[{ field: "id", value: itemId }],
+						{
+							description: data.description,
+							quantity: data.quantity,
+							unit_amount: data.unit_amount,
+							price_id: data.price_id,
+							currency: data.currency,
+							period_start: data.invoice_period_start,
+							period_end: data.invoice_period_end,
+							metadata: data.metadata,
+							amount: amountChanged ? amount : undefined,
+							tax_amount: retax
+								? await lineTaxAmount(
+										priceId,
+										amount - existing.discount_amount,
+									)
+								: undefined,
+						},
+					);
+					if (!result) throw new Error(`Invoice line item ${itemId} not found`);
+					if (retax) await retaxPricedLines(invoice.id);
+					await recalculateInvoiceTotals(invoice);
+					const line = retax
+						? await findOne("invoice_line_items", [
+								{ field: "id", value: itemId },
+							])
+						: result;
+					return lineItemResponse(line ?? result);
+				},
+				{ requireTransaction: true },
+			),
 
 		deleteInvoiceItem: async (itemId: string) =>
-			runWithTransaction(adapter, async () => {
-				const { invoice } = await lockInvoiceLine(itemId);
-				await remove("invoice_line_items", [{ field: "id", value: itemId }]);
-				await retaxPricedLines(invoice.id);
-				await recalculateInvoiceTotals(invoice);
-				return {
-					id: addPrefix("invoice_line_items", itemId),
-					object: "invoice_item" as const,
-					deleted: true as const,
-				};
-			}),
+			runWithTransaction(
+				adapter,
+				async () => {
+					const { invoice } = await lockInvoiceLine(itemId);
+					await remove("invoice_line_items", [{ field: "id", value: itemId }]);
+					await retaxPricedLines(invoice.id);
+					await recalculateInvoiceTotals(invoice);
+					return {
+						id: addPrefix("invoice_line_items", itemId),
+						object: "invoice_item" as const,
+						deleted: true as const,
+					};
+				},
+				{ requireTransaction: true },
+			),
 		listInvoiceItems: async (
 			limit: number | undefined,
 			starting_after: string | undefined,
