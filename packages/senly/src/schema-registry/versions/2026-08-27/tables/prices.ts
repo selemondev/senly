@@ -45,7 +45,16 @@ export const priceSchema = defineTable(
 		trialPeriodDays: column.integer("trial_period_days"),
 		usageAggregation: column.enum(
 			"usage_aggregation",
-			["COUNT", "SUM", "MAX", "LAST_DURING_PERIOD", "LAST_EVER"] as const,
+			[
+				"COUNT",
+				"SUM",
+				"MAX",
+				"LAST_DURING_PERIOD",
+				"LAST_EVER",
+				"UNIQUE_COUNT",
+				"MIN",
+				"AVG",
+			] as const,
 			{ enumName: "usage_aggregation_type" },
 		),
 		transformQuantityDivideBy: column.integer("transform_quantity_divide_by"),
