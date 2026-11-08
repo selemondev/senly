@@ -11,6 +11,7 @@ import {
 	type TestClockOutcomeName,
 } from "@senly/errors";
 import {
+	AuditActor,
 	EventsEnum,
 	PaymentProviders,
 	SubscriptionStatus,
@@ -56,8 +57,10 @@ import {
 } from "@/core/schemas";
 import { resolveBillingTimeZone } from "@/core/subscriptions/zoned-time";
 import {
+	deleteTestClockInTransaction,
 	failLostTestClockAdvance,
 	latestAllowedAdvance,
+	runTestClockDeletionEffects,
 } from "@/core/test-clocks";
 import { settleTestClock } from "@/core/test-clocks/events";
 import type { PaymentContext, TestClockResponse } from "@/core/types/context";
@@ -320,7 +323,7 @@ export const deleteTestClock = (r: RateLimiters) =>
 					summary: "Delete a test clock",
 					tags: ["Test Clocks"],
 					description:
-						"Delete a test clock and its customers. A clock can't be deleted while it is advancing (409 TEST_CLOCK_ADVANCING). An ADVANCING clock that has not changed for 60 seconds and has no advance job queued turns FAILED with cause TEST_CLOCK_ADVANCE_LOST, and the delete goes ahead.",
+						"Delete a test clock and its customers. The deletion cancels the clock's subscriptions, voids its DRAFT and OPEN invoices, and cancels its unsent payment intents and PENDING refunds, with one event for each. A clock can't be deleted while it is advancing (409 TEST_CLOCK_ADVANCING), or while it has a PROCESSING or REQUIRES_ACTION payment intent, a PROCESSING refund, or a partly paid DRAFT or OPEN invoice (409 PAYMENT_IN_PROGRESS). An ADVANCING clock that has not changed for 60 seconds and has no advance job queued turns FAILED with cause TEST_CLOCK_ADVANCE_LOST, and the delete goes ahead.",
 					responses: responses("Test clock deleted"),
 				}),
 			},
@@ -343,31 +346,35 @@ export const deleteTestClock = (r: RateLimiters) =>
 				object: "test_clock" as const,
 				deleted: true as const,
 			};
-			const { event } = await atomicStateChange(
-				ctx.context.adapter,
-				ctx.context.internalAdapter,
-				{
-					execute: async () => {
-						if (
-							!(await ctx.context.internalAdapter.softDeleteTestClock(clock.id))
-						) {
-							throw new TestClockNotFoundError(clock.id);
-						}
-						return deleted;
-					},
-					event: () => ({
-						type: EventsEnum.TEST_CLOCK_DELETED,
-						data: deleted,
-						object_type: "test_clock",
-						object_id: clock.id,
-						api_version: ctx.context.version,
-						request_id: ctx.context.requestId,
-						idempotency_key: generateEventIdempotencyKey(
-							EventsEnum.TEST_CLOCK_DELETED,
-							clock.id,
-						),
+			const { result: deletion, event } = await runWithClock(
+				fixedClock(clock.id, new Date(clock.frozen_time * 1000)),
+				() =>
+					atomicStateChange(ctx.context.adapter, ctx.context.internalAdapter, {
+						requireTransaction: true,
+						execute: () =>
+							deleteTestClockInTransaction(ctx.context, clock, {
+								apiVersion: ctx.context.version,
+								requestId: ctx.context.requestId,
+								audit: {
+									actor_type: AuditActor.API,
+									...(ctx.context.requestId
+										? { metadata: { request_id: ctx.context.requestId } }
+										: {}),
+								},
+							}),
+						event: () => ({
+							type: EventsEnum.TEST_CLOCK_DELETED,
+							data: deleted,
+							object_type: "test_clock",
+							object_id: clock.id,
+							api_version: ctx.context.version,
+							request_id: ctx.context.requestId,
+							idempotency_key: generateEventIdempotencyKey(
+								EventsEnum.TEST_CLOCK_DELETED,
+								clock.id,
+							),
+						}),
 					}),
-				},
 			);
 			await runPostCommitEffects(ctx, {
 				event,
@@ -376,6 +383,7 @@ export const deleteTestClock = (r: RateLimiters) =>
 					emitTestClockRuntimeEvent(ctx.context, "deleted", deleted, event);
 				},
 			});
+			await runTestClockDeletionEffects(ctx.context, deletion);
 			return ctx.json(deleted);
 		},
 	);
