@@ -532,6 +532,7 @@ create table "invoices" (
   "dunning_started_at" timestamp(6) with time zone,
   "dunning_reminded_attempt" integer,
   "last_failure_code" varchar(100) collate pg_catalog.ucs_basic,
+  "proration_purpose" varchar(20) collate pg_catalog.ucs_basic,
   "customer_name" varchar(255) collate pg_catalog.ucs_basic,
   "customer_email" varchar(255) collate pg_catalog.ucs_basic,
   "customer_phone" varchar(20) collate pg_catalog.ucs_basic,
@@ -583,7 +584,7 @@ create unique index "invoices_number_idx" on "invoices" ("number");
 
 create unique index "invoices_payment_token_idx" on "invoices" ("payment_token") where "payment_token" is not null;
 
-create unique index "invoices_subscription_period_idx" on "invoices" ("subscription_id", "period_start") where ("subscription_id" is not null) AND ("period_start" is not null) AND ("status" != 'VOID');
+create unique index "invoices_subscription_period_idx" on "invoices" ("subscription_id", "period_start") where ("subscription_id" is not null) AND ("period_start" is not null) AND ("status" != 'VOID') AND ("proration_purpose" is null);
 
 create table "invoice_line_items" (
   "id" bigserial not null primary key,

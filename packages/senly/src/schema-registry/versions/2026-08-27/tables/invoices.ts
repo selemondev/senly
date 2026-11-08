@@ -54,6 +54,7 @@ export const invoiceSchema = defineTable(
 		dunningStartedAt: column.timestamptz("dunning_started_at"),
 		dunningRemindedAttempt: column.integer("dunning_reminded_attempt"),
 		lastFailureCode: column.string("last_failure_code", { length: 100 }),
+		prorationPurpose: column.string("proration_purpose", { length: 20 }),
 		customerName: column.string("customer_name", { length: 255 }),
 		customerEmail: column.string("customer_email", { length: 255 }),
 		customerPhone: column.string("customer_phone", { length: 20 }),
@@ -111,6 +112,7 @@ export const invoiceSchema = defineTable(
 					table.subscriptionId.isNotNull(),
 					table.periodStart.isNotNull(),
 					table.status.ne("VOID"),
+					table.prorationPurpose.isNull(),
 				),
 			),
 		// CHECK arithmetic is not portable, so the invoice service enforces totals and the database only the stored-value shape.
