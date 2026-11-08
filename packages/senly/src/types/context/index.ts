@@ -914,6 +914,10 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		since: Date,
 		limit: number,
 	): Promise<PaymentIntentResponse[]>;
+	findLivePaymentIntentsInFlight(
+		customer_id: string,
+		phone_number: string,
+	): Promise<PaymentIntentResponse[]>;
 	findUnconfirmedPaymentInitiations(
 		before: Date,
 		limit: number,

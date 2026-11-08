@@ -8942,6 +8942,29 @@ export const createInternalAdapter = (
 			].map(paymentIntentResponse);
 		},
 
+		findLivePaymentIntentsInFlight: async (
+			customerId: string,
+			phoneNumber: string,
+		) => {
+			const inFlight = new Map<string, DbPaymentIntent>();
+			for (const owner of [
+				{ field: "customer_id", value: customerId },
+				{ field: "phone_number", value: phoneNumber },
+			]) {
+				const rows = await findMany(
+					"payment_intents",
+					[
+						{ field: "status", value: PaymentIntentStatus.PROCESSING },
+						{ field: "test_clock_id", value: null },
+						owner,
+					],
+					{ sortBy: { field: "updated_at", direction: "desc" }, limit: 20 },
+				);
+				for (const row of rows) inFlight.set(row.id, row);
+			}
+			return [...inFlight.values()].map(paymentIntentResponse);
+		},
+
 		findUnconfirmedPaymentInitiations: async (before: Date, limit: number) => {
 			const due: PublicPaymentIntentResponse[] = [];
 			for (let offset = 0; due.length < limit; offset += limit) {
