@@ -89,7 +89,14 @@ An earlier run built a second set of features and fixes on `338f7465` (#187). No
 | `feat/tax-model`             | VAT-inclusive prices, product tax classes, KRA PINs, zero-rated and exempt revenue accounts                        |                                                                         |
 | `feat/docs-gaps`             | Benefits, Customer portal and Subscriptions docs pages (branches from `e32b5e30` inside integration)               |                                                                         |
 
-**To take over:** for each feature, decide with the owner whether it is still wanted and which overlapping version wins. Then port it onto current `dev` (a rebase across 324 commits will not apply cleanly), review it, and merge it with the section 5 rule.
+**Owner decision (2026-11-08):** port everything that is still needed, as recommended below; nothing from these branches is merged or rebased. Each port is rebuilt on current `dev`, reviewed and merged with the section 5 rule.
+
+| Group                 | Features                                                                                                                                                                                                                                                                                    | Decision                |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------- |
+| Port                  | Subscription checkout, guest checkout, promotion codes, payment links; tax model (after customer balance); invoice PDFs and receipts (dev already numbers invoices); plugin invoice hooks; CLI tracing                                                                                      | Port                    |
+| Port the missing part | Interval switching (dev has `cancel_at` and the capped cancel credit); subscription schedule phases (replace the dev schedules table); reports and MRR; credit notes on top of the new customer balance; decimal usage and hourly rollups (dev has MIN, UNIQUE_COUNT, AVG and event cancel) | Port the part dev lacks |
+| Defer                 | Instalments, progressive billing thresholds, usage limits and alerts, numeric entitlements, customer portal                                                                                                                                                                                 | Not now                 |
+| Drop                  | Webhook secret rolling (replaced by webhook endpoint health), trial reminders (dev sends the trial-end email and expires incomplete subscriptions), old Benefits, Customer portal and Subscriptions docs pages (rewrite against dev)                                                        | Drop                    |
 
 ---
 
