@@ -148,6 +148,25 @@ describe("trigger", () => {
 		expect(app.requests).toEqual([]);
 	});
 
+	it.each(["payment.cancelled", "customer.created"])(
+		"refuses %s without the app's secret, before calling the app",
+		async (event) => {
+			await project.cleanup();
+			project = await makeProject({ basePath: "/api/billing" });
+			const savedSecret = process.env.SENLY_WEBHOOK_SECRET;
+			delete process.env.SENLY_WEBHOOK_SECRET;
+			app = await paymentsApp({});
+			try {
+				expect(await run(event, "--url", app.url)).toBe(3);
+				expect(err()).toContain("trigger needs the app's secret");
+				expect(app.requests).toEqual([]);
+			} finally {
+				if (savedSecret !== undefined)
+					process.env.SENLY_WEBHOOK_SECRET = savedSecret;
+			}
+		},
+	);
+
 	it("refuses when the tunnel isn't connected", async () => {
 		app = await startDevApp((_request, response) =>
 			json(response, 200, { state: "disabled" }),
