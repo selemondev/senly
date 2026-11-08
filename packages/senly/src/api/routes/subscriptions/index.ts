@@ -3092,6 +3092,69 @@ export const resumeSubscription = (rateLimiter: RateLimiters) =>
 						});
 						await runFinalizedInvoiceEffects(ctx.context, finalizedInvoices);
 
+						const scheduleChange = resumed.scheduleChange;
+						if (scheduleChange) {
+							await runPostCommitEffects(ctx, {
+								event: scheduleChange.event,
+								scope: "subscription_schedule.resume",
+								task: async () => {
+									emitEvent(ctx.context, {
+										type: scheduleChange.event.type,
+										data: buildEventData({
+											domain: "subscription_schedule",
+											action: scheduleChange.event.type.replace(
+												/^subscription_schedule\./,
+												"",
+											),
+											resource: scheduleChange.schedule,
+											request: getSubscriptionRequestMeta(
+												ctx,
+												route,
+												startedAt,
+												200,
+											),
+											apiEvent: getSubscriptionApiEventMeta(
+												scheduleChange.event,
+											),
+											related: { subscription: { id } },
+										}),
+									});
+									await ctx.context.internalAdapter.createAuditLog({
+										action: AuditAction.UPDATE,
+										actor_type: AuditActor.API,
+										object_type: "subscription_schedule",
+										object_id: scheduleChange.schedule.id,
+										changes: {
+											before: scheduleChange.previous,
+											after: scheduleChange.schedule,
+										},
+										...getSubscriptionAuditContext(
+											ctx,
+											scheduleChange.event.api_version ?? ctx.context.version,
+										),
+									});
+								},
+							});
+							if (scheduleChange.outcome !== "failed") {
+								try {
+									await syncSubscriptionBenefits(ctx.context, {
+										customerId: result.customer_id,
+										subscriptionId: result.id,
+									});
+								} catch (error) {
+									ctx.context.logger.error(
+										error instanceof Error ? error : new Error(String(error)),
+										{
+											details: {
+												operation: "benefit_sync_after_scheduled_change_failed",
+												subscriptionId: result.id,
+											},
+										},
+									);
+								}
+							}
+						}
+
 						await runPostCommitEffects(ctx, {
 							scope: "subscription.resume.billing",
 							task: async () => {
