@@ -68,6 +68,7 @@ export const domainErrorCodeSchema = z.enum([
 	"unknown_meter",
 	"customer_has_no_external_id",
 	"payment_in_progress",
+	"payment_method_changed",
 	"unknown_test_clock",
 	"test_clock_advancing",
 	"test_clocks_disabled",
