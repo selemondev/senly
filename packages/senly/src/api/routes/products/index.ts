@@ -1,5 +1,10 @@
 import { ApiError } from "@senly/errors";
-import { AuditAction, AuditActor, EventsEnum } from "@senly/shared";
+import {
+	AuditAction,
+	AuditActor,
+	EventsEnum,
+	UsageAggregation,
+} from "@senly/shared";
 
 import {
 	commonHeaders,
@@ -44,6 +49,8 @@ import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
 
 import { createPaymentEndpoint } from "../..";
+
+const usageAggregationEnum = Object.values(UsageAggregation);
 
 type ProductRouteContext = {
 	context: PaymentContext & { requestId?: string };
@@ -263,13 +270,7 @@ export const createProduct = (rateLimiter: RateLimiters) =>
 												},
 												usage_aggregation: {
 													type: "string",
-													enum: [
-														"COUNT",
-														"SUM",
-														"MAX",
-														"LAST_DURING_PERIOD",
-														"LAST_EVER",
-													],
+													enum: usageAggregationEnum,
 												},
 												transform_quantity: {
 													type: "object",
@@ -311,6 +312,17 @@ export const createProduct = (rateLimiter: RateLimiters) =>
 									schema: {
 										$ref: "#/components/schemas/Product",
 									},
+								},
+							},
+						},
+						"400": {
+							description: "Invalid request",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"USAGE_AGGREGATION_NEEDS_METER",
+									]),
 								},
 							},
 						},
@@ -617,13 +629,7 @@ export const updateProduct = (rateLimiter: RateLimiters) =>
 												},
 												usage_aggregation: {
 													type: "string",
-													enum: [
-														"COUNT",
-														"SUM",
-														"MAX",
-														"LAST_DURING_PERIOD",
-														"LAST_EVER",
-													],
+													enum: usageAggregationEnum,
 												},
 												transform_quantity: {
 													type: "object",
@@ -666,6 +672,17 @@ export const updateProduct = (rateLimiter: RateLimiters) =>
 									schema: {
 										$ref: "#/components/schemas/Product",
 									},
+								},
+							},
+						},
+						"400": {
+							description: "Invalid request",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"USAGE_AGGREGATION_NEEDS_METER",
+									]),
 								},
 							},
 						},

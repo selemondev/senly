@@ -72,6 +72,8 @@ export const SENLY_BASE_ERROR_CODES = defineErrorCodes({
 	METER_INACTIVE: "The price bills a meter that is inactive",
 	NOT_USAGE_BASED:
 		"This operation is only supported for usage-based subscriptions",
+	USAGE_AGGREGATION_NEEDS_METER:
+		"UNIQUE_COUNT needs a meter; a price billed from usage records cannot count unique values",
 	INVOICE_NOT_FOUND: "Invoice not found",
 	PAYMENT_INTENT_NOT_FOUND: "Payment intent not found",
 	PAYMENT_INTENT_NOT_UPDATABLE:

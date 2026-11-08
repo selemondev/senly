@@ -18,7 +18,7 @@ create type "model_type" as enum ('FLAT', 'PER_UNIT', 'TIERED', 'VOLUME', 'PACKA
 
 create type "billing_interval_type" as enum ('DAY', 'WEEK', 'MONTH', 'YEAR');
 
-create type "usage_aggregation_type" as enum ('COUNT', 'SUM', 'MAX', 'LAST_DURING_PERIOD', 'LAST_EVER');
+create type "usage_aggregation_type" as enum ('COUNT', 'SUM', 'MAX', 'LAST_DURING_PERIOD', 'LAST_EVER', 'UNIQUE_COUNT', 'MIN', 'AVG');
 
 create type "provider_type" as enum ('DARAJA');
 
