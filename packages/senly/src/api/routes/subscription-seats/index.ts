@@ -200,7 +200,7 @@ export const assignSubscriptionSeat = (rateLimiter: RateLimiters) =>
 						"may not exceed the subscription item's quantity. Re-assigning an " +
 						"external_seat_id that was previously revoked creates a new seat row. " +
 						"A retry with the same Idempotency-Key and body returns the first response; " +
-						"the same key with a different body returns 400 IDEMPOTENCY_KEY_REUSE.",
+						"the same key with a different body returns 422 IDEMPOTENCY_KEY_REUSE.",
 					requestBody: {
 						content: {
 							"application/json": {

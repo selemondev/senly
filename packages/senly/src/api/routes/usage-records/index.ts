@@ -234,7 +234,7 @@ export const createUsageRecord = (rateLimiter: RateLimiters) =>
 											description:
 												"Required unique key to prevent duplicate usage records. A repeat with the same " +
 												"subscription_item_id, quantity, recorded_at and metadata returns the existing record with 409; " +
-												"a repeat with any of them changed returns 400 IDEMPOTENCY_KEY_REUSE.",
+												"a repeat with any of them changed returns 422 IDEMPOTENCY_KEY_REUSE.",
 										},
 										metadata: {
 											type: "object",
@@ -272,7 +272,6 @@ export const createUsageRecord = (rateLimiter: RateLimiters) =>
 										"SUBSCRIPTION_NOT_ACTIVE",
 										"USAGE_RECORD_ON_METERED_PRICE",
 										"RECORDED_AT_IN_FUTURE",
-										"IDEMPOTENCY_KEY_REUSE",
 										"RECORDED_AT_IN_INVOICED_PERIOD",
 									]),
 								},
@@ -298,6 +297,18 @@ export const createUsageRecord = (rateLimiter: RateLimiters) =>
 							content: {
 								"application/json": {
 									schema: usageRecordResponseOpenApiSchema,
+								},
+							},
+						},
+						"422": {
+							description:
+								"The idempotency key was already used with a different body",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"IDEMPOTENCY_KEY_REUSE",
+									]),
 								},
 							},
 						},
