@@ -7,6 +7,7 @@ import type { IdempotencySettleContext } from "@/core/idempotency";
 import {
 	claimIdempotencyRecord,
 	completeIdempotencyRecord,
+	getIdempotencyReplay,
 	hashIdempotencyRequest,
 	readIdempotencyKey,
 	settleIdempotencyFailure,
@@ -19,8 +20,13 @@ type RouteIdempotencyContext = {
 };
 
 // STRUCTURAL: routes store and replay their own response JSON, and any thrown value can fail a request.
+export type RouteIdempotencyReplay<TResponse> = {
+	body: TResponse;
+	status: number | null;
+};
+
 export type RouteIdempotency<TResponse> = {
-	replay: { body: TResponse; status: number | null } | null;
+	replay: RouteIdempotencyReplay<TResponse> | null;
 	complete: (responseBody: TResponse, responseStatus: number) => Promise<void>;
 	fail: (error: unknown) => Promise<unknown>;
 };
@@ -31,16 +37,45 @@ const unclaimed = {
 	fail: async (error: unknown) => error,
 };
 
+const readOptionalKey = (
+	ctx: RouteIdempotencyContext,
+	scope: string,
+): string | null => {
+	const header =
+		ctx.getHeader("idempotency-key") ??
+		ctx.request?.headers.get("idempotency-key");
+	if (header == null) return null;
+	const key = readIdempotencyKey(ctx);
+	if (!key) throw new IdempotencyKeyRequiredError(scope);
+	return key;
+};
+
+export const findOptionalIdempotencyReplay = async <TResponse>(
+	ctx: RouteIdempotencyContext,
+	params: { scope: string; request: unknown },
+): Promise<RouteIdempotencyReplay<TResponse> | null> => {
+	const key = readOptionalKey(ctx, params.scope);
+	if (key == null) return null;
+
+	const replay = await getIdempotencyReplay(ctx.context, {
+		scope: params.scope,
+		key,
+		requestHash: hashIdempotencyRequest(params.request),
+	});
+	if (replay?.kind !== "completed") return null;
+	return {
+		// SAFETY: every route that claims a key completes it with the TResponse it returned.
+		body: replay.response as TResponse,
+		status: replay.record.response_status,
+	};
+};
+
 export const claimOptionalIdempotencyKey = async <TResponse>(
 	ctx: RouteIdempotencyContext,
 	params: { scope: string; request: unknown },
 ): Promise<RouteIdempotency<TResponse>> => {
-	const header =
-		ctx.getHeader("idempotency-key") ??
-		ctx.request?.headers.get("idempotency-key");
-	if (header == null) return unclaimed;
-	const key = readIdempotencyKey(ctx);
-	if (!key) throw new IdempotencyKeyRequiredError(params.scope);
+	const key = readOptionalKey(ctx, params.scope);
+	if (key == null) return unclaimed;
 
 	const claim = await claimIdempotencyRecord(ctx.context, {
 		scope: params.scope,
