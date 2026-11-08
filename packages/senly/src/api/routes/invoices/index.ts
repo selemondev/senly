@@ -1272,7 +1272,7 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 					tags: ["Invoices"],
 					description:
 						"Attempt to pay an open or uncollectible invoice. Triggers an STK push to the customer's payment method. " +
-						"A retry with the same Idempotency-Key and body returns the first response; the same key with a different body returns 400 IDEMPOTENCY_KEY_REUSE.",
+						"A retry with the same Idempotency-Key and body returns the first response; the same key with a different body returns 422 IDEMPOTENCY_KEY_REUSE.",
 					requestBody: {
 						content: {
 							"application/json": {
