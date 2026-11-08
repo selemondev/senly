@@ -266,16 +266,25 @@ const closedSessionRefusal = (
 
 const priceSession = async (
 	context: { adapter: DBAdapter; internalAdapter: InternalAdapter },
-	session: { id: string; customer_id: string; discount_id: string | null },
+	session: {
+		id: string;
+		mode: string;
+		customer_id: string;
+		discount_id: string | null;
+	},
 ) => {
 	const lines = await context.internalAdapter.priceCheckoutSessionLineItems(
 		session.id,
 	);
+	const invoicePricing = session.mode === CheckoutSessionMode.SUBSCRIPTION;
 	const discount = session.discount_id
 		? await context.internalAdapter.findDiscountById(session.discount_id)
 		: null;
 	if (!discount) {
-		return { discount: null, totals: priceCheckoutLines(lines, null) };
+		return {
+			discount: null,
+			totals: priceCheckoutLines(lines, null, undefined, { invoicePricing }),
+		};
 	}
 	const applicability = await resolveDiscountApplicability(context.adapter, {
 		discount_id: discount.id,
@@ -288,7 +297,9 @@ const priceSession = async (
 	});
 	return {
 		discount,
-		totals: priceCheckoutLines(lines, discount, applicability.eligible),
+		totals: priceCheckoutLines(lines, discount, applicability.eligible, {
+			invoicePricing,
+		}),
 	};
 };
 
@@ -1235,9 +1246,12 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 									discount: sessionDiscount,
 									customer_id: session.customer_id,
 									lines,
+									invoicePricing: subscriptionMode,
 								},
 							)
-						: priceCheckoutLines(lines, null);
+						: priceCheckoutLines(lines, null, undefined, {
+								invoicePricing: subscriptionMode,
+							});
 					if (amount <= 0) {
 						if (!subscriptionMode && discountAmount <= 0) {
 							throw checkoutRefusal(

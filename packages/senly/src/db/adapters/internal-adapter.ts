@@ -710,7 +710,7 @@ type InvoiceLineTaxSubject = {
 	currency: string;
 };
 
-type InvoicePricingLine = {
+export type InvoicePricingLine = {
 	amount: number;
 	taxRate: number;
 	discountable: boolean;
@@ -787,8 +787,14 @@ const discountableSubtotal = (lines: readonly InvoicePricingLine[]): number =>
 		0,
 	);
 
-const calculateDiscountAmount = (
-	discount: DbDiscount,
+export const calculateDiscountAmount = (
+	discount:
+		| DbDiscount
+		| {
+				type: string;
+				value: number;
+				maximum_discount_amount: number | null;
+		  },
 	base: number,
 ): number => {
 	if (base <= 0) return 0;
@@ -802,7 +808,7 @@ const calculateDiscountAmount = (
 	return Math.max(0, Math.min(capped, base));
 };
 
-const priceInvoiceLines = (
+export const priceInvoiceLines = (
 	lines: readonly InvoicePricingLine[],
 	discountAmount: number,
 	lineTax?: InvoiceLineTax,

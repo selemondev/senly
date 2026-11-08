@@ -1,3 +1,4 @@
+import { ApiError } from "@senly/errors";
 import {
 	AuditAction,
 	AuditActor,
@@ -11,7 +12,10 @@ import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-ide
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { grantBenefitsForPurchase } from "@/core/benefits/grant-service";
-import { recordCheckoutDiscountRedemption } from "@/core/checkout/session-discount";
+import {
+	claimCheckoutDiscount,
+	recordCheckoutDiscountRedemption,
+} from "@/core/checkout/session-discount";
 import {
 	type CheckoutSubscriptionStart,
 	runCheckoutSubscriptionEffects,
@@ -40,6 +44,21 @@ export const completeCheckoutWithoutPayment = async (
 		{
 			requireTransaction: true,
 			execute: async () => {
+				if (session.discount_id && input.discountAmount > 0) {
+					await internalAdapter.lockCustomer(stripPrefix(session.customer_id));
+					const claimed = await claimCheckoutDiscount(adapter, {
+						discount_id: session.discount_id,
+						customer_id: session.customer_id,
+					});
+					if (!claimed) {
+						throw new ApiError(
+							"The promotion code on this checkout session reached its redemption limit or is no longer valid.",
+							"DISCOUNT_NOT_APPLICABLE",
+							422,
+							{ reason: "DISCOUNT_MAX_USES_REACHED" },
+						);
+					}
+				}
 				const done = await internalAdapter.completeOpenCheckoutSession(
 					stripPrefix(session.id),
 					nowUnix(),
