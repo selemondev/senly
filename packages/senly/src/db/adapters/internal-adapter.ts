@@ -14269,6 +14269,48 @@ export const createInternalAdapter = (
 				return true;
 			}),
 
+		cancelTestClockSubscription: async (subscriptionId, endedAt) => {
+			const result = await update(
+				"subscriptions",
+				[
+					{ field: "id", value: subscriptionId },
+					{
+						field: "status",
+						value: [
+							SubscriptionStatus.INCOMPLETE,
+							SubscriptionStatus.TRIALING,
+							SubscriptionStatus.ACTIVE,
+							SubscriptionStatus.PAST_DUE,
+							SubscriptionStatus.UNPAID,
+							SubscriptionStatus.PAUSED,
+						],
+						operator: "in",
+					},
+				],
+				{
+					status: SubscriptionStatus.CANCELED,
+					canceled_at: endedAt,
+					ended_at: endedAt,
+				},
+			);
+			if (!result) return null;
+			const items = await findMany("subscription_items", [
+				{ field: "subscription_id", value: result.id },
+				{ field: "ended_at", value: null },
+			]);
+			const prices =
+				items.length > 0
+					? await findMany("prices", [
+							{
+								field: "id",
+								operator: "in",
+								value: items.map((item) => item.price_id),
+							},
+						])
+					: [];
+			return subscriptionResponse(result, items, prices);
+		},
+
 		pushTestClockOutcomes: (id, outcomes) =>
 			changeTestClockJson(id, (clock) => {
 				const outcome_queue = [...outcomeQueueOf(clock), ...outcomes];

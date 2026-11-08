@@ -2178,6 +2178,10 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 	setTestClockTime(id: string, frozenTime: Date): Promise<void>;
 	/** Also soft-deletes the clock's customers. */
 	softDeleteTestClock(id: string): Promise<boolean>;
+	cancelTestClockSubscription(
+		subscription_id: string,
+		ended_at: Date,
+	): Promise<SubscriptionResponse | null>;
 	pushTestClockOutcomes(
 		id: string,
 		outcomes: TestClockOutcome[],
