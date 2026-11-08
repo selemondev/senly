@@ -149,6 +149,8 @@ export const SENLY_BASE_ERROR_CODES = defineErrorCodes({
 	PROVIDER_CALLBACK_NOT_FOUND: "Provider callback not found",
 	INVALID_DUNNING_CONFIG:
 		"A dunning option in createSenly is out of range. Set it to an allowed value, or remove it to use the default.",
+	REPORT_RANGE_TOO_LARGE:
+		"A report covers at most 366 periods. Shorten the range or use a longer interval.",
 	TEST_CLOCKS_DISABLED:
 		"Test clocks are turned off. Set testClocks: true in createSenly and run the app with NODE_ENV=development to use them.",
 	TEST_CLOCKS_NOT_ALLOWED_IN_PRODUCTION:

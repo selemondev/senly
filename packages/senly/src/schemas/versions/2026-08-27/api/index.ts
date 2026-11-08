@@ -472,6 +472,22 @@ export {
 	refundRetrieveRequestSchema,
 } from "./refund.schema";
 export {
+	type ChurnReportPeriod,
+	type ChurnReportResponse,
+	type MrrReportPeriod,
+	type MrrReportResponse,
+	type ReportRequest,
+	type RevenueReportPeriod,
+	type RevenueReportResponse,
+	churnReportPeriodSchema,
+	churnReportResponseSchema,
+	mrrReportPeriodSchema,
+	mrrReportResponseSchema,
+	reportRequestSchema,
+	revenueReportPeriodSchema,
+	revenueReportResponseSchema,
+} from "./report.schema";
+export {
 	type SubscriptionCancelRequest,
 	type SubscriptionCancelResponse,
 	type SubscriptionCreateRequest,

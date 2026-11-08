@@ -213,6 +213,11 @@ import {
 	retrieveRefund,
 } from "./routes/refunds";
 import {
+	retrieveChurnReport,
+	retrieveMrrReport,
+	retrieveRevenueReport,
+} from "./routes/reports";
+import {
 	createSubscriptionItem,
 	deleteSubscriptionItem,
 	listSubscriptionItems,
@@ -628,6 +633,11 @@ export const createEndpointTree = (rateLimiters: RateLimiters) => {
 		},
 		logs: {
 			stream: streamLogs(rateLimiters),
+		},
+		reports: {
+			mrr: retrieveMrrReport(rateLimiters),
+			churn: retrieveChurnReport(rateLimiters),
+			revenue: retrieveRevenueReport(rateLimiters),
 		},
 		usageRecords: {
 			create: createUsageRecord(rateLimiters),

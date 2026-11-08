@@ -1,0 +1,639 @@
+import { ReportRangeTooLargeError } from "@senly/errors";
+import {
+	EventsEnum,
+	InvoiceStatus,
+	LedgerAccount,
+	LedgerDirection,
+	Price,
+	SubscriptionStatus,
+} from "@senly/shared";
+import * as z from "zod";
+
+import { validationFailure } from "@/core/api/utils/validation-errors";
+import {
+	type AdapterOperations,
+	getAdapterOperations,
+	type ModelMap,
+} from "@/core/db/hooks";
+import { addPrefix, stripPrefix } from "@/core/db/utils";
+import type {
+	ChurnReportResponse,
+	MrrReportResponse,
+	ReportRequest,
+	RevenueReportResponse,
+} from "@/core/schemas";
+import type { DBAdapter } from "@/core/types/db/adapter";
+import type { Where } from "@/core/types/db/adapter";
+
+import {
+	type BillingInterval,
+	monthlyAmount,
+	type MrrMovements,
+	mrrMovements,
+	type ReportInterval,
+	type ReportPeriod,
+	reportPeriods,
+} from "./mrr";
+
+const MAX_REPORT_PERIODS = 366;
+const PAGE_SIZE = 500;
+const DAY_SECONDS = 86_400;
+const COUNTED_INVOICE_STATUSES = [
+	InvoiceStatus.OPEN,
+	InvoiceStatus.PAID,
+	InvoiceStatus.UNCOLLECTIBLE,
+];
+const NEVER_STARTED_STATUSES: ReadonlySet<string> = new Set([
+	SubscriptionStatus.INCOMPLETE,
+	SubscriptionStatus.INCOMPLETE_EXPIRED,
+]);
+
+type ReportRange = {
+	start: number;
+	end: number;
+	interval: ReportInterval;
+	periods: ReportPeriod[];
+};
+
+const resolveRange = (
+	query: ReportRequest,
+	nowSeconds: number,
+): ReportRange => {
+	const end = query.end ?? nowSeconds;
+	const endDate = new Date(end * 1000);
+	const start =
+		query.start ??
+		(query.interval === "month"
+			? Date.UTC(
+					endDate.getUTCFullYear() - 1,
+					endDate.getUTCMonth(),
+					endDate.getUTCDate(),
+					endDate.getUTCHours(),
+					endDate.getUTCMinutes(),
+					endDate.getUTCSeconds(),
+				) / 1000
+			: end - (query.interval === "week" ? 12 * 7 : 30) * DAY_SECONDS);
+	if (start >= end) {
+		throw validationFailure("query", [
+			{
+				message:
+					"start must be earlier than end. Send a start before the end time, which defaults to now.",
+				path: ["start"],
+			},
+		]);
+	}
+	const periods = reportPeriods({
+		start,
+		end,
+		interval: query.interval,
+		limit: MAX_REPORT_PERIODS,
+	});
+	if (periods.length > MAX_REPORT_PERIODS) {
+		throw new ReportRangeTooLargeError({
+			interval: query.interval,
+			start,
+			end,
+			limit: MAX_REPORT_PERIODS,
+		});
+	}
+	return { start, end, interval: query.interval, periods };
+};
+
+const chunks = <T>(values: readonly T[]): T[][] => {
+	const out: T[][] = [];
+	for (let index = 0; index < values.length; index += PAGE_SIZE) {
+		out.push(values.slice(index, index + PAGE_SIZE));
+	}
+	return out;
+};
+
+const toSeconds = (value: Date | null) =>
+	value === null ? null : Math.floor(value.getTime() / 1000);
+
+type SubscriptionTimeline = {
+	customerId: string;
+	createdAt: number;
+	endedAt: number | null;
+	invoices: Array<{ periodStart: number; monthly: number }>;
+	inactive: Array<{ from: number; to: number | null }>;
+};
+
+const INACTIVE_STATUSES: ReadonlySet<string> = new Set([
+	SubscriptionStatus.UNPAID,
+	SubscriptionStatus.PAUSED,
+]);
+const STATUS_EVENT_TYPES = [
+	EventsEnum.SUBSCRIPTION_UPDATED,
+	EventsEnum.SUBSCRIPTION_PAUSED,
+	EventsEnum.SUBSCRIPTION_RESUMED,
+];
+
+const statusEventDataSchema = z.object({
+	subscription: z.object({ status: z.string() }),
+});
+
+const statusOf = (event: ModelMap["events"]["select"]): string | null => {
+	const parsed = statusEventDataSchema.safeParse(event.data);
+	return parsed.success ? parsed.data.subscription.status : null;
+};
+
+const findAll = async <
+	M extends
+		| "events"
+		| "invoice_line_items"
+		| "invoices"
+		| "ledger_entries"
+		| "subscriptions",
+>(
+	ops: AdapterOperations,
+	model: M,
+	where: Where[],
+): Promise<Array<ModelMap[M]["select"]>> => {
+	const rows: Array<ModelMap[M]["select"]> = [];
+	for (let after: string | number | undefined; ;) {
+		const page = await ops.findMany(
+			model,
+			after === undefined
+				? where
+				: [...where, { field: "id", value: after, operator: "gt" }],
+			{ limit: PAGE_SIZE, sortBy: { field: "id", direction: "asc" } },
+		);
+		rows.push(...page);
+		const last = page.at(-1);
+		if (page.length < PAGE_SIZE || !last) return rows;
+		after = last.id;
+	}
+};
+
+const loadInactiveIntervals = async (
+	ops: AdapterOperations,
+	subscriptionIds: readonly string[],
+	end: number,
+): Promise<Map<string, SubscriptionTimeline["inactive"]>> => {
+	const events: ModelMap["events"]["select"][] = [];
+	for (const ids of chunks(subscriptionIds)) {
+		events.push(
+			...(await findAll(ops, "events", [
+				{ field: "object_type", value: "subscription" },
+				{
+					field: "object_id",
+					value: [...ids, ...ids.map((id) => addPrefix("subscriptions", id))],
+					operator: "in",
+				},
+				{ field: "type", value: STATUS_EVENT_TYPES, operator: "in" },
+				{ field: "created_at", value: new Date(end * 1000), operator: "lte" },
+			])),
+		);
+	}
+	events.sort(
+		(left, right) => left.created_at.getTime() - right.created_at.getTime(),
+	);
+	const intervals = new Map<string, SubscriptionTimeline["inactive"]>();
+	for (const event of events) {
+		const status = statusOf(event);
+		if (!status || !event.object_id) continue;
+		const subscriptionId = stripPrefix(event.object_id);
+		const list = intervals.get(subscriptionId) ?? [];
+		const open = list.at(-1)?.to === null ? list.at(-1) : undefined;
+		const at = toSeconds(event.created_at)!;
+		if (INACTIVE_STATUSES.has(status) && !open) {
+			list.push({ from: at, to: null });
+		} else if (!INACTIVE_STATUSES.has(status) && open) {
+			open.to = at;
+		}
+		intervals.set(subscriptionId, list);
+	}
+	return intervals;
+};
+
+type RecurringPrice = { interval: BillingInterval; count: number | null };
+
+const monthlyByInvoice = async (
+	ops: AdapterOperations,
+	invoiceIds: readonly string[],
+	prices: Map<string, RecurringPrice | null>,
+): Promise<Map<string, number>> => {
+	const lines: ModelMap["invoice_line_items"]["select"][] = [];
+	for (const ids of chunks(invoiceIds)) {
+		lines.push(
+			...(await findAll(ops, "invoice_line_items", [
+				{ field: "invoice_id", value: ids, operator: "in" },
+			])),
+		);
+	}
+
+	const unknownPriceIds = [
+		...new Set(
+			lines.flatMap((line) =>
+				line.price_id && !prices.has(line.price_id) ? [line.price_id] : [],
+			),
+		),
+	];
+	for (const ids of chunks(unknownPriceIds)) {
+		for (const id of ids) prices.set(id, null);
+		for (const price of await ops.findMany(
+			"prices",
+			[{ field: "id", value: ids, operator: "in" }],
+			{ limit: ids.length },
+		)) {
+			if (price.type === Price.RECURRING && price.billing_interval) {
+				prices.set(price.id, {
+					interval: price.billing_interval,
+					count: price.billing_interval_count,
+				});
+			}
+		}
+	}
+
+	const monthly = new Map<string, number>();
+	for (const line of lines) {
+		const price = line.price_id ? prices.get(line.price_id) : undefined;
+		if (!price) continue;
+		monthly.set(
+			line.invoice_id,
+			(monthly.get(line.invoice_id) ?? 0) +
+				monthlyAmount(
+					line.amount - line.discount_amount,
+					price.interval,
+					price.count,
+				),
+		);
+	}
+	return monthly;
+};
+
+type CountedInvoice = {
+	subscriptionId: string;
+	periodStart: number;
+	monthly: number;
+};
+
+const latestInvoicesBefore = async (
+	ops: AdapterOperations,
+	subscriptionIds: readonly string[],
+	start: number,
+	prices: Map<string, RecurringPrice | null>,
+): Promise<CountedInvoice[]> => {
+	const found: CountedInvoice[] = [];
+	for (const ids of chunks(subscriptionIds)) {
+		const unresolved = new Set(ids);
+		let cursor: { at: Date; seen: string[] } | undefined;
+		while (unresolved.size > 0) {
+			const where: Where[] = [
+				{ field: "subscription_id", value: [...unresolved], operator: "in" },
+				{ field: "status", value: COUNTED_INVOICE_STATUSES, operator: "in" },
+				cursor
+					? { field: "period_start", value: cursor.at, operator: "lte" }
+					: {
+							field: "period_start",
+							value: new Date(start * 1000),
+							operator: "lt",
+						},
+			];
+			if (cursor) {
+				where.push({ field: "id", value: cursor.seen, operator: "not_in" });
+			}
+			const page = await ops.findMany("invoices", where, {
+				limit: PAGE_SIZE,
+				sortBy: { field: "period_start", direction: "desc" },
+			});
+			const monthly = await monthlyByInvoice(
+				ops,
+				page.map((row) => row.id),
+				prices,
+			);
+			for (const invoice of page) {
+				const amount = monthly.get(invoice.id);
+				if (
+					amount === undefined ||
+					!invoice.subscription_id ||
+					!invoice.period_start ||
+					!unresolved.has(invoice.subscription_id)
+				) {
+					continue;
+				}
+				unresolved.delete(invoice.subscription_id);
+				found.push({
+					subscriptionId: invoice.subscription_id,
+					periodStart: toSeconds(invoice.period_start)!,
+					monthly: amount,
+				});
+			}
+			const at = page.at(-1)?.period_start;
+			if (page.length < PAGE_SIZE || !at) break;
+			const seen = page
+				.filter((row) => row.period_start?.getTime() === at.getTime())
+				.map((row) => row.id);
+			const carried =
+				cursor && cursor.at.getTime() === at.getTime() ? cursor.seen : [];
+			cursor = { at, seen: [...carried, ...seen] };
+		}
+	}
+	return found;
+};
+
+const loadSubscriptionTimelines = async (
+	ops: AdapterOperations,
+	range: Pick<ReportRange, "start" | "end">,
+): Promise<SubscriptionTimeline[]> => {
+	const subscriptions = (
+		await findAll(ops, "subscriptions", [
+			{
+				field: "created_at",
+				value: new Date(range.end * 1000),
+				operator: "lte",
+			},
+		])
+	).filter((row) => !NEVER_STARTED_STATUSES.has(row.status));
+	const subscriptionIds = subscriptions.map((row) => row.id);
+	const prices = new Map<string, RecurringPrice | null>();
+
+	const invoicesInRange: ModelMap["invoices"]["select"][] = [];
+	for (const ids of chunks(subscriptionIds)) {
+		invoicesInRange.push(
+			...(await findAll(ops, "invoices", [
+				{ field: "subscription_id", value: ids, operator: "in" },
+				{ field: "status", value: COUNTED_INVOICE_STATUSES, operator: "in" },
+				{
+					field: "period_start",
+					value: new Date(range.start * 1000),
+					operator: "gte",
+				},
+				{
+					field: "period_start",
+					value: new Date(range.end * 1000),
+					operator: "lte",
+				},
+			])),
+		);
+	}
+	const monthlyInRange = await monthlyByInvoice(
+		ops,
+		invoicesInRange.map((row) => row.id),
+		prices,
+	);
+	const counted = await latestInvoicesBefore(
+		ops,
+		subscriptionIds,
+		range.start,
+		prices,
+	);
+	for (const invoice of invoicesInRange) {
+		const monthly = monthlyInRange.get(invoice.id);
+		if (
+			monthly === undefined ||
+			!invoice.subscription_id ||
+			!invoice.period_start
+		) {
+			continue;
+		}
+		counted.push({
+			subscriptionId: invoice.subscription_id,
+			periodStart: toSeconds(invoice.period_start)!,
+			monthly,
+		});
+	}
+
+	const invoicesBySubscription = new Map<
+		string,
+		SubscriptionTimeline["invoices"]
+	>();
+	for (const { subscriptionId, periodStart, monthly } of counted) {
+		const list = invoicesBySubscription.get(subscriptionId) ?? [];
+		list.push({ periodStart, monthly });
+		invoicesBySubscription.set(subscriptionId, list);
+	}
+
+	const inactiveBySubscription = await loadInactiveIntervals(
+		ops,
+		subscriptionIds,
+		range.end,
+	);
+
+	return subscriptions.map((row) => {
+		const inactive = inactiveBySubscription.get(row.id) ?? [];
+		const pausedAt = toSeconds(row.paused_at);
+		if (
+			row.status === SubscriptionStatus.PAUSED &&
+			pausedAt !== null &&
+			inactive.at(-1)?.to !== null
+		) {
+			inactive.push({ from: pausedAt, to: null });
+		}
+		return {
+			customerId: row.customer_id,
+			createdAt: toSeconds(row.created_at)!,
+			endedAt: toSeconds(row.ended_at),
+			invoices: (invoicesBySubscription.get(row.id) ?? []).sort(
+				(left, right) => left.periodStart - right.periodStart,
+			),
+			inactive,
+		};
+	});
+};
+
+const mrrByCustomerAt = (
+	timelines: readonly SubscriptionTimeline[],
+	at: number,
+): Map<string, number> => {
+	const totals = new Map<string, number>();
+	for (const timeline of timelines) {
+		if (
+			timeline.createdAt > at ||
+			(timeline.endedAt !== null && timeline.endedAt <= at) ||
+			timeline.inactive.some(
+				(interval) =>
+					interval.from <= at && (interval.to === null || interval.to > at),
+			)
+		) {
+			continue;
+		}
+		const current = timeline.invoices.findLast(
+			(invoice) => invoice.periodStart <= at,
+		);
+		if (!current) continue;
+		totals.set(
+			timeline.customerId,
+			(totals.get(timeline.customerId) ?? 0) + current.monthly,
+		);
+	}
+	for (const [customerId, total] of totals) {
+		totals.set(customerId, Math.round(total));
+	}
+	return totals;
+};
+
+const movementsByPeriod = async (
+	adapter: DBAdapter,
+	query: ReportRequest,
+	nowSeconds: number,
+): Promise<{
+	range: ReportRange;
+	periods: Array<ReportPeriod & { movements: MrrMovements }>;
+}> => {
+	const range = resolveRange(query, nowSeconds);
+	const timelines = await loadSubscriptionTimelines(
+		getAdapterOperations(adapter),
+		range,
+	);
+	const snapshots = [
+		range.start,
+		...range.periods.map((period) => period.end),
+	].map((at) => mrrByCustomerAt(timelines, at));
+	return {
+		range,
+		periods: range.periods.map((period, index) => ({
+			...period,
+			movements: mrrMovements(snapshots[index]!, snapshots[index + 1]!),
+		})),
+	};
+};
+
+export const buildMrrReport = async (
+	adapter: DBAdapter,
+	query: ReportRequest,
+	nowSeconds: number,
+): Promise<MrrReportResponse> => {
+	const { range, periods } = await movementsByPeriod(
+		adapter,
+		query,
+		nowSeconds,
+	);
+	return {
+		object: "mrr_report",
+		currency: "KES",
+		interval: range.interval,
+		start: range.start,
+		end: range.end,
+		data: periods.map(({ start, end, movements }) => ({
+			period_start: start,
+			period_end: end,
+			mrr: movements.mrr,
+			arr: movements.mrr * 12,
+			starting_mrr: movements.starting_mrr,
+			new_mrr: movements.new_mrr,
+			expansion_mrr: movements.expansion_mrr,
+			contraction_mrr: movements.contraction_mrr,
+			churned_mrr: movements.churned_mrr,
+			net_new_mrr: movements.net_new_mrr,
+			active_customers: movements.active_customers,
+			new_customers: movements.new_customers,
+		})),
+	};
+};
+
+const rate = (part: number, whole: number) => (whole === 0 ? 0 : part / whole);
+
+export const buildChurnReport = async (
+	adapter: DBAdapter,
+	query: ReportRequest,
+	nowSeconds: number,
+): Promise<ChurnReportResponse> => {
+	const { range, periods } = await movementsByPeriod(
+		adapter,
+		query,
+		nowSeconds,
+	);
+	return {
+		object: "churn_report",
+		currency: "KES",
+		interval: range.interval,
+		start: range.start,
+		end: range.end,
+		data: periods.map(({ start, end, movements }) => ({
+			period_start: start,
+			period_end: end,
+			customers_at_start: movements.customers_at_start,
+			churned_customers: movements.churned_customers,
+			customer_churn_rate: rate(
+				movements.churned_customers,
+				movements.customers_at_start,
+			),
+			starting_mrr: movements.starting_mrr,
+			churned_mrr: movements.churned_mrr,
+			contraction_mrr: movements.contraction_mrr,
+			expansion_mrr: movements.expansion_mrr,
+			mrr_churn_rate: rate(movements.churned_mrr, movements.starting_mrr),
+			net_mrr_churn_rate: rate(
+				movements.churned_mrr +
+					movements.contraction_mrr -
+					movements.expansion_mrr,
+				movements.starting_mrr,
+			),
+		})),
+	};
+};
+
+const ledgerSums = async (
+	ops: AdapterOperations,
+	period: ReportPeriod,
+	direction: LedgerDirection,
+): Promise<Partial<Record<LedgerAccount, number>>> => {
+	const rows = await ops.sumBy("ledger_entries", "account", "amount", [
+		{ field: "direction", value: direction },
+		{
+			field: "created_at",
+			value: new Date(period.start * 1000),
+			operator: "gte",
+		},
+		{ field: "created_at", value: new Date(period.end * 1000), operator: "lt" },
+	]);
+	return Object.fromEntries(rows.map(({ key, sum }) => [key, Number(sum)]));
+};
+
+const invoiceSum = async (
+	ops: AdapterOperations,
+	period: ReportPeriod,
+	field: "total" | "amount_due",
+	at: "finalized_at" | "marked_uncollectible_at",
+	where: Where[],
+): Promise<number> =>
+	(
+		await ops.sumBy("invoices", "currency", field, [
+			...where,
+			{ field: at, value: new Date(period.start * 1000), operator: "gte" },
+			{ field: at, value: new Date(period.end * 1000), operator: "lt" },
+		])
+	).reduce((total, row) => total + Number(row.sum), 0);
+
+export const buildRevenueReport = async (
+	adapter: DBAdapter,
+	query: ReportRequest,
+	nowSeconds: number,
+): Promise<RevenueReportResponse> => {
+	const range = resolveRange(query, nowSeconds);
+	const ops = getAdapterOperations(adapter);
+	const data: RevenueReportResponse["data"] = [];
+	for (const period of range.periods) {
+		const debits = await ledgerSums(ops, period, LedgerDirection.DEBIT);
+		const credits = await ledgerSums(ops, period, LedgerDirection.CREDIT);
+		const net = (account: LedgerAccount) =>
+			(credits[account] ?? 0) - (debits[account] ?? 0);
+		data.push({
+			period_start: period.start,
+			period_end: period.end,
+			payments_collected: debits[LedgerAccount.MPESA_CLEARING] ?? 0,
+			refunded: credits[LedgerAccount.MPESA_CLEARING] ?? 0,
+			net_revenue: net(LedgerAccount.REVENUE),
+			vat_collected: net(LedgerAccount.VAT_PAYABLE),
+			invoiced: await invoiceSum(ops, period, "total", "finalized_at", [
+				{ field: "status", value: InvoiceStatus.VOID, operator: "ne" },
+			]),
+			uncollectible: await invoiceSum(
+				ops,
+				period,
+				"amount_due",
+				"marked_uncollectible_at",
+				[],
+			),
+		});
+	}
+	return {
+		object: "revenue_report",
+		currency: "KES",
+		interval: range.interval,
+		start: range.start,
+		end: range.end,
+		data,
+	};
+};
