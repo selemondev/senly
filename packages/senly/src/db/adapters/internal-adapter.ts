@@ -7877,6 +7877,9 @@ export const createInternalAdapter = (
 					{ field: "subscription_id", value: existing.subscription_id },
 					{ field: "ended_at", value: null },
 				]);
+				if (!previousItems.some((item) => item.id === existing.id)) {
+					throw new Error(`Subscription item ${itemId} not found`);
+				}
 				await endOrRemoveSubscriptionItem(existing, now());
 				await prorateItemChange(
 					existing.subscription_id,
