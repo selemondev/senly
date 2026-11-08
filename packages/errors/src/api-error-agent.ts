@@ -326,6 +326,10 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		"Leave this event in place; correct its billed usage with a refund through POST /refunds or with meter credits for the customer.",
 		"Do not retry; the billing period of this event on the subscription named in context.subscription_id is already invoiced.",
 	),
+	USAGE_LIMIT_REACHED: refusal(
+		"Gate the metered feature while GET /customers/:id/state lists the meter as blocked in usage_limits; raise the usage alert's limit or delete the alert to accept more usage this period.",
+		"Do not resend this usage; it stays refused until the usage alert's limit rises, the alert is deleted, or the next period starts.",
+	),
 	METER_ALREADY_SUBSCRIBED: refusal(
 		"Add the metered price to the subscription named in context.subscription_id, or cancel that subscription first; to bill one customer's usage on several subscriptions, set metering.allowSharedMeterSubscriptions: true in createSenly.",
 		"Do not retry; add the metered price to the subscription named in context.subscription_id instead of creating another subscription on the same meter.",

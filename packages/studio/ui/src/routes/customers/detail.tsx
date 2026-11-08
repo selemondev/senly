@@ -74,6 +74,7 @@ import "../domain.css";
 import { CurrentBenefitsCard } from "./current-benefits";
 import { customerName, defaultTimeZoneLabel } from "./format";
 import { initialCustomersSearch } from "./search";
+import { UsageLimitsCard } from "./usage-limits";
 import { CustomerDeleteDialog, CustomerEditDialog } from "./write";
 
 const route = getRouteApi("/customers/$id");
@@ -89,6 +90,7 @@ const SKELETON: ReadonlyArray<SkeletonCard> = [
 	{ kind: "table", title: "Payment intents", rows: 3 },
 	{ kind: "table", title: "Transactions", rows: 3 },
 	{ kind: "table", title: "Current benefits", rows: 2 },
+	{ kind: "table", title: "Usage limits", rows: 2 },
 	{ kind: "table", title: "Benefit grants", rows: 2 },
 	{ kind: "table", title: "Timeline", rows: 3 },
 	{ kind: "json", title: "Metadata" },
@@ -409,6 +411,7 @@ export const CustomerDetailPage = (): ReactElement => {
 		events,
 		paymentMethods,
 		benefitGrants,
+		usageAlerts,
 		testClock,
 	} = detail.data;
 	const readOnly = handshake.readOnly ? READ_ONLY_REASON : null;
@@ -669,6 +672,12 @@ export const CustomerDetailPage = (): ReactElement => {
 			<CurrentBenefitsCard
 				client={client}
 				customerId={customer.id}
+				enabled={!deleted}
+			/>
+			<UsageLimitsCard
+				client={client}
+				customerId={customer.id}
+				alerts={usageAlerts}
 				enabled={!deleted}
 			/>
 			<RelatedCard

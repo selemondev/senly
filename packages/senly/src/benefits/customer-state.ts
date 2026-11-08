@@ -5,6 +5,7 @@ import type {
 } from "@senly/shared";
 
 import { type LimitGrant, mergeLimits } from "@/core/benefits/limits";
+import { runWithClock } from "@/core/context/clock";
 import type { BenefitGrantResponse, BenefitResponse } from "@/core/schemas";
 import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
 import type { InternalAdapter } from "@/core/types/context";
@@ -343,6 +344,9 @@ export const buildCustomerState = async (
 		limits: mergeLimits(
 			limitGrants.filter((entry) => entry.key !== ""),
 			liveOverrides,
+		),
+		usage_limits: await runWithClock(clock, () =>
+			internalAdapter.findUsageLimits(customer.id),
 		),
 	};
 };
