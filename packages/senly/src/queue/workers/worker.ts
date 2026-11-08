@@ -1442,6 +1442,39 @@ const settlePaymentCallback = async (
 		}
 		const newlySucceededPaymentIntent =
 			paymentIntentSucceeded.result.paymentIntent;
+		if (data.provider_receipt_number && !receiptHolder) {
+			const receiptNumber = data.provider_receipt_number;
+			await runWithTransaction(
+				adapter,
+				async () => {
+					const receipt =
+						await internalAdapter.lockPaymentReceiptByProviderTransactionId(
+							PaymentProviders.DARAJA,
+							receiptNumber,
+						);
+					if (
+						!receipt ||
+						receipt.payment_intent_id ||
+						receipt.matched_invoice_id
+					) {
+						return;
+					}
+					const succeeded = await internalAdapter.findPaymentIntentById(
+						data.payment_intent_id,
+					);
+					if (
+						succeeded?.status === PaymentIntentStatus.SUCCEEDED &&
+						succeeded.provider_transaction_id === data.provider_transaction_id
+					) {
+						await internalAdapter.claimPaymentReceipt(
+							receipt.id,
+							data.payment_intent_id,
+						);
+					}
+				},
+				{ requireTransaction: true },
+			);
+		}
 		if (!newlySucceededPaymentIntent) {
 			await recordCallbackOutcome(context, data.provider_callback_id, {
 				outcome: ProviderCallbackOutcome.DUPLICATE,
