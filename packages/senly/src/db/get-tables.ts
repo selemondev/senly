@@ -28,6 +28,7 @@ import {
 import z from "zod";
 
 import { realClock } from "@/core/context/clock";
+import { PARTIAL_PAYMENTS_SETTINGS } from "@/core/invoices/partial-payments";
 import type { SenlyDBSchema } from "@/core/types/db/db.interface";
 
 import { mergeCanonicalTableMetadata } from "./canonical-table-metadata";
@@ -3230,6 +3231,16 @@ const getLegacyTables = (): SenlyDBSchema => {
 						output: z.date().optional(),
 					},
 					index: true,
+				},
+
+				partialPayments: {
+					type: "string",
+					fieldName: "partial_payments",
+					required: false,
+					validator: {
+						input: z.enum(PARTIAL_PAYMENTS_SETTINGS).nullable().optional(),
+						output: z.enum(PARTIAL_PAYMENTS_SETTINGS).nullable().optional(),
+					},
 				},
 
 				customerName: {

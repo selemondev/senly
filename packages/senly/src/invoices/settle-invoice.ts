@@ -48,6 +48,7 @@ export interface InvoicePaymentApplied {
 	kind: "applied";
 	before: InvoiceResponse;
 	invoice: InvoiceResponse;
+	paymentEvent: EventResponse;
 	event: EventResponse | null;
 	restored: SubscriptionStatusChange | null;
 	excessRefund: { refund: RefundResponse; event: EventResponse } | null;
@@ -77,6 +78,11 @@ const reversibleExcess = (paymentAmount: number, unapplied: number) => {
 			KES_MINOR_UNITS_PER_SHILLING,
 	);
 };
+const invoicePaymentEventKey = (paymentIntentId: string) =>
+	generateEventIdempotencyKey(
+		EventsEnum.INVOICE_PAYMENT_SUCCEEDED,
+		stripPrefix(paymentIntentId),
+	);
 
 export const applySucceededPaymentToInvoice = async (
 	internalAdapter: InternalAdapter,
@@ -89,7 +95,13 @@ export const applySucceededPaymentToInvoice = async (
 		paymentIntent.invoice_id,
 	);
 	if (!before) return null;
-	if (!options.refundUnapplied && before.amount_paid > 0) return null;
+	if (
+		await internalAdapter.findEventByIdempotencyKey(
+			invoicePaymentEventKey(paymentIntent.id),
+		)
+	) {
+		return null;
+	}
 
 	if (
 		before.status === InvoiceStatus.OPEN ||
@@ -109,6 +121,22 @@ export const applySucceededPaymentToInvoice = async (
 		);
 		if (paid) {
 			const { invoice } = paid;
+			const paymentEvent = await internalAdapter.createEvent({
+				type: EventsEnum.INVOICE_PAYMENT_SUCCEEDED,
+				data: {
+					invoice,
+					payment: {
+						payment_intent_id: paymentIntent.id,
+						amount: paymentIntent.amount - paid.unapplied,
+						partial: invoice.status !== InvoiceStatus.PAID,
+					},
+				},
+				object_type: "invoice",
+				object_id: paymentIntent.invoice_id,
+				api_version: options.apiVersion,
+				request_id: options.requestId,
+				idempotency_key: invoicePaymentEventKey(paymentIntent.id),
+			});
 			const event =
 				invoice.status === InvoiceStatus.PAID
 					? await internalAdapter.createEvent({
@@ -138,6 +166,7 @@ export const applySucceededPaymentToInvoice = async (
 				kind: "applied",
 				before,
 				invoice,
+				paymentEvent,
 				event,
 				restored: await restoreSubscriptionAfterPayment(
 					internalAdapter,
@@ -270,6 +299,30 @@ export const runInvoicePaymentEffects = async (
 ) => {
 	if (!outcome) return;
 	if (outcome.kind === "applied") {
+		const paymentEvent = outcome.paymentEvent;
+		await runPostCommitEffects(
+			{ context },
+			{
+				event: paymentEvent,
+				scope: "invoice.payment_succeeded",
+				task: async () => {
+					emitEvent(context, {
+						type: "invoice.payment_succeeded",
+						data: buildEventData({
+							domain: "invoice",
+							action: "payment_succeeded",
+							resource: outcome.invoice,
+							apiEvent: getApiEventMeta(paymentEvent),
+							details: {
+								amount:
+									outcome.invoice.amount_paid - outcome.before.amount_paid,
+								partial: outcome.invoice.status !== InvoiceStatus.PAID,
+							},
+						}),
+					});
+				},
+			},
+		);
 		if (outcome.event) {
 			const paidEvent = outcome.event;
 			await runPostCommitEffects(

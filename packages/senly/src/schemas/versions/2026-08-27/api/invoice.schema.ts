@@ -1,6 +1,7 @@
 import { CollectionMethod, Currency, InvoiceStatus } from "@senly/shared";
 import * as z from "zod";
 
+import { PARTIAL_PAYMENTS_SETTINGS } from "@/core/invoices/partial-payments";
 import { metadataSchema } from "@/core/utils/metadata";
 import { prefixedIdSchema, publicIdSchema } from "@/core/utils/public-id";
 
@@ -25,6 +26,7 @@ const InvoiceStatusSchema = z.enum(
 const CollectionMethodSchema = z.enum(
 	Object.values(CollectionMethod) as [string, ...string[]],
 );
+const PartialPaymentsSchema = z.enum(PARTIAL_PAYMENTS_SETTINGS);
 
 export const invoiceRetrieveRequestSchema = z.object({
 	id: InvoiceIdSchema,
@@ -39,6 +41,7 @@ export const invoiceCreateRequestSchema = z
 		),
 		days_until_due: z.number().int().positive().optional(),
 		description: z.string().optional(),
+		partial_payments: PartialPaymentsSchema.optional(),
 		metadata: MetadataSchema.optional(),
 	})
 	.refine(
@@ -57,6 +60,7 @@ export const invoiceUpdateRequestSchema = z
 		collection_method: CollectionMethodSchema.optional(),
 		days_until_due: z.number().int().positive().optional(),
 		auto_advance: z.boolean().optional(),
+		partial_payments: PartialPaymentsSchema.nullable().optional(),
 		metadata: MetadataSchema.optional(),
 	})
 	.refine((data) => Object.values(data).some((val) => val !== undefined), {
@@ -78,6 +82,7 @@ export const invoiceFinalizeRequestSchema = z.object({
 
 export const invoicePayRequestSchema = z.object({
 	payment_method_id: PaymentMethodIdSchema.optional(),
+	amount: z.number().int().positive().optional(),
 });
 
 export const invoiceListRequestSchema = z
@@ -151,6 +156,8 @@ export const invoiceResponseSchema = z.object({
 	amount_paid: z.number().int(),
 	balance_applied: z.number().int().nonnegative(),
 	amount_due: z.number().int(),
+	amount_remaining: z.number().int(),
+	partial_payments: PartialPaymentsSchema.nullable(),
 	currency: CurrencySchema,
 	customer_name: z.string().nullable(),
 	customer_email: z.email().nullable(),

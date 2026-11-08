@@ -57,6 +57,11 @@ export const invoiceSchema = defineTable(
 		dunningRemindedAttempt: column.integer("dunning_reminded_attempt"),
 		lastFailureCode: column.string("last_failure_code", { length: 100 }),
 		prorationPurpose: column.string("proration_purpose", { length: 20 }),
+		partialPayments: column.enum(
+			"partial_payments",
+			["allowed", "disallowed"] as const,
+			{ enumName: "invoice_partial_payments" },
+		),
 		customerName: column.string("customer_name", { length: 255 }),
 		customerEmail: column.string("customer_email", { length: 255 }),
 		customerPhone: column.string("customer_phone", { length: 20 }),

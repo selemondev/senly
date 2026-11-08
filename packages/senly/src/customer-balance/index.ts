@@ -5,6 +5,7 @@ import {
 	LedgerAccount,
 	LedgerDirection,
 	PaymentIntentStatus,
+	RefundStatus,
 } from "@senly/shared";
 
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
@@ -819,6 +820,7 @@ const applyToLockedInvoice = async (
 		gross: applied,
 		invoiceTotal: total,
 		invoiceTax: Number(invoice.tax),
+		paidBefore: amountPaid,
 	});
 	const recorded = await recordMovement(
 		internalAdapter,
@@ -1119,6 +1121,113 @@ const appliedVatForInvoice = async (
 	return vat.reduce((total, group) => total + Number(group.sum), 0);
 };
 
+const bareAndPrefixed = (table: "payment_intents" | "refunds", ids: string[]) =>
+	ids.flatMap((id) => [stripPrefix(id), addPrefix(table, stripPrefix(id))]);
+
+const sumVat = async (
+	ops: AdapterOperations,
+	sourceType: string,
+	sourceIds: string[],
+	direction: LedgerDirection,
+): Promise<number> => {
+	if (sourceIds.length === 0) return 0;
+	const vat = await ops.sumBy("ledger_entries", "account", "amount", [
+		{ field: "source_type", value: sourceType },
+		{ field: "source_id", value: sourceIds, operator: "in" },
+		{ field: "account", value: LedgerAccount.VAT_PAYABLE },
+		{ field: "direction", value: direction },
+	]);
+	return vat.reduce((total, group) => total + Number(group.sum), 0);
+};
+
+const capturedPaymentsForInvoice = async (
+	ops: AdapterOperations,
+	invoiceId: string,
+): Promise<{ refunded: number; tax: number; paymentIntentIds: string[] }> => {
+	const intents = await ops.findMany("payment_intents", [
+		{ field: "invoice_id", value: invoiceId },
+		{ field: "status", value: PaymentIntentStatus.SUCCEEDED },
+	]);
+	if (intents.length === 0)
+		return { refunded: 0, tax: 0, paymentIntentIds: [] };
+	const refunds = await ops.findMany("refunds", [
+		{
+			field: "payment_intent_id",
+			value: bareAndPrefixed(
+				"payment_intents",
+				intents.map((intent) => intent.id),
+			),
+			operator: "in",
+		},
+	]);
+	if (
+		refunds.some(
+			(refund) =>
+				refund.status === RefundStatus.PENDING ||
+				refund.status === RefundStatus.PROCESSING,
+		)
+	) {
+		throw new ApiError(
+			`Invoice '${addPrefix("invoices", invoiceId)}' has a refund in progress; void it after the refund ends.`,
+			"REFUND_IN_PROGRESS",
+			409,
+		);
+	}
+	const succeeded = refunds.filter(
+		(refund) => refund.status === RefundStatus.SUCCEEDED,
+	);
+	const captured = await sumVat(
+		ops,
+		"payment_intent",
+		bareAndPrefixed(
+			"payment_intents",
+			intents.map((intent) => intent.id),
+		),
+		LedgerDirection.CREDIT,
+	);
+	const refundedTax = await sumVat(
+		ops,
+		"refund",
+		bareAndPrefixed(
+			"refunds",
+			succeeded.map((refund) => refund.id),
+		),
+		LedgerDirection.DEBIT,
+	);
+	return {
+		refunded: succeeded.reduce(
+			(total, refund) => total + Number(refund.amount),
+			0,
+		),
+		tax: captured - refundedTax,
+		paymentIntentIds: intents.map((intent) => stripPrefix(intent.id)),
+	};
+};
+
+export const INVOICE_VOID_PAID_RETURNED_KEY = "invoice_void_paid_returned";
+
+export const voidInvoicePaidReturnedToBalance = async (
+	adapter: DBAdapter,
+	invoiceId: string,
+	paymentIntentId: string,
+): Promise<boolean> => {
+	const returned = await getAdapterOperations(adapter).findOne(
+		"customer_balance_transactions",
+		[
+			{ field: "invoice_id", value: stripPrefix(invoiceId) },
+			{
+				field: "idempotency_key",
+				value: `${INVOICE_VOID_PAID_RETURNED_KEY}:${stripPrefix(invoiceId)}:0`,
+			},
+		],
+	);
+	const counted = returned?.metadata?.payment_intent_ids;
+	return (
+		typeof counted === "string" &&
+		counted.split(",").includes(stripPrefix(paymentIntentId))
+	);
+};
+
 export const returnAppliedBalance = async (
 	internalAdapter: InternalAdapter,
 	adapter: DBAdapter,
@@ -1132,7 +1241,12 @@ export const returnAppliedBalance = async (
 			const found = await ops.findOne("invoices", [
 				{ field: "id", value: input.invoiceId },
 			]);
-			if (!found || Number(found.balance_applied) <= 0) return null;
+			if (
+				!found ||
+				(Number(found.balance_applied) <= 0 && Number(found.amount_paid) <= 0)
+			) {
+				return null;
+			}
 			const { invoice, customer } = await lockInvoiceForBalance(
 				internalAdapter,
 				adapter,
@@ -1145,35 +1259,64 @@ export const returnAppliedBalance = async (
 					409,
 				);
 			}
-			const total = Number(invoice.balance_applied);
-			const totalTax = await appliedVatForInvoice(ops, invoice.id);
-			const chunks = Math.ceil(total / MAX_MOVEMENT);
 			const events: EventResponse[] = [];
 			let balance = Number(customer.balance);
-			let taxSoFar = 0;
-			for (let index = 0; index < chunks; index += 1) {
-				const amount = Math.min(MAX_MOVEMENT, total - index * MAX_MOVEMENT);
-				const tax =
-					index === chunks - 1
-						? totalTax - taxSoFar
-						: Math.round((totalTax * amount) / total);
-				taxSoFar += tax;
-				const recorded = await recordMovement(
-					internalAdapter,
-					adapter,
-					{ ...customer, balance },
-					{
-						type: "INVOICE_VOID_RETURNED",
-						amount,
-						invoiceId: invoice.id,
-						idempotencyKey: `invoice_void_returned:${invoice.id}:${index}`,
-						description: `Returned from void invoice ${invoice.number}`,
-					},
-					(sourceId) => balanceReturnedPosting({ amount, tax, sourceId }),
-					writer,
+			const returnToBalance = async (
+				total: number,
+				totalTax: number,
+				keyPrefix: string,
+				description: string,
+				metadata?: Metadata,
+			) => {
+				const chunks = Math.ceil(total / MAX_MOVEMENT);
+				let taxSoFar = 0;
+				for (let index = 0; index < chunks; index += 1) {
+					const amount = Math.min(MAX_MOVEMENT, total - index * MAX_MOVEMENT);
+					const tax =
+						index === chunks - 1
+							? totalTax - taxSoFar
+							: Math.round((totalTax * amount) / total);
+					taxSoFar += tax;
+					const recorded = await recordMovement(
+						internalAdapter,
+						adapter,
+						{ ...customer, balance },
+						{
+							type: "INVOICE_VOID_RETURNED",
+							amount,
+							invoiceId: invoice.id,
+							idempotencyKey: `${keyPrefix}:${invoice.id}:${index}`,
+							description,
+							metadata,
+						},
+						(sourceId) => balanceReturnedPosting({ amount, tax, sourceId }),
+						writer,
+					);
+					if (recorded.created) balance = recorded.balance;
+					if (recorded.event) events.push(recorded.event);
+				}
+			};
+			const applied = Number(invoice.balance_applied);
+			if (applied > 0) {
+				await returnToBalance(
+					applied,
+					await appliedVatForInvoice(ops, invoice.id),
+					"invoice_void_returned",
+					`Returned from void invoice ${invoice.number}`,
 				);
-				if (recorded.created) balance = recorded.balance;
-				if (recorded.event) events.push(recorded.event);
+			}
+			if (Number(invoice.amount_paid) - applied > 0) {
+				const captured = await capturedPaymentsForInvoice(ops, invoice.id);
+				const paid = Number(invoice.amount_paid) - applied - captured.refunded;
+				if (paid > 0) {
+					await returnToBalance(
+						paid,
+						Math.max(0, Math.min(captured.tax, paid)),
+						INVOICE_VOID_PAID_RETURNED_KEY,
+						`Paid on void invoice ${invoice.number}`,
+						{ payment_intent_ids: captured.paymentIntentIds.join(",") },
+					);
+				}
 			}
 			return { events };
 		},

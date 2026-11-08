@@ -24,6 +24,7 @@ import { uuidv7 } from "uuidv7";
 import {
 	collectionMethodType,
 	currencyType,
+	invoicePartialPayments,
 	invoiceStatus,
 	paymentIntentStatus,
 	providerType,
@@ -89,6 +90,7 @@ export const invoiceSchema: any = pgTable(
 		dunningRemindedAttempt: integer("dunning_reminded_attempt"),
 		lastFailureCode: varchar("last_failure_code", { length: 100 }),
 		prorationPurpose: varchar("proration_purpose", { length: 20 }),
+		partialPayments: invoicePartialPayments("partial_payments"),
 		customerName: varchar("customer_name", { length: 255 }),
 		customerEmail: varchar("customer_email", { length: 255 }),
 		customerPhone: varchar("customer_phone", { length: 20 }),

@@ -413,6 +413,7 @@ export const EMAIL_TEMPLATES = [
 				invoice_id: INVOICE,
 				invoice_number: "INV-000042",
 				amount_due: 1500,
+				amount_paid: 0,
 				payment_link: "https://pay.example.com/i/in_01a13161",
 				due_date: 1792886400,
 				stage: "due",
