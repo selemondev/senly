@@ -5,11 +5,18 @@ import { isUniqueConstraintViolation } from "@/core/idempotency";
 
 export const DEFAULT_INVOICE_NUMBER_PREFIX = "INV-";
 
+export const CREDIT_NOTE_NUMBER_PREFIX = "CN-";
+
 const INVOICE_NUMBER_PREFIX = /^[A-Z0-9][A-Z0-9-]{0,11}$/;
 
 const NUMBER_DIGITS = 6;
 
 export const assertInvoiceNumberPrefix = (prefix: string): void => {
+	if (prefix === CREDIT_NOTE_NUMBER_PREFIX) {
+		throw new SenlyError(
+			`invoices.numberPrefix "${prefix}" is reserved for credit note numbers: choose another prefix, such as "INV-".`,
+		);
+	}
 	if (!INVOICE_NUMBER_PREFIX.test(prefix)) {
 		throw new SenlyError(
 			`invoices.numberPrefix "${prefix}" is invalid: use 1 to 12 uppercase letters, digits or hyphens, starting with a letter or digit, such as "INV-".`,
@@ -38,8 +45,9 @@ type SequenceOperations = Pick<
 export const createInvoiceNumberAllocator = (
 	operations: SequenceOperations,
 	prefix: string = DEFAULT_INVOICE_NUMBER_PREFIX,
+	numbered: "invoices" | "credit_notes" = "invoices",
 ) => {
-	assertInvoiceNumberPrefix(prefix);
+	if (numbered === "invoices") assertInvoiceNumberPrefix(prefix);
 	const where = [{ field: "prefix", value: prefix }];
 
 	const ensureSequence = async (): Promise<void> => {
@@ -71,7 +79,7 @@ export const createInvoiceNumberAllocator = (
 	const allocate = async (): Promise<string> => {
 		for (;;) {
 			const number = formatInvoiceNumber(prefix, await nextValue());
-			const taken = await operations.findOne("invoices", [
+			const taken = await operations.findOne(numbered, [
 				{ field: "number", value: number },
 			]);
 			if (!taken) return number;
