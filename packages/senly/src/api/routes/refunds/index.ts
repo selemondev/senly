@@ -244,8 +244,9 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 						"remaining refundable balance. A refund of a credited paybill " +
 						"receipt's payment intent sets from_balance and debits the " +
 						"customer balance when created; a balance below the amount " +
-						"returns 409 CUSTOMER_BALANCE_INSUFFICIENT. A failed or canceled " +
-						"refund with from_balance returns its amount to the balance. The " +
+						"returns 409 CUSTOMER_BALANCE_INSUFFICIENT. A failed refund with " +
+						"from_balance keeps the debit until it is retried or canceled; a " +
+						"canceled one returns its amount to the balance. The " +
 						"EXTERNAL_REVERSAL reason is reserved for external reversals.",
 					parameters: [idempotencyKeyParameter(true)],
 					responses: {
@@ -618,7 +619,8 @@ export const processRefund = (rateLimiter: RateLimiters) =>
 						"refund to PROCESSING and enqueues the provider reversal. A FAILED " +
 						"refund whose reversal request reached M-PESA is refused with 409 " +
 						"REFUND_REVERSAL_UNCONFIRMED until M-PESA Transaction Status confirms " +
-						"the reversal failed; the refusal queues that status check.",
+						"the reversal failed; the refusal queues that status check. A FAILED " +
+						"refund with from_balance is retried with its balance debit still held.",
 					responses: {
 						"200": {
 							description: "Refund processing started",
@@ -690,13 +692,6 @@ export const processRefund = (rateLimiter: RateLimiters) =>
 			if (!existing) {
 				throw new ApiError(`Refund ${id} not found`, "REFUND_NOT_FOUND", 404);
 			}
-			if (existing.from_balance && existing.status === RefundStatus.FAILED) {
-				throw new ApiError(
-					`Refund ${id} returned its amount to the customer balance when it failed; create a new refund instead`,
-					"REFUND_ALREADY_FAILED",
-					409,
-				);
-			}
 
 			const previousStatus = existing.status;
 			const processingAttempt = nextProcessingAttempt(existing);
@@ -742,7 +737,7 @@ export const processRefund = (rateLimiter: RateLimiters) =>
 						const transitioned =
 							await ctx.context.internalAdapter.updateRefundStatusIfCurrent(
 								id,
-								[RefundStatus.PENDING, RefundStatus.FAILED],
+								[previousStatus as RefundStatus],
 								{
 									status: RefundStatus.PROCESSING,
 									last_error: null,
