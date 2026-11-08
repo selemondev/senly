@@ -1,11 +1,11 @@
 import { Buffer } from "node:buffer";
-import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHmac, timingSafeEqual } from "node:crypto";
 
 import { deriveInstanceKey } from "@/core/security/instance-key";
 
-const SESSION_PREFIX = "cps";
 const SEPARATOR = ".";
-const SESSION_ID_PATTERN = /^cps_[0-9a-f]{32}$/;
+const SESSION_ID_PATTERN =
+	/^cps_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const CUSTOMER_ID_PATTERN = /^cus_[0-9A-Za-z-]{1,64}$/;
 const EXPIRY_PATTERN = /^[0-9]{1,12}$/;
 
@@ -19,9 +19,6 @@ const sign = (payload: string, secret: string): string =>
 	createHmac("sha256", deriveInstanceKey(secret, "customer-portal-token"))
 		.update(`customer-portal:${payload}`)
 		.digest("base64url");
-
-export const generateCustomerPortalSessionId = (): string =>
-	`${SESSION_PREFIX}_${randomBytes(16).toString("hex")}`;
 
 export const signCustomerPortalToken = (
 	claims: CustomerPortalTokenClaims,
