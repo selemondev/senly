@@ -1,13 +1,15 @@
 import { Buffer } from "node:buffer";
 import { createHmac, timingSafeEqual } from "node:crypto";
 
+import { deriveInstanceKey } from "@/core/security/instance-key";
+
 // Stateless and stable per customer so it works as an emailed magic link; rotating the secret is the only way to revoke it.
 
 const SEPARATOR = ".";
 const INFO_PREFIX = "benefit-portal:";
 
 const sign = (customerId: string, secret: string): string =>
-	createHmac("sha256", secret)
+	createHmac("sha256", deriveInstanceKey(secret, "benefit-portal-token"))
 		.update(`${INFO_PREFIX}${customerId}`)
 		.digest("hex");
 
