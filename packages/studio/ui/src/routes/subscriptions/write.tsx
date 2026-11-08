@@ -10,11 +10,18 @@ import {
 } from "@senly/ui/alert-dialog";
 import { Button } from "@senly/ui/button";
 import { Checkbox } from "@senly/ui/checkbox";
+import { Field, FieldControl, FieldError, FieldLabel } from "@senly/ui/field";
+import {
+	InputGroup,
+	InputGroupAddon,
+	InputGroupInput,
+	InputGroupText,
+} from "@senly/ui/input-group";
 import { RadioGroup, RadioGroupItem } from "@senly/ui/radio-group";
 import { toast } from "@senly/ui/toast";
 import { TriangleAlert } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
-import type { ReactElement, ReactNode, RefObject } from "react";
+import type { ChangeEvent, ReactElement, ReactNode, RefObject } from "react";
 
 import type {
 	SubscriptionFull,
@@ -28,8 +35,10 @@ import {
 	useKeepSubscription,
 	usePauseSubscription,
 	useResumeSubscription,
+	useSetSubscriptionBillingThreshold,
 } from "../../lib/queries";
 import { useDomainClient } from "../customers/client";
+import { majorText, toMinorUnits } from "../prices/price-form";
 
 type DialogProps = {
 	subscription: SubscriptionFull;
@@ -514,6 +523,91 @@ export const SubscriptionResumeDialog = ({
 			>
 				Add the rest of this period to the next invoice
 			</Check>
+		</ActionDialog>
+	);
+};
+
+export const SubscriptionThresholdDialog = ({
+	subscription,
+	landing,
+	open,
+	onOpenChange,
+}: DialogProps): ReactElement => {
+	const client = useDomainClient();
+	const save = useSetSubscriptionBillingThreshold(client, subscription.id);
+	const { moved, landed, failed } = useLanding(open, onOpenChange);
+	const amountId = useId();
+	const current = subscription.billingThresholdAmountGte;
+	const [amount, setAmount] = useState("");
+	const [error, setError] = useState<string | null>(null);
+
+	useEffect(() => {
+		if (!open) return;
+		setAmount(current === null ? "" : majorText(current));
+		setError(null);
+	}, [open, current]);
+
+	const submit = (): void => {
+		const text = amount.trim();
+		const amountGte = text === "" ? null : toMinorUnits(text);
+		if (amountGte === 0 || (text !== "" && amountGte === null)) {
+			setError("Enter an amount above 0, such as 1,000.00.");
+			return;
+		}
+		setError(null);
+		save.mutate(
+			{ amountGte },
+			{
+				onSuccess: () => {
+					toast.success({
+						title:
+							amountGte === null
+								? "Billing threshold removed"
+								: "Billing threshold saved",
+						description: subscription.id,
+					});
+					landed();
+				},
+				onError: failed,
+			},
+		);
+	};
+
+	return (
+		<ActionDialog
+			landing={landing}
+			moved={moved}
+			open={open}
+			onOpenChange={onOpenChange}
+			title="Billing threshold"
+			description="Unbilled metered usage at this amount gets its own invoice before the period ends. An empty amount removes the threshold."
+			confirm="Save threshold"
+			destructive={false}
+			mutation={save}
+			onConfirm={submit}
+		>
+			<Field name="amountGte" invalid={error !== null}>
+				<FieldLabel htmlFor={amountId}>Amount</FieldLabel>
+				<InputGroup>
+					<FieldControl
+						render={<InputGroupInput />}
+						id={amountId}
+						inputMode="decimal"
+						value={amount}
+						placeholder="1,000.00"
+						disabled={save.isPending}
+						autoComplete="off"
+						spellCheck={false}
+						onChange={(event: ChangeEvent<HTMLInputElement>) =>
+							setAmount(event.target.value)
+						}
+					/>
+					<InputGroupAddon>
+						<InputGroupText>KES</InputGroupText>
+					</InputGroupAddon>
+				</InputGroup>
+				<FieldError match={error !== null}>{error}</FieldError>
+			</Field>
 		</ActionDialog>
 	);
 };

@@ -203,6 +203,7 @@ import type {
 	SubscriptionDetail,
 	SubscriptionList,
 	SubscriptionListQueryInput,
+	SubscriptionBillingThresholdInput,
 	SubscriptionCancelChangeInput,
 	SubscriptionPauseInput,
 	SubscriptionResumeInput,
@@ -523,6 +524,11 @@ export type DomainClient = {
 	): Promise<SubscriptionCancelResult>;
 	keepSubscription(
 		id: string,
+		signal?: AbortSignal,
+	): Promise<SubscriptionSummary>;
+	setSubscriptionBillingThreshold(
+		id: string,
+		input: SubscriptionBillingThresholdInput,
 		signal?: AbortSignal,
 	): Promise<SubscriptionSummary>;
 	pauseSubscription(
@@ -1228,6 +1234,13 @@ export const createDomainClient = (
 					method: "POST",
 					body: {},
 				},
+			),
+		setSubscriptionBillingThreshold: (id, input, signal) =>
+			request(
+				`${subscriptionPath(id)}/billing-threshold`,
+				subscriptionSummarySchema,
+				signal,
+				{ method: "POST", body: input },
 			),
 		pauseSubscription: (id, input, signal) =>
 			request(

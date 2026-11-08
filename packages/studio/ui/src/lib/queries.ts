@@ -118,6 +118,7 @@ import type {
 	SubscriptionDetail,
 	SubscriptionList,
 	SubscriptionListQueryInput,
+	SubscriptionBillingThresholdInput,
 	SubscriptionCancelChangeInput,
 	SubscriptionPauseInput,
 	SubscriptionResumeInput,
@@ -1563,6 +1564,22 @@ export const useKeepSubscription = (
 		client,
 		"toast",
 		() => client.keepSubscription(id),
+		isStaleSubscriptionWrite,
+	);
+
+export const useSetSubscriptionBillingThreshold = (
+	client: DomainClient,
+	id: string,
+): UseMutationResult<
+	SubscriptionSummary,
+	Error,
+	SubscriptionBillingThresholdInput
+> =>
+	useDomainWrite(
+		client,
+		"toast",
+		(input: SubscriptionBillingThresholdInput) =>
+			client.setSubscriptionBillingThreshold(id, input),
 		isStaleSubscriptionWrite,
 	);
 

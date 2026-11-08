@@ -40,6 +40,7 @@ import {
 	subscriptionIdSchema,
 	subscriptionPauseInputSchema,
 	subscriptionResumeInputSchema,
+	subscriptionBillingThresholdInputSchema,
 	usageEventCreateInputSchema,
 	TIERS_REFUSED_ARCHIVED,
 	testClockAdvanceInputSchema,
@@ -2185,6 +2186,29 @@ export const resumeSubscription = async (
 			body: parsed.data.billRestOfPeriod
 				? { proration_behavior: "CREATE_PRORATIONS" }
 				: {},
+		}),
+	);
+	return summaryAfterWrite(summaryOf, subscriptionId, answer);
+};
+
+export const setSubscriptionBillingThreshold = async (
+	api: DomainWriteCallables,
+	subscriptionId: string,
+	input: unknown,
+	summaryOf: SubscriptionSummaryOf,
+): Promise<SubscriptionSummary> => {
+	requireSubscriptionId(subscriptionId);
+	const parsed = subscriptionBillingThresholdInputSchema.safeParse(input);
+	if (!parsed.success) throw invalidInput(parsed.error);
+	const { amountGte } = parsed.data;
+
+	const answer = await subscriptionCall(() =>
+		api.subscriptions.update({
+			params: { id: subscriptionId },
+			body: {
+				billing_thresholds:
+					amountGte === null ? null : { amount_gte: amountGte },
+			},
 		}),
 	);
 	return summaryAfterWrite(summaryOf, subscriptionId, answer);
