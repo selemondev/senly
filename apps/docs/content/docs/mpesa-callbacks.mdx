@@ -19,9 +19,9 @@ Each row holds the full life of one callback, from the request that arrived to t
 | `headers`                  | `content-type`, `content-length` and `user-agent` only.                                                                           |
 | `token_present`            | Whether the request carried a callback token.                                                                                     |
 | `body`                     | The redacted request body.                                                                                                        |
-| `body_bytes`               | The size of the raw body in bytes.                                                                                                |
-| `body_sha256`              | The SHA-256 of the raw body.                                                                                                      |
-| `body_truncated`           | `true` when the body was above 64 KiB and was not stored.                                                                         |
+| `body_bytes`               | The size of the request body as JSON, in bytes.                                                                                   |
+| `body_sha256`              | The SHA-256 of the redacted body as JSON.                                                                                         |
+| `body_truncated`           | `true` when the redacted body was above 64 KiB and was not stored.                                                                |
 | `http_status`              | The HTTP status answered to Daraja.                                                                                               |
 | `response_body`            | The response sent back to Daraja.                                                                                                 |
 | `outcome`                  | Where the callback ended; see [Outcomes](#outcomes).                                                                              |
@@ -42,7 +42,7 @@ Each row holds the full life of one callback, from the request that arrived to t
 
 Stored bodies keep the fields that identify a transaction and lose the fields that identify a person:
 
-- Phone numbers are masked to the last three digits.
+- Phone numbers are masked to the last three digits, as `****001`.
 - Payer and party names are replaced with `[redacted]`.
 - The callback token is never stored; `token_present` records whether the request carried one.
 - A body above 64 KiB is not stored; the row keeps the body's size in `body_bytes` and sets `body_truncated` to `true`.
@@ -54,25 +54,29 @@ Stored bodies keep the fields that identify a transaction and lose the fields th
 | ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `received`  | Stored, with the decision pending, such as an STK callback waiting on the STK Query check.                                                                                                            |
 | `processed` | Applied: the STK payment settled after the query agreed, a C2B confirmation settled, a Transaction Status or Reversal result was applied, a C2B validation was accepted, or a Pull row was recovered. |
-| `duplicate` | A repeat of a provider event already handled, such as the same `TransID` twice.                                                                                                                       |
+| `duplicate` | A repeat of a provider event already handled, such as the same `TransID` twice, or a repeat delivery whose job was already queued.                                                                    |
 | `unmatched` | Nothing matched: an unknown `CheckoutRequestID`, an `OriginatorConversationID` the server never issued, or a Pull row with no invoice.                                                                |
 | `refused`   | Rejected; `outcome_code` names the reason.                                                                                                                                                            |
-| `dropped`   | The worker gave up; `outcome_code` is `verification_exhausted`.                                                                                                                                       |
+| `dropped`   | The callback was not acted on; `outcome_code` is `verification_exhausted` or `queue_unavailable`.                                                                                                     |
 | `failed`    | An unexpected error; `outcome_code` names the error code, or `internal_error` when none applies.                                                                                                      |
 
 Common `outcome_code` values:
 
-| `outcome_code`                        | Outcome   | Reason                                                     |
-| ------------------------------------- | --------- | ---------------------------------------------------------- |
-| `DARAJA_CALLBACK_SOURCE_IP_MISSING`   | `refused` | No client IP reached the route.                            |
-| `DARAJA_CALLBACK_SOURCE_IP_FORBIDDEN` | `refused` | The source IP is outside the Safaricom list.               |
-| `DARAJA_CALLBACK_TOKEN_INVALID`       | `refused` | The callback token did not match.                          |
-| `amount_mismatch`                     | `refused` | The amount in the body differs from the payment intent.    |
-| `short_code_mismatch`                 | `refused` | The shortcode in the body differs from the configured one. |
-| `provider_disagrees`                  | `refused` | STK Query returned a different result than the callback.   |
-| `C2B00011` to `C2B00016`              | `refused` | A rejected C2B validation carries its C2B reject code.     |
-| `verification_exhausted`              | `dropped` | Provider verification ran out of attempts.                 |
-| `internal_error`                      | `failed`  | No more specific error code applied.                       |
+| `outcome_code`                        | Outcome                  | Reason                                                                        |
+| ------------------------------------- | ------------------------ | ----------------------------------------------------------------------------- |
+| `DARAJA_CALLBACK_SOURCE_IP_MISSING`   | `refused`                | No client IP reached the route.                                               |
+| `DARAJA_CALLBACK_SOURCE_IP_FORBIDDEN` | `refused`                | The source IP is outside the Safaricom list.                                  |
+| `DARAJA_CALLBACK_TOKEN_INVALID`       | `refused`                | The callback token did not match.                                             |
+| `amount_mismatch`                     | `refused`                | The amount in the body differs from the payment intent.                       |
+| `short_code_mismatch`                 | `refused`                | The shortcode in the body differs from the configured one.                    |
+| `provider_disagrees`                  | `refused`                | STK Query returned a different result than the callback.                      |
+| `conflicting_confirmations`           | `refused` or `unmatched` | Confirmations for one `TransID` name different accounts, amounts or payers.   |
+| `reversal_claimed_by_another_refund`  | `refused`                | Another refund on the same payment already claims the reversal.               |
+| `C2B00011` to `C2B00016`              | `refused`                | A rejected C2B validation carries its C2B reject code.                        |
+| `verification_exhausted`              | `dropped`                | Provider verification ran out of attempts.                                    |
+| `queue_unavailable`                   | `dropped`                | No job queue was configured to take the callback.                             |
+| `verification_failed`                 | `failed`                 | A C2B Pull or Transaction Status check job ran out of attempts with an error. |
+| `internal_error`                      | `failed`                 | No more specific error code applied.                                          |
 
 ## Refused and rate-limited requests
 
@@ -111,7 +115,7 @@ With the handler mounted at `/api/billing`:
 curl "http://localhost:3000/api/billing/provider_callbacks?kind=stk&outcome=processed&limit=20"
 ```
 
-The list response is `{ "object": "list", "data": […], "has_more": true }`. Each item in `data` is a provider callback:
+The list response is `{ "object": "list", "data": […], "has_more": true, "url": "/api/billing/provider_callbacks" }`. Each item in `data` is a provider callback:
 
 ```json title="Response"
 {
@@ -138,7 +142,7 @@ The list response is `{ "object": "list", "data": […], "has_more": true }`. Ea
 					"Item": [
 						{ "Name": "Amount", "Value": 25 },
 						{ "Name": "MpesaReceiptNumber", "Value": "NLJ7RT61SV" },
-						{ "Name": "PhoneNumber", "Value": "2547*****001" }
+						{ "Name": "PhoneNumber", "Value": "****001" }
 					]
 				}
 			}
