@@ -129,6 +129,7 @@ import {
 } from "./routes/license-keys";
 import { streamLogs } from "./routes/logs";
 import {
+	cancelMeterEvent,
 	createMeter,
 	createMeterEvent,
 	getMeterUsage,
@@ -600,6 +601,7 @@ export const createEndpointTree = (rateLimiters: RateLimiters) => {
 			create: createMeterEvent(rateLimiters),
 			retrieve: retrieveMeterEvent(rateLimiters),
 			list: listMeterEvents(rateLimiters),
+			cancel: cancelMeterEvent(rateLimiters),
 		},
 		testClocks: {
 			create: createTestClock(rateLimiters),
