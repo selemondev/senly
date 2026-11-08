@@ -15,12 +15,12 @@ Every branch below is pushed to `origin`. Rebase each onto `dev` before merging;
 Items 1–7 of the earlier list are fixed and merged: meter credit held window, metering docs and expiry sweep cursor (#448–#452), refund cancel and reversal rechecks (#453–#461), paybill conflict evidence (#445–#447). Owner rule from 2026-11-08: any finding that can change an amount, lose or duplicate a payment, event or usage unit, or leave ledger, invoice or balance state inconsistent is at least Important and is fixed before merge.
 
 1. **Paybill forgery residual (accepted):** without C2B validation, a forged confirmation that arrives first still chooses the invoice when the genuine one never comes. Merchants with validation are covered by the TransID binding.
-2. **Standards audits (done 2026-11-08):** API and data, security and M-PESA, and billing features against Stripe, Lago and Paddle found 2 Critical (trial-end invoices bill usage twice, fixed in #475–#486) and about 45 Important findings. The rest are being fixed on `fix/security-audit-findings`, `fix/collection-and-job-recovery`, `fix/invoice-and-subscription-guards`, `fix/refund-and-test-clock-guards` and `fix/api-conformance`, each reviewed before merge. A refund whose reversal reached M-PESA can be canceled or retried only after Transaction Status confirms the failure; whether M-PESA ever reports such a failure is unverified (owner note).
-3. **Owner rulings from the audits (2026-11-08, Stripe behaviour):** subscriptions keep renewing while PAST_DUE or UNPAID; the first SEND_INVOICE invoice and ALWAYS_INVOICE proration invoices finalize at once; sequential invoice numbers per instance assigned at finalize (on `feat/stripe-invoicing-rules`); a usage finalization grace window (default 1 h, max 72 h), meter event cancel within 24 h before invoicing and the first-tier flat fee billed at zero usage (on `feat/usage-grace-and-event-cancel`); Idempotency-Key reuse with a different body returns 422 and database or Redis outages return 503 `DATABASE_UNAVAILABLE` with `Retry-After` (on `fix/api-conformance`); `provider_metadata` keeps an allowlist only.
+2. **Standards audits (done 2026-11-08):** API and data, security and M-PESA, and billing features against established billing practice found 2 Critical (trial-end invoices bill usage twice, fixed in #475–#486) and about 45 Important findings. The rest are being fixed on `fix/security-audit-findings`, `fix/collection-and-job-recovery`, `fix/invoice-and-subscription-guards`, `fix/refund-and-test-clock-guards` and `fix/api-conformance`, each reviewed before merge. A refund whose reversal reached M-PESA can be canceled or retried only after Transaction Status confirms the failure; whether M-PESA ever reports such a failure is unverified (owner note).
+3. **Owner rulings from the audits (2026-11-08):** subscriptions keep renewing while PAST_DUE or UNPAID; the first SEND_INVOICE invoice and ALWAYS_INVOICE proration invoices finalize at once; sequential invoice numbers per instance assigned at finalize (on `feat/invoicing-rules`); a usage finalization grace window (default 1 h, max 72 h), meter event cancel within 24 h before invoicing and the first-tier flat fee billed at zero usage (on `feat/usage-grace-and-event-cancel`); Idempotency-Key reuse with a different body returns 422 and database or Redis outages return 503 `DATABASE_UNAVAILABLE` with `Retry-After` (on `fix/api-conformance`); `provider_metadata` keeps an allowlist only.
 4. **Time zones, column default (owner note):** `subscriptions.billing_time_zone` keeps `default 'UTC'` on the column, because the generator refuses a NOT NULL column without one and the default is what fills existing rows. An insert that leaves out the zone bills on UTC instead of failing. The design said no runtime default applies.
 5. **Time zones, test clock shortcuts:** Studio "+1 month" (`test-clocks/advance.ts` `plusMonthUtc`) and the CLI `clock advance --to 1m` still add months in UTC. From 31 Jan 00:30 EAT they land on 1 Mar 00:30 EAT, not 28 Feb. They still pass the renewal, so billing is unaffected.
 6. **Webhooks, receiver text in `error` (owner question):** `webhook_deliveries.error` keeps up to 512 characters of the receiver's response body until the row is deleted at 90 days. The design redacts only `payload` and `response_body`, at 30 days.
-7. **Owner ruling, duplicate prices:** a subscription may not hold two live items on one price (409 `SUBSCRIPTION_ITEM_DUPLICATE_PRICE`), as in Stripe and Paddle. Subscriptions that already hold two live items on one price keep billing the latest reading across both; this matters only for a database created before #409.
+7. **Owner ruling, duplicate prices:** a subscription may not hold two live items on one price (409 `SUBSCRIPTION_ITEM_DUPLICATE_PRICE`). Subscriptions that already hold two live items on one price keep billing the latest reading across both; this matters only for a database created before #409.
 8. **Existing databases after meter-usage-once:** `migrate` stops until the `usage_records.price_id` SQL in `cli.mdx` "Usage record prices" runs. Usage lines written before `invoice_line_items.meter_id` existed are marked by the SQL in "Usage line meters"; until then their events can bill a second time on another subscription.
 9. **Paybill conflict, evidence and log text:** if the second confirmation's route fails after writing the Redis conflict key but before its database write, and Safaricom never resends, the stored marker keeps `confirmations: []`. Separately, the route picks its log message from the receipt it read before locking, so after a racing settlement it logs "unmatched receipt" for a receipt that paid an invoice. The row data is correct in both cases.
 10. **MySQL:** the webhook, dunning, callback log and meter-usage schema changes are built from the registry and not run against MySQL.
@@ -131,7 +131,7 @@ Features 1 and 2 share one customer-balance model, described first. Feature 3 is
 | B               | Append-only rows only; the balance is `SUM(amount)` at read time.                                                                 | Every finalization reads O(n) rows. A safe read needs a lock anyway (`docs/standards/data.md:45,49`). | No denormalized column to drift, but slower, and the lock is still needed.                                      |
 | C               | Lots: each credit is a lot with a `remaining`, consumed FIFO.                                                                     | O(lots) per application.                                                                              | Supports expiry and VAT-by-source. It repeats the meter-credit replay cost that #250 already lists as a defect. |
 
-**Recommend A.** It is the Stripe model ("customer balance"), the smallest change that never loses money, and the only one with O(1) application. Approach C is worth its cost only if the owner wants balance expiry (Q0.2).
+**Recommend A.** It is the common customer-balance model, the smallest change that never loses money, and the only one with O(1) application. Approach C is worth its cost only if the owner wants balance expiry (Q0.2).
 
 ###### Recommended design
 
@@ -223,10 +223,10 @@ Reconciliation changes:
 ###### Owner questions (model)
 
 - **Q0.1** Should the balance pay invoices automatically at finalization, or only when the merchant applies it?
-  - Default: automatically at finalization (the Stripe model). The merchant can still call `apply_balance` for OPEN invoices.
+  - Default: automatically at finalization. The merchant can still call `apply_balance` for OPEN invoices.
 - **Q0.2** Does a balance ever expire?
   - Default: no. Saying yes switches to approach C, about 6 more agent-hours.
-- **Q0.3** Should a merchant grant (feature 3) pay invoice VAT like money (Stripe), or reduce taxable value like a credit note?
+- **Q0.3** Should a merchant grant (feature 3) pay invoice VAT like money, or reduce taxable value like a credit note?
   - Default: like money. The ledger rule is then the same for every balance source, and invoice VAT never changes after finalization.
 - **Q0.4** What happens when a customer with a balance above 0 is deleted?
   - Default: refuse with 409 `CUSTOMER_HAS_BALANCE` until the balance is refunded or debited.
@@ -272,7 +272,7 @@ Every other lane in this group depends on B1.
 |                 | What                                                                                                                                                                                                                         | Cost                                                                                                       | Trade-off                                                                                                                                                          |
 | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | A (recommended) | Keep the per-subscription accumulator and the approved proration lines. At subscription end, move only what is left into the balance (`PRORATION_CREDIT`), then apply it to that subscription's OPEN invoices, oldest first. | O(1) extra rows per cancel. About 4 changed call sites.                                                    | Two homes for credit (accumulator while the subscription lives, balance after it ends). The approved renewal behaviour and its VAT lines stay exactly as they are. |
-| B               | Stripe-style: every downgrade credit goes into the balance at once, and the accumulator is removed.                                                                                                                          | Rewrites proration, renewals and VAT lines, plus a data migration of live accumulators and about 30 tests. | One home for credit. It changes approved behaviour wholesale and moves VAT from line-level to post-tax.                                                            |
+| B               | Every downgrade credit goes into the balance at once, and the accumulator is removed.                                                                                                                                        | Rewrites proration, renewals and VAT lines, plus a data migration of live accumulators and about 30 tests. | One home for credit. It changes approved behaviour wholesale and moves VAT from line-level to post-tax.                                                            |
 | C               | Turn leftover credit into an automatic M-PESA refund at cancel (Lago `:refund`).                                                                                                                                             | Needs a source payment; a reversal per cancel.                                                             | The customer gets cash back. It fails when the period was never paid (SUB-16) or when the credit exceeds one payment.                                              |
 
 **Recommend A.** It is the smallest change that ends both the stranding and the refusal, and it keeps approved work. Applying the credit first to the same subscription's OPEN invoices also settles SUB-16's open case: credit granted for a period that was never paid now pays down the period's own invoice instead of becoming cash-like credit.
@@ -607,7 +607,7 @@ Rules:
 
 1. **Default zone when nothing is set:** `Africa/Nairobi` or `UTC`? _Proposed: `Africa/Nairobi`._
 2. **Existing subscriptions:** backfill `'UTC'` (schedules stay exactly as today), or `'Africa/Nairobi'` (fixes them; one renewal can move by a day)? _Proposed: `'UTC'`._
-3. **Renewal hour:** keep the exact sign-up time of day (Stripe; a sign-up at 23:50 renews at 23:50, so the M-PESA prompt arrives at night), or snap anchors to a fixed local hour? _Proposed: keep the exact time. Quiet hours for prompts belong to the dunning/smart-retry design, which can read this zone._
+3. **Renewal hour:** keep the exact sign-up time of day (a sign-up at 23:50 renews at 23:50, so the M-PESA prompt arrives at night), or snap anchors to a fixed local hour? _Proposed: keep the exact time. Quiet hours for prompts belong to the dunning/smart-retry design, which can read this zone._
 
 ###### 6. Size and files
 
@@ -639,7 +639,7 @@ A merchant app or Studio sets an IANA `time_zone` on a customer. Every subscript
 - Metered usage is summed over the subscription period (IA:3555-3560, 3616-3645). Once A lands, this window is zone-correct with no metering code change. The same holds for the `TIMESTAMP_IN_INVOICED_PERIOD` guard.
 - `GET /meters/:id/usage` takes explicit `period_start` / `period_end` and stays as is.
 - The Studio meter chart buckets events by **UTC** day (`ui/src/routes/meters/usage-series.ts` `dayOf`, plus `timeZone: "UTC"` in `usage-panel.tsx:44,50` and `usage-chart.tsx:19,26`).
-- Lago bills in the customer's zone (audit: `organization_billing_service.rb:98-112`). Stripe anchors in UTC.
+- Billing in the customer's zone is an established practice; anchoring in UTC is the other common choice.
 
 ###### 3. Approaches
 
@@ -826,7 +826,7 @@ A credits benefit can say its units expire a set number of days after they are g
   - `getMeterUsage` (IA:10353) returns `available_credits` from `balances.available` and `billable_usage = measured − available`.
   - Customer state `CREDITS` entries return `units` and `available` (`benefits/customer-state.ts:222-233`, `customer-state.schema.ts:48-53`).
   - Studio shows them in `ui/src/routes/customers/current-benefits.tsx` and the meter usage panel.
-- **Reference.** Stripe credit grants carry `expires_at`. A grant applies to an invoice only when the invoice `period_end` is before `expires_at`. Grants are spent in this order: priority, then earliest expiry, then created date. A void that reinstates units after expiry expires them immediately (https://docs.stripe.com/billing/subscriptions/usage-based/billing-credits).
+- **Reference.** Common practice: a credit grant carries `expires_at` and applies to an invoice only when the invoice `period_end` is before `expires_at`. Grants are spent in this order: priority, then earliest expiry, then created date. A void that reinstates units after expiry expires them immediately.
 
 ###### 3. Approaches
 
@@ -864,7 +864,7 @@ A credits benefit can say its units expire a set number of days after they are g
 **Rules:**
 
 - **Spending order:** earliest `expires_at` first, then credits with no expiry, then `balance_sequence`, then id.
-- **Eligibility:** a credit offsets an invoice only when `expires_at` is null or `meterPeriod.end < expires_at` (the Stripe rule).
+- **Eligibility:** a credit offsets an invoice only when `expires_at` is null or `meterPeriod.end < expires_at`.
 - **Expire:** under the balance lock, `take = remaining` when `expires_at ≤ now()`. It writes `remaining = 0`, `available -= take` and a `credit_expired` adjustment with key `meter-credit-expire:<credit>:<balance sequence>`. A rerun finds `remaining = 0` and writes nothing.
 - **Revoke after expiry** takes 0. **Restore and void after expiry** add the units back, then expire them in the same transaction.
 
@@ -889,7 +889,7 @@ A credits benefit can say its units expire a set number of days after they are g
 1. **Should subscription credits be granted again every billing period?** This is METER-12. It is not in #250, and the lane-M report found no promise of it in the docs. Without it, expiring subscription credits never come back.
    - _Default:_ not in this feature. `expires_days` is for one-time packs and promotional grants, and the docs say so.
 2. **Should a credit that expires during a period still cover that period's usage?** Example: units that expire on the 20th, on a period that ends on the 30th.
-   - _Default:_ no, following the Stripe rule (the period must end before the expiry). The alternative is to split usage by event time, which METER aggregations such as MAX cannot do.
+   - _Default:_ no; the period must end before the expiry. The alternative is to split usage by event time, which METER aggregations such as MAX cannot do.
 3. **Should expiry send its own webhook event, `meter_credit.expired`, with credit, units and grant?**
    - _Default:_ no. Use `customer.state_changed` only. A merchant app re-reads customer state.
 
@@ -1052,7 +1052,7 @@ Each webhook endpoint gets its own `whsec_` signing secret. Secrets rotate with 
 **Recommended: S2 + D2.**
 
 - S2 meets the spec's "random secret, unique per endpoint" rule. It allows importing a secret, and it reuses `secret-box.ts`, so no new dependency is needed.
-- D2 matches Svix and Stripe ("failing for days") and does not fire on short bursts.
+- D2 matches the common "failing for days" rule and does not fire on short bursts.
 
 ###### 4. Recommended design
 
@@ -1155,7 +1155,7 @@ Each webhook endpoint gets its own `whsec_` signing secret. Secrets rotate with 
 1. **Legacy endpoints.** Should they keep the instance secret until someone rotates them? Default: **yes**. Studio flags them and `doctor` warns. The alternative is a forced rotation with a 7-day overlap at upgrade, which breaks receivers that do not update.
 2. **Disable rule.** Proposed default: **failing for 120 hours (5 days) and at least 10 failed attempts**. The alternative is 72 hours, which equals the retry horizon.
 3. **Notification.** Default: **`webhook_endpoint.disabled` event + error log + Studio badge, no email**. Senly has no merchant email address. The alternative is a `webhooks.alertEmail` option sent through the email adapter.
-4. **Revealing secrets.** Default: **allow `GET …/secret` and Studio Reveal**, since route auth is the app's job. The alternative is Stripe-style display at create and rotate time only.
+4. **Revealing secrets.** Default: **allow `GET …/secret` and Studio Reveal**, since route auth is the app's job. The alternative is to display the secret only at create and rotate time.
 
 ###### 6. Size and files
 
