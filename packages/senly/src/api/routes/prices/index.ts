@@ -368,6 +368,7 @@ export const createPrice = (rateLimiter: RateLimiters) =>
 											"INVALID_JSON",
 											"PRODUCT_NOT_ACTIVE",
 											"USAGE_AGGREGATION_NEEDS_METER",
+											"BILLING_THRESHOLDS_NOT_SUPPORTED",
 										],
 										{ includeParam: true },
 									),
@@ -410,6 +411,7 @@ export const createPrice = (rateLimiter: RateLimiters) =>
 				usage_aggregation,
 				active,
 				transform_quantity,
+				billing_thresholds,
 				metadata,
 			} = ctx.body;
 
@@ -451,6 +453,7 @@ export const createPrice = (rateLimiter: RateLimiters) =>
 								usage_aggregation,
 								active,
 								transform_quantity,
+								billing_thresholds,
 								metadata,
 							}),
 						event: (price) => ({

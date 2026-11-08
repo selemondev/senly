@@ -227,6 +227,7 @@ export type SdkSubscription = {
 	billing_time_zone: string;
 	billing_cycle_anchor: number | null;
 	days_until_due: number | null;
+	billing_thresholds?: { amount_gte: number } | null;
 	created_at: number;
 };
 
@@ -535,6 +536,7 @@ export type SdkInvoice = {
 	paid_at: number | null;
 	voided_at: number | null;
 	marked_uncollectible_at: number | null;
+	billing_reason?: string | null;
 	created_at: number;
 	external_references?: Record<
 		string,
@@ -1618,6 +1620,7 @@ export const toInvoiceFull = (
 			url: reference.url,
 			updatedAt: isoFromUnix(reference.updated_at),
 		})),
+	billingReason: invoice.billing_reason === "THRESHOLD" ? "THRESHOLD" : null,
 });
 
 export const toInvoiceLine = (line: SdkInvoiceLine): InvoiceLine => ({
@@ -5207,6 +5210,8 @@ const toSubscriptionFull = (
 	billingTimeZone: subscription.billing_time_zone,
 	billingCycleAnchor: isoOrNull(subscription.billing_cycle_anchor),
 	daysUntilDue: subscription.days_until_due,
+	billingThresholdAmountGte:
+		subscription.billing_thresholds?.amount_gte ?? null,
 });
 
 const readPastDue = async (

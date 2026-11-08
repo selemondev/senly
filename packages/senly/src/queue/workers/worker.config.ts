@@ -142,6 +142,7 @@ import {
 	enqueueDueSubscriptionReminders,
 	handleSubscriptionReminder,
 } from "./subscription-reminders";
+import { handleSubscriptionThresholdCheck } from "./threshold-check";
 import {
 	isWebhookDeliveryFailureLogged,
 	logWebhookDeliveryFailure,
@@ -764,6 +765,15 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 						);
 					case "reminder":
 						return handleSubscriptionReminder(
+							deps.context,
+							job,
+							internalAdapter,
+							queues,
+							adapter,
+							apiVersion,
+						);
+					case "threshold_check":
+						return handleSubscriptionThresholdCheck(
 							deps.context,
 							job,
 							internalAdapter,

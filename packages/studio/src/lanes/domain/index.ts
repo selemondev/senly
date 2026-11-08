@@ -238,6 +238,7 @@ import {
 	deleteTestClock,
 	listTestClocks,
 	keepSubscription,
+	setSubscriptionBillingThreshold,
 	finalizeInvoice,
 	deleteCustomer,
 	deleteProduct,
@@ -445,6 +446,10 @@ export type DomainLane = {
 	): Promise<SubscriptionCancelResult>;
 	keepSubscription(subscriptionId: string): Promise<SubscriptionSummary>;
 	cancelSubscriptionChange(
+		subscriptionId: string,
+		input: unknown,
+	): Promise<SubscriptionSummary>;
+	setSubscriptionBillingThreshold(
 		subscriptionId: string,
 		input: unknown,
 	): Promise<SubscriptionSummary>;
@@ -954,6 +959,13 @@ export const createDomainLane = (input: {
 				payload,
 				subscriptionSummaryOf,
 				pendingScheduleOf,
+			),
+		setSubscriptionBillingThreshold: async (subscriptionId, payload) =>
+			setSubscriptionBillingThreshold(
+				callables(),
+				subscriptionId,
+				payload,
+				subscriptionSummaryOf,
 			),
 		pauseSubscription: async (subscriptionId, payload) =>
 			pauseSubscription(
@@ -2103,6 +2115,19 @@ export const domainRoutes = (lane: DomainLane): DomainRoute[] => [
 				"subscription",
 				(id) => lane.keepSubscription(id),
 				"keep",
+			),
+	},
+	{
+		method: "POST",
+		op: "subscriptions.billing_threshold",
+		path: `${SUBSCRIPTION_DETAIL_PATH}/billing-threshold`,
+		handle: (url, body) =>
+			byId(
+				SUBSCRIPTIONS_PATH,
+				url,
+				"subscription",
+				(id) => lane.setSubscriptionBillingThreshold(id, body),
+				"billing-threshold",
 			),
 	},
 	{
