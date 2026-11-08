@@ -546,7 +546,9 @@ const settleReversedPayment = async (
 							? "payment_not_succeeded"
 							: existing
 								? alreadyRecorded
-									? null
+									? refundable > 0
+										? "recorded_partially"
+										: null
 									: "provider_reference_in_use"
 								: inFlight > 0
 									? "refund_in_flight"
@@ -615,6 +617,7 @@ const settleReversedPayment = async (
 					return {
 						recorded,
 						skipReason,
+						unrecorded: skipReason === "recorded_partially" ? refundable : 0,
 						events: [
 							...(recorded?.events ?? []),
 							...(reversedEvent ? [reversedEvent] : []),
@@ -631,6 +634,9 @@ const settleReversedPayment = async (
 			{
 				code: "DARAJA_REVERSAL_NOT_RECORDED",
 				reason: settled.skipReason,
+				...(settled.unrecorded > 0
+					? { unrecordedAmount: settled.unrecorded }
+					: {}),
 				transactionId: transaction.id,
 				paymentIntentId,
 			},

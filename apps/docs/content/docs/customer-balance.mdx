@@ -282,7 +282,9 @@ curl -X POST http://localhost:3000/api/billing/payment_intents/pi_01923f3a-7c2e-
 A transaction status check that reports a completed payment as reversed marks the transaction `REVERSED` and sends `transaction.reversed`.
 
 - With no refund `PENDING` or `PROCESSING` on the payment, it records an external reversal of the remaining refundable amount, with the payment's receipt number as `provider_reference`.
-- With a refund in flight, nothing remains refundable, or a payment intent that has not succeeded, it records no reversal; `POST /payment_intents/:id/external_reversals` records the rest.
+- With a refund in flight, nothing remains refundable, a payment intent that has not succeeded, or a receipt number that another payment's refund already holds as `provider_reference`, it records no reversal.
+- When an external reversal under the payment's receipt number already covers part of the payment, it records nothing more and logs `DARAJA_REVERSAL_NOT_RECORDED` with reason `recorded_partially` and the unrecorded amount.
+- In each of these cases `POST /payment_intents/:id/external_reversals` records the rest, with a `provider_reference` no other refund holds.
 
 ## Balance events
 
