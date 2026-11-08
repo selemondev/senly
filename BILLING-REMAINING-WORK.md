@@ -2,6 +2,30 @@
 
 `dev` includes every code change through PR #720. The billing defect series is merged as PRs #190–#324. On 2026-11-08 the R000001 refund fix (#325–#331), the metering feature (#332–#343), the paybill conflict fixes (#344–#351), the time zones feature (#354–#370), the Studio demo boot fix (#372), the webhook endpoint health feature (#373–#391), the meter-usage-once fix (#394–#411), the dunning cadence and M-PESA callback log feature (#413–#443), the section 2 review fixes (#445–#461), the global row lock order (#463–#473), the trial-end and usage window fixes (#475–#486), the security audit fixes (through #508), the invoice and subscription guards (through #529), the collection and job recovery fixes (through #553), the refund and test clock guards (through #576), the usage grace and meter event cancel rules (through #586), the invoicing rules (through #596), the API conformance fixes (#600–#697), the customer balance feature (#699, built from design A.balance) and the ported industry-gaps features (#702–#720, section 6) were reviewed and merged. This file lists every open item, in the order to take them.
 
+## Status (2026-11-08)
+
+Every fix and feature in this file is built, reviewed and merged into `dev`, and every branch is pushed. None of it has been run yet.
+
+**Not done yet:**
+
+1. **Test pass:** no tests were written or run, per the owner ruling. Section 3 names the existing tests these changes made wrong. This is the biggest open item, because no feature has been run against a database yet.
+2. **MySQL:** none of the new tables or columns have been run on MySQL.
+3. **Live checks:** no Studio page was opened in a browser and no route was called against a running app.
+4. **Upgrade steps for existing databases:**
+   - Meters: existing meters need a rollup rebuild.
+   - Schedules: existing schedules need the backfill SQL in `cli.mdx`.
+
+**Left out by owner decision:**
+
+- Tax: no tax plugin is built. Only the hook exists.
+- Decimal usage values: not built.
+
+**Small known issues, recorded but not fixed (none moves money):**
+
+- Checkout: if a promo code is applied at the exact moment of payment, the session can show a different code than the one the subscription carries. The charge is still correct.
+- Metering: meters created in Studio bill from raw events until someone runs a rollup rebuild.
+- Owner notes: section 2 keeps items for the owner to decide on, such as the rare case where a late M-PESA payment can't be told apart from a paybill payment already credited to the balance, and webhook error-text retention.
+
 ## 1. Branches not merged yet
 
 No billing branch is waiting to merge. The old industry-gaps branches (section 6) are ported feature by feature, never merged.
