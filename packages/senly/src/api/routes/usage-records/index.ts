@@ -508,7 +508,17 @@ export const createUsageRecord = (rateLimiter: RateLimiters) =>
 									});
 								},
 							},
-						);
+						).catch(async (error: unknown) => {
+							if (
+								error instanceof ApiError &&
+								error.errorCode === "USAGE_LIMIT_REACHED"
+							) {
+								await fireUsageAlerts(ctx, {
+									subscription_item_id: subscriptionItem.id,
+								});
+							}
+							throw error;
+						});
 
 						await runPostCommitEffects(ctx, {
 							event,

@@ -141,14 +141,28 @@ const recordMeterEvent = async (
 				{ param: "timestamp" },
 			);
 		}
-		return internalAdapter.createUsageEvent(
-			{ ...body, timestamp },
-			{
-				onUsageAlertsMeasured: (evaluations) => {
-					measured = evaluations;
+		try {
+			return await internalAdapter.createUsageEvent(
+				{ ...body, timestamp },
+				{
+					onUsageAlertsMeasured: (evaluations) => {
+						measured = evaluations;
+					},
 				},
-			},
-		);
+			);
+		} catch (error) {
+			if (
+				customer &&
+				error instanceof ApiError &&
+				error.errorCode === "USAGE_LIMIT_REACHED"
+			) {
+				await fireUsageAlerts(ctx, {
+					customer_id: customer.id,
+					event_name: body.event_name,
+				});
+			}
+			throw error;
+		}
 	});
 	const customerId = event.customer_id;
 	if (measured && customerId) {
