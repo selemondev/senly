@@ -66,7 +66,7 @@ export const nodeBuiltinStubs = (): Plugin => ({
 					(key) => key !== "default" && /^[A-Za-z_$][\w$]*$/.test(key),
 				)
 			: [];
-		return `const unavailable = (key) => function () { throw new Error("node:" + ${name} + " " + String(key) + " is unavailable in the browser demo"); };
+		return `const unavailable = (key) => function () { if (new.target) return; throw new Error("node:" + ${name} + " " + String(key) + " is unavailable in the browser demo"); };
 const stub = new Proxy({}, { get: (target, key) => key === "__esModule" ? undefined : (target[key] ??= unavailable(key)) });
 export default stub;
 ${exportNames.map((key) => `export const ${key} = stub.${key};`).join("\n")}`;
