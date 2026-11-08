@@ -116,7 +116,7 @@ export const invoiceResponseSchema = z.object({
 	payment_method_id: PaymentMethodIdSchema.nullable(),
 	payment_intent_id: PaymentIntentIdSchema.nullable(),
 	status: InvoiceStatusSchema,
-	number: z.string(),
+	number: z.string().nullable(),
 	subtotal: z.number().int(),
 	tax: z.number().int(),
 	discount: z.number().int(),

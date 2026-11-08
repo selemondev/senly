@@ -394,7 +394,7 @@ export const EMAIL_TEMPLATES = [
 			customer_id: CUSTOMER,
 			data: {
 				invoice_id: INVOICE,
-				invoice_number: "INV-0042",
+				invoice_number: "INV-000042",
 				amount_due: 1500,
 				payment_link: "https://pay.example.com/i/in_01a13161",
 				due_date: 1792886400,
@@ -411,7 +411,7 @@ export const EMAIL_TEMPLATES = [
 			customer_id: CUSTOMER,
 			data: {
 				invoice_id: INVOICE,
-				invoice_number: "INV-0042",
+				invoice_number: "INV-000042",
 				amount_due: 1500,
 				payment_link: "https://pay.example.com/i/in_01a13161",
 				due_date: 1792886400,
@@ -429,7 +429,7 @@ export const EMAIL_TEMPLATES = [
 			customer_id: CUSTOMER,
 			data: {
 				invoice_id: INVOICE,
-				invoice_number: "INV-0042",
+				invoice_number: "INV-000042",
 				amount_paid: 1500,
 			},
 		},
@@ -445,7 +445,7 @@ export const EMAIL_TEMPLATES = [
 			data: {
 				subscription_id: SUBSCRIPTION,
 				invoice_id: INVOICE,
-				invoice_number: "INV-0042",
+				invoice_number: "INV-000042",
 				amount_due: 1500,
 				payment_link: "https://pay.example.com/i/in_01a13161",
 				attempt: 1,
@@ -468,7 +468,7 @@ export const EMAIL_TEMPLATES = [
 			customer_id: CUSTOMER,
 			data: {
 				invoice_id: INVOICE,
-				invoice_number: "INV-0042",
+				invoice_number: "INV-000042",
 				amount_due: 1500,
 				payment_link: "https://pay.example.com/i/in_01a13161",
 				attempt: 2,
@@ -491,7 +491,7 @@ export const EMAIL_TEMPLATES = [
 			data: {
 				subscription_id: SUBSCRIPTION,
 				invoice_id: INVOICE,
-				invoice_number: "INV-0042",
+				invoice_number: "INV-000042",
 				amount_due: 1500,
 				payment_link: "https://pay.example.com/i/in_01a13161",
 				max_attempts: 4,

@@ -513,7 +513,7 @@ create unique index "usage_events_customer_idempotency_key_idx" on "usage_events
 
 create table "invoices" (
   "id" uuid not null primary key,
-  "number" varchar(20) collate pg_catalog.ucs_basic not null,
+  "number" varchar(20) collate pg_catalog.ucs_basic,
   "payment_intent_id" uuid,
   "customer_id" uuid not null,
   "subscription_id" uuid,
@@ -556,6 +556,7 @@ create table "invoices" (
   constraint "invoices_total_non_negative_check" check ("total" >= 0),
   constraint "invoices_amount_due_non_negative_check" check ("amount_due" >= 0),
   constraint "invoices_amount_paid_check" check (("amount_paid" >= 0) AND ("amount_paid" <= "total")),
+  constraint "invoices_number_check" check ((("finalized_at" is not null) != true) OR (("number" is not null))),
   constraint "invoices_period_range_check" check (("period_start" is null) OR ("period_end" is null) OR ("period_start" < "period_end")),
   constraint "senly_domain_4cdfb83b" check ("period_start" is null or (isfinite("period_start") and "period_start" >= '1000-01-01 00:00:00.000000+00' and "period_start" <= '9999-12-31 23:59:59.499999+00')),
   constraint "senly_domain_67e7d2ba" check ("period_end" is null or (isfinite("period_end") and "period_end" >= '1000-01-01 00:00:00.000000+00' and "period_end" <= '9999-12-31 23:59:59.499999+00')),
@@ -584,7 +585,7 @@ create index "invoices_next_attempt_idx" on "invoices" ("next_payment_attempt", 
 
 create index "invoices_test_clock_idx" on "invoices" ("test_clock_id");
 
-create unique index "invoices_number_idx" on "invoices" ("number");
+create unique index "invoices_number_idx" on "invoices" ("number") where "number" is not null;
 
 create unique index "invoices_payment_token_idx" on "invoices" ("payment_token") where "payment_token" is not null;
 
@@ -1579,6 +1580,15 @@ create index "provider_callbacks_outcome_idx" on "provider_callbacks" ("outcome"
 create index "provider_callbacks_provider_reference_idx" on "provider_callbacks" ("provider_reference");
 
 create index "provider_callbacks_payment_intent_idx" on "provider_callbacks" ("payment_intent_id");
+
+create table "invoice_number_sequences" (
+  "id" uuid not null primary key,
+  "prefix" varchar(20) collate pg_catalog.ucs_basic not null,
+  "last_value" integer not null default 0,
+  constraint "invoice_number_sequences_last_value_check" check ("last_value" >= 0)
+);
+
+create unique index "invoice_number_sequences_prefix_idx" on "invoice_number_sequences" ("prefix");
 
 alter table "customers" add constraint "customers_test_clock_id_test_clocks_id_fk_0" foreign key ("test_clock_id") references "test_clocks" ("id") on delete restrict;
 

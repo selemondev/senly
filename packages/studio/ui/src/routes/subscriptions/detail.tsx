@@ -54,7 +54,12 @@ import { useDomainClient } from "../customers/client";
 import "../domain.css";
 import { initialEventsSearch } from "../events/search";
 import { InvoiceStatusBadge, ZonedTime } from "../invoices/detail";
-import { attemptOf, dueOrPaid, nextAttempt } from "../invoices/format";
+import {
+	attemptOf,
+	dueOrPaid,
+	invoiceNumberLabel,
+	nextAttempt,
+} from "../invoices/format";
 import { COLLECTION_METHOD_LABELS } from "../invoices/write-form";
 import { cancelsAtPeriodEnd, subscriptionActionsFor } from "./actions";
 import type { SubscriptionAction } from "./actions";
@@ -258,7 +263,7 @@ const INVOICE_COLUMNS: ReadonlyArray<DomainColumn<InvoiceSummary>> = [
 				title={invoice.id}
 			>
 				<span className="domain-row-link__id" translate="no">
-					{invoice.number}
+					{invoiceNumberLabel(invoice)}
 				</span>
 			</Link>
 		),

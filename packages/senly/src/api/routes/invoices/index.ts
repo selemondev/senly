@@ -201,7 +201,7 @@ const invoiceExample = {
 	payment_method_id: "pm_01923f3a-7c2e-7000-8000-000000000010",
 	payment_intent_id: null,
 	status: "DRAFT",
-	number: "INV-4A7C2E91",
+	number: null,
 	subtotal: 250000,
 	tax: 0,
 	discount: 0,
@@ -994,6 +994,7 @@ export const finalizeInvoice = (rateLimiter: RateLimiters) =>
 									example: {
 										...invoiceExample,
 										status: "OPEN",
+										number: "INV-000123",
 										finalized_at: 1756293600,
 										updated_at: 1756293600,
 									},
@@ -1300,6 +1301,7 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 									example: {
 										...invoiceExample,
 										status: "PAID",
+										number: "INV-000123",
 										payment_intent_id:
 											"pi_01923f3a-7c2e-7000-8000-000000000050",
 										amount_paid: 250000,
@@ -1930,6 +1932,7 @@ export const voidInvoice = (rateLimiter: RateLimiters) =>
 									example: {
 										...invoiceExample,
 										status: "VOID",
+										number: "INV-000123",
 										finalized_at: 1756290000,
 										voided_at: 1756293600,
 										updated_at: 1756293600,
@@ -2159,6 +2162,7 @@ export const markUncollectible = (rateLimiter: RateLimiters) =>
 									example: {
 										...invoiceExample,
 										status: "UNCOLLECTIBLE",
+										number: "INV-000123",
 										finalized_at: 1756290000,
 										marked_uncollectible_at: 1756293600,
 										updated_at: 1756293600,

@@ -94,6 +94,13 @@ export type SenlyOptions = {
 		  }
 		| undefined;
 
+	invoices?:
+		| {
+				/** Prefix of the sequential number an invoice gets at finalize, such as `INV-000001`; 1 to 12 uppercase letters, digits or hyphens. @default "INV-" */
+				numberPrefix?: string;
+		  }
+		| undefined;
+
 	/** Enables test clocks and the M-PESA simulator; not allowed when NODE_ENV is production. */
 	testClocks?: boolean | undefined;
 
