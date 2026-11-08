@@ -97,11 +97,20 @@ export const validateUsageEventCreate = (
 	const errors: UsageEventFormErrors = {};
 	if (values.customerId === null) errors.customer = CUSTOMER_REQUIRED;
 	if (values.eventName === null) errors.eventName = EVENT_NAME_REQUIRED;
-	const counted = new Set(
-		meters.flatMap((meter) =>
-			meter.eventName === values.eventName && meter.aggregationProperty !== null
-				? [meter.aggregationProperty]
-				: [],
+	const metersOnEvent = meters.flatMap((meter) =>
+		meter.eventName === values.eventName && meter.aggregationProperty !== null
+			? [
+					{
+						aggregation: meter.aggregation,
+						property: meter.aggregationProperty,
+					},
+				]
+			: [],
+	);
+	const counted = new Set(metersOnEvent.map((meter) => meter.property));
+	const numeric = new Set(
+		metersOnEvent.flatMap((meter) =>
+			meter.aggregation === "UNIQUE_COUNT" ? [] : [meter.property],
 		),
 	);
 	const keys = new Set<string>();
@@ -117,7 +126,7 @@ export const validateUsageEventCreate = (
 		else if (keys.has(key)) {
 			rowErrors[row.id] =
 				`The key "${key}" is already set above. Rename it, or remove this row.`;
-		} else if (counted.has(key) && !WHOLE.test(text)) {
+		} else if (numeric.has(key) && !WHOLE.test(text)) {
 			valueErrors[row.id] = WHOLE_NUMBER;
 		} else entries.set(key, propertyValue(text));
 		if (key !== "") keys.add(key);
