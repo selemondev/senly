@@ -16,8 +16,11 @@ import type { BetterCallOpenAPISchema } from "@/core/api/utils/openapi";
 import {
 	errorSchema,
 	internalErrorResponse,
+	originForbiddenResponse,
 	rateLimitResponse,
 	serviceUnavailableResponse,
+	transactionalInternalErrorResponse,
+	unsupportedMediaTypeResponse,
 } from "@/core/api/utils/openapi-responses";
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { getDurationMs } from "@/core/api/utils/request-timing";
@@ -314,6 +317,7 @@ export const listPaymentReceipts = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
+						"403": originForbiddenResponse,
 						"429": rateLimitResponse,
 						"500": internalErrorResponse,
 						"503": serviceUnavailableResponse,
@@ -398,6 +402,7 @@ export const retrievePaymentReceipt = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
+						"403": originForbiddenResponse,
 						"404": {
 							description: "Payment receipt not found",
 							headers: { ...commonHeaders },
@@ -531,6 +536,7 @@ export const creditPaymentReceipt = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
+						"403": originForbiddenResponse,
 						"404": {
 							description: "Payment receipt, customer or invoice not found",
 							headers: { ...commonHeaders },
@@ -585,8 +591,9 @@ export const creditPaymentReceipt = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
+						"415": unsupportedMediaTypeResponse,
 						"429": rateLimitResponse,
-						"500": internalErrorResponse,
+						"500": transactionalInternalErrorResponse,
 						"503": serviceUnavailableResponse,
 					},
 				}),

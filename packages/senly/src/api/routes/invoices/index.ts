@@ -2296,6 +2296,7 @@ export const applyInvoiceBalance = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
+						"403": originForbiddenResponse,
 						"404": {
 							description: "Invoice not found",
 							headers: { ...commonHeaders },
@@ -2333,7 +2334,7 @@ export const applyInvoiceBalance = (rateLimiter: RateLimiters) =>
 							},
 						},
 						"429": rateLimitResponse,
-						"500": internalErrorResponse,
+						"500": transactionalInternalErrorResponse,
 						"503": serviceUnavailableResponse,
 					},
 				}),
