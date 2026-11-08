@@ -183,6 +183,7 @@ export const init = async <Options extends SenlyOptions>(
 		getBaseURL: () => ctx.baseURL,
 		getTunnelURL: () => ctx.tunnelURL,
 		tracing,
+		stk: options.daraja,
 	});
 	paymentRegistry.register(createDarajaProvider(darajaClient));
 	const deliverSimulated = deliverToSenly(runtimeCtx);
