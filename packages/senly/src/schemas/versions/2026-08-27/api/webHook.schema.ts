@@ -7,6 +7,7 @@ import * as z from "zod";
 
 import { metadataSchema } from "@/core/utils/metadata";
 import { publicIdSchema } from "@/core/utils/public-id";
+import { queryBooleanSchema } from "@/core/utils/query-boolean";
 
 const EventTypeSchema = z.string().min(1);
 const MetadataSchema = metadataSchema;
@@ -54,7 +55,7 @@ export const webhookEndpointDeleteRequestSchema =
 
 export const webhookEndpointListRequestSchema = z
 	.object({
-		is_active: z.boolean().optional(),
+		is_active: queryBooleanSchema.optional(),
 		limit: z.coerce.number().int().positive().max(100).default(10),
 		starting_after: WebhookEndpointIdSchema.optional(),
 		ending_before: WebhookEndpointIdSchema.optional(),

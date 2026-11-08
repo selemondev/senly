@@ -10,6 +10,7 @@ import * as z from "zod";
 
 import { metadataSchema } from "@/core/utils/metadata";
 import { publicIdSchema } from "@/core/utils/public-id";
+import { queryBooleanSchema } from "@/core/utils/query-boolean";
 
 const MetadataSchema = metadataSchema;
 const CurrencySchema = z.enum(Currency);
@@ -168,7 +169,7 @@ export const agentAuthorizationPolicyResponseSchema = z.object({
 export const agentAuthorizationPolicyListRequestSchema = z
 	.object({
 		agent_identity_id: AgentIdentityIdSchema.optional(),
-		active: z.boolean().optional(),
+		active: queryBooleanSchema.optional(),
 		limit: z.coerce.number().int().positive().max(100).default(10),
 		starting_after: AgentAuthorizationPolicyIdSchema.optional(),
 		ending_before: AgentAuthorizationPolicyIdSchema.optional(),
