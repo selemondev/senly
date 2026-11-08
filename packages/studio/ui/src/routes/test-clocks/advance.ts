@@ -82,7 +82,8 @@ type DueEventType =
 	| "checkout_expiry"
 	| "payment_status_check"
 	| "meter_credit_expiry"
-	| "refund_recheck";
+	| "refund_recheck"
+	| "refund_status_check";
 
 const DUE_EVENTS: Record<
 	DueEventType,
@@ -151,6 +152,11 @@ const DUE_EVENTS: Record<
 	},
 	refund_recheck: {
 		label: "Refund reversal recheck",
+		record: "Refund",
+		objectType: "refund",
+	},
+	refund_status_check: {
+		label: "Refund status check",
 		record: "Refund",
 		objectType: "refund",
 	},

@@ -65,7 +65,9 @@ import {
 } from "@/core/payments/money-scale";
 import {
 	conflictingRefundId,
+	isRefundStatusCheckDue,
 	isReversalRecheckDue,
+	REFUND_STATUS_STALE_AFTER_MS,
 } from "@/core/payments/refund-reversal-claim";
 import type {
 	AgentAuthorizationPolicyResponse,
@@ -2224,6 +2226,7 @@ const TEST_CLOCK_EVENT_ORDER: readonly TestClockDueEvent["type"][] = [
 	"checkout_expiry",
 	"payment_status_check",
 	"refund_recheck",
+	"refund_status_check",
 ];
 
 const earliestDue = <T>(
@@ -14692,13 +14695,36 @@ export const createInternalAdapter = (
 				}
 			}
 
-			const flaggedRefunds = (
+			const processingRefunds = (
 				await findMany("refunds", [
 					onClock,
 					{ field: "status", value: RefundStatus.PROCESSING },
 				])
-			).flatMap((row) => {
-				const refund = refundResponse(row);
+			).map(refundResponse);
+			const refundCheck = earliestDue(
+				processingRefunds.flatMap((refund) => {
+					const pushedAt =
+						isRefundStatusCheckDue(refund) && refund.provider_reference
+							? simulated[refund.provider_reference]?.pushed_at
+							: undefined;
+					if (pushedAt === undefined) return [];
+					const id = stripPrefix(refund.id);
+					const at = new Date(pushedAt * 1000 + REFUND_STATUS_STALE_AFTER_MS);
+					return isSkipped("refund_status_check", id, at)
+						? []
+						: [{ row: refund, id, at }];
+				}),
+				notAfter,
+			);
+			if (refundCheck) {
+				candidates.push({
+					type: "refund_status_check",
+					at: refundCheck.at,
+					refund_id: refundCheck.row.id,
+				});
+			}
+
+			const flaggedRefunds = processingRefunds.flatMap((refund) => {
 				const claimantId = conflictingRefundId(refund);
 				return claimantId ? [{ refund, claimantId }] : [];
 			});
