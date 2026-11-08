@@ -21,6 +21,10 @@ const BREAKER_REFUSED_CODES: ReadonlySet<string> = new Set([
 
 const SERVER_ERROR_CODE = /^5\d\d(?:\.|$)/;
 
+const RETRY_LATER_STATUS_CODES: ReadonlySet<number> = new Set([401, 409, 429]);
+
+const INVALID_ACCESS_TOKEN_CODE = "invalid_access_token";
+
 const unsentFailures = new WeakSet<object>();
 
 export const markRequestNotSent = (cause: unknown): void => {
@@ -64,6 +68,15 @@ export const classifyProviderInitiationFailure = (
 		? { kind: "ambiguous_transport_failure" }
 		: { kind: "definitive_rejection" };
 };
+
+export const isFinalProviderRefusal = (cause: unknown): cause is ApiError =>
+	cause instanceof ApiError &&
+	!failedBeforeSend(cause) &&
+	cause.errorCode !== DARAJA_INVALID_RESPONSE_CODE &&
+	cause.errorCode !== INVALID_ACCESS_TOKEN_CODE &&
+	cause.statusCode >= 400 &&
+	cause.statusCode < 500 &&
+	!RETRY_LATER_STATUS_CODES.has(cause.statusCode);
 
 export const outcomeUnknownResolution = {
 	action: "reconcile",
