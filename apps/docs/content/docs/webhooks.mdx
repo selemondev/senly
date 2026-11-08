@@ -93,6 +93,63 @@ curl -X POST http://localhost:3000/api/billing/webhook-endpoints/we_01923f3a-7c2
   -d '{ "expires_in_hours": 24 }'
 ```
 
+## Delivery verification
+
+Every delivery is a `POST` with a JSON event body and the three [Standard Webhooks](https://www.standardwebhooks.com/) headers.
+
+| Header              | Value                                                                                                                                                                                                       |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `webhook-id`        | The delivery id, prefixed `whd_`. One delivery keeps its id through every attempt and replay.                                                                                                               |
+| `webhook-timestamp` | Unix seconds at which the attempt was signed.                                                                                                                                                               |
+| `webhook-signature` | `v1,` plus the base64 HMAC-SHA256 of `<webhook-id>.<webhook-timestamp>.<body>`, keyed with the base64-decoded part of the secret after `whsec_`. Two signatures, space-separated, during a rotation window. |
+
+Each delivery also carries `senly-event-type`, `senly-version`, `senly-trigger`, `senly-attempt` (`1` to `9`) and `senly-endpoint-id`.
+
+`webhooks.verifyWebhookFromRequest` from `@senly/core` checks the three headers and the body against one secret:
+
+<include meta='twoslash title="src/webhooks.ts"'>
+	../../snippets/verify-webhook.ts
+</include>
+
+- `secret` is the endpoint's own secret, or `SENLY_WEBHOOK_SECRET` for an endpoint with `shared_secret: true`.
+- A `webhook-timestamp` more than 300 seconds before or after the receiver's clock fails the check. The `tolerance` option sets another limit, in seconds.
+- A passed check returns `ok: true` with the parsed `event`, the raw `body`, and the `id`, `timestamp` and `signature` header values.
+- A failed check returns `ok: false` with a `WebhookVerificationError` whose `code` is `MISSING_HEADERS`, `INVALID_TIMESTAMP`, `TIMESTAMP_TOO_OLD`, `TIMESTAMP_TOO_NEW` or `SIGNATURE_MISMATCH`.
+- `webhooks.verify(body, headers, secret, tolerance?)` runs the same check on a raw body string and a header object, and throws the same error.
+
+## Duplicates and ordering
+
+A receiver can get one event more than once, and events in a different order than they happened.
+
+- A retry after a lost response, a replay, and a second endpoint at the same receiver each send an event again.
+- The body's `id`, prefixed `evt_`, is the same in every delivery of one event. A receiver stores each processed `id` and answers a repeat with `2xx` without processing it again.
+- `webhook-id` is the same in every attempt and replay of one delivery to one endpoint.
+- A retry of an earlier event can arrive after a later event.
+- The body's `created_at`, in Unix seconds, orders events. Events created in the same second share a value.
+- `GET` on the body's `object_type` and `object_id` returns the object's current state.
+
+## Retry schedule
+
+A `2xx` response within 10 seconds completes a delivery. Any other response, a timeout or a connection error schedules the next attempt, up to 9 attempts over about 72 hours:
+
+| Attempt | Sent after the previous attempt |
+| ------- | ------------------------------- |
+| 1       | At once                         |
+| 2       | 5 minutes                       |
+| 3       | 30 minutes                      |
+| 4       | 2 hours                         |
+| 5       | 5 hours                         |
+| 6       | 10 hours                        |
+| 7       | 18 hours                        |
+| 8       | 18 hours                        |
+| 9       | 18 hours                        |
+
+- Each wait varies by up to 25% either way around its listed length; the listed waits add up to 71 hours 35 minutes.
+- A `Retry-After` header on a `429` or `5xx` response lengthens the wait to its value, at most 24 hours.
+- A `3xx` response counts as a failed attempt; redirects are not followed.
+- A `410` response fails the delivery at once and disables the endpoint.
+- The ninth failed attempt leaves the delivery `FAILED`. `POST /webhook-deliveries/:id/replay` sends it again, starting at attempt 1.
+
 ## Disabled endpoints
 
 A disabled endpoint receives no deliveries. The endpoint response carries `disabled_reason`, `disabled_at` and `failing_since`.
