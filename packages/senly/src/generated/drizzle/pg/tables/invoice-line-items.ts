@@ -8,7 +8,6 @@ import {
 	check,
 	foreignKey,
 	index,
-	integer,
 	jsonb,
 	pgTable,
 	text,
@@ -32,7 +31,7 @@ export const invoiceLineItemSchema: any = pgTable(
 		discountId: uuid("discount_id"),
 		description: text("description").notNull(),
 		quantity: bigint("quantity", { mode: "number" }).notNull(),
-		unitAmount: integer("unit_amount").notNull(),
+		unitAmount: bigint("unit_amount", { mode: "number" }).notNull(),
 		amount: bigint("amount", { mode: "number" }).notNull(),
 		discountAmount: bigint("discount_amount", { mode: "number" })
 			.notNull()

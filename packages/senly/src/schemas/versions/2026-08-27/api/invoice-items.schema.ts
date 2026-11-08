@@ -14,7 +14,6 @@ const CurrencySchema = z.enum(Currency);
 const IntegerSchema = z.number().int();
 const PositiveIntegerSchema = IntegerSchema.min(1);
 const NonNegativeIntegerSchema = IntegerSchema.min(0);
-const UnitAmountSchema = NonNegativeIntegerSchema.max(2_147_483_647);
 const InvoiceLineItemIdRequestSchema = z.object({
 	id: InvoiceLineItemIdSchema,
 });
@@ -28,6 +27,17 @@ const hasValidInvoicePeriod = ({
 	!invoice_period_start ||
 	!invoice_period_end ||
 	invoice_period_start < invoice_period_end;
+export const LINE_AMOUNT_LIMIT_MESSAGE = `quantity multiplied by unit_amount must be at most ${Number.MAX_SAFE_INTEGER}`;
+const hasSafeLineAmount = ({
+	quantity,
+	unit_amount,
+}: {
+	quantity?: number;
+	unit_amount?: number;
+}) =>
+	quantity === undefined ||
+	unit_amount === undefined ||
+	Number.isSafeInteger(quantity * unit_amount);
 
 export const invoiceItemSchema = z.object({
 	invoice_id: InvoiceIdSchema,
@@ -54,7 +64,7 @@ export const invoiceItemCreateSchema = z
 		invoice_id: InvoiceIdSchema,
 		description: z.string().min(1),
 		quantity: PositiveIntegerSchema.default(1),
-		unit_amount: UnitAmountSchema,
+		unit_amount: NonNegativeIntegerSchema,
 		price_id: PriceIdSchema.optional(),
 		currency: CurrencySchema.default(Currency.KES),
 		invoice_period_start: z.coerce.date().optional(),
@@ -63,14 +73,15 @@ export const invoiceItemCreateSchema = z
 	})
 	.refine(hasValidInvoicePeriod, {
 		message: "invoice_period_start must be before invoice_period_end",
-	});
+	})
+	.refine(hasSafeLineAmount, { message: LINE_AMOUNT_LIMIT_MESSAGE });
 
 export const invoiceItemUpdateSchema = z
 	.object({
 		price_id: PriceIdSchema.nullable().optional(),
 		description: z.string().min(1).optional(),
 		quantity: PositiveIntegerSchema.optional(),
-		unit_amount: UnitAmountSchema.optional(),
+		unit_amount: NonNegativeIntegerSchema.optional(),
 		currency: CurrencySchema.optional(),
 		invoice_period_start: z.coerce.date().nullable().optional(),
 		invoice_period_end: z.coerce.date().nullable().optional(),
@@ -81,7 +92,8 @@ export const invoiceItemUpdateSchema = z
 	})
 	.refine(hasValidInvoicePeriod, {
 		message: "invoice_period_start must be before invoice_period_end",
-	});
+	})
+	.refine(hasSafeLineAmount, { message: LINE_AMOUNT_LIMIT_MESSAGE });
 
 export const invoiceItemRetrieveSchema = InvoiceLineItemIdRequestSchema;
 
