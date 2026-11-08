@@ -21,6 +21,10 @@ const PURPOSES = {
 		salt: INSTANCE_KEY_SALT,
 		info: "senly:stk-prompt-limit",
 	},
+	"tunnel-events": {
+		salt: INSTANCE_KEY_SALT,
+		info: "senly:tunnel-events",
+	},
 } as const satisfies Record<string, { salt: string; info: string }>;
 
 type InstanceKeyPurpose = keyof typeof PURPOSES;
@@ -45,3 +49,8 @@ export const deriveInstanceKey = (
 		),
 	);
 };
+
+export const tunnelEventsToken = (instanceSecret: string): string =>
+	Buffer.from(deriveInstanceKey(instanceSecret, "tunnel-events")).toString(
+		"base64url",
+	);
