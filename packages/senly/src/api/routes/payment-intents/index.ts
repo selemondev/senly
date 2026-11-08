@@ -1385,7 +1385,7 @@ export const listPaymentIntents = (rateLimiter: RateLimiters) =>
 								"application/json": {
 									schema: errorSchema("invalid_request_error", [
 										"INVALID_FIELD_TYPE",
-										"MUTUALLY_EXCLUSIVE_PARAMS",
+										"VALIDATION_ERROR",
 									]),
 								},
 							},

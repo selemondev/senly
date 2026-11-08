@@ -1498,7 +1498,7 @@ export const listCustomers = (rateLimiter: RateLimiters) =>
 								"application/json": {
 									schema: errorSchema("invalid_request_error", [
 										"INVALID_CURSOR",
-										"MUTUALLY_EXCLUSIVE_PARAMS",
+										"VALIDATION_ERROR",
 									]),
 								},
 							},

@@ -1405,7 +1405,7 @@ export const listPaymentMethods = (rateLimiter: RateLimiters) =>
 							content: {
 								"application/json": {
 									schema: errorSchema("invalid_request_error", [
-										"MUTUALLY_EXCLUSIVE_PARAMS",
+										"VALIDATION_ERROR",
 									]),
 								},
 							},
