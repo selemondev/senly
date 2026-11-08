@@ -57,7 +57,8 @@ export const transitionCheckoutSession = (
 		throw new ApiError(
 			`Cannot '${event.type}' a checkout session in '${currentStatus}' status`,
 			"INVALID_STATUS_TRANSITION",
-			400,
+			409,
+			{ status: currentStatus },
 		);
 	}
 

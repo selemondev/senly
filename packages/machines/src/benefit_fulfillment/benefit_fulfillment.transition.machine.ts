@@ -73,7 +73,8 @@ export const transitionBenefitFulfillment = (
 		throw new ApiError(
 			`Cannot '${event.type}' a benefit fulfillment in '${currentStatus}' status`,
 			"INVALID_STATUS_TRANSITION",
-			400,
+			409,
+			{ status: currentStatus },
 		);
 	}
 
