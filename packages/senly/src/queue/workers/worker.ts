@@ -159,6 +159,7 @@ import type {
 	STKPushResponse,
 	STKQueryResponse,
 } from "@/core/providers/daraja/types";
+import { normalizePhoneNumber } from "@/core/providers/daraja/utils";
 import {
 	hashProviderPayload,
 	serializeProviderPayload,
@@ -972,6 +973,29 @@ export const handlePaymentCallbackDurable = async (
 	);
 };
 
+const comparablePhone = (phoneNumber: string | null | undefined) => {
+	if (!phoneNumber) return null;
+	try {
+		return normalizePhoneNumber(phoneNumber);
+	} catch {
+		return null;
+	}
+};
+
+const legacyCallbackJobSchema = z.object({ phone_number: z.string() });
+
+// STRUCTURAL: callback jobs queued by earlier releases carry phone_number instead of phone_mismatch.
+const legacyPhoneMismatch = (
+	data: PaymentCallbackJobData,
+	paymentIntent: Pick<PaymentIntentResponse, "phone_number">,
+) => {
+	const reported = comparablePhone(
+		legacyCallbackJobSchema.safeParse(data).data?.phone_number,
+	);
+	const expected = comparablePhone(paymentIntent.phone_number);
+	return Boolean(reported && expected && reported !== expected);
+};
+
 const STK_CALLBACK_VERIFY_DELAYS_MS = [
 	30_000,
 	2 * 60_000,
@@ -1167,7 +1191,10 @@ const settlePaymentCallback = async (
 		return;
 	}
 
-	if (success && data.phone_mismatch) {
+	if (
+		success &&
+		(data.phone_mismatch ?? legacyPhoneMismatch(data, paymentIntent))
+	) {
 		context.logger.warn(
 			"Refusing to settle STK callback: reported phone number does not match the payment intent",
 			{ payment: { paymentIntentId: paymentIntent.id } },
