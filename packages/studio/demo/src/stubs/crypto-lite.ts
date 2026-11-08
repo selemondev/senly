@@ -1,5 +1,6 @@
 import { Buffer } from "node:buffer";
 
+import { gcm } from "@noble/ciphers/aes.js";
 import { hkdf } from "@noble/hashes/hkdf.js";
 import { hmac } from "@noble/hashes/hmac.js";
 import { md5, sha1 } from "@noble/hashes/legacy.js";
@@ -75,8 +76,66 @@ const unavailable = (name: string) => (): never => {
 	throw new Error(`crypto-lite: ${name} is unavailable in the browser demo`);
 };
 
-export const createCipheriv = unavailable("createCipheriv");
-export const createDecipheriv = unavailable("createDecipheriv");
+const GCM_TAG_BYTES = 16;
+
+const assertAesGcm = (algorithm: string) => {
+	if (algorithm.toLowerCase() !== "aes-256-gcm")
+		throw new Error(`crypto-lite: unsupported cipher ${algorithm}`);
+};
+
+export const createCipheriv = (
+	algorithm: string,
+	key: Uint8Array,
+	iv: Uint8Array,
+) => {
+	assertAesGcm(algorithm);
+	const chunks: Uint8Array[] = [];
+	let tag: Uint8Array | null = null;
+	return {
+		update(data: string | Uint8Array, encoding?: Encoding) {
+			chunks.push(bytes(data, encoding));
+			return Buffer.alloc(0);
+		},
+		final() {
+			const sealed = gcm(key, iv).encrypt(Buffer.concat(chunks));
+			const split = sealed.length - GCM_TAG_BYTES;
+			tag = sealed.subarray(split);
+			return Buffer.from(sealed.subarray(0, split));
+		},
+		getAuthTag() {
+			if (tag === null)
+				throw new Error("crypto-lite: getAuthTag needs final first");
+			return Buffer.from(tag);
+		},
+	};
+};
+
+export const createDecipheriv = (
+	algorithm: string,
+	key: Uint8Array,
+	iv: Uint8Array,
+) => {
+	assertAesGcm(algorithm);
+	const chunks: Uint8Array[] = [];
+	let tag: Uint8Array | null = null;
+	const decipher = {
+		setAuthTag(value: Uint8Array) {
+			tag = value;
+			return decipher;
+		},
+		update(data: string | Uint8Array, encoding?: Encoding) {
+			chunks.push(bytes(data, encoding));
+			return Buffer.alloc(0);
+		},
+		final() {
+			if (tag === null)
+				throw new Error("crypto-lite: setAuthTag is required before final");
+			return Buffer.from(gcm(key, iv).decrypt(Buffer.concat([...chunks, tag])));
+		},
+	};
+	return decipher;
+};
+
 export const publicEncrypt = unavailable("publicEncrypt");
 export const constants = { RSA_PKCS1_PADDING: 1, RSA_PKCS1_OAEP_PADDING: 4 };
 export const webcrypto = globalThis.crypto;
