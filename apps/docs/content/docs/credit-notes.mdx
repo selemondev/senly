@@ -68,6 +68,8 @@ The invoice's status decides which outcomes a credit note can use.
 | `PAID`         | `REFUND`            | A `PENDING` refund of the invoice's M-PESA payment is created, and `refund_id` names it.        |
 | `PAID`         | `CUSTOMER_BALANCE`  | The [customer balance](/docs/customer-balance) gains the amount as a `CREDIT_NOTE` transaction. |
 
+An invoice paid off by a credit note sends `invoice.paid`, and its `PAST_DUE` or `UNPAID` subscription returns to `ACTIVE`.
+
 A `REFUND` credit note's refund is sent to M-PESA with `POST /refunds/:id/process`, like any other [refund](/docs/refunds).
 
 ### Amount limits
