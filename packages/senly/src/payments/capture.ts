@@ -1,5 +1,6 @@
 import { readCheckoutChargeSnapshot } from "@/core/checkout/charge-snapshot";
 import { stripPrefix } from "@/core/db/utils";
+import { invoicePaymentTax } from "@/core/invoices/invoice-vat";
 import {
 	captureTaxPortion,
 	getVatBasis,
@@ -14,6 +15,7 @@ import { quantizeToShillingMinorUnits } from "./money-scale";
 const resolveCaptureTaxPortion = async (
 	paymentIntent: { id: string; amount: number; invoice_id?: string | null },
 	internalAdapter: InternalAdapter,
+	adapter: DBAdapter,
 	context: Pick<PaymentContext, "options" | "logger">,
 ): Promise<number> => {
 	if (getVatBasis(context.options) !== "cash") {
@@ -72,12 +74,12 @@ const resolveCaptureTaxPortion = async (
 		);
 		return 0;
 	}
-	return captureTaxPortion({
-		gross: paymentIntent.amount,
-		invoiceTotal: invoice.total - invoice.amount_credited,
-		invoiceTax: invoice.tax - invoice.tax_credited,
-		paidBefore: invoice.amount_paid,
-	});
+	return invoicePaymentTax(
+		adapter,
+		invoice,
+		paymentIntent.amount,
+		paymentIntent.id,
+	);
 };
 
 export const postPaymentCapture = async (
@@ -90,6 +92,7 @@ export const postPaymentCapture = async (
 	const tax = await resolveCaptureTaxPortion(
 		paymentIntent,
 		internalAdapter,
+		adapter,
 		context,
 	);
 	await postLedgerGroup(
