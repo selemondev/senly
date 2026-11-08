@@ -7,7 +7,7 @@ import { paymentIntentMachine } from "./payment_intent.machine";
 
 const PAYMENT_INTENT_ERROR_MAP: Record<
 	string,
-	{ message: string; code: string }
+	{ message: string; code: string; status?: 409 }
 > = {
 	[`CONFIRM:${PaymentIntentStatus.PROCESSING}`]: {
 		message:
@@ -38,6 +38,7 @@ const PAYMENT_INTENT_ERROR_MAP: Record<
 		message:
 			"Payment intent cannot be updated while processing. Wait for the provider to respond or cancel first.",
 		code: "PAYMENT_INTENT_NOT_UPDATABLE",
+		status: 409,
 	},
 	[`UPDATE:${PaymentIntentStatus.SUCCEEDED}`]: {
 		message: "Payment intent has already succeeded and cannot be updated",
@@ -142,7 +143,11 @@ export const transitionPaymentIntent = (
 		const specific = PAYMENT_INTENT_ERROR_MAP[key];
 
 		if (specific) {
-			throw new ApiError(specific.message, specific.code, 400);
+			throw specific.status === 409
+				? new ApiError(specific.message, specific.code, 409, {
+						status: currentStatus,
+					})
+				: new ApiError(specific.message, specific.code, 400);
 		}
 
 		throw new ApiError(
