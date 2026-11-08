@@ -103,6 +103,8 @@ import type {
 	EventResponse,
 	EventType,
 	InvoiceCreateRequest,
+	InvoiceExternalReference,
+	InvoiceExternalReferenceInput,
 	InvoiceFinalizeRequest,
 	InvoiceItemCreateRequest,
 	InvoiceItemDeleteResponse,
@@ -790,6 +792,16 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 	findInvoiceByNumber(number: string): Promise<InvoiceResponse | null>;
 	findInvoicePaymentToken(invoice_id: string): Promise<string | null>;
 	findInvoiceByPaymentToken(token: string): Promise<InvoiceResponse | null>;
+	/** Locks the invoice row and merges one namespace's reference; call inside a transaction. */
+	setInvoiceExternalReference(
+		invoice_id: string,
+		namespace: string,
+		reference: InvoiceExternalReferenceInput,
+	): Promise<{
+		invoice: InvoiceResponse;
+		previous: Record<string, InvoiceExternalReference>;
+		changed: boolean;
+	} | null>;
 	updateInvoice(
 		invoice_id: string,
 		data: {

@@ -251,7 +251,11 @@ export const createPaymentContext = async <Options extends SenlyOptions>(
 			createEvent: (async (event) => {
 				assertKnownEventType(ctx.pluginEvents, event.type, "type");
 				const created = await rawInternalAdapter.createEvent(event as never);
-				await queuePluginLifecycleHookForEvent(ctx.plugins, created);
+				await queuePluginLifecycleHookForEvent(
+					ctx.plugins,
+					rawInternalAdapter,
+					created,
+				);
 				return created;
 			}) as typeof rawInternalAdapter.createEvent,
 			createWebhookEndpoint: (async (endpoint) => {

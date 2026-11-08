@@ -108,6 +108,33 @@ export const invoiceItemResponseSchema = z.object({
 	updated_at: z.number().int().nullable(),
 });
 
+const ExternalReferenceMetadataSchema = z.record(
+	z.string().min(1).max(40),
+	z.string().max(500),
+);
+
+export const invoiceExternalReferenceSchema = z.object({
+	id: z.string().nullable(),
+	url: z.string().nullable(),
+	status: z.string(),
+	metadata: ExternalReferenceMetadataSchema,
+	updated_at: z.number().int(),
+});
+
+export const invoiceExternalReferenceInputSchema = z.object({
+	id: z.string().min(1).max(255).nullable().optional(),
+	url: z
+		.url({ protocol: /^https?$/ })
+		.max(2048)
+		.nullable()
+		.optional(),
+	status: z.string().min(1).max(64),
+	metadata: ExternalReferenceMetadataSchema.refine(
+		(value) => Object.keys(value).length <= 20,
+		{ message: "metadata holds at most 20 keys" },
+	).optional(),
+});
+
 export const invoiceResponseSchema = z.object({
 	id: InvoiceIdSchema,
 	object: z.literal("invoice"),
@@ -138,6 +165,7 @@ export const invoiceResponseSchema = z.object({
 	description: z.string().nullable(),
 	test_clock_id: TestClockIdSchema.nullable(),
 	metadata: MetadataSchema.optional(),
+	external_references: z.record(z.string(), invoiceExternalReferenceSchema),
 	created_at: z.number().int(),
 	updated_at: z.number().int().nullable(),
 	finalized_at: z.number().int().nullable(),
@@ -163,3 +191,9 @@ export type InvoiceListRequest = z.infer<typeof invoiceListRequestSchema>;
 export type InvoiceItemResponse = z.infer<typeof invoiceItemResponseSchema>;
 export type InvoiceResponse = z.infer<typeof invoiceResponseSchema>;
 export type InvoiceListResponse = z.infer<typeof invoiceListResponseSchema>;
+export type InvoiceExternalReference = z.infer<
+	typeof invoiceExternalReferenceSchema
+>;
+export type InvoiceExternalReferenceInput = z.input<
+	typeof invoiceExternalReferenceInputSchema
+>;

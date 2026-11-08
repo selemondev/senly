@@ -585,6 +585,7 @@ create table "invoices" (
   "payment_token" varchar(255) collate pg_catalog.ucs_basic,
   "description" text collate pg_catalog.ucs_basic,
   "metadata" jsonb,
+  "external_references" jsonb,
   "finalized_at" timestamp(6) with time zone,
   "paid_at" timestamp(6) with time zone,
   "voided_at" timestamp(6) with time zone,

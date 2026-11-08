@@ -95,6 +95,7 @@ export const invoiceSchema: any = pgTable(
 		paymentToken: varchar("payment_token", { length: 255 }),
 		description: text("description"),
 		metadata: jsonb("metadata"),
+		externalReferences: jsonb("external_references"),
 		finalizedAt: timestamp("finalized_at", {
 			precision: 6,
 			withTimezone: true,
