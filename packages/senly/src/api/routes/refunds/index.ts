@@ -3,7 +3,6 @@ import {
 	IdempotencyKeyRequiredError,
 	IdempotencyKeyReuseError,
 } from "@senly/errors";
-import type { PaymentError } from "@senly/errors/types";
 import { transitionRefund } from "@senly/machines/refund/refund.transition.machine";
 import type { Providers, RefundReason } from "@senly/shared";
 import {
@@ -44,12 +43,12 @@ import {
 } from "@/core/idempotency";
 import { isWholeShillingAmount } from "@/core/payments/money-scale";
 import {
+	failUnsentRefund,
 	findRefundsFlaggedAgainst,
 	isReversalClaimedByAnotherRefund,
 	newAttemptMetadata,
 	nextProcessingAttempt,
 	previousAttemptMetadata,
-	releaseUnsentRefund,
 	requeueStoredReversalResult,
 } from "@/core/payments/refund-reversal-claim";
 import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
@@ -566,21 +565,24 @@ export const processRefund = (rateLimiter: RateLimiters) =>
 					{ jobId: refundInitiationJobId(result.id, processingAttempt) },
 				);
 			} catch (error) {
-				await releaseUnsentRefund(
+				const failed = await failUnsentRefund(
 					ctx.context.adapter,
 					ctx.context.internalAdapter,
 					result.id,
 					{
-						status: existing.status as RefundStatus,
-						// SAFETY: last_error was written by the worker as a PaymentError and read back unchanged.
-						last_error: existing.last_error as PaymentError | null,
 						provider_reference: existing.provider_reference ?? null,
 						provider_metadata: previousAttemptMetadata(
 							existing,
 							processingAttempt,
 						),
+						apiVersion: ctx.context.version,
+						requestId: ctx.context.requestId,
 					},
 				);
+				await runPostCommitEffects(ctx, {
+					event: failed.event,
+					scope: "refund.failed",
+				});
 				throw error;
 			}
 

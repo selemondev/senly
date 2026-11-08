@@ -1,10 +1,11 @@
 import { paymentErrorFor } from "@senly/errors";
-import type { PaymentError } from "@senly/errors/types";
-import { RefundStatus } from "@senly/shared";
+import { EventsEnum, RefundStatus } from "@senly/shared";
 import * as z from "zod";
 
+import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
+import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { runWithTransaction } from "@/core/context";
-import { realClock } from "@/core/context/clock";
+import { now, realClock } from "@/core/context/clock";
 import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
 import { hashProviderPayload } from "@/core/providers/provider-events";
 import { enqueueRefundResult } from "@/core/queue/queues/jobs";
@@ -258,35 +259,57 @@ export const claimReversalRequest = (
 		{ requireTransaction: true },
 	);
 
-export const releaseUnsentRefund = (
+export const failUnsentRefund = (
 	adapter: DBAdapter,
 	internalAdapter: InternalAdapter,
 	refundId: string,
-	restore: {
-		status: RefundStatus;
-		last_error: PaymentError | null;
+	options: {
 		provider_reference: string | null;
 		provider_metadata: Record<string, unknown>;
+		apiVersion: string;
+		requestId?: string;
 	},
 ) =>
-	runWithTransaction(
-		adapter,
-		async () => {
+	atomicStateChange(adapter, internalAdapter, {
+		requireTransaction: true,
+		execute: async () => {
 			const current = await internalAdapter.lockRefund(refundId);
 			if (!current || !isRefundUnsent(current)) return null;
-			return internalAdapter.updateRefundStatusIfCurrent(
+			const lastError = paymentErrorFor(
+				"refund_initiation_failed",
+				realClock.now(),
+				null,
+				current.provider,
+			);
+			const refund = await internalAdapter.updateRefundStatusIfCurrent(
 				refundId,
 				[RefundStatus.PROCESSING],
 				{
-					status: restore.status,
-					last_error: restore.last_error,
-					provider_reference: restore.provider_reference,
-					provider_metadata: restore.provider_metadata,
+					status: RefundStatus.FAILED,
+					failed_at: now(),
+					last_error: lastError,
+					provider_reference: options.provider_reference,
+					provider_metadata: options.provider_metadata,
 				},
 			);
+			return refund ? { refund, lastError } : null;
 		},
-		{ requireTransaction: true },
-	);
+		event: (failed) =>
+			failed
+				? {
+						type: EventsEnum.REFUND_FAILED,
+						data: { refund: failed.refund, error: failed.lastError },
+						object_type: "refund",
+						object_id: refundId,
+						api_version: options.apiVersion,
+						request_id: options.requestId,
+						idempotency_key: generateEventIdempotencyKey(
+							EventsEnum.REFUND_FAILED,
+							`${refundId}:failed`,
+						),
+					}
+				: null,
+	});
 
 export const markReversalResultNotReceived = (
 	adapter: DBAdapter,
