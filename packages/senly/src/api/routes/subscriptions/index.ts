@@ -152,7 +152,6 @@ const mapSubscriptionRouteError = (cause: unknown): unknown => {
 	if (cause instanceof CodedError) {
 		switch (cause.code) {
 			case "PRORATION_CREDIT_NOT_SUPPORTED":
-			case "SUBSCRIPTION_ALREADY_CANCELED":
 				return new ApiError(cause.message, cause.code, 400);
 		}
 	}
@@ -1289,7 +1288,7 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 						},
 						"409": {
 							description:
-								"Another live subscription of the customer bills the meter of one of the new items' prices, one of the new items' prices bills an inactive meter, a new tiered or volume price has no tier with up_to null, an item's quantity is below its assigned seats, a new metered item is added after the current period ended and before its renewal, or a price appears on two items",
+								"Another live subscription of the customer bills the meter of one of the new items' prices, one of the new items' prices bills an inactive meter, a new tiered or volume price has no tier with up_to null, an item's quantity is below its assigned seats, a new metered item is added after the current period ended and before its renewal, a price appears on two items, or the subscription left ACTIVE or TRIALING during the request",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
@@ -1300,6 +1299,7 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 										"SUBSCRIPTION_ITEM_DUPLICATE_PRICE",
 										"SUBSCRIPTION_PERIOD_PENDING_RENEWAL",
 										"SEAT_QUANTITY_BELOW_ASSIGNED",
+										"SUBSCRIPTION_NOT_ACTIVE",
 									]),
 								},
 							},
