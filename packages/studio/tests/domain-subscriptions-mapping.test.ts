@@ -52,6 +52,8 @@ const subscription: SdkSubscription = {
 	canceled_at: null,
 	current_period_start: CREATED,
 	current_period_end: CREATED + 30 * 86_400,
+	billing_cycle_anchor: CREATED,
+	billing_time_zone: "Africa/Nairobi",
 	trial_start: null,
 	trial_end: null,
 	ended_at: null,

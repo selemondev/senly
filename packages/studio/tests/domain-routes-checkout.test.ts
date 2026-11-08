@@ -399,6 +399,7 @@ describe("studio domain checkout session writes on a read-only connector", () =>
 					nodeEnv: "development",
 					readOnly: true,
 					testClocks: false,
+					billingTimeZone: "Africa/Nairobi",
 				}),
 				domain: domainRoutes(lane),
 				journal: createRpcJournal({ root }),

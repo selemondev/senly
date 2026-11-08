@@ -1409,6 +1409,7 @@ describe.skipIf(writeSkip !== null)(
 						nodeEnv: "development",
 						readOnly: false,
 						testClocks: false,
+						billingTimeZone: "Africa/Nairobi",
 					}),
 					domain: domainRoutes(lane),
 				}),

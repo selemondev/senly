@@ -37,6 +37,7 @@ import { TimeCell } from "../../components/time-cell";
 import { physicalId, READ_ONLY_REASON } from "../../lib/detail-copy";
 import {
 	formatDate,
+	formatDateTime,
 	formatMoney,
 	shortId,
 	statusTone,
@@ -139,10 +140,11 @@ const PALETTE_ACTIONS: Record<
 const periodLabel = (
 	start: string | null,
 	end: string | null,
+	timeZone: string,
 ): string | null =>
 	start === null && end === null
 		? null
-		: `${formatDate(start)}–${formatDate(end)}`;
+		: `${formatDate(start, timeZone)}–${formatDate(end, timeZone)}`;
 
 const muted = <span className="domain-cell--muted">—</span>;
 
@@ -437,8 +439,23 @@ export const SubscriptionDetailPage = (): ReactElement => {
 						value={periodLabel(
 							subscription.currentPeriodStart,
 							subscription.currentPeriodEnd,
+							subscription.billingTimeZone,
 						)}
 					/>
+					<Field
+						label="Billing anchor"
+						value={
+							subscription.billingCycleAnchor === null
+								? null
+								: formatDateTime(
+										subscription.billingCycleAnchor,
+										subscription.billingTimeZone,
+									)
+						}
+						title={subscription.billingCycleAnchor ?? undefined}
+						hideWhenNull
+					/>
+					<Field label="Time zone" mono value={subscription.billingTimeZone} />
 					<Field
 						label="Days until due"
 						value={
@@ -450,7 +467,11 @@ export const SubscriptionDetailPage = (): ReactElement => {
 					/>
 					<Field
 						label="Trial"
-						value={periodLabel(subscription.trialStart, subscription.trialEnd)}
+						value={periodLabel(
+							subscription.trialStart,
+							subscription.trialEnd,
+							subscription.billingTimeZone,
+						)}
 						hideWhenNull
 					/>
 					<Field

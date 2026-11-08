@@ -1,5 +1,6 @@
 import { buildHandshake } from "./server/handshake";
 import {
+	billingTimeZoneOf,
 	createStudioLanes,
 	resolveApiVersion,
 	testClocksEnabled,
@@ -58,6 +59,7 @@ export const createStudioHandler = (
 			nodeEnv: "development",
 			readOnly,
 			testClocks: testClocksEnabled(instance),
+			billingTimeZone: billingTimeZoneOf(instance),
 		}),
 		database: lanes.database,
 		domain: lanes.domain,

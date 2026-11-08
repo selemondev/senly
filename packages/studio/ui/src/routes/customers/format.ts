@@ -11,3 +11,6 @@ export const customerName = (customer: CustomerSummary): string => {
 	}
 	return customer.phoneNumber ?? customer.id;
 };
+
+export const defaultTimeZoneLabel = (zone: string): string =>
+	`Default (${zone})`;

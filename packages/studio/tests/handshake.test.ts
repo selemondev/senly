@@ -31,6 +31,7 @@ describe("buildHandshake", () => {
 			nodeEnv: "staging",
 			readOnly: true,
 			testClocks: false,
+			billingTimeZone: "Africa/Nairobi",
 		});
 		expect(handshake.environment).toBe("production");
 	});
@@ -44,6 +45,7 @@ describe("buildHandshake", () => {
 				nodeEnv,
 				readOnly: false,
 				testClocks: false,
+				billingTimeZone: "Africa/Nairobi",
 			}).environment;
 		expect(of("development")).toBe("development");
 		expect(of("test")).toBe("test");
