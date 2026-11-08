@@ -20,8 +20,10 @@ import { openapi, publicIdOpenApi } from "@/core/api/utils/openapi";
 import {
 	errorSchema,
 	internalErrorResponse,
+	originForbiddenResponse,
 	rateLimitResponse,
 	serviceUnavailableResponse,
+	unsupportedMediaTypeResponse,
 } from "@/core/api/utils/openapi-responses";
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { getDurationMs } from "@/core/api/utils/request-timing";
@@ -265,18 +267,22 @@ export const createUsageRecord = (rateLimiter: RateLimiters) =>
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"INVALID_JSON",
-										"INVALID_FIELD_TYPE",
-										"NOT_USAGE_BASED",
-										"SUBSCRIPTION_NOT_ACTIVE",
-										"USAGE_RECORD_ON_METERED_PRICE",
-										"RECORDED_AT_IN_FUTURE",
-										"RECORDED_AT_IN_INVOICED_PERIOD",
-									]),
+									schema: errorSchema(
+										"invalid_request_error",
+										[
+											"VALIDATION_ERROR",
+											"INVALID_JSON",
+											"NOT_USAGE_BASED",
+											"RECORDED_AT_IN_FUTURE",
+											"RECORDED_AT_IN_INVOICED_PERIOD",
+											"USAGE_RECORD_ON_METERED_PRICE",
+										],
+										{ includeParam: true },
+									),
 								},
 							},
 						},
+						"403": originForbiddenResponse,
 						"404": {
 							description: "Subscription item or subscription not found",
 							headers: { ...commonHeaders },
@@ -290,16 +296,17 @@ export const createUsageRecord = (rateLimiter: RateLimiters) =>
 							},
 						},
 						"409": {
-							description:
-								"A usage record with this idempotency key and the same body already exists. " +
-								"The existing record is returned.",
+							description: "The subscription is not active",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
-									schema: usageRecordResponseOpenApiSchema,
+									schema: errorSchema("invalid_request_error", [
+										"SUBSCRIPTION_NOT_ACTIVE",
+									]),
 								},
 							},
 						},
+						"415": unsupportedMediaTypeResponse,
 						"422": {
 							description:
 								"The idempotency key was already used with a different body",
@@ -313,7 +320,18 @@ export const createUsageRecord = (rateLimiter: RateLimiters) =>
 							},
 						},
 						"429": rateLimitResponse,
-						"500": internalErrorResponse,
+						"500": {
+							description: "Internal server error",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("api_error", [
+										"INTERNAL_ERROR",
+										"INTERNAL_SERVER_ERROR",
+									]),
+								},
+							},
+						},
 						"503": serviceUnavailableResponse,
 					},
 				}),
@@ -558,6 +576,20 @@ export const retrieveUsageRecord = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
+						"400": {
+							description: "Invalid path parameter",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema(
+										"invalid_request_error",
+										["VALIDATION_ERROR"],
+										{ includeParam: true },
+									),
+								},
+							},
+						},
+						"403": originForbiddenResponse,
 						"404": {
 							description: "Usage record not found",
 							headers: { ...commonHeaders },
@@ -719,6 +751,20 @@ export const listUsageRecords = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
+						"400": {
+							description: "Invalid query parameter",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema(
+										"invalid_request_error",
+										["VALIDATION_ERROR", "INVALID_CURSOR"],
+										{ includeParam: true },
+									),
+								},
+							},
+						},
+						"403": originForbiddenResponse,
 						"429": rateLimitResponse,
 						"500": internalErrorResponse,
 						"503": serviceUnavailableResponse,
