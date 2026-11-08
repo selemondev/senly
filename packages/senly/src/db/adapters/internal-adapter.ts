@@ -4361,27 +4361,60 @@ export const createInternalAdapter = (
 		return latest ? creditDraftInvoice(latest.id, credit, line) : null;
 	};
 
-	const findCurrentPeriodInvoice = async (subscription: DbSubscription) => {
-		if (!subscription.current_period_start) return null;
-		const invoices = await findMany(
-			"invoices",
-			[
-				{ field: "subscription_id", value: subscription.id },
-				{
-					field: "period_start",
-					value: subscription.current_period_start,
-				},
-				{ field: "status", value: InvoiceStatus.VOID, operator: "ne" },
-			],
-			{ sortBy: { field: "created_at", direction: "desc" } },
+	const findCurrentPeriodInvoices = async (subscription: DbSubscription) => {
+		const invoices = await findMany("invoices", [
+			{ field: "subscription_id", value: subscription.id },
+			{ field: "status", value: InvoiceStatus.VOID, operator: "ne" },
+		]);
+		const proratedFor = (invoice: DbInvoice) => invoice.proration_purpose;
+		const base =
+			invoices
+				.filter(
+					(invoice) =>
+						!proratedFor(invoice) &&
+						subscription.current_period_start !== null &&
+						invoice.period_start?.getTime() ===
+							subscription.current_period_start.getTime(),
+				)
+				.sort((a, b) => b.created_at.getTime() - a.created_at.getTime())[0] ??
+			null;
+		const prorations = invoices.filter(
+			(invoice) =>
+				proratedFor(invoice) &&
+				subscription.current_period_end !== null &&
+				invoice.period_end?.getTime() ===
+					subscription.current_period_end.getTime(),
 		);
+		return { base, prorations };
+	};
+
+	const netPaidOnInvoice = async (invoice: DbInvoice) => {
+		if (invoice.amount_paid <= 0) return 0;
+		const intents = await findMany("payment_intents", [
+			{ field: "invoice_id", value: invoice.id },
+		]);
+		const refunds =
+			intents.length > 0
+				? await findMany("refunds", [
+						{
+							field: "payment_intent_id",
+							value: intents.map((intent) => intent.id),
+							operator: "in",
+						},
+						{
+							field: "status",
+							value: [
+								RefundStatus.PENDING,
+								RefundStatus.PROCESSING,
+								RefundStatus.SUCCEEDED,
+							],
+							operator: "in",
+						},
+					])
+				: [];
 		return (
-			invoices.find(
-				(invoice) =>
-					!(invoice.metadata as Metadata | null)?.[
-						SUBSCRIPTION_PRORATION_PURPOSE_KEY
-					],
-			) ?? null
+			invoice.amount_paid -
+			refunds.reduce((sum, refund) => sum + refund.amount, 0)
 		);
 	};
 
@@ -7561,18 +7594,40 @@ export const createInternalAdapter = (
 					? { net: -cancelPricing.subtotal, tax: -cancelPricing.tax }
 					: { net: 0, tax: 0 };
 			const requestedCredit = cancelCredit.net + cancelCredit.tax;
-			const periodInvoice =
-				requestedCredit > 0 ? await findCurrentPeriodInvoice(current) : null;
+			const periodInvoices =
+				requestedCredit > 0 ? await findCurrentPeriodInvoices(current) : null;
+			const periodInvoice = periodInvoices?.base ?? null;
 			const creditDraft =
 				periodInvoice?.status === InvoiceStatus.DRAFT &&
 				periodInvoice.auto_advance
 					? periodInvoice
 					: null;
-			const paidForPeriod =
-				periodInvoice?.status === InvoiceStatus.PAID
-					? periodInvoice.amount_paid
-					: 0;
-			if (requestedCredit > 0 && !creditDraft && paidForPeriod <= 0) {
+			let paidForPeriod = 0;
+			if (periodInvoices) {
+				if (
+					periodInvoices.prorations.some(
+						(invoice) => invoice.status !== InvoiceStatus.PAID,
+					)
+				) {
+					throw new CodedError(
+						PRORATION_CREDIT_NOT_SUPPORTED_MESSAGE,
+						"PRORATION_CREDIT_NOT_SUPPORTED",
+					);
+				}
+				for (const invoice of [
+					...(periodInvoice?.status === InvoiceStatus.PAID
+						? [periodInvoice]
+						: []),
+					...periodInvoices.prorations,
+				]) {
+					paidForPeriod += await netPaidOnInvoice(invoice);
+				}
+			}
+			if (
+				requestedCredit > 0 &&
+				!creditDraft &&
+				(periodInvoice?.status !== InvoiceStatus.PAID || paidForPeriod <= 0)
+			) {
 				throw new CodedError(
 					PRORATION_CREDIT_NOT_SUPPORTED_MESSAGE,
 					"PRORATION_CREDIT_NOT_SUPPORTED",
