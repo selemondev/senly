@@ -5714,12 +5714,33 @@ export const createInternalAdapter = (
 					});
 					if (!locked) throw new Error("Customer not found");
 					const balance = Number(locked.balance);
-					if (balance > 0) {
+					const [held] = await getAdapterOperations(adapter).sumBy(
+						"refunds",
+						"customer_id",
+						"amount",
+						[
+							{ field: "customer_id", value: customerId },
+							{ field: "from_balance", value: true },
+							{
+								field: "status",
+								value: [
+									RefundStatus.PENDING,
+									RefundStatus.PROCESSING,
+									RefundStatus.FAILED,
+								],
+								operator: "in",
+							},
+						],
+					);
+					const heldByRefunds = held?.sum ?? 0;
+					if (balance > 0 || heldByRefunds > 0) {
 						throw new ApiError(
-							`Customer '${addPrefix("customers", customerId)}' holds a balance of ${balance}; refund or debit it before deleting the customer.`,
+							balance > 0
+								? `Customer '${addPrefix("customers", customerId)}' holds a balance of ${balance}; refund or debit it before deleting the customer.`
+								: `Customer '${addPrefix("customers", customerId)}' has ${heldByRefunds} of balance in refunds that have not succeeded; wait for them to succeed or cancel them before deleting the customer.`,
 							"CUSTOMER_HAS_BALANCE",
 							409,
-							{ balance },
+							{ balance, in_flight_refunds: heldByRefunds },
 						);
 					}
 					// Soft-delete keeps restrict-FK financial rows intact; the partial uniques are `WHERE deleted = false`, so phone, email and external_id free up.
