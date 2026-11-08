@@ -3,12 +3,17 @@ import {
 	CollectionMethod,
 	EventsEnum,
 	InvoiceStatus,
+	PaymentIntentStatus,
 } from "@senly/shared";
 
 import { emitEvent } from "@/core/api/utils/emit-events";
 import { buildEventData, getApiEventMeta } from "@/core/api/utils/event-schema";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
+import {
+	type InvoiceFinalizationBalance,
+	runCustomerBalanceEffects,
+} from "@/core/customer-balance";
 import { stripPrefix } from "@/core/db/utils";
 import { enqueueInvoiceFinalizedEmail } from "@/core/invoices/finalized-email";
 import type { VoidInvoiceWriter } from "@/core/invoices/void-invoice";
@@ -21,6 +26,7 @@ export interface FinalizedInvoice {
 	invoice: InvoiceResponse;
 	event: EventResponse;
 	paidEvent: EventResponse | null;
+	balanceEvents: EventResponse[];
 	autoCharge: boolean;
 }
 
@@ -47,12 +53,21 @@ export const finalizeSubscriptionDraftsInTransaction = async (
 		)
 		.map((draft) => stripPrefix(draft.id))
 		.sort();
+	const [firstDraft] = drafts;
+	if (firstDraft) await internalAdapter.lockInvoiceWithOwners(firstDraft);
 	for (const draftId of drafts) {
 		await internalAdapter.lockInvoice(draftId);
 	}
 	const finalized: FinalizedInvoice[] = [];
 	for (const draftId of drafts) {
-		const invoice = await internalAdapter.finalizeInvoice(draftId);
+		const balance: InvoiceFinalizationBalance = {
+			apiVersion: writer.apiVersion,
+			requestId: writer.requestId,
+			events: [],
+		};
+		const invoice = await internalAdapter.finalizeInvoice(draftId, undefined, {
+			balance,
+		});
 		if (!invoice) continue;
 		const event = await internalAdapter.createEvent({
 			type: EventsEnum.INVOICE_FINALIZED,
@@ -96,9 +111,16 @@ export const finalizeSubscriptionDraftsInTransaction = async (
 			invoice.status === InvoiceStatus.OPEN &&
 			invoice.auto_advance &&
 			invoice.collection_method === CollectionMethod.CHARGE_AUTOMATICALLY &&
-			(await internalAdapter.findPaymentIntentsByInvoice(invoice.id)).length ===
-				0;
-		finalized.push({ invoice, event, paidEvent, autoCharge });
+			(await internalAdapter.findPaymentIntentsByInvoice(invoice.id)).every(
+				(intent) => intent.status === PaymentIntentStatus.CANCELED,
+			);
+		finalized.push({
+			invoice,
+			event,
+			paidEvent,
+			balanceEvents: balance.events,
+			autoCharge,
+		});
 	}
 	return finalized;
 };
@@ -107,7 +129,14 @@ export const runFinalizedInvoiceEffects = async (
 	context: PaymentContext & { requestId?: string },
 	finalized: readonly FinalizedInvoice[],
 ) => {
-	for (const { invoice, event, paidEvent, autoCharge } of finalized) {
+	for (const {
+		invoice,
+		event,
+		paidEvent,
+		balanceEvents,
+		autoCharge,
+	} of finalized) {
+		await runCustomerBalanceEffects(context, { events: balanceEvents });
 		await runPostCommitEffects(
 			{ context },
 			{
