@@ -884,7 +884,8 @@ export const deleteSubscriptionItem = (rateLimiter: RateLimiters) =>
 					tags: ["Subscription Items"],
 					description:
 						"Remove an item from a subscription. The subscription must have at least one remaining item after deletion. " +
-						"proration_behavior CREATE_PRORATIONS or ALWAYS_INVOICE credits the unused time of the removed item; omitted means no credit.",
+						"proration_behavior CREATE_PRORATIONS or ALWAYS_INVOICE credits the unused time of the removed item; omitted means no credit. " +
+						"The subscription's next period invoice bills the removed item's metered or reported usage up to the removal.",
 					parameters: [
 						{
 							name: "proration_behavior",
