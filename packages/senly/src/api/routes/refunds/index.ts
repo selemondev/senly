@@ -9,6 +9,7 @@ import {
 	AuditAction,
 	AuditActor,
 	EventsEnum,
+	InvoiceStatus,
 	PaymentIntentStatus,
 	PaymentProviders,
 	RefundReason,
@@ -41,6 +42,7 @@ import {
 	isBalanceFundingIntent,
 	lockCustomer,
 	runCustomerBalanceEffects,
+	voidInvoicePaidReturnedToBalance,
 } from "@/core/customer-balance";
 import { stripPrefix } from "@/core/db/utils";
 import {
@@ -92,6 +94,7 @@ import {
 } from "@/core/schemas";
 import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
 import type { PaymentContext } from "@/core/types/context";
+import type { DBAdapter } from "@/core/types/db/adapter";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
 
@@ -177,6 +180,24 @@ const refuseUnconfirmedReversal = async (
 		}
 	}
 	throw unconfirmedReversalError(refund.id);
+};
+
+const refuseRefundOfVoidPaidReturned = async (
+	adapter: DBAdapter,
+	intent: { id: string; invoice_id?: string | null } | null,
+	invoiceStatus: string | undefined,
+) => {
+	if (
+		intent?.invoice_id &&
+		invoiceStatus === InvoiceStatus.VOID &&
+		(await voidInvoicePaidReturnedToBalance(adapter, intent.invoice_id))
+	) {
+		throw new ApiError(
+			`Payment intent ${intent.id} was returned to the customer balance when its invoice was voided`,
+			"REFUND_PAYMENT_RETURNED_TO_BALANCE",
+			409,
+		);
+	}
 };
 
 export const refundResponseOpenApiSchema = {
@@ -405,6 +426,17 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 								400,
 							);
 						}
+						await refuseRefundOfVoidPaidReturned(
+							ctx.context.adapter,
+							intent,
+							intent.invoice_id
+								? (
+										await ctx.context.internalAdapter.findInvoiceById(
+											intent.invoice_id,
+										)
+									)?.status
+								: undefined,
+						);
 
 						const idempotency = await claimIdempotencyRecord(ctx.context, {
 							scope: idempotencyScope,
@@ -773,6 +805,17 @@ export const processRefund = (rateLimiter: RateLimiters) =>
 							await ctx.context.internalAdapter.findPaymentIntentById(
 								transitioned.payment_intent_id,
 							);
+						await refuseRefundOfVoidPaidReturned(
+							ctx.context.adapter,
+							intent,
+							intent?.invoice_id
+								? (
+										await ctx.context.internalAdapter.findInvoiceById(
+											intent.invoice_id,
+										)
+									)?.status
+								: undefined,
+						);
 						const consumedByOthers =
 							await ctx.context.internalAdapter.sumRefundAmountByPaymentIntent(
 								transitioned.payment_intent_id,

@@ -707,6 +707,14 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		"Read the refund with GET /refunds/:id; it is already processing or past it.",
 		"/refunds/:id",
 	),
+	REFUND_IN_PROGRESS: refusal(
+		"Wait for the invoice's open refunds to succeed or fail, then void the invoice again.",
+		"Check GET /refunds/:id for each refund on the invoice's payments until none is PENDING or PROCESSING, then resend.",
+	),
+	REFUND_PAYMENT_RETURNED_TO_BALANCE: refusal(
+		"Refund the customer balance instead; this payment went to the balance when its invoice was voided.",
+		"Do not resend; the voided invoice's payments are in the customer balance, so refund from the balance.",
+	),
 	REFUND_ALREADY_SUCCEEDED: refusal(
 		"Show the refund as succeeded; the money is already returned.",
 		"Do not retry; the refund already succeeded.",
