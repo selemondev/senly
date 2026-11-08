@@ -632,6 +632,7 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 						ctx.context.adapter,
 						ctx.context.internalAdapter,
 						{
+							requireTransaction: true,
 							execute: async () => {
 								const purchaseBenefits =
 									mode === CheckoutSessionMode.PAYMENT

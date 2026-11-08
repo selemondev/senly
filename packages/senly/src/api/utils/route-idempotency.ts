@@ -26,12 +26,14 @@ export type RouteIdempotencyReplay<TResponse> = {
 };
 
 export type RouteIdempotency<TResponse> = {
+	hasKey: boolean;
 	replay: RouteIdempotencyReplay<TResponse> | null;
 	complete: (responseBody: TResponse, responseStatus: number) => Promise<void>;
 	fail: (error: unknown) => Promise<unknown>;
 };
 
 const unclaimed = {
+	hasKey: false,
 	replay: null,
 	complete: async () => {},
 	fail: async (error: unknown) => error,
@@ -85,6 +87,7 @@ export const claimOptionalIdempotencyKey = async <TResponse>(
 	if (claim.kind === "replay") {
 		return {
 			...unclaimed,
+			hasKey: true,
 			replay: {
 				// SAFETY: every route that claims a key completes it with the TResponse it returned.
 				body: claim.response as TResponse,
@@ -95,6 +98,7 @@ export const claimOptionalIdempotencyKey = async <TResponse>(
 
 	const { recordId, lockToken } = claim;
 	return {
+		hasKey: true,
 		replay: null,
 		complete: async (responseBody, responseStatus) => {
 			await completeIdempotencyRecord(ctx.context, {
