@@ -76,6 +76,7 @@ export const domainErrorCodeSchema = z.enum([
 	"domain_unavailable",
 	"invalid_query",
 	"read_only",
+	"invalid_time_zone",
 	"invalid_input",
 	"write_failed",
 ]);
