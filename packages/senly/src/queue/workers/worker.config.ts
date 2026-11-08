@@ -168,6 +168,7 @@ import {
 	handleSubscriptionTrialEnd,
 	markRefundInitiationExhausted,
 	markRefundResultExhausted,
+	sweepDueRows,
 } from "./worker";
 
 export interface WorkerDependencies {
@@ -743,31 +744,33 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 						adapter,
 						apiVersion,
 					);
-				case "renewal_check": {
-					const due =
-						await internalAdapter.findSubscriptionsDueForRenewal(now());
-					const batch = due.slice(0, SCHEDULED_CHECK_BATCH_LIMIT);
-					for (const subscription of batch) {
-						await enqueueSubscriptionRenewal(queues, {
-							subscription_id: subscription.id,
-							period_end: new Date(
-								subscription.current_period_end * 1000,
-							).toISOString(),
-						});
-					}
-					return { due: due.length, enqueued: batch.length };
-				}
-				case "trial_end_check": {
-					const expiring =
-						await internalAdapter.findSubscriptionsWithExpiringTrials(now());
-					const batch = expiring.slice(0, SCHEDULED_CHECK_BATCH_LIMIT);
-					for (const subscription of batch) {
-						await enqueueSubscriptionTrialEnd(queues, {
-							subscription_id: subscription.id,
-						});
-					}
-					return { due: expiring.length, enqueued: batch.length };
-				}
+				case "renewal_check":
+					return sweepDueRows(
+						deps.context,
+						"renewal",
+						SCHEDULED_CHECK_BATCH_LIMIT,
+						(page) =>
+							internalAdapter.findSubscriptionsDueForRenewal(now(), page),
+						(subscription) =>
+							enqueueSubscriptionRenewal(queues, {
+								subscription_id: subscription.id,
+								period_end: new Date(
+									subscription.current_period_end * 1000,
+								).toISOString(),
+							}),
+					);
+				case "trial_end_check":
+					return sweepDueRows(
+						deps.context,
+						"trial_end",
+						SCHEDULED_CHECK_BATCH_LIMIT,
+						(page) =>
+							internalAdapter.findSubscriptionsWithExpiringTrials(now(), page),
+						(subscription) =>
+							enqueueSubscriptionTrialEnd(queues, {
+								subscription_id: subscription.id,
+							}),
+					);
 				case "resume_check":
 					return enqueueDueSubscriptionResumes(
 						internalAdapter,
@@ -837,15 +840,16 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 						adapter,
 						apiVersion,
 					);
-				case "auto_finalize_check": {
-					const due =
-						await internalAdapter.findInvoicesDueForAutoFinalize(now());
-					const batch = due.slice(0, SCHEDULED_CHECK_BATCH_LIMIT);
-					for (const invoice of batch) {
-						await enqueueInvoiceFinalize(queues, { invoice_id: invoice.id });
-					}
-					return { due: due.length, enqueued: batch.length };
-				}
+				case "auto_finalize_check":
+					return sweepDueRows(
+						deps.context,
+						"auto_finalize",
+						SCHEDULED_CHECK_BATCH_LIMIT,
+						(page) =>
+							internalAdapter.findInvoicesDueForAutoFinalize(now(), page),
+						(invoice) =>
+							enqueueInvoiceFinalize(queues, { invoice_id: invoice.id }),
+					);
 				case "invoice_dunning_sweep":
 					return handleInvoiceDunningSweep(
 						deps.context,
