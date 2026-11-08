@@ -54,6 +54,10 @@ import {
 } from "@/core/payments/refund-reversal-claim";
 import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
 import {
+	currentReversalRequest,
+	recordRetiredReversalRequest,
+} from "@/core/providers/daraja/reversal-requests";
+import {
 	enqueueRefundInitiation,
 	enqueueRefundReversalStatusCheck,
 	refundInitiationJobId,
@@ -503,6 +507,23 @@ export const processRefund = (rateLimiter: RateLimiters) =>
 			transitionRefund(existing.status as RefundStatus, event);
 			if (isReversalFailureUnconfirmed(existing)) {
 				await refuseUnconfirmedReversal(ctx.context, existing);
+			}
+			const retiring = currentReversalRequest(existing);
+			if (retiring) {
+				try {
+					await recordRetiredReversalRequest(
+						ctx.context.options.redis,
+						existing.id,
+						retiring,
+					);
+				} catch (cause) {
+					throw new ApiError(
+						`Refund ${id} cannot be retried while its earlier reversal request cannot be recorded`,
+						"SERVICE_UNAVAILABLE",
+						503,
+						{ cause: cause instanceof Error ? cause.message : String(cause) },
+					);
+				}
 			}
 
 			const { result, event: stateEvent } = await atomicStateChange(
