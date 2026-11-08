@@ -109,7 +109,7 @@ A `429`, `502`, `503` or `504` response throttles every delivery to the endpoint
 
 - A `Retry-After` header sets the length: seconds or an HTTP date, at most 24 hours.
 - Without the header, the throttle lasts 60 seconds.
-- Every delivery to the endpoint, queued or new, waits until the throttle ends.
+- Every delivery to the endpoint, queued or new, waits until the throttle ends. A delivery queued more than 96 hours earlier sends anyway.
 - A throttled response counts as one failed attempt for the delivery and does not count toward the failure rule.
 - The endpoint response carries `throttled_until`, and the delivery's `error` reads, for example, `HTTP 429: throttled until 14:05 UTC (Retry-After 300 s)`.
 
