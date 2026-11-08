@@ -16,7 +16,6 @@ import type {
 	Price,
 	Product,
 	ProviderCallbackKind,
-	ProviderCallbackOutcome,
 	Providers,
 	RefundReason,
 	UsageAggregation,
@@ -31,6 +30,7 @@ import {
 	Model,
 	PaymentIntentStatus,
 	PaymentProviders,
+	ProviderCallbackOutcome,
 	ProrationBehavior,
 	RefundStatus,
 	SubscriptionScheduleStatus,
@@ -12976,11 +12976,17 @@ export const createInternalAdapter = (
 			return { id: result.id };
 		},
 
-		updateProviderCallback: async (id, patch) => {
-			await update("provider_callbacks", [{ field: "id", value: id }], {
-				...patch,
-				updated_at: realClock.now(),
-			});
+		updateProviderCallback: async (id, patch, options) => {
+			await update(
+				"provider_callbacks",
+				[
+					{ field: "id", value: id },
+					...(options?.onlyWhileReceived
+						? [{ field: "outcome", value: ProviderCallbackOutcome.RECEIVED }]
+						: []),
+				],
+				{ ...patch, updated_at: realClock.now() },
+			);
 		},
 
 		findProviderCallbackById: async (id) => {
