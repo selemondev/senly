@@ -38,6 +38,7 @@ import { buildEventData, getErrorMeta } from "@/core/api/utils/event-schema";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
+import { expireMeterCreditWithState } from "@/core/benefits/credit-expiry";
 import {
 	MAX_FULFILLMENT_ATTEMPTS,
 	recordFulfillmentTransition,
@@ -5073,6 +5074,37 @@ export const enqueueDueIncompleteExpiries = async (
 		});
 	}
 	return { due: due.length, enqueued: due.length };
+};
+
+export const expireDueMeterCredits = async (
+	context: PaymentContext,
+	internalAdapter: InternalAdapter,
+	adapter: DBAdapter,
+	limit: number,
+) => {
+	const due = await internalAdapter.findMeterCreditsDueForExpiry(now(), limit);
+	const expiryContext = { ...context, internalAdapter, adapter };
+	let expired = 0;
+	let failed = 0;
+	for (const creditId of due) {
+		try {
+			if ((await expireMeterCreditWithState(expiryContext, creditId)) > 0) {
+				expired += 1;
+			}
+		} catch (error) {
+			failed += 1;
+			context.logger.error(
+				error instanceof Error ? error : new Error(String(error)),
+				{
+					details: {
+						operation: "meter_credit_expiry_sweep",
+						creditId,
+					},
+				},
+			);
+		}
+	}
+	return { due: due.length, expired, failed };
 };
 
 export const handleSubscriptionIncompleteExpiry = async (
