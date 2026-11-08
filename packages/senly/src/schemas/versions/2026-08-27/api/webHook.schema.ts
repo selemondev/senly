@@ -30,9 +30,7 @@ export const webhookEndpointCreateRequestSchema = z.object({
 	event_shape: WebhookEventShapeSchema.default(WebhookEventShape.SNAPSHOT),
 	api_version: z.string(),
 	metadata: MetadataSchema.optional(),
-	secret: z
-		.union([z.literal("generate"), z.string().startsWith("whsec_")])
-		.optional(),
+	secret: z.string().optional(),
 });
 
 export const webhookEndpointRetrieveRequestSchema =
@@ -110,7 +108,7 @@ export const webhookEndpointSecretResponseSchema = z.object({
 export const webhookEndpointRotateSecretRequestSchema = z
 	.object({
 		expires_in_hours: z.number().int().min(0).max(168).default(24),
-		secret: z.string().startsWith("whsec_").optional(),
+		secret: z.string().optional(),
 		shared: z.literal(true).optional(),
 	})
 	.refine((data) => !(data.secret !== undefined && data.shared !== undefined), {
