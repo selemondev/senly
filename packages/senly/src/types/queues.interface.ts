@@ -228,6 +228,7 @@ export type EmailJobData =
 				invoice_id: string;
 				invoice_number: string;
 				amount_due: number;
+				amount_paid: number;
 				payment_link: string;
 				due_date: number;
 				stage: "upcoming" | "due" | "overdue";

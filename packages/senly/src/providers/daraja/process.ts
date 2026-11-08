@@ -16,6 +16,7 @@ import { realClock, runWithClock } from "@/core/context/clock";
 import { isBalanceFundingIntent, lockCustomer } from "@/core/customer-balance";
 import { stripPrefix } from "@/core/db/utils";
 import { isUniqueConstraintViolation } from "@/core/idempotency";
+import { checkInvoicePaymentAmount } from "@/core/invoices/partial-payments";
 import { isCallbackAmountAcceptable } from "@/core/payments/callback-amount";
 import { recordExternalReversal } from "@/core/payments/external-reversal";
 import {
@@ -193,14 +194,22 @@ export const mapDarajaTransactionStatus = (status?: string) => {
 
 type DarajaProcessingContext = Pick<
 	PaymentContext,
-	"internalAdapter" | "internalQueues"
+	"internalAdapter" | "internalQueues" | "options"
 >;
+
+const isPayableC2BAmount = (
+	context: DarajaProcessingContext,
+	invoice: InvoiceResponse,
+	amount: number,
+) =>
+	invoice.status === InvoiceStatus.OPEN &&
+	checkInvoicePaymentAmount(context.options, invoice, amount).ok;
 
 const evaluateC2BValidation = async (
 	context: DarajaProcessingContext,
 	callback: ParsedC2BCallback,
 ) => {
-	// Accepts only an open invoice's exact amount due, so reconciliation never sorts out ambiguous money later.
+	// Accepts at most the open invoice's amount due, so reconciliation never sorts out ambiguous money later.
 	const expectedShortCode = normalizeShortCode();
 	if (callback.business_short_code !== expectedShortCode) {
 		return {
@@ -246,10 +255,7 @@ const evaluateC2BValidation = async (
 		};
 	}
 
-	if (
-		quantizeToShillingMinorUnits(invoice.amount_due) !==
-		callback.transaction_amount
-	) {
+	if (!isPayableC2BAmount(context, invoice, callback.transaction_amount)) {
 		return {
 			validation_enabled: true,
 			validation_response: buildC2BValidationResponse({

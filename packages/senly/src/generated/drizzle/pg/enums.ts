@@ -87,6 +87,11 @@ export const collectionMethodType = pgEnum("collection_method_type", [
 	"SEND_INVOICE",
 ]);
 
+export const invoicePartialPayments = pgEnum("invoice_partial_payments", [
+	"allowed",
+	"disallowed",
+]);
+
 export const invoiceStatus = pgEnum("invoice_status", [
 	"DRAFT",
 	"OPEN",

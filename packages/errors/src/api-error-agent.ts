@@ -283,6 +283,10 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 	},
 	IDEMPOTENCY_REQUEST_FAILED: newIdempotencyKey,
 	IDEMPOTENCY_RECORD_EXPIRED: newIdempotencyKey,
+	INVOICE_PAYMENT_AMOUNT_INVALID: refusal(
+		"Send an amount in whole shillings between the minimum and the invoice's amount_due, or omit amount to pay the whole invoice.",
+		"Do not resend this amount; read context.reason, context.amount_due and context.minimum, then send a whole-shilling amount in that range or omit amount.",
+	),
 	PAYMENT_INTENT_ALREADY_PROCESSING: refusal(
 		"Wait for the payment intent to reach a final state before charging again.",
 		"Check GET /payment_intents/:id until it reaches a final state; never charge again while PROCESSING.",
