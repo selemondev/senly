@@ -691,19 +691,72 @@ const createReferenceEndpoint = (flat: Record<string, unknown>) => {
 	);
 };
 
+const routeMatches = (routePath: string, segments: string[]) => {
+	const routeSegments = routePath.split("/").slice(1);
+	return (
+		routeSegments.length === segments.length &&
+		routeSegments.every(
+			(segment, index) =>
+				segment === segments[index] || /^:[\w-]+$/.test(segment),
+		)
+	);
+};
+
+type RouterEndpoints = Parameters<typeof createRouter>[0];
+
+const methodNotAllowedResponse = (
+	endpoints: RouterEndpoints,
+	basePath: string,
+	request: Request,
+	response: Response,
+): Response | null => {
+	if (response.status !== 404 || response.body !== null) return null;
+	const pathname = new URL(request.url).pathname;
+	const base = basePath === "/" ? "" : basePath.replace(/\/+$/, "");
+	if (base && !pathname.startsWith(`${base}/`)) return null;
+	const path = pathname.slice(base.length);
+	if (path.length === 0 || /\/{2,}/.test(path) || path.endsWith("/")) {
+		return null;
+	}
+	const segments = path.split("/").slice(1);
+	const allowed = new Set<string>();
+	for (const endpoint of Object.values(endpoints)) {
+		if (!endpoint.path || endpoint.options.metadata?.SERVER_ONLY) continue;
+		if (!routeMatches(endpoint.path, segments)) continue;
+		for (const method of [endpoint.options.method].flat()) {
+			if (method !== "*") allowed.add(method);
+		}
+	}
+	if (allowed.size === 0 || allowed.has(request.method)) return null;
+	const allow = [...allowed].sort().join(", ");
+	const error = new ApiError(
+		`${request.method} is not allowed on ${path}. Allowed methods: ${allow}.`,
+		"METHOD_NOT_ALLOWED",
+		405,
+	);
+	error.headers = { Allow: allow };
+	const { body, status, headers } = errorResponse(error, requestIdFor(request));
+	return Response.json(body, { status, headers });
+};
+
 export const router = <O extends SenlyOptions>(ctx: PaymentContext<O>) => {
 	const flat = getRouterEndpoints(ctx);
 	flat.openapi = createReferenceEndpoint(flat);
 	const basePath = new URL(ctx.baseURL).pathname;
+	const endpoints = flat as RouterEndpoints;
 
-	return createRouter(flat as Parameters<typeof createRouter>[0], {
+	return createRouter(endpoints, {
 		routerContext: ctx,
 		openapi: { disabled: true },
 		basePath,
 		routerMiddleware: [],
 		allowedMediaTypes: ["application/json", "text/event-stream"],
 		onResponse: (response, request) =>
-			withRequestIdHeader(response, requestIdFor(request)),
+			withRequestIdHeader(
+				methodNotAllowedResponse(endpoints, basePath, request, response) ??
+					response,
+				requestIdFor(request),
+			),
 		onError: (thrown, request) => {
 			const requestId = requestIdFor(request);
 			const response = errorResponse(thrown, requestId);
