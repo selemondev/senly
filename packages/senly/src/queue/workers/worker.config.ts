@@ -1700,12 +1700,18 @@ const RETRY_CLASS_REASONS: Record<RetryClass, string> = {
 const buildArrearsEmailBody = (args: {
 	intro: string;
 	amountDue: number;
+	amountPaid?: number;
 	paymentLink: string;
 	due?: { date: number | undefined; timeZone: string };
 	details?: string[];
 	linkFallback?: string;
 }): { html: string; text: string } => {
 	const amount = formatKesMinorUnits(args.amountDue);
+	const partlyPaid = (args.amountPaid ?? 0) > 0;
+	const amountLabel = partlyPaid ? "Amount remaining" : "Amount due";
+	const paidLine = partlyPaid
+		? `Paid so far: ${formatKesMinorUnits(args.amountPaid ?? 0)}.`
+		: undefined;
 	const dueLine =
 		args.due?.date !== undefined
 			? `Due by ${formatDueDate(args.due.date, args.due.timeZone)}.`
@@ -1716,8 +1722,9 @@ const buildArrearsEmailBody = (args: {
 		"If the button does not work, paste this link into your browser:";
 
 	const html = `<div style="font-family:sans-serif;color:#111827;line-height:1.6;">
-  <p style="margin:0 0 8px;">${args.intro}</p>
+  <p style="margin:0 0 8px;">${args.intro} ${amountLabel}:</p>
   <p style="margin:0 0 4px;font-size:24px;font-weight:700;">${amount}</p>
+  ${paidLine ? `<p style="margin:0 0 8px;color:#6b7280;">${paidLine}</p>` : ""}
   ${dueLine ? `<p style="margin:0 0 8px;color:#6b7280;">${dueLine}</p>` : ""}
   ${details.map((line) => `<p style="margin:0 0 8px;">${line}</p>`).join("")}
   ${renderPayButton(args.paymentLink)}
@@ -1726,7 +1733,8 @@ const buildArrearsEmailBody = (args: {
 
 	const text = [
 		args.intro,
-		`Amount due: ${amount}`,
+		`${amountLabel}: ${amount}`,
+		paidLine,
 		dueLine,
 		...details,
 		`Pay here: ${args.paymentLink}`,
@@ -1784,7 +1792,7 @@ const buildEmailContent = (
 				};
 			}
 			const body = buildArrearsEmailBody({
-				intro: `Invoice #${payload.invoice_number} is ready. Amount due:`,
+				intro: `Invoice #${payload.invoice_number} is ready.`,
 				amountDue: payload.amount_due,
 				paymentLink: payload.payment_link,
 				due: { date: payload.due_date, timeZone },
@@ -1803,20 +1811,21 @@ const buildEmailContent = (
 			const stageCopy = {
 				upcoming: {
 					subject: `Reminder: Invoice #${payload.invoice_number} is due soon`,
-					intro: `A friendly reminder that invoice #${payload.invoice_number} is due soon. Amount due:`,
+					intro: `A friendly reminder that invoice #${payload.invoice_number} is due soon.`,
 				},
 				due: {
 					subject: `Invoice #${payload.invoice_number} is due today`,
-					intro: `Invoice #${payload.invoice_number} is due today. Amount due:`,
+					intro: `Invoice #${payload.invoice_number} is due today.`,
 				},
 				overdue: {
 					subject: `Overdue: Invoice #${payload.invoice_number} needs payment`,
-					intro: `Invoice #${payload.invoice_number} is now overdue. Please settle it to avoid interruption. Amount due:`,
+					intro: `Invoice #${payload.invoice_number} is now overdue. Please settle it to avoid interruption.`,
 				},
 			}[payload.stage];
 			const body = buildArrearsEmailBody({
 				intro: stageCopy.intro,
 				amountDue: payload.amount_due,
+				amountPaid: payload.amount_paid,
 				paymentLink: payload.payment_link,
 				due: { date: payload.due_date, timeZone },
 			});

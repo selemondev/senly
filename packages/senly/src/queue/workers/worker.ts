@@ -4856,6 +4856,7 @@ export const runInvoiceDunningAction = async (
 			invoice_id: invoice.id,
 			invoice_number: finalizedInvoiceNumber(invoice),
 			amount_due: invoice.amount_due,
+			amount_paid: invoice.amount_paid,
 			payment_link: paymentLink,
 			due_date: dueDate,
 			stage: action.stage,

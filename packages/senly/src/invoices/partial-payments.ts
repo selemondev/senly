@@ -1,0 +1,124 @@
+import { ApiError } from "@senly/errors";
+
+import {
+	isWholeShillingAmount,
+	KES_MINOR_UNITS_PER_SHILLING,
+	quantizeToShillingMinorUnits,
+} from "@/core/payments/money-scale";
+import type { SenlyOptions } from "@/core/types/init";
+
+export const PARTIAL_PAYMENTS_SETTINGS = ["allowed", "disallowed"] as const;
+
+export type PartialPaymentsSetting = (typeof PARTIAL_PAYMENTS_SETTINGS)[number];
+
+export type InvoicePaymentAmountRefusal =
+	| "not_positive_integer"
+	| "exceeds_amount_due"
+	| "not_whole_shillings"
+	| "below_minimum"
+	| "partial_payments_disallowed";
+
+export type InvoicePaymentAmountCheck =
+	| { ok: true; partial: boolean }
+	| { ok: false; reason: InvoicePaymentAmountRefusal };
+
+type PartialPaymentOptions = Pick<SenlyOptions, "invoices">;
+
+export const partialPaymentsAllowed = (
+	options: PartialPaymentOptions,
+	invoice: { partial_payments: string | null },
+): boolean =>
+	(invoice.partial_payments ??
+		options.invoices?.partialPayments ??
+		"allowed") === "allowed";
+
+export const minimumPartialPayment = (options: PartialPaymentOptions): number =>
+	Math.max(
+		options.invoices?.minimumPartialPayment ?? KES_MINOR_UNITS_PER_SHILLING,
+		KES_MINOR_UNITS_PER_SHILLING,
+	);
+
+export const minimumInvoicePayment = (
+	options: PartialPaymentOptions,
+	invoice: { amount_due: number; partial_payments: string | null },
+): number =>
+	partialPaymentsAllowed(options, invoice)
+		? Math.min(minimumPartialPayment(options), invoice.amount_due)
+		: invoice.amount_due;
+
+export const checkInvoicePaymentAmount = (
+	options: PartialPaymentOptions,
+	invoice: { amount_due: number; partial_payments: string | null },
+	amount: number,
+): InvoicePaymentAmountCheck => {
+	const fullAmount = quantizeToShillingMinorUnits(invoice.amount_due);
+	if (amount === invoice.amount_due || amount === fullAmount) {
+		return { ok: true, partial: false };
+	}
+	if (amount > fullAmount) {
+		return { ok: false, reason: "exceeds_amount_due" };
+	}
+	if (!partialPaymentsAllowed(options, invoice)) {
+		return { ok: false, reason: "partial_payments_disallowed" };
+	}
+	if (!isWholeShillingAmount(amount)) {
+		return { ok: false, reason: "not_whole_shillings" };
+	}
+	if (amount < minimumPartialPayment(options)) {
+		return { ok: false, reason: "below_minimum" };
+	}
+	return { ok: true, partial: true };
+};
+
+const AMOUNT_REFUSAL_MESSAGE: Record<InvoicePaymentAmountRefusal, string> = {
+	not_positive_integer: "is not a positive integer in minor units",
+	exceeds_amount_due: "is more than the invoice's amount_due",
+	not_whole_shillings: "is not a whole number of shillings",
+	below_minimum: "is below the smallest partial payment",
+	partial_payments_disallowed:
+		"is less than amount_due, and this invoice takes only full payments",
+};
+
+const invoicePaymentAmountError = (
+	options: PartialPaymentOptions,
+	invoice: { id: string; amount_due: number; partial_payments: string | null },
+	requested: unknown,
+	reason: InvoicePaymentAmountRefusal,
+) =>
+	new ApiError(
+		`Amount ${JSON.stringify(requested)} for invoice '${invoice.id}' ${AMOUNT_REFUSAL_MESSAGE[reason]}.`,
+		"INVOICE_PAYMENT_AMOUNT_INVALID",
+		reason === "not_positive_integer" ? 400 : 422,
+		{
+			reason,
+			amount: requested,
+			amount_due: invoice.amount_due,
+			minimum: minimumInvoicePayment(options, invoice),
+			partial_payments: partialPaymentsAllowed(options, invoice)
+				? "allowed"
+				: "disallowed",
+		},
+	);
+
+export const requireInvoicePaymentAmount = (
+	options: PartialPaymentOptions,
+	invoice: { id: string; amount_due: number; partial_payments: string | null },
+	requested: unknown,
+): number => {
+	if (requested === undefined || requested === null) return invoice.amount_due;
+	if (
+		typeof requested !== "number" ||
+		!Number.isSafeInteger(requested) ||
+		requested <= 0
+	) {
+		throw invoicePaymentAmountError(
+			options,
+			invoice,
+			requested,
+			"not_positive_integer",
+		);
+	}
+	const check = checkInvoicePaymentAmount(options, invoice, requested);
+	if (check.ok) return check.partial ? requested : invoice.amount_due;
+	throw invoicePaymentAmountError(options, invoice, requested, check.reason);
+};

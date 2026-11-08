@@ -44,6 +44,7 @@ import type {
 	InvoiceFinalizationBalance,
 } from "@/core/customer-balance";
 import type { AsyncLocalStorage } from "@/core/hooks";
+import type { PartialPaymentsSetting } from "@/core/invoices/partial-payments";
 import type { ResolvedSenlyPlugin } from "@/core/plugins/runtime";
 import type {
 	SenlyEndpointRegistry,
@@ -812,6 +813,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 			metadata?: Metadata;
 			payment_intent_id?: string;
 			payment_method_id?: string;
+			partial_payments?: PartialPaymentsSetting | null;
 		},
 	): Promise<InvoiceResponse>;
 	updateDraftInvoice(
@@ -821,6 +823,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 			collection_method?: string;
 			days_until_due?: number;
 			auto_advance?: boolean;
+			partial_payments?: PartialPaymentsSetting | null;
 			metadata?: Metadata;
 		},
 	): Promise<InvoiceResponse | null>;

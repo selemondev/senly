@@ -55,6 +55,7 @@ import {
 	stalePaymentIntentAmount,
 } from "@/core/customer-balance";
 import { violatesConstraint } from "@/core/idempotency";
+import { requireInvoicePaymentAmount } from "@/core/invoices/partial-payments";
 import {
 	applySucceededPaymentToInvoice,
 	runInvoicePaymentEffects,
@@ -225,6 +226,8 @@ const invoiceExample = {
 	amount_paid: 0,
 	balance_applied: 0,
 	amount_due: 250000,
+	amount_remaining: 250000,
+	partial_payments: null,
 	currency: "KES",
 	customer_name: "Amina Wanjiru",
 	customer_email: "amina.wanjiru@example.co.ke",
@@ -311,6 +314,12 @@ export const createInvoice = (rateLimiter: RateLimiters) =>
 												"Required when collection_method is SEND_INVOICE.",
 										},
 										description: { type: "string" },
+										partial_payments: {
+											type: "string",
+											enum: ["allowed", "disallowed"],
+											description:
+												"Whether the open invoice accepts payments smaller than its amount due. Omitted or null follows the instance option invoices.partialPayments.",
+										},
 										metadata: {
 											type: "object",
 											additionalProperties: { type: "string" },
@@ -385,6 +394,7 @@ export const createInvoice = (rateLimiter: RateLimiters) =>
 				collection_method,
 				days_until_due,
 				description,
+				partial_payments,
 				metadata,
 			} = ctx.body;
 
@@ -439,6 +449,7 @@ export const createInvoice = (rateLimiter: RateLimiters) =>
 										collection_method,
 										days_until_due,
 										description,
+										partial_payments,
 										metadata,
 									});
 								},
@@ -659,6 +670,13 @@ export const updateInvoice = (rateLimiter: RateLimiters) =>
 											description:
 												"Whether to auto-finalize and auto-charge, and send due-date reminders.",
 										},
+										partial_payments: {
+											type: "string",
+											enum: ["allowed", "disallowed"],
+											nullable: true,
+											description:
+												"Whether the open invoice accepts payments smaller than its amount due. Omitted or null follows the instance option invoices.partialPayments.",
+										},
 										metadata: {
 											type: "object",
 											additionalProperties: { type: "string" },
@@ -739,6 +757,7 @@ export const updateInvoice = (rateLimiter: RateLimiters) =>
 				collection_method,
 				days_until_due,
 				auto_advance,
+				partial_payments,
 				metadata,
 			} = ctx.body;
 
@@ -786,6 +805,11 @@ export const updateInvoice = (rateLimiter: RateLimiters) =>
 							auto_advance !== existing.auto_advance
 						)
 							previous_attributes.auto_advance = existing.auto_advance;
+						if (
+							partial_payments !== undefined &&
+							partial_payments !== existing.partial_payments
+						)
+							previous_attributes.partial_payments = existing.partial_payments;
 						if (metadata !== undefined)
 							previous_attributes.metadata = existing.metadata;
 
@@ -800,6 +824,7 @@ export const updateInvoice = (rateLimiter: RateLimiters) =>
 											collection_method,
 											days_until_due,
 											auto_advance,
+											partial_payments,
 											metadata,
 										});
 									if (updated) return updated;
@@ -1217,7 +1242,7 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 					summary: "Pay an invoice",
 					tags: ["Invoices"],
 					description:
-						"Attempt to pay an open or uncollectible invoice. Triggers an STK push to the customer's payment method. " +
+						"Attempt to pay an open or uncollectible invoice. Triggers an STK push to the customer's payment method for amount_due, or for `amount` when it pays part of the invoice. " +
 						"A retry with the same Idempotency-Key and body returns the first response; the same key with a different body returns 422 IDEMPOTENCY_KEY_REUSE.",
 					parameters: [idempotencyKeyParameter(false)],
 					requestBody: {
@@ -1230,6 +1255,12 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 											description:
 												"Override the default payment method for this payment attempt.",
 										}),
+										amount: {
+											type: "integer",
+											minimum: 1,
+											description:
+												"Amount to charge in minor units, in whole shillings. Defaults to amount_due. A smaller amount pays an instalment and leaves the invoice OPEN with the rest due.",
+										},
 									},
 								},
 								example: {
@@ -1317,12 +1348,14 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 						},
 						"415": unsupportedMediaTypeResponse,
 						"422": {
-							description: "Idempotency key reused with a different request",
+							description:
+								"Idempotency key reused with a different request, or the amount cannot be paid on this invoice",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
 									schema: errorSchema("invalid_request_error", [
 										"IDEMPOTENCY_KEY_REUSE",
+										"INVOICE_PAYMENT_AMOUNT_INVALID",
 									]),
 								},
 							},
@@ -1337,7 +1370,7 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 		async (ctx) => {
 			const startedAt = realClock.now().getTime();
 			const { id } = ctx.params;
-			const { payment_method_id } = ctx.body;
+			const { payment_method_id, amount } = ctx.body;
 			let idempotency: RouteIdempotency<InvoiceResponse> | undefined;
 
 			try {
@@ -1364,6 +1397,11 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 				}
 
 				transitionInvoice(existing.status as InvoiceStatus, { type: "PAY" });
+				const paymentAmount = requireInvoicePaymentAmount(
+					ctx.context.options,
+					existing,
+					amount,
+				);
 
 				const customer = await ctx.context.internalAdapter.findCustomerById(
 					existing.customer_id,
@@ -1476,7 +1514,7 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 								PaymentIntentStatus.REQUIRES_CONFIRMATION,
 								PaymentIntentStatus.REQUIRES_ACTION,
 							].includes(paymentIntent.status as PaymentIntentStatus) &&
-							paymentIntent.amount !== existing.amount_due
+							paymentIntent.amount !== paymentAmount
 						) {
 							const stale = paymentIntent;
 							const { result: canceled, event: canceledEvent } =
@@ -1579,6 +1617,11 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 										transitionInvoice(current.status as InvoiceStatus, {
 											type: "PAY",
 										});
+										const chargeAmount = requireInvoicePaymentAmount(
+											ctx.context.options,
+											current,
+											amount,
+										);
 
 										const open = (
 											await internalAdapter.findPaymentIntentsByInvoice(id)
@@ -1608,7 +1651,7 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 													409,
 												);
 											}
-											if (!adopted && intent.amount === current.amount_due) {
+											if (!adopted && intent.amount === chargeAmount) {
 												adopted = intent;
 												continue;
 											}
@@ -1632,7 +1675,7 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 										const target =
 											adopted ??
 											(await internalAdapter.createPaymentIntent({
-												amount: current.amount_due,
+												amount: chargeAmount,
 												currency: Currency.KES,
 												phone_number: paymentMethod.phone_number,
 												customer_id: current.customer_id,
@@ -1856,6 +1899,7 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 					invoiceId: id,
 					input: {
 						payment_method_id: payment_method_id ?? null,
+						amount: amount ?? null,
 					},
 				});
 				throw refusal;
