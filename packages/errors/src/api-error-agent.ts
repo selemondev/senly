@@ -261,6 +261,10 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		"Use a price whose meter is active, or set active: true on the meter named in context.meter_id with PUT /meters/:id before sending the request again.",
 		"Do not retry as is; use a price whose meter is active, or reactivate the meter named in context.meter_id first.",
 	),
+	PRICE_TIERS_INCOMPLETE: refusal(
+		"Add tiers ending in a tier with up_to null to the price named in context.price_id with POST /prices/:price_id/tiers before sending the request again.",
+		"Do not retry as is; give the price named in context.price_id a tier set ending in up_to null first, or use another price.",
+	),
 	SUBSCRIPTION_PERIOD_PENDING_RENEWAL: {
 		action:
 			"Send the request again once GET /subscriptions/:id for the subscription named in context.subscription_id shows a current_period_end in the future.",
