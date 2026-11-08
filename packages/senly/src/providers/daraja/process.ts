@@ -34,7 +34,7 @@ import {
 	hashProviderPayload,
 	serializeProviderPayload,
 } from "../provider-events";
-import { recordRepeatedDelivery } from "./callback-log";
+import { recordRepeatedDelivery, redactCallbackBody } from "./callback-log";
 import {
 	buildC2BValidationResponse,
 	parseC2BCallbackBody,
@@ -717,7 +717,7 @@ export const processTransactionStatusResult = async (
 				provider_account_id: DARAJA_PROVIDER_ACCOUNT_ID,
 				event_id: eventId,
 				event_type: "transaction.status.result",
-				raw_payload: serializeProviderPayload(body),
+				raw_payload: serializeProviderPayload(redactCallbackBody(body)),
 				payload_hash: hashProviderPayload(body),
 				status: "processed",
 				processed_at: realClock.now(),
