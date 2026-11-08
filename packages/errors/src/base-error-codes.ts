@@ -110,6 +110,12 @@ export const SENLY_BASE_ERROR_CODES = defineErrorCodes({
 		"Payment receipt is already applied to an invoice or a customer balance",
 	PAYMENT_RECEIPT_UNVERIFIED:
 		"Payment receipt is not yet confirmed with Safaricom",
+	PAYMENT_RECEIPT_CONFLICTING:
+		"Payment receipt has conflicting confirmations from Safaricom",
+	PAYMENT_INTENT_ALREADY_REVERSED:
+		"Payment intent is already fully reversed by an external reversal",
+	REFUND_PROVIDER_REFERENCE_IN_USE:
+		"Another refund already holds this provider reference",
 	PAYMENT_METHOD_NOT_FOUND: "Payment method not found",
 	STK_PUSH_FAILED: "STK push initiation failed",
 	PAYMENT_FAILED: "Payment processing failed",
