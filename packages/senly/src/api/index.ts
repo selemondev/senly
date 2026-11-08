@@ -90,6 +90,12 @@ import {
 	retrieveCheckoutSessionByPublicToken,
 } from "./routes/checkout-sessions";
 import {
+	createCreditNote,
+	listCreditNotes,
+	retrieveCreditNote,
+	voidCreditNote,
+} from "./routes/credit-notes";
+import {
 	createCustomerBalanceTransaction,
 	listCustomerBalanceTransactions,
 	retrieveCustomerBalanceTransaction,
@@ -490,6 +496,12 @@ export const createEndpointTree = (rateLimiters: RateLimiters) => {
 		},
 		customerBalanceTransactions: {
 			retrieve: retrieveCustomerBalanceTransaction(rateLimiters),
+		},
+		creditNotes: {
+			create: createCreditNote(rateLimiters),
+			retrieve: retrieveCreditNote(rateLimiters),
+			list: listCreditNotes(rateLimiters),
+			void: voidCreditNote(rateLimiters),
 		},
 		checkout: {
 			sessions: {

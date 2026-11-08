@@ -21,6 +21,7 @@ const CORE_NAMESPACE_KEYS = new Set([
 	"pay",
 	"paymentIntents",
 	"refunds",
+	"creditNotes",
 	"providers",
 	"webhooks",
 	"webhookDeliveries",

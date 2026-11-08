@@ -123,6 +123,19 @@ export const SENLY_BASE_ERROR_CODES = defineErrorCodes({
 		"Payment receipt has conflicting confirmations from Safaricom",
 	PAYMENT_INTENT_ALREADY_REVERSED:
 		"Payment intent has nothing left to reverse, and an external reversal is recorded on it",
+	REFUND_LINKED_TO_CREDIT_NOTE:
+		"The refund pays out an issued credit note and cannot be canceled",
+	CREDIT_NOTE_NOT_FOUND: "Credit note not found",
+	CREDIT_NOTE_INVOICE_NOT_CREDITABLE:
+		"Credit notes apply to OPEN or PAID invoices only",
+	CREDIT_NOTE_OUTCOME_NOT_ALLOWED:
+		"The credit note outcome does not fit the invoice status",
+	CREDIT_NOTE_AMOUNT_EXCEEDS_INVOICE:
+		"The credit note amount is more than is left to credit",
+	CREDIT_NOTE_LINE_NOT_FOUND: "The invoice item is not on this invoice",
+	CREDIT_NOTE_REFUND_UNAVAILABLE:
+		"The invoice has no M-PESA payment left to refund for this amount",
+	CREDIT_NOTE_NOT_VOIDABLE: "The credit note cannot be voided",
 	REFUND_PROVIDER_REFERENCE_IN_USE:
 		"Another refund already holds this provider reference",
 	PAYMENT_METHOD_NOT_FOUND: "Payment method not found",

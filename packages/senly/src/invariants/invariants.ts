@@ -239,16 +239,18 @@ export const invoiceArithmetic: Invariant = {
 					evidence: { id: inv.id, total: inv.total, expectedTotal },
 				});
 			}
-			if (inv.amountDue !== inv.total - inv.amountPaid) {
+			const amountCredited = inv.amountCredited ?? 0;
+			if (inv.amountDue !== inv.total - inv.amountPaid - amountCredited) {
 				violations.push({
 					invariant: "I6_INVOICE_ARITHMETIC",
 					severity: "HIGH",
-					detail: "invoice amountDue != total - amountPaid",
+					detail: "invoice amountDue != total - amountPaid - amountCredited",
 					evidence: {
 						id: inv.id,
 						amountDue: inv.amountDue,
 						total: inv.total,
 						amountPaid: inv.amountPaid,
+						amountCredited,
 					},
 				});
 			}

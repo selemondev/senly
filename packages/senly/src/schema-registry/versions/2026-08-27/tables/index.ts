@@ -11,6 +11,7 @@ import { benefitOauthLinkSchema } from "./benefit-oauth-links";
 import { benefitSchema } from "./benefits";
 import { checkoutSessionLineItemSchema } from "./checkout-session-line-items";
 import { checkoutSessionSchema } from "./checkout-sessions";
+import { creditNoteSchema } from "./credit-notes";
 import { customerBalanceTransactionSchema } from "./customer-balance-transactions";
 import { customerMeterCreditAdjustmentSchema } from "./customer-meter-credit-adjustments";
 import { customerMeterCreditAllocationSchema } from "./customer-meter-credit-allocations";
@@ -73,6 +74,7 @@ export { benefitOauthLinkSchema } from "./benefit-oauth-links";
 export { benefitSchema } from "./benefits";
 export { checkoutSessionLineItemSchema } from "./checkout-session-line-items";
 export { checkoutSessionSchema } from "./checkout-sessions";
+export { creditNoteSchema } from "./credit-notes";
 export { customerBalanceTransactionSchema } from "./customer-balance-transactions";
 export { customerMeterCreditAdjustmentSchema } from "./customer-meter-credit-adjustments";
 export { customerMeterCreditAllocationSchema } from "./customer-meter-credit-allocations";
@@ -184,4 +186,5 @@ export const tables_2026_08_27 = {
 	customerPortalSessionSchema: customerPortalSessionSchema,
 	usageAlertSchema: usageAlertSchema,
 	paymentLinkSchema: paymentLinkSchema,
+	creditNoteSchema: creditNoteSchema,
 } as const;

@@ -21,6 +21,7 @@
     "mpesa-callbacks",
     "refunds",
     "customer-balance",
+    "credit-notes",
     "entitlements",
     "reports",
     "plugins",

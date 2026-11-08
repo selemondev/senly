@@ -11,6 +11,8 @@ export {
 	balanceAppliedPosting,
 	balanceFundedPosting,
 	balanceReturnedPosting,
+	creditNoteCreditedPosting,
+	creditNoteVoidedPosting,
 	creditsDebitedPosting,
 	creditsGrantedPosting,
 	paymentCapturedPosting,

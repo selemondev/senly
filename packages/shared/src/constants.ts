@@ -268,6 +268,9 @@ export enum EventsEnum {
 	REFUND_FAILED = "refund.failed",
 	REFUND_CANCELED = "refund.canceled",
 
+	CREDIT_NOTE_CREATED = "credit_note.created",
+	CREDIT_NOTE_VOIDED = "credit_note.voided",
+
 	BENEFIT_CREATED = "benefit.created",
 	BENEFIT_UPDATED = "benefit.updated",
 	BENEFIT_DELETED = "benefit.deleted",
@@ -389,6 +392,25 @@ export enum RefundReason {
 	EXTERNAL_REVERSAL = "EXTERNAL_REVERSAL",
 }
 
+export enum CreditNoteStatus {
+	ISSUED = "ISSUED",
+	VOID = "VOID",
+}
+
+export enum CreditNoteOutcome {
+	REDUCE_AMOUNT_DUE = "REDUCE_AMOUNT_DUE",
+	REFUND = "REFUND",
+	CUSTOMER_BALANCE = "CUSTOMER_BALANCE",
+}
+
+export enum CreditNoteReason {
+	DUPLICATE = "DUPLICATE",
+	FRAUDULENT = "FRAUDULENT",
+	ORDER_CHANGE = "ORDER_CHANGE",
+	PRODUCT_UNSATISFACTORY = "PRODUCT_UNSATISFACTORY",
+	OTHER = "OTHER",
+}
+
 export enum RefundStatus {
 	PENDING = "PENDING",
 	PROCESSING = "PROCESSING",
@@ -417,6 +439,8 @@ export enum CustomerBalanceTransactionType {
 	REFUND_RETURNED = "REFUND_RETURNED",
 	REFUND_RECLAIMED = "REFUND_RECLAIMED",
 	ADJUSTMENT = "ADJUSTMENT",
+	CREDIT_NOTE = "CREDIT_NOTE",
+	CREDIT_NOTE_VOID = "CREDIT_NOTE_VOID",
 }
 
 export enum LedgerDirection {

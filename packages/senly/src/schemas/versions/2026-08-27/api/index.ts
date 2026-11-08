@@ -739,3 +739,17 @@ export {
 	webhookDeliveryRetrieveRequestSchema,
 	webhookDeliveryRetryRequestSchema,
 } from "./webHook-delivery.schema";
+export {
+	type CreditNoteCreateRequest,
+	type CreditNoteLineResponse,
+	type CreditNoteListRequest,
+	type CreditNoteListResponse,
+	type CreditNoteResponse,
+	creditNoteCreateRequestSchema,
+	creditNoteLineRequestSchema,
+	creditNoteLineResponseSchema,
+	creditNoteListRequestSchema,
+	creditNoteListResponseSchema,
+	creditNoteResponseSchema,
+	creditNoteRetrieveRequestSchema,
+} from "./credit-note.schema";
