@@ -3284,7 +3284,16 @@ export const createInternalAdapter = (
 		if (remainder.expires_at === null) return false;
 		const unrenewed = await findMany("subscriptions", [
 			{ field: "customer_id", value: remainder.customer_id },
-			{ field: "status", value: SubscriptionStatus.ACTIVE },
+			{
+				field: "status",
+				value: [
+					SubscriptionStatus.ACTIVE,
+					SubscriptionStatus.PAST_DUE,
+					SubscriptionStatus.UNPAID,
+					SubscriptionStatus.PAUSED,
+				],
+				operator: "in",
+			},
 			{
 				field: "current_period_end",
 				value: remainder.expires_at,
