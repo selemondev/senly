@@ -2,11 +2,11 @@ import type { EmailAdapter } from "@senly/email";
 import { EmailDeliveryError } from "@senly/email";
 import { WebhookDeliveryError } from "@senly/errors";
 import { createWorkerLog } from "@senly/logger";
-import type { RefundStatus } from "@senly/shared";
 import {
 	EventsEnum,
 	PaymentIntentStatus,
 	ProviderCallbackOutcome,
+	RefundStatus,
 	WebHookStatus,
 	WebhookEndpointDisabledReason,
 } from "@senly/shared";
@@ -43,11 +43,13 @@ import {
 	verifyC2BConfirmation,
 } from "@/core/payments/pull-sweeper";
 import {
+	conflictingRefundId,
 	flagUnconfirmedReversal,
 	isAwaitingReceipt,
 	isRefundUnsent,
 	markReversalResultNotReceived,
 	refundProcessingAttempt,
+	requeueStoredReversalResult,
 } from "@/core/payments/refund-reversal-claim";
 import {
 	reconcileStaleRefund,
@@ -154,6 +156,7 @@ import {
 	handlePaymentStatusPoll,
 	resolveUnconfirmedPaymentInitiations,
 	handleRefundInitiation,
+	holdsReversalClaim,
 	handleRefundResult,
 	handleSubscriptionCancel,
 	handleSubscriptionDunning,
@@ -1015,10 +1018,25 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 					let errored = 0;
 					let reenqueued = 0;
 					let unconfirmed = 0;
+					let rechecked = 0;
 					const written = new Set<string>();
 					for (const refund of candidates) {
 						if (!staleIds.has(refund.id) || isAwaitingReceipt(refund)) continue;
 						try {
+							const claimantId = conflictingRefundId(refund);
+							const claimant = claimantId
+								? await internalAdapter.findRefundById(claimantId)
+								: null;
+							if (
+								claimant &&
+								(claimant.status === RefundStatus.FAILED ||
+									claimant.status === RefundStatus.CANCELED) &&
+								!holdsReversalClaim(claimant)
+							) {
+								await requeueStoredReversalResult(queues, refund, claimant);
+								rechecked++;
+								continue;
+							}
 							if (isRefundUnsent(refund)) {
 								await enqueueRefundInitiation(
 									queues,
@@ -1124,6 +1142,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 						errored,
 						reenqueued,
 						unconfirmed,
+						rechecked,
 					};
 				}
 				case "pull_recovery_sweep": {
