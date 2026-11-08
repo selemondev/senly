@@ -1038,6 +1038,11 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		"Check that the link matches the payment link sent with the invoice.",
 		"Do not retry this token; ask the customer for the payment link sent with their invoice.",
 	),
+	RECEIPT_NOT_AVAILABLE: waitThen(
+		"Request the receipt after the invoice is paid; GET /pay/:token/status returns paid: true once it is.",
+		10,
+		"poll GET /pay/:token/status until paid is true and request the receipt again.",
+	),
 	WEBHOOK_ENDPOINT_NOT_FOUND: notFound(
 		"webhook endpoints",
 		"/webhook-endpoints",

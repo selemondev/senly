@@ -241,6 +241,10 @@ export class DomainLaneError extends Error {
 	}
 }
 
+export type InvoicePdf = { filename: string; blob: Blob };
+
+const PDF_FILENAME = /filename="([^"]+)"/;
+
 export type DomainClient = {
 	id: string;
 	fetchOverview(signal?: AbortSignal): Promise<DomainOverview>;
@@ -467,6 +471,7 @@ export type DomainClient = {
 		signal?: AbortSignal,
 	): Promise<InvoiceList>;
 	getInvoice(id: string, signal?: AbortSignal): Promise<InvoiceDetail>;
+	getInvoicePdf(id: string, signal?: AbortSignal): Promise<InvoicePdf>;
 	createInvoice(
 		input: InvoiceCreateInputDraft,
 		signal?: AbortSignal,
@@ -617,12 +622,11 @@ export const createDomainClient = (
 
 	type Write = { method: "POST" | "PUT" | "DELETE"; body?: unknown };
 
-	const request = async <T>(
+	const send = async (
 		path: string,
-		schema: z.ZodType<T>,
 		signal: AbortSignal | undefined,
 		write?: Write,
-	): Promise<T> => {
+	): Promise<Response> => {
 		const headers: Record<string, string> = {
 			"x-studio-token": pairing.token,
 		};
@@ -660,8 +664,21 @@ export const createDomainClient = (
 			);
 		}
 		if (!response.ok) return laneError(response, path);
-		return readConnectorBody(response, schema, path, client.target);
+		return response;
 	};
+
+	const request = async <T>(
+		path: string,
+		schema: z.ZodType<T>,
+		signal: AbortSignal | undefined,
+		write?: Write,
+	): Promise<T> =>
+		readConnectorBody(
+			await send(path, signal, write),
+			schema,
+			path,
+			client.target,
+		);
 
 	const customerPath = (id: string): string =>
 		`${DOMAIN_LANE_BASE}/customers/${encodeURIComponent(id)}`;
@@ -1114,6 +1131,24 @@ export const createDomainClient = (
 		},
 		getInvoice: (id, signal) =>
 			request(invoicePath(id), invoiceDetailSchema, signal),
+		getInvoicePdf: async (id, signal) => {
+			const path = `${invoicePath(id)}/pdf`;
+			const response = await send(path, signal);
+			const filename = PDF_FILENAME.exec(
+				response.headers.get("content-disposition") ?? "",
+			)?.[1];
+			if (
+				filename === undefined ||
+				response.headers.get("content-type") !== "application/pdf"
+			) {
+				throw new ConnectorError(
+					"protocol",
+					`Connector answered ${path} with something that is not a PDF.`,
+					response.status,
+				);
+			}
+			return { filename, blob: await response.blob() };
+		},
 		createInvoice: (input, signal) =>
 			request(`${DOMAIN_LANE_BASE}/invoices`, invoiceSummarySchema, signal, {
 				method: "POST",

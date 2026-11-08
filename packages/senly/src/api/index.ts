@@ -128,6 +128,7 @@ import {
 	updateInvoice,
 	voidInvoice,
 } from "./routes/invoices";
+import { retrieveInvoicePdf } from "./routes/invoices/documents";
 import { exportLedgerEntries, listLedgerEntries } from "./routes/ledger";
 import {
 	deactivateLicenseKeyActivation,
@@ -154,6 +155,7 @@ import {
 	retrievePaymentByToken,
 	retrievePaymentStatusByToken,
 } from "./routes/pay";
+import { retrieveReceiptPdfByToken } from "./routes/pay/receipt";
 import {
 	cancelPaymentIntent,
 	confirmPaymentIntent,
@@ -557,6 +559,7 @@ export const createEndpointTree = (rateLimiters: RateLimiters) => {
 		invoices: {
 			create: createInvoice(rateLimiters),
 			retrieve: retrieveInvoice(rateLimiters),
+			pdf: retrieveInvoicePdf(rateLimiters),
 			update: updateInvoice(rateLimiters),
 			finalize: finalizeInvoice(rateLimiters),
 			pay: payInvoice(rateLimiters),
@@ -575,6 +578,7 @@ export const createEndpointTree = (rateLimiters: RateLimiters) => {
 		pay: {
 			retrieve: retrievePaymentByToken(rateLimiters),
 			status: retrievePaymentStatusByToken(rateLimiters),
+			receipt: retrieveReceiptPdfByToken(rateLimiters),
 			initiate: initiatePaymentByToken(rateLimiters),
 		},
 		paymentIntents: {

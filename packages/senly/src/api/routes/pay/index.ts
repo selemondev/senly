@@ -56,7 +56,7 @@ import {
 	requirePayQueues,
 } from "./link-payment";
 
-const payLinkErrorResponse = (
+export const payLinkErrorResponse = (
 	description: string,
 	codes: string[],
 	opts?: { refusal?: boolean },
@@ -100,7 +100,7 @@ const unavailableTokenResponse = payLinkErrorResponse(
 	{ refusal: true },
 );
 
-const unavailableReason = (status: string): PayLinkUnavailableReason => {
+export const unavailableReason = (status: string): PayLinkUnavailableReason => {
 	switch (status) {
 		case InvoiceStatus.PAID:
 			return "paid";
@@ -118,7 +118,7 @@ const REFUSAL_MESSAGE: Record<PayLinkUnavailableReason, string> = {
 	nothing_due: "This invoice has nothing due.",
 };
 
-const payLinkRefusal = (
+export const payLinkRefusal = (
 	reason: PayLinkUnavailableReason,
 	code: string,
 	status: 400 | 410,

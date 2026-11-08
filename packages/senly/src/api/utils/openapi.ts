@@ -30,6 +30,7 @@ export type SenlyOpenAPIResponse = Omit<
 		"text/plain"?: { schema?: BetterCallOpenAPISchema };
 		"text/csv"?: { schema?: BetterCallOpenAPISchema };
 		"text/html"?: { schema?: BetterCallOpenAPISchema };
+		"application/pdf"?: { schema: { type: "string"; format: "binary" } };
 	};
 };
 

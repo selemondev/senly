@@ -1831,10 +1831,18 @@ const buildEmailContent = (
 				EmailJobData,
 				{ type: "invoice.paid" }
 			>["data"];
+			const paidLine = `Payment of ${formatKesMinorUnits(payload.amount_paid)} received for invoice #${payload.invoice_number}.`;
+			if (!payload.receipt_link) {
+				return {
+					subject: `Payment received — Invoice #${payload.invoice_number}`,
+					html: `<p>${paidLine}</p>`,
+					text: paidLine,
+				};
+			}
 			return {
 				subject: `Payment received — Invoice #${payload.invoice_number}`,
-				html: `<p>Thank you! We received your payment of ${formatKesMinorUnits(payload.amount_paid)}.</p>`,
-				text: `Thank you! We received your payment of ${formatKesMinorUnits(payload.amount_paid)}.`,
+				html: `<p>${paidLine}</p><p><a href="${payload.receipt_link}">Download the receipt</a></p>`,
+				text: `${paidLine}\nReceipt: ${payload.receipt_link}`,
 			};
 		}
 		case "invoice.payment_failed": {
