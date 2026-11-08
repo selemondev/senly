@@ -105,7 +105,7 @@ With the handler mounted at `/api/billing`:
 
 - `starting_after` and `ending_before` take `pcb_` ids and cannot be combined.
 - `payment_intent` takes a `pi_` id.
-- `created[gte]` and `created[lt]` take unix seconds.
+- `created[gte]` and `created[lt]` take unix seconds from 0 to 253402300799 (the end of year 9999).
 
 ```bash title="Terminal"
 curl "http://localhost:3000/api/billing/provider_callbacks?kind=stk&outcome=processed&limit=20"
