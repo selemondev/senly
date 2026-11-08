@@ -59,6 +59,7 @@ import {
 	type CustomerBalanceEffectsInput,
 	type CustomerBalanceWriter,
 	type InvoiceFinalizationBalance,
+	isBalanceFundingIntent,
 	lockOpenInvoicesForBalance,
 	returnAppliedBalance,
 } from "@/core/customer-balance";
@@ -170,6 +171,7 @@ import type {
 	SubscriptionListResponse,
 	SubscriptionPauseRequest,
 	SubscriptionProrationCredit,
+	SubscriptionProrationRefund,
 	SubscriptionResponse as PublicSubscriptionResponse,
 	SubscriptionResumeRequest,
 	SubscriptionScheduleResponse,
@@ -185,6 +187,10 @@ import type {
 	WebhookEndpointCreateRequest,
 	WebhookEndpointResponse,
 } from "@/core/schemas";
+import {
+	computeRefundableAmount,
+	REFUND_CONSUMING_STATUSES,
+} from "@/core/schemas";
 import { LINE_AMOUNT_LIMIT_MESSAGE } from "@/core/schemas/versions/2026-08-27/api/invoice-items.schema";
 import {
 	addBillingPeriods,
@@ -192,6 +198,10 @@ import {
 	nextBillingPeriodEnd,
 	RENEWING_SUBSCRIPTION_STATUSES,
 } from "@/core/subscriptions/billing-period";
+import {
+	prorationRefundNotAvailable,
+	splitCancelCredit,
+} from "@/core/subscriptions/cancel-refund";
 import {
 	PRORATION_CREDIT_NOT_SUPPORTED_MESSAGE,
 	SUBSCRIPTION_PRORATION_PURPOSE_KEY,
@@ -4704,6 +4714,119 @@ export const createInternalAdapter = (
 		);
 	};
 
+	const refundUnusedPeriod = async (
+		subscription: DbSubscription,
+		paidInvoices: DbInvoice[],
+		owed: number,
+	): Promise<SubscriptionProrationRefund> => {
+		const invoices = paidInvoices
+			.filter(
+				(invoice) =>
+					invoice.status === InvoiceStatus.PAID && invoice.payment_intent_id,
+			)
+			.sort((a, b) => b.created_at.getTime() - a.created_at.getTime());
+		const intentIds = [
+			...new Set(invoices.map((invoice) => invoice.payment_intent_id!)),
+		].sort();
+		const intents = intentIds.length
+			? await findMany(
+					"payment_intents",
+					[{ field: "id", value: intentIds, operator: "in" }],
+					{ lock: "update", sortBy: { field: "id", direction: "asc" } },
+				)
+			: [];
+		const intentById = new Map(intents.map((intent) => [intent.id, intent]));
+		const sources = [];
+		const used = new Map<string, number>();
+		for (const invoice of invoices) {
+			const intent = intentById.get(invoice.payment_intent_id!);
+			if (
+				!intent ||
+				intent.status !== PaymentIntentStatus.SUCCEEDED ||
+				isBalanceFundingIntent(intent)
+			) {
+				continue;
+			}
+			const prior = await findMany("refunds", [
+				{ field: "payment_intent_id", value: intent.id },
+				{ field: "status", value: REFUND_CONSUMING_STATUSES, operator: "in" },
+			]);
+			if (
+				prior.some(
+					(refund) =>
+						refund.status === RefundStatus.PENDING ||
+						refund.status === RefundStatus.PROCESSING,
+				)
+			) {
+				continue;
+			}
+			const cash =
+				invoice.amount_paid -
+				Math.min(invoice.amount_paid, Number(invoice.balance_applied));
+			const intentRemaining = computeRefundableAmount(
+				intent.amount,
+				prior.reduce((sum, refund) => sum + refund.amount, 0) +
+					(used.get(intent.id) ?? 0),
+			);
+			const refundable = Math.min(cash, intentRemaining);
+			if (refundable <= 0) continue;
+			used.set(intent.id, (used.get(intent.id) ?? 0) + refundable);
+			sources.push({
+				paymentIntentId: intent.id,
+				provider: intent.payment_provider,
+				refundable,
+				intentRemaining,
+			});
+		}
+
+		const split = splitCancelCredit(owed, sources);
+		if (split.refunded <= 0) throw prorationRefundNotAvailable();
+
+		const totals = new Map<string, number>();
+		for (const part of split.refunds) {
+			totals.set(
+				part.paymentIntentId,
+				(totals.get(part.paymentIntentId) ?? 0) + part.amount,
+			);
+		}
+		const refunds: DbRefund[] = [];
+		for (const [paymentIntentId, amount] of totals) {
+			const intent = intentById.get(paymentIntentId)!;
+			refunds.push(
+				await create("refunds", {
+					payment_intent_id: intent.id,
+					customer_id: intent.customer_id,
+					amount,
+					currency: intent.currency,
+					reason: "OTHER",
+					status: RefundStatus.PROCESSING,
+					payment_provider: intent.payment_provider,
+					description: `Unused time on canceled subscription ${addPrefix("subscriptions", subscription.id)}`,
+					idempotency_key: `subscription_cancel:${subscription.id}:${intent.id}`,
+					test_clock_id: intent.test_clock_id,
+					metadata: {
+						subscription_id: addPrefix("subscriptions", subscription.id),
+					},
+					...createTimestampPair(),
+				}),
+			);
+		}
+
+		return {
+			amount: split.refunded,
+			currency: refunds[0]!.currency,
+			refunds: refunds.map((refund) => ({
+				id: addPrefix("refunds", refund.id),
+				payment_intent_id: addPrefix(
+					"payment_intents",
+					refund.payment_intent_id,
+				),
+				amount: refund.amount,
+				status: refund.status,
+			})),
+		};
+	};
+
 	const creditClosingProrationToBalance = async (
 		subscription: DbSubscription,
 		pendingNet: number,
@@ -7825,6 +7948,8 @@ export const createInternalAdapter = (
 
 				let nextItems = existingItems;
 				let nextPrices: DbPrice[] = [];
+				let intervalChanged = false;
+				const changedAt = now();
 
 				if (data.items) {
 					if (!data.items.length) {
@@ -7869,18 +7994,6 @@ export const createInternalAdapter = (
 						if (!price.billing_interval) {
 							throw new Error(
 								`Recurring price ${item.price_id} is missing billing_interval`,
-							);
-						}
-
-						if (
-							currentReferencePrice &&
-							(price.billing_interval !==
-								currentReferencePrice.billing_interval ||
-								(price.billing_interval_count ?? 1) !==
-									(currentReferencePrice.billing_interval_count ?? 1))
-						) {
-							throw new Error(
-								"Updated subscription items must preserve the existing billing interval",
 							);
 						}
 
@@ -7936,7 +8049,7 @@ export const createInternalAdapter = (
 						],
 					);
 
-					const endedAt = now();
+					const endedAt = changedAt;
 					for (const item of unmatched) {
 						await endOrRemoveSubscriptionItem(item, endedAt);
 					}
@@ -7995,6 +8108,66 @@ export const createInternalAdapter = (
 
 					nextItems = replacedItems;
 					nextPrices = [...priceMap.values()];
+					intervalChanged =
+						currentReferencePrice !== null &&
+						(billingInterval !== currentReferencePrice.billing_interval ||
+							billingIntervalCount !==
+								(currentReferencePrice.billing_interval_count ?? 1));
+				}
+
+				const startsNewPeriod =
+					intervalChanged && current.status === SubscriptionStatus.ACTIVE;
+				if (
+					intervalChanged &&
+					((current.cancel_at && data.cancel_at_period_end !== false) ||
+						data.cancel_at_period_end === true)
+				) {
+					throw new CodedError(
+						"The subscription has a scheduled cancellation; remove it with cancel_at_period_end: false before switching the billing interval",
+						"SUBSCRIPTION_CANCELLATION_SCHEDULED",
+					);
+				}
+				const newInterval = nextPrices[0];
+				if (
+					startsNewPeriod &&
+					data.proration_behavior &&
+					data.proration_behavior !== ProrationBehavior.NONE
+				) {
+					const unused = (
+						await prorateSubscriptionItems(
+							current,
+							{ items: existingItems, priceMap: existingPriceMap },
+							null,
+						)
+					).pricing;
+					const credit = unused.total < 0 ? -unused.total : 0;
+					const periodInvoices =
+						credit > 0 ? await findCurrentPeriodInvoices(current) : null;
+					let paidForPeriod = 0;
+					for (const invoice of periodInvoices
+						? [
+								...(periodInvoices.base?.status === InvoiceStatus.PAID
+									? [periodInvoices.base]
+									: []),
+								...periodInvoices.prorations.filter(
+									(invoice) => invoice.status === InvoiceStatus.PAID,
+								),
+							]
+						: []) {
+						paidForPeriod += await netPaidOnInvoice(invoice);
+					}
+					const credited = Math.min(credit, paidForPeriod);
+					if (credited > 0) {
+						const creditTax =
+							credited === credit
+								? -unused.tax
+								: roundHalfAwayFromZero((-unused.tax * credited) / credit);
+						await adjustPendingProration(
+							subscriptionId,
+							-(credited - creditTax),
+							-creditTax,
+						);
+					}
 				}
 
 				const updated = await update(
@@ -8040,6 +8213,21 @@ export const createInternalAdapter = (
 								.missing_payment_method as TrialMissingPaymentMethod,
 						}),
 						...(data.items !== undefined && { updated_at: realClock.now() }),
+						...(startsNewPeriod &&
+							newInterval && {
+								current_period_start: changedAt,
+								current_period_end: addBillingPeriods(
+									changedAt,
+									newInterval.billing_interval,
+									newInterval.billing_interval_count ?? 1,
+									current.billing_time_zone,
+								),
+								billing_cycle_anchor: changedAt,
+							}),
+						...(intervalChanged &&
+							!startsNewPeriod && {
+								billing_cycle_anchor: current.current_period_end,
+							}),
 					},
 				);
 
@@ -8056,8 +8244,16 @@ export const createInternalAdapter = (
 						: [];
 				}
 
+				if (startsNewPeriod) {
+					await createSubscriptionPeriodInvoice(subscriptionId, {
+						start: current.current_period_start,
+						end: changedAt,
+					});
+				}
+
 				if (
 					data.items &&
+					!intervalChanged &&
 					current.status === SubscriptionStatus.ACTIVE &&
 					data.proration_behavior &&
 					data.proration_behavior !== ProrationBehavior.NONE
@@ -8088,7 +8284,8 @@ export const createInternalAdapter = (
 
 		cancelSubscription: async (
 			subscriptionId: string,
-			data?: SubscriptionCancelRequest & {
+			data?: Omit<SubscriptionCancelRequest, "refund"> & {
+				refund?: boolean;
 				cancel_at?: number;
 				end_at_period_end?: boolean;
 				defer_final_invoice?: boolean;
@@ -8180,6 +8377,12 @@ export const createInternalAdapter = (
 					PRORATION_CREDIT_NOT_SUPPORTED_MESSAGE,
 					"PRORATION_CREDIT_NOT_SUPPORTED",
 				);
+			}
+			if (
+				data?.refund &&
+				(requestedCredit <= 0 || creditDraft !== null || paidForPeriod <= 0)
+			) {
+				throw prorationRefundNotAvailable();
 			}
 
 			let result: DbSubscription | null;
@@ -8281,6 +8484,7 @@ export const createInternalAdapter = (
 			}
 
 			let prorationCredit: SubscriptionProrationCredit | null = null;
+			let prorationRefund: SubscriptionProrationRefund | null = null;
 
 			let balanceEffects: CustomerBalanceEffectsInput | null = null;
 
@@ -8318,18 +8522,35 @@ export const createInternalAdapter = (
 						currency: credited.invoice.currency,
 					};
 				} else if (requestedCredit > 0) {
-					creditedOnClosing = Math.min(requestedCredit, paidForPeriod);
+					const owed = Math.min(requestedCredit, paidForPeriod);
+					let refunded = 0;
+					if (data?.refund && periodInvoices) {
+						prorationRefund = await refundUnusedPeriod(
+							current,
+							[
+								...(periodInvoice?.status === InvoiceStatus.PAID
+									? [periodInvoice]
+									: []),
+								...periodInvoices.prorations,
+							],
+							owed,
+						);
+						refunded = prorationRefund.amount;
+					}
+					creditedOnClosing = owed - refunded;
 					const closingTax =
 						creditedOnClosing === requestedCredit
 							? cancelCredit.tax
 							: roundHalfAwayFromZero(
 									(cancelCredit.tax * creditedOnClosing) / requestedCredit,
 								);
-					await adjustPendingProration(
-						subscriptionId,
-						-(creditedOnClosing - closingTax),
-						-closingTax,
-					);
+					if (creditedOnClosing > 0) {
+						await adjustPendingProration(
+							subscriptionId,
+							-(creditedOnClosing - closingTax),
+							-closingTax,
+						);
+					}
 				}
 				const finalInvoiceDueAt = new Date(
 					result.ended_at.getTime() + finalizationGraceMs,
@@ -8376,6 +8597,7 @@ export const createInternalAdapter = (
 			return {
 				...subscriptionResponse(result, items, prices),
 				proration_credit: prorationCredit,
+				proration_refund: prorationRefund,
 				balance_effects: balanceEffects,
 			};
 		},
