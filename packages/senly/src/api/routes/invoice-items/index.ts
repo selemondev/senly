@@ -9,6 +9,7 @@ import { buildEventData, getApiEventMeta } from "@/core/api/utils/event-schema";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import { openapi } from "@/core/api/utils/openapi";
 import {
+	errorSchema,
 	internalErrorResponse,
 	rateLimitResponse,
 	serviceUnavailableResponse,
@@ -209,7 +210,22 @@ export const updateInvoiceItem = (rateLimiter: RateLimiters) =>
 					summary: "Update an invoice item",
 					tags: ["Invoice Items"],
 					description: "Update a draft invoice item.",
-					responses: responses("Invoice item updated"),
+					responses: {
+						...responses("Invoice item updated"),
+						"409": {
+							description:
+								"The invoice is not a draft, or the request changes the period of an invoice item that bills meter usage",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"INVOICE_NOT_DRAFT",
+										"INVOICE_ITEM_USAGE_PERIOD_FIXED",
+									]),
+								},
+							},
+						},
+					},
 				}),
 			},
 		},

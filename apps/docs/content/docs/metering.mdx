@@ -43,6 +43,7 @@ Usage on a meter belongs to the customer. Each live subscription with a price on
 - A second live subscription for the same customer on the same meter is refused with `409 METER_ALREADY_SUBSCRIBED`, and so is a subscription item that adds the meter to another live subscription.
 - An event inside the meter billing windows of two subscriptions of the same customer bills once, on the subscription whose window ends first. A meter with `LAST_EVER` aggregation bills its last value on each subscription.
 - An invoice item created through the API on a metered price leaves the events in its period billable on the subscriptions.
+- An update that changes `invoice_period_start` or `invoice_period_end` on an invoice item that bills a meter's usage is refused with `409 INVOICE_ITEM_USAGE_PERIOD_FIXED`.
 - Several prices on one meter inside one subscription are allowed.
 - `metering: { allowSharedMeterSubscriptions: true }` in `createSenly` lifts the refusal, and each of those subscriptions then bills the full usage.
 - A subscription, subscription item or item price change that places a price on an inactive meter is refused with `409 METER_INACTIVE`; items already on that meter accept quantity, metadata and price changes.
