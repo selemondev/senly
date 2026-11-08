@@ -146,6 +146,24 @@ export const meterUsageQuerySchema = z.object({
 	period_end: z.coerce.date(),
 });
 
+export const METER_EVENT_BATCH_LIMIT = 100;
+
+export const usageEventBatchCreateSchema = z.object({
+	events: z.array(usageEventCreateSchema).min(1).max(METER_EVENT_BATCH_LIMIT),
+});
+
+export const meterUsageRebuildSchema = z.object({
+	customer_id: CustomerIdSchema.optional(),
+});
+
+export const meterUsageRebuildResponseSchema = z.object({
+	object: z.literal("meter_usage_rebuild"),
+	meter_id: MeterIdSchema,
+	customer_id: CustomerIdSchema.nullable(),
+	customers: z.number().int().nonnegative(),
+	buckets: z.number().int().nonnegative(),
+});
+
 export const meterUsageResponseSchema = z.object({
 	object: z.literal("meter_usage"),
 	meter_id: MeterIdSchema,
@@ -171,3 +189,10 @@ export type UsageEventListResponse = z.infer<
 >;
 export type MeterUsageQuery = z.infer<typeof meterUsageQuerySchema>;
 export type MeterUsageResponse = z.infer<typeof meterUsageResponseSchema>;
+export type UsageEventBatchCreateRequest = z.infer<
+	typeof usageEventBatchCreateSchema
+>;
+export type MeterUsageRebuild = z.infer<typeof meterUsageRebuildSchema>;
+export type MeterUsageRebuildResponse = z.infer<
+	typeof meterUsageRebuildResponseSchema
+>;

@@ -560,6 +560,24 @@ create index "usage_events_customer_id_idx" on "usage_events" ("customer_id");
 
 create unique index "usage_events_customer_idempotency_key_idx" on "usage_events" ("customer_id", "name", "idempotency_key") where "idempotency_key" is not null;
 
+create table "meter_usage_rollups" (
+  "id" uuid not null primary key,
+  "meter_id" uuid not null,
+  "customer_id" uuid not null,
+  "bucket_start" timestamp(6) with time zone not null,
+  "event_count" bigint not null default 0,
+  "value_count" bigint not null default 0,
+  "value_sum" bigint not null default 0,
+  "min_value" bigint,
+  "max_value" bigint,
+  "last_value" bigint,
+  "last_timestamp" timestamp(6) with time zone,
+  "last_event_id" uuid,
+  "updated_at" timestamp(6) with time zone not null default statement_timestamp()
+);
+
+create unique index "meter_usage_rollups_bucket_idx" on "meter_usage_rollups" ("meter_id", "customer_id", "bucket_start");
+
 create table "invoices" (
   "id" uuid not null primary key,
   "number" varchar(20) collate pg_catalog.ucs_basic,
@@ -1732,6 +1750,10 @@ alter table "usage_records" add constraint "usage_records_subscription_item_id_s
 alter table "usage_records" add constraint "usage_records_price_id_prices_id_fk_2" foreign key ("price_id") references "prices" ("id") on delete restrict;
 
 alter table "usage_events" add constraint "usage_events_customer_id_customers_id_fk_0" foreign key ("customer_id") references "customers" ("id") on delete set null;
+
+alter table "meter_usage_rollups" add constraint "meter_usage_rollups_meter_fk" foreign key ("meter_id") references "meters" ("id") on delete cascade;
+
+alter table "meter_usage_rollups" add constraint "meter_usage_rollups_customer_fk" foreign key ("customer_id") references "customers" ("id") on delete cascade;
 
 alter table "invoices" add constraint "invoices_payment_intent_id_payment_intents_id_fk" foreign key ("payment_intent_id") references "payment_intents" ("id") on delete restrict;
 
