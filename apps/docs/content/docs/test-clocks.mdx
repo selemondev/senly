@@ -170,6 +170,7 @@ The **Test clocks** page lists each clock with its time, status and customers. A
 The worker finds the earliest billing event due on the clock, sets the clock to that time, runs it, waits for the payments it started to finish, and repeats until nothing is due before `to`. Events run in time order across all customers on the clock:
 
 - subscription renewals, trial ends and resumes after a pause; a subscription with a metered, tiered or volume price renews once `metering.finalizationGraceMinutes` (60 by default) has passed after its period end
+- `subscription.trial_will_end` and `invoice.upcoming` reminders, `subscriptions.trialWillEndDays` and `subscriptions.upcomingRenewalDays` days (3 by default) before a trial end or an automatic renewal
 - expiring subscriptions still `INCOMPLETE` 23 hours after they start; the subscription turns `INCOMPLETE_EXPIRED` and its first invoice is voided
 - dunning retries on past-due invoices
 - finalizing draft invoices
@@ -349,6 +350,7 @@ const subscription = await billing.subscriptions.create({
 await billing.testClocks.advanceAndWait(clock.id, {
 	to: at("2030-01-15T00:00:01Z"),
 });
+// 3 days before the trial end, subscription.trial_will_end fired.
 // The trial ended and the first charge succeeded: ACTIVE.
 
 await billing.testClocks.advanceAndWait(clock.id, {
