@@ -4482,9 +4482,27 @@ const readDunningState = async (
 	};
 };
 
-const latestFailureCode = (
+const paymentFailedEventSchema = z.object({
+	error: z.object({ code: z.string() }),
+});
+
+const latestFailureCode = async (
+	ctx: DomainContext,
+	physicalInvoiceId: string,
 	intentsNewestFirst: readonly SdkPaymentIntentFull[],
-): string | null => {
+): Promise<string | null> => {
+	const [event] = await ctx.adapter.findMany({
+		model: "events",
+		where: [
+			{ field: "object_type", value: "invoice" },
+			{ field: "object_id", value: physicalInvoiceId },
+			{ field: "type", value: "invoice.payment_failed" },
+		],
+		limit: 1,
+		sortBy: { field: "created_at", direction: "desc" },
+	});
+	const parsed = paymentFailedEventSchema.safeParse(event?.data);
+	if (parsed.success) return parsed.data.error.code;
 	const failed = intentsNewestFirst.find(
 		(intent) => intent.status === "FAILED",
 	);
@@ -4504,9 +4522,10 @@ const readInvoiceCollection = async (
 	) {
 		return null;
 	}
-	const [row, state] = await Promise.all([
+	const [row, state, lastFailureCode] = await Promise.all([
 		findInvoiceDunningRow(ctx, [{ field: "id", value: physicalId }]),
 		readDunningState(ctx, physicalId),
+		latestFailureCode(ctx, physicalId, intentsNewestFirst),
 	]);
 	return row === null
 		? null
@@ -4514,7 +4533,7 @@ const readInvoiceCollection = async (
 				row,
 				state,
 				config: ctx.dunning ?? DEFAULT_DUNNING_CONFIG,
-				lastFailureCode: latestFailureCode(intentsNewestFirst),
+				lastFailureCode,
 			});
 };
 
@@ -4835,8 +4854,17 @@ const readPastDue = async (
 		{ field: "collection_method", value: CHARGE_AUTOMATICALLY },
 	]);
 	if (row === null) return null;
-	const state = await readDunningState(ctx, row.id);
 	const invoiceId = `${INVOICE_ID_PREFIX}${row.id}`;
+	const [state, lastFailureCode] = await Promise.all([
+		readDunningState(ctx, row.id),
+		latestFailureCode(
+			ctx,
+			row.id,
+			intentsNewestFirst.filter((intent) =>
+				sameId(intent.invoice_id, invoiceId),
+			),
+		),
+	]);
 	return {
 		invoiceId,
 		invoiceNumber: row.number,
@@ -4844,11 +4872,7 @@ const readPastDue = async (
 			row,
 			state,
 			config: ctx.dunning ?? DEFAULT_DUNNING_CONFIG,
-			lastFailureCode: latestFailureCode(
-				intentsNewestFirst.filter((intent) =>
-					sameId(intent.invoice_id, invoiceId),
-				),
-			),
+			lastFailureCode,
 		}),
 	};
 };
@@ -5301,6 +5325,7 @@ type EventRow = {
 	successful_deliveries: number;
 	failed_deliveries: number;
 	created_at: Date;
+	data?: unknown;
 };
 
 export const readTestClockCustomerCounts = (
