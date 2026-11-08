@@ -18,7 +18,6 @@ export const PREFIXES = {
 	invoices: "in",
 	invoice_line_items: "il",
 	payment_intents: "pi",
-	payment_receipts: "rcpt",
 	refunds: "ref",
 	payment_methods: "pm",
 	events: "evt",

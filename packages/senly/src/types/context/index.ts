@@ -39,6 +39,7 @@ import type { ConnectionOptions } from "bullmq";
 
 import type { Clock } from "@/core/context/clock";
 import type {
+	CustomerBalanceEffectsInput,
 	CustomerBalanceMovement,
 	CustomerBalanceWriter,
 	InvoiceFinalizationBalance,
@@ -838,7 +839,11 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 	/** Bills a canceled subscription's deferred final invoice once its due time passed; null when none is due or nothing is billed. */
 	createFinalSubscriptionInvoice(
 		subscriptionId: string,
-	): Promise<InvoiceResponse | null>;
+		writer?: CustomerBalanceWriter,
+	): Promise<{
+		invoice: InvoiceResponse | null;
+		balanceEffects: CustomerBalanceEffectsInput | null;
+	} | null>;
 	voidInvoice(invoice_id: string): Promise<InvoiceResponse | null>;
 	returnAppliedInvoiceBalance(
 		invoice_id: string,
@@ -1591,13 +1596,18 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 	cancelSubscription(
 		subscription_id: string,
 		data?: SubscriptionCancelRequest & {
-			keep_unplaced_credit?: boolean;
 			/** Ends the subscription at its current period end and keeps the requested `canceled_at`. */
 			end_at_period_end?: boolean;
 			/** Defers the final invoice of a subscription that bills usage until the finalization grace after its end. */
 			defer_final_invoice?: boolean;
 		},
-	): Promise<SubscriptionCancelResponse | null>;
+		writer?: { apiVersion: string; requestId?: string | null },
+	): Promise<
+		| (SubscriptionCancelResponse & {
+				balance_effects: CustomerBalanceEffectsInput | null;
+		  })
+		| null
+	>;
 	/** Null when the subscription is no longer ACTIVE. */
 	pauseSubscription(
 		subscription_id: string,
