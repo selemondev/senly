@@ -333,7 +333,7 @@ export const deleteCustomer = async (
 			"customer",
 		);
 	} catch (error) {
-		throw toDomainError(error, "write_failed");
+		throw toCustomerDomainError(error);
 	}
 };
 
