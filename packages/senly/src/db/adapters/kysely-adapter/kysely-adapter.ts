@@ -495,6 +495,32 @@ export const kyselyAdapter = (
 					}));
 				},
 
+				async sumEach({ sums }) {
+					if (sums.length === 0) return [];
+					const row = await db
+						.selectNoFrom(
+							sums.map(({ model, field, where }, index) =>
+								applyWhereToSelect(
+									db.selectFrom(model),
+									model,
+									where,
+									getFieldName,
+								)
+									.select(
+										db.fn
+											.sum(`${model}.${getFieldName({ model, field })}`)
+											.as("sum"),
+									)
+									.as(`s${index}`),
+							),
+						)
+						.executeTakeFirstOrThrow();
+					return sums.map(
+						(_, index) =>
+							(row[`s${index}`] ?? null) as number | string | bigint | null,
+					);
+				},
+
 				async increment({ model, where, field, by }) {
 					const column = getFieldName({ model, field });
 					const query = applyWhereToUpdate(

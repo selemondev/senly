@@ -23,6 +23,7 @@ export const ledgerEntrySchema = defineTable(
 					"REFUNDS_PAYABLE",
 					"CREDITS_LIABILITY",
 					"VAT_PAYABLE",
+					"CUSTOMER_BALANCE",
 				] as const,
 				{ enumName: "ledger_account" },
 			)

@@ -122,6 +122,7 @@ export const invoiceResponseSchema = z.object({
 	discount: z.number().int(),
 	total: z.number().int(),
 	amount_paid: z.number().int(),
+	balance_applied: z.number().int().nonnegative(),
 	amount_due: z.number().int(),
 	currency: CurrencySchema,
 	customer_name: z.string().nullable(),

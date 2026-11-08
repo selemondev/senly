@@ -411,6 +411,25 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		"Attach a different discount for this customer, or send the request without discount_id.",
 		"Do not resend this discount_id for this customer; send the request without discount_id or with a different discount.",
 	),
+	CUSTOMER_BALANCE_INSUFFICIENT: refusal(
+		"Debit at most `error.context.balance`.",
+		"Do not resend this amount; debit at most context.balance minor units, the customer's current balance.",
+	),
+	CUSTOMER_HAS_BALANCE: refusal(
+		"Refund or debit the customer's balance to 0, then delete the customer.",
+		"Do not retry the delete; bring context.balance to 0 with a refund or a negative POST /customers/:id/balance_transactions, then delete the customer.",
+	),
+	INVOICE_PAYMENT_IN_PROGRESS: {
+		action:
+			"Apply the balance after the payment in `error.context.payment_intent_id` ends.",
+		agent: {
+			retry: "after_wait",
+			wait_seconds: 60,
+			needs_customer: false,
+			instruction:
+				"Wait 60 seconds, then send the same request again unless GET /invoices/:id shows status PAID.",
+		},
+	},
 	DARAJA_C2B_VERIFICATION_UNAVAILABLE: refusal(
 		"Set DARAJA_PULL_NOMINATED_NUMBER for Pull, or DARAJA_INITIATOR_NAME with DARAJA_SECURITY_CREDENTIAL or DARAJA_INITIATOR_PASSWORD for Transaction Status, then restart the server; until then paybill payments are stored as unmatched receipts.",
 		"Do not retry; configure Pull or the Transaction Status initiator, restart the server, then match the unverified paybill receipts.",

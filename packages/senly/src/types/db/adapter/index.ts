@@ -101,6 +101,11 @@ export type DBAdapter<Options extends SenlyOptions = SenlyOptions> = {
 		field: string;
 	}) => Promise<Array<{ key: string | number; sum: number }>>;
 
+	/** `SUM(field)` of each entry, in entry order, read by one statement; `0` when no row matches. */
+	sumEach: (data: {
+		sums: Array<{ model: ModelName; field: string; where?: Where[] }>;
+	}) => Promise<number[]>;
+
 	/** Adds `by` to `field` in one statement and returns the new value, or `null` when no row matched; no other column is written. */
 	increment: <M extends ModelName>(data: {
 		model: M;

@@ -61,6 +61,10 @@ import {
 } from "@/core/circuit-breaker";
 import { queueAfterTransactionHook, runWithTransaction } from "@/core/context";
 import { now, realClock, runWithClock } from "@/core/context/clock";
+import {
+	type InvoiceFinalizationBalance,
+	runCustomerBalanceEffects,
+} from "@/core/customer-balance";
 import { getAdapterOperations } from "@/core/db/hooks";
 import { stripPrefix } from "@/core/db/utils";
 import { isUniqueConstraintViolation } from "@/core/idempotency";
@@ -3802,12 +3806,22 @@ const finalizeDraftInvoice = async (
 		return;
 	}
 
+	let balanceEvents: InvoiceFinalizationBalance["events"] = [];
 	const invoiceFinalized = await atomicStateChange(adapter, internalAdapter, {
 		requireTransaction: true,
-		execute: () => {
-			return internalAdapter.finalizeInvoice(data.invoice_id, undefined, {
-				requireAutoAdvance: invoice.subscription_id !== null,
-			});
+		execute: async () => {
+			const balance: InvoiceFinalizationBalance = {
+				apiVersion,
+				requestId: `job:${job.id}`,
+				events: [],
+			};
+			const finalized = await internalAdapter.finalizeInvoice(
+				data.invoice_id,
+				undefined,
+				{ requireAutoAdvance: invoice.subscription_id !== null, balance },
+			);
+			balanceEvents = balance.events;
+			return finalized;
 		},
 		event: (inv) =>
 			inv
@@ -3864,6 +3878,7 @@ const finalizeDraftInvoice = async (
 			"invoice.paid",
 		);
 	}
+	await runCustomerBalanceEffects(context, { events: balanceEvents });
 
 	if (
 		result.auto_advance &&
@@ -4469,9 +4484,19 @@ export const handleInvoiceVoid = async (
 
 	if (invoice.status === "VOID" || invoice.status === "PAID") return;
 
+	let balanceEvent: InvoiceFinalizationBalance["events"][number] | null = null;
 	const invoiceVoided = await atomicStateChange(adapter, internalAdapter, {
 		requireTransaction: true,
-		execute: () => internalAdapter.voidInvoice(data.invoice_id),
+		execute: async () => {
+			const voided = await internalAdapter.voidInvoice(data.invoice_id);
+			if (!voided) return null;
+			const returned = await internalAdapter.returnAppliedInvoiceBalance(
+				data.invoice_id,
+				{ apiVersion, requestId: `job:${job.id}` },
+			);
+			balanceEvent = returned?.event ?? null;
+			return voided;
+		},
 		event: (inv) =>
 			inv
 				? {
@@ -4504,6 +4529,7 @@ export const handleInvoiceVoid = async (
 		objectId: data.invoice_id,
 		before: invoice,
 	});
+	await runCustomerBalanceEffects(context, { event: balanceEvent });
 };
 
 const DUNNING_SWEEP_BATCH_LIMIT = 100;
