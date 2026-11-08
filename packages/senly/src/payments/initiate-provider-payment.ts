@@ -26,8 +26,10 @@ export const initiateProviderPaymentOrFail = async (
 	context: PaymentRequestContext,
 	queues: InternalQueues,
 	paymentIntent: PaymentIntentResponse,
+	options: { beforeEnqueue?: () => Promise<void> } = {},
 ) => {
 	try {
+		await options.beforeEnqueue?.();
 		await initiateProviderPayment(queues, paymentIntent);
 	} catch (error) {
 		const paymentError = paymentErrorFor(
