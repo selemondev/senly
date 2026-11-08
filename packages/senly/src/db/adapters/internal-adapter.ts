@@ -3161,6 +3161,31 @@ export const createInternalAdapter = (
 		}
 	};
 
+	const endOrRemoveSubscriptionItem = async (
+		item: DbSubscriptionItem,
+		endedAt: Date,
+	): Promise<void> => {
+		const price = item.meter_id
+			? null
+			: await findOne("prices", [{ field: "id", value: item.price_id }]);
+		const billsUsage =
+			!!item.meter_id ||
+			price?.type === "METERED" ||
+			!!(await findOne("usage_records", [
+				{ field: "subscription_item_id", value: item.id },
+			]));
+		if (!billsUsage) {
+			await remove("subscription_items", [{ field: "id", value: item.id }]);
+			return;
+		}
+		await update("subscription_items", [{ field: "id", value: item.id }], {
+			ended_at: endedAt,
+		});
+		await removeMany("subscription_seats", [
+			{ field: "subscription_item_id", value: item.id },
+		]);
+	};
+
 	const refuseInactiveMeters = async (meterIds: string[]): Promise<void> => {
 		if (meterIds.length === 0) return;
 		const meters = await findMany(
@@ -6491,23 +6516,7 @@ export const createInternalAdapter = (
 
 					const endedAt = now();
 					for (const item of unmatched) {
-						const reported = await findOne("usage_records", [
-							{ field: "subscription_item_id", value: item.id },
-						]);
-						if (!reported) {
-							await remove("subscription_items", [
-								{ field: "id", value: item.id },
-							]);
-							continue;
-						}
-						await update(
-							"subscription_items",
-							[{ field: "id", value: item.id }],
-							{ ended_at: endedAt },
-						);
-						await removeMany("subscription_seats", [
-							{ field: "subscription_item_id", value: item.id },
-						]);
+						await endOrRemoveSubscriptionItem(item, endedAt);
 					}
 
 					const replacedItems: DbSubscriptionItem[] = [];
@@ -7868,7 +7877,7 @@ export const createInternalAdapter = (
 					{ field: "subscription_id", value: existing.subscription_id },
 					{ field: "ended_at", value: null },
 				]);
-				await remove("subscription_items", [{ field: "id", value: itemId }]);
+				await endOrRemoveSubscriptionItem(existing, now());
 				await prorateItemChange(
 					existing.subscription_id,
 					previousItems,
