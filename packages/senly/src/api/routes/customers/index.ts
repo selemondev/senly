@@ -260,6 +260,13 @@ const customerStateExample = {
 			meter_slug: "api-calls",
 			units: 1000,
 			available: 640,
+			credits: [
+				{
+					grant_id: "bgr_01923f3a-7c2e-7000-8000-000000000020",
+					remaining: 640,
+					expires_at: null,
+				},
+			],
 			grants: [
 				{
 					id: "bgr_01923f3a-7c2e-7000-8000-000000000020",
