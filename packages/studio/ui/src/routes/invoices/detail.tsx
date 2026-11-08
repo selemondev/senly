@@ -3,7 +3,7 @@ import { Card } from "@senly/ui/card";
 import { Skeleton } from "@senly/ui/skeleton";
 import type { RawHotkey } from "@tanstack/react-hotkeys";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import { Pencil, Plus, Trash2 } from "lucide-react";
+import { Download, Pencil, Plus, Trash2 } from "lucide-react";
 import { Fragment, useMemo, useRef, useState } from "react";
 import type { ReactElement } from "react";
 
@@ -50,13 +50,17 @@ import {
 	shortId,
 } from "../../lib/domain-format";
 import type { StatusTone } from "../../lib/domain-format";
-import { useInvoice, useSubscription } from "../../lib/queries";
+import {
+	useDownloadInvoicePdf,
+	useInvoice,
+	useSubscription,
+} from "../../lib/queries";
 import { useRegisterActions } from "../../shell/action-registry";
 import type { StudioAction } from "../../shell/action-registry";
 import { useConnection } from "../../shell/connection";
 import { useDomainClient } from "../customers/client";
 import { initialEventsSearch } from "../events/search";
-import { invoiceActionsFor } from "./actions";
+import { invoiceActionsFor, invoiceHasPdf } from "./actions";
 import type { InvoiceAction } from "./actions";
 import {
 	attemptOf,
@@ -377,6 +381,8 @@ export const InvoiceDetailPage = (): ReactElement => {
 	const client = useDomainClient();
 	const { handshake } = useConnection();
 	const detail = useInvoice(client, id);
+	const pdf = useDownloadInvoicePdf(client, id);
+	const downloadPdf = pdf.mutate;
 	const [editing, setEditing] = useState(false);
 	const [lineSheet, setLineSheet] = useState<LineTarget>({
 		open: false,
@@ -392,13 +398,23 @@ export const InvoiceDetailPage = (): ReactElement => {
 	}>({ open: false, action: "void" });
 	const heading = useRef<HTMLHeadingElement>(null);
 
-	const loaded =
-		detail.error === null && !handshake.readOnly ? detail.data : undefined;
+	const loaded = detail.error === null ? detail.data : undefined;
 	const status = loaded?.invoice.status;
 	const lineCount = loaded?.lines.length ?? 0;
+	const finalizedAt = loaded?.invoice.finalizedAt ?? null;
 	const actions = useMemo<StudioAction[]>(() => {
 		if (status === undefined) return [];
 		const pageActions: StudioAction[] = [];
+		if (invoiceHasPdf({ finalizedAt })) {
+			pageActions.push({
+				id: "invoice.download_pdf",
+				label: "Download invoice PDF",
+				group: "This page",
+				keywords: ["pdf", "export", "print", "save"],
+				run: () => downloadPdf(),
+			});
+		}
+		if (handshake.readOnly) return pageActions;
 		for (const offer of invoiceActionsFor(status, lineCount)) {
 			switch (offer.action) {
 				case "edit":
@@ -454,7 +470,7 @@ export const InvoiceDetailPage = (): ReactElement => {
 			}
 		}
 		return pageActions;
-	}, [status, lineCount]);
+	}, [status, lineCount, finalizedAt, handshake.readOnly, downloadPdf]);
 	useRegisterActions(actions);
 
 	const back = (
@@ -494,6 +510,17 @@ export const InvoiceDetailPage = (): ReactElement => {
 					disabledReason: readOnly ?? finalizeOffer.disabledReason,
 					onSelect: () => setFinalAction({ open: true, action: "finalize" }),
 				};
+	const secondary: DetailAction[] = invoiceHasPdf(invoice)
+		? [
+				{
+					id: "download_pdf",
+					label: "Download PDF",
+					icon: <Download aria-hidden="true" data-icon="inline-start" />,
+					pending: pdf.isPending,
+					onSelect: () => downloadPdf(),
+				},
+			]
+		: [];
 	const menu: DetailMenuItem[] = [];
 	if (offer("edit") !== undefined) {
 		menu.push({
@@ -567,6 +594,7 @@ export const InvoiceDetailPage = (): ReactElement => {
 					<DetailActions
 						menuLabel="More invoice actions"
 						primary={primary}
+						secondary={secondary}
 						menu={menu}
 					/>
 				}

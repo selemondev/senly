@@ -3,8 +3,10 @@ import { EventsEnum } from "@senly/shared";
 import { env, isDevelopment } from "@senly/std-env";
 import defu from "defu";
 
+import { queueAfterTransactionHook } from "@/core/context/transaction";
 import { createInternalAdapter } from "@/core/db/adapters/internal-adapter";
 import { getTables } from "@/core/db/get-tables";
+import { enqueueInvoicePaidEmail } from "@/core/invoices/paid-email";
 import { queuePluginLifecycleHookForEvent } from "@/core/plugins/lifecycle";
 
 import { RATE_LIMIT_CATEGORIES } from "../api/middlewares/rate-limit";
@@ -256,6 +258,18 @@ export const createPaymentContext = async <Options extends SenlyOptions>(
 					rawInternalAdapter,
 					created,
 				);
+				const paidInvoiceId =
+					created.type === EventsEnum.INVOICE_PAID ? created.object_id : null;
+				if (paidInvoiceId) {
+					await queueAfterTransactionHook(() =>
+						enqueueInvoicePaidEmail(ctx, paidInvoiceId).catch((error) => {
+							ctx.logger.warn("Could not queue the invoice paid email", {
+								invoice: { invoiceId: paidInvoiceId },
+								error,
+							});
+						}),
+					);
+				}
 				return created;
 			}) as typeof rawInternalAdapter.createEvent,
 			createWebhookEndpoint: (async (endpoint) => {

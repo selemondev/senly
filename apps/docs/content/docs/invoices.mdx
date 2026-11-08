@@ -1,9 +1,9 @@
 ---
 title: Invoices
-description: Sequential invoice numbers, the number prefix and drafts without numbers.
+description: Sequential invoice numbers, invoice PDFs, payment receipts, seller details and till payments.
 ---
 
-Each finalized invoice takes the next number in one sequence: `INV-000001`, `INV-000002`, `INV-000003`.
+Each finalized invoice takes the next number in one sequence, such as `INV-000001`, and downloads as a PDF invoice and, once paid, a PDF receipt.
 
 ## Invoice numbers
 
@@ -22,3 +22,91 @@ The digits run to six places and grow past `999999`. A draft created before sequ
 - The prefix takes 1 to 12 uppercase letters, digits or hyphens, and starts with a letter or digit.
 - An invalid prefix fails startup with an error that names it.
 - Each prefix keeps its own sequence: after a switch from `INV-` to `ACME-`, the next invoice is `ACME-000001`.
+
+## Invoice PDFs
+
+`GET /invoices/:id/pdf` returns a finalized invoice as a PDF named after its number, such as `INV-000001.pdf`.
+
+```bash title="Terminal"
+curl -o INV-000001.pdf http://localhost:3000/api/billing/invoices/in_01923f3a-7c2e-7000-8000-000000000040/pdf
+```
+
+The PDF shows:
+
+- the seller details from `invoices.seller`
+- the invoice number, status, date of issue, due date and date paid
+- the bill-to block with the customer's name, email and phone number
+- each line with its description, quantity, unit price, amount and period; credit lines print as negative amounts
+- the subtotal, discount, tax, total, customer balance applied, amount paid and amount due
+- a payments table with the M-PESA receipt number of each payment
+- the invoice description as the memo
+
+Amounts are in KES and dates in Africa/Nairobi time. The response carries `Content-Type: application/pdf`, `Content-Disposition: inline; filename="INV-000001.pdf"` and `Cache-Control: private, no-store`.
+
+| Code                    | Status | Meaning                                   |
+| ----------------------- | ------ | ----------------------------------------- |
+| `INVOICE_NOT_FOUND`     | 404    | No invoice has this ID.                   |
+| `INVOICE_NOT_FINALIZED` | 409    | The invoice is a draft and has no number. |
+
+## Receipts
+
+`GET /pay/:token/receipt.pdf` returns the receipt of a paid invoice as a PDF named `INV-000001-receipt.pdf`.
+
+```bash title="Terminal"
+curl -o INV-000001-receipt.pdf http://localhost:3000/api/billing/pay/<token>/receipt.pdf
+```
+
+- The route is public and finds the invoice by its payment link token.
+- The buyer block shows only the customer's name and a masked phone number, such as `07••••5678`.
+- The payments table lists each M-PESA receipt number.
+- The payment received email, sent once when an invoice is paid, links to the receipt.
+
+| Code                       | Status | Meaning                                                                                                  |
+| -------------------------- | ------ | -------------------------------------------------------------------------------------------------------- |
+| `PAYMENT_LINK_NOT_FOUND`   | 404    | No invoice matches the token.                                                                            |
+| `RECEIPT_NOT_AVAILABLE`    | 409    | The invoice is open or uncollectible and not paid yet. `GET /pay/:token/status` reports when it is paid. |
+| `PAYMENT_LINK_UNAVAILABLE` | 410    | The invoice is void or a draft. `context.reason` names which one.                                        |
+
+## Seller details
+
+`invoices.seller` sets the business details at the top of every invoice PDF and receipt. The default is `{ name: appName }`.
+
+```ts title="src/billing.ts"
+import { createSenly } from "@senly/core";
+
+export const billing = createSenly({
+	appName: "Acme",
+	database: pool,
+	redis: ioRedisAdapter({ client: redis }),
+	invoices: {
+		seller: {
+			name: "Acme Ltd",
+			address: ["Kimathi Street", "Nairobi"],
+			taxPin: "P051234567X",
+			email: "billing@acme.co.ke",
+			phone: "+254711000000",
+		},
+	},
+});
+```
+
+| Field     | Type       | Shown as                     |
+| --------- | ---------- | ---------------------------- |
+| `name`    | `string`   | The business name. Required. |
+| `address` | `string[]` | One line per entry.          |
+| `taxPin`  | `string`   | The KRA PIN.                 |
+| `email`   | `string`   | The billing email.           |
+| `phone`   | `string`   | The billing phone number.    |
+
+## Till payments
+
+`daraja: { transactionType: "till", tillNumber: "123456" }` in `createSenly` sends M-PESA payment prompts to a Buy Goods till. The default is `{ transactionType: "paybill" }`.
+
+| `transactionType`     | Prompt type | Paid to                      |
+| --------------------- | ----------- | ---------------------------- |
+| `"paybill"` (default) | Paybill     | `DARAJA_BUSINESS_SHORT_CODE` |
+| `"till"`              | Buy Goods   | `daraja.tillNumber`          |
+
+- `tillNumber` takes the 5 to 10 digit till number; any other value fails startup.
+- `DARAJA_BUSINESS_SHORT_CODE` and `DARAJA_PASS_KEY` hold the Buy Goods store number and its passkey.
+- Refunds and payment status queries still use `DARAJA_BUSINESS_SHORT_CODE` as a paybill short code.

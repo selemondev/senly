@@ -1,4 +1,4 @@
-import { ApiError, createProviderError } from "@senly/errors";
+import { ApiError, createProviderError, SenlyError } from "@senly/errors";
 import { PaymentProviders } from "@senly/shared";
 import { ENV } from "@senly/std-env";
 import type { Status } from "better-call";
@@ -8,6 +8,7 @@ import { DARAJA_CALL_TIMEOUT_MS } from "@/core/circuit-breaker";
 import { realClock } from "@/core/context/clock";
 import { minorUnitsToShillings } from "@/core/payments/money-scale";
 import { noopTracing, SPAN_KIND, type Tracing } from "@/core/tracing";
+import type { DarajaOptions } from "@/core/types/init";
 import { $fetch as defaultFetch } from "@/core/utils/fetch";
 
 import {
@@ -127,6 +128,23 @@ const beforeSend = <T>(build: () => T): T => {
 	}
 };
 
+const TILL_NUMBER = /^\d{5,10}$/;
+
+const stkTarget = (options: DarajaOptions | undefined) => {
+	if (options?.transactionType !== "till") {
+		return { transactionType: "CustomerPayBillOnline", tillNumber: null };
+	}
+	if (!TILL_NUMBER.test(options.tillNumber)) {
+		throw new SenlyError(
+			`daraja.tillNumber "${options.tillNumber}" is invalid: use the 5 to 10 digit till number of the M-PESA Buy Goods account.`,
+		);
+	}
+	return {
+		transactionType: "CustomerBuyGoodsOnline",
+		tillNumber: options.tillNumber,
+	};
+};
+
 export const createDarajaClient = (config?: {
 	baseURL?: string;
 	getBaseURL?: () => string | undefined;
@@ -134,9 +152,11 @@ export const createDarajaClient = (config?: {
 	fetch?: typeof defaultFetch;
 	initiator?: { name: string; credential: string };
 	tracing?: Tracing;
+	stk?: DarajaOptions;
 }) => {
 	const $fetch = config?.fetch ?? defaultFetch;
 	const tracing = config?.tracing ?? noopTracing;
+	const target = stkTarget(config?.stk);
 	const baseURL = () => config?.getBaseURL?.() ?? config?.baseURL;
 	const post = <Schema extends z.ZodType>(
 		path: string,
@@ -225,10 +245,10 @@ export const createDarajaClient = (config?: {
 				BusinessShortCode: ENV.DARAJA_BUSINESS_SHORT_CODE,
 				Password: password,
 				Timestamp: timestamp,
-				TransactionType: "CustomerPayBillOnline",
+				TransactionType: target.transactionType,
 				Amount: minorUnitsToShillings(request.amount),
 				PartyA: phoneNumber,
-				PartyB: ENV.DARAJA_BUSINESS_SHORT_CODE,
+				PartyB: target.tillNumber ?? ENV.DARAJA_BUSINESS_SHORT_CODE,
 				PhoneNumber: phoneNumber,
 				CallBackURL: callbackUrl,
 				AccountReference: input.account_reference.slice(0, 12),

@@ -23,6 +23,7 @@ import type { DomainRoute } from "../lanes/domain";
 import { DOMAIN_LANE_BASE, matchDomainRoute } from "../lanes/domain";
 import { studioActor } from "../lanes/domain/actor";
 import { DOMAIN_ERROR_STATUS } from "../lanes/domain/errors";
+import { DomainFile } from "../lanes/domain/file";
 import type { JobsRouteHandlers } from "../lanes/jobs";
 import { JOBS_LANE_BASE, matchJobsRoute } from "../lanes/jobs";
 import { JOBS_ERROR_STATUS } from "../lanes/jobs/contract";
@@ -467,6 +468,16 @@ const serveDomain = async (
 	}
 
 	const result = await match.route.handle(url, payload);
+	if (result.body instanceof DomainFile) {
+		respond(response, result.status, result.body.bytes, {
+			...headers,
+			"content-type": result.body.contentType,
+			"content-disposition": `attachment; filename="${result.body.filename}"`,
+			"cache-control": "private, no-store",
+			"access-control-expose-headers": "content-disposition",
+		});
+		return;
+	}
 	respond(response, result.status, JSON.stringify(result.body), headers);
 };
 
