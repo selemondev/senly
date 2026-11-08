@@ -169,6 +169,23 @@ Webhook endpoints and deliveries add these codes:
 | `WEBHOOK_ENDPOINT_DISABLED`          | 409    | A replay names a delivery whose endpoint is disabled.                            | Enable the endpoint with `PUT /webhook-endpoints/:id` and `is_active: true`, then replay the delivery.                                   |
 | `WEBHOOK_DELIVERY_PAYLOAD_REDACTED`  | 409    | The delivery's payload was removed after `retention.webhookPayloadDays` days.    | Read the current object with `GET` on the delivery's `object_type` and `object_id`.                                                      |
 
+### Idempotency keys
+
+A request with an `Idempotency-Key` header runs once; a repeat with the same key returns the stored result.
+
+- A key lives for 24 hours from its first request. A repeat with the same key and body inside that window returns the first response and its status.
+- A request in progress holds its key for 5 minutes. A repeat in that window returns `409 IDEMPOTENCY_IN_PROGRESS`; a repeat after it runs the request again.
+- A first request that failed with a `409`, or with `agent.retry` set to `same_request` or `after_wait`, frees its key. A repeat after any other failure returns the stored error.
+- A key belongs to one operation, and holds at most 255 characters.
+
+| Code                         | Status | Meaning                                                                           |
+| ---------------------------- | ------ | --------------------------------------------------------------------------------- |
+| `IDEMPOTENCY_KEY_REQUIRED`   | 400    | The operation requires an `Idempotency-Key` header, or the header is empty.       |
+| `IDEMPOTENCY_KEY_TOO_LONG`   | 400    | The key is longer than 255 characters.                                            |
+| `IDEMPOTENCY_KEY_REUSE`      | 400    | The key was already used with a different body.                                   |
+| `IDEMPOTENCY_IN_PROGRESS`    | 409    | A request with the same key started less than 5 minutes ago and is still running. |
+| `IDEMPOTENCY_RECORD_EXPIRED` | 409    | The key is older than 24 hours. A new key runs the request.                       |
+
 ## HTTP error body
 
 Every error response from `billing.handler` has the same JSON body, typed as `ApiErrorEnvelope`. Every response carries an `X-Request-Id` header, and every error body repeats it as `request_id`:
