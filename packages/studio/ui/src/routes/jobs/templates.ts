@@ -381,6 +381,12 @@ export const SUBSCRIPTION_TEMPLATES = [
 		data: { type: "incomplete_expiry_check" },
 	},
 	{
+		id: "meter_credit_expiry_check",
+		label: "Expire due meter credits",
+		name: "expire-meter-credits",
+		data: { type: "meter_credit_expiry_check" },
+	},
+	{
 		id: "benefit_fulfillment_sweep",
 		label: "Sweep pending benefit fulfillments",
 		name: "sweep-pending-benefit-fulfillments",
