@@ -1,7 +1,7 @@
 import { SenlyError } from "@senly/errors";
 import { createLogContext } from "@senly/logger";
 import type { EndpointOptions, StrictEndpoint } from "better-call";
-import { Queue, Worker } from "bullmq";
+import { type Job, Queue, UnrecoverableError, Worker } from "bullmq";
 
 import {
 	createRateLimitMiddleware,
@@ -567,11 +567,30 @@ export const linkPlugins = <Options extends SenlyOptions>(
 						},
 						{ connection },
 					);
+					const runOnFailed = async (job: Job, error: Error) => {
+						const onFailed = entry.jobDefinitions[job.name]?.onFailed;
+						if (!onFailed) return;
+						try {
+							// SAFETY: the job was enqueued under this name, so its data is that definition's payload.
+							await onFailed(job.data as never, error, pluginContext);
+						} catch (onFailedError) {
+							pluginContext.logger.error(
+								`Plugin job '${job.name}' onFailed handler failed.`,
+								onFailedError,
+							);
+						}
+					};
 					worker.on("failed", (job, error) => {
 						pluginContext.logger.error(
 							`Plugin job '${job?.name ?? "unknown"}' failed.`,
 							error,
 						);
+						if (!job) return;
+						const exhausted =
+							error instanceof UnrecoverableError ||
+							error.name === "UnrecoverableError" ||
+							job.attemptsMade >= (job.opts.attempts ?? 1);
+						if (exhausted) void runOnFailed(job, error);
 					});
 					worker.on("error", (error) => {
 						pluginContext.logger.error(
