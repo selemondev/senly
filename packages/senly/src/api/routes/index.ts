@@ -1,5 +1,6 @@
 export * from "./benefits-portal";
 export * from "./checkout-sessions";
+export * from "./customer-portal";
 export * from "./customers";
 export * from "./discounts";
 export * from "./events";

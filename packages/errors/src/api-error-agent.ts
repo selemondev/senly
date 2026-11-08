@@ -1136,6 +1136,18 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		"Send the customer the benefits link from their latest benefits email.",
 		"Do not retry this token; ask the customer to open the benefits link from their latest benefits email.",
 	),
+	CUSTOMER_PORTAL_SESSION_NOT_FOUND: refusal(
+		"Create a customer portal session with POST /customer_portal/sessions and open its url.",
+		"Do not retry this token; create a new session with POST /customer_portal/sessions.",
+	),
+	CUSTOMER_PORTAL_SESSION_EXPIRED: refusal(
+		"Create a new customer portal session with POST /customer_portal/sessions and open its url.",
+		"Do not retry this token; it expired. Create a new session with POST /customer_portal/sessions.",
+	),
+	SUBSCRIPTION_NOT_CANCELING: refusal(
+		"Read the subscription first; only a subscription set to cancel can be resumed.",
+		"Do not retry; the subscription already renews at period end.",
+	),
 	BENEFIT_SLUG_CONFLICT: refusal(
 		"Give the benefit a slug no other benefit uses.",
 		"Do not resend this slug; choose a different benefit slug.",
