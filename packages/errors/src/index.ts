@@ -550,10 +550,27 @@ export class WebhookVerificationError extends Error {
 
 export class WebhookDeliveryError extends Error {
 	retryable: boolean;
+	retryAfterMs?: number;
+	disableEndpoint?: "gone";
+	retryDelayMs?: number;
+	countsAsEndpointFailure: boolean;
 
-	constructor(message: string, retryable = true) {
+	constructor(
+		message: string,
+		retryable = true,
+		options: {
+			retryAfterMs?: number;
+			disableEndpoint?: "gone";
+			retryDelayMs?: number;
+			countsAsEndpointFailure?: boolean;
+		} = {},
+	) {
 		super(message);
 		this.retryable = retryable;
+		this.retryAfterMs = options.retryAfterMs;
+		this.disableEndpoint = options.disableEndpoint;
+		this.retryDelayMs = options.retryDelayMs;
+		this.countsAsEndpointFailure = options.countsAsEndpointFailure ?? true;
 		initializeError(this, "WebhookDeliveryError");
 	}
 }

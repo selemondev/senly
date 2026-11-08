@@ -35,6 +35,7 @@ import {
 	SubscriptionStatus,
 	WebHookStatus,
 	WebHookTrigger,
+	WebhookEndpointDisabledReason,
 	WebhookEventShape,
 } from "@senly/shared";
 import { uuidv7 } from "uuidv7";
@@ -519,6 +520,12 @@ type EventDataMap = {
 	};
 	[EventsEnum.WEBHOOK_ENDPOINT_DELETED]: {
 		webhook_endpoint: { id: string; object: "webhook_endpoint"; deleted: true };
+	};
+	[EventsEnum.WEBHOOK_ENDPOINT_DISABLED]: {
+		webhook_endpoint: WebhookEndpointResponse;
+		reason: WebhookEndpointDisabledReason;
+		failing_since: number | null;
+		last_status_code: number | null;
 	};
 
 	[EventsEnum.WEBHOOK_DELIVERY_CREATED]: {
