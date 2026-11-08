@@ -21,6 +21,7 @@ import type {
 	SubscriptionPauseInput,
 } from "../../../../src/lanes/domain/contract";
 import { isStaleSubscriptionWrite } from "../../lib/domain-errors";
+import { formatMoney } from "../../lib/domain-format";
 import {
 	useCancelSubscription,
 	useCancelSubscriptionChange,
@@ -136,6 +137,7 @@ const Check = ({
 );
 
 const CREDIT_LABEL = "Credit unused time to the latest unpaid invoice";
+const REFUND_LABEL = "Refund unused paid time to M-PESA";
 
 type CancelWhen = "period_end" | "now";
 
@@ -154,19 +156,25 @@ export const SubscriptionCancelDialog = ({
 	const { moved, landed, failed } = useLanding(open, onOpenChange);
 	const [when, setWhen] = useState<CancelWhen>("period_end");
 	const [credit, setCredit] = useState(false);
+	const [refund, setRefund] = useState(false);
 	const whenLabel = useId();
 
 	useEffect(() => {
 		if (!open) return;
 		setWhen("period_end");
 		setCredit(false);
+		setRefund(false);
 	}, [open]);
 
 	const now = immediateOnly || when === "now";
 
 	const submit = (): void => {
 		cancel.mutate(
-			{ atPeriodEnd: !now, prorate: now && credit },
+			{
+				atPeriodEnd: !now,
+				prorate: now && credit,
+				refund: now && credit && refund,
+			},
 			{
 				onSuccess: (result) => {
 					if (!now) {
@@ -178,9 +186,16 @@ export const SubscriptionCancelDialog = ({
 						toast.success({
 							title: "Subscription canceled",
 							description:
-								result.credit === null
-									? subscription.id
-									: `Credited to ${result.credit.invoiceNumber ?? result.credit.invoiceId}`,
+								[
+									result.refund
+										? `Refunded ${formatMoney(result.refund.amount, result.refund.currency)}`
+										: null,
+									result.credit
+										? `Credited to ${result.credit.invoiceNumber ?? result.credit.invoiceId}`
+										: null,
+								]
+									.filter((part) => part !== null)
+									.join(". ") || subscription.id,
 						});
 					}
 					landed();
@@ -242,6 +257,15 @@ export const SubscriptionCancelDialog = ({
 					onCheckedChange={setCredit}
 				>
 					{CREDIT_LABEL}
+				</Check>
+			) : null}
+			{now && credit ? (
+				<Check
+					checked={refund}
+					disabled={cancel.isPending}
+					onCheckedChange={setRefund}
+				>
+					{REFUND_LABEL}
 				</Check>
 			) : null}
 		</ActionDialog>
