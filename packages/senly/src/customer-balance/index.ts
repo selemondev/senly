@@ -1120,6 +1120,31 @@ const appliedVatForInvoice = async (
 	return vat.reduce((total, group) => total + Number(group.sum), 0);
 };
 
+const capturedVatForInvoice = async (
+	ops: AdapterOperations,
+	invoiceId: string,
+): Promise<number> => {
+	const intents = await ops.findMany("payment_intents", [
+		{ field: "invoice_id", value: invoiceId },
+		{ field: "status", value: PaymentIntentStatus.SUCCEEDED },
+	]);
+	if (intents.length === 0) return 0;
+	const vat = await ops.sumBy("ledger_entries", "account", "amount", [
+		{ field: "source_type", value: "payment_intent" },
+		{
+			field: "source_id",
+			value: intents.flatMap((intent) => [
+				intent.id,
+				addPrefix("payment_intents", intent.id),
+			]),
+			operator: "in",
+		},
+		{ field: "account", value: LedgerAccount.VAT_PAYABLE },
+		{ field: "direction", value: LedgerDirection.CREDIT },
+	]);
+	return vat.reduce((total, group) => total + Number(group.sum), 0);
+};
+
 export const returnAppliedBalance = async (
 	internalAdapter: InternalAdapter,
 	adapter: DBAdapter,
@@ -1133,7 +1158,12 @@ export const returnAppliedBalance = async (
 			const found = await ops.findOne("invoices", [
 				{ field: "id", value: input.invoiceId },
 			]);
-			if (!found || Number(found.balance_applied) <= 0) return null;
+			if (
+				!found ||
+				(Number(found.balance_applied) <= 0 && Number(found.amount_paid) <= 0)
+			) {
+				return null;
+			}
 			const { invoice, customer } = await lockInvoiceForBalance(
 				internalAdapter,
 				adapter,
@@ -1146,35 +1176,58 @@ export const returnAppliedBalance = async (
 					409,
 				);
 			}
-			const total = Number(invoice.balance_applied);
-			const totalTax = await appliedVatForInvoice(ops, invoice.id);
-			const chunks = Math.ceil(total / MAX_MOVEMENT);
 			const events: EventResponse[] = [];
 			let balance = Number(customer.balance);
-			let taxSoFar = 0;
-			for (let index = 0; index < chunks; index += 1) {
-				const amount = Math.min(MAX_MOVEMENT, total - index * MAX_MOVEMENT);
-				const tax =
-					index === chunks - 1
-						? totalTax - taxSoFar
-						: Math.round((totalTax * amount) / total);
-				taxSoFar += tax;
-				const recorded = await recordMovement(
-					internalAdapter,
-					adapter,
-					{ ...customer, balance },
-					{
-						type: "INVOICE_VOID_RETURNED",
-						amount,
-						invoiceId: invoice.id,
-						idempotencyKey: `invoice_void_returned:${invoice.id}:${index}`,
-						description: `Returned from void invoice ${invoice.number}`,
-					},
-					(sourceId) => balanceReturnedPosting({ amount, tax, sourceId }),
-					writer,
+			const returnToBalance = async (
+				total: number,
+				totalTax: number,
+				keyPrefix: string,
+				description: string,
+			) => {
+				const chunks = Math.ceil(total / MAX_MOVEMENT);
+				let taxSoFar = 0;
+				for (let index = 0; index < chunks; index += 1) {
+					const amount = Math.min(MAX_MOVEMENT, total - index * MAX_MOVEMENT);
+					const tax =
+						index === chunks - 1
+							? totalTax - taxSoFar
+							: Math.round((totalTax * amount) / total);
+					taxSoFar += tax;
+					const recorded = await recordMovement(
+						internalAdapter,
+						adapter,
+						{ ...customer, balance },
+						{
+							type: "INVOICE_VOID_RETURNED",
+							amount,
+							invoiceId: invoice.id,
+							idempotencyKey: `${keyPrefix}:${invoice.id}:${index}`,
+							description,
+						},
+						(sourceId) => balanceReturnedPosting({ amount, tax, sourceId }),
+						writer,
+					);
+					if (recorded.created) balance = recorded.balance;
+					if (recorded.event) events.push(recorded.event);
+				}
+			};
+			const applied = Number(invoice.balance_applied);
+			if (applied > 0) {
+				await returnToBalance(
+					applied,
+					await appliedVatForInvoice(ops, invoice.id),
+					"invoice_void_returned",
+					`Returned from void invoice ${invoice.number}`,
 				);
-				if (recorded.created) balance = recorded.balance;
-				if (recorded.event) events.push(recorded.event);
+			}
+			const paid = Number(invoice.amount_paid) - applied;
+			if (paid > 0) {
+				await returnToBalance(
+					paid,
+					await capturedVatForInvoice(ops, invoice.id),
+					"invoice_void_paid_returned",
+					`Paid on void invoice ${invoice.number}`,
+				);
 			}
 			return { events };
 		},
