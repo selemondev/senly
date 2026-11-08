@@ -120,7 +120,9 @@ import type {
 import { createDarajaProvider } from "@/core/payments/providers/daraja-provider";
 import {
 	claimReversalRequest,
+	DARAJA_REVERSAL_ALREADY_REVERSED,
 	findRefundsFlaggedAgainst,
+	holdsReversalClaim,
 	isReversalClaimedByAnotherRefund,
 	isReversalRequestOutstanding,
 	REVERSAL_CLAIMED_BY_ANOTHER_REFUND,
@@ -238,7 +240,6 @@ const STK_STATUS_RETRY_DELAYS_MS = [30_000, 60_000, 120_000] as const;
 
 const STK_RECEIPT_RETRY_DELAY_MS = 15 * 60_000;
 const STK_RECEIPT_LOOKUP_WINDOW_SECONDS = 48 * 60 * 60;
-const DARAJA_REVERSAL_ALREADY_REVERSED = "R000001";
 
 const getPaymentStatusRetryDelay = (attempt: number) =>
 	STK_STATUS_RETRY_DELAYS_MS[
@@ -2773,6 +2774,7 @@ export const markRefundResultExhausted = (
 	internalAdapter: InternalAdapter,
 	adapter: DBAdapter,
 	refundId: string,
+	providerEventId: string,
 ) =>
 	runWithTransaction(adapter, async () => {
 		const refund = await internalAdapter.lockRefund(refundId);
@@ -2791,13 +2793,13 @@ export const markRefundResultExhausted = (
 					pending: true,
 					reason: "reversal_result_unapplied",
 					flagged_at_ms: flaggedAt.getTime(),
+					provider_event_id: providerEventId,
 				},
 			},
 		});
 	});
 
 const reversalStateSchema = z.object({
-	originator_conversation_id: z.string().min(1).optional().catch(undefined),
 	conflicting_refund_id: z.string().optional().catch(undefined),
 	reversal_result_code: z
 		.union([z.number(), z.string()])
@@ -2808,17 +2810,6 @@ const reversalStateSchema = z.object({
 
 const reversalState = (refund: RefundResponse) =>
 	reversalStateSchema.safeParse(refund.provider_metadata ?? {}).data ?? {};
-
-export const holdsReversalClaim = (sibling: RefundResponse) => {
-	const state = reversalState(sibling);
-	return (
-		(sibling.status === RefundStatus.PROCESSING ||
-			sibling.status === RefundStatus.FAILED) &&
-		state.reversal_result_code !== DARAJA_REVERSAL_ALREADY_REVERSED &&
-		(state.originator_conversation_id !== undefined ||
-			isReversalRequestOutstanding(sibling))
-	);
-};
 
 type ReversalClaim =
 	| { kind: "settle" }
