@@ -119,6 +119,10 @@ const runGrantAction = async (
 				amount: units,
 				benefit_grant_id: grant.id,
 				description: `Credits from benefit ${benefit.slug}`,
+				expires_in_days:
+					typeof properties.expires_days === "number"
+						? properties.expires_days
+						: null,
 			});
 			return;
 		}

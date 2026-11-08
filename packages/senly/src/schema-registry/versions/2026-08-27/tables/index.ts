@@ -12,8 +12,10 @@ import { benefitSchema } from "./benefits";
 import { checkoutSessionLineItemSchema } from "./checkout-session-line-items";
 import { checkoutSessionSchema } from "./checkout-sessions";
 import { customerMeterCreditAdjustmentSchema } from "./customer-meter-credit-adjustments";
+import { customerMeterCreditAllocationSchema } from "./customer-meter-credit-allocations";
 import { customerMeterCreditBalanceSchema } from "./customer-meter-credit-balances";
 import { customerMeterCreditConsumptionSchema } from "./customer-meter-credit-consumptions";
+import { customerMeterCreditRemainderSchema } from "./customer-meter-credit-remainders";
 import { customerMeterCreditSchema } from "./customer-meter-credits";
 import { customerSchema } from "./customers";
 import { discountCustomerSchema } from "./discount-customers";
@@ -64,8 +66,10 @@ export { benefitSchema } from "./benefits";
 export { checkoutSessionLineItemSchema } from "./checkout-session-line-items";
 export { checkoutSessionSchema } from "./checkout-sessions";
 export { customerMeterCreditAdjustmentSchema } from "./customer-meter-credit-adjustments";
+export { customerMeterCreditAllocationSchema } from "./customer-meter-credit-allocations";
 export { customerMeterCreditBalanceSchema } from "./customer-meter-credit-balances";
 export { customerMeterCreditConsumptionSchema } from "./customer-meter-credit-consumptions";
+export { customerMeterCreditRemainderSchema } from "./customer-meter-credit-remainders";
 export { customerMeterCreditSchema } from "./customer-meter-credits";
 export { customerSchema } from "./customers";
 export { discountCustomerSchema } from "./discount-customers";
@@ -149,6 +153,8 @@ export const tables_2026_08_27 = {
 	customerMeterCreditBalanceSchema: customerMeterCreditBalanceSchema,
 	customerMeterCreditConsumptionSchema: customerMeterCreditConsumptionSchema,
 	customerMeterCreditAdjustmentSchema: customerMeterCreditAdjustmentSchema,
+	customerMeterCreditAllocationSchema: customerMeterCreditAllocationSchema,
+	customerMeterCreditRemainderSchema: customerMeterCreditRemainderSchema,
 	subscriptionSeatSchema: subscriptionSeatSchema,
 	benefitFulfillmentSchema: benefitFulfillmentSchema,
 	benefitOauthLinkSchema: benefitOauthLinkSchema,

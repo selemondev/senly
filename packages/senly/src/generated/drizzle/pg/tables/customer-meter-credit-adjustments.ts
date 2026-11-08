@@ -75,7 +75,7 @@ export const customerMeterCreditAdjustmentSchema: any = pgTable(
 		check(
 			"customer_meter_credit_adjustments_reason_check",
 			sql.raw(
-				"(\"reason\" = 'benefit_grant_revoked') OR (\"reason\" = 'benefit_grant_restored') OR (\"reason\" = 'invoice_voided')",
+				"(\"reason\" = 'benefit_grant_revoked') OR (\"reason\" = 'benefit_grant_restored') OR (\"reason\" = 'invoice_voided') OR (\"reason\" = 'credit_expired')",
 			),
 		),
 	],

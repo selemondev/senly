@@ -38,6 +38,11 @@ export type CustomerStateBenefit =
 			meter_slug: string;
 			units: number;
 			available: number;
+			credits: {
+				grant_id: string;
+				remaining: number;
+				expires_at: number | null;
+			}[];
 	  })
 	| (Base & {
 			type: "LICENSE_KEYS";
