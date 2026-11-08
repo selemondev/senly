@@ -301,7 +301,9 @@ export const customerUpdatePatch = (
 		: { state: "invalid", errors: fieldErrors(parsed.error.issues) };
 };
 
-const TIME_ZONES: readonly string[] = Intl.supportedValuesOf("timeZone");
+const TIME_ZONES: readonly string[] = [
+	...new Set([...Intl.supportedValuesOf("timeZone"), "UTC"]),
+];
 
 export const timeZoneOptions = (current: string): readonly string[] =>
 	current === "" || TIME_ZONES.includes(current)
