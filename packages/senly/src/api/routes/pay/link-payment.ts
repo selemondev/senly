@@ -9,8 +9,10 @@ import {
 } from "@/core/api/constant";
 import type { SenlyOpenAPIMediaType } from "@/core/api/utils/openapi";
 import { errorSchema } from "@/core/api/utils/openapi-responses";
+import { isUnsentPaymentIntent } from "@/core/payments/initiation-attempt";
 import { maskPhoneNumber } from "@/core/payments/progress-events";
 import { PAYMENT_PROMPT_LIMIT_EXCEEDED } from "@/core/payments/stk-prompt-limit";
+import type { PaymentIntentResponse } from "@/core/schemas";
 import type {
 	CheckoutSessionLineAmount,
 	PaymentContext,
@@ -48,15 +50,14 @@ export const OPEN_PAYMENT_INTENT_STATUSES = new Set<string>([
 	PaymentIntentStatus.PROCESSING,
 ]);
 
-export const isPromptInFlight = (intent: {
-	status: string;
-	provider_transaction_id: string | null;
-}) =>
+export const isPromptInFlight = (
+	intent: Pick<
+		PaymentIntentResponse,
+		"status" | "provider_metadata" | "provider_transaction_id"
+	>,
+) =>
 	!RETRYABLE_PRIOR_INTENT_STATUSES.has(intent.status) &&
-	!(
-		intent.status === PaymentIntentStatus.REQUIRES_CONFIRMATION &&
-		!intent.provider_transaction_id
-	);
+	!isUnsentPaymentIntent(intent);
 
 /** Throws 409 `PAYMENT_IN_PROGRESS` when `intent`'s prompt is still open on a phone other than `phoneNumber`. */
 export const refusePromptOnOtherPhone = (
