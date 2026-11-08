@@ -62,6 +62,8 @@ export const domainErrorCodeSchema = z.enum([
 	"subscription_status_changed",
 	"subscription_already_canceled",
 	"customer_balance_insufficient",
+	"receipt_already_applied",
+	"receipt_unverified",
 	"unknown_checkout_session",
 	"checkout_session_not_open",
 	"checkout_create_in_progress",
@@ -3228,6 +3230,12 @@ export const testClockAdvanceInputSchema = z.object({
 });
 export type TestClockAdvanceInput = z.input<typeof testClockAdvanceInputSchema>;
 
+export const receiptCreditInputSchema = z.object({
+	customerId: customerIdSchema,
+	invoiceId: invoiceIdSchema.optional(),
+});
+export type ReceiptCreditInput = z.input<typeof receiptCreditInputSchema>;
+
 export const testClockDeletedSchema = z.object({
 	id: z.string(),
 	deleted: z.literal(true),
@@ -3252,6 +3260,7 @@ export const domainOpSchema = z.enum([
 	"receipts.get",
 	"provider_callbacks.list",
 	"provider_callbacks.get",
+	"receipts.credit",
 	"payment_methods.list",
 	"payment_methods.get",
 	"payment_methods.create",

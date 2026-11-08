@@ -17,6 +17,8 @@ import {
 	discountUpdateInputSchema,
 	invoiceCreateInputSchema,
 	invoiceIdSchema,
+	receiptCreditInputSchema,
+	receiptIdSchema,
 	meterCreateInputSchema,
 	meterIdSchema,
 	meterUpdateInputSchema,
@@ -75,6 +77,7 @@ import type {
 	ProductDeleted,
 	ProductSummary,
 	ProductUpdateInput,
+	ReceiptDetail,
 	SubscriptionCancelResult,
 	SubscriptionCredit,
 	SubscriptionPauseInput,
@@ -99,6 +102,7 @@ import {
 	toInvoiceDomainError,
 	toMeterDomainError,
 	toPaymentMethodDomainError,
+	toReceiptDomainError,
 	toSubscriptionDomainError,
 	toTestClockDeleteDomainError,
 	toTestClockDomainError,
@@ -145,6 +149,9 @@ export type DomainWriteCallables = {
 		balanceTransactions?: {
 			create: DomainWriteCallable;
 		};
+	};
+	paymentReceipts?: {
+		credit: DomainWriteCallable;
 	};
 	webhooks?: {
 		update: DomainWriteCallable;
@@ -615,6 +622,42 @@ export const createCustomerBalanceTransaction = async (
 		refundId: row.refund_id,
 		createdAt: isoFromUnix(row.created_at),
 	};
+};
+
+export const creditReceipt = async (
+	api: DomainWriteCallables,
+	receiptId: string,
+	input: unknown,
+	detailOf: (receiptId: string) => Promise<ReceiptDetail>,
+): Promise<ReceiptDetail> => {
+	if (!receiptIdSchema.safeParse(receiptId).success) {
+		throw new StudioDomainError(
+			"unknown_receipt",
+			`"${receiptId}" is not a receipt id.`,
+		);
+	}
+	const parsed = receiptCreditInputSchema.safeParse(input);
+	if (!parsed.success) throw invalidInput(parsed.error);
+	const { customerId, invoiceId } = parsed.data;
+	const credit = api.paymentReceipts?.credit;
+	if (credit === undefined) {
+		throw new StudioDomainError(
+			"invalid_input",
+			"This app's @senly/core is too old to credit a paybill receipt. Upgrade @senly/core.",
+		);
+	}
+	try {
+		await credit({
+			params: { id: `${RECEIPT_ID_PREFIX}${receiptId}` },
+			body:
+				invoiceId === undefined
+					? { customer: customerId }
+					: { customer: customerId, apply_to_invoice: invoiceId },
+		});
+	} catch (error) {
+		throw toReceiptDomainError(error);
+	}
+	return detailOf(receiptId);
 };
 
 type SdkDelivery = {

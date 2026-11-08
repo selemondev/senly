@@ -1,7 +1,5 @@
-import { Alert, AlertDescription } from "@senly/ui/alert";
 import { Card } from "@senly/ui/card";
 import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
-import { TriangleAlert } from "lucide-react";
 import { useMemo, useRef } from "react";
 import type { ReactElement } from "react";
 
@@ -18,6 +16,7 @@ import {
 } from "../../components/detail-page";
 import type { SkeletonCard } from "../../components/detail-page";
 import { JsonCard } from "../../components/json-card";
+import { READ_ONLY_REASON } from "../../lib/detail-copy";
 import {
 	formatDateTime,
 	formatMoney,
@@ -27,9 +26,11 @@ import {
 import { useReceipt } from "../../lib/queries";
 import { useRegisterActions } from "../../shell/action-registry";
 import type { StudioAction } from "../../shell/action-registry";
+import { useConnection } from "../../shell/connection";
 import { useDomainClient } from "../customers/client";
 import { encodeFilter, initialTableSearch } from "../database/search";
 import type { TableSearch } from "../database/search";
+import { ReceiptCreditCard } from "./credit";
 import { ReceiptMatchBadge } from "./list";
 import { initialReceiptsSearch } from "./search";
 
@@ -93,6 +94,7 @@ export const ReceiptDetailPage = (): ReactElement => {
 	const navigate = useNavigate();
 	const client = useDomainClient();
 	const detail = useReceipt(client, id);
+	const { handshake } = useConnection();
 	const heading = useRef<HTMLHeadingElement>(null);
 	const loaded = detail.error === null && detail.data !== undefined;
 	const actions = useMemo<StudioAction[]>(
@@ -302,67 +304,67 @@ export const ReceiptDetailPage = (): ReactElement => {
 				</FieldGrid>
 			</Card>
 
-			<Card className="domain-card">
-				<h2 className="domain-card__title">Matched to</h2>
-				{receipt.match === "unmatched" ? (
-					<Alert variant="warning" role="note">
-						<TriangleAlert aria-hidden="true" />
-						<AlertDescription>
-							No invoice or payment intent claims this receipt.
-						</AlertDescription>
-					</Alert>
-				) : null}
-				<FieldGrid>
-					<Field
-						label="Invoice"
-						mono
-						value={
-							invoiceId === null ? null : (
-								<Link
-									className="domain-field__link"
-									to="/invoices/$id"
-									params={{ id: invoiceId }}
-									title={invoiceId}
-								>
-									{receipt.invoiceNumber ?? shortId(invoiceId)}
-								</Link>
-							)
-						}
-					/>
-					<Field
-						label="Payment intent"
-						mono
-						value={
-							paymentIntentId === null ? null : (
-								<Link
-									className="domain-field__link"
-									to="/payment-intents/$id"
-									params={{ id: paymentIntentId }}
-									title={paymentIntentId}
-								>
-									{shortId(paymentIntentId)}
-								</Link>
-							)
-						}
-					/>
-					<Field
-						label="Transaction"
-						mono
-						value={
-							transactionId === null ? null : (
-								<Link
-									className="domain-field__link"
-									to="/transactions/$id"
-									params={{ id: transactionId }}
-									title={transactionId}
-								>
-									{shortId(transactionId)}
-								</Link>
-							)
-						}
-					/>
-				</FieldGrid>
-			</Card>
+			{receipt.match === "unmatched" || receipt.match === "unverified" ? (
+				<ReceiptCreditCard
+					key={receipt.id}
+					receipt={receipt}
+					readOnly={handshake.readOnly ? READ_ONLY_REASON : null}
+				/>
+			) : (
+				<Card className="domain-card">
+					<h2 className="domain-card__title">Matched to</h2>
+					<FieldGrid>
+						<Field
+							label="Invoice"
+							mono
+							value={
+								invoiceId === null ? null : (
+									<Link
+										className="domain-field__link"
+										to="/invoices/$id"
+										params={{ id: invoiceId }}
+										title={invoiceId}
+									>
+										{receipt.invoiceNumber ?? shortId(invoiceId)}
+									</Link>
+								)
+							}
+						/>
+						<Field
+							label="Payment intent"
+							mono
+							value={
+								paymentIntentId === null ? null : (
+									<Link
+										className="domain-field__link"
+										to="/payment-intents/$id"
+										params={{ id: paymentIntentId }}
+										title={paymentIntentId}
+									>
+										{shortId(paymentIntentId)}
+									</Link>
+								)
+							}
+						/>
+						<Field
+							label="Transaction"
+							mono
+							value={
+								transactionId === null ? null : (
+									<Link
+										className="domain-field__link"
+										to="/transactions/$id"
+										params={{ id: transactionId }}
+										title={transactionId}
+									>
+										{shortId(transactionId)}
+									</Link>
+								)
+							}
+						/>
+					</FieldGrid>
+				</Card>
+			)}
 
 			<JsonCard title="Raw payload" sections={payloadSections(rawPayload)} />
 		</DetailPage>

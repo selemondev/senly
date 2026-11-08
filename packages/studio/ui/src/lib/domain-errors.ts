@@ -102,6 +102,14 @@ const LANE_COPY: Record<DomainErrorCode, LaneCopy> = {
 		title: "The balance is too low",
 		body: "The debit is larger than the customer's balance. The balance has been reloaded.",
 	},
+	receipt_already_applied: {
+		title: "This receipt is already applied",
+		body: "An invoice or a customer balance already holds this payment. The receipt has been reloaded.",
+	},
+	receipt_unverified: {
+		title: "Safaricom has not confirmed this payment",
+		body: "The receipt can be credited once Safaricom confirms the payment. The receipt has been reloaded.",
+	},
 	unknown_checkout_session: {
 		title: "No such checkout session",
 		body: "This instance has no checkout session with that id; it may belong to another environment. Check the id, or find the session in the list.",
@@ -284,6 +292,17 @@ const STALE_BALANCE_CODES: Partial<Record<DomainErrorCode, true>> = {
 
 export const isStaleBalanceWrite = (error: Error): boolean =>
 	error instanceof DomainLaneError && STALE_BALANCE_CODES[error.code] === true;
+
+const STALE_RECEIPT_CREDIT_CODES: Partial<Record<DomainErrorCode, true>> = {
+	invoice_status_changed: true,
+	payment_in_progress: true,
+	receipt_already_applied: true,
+	receipt_unverified: true,
+};
+
+export const isStaleReceiptCredit = (error: Error): boolean =>
+	error instanceof DomainLaneError &&
+	STALE_RECEIPT_CREDIT_CODES[error.code] === true;
 
 const STALE_BENEFIT_CODES: Partial<Record<DomainErrorCode, true>> = {
 	unknown_benefit: true,
