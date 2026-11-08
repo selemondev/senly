@@ -75,8 +75,6 @@ export const dunningPolicyOf = (context: PaymentContext): DunningPolicy => ({
 
 const toUnixSeconds = (at: Date): number => Math.floor(at.getTime() / 1000);
 
-export const DUNNING_ATTEMPT_METADATA_KEY = "dunning_attempt";
-
 export const resolveInvoiceDunningState = async (
 	internalAdapter: InternalAdapter,
 	invoiceId: string,
@@ -281,10 +279,26 @@ export const recordInvoicePaymentFailure = async (
 		}
 	}
 
+	const spentAttempt = await internalAdapter.findPaymentIntentDunningAttempt(
+		paymentIntent.id,
+	);
 	const collectionCharge =
 		pastDue !== null ||
-		paymentIntent.metadata?.[DUNNING_ATTEMPT_METADATA_KEY] ===
-			invoice.attempt_count;
+		(spentAttempt !== null &&
+			spentAttempt === Math.max(invoice.attempt_count, 1));
+	if (
+		dunningSubscriptionId &&
+		collectionCharge &&
+		invoice.attempt_count === 0
+	) {
+		invoice = await internalAdapter.updateInvoicePaymentAttempt(
+			stripPrefix(invoice.id),
+			{
+				attempt_count: 1,
+				next_payment_attempt: invoice.next_payment_attempt,
+			},
+		);
+	}
 	const attempt = invoice.attempt_count;
 	if (dunningSubscriptionId && !collectionCharge) {
 		nextAttemptAt =
