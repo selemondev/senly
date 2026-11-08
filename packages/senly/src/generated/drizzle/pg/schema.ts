@@ -40,6 +40,7 @@ export * from "./tables/payment-receipts";
 export * from "./tables/price-tiers";
 export * from "./tables/prices__products";
 export * from "./tables/product-benefits";
+export * from "./tables/provider-callbacks";
 export * from "./tables/provider-event-records";
 export * from "./tables/refunds";
 export * from "./tables/session-events";

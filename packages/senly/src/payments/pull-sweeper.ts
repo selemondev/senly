@@ -1,8 +1,17 @@
+import { ProviderCallbackOutcome } from "@senly/shared";
+
+import type { CallbackLogContext } from "@/core/providers/daraja/callback-log";
+import {
+	c2bReceiptLinks,
+	PULLED_RECOVERY_OUTCOMES,
+	recordCallbackOutcome,
+} from "@/core/providers/daraja/callback-log";
 import { parseDarajaTimestamp } from "@/core/providers/daraja/time";
 import type {
 	ParsedPullTransaction,
 	ParsedPullTransactions,
 } from "@/core/providers/daraja/types";
+import type { InternalAdapter } from "@/core/types/context";
 import type { C2BConfirmationVerificationJobData } from "@/core/types/queues.interface";
 
 export type PulledRecoveryOutcome = "recovered" | "duplicate" | "unmatched";
@@ -19,6 +28,10 @@ export interface PulledTransactionsSummary {
 export interface SweepPulledTransactionsDeps {
 	pullPage: (offset: number) => Promise<ParsedPullTransactions>;
 	recover: (tx: ParsedPullTransaction) => Promise<PulledRecoveryOutcome>;
+	record?: (
+		tx: ParsedPullTransaction,
+		outcome: Exclude<PulledRecoveryOutcome, "duplicate">,
+	) => Promise<void>;
 	pageSize?: number;
 	maxPages?: number;
 	logger?: {
@@ -61,6 +74,7 @@ export const sweepPulledTransactions = async (
 				if (outcome === "recovered") summary.recovered++;
 				else if (outcome === "duplicate") summary.duplicates++;
 				else summary.unmatched++;
+				if (outcome !== "duplicate") await deps.record?.(tx, outcome);
 			} catch (error) {
 				summary.errors++;
 				deps.logger?.warn(
@@ -207,4 +221,28 @@ export const verifyC2BConfirmation = async (
 	}
 
 	return deps.recover(pulled);
+};
+
+export const recordC2BConfirmationVerificationOutcome = async (
+	context: CallbackLogContext & {
+		internalAdapter: Pick<
+			InternalAdapter,
+			"findPaymentReceiptByProviderTransactionId"
+		>;
+	},
+	job: C2BConfirmationVerificationJobData,
+	outcome: C2BVerificationOutcome,
+): Promise<void> => {
+	if (!job.provider_callback_id || outcome === "rescheduled") return;
+	if (outcome === "not_found") {
+		await recordCallbackOutcome(context, job.provider_callback_id, {
+			outcome: ProviderCallbackOutcome.DROPPED,
+			outcome_code: "verification_exhausted",
+		});
+		return;
+	}
+	await recordCallbackOutcome(context, job.provider_callback_id, {
+		...(await c2bReceiptLinks(context, job.transaction_id)),
+		outcome: PULLED_RECOVERY_OUTCOMES[outcome],
+	});
 };

@@ -1,4 +1,12 @@
+import { ProviderCallbackOutcome } from "@senly/shared";
+
+import type { CallbackLogContext } from "@/core/providers/daraja/callback-log";
+import {
+	c2bReceiptLinks,
+	recordCallbackOutcome,
+} from "@/core/providers/daraja/callback-log";
 import type { UnverifiedC2BReason } from "@/core/providers/daraja/status-query";
+import type { InternalAdapter } from "@/core/types/context";
 import type { C2BTransactionStatusVerificationJobData } from "@/core/types/queues.interface";
 
 const MINUTE_MS = 60_000;
@@ -132,4 +140,50 @@ export const verifyC2BWithTransactionStatus = async (
 	return job.attempt === STORE_UNVERIFIED_ATTEMPT
 		? "stored_unverified"
 		: "rescheduled";
+};
+
+export const recordC2BStatusVerificationOutcome = async (
+	context: CallbackLogContext & {
+		internalAdapter: Pick<
+			InternalAdapter,
+			"findPaymentReceiptByProviderTransactionId"
+		>;
+	},
+	job: C2BTransactionStatusVerificationJobData,
+	outcome: C2BStatusVerificationOutcome,
+): Promise<void> => {
+	if (!job.provider_callback_id) return;
+	if (outcome === "unsettled") {
+		await recordCallbackOutcome(context, job.provider_callback_id, {
+			outcome: ProviderCallbackOutcome.DROPPED,
+			outcome_code: "verification_exhausted",
+		});
+		return;
+	}
+	if (
+		outcome !== "settled" &&
+		outcome !== "contradicted" &&
+		outcome !== "conflicting"
+	) {
+		return;
+	}
+
+	const links = await c2bReceiptLinks(context, job.transaction_id);
+	await recordCallbackOutcome(
+		context,
+		job.provider_callback_id,
+		outcome === "contradicted"
+			? {
+					...links,
+					outcome: ProviderCallbackOutcome.REFUSED,
+					outcome_code: "provider_disagrees",
+				}
+			: outcome === "conflicting"
+				? {
+						...links,
+						outcome: ProviderCallbackOutcome.UNMATCHED,
+						outcome_code: "conflicting_confirmations",
+					}
+				: { ...links, outcome: ProviderCallbackOutcome.PROCESSED },
+	);
 };
