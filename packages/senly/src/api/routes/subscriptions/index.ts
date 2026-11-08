@@ -598,7 +598,7 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 					tags: ["Subscriptions"],
 					description:
 						"Create a new subscription for a customer. Each subscription must have at least one item with a recurring price. " +
-						"A retry with the same Idempotency-Key and body returns the first response; the same key with a different body returns 400 IDEMPOTENCY_KEY_REUSE.",
+						"A retry with the same Idempotency-Key and body returns the first response; the same key with a different body returns 422 IDEMPOTENCY_KEY_REUSE.",
 					requestBody: {
 						content: {
 							"application/json": {
