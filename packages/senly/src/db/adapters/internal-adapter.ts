@@ -141,6 +141,7 @@ import type {
 	WebhookEndpointCreateRequest,
 	WebhookEndpointResponse,
 } from "@/core/schemas";
+import { LINE_AMOUNT_LIMIT_MESSAGE } from "@/core/schemas/versions/2026-08-27/api/invoice-items.schema";
 import {
 	addBillingPeriods,
 	INCOMPLETE_SUBSCRIPTION_EXPIRY_MS,
@@ -8571,6 +8572,14 @@ export const createInternalAdapter = (
 					? (data.quantity ?? existing.quantity) *
 						(data.unit_amount ?? existing.unit_amount)
 					: existing.amount;
+				if (!Number.isSafeInteger(amount)) {
+					const message = `body: ${LINE_AMOUNT_LIMIT_MESSAGE}.`;
+					throw new ApiError(message, "VALIDATION_ERROR", 400, {
+						param: "body",
+						location: "body",
+						errors: [{ param: "body", location: "body", message }],
+					});
+				}
 				const priceId =
 					data.price_id !== undefined ? data.price_id : existing.price_id;
 				const retax = amountChanged || data.price_id !== undefined;
