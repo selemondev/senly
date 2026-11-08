@@ -3485,7 +3485,17 @@ const finalizeDraftInvoice = async (
 ) => {
 	const { data } = job.data as Extract<InvoiceJobData, { type: "finalize" }>;
 
-	if (invoice.status !== "DRAFT") return;
+	if (invoice.status !== "DRAFT") {
+		if (
+			invoice.status === InvoiceStatus.OPEN &&
+			invoice.auto_advance &&
+			invoice.collection_method === "CHARGE_AUTOMATICALLY" &&
+			!invoice.payment_intent_id
+		) {
+			await enqueueInvoiceAutoCharge(queues, { invoice_id: data.invoice_id });
+		}
+		return;
+	}
 	if (invoice.subscription_id && !invoice.auto_advance) return;
 	if (await isCollectionSuspended(internalAdapter, invoice.subscription_id)) {
 		return;
