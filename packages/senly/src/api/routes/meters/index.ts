@@ -7,8 +7,10 @@ import { openapi } from "@/core/api/utils/openapi";
 import {
 	errorSchema,
 	internalErrorResponse,
+	originForbiddenResponse,
 	rateLimitResponse,
 	serviceUnavailableResponse,
+	unsupportedMediaTypeResponse,
 } from "@/core/api/utils/openapi-responses";
 import { now, runWithClock } from "@/core/context/clock";
 import type {
@@ -48,9 +50,6 @@ const notFound = (message: string, code: string): never => {
 };
 const responses = (description: string, status = "200") => ({
 	[status]: { description, headers: { ...commonHeaders } },
-	"429": rateLimitResponse,
-	"500": internalErrorResponse,
-	"503": serviceUnavailableResponse,
 });
 
 export const createMeter = (r: RateLimiters) =>
@@ -67,7 +66,38 @@ export const createMeter = (r: RateLimiters) =>
 					summary: "Create a meter",
 					tags: ["Meters"],
 					description: "Create a usage meter.",
-					responses: responses("Meter created", "201"),
+					responses: {
+						...responses("Meter created", "201"),
+						"400": {
+							description: "Invalid request body",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema(
+										"invalid_request_error",
+										["VALIDATION_ERROR", "INVALID_JSON"],
+										{ includeParam: true },
+									),
+								},
+							},
+						},
+						"403": originForbiddenResponse,
+						"409": {
+							description: "A meter with this slug already exists",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"METER_ALREADY_EXISTS",
+									]),
+								},
+							},
+						},
+						"415": unsupportedMediaTypeResponse,
+						"429": rateLimitResponse,
+						"500": internalErrorResponse,
+						"503": serviceUnavailableResponse,
+					},
 				}),
 			},
 		},
@@ -89,7 +119,37 @@ export const retrieveMeter = (r: RateLimiters) =>
 					summary: "Retrieve a meter",
 					tags: ["Meters"],
 					description: "Retrieve a usage meter.",
-					responses: responses("Meter retrieved"),
+					responses: {
+						...responses("Meter retrieved"),
+						"400": {
+							description: "Invalid path parameter",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema(
+										"invalid_request_error",
+										["VALIDATION_ERROR"],
+										{ includeParam: true },
+									),
+								},
+							},
+						},
+						"403": originForbiddenResponse,
+						"404": {
+							description: "Meter not found",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"METER_NOT_FOUND",
+									]),
+								},
+							},
+						},
+						"429": rateLimitResponse,
+						"500": internalErrorResponse,
+						"503": serviceUnavailableResponse,
+					},
 				}),
 			},
 		},
@@ -120,7 +180,49 @@ export const updateMeter = (r: RateLimiters) =>
 						"Update a usage meter. Once a price uses the meter, event_name, filter, " +
 						"aggregation and aggregation_property cannot change (409 METER_IN_USE). A meter that a " +
 						"subscription which has not ended bills cannot be deactivated (409 METER_IN_USE).",
-					responses: responses("Meter updated"),
+					responses: {
+						...responses("Meter updated"),
+						"400": {
+							description: "Invalid path parameter or request body",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema(
+										"invalid_request_error",
+										["VALIDATION_ERROR", "INVALID_JSON"],
+										{ includeParam: true },
+									),
+								},
+							},
+						},
+						"403": originForbiddenResponse,
+						"404": {
+							description: "Meter not found",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"METER_NOT_FOUND",
+									]),
+								},
+							},
+						},
+						"409": {
+							description: "Conflicts with the current state",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"METER_IN_USE",
+									]),
+								},
+							},
+						},
+						"415": unsupportedMediaTypeResponse,
+						"429": rateLimitResponse,
+						"500": internalErrorResponse,
+						"503": serviceUnavailableResponse,
+					},
 				}),
 			},
 		},
@@ -149,7 +251,26 @@ export const listMeters = (r: RateLimiters) =>
 					summary: "List meters",
 					tags: ["Meters"],
 					description: "List usage meters.",
-					responses: responses("Meters listed"),
+					responses: {
+						...responses("Meters listed"),
+						"400": {
+							description: "Invalid query parameter",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema(
+										"invalid_request_error",
+										["VALIDATION_ERROR", "INVALID_CURSOR"],
+										{ includeParam: true },
+									),
+								},
+							},
+						},
+						"403": originForbiddenResponse,
+						"429": rateLimitResponse,
+						"500": internalErrorResponse,
+						"503": serviceUnavailableResponse,
+					},
 				}),
 			},
 		},
@@ -181,7 +302,37 @@ export const getMeterUsage = (r: RateLimiters) =>
 					summary: "Retrieve meter usage",
 					tags: ["Meters"],
 					description: "Calculate customer usage and available credits.",
-					responses: responses("Meter usage calculated"),
+					responses: {
+						...responses("Meter usage calculated"),
+						"400": {
+							description: "Invalid path parameter or query parameter",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema(
+										"invalid_request_error",
+										["VALIDATION_ERROR"],
+										{ includeParam: true },
+									),
+								},
+							},
+						},
+						"403": originForbiddenResponse,
+						"404": {
+							description: "Meter not found",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"METER_NOT_FOUND",
+									]),
+								},
+							},
+						},
+						"429": rateLimitResponse,
+						"500": internalErrorResponse,
+						"503": serviceUnavailableResponse,
+					},
 				}),
 			},
 		},
@@ -224,7 +375,47 @@ export const createMeterEvent = (r: RateLimiters) =>
 						"subscription that bills it is refused (400 TIMESTAMP_IN_INVOICED_PERIOD). A subscription with a metered, " +
 						"tiered or volume price keeps its ended period open until metering.finalizationGraceMinutes (60 by default) " +
 						"after the period end, when its renewal invoice bills that period's usage.",
-					responses: responses("Meter event recorded", "201"),
+					responses: {
+						...responses("Meter event recorded", "201"),
+						"400": {
+							description:
+								"Invalid request body, no active meter for the event, an invalid meter property, or a timestamp outside the accepted window",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema(
+										"invalid_request_error",
+										[
+											"VALIDATION_ERROR",
+											"INVALID_JSON",
+											"INVALID_METER_PROPERTY",
+											"NO_ACTIVE_METER",
+											"TIMESTAMP_IN_FUTURE",
+											"TIMESTAMP_IN_INVOICED_PERIOD",
+											"TIMESTAMP_TOO_OLD",
+										],
+										{ includeParam: true },
+									),
+								},
+							},
+						},
+						"403": originForbiddenResponse,
+						"404": {
+							description: "Customer not found",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"CUSTOMER_NOT_FOUND",
+									]),
+								},
+							},
+						},
+						"415": unsupportedMediaTypeResponse,
+						"429": rateLimitResponse,
+						"500": internalErrorResponse,
+						"503": serviceUnavailableResponse,
+					},
 				}),
 			},
 		},
@@ -296,7 +487,37 @@ export const retrieveMeterEvent = (r: RateLimiters) =>
 					tags: ["Meters"],
 					description:
 						"Retrieve a meter event. A canceled event carries canceled_at in Unix seconds.",
-					responses: responses("Meter event retrieved"),
+					responses: {
+						...responses("Meter event retrieved"),
+						"400": {
+							description: "Invalid path parameter",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema(
+										"invalid_request_error",
+										["VALIDATION_ERROR"],
+										{ includeParam: true },
+									),
+								},
+							},
+						},
+						"403": originForbiddenResponse,
+						"404": {
+							description: "Meter event not found",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"METER_EVENT_NOT_FOUND",
+									]),
+								},
+							},
+						},
+						"429": rateLimitResponse,
+						"500": internalErrorResponse,
+						"503": serviceUnavailableResponse,
+					},
 				}),
 			},
 		},
@@ -396,7 +617,26 @@ export const listMeterEvents = (r: RateLimiters) =>
 					summary: "List meter events",
 					tags: ["Meters"],
 					description: "List meter events that are not canceled.",
-					responses: responses("Meter events listed"),
+					responses: {
+						...responses("Meter events listed"),
+						"400": {
+							description: "Invalid query parameter",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema(
+										"invalid_request_error",
+										["VALIDATION_ERROR", "INVALID_CURSOR"],
+										{ includeParam: true },
+									),
+								},
+							},
+						},
+						"403": originForbiddenResponse,
+						"429": rateLimitResponse,
+						"500": internalErrorResponse,
+						"503": serviceUnavailableResponse,
+					},
 				}),
 			},
 		},
