@@ -1801,7 +1801,9 @@ const meteredLineAmount = (
 	}
 	const quantity = transformedUsageQuantity(price, rawQuantity);
 	const unitAmount = price.unit_amount ?? 0;
-	if (quantity === 0) return { quantity: 0, unitAmount, amount: 0 };
+	if (quantity === 0 && price.model !== "TIERED" && price.model !== "VOLUME") {
+		return { quantity: 0, unitAmount, amount: 0 };
+	}
 
 	if (price.model === "FLAT") {
 		return { quantity: 1, unitAmount, amount: unitAmount };
@@ -1820,6 +1822,14 @@ const meteredLineAmount = (
 	const ordered = [...tiers].sort(
 		(left, right) => (left.up_to ?? Infinity) - (right.up_to ?? Infinity),
 	);
+	if (quantity === 0) {
+		const first = ordered[0];
+		return {
+			quantity: 0,
+			unitAmount: price.model === "VOLUME" ? (first?.unit_amount ?? 0) : 0,
+			amount: first?.flat_amount ?? 0,
+		};
+	}
 	if (price.model === "VOLUME") {
 		const tier = ordered.find(
 			(candidate) => candidate.up_to === null || quantity <= candidate.up_to,
