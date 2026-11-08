@@ -62,6 +62,7 @@ const ATTEMPT_STATE_KEYS = new Set([
 	"initiation_outcome",
 	"resolution",
 	"reconciliation",
+	"conflicting_refund_id",
 ]);
 
 export const newAttemptMetadata = (
