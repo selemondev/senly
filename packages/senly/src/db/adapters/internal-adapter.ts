@@ -4831,7 +4831,7 @@ export const createInternalAdapter = (
 						appliedGross !== pendingGross
 					) {
 						throw new CodedError(
-							"Canceling now needs the closing invoice to absorb the subscription's full proration credit, and a finalized invoice is never lowered. Cancel without prorate, or cancel at period end so the next invoice absorbs the credit.",
+							"Canceling now needs the closing invoice to absorb the subscription's full proration credit, and a finalized invoice is never lowered. Cancel without prorate.",
 							"PRORATION_CREDIT_NOT_SUPPORTED",
 						);
 					}
