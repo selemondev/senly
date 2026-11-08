@@ -7779,7 +7779,11 @@ export const createInternalAdapter = (
 					{ field: "status", value: SubscriptionStatus.PAUSED },
 				],
 				{
-					status: SubscriptionStatus.ACTIVE,
+					status:
+						current.trial_end !== null &&
+						current.trial_end.getTime() > now.getTime()
+							? SubscriptionStatus.TRIALING
+							: SubscriptionStatus.ACTIVE,
 					paused_at: null,
 					resumes_at: null,
 					...(restartPeriod && firstPrice

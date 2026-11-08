@@ -2341,7 +2341,7 @@ export const resumeSubscription = (rateLimiter: RateLimiters) =>
 					summary: "Resume a subscription",
 					tags: ["Subscriptions"],
 					description:
-						"Resume a paused subscription. Only paused subscriptions can be resumed.",
+						"Resume a paused subscription. Only paused subscriptions can be resumed. A subscription resumed before its trial_end returns to TRIALING; otherwise it returns to ACTIVE.",
 					requestBody: {
 						content: {
 							"application/json": {
