@@ -39,6 +39,7 @@ A meter's `aggregation` sets the quantity each period bills from the customer's 
 Usage on a meter belongs to the customer. Each live subscription with a price on that meter bills all of the customer's usage for its period.
 
 - A second live subscription for the same customer on the same meter is refused with `409 METER_ALREADY_SUBSCRIBED`, and so is a subscription item that adds the meter to another live subscription.
+- An event inside the meter billing windows of two subscriptions of the same customer bills once, on the subscription whose window ends first. A meter with `LAST_EVER` aggregation bills its last value on each subscription.
 - Several prices on one meter inside one subscription are allowed.
 - `metering: { allowSharedMeterSubscriptions: true }` in `createSenly` lifts the refusal, and each of those subscriptions then bills the full usage.
 - A subscription, subscription item or item price change that places a price on an inactive meter is refused with `409 METER_INACTIVE`; items already on that meter accept quantity, metadata and price changes.

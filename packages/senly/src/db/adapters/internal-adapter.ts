@@ -1146,6 +1146,13 @@ const ENDED_SUBSCRIPTION_STATUSES = [
 	SubscriptionStatus.INCOMPLETE_EXPIRED,
 ];
 
+type MeterLineWindow = {
+	meterId: string;
+	subscriptionId: string;
+	start: Date;
+	end: Date;
+};
+
 const METER_CREDIT_ROW_PAGE = 500;
 
 const findAllInvoiceLines = async (
@@ -2828,13 +2835,29 @@ export const createInternalAdapter = (
 		customerId: string,
 		periodStart: Date,
 		periodEnd: Date,
+		billedElsewhere: MeterLineWindow[] = [],
 	): Promise<number> => {
 		if (periodEnd <= periodStart) {
 			throw new Error("Meter usage period_end must be after period_start");
 		}
+		const events = await usageEventsForMeter(
+			meter,
+			customerId,
+			periodStart,
+			periodEnd,
+		);
 		return aggregateUsageEvents(
 			meter,
-			await usageEventsForMeter(meter, customerId, periodStart, periodEnd),
+			meter.aggregation === "LAST_EVER" || billedElsewhere.length === 0
+				? events
+				: events.filter(
+						(event) =>
+							!billedElsewhere.some(
+								(billed) =>
+									event.timestamp >= billed.start &&
+									event.timestamp < billed.end,
+							),
+					),
 		);
 	};
 
@@ -3470,6 +3493,151 @@ export const createInternalAdapter = (
 		}
 	};
 
+	const meterWindowsOfOtherSubscriptions = async (
+		subscription: DbSubscription,
+		meterIds: string[],
+		period: { start: Date; end: Date },
+	): Promise<MeterLineWindow[]> => {
+		const windows: MeterLineWindow[] = [];
+		if (options.allowSharedMeterSubscriptions || meterIds.length === 0) {
+			return windows;
+		}
+		const addWindow = (
+			meterId: string | null | undefined,
+			subscriptionId: string | null,
+			start: Date | null,
+			end: Date | null,
+		) => {
+			if (!meterId || !meterIds.includes(meterId) || !subscriptionId) return;
+			if (!start || !end || end <= start) return;
+			if (end <= period.start || start >= period.end) return;
+			windows.push({ meterId, subscriptionId, start, end });
+		};
+		for (let offset = 0; ; offset += SUBSCRIPTION_ITEM_PAGE) {
+			const subscriptions = await findMany(
+				"subscriptions",
+				[
+					{ field: "customer_id", value: subscription.customer_id },
+					{
+						field: "status",
+						value: [SubscriptionStatus.INCOMPLETE_EXPIRED],
+						operator: "not_in",
+					},
+				],
+				{
+					limit: SUBSCRIPTION_ITEM_PAGE,
+					offset,
+					sortBy: { field: "id", direction: "asc" },
+				},
+			);
+			const others = subscriptions.filter(
+				(other) => other.id !== subscription.id,
+			);
+			if (others.length > 0) {
+				const invoices = await findMany("invoices", [
+					{
+						field: "subscription_id",
+						value: others.map((other) => other.id),
+						operator: "in",
+					},
+					{ field: "status", value: InvoiceStatus.VOID, operator: "ne" },
+					{ field: "period_end", value: period.start, operator: "gt" },
+				]);
+				if (invoices.length > 0) {
+					const invoiceSubscriptions = new Map(
+						invoices.map((invoice) => [invoice.id, invoice.subscription_id]),
+					);
+					const lines = (
+						await findAllInvoiceLines(findMany, [
+							{
+								field: "invoice_id",
+								value: [...invoiceSubscriptions.keys()],
+								operator: "in",
+							},
+							{ field: "period_end", value: period.start, operator: "gt" },
+							{ field: "period_start", value: period.end, operator: "lt" },
+						])
+					).filter((line) => line.price_id);
+					const linePriceIds = [
+						...new Set(lines.map((line) => line.price_id!)),
+					];
+					const meteredPrices = new Map(
+						(linePriceIds.length > 0
+							? await findMany(
+									"prices",
+									[
+										{ field: "id", value: linePriceIds, operator: "in" },
+										{ field: "type", value: "METERED" },
+									],
+									{ limit: linePriceIds.length },
+								)
+							: []
+						).map((price) => [price.id, price.meter_id]),
+					);
+					for (const line of lines) {
+						addWindow(
+							meteredPrices.get(line.price_id!),
+							invoiceSubscriptions.get(line.invoice_id) ?? null,
+							line.period_start,
+							line.period_end,
+						);
+					}
+				}
+				const billing = others.filter(
+					(other) =>
+						other.status !== SubscriptionStatus.CANCELED &&
+						other.status !== SubscriptionStatus.TRIALING,
+				);
+				if (billing.length > 0) {
+					const billingIds = billing.map((other) => other.id);
+					const live = await findMany("subscription_items", [
+						{ field: "subscription_id", value: billingIds, operator: "in" },
+						{ field: "meter_id", value: meterIds, operator: "in" },
+						{ field: "ended_at", value: null },
+					]);
+					const ended = await findMany("subscription_items", [
+						{ field: "subscription_id", value: billingIds, operator: "in" },
+						{ field: "meter_id", value: meterIds, operator: "in" },
+						{ field: "ended_at", value: period.start, operator: "gt" },
+					]);
+					const liveKeys = new Set(
+						live.map((item) => `${item.subscription_id}:${item.meter_id}`),
+					);
+					const latestEnded = new Map<string, Date>();
+					for (const item of ended) {
+						const key = `${item.subscription_id}:${item.meter_id}`;
+						const latest = latestEnded.get(key);
+						if (item.ended_at && (!latest || item.ended_at > latest)) {
+							latestEnded.set(key, item.ended_at);
+						}
+					}
+					for (const other of billing) {
+						for (const meterId of meterIds) {
+							const key = `${other.id}:${meterId}`;
+							const endedAt = latestEnded.get(key);
+							if (liveKeys.has(key)) {
+								addWindow(
+									meterId,
+									other.id,
+									other.current_period_start,
+									other.current_period_end,
+								);
+							} else if (endedAt && endedAt > other.current_period_start) {
+								addWindow(
+									meterId,
+									other.id,
+									other.current_period_start,
+									endedAt,
+								);
+							}
+						}
+					}
+				}
+			}
+			if (subscriptions.length < SUBSCRIPTION_ITEM_PAGE) return windows;
+		}
+	};
+
 	const endOrRemoveSubscriptionItem = async (
 		item: DbSubscriptionItem,
 		endedAt: Date,
@@ -3945,6 +4113,11 @@ export const createInternalAdapter = (
 						endedMeterItems.set(candidateMeterId, candidate);
 					}
 				}
+				const otherMeterWindows = await meterWindowsOfOtherSubscriptions(
+					subscription,
+					[...new Set([...liveMeterIds, ...endedMeterItems.keys()])],
+					meterPeriod,
+				);
 				for (const item of items) {
 					const price = await findOne("prices", [
 						{ field: "id", value: item.price_id },
@@ -4004,6 +4177,13 @@ export const createInternalAdapter = (
 						item.ended_at && item.ended_at < meterPeriod.end
 							? item.ended_at
 							: meterPeriod.end;
+					const billedElsewhere = otherMeterWindows.filter(
+						(billed) =>
+							billed.meterId === meterId &&
+							(billed.end < usageEnd ||
+								(billed.end.getTime() === usageEnd.getTime() &&
+									billed.subscriptionId < subscription.id)),
+					);
 					const meter = await findOne("meters", [
 						{ field: "id", value: meterId },
 					]);
@@ -4013,6 +4193,7 @@ export const createInternalAdapter = (
 						subscription.customer_id,
 						meterPeriod.start,
 						usageEnd,
+						billedElsewhere,
 					);
 					const tiers =
 						price.model === "TIERED" || price.model === "VOLUME"
