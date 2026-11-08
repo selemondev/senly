@@ -225,6 +225,8 @@ const invoiceExample = {
 	total: 250000,
 	amount_paid: 0,
 	balance_applied: 0,
+	amount_credited: 0,
+	tax_credited: 0,
 	amount_due: 250000,
 	amount_remaining: 250000,
 	partial_payments: null,

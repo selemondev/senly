@@ -93,6 +93,7 @@ export type DbInvoice = InferSelectModel<typeof schema.invoiceSchema>;
 export type DbInvoiceLineItem = InferSelectModel<
 	typeof schema.invoiceLineItemSchema
 >;
+export type DbCreditNote = InferSelectModel<typeof schema.creditNoteSchema>;
 export type DbInvoiceNumberSequence = InferSelectModel<
 	typeof schema.invoiceNumberSequenceSchema
 >;
@@ -311,6 +312,9 @@ export type DbCustomerMeterCreditRemainderInsert = InferInsertModel<
 export type DbInvoiceInsert = InferInsertModel<typeof schema.invoiceSchema>;
 export type DbInvoiceLineItemInsert = InferInsertModel<
 	typeof schema.invoiceLineItemSchema
+>;
+export type DbCreditNoteInsert = InferInsertModel<
+	typeof schema.creditNoteSchema
 >;
 export type DbInvoiceNumberSequenceInsert = InferInsertModel<
 	typeof schema.invoiceNumberSequenceSchema

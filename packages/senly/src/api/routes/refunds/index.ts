@@ -8,6 +8,7 @@ import type { Providers } from "@senly/shared";
 import {
 	AuditAction,
 	AuditActor,
+	CreditNoteStatus,
 	EventsEnum,
 	InvoiceStatus,
 	PaymentIntentStatus,
@@ -37,6 +38,10 @@ import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { getDurationMs } from "@/core/api/utils/request-timing";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { now, realClock, runWithClock } from "@/core/context/clock";
+import {
+	creditableOnPayment,
+	findCreditNoteByRefund,
+} from "@/core/credit-notes/credit-notes";
 import {
 	debitBalance,
 	isBalanceFundingIntent,
@@ -481,14 +486,10 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 									await ctx.context.internalAdapter.lockPaymentIntent(
 										payment_intent_id,
 									);
-									const consumed =
-										await ctx.context.internalAdapter.sumRefundAmountByPaymentIntent(
-											payment_intent_id,
-											REFUND_CONSUMING_STATUSES,
-										);
-									const refundable = computeRefundableAmount(
-										intent.amount,
-										consumed,
+									const refundable = await creditableOnPayment(
+										ctx.context.internalAdapter,
+										ctx.context.adapter,
+										intent,
 									);
 									const requestedAmount = amount ?? refundable;
 									if (requestedAmount <= 0 || requestedAmount > refundable) {
@@ -841,16 +842,14 @@ export const processRefund = (rateLimiter: RateLimiters) =>
 							await ctx.context.internalAdapter.findPaymentIntentById(
 								transitioned.payment_intent_id,
 							);
-						const consumedByOthers =
-							await ctx.context.internalAdapter.sumRefundAmountByPaymentIntent(
-								transitioned.payment_intent_id,
-								REFUND_CONSUMING_STATUSES,
-								transitioned.id,
-							);
-						const refundable = computeRefundableAmount(
-							intent?.amount ?? 0,
-							consumedByOthers,
-						);
+						const refundable = intent
+							? await creditableOnPayment(
+									ctx.context.internalAdapter,
+									ctx.context.adapter,
+									intent,
+									transitioned.id,
+								)
+							: 0;
 						if (transitioned.amount > refundable) {
 							throw new ApiError(
 								`Refund ${id} amount ${transitioned.amount} exceeds the refundable balance ${refundable} for payment intent ${transitioned.payment_intent_id}`,
@@ -1041,6 +1040,18 @@ export const cancelRefund = (rateLimiter: RateLimiters) =>
 			const existing = await ctx.context.internalAdapter.findRefundById(id);
 			if (!existing) {
 				throw new ApiError(`Refund ${id} not found`, "REFUND_NOT_FOUND", 404);
+			}
+			const creditNote = await findCreditNoteByRefund(
+				ctx.context.adapter,
+				existing.id,
+			);
+			if (creditNote?.status === CreditNoteStatus.ISSUED) {
+				throw new ApiError(
+					`Refund ${id} pays out credit note ${creditNote.number} and cannot be canceled; process it again instead.`,
+					"REFUND_LINKED_TO_CREDIT_NOTE",
+					409,
+					{ credit_note_id: creditNote.id },
+				);
 			}
 			return await runWithClock(
 				await resolveRowClock(

@@ -15,6 +15,7 @@ import {
 	benefitGrantStatusSchema,
 	benefitIdSchema,
 	checkoutSessionIdSchema,
+	creditNoteIdSchema,
 	CUSTOMER_DETAIL_RELATED_LIMIT,
 	customerIdSchema,
 	DETAIL_RELATED_LIMIT,
@@ -60,6 +61,13 @@ import type {
 	CheckoutSessionMode,
 	CheckoutSessionStatus,
 	CheckoutSessionSummary,
+	CreditNoteDetail,
+	CreditNoteList,
+	CreditNoteListQuery,
+	CreditNoteOutcome,
+	CreditNoteReason,
+	CreditNoteStatus,
+	CreditNoteSummary,
 	CustomerBalanceTransaction,
 	CustomerBalanceTransactionList,
 	CustomerBalanceTransactionListQuery,
@@ -528,6 +536,8 @@ export type SdkInvoice = {
 	total: number;
 	amount_paid: number;
 	balance_applied: number;
+	amount_credited?: number;
+	tax_credited?: number;
 	amount_due: number;
 	description: string | null;
 	period: { start: number | null; end: number | null };
@@ -675,7 +685,36 @@ export type CustomerBalanceTransactionRow = {
 	payment_receipt_id: string | null;
 	payment_intent_id: string | null;
 	refund_id: string | null;
+	metadata?: unknown;
 	created_at: Date;
+};
+
+export type CreditNoteRow = {
+	id: string;
+	number: string;
+	invoice_id: string;
+	customer_id: string;
+	status: CreditNoteStatus;
+	outcome: CreditNoteOutcome;
+	reason: CreditNoteReason;
+	amount: number;
+	tax: number;
+	currency: string;
+	lines: unknown;
+	refund_id: string | null;
+	memo: string | null;
+	metadata: unknown;
+	voided_at: Date | null;
+	created_at: Date;
+	updated_at: Date;
+};
+
+type CreditNoteRefundRow = {
+	id: string;
+	payment_intent_id: string;
+	status: string;
+	amount: number;
+	currency: string;
 };
 
 type InvoiceNumberRow = { id: string; number: string | null };
@@ -958,7 +997,8 @@ export type DomainContext = {
 				| "payment_intents"
 				| "checkout_sessions"
 				| "refunds"
-				| "customer_balance_transactions";
+				| "customer_balance_transactions"
+				| "credit_notes";
 			where?: DomainWhere[];
 			limit?: number;
 			sortBy?: { field: string; direction: "asc" | "desc" };
@@ -1605,6 +1645,8 @@ export const toInvoiceFull = (
 	discount: invoice.discount,
 	amountPaid: invoice.amount_paid,
 	balanceApplied: invoice.balance_applied,
+	amountCredited: Number(invoice.amount_credited ?? 0),
+	taxCredited: Number(invoice.tax_credited ?? 0),
 	daysUntilDue: daysUntilDueOf(invoice),
 	periodStart: isoOrNull(invoice.period.start),
 	periodEnd: isoOrNull(invoice.period.end),
@@ -1959,6 +2001,7 @@ const EVENT_ID_PREFIX = "evt_";
 const ENDPOINT_ID_PREFIX = "we_";
 const DELIVERY_ID_PREFIX = "whd_";
 const BALANCE_TRANSACTION_ID_PREFIX = "cbt_";
+const CREDIT_NOTE_ID_PREFIX = "cn_";
 
 const prefixedOrNull = (prefix: string, id: string | null): string | null =>
 	id === null ? null : `${prefix}${id}`;
@@ -2003,18 +2046,55 @@ const readReceiptNumbers = async (
 	);
 };
 
+const creditNoteMetadataSchema = z.object({
+	credit_note_id: creditNoteIdSchema,
+});
+
+const readCreditNoteNumbers = async (
+	ctx: DomainContext,
+	creditNoteIds: string[],
+): Promise<Map<string, string>> => {
+	if (creditNoteIds.length === 0) return new Map();
+	const notes = await ctx.adapter.findMany({
+		model: "credit_notes",
+		where: [
+			{
+				field: "id",
+				value: creditNoteIds.map((id) =>
+					id.slice(CREDIT_NOTE_ID_PREFIX.length),
+				),
+				operator: "in",
+			},
+		],
+		limit: creditNoteIds.length,
+	});
+	return new Map(
+		(notes as CreditNoteRow[]).map((note) => [
+			`${CREDIT_NOTE_ID_PREFIX}${note.id}`,
+			note.number,
+		]),
+	);
+};
+
 const toCustomerBalanceTransactions = async (
 	ctx: DomainContext,
 	rows: CustomerBalanceTransactionRow[],
 ): Promise<CustomerBalanceTransaction[]> => {
-	const [invoiceNumbers, receiptNumbers] = await Promise.all([
-		readInvoiceNumbers(ctx, uniqueIds(rows.map((row) => row.invoice_id))),
-		readReceiptNumbers(
-			ctx,
-			uniqueIds(rows.map((row) => row.payment_receipt_id)),
-		),
-	]);
-	return rows.map((row) => ({
+	const creditNoteIds = rows.map((row) => {
+		const parsed = creditNoteMetadataSchema.safeParse(row.metadata);
+		return parsed.success ? parsed.data.credit_note_id : null;
+	});
+	const [invoiceNumbers, receiptNumbers, creditNoteNumbers] = await Promise.all(
+		[
+			readInvoiceNumbers(ctx, uniqueIds(rows.map((row) => row.invoice_id))),
+			readReceiptNumbers(
+				ctx,
+				uniqueIds(rows.map((row) => row.payment_receipt_id)),
+			),
+			readCreditNoteNumbers(ctx, uniqueIds(creditNoteIds)),
+		],
+	);
+	return rows.map((row, index) => ({
 		id: `${BALANCE_TRANSACTION_ID_PREFIX}${row.id}`,
 		customerId: `${CUSTOMER_ID_PREFIX}${row.customer_id}`,
 		type: row.type,
@@ -2035,6 +2115,8 @@ const toCustomerBalanceTransactions = async (
 				: (receiptNumbers.get(row.payment_receipt_id) ?? null),
 		paymentIntentId: prefixedOrNull(INTENT_ID_PREFIX, row.payment_intent_id),
 		refundId: prefixedOrNull(REFUND_ID_PREFIX, row.refund_id),
+		creditNoteId: creditNoteIds[index] ?? null,
+		creditNoteNumber: creditNoteNumbers.get(creditNoteIds[index] ?? "") ?? null,
 		createdAt: isoFromUnix(unixFromDate(row.created_at)),
 	}));
 };
@@ -4958,6 +5040,162 @@ export const readInvoiceDetail = async (
 			physicalId,
 			intentsNewestFirst,
 		),
+	};
+};
+
+const creditNoteLinesSchema = z.array(
+	z.object({
+		invoice_item_id: z.string(),
+		description: z.string(),
+		amount: z.number(),
+		tax: z.number(),
+	}),
+);
+
+const toCreditNoteSummary = (
+	row: CreditNoteRow,
+	invoiceNumber: string | null,
+	customerName: string | null,
+): CreditNoteSummary => {
+	const lines = creditNoteLinesSchema.safeParse(row.lines);
+	return {
+		id: `${CREDIT_NOTE_ID_PREFIX}${row.id}`,
+		number: row.number,
+		status: row.status,
+		outcome: row.outcome,
+		reason: row.reason,
+		amount: Number(row.amount),
+		tax: Number(row.tax),
+		currency: row.currency,
+		invoiceId: `${INVOICE_ID_PREFIX}${row.invoice_id}`,
+		invoiceNumber,
+		customerId: `${CUSTOMER_ID_PREFIX}${row.customer_id}`,
+		customerName,
+		refundId: prefixedOrNull(REFUND_ID_PREFIX, row.refund_id),
+		lines: lines.success
+			? lines.data.map((line) => ({
+					invoiceLineId: line.invoice_item_id,
+					description: line.description,
+					amount: line.amount,
+					tax: line.tax,
+				}))
+			: [],
+		voidedAt:
+			row.voided_at === null ? null : isoFromUnix(unixFromDate(row.voided_at)),
+		createdAt: isoFromUnix(unixFromDate(row.created_at)),
+	};
+};
+
+const toCreditNoteSummaries = async (
+	ctx: DomainContext,
+	rows: CreditNoteRow[],
+): Promise<CreditNoteSummary[]> => {
+	const [invoiceNumbers, customerNames] = await Promise.all([
+		readInvoiceNumbers(ctx, uniqueIds(rows.map((row) => row.invoice_id))),
+		readCustomerNames(
+			ctx,
+			rows.map((row) => `${CUSTOMER_ID_PREFIX}${row.customer_id}`),
+		),
+	]);
+	return rows.map((row) =>
+		toCreditNoteSummary(
+			row,
+			invoiceNumbers.get(row.invoice_id) ?? null,
+			customerNames.get(`${CUSTOMER_ID_PREFIX}${row.customer_id}`) ?? null,
+		),
+	);
+};
+
+export const readCreditNotes = async (
+	ctx: DomainContext,
+	query: CreditNoteListQuery,
+): Promise<CreditNoteList> => {
+	const { direction, bound } = cursorWindow(query, CREDIT_NOTE_ID_PREFIX);
+	const where: DomainWhere[] = [];
+	if (query.invoice !== undefined) {
+		where.push({
+			field: "invoice_id",
+			value: query.invoice.slice(INVOICE_ID_PREFIX.length),
+		});
+	}
+	if (query.customer !== undefined) {
+		where.push({
+			field: "customer_id",
+			value: query.customer.slice(CUSTOMER_ID_PREFIX.length),
+		});
+	}
+	if (query.status !== undefined) {
+		where.push({ field: "status", value: query.status });
+	}
+	if (query.outcome !== undefined) {
+		where.push({ field: "outcome", value: query.outcome });
+	}
+	if (bound !== null) where.push(pastBound(direction, bound));
+	const rows = await ctx.adapter.findMany({
+		model: "credit_notes",
+		where,
+		limit: query.limit + 1,
+		sortBy: { field: "id", direction },
+	});
+	const cut = cursorPage(rows as CreditNoteRow[], query.limit, direction);
+	return {
+		data: await toCreditNoteSummaries(ctx, cut.rows),
+		hasMore: cut.hasMore,
+	};
+};
+
+export const readCreditNoteDetail = async (
+	ctx: DomainContext,
+	creditNoteId: string,
+): Promise<CreditNoteDetail> => {
+	if (!creditNoteIdSchema.safeParse(creditNoteId).success) {
+		throw new StudioDomainError(
+			"unknown_credit_note",
+			`"${creditNoteId}" is not a credit note id.`,
+		);
+	}
+	const [found] = await ctx.adapter.findMany({
+		model: "credit_notes",
+		where: [
+			{ field: "id", value: creditNoteId.slice(CREDIT_NOTE_ID_PREFIX.length) },
+		],
+		limit: 1,
+	});
+	if (found === undefined) {
+		throw new StudioDomainError(
+			"unknown_credit_note",
+			`no credit note "${creditNoteId}" on this instance.`,
+		);
+	}
+	const row = found as CreditNoteRow;
+	const [[summary], refunds] = await Promise.all([
+		toCreditNoteSummaries(ctx, [row]),
+		row.refund_id === null
+			? Promise.resolve([])
+			: ctx.adapter.findMany({
+					model: "refunds",
+					where: [{ field: "id", value: row.refund_id }],
+					limit: 1,
+				}),
+	]);
+	const refund = (refunds as CreditNoteRefundRow[])[0];
+	return {
+		creditNote: {
+			...(summary ?? toCreditNoteSummary(row, null, null)),
+			memo: row.memo,
+			metadata: row.metadata ?? null,
+			updatedAt: isoFromUnix(unixFromDate(row.updated_at)),
+		},
+		refund:
+			refund === undefined
+				? null
+				: {
+						id: `${REFUND_ID_PREFIX}${refund.id}`,
+						paymentIntentId: `${INTENT_ID_PREFIX}${refund.payment_intent_id}`,
+						status: refund.status,
+						amount: Number(refund.amount),
+						currency: refund.currency,
+					},
 	};
 };
 
