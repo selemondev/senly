@@ -130,11 +130,11 @@ The customer state's `CREDITS` entry has these fields.
 | ------------ | ---------------------------------------------------------------------------------------------- |
 | `meter_slug` | Meter the units apply to                                                                       |
 | `units`      | Units each grant adds                                                                          |
-| `available`  | Unspent units on the meter that have not expired                                               |
+| `available`  | Unspent units on the meter that have not expired, less usage not yet invoiced                  |
 | `credits`    | One entry per grant: `grant_id`, `remaining` units, and `expires_at` in Unix seconds or `null` |
 
 An expired grant shows `remaining: 0` with its past `expires_at`.
 
 ### Meter usage
 
-`GET /meters/:id/usage` reports in `available_credits` only the credits still valid at the end of the queried period.
+`GET /meters/:id/usage` reports in `available_credits` the credits still valid at the end of the queried period, less all usage not yet invoiced. `credited_usage` and `billable_usage` split the period's usage between credits and charges.
