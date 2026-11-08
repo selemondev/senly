@@ -11182,9 +11182,34 @@ export const createInternalAdapter = (
 				if (!link) throw new InvalidCursorError(param);
 				return link.id;
 			};
+			const linkedBenefitIds = (
+				await findMany("product_benefits", [
+					{ field: "product_id", value: productId },
+				])
+			).map((link) => link.benefit_id);
+			const deletedBenefitIds =
+				linkedBenefitIds.length === 0
+					? []
+					: (
+							await findMany("benefits", [
+								{ field: "id", value: linkedBenefitIds, operator: "in" },
+								{ field: "deleted", value: true },
+							])
+						).map((benefit) => benefit.id);
 			const { rows: links, hasMore } = await cursorPage(
 				"product_benefits",
-				[{ field: "product_id", value: productId }],
+				[
+					{ field: "product_id", value: productId },
+					...(deletedBenefitIds.length === 0
+						? []
+						: [
+								{
+									field: "benefit_id",
+									value: deletedBenefitIds,
+									operator: "not_in" as const,
+								},
+							]),
+				],
 				{
 					limit,
 					startingAfter: await linkCursor("starting_after", starting_after),
