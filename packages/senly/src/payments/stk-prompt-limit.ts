@@ -5,6 +5,7 @@ import type { PublicLogger } from "@senly/logger";
 import { toKenyanPhoneNumber } from "@senly/shared";
 
 import { realClock } from "@/core/context/clock";
+import { deriveInstanceKey } from "@/core/security/instance-key";
 import type { SenlyOptions } from "@/core/types/init";
 
 export const STK_PROMPT_LIMITS = {
@@ -32,7 +33,10 @@ export const consumeStkPromptAllowance = async (
 	}: { paymentLinkId: string; phoneNumber: string; testClockId: string | null },
 ): Promise<void> => {
 	if (testClockId) return;
-	const phoneKey = createHmac("sha256", context.secret)
+	const phoneKey = createHmac(
+		"sha256",
+		deriveInstanceKey(context.secret, "stk-prompt-limit"),
+	)
 		.update(toKenyanPhoneNumber(phoneNumber) ?? phoneNumber)
 		.digest("hex");
 	const limits = [
