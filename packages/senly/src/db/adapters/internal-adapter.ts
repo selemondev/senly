@@ -6503,12 +6503,19 @@ export const createInternalAdapter = (
 		): Promise<PaymentMethodResponse> => {
 			const response = await update(
 				"payment_methods",
-				[{ field: "id", value: methodId }],
+				[
+					{ field: "id", value: methodId },
+					{ field: "deleted", value: false },
+				],
 				data.metadata !== undefined ? { metadata: data.metadata } : {},
 			);
 
 			if (!response) {
-				throw new Error(`Payment method not found: ${methodId}`);
+				throw new ApiError(
+					`No payment method found with id: '${addPrefix("payment_methods", methodId)}'`,
+					"PAYMENT_METHOD_NOT_FOUND",
+					404,
+				);
 			}
 
 			return paymentMethodResponse(response);
