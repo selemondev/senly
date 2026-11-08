@@ -7002,6 +7002,15 @@ const resumePausedSubscription = async (
 	const resumed = subscriptionResumed.result;
 	if (!resumed) return;
 
+	if (resumed.scheduleChange) {
+		await runScheduleTransitionEffects(context, internalAdapter, {
+			change: resumed.scheduleChange,
+			customerId: subscription.customer_id,
+			subscriptionId: data.subscription_id,
+			scope: "subscription_schedule.resume",
+		});
+	}
+
 	await runWorkerResourceTransitionEffects({
 		context,
 		internalAdapter,
