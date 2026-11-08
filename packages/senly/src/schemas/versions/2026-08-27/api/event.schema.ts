@@ -18,7 +18,7 @@ export const EventListRequestSchema = z
 		type: EventTypeSchema.optional(),
 		object_type: z.string().optional(),
 		object_id: z.string().optional(),
-		limit: z.coerce.number().positive().max(100).default(10).optional(),
+		limit: z.coerce.number().int().positive().max(100).default(10).optional(),
 		starting_after: z.string().optional(),
 		ending_before: z.string().optional(),
 	})
