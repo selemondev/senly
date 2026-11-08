@@ -9,7 +9,8 @@ export const publicIdSchema = (prefix: string) =>
 		.regex(
 			new RegExp(publicIdPattern(prefix)),
 			`Expected a Senly ID like ${prefix}_<uuid>.`,
-		);
+		)
+		.toLowerCase();
 
 export const prefixedIdSchema = (prefix: string) =>
 	z
