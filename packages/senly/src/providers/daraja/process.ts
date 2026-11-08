@@ -641,6 +641,7 @@ export const processTransactionStatusResult = async (
 							: (result.transaction_status ?? result.result_code),
 					result_description: result.result_desc,
 					provider_transaction_id: result.receipt_no ?? result.transaction_id,
+					reversed_amount: result.amount,
 					...providerCallbackIdField(options?.providerCallbackId),
 				},
 				{
@@ -802,6 +803,7 @@ export const processReversalResult = async (
 		result_code: result.result_code,
 		result_description: result.result_desc,
 		provider_transaction_id: result.transaction_id,
+		reversed_amount: result.amount,
 		...(match.retired ? { retired_attempt: true } : {}),
 		...providerCallbackIdField(options?.providerCallbackId),
 	});

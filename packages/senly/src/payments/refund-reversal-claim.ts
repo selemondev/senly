@@ -211,6 +211,7 @@ const ATTEMPT_STATE_KEYS = new Set([
 	"originator_conversation_id",
 	"conversation_id",
 	"reversal_ack",
+	"reversal_amount",
 	"initiation_outcome",
 	"resolution",
 	"reconciliation",
