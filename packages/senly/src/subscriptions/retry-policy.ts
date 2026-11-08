@@ -225,6 +225,9 @@ export const planNextRetry = (input: {
 	}
 	const snap = (at: Date): Date =>
 		snapToWindow(at, { zone, invoiceId, config });
+	const lastPromptBound = new Date(
+		episodeEnd.getTime() - LAST_PROMPT_MARGIN_MS,
+	);
 
 	let nextAttemptAt: Date;
 	if (retryClass === "unreachable" || retryClass === "provider") {
@@ -246,14 +249,18 @@ export const planNextRetry = (input: {
 			const paydayAt = snap(
 				nextPaydayWindowStart(dayOffsetAt, zone, config.paydayWindow),
 			);
-			if (paydayAt.getTime() < episodeEnd.getTime()) {
+			if (paydayAt.getTime() < lastPromptBound.getTime()) {
 				nextAttemptAt = paydayAt;
 			}
 		}
 	}
 
-	if (nextAttemptAt.getTime() > episodeEnd.getTime()) {
-		nextAttemptAt = latestWindowInstantAtOrBefore(episodeEnd, zone, config);
+	if (nextAttemptAt.getTime() > lastPromptBound.getTime()) {
+		nextAttemptAt = latestWindowInstantAtOrBefore(
+			lastPromptBound,
+			zone,
+			config,
+		);
 	}
 	if (nextAttemptAt.getTime() <= failedAt.getTime()) {
 		return { retryClass, countsAttempt: true, nextAttemptAt: null, episodeEnd };
