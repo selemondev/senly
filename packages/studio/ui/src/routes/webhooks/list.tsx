@@ -20,7 +20,6 @@ import {
 	DomainListTable,
 } from "../../components/domain-list-table";
 import { DomainPager } from "../../components/domain-pager";
-import { StatusBadge } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
 import {
@@ -37,6 +36,7 @@ import "../domain.css";
 import { DomainErrorPanel } from "../customers/errors";
 import { useListHotkeys } from "../use-list-hotkeys";
 import { WebhookDeliveries } from "./deliveries";
+import { EndpointStatusBadge } from "./endpoint";
 import {
 	hostOf,
 	listeningLabel,
@@ -73,11 +73,7 @@ const ENDPOINT_COLUMNS: ReadonlyArray<DomainColumn<WebhookEndpointListRow>> = [
 		header: "Status",
 		kind: "status",
 		priority: 1,
-		cell: (endpoint) => (
-			<StatusBadge tone={endpoint.isActive ? "positive" : "neutral"}>
-				{endpoint.isActive ? "Active" : "Inactive"}
-			</StatusBadge>
-		),
+		cell: (endpoint) => <EndpointStatusBadge endpoint={endpoint} form="list" />,
 	},
 	{
 		id: "description",

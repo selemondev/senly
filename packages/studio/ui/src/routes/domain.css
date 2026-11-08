@@ -1064,6 +1064,37 @@
 	overflow-wrap: anywhere;
 }
 
+.webhook-secret {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	min-width: 0;
+}
+
+.webhook-secret__row {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 4px 8px;
+	min-width: 0;
+}
+
+.webhook-secret__value {
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+.webhook-secret__error {
+	color: var(--senly-color-destructive-subtle-foreground);
+	font-size: var(--senly-text-sm);
+	line-height: var(--senly-leading-sm);
+	text-wrap: pretty;
+}
+
+.webhook-secret-dialog__footer {
+	flex-wrap: wrap;
+}
+
 .price-sheet__segments {
 	display: flex;
 	width: 100%;

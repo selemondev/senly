@@ -136,6 +136,8 @@ import type {
 	UsageEventSummary,
 	WebhookDeliveryDetail,
 	WebhookEndpointDetail,
+	WebhookEndpointDisabledReason,
+	WebhookEndpointFull,
 	WebhookEndpointList,
 	WebhookEndpointListQuery,
 	WebhookEndpointSummary,
@@ -322,6 +324,7 @@ export type SdkEventFull = {
 	successful_deliveries: number;
 	failed_deliveries: number;
 	request_id: string | null;
+	redacted_at?: number | null;
 	created_at: number;
 };
 
@@ -334,6 +337,12 @@ export type SdkWebhookEndpoint = {
 	event_shape: string;
 	api_version: string;
 	metadata: unknown;
+	shared_secret?: boolean;
+	previous_secret_expires_at?: number | null;
+	disabled_reason?: WebhookEndpointDisabledReason | null;
+	disabled_at?: number | null;
+	failing_since?: number | null;
+	throttled_until?: number | null;
 	created_at: number;
 	updated_at: number | null;
 };
@@ -347,6 +356,7 @@ export type SdkWebhookDeliveryFull = {
 	headers: Record<string, string> | null;
 	status_code: number | null;
 	response_body: string | null;
+	payload_redacted_at?: number | null;
 	response_time_ms: number | null;
 	error: string | null;
 	status: string;
@@ -1207,9 +1217,26 @@ export const toEndpointSummary = (
 	url: endpoint.url,
 	description: endpoint.description,
 	isActive: endpoint.is_active,
+	disabledReason: endpoint.disabled_reason ?? null,
+	failingSince: isoOrNull(endpoint.failing_since ?? null),
 	eventShape: endpoint.event_shape,
 	apiVersion: endpoint.api_version,
 	createdAt: isoFromUnix(endpoint.created_at),
+});
+
+export const toEndpointFull = (
+	endpoint: SdkWebhookEndpoint,
+): WebhookEndpointFull => ({
+	...toEndpointSummary(endpoint),
+	enabledEvents: endpoint.enabled_events,
+	metadata: endpoint.metadata,
+	sharedSecret: endpoint.shared_secret ?? true,
+	previousSecretExpiresAt: isoOrNull(
+		endpoint.previous_secret_expires_at ?? null,
+	),
+	disabledAt: isoOrNull(endpoint.disabled_at ?? null),
+	throttledUntil: isoOrNull(endpoint.throttled_until ?? null),
+	updatedAt: isoFromUnix(endpoint.updated_at as number),
 });
 
 export const eventTypeFromPayload = (payload: unknown): string | null =>
@@ -3158,6 +3185,7 @@ export const readEventDetail = async (
 		event: {
 			...toEventSummary(event),
 			data: event.data,
+			redactedAt: isoOrNull(event.redacted_at ?? null),
 			apiVersion: event.api_version,
 			idempotencyKey: event.idempotency_key,
 			requestId: event.request_id,
@@ -3249,14 +3277,7 @@ export const readWebhookEndpointDetail = async (
 		);
 	}
 
-	return {
-		endpoint: {
-			...toEndpointSummary(endpoint),
-			enabledEvents: endpoint.enabled_events,
-			metadata: endpoint.metadata,
-			updatedAt: isoFromUnix(endpoint.updated_at as number),
-		},
-	};
+	return { endpoint: toEndpointFull(endpoint) };
 };
 
 export const readWebhookDeliveries = async (
@@ -3325,6 +3346,7 @@ export const readWebhookDeliveryDetail = async (
 			error: delivery.error,
 			headers: delivery.headers ?? {},
 			payload: delivery.payload,
+			payloadRedactedAt: isoOrNull(delivery.payload_redacted_at ?? null),
 			updatedAt: isoFromUnix(delivery.updated_at as number),
 		},
 		event: event === null ? null : toEventSummary(event),
