@@ -45,6 +45,18 @@ const openWebhookSecret = (sealed: string, instanceSecret: string): string => {
 	}
 };
 
+export const webhookSecretOpens = (
+	sealed: string,
+	instanceSecret: string,
+): boolean => {
+	try {
+		openSecret(sealed, instanceSecret);
+		return true;
+	} catch {
+		return false;
+	}
+};
+
 export const signingSecrets = (
 	endpoint: Pick<
 		WebhookEndpointSigningState,

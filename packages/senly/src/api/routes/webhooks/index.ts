@@ -50,6 +50,7 @@ import {
 	sealWebhookSecret,
 	WebhookSecretUnreadableError,
 	webhookEndpointSecretResponse,
+	webhookSecretOpens,
 } from "@/core/webhooks/endpoint-secrets";
 
 import { createPaymentEndpoint } from "../..";
@@ -655,6 +656,7 @@ export const rotateWebhookEndpointSecret = (rateLimiter: RateLimiters) =>
 						"Move a webhook endpoint to a new signing secret. Without secret or shared, Senly generates a new whsec_ secret; " +
 						"secret imports a whsec_ secret; shared set to true moves the endpoint to SENLY_WEBHOOK_SECRET. " +
 						"For expires_in_hours after the rotation, deliveries carry a second signature from the previous secret; 0 drops the previous secret at once. " +
+						"A previous secret that does not open with the current SENLY_WEBHOOK_SECRET is dropped at once. " +
 						"A second rotation inside that window drops the older previous secret. " +
 						"shared set to true on an endpoint that already signs with SENLY_WEBHOOK_SECRET changes nothing. " +
 						"Accepts an Idempotency-Key header.",
@@ -849,13 +851,21 @@ export const rotateWebhookEndpointSecret = (rateLimiter: RateLimiters) =>
 													locked.previous_secret_expires_at,
 											};
 										}
+										const keepPrevious =
+											previousSecretExpiresAt !== null &&
+											(locked.secret_sealed === null ||
+												webhookSecretOpens(
+													locked.secret_sealed,
+													instanceSecret,
+												));
 										return {
 											secret_sealed: nextSecretSealed,
-											previous_secret_sealed:
-												previousSecretExpiresAt === null
-													? null
-													: locked.secret_sealed,
-											previous_secret_expires_at: previousSecretExpiresAt,
+											previous_secret_sealed: keepPrevious
+												? locked.secret_sealed
+												: null,
+											previous_secret_expires_at: keepPrevious
+												? previousSecretExpiresAt
+												: null,
 										};
 									},
 								);
