@@ -157,6 +157,7 @@ import {
 	addBillingPeriods,
 	INCOMPLETE_SUBSCRIPTION_EXPIRY_MS,
 	nextBillingPeriodEnd,
+	RENEWING_SUBSCRIPTION_STATUSES,
 } from "@/core/subscriptions/billing-period";
 import {
 	PRORATION_CREDIT_NOT_SUPPORTED_MESSAGE,
@@ -3200,7 +3201,11 @@ export const createInternalAdapter = (
 				"subscriptions",
 				[
 					...scope,
-					{ field: "status", value: SubscriptionStatus.ACTIVE },
+					{
+						field: "status",
+						value: RENEWING_SUBSCRIPTION_STATUSES,
+						operator: "in",
+					},
 					{ field: "current_period_end", value: notAfter, operator: "lte" },
 				],
 				{
@@ -8380,7 +8385,7 @@ export const createInternalAdapter = (
 		advanceSubscriptionPeriod: async (
 			subscriptionId: string,
 			options?: {
-				expectedStatus?: SubscriptionStatus;
+				expectedStatuses?: SubscriptionStatus[];
 				newStatus?: SubscriptionStatus;
 				expectedPeriodEnd?: number;
 			},
@@ -8435,8 +8440,14 @@ export const createInternalAdapter = (
 				[
 					{ field: "id", value: subscriptionId },
 					{ field: "current_period_end", value: periodEnd },
-					...(options?.expectedStatus
-						? [{ field: "status", value: options.expectedStatus }]
+					...(options?.expectedStatuses
+						? [
+								{
+									field: "status",
+									value: options.expectedStatuses,
+									operator: "in" as const,
+								},
+							]
 						: []),
 				],
 				{
@@ -8679,7 +8690,11 @@ export const createInternalAdapter = (
 					"subscriptions",
 					[
 						{ field: "current_period_end", value: before, operator: "lte" },
-						{ field: "status", value: "ACTIVE" },
+						{
+							field: "status",
+							value: RENEWING_SUBSCRIPTION_STATUSES,
+							operator: "in",
+						},
 						{ field: "test_clock_id", value: null },
 						...afterSweepCursor(after),
 					],
@@ -14738,7 +14753,9 @@ export const createInternalAdapter = (
 						model,
 						[
 							onClock,
-							{ field: "status", value: status },
+							Array.isArray(status)
+								? { field: "status", value: status, operator: "in" }
+								: { field: "status", value: status },
 							{ field, value: notAfter, operator: "lte" },
 						],
 						{ sortBy: { field, direction: "asc" }, limit: limitFor(type) },

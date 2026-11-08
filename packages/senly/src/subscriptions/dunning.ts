@@ -18,7 +18,6 @@ import { now } from "@/core/context/clock";
 import { stripPrefix } from "@/core/db/utils";
 import {
 	enqueueEmail,
-	enqueueSubscriptionRenewal,
 	scheduleDunningAttemptAt,
 	scheduleDunningReminder,
 } from "@/core/queue/queues/jobs";
@@ -31,7 +30,6 @@ import type {
 import type { InternalAdapter, PaymentContext } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import { buildInvoicePaymentUrl } from "@/core/utils/checkout-links";
-import { getCurrentUnixTimestamp } from "@/core/utils/time";
 
 import type { ResolvedDunningConfig, RetryClass } from "./retry-policy";
 import {
@@ -726,17 +724,5 @@ export const runSubscriptionRestoredEffects = async (
 			productIds,
 			subscriptionId: restored.after.id,
 		});
-	}
-	const periodEnd = restored.after.current_period_end;
-	const queues = context.internalQueues;
-	if (queues && periodEnd !== null && periodEnd <= getCurrentUnixTimestamp()) {
-		const periodEndIso = new Date(periodEnd * 1000).toISOString();
-		await enqueueSubscriptionRenewal(
-			queues,
-			{ subscription_id: restored.after.id, period_end: periodEndIso },
-			{
-				jobId: `sub-renew-${restored.after.id}-${periodEnd}-${restored.event.id}`,
-			},
-		);
 	}
 };
