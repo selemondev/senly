@@ -26,6 +26,7 @@ A meter adds up a customer's usage events, and each renewal invoice of a subscri
 - A subscription with a metered, tiered or volume price renews when the grace ends; other subscriptions renew at the period end.
 - An event or usage record dated in the ended period and sent before the grace ends bills once, on that period's renewal invoice.
 - After the renewal, an event dated in the ended period is refused with `TIMESTAMP_IN_INVOICED_PERIOD` and a usage record with `RECORDED_AT_IN_INVOICED_PERIOD`.
+- An immediate cancel after the period end and before the renewal runs ends the subscription at the period end, and its closing invoice bills usage up to that end. A pause in that window starts at the period end.
 
 ## Event cancellation
 
