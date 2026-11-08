@@ -792,11 +792,21 @@ export const createPaymentIntent = (rateLimiter: RateLimiters) =>
 						await ctx.context.internalAdapter.findPaymentIntentByIdempotencyKey(
 							idempotencyKey,
 						);
-					const sameCustomer =
+					const sameRequest =
 						existing != null &&
-						stripPrefix(existing.customer_id) === stripPrefix(customer_id);
+						stripPrefix(existing.customer_id) === stripPrefix(customer_id) &&
+						existing.amount === amount &&
+						existing.currency === currency &&
+						existing.phone_number === phone_number &&
+						existing.provider === provider &&
+						(existing.invoice_id ? stripPrefix(existing.invoice_id) : null) ===
+							(invoice_id ? stripPrefix(invoice_id) : null) &&
+						(existing.subscription_id
+							? stripPrefix(existing.subscription_id)
+							: null) ===
+							(subscription_id ? stripPrefix(subscription_id) : null);
 
-					if (sameCustomer) {
+					if (sameRequest) {
 						if (acquiredIdempotencyRecordId) {
 							await completeIdempotencyRecord(ctx.context, {
 								recordId: acquiredIdempotencyRecordId,
