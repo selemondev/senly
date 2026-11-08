@@ -13,6 +13,7 @@ export const usageRecordSchema = defineTable(
 		id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
 		subscriptionId: column.uuid("subscription_id").notNull(),
 		subscriptionItemId: column.uuid("subscription_item_id").notNull(),
+		priceId: column.uuid("price_id").notNull(),
 		quantity: column.integer("quantity").notNull(),
 		recordedAt: column.timestamptz("recorded_at").notNull(),
 		idempotencyKey: column.string("idempotency_key", { length: 255 }).notNull(),
@@ -49,6 +50,12 @@ export const usageRecordSchema = defineTable(
 		)
 			.columns(table.subscriptionItemId)
 			.references((schema) => schema.subscriptionItemSchema!.id!)
+			.onDelete("restrict"),
+		usageRecordsPriceIdPricesIdFk2ForeignKey: foreignKey(
+			"usage_records_price_id_prices_id_fk_2",
+		)
+			.columns(table.priceId)
+			.references((schema) => schema.priceSchema!.id!)
 			.onDelete("restrict"),
 	}),
 );

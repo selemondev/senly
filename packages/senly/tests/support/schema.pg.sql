@@ -435,6 +435,7 @@ create table "usage_records" (
   "id" uuid not null primary key,
   "subscription_id" uuid not null,
   "subscription_item_id" uuid not null,
+  "price_id" uuid not null,
   "quantity" integer not null,
   "recorded_at" timestamp(6) with time zone not null,
   "idempotency_key" varchar(255) collate pg_catalog.ucs_basic not null,
@@ -1569,6 +1570,8 @@ alter table "subscription_items" add constraint "subscription_items_meter_id_met
 alter table "usage_records" add constraint "usage_records_subscription_id_subscriptions_id_fk_0" foreign key ("subscription_id") references "subscriptions" ("id") on delete restrict;
 
 alter table "usage_records" add constraint "usage_records_subscription_item_id_subscription_items_id_fk_1" foreign key ("subscription_item_id") references "subscription_items" ("id") on delete restrict;
+
+alter table "usage_records" add constraint "usage_records_price_id_prices_id_fk_2" foreign key ("price_id") references "prices" ("id") on delete restrict;
 
 alter table "usage_events" add constraint "usage_events_customer_id_customers_id_fk_0" foreign key ("customer_id") references "customers" ("id") on delete set null;
 
