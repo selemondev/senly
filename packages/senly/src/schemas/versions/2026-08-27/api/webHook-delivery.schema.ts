@@ -22,7 +22,7 @@ export const webhookDeliveryListRequestSchema = z
 		endpoint_id: WebhookEndpointIdSchema.optional(),
 		event_id: EventIdSchema.optional(),
 		status: WebhookStatusSchema.optional(),
-		limit: IntegerSchema.positive().max(100).default(10),
+		limit: z.coerce.number().int().positive().max(100).default(10),
 		starting_after: WebhookDeliveryIdSchema.optional(),
 		ending_before: WebhookDeliveryIdSchema.optional(),
 	})
