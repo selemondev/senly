@@ -1647,6 +1647,7 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 							ctx.context.internalAdapter,
 							{
 								execute: async () => {
+									await ctx.context.internalAdapter.lockInvoice(id);
 									let paymentIntentForConfirmation = paymentIntent;
 
 									if (
