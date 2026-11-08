@@ -427,6 +427,14 @@ Move the subscription to a more expensive price in the middle of a period with `
 
 A move to a cheaper price with `proration_behavior: "CREATE_PRORATIONS"` credits the next invoice. When the subscription ends before an invoice absorbs that credit, the customer's balance receives the amount, and the next invoice spends it.
 
+### Interval switch
+
+Move an `ACTIVE` monthly subscription to a yearly price with `billing.subscriptions.update({ id, items: [{ price_id }], proration_behavior: "CREATE_PRORATIONS" })`. A new yearly period starts at the clock's current time, and its invoice charges the full year less the unused part of the paid month. The credit never exceeds the amount paid for the month net of refunds, and `proration_behavior: "NONE"` gives no credit. On a `TRIALING`, `PAST_DUE` or `UNPAID` subscription the yearly price starts at the next renewal. A subscription with a scheduled cancellation refuses the switch with `SUBSCRIPTION_CANCELLATION_SCHEDULED` until `cancel_at_period_end: false` removes it.
+
+### Cancel refund
+
+Cancel a paid subscription in the middle of a period with `billing.subscriptions.cancel({ id, cancel_at_period_end: false, prorate: true, refund: true })`. The cancel refunds the unused part of the period to the M-PESA payments that paid for it, and `proration_refund` lists each refund. A partial M-PESA refund rounds down to whole shillings, and the remainder goes to the customer's balance. A period paid only from the customer's balance refuses the refund with `PRORATION_REFUND_NOT_AVAILABLE`.
+
 ### Usage
 
 Record usage with `billing.meterEvents.create`, then advance past the period end plus the finalization grace. The renewal invoice charges the usage. An event dated in the ended period and sent before the grace ends bills on that renewal invoice.

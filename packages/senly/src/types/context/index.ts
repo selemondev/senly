@@ -1630,7 +1630,8 @@ export interface InternalAdapter<
 	): Promise<SubscriptionResponse>;
 	cancelSubscription(
 		subscription_id: string,
-		data?: SubscriptionCancelRequest & {
+		data?: Omit<SubscriptionCancelRequest, "refund"> & {
+			refund?: boolean;
 			/** Ends the subscription at its current period end and keeps the requested `canceled_at`. */
 			end_at_period_end?: boolean;
 			/** Defers the final invoice of a subscription that bills usage until the finalization grace after its end. */

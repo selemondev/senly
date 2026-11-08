@@ -958,6 +958,14 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		"Cancel without prorate, then void the open invoice with POST /invoices/:id/void or refund the paid one with POST /refunds.",
 		"Do not retry with prorate; cancel without it, then void or refund the period's invoice.",
 	),
+	PRORATION_REFUND_NOT_AVAILABLE: refusal(
+		"Cancel with refund: false to credit the unused time to the customer balance, or refund a payment with POST /refunds.",
+		"Do not retry with refund; cancel with refund: false or refund the payment with POST /refunds.",
+	),
+	SUBSCRIPTION_CANCELLATION_SCHEDULED: refusal(
+		"Remove the scheduled cancellation with cancel_at_period_end: false, then switch the billing interval.",
+		"Do not retry as is; send cancel_at_period_end: false first or in the same request.",
+	),
 	INVALID_STATUS_TRANSITION: refusal(
 		"Read the object again and take the step its current status allows.",
 		"Do not retry; read the object with its GET endpoint and take the step its current status allows.",
