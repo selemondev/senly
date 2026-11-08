@@ -29,3 +29,5 @@ export const checkWebhookEndpointSecrets = (
 		throw error;
 	}
 };
+
+export { findWebhookSecretProblem } from "@senly/webhooks";

@@ -1,7 +1,10 @@
 import { relative } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
-import { checkWebhookEndpointSecrets } from "@senly/core/security";
+import {
+	checkWebhookEndpointSecrets,
+	findWebhookSecretProblem,
+} from "@senly/core/security";
 import { diffSchema, introspect, type LiveSchema } from "@senly/schema/engine";
 import { defineCommand } from "citty";
 
@@ -146,14 +149,36 @@ const checkSecret = (env: Env, config: LoadedConfig | null): Check => {
 			fix: "remove the secret option from the billing file, or unset SENLY_WEBHOOK_SECRET",
 		};
 	}
-	if (fromEnv) return pass("secret", "SENLY_WEBHOOK_SECRET is set");
-	if (fromOptions) return pass("secret", "Set with the secret option");
-	return {
-		id: "secret",
-		status: "fail",
-		message: "SENLY_WEBHOOK_SECRET isn't set",
-		fix: "add SENLY_WEBHOOK_SECRET to .env (generate one with `openssl rand -hex 32`)",
-	};
+	if (!fromEnv && !fromOptions) {
+		return {
+			id: "secret",
+			status: "fail",
+			message: "SENLY_WEBHOOK_SECRET isn't set",
+			fix: "add SENLY_WEBHOOK_SECRET to .env (generate one with `openssl rand -hex 32`)",
+		};
+	}
+	const name = fromEnv ? "SENLY_WEBHOOK_SECRET" : "The secret option";
+	const value = fromEnv
+		? env.SENLY_WEBHOOK_SECRET
+		: "secret" in options
+			? options.secret
+			: undefined;
+	const problem =
+		typeof value === "string"
+			? findWebhookSecretProblem(value)
+			: "is not a string";
+	if (problem !== undefined) {
+		return {
+			id: "secret",
+			status: "fail",
+			message: `${name} ${problem}`,
+			fix: "replace it with the output of `openssl rand -hex 32`, then run rotate_secret on every endpoint that has its own secret",
+		};
+	}
+	return pass(
+		"secret",
+		fromEnv ? "SENLY_WEBHOOK_SECRET is set" : "Set with the secret option",
+	);
 };
 
 const instanceSecret = (env: Env, config: LoadedConfig): string | null => {
