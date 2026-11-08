@@ -34,7 +34,10 @@ import {
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { getDurationMs } from "@/core/api/utils/request-timing";
 import type { RouteIdempotency } from "@/core/api/utils/route-idempotency";
-import { claimOptionalIdempotencyKey } from "@/core/api/utils/route-idempotency";
+import {
+	claimOptionalIdempotencyKey,
+	findOptionalIdempotencyReplay,
+} from "@/core/api/utils/route-idempotency";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import {
 	grantBenefitsForPurchase,
@@ -748,6 +751,19 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 			let idempotency: RouteIdempotency<SubscriptionResponse> | undefined;
 
 			try {
+				const idempotencyRequest = {
+					scope: `subscription.create:${customer_id}`,
+					request: ctx.body,
+				};
+				const replay =
+					await findOptionalIdempotencyReplay<SubscriptionResponse>(
+						ctx,
+						idempotencyRequest,
+					);
+				if (replay) {
+					return ctx.json(replay.body, { status: replay.status ?? 201 });
+				}
+
 				const customer =
 					await ctx.context.internalAdapter.findCustomerById(customer_id);
 
@@ -758,20 +774,6 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 						404,
 					);
 				}
-
-				idempotency = await claimOptionalIdempotencyKey<SubscriptionResponse>(
-					ctx,
-					{
-						scope: `subscription.create:${customer_id}`,
-						request: ctx.body,
-					},
-				);
-				if (idempotency.replay) {
-					return ctx.json(idempotency.replay.body, {
-						status: idempotency.replay.status ?? 201,
-					});
-				}
-				const claimed = idempotency;
 
 				return await runWithClock(
 					await resolveRowClock(
@@ -875,26 +877,39 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 							}
 						}
 
-						if (discount_id) {
-							const discount =
-								await ctx.context.internalAdapter.findDiscountById(discount_id);
+						const discount = discount_id
+							? await ctx.context.internalAdapter.findDiscountById(discount_id)
+							: null;
 
-							if (!discount) {
-								throw new ApiError(
-									`Discount '${discount_id}' not found`,
-									"DISCOUNT_NOT_FOUND",
-									404,
-								);
-							}
+						if (discount_id && !discount) {
+							throw new ApiError(
+								`Discount '${discount_id}' not found`,
+								"DISCOUNT_NOT_FOUND",
+								404,
+							);
+						}
 
-							if (!discount.active) {
-								throw new ApiError(
-									`Discount '${discount_id}' is not active`,
-									"DISCOUNT_NOT_ACTIVE",
-									400,
-								);
-							}
+						if (discount && !discount.active) {
+							throw new ApiError(
+								`Discount '${discount_id}' is not active`,
+								"DISCOUNT_NOT_ACTIVE",
+								400,
+							);
+						}
 
+						idempotency =
+							await claimOptionalIdempotencyKey<SubscriptionResponse>(
+								ctx,
+								idempotencyRequest,
+							);
+						if (idempotency.replay) {
+							return ctx.json(idempotency.replay.body, {
+								status: idempotency.replay.status ?? 201,
+							});
+						}
+						const claimed = idempotency;
+
+						if (discount_id && discount) {
 							const applicability = await resolveDiscountApplicability(
 								ctx.context.adapter,
 								{
