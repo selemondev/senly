@@ -10281,18 +10281,23 @@ export const createInternalAdapter = (
 								(subscription.ended_at ?? subscription.current_period_start),
 						);
 						if (closedSubscriptions.length > 0) {
-							const items = await findMany(
-								"subscription_items",
-								[
-									{
-										field: "subscription_id",
-										value: closedSubscriptions.map(
-											(subscription) => subscription.id,
-										),
-										operator: "in",
-									},
-								],
-								{ limit: 1000 },
+							const items = (
+								await findMany(
+									"subscription_items",
+									[
+										{
+											field: "subscription_id",
+											value: closedSubscriptions.map(
+												(subscription) => subscription.id,
+											),
+											operator: "in",
+										},
+									],
+									{ limit: 1000 },
+								)
+							).filter(
+								(item) =>
+									item.ended_at === null || input.timestamp < item.ended_at,
 							);
 							const priceIds = [...new Set(items.map((item) => item.price_id))];
 							const priceMeterIds = new Map(
