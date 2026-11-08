@@ -235,7 +235,7 @@ export const createUsageRecord = (rateLimiter: RateLimiters) =>
 											format: "uuid",
 											description:
 												"Required unique key to prevent duplicate usage records. A repeat with the same " +
-												"subscription_item_id, quantity, recorded_at and metadata returns the existing record with 409; " +
+												"subscription_item_id, quantity, recorded_at and metadata returns the existing record with 200; " +
 												"a repeat with any of them changed returns 422 IDEMPOTENCY_KEY_REUSE.",
 										},
 										metadata: {
@@ -252,6 +252,16 @@ export const createUsageRecord = (rateLimiter: RateLimiters) =>
 						},
 					},
 					responses: {
+						"200": {
+							description:
+								"A usage record with this idempotency_key and the same body already exists; returns that record",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: usageRecordResponseOpenApiSchema,
+								},
+							},
+						},
 						"201": {
 							description: "Usage record created successfully",
 							headers: { ...commonHeaders },
@@ -296,7 +306,8 @@ export const createUsageRecord = (rateLimiter: RateLimiters) =>
 							},
 						},
 						"409": {
-							description: "The subscription is not active",
+							description:
+								"The subscription is not ACTIVE, TRIALING or PAST_DUE; error.context.status names its status",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
@@ -355,7 +366,7 @@ export const createUsageRecord = (rateLimiter: RateLimiters) =>
 					);
 				if (existingByKey) {
 					assertSameUsageRecordRequest(existingByKey, ctx.body);
-					return ctx.json(existingByKey, { status: 409 });
+					return ctx.json(existingByKey, { status: 200 });
 				}
 
 				const subscriptionItem =
@@ -525,7 +536,7 @@ export const createUsageRecord = (rateLimiter: RateLimiters) =>
 
 					if (existingByKey) {
 						assertSameUsageRecordRequest(existingByKey, ctx.body);
-						return ctx.json(existingByKey, { status: 409 });
+						return ctx.json(existingByKey, { status: 200 });
 					}
 
 					throw new ApiError(
