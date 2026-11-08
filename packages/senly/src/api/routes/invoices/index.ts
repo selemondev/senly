@@ -1753,6 +1753,7 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 							ctx.context.adapter,
 							ctx.context.internalAdapter,
 							{
+								requireTransaction: true,
 								execute: async () => {
 									await ctx.context.internalAdapter.lockInvoice(id);
 									let paymentIntentForConfirmation = paymentIntent;
