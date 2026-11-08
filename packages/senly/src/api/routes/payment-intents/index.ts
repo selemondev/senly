@@ -1047,7 +1047,7 @@ export const updatePaymentIntent = (rateLimiter: RateLimiters) =>
 						},
 						"400": {
 							description:
-								"Invalid request body, payment intent cannot be updated in its current status, or the amount exceeds the linked invoice's balance",
+								"Invalid request body, payment intent cannot be updated in its current status, the amount exceeds the linked invoice's balance, or the amount is above the M-PESA limit",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
@@ -1061,6 +1061,7 @@ export const updatePaymentIntent = (rateLimiter: RateLimiters) =>
 										"NO_FIELDS_PROVIDED",
 										"INVOICE_CUSTOMER_MISMATCH",
 										"PAYMENT_AMOUNT_EXCEEDS_INVOICE_BALANCE",
+										"PAYMENT_AMOUNT_EXCEEDS_LIMIT",
 									]),
 								},
 							},
@@ -1158,6 +1159,9 @@ export const updatePaymentIntent = (rateLimiter: RateLimiters) =>
 								) {
 									throw new UnchangedPaymentIntent(locked);
 								}
+							}
+							if (amount !== undefined && amount !== locked?.amount) {
+								refuseAmountAboveMpesaLimit(amount);
 							}
 							if (amount !== undefined && existing.invoice_id) {
 								const invoice =
