@@ -241,6 +241,17 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		"Wait for the payment intent to reach a final state before charging again.",
 		"Check GET /payment_intents/:id until it reaches a final state; never charge again while PROCESSING.",
 	),
+	REFUND_REVERSAL_UNCONFIRMED: {
+		action:
+			"Wait for the M-PESA Transaction Status check this refusal queued, then cancel or retry the refund again; GET /refunds/:id shows provider_metadata.reversal_failure_confirmed_at_ms once M-PESA confirms the failure.",
+		agent: {
+			retry: "after_wait",
+			wait_seconds: 300,
+			needs_customer: false,
+			instruction:
+				"Wait 5 minutes, then send the same request again; never create another refund for this payment while the request is refused.",
+		},
+	},
 	PAYMENT_AMOUNT_EXCEEDS_LIMIT: refusal(
 		"Collect at most KES 250,000 per payment; split a larger invoice into several invoices or collect it outside M-PESA.",
 		"Do not retry this amount; create payments of at most KES 250,000 (context.limit minor units) each.",

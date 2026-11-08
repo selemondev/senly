@@ -155,7 +155,7 @@ export const darajaCallbackEnvelope = (
 	return "unknown";
 };
 
-const mapDarajaTransactionStatus = (status?: string) => {
+export const mapDarajaTransactionStatus = (status?: string) => {
 	switch ((status ?? "").toLowerCase()) {
 		case "completed":
 			return TransactionStatus.COMPLETED;

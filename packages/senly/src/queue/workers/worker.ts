@@ -30,6 +30,7 @@ import {
 	RefundStatus,
 	SubscriptionStatus,
 	toKenyanPhoneNumber,
+	TransactionStatus,
 } from "@senly/shared";
 import type { Job } from "bullmq";
 import { DelayedError, UnrecoverableError } from "bullmq";
@@ -135,8 +136,10 @@ import {
 	exhaustedResultEventIds,
 	holdsReversalClaim,
 	isReversalClaimedByAnotherRefund,
+	isReversalFailureUnconfirmed,
 	isReversalRequestOutstanding,
 	REVERSAL_CLAIMED_BY_ANOTHER_REFUND,
+	REVERSAL_FAILURE_CONFIRMED_AT,
 	REVERSAL_REQUESTED_AT,
 	requeueStoredReversalResult,
 } from "@/core/payments/refund-reversal-claim";
@@ -159,6 +162,7 @@ import {
 	isFinalProviderRefusal,
 	outcomeUnknownResolution,
 } from "@/core/providers/daraja/initiation-outcome";
+import { mapDarajaTransactionStatus } from "@/core/providers/daraja/process";
 import { DARAJA_STK_FINAL_FAILURE_CODES } from "@/core/providers/daraja/stk-result-codes";
 import type {
 	DarajaClient,
@@ -242,6 +246,7 @@ import {
 	enqueueInvoiceFinalize,
 	enqueuePaymentCallback,
 	enqueueRefundInitiation,
+	enqueueRefundReversalStatusCheck,
 	enqueueSubscriptionIncompleteExpiry,
 	requeueSubscriptionDunning,
 	requeueSubscriptionResume,
@@ -3062,6 +3067,9 @@ const applyRefundResult = async (
 			transaction_id: data.provider_transaction_id ?? null,
 		},
 	);
+	const statusConfirmsFailure =
+		typeof data.result_code === "string" &&
+		mapDarajaTransactionStatus(data.result_code) === TransactionStatus.FAILED;
 
 	const change = await (async () => {
 		try {
@@ -3095,6 +3103,7 @@ const applyRefundResult = async (
 							revokedGrants: [],
 							conflictingRefundId: null,
 							releasedRefunds: [],
+							failureConfirmed: false,
 						};
 					};
 
@@ -3103,7 +3112,8 @@ const applyRefundResult = async (
 						!current ||
 						!(
 							current.status === RefundStatus.PROCESSING ||
-							(reportsReversed && current.status === RefundStatus.FAILED)
+							((reportsReversed || statusConfirmsFailure) &&
+								current.status === RefundStatus.FAILED)
 						)
 					) {
 						return ignored();
@@ -3112,6 +3122,9 @@ const applyRefundResult = async (
 					const reversalResultMetadata = {
 						...(current.provider_metadata as Record<string, unknown>),
 						...reversalResultFields(data),
+						...(statusConfirmsFailure
+							? { [REVERSAL_FAILURE_CONFIRMED_AT]: realClock.now().getTime() }
+							: {}),
 					};
 
 					const claim: ReversalClaim = reportsReversed
@@ -3151,12 +3164,37 @@ const applyRefundResult = async (
 							revokedGrants: [],
 							conflictingRefundId: claim.claimant.id,
 							releasedRefunds: [],
+							failureConfirmed: false,
 						};
 					}
 
 					const success = claim.kind === "settle";
 					if (!success && current.status !== RefundStatus.PROCESSING) {
-						return ignored();
+						if (!statusConfirmsFailure) {
+							return ignored();
+						}
+						const confirmedAt = realClock.now();
+						await internalAdapter.updateRefund(current.id, {
+							provider_metadata: {
+								...(current.provider_metadata as Record<string, unknown>),
+								reversal_status_result_code: data.result_code,
+								reversal_status_result_desc: data.result_description,
+								[REVERSAL_FAILURE_CONFIRMED_AT]: confirmedAt.getTime(),
+							},
+						});
+						await internalAdapter.updateProviderEventRecord(providerEvent.id, {
+							status: "processed",
+							processed_at: confirmedAt,
+						});
+						return {
+							refund: null,
+							providerEvent,
+							lastError: null,
+							revokedGrants: [],
+							conflictingRefundId: null,
+							releasedRefunds: [],
+							failureConfirmed: true,
+						};
 					}
 					const lastError = success
 						? null
@@ -3210,6 +3248,7 @@ const applyRefundResult = async (
 							revokedGrants: [],
 							conflictingRefundId: null,
 							releasedRefunds: [],
+							failureConfirmed: false,
 						};
 					}
 
@@ -3284,6 +3323,7 @@ const applyRefundResult = async (
 						revokedGrants,
 						conflictingRefundId: null,
 						releasedRefunds,
+						failureConfirmed: false,
 					};
 				},
 				event: (result) =>
@@ -3327,6 +3367,7 @@ const applyRefundResult = async (
 						revokedGrants: [],
 						conflictingRefundId: null,
 						releasedRefunds: [],
+						failureConfirmed: false,
 					},
 					event: null,
 				};
@@ -3354,6 +3395,15 @@ const applyRefundResult = async (
 				},
 			},
 		);
+		return;
+	}
+
+	if (change.result.failureConfirmed) {
+		await recordCallbackOutcome(context, data.provider_callback_id, {
+			outcome: ProviderCallbackOutcome.PROCESSED,
+			refund_id: data.refund_id,
+			provider_event_record_id: change.result.providerEvent?.id,
+		});
 		return;
 	}
 
@@ -3394,6 +3444,21 @@ const applyRefundResult = async (
 						},
 		},
 	);
+
+	if (
+		!success &&
+		context.internalQueues &&
+		isReversalFailureUnconfirmed(change.result.refund)
+	) {
+		const queues = context.internalQueues;
+		const refundId = change.result.refund.id;
+		await runWorkerPostCommitEffects(
+			context,
+			null,
+			"refund.reversal_status_check",
+			() => enqueueRefundReversalStatusCheck(queues, { refund_id: refundId }),
+		);
+	}
 
 	for (const released of change.result.releasedRefunds) {
 		await emitRefundLifecycle(
