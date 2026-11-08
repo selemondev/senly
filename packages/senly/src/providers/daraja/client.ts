@@ -7,6 +7,7 @@ import * as z from "zod";
 import { DARAJA_CALL_TIMEOUT_MS } from "@/core/circuit-breaker";
 import { realClock } from "@/core/context/clock";
 import { minorUnitsToShillings } from "@/core/payments/money-scale";
+import { noopTracing, SPAN_KIND, type Tracing } from "@/core/tracing";
 import { $fetch as defaultFetch } from "@/core/utils/fetch";
 
 import {
@@ -88,6 +89,11 @@ const darajaErrorBodySchema = z.object({
 	errorMessage: z.string().trim().min(1).optional().catch(undefined),
 });
 
+const darajaCodesSchema = z.object({
+	ResponseCode: z.coerce.string().optional().catch(undefined),
+	ResultCode: z.coerce.string().optional().catch(undefined),
+});
+
 const INVALID_FIELD_CODE = "400.002.02";
 const INVALID_PAYLOAD_CODE = "400.002.05";
 const PHONE_FIELD = /phone|party\s?a/i;
@@ -127,56 +133,79 @@ export const createDarajaClient = (config?: {
 	getTunnelURL?: () => string | undefined;
 	fetch?: typeof defaultFetch;
 	initiator?: { name: string; credential: string };
+	tracing?: Tracing;
 }) => {
 	const $fetch = config?.fetch ?? defaultFetch;
+	const tracing = config?.tracing ?? noopTracing;
 	const baseURL = () => config?.getBaseURL?.() ?? config?.baseURL;
-	const post = async <Schema extends z.ZodType>(
+	const post = <Schema extends z.ZodType>(
 		path: string,
 		payload: unknown,
 		schema: Schema,
-	): Promise<z.output<Schema>> => {
-		const callDeadline =
-			realClock.now().getTime() + DARAJA_CALL_TIMEOUT_MS - 2_000;
-		const response = await $fetch(path, {
-			method: "POST",
-			body: JSON.stringify(payload),
-			onRequest: (context) => ({
-				...context,
-				signal: AbortSignal.timeout(DARAJA_CALL_TIMEOUT_MS),
-				callDeadline,
-			}),
-		});
-		if (response.error) {
-			const { errorCode, errorMessage } = darajaErrorBodySchema.parse(
-				response.error,
-			);
-			DarajaProviderError(
-				registryCodeFor(errorCode, errorMessage) ??
-					response.error.status ??
-					"500.003.1001",
-				response.error.status,
-				errorMessage,
-			);
-		}
-		const parsed = schema.safeParse(response.data);
-		if (!parsed.success) {
-			throw new ApiError(
-				`Daraja sent an unreadable response to ${path}.`,
-				DARAJA_INVALID_RESPONSE_CODE,
-				502,
-				{
-					type: "PROVIDER_ERROR",
-					details: {
-						path,
-						issues: parsed.error.issues.map(
-							(issue) => `${issue.path.join(".") || "body"}: ${issue.message}`,
-						),
-					},
-				},
-			);
-		}
-		return parsed.data;
-	};
+	): Promise<z.output<Schema>> =>
+		tracing.run(
+			`Daraja POST ${path}`,
+			{
+				kind: SPAN_KIND.CLIENT,
+				attributes: { "http.request.method": "POST", "url.path": path },
+			},
+			async (span) => {
+				const callDeadline =
+					realClock.now().getTime() + DARAJA_CALL_TIMEOUT_MS - 2_000;
+				const response = await $fetch(path, {
+					method: "POST",
+					body: JSON.stringify(payload),
+					onRequest: (context) => ({
+						...context,
+						signal: AbortSignal.timeout(DARAJA_CALL_TIMEOUT_MS),
+						callDeadline,
+					}),
+				});
+				if (response.error) {
+					const { errorCode, errorMessage } = darajaErrorBodySchema.parse(
+						response.error,
+					);
+					if (typeof response.error.status === "number")
+						span.setAttribute(
+							"http.response.status_code",
+							response.error.status,
+						);
+					if (errorCode)
+						span.setAttribute("senly.daraja.error_code", errorCode);
+					DarajaProviderError(
+						registryCodeFor(errorCode, errorMessage) ??
+							response.error.status ??
+							"500.003.1001",
+						response.error.status,
+						errorMessage,
+					);
+				}
+				const parsed = schema.safeParse(response.data);
+				if (!parsed.success) {
+					throw new ApiError(
+						`Daraja sent an unreadable response to ${path}.`,
+						DARAJA_INVALID_RESPONSE_CODE,
+						502,
+						{
+							type: "PROVIDER_ERROR",
+							details: {
+								path,
+								issues: parsed.error.issues.map(
+									(issue) =>
+										`${issue.path.join(".") || "body"}: ${issue.message}`,
+								),
+							},
+						},
+					);
+				}
+				const codes = darajaCodesSchema.parse(parsed.data);
+				if (codes.ResponseCode !== undefined)
+					span.setAttribute("senly.daraja.response_code", codes.ResponseCode);
+				if (codes.ResultCode !== undefined)
+					span.setAttribute("senly.daraja.result_code", codes.ResultCode);
+				return parsed.data;
+			},
+		);
 
 	const stkPush = async (request: STKPushRequest): Promise<STKPushResponse> => {
 		const payload = beforeSend(() => {

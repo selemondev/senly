@@ -1,6 +1,7 @@
 import { resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
+import { findWebhookSecretProblem } from "@senly/webhooks";
 import { defineCommand } from "citty";
 
 import { discoverConfig } from "../core/config";
@@ -13,14 +14,16 @@ import {
 	readJson,
 	requireConnectedTunnel,
 	resolveDevApp,
+	shorten,
 	withSpinner,
 } from "../core/dev-app";
 import { CliError, EXIT } from "../core/errors";
 import { sharedArgs } from "../core/flags";
 import { createOutput } from "../core/output";
-import { cli } from "../core/runner";
+import { cli, quote } from "../core/runner";
 import { createSseParser } from "../core/sse";
 import { noteRun } from "../core/telemetry";
+import { forwardEvents } from "./listen-forward";
 
 type Fields = Record<string, unknown>;
 
@@ -85,11 +88,6 @@ const formatTime = (at: string | undefined): string => {
 		? "--:--:--"
 		: date.toTimeString().slice(0, 8);
 };
-
-const shorten = (id: string, prefix: string): string =>
-	id.startsWith(prefix) && id.length > prefix.length + 4
-		? `${prefix}…${id.slice(-4)}`
-		: id;
 
 const describeError = (error: unknown): string | undefined => {
 	if (typeof error !== "object" || error === null) return undefined;
@@ -214,10 +212,30 @@ const rejectStatus = (app: DevApp, response: Response): void => {
 	}
 };
 
+const forwardTarget = (raw: string, rerun: string): string => {
+	let url: URL | undefined;
+	try {
+		url = new URL(raw);
+	} catch {
+		url = undefined;
+	}
+	if (url?.protocol !== "http:" && url?.protocol !== "https:") {
+		throw new CliError({
+			code: "INVALID_FORWARD_URL",
+			message: `Can't forward events to ${raw}`,
+			why: "--forward-to takes an http or https URL, such as the app's webhook route.",
+			fix: `${rerun} --forward-to http://localhost:3000/webhooks`,
+			exit: EXIT.usage,
+		});
+	}
+	return raw;
+};
+
 export default defineCommand({
 	meta: {
 		name: "listen",
-		description: "Stream the local app's payment events as they happen",
+		description:
+			"Stream the local app's payment events, or forward its events to a local URL",
 	},
 	args: {
 		...sharedArgs,
@@ -226,9 +244,77 @@ export default defineCommand({
 			description: "URL of the running app (default: baseURL from the config)",
 			valueHint: "url",
 		},
+		"forward-to": {
+			type: "string",
+			description:
+				"Send each new event to this URL, signed like a webhook delivery",
+			valueHint: "url",
+		},
+		secret: {
+			type: "string",
+			description:
+				"Secret that signs forwarded events, such as a webhook endpoint's whsec_ secret (default: SENLY_WEBHOOK_SECRET)",
+			valueHint: "whsec_...",
+		},
 	},
 	run: async ({ args }) => {
 		const output = createOutput({ json: args.json });
+		const forwardTo = args["forward-to"];
+		if (forwardTo !== undefined) {
+			const target = forwardTarget(forwardTo, cli("listen"));
+			output.intro("Forward events");
+			const loaded = await discoverConfig({
+				cwd: resolve(args.cwd ?? process.cwd()),
+				config: args.config,
+			});
+			const app = resolveDevApp(loaded, {
+				url: args.url,
+				rerun: `${cli("listen")} --forward-to ${quote(forwardTo)}`,
+			});
+			const secret = args.secret ?? app.secret;
+			if (secret === undefined) {
+				throw new CliError({
+					code: "SECRET_MISSING",
+					message: "No signing secret found",
+					why: "Forwarded events are signed with --secret, or with SENLY_WEBHOOK_SECRET, the app's instance secret.",
+					fix: `add SENLY_WEBHOOK_SECRET to .env, or run ${app.rerun} --secret whsec_...`,
+				});
+			}
+			const problem = findWebhookSecretProblem(secret);
+			if (problem !== undefined) {
+				const source =
+					args.secret === undefined ? "The app's instance secret" : "--secret";
+				throw new CliError({
+					code: "SECRET_INVALID",
+					message: "The signing secret isn't valid",
+					why: `${source} ${problem}, so it can't sign forwarded events.`,
+					fix:
+						args.secret === undefined
+							? `set SENLY_WEBHOOK_SECRET in .env to the app's whsec_ secret, then run ${app.rerun}`
+							: `${app.rerun} --secret whsec_...`,
+				});
+			}
+			const controller = new AbortController();
+			const stop = (): void => {
+				noteRun({ interrupted: true });
+				controller.abort();
+			};
+			process.once("SIGINT", stop);
+			try {
+				await forwardEvents({
+					app,
+					output,
+					target,
+					secret,
+					signal: controller.signal,
+					reconnect,
+				});
+			} finally {
+				process.off("SIGINT", stop);
+			}
+			output.outro("Stopped forwarding.");
+			return;
+		}
 		output.intro("Payment events");
 		const loaded = await discoverConfig({
 			cwd: resolve(args.cwd ?? process.cwd()),

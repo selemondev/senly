@@ -186,6 +186,7 @@ import type {
 	WebhookEndpointUpdateRequest,
 } from "@/core/schemas";
 import type { ResolvedDunningConfig } from "@/core/subscriptions/retry-policy";
+import type { Tracing } from "@/core/tracing";
 import type { Metadata } from "@/core/utils/metadata";
 
 import type { DBAdapter, DBTransactionAdapter } from "../db/adapter";
@@ -2314,6 +2315,7 @@ export type PaymentContext<Options extends SenlyOptions = SenlyOptions> =
 		pluginEndpoints: SenlyEndpointRegistry;
 		queueConnection?: ConnectionOptions;
 		close?: () => Promise<void>;
+		tracing?: Tracing;
 	};
 
 /** `requestId` is present once `requestIdMiddleware` has run for the request. */
