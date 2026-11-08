@@ -1,0 +1,191 @@
+---
+title: Customer balance
+description: Customer balance setup and usage, balance transactions, events and errors.
+---
+
+A customer's balance holds credit in the currency's minor unit, and each invoice spends it before charging M-PESA. Every credit and every spend writes one balance transaction with the resulting total, and `customer` responses carry the running `balance`.
+
+## What credits the balance
+
+- **Proration credit.** A move to a cheaper price with `proration_behavior: "CREATE_PRORATIONS"` credits the subscription's next invoice. When the subscription ends before an invoice absorbs that credit, the balance receives the amount, and the customer's next invoice spends it.
+- **Grants.** A positive `amount` on `POST /customers/:id/balance_transactions` credits the balance. See [Balance transactions](#balance-transactions).
+
+Voiding an invoice that the balance paid returns the amount to the balance.
+
+## What spends the balance
+
+- **Finalized invoices.** Each invoice spends the balance up to its `amount_due` when it finalizes. An invoice the balance covers in full is `PAID` straight away, and no payment prompt is sent.
+- **Manual application.** `POST /invoices/:id/apply_balance` applies the balance to one `OPEN` or `UNCOLLECTIBLE` invoice.
+- **Debits.** A negative `amount` on `POST /customers/:id/balance_transactions` spends the balance.
+
+The balance never applies to an invoice with a payment prompt waiting; the call is refused with `INVOICE_PAYMENT_IN_PROGRESS`.
+
+## Balance transactions
+
+Every movement writes one immutable balance transaction. A single transaction moves at most 2,147,483,647 minor units.
+
+| Field                | Value                                                  |
+| -------------------- | ------------------------------------------------------ |
+| `id`                 | Prefixed with `cbt_`.                                  |
+| `amount`             | Signed minor units: positive credits, negative spends. |
+| `ending_balance`     | The customer's balance after this transaction.         |
+| `type`               | One of the types below.                                |
+| `currency`           | The currency, `KES` by default.                        |
+| `description`        | Free text, or `null`.                                  |
+| `metadata`           | Arbitrary metadata, set on grants and debits.          |
+| `invoice_id`         | The invoice the transaction paid, or `null`.           |
+| `subscription_id`    | The subscription the credit came from, or `null`.      |
+| `payment_receipt_id` | The receipt the money came from, or `null`.            |
+| `payment_intent_id`  | The payment intent behind the movement, or `null`.     |
+| `refund_id`          | The refund behind the movement, or `null`.             |
+| `created_at`         | Unix seconds.                                          |
+
+| Type                    | Written when                                         |
+| ----------------------- | ---------------------------------------------------- |
+| `PRORATION_CREDIT`      | A subscription ends with credit no invoice absorbed. |
+| `PAYMENT_RECEIPT`       | Paybill money is credited.                           |
+| `INVOICE_APPLIED`       | The balance pays part or all of an invoice.          |
+| `INVOICE_VOID_RETURNED` | An invoice the balance paid is voided.               |
+| `REFUND`                | A refund of balance money takes it from the balance. |
+| `REFUND_RETURNED`       | A refund from the balance fails or is canceled.      |
+| `ADJUSTMENT`            | A grant or debit is made through the API.            |
+
+| Route                                      | Body or query                            | Returns                    |
+| ------------------------------------------ | ---------------------------------------- | -------------------------- |
+| `POST /customers/:id/balance_transactions` | `{ amount, description?, metadata? }`    | The balance transaction    |
+| `GET /customers/:id/balance_transactions`  | `?limit=&starting_after=&ending_before=` | A list of the transactions |
+| `GET /customer_balance_transactions/:id`   |                                          | The balance transaction    |
+
+A grant credits the balance; a debit spends it. Both are type `ADJUSTMENT`.
+
+```bash title="Terminal"
+curl -X POST http://localhost:3000/api/billing/customers/cus_01923f3a-7c2e-7000-8000-000000000001/balance_transactions \
+  -H "content-type: application/json" \
+  -H "Idempotency-Key: goodwill-credit-2026-11" \
+  -d '{ "amount": 50000, "description": "Goodwill credit" }'
+```
+
+```json title="Response"
+{
+	"id": "cbt_01923f3a-7c2e-7000-8000-000000000050",
+	"object": "customer_balance_transaction",
+	"customer_id": "cus_01923f3a-7c2e-7000-8000-000000000001",
+	"amount": 50000,
+	"ending_balance": 50000,
+	"type": "ADJUSTMENT",
+	"currency": "KES",
+	"description": "Goodwill credit",
+	"metadata": {},
+	"invoice_id": null,
+	"subscription_id": null,
+	"payment_receipt_id": null,
+	"payment_intent_id": null,
+	"refund_id": null,
+	"created_at": 1793395703
+}
+```
+
+- `amount` is a non-zero integer in minor units.
+- A debit larger than the balance is refused with `CUSTOMER_BALANCE_INSUFFICIENT` (409); `context.balance` holds the balance.
+- The same `Idempotency-Key` returns the same transaction without writing another.
+
+## Apply balance to an invoice
+
+`POST /invoices/:id/apply_balance` applies the balance to one `OPEN` or `UNCOLLECTIBLE` invoice, up to its `amount_due`.
+
+```bash title="Terminal"
+curl -X POST http://localhost:3000/api/billing/invoices/in_01923f3a-7c2e-7000-8000-000000000040/apply_balance
+```
+
+```json title="Response"
+{
+	"id": "in_01923f3a-7c2e-7000-8000-000000000040",
+	"object": "invoice",
+	"customer_id": "cus_01923f3a-7c2e-7000-8000-000000000001",
+	"subscription_id": "sub_01923f3a-7c2e-7000-8000-000000000030",
+	"payment_method_id": "pm_01923f3a-7c2e-7000-8000-000000000010",
+	"payment_intent_id": null,
+	"status": "PAID",
+	"number": "INV-4A7C2E91",
+	"subtotal": 250000,
+	"tax": 0,
+	"discount": 0,
+	"total": 250000,
+	"amount_paid": 250000,
+	"amount_due": 0,
+	"balance_applied": 250000,
+	"currency": "KES",
+	"customer_name": "Amina Wanjiru",
+	"customer_email": "amina.wanjiru@example.co.ke",
+	"customer_phone": "+254712345678",
+	"lines": [
+		{
+			"id": "il_41",
+			"object": "invoice_item",
+			"price_id": "price_01923f3a-7c2e-7000-8000-000000000020",
+			"description": "Growth plan (monthly)",
+			"quantity": 1,
+			"unit_amount": 250000,
+			"amount": 250000,
+			"currency": "KES",
+			"period": {
+				"start": 1756290000,
+				"end": 1758968400
+			},
+			"metadata": {},
+			"created_at": 1756290000,
+			"updated_at": null
+		}
+	],
+	"period": {
+		"start": 1756290000,
+		"end": 1758968400
+	},
+	"due_date": null,
+	"collection_method": "CHARGE_AUTOMATICALLY",
+	"auto_advance": true,
+	"attempt_count": 0,
+	"next_payment_attempt": null,
+	"description": "August subscription invoice",
+	"test_clock_id": null,
+	"metadata": {},
+	"created_at": 1756290000,
+	"updated_at": 1756290600,
+	"finalized_at": 1756290000,
+	"paid_at": 1756290600,
+	"voided_at": null,
+	"marked_uncollectible_at": null
+}
+```
+
+- `amount_paid` and `balance_applied` rise by the applied amount, and `amount_due` falls.
+- An application that settles the invoice marks it `PAID`, sets `paid_at` and sends `invoice.paid`; a partial application sends `invoice.updated`.
+- A partly paid invoice takes the balance again after a later credit. Each application writes its own `INVOICE_APPLIED` transaction.
+- An application that settles an `UNCOLLECTIBLE` invoice returns its subscription to `ACTIVE`.
+- An invoice with a payment prompt waiting is refused with `INVOICE_PAYMENT_IN_PROGRESS` (409); `context.payment_intent_id` names the payment to wait for.
+- A call with nothing to apply returns the invoice unchanged.
+
+## Events
+
+| Event                                  | Payload                        | Sent when                               |
+| -------------------------------------- | ------------------------------ | --------------------------------------- |
+| `customer_balance_transaction.created` | `customer_balance_transaction` | Any balance transaction is written.     |
+| `invoice.paid`                         | `invoice`                      | An application settles an invoice.      |
+| `invoice.updated`                      | `invoice`                      | An application pays part of an invoice. |
+
+## Studio
+
+The customer page shows the balance and its history, and has a Grant or debit form. An invoice paid from the balance shows Paid from balance, and a subscription that ended with unused credit shows Credit moved to balance.
+
+## Errors
+
+| Code                                     | Status | Meaning                                     | Fix                                                                      |
+| ---------------------------------------- | ------ | ------------------------------------------- | ------------------------------------------------------------------------ |
+| `CUSTOMER_BALANCE_INSUFFICIENT`          | 409    | The debit or refund passes the balance.     | Debit at most `context.balance`.                                         |
+| `INVOICE_PAYMENT_IN_PROGRESS`            | 409    | The invoice has a payment prompt waiting.   | Apply the balance after the payment in `context.payment_intent_id` ends. |
+| `CUSTOMER_BALANCE_TRANSACTION_NOT_FOUND` | 404    | No balance transaction has this id.         | List the customer's balance transactions to find the id.                 |
+| `CUSTOMER_HAS_BALANCE`                   | 409    | A customer with a balance is being deleted. | Refund or debit the balance, then delete the customer.                   |
+
+## Balance lifetime
+
+A balance never expires. Deleting a customer that still has a balance is refused with `CUSTOMER_HAS_BALANCE` (409); refund or debit the balance first.
