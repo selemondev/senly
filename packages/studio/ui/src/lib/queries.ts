@@ -170,6 +170,7 @@ import {
 	isStaleReceiptCredit,
 	isStaleSubscriptionWrite,
 } from "./domain-errors";
+import { download } from "./download";
 import { JobsLaneError } from "./jobs-client";
 import type { SseFrame, StreamOutcome } from "./system-client";
 import { appendCapped, nextBackoffMs, openSystemStream } from "./system-client";
@@ -1393,6 +1394,26 @@ export const useInvoice = (
 		staleTime: 5_000,
 		retry: retryTransportOnly,
 	});
+
+export const useDownloadInvoicePdf = (
+	client: DomainClient,
+	id: string,
+): UseMutationResult<void, Error, void> => {
+	const queryClient = useQueryClient();
+	return useMutation({
+		mutationFn: async () => {
+			const pdf = await client.getInvoicePdf(id);
+			download(pdf.blob, pdf.filename, "application/pdf");
+		},
+		meta: { surface: "toast" },
+		onError: (error) => {
+			if (!isStaleInvoiceWrite(error)) return;
+			void queryClient.invalidateQueries({
+				queryKey: studioQueryKeys.domain.invoice(client.id, id),
+			});
+		},
+	});
+};
 
 export const useCreateInvoice = (
 	client: DomainClient,

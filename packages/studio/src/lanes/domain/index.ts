@@ -152,6 +152,7 @@ import {
 	StudioDomainError,
 	toDomainError,
 } from "./errors";
+import type { DomainFile } from "./file";
 import {
 	PRICE_ID_PREFIX,
 	PRODUCT_ID_PREFIX,
@@ -240,6 +241,7 @@ import {
 	detachPaymentMethod,
 	makeDefaultPaymentMethod,
 	invalidInput,
+	invoicePdf,
 	markInvoiceUncollectible,
 	meterUsage,
 	pauseSubscription,
@@ -416,6 +418,7 @@ export type DomainLane = {
 	finalizeInvoice(invoiceId: string): Promise<InvoiceSummary>;
 	voidInvoice(invoiceId: string): Promise<InvoiceSummary>;
 	markInvoiceUncollectible(invoiceId: string): Promise<InvoiceSummary>;
+	getInvoicePdf(invoiceId: string): Promise<DomainFile>;
 	createInvoiceLine(invoiceId: string, input: unknown): Promise<InvoiceLine>;
 	updateInvoiceLine(
 		invoiceId: string,
@@ -893,6 +896,7 @@ export const createDomainLane = (input: {
 			voidInvoice(callables(), invoiceId, customerNameOf),
 		markInvoiceUncollectible: async (invoiceId) =>
 			markInvoiceUncollectible(callables(), invoiceId, customerNameOf),
+		getInvoicePdf: async (invoiceId) => invoicePdf(callables(), invoiceId),
 		createInvoiceLine: async (invoiceId, payload) =>
 			createInvoiceLine(callables(), invoiceId, payload),
 		updateInvoiceLine: async (invoiceId, lineId, payload) =>
@@ -1101,6 +1105,7 @@ const INVOICE_DETAIL_PATH = `${INVOICES_PATH}/${ID_SEGMENT}`;
 const INVOICE_FINALIZE_PATH = `${INVOICE_DETAIL_PATH}/finalize`;
 const INVOICE_VOID_PATH = `${INVOICE_DETAIL_PATH}/void`;
 const INVOICE_MARK_UNCOLLECTIBLE_PATH = `${INVOICE_DETAIL_PATH}/mark_uncollectible`;
+const INVOICE_PDF_PATH = `${INVOICE_DETAIL_PATH}/pdf`;
 const INVOICE_LINES_PATH = `${INVOICE_DETAIL_PATH}/lines`;
 const INVOICE_LINE_DETAIL_PATH = `${INVOICE_LINES_PATH}/${ID_SEGMENT}`;
 const SUBSCRIPTIONS_PATH = `${DOMAIN_LANE_BASE}/subscriptions`;
@@ -1956,6 +1961,19 @@ export const domainRoutes = (lane: DomainLane): DomainRoute[] => [
 				"invoice",
 				(id) => lane.markInvoiceUncollectible(id),
 				"mark_uncollectible",
+			),
+	},
+	{
+		method: "GET",
+		op: "invoices.pdf",
+		path: INVOICE_PDF_PATH,
+		handle: (url) =>
+			byId(
+				INVOICES_PATH,
+				url,
+				"invoice",
+				(id) => lane.getInvoicePdf(id),
+				"pdf",
 			),
 	},
 	{
