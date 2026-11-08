@@ -111,55 +111,86 @@ export const createBillingThresholds = (
 	const coverage = async (
 		subscriptionId: string,
 		periodStart: Date,
-	): Promise<(meterId: string, priceId: string) => MeteredCoverage> => {
-		const usageByMeter = new Map<string, number>();
-		const billedByMeter = new Map<string, MeteredCoverage>();
-		const billedByPrice = new Map<string, MeteredCoverage>();
-		const countedInvoiceMeters = new Set<string>();
+	): Promise<
+		(
+			meterId: string,
+			priceId: string,
+			livePriceIds: ReadonlySet<string>,
+		) => { coveredUsage: number; own: MeteredCoverage }
+	> => {
+		const invoiceMeters = new Map<
+			string,
+			{ meterId: string; usageByPrice: Map<string, number> }
+		>();
+		const own = new Map<string, MeteredCoverage>();
 		const lines = await periodThresholdLines(subscriptionId, periodStart, [
 			{ field: "meter_id", value: null, operator: "ne" },
 		]);
-		const add = (
-			totals: Map<string, MeteredCoverage>,
-			key: string,
-			credited: number,
-			amount: number,
-		) => {
-			const current = totals.get(key) ?? NO_METERED_COVERAGE;
-			totals.set(key, {
-				usage: 0,
-				credited: current.credited + credited,
-				amount: current.amount + amount,
-			});
-		};
 		for (const line of lines) {
 			const metadata = line.metadata as Record<string, unknown> | null;
-			if (!line.meter_id || typeof metadata?.metered_usage !== "number") {
+			if (
+				!line.meter_id ||
+				!line.price_id ||
+				typeof metadata?.metered_usage !== "number"
+			) {
 				continue;
 			}
-			const invoiceMeter = `${line.invoice_id}:${line.meter_id}`;
-			if (!countedInvoiceMeters.has(invoiceMeter)) {
-				countedInvoiceMeters.add(invoiceMeter);
-				usageByMeter.set(
-					line.meter_id,
-					(usageByMeter.get(line.meter_id) ?? 0) + metadata.metered_usage,
-				);
-			}
-			const credited = Number(metadata.credited_usage ?? 0);
-			const amount = Number(metadata.metered_amount ?? 0);
-			add(billedByMeter, line.meter_id, credited, amount);
-			add(billedByPrice, `${line.meter_id}:${line.price_id}`, credited, amount);
+			const key = `${line.invoice_id}:${line.meter_id}`;
+			const invoiceMeter = invoiceMeters.get(key) ?? {
+				meterId: line.meter_id,
+				usageByPrice: new Map<string, number>(),
+			};
+			invoiceMeter.usageByPrice.set(
+				line.price_id,
+				(invoiceMeter.usageByPrice.get(line.price_id) ?? 0) +
+					metadata.metered_usage,
+			);
+			invoiceMeters.set(key, invoiceMeter);
+			const window = `${line.meter_id}:${line.price_id}`;
+			const current = own.get(window) ?? NO_METERED_COVERAGE;
+			own.set(window, {
+				usage: current.usage + metadata.metered_usage,
+				credited: current.credited + Number(metadata.credited_usage ?? 0),
+				amount: current.amount + Number(metadata.metered_amount ?? 0),
+			});
 		}
-		return (meterId, priceId) => {
-			const usage = usageByMeter.get(meterId) ?? 0;
-			if (usage === 0) return NO_METERED_COVERAGE;
-			const billed =
-				billedByPrice.get(`${meterId}:${priceId}`) ??
-				billedByMeter.get(meterId) ??
-				NO_METERED_COVERAGE;
-			return { usage, credited: billed.credited, amount: billed.amount };
+		return (meterId, priceId, livePriceIds) => {
+			let coveredUsage = 0;
+			for (const {
+				meterId: billedMeter,
+				usageByPrice,
+			} of invoiceMeters.values()) {
+				if (billedMeter !== meterId) continue;
+				const ownUsage = usageByPrice.get(priceId);
+				if (ownUsage !== undefined) {
+					coveredUsage += ownUsage;
+					continue;
+				}
+				let replaced = 0;
+				for (const [billedPrice, usage] of usageByPrice) {
+					if (!livePriceIds.has(billedPrice)) {
+						replaced = Math.max(replaced, usage);
+					}
+				}
+				coveredUsage += replaced;
+			}
+			return {
+				coveredUsage,
+				own: own.get(`${meterId}:${priceId}`) ?? NO_METERED_COVERAGE,
+			};
 		};
 	};
+
+	const draftThresholdInvoiceIds = async (
+		subscriptionId: string,
+	): Promise<string[]> =>
+		(
+			await allInvoices([
+				{ field: "subscription_id", value: subscriptionId },
+				{ field: "billing_reason", value: InvoiceBillingReason.THRESHOLD },
+				{ field: "status", value: InvoiceStatus.DRAFT },
+			])
+		).map((invoice) => invoice.id);
 
 	const discountTaken = async (
 		subscription: DbSubscription,
@@ -346,6 +377,7 @@ export const createBillingThresholds = (
 
 	return {
 		coverage,
+		draftThresholdInvoiceIds,
 		discountTaken,
 		invoicedUsage,
 		refuseUnsupportedPrice,
