@@ -183,6 +183,32 @@ export const isBalanceFundingIntent = (paymentIntent: {
 	metadata?: Record<string, unknown> | null;
 }): boolean => paymentIntent.metadata?.kind === BALANCE_FUNDING_INTENT_KIND;
 
+export const stalePaymentIntentAmount = async (
+	internalAdapter: InternalAdapter,
+	paymentIntentId: string,
+): Promise<ApiError | null> => {
+	const intent = await internalAdapter.findPaymentIntentById(paymentIntentId);
+	if (!intent?.invoice_id) return null;
+	const invoice = await internalAdapter.findInvoiceById(intent.invoice_id);
+	if (
+		!invoice ||
+		!APPLICABLE_INVOICE_STATUSES.includes(invoice.status) ||
+		invoice.amount_due === intent.amount
+	) {
+		return null;
+	}
+	return new ApiError(
+		`Payment intent '${intent.id}' is for ${intent.amount}, but invoice '${invoice.id}' now has ${invoice.amount_due} due; pay the invoice's current amount due instead.`,
+		"PAYMENT_INTENT_AMOUNT_STALE",
+		409,
+		{
+			invoice_id: invoice.id,
+			amount: intent.amount,
+			amount_due: invoice.amount_due,
+		},
+	);
+};
+
 const assertMovementAmount = (amount: number): void => {
 	if (!Number.isInteger(amount) || amount <= 0 || amount > MAX_MOVEMENT) {
 		throw new ApiError(

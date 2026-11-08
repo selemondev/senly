@@ -49,6 +49,7 @@ import { getDurationMs } from "@/core/api/utils/request-timing";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { runWithTransaction } from "@/core/context";
 import { now, realClock, runWithClock } from "@/core/context/clock";
+import { stalePaymentIntentAmount } from "@/core/customer-balance";
 import { stripPrefix } from "@/core/db/utils";
 import {
 	claimIdempotencyRecord,
@@ -1606,7 +1607,7 @@ export const confirmPaymentIntent = (rateLimiter: RateLimiters) =>
 						},
 						"409": {
 							description:
-								"Payment intent was confirmed concurrently, or the linked invoice is not open or uncollectible",
+								"Payment intent was confirmed concurrently, its amount no longer matches the invoice's amount due, or the linked invoice is not open or uncollectible",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
@@ -1614,6 +1615,7 @@ export const confirmPaymentIntent = (rateLimiter: RateLimiters) =>
 										"IDEMPOTENCY_IN_PROGRESS",
 										"IDEMPOTENCY_OWNERSHIP_LOST",
 										"IDEMPOTENCY_RECORD_EXPIRED",
+										"PAYMENT_INTENT_AMOUNT_STALE",
 										"INVOICE_NOT_OPEN",
 										"PAYMENT_INTENT_ALREADY_PROCESSING",
 									]),
@@ -1740,6 +1742,11 @@ export const confirmPaymentIntent = (rateLimiter: RateLimiters) =>
 								await ctx.context.internalAdapter.confirmPaymentIntent(id);
 
 							if (!confirmed) {
+								const stale = await stalePaymentIntentAmount(
+									ctx.context.internalAdapter,
+									id,
+								);
+								if (stale) throw stale;
 								const current =
 									await ctx.context.internalAdapter.findPaymentIntentById(id);
 								if (current) {
