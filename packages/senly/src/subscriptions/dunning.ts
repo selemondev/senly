@@ -404,6 +404,7 @@ export const recordInvoiceAutoChargeRefusal = async (
 		dunning: DunningPolicy;
 	},
 ): Promise<InvoicePaymentFailure | null> => {
+	await internalAdapter.lockInvoiceWithOwners(invoiceId);
 	const found = await internalAdapter.stopOpenInvoiceAutoAdvance(
 		stripPrefix(invoiceId),
 	);
