@@ -181,12 +181,18 @@ export const findCreditNoteByRefund = async (
 	return row ? creditNoteResponse(row) : null;
 };
 
-const creditableOnInvoice = async (
+interface InvoiceCreditRoom {
+	creditedAfterPayment: number;
+	room: number;
+	unappliedLeft: Map<string, number>;
+}
+
+const invoiceCreditRoom = async (
 	internalAdapter: InternalAdapter,
 	adapter: DBAdapter,
-	invoice: { id: string; amount_paid: number },
+	invoice: { id: string; amount_paid: number; balance_applied: number },
 	excludeRefundId?: string,
-): Promise<number> => {
+): Promise<InvoiceCreditRoom> => {
 	const excluded = excludeRefundId ? stripPrefix(excludeRefundId) : null;
 	const issued = await findIssuedCreditNotes(adapter, invoice.id);
 	const creditNoteRefundIds = new Set(
@@ -201,11 +207,25 @@ const creditableOnInvoice = async (
 				(note.refund_id === null || stripPrefix(note.refund_id) !== excluded),
 		),
 	);
-	let refundedOutsideCreditNotes = 0;
-	for (const intent of await internalAdapter.findPaymentIntentsByInvoice(
-		invoice.id,
-	)) {
-		refundedOutsideCreditNotes += sumAmounts(
+	const succeeded = (
+		await internalAdapter.findPaymentIntentsByInvoice(invoice.id)
+	)
+		.filter((intent) => intent.status === PaymentIntentStatus.SUCCEEDED)
+		.sort(
+			(a, b) =>
+				a.created_at - b.created_at ||
+				stripPrefix(a.id).localeCompare(stripPrefix(b.id)),
+		);
+	let uncounted = Math.max(
+		0,
+		Number(invoice.amount_paid) - Number(invoice.balance_applied),
+	);
+	let countedRefunded = 0;
+	const unappliedLeft = new Map<string, number>();
+	for (const intent of succeeded) {
+		const counted = Math.min(intent.amount, uncounted);
+		uncounted -= counted;
+		const refundedOutside = sumAmounts(
 			(await internalAdapter.findRefundsByPaymentIntent(intent.id)).filter(
 				(refund) =>
 					REFUND_CONSUMING_STATUSES.includes(refund.status) &&
@@ -213,12 +233,18 @@ const creditableOnInvoice = async (
 					stripPrefix(refund.id) !== excluded,
 			),
 		);
+		const unapplied = intent.amount - counted;
+		countedRefunded += Math.max(0, refundedOutside - unapplied);
+		unappliedLeft.set(
+			stripPrefix(intent.id),
+			Math.max(0, unapplied - refundedOutside),
+		);
 	}
-	return (
-		Number(invoice.amount_paid) -
-		creditedAfterPayment -
-		refundedOutsideCreditNotes
-	);
+	return {
+		creditedAfterPayment,
+		room: Number(invoice.amount_paid) - creditedAfterPayment - countedRefunded,
+		unappliedLeft,
+	};
 };
 
 export const creditableOnPayment = async (
@@ -232,22 +258,25 @@ export const creditableOnPayment = async (
 		REFUND_CONSUMING_STATUSES,
 		excludeRefundId,
 	);
-	const onPayment = computeRefundableAmount(paymentIntent.amount, refunded);
+	const onPayment = Math.max(
+		0,
+		computeRefundableAmount(paymentIntent.amount, refunded),
+	);
 	const invoice = paymentIntent.invoice_id
 		? await internalAdapter.findInvoiceById(paymentIntent.invoice_id)
 		: null;
-	if (!invoice) return Math.max(0, onPayment);
-	return Math.max(
-		0,
-		Math.min(
-			onPayment,
-			await creditableOnInvoice(
-				internalAdapter,
-				adapter,
-				invoice,
-				excludeRefundId,
-			),
-		),
+	if (!invoice) return onPayment;
+	const credit = await invoiceCreditRoom(
+		internalAdapter,
+		adapter,
+		invoice,
+		excludeRefundId,
+	);
+	if (credit.creditedAfterPayment === 0) return onPayment;
+	return Math.min(
+		onPayment,
+		(credit.unappliedLeft.get(stripPrefix(paymentIntent.id)) ?? 0) +
+			Math.max(0, credit.room),
 	);
 };
 
@@ -409,10 +438,15 @@ export const createCreditNote = async (
 					);
 				}
 			} else {
-				const creditable = await creditableOnInvoice(internalAdapter, adapter, {
-					id: invoiceId,
-					amount_paid: Number(locked.amount_paid),
-				});
+				const { room: creditable } = await invoiceCreditRoom(
+					internalAdapter,
+					adapter,
+					{
+						id: invoiceId,
+						amount_paid: Number(locked.amount_paid),
+						balance_applied: Number(locked.balance_applied),
+					},
+				);
 				if (amounts.amount > creditable) {
 					throw exceeds(
 						amounts.amount,
