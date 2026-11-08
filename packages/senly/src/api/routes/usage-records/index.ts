@@ -42,8 +42,12 @@ import {
 	usageRecordRetrieveSchema,
 } from "@/core/schemas";
 import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
-import type { PaymentContext } from "@/core/types/context";
+import type {
+	PaymentContext,
+	UsageAlertEvaluation,
+} from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
+import { fireUsageAlerts } from "@/core/usage-alerts/fire";
 import { getCurrentUnixTimestamp } from "@/core/utils/time";
 
 import { createPaymentEndpoint } from "../..";
@@ -307,12 +311,13 @@ export const createUsageRecord = (rateLimiter: RateLimiters) =>
 						},
 						"409": {
 							description:
-								"The subscription is not ACTIVE, TRIALING or PAST_DUE; error.context.status names its status",
+								"The subscription is not ACTIVE, TRIALING or PAST_DUE (error.context.status names its status), or the usage would pass a usage alert's limit with stop_at_limit and nothing is recorded",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
 									schema: errorSchema("invalid_request_error", [
 										"SUBSCRIPTION_NOT_ACTIVE",
+										"USAGE_LIMIT_REACHED",
 									]),
 								},
 							},
@@ -449,18 +454,26 @@ export const createUsageRecord = (rateLimiter: RateLimiters) =>
 							);
 						}
 
+						let measured: UsageAlertEvaluation[] | undefined;
 						const { result, event } = await atomicStateChange(
 							ctx.context.adapter,
 							ctx.context.internalAdapter,
 							{
 								execute: () => {
-									return ctx.context.internalAdapter.createUsageRecord({
-										subscription_item_id,
-										quantity,
-										recorded_at,
-										idempotency_key,
-										metadata,
-									});
+									return ctx.context.internalAdapter.createUsageRecord(
+										{
+											subscription_item_id,
+											quantity,
+											recorded_at,
+											idempotency_key,
+											metadata,
+										},
+										{
+											onUsageAlertsMeasured: (evaluations) => {
+												measured = evaluations;
+											},
+										},
+									);
 								},
 								event: (usageRecord) => ({
 									type: EventsEnum.USAGE_RECORD_CREATED,
@@ -523,6 +536,14 @@ export const createUsageRecord = (rateLimiter: RateLimiters) =>
 								});
 							},
 						});
+
+						if (measured) {
+							await fireUsageAlerts(
+								ctx,
+								{ subscription_item_id: subscriptionItem.id },
+								measured,
+							);
+						}
 
 						return ctx.json(result, { status: 201 });
 					},

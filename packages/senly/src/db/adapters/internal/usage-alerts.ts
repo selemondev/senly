@@ -1,0 +1,626 @@
+import { ApiError } from "@senly/errors";
+import { type CustomerStateUsageLimit, EventsEnum } from "@senly/shared";
+
+import { now } from "@/core/context/clock";
+import type { AdapterOperations } from "@/core/db/hooks";
+import { addPrefix, stripPrefix } from "@/core/db/utils";
+import type {
+	UsageAlertChannel,
+	UsageAlertResponse,
+	UsageAlertThreshold,
+} from "@/core/schemas";
+import type {
+	InternalAdapter,
+	UsageAlertEvaluation,
+	UsageAlertTarget,
+} from "@/core/types/context";
+import type { Where } from "@/core/types/db/adapter";
+import type {
+	DbMeter,
+	DbPrice,
+	DbSubscription,
+	DbSubscriptionItem,
+	DbUsageAlert,
+} from "@/core/types/db/schema/db";
+import type { Metadata } from "@/core/utils/metadata";
+
+import { createCursorPager } from "./pagination";
+
+type UsageAlertMethodKeys =
+	| "createUsageAlert"
+	| "findUsageAlertById"
+	| "listUsageAlerts"
+	| "deleteUsageAlert"
+	| "evaluateUsageAlerts"
+	| "hasUsageCap"
+	| "findUsageLimits";
+
+export interface UsageAlertMethodDeps {
+	ops: Pick<AdapterOperations, "create" | "findOne" | "findMany" | "remove">;
+	measuredMeterUsage: (
+		meter: DbMeter,
+		customerId: string,
+		periodStart: Date,
+		periodEnd: Date,
+	) => Promise<number>;
+	reportedItemUsage: (
+		price: DbPrice,
+		item: DbSubscriptionItem,
+		periodStart: Date,
+		periodEnd: Date,
+	) => Promise<number>;
+	readMeterProperty: (
+		properties: unknown,
+		property: string,
+	) => number | undefined;
+}
+
+type Period = { start: Date; end: Date };
+
+type AlertSource = {
+	period: Period;
+	calendar: boolean;
+	source: { meter: DbMeter } | { price: DbPrice; item: DbSubscriptionItem };
+};
+
+export type AddedUsage = { properties: unknown } | { quantity: number };
+
+const LIVE_STATUSES: Record<string, true> = {
+	ACTIVE: true,
+	TRIALING: true,
+	PAST_DUE: true,
+	PAUSED: true,
+};
+
+const unix = (date: Date) => Math.floor(date.getTime() / 1000);
+
+const calendarMonth = (at: Date): Period => ({
+	start: new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), 1)),
+	end: new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth() + 1, 1)),
+});
+
+const OPEN_PERIOD_END = new Date("9999-12-31T00:00:00.000Z");
+
+const usagePeriod = ({ period, calendar }: AlertSource, at: Date): Period => {
+	if (calendar) return calendarMonth(at);
+	return at >= period.end
+		? { start: period.end, end: OPEN_PERIOD_END }
+		: period;
+};
+
+const thresholdUnits = (
+	threshold: UsageAlertThreshold,
+	limit: number | null,
+): number =>
+	threshold.type === "UNITS"
+		? threshold.value
+		: Math.ceil(((limit ?? 0) * threshold.value) / 100);
+
+const effectiveThresholds = (alert: DbUsageAlert): UsageAlertThreshold[] => {
+	// SAFETY: thresholds is written only from usageAlertCreateSchema output.
+	const configured = alert.thresholds as UsageAlertThreshold[];
+	const thresholds =
+		alert.stop_at_limit &&
+		!configured.some(
+			(threshold) => threshold.type === "PERCENT" && threshold.value === 100,
+		)
+			? [...configured, { type: "PERCENT" as const, value: 100 }]
+			: [...configured];
+	return thresholds.sort(
+		(a, b) =>
+			thresholdUnits(a, alert.usage_limit) -
+			thresholdUnits(b, alert.usage_limit),
+	);
+};
+
+export const thresholdEventKey = (
+	alert: Pick<
+		UsageAlertResponse,
+		"customer_id" | "meter_id" | "subscription_item_id" | "limit"
+	>,
+	periodStart: number,
+	threshold: UsageAlertThreshold,
+): string =>
+	[
+		EventsEnum.METER_THRESHOLD_REACHED,
+		stripPrefix(alert.customer_id),
+		stripPrefix(alert.subscription_item_id ?? alert.meter_id ?? ""),
+		periodStart,
+		threshold.type,
+		threshold.value,
+		thresholdUnits(threshold, alert.limit),
+	].join(":");
+
+const usageAlertResponse = (row: DbUsageAlert): UsageAlertResponse => ({
+	id: addPrefix("usage_alerts", row.id),
+	object: "usage_alert",
+	customer_id: addPrefix("customers", row.customer_id),
+	meter_id: row.meter_id ? addPrefix("meters", row.meter_id) : null,
+	subscription_item_id: row.subscription_item_id
+		? addPrefix("subscription_items", row.subscription_item_id)
+		: null,
+	limit: row.usage_limit,
+	// SAFETY: thresholds, channels and metadata are written only from usageAlertCreateSchema output.
+	thresholds: row.thresholds as UsageAlertThreshold[],
+	channels: row.channels as UsageAlertChannel[],
+	metadata: (row.metadata ?? {}) as Metadata,
+	stop_at_limit: row.stop_at_limit,
+	created_at: unix(row.created_at),
+	updated_at: unix(row.updated_at),
+});
+
+const usageLimitReachedError = (alert: DbUsageAlert, usage: number): ApiError =>
+	new ApiError(
+		`Usage alert ${addPrefix("usage_alerts", alert.id)} caps usage at ${alert.usage_limit} for this period; recorded usage is ${usage}, so this usage was refused`,
+		"USAGE_LIMIT_REACHED",
+		409,
+		{
+			usage_alert_id: addPrefix("usage_alerts", alert.id),
+			meter_id: alert.meter_id ? addPrefix("meters", alert.meter_id) : null,
+			subscription_item_id: alert.subscription_item_id
+				? addPrefix("subscription_items", alert.subscription_item_id)
+				: null,
+			limit: alert.usage_limit,
+			usage,
+		},
+	);
+
+export const createUsageAlertMethods = (deps: UsageAlertMethodDeps) => {
+	const { create, findOne, findMany, remove } = deps.ops;
+	const cursorPage = createCursorPager(deps.ops);
+
+	const meterSubscriptionsOf = async (
+		customerId: string,
+		meterId: string,
+	): Promise<DbSubscription[]> => {
+		const subscriptions = (
+			await findMany(
+				"subscriptions",
+				[{ field: "customer_id", value: customerId }],
+				{ limit: 1000 },
+			)
+		).filter(
+			(subscription) =>
+				!subscription.ended_at && LIVE_STATUSES[subscription.status] === true,
+		);
+		if (subscriptions.length === 0) return [];
+		const items = await findMany(
+			"subscription_items",
+			[
+				{
+					field: "subscription_id",
+					value: subscriptions.map((subscription) => subscription.id),
+					operator: "in",
+				},
+				{ field: "ended_at", value: null },
+			],
+			{ limit: 1000 },
+		);
+		const priceIds = [
+			...new Set(
+				items.flatMap((item) => (item.meter_id ? [] : [item.price_id])),
+			),
+		];
+		const priceMeter = new Map(
+			(priceIds.length > 0
+				? await findMany(
+						"prices",
+						[{ field: "id", value: priceIds, operator: "in" }],
+						{ limit: priceIds.length },
+					)
+				: []
+			).map((price) => [price.id, price.meter_id]),
+		);
+		const billing = new Set(
+			items
+				.filter(
+					(item) =>
+						(item.meter_id ?? priceMeter.get(item.price_id)) === meterId,
+				)
+				.map((item) => item.subscription_id),
+		);
+		return subscriptions.filter((subscription) => billing.has(subscription.id));
+	};
+
+	const meterOf = async (meterId: string): Promise<DbMeter> => {
+		const meter = await findOne("meters", [{ field: "id", value: meterId }]);
+		if (!meter) throw new Error(`Meter ${meterId} not found`);
+		return meter;
+	};
+
+	const sourceOf = async (alert: DbUsageAlert): Promise<AlertSource> => {
+		if (alert.subscription_item_id) {
+			const item = await findOne("subscription_items", [
+				{ field: "id", value: alert.subscription_item_id },
+			]);
+			const subscription = item
+				? await findOne("subscriptions", [
+						{ field: "id", value: item.subscription_id },
+					])
+				: null;
+			if (!item || !subscription) {
+				throw new Error(
+					`Subscription item ${alert.subscription_item_id} not found`,
+				);
+			}
+			const period = {
+				start: subscription.current_period_start,
+				end: subscription.current_period_end,
+			};
+			if (alert.meter_id) {
+				return {
+					period,
+					calendar: false,
+					source: { meter: await meterOf(alert.meter_id) },
+				};
+			}
+			const price = await findOne("prices", [
+				{ field: "id", value: item.price_id },
+			]);
+			if (!price) throw new Error(`Price ${item.price_id} not found`);
+			return { period, calendar: false, source: { price, item } };
+		}
+		if (!alert.meter_id) {
+			throw new Error(`Usage alert ${alert.id} has no meter or item`);
+		}
+		const meter = await meterOf(alert.meter_id);
+		const [live] = (
+			await meterSubscriptionsOf(alert.customer_id, alert.meter_id)
+		).sort(
+			(a, b) =>
+				b.current_period_start.getTime() - a.current_period_start.getTime() ||
+				b.id.localeCompare(a.id),
+		);
+		return live
+			? {
+					period: {
+						start: live.current_period_start,
+						end: live.current_period_end,
+					},
+					calendar: false,
+					source: { meter },
+				}
+			: { period: calendarMonth(now()), calendar: true, source: { meter } };
+	};
+
+	const usageIn = (
+		alert: DbUsageAlert,
+		{ source }: AlertSource,
+		period: Period,
+	): Promise<number> =>
+		"price" in source
+			? deps.reportedItemUsage(
+					source.price,
+					source.item,
+					period.start,
+					period.end,
+				)
+			: deps.measuredMeterUsage(
+					source.meter,
+					alert.customer_id,
+					period.start,
+					period.end,
+				);
+
+	const contributionOf = (
+		{ source }: AlertSource,
+		added: AddedUsage,
+	): number | null => {
+		if ("price" in source) {
+			if (!("quantity" in added)) return 0;
+			switch (source.price.usage_aggregation) {
+				case "COUNT":
+					return 1;
+				case "SUM":
+				case null:
+					return added.quantity;
+				default:
+					return null;
+			}
+		}
+		if (!("properties" in added)) return 0;
+		const { aggregation, aggregation_property: property } = source.meter;
+		if (aggregation === "COUNT") return 1;
+		if (aggregation !== "SUM" || !property) return null;
+		return deps.readMeterProperty(added.properties, property) ?? 0;
+	};
+
+	const evaluationOf = (
+		alert: DbUsageAlert,
+		usage: number,
+		period: Period,
+	): UsageAlertEvaluation => ({
+		usage_alert: usageAlertResponse(alert),
+		usage,
+		period_start: unix(period.start),
+		reached: effectiveThresholds(alert).filter(
+			(threshold) => usage >= thresholdUnits(threshold, alert.usage_limit),
+		),
+		blocked:
+			alert.stop_at_limit &&
+			alert.usage_limit !== null &&
+			usage >= alert.usage_limit,
+	});
+
+	const alertsFor = async (
+		target: UsageAlertTarget,
+		lock?: "update",
+	): Promise<DbUsageAlert[]> => {
+		if ("subscription_item_id" in target) {
+			return findMany(
+				"usage_alerts",
+				[
+					{
+						field: "subscription_item_id",
+						value: stripPrefix(target.subscription_item_id),
+					},
+				],
+				{ limit: 100, sortBy: { field: "id", direction: "asc" }, lock },
+			);
+		}
+		const meterIds =
+			"meter_ids" in target
+				? target.meter_ids
+				: (
+						await findMany("meters", [
+							{ field: "event_name", value: target.event_name },
+						])
+					).map((meter) => meter.id);
+		if (meterIds.length === 0) return [];
+		return findMany(
+			"usage_alerts",
+			[
+				{ field: "customer_id", value: stripPrefix(target.customer_id) },
+				{ field: "meter_id", value: meterIds, operator: "in" },
+			],
+			{ limit: 100, sortBy: { field: "id", direction: "asc" }, lock },
+		);
+	};
+
+	const guardUsageCaps = async (
+		target: UsageAlertTarget,
+		at: Date,
+		added: AddedUsage,
+	): Promise<() => Promise<UsageAlertEvaluation[]>> => {
+		const locked: {
+			alert: DbUsageAlert;
+			source: AlertSource;
+			period: Period;
+			contribution: number | null;
+			before: number | null;
+		}[] = [];
+		for (const alert of await alertsFor(target, "update")) {
+			const source = await sourceOf(alert);
+			const period = usagePeriod(source, at);
+			const contribution = contributionOf(source, added);
+			locked.push({
+				alert,
+				source,
+				period,
+				contribution,
+				before:
+					alert.stop_at_limit && contribution === null
+						? await usageIn(alert, source, period)
+						: null,
+			});
+		}
+		return async () => {
+			const evaluations: UsageAlertEvaluation[] = [];
+			for (const { alert, source, period, contribution, before } of locked) {
+				const usage = await usageIn(alert, source, period);
+				if (
+					alert.stop_at_limit &&
+					alert.usage_limit !== null &&
+					usage > alert.usage_limit &&
+					(before === null || usage > before)
+				) {
+					throw usageLimitReachedError(
+						alert,
+						before ?? usage - (contribution ?? 0),
+					);
+				}
+				evaluations.push(evaluationOf(alert, usage, period));
+			}
+			return evaluations;
+		};
+	};
+
+	const measureAlert = async (
+		alert: DbUsageAlert,
+	): Promise<{ usage: number; period: Period }> => {
+		const source = await sourceOf(alert);
+		return {
+			usage: await usageIn(alert, source, source.period),
+			period: source.period,
+		};
+	};
+
+	const findAlert = (alertId: string) =>
+		findOne("usage_alerts", [{ field: "id", value: stripPrefix(alertId) }]);
+
+	const methods: Pick<InternalAdapter, UsageAlertMethodKeys> = {
+		createUsageAlert: async (input) => {
+			let customerId: string;
+			let meterId: string | null = null;
+			let subscriptionItemId: string | null = null;
+			if (input.subscription_item_id) {
+				const item = await findOne("subscription_items", [
+					{ field: "id", value: stripPrefix(input.subscription_item_id) },
+				]);
+				const subscription = item
+					? await findOne("subscriptions", [
+							{ field: "id", value: item.subscription_id },
+						])
+					: null;
+				if (!item || !subscription) {
+					throw new ApiError(
+						`Subscription item ${input.subscription_item_id} not found`,
+						"SUBSCRIPTION_ITEM_NOT_FOUND",
+						404,
+					);
+				}
+				const price = await findOne("prices", [
+					{ field: "id", value: item.price_id },
+				]);
+				meterId = item.meter_id ?? price?.meter_id ?? null;
+				const reported =
+					!!price?.usage_aggregation &&
+					(price.model === "TIERED" || price.model === "VOLUME");
+				if (!meterId && !reported) {
+					throw new ApiError(
+						`Subscription item ${input.subscription_item_id} has no meter and takes no usage records`,
+						"USAGE_ALERT_ITEM_NOT_METERED",
+						400,
+						{ param: "subscription_item_id" },
+					);
+				}
+				customerId = subscription.customer_id;
+				subscriptionItemId = item.id;
+			} else {
+				const customer = await findOne("customers", [
+					{ field: "id", value: stripPrefix(input.customer_id ?? "") },
+					{ field: "deleted", value: false },
+				]);
+				if (!customer) {
+					throw new ApiError(
+						`Customer ${input.customer_id} not found`,
+						"CUSTOMER_NOT_FOUND",
+						404,
+					);
+				}
+				customerId = customer.id;
+				const meter = await findOne("meters", [
+					{ field: "id", value: stripPrefix(input.meter_id ?? "") },
+				]);
+				if (!meter) {
+					throw new ApiError(
+						`Meter ${input.meter_id} not found`,
+						"METER_NOT_FOUND",
+						404,
+					);
+				}
+				meterId = meter.id;
+			}
+			const created = await create("usage_alerts", {
+				customer_id: customerId,
+				meter_id: meterId,
+				subscription_item_id: subscriptionItemId,
+				usage_limit: input.limit ?? null,
+				thresholds: input.thresholds,
+				channels: [...new Set(input.channels)],
+				stop_at_limit: input.stop_at_limit,
+				metadata: input.metadata ?? {},
+				updated_at: now(),
+			});
+			return usageAlertResponse(created);
+		},
+
+		findUsageAlertById: async (alertId) => {
+			const row = await findAlert(alertId);
+			return row ? usageAlertResponse(row) : null;
+		},
+
+		listUsageAlerts: async (limit, startingAfter, endingBefore, where) => {
+			const filters: Where[] = [];
+			if (where?.customer_id) {
+				filters.push({
+					field: "customer_id",
+					value: stripPrefix(where.customer_id),
+				});
+			}
+			if (where?.meter_id) {
+				filters.push({ field: "meter_id", value: stripPrefix(where.meter_id) });
+			}
+			if (where?.subscription_item_id) {
+				filters.push({
+					field: "subscription_item_id",
+					value: stripPrefix(where.subscription_item_id),
+				});
+			}
+			const { rows, hasMore } = await cursorPage("usage_alerts", filters, {
+				limit,
+				startingAfter,
+				endingBefore,
+			});
+			return {
+				object: "list",
+				data: rows.map(usageAlertResponse),
+				has_more: hasMore,
+			};
+		},
+
+		deleteUsageAlert: async (alertId) => {
+			const row = await findAlert(alertId);
+			if (!row) return null;
+			await remove("usage_alerts", [{ field: "id", value: row.id }]);
+			return {
+				id: addPrefix("usage_alerts", row.id),
+				object: "usage_alert",
+				deleted: true,
+			};
+		},
+
+		evaluateUsageAlerts: async (target, measured = []) => {
+			const known = new Map(
+				measured.map((evaluation) => [evaluation.usage_alert.id, evaluation]),
+			);
+			const evaluations: UsageAlertEvaluation[] = [];
+			for (const alert of await alertsFor(target, "update")) {
+				const reused = known.get(addPrefix("usage_alerts", alert.id));
+				if (reused) {
+					evaluations.push(reused);
+					continue;
+				}
+				const { usage, period } = await measureAlert(alert);
+				evaluations.push(evaluationOf(alert, usage, period));
+			}
+			return evaluations;
+		},
+
+		findUsageLimits: async (customerId) => {
+			const alerts = (
+				await findMany(
+					"usage_alerts",
+					[{ field: "customer_id", value: stripPrefix(customerId) }],
+					{ limit: 100, sortBy: { field: "id", direction: "asc" } },
+				)
+			).filter((alert) => alert.usage_limit !== null);
+			const meterIds = [
+				...new Set(alerts.flatMap((alert) => alert.meter_id ?? [])),
+			];
+			const slugById = new Map(
+				(meterIds.length > 0
+					? await findMany("meters", [
+							{ field: "id", value: meterIds, operator: "in" },
+						])
+					: []
+				).map((meter) => [meter.id, meter.slug]),
+			);
+			const limits: CustomerStateUsageLimit[] = [];
+			for (const alert of alerts) {
+				const limit = alert.usage_limit ?? 0;
+				const { usage, period } = await measureAlert(alert);
+				limits.push({
+					usage_alert_id: addPrefix("usage_alerts", alert.id),
+					meter_id: alert.meter_id ? addPrefix("meters", alert.meter_id) : null,
+					meter_slug: alert.meter_id
+						? (slugById.get(alert.meter_id) ?? null)
+						: null,
+					subscription_item_id: alert.subscription_item_id
+						? addPrefix("subscription_items", alert.subscription_item_id)
+						: null,
+					limit,
+					usage,
+					period_start: unix(period.start),
+					blocked: alert.stop_at_limit && usage >= limit,
+				});
+			}
+			return limits;
+		},
+
+		hasUsageCap: async (target) =>
+			(await alertsFor(target)).some((alert) => alert.stop_at_limit),
+	};
+
+	return { methods, guardUsageCaps };
+};

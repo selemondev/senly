@@ -39,9 +39,16 @@ import {
 	usageEventRetrieveSchema,
 } from "@/core/schemas";
 import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
-import type { InternalAdapter } from "@/core/types/context";
+import type {
+	PaymentContext,
+	UsageAlertEvaluation,
+} from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
+import {
+	fireUsageAlerts,
+	reportUsageCapRelease,
+} from "@/core/usage-alerts/fire";
 
 import { createPaymentEndpoint } from "../..";
 import { resolveCustomerClock } from "../customer-clock";
@@ -86,48 +93,86 @@ const settleMeterRollups = async (queues: InternalQueues, meterId: string) => {
 	await enqueueMeterUsageRebuild(queues, { meter_id: meterId });
 };
 
+type MeterEventContext = {
+	context: PaymentContext & { requestId?: string };
+	request?: Request;
+};
+
 const recordMeterEvent = async (
-	internalAdapter: InternalAdapter,
+	ctx: MeterEventContext,
 	body: UsageEventCreateRequest,
 ): Promise<UsageEventResponse> => {
+	const { internalAdapter } = ctx.context;
 	const {
 		data: [customer],
 	} = await internalAdapter.listCustomers(1, undefined, undefined, {
 		external_id: body.external_customer_id,
 	});
-	return runWithClock(
-		await resolveRowClock(internalAdapter, customer?.test_clock_id ?? null),
-		async () => {
-			if (customer) {
-				const replay = await internalAdapter.findUsageEventByIdempotencyKey(
-					customer.id,
-					body.event_name,
-					body.idempotency_key,
-				);
-				if (replay) return replay;
-			}
-			const current = now();
-			const timestamp = body.timestamp ?? current;
-			const offset = timestamp.getTime() - current.getTime();
-			if (offset > METER_EVENT_MAX_FUTURE_MS) {
-				throw new ApiError(
-					`Event timestamp ${timestamp.toISOString()} is more than 5 minutes after the current time ${current.toISOString()}`,
-					"TIMESTAMP_IN_FUTURE",
-					400,
-					{ param: "timestamp" },
-				);
-			}
-			if (-offset > METER_EVENT_MAX_AGE_MS) {
-				throw new ApiError(
-					`Event timestamp ${timestamp.toISOString()} is more than 35 days before the current time ${current.toISOString()}`,
-					"TIMESTAMP_TOO_OLD",
-					400,
-					{ param: "timestamp" },
-				);
-			}
-			return internalAdapter.createUsageEvent({ ...body, timestamp });
-		},
+	const clock = await resolveRowClock(
+		internalAdapter,
+		customer?.test_clock_id ?? null,
 	);
+	let measured: UsageAlertEvaluation[] | undefined;
+	const event = await runWithClock(clock, async () => {
+		if (customer) {
+			const replay = await internalAdapter.findUsageEventByIdempotencyKey(
+				customer.id,
+				body.event_name,
+				body.idempotency_key,
+			);
+			if (replay) return replay;
+		}
+		const current = now();
+		const timestamp = body.timestamp ?? current;
+		const offset = timestamp.getTime() - current.getTime();
+		if (offset > METER_EVENT_MAX_FUTURE_MS) {
+			throw new ApiError(
+				`Event timestamp ${timestamp.toISOString()} is more than 5 minutes after the current time ${current.toISOString()}`,
+				"TIMESTAMP_IN_FUTURE",
+				400,
+				{ param: "timestamp" },
+			);
+		}
+		if (-offset > METER_EVENT_MAX_AGE_MS) {
+			throw new ApiError(
+				`Event timestamp ${timestamp.toISOString()} is more than 35 days before the current time ${current.toISOString()}`,
+				"TIMESTAMP_TOO_OLD",
+				400,
+				{ param: "timestamp" },
+			);
+		}
+		return internalAdapter.createUsageEvent(
+			{ ...body, timestamp },
+			{
+				onUsageAlertsMeasured: (evaluations) => {
+					measured = evaluations;
+				},
+			},
+		);
+	});
+	const customerId = event.customer_id;
+	if (measured && customerId) {
+		const evaluations = measured;
+		await runWithClock(clock, () =>
+			fireUsageAlerts(
+				ctx,
+				{ customer_id: customerId, event_name: body.event_name },
+				evaluations,
+			),
+		);
+	}
+	return event;
+};
+
+const usageLimitResponse = {
+	description:
+		"The event would take usage past a usage alert's limit with stop_at_limit; nothing is recorded",
+	headers: { ...commonHeaders },
+	content: {
+		"application/json": {
+			schema: errorSchema("invalid_request_error", ["USAGE_LIMIT_REACHED"]),
+		},
+	},
 };
 
 export const createMeter = (r: RateLimiters) =>
@@ -471,7 +516,9 @@ export const createMeterEvent = (r: RateLimiters) =>
 						"is refused (400 TIMESTAMP_TOO_OLD). An event dated before the open billing period of a " +
 						"subscription that bills it is refused (400 TIMESTAMP_IN_INVOICED_PERIOD). A subscription with a metered, " +
 						"tiered or volume price keeps its ended period open until metering.finalizationGraceMinutes (60 by default) " +
-						"after the period end, when its renewal invoice bills that period's usage.",
+						"after the period end, when its renewal invoice bills that period's usage. An event that takes a period's " +
+						"usage past a usage alert with stop_at_limit is refused (409 USAGE_LIMIT_REACHED); an event dated in an " +
+						"ended period still open in the grace counts against that period.",
 					responses: {
 						...responses("Meter event recorded", "201"),
 						"400": {
@@ -508,6 +555,7 @@ export const createMeterEvent = (r: RateLimiters) =>
 								},
 							},
 						},
+						"409": usageLimitResponse,
 						"415": unsupportedMediaTypeResponse,
 						"429": rateLimitResponse,
 						"500": internalErrorResponse,
@@ -517,10 +565,7 @@ export const createMeterEvent = (r: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			const event = await recordMeterEvent(
-				ctx.context.internalAdapter,
-				ctx.body,
-			);
+			const event = await recordMeterEvent(ctx, ctx.body);
 			return ctx.json(event, { status: 201 });
 		},
 	);
@@ -583,6 +628,7 @@ export const createMeterEventBatch = (r: RateLimiters) =>
 								},
 							},
 						},
+						"409": usageLimitResponse,
 						"415": unsupportedMediaTypeResponse,
 						"429": rateLimitResponse,
 						"500": internalErrorResponse,
@@ -595,7 +641,7 @@ export const createMeterEventBatch = (r: RateLimiters) =>
 			const data: UsageEventResponse[] = [];
 			for (const [index, body] of ctx.body.events.entries()) {
 				try {
-					data.push(await recordMeterEvent(ctx.context.internalAdapter, body));
+					data.push(await recordMeterEvent(ctx, body));
 				} catch (error) {
 					if (!(error instanceof ApiError)) throw error;
 					const field =
@@ -825,6 +871,15 @@ export const cancelMeterEvent = (r: RateLimiters) =>
 					`Meter event ${ctx.params.id} not found`,
 					"METER_EVENT_NOT_FOUND",
 				);
+			const customerId = canceled?.customer_id;
+			if (canceled && customerId && !existing?.canceled_at) {
+				await runWithClock(clock, () =>
+					reportUsageCapRelease(ctx, {
+						customer_id: customerId,
+						event_name: canceled.event_name,
+					}),
+				);
+			}
 			return ctx.json(canceled);
 		},
 	);

@@ -279,6 +279,12 @@ import {
 	simulateTestClockPaybill,
 } from "./routes/test-clocks";
 import {
+	createUsageAlert,
+	deleteUsageAlert,
+	listUsageAlerts,
+	retrieveUsageAlert,
+} from "./routes/usage-alerts";
+import {
 	createUsageRecord,
 	listUsageRecords,
 	retrieveUsageRecord,
@@ -719,6 +725,12 @@ export const createEndpointTree = (rateLimiters: RateLimiters) => {
 			retrieve: retrieveMeterEvent(rateLimiters),
 			list: listMeterEvents(rateLimiters),
 			cancel: cancelMeterEvent(rateLimiters),
+		},
+		usageAlerts: {
+			create: createUsageAlert(rateLimiters),
+			retrieve: retrieveUsageAlert(rateLimiters),
+			list: listUsageAlerts(rateLimiters),
+			delete: deleteUsageAlert(rateLimiters),
 		},
 		testClocks: {
 			create: createTestClock(rateLimiters),

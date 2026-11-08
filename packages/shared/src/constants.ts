@@ -212,6 +212,8 @@ export enum EventsEnum {
 
 	USAGE_RECORD_CREATED = "usage_record.created",
 
+	METER_THRESHOLD_REACHED = "meter.threshold_reached",
+
 	INVOICE_CREATED = "invoice.created",
 	INVOICE_UPDATED = "invoice.updated",
 	INVOICE_DELETED = "invoice.deleted",

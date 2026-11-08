@@ -55,6 +55,7 @@ export * from "./tables/subscription-seats";
 export * from "./tables/subscriptions";
 export * from "./tables/test-clocks";
 export * from "./tables/transactions";
+export * from "./tables/usage-alerts";
 export * from "./tables/usage-events";
 export * from "./tables/usage-records";
 export * from "./tables/webhook-deliveries";

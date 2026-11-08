@@ -109,6 +109,8 @@ import type {
 	DbTestClockInsert,
 	DbTransaction,
 	DbTransactionInsert,
+	DbUsageAlert,
+	DbUsageAlertInsert,
 	DbUsageEvent,
 	DbUsageEventInsert,
 	DbUsageRecord,
@@ -361,6 +363,11 @@ export type ModelMap = {
 		select: DbUsageEvent;
 		insert: DbUsageEventInsert;
 		update: DefaultUpdate<DbUsageEventInsert>;
+	};
+	usage_alerts: {
+		select: DbUsageAlert;
+		insert: DbUsageAlertInsert;
+		update: DefaultUpdate<DbUsageAlertInsert>;
 	};
 	customer_meter_credit_consumptions: {
 		select: DbCustomerMeterCreditConsumption;
