@@ -22,9 +22,11 @@ import { buildEventData, getErrorMeta } from "@/core/api/utils/event-schema";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import { openapi } from "@/core/api/utils/openapi";
 import {
+	errorSchema,
 	internalErrorResponse,
-	rateLimitResponse,
 	serviceUnavailableResponse,
+	transactionalInternalErrorResponse,
+	unsupportedMediaTypeResponse,
 } from "@/core/api/utils/openapi-responses";
 import { getDurationMs } from "@/core/api/utils/request-timing";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
@@ -1006,14 +1008,40 @@ export const receiveDarajaC2BValidation = () =>
 							headers: { ...commonHeaders },
 						},
 						"400": {
-							description: "Invalid callback payload",
+							description: "Invalid request body",
 							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"INVALID_JSON",
+									]),
+								},
+							},
 						},
 						"403": {
 							description: "Forbidden callback source",
 							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"DARAJA_CALLBACK_SOURCE_IP_FORBIDDEN",
+										"DARAJA_CALLBACK_SOURCE_IP_MISSING",
+									]),
+								},
+							},
 						},
-						"429": rateLimitResponse,
+						"415": unsupportedMediaTypeResponse,
+						"429": {
+							description: "Too many rejected callbacks from this source",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("rate_limit_error", [
+										"DARAJA_CALLBACK_RATE_LIMITED",
+									]),
+								},
+							},
+						},
 						"500": internalErrorResponse,
 						"503": serviceUnavailableResponse,
 					},
@@ -1194,13 +1222,65 @@ export const receiveDarajaC2BConfirmation = () =>
 						"400": {
 							description: "Invalid callback payload",
 							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"INVALID_JSON",
+										"C2B_CONFIRMATION_INVOICE_MISSING",
+										"PAYMENT_AMOUNT_EXCEEDS_LIMIT",
+									]),
+								},
+							},
 						},
 						"403": {
 							description: "Forbidden callback source",
 							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"DARAJA_CALLBACK_SOURCE_IP_FORBIDDEN",
+										"DARAJA_CALLBACK_SOURCE_IP_MISSING",
+									]),
+								},
+							},
 						},
-						"429": rateLimitResponse,
-						"500": internalErrorResponse,
+						"404": {
+							description: "Customer or invoice not found",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"CUSTOMER_NOT_FOUND",
+										"INVOICE_NOT_FOUND",
+									]),
+								},
+							},
+						},
+						"409": {
+							description:
+								"The payment intent cannot be completed from its current state",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"INVALID_PROVIDER_STATE_TRANSITION",
+									]),
+								},
+							},
+						},
+						"415": unsupportedMediaTypeResponse,
+						"429": {
+							description: "Too many rejected callbacks from this source",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("rate_limit_error", [
+										"DARAJA_CALLBACK_RATE_LIMITED",
+									]),
+								},
+							},
+						},
+						"500": transactionalInternalErrorResponse,
 						"503": serviceUnavailableResponse,
 					},
 				}),
