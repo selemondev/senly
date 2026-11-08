@@ -170,6 +170,7 @@ import {
 import { INCOMPLETE_SUBSCRIPTION_EXPIRY_MS } from "@/core/subscriptions/billing-period";
 import type { InvoicePaymentFailure } from "@/core/subscriptions/dunning";
 import {
+	DUNNING_ATTEMPT_METADATA_KEY,
 	dunningPolicyOf,
 	invoicePaymentLink,
 	recordInvoiceAutoChargeRefusal,
@@ -3815,7 +3816,13 @@ const autoChargeInvoice = async (
 						);
 					}
 				}
-				return confirmed;
+				if (!confirmed) return confirmed;
+				return internalAdapter.updatePaymentIntent(paymentIntent.id, {
+					metadata: {
+						...confirmed.metadata,
+						[DUNNING_ATTEMPT_METADATA_KEY]: dunningAttempt ?? 0,
+					},
+				});
 			},
 			event: (updatedPaymentIntent) =>
 				updatedPaymentIntent
