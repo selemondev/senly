@@ -34,9 +34,10 @@ export const invoiceActionsFor = (
 				{ action: "void", disabledReason: null },
 				{ action: "mark_uncollectible", disabledReason: null },
 			];
+		case "UNCOLLECTIBLE":
+			return [{ action: "void", disabledReason: null }];
 		case "PAID":
 		case "VOID":
-		case "UNCOLLECTIBLE":
 			return [];
 	}
 };
