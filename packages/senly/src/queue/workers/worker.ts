@@ -2913,8 +2913,16 @@ type UnappliedReversalResult =
 	  }
 	| { code: "reversal_amount_mismatch"; reason: "reversal_amount_mismatch" };
 
-const settledByRetiredAttemptSchema = z.object({
-	settled_by_retired_attempt: z.literal(true),
+const settledByRequestSchema = z.object({
+	settled_by_originator_conversation_id: z.string().min(1),
+});
+
+const settledByRequest = (refund: RefundResponse) =>
+	settledByRequestSchema.safeParse(refund.provider_metadata).data
+		?.settled_by_originator_conversation_id;
+
+const alreadyReversedClaimSchema = z.object({
+	originator_conversation_id: z.string().min(1),
 });
 
 const resolveReversalClaim = async (
@@ -3174,23 +3182,60 @@ const applyRefundResult = async (
 						data.retired_attempt &&
 						current?.status === RefundStatus.SUCCEEDED
 					) {
-						const settledFromRetiredOrReversed =
-							settledByRetiredAttemptSchema.safeParse(current.provider_metadata)
-								.success ||
+						const originatorId = data.retired_originator_conversation_id;
+						const settledBy = settledByRequest(current);
+						if (settledBy !== undefined && settledBy === originatorId) {
+							return ignored();
+						}
+						if (
+							settledBy === undefined &&
+							originatorId &&
 							reversalState(current).reversal_result_code ===
-								DARAJA_REVERSAL_ALREADY_REVERSED;
-						return settledFromRetiredOrReversed
-							? ignored()
-							: flagUnapplied(current, {
-									code: "reversal_late_success",
-									reason: "reversal_succeeded_on_two_attempts",
+								DARAJA_REVERSAL_ALREADY_REVERSED
+						) {
+							const claimEventId = hashProviderPayload({
+								provider: data.provider,
+								kind: "reversal.already_reversed.claim",
+								refund_id: current.id,
+							});
+							const claim = await internalAdapter.findProviderEventRecord(
+								data.provider,
+								data.provider_account_id,
+								claimEventId,
+							);
+							const claimedBy = claim
+								? alreadyReversedClaimSchema.safeParse(
+										JSON.parse(claim.raw_payload),
+									).data?.originator_conversation_id
+								: undefined;
+							if (!claim) {
+								const payload = { originator_conversation_id: originatorId };
+								await internalAdapter.createProviderEventRecord({
+									provider: data.provider,
+									provider_account_id: data.provider_account_id,
+									event_id: claimEventId,
+									event_type: "reversal.already_reversed.claim",
+									payment_intent_id: current.payment_intent_id,
+									raw_payload: serializeProviderPayload(payload),
+									payload_hash: hashProviderPayload(payload),
+									status: "processed",
+									processed_at: realClock.now(),
 								});
+								return ignored();
+							}
+							if (claimedBy === originatorId) {
+								return ignored();
+							}
+						}
+						return flagUnapplied(current, {
+							code: "reversal_late_success",
+							reason: "reversal_succeeded_on_two_attempts",
+						});
 					}
 					if (
 						current?.status === RefundStatus.SUCCEEDED &&
 						data.result_code === 0 &&
-						settledByRetiredAttemptSchema.safeParse(current.provider_metadata)
-							.success
+						settledByRequest(current) !== undefined
 					) {
 						return flagUnapplied(current, {
 							code: "reversal_late_success",
@@ -3223,8 +3268,11 @@ const applyRefundResult = async (
 						...(statusConfirmsFailure
 							? { [REVERSAL_FAILURE_CONFIRMED_AT]: realClock.now().getTime() }
 							: {}),
-						...(data.retired_attempt
-							? { settled_by_retired_attempt: true }
+						...(data.retired_originator_conversation_id
+							? {
+									settled_by_originator_conversation_id:
+										data.retired_originator_conversation_id,
+								}
 							: {}),
 					};
 
