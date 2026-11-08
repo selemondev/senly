@@ -566,6 +566,19 @@ export const darajaCallbackOutcome = (
 				provider_reference: typeof originator === "string" ? originator : null,
 			};
 		}
+		case "interim_result":
+			return {
+				kind: result.refund_id
+					? ProviderCallbackKind.REVERSAL
+					: ProviderCallbackKind.TRANSACTION_STATUS,
+				outcome: ProviderCallbackOutcome.INTERIM_RESULT,
+				outcome_code: `result_type_${result.result.result_type}`,
+				result_code: result.result.result_code,
+				provider_reference: result.result.originator_conversation_id,
+				receipt_number:
+					result.result.receipt_no ?? result.result.transaction_id,
+				refund_id: result.refund_id,
+			};
 	}
 };
 
