@@ -43,7 +43,8 @@ export interface WebhookDeliveryHeaders extends WebhookSignatureHeaders {
 }
 
 export interface HeaderOptions {
-	secret: string;
+	/** Signing secrets; each one adds a space-separated v1 signature to webhook-signature. */
+	secrets: string[];
 	/** Delivery id (whd_…), sent as the webhook-id header. */
 	deliveryId: string;
 	body: string;
@@ -142,16 +143,22 @@ export const signPayload = async (
 export const webhookDeliveryHeaders = async (
 	options: HeaderOptions,
 ): Promise<WebhookDeliveryHeaders> => {
-	const signatureHeaders = await signPayload(
-		options.deliveryId,
-		options.body,
-		options.secret,
+	if (options.secrets.length === 0) {
+		throw new Error("webhooks: at least one signing secret is required");
+	}
+	const timestamp = Math.floor(Date.now() / 1000);
+	const signatures = await Promise.all(
+		options.secrets.map((secret) =>
+			sign(options.deliveryId, timestamp, options.body, secret),
+		),
 	);
 
 	return {
 		"Content-Type": "application/json",
 		"User-Agent": `Senly-Webhook/${options.deliveryId}`,
-		...signatureHeaders,
+		[STANDARD_HEADERS.ID]: options.deliveryId,
+		[STANDARD_HEADERS.TIMESTAMP]: String(timestamp),
+		[STANDARD_HEADERS.SIGNATURE]: signatures.join(" "),
 		[SENLY_HEADERS.EVENT_TYPE]: options.eventType,
 		[SENLY_HEADERS.API_VERSION]: options.apiVersion,
 		[SENLY_HEADERS.TRIGGER]: options.trigger,

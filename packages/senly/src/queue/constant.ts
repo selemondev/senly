@@ -85,6 +85,14 @@ export const getWebhookRetryDelay = (
 	return Math.max(0, Math.round(baseDelayMs + offset));
 };
 
+export const WEBHOOK_THROTTLE_STATUS_CODES: ReadonlySet<number> = new Set([
+	429, 502, 503, 504,
+]);
+
+export const DEFAULT_WEBHOOK_THROTTLE_MS = 60_000;
+
+export const WEBHOOK_THROTTLE_JOB_AGE_CAP_MS = 96 * 60 * 60_000;
+
 export const DEFAULT_QUEUE_JOB_OPTIONS: Record<string, QueueMechanicOpts> = {
 	webhook: {
 		attempts: MAX_WEBHOOK_ATTEMPTS,

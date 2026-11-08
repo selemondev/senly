@@ -26,6 +26,7 @@ import type {
 	TransactionStatus,
 	WebHookStatus,
 	WebHookTrigger,
+	WebhookEndpointDisabledReason,
 } from "@senly/shared";
 import type {
 	EndpointContext,
@@ -189,6 +190,20 @@ export type AdapterList<T> = Omit<T, "url">;
 
 /** Prefixed `clock_…` test clock id copied from the customer at create. */
 export type TestClockRef = { test_clock_id: string | null };
+
+export type WebhookEndpointSigningState = {
+	id: string;
+	url: string;
+	is_active: boolean;
+	deleted: boolean;
+	secret_sealed: string | null;
+	previous_secret_sealed: string | null;
+	previous_secret_expires_at: Date | null;
+	failing_since: Date | null;
+	consecutive_failures: number;
+	throttled_until: Date | null;
+};
+
 type CustomerCreate = PublicCustomerCreate & {
 	test_clock_id?: string;
 	time_zone?: string | null;
@@ -1887,9 +1902,24 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		endpoint_id: string,
 		data: WebhookEndpointUpdateRequest,
 	): Promise<WebhookEndpointResponse | null>;
+	recordWebhookEndpointFailure(
+		endpoint_id: string,
+		now: Date,
+	): Promise<{ consecutive_failures: number; failing_since: Date } | null>;
+	resetWebhookEndpointFailures(endpoint_id: string): Promise<void>;
+	throttleWebhookEndpoint(endpoint_id: string, until: Date): Promise<void>;
+	disableWebhookEndpointIfActive(
+		endpoint_id: string,
+		reason: WebhookEndpointDisabledReason,
+		at: Date,
+	): Promise<WebhookEndpointResponse | null>;
 	deleteWebhookEndpoint(
 		endpoint_id: string,
 	): Promise<WebhookEndpointDeleteResponse | null>;
+	failQueuedWebhookDeliveries(
+		endpoint_id: string,
+		error: string,
+	): Promise<number>;
 	listWebhookEndpoints(
 		limit?: number,
 		starting_after?: string,
@@ -1912,6 +1942,10 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 	findWebhookDeliveryById(
 		delivery_id: string,
 	): Promise<WebhookDeliveryResponse | null>;
+	findWebhookDeliveryForSend(delivery_id: string): Promise<{
+		delivery: WebhookDeliveryResponse;
+		endpoint: WebhookEndpointSigningState | null;
+	} | null>;
 	listWebhookDeliveries(
 		limit?: number,
 		starting_after?: string,
@@ -1947,6 +1981,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 			attempts?: number;
 			next_retry_at?: number | null;
 			delivered_at?: number | null;
+			url?: string;
 		},
 	): Promise<WebhookDeliveryResponse>;
 	/** Compare-and-set on `expected_statuses` and, when given, `expected_attempts`; null on a lost race. */
@@ -1963,6 +1998,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 			attempts?: number;
 			next_retry_at?: number | null;
 			delivered_at?: number | null;
+			url?: string;
 		},
 		expected_attempts?: number,
 	): Promise<WebhookDeliveryResponse | null>;
