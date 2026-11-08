@@ -53,14 +53,13 @@ export const subscriptionSchema = defineTable(
 			.notNull(),
 		daysUntilDue: column.integer("days_until_due"),
 		endedAt: column.timestamptz("ended_at"),
-		// A plain integer, not bigint, so it marshals as a JS number for CAS arithmetic.
 		pendingProrationAdjustment: column
-			.integer("pending_proration_adjustment")
-			.default(0)
+			.bigint("pending_proration_adjustment")
+			.default(0n)
 			.notNull(),
 		pendingProrationTax: column
-			.integer("pending_proration_tax")
-			.default(0)
+			.bigint("pending_proration_tax")
+			.default(0n)
 			.notNull(),
 		metadata: column.json("metadata"),
 		testClockId: column.uuid("test_clock_id"),
