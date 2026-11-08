@@ -59,6 +59,7 @@ const resolveCaptureTaxPortion = async (
 		);
 		return 0;
 	}
+	await internalAdapter.lockInvoiceWithOwners(paymentIntent.invoice_id);
 	const invoice = await internalAdapter.findInvoiceById(
 		paymentIntent.invoice_id,
 	);
@@ -76,6 +77,7 @@ const resolveCaptureTaxPortion = async (
 		gross: paymentIntent.amount,
 		invoiceTotal: invoice.total,
 		invoiceTax: invoice.tax,
+		paidBefore: invoice.amount_paid,
 	});
 };
 

@@ -66,6 +66,7 @@ import type { ModelMap } from "@/core/db/hooks";
 import { resolveDiscountApplicability } from "@/core/discounts/applicability";
 import { isUniqueConstraintViolation } from "@/core/idempotency";
 import { createInvoiceNumberAllocator } from "@/core/invoices/invoice-number";
+import type { PartialPaymentsSetting } from "@/core/invoices/partial-payments";
 import { productTaxAmount } from "@/core/ledger/tax-allocation";
 import { nextReminderCheckAt } from "@/core/payments/dunning-cadence";
 import {
@@ -532,6 +533,14 @@ type EventDataMap = {
 	};
 	[EventsEnum.INVOICE_FINALIZED]: { invoice: InvoiceResponse };
 	[EventsEnum.INVOICE_PAID]: { invoice: InvoiceResponse };
+	[EventsEnum.INVOICE_PAYMENT_SUCCEEDED]: {
+		invoice: InvoiceResponse;
+		payment: {
+			payment_intent_id: string;
+			amount: number;
+			partial: boolean;
+		};
+	};
 	[EventsEnum.INVOICE_PAYMENT_FAILED]: {
 		invoice: InvoiceResponse;
 		error: { code: string; message: string };
@@ -1119,6 +1128,8 @@ const invoiceResponse = (result: DbInvoice) => ({
 	amount_paid: result.amount_paid,
 	balance_applied: result.balance_applied,
 	amount_due: result.amount_due,
+	amount_remaining: result.amount_due,
+	partial_payments: result.partial_payments ?? null,
 	period_start: toUnix(result.period_start),
 	period_end: toUnix(result.period_end),
 	period: {
@@ -9755,6 +9766,7 @@ export const createInternalAdapter = (
 				metadata?: Metadata;
 				payment_method_id?: string;
 				payment_intent_id?: string;
+				partial_payments?: PartialPaymentsSetting | null;
 			},
 		) => {
 			const result = await writeInvoiceFields(invoiceId, data, []);
@@ -9769,6 +9781,7 @@ export const createInternalAdapter = (
 				collection_method?: string;
 				days_until_due?: number;
 				auto_advance?: boolean;
+				partial_payments?: PartialPaymentsSetting | null;
 				metadata?: Metadata;
 			},
 		) => {
