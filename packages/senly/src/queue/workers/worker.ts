@@ -60,6 +60,7 @@ import {
 import { queueAfterTransactionHook, runWithTransaction } from "@/core/context";
 import { now, realClock, runWithClock } from "@/core/context/clock";
 import {
+	applyBalanceToInvoice,
 	type CustomerBalanceEffectsInput,
 	type InvoiceFinalizationBalance,
 	runCustomerBalanceEffects,
@@ -1263,6 +1264,38 @@ const settlePaymentCallback = async (
 								status: "processing",
 							});
 
+						const receiptHolder = paybillReceipt?.payment_intent_id ?? null;
+						if (
+							receiptHolder &&
+							stripPrefix(receiptHolder) !== stripPrefix(data.payment_intent_id)
+						) {
+							await internalAdapter.updateProviderEventRecord(
+								providerEvent.id,
+								{ status: "ignored", processed_at: realClock.now() },
+							);
+							const balanceApplication = paymentIntent.invoice_id
+								? await applyBalanceToInvoice(
+										internalAdapter,
+										adapter,
+										{
+											invoiceId: paymentIntent.invoice_id,
+											onPaymentInProgress: "skip",
+										},
+										{
+											apiVersion,
+											requestId: `cb:${data.provider_transaction_id}`,
+										},
+									)
+								: null;
+							return {
+								paymentIntent: null,
+								providerEvent,
+								invoicePayment: null,
+								receiptHolder,
+								balanceApplication,
+							};
+						}
+
 						const transitioned =
 							await internalAdapter.updatePaymentIntentStatusIfCurrent(
 								data.payment_intent_id,
@@ -1323,6 +1356,8 @@ const settlePaymentCallback = async (
 							paymentIntent: transitioned,
 							providerEvent,
 							invoicePayment,
+							receiptHolder: null,
+							balanceApplication: null,
 						};
 					},
 					event: (result) =>
@@ -1374,6 +1409,8 @@ const settlePaymentCallback = async (
 							paymentIntent: null,
 							providerEvent: null,
 							invoicePayment: null,
+							receiptHolder: null,
+							balanceApplication: null,
 						},
 						event: null,
 					};
@@ -1382,6 +1419,27 @@ const settlePaymentCallback = async (
 			}
 		})();
 
+		const { receiptHolder, balanceApplication } = paymentIntentSucceeded.result;
+		if (receiptHolder) {
+			context.logger.error(
+				new Error(
+					`STK payment ${data.payment_intent_id} succeeded with M-PESA receipt ${data.provider_receipt_number}, which payment intent ${receiptHolder} already recorded; the STK payment was not captured again`,
+				),
+				{
+					details: {
+						operation: "stk_receipt_already_recorded",
+						paymentIntentId: data.payment_intent_id,
+						receiptHolder,
+					},
+				},
+			);
+		}
+		if (balanceApplication) {
+			await runCustomerBalanceEffects(context, {
+				events: balanceApplication.events,
+				applications: [balanceApplication],
+			});
+		}
 		const newlySucceededPaymentIntent =
 			paymentIntentSucceeded.result.paymentIntent;
 		if (!newlySucceededPaymentIntent) {
