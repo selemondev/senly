@@ -67,7 +67,11 @@ import { resolveDiscountApplicability } from "@/core/discounts/applicability";
 import { isUniqueConstraintViolation } from "@/core/idempotency";
 import { createInvoiceNumberAllocator } from "@/core/invoices/invoice-number";
 import type { PartialPaymentsSetting } from "@/core/invoices/partial-payments";
-import { productTaxAmount } from "@/core/ledger/tax-allocation";
+import {
+	calculateLineTax,
+	type LineTax,
+	type LineTaxCalculator,
+} from "@/core/ledger/tax-allocation";
 import {
 	applyEventToRollups,
 	bucketStartOf,
@@ -668,12 +672,42 @@ const calculateRemainingPeriodRatio = (
 	return Math.max(0, Math.min(1, (endMs - nowMs) / (endMs - startMs)));
 };
 
+type InvoiceLineTaxSubject = {
+	productId: string;
+	priceId: string;
+	currency: string;
+};
+
 type InvoicePricingLine = {
 	amount: number;
 	taxRate: number;
 	discountable: boolean;
 	fixedTax?: number;
+	fixedShift?: number;
+	taxSubject?: InvoiceLineTaxSubject;
 };
+
+type InvoiceLineTax = {
+	calculator: LineTaxCalculator;
+	customerId: string;
+};
+
+const invoiceLineTaxSubject = (price: DbPrice): InvoiceLineTaxSubject => ({
+	productId: addPrefix("products", price.product_id),
+	priceId: addPrefix("prices", price.id),
+	currency: price.currency,
+});
+
+const pluginInvoiceLineTax = (
+	amount: number,
+	taxRate: number,
+	subject: InvoiceLineTaxSubject,
+	lineTax: InvoiceLineTax,
+): LineTax =>
+	calculateLineTax(
+		{ amount, taxRate, ...subject, customerId: lineTax.customerId },
+		lineTax.calculator,
+	);
 
 const roundHalfAwayFromZero = (value: number): number =>
 	Math.sign(value) * Math.round(Math.abs(value));
@@ -707,7 +741,7 @@ const checkedInvoiceTotals = (totals: InvoiceTotals): InvoiceTotals => {
 };
 
 type InvoicePricing = {
-	lines: Array<{ discount_amount: number; tax_amount: number }>;
+	lines: Array<{ amount: number; discount_amount: number; tax_amount: number }>;
 	subtotal: number;
 	discount: number;
 	tax: number;
@@ -739,6 +773,7 @@ const calculateDiscountAmount = (
 const priceInvoiceLines = (
 	lines: readonly InvoicePricingLine[],
 	discountAmount: number,
+	lineTax?: InvoiceLineTax,
 ): InvoicePricing => {
 	const base = discountableSubtotal(lines);
 	const applied = Math.max(0, Math.min(discountAmount, base));
@@ -766,9 +801,31 @@ const priceInvoiceLines = (
 		(line, index) => line.amount - (allocated[index] ?? 0),
 	);
 	const taxAmounts = lines.map((line) => line.fixedTax ?? 0);
+	const amountShifts = lines.map((line) => line.fixedShift ?? 0);
+	const pluginTaxed = new Set<number>();
+	if (lineTax) {
+		lines.forEach((line, index) => {
+			if (line.fixedTax !== undefined || !line.taxSubject) return;
+			const net = nets[index] ?? 0;
+			const taxed = pluginInvoiceLineTax(
+				net,
+				line.taxRate,
+				line.taxSubject,
+				lineTax,
+			);
+			taxAmounts[index] = taxed.taxAmount;
+			amountShifts[index] = net - taxed.amount;
+			pluginTaxed.add(index);
+		});
+	}
 	const indexesByRate = new Map<number, number[]>();
 	lines.forEach((line, index) => {
-		if (line.fixedTax !== undefined || line.taxRate <= 0) return;
+		if (
+			line.fixedTax !== undefined ||
+			line.taxRate <= 0 ||
+			pluginTaxed.has(index)
+		)
+			return;
 		indexesByRate.set(line.taxRate, [
 			...(indexesByRate.get(line.taxRate) ?? []),
 			index,
@@ -806,11 +863,12 @@ const priceInvoiceLines = (
 			throw bodyValidationError(LINE_TAX_LIMIT_MESSAGE);
 		}
 	}
-	const priced = lines.map((_, index) => ({
+	const priced = lines.map((line, index) => ({
+		amount: line.amount - (amountShifts[index] ?? 0),
 		discount_amount: allocated[index] ?? 0,
 		tax_amount: taxAmounts[index] ?? 0,
 	}));
-	const subtotal = lines.reduce((sum, line) => sum + BigInt(line.amount), 0n);
+	const subtotal = priced.reduce((sum, line) => sum + BigInt(line.amount), 0n);
 	const discount = priced.reduce(
 		(sum, line) => sum + BigInt(line.discount_amount),
 		0n,
@@ -828,19 +886,27 @@ const priceInvoiceLines = (
 const priceInvoiceLinesWithoutNegativeTax = (
 	lines: readonly InvoicePricingLine[],
 	discountAmount: number,
+	lineTax?: InvoiceLineTax,
 ): { lines: InvoicePricingLine[]; pricing: InvoicePricing } => {
-	const pricing = priceInvoiceLines(lines, discountAmount);
+	const pricing = priceInvoiceLines(lines, discountAmount, lineTax);
 	let shortfall = -pricing.tax;
 	if (shortfall <= 0) return { lines: [...lines], pricing };
 	const adjusted = lines.map((line, index) => {
 		const tax = pricing.lines[index]?.tax_amount ?? 0;
 		const shifted = Math.min(shortfall, Math.max(-tax, 0));
 		shortfall -= shifted;
-		return { ...line, amount: line.amount - shifted, fixedTax: tax + shifted };
+		const pluginShift =
+			line.amount - (pricing.lines[index]?.amount ?? line.amount);
+		return {
+			...line,
+			amount: line.amount - shifted,
+			fixedTax: tax + shifted,
+			...(pluginShift !== 0 && { fixedShift: pluginShift }),
+		};
 	});
 	return {
 		lines: adjusted,
-		pricing: priceInvoiceLines(adjusted, discountAmount),
+		pricing: priceInvoiceLines(adjusted, discountAmount, lineTax),
 	};
 };
 
@@ -857,6 +923,26 @@ const netAmountByTaxRate = (
 				line.amount -
 				(pricing.lines[index]?.discount_amount ?? 0),
 		);
+	});
+	return net;
+};
+
+const netAmountByProduct = (
+	lines: readonly InvoicePricingLine[],
+	discountAmount: number,
+): Map<string, { net: number; line: InvoicePricingLine }> => {
+	const pricing = priceInvoiceLines(lines, discountAmount);
+	const net = new Map<string, { net: number; line: InvoicePricingLine }>();
+	lines.forEach((line, index) => {
+		const key = line.taxSubject?.productId ?? `rate:${line.taxRate}`;
+		const entry = net.get(key);
+		net.set(key, {
+			net:
+				(entry?.net ?? 0) +
+				line.amount -
+				(pricing.lines[index]?.discount_amount ?? 0),
+			line: entry?.line ?? line,
+		});
 	});
 	return net;
 };
@@ -2252,6 +2338,7 @@ export const createInternalAdapter = (
 		allowSharedMeterSubscriptions?: boolean;
 		defaultBillingTimeZone?: string;
 		finalizationGraceMs?: number;
+		calculateLineTax?: LineTaxCalculator | undefined;
 	} = {},
 ): InternalAdapter => {
 	const defaultBillingTimeZone = resolveBillingTimeZone({
@@ -2712,6 +2799,7 @@ export const createInternalAdapter = (
 		pricing: InvoicePricing;
 		redemption: { discount_id: string; amount: number } | null;
 	}> => {
+		const lineTax = invoiceLineTax(subscription.customer_id);
 		const sideLines = async (
 			side: NonNullable<typeof previous>,
 		): Promise<{
@@ -2730,13 +2818,17 @@ export const createInternalAdapter = (
 							: (await licensedLineAmount(price, item.quantity)).amount,
 					taxRate: price ? (taxRates.get(price.product_id) ?? 0) : 0,
 					discountable: true,
+					...(lineTax && price && { taxSubject: invoiceLineTaxSubject(price) }),
 				});
 			}
 			return { lines, prices };
 		};
 
-		const billedNet = async (): Promise<Map<number, number>> => {
-			if (!previous) return new Map<number, number>();
+		const billedBasis = async (): Promise<{
+			lines: InvoicePricingLine[];
+			discountAmount: number;
+		}> => {
+			if (!previous) return { lines: [], discountAmount: 0 };
 			const { lines, prices } = await sideLines(previous);
 			const discount = await billedPeriodDiscount(subscription);
 			const eligible = discount
@@ -2751,20 +2843,25 @@ export const createInternalAdapter = (
 				...line,
 				discountable: eligible?.[index] ?? false,
 			}));
-			return netAmountByTaxRate(
-				billedLines,
-				discount && eligible
-					? calculateDiscountAmount(discount, discountableSubtotal(billedLines))
-					: 0,
-			);
+			return {
+				lines: billedLines,
+				discountAmount:
+					discount && eligible
+						? calculateDiscountAmount(
+								discount,
+								discountableSubtotal(billedLines),
+							)
+						: 0,
+			};
 		};
 
-		const upcomingNet = async (): Promise<{
-			net: Map<number, number>;
+		const upcomingBasis = async (): Promise<{
+			lines: InvoicePricingLine[];
+			discountAmount: number;
 			firstApplied: { discount: DbDiscount; amount: number } | null;
 		}> => {
 			if (!next || !subscription.current_period_start) {
-				return { net: new Map<number, number>(), firstApplied: null };
+				return { lines: [], discountAmount: 0, firstApplied: null };
 			}
 			const { lines, prices } = await sideLines(next);
 			const discount = await resolveInvoiceDiscount(
@@ -2774,36 +2871,66 @@ export const createInternalAdapter = (
 				prices,
 			);
 			if (!discount) {
-				return { net: netAmountByTaxRate(lines, 0), firstApplied: null };
+				return { lines, discountAmount: 0, firstApplied: null };
 			}
 			return {
-				net: netAmountByTaxRate(discount.lines, discount.amount),
+				lines: discount.lines,
+				discountAmount: discount.amount,
 				firstApplied: discount.firstApplication
 					? { discount: discount.discount, amount: discount.amount }
 					: null,
 			};
 		};
 
-		const before = await billedNet();
-		const { net: after, firstApplied } = await upcomingNet();
+		const billed = await billedBasis();
+		const { firstApplied, ...upcomingSide } = await upcomingBasis();
 		const ratio = calculateRemainingPeriodRatio(
 			subscription.current_period_start,
 			subscription.current_period_end,
 		);
-		const lines = [...new Set([...before.keys(), ...after.keys()])]
-			.sort((a, b) => a - b)
-			.flatMap((taxRate) => {
+		const lines: InvoicePricingLine[] = [];
+		if (lineTax) {
+			const before = netAmountByProduct(billed.lines, billed.discountAmount);
+			const after = netAmountByProduct(
+				upcomingSide.lines,
+				upcomingSide.discountAmount,
+			);
+			for (const key of [
+				...new Set([...before.keys(), ...after.keys()]),
+			].sort()) {
+				const basis = after.get(key)?.line ?? before.get(key)?.line;
+				const amount = roundHalfAwayFromZero(
+					((after.get(key)?.net ?? 0) - (before.get(key)?.net ?? 0)) * ratio,
+				);
+				if (!basis || amount === 0) continue;
+				lines.push({
+					amount,
+					taxRate: basis.taxRate,
+					discountable: false,
+					...(basis.taxSubject && { taxSubject: basis.taxSubject }),
+				});
+			}
+		} else {
+			const before = netAmountByTaxRate(billed.lines, billed.discountAmount);
+			const after = netAmountByTaxRate(
+				upcomingSide.lines,
+				upcomingSide.discountAmount,
+			);
+			for (const taxRate of [
+				...new Set([...before.keys(), ...after.keys()]),
+			].sort((a, b) => a - b)) {
 				const amount = roundHalfAwayFromZero(
 					((after.get(taxRate) ?? 0) - (before.get(taxRate) ?? 0)) * ratio,
 				);
-				return amount === 0 ? [] : [{ amount, taxRate, discountable: false }];
-			});
+				if (amount !== 0) lines.push({ amount, taxRate, discountable: false });
+			}
+		}
 		const redeemedAmount = firstApplied
 			? Math.round(firstApplied.amount * ratio)
 			: 0;
 		return {
 			lines,
-			pricing: priceInvoiceLines(lines, 0),
+			pricing: priceInvoiceLines(lines, 0, lineTax),
 			redemption:
 				firstApplied && redeemedAmount > 0
 					? { discount_id: firstApplied.discount.id, amount: redeemedAmount }
@@ -2868,8 +2995,8 @@ export const createInternalAdapter = (
 				discount_id: null,
 				description: line.description,
 				quantity: 1,
-				unit_amount: item.amount,
-				amount: item.amount,
+				unit_amount: proration.pricing.lines[index]?.amount ?? item.amount,
+				amount: proration.pricing.lines[index]?.amount ?? item.amount,
 				discount_amount: 0,
 				tax_amount: proration.pricing.lines[index]?.tax_amount ?? 0,
 				period_start: line.period_start,
@@ -4285,11 +4412,20 @@ export const createInternalAdapter = (
 		});
 	};
 
+	const invoiceLineTax = (customerId: string): InvoiceLineTax | undefined =>
+		options.calculateLineTax
+			? {
+					calculator: options.calculateLineTax,
+					customerId: addPrefix("customers", customerId),
+				}
+			: undefined;
+
 	const lineTaxAmount = async (
 		priceId: string | null | undefined,
 		taxableAmount: number,
-	): Promise<number> => {
-		if (!priceId) return 0;
+		customerId: string,
+	): Promise<{ tax: number; net?: number }> => {
+		if (!priceId) return { tax: 0 };
 		const price = await findOne("prices", [{ field: "id", value: priceId }]);
 		if (!price) {
 			throw new ApiError(
@@ -4302,17 +4438,31 @@ export const createInternalAdapter = (
 			{ field: "id", value: price.product_id },
 		]);
 		const rate = product?.tax ?? 0;
-		if (rate <= 0) return 0;
+		const lineTax = invoiceLineTax(customerId);
+		if (product && lineTax) {
+			const taxable = Math.max(taxableAmount, 0);
+			const taxed = pluginInvoiceLineTax(
+				taxable,
+				rate,
+				invoiceLineTaxSubject(price),
+				lineTax,
+			);
+			return taxableAmount < 0
+				? { tax: taxed.taxAmount }
+				: { tax: taxed.taxAmount, net: taxed.amount };
+		}
+		if (rate <= 0) return { tax: 0 };
 		const tax = Number(
 			(BigInt(Math.max(taxableAmount, 0)) * BigInt(rate) + 50n) / 100n,
 		);
 		if (!Number.isSafeInteger(tax)) {
 			throw bodyValidationError(LINE_TAX_LIMIT_MESSAGE);
 		}
-		return tax;
+		return { tax };
 	};
 
 	const retaxPricedLines = async (invoiceId: string): Promise<void> => {
+		if (options.calculateLineTax) return;
 		const lines: DbInvoiceLineItem[] = [];
 		for (let offset = 0; ; offset += INVOICE_LINE_BATCH) {
 			const page = await findMany(
@@ -4991,18 +5141,22 @@ export const createInternalAdapter = (
 						lineTaxRates.get(price.product_id) ?? 0,
 					]),
 				);
-				const pricingLines: InvoicePricingLine[] = lineItemsData.map(
-					(line) => ({
+				const linePriceById = new Map(
+					linePrices.map((price) => [price.id, price]),
+				);
+				const pricingLines: InvoicePricingLine[] = lineItemsData.map((line) => {
+					const price = line.price_id
+						? linePriceById.get(line.price_id)
+						: undefined;
+					return {
 						amount: line.amount,
 						taxRate: line.price_id
 							? (taxRateByPrice.get(line.price_id) ?? 0)
 							: 0,
 						discountable: true,
-					}),
-				);
-				const linePriceById = new Map(
-					linePrices.map((price) => [price.id, price]),
-				);
+						...(price && { taxSubject: invoiceLineTaxSubject(price) }),
+					};
+				});
 				const resolvedDiscount = await resolveInvoiceDiscount(
 					subscription,
 					closing
@@ -5015,9 +5169,11 @@ export const createInternalAdapter = (
 				);
 				const chargeLines = resolvedDiscount?.lines ?? pricingLines;
 				const discountAmount = resolvedDiscount?.amount ?? 0;
+				const chargeLineTax = invoiceLineTax(subscription.customer_id);
 				const chargeTotal = priceInvoiceLines(
 					chargeLines,
 					discountAmount,
+					chargeLineTax,
 				).total;
 
 				const pendingGross = pendingNet + pendingTax;
@@ -5056,7 +5212,11 @@ export const createInternalAdapter = (
 				}
 
 				const { lines: pricedLines, pricing } =
-					priceInvoiceLinesWithoutNegativeTax(chargeLines, discountAmount);
+					priceInvoiceLinesWithoutNegativeTax(
+						chargeLines,
+						discountAmount,
+						chargeLineTax,
+					);
 				const appliedDiscountId =
 					resolvedDiscount && pricing.discount > 0
 						? resolvedDiscount.discount.id
@@ -5088,8 +5248,8 @@ export const createInternalAdapter = (
 						quantity: line.quantity,
 						unit_amount: line.price_id
 							? line.unit_amount
-							: (pricedLines[index]?.amount ?? line.unit_amount),
-						amount: pricedLines[index]?.amount ?? line.amount,
+							: (pricing.lines[index]?.amount ?? line.unit_amount),
+						amount: pricing.lines[index]?.amount ?? line.amount,
 						discount_amount: pricing.lines[index]?.discount_amount ?? 0,
 						tax_amount: pricing.lines[index]?.tax_amount ?? 0,
 						period_start: line.period_start,
@@ -5183,7 +5343,11 @@ export const createInternalAdapter = (
 				throw new Error(`Customer ${current.customer_id} not found`);
 			}
 
-			const invoiced = priceInvoiceLinesWithoutNegativeTax(proration.lines, 0);
+			const invoiced = priceInvoiceLinesWithoutNegativeTax(
+				proration.lines,
+				0,
+				invoiceLineTax(current.customer_id),
+			);
 			const changedAt = now();
 			const invoiceTimestamps = createTimestampPair();
 			const invoice = await create("invoices", {
@@ -7422,6 +7586,7 @@ export const createInternalAdapter = (
 									: (await licensedLineAmount(price, item.quantity)).amount,
 							taxRate: productMap.get(price.product_id)?.tax ?? 0,
 							discountable: true,
+							taxSubject: invoiceLineTaxSubject(price),
 						});
 					}
 					const resolvedDiscount = await resolveInvoiceDiscount(
@@ -7433,6 +7598,7 @@ export const createInternalAdapter = (
 					const pricing = priceInvoiceLines(
 						resolvedDiscount?.lines ?? pricingLines,
 						resolvedDiscount?.amount ?? 0,
+						invoiceLineTax(subscription.customer_id),
 					);
 					const appliedDiscountId =
 						resolvedDiscount && pricing.discount > 0
@@ -7493,7 +7659,7 @@ export const createInternalAdapter = (
 								: `Subscription item`,
 							quantity: item.quantity,
 							unit_amount: price.unit_amount ?? 0,
-							amount: pricingLines[index]!.amount,
+							amount: pricing.lines[index]!.amount,
 							discount_amount: pricing.lines[index]!.discount_amount,
 							tax_amount: pricing.lines[index]!.tax_amount,
 							period_start: now,
@@ -8931,6 +9097,7 @@ export const createInternalAdapter = (
 					amount: (await licensedLineAmount(price, item.quantity)).amount,
 					taxRate: taxRates.get(price.product_id) ?? 0,
 					discountable: true,
+					taxSubject: invoiceLineTaxSubject(price),
 				});
 			}
 			const discount = await resolveInvoiceDiscount(
@@ -8942,6 +9109,7 @@ export const createInternalAdapter = (
 			const pricing = priceInvoiceLines(
 				discount?.lines ?? lines,
 				discount?.amount ?? 0,
+				invoiceLineTax(subscription.customer_id),
 			);
 			return Math.max(
 				0,
@@ -10367,13 +10535,18 @@ export const createInternalAdapter = (
 				async () => {
 					const invoice = await lockDraftInvoice(item.invoice_id);
 					const amount = item.quantity * item.unit_amount;
+					const taxed = await lineTaxAmount(
+						item.price_id,
+						amount,
+						invoice.customer_id,
+					);
 					const result = await create("invoice_line_items", {
 						invoice_id: item.invoice_id,
 						description: item.description,
 						quantity: item.quantity,
 						unit_amount: item.unit_amount,
-						amount,
-						tax_amount: await lineTaxAmount(item.price_id, amount),
+						amount: taxed.net ?? amount,
+						tax_amount: taxed.tax,
 						currency: item.currency,
 						price_id: item.price_id,
 						period_start: item.invoice_period_start,
@@ -10439,6 +10612,39 @@ export const createInternalAdapter = (
 					const priceId =
 						data.price_id !== undefined ? data.price_id : existing.price_id;
 					const retax = amountChanged || data.price_id !== undefined;
+					if (options.calculateLineTax && retax && !amountChanged) {
+						const previousPrice = existing.price_id
+							? await findOne("prices", [
+									{ field: "id", value: existing.price_id },
+								])
+							: null;
+						if (
+							existing.meter_id ||
+							previousPrice?.model === "TIERED" ||
+							previousPrice?.model === "VOLUME" ||
+							previousPrice?.transform_quantity_divide_by
+						) {
+							throw new ApiError(
+								`Invoice line item ${addPrefix("invoice_line_items", itemId)} bills usage or tiered pricing; send quantity and unit_amount with price_id`,
+								"INVOICE_ITEM_AMOUNT_REQUIRED",
+								409,
+							);
+						}
+					}
+					const taxBase =
+						amountChanged || !options.calculateLineTax
+							? amount
+							: existing.quantity * existing.unit_amount;
+					if (!Number.isSafeInteger(taxBase)) {
+						throw bodyValidationError(LINE_AMOUNT_LIMIT_MESSAGE);
+					}
+					const taxed = retax
+						? await lineTaxAmount(
+								priceId,
+								taxBase - existing.discount_amount,
+								invoice.customer_id,
+							)
+						: undefined;
 
 					const result = await update(
 						"invoice_line_items",
@@ -10456,13 +10662,13 @@ export const createInternalAdapter = (
 								? undefined
 								: data.invoice_period_end,
 							metadata: data.metadata,
-							amount: amountChanged ? amount : undefined,
-							tax_amount: retax
-								? await lineTaxAmount(
-										priceId,
-										amount - existing.discount_amount,
-									)
-								: undefined,
+							amount:
+								taxed?.net !== undefined
+									? taxed.net + existing.discount_amount
+									: amountChanged || (options.calculateLineTax && retax)
+										? taxBase
+										: undefined,
+							tax_amount: taxed?.tax,
 						},
 					);
 					if (!result) throw new Error(`Invoice line item ${itemId} not found`);
@@ -14625,15 +14831,26 @@ export const createInternalAdapter = (
 					price,
 					quantity,
 				);
+				const line = calculateLineTax(
+					{
+						amount,
+						taxRate: product.tax ?? 0,
+						productId: addPrefix("products", product.id),
+						priceId: addPrefix("prices", price.id),
+						currency: price.currency,
+					},
+					options.calculateLineTax,
+				);
 				lines.push({
 					price_id: addPrefix("prices", price.id),
 					description: product.name,
 					type: price.type,
 					currency: price.currency,
 					quantity,
-					unit_amount: unitAmount * quantity === amount ? unitAmount : null,
-					amount,
-					tax_amount: productTaxAmount(amount, product.tax ?? 0),
+					unit_amount:
+						unitAmount * quantity === line.amount ? unitAmount : null,
+					amount: line.amount,
+					tax_amount: line.taxAmount,
 				});
 			}
 			return lines;

@@ -360,6 +360,10 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		"Leave invoice_period_start and invoice_period_end out of the request, or add a separate invoice item with POST /invoice_line_items for the adjustment.",
 		"Do not retry with a new period; send the other fields alone, or create a separate invoice item for the adjustment.",
 	),
+	INVOICE_ITEM_AMOUNT_REQUIRED: refusal(
+		"Send quantity and unit_amount together with price_id; the invoice item bills usage or tiered pricing.",
+		"Do not retry with price_id alone; send quantity and unit_amount together with price_id.",
+	),
 	USAGE_AGGREGATION_NEEDS_METER: refusal(
 		"Use COUNT, SUM, MAX, MIN, AVG, LAST_DURING_PERIOD or LAST_EVER on a price billed from usage records, or bill unique values through a meter with a metered price.",
 		"Do not retry as is; set usage_aggregation to COUNT, SUM, MAX, MIN, AVG, LAST_DURING_PERIOD or LAST_EVER, or create a METERED price with the meter_id of a UNIQUE_COUNT meter.",
@@ -503,6 +507,9 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 	),
 	INTERNAL_ERROR: serverFault(
 		"Find the request_id in the server log and fix the error recorded there.",
+	),
+	INVALID_LINE_TAX: serverFault(
+		"Fix the calculateLineTax plugin so it returns integers with the sign of the line amount, each at most the line amount.",
 	),
 	INVALID_API_VERSION: serverFault(
 		"Set version in createSenly to a supported API version, then restart the server.",

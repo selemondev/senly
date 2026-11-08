@@ -8,8 +8,8 @@ import {
 } from "@senly/shared";
 
 import { getAdapterOperations } from "@/core/db/hooks";
-import { stripPrefix } from "@/core/db/utils";
-import { productTaxAmount } from "@/core/ledger";
+import { addPrefix, stripPrefix } from "@/core/db/utils";
+import { calculateLineTax, lineTaxCalculator } from "@/core/ledger";
 
 import type { AgentLineItemSnapshot } from "../schemas";
 import type { PaymentContext } from "../types/context";
@@ -73,15 +73,24 @@ export const buildAgentQuoteSnapshot = async (
 			);
 		}
 
-		const amount = price.unit_amount * lineItem.quantity;
+		const line = calculateLineTax(
+			{
+				amount: price.unit_amount * lineItem.quantity,
+				taxRate: product.tax ?? 0,
+				productId: addPrefix("products", stripPrefix(product.id)),
+				priceId: addPrefix("prices", stripPrefix(price.id)),
+				currency: price.currency,
+			},
+			lineTaxCalculator(context.options),
+		);
 		snapshots.push({
 			price_id: stripPrefix(price.id),
 			product_id: stripPrefix(product.id),
 			quantity: lineItem.quantity,
 			currency: price.currency as Currency,
 			unit_amount: price.unit_amount,
-			amount,
-			tax_amount: productTaxAmount(amount, product.tax ?? 0),
+			amount: line.amount,
+			tax_amount: line.taxAmount,
 			product_name: product.name,
 			product_type: product.type,
 			price_type: price.type,
