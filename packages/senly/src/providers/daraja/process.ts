@@ -19,6 +19,10 @@ import {
 	quantizeToShillingMinorUnits,
 } from "@/core/payments/money-scale";
 import {
+	providerCallbackIdField,
+	transactionStatusResultFields,
+} from "@/core/payments/provider-metadata";
+import {
 	enqueuePaymentCallback,
 	enqueueRefundResult,
 	refundStatusResultJobId,
@@ -149,9 +153,6 @@ export const darajaCallbackEnvelope = (
 	}
 	return "unknown";
 };
-
-const providerCallbackIdField = (providerCallbackId: string | undefined) =>
-	providerCallbackId ? { provider_callback_id: providerCallbackId } : {};
 
 const mapDarajaTransactionStatus = (status?: string) => {
 	switch ((status ?? "").toLowerCase()) {
@@ -699,10 +700,7 @@ export const processTransactionStatusResult = async (
 		status: mappedStatus,
 		provider_metadata: {
 			...transaction.provider_metadata,
-			transaction_status_result: body as Record<string, unknown>,
-			transaction_status: result.transaction_status,
-			transaction_status_result_code: result.result_code,
-			transaction_status_result_desc: result.result_desc,
+			...transactionStatusResultFields(result, options?.providerCallbackId),
 		},
 	});
 
