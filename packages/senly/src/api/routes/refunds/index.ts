@@ -190,7 +190,11 @@ const refuseRefundOfVoidPaidReturned = async (
 	if (
 		intent?.invoice_id &&
 		invoiceStatus === InvoiceStatus.VOID &&
-		(await voidInvoicePaidReturnedToBalance(adapter, intent.invoice_id))
+		(await voidInvoicePaidReturnedToBalance(
+			adapter,
+			intent.invoice_id,
+			intent.id,
+		))
 	) {
 		throw new ApiError(
 			`Payment intent ${intent.id} was returned to the customer balance when its invoice was voided`,
