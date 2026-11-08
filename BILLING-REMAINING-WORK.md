@@ -58,7 +58,40 @@ On 2026-11-08 the owner accepted every proposed default in all five designs, wit
 - **Merge helper:** one PR per commit into `dev`, merged with a merge commit. For each commit from `git merge-base origin/dev <branch>` to the tip: push the commit to a branch named from its subject (`fix/`, `feat/` or `docs/` plus the subject in kebab case, 64 characters at most), `gh pr create --base dev --title <subject> --body <commit body>`, then `gh pr merge --merge`. The script lives at `~/.cache/senly-merge/merge.py` on the first machine only.
 - **Schema lock conflicts:** run `bunx turbo build --filter='./packages/*'`, then in `packages/senly` write `computeSchemaVersionLock()` from `src/schemas/version-lock.ts` to `src/schemas/schema-version-lock.json` as 2-space JSON with a trailing newline.
 - **Local worktrees on the first machine** under `.worktrees/`: the merged ones (`end-replaced-metered`, `fix-dunning-zero-due`, `fix-proration-in-flight`, `refuse-metered-records`, `meter-swap-shadow`, `line-item-amounts`, `subscription-claim-order`, `refund-r000001`, `metering`, `paybill-forgery`, `paybill-forgery-findings`), `metering-agg` (scratch copy of work merged with metering) and `capture-source-id` (no changes) can be removed.
-- **Older local-only worktrees** from a run before this series: `credit-notes`, `fix-cli-tracing`, `fix-invoice-docs`, `fix-plugin-hooks`, `fix-progressive`, `fix-reports`, `fix-schedules`, `fix-usage-limits`, `integration` (`integration/industry-gaps`), `metering-scale` and `tax-model`. They branch from `338f7465` (#187), 324 commits behind `dev`, hold unpushed commits and uncommitted edits, and exist only on the first machine.
+- **Old-run worktrees** under `.worktrees/` on the first machine (`credit-notes`, `fix-cli-tracing`, `fix-invoice-docs`, `fix-plugin-hooks`, `fix-progressive`, `fix-reports`, `fix-schedules`, `fix-usage-limits`, `integration`, `metering-scale`, `tax-model`): their commits and edits are pushed (section 6), so the worktrees can be removed.
+- **Stash** `portal compare-plans matrix restyle (wrong target)` is pushed as branch `wip/portal-compare-plans-restyle`; apply it with `git stash apply origin/wip/portal-compare-plans-restyle`.
+
+## 6. Old industry-gaps run (pushed, not merged)
+
+An earlier run built a second set of features and fixes on `338f7465` (#187). None of it is in `dev`: it is about 300 files and 30,000 added lines behind 324 `dev` commits, with 6–36 conflicting files per branch. Every branch below is pushed to `origin`. Commits whose subject says "unfinished" hold edits that were uncommitted when the run stopped; they are not reviewed.
+
+**Layout:**
+
+- `integration/industry-gaps` merges these lanes: `feat/cli-tracing`, `feat/customer-portal`, `feat/dunning-reporting`, `feat/instalments`, `feat/intervals-cancel`, `feat/invoice-documents`, `feat/numeric-entitlements`, `feat/plugin-invoice-hooks`, `feat/progressive-billing`, `feat/subscription-schedules`, `feat/usage-limits`, `feat/webhook-secrets` and `feat/trials-reminders`. Its tip `002f5ed8` is the `feat/trials-reminders` merge, which was in progress with its conflicts resolved when the run stopped.
+- The `fix/*` branches below branch from `7ac94729` (integration before that merge) and hold review fixes for one lane each.
+- Four lanes branch from `338f7465` and are not in integration.
+
+| Branch                       | Holds                                                                                                              | Overlap with later work                                                 |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------- |
+| `fix/cli-tracing`            | `listen --forward-to` ordering, reconnect and secret checks; `trigger --allow-remote`; Daraja result code on spans |                                                                         |
+| `fix/entitlements`           | Override event keys; enforced limits and the 0–2,147,483,647 range in Studio                                       |                                                                         |
+| `fix/instalments`            | Instalment amount checks, overpayment refunds and instalment VAT under the row lock                                |                                                                         |
+| `fix/intervals`              | Cancel refunds, `cancel_at` moves and proration netting                                                            |                                                                         |
+| `fix/invoice-docs`           | Receipt and PDF refusals, invoice number sequence on Studio boot, till mode docs                                   |                                                                         |
+| `fix/plugin-hooks`           | Lifecycle hook order, stored IDs, `onFailed` after retries, `invoice.finalized` on subscription changes            |                                                                         |
+| `fix/portal`                 | Customer portal token, race and audit fixes                                                                        |                                                                         |
+| `fix/progressive`            | Threshold invoice coverage by meter, discount cap, `billing_thresholds` refusals                                   |                                                                         |
+| `fix/reports`                | MRR exclusions, report range checks, pause intervals from status events                                            |                                                                         |
+| `fix/schedules`              | Schedule cancel, seat checks and `subscription.updated` on phase change                                            |                                                                         |
+| `fix/usage-limits`           | Hard caps on late usage, one measurement per event, 201 when alert firing fails                                    |                                                                         |
+| `fix/webhook-secrets`        | `roll_secret` fixes and signature candidate parsing                                                                | `feat/webhook-endpoint-health` redesigns endpoint secrets               |
+| `feat/credit-notes`          | Credit notes, a KES customer balance, refund and VAT rules, Studio pages                                           | `feat/customer-balance` builds the balance again from design A.balance  |
+| `feat/metering-scale`        | Decimal usage, hourly rollups, batch/cancel/rebuild routes, MIN and UNIQUE_COUNT meters                            | Merged metering (#332–#343) added MIN, UNIQUE_COUNT and AVG another way |
+| `feat/subscription-checkout` | Subscription checkout sessions, guest checkout, promotion codes, payment links                                     |                                                                         |
+| `feat/tax-model`             | VAT-inclusive prices, product tax classes, KRA PINs, zero-rated and exempt revenue accounts                        |                                                                         |
+| `feat/docs-gaps`             | Benefits, Customer portal and Subscriptions docs pages (branches from `e32b5e30` inside integration)               |                                                                         |
+
+**To take over:** for each feature, decide with the owner whether it is still wanted and which overlapping version wins. Then port it onto current `dev` (a rebase across 324 commits will not apply cleanly), review it, and merge it with the section 5 rule.
 
 ---
 
