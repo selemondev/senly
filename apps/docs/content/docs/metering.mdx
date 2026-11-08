@@ -43,6 +43,7 @@ A meter adds up a customer's usage events, and each renewal invoice of a subscri
 
 - An event recorded more than 24 hours ago is refused with `409 METER_EVENT_CANCEL_WINDOW_CLOSED`.
 - An event dated before the open period of a subscription that bills its meter is refused with `409 METER_EVENT_PERIOD_INVOICED`; during the finalization grace, an event in the ended period can still be canceled.
+- An event dated inside the usage window of a threshold invoice is refused with `409 METER_EVENT_PERIOD_INVOICED`.
 - A second cancel returns the canceled event unchanged, and resending the event's idempotency key returns the canceled event.
 - A canceled event stops counting toward [usage limits](/docs/usage-limits#canceled-meter-events).
 
@@ -94,6 +95,18 @@ Usage on a meter belongs to the customer. Each live subscription with a price on
 - `metering: { allowSharedMeterSubscriptions: true }` in `createSenly` lifts the refusal, and each of those subscriptions then bills the full usage.
 - A subscription, subscription item or item price change that places a price on an inactive meter is refused with `409 METER_INACTIVE`; items already on that meter accept quantity, metadata and price changes.
 - A subscription item or item price change that places a metered price on a subscription whose current period has ended before its renewal ran is refused with `409 SUBSCRIPTION_PERIOD_PENDING_RENEWAL`, and so is a subscription update that adds such an item. With `allowSharedMeterSubscriptions`, the change is accepted.
+
+## Threshold invoices
+
+`billing_thresholds: { amount_gte }` on a subscription or on a metered price sets an amount in cents. When a subscription's unbilled metered usage for the current period reaches that amount, a threshold invoice bills the usage so far and is finalized and charged.
+
+- A subscription's own `billing_thresholds` takes precedence; without one, the lowest `amount_gte` among its live metered prices applies. `billing_thresholds: null` in a subscription update removes the subscription's value.
+- A threshold invoice has `billing_reason: "THRESHOLD"`, no `period.start` and a `period.end` at the moment it was cut. It holds metered usage only: no licensed prices, no proration adjustments.
+- Meter credits count before the threshold check, and each threshold invoice spends credits like a renewal invoice.
+- Later threshold invoices, the renewal invoice and the closing invoice of the same period bill only the usage after the last threshold invoice on each meter. A graduated price prices the period's total usage, so tiers carry across those invoices.
+- A `FIXED_AMOUNT` discount comes off once per period across the renewal invoice and the threshold invoices of that period, and the closing invoice takes only what threshold invoices left.
+- Threshold checks run for `ACTIVE` subscriptions only, a few seconds after each meter event; on a test clock they run at once.
+- `billing_thresholds` on a `VOLUME` price, or on a price whose meter uses `MIN`, `AVG`, `LAST_DURING_PERIOD` or `LAST_EVER` aggregation, is refused with `400 BILLING_THRESHOLDS_NOT_SUPPORTED`. The same refusal applies to a subscription create or update that sets `billing_thresholds` with such a price.
 
 ## Meter credits
 
