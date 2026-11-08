@@ -49,6 +49,7 @@ import { nowUnix, realClock, runWithClock } from "@/core/context/clock";
 import { stripPrefix } from "@/core/db/utils";
 import { resolveDiscountApplicability } from "@/core/discounts/applicability";
 import { assertDiscountAttachable } from "@/core/discounts/attachable";
+import { enqueueInvoiceFinalizedEmail } from "@/core/invoices/finalized-email";
 import type { VoidedInvoice } from "@/core/invoices/void-invoice";
 import {
 	runVoidedInvoiceEffects,
@@ -2064,6 +2065,18 @@ export const cancelSubscription = (rateLimiter: RateLimiters) =>
 						) {
 							await enqueueInvoiceAutoCharge(requireSubscriptionQueues(ctx), {
 								invoice_id: finalizedInvoice.id,
+							});
+						}
+						if (finalizedInvoice) {
+							await runPostCommitEffects(ctx, {
+								scope: "subscription.cancel.invoice_finalized_email",
+								task: () =>
+									enqueueInvoiceFinalizedEmail(
+										ctx.context,
+										ctx.context.internalAdapter,
+										requireSubscriptionQueues(ctx),
+										finalizedInvoice,
+									),
 							});
 						}
 
