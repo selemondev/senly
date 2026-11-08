@@ -28,6 +28,7 @@ import {
 	type ProviderCircuitBreakers,
 } from "@/core/circuit-breaker";
 import { now, realClock } from "@/core/context/clock";
+import { getAdapterOperations } from "@/core/db/hooks";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
 import { purgeExpiredIdempotencyRecords } from "@/core/idempotency";
 import { checkLedgerConservation } from "@/core/ledger/ledger-reconciliation";
@@ -1452,7 +1453,25 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 		? new Worker<EmailJobData>(
 				getQueueName("QUEUE_EMAIL", prefix),
 				async (job: Job<EmailJobData>) => {
-					const { type, to, data } = job.data;
+					const { type, to, data, customer_id } = job.data;
+					const customer = await getAdapterOperations(adapter).findOne(
+						"customers",
+						[{ field: "id", value: stripPrefix(customer_id) }],
+					);
+					if (customer?.test_clock_id) {
+						deps.context.logger.info(
+							"Skipping email to a test clock customer",
+							{
+								details: {
+									operation: "email",
+									emailType: type,
+									customerId: customer_id,
+									testClockId: addPrefix("test_clocks", customer.test_clock_id),
+								},
+							},
+						);
+						return null;
+					}
 					const { subject, html, text } = buildEmailContent(
 						type,
 						data,
