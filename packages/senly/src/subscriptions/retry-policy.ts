@@ -139,21 +139,22 @@ export const snapToWindow = (
 		: new Date(base.getTime() + spreadMinutes * MS_PER_MINUTE);
 };
 
+const LAST_PROMPT_MARGIN_MS = 15 * MS_PER_MINUTE;
+
 const latestWindowInstantAtOrBefore = (
 	bound: Date,
 	zone: string,
 	config: ResolvedDunningConfig,
 ): Date => {
 	const parts = zonedParts(bound, zone);
-	if (insideWindow(parts, config)) {
-		return bound;
-	}
 	const dayParts =
 		timeOfDayMs(parts) < config.retryHours.start * MS_PER_HOUR
 			? zonedParts(addZonedDays(bound, -1, zone), zone)
 			: parts;
-	const close = atWindowHour(dayParts, config.retryHours.end, zone);
-	return new Date(close.getTime() - 1);
+	const lastPromptAt =
+		atWindowHour(dayParts, config.retryHours.end, zone).getTime() -
+		LAST_PROMPT_MARGIN_MS;
+	return new Date(Math.min(bound.getTime(), lastPromptAt));
 };
 
 const daysInMonth = (year: number, month: number): number =>
