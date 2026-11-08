@@ -1224,7 +1224,11 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 						storeUnverified: (data, reason) =>
 							recordUnverifiedC2BConfirmation(
 								{ context: deps.context } as GenericEndpointContext,
-								restoreC2BConfirmation(data.confirmation, deps.context.secret),
+								restoreC2BConfirmation(
+									data.confirmation,
+									deps.context.secret,
+									deps.context.logger,
+								),
 								reason,
 							),
 					});
