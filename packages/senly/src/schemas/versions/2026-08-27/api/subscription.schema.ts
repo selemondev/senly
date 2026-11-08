@@ -144,6 +144,8 @@ export const subscriptionUpdateRequestSchema = z
 			"collection_method",
 			"days_until_due",
 			"metadata",
+			"trial_end",
+			"trial_settings",
 		] as const) {
 			if (data[field] !== undefined) {
 				issue.addIssue({
