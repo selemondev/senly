@@ -3492,7 +3492,9 @@ const finalizeDraftInvoice = async (
 	const invoiceFinalized = await atomicStateChange(adapter, internalAdapter, {
 		requireTransaction: true,
 		execute: () => {
-			return internalAdapter.finalizeInvoice(data.invoice_id);
+			return internalAdapter.finalizeInvoice(data.invoice_id, undefined, {
+				requireAutoAdvance: invoice.subscription_id !== null,
+			});
 		},
 		event: (inv) =>
 			inv
