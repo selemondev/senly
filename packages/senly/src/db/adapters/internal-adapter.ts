@@ -3030,10 +3030,36 @@ export const createInternalAdapter = (
 				([id, price]) => [id, price.meter_id],
 			),
 		);
-		return items.find((item) => {
+		const subscriptionsById = new Map(
+			closedSubscriptions.map((subscription) => [
+				subscription.id,
+				subscription,
+			]),
+		);
+		for (const item of items) {
 			const meterId = item.meter_id ?? priceMeterIds.get(item.price_id);
-			return !!meterId && meterIds.has(meterId);
-		});
+			if (!meterId || !meterIds.has(meterId)) continue;
+			const subscription = subscriptionsById.get(item.subscription_id);
+			if (!subscription) continue;
+			const knownStarts = [
+				subscription.trial_start,
+				subscription.billing_cycle_anchor,
+			].filter((start): start is Date => start !== null);
+			if (knownStarts.some((start) => start <= timestamp)) return item;
+			const [first] = await findMany(
+				"invoices",
+				[
+					{ field: "subscription_id", value: subscription.id },
+					{ field: "period_start", value: null, operator: "ne" },
+				],
+				{ limit: 1, sortBy: { field: "period_start", direction: "asc" } },
+			);
+			const firstStart =
+				first?.period_start ??
+				(knownStarts.length === 0 ? subscription.current_period_start : null);
+			if (firstStart && firstStart <= timestamp) return item;
+		}
+		return undefined;
 	};
 
 	const findAllUsageRecords = async (
