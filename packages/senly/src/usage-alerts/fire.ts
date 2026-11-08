@@ -6,6 +6,7 @@ import { emitCustomerStateChanged } from "@/core/benefits/state-changed";
 import { runWithTransaction } from "@/core/context/transaction";
 import { thresholdEventKey } from "@/core/db/adapters/internal/usage-alerts";
 import { stripPrefix } from "@/core/db/utils";
+import { enqueueEmail } from "@/core/queue/queues/jobs";
 import type {
 	PaymentContext,
 	UsageAlertEvaluation,
@@ -56,24 +57,23 @@ const fire = async (
 				if (await internalAdapter.findEventByIdempotencyKey(idempotencyKey)) {
 					continue;
 				}
-				fired.push(
-					await internalAdapter.createEvent({
-						type: EventsEnum.METER_THRESHOLD_REACHED,
-						data: {
-							usage_alert: alert,
-							threshold,
-							usage: evaluation.usage,
-							limit: alert.limit,
-							period_start: evaluation.period_start,
-							blocked: evaluation.blocked,
-						},
-						object_type: "usage_alert",
-						object_id: alert.id,
-						api_version: ctx.context.version,
-						request_id: ctx.context.requestId,
-						idempotency_key: idempotencyKey,
-					}),
-				);
+				const event = await internalAdapter.createEvent({
+					type: EventsEnum.METER_THRESHOLD_REACHED,
+					data: {
+						usage_alert: alert,
+						threshold,
+						usage: evaluation.usage,
+						limit: alert.limit,
+						period_start: evaluation.period_start,
+						blocked: evaluation.blocked,
+					},
+					object_type: "usage_alert",
+					object_id: alert.id,
+					api_version: ctx.context.version,
+					request_id: ctx.context.requestId,
+					idempotency_key: idempotencyKey,
+				});
+				fired.push({ event, evaluation, threshold, idempotencyKey });
 				if (evaluation.blocked) {
 					blockedCustomers.add(stripPrefix(alert.customer_id));
 				}
@@ -91,10 +91,42 @@ const fire = async (
 		}
 		return fired;
 	});
-	for (const event of events) {
+	for (const { event, evaluation, threshold, idempotencyKey } of events) {
+		const alert = evaluation.usage_alert;
+		const queues = ctx.context.internalQueues;
 		await runPostCommitEffects(ctx, {
 			event,
 			scope: "meter.threshold_reached",
+			task:
+				queues && alert.channels.includes("email")
+					? async () => {
+							const customer = await internalAdapter.findCustomerById(
+								stripPrefix(alert.customer_id),
+							);
+							if (!customer?.email) return;
+							const meter = alert.meter_id
+								? await internalAdapter.findMeterById(
+										stripPrefix(alert.meter_id),
+									)
+								: null;
+							await enqueueEmail(
+								queues,
+								{
+									type: "usage_alert.threshold_reached",
+									to: customer.email,
+									customer_id: alert.customer_id,
+									data: {
+										meter_name: meter?.name ?? null,
+										usage: evaluation.usage,
+										limit: alert.limit,
+										threshold,
+										blocked: evaluation.blocked,
+									},
+								},
+								{ jobId: `email-${idempotencyKey.replaceAll(":", "-")}` },
+							);
+						}
+					: undefined,
 		});
 	}
 };
