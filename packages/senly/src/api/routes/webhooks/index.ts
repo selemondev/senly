@@ -15,8 +15,10 @@ import { openapi, publicIdOpenApi } from "@/core/api/utils/openapi";
 import {
 	errorSchema,
 	internalErrorResponse,
+	originForbiddenResponse,
 	rateLimitResponse,
 	serviceUnavailableResponse,
+	unsupportedMediaTypeResponse,
 } from "@/core/api/utils/openapi-responses";
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
@@ -373,17 +375,20 @@ export const createWebhookEndpoint = (rateLimiter: RateLimiters) =>
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"INVALID_JSON",
-										"INVALID_FIELD_TYPE",
-										"INVALID_URL",
-										"URL_NOT_HTTPS",
-										"INVALID_EVENT_TYPE",
-										"INVALID_WEBHOOK_SECRET",
-									]),
+									schema: errorSchema(
+										"invalid_request_error",
+										[
+											"VALIDATION_ERROR",
+											"INVALID_JSON",
+											"INVALID_EVENT_TYPE",
+											"INVALID_WEBHOOK_SECRET",
+										],
+										{ includeParam: true },
+									),
 								},
 							},
 						},
+						"403": originForbiddenResponse,
 						"409": {
 							description: "A webhook endpoint with this URL already exists",
 							headers: { ...commonHeaders },
@@ -391,10 +396,12 @@ export const createWebhookEndpoint = (rateLimiter: RateLimiters) =>
 								"application/json": {
 									schema: errorSchema("invalid_request_error", [
 										"DUPLICATE_WEBHOOK_URL",
+										"WEBHOOK_ENDPOINT_ALREADY_EXISTS",
 									]),
 								},
 							},
 						},
+						"415": unsupportedMediaTypeResponse,
 						"429": rateLimitResponse,
 						"500": internalErrorResponse,
 						"503": serviceUnavailableResponse,
@@ -529,6 +536,20 @@ export const retrieveWebhookEndpoint = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
+						"400": {
+							description: "Invalid path parameter",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema(
+										"invalid_request_error",
+										["VALIDATION_ERROR"],
+										{ includeParam: true },
+									),
+								},
+							},
+						},
+						"403": originForbiddenResponse,
 						"404": {
 							description: "Webhook endpoint not found",
 							headers: { ...commonHeaders },
@@ -589,6 +610,20 @@ export const retrieveWebhookEndpointSecret = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
+						"400": {
+							description: "Invalid path parameter",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema(
+										"invalid_request_error",
+										["VALIDATION_ERROR"],
+										{ includeParam: true },
+									),
+								},
+							},
+						},
+						"403": originForbiddenResponse,
 						"404": {
 							description: "Webhook endpoint not found",
 							headers: { ...commonHeaders },
@@ -721,14 +756,20 @@ export const rotateWebhookEndpointSecret = (rateLimiter: RateLimiters) =>
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"INVALID_JSON",
-										"INVALID_FIELD_TYPE",
-										"INVALID_WEBHOOK_SECRET",
-									]),
+									schema: errorSchema(
+										"invalid_request_error",
+										[
+											"VALIDATION_ERROR",
+											"INVALID_JSON",
+											"IDEMPOTENCY_KEY_TOO_LONG",
+											"INVALID_WEBHOOK_SECRET",
+										],
+										{ includeParam: true },
+									),
 								},
 							},
 						},
+						"403": originForbiddenResponse,
 						"404": {
 							description: "Webhook endpoint not found",
 							headers: { ...commonHeaders },
@@ -742,12 +783,27 @@ export const rotateWebhookEndpointSecret = (rateLimiter: RateLimiters) =>
 						},
 						"409": {
 							description:
-								"An Idempotency-Key replay found an endpoint secret that does not open with the current SENLY_WEBHOOK_SECRET",
+								"The stored secret does not open with the current SENLY_WEBHOOK_SECRET, or a request with this Idempotency-Key is in progress, expired or lost its lock",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
 									schema: errorSchema("invalid_request_error", [
+										"IDEMPOTENCY_IN_PROGRESS",
+										"IDEMPOTENCY_OWNERSHIP_LOST",
+										"IDEMPOTENCY_RECORD_EXPIRED",
 										"WEBHOOK_ENDPOINT_SECRET_UNREADABLE",
+									]),
+								},
+							},
+						},
+						"415": unsupportedMediaTypeResponse,
+						"422": {
+							description: "Idempotency key reused with a different request",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"IDEMPOTENCY_KEY_REUSE",
 									]),
 								},
 							},
@@ -1063,17 +1119,15 @@ export const updateWebhookEndpoint = (rateLimiter: RateLimiters) =>
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"INVALID_JSON",
-										"INVALID_FIELD_TYPE",
-										"INVALID_URL",
-										"URL_NOT_HTTPS",
-										"INVALID_EVENT_TYPE",
-										"NO_FIELDS_PROVIDED",
-									]),
+									schema: errorSchema(
+										"invalid_request_error",
+										["VALIDATION_ERROR", "INVALID_JSON", "INVALID_EVENT_TYPE"],
+										{ includeParam: true },
+									),
 								},
 							},
 						},
+						"403": originForbiddenResponse,
 						"404": {
 							description: "Webhook endpoint not found",
 							headers: { ...commonHeaders },
@@ -1092,10 +1146,12 @@ export const updateWebhookEndpoint = (rateLimiter: RateLimiters) =>
 								"application/json": {
 									schema: errorSchema("invalid_request_error", [
 										"DUPLICATE_WEBHOOK_URL",
+										"WEBHOOK_ENDPOINT_ALREADY_EXISTS",
 									]),
 								},
 							},
 						},
+						"415": unsupportedMediaTypeResponse,
 						"429": rateLimitResponse,
 						"500": internalErrorResponse,
 						"503": serviceUnavailableResponse,
@@ -1308,6 +1364,20 @@ export const deleteWebhookEndpoint = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
+						"400": {
+							description: "Invalid path parameter",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema(
+										"invalid_request_error",
+										["VALIDATION_ERROR"],
+										{ includeParam: true },
+									),
+								},
+							},
+						},
+						"403": originForbiddenResponse,
 						"404": {
 							description: "Webhook endpoint not found",
 							headers: { ...commonHeaders },
@@ -1478,6 +1548,20 @@ export const listWebhookEndpoints = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
+						"400": {
+							description: "Invalid query parameter",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema(
+										"invalid_request_error",
+										["VALIDATION_ERROR", "INVALID_CURSOR"],
+										{ includeParam: true },
+									),
+								},
+							},
+						},
+						"403": originForbiddenResponse,
 						"429": rateLimitResponse,
 						"500": internalErrorResponse,
 						"503": serviceUnavailableResponse,
