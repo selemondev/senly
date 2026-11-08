@@ -353,6 +353,12 @@ export const SUBSCRIPTION_TEMPLATES = [
 		},
 	},
 	{
+		id: "threshold_check",
+		label: "Check billing threshold",
+		name: "subscription:threshold_check",
+		data: { type: "threshold_check", data: { subscription_id: SUBSCRIPTION } },
+	},
+	{
 		id: "renewal_check",
 		label: "Check due renewals",
 		name: "check-renewals",
