@@ -390,6 +390,7 @@ const claimStkC2BReceipt = async (
 	const paymentIntentId = await findStkPaymentIntentForReceipt(
 		ctx.context.adapter,
 		receipt,
+		[PaymentIntentStatus.SUCCEEDED],
 	);
 	if (!paymentIntentId) return null;
 	const claimed = await ctx.context.internalAdapter.claimPaymentReceipt(
