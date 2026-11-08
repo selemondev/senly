@@ -14212,6 +14212,7 @@ export const createInternalAdapter = (
 				],
 				{
 					status: patch.status,
+					updated_at: realClock.now(),
 					...(patch.advance_target !== undefined && {
 						advance_target: patch.advance_target,
 					}),
@@ -14227,6 +14228,7 @@ export const createInternalAdapter = (
 		setTestClockTime: async (id, frozenTime) => {
 			const result = await update("test_clocks", liveTestClock(id), {
 				frozen_time: frozenTime,
+				updated_at: realClock.now(),
 			});
 			if (!result) {
 				throw new TestClockNotFoundError(
