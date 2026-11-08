@@ -760,24 +760,29 @@ const netAmountByTaxRate = (
 	return net;
 };
 
+type DiscountFirstApplied = { at: Date; periodStart: boolean };
+
 const discountCoversPeriod = (
 	discount: DbDiscount,
-	firstAppliedPeriodStart: Date,
+	firstApplied: DiscountFirstApplied,
 	periodStart: Date,
-	zone: string,
+	subscription: DbSubscription,
 ): boolean => {
 	if (discount.duration === "FOREVER") return true;
 	if (discount.duration === "REPEATING") {
 		return (
 			periodStart.getTime() <
 			addZonedMonths(
-				firstAppliedPeriodStart,
+				firstApplied.at,
 				discount.duration_in_months ?? 0,
-				zone,
+				subscription.billing_time_zone,
+				firstApplied.periodStart
+					? (subscription.billing_cycle_anchor ?? firstApplied.at)
+					: firstApplied.at,
 			).getTime()
 		);
 	}
-	return periodStart.getTime() <= firstAppliedPeriodStart.getTime();
+	return periodStart.getTime() <= firstApplied.at.getTime();
 };
 
 type CoreEventType = EventsEnum;
@@ -2232,7 +2237,7 @@ export const createInternalAdapter = (
 	const firstDiscountApplication = async (
 		subscriptionId: string,
 		discountId: string,
-	): Promise<Date | null> => {
+	): Promise<DiscountFirstApplied | null> => {
 		const [redemption] = await findMany(
 			"discount_redemptions",
 			[
@@ -2247,10 +2252,11 @@ export const createInternalAdapter = (
 					{ field: "id", value: redemption.invoice_id },
 				])
 			: null;
-		if (!invoice) return redemption.created_at;
+		const redeemedAt = { at: redemption.created_at, periodStart: false };
+		if (!invoice?.period_start) return redeemedAt;
 		return (await invoiceCarriesDiscount(invoice.id, discountId))
-			? (invoice.period_start ?? redemption.created_at)
-			: redemption.created_at;
+			? { at: invoice.period_start, periodStart: true }
+			: redeemedAt;
 	};
 
 	const invoiceCarriesDiscount = async (
@@ -2391,12 +2397,7 @@ export const createInternalAdapter = (
 		);
 		if (
 			firstApplied &&
-			!discountCoversPeriod(
-				discount,
-				firstApplied,
-				periodStart,
-				subscription.billing_time_zone,
-			)
+			!discountCoversPeriod(discount, firstApplied, periodStart, subscription)
 		) {
 			return null;
 		}
@@ -2484,12 +2485,7 @@ export const createInternalAdapter = (
 			if (
 				discount &&
 				firstApplied &&
-				discountCoversPeriod(
-					discount,
-					firstApplied,
-					periodStart,
-					subscription.billing_time_zone,
-				)
+				discountCoversPeriod(discount, firstApplied, periodStart, subscription)
 			) {
 				return discount;
 			}
@@ -2514,12 +2510,7 @@ export const createInternalAdapter = (
 			discount.id,
 		);
 		return firstApplied &&
-			discountCoversPeriod(
-				discount,
-				firstApplied,
-				periodStart,
-				subscription.billing_time_zone,
-			)
+			discountCoversPeriod(discount, firstApplied, periodStart, subscription)
 			? discount
 			: null;
 	};
