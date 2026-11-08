@@ -26,7 +26,10 @@ import {
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { getDurationMs } from "@/core/api/utils/request-timing";
 import type { RouteIdempotency } from "@/core/api/utils/route-idempotency";
-import { claimOptionalIdempotencyKey } from "@/core/api/utils/route-idempotency";
+import {
+	claimOptionalIdempotencyKey,
+	findOptionalIdempotencyReplay,
+} from "@/core/api/utils/route-idempotency";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { realClock, runWithClock } from "@/core/context/clock";
 import { violatesConstraint } from "@/core/idempotency";
@@ -283,6 +286,19 @@ export const assignSubscriptionSeat = (rateLimiter: RateLimiters) =>
 			let idempotency: RouteIdempotency<SubscriptionSeatResponse> | undefined;
 
 			try {
+				const idempotencyRequest = {
+					scope: `subscription_seat.assign:${id}`,
+					request: ctx.body,
+				};
+				const replay =
+					await findOptionalIdempotencyReplay<SubscriptionSeatResponse>(
+						ctx,
+						idempotencyRequest,
+					);
+				if (replay) {
+					return ctx.json(replay.body, { status: replay.status ?? 201 });
+				}
+
 				const item =
 					await ctx.context.internalAdapter.findSubscriptionItemById(id);
 
@@ -307,18 +323,6 @@ export const assignSubscriptionSeat = (rateLimiter: RateLimiters) =>
 					);
 				}
 
-				idempotency =
-					await claimOptionalIdempotencyKey<SubscriptionSeatResponse>(ctx, {
-						scope: `subscription_seat.assign:${id}`,
-						request: ctx.body,
-					});
-				if (idempotency.replay) {
-					return ctx.json(idempotency.replay.body, {
-						status: idempotency.replay.status ?? 201,
-					});
-				}
-				const claimed = idempotency;
-
 				return await runWithClock(
 					await resolveRowClock(
 						ctx.context.internalAdapter,
@@ -326,6 +330,18 @@ export const assignSubscriptionSeat = (rateLimiter: RateLimiters) =>
 					),
 					async () => {
 						ensureSubscriptionSeatable(subscription);
+
+						idempotency =
+							await claimOptionalIdempotencyKey<SubscriptionSeatResponse>(
+								ctx,
+								idempotencyRequest,
+							);
+						if (idempotency.replay) {
+							return ctx.json(idempotency.replay.body, {
+								status: idempotency.replay.status ?? 201,
+							});
+						}
+						const claimed = idempotency;
 
 						const { result, event } =
 							await atomicStateChange<SubscriptionSeatResponse>(
