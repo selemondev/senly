@@ -807,6 +807,7 @@ export const processReversalResult = async (
 		...(match.retired
 			? {
 					retired_attempt: true,
+					retired_originator_conversation_id: originatorId,
 					retired_reversal_amount: match.request?.reversal_amount,
 				}
 			: {}),
