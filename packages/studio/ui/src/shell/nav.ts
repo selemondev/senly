@@ -10,6 +10,7 @@ import { BadgePercentIcon } from "../icons/badge-percent";
 import { BookTextIcon } from "../icons/book-text";
 import { BoxIcon } from "../icons/box";
 import { CartIcon } from "../icons/cart";
+import { ChartColumnIncreasingIcon } from "../icons/chart-column-increasing";
 import { ClockIcon } from "../icons/clock";
 import { CreditCardIcon } from "../icons/credit-card";
 import { DollarSignIcon } from "../icons/dollar-sign";
@@ -58,6 +59,13 @@ export const NAV_GROUPS: NavGroup[] = [
 		id: "api",
 		label: "API",
 		items: [
+			{
+				id: "reports",
+				label: "Reports",
+				icon: ChartColumnIncreasingIcon,
+				to: "/reports",
+				goKey: "H",
+			},
 			{
 				id: "customers",
 				label: "Customers",

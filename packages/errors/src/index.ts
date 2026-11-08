@@ -511,6 +511,28 @@ export class TestClockAccountNotOnClockError extends ApiError {
 	}
 }
 
+export class ReportRangeTooLargeError extends ApiError {
+	constructor(input: {
+		interval: string;
+		start: number;
+		end: number;
+		limit: number;
+	}) {
+		super(
+			`A report covers at most ${input.limit} periods. Shorten the range or use a longer interval.`,
+			"REPORT_RANGE_TOO_LARGE",
+			400 as Status,
+			{
+				interval: input.interval,
+				start: input.start,
+				end: input.end,
+				limit: input.limit,
+			},
+		);
+		initializeError(this, "ReportRangeTooLargeError");
+	}
+}
+
 export class TestClockAdvanceFailedError extends ApiError {
 	constructor(input: {
 		testClockId: string;
