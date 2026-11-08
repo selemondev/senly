@@ -173,6 +173,7 @@ import {
 	handleSubscriptionTrialEnd,
 	markRefundInitiationExhausted,
 	markRefundResultExhausted,
+	settleExhaustedInvoiceAutoCharge,
 	sweepDueRows,
 } from "./worker";
 
@@ -1402,6 +1403,24 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 		await runInvoicePaymentFailureEffects(
 			deps.context,
 			failed.result.invoiceFailure,
+		);
+	});
+
+	onFinalFailure(invoiceWorker, "invoice_job_failed", async (job, err) => {
+		if (job.data.type !== "auto_charge") return;
+		const maxAttempts =
+			typeof job.opts.attempts === "number" ? job.opts.attempts : 1;
+		if (
+			!(err instanceof UnrecoverableError) &&
+			job.attemptsMade < maxAttempts
+		) {
+			return;
+		}
+		await settleExhaustedInvoiceAutoCharge(
+			deps.context,
+			internalAdapter,
+			adapter,
+			job,
 		);
 	});
 
