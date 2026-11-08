@@ -10987,6 +10987,21 @@ export const createInternalAdapter = (
 						400,
 					);
 				}
+				const price = await findOne("prices", [
+					{ field: "id", value: subscriptionItem.price_id },
+				]);
+				if (price?.type === "METERED") {
+					const priceId = addPrefix("prices", price.id);
+					const meterId = price.meter_id
+						? addPrefix("meters", price.meter_id)
+						: null;
+					throw new ApiError(
+						`Price ${priceId} bills from meter events of meter ${meterId} and refuses usage records`,
+						"USAGE_RECORD_ON_METERED_PRICE",
+						400,
+						{ price_id: priceId, meter_id: meterId },
+					);
+				}
 				const recordedAt = record.recorded_at
 					? new Date(record.recorded_at * 1000)
 					: now();

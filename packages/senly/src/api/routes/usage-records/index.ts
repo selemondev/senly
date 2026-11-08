@@ -199,6 +199,7 @@ export const createUsageRecord = (rateLimiter: RateLimiters) =>
 						"Once created, a usage record cannot be updated or deleted through the API. " +
 						"The subscription item must belong to a price with a usage-based pricing model " +
 						"(TIERED or VOLUME with usage_aggregation set). " +
+						"Prices of type METERED bill from meter events and refuse usage records. " +
 						"Use idempotency_key to safely retry requests without double-counting.",
 					requestBody: {
 						content: {
@@ -268,6 +269,7 @@ export const createUsageRecord = (rateLimiter: RateLimiters) =>
 										"INVALID_FIELD_TYPE",
 										"NOT_USAGE_BASED",
 										"SUBSCRIPTION_NOT_ACTIVE",
+										"USAGE_RECORD_ON_METERED_PRICE",
 										"RECORDED_AT_IN_FUTURE",
 										"IDEMPOTENCY_KEY_REUSE",
 										"RECORDED_AT_IN_INVOICED_PERIOD",
@@ -371,6 +373,14 @@ export const createUsageRecord = (rateLimiter: RateLimiters) =>
 						const price = await ctx.context.internalAdapter.findPriceById(
 							subscriptionItem.price_id,
 						);
+						if (price?.type === "METERED") {
+							throw new ApiError(
+								`Price ${price.id} bills from meter events of meter ${price.meter_id} and refuses usage records`,
+								"USAGE_RECORD_ON_METERED_PRICE",
+								400,
+								{ price_id: price.id, meter_id: price.meter_id },
+							);
+						}
 						if (
 							!price ||
 							(price.pricing_model !== Model.TIERED &&
