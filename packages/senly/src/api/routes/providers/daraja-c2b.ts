@@ -77,6 +77,7 @@ import {
 	receiptC2BConfirmationBinding,
 	recordC2BConfirmationBinding,
 	sameC2BConfirmationBinding,
+	shouldWriteC2BConflictMarker,
 	type UnverifiedC2BReason,
 } from "@/core/providers/daraja/status-query";
 import type {
@@ -826,18 +827,21 @@ const relabelUnverifiedC2BReceipt = async (
 			const marker = unverifiedC2BMarkerSchema.safeParse(
 				current.raw_payload.verification,
 			);
-			return isConflictingC2BReceipt(current) ||
-				(reason !== "conflicting_confirmations" &&
-					(current.matched_invoice_id ||
-						!marker.success ||
-						marker.data.reason === reason))
-				? null
-				: {
+			const write =
+				reason === "conflicting_confirmations"
+					? shouldWriteC2BConflictMarker(current, confirmations)
+					: !isConflictingC2BReceipt(current) &&
+						!current.matched_invoice_id &&
+						marker.success &&
+						marker.data.reason !== reason;
+			return write
+				? {
 						raw_payload: {
 							...current.raw_payload,
 							verification: c2bVerificationMarker(reason, confirmations),
 						},
-					};
+					}
+				: null;
 		},
 	);
 };
