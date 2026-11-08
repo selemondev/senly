@@ -35,6 +35,7 @@ export const cloudflare = (_options: CloudflarePluginOptions = {}) => {
 				method: "GET",
 				operationId: "retrieveTunnelStatus",
 				metadata: {
+					public: true,
 					openapi: {
 						description:
 							"Dev-only: current state of the Cloudflare tunnel used for Daraja callbacks.",

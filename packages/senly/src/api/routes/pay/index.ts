@@ -197,6 +197,7 @@ export const retrievePaymentByToken = (rateLimiter: RateLimiters) =>
 			operationId: "retrievePaymentByToken",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
 			metadata: {
+				public: true,
 				$Infer: { body: {} },
 				openapi: openapi({
 					summary: "Retrieve a payment link",
@@ -286,6 +287,7 @@ export const retrievePaymentStatusByToken = (rateLimiter: RateLimiters) =>
 			operationId: "retrievePaymentStatusByToken",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
 			metadata: {
+				public: true,
 				$Infer: { body: {} },
 				openapi: openapi({
 					summary: "Retrieve payment link status",
@@ -371,6 +373,7 @@ export const initiatePaymentByToken = (rateLimiter: RateLimiters) =>
 			operationId: "initiatePaymentByToken",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.create],
 			metadata: {
+				public: true,
 				$Infer: {
 					body: {} as { phone_number: string; amount?: number },
 				},

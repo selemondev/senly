@@ -852,6 +852,7 @@ export const retrievePaymentLinkByPublicToken = (rateLimiter: RateLimiters) =>
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
 			params: paymentLinkTokenRequestSchema,
 			metadata: {
+				public: true,
 				openapi: openapi({
 					summary: "Retrieve a link by token",
 					tags: ["Payment Links"],
@@ -1006,6 +1007,7 @@ export const createPaymentLinkSession = (rateLimiter: RateLimiters) =>
 			params: paymentLinkTokenRequestSchema,
 			body: paymentLinkVisitRequestSchema,
 			metadata: {
+				public: true,
 				openapi: openapi({
 					summary: "Open a session from a link",
 					tags: ["Payment Links"],

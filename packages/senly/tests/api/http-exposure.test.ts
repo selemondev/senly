@@ -1,0 +1,110 @@
+import { describe, expect, test } from "vitest";
+
+import { getRouterEndpoints } from "@/core/api";
+import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
+import type { SenlyPlugin, SenlyPluginContext } from "@/core/plugins";
+import {
+	betterAuth,
+	cloudflare,
+	discord,
+	github,
+	slack,
+} from "@/core/plugins/builtin";
+import { pluginIdToNamespace } from "@/core/plugins/collect";
+import type { PaymentContext } from "@/core/types/context";
+
+const PUBLIC_ROUTES = [
+	"DELETE /test_clocks/:id",
+	"GET /benefits/portal/:token",
+	"GET /benefits/portal/:token/files/:fileId",
+	"GET /better-auth/customer",
+	"GET /better-auth/session",
+	"GET /checkout/sessions/public/:token",
+	"GET /customer_portal/:token",
+	"GET /customer_portal/:token/invoices",
+	"GET /customer_portal/:token/payment_methods",
+	"GET /customer_portal/:token/subscriptions",
+	"GET /customer_portal/:token/usage",
+	"GET /discord/connect",
+	"GET /discord/oauth/callback",
+	"GET /github/connect",
+	"GET /github/oauth/callback",
+	"GET /pay/:token",
+	"GET /pay/:token/receipt.pdf",
+	"GET /pay/:token/status",
+	"GET /payment_links/public/:token",
+	"GET /test_clocks",
+	"GET /test_clocks/:id",
+	"GET /tunnel/events",
+	"GET /tunnel/status",
+	"POST /better-auth/customer/resolve",
+	"POST /better-auth/webhooks/subject-deleted",
+	"POST /better-auth/webhooks/subject-updated",
+	"POST /checkout/sessions/public/:token/discount",
+	"POST /checkout/sessions/public/:token/pay",
+	"POST /customer_portal/:token/invoices/:id/pay",
+	"POST /customer_portal/:token/payment_methods",
+	"POST /customer_portal/:token/payment_methods/:id/default",
+	"POST /customer_portal/:token/subscriptions/:id/cancel",
+	"POST /customer_portal/:token/subscriptions/:id/resume",
+	"POST /license_keys/validate",
+	"POST /pay/:token",
+	"POST /payment_intents/callback",
+	"POST /payment_links/public/:token/sessions",
+	"POST /providers/daraja/c2b/confirmation",
+	"POST /providers/daraja/c2b/validation",
+	"POST /test_clocks",
+	"POST /test_clocks/:id/advance",
+	"POST /test_clocks/:id/outcomes",
+	"POST /test_clocks/:id/paybill",
+];
+
+const passthrough = createPaymentMiddleware(async () => ({}));
+
+// SAFETY: building the bundled plugins' endpoint trees reads only rateLimit from the plugin context.
+const pluginContext = {
+	rateLimit: () => passthrough,
+} as unknown as SenlyPluginContext;
+
+const plugins: SenlyPlugin[] = [
+	betterAuth({ auth: { api: { getSession: async () => null } } }),
+	github({ clientId: "c", clientSecret: "s", token: "t" }),
+	discord({ clientId: "c", clientSecret: "s", botToken: "b" }),
+	slack({ botToken: "xoxb" }),
+	cloudflare(),
+];
+
+// SAFETY: getRouterEndpoints reads only options and pluginNamespaces.
+const context = {
+	options: { appName: "Acme", version: "2026-08-27" },
+	pluginNamespaces: Object.fromEntries(
+		plugins.map((plugin) => [
+			pluginIdToNamespace(plugin.id),
+			plugin.endpoints?.(pluginContext) ?? {},
+		]),
+	),
+} as unknown as PaymentContext;
+
+type RoutedEndpoint = {
+	path: string;
+	options: { method: string | string[]; metadata?: { SERVER_ONLY?: boolean } };
+};
+
+describe("routes billing.handler serves", () => {
+	test("are exactly the public allowlist; every other route is server-only", () => {
+		const served = Object.values(getRouterEndpoints(context))
+			.filter(
+				(value): value is RoutedEndpoint =>
+					typeof value === "function" && "path" in value && "options" in value,
+			)
+			.filter((endpoint) => endpoint.options.metadata?.SERVER_ONLY !== true)
+			.flatMap((endpoint) =>
+				[endpoint.options.method]
+					.flat()
+					.map((method) => `${method} ${endpoint.path}`),
+			)
+			.sort();
+
+		expect(served).toEqual(PUBLIC_ROUTES);
+	});
+});
