@@ -57,6 +57,11 @@ export const webhookSecretOpens = (
 	}
 };
 
+export type SigningSecrets = {
+	secrets: string[];
+	previousUnreadable: boolean;
+};
+
 export const signingSecrets = (
 	endpoint: Pick<
 		WebhookEndpointSigningState,
@@ -64,7 +69,7 @@ export const signingSecrets = (
 	>,
 	instanceSecret: string,
 	now: Date,
-): string[] => {
+): SigningSecrets => {
 	const current =
 		endpoint.secret_sealed === null
 			? instanceSecret
@@ -72,17 +77,23 @@ export const signingSecrets = (
 	const secrets = [current];
 
 	if (
-		endpoint.previous_secret_expires_at !== null &&
-		endpoint.previous_secret_expires_at > now
+		endpoint.previous_secret_expires_at === null ||
+		endpoint.previous_secret_expires_at <= now
 	) {
-		const previous =
-			endpoint.previous_secret_sealed === null
-				? instanceSecret
-				: openWebhookSecret(endpoint.previous_secret_sealed, instanceSecret);
-		if (previous !== current) secrets.push(previous);
+		return { secrets, previousUnreadable: false };
 	}
-
-	return secrets;
+	if (endpoint.previous_secret_sealed === null) {
+		if (instanceSecret !== current) secrets.push(instanceSecret);
+		return { secrets, previousUnreadable: false };
+	}
+	let previous: string;
+	try {
+		previous = openSecret(endpoint.previous_secret_sealed, instanceSecret);
+	} catch {
+		return { secrets, previousUnreadable: true };
+	}
+	if (previous !== current) secrets.push(previous);
+	return { secrets, previousUnreadable: false };
 };
 
 export const webhookEndpointSecretResponse = (

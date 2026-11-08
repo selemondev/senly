@@ -89,6 +89,7 @@ import {
 	resolveWebhookAutoDisable,
 } from "@/core/webhooks/endpoint-health";
 import {
+	type SigningSecrets,
 	signingSecrets,
 	WebhookSecretUnreadableError,
 } from "@/core/webhooks/endpoint-secrets";
@@ -117,6 +118,7 @@ import { reportLedgerConservation } from "./ledger-conservation-log";
 import {
 	isWebhookDeliveryFailureLogged,
 	logWebhookDeliveryFailure,
+	logWebhookPreviousSecretUnreadable,
 	logWebhookSecretUnreadable,
 } from "./webhook-delivery-log";
 import {
@@ -419,9 +421,9 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 		const payload = delivery.payload;
 		const eventType = String(payload.type);
 
-		let secrets: string[];
+		let signing: SigningSecrets;
 		try {
-			secrets = signingSecrets(endpoint, webhookSecret, sendAt);
+			signing = signingSecrets(endpoint, webhookSecret, sendAt);
 		} catch (error) {
 			if (!(error instanceof WebhookSecretUnreadableError)) throw error;
 			await internalAdapter.updateWebhookDeliveryStatusIfCurrent(
@@ -449,6 +451,9 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 			});
 			throw failure;
 		}
+		if (signing.previousUnreadable) {
+			logWebhookPreviousSecretUnreadable({ endpointId, deliveryId, attempt });
+		}
 
 		const body = JSON.stringify(
 			omit(payload, [
@@ -461,7 +466,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 			]),
 		);
 		const headers = await webhookDeliveryHeaders({
-			secrets,
+			secrets: signing.secrets,
 			deliveryId,
 			body,
 			eventType,
