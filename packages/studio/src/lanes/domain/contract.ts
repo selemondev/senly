@@ -83,6 +83,7 @@ export const domainErrorCodeSchema = z.enum([
 	"github_not_configured",
 	"github_repositories_unavailable",
 	"customer_state_unavailable",
+	"reports_unavailable",
 	"domain_unavailable",
 	"invalid_query",
 	"read_only",
@@ -115,6 +116,144 @@ export const domainOverviewSchema = z.object({
 	generatedAt: z.string(),
 });
 export type DomainOverview = z.infer<typeof domainOverviewSchema>;
+
+export const reportIntervalSchema = z.enum(["day", "week", "month"]);
+export type ReportInterval = z.infer<typeof reportIntervalSchema>;
+
+const reportInstantSchema = z.number().int().nonnegative();
+
+export const reportsQuerySchema = z
+	.object({
+		interval: reportIntervalSchema.default("month"),
+		start: reportInstantSchema.optional(),
+		end: reportInstantSchema.optional(),
+	})
+	.refine(
+		(query) =>
+			query.start === undefined ||
+			query.end === undefined ||
+			query.start < query.end,
+		{ message: "start must be earlier than end", path: ["start"] },
+	);
+export type ReportsQuery = z.infer<typeof reportsQuerySchema>;
+export type ReportsQueryInput = z.input<typeof reportsQuerySchema>;
+
+export const encodeReportsQuery = (query: ReportsQueryInput): string => {
+	const params = new URLSearchParams();
+	if (query.interval !== undefined) params.set("interval", query.interval);
+	if (query.start !== undefined) params.set("start", String(query.start));
+	if (query.end !== undefined) params.set("end", String(query.end));
+	return params.toString();
+};
+
+export const decodeReportsQuery = (
+	params: URLSearchParams,
+): z.ZodSafeParseResult<ReportsQuery> => {
+	const start = params.get("start");
+	const end = params.get("end");
+	return reportsQuerySchema.safeParse({
+		interval: params.get("interval") ?? undefined,
+		start: start === null ? undefined : Number(start),
+		end: end === null ? undefined : Number(end),
+	});
+};
+
+const sdkReportEnvelope = <T extends z.ZodType>(object: string, period: T) =>
+	z.object({
+		object: z.literal(object),
+		currency: z.string(),
+		interval: reportIntervalSchema,
+		start: z.number().int(),
+		end: z.number().int(),
+		data: z.array(period),
+	});
+
+const sdkReportPeriod = {
+	period_start: z.number().int(),
+	period_end: z.number().int(),
+};
+
+export const sdkMrrReportSchema = sdkReportEnvelope(
+	"mrr_report",
+	z.object({
+		...sdkReportPeriod,
+		mrr: z.number().int(),
+		arr: z.number().int(),
+		starting_mrr: z.number().int(),
+		new_mrr: z.number().int(),
+		expansion_mrr: z.number().int(),
+		contraction_mrr: z.number().int(),
+		churned_mrr: z.number().int(),
+		net_new_mrr: z.number().int(),
+		active_customers: z.number().int(),
+		new_customers: z.number().int(),
+	}),
+);
+
+export const sdkChurnReportSchema = sdkReportEnvelope(
+	"churn_report",
+	z.object({
+		...sdkReportPeriod,
+		customers_at_start: z.number().int(),
+		churned_customers: z.number().int(),
+		customer_churn_rate: z.number(),
+		starting_mrr: z.number().int(),
+		churned_mrr: z.number().int(),
+		contraction_mrr: z.number().int(),
+		expansion_mrr: z.number().int(),
+		mrr_churn_rate: z.number(),
+		net_mrr_churn_rate: z.number(),
+	}),
+);
+
+export const sdkRevenueReportSchema = sdkReportEnvelope(
+	"revenue_report",
+	z.object({
+		...sdkReportPeriod,
+		payments_collected: z.number().int(),
+		refunded: z.number().int(),
+		net_revenue: z.number().int(),
+		vat_collected: z.number().int(),
+		invoiced: z.number().int(),
+		uncollectible: z.number().int(),
+	}),
+);
+
+export const reportPeriodSchema = z.object({
+	periodStart: z.string(),
+	periodEnd: z.string(),
+	mrr: z.number().int(),
+	arr: z.number().int(),
+	startingMrr: z.number().int(),
+	newMrr: z.number().int(),
+	expansionMrr: z.number().int(),
+	contractionMrr: z.number().int(),
+	churnedMrr: z.number().int(),
+	netNewMrr: z.number().int(),
+	activeCustomers: z.number().int(),
+	newCustomers: z.number().int(),
+	customersAtStart: z.number().int(),
+	churnedCustomers: z.number().int(),
+	customerChurnRate: z.number(),
+	mrrChurnRate: z.number(),
+	netMrrChurnRate: z.number(),
+	paymentsCollected: z.number().int(),
+	refunded: z.number().int(),
+	netRevenue: z.number().int(),
+	vatCollected: z.number().int(),
+	invoiced: z.number().int(),
+	uncollectible: z.number().int(),
+});
+export type ReportPeriod = z.infer<typeof reportPeriodSchema>;
+
+export const domainReportsSchema = z.object({
+	currency: z.string(),
+	interval: reportIntervalSchema,
+	start: z.string(),
+	end: z.string(),
+	periods: z.array(reportPeriodSchema),
+});
+export type DomainReports = z.infer<typeof domainReportsSchema>;
 
 export const customerSummarySchema = z.object({
 	id: z.string(),
@@ -3272,6 +3411,7 @@ export type TestClockDeleted = z.infer<typeof testClockDeletedSchema>;
 
 export const domainOpSchema = z.enum([
 	"overview.read",
+	"reports.read",
 	"customers.list",
 	"customers.get",
 	"customers.create",

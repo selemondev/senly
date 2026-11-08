@@ -128,6 +128,7 @@ import {
 	updateInvoice,
 	voidInvoice,
 } from "./routes/invoices";
+import { exportLedgerEntries, listLedgerEntries } from "./routes/ledger";
 import {
 	deactivateLicenseKeyActivation,
 	listLicenseKeyActivations,
@@ -212,6 +213,11 @@ import {
 	processRefund,
 	retrieveRefund,
 } from "./routes/refunds";
+import {
+	retrieveChurnReport,
+	retrieveMrrReport,
+	retrieveRevenueReport,
+} from "./routes/reports";
 import {
 	createSubscriptionItem,
 	deleteSubscriptionItem,
@@ -628,6 +634,15 @@ export const createEndpointTree = (rateLimiters: RateLimiters) => {
 		},
 		logs: {
 			stream: streamLogs(rateLimiters),
+		},
+		reports: {
+			mrr: retrieveMrrReport(rateLimiters),
+			churn: retrieveChurnReport(rateLimiters),
+			revenue: retrieveRevenueReport(rateLimiters),
+		},
+		ledgerEntries: {
+			list: listLedgerEntries(rateLimiters),
+			export: exportLedgerEntries(rateLimiters),
 		},
 		usageRecords: {
 			create: createUsageRecord(rateLimiters),
