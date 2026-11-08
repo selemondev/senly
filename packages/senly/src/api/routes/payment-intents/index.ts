@@ -1529,6 +1529,11 @@ export const confirmPaymentIntent = (rateLimiter: RateLimiters) =>
 					ctx.context.internalAdapter,
 					{
 						execute: async () => {
+							if (existing.invoice_id) {
+								await ctx.context.internalAdapter.lockInvoice(
+									existing.invoice_id,
+								);
+							}
 							if (phone_number) {
 								await ctx.context.internalAdapter.updatePaymentIntent(id, {
 									phone_number,
