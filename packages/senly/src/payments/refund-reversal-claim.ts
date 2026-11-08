@@ -5,9 +5,13 @@ import * as z from "zod";
 
 import { runWithTransaction } from "@/core/context";
 import { realClock } from "@/core/context/clock";
+import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
+import { hashProviderPayload } from "@/core/providers/provider-events";
+import { enqueueRefundResult } from "@/core/queue/queues/jobs";
 import type { RefundResponse } from "@/core/schemas";
 import type { InternalAdapter } from "@/core/types/context";
 import type { DBAdapter } from "@/core/types/db/adapter";
+import type { InternalQueues } from "@/core/types/queues.interface";
 
 export const REVERSAL_REQUESTED_AT = "reversal_requested_at_ms";
 
@@ -29,13 +33,66 @@ const conflictingRefundSchema = z.object({
 	conflicting_refund_id: z.string().min(1).optional().catch(undefined),
 });
 
+export const conflictingRefundId = (refund: { provider_metadata: unknown }) =>
+	conflictingRefundSchema.safeParse(refund.provider_metadata ?? {}).data
+		?.conflicting_refund_id;
+
 export const isReversalClaimedByAnotherRefund = (refund: {
 	status: string;
 	provider_metadata: unknown;
 }) =>
 	refund.status === RefundStatus.PROCESSING &&
-	conflictingRefundSchema.safeParse(refund.provider_metadata ?? {}).data
-		?.conflicting_refund_id !== undefined;
+	conflictingRefundId(refund) !== undefined;
+
+export const findRefundsFlaggedAgainst = async (
+	internalAdapter: InternalAdapter,
+	claimant: RefundResponse,
+) =>
+	(
+		await internalAdapter.findRefundsByPaymentIntent(claimant.payment_intent_id)
+	).filter(
+		(sibling) =>
+			isReversalClaimedByAnotherRefund(sibling) &&
+			conflictingRefundId(sibling) === claimant.id,
+	);
+
+const storedReversalResultSchema = z.object({
+	reversal_result: z.record(z.string(), z.unknown()),
+	reversal_result_code: z.union([z.number(), z.string()]),
+	reversal_result_desc: z.string(),
+	reversal_transaction_id: z.string().nullish(),
+});
+
+export const requeueStoredReversalResult = async (
+	queues: InternalQueues | undefined,
+	flagged: RefundResponse,
+	released: RefundResponse,
+) => {
+	if (!queues) {
+		throw new Error(
+			`Payment queues are not configured; refund ${flagged.id} cannot have its reversal Result decided again`,
+		);
+	}
+	const stored = storedReversalResultSchema.parse(flagged.provider_metadata);
+	await enqueueRefundResult(queues, {
+		refund_id: flagged.id,
+		provider: flagged.provider,
+		provider_account_id: DARAJA_PROVIDER_ACCOUNT_ID,
+		provider_event_id: hashProviderPayload({
+			provider: flagged.provider,
+			kind: "reversal.recheck",
+			refund_id: flagged.id,
+			refund_attempt: refundProcessingAttempt(flagged),
+			released_refund_id: released.id,
+			released_refund_attempt: refundProcessingAttempt(released),
+		}),
+		provider_event_payload_hash: hashProviderPayload(stored.reversal_result),
+		result_code: stored.reversal_result_code,
+		result_description: stored.reversal_result_desc,
+		provider_transaction_id: stored.reversal_transaction_id ?? undefined,
+		raw_callback: stored.reversal_result,
+	});
+};
 
 const sendStateSchema = z.object({
 	[REVERSAL_REQUESTED_AT]: z.number().optional().catch(undefined),
