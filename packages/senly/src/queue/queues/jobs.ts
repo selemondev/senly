@@ -16,6 +16,7 @@ import type {
 	InvoiceFinalizeJobData,
 	InvoiceJobData,
 	InvoiceVoidJobData,
+	MeterUsageRebuildJobData,
 	PaymentCallbackJobData,
 	PaymentInitiationJobData,
 	PaymentJobData,
@@ -299,6 +300,18 @@ export const enqueueInvoiceVoid = async (
 		jobData,
 		queuedOnce(`inv-void-${data.invoice_id}`, opts),
 	);
+};
+
+export const enqueueMeterUsageRebuild = async (
+	queues: InternalQueues,
+	data: MeterUsageRebuildJobData,
+	opts?: JobsOptions,
+) => {
+	const jobData: SubscriptionJobData = { type: "meter_usage_rebuild", data };
+	return queues.subscription.add("meter:usage_rebuild", jobData, {
+		jobId: `meter-rebuild-${stripPrefix(data.meter_id)}-${data.customer_id ? stripPrefix(data.customer_id) : "all"}-${randomUUID()}`,
+		...opts,
+	});
 };
 
 export const enqueueSubscriptionRenewal = async (

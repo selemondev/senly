@@ -36,6 +36,7 @@ export const meterSchema = defineTable(
 		active: column.boolean("active").default(true).notNull(),
 		metadata: column.json("metadata"),
 		createdAt: column.timestamptz("created_at").defaultNow().notNull(),
+		rollupsReadyAt: column.timestamptz("rollups_ready_at"),
 		updatedAt: column
 			.timestamptz("updated_at")
 			.defaultNow()
