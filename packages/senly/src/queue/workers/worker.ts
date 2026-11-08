@@ -28,6 +28,7 @@ import {
 	ProviderCallbackOutcome,
 	RefundStatus,
 	SubscriptionStatus,
+	toKenyanPhoneNumber,
 } from "@senly/shared";
 import type { Job } from "bullmq";
 import { DelayedError, UnrecoverableError } from "bullmq";
@@ -98,6 +99,7 @@ import { initiateProviderPayment } from "@/core/payments/initiate-provider-payme
 import {
 	earlierCheckoutRequestIds,
 	initiationAttempt,
+	isUnsentPaymentIntent,
 	providerMetadataRecord,
 	stkAttemptState,
 } from "@/core/payments/initiation-attempt";
@@ -3774,21 +3776,61 @@ const autoChargeInvoice = async (
 
 	if (shouldCreatePaymentIntent) {
 		const phoneNumber = customer.phone_number;
+		const requestId = `job:${job.id}`;
 		const linked = await atomicStateChange(adapter, internalAdapter, {
 			requireTransaction: true,
 			execute: async () => {
 				await internalAdapter.lockInvoiceWithOwners(invoice.id);
+				const current = await internalAdapter.findInvoiceById(invoice.id);
+				if (current?.status !== InvoiceStatus.OPEN || current.amount_due <= 0) {
+					return null;
+				}
 				const open = (
 					await internalAdapter.findPaymentIntentsByInvoice(invoice.id)
-				).find((intent) =>
+				).filter((intent) =>
 					OPEN_INVOICE_PAYMENT_INTENT_STATUSES.includes(
 						intent.status as PaymentIntentStatus,
 					),
 				);
+				const superseded: CanceledInvoicePaymentIntent[] = [];
+				let adopted = open.find((intent) => !isUnsentPaymentIntent(intent));
+				if (!adopted) {
+					for (const intent of open) {
+						if (
+							!adopted &&
+							intent.amount === current.amount_due &&
+							(toKenyanPhoneNumber(intent.phone_number) ??
+								intent.phone_number) ===
+								(toKenyanPhoneNumber(phoneNumber) ?? phoneNumber)
+						) {
+							adopted = intent;
+							continue;
+						}
+						const canceled = await cancelUnsentPaymentIntentInTransaction(
+							internalAdapter,
+							intent,
+							{
+								apiVersion: context.version,
+								requestId,
+								audit: {
+									actor_type: AuditActor.SYSTEM,
+									...getWorkerAuditMetadata(requestId),
+								},
+							},
+							"payment_superseded",
+						);
+						if (!canceled) {
+							throw new Error(
+								`Payment intent ${intent.id} changed while invoice ${invoice.id} was auto-charged`,
+							);
+						}
+						superseded.push(canceled);
+					}
+				}
 				const target =
-					open ??
+					adopted ??
 					(await internalAdapter.createPaymentIntent({
-						amount: invoice.amount_due,
+						amount: current.amount_due,
 						currency: Currency.KES,
 						phone_number: phoneNumber,
 						customer_id: invoice.customer_id,
@@ -3801,24 +3843,35 @@ const autoChargeInvoice = async (
 					data.invoice_id,
 					{ payment_intent_id: target.id },
 				);
-				return { paymentIntent: target, created: !open, linkedInvoice };
+				return {
+					paymentIntent: target,
+					created: !adopted,
+					linkedInvoice,
+					superseded,
+				};
 			},
-			event: ({ paymentIntent: target, created }) =>
-				created
+			event: (result) =>
+				result?.created
 					? {
 							type: EventsEnum.PAYMENT_INTENT_CREATED,
-							data: { payment_intent: target },
+							data: { payment_intent: result.paymentIntent },
 							object_type: "payment_intent",
-							object_id: target.id,
+							object_id: result.paymentIntent.id,
 							api_version: context.version,
-							request_id: `job:${job.id}`,
+							request_id: requestId,
 							idempotency_key: generateEventIdempotencyKey(
 								EventsEnum.PAYMENT_INTENT_CREATED,
-								target.id,
+								result.paymentIntent.id,
 							),
 						}
 					: null,
 		});
+		if (!linked.result) return;
+		await runCanceledInvoicePaymentIntentEffects(
+			context,
+			linked.result.superseded,
+			"payment_superseded",
+		);
 		const createdPaymentIntent = linked.result.paymentIntent;
 		const linkedInvoice = linked.result.linkedInvoice;
 		const paymentIntentCreated = linked.event;
@@ -3885,6 +3938,7 @@ const autoChargeInvoice = async (
 			},
 		);
 
+		if (!isUnsentPaymentIntent(createdPaymentIntent)) return;
 		paymentIntent = createdPaymentIntent;
 	}
 
