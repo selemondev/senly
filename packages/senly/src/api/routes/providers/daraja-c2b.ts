@@ -254,10 +254,7 @@ const createEventIfMissing = async (
 };
 
 const c2bPaymentIntentSucceededEventKey = (providerTransactionId: string) =>
-	generateEventIdempotencyKey(
-		EventsEnum.PAYMENT_INTENT_UPDATED,
-		`${PaymentProviders.DARAJA}:${providerTransactionId}:payment_intent_succeeded`,
-	);
+	`${EventsEnum.PAYMENT_INTENT_UPDATED}:${PaymentProviders.DARAJA}:${providerTransactionId}:payment_intent_succeeded`;
 
 const c2bTransactionCreatedEventKey = (providerTransactionId: string) =>
 	generateEventIdempotencyKey(
