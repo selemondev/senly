@@ -19,7 +19,7 @@ import {
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { realClock } from "@/core/context/clock";
-import { toUnix } from "@/core/db/utils";
+import { addPrefix, toUnix } from "@/core/db/utils";
 import {
 	claimIdempotencyRecord,
 	completeIdempotencyRecord,
@@ -48,6 +48,7 @@ import {
 	generateWebhookSecret,
 	isValidWebhookSecret,
 	sealWebhookSecret,
+	WebhookSecretUnreadableError,
 	webhookEndpointSecretResponse,
 } from "@/core/webhooks/endpoint-secrets";
 
@@ -235,6 +236,28 @@ const webhookEndpointNotFound = (id: string) =>
 		"WEBHOOK_ENDPOINT_NOT_FOUND",
 		404,
 	);
+
+const endpointSecretResponse = (
+	signing: WebhookEndpointSigningState,
+	instanceSecret: string,
+	now: Date,
+) => {
+	try {
+		return webhookEndpointSecretResponse(
+			signing.id,
+			signing,
+			instanceSecret,
+			now,
+		);
+	} catch (error) {
+		if (!(error instanceof WebhookSecretUnreadableError)) throw error;
+		throw new ApiError(
+			`Webhook endpoint ${addPrefix("webhook_endpoints", signing.id)} has a secret that does not open with the current SENLY_WEBHOOK_SECRET; rotate the secret to replace it`,
+			"WEBHOOK_ENDPOINT_SECRET_UNREADABLE",
+			409,
+		);
+	}
+};
 
 export const createWebhookEndpoint = (rateLimiter: RateLimiters) =>
 	createPaymentEndpoint(
@@ -573,12 +596,14 @@ export const retrieveWebhookEndpointSecret = (rateLimiter: RateLimiters) =>
 							},
 						},
 						"409": {
-							description: "The endpoint signs with SENLY_WEBHOOK_SECRET",
+							description:
+								"The endpoint signs with SENLY_WEBHOOK_SECRET, or its secret does not open with the current SENLY_WEBHOOK_SECRET",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
 									schema: errorSchema("invalid_request_error", [
 										"WEBHOOK_ENDPOINT_SECRET_SHARED",
+										"WEBHOOK_ENDPOINT_SECRET_UNREADABLE",
 									]),
 								},
 							},
@@ -605,12 +630,7 @@ export const retrieveWebhookEndpointSecret = (rateLimiter: RateLimiters) =>
 			}
 
 			return ctx.json(
-				webhookEndpointSecretResponse(
-					signing.id,
-					signing,
-					ctx.context.secret,
-					realClock.now(),
-				),
+				endpointSecretResponse(signing, ctx.context.secret, realClock.now()),
 				{ status: 200 },
 			);
 		},
@@ -714,6 +734,18 @@ export const rotateWebhookEndpointSecret = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
+						"409": {
+							description:
+								"An Idempotency-Key replay found an endpoint secret that does not open with the current SENLY_WEBHOOK_SECRET",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"WEBHOOK_ENDPOINT_SECRET_UNREADABLE",
+									]),
+								},
+							},
+						},
 						"429": rateLimitResponse,
 						"500": internalErrorResponse,
 						"503": serviceUnavailableResponse,
@@ -749,12 +781,7 @@ export const rotateWebhookEndpointSecret = (rateLimiter: RateLimiters) =>
 							);
 						if (!signing) throw webhookEndpointNotFound(id);
 						return ctx.json(
-							webhookEndpointSecretResponse(
-								signing.id,
-								signing,
-								instanceSecret,
-								realClock.now(),
-							),
+							endpointSecretResponse(signing, instanceSecret, realClock.now()),
 							{ status: idempotency.responseStatus ?? 200 },
 						);
 					}
@@ -768,8 +795,7 @@ export const rotateWebhookEndpointSecret = (rateLimiter: RateLimiters) =>
 				if (!current) throw webhookEndpointNotFound(id);
 
 				if (shared === true && current.secret_sealed === null) {
-					const unchanged = webhookEndpointSecretResponse(
-						current.id,
+					const unchanged = endpointSecretResponse(
 						current,
 						instanceSecret,
 						now,
@@ -869,12 +895,7 @@ export const rotateWebhookEndpointSecret = (rateLimiter: RateLimiters) =>
 									recordId: idempotencyRecordId,
 									lockToken: idempotencyLockToken!,
 									responseBody: {
-										...webhookEndpointSecretResponse(
-											signing.id,
-											signing,
-											instanceSecret,
-											now,
-										),
+										...endpointSecretResponse(signing, instanceSecret, now),
 										secret: null,
 									},
 									responseStatus: 200,
@@ -896,12 +917,7 @@ export const rotateWebhookEndpointSecret = (rateLimiter: RateLimiters) =>
 				);
 
 				return ctx.json(
-					webhookEndpointSecretResponse(
-						result.signing.id,
-						result.signing,
-						instanceSecret,
-						now,
-					),
+					endpointSecretResponse(result.signing, instanceSecret, now),
 					{ status: 200 },
 				);
 			} catch (error) {
