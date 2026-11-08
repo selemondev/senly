@@ -550,7 +550,7 @@ export const processTransactionStatusResult = async (
 			differsFromReceipt ||
 			(await isC2BConflictRecorded(context.options.redis, transactionId))
 		) {
-			if (receipt && stored && differsFromReceipt && !receiptConflicting) {
+			if (receipt && stored && differsFromReceipt) {
 				await markC2BReceiptConflicting(context.internalAdapter, receipt.id, [
 					stored,
 					queried,
