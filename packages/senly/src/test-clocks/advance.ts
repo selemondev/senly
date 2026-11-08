@@ -7,6 +7,11 @@ import { expireOpenCheckoutSession } from "@/core/checkout/expire-session";
 import { fixedClock, runWithClock } from "@/core/context/clock";
 import { stripPrefix } from "@/core/db/utils";
 import { initiationAttempt } from "@/core/payments/initiation-attempt";
+import {
+	conflictingRefundId,
+	isReversalRecheckDue,
+	requeueStoredReversalResult,
+} from "@/core/payments/refund-reversal-claim";
 import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
 import {
 	handleInvoiceFinalize,
@@ -62,6 +67,8 @@ const eventRowId = (event: TestClockDueEvent): string => {
 			return event.payment_intent_id;
 		case "meter_credit_expiry":
 			return event.credit_id;
+		case "refund_recheck":
+			return event.refund_id;
 	}
 };
 
@@ -242,6 +249,18 @@ const runDueEvent = async (
 				event.credit_id,
 			);
 			return;
+		case "refund_recheck": {
+			const flagged = await internalAdapter.findRefundById(event.refund_id);
+			const claimantId = flagged ? conflictingRefundId(flagged) : undefined;
+			const claimant = claimantId
+				? await internalAdapter.findRefundById(claimantId)
+				: null;
+			if (!flagged || !claimant || !isReversalRecheckDue(flagged, claimant)) {
+				return;
+			}
+			await requeueStoredReversalResult(queues, flagged, claimant);
+			return;
+		}
 	}
 };
 
