@@ -7,11 +7,16 @@ export const minorUnitsToShillings = (minorUnits: number): number =>
 	Math.ceil(minorUnits / KES_MINOR_UNITS_PER_SHILLING);
 
 export const shillingsToMinorUnits = (shillings: number): number =>
-	Math.round(shillings) * KES_MINOR_UNITS_PER_SHILLING;
+	Math.round(shillings * KES_MINOR_UNITS_PER_SHILLING);
 
 export const isWholeShillingAmount = (minorUnits: number): boolean =>
 	Number.isInteger(minorUnits) &&
 	minorUnits % KES_MINOR_UNITS_PER_SHILLING === 0;
+
+export const minorUnitsToShillingText = (minorUnits: number): string =>
+	isWholeShillingAmount(minorUnits)
+		? String(minorUnits / KES_MINOR_UNITS_PER_SHILLING)
+		: (minorUnits / KES_MINOR_UNITS_PER_SHILLING).toFixed(2);
 
 export const quantizeToShillingMinorUnits = (minorUnits: number): number =>
 	shillingsToMinorUnits(minorUnitsToShillings(minorUnits));
