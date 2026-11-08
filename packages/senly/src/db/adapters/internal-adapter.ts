@@ -4669,12 +4669,14 @@ export const createInternalAdapter = (
 							start: subscription.current_period_start,
 							end: subscription.current_period_end,
 						});
+				const requestedCutoff = closing
+					? closing.endedAt
+					: usagePeriod?.creditCutoff;
 				const creditCutoff =
-					!closing &&
-					usagePeriod?.creditCutoff &&
-					usagePeriod.creditCutoff > meterPeriod.start &&
-					usagePeriod.creditCutoff < meterPeriod.end
-						? usagePeriod.creditCutoff
+					requestedCutoff &&
+					requestedCutoff > meterPeriod.start &&
+					requestedCutoff < meterPeriod.end
+						? requestedCutoff
 						: null;
 				const items = (
 					await findMany("subscription_items", [
