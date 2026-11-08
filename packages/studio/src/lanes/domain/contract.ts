@@ -71,6 +71,7 @@ export const domainErrorCodeSchema = z.enum([
 	"payment_method_changed",
 	"unknown_test_clock",
 	"test_clock_advancing",
+	"test_clock_payment_in_progress",
 	"test_clocks_disabled",
 	"github_not_configured",
 	"github_repositories_unavailable",
