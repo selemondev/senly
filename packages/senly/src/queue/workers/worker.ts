@@ -81,6 +81,7 @@ import {
 } from "@/core/invoices/settle-invoice";
 import type {
 	CanceledInvoicePaymentIntent,
+	InvoicePaymentCancellationReason,
 	UncollectibleInvoice,
 	VoidedInvoice,
 } from "@/core/invoices/void-invoice";
@@ -4282,6 +4283,8 @@ const autoChargeInvoice = async (
 
 	const confirmRequestId = `job:${job.id}`;
 	let stoppedPaymentIntent: CanceledInvoicePaymentIntent | null = null;
+	let stopReason: InvoicePaymentCancellationReason =
+		"invoice_collection_stopped";
 	const paymentIntentConfirmed = await atomicStateChange(
 		adapter,
 		internalAdapter,
@@ -4296,6 +4299,16 @@ const autoChargeInvoice = async (
 					},
 				);
 				if (!confirmed && shouldCreatePaymentIntent) {
+					const current = await internalAdapter.findInvoiceById(
+						data.invoice_id,
+					);
+					stopReason =
+						current &&
+						(current.status === InvoiceStatus.OPEN ||
+							current.status === InvoiceStatus.UNCOLLECTIBLE) &&
+						paymentIntent.amount > current.amount_due
+							? "invoice_amount_reduced"
+							: "invoice_collection_stopped";
 					stoppedPaymentIntent = await cancelUnsentPaymentIntentInTransaction(
 						internalAdapter,
 						paymentIntent,
@@ -4307,7 +4320,7 @@ const autoChargeInvoice = async (
 								...getWorkerAuditMetadata(confirmRequestId),
 							},
 						},
-						"invoice_collection_stopped",
+						stopReason,
 					);
 				}
 				const dunningAttempt = data.dunning_attempt;
@@ -4354,7 +4367,7 @@ const autoChargeInvoice = async (
 			await runCanceledInvoicePaymentIntentEffects(
 				context,
 				[stoppedPaymentIntent],
-				"invoice_collection_stopped",
+				stopReason,
 			);
 		}
 		return;
