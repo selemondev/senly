@@ -12181,6 +12181,16 @@ export const createInternalAdapter = (
 			metadata?: Metadata;
 		}) =>
 			runWithTransaction(adapter, async () => {
+				const unlockedItem = await findOne("subscription_items", [
+					{ field: "id", value: record.subscription_item_id },
+				]);
+				const [subscription] = unlockedItem
+					? await findMany(
+							"subscriptions",
+							[{ field: "id", value: unlockedItem.subscription_id }],
+							{ limit: 1, lock: "share" },
+						)
+					: [];
 				const [subscriptionItem] = await findMany(
 					"subscription_items",
 					[
@@ -12196,11 +12206,6 @@ export const createInternalAdapter = (
 					);
 				}
 
-				const [subscription] = await findMany(
-					"subscriptions",
-					[{ field: "id", value: subscriptionItem.subscription_id }],
-					{ limit: 1, lock: "share" },
-				);
 				if (
 					subscription &&
 					subscription.status !== SubscriptionStatus.ACTIVE &&
