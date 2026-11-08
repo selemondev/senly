@@ -58,6 +58,11 @@ import type { DarajaClient } from "@/core/providers/daraja/types";
 import { isDarajaPullConfigured } from "@/core/providers/daraja/utils";
 import { resolveRetentionOptions, runRetentionPurge } from "@/core/retention";
 import type { WebhookDeliveryResponse } from "@/core/schemas";
+import {
+	type SigningSecrets,
+	signingSecrets,
+	WebhookSecretUnreadableError,
+} from "@/core/security/webhook-signing";
 import { resolveBillingTimeZone } from "@/core/subscriptions/zoned-time";
 import {
 	failDeadTestClockAdvance,
@@ -88,11 +93,6 @@ import {
 	isWebhookEndpointDueForDisable,
 	resolveWebhookAutoDisable,
 } from "@/core/webhooks/endpoint-health";
-import {
-	type SigningSecrets,
-	signingSecrets,
-	WebhookSecretUnreadableError,
-} from "@/core/webhooks/endpoint-secrets";
 
 import {
 	DEFAULT_WEBHOOK_THROTTLE_MS,
