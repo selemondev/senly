@@ -121,6 +121,12 @@ export type ProcessDarajaCallbackResult =
 			kind: "transaction_status_timeout";
 			received: true;
 			timeout: TransactionStatusTimeoutBody;
+	  }
+	| {
+			kind: "interim_result";
+			received: true;
+			refund_id?: string;
+			result: ParsedTransactionStatusResult;
 	  };
 
 export type DarajaCallbackEnvelope = "stk" | "result" | "c2b" | "unknown";
@@ -952,6 +958,32 @@ export const processC2BConfirmation = async (
 	};
 };
 
+const processInterimResult = async (
+	context: DarajaProcessingContext & Partial<Pick<PaymentContext, "logger">>,
+	result: ParsedTransactionStatusResult,
+): Promise<ProcessDarajaCallbackResult> => {
+	const refund = result.originator_conversation_id
+		? await context.internalAdapter.findRefundByProviderReference(
+				result.originator_conversation_id,
+			)
+		: null;
+	context.logger?.info(
+		`Daraja Result with ResultType ${result.result_type} is not final; changing nothing`,
+		{
+			provider: {
+				provider: PaymentProviders.DARAJA,
+				providerTransactionId: result.originator_conversation_id,
+			},
+		},
+	);
+	return {
+		kind: "interim_result",
+		received: true,
+		...(refund ? { refund_id: refund.id } : {}),
+		result,
+	};
+};
+
 // STRUCTURAL: the router peeks at the raw body's envelope key to choose a decoder.
 export const processDarajaCallback = async (
 	context: DarajaProcessingContext &
@@ -969,6 +1001,11 @@ export const processDarajaCallback = async (
 			};
 		}
 		case "result": {
+			const parsed = parseTransactionStatusResultBody(body);
+			if (parsed.result_type !== 0) {
+				return processInterimResult(context, parsed);
+			}
+
 			const reversal = await processReversalResult(context, body, options);
 			if (reversal.matched) {
 				return {

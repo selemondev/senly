@@ -1110,6 +1110,7 @@ export const providerCallbackOutcomeSchema = z.enum([
 	"refused",
 	"dropped",
 	"failed",
+	"interim_result",
 ]);
 export type ProviderCallbackOutcome = z.infer<
 	typeof providerCallbackOutcomeSchema

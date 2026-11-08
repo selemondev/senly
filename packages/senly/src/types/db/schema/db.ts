@@ -115,7 +115,8 @@ export type DbProviderCallback = {
 		| "unmatched"
 		| "refused"
 		| "dropped"
-		| "failed";
+		| "failed"
+		| "interim_result";
 	outcome_code: string | null;
 	result_code: string | null;
 	provider_reference: string | null;
