@@ -34,6 +34,7 @@ A secret of its own is the option for a receiver outside the app:
 - A `"whsec_…"` value imports an existing secret. It must be `whsec_` plus base64 of 24 to 64 bytes; any other value returns `400 INVALID_WEBHOOK_SECRET`.
 - The create response includes `secret` once, when a secret was generated or imported; the field is absent otherwise.
 - `GET /webhook-endpoints/:id/secret` returns the endpoint's current secret. A shared endpoint answers `409 WEBHOOK_ENDPOINT_SECRET_SHARED`; the instance secret is never returned.
+- An endpoint secret sealed under an earlier `SENLY_WEBHOOK_SECRET` answers `409 WEBHOOK_ENDPOINT_SECRET_UNREADABLE`. Its deliveries retry on the normal schedule and do not count toward the disable rule.
 
 ```bash title="Terminal"
 curl -X POST http://localhost:3000/api/billing/webhook-endpoints \
