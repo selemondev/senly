@@ -750,7 +750,7 @@ export const router = <O extends SenlyOptions>(ctx: PaymentContext<O>) => {
 		openapi: { disabled: true },
 		basePath,
 		routerMiddleware: [],
-		allowedMediaTypes: ["application/json", "text/event-stream"],
+		allowedMediaTypes: ["application/json"],
 		onResponse: (response, request) =>
 			withRequestIdHeader(
 				methodNotAllowedResponse(endpoints, basePath, request, response) ??
