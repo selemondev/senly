@@ -10,6 +10,7 @@ import {
 	CheckoutSessionStatus,
 	EventsEnum,
 	InvoiceStatus,
+	PaymentIntentStatus,
 	RefundStatus,
 	SubscriptionStatus,
 } from "@senly/shared";
@@ -311,6 +312,21 @@ export const deleteTestClockInTransaction = async (
 		async (row) => {
 			const session = await internalAdapter.expireCheckoutSession(row.id);
 			if (!session) return;
+			const intent = session.payment_intent_id
+				? await internalAdapter.findPaymentIntentById(
+						stripPrefix(session.payment_intent_id),
+					)
+				: null;
+			if (
+				intent &&
+				intent.status !== PaymentIntentStatus.CANCELED &&
+				!CANCELABLE_PAYMENT_INTENT_STATUSES.includes(intent.status)
+			) {
+				throw moneyInFlight(clock.id, {
+					type: "payment_intent",
+					id: intent.id,
+				});
+			}
 			const event = await internalAdapter.createEvent({
 				type: EventsEnum.CHECKOUT_SESSION_EXPIRED,
 				data: { checkout_session: session },
