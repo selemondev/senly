@@ -37,6 +37,15 @@ export const expireOpenCheckoutSession = async (
 		internalAdapter,
 		{
 			execute: async () => {
+				const before = await internalAdapter.findCheckoutSessionById(sessionId);
+				if (
+					before?.mode === CheckoutSessionMode.SUBSCRIPTION &&
+					before.subscription_id
+				) {
+					await internalAdapter.lockSubscription(
+						stripPrefix(before.subscription_id),
+					);
+				}
 				const expired = await internalAdapter.expireCheckoutSession(sessionId);
 				if (!expired) {
 					const current =
