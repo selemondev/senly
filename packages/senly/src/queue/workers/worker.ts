@@ -1198,6 +1198,11 @@ const settlePaymentCallback = async (
 				return await atomicStateChange(adapter, internalAdapter, {
 					requireTransaction: true,
 					execute: async () => {
+						if (paymentIntent.invoice_id) {
+							await internalAdapter.lockInvoiceWithOwners(
+								paymentIntent.invoice_id,
+							);
+						}
 						const providerEvent =
 							await internalAdapter.createProviderEventRecord({
 								provider: data.provider,
@@ -1773,6 +1778,11 @@ const settlePaymentCallback = async (
 			try {
 				return await atomicStateChange(adapter, internalAdapter, {
 					execute: async () => {
+						if (paymentIntent.invoice_id) {
+							await internalAdapter.lockInvoiceWithOwners(
+								paymentIntent.invoice_id,
+							);
+						}
 						const providerEvent =
 							await internalAdapter.createProviderEventRecord({
 								provider: data.provider,

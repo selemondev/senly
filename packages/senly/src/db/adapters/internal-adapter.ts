@@ -3953,10 +3953,20 @@ export const createInternalAdapter = (
 		if (holder) throw duplicatePriceError(priceId);
 	};
 
-	const lockDraftInvoice = async (invoiceId: string): Promise<DbInvoice> => {
+	const lockCustomer = async (customerId: string): Promise<void> => {
+		await update("customers", [{ field: "id", value: customerId }], {
+			updated_at: realClock.now(),
+		});
+	};
+
+	const lockInvoice = async (invoiceId: string): Promise<void> => {
 		await update("invoices", [{ field: "id", value: invoiceId }], {
 			updated_at: realClock.now(),
 		});
+	};
+
+	const lockDraftInvoice = async (invoiceId: string): Promise<DbInvoice> => {
+		await lockInvoice(invoiceId);
 		const invoice = await findOne("invoices", [
 			{ field: "id", value: invoiceId },
 		]);
@@ -5065,6 +5075,8 @@ export const createInternalAdapter = (
 				]),
 			);
 		},
+
+		lockCustomer,
 
 		bumpCustomerStateVersion: async (customerId: string) => {
 			const version = await increment(
@@ -9009,6 +9021,20 @@ export const createInternalAdapter = (
 				await withoutPausedSubscriptions([...merged.values()]),
 				findMany,
 			);
+		},
+
+		lockInvoice,
+
+		lockInvoiceWithOwners: async (invoiceId: string) => {
+			const invoice = await findOne("invoices", [
+				{ field: "id", value: invoiceId },
+			]);
+			if (!invoice) return;
+			if (invoice.subscription_id) {
+				await lockSubscription(invoice.subscription_id);
+			}
+			await lockCustomer(invoice.customer_id);
+			await lockInvoice(invoice.id);
 		},
 
 		lockDraftInvoiceLineCount: async (invoiceId: string) => {
