@@ -981,6 +981,8 @@ const subscriptionResponse = (
 			result.current_period_start.getTime() / 1000,
 		),
 		current_period_end: Math.floor(result.current_period_end.getTime() / 1000),
+		billing_cycle_anchor: toUnix(result.billing_cycle_anchor),
+		billing_time_zone: result.billing_time_zone,
 		trial_start: toUnix(result.trial_start),
 		trial_end: toUnix(result.trial_end),
 		cancel_at_period_end: result.cancel_at_period_end,
