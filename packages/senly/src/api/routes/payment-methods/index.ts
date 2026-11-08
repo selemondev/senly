@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from "node:util";
+
 import { ApiError } from "@senly/errors";
 import {
 	AuditAction,
@@ -518,6 +520,12 @@ export const retrievePaymentMethod = (rateLimiter: RateLimiters) =>
 		},
 	);
 
+class UnchangedPaymentMethod extends Error {
+	constructor(readonly paymentMethod: PaymentMethodResponse) {
+		super();
+	}
+}
+
 export const updatePaymentMethod = (rateLimiter: RateLimiters) =>
 	createPaymentEndpoint(
 		"/payment_methods/:id",
@@ -609,10 +617,20 @@ export const updatePaymentMethod = (rateLimiter: RateLimiters) =>
 						ctx.context.adapter,
 						ctx.context.internalAdapter,
 						{
-							execute: () =>
-								ctx.context.internalAdapter.updatePaymentMethod(id, {
+							execute: async () => {
+								const current =
+									await ctx.context.internalAdapter.findPaymentMethodById(id);
+								if (
+									current &&
+									(metadata === undefined ||
+										isDeepStrictEqual(metadata, current.metadata))
+								) {
+									throw new UnchangedPaymentMethod(current);
+								}
+								return ctx.context.internalAdapter.updatePaymentMethod(id, {
 									metadata,
-								}),
+								});
+							},
 							event: (paymentMethod) => ({
 								type: EventsEnum.PAYMENT_METHOD_UPDATED,
 								data: {
@@ -675,6 +693,9 @@ export const updatePaymentMethod = (rateLimiter: RateLimiters) =>
 
 				return ctx.json(result, { status: 200 });
 			} catch (error) {
+				if (error instanceof UnchangedPaymentMethod) {
+					return ctx.json(error.paymentMethod, { status: 200 });
+				}
 				emitPaymentMethodFailure(ctx, {
 					type: "payment_method.update_failed",
 					route,
