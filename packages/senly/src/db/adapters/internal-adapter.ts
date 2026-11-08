@@ -9376,7 +9376,11 @@ export const createInternalAdapter = (
 							{ field: "id", value: invoiceId },
 							{
 								field: "status",
-								value: [InvoiceStatus.DRAFT, InvoiceStatus.OPEN],
+								value: [
+									InvoiceStatus.DRAFT,
+									InvoiceStatus.OPEN,
+									InvoiceStatus.UNCOLLECTIBLE,
+								],
 								operator: "in",
 							},
 						],
