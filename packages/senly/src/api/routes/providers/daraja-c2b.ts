@@ -365,6 +365,18 @@ const confirmMatchedDarajaC2BPaymentOnce = async (
 					);
 				}
 
+				const existingReceipt =
+					await ctx.context.internalAdapter.lockPaymentReceiptByProviderTransactionId(
+						PaymentProviders.DARAJA,
+						result.callback.transaction_id,
+					);
+				if (isConflictingC2BReceipt(existingReceipt)) {
+					return null;
+				}
+				await ctx.context.internalAdapter.lockInvoiceWithOwners(
+					result.invoice_id,
+				);
+
 				const invoice = await ctx.context.internalAdapter.findInvoiceById(
 					result.invoice_id,
 				);
@@ -377,14 +389,6 @@ const confirmMatchedDarajaC2BPaymentOnce = async (
 					);
 				}
 
-				const existingReceipt =
-					await ctx.context.internalAdapter.lockPaymentReceiptByProviderTransactionId(
-						PaymentProviders.DARAJA,
-						result.callback.transaction_id,
-					);
-				if (isConflictingC2BReceipt(existingReceipt)) {
-					return null;
-				}
 				const recordedPaymentIntent = existingReceipt?.payment_intent_id
 					? await ctx.context.internalAdapter.findPaymentIntentById(
 							existingReceipt.payment_intent_id,

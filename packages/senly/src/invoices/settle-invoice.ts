@@ -84,6 +84,7 @@ export const applySucceededPaymentToInvoice = async (
 	options: { apiVersion: string; requestId: string; refundUnapplied: boolean },
 ): Promise<InvoicePaymentOutcome> => {
 	if (!paymentIntent.invoice_id) return null;
+	await internalAdapter.lockInvoiceWithOwners(paymentIntent.invoice_id);
 	const before = await internalAdapter.findInvoiceById(
 		paymentIntent.invoice_id,
 	);
