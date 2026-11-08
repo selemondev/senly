@@ -103,6 +103,9 @@ const moneyInFlight = (
 		},
 	);
 
+const paidThroughIntents = (amountPaid: number, balanceApplied: unknown) =>
+	amountPaid - Number(balanceApplied);
+
 const changeEachPage = async <T>(
 	nextPage: () => Promise<T[]>,
 	change: (row: T) => Promise<boolean>,
@@ -195,21 +198,27 @@ export const deleteTestClockInTransaction = async (
 			id: addPrefix("refunds", row.id),
 		});
 	}
-	const [paidInvoice] = await findMany(
-		"invoices",
-		[
-			onClock,
-			{ field: "status", value: VOIDABLE_INVOICE_STATUSES, operator: "in" },
-			{ field: "amount_paid", value: 0, operator: "gt" },
-		],
-		{ limit: 1 },
+	await eachById(
+		(after) =>
+			findMany(
+				"invoices",
+				[
+					onClock,
+					{ field: "status", value: VOIDABLE_INVOICE_STATUSES, operator: "in" },
+					{ field: "amount_paid", value: 0, operator: "gt" },
+					...afterId(after),
+				],
+				page,
+			),
+		async (row) => {
+			if (paidThroughIntents(row.amount_paid, row.balance_applied) > 0) {
+				throw moneyInFlight(clock.id, {
+					type: "invoice",
+					id: addPrefix("invoices", row.id),
+				});
+			}
+		},
 	);
-	if (paidInvoice) {
-		throw moneyInFlight(clock.id, {
-			type: "invoice",
-			id: addPrefix("invoices", paidInvoice.id),
-		});
-	}
 
 	await changeEachPage(
 		() =>
@@ -287,7 +296,12 @@ export const deleteTestClockInTransaction = async (
 				writer,
 			);
 			if (!voided) return false;
-			if (voided.invoice.amount_paid > 0) {
+			if (
+				paidThroughIntents(
+					voided.invoice.amount_paid,
+					voided.invoice.balance_applied,
+				) > 0
+			) {
 				throw moneyInFlight(clock.id, {
 					type: "invoice",
 					id: voided.invoice.id,
