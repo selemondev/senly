@@ -4504,7 +4504,9 @@ export const createInternalAdapter = (
 					);
 				}
 				const unallocatedCredits = new Map<string, number>();
-				for (const [meterId, requested] of requestedByMeter) {
+				for (const [meterId, requested] of [...requestedByMeter].sort(
+					([a], [b]) => a.localeCompare(b),
+				)) {
 					unallocatedCredits.set(
 						meterId,
 						await consumeMeterCreditsForInvoice(
