@@ -50,15 +50,16 @@ Stored bodies keep the fields that identify a transaction and lose the fields th
 
 ## Outcomes
 
-| Outcome     | Meaning                                                                                                                                                                                               |
-| ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `received`  | Stored, with the decision pending, such as an STK callback waiting on the STK Query check.                                                                                                            |
-| `processed` | Applied: the STK payment settled after the query agreed, a C2B confirmation settled, a Transaction Status or Reversal result was applied, a C2B validation was accepted, or a Pull row was recovered. |
-| `duplicate` | A repeat of a provider event already handled, such as the same `TransID` twice, or a repeat delivery whose job was already queued.                                                                    |
-| `unmatched` | Nothing matched: an unknown `CheckoutRequestID`, an `OriginatorConversationID` the server never issued, or a Pull row with no invoice.                                                                |
-| `refused`   | Rejected; `outcome_code` names the reason.                                                                                                                                                            |
-| `dropped`   | The callback was not acted on; `outcome_code` is `verification_exhausted` or `queue_unavailable`.                                                                                                     |
-| `failed`    | An unexpected error; `outcome_code` names the error code, or `internal_error` when none applies.                                                                                                      |
+| Outcome          | Meaning                                                                                                                                                                                               |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `received`       | Stored, with the decision pending, such as an STK callback waiting on the STK Query check.                                                                                                            |
+| `processed`      | Applied: the STK payment settled after the query agreed, a C2B confirmation settled, a Transaction Status or Reversal result was applied, a C2B validation was accepted, or a Pull row was recovered. |
+| `duplicate`      | A repeat of a provider event already handled, such as the same `TransID` twice, or a repeat delivery whose job was already queued.                                                                    |
+| `unmatched`      | Nothing matched: an unknown `CheckoutRequestID`, an `OriginatorConversationID` the server never issued, or a Pull row with no invoice.                                                                |
+| `refused`        | Rejected; `outcome_code` names the reason.                                                                                                                                                            |
+| `dropped`        | The callback was not acted on; `outcome_code` is `verification_exhausted` or `queue_unavailable`.                                                                                                     |
+| `failed`         | An unexpected error; `outcome_code` names the error code, or `internal_error` when none applies.                                                                                                      |
+| `interim_result` | A Transaction Status or Reversal result with a `ResultType` other than `0`; nothing changes, and `outcome_code` is `result_type_` plus the `ResultType`.                                              |
 
 Common `outcome_code` values:
 

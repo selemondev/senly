@@ -54,6 +54,7 @@ export const providerCallbackSchema = defineTable(
 					"refused",
 					"dropped",
 					"failed",
+					"interim_result",
 				] as const,
 				{ enumName: "provider_callback_outcome" },
 			)
