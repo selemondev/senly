@@ -78,7 +78,7 @@ const emitBenefitUpdated = (
 		}),
 	});
 
-const MAX_BENEFIT_FILE_BYTES = 500 * 1024 * 1024;
+const MAX_BENEFIT_FILE_BYTES = 25 * 1024 * 1024;
 
 const sanitizeFilename = (raw: string): string => {
 	const base = (raw || "download").split(/[/\\]/).pop() ?? "download";
@@ -206,7 +206,7 @@ export const uploadBenefitFile = (rateLimiter: RateLimiters) =>
 							},
 						},
 						"413": {
-							description: "File too large",
+							description: "File larger than 25 MB",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
@@ -311,14 +311,13 @@ export const uploadBenefitFile = (rateLimiter: RateLimiters) =>
 			const displayName = (file.name || "download").slice(0, 255);
 			const keySegment = sanitizeFilename(file.name);
 			const contentType = file.type || undefined;
-			const body = new Uint8Array(await file.arrayBuffer());
 			const storageKey = `benefits/${id}/${randomUUID()}/${keySegment}`;
 
 			await storage.put({
 				key: storageKey,
-				body,
+				body: file.stream(),
 				contentType,
-				contentLength: body.byteLength,
+				contentLength: file.size,
 			});
 
 			const { result: record } = await atomicStateChange(
@@ -330,7 +329,7 @@ export const uploadBenefitFile = (rateLimiter: RateLimiters) =>
 							benefit_id: id,
 							storage_key: storageKey,
 							filename: displayName,
-							size: body.byteLength,
+							size: file.size,
 							content_type: contentType ?? null,
 						}),
 					event: () => benefitUpdatedEvent(ctx, benefit),

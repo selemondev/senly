@@ -1,3 +1,5 @@
+import { Readable } from "node:stream";
+
 import {
 	DeleteObjectCommand,
 	GetObjectCommand,
@@ -54,7 +56,10 @@ export const s3StorageAdapter = (config: S3StorageConfig): StorageAdapter => {
 				new PutObjectCommand({
 					Bucket: config.bucket,
 					Key: fullKey(input.key),
-					Body: input.body as Uint8Array | Uint8Array | ReadableStream,
+					Body:
+						input.body instanceof Uint8Array
+							? input.body
+							: Readable.from(input.body),
 					ContentType: input.contentType,
 					ContentLength: input.contentLength,
 				}),
