@@ -180,7 +180,6 @@ export enum EventsEnum {
 	SUBSCRIPTION_UPDATED = "subscription.updated",
 	SUBSCRIPTION_DELETED = "subscription.deleted",
 	SUBSCRIPTION_CANCELED = "subscription.canceled",
-	SUBSCRIPTION_TRIAL_WILL_END = "subscription.trial_will_end",
 	SUBSCRIPTION_PAUSED = "subscription.paused",
 	SUBSCRIPTION_RESUMED = "subscription.resumed",
 
