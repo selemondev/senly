@@ -28,7 +28,7 @@ export const resolveRefundTaxPortion = async (
 	internalAdapter: InternalAdapter,
 	adapter: DBAdapter,
 ): Promise<number> => {
-	const { sumBy, findMany } = getAdapterOperations(adapter);
+	const { sumBy, findMany, findOne } = getAdapterOperations(adapter);
 	const capturedCredits = await sumBy("ledger_entries", "account", "amount", [
 		{ field: "source_type", value: "payment_intent" },
 		{ field: "source_id", value: refund.payment_intent_id },
@@ -117,6 +117,16 @@ export const resolveRefundTaxPortion = async (
 			Math.max(0, creditedGross),
 			weights,
 		)[0]!;
+	}
+
+	const creditNote = await findOne("credit_notes", [
+		{ field: "refund_id", value: stripPrefix(refund.id) },
+	]);
+	if (creditNote) {
+		return Math.min(
+			creditNote.tax,
+			Math.max(0, capturedTax - previouslyRefundedTax),
+		);
 	}
 
 	return refundTaxPortion({
