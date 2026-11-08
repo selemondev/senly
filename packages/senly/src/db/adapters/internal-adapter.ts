@@ -2255,6 +2255,13 @@ const paymentMethodChanged = (
 		409,
 	);
 
+const subscriptionItemGone = (itemId: string) =>
+	new ApiError(
+		`No subscription item found with id: '${addPrefix("subscription_items", itemId)}'`,
+		"SUBSCRIPTION_ITEM_NOT_FOUND",
+		404,
+	);
+
 export const createInternalAdapter = (
 	adapter: DBAdapter<SenlyOptions>,
 	options: {
@@ -8628,7 +8635,7 @@ export const createInternalAdapter = (
 					{ field: "ended_at", value: null },
 				]);
 				if (!existing) {
-					throw new Error(`Subscription item ${itemId} not found`);
+					throw subscriptionItemGone(itemId);
 				}
 				await lockModifiableSubscription(existing.subscription_id);
 				const locked = await findOne("subscription_items", [
@@ -8636,7 +8643,7 @@ export const createInternalAdapter = (
 					{ field: "ended_at", value: null },
 				]);
 				if (!locked) {
-					throw new Error(`Subscription item ${itemId} not found`);
+					throw subscriptionItemGone(itemId);
 				}
 				if (price && price.id !== locked.price_id) {
 					await refuseLiveItemOnPrice(
@@ -8702,7 +8709,7 @@ export const createInternalAdapter = (
 				);
 
 				if (!result) {
-					throw new Error(`Subscription item ${itemId} not found`);
+					throw subscriptionItemGone(itemId);
 				}
 
 				if (data.quantity !== undefined) {
@@ -8740,7 +8747,7 @@ export const createInternalAdapter = (
 					{ field: "ended_at", value: null },
 				]);
 				if (!existing) {
-					throw new Error(`Subscription item ${itemId} not found`);
+					throw subscriptionItemGone(itemId);
 				}
 				await lockModifiableSubscription(existing.subscription_id);
 				const previousItems = await findMany("subscription_items", [
@@ -8748,7 +8755,7 @@ export const createInternalAdapter = (
 					{ field: "ended_at", value: null },
 				]);
 				if (!previousItems.some((item) => item.id === existing.id)) {
-					throw new Error(`Subscription item ${itemId} not found`);
+					throw subscriptionItemGone(itemId);
 				}
 				if (previousItems.length <= 1) {
 					throw new ApiError(
