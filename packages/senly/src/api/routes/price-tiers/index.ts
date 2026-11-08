@@ -252,6 +252,15 @@ type DeletePriceTiersAtomicResult = {
 	previousTiers: PriceTierResponse[];
 };
 
+class UnchangedPriceTiers extends Error {
+	readonly tiers: PriceTierResponse[];
+
+	constructor(tiers: PriceTierResponse[]) {
+		super();
+		this.tiers = tiers;
+	}
+}
+
 export const validateTierOrder = (tiers: PriceTierCreateRequest[]): void => {
 	if (tiers.length === 0) {
 		throw new ApiError("At least one tier is required", "INVALID_TIERS", 400);
@@ -721,6 +730,20 @@ export const replacePriceTiers = (rateLimiter: RateLimiters) =>
 									await ctx.context.internalAdapter.findPriceTiersByPrice(
 										price_id,
 									);
+								if (
+									previousTiers.data.length === tiers.length &&
+									tiers.every((tier, index) => {
+										const stored = previousTiers.data[index];
+										return (
+											stored !== undefined &&
+											stored.up_to === tier.up_to &&
+											stored.unit_amount === tier.unit_amount &&
+											stored.flat_amount === tier.flat_amount
+										);
+									})
+								) {
+									throw new UnchangedPriceTiers(previousTiers.data);
+								}
 								const created =
 									await ctx.context.internalAdapter.replacePriceTiers(
 										price_id,
@@ -801,6 +824,11 @@ export const replacePriceTiers = (rateLimiter: RateLimiters) =>
 
 				return ctx.json(result.response, { status: 200 });
 			} catch (error) {
+				if (error instanceof UnchangedPriceTiers) {
+					return ctx.json(buildPriceTiersResult(price_id, error.tiers), {
+						status: 200,
+					});
+				}
 				emitPriceTierFailure(ctx, {
 					type: "price_tier.replace_failed",
 					route,
