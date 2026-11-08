@@ -36,9 +36,13 @@ type SubscriptionScheduleMethodKeys =
 export interface SubscriptionScheduleMethodDeps {
 	ops: Pick<
 		AdapterOperations,
-		"create" | "findOne" | "findMany" | "update" | "remove" | "count"
+		"create" | "findOne" | "findMany" | "update" | "count"
 	>;
 	lockSubscription: InternalAdapter["lockSubscription"];
+	endOrRemoveSubscriptionItem: (
+		item: DbSubscriptionItem,
+		endedAt: Date,
+	) => Promise<void>;
 	keysetPage: KeysetPager;
 	createTimestampPair: () => { created_at: Date; updated_at: Date };
 }
@@ -120,8 +124,13 @@ const planItemChanges = (
 export const createSubscriptionScheduleMethods = (
 	deps: SubscriptionScheduleMethodDeps,
 ): Pick<InternalAdapter, SubscriptionScheduleMethodKeys> => {
-	const { createTimestampPair, keysetPage, lockSubscription } = deps;
-	const { create, findOne, findMany, update, remove, count } = deps.ops;
+	const {
+		createTimestampPair,
+		keysetPage,
+		lockSubscription,
+		endOrRemoveSubscriptionItem,
+	} = deps;
+	const { create, findOne, findMany, update, count } = deps.ops;
 
 	const settle = async (
 		row: DbSubscriptionSchedule,
@@ -398,17 +407,7 @@ export const createSubscriptionScheduleMethods = (
 				});
 			}
 			for (const item of plan.drop) {
-				if (await billsUsage(item)) {
-					await update(
-						"subscription_items",
-						[{ field: "id", value: item.id }],
-						{
-							ended_at: usageEndsAt,
-						},
-					);
-				} else {
-					await remove("subscription_items", [{ field: "id", value: item.id }]);
-				}
+				await endOrRemoveSubscriptionItem(item, usageEndsAt);
 			}
 
 			const subscription = await findOne("subscriptions", [
