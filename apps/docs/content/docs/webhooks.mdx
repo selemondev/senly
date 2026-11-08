@@ -1,6 +1,6 @@
 ---
 title: Webhooks
-description: Webhook signing secrets, secret rotation, disabled endpoints, throttling and payload retention.
+description: Webhook payload fields, signing secrets, secret rotation, disabled endpoints, throttling and payload retention.
 ---
 
 Senly signs every webhook delivery, stops sending to endpoints that fail or go away, and removes stored payload data after a set number of days.
@@ -23,6 +23,14 @@ export const billing = createSenly({
 	},
 });
 ```
+
+## Payload
+
+A delivery body holds the event fields `id`, `object`, `type`, `timestamp`, `object_type`, `object_id`, `api_version`, `request_id` and `created_at`, plus `data` on a snapshot endpoint.
+
+- `timestamp` is the event's creation time in ISO 8601 UTC, such as `"2026-11-08T09:14:03.000Z"`.
+- `created_at` is the same time in unix seconds.
+- Every retry and replay of a delivery sends the same `timestamp`.
 
 ## Signing secrets
 
@@ -117,7 +125,7 @@ A `429`, `502`, `503` or `504` response throttles every delivery to the endpoint
 
 Senly removes stored payload and delivery data after a set number of days.
 
-- After `webhookPayloadDays`, the delivery's `payload` keeps only the envelope fields `id`, `object`, `type`, `object_type`, `object_id`, `api_version`, `request_id` and `created_at`, and `response_body` is removed.
+- After `webhookPayloadDays`, the delivery's `payload` keeps only the envelope fields `id`, `object`, `type`, `timestamp`, `object_type`, `object_id`, `api_version`, `request_id` and `created_at`, and `response_body` is removed.
 - Event `data` becomes `{}` on the same window, and the event response carries `redacted_at` with the removal time.
 - The delivery response carries `payload_redacted_at` with the removal time.
 - After `webhookDeliveryDays`, the delivery row is deleted.

@@ -1663,6 +1663,7 @@ const webhookEventPayload = <T extends EventType>(
 		object_id: event.object_id,
 		api_version: event.api_version,
 		request_id: event.request_id,
+		timestamp: new Date(event.created_at * 1000).toISOString(),
 		created_at: event.created_at,
 	};
 };
@@ -2124,6 +2125,7 @@ const WEBHOOK_DELIVERY_ENVELOPE_KEYS = [
 	"object_id",
 	"api_version",
 	"request_id",
+	"timestamp",
 	"created_at",
 ] as const;
 
