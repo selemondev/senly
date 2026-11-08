@@ -473,6 +473,24 @@ export const DARAJA_ERROR_REGISTRY = {
 		url: "https://senly.app/docs/errors/reversal-claimed-by-another-refund",
 	},
 
+	reversal_settled_by_another_refund: {
+		code: "reversal_settled_by_another_refund",
+		type: ERROR_TYPE.PROVIDER,
+		statusCode: 502,
+		message:
+			"M-PESA settled the payment's reversal for another refund on the payment, and this refund's reversal request moved no money.",
+		action:
+			"Retry the refund with POST /refunds/:id/process when the customer is still owed its amount, or cancel it with POST /refunds/:id/cancel.",
+		agent: {
+			retry: "none",
+			needs_customer: false,
+			instruction:
+				"Do not retry automatically; report the refund id to an operator, who decides whether the customer is still owed its amount.",
+		},
+		customerMessage: GENERIC_CUSTOMER_REFUND_MESSAGE,
+		url: "https://senly.app/docs/errors/reversal-settled-by-another-refund",
+	},
+
 	reversal_missing_transaction: {
 		code: "reversal_missing_transaction",
 		type: ERROR_TYPE.INVALID_REQUEST,
