@@ -72,11 +72,19 @@ export const errorSchema = (
 			properties: {
 				type: { type: "string", enum: [type] },
 				code: { type: "string", enum: codes },
+				status: {
+					type: "integer",
+					description: "The HTTP status of the response",
+				},
 				message: { type: "string" },
 				...(opts?.includeParam ? validationErrorProperties : {}),
 				request_id: {
 					type: "string",
 					description: "Use this when contacting support",
+				},
+				timestamp: {
+					type: "integer",
+					description: "When the error occurred, in Unix epoch milliseconds",
 				},
 				...(opts?.context && { context: opts.context }),
 				action: {
@@ -86,7 +94,14 @@ export const errorSchema = (
 				},
 				agent: agentOpenApi,
 			},
-			required: ["type", "code", "message", "request_id"],
+			required: [
+				"type",
+				"code",
+				"status",
+				"message",
+				"request_id",
+				"timestamp",
+			],
 		},
 	},
 });
