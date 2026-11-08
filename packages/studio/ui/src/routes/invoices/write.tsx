@@ -59,6 +59,7 @@ import {
 } from "../../lib/queries";
 import { useDomainClient } from "../customers/client";
 import { DiscardGuard } from "../customers/write";
+import { invoiceNumberLabel } from "./format";
 import {
 	COLLECTION_METHOD_LABELS,
 	emptyInvoiceForm,
@@ -251,10 +252,7 @@ export const InvoiceCreateSheet = ({
 		setErrors({});
 		create.mutate(verdict.input, {
 			onSuccess: (invoice) => {
-				toast.success({
-					title: "Draft invoice created",
-					description: invoice.number,
-				});
+				toast.success({ title: "Draft invoice created" });
 				setValues(emptyInvoiceForm());
 				onOpenChange(false);
 				void navigate({ to: "/invoices/$id", params: { id: invoice.id } });
@@ -406,7 +404,10 @@ export const InvoiceEditSheet = ({
 		setErrors({});
 		update.mutate(verdict.input, {
 			onSuccess: (saved) => {
-				toast.success({ title: "Invoice updated", description: saved.number });
+				toast.success({
+					title: "Invoice updated",
+					description: invoiceNumberLabel(saved),
+				});
 				onOpenChange(false);
 			},
 			onError: closeIfStale(shown, onOpenChange),
@@ -654,7 +655,7 @@ export const InvoiceLineSheet = ({
 				<SheetHeader>
 					<SheetTitle>{line === null ? "Add line" : "Edit line"}</SheetTitle>
 					<SheetDescription>
-						{`${invoice.number}'s totals are recalculated when the line is saved.`}
+						This draft's totals are recalculated when the line is saved.
 					</SheetDescription>
 				</SheetHeader>
 				<div className="customer-sheet__body" ref={body}>
@@ -745,32 +746,33 @@ export type FinalAction = "finalize" | "void" | "mark_uncollectible";
 const FINAL_ACTIONS: Record<
 	FinalAction,
 	{
-		title: (number: string) => string;
-		body: (number: string) => string;
+		title: (label: string) => string;
+		body: (label: string) => string;
 		button: string;
 		variant: "default" | "destructive";
 		done: string;
 	}
 > = {
 	finalize: {
-		title: (number) => `Finalize ${number}?`,
-		body: () => "Its lines and totals lock and it can't return to draft.",
+		title: (label) => `Finalize ${label}?`,
+		body: () =>
+			"Its lines and totals lock, it takes the next invoice number and it can't return to draft.",
 		button: "Finalize invoice",
 		variant: "default",
 		done: "Invoice finalized",
 	},
 	void: {
 		title: () => "Void this invoice?",
-		body: (number) =>
-			`Voiding ${number} is final: it can't be edited, finalized or paid afterwards. Nothing is charged or refunded.`,
+		body: (label) =>
+			`Voiding ${label} is final: it can't be edited, finalized or paid afterwards. Nothing is charged or refunded.`,
 		button: "Void invoice",
 		variant: "destructive",
 		done: "Invoice voided",
 	},
 	mark_uncollectible: {
 		title: () => "Mark this invoice uncollectible?",
-		body: (number) =>
-			`Marking ${number} uncollectible records that its amount due won't be collected. It can't return to open or be finalized again; it can still be paid or voided. Nothing is charged or refunded.`,
+		body: (label) =>
+			`Marking ${label} uncollectible records that its amount due won't be collected. It can't return to open or be finalized again; it can still be paid or voided. Nothing is charged or refunded.`,
 		button: "Mark uncollectible",
 		variant: "destructive",
 		done: "Invoice marked uncollectible",
@@ -801,6 +803,7 @@ export const InvoiceFinalActionDialog = ({
 				? voidInvoice
 				: markUncollectible;
 	const copy = FINAL_ACTIONS[action];
+	const label = invoice.number ?? "this draft";
 	const moved = useRef(false);
 
 	useEffect(() => {
@@ -809,8 +812,11 @@ export const InvoiceFinalActionDialog = ({
 
 	const submit = (): void => {
 		mutation.mutate(undefined, {
-			onSuccess: () => {
-				toast.success({ title: copy.done, description: invoice.number });
+			onSuccess: (result) => {
+				toast.success({
+					title: copy.done,
+					description: invoiceNumberLabel(result),
+				});
 				moved.current = true;
 				onOpenChange(false);
 			},
@@ -829,10 +835,8 @@ export const InvoiceFinalActionDialog = ({
 				finalFocus={() => (moved.current ? landing.current : true)}
 			>
 				<AlertDialogHeader>
-					<AlertDialogTitle>{copy.title(invoice.number)}</AlertDialogTitle>
-					<AlertDialogDescription>
-						{copy.body(invoice.number)}
-					</AlertDialogDescription>
+					<AlertDialogTitle>{copy.title(label)}</AlertDialogTitle>
+					<AlertDialogDescription>{copy.body(label)}</AlertDialogDescription>
 				</AlertDialogHeader>
 				<AlertDialogFooter>
 					<AlertDialogClose render={<Button variant="outline" size="sm" />}>
@@ -884,7 +888,7 @@ export const InvoiceLineRemoveDialog = ({
 				<AlertDialogHeader>
 					<AlertDialogTitle>Remove this line?</AlertDialogTitle>
 					<AlertDialogDescription>
-						{`Removes "${line.description}" from ${invoice.number} and recalculates its totals.`}
+						{`Removes "${line.description}" from this draft and recalculates its totals.`}
 					</AlertDialogDescription>
 				</AlertDialogHeader>
 				<AlertDialogFooter>

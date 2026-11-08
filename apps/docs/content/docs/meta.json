@@ -5,6 +5,7 @@
     "ui",
     "cli",
     "billing-periods",
+    "invoices",
     "metering",
     "webhooks",
     "dunning",
