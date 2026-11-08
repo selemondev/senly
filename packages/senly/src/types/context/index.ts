@@ -1348,7 +1348,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 	): Promise<BenefitFileResponse[]>;
 	findBenefitFileById(
 		benefit_file_id: string,
-	): Promise<BenefitFileResponse | null>;
+	): Promise<(BenefitFileResponse & { storage_key: string }) | null>;
 	deleteBenefitFile(benefit_file_id: string): Promise<boolean>;
 
 	createLicenseKey(input: {

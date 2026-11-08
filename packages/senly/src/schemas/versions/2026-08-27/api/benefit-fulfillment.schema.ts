@@ -53,7 +53,6 @@ export const benefitFileResponseSchema = z.object({
 	id: BenefitFileIdSchema,
 	object: z.literal("benefit_file"),
 	benefit_id: BenefitIdSchema,
-	storage_key: z.string(),
 	filename: z.string(),
 	size: z.number().int(),
 	content_type: z.string().nullable(),
