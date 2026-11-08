@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from "node:util";
+
 import { ApiError } from "@senly/errors";
 import { AuditAction, AuditActor, EventsEnum } from "@senly/shared";
 
@@ -1136,6 +1138,25 @@ export const updateWebhookEndpoint = (rateLimiter: RateLimiters) =>
 						409,
 					);
 				}
+			}
+
+			if (
+				(url === undefined || url === existing.url) &&
+				(description === undefined || description === existing.description) &&
+				(enabled_events === undefined ||
+					isDeepStrictEqual(enabled_events, existing.enabled_events)) &&
+				(is_active === undefined ||
+					(is_active === existing.is_active &&
+						(is_active === false ||
+							(existing.disabled_reason === null &&
+								existing.disabled_at === null &&
+								existing.failing_since === null &&
+								existing.throttled_until === null)))) &&
+				(event_shape === undefined || event_shape === existing.event_shape) &&
+				(metadata === undefined ||
+					isDeepStrictEqual(metadata, existing.metadata))
+			) {
+				return ctx.json(existing, { status: 200 });
 			}
 
 			const updateData: Record<string, unknown> = {};
