@@ -1088,11 +1088,22 @@ export const eventListSchema = z.object({
 });
 export type EventList = z.infer<typeof eventListSchema>;
 
+export const webhookEndpointDisabledReasonSchema = z.enum([
+	"manual",
+	"gone",
+	"failing",
+]);
+export type WebhookEndpointDisabledReason = z.infer<
+	typeof webhookEndpointDisabledReasonSchema
+>;
+
 export const webhookEndpointSummarySchema = z.object({
 	id: z.string(),
 	url: z.string(),
 	description: z.string().nullable(),
 	isActive: z.boolean(),
+	disabledReason: webhookEndpointDisabledReasonSchema.nullable(),
+	failingSince: z.string().nullable(),
 	eventShape: z.string(),
 	apiVersion: z.string(),
 	createdAt: z.string(),
@@ -1207,6 +1218,7 @@ export type TransactionDetail = z.infer<typeof transactionDetailSchema>;
 
 export const eventFullSchema = eventSummarySchema.extend({
 	data: z.unknown(),
+	redactedAt: z.string().nullable(),
 	apiVersion: z.string(),
 	idempotencyKey: z.string().nullable(),
 	requestId: z.string().nullable(),
@@ -1223,6 +1235,10 @@ export type EventDetail = z.infer<typeof eventDetailSchema>;
 export const webhookEndpointFullSchema = webhookEndpointSummarySchema.extend({
 	enabledEvents: z.array(z.string()),
 	metadata: z.unknown(),
+	sharedSecret: z.boolean(),
+	previousSecretExpiresAt: z.string().nullable(),
+	disabledAt: z.string().nullable(),
+	throttledUntil: z.string().nullable(),
 	updatedAt: z.string(),
 });
 export type WebhookEndpointFull = z.infer<typeof webhookEndpointFullSchema>;
@@ -1232,11 +1248,40 @@ export const webhookEndpointDetailSchema = z.object({
 });
 export type WebhookEndpointDetail = z.infer<typeof webhookEndpointDetailSchema>;
 
+export const WEBHOOK_SECRET_EXPIRY_HOURS = [0, 1, 24, 168] as const;
+export const WEBHOOK_SECRET_EXPIRY_DEFAULT_HOURS = 24;
+
+export const webhookEndpointRotateSecretInputSchema = z.object({
+	expiresInHours: z.literal([...WEBHOOK_SECRET_EXPIRY_HOURS]),
+	shared: z.literal(true).optional(),
+	idempotencyKey: z.string().trim().min(1).max(255),
+});
+export type WebhookEndpointRotateSecretInput = z.input<
+	typeof webhookEndpointRotateSecretInputSchema
+>;
+
+export const webhookEndpointSecretRotationSchema = z.object({
+	endpointId: z.string(),
+	shared: z.boolean(),
+	previousSecretExpiresAt: z.string().nullable(),
+});
+export type WebhookEndpointSecretRotation = z.infer<
+	typeof webhookEndpointSecretRotationSchema
+>;
+
+export const webhookEndpointSecretSchema = z.object({
+	endpointId: z.string(),
+	secret: z.string(),
+	previousSecretExpiresAt: z.string().nullable(),
+});
+export type WebhookEndpointSecret = z.infer<typeof webhookEndpointSecretSchema>;
+
 export const deliveryFullSchema = deliverySummarySchema.extend({
 	responseBody: z.string().nullable(),
 	error: z.string().nullable(),
 	headers: z.record(z.string(), z.string()),
 	payload: z.record(z.string(), z.unknown()),
+	payloadRedactedAt: z.string().nullable(),
 	updatedAt: z.string(),
 });
 export type DeliveryFull = z.infer<typeof deliveryFullSchema>;
@@ -2920,6 +2965,9 @@ export const domainOpSchema = z.enum([
 	"webhook_endpoints.get",
 	"webhook_deliveries.list",
 	"webhook_deliveries.get",
+	"webhook_endpoints.enable",
+	"webhook_endpoints.rotate_secret",
+	"webhook_endpoints.reveal_secret",
 	"webhook_deliveries.retry",
 	"products.list",
 	"products.get",
