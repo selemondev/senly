@@ -79,7 +79,8 @@ type DueEventType =
 	| "invoice_finalize"
 	| "invoice_reminder"
 	| "checkout_expiry"
-	| "payment_status_check";
+	| "payment_status_check"
+	| "meter_credit_expiry";
 
 const DUE_EVENTS: Record<
 	DueEventType,
@@ -90,7 +91,8 @@ const DUE_EVENTS: Record<
 			| "subscription"
 			| "invoice"
 			| "checkout_session"
-			| "payment_intent";
+			| "payment_intent"
+			| "meter_credit";
 	}
 > = {
 	renewal: {
@@ -133,6 +135,11 @@ const DUE_EVENTS: Record<
 		label: "Payment status check",
 		record: "Payment intent",
 		objectType: "payment_intent",
+	},
+	meter_credit_expiry: {
+		label: "Meter credit expiry",
+		record: "Meter credit",
+		objectType: "meter_credit",
 	},
 };
 
