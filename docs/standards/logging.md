@@ -1,6 +1,6 @@
 # Logging standards
 
-Last checked: 2026-11-05
+Last checked: 2026-11-08
 
 Scope: runtime logs from `@senly/logger` (`packages/logger/src`, re-exported by `packages/senly/src/logger`), the audit trail (`audit_logs` and `events` rows), runtime events, product telemetry (`packages/telemetry`) and the metrics the repo emits today.
 
@@ -98,7 +98,7 @@ Scope: runtime logs from `@senly/logger` (`packages/logger/src`, re-exported by 
 - Ledger conservation violations log at `error` with outcome `degraded` and the findings under `ledger.violations`. Circuit breakers log `error` on open and `info` on half-open and close. — `packages/senly/src/queue/workers/worker.config.ts`, `packages/senly/src/circuit-breaker/index.ts`, `packages/senly/src/circuit-breaker/webhook-circuit-breaker.ts`
 - Payment state changes are recorded in two tables. `atomicStateChange` writes the status update and an `events` row (with an idempotency key) in one transaction. `createAuditLog` writes an `audit_logs` row with `action` (`CREATE`, `UPDATE`, `DELETE`, `CANCEL`), `actor_type` (`API`, `SYSTEM`; `PROVIDER` exists but has no caller), `object_type`, `object_id`, `changes.before`/`changes.after`, `ip_address`, `user_agent`, `api_version` and `metadata.request_id` (`job:<id>`, `cb:<provider_transaction_id>` or the HTTP request id). — `packages/senly/src/atom/atomic-state-change.ts`, `packages/senly/src/db/adapters/internal-adapter.ts`, `packages/shared/src/constants.ts`, `packages/senly/src/queue/workers/worker.ts`
 - `audit_logs.changes` stores full resource snapshots without redaction; payment intent snapshots include `phone_number`. — `packages/senly/src/queue/workers/worker.ts`, `packages/senly/src/db/adapters/internal-adapter.ts`
-- No database trigger or permission makes `audit_logs` append-only. — `packages/senly/src/db/get-tables.ts`
+- `audit_logs` is append-only in the database: the schema's `immutable()` guard adds triggers that reject UPDATE, DELETE and TRUNCATE (MySQL row-based replication and privileged DDL bypass them). — `packages/senly/src/schema-registry/versions/2026-08-27/tables/audit-logs.ts`, `packages/schema/src/builder/constraints.ts`
 - Metrics emitted today: no OpenTelemetry instruments (`@opentelemetry/api` is a devDependency with no import in `src`), no Prometheus endpoint, and BullMQ worker `metrics` is not enabled. — `packages/senly/package.json`, `packages/senly/src/queue/workers/worker.config.ts`
 - Studio's Jobs lane derives hourly completed and failed counts, average and p95 duration and average wait from the completed and failed jobs BullMQ still retains, so its window is bounded by retention. Scheduler jobs use `removeOnComplete: true`, so their completions and return values are never counted. — `packages/studio/src/lanes/jobs/analytics.ts`, `packages/senly/src/queue/scheduler.ts`
 - Counters stored in Postgres: per-event `delivery_count`, `successful_deliveries` and `failed_deliveries`, and per webhook delivery `attempts`, `status_code` and `response_time_ms`. — `packages/senly/src/db/get-tables.ts`, `packages/senly/src/queue/workers/worker.config.ts`

@@ -1,6 +1,6 @@
 # Payments (M-Pesa / Daraja) standards
 
-Last checked: 2026-11-05
+Last checked: 2026-11-08
 
 Scope: the Daraja client and callback handling in `packages/senly/src/providers/daraja`, the callback routes in `packages/senly/src/api/routes/payment-intents/index.ts` and `packages/senly/src/api/routes/providers/daraja-c2b.ts`, the payment and refund workers, and the Daraja error registry in `packages/errors/src/providers/daraja`. Callback authenticity, rate limits and secrets are in `docs/standards/security.md`.
 
@@ -197,7 +197,7 @@ Only Safaricom-owned pages are sources. The Daraja portal renders client-side; e
 
 - Shortcode length: the STK Push page says `BusinessShortCode` is "5 to 6 digits"; the STK Query page says "5 to 7 digits"; the Transaction Status page says `PartyA` shortcode is "6-9 digits".
 - Invalid-token code: the STK Push and Reversal pages say `404.001.03` (HTTP 404); the C2B, Transaction Status and STK Query pages say `400.003.01` (HTTP 400); Account Balance says `401.002.01`. The repo maps `400.003.01` and `404.001.03`, not `401.002.01`.
-- `ResultCode` type on Result callbacks: the Transaction Status and Reversal tables say String (max 10); the Business Pay Bill table says Number; the samples send `0` (number), `"R000002"` (string) and `"0"` (string, Account Balance). The repo's `transactionStatusResultSchema` requires `z.number().int()` for `ResultCode` and `ResultType`, so a Reversal result with `R000001` or `R000002` fails to parse (`packages/senly/src/providers/daraja/contracts.ts`).
+- `ResultCode` type on Result callbacks: the Transaction Status and Reversal tables say String (max 10); the Business Pay Bill table says Number; the samples send `0` (number), `"R000002"` (string) and `"0"` (string, Account Balance). The repo's `transactionStatusResultSchema` accepts a number or a string for `ResultCode` and turns a numeric string into a number, so `R000001` and `R000002` parse as strings; `ResultType` must be an integer (`packages/senly/src/providers/daraja/contracts.ts`).
 - `TransAmount`: the C2B parameter table says "Only whole numbers are supported"; the C2B sample sends `"5.00"` and Pull rows send decimals (`"168.00"`, `233.8`).
 - Transaction Status `ResponseCode`: the parameter table gives samples `0 or 1 or 2001 or 21`; the response-code table lists only `0`.
 - `QueueTimeOutURL` spelling: the Transaction Status sample uses `QueueTimeOutURL`, its parameter table `QueueTimeoutURL`; the Reversal page uses `QueueTimeOutURL` throughout. The repo sends `QueueTimeoutURL` for Transaction Status.
