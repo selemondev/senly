@@ -25,6 +25,7 @@ import {
 	DOMAIN_LANE_BASE,
 	domainErrorSchema,
 	domainOverviewSchema,
+	domainReportsSchema,
 	encodeBenefitGrantListQuery,
 	encodeBenefitListQuery,
 	encodeCheckoutSessionListQuery,
@@ -43,6 +44,7 @@ import {
 	encodeProductListQuery,
 	encodeProviderCallbackListQuery,
 	encodeReceiptListQuery,
+	encodeReportsQuery,
 	encodeSubscriptionListQuery,
 	encodeTransactionListQuery,
 	encodeUsageEventListQuery,
@@ -136,6 +138,7 @@ import type {
 	DiscountUpdateInput,
 	DomainErrorCode,
 	DomainOverview,
+	DomainReports,
 	EventDetail,
 	EventList,
 	EventListQueryInput,
@@ -190,6 +193,7 @@ import type {
 	ReceiptDetail,
 	ReceiptList,
 	ReceiptListQueryInput,
+	ReportsQueryInput,
 	SubscriptionCancelInput,
 	SubscriptionCancelResult,
 	SubscriptionDetail,
@@ -240,6 +244,10 @@ export class DomainLaneError extends Error {
 export type DomainClient = {
 	id: string;
 	fetchOverview(signal?: AbortSignal): Promise<DomainOverview>;
+	fetchReports(
+		query: ReportsQueryInput,
+		signal?: AbortSignal,
+	): Promise<DomainReports>;
 	fetchCustomers(
 		query: CustomerListQueryInput,
 		signal?: AbortSignal,
@@ -678,6 +686,14 @@ export const createDomainClient = (
 		id: client.id,
 		fetchOverview: (signal) =>
 			request(`${DOMAIN_LANE_BASE}/overview`, domainOverviewSchema, signal),
+		fetchReports: (query, signal) => {
+			const encoded = encodeReportsQuery(query);
+			return request(
+				`${DOMAIN_LANE_BASE}/reports${encoded === "" ? "" : `?${encoded}`}`,
+				domainReportsSchema,
+				signal,
+			);
+		},
 		fetchCustomers: (query, signal) => {
 			const encoded = encodeCustomerListQuery(query);
 			return request(

@@ -229,6 +229,11 @@ export type DomainWriteCallables = {
 		update: DomainWriteCallable;
 		delete: DomainWriteCallable;
 	};
+	reports?: {
+		mrr: DomainWriteCallable;
+		churn: DomainWriteCallable;
+		revenue: DomainWriteCallable;
+	};
 	testClocks?: {
 		list: DomainWriteCallable;
 		retrieve: DomainWriteCallable;
