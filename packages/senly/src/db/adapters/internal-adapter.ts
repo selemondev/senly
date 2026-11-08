@@ -9280,6 +9280,12 @@ export const createInternalAdapter = (
 			return buildInvoiceResponseWithLines(result, findMany);
 		},
 
+		recordInvoiceFailureCode: async (invoiceId: string, code: string) => {
+			await update("invoices", [{ field: "id", value: invoiceId }], {
+				last_failure_code: code.slice(0, 100),
+			});
+		},
+
 		startInvoiceDunning: async (invoiceId: string, startedAt: Date) => {
 			await update(
 				"invoices",

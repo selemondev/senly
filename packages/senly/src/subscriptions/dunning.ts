@@ -362,6 +362,10 @@ export const recordInvoicePaymentFailure = async (
 		await settleCloseRetryReminder(internalAdapter, invoice, config);
 	}
 
+	await internalAdapter.recordInvoiceFailureCode(
+		stripPrefix(invoice.id),
+		options.error.code,
+	);
 	const event = await internalAdapter.createEvent({
 		type: EventsEnum.INVOICE_PAYMENT_FAILED,
 		data: { invoice, error: options.error },
@@ -462,6 +466,10 @@ export const recordInvoiceAutoChargeRefusal = async (
 		}
 	}
 
+	await internalAdapter.recordInvoiceFailureCode(
+		stripPrefix(invoice.id),
+		options.error.code,
+	);
 	const event = await internalAdapter.createEvent({
 		type: EventsEnum.INVOICE_PAYMENT_FAILED,
 		data: { invoice, error: options.error },
