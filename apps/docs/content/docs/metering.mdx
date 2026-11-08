@@ -44,6 +44,7 @@ A meter adds up a customer's usage events, and each renewal invoice of a subscri
 - An event recorded more than 24 hours ago is refused with `409 METER_EVENT_CANCEL_WINDOW_CLOSED`.
 - An event dated before the open period of a subscription that bills its meter is refused with `409 METER_EVENT_PERIOD_INVOICED`; during the finalization grace, an event in the ended period can still be canceled.
 - A second cancel returns the canceled event unchanged, and resending the event's idempotency key returns the canceled event.
+- A canceled event stops counting toward [usage limits](/docs/usage-limits#canceled-meter-events).
 
 ## Usage rollups
 
