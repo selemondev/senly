@@ -1,0 +1,1055 @@
+import { ApiError } from "@senly/errors";
+import {
+	EventsEnum,
+	InvoiceStatus,
+	LedgerAccount,
+	LedgerDirection,
+	PaymentIntentStatus,
+} from "@senly/shared";
+
+import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
+import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
+import { runInSavepoint, runWithTransaction } from "@/core/context";
+import { now, realClock } from "@/core/context/clock";
+import { createCursorPager } from "@/core/db/adapters/internal/pagination";
+import { type AdapterOperations, getAdapterOperations } from "@/core/db/hooks";
+import { addPrefix, stripPrefix } from "@/core/db/utils";
+import { isUniqueConstraintViolation } from "@/core/idempotency";
+import {
+	balanceAppliedPosting,
+	balanceFundedPosting,
+	balanceReturnedPosting,
+	captureTaxPortion,
+	creditsDebitedPosting,
+	creditsGrantedPosting,
+	type LedgerGroup,
+	postLedgerGroup,
+	prorationCreditedPosting,
+} from "@/core/ledger";
+import { quantizeToShillingMinorUnits } from "@/core/payments/money-scale";
+import type {
+	CustomerBalanceTransactionListResponse,
+	CustomerBalanceTransactionResponse,
+	EventResponse,
+	InvoiceResponse,
+} from "@/core/schemas";
+import {
+	restoreSubscriptionAfterPayment,
+	runSubscriptionRestoredEffects,
+	type SubscriptionStatusChange,
+} from "@/core/subscriptions/dunning";
+import type { InternalAdapter, PaymentContext } from "@/core/types/context";
+import type { DBAdapter, Where } from "@/core/types/db/adapter";
+import type {
+	DbCustomer,
+	DbCustomerBalanceTransaction,
+	DbInvoice,
+} from "@/core/types/db/schema/db";
+import type { Metadata } from "@/core/utils/metadata";
+
+const MAX_MOVEMENT = 2_147_483_647;
+const OPEN_INVOICE_PAGE = 100;
+const BALANCE_SOURCE_TYPE = "customer_balance_transaction";
+
+export const BALANCE_FUNDING_INTENT_KIND = "balance_funding";
+
+const APPLICABLE_INVOICE_STATUSES: string[] = [
+	InvoiceStatus.OPEN,
+	InvoiceStatus.UNCOLLECTIBLE,
+];
+
+const IN_FLIGHT_INTENT_STATUSES: string[] = [
+	PaymentIntentStatus.PROCESSING,
+	PaymentIntentStatus.REQUIRES_ACTION,
+];
+
+export interface CustomerBalanceWriter {
+	apiVersion: string;
+	requestId?: string | null;
+}
+
+export interface CreditBalanceInput {
+	customerId: string;
+	type:
+		| "PRORATION_CREDIT"
+		| "PAYMENT_RECEIPT"
+		| "ADJUSTMENT"
+		| "REFUND_RETURNED";
+	amount: number;
+	tax?: number;
+	subscriptionId?: string;
+	paymentReceiptId?: string;
+	paymentIntentId?: string;
+	refundId?: string;
+	idempotencyKey?: string;
+	description?: string;
+	metadata?: Metadata;
+}
+
+export interface DebitBalanceInput {
+	customerId: string;
+	type: "ADJUSTMENT" | "REFUND";
+	amount: number;
+	refundId?: string;
+	paymentIntentId?: string;
+	idempotencyKey?: string;
+	description?: string;
+	metadata?: Metadata;
+}
+
+export interface CustomerBalanceMovement {
+	transaction: CustomerBalanceTransactionResponse;
+	event: EventResponse | null;
+	created: boolean;
+}
+
+export interface CustomerBalanceApplication {
+	applied: number;
+	invoice: InvoiceResponse;
+	transaction: CustomerBalanceTransactionResponse | null;
+	events: EventResponse[];
+	restored: SubscriptionStatusChange | null;
+}
+
+export interface CustomerBalanceApplications {
+	applications: CustomerBalanceApplication[];
+	events: EventResponse[];
+}
+
+export type CustomerBalanceEffectsInput =
+	| { event: EventResponse | null }
+	| { events: EventResponse[]; applications?: CustomerBalanceApplication[] };
+
+export interface InvoiceFinalizationBalance extends CustomerBalanceWriter {
+	events: EventResponse[];
+}
+
+export interface FinalizationBalanceApplication {
+	invoice: DbInvoice;
+	transaction: CustomerBalanceTransactionResponse;
+	event: EventResponse;
+}
+
+type MovementType =
+	| CreditBalanceInput["type"]
+	| DebitBalanceInput["type"]
+	| "INVOICE_APPLIED"
+	| "INVOICE_VOID_RETURNED";
+
+interface MovementInsert {
+	type: MovementType;
+	amount: number;
+	invoiceId?: string;
+	subscriptionId?: string;
+	paymentReceiptId?: string;
+	paymentIntentId?: string;
+	refundId?: string;
+	idempotencyKey?: string;
+	description?: string | null;
+	metadata?: Metadata;
+}
+
+const prefixed = (
+	model: Parameters<typeof addPrefix>[0],
+	id: string | null | undefined,
+): string | null => (id ? addPrefix(model, id) : null);
+
+export const customerBalanceTransactionResponse = (
+	row: DbCustomerBalanceTransaction,
+): CustomerBalanceTransactionResponse => ({
+	id: addPrefix("customer_balance_transactions", row.id),
+	object: "customer_balance_transaction",
+	customer_id: addPrefix("customers", row.customer_id),
+	amount: Number(row.amount),
+	ending_balance: Number(row.ending_balance),
+	type: row.type,
+	currency: row.currency,
+	description: row.description ?? null,
+	metadata: (row.metadata ?? {}) as Metadata,
+	invoice_id: prefixed("invoices", row.invoice_id),
+	subscription_id: prefixed("subscriptions", row.subscription_id),
+	payment_receipt_id: prefixed("payment_receipts", row.payment_receipt_id),
+	payment_intent_id: prefixed("payment_intents", row.payment_intent_id),
+	refund_id: prefixed("refunds", row.refund_id),
+	created_at: Math.floor(row.created_at.getTime() / 1000),
+});
+
+export const isBalanceFundingIntent = (paymentIntent: {
+	metadata?: Record<string, unknown> | null;
+}): boolean => paymentIntent.metadata?.kind === BALANCE_FUNDING_INTENT_KIND;
+
+const assertMovementAmount = (amount: number): void => {
+	if (!Number.isInteger(amount) || amount <= 0 || amount > MAX_MOVEMENT) {
+		throw new ApiError(
+			`A customer balance movement must be a whole number of minor units between 1 and ${MAX_MOVEMENT}; got ${amount}.`,
+			"INVALID_AMOUNT",
+			400,
+		);
+	}
+};
+
+const requireReference = (
+	value: string | undefined,
+	name: string,
+	type: MovementType,
+): string => {
+	if (!value) {
+		throw new Error(`A ${type} balance movement requires ${name}.`);
+	}
+	return stripPrefix(value);
+};
+
+export const lockCustomer = async (
+	adapter: DBAdapter,
+	customerId: string,
+): Promise<DbCustomer> => {
+	const customer = await getAdapterOperations(adapter).update(
+		"customers",
+		[{ field: "id", value: customerId }],
+		{ updated_at: realClock.now() },
+	);
+	if (!customer) {
+		throw new ApiError(
+			`No customer found with id: '${customerId}'`,
+			"CUSTOMER_NOT_FOUND",
+			404,
+		);
+	}
+	return customer;
+};
+
+const lockInvoice = async (
+	ops: AdapterOperations,
+	invoiceId: string,
+): Promise<DbInvoice> => {
+	const invoice = await ops.update(
+		"invoices",
+		[{ field: "id", value: invoiceId }],
+		{ updated_at: realClock.now() },
+	);
+	if (!invoice) {
+		throw new ApiError(
+			`No invoice found with id: '${invoiceId}'`,
+			"INVOICE_NOT_FOUND",
+			404,
+		);
+	}
+	return invoice;
+};
+
+const lockInvoiceSubscriptions = async (
+	internalAdapter: InternalAdapter,
+	invoices: DbInvoice[],
+): Promise<void> => {
+	const subscriptionIds = [
+		...new Set(
+			invoices.flatMap((invoice) =>
+				invoice.subscription_id ? [invoice.subscription_id] : [],
+			),
+		),
+	].sort();
+	for (const subscriptionId of subscriptionIds) {
+		await internalAdapter.lockSubscription(subscriptionId);
+	}
+};
+
+export const lockInvoiceForBalance = async (
+	internalAdapter: InternalAdapter,
+	adapter: DBAdapter,
+	invoiceId: string,
+): Promise<DbInvoice> => {
+	const ops = getAdapterOperations(adapter);
+	const found = await ops.findOne("invoices", [
+		{ field: "id", value: invoiceId },
+	]);
+	if (!found) {
+		throw new ApiError(
+			`No invoice found with id: '${invoiceId}'`,
+			"INVOICE_NOT_FOUND",
+			404,
+		);
+	}
+	await lockInvoiceSubscriptions(internalAdapter, [found]);
+	return lockInvoice(ops, found.id);
+};
+
+export const lockOpenInvoicesForBalance = async (
+	internalAdapter: InternalAdapter,
+	adapter: DBAdapter,
+	input: { customerId: string; subscriptionId?: string },
+): Promise<DbInvoice[]> => {
+	const ops = getAdapterOperations(adapter);
+	const candidates: DbInvoice[] = [];
+	let afterId: string | null = null;
+	for (;;) {
+		const filters: Where[] = [
+			{ field: "customer_id", value: input.customerId },
+			{ field: "status", value: APPLICABLE_INVOICE_STATUSES, operator: "in" },
+			{ field: "amount_due", value: 0, operator: "gt" },
+		];
+		if (input.subscriptionId) {
+			filters.push({ field: "subscription_id", value: input.subscriptionId });
+		}
+		if (afterId) {
+			filters.push({ field: "id", value: afterId, operator: "gt" });
+		}
+		const page = await ops.findMany("invoices", filters, {
+			limit: OPEN_INVOICE_PAGE,
+			sortBy: { field: "id", direction: "asc" },
+		});
+		candidates.push(...page);
+		if (page.length < OPEN_INVOICE_PAGE) break;
+		afterId = page[page.length - 1]!.id;
+	}
+	await lockInvoiceSubscriptions(internalAdapter, candidates);
+	const invoices: DbInvoice[] = [];
+	for (const candidate of candidates) {
+		invoices.push(await lockInvoice(ops, candidate.id));
+	}
+	return invoices;
+};
+
+const uniqueMovementFilter = (
+	customerId: string,
+	movement: MovementInsert,
+): Where[][] => {
+	const filters: Where[][] = [];
+	const byType = (field: string, value: string | undefined) => {
+		if (value) {
+			filters.push([
+				{ field, value },
+				{ field: "type", value: movement.type },
+			]);
+		}
+	};
+	switch (movement.type) {
+		case "PRORATION_CREDIT":
+			byType("subscription_id", movement.subscriptionId);
+			break;
+		case "PAYMENT_RECEIPT":
+			byType("payment_receipt_id", movement.paymentReceiptId);
+			break;
+		case "INVOICE_VOID_RETURNED":
+			byType("invoice_id", movement.invoiceId);
+			break;
+		case "REFUND":
+		case "REFUND_RETURNED":
+			byType("refund_id", movement.refundId);
+			break;
+		default:
+			break;
+	}
+	if (movement.idempotencyKey) {
+		filters.push([
+			{ field: "customer_id", value: customerId },
+			{ field: "idempotency_key", value: movement.idempotencyKey },
+		]);
+	}
+	return filters;
+};
+
+const findExistingMovement = async (
+	ops: AdapterOperations,
+	customerId: string,
+	movement: MovementInsert,
+): Promise<DbCustomerBalanceTransaction | null> => {
+	for (const filter of uniqueMovementFilter(customerId, movement)) {
+		const existing = await ops.findOne("customer_balance_transactions", filter);
+		if (existing) return existing;
+	}
+	return null;
+};
+
+const insertMovement = async (
+	ops: AdapterOperations,
+	customer: DbCustomer,
+	movement: MovementInsert,
+	endingBalance: number,
+): Promise<{ row: DbCustomerBalanceTransaction; created: boolean }> => {
+	try {
+		const row = await runInSavepoint(() =>
+			ops.create("customer_balance_transactions", {
+				customer_id: customer.id,
+				amount: movement.amount,
+				ending_balance: endingBalance,
+				type: movement.type,
+				description: movement.description ?? null,
+				metadata: movement.metadata ?? {},
+				idempotency_key: movement.idempotencyKey ?? null,
+				invoice_id: movement.invoiceId ?? null,
+				subscription_id: movement.subscriptionId ?? null,
+				payment_receipt_id: movement.paymentReceiptId ?? null,
+				payment_intent_id: movement.paymentIntentId ?? null,
+				refund_id: movement.refundId ?? null,
+				created_at: now(),
+			}),
+		);
+		return { row, created: true };
+	} catch (error) {
+		if (!isUniqueConstraintViolation(error)) throw error;
+		const winner = await findExistingMovement(ops, customer.id, movement);
+		if (!winner) throw error;
+		return { row: winner, created: false };
+	}
+};
+
+const recordMovement = async (
+	internalAdapter: InternalAdapter,
+	adapter: DBAdapter,
+	customer: DbCustomer,
+	movement: MovementInsert,
+	posting: ((sourceId: string) => LedgerGroup) | null,
+	writer: CustomerBalanceWriter,
+): Promise<CustomerBalanceMovement & { balance: number }> => {
+	const ops = getAdapterOperations(adapter);
+	const balance = Number(customer.balance);
+	const { row, created } = await insertMovement(
+		ops,
+		customer,
+		movement,
+		balance + movement.amount,
+	);
+	const transaction = customerBalanceTransactionResponse(row);
+	if (!created) return { transaction, event: null, created, balance };
+
+	const updated = await ops.increment(
+		"customers",
+		[{ field: "id", value: customer.id }],
+		"balance",
+		movement.amount,
+	);
+	if (updated !== balance + movement.amount) {
+		throw new Error(
+			`Customer ${customer.id} balance moved outside its row lock: expected ${balance + movement.amount}, read ${updated}.`,
+		);
+	}
+	if (posting) await postLedgerGroup(adapter, posting(row.id));
+	return {
+		transaction,
+		event: await internalAdapter.createEvent({
+			type: EventsEnum.CUSTOMER_BALANCE_TRANSACTION_CREATED,
+			data: { customer_balance_transaction: transaction },
+			object_type: "customer_balance_transaction",
+			object_id: row.id,
+			api_version: writer.apiVersion,
+			request_id: writer.requestId ?? undefined,
+			idempotency_key: generateEventIdempotencyKey(
+				EventsEnum.CUSTOMER_BALANCE_TRANSACTION_CREATED,
+				row.id,
+			),
+		}),
+		created,
+		balance: updated,
+	};
+};
+
+const creditPosting = (
+	input: CreditBalanceInput,
+): ((sourceId: string) => LedgerGroup) | null => {
+	switch (input.type) {
+		case "PRORATION_CREDIT":
+			return (sourceId) =>
+				prorationCreditedPosting({
+					amount: input.amount,
+					tax: input.tax ?? 0,
+					sourceId,
+				});
+		case "PAYMENT_RECEIPT": {
+			const paymentIntentId = requireReference(
+				input.paymentIntentId,
+				"paymentIntentId",
+				input.type,
+			);
+			return () =>
+				balanceFundedPosting({
+					amount: input.amount,
+					settlementExcess:
+						quantizeToShillingMinorUnits(input.amount) - input.amount,
+					sourceId: paymentIntentId,
+				});
+		}
+		case "ADJUSTMENT":
+			return (sourceId) =>
+				creditsGrantedPosting({ amount: input.amount, sourceId });
+		case "REFUND_RETURNED":
+			return null;
+	}
+};
+
+export const creditBalance = async (
+	internalAdapter: InternalAdapter,
+	adapter: DBAdapter,
+	input: CreditBalanceInput,
+	writer: CustomerBalanceWriter,
+): Promise<CustomerBalanceMovement> =>
+	runWithTransaction(
+		adapter,
+		async () => {
+			assertMovementAmount(input.amount);
+			const tax = input.tax ?? 0;
+			if (!Number.isInteger(tax) || tax < 0 || tax > input.amount) {
+				throw new ApiError(
+					`Balance credit tax must be a whole number between 0 and the amount ${input.amount}; got ${tax}.`,
+					"INVALID_AMOUNT",
+					400,
+				);
+			}
+			const movement: MovementInsert = {
+				type: input.type,
+				amount: input.amount,
+				subscriptionId:
+					input.type === "PRORATION_CREDIT"
+						? requireReference(
+								input.subscriptionId,
+								"subscriptionId",
+								input.type,
+							)
+						: input.subscriptionId && stripPrefix(input.subscriptionId),
+				paymentReceiptId:
+					input.type === "PAYMENT_RECEIPT"
+						? requireReference(
+								input.paymentReceiptId,
+								"paymentReceiptId",
+								input.type,
+							)
+						: input.paymentReceiptId && stripPrefix(input.paymentReceiptId),
+				paymentIntentId:
+					input.paymentIntentId && stripPrefix(input.paymentIntentId),
+				refundId:
+					input.type === "REFUND_RETURNED"
+						? requireReference(input.refundId, "refundId", input.type)
+						: input.refundId && stripPrefix(input.refundId),
+				idempotencyKey: input.idempotencyKey,
+				description: input.description,
+				metadata: input.metadata,
+			};
+			const posting = creditPosting(input);
+			const ops = getAdapterOperations(adapter);
+			const customer = await lockCustomer(adapter, input.customerId);
+			const existing = await findExistingMovement(ops, customer.id, movement);
+			if (existing) {
+				return {
+					transaction: customerBalanceTransactionResponse(existing),
+					event: null,
+					created: false,
+				};
+			}
+			const { transaction, event, created } = await recordMovement(
+				internalAdapter,
+				adapter,
+				customer,
+				movement,
+				posting,
+				writer,
+			);
+			return { transaction, event, created };
+		},
+		{ requireTransaction: true },
+	);
+
+export const debitBalance = async (
+	internalAdapter: InternalAdapter,
+	adapter: DBAdapter,
+	input: DebitBalanceInput,
+	writer: CustomerBalanceWriter,
+): Promise<CustomerBalanceMovement> =>
+	runWithTransaction(
+		adapter,
+		async () => {
+			assertMovementAmount(input.amount);
+			const movement: MovementInsert = {
+				type: input.type,
+				amount: -input.amount,
+				paymentIntentId:
+					input.paymentIntentId && stripPrefix(input.paymentIntentId),
+				refundId:
+					input.type === "REFUND"
+						? requireReference(input.refundId, "refundId", input.type)
+						: input.refundId && stripPrefix(input.refundId),
+				idempotencyKey: input.idempotencyKey,
+				description: input.description,
+				metadata: input.metadata,
+			};
+			const ops = getAdapterOperations(adapter);
+			const customer = await lockCustomer(adapter, input.customerId);
+			const existing = await findExistingMovement(ops, customer.id, movement);
+			if (existing) {
+				return {
+					transaction: customerBalanceTransactionResponse(existing),
+					event: null,
+					created: false,
+				};
+			}
+			const balance = Number(customer.balance);
+			if (balance < input.amount) {
+				throw new ApiError(
+					`The customer's balance is ${balance}, less than the debit of ${input.amount}.`,
+					"CUSTOMER_BALANCE_INSUFFICIENT",
+					409,
+					{ balance },
+				);
+			}
+			const { transaction, event, created } = await recordMovement(
+				internalAdapter,
+				adapter,
+				customer,
+				movement,
+				input.type === "ADJUSTMENT"
+					? (sourceId) =>
+							creditsDebitedPosting({ amount: input.amount, sourceId })
+					: null,
+				writer,
+			);
+			return { transaction, event, created };
+		},
+		{ requireTransaction: true },
+	);
+
+interface LockedApplication {
+	applied: number;
+	before: DbInvoice;
+	after: DbInvoice;
+	balance: number;
+	transaction: CustomerBalanceTransactionResponse | null;
+	event: EventResponse | null;
+}
+
+const applyToLockedInvoice = async (
+	internalAdapter: InternalAdapter,
+	adapter: DBAdapter,
+	customer: DbCustomer,
+	invoice: DbInvoice,
+	options: {
+		onPaymentInProgress: "throw" | "skip";
+		idempotencyKey?: string;
+		settle: boolean;
+	},
+	writer: CustomerBalanceWriter,
+): Promise<LockedApplication> => {
+	const balance = Number(customer.balance);
+	const unchanged: LockedApplication = {
+		applied: 0,
+		before: invoice,
+		after: invoice,
+		balance,
+		transaction: null,
+		event: null,
+	};
+	if (!APPLICABLE_INVOICE_STATUSES.includes(invoice.status)) return unchanged;
+
+	const ops = getAdapterOperations(adapter);
+	const [inFlight] = await ops.findMany(
+		"payment_intents",
+		[
+			{ field: "invoice_id", value: invoice.id },
+			{ field: "status", value: IN_FLIGHT_INTENT_STATUSES, operator: "in" },
+		],
+		{ limit: 1 },
+	);
+	if (inFlight) {
+		if (options.onPaymentInProgress === "skip") return unchanged;
+		const paymentIntentId = addPrefix("payment_intents", inFlight.id);
+		throw new ApiError(
+			`Invoice '${addPrefix("invoices", invoice.id)}' has payment '${paymentIntentId}' in progress; apply the balance after it ends.`,
+			"INVOICE_PAYMENT_IN_PROGRESS",
+			409,
+			{ payment_intent_id: paymentIntentId },
+		);
+	}
+
+	const amountPaid = Number(invoice.amount_paid);
+	const total = Number(invoice.total);
+	const applied = Math.min(balance, Number(invoice.amount_due), MAX_MOVEMENT);
+	if (applied <= 0) return unchanged;
+
+	const movement: MovementInsert = {
+		type: "INVOICE_APPLIED",
+		amount: -applied,
+		invoiceId: invoice.id,
+		idempotencyKey:
+			options.idempotencyKey ?? `invoice_applied:${invoice.id}:${amountPaid}`,
+		description: `Applied to invoice ${invoice.number}`,
+	};
+	const existing = await findExistingMovement(ops, customer.id, movement);
+	if (existing) {
+		return {
+			...unchanged,
+			transaction: customerBalanceTransactionResponse(existing),
+		};
+	}
+
+	const tax = captureTaxPortion({
+		gross: applied,
+		invoiceTotal: total,
+		invoiceTax: Number(invoice.tax),
+	});
+	const recorded = await recordMovement(
+		internalAdapter,
+		adapter,
+		customer,
+		movement,
+		(sourceId) => balanceAppliedPosting({ amount: applied, tax, sourceId }),
+		writer,
+	);
+	if (!recorded.created) {
+		return { ...unchanged, transaction: recorded.transaction };
+	}
+
+	const nextPaid = amountPaid + applied;
+	const nextDue = total - nextPaid;
+	const after = await ops.update(
+		"invoices",
+		[
+			{ field: "id", value: invoice.id },
+			{ field: "amount_paid", value: amountPaid },
+		],
+		{
+			amount_paid: nextPaid,
+			amount_due: nextDue,
+			balance_applied: Number(invoice.balance_applied) + applied,
+			...(options.settle && nextDue === 0
+				? { status: InvoiceStatus.PAID, paid_at: now() }
+				: {}),
+		},
+	);
+	if (!after) {
+		throw new Error(
+			`Invoice ${invoice.id} changed outside its row lock while the customer balance was applied.`,
+		);
+	}
+	return {
+		applied,
+		before: invoice,
+		after,
+		balance: recorded.balance,
+		transaction: recorded.transaction,
+		event: recorded.event,
+	};
+};
+
+const completeApplication = async (
+	internalAdapter: InternalAdapter,
+	locked: LockedApplication,
+	writer: CustomerBalanceWriter,
+): Promise<CustomerBalanceApplication> => {
+	const invoice = await internalAdapter.findInvoiceById(locked.after.id);
+	if (!invoice) {
+		throw new Error(`Invoice ${locked.after.id} disappeared mid-update.`);
+	}
+	if (locked.applied === 0) {
+		return {
+			applied: 0,
+			invoice,
+			transaction: locked.transaction,
+			events: [],
+			restored: null,
+		};
+	}
+	const events: EventResponse[] = locked.event ? [locked.event] : [];
+	const requestId = writer.requestId ?? undefined;
+	const paid =
+		locked.after.status === InvoiceStatus.PAID &&
+		locked.before.status !== InvoiceStatus.PAID;
+	events.push(
+		paid
+			? await internalAdapter.createEvent({
+					type: EventsEnum.INVOICE_PAID,
+					data: { invoice },
+					object_type: "invoice",
+					object_id: locked.after.id,
+					api_version: writer.apiVersion,
+					request_id: requestId,
+					idempotency_key: generateEventIdempotencyKey(
+						EventsEnum.INVOICE_PAID,
+						locked.after.id,
+					),
+				})
+			: await internalAdapter.createEvent({
+					type: EventsEnum.INVOICE_UPDATED,
+					data: {
+						invoice,
+						previous_attributes: {
+							amount_paid: Number(locked.before.amount_paid),
+							amount_due: Number(locked.before.amount_due),
+							balance_applied: Number(locked.before.balance_applied),
+						},
+					},
+					object_type: "invoice",
+					object_id: locked.after.id,
+					api_version: writer.apiVersion,
+					request_id: requestId,
+					idempotency_key: generateEventIdempotencyKey(
+						EventsEnum.INVOICE_UPDATED,
+						locked.after.id,
+					),
+				}),
+	);
+	return {
+		applied: locked.applied,
+		invoice,
+		transaction: locked.transaction,
+		events,
+		restored: paid
+			? await restoreSubscriptionAfterPayment(internalAdapter, invoice, {
+					apiVersion: writer.apiVersion,
+					requestId: writer.requestId ?? "",
+				})
+			: null,
+	};
+};
+
+export const applyBalanceToInvoice = async (
+	internalAdapter: InternalAdapter,
+	adapter: DBAdapter,
+	input: {
+		invoiceId: string;
+		onPaymentInProgress: "throw" | "skip";
+		idempotencyKey?: string;
+	},
+	writer: CustomerBalanceWriter,
+): Promise<CustomerBalanceApplication> =>
+	runWithTransaction(
+		adapter,
+		async () => {
+			const invoice = await lockInvoiceForBalance(
+				internalAdapter,
+				adapter,
+				input.invoiceId,
+			);
+			const customer = await lockCustomer(adapter, invoice.customer_id);
+			const locked = await applyToLockedInvoice(
+				internalAdapter,
+				adapter,
+				customer,
+				invoice,
+				{
+					onPaymentInProgress: input.onPaymentInProgress,
+					idempotencyKey: input.idempotencyKey,
+					settle: true,
+				},
+				writer,
+			);
+			return completeApplication(internalAdapter, locked, writer);
+		},
+		{ requireTransaction: true },
+	);
+
+export const applyBalanceToOpenInvoices = async (
+	internalAdapter: InternalAdapter,
+	adapter: DBAdapter,
+	input: { customerId: string; subscriptionId?: string },
+	writer: CustomerBalanceWriter,
+): Promise<CustomerBalanceApplications> =>
+	runWithTransaction(
+		adapter,
+		async () => {
+			const invoices = await lockOpenInvoicesForBalance(
+				internalAdapter,
+				adapter,
+				input,
+			);
+			const customer = await lockCustomer(adapter, input.customerId);
+			let balance = Number(customer.balance);
+			const applications: CustomerBalanceApplication[] = [];
+			for (const invoice of invoices) {
+				if (balance <= 0) break;
+				const locked = await applyToLockedInvoice(
+					internalAdapter,
+					adapter,
+					{ ...customer, balance },
+					invoice,
+					{ onPaymentInProgress: "skip", settle: true },
+					writer,
+				);
+				balance = locked.balance;
+				if (locked.applied > 0) {
+					applications.push(
+						await completeApplication(internalAdapter, locked, writer),
+					);
+				}
+			}
+			return {
+				applications,
+				events: applications.flatMap((application) => application.events),
+			};
+		},
+		{ requireTransaction: true },
+	);
+
+export const applyBalanceOnFinalize = async (
+	internalAdapter: InternalAdapter,
+	adapter: DBAdapter,
+	input: { invoiceId: string },
+	writer: CustomerBalanceWriter,
+): Promise<FinalizationBalanceApplication | null> =>
+	runWithTransaction(
+		adapter,
+		async () => {
+			const ops = getAdapterOperations(adapter);
+			const opened = await ops.findOne("invoices", [
+				{ field: "id", value: input.invoiceId },
+			]);
+			if (!opened || Number(opened.amount_due) <= 0) return null;
+			const invoice = await lockInvoice(ops, opened.id);
+			const customer = await lockCustomer(adapter, invoice.customer_id);
+			if (Number(customer.balance) <= 0) return null;
+			const locked = await applyToLockedInvoice(
+				internalAdapter,
+				adapter,
+				customer,
+				invoice,
+				{ onPaymentInProgress: "skip", settle: false },
+				writer,
+			);
+			if (locked.applied === 0 || !locked.transaction || !locked.event) {
+				return null;
+			}
+			return {
+				invoice: locked.after,
+				transaction: locked.transaction,
+				event: locked.event,
+			};
+		},
+		{ requireTransaction: true },
+	);
+
+const appliedVatForInvoice = async (
+	ops: AdapterOperations,
+	invoiceId: string,
+): Promise<number> => {
+	const where: Where[] = [
+		{ field: "invoice_id", value: invoiceId },
+		{ field: "type", value: "INVOICE_APPLIED" },
+	];
+	const count = await ops.count("customer_balance_transactions", where);
+	if (count === 0) return 0;
+	const applications = await ops.findMany(
+		"customer_balance_transactions",
+		where,
+		{ limit: count },
+	);
+	const vat = await ops.sumBy("ledger_entries", "account", "amount", [
+		{ field: "source_type", value: BALANCE_SOURCE_TYPE },
+		{
+			field: "source_id",
+			value: applications.map((application) => application.id),
+			operator: "in",
+		},
+		{ field: "account", value: LedgerAccount.VAT_PAYABLE },
+		{ field: "direction", value: LedgerDirection.CREDIT },
+	]);
+	return vat.reduce((total, group) => total + Number(group.sum), 0);
+};
+
+export const returnAppliedBalance = async (
+	internalAdapter: InternalAdapter,
+	adapter: DBAdapter,
+	input: { invoiceId: string },
+	writer: CustomerBalanceWriter,
+): Promise<CustomerBalanceMovement | null> =>
+	runWithTransaction(
+		adapter,
+		async () => {
+			const ops = getAdapterOperations(adapter);
+			const found = await ops.findOne("invoices", [
+				{ field: "id", value: input.invoiceId },
+			]);
+			if (!found || Number(found.balance_applied) <= 0) return null;
+			const invoice = await lockInvoice(ops, found.id);
+			const customer = await lockCustomer(adapter, invoice.customer_id);
+			if (invoice.status !== InvoiceStatus.VOID) {
+				throw new ApiError(
+					`Invoice '${addPrefix("invoices", invoice.id)}' is ${invoice.status}; only a void invoice returns its applied balance.`,
+					"INVALID_STATUS_TRANSITION",
+					409,
+				);
+			}
+			const amount = Number(invoice.balance_applied);
+			if (amount > MAX_MOVEMENT) {
+				throw new Error(
+					`Invoice ${invoice.id} holds ${amount} of applied balance, above the ${MAX_MOVEMENT} limit of one balance movement.`,
+				);
+			}
+			const movement: MovementInsert = {
+				type: "INVOICE_VOID_RETURNED",
+				amount,
+				invoiceId: invoice.id,
+				description: `Returned from void invoice ${invoice.number}`,
+			};
+			const existing = await findExistingMovement(ops, customer.id, movement);
+			if (existing) {
+				return {
+					transaction: customerBalanceTransactionResponse(existing),
+					event: null,
+					created: false,
+				};
+			}
+			const tax = await appliedVatForInvoice(ops, invoice.id);
+			const { transaction, event, created } = await recordMovement(
+				internalAdapter,
+				adapter,
+				customer,
+				movement,
+				(sourceId) => balanceReturnedPosting({ amount, tax, sourceId }),
+				writer,
+			);
+			return { transaction, event, created };
+		},
+		{ requireTransaction: true },
+	);
+
+export const runCustomerBalanceEffects = async (
+	context: PaymentContext & { requestId?: string },
+	result: CustomerBalanceEffectsInput,
+): Promise<void> => {
+	const events =
+		"events" in result ? result.events : result.event ? [result.event] : [];
+	for (const event of events) {
+		await runPostCommitEffects({ context }, { event, scope: event.type });
+	}
+	if ("applications" in result && result.applications) {
+		for (const application of result.applications) {
+			await runSubscriptionRestoredEffects(context, application.restored);
+		}
+	}
+};
+
+export const findCustomerBalanceTransaction = async (
+	_internalAdapter: InternalAdapter,
+	adapter: DBAdapter,
+	id: string,
+): Promise<CustomerBalanceTransactionResponse | null> => {
+	const row = await getAdapterOperations(adapter).findOne(
+		"customer_balance_transactions",
+		[{ field: "id", value: id }],
+	);
+	return row ? customerBalanceTransactionResponse(row) : null;
+};
+
+export const listCustomerBalanceTransactions = async (
+	_internalAdapter: InternalAdapter,
+	adapter: DBAdapter,
+	input: {
+		customerId: string;
+		limit?: number;
+		starting_after?: string;
+		ending_before?: string;
+	},
+): Promise<CustomerBalanceTransactionListResponse> => {
+	const ops = getAdapterOperations(adapter);
+	const { rows, hasMore } = await createCursorPager(ops)(
+		"customer_balance_transactions",
+		[{ field: "customer_id", value: input.customerId }],
+		{
+			limit: input.limit,
+			startingAfter: input.starting_after,
+			endingBefore: input.ending_before,
+		},
+	);
+	return {
+		object: "list",
+		data: rows.map(customerBalanceTransactionResponse),
+		has_more: hasMore,
+		url: `/customers/${addPrefix("customers", input.customerId)}/balance_transactions`,
+	};
+};

@@ -137,6 +137,8 @@ export enum EventsEnum {
 	CUSTOMER_STATE_CHANGED = "customer.state_changed",
 	CUSTOMER_DELETED = "customer.deleted",
 
+	CUSTOMER_BALANCE_TRANSACTION_CREATED = "customer_balance_transaction.created",
+
 	DISCOUNT_CREATED = "discount.created",
 	DISCOUNT_UPDATED = "discount.updated",
 	DISCOUNT_DELETED = "discount.deleted",
@@ -360,6 +362,7 @@ export enum RefundReason {
 	DUPLICATE = "DUPLICATE",
 	FRAUDULENT = "FRAUDULENT",
 	OTHER = "OTHER",
+	EXTERNAL_REVERSAL = "EXTERNAL_REVERSAL",
 }
 
 export enum RefundStatus {
@@ -378,6 +381,17 @@ export enum LedgerAccount {
 	CREDITS_LIABILITY = "CREDITS_LIABILITY",
 	/** VAT collected on behalf of KRA. */
 	VAT_PAYABLE = "VAT_PAYABLE",
+	CUSTOMER_BALANCE = "CUSTOMER_BALANCE",
+}
+
+export enum CustomerBalanceTransactionType {
+	PRORATION_CREDIT = "PRORATION_CREDIT",
+	PAYMENT_RECEIPT = "PAYMENT_RECEIPT",
+	INVOICE_APPLIED = "INVOICE_APPLIED",
+	INVOICE_VOID_RETURNED = "INVOICE_VOID_RETURNED",
+	REFUND = "REFUND",
+	REFUND_RETURNED = "REFUND_RETURNED",
+	ADJUSTMENT = "ADJUSTMENT",
 }
 
 export enum LedgerDirection {

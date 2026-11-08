@@ -3,14 +3,27 @@
 
 import { pgEnum } from "drizzle-orm/pg-core";
 
+export const customerBalanceTransactionType = pgEnum(
+	"customer_balance_transaction_type",
+	[
+		"PRORATION_CREDIT",
+		"PAYMENT_RECEIPT",
+		"INVOICE_APPLIED",
+		"INVOICE_VOID_RETURNED",
+		"REFUND",
+		"REFUND_RETURNED",
+		"ADJUSTMENT",
+	],
+);
+
+export const currencyType = pgEnum("currency_type", ["KES"]);
+
 export const agentIdentityStatus = pgEnum("agent_identity_status", [
 	"ACTIVE",
 	"REVOKED",
 ]);
 
 export const productType = pgEnum("product_type", ["good", "service"]);
-
-export const currencyType = pgEnum("currency_type", ["KES"]);
 
 export const priceType = pgEnum("price_type", [
 	"ONE_TIME",
@@ -173,6 +186,7 @@ export const refundReason = pgEnum("refund_reason", [
 	"DUPLICATE",
 	"FRAUDULENT",
 	"OTHER",
+	"EXTERNAL_REVERSAL",
 ]);
 
 export const refundStatus = pgEnum("refund_status", [
@@ -190,6 +204,7 @@ export const ledgerAccount = pgEnum("ledger_account", [
 	"REFUNDS_PAYABLE",
 	"CREDITS_LIABILITY",
 	"VAT_PAYABLE",
+	"CUSTOMER_BALANCE",
 ]);
 
 export const ledgerDirection = pgEnum("ledger_direction", ["DEBIT", "CREDIT"]);

@@ -87,6 +87,11 @@ import {
 	retrieveCheckoutSessionByPublicToken,
 } from "./routes/checkout-sessions";
 import {
+	createCustomerBalanceTransaction,
+	listCustomerBalanceTransactions,
+	retrieveCustomerBalanceTransaction,
+} from "./routes/customer-balance-transactions";
+import {
 	createCustomer,
 	deleteCustomer,
 	listCustomers,
@@ -111,6 +116,7 @@ import {
 	updateInvoiceItem,
 } from "./routes/invoice-items";
 import {
+	applyInvoiceBalance,
 	createInvoice,
 	finalizeInvoice,
 	listInvoices,
@@ -418,6 +424,13 @@ export const createEndpointTree = (rateLimiters: RateLimiters) => {
 			list: listCustomers(rateLimiters),
 			state: retrieveCustomerState(rateLimiters),
 			stateByExternalId: retrieveCustomerStateByExternalId(rateLimiters),
+			balanceTransactions: {
+				list: listCustomerBalanceTransactions(rateLimiters),
+				create: createCustomerBalanceTransaction(rateLimiters),
+			},
+		},
+		customerBalanceTransactions: {
+			retrieve: retrieveCustomerBalanceTransaction(rateLimiters),
 		},
 		checkout: {
 			sessions: {
@@ -525,6 +538,7 @@ export const createEndpointTree = (rateLimiters: RateLimiters) => {
 			pay: payInvoice(rateLimiters),
 			void: voidInvoice(rateLimiters),
 			markUncollectible: markUncollectible(rateLimiters),
+			applyBalance: applyInvoiceBalance(rateLimiters),
 			list: listInvoices(rateLimiters),
 		},
 		invoiceItems: {

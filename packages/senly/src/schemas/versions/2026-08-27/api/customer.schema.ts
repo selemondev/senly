@@ -85,6 +85,7 @@ export const customerResponseSchema = z.object({
 	time_zone: z.string().nullable(),
 	default_payment_method: PaymentMethodIdSchema.nullable(),
 	test_clock_id: TestClockIdSchema.nullable(),
+	balance: z.number().int().nonnegative(),
 	deleted: z.boolean().default(false),
 	deleted_at: z.number().nullable(),
 	metadata: MetadataSchema.optional(),

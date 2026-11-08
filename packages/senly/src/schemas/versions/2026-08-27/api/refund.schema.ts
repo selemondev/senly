@@ -21,7 +21,9 @@ const TimestampSchema = z.number().int();
 export const refundCreateRequestSchema = z.object({
 	payment_intent_id: PaymentIntentIdSchema,
 	amount: z.number().int().positive().optional(),
-	reason: RefundReasonSchema.optional(),
+	reason: RefundReasonSchema.exclude([
+		RefundReason.EXTERNAL_REVERSAL,
+	]).optional(),
 	description: z.string().optional(),
 	metadata: MetadataSchema.optional(),
 });

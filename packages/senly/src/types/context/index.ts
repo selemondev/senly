@@ -38,6 +38,11 @@ import type {
 import type { ConnectionOptions } from "bullmq";
 
 import type { Clock } from "@/core/context/clock";
+import type {
+	CustomerBalanceMovement,
+	CustomerBalanceWriter,
+	InvoiceFinalizationBalance,
+} from "@/core/customer-balance";
 import type { AsyncLocalStorage } from "@/core/hooks";
 import type { ResolvedSenlyPlugin } from "@/core/plugins/runtime";
 import type {
@@ -811,7 +816,10 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 	finalizeInvoice(
 		invoice_id: string,
 		data?: InvoiceFinalizeRequest,
-		options?: { requireAutoAdvance?: boolean },
+		options?: {
+			requireAutoAdvance?: boolean;
+			balance?: InvoiceFinalizationBalance;
+		},
 	): Promise<InvoiceResponse | null>;
 	payInvoiceIfCurrent(
 		invoice_id: string,
@@ -832,6 +840,10 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		subscriptionId: string,
 	): Promise<InvoiceResponse | null>;
 	voidInvoice(invoice_id: string): Promise<InvoiceResponse | null>;
+	returnAppliedInvoiceBalance(
+		invoice_id: string,
+		writer: CustomerBalanceWriter,
+	): Promise<CustomerBalanceMovement | null>;
 	markUncollectible(invoice_id: string): Promise<InvoiceResponse | null>;
 	stopOpenInvoiceAutoAdvance(
 		invoice_id: string,

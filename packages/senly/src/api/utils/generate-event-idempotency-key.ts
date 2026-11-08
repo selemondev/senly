@@ -6,6 +6,7 @@ import { stripPrefix } from "@/core/db/utils";
 
 const ONE_TIME_EVENTS = new Set<EventsEnum>([
 	EventsEnum.CUSTOMER_CREATED,
+	EventsEnum.CUSTOMER_BALANCE_TRANSACTION_CREATED,
 	EventsEnum.AGENT_IDENTITY_CREATED,
 	EventsEnum.AGENT_AUTHORIZATION_POLICY_CREATED,
 	EventsEnum.AGENT_QUOTE_CREATED,
