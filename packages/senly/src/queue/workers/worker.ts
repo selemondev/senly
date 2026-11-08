@@ -120,9 +120,11 @@ import type {
 import { createDarajaProvider } from "@/core/payments/providers/daraja-provider";
 import {
 	claimReversalRequest,
+	isReversalClaimedByAnotherRefund,
 	isReversalRequestOutstanding,
 	REVERSAL_CLAIMED_BY_ANOTHER_REFUND,
 	REVERSAL_REQUESTED_AT,
+	refundProcessingAttempt,
 } from "@/core/payments/refund-reversal-claim";
 import { ProviderCapability, paymentRegistry } from "@/core/payments/registry";
 import { sweepIntent } from "@/core/payments/status-sweeper";
@@ -223,6 +225,7 @@ import {
 	enqueueInvoiceFinalize,
 	enqueuePaymentCallback,
 	enqueueRefundInitiation,
+	enqueueRefundResult,
 	enqueueSubscriptionDunning,
 	enqueueSubscriptionIncompleteExpiry,
 	enqueueSubscriptionResume,
@@ -2362,7 +2365,12 @@ export const markRefundInitiationFailed = async (
 	internalAdapter: InternalAdapter,
 	adapter: DBAdapter,
 	apiVersion: ApiVersion,
-	refund: { id: string; status: string; provider_metadata: unknown },
+	refund: {
+		id: string;
+		status: string;
+		payment_intent_id: string;
+		provider_metadata: unknown;
+	},
 	lastError: PaymentError,
 	extraMetadata?: Record<string, unknown>,
 ) => {
@@ -2372,8 +2380,9 @@ export const markRefundInitiationFailed = async (
 
 	const change = await atomicStateChange(adapter, internalAdapter, {
 		requireTransaction: true,
-		execute: () =>
-			internalAdapter.updateRefundStatusIfCurrent(
+		execute: async () => {
+			await internalAdapter.lockPaymentIntent(refund.payment_intent_id);
+			const failed = await internalAdapter.updateRefundStatusIfCurrent(
 				refund.id,
 				[RefundStatus.PROCESSING],
 				{
@@ -2385,13 +2394,26 @@ export const markRefundInitiationFailed = async (
 						...extraMetadata,
 					},
 				},
-			),
+			);
+			if (!failed) return null;
+			const siblings = await internalAdapter.findRefundsByPaymentIntent(
+				failed.payment_intent_id,
+			);
+			return {
+				refund: failed,
+				flaggedRefunds: siblings.filter(
+					(sibling) =>
+						sibling.status === RefundStatus.PROCESSING &&
+						reversalState(sibling).conflicting_refund_id === failed.id,
+				),
+			};
+		},
 		event: (result) =>
 			result
 				? {
 						type: EventsEnum.REFUND_FAILED,
 						data: {
-							refund: result,
+							refund: result.refund,
 							error: lastError,
 						},
 						object_type: "refund",
@@ -2406,8 +2428,8 @@ export const markRefundInitiationFailed = async (
 				: null,
 	});
 
-	const failedRefund = change.result;
-	if (!failedRefund) return;
+	if (!change.result) return;
+	const failedRefund = change.result.refund;
 
 	await emitRefundLifecycle(
 		context,
@@ -2427,6 +2449,12 @@ export const markRefundInitiationFailed = async (
 			},
 		},
 	);
+
+	for (const flagged of change.result.flaggedRefunds) {
+		await runWorkerPostCommitEffects(context, null, "refund.recheck", () =>
+			requeueStoredReversalResult(context, flagged, failedRefund),
+		);
+	}
 };
 
 const resolveReversalShillings = async (
@@ -2774,6 +2802,7 @@ const reversalStateSchema = z.object({
 		.union([z.number(), z.string()])
 		.optional()
 		.catch(undefined),
+	reconciliation: z.looseObject({}).optional().catch(undefined),
 });
 
 const reversalState = (refund: RefundResponse) =>
@@ -2788,6 +2817,44 @@ const holdsReversalClaim = (sibling: RefundResponse) => {
 		(state.originator_conversation_id !== undefined ||
 			isReversalRequestOutstanding(sibling))
 	);
+};
+
+const storedReversalResultSchema = z.object({
+	reversal_result: z.record(z.string(), z.unknown()),
+	reversal_result_code: z.union([z.number(), z.string()]),
+	reversal_result_desc: z.string(),
+	reversal_transaction_id: z.string().nullish(),
+});
+
+const requeueStoredReversalResult = async (
+	context: PaymentContext,
+	flagged: RefundResponse,
+	released: RefundResponse,
+) => {
+	if (!context.internalQueues) {
+		throw new Error(
+			`Payment queues are not configured; refund ${flagged.id} cannot have its reversal Result decided again`,
+		);
+	}
+	const stored = storedReversalResultSchema.parse(flagged.provider_metadata);
+	await enqueueRefundResult(context.internalQueues, {
+		refund_id: flagged.id,
+		provider: flagged.provider,
+		provider_account_id: DARAJA_PROVIDER_ACCOUNT_ID,
+		provider_event_id: hashProviderPayload({
+			provider: flagged.provider,
+			kind: "reversal.recheck",
+			refund_id: flagged.id,
+			refund_attempt: refundProcessingAttempt(flagged),
+			released_refund_id: released.id,
+			released_refund_attempt: refundProcessingAttempt(released),
+		}),
+		provider_event_payload_hash: hashProviderPayload(stored.reversal_result),
+		result_code: stored.reversal_result_code,
+		result_description: stored.reversal_result_desc,
+		provider_transaction_id: stored.reversal_transaction_id ?? undefined,
+		raw_callback: stored.reversal_result,
+	});
 };
 
 type ReversalClaim =
@@ -3077,7 +3144,16 @@ const applyRefundResult = async (
 												: {}),
 										}
 									: { failed_at: now(), last_error: lastError }),
-								provider_metadata: reversalResultMetadata,
+								provider_metadata: isReversalClaimedByAnotherRefund(current)
+									? {
+											...reversalResultMetadata,
+											reconciliation: {
+												...reversalState(current).reconciliation,
+												pending: false,
+												resolved_at_ms: realClock.now().getTime(),
+											},
+										}
+									: reversalResultMetadata,
 							},
 						);
 					if (!transitioned) {
