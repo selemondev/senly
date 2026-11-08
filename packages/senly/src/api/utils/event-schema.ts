@@ -149,6 +149,12 @@ const EVENT_NAME_KEYS = new Set([
 	normalizeRedactionKey("customer_name"),
 ]);
 const MIN_FULL_PHONE_DIGITS = 9;
+const ACCOUNT_REFERENCE_KEYS = new Set(
+	["bill_ref_number", "billreference", "account_reference"].map(
+		normalizeRedactionKey,
+	),
+);
+const PHONE_NUMBER_REFERENCE = /^\+?[\d\s-]+$/;
 
 // STRUCTURAL: event data is whatever the emitter passed, including raw provider fields.
 const redactEventPhone = (value: unknown): unknown => {
@@ -176,6 +182,14 @@ const redactEventEntry = (key: string, value: unknown): unknown => {
 	}
 	if (PHONE_KEY_PARTS.some((part) => normalized.includes(part))) {
 		return redactEventPhone(value);
+	}
+	if (
+		ACCOUNT_REFERENCE_KEYS.has(normalized) &&
+		(typeof value === "string" || typeof value === "number") &&
+		PHONE_NUMBER_REFERENCE.test(String(value).trim()) &&
+		String(value).replace(/\D/g, "").length >= MIN_FULL_PHONE_DIGITS
+	) {
+		return REDACTED;
 	}
 	return redactEventValue(value);
 };
