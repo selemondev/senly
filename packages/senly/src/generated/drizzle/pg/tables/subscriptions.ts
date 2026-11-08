@@ -13,6 +13,7 @@ import {
 	pgTable,
 	timestamp,
 	uuid,
+	varchar,
 } from "drizzle-orm/pg-core";
 import { uuidv7 } from "uuidv7";
 
@@ -113,6 +114,9 @@ export const subscriptionSchema: any = pgTable(
 			withTimezone: true,
 			mode: "date",
 		}),
+		billingTimeZone: varchar("billing_time_zone", { length: 64 })
+			.notNull()
+			.default("UTC"),
 	},
 	(table) => [
 		foreignKey({

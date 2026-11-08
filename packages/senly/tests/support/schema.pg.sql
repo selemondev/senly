@@ -377,6 +377,7 @@ create table "subscriptions" (
   "resumes_at" timestamp(6) with time zone,
   "resume_prorated_period_end" timestamp(6) with time zone,
   "billing_cycle_anchor" timestamp(6) with time zone,
+  "billing_time_zone" varchar(64) collate pg_catalog.ucs_basic not null default 'UTC',
   constraint "subscriptions_collection_method_days_check" check ((("collection_method" = 'SEND_INVOICE') AND ("days_until_due" is not null) AND ("days_until_due" > 0)) OR ("collection_method" = 'CHARGE_AUTOMATICALLY')),
   constraint "subscriptions_period_range_check" check ("current_period_start" < "current_period_end"),
   constraint "subscriptions_trial_range_check" check (("trial_start" is null) OR ("trial_end" is null) OR ("trial_start" < "trial_end")),

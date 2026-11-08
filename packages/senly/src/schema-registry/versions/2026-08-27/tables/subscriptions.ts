@@ -74,6 +74,10 @@ export const subscriptionSchema = defineTable(
 		resumesAt: column.timestamptz("resumes_at"),
 		resumeProratedPeriodEnd: column.timestamptz("resume_prorated_period_end"),
 		billingCycleAnchor: column.timestamptz("billing_cycle_anchor"),
+		billingTimeZone: column
+			.string("billing_time_zone", { length: 64 })
+			.default("UTC")
+			.notNull(),
 	},
 	(table) => ({
 		subscriptionsCustomerStatusIdxIndex: index(
