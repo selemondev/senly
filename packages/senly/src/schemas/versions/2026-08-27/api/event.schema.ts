@@ -73,6 +73,9 @@ export const EventResponseSchema = z.object({
 		.nullable()
 		.describe("The request ID of the API call that triggered this event."),
 	created_at: IntegerSchema.describe("Unix timestamp."),
+	redacted_at: IntegerSchema.nullable().describe(
+		"Unix timestamp of the event data removal; null while the data is retained.",
+	),
 });
 
 export const EventListResponseSchema = z.object({

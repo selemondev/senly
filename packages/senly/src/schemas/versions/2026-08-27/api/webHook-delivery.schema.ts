@@ -42,6 +42,7 @@ export const webhookDeliveryResponseSchema = z.object({
 	headers: z.record(z.string(), z.string()).nullable(),
 	status_code: IntegerSchema.nullable(),
 	response_body: z.string().nullable(),
+	payload_redacted_at: TimestampSchema.nullable(),
 	response_time_ms: IntegerSchema.nullable(),
 	error: z.string().nullable(),
 	status: WebhookStatusSchema,
