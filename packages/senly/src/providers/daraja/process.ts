@@ -42,6 +42,7 @@ import {
 } from "./idempotency";
 import {
 	findIssuedTransactionStatusQuery,
+	isC2BConfirmationConflicting,
 	recordC2BContradiction,
 } from "./status-query";
 import { formatDarajaTimestamp } from "./time";
@@ -375,7 +376,8 @@ export const processStkCallback = async (
 export type TransactionStatusResultRejection =
 	| "unknown_originator_conversation"
 	| "c2b_not_confirmed"
-	| "c2b_contradicted";
+	| "c2b_contradicted"
+	| "c2b_conflicting_confirmations";
 
 const INITIATOR_ERROR_RESULT_CODES = new Set<number | string>([
 	21, 2001, 2028, 8006,
@@ -486,6 +488,26 @@ export const processTransactionStatusResult = async (
 					verdict.kind === "contradicted"
 						? ("c2b_contradicted" as const)
 						: ("c2b_not_confirmed" as const),
+			};
+		}
+		if (
+			await isC2BConfirmationConflicting(context.options.redis, transactionId)
+		) {
+			context.logger?.error(
+				"Daraja transaction status Result confirms a C2B payment whose confirmations name different accounts; settling nothing",
+				{
+					code: "DARAJA_C2B_CONFIRMATION_CONFLICT",
+					provider: {
+						provider: PaymentProviders.DARAJA,
+						providerTransactionId: transactionId,
+					},
+				},
+			);
+			return {
+				received: true as const,
+				matched: false,
+				result,
+				rejection: "c2b_conflicting_confirmations" as const,
 			};
 		}
 		return {
