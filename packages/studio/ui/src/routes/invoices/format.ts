@@ -51,6 +51,10 @@ export const formatZonedTime = (
 		: format.format(at);
 };
 
+export const invoiceNumberLabel = (invoice: {
+	number: string | null;
+}): string => invoice.number ?? "Draft";
+
 export const attemptOf = (attempt: number, maxAttempts: number): string =>
 	`${COUNT.format(attempt)} of ${COUNT.format(maxAttempts)}`;
 

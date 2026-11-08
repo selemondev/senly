@@ -53,6 +53,7 @@ import { currentClock, now, realClock } from "@/core/context/clock";
 import type { ModelMap } from "@/core/db/hooks";
 import { resolveDiscountApplicability } from "@/core/discounts/applicability";
 import { isUniqueConstraintViolation } from "@/core/idempotency";
+import { createInvoiceNumberAllocator } from "@/core/invoices/invoice-number";
 import { productTaxAmount } from "@/core/ledger/tax-allocation";
 import { nextReminderCheckAt } from "@/core/payments/dunning-cadence";
 import {
@@ -250,12 +251,7 @@ import {
 import type { Metadata } from "@/core/utils/metadata";
 
 import { getAdapterOperations } from "../hooks";
-import {
-	addPrefix,
-	generateInvoiceNumber,
-	stripPrefix,
-	toUnix,
-} from "../utils";
+import { addPrefix, stripPrefix, toUnix } from "../utils";
 import { createCursorPager, createKeysetPager } from "./internal/pagination";
 import { createTransactionMethods } from "./internal/transactions";
 
@@ -2285,7 +2281,7 @@ const subscriptionItemGone = (itemId: string) =>
 export const createInternalAdapter = (
 	adapter: DBAdapter<SenlyOptions>,
 	options: {
-		generateInvoiceNumber?: () => string;
+		invoiceNumberPrefix?: string;
 		allowSharedMeterSubscriptions?: boolean;
 		defaultBillingTimeZone?: string;
 		finalizationGraceMs?: number;
@@ -2309,6 +2305,10 @@ export const createInternalAdapter = (
 	} = getAdapterOperations(adapter);
 	const cursorPage = createCursorPager({ findMany, findOne });
 	const keysetPage = createKeysetPager({ findMany, findOne });
+	const invoiceNumbers = createInvoiceNumberAllocator(
+		{ create, findOne, increment },
+		options.invoiceNumberPrefix,
+	);
 
 	const failQueuedDeliveries = (endpointId: string, error: string) =>
 		updateMany(
@@ -3833,17 +3833,6 @@ export const createInternalAdapter = (
 		}
 	};
 
-	const allocateInvoiceNumber = async (): Promise<string> => {
-		for (let attempt = 0; attempt < 5; attempt += 1) {
-			const number = (options.generateInvoiceNumber ?? generateInvoiceNumber)();
-			const taken = await findOne("invoices", [
-				{ field: "number", value: number },
-			]);
-			if (!taken) return number;
-		}
-		throw new Error("Could not allocate a free invoice number");
-	};
-
 	const lockSubscription = async (
 		subscriptionId: string,
 	): Promise<SubscriptionStatus | null> => {
@@ -4897,7 +4886,6 @@ export const createInternalAdapter = (
 
 				const invoiceTimestamps = createTimestampPair();
 				let invoice: DbInvoice = await create("invoices", {
-					number: await allocateInvoiceNumber(),
 					customer_id: subscription.customer_id,
 					test_clock_id: customer.test_clock_id,
 					subscription_id: subscriptionId,
@@ -5208,7 +5196,6 @@ export const createInternalAdapter = (
 			const changedAt = now();
 			const invoiceTimestamps = createTimestampPair();
 			const invoice = await create("invoices", {
-				number: await allocateInvoiceNumber(),
 				customer_id: current.customer_id,
 				test_clock_id: customer.test_clock_id,
 				subscription_id: subscriptionId,
@@ -5531,6 +5518,8 @@ export const createInternalAdapter = (
 		},
 
 		lockCustomer,
+
+		ensureInvoiceNumberSequence: invoiceNumbers.ensureSequence,
 
 		bumpCustomerStateVersion: async (customerId: string) => {
 			const version = await increment(
@@ -7320,7 +7309,6 @@ export const createInternalAdapter = (
 
 					const invoiceTimestamps = createTimestampPair();
 					const invoice = await create("invoices", {
-						number: await allocateInvoiceNumber(),
 						customer_id: subscription.customer_id,
 						test_clock_id: customer.test_clock_id,
 						subscription_id: sub.id,
@@ -7410,7 +7398,7 @@ export const createInternalAdapter = (
 							status: PaymentIntentStatus.REQUIRES_CONFIRMATION,
 							subscription_id: sub.id,
 							invoice_id: invoice.id,
-							description: `Subscription ${sub.id} - Invoice ${invoice.number}`,
+							description: `Subscription ${sub.id}`,
 							metadata: {},
 							...paymentIntentTimestamps,
 						});
@@ -8272,7 +8260,6 @@ export const createInternalAdapter = (
 
 						const invoiceTimestamps = createTimestampPair();
 						const invoice = await create("invoices", {
-							number: await allocateInvoiceNumber(),
 							customer_id: result.customer_id,
 							test_clock_id: customer.test_clock_id,
 							subscription_id: subscriptionId,
@@ -9446,7 +9433,6 @@ export const createInternalAdapter = (
 					: undefined;
 			const result = await create("invoices", {
 				...rest,
-				number: await allocateInvoiceNumber(),
 				test_clock_id: await customerTestClockId(invoice.customer_id),
 				collection_method: invoice.collection_method as CollectionMethod,
 				metadata: invoice.metadata ?? {},
@@ -9720,43 +9706,55 @@ export const createInternalAdapter = (
 					? generatePublicToken("pay")
 					: undefined;
 
-			const result = await update(
-				"invoices",
-				[
-					{ field: "id", value: invoiceId },
-					{ field: "status", value: InvoiceStatus.DRAFT },
-					...(options?.requireAutoAdvance
-						? [{ field: "auto_advance", value: true }]
-						: []),
-				],
-				{
-					status: InvoiceStatus.OPEN,
-					finalized_at: finalizedAt,
-					...(dueDate ? { due_date: dueDate } : {}),
-					...(data?.auto_advance !== undefined
-						? { auto_advance: data.auto_advance }
-						: {}),
-					...(paymentToken ? { payment_token: paymentToken } : {}),
-				},
-			);
-			if (!result) return null;
-			if (result.amount_due > 0) {
-				return buildInvoiceResponseWithLines(result, findMany);
-			}
-			const settled = await update(
-				"invoices",
-				[
-					{ field: "id", value: invoiceId },
-					{ field: "status", value: InvoiceStatus.OPEN },
-				],
-				{
-					status: InvoiceStatus.PAID,
-					amount_paid: result.total,
-					amount_due: 0,
-					paid_at: finalizedAt,
-				},
-			);
-			return buildInvoiceResponseWithLines(settled ?? result, findMany);
+			return runWithTransaction(adapter, async () => {
+				const draft = await update(
+					"invoices",
+					[
+						{ field: "id", value: invoiceId },
+						{ field: "status", value: InvoiceStatus.DRAFT },
+						...(options?.requireAutoAdvance
+							? [{ field: "auto_advance", value: true }]
+							: []),
+					],
+					{ updated_at: realClock.now() },
+				);
+				if (!draft) return null;
+				const result = await update(
+					"invoices",
+					[
+						{ field: "id", value: invoiceId },
+						{ field: "status", value: InvoiceStatus.DRAFT },
+					],
+					{
+						status: InvoiceStatus.OPEN,
+						number: await invoiceNumbers.allocate(),
+						finalized_at: finalizedAt,
+						...(dueDate ? { due_date: dueDate } : {}),
+						...(data?.auto_advance !== undefined
+							? { auto_advance: data.auto_advance }
+							: {}),
+						...(paymentToken ? { payment_token: paymentToken } : {}),
+					},
+				);
+				if (!result) return null;
+				if (result.amount_due > 0) {
+					return buildInvoiceResponseWithLines(result, findMany);
+				}
+				const settled = await update(
+					"invoices",
+					[
+						{ field: "id", value: invoiceId },
+						{ field: "status", value: InvoiceStatus.OPEN },
+					],
+					{
+						status: InvoiceStatus.PAID,
+						amount_paid: result.total,
+						amount_due: 0,
+						paid_at: finalizedAt,
+					},
+				);
+				return buildInvoiceResponseWithLines(settled ?? result, findMany);
+			});
 		},
 
 		payInvoiceIfCurrent: async (

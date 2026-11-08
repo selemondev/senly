@@ -65,6 +65,7 @@ import { getAdapterOperations } from "@/core/db/hooks";
 import { stripPrefix } from "@/core/db/utils";
 import { isUniqueConstraintViolation } from "@/core/idempotency";
 import { enqueueInvoiceFinalizedEmail } from "@/core/invoices/finalized-email";
+import { finalizedInvoiceNumber } from "@/core/invoices/invoice-number";
 import type { InvoicePaymentOutcome } from "@/core/invoices/settle-invoice";
 import {
 	applySucceededPaymentToInvoice,
@@ -4694,7 +4695,7 @@ export const runInvoiceDunningAction = async (
 		customer_id: invoice.customer_id,
 		data: {
 			invoice_id: invoice.id,
-			invoice_number: invoice.number,
+			invoice_number: finalizedInvoiceNumber(invoice),
 			amount_due: invoice.amount_due,
 			payment_link: paymentLink,
 			due_date: dueDate,
@@ -5613,7 +5614,7 @@ const retrySubscriptionPayment = async (
 				data: {
 					subscription_id: data.subscription_id,
 					invoice_id: invoice.id,
-					invoice_number: invoice.number,
+					invoice_number: finalizedInvoiceNumber(invoice),
 					amount_due: invoice.amount_due,
 					payment_link: await invoicePaymentLink(context, invoice.id),
 					max_attempts: data.max_attempts,
@@ -5894,7 +5895,7 @@ const sendDunningReminder = async (
 			customer_id: reminded.customer_id,
 			data: {
 				invoice_id: reminded.id,
-				invoice_number: reminded.number,
+				invoice_number: finalizedInvoiceNumber(reminded),
 				amount_due: reminded.amount_due,
 				payment_link: await invoicePaymentLink(context, reminded.id),
 				attempt: data.attempt,

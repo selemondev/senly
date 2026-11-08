@@ -51,7 +51,7 @@ import "../domain.css";
 import { DomainErrorPanel } from "../customers/errors";
 import { useListHotkeys } from "../use-list-hotkeys";
 import { INVOICE_STATUSES, InvoiceStatusBadge } from "./detail";
-import { showsAmountDue } from "./format";
+import { invoiceNumberLabel, showsAmountDue } from "./format";
 import { invoiceQueryFromSearch, NUMBER_TERM_MAX } from "./search";
 import type { InvoicesSearch } from "./search";
 import { InvoiceCreateSheet } from "./write";
@@ -75,7 +75,7 @@ const INVOICE_COLUMNS: ReadonlyArray<DomainColumn<InvoiceSummary>> = [
 		kind: "text",
 		priority: 1,
 		className: "domain-rows__name",
-		title: (invoice) => invoice.number,
+		title: (invoice) => invoiceNumberLabel(invoice),
 		cell: (invoice) => (
 			<Link
 				to="/invoices/$id"
@@ -84,7 +84,7 @@ const INVOICE_COLUMNS: ReadonlyArray<DomainColumn<InvoiceSummary>> = [
 				className="domain-rows__link"
 				translate="no"
 			>
-				{invoice.number}
+				{invoiceNumberLabel(invoice)}
 			</Link>
 		),
 	},
