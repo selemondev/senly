@@ -31,7 +31,9 @@ export type BenefitField =
 	| "owner"
 	| "repository"
 	| "permission"
-	| "channelId";
+	| "channelId"
+	| "limitKey"
+	| "limitValue";
 
 export const BENEFIT_FIELDS: Readonly<
 	Record<BenefitField, { key: string; label: string }>
@@ -49,6 +51,8 @@ export const BENEFIT_FIELDS: Readonly<
 	repository: { key: "repository", label: "Repository" },
 	permission: { key: "permission", label: "Permission" },
 	channelId: { key: "channel_id", label: "Channel ID" },
+	limitKey: { key: "key", label: "Key" },
+	limitValue: { key: "limit", label: "Limit" },
 };
 
 export const BENEFIT_TYPE_FIELDS: Readonly<
@@ -62,6 +66,7 @@ export const BENEFIT_TYPE_FIELDS: Readonly<
 	DISCORD: ["guildId", "roleId"],
 	GITHUB_REPOSITORY: ["owner", "repository", "permission"],
 	SLACK_CONNECT: ["channelId"],
+	LIMIT: ["limitKey", "limitValue"],
 };
 
 export const BENEFIT_TYPE_HINTS: Readonly<Record<BenefitType, string>> = {
@@ -73,6 +78,7 @@ export const BENEFIT_TYPE_HINTS: Readonly<Record<BenefitType, string>> = {
 	DISCORD: "Adds customers to a Discord server, with an optional role.",
 	GITHUB_REPOSITORY: "Invites customers to a GitHub repository.",
 	SLACK_CONNECT: "Invites customers to a Slack channel.",
+	LIMIT: "Sets a number the app enforces, like 5 seats or 10 projects.",
 };
 
 export const GITHUB_PERMISSION_LABELS: Readonly<Record<string, string>> = {
@@ -129,6 +135,8 @@ const EMPTY_FIELDS: { [Field in BenefitField]: string } = {
 	repository: "",
 	permission: "",
 	channelId: "",
+	limitKey: "",
+	limitValue: "",
 };
 
 const ALL_FIELDS = Object.keys(EMPTY_FIELDS) as BenefitField[];
@@ -231,6 +239,8 @@ const REQUIRED: Partial<Record<TextField, string>> = {
 	owner: "Choose a repository",
 	repository: "Choose a repository",
 	channelId: "Enter the Slack channel ID",
+	limitKey: "Enter the key the app checks, like seats",
+	limitValue: "Enter the limit, like 5",
 };
 
 const NOUNS: Record<TextField, string> = {
@@ -250,6 +260,8 @@ const NOUNS: Record<TextField, string> = {
 	repository: "repository name",
 	permission: "permission",
 	channelId: "channel ID",
+	limitKey: "key",
+	limitValue: "limit",
 };
 
 const NUMBERS: Partial<Record<TextField, string>> = {
@@ -257,6 +269,7 @@ const NUMBERS: Partial<Record<TextField, string>> = {
 	limitActivations:
 		"Enter a whole number of activations, 1 or more, or leave it empty",
 	expiresDays: "Enter a whole number of days, 1 or more, or leave it empty",
+	limitValue: "Enter a whole number from 0 to 2,147,483,647",
 };
 
 const NUMBER_UNITS: Partial<Record<TextField, string>> = {
@@ -269,6 +282,8 @@ const FORMATS: Partial<Record<TextField, string>> = {
 	slug: "Use lowercase letters and digits joined by single hyphens, like priority-support",
 	prefix: "Use up to 20 uppercase letters and digits, like PRO",
 	permission: "Choose a permission from the list",
+	limitKey:
+		"Use lowercase letters and digits joined by single hyphens or underscores, like api_keys",
 };
 
 const COUNT = new Intl.NumberFormat("en-US");

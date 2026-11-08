@@ -104,6 +104,7 @@ import type {
 	CustomerCreate as PublicCustomerCreate,
 	CustomerDeleteResponse,
 	CustomerListResponse,
+	EntitlementOverrideResponse,
 	CustomerResponse as PublicCustomerResponse,
 	CustomerUpdate,
 	DiscountCreateRequest,
@@ -267,6 +268,7 @@ import { DEFAULT_VERSION } from "@/core/utils/version";
 
 import { getAdapterOperations } from "../hooks";
 import { addPrefix, stripPrefix, toUnix } from "../utils";
+import { createEntitlementOverrideMethods } from "./internal/entitlement-overrides";
 import { createCursorPager, createKeysetPager } from "./internal/pagination";
 import { createTransactionMethods } from "./internal/transactions";
 
@@ -489,6 +491,17 @@ type EventDataMap = {
 	};
 	[EventsEnum.SUBSCRIPTION_SEAT_REVOKED]: {
 		subscription_seat: SubscriptionSeatResponse;
+	};
+
+	[EventsEnum.ENTITLEMENT_OVERRIDE_CREATED]: {
+		entitlement_override: EntitlementOverrideResponse;
+	};
+	[EventsEnum.ENTITLEMENT_OVERRIDE_UPDATED]: {
+		entitlement_override: EntitlementOverrideResponse;
+		previous_attributes: UnknownRecord;
+	};
+	[EventsEnum.ENTITLEMENT_OVERRIDE_DELETED]: {
+		entitlement_override: EntitlementOverrideResponse;
 	};
 
 	[EventsEnum.SUBSCRIPTION_SCHEDULE_CREATED]: {
@@ -12747,6 +12760,14 @@ export const createInternalAdapter = (
 			ops: { create, findOne, findMany, update },
 			transactionResponse,
 			createTimestampPair,
+		}),
+
+		...createEntitlementOverrideMethods({
+			create,
+			findOne,
+			findMany,
+			update,
+			remove,
 		}),
 
 		createPaymentReceipt: async (receipt) => {

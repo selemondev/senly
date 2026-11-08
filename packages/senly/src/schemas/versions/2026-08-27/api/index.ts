@@ -90,6 +90,7 @@ export {
 	fileDownloadsBenefitPropertiesSchema,
 	githubRepositoryBenefitPropertiesSchema,
 	licenseKeysBenefitPropertiesSchema,
+	limitBenefitPropertiesSchema,
 	type ProductBenefitAttachRequest,
 	type ProductBenefitListRequest,
 	type ProductBenefitListResponse,
@@ -176,6 +177,21 @@ export {
 	customerBalanceTransactionRetrieveRequestSchema,
 } from "./customer-balance-transaction.schema";
 export { customerStateSchema } from "./customer-state.schema";
+export {
+	type EntitlementOverrideDeletedResponse,
+	type EntitlementOverrideListResponse,
+	type EntitlementOverrideResponse,
+	type EntitlementOverrideSetRequest,
+	entitlementKeySchema,
+	entitlementLimitSchema,
+	entitlementOverrideDeletedResponseSchema,
+	entitlementOverrideListResponseSchema,
+	entitlementOverrideParamsSchema,
+	entitlementOverrideResponseSchema,
+	entitlementOverrideSetSchema,
+	entitlementOverrideSubscriptionParamsSchema,
+	MAX_ENTITLEMENT_LIMIT,
+} from "./entitlement-override.schema";
 export {
 	type DiscountCreateRequest,
 	type DiscountDeleteRequest,

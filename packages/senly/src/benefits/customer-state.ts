@@ -4,6 +4,7 @@ import type {
 	CustomerStateGrant,
 } from "@senly/shared";
 
+import { type LimitGrant, mergeLimits } from "@/core/benefits/limits";
 import type { BenefitGrantResponse, BenefitResponse } from "@/core/schemas";
 import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
 import type { InternalAdapter } from "@/core/types/context";
@@ -79,15 +80,19 @@ export const buildCustomerState = async (
 	const granted = await internalAdapter.findGrantedBenefitGrantsByCustomer(
 		customer.id,
 	);
+	const overrides = await internalAdapter.findEntitlementOverridesByCustomer(
+		customer.id,
+	);
 	const benefits = await internalAdapter.findBenefitsByIds([
 		...new Set(granted.map((grant) => grant.benefit_id)),
 	]);
 	const subscriptions = await internalAdapter.findSubscriptionPeriodsByIds([
-		...new Set(
-			granted.flatMap((grant) =>
+		...new Set([
+			...granted.flatMap((grant) =>
 				grant.subscription_id ? [grant.subscription_id] : [],
 			),
-		),
+			...overrides.map((entry) => entry.subscription_id),
+		]),
 	]);
 	const benefitById = new Map(benefits.map((benefit) => [benefit.id, benefit]));
 	const subscriptionById = new Map(
@@ -208,6 +213,7 @@ export const buildCustomerState = async (
 		]),
 	);
 
+	const limitGrants: LimitGrant[] = [];
 	const entries: CustomerStateBenefit[] = [];
 	for (const grants of grantsByBenefit.values()) {
 		const benefit = (grants[0] as LiveGrant).benefit;
@@ -293,8 +299,40 @@ export const buildCustomerState = async (
 				});
 				break;
 			}
+			case "LIMIT": {
+				const key = stringProperty(benefit.properties, "key") ?? "";
+				const value = benefit.properties.limit;
+				const limit = typeof value === "number" ? value : 0;
+				entries.push({ ...base, type: "LIMIT", key, limit });
+				for (const entry of grants) {
+					limitGrants.push({
+						key,
+						limit,
+						benefit_id: benefit.id,
+						subscription_id:
+							entry.state.source.kind === "subscription"
+								? entry.state.source.subscription_id
+								: null,
+					});
+				}
+				break;
+			}
 		}
 	}
+
+	const liveOverrides = overrides.flatMap((entry) => {
+		const subscription = subscriptionById.get(entry.subscription_id);
+		return subscription && isLiveSubscriptionStatus(subscription.status)
+			? [
+					{
+						key: entry.key,
+						limit: entry.limit,
+						subscription_id: entry.subscription_id,
+						override_id: entry.id,
+					},
+				]
+			: [];
+	});
 
 	return {
 		object: "customer_state",
@@ -302,5 +340,9 @@ export const buildCustomerState = async (
 		version,
 		generated_at: Math.floor(now.getTime() / 1000),
 		benefits: entries,
+		limits: mergeLimits(
+			limitGrants.filter((entry) => entry.key !== ""),
+			liveOverrides,
+		),
 	};
 };
