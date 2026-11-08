@@ -14,6 +14,7 @@ import {
 	RefundReason,
 } from "@senly/shared";
 
+import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import { runWithTransaction } from "@/core/context";
 import { now } from "@/core/context/clock";
 import {
@@ -39,6 +40,10 @@ import {
 	computeRefundableAmount,
 	REFUND_CONSUMING_STATUSES,
 } from "@/core/schemas";
+import {
+	restoreSubscriptionAfterPayment,
+	type SubscriptionStatusChange,
+} from "@/core/subscriptions/dunning";
 import type { InternalAdapter } from "@/core/types/context";
 import type { DBAdapter, Where } from "@/core/types/db/adapter";
 import type { DbCreditNote, DbInvoice } from "@/core/types/db/schema/db";
@@ -64,6 +69,7 @@ export interface CreditNoteChange {
 	invoice: InvoiceResponse;
 	refund: RefundResponse | null;
 	events: EventResponse[];
+	restored: SubscriptionStatusChange | null;
 }
 
 const POST_PAYMENT_OUTCOMES: ReadonlySet<string> = new Set([
@@ -528,7 +534,10 @@ export const createCreditNote = async (
 						object_id: created.id,
 						api_version: writer.apiVersion,
 						request_id: writer.requestId,
-						idempotency_key: `${EventsEnum.REFUND_CREATED}:${created.id}`,
+						idempotency_key: generateEventIdempotencyKey(
+							EventsEnum.REFUND_CREATED,
+							created.id,
+						),
 					}),
 				);
 				await audit(
@@ -544,6 +553,31 @@ export const createCreditNote = async (
 			const creditNote = creditNoteResponse(row);
 			const invoice = await internalAdapter.findInvoiceById(invoiceId);
 			if (!invoice) throw new Error(`Invoice ${invoiceId} not found`);
+			const paidByCredit =
+				request.outcome === CreditNoteOutcome.REDUCE_AMOUNT_DUE &&
+				invoice.status === InvoiceStatus.PAID;
+			if (paidByCredit) {
+				events.push(
+					await internalAdapter.createEvent({
+						type: EventsEnum.INVOICE_PAID,
+						data: { invoice },
+						object_type: "invoice",
+						object_id: invoiceId,
+						api_version: writer.apiVersion,
+						request_id: writer.requestId,
+						idempotency_key: generateEventIdempotencyKey(
+							EventsEnum.INVOICE_PAID,
+							invoiceId,
+						),
+					}),
+				);
+			}
+			const restored = paidByCredit
+				? await restoreSubscriptionAfterPayment(internalAdapter, invoice, {
+						apiVersion: writer.apiVersion,
+						requestId: writer.requestId ?? "",
+					})
+				: null;
 			events.unshift(
 				await internalAdapter.createEvent({
 					type: EventsEnum.CREDIT_NOTE_CREATED,
@@ -552,7 +586,10 @@ export const createCreditNote = async (
 					object_id: row.id,
 					api_version: writer.apiVersion,
 					request_id: writer.requestId,
-					idempotency_key: `${EventsEnum.CREDIT_NOTE_CREATED}:${creditNote.id}`,
+					idempotency_key: generateEventIdempotencyKey(
+						EventsEnum.CREDIT_NOTE_CREATED,
+						creditNote.id,
+					),
 				}),
 			);
 			await audit(
@@ -563,7 +600,7 @@ export const createCreditNote = async (
 				creditNote.id,
 				{ after: creditNote },
 			);
-			return { creditNote, invoice, refund, events };
+			return { creditNote, invoice, refund, events, restored };
 		},
 		{ requireTransaction: true },
 	);
@@ -680,7 +717,10 @@ export const voidCreditNote = async (
 					object_id: id,
 					api_version: writer.apiVersion,
 					request_id: writer.requestId,
-					idempotency_key: `${EventsEnum.CREDIT_NOTE_VOIDED}:${creditNote.id}`,
+					idempotency_key: generateEventIdempotencyKey(
+						EventsEnum.CREDIT_NOTE_VOIDED,
+						creditNote.id,
+					),
 				}),
 			);
 			await audit(
@@ -691,7 +731,7 @@ export const voidCreditNote = async (
 				creditNote.id,
 				{ before, after: creditNote },
 			);
-			return { creditNote, invoice, refund: null, events };
+			return { creditNote, invoice, refund: null, events, restored: null };
 		},
 		{ requireTransaction: true },
 	);

@@ -48,6 +48,7 @@ import {
 	creditNoteListRequestSchema,
 	creditNoteRetrieveRequestSchema,
 } from "@/core/schemas";
+import { runSubscriptionRestoredEffects } from "@/core/subscriptions/dunning";
 import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
@@ -102,6 +103,7 @@ const deliverChange = async (
 	for (const event of change.events) {
 		await runPostCommitEffects(ctx, { event, scope: event.type });
 	}
+	await runSubscriptionRestoredEffects(ctx.context, change.restored);
 	emitEvent(ctx.context, {
 		type: `credit_note.${action}`,
 		data: buildEventData({
