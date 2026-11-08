@@ -6279,16 +6279,81 @@ export const createInternalAdapter = (
 		},
 
 		listPriceTiers: async (priceId, limit, starting_after, ending_before) => {
-			const { rows, hasMore } = await cursorPage(
+			const pageSize = limit ?? 10;
+			const tierCursor = async (
+				param: CursorParam,
+				tierId: number | undefined,
+			) => {
+				if (tierId === undefined) return null;
+				const tier = await findOne("price_tiers", [
+					{ field: "price_id", value: priceId },
+					{ field: "id", value: tierId },
+				]);
+				if (!tier) throw new InvalidCursorError(param);
+				return tier;
+			};
+			const after = await tierCursor("starting_after", starting_after);
+			const before = await tierCursor("ending_before", ending_before);
+			const finite: Where[] = [
+				{ field: "price_id", value: priceId },
+				{ field: "up_to", value: null, operator: "ne" },
+			];
+
+			if (before) {
+				const rows = await findMany(
+					"price_tiers",
+					before.up_to === null
+						? finite
+						: [
+								...finite,
+								{ field: "up_to", value: before.up_to, operator: "lt" },
+							],
+					{
+						limit: pageSize + 1,
+						sortBy: { field: "up_to", direction: "desc" },
+					},
+				);
+				return {
+					object: "list" as const,
+					data: rows
+						.slice(0, pageSize)
+						.reverse()
+						.map((tier) => priceTierResponse(tier)),
+					price_id: priceId,
+					has_more: rows.length > pageSize,
+				};
+			}
+
+			if (after?.up_to === null) {
+				return {
+					object: "list" as const,
+					data: [],
+					price_id: priceId,
+					has_more: false,
+				};
+			}
+			const rows = await findMany(
 				"price_tiers",
-				[{ field: "price_id", value: priceId }],
-				{ limit, startingAfter: starting_after, endingBefore: ending_before },
+				after
+					? [...finite, { field: "up_to", value: after.up_to, operator: "gt" }]
+					: finite,
+				{
+					limit: pageSize + 1,
+					sortBy: { field: "up_to", direction: "asc" },
+				},
 			);
+			if (rows.length <= pageSize) {
+				const infinity = await findOne("price_tiers", [
+					{ field: "price_id", value: priceId },
+					{ field: "up_to", value: null },
+				]);
+				if (infinity) rows.push(infinity);
+			}
 			return {
 				object: "list" as const,
-				data: rows.map((tier) => priceTierResponse(tier)),
+				data: rows.slice(0, pageSize).map((tier) => priceTierResponse(tier)),
 				price_id: priceId,
-				has_more: hasMore,
+				has_more: rows.length > pageSize,
 			};
 		},
 
