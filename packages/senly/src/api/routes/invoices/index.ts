@@ -51,6 +51,7 @@ import {
 	voidInvoiceInTransaction,
 } from "@/core/invoices/void-invoice";
 import { initiateProviderPaymentOrFail } from "@/core/payments/initiate-provider-payment";
+import { consumeStkPromptAllowance } from "@/core/payments/stk-prompt-limit";
 import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
 import { enqueueInvoiceAutoCharge } from "@/core/queue/queues/jobs";
 import type {
@@ -74,6 +75,7 @@ import type { InternalQueues } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
 
 import { createPaymentEndpoint } from "../..";
+import { paymentPromptLimitResponse } from "../pay/link-payment";
 
 type InvoiceRouteContext = {
 	context: PaymentContext & {
@@ -1370,7 +1372,7 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"429": rateLimitResponse,
+						"429": paymentPromptLimitResponse,
 						"500": internalErrorResponse,
 						"503": serviceUnavailableResponse,
 					},
@@ -1582,6 +1584,12 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 								400,
 							);
 						}
+
+						await consumeStkPromptAllowance(ctx.context, {
+							paymentLinkId: existing.id,
+							phoneNumber: paymentMethod.phone_number,
+							testClockId: customer.test_clock_id,
+						});
 
 						if (shouldCreatePaymentIntent) {
 							try {
