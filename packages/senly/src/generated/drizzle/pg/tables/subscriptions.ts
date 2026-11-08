@@ -4,6 +4,7 @@
 
 import { sql } from "drizzle-orm";
 import {
+	bigint,
 	boolean,
 	check,
 	foreignKey,
@@ -74,10 +75,14 @@ export const subscriptionSchema: any = pgTable(
 			withTimezone: true,
 			mode: "date",
 		}),
-		pendingProrationAdjustment: integer("pending_proration_adjustment")
+		pendingProrationAdjustment: bigint("pending_proration_adjustment", {
+			mode: "number",
+		})
 			.notNull()
 			.default(0),
-		pendingProrationTax: integer("pending_proration_tax").notNull().default(0),
+		pendingProrationTax: bigint("pending_proration_tax", { mode: "number" })
+			.notNull()
+			.default(0),
 		metadata: jsonb("metadata"),
 		testClockId: uuid("test_clock_id"),
 		createdAt: timestamp("created_at", {
