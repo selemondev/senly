@@ -15,7 +15,6 @@ const INITIATION_ATTEMPT =
 const INVOICE = "in_01a13161-78c0-70ee-9531-985d5d9dc9f8";
 const SUBSCRIPTION = "sub_01a134af-ebf7-7160-8999-50d836f675cc";
 const REFUND = "ref_01a13418-ccba-73d8-91e2-0b8f6b0d549b";
-const EVENT = "evt_01a1315a-793e-70f1-acad-4a268d116ece";
 const ENDPOINT = "we_01a13526-be16-7393-b28c-105d1fb17c23";
 const DELIVERY = "whd_01a135ac-3719-7f2a-953f-48f1a09f76b5";
 const TEST_CLOCK = "clock_01a1311f-6307-765a-95e6-0af593bd04cf";
@@ -33,22 +32,12 @@ export const WEBHOOK_TEMPLATES = [
 	{
 		id: "delivery",
 		label: "Deliver webhook",
-		name: `webhook:deliver:${EVENT}`,
+		name: `webhook:deliver:${ENDPOINT}`,
 		data: {
 			type: "delivery",
 			data: {
 				delivery_id: DELIVERY,
 				endpoint_id: ENDPOINT,
-				event_id: EVENT,
-				event_type: "invoice.paid",
-				url: "https://api.example.com/webhooks/senly",
-				payload: {
-					id: EVENT,
-					type: "invoice.paid",
-					data: { object: { id: INVOICE, customer: CUSTOMER } },
-				},
-				api_version: "2026-08-27",
-				trigger: "MANUAL",
 			},
 		},
 	},
@@ -241,6 +230,12 @@ export const PAYMENT_TEMPLATES = [
 		label: "Purge expired idempotency records",
 		name: "purge-expired-idempotency-records",
 		data: { type: "idempotency_record_purge" },
+	},
+	{
+		id: "retention_purge",
+		label: "Purge retained webhook data",
+		name: "purge-retained-data",
+		data: { type: "retention_purge" },
 	},
 ] as const satisfies readonly JobTemplate[];
 

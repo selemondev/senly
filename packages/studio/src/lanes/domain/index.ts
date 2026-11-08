@@ -127,8 +127,11 @@ import type {
 	UsageEventSummary,
 	WebhookDeliveryDetail,
 	WebhookEndpointDetail,
+	WebhookEndpointFull,
 	WebhookEndpointList,
 	WebhookEndpointListQueryInput,
+	WebhookEndpointSecret,
+	WebhookEndpointSecretRotation,
 } from "./contract";
 import {
 	DOMAIN_ERROR_STATUS,
@@ -223,6 +226,9 @@ import {
 	resumeSubscription,
 	retrieveTestClock,
 	retryWebhookDelivery,
+	enableWebhookEndpoint,
+	revealWebhookEndpointSecret,
+	rotateWebhookEndpointSecret,
 	updateBenefit,
 	updateDiscount,
 	setProductActive,
@@ -339,6 +345,14 @@ export type DomainLane = {
 		query: WebhookEndpointListQueryInput,
 	): Promise<WebhookEndpointList>;
 	getWebhookEndpoint(endpointId: string): Promise<WebhookEndpointDetail>;
+	enableWebhookEndpoint(endpointId: string): Promise<WebhookEndpointFull>;
+	rotateWebhookEndpointSecret(
+		endpointId: string,
+		input: unknown,
+	): Promise<WebhookEndpointSecretRotation>;
+	revealWebhookEndpointSecret(
+		endpointId: string,
+	): Promise<WebhookEndpointSecret>;
 	listWebhookDeliveries(query: DeliveryListQueryInput): Promise<DeliveryList>;
 	getWebhookDelivery(deliveryId: string): Promise<WebhookDeliveryDetail>;
 	retryWebhookDelivery(deliveryId: string): Promise<DeliverySummary>;
@@ -692,6 +706,12 @@ export const createDomainLane = (input: {
 		},
 		getWebhookEndpoint: (endpointId) =>
 			run((ctx) => readWebhookEndpointDetail(ctx, endpointId)),
+		enableWebhookEndpoint: async (endpointId) =>
+			enableWebhookEndpoint(callables(), endpointId),
+		rotateWebhookEndpointSecret: async (endpointId, payload) =>
+			rotateWebhookEndpointSecret(callables(), endpointId, payload),
+		revealWebhookEndpointSecret: async (endpointId) =>
+			revealWebhookEndpointSecret(callables(), endpointId),
 		listWebhookDeliveries: (query) => {
 			const parsed = deliveryListQuerySchema.safeParse(query);
 			if (!parsed.success) {
@@ -973,6 +993,9 @@ const EVENTS_PATH = `${DOMAIN_LANE_BASE}/events`;
 const EVENT_DETAIL_PATH = `${EVENTS_PATH}/${ID_SEGMENT}`;
 const WEBHOOKS_PATH = `${DOMAIN_LANE_BASE}/webhooks`;
 const WEBHOOK_DETAIL_PATH = `${WEBHOOKS_PATH}/${ID_SEGMENT}`;
+const WEBHOOK_ENABLE_PATH = `${WEBHOOK_DETAIL_PATH}/enable`;
+const WEBHOOK_ROTATE_SECRET_PATH = `${WEBHOOK_DETAIL_PATH}/rotate_secret`;
+const WEBHOOK_SECRET_PATH = `${WEBHOOK_DETAIL_PATH}/secret`;
 const WEBHOOK_DELIVERIES_PATH = `${DOMAIN_LANE_BASE}/webhook-deliveries`;
 const WEBHOOK_DELIVERY_DETAIL_PATH = `${WEBHOOK_DELIVERIES_PATH}/${ID_SEGMENT}`;
 const WEBHOOK_DELIVERY_RETRY_PATH = `${WEBHOOK_DELIVERY_DETAIL_PATH}/retry`;
@@ -1409,6 +1432,45 @@ export const domainRoutes = (lane: DomainLane): DomainRoute[] => [
 		handle: (url) =>
 			byId(WEBHOOKS_PATH, url, "webhook endpoint", (id) =>
 				lane.getWebhookEndpoint(id),
+			),
+	},
+	{
+		method: "POST",
+		op: "webhook_endpoints.enable",
+		path: WEBHOOK_ENABLE_PATH,
+		handle: (url) =>
+			byId(
+				WEBHOOKS_PATH,
+				url,
+				"webhook endpoint",
+				(id) => lane.enableWebhookEndpoint(id),
+				"enable",
+			),
+	},
+	{
+		method: "POST",
+		op: "webhook_endpoints.rotate_secret",
+		path: WEBHOOK_ROTATE_SECRET_PATH,
+		handle: (url, body) =>
+			byId(
+				WEBHOOKS_PATH,
+				url,
+				"webhook endpoint",
+				(id) => lane.rotateWebhookEndpointSecret(id, body),
+				"rotate_secret",
+			),
+	},
+	{
+		method: "GET",
+		op: "webhook_endpoints.reveal_secret",
+		path: WEBHOOK_SECRET_PATH,
+		handle: (url) =>
+			byId(
+				WEBHOOKS_PATH,
+				url,
+				"webhook endpoint",
+				(id) => lane.revealWebhookEndpointSecret(id),
+				"secret",
 			),
 	},
 	{

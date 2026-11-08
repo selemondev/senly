@@ -1,12 +1,14 @@
 import { Badge } from "@senly/ui/badge";
 import { Button } from "@senly/ui/button";
 import { Card } from "@senly/ui/card";
+import { toast } from "@senly/ui/toast";
 import { getRouteApi } from "@tanstack/react-router";
-import { ChevronLeft, ChevronRight } from "lucide-react";
-import { useMemo, useRef } from "react";
+import { ChevronLeft, ChevronRight, KeyRound, Power } from "lucide-react";
+import { useMemo, useRef, useState } from "react";
 import type { ReactElement } from "react";
 
 import { deliveryColumns } from "../../components/delivery-columns";
+import { DetailActions } from "../../components/detail-actions";
 import { Field, FieldGrid, timeValue } from "../../components/detail-fields";
 import {
 	CreatedStamp,
@@ -19,12 +21,25 @@ import {
 import type { SkeletonCard } from "../../components/detail-page";
 import { JsonCard } from "../../components/json-card";
 import { RelatedCard } from "../../components/related-cards";
-import { StatusBadge } from "../../components/status-badge";
 import { cursorPager, showingLabel } from "../../lib/cursor-pager";
+import { READ_ONLY_REASON } from "../../lib/detail-copy";
 import { sentenceCase } from "../../lib/domain-labels";
-import { useDeliveryList, useWebhookEndpoint } from "../../lib/queries";
+import {
+	useDeliveryList,
+	useEnableWebhookEndpoint,
+	useWebhookEndpoint,
+} from "../../lib/queries";
+import { useNow } from "../../lib/use-now";
+import { useRegisterActions } from "../../shell/action-registry";
+import type { StudioAction } from "../../shell/action-registry";
+import { useConnection } from "../../shell/connection";
 import { useDomainClient } from "../customers/client";
 import { DomainErrorPanel } from "../customers/errors";
+import {
+	EndpointStatusBadge,
+	RotateSecretDialog,
+	SigningSecretValue,
+} from "./endpoint";
 import {
 	DELIVERIES_LIMIT,
 	deliveryQueryFromEndpointSearch,
@@ -38,7 +53,7 @@ const route = getRouteApi("/webhooks/$id");
 const DELIVERY_COLUMNS = deliveryColumns("endpoint");
 
 const SKELETON: ReadonlyArray<SkeletonCard> = [
-	{ kind: "fields", title: "Details", count: 6 },
+	{ kind: "fields", title: "Details", count: 8 },
 	{ kind: "table", title: "Deliveries", rows: 5 },
 	{ kind: "json", title: "Metadata" },
 ];
@@ -48,8 +63,48 @@ export const WebhookEndpointDetailPage = (): ReactElement => {
 	const search = route.useSearch();
 	const navigate = route.useNavigate();
 	const client = useDomainClient();
+	const { handshake } = useConnection();
 	const detail = useWebhookEndpoint(client, id);
+	const enable = useEnableWebhookEndpoint(client);
+	const [rotating, setRotating] = useState(false);
 	const heading = useRef<HTMLHeadingElement>(null);
+	const now = useNow();
+
+	const loaded = detail.data?.endpoint;
+	const paletteSecret =
+		loaded === undefined || handshake.readOnly
+			? null
+			: loaded.sharedSecret
+				? "Use own secret…"
+				: "Rotate secret…";
+	const actions = useMemo<StudioAction[]>(
+		() =>
+			paletteSecret === null
+				? []
+				: [
+						{
+							id: "webhook-endpoint.secret",
+							label: paletteSecret,
+							group: "This page",
+							keywords: ["signing secret", "rotate", "whsec"],
+							run: () => setRotating(true),
+						},
+					],
+		[paletteSecret],
+	);
+	useRegisterActions(actions);
+
+	const enableEndpoint = (): void => {
+		if (enable.isPending) return;
+		enable.mutate(id, {
+			onSuccess: (updated) => {
+				toast.success({
+					title: "Endpoint enabled",
+					description: `${hostOf(updated.url)} receives new deliveries. Deliveries that failed while it was disabled stay failed.`,
+				});
+			},
+		});
+	};
 
 	const deliveriesQuery = useMemo(
 		() => deliveryQueryFromEndpointSearch(id, search),
@@ -112,6 +167,17 @@ export const WebhookEndpointDetailPage = (): ReactElement => {
 		),
 	);
 	const host = hostOf(endpoint.url);
+	const readOnly = handshake.readOnly ? READ_ONLY_REASON : null;
+	const previousSecretExpires =
+		endpoint.previousSecretExpiresAt !== null &&
+		Date.parse(endpoint.previousSecretExpiresAt) > now.getTime()
+			? endpoint.previousSecretExpiresAt
+			: null;
+	const throttledUntil =
+		endpoint.throttledUntil !== null &&
+		Date.parse(endpoint.throttledUntil) > now.getTime()
+			? endpoint.throttledUntil
+			: null;
 
 	return (
 		<DetailPage title={host} section="Webhooks">
@@ -120,14 +186,38 @@ export const WebhookEndpointDetailPage = (): ReactElement => {
 				headingRef={heading}
 				title={host}
 				titleHint={endpoint.url}
-				status={
-					<StatusBadge tone={endpoint.isActive ? "positive" : "neutral"}>
-						{endpoint.isActive ? "Active" : "Inactive"}
-					</StatusBadge>
-				}
+				status={<EndpointStatusBadge endpoint={endpoint} form="detail" />}
 				meta={[<CreatedStamp key="created" iso={endpoint.createdAt} />]}
 				id={endpoint.id}
 				idSubject="webhook endpoint ID"
+				actions={
+					<DetailActions
+						menuLabel="More endpoint actions"
+						primary={
+							endpoint.isActive
+								? undefined
+								: {
+										id: "enable",
+										label: "Enable endpoint",
+										icon: <Power aria-hidden="true" data-icon="inline-start" />,
+										disabledReason: readOnly,
+										pending: enable.isPending,
+										onSelect: enableEndpoint,
+									}
+						}
+						secondary={[
+							{
+								id: "secret",
+								label: endpoint.sharedSecret
+									? "Use own secret…"
+									: "Rotate secret…",
+								icon: <KeyRound aria-hidden="true" data-icon="inline-start" />,
+								disabledReason: readOnly,
+								onSelect: () => setRotating(true),
+							},
+						]}
+					/>
+				}
 			/>
 			<Card className="domain-card">
 				<h2 className="domain-card__title">Details</h2>
@@ -140,6 +230,26 @@ export const WebhookEndpointDetailPage = (): ReactElement => {
 					/>
 					<Field label="API version" value={endpoint.apiVersion} mono />
 					<Field label="Updated" value={timeValue(endpoint.updatedAt)} />
+					<Field
+						label="Signing secret"
+						span="full"
+						value={<SigningSecretValue client={client} endpoint={endpoint} />}
+					/>
+					<Field
+						label="Previous secret expires"
+						value={timeValue(previousSecretExpires)}
+						hideWhenNull
+					/>
+					<Field
+						label="Failing since"
+						value={timeValue(endpoint.failingSince)}
+						hideWhenNull
+					/>
+					<Field
+						label="Throttled until"
+						value={timeValue(throttledUntil)}
+						hideWhenNull
+					/>
 					<Field
 						label="Enabled events"
 						span="full"
@@ -227,6 +337,12 @@ export const WebhookEndpointDetailPage = (): ReactElement => {
 			<JsonCard
 				title="Metadata"
 				sections={[{ label: "Metadata", value: endpoint.metadata }]}
+			/>
+			<RotateSecretDialog
+				client={client}
+				endpoint={endpoint}
+				open={rotating}
+				onOpenChange={setRotating}
 			/>
 		</DetailPage>
 	);

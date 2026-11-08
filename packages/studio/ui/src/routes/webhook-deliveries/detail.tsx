@@ -40,6 +40,7 @@ import { StatusBadge } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { READ_ONLY_REASON } from "../../lib/detail-copy";
 import {
+	formatDate,
 	formatDateTime,
 	formatDuration,
 	shortId,
@@ -169,6 +170,7 @@ export const WebhookDeliveryDetailPage = (): ReactElement => {
 	const paletteRetry =
 		status !== undefined &&
 		isRetryable(status) &&
+		detail.data?.delivery.payloadRedactedAt === null &&
 		!handshake.readOnly &&
 		!retry.isPending;
 	const actions = useMemo<StudioAction[]>(
@@ -214,7 +216,11 @@ export const WebhookDeliveryDetailPage = (): ReactElement => {
 	const { delivery, event, endpoint } = detail.data;
 	const title = delivery.eventType ?? "Webhook delivery";
 	const host = hostOf(delivery.url);
-	const readOnly = handshake.readOnly ? READ_ONLY_REASON : null;
+	const removedNote =
+		delivery.payloadRedactedAt === null
+			? null
+			: `Payload removed on ${formatDate(delivery.payloadRedactedAt)}`;
+	const retryBlocked = handshake.readOnly ? READ_ONLY_REASON : removedNote;
 	const headers = Object.entries(delivery.headers).map(([name, value]) => ({
 		id: name,
 		name,
@@ -259,7 +265,7 @@ export const WebhookDeliveryDetailPage = (): ReactElement => {
 											icon: (
 												<RotateCw aria-hidden="true" data-icon="inline-start" />
 											),
-											disabledReason: readOnly,
+											disabledReason: retryBlocked,
 											pending: retry.isPending,
 											onSelect: () => setRetrying(true),
 										},
@@ -282,7 +288,7 @@ export const WebhookDeliveryDetailPage = (): ReactElement => {
 						value={formatDuration(delivery.responseTimeMs)}
 					/>
 					<Field
-						label="Next automatic retry"
+						label="Next retry"
 						value={timeValue(delivery.nextRetryAt)}
 						hideWhenNull
 					/>
@@ -341,13 +347,20 @@ export const WebhookDeliveryDetailPage = (): ReactElement => {
 				rows={headers}
 				empty="No headers were recorded for this delivery."
 			/>
-			<JsonCard
-				title="Raw data"
-				sections={[
-					{ label: "Payload", value: delivery.payload },
-					{ label: "Response body", value: delivery.responseBody },
-				]}
-			/>
+			{removedNote === null ? (
+				<JsonCard
+					title="Raw data"
+					sections={[
+						{ label: "Payload", value: delivery.payload },
+						{ label: "Response body", value: delivery.responseBody },
+					]}
+				/>
+			) : (
+				<Card className="domain-card">
+					<h2 className="domain-card__title">Payload</h2>
+					<p className="domain-panel__empty">{removedNote}</p>
+				</Card>
+			)}
 			<RetryDeliveryDialog
 				deliveryId={delivery.id}
 				retry={retry}

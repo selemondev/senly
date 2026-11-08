@@ -40,6 +40,8 @@ import {
 	testClockAdvanceInputSchema,
 	testClockCreateInputSchema,
 	TIERS_REFUSED_UNARCHIVED,
+	webhookEndpointIdSchema,
+	webhookEndpointRotateSecretInputSchema,
 } from "./contract";
 import type {
 	BenefitDeleted,
@@ -80,6 +82,9 @@ import type {
 	TestClockStatus,
 	TestClockSummary,
 	TestClockFailure,
+	WebhookEndpointFull,
+	WebhookEndpointSecret,
+	WebhookEndpointSecretRotation,
 } from "./contract";
 import {
 	StudioDomainError,
@@ -97,6 +102,7 @@ import {
 	eventTypeFromPayload,
 	toCustomerSummary,
 	toDiscountSummary,
+	toEndpointFull,
 	toInvoiceLine,
 	toInvoiceSummary,
 	toMeterSummary,
@@ -114,6 +120,7 @@ import type {
 	SdkPrice,
 	SdkProduct,
 	SdkUsageEvent,
+	SdkWebhookEndpoint,
 	UsageCustomer,
 } from "./read";
 
@@ -130,6 +137,11 @@ export type DomainWriteCallables = {
 		update: DomainWriteCallable;
 		delete: DomainWriteCallable;
 		state?: DomainWriteCallable;
+	};
+	webhooks?: {
+		update: DomainWriteCallable;
+		rotateSecret?: DomainWriteCallable;
+		retrieveSecret?: DomainWriteCallable;
 	};
 	webhookDeliveries: {
 		replay: DomainWriteCallable;
@@ -593,6 +605,149 @@ export const retryWebhookDelivery = async (
 			"unknown_webhook_delivery",
 		);
 	}
+};
+
+const assertWebhookEndpointId = (endpointId: string): void => {
+	if (!webhookEndpointIdSchema.safeParse(endpointId).success) {
+		throw new StudioDomainError(
+			"unknown_webhook_endpoint",
+			`"${endpointId}" is not a webhook endpoint id.`,
+		);
+	}
+};
+
+const endpointFrom = (value: unknown): SdkWebhookEndpoint => {
+	if (!hasId(value) || !("url" in value) || typeof value.url !== "string") {
+		throw new StudioDomainError(
+			"write_failed",
+			"the instance answered a webhook endpoint write with something that is not a webhook endpoint.",
+		);
+	}
+	return value as unknown as SdkWebhookEndpoint;
+};
+
+const webhookEndpointCallable = (
+	api: DomainWriteCallables,
+	name: "update" | "rotateSecret" | "retrieveSecret",
+): DomainWriteCallable => {
+	const call = api.webhooks?.[name];
+	if (call === undefined) {
+		throw new StudioDomainError(
+			"invalid_input",
+			"This app's @senly/core is too old to manage webhook signing secrets. Upgrade @senly/core.",
+		);
+	}
+	return call;
+};
+
+export const enableWebhookEndpoint = async (
+	api: DomainWriteCallables,
+	endpointId: string,
+): Promise<WebhookEndpointFull> => {
+	assertWebhookEndpointId(endpointId);
+	let answer: unknown;
+	try {
+		answer = await webhookEndpointCallable(
+			api,
+			"update",
+		)({
+			params: { id: endpointId },
+			body: { is_active: true },
+		});
+	} catch (error) {
+		throw recodeNotFound(
+			toDomainError(error, "write_failed"),
+			"unknown_webhook_endpoint",
+		);
+	}
+	return toEndpointFull(endpointFrom(answer));
+};
+
+const sdkWebhookEndpointSecretSchema = z.object({
+	object: z.literal("webhook_endpoint_secret"),
+	endpoint_id: z.string(),
+	shared: z.boolean(),
+	secret: z.string().nullable(),
+	previous_secret_expires_at: z.number().int().nullable(),
+});
+
+const endpointSecretFrom = (
+	value: unknown,
+	code: "write_failed" | "domain_unavailable",
+): z.infer<typeof sdkWebhookEndpointSecretSchema> => {
+	const parsed = sdkWebhookEndpointSecretSchema.safeParse(value);
+	if (!parsed.success) {
+		throw new StudioDomainError(
+			code,
+			"the instance answered a webhook signing secret request with something that is not a webhook endpoint secret.",
+		);
+	}
+	return parsed.data;
+};
+
+export const rotateWebhookEndpointSecret = async (
+	api: DomainWriteCallables,
+	endpointId: string,
+	input: unknown,
+): Promise<WebhookEndpointSecretRotation> => {
+	assertWebhookEndpointId(endpointId);
+	const parsed = webhookEndpointRotateSecretInputSchema.safeParse(input);
+	if (!parsed.success) throw invalidInput(parsed.error);
+	const rotate = webhookEndpointCallable(api, "rotateSecret");
+
+	let answer: unknown;
+	try {
+		answer = await rotate({
+			params: { id: endpointId },
+			body: {
+				expires_in_hours: parsed.data.expiresInHours,
+				...(parsed.data.shared === true ? { shared: true } : {}),
+			},
+			headers: { "idempotency-key": parsed.data.idempotencyKey },
+		});
+	} catch (error) {
+		throw recodeNotFound(
+			toDomainError(error, "write_failed"),
+			"unknown_webhook_endpoint",
+		);
+	}
+	const rotated = endpointSecretFrom(answer, "write_failed");
+	return {
+		endpointId: rotated.endpoint_id,
+		shared: rotated.shared,
+		previousSecretExpiresAt: isoFromUnixOrNull(
+			rotated.previous_secret_expires_at,
+		),
+	};
+};
+
+export const revealWebhookEndpointSecret = async (
+	api: DomainWriteCallables,
+	endpointId: string,
+): Promise<WebhookEndpointSecret> => {
+	assertWebhookEndpointId(endpointId);
+	const retrieve = webhookEndpointCallable(api, "retrieveSecret");
+
+	let answer: unknown;
+	try {
+		answer = await retrieve({ params: { id: endpointId } });
+	} catch (error) {
+		throw recodeNotFound(toDomainError(error), "unknown_webhook_endpoint");
+	}
+	const revealed = endpointSecretFrom(answer, "domain_unavailable");
+	if (revealed.secret === null) {
+		throw new StudioDomainError(
+			"invalid_input",
+			"This endpoint signs with the instance secret (SENLY_WEBHOOK_SECRET), which Studio never shows.",
+		);
+	}
+	return {
+		endpointId: revealed.endpoint_id,
+		secret: revealed.secret,
+		previousSecretExpiresAt: isoFromUnixOrNull(
+			revealed.previous_secret_expires_at,
+		),
+	};
 };
 
 const productFrom = (value: unknown): SdkProduct => {
