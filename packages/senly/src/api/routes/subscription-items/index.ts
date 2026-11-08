@@ -282,7 +282,7 @@ export const createSubscriptionItem = (rateLimiter: RateLimiters) =>
 						},
 						"400": {
 							description:
-								"Invalid request or Idempotency-Key, a price that is inactive, not recurring or on a different interval, a canceled subscription, or a proration charge that is invalid or above the M-PESA limit",
+								"Invalid request or Idempotency-Key, a price that is inactive, not recurring or on a different interval, or a proration charge that is invalid or above the M-PESA limit",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
@@ -298,7 +298,6 @@ export const createSubscriptionItem = (rateLimiter: RateLimiters) =>
 											"PRICE_BILLING_INTERVAL_MISMATCH",
 											"PRICE_NOT_ACTIVE",
 											"PRICE_NOT_RECURRING",
-											"SUBSCRIPTION_ALREADY_CANCELED",
 										],
 										{ includeParam: true },
 									),
@@ -320,7 +319,7 @@ export const createSubscriptionItem = (rateLimiter: RateLimiters) =>
 						},
 						"409": {
 							description:
-								"Another live subscription of the customer bills the price's meter, the price bills an inactive meter, the price is tiered or volume with no tier whose up_to is null, the subscription's current period has ended before its renewal, another live item of the subscription is on the price, or the subscription left ACTIVE or TRIALING during the request",
+								"The subscription is canceled, another live subscription of the customer bills the price's meter, the price bills an inactive meter, the price is tiered or volume with no tier whose up_to is null, the subscription's current period has ended before its renewal, or another live item of the subscription is on the price",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
@@ -331,6 +330,7 @@ export const createSubscriptionItem = (rateLimiter: RateLimiters) =>
 										"METER_ALREADY_SUBSCRIBED",
 										"METER_INACTIVE",
 										"PRICE_TIERS_INCOMPLETE",
+										"SUBSCRIPTION_ALREADY_CANCELED",
 										"SUBSCRIPTION_ITEM_DUPLICATE_PRICE",
 										"SUBSCRIPTION_NOT_ACTIVE",
 										"SUBSCRIPTION_PERIOD_PENDING_RENEWAL",
@@ -717,7 +717,7 @@ export const updateSubscriptionItem = (rateLimiter: RateLimiters) =>
 						},
 						"400": {
 							description:
-								"Invalid request, a price that is inactive, not recurring or on a different interval, a canceled subscription, or a proration charge that is invalid or above the M-PESA limit",
+								"Invalid request, a price that is inactive, not recurring or on a different interval, or a proration charge that is invalid or above the M-PESA limit",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
@@ -731,7 +731,6 @@ export const updateSubscriptionItem = (rateLimiter: RateLimiters) =>
 											"PRICE_BILLING_INTERVAL_MISMATCH",
 											"PRICE_NOT_ACTIVE",
 											"PRICE_NOT_RECURRING",
-											"SUBSCRIPTION_ALREADY_CANCELED",
 										],
 										{ includeParam: true },
 									),
@@ -754,7 +753,7 @@ export const updateSubscriptionItem = (rateLimiter: RateLimiters) =>
 						},
 						"409": {
 							description:
-								"Quantity is below the seats already assigned, another live subscription of the customer bills the price's meter, the new price bills an inactive meter, the new price is tiered or volume with no tier whose up_to is null, the subscription's current period has ended before its renewal, another live item of the subscription is on the new price, or the subscription left ACTIVE or TRIALING during the request",
+								"The subscription is canceled, quantity is below the seats already assigned, another live subscription of the customer bills the price's meter, the new price bills an inactive meter, the new price is tiered or volume with no tier whose up_to is null, the subscription's current period has ended before its renewal, or another live item of the subscription is on the new price",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
@@ -763,6 +762,7 @@ export const updateSubscriptionItem = (rateLimiter: RateLimiters) =>
 										"METER_INACTIVE",
 										"PRICE_TIERS_INCOMPLETE",
 										"SEAT_QUANTITY_BELOW_ASSIGNED",
+										"SUBSCRIPTION_ALREADY_CANCELED",
 										"SUBSCRIPTION_ITEM_DUPLICATE_PRICE",
 										"SUBSCRIPTION_NOT_ACTIVE",
 										"SUBSCRIPTION_PERIOD_PENDING_RENEWAL",
@@ -1061,7 +1061,7 @@ export const deleteSubscriptionItem = (rateLimiter: RateLimiters) =>
 						},
 						"400": {
 							description:
-								"Invalid request, the subscription is already canceled, or the proration charge is invalid or above the M-PESA limit",
+								"Invalid request, or the proration charge is invalid or above the M-PESA limit",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
@@ -1071,7 +1071,6 @@ export const deleteSubscriptionItem = (rateLimiter: RateLimiters) =>
 											"VALIDATION_ERROR",
 											"INVOICE_TOTAL_NEGATIVE",
 											"PAYMENT_AMOUNT_EXCEEDS_LIMIT",
-											"SUBSCRIPTION_ALREADY_CANCELED",
 										],
 										{ includeParam: true },
 									),
@@ -1093,12 +1092,13 @@ export const deleteSubscriptionItem = (rateLimiter: RateLimiters) =>
 						},
 						"409": {
 							description:
-								"The item is the subscription's last item, or the subscription left ACTIVE or TRIALING during the request",
+								"Last item on the subscription, the item has usage, or the subscription is canceled or not active",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
 									schema: errorSchema("invalid_request_error", [
 										"LAST_ITEM",
+										"SUBSCRIPTION_ALREADY_CANCELED",
 										"SUBSCRIPTION_ITEM_HAS_USAGE",
 										"SUBSCRIPTION_NOT_ACTIVE",
 									]),

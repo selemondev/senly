@@ -1036,14 +1036,13 @@ export const detachPaymentMethod = (rateLimiter: RateLimiters) =>
 							},
 						},
 						"400": {
-							description:
-								"Invalid path parameter, or the payment method is already detached",
+							description: "Invalid path parameter",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
 									schema: errorSchema(
 										"invalid_request_error",
-										["VALIDATION_ERROR", "PAYMENT_METHOD_ALREADY_DETACHED"],
+										["VALIDATION_ERROR"],
 										{ includeParam: true },
 									),
 								},
@@ -1063,12 +1062,13 @@ export const detachPaymentMethod = (rateLimiter: RateLimiters) =>
 						},
 						"409": {
 							description:
-								"The payment method was detached, attached to another customer or deleted during the request",
+								"The payment method is already detached, or an active subscription charges it",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
 									schema: errorSchema("invalid_request_error", [
 										"PAYMENT_METHOD_CHANGED",
+										"PAYMENT_METHOD_ALREADY_DETACHED",
 										"PAYMENT_METHOD_IN_USE",
 									]),
 								},
@@ -1104,7 +1104,8 @@ export const detachPaymentMethod = (rateLimiter: RateLimiters) =>
 					throw new ApiError(
 						`Payment method '${id}' is already detached`,
 						"PAYMENT_METHOD_ALREADY_DETACHED",
-						400,
+						409,
+						{ customer_id: null },
 					);
 				}
 
