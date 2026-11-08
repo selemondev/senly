@@ -21,8 +21,6 @@ import {
 	Currency,
 	EventsEnum,
 	InvoiceStatus,
-	LedgerAccount,
-	LedgerDirection,
 	PaymentIntentStatus,
 	PaymentProviders,
 	ProrationBehavior,
@@ -66,7 +64,6 @@ import {
 	type InvoiceFinalizationBalance,
 	runCustomerBalanceEffects,
 } from "@/core/customer-balance";
-import { getAdapterOperations } from "@/core/db/hooks";
 import { stripPrefix } from "@/core/db/utils";
 import { isUniqueConstraintViolation } from "@/core/idempotency";
 import { enqueueInvoiceFinalizedEmail } from "@/core/invoices/finalized-email";
@@ -93,11 +90,7 @@ import {
 	runVoidedInvoiceEffects,
 	voidSubscriptionInvoicesInTransaction,
 } from "@/core/invoices/void-invoice";
-import {
-	postLedgerGroup,
-	refundSettledPosting,
-	refundTaxPortion,
-} from "@/core/ledger";
+import { postLedgerGroup, refundSettledPosting } from "@/core/ledger";
 import { isCallbackAmountAcceptable } from "@/core/payments/callback-amount";
 import { postPaymentCapture } from "@/core/payments/capture";
 import {
@@ -115,7 +108,6 @@ import {
 } from "@/core/payments/initiation-attempt";
 import { MPESA_MAX_TRANSACTION_MINOR_UNITS } from "@/core/payments/money-scale";
 import {
-	minorUnitsToShillings,
 	quantizeToShillingMinorUnits,
 	shillingsToMinorUnits,
 } from "@/core/payments/money-scale";
@@ -137,6 +129,11 @@ import type {
 } from "@/core/payments/provider-registry";
 import { createDarajaProvider } from "@/core/payments/providers/daraja-provider";
 import { heldRefundBalance } from "@/core/payments/refund-balance";
+import {
+	resolveRefundTaxPortion,
+	resolveReturnedSettlementExcess,
+	resolveReversalShillings,
+} from "@/core/payments/refund-ledger";
 import {
 	claimReversalRequest,
 	DARAJA_REVERSAL_ALREADY_REVERSED,
@@ -938,64 +935,6 @@ const recordUnknownInitiationOutcome = async (
 	emitPaymentProgress(context, PaymentProgress.PROMPT_UNCONFIRMED, {
 		...paymentIntent,
 		last_error: lastError,
-	});
-};
-
-const sumForAccount = (
-	sums: ReadonlyArray<{ key: string | number; sum: number }>,
-	account: LedgerAccount,
-): number => sums.find((group) => group.key === account)?.sum ?? 0;
-
-export const resolveRefundTaxPortion = async (
-	refund: { id: string; amount: number; payment_intent_id: string },
-	internalAdapter: InternalAdapter,
-	adapter: DBAdapter,
-): Promise<number> => {
-	const { sumBy } = getAdapterOperations(adapter);
-	const capturedCredits = await sumBy("ledger_entries", "account", "amount", [
-		{ field: "source_type", value: "payment_intent" },
-		{ field: "source_id", value: refund.payment_intent_id },
-		{ field: "direction", value: LedgerDirection.CREDIT },
-	]);
-	const capturedTax = sumForAccount(capturedCredits, LedgerAccount.VAT_PAYABLE);
-	if (capturedTax <= 0) {
-		return 0;
-	}
-	const capturedGross =
-		capturedTax + sumForAccount(capturedCredits, LedgerAccount.REVENUE);
-
-	const siblingRefunds = await internalAdapter.findRefundsByPaymentIntent(
-		refund.payment_intent_id,
-	);
-	const priorRefundIds = siblingRefunds
-		.filter(
-			(sibling) =>
-				sibling.status === RefundStatus.SUCCEEDED && sibling.id !== refund.id,
-		)
-		.map((sibling) => sibling.id);
-
-	let previouslyRefundedTax = 0;
-	let previouslyRefundedGross = 0;
-	if (priorRefundIds.length > 0) {
-		const priorDebits = await sumBy("ledger_entries", "account", "amount", [
-			{ field: "source_type", value: "refund" },
-			{ field: "source_id", value: priorRefundIds, operator: "in" },
-			{ field: "direction", value: LedgerDirection.DEBIT },
-		]);
-		previouslyRefundedTax = sumForAccount(
-			priorDebits,
-			LedgerAccount.VAT_PAYABLE,
-		);
-		previouslyRefundedGross =
-			previouslyRefundedTax + sumForAccount(priorDebits, LedgerAccount.REVENUE);
-	}
-
-	return refundTaxPortion({
-		refundAmount: refund.amount,
-		capturedGross,
-		capturedTax,
-		previouslyRefundedGross,
-		previouslyRefundedTax,
 	});
 };
 
@@ -2561,40 +2500,6 @@ export const markRefundInitiationFailed = async (
 			),
 		);
 	}
-};
-
-const resolveReversalShillings = async (
-	refund: { id: string; amount: number; payment_intent_id: string },
-	paymentIntentAmount: number,
-	internalAdapter: InternalAdapter,
-): Promise<number> =>
-	Math.min(
-		minorUnitsToShillings(refund.amount),
-		minorUnitsToShillings(paymentIntentAmount) -
-			(await internalAdapter.sumReversedShillingsByPaymentIntent(
-				refund.payment_intent_id,
-				refund.id,
-			)),
-	);
-
-export const resolveReturnedSettlementExcess = async (
-	refund: { id: string; amount: number; payment_intent_id: string },
-	internalAdapter: InternalAdapter,
-): Promise<number> => {
-	const paymentIntent = await internalAdapter.findPaymentIntentById(
-		refund.payment_intent_id,
-	);
-	if (!paymentIntent) return 0;
-	const reversed = shillingsToMinorUnits(
-		await resolveReversalShillings(
-			refund,
-			paymentIntent.amount,
-			internalAdapter,
-		),
-	);
-	const capturedExcess =
-		quantizeToShillingMinorUnits(paymentIntent.amount) - paymentIntent.amount;
-	return Math.min(capturedExcess, Math.max(0, reversed - refund.amount));
 };
 
 export const handleRefundInitiation = async (
