@@ -487,7 +487,10 @@ export const creditBalance = async (
 		async () => {
 			assertMovementAmount(input.amount);
 			const tax = input.tax ?? 0;
-			if (!Number.isInteger(tax) || tax < 0 || tax > input.amount) {
+			if (
+				!Number.isInteger(tax) ||
+				(input.type !== "PRORATION_CREDIT" && (tax < 0 || tax > input.amount))
+			) {
 				throw new ApiError(
 					`Balance credit tax must be a whole number between 0 and the amount ${input.amount}; got ${tax}.`,
 					"INVALID_AMOUNT",
