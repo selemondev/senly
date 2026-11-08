@@ -113,7 +113,7 @@ export const SENLY_BASE_ERROR_CODES = defineErrorCodes({
 	PAYMENT_RECEIPT_CONFLICTING:
 		"Payment receipt has conflicting confirmations from Safaricom",
 	PAYMENT_INTENT_ALREADY_REVERSED:
-		"Payment intent is already fully reversed by an external reversal",
+		"Payment intent has nothing left to reverse, and an external reversal is recorded on it",
 	REFUND_PROVIDER_REFERENCE_IN_USE:
 		"Another refund already holds this provider reference",
 	PAYMENT_METHOD_NOT_FOUND: "Payment method not found",

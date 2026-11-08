@@ -140,7 +140,7 @@ export const recordExternalReversal = async (
 				);
 				if (reversal) {
 					throw new ApiError(
-						`Payment intent ${intent.id} is already reversed by refund ${reversal.id}`,
+						`Payment intent ${intent.id} has nothing left to reverse; refund ${reversal.id} is an external reversal recorded on it`,
 						"PAYMENT_INTENT_ALREADY_REVERSED",
 						409,
 						{ refund_id: reversal.id },

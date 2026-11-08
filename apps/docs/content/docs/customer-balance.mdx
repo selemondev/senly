@@ -270,7 +270,7 @@ curl -X POST http://localhost:3000/api/billing/payment_intents/pi_01923f3a-7c2e-
 
 - The call makes no M-PESA request. It returns 201 with the new refund.
 - The same `provider_reference` and `amount` on the same payment intent returns the recorded refund with 200 and writes nothing. A different `amount`, or a `provider_reference` that another refund holds, is refused with `REFUND_PROVIDER_REFERENCE_IN_USE` (409).
-- A payment intent that an external reversal already reversed in full is refused with `PAYMENT_INTENT_ALREADY_REVERSED` (409).
+- A payment intent with nothing left to reverse and an external reversal already recorded on it is refused with `PAYMENT_INTENT_ALREADY_REVERSED` (409).
 - A `reversed_at` in the future or before the payment completed is refused with `VALIDATION_ERROR` (400).
 - An `amount` above the remaining refundable amount is refused with `REFUND_AMOUNT_EXCEEDS_PAYMENT` (400). A payment intent that has not succeeded is refused with `REFUND_PAYMENT_INTENT_NOT_SUCCEEDED` (400).
 - Every reversal sends `refund.created` and `refund.succeeded` with reason `EXTERNAL_REVERSAL`. A partial reversal leaves the payment transaction `COMPLETED`. A reversal that brings the refunded total to the payment's full amount marks the transaction `REVERSED` and sends `transaction.reversed`.
@@ -314,7 +314,7 @@ The customer page shows the balance and its history, and has a Grant or debit fo
 | `PAYMENT_RECEIPT_UNVERIFIED`             | 409    | Safaricom has not confirmed the receipt.                                                           | Credit the receipt once its status is no longer `unverified`.                                                                                    |
 | `PAYMENT_RECEIPT_CONFLICTING`            | 409    | Safaricom sent confirmations that disagree on account, amount or payer.                            | Check the transaction with Safaricom and record the payment by hand.                                                                             |
 | `REFUND_PROVIDER_REFERENCE_IN_USE`       | 409    | Another refund holds this `provider_reference`, or this reversal was recorded with another amount. | Check the reversal's M-PESA receipt number against the refund in `context.refund_id`; send only this reversal's receipt number and exact amount. |
-| `PAYMENT_INTENT_ALREADY_REVERSED`        | 409    | An external reversal already reversed the whole payment.                                           | `context.refund_id` names that reversal.                                                                                                         |
+| `PAYMENT_INTENT_ALREADY_REVERSED`        | 409    | Refunds and reversals already cover the whole payment, and an external reversal is recorded on it. | `context.refund_id` names that external reversal.                                                                                                |
 | `PAYMENT_INTENT_AMOUNT_STALE`            | 409    | Balance was applied to the invoice after this payment intent was created.                          | Retrieve the invoice and create or confirm a payment intent for its current `amount_due`.                                                        |
 
 ## Balance lifetime
