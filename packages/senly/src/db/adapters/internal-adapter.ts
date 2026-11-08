@@ -3008,11 +3008,7 @@ export const createInternalAdapter = (
 				[{ field: "customer_id", value: customerId }],
 				{ limit: 1000, lock: "share" },
 			)
-		).filter(
-			(subscription) =>
-				timestamp <
-				(subscription.ended_at ?? subscription.current_period_start),
-		);
+		).filter((subscription) => timestamp < openUsageBoundary(subscription));
 		if (closedSubscriptions.length === 0 || meterIds.size === 0) {
 			return undefined;
 		}
@@ -3111,12 +3107,22 @@ export const createInternalAdapter = (
 	const renewalDueAt = (
 		subscription: DbSubscription,
 		billingUsage: ReadonlySet<string>,
-	): Date =>
-		billingUsage.has(subscription.id)
+	): Date => {
+		if (subscription.final_invoice_due_at) {
+			return subscription.final_invoice_due_at;
+		}
+		return billingUsage.has(subscription.id) &&
+			!subscription.cancel_at_period_end
 			? new Date(
 					subscription.current_period_end.getTime() + finalizationGraceMs,
 				)
 			: subscription.current_period_end;
+	};
+
+	const openUsageBoundary = (subscription: DbSubscription): Date =>
+		subscription.final_invoice_due_at
+			? subscription.current_period_start
+			: (subscription.ended_at ?? subscription.current_period_start);
 
 	const latestReadingHolders = async (
 		periodItems: DbSubscriptionItem[],
@@ -7656,6 +7662,7 @@ export const createInternalAdapter = (
 				cancel_at?: number;
 				keep_unplaced_credit?: boolean;
 				end_at_period_end?: boolean;
+				defer_final_invoice?: boolean;
 			},
 		) => {
 			const current = await findOne("subscriptions", [
@@ -7888,26 +7895,43 @@ export const createInternalAdapter = (
 						-closingTax,
 					);
 				}
-				const closingInvoice = await createSubscriptionPeriodInvoice(
-					subscriptionId,
-					undefined,
-					{
-						endedAt: result.ended_at,
-						keepUnplacedCredit: data?.keep_unplaced_credit ?? false,
-					},
+				const finalInvoiceDueAt = new Date(
+					result.ended_at.getTime() + finalizationGraceMs,
 				);
-				if (creditedOnClosing > 0 && closingInvoice) {
-					prorationCredit = {
-						invoice_id: closingInvoice.id,
-						invoice_number: closingInvoice.number,
-						amount: creditedOnClosing,
-						currency: closingInvoice.currency,
-					};
+				const deferred =
+					data?.defer_final_invoice === true &&
+					creditedOnClosing === 0 &&
+					finalInvoiceDueAt > now() &&
+					(await subscriptionsBillingUsage([current])).has(subscriptionId);
+				if (deferred) {
+					result =
+						(await update(
+							"subscriptions",
+							[{ field: "id", value: subscriptionId }],
+							{ final_invoice_due_at: finalInvoiceDueAt },
+						)) ?? result;
+				} else {
+					const closingInvoice = await createSubscriptionPeriodInvoice(
+						subscriptionId,
+						undefined,
+						{
+							endedAt: result.ended_at,
+							keepUnplacedCredit: data?.keep_unplaced_credit ?? false,
+						},
+					);
+					if (creditedOnClosing > 0 && closingInvoice) {
+						prorationCredit = {
+							invoice_id: closingInvoice.id,
+							invoice_number: closingInvoice.number,
+							amount: creditedOnClosing,
+							currency: closingInvoice.currency,
+						};
+					}
+					result =
+						(await findOne("subscriptions", [
+							{ field: "id", value: subscriptionId },
+						])) ?? result;
 				}
-				result =
-					(await findOne("subscriptions", [
-						{ field: "id", value: subscriptionId },
-					])) ?? result;
 			}
 
 			return {
@@ -8478,16 +8502,61 @@ export const createInternalAdapter = (
 			usagePeriod?: { start: Date; end: Date; creditCutoff?: Date } | null,
 		) => createSubscriptionPeriodInvoice(subscriptionId, usagePeriod),
 
+		createFinalSubscriptionInvoice: async (subscriptionId: string) => {
+			const claimed = await update(
+				"subscriptions",
+				[
+					{ field: "id", value: subscriptionId },
+					{ field: "status", value: SubscriptionStatus.CANCELED },
+					{ field: "final_invoice_due_at", value: now(), operator: "lte" },
+				],
+				{ final_invoice_due_at: null },
+			);
+			if (!claimed?.ended_at) return null;
+			return createSubscriptionPeriodInvoice(subscriptionId, undefined, {
+				endedAt: claimed.ended_at,
+				keepUnplacedCredit: true,
+			});
+		},
+
 		findSubscriptionRenewalDueAt: async (subscriptionId) => {
 			const subscription = await findOne("subscriptions", [
 				{ field: "id", value: subscriptionId },
 			]);
 			if (!subscription) return null;
+			if (
+				subscription.status === SubscriptionStatus.CANCELED &&
+				!subscription.final_invoice_due_at
+			) {
+				return null;
+			}
 			return renewalDueAt(
 				subscription,
 				await subscriptionsBillingUsage([subscription]),
 			);
 		},
+
+		findSubscriptionsDueForFinalInvoice: async (before, page) =>
+			(
+				await findMany(
+					"subscriptions",
+					[
+						{ field: "final_invoice_due_at", value: before, operator: "lte" },
+						{ field: "status", value: SubscriptionStatus.CANCELED },
+						{ field: "test_clock_id", value: null },
+						...afterSweepCursor(page?.after),
+					],
+					{
+						limit: sweepPageSize(page),
+						sortBy: { field: "id", direction: "asc" },
+					},
+				)
+			).map((subscription) => ({
+				id: addPrefix("subscriptions", subscription.id),
+				current_period_end: Math.floor(
+					subscription.current_period_end.getTime() / 1000,
+				),
+			})),
 
 		findSubscriptionsDueForRenewal: async (before, page) => {
 			const limit = sweepPageSize(page);
@@ -12687,11 +12756,7 @@ export const createInternalAdapter = (
 				const recordedAt = record.recorded_at
 					? new Date(record.recorded_at * 1000)
 					: now();
-				if (
-					subscription &&
-					recordedAt <
-						(subscription.ended_at ?? subscription.current_period_start)
-				) {
+				if (subscription && recordedAt < openUsageBoundary(subscription)) {
 					throw new ApiError(
 						`recorded_at ${recordedAt.toISOString()} falls before the open billing period of subscription ${addPrefix("subscriptions", subscription.id)}, which is already invoiced`,
 						"RECORDED_AT_IN_INVOICED_PERIOD",
@@ -14575,8 +14640,13 @@ export const createInternalAdapter = (
 				{ field: "current_period_end", value: notAfter, operator: "lte" },
 			]);
 			const billingUsage = await subscriptionsBillingUsage(ended);
+			const finalInvoicesDue = await findMany("subscriptions", [
+				onClock,
+				{ field: "status", value: SubscriptionStatus.CANCELED },
+				{ field: "final_invoice_due_at", value: notAfter, operator: "lte" },
+			]);
 			const renewal = earliestDue(
-				ended.flatMap((row) => {
+				[...ended, ...finalInvoicesDue].flatMap((row) => {
 					const at = renewalDueAt(row, billingUsage);
 					return isSkipped("renewal", row.id, at)
 						? []

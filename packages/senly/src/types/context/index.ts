@@ -825,6 +825,10 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		/** `null` bills no metered or reported usage; omitted bills the current period; SUM and COUNT units after `creditCutoff` spend only credits live at `end`. */
 		usagePeriod?: { start: Date; end: Date; creditCutoff?: Date } | null,
 	): Promise<InvoiceResponse | null>;
+	/** Bills a canceled subscription's deferred final invoice once its due time passed; null when none is due or nothing is billed. */
+	createFinalSubscriptionInvoice(
+		subscriptionId: string,
+	): Promise<InvoiceResponse | null>;
 	voidInvoice(invoice_id: string): Promise<InvoiceResponse | null>;
 	markUncollectible(invoice_id: string): Promise<InvoiceResponse | null>;
 	stopOpenInvoiceAutoAdvance(
@@ -1555,6 +1559,8 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 			keep_unplaced_credit?: boolean;
 			/** Ends the subscription at its current period end and keeps the requested `canceled_at`. */
 			end_at_period_end?: boolean;
+			/** Defers the final invoice of a subscription that bills usage until the finalization grace after its end. */
+			defer_final_invoice?: boolean;
 		},
 	): Promise<SubscriptionCancelResponse | null>;
 	/** Null when the subscription is no longer ACTIVE. */
@@ -1591,12 +1597,16 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		payment_method_id: string,
 		status?: SubscriptionStatus,
 	): Promise<SubscriptionResponse[]>;
-	/** Period end, plus the finalization grace when the subscription bills usage; null when no such subscription exists. */
+	/** A canceled subscription's pending final invoice time, else its period end plus the finalization grace when it bills usage and does not cancel at period end; null when there is nothing to run. */
 	findSubscriptionRenewalDueAt(subscription_id: string): Promise<Date | null>;
 	findSubscriptionsDueForRenewal(
 		before: Date,
 		page?: SweepPage,
 	): Promise<SubscriptionResponse[]>;
+	findSubscriptionsDueForFinalInvoice(
+		before: Date,
+		page?: SweepPage,
+	): Promise<{ id: string; current_period_end: number }[]>;
 	findSubscriptionsWithExpiringTrials(
 		before: Date,
 		page?: SweepPage,

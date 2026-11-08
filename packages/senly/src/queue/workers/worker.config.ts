@@ -752,21 +752,38 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 						adapter,
 						apiVersion,
 					);
-				case "renewal_check":
-					return sweepDueRows(
+				case "renewal_check": {
+					const enqueueRenewal = (subscription: {
+						id: string;
+						current_period_end: number;
+					}) =>
+						enqueueSubscriptionRenewal(queues, {
+							subscription_id: subscription.id,
+							period_end: new Date(
+								subscription.current_period_end * 1000,
+							).toISOString(),
+						});
+					const renewals = await sweepDueRows(
 						deps.context,
 						"renewal",
 						SCHEDULED_CHECK_BATCH_LIMIT,
 						(page) =>
 							internalAdapter.findSubscriptionsDueForRenewal(now(), page),
-						(subscription) =>
-							enqueueSubscriptionRenewal(queues, {
-								subscription_id: subscription.id,
-								period_end: new Date(
-									subscription.current_period_end * 1000,
-								).toISOString(),
-							}),
+						enqueueRenewal,
 					);
+					const finalInvoices = await sweepDueRows(
+						deps.context,
+						"final_invoice",
+						SCHEDULED_CHECK_BATCH_LIMIT,
+						(page) =>
+							internalAdapter.findSubscriptionsDueForFinalInvoice(now(), page),
+						enqueueRenewal,
+					);
+					return {
+						due: renewals.due + finalInvoices.due,
+						enqueued: renewals.enqueued + finalInvoices.enqueued,
+					};
+				}
 				case "trial_end_check":
 					return sweepDueRows(
 						deps.context,
