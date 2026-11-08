@@ -454,8 +454,8 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		"Do not retry; a person must resolve this receipt with Safaricom.",
 	),
 	PAYMENT_INTENT_ALREADY_REVERSED: refusal(
-		"Leave the payment as it is; the external reversal in context.refund_id already reversed all of it.",
-		"Do not retry; GET /refunds/:id with context.refund_id shows the recorded reversal.",
+		"Leave the payment as it is; refunds and reversals already cover all of it, and context.refund_id names an external reversal recorded on it.",
+		"Do not retry; GET /refunds?payment_intent_id= shows the refunds and reversals that cover the payment, including context.refund_id.",
 	),
 	REFUND_PROVIDER_REFERENCE_IN_USE: refusal(
 		"Check the reversal's M-PESA receipt number against the refund in context.refund_id; send the request again only with the receipt number of this reversal and its exact amount.",

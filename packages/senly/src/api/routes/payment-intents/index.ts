@@ -2269,7 +2269,7 @@ export const createExternalReversal = (rateLimiter: RateLimiters) =>
 						},
 						"409": {
 							description:
-								"A refund of another payment intent, or one with a different amount, already holds this provider_reference, or the payment intent is already fully reversed",
+								"A refund of another payment intent, or one with a different amount, already holds this provider_reference, or the payment intent has nothing left to reverse and an external reversal is recorded on it",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
