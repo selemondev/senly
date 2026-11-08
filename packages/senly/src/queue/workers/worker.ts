@@ -58,6 +58,11 @@ import { emitCustomerStateChanged } from "@/core/benefits/state-changed";
 import { readCheckoutChargeSnapshot } from "@/core/checkout/charge-snapshot";
 import { recordCheckoutDiscountRedemption } from "@/core/checkout/session-discount";
 import {
+	type CheckoutSubscriptionStart,
+	runCheckoutSubscriptionEffects,
+	startCheckoutSubscription,
+} from "@/core/checkout/subscription-checkout";
+import {
 	isBreakerOpen,
 	type ProviderCircuitBreakers,
 } from "@/core/circuit-breaker";
@@ -1687,6 +1692,7 @@ const settlePaymentCallback = async (
 					: null;
 			if (checkoutSession.status !== CheckoutSessionStatus.COMPLETE) {
 				const completedAt = getCurrentUnixTimestamp();
+				let subscriptionStart: CheckoutSubscriptionStart | null = null;
 
 				const checkoutSessionCompleted = await atomicStateChange(
 					adapter,
@@ -1722,17 +1728,48 @@ const settlePaymentCallback = async (
 									completedAt,
 									completionMetadata,
 								);
-							const chargedDiscount = completed?.discount_id
+							if (!completed) return completed;
+							if (completed.mode === CheckoutSessionMode.SUBSCRIPTION) {
+								const checkoutPayment =
+									await internalAdapter.findPaymentIntentById(
+										data.payment_intent_id,
+									);
+								if (!checkoutPayment) {
+									throw new Error(
+										`Payment intent ${data.payment_intent_id} not found`,
+									);
+								}
+								subscriptionStart = await startCheckoutSubscription(
+									adapter,
+									internalAdapter,
+									completed,
+									{
+										phoneNumber: checkoutPayment.phone_number,
+										paymentIntent: checkoutPayment,
+										writer: {
+											apiVersion,
+											requestId: `cb:${data.provider_transaction_id}`,
+											actor: AuditActor.SYSTEM,
+										},
+									},
+								);
+								return (
+									(await internalAdapter.findCheckoutSessionById(
+										stripPrefix(completed.id),
+									)) ?? completed
+								);
+							}
+							const chargedDiscount = completed.discount_id
 								? (readCheckoutChargeSnapshot(
 										checkoutSession.metadata,
 										data.payment_intent_id,
 									)?.discount_amount ?? 0)
 								: 0;
-							if (completed?.discount_id && chargedDiscount > 0) {
+							if (completed.discount_id && chargedDiscount > 0) {
 								await recordCheckoutDiscountRedemption(adapter, {
 									discount_id: completed.discount_id,
 									customer_id: completed.customer_id,
-									subscription_id: completed.subscription_id,
+									subscription_id: null,
 									discount_amount: chargedDiscount,
 								});
 							}
@@ -1919,6 +1956,13 @@ const settlePaymentCallback = async (
 							});
 						},
 					);
+					if (subscriptionStart) {
+						await runCheckoutSubscriptionEffects(
+							context,
+							subscriptionStart,
+							data.provider_account_id,
+						);
+					}
 				}
 			} else {
 				const agentOrder =

@@ -46,6 +46,7 @@ import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { withCheckoutChargeSnapshot } from "@/core/checkout/charge-snapshot";
 import { expireOpenCheckoutSession } from "@/core/checkout/expire-session";
+import { completeCheckoutWithoutPayment } from "@/core/checkout/free-checkout";
 import {
 	priceCheckoutLines,
 	resolveCheckoutDiscount,
@@ -401,8 +402,20 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 												"The mode of the checkout session. 'PAYMENT' for one-time purchases, 'SUBSCRIPTION' for recurring billing.",
 										},
 										customer_id: publicIdOpenApi("cus", {
-											description: "The ID of the customer for this session.",
+											description:
+												"The customer for this session. Pass exactly one of customer_id or customer_email.",
 										}),
+										customer_email: {
+											type: "string",
+											format: "email",
+											description:
+												"The buyer's email for a guest checkout. The session uses the customer with this email, or creates one.",
+										},
+										customer_name: {
+											type: "string",
+											description:
+												"The buyer's name, used when a guest checkout creates the customer.",
+										},
 										success_url: {
 											type: "string",
 											description:
@@ -464,14 +477,35 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 											},
 											required: ["base_url"],
 										},
+										trial_period_days: {
+											type: "integer",
+											minimum: 1,
+											maximum: 730,
+											description:
+												"Trial days for the subscription a SUBSCRIPTION session starts, in place of the first price's trial. A session with a trial completes without a payment.",
+										},
+										allow_promotion_codes: {
+											type: "boolean",
+											description:
+												"Lets the buyer apply a promotion code with POST /checkout/sessions/public/{token}/discount. Defaults to false.",
+										},
+										discounts: {
+											type: "array",
+											maxItems: 1,
+											items: {
+												type: "object",
+												properties: {
+													discount_id: publicIdOpenApi("di", {
+														description: "The discount the session applies.",
+													}),
+												},
+												required: ["discount_id"],
+											},
+											description:
+												"One discount applied to the session from the start.",
+										},
 									},
-									required: [
-										"mode",
-										"customer_id",
-										"success_url",
-										"cancel_url",
-										"line_items",
-									],
+									required: ["mode", "success_url", "cancel_url", "line_items"],
 								},
 								example: {
 									mode: "PAYMENT",
@@ -521,6 +555,10 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 											"PAYMENT_METHOD_MISMATCH",
 											"PRICE_NOT_ACTIVE",
 											"PRICE_TYPE_MISMATCH",
+											"PRICE_BILLING_INTERVAL_MISMATCH",
+											"SUBSCRIPTION_ITEM_DUPLICATE_PRICE",
+											"CHECKOUT_SESSION_TRIAL_NOT_ALLOWED",
+											"CHECKOUT_SESSION_CUSTOMER_REQUIRED",
 										],
 										{ includeParam: true },
 									),
@@ -535,6 +573,7 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 								"application/json": {
 									schema: errorSchema("invalid_request_error", [
 										"CUSTOMER_NOT_FOUND",
+										"DISCOUNT_NOT_FOUND",
 										"PAYMENT_METHOD_NOT_FOUND",
 										"PRICE_NOT_FOUND",
 									]),
@@ -687,6 +726,8 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 					}
 
 					const productIds = new Set<string>();
+					const subscriptionPrices = new Set<string>();
+					let subscriptionCadence: string | null = null;
 					for (const item of line_items) {
 						const price = await ctx.context.internalAdapter.findPriceById(
 							item.price_id,
@@ -729,6 +770,27 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 								"PRICE_TYPE_MISMATCH",
 								400,
 							);
+						}
+						if (mode === CheckoutSessionMode.SUBSCRIPTION) {
+							const cadence = `${price.billing_interval}:${price.billing_interval_count}`;
+							if (subscriptionCadence && subscriptionCadence !== cadence) {
+								throw new ApiError(
+									"Every price in a SUBSCRIPTION checkout session needs the same billing interval",
+									"PRICE_BILLING_INTERVAL_MISMATCH",
+									400,
+									{ param: "line_items" },
+								);
+							}
+							subscriptionCadence = cadence;
+							if (subscriptionPrices.has(price.id)) {
+								throw new ApiError(
+									`Price '${item.price_id}' appears more than once; set its quantity instead`,
+									"SUBSCRIPTION_ITEM_DUPLICATE_PRICE",
+									400,
+									{ param: "line_items" },
+								);
+							}
+							subscriptionPrices.add(price.id);
 						}
 					}
 
@@ -991,7 +1053,7 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 					summary: "Pay a session by token",
 					tags: ["Checkout Sessions"],
 					description:
-						"Send an M-PESA STK push for an open one-time checkout session by its public token. The amount is the sum of the session's line items at their stored prices plus product tax. The supplied phone number is used only for this payment intent and is never saved to the customer profile.",
+						"Send an M-PESA STK push for an open checkout session by its public token. A PAYMENT session charges its one-time prices; a SUBSCRIPTION session charges the first period of its recurring prices, starts the subscription when the payment succeeds and pays its first invoice with it. The amount is the line totals minus the session discount plus product tax. A session that a discount or a trial brings to KES 0 completes at once without a payment. The phone number is used for this payment and, for a SUBSCRIPTION session, saved as the subscription's payment method.",
 					parameters: [
 						{
 							name: "token",
@@ -1028,12 +1090,37 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
+						"200": {
+							description:
+								"Nothing to pay: a discount or a trial brings the session to KES 0, so the session completed without a payment",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: {
+										type: "object",
+										properties: {
+											object: { type: "string", enum: ["payment_attempt"] },
+											status: { type: "string", enum: ["not_required"] },
+											checkout_session_status: {
+												type: "string",
+												enum: ["COMPLETE"],
+											},
+										},
+										required: ["object", "status", "checkout_session_status"],
+									},
+									example: {
+										object: "payment_attempt",
+										status: "not_required",
+										checkout_session_status: "COMPLETE",
+									},
+								},
+							},
+						},
 						"400": checkoutSessionErrorResponse(
-							"Invalid phone number, subscription session, nothing to pay, or an amount above the M-PESA limit",
+							"Invalid phone number, a price the session mode cannot charge, nothing to pay, or an amount above the M-PESA limit",
 							[
 								"PHONE_NUMBER_REQUIRED",
 								"INVALID_PHONE_NUMBER",
-								"CHECKOUT_SESSION_MODE_NOT_SUPPORTED",
 								"CHECKOUT_SESSION_NOT_PAYABLE",
 								"PAYMENT_AMOUNT_EXCEEDS_LIMIT",
 							],
@@ -1081,15 +1168,6 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 				);
 			}
 
-			if (session.mode === CheckoutSessionMode.SUBSCRIPTION) {
-				throw checkoutRefusal(
-					{ reason: "subscription_mode" },
-					"Subscription checkout sessions are not paid through this route.",
-					400,
-					"CHECKOUT_SESSION_MODE_NOT_SUPPORTED",
-				);
-			}
-
 			if (await internalAdapter.findAgentOrderByCheckoutSessionId(session.id)) {
 				throw checkoutRefusal(
 					{ reason: "agent_order" },
@@ -1108,21 +1186,39 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 						throw closedSessionRefusal(session);
 					}
 
-					const lines = await internalAdapter.priceCheckoutSessionLineItems(
-						session.id,
-					);
+					const pricedLines =
+						await internalAdapter.priceCheckoutSessionLineItems(session.id);
+					const subscriptionMode =
+						session.mode === CheckoutSessionMode.SUBSCRIPTION;
 					if (
-						lines.some(
+						pricedLines.some(
 							(line) =>
-								line.type !== Price.ONE_TIME || line.currency !== Currency.KES,
+								line.currency !== Currency.KES ||
+								(subscriptionMode
+									? line.type === Price.ONE_TIME
+									: line.type !== Price.ONE_TIME),
 						)
 					) {
 						throw checkoutRefusal(
 							{ reason: "unsupported_price" },
-							"Only one-time KES prices can be paid through a checkout link.",
+							subscriptionMode
+								? "Only recurring and metered KES prices can start a subscription through a checkout link."
+								: "Only one-time KES prices can be paid through a checkout link.",
 							400,
 						);
 					}
+					const firstPrice = subscriptionMode
+						? await internalAdapter.findPriceById(
+								session.line_items[0]?.price_id ?? "",
+							)
+						: null;
+					const trialDays =
+						session.trial_period_days ?? firstPrice?.trial_period_days ?? 0;
+					const lines = pricedLines.map((line) =>
+						(subscriptionMode && trialDays > 0) || line.type === Price.METERED
+							? { ...line, amount: 0, tax_amount: 0 }
+							: line,
+					);
 					const sessionDiscount = session.discount_id
 						? await internalAdapter.findDiscountById(session.discount_id)
 						: null;
@@ -1131,7 +1227,7 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 						tax: taxAmount,
 						total: amount,
 						discount: discountAmount,
-					} = sessionDiscount
+					} = sessionDiscount && lines.some((line) => line.amount > 0)
 						? await resolveCheckoutDiscount(
 								ctx.context.adapter,
 								internalAdapter,
@@ -1143,10 +1239,31 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 							)
 						: priceCheckoutLines(lines, null);
 					if (amount <= 0) {
-						throw checkoutRefusal(
-							{ reason: "nothing_due" },
-							"This checkout session has nothing to pay.",
-							400,
+						if (!subscriptionMode && discountAmount <= 0) {
+							throw checkoutRefusal(
+								{ reason: "nothing_due" },
+								"This checkout session has nothing to pay.",
+								400,
+							);
+						}
+						const completed = await completeCheckoutWithoutPayment(
+							ctx,
+							session,
+							{ phoneNumber, discountAmount },
+						);
+						if (!completed) {
+							const current = await internalAdapter.findCheckoutSessionById(
+								session.id,
+							);
+							throw closedSessionRefusal(current);
+						}
+						return ctx.json(
+							{
+								object: "payment_attempt" as const,
+								status: "not_required" as const,
+								checkout_session_status: "COMPLETE" as const,
+							},
+							{ status: 200 },
 						);
 					}
 
