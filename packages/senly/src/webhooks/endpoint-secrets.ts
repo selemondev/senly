@@ -2,7 +2,8 @@ import { randomBytes } from "node:crypto";
 
 import { addPrefix } from "@/core/db/utils";
 import type { WebhookEndpointSecretResponse } from "@/core/schemas";
-import { openSecret, sealSecret } from "@/core/security/secret-box";
+import { sealSecret } from "@/core/security/secret-box";
+import { openWebhookSecret } from "@/core/security/webhook-signing";
 import type { WebhookEndpointSigningState } from "@/core/types/context";
 
 const SECRET_PREFIX = "whsec_";
@@ -10,8 +11,6 @@ const GENERATED_SECRET_BYTES = 32;
 const MIN_IMPORTED_SECRET_BYTES = 24;
 const MAX_IMPORTED_SECRET_BYTES = 64;
 const BASE64_PATTERN = /^[A-Za-z0-9+/]+={0,2}$/;
-
-export class WebhookSecretUnreadableError extends Error {}
 
 export const sealWebhookSecret = (
 	secret: string,
@@ -33,67 +32,6 @@ export const isValidWebhookSecret = (value: string): boolean => {
 		return false;
 	}
 	return bytes.toString("base64") === encoded;
-};
-
-const openWebhookSecret = (sealed: string, instanceSecret: string): string => {
-	try {
-		return openSecret(sealed, instanceSecret);
-	} catch {
-		throw new WebhookSecretUnreadableError(
-			"webhooks: a sealed endpoint secret does not open with the instance secret",
-		);
-	}
-};
-
-export const webhookSecretOpens = (
-	sealed: string,
-	instanceSecret: string,
-): boolean => {
-	try {
-		openSecret(sealed, instanceSecret);
-		return true;
-	} catch {
-		return false;
-	}
-};
-
-export type SigningSecrets = {
-	secrets: string[];
-	previousUnreadable: boolean;
-};
-
-export const signingSecrets = (
-	endpoint: Pick<
-		WebhookEndpointSigningState,
-		"secret_sealed" | "previous_secret_sealed" | "previous_secret_expires_at"
-	>,
-	instanceSecret: string,
-	now: Date,
-): SigningSecrets => {
-	const current =
-		endpoint.secret_sealed === null
-			? instanceSecret
-			: openWebhookSecret(endpoint.secret_sealed, instanceSecret);
-	const secrets = [current];
-
-	if (
-		endpoint.previous_secret_expires_at === null ||
-		endpoint.previous_secret_expires_at <= now
-	) {
-		return { secrets, previousUnreadable: false };
-	}
-	if (endpoint.previous_secret_sealed === null) {
-		if (instanceSecret !== current) secrets.push(instanceSecret);
-		return { secrets, previousUnreadable: false };
-	}
-	let previous: string;
-	try {
-		previous = openSecret(endpoint.previous_secret_sealed, instanceSecret);
-	} catch {
-		return { secrets, previousUnreadable: true };
-	}
-	if (previous !== current) secrets.push(previous);
-	return { secrets, previousUnreadable: false };
 };
 
 export const webhookEndpointSecretResponse = (
