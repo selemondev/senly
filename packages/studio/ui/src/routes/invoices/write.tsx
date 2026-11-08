@@ -770,7 +770,7 @@ const FINAL_ACTIONS: Record<
 	mark_uncollectible: {
 		title: () => "Mark this invoice uncollectible?",
 		body: (number) =>
-			`Marking ${number} uncollectible is final: it records that its amount due won't be collected. Nothing is charged or refunded.`,
+			`Marking ${number} uncollectible records that its amount due won't be collected. It can't return to open or be finalized again; it can still be paid or voided. Nothing is charged or refunded.`,
 		button: "Mark uncollectible",
 		variant: "destructive",
 		done: "Invoice marked uncollectible",
