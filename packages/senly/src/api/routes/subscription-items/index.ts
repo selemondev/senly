@@ -29,7 +29,10 @@ import {
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { getDurationMs } from "@/core/api/utils/request-timing";
 import type { RouteIdempotency } from "@/core/api/utils/route-idempotency";
-import { claimOptionalIdempotencyKey } from "@/core/api/utils/route-idempotency";
+import {
+	claimOptionalIdempotencyKey,
+	findOptionalIdempotencyReplay,
+} from "@/core/api/utils/route-idempotency";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { syncSubscriptionBenefits } from "@/core/benefits/plan-change";
 import { realClock, runWithClock } from "@/core/context/clock";
@@ -324,6 +327,19 @@ export const createSubscriptionItem = (rateLimiter: RateLimiters) =>
 			let idempotency: RouteIdempotency<SubscriptionItemsResponse> | undefined;
 
 			try {
+				const idempotencyRequest = {
+					scope: `subscription_item.create:${subscription_id}`,
+					request: ctx.body,
+				};
+				const replay =
+					await findOptionalIdempotencyReplay<SubscriptionItemsResponse>(
+						ctx,
+						idempotencyRequest,
+					);
+				if (replay) {
+					return ctx.json(replay.body, { status: replay.status ?? 201 });
+				}
+
 				const subscription =
 					await ctx.context.internalAdapter.findSubscriptionById(
 						subscription_id,
@@ -337,18 +353,6 @@ export const createSubscriptionItem = (rateLimiter: RateLimiters) =>
 					);
 				}
 
-				idempotency =
-					await claimOptionalIdempotencyKey<SubscriptionItemsResponse>(ctx, {
-						scope: `subscription_item.create:${subscription_id}`,
-						request: ctx.body,
-					});
-				if (idempotency.replay) {
-					return ctx.json(idempotency.replay.body, {
-						status: idempotency.replay.status ?? 201,
-					});
-				}
-				const claimed = idempotency;
-
 				return await runWithClock(
 					await resolveRowClock(
 						ctx.context.internalAdapter,
@@ -359,6 +363,18 @@ export const createSubscriptionItem = (rateLimiter: RateLimiters) =>
 
 						const price = await ensureRecurringActivePrice(ctx, price_id);
 						ensureSubscriptionItemCadence(subscription, price);
+
+						idempotency =
+							await claimOptionalIdempotencyKey<SubscriptionItemsResponse>(
+								ctx,
+								idempotencyRequest,
+							);
+						if (idempotency.replay) {
+							return ctx.json(idempotency.replay.body, {
+								status: idempotency.replay.status ?? 201,
+							});
+						}
+						const claimed = idempotency;
 
 						const { result, event } =
 							await atomicStateChange<SubscriptionItemsResponse>(
