@@ -148,13 +148,33 @@ export const replayWebhookDelivery = (rateLimiter: RateLimiters) =>
 						},
 						"404": { description: "Webhook delivery not found" },
 						"409": {
-							description: "Webhook delivery is being sent",
+							description:
+								"Webhook delivery is being sent, or its payload was removed by retention",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"WEBHOOK_DELIVERY_IN_PROGRESS",
-									]),
+									schema: errorSchema(
+										"invalid_request_error",
+										[
+											"WEBHOOK_DELIVERY_IN_PROGRESS",
+											"WEBHOOK_DELIVERY_PAYLOAD_REDACTED",
+										],
+										{
+											context: {
+												type: "object",
+												properties: {
+													object_type: {
+														type: "string",
+														nullable: true,
+													},
+													object_id: {
+														type: "string",
+														nullable: true,
+													},
+												},
+											},
+										},
+									),
 								},
 							},
 						},
@@ -165,6 +185,26 @@ export const replayWebhookDelivery = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
+			const delivery =
+				await ctx.context.internalAdapter.findWebhookDeliveryById(
+					stripPrefix(ctx.params.id),
+				);
+			if (!delivery)
+				throw new ApiError(
+					`Webhook delivery ${ctx.params.id} not found`,
+					"WEBHOOK_DELIVERY_NOT_FOUND",
+					404,
+				);
+			if (delivery.payload_redacted_at !== null)
+				throw new ApiError(
+					`Webhook delivery ${ctx.params.id} payload was removed after the retention window`,
+					"WEBHOOK_DELIVERY_PAYLOAD_REDACTED",
+					409,
+					{
+						object_type: delivery.payload.object_type ?? null,
+						object_id: delivery.payload.object_id ?? null,
+					},
+				);
 			let result: WebhookDeliveryResponse;
 			try {
 				result = await ctx.context.internalAdapter.retryWebhookDelivery(
