@@ -21,6 +21,7 @@ const MONO: Partial<Record<BenefitField, true>> = {
 	owner: true,
 	repository: true,
 	channelId: true,
+	limitKey: true,
 };
 
 const valueOf = (field: BenefitField, value: unknown): ReactNode => {
