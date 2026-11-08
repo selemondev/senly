@@ -20,9 +20,19 @@ export const paymentErrorFromCause = (
 	at: Date,
 	fallback: CanonicalDarajaErrorCode,
 ): PaymentError => {
+	const providerFailure =
+		!(cause instanceof ApiError) &&
+		cause instanceof Error &&
+		cause.cause instanceof ApiError
+			? cause.cause
+			: cause;
 	const providerCode = z
 		.string()
-		.safeParse(cause instanceof ApiError ? cause.context?.provider_code : null);
+		.safeParse(
+			providerFailure instanceof ApiError
+				? providerFailure.context?.provider_code
+				: null,
+		);
 	if (providerCode.success) {
 		return createPaymentError(provider, providerCode.data, at);
 	}

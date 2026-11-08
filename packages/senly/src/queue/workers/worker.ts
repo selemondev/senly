@@ -152,6 +152,7 @@ import {
 import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
 import {
 	classifyProviderInitiationFailure,
+	isFinalProviderRefusal,
 	outcomeUnknownResolution,
 } from "@/core/providers/daraja/initiation-outcome";
 import { DARAJA_STK_FINAL_FAILURE_CODES } from "@/core/providers/daraja/stk-result-codes";
@@ -686,6 +687,9 @@ const pushStk = async (
 			last_error: lastError,
 		});
 
+		if (isFinalProviderRefusal(err)) {
+			throw Object.assign(new UnrecoverableError(err.message), { cause: err });
+		}
 		throw err;
 	}
 
