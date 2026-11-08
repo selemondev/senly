@@ -472,8 +472,8 @@ describe.skipIf(skip !== null)(
 					`update subscriptions set current_period_start = $2, current_period_end = $3 where id = $1`,
 					[
 						stripPrefix(subscription.id),
-						addBillingPeriods(anchor, "MONTH", 1, period),
-						addBillingPeriods(anchor, "MONTH", 1, period + 1),
+						addBillingPeriods(anchor, "MONTH", 1, "UTC", period),
+						addBillingPeriods(anchor, "MONTH", 1, "UTC", period + 1),
 					],
 				);
 				await kit.internalAdapter.createRenewalInvoice(subscription.id);
