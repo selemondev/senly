@@ -27,8 +27,10 @@ import {
 import {
 	errorSchema,
 	internalErrorResponse,
+	originForbiddenResponse,
 	rateLimitResponse,
 	serviceUnavailableResponse,
+	unsupportedMediaTypeResponse,
 } from "@/core/api/utils/openapi-responses";
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
@@ -225,6 +227,7 @@ export const retrievePaymentByToken = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
+						"403": originForbiddenResponse,
 						"404": notFoundTokenResponse,
 						"410": unavailableTokenResponse,
 						"429": rateLimitResponse,
@@ -302,6 +305,7 @@ export const retrievePaymentStatusByToken = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
+						"403": originForbiddenResponse,
 						"404": notFoundTokenResponse,
 						"429": rateLimitResponse,
 						"500": internalErrorResponse,
@@ -392,6 +396,7 @@ export const initiatePaymentByToken = (rateLimiter: RateLimiters) =>
 							],
 							{ refusal: true },
 						),
+						"403": originForbiddenResponse,
 						"404": notFoundTokenResponse,
 						"409": payLinkErrorResponse(
 							"A prompt is already waiting on another phone, or the invoice changed while the payment was starting",
@@ -399,6 +404,7 @@ export const initiatePaymentByToken = (rateLimiter: RateLimiters) =>
 							{ refusal: true },
 						),
 						"410": unavailableTokenResponse,
+						"415": unsupportedMediaTypeResponse,
 						"429": paymentPromptLimitResponse,
 						"500": internalErrorResponse,
 						"503": serviceUnavailableResponse,
