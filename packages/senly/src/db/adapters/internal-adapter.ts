@@ -240,7 +240,10 @@ import { createTransactionMethods } from "./internal/transactions";
 
 type UnknownRecord = Record<string, unknown>;
 
-type CustomerCreate = PublicCustomerCreate & { test_clock_id?: string };
+type CustomerCreate = PublicCustomerCreate & {
+	test_clock_id?: string;
+	time_zone?: string | null;
+};
 type CustomerResponse = PublicCustomerResponse & TestClockRef;
 type SubscriptionResponse = PublicSubscriptionResponse & TestClockRef;
 type InvoiceResponse = PublicInvoiceResponse & TestClockRef;
@@ -829,6 +832,7 @@ const customerResponse = (
 	last_name: result.last_name ?? null,
 	phone_number: result.phone_number ?? null,
 	external_id: result.external_id ?? null,
+	time_zone: result.time_zone ?? null,
 	default_payment_method: defaultPaymentMethodId
 		? addPrefix("payment_methods", defaultPaymentMethodId)
 		: null,
@@ -4602,6 +4606,7 @@ export const createInternalAdapter = (
 				last_name: customer.last_name,
 				phone_number: customer.phone_number,
 				external_id: customer.external_id ?? null,
+				time_zone: customer.time_zone ?? null,
 				metadata: customer.metadata ?? {},
 				test_clock_id: customer.test_clock_id ?? null,
 				...timestamps,
@@ -4686,6 +4691,7 @@ export const createInternalAdapter = (
 			if (data.phone_number !== undefined)
 				patch.phone_number = data.phone_number;
 			if (data.external_id !== undefined) patch.external_id = data.external_id;
+			if (data.time_zone !== undefined) patch.time_zone = data.time_zone;
 			if (data.metadata !== undefined) patch.metadata = data.metadata;
 
 			return runWithTransaction(adapter, async () => {
