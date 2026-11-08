@@ -45,7 +45,7 @@ export const enqueueWebhookDelivery = async (
 ) => {
 	const jobData: WebhookJobData = { type: "delivery", data };
 
-	return queues.webhook.add(`webhook:deliver:${data.event_id}`, jobData, {
+	return queues.webhook.add(`webhook:deliver:${data.endpoint_id}`, jobData, {
 		jobId: `wh-${data.delivery_id}`,
 		...opts,
 	});
@@ -53,17 +53,9 @@ export const enqueueWebhookDelivery = async (
 
 export const webhookDeliveryJobData = (
 	delivery: WebhookDeliveryResponse,
-	fallbackApiVersion: string,
 ): WebhookDeliveryJobData => ({
 	delivery_id: delivery.id,
 	endpoint_id: stripPrefix(delivery.endpoint_id),
-	event_id: stripPrefix(delivery.event_id),
-	url: delivery.url,
-	payload: delivery.payload,
-	event_type: delivery.payload.type as WebhookDeliveryJobData["event_type"],
-	api_version:
-		(delivery.payload.api_version as string | undefined) ?? fallbackApiVersion,
-	trigger: delivery.trigger,
 });
 
 export const replayWebhookDeliveryJob = async (
