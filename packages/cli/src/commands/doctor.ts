@@ -1,7 +1,7 @@
-import { createDecipheriv, hkdfSync } from "node:crypto";
 import { relative } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
+import { openSecret } from "@senly/core/security";
 import { diffSchema, introspect, type LiveSchema } from "@senly/schema/engine";
 import { defineCommand } from "citty";
 
@@ -167,26 +167,9 @@ const instanceSecret = (env: Env, config: LoadedConfig): string | null => {
 	return env.SENLY_WEBHOOK_SECRET || null;
 };
 
-// Trade-off: this repeats the secret-box envelope format because @senly/core has no runtime export for it, so a format change must land in both places.
-const sealedSecretOpens = (sealed: string, key: Buffer): boolean => {
-	const [version, iv, tag, ciphertext, ...rest] = sealed.split(".");
-	if (
-		version !== "sb1" ||
-		iv === undefined ||
-		tag === undefined ||
-		ciphertext === undefined ||
-		rest.length > 0
-	)
-		return false;
+const sealedSecretOpens = (sealed: string, secret: string): boolean => {
 	try {
-		const decipher = createDecipheriv(
-			"aes-256-gcm",
-			key,
-			Buffer.from(iv, "base64url"),
-		);
-		decipher.setAuthTag(Buffer.from(tag, "base64url"));
-		decipher.update(Buffer.from(ciphertext, "base64url"));
-		decipher.final();
+		openSecret(sealed, secret);
 		return true;
 	} catch {
 		return false;
@@ -215,15 +198,6 @@ const checkEndpointSecrets = async (
 		};
 	}
 
-	const key = Buffer.from(
-		hkdfSync(
-			"sha256",
-			secret,
-			"senly:secret-box:v1",
-			"senly:field-encryption:aes-256-gcm",
-			32,
-		),
-	);
 	const now = Date.now();
 	let sealed = 0;
 	const unreadable: string[] = [];
@@ -242,7 +216,7 @@ const checkEndpointSecrets = async (
 			typeof previous === "string" && expiry > now ? previous : null,
 		].filter((value): value is string => value !== null);
 		sealed += secrets.length;
-		if (secrets.some((value) => !sealedSecretOpens(value, key)))
+		if (secrets.some((value) => !sealedSecretOpens(value, secret)))
 			unreadable.push(`we_${String(id)}`);
 	}
 
