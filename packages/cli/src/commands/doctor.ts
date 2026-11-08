@@ -192,6 +192,7 @@ const checkEndpointSecrets = async (
 	const now = new Date();
 	const unreadable: string[] = [];
 	const previousUnreadable: string[] = [];
+	let opened = 0;
 	for (const {
 		id,
 		secret_sealed: current,
@@ -199,14 +200,15 @@ const checkEndpointSecrets = async (
 		previous_secret_expires_at: expiresAt,
 	} of rows) {
 		const endpointId = `we_${String(id)}`;
+		const previousExpiresAt =
+			expiresAt instanceof Date || typeof expiresAt === "string"
+				? new Date(expiresAt)
+				: null;
 		const check = checkWebhookEndpointSecrets(
 			{
 				secret_sealed: typeof current === "string" ? current : null,
 				previous_secret_sealed: typeof previous === "string" ? previous : null,
-				previous_secret_expires_at:
-					expiresAt instanceof Date || typeof expiresAt === "string"
-						? new Date(expiresAt)
-						: null,
+				previous_secret_expires_at: previousExpiresAt,
 			},
 			secret,
 			now,
@@ -216,6 +218,14 @@ const checkEndpointSecrets = async (
 			previousUnreadable.push(
 				typeof current === "string" ? endpointId : `${endpointId} (shared)`,
 			);
+		if (
+			check === "ok" &&
+			(typeof current === "string" ||
+				(typeof previous === "string" &&
+					previousExpiresAt !== null &&
+					previousExpiresAt > now))
+		)
+			opened += 1;
 	}
 
 	if (unreadable.length > 0) {
@@ -236,9 +246,9 @@ const checkEndpointSecrets = async (
 	}
 	return pass(
 		"endpointSecrets",
-		rows.length === 0
+		opened === 0
 			? "No endpoint has its own secret"
-			: `Secrets of ${rows.length} endpoint${rows.length === 1 ? "" : "s"} open with the instance secret`,
+			: `Secrets of ${opened} endpoint${opened === 1 ? "" : "s"} open with the instance secret`,
 	);
 };
 
