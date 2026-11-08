@@ -4442,7 +4442,7 @@ export const createInternalAdapter = (
 					await create("invoice_line_items", {
 						invoice_id: invoice.id,
 						price_id: line.price_id,
-						meter_id: line.meter_id ?? null,
+						meter_id: closing || usagePeriod ? (line.meter_id ?? null) : null,
 						discount_id: chargeLines[index]?.discountable
 							? appliedDiscountId
 							: null,
