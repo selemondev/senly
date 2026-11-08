@@ -11,6 +11,13 @@ export const webhooks = webhooksModule;
 export { createSenly, createSenlyEndpoint } from "./init";
 export { DEFAULT_VERSION } from "./utils/version";
 export type { SenlyOptions } from "./types/init";
+export {
+	dunningEpisodeEnd,
+	maxDunningAttempts,
+	plannedDunningRetries,
+	type ResolvedDunningConfig,
+} from "./subscriptions/retry-policy";
+export { resolveBillingTimeZone } from "./subscriptions/zoned-time";
 export * from "./plugins";
 export {
 	type BrowserCustomerState,
