@@ -53,6 +53,7 @@ import {
 	voidInvoiceInTransaction,
 } from "@/core/invoices/void-invoice";
 import { initiateProviderPaymentOrFail } from "@/core/payments/initiate-provider-payment";
+import { isUnsentPaymentIntent } from "@/core/payments/initiation-attempt";
 import { consumeStkPromptAllowance } from "@/core/payments/stk-prompt-limit";
 import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
 import { enqueueInvoiceAutoCharge } from "@/core/queue/queues/jobs";
@@ -1648,6 +1649,13 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 										const superseded: CanceledInvoicePaymentIntent[] = [];
 										let adopted: PaymentIntentResponse | undefined;
 										for (const intent of open) {
+											if (!isUnsentPaymentIntent(intent)) {
+												throw new ApiError(
+													`Invoice '${id}' already has a payment attempt in progress`,
+													"PAYMENT_INTENT_ALREADY_PROCESSING",
+													409,
+												);
+											}
 											if (!adopted && intent.amount === current.amount_due) {
 												adopted = intent;
 												continue;
