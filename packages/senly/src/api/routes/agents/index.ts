@@ -25,7 +25,11 @@ import {
 	getInitialAgentOrderState,
 	getRejectedAgentOrderUpdate,
 } from "@/core/agents/order-state-machine";
-import { commonHeaders } from "@/core/api/constant";
+import {
+	commonHeaders,
+	endingBeforeDescription,
+	startingAfterDescription,
+} from "@/core/api/constant";
 import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
 import { versionMiddleware } from "@/core/api/middlewares/version";
 import { emitEvent } from "@/core/api/utils/emit-events";
@@ -35,7 +39,7 @@ import type {
 } from "@/core/api/utils/event-schema";
 import { buildEventData } from "@/core/api/utils/event-schema";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
-import { openapi } from "@/core/api/utils/openapi";
+import { openapi, publicIdOpenApi } from "@/core/api/utils/openapi";
 import {
 	errorSchema,
 	internalErrorResponse,
@@ -55,6 +59,7 @@ import type {
 	AgentIdentityCreateRequest,
 	AgentIdentityListRequest,
 	AgentIdentityUpdateRequest,
+	AgentOrderApprovalListRequest,
 	AgentOrderApproveRequest,
 	AgentOrderCreateCheckoutSessionRequest,
 	AgentOrderCreateRequest,
@@ -72,6 +77,7 @@ import {
 	agentIdentityListRequestSchema,
 	agentIdentityRetrieveRequestSchema,
 	agentIdentityUpdateRequestSchema,
+	agentOrderApprovalListRequestSchema,
 	agentOrderApproveRequestSchema,
 	agentOrderCreateCheckoutSessionRequestSchema,
 	agentOrderCreateRequestSchema,
@@ -1954,12 +1960,42 @@ export const listAgentOrderApprovals = (rateLimiter: RateLimiters) =>
 			operationId: "listAgentOrderApprovals",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
 			params: agentOrderRetrieveRequestSchema,
+			query: agentOrderApprovalListRequestSchema,
 			metadata: {
+				$Infer: { query: {} as AgentOrderApprovalListRequest },
 				openapi: openapi({
 					summary: "List agent order approvals",
 					tags: ["Agents"],
 					description:
-						"List the human approval attestations recorded for an agent order.",
+						"List the human approval attestations recorded for an agent order, newest first.",
+					parameters: [
+						{
+							name: "limit",
+							in: "query",
+							required: false,
+							schema: {
+								type: "integer",
+								minimum: 1,
+								maximum: 100,
+								default: 10,
+							},
+							description: "Number of approvals to return (1-100)",
+						},
+						{
+							name: "starting_after",
+							in: "query",
+							required: false,
+							schema: publicIdOpenApi("aga"),
+							description: startingAfterDescription,
+						},
+						{
+							name: "ending_before",
+							in: "query",
+							required: false,
+							schema: publicIdOpenApi("aga"),
+							description: endingBeforeDescription,
+						},
+					],
 					responses: {
 						"200": {
 							description: "Agent order approvals listed",
@@ -1983,8 +2019,13 @@ export const listAgentOrderApprovals = (rateLimiter: RateLimiters) =>
 					404,
 				);
 			}
-			const result =
-				await ctx.context.internalAdapter.listAgentOrderApprovals(orderId);
+			const { limit, starting_after, ending_before } = ctx.query;
+			const result = await ctx.context.internalAdapter.listAgentOrderApprovals(
+				orderId,
+				limit,
+				starting_after,
+				ending_before,
+			);
 			return ctx.json(result, { status: 200 });
 		},
 	);

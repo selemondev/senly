@@ -55,6 +55,16 @@ export const licenseKeyListSchema = z
 		message: "starting_after and ending_before are mutually exclusive",
 	});
 
+export const licenseKeyActivationListSchema = z
+	.object({
+		limit: z.coerce.number().int().positive().max(100).default(10),
+		starting_after: LicenseKeyActivationIdSchema.optional(),
+		ending_before: LicenseKeyActivationIdSchema.optional(),
+	})
+	.refine((data) => !(data.starting_after && data.ending_before), {
+		message: "starting_after and ending_before are mutually exclusive",
+	});
+
 export const licenseKeyActivationResponseSchema = z.object({
 	id: LicenseKeyActivationIdSchema,
 	object: z.literal("license_key_activation"),
@@ -127,6 +137,9 @@ export type LicenseKeyValidateRequest = z.infer<
 	typeof licenseKeyValidateSchema
 >;
 export type LicenseKeyListRequest = z.infer<typeof licenseKeyListSchema>;
+export type LicenseKeyActivationListRequest = z.infer<
+	typeof licenseKeyActivationListSchema
+>;
 export type LicenseKeyUpdateRequest = z.infer<typeof licenseKeyUpdateSchema>;
 export type LicenseKeyResponse = z.infer<typeof licenseKeyResponseSchema>;
 export type LicenseKeyActivationListResponse = z.infer<
