@@ -470,7 +470,9 @@ const judgeC2BConfirmation = (
 	) {
 		return { kind: "contradicted" };
 	}
-	if (result.amount === undefined) return { kind: "unchecked" };
+	if (result.amount === undefined || !confirmation.MSISDN) {
+		return { kind: "unchecked" };
+	}
 	return {
 		kind: "confirmed",
 		settlement: {
@@ -518,6 +520,7 @@ export const processTransactionStatusResult = async (
 		const confirmation = restoreC2BConfirmation(
 			issuedQuery.c2b_confirmation,
 			context.secret,
+			context.logger,
 		);
 		const transactionId = confirmation.TransID;
 		const verdict = judgeC2BConfirmation(confirmation, result);
