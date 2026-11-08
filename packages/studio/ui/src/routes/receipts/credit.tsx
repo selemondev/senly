@@ -1,6 +1,7 @@
 import { Button } from "@senly/ui/button";
 import { Card } from "@senly/ui/card";
 import { Field, FieldError, FieldLabel } from "@senly/ui/field";
+import { Input } from "@senly/ui/input";
 import {
 	Select,
 	SelectContent,
@@ -10,7 +11,7 @@ import {
 } from "@senly/ui/select";
 import { toast } from "@senly/ui/toast";
 import { useId, useState } from "react";
-import type { ReactElement } from "react";
+import type { ChangeEvent, ReactElement } from "react";
 
 import { DOMAIN_LIST_LIMIT_MAX } from "../../../../src/lanes/domain/contract";
 import type { ReceiptDetail } from "../../../../src/lanes/domain/contract";
@@ -23,7 +24,7 @@ import { useDomainClient } from "../customers/client";
 
 const NO_INVOICE = "__none";
 
-const PICK_CUSTOMER = "Pick a customer.";
+const PICK_CUSTOMER = "Pick a customer";
 
 const UNVERIFIED_REASON = "Safaricom has not confirmed this payment yet.";
 
@@ -40,16 +41,23 @@ const InvoiceField = ({
 }): ReactElement => {
 	const client = useDomainClient();
 	const labelId = useId();
+	const [search, setSearch] = useState("");
+	const number = search.trim() === "" ? undefined : search.trim();
 	const open = useInvoiceList(client, {
 		customer: customerId,
 		status: "OPEN",
 		limit: DOMAIN_LIST_LIMIT_MAX,
+		number,
 	});
 	const uncollectible = useInvoiceList(client, {
 		customer: customerId,
 		status: "UNCOLLECTIBLE",
 		limit: DOMAIN_LIST_LIMIT_MAX,
+		number,
 	});
+	const truncated =
+		open.data?.hasMore === true || uncollectible.data?.hasMore === true;
+	const searchable = truncated || number !== undefined;
 	const failed = open.error ?? uncollectible.error;
 	const openRows = open.isPlaceholderData ? undefined : open.data?.data;
 	const uncollectibleRows = uncollectible.isPlaceholderData
@@ -74,8 +82,21 @@ const InvoiceField = ({
 	return (
 		<Field name="invoice">
 			<FieldLabel id={labelId}>Apply to invoice</FieldLabel>
+			{searchable ? (
+				<Input
+					aria-label="Invoice number"
+					placeholder="Invoice number, such as INV-1049"
+					maxLength={20}
+					value={search}
+					disabled={disabled}
+					onChange={(event: ChangeEvent<HTMLInputElement>) => {
+						setSearch(event.target.value);
+						if (value !== null) onChange(null);
+					}}
+				/>
+			) : null}
 			{failed !== null ? (
-				<div className="price-sheet__notice" role="status">
+				<div className="receipt-credit__notice" role="status">
 					<span>Couldn't load this customer's open invoices.</span>
 					<Button
 						variant="outline"
@@ -89,34 +110,43 @@ const InvoiceField = ({
 					</Button>
 				</div>
 			) : invoices === undefined ? (
-				<p className="price-sheet__notice" aria-busy="true">
+				<p className="receipt-credit__notice" aria-busy="true">
 					Loading open invoices…
 				</p>
 			) : invoices.length === 0 ? (
-				<p className="price-sheet__notice">
-					This customer has no open or uncollectible invoices.
+				<p className="receipt-credit__notice">
+					{number === undefined
+						? "This customer has no open or uncollectible invoices."
+						: `No open or uncollectible invoice of this customer has the number ${number.toUpperCase()}.`}
 				</p>
 			) : (
-				<Select
-					items={items}
-					value={value ?? NO_INVOICE}
-					disabled={disabled}
-					onValueChange={(next: unknown) => {
-						const id = String(next);
-						onChange(id === NO_INVOICE ? null : id);
-					}}
-				>
-					<SelectTrigger aria-labelledby={labelId}>
-						<SelectValue />
-					</SelectTrigger>
-					<SelectContent>
-						{Object.entries(items).map(([id, label]) => (
-							<SelectItem key={id} value={id}>
-								{label}
-							</SelectItem>
-						))}
-					</SelectContent>
-				</Select>
+				<>
+					{truncated && number === undefined ? (
+						<p className="receipt-credit__notice">
+							{`The list shows ${invoices.length} invoices. Search by invoice number to find another.`}
+						</p>
+					) : null}
+					<Select
+						items={items}
+						value={value ?? NO_INVOICE}
+						disabled={disabled}
+						onValueChange={(next: unknown) => {
+							const id = String(next);
+							onChange(id === NO_INVOICE ? null : id);
+						}}
+					>
+						<SelectTrigger aria-labelledby={labelId}>
+							<SelectValue />
+						</SelectTrigger>
+						<SelectContent>
+							{Object.entries(items).map(([id, label]) => (
+								<SelectItem key={id} value={id}>
+									{label}
+								</SelectItem>
+							))}
+						</SelectContent>
+					</Select>
+				</>
 			)}
 		</Field>
 	);

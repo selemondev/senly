@@ -489,7 +489,11 @@ export const CustomerDetailPage = (): ReactElement => {
 								id: "delete",
 								label: "Delete customer…",
 								destructive: true,
-								disabledReason: readOnly,
+								disabledReason:
+									readOnly ??
+									(customer.balance > 0
+										? `A customer with a balance of ${formatBalance(customer.balance)} cannot be deleted. Debit the balance to ${formatBalance(0)} first.`
+										: null),
 								onSelect: () => setRemoving(true),
 							},
 						]}
