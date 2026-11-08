@@ -12,11 +12,6 @@ export type DunningStage = (typeof REMINDER_STAGES)[number]["stage"];
 
 export const UNCOLLECTIBLE_GRACE_DAYS = 7;
 
-export const DUNNING_SCAN_LEAD_DAYS = Math.max(
-	0,
-	-REMINDER_STAGES[0].offsetDays,
-);
-
 export const dunningScanLeadDays = (offsetsDays: readonly number[]): number =>
 	Math.max(0, -(offsetsDays[0] ?? 0));
 
