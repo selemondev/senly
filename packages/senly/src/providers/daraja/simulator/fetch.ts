@@ -152,11 +152,14 @@ const resultBody = (input: {
 	conversationId: string;
 	outcome: TestClockOutcomeName;
 	transactionStatus: string;
+	queryAccepted?: boolean;
 }): TransactionStatusResultBody => ({
 	Result: {
 		ResultType: 0,
-		ResultCode: OUTCOME_RESULT_CODES[input.outcome],
-		ResultDesc: OUTCOME_RESULT_DESCRIPTIONS[input.outcome],
+		ResultCode: input.queryAccepted ? 0 : OUTCOME_RESULT_CODES[input.outcome],
+		ResultDesc: input.queryAccepted
+			? "The service request is processed successfully."
+			: OUTCOME_RESULT_DESCRIPTIONS[input.outcome],
 		OriginatorConversationID: input.originatorConversationId,
 		ConversationID: input.conversationId,
 		TransactionID: receiptNumber(),
@@ -238,7 +241,8 @@ const transactionStatus = async (
 				originatorConversationId,
 				conversationId,
 				outcome,
-				transactionStatus: outcome === "success" ? "Completed" : "Failed",
+				transactionStatus: outcome === "success" ? "Completed" : "Declined",
+				queryAccepted: true,
 			}),
 			ready: async () =>
 				(await findIssuedTransactionStatusQuery(

@@ -46,6 +46,7 @@ import {
 	failUnsentRefund,
 	findRefundsFlaggedAgainst,
 	isReversalClaimedByAnotherRefund,
+	isReversalFailureUnconfirmed,
 	newAttemptMetadata,
 	nextProcessingAttempt,
 	previousAttemptMetadata,
@@ -54,12 +55,14 @@ import {
 import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
 import {
 	enqueueRefundInitiation,
+	enqueueRefundReversalStatusCheck,
 	refundInitiationJobId,
 } from "@/core/queue/queues/jobs";
 import type {
 	RefundCancelRequest,
 	RefundCreateRequest,
 	RefundListRequest,
+	RefundResponse,
 } from "@/core/schemas";
 import {
 	computeRefundableAmount,
@@ -126,6 +129,37 @@ const requireRefundQueues = (ctx: RefundRouteContext): InternalQueues => {
 		);
 	}
 	return queues;
+};
+
+const unconfirmedReversalError = (refundId: string) =>
+	new ApiError(
+		`Refund ${refundId} failed after its reversal request reached M-PESA, and M-PESA has not yet confirmed through Transaction Status that the reversal failed`,
+		"REFUND_REVERSAL_UNCONFIRMED",
+		409,
+	);
+
+const refuseUnconfirmedReversal = async (
+	context: PaymentContext,
+	refund: RefundResponse,
+): Promise<never> => {
+	if (context.internalQueues) {
+		try {
+			await enqueueRefundReversalStatusCheck(context.internalQueues, {
+				refund_id: refund.id,
+			});
+		} catch (error) {
+			context.logger.warn(
+				"Refund reversal status check could not be queued; the refund stays refused until it is",
+				{
+					refundId: refund.id,
+					error: {
+						message: error instanceof Error ? error.message : String(error),
+					},
+				},
+			);
+		}
+	}
+	throw unconfirmedReversalError(refund.id);
 };
 
 const refundResponseOpenApiSchema = {
@@ -432,7 +466,10 @@ export const processRefund = (rateLimiter: RateLimiters) =>
 					tags: ["Refunds"],
 					description:
 						"Process a PENDING refund (or retry a FAILED one). Transitions the " +
-						"refund to PROCESSING and enqueues the provider reversal.",
+						"refund to PROCESSING and enqueues the provider reversal. A FAILED " +
+						"refund whose reversal request reached M-PESA is refused with 409 " +
+						"REFUND_REVERSAL_UNCONFIRMED until M-PESA Transaction Status confirms " +
+						"the reversal failed; the refusal queues that status check.",
 					responses: {
 						"200": {
 							description: "Refund processing started",
@@ -464,6 +501,9 @@ export const processRefund = (rateLimiter: RateLimiters) =>
 					? ({ type: "RETRY" } as const)
 					: ({ type: "PROCESS" } as const);
 			transitionRefund(existing.status as RefundStatus, event);
+			if (isReversalFailureUnconfirmed(existing)) {
+				await refuseUnconfirmedReversal(ctx.context, existing);
+			}
 
 			const { result, event: stateEvent } = await atomicStateChange(
 				ctx.context.adapter,
@@ -474,6 +514,10 @@ export const processRefund = (rateLimiter: RateLimiters) =>
 						await ctx.context.internalAdapter.lockPaymentIntent(
 							existing.payment_intent_id,
 						);
+						const locked = await ctx.context.internalAdapter.lockRefund(id);
+						if (locked && isReversalFailureUnconfirmed(locked)) {
+							throw unconfirmedReversalError(id);
+						}
 						const transitioned =
 							await ctx.context.internalAdapter.updateRefundStatusIfCurrent(
 								id,
@@ -627,7 +671,7 @@ export const cancelRefund = (rateLimiter: RateLimiters) =>
 					summary: "Cancel a refund",
 					tags: ["Refunds"],
 					description:
-						"Cancel a refund. Only PENDING or FAILED refunds, and PROCESSING refunds whose reversal another refund claims (provider_metadata.conflicting_refund_id set), can be canceled.",
+						"Cancel a refund. Only PENDING or FAILED refunds, and PROCESSING refunds whose reversal another refund claims (provider_metadata.conflicting_refund_id set), can be canceled. A FAILED refund whose reversal request reached M-PESA is refused with 409 REFUND_REVERSAL_UNCONFIRMED until M-PESA Transaction Status confirms the reversal failed; the refusal queues that status check.",
 					responses: {
 						"200": {
 							description: "Refund canceled",
@@ -664,6 +708,9 @@ export const cancelRefund = (rateLimiter: RateLimiters) =>
 						reversalClaimedByAnotherRefund:
 							isReversalClaimedByAnotherRefund(existing),
 					});
+					if (isReversalFailureUnconfirmed(existing)) {
+						await refuseUnconfirmedReversal(ctx.context, existing);
+					}
 
 					const { result, event } = await atomicStateChange(
 						ctx.context.adapter,
@@ -676,6 +723,9 @@ export const cancelRefund = (rateLimiter: RateLimiters) =>
 								);
 								const current =
 									await ctx.context.internalAdapter.lockRefund(id);
+								if (current && isReversalFailureUnconfirmed(current)) {
+									throw unconfirmedReversalError(id);
+								}
 								const reversalClaimedByAnotherRefund =
 									current !== null && isReversalClaimedByAnotherRefund(current);
 								const canceled =
