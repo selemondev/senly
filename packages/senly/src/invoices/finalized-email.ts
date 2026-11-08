@@ -1,3 +1,6 @@
+import { InvoiceStatus, SubscriptionStatus } from "@senly/shared";
+
+import { stripPrefix } from "@/core/db/utils";
 import { finalizedInvoiceNumber } from "@/core/invoices/invoice-number";
 import { enqueueEmail } from "@/core/queue/queues/jobs";
 import type { InvoiceResponse } from "@/core/schemas";
@@ -16,9 +19,17 @@ export const enqueueInvoiceFinalizedEmail = async (
 		throw new Error(`Customer ${invoice.customer_id} not found`);
 	}
 
-	const paymentToken =
-		invoice.collection_method === "SEND_INVOICE"
-			? await internalAdapter.findInvoicePaymentToken(invoice.id)
+	const sendInvoice = invoice.collection_method === "SEND_INVOICE";
+	const withheldCharge =
+		!sendInvoice &&
+		invoice.status === InvoiceStatus.OPEN &&
+		invoice.subscription_id !== null &&
+		(await internalAdapter.findSubscriptionById(invoice.subscription_id))
+			?.status === SubscriptionStatus.UNPAID;
+	const paymentToken = sendInvoice
+		? await internalAdapter.findInvoicePaymentToken(invoice.id)
+		: withheldCharge && context.baseURL
+			? await internalAdapter.ensureInvoicePaymentToken(stripPrefix(invoice.id))
 			: null;
 	const paymentLink =
 		paymentToken && context.baseURL
