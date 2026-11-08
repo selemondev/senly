@@ -312,7 +312,9 @@ export const ReceiptDetailPage = (): ReactElement => {
 				/>
 			) : (
 				<Card className="domain-card">
-					<h2 className="domain-card__title">Matched to</h2>
+					<h2 className="domain-card__title">
+						{receipt.match === "credited" ? "Credited to" : "Matched to"}
+					</h2>
 					<FieldGrid>
 						<Field
 							label="Invoice"
