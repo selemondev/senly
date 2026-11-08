@@ -1,9 +1,14 @@
 import { ApiError } from "@senly/errors";
+import { WebHookStatus } from "@senly/shared";
 
-import { commonHeaders } from "@/core/api/constant";
+import {
+	commonHeaders,
+	endingBeforeDescription,
+	startingAfterDescription,
+} from "@/core/api/constant";
 import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
 import { versionMiddleware } from "@/core/api/middlewares/version";
-import { openapi } from "@/core/api/utils/openapi";
+import { openapi, publicIdOpenApi } from "@/core/api/utils/openapi";
 import {
 	errorSchema,
 	internalErrorResponse,
@@ -86,6 +91,56 @@ export const listWebhookDeliveries = (rateLimiter: RateLimiters) =>
 				openapi: openapi({
 					summary: "List webhook deliveries",
 					tags: ["Webhook Deliveries"],
+					description: "List webhook deliveries, newest first.",
+					parameters: [
+						{
+							name: "endpoint_id",
+							in: "query",
+							required: false,
+							schema: publicIdOpenApi("we"),
+							description: "Filter by webhook endpoint",
+						},
+						{
+							name: "event_id",
+							in: "query",
+							required: false,
+							schema: publicIdOpenApi("evt"),
+							description: "Filter by event",
+						},
+						{
+							name: "status",
+							in: "query",
+							required: false,
+							schema: { type: "string", enum: Object.values(WebHookStatus) },
+							description: "Filter by delivery status",
+						},
+						{
+							name: "limit",
+							in: "query",
+							required: false,
+							schema: {
+								type: "integer",
+								minimum: 1,
+								maximum: 100,
+								default: 10,
+							},
+							description: "Number of deliveries to return (1-100)",
+						},
+						{
+							name: "starting_after",
+							in: "query",
+							required: false,
+							schema: publicIdOpenApi("whd"),
+							description: startingAfterDescription,
+						},
+						{
+							name: "ending_before",
+							in: "query",
+							required: false,
+							schema: publicIdOpenApi("whd"),
+							description: endingBeforeDescription,
+						},
+					],
 					responses: {
 						"200": {
 							description: "Webhook deliveries listed",
