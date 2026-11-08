@@ -48,6 +48,7 @@ import {
 	markC2BReceiptConflicting,
 	receiptC2BConfirmationBinding,
 	recordC2BContradiction,
+	recordC2BValidationBinding,
 	sameC2BConfirmationBinding,
 } from "./status-query";
 import { formatDarajaTimestamp } from "./time";
@@ -752,11 +753,14 @@ export const processReversalResult = async (
 
 // STRUCTURAL: the C2B validation route's body is `z.unknown()`; the C2B decoder types it.
 export const processC2BValidation = async (
-	context: DarajaProcessingContext,
+	context: DarajaProcessingContext & Pick<PaymentContext, "options">,
 	body: unknown,
 ) => {
 	const callback = parseC2BCallbackBody(body);
 	const result = await evaluateC2BValidation(context, callback);
+	if (String(result.validation_response.ResultCode) === "0") {
+		await recordC2BValidationBinding(context.options.redis, callback);
+	}
 
 	return {
 		received: true as const,
