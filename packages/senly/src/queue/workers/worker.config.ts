@@ -65,6 +65,7 @@ import {
 	isC2BConfirmationConflicting,
 	isC2BContradicted,
 	issueTransactionStatusQuery,
+	restoreC2BConfirmation,
 } from "@/core/providers/daraja/status-query";
 import type { DarajaClient } from "@/core/providers/daraja/types";
 import { isDarajaPullConfigured } from "@/core/providers/daraja/utils";
@@ -1223,7 +1224,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 						storeUnverified: (data, reason) =>
 							recordUnverifiedC2BConfirmation(
 								{ context: deps.context } as GenericEndpointContext,
-								data.confirmation,
+								restoreC2BConfirmation(data.confirmation, deps.context.secret),
 								reason,
 							),
 					});

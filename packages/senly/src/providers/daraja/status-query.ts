@@ -2,6 +2,7 @@ import { PaymentProviders } from "@senly/shared";
 import * as z from "zod";
 
 import { maskPhoneNumber } from "@/core/payments/progress-events";
+import { openSecret, sealSecret } from "@/core/security/secret-box";
 import type {
 	InternalAdapter,
 	PaymentReceiptRecord,
@@ -18,9 +19,35 @@ import type {
 
 const ISSUED_QUERY_TTL_MS = 24 * 60 * 60_000;
 
+export type ProtectedC2BConfirmation = C2BCallbackBody & {
+	msisdn_sealed?: string;
+};
+
+export const protectC2BConfirmation = (
+	confirmation: C2BCallbackBody,
+	instanceSecret: string,
+): ProtectedC2BConfirmation => ({
+	...confirmation,
+	MSISDN: "",
+	FirstName: "",
+	MiddleName: "",
+	LastName: "",
+	msisdn_sealed: sealSecret(confirmation.MSISDN, instanceSecret),
+});
+
+export const restoreC2BConfirmation = (
+	stored: ProtectedC2BConfirmation,
+	instanceSecret: string,
+): C2BCallbackBody => {
+	const { msisdn_sealed: sealedMsisdn, ...confirmation } = stored;
+	return sealedMsisdn
+		? { ...confirmation, MSISDN: openSecret(sealedMsisdn, instanceSecret) }
+		: confirmation;
+};
+
 export type IssuedTransactionStatusQuery = {
 	original_conversation_id: string | null;
-	c2b_confirmation?: C2BCallbackBody;
+	c2b_confirmation?: ProtectedC2BConfirmation;
 };
 
 export const issuedTransactionStatusQueryKey = (
@@ -31,7 +58,7 @@ export const issueTransactionStatusQuery = async (
 	client: Pick<DarajaClient, "transactionStatusQuery">,
 	redis: Pick<RedisClient, "set">,
 	request: TransactionStatusQueryRequest,
-	options?: { c2bConfirmation?: C2BCallbackBody },
+	options?: { c2bConfirmation?: ProtectedC2BConfirmation },
 ): Promise<TransactionStatusQueryResponse> => {
 	const ack = await client.transactionStatusQuery(request);
 	if (!ack.OriginatorConversationID) {

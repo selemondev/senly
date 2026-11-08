@@ -76,6 +76,7 @@ import {
 	isC2BConflictRecorded,
 	isConflictingC2BReceipt,
 	markC2BReceiptConflicting,
+	protectC2BConfirmation,
 	receiptC2BConfirmationBinding,
 	recordC2BConfirmationBinding,
 	sameC2BConfirmationBinding,
@@ -1426,7 +1427,10 @@ export const receiveDarajaC2BConfirmation = () =>
 									{
 										transaction_id: result.callback.transaction_id,
 										attempt: 1,
-										confirmation: c2bCallbackSchema.parse(ctx.body),
+										confirmation: protectC2BConfirmation(
+											c2bCallbackSchema.parse(ctx.body),
+											ctx.context.secret,
+										),
 										...(alreadySettled ? {} : providerCallbackField),
 									},
 									{ delay: C2B_STATUS_QUERY_AT_MS[1] },
