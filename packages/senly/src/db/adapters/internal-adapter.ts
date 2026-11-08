@@ -2861,18 +2861,15 @@ export const createInternalAdapter = (
 		);
 	};
 
-	const reportedItemUsage = async (
+	const reportedPriceUsage = async (
 		price: DbPrice,
-		subscriptionItemIds: string[],
+		subscriptionId: string,
 		periodStart: Date,
 		periodEnd: Date,
 	): Promise<number> => {
 		const filters: Where[] = [
-			{
-				field: "subscription_item_id",
-				value: subscriptionItemIds,
-				operator: "in",
-			},
+			{ field: "subscription_id", value: subscriptionId },
+			{ field: "price_id", value: price.id },
 			{ field: "recorded_at", value: periodEnd, operator: "lt" },
 		];
 		if (price.usage_aggregation !== "LAST_EVER") {
@@ -4141,11 +4138,9 @@ export const createInternalAdapter = (
 						if (price.model !== "TIERED" && price.model !== "VOLUME") continue;
 						if (reportedUsagePrices.has(price.id)) continue;
 						reportedUsagePrices.add(price.id);
-						const reportedUsage = await reportedItemUsage(
+						const reportedUsage = await reportedPriceUsage(
 							price,
-							items
-								.filter((candidate) => candidate.price_id === price.id)
-								.map((candidate) => candidate.id),
+							subscriptionId,
 							meterPeriod.start,
 							meterPeriod.end,
 						);
@@ -8346,11 +8341,19 @@ export const createInternalAdapter = (
 				const previousMeterId =
 					locked.meter_id ??
 					(previousPrice?.type === "METERED" ? previousPrice.meter_id : null);
-				if (
-					price &&
-					previousMeterId &&
-					(price.type !== "METERED" || price.meter_id !== previousMeterId)
-				) {
+				const leavesMeter =
+					!!price &&
+					!!previousMeterId &&
+					(price.type !== "METERED" || price.meter_id !== previousMeterId);
+				const leavesReportedUsage =
+					!!price &&
+					!previousMeterId &&
+					price.id !== locked.price_id &&
+					!!(await findOne("usage_records", [
+						{ field: "subscription_item_id", value: locked.id },
+						{ field: "price_id", value: locked.price_id },
+					]));
+				if (leavesMeter || leavesReportedUsage) {
 					await create("subscription_items", {
 						subscription_id: locked.subscription_id,
 						price_id: locked.price_id,
@@ -11807,6 +11810,7 @@ export const createInternalAdapter = (
 				const result = await create("usage_records", {
 					subscription_id: subscriptionItem.subscription_id,
 					subscription_item_id: record.subscription_item_id,
+					price_id: subscriptionItem.price_id,
 					quantity: record.quantity,
 					recorded_at: recordedAt,
 					idempotency_key: record.idempotency_key,
