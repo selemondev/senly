@@ -41,7 +41,7 @@ const TransformQuantityResponseSchema = z.object({
 });
 
 export const billingThresholdsSchema = z.object({
-	amount_gte: z.number().int().positive(),
+	amount_gte: z.number().int().positive().max(2_147_483_647),
 });
 
 export const priceCreateSchema = z
