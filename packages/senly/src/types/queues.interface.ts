@@ -2,17 +2,10 @@ import type { PaymentProvider } from "@senly/shared";
 import type { ConnectionOptions, Queue } from "bullmq";
 
 import type { C2BCallbackBody } from "../providers/daraja/types";
-import type { EventType } from "../schemas";
 
 export interface WebhookDeliveryJobData {
 	delivery_id: string;
 	endpoint_id: string;
-	event_id: string;
-	event_type: EventType;
-	url: string;
-	payload: Record<string, unknown>;
-	api_version: string;
-	trigger: "SYSTEM" | "MANUAL" | "RETRY";
 }
 
 export type WebhookJobData =

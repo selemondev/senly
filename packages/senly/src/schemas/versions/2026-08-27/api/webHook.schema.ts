@@ -1,4 +1,7 @@
-import { WebhookEventShape } from "@senly/shared";
+import {
+	WebhookEndpointDisabledReason,
+	WebhookEventShape,
+} from "@senly/shared";
 import { findWebhookUrlProblem } from "@senly/webhooks";
 import * as z from "zod";
 
@@ -69,6 +72,10 @@ export const webhookEndpointResponseSchema = z.object({
 	event_shape: WebhookEventShapeSchema,
 	api_version: z.string(),
 	metadata: MetadataSchema.default({}),
+	disabled_reason: z.enum(WebhookEndpointDisabledReason).nullable(),
+	disabled_at: TimestampSchema.nullable(),
+	failing_since: TimestampSchema.nullable(),
+	throttled_until: TimestampSchema.nullable(),
 	deleted: z.boolean(),
 	deleted_at: TimestampSchema.nullable(),
 	created_at: TimestampSchema,

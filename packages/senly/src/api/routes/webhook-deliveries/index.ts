@@ -149,7 +149,7 @@ export const replayWebhookDelivery = (rateLimiter: RateLimiters) =>
 						"404": { description: "Webhook delivery not found" },
 						"409": {
 							description:
-								"Webhook delivery is being sent, or its payload was removed by retention",
+								"Webhook delivery is being sent, its endpoint is disabled, or its payload was removed by retention",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
@@ -157,6 +157,7 @@ export const replayWebhookDelivery = (rateLimiter: RateLimiters) =>
 										"invalid_request_error",
 										[
 											"WEBHOOK_DELIVERY_IN_PROGRESS",
+											"WEBHOOK_ENDPOINT_DISABLED",
 											"WEBHOOK_DELIVERY_PAYLOAD_REDACTED",
 										],
 										{
@@ -195,6 +196,16 @@ export const replayWebhookDelivery = (rateLimiter: RateLimiters) =>
 					"WEBHOOK_DELIVERY_NOT_FOUND",
 					404,
 				);
+			const endpoint =
+				await ctx.context.internalAdapter.findWebhookEndpointById(
+					stripPrefix(delivery.endpoint_id),
+				);
+			if (!endpoint || !endpoint.is_active)
+				throw new ApiError(
+					`Webhook endpoint ${delivery.endpoint_id} is disabled; enable it before replaying delivery ${ctx.params.id}`,
+					"WEBHOOK_ENDPOINT_DISABLED",
+					409,
+				);
 			if (delivery.payload_redacted_at !== null)
 				throw new ApiError(
 					`Webhook delivery ${ctx.params.id} payload was removed after the retention window`,
@@ -221,10 +232,7 @@ export const replayWebhookDelivery = (rateLimiter: RateLimiters) =>
 			}
 			const queues = ctx.context.internalQueues;
 			if (queues) {
-				await replayWebhookDeliveryJob(
-					queues,
-					webhookDeliveryJobData(result, ctx.context.version),
-				);
+				await replayWebhookDeliveryJob(queues, webhookDeliveryJobData(result));
 			}
 			return ctx.json(result, { status: 200 });
 		},
