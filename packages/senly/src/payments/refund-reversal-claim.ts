@@ -11,6 +11,25 @@ import type { DBAdapter } from "@/core/types/db/adapter";
 
 export const REVERSAL_REQUESTED_AT = "reversal_requested_at_ms";
 
+export const REVERSAL_CLAIMED_BY_ANOTHER_REFUND =
+	"reversal_claimed_by_another_refund";
+
+const reconciliationSchema = z.object({
+	reconciliation: z
+		.looseObject({ reason: z.string().optional().catch(undefined) })
+		.nullish()
+		.catch(undefined),
+});
+
+const reconciliationState = (refund: { provider_metadata: unknown }) =>
+	reconciliationSchema.safeParse(refund.provider_metadata ?? {}).data
+		?.reconciliation ?? undefined;
+
+export const isReversalClaimedByAnotherRefund = (refund: {
+	provider_metadata: unknown;
+}) =>
+	reconciliationState(refund)?.reason === REVERSAL_CLAIMED_BY_ANOTHER_REFUND;
+
 const sendStateSchema = z.object({
 	[REVERSAL_REQUESTED_AT]: z.number().optional().catch(undefined),
 	awaiting_receipt: z.boolean().optional().catch(undefined),
@@ -139,6 +158,35 @@ export const releaseUnsentRefund = (
 					provider_metadata: restore.provider_metadata,
 				},
 			);
+		},
+		{ requireTransaction: true },
+	);
+
+export const markReversalResultNotReceived = (
+	adapter: DBAdapter,
+	internalAdapter: InternalAdapter,
+	refundId: string,
+	statusQueried: boolean,
+) =>
+	runWithTransaction(
+		adapter,
+		async () => {
+			const current = await internalAdapter.lockRefund(refundId);
+			if (!current || current.status !== RefundStatus.PROCESSING) return false;
+			await internalAdapter.updateRefund(refundId, {
+				provider_metadata: {
+					...(current.provider_metadata as Record<string, unknown>),
+					reconciliation: {
+						...(isReversalClaimedByAnotherRefund(current)
+							? reconciliationState(current)
+							: { reason: "reversal_result_not_received" }),
+						pending: true,
+						last_reconcile_attempt_at_ms: realClock.now().getTime(),
+						status_query_initiated: statusQueried,
+					},
+				},
+			});
+			return true;
 		},
 		{ requireTransaction: true },
 	);
