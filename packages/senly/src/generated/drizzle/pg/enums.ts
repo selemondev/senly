@@ -39,6 +39,9 @@ export const usageAggregationType = pgEnum("usage_aggregation_type", [
 	"MAX",
 	"LAST_DURING_PERIOD",
 	"LAST_EVER",
+	"UNIQUE_COUNT",
+	"MIN",
+	"AVG",
 ]);
 
 export const providerType = pgEnum("provider_type", ["DARAJA"]);
