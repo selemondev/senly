@@ -877,10 +877,36 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 		},
 	);
 
-	webhookWorker.on("failed", async (job, err) => {
-		if (!job) return;
-		await settleFailedWebhookDeliveryJob(job, internalAdapter, err);
-	});
+	const onFinalFailure = <T>(
+		worker: Worker<T>,
+		operation: string,
+		settle: (job: Job<T>, err: Error) => Promise<unknown>,
+	) => {
+		worker.on("failed", async (job, err) => {
+			if (!job) return;
+			try {
+				await settle(job, err);
+			} catch (settleError) {
+				deps.context.logger.error(
+					settleError instanceof Error
+						? settleError
+						: new Error(String(settleError)),
+					{
+						details: {
+							operation,
+							queue: job.queueName,
+							jobId: job.id ?? null,
+							jobName: job.name,
+						},
+					},
+				);
+			}
+		});
+	};
+
+	onFinalFailure(webhookWorker, "webhook_delivery_failed", (job, err) =>
+		settleFailedWebhookDeliveryJob(job, internalAdapter, err),
+	);
 
 	const paymentWorker = new Worker<PaymentJobData>(
 		getQueueName("QUEUE_PAYMENT", prefix),
@@ -1238,15 +1264,14 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 		workerOpts(connection, "payment"),
 	);
 
-	paymentWorker.on("failed", async (job, err) => {
+	onFinalFailure(paymentWorker, "payment_job_failed", async (job, err) => {
 		if (
-			!job ||
-			(job.data.type !== "payment_initiation" &&
-				job.data.type !== "refund_initiation" &&
-				job.data.type !== "refund_result" &&
-				job.data.type !== "callback" &&
-				job.data.type !== "c2b_confirmation_verification" &&
-				job.data.type !== "c2b_transaction_status_verification")
+			job.data.type !== "payment_initiation" &&
+			job.data.type !== "refund_initiation" &&
+			job.data.type !== "refund_result" &&
+			job.data.type !== "callback" &&
+			job.data.type !== "c2b_confirmation_verification" &&
+			job.data.type !== "c2b_transaction_status_verification"
 		) {
 			return;
 		}
