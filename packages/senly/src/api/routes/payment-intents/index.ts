@@ -51,6 +51,7 @@ import {
 } from "@/core/idempotency";
 import { SETTLEABLE_INVOICE_STATUSES } from "@/core/invoices/settle-invoice";
 import { initiateProviderPayment } from "@/core/payments/initiate-provider-payment";
+import { hasInitiationClaim } from "@/core/payments/initiation-attempt";
 import {
 	emitPaymentProgress,
 	PaymentProgress,
@@ -377,6 +378,11 @@ const revertUnsentConfirmation = (
 			if (paymentIntent.invoice_id) {
 				await ctx.context.internalAdapter.lockInvoice(paymentIntent.invoice_id);
 			}
+			await ctx.context.internalAdapter.lockPaymentIntent(paymentIntent.id);
+			const live = await ctx.context.internalAdapter.findPaymentIntentById(
+				paymentIntent.id,
+			);
+			if (!live || hasInitiationClaim(live)) return null;
 			const reverted =
 				await ctx.context.internalAdapter.updatePaymentIntentStatusIfCurrent(
 					paymentIntent.id,
