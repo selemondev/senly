@@ -114,10 +114,10 @@ export const billing = createSenly({
 
 An open invoice accepts payments smaller than its `amount_due`. Each payment lowers `amount_due`, raises `amount_paid` and leaves the invoice `OPEN` until the last shilling is paid.
 
-- `POST /invoices/:id/pay` takes an optional `amount` in minor units, in whole shillings. Without it, the prompt asks for the full `amount_due`.
+- `POST /invoices/:id/pay` and the pay link route `POST /pay/:token` take an optional `amount` in minor units, in whole shillings. Without it, the prompt asks for the full `amount_due`.
 - An amount above `amount_due`, below the minimum or not in whole shillings returns 422 `INVOICE_PAYMENT_AMOUNT_INVALID`, with `reason`, `amount_due` and `minimum` in `error.context`.
 - Each applied payment sends `invoice.payment_succeeded` with the amount and `partial: true` while money is still due. The last one also sends `invoice.paid`.
-- The VAT in each payment follows the share of the invoice already paid, so the parts add up to the invoice's tax.
+- The VAT in each payment and each customer balance application follows the share of the invoice already paid, so the parts add up to the invoice's tax.
 - Reminder emails for a partly paid invoice show the amount remaining and the amount paid so far.
 
 ## Part payment settings
