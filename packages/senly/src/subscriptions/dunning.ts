@@ -302,7 +302,9 @@ export const recordInvoicePaymentFailure = async (
 	const attempt = collectionCharge ? invoice.attempt_count : null;
 	if (dunningSubscriptionId && !collectionCharge) {
 		nextAttemptAt =
-			invoice.next_payment_attempt === null
+			invoice.next_payment_attempt === null ||
+			!invoice.auto_advance ||
+			invoice.attempt_count >= maxDunningAttempts(config)
 				? null
 				: new Date(invoice.next_payment_attempt * 1000);
 	} else if (dunningSubscriptionId) {
