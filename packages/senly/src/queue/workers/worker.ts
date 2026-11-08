@@ -193,7 +193,6 @@ import {
 	dunningReminderLeadMs,
 	maxDunningAttempts,
 	planNextRetry,
-	snapReminderToWindow,
 	snapToWindow,
 } from "@/core/subscriptions/retry-policy";
 import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
@@ -3991,7 +3990,7 @@ export const runInvoiceDunningAction = async (
 			context.dunning.invoiceReminders.uncollectibleAfterDays,
 		snapStage: (at) =>
 			Math.floor(
-				snapReminderToWindow(new Date(at * 1000), {
+				snapToWindow(new Date(at * 1000), {
 					zone,
 					invoiceId: stripPrefix(invoice.id),
 					config: context.dunning,
