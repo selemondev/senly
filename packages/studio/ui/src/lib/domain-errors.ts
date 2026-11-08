@@ -140,7 +140,7 @@ const LANE_COPY: Record<DomainErrorCode, LaneCopy> = {
 	},
 	test_clock_payment_in_progress: {
 		title: "Money on this test clock has not settled",
-		body: "A payment, refund or partly paid invoice on this clock has not settled. Advance the clock until it settles, or pay the invoice, then delete the clock.",
+		body: "A payment or refund on this clock is still in progress, or an invoice is partly paid. Advance the clock until the payment or refund settles, or pay the invoice, then delete the clock.",
 	},
 	test_clocks_disabled: {
 		title: "Test clocks are turned off",

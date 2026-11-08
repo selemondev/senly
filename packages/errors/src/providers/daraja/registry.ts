@@ -419,6 +419,24 @@ export const DARAJA_ERROR_REGISTRY = {
 		url: "https://senly.app/docs/errors/reversal-outcome-unknown",
 	},
 
+	reversal_no_response: {
+		code: "reversal_no_response",
+		type: ERROR_TYPE.PROVIDER,
+		statusCode: 502,
+		message:
+			"The simulated reversal got no response, and its test clock was deleted.",
+		action:
+			"Create the refund again on a clock with a success outcome queued to test a reversal that settles.",
+		agent: {
+			retry: "none",
+			needs_customer: false,
+			instruction:
+				"Do not retry; this refund belonged to a deleted test clock.",
+		},
+		customerMessage: GENERIC_CUSTOMER_REFUND_MESSAGE,
+		url: "https://senly.app/docs/errors/reversal-no-response",
+	},
+
 	reversal_unconfirmed: {
 		code: "reversal_unconfirmed",
 		type: ERROR_TYPE.PROVIDER,
