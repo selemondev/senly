@@ -89,16 +89,6 @@ export const PAYMENT_TEMPLATES = [
 				transaction_date: "20261013101523",
 				result_code: 0,
 				result_description: "The service request is processed successfully.",
-				raw_callback: {
-					Body: {
-						stkCallback: {
-							MerchantRequestID: "29115-34620561-1",
-							CheckoutRequestID: CHECKOUT_REQUEST,
-							ResultCode: 0,
-							ResultDesc: "The service request is processed successfully.",
-						},
-					},
-				},
 			},
 		},
 	},
@@ -147,14 +137,6 @@ export const PAYMENT_TEMPLATES = [
 				result_code: 0,
 				result_description: "The service request is processed successfully.",
 				provider_transaction_id: "TJD4K9M3RY",
-				raw_callback: {
-					Result: {
-						ResultType: 0,
-						ResultCode: 0,
-						OriginatorConversationID: "AG_20261013_00004a2b1c3d4e5f6a7b",
-						TransactionID: "TJD4K9M3RY",
-					},
-				},
 			},
 		},
 	},
