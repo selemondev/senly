@@ -205,7 +205,6 @@ const WEBHOOK_SECRET_UNREADABLE_ERROR =
 
 const WEBHOOK_ENDPOINT_INACTIVE_ERROR =
 	"Webhook endpoint disabled before delivery";
-
 const PAYMENT_STATUS_POLL_STALE_MS = 5 * 60_000;
 
 const REFUND_STATUS_SWEEP_STALE_MS = 30 * 60_000;
