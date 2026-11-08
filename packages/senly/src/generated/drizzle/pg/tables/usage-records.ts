@@ -17,6 +17,7 @@ import {
 } from "drizzle-orm/pg-core";
 import { uuidv7 } from "uuidv7";
 
+import { priceSchema } from "./prices__products";
 import { subscriptionItemSchema } from "./subscription-items";
 import { subscriptionSchema } from "./subscriptions";
 
@@ -29,6 +30,7 @@ export const usageRecordSchema: any = pgTable(
 			.$defaultFn(() => uuidv7()),
 		subscriptionId: uuid("subscription_id").notNull(),
 		subscriptionItemId: uuid("subscription_item_id").notNull(),
+		priceId: uuid("price_id").notNull(),
 		quantity: integer("quantity").notNull(),
 		recordedAt: timestamp("recorded_at", {
 			precision: 6,
@@ -55,6 +57,11 @@ export const usageRecordSchema: any = pgTable(
 			columns: [table.subscriptionItemId],
 			foreignColumns: [subscriptionItemSchema.id],
 			name: "usage_records_subscription_item_id_subscription_items_id_fk_1",
+		}).onDelete("restrict"),
+		foreignKey({
+			columns: [table.priceId],
+			foreignColumns: [priceSchema.id],
+			name: "usage_records_price_id_prices_id_fk_2",
 		}).onDelete("restrict"),
 		index("usage_records_subscription_idx").on(
 			table.subscriptionId,
