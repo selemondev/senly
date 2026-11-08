@@ -462,7 +462,7 @@ export const DARAJA_ERROR_REGISTRY = {
 		message:
 			"M-PESA reported the payment reversed, but another refund on the payment sent its own reversal request or already settled.",
 		action:
-			"Match the payment's reversal in the M-PESA business portal to one refund before refunding the payment again.",
+			"Match the payment's reversal in the M-PESA business portal to one refund; when the reversal belongs to the other refund, cancel this one with POST /refunds/:id/cancel.",
 		agent: {
 			retry: "none",
 			needs_customer: false,
