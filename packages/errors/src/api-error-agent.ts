@@ -475,10 +475,6 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		"Send at least one field to change in the request body.",
 		"Do not resend an empty body; include at least one field to change.",
 	),
-	MUTUALLY_EXCLUSIVE_PARAMS: refusal(
-		"Page with starting_after or ending_before, never both.",
-		"Send the request again with only one of starting_after and ending_before.",
-	),
 	INVALID_UUID: refusal(
 		"Send ids exactly as the API returned them, prefix included.",
 		"Do not resend this id; use an id exactly as the API returned it.",

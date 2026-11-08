@@ -47,7 +47,7 @@ Scope: the HTTP API in `packages/senly/src/api` (routes, middlewares, error seri
 - `error.status` always equals the HTTP status of the response. — https://www.rfc-editor.org/rfc/rfc9457#section-3.1.2 (RFC 9457)
 - Error bodies never carry stack traces, SQL, Postgres table or constraint names, or driver `detail` text; the 409/400 bodies built from Postgres errors (`23505`, `23514`, `23502`) return only the API field name. — https://www.rfc-editor.org/rfc/rfc9457#section-5 (RFC 9457)
 - 500 responses carry the fixed message "An unexpected error occurred" and no other detail. — https://opensource.zalando.com/restful-api-guidelines/#177 (2026-09-29)
-- Each error code is listed in the endpoint's OpenAPI responses with its HTTP status, and each listed code is one the server can emit (`MUTUALLY_EXCLUSIVE_PARAMS` is documented but never thrown). — https://www.rfc-editor.org/rfc/rfc9457#section-4 (RFC 9457)
+- Each error code is listed in the endpoint's OpenAPI responses with its HTTP status, and each listed code is one the server can emit. — https://www.rfc-editor.org/rfc/rfc9457#section-4 (RFC 9457)
 - Error `code` values are UPPER_SNAKE_CASE (`invalid_schema_version` in `utils/schemas.ts` is the one outlier). — https://opensource.zalando.com/restful-api-guidelines/#240 (2026-09-29)
 - Adding a member to the error envelope is allowed in a version; renaming or removing one needs a new API version. — https://www.rfc-editor.org/rfc/rfc9457#section-3.2 (RFC 9457)
 - Every error body carries `request_id` equal to the `X-Request-Id` response header. — https://www.rfc-editor.org/rfc/rfc9457#section-3.1.5 (RFC 9457)
