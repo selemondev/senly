@@ -66,7 +66,7 @@ export const readIdempotencyKey = (
 			? header.slice(1, -1)
 			: header;
 	if (!key?.trim()) return undefined;
-	if (key.length > MAX_KEY_LENGTH) {
+	if ([...key].length > MAX_KEY_LENGTH) {
 		throw new IdempotencyKeyTooLongError(MAX_KEY_LENGTH);
 	}
 	return key;
