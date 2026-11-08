@@ -520,6 +520,16 @@ export const listPortalPaymentMethods = async (
 	};
 };
 
+const MOVABLE_SUBSCRIPTION_STATUSES = [
+	SubscriptionStatus.ACTIVE,
+	SubscriptionStatus.TRIALING,
+	SubscriptionStatus.PAST_DUE,
+	SubscriptionStatus.UNPAID,
+	SubscriptionStatus.PAUSED,
+] as const;
+
+const MOVABLE_STATUS_SET = new Set<string>(MOVABLE_SUBSCRIPTION_STATUSES);
+
 const makeDefaultPaymentMethod = async (
 	ctx: PortalRouteContext,
 	portal: PortalSession,
@@ -552,7 +562,7 @@ const makeDefaultPaymentMethod = async (
 		)
 			.filter(
 				(subscription) =>
-					subscription.status !== SubscriptionStatus.CANCELED &&
+					MOVABLE_STATUS_SET.has(subscription.status) &&
 					subscription.collection_method ===
 						CollectionMethod.CHARGE_AUTOMATICALLY,
 			)
@@ -637,9 +647,14 @@ const makeDefaultPaymentMethod = async (
 
 		for (const subscription of movable) {
 			if (subscription.payment_method_id === method.id) continue;
-			const moved = await internalAdapter.updateSubscription(subscription.id, {
-				payment_method_id: method.id,
-			});
+			const changed = await internalAdapter.moveSubscriptionPaymentMethod(
+				subscription.id,
+				method.id,
+				MOVABLE_SUBSCRIPTION_STATUSES,
+			);
+			if (!changed) continue;
+			const moved = await internalAdapter.findSubscriptionById(subscription.id);
+			if (!moved) continue;
 			events.push(
 				await event(EventsEnum.SUBSCRIPTION_UPDATED, "subscription", moved.id, {
 					subscription: moved,
