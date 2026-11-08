@@ -870,15 +870,23 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 										);
 									},
 									markReconciliationPending: async (statusQueried) => {
+										const metadata = (refund.provider_metadata ?? {}) as Record<
+											string,
+											unknown
+										>;
+										const previous = metadata.reconciliation as
+											| Record<string, unknown>
+											| null
+											| undefined;
 										await internalAdapter.updateRefund(refund.id, {
 											provider_metadata: {
-												...(refund.provider_metadata as Record<
-													string,
-													unknown
-												>),
+												...metadata,
 												reconciliation: {
+													...(previous?.reason ===
+													"reversal_claimed_by_another_refund"
+														? previous
+														: { reason: "reversal_result_not_received" }),
 													pending: true,
-													reason: "reversal_result_not_received",
 													last_reconcile_attempt_at_ms: realClock
 														.now()
 														.getTime(),
