@@ -286,6 +286,17 @@ export type SenlyPlugin<
 				ctx: SenlyPluginContext,
 		  ) => void | Promise<void>)
 		| undefined;
+	/** Splits a product line into net amount and tax; synchronous and pure. At most one plugin may provide it. */
+	calculateLineTax?:
+		| ((input: {
+				amount: number;
+				taxRate: number;
+				productId: string;
+				priceId?: string | undefined;
+				customerId?: string | undefined;
+				currency: string;
+		  }) => { amount: number; taxAmount: number })
+		| undefined;
 	init?: ((ctx: SenlyPluginContext) => void | Promise<void>) | undefined;
 };
 

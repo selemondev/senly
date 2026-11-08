@@ -137,6 +137,15 @@ export const validatePluginGraph = (
 		}
 	}
 
+	const lineTaxOwners = graph.nodes
+		.filter((node) => node.plugin.calculateLineTax)
+		.map((node) => node.plugin.id);
+	if (lineTaxOwners.length > 1) {
+		diagnostics.push(
+			`calculateLineTax is provided by more than one plugin (${lineTaxOwners.join(", ")}); at most one plugin may provide it.`,
+		);
+	}
+
 	if (diagnostics.length > 0) {
 		throw new SenlyError(
 			`Plugin validation failed with ${diagnostics.length} error(s):\n${diagnostics
