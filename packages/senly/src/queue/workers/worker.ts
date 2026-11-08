@@ -5474,9 +5474,12 @@ const renewSubscription = async (
 				job,
 				subscription.customer_id,
 			);
+			const usageItems = scheduleChange?.usageItems;
 			return internalAdapter.createRenewalInvoice(
 				data.subscription_id,
-				period.ended_period,
+				usageItems
+					? { ...period.ended_period, usageItems }
+					: period.ended_period,
 			);
 		},
 		event: (inv) =>

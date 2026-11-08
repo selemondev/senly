@@ -253,6 +253,7 @@ export type SubscriptionScheduleTransition = {
 	outcome: "applied" | "completed" | "failed";
 	schedule: SubscriptionScheduleResponse;
 	previous: SubscriptionScheduleResponse;
+	usageItems: DbSubscriptionItem[] | null;
 };
 
 export type TestClockResponse = {
@@ -871,8 +872,13 @@ export interface InternalAdapter<
 	): Promise<{ invoice: InvoiceResponse; unapplied: number } | null>;
 	createRenewalInvoice(
 		subscriptionId: string,
-		/** `null` bills no metered or reported usage; omitted bills the current period; SUM and COUNT units after `creditCutoff` spend only credits live at `end`. */
-		usagePeriod?: { start: Date; end: Date; creditCutoff?: Date } | null,
+		/** `null` bills no metered or reported usage; omitted bills the current period; SUM and COUNT units after `creditCutoff` spend only credits live at `end`; `usageItems` bills usage on the items held before a scheduled phase replaced them. */
+		usagePeriod?: {
+			start: Date;
+			end: Date;
+			creditCutoff?: Date;
+			usageItems?: DbSubscriptionItem[];
+		} | null,
 	): Promise<InvoiceResponse | null>;
 	/** Bills a canceled subscription's deferred final invoice once its due time passed; null when none is due or nothing is billed. */
 	createFinalSubscriptionInvoice(
