@@ -12,6 +12,7 @@ const retiredReversalRequestKey = (originatorConversationId: string) =>
 const reversalRequestSchema = z.object({
 	originator_conversation_id: z.string().min(1),
 	conversation_id: z.string().min(1).optional().catch(undefined),
+	reversal_amount: z.number().int().optional().catch(undefined),
 });
 
 export type ReversalRequest = z.infer<typeof reversalRequestSchema>;
@@ -19,6 +20,7 @@ export type ReversalRequest = z.infer<typeof reversalRequestSchema>;
 const requestStateSchema = z.object({
 	originator_conversation_id: z.string().min(1).optional().catch(undefined),
 	conversation_id: z.string().min(1).optional().catch(undefined),
+	reversal_amount: z.number().int().optional().catch(undefined),
 	retired_reversal_requests: z
 		.array(reversalRequestSchema)
 		.catch([])
@@ -38,6 +40,7 @@ export const currentReversalRequest = (refund: {
 		? {
 				originator_conversation_id: state.originator_conversation_id,
 				conversation_id: state.conversation_id,
+				reversal_amount: state.reversal_amount,
 			}
 		: null;
 };

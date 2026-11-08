@@ -3260,10 +3260,11 @@ const applyRefundResult = async (
 
 					const success = claim.kind === "settle";
 					const reversedAmount = data.reversed_amount;
-					const requestedAmount = reversalState(current).reversal_amount;
+					const requestedAmount = data.retired_attempt
+						? data.retired_reversal_amount
+						: reversalState(current).reversal_amount;
 					if (
 						success &&
-						!data.retired_attempt &&
 						reversedAmount !== undefined &&
 						requestedAmount !== undefined &&
 						reversedAmount !== requestedAmount
