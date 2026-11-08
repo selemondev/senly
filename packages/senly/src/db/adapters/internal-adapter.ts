@@ -3761,6 +3761,20 @@ export const createInternalAdapter = (
 	): Promise<void> => {
 		await refuseInactiveMeters(placedMeterIds);
 		if (options.allowSharedMeterSubscriptions || meterIds.length === 0) return;
+		if (subscriptionId !== null && placedMeterIds.length > 0) {
+			const placing = await findOne("subscriptions", [
+				{ field: "id", value: subscriptionId },
+			]);
+			if (placing && placing.current_period_end <= now()) {
+				const subscription = addPrefix("subscriptions", placing.id);
+				throw new ApiError(
+					`Subscription ${subscription} reached the end of its current period and has not renewed yet, so a metered price cannot be placed on it until it renews`,
+					"SUBSCRIPTION_PERIOD_PENDING_RENEWAL",
+					409,
+					{ subscription_id: subscription },
+				);
+			}
+		}
 		await findMany("customers", [{ field: "id", value: customerId }], {
 			limit: 1,
 			lock: "update",

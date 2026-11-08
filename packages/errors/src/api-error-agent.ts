@@ -261,6 +261,16 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		"Use a price whose meter is active, or set active: true on the meter named in context.meter_id with PUT /meters/:id before sending the request again.",
 		"Do not retry as is; use a price whose meter is active, or reactivate the meter named in context.meter_id first.",
 	),
+	SUBSCRIPTION_PERIOD_PENDING_RENEWAL: {
+		action:
+			"Send the request again once GET /subscriptions/:id for the subscription named in context.subscription_id shows a current_period_end in the future.",
+		agent: {
+			retry: "after_wait",
+			needs_customer: false,
+			instruction:
+				"Wait until GET /subscriptions/:id shows a current_period_end in the future, then send the same request again.",
+		},
+	},
 	USAGE_RECORD_ON_METERED_PRICE: refusal(
 		"Send this usage as a meter event with POST /meter_events for the price's meter.",
 		"Do not retry as a usage record; send this usage with POST /meter_events for the meter named in context.meter_id.",
