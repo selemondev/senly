@@ -213,7 +213,7 @@ const invoiceCreditRoom = async (
 		.filter((intent) => intent.status === PaymentIntentStatus.SUCCEEDED)
 		.sort(
 			(a, b) =>
-				a.created_at - b.created_at ||
+				(a.completed_at ?? a.created_at) - (b.completed_at ?? b.created_at) ||
 				stripPrefix(a.id).localeCompare(stripPrefix(b.id)),
 		);
 	let uncounted = Math.max(
@@ -223,10 +223,18 @@ const invoiceCreditRoom = async (
 	let countedRefunded = 0;
 	const unappliedLeft = new Map<string, number>();
 	for (const intent of succeeded) {
-		const counted = Math.min(intent.amount, uncounted);
+		const refunds = await internalAdapter.findRefundsByPaymentIntent(intent.id);
+		const automatic = refunds.find(
+			(refund) =>
+				refund.idempotency_key === `auto_refund_${stripPrefix(intent.id)}`,
+		);
+		const counted = Math.min(
+			intent.amount - (automatic?.amount ?? 0),
+			uncounted,
+		);
 		uncounted -= counted;
 		const refundedOutside = sumAmounts(
-			(await internalAdapter.findRefundsByPaymentIntent(intent.id)).filter(
+			refunds.filter(
 				(refund) =>
 					REFUND_CONSUMING_STATUSES.includes(refund.status) &&
 					!creditNoteRefundIds.has(stripPrefix(refund.id)) &&
