@@ -973,6 +973,7 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 							ctx.context.adapter,
 							ctx.context.internalAdapter,
 							{
+								requireTransaction: claimed.hasKey,
 								execute: async () => {
 									const subscription =
 										await ctx.context.internalAdapter.createSubscription({
