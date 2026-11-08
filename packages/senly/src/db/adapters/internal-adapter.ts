@@ -3862,6 +3862,38 @@ export const createInternalAdapter = (
 		);
 	};
 
+	const duplicatePriceError = (priceId: string) =>
+		new ApiError(
+			`Price ${addPrefix("prices", priceId)} is already on a live item of this subscription; raise that item's quantity instead`,
+			"SUBSCRIPTION_ITEM_DUPLICATE_PRICE",
+			409,
+			{ price_id: addPrefix("prices", priceId) },
+		);
+
+	const refuseRepeatedPrices = (priceIds: string[]): void => {
+		const seen = new Set<string>();
+		for (const priceId of priceIds) {
+			if (seen.has(priceId)) throw duplicatePriceError(priceId);
+			seen.add(priceId);
+		}
+	};
+
+	const refuseLiveItemOnPrice = async (
+		subscriptionId: string,
+		priceId: string,
+		exceptItemId: string | null,
+	): Promise<void> => {
+		const holder = await findOne("subscription_items", [
+			{ field: "subscription_id", value: subscriptionId },
+			{ field: "price_id", value: priceId },
+			{ field: "ended_at", value: null },
+			...(exceptItemId
+				? [{ field: "id", value: exceptItemId, operator: "ne" as const }]
+				: []),
+		]);
+		if (holder) throw duplicatePriceError(priceId);
+	};
+
 	const lockDraftInvoice = async (invoiceId: string): Promise<DbInvoice> => {
 		await update("invoices", [{ field: "id", value: invoiceId }], {
 			updated_at: realClock.now(),
@@ -6575,6 +6607,9 @@ export const createInternalAdapter = (
 				if (!subscription.items.length) {
 					throw new Error("At least one item is required");
 				}
+				refuseRepeatedPrices(
+					subscription.items.map((item) => stripPrefix(item.price_id)),
+				);
 
 				const priceMap = new Map<string, DbPrice>();
 				const productMap = new Map<string, DbProduct>();
@@ -7020,6 +7055,9 @@ export const createInternalAdapter = (
 					if (!data.items.length) {
 						throw new Error("At least one item is required");
 					}
+					refuseRepeatedPrices(
+						data.items.map((item) => stripPrefix(item.price_id)),
+					);
 
 					const currentReferenceItem = existingItems[0];
 					const currentReferencePrice = currentReferenceItem
@@ -8356,6 +8394,7 @@ export const createInternalAdapter = (
 				]);
 				if (!price) throw new Error(`Price ${item.price_id} not found`);
 				await lockSubscription(item.subscription_id);
+				await refuseLiveItemOnPrice(item.subscription_id, price.id, null);
 				await refuseSharedMeterItem(item.subscription_id, price.meter_id, true);
 				const previousItems = await findMany("subscription_items", [
 					{ field: "subscription_id", value: item.subscription_id },
@@ -8419,6 +8458,13 @@ export const createInternalAdapter = (
 				]);
 				if (!locked) {
 					throw new Error(`Subscription item ${itemId} not found`);
+				}
+				if (price && price.id !== locked.price_id) {
+					await refuseLiveItemOnPrice(
+						locked.subscription_id,
+						price.id,
+						locked.id,
+					);
 				}
 				await refuseSharedMeterItem(
 					existing.subscription_id,
