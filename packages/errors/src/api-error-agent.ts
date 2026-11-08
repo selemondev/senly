@@ -403,6 +403,14 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		"Request at most 366 periods: move start closer to end, or switch interval from day to week or month.",
 		"Do not repeat the request as sent; narrow the start and end range or use a longer interval, then send it again.",
 	),
+	SUBSCRIPTION_SCHEDULE_EXISTS: refusal(
+		"Cancel the pending schedule with POST /subscription_schedules/:id/cancel, then schedule the new change.",
+		"Find the pending schedule with GET /subscription_schedules?subscription_id=…&status=PENDING, cancel it with POST /subscription_schedules/:id/cancel, then send this request again.",
+	),
+	SUBSCRIPTION_SCHEDULE_NOT_PENDING: refusal(
+		"Read the schedule with GET /subscription_schedules/:id; a COMPLETED, CANCELED or FAILED schedule has nothing left to cancel.",
+		"Do not retry; the schedule already reached a final status. Create a new schedule if a change is still needed.",
+	),
 	TEST_CLOCKS_DISABLED: refusal(
 		"Set testClocks: true in createSenly and run the app with NODE_ENV=development.",
 		"Do not retry; set testClocks: true in createSenly and NODE_ENV=development, then send the request again.",
