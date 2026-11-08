@@ -55,6 +55,7 @@ import {
 	receiptC2BConfirmationBinding,
 	recordC2BContradiction,
 	recordC2BValidationBinding,
+	restoreC2BConfirmation,
 	sameC2BConfirmationBinding,
 } from "./status-query";
 import { formatDarajaTimestamp } from "./time";
@@ -482,7 +483,7 @@ const judgeC2BConfirmation = (
 // STRUCTURAL: takes the raw body from the shared callback route; the transaction-status decoder types it.
 export const processTransactionStatusResult = async (
 	context: DarajaProcessingContext &
-		Pick<PaymentContext, "options"> &
+		Pick<PaymentContext, "options" | "secret"> &
 		Partial<Pick<PaymentContext, "logger">>,
 	body: unknown,
 	options?: Pick<DarajaCallbackOptions, "providerCallbackId">,
@@ -514,8 +515,12 @@ export const processTransactionStatusResult = async (
 	}
 
 	if (issuedQuery.c2b_confirmation) {
-		const transactionId = issuedQuery.c2b_confirmation.TransID;
-		const verdict = judgeC2BConfirmation(issuedQuery.c2b_confirmation, result);
+		const confirmation = restoreC2BConfirmation(
+			issuedQuery.c2b_confirmation,
+			context.secret,
+		);
+		const transactionId = confirmation.TransID;
+		const verdict = judgeC2BConfirmation(confirmation, result);
 		if (verdict.kind !== "confirmed") {
 			if (verdict.kind === "contradicted") {
 				await recordC2BContradiction(context.options.redis, transactionId);
@@ -547,9 +552,7 @@ export const processTransactionStatusResult = async (
 				transactionId,
 			);
 		const receiptConflicting = isConflictingC2BReceipt(receipt);
-		const queried = c2bConfirmationBinding(
-			parseC2BCallbackBody(issuedQuery.c2b_confirmation),
-		);
+		const queried = c2bConfirmationBinding(parseC2BCallbackBody(confirmation));
 		const stored =
 			receipt && !receipt.matched_invoice_id
 				? receiptC2BConfirmationBinding(receipt)
@@ -988,7 +991,7 @@ const processInterimResult = async (
 // STRUCTURAL: the router peeks at the raw body's envelope key to choose a decoder.
 export const processDarajaCallback = async (
 	context: DarajaProcessingContext &
-		Pick<PaymentContext, "options"> &
+		Pick<PaymentContext, "options" | "secret"> &
 		Partial<Pick<PaymentContext, "logger">>,
 	body: unknown,
 	options?: DarajaCallbackOptions,
