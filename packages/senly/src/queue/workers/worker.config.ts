@@ -667,7 +667,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 
 	const subscriptionWorker = new Worker<SubscriptionJobData>(
 		getQueueName("QUEUE_SUBSCRIPTION", prefix),
-		async (job: Job<SubscriptionJobData>) => {
+		async (job: Job<SubscriptionJobData>, token?: string) => {
 			switch (job.data.type) {
 				case "renewal":
 					return handleSubscriptionRenewal(
@@ -695,6 +695,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 						queues,
 						adapter,
 						apiVersion,
+						token,
 					);
 				case "dunning_reminder":
 					return handleSubscriptionDunningReminder(
@@ -805,7 +806,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 
 	const invoiceWorker = new Worker<InvoiceJobData>(
 		getQueueName("QUEUE_INVOICE", prefix),
-		async (job: Job<InvoiceJobData>) => {
+		async (job: Job<InvoiceJobData>, token?: string) => {
 			switch (job.data.type) {
 				case "finalize":
 					return handleInvoiceFinalize(
@@ -823,6 +824,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 						internalAdapter,
 						queues,
 						adapter,
+						token,
 					);
 				case "void":
 					return handleInvoiceVoid(
