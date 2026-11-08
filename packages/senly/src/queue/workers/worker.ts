@@ -7010,6 +7010,20 @@ const resumePausedSubscription = async (
 			scope: "subscription_schedule.resume",
 		});
 	}
+	if (resumed.itemSwap) {
+		await runWorkerResourceTransitionEffects({
+			context,
+			internalAdapter,
+			change: resumed.itemSwap,
+			scope: "subscription.updated.schedule.resume",
+			runtimeType: "subscription.updated",
+			domain: "subscription",
+			action: "updated",
+			objectType: "subscription",
+			objectId: data.subscription_id,
+			before: subscription,
+		});
+	}
 
 	await runWorkerResourceTransitionEffects({
 		context,

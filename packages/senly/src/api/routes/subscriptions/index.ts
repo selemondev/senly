@@ -3092,6 +3092,48 @@ export const resumeSubscription = (rateLimiter: RateLimiters) =>
 						});
 						await runFinalizedInvoiceEffects(ctx.context, finalizedInvoices);
 
+						const itemSwap = resumed.itemSwap;
+						if (itemSwap) {
+							await runPostCommitEffects(ctx, {
+								event: itemSwap.event,
+								scope: "subscription.updated.schedule.resume",
+								task: async () => {
+									emitEvent(ctx.context, {
+										type: "subscription.updated",
+										data: buildEventData({
+											domain: "subscription",
+											action: "updated",
+											resource: itemSwap.result,
+											request: getSubscriptionRequestMeta(
+												ctx,
+												route,
+												startedAt,
+												200,
+											),
+											apiEvent: getSubscriptionApiEventMeta(itemSwap.event),
+											details: {
+												previousAttributes: { items: existing.items },
+											},
+										}),
+									});
+									await ctx.context.internalAdapter.createAuditLog({
+										action: AuditAction.UPDATE,
+										actor_type: AuditActor.API,
+										object_type: "subscription",
+										object_id: id,
+										changes: {
+											before: { items: existing.items },
+											after: { items: itemSwap.result.items },
+										},
+										...getSubscriptionAuditContext(
+											ctx,
+											itemSwap.event.api_version ?? ctx.context.version,
+										),
+									});
+								},
+							});
+						}
+
 						const scheduleChange = resumed.scheduleChange;
 						if (scheduleChange) {
 							await runPostCommitEffects(ctx, {
