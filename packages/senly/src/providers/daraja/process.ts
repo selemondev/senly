@@ -46,6 +46,7 @@ import {
 	buildDarajaStkEventFingerprint,
 	DARAJA_PROVIDER_ACCOUNT_ID,
 } from "./idempotency";
+import { findReversalRequest } from "./reversal-requests";
 import {
 	c2bConfirmationBinding,
 	findIssuedTransactionStatusQuery,
@@ -743,7 +744,9 @@ export const processTransactionStatusResult = async (
 
 // STRUCTURAL: the raw `Result` body is indistinguishable from a status result until correlation succeeds.
 export const processReversalResult = async (
-	context: DarajaProcessingContext & Partial<Pick<PaymentContext, "logger">>,
+	context: DarajaProcessingContext &
+		Pick<PaymentContext, "options"> &
+		Partial<Pick<PaymentContext, "logger">>,
 	body: unknown,
 	options?: Pick<DarajaCallbackOptions, "providerCallbackId">,
 ) => {
@@ -754,21 +757,19 @@ export const processReversalResult = async (
 		return { received: true as const, matched: false, result };
 	}
 
-	const refund =
-		await context.internalAdapter.findRefundByProviderReference(originatorId);
+	const match = await findReversalRequest(
+		context.internalAdapter,
+		context.options.redis,
+		originatorId,
+	);
 
-	if (!refund) {
+	if (!match) {
 		return { received: true as const, matched: false, result };
 	}
+	const { refund } = match;
 
-	const storedConversationId = (
-		refund.provider_metadata as Record<string, unknown> | null
-	)?.conversation_id;
-	if (
-		typeof storedConversationId === "string" &&
-		storedConversationId &&
-		storedConversationId !== result.conversation_id
-	) {
+	const storedConversationId = match.request?.conversation_id;
+	if (storedConversationId && storedConversationId !== result.conversation_id) {
 		context.logger?.warn(
 			"Ignoring Daraja reversal Result: ConversationID does not match the reversal request",
 			{
@@ -801,6 +802,7 @@ export const processReversalResult = async (
 		result_code: result.result_code,
 		result_description: result.result_desc,
 		provider_transaction_id: result.transaction_id,
+		...(match.retired ? { retired_attempt: true } : {}),
 		...providerCallbackIdField(options?.providerCallbackId),
 	});
 	await recordRepeatedDelivery(

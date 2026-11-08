@@ -2904,7 +2904,9 @@ type ReversalClaim =
 
 type UnappliedReversalResult = {
 	code: "reversal_late_success";
-	reason: "reversal_succeeded_after_cancel";
+	reason:
+		| "reversal_succeeded_after_cancel"
+		| "reversal_succeeded_on_earlier_attempt";
 };
 
 const resolveReversalClaim = async (
@@ -3118,26 +3120,28 @@ const applyRefundResult = async (
 						unapplied: UnappliedReversalResult,
 					) => {
 						const flaggedAt = realClock.now();
-						await internalAdapter.updateRefund(row.id, {
-							last_error: paymentErrorFor(
-								unapplied.code,
-								flaggedAt,
-								data.result_code,
-								row.provider,
-							),
-							provider_metadata: {
-								...(row.provider_metadata as Record<string, unknown>),
-								unapplied_reversal_result_code: data.result_code,
-								unapplied_reversal_result_desc: data.result_description,
-								unapplied_reversal_transaction_id:
-									data.provider_transaction_id ?? null,
-								reconciliation: {
-									pending: true,
-									reason: unapplied.reason,
-									flagged_at_ms: flaggedAt.getTime(),
+						if (row.status !== RefundStatus.SUCCEEDED) {
+							await internalAdapter.updateRefund(row.id, {
+								last_error: paymentErrorFor(
+									unapplied.code,
+									flaggedAt,
+									data.result_code,
+									row.provider,
+								),
+								provider_metadata: {
+									...(row.provider_metadata as Record<string, unknown>),
+									unapplied_reversal_result_code: data.result_code,
+									unapplied_reversal_result_desc: data.result_description,
+									unapplied_reversal_transaction_id:
+										data.provider_transaction_id ?? null,
+									reconciliation: {
+										pending: true,
+										reason: unapplied.reason,
+										flagged_at_ms: flaggedAt.getTime(),
+									},
 								},
-							},
-						});
+							});
+						}
 						await internalAdapter.updateProviderEventRecord(providerEvent.id, {
 							status: "processed",
 							processed_at: flaggedAt,
@@ -3155,6 +3159,20 @@ const applyRefundResult = async (
 					};
 
 					const current = await internalAdapter.lockRefund(data.refund_id);
+					if (data.retired_attempt && current) {
+						if (data.result_code !== 0) {
+							return ignored();
+						}
+						if (
+							current.status === RefundStatus.PROCESSING ||
+							current.status === RefundStatus.SUCCEEDED
+						) {
+							return flagUnapplied(current, {
+								code: "reversal_late_success",
+								reason: "reversal_succeeded_on_earlier_attempt",
+							});
+						}
+					}
 					if (
 						current?.status === RefundStatus.CANCELED &&
 						data.result_code === 0
