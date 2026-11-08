@@ -56,6 +56,7 @@ import {
 } from "@/core/schemas";
 import { resolveBillingTimeZone } from "@/core/subscriptions/zoned-time";
 import { latestAllowedAdvance } from "@/core/test-clocks";
+import { settleTestClock } from "@/core/test-clocks/events";
 import type { PaymentContext, TestClockResponse } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
 
@@ -474,11 +475,23 @@ export const advanceTestClock = (r: RateLimiters) =>
 			try {
 				await enqueueTestClockAdvance(queues, { test_clock_id: clock.id });
 			} catch (cause) {
-				await internalAdapter.transitionTestClock(clock.id, ["ADVANCING"], {
-					status: clock.status,
-					advance_target: null,
-					failure: clock.failure,
-				});
+				await settleTestClock(
+					{
+						context: ctx.context,
+						adapter: ctx.context.adapter,
+						internalAdapter,
+						apiVersion: ctx.context.version,
+					},
+					clock.id,
+					clock.status === "FAILED"
+						? EventsEnum.TEST_CLOCK_FAILED
+						: EventsEnum.TEST_CLOCK_READY,
+					{
+						status: clock.status,
+						advance_target: null,
+						failure: clock.failure,
+					},
+				);
 				throw cause;
 			}
 
