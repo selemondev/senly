@@ -33,6 +33,7 @@ import { invoiceSchema } from "./invoices";
 import { ledgerEntrySchema } from "./ledger-entries";
 import { licenseKeyActivationSchema } from "./license-key-activations";
 import { licenseKeySchema } from "./license-keys";
+import { meterUsageRollupSchema } from "./meter-usage-rollups";
 import { meterSchema } from "./meters";
 import { paymentIntentSchema } from "./payment-intents";
 import { paymentMethodSchema } from "./payment-methods";
@@ -92,6 +93,7 @@ export { ledgerEntrySchema } from "./ledger-entries";
 export { licenseKeyActivationSchema } from "./license-key-activations";
 export { licenseKeySchema } from "./license-keys";
 export { meterSchema } from "./meters";
+export { meterUsageRollupSchema } from "./meter-usage-rollups";
 export { paymentIntentSchema } from "./payment-intents";
 export { paymentMethodSchema } from "./payment-methods";
 export { paymentReceiptSchema } from "./payment-receipts";
@@ -133,6 +135,7 @@ export const tables_2026_08_27 = {
 	usageRecordSchema: usageRecordSchema,
 	meterSchema: meterSchema,
 	usageEventSchema: usageEventSchema,
+	meterUsageRollupSchema: meterUsageRollupSchema,
 	invoiceSchema: invoiceSchema,
 	invoiceLineItemSchema: invoiceLineItemSchema,
 	eventSchema: eventSchema,

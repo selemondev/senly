@@ -419,6 +419,10 @@ where p.`type` = 'METERED'
 
 No column tells those lines apart from invoice items added through the API. An invoice item added through the API on a metered price, with a description in the same format and a period that ended before its invoice's period, is also marked.
 
+### Meter usage rollups
+
+`migrate` adds the `meter_usage_rollups` table empty and `meters.rollups_ready_at` as null. Meter usage and renewal invoices read every event of a meter until its rollups are rebuilt, and totals stay the same across the upgrade. After `migrate`, with the worker running, `POST /meters/:id/rebuild_usage` for each meter rebuilds its rollups and sets `rollups_ready_at`; from then on that meter reads whole hours from the rollups.
+
 ## generate
 
 Writes the statements `migrate` would run to a SQL file instead of running them, for teams that apply migrations with their own tool.

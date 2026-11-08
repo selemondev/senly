@@ -19,6 +19,14 @@ A meter adds up a customer's usage events, and each renewal invoice of a subscri
 - A subscription holds one live item per price. A subscription create or update whose items list repeats a price, a new subscription item on a price another live item holds, and an item price change onto such a price are refused with `409 SUBSCRIPTION_ITEM_DUPLICATE_PRICE`. An item that ended earlier in the period does not count. A later item on its price bills the records of both items once, and a `LAST_EVER` or `LAST_DURING_PERIOD` price bills the latest reading across both.
 - A subscription create or update, a new subscription item and an item price change that place a tiered or volume price with no tier whose `up_to` is null are refused with `409 PRICE_TIERS_INCOMPLETE`.
 
+### Batch events
+
+`billing.meterEvents.batch({ events })` and `POST /meter_events/batch` record 1 to 100 events in one request, in order, under the rules above. The response is a list of the recorded events.
+
+- The first refused event fails the request with that event's error code and a `param` that names it, such as `events.3.timestamp`.
+- Events before the refused one stay recorded.
+- Resending the same batch returns the recorded events by idempotency key and records the rest.
+
 ## Late usage
 
 `metering: { finalizationGraceMinutes }` in `createSenly` sets the finalization grace after each period end: whole minutes from 0 to 4320, 60 by default. A value outside that range stops `createSenly` with an error.
@@ -36,6 +44,17 @@ A meter adds up a customer's usage events, and each renewal invoice of a subscri
 - An event recorded more than 24 hours ago is refused with `409 METER_EVENT_CANCEL_WINDOW_CLOSED`.
 - An event dated before the open period of a subscription that bills its meter is refused with `409 METER_EVENT_PERIOD_INVOICED`; during the finalization grace, an event in the ended period can still be canceled.
 - A second cancel returns the canceled event unchanged, and resending the event's idempotency key returns the canceled event.
+
+## Usage rollups
+
+Senly keeps each meter's usage per customer and UTC hour. Meter usage and renewal invoices read whole hours from these rollups and the minutes at either end of a period from the events, and their totals equal a count over every event. `UNIQUE_COUNT` meters read their events directly.
+
+- Recording an event adds it to its hour, and canceling an event recounts its hour.
+- A meter reads all its events until a full rebuild of its rollups finishes. A new meter, and a meter whose `event_name`, `filter`, `aggregation` or `aggregation_property` changes, gets one rebuild at once and a second one minute later; the second one switches the meter to its rollups.
+- Creating a meter, or changing those fields, is refused with `503 SERVICE_UNAVAILABLE` when background jobs are not configured.
+- `billing.meters.rebuildUsage({ id, customer_id })` and `POST /meters/:id/rebuild_usage` queue a background rebuild of a meter's rollups from its events that are not canceled: for one customer with `customer_id`, for every customer without it, one customer at a time. A rebuild for every customer switches the meter to its rollups when it finishes. The `202` response carries the job `id`, and running a rebuild again writes the same rollups.
+- A rebuild stops when the meter's `event_name`, `filter`, `aggregation` or `aggregation_property` changes while it runs.
+- A rebuild request without background jobs configured is refused with `503 SERVICE_UNAVAILABLE`.
 
 ## Aggregations
 
