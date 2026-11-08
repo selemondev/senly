@@ -62,6 +62,7 @@ import { now, realClock, runWithClock } from "@/core/context/clock";
 import {
 	applyBalanceToInvoice,
 	type CustomerBalanceEffectsInput,
+	isBalanceFundingIntent,
 	type InvoiceFinalizationBalance,
 	runCustomerBalanceEffects,
 } from "@/core/customer-balance";
@@ -1055,6 +1056,40 @@ const rescheduleStkCallbackVerification = async (
 	});
 };
 
+const STK_RECEIPT_LEAD_SECONDS = 60;
+const STK_RECEIPT_LAG_SECONDS = 10 * 60;
+
+const lockBalanceCreditedStkReceipt = async (
+	internalAdapter: InternalAdapter,
+	paymentIntent: PaymentIntentResponse,
+) => {
+	const receipts = await internalAdapter.findPaymentReceiptsByReference({
+		provider: PaymentProviders.DARAJA,
+		payment_reference: stkAccountReference(paymentIntent),
+		amount: quantizeToShillingMinorUnits(paymentIntent.amount),
+		recorded_from: paymentIntent.created_at - STK_RECEIPT_LEAD_SECONDS,
+		recorded_to: Math.floor(now().getTime() / 1000) + STK_RECEIPT_LAG_SECONDS,
+	});
+	for (const receipt of receipts) {
+		if (
+			!receipt.payment_intent_id ||
+			stripPrefix(receipt.payment_intent_id) === stripPrefix(paymentIntent.id)
+		) {
+			continue;
+		}
+		const holder = await internalAdapter.findPaymentIntentById(
+			receipt.payment_intent_id,
+		);
+		if (holder && isBalanceFundingIntent(holder)) {
+			return internalAdapter.lockPaymentReceiptByProviderTransactionId(
+				PaymentProviders.DARAJA,
+				receipt.provider_transaction_id,
+			);
+		}
+	}
+	return null;
+};
+
 const confirmStkCallbackWithDaraja = async (
 	data: PaymentCallbackJobData,
 	context: PaymentContext,
@@ -1254,7 +1289,10 @@ const settlePaymentCallback = async (
 									PaymentProviders.DARAJA,
 									data.provider_receipt_number,
 								)
-							: null;
+							: await lockBalanceCreditedStkReceipt(
+									internalAdapter,
+									paymentIntent,
+								);
 						if (paymentIntent.invoice_id) {
 							await internalAdapter.lockInvoiceWithOwners(
 								paymentIntent.invoice_id,

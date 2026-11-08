@@ -12859,6 +12859,29 @@ export const createInternalAdapter = (
 			return rows.map(paymentReceiptResponse);
 		},
 
+		findPaymentReceiptsByReference: async (query) => {
+			const rows = await findMany(
+				"payment_receipts",
+				[
+					{ field: "payment_provider", value: query.provider },
+					{ field: "payment_reference", value: query.payment_reference },
+					{ field: "amount", value: query.amount },
+					{
+						field: "provider_recorded_at",
+						value: new Date(query.recorded_from * 1000),
+						operator: "gte",
+					},
+					{
+						field: "provider_recorded_at",
+						value: new Date(query.recorded_to * 1000),
+						operator: "lte",
+					},
+				],
+				{ limit: 10, sortBy: { field: "id", direction: "asc" } },
+			);
+			return rows.map(paymentReceiptResponse);
+		},
+
 		claimPaymentReceipt: async (receiptId, paymentIntentId) => {
 			const result = await update(
 				"payment_receipts",
