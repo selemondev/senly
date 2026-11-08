@@ -526,6 +526,16 @@ export const creditBalance = async (
 			const posting = creditPosting(input);
 			const ops = getAdapterOperations(adapter);
 			const customer = await lockCustomer(adapter, input.customerId);
+			if (
+				customer.deleted &&
+				(input.type === "ADJUSTMENT" || input.type === "PAYMENT_RECEIPT")
+			) {
+				throw new ApiError(
+					`No customer found with id: '${input.customerId}'`,
+					"CUSTOMER_NOT_FOUND",
+					404,
+				);
+			}
 			const existing = await findExistingMovement(ops, customer.id, movement);
 			if (existing) {
 				return {

@@ -416,8 +416,8 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		"Do not resend this amount; debit at most context.balance minor units, the customer's current balance.",
 	),
 	CUSTOMER_HAS_BALANCE: refusal(
-		"Refund or debit the customer's balance to 0, then delete the customer.",
-		"Do not retry the delete; bring context.balance to 0 with a refund or a negative POST /customers/:id/balance_transactions, then delete the customer.",
+		"Refund or debit the customer's balance to 0 and let balance refunds succeed or cancel them, then delete the customer.",
+		"Do not retry the delete yet; bring context.balance to 0 with a refund or a negative POST /customers/:id/balance_transactions, and when context.in_flight_refunds is above 0 wait for those refunds to succeed or cancel them, then delete the customer.",
 	),
 	INVOICE_PAYMENT_IN_PROGRESS: {
 		action:

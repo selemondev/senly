@@ -292,17 +292,17 @@ The customer page shows the balance and its history, and has a Grant or debit fo
 
 ## Errors
 
-| Code                                     | Status | Meaning                                                   | Fix                                                                       |
-| ---------------------------------------- | ------ | --------------------------------------------------------- | ------------------------------------------------------------------------- |
-| `CUSTOMER_BALANCE_INSUFFICIENT`          | 409    | The debit or refund passes the balance.                   | Debit at most `context.balance`.                                          |
-| `INVOICE_PAYMENT_IN_PROGRESS`            | 409    | The invoice has a payment prompt waiting.                 | Apply the balance after the payment in `context.payment_intent_id` ends.  |
-| `CUSTOMER_BALANCE_TRANSACTION_NOT_FOUND` | 404    | No balance transaction has this id.                       | List the customer's balance transactions to find the id.                  |
-| `CUSTOMER_HAS_BALANCE`                   | 409    | A customer with a balance is being deleted.               | Refund or debit the balance, then delete the customer.                    |
-| `PAYMENT_RECEIPT_NOT_FOUND`              | 404    | No payment receipt has this id.                           | List receipts to find the id.                                             |
-| `PAYMENT_RECEIPT_ALREADY_APPLIED`        | 409    | The receipt already paid an invoice or was credited.      | `context.invoice_id` or `context.customer_id` names where the money went. |
-| `PAYMENT_RECEIPT_UNVERIFIED`             | 409    | Safaricom has not confirmed the receipt.                  | Credit the receipt once its status is no longer `unverified`.             |
-| `REFUND_PROVIDER_REFERENCE_IN_USE`       | 409    | Another payment's refund holds this `provider_reference`. | `context.refund_id` names that refund.                                    |
+| Code                                     | Status | Meaning                                                                 | Fix                                                                                                    |
+| ---------------------------------------- | ------ | ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `CUSTOMER_BALANCE_INSUFFICIENT`          | 409    | The debit or refund passes the balance.                                 | Debit at most `context.balance`.                                                                       |
+| `INVOICE_PAYMENT_IN_PROGRESS`            | 409    | The invoice has a payment prompt waiting.                               | Apply the balance after the payment in `context.payment_intent_id` ends.                               |
+| `CUSTOMER_BALANCE_TRANSACTION_NOT_FOUND` | 404    | No balance transaction has this id.                                     | List the customer's balance transactions to find the id.                                               |
+| `CUSTOMER_HAS_BALANCE`                   | 409    | A customer with a balance or a pending balance refund is being deleted. | Refund or debit the balance, or wait for the refund to succeed or cancel it, then delete the customer. |
+| `PAYMENT_RECEIPT_NOT_FOUND`              | 404    | No payment receipt has this id.                                         | List receipts to find the id.                                                                          |
+| `PAYMENT_RECEIPT_ALREADY_APPLIED`        | 409    | The receipt already paid an invoice or was credited.                    | `context.invoice_id` or `context.customer_id` names where the money went.                              |
+| `PAYMENT_RECEIPT_UNVERIFIED`             | 409    | Safaricom has not confirmed the receipt.                                | Credit the receipt once its status is no longer `unverified`.                                          |
+| `REFUND_PROVIDER_REFERENCE_IN_USE`       | 409    | Another payment's refund holds this `provider_reference`.               | `context.refund_id` names that refund.                                                                 |
 
 ## Balance lifetime
 
-A balance never expires. Deleting a customer that still has a balance is refused with `CUSTOMER_HAS_BALANCE` (409); refund or debit the balance first.
+A balance never expires. Deleting a customer that still has a balance, or a refund from the balance that has not succeeded or been canceled, is refused with `CUSTOMER_HAS_BALANCE` (409).
