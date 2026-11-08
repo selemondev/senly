@@ -25,10 +25,17 @@ const reconciliationState = (refund: { provider_metadata: unknown }) =>
 	reconciliationSchema.safeParse(refund.provider_metadata ?? {}).data
 		?.reconciliation ?? undefined;
 
+const conflictingRefundSchema = z.object({
+	conflicting_refund_id: z.string().min(1).optional().catch(undefined),
+});
+
 export const isReversalClaimedByAnotherRefund = (refund: {
+	status: string;
 	provider_metadata: unknown;
 }) =>
-	reconciliationState(refund)?.reason === REVERSAL_CLAIMED_BY_ANOTHER_REFUND;
+	refund.status === RefundStatus.PROCESSING &&
+	conflictingRefundSchema.safeParse(refund.provider_metadata ?? {}).data
+		?.conflicting_refund_id !== undefined;
 
 const sendStateSchema = z.object({
 	[REVERSAL_REQUESTED_AT]: z.number().optional().catch(undefined),
