@@ -28,6 +28,7 @@ export * from "./tables/discount-prices";
 export * from "./tables/discount-products";
 export * from "./tables/discount-redemptions";
 export * from "./tables/discounts";
+export * from "./tables/entitlement-overrides";
 export * from "./tables/events";
 export * from "./tables/idempotency-records";
 export * from "./tables/invoice-line-items";
