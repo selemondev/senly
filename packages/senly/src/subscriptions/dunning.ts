@@ -213,26 +213,23 @@ const markSubscriptionPastDue = async (
 	return { before, after, event };
 };
 
-export const recordInvoicePaymentFailure = async (
-	internalAdapter: InternalAdapter,
-	paymentIntent: PaymentIntentResponse,
-	options: {
-		apiVersion: string;
-		requestId: string;
-		error: { code: string; message: string };
-		dunning: DunningPolicy;
-	},
-): Promise<InvoicePaymentFailure | null> => {
-	if (!paymentIntent.invoice_id) return null;
-	const found = await internalAdapter.findInvoiceById(paymentIntent.invoice_id);
-	if (
-		!found ||
-		found.status !== InvoiceStatus.OPEN ||
-		stripPrefix(found.payment_intent_id ?? "") !== stripPrefix(paymentIntent.id)
-	) {
-		return null;
-	}
+type InvoiceFailureOptions = {
+	apiVersion: string;
+	requestId: string;
+	error: { code: string; message: string };
+	dunning: DunningPolicy;
+};
 
+const recordInvoiceChargeFailure = async (
+	internalAdapter: InternalAdapter,
+	found: InvoiceResponse,
+	options: InvoiceFailureOptions,
+	charge: {
+		spentAttempt: number | null;
+		claimAttempt: boolean;
+		failureKey: string;
+	},
+): Promise<InvoicePaymentFailure> => {
 	const { config } = options.dunning;
 	const failedAt = now();
 	const state = await resolveInvoiceDunningState(
@@ -279,9 +276,21 @@ export const recordInvoicePaymentFailure = async (
 		}
 	}
 
-	const spentAttempt = await internalAdapter.findPaymentIntentDunningAttempt(
-		paymentIntent.id,
-	);
+	if (
+		charge.claimAttempt &&
+		dunningSubscriptionId &&
+		charge.spentAttempt !== null &&
+		invoice.attempt_count < charge.spentAttempt
+	) {
+		invoice = await internalAdapter.updateInvoicePaymentAttempt(
+			stripPrefix(invoice.id),
+			{
+				attempt_count: charge.spentAttempt,
+				next_payment_attempt: invoice.next_payment_attempt,
+			},
+		);
+	}
+	const { spentAttempt } = charge;
 	const collectionCharge =
 		pastDue !== null ||
 		(spentAttempt !== null &&
@@ -377,7 +386,7 @@ export const recordInvoicePaymentFailure = async (
 		request_id: options.requestId,
 		idempotency_key: generateEventIdempotencyKey(
 			EventsEnum.INVOICE_PAYMENT_FAILED,
-			`${stripPrefix(invoice.id)}:${stripPrefix(paymentIntent.id)}`,
+			`${stripPrefix(invoice.id)}:${charge.failureKey}`,
 		),
 	});
 	return {
@@ -393,6 +402,41 @@ export const recordInvoicePaymentFailure = async (
 		zone: state.zone,
 	};
 };
+
+export const recordInvoicePaymentFailure = async (
+	internalAdapter: InternalAdapter,
+	paymentIntent: PaymentIntentResponse,
+	options: InvoiceFailureOptions,
+): Promise<InvoicePaymentFailure | null> => {
+	if (!paymentIntent.invoice_id) return null;
+	const found = await internalAdapter.findInvoiceById(paymentIntent.invoice_id);
+	if (
+		!found ||
+		found.status !== InvoiceStatus.OPEN ||
+		stripPrefix(found.payment_intent_id ?? "") !== stripPrefix(paymentIntent.id)
+	) {
+		return null;
+	}
+	return recordInvoiceChargeFailure(internalAdapter, found, options, {
+		spentAttempt: await internalAdapter.findPaymentIntentDunningAttempt(
+			paymentIntent.id,
+		),
+		claimAttempt: false,
+		failureKey: stripPrefix(paymentIntent.id),
+	});
+};
+
+export const recordUnstartedInvoiceChargeFailure = async (
+	internalAdapter: InternalAdapter,
+	invoice: InvoiceResponse,
+	attempt: number,
+	options: InvoiceFailureOptions,
+): Promise<InvoicePaymentFailure> =>
+	recordInvoiceChargeFailure(internalAdapter, invoice, options, {
+		spentAttempt: attempt,
+		claimAttempt: true,
+		failureKey: options.requestId,
+	});
 
 export const recordInvoiceAutoChargeRefusal = async (
 	internalAdapter: InternalAdapter,
