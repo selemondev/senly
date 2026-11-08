@@ -1,0 +1,697 @@
+import { ApiError } from "@senly/errors";
+import type { AuditActor, Providers } from "@senly/shared";
+import {
+	AuditAction,
+	CreditNoteOutcome,
+	CreditNoteReason,
+	CreditNoteStatus,
+	Currency,
+	CustomerBalanceTransactionType,
+	EventsEnum,
+	InvoiceStatus,
+	PaymentIntentStatus,
+	PaymentProviders,
+	RefundReason,
+} from "@senly/shared";
+
+import { runWithTransaction } from "@/core/context";
+import { now } from "@/core/context/clock";
+import {
+	creditBalance,
+	debitBalance,
+	lockInvoiceForBalance,
+} from "@/core/customer-balance";
+import { createCursorPager } from "@/core/db/adapters/internal/pagination";
+import { getAdapterOperations } from "@/core/db/hooks";
+import { addPrefix, stripPrefix } from "@/core/db/utils";
+import { formatInvoiceNumber } from "@/core/invoices/invoice-number";
+import { isWholeShillingAmount } from "@/core/payments/money-scale";
+import type {
+	CreditNoteCreateRequest,
+	CreditNoteLineResponse,
+	CreditNoteListResponse,
+	CreditNoteResponse,
+	EventResponse,
+	InvoiceResponse,
+	RefundResponse,
+} from "@/core/schemas";
+import {
+	computeRefundableAmount,
+	REFUND_CONSUMING_STATUSES,
+} from "@/core/schemas";
+import type { InternalAdapter } from "@/core/types/context";
+import type { DBAdapter, Where } from "@/core/types/db/adapter";
+import type { DbCreditNote, DbInvoice } from "@/core/types/db/schema/db";
+import type { Metadata } from "@/core/utils/metadata";
+
+import { resolveCreditNoteAmounts } from "./credit-note-amounts";
+
+export const CREDIT_NOTE_NUMBER_PREFIX = "CN-";
+
+export interface CreditNoteWriter {
+	apiVersion: string;
+	requestId?: string;
+	audit: {
+		actor_type: AuditActor;
+		ip_address?: string;
+		user_agent?: string;
+		metadata?: Metadata;
+	};
+}
+
+export interface CreditNoteChange {
+	creditNote: CreditNoteResponse;
+	invoice: InvoiceResponse;
+	refund: RefundResponse | null;
+	events: EventResponse[];
+}
+
+const POST_PAYMENT_OUTCOMES: ReadonlySet<string> = new Set([
+	CreditNoteOutcome.REFUND,
+	CreditNoteOutcome.CUSTOMER_BALANCE,
+]);
+
+const REFUND_REASON_BY_CREDIT_NOTE_REASON: Record<
+	CreditNoteReason,
+	RefundReason
+> = {
+	[CreditNoteReason.DUPLICATE]: RefundReason.DUPLICATE,
+	[CreditNoteReason.FRAUDULENT]: RefundReason.FRAUDULENT,
+	[CreditNoteReason.ORDER_CHANGE]: RefundReason.REQUESTED_BY_CUSTOMER,
+	[CreditNoteReason.PRODUCT_UNSATISFACTORY]: RefundReason.REQUESTED_BY_CUSTOMER,
+	[CreditNoteReason.OTHER]: RefundReason.OTHER,
+};
+
+export const creditNoteResponse = (row: DbCreditNote): CreditNoteResponse => ({
+	id: addPrefix("credit_notes", row.id),
+	object: "credit_note",
+	number: row.number,
+	invoice_id: addPrefix("invoices", row.invoice_id),
+	customer_id: addPrefix("customers", row.customer_id),
+	status: row.status as CreditNoteStatus,
+	outcome: row.outcome as CreditNoteOutcome,
+	reason: row.reason as CreditNoteReason,
+	amount: row.amount,
+	tax: row.tax,
+	currency: row.currency as Currency,
+	lines: (row.lines ?? []) as CreditNoteLineResponse[],
+	refund_id: row.refund_id ? addPrefix("refunds", row.refund_id) : null,
+	memo: row.memo ?? null,
+	metadata: (row.metadata ?? {}) as Metadata,
+	voided_at: row.voided_at ? Math.floor(row.voided_at.getTime() / 1000) : null,
+	created_at: Math.floor(row.created_at.getTime() / 1000),
+	updated_at: Math.floor(row.updated_at.getTime() / 1000),
+});
+
+const sumAmounts = (notes: readonly { amount: number }[]) =>
+	notes.reduce((total, note) => total + note.amount, 0);
+
+const exceeds = (amount: number, creditable: number, invoiceId: string) =>
+	new ApiError(
+		`Credit note amount ${amount} exceeds the ${creditable} left to credit on invoice ${invoiceId}.`,
+		"CREDIT_NOTE_AMOUNT_EXCEEDS_INVOICE",
+		409,
+		{ amount, creditable },
+	);
+
+const findIssuedCreditNotes = async (adapter: DBAdapter, invoiceId: string) =>
+	(
+		await getAdapterOperations(adapter).findMany("credit_notes", [
+			{ field: "invoice_id", value: stripPrefix(invoiceId) },
+			{ field: "status", value: CreditNoteStatus.ISSUED },
+		])
+	).map(creditNoteResponse);
+
+export const findCreditNote = async (
+	adapter: DBAdapter,
+	id: string,
+): Promise<CreditNoteResponse | null> => {
+	const row = await getAdapterOperations(adapter).findOne("credit_notes", [
+		{ field: "id", value: stripPrefix(id) },
+	]);
+	return row ? creditNoteResponse(row) : null;
+};
+
+export const listCreditNotes = async (
+	adapter: DBAdapter,
+	input: {
+		invoiceId?: string;
+		customerId?: string;
+		limit?: number;
+		startingAfter?: string;
+		endingBefore?: string;
+	},
+): Promise<CreditNoteListResponse> => {
+	const where: Where[] = [];
+	if (input.invoiceId) {
+		where.push({ field: "invoice_id", value: stripPrefix(input.invoiceId) });
+	}
+	if (input.customerId) {
+		where.push({ field: "customer_id", value: stripPrefix(input.customerId) });
+	}
+	const { rows, hasMore } = await createCursorPager(
+		getAdapterOperations(adapter),
+	)("credit_notes", where, {
+		limit: input.limit,
+		startingAfter: input.startingAfter && stripPrefix(input.startingAfter),
+		endingBefore: input.endingBefore && stripPrefix(input.endingBefore),
+	});
+	return {
+		object: "list",
+		data: rows.map(creditNoteResponse),
+		has_more: hasMore,
+		url: "/credit_notes",
+	};
+};
+
+export const creditedToBalanceOnInvoice = async (
+	adapter: DBAdapter,
+	invoiceId: string | null | undefined,
+): Promise<number> =>
+	invoiceId
+		? sumAmounts(
+				(await findIssuedCreditNotes(adapter, invoiceId)).filter(
+					(note) => note.outcome === CreditNoteOutcome.CUSTOMER_BALANCE,
+				),
+			)
+		: 0;
+
+export const creditableOnPayment = async (
+	internalAdapter: InternalAdapter,
+	adapter: DBAdapter,
+	paymentIntent: { id: string; amount: number; invoice_id?: string | null },
+): Promise<number> => {
+	const refunded = await internalAdapter.sumRefundAmountByPaymentIntent(
+		paymentIntent.id,
+		REFUND_CONSUMING_STATUSES,
+	);
+	return Math.max(
+		0,
+		computeRefundableAmount(paymentIntent.amount, refunded) -
+			(await creditedToBalanceOnInvoice(adapter, paymentIntent.invoice_id)),
+	);
+};
+
+const allocateCreditNoteNumber = async (adapter: DBAdapter) => {
+	const ops = getAdapterOperations(adapter);
+	const where = [{ field: "prefix", value: CREDIT_NOTE_NUMBER_PREFIX }];
+	for (;;) {
+		let next = await ops.increment(
+			"invoice_number_sequences",
+			where,
+			"last_value",
+			1,
+		);
+		if (next === null) {
+			await ops.create("invoice_number_sequences", {
+				prefix: CREDIT_NOTE_NUMBER_PREFIX,
+				last_value: 1,
+			});
+			next = 1;
+		}
+		const number = formatInvoiceNumber(CREDIT_NOTE_NUMBER_PREFIX, next);
+		const taken = await ops.findOne("credit_notes", [
+			{ field: "number", value: number },
+		]);
+		if (!taken) return number;
+	}
+};
+
+const audit = async (
+	internalAdapter: InternalAdapter,
+	writer: CreditNoteWriter,
+	action: AuditAction,
+	objectType: string,
+	objectId: string,
+	changes: {
+		before?: Record<string, unknown>;
+		after: Record<string, unknown>;
+	},
+) =>
+	internalAdapter.createAuditLog({
+		action,
+		actor_type: writer.audit.actor_type,
+		object_type: objectType,
+		object_id: objectId,
+		changes,
+		api_version: writer.apiVersion,
+		ip_address: writer.audit.ip_address,
+		user_agent: writer.audit.user_agent,
+		metadata: writer.audit.metadata,
+	});
+
+const assertNoPaymentInProgress = async (
+	adapter: DBAdapter,
+	invoiceId: string,
+) => {
+	const [inFlight] = await getAdapterOperations(adapter).findMany(
+		"payment_intents",
+		[
+			{ field: "invoice_id", value: invoiceId },
+			{
+				field: "status",
+				value: [
+					PaymentIntentStatus.PROCESSING,
+					PaymentIntentStatus.REQUIRES_ACTION,
+				],
+				operator: "in",
+			},
+		],
+		{ limit: 1 },
+	);
+	if (inFlight) {
+		const paymentIntentId = addPrefix("payment_intents", inFlight.id);
+		throw new ApiError(
+			`Invoice '${addPrefix("invoices", invoiceId)}' has payment '${paymentIntentId}' in progress; credit it after the payment ends.`,
+			"INVOICE_PAYMENT_IN_PROGRESS",
+			409,
+			{ payment_intent_id: paymentIntentId },
+		);
+	}
+};
+
+const changeAmountCredited = async (
+	adapter: DBAdapter,
+	invoice: DbInvoice,
+	amount: number,
+	tax: number,
+) => {
+	const amountDue = Number(invoice.amount_due) - amount;
+	return getAdapterOperations(adapter).update(
+		"invoices",
+		[
+			{ field: "id", value: invoice.id },
+			{ field: "status", value: InvoiceStatus.OPEN },
+			{ field: "amount_credited", value: invoice.amount_credited },
+		],
+		{
+			amount_credited: Number(invoice.amount_credited) + amount,
+			tax_credited: Number(invoice.tax_credited) + tax,
+			amount_due: amountDue,
+			...(amountDue === 0
+				? { status: InvoiceStatus.PAID, paid_at: now() }
+				: {}),
+		},
+	);
+};
+
+export const createCreditNote = async (
+	internalAdapter: InternalAdapter,
+	adapter: DBAdapter,
+	request: CreditNoteCreateRequest,
+	writer: CreditNoteWriter,
+): Promise<CreditNoteChange> =>
+	runWithTransaction(
+		adapter,
+		async () => {
+			const ops = getAdapterOperations(adapter);
+			const invoiceId = stripPrefix(request.invoice_id);
+			const { invoice: locked } = await lockInvoiceForBalance(
+				internalAdapter,
+				adapter,
+				invoiceId,
+			);
+			const status = locked.status as InvoiceStatus;
+			if (status !== InvoiceStatus.OPEN && status !== InvoiceStatus.PAID) {
+				throw new ApiError(
+					`Invoice ${request.invoice_id} is ${status}; credit notes apply to OPEN or PAID invoices only.`,
+					"CREDIT_NOTE_INVOICE_NOT_CREDITABLE",
+					409,
+					{ invoice_status: status },
+				);
+			}
+			const isOpen = status === InvoiceStatus.OPEN;
+			if (
+				isOpen
+					? request.outcome !== CreditNoteOutcome.REDUCE_AMOUNT_DUE
+					: !POST_PAYMENT_OUTCOMES.has(request.outcome)
+			) {
+				throw new ApiError(
+					isOpen
+						? `Invoice ${request.invoice_id} is OPEN; a credit note on it can only reduce the amount due, not use outcome ${request.outcome}.`
+						: `Invoice ${request.invoice_id} is PAID; a credit note on it must refund the payment or credit the customer balance, not use outcome ${request.outcome}.`,
+					"CREDIT_NOTE_OUTCOME_NOT_ALLOWED",
+					409,
+					{ invoice_status: status, outcome: request.outcome },
+				);
+			}
+
+			const issued = await findIssuedCreditNotes(adapter, invoiceId);
+			const lines = await internalAdapter.findInvoiceItemsByInvoice(invoiceId);
+			const amounts = resolveCreditNoteAmounts({
+				invoice: {
+					total: Number(locked.total),
+					tax: Number(locked.tax),
+					lines: lines.map((line) => ({
+						id: line.id,
+						description: line.description,
+						amount: Number(line.amount),
+						tax_amount: Number(line.tax_amount),
+						discount_amount: Number(line.discount_amount),
+					})),
+				},
+				prior: issued,
+				request: request.lines
+					? { lines: request.lines }
+					: { amount: request.amount! },
+			});
+
+			if (!isOpen && locked.payment_intent_id) {
+				await internalAdapter.lockPaymentIntent(locked.payment_intent_id);
+			}
+			const paymentIntent =
+				!isOpen && locked.payment_intent_id
+					? await internalAdapter.findPaymentIntentById(
+							locked.payment_intent_id,
+						)
+					: null;
+			if (isOpen) {
+				await assertNoPaymentInProgress(adapter, invoiceId);
+				if (amounts.amount > Number(locked.amount_due)) {
+					throw exceeds(
+						amounts.amount,
+						Number(locked.amount_due),
+						request.invoice_id,
+					);
+				}
+			} else {
+				const creditedAfterPayment = sumAmounts(
+					issued.filter((note) => POST_PAYMENT_OUTCOMES.has(note.outcome)),
+				);
+				const creditNoteRefundIds = new Set(
+					issued.flatMap((note) =>
+						note.refund_id ? [stripPrefix(note.refund_id)] : [],
+					),
+				);
+				const refundedOutsideCreditNotes = paymentIntent
+					? sumAmounts(
+							(
+								await internalAdapter.findRefundsByPaymentIntent(
+									paymentIntent.id,
+								)
+							).filter(
+								(refund) =>
+									REFUND_CONSUMING_STATUSES.includes(refund.status) &&
+									!creditNoteRefundIds.has(stripPrefix(refund.id)),
+							),
+						)
+					: 0;
+				const creditable =
+					Number(locked.amount_paid) -
+					creditedAfterPayment -
+					refundedOutsideCreditNotes;
+				if (amounts.amount > creditable) {
+					throw exceeds(
+						amounts.amount,
+						Math.max(0, creditable),
+						request.invoice_id,
+					);
+				}
+			}
+
+			if (request.outcome === CreditNoteOutcome.REFUND) {
+				if (
+					paymentIntent?.status !== PaymentIntentStatus.SUCCEEDED ||
+					paymentIntent.provider !== PaymentProviders.DARAJA
+				) {
+					throw new ApiError(
+						`Invoice ${request.invoice_id} has no succeeded M-PESA payment to refund.`,
+						"CREDIT_NOTE_REFUND_UNAVAILABLE",
+						409,
+					);
+				}
+				const refundable = await creditableOnPayment(
+					internalAdapter,
+					adapter,
+					paymentIntent,
+				);
+				if (amounts.amount > refundable) {
+					throw new ApiError(
+						`Credit note amount ${amounts.amount} exceeds the ${refundable} still refundable on payment ${paymentIntent.id}.`,
+						"CREDIT_NOTE_REFUND_UNAVAILABLE",
+						409,
+						{ amount: amounts.amount, refundable },
+					);
+				}
+				if (
+					amounts.amount !== refundable &&
+					!isWholeShillingAmount(amounts.amount)
+				) {
+					throw new ApiError(
+						`M-PESA reverses whole shillings only: credit note amount ${amounts.amount} must be a multiple of 100, or the full refundable ${refundable}.`,
+						"REFUND_AMOUNT_NOT_WHOLE_SHILLINGS",
+						400,
+					);
+				}
+			}
+
+			const number = await allocateCreditNoteNumber(adapter);
+			let row = await ops.create("credit_notes", {
+				number,
+				invoice_id: invoiceId,
+				customer_id: locked.customer_id,
+				status: CreditNoteStatus.ISSUED,
+				outcome: request.outcome,
+				reason: request.reason ?? CreditNoteReason.OTHER,
+				amount: amounts.amount,
+				tax: amounts.tax,
+				currency: Currency.KES,
+				lines: amounts.lines,
+				memo: request.memo ?? null,
+				metadata: request.metadata ?? {},
+				created_at: now(),
+				updated_at: now(),
+			});
+			const events: EventResponse[] = [];
+			let refund: RefundResponse | null = null;
+
+			if (request.outcome === CreditNoteOutcome.REDUCE_AMOUNT_DUE) {
+				const credited = await changeAmountCredited(
+					adapter,
+					locked,
+					amounts.amount,
+					amounts.tax,
+				);
+				if (!credited) {
+					throw exceeds(
+						amounts.amount,
+						Number(locked.amount_due),
+						request.invoice_id,
+					);
+				}
+			} else if (request.outcome === CreditNoteOutcome.CUSTOMER_BALANCE) {
+				const movement = await creditBalance(
+					internalAdapter,
+					adapter,
+					{
+						customerId: locked.customer_id,
+						type: CustomerBalanceTransactionType.CREDIT_NOTE,
+						amount: amounts.amount,
+						tax: amounts.tax,
+						invoiceId,
+						idempotencyKey: `credit_note:${row.id}`,
+						description: `Credit note ${number}`,
+						metadata: { credit_note_id: addPrefix("credit_notes", row.id) },
+					},
+					writer,
+				);
+				if (movement.event) events.push(movement.event);
+			} else {
+				const created = await internalAdapter.createRefund({
+					payment_intent_id: paymentIntent!.id,
+					customer_id: locked.customer_id,
+					amount: amounts.amount,
+					currency: Currency.KES,
+					reason:
+						REFUND_REASON_BY_CREDIT_NOTE_REASON[
+							request.reason ?? CreditNoteReason.OTHER
+						],
+					// SAFETY: the payment intent was checked to be an M-PESA payment above.
+					provider: PaymentProviders.DARAJA as Providers,
+					description: `Credit note ${number}`,
+					idempotency_key: `credit_note_${row.id}`,
+					metadata: {
+						credit_note_id: addPrefix("credit_notes", row.id),
+						invoice_id: request.invoice_id,
+					},
+				});
+				refund = created;
+				row =
+					(await ops.update("credit_notes", [{ field: "id", value: row.id }], {
+						refund_id: stripPrefix(created.id),
+					})) ?? row;
+				events.push(
+					await internalAdapter.createEvent({
+						type: EventsEnum.REFUND_CREATED,
+						data: { refund: created },
+						object_type: "refund",
+						object_id: created.id,
+						api_version: writer.apiVersion,
+						request_id: writer.requestId,
+						idempotency_key: `${EventsEnum.REFUND_CREATED}:${created.id}`,
+					}),
+				);
+				await audit(
+					internalAdapter,
+					writer,
+					AuditAction.CREATE,
+					"refund",
+					created.id,
+					{ after: created },
+				);
+			}
+
+			const creditNote = creditNoteResponse(row);
+			const invoice = await internalAdapter.findInvoiceById(invoiceId);
+			if (!invoice) throw new Error(`Invoice ${invoiceId} not found`);
+			events.unshift(
+				await internalAdapter.createEvent({
+					type: EventsEnum.CREDIT_NOTE_CREATED,
+					data: { credit_note: creditNote, invoice },
+					object_type: "credit_note",
+					object_id: row.id,
+					api_version: writer.apiVersion,
+					request_id: writer.requestId,
+					idempotency_key: `${EventsEnum.CREDIT_NOTE_CREATED}:${creditNote.id}`,
+				}),
+			);
+			await audit(
+				internalAdapter,
+				writer,
+				AuditAction.CREATE,
+				"credit_note",
+				creditNote.id,
+				{ after: creditNote },
+			);
+			return { creditNote, invoice, refund, events };
+		},
+		{ requireTransaction: true },
+	);
+
+const notVoidable = (creditNote: DbCreditNote, why: string) =>
+	new ApiError(
+		`Credit note ${addPrefix("credit_notes", creditNote.id)} cannot be voided: ${why}`,
+		"CREDIT_NOTE_NOT_VOIDABLE",
+		409,
+		{ status: creditNote.status, outcome: creditNote.outcome },
+	);
+
+export const voidCreditNote = async (
+	internalAdapter: InternalAdapter,
+	adapter: DBAdapter,
+	creditNoteId: string,
+	writer: CreditNoteWriter,
+): Promise<CreditNoteChange> =>
+	runWithTransaction(
+		adapter,
+		async () => {
+			const ops = getAdapterOperations(adapter);
+			const id = stripPrefix(creditNoteId);
+			const found = await ops.findOne("credit_notes", [
+				{ field: "id", value: id },
+			]);
+			if (!found) {
+				throw new ApiError(
+					`No credit note found with id: '${creditNoteId}'`,
+					"CREDIT_NOTE_NOT_FOUND",
+					404,
+				);
+			}
+			const { invoice: locked } = await lockInvoiceForBalance(
+				internalAdapter,
+				adapter,
+				found.invoice_id,
+			);
+			const existing = await ops.findOne("credit_notes", [
+				{ field: "id", value: id },
+			]);
+			if (!existing || existing.status !== CreditNoteStatus.ISSUED) {
+				throw notVoidable(found, "it is already void.");
+			}
+			if (existing.outcome === CreditNoteOutcome.REFUND) {
+				throw notVoidable(existing, "its refund was already created.");
+			}
+
+			const events: EventResponse[] = [];
+			if (existing.outcome === CreditNoteOutcome.REDUCE_AMOUNT_DUE) {
+				if (locked.status !== InvoiceStatus.OPEN) {
+					throw notVoidable(existing, `its invoice is ${locked.status}.`);
+				}
+				await assertNoPaymentInProgress(adapter, locked.id);
+				const restored = await changeAmountCredited(
+					adapter,
+					locked,
+					-existing.amount,
+					-existing.tax,
+				);
+				if (!restored) {
+					throw notVoidable(existing, "its invoice changed during the void.");
+				}
+			} else {
+				const movement = await debitBalance(
+					internalAdapter,
+					adapter,
+					{
+						customerId: existing.customer_id,
+						type: CustomerBalanceTransactionType.CREDIT_NOTE_VOID,
+						amount: existing.amount,
+						tax: existing.tax,
+						invoiceId: existing.invoice_id,
+						idempotencyKey: `credit_note_void:${existing.id}`,
+						description: `Credit note ${existing.number} voided`,
+						metadata: {
+							credit_note_id: addPrefix("credit_notes", existing.id),
+						},
+					},
+					writer,
+				).catch((error: unknown) => {
+					if (
+						error instanceof ApiError &&
+						error.errorCode === "CUSTOMER_BALANCE_INSUFFICIENT"
+					) {
+						throw notVoidable(
+							existing,
+							"the customer balance it added was already spent.",
+						);
+					}
+					throw error;
+				});
+				if (movement.event) events.push(movement.event);
+			}
+
+			const voided = await ops.update(
+				"credit_notes",
+				[
+					{ field: "id", value: id },
+					{ field: "status", value: CreditNoteStatus.ISSUED },
+				],
+				{ status: CreditNoteStatus.VOID, voided_at: now() },
+			);
+			if (!voided) throw notVoidable(existing, "it is already void.");
+			const before = creditNoteResponse(existing);
+			const creditNote = creditNoteResponse(voided);
+			const invoice = await internalAdapter.findInvoiceById(locked.id);
+			if (!invoice) throw new Error(`Invoice ${locked.id} not found`);
+			events.unshift(
+				await internalAdapter.createEvent({
+					type: EventsEnum.CREDIT_NOTE_VOIDED,
+					data: { credit_note: creditNote, invoice },
+					object_type: "credit_note",
+					object_id: id,
+					api_version: writer.apiVersion,
+					request_id: writer.requestId,
+					idempotency_key: `${EventsEnum.CREDIT_NOTE_VOIDED}:${creditNote.id}`,
+				}),
+			);
+			await audit(
+				internalAdapter,
+				writer,
+				AuditAction.UPDATE,
+				"credit_note",
+				creditNote.id,
+				{ before, after: creditNote },
+			);
+			return { creditNote, invoice, refund: null, events };
+		},
+		{ requireTransaction: true },
+	);

@@ -163,6 +163,8 @@ export const invoiceResponseSchema = z.object({
 	total: z.number().int(),
 	amount_paid: z.number().int(),
 	balance_applied: z.number().int().nonnegative(),
+	amount_credited: z.number().int().nonnegative(),
+	tax_credited: z.number().int().nonnegative(),
 	amount_due: z.number().int(),
 	amount_remaining: z.number().int(),
 	partial_payments: PartialPaymentsSchema.nullable(),

@@ -5,6 +5,7 @@ export const PREFIXES = {
 	customers: "cus",
 	customer_balance_transactions: "cbt",
 	customer_portal_sessions: "cps",
+	credit_notes: "cn",
 	agent_identities: "agi",
 	agent_authorization_policies: "agp",
 	agent_quotes: "agq",
