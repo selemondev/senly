@@ -32,6 +32,8 @@ create type "subscription_status_type" as enum ('INCOMPLETE', 'INCOMPLETE_EXPIRE
 
 create type "collection_method_type" as enum ('CHARGE_AUTOMATICALLY', 'SEND_INVOICE');
 
+create type "invoice_partial_payments" as enum ('allowed', 'disallowed');
+
 create type "invoice_status" as enum ('DRAFT', 'OPEN', 'PAID', 'VOID', 'UNCOLLECTIBLE');
 
 create type "webhook_event_shape" as enum ('snapshot', 'thin');
@@ -579,6 +581,7 @@ create table "invoices" (
   "dunning_reminded_attempt" integer,
   "last_failure_code" varchar(100) collate pg_catalog.ucs_basic,
   "proration_purpose" varchar(20) collate pg_catalog.ucs_basic,
+  "partial_payments" "invoice_partial_payments",
   "customer_name" varchar(255) collate pg_catalog.ucs_basic,
   "customer_email" varchar(255) collate pg_catalog.ucs_basic,
   "customer_phone" varchar(20) collate pg_catalog.ucs_basic,
