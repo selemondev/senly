@@ -53,8 +53,12 @@ import {
 } from "@/core/providers/daraja/process";
 import { isSimulatorRequest } from "@/core/providers/daraja/simulator/deliver";
 import {
+	c2bConfirmationDiffersFromReceipt,
 	isConflictingC2BReceipt,
+	markC2BReceiptConflicting,
 	recordC2BConfirmationBinding,
+	type UnverifiedC2BReason,
+	unverifiedC2BMarker,
 } from "@/core/providers/daraja/status-query";
 import type {
 	C2BCallbackBody,
@@ -756,18 +760,6 @@ export const settleC2BConfirmationBody = async (
 	return "unmatched";
 };
 
-export type UnverifiedC2BReason =
-	| "verification_unavailable"
-	| "no_transaction_status_result"
-	| "contradicted_by_transaction_status"
-	| "conflicting_confirmations";
-
-const unverifiedC2BMarker = (reason: UnverifiedC2BReason) => ({
-	status: "unverified",
-	code: "DARAJA_C2B_VERIFICATION_UNAVAILABLE",
-	reason,
-});
-
 const unverifiedC2BMarkerSchema = z.object({ reason: z.string() });
 
 const relabelUnverifiedC2BReceipt = async (
@@ -1167,43 +1159,62 @@ export const receiveDarajaC2BConfirmation = () =>
 							ctx.context.options.redis,
 							result.callback,
 						);
-						if (binding === "conflict") {
-							if (
-								await isC2BReceiptSettled(
-									ctx.context.internalAdapter,
-									result.callback.transaction_id,
-								)
-							) {
-								providerLog.error(
-									"Daraja C2B confirmation names a different account, amount or payer than an earlier confirmation with the same TransID; the payment already settled from the first confirmation and this confirmation was ignored",
-									{
-										details: {
-											code: "DARAJA_C2B_CONFIRMATION_CONFLICT",
-											bill_ref_number: result.callback.bill_ref_number,
-										},
+						const receipt =
+							await ctx.context.internalAdapter.findPaymentReceiptByProviderTransactionId(
+								PaymentProviders.DARAJA,
+								result.callback.transaction_id,
+							);
+						const conflicting =
+							binding === "conflict" ||
+							isConflictingC2BReceipt(receipt) ||
+							(receipt !== null &&
+								c2bConfirmationDiffersFromReceipt(receipt, result.callback));
+						if (!conflicting) {
+							await enqueueC2BTransactionStatusVerification(
+								ctx.context.internalQueues,
+								{
+									transaction_id: result.callback.transaction_id,
+									attempt: 1,
+									confirmation: c2bCallbackSchema.parse(ctx.body),
+								},
+								{ delay: C2B_STATUS_QUERY_AT_MS[1] },
+							);
+						} else if (receipt?.matched_invoice_id) {
+							providerLog.error(
+								"Daraja C2B confirmation names a different account, amount or payer than an earlier confirmation with the same TransID; the payment already paid an invoice from the first confirmation and this confirmation was ignored",
+								{
+									details: {
+										code: "DARAJA_C2B_CONFIRMATION_CONFLICT",
+										bill_ref_number: result.callback.bill_ref_number,
+										matched_invoice_id: receipt.matched_invoice_id,
 									},
+								},
+							);
+						} else {
+							if (!receipt) {
+								await recordUnverifiedC2BConfirmation(
+									ctx,
+									c2bCallbackSchema.parse(ctx.body),
+									"conflicting_confirmations",
 								);
-							} else {
-								providerLog.error(
-									"Daraja C2B confirmation names a different account, amount or payer than an earlier confirmation with the same TransID; settling neither",
-									{
-										details: {
-											code: "DARAJA_C2B_CONFIRMATION_CONFLICT",
-											bill_ref_number: result.callback.bill_ref_number,
-										},
-									},
+							} else if (!isConflictingC2BReceipt(receipt)) {
+								await markC2BReceiptConflicting(
+									ctx.context.internalAdapter,
+									receipt,
 								);
 							}
+							providerLog.error(
+								receipt && !receipt.raw_payload.verification
+									? "Daraja C2B confirmation names a different account, amount or payer than an earlier confirmation with the same TransID; the payment was verified from the first confirmation but never matched an invoice, so its receipt is now marked conflicting_confirmations and stays unmatched"
+									: "Daraja C2B confirmation names a different account, amount or payer than an earlier confirmation with the same TransID; settling neither and storing the receipt unmatched with reason conflicting_confirmations",
+								{
+									details: {
+										code: "DARAJA_C2B_CONFIRMATION_CONFLICT",
+										bill_ref_number: result.callback.bill_ref_number,
+									},
+								},
+							);
 						}
-						await enqueueC2BTransactionStatusVerification(
-							ctx.context.internalQueues,
-							{
-								transaction_id: result.callback.transaction_id,
-								attempt: 1,
-								confirmation: c2bCallbackSchema.parse(ctx.body),
-							},
-							{ delay: C2B_STATUS_QUERY_AT_MS[1] },
-						);
 					} else {
 						await recordUnverifiedC2BConfirmation(
 							ctx,
