@@ -455,6 +455,24 @@ export const DARAJA_ERROR_REGISTRY = {
 		url: "https://senly.app/docs/errors/reversal-result-unapplied",
 	},
 
+	reversal_claimed_by_another_refund: {
+		code: "reversal_claimed_by_another_refund",
+		type: ERROR_TYPE.PROVIDER,
+		statusCode: 502,
+		message:
+			"M-PESA reported the payment reversed, but another refund on the payment sent its own reversal request or already settled.",
+		action:
+			"Match the payment's reversal in the M-PESA business portal to one refund before refunding the payment again.",
+		agent: {
+			retry: "none",
+			needs_customer: false,
+			instruction:
+				"Do not create another refund for this payment; report the refund id to an operator, who matches the reversal in the M-PESA business portal.",
+		},
+		customerMessage: GENERIC_CUSTOMER_REFUND_MESSAGE,
+		url: "https://senly.app/docs/errors/reversal-claimed-by-another-refund",
+	},
+
 	reversal_missing_transaction: {
 		code: "reversal_missing_transaction",
 		type: ERROR_TYPE.INVALID_REQUEST,
