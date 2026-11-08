@@ -197,43 +197,58 @@ export const markReversalResultNotReceived = (
 
 export const REVERSAL_UNCONFIRMED_AFTER_MS = 24 * 60 * 60_000;
 
-export const flagUnconfirmedReversal = async (
-	internalAdapter: InternalAdapter,
-	refund: RefundResponse,
-	nowMs: number,
-) => {
+const isUnconfirmedReversal = (refund: RefundResponse, nowMs: number) => {
 	const state = sendState(refund);
 	const requestedAt =
 		state[REVERSAL_REQUESTED_AT] ??
 		(state.initiation_outcome === "unknown"
 			? refund.created_at * 1000
 			: undefined);
-	if (
-		refund.status !== RefundStatus.PROCESSING ||
-		refund.provider_reference ||
-		requestedAt === undefined ||
-		nowMs - requestedAt < REVERSAL_UNCONFIRMED_AFTER_MS ||
-		z
+	return (
+		refund.status === RefundStatus.PROCESSING &&
+		!refund.provider_reference &&
+		requestedAt !== undefined &&
+		nowMs - requestedAt >= REVERSAL_UNCONFIRMED_AFTER_MS &&
+		!z
 			.object({ code: z.literal("reversal_unconfirmed") })
 			.safeParse(refund.last_error).success
-	) {
+	);
+};
+
+export const flagUnconfirmedReversal = async (
+	adapter: DBAdapter,
+	internalAdapter: InternalAdapter,
+	refund: RefundResponse,
+	nowMs: number,
+) => {
+	if (!isUnconfirmedReversal(refund, nowMs)) {
 		return false;
 	}
-	await internalAdapter.updateRefund(refund.id, {
-		last_error: paymentErrorFor(
-			"reversal_unconfirmed",
-			new Date(nowMs),
-			null,
-			refund.provider,
-		),
-		provider_metadata: {
-			...(refund.provider_metadata as Record<string, unknown>),
-			reconciliation: {
-				pending: true,
-				reason: "reversal_reference_missing",
-				flagged_at_ms: nowMs,
-			},
+	return runWithTransaction(
+		adapter,
+		async () => {
+			const current = await internalAdapter.lockRefund(refund.id);
+			if (!current || !isUnconfirmedReversal(current, nowMs)) {
+				return false;
+			}
+			await internalAdapter.updateRefund(current.id, {
+				last_error: paymentErrorFor(
+					"reversal_unconfirmed",
+					new Date(nowMs),
+					null,
+					current.provider,
+				),
+				provider_metadata: {
+					...(current.provider_metadata as Record<string, unknown>),
+					reconciliation: {
+						pending: true,
+						reason: "reversal_reference_missing",
+						flagged_at_ms: nowMs,
+					},
+				},
+			});
+			return true;
 		},
-	});
-	return true;
+		{ requireTransaction: true },
+	);
 };
