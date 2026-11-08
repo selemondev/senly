@@ -1686,6 +1686,21 @@ create index "entitlement_overrides_customer_idx" on "entitlement_overrides" ("c
 
 create unique index "entitlement_overrides_subscription_key_idx" on "entitlement_overrides" ("subscription_id", "entitlement_key");
 
+create table "customer_portal_sessions" (
+  "id" uuid not null primary key,
+  "customer_id" uuid not null,
+  "expires_at" timestamp(6) with time zone not null,
+  "revoked_at" timestamp(6) with time zone,
+  "created_at" timestamp(6) with time zone not null default statement_timestamp(),
+  "updated_at" timestamp(6) with time zone not null,
+  constraint "senly_domain_c967cf5a" check ("expires_at" is null or (isfinite("expires_at") and "expires_at" >= '1000-01-01 00:00:00.000000+00' and "expires_at" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "senly_domain_782d9bd8" check ("revoked_at" is null or (isfinite("revoked_at") and "revoked_at" >= '1000-01-01 00:00:00.000000+00' and "revoked_at" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "senly_domain_45fcca0e" check ("created_at" is null or (isfinite("created_at") and "created_at" >= '1000-01-01 00:00:00.000000+00' and "created_at" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "senly_domain_37cac5bf" check ("updated_at" is null or (isfinite("updated_at") and "updated_at" >= '1000-01-01 00:00:00.000000+00' and "updated_at" <= '9999-12-31 23:59:59.499999+00'))
+);
+
+create index "customer_portal_sessions_customer_idx" on "customer_portal_sessions" ("customer_id", "created_at");
+
 alter table "customers" add constraint "customers_test_clock_id_test_clocks_id_fk_0" foreign key ("test_clock_id") references "test_clocks" ("id") on delete restrict;
 
 alter table "customer_balance_transactions" add constraint "customer_balance_transactions_customer_fk" foreign key ("customer_id") references "customers" ("id") on delete restrict;
@@ -1937,3 +1952,5 @@ alter table "provider_callbacks" add constraint "provider_callbacks_provider_eve
 alter table "entitlement_overrides" add constraint "entitlement_overrides_subscription_id_fk" foreign key ("subscription_id") references "subscriptions" ("id") on delete cascade;
 
 alter table "entitlement_overrides" add constraint "entitlement_overrides_customer_id_fk" foreign key ("customer_id") references "customers" ("id") on delete restrict;
+
+alter table "customer_portal_sessions" add constraint "customer_portal_sessions_customer_id_customers_id_fk_0" foreign key ("customer_id") references "customers" ("id") on delete restrict;

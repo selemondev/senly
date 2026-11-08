@@ -18,6 +18,7 @@ import { customerMeterCreditBalanceSchema } from "./customer-meter-credit-balanc
 import { customerMeterCreditConsumptionSchema } from "./customer-meter-credit-consumptions";
 import { customerMeterCreditRemainderSchema } from "./customer-meter-credit-remainders";
 import { customerMeterCreditSchema } from "./customer-meter-credits";
+import { customerPortalSessionSchema } from "./customer-portal-sessions";
 import { customerSchema } from "./customers";
 import { discountCustomerSchema } from "./discount-customers";
 import { discountPriceSchema } from "./discount-prices";
@@ -77,6 +78,7 @@ export { customerMeterCreditBalanceSchema } from "./customer-meter-credit-balanc
 export { customerMeterCreditConsumptionSchema } from "./customer-meter-credit-consumptions";
 export { customerMeterCreditRemainderSchema } from "./customer-meter-credit-remainders";
 export { customerMeterCreditSchema } from "./customer-meter-credits";
+export { customerPortalSessionSchema } from "./customer-portal-sessions";
 export { customerSchema } from "./customers";
 export { discountCustomerSchema } from "./discount-customers";
 export { entitlementOverrideSchema } from "./entitlement-overrides";
@@ -175,4 +177,5 @@ export const tables_2026_08_27 = {
 	providerCallbackSchema: providerCallbackSchema,
 	invoiceNumberSequenceSchema: invoiceNumberSequenceSchema,
 	entitlementOverrideSchema: entitlementOverrideSchema,
+	customerPortalSessionSchema: customerPortalSessionSchema,
 } as const;

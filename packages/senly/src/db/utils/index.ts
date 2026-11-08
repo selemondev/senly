@@ -4,6 +4,7 @@ export const toUnix = (d: Date | null) =>
 export const PREFIXES = {
 	customers: "cus",
 	customer_balance_transactions: "cbt",
+	customer_portal_sessions: "cps",
 	agent_identities: "agi",
 	agent_authorization_policies: "agp",
 	agent_quotes: "agq",

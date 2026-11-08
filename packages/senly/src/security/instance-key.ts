@@ -13,6 +13,10 @@ const PURPOSES = {
 		salt: INSTANCE_KEY_SALT,
 		info: "senly:benefit-portal-token",
 	},
+	"customer-portal-token": {
+		salt: INSTANCE_KEY_SALT,
+		info: "senly:customer-portal-token",
+	},
 	"benefit-oauth-state": {
 		salt: INSTANCE_KEY_SALT,
 		info: "senly:benefit-oauth-state",
