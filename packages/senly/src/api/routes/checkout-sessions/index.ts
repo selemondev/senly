@@ -1136,6 +1136,12 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 
 					const queues = requirePayQueues(ctx);
 
+					await consumeStkPromptAllowance(ctx.context, {
+						paymentLinkId: session.id,
+						phoneNumber,
+						testClockId: session.test_clock_id,
+					});
+
 					let createdPaymentIntent: Awaited<
 						ReturnType<typeof internalAdapter.createPaymentIntent>
 					>;
@@ -1172,11 +1178,6 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 											}),
 										);
 									if (!linked) throw new PaymentAttemptSuperseded();
-									await consumeStkPromptAllowance(ctx.context, {
-										paymentLinkId: session.id,
-										phoneNumber,
-										testClockId: paymentIntent.test_clock_id,
-									});
 
 									return paymentIntent;
 								},
