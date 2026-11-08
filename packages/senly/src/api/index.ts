@@ -182,6 +182,10 @@ import {
 	updateProduct,
 } from "./routes/products";
 import {
+	listProviderCallbacks,
+	retrieveProviderCallback,
+} from "./routes/provider-callbacks";
+import {
 	receiveDarajaC2BConfirmation,
 	receiveDarajaC2BValidation,
 } from "./routes/providers/daraja-c2b";
@@ -567,6 +571,10 @@ export const createEndpointTree = (rateLimiters: RateLimiters) => {
 			retrieve: retrieveWebhookDelivery(rateLimiters),
 			list: listWebhookDeliveries(rateLimiters),
 			replay: replayWebhookDelivery(rateLimiters),
+		},
+		providerCallbacks: {
+			retrieve: retrieveProviderCallback(rateLimiters),
+			list: listProviderCallbacks(rateLimiters),
 		},
 		events: {
 			retrieve: retrieveEvent(rateLimiters),

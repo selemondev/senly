@@ -12,6 +12,7 @@ export * from "./payment-methods";
 export * from "./price-tiers";
 export * from "./prices";
 export * from "./products";
+export * from "./provider-callbacks";
 export * from "./refunds";
 export * from "./subscriptions";
 export * from "./test-clocks";

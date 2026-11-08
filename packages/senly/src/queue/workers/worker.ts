@@ -25,6 +25,7 @@ import {
 	PaymentIntentStatus,
 	PaymentProviders,
 	ProrationBehavior,
+	ProviderCallbackOutcome,
 	RefundStatus,
 	SubscriptionStatus,
 } from "@senly/shared";
@@ -131,6 +132,7 @@ import {
 	stkReceiptNumber,
 } from "@/core/payments/stk-receipt";
 import { dispatchPluginLifecycleHook } from "@/core/plugins/runtime";
+import { recordCallbackOutcome } from "@/core/providers/daraja/callback-log";
 import {
 	getCallbackTokenSecret,
 	signCallbackToken,
@@ -976,6 +978,10 @@ const rescheduleStkCallbackVerification = async (
 			"Dropping STK callback: Daraja never confirmed it with an STK query",
 			fields,
 		);
+		await recordCallbackOutcome(context, data.provider_callback_id, {
+			outcome: ProviderCallbackOutcome.DROPPED,
+			outcome_code: "verification_exhausted",
+		});
 		return;
 	}
 	await enqueuePaymentCallback(
@@ -1076,6 +1082,10 @@ const confirmStkCallbackWithDaraja = async (
 			},
 		},
 	);
+	await recordCallbackOutcome(context, data.provider_callback_id, {
+		outcome: ProviderCallbackOutcome.REFUSED,
+		outcome_code: "provider_disagrees",
+	});
 	await enqueueProviderPaymentResult(verifier.queues, {
 		provider: data.provider,
 		provider_account_id: data.provider_account_id,
@@ -1122,6 +1132,10 @@ const settlePaymentCallback = async (
 				},
 			},
 		);
+		await recordCallbackOutcome(context, data.provider_callback_id, {
+			outcome: ProviderCallbackOutcome.REFUSED,
+			outcome_code: "amount_mismatch",
+		});
 		return;
 	}
 
@@ -1133,6 +1147,10 @@ const settlePaymentCallback = async (
 				"Refusing to settle STK callback: reported phone number does not match the payment intent",
 				{ payment: { paymentIntentId: paymentIntent.id } },
 			);
+			await recordCallbackOutcome(context, data.provider_callback_id, {
+				outcome: ProviderCallbackOutcome.REFUSED,
+				outcome_code: "phone_mismatch",
+			});
 			return;
 		}
 	}
@@ -1290,6 +1308,10 @@ const settlePaymentCallback = async (
 		const newlySucceededPaymentIntent =
 			paymentIntentSucceeded.result.paymentIntent;
 		if (!newlySucceededPaymentIntent) {
+			await recordCallbackOutcome(context, data.provider_callback_id, {
+				outcome: ProviderCallbackOutcome.DUPLICATE,
+				payment_intent_id: data.payment_intent_id,
+			});
 			const currentPaymentIntent = await internalAdapter.findPaymentIntentById(
 				data.payment_intent_id,
 			);
@@ -1338,6 +1360,14 @@ const settlePaymentCallback = async (
 				data.provider_account_id,
 			);
 		} else {
+			await recordCallbackOutcome(context, data.provider_callback_id, {
+				outcome: ProviderCallbackOutcome.PROCESSED,
+				payment_intent_id: data.payment_intent_id,
+				provider_event_record_id:
+					paymentIntentSucceeded.result.providerEvent?.id,
+				receipt_number: data.provider_receipt_number,
+				amount: data.amount,
+			});
 			await runWorkerPostCommitEffects(
 				context,
 				paymentIntentSucceeded.event,
@@ -1847,8 +1877,17 @@ const settlePaymentCallback = async (
 		})();
 
 		if (!paymentIntentFailed.result.paymentIntent) {
+			await recordCallbackOutcome(context, data.provider_callback_id, {
+				outcome: ProviderCallbackOutcome.DUPLICATE,
+				payment_intent_id: data.payment_intent_id,
+			});
 			return;
 		}
+		await recordCallbackOutcome(context, data.provider_callback_id, {
+			outcome: ProviderCallbackOutcome.PROCESSED,
+			payment_intent_id: data.payment_intent_id,
+			provider_event_record_id: paymentIntentFailed.result.providerEvent?.id,
+		});
 
 		await runWorkerPostCommitEffects(
 			context,
@@ -3164,6 +3203,11 @@ const applyRefundResult = async (
 	})();
 
 	if (change.result.conflictingRefundId) {
+		await recordCallbackOutcome(context, data.provider_callback_id, {
+			outcome: ProviderCallbackOutcome.REFUSED,
+			outcome_code: "reversal_claimed_by_another_refund",
+			refund_id: data.refund_id,
+		});
 		context.logger.error(
 			new Error(
 				`Refund ${refund.id}: M-PESA reported the payment reversed, and refund ${change.result.conflictingRefundId} on the same payment also claims that reversal; left for reconciliation`,
@@ -3180,7 +3224,18 @@ const applyRefundResult = async (
 		return;
 	}
 
-	if (!change.result.refund) return;
+	if (!change.result.refund) {
+		await recordCallbackOutcome(context, data.provider_callback_id, {
+			outcome: ProviderCallbackOutcome.DUPLICATE,
+			refund_id: data.refund_id,
+		});
+		return;
+	}
+	await recordCallbackOutcome(context, data.provider_callback_id, {
+		outcome: ProviderCallbackOutcome.PROCESSED,
+		refund_id: data.refund_id,
+		provider_event_record_id: change.result.providerEvent?.id,
+	});
 
 	const { lastError } = change.result;
 	const success = lastError === null;

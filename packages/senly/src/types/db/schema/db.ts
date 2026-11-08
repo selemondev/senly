@@ -86,6 +86,50 @@ export type DbLedgerEntry = InferSelectModel<typeof schema.ledgerEntrySchema>;
 export type DbPaymentReceipt = InferSelectModel<
 	typeof schema.paymentReceiptSchema
 >;
+export type DbProviderCallback = {
+	id: string;
+	provider: "DARAJA";
+	route: string;
+	kind:
+		| "stk"
+		| "transaction_status"
+		| "transaction_status_timeout"
+		| "reversal"
+		| "c2b_validation"
+		| "c2b_confirmation"
+		| "pull"
+		| "unknown";
+	source_ip: string | null;
+	headers: unknown;
+	token_present: boolean;
+	body: unknown;
+	body_bytes: number;
+	body_sha256: string | null;
+	body_truncated: boolean;
+	http_status: number | null;
+	response_body: unknown;
+	outcome:
+		| "received"
+		| "processed"
+		| "duplicate"
+		| "unmatched"
+		| "refused"
+		| "dropped"
+		| "failed";
+	outcome_code: string | null;
+	result_code: string | null;
+	provider_reference: string | null;
+	receipt_number: string | null;
+	amount: number | null;
+	payment_intent_id: string | null;
+	refund_id: string | null;
+	payment_receipt_id: string | null;
+	provider_event_record_id: string | null;
+	duration_ms: number | null;
+	created_at: Date;
+	processed_at: Date | null;
+	updated_at: Date;
+};
 export type DbDiscount = InferSelectModel<typeof schema.discountSchema>;
 export type DbDiscountRedemption = InferSelectModel<
 	typeof schema.discountRedemptionSchema
@@ -239,6 +283,64 @@ export type DbLedgerEntryInsert = InferInsertModel<
 export type DbPaymentReceiptInsert = InferInsertModel<
 	typeof schema.paymentReceiptSchema
 >;
+export type DbProviderCallbackInsert = Omit<
+	DbProviderCallback,
+	| "id"
+	| "provider"
+	| "kind"
+	| "source_ip"
+	| "body"
+	| "token_present"
+	| "body_bytes"
+	| "body_sha256"
+	| "body_truncated"
+	| "http_status"
+	| "response_body"
+	| "outcome"
+	| "outcome_code"
+	| "result_code"
+	| "provider_reference"
+	| "receipt_number"
+	| "amount"
+	| "payment_intent_id"
+	| "refund_id"
+	| "payment_receipt_id"
+	| "provider_event_record_id"
+	| "duration_ms"
+	| "created_at"
+	| "processed_at"
+	| "updated_at"
+> &
+	Partial<
+		Pick<
+			DbProviderCallback,
+			| "id"
+			| "provider"
+			| "kind"
+			| "source_ip"
+			| "body"
+			| "token_present"
+			| "body_bytes"
+			| "body_sha256"
+			| "body_truncated"
+			| "http_status"
+			| "response_body"
+			| "outcome"
+			| "outcome_code"
+			| "result_code"
+			| "provider_reference"
+			| "receipt_number"
+			| "amount"
+			| "payment_intent_id"
+			| "refund_id"
+			| "payment_receipt_id"
+			| "provider_event_record_id"
+			| "duration_ms"
+			| "created_at"
+			| "processed_at"
+			| "updated_at"
+		>
+	>;
 export type DbDiscountInsert = InferInsertModel<typeof schema.discountSchema>;
 export type DbDiscountRedemptionInsert = InferInsertModel<
 	typeof schema.discountRedemptionSchema

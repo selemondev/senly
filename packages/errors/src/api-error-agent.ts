@@ -342,4 +342,8 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		"Set DARAJA_PULL_NOMINATED_NUMBER for Pull, or DARAJA_INITIATOR_NAME with DARAJA_SECURITY_CREDENTIAL or DARAJA_INITIATOR_PASSWORD for Transaction Status, then restart the server; until then paybill payments are stored as unmatched receipts.",
 		"Do not retry; configure Pull or the Transaction Status initiator, restart the server, then match the unverified paybill receipts.",
 	),
+	PROVIDER_CALLBACK_NOT_FOUND: refusal(
+		"List provider callbacks with GET /provider_callbacks to find the id.",
+		"Do not retry this id; list provider callbacks with GET /provider_callbacks and use an id from that list.",
+	),
 };
