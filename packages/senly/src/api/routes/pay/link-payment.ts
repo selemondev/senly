@@ -42,6 +42,22 @@ export const RETRYABLE_PRIOR_INTENT_STATUSES = new Set<string>([
 	PaymentIntentStatus.CANCELED,
 ]);
 
+export const OPEN_PAYMENT_INTENT_STATUSES = new Set<string>([
+	PaymentIntentStatus.REQUIRES_CONFIRMATION,
+	PaymentIntentStatus.REQUIRES_ACTION,
+	PaymentIntentStatus.PROCESSING,
+]);
+
+export const isPromptInFlight = (intent: {
+	status: string;
+	provider_transaction_id: string | null;
+}) =>
+	!RETRYABLE_PRIOR_INTENT_STATUSES.has(intent.status) &&
+	!(
+		intent.status === PaymentIntentStatus.REQUIRES_CONFIRMATION &&
+		!intent.provider_transaction_id
+	);
+
 /** Throws 409 `PAYMENT_IN_PROGRESS` when `intent`'s prompt is still open on a phone other than `phoneNumber`. */
 export const refusePromptOnOtherPhone = (
 	intent: { status: string; phone_number: string },
