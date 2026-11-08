@@ -459,6 +459,20 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 							{
 								requireTransaction: true,
 								execute: async () => {
+									if (intent.invoice_id) {
+										await ctx.context.internalAdapter.lockInvoiceWithOwners(
+											intent.invoice_id,
+										);
+										await refuseRefundOfVoidPaidReturned(
+											ctx.context.adapter,
+											intent,
+											(
+												await ctx.context.internalAdapter.findInvoiceById(
+													intent.invoice_id,
+												)
+											)?.status,
+										);
+									}
 									await lockCustomer(ctx.context.adapter, intent.customer_id);
 									await ctx.context.internalAdapter.lockPaymentIntent(
 										payment_intent_id,
@@ -768,6 +782,24 @@ export const processRefund = (rateLimiter: RateLimiters) =>
 				{
 					requireTransaction: true,
 					execute: async () => {
+						const refundedIntent =
+							await ctx.context.internalAdapter.findPaymentIntentById(
+								existing.payment_intent_id,
+							);
+						if (refundedIntent?.invoice_id) {
+							await ctx.context.internalAdapter.lockInvoiceWithOwners(
+								refundedIntent.invoice_id,
+							);
+							await refuseRefundOfVoidPaidReturned(
+								ctx.context.adapter,
+								refundedIntent,
+								(
+									await ctx.context.internalAdapter.findInvoiceById(
+										refundedIntent.invoice_id,
+									)
+								)?.status,
+							);
+						}
 						await ctx.context.internalAdapter.lockPaymentIntent(
 							existing.payment_intent_id,
 						);
@@ -805,17 +837,6 @@ export const processRefund = (rateLimiter: RateLimiters) =>
 							await ctx.context.internalAdapter.findPaymentIntentById(
 								transitioned.payment_intent_id,
 							);
-						await refuseRefundOfVoidPaidReturned(
-							ctx.context.adapter,
-							intent,
-							intent?.invoice_id
-								? (
-										await ctx.context.internalAdapter.findInvoiceById(
-											intent.invoice_id,
-										)
-									)?.status
-								: undefined,
-						);
 						const consumedByOthers =
 							await ctx.context.internalAdapter.sumRefundAmountByPaymentIntent(
 								transitioned.payment_intent_id,
