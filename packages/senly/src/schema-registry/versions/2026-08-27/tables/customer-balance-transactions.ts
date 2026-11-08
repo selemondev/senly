@@ -26,6 +26,7 @@ export const customerBalanceTransactionSchema = defineTable(
 					"INVOICE_VOID_RETURNED",
 					"REFUND",
 					"REFUND_RETURNED",
+					"REFUND_RECLAIMED",
 					"ADJUSTMENT",
 				] as const,
 				{ enumName: "customer_balance_transaction_type" },
@@ -62,6 +63,9 @@ export const customerBalanceTransactionSchema = defineTable(
 		cbtRefundReturnedIdx: unique("cbt_refund_returned_idx")
 			.on(table.refundId)
 			.when(table.type.eq("REFUND_RETURNED")),
+		cbtRefundReclaimedIdx: unique("cbt_refund_reclaimed_idx")
+			.on(table.refundId)
+			.when(table.type.eq("REFUND_RECLAIMED")),
 		cbtIdempotencyIdx: unique("cbt_idempotency_idx")
 			.on(table.customerId, table.idempotencyKey)
 			.when(table.idempotencyKey.isNotNull()),

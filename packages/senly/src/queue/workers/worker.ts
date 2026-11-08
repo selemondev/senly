@@ -129,7 +129,10 @@ import type {
 	NormalizedTransactionState,
 } from "@/core/payments/provider-registry";
 import { createDarajaProvider } from "@/core/payments/providers/daraja-provider";
-import { heldRefundBalance } from "@/core/payments/refund-balance";
+import {
+	heldRefundBalance,
+	reclaimRefundBalance,
+} from "@/core/payments/refund-balance";
 import {
 	resolveRefundTaxPortion,
 	resolveReturnedSettlementExcess,
@@ -3130,6 +3133,7 @@ const applyRefundResult = async (
 		typeof data.result_code === "string" &&
 		mapDarajaTransactionStatus(data.result_code) === TransactionStatus.FAILED;
 
+	let reclaimedBalanceEvent: EventResponse | null = null;
 	const change = await (async () => {
 		try {
 			return await atomicStateChange(adapter, internalAdapter, {
@@ -3282,10 +3286,29 @@ const applyRefundResult = async (
 						current?.status === RefundStatus.CANCELED &&
 						data.result_code === 0
 					) {
-						return flagUnapplied(current, {
-							code: "reversal_late_success",
-							reason: "reversal_succeeded_after_cancel",
-						});
+						const reclaim = await reclaimRefundBalance(
+							internalAdapter,
+							adapter,
+							current,
+							{ apiVersion, requestId: `cb:${data.provider_event_id}` },
+						);
+						reclaimedBalanceEvent = reclaim?.event ?? null;
+						return flagUnapplied(
+							reclaim
+								? {
+										...current,
+										provider_metadata: {
+											...(current.provider_metadata as Record<string, unknown>),
+											balance_reclaimed: reclaim.reclaimed,
+											balance_reclaim_shortfall: reclaim.shortfall,
+										},
+									}
+								: current,
+							{
+								code: "reversal_late_success",
+								reason: "reversal_succeeded_after_cancel",
+							},
+						);
 					}
 					if (
 						!current ||
@@ -3578,6 +3601,7 @@ const applyRefundResult = async (
 				},
 			});
 		} catch (error) {
+			reclaimedBalanceEvent = null;
 			if (isUniqueConstraintViolation(error)) {
 				return {
 					result: {
@@ -3596,6 +3620,7 @@ const applyRefundResult = async (
 			throw error;
 		}
 	})();
+	await runCustomerBalanceEffects(context, { event: reclaimedBalanceEvent });
 
 	if (change.result.conflictingRefundId) {
 		await recordCallbackOutcome(context, data.provider_callback_id, {

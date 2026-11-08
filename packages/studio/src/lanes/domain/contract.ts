@@ -756,6 +756,7 @@ export const customerBalanceTransactionTypeSchema = z.enum([
 	"INVOICE_VOID_RETURNED",
 	"REFUND",
 	"REFUND_RETURNED",
+	"REFUND_RECLAIMED",
 	"ADJUSTMENT",
 ]);
 export type CustomerBalanceTransactionType = z.infer<

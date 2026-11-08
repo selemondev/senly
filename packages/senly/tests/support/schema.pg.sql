@@ -6,7 +6,7 @@ set timezone = 'UTC';
 
 set datestyle = 'ISO, YMD';
 
-create type "customer_balance_transaction_type" as enum ('PRORATION_CREDIT', 'PAYMENT_RECEIPT', 'INVOICE_APPLIED', 'INVOICE_VOID_RETURNED', 'REFUND', 'REFUND_RETURNED', 'ADJUSTMENT');
+create type "customer_balance_transaction_type" as enum ('PRORATION_CREDIT', 'PAYMENT_RECEIPT', 'INVOICE_APPLIED', 'INVOICE_VOID_RETURNED', 'REFUND', 'REFUND_RETURNED', 'REFUND_RECLAIMED', 'ADJUSTMENT');
 
 create type "currency_type" as enum ('KES');
 
@@ -155,6 +155,8 @@ create unique index "cbt_payment_receipt_idx" on "customer_balance_transactions"
 create unique index "cbt_refund_idx" on "customer_balance_transactions" ("refund_id") where "type" = 'REFUND';
 
 create unique index "cbt_refund_returned_idx" on "customer_balance_transactions" ("refund_id") where "type" = 'REFUND_RETURNED';
+
+create unique index "cbt_refund_reclaimed_idx" on "customer_balance_transactions" ("refund_id") where "type" = 'REFUND_RECLAIMED';
 
 create unique index "cbt_idempotency_idx" on "customer_balance_transactions" ("customer_id", "idempotency_key") where "idempotency_key" is not null;
 
