@@ -3559,16 +3559,25 @@ export const createInternalAdapter = (
 					])
 				).map((subscription) => [subscription.id, subscription]),
 			);
+			const itemPrices = await pricesById(items.map((item) => item.price_id));
 			for (const item of items) {
 				const subscription = subscriptions.get(item.subscription_id);
 				if (
-					subscription &&
-					item.ended_at &&
-					(!subscription.current_period_start ||
-						item.ended_at > subscription.current_period_start)
+					!subscription ||
+					!item.ended_at ||
+					(subscription.current_period_start &&
+						item.ended_at <= subscription.current_period_start)
 				) {
-					return subscription;
+					continue;
 				}
+				const billsNothing =
+					!item.meter_id &&
+					!item.copied_from_item_id &&
+					itemPrices.get(item.price_id)?.type !== "METERED" &&
+					!(await findOne("usage_records", [
+						{ field: "subscription_item_id", value: item.id },
+					]));
+				if (!billsNothing) return subscription;
 			}
 			if (items.length < SUBSCRIPTION_ITEM_PAGE) return null;
 		}
