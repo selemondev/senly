@@ -5,11 +5,15 @@ import { createActor } from "xstate";
 import type { RefundEvent } from "./refund.machine";
 import { refundMachine } from "./refund.machine";
 
-const REFUND_ERROR_MAP: Record<string, { message: string; code: string }> = {
+const REFUND_ERROR_MAP: Record<
+	string,
+	{ message: string; code: string; status?: 409 }
+> = {
 	[`PROCESS:${RefundStatus.PROCESSING}`]: {
 		message:
 			"Refund is already being processed. Wait for the provider to respond.",
 		code: "REFUND_ALREADY_PROCESSING",
+		status: 409,
 	},
 	[`PROCESS:${RefundStatus.SUCCEEDED}`]: {
 		message: "Refund has already succeeded",
@@ -27,6 +31,7 @@ const REFUND_ERROR_MAP: Record<string, { message: string; code: string }> = {
 	[`CANCEL:${RefundStatus.PROCESSING}`]: {
 		message: "Refund is being processed and cannot be canceled",
 		code: "REFUND_ALREADY_PROCESSING",
+		status: 409,
 	},
 	[`CANCEL:${RefundStatus.SUCCEEDED}`]: {
 		message: "Refund has already succeeded and cannot be canceled",
@@ -74,6 +79,7 @@ const REFUND_ERROR_MAP: Record<string, { message: string; code: string }> = {
 	[`RETRY:${RefundStatus.PROCESSING}`]: {
 		message: "Refund is already being processed — cannot retry",
 		code: "REFUND_ALREADY_PROCESSING",
+		status: 409,
 	},
 	[`RETRY:${RefundStatus.SUCCEEDED}`]: {
 		message: "Refund has already succeeded — cannot retry",
@@ -108,13 +114,18 @@ export const transitionRefund = (
 		const specific = REFUND_ERROR_MAP[key];
 
 		if (specific) {
-			throw new ApiError(specific.message, specific.code, 400);
+			throw specific.status === 409
+				? new ApiError(specific.message, specific.code, 409, {
+						status: currentStatus,
+					})
+				: new ApiError(specific.message, specific.code, 400);
 		}
 
 		throw new ApiError(
 			`Cannot '${event.type}' a refund in '${currentStatus}' status`,
 			"INVALID_STATUS_TRANSITION",
-			400,
+			409,
+			{ status: currentStatus },
 		);
 	}
 

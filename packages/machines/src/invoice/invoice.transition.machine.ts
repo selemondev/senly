@@ -89,7 +89,8 @@ export const transitionInvoice = (
 		throw new ApiError(
 			`Cannot '${event.type}' an invoice in '${currentStatus}' status`,
 			"INVALID_STATUS_TRANSITION",
-			400,
+			409,
+			{ status: currentStatus },
 		);
 	}
 
