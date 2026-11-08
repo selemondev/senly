@@ -41,6 +41,10 @@ import {
 	webhookEndpointRotateSecretRequestSchema,
 	webhookEndpointUpdateRequestSchema,
 } from "@/core/schemas";
+import {
+	WebhookSecretUnreadableError,
+	webhookSecretOpens,
+} from "@/core/security/webhook-signing";
 import type { WebhookEndpointSigningState } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
 import { assertWebhookEventTypes } from "@/core/utils/webhook-event-types";
@@ -48,9 +52,7 @@ import {
 	generateWebhookSecret,
 	isValidWebhookSecret,
 	sealWebhookSecret,
-	WebhookSecretUnreadableError,
 	webhookEndpointSecretResponse,
-	webhookSecretOpens,
 } from "@/core/webhooks/endpoint-secrets";
 
 import { createPaymentEndpoint } from "../..";

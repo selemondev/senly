@@ -1,7 +1,7 @@
 import { relative } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
-import { openSecret } from "@senly/core/security";
+import { checkWebhookEndpointSecrets } from "@senly/core/security";
 import { diffSchema, introspect, type LiveSchema } from "@senly/schema/engine";
 import { defineCommand } from "citty";
 
@@ -167,15 +167,6 @@ const instanceSecret = (env: Env, config: LoadedConfig): string | null => {
 	return env.SENLY_WEBHOOK_SECRET || null;
 };
 
-const sealedSecretOpens = (sealed: string, secret: string): boolean => {
-	try {
-		openSecret(sealed, secret);
-		return true;
-	} catch {
-		return false;
-	}
-};
-
 const checkEndpointSecrets = async (
 	database: Database,
 	secret: string,
@@ -198,8 +189,7 @@ const checkEndpointSecrets = async (
 		};
 	}
 
-	const now = Date.now();
-	let sealed = 0;
+	const now = new Date();
 	const unreadable: string[] = [];
 	const previousUnreadable: string[] = [];
 	for (const {
@@ -208,25 +198,24 @@ const checkEndpointSecrets = async (
 		previous_secret_sealed: previous,
 		previous_secret_expires_at: expiresAt,
 	} of rows) {
-		const expiry =
-			expiresAt instanceof Date || typeof expiresAt === "string"
-				? new Date(expiresAt).getTime()
-				: Number.NaN;
 		const endpointId = `we_${String(id)}`;
-		if (typeof current === "string") {
-			sealed += 1;
-			if (!sealedSecretOpens(current, secret)) {
-				unreadable.push(endpointId);
-				continue;
-			}
-		}
-		if (typeof previous === "string" && expiry > now) {
-			sealed += 1;
-			if (!sealedSecretOpens(previous, secret))
-				previousUnreadable.push(
-					typeof current === "string" ? endpointId : `${endpointId} (shared)`,
-				);
-		}
+		const check = checkWebhookEndpointSecrets(
+			{
+				secret_sealed: typeof current === "string" ? current : null,
+				previous_secret_sealed: typeof previous === "string" ? previous : null,
+				previous_secret_expires_at:
+					expiresAt instanceof Date || typeof expiresAt === "string"
+						? new Date(expiresAt)
+						: null,
+			},
+			secret,
+			now,
+		);
+		if (check === "current_unreadable") unreadable.push(endpointId);
+		if (check === "previous_unreadable")
+			previousUnreadable.push(
+				typeof current === "string" ? endpointId : `${endpointId} (shared)`,
+			);
 	}
 
 	if (unreadable.length > 0) {
@@ -247,9 +236,9 @@ const checkEndpointSecrets = async (
 	}
 	return pass(
 		"endpointSecrets",
-		sealed === 0
+		rows.length === 0
 			? "No endpoint has its own secret"
-			: `${sealed} endpoint secret${sealed === 1 ? "" : "s"} open with the instance secret`,
+			: `Secrets of ${rows.length} endpoint${rows.length === 1 ? "" : "s"} open with the instance secret`,
 	);
 };
 
