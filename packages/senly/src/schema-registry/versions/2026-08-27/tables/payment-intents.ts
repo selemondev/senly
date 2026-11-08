@@ -55,6 +55,7 @@ export const paymentIntentSchema = defineTable(
 		completedAt: column.timestamptz("completed_at"),
 		canceledAt: column.timestamptz("canceled_at"),
 		testClockId: column.uuid("test_clock_id"),
+		dunningAttempt: column.integer("dunning_attempt"),
 		createdAt: column.timestamptz("created_at").defaultNow().notNull(),
 		updatedAt: column
 			.timestamptz("updated_at")
@@ -104,6 +105,10 @@ export const paymentIntentSchema = defineTable(
 		paymentIntentAmountCheck: positive(
 			"payment_intent_amount_check",
 			table.amount,
+		),
+		paymentIntentDunningAttemptCheck: positive(
+			"payment_intent_dunning_attempt_check",
+			table.dunningAttempt,
 		),
 		paymentIntentCompletedAtCheck: requiredWhen(
 			"payment_intent_completed_at_check",
