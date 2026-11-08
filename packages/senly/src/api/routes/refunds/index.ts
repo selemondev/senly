@@ -36,6 +36,7 @@ import { stripPrefix } from "@/core/db/utils";
 import {
 	claimIdempotencyRecord,
 	completeIdempotencyRecord,
+	getIdempotencyReplay,
 	hashIdempotencyRequest,
 	readIdempotencyKey,
 	settleIdempotencyFailure,
@@ -203,19 +204,16 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 					metadata: metadata ?? null,
 				});
 
-				const idempotency = await claimIdempotencyRecord(ctx.context, {
+				const replay = await getIdempotencyReplay(ctx.context, {
 					scope: idempotencyScope,
 					key: idempotencyKey,
 					requestHash,
 				});
-
-				if (idempotency.kind === "replay") {
-					return ctx.json(idempotency.response as Record<string, unknown>, {
-						status: idempotency.responseStatus ?? 201,
+				if (replay?.kind === "completed") {
+					return ctx.json(replay.response as Record<string, unknown>, {
+						status: replay.record.response_status ?? 201,
 					});
 				}
-				acquiredIdempotencyRecordId = idempotency.recordId;
-				acquiredIdempotencyLockToken = idempotency.lockToken;
 
 				const intent =
 					await ctx.context.internalAdapter.findPaymentIntentById(
@@ -241,6 +239,20 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 								400,
 							);
 						}
+
+						const idempotency = await claimIdempotencyRecord(ctx.context, {
+							scope: idempotencyScope,
+							key: idempotencyKey,
+							requestHash,
+						});
+
+						if (idempotency.kind === "replay") {
+							return ctx.json(idempotency.response as Record<string, unknown>, {
+								status: idempotency.responseStatus ?? 201,
+							});
+						}
+						acquiredIdempotencyRecordId = idempotency.recordId;
+						acquiredIdempotencyLockToken = idempotency.lockToken;
 
 						const consumed =
 							await ctx.context.internalAdapter.sumRefundAmountByPaymentIntent(
