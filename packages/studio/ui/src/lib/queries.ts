@@ -105,6 +105,7 @@ import type {
 	ProviderCallbackDetail,
 	ProviderCallbackList,
 	ProviderCallbackListQueryInput,
+	ReceiptCreditInput,
 	ReceiptDetail,
 	ReceiptList,
 	ReceiptListQueryInput,
@@ -164,6 +165,7 @@ import {
 	isStaleCheckoutSessionWrite,
 	isStaleInvoiceWrite,
 	isStalePaymentMethodWrite,
+	isStaleReceiptCredit,
 	isStaleSubscriptionWrite,
 } from "./domain-errors";
 import { JobsLaneError } from "./jobs-client";
@@ -657,6 +659,18 @@ export const useCreateCustomerBalanceTransaction = (
 		(input: CustomerBalanceTransactionCreateInput) =>
 			client.createCustomerBalanceTransaction(customerId, input),
 		isStaleBalanceWrite,
+	);
+
+export const useCreditReceipt = (
+	client: DomainClient,
+	id: string,
+	surface: MutationSurface,
+): UseMutationResult<ReceiptDetail, Error, ReceiptCreditInput> =>
+	useDomainWrite(
+		client,
+		surface,
+		(input: ReceiptCreditInput) => client.creditReceipt(id, input),
+		isStaleReceiptCredit,
 	);
 
 export const usePaymentIntentList = (

@@ -16,6 +16,21 @@
 	font-family: var(--senly-font-sans);
 }
 
+.receipt-credit {
+	display: flex;
+	flex-direction: column;
+	gap: 16px;
+	max-width: 32rem;
+	min-width: 0;
+}
+
+.receipt-credit__actions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+}
+
 @media (max-width: 40rem) {
 	.domain-list__tools:has(.domain-filter) .domain-search.receipt-search {
 		--domain-field-basis: 11rem;

@@ -52,6 +52,8 @@ export const DOMAIN_ERROR_STATUS: Record<DomainErrorCode, number> = {
 	invalid_time_zone: 400,
 	invoice_has_no_lines: 400,
 	customer_balance_insufficient: 409,
+	receipt_already_applied: 409,
+	receipt_unverified: 409,
 	customer_has_no_external_id: 400,
 	write_failed: 500,
 };
@@ -250,6 +252,20 @@ export const BALANCE_ERROR_CODES: Readonly<Record<string, DomainErrorCode>> = {
 
 export const toBalanceDomainError = (cause: unknown): StudioDomainError =>
 	recodeBySdkCode(cause, BALANCE_ERROR_CODES);
+
+export const RECEIPT_ERROR_CODES: Readonly<Record<string, DomainErrorCode>> = {
+	PAYMENT_RECEIPT_NOT_FOUND: "unknown_receipt",
+	PAYMENT_RECEIPT_ALREADY_APPLIED: "receipt_already_applied",
+	PAYMENT_RECEIPT_UNVERIFIED: "receipt_unverified",
+	CUSTOMER_NOT_FOUND: "invalid_input",
+	INVOICE_NOT_FOUND: "invalid_input",
+	INVOICE_CUSTOMER_MISMATCH: "invalid_input",
+	INVOICE_NOT_OPEN: "invoice_status_changed",
+	INVOICE_PAYMENT_IN_PROGRESS: "payment_in_progress",
+};
+
+export const toReceiptDomainError = (cause: unknown): StudioDomainError =>
+	recodeBySdkCode(cause, RECEIPT_ERROR_CODES);
 
 export const CHECKOUT_SESSION_ERROR_CODES: Readonly<
 	Record<string, DomainErrorCode>
