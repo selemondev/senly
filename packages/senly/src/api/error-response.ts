@@ -219,7 +219,7 @@ export const createPersistenceApiError = (cause: unknown): ApiError | null => {
 	return null;
 };
 
-const UNAVAILABLE_DRIVER_CODES: Partial<Record<string, true>> = {
+const UNAVAILABLE_SQLSTATES: Partial<Record<string, true>> = {
 	"08000": true,
 	"08001": true,
 	"08003": true,
@@ -229,14 +229,20 @@ const UNAVAILABLE_DRIVER_CODES: Partial<Record<string, true>> = {
 	"57P02": true,
 	"57P03": true,
 	"53300": true,
+};
+
+const UNAVAILABLE_MYSQL_CODES: Partial<Record<string, true>> = {
+	PROTOCOL_CONNECTION_LOST: true,
+	ER_CON_COUNT_ERROR: true,
+};
+
+const UNAVAILABLE_SOCKET_CODES: Partial<Record<string, true>> = {
 	ECONNREFUSED: true,
 	ECONNRESET: true,
 	ETIMEDOUT: true,
 	EPIPE: true,
 	ENOTFOUND: true,
 	EAI_AGAIN: true,
-	PROTOCOL_CONNECTION_LOST: true,
-	ER_CON_COUNT_ERROR: true,
 };
 
 export const createUnavailableApiError = (cause: unknown): ApiError | null => {
@@ -246,17 +252,25 @@ export const createUnavailableApiError = (cause: unknown): ApiError | null => {
 	}
 	const seen = new Set<unknown>();
 	let current = originalError;
+	let underDatabaseQuery = false;
 	while (current && typeof current === "object" && !seen.has(current)) {
 		seen.add(current);
-		// SAFETY: pg, PGlite, mysql2, pg-pool, ioredis and Node socket errors are objects whose code, name, message and cause fields are all optional.
+		// SAFETY: pg, PGlite, mysql2, pg-pool, ioredis, Drizzle and Node socket errors are objects whose fields read here are all optional.
 		const record = current as {
 			code?: unknown;
 			name?: unknown;
 			message?: unknown;
 			cause?: unknown;
+			fatal?: unknown;
+			query?: unknown;
+			params?: unknown;
 		};
+		const code = typeof record.code === "string" ? record.code : "";
 		if (
-			UNAVAILABLE_DRIVER_CODES[String(record.code ?? "")] ||
+			UNAVAILABLE_SQLSTATES[code] ||
+			UNAVAILABLE_MYSQL_CODES[code] ||
+			(UNAVAILABLE_SOCKET_CODES[code] &&
+				(underDatabaseQuery || record.fatal === true)) ||
 			record.name === "MaxRetriesPerRequestError" ||
 			record.message === "timeout exceeded when trying to connect" ||
 			record.message === "Connection is closed."
@@ -275,6 +289,9 @@ export const createUnavailableApiError = (cause: unknown): ApiError | null => {
 					configurable: true,
 				},
 			);
+		}
+		if (typeof record.query === "string" && Array.isArray(record.params)) {
+			underDatabaseQuery = true;
 		}
 		current = record.cause;
 	}
