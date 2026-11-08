@@ -2250,6 +2250,16 @@ const earliestDue = <T>(
 const addDaysToDate = (from: Date, days: number): Date =>
 	new Date(from.getTime() + days * MS_PER_DAY);
 
+const paymentMethodChanged = (
+	methodId: string,
+	action: "detached" | "deleted",
+) =>
+	new ApiError(
+		`Payment method '${addPrefix("payment_methods", methodId)}' changed before it could be ${action}; retrieve it and try again.`,
+		"PAYMENT_METHOD_CHANGED",
+		409,
+	);
+
 export const createInternalAdapter = (
 	adapter: DBAdapter<SenlyOptions>,
 	options: {
@@ -6190,27 +6200,24 @@ export const createInternalAdapter = (
 
 		detachPaymentMethod: async (
 			methodId: string,
+			customerId: string,
 		): Promise<PaymentMethodResponse> => {
-			const existing = await findOne("payment_methods", [
+			const owned: Where[] = [
 				{ field: "id", value: methodId },
+				{ field: "customer_id", value: customerId },
 				{ field: "deleted", value: false },
-			]);
-
-			if (!existing) {
-				throw new Error("Payment method not found");
-			}
-
-			const response = await update(
-				"payment_methods",
-				[{ field: "id", value: methodId }],
-				{
-					customer_id: null,
-					is_default: false,
-				},
-			);
-
-			if (!response) {
-				throw new Error("Payment method not found");
+			];
+			const [existing] = await findMany("payment_methods", owned, {
+				lock: "update",
+			});
+			const response = existing
+				? await update("payment_methods", owned, {
+						customer_id: null,
+						is_default: false,
+					})
+				: null;
+			if (!existing || !response) {
+				throw paymentMethodChanged(methodId, "detached");
 			}
 
 			if (existing.is_default && existing.customer_id) {
@@ -6250,50 +6257,20 @@ export const createInternalAdapter = (
 		},
 
 		deletePaymentMethod: async (methodId: string) => {
-			const method = await findOne("payment_methods", [
-				{ field: "id", value: methodId },
-				{ field: "deleted", value: false },
-			]);
-			if (!method) throw new Error("Payment method not found");
-
-			await update("payment_methods", [{ field: "id", value: methodId }], {
-				deleted: true,
-				deleted_at: realClock.now(),
-				is_default: false,
-			});
-
-			if (method.is_default) {
-				const next = await findMany(
-					"payment_methods",
-					[
-						{ field: "customer_id", value: method.customer_id },
-						{ field: "deleted", value: false },
-					],
-					{
-						limit: 1,
-						sortBy: { field: "created_at", direction: "desc" },
-					},
-				);
-
-				const promoted =
-					next.length > 0
-						? await update(
-								"payment_methods",
-								[
-									{ field: "id", value: next[0]!.id },
-									{ field: "deleted", value: false },
-									{ field: "customer_id", value: method.customer_id },
-								],
-								{ is_default: true },
-							)
-						: null;
-
-				await update(
-					"customers",
-					[{ field: "id", value: method.customer_id }],
-					{ payment_method_id: promoted ? promoted.id : null },
-				);
-			}
+			const deleted = await update(
+				"payment_methods",
+				[
+					{ field: "id", value: methodId },
+					{ field: "customer_id", value: null },
+					{ field: "deleted", value: false },
+				],
+				{
+					deleted: true,
+					deleted_at: realClock.now(),
+					is_default: false,
+				},
+			);
+			if (!deleted) throw paymentMethodChanged(methodId, "deleted");
 
 			return {
 				id: addPrefix("payment_methods", methodId),
