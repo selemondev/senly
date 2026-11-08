@@ -24,6 +24,7 @@ import { pluginSchemasToSchemaPlugins } from "../plugins/schema-bridge";
 import type { SenlyWrappedEndpoint } from "../plugins/types";
 import { isSimulatorRequest } from "../providers/daraja/simulator/deliver";
 import { createRateLimiters } from "../redis/rate-limit";
+import { resolveRetentionOptions } from "../retention";
 import { logStartupWarning } from "../runtime/instance";
 import { createServiceAppLogger, initRuntimeLogging } from "../runtime/logging";
 import { resolveDunningConfig } from "../subscriptions/retry-policy";
@@ -301,6 +302,7 @@ export const initSenly = <Options extends SenlyOptions>(
 	}
 
 	resolveDunningConfig(options.dunning);
+	resolveRetentionOptions(options.retention);
 
 	const loggingConfigured = isSchemaIntrospectionRun()
 		? Promise.resolve()
