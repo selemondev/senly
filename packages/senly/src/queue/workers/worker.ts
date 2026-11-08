@@ -4477,6 +4477,7 @@ const endScheduledCancellation = async (options: {
 						cancel_at_period_end: false,
 						prorate: false,
 						keep_unplaced_credit: true,
+						end_at_period_end: true,
 					},
 				);
 				if (!canceled) throw new LostSubscriptionUpdate();
