@@ -28,6 +28,7 @@ import {
 import type { ApiVersion } from "../utils/version";
 import {
 	createPersistenceApiError,
+	createUnavailableApiError,
 	errorResponse,
 	logPersistenceRefusal,
 	parseValidationError,
@@ -266,6 +267,9 @@ export const toCallError = (thrown: unknown): unknown => {
 
 	const persistenceError = createPersistenceApiError(thrown);
 	if (persistenceError) return persistenceError;
+
+	const unavailable = createUnavailableApiError(thrown);
+	if (unavailable) return unavailable;
 
 	if (!(error instanceof APIError)) return error;
 
