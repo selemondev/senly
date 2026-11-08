@@ -59,7 +59,10 @@ import {
 	latestPromptAt,
 	withInitiationNotBefore,
 } from "@/core/payments/initiation-attempt";
+import { enqueueInvoiceAutoCharge } from "@/core/queue/queues/jobs";
 import type {
+	EventResponse,
+	InvoiceResponse,
 	SubscriptionCancelRequest,
 	SubscriptionCreateRequest,
 	SubscriptionPauseRequest,
@@ -1766,7 +1769,7 @@ export const cancelSubscription = (rateLimiter: RateLimiters) =>
 											type: "boolean",
 											default: true,
 											description:
-												"If canceling immediately, credit the unused portion of the current period. A period invoice still in draft is reduced to the used part and issued; a paid period invoice credits the closing invoice, up to the amount paid. The cancel is refused when the period invoice is open, unpaid or void, or when the closing invoice cannot absorb the credit.",
+												"If canceling immediately, credit the unused portion of the current period. A period invoice still in draft is reduced to the used part and finalized in the same request. A paid period invoice credits the closing invoice, up to the amount paid net of refunds. The cancel is refused when the period invoice is open, uncollectible or void, when a proration invoice for the period is unpaid, or when the closing invoice cannot absorb the credit.",
 										},
 									},
 								},
@@ -1887,6 +1890,8 @@ export const cancelSubscription = (rateLimiter: RateLimiters) =>
 
 						let prorationCredit: SubscriptionProrationCredit | null = null;
 						let voidedInvoices: VoidedInvoice[] = [];
+						const finalizedInvoices: InvoiceResponse[] = [];
+						const finalizedInvoiceEvents: EventResponse[] = [];
 
 						const { result, event } = await atomicStateChange(
 							ctx.context.adapter,
@@ -1915,6 +1920,45 @@ export const cancelSubscription = (rateLimiter: RateLimiters) =>
 
 									const { proration_credit, ...subscription } = canceled;
 									prorationCredit = proration_credit;
+
+									const credited = proration_credit
+										? await ctx.context.internalAdapter.findInvoiceById(
+												stripPrefix(proration_credit.invoice_id),
+											)
+										: null;
+									if (credited?.status === InvoiceStatus.DRAFT) {
+										const invoiceId = stripPrefix(credited.id);
+										const finalized =
+											await ctx.context.internalAdapter.finalizeInvoice(
+												invoiceId,
+											);
+										if (!finalized) {
+											throw new ApiError(
+												`Invoice '${credited.id}' left DRAFT status concurrently and can no longer be finalized`,
+												"INVALID_STATUS_TRANSITION",
+												409,
+											);
+										}
+										finalizedInvoices.push(finalized);
+										for (const type of finalized.status === InvoiceStatus.PAID
+											? [EventsEnum.INVOICE_FINALIZED, EventsEnum.INVOICE_PAID]
+											: [EventsEnum.INVOICE_FINALIZED]) {
+											finalizedInvoiceEvents.push(
+												await ctx.context.internalAdapter.createEvent({
+													type,
+													data: { invoice: finalized },
+													object_type: "invoice",
+													object_id: invoiceId,
+													api_version: ctx.context.version,
+													request_id: ctx.context.requestId,
+													idempotency_key: generateEventIdempotencyKey(
+														type,
+														invoiceId,
+													),
+												}),
+											);
+										}
+									}
 
 									if (existing.status === SubscriptionStatus.INCOMPLETE) {
 										voidedInvoices =
@@ -2004,6 +2048,23 @@ export const cancelSubscription = (rateLimiter: RateLimiters) =>
 
 						for (const voided of voidedInvoices) {
 							await runVoidedInvoiceEffects(ctx.context, voided);
+						}
+
+						for (const invoiceEvent of finalizedInvoiceEvents) {
+							await runPostCommitEffects(ctx, {
+								event: invoiceEvent,
+								scope: "subscription.cancel.invoice_finalized",
+							});
+						}
+						const [finalizedInvoice] = finalizedInvoices;
+						if (
+							finalizedInvoice?.status === InvoiceStatus.OPEN &&
+							finalizedInvoice.auto_advance &&
+							finalizedInvoice.collection_method === "CHARGE_AUTOMATICALLY"
+						) {
+							await enqueueInvoiceAutoCharge(requireSubscriptionQueues(ctx), {
+								invoice_id: finalizedInvoice.id,
+							});
 						}
 
 						if (result.status === "CANCELED") {
