@@ -7874,7 +7874,11 @@ export const createInternalAdapter = (
 			if (
 				data?.proration_behavior &&
 				data.proration_behavior !== ProrationBehavior.NONE &&
-				!periodBilled
+				!periodBilled &&
+				!(
+					current.trial_end !== null &&
+					current.trial_end.getTime() > now.getTime()
+				)
 			) {
 				const proration = await prorateSubscriptionItems(current, null, {
 					items,
