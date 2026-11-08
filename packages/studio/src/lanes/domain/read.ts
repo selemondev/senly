@@ -227,6 +227,7 @@ export type SdkSubscription = {
 	billing_time_zone: string;
 	billing_cycle_anchor: number | null;
 	days_until_due: number | null;
+	billing_thresholds?: { amount_gte: number } | null;
 	created_at: number;
 };
 
@@ -5209,6 +5210,8 @@ const toSubscriptionFull = (
 	billingTimeZone: subscription.billing_time_zone,
 	billingCycleAnchor: isoOrNull(subscription.billing_cycle_anchor),
 	daysUntilDue: subscription.days_until_due,
+	billingThresholdAmountGte:
+		subscription.billing_thresholds?.amount_gte ?? null,
 });
 
 const readPastDue = async (
