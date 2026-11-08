@@ -1,0 +1,196 @@
+import {
+	commonHeaders,
+	endingBeforeDescription,
+	startingAfterDescription,
+} from "@/core/api/constant";
+import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
+import { versionMiddleware } from "@/core/api/middlewares/version";
+import { openapi } from "@/core/api/utils/openapi";
+import {
+	errorSchema,
+	internalErrorResponse,
+	rateLimitResponse,
+} from "@/core/api/utils/openapi-responses";
+import { ledgerEntriesCsv, listLedgerEntryPage } from "@/core/ledger/entries";
+import type {
+	LedgerEntryExportRequest,
+	LedgerEntryListRequest,
+} from "@/core/schemas";
+import {
+	ledgerEntryExportRequestSchema,
+	ledgerEntryListRequestSchema,
+} from "@/core/schemas";
+import type { RateLimiters } from "@/core/types/redis";
+
+import { createPaymentEndpoint } from "../..";
+
+const filterParameters = [
+	{
+		name: "account",
+		in: "query",
+		required: false,
+		schema: {
+			type: "string",
+			enum: [
+				"MPESA_CLEARING",
+				"CUSTOMER_RECEIVABLE",
+				"REVENUE",
+				"REFUNDS_PAYABLE",
+				"CREDITS_LIABILITY",
+				"VAT_PAYABLE",
+			],
+		},
+		description: "Only entries posted to this ledger account.",
+	},
+	{
+		name: "created_gte",
+		in: "query",
+		required: false,
+		schema: { type: "integer" },
+		description: "Only entries created at or after this unix time.",
+	},
+	{
+		name: "created_lt",
+		in: "query",
+		required: false,
+		schema: { type: "integer" },
+		description: "Only entries created before this unix time.",
+	},
+];
+
+export const listLedgerEntries = (rateLimiter: RateLimiters) =>
+	createPaymentEndpoint(
+		"/ledger/entries",
+		{
+			method: "GET",
+			operationId: "listLedgerEntries",
+			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
+			query: ledgerEntryListRequestSchema,
+			metadata: {
+				$Infer: { query: {} as LedgerEntryListRequest },
+				openapi: openapi({
+					summary: "List ledger entries",
+					description:
+						"Double-entry ledger legs, newest first. Every money movement posts a balanced group of legs that share an entry_group_id. Amounts are KES minor units.",
+					tags: ["Ledger"],
+					parameters: [
+						...filterParameters,
+						{
+							name: "limit",
+							in: "query",
+							required: false,
+							schema: {
+								type: "integer",
+								minimum: 1,
+								maximum: 100,
+								default: 10,
+							},
+							description: "Number of entries to return. Between 1 and 100.",
+						},
+						{
+							name: "starting_after",
+							in: "query",
+							required: false,
+							schema: { type: "string" },
+							description: startingAfterDescription,
+						},
+						{
+							name: "ending_before",
+							in: "query",
+							required: false,
+							schema: { type: "string" },
+							description: endingBeforeDescription,
+						},
+					],
+					responses: {
+						"200": {
+							description: "Ledger entries listed",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: { $ref: "#/components/schemas/LedgerEntryList" },
+								},
+							},
+						},
+						"400": {
+							description: "Invalid query parameters",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema(
+										"invalid_request_error",
+										["VALIDATION_ERROR", "INVALID_CURSOR"],
+										{ includeParam: true },
+									),
+								},
+							},
+						},
+						"429": rateLimitResponse,
+						"500": internalErrorResponse,
+					},
+				}),
+			},
+		},
+		async (ctx) => {
+			const { limit, starting_after, ending_before, ...filter } = ctx.query;
+			return ctx.json(
+				await listLedgerEntryPage(ctx.context.adapter, filter, {
+					limit,
+					starting_after,
+					ending_before,
+				}),
+				{ status: 200 },
+			);
+		},
+	);
+
+export const exportLedgerEntries = (rateLimiter: RateLimiters) =>
+	createPaymentEndpoint(
+		"/ledger/entries/export",
+		{
+			method: "GET",
+			operationId: "exportLedgerEntries",
+			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
+			query: ledgerEntryExportRequestSchema,
+			metadata: {
+				$Infer: { query: {} as LedgerEntryExportRequest },
+				openapi: openapi({
+					summary: "Export ledger entries as CSV",
+					description:
+						"Every ledger entry that matches the filters, oldest first, as a CSV file with a header row. Amounts are KES minor units; created_at is ISO 8601 UTC.",
+					tags: ["Ledger"],
+					parameters: filterParameters,
+					responses: {
+						"200": {
+							description: "CSV file of ledger entries",
+							headers: { ...commonHeaders },
+							content: { "text/csv": { schema: { type: "string" } } },
+						},
+						"400": {
+							description: "Invalid query parameters",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema(
+										"invalid_request_error",
+										["VALIDATION_ERROR"],
+										{ includeParam: true },
+									),
+								},
+							},
+						},
+						"429": rateLimitResponse,
+						"500": internalErrorResponse,
+					},
+				}),
+			},
+		},
+		async (ctx) =>
+			new Response(ledgerEntriesCsv(ctx.context.adapter, ctx.query), {
+				status: 200,
+				headers: {
+					"Content-Type": "text/csv; charset=utf-8",
+					"Content-Disposition": 'attachment; filename="ledger-entries.csv"',
+				},
+			}),
+	);
