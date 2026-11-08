@@ -377,6 +377,8 @@ export const processStkCallback = async (
 		return { received: true, matched: false, callback };
 	}
 
+	const reportedPhone = comparablePhone(callback.phone_number);
+	const expectedPhone = comparablePhone(paymentIntent.phone_number);
 	const rawCallback = {
 		...callback,
 		callback: body as Record<string, unknown>,
@@ -393,7 +395,9 @@ export const processStkCallback = async (
 		merchant_request_id: callback.merchant_request_id,
 		provider_receipt_number: callback.provider_receipt_number,
 		amount: callback.amount,
-		phone_number: callback.phone_number,
+		phone_mismatch: Boolean(
+			reportedPhone && expectedPhone && reportedPhone !== expectedPhone,
+		),
 		transaction_date: callback.transaction_date,
 		result_code: callback.result_code,
 		result_description: callback.result_desc,

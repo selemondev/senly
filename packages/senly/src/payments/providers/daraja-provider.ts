@@ -83,7 +83,6 @@ export const createDarajaProvider = (
 					payment_intent_id: intent.id,
 					provider: PaymentProviders.DARAJA,
 					provider_account_id: DARAJA_PROVIDER_ACCOUNT_ID,
-					phone_number: intent.phone_number,
 					amount: intent.amount,
 					currency: intent.currency,
 					description: intent.description ?? undefined,
