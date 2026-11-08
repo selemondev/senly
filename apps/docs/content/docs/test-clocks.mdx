@@ -439,6 +439,10 @@ Cancel a paid subscription in the middle of a period with `billing.subscriptions
 
 Record usage with `billing.meterEvents.create`, then advance past the period end plus the finalization grace. The renewal invoice charges the usage. An event dated in the ended period and sent before the grace ends bills on that renewal invoice.
 
+### Threshold invoicing
+
+Create the subscription with `billing_thresholds: { amount_gte: 100000 }`, or set it on the metered price. When the unbilled usage for the current period reaches KES 1,000, Senly finalizes an invoice for that usage and charges it. The invoice has `billing_reason: "THRESHOLD"`, and available credits count before the threshold check. Record usage, advance the clock a second, and the invoice is paid. The renewal invoice charges only the usage after the last threshold invoice.
+
 ### Seats
 
 Raise the seat count in the middle of a period with `billing.subscriptionItems.update({ id, quantity, proration_behavior: "ALWAYS_INVOICE" })`. The prorated amount for the added seats is charged straight away.

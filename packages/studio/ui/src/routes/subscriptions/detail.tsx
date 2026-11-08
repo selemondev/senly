@@ -79,6 +79,7 @@ import {
 	SubscriptionKeepDialog,
 	SubscriptionPauseDialog,
 	SubscriptionResumeDialog,
+	SubscriptionThresholdDialog,
 } from "./write";
 
 const route = getRouteApi("/subscriptions/$id");
@@ -110,6 +111,7 @@ const SECONDARY_ACTIONS: Partial<
 	pause: { label: "Pause", name: "Pause subscription" },
 	resume: { label: "Resume", name: "Resume subscription" },
 	keep: { label: "Keep subscription", name: "Keep subscription" },
+	threshold: { label: "Billing threshold", name: "Set billing threshold" },
 };
 
 const MENU_ACTIONS: Partial<Record<SubscriptionAction, string>> = {
@@ -145,6 +147,11 @@ const PALETTE_ACTIONS: Record<
 		id: "subscription.resume",
 		label: "Resume subscription…",
 		keywords: ["unpause", "restart"],
+	},
+	threshold: {
+		id: "subscription.threshold",
+		label: "Set billing threshold…",
+		keywords: ["usage", "threshold", "progressive", "billing_thresholds"],
 	},
 };
 
@@ -553,6 +560,15 @@ export const SubscriptionDetailPage = (): ReactElement => {
 						hideWhenNull
 					/>
 					<Field
+						label="Billing threshold"
+						value={
+							subscription.billingThresholdAmountGte === null
+								? null
+								: formatMoney(subscription.billingThresholdAmountGte, "KES")
+						}
+						hideWhenNull
+					/>
+					<Field
 						label="Trial"
 						value={periodLabel(
 							subscription.trialStart,
@@ -701,6 +717,9 @@ export const SubscriptionDetailPage = (): ReactElement => {
 					onOpenChange={setChangeDialogOpen}
 				/>
 			)}
+			{dialog.action === "threshold" ? (
+				<SubscriptionThresholdDialog {...dialogProps} />
+			) : null}
 		</DetailPage>
 	);
 };

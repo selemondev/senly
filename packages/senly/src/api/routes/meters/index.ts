@@ -38,6 +38,7 @@ import {
 	usageEventListSchema,
 	usageEventRetrieveSchema,
 } from "@/core/schemas";
+import { enqueueThresholdChecks } from "@/core/subscriptions/threshold-invoicing";
 import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
 import type {
 	PaymentContext,
@@ -174,6 +175,25 @@ const recordMeterEvent = async (
 				evaluations,
 			),
 		);
+	}
+	if (customer) {
+		try {
+			await enqueueThresholdChecks(
+				ctx.context,
+				stripPrefix(customer.id),
+				customer.test_clock_id ?? null,
+			);
+		} catch (error) {
+			ctx.context.logger.error(
+				error instanceof Error ? error : new Error(String(error)),
+				{
+					details: {
+						operation: "threshold_check_enqueue_failed",
+						usageEventId: event.id,
+					},
+				},
+			);
+		}
 	}
 	return event;
 };

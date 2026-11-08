@@ -673,6 +673,13 @@ export const InvoiceDetailPage = (): ReactElement => {
 						/>
 					)}
 					<Field
+						label="Billing reason"
+						value={
+							invoice.billingReason === "THRESHOLD" ? "Usage threshold" : null
+						}
+						hideWhenNull
+					/>
+					<Field
 						label="Subscription"
 						mono
 						hideWhenNull

@@ -161,6 +161,7 @@ export const subscriptionSchema: any = pgTable(
 			withTimezone: true,
 			mode: "date",
 		}),
+		billingThresholdAmountGte: integer("billing_threshold_amount_gte"),
 	},
 	(table) => [
 		foreignKey({
