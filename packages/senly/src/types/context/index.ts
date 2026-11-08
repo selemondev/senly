@@ -189,7 +189,10 @@ export type AdapterList<T> = Omit<T, "url">;
 
 /** Prefixed `clock_…` test clock id copied from the customer at create. */
 export type TestClockRef = { test_clock_id: string | null };
-type CustomerCreate = PublicCustomerCreate & { test_clock_id?: string };
+type CustomerCreate = PublicCustomerCreate & {
+	test_clock_id?: string;
+	time_zone?: string | null;
+};
 type CustomerResponse = PublicCustomerResponse & TestClockRef;
 type SubscriptionResponse = PublicSubscriptionResponse & TestClockRef;
 type InvoiceResponse = PublicInvoiceResponse & TestClockRef;
