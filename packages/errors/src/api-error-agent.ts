@@ -196,6 +196,10 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		"Page with starting_after or ending_before set to an id from a page this list returned, or leave both out to read the first page.",
 		"Do not resend this cursor; send the request again without starting_after and ending_before to read the first page.",
 	),
+	INVALID_TIME_ZONE: refusal(
+		"Send an IANA time zone name such as Africa/Nairobi or Europe/London, or null to use the default zone.",
+		'Do not resend this value; send an IANA time zone name from Intl.supportedValuesOf("timeZone").',
+	),
 	INVALID_JSON: refusal(
 		"Send the request body as valid JSON with the Content-Type application/json.",
 		"Do not resend this body; send a valid JSON body instead.",

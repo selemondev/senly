@@ -216,6 +216,18 @@ export class InvalidCursorError extends ApiError {
 	}
 }
 
+export class InvalidTimeZoneError extends ApiError {
+	constructor(value: string) {
+		super(
+			`${value} is not an IANA time zone name.`,
+			"INVALID_TIME_ZONE",
+			400 as Status,
+			{ param: "time_zone", location: "body" },
+		);
+		initializeError(this, "InvalidTimeZoneError");
+	}
+}
+
 export class IdempotencyKeyReuseError extends ApiError {
 	constructor(scope: string) {
 		super(
