@@ -138,6 +138,10 @@ const LANE_COPY: Record<DomainErrorCode, LaneCopy> = {
 		title: "This test clock is already advancing",
 		body: "Wait for the advance to finish, then advance again.",
 	},
+	test_clock_payment_in_progress: {
+		title: "Money on this test clock has not settled",
+		body: "A payment, refund or partly paid invoice on this clock has not settled. Advance the clock until it settles, or pay the invoice, then delete the clock.",
+	},
 	test_clocks_disabled: {
 		title: "Test clocks are turned off",
 		body: "Set `testClocks: true` in createSenly and run the app with NODE_ENV=development to use them.",
