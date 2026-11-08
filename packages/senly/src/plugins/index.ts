@@ -16,6 +16,7 @@ export type {
 	PluginNamespacesFromPlugins,
 	SenlyAnyPlugin,
 	SenlyEndpointRegistry,
+	SenlyInvoiceHookEvent,
 	SenlyParserSchema,
 	SenlyPayloadSchema,
 	SenlyPlugin,
@@ -33,6 +34,7 @@ export type {
 	SenlyPluginMiddlewareMount,
 	SenlyPluginRateLimitOptions,
 	SenlyPluginSchema,
+	SenlyRefundHookEvent,
 	SenlyWrappedEndpoint,
 	SenlyWrappedEndpointTree,
 } from "./types";
