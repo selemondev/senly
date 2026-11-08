@@ -11,6 +11,7 @@ import {
 import { toPaymentEndpoints } from "../api/payment-endpoints";
 import { enqueueWebhookDeliveriesForEvent } from "../api/utils/dispatch-webhooks";
 import { emitEvent } from "../api/utils/emit-events";
+import { setInvoiceExternalReference } from "../invoices/external-references";
 import { enqueueEmail } from "../queue/queues/jobs";
 import { failFastConnection } from "../queue/queues/queue.config";
 import { RateLimitStore } from "../redis/store";
@@ -430,6 +431,16 @@ const buildPluginContext = <Options extends SenlyOptions>(
 				}
 
 				return enqueueEmail(ctx.internalQueues, data);
+			},
+		},
+		invoices: {
+			setExternalReference(invoiceId, reference) {
+				return setInvoiceExternalReference(
+					runtimeCtx,
+					{ namespace, pluginId: plugin.id },
+					invoiceId,
+					reference,
+				);
 			},
 		},
 	};

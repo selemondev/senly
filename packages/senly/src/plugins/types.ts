@@ -5,6 +5,7 @@ import type { PaymentMiddleware } from "../api";
 import type { SenlyRuntimeEvents } from "../runtime/events";
 import type {
 	CustomerResponse,
+	InvoiceExternalReferenceInput,
 	InvoiceResponse,
 	RefundResponse,
 } from "../schemas";
@@ -242,6 +243,13 @@ export type SenlyPluginContext = {
 	};
 	email: {
 		enqueue(data: EmailJobData): Promise<unknown>;
+	};
+	invoices: {
+		/** Stores this plugin's reference on the invoice under its namespace and emits `invoice.updated`. */
+		setExternalReference(
+			invoiceId: string,
+			reference: InvoiceExternalReferenceInput,
+		): Promise<InvoiceResponse>;
 	};
 };
 

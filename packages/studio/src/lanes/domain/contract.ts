@@ -2602,6 +2602,17 @@ export const invoiceLineSchema = z.object({
 });
 export type InvoiceLine = z.infer<typeof invoiceLineSchema>;
 
+export const invoiceExternalReferenceSchema = z.object({
+	key: z.string(),
+	status: z.string(),
+	id: z.string().nullable(),
+	url: z.string().nullable(),
+	updatedAt: z.string(),
+});
+export type InvoiceExternalReference = z.infer<
+	typeof invoiceExternalReferenceSchema
+>;
+
 export const invoiceFullSchema = invoiceSummarySchema.extend({
 	description: z.string().nullable(),
 	subscriptionId: z.string().nullable(),
@@ -2616,6 +2627,7 @@ export const invoiceFullSchema = invoiceSummarySchema.extend({
 	finalizedAt: z.string().nullable(),
 	voidedAt: z.string().nullable(),
 	markedUncollectibleAt: z.string().nullable(),
+	externalReferences: z.array(invoiceExternalReferenceSchema),
 });
 export type InvoiceFull = z.infer<typeof invoiceFullSchema>;
 
