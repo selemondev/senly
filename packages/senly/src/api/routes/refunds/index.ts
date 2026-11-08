@@ -596,11 +596,13 @@ export const processRefund = (rateLimiter: RateLimiters) =>
 							},
 						},
 						"409": {
-							description: "Conflicts with the current state",
+							description:
+								"The refund changed status, another refund on the payment intent is in flight, or the amount exceeds the refundable balance",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
 									schema: errorSchema("invalid_request_error", [
+										"REFUND_ALREADY_IN_FLIGHT",
 										"REFUND_ALREADY_PROCESSING",
 										"REFUND_AMOUNT_EXCEEDS_PAYMENT",
 									]),
@@ -744,7 +746,16 @@ export const processRefund = (rateLimiter: RateLimiters) =>
 						});
 					},
 				},
-			);
+			).catch((error: unknown) => {
+				if (violatesConstraint(error, "refunds_in_flight_idx")) {
+					throw new ApiError(
+						`A refund is already in flight for payment intent ${existing.payment_intent_id}`,
+						"REFUND_ALREADY_IN_FLIGHT",
+						409,
+					);
+				}
+				throw error;
+			});
 
 			try {
 				await enqueueRefundInitiation(
