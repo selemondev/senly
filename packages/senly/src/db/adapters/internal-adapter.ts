@@ -156,7 +156,6 @@ import {
 	nextBillingPeriodEnd,
 } from "@/core/subscriptions/billing-period";
 import {
-	PRORATION_CREDIT_NOT_SUPPORTED_MESSAGE,
 	SUBSCRIPTION_PRORATION_PURPOSE_KEY,
 	SUBSCRIPTION_PRORATION_RESUME_PURPOSE,
 	SUBSCRIPTION_PRORATION_UPDATE_PURPOSE,
@@ -4302,6 +4301,7 @@ export const createInternalAdapter = (
 			[
 				{ field: "subscription_id", value: subscriptionId },
 				{ field: "status", value: InvoiceStatus.DRAFT },
+				{ field: "auto_advance", value: true },
 			],
 			{ sortBy: { field: "created_at", direction: "desc" }, limit: 1 },
 		);
@@ -4316,6 +4316,7 @@ export const createInternalAdapter = (
 		if (
 			!invoice ||
 			invoice.status !== InvoiceStatus.DRAFT ||
+			!invoice.auto_advance ||
 			invoice.amount_due <= 0
 		) {
 			return null;
@@ -7551,26 +7552,6 @@ export const createInternalAdapter = (
 					: { net: 0, tax: 0 };
 			const requestedCredit = cancelCredit.net + cancelCredit.tax;
 
-			if (requestedCredit > 0) {
-				const pendingInvoices = await findMany(
-					"invoices",
-					[
-						{ field: "subscription_id", value: subscriptionId },
-						{ field: "status", value: InvoiceStatus.DRAFT },
-					],
-					{ sortBy: { field: "created_at", direction: "desc" }, limit: 1 },
-				);
-
-				const availableCreditSink = pendingInvoices[0]?.amount_due ?? 0;
-
-				if (requestedCredit > availableCreditSink) {
-					throw new CodedError(
-						PRORATION_CREDIT_NOT_SUPPORTED_MESSAGE,
-						"PRORATION_CREDIT_NOT_SUPPORTED",
-					);
-				}
-			}
-
 			let result: DbSubscription | null;
 
 			const scheduledCancelStatus = {
@@ -7649,41 +7630,34 @@ export const createInternalAdapter = (
 
 			let prorationCredit: SubscriptionProrationCredit | null = null;
 
-			if (requestedCredit > 0) {
-				const credited = await creditPendingInvoice(
-					subscriptionId,
-					cancelCredit,
-					{
-						description: "Cancellation proration credit",
-						period_start: current.current_period_start,
-						period_end: current.current_period_end,
-						metadata: { cancel_proration: true },
-					},
-				);
-
-				if (!credited || credited.applied < requestedCredit) {
-					throw new CodedError(
-						"Failed to apply the full cancellation proration credit",
-						"PRORATION_CREDIT_NOT_SUPPORTED",
-					);
-				}
-				prorationCredit = {
-					invoice_id: addPrefix("invoices", credited.invoice.id),
-					invoice_number: credited.invoice.number,
-					amount: credited.applied,
-					currency: credited.invoice.currency,
-				};
-			}
-
 			if (
 				result.ended_at &&
 				current.status !== SubscriptionStatus.TRIALING &&
 				current.status !== SubscriptionStatus.INCOMPLETE
 			) {
-				await createSubscriptionPeriodInvoice(subscriptionId, undefined, {
-					endedAt: result.ended_at,
-					keepUnplacedCredit: data?.keep_unplaced_credit ?? false,
-				});
+				if (requestedCredit > 0) {
+					await adjustPendingProration(
+						subscriptionId,
+						-cancelCredit.net,
+						-cancelCredit.tax,
+					);
+				}
+				const closingInvoice = await createSubscriptionPeriodInvoice(
+					subscriptionId,
+					undefined,
+					{
+						endedAt: result.ended_at,
+						keepUnplacedCredit: data?.keep_unplaced_credit ?? false,
+					},
+				);
+				if (requestedCredit > 0 && closingInvoice) {
+					prorationCredit = {
+						invoice_id: closingInvoice.id,
+						invoice_number: closingInvoice.number,
+						amount: requestedCredit,
+						currency: closingInvoice.currency,
+					};
+				}
 				result =
 					(await findOne("subscriptions", [
 						{ field: "id", value: subscriptionId },
