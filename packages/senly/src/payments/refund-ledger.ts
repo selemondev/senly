@@ -7,7 +7,7 @@ import {
 
 import { getAdapterOperations } from "@/core/db/hooks";
 import { stripPrefix } from "@/core/db/utils";
-import { refundTaxPortion } from "@/core/ledger";
+import { largestRemainderSplit, refundTaxPortion } from "@/core/ledger";
 import {
 	minorUnitsToShillings,
 	quantizeToShillingMinorUnits,
@@ -97,11 +97,26 @@ export const resolveRefundTaxPortion = async (
 		const creditedTax =
 			sumForAccount(reversed, LedgerAccount.VAT_PAYABLE) -
 			sumForAccount(restored, LedgerAccount.VAT_PAYABLE);
-		previouslyRefundedTax += creditedTax;
-		previouslyRefundedGross +=
+		const creditedGross =
 			creditedTax +
 			sumForAccount(reversed, LedgerAccount.REVENUE) -
 			sumForAccount(restored, LedgerAccount.REVENUE);
+		const invoice = await internalAdapter.findInvoiceById(
+			paymentIntent!.invoice_id!,
+		);
+		const paidByOthers = Math.max(
+			0,
+			Number(invoice?.amount_paid ?? 0) - capturedGross,
+		);
+		const weights = [capturedGross, paidByOthers];
+		previouslyRefundedTax += largestRemainderSplit(
+			Math.max(0, creditedTax),
+			weights,
+		)[0]!;
+		previouslyRefundedGross += largestRemainderSplit(
+			Math.max(0, creditedGross),
+			weights,
+		)[0]!;
 	}
 
 	return refundTaxPortion({
