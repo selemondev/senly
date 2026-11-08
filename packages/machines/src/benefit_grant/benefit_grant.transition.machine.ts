@@ -96,7 +96,8 @@ export const transitionBenefitGrant = (
 		throw new ApiError(
 			`Cannot '${event.type}' a benefit grant in '${currentStatus}' status`,
 			"INVALID_STATUS_TRANSITION",
-			400,
+			409,
+			{ status: currentStatus },
 		);
 	}
 
