@@ -624,8 +624,13 @@ describe.skipIf(skip !== null)(
 				) {
 					let periods = 1;
 					while (
-						addBillingPeriods(sub.billing_cycle_anchor, "MONTH", 1, periods) <
-							sub.current_period_end &&
+						addBillingPeriods(
+							sub.billing_cycle_anchor,
+							"MONTH",
+							1,
+							"UTC",
+							periods,
+						) < sub.current_period_end &&
 						periods < 60
 					) {
 						periods += 1;
@@ -641,12 +646,14 @@ describe.skipIf(skip !== null)(
 							sub.billing_cycle_anchor,
 							"MONTH",
 							1,
+							"UTC",
 							periods - 1,
 						).toISOString(),
 						end: addBillingPeriods(
 							sub.billing_cycle_anchor,
 							"MONTH",
 							1,
+							"UTC",
 							periods,
 						).toISOString(),
 					});
