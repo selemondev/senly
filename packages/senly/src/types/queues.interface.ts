@@ -244,7 +244,7 @@ export type EmailJobData =
 				invoice_number: string;
 				amount_due: number;
 				payment_link: string | null;
-				attempt: number;
+				attempt: number | null;
 				max_attempts: number;
 				error_code?: string;
 				retry_class: RetryClass;
