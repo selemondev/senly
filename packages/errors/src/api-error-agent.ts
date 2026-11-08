@@ -449,6 +449,18 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 				"Wait 300 seconds, then send the same request again once GET /payment_receipts/:id no longer shows status unverified.",
 		},
 	},
+	PAYMENT_RECEIPT_CONFLICTING: refusal(
+		"Check the transaction with Safaricom and record the payment by hand; Senly never credits a receipt with conflicting confirmations.",
+		"Do not retry; a person must resolve this receipt with Safaricom.",
+	),
+	PAYMENT_INTENT_ALREADY_REVERSED: refusal(
+		"Leave the payment as it is; the external reversal in context.refund_id already reversed all of it.",
+		"Do not retry; GET /refunds/:id with context.refund_id shows the recorded reversal.",
+	),
+	REFUND_PROVIDER_REFERENCE_IN_USE: refusal(
+		"Check the reversal's M-PESA receipt number against the refund in context.refund_id; send the request again only with the receipt number of this reversal and its exact amount.",
+		"Do not retry; GET /refunds/:id with context.refund_id shows which payment and amount already hold this provider_reference.",
+	),
 	DARAJA_C2B_VERIFICATION_UNAVAILABLE: refusal(
 		"Set DARAJA_PULL_NOMINATED_NUMBER for Pull, or DARAJA_INITIATOR_NAME with DARAJA_SECURITY_CREDENTIAL or DARAJA_INITIATOR_PASSWORD for Transaction Status, then restart the server; until then paybill payments are stored as unmatched receipts.",
 		"Do not retry; configure Pull or the Transaction Status initiator, restart the server, then match the unverified paybill receipts.",
