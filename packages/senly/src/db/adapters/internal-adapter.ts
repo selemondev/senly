@@ -53,7 +53,7 @@ import type { ModelMap } from "@/core/db/hooks";
 import { resolveDiscountApplicability } from "@/core/discounts/applicability";
 import { isUniqueConstraintViolation } from "@/core/idempotency";
 import { productTaxAmount } from "@/core/ledger/tax-allocation";
-import { DUNNING_SCAN_LEAD_DAYS } from "@/core/payments/dunning-cadence";
+import { dunningScanLeadDays } from "@/core/payments/dunning-cadence";
 import {
 	claimedInitiationMetadata,
 	initiationNotBefore,
@@ -157,6 +157,11 @@ import {
 	SUBSCRIPTION_PRORATION_RESUME_PURPOSE,
 	SUBSCRIPTION_PRORATION_UPDATE_PURPOSE,
 } from "@/core/subscriptions/proration";
+import {
+	DEFAULT_DUNNING_CONFIG,
+	dunningReminderLeadMs,
+	maxDunningAttempts,
+} from "@/core/subscriptions/retry-policy";
 import {
 	addZonedDays,
 	addZonedMonths,
@@ -488,6 +493,13 @@ type EventDataMap = {
 	[EventsEnum.INVOICE_PAYMENT_FAILED]: {
 		invoice: InvoiceResponse;
 		error: { code: string; message: string };
+	};
+	[EventsEnum.INVOICE_PAYMENT_RETRY_UPCOMING]: {
+		invoice: InvoiceResponse;
+		attempt: number;
+		max_attempts: number;
+		next_payment_attempt: number;
+		final_attempt: boolean;
 	};
 	[EventsEnum.INVOICE_VOIDED]: { invoice: InvoiceResponse };
 	[EventsEnum.INVOICE_MARKED_UNCOLLECTIBLE]: { invoice: InvoiceResponse };
@@ -2173,6 +2185,7 @@ const TEST_CLOCK_EVENT_ORDER: readonly TestClockDueEvent["type"][] = [
 	"resume",
 	"incomplete_expiry",
 	"dunning",
+	"dunning_reminder",
 	"invoice_finalize",
 	"invoice_reminder",
 	"checkout_expiry",
@@ -9266,6 +9279,170 @@ export const createInternalAdapter = (
 			return buildInvoiceResponseWithLines(result, findMany);
 		},
 
+		startInvoiceDunning: async (invoiceId: string, startedAt: Date) => {
+			await update(
+				"invoices",
+				[
+					{ field: "id", value: invoiceId },
+					{ field: "dunning_started_at", value: null },
+				],
+				{ dunning_started_at: startedAt },
+			);
+			const result = await findOne("invoices", [
+				{ field: "id", value: invoiceId },
+			]);
+			return result?.dunning_started_at ?? null;
+		},
+
+		refundInvoiceDunningAttempt: async (
+			invoiceId: string,
+			expectedAttemptCount: number,
+			nextPaymentAttempt: Date | null,
+		) => {
+			const result = await update(
+				"invoices",
+				[
+					{ field: "id", value: invoiceId },
+					{ field: "status", value: InvoiceStatus.OPEN },
+					{ field: "attempt_count", value: expectedAttemptCount },
+				],
+				{
+					attempt_count: expectedAttemptCount - 1,
+					next_payment_attempt: nextPaymentAttempt,
+				},
+			);
+			if (!result) return null;
+			return buildInvoiceResponseWithLines(result, findMany);
+		},
+
+		claimInvoiceDunningReminder: async (invoiceId: string, attempt: number) => {
+			const result = await update(
+				"invoices",
+				[
+					{ field: "id", value: invoiceId },
+					{ field: "dunning_reminded_attempt", value: null, connector: "OR" },
+					{
+						field: "dunning_reminded_attempt",
+						value: attempt,
+						operator: "ne",
+						connector: "OR",
+					},
+				],
+				{ dunning_reminded_attempt: attempt },
+			);
+			if (!result) return null;
+			return buildInvoiceResponseWithLines(result, findMany);
+		},
+
+		findInvoiceDunningState: async (invoiceId: string) => {
+			const invoice = await findOne("invoices", [
+				{ field: "id", value: invoiceId },
+			]);
+			if (!invoice) return null;
+			const subscription = invoice.subscription_id
+				? await findOne("subscriptions", [
+						{ field: "id", value: invoice.subscription_id },
+					])
+				: null;
+			return {
+				dunning_started_at: invoice.dunning_started_at,
+				dunning_reminded_attempt: invoice.dunning_reminded_attempt,
+				billing_time_zone: subscription?.billing_time_zone ?? null,
+			};
+		},
+
+		ensureInvoicePaymentToken: async (invoiceId: string) => {
+			await update(
+				"invoices",
+				[
+					{ field: "id", value: invoiceId },
+					{ field: "payment_token", value: null },
+				],
+				{ payment_token: generatePublicToken("pay") },
+			);
+			const result = await findOne("invoices", [
+				{ field: "id", value: invoiceId },
+			]);
+			return result?.payment_token ?? null;
+		},
+
+		findInvoicesDueForDunningReminder: async (
+			before: Date,
+			maxAttempts: number,
+			limit: number,
+		) => {
+			const now = currentClock().now();
+			const due: {
+				subscription_id: string;
+				invoice_id: string;
+				attempt: number;
+				next_payment_attempt: Date;
+			}[] = [];
+			for (let offset = 0; due.length < limit; offset += limit) {
+				const page = await findMany(
+					"invoices",
+					[
+						{ field: "status", value: InvoiceStatus.OPEN },
+						{
+							field: "collection_method",
+							value: CollectionMethod.CHARGE_AUTOMATICALLY,
+						},
+						{ field: "test_clock_id", value: null },
+						{ field: "subscription_id", value: null, operator: "ne" },
+						{ field: "amount_due", value: 0, operator: "gt" },
+						{ field: "attempt_count", value: maxAttempts, operator: "lt" },
+						{ field: "next_payment_attempt", value: now, operator: "gt" },
+						{ field: "next_payment_attempt", value: before, operator: "lte" },
+					],
+					{
+						limit,
+						offset,
+						sortBy: { field: "next_payment_attempt", direction: "asc" },
+					},
+				);
+				const subscriptionIds = [
+					...new Set(
+						page.flatMap((invoice) =>
+							invoice.subscription_id ? [invoice.subscription_id] : [],
+						),
+					),
+				];
+				const pastDue = new Set(
+					subscriptionIds.length
+						? (
+								await findMany("subscriptions", [
+									{ field: "id", value: subscriptionIds, operator: "in" },
+									{ field: "status", value: SubscriptionStatus.PAST_DUE },
+									{ field: "test_clock_id", value: null },
+								])
+							).map((subscription) => subscription.id)
+						: [],
+				);
+				for (const invoice of page) {
+					if (due.length >= limit) break;
+					if (
+						!invoice.subscription_id ||
+						!invoice.next_payment_attempt ||
+						!pastDue.has(invoice.subscription_id) ||
+						invoice.dunning_reminded_attempt === invoice.attempt_count + 1
+					) {
+						continue;
+					}
+					due.push({
+						subscription_id: addPrefix(
+							"subscriptions",
+							invoice.subscription_id,
+						),
+						invoice_id: addPrefix("invoices", invoice.id),
+						attempt: invoice.attempt_count + 1,
+						next_payment_attempt: invoice.next_payment_attempt,
+					});
+				}
+				if (page.length < limit) break;
+			}
+			return due;
+		},
+
 		createInvoiceItem: async (item: InvoiceItemCreateRequest) =>
 			runWithTransaction(
 				adapter,
@@ -13779,7 +13956,12 @@ export const createInternalAdapter = (
 			return results[providerTransactionId]?.outcome ?? null;
 		},
 
-		findNextTestClockEvent: async (testClockId, notAfter, skip = []) => {
+		findNextTestClockEvent: async (
+			testClockId,
+			notAfter,
+			skip = [],
+			dunning = DEFAULT_DUNNING_CONFIG,
+		) => {
 			const onClock: Where = { field: "test_clock_id", value: testClockId };
 			const isSkipped = (
 				type: TestClockDueEvent["type"],
@@ -13935,6 +14117,54 @@ export const createInternalAdapter = (
 						attempt: retry.attempt_count + 1,
 					});
 				}
+				const reminderLeadMs = dunningReminderLeadMs(dunning);
+				const reminder = earliestDue(
+					(
+						await findMany("invoices", [
+							{
+								field: "subscription_id",
+								value: pastDue.map((subscription) => subscription.id),
+								operator: "in",
+							},
+							{ field: "status", value: InvoiceStatus.OPEN },
+							{
+								field: "collection_method",
+								value: CollectionMethod.CHARGE_AUTOMATICALLY,
+							},
+							{ field: "amount_due", value: 0, operator: "gt" },
+							{
+								field: "attempt_count",
+								value: maxDunningAttempts(dunning),
+								operator: "lt",
+							},
+							{ field: "next_payment_attempt", value: null, operator: "ne" },
+						])
+					)
+						.filter(
+							(row) => row.dunning_reminded_attempt !== row.attempt_count + 1,
+						)
+						.map((row) => ({
+							row,
+							id: row.id,
+							at: row.next_payment_attempt
+								? new Date(row.next_payment_attempt.getTime() - reminderLeadMs)
+								: null,
+						}))
+						.filter(({ id, at }) => !isSkipped("dunning_reminder", id, at)),
+					notAfter,
+				);
+				if (reminder?.row.subscription_id) {
+					candidates.push({
+						type: "dunning_reminder",
+						at: reminder.at,
+						subscription_id: addPrefix(
+							"subscriptions",
+							reminder.row.subscription_id,
+						),
+						invoice_id: addPrefix("invoices", reminder.row.id),
+						attempt: reminder.row.attempt_count + 1,
+					});
+				}
 			}
 
 			const drafts = await withoutPausedSubscriptions(
@@ -13985,7 +14215,10 @@ export const createInternalAdapter = (
 							? null
 							: row.attempt_count > 0 && row.next_payment_attempt
 								? row.next_payment_attempt
-								: addDaysToDate(row.due_date, -DUNNING_SCAN_LEAD_DAYS),
+								: addDaysToDate(
+										row.due_date,
+										-dunningScanLeadDays(dunning.invoiceReminders.offsetsDays),
+									),
 					}))
 					.filter(({ id, at }) => !isSkipped("invoice_reminder", id, at)),
 				notAfter,

@@ -11,6 +11,7 @@ import { RATE_LIMIT_CATEGORIES } from "../api/middlewares/rate-limit";
 import { createRuntimeEvents } from "../runtime/events";
 import { logStartupWarning } from "../runtime/instance";
 import { createServiceAppLogger } from "../runtime/logging";
+import { resolveDunningConfig } from "../subscriptions/retry-policy";
 import type { PaymentContext } from "../types/context";
 import type { DBAdapter } from "../types/db/adapter";
 import type { RateLimitOptions, SenlyOptions } from "../types/init";
@@ -235,6 +236,7 @@ export const createPaymentContext = async <Options extends SenlyOptions>(
 		tunnelURL: "",
 		version: getSenlyVersion(),
 		options,
+		dunning: resolveDunningConfig(options.dunning),
 		secret: options.secret!,
 		tables,
 		logger: appLogger,

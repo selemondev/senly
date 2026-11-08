@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { TestClocksDisabledError } from "@senly/errors";
-import type { JobsOptions } from "bullmq";
+import type { JobsOptions, Queue } from "bullmq";
 
 import { currentClock, now, realClock } from "@/core/context/clock";
 import { stripPrefix } from "@/core/db/utils";
@@ -24,6 +24,7 @@ import type {
 	RefundResultJobData,
 	SubscriptionCancelJobData,
 	SubscriptionDunningJobData,
+	SubscriptionDunningReminderJobData,
 	SubscriptionJobData,
 	SubscriptionIncompleteExpiryJobData,
 	SubscriptionPauseResumeJobData,
@@ -37,6 +38,21 @@ import type {
 
 const queuedOnce = (id: string, opts?: JobsOptions): JobsOptions =>
 	opts?.jobId === undefined ? { deduplication: { id }, ...opts } : { ...opts };
+
+const releaseJobId = async (
+	queue: Queue,
+	jobId: string,
+	options: { replaceDelayed: boolean },
+) => {
+	const state = await queue.getJobState(jobId);
+	if (
+		state === "completed" ||
+		state === "failed" ||
+		(options.replaceDelayed && state === "delayed")
+	) {
+		await queue.remove(jobId);
+	}
+};
 
 export const enqueueWebhookDelivery = async (
 	queues: InternalQueues,
@@ -232,6 +248,16 @@ export const enqueueInvoiceAutoCharge = async (
 	);
 };
 
+export const enqueueInvoiceDunningCharge = async (
+	queues: InternalQueues,
+	data: InvoiceAutoChargeJobData,
+	attempt: number,
+) => {
+	const jobId = `inv-ac-${data.invoice_id}-dun-${attempt}`;
+	await releaseJobId(queues.invoice, jobId, { replaceDelayed: false });
+	return enqueueInvoiceAutoCharge(queues, data, { jobId });
+};
+
 export const enqueueInvoiceVoid = async (
 	queues: InternalQueues,
 	data: InvoiceVoidJobData,
@@ -274,6 +300,9 @@ export const enqueueSubscriptionTrialEnd = async (
 	);
 };
 
+const subscriptionDunningJobId = (data: SubscriptionDunningJobData) =>
+	`sub-dun-${stripPrefix(data.subscription_id)}-${stripPrefix(data.invoice_id)}-${data.attempt}`;
+
 export const enqueueSubscriptionDunning = async (
 	queues: InternalQueues,
 	data: SubscriptionDunningJobData,
@@ -281,7 +310,7 @@ export const enqueueSubscriptionDunning = async (
 ) => {
 	const jobData: SubscriptionJobData = { type: "dunning", data };
 	return queues.subscription.add("subscription:dunning", jobData, {
-		jobId: `sub-dun-${stripPrefix(data.subscription_id)}-${stripPrefix(data.invoice_id)}-${data.attempt}`,
+		jobId: subscriptionDunningJobId(data),
 		...opts,
 	});
 };
@@ -388,24 +417,32 @@ export const scheduleSubscriptionTrialEnd = async (
 	return enqueueSubscriptionTrialEnd(queues, data, { delay });
 };
 
-export const DUNNING_MAX_ATTEMPTS = 4;
-
-const DUNNING_RETRY_DELAYS_MS = [1, 3, 5, 7].map(
-	(days) => days * 24 * 60 * 60 * 1000,
-);
-
-export const dunningDelayAfterAttempt = (attempt: number) =>
-	DUNNING_RETRY_DELAYS_MS[
-		Math.min(Math.max(attempt, 1), DUNNING_RETRY_DELAYS_MS.length) - 1
-	]!;
-
-export const scheduleNextDunningAttempt = async (
+export const scheduleDunningAttemptAt = async (
 	queues: InternalQueues,
 	data: SubscriptionDunningJobData,
+	at: Date,
 ) => {
 	if (onTestClock()) return null;
+	await releaseJobId(queues.subscription, subscriptionDunningJobId(data), {
+		replaceDelayed: true,
+	});
 	return enqueueSubscriptionDunning(queues, data, {
-		delay: dunningDelayAfterAttempt(data.attempt - 1),
+		delay: Math.max(0, at.getTime() - now().getTime()),
+	});
+};
+
+export const scheduleDunningReminder = async (
+	queues: InternalQueues,
+	data: SubscriptionDunningReminderJobData,
+	at: Date,
+) => {
+	if (onTestClock()) return null;
+	const jobId = `email-dun-rem-${stripPrefix(data.invoice_id)}-${data.attempt}`;
+	await releaseJobId(queues.subscription, jobId, { replaceDelayed: true });
+	const jobData: SubscriptionJobData = { type: "dunning_reminder", data };
+	return queues.subscription.add("subscription:dunning_reminder", jobData, {
+		jobId,
+		delay: Math.max(0, at.getTime() - now().getTime()),
 	});
 };
 

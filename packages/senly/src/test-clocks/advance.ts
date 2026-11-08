@@ -8,11 +8,11 @@ import { fixedClock, runWithClock } from "@/core/context/clock";
 import { stripPrefix } from "@/core/db/utils";
 import { initiationAttempt } from "@/core/payments/initiation-attempt";
 import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
-import { DUNNING_MAX_ATTEMPTS } from "@/core/queue/queues/jobs";
 import {
 	handleInvoiceFinalize,
 	handlePaymentStatusCheck,
 	handleSubscriptionDunning,
+	handleSubscriptionDunningReminder,
 	handleSubscriptionIncompleteExpiry,
 	handleSubscriptionRenewal,
 	handleSubscriptionResume,
@@ -20,6 +20,7 @@ import {
 	runInvoiceDunningAction,
 } from "@/core/queue/workers/worker";
 import type { WorkerDependencies } from "@/core/queue/workers/worker.config";
+import { maxDunningAttempts } from "@/core/subscriptions/retry-policy";
 import type { TestClockDueEvent } from "@/core/types/context";
 import type {
 	InvoiceJobData,
@@ -51,6 +52,7 @@ const eventRowId = (event: TestClockDueEvent): string => {
 		case "incomplete_expiry":
 			return event.subscription_id;
 		case "dunning":
+		case "dunning_reminder":
 		case "invoice_finalize":
 		case "invoice_reminder":
 			return event.invoice_id;
@@ -129,7 +131,8 @@ const runDueEvent = async (
 				apiVersion,
 			);
 			return;
-		case "dunning":
+		case "dunning": {
+			const maxAttempts = maxDunningAttempts(context.dunning);
 			await handleSubscriptionDunning(
 				context,
 				subscriptionJob({
@@ -137,8 +140,26 @@ const runDueEvent = async (
 					data: {
 						subscription_id: event.subscription_id,
 						invoice_id: event.invoice_id,
-						attempt: Math.min(event.attempt, DUNNING_MAX_ATTEMPTS + 1),
-						max_attempts: DUNNING_MAX_ATTEMPTS,
+						attempt: Math.min(event.attempt, maxAttempts + 1),
+						max_attempts: maxAttempts,
+					},
+				}),
+				internalAdapter,
+				queues,
+				adapter,
+				apiVersion,
+			);
+			return;
+		}
+		case "dunning_reminder":
+			await handleSubscriptionDunningReminder(
+				context,
+				subscriptionJob({
+					type: "dunning_reminder",
+					data: {
+						subscription_id: event.subscription_id,
+						invoice_id: event.invoice_id,
+						attempt: event.attempt,
 					},
 				}),
 				internalAdapter,
@@ -331,6 +352,7 @@ export const runTestClockAdvance = async (
 				testClockId,
 				target,
 				skip,
+				deps.context.dunning,
 			);
 			const id = event ? eventRowId(event) : null;
 			const key =

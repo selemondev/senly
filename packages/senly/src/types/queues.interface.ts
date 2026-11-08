@@ -2,6 +2,7 @@ import type { PaymentProvider } from "@senly/shared";
 import type { ConnectionOptions, Queue } from "bullmq";
 
 import type { C2BCallbackBody } from "../providers/daraja/types";
+import type { RetryClass } from "../subscriptions/retry-policy";
 
 export interface WebhookDeliveryJobData {
 	delivery_id: string;
@@ -151,6 +152,12 @@ export interface SubscriptionDunningJobData {
 	max_attempts: number;
 }
 
+export interface SubscriptionDunningReminderJobData {
+	subscription_id: string;
+	invoice_id: string;
+	attempt: number;
+}
+
 export interface SubscriptionCancelJobData {
 	subscription_id: string;
 	reason: string;
@@ -178,6 +185,7 @@ export type SubscriptionJobData =
 	| { type: "renewal"; data: SubscriptionRenewalJobData }
 	| { type: "trial_end"; data: SubscriptionTrialEndJobData }
 	| { type: "dunning"; data: SubscriptionDunningJobData }
+	| { type: "dunning_reminder"; data: SubscriptionDunningReminderJobData }
 	| { type: "cancel"; data: SubscriptionCancelJobData }
 	| { type: "pause"; data: SubscriptionPauseResumeJobData }
 	| { type: "resume"; data: SubscriptionPauseResumeJobData }
@@ -233,9 +241,46 @@ export type EmailJobData =
 			data: {
 				subscription_id: string;
 				invoice_id: string;
+				invoice_number: string;
+				amount_due: number;
+				payment_link: string | null;
 				attempt: number;
 				max_attempts: number;
 				error_code?: string;
+				retry_class: RetryClass;
+				next_attempt_at: number | null;
+				episode_end: number;
+				time_zone: string;
+			};
+	  }
+	| {
+			type: "invoice.payment_retry_upcoming";
+			to: string;
+			customer_id: string;
+			data: {
+				invoice_id: string;
+				invoice_number: string;
+				amount_due: number;
+				payment_link: string | null;
+				attempt: number;
+				max_attempts: number;
+				next_attempt_at: number;
+				time_zone: string;
+				final_attempt: boolean;
+				auto_charge: boolean;
+			};
+	  }
+	| {
+			type: "subscription.unpaid";
+			to: string;
+			customer_id: string;
+			data: {
+				subscription_id: string;
+				invoice_id: string;
+				invoice_number: string;
+				amount_due: number;
+				payment_link: string | null;
+				max_attempts: number;
 			};
 	  }
 	| {
