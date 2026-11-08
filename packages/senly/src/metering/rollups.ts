@@ -347,8 +347,9 @@ const intervalPartial = async (
 	from: Date | null,
 	to: Date,
 	target: UsagePartial,
+	rollupsReady: boolean,
 ): Promise<void> => {
-	if (keepsUniqueValues(meter)) {
+	if (!rollupsReady || keepsUniqueValues(meter)) {
 		await rawPartial(ops, meter, customerId, from, to, target);
 		return;
 	}
@@ -400,8 +401,17 @@ export const measureMeterUsage = async (
 	billedElsewhere: readonly UsageWindow[] = [],
 ): Promise<number> => {
 	const partial = emptyPartial(meter);
+	const rollupsReady = meter.rollups_ready_at !== null;
 	if (meter.aggregation === "LAST_EVER") {
-		await intervalPartial(ops, meter, customerId, null, periodEnd, partial);
+		await intervalPartial(
+			ops,
+			meter,
+			customerId,
+			null,
+			periodEnd,
+			partial,
+			rollupsReady,
+		);
 		return measure(meter, partial);
 	}
 	for (const interval of openIntervals(
@@ -416,6 +426,7 @@ export const measureMeterUsage = async (
 			interval.start,
 			interval.end,
 			partial,
+			rollupsReady,
 		);
 	}
 	return measure(meter, partial);
@@ -431,40 +442,39 @@ const bucketWhere = (
 	{ field: "bucket_start", value: bucketStart },
 ];
 
-const addToBucket = async (
+const lockBucket = async (
 	adapter: DBAdapter<SenlyOptions>,
 	ops: RollupOperations,
-	meter: DbMeter,
+	meterId: string,
 	customerId: string,
 	bucketStart: Date,
-	partial: UsagePartial,
-): Promise<void> => {
-	const where = bucketWhere(meter.id, customerId, bucketStart);
+): Promise<DbMeterUsageRollup> => {
+	const where = bucketWhere(meterId, customerId, bucketStart);
 	for (;;) {
 		const locked = await ops.update("meter_usage_rollups", where, {
 			updated_at: realClock.now(),
 		});
-		if (locked) {
-			await ops.update(
-				"meter_usage_rollups",
-				[{ field: "id", value: locked.id }],
-				rollupColumns(addPartial(rollupPartial(locked), partial)),
-			);
-			return;
-		}
+		if (locked) return locked;
 		try {
-			await runWithTransaction(
+			return await runWithTransaction(
 				adapter,
 				async () =>
 					ops.create("meter_usage_rollups", {
-						meter_id: meter.id,
+						meter_id: meterId,
 						customer_id: customerId,
 						bucket_start: bucketStart,
-						...rollupColumns(partial),
+						...rollupColumns({
+							eventCount: 0n,
+							valueCount: 0n,
+							sum: 0n,
+							min: null,
+							max: null,
+							last: null,
+							unique: null,
+						}),
 					}),
 				{ nested: "savepoint" },
 			);
-			return;
 		} catch (error) {
 			if (!isUniqueConstraintViolation(error)) throw error;
 		}
@@ -488,48 +498,35 @@ export const applyEventToRollups = async (
 		if (!meterAcceptsEvent(meter, event.properties)) continue;
 		const partial = emptyPartial(meter);
 		addEvent(partial, meter, event);
-		await addToBucket(
+		const locked = await lockBucket(
 			adapter,
 			ops,
-			meter,
+			meter.id,
 			event.customer_id,
 			bucketStart,
-			partial,
+		);
+		await ops.update(
+			"meter_usage_rollups",
+			[{ field: "id", value: locked.id }],
+			rollupColumns(addPartial(rollupPartial(locked), partial)),
 		);
 	}
 };
 
-const writeBuckets = async (
-	adapter: DBAdapter<SenlyOptions>,
-	ops: RollupOperations,
-	meter: DbMeter,
-	customerId: string,
-	buckets: Map<number, UsagePartial>,
-): Promise<void> => {
-	for (const [start, partial] of [...buckets].sort(([a], [b]) => a - b)) {
-		if (partial.eventCount === 0n) continue;
-		await addToBucket(
-			adapter,
-			ops,
-			meter,
-			customerId,
-			new Date(start),
-			partial,
-		);
-	}
-};
-
-export const rebuildRollupBucket = async (
+export const recountRollupBucket = async (
 	adapter: DBAdapter<SenlyOptions>,
 	ops: RollupOperations,
 	meter: DbMeter,
 	customerId: string,
 	bucketStart: Date,
-): Promise<void> => {
-	if (keepsUniqueValues(meter)) return;
-	await ops.removeMany(
-		"meter_usage_rollups",
-		bucketWhere(meter.id, customerId, bucketStart),
+): Promise<boolean> => {
+	if (keepsUniqueValues(meter)) return false;
+	const locked = await lockBucket(
+		adapter,
+		ops,
+		meter.id,
+		customerId,
+		bucketStart,
 	);
 	const partial = emptyPartial(meter);
 	await rawPartial(
@@ -540,44 +537,43 @@ export const rebuildRollupBucket = async (
 		bucketEndOf(bucketStart),
 		partial,
 	);
-	await writeBuckets(
-		adapter,
-		ops,
-		meter,
-		customerId,
-		new Map([[bucketStart.getTime(), partial]]),
+	await ops.update(
+		"meter_usage_rollups",
+		[{ field: "id", value: locked.id }],
+		rollupColumns(partial),
 	);
+	return partial.eventCount > 0n;
 };
 
-export const rebuildCustomerRollups = async (
-	adapter: DBAdapter<SenlyOptions>,
-	ops: RollupOperations,
+const customerBuckets = async (
+	ops: Pick<RollupOperations, "findMany">,
 	meter: DbMeter,
 	customerId: string,
-): Promise<number> => {
-	await ops.removeMany("meter_usage_rollups", [
-		{ field: "meter_id", value: meter.id },
-		{ field: "customer_id", value: customerId },
-	]);
-	if (keepsUniqueValues(meter)) return 0;
-	const buckets = new Map<number, UsagePartial>();
+): Promise<number[]> => {
+	const starts = new Set<number>();
 	await scanEvents(ops, liveEvents(meter, customerId), (events) => {
 		for (const event of events) {
-			const start = bucketStartOf(event.timestamp).getTime();
-			let partial = buckets.get(start);
-			if (!partial) {
-				partial = emptyPartial(meter);
-				buckets.set(start, partial);
-			}
-			addEvent(partial, meter, event);
+			starts.add(bucketStartOf(event.timestamp).getTime());
 		}
 	});
-	await writeBuckets(adapter, ops, meter, customerId, buckets);
-	let written = 0;
-	for (const partial of buckets.values()) {
-		if (partial.eventCount > 0n) written += 1;
+	const scope: Where[] = [
+		{ field: "meter_id", value: meter.id },
+		{ field: "customer_id", value: customerId },
+	];
+	let cursor: Date | undefined;
+	for (;;) {
+		const page = await ops.findMany(
+			"meter_usage_rollups",
+			cursor
+				? [...scope, { field: "bucket_start", value: cursor, operator: "gt" }]
+				: scope,
+			{ limit: PAGE_SIZE, sortBy: { field: "bucket_start", direction: "asc" } },
+		);
+		for (const row of page) starts.add(row.bucket_start.getTime());
+		cursor = page.at(-1)?.bucket_start;
+		if (page.length < PAGE_SIZE || !cursor) break;
 	}
-	return written;
+	return [...starts].sort((a, b) => a - b);
 };
 
 export const nextRollupCustomer = async (
@@ -613,28 +609,93 @@ export const nextRollupCustomer = async (
 	return candidates.reduce((lowest, id) => (id < lowest ? id : lowest));
 };
 
+const sameDefinition = (left: DbMeter, right: DbMeter) =>
+	left.event_name === right.event_name &&
+	left.aggregation === right.aggregation &&
+	(left.aggregation_property ?? null) ===
+		(right.aggregation_property ?? null) &&
+	isJsonSubset(left.filter ?? null, right.filter ?? null) &&
+	isJsonSubset(right.filter ?? null, left.filter ?? null);
+
+export interface MeterRollupRebuild {
+	customers: number;
+	buckets: number;
+	completed: boolean;
+}
+
 export const rebuildMeterRollups = async (
 	adapter: DBAdapter<SenlyOptions>,
 	ops: RollupOperations,
-	meter: DbMeter,
-	customerId?: string,
-): Promise<{ customers: number; buckets: number }> => {
-	if (customerId) {
-		const buckets = await runWithTransaction(adapter, () =>
-			rebuildCustomerRollups(adapter, ops, meter, customerId),
+	meterId: string,
+	options: { customerId?: string; markReady?: boolean } = {},
+): Promise<MeterRollupRebuild | null> => {
+	const [meter] = await ops.findMany(
+		"meters",
+		[{ field: "id", value: meterId }],
+		{ limit: 1 },
+	);
+	if (!meter) return null;
+	const rebuildCustomer = (customerId: string) =>
+		runWithTransaction(
+			adapter,
+			async () => {
+				const [current] = await ops.findMany(
+					"meters",
+					[{ field: "id", value: meter.id }],
+					{ limit: 1, lock: "share" },
+				);
+				if (!current || !sameDefinition(current, meter)) return null;
+				let buckets = 0;
+				for (const start of await customerBuckets(ops, meter, customerId)) {
+					const counted = await recountRollupBucket(
+						adapter,
+						ops,
+						meter,
+						customerId,
+						new Date(start),
+					);
+					if (counted) buckets += 1;
+				}
+				return buckets;
+			},
+			{ requireTransaction: true },
 		);
-		return { customers: 1, buckets };
+	if (options.customerId) {
+		const buckets = await rebuildCustomer(options.customerId);
+		return {
+			customers: buckets === null ? 0 : 1,
+			buckets: buckets ?? 0,
+			completed: buckets !== null,
+		};
 	}
 	let customers = 0;
 	let buckets = 0;
 	let after: string | null = null;
 	for (;;) {
 		const next = await nextRollupCustomer(ops, meter, after);
-		if (!next) return { customers, buckets };
-		buckets += await runWithTransaction(adapter, () =>
-			rebuildCustomerRollups(adapter, ops, meter, next),
-		);
+		if (!next) break;
+		const rebuilt = await rebuildCustomer(next);
+		if (rebuilt === null) return { customers, buckets, completed: false };
+		buckets += rebuilt;
 		customers += 1;
 		after = next;
 	}
+	if (!options.markReady) return { customers, buckets, completed: true };
+	const marked = await runWithTransaction(
+		adapter,
+		async () => {
+			const [current] = await ops.findMany(
+				"meters",
+				[{ field: "id", value: meter.id }],
+				{ limit: 1, lock: "update" },
+			);
+			if (!current || !sameDefinition(current, meter)) return false;
+			await ops.update("meters", [{ field: "id", value: meter.id }], {
+				rollups_ready_at: realClock.now(),
+			});
+			return true;
+		},
+		{ requireTransaction: true },
+	);
+	return { customers, buckets, completed: marked };
 };

@@ -63,16 +63,27 @@ const responses = (description: string, status = "200") => ({
 
 const METER_ROLLUP_SETTLE_MS = 60 * 1000;
 
-const settleMeterRollups = async (
+const requireMeterQueues = (
 	queues: InternalQueues | undefined,
-	meterId: string,
-) => {
-	if (!queues) return;
+	action: string,
+): InternalQueues => {
+	if (!queues) {
+		throw new ApiError(
+			`Background jobs are not configured, so ${action}`,
+			"SERVICE_UNAVAILABLE",
+			503,
+		);
+	}
+	return queues;
+};
+
+const settleMeterRollups = async (queues: InternalQueues, meterId: string) => {
 	await enqueueMeterUsageRebuild(
 		queues,
-		{ meter_id: meterId },
+		{ meter_id: meterId, mark_ready: true },
 		{ delay: METER_ROLLUP_SETTLE_MS },
 	);
+	await enqueueMeterUsageRebuild(queues, { meter_id: meterId });
 };
 
 const recordMeterEvent = async (
@@ -169,8 +180,12 @@ export const createMeter = (r: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
+			const queues = requireMeterQueues(
+				ctx.context.internalQueues,
+				"a meter cannot be created",
+			);
 			const meter = await ctx.context.internalAdapter.createMeter(ctx.body);
-			await settleMeterRollups(ctx.context.internalQueues, meter.id);
+			await settleMeterRollups(queues, meter.id);
 			return ctx.json(meter, { status: 201 });
 		},
 	);
@@ -300,18 +315,22 @@ export const updateMeter = (r: RateLimiters) =>
 			);
 			if (!existing)
 				notFound(`Meter ${ctx.params.id} not found`, "METER_NOT_FOUND");
+			const billingFieldsSent =
+				ctx.body.event_name !== undefined ||
+				ctx.body.filter !== undefined ||
+				ctx.body.aggregation !== undefined ||
+				ctx.body.aggregation_property !== undefined;
+			const queues = billingFieldsSent
+				? requireMeterQueues(
+						ctx.context.internalQueues,
+						"a meter's event_name, filter, aggregation or aggregation_property cannot change",
+					)
+				: undefined;
 			const updated = await ctx.context.internalAdapter.updateMeter(
 				ctx.params.id,
 				ctx.body,
 			);
-			if (
-				ctx.body.event_name !== undefined ||
-				ctx.body.filter !== undefined ||
-				ctx.body.aggregation !== undefined ||
-				ctx.body.aggregation_property !== undefined
-			) {
-				await settleMeterRollups(ctx.context.internalQueues, updated.id);
-			}
+			if (queues) await settleMeterRollups(queues, updated.id);
 			return ctx.json(updated);
 		},
 	);
@@ -589,7 +608,10 @@ export const createMeterEventBatch = (r: RateLimiters) =>
 					});
 				}
 			}
-			return ctx.json({ object: "list", data }, { status: 201 });
+			return ctx.json(
+				{ object: "list", data, has_more: false },
+				{ status: 201 },
+			);
 		},
 	);
 
@@ -653,18 +675,14 @@ export const rebuildMeterUsage = (r: RateLimiters) =>
 			);
 			if (!meter)
 				notFound(`Meter ${ctx.params.id} not found`, "METER_NOT_FOUND");
-			const queues = ctx.context.internalQueues;
-			if (!queues) {
-				throw new ApiError(
-					"Background jobs are not configured, so meter usage cannot be rebuilt",
-					"SERVICE_UNAVAILABLE",
-					503,
-				);
-			}
+			const queues = requireMeterQueues(
+				ctx.context.internalQueues,
+				"meter usage cannot be rebuilt",
+			);
 			const customerId = ctx.body.customer_id;
 			const job = await enqueueMeterUsageRebuild(queues, {
 				meter_id: ctx.params.id,
-				...(customerId ? { customer_id: customerId } : {}),
+				...(customerId ? { customer_id: customerId } : { mark_ready: true }),
 			});
 			return ctx.json(
 				{
