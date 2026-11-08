@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from "node:util";
+
 import { ApiError } from "@senly/errors";
 import { AuditAction, AuditActor, EventsEnum } from "@senly/shared";
 
@@ -41,6 +43,7 @@ import {
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { syncSubscriptionBenefits } from "@/core/benefits/plan-change";
 import { realClock, runWithClock } from "@/core/context/clock";
+import { stripPrefix } from "@/core/db/utils";
 import { violatesConstraint } from "@/core/idempotency";
 import type { FinalizedInvoice } from "@/core/invoices/finalize-invoice";
 import { runFinalizedInvoiceEffects } from "@/core/invoices/finalize-invoice";
@@ -605,6 +608,12 @@ export const retrieveSubscriptionItem = (rateLimiter: RateLimiters) =>
 		},
 	);
 
+class UnchangedSubscriptionItem extends Error {
+	constructor(readonly item: SubscriptionItemsResponse) {
+		super();
+	}
+}
+
 export const updateSubscriptionItem = (rateLimiter: RateLimiters) =>
 	createPaymentEndpoint(
 		"/subscription_items/:id",
@@ -782,13 +791,36 @@ export const updateSubscriptionItem = (rateLimiter: RateLimiters) =>
 								ctx.context.adapter,
 								ctx.context.internalAdapter,
 								{
-									execute: () =>
-										ctx.context.internalAdapter.updateSubscriptionItem(id, {
-											price_id,
-											quantity,
-											metadata,
-											proration_behavior,
-										}),
+									execute: async () => {
+										await ctx.context.internalAdapter.lockSubscription(
+											existing.subscription_id,
+										);
+										const current =
+											await ctx.context.internalAdapter.findSubscriptionItemById(
+												id,
+											);
+										if (
+											current &&
+											(price_id === undefined ||
+												stripPrefix(price_id).toLowerCase() ===
+													stripPrefix(current.price_id).toLowerCase()) &&
+											(quantity === undefined ||
+												quantity === current.quantity) &&
+											(metadata === undefined ||
+												isDeepStrictEqual(metadata, current.metadata))
+										) {
+											throw new UnchangedSubscriptionItem(current);
+										}
+										return ctx.context.internalAdapter.updateSubscriptionItem(
+											id,
+											{
+												price_id,
+												quantity,
+												metadata,
+												proration_behavior,
+											},
+										);
+									},
 									event: (item) => ({
 										type: EventsEnum.SUBSCRIPTION_ITEM_UPDATED,
 										data: {
@@ -907,6 +939,9 @@ export const updateSubscriptionItem = (rateLimiter: RateLimiters) =>
 					},
 				);
 			} catch (error) {
+				if (error instanceof UnchangedSubscriptionItem) {
+					return ctx.json(error.item, { status: 200 });
+				}
 				emitSubscriptionItemFailure(ctx, {
 					type: "subscription_item.update_failed",
 					route,
