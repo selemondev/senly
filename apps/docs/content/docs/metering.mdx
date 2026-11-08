@@ -47,6 +47,7 @@ Usage on a meter belongs to the customer. Each live subscription with a price on
 - Several prices on one meter inside one subscription are allowed.
 - `metering: { allowSharedMeterSubscriptions: true }` in `createSenly` lifts the refusal, and each of those subscriptions then bills the full usage.
 - A subscription, subscription item or item price change that places a price on an inactive meter is refused with `409 METER_INACTIVE`; items already on that meter accept quantity, metadata and price changes.
+- A subscription item or item price change that places a metered price on a subscription whose current period has ended before its renewal ran is refused with `409 SUBSCRIPTION_PERIOD_PENDING_RENEWAL`, and so is a subscription update that adds such an item. With `allowSharedMeterSubscriptions`, the change is accepted.
 
 ## Meter credits
 
