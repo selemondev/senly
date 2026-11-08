@@ -29,6 +29,7 @@ import { createRateLimiters } from "../redis/rate-limit";
 import { resolveRetentionOptions } from "../retention";
 import { logStartupWarning } from "../runtime/instance";
 import { createServiceAppLogger, initRuntimeLogging } from "../runtime/logging";
+import { resolveFinalizationGraceMs } from "../subscriptions/finalization-grace";
 import { resolveDunningConfig } from "../subscriptions/retry-policy";
 import { canonicalTimeZone } from "../subscriptions/zoned-time";
 import type { PaymentContext, TestClockResponse } from "../types/context";
@@ -304,6 +305,7 @@ export const initSenly = <Options extends SenlyOptions>(
 	}
 
 	resolveDunningConfig(options.dunning);
+	resolveFinalizationGraceMs(options.metering);
 	resolveRetentionOptions(options.retention);
 
 	const loggingConfigured = isSchemaIntrospectionRun()

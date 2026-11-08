@@ -169,7 +169,7 @@ The **Test clocks** page lists each clock with its time, status and customers. A
 
 The worker finds the earliest billing event due on the clock, sets the clock to that time, runs it, waits for the payments it started to finish, and repeats until nothing is due before `to`. Events run in time order across all customers on the clock:
 
-- subscription renewals, trial ends and resumes after a pause
+- subscription renewals, trial ends and resumes after a pause; a subscription with a metered, tiered or volume price renews once `metering.finalizationGraceMinutes` (60 by default) has passed after its period end
 - expiring subscriptions still `INCOMPLETE` 23 hours after they start; the subscription turns `INCOMPLETE_EXPIRED` and its first invoice is voided
 - dunning retries on past-due invoices
 - finalizing draft invoices
@@ -427,7 +427,7 @@ A move to a cheaper price with `proration_behavior: "CREATE_PRORATIONS"` credits
 
 ### Usage
 
-Record usage with `billing.meterEvents.create`, then advance past the period end. The renewal invoice charges the usage.
+Record usage with `billing.meterEvents.create`, then advance past the period end plus the finalization grace. The renewal invoice charges the usage. An event dated in the ended period and sent before the grace ends bills on that renewal invoice.
 
 ### Seats
 
@@ -435,7 +435,7 @@ Raise the seat count in the middle of a period with `billing.subscriptionItems.u
 
 ### Prepaid credits
 
-Buy a product with a `CREDITS` benefit through checkout. The payment succeeds and the balance grows. Record usage on a metered subscription, then advance past the period end. The renewal invoice spends credits on that usage, lowers the balance by the units it covers and charges only the rest.
+Buy a product with a `CREDITS` benefit through checkout. The payment succeeds and the balance grows. Record usage on a metered subscription, then advance past the period end plus the finalization grace. The renewal invoice spends credits on that usage, lowers the balance by the units it covers and charges only the rest.
 
 Credits granted with `expires_days` expire as the clock passes their expiry date.
 

@@ -2284,11 +2284,13 @@ export const createInternalAdapter = (
 		generateInvoiceNumber?: () => string;
 		allowSharedMeterSubscriptions?: boolean;
 		defaultBillingTimeZone?: string;
+		finalizationGraceMs?: number;
 	} = {},
 ): InternalAdapter => {
 	const defaultBillingTimeZone = resolveBillingTimeZone({
 		defaultTimeZone: options.defaultBillingTimeZone,
 	});
+	const finalizationGraceMs = options.finalizationGraceMs ?? 0;
 	const {
 		create,
 		update,
@@ -3023,6 +3025,53 @@ export const createInternalAdapter = (
 		);
 		return new Map(prices.map((price) => [price.id, price]));
 	};
+
+	const subscriptionsBillingUsage = async (
+		subscriptions: readonly DbSubscription[],
+	): Promise<Set<string>> => {
+		if (finalizationGraceMs === 0 || subscriptions.length === 0) {
+			return new Set();
+		}
+		const periodStarts = new Map(
+			subscriptions.map((subscription) => [
+				subscription.id,
+				subscription.current_period_start,
+			]),
+		);
+		const items = (
+			await findMany("subscription_items", [
+				{
+					field: "subscription_id",
+					value: [...periodStarts.keys()],
+					operator: "in",
+				},
+			])
+		).filter((item) => {
+			const start = periodStarts.get(item.subscription_id);
+			return !!start && (!item.ended_at || item.ended_at > start);
+		});
+		const prices = await pricesById(items.map((item) => item.price_id));
+		return new Set(
+			items.flatMap((item) => {
+				const price = prices.get(item.price_id);
+				return price?.type === "METERED" ||
+					price?.model === "TIERED" ||
+					price?.model === "VOLUME"
+					? [item.subscription_id]
+					: [];
+			}),
+		);
+	};
+
+	const renewalDueAt = (
+		subscription: DbSubscription,
+		billingUsage: ReadonlySet<string>,
+	): Date =>
+		billingUsage.has(subscription.id)
+			? new Date(
+					subscription.current_period_end.getTime() + finalizationGraceMs,
+				)
+			: subscription.current_period_end;
 
 	const latestReadingHolders = async (
 		periodItems: DbSubscriptionItem[],
@@ -8360,20 +8409,44 @@ export const createInternalAdapter = (
 			usagePeriod?: { start: Date; end: Date; creditCutoff?: Date } | null,
 		) => createSubscriptionPeriodInvoice(subscriptionId, usagePeriod),
 
-		findSubscriptionsDueForRenewal: async (before, page) => {
-			const subscriptions = await findMany(
-				"subscriptions",
-				[
-					{ field: "current_period_end", value: before, operator: "lte" },
-					{ field: "status", value: "ACTIVE" },
-					{ field: "test_clock_id", value: null },
-					...afterSweepCursor(page?.after),
-				],
-				{
-					limit: sweepPageSize(page),
-					sortBy: { field: "id", direction: "asc" },
-				},
+		findSubscriptionRenewalDueAt: async (subscriptionId) => {
+			const subscription = await findOne("subscriptions", [
+				{ field: "id", value: subscriptionId },
+			]);
+			if (!subscription) return null;
+			return renewalDueAt(
+				subscription,
+				await subscriptionsBillingUsage([subscription]),
 			);
+		},
+
+		findSubscriptionsDueForRenewal: async (before, page) => {
+			const limit = sweepPageSize(page);
+			const subscriptions: DbSubscription[] = [];
+			let after = page?.after;
+			for (;;) {
+				const ended = await findMany(
+					"subscriptions",
+					[
+						{ field: "current_period_end", value: before, operator: "lte" },
+						{ field: "status", value: "ACTIVE" },
+						{ field: "test_clock_id", value: null },
+						...afterSweepCursor(after),
+					],
+					{ limit, sortBy: { field: "id", direction: "asc" } },
+				);
+				const billingUsage = await subscriptionsBillingUsage(ended);
+				for (const subscription of ended) {
+					if (subscriptions.length === limit) break;
+					if (renewalDueAt(subscription, billingUsage) <= before) {
+						subscriptions.push(subscription);
+					}
+				}
+				after = ended.at(-1)?.id;
+				if (subscriptions.length === limit || ended.length < limit || !after) {
+					break;
+				}
+			}
 			if (!subscriptions.length) return [];
 
 			const subscriptionIds = subscriptions.map((s) => s.id);
@@ -14389,10 +14462,10 @@ export const createInternalAdapter = (
 			const limitFor = (type: TestClockDueEvent["type"]) =>
 				1 + skip.filter((entry) => entry.type === type).length;
 			const firstDue = async (
-				type: "renewal" | "trial_end" | "resume" | "checkout_expiry",
+				type: "trial_end" | "resume" | "checkout_expiry",
 				model: "subscriptions" | "checkout_sessions",
 				status: string,
-				field: "current_period_end" | "trial_end" | "resumes_at" | "expires_at",
+				field: "trial_end" | "resumes_at" | "expires_at",
 			) =>
 				(
 					await findMany(
@@ -14407,19 +14480,28 @@ export const createInternalAdapter = (
 				).find((row) => !isSkipped(type, row.id, row[field]));
 			const candidates: TestClockDueEvent[] = [];
 
-			const renewal = await firstDue(
-				"renewal",
-				"subscriptions",
-				SubscriptionStatus.ACTIVE,
-				"current_period_end",
+			const ended = await findMany("subscriptions", [
+				onClock,
+				{ field: "status", value: SubscriptionStatus.ACTIVE },
+				{ field: "current_period_end", value: notAfter, operator: "lte" },
+			]);
+			const billingUsage = await subscriptionsBillingUsage(ended);
+			const renewal = earliestDue(
+				ended.flatMap((row) => {
+					const at = renewalDueAt(row, billingUsage);
+					return isSkipped("renewal", row.id, at)
+						? []
+						: [{ row, id: row.id, at }];
+				}),
+				notAfter,
 			);
 			if (renewal) {
 				candidates.push({
 					type: "renewal",
-					at: renewal.current_period_end,
+					at: renewal.at,
 					subscription_id: addPrefix("subscriptions", renewal.id),
 					period_end: new Date(
-						Math.floor(renewal.current_period_end.getTime() / 1000) * 1000,
+						Math.floor(renewal.row.current_period_end.getTime() / 1000) * 1000,
 					).toISOString(),
 				});
 			}
