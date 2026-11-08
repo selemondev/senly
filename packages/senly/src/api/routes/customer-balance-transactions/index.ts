@@ -20,8 +20,11 @@ import type { BetterCallOpenAPISchema } from "@/core/api/utils/openapi";
 import {
 	errorSchema,
 	internalErrorResponse,
+	originForbiddenResponse,
 	rateLimitResponse,
 	serviceUnavailableResponse,
+	transactionalInternalErrorResponse,
+	unsupportedMediaTypeResponse,
 } from "@/core/api/utils/openapi-responses";
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { getDurationMs } from "@/core/api/utils/request-timing";
@@ -340,6 +343,7 @@ export const listCustomerBalanceTransactions = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
+						"403": originForbiddenResponse,
 						"404": {
 							description: "Customer not found",
 							headers: { ...commonHeaders },
@@ -454,7 +458,7 @@ export const createCustomerBalanceTransaction = (rateLimiter: RateLimiters) =>
 						"Grant credit to a customer's balance or debit credit it holds. A positive " +
 						"amount grants credit; a negative amount debits credit the customer holds. " +
 						"Requires an Idempotency-Key header. A retry with the same key and body " +
-						"returns the first response; the same key with a different body returns 400 " +
+						"returns the first response; the same key with a different body returns 422 " +
 						"IDEMPOTENCY_KEY_REUSE.",
 					parameters: [
 						{
@@ -528,13 +532,13 @@ export const createCustomerBalanceTransaction = (rateLimiter: RateLimiters) =>
 											"VALIDATION_ERROR",
 											"IDEMPOTENCY_KEY_REQUIRED",
 											"IDEMPOTENCY_KEY_TOO_LONG",
-											"IDEMPOTENCY_KEY_REUSE",
 										],
 										{ includeParam: true },
 									),
 								},
 							},
 						},
+						"403": originForbiddenResponse,
 						"404": {
 							description: "Customer not found",
 							headers: { ...commonHeaders },
@@ -548,7 +552,7 @@ export const createCustomerBalanceTransaction = (rateLimiter: RateLimiters) =>
 						},
 						"409": {
 							description:
-								"The balance does not cover the debit, or the same idempotency key is still running",
+								"The balance does not cover the debit, or a request with this Idempotency-Key is in progress, expired or lost its lock",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
@@ -557,6 +561,8 @@ export const createCustomerBalanceTransaction = (rateLimiter: RateLimiters) =>
 										[
 											"CUSTOMER_BALANCE_INSUFFICIENT",
 											"IDEMPOTENCY_IN_PROGRESS",
+											"IDEMPOTENCY_OWNERSHIP_LOST",
+											"IDEMPOTENCY_RECORD_EXPIRED",
 										],
 										{
 											context: {
@@ -574,8 +580,20 @@ export const createCustomerBalanceTransaction = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
+						"415": unsupportedMediaTypeResponse,
+						"422": {
+							description: "Idempotency key reused with a different request",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"IDEMPOTENCY_KEY_REUSE",
+									]),
+								},
+							},
+						},
 						"429": rateLimitResponse,
-						"500": internalErrorResponse,
+						"500": transactionalInternalErrorResponse,
 						"503": serviceUnavailableResponse,
 					},
 				}),
@@ -791,6 +809,7 @@ export const retrieveCustomerBalanceTransaction = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
+						"403": originForbiddenResponse,
 						"404": {
 							description: "Balance transaction not found",
 							headers: { ...commonHeaders },

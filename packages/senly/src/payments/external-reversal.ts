@@ -152,7 +152,8 @@ export const recordExternalReversal = async (
 				throw new ApiError(
 					`Reversal amount ${amount} exceeds the refundable balance ${refundable} for payment intent ${intent.id}`,
 					"REFUND_AMOUNT_EXCEEDS_PAYMENT",
-					400,
+					409,
+					{ refundable_amount: refundable },
 				);
 			}
 

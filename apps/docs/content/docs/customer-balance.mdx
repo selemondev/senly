@@ -273,7 +273,7 @@ curl -X POST http://localhost:3000/api/billing/payment_intents/pi_01923f3a-7c2e-
 - The same `provider_reference` and `amount` on the same payment intent returns the recorded refund with 200 and writes nothing. A different `amount`, or a `provider_reference` that another refund holds, is refused with `REFUND_PROVIDER_REFERENCE_IN_USE` (409).
 - A payment intent with nothing left to reverse and an external reversal already recorded on it is refused with `PAYMENT_INTENT_ALREADY_REVERSED` (409).
 - A `reversed_at` in the future or before the payment completed is refused with `VALIDATION_ERROR` (400).
-- An `amount` above the remaining refundable amount is refused with `REFUND_AMOUNT_EXCEEDS_PAYMENT` (400). A payment intent that has not succeeded is refused with `REFUND_PAYMENT_INTENT_NOT_SUCCEEDED` (400).
+- An `amount` above the remaining refundable amount is refused with `REFUND_AMOUNT_EXCEEDS_PAYMENT` (409); `context.refundable_amount` gives the amount left. A payment intent that has not succeeded is refused with `REFUND_PAYMENT_INTENT_NOT_SUCCEEDED` (400).
 - Every reversal sends `refund.created` and `refund.succeeded` with reason `EXTERNAL_REVERSAL`. A partial reversal leaves the payment transaction `COMPLETED`. A reversal that brings the refunded total to the payment's full amount marks the transaction `REVERSED` and sends `transaction.reversed`.
 - The paid invoice stays `PAID`.
 - A reversal of credited paybill money takes the amount from the customer's balance, down to 0. A balance above 0 writes a `REFUND` balance transaction.
