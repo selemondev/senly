@@ -2808,6 +2808,7 @@ const reverseRefund = async (
 			originator_conversation_id: ack.originatorConversationId,
 			conversation_id: ack.conversationId,
 			reversal_ack: reversalAckFields(ack.raw),
+			reversal_amount: shillingsToMinorUnits(reversalShillings),
 		},
 	});
 };
@@ -2892,6 +2893,7 @@ const reversalStateSchema = z.object({
 		.optional()
 		.catch(undefined),
 	reconciliation: z.looseObject({}).optional().catch(undefined),
+	reversal_amount: z.number().int().optional().catch(undefined),
 });
 
 const reversalState = (refund: RefundResponse) =>
@@ -2902,12 +2904,14 @@ type ReversalClaim =
 	| { kind: "fail" }
 	| { kind: "flag"; claimant: RefundResponse };
 
-type UnappliedReversalResult = {
-	code: "reversal_late_success";
-	reason:
-		| "reversal_succeeded_after_cancel"
-		| "reversal_succeeded_on_earlier_attempt";
-};
+type UnappliedReversalResult =
+	| {
+			code: "reversal_late_success";
+			reason:
+				| "reversal_succeeded_after_cancel"
+				| "reversal_succeeded_on_earlier_attempt";
+	  }
+	| { code: "reversal_amount_mismatch"; reason: "reversal_amount_mismatch" };
 
 const resolveReversalClaim = async (
 	internalAdapter: InternalAdapter,
@@ -3244,6 +3248,20 @@ const applyRefundResult = async (
 					}
 
 					const success = claim.kind === "settle";
+					const reversedAmount = data.reversed_amount;
+					const requestedAmount = reversalState(current).reversal_amount;
+					if (
+						success &&
+						!data.retired_attempt &&
+						reversedAmount !== undefined &&
+						requestedAmount !== undefined &&
+						reversedAmount !== requestedAmount
+					) {
+						return flagUnapplied(current, {
+							code: "reversal_amount_mismatch",
+							reason: "reversal_amount_mismatch",
+						});
+					}
 					if (!success && current.status !== RefundStatus.PROCESSING) {
 						if (!statusConfirmsFailure) {
 							return ignored();
