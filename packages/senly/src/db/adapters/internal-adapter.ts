@@ -9199,6 +9199,7 @@ export const createInternalAdapter = (
 		finalizeInvoice: async (
 			invoiceId: string,
 			data?: { auto_advance?: boolean },
+			options?: { requireAutoAdvance?: boolean },
 		) => {
 			const invoice = await findOne("invoices", [
 				{ field: "id", value: invoiceId },
@@ -9236,6 +9237,9 @@ export const createInternalAdapter = (
 				[
 					{ field: "id", value: invoiceId },
 					{ field: "status", value: InvoiceStatus.DRAFT },
+					...(options?.requireAutoAdvance
+						? [{ field: "auto_advance", value: true }]
+						: []),
 				],
 				{
 					status: InvoiceStatus.OPEN,
