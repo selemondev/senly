@@ -21,8 +21,10 @@ import { openapi, publicIdOpenApi } from "@/core/api/utils/openapi";
 import {
 	errorSchema,
 	internalErrorResponse,
+	originForbiddenResponse,
 	rateLimitResponse,
 	serviceUnavailableResponse,
+	unsupportedMediaTypeResponse,
 } from "@/core/api/utils/openapi-responses";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { realClock } from "@/core/context/clock";
@@ -160,19 +162,72 @@ export const uploadBenefitFile = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
-						"415": {
-							description: "Content-Type is not multipart/form-data",
+						"400": {
+							description:
+								"Invalid path parameter or upload body, or the benefit is not a file downloads benefit",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema(
+										"invalid_request_error",
+										[
+											"VALIDATION_ERROR",
+											"BENEFIT_NOT_FILE_DOWNLOADS",
+											"FILE_FIELD_REQUIRED",
+											"INVALID_MULTIPART_BODY",
+											"UPLOAD_REQUEST_UNREADABLE",
+										],
+										{ includeParam: true },
+									),
+								},
+							},
+						},
+						"403": originForbiddenResponse,
+						"404": {
+							description: "Benefit not found",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
 									schema: errorSchema("invalid_request_error", [
-										"UNSUPPORTED_MEDIA_TYPE",
+										"BENEFIT_NOT_FOUND",
 									]),
 								},
 							},
 						},
+						"411": {
+							description: "Content-Length header missing",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"CONTENT_LENGTH_REQUIRED",
+									]),
+								},
+							},
+						},
+						"413": {
+							description: "File too large",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"BENEFIT_FILE_TOO_LARGE",
+									]),
+								},
+							},
+						},
+						"415": unsupportedMediaTypeResponse,
 						"429": rateLimitResponse,
 						"500": internalErrorResponse,
+						"501": {
+							description: "File storage not configured",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("api_error", ["STORAGE_NOT_CONFIGURED"]),
+								},
+							},
+						},
 						"503": serviceUnavailableResponse,
 					},
 				}),
@@ -347,6 +402,36 @@ export const listBenefitFiles = (rateLimiter: RateLimiters) =>
 							description: "Benefit files retrieved",
 							headers: { ...commonHeaders },
 						},
+						"400": {
+							description:
+								"Invalid path or query parameter, or the benefit is not a file downloads benefit",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema(
+										"invalid_request_error",
+										[
+											"VALIDATION_ERROR",
+											"INVALID_CURSOR",
+											"BENEFIT_NOT_FILE_DOWNLOADS",
+										],
+										{ includeParam: true },
+									),
+								},
+							},
+						},
+						"403": originForbiddenResponse,
+						"404": {
+							description: "Benefit not found",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"BENEFIT_NOT_FOUND",
+									]),
+								},
+							},
+						},
 						"429": rateLimitResponse,
 						"500": internalErrorResponse,
 						"503": serviceUnavailableResponse,
@@ -388,8 +473,42 @@ export const deleteBenefitFile = (rateLimiter: RateLimiters) =>
 							description: "File deleted",
 							headers: { ...commonHeaders },
 						},
+						"400": {
+							description: "Invalid path parameter",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema(
+										"invalid_request_error",
+										["VALIDATION_ERROR"],
+										{ includeParam: true },
+									),
+								},
+							},
+						},
+						"403": originForbiddenResponse,
+						"404": {
+							description: "Benefit file not found",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"BENEFIT_FILE_NOT_FOUND",
+									]),
+								},
+							},
+						},
 						"429": rateLimitResponse,
 						"500": internalErrorResponse,
+						"501": {
+							description: "File storage not configured",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("api_error", ["STORAGE_NOT_CONFIGURED"]),
+								},
+							},
+						},
 						"503": serviceUnavailableResponse,
 					},
 				}),
