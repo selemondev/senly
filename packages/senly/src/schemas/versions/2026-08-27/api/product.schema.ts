@@ -11,6 +11,7 @@ import * as z from "zod";
 
 import { metadataSchema } from "@/core/utils/metadata";
 import { publicIdSchema } from "@/core/utils/public-id";
+import { queryBooleanSchema } from "@/core/utils/query-boolean";
 
 import { priceResponseSchema } from "./price.schema";
 
@@ -132,7 +133,7 @@ export const productDeleteRequestSchema = z.object({
 
 export const productListRequestSchema = z
 	.object({
-		active: z.boolean().optional(),
+		active: queryBooleanSchema.optional(),
 		limit: z.coerce.number().int().positive().max(100).default(10),
 		starting_after: SenlyProductIdSchema.optional(),
 		ending_before: SenlyProductIdSchema.optional(),
