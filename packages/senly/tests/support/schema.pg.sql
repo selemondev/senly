@@ -493,8 +493,10 @@ create table "usage_events" (
   "idempotency_key" varchar(255) collate pg_catalog.ucs_basic not null,
   "timestamp" timestamp(6) with time zone not null,
   "created_at" timestamp(6) with time zone not null default statement_timestamp(),
+  "canceled_at" timestamp(6) with time zone,
   constraint "senly_domain_91916bba" check ("timestamp" is null or (isfinite("timestamp") and "timestamp" >= '1000-01-01 00:00:00.000000+00' and "timestamp" <= '9999-12-31 23:59:59.499999+00')),
-  constraint "senly_domain_3a5dd2a6" check ("created_at" is null or (isfinite("created_at") and "created_at" >= '1000-01-01 00:00:00.000000+00' and "created_at" <= '9999-12-31 23:59:59.499999+00'))
+  constraint "senly_domain_3a5dd2a6" check ("created_at" is null or (isfinite("created_at") and "created_at" >= '1000-01-01 00:00:00.000000+00' and "created_at" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "senly_domain_5f739fa3" check ("canceled_at" is null or (isfinite("canceled_at") and "canceled_at" >= '1000-01-01 00:00:00.000000+00' and "canceled_at" <= '9999-12-31 23:59:59.499999+00'))
 );
 
 create index "usage_events_customer_name_idx" on "usage_events" ("external_customer_id", "name", "timestamp");

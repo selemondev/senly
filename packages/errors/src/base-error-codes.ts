@@ -38,6 +38,10 @@ export const SENLY_BASE_ERROR_CODES = defineErrorCodes({
 		"Meter event timestamp is more than 5 minutes after the current time",
 	TIMESTAMP_TOO_OLD:
 		"Meter event timestamp is more than 35 days before the current time",
+	METER_EVENT_CANCEL_WINDOW_CLOSED:
+		"Meter event was recorded more than 24 hours ago and can no longer be canceled",
+	METER_EVENT_PERIOD_INVOICED:
+		"Meter event falls in a billing period that is already invoiced",
 	CUSTOMER_NOT_FOUND: "Customer not found",
 	PRODUCT_NOT_FOUND: "Product not found",
 	PRICE_NOT_FOUND: "Price not found",

@@ -13,6 +13,7 @@ export const usageEventSchema = defineTable(
 		idempotencyKey: column.string("idempotency_key", { length: 255 }).notNull(),
 		timestamp: column.timestamptz("timestamp").notNull(),
 		createdAt: column.timestamptz("created_at").defaultNow().notNull(),
+		canceledAt: column.timestamptz("canceled_at"),
 	},
 	(table) => ({
 		usageEventsCustomerNameIdxIndex: index("usage_events_customer_name_idx").on(
