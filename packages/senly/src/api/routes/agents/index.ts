@@ -270,6 +270,18 @@ export const createAgentIdentity = (rateLimiter: RateLimiters) =>
 							},
 						},
 						"403": originForbiddenResponse,
+						"409": {
+							description:
+								"Agent identity with this external ID already exists",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"AGENT_IDENTITY_ALREADY_EXISTS",
+									]),
+								},
+							},
+						},
 						"415": unsupportedMediaTypeResponse,
 						"429": rateLimitResponse,
 						"500": internalErrorResponse,
@@ -438,6 +450,18 @@ export const updateAgentIdentity = (rateLimiter: RateLimiters) =>
 								"application/json": {
 									schema: errorSchema("invalid_request_error", [
 										"AGENT_IDENTITY_NOT_FOUND",
+									]),
+								},
+							},
+						},
+						"409": {
+							description:
+								"Agent identity with this external ID already exists",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"AGENT_IDENTITY_ALREADY_EXISTS",
 									]),
 								},
 							},
