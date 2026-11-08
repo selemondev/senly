@@ -33,19 +33,25 @@ import {
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { violatesConstraint } from "@/core/idempotency";
+import {
+	type CanceledInvoicePaymentIntent,
+	cancelUnsentPaymentIntentInTransaction,
+	runCanceledInvoicePaymentIntentEffects,
+} from "@/core/invoices/void-invoice";
 import { initiateProviderPaymentOrFail } from "@/core/payments/initiate-provider-payment";
 import { consumeStkPromptAllowance } from "@/core/payments/stk-prompt-limit";
 import type { RateLimiters } from "@/core/types/redis";
 
 import { createPaymentEndpoint } from "../..";
 import {
+	isPromptInFlight,
+	OPEN_PAYMENT_INTENT_STATUSES,
 	type PayRouteContext,
 	paymentPhoneNumberRequestBody,
 	paymentPromptLimitResponse,
 	refusePromptOnOtherPhone,
 	requirePaymentPhoneNumber,
 	requirePayQueues,
-	RETRYABLE_PRIOR_INTENT_STATUSES,
 } from "./link-payment";
 
 const payLinkErrorResponse = (
@@ -121,6 +127,13 @@ const payLinkRefusal = (
 	error.guidance = payLinkUnavailableGuidance(reason);
 	return error;
 };
+
+const paymentAttemptInProgress = () =>
+	new ApiError(
+		"This invoice already has a payment attempt in progress.",
+		"PAYMENT_INTENT_ALREADY_PROCESSING",
+		409,
+	);
 
 const requirePayableInvoiceByToken = async (
 	ctx: PayRouteContext,
@@ -424,10 +437,7 @@ export const initiatePaymentByToken = (rateLimiter: RateLimiters) =>
 					)
 				: null;
 
-			if (
-				existingPaymentIntent &&
-				!RETRYABLE_PRIOR_INTENT_STATUSES.has(existingPaymentIntent.status)
-			) {
+			if (existingPaymentIntent && isPromptInFlight(existingPaymentIntent)) {
 				refusePromptOnOtherPhone(
 					existingPaymentIntent,
 					phoneNumber,
@@ -437,129 +447,177 @@ export const initiatePaymentByToken = (rateLimiter: RateLimiters) =>
 			}
 
 			const queues = requirePayQueues(ctx);
+			const { internalAdapter } = ctx.context;
+			const requestId = ctx.context.requestId;
 
-			let createdPaymentIntent: Awaited<
-				ReturnType<typeof ctx.context.internalAdapter.createPaymentIntent>
-			>;
+			await consumeStkPromptAllowance(ctx.context, {
+				paymentLinkId: invoice.id,
+				phoneNumber,
+				testClockId: invoice.test_clock_id,
+			});
 
-			try {
-				const { result } = await atomicStateChange(
-					ctx.context.adapter,
-					ctx.context.internalAdapter,
-					{
-						execute: async () => {
-							const paymentIntent =
-								await ctx.context.internalAdapter.createPaymentIntent({
-									amount: invoice.amount_due,
-									currency: Currency.KES,
-									phone_number: phoneNumber,
-									customer_id: invoice.customer_id,
-									provider: PaymentProviders.DARAJA,
-									description:
-										invoice.description ??
-										`Payment for invoice ${invoice.number}`,
-									invoice_id: invoice.id,
-									subscription_id: invoice.subscription_id ?? undefined,
-								});
-							await consumeStkPromptAllowance(ctx.context, {
-								paymentLinkId: invoice.id,
-								phoneNumber,
-								testClockId: paymentIntent.test_clock_id,
-							});
-							return paymentIntent;
-						},
-						event: (paymentIntent) => ({
-							type: EventsEnum.PAYMENT_INTENT_CREATED,
-							data: { payment_intent: paymentIntent },
-							object_type: "payment_intent",
-							object_id: paymentIntent.id,
-							api_version: ctx.context.version,
-							request_id: ctx.context.requestId,
-							idempotency_key: generateEventIdempotencyKey(
-								EventsEnum.PAYMENT_INTENT_CREATED,
-								paymentIntent.id,
-							),
-						}),
-						afterEvent: async ({ result: paymentIntent, event }) => {
-							await ctx.context.internalAdapter.createAuditLog({
-								action: AuditAction.CREATE,
-								actor_type: AuditActor.API,
-								object_type: "payment_intent",
-								object_id: paymentIntent.id,
-								changes: { after: paymentIntent },
-								api_version: event.api_version,
-								metadata: { request_id: ctx.context.requestId },
-							});
-						},
-					},
-				);
-				createdPaymentIntent = result;
-			} catch (error) {
-				if (violatesConstraint(error, "payment_intent_open_invoice_idx")) {
-					for (const intent of await ctx.context.internalAdapter.findPaymentIntentsByInvoice(
-						invoice.id,
-					)) {
-						refusePromptOnOtherPhone(intent, phoneNumber, promptPending);
-					}
-					return pendingResponse();
-				}
-				throw error;
-			}
-
-			const { result: confirmedPaymentIntent } = await atomicStateChange(
+			const attempt = await atomicStateChange(
 				ctx.context.adapter,
-				ctx.context.internalAdapter,
+				internalAdapter,
 				{
+					requireTransaction: true,
 					execute: async () => {
-						await ctx.context.internalAdapter.updateInvoice(invoice.id, {
-							payment_intent_id: createdPaymentIntent.id,
-						});
-
-						const confirmed =
-							await ctx.context.internalAdapter.confirmPaymentIntent(
-								createdPaymentIntent.id,
-							);
-
-						if (!confirmed) {
-							throw new ApiError(
-								"This invoice already has a payment attempt in progress.",
-								"PAYMENT_INTENT_ALREADY_PROCESSING",
-								409,
+						await internalAdapter.lockInvoiceWithOwners(invoice.id);
+						const current = await internalAdapter.findInvoiceById(invoice.id);
+						if (
+							!current ||
+							(current.status !== InvoiceStatus.OPEN &&
+								current.status !== InvoiceStatus.UNCOLLECTIBLE)
+						) {
+							throw payLinkRefusal(
+								unavailableReason(current?.status ?? InvoiceStatus.DRAFT),
+								"PAYMENT_LINK_UNAVAILABLE",
+								410,
 							);
 						}
+						if (current.amount_due <= 0) {
+							throw payLinkRefusal("nothing_due", "INVOICE_NOT_PAYABLE", 400);
+						}
 
-						return confirmed;
+						const open = (
+							await internalAdapter.findPaymentIntentsByInvoice(invoice.id)
+						).filter((intent) =>
+							OPEN_PAYMENT_INTENT_STATUSES.has(intent.status),
+						);
+						const inFlight = open.find(isPromptInFlight);
+						if (inFlight) {
+							return { kind: "pending" as const, intent: inFlight };
+						}
+
+						const superseded: CanceledInvoicePaymentIntent[] = [];
+						for (const intent of open) {
+							const canceled = await cancelUnsentPaymentIntentInTransaction(
+								internalAdapter,
+								intent,
+								{
+									apiVersion: ctx.context.version,
+									requestId,
+									audit: {
+										actor_type: AuditActor.API,
+										metadata: { request_id: requestId },
+									},
+								},
+								"payment_superseded",
+							);
+							if (!canceled) throw paymentAttemptInProgress();
+							superseded.push(canceled);
+						}
+
+						const created = await internalAdapter.createPaymentIntent({
+							amount: current.amount_due,
+							currency: Currency.KES,
+							phone_number: phoneNumber,
+							customer_id: current.customer_id,
+							provider: PaymentProviders.DARAJA,
+							description:
+								current.description ?? `Payment for invoice ${current.number}`,
+							invoice_id: current.id,
+							subscription_id: current.subscription_id ?? undefined,
+						});
+						await internalAdapter.updateInvoice(current.id, {
+							payment_intent_id: created.id,
+						});
+						const confirmed = await internalAdapter.confirmPaymentIntent(
+							created.id,
+						);
+						if (!confirmed) throw paymentAttemptInProgress();
+
+						return {
+							kind: "created" as const,
+							created,
+							confirmed,
+							superseded,
+							previousPaymentIntentId: current.payment_intent_id,
+						};
 					},
-					event: (paymentIntent) => ({
-						type: EventsEnum.PAYMENT_INTENT_UPDATED,
-						data: {
-							payment_intent: paymentIntent,
-							previous_attributes: { status: createdPaymentIntent.status },
-						},
-						object_type: "payment_intent",
-						object_id: paymentIntent.id,
-						api_version: ctx.context.version,
-						request_id: ctx.context.requestId,
-						idempotency_key: generateEventIdempotencyKey(
-							EventsEnum.PAYMENT_INTENT_UPDATED,
-							`${paymentIntent.id}:confirmed`,
-						),
-					}),
-					afterEvent: async ({ result: paymentIntent, event }) => {
-						await ctx.context.internalAdapter.createAuditLog({
+					event: (result) =>
+						result.kind === "created"
+							? {
+									type: EventsEnum.PAYMENT_INTENT_CREATED,
+									data: { payment_intent: result.created },
+									object_type: "payment_intent",
+									object_id: result.created.id,
+									api_version: ctx.context.version,
+									request_id: requestId,
+									idempotency_key: generateEventIdempotencyKey(
+										EventsEnum.PAYMENT_INTENT_CREATED,
+										result.created.id,
+									),
+								}
+							: null,
+					afterEvent: async ({ result, event }) => {
+						if (result.kind !== "created") return;
+						await internalAdapter.createAuditLog({
+							action: AuditAction.CREATE,
+							actor_type: AuditActor.API,
+							object_type: "payment_intent",
+							object_id: result.created.id,
+							changes: { after: result.created },
+							api_version: event.api_version,
+							metadata: { request_id: requestId },
+						});
+						await internalAdapter.createEvent({
+							type: EventsEnum.PAYMENT_INTENT_UPDATED,
+							data: {
+								payment_intent: result.confirmed,
+								previous_attributes: { status: result.created.status },
+							},
+							object_type: "payment_intent",
+							object_id: result.confirmed.id,
+							api_version: ctx.context.version,
+							request_id: requestId,
+							idempotency_key: generateEventIdempotencyKey(
+								EventsEnum.PAYMENT_INTENT_UPDATED,
+								`${result.confirmed.id}:confirmed`,
+							),
+						});
+						await internalAdapter.createAuditLog({
 							action: AuditAction.UPDATE,
 							actor_type: AuditActor.API,
 							object_type: "invoice",
 							object_id: invoice.id,
 							changes: {
-								before: { payment_intent_id: invoice.payment_intent_id },
-								after: { payment_intent_id: paymentIntent.id },
+								before: { payment_intent_id: result.previousPaymentIntentId },
+								after: { payment_intent_id: result.confirmed.id },
 							},
 							api_version: event.api_version,
-							metadata: { request_id: ctx.context.requestId },
+							metadata: { request_id: requestId },
 						});
 					},
 				},
+			).then(
+				({ result }) => result,
+				(error: unknown) => {
+					if (violatesConstraint(error, "payment_intent_open_invoice_idx")) {
+						return { kind: "conflict" as const };
+					}
+					throw error;
+				},
+			);
+
+			if (attempt.kind === "conflict") {
+				for (const intent of await internalAdapter.findPaymentIntentsByInvoice(
+					invoice.id,
+				)) {
+					refusePromptOnOtherPhone(intent, phoneNumber, promptPending);
+				}
+				return pendingResponse();
+			}
+			if (attempt.kind === "pending") {
+				refusePromptOnOtherPhone(attempt.intent, phoneNumber, promptPending);
+				return pendingResponse();
+			}
+			const confirmedPaymentIntent = attempt.confirmed;
+
+			await runCanceledInvoicePaymentIntentEffects(
+				ctx.context,
+				attempt.superseded,
+				"payment_superseded",
 			);
 
 			await initiateProviderPaymentOrFail(
