@@ -1172,6 +1172,10 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		"Use an ACTIVE agent identity; a REVOKED identity takes no new quotes or orders.",
 		"Do not retry with this agent identity; it is not ACTIVE.",
 	),
+	AGENT_IDENTITY_ALREADY_EXISTS: refusal(
+		"Use the existing agent identity from GET /agents/identities, or send a different external_id.",
+		"Do not retry; find the agent identity with this external_id in GET /agents/identities and use its id.",
+	),
 	AGENT_AUTHORIZATION_POLICY_NOT_FOUND: notFound(
 		"agent authorization policies",
 		"/agents/policies",

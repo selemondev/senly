@@ -108,7 +108,11 @@ const normalizeRequestFieldName = (
 const formatResourceName = (table?: string): string => {
 	if (!table) return "Resource";
 
-	const singularName = table.endsWith("s") ? table.slice(0, -1) : table;
+	const singularName = table.endsWith("ies")
+		? `${table.slice(0, -3)}y`
+		: table.endsWith("s")
+			? table.slice(0, -1)
+			: table;
 
 	return singularName
 		.replace(/_/g, " ")
