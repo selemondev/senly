@@ -1498,7 +1498,10 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		method_id: string,
 		data: PaymentMethodAttachRequest,
 	): Promise<PaymentMethodResponse>;
-	detachPaymentMethod(method_id: string): Promise<PaymentMethodResponse>;
+	detachPaymentMethod(
+		method_id: string,
+		customer_id: string,
+	): Promise<PaymentMethodResponse>;
 	deletePaymentMethod(method_id: string): Promise<{
 		id: string;
 		object: "payment_method";
