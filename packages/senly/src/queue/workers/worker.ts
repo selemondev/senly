@@ -235,9 +235,9 @@ import {
 	enqueueInvoiceFinalize,
 	enqueuePaymentCallback,
 	enqueueRefundInitiation,
-	enqueueSubscriptionDunning,
 	enqueueSubscriptionIncompleteExpiry,
-	enqueueSubscriptionResume,
+	requeueSubscriptionDunning,
+	requeueSubscriptionResume,
 	scheduleDunningReminder,
 	schedulePaymentStatusCheck,
 	scheduleSubscriptionRenewal,
@@ -5165,7 +5165,7 @@ export const enqueueDueSubscriptionDunning = async (
 		await internalAdapter.findSubscriptionsDueForDunning(limit);
 	const nowMs = now().getTime();
 	for (const candidate of candidates) {
-		await enqueueSubscriptionDunning(
+		await requeueSubscriptionDunning(
 			queues,
 			{
 				subscription_id: candidate.subscription_id,
@@ -5173,12 +5173,7 @@ export const enqueueDueSubscriptionDunning = async (
 				attempt: Math.min(candidate.attempt_count + 1, maxAttempts + 1),
 				max_attempts: maxAttempts,
 			},
-			{
-				delay: Math.max(
-					0,
-					(candidate.next_payment_attempt?.getTime() ?? nowMs) - nowMs,
-				),
-			},
+			Math.max(0, (candidate.next_payment_attempt?.getTime() ?? nowMs) - nowMs),
 		);
 	}
 	const leadMs = dunningReminderLeadMs(config);
@@ -5876,10 +5871,10 @@ export const enqueueDueSubscriptionResumes = async (
 	const due = await internalAdapter.findPausedSubscriptionsToResume(now());
 	const batch = due.slice(0, limit);
 	for (const subscription of batch) {
-		await enqueueSubscriptionResume(
+		await requeueSubscriptionResume(
 			queues,
 			{ subscription_id: subscription.id },
-			{ jobId: `sub-resume-${subscription.id}-${subscription.resumes_at}` },
+			subscription.resumes_at,
 		);
 	}
 	return { due: due.length, enqueued: batch.length };
