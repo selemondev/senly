@@ -25,6 +25,7 @@ import {
 	type LedgerGroup,
 	postLedgerGroup,
 	prorationCreditedPosting,
+	refundReclaimedPosting,
 } from "@/core/ledger";
 import { quantizeToShillingMinorUnits } from "@/core/payments/money-scale";
 import type {
@@ -139,7 +140,8 @@ type MovementType =
 	| CreditBalanceInput["type"]
 	| DebitBalanceInput["type"]
 	| "INVOICE_APPLIED"
-	| "INVOICE_VOID_RETURNED";
+	| "INVOICE_VOID_RETURNED"
+	| "REFUND_RECLAIMED";
 
 interface MovementInsert {
 	type: MovementType;
@@ -364,6 +366,7 @@ const uniqueMovementFilter = (
 			break;
 		case "REFUND":
 		case "REFUND_RETURNED":
+		case "REFUND_RECLAIMED":
 			byType("refund_id", movement.refundId);
 			break;
 		default:
@@ -644,6 +647,47 @@ export const debitBalance = async (
 				writer,
 			);
 			return { transaction, event, created };
+		},
+		{ requireTransaction: true },
+	);
+
+export const reclaimReturnedRefundBalance = async (
+	internalAdapter: InternalAdapter,
+	adapter: DBAdapter,
+	input: {
+		customerId: string;
+		refundId: string;
+		paymentIntentId: string;
+		amount: number;
+	},
+	writer: CustomerBalanceWriter,
+): Promise<{ reclaimed: number; event: EventResponse | null }> =>
+	runWithTransaction(
+		adapter,
+		async () => {
+			const ops = getAdapterOperations(adapter);
+			const customer = await lockCustomer(adapter, input.customerId);
+			const movement: MovementInsert = {
+				type: "REFUND_RECLAIMED",
+				amount: 0,
+				refundId: stripPrefix(input.refundId),
+				paymentIntentId: stripPrefix(input.paymentIntentId),
+				description: `Reclaimed: refund ${addPrefix("refunds", stripPrefix(input.refundId))} paid by M-PESA after it was canceled`,
+			};
+			const existing = await findExistingMovement(ops, customer.id, movement);
+			if (existing) return { reclaimed: -existing.amount, event: null };
+			const reclaimed = Math.min(input.amount, Number(customer.balance));
+			if (reclaimed <= 0) return { reclaimed: 0, event: null };
+			assertMovementAmount(reclaimed);
+			const { event } = await recordMovement(
+				internalAdapter,
+				adapter,
+				customer,
+				{ ...movement, amount: -reclaimed },
+				(sourceId) => refundReclaimedPosting({ amount: reclaimed, sourceId }),
+				writer,
+			);
+			return { reclaimed, event };
 		},
 		{ requireTransaction: true },
 	);

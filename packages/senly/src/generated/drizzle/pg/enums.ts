@@ -12,6 +12,7 @@ export const customerBalanceTransactionType = pgEnum(
 		"INVOICE_VOID_RETURNED",
 		"REFUND",
 		"REFUND_RETURNED",
+		"REFUND_RECLAIMED",
 		"ADJUSTMENT",
 	],
 );

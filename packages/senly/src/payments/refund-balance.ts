@@ -1,4 +1,7 @@
-import { creditBalance } from "@/core/customer-balance";
+import {
+	creditBalance,
+	reclaimReturnedRefundBalance,
+} from "@/core/customer-balance";
 import { getAdapterOperations } from "@/core/db/hooks";
 import type { EventResponse, RefundResponse } from "@/core/schemas";
 import type { InternalAdapter } from "@/core/types/context";
@@ -47,4 +50,37 @@ export const heldRefundBalance = async (
 		{ field: "type", value: "REFUND_RETURNED" },
 	]);
 	return returned ? 0 : Math.abs(debited.amount);
+};
+
+export const reclaimRefundBalance = async (
+	internalAdapter: InternalAdapter,
+	adapter: DBAdapter,
+	refund: RefundBalanceRow,
+	writer: { apiVersion: string; requestId?: string | null },
+): Promise<{
+	reclaimed: number;
+	shortfall: number;
+	event: EventResponse | null;
+} | null> => {
+	if (!refund.from_balance) return null;
+	const returned = await getAdapterOperations(adapter).findOne(
+		"customer_balance_transactions",
+		[
+			{ field: "refund_id", value: refund.id },
+			{ field: "type", value: "REFUND_RETURNED" },
+		],
+	);
+	if (!returned) return null;
+	const { reclaimed, event } = await reclaimReturnedRefundBalance(
+		internalAdapter,
+		adapter,
+		{
+			customerId: refund.customer_id,
+			refundId: refund.id,
+			paymentIntentId: refund.payment_intent_id,
+			amount: returned.amount,
+		},
+		writer,
+	);
+	return { reclaimed, shortfall: returned.amount - reclaimed, event };
 };

@@ -105,6 +105,9 @@ export const customerBalanceTransactionSchema: any = pgTable(
 		uniqueIndex("cbt_refund_returned_idx")
 			.on(table.refundId)
 			.where(sql.raw("\"type\" = 'REFUND_RETURNED'")),
+		uniqueIndex("cbt_refund_reclaimed_idx")
+			.on(table.refundId)
+			.where(sql.raw("\"type\" = 'REFUND_RECLAIMED'")),
 		uniqueIndex("cbt_idempotency_idx")
 			.on(table.customerId, table.idempotencyKey)
 			.where(sql.raw('"idempotency_key" IS NOT NULL')),

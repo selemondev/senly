@@ -157,6 +157,7 @@ const customerBalanceTransactionOpenApiSchema: BetterCallOpenAPISchema = {
 				"INVOICE_VOID_RETURNED",
 				"REFUND",
 				"REFUND_RETURNED",
+				"REFUND_RECLAIMED",
 				"ADJUSTMENT",
 			],
 		},
