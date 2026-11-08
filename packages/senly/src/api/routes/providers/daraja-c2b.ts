@@ -1352,6 +1352,7 @@ export const receiveDarajaC2BConfirmation = () =>
 					) {
 						const binding = await recordC2BConfirmationBinding(
 							ctx.context.options.redis,
+							ctx.context.secret,
 							result.callback,
 						);
 						const receipt =
