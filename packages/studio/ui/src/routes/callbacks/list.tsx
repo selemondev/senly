@@ -1,6 +1,12 @@
 import { Badge } from "@senly/ui/badge";
 import { Button } from "@senly/ui/button";
 import {
+	InputGroup,
+	InputGroupAddon,
+	InputGroupButton,
+	InputGroupInput,
+} from "@senly/ui/input-group";
+import {
 	Select,
 	SelectContent,
 	SelectItem,
@@ -8,8 +14,8 @@ import {
 	SelectValue,
 } from "@senly/ui/select";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import { RefreshCw, X } from "lucide-react";
-import { useMemo } from "react";
+import { RefreshCw, Search, X } from "lucide-react";
+import { useMemo, useRef } from "react";
 import type { ReactElement } from "react";
 
 import {
@@ -34,6 +40,7 @@ import { formatMoney, shortId } from "../../lib/domain-format";
 import { emptyFilterCopy } from "../../lib/empty-filter-copy";
 import type { ListFilter } from "../../lib/empty-filter-copy";
 import { useProviderCallbackList } from "../../lib/queries";
+import { useSearchTerm } from "../../lib/search-term";
 import { useRefresh } from "../../lib/use-refresh";
 import { useDomainClient } from "../customers/client";
 
@@ -51,6 +58,10 @@ import type { CallbacksSearch } from "./search";
 const route = getRouteApi("/callbacks/");
 
 const ALL = "__all";
+
+const SEARCH_LABEL = "reference or receipt number";
+
+const SEARCH_PLACEHOLDER = "Reference or receipt number";
 
 const KIND_ITEMS: Record<string, string> = {
 	[ALL]: "All kinds",
@@ -187,14 +198,25 @@ export const CallbacksListPage = (): ReactElement => {
 		void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
 	};
 
+	const box = useSearchTerm(search.q ?? "", (term) =>
+		setSearch({ q: term.trim() === "" ? undefined : term, ...firstPage }),
+	);
+	const searchInput = useRef<HTMLInputElement>(null);
+
+	const committed = (search.q ?? "").trim();
+
 	const rows = list.data?.data ?? [];
 	const pager = cursorPager(search, search.limit, list.data);
 	const rowsRef = useListHotkeys({
 		resource: "callbacks",
+		search: { ref: searchInput, label: "Search callbacks" },
 		hasRows: list.error === null && rows.length > 0,
 	});
 
 	const filters: ListFilter[] = [];
+	if (committed !== "") {
+		filters.push({ kind: "term", label: SEARCH_LABEL, value: committed });
+	}
 	if (search.kind !== undefined) {
 		filters.push({
 			kind: "value",
@@ -217,13 +239,15 @@ export const CallbacksListPage = (): ReactElement => {
 		});
 	}
 	const filtered = emptyFilterCopy("callbacks", filters);
-	const clearFilters = (): void =>
+	const clearFilters = (): void => {
+		box.clear();
 		setSearch({
 			kind: undefined,
 			outcome: undefined,
 			paymentIntent: undefined,
 			...firstPage,
 		});
+	};
 
 	return (
 		<div className="domain-list">
@@ -233,6 +257,38 @@ export const CallbacksListPage = (): ReactElement => {
 				</div>
 
 				<div className="domain-list__tools">
+					<InputGroup className="domain-search">
+						<InputGroupInput
+							ref={searchInput}
+							value={box.term}
+							placeholder={SEARCH_PLACEHOLDER}
+							aria-label={`Search callbacks by ${SEARCH_LABEL}`}
+							aria-keyshortcuts="/"
+							autoComplete="off"
+							spellCheck={false}
+							onChange={(event) => box.change(event.target.value)}
+							onKeyDown={(event) => {
+								if (event.key === "Enter") box.submit();
+							}}
+						/>
+						<InputGroupAddon>
+							<Search aria-hidden="true" />
+						</InputGroupAddon>
+						{box.term === "" ? null : (
+							<InputGroupAddon align="inline-end">
+								<InputGroupButton
+									size="icon-xs"
+									aria-label="Clear search"
+									onClick={() => {
+										box.clear();
+										searchInput.current?.focus();
+									}}
+								>
+									<X aria-hidden="true" />
+								</InputGroupButton>
+							</InputGroupAddon>
+						)}
+					</InputGroup>
 					<Select
 						items={KIND_ITEMS}
 						value={search.kind ?? ALL}
