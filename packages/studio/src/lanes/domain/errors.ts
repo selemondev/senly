@@ -40,6 +40,7 @@ export const DOMAIN_ERROR_STATUS: Record<DomainErrorCode, number> = {
 	payment_method_changed: 409,
 	unknown_test_clock: 404,
 	test_clock_advancing: 409,
+	test_clock_payment_in_progress: 409,
 	test_clocks_disabled: 404,
 	github_not_configured: 404,
 	github_repositories_unavailable: 502,
@@ -386,6 +387,31 @@ export const toTestClockDomainError = (
 				translated.code,
 				`${translated.message} The latest allowed time is ${new Date(latest * 1000).toISOString()}.`,
 			);
+};
+
+const TEST_CLOCK_DELETE_ERROR_CODES: Readonly<Record<string, DomainErrorCode>> =
+	{
+		...TEST_CLOCK_ERROR_CODES,
+		PAYMENT_IN_PROGRESS: "test_clock_payment_in_progress",
+	};
+
+const TEST_CLOCK_DELETE_REFUSALS: Readonly<Record<string, string>> = {
+	TEST_CLOCK_ADVANCING:
+		"This test clock is advancing. Wait for the advance to finish, then delete the clock.",
+	PAYMENT_IN_PROGRESS:
+		"A payment, refund or partly paid invoice on this clock has not settled. Advance the clock until it settles, or pay the invoice, then delete the clock.",
+};
+
+export const toTestClockDeleteDomainError = (
+	cause: unknown,
+): StudioDomainError => {
+	const translated = recodeBySdkCode(cause, TEST_CLOCK_DELETE_ERROR_CODES);
+	const sdkCode = apiErrorCode(cause);
+	const sentence =
+		sdkCode === null ? undefined : TEST_CLOCK_DELETE_REFUSALS[sdkCode];
+	return sentence === undefined
+		? translated
+		: new StudioDomainError(translated.code, sentence);
 };
 
 const GITHUB_REPOSITORIES_UNAVAILABLE = "GITHUB_REPOSITORIES_UNAVAILABLE";
