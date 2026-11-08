@@ -39,7 +39,7 @@ A prompt time moved into the window lands in its first 60 minutes, spread per in
 
 Each email can be switched off under `emails` in the dunning block.
 
-- `invoice.payment_failed` goes out after each failure with the amount, the attempt number of the maximum, the reason, the next prompt time in the customer's zone and the payment link.
+- `invoice.payment_failed` goes out after each failure with the amount, the attempt number of the maximum, the reason, the next prompt time in the customer's zone and the payment link. After a failed payment the customer started from the payment link, the email leaves out the attempt number.
 - `invoice.payment_retry_upcoming` goes out 24 hours before each prompt, set by `retryUpcoming.leadHours`. It is skipped when the prompt is closer than the lead, and the last one is a final notice.
 - `subscription.unpaid` goes out at the end with the payment link.
 
