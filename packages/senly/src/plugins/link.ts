@@ -542,6 +542,12 @@ export const linkPlugins = <Options extends SenlyOptions>(
 				jobQueue = new Queue(queueName, {
 					connection: failFastConnection(connection),
 				});
+				jobQueue.on("error", (error) => {
+					pluginContext.logger.error(
+						`Plugin job queue '${queueName}' reported an error.`,
+						error,
+					);
+				});
 				entry.setJobQueue(jobQueue);
 
 				startJobWorker = () => {
@@ -564,6 +570,12 @@ export const linkPlugins = <Options extends SenlyOptions>(
 					worker.on("failed", (job, error) => {
 						pluginContext.logger.error(
 							`Plugin job '${job?.name ?? "unknown"}' failed.`,
+							error,
+						);
+					});
+					worker.on("error", (error) => {
+						pluginContext.logger.error(
+							`Plugin job worker '${queueName}' reported an error.`,
 							error,
 						);
 					});
