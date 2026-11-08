@@ -62,6 +62,7 @@ import {
 } from "@/core/invoices/void-invoice";
 import { initiateProviderPaymentOrFail } from "@/core/payments/initiate-provider-payment";
 import { isUnsentPaymentIntent } from "@/core/payments/initiation-attempt";
+import { PaymentPromptEnqueueError } from "@/core/payments/prompt-enqueue-error";
 import { consumeStkPromptAllowance } from "@/core/payments/stk-prompt-limit";
 import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
 import { enqueueInvoiceAutoCharge } from "@/core/queue/queues/jobs";
@@ -1783,7 +1784,9 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 							ctx.context,
 							queues,
 							confirmedPaymentIntent,
-						);
+						).catch((error: unknown) => {
+							throw new PaymentPromptEnqueueError(error);
+						});
 						await claimed.complete(result, 200);
 
 						await runPostCommitEffects(ctx, {
