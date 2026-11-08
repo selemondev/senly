@@ -139,11 +139,6 @@ export const snapToWindow = (
 		: new Date(base.getTime() + spreadMinutes * MS_PER_MINUTE);
 };
 
-export const snapReminderToWindow = (
-	at: Date,
-	input: { zone: string; invoiceId: string; config: ResolvedDunningConfig },
-): Date => snapToWindow(at, input);
-
 const latestWindowInstantAtOrBefore = (
 	bound: Date,
 	zone: string,
