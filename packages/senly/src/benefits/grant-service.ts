@@ -44,6 +44,7 @@ type GrantPurchaseInput = {
 type RevokeScopeInput = {
 	customerId: string;
 	subscriptionId: string;
+	meterCredits?: "keep" | "only";
 };
 
 const GRANTABLE_SUBSCRIPTION_STATUSES: Partial<
@@ -558,7 +559,17 @@ export const revokeBenefitsForScope = async (
 		input.customerId,
 		input.subscriptionId,
 	);
-	await revokeGrants(ctx, grants);
+	if (!input.meterCredits) {
+		await revokeGrants(ctx, grants);
+		return;
+	}
+	const selected: BenefitGrantResponse[] = [];
+	for (const grant of grants) {
+		const benefit = await ctx.internalAdapter.findBenefitById(grant.benefit_id);
+		const meterCredit = benefit?.type === BenefitType.CREDITS;
+		if (meterCredit === (input.meterCredits === "only")) selected.push(grant);
+	}
+	await revokeGrants(ctx, selected);
 };
 
 export const revokeBenefitsForSubscriptionBenefits = async (
