@@ -2310,33 +2310,75 @@ const toProviderCallbackSummary = (
 	createdAt: isoFromUnix(unixFromDate(row.created_at)),
 });
 
+const callbackMatchesTerm = (
+	row: ProviderCallbackRow,
+	term: string,
+): boolean => {
+	const word = term.trim().toLowerCase();
+	return (
+		includesTerm(row.provider_reference, word) ||
+		includesTerm(row.receipt_number, word)
+	);
+};
+
 export const readProviderCallbacks = async (
 	ctx: DomainContext,
 	query: ProviderCallbackListQuery,
 ): Promise<ProviderCallbackList> => {
-	const { direction, bound } = cursorWindow(query, PROVIDER_CALLBACK_ID_PREFIX);
-	const where: DomainWhere[] = [];
+	const { direction, bound: start } = cursorWindow(
+		query,
+		PROVIDER_CALLBACK_ID_PREFIX,
+	);
+	const filters: DomainWhere[] = [];
 	if (query.outcome !== undefined) {
-		where.push({ field: "outcome", value: query.outcome });
+		filters.push({ field: "outcome", value: query.outcome });
 	}
 	if (query.kind !== undefined) {
-		where.push({ field: "kind", value: query.kind });
+		filters.push({ field: "kind", value: query.kind });
 	}
 	if (query.paymentIntent !== undefined) {
-		where.push({
+		filters.push({
 			field: "payment_intent_id",
 			value: query.paymentIntent.slice(INTENT_ID_PREFIX.length),
 		});
 	}
-	if (bound !== null) where.push(pastBound(direction, bound));
+	const term = query.search;
+	const pattern = term === undefined ? null : caseFoldedPattern(term.trim());
+	const or: DomainWhere[] =
+		pattern === null
+			? []
+			: (["provider_reference", "receipt_number"] as const).map((field) => ({
+					field,
+					value: pattern,
+					operator: "contains" as const,
+					connector: "OR" as const,
+				}));
+	const batch = term === undefined ? query.limit + 1 : SEARCH_SCAN_BATCH;
 
-	const rows = await ctx.adapter.findMany({
-		model: "provider_callbacks",
-		where,
-		limit: query.limit + 1,
-		sortBy: { field: "id", direction },
-	});
-	const cut = cursorPage(rows as ProviderCallbackRow[], query.limit, direction);
+	let bound = start;
+	const kept: ProviderCallbackRow[] = [];
+	for (;;) {
+		const and = [...filters];
+		if (bound !== null) and.push(pastBound(direction, bound));
+
+		const page = await ctx.adapter.findMany({
+			model: "provider_callbacks",
+			where: [...and, ...or],
+			limit: batch,
+			sortBy: { field: "id", direction },
+		});
+		const rows = page as ProviderCallbackRow[];
+
+		for (const row of rows) {
+			if (term === undefined || callbackMatchesTerm(row, term)) kept.push(row);
+		}
+
+		if (term === undefined || kept.length > query.limit) break;
+		if (rows.length < batch) break;
+		bound = rows[rows.length - 1]?.id ?? null;
+	}
+
+	const cut = cursorPage(kept, query.limit, direction);
 	return {
 		data: cut.rows.map(toProviderCallbackSummary),
 		hasMore: cut.hasMore,
