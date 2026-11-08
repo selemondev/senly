@@ -36,6 +36,7 @@ import {
 	flagUnconfirmedReversal,
 	isAwaitingReceipt,
 	isRefundUnsent,
+	markReversalResultNotReceived,
 	refundProcessingAttempt,
 } from "@/core/payments/refund-reversal-claim";
 import {
@@ -870,31 +871,16 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 										);
 									},
 									markReconciliationPending: async (statusQueried) => {
-										const metadata = (refund.provider_metadata ?? {}) as Record<
-											string,
-											unknown
-										>;
-										const previous = metadata.reconciliation as
-											| Record<string, unknown>
-											| null
-											| undefined;
-										await internalAdapter.updateRefund(refund.id, {
-											provider_metadata: {
-												...metadata,
-												reconciliation: {
-													...(previous?.reason ===
-													"reversal_claimed_by_another_refund"
-														? previous
-														: { reason: "reversal_result_not_received" }),
-													pending: true,
-													last_reconcile_attempt_at_ms: realClock
-														.now()
-														.getTime(),
-													status_query_initiated: statusQueried,
-												},
-											},
-										});
-										written.add(refund.id);
+										if (
+											await markReversalResultNotReceived(
+												adapter,
+												internalAdapter,
+												refund.id,
+												statusQueried,
+											)
+										) {
+											written.add(refund.id);
+										}
 									},
 									logger: deps.context.logger,
 								},
