@@ -133,10 +133,12 @@ A `FILE_DOWNLOADS` benefit holds files the customer downloads after purchase. Fi
 
 `POST /benefits/:id/files` uploads one file as `multipart/form-data`, in a field named `file`, up to 25 MB.
 
-```bash title="Terminal"
-curl -X POST http://localhost:3000/api/billing/benefits/ben_01923f3a-7c2e-7000-8000-000000000070/files \
-  -F "file=@handbook.pdf"
+```ts title="src/benefit-files.ts"
+export const uploadBenefitFile = (benefitId: string, request: Request) =>
+	billing.$api.benefits.files.upload({ params: { id: benefitId }, request });
 ```
+
+The app passes its own upload request, after its own sign-in check, as `request`.
 
 `GET /benefits/:id/files` lists the files, and `DELETE /benefits/:id/files/:fileId` removes one. Customers download files from the [benefit portal](/docs/customer-portal), through a link that works for 5 minutes.
 

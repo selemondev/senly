@@ -9,19 +9,17 @@ A checkout session charges a buyer for one or more prices over M-PESA and holds 
 
 `POST /checkout/sessions` creates an `OPEN` session. The response holds the session, its `public_token` and its checkout link in `url`.
 
-```bash title="Terminal"
-curl -X POST http://localhost:3000/api/billing/checkout/sessions \
-  -H "content-type: application/json" \
-  -d '{
-    "mode": "PAYMENT",
-    "customer_id": "cus_01923f3a-7c2e-7000-8000-000000000010",
-    "line_items": [
-      { "price_id": "price_01923f3a-7c2e-7000-8000-000000000020", "quantity": 2 }
-    ],
-    "success_url": "/checkout/success",
-    "cancel_url": "/checkout/cancel",
-    "checkout": { "base_url": "https://duka.example.co.ke" }
-  }'
+```ts title="src/checkout.ts"
+const session = await billing.checkout.sessions.create({
+	mode: "PAYMENT",
+	customer_id: "cus_01923f3a-7c2e-7000-8000-000000000010",
+	line_items: [
+		{ price_id: "price_01923f3a-7c2e-7000-8000-000000000020", quantity: 2 },
+	],
+	success_url: "/checkout/success",
+	cancel_url: "/checkout/cancel",
+	checkout: { base_url: "https://duka.example.co.ke" },
+});
 ```
 
 | Body field              | Value                                                                                            |
@@ -47,20 +45,18 @@ curl -X POST http://localhost:3000/api/billing/checkout/sessions \
 
 A session with `mode: "SUBSCRIPTION"` sells recurring and metered prices and starts a subscription when it completes.
 
-```bash title="Terminal"
-curl -X POST http://localhost:3000/api/billing/checkout/sessions \
-  -H "content-type: application/json" \
-  -d '{
-    "mode": "SUBSCRIPTION",
-    "customer_email": "amina.wanjiru@example.co.ke",
-    "line_items": [
-      { "price_id": "price_01923f3a-7c2e-7000-8000-000000000030", "quantity": 1 }
-    ],
-    "trial_period_days": 14,
-    "success_url": "/account/plan",
-    "cancel_url": "/pricing",
-    "checkout": { "base_url": "https://duka.example.co.ke" }
-  }'
+```ts title="src/checkout.ts"
+const session = await billing.checkout.sessions.create({
+	mode: "SUBSCRIPTION",
+	customer_email: "amina.wanjiru@example.co.ke",
+	line_items: [
+		{ price_id: "price_01923f3a-7c2e-7000-8000-000000000030", quantity: 1 },
+	],
+	trial_period_days: 14,
+	success_url: "/account/plan",
+	cancel_url: "/pricing",
+	checkout: { base_url: "https://duka.example.co.ke" },
+});
 ```
 
 - The first pay call starts the subscription with the paying phone as its payment method and finalizes its first invoice, taking any customer balance. The M-PESA prompt asks for that invoice's `amount_due`, and the payment pays the invoice.
@@ -80,20 +76,18 @@ curl -X POST http://localhost:3000/api/billing/checkout/sessions \
 
 A session created with `customer_email` in place of `customer_id` sells to a buyer with no customer record.
 
-```bash title="Terminal"
-curl -X POST http://localhost:3000/api/billing/checkout/sessions \
-  -H "content-type: application/json" \
-  -d '{
-    "mode": "PAYMENT",
-    "customer_email": "amina.wanjiru@example.co.ke",
-    "customer_name": "Amina Wanjiru",
-    "line_items": [
-      { "price_id": "price_01923f3a-7c2e-7000-8000-000000000020", "quantity": 1 }
-    ],
-    "success_url": "/checkout/success",
-    "cancel_url": "/checkout/cancel",
-    "checkout": { "base_url": "https://duka.example.co.ke" }
-  }'
+```ts title="src/checkout.ts"
+const session = await billing.checkout.sessions.create({
+	mode: "PAYMENT",
+	customer_email: "amina.wanjiru@example.co.ke",
+	customer_name: "Amina Wanjiru",
+	line_items: [
+		{ price_id: "price_01923f3a-7c2e-7000-8000-000000000020", quantity: 1 },
+	],
+	success_url: "/checkout/success",
+	cancel_url: "/checkout/cancel",
+	checkout: { base_url: "https://duka.example.co.ke" },
+});
 ```
 
 - The session reuses the customer with that email, or creates one with `customer_name`.

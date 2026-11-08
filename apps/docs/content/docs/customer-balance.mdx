@@ -63,11 +63,15 @@ Every movement writes one immutable balance transaction. A single transaction mo
 
 A grant credits the balance; a debit spends it. Both are type `ADJUSTMENT`.
 
-```bash title="Terminal"
-curl -X POST http://localhost:3000/api/billing/customers/cus_01923f3a-7c2e-7000-8000-000000000001/balance_transactions \
-  -H "content-type: application/json" \
-  -H "Idempotency-Key: goodwill-credit-2026-11" \
-  -d '{ "amount": 50000, "description": "Goodwill credit" }'
+```ts title="src/balance.ts"
+const transaction = await billing.customers.balanceTransactions.create(
+	{
+		id: "cus_01923f3a-7c2e-7000-8000-000000000001",
+		amount: 50000,
+		description: "Goodwill credit",
+	},
+	{ idempotencyKey: "goodwill-credit-2026-11" },
+);
 ```
 
 ```json title="Response"
@@ -98,8 +102,10 @@ curl -X POST http://localhost:3000/api/billing/customers/cus_01923f3a-7c2e-7000-
 
 `POST /invoices/:id/apply_balance` applies the balance to one `OPEN` or `UNCOLLECTIBLE` invoice, up to its `amount_due`.
 
-```bash title="Terminal"
-curl -X POST http://localhost:3000/api/billing/invoices/in_01923f3a-7c2e-7000-8000-000000000040/apply_balance
+```ts title="src/balance.ts"
+const invoice = await billing.invoices.applyBalance({
+	id: "in_01923f3a-7c2e-7000-8000-000000000040",
+});
 ```
 
 ```json title="Response"
@@ -196,10 +202,11 @@ A paybill payment arrives with a receipt number, an account reference, the payer
 
 The `created_*` filters bound `created_at` in unix seconds, and `status` takes the four values above.
 
-```bash title="Terminal"
-curl -X POST http://localhost:3000/api/billing/payment_receipts/rcpt_01923f3a-7c2e-7000-8000-000000000060/credit \
-  -H "content-type: application/json" \
-  -d '{ "customer": "cus_01923f3a-7c2e-7000-8000-000000000001" }'
+```ts title="src/receipts.ts"
+const receipt = await billing.paymentReceipts.credit({
+	id: "rcpt_01923f3a-7c2e-7000-8000-000000000060",
+	customer: "cus_01923f3a-7c2e-7000-8000-000000000001",
+});
 ```
 
 ```json title="Response"
@@ -231,10 +238,11 @@ A refund of a credited paybill payment takes the money from the customer's balan
 
 M-PESA has no chargeback dispute; Safaricom undoes a payment only through a reversal. `POST /payment_intents/:id/external_reversals` records a reversal made outside the app as a refund with reason `EXTERNAL_REVERSAL` and status `SUCCEEDED`.
 
-```bash title="Terminal"
-curl -X POST http://localhost:3000/api/billing/payment_intents/pi_01923f3a-7c2e-7000-8000-000000000070/external_reversals \
-  -H "content-type: application/json" \
-  -d '{ "provider_reference": "QKT7R2M9XY" }'
+```ts title="src/reversals.ts"
+const refund = await billing.paymentIntents.externalReversals.create({
+	id: "pi_01923f3a-7c2e-7000-8000-000000000070",
+	provider_reference: "QKT7R2M9XY",
+});
 ```
 
 ```json title="Response"

@@ -9,20 +9,18 @@ A payment link is one reusable URL for a fixed set of prices, and each buyer who
 
 `POST /payment_links` creates an active link. The response holds the link, prefixed `plink_`, with its public token and its `url`.
 
-```bash title="Terminal"
-curl -X POST http://localhost:3000/api/billing/payment_links \
-  -H "content-type: application/json" \
-  -d '{
-    "mode": "PAYMENT",
-    "line_items": [
-      { "price_id": "price_01923f3a-7c2e-7000-8000-000000000020", "quantity": 1 }
-    ],
-    "success_url": "/checkout/success",
-    "cancel_url": "/shop",
-    "checkout": { "base_url": "https://duka.example.co.ke", "path": "/buy" },
-    "allow_promotion_codes": true,
-    "metadata": { "campaign": "nairobi-launch" }
-  }'
+```ts title="src/payment-links.ts"
+const link = await billing.paymentLinks.create({
+	mode: "PAYMENT",
+	line_items: [
+		{ price_id: "price_01923f3a-7c2e-7000-8000-000000000020", quantity: 1 },
+	],
+	success_url: "/checkout/success",
+	cancel_url: "/shop",
+	checkout: { base_url: "https://duka.example.co.ke", path: "/buy" },
+	allow_promotion_codes: true,
+	metadata: { campaign: "nairobi-launch" },
+});
 ```
 
 | Body field              | Value                                                                                |
@@ -48,10 +46,11 @@ curl -X POST http://localhost:3000/api/billing/payment_links \
 | `GET /payment_links/{id}`  | Returns one link.                                         |
 | `POST /payment_links/{id}` | Changes `active`, `allow_promotion_codes` and `metadata`. |
 
-```bash title="Terminal"
-curl -X POST http://localhost:3000/api/billing/payment_links/plink_01923f3a-7c2e-7000-8000-000000000080 \
-  -H "content-type: application/json" \
-  -d '{ "active": false }'
+```ts title="src/payment-links.ts"
+const link = await billing.paymentLinks.update({
+	id: "plink_01923f3a-7c2e-7000-8000-000000000080",
+	active: false,
+});
 ```
 
 - `active: false` deactivates the link; `active: true` turns it back on.
