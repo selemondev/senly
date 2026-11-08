@@ -819,6 +819,7 @@ const applyToLockedInvoice = async (
 		gross: applied,
 		invoiceTotal: total,
 		invoiceTax: Number(invoice.tax),
+		paidBefore: amountPaid,
 	});
 	const recorded = await recordMovement(
 		internalAdapter,
