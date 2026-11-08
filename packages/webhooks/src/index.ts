@@ -78,6 +78,12 @@ const HMAC_KEY_ALGORITHM = { name: "HMAC", hash: "SHA-256" } as const;
 const V1_SIGNATURE_PATTERN =
 	/^v1,((?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?)$/;
 const textEncoder = new TextEncoder();
+const UNPADDED_SECRET_PATTERN = /^[A-Za-z0-9+/_-]*$/;
+
+/** Fewest bytes a Standard Webhooks signing secret decodes to. */
+export const WEBHOOK_SECRET_MIN_BYTES = 24;
+/** Most bytes a Standard Webhooks signing secret decodes to. */
+export const WEBHOOK_SECRET_MAX_BYTES = 64;
 
 const decodeBase64 = (value: string): Uint8Array<ArrayBuffer> => {
 	const binary = atob(value);
@@ -98,10 +104,31 @@ const encodeBase64 = (value: ArrayBuffer): string => {
 };
 
 export const extractKey = (secret: string): Uint8Array<ArrayBuffer> => {
-	const base64 = secret.startsWith(SECRET_PREFIX)
+	const encoded = secret.startsWith(SECRET_PREFIX)
 		? secret.slice(SECRET_PREFIX.length)
 		: secret;
-	return decodeBase64(base64);
+	const unpadded = encoded.replace(/={1,2}$/, "");
+	if (!UNPADDED_SECRET_PATTERN.test(unpadded) || unpadded.length % 4 === 1) {
+		throw new Error("webhooks: the signing secret is not base64 or base64url");
+	}
+	const base64 = unpadded.replaceAll("-", "+").replaceAll("_", "/");
+	return decodeBase64(base64.padEnd(Math.ceil(base64.length / 4) * 4, "="));
+};
+
+/** Describes why a signing secret is unusable, or returns undefined for a secret of 24 to 64 bytes. */
+export const findWebhookSecretProblem = (
+	secret: string,
+): string | undefined => {
+	let bytes: number;
+	try {
+		bytes = extractKey(secret).length;
+	} catch {
+		return "is not base64 or base64url, with or without the whsec_ prefix";
+	}
+	if (bytes < WEBHOOK_SECRET_MIN_BYTES || bytes > WEBHOOK_SECRET_MAX_BYTES) {
+		return `decodes to ${bytes} bytes; it needs ${WEBHOOK_SECRET_MIN_BYTES} to ${WEBHOOK_SECRET_MAX_BYTES}`;
+	}
+	return undefined;
 };
 
 const importHmacKey = (secret: string, usages: KeyUsage[]) =>

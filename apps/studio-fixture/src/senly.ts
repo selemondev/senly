@@ -12,7 +12,8 @@ export const senly = createSenly({
 	baseURL: process.env.SENLY_BASE_URL ?? "http://127.0.0.1:3000",
 	secret:
 		process.env.SENLY_WEBHOOK_SECRET === undefined
-			? (process.env.SENLY_FIXTURE_SECRET ?? "senly-studio-fixture-secret")
+			? (process.env.SENLY_FIXTURE_SECRET ??
+				"whsec_c2VubHktc3R1ZGlvLWZpeHR1cmUtc2lnbmluZy1rZXk=")
 			: undefined,
 	database: pool,
 	redis: ioRedisAdapter({
