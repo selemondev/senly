@@ -124,6 +124,7 @@ const handshake = () =>
 		nodeEnv: "development",
 		readOnly: false,
 		testClocks: false,
+		billingTimeZone: "Africa/Nairobi",
 	});
 
 const bootSystem = async (
