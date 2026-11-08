@@ -226,7 +226,11 @@ const checkCustomerBalancePostings = async (
 					{ field: "from_balance", value: true },
 					{
 						field: "status",
-						value: [RefundStatus.PENDING, RefundStatus.PROCESSING],
+						value: [
+							RefundStatus.PENDING,
+							RefundStatus.PROCESSING,
+							RefundStatus.FAILED,
+						],
 						operator: "in",
 					},
 				],
