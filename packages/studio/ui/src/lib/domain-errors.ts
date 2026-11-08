@@ -104,7 +104,7 @@ const LANE_COPY: Record<DomainErrorCode, LaneCopy> = {
 	},
 	balance_write_in_progress: {
 		title: "This change is still being saved",
-		body: "The first attempt with these details is still running on the instance. Submit again in a moment; the same request returns that change instead of making a second one.",
+		body: "The first attempt with these details is still running on the instance. Submit again in a moment.",
 	},
 	balance_write_reused: {
 		title: "The details changed after the first attempt",
