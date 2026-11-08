@@ -204,6 +204,7 @@ export enum EventsEnum {
 	INVOICE_FINALIZED = "invoice.finalized",
 	INVOICE_PAID = "invoice.paid",
 	INVOICE_PAYMENT_FAILED = "invoice.payment_failed",
+	INVOICE_PAYMENT_RETRY_UPCOMING = "invoice.payment_retry_upcoming",
 	INVOICE_VOIDED = "invoice.voided",
 	INVOICE_MARKED_UNCOLLECTIBLE = "invoice.marked_uncollectible",
 	INVOICE_SENT = "invoice.sent",

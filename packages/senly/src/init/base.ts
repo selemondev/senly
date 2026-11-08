@@ -26,6 +26,7 @@ import { isSimulatorRequest } from "../providers/daraja/simulator/deliver";
 import { createRateLimiters } from "../redis/rate-limit";
 import { logStartupWarning } from "../runtime/instance";
 import { createServiceAppLogger, initRuntimeLogging } from "../runtime/logging";
+import { resolveDunningConfig } from "../subscriptions/retry-policy";
 import { canonicalTimeZone } from "../subscriptions/zoned-time";
 import type { PaymentContext, TestClockResponse } from "../types/context";
 import type { SenlyOptions } from "../types/init";
@@ -298,6 +299,8 @@ export const initSenly = <Options extends SenlyOptions>(
 			`billingTimeZone "${options.billingTimeZone}" is not an IANA time zone. Set it to a name such as Africa/Nairobi or Europe/London, or remove it to use Africa/Nairobi.`,
 		);
 	}
+
+	resolveDunningConfig(options.dunning);
 
 	const loggingConfigured = isSchemaIntrospectionRun()
 		? Promise.resolve()
