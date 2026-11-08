@@ -34,6 +34,7 @@ const isRowId = (model: ModelName, id: string | number): boolean => {
 const findCursorRows = async <M extends ModelName>(
 	findOne: AdapterOperations["findOne"],
 	model: M,
+	filters: Where[],
 	page: CursorPageRequest,
 ) => {
 	const findCursorRow = async (
@@ -42,7 +43,7 @@ const findCursorRows = async <M extends ModelName>(
 	) => {
 		if (id === undefined) return null;
 		if (!isRowId(model, id)) throw new InvalidCursorError(param);
-		const row = await findOne(model, [{ field: "id", value: id }]);
+		const row = await findOne(model, [...filters, { field: "id", value: id }]);
 		if (!row) throw new InvalidCursorError(param);
 		return row;
 	};
@@ -59,7 +60,12 @@ export const createCursorPager =
 	}: Pick<AdapterOperations, "findMany" | "findOne">): CursorPager =>
 	async (model, filters, page) => {
 		const pageSize = page.limit ?? DEFAULT_PAGE_SIZE;
-		const { after, before } = await findCursorRows(findOne, model, page);
+		const { after, before } = await findCursorRows(
+			findOne,
+			model,
+			filters,
+			page,
+		);
 		const where = [...filters];
 		const backward = before !== null;
 		if (after) {
@@ -101,7 +107,12 @@ export const createKeysetPager =
 			throw new Error("Keyset pages take AND-only filters.");
 		}
 		const pageSize = page.limit ?? DEFAULT_PAGE_SIZE;
-		const { after, before } = await findCursorRows(findOne, model, page);
+		const { after, before } = await findCursorRows(
+			findOne,
+			model,
+			filters,
+			page,
+		);
 		const cursor = after ?? before;
 		const backward = after === null && before !== null;
 		const flipped = sort.direction === "desc" ? "asc" : "desc";
