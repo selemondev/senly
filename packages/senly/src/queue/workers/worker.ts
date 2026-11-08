@@ -5509,6 +5509,18 @@ const endSubscriptionTrial = async (
 			subscriptionId: data.subscription_id,
 			subscription,
 			scope: "subscription.canceled.trial_end",
+			stillDue: async () => {
+				const locked = await internalAdapter.findSubscriptionById(
+					data.subscription_id,
+				);
+				return (
+					locked?.status === SubscriptionStatus.TRIALING &&
+					locked.cancel_at_period_end &&
+					locked.trial_end !== null &&
+					locked.trial_end * 1000 <= now().getTime() &&
+					locked.current_period_end === subscription.current_period_end
+				);
+			},
 		});
 		return;
 	}
