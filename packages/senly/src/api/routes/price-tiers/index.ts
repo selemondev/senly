@@ -2,7 +2,11 @@ import { ApiError } from "@senly/errors";
 import { AuditAction, AuditActor, EventsEnum, Model } from "@senly/shared";
 import * as z from "zod";
 
-import { commonHeaders } from "@/core/api/constant";
+import {
+	commonHeaders,
+	endingBeforeDescription,
+	startingAfterDescription,
+} from "@/core/api/constant";
 import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
 import { versionMiddleware } from "@/core/api/middlewares/version";
 import { emitEvent } from "@/core/api/utils/emit-events";
@@ -26,11 +30,13 @@ import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { realClock } from "@/core/context/clock";
 import type {
 	PriceTierCreateRequest,
+	PriceTierListRequest,
 	PriceTierListResponse,
 	PriceTierResponse,
 } from "@/core/schemas";
 import {
 	priceTierCreateRequestSchema,
+	priceTierListRequestSchema,
 	priceTierPriceRequestSchema,
 } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
@@ -100,8 +106,16 @@ const priceTierListResponseOpenApiSchema: BetterCallOpenAPISchema = {
 			items: priceTierResponseOpenApiSchema,
 		},
 		price_id: publicIdOpenApi("price"),
+		has_more: {
+			type: "boolean",
+			description: "Whether there are more results beyond this page.",
+		},
+		url: {
+			type: "string",
+			description: "The URL for this list endpoint.",
+		},
 	},
-	required: ["object", "data", "price_id"],
+	required: ["object", "data", "price_id", "has_more", "url"],
 };
 
 const priceTierDeleteResponseOpenApiSchema: BetterCallOpenAPISchema = {
@@ -234,6 +248,7 @@ const buildPriceTiersResult = (
 		object: "list",
 		data: tiers,
 		price_id: priceId,
+		has_more: false,
 	};
 };
 
@@ -850,12 +865,42 @@ export const listPriceTiers = (rateLimiter: RateLimiters) =>
 			operationId: "listPriceTiers",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
 			params: priceTierPriceRequestSchema,
+			query: priceTierListRequestSchema,
 			metadata: {
+				$Infer: { query: {} as PriceTierListRequest },
 				openapi: openapi({
 					summary: "List price tiers",
 					tags: ["Price Tiers"],
 					description:
-						"List all price tiers for a TIERED or VOLUME pricing model price, sorted by up_to in ascending order with the infinity tier last.",
+						"List the tiers of a TIERED or VOLUME pricing model price, newest first: the infinity tier, then the other tiers by descending up_to.",
+					parameters: [
+						{
+							name: "limit",
+							in: "query",
+							required: false,
+							schema: {
+								type: "integer",
+								minimum: 1,
+								maximum: 100,
+								default: 10,
+							},
+							description: "Number of tiers to return (1-100)",
+						},
+						{
+							name: "starting_after",
+							in: "query",
+							required: false,
+							schema: { type: "integer", minimum: 1 },
+							description: startingAfterDescription,
+						},
+						{
+							name: "ending_before",
+							in: "query",
+							required: false,
+							schema: { type: "integer", minimum: 1 },
+							description: endingBeforeDescription,
+						},
+					],
 					responses: {
 						"200": {
 							description: "Price tiers retrieved successfully",
@@ -904,8 +949,13 @@ export const listPriceTiers = (rateLimiter: RateLimiters) =>
 				const price = await ctx.context.internalAdapter.findPriceById(price_id);
 				ensureTieredPrice(price);
 
-				const result =
-					await ctx.context.internalAdapter.findPriceTiersByPrice(price_id);
+				const { limit, starting_after, ending_before } = ctx.query;
+				const result = await ctx.context.internalAdapter.listPriceTiers(
+					price_id,
+					limit,
+					starting_after,
+					ending_before,
+				);
 
 				emitEvent(ctx.context, {
 					type: "price_tier.listed",
