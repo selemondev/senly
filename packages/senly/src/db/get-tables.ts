@@ -2584,6 +2584,21 @@ const getLegacyTables = (): SenlyDBSchema => {
 					},
 				},
 
+				copiedFromItemId: {
+					type: "uuid",
+					fieldName: "copied_from_item_id",
+					required: false,
+					references: {
+						model: "subscription_item",
+						field: "id",
+						onDelete: "no action",
+					},
+					validator: {
+						input: z.uuid().optional(),
+						output: z.uuid().optional(),
+					},
+				},
+
 				createdAt: {
 					type: "date",
 					fieldName: "created_at",
@@ -2613,6 +2628,10 @@ const getLegacyTables = (): SenlyDBSchema => {
 						fields: ["subscriptionId"],
 					},
 					{ name: "subscription_item_price_idx", fields: ["priceId"] },
+					{
+						name: "subscription_item_copied_from_item_idx",
+						fields: ["copiedFromItemId"],
+					},
 				],
 			},
 
