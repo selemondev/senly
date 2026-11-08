@@ -62,6 +62,23 @@ export const benefitFileResponseSchema = z.object({
 	updated_at: TimestampSchema.nullable(),
 });
 
+export const benefitFileListSchema = z
+	.object({
+		limit: z.coerce.number().int().positive().max(100).default(10),
+		starting_after: BenefitFileIdSchema.optional(),
+		ending_before: BenefitFileIdSchema.optional(),
+	})
+	.refine((data) => !(data.starting_after && data.ending_before), {
+		message: "starting_after and ending_before are mutually exclusive",
+	});
+
+export const benefitFileListResponseSchema = z.object({
+	object: z.literal("list"),
+	data: z.array(benefitFileResponseSchema),
+	has_more: z.boolean(),
+	url: z.string(),
+});
+
 export const benefitOauthLinkResponseSchema = z.object({
 	id: BenefitOauthLinkIdSchema,
 	object: z.literal("benefit_oauth_link"),
@@ -98,6 +115,10 @@ export type BenefitFulfillmentResponse = z.infer<
 	typeof benefitFulfillmentResponseSchema
 >;
 export type BenefitFileResponse = z.infer<typeof benefitFileResponseSchema>;
+export type BenefitFileListRequest = z.infer<typeof benefitFileListSchema>;
+export type BenefitFileListResponse = z.infer<
+	typeof benefitFileListResponseSchema
+>;
 export type BenefitOauthLinkResponse = z.infer<
 	typeof benefitOauthLinkResponseSchema
 >;
