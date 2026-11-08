@@ -18,6 +18,7 @@ import type {
 } from "@/core/runtime/events";
 import type { PaymentIntentResponse } from "@/core/schemas";
 import { agentGuidanceSchema } from "@/core/schemas/versions/2026-08-27/api/payment-intent.schema";
+import { tunnelEventsToken } from "@/core/security/instance-key";
 import type { InternalAdapter } from "@/core/types/context";
 
 import { tunnelPluginEnabled } from "./reconcile";
@@ -73,7 +74,7 @@ const tunnelErrors = defineSenlyErrors("tunnel", {
 	},
 	eventsUnauthorized: {
 		code: "TUNNEL_EVENTS_UNAUTHORIZED",
-		message: "Missing or invalid instance secret.",
+		message: "Missing or invalid tunnel events token.",
 		statusCode: 401,
 	},
 });
@@ -291,7 +292,7 @@ const eventsAfter = (
 
 const BEARER_SCHEME = "bearer ";
 
-const hasInstanceSecret = (
+const hasTunnelEventsToken = (
 	authorization: string | null | undefined,
 	secret: string | undefined,
 ): boolean => {
@@ -306,7 +307,7 @@ const hasInstanceSecret = (
 		createHash("sha256")
 			.update(authorization.slice(BEARER_SCHEME.length))
 			.digest(),
-		createHash("sha256").update(secret).digest(),
+		createHash("sha256").update(tunnelEventsToken(secret)).digest(),
 	);
 };
 
@@ -321,10 +322,10 @@ export const createTunnelEventsEndpoint = (
 			metadata: {
 				openapi: {
 					description:
-						"Dev-only: live payment events for the local tunnel, as server-sent events. Send the instance secret as a bearer token, and the last received event id as Last-Event-ID to replay missed events.",
+						"Dev-only: live payment events for the local tunnel, as server-sent events. Send the tunnel events token derived from the instance secret (`tunnelEventsToken` from `@senly/core/security`) as a bearer token, and the last received event id as Last-Event-ID to replay missed events.",
 					responses: {
 						"200": { description: "Event stream" },
-						"401": { description: "Missing or invalid instance secret" },
+						"401": { description: "Missing or invalid tunnel events token" },
 						"404": { description: "Not available outside development" },
 					},
 				},
@@ -335,7 +336,7 @@ export const createTunnelEventsEndpoint = (
 				throw tunnelErrors.eventsNotFound();
 			}
 			if (
-				!hasInstanceSecret(
+				!hasTunnelEventsToken(
 					ctx.headers?.get("authorization"),
 					ctx.context.secret,
 				)
