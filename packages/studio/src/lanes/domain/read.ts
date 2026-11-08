@@ -169,6 +169,7 @@ export type SdkCustomer = {
 	external_id: string | null;
 	metadata?: unknown;
 	test_clock_id?: string | null;
+	time_zone?: string | null;
 	created_at: number;
 };
 
@@ -194,6 +195,8 @@ export type SdkSubscription = {
 	ended_at: number | null;
 	paused_at: number | null;
 	resumes_at: number | null;
+	billing_time_zone: string;
+	billing_cycle_anchor: number | null;
 	days_until_due: number | null;
 	created_at: number;
 };
@@ -1739,6 +1742,7 @@ export const readCustomerDetail = async (
 		customer: {
 			...toCustomerSummary(customer),
 			metadata: customer.metadata ?? null,
+			timeZone: customer.time_zone ?? null,
 		},
 		subscriptions: subscriptions.data.map(toSubscription),
 		paymentIntents: paymentIntents.data.map(toPaymentIntent),
@@ -4428,6 +4432,8 @@ const toSubscriptionFull = (
 	endedAt: isoOrNull(subscription.ended_at),
 	pausedAt: isoOrNull(subscription.paused_at),
 	resumesAt: isoOrNull(subscription.resumes_at),
+	billingTimeZone: subscription.billing_time_zone,
+	billingCycleAnchor: isoOrNull(subscription.billing_cycle_anchor),
 	daysUntilDue: subscription.days_until_due,
 });
 

@@ -43,11 +43,12 @@ import {
 import {
 	formatDate,
 	formatMoney,
+	handshakeTimeZone,
 	isPastDue,
 	shortId,
 } from "../../lib/domain-format";
 import type { StatusTone } from "../../lib/domain-format";
-import { useInvoice } from "../../lib/queries";
+import { useInvoice, useSubscription } from "../../lib/queries";
 import { useRegisterActions } from "../../shell/action-registry";
 import type { StudioAction } from "../../shell/action-registry";
 import { useConnection } from "../../shell/connection";
@@ -245,10 +246,35 @@ const lineActionsColumn = ({
 const periodLabel = (
 	start: string | null,
 	end: string | null,
+	timeZone: string | undefined,
 ): string | null =>
 	start === null && end === null
 		? null
-		: `${formatDate(start)}–${formatDate(end)}`;
+		: `${formatDate(start, timeZone)}–${formatDate(end, timeZone)}`;
+
+const SubscriptionPeriodField = ({
+	subscriptionId,
+	start,
+	end,
+}: {
+	subscriptionId: string;
+	start: string | null;
+	end: string | null;
+}): ReactElement => {
+	const client = useDomainClient();
+	const { handshake } = useConnection();
+	const subscription = useSubscription(client, subscriptionId);
+	const timeZone =
+		subscription.data?.subscription.billingTimeZone ??
+		(subscription.error === null ? undefined : handshakeTimeZone(handshake));
+	return (
+		<Field
+			label="Period"
+			value={periodLabel(start, end, timeZone)}
+			title={timeZone}
+		/>
+	);
+};
 
 const SKELETON: ReadonlyArray<SkeletonCard> = [
 	{ kind: "fields", title: "Details", count: 6 },
@@ -497,10 +523,22 @@ export const InvoiceDetailPage = (): ReactElement => {
 						}
 						hideWhenNull
 					/>
-					<Field
-						label="Period"
-						value={periodLabel(invoice.periodStart, invoice.periodEnd)}
-					/>
+					{invoice.subscriptionId === null ? (
+						<Field
+							label="Period"
+							value={periodLabel(
+								invoice.periodStart,
+								invoice.periodEnd,
+								undefined,
+							)}
+						/>
+					) : (
+						<SubscriptionPeriodField
+							subscriptionId={invoice.subscriptionId}
+							start={invoice.periodStart}
+							end={invoice.periodEnd}
+						/>
+					)}
 					<Field
 						label="Subscription"
 						mono

@@ -16,6 +16,7 @@ export type StudioInstance = {
 		version?: string;
 		database?: unknown;
 		testClocks?: boolean;
+		billingTimeZone?: string;
 		telemetry?: unknown;
 	};
 	$schema?: {
@@ -48,6 +49,20 @@ export const resolveApiVersion = (instance: StudioInstance): string => {
 export const testClocksEnabled = (instance: StudioInstance): boolean =>
 	instance.options.testClocks === true &&
 	instance.$api?.testClocks !== undefined;
+
+const DEFAULT_BILLING_TIME_ZONE = "Africa/Nairobi";
+
+export const billingTimeZoneOf = (instance: StudioInstance): string => {
+	const zone = instance.options.billingTimeZone;
+	if (zone === undefined) return DEFAULT_BILLING_TIME_ZONE;
+	try {
+		return new Intl.DateTimeFormat("en-US", {
+			timeZone: zone,
+		}).resolvedOptions().timeZone;
+	} catch {
+		return DEFAULT_BILLING_TIME_ZONE;
+	}
+};
 
 export const createStudioLanes = (input: {
 	instance: StudioInstance;

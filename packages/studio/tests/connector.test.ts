@@ -28,6 +28,7 @@ const bootConnector = async (
 		nodeEnv: "development",
 		readOnly,
 		testClocks: false,
+		billingTimeZone: "Africa/Nairobi",
 	});
 	const server = await bootOnFreePort((port) =>
 		startStudioConnector({
