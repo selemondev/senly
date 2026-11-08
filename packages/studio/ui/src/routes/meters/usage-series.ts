@@ -50,6 +50,16 @@ export const meteredValue = (
 	return Number.isFinite(value) ? value : null;
 };
 
+export const uniqueValue = (
+	properties: UsageEventSummary["properties"],
+	property: string | null,
+): string | null => {
+	if (property === null) return null;
+	const raw = properties[property];
+	if (typeof raw === "string") return raw;
+	return Number.isSafeInteger(raw) ? String(raw) : null;
+};
+
 type Meter = Pick<MeterSummary, "aggregation" | "aggregationProperty">;
 
 const customerFigure = (
@@ -57,14 +67,29 @@ const customerFigure = (
 	meter: Meter,
 ): number => {
 	if (meter.aggregation === "COUNT") return events.length;
+	if (meter.aggregation === "UNIQUE_COUNT") {
+		const distinct = new Set<string>();
+		for (const event of events) {
+			const value = uniqueValue(event.properties, meter.aggregationProperty);
+			if (value !== null) distinct.add(value);
+		}
+		return distinct.size;
+	}
 	let figure: number | null = null;
 	let newest = Number.NEGATIVE_INFINITY;
+	let sum = 0;
+	let count = 0;
 	for (const event of events) {
 		const value = meteredValue(event.properties, meter.aggregationProperty);
 		if (value === null) continue;
 		if (meter.aggregation === "SUM") figure = (figure ?? 0) + value;
 		else if (meter.aggregation === "MAX") {
 			figure = figure === null ? value : Math.max(figure, value);
+		} else if (meter.aggregation === "MIN") {
+			figure = figure === null ? value : Math.min(figure, value);
+		} else if (meter.aggregation === "AVG") {
+			sum += value;
+			count += 1;
 		} else {
 			const at = Date.parse(event.timestamp);
 			if (at >= newest) {
@@ -72,6 +97,9 @@ const customerFigure = (
 				figure = value;
 			}
 		}
+	}
+	if (meter.aggregation === "AVG") {
+		return count === 0 ? 0 : Math.round(sum / count);
 	}
 	return figure ?? 0;
 };
@@ -117,6 +145,9 @@ export const figureLabel = (meter: Meter): string => {
 	if (meter.aggregation === "COUNT" || property === null) return "Events";
 	if (meter.aggregation === "SUM") return `Total ${property}`;
 	if (meter.aggregation === "MAX") return `Peak ${property}`;
+	if (meter.aggregation === "UNIQUE_COUNT") return `Unique ${property}`;
+	if (meter.aggregation === "MIN") return `Lowest ${property}`;
+	if (meter.aggregation === "AVG") return `Average ${property}`;
 	return `Latest ${property}`;
 };
 

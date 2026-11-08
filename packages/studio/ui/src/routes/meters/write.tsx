@@ -456,8 +456,14 @@ export const MeterCreateSheet = ({
 								name="aggregationProperty"
 								label="Property"
 								mono
-								placeholder="quantity"
-								description="The numeric event property the meter aggregates."
+								placeholder={
+									values.aggregation === "UNIQUE_COUNT" ? "user_id" : "quantity"
+								}
+								description={
+									values.aggregation === "UNIQUE_COUNT"
+										? "The event property whose distinct values the meter counts."
+										: "The numeric event property the meter aggregates."
+								}
 								value={values.aggregationProperty}
 								error={errors.aggregationProperty}
 								disabled={pending}

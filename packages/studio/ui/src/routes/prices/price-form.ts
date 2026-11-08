@@ -50,12 +50,18 @@ export const PRICING_MODELS = [
 export const USAGE_AGGREGATIONS = [
 	{ aggregation: "SUM", label: "Sum" },
 	{ aggregation: "COUNT", label: "Count" },
+	{ aggregation: "UNIQUE_COUNT", label: "Unique values" },
 	{ aggregation: "MAX", label: "Maximum" },
+	{ aggregation: "MIN", label: "Minimum" },
+	{ aggregation: "AVG", label: "Average" },
 	{ aggregation: "LAST_DURING_PERIOD", label: "Last value in the period" },
 	{ aggregation: "LAST_EVER", label: "Last value ever" },
 ] as const;
 export type UsageAggregation =
 	(typeof USAGE_AGGREGATIONS)[number]["aggregation"];
+export const RECORD_AGGREGATIONS = USAGE_AGGREGATIONS.filter(
+	(option) => option.aggregation !== "UNIQUE_COUNT",
+);
 
 export const QUANTITY_ROUNDINGS = [
 	{ rounding: "UP", label: "Round up" },
@@ -330,6 +336,8 @@ const BOUND_REQUIRED = "Enter the last unit this tier covers";
 const BOUND_FORMAT = "Enter a whole number of units";
 const MAX_TIERS = "Use 50 tiers or fewer";
 const METER_UNLISTED = "Choose a meter from the list";
+const UNIQUE_NEEDS_METER =
+	"Choose another aggregation; unique values need a metered price";
 
 type Money =
 	| { state: "empty" }
@@ -512,7 +520,9 @@ export const validatePriceCreate = (
 	if (visible.has("tiers")) body.tiers = draftTiers(values.tiers, errors);
 	if (visible.has("aggregation")) {
 		const aggregation = priceAggregation(values);
-		if (aggregation !== null) body.usage_aggregation = aggregation;
+		if (aggregation === "UNIQUE_COUNT" && values.billing !== "METERED") {
+			errors.aggregation = UNIQUE_NEEDS_METER;
+		} else if (aggregation !== null) body.usage_aggregation = aggregation;
 		else if (values.meterId !== null) errors.meterId = METER_UNLISTED;
 	}
 	if (visible.has("packageSize")) {
