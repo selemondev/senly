@@ -139,6 +139,8 @@ export const subscriptionResponseSchema = z.object({
 	items: z.array(subscriptionItemResponseSchema),
 	current_period_start: TimestampSchema,
 	current_period_end: TimestampSchema,
+	billing_cycle_anchor: TimestampSchema.nullable(),
+	billing_time_zone: z.string(),
 	trial_start: TimestampSchema.nullable(),
 	trial_end: TimestampSchema.nullable(),
 	cancel_at_period_end: z.boolean(),

@@ -533,6 +533,8 @@ const subscriptionExample = {
 	],
 	current_period_start: 1756290000,
 	current_period_end: 1758968400,
+	billing_cycle_anchor: 1756290000,
+	billing_time_zone: "Africa/Nairobi",
 	trial_start: null,
 	trial_end: null,
 	cancel_at_period_end: false,
