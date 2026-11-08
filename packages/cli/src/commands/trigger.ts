@@ -6,12 +6,8 @@ import { defineCommand } from "citty";
 
 import { discoverConfig } from "../core/config";
 import {
-	apiErrorAgent,
-	apiErrorMessage,
-	callApp,
 	type DevApp,
 	formatAmount,
-	readJson,
 	requireConnectedTunnel,
 	resolveDevApp,
 	withSpinner,
@@ -20,6 +16,12 @@ import { CliError, EXIT } from "../core/errors";
 import { sharedArgs } from "../core/flags";
 import { createOutput } from "../core/output";
 import { cli } from "../core/runner";
+import {
+	API_EVENTS,
+	isApiTriggerEvent,
+	request,
+	triggerApiEvent,
+} from "./trigger-events";
 
 const EVENTS = [
 	"payment.succeeded",
@@ -65,31 +67,6 @@ interface CustomerList {
 	data: Customer[];
 }
 
-const request = async <T>(
-	app: DevApp,
-	path: string,
-	init: {
-		method: "GET" | "POST";
-		body?: object;
-		headers?: Record<string, string>;
-	},
-	failure: string,
-): Promise<T> => {
-	const response = await callApp(app, path, init);
-	const body = await readJson(response);
-	if (!response.ok) {
-		throw new CliError({
-			code: "API_FAILED",
-			message: failure,
-			why: apiErrorMessage(response, body),
-			fix: cli("doctor"),
-			agent: apiErrorAgent(body),
-		});
-	}
-	// SAFETY: requireConnectedTunnel already proved this is a Senly app, and a 2xx from its route carries the documented resource.
-	return body as T;
-};
-
 const findOrCreateTestCustomer = async (app: DevApp): Promise<string> => {
 	const failure = "Couldn't set up the test customer";
 	const list = await request<CustomerList>(
@@ -109,16 +86,40 @@ const findOrCreateTestCustomer = async (app: DevApp): Promise<string> => {
 	return created.id;
 };
 
+const requireLocalApp = (
+	app: DevApp,
+	rerun: string,
+	allowRemote: boolean,
+): void => {
+	const host = new URL(app.apiURL).hostname;
+	if (
+		allowRemote ||
+		host === "localhost" ||
+		host.endsWith(".localhost") ||
+		host === "[::1]" ||
+		/^127(\.\d{1,3}){3}$/.test(host)
+	)
+		return;
+	throw new CliError({
+		code: "APP_NOT_LOCAL",
+		message: "trigger only runs against an app on this machine",
+		why: `${app.origin} isn't localhost or a loopback address, and trigger writes test records to the app it calls. --allow-remote permits an app on another host.`,
+		fix: `${rerun} --url http://localhost:3000`,
+		exit: EXIT.refused,
+	});
+};
+
 export default defineCommand({
 	meta: {
 		name: "trigger",
-		description: "Run a test payment through the local app",
+		description:
+			"Produce a billing event or a test payment through the local app",
 	},
 	args: {
 		...sharedArgs,
 		event: {
 			type: "positional",
-			description: `The outcome to produce: ${EVENTS.join(", ")}`,
+			description: `The event to produce: ${[...API_EVENTS, ...EVENTS].join(", ")}`,
 			required: true,
 		},
 		phone: {
@@ -132,15 +133,41 @@ export default defineCommand({
 			description: "URL of the running app (default: baseURL from the config)",
 			valueHint: "url",
 		},
+		"allow-remote": {
+			type: "boolean",
+			description:
+				"Run against an app that isn't on this machine and write test records to it",
+		},
 	},
 	run: async ({ args }) => {
 		const output = createOutput({ json: args.json });
 		const event = args.event;
+		if (isApiTriggerEvent(event)) {
+			output.intro(`Trigger ${event}`);
+			const rerun = cli("trigger", event);
+			const loaded = await discoverConfig({
+				cwd: resolve(args.cwd ?? process.cwd()),
+				config: args.config,
+			});
+			if (process.env.NODE_ENV === "production") {
+				throw new CliError({
+					code: "PRODUCTION",
+					message: "trigger only runs in development",
+					why: "NODE_ENV is production, and trigger creates billing records through the app.",
+					fix: `NODE_ENV=development ${rerun}`,
+					exit: EXIT.refused,
+				});
+			}
+			const app = resolveDevApp(loaded, { url: args.url, rerun });
+			requireLocalApp(app, rerun, args["allow-remote"] === true);
+			await triggerApiEvent({ app, output, event, url: args.url });
+			return;
+		}
 		if (!isTriggerEvent(event)) {
 			throw new CliError({
 				code: "UNKNOWN_EVENT",
 				message: `Unknown event: ${event}`,
-				why: `trigger produces one of: ${EVENTS.join(", ")}.`,
+				why: `trigger produces one of: ${[...API_EVENTS, ...EVENTS].join(", ")}.`,
 				fix: cli("trigger", "payment.cancelled"),
 				exit: EXIT.usage,
 			});
@@ -185,10 +212,10 @@ export default defineCommand({
 				exit: EXIT.refused,
 			});
 		}
-		const app = resolveDevApp(loaded, {
-			url: args.url,
-			rerun: phone === undefined ? rerun : `${rerun} --phone ${phone}`,
-		});
+		const paymentRerun =
+			phone === undefined ? rerun : `${rerun} --phone ${phone}`;
+		const app = resolveDevApp(loaded, { url: args.url, rerun: paymentRerun });
+		requireLocalApp(app, paymentRerun, args["allow-remote"] === true);
 		await withSpinner(
 			output,
 			"Checking the tunnel",
