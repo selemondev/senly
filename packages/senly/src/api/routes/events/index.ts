@@ -175,7 +175,7 @@ export const listEvents = (rateLimiter: RateLimiters) =>
 								type: "integer",
 								minimum: 1,
 								maximum: 100,
-								default: "10",
+								default: 10,
 							},
 							description: "Number of results to return (1-100)",
 						},
