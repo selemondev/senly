@@ -1589,6 +1589,18 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 				}
 
 				if (apply_at === "period_end" && items !== undefined) {
+					const scheduledPrices = new Set<string>();
+					for (const item of items) {
+						if (scheduledPrices.has(item.price_id)) {
+							throw new ApiError(
+								`Price ${item.price_id} appears more than once in items; send it once with the total quantity`,
+								"SUBSCRIPTION_ITEM_DUPLICATE_PRICE",
+								409,
+								{ price_id: item.price_id },
+							);
+						}
+						scheduledPrices.add(item.price_id);
+					}
 					const schedule = await scheduleSubscriptionPhases(ctx, existing, {
 						phases: [{ items }],
 						route,
