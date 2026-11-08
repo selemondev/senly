@@ -55,6 +55,7 @@ export const DOMAIN_ERROR_STATUS: Record<DomainErrorCode, number> = {
 	balance_write_in_progress: 409,
 	balance_write_reused: 409,
 	customer_has_balance: 409,
+	customer_has_balance_refund: 409,
 	receipt_already_applied: 409,
 	receipt_unverified: 409,
 	customer_has_no_external_id: 400,
@@ -210,8 +211,34 @@ const CUSTOMER_ERROR_CODES = {
 	CUSTOMER_HAS_BALANCE: "customer_has_balance",
 } as const satisfies Readonly<Record<string, DomainErrorCode>>;
 
-export const toCustomerDomainError = (cause: unknown): StudioDomainError =>
-	recodeBySdkCode(cause, CUSTOMER_ERROR_CODES);
+const heldOnlyByBalanceRefunds = (cause: unknown): boolean => {
+	let current: unknown = cause;
+	for (let depth = 0; depth < 4; depth += 1) {
+		if (current === null || typeof current !== "object") return false;
+		if (
+			"errorCode" in current &&
+			current.errorCode === "CUSTOMER_HAS_BALANCE" &&
+			"context" in current &&
+			typeof current.context === "object" &&
+			current.context !== null &&
+			"balance" in current.context &&
+			current.context.balance === 0 &&
+			"in_flight_refunds" in current.context &&
+			typeof current.context.in_flight_refunds === "number"
+		) {
+			return current.context.in_flight_refunds > 0;
+		}
+		current = "cause" in current ? current.cause : null;
+	}
+	return false;
+};
+
+export const toCustomerDomainError = (cause: unknown): StudioDomainError => {
+	const translated = recodeBySdkCode(cause, CUSTOMER_ERROR_CODES);
+	return heldOnlyByBalanceRefunds(cause)
+		? new StudioDomainError("customer_has_balance_refund", translated.message)
+		: translated;
+};
 
 const INVOICE_ERROR_CODES: Readonly<Record<string, DomainErrorCode>> = {
 	INVOICE_NOT_FOUND: "unknown_invoice",

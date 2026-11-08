@@ -343,6 +343,7 @@ export const CustomerDetailPage = (): ReactElement => {
 	const heading = useRef<HTMLHeadingElement>(null);
 	const writable =
 		detail.error === null && detail.data !== undefined && !handshake.readOnly;
+	const deletable = (detail.data?.customer.balance ?? 0) === 0;
 	const actions = useMemo<StudioAction[]>(
 		() =>
 			writable
@@ -362,16 +363,20 @@ export const CustomerDetailPage = (): ReactElement => {
 							keywords: ["credit", "balance", "adjust"],
 							run: () => setAdjusting(true),
 						},
-						{
-							id: "customer.delete",
-							label: "Delete customer…",
-							group: "This page",
-							keywords: ["remove"],
-							run: () => setRemoving(true),
-						},
+						...(deletable
+							? [
+									{
+										id: "customer.delete",
+										label: "Delete customer…",
+										group: "This page",
+										keywords: ["remove"],
+										run: () => setRemoving(true),
+									},
+								]
+							: []),
 					]
 				: [],
-		[writable],
+		[writable, deletable],
 	);
 	useRegisterActions(actions);
 

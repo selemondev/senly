@@ -65,6 +65,7 @@ export const domainErrorCodeSchema = z.enum([
 	"balance_write_in_progress",
 	"balance_write_reused",
 	"customer_has_balance",
+	"customer_has_balance_refund",
 	"receipt_already_applied",
 	"receipt_unverified",
 	"unknown_checkout_session",

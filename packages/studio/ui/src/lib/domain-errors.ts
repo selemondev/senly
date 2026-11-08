@@ -114,6 +114,10 @@ const LANE_COPY: Record<DomainErrorCode, LaneCopy> = {
 		title: "This customer still has a balance",
 		body: "A customer with a balance cannot be deleted. Debit the balance to KES 0.00 first.",
 	},
+	customer_has_balance_refund: {
+		title: "A balance refund is still open",
+		body: "A refund from this customer's balance has not succeeded or been canceled. Wait for it to succeed or cancel it, then delete the customer.",
+	},
 	receipt_already_applied: {
 		title: "This receipt is already applied",
 		body: "An invoice or a customer balance already holds this payment. The receipt has been reloaded.",
