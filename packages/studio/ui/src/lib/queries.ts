@@ -125,8 +125,12 @@ import type {
 	UsageEventSummary,
 	WebhookDeliveryDetail,
 	WebhookEndpointDetail,
+	WebhookEndpointFull,
 	WebhookEndpointList,
 	WebhookEndpointListQueryInput,
+	WebhookEndpointRotateSecretInput,
+	WebhookEndpointSecret,
+	WebhookEndpointSecretRotation,
 } from "../../../src/lanes/domain/contract";
 import type {
 	EventStreamQueryInput,
@@ -287,6 +291,12 @@ export const studioQueryKeys = {
 			"domain",
 			clientId,
 			"webhookEndpoint",
+			id,
+		],
+		webhookEndpointSecret: (clientId: string, id: string): unknown[] => [
+			"domain",
+			clientId,
+			"webhookEndpointSecret",
 			id,
 		],
 		deliveries: (
@@ -703,6 +713,45 @@ export const useWebhookEndpoint = (
 		staleTime: 5_000,
 		retry: retryTransportOnly,
 	});
+
+export const useWebhookEndpointSecret = (
+	client: DomainClient,
+	id: string,
+	enabled: boolean,
+): UseQueryResult<WebhookEndpointSecret, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.webhookEndpointSecret(client.id, id),
+		queryFn: ({ signal }) => client.revealWebhookEndpointSecret(id, signal),
+		enabled,
+		gcTime: 0,
+		retry: retryTransportOnly,
+	});
+
+export const useEnableWebhookEndpoint = (
+	client: DomainClient,
+): UseMutationResult<WebhookEndpointFull, Error, string> =>
+	useDomainWrite(client, "toast", (id: string) =>
+		client.enableWebhookEndpoint(id),
+	);
+
+export type RotateWebhookEndpointSecretVariables = {
+	id: string;
+	input: WebhookEndpointRotateSecretInput;
+};
+
+export const useRotateWebhookEndpointSecret = (
+	client: DomainClient,
+): UseMutationResult<
+	WebhookEndpointSecretRotation,
+	Error,
+	RotateWebhookEndpointSecretVariables
+> =>
+	useDomainWrite(
+		client,
+		"toast",
+		({ id, input }: RotateWebhookEndpointSecretVariables) =>
+			client.rotateWebhookEndpointSecret(id, input),
+	);
 
 export const useDeliveryList = (
 	client: DomainClient,

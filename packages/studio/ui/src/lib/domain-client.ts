@@ -85,7 +85,10 @@ import {
 	usageEventSummarySchema,
 	webhookDeliveryDetailSchema,
 	webhookEndpointDetailSchema,
+	webhookEndpointFullSchema,
 	webhookEndpointListSchema,
+	webhookEndpointSecretRotationSchema,
+	webhookEndpointSecretSchema,
 } from "../../../src/lanes/domain/contract";
 import type {
 	BenefitCreateInput,
@@ -197,8 +200,12 @@ import type {
 	UsageEventSummary,
 	WebhookDeliveryDetail,
 	WebhookEndpointDetail,
+	WebhookEndpointFull,
 	WebhookEndpointList,
 	WebhookEndpointListQueryInput,
+	WebhookEndpointRotateSecretInput,
+	WebhookEndpointSecret,
+	WebhookEndpointSecretRotation,
 } from "../../../src/lanes/domain/contract";
 import { ConnectorError, readConnectorBody } from "./connector";
 import type { ConnectorClient } from "./connector";
@@ -334,6 +341,19 @@ export type DomainClient = {
 		id: string,
 		signal?: AbortSignal,
 	): Promise<WebhookEndpointDetail>;
+	enableWebhookEndpoint(
+		id: string,
+		signal?: AbortSignal,
+	): Promise<WebhookEndpointFull>;
+	rotateWebhookEndpointSecret(
+		id: string,
+		input: WebhookEndpointRotateSecretInput,
+		signal?: AbortSignal,
+	): Promise<WebhookEndpointSecretRotation>;
+	revealWebhookEndpointSecret(
+		id: string,
+		signal?: AbortSignal,
+	): Promise<WebhookEndpointSecret>;
 	listWebhookDeliveries(
 		query: DeliveryListQueryInput,
 		signal?: AbortSignal,
@@ -829,6 +849,26 @@ export const createDomainClient = (
 			request(
 				`${DOMAIN_LANE_BASE}/webhooks/${encodeURIComponent(id)}`,
 				webhookEndpointDetailSchema,
+				signal,
+			),
+		enableWebhookEndpoint: (id, signal) =>
+			request(
+				`${DOMAIN_LANE_BASE}/webhooks/${encodeURIComponent(id)}/enable`,
+				webhookEndpointFullSchema,
+				signal,
+				{ method: "POST", body: {} },
+			),
+		rotateWebhookEndpointSecret: (id, input, signal) =>
+			request(
+				`${DOMAIN_LANE_BASE}/webhooks/${encodeURIComponent(id)}/rotate_secret`,
+				webhookEndpointSecretRotationSchema,
+				signal,
+				{ method: "POST", body: input },
+			),
+		revealWebhookEndpointSecret: (id, signal) =>
+			request(
+				`${DOMAIN_LANE_BASE}/webhooks/${encodeURIComponent(id)}/secret`,
+				webhookEndpointSecretSchema,
 				signal,
 			),
 		listWebhookDeliveries: (query, signal) => {
