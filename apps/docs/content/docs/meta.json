@@ -6,6 +6,7 @@
     "cli",
     "subscriptions",
     "billing-periods",
+    "subscription-schedules",
     "invoices",
     "metering",
     "benefits",
