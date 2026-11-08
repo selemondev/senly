@@ -340,6 +340,19 @@ export const SUBSCRIPTION_TEMPLATES = [
 		},
 	},
 	{
+		id: "reminder",
+		label: "Send trial-ending or renewal reminder",
+		name: "subscription:reminder",
+		data: {
+			type: "reminder",
+			data: {
+				subscription_id: SUBSCRIPTION,
+				kind: "trial",
+				period_end: "2026-10-16T00:00:00.000Z",
+			},
+		},
+	},
+	{
 		id: "renewal_check",
 		label: "Check due renewals",
 		name: "check-renewals",
@@ -368,6 +381,12 @@ export const SUBSCRIPTION_TEMPLATES = [
 		label: "Check incomplete subscriptions to expire",
 		name: "check-incomplete-expiries",
 		data: { type: "incomplete_expiry_check" },
+	},
+	{
+		id: "reminder_check",
+		label: "Check due trial and renewal reminders",
+		name: "check-subscription-reminders",
+		data: { type: "reminder_check" },
 	},
 	{
 		id: "meter_credit_expiry_check",
@@ -502,13 +521,18 @@ export const EMAIL_TEMPLATES = [
 	},
 	{
 		id: "invoice.upcoming",
-		label: "Upcoming invoice email",
+		label: "Renewal reminder email",
 		name: "email:invoice.upcoming",
 		data: {
 			type: "invoice.upcoming",
 			to: EMAIL,
 			customer_id: CUSTOMER,
-			data: { invoice_id: INVOICE, due_date: 1792886400 },
+			data: {
+				subscription_id: SUBSCRIPTION,
+				amount_due: 150000,
+				renews_at: 1792886400,
+				time_zone: "Africa/Nairobi",
+			},
 		},
 	},
 	{
@@ -521,8 +545,8 @@ export const EMAIL_TEMPLATES = [
 			customer_id: CUSTOMER,
 			data: {
 				subscription_id: SUBSCRIPTION,
-				invoice_id: INVOICE,
-				trial_end: "2026-10-16T00:00:00.000Z",
+				trial_end: 1792886400,
+				time_zone: "Africa/Nairobi",
 			},
 		},
 	},

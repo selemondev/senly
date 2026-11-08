@@ -17,6 +17,7 @@ import {
 import { reconcileStaleRefund } from "@/core/payments/status-sweeper";
 import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
 import { issueTransactionStatusQuery } from "@/core/providers/daraja/status-query";
+import { handleSubscriptionReminder } from "@/core/queue/workers/subscription-reminders";
 import {
 	handleInvoiceFinalize,
 	handlePaymentStatusCheck,
@@ -29,6 +30,7 @@ import {
 	runInvoiceDunningAction,
 } from "@/core/queue/workers/worker";
 import type { WorkerDependencies } from "@/core/queue/workers/worker.config";
+import { resolveReminderLeadDays } from "@/core/subscriptions/reminders";
 import { maxDunningAttempts } from "@/core/subscriptions/retry-policy";
 import type {
 	PaymentContext,
@@ -61,6 +63,7 @@ const STATUS_CHECK_MAX_ATTEMPTS = 3;
 const eventRowId = (event: TestClockDueEvent): string => {
 	switch (event.type) {
 		case "renewal":
+		case "reminder":
 		case "trial_end":
 		case "resume":
 		case "incomplete_expiry":
@@ -116,6 +119,23 @@ const runDueEvent = async (
 				subscriptionJob({
 					type: "trial_end",
 					data: { subscription_id: event.subscription_id },
+				}),
+				internalAdapter,
+				queues,
+				adapter,
+				apiVersion,
+			);
+			return;
+		case "reminder":
+			await handleSubscriptionReminder(
+				context,
+				subscriptionJob({
+					type: "reminder",
+					data: {
+						subscription_id: event.subscription_id,
+						kind: event.kind,
+						period_end: event.period_end,
+					},
 				}),
 				internalAdapter,
 				queues,
@@ -475,6 +495,7 @@ export const runTestClockAdvance = async (
 				target,
 				skip,
 				deps.context.dunning,
+				resolveReminderLeadDays(deps.context.options),
 			);
 			const id = event ? eventRowId(event) : null;
 			const key = event && id ? handledKey(event.type, id, event.at) : null;
