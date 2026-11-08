@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from "node:util";
+
 import { ApiError } from "@senly/errors";
 import { AuditAction, AuditActor, EventsEnum } from "@senly/shared";
 
@@ -78,6 +80,34 @@ const previousItemAttributes = (
 	}
 	return previous;
 };
+
+class UnchangedInvoiceItem extends Error {
+	constructor(readonly item: InvoiceItemsResponse) {
+		super();
+	}
+}
+
+const changesInvoiceItem = (
+	item: InvoiceItemsResponse,
+	data: InvoiceItemUpdateRequest,
+) =>
+	(data.price_id !== undefined &&
+		(data.price_id ? stripPrefix(data.price_id).toLowerCase() : null) !==
+			(item.price_id ? stripPrefix(item.price_id).toLowerCase() : null)) ||
+	(data.description !== undefined && data.description !== item.description) ||
+	(data.quantity !== undefined && data.quantity !== item.quantity) ||
+	(data.unit_amount !== undefined && data.unit_amount !== item.unit_amount) ||
+	(data.currency !== undefined && data.currency !== item.currency) ||
+	(data.invoice_period_start !== undefined &&
+		(data.invoice_period_start &&
+			Math.floor(data.invoice_period_start.getTime() / 1000)) !==
+			item.invoice_period_start) ||
+	(data.invoice_period_end !== undefined &&
+		(data.invoice_period_end &&
+			Math.floor(data.invoice_period_end.getTime() / 1000)) !==
+			item.invoice_period_end) ||
+	(data.metadata !== undefined &&
+		!isDeepStrictEqual(data.metadata, item.metadata));
 
 export const createInvoiceItem = (rateLimiter: RateLimiters) =>
 	createPaymentEndpoint(
@@ -238,6 +268,9 @@ export const updateInvoiceItem = (rateLimiter: RateLimiters) =>
 						execute: async () => {
 							const before =
 								await ctx.context.internalAdapter.lockInvoiceItem(id);
+							if (!changesInvoiceItem(before, ctx.body)) {
+								throw new UnchangedInvoiceItem(before);
+							}
 							const item = await ctx.context.internalAdapter.updateInvoiceItem(
 								id,
 								{
@@ -302,6 +335,9 @@ export const updateInvoiceItem = (rateLimiter: RateLimiters) =>
 
 				return ctx.json(result.item, { status: 200 });
 			} catch (error) {
+				if (error instanceof UnchangedInvoiceItem) {
+					return ctx.json(error.item, { status: 200 });
+				}
 				return mapInvoiceItemError(error);
 			}
 		},
