@@ -7,6 +7,8 @@ import {
 	ProviderCallbackKind,
 	ProviderCallbackOutcome,
 } from "@senly/shared";
+import type { Queue } from "bullmq";
+import * as z from "zod";
 
 import { REDACTED_EVENT_KEYS } from "@/core/api/utils/event-schema";
 import { realClock } from "@/core/context/clock";
@@ -358,6 +360,40 @@ export const recordCallbackOutcome = async (
 		warnLogFailure(
 			context,
 			"provider_callback.record",
+			error,
+			providerCallbackId,
+		);
+	}
+};
+
+const queuedCallbackSchema = z.object({
+	data: z.object({ provider_callback_id: z.string().optional() }),
+});
+
+export const recordRepeatedDelivery = async (
+	context: CallbackLogContext,
+	queue: Pick<Queue, "getJob">,
+	jobId: string | undefined,
+	providerCallbackId: string | null | undefined,
+): Promise<void> => {
+	if (!providerCallbackId || !jobId) return;
+	try {
+		const stored = await queue.getJob(jobId);
+		if (!stored) return;
+		const parsed = queuedCallbackSchema.safeParse(stored.data);
+		if (
+			parsed.success &&
+			parsed.data.data.provider_callback_id === providerCallbackId
+		) {
+			return;
+		}
+		await recordCallbackOutcome(context, providerCallbackId, {
+			outcome: ProviderCallbackOutcome.DUPLICATE,
+		});
+	} catch (error) {
+		warnLogFailure(
+			context,
+			"provider_callback.repeat",
 			error,
 			providerCallbackId,
 		);

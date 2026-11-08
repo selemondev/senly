@@ -57,6 +57,7 @@ import {
 	callbackErrorClose,
 	closeCallbackLog,
 	openCallbackLog,
+	recordRepeatedDelivery,
 } from "@/core/providers/daraja/callback-log";
 import { c2bCallbackSchema } from "@/core/providers/daraja/contracts";
 import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
@@ -1234,7 +1235,7 @@ export const receiveDarajaC2BConfirmation = () =>
 							"Daraja C2B confirmation awaits Pull verification but no queue is configured; only the Pull sweep can settle it",
 						);
 					} else if (verifyWithPull && ctx.context.internalQueues) {
-						await enqueueC2BConfirmationVerification(
+						const queuedVerification = await enqueueC2BConfirmationVerification(
 							ctx.context.internalQueues,
 							{
 								transaction_id: result.callback.transaction_id,
@@ -1245,6 +1246,12 @@ export const receiveDarajaC2BConfirmation = () =>
 								attempt: 0,
 								...providerCallbackField,
 							},
+						);
+						await recordRepeatedDelivery(
+							ctx.context,
+							ctx.context.internalQueues.payment,
+							queuedVerification.id,
+							callbackLog.id,
 						);
 					} else if (
 						ctx.context.internalQueues &&
@@ -1321,15 +1328,22 @@ export const receiveDarajaC2BConfirmation = () =>
 									payment_intent_id: receipt.payment_intent_id ?? undefined,
 								};
 							}
-							await enqueueC2BTransactionStatusVerification(
-								ctx.context.internalQueues,
-								{
-									transaction_id: result.callback.transaction_id,
-									attempt: 1,
-									confirmation: c2bCallbackSchema.parse(ctx.body),
-									...(alreadySettled ? {} : providerCallbackField),
-								},
-								{ delay: C2B_STATUS_QUERY_AT_MS[1] },
+							const queuedStatusCheck =
+								await enqueueC2BTransactionStatusVerification(
+									ctx.context.internalQueues,
+									{
+										transaction_id: result.callback.transaction_id,
+										attempt: 1,
+										confirmation: c2bCallbackSchema.parse(ctx.body),
+										...(alreadySettled ? {} : providerCallbackField),
+									},
+									{ delay: C2B_STATUS_QUERY_AT_MS[1] },
+								);
+							await recordRepeatedDelivery(
+								ctx.context,
+								ctx.context.internalQueues.payment,
+								queuedStatusCheck.id,
+								alreadySettled ? undefined : callbackLog.id,
 							);
 						} else if (!first) {
 							callbackOutcome = {
