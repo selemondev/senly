@@ -3483,24 +3483,31 @@ export const createInternalAdapter = (
 		remainder: DbCustomerMeterCreditRemainder,
 	): Promise<boolean> => {
 		if (remainder.expires_at === null) return false;
-		const unrenewed = await findMany("subscriptions", [
-			{ field: "customer_id", value: remainder.customer_id },
-			{
-				field: "status",
-				value: [
-					SubscriptionStatus.ACTIVE,
-					SubscriptionStatus.PAST_DUE,
-					SubscriptionStatus.UNPAID,
-					SubscriptionStatus.PAUSED,
-				],
-				operator: "in",
-			},
-			{
-				field: "current_period_end",
-				value: remainder.expires_at,
-				operator: "lt",
-			},
-		]);
+		const unrenewed = (
+			await findMany("subscriptions", [
+				{ field: "customer_id", value: remainder.customer_id },
+				{
+					field: "status",
+					value: [
+						SubscriptionStatus.ACTIVE,
+						SubscriptionStatus.PAST_DUE,
+						SubscriptionStatus.UNPAID,
+						SubscriptionStatus.PAUSED,
+						SubscriptionStatus.CANCELED,
+					],
+					operator: "in",
+				},
+				{
+					field: "current_period_end",
+					value: remainder.expires_at,
+					operator: "lt",
+				},
+			])
+		).filter(
+			(subscription) =>
+				subscription.status !== SubscriptionStatus.CANCELED ||
+				subscription.final_invoice_due_at !== null,
+		);
 		if (unrenewed.length === 0) return false;
 		const [item] = await findMany(
 			"subscription_items",

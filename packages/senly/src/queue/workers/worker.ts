@@ -4988,9 +4988,13 @@ const endScheduledCancellation = async (options: {
 	});
 
 	if (canceledSubscription.status === "CANCELED") {
+		const finalInvoicePending =
+			(await internalAdapter.findSubscriptionRenewalDueAt(subscriptionId)) !==
+			null;
 		await revokeBenefitsForScope(context, {
 			customerId: subscription.customer_id,
 			subscriptionId,
+			meterCredits: finalInvoicePending ? "keep" : undefined,
 		});
 	}
 };
@@ -5061,6 +5065,11 @@ const billDeferredFinalInvoice = async (
 					}
 				: null,
 	});
+	await revokeBenefitsForScope(context, {
+		customerId: subscription.customer_id,
+		subscriptionId: subscription.id,
+		meterCredits: "only",
+	});
 	const invoice = invoiceCreated.result;
 	if (!invoice) return;
 	await runWorkerResourceTransitionEffects({
@@ -5098,6 +5107,14 @@ const renewSubscription = async (
 	const dueAt = await internalAdapter.findSubscriptionRenewalDueAt(
 		data.subscription_id,
 	);
+	if (!dueAt && subscription.status === "CANCELED") {
+		await revokeBenefitsForScope(context, {
+			customerId: subscription.customer_id,
+			subscriptionId: subscription.id,
+			meterCredits: "only",
+		});
+		return;
+	}
 	if (!dueAt || dueAt > now()) return;
 	if (subscription.status === "CANCELED") {
 		await billDeferredFinalInvoice(
