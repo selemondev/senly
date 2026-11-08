@@ -171,6 +171,16 @@ export const enqueueRefundInitiation = async (
 	});
 };
 
+export const requeueRefundInitiation = async (
+	queues: InternalQueues,
+	data: RefundInitiationJobData,
+	attempt: number,
+) => {
+	const jobId = refundInitiationJobId(data.refund_id, attempt);
+	await releaseJobId(queues.payment, jobId, { replaceDelayed: false });
+	return enqueueRefundInitiation(queues, data, { jobId });
+};
+
 export const refundStatusResultJobId = (
 	providerEventId: string,
 	queryOriginatorConversationId: string,
@@ -315,6 +325,17 @@ export const enqueueSubscriptionDunning = async (
 	});
 };
 
+export const requeueSubscriptionDunning = async (
+	queues: InternalQueues,
+	data: SubscriptionDunningJobData,
+	delay: number,
+) => {
+	await releaseJobId(queues.subscription, subscriptionDunningJobId(data), {
+		replaceDelayed: false,
+	});
+	return enqueueSubscriptionDunning(queues, data, { delay });
+};
+
 export const enqueueSubscriptionCancel = async (
 	queues: InternalQueues,
 	data: SubscriptionCancelJobData,
@@ -352,6 +373,16 @@ export const enqueueSubscriptionResume = async (
 		jobData,
 		queuedOnce(`sub-resume-${data.subscription_id}`, opts),
 	);
+};
+
+export const requeueSubscriptionResume = async (
+	queues: InternalQueues,
+	data: SubscriptionPauseResumeJobData,
+	resumesAt: number | null,
+) => {
+	const jobId = `sub-resume-${data.subscription_id}-${resumesAt}`;
+	await releaseJobId(queues.subscription, jobId, { replaceDelayed: false });
+	return enqueueSubscriptionResume(queues, data, { jobId });
 };
 
 export const enqueueSubscriptionIncompleteExpiry = async (
