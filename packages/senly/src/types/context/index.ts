@@ -952,6 +952,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 	findPaymentIntentById(
 		intent_id: string,
 	): Promise<PaymentIntentResponse | null>;
+	findPaymentIntentDunningAttempt(intent_id: string): Promise<number | null>;
 	findPaymentIntentByIdempotencyKey(
 		key: string,
 	): Promise<PaymentIntentResponse | null>;
@@ -984,7 +985,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 	confirmPaymentIntent(
 		intent_id: string,
 		data?: PaymentIntentConfirmRequest,
-		options?: { require_auto_advance?: boolean },
+		options?: { require_auto_advance?: boolean; dunning_attempt?: number },
 	): Promise<PaymentIntentResponse | null>;
 	cancelPaymentIntent(
 		intent_id: string,

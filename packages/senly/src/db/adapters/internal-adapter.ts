@@ -9774,10 +9774,17 @@ export const createInternalAdapter = (
 			};
 		},
 
+		findPaymentIntentDunningAttempt: async (paymentIntentId: string) => {
+			const intent = await findOne("payment_intents", [
+				{ field: "id", value: paymentIntentId },
+			]);
+			return intent?.dunning_attempt ?? null;
+		},
+
 		confirmPaymentIntent: async (
 			paymentIntentId: string,
 			_data?: PaymentIntentConfirmRequest,
-			options?: { require_auto_advance?: boolean },
+			options?: { require_auto_advance?: boolean; dunning_attempt?: number },
 		) => {
 			const intent = await findOne("payment_intents", [
 				{ field: "id", value: paymentIntentId },
@@ -9821,6 +9828,7 @@ export const createInternalAdapter = (
 				],
 				{
 					status: PaymentIntentStatus.PROCESSING,
+					dunning_attempt: options?.dunning_attempt ?? null,
 					provider_metadata: withNewInitiationAttempt({
 						provider_metadata: intent.provider_metadata,
 					}),

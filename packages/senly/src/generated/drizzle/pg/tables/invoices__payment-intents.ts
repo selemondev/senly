@@ -230,6 +230,7 @@ export const paymentIntentSchema: any = pgTable(
 			mode: "date",
 		}),
 		testClockId: uuid("test_clock_id"),
+		dunningAttempt: integer("dunning_attempt"),
 		createdAt: timestamp("created_at", {
 			precision: 6,
 			withTimezone: true,
@@ -288,6 +289,10 @@ export const paymentIntentSchema: any = pgTable(
 				),
 			),
 		check("payment_intent_amount_check", sql.raw('"amount" > 0')),
+		check(
+			"payment_intent_dunning_attempt_check",
+			sql.raw('"dunning_attempt" > 0'),
+		),
 		check(
 			"payment_intent_completed_at_check",
 			sql.raw(
