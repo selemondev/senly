@@ -106,6 +106,7 @@ import {
 	enqueueDueIncompleteExpiries,
 	enqueueDueSubscriptionDunning,
 	enqueueDueSubscriptionResumes,
+	expireDueMeterCredits,
 	handleBenefitFulfillmentSweep,
 	handleInvoiceAutoCharge,
 	handleInvoiceDunningSweep,
@@ -407,6 +408,13 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 					return enqueueDueIncompleteExpiries(
 						internalAdapter,
 						queues,
+						SCHEDULED_CHECK_BATCH_LIMIT,
+					);
+				case "meter_credit_expiry_check":
+					return expireDueMeterCredits(
+						deps.context,
+						internalAdapter,
+						adapter,
 						SCHEDULED_CHECK_BATCH_LIMIT,
 					);
 				case "benefit_fulfillment_sweep":

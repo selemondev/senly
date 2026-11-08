@@ -189,7 +189,8 @@ export type SubscriptionJobData =
 	| { type: "resume_check" }
 	| { type: "dunning_check" }
 	| { type: "incomplete_expiry_check" }
-	| { type: "benefit_fulfillment_sweep" };
+	| { type: "benefit_fulfillment_sweep" }
+	| { type: "meter_credit_expiry_check" };
 
 export type EmailJobData =
 	| {
