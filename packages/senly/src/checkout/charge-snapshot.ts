@@ -9,6 +9,7 @@ const chargeSnapshotSchema = z.object({
 	payment_intent_id: z.string(),
 	net_amount: z.number().int().nonnegative(),
 	tax_amount: z.number().int().nonnegative(),
+	discount_amount: z.number().int().nonnegative().optional(),
 });
 
 const metadataWithChargeSnapshotSchema = z.object({
