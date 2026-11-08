@@ -531,20 +531,26 @@ export {
 } from "./usage-record.schema";
 export {
 	type WebhookEndpointCreateRequest,
+	type WebhookEndpointCreateResponse,
 	type WebhookEndpointDeleteRequest,
 	type WebhookEndpointDeleteResponse,
 	type WebhookEndpointListRequest,
 	type WebhookEndpointListResponse,
 	type WebhookEndpointResponse,
 	type WebhookEndpointRetrieveRequest,
+	type WebhookEndpointRotateSecretRequest,
+	type WebhookEndpointSecretResponse,
 	type WebhookEndpointUpdateRequest,
 	webhookEndpointCreateRequestSchema,
+	webhookEndpointCreateResponseSchema,
 	webhookEndpointDeleteRequestSchema,
 	webhookEndpointDeleteResponseSchema,
 	webhookEndpointListRequestSchema,
 	webhookEndpointListResponseSchema,
 	webhookEndpointResponseSchema,
 	webhookEndpointRetrieveRequestSchema,
+	webhookEndpointRotateSecretRequestSchema,
+	webhookEndpointSecretResponseSchema,
 	webhookEndpointUpdateRequestSchema,
 } from "./webHook.schema";
 export {
