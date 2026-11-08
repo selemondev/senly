@@ -3604,18 +3604,44 @@ const autoChargeInvoice = async (
 		await runInvoicePaymentFailureEffects(context, refusal);
 		return;
 	}
-	if (data.dunning_attempt !== undefined && !invoice.test_clock_id) {
+	if (data.dunning_attempt !== undefined && invoice.subscription_id) {
 		const at = now();
-		const { zone } = await resolveInvoiceDunningState(
+		const state = await resolveInvoiceDunningState(
 			internalAdapter,
 			invoice.id,
 			dunningPolicyOf(context),
 		);
-		const windowAt = snapToWindow(at, {
-			zone,
-			invoiceId: stripPrefix(invoice.id),
-			config: context.dunning,
-		});
+		const windowAt = invoice.test_clock_id
+			? at
+			: snapToWindow(at, {
+					zone: state.zone,
+					invoiceId: stripPrefix(invoice.id),
+					config: context.dunning,
+				});
+		const episodeEnd = state.startedAt
+			? dunningEpisodeEnd(state.startedAt, context.dunning)
+			: null;
+		if (episodeEnd !== null && windowAt.getTime() >= episodeEnd.getTime()) {
+			const spent = await internalAdapter.updateInvoicePaymentAttempt(
+				stripPrefix(invoice.id),
+				{
+					attempt_count: Math.max(
+						invoice.attempt_count,
+						maxDunningAttempts(context.dunning),
+					),
+					next_payment_attempt: Math.floor(
+						dunningEndAt(episodeEnd, at).getTime() / 1000,
+					),
+				},
+			);
+			await scheduleDunningFollowUps(
+				context,
+				queues,
+				invoice.subscription_id,
+				spent,
+			);
+			return;
+		}
 		if (windowAt.getTime() > at.getTime()) {
 			await job.moveToDelayed(windowAt.getTime(), token);
 			throw new DelayedError();

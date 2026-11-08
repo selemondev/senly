@@ -31,7 +31,7 @@ Each failure's result code picks the next prompt:
 
 ## Prompt hours
 
-Every prompt lands between 08:00 and 20:00 in the subscription's billing time zone. `retryHours` sets the hours in whole hours; the top-level `billingTimeZone` option sets the zone, and `Africa/Nairobi` applies when it is unset. A prompt due outside those hours, for example after a queue outage, waits for the next opening.
+Every prompt lands between 08:00 and 20:00 in the subscription's billing time zone. `retryHours` sets the hours in whole hours; the top-level `billingTimeZone` option sets the zone, and `Africa/Nairobi` applies when it is unset. A retry moved back to the episode end lands at least 15 minutes before the window closes. A prompt due outside those hours, for example after a queue outage, waits for the next opening. When that opening falls at or after the episode end, no prompt is sent and the subscription becomes `UNPAID` at the episode end.
 
 A prompt time moved into the window lands in its first 60 minutes, spread per invoice by `spreadMinutes`.
 
