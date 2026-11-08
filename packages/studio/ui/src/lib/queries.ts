@@ -32,6 +32,10 @@ import type {
 	CheckoutSessionList,
 	CheckoutSessionListQueryInput,
 	CheckoutSessionSummary,
+	CreditNoteCreateInput,
+	CreditNoteDetail,
+	CreditNoteList,
+	CreditNoteListQueryInput,
 	PaymentLinkList,
 	PaymentLinkListQueryInput,
 	CustomerBalanceTransaction,
@@ -169,6 +173,7 @@ import {
 	isStaleBalanceWrite,
 	isStaleBenefitWrite,
 	isStaleCheckoutSessionWrite,
+	isStaleCreditNoteWrite,
 	isStaleInvoiceWrite,
 	isStalePaymentMethodWrite,
 	isStaleReceiptCredit,
@@ -399,6 +404,16 @@ export const studioQueryKeys = {
 			"domain",
 			clientId,
 			"invoice",
+			id,
+		],
+		creditNotes: (
+			clientId: string,
+			query: CreditNoteListQueryInput,
+		): unknown[] => ["domain", clientId, "creditNotes", query],
+		creditNote: (clientId: string, id: string): unknown[] => [
+			"domain",
+			clientId,
+			"creditNote",
 			id,
 		],
 		subscriptions: (
@@ -1516,6 +1531,53 @@ export const useDeleteInvoiceLine = (
 		"toast",
 		(lineId: string) => client.deleteInvoiceLine(invoiceId, lineId),
 		isStaleInvoiceWrite,
+	);
+
+export const useCreditNoteList = (
+	client: DomainClient,
+	query: CreditNoteListQueryInput,
+	enabled = true,
+): UseQueryResult<CreditNoteList, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.creditNotes(client.id, query),
+		queryFn: ({ signal }) => client.listCreditNotes(query, signal),
+		enabled,
+		placeholderData: keepPreviousData,
+		staleTime: 5_000,
+		retry: retryTransportOnly,
+	});
+
+export const useCreditNote = (
+	client: DomainClient,
+	id: string,
+): UseQueryResult<CreditNoteDetail, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.creditNote(client.id, id),
+		queryFn: ({ signal }) => client.getCreditNote(id, signal),
+		staleTime: 5_000,
+		retry: retryTransportOnly,
+	});
+
+export const useCreateCreditNote = (
+	client: DomainClient,
+	surface: MutationSurface,
+): UseMutationResult<CreditNoteDetail, Error, CreditNoteCreateInput> =>
+	useDomainWrite(
+		client,
+		surface,
+		(input: CreditNoteCreateInput) => client.createCreditNote(input),
+		isStaleCreditNoteWrite,
+	);
+
+export const useVoidCreditNote = (
+	client: DomainClient,
+	id: string,
+): UseMutationResult<CreditNoteDetail, Error, void> =>
+	useDomainWrite(
+		client,
+		"toast",
+		() => client.voidCreditNote(id),
+		isStaleCreditNoteWrite,
 	);
 
 export const useSubscriptionList = (

@@ -10,6 +10,8 @@ import {
 	benefitUpdateInputSchema,
 	checkoutSessionCreateInputSchema,
 	checkoutSessionIdSchema,
+	creditNoteCreateInputSchema,
+	creditNoteIdSchema,
 	customerCreateInputSchema,
 	customerIdSchema,
 	customerUpdateInputSchema,
@@ -53,6 +55,7 @@ import type {
 	BenefitDeleted,
 	BenefitDetail,
 	CheckoutSessionSummary,
+	CreditNoteDetail,
 	CustomerBalanceTransaction,
 	CustomerDeleted,
 	CustomerState,
@@ -100,6 +103,7 @@ import {
 	toBalanceDomainError,
 	toBenefitDomainError,
 	toCheckoutSessionDomainError,
+	toCreditNoteDomainError,
 	toCustomerDomainError,
 	toDomainError,
 	toInvoiceDomainError,
@@ -156,6 +160,10 @@ export type DomainWriteCallables = {
 	};
 	paymentReceipts?: {
 		credit: DomainWriteCallable;
+	};
+	creditNotes?: {
+		create: DomainWriteCallable;
+		void: DomainWriteCallable;
 	};
 	webhooks?: {
 		update: DomainWriteCallable;
@@ -702,8 +710,95 @@ export const createCustomerBalanceTransaction = async (
 		receiptNumber: null,
 		paymentIntentId: row.payment_intent_id,
 		refundId: row.refund_id,
+		creditNoteId: null,
+		creditNoteNumber: null,
 		createdAt: isoFromUnix(row.created_at),
 	};
+};
+
+export type CreditNoteDetailOf = (
+	creditNoteId: string,
+) => Promise<CreditNoteDetail>;
+
+const creditNotesOf = (
+	api: DomainWriteCallables,
+): NonNullable<DomainWriteCallables["creditNotes"]> => {
+	if (api.creditNotes === undefined) {
+		throw new StudioDomainError(
+			"invalid_input",
+			"This app's @senly/core is too old to issue or void credit notes. Upgrade @senly/core.",
+		);
+	}
+	return api.creditNotes;
+};
+
+const creditNoteIdFrom = async (
+	call: () => Promise<unknown>,
+): Promise<string> => {
+	let answer: unknown;
+	try {
+		answer = await call();
+	} catch (error) {
+		throw toCreditNoteDomainError(error);
+	}
+	if (!hasId(answer) || !creditNoteIdSchema.safeParse(answer.id).success) {
+		throw new StudioDomainError(
+			"write_failed",
+			"the instance answered a credit note write with something that is not a credit note.",
+		);
+	}
+	return answer.id;
+};
+
+export const createCreditNote = async (
+	api: DomainWriteCallables,
+	input: unknown,
+	detailOf: CreditNoteDetailOf,
+): Promise<CreditNoteDetail> => {
+	const parsed = creditNoteCreateInputSchema.safeParse(input);
+	if (!parsed.success) throw invalidInput(parsed.error);
+	const { invoiceId, amount, lines, outcome, reason, memo, idempotencyKey } =
+		parsed.data;
+	const creditNotes = creditNotesOf(api);
+	const id = await creditNoteIdFrom(() =>
+		creditNotes.create({
+			body: {
+				invoice_id: invoiceId,
+				...(amount === undefined ? {} : { amount }),
+				...(lines === undefined
+					? {}
+					: {
+							lines: lines.map((line) => ({
+								invoice_item_id: line.invoiceLineId,
+								amount: line.amount,
+							})),
+						}),
+				outcome,
+				...(reason === undefined ? {} : { reason }),
+				...(memo === undefined ? {} : { memo }),
+			},
+			headers: { "idempotency-key": idempotencyKey },
+		}),
+	);
+	return detailOf(id);
+};
+
+export const voidCreditNote = async (
+	api: DomainWriteCallables,
+	creditNoteId: string,
+	detailOf: CreditNoteDetailOf,
+): Promise<CreditNoteDetail> => {
+	if (!creditNoteIdSchema.safeParse(creditNoteId).success) {
+		throw new StudioDomainError(
+			"unknown_credit_note",
+			`"${creditNoteId}" is not a credit note id.`,
+		);
+	}
+	const creditNotes = creditNotesOf(api);
+	const id = await creditNoteIdFrom(() =>
+		creditNotes.void({ params: { id: creditNoteId } }),
+	);
+	return detailOf(id);
 };
 
 export const creditReceipt = async (

@@ -4,9 +4,11 @@ import {
 	benefitGrantListQuerySchema,
 	benefitListQuerySchema,
 	checkoutSessionListQuerySchema,
+	creditNoteListQuerySchema,
 	customerBalanceTransactionListQuerySchema,
 	customerListQuerySchema,
 	decodeCustomerBalanceTransactionListQuery,
+	decodeCreditNoteListQuery,
 	decodeBenefitGrantListQuery,
 	decodeBenefitListQuery,
 	decodeCheckoutSessionListQuery,
@@ -66,6 +68,9 @@ import type {
 	CheckoutSessionList,
 	CheckoutSessionListQueryInput,
 	CheckoutSessionSummary,
+	CreditNoteDetail,
+	CreditNoteList,
+	CreditNoteListQueryInput,
 	CustomerBalanceTransaction,
 	CustomerBalanceTransactionList,
 	CustomerBalanceTransactionListQueryInput,
@@ -169,6 +174,8 @@ import {
 	readCheckoutSessions,
 	readCheckoutSessionSummary,
 	readCounters,
+	readCreditNoteDetail,
+	readCreditNotes,
 	readCustomerBalanceTransactions,
 	readCustomerName,
 	readInvoiceDetail,
@@ -220,8 +227,10 @@ import {
 	createDiscount,
 	advanceTestClock,
 	createCustomer,
+	createCreditNote,
 	createCustomerBalanceTransaction,
 	creditReceipt,
+	voidCreditNote,
 	customerState,
 	createInvoice,
 	createPaymentMethod,
@@ -436,6 +445,10 @@ export type DomainLane = {
 		invoiceId: string,
 		lineId: string,
 	): Promise<InvoiceLineDeleted>;
+	listCreditNotes(query: CreditNoteListQueryInput): Promise<CreditNoteList>;
+	getCreditNote(creditNoteId: string): Promise<CreditNoteDetail>;
+	createCreditNote(input: unknown): Promise<CreditNoteDetail>;
+	voidCreditNote(creditNoteId: string): Promise<CreditNoteDetail>;
 	listSubscriptions(
 		query: SubscriptionListQueryInput,
 	): Promise<SubscriptionList>;
@@ -929,6 +942,28 @@ export const createDomainLane = (input: {
 			updateInvoiceLine(callables(), invoiceId, lineId, payload),
 		deleteInvoiceLine: async (invoiceId, lineId) =>
 			deleteInvoiceLine(callables(), invoiceId, lineId),
+		listCreditNotes: (query) => {
+			const parsed = creditNoteListQuerySchema.safeParse(query);
+			if (!parsed.success) {
+				return Promise.reject(
+					invalidQuery(
+						parsed.error,
+						"the credit note query could not be parsed.",
+					),
+				);
+			}
+			return run((ctx) => readCreditNotes(ctx, parsed.data));
+		},
+		getCreditNote: (creditNoteId) =>
+			run((ctx) => readCreditNoteDetail(ctx, creditNoteId)),
+		createCreditNote: async (payload) =>
+			createCreditNote(callables(), payload, (id) =>
+				run((ctx) => readCreditNoteDetail(ctx, id)),
+			),
+		voidCreditNote: async (creditNoteId) =>
+			voidCreditNote(callables(), creditNoteId, (id) =>
+				run((ctx) => readCreditNoteDetail(ctx, id)),
+			),
 		listSubscriptions: (query) => {
 			const parsed = subscriptionListQuerySchema.safeParse(query);
 			if (!parsed.success) {
@@ -1161,6 +1196,9 @@ const INVOICE_MARK_UNCOLLECTIBLE_PATH = `${INVOICE_DETAIL_PATH}/mark_uncollectib
 const INVOICE_PDF_PATH = `${INVOICE_DETAIL_PATH}/pdf`;
 const INVOICE_LINES_PATH = `${INVOICE_DETAIL_PATH}/lines`;
 const INVOICE_LINE_DETAIL_PATH = `${INVOICE_LINES_PATH}/${ID_SEGMENT}`;
+const CREDIT_NOTES_PATH = `${DOMAIN_LANE_BASE}/credit-notes`;
+const CREDIT_NOTE_DETAIL_PATH = `${CREDIT_NOTES_PATH}/${ID_SEGMENT}`;
+const CREDIT_NOTE_VOID_PATH = `${CREDIT_NOTE_DETAIL_PATH}/void`;
 const SUBSCRIPTIONS_PATH = `${DOMAIN_LANE_BASE}/subscriptions`;
 const SUBSCRIPTION_DETAIL_PATH = `${SUBSCRIPTIONS_PATH}/${ID_SEGMENT}`;
 const CHECKOUT_SESSIONS_PATH = `${DOMAIN_LANE_BASE}/checkout-sessions`;
@@ -2068,6 +2106,46 @@ export const domainRoutes = (lane: DomainLane): DomainRoute[] => [
 				url,
 				"an invoice id and a line id are required in the path.",
 				(invoiceId, lineId) => lane.deleteInvoiceLine(invoiceId, lineId),
+			),
+	},
+	{
+		method: "GET",
+		op: "credit_notes.list",
+		path: CREDIT_NOTES_PATH,
+		handle: (url) =>
+			listing(
+				decodeCreditNoteListQuery,
+				url,
+				"the credit note query could not be parsed.",
+				(query) => lane.listCreditNotes(query),
+			),
+	},
+	{
+		method: "GET",
+		op: "credit_notes.retrieve",
+		path: CREDIT_NOTE_DETAIL_PATH,
+		handle: (url) =>
+			byId(CREDIT_NOTES_PATH, url, "credit note", (id) =>
+				lane.getCreditNote(id),
+			),
+	},
+	{
+		method: "POST",
+		op: "credit_notes.create",
+		path: CREDIT_NOTES_PATH,
+		handle: (_url, body) => answer(() => lane.createCreditNote(body), 201),
+	},
+	{
+		method: "POST",
+		op: "credit_notes.void",
+		path: CREDIT_NOTE_VOID_PATH,
+		handle: (url) =>
+			byId(
+				CREDIT_NOTES_PATH,
+				url,
+				"credit note",
+				(id) => lane.voidCreditNote(id),
+				"void",
 			),
 	},
 	{

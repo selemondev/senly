@@ -101,4 +101,6 @@ export const BALANCE_TRANSACTION_TYPE_LABELS: Record<
 	REFUND_RETURNED: "Refund returned",
 	REFUND_RECLAIMED: "Refund reclaimed",
 	ADJUSTMENT: "Adjustment",
+	CREDIT_NOTE: "Credit note",
+	CREDIT_NOTE_VOID: "Credit note voided",
 };
