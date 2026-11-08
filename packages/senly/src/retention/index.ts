@@ -1,3 +1,4 @@
+import { SenlyError } from "@senly/errors";
 import { createLogContext } from "@senly/logger";
 
 import type { InternalAdapter } from "../types/context";
@@ -39,8 +40,8 @@ const DEFAULT_CALLBACK_LOG_DAYS = 90;
 
 const positiveIntegerDays = (option: string, value: number): number => {
 	if (!Number.isInteger(value) || value <= 0)
-		throw new Error(
-			`retention.${option} must be a positive integer number of days, got ${value}`,
+		throw new SenlyError(
+			`retention.${option} is ${value}. Set it to a whole number of days of at least 1, or remove it to use ${DEFAULT_CALLBACK_LOG_DAYS}.`,
 		);
 	return value;
 };
