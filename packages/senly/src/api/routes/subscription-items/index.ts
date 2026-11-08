@@ -296,7 +296,7 @@ export const createSubscriptionItem = (rateLimiter: RateLimiters) =>
 						},
 						"409": {
 							description:
-								"Another live subscription of the customer bills the price's meter, the price bills an inactive meter, the price is tiered or volume with no tier whose up_to is null, the subscription's current period has ended before its renewal, or another live item of the subscription is on the price",
+								"Another live subscription of the customer bills the price's meter, the price bills an inactive meter, the price is tiered or volume with no tier whose up_to is null, the subscription's current period has ended before its renewal, another live item of the subscription is on the price, or the subscription left ACTIVE or TRIALING during the request",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
@@ -306,6 +306,7 @@ export const createSubscriptionItem = (rateLimiter: RateLimiters) =>
 										"PRICE_TIERS_INCOMPLETE",
 										"SUBSCRIPTION_ITEM_DUPLICATE_PRICE",
 										"SUBSCRIPTION_PERIOD_PENDING_RENEWAL",
+										"SUBSCRIPTION_NOT_ACTIVE",
 									]),
 								},
 							},
@@ -675,7 +676,7 @@ export const updateSubscriptionItem = (rateLimiter: RateLimiters) =>
 						},
 						"409": {
 							description:
-								"Quantity is below the seats already assigned, another live subscription of the customer bills the price's meter, the new price bills an inactive meter, the new price is tiered or volume with no tier whose up_to is null, the subscription's current period has ended before its renewal, or another live item of the subscription is on the new price",
+								"Quantity is below the seats already assigned, another live subscription of the customer bills the price's meter, the new price bills an inactive meter, the new price is tiered or volume with no tier whose up_to is null, the subscription's current period has ended before its renewal, another live item of the subscription is on the new price, or the subscription left ACTIVE or TRIALING during the request",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
@@ -686,6 +687,7 @@ export const updateSubscriptionItem = (rateLimiter: RateLimiters) =>
 										"PRICE_TIERS_INCOMPLETE",
 										"SUBSCRIPTION_ITEM_DUPLICATE_PRICE",
 										"SUBSCRIPTION_PERIOD_PENDING_RENEWAL",
+										"SUBSCRIPTION_NOT_ACTIVE",
 									]),
 								},
 							},
@@ -943,12 +945,11 @@ export const deleteSubscriptionItem = (rateLimiter: RateLimiters) =>
 							},
 						},
 						"400": {
-							description: "Cannot delete the last item",
+							description: "The subscription is not active",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
 									schema: errorSchema("invalid_request_error", [
-										"LAST_ITEM",
 										"SUBSCRIPTION_NOT_ACTIVE",
 										"SUBSCRIPTION_ALREADY_CANCELED",
 									]),
@@ -963,6 +964,19 @@ export const deleteSubscriptionItem = (rateLimiter: RateLimiters) =>
 									schema: errorSchema("invalid_request_error", [
 										"SUBSCRIPTION_ITEM_NOT_FOUND",
 										"SUBSCRIPTION_NOT_FOUND",
+									]),
+								},
+							},
+						},
+						"409": {
+							description:
+								"The item is the subscription's last item, or the subscription left ACTIVE or TRIALING during the request",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"LAST_ITEM",
+										"SUBSCRIPTION_NOT_ACTIVE",
 									]),
 								},
 							},
@@ -1016,25 +1030,11 @@ export const deleteSubscriptionItem = (rateLimiter: RateLimiters) =>
 								ctx.context.adapter,
 								ctx.context.internalAdapter,
 								{
-									execute: async () => {
-										const siblingItems =
-											await ctx.context.internalAdapter.findSubscriptionItemsBySubscription(
-												existing.subscription_id,
-											);
-
-										if (siblingItems.length <= 1) {
-											throw new ApiError(
-												"Cannot delete the last item on a subscription. Cancel the subscription instead.",
-												"LAST_ITEM",
-												400,
-											);
-										}
-
-										return ctx.context.internalAdapter.deleteSubscriptionItem(
+									execute: () =>
+										ctx.context.internalAdapter.deleteSubscriptionItem(
 											id,
 											ctx.query?.proration_behavior,
-										);
-									},
+										),
 									event: () => ({
 										type: EventsEnum.SUBSCRIPTION_ITEM_DELETED,
 										data: {

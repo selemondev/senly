@@ -3606,6 +3606,22 @@ export const createInternalAdapter = (
 		return (subscription?.status as SubscriptionStatus | undefined) ?? null;
 	};
 
+	const lockModifiableSubscription = async (subscriptionId: string) => {
+		const status = await lockSubscription(subscriptionId);
+		if (!status) throw new Error(`Subscription ${subscriptionId} not found`);
+		if (
+			status !== SubscriptionStatus.ACTIVE &&
+			status !== SubscriptionStatus.TRIALING
+		) {
+			throw new ApiError(
+				`Subscription '${addPrefix("subscriptions", subscriptionId)}' is '${status}' and cannot be modified`,
+				"SUBSCRIPTION_NOT_ACTIVE",
+				409,
+				{ status },
+			);
+		}
+	};
+
 	const findLiveSubscriptionWithItems = async (
 		itemFilter: Where[],
 	): Promise<DbSubscription | null> => {
@@ -7193,18 +7209,12 @@ export const createInternalAdapter = (
 			data: SubscriptionUpdateRequest,
 		): Promise<SubscriptionResponse> => {
 			return runWithTransaction(adapter, async () => {
-				await lockSubscription(subscriptionId);
+				await lockModifiableSubscription(subscriptionId);
 				const current = await findOne("subscriptions", [
 					{ field: "id", value: subscriptionId },
 				]);
 				if (!current) {
 					throw new Error("Subscription not found");
-				}
-				if (current.status === "CANCELED" || current.ended_at) {
-					throw new CodedError(
-						"Cannot update a canceled subscription",
-						"SUBSCRIPTION_ALREADY_CANCELED",
-					);
 				}
 				if (
 					data.collection_method === "SEND_INVOICE" &&
@@ -8630,7 +8640,7 @@ export const createInternalAdapter = (
 					{ field: "id", value: item.price_id },
 				]);
 				if (!price) throw new Error(`Price ${item.price_id} not found`);
-				await lockSubscription(item.subscription_id);
+				await lockModifiableSubscription(item.subscription_id);
 				await refuseLiveItemOnPrice(item.subscription_id, price.id, null);
 				await refuseIncompleteTierSets([price]);
 				await refuseSharedMeterItem(item.subscription_id, price.meter_id, true);
@@ -8689,7 +8699,7 @@ export const createInternalAdapter = (
 				if (!existing) {
 					throw new Error(`Subscription item ${itemId} not found`);
 				}
-				await lockSubscription(existing.subscription_id);
+				await lockModifiableSubscription(existing.subscription_id);
 				const locked = await findOne("subscription_items", [
 					{ field: "id", value: itemId },
 					{ field: "ended_at", value: null },
@@ -8801,13 +8811,21 @@ export const createInternalAdapter = (
 				if (!existing) {
 					throw new Error(`Subscription item ${itemId} not found`);
 				}
-				await lockSubscription(existing.subscription_id);
+				await lockModifiableSubscription(existing.subscription_id);
 				const previousItems = await findMany("subscription_items", [
 					{ field: "subscription_id", value: existing.subscription_id },
 					{ field: "ended_at", value: null },
 				]);
 				if (!previousItems.some((item) => item.id === existing.id)) {
 					throw new Error(`Subscription item ${itemId} not found`);
+				}
+				if (previousItems.length <= 1) {
+					throw new ApiError(
+						"Cannot delete the last item on a subscription. Cancel the subscription instead.",
+						"LAST_ITEM",
+						409,
+						{ item_count: previousItems.length },
+					);
 				}
 				await endOrRemoveSubscriptionItem(existing, now());
 				await prorateItemChange(
