@@ -45,9 +45,6 @@ const mapInvoiceItemError = (cause: unknown): never => {
 	if (cause instanceof Error && cause.message.includes("not found")) {
 		throw new ApiError(cause.message, "INVOICE_ITEM_NOT_FOUND", 404);
 	}
-	if (cause instanceof Error && cause.message.includes("not a draft")) {
-		throw new ApiError(cause.message, "INVOICE_NOT_DRAFT", 409);
-	}
 	throw cause;
 };
 
