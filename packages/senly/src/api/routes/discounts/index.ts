@@ -1476,7 +1476,7 @@ export const listDiscounts = (rateLimiter: RateLimiters) =>
 													},
 													code: {
 														type: "string",
-														enum: ["MUTUALLY_EXCLUSIVE_PARAMS"],
+														enum: ["VALIDATION_ERROR"],
 													},
 													message: { type: "string" },
 													request_id: { type: "string" },
@@ -1500,14 +1500,6 @@ export const listDiscounts = (rateLimiter: RateLimiters) =>
 			const { limit, starting_after, ending_before, code, active } = ctx.query;
 
 			try {
-				if (starting_after && ending_before) {
-					throw new ApiError(
-						"starting_after and ending_before are mutually exclusive. Use one or the other.",
-						"MUTUALLY_EXCLUSIVE_PARAMS",
-						400,
-					);
-				}
-
 				const discounts = await ctx.context.internalAdapter.listDiscounts(
 					limit,
 					starting_after,
