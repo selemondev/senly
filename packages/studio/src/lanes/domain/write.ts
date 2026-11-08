@@ -108,6 +108,7 @@ import {
 	toTestClockDeleteDomainError,
 	toTestClockDomainError,
 } from "./errors";
+import { DomainFile } from "./file";
 import {
 	eventTypeFromPayload,
 	toCustomerSummary,
@@ -190,6 +191,7 @@ export type DomainWriteCallables = {
 		finalize: DomainWriteCallable;
 		void: DomainWriteCallable;
 		markUncollectible: DomainWriteCallable;
+		pdf?: DomainWriteCallable;
 	};
 	invoiceItems: {
 		create: DomainWriteCallable;
@@ -1781,6 +1783,47 @@ export const markInvoiceUncollectible = (
 	nameOf: CustomerNameOf,
 ): Promise<InvoiceSummary> =>
 	invoiceAction(api.invoices.markUncollectible, invoiceId, nameOf);
+
+const PDF_FILENAME = /filename="([^"]+)"/;
+
+export const invoicePdf = async (
+	api: DomainWriteCallables,
+	invoiceId: string,
+): Promise<DomainFile> => {
+	requireInvoiceId(invoiceId);
+	const pdf = api.invoices.pdf;
+	if (pdf === undefined) {
+		throw new StudioDomainError(
+			"domain_unavailable",
+			"This app's @senly/core is too old to render invoice PDFs. Upgrade @senly/core.",
+		);
+	}
+	let answer: unknown;
+	try {
+		answer = await pdf({ params: { id: invoiceId } });
+	} catch (error) {
+		throw toInvoiceDomainError(error);
+	}
+	const filename =
+		answer instanceof Response
+			? PDF_FILENAME.exec(answer.headers.get("content-disposition") ?? "")?.[1]
+			: undefined;
+	if (
+		!(answer instanceof Response) ||
+		answer.headers.get("content-type") !== "application/pdf" ||
+		filename === undefined
+	) {
+		throw new StudioDomainError(
+			"domain_unavailable",
+			"the instance answered an invoice PDF read with something that is not a PDF.",
+		);
+	}
+	return new DomainFile(
+		new Uint8Array(await answer.arrayBuffer()),
+		"application/pdf",
+		filename,
+	);
+};
 
 export const createInvoiceLine = async (
 	api: DomainWriteCallables,

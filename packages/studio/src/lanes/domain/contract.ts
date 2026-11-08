@@ -3499,6 +3499,7 @@ export const domainOpSchema = z.enum([
 	"invoices.finalize",
 	"invoices.void",
 	"invoices.mark_uncollectible",
+	"invoices.pdf",
 	"invoice_lines.create",
 	"invoice_lines.update",
 	"invoice_lines.delete",

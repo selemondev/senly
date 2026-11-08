@@ -1,4 +1,7 @@
-import type { InvoiceStatus } from "../../../../src/lanes/domain/contract";
+import type {
+	InvoiceFull,
+	InvoiceStatus,
+} from "../../../../src/lanes/domain/contract";
 
 export type InvoiceAction =
 	| "edit"
@@ -41,3 +44,7 @@ export const invoiceActionsFor = (
 			return [];
 	}
 };
+
+export const invoiceHasPdf = (
+	invoice: Pick<InvoiceFull, "finalizedAt">,
+): boolean => invoice.finalizedAt !== null;

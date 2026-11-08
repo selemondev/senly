@@ -1,9 +1,9 @@
 export const download = (
-	text: string,
+	content: BlobPart,
 	filename: string,
 	mimeType: string,
 ): void => {
-	const url = URL.createObjectURL(new Blob([text], { type: mimeType }));
+	const url = URL.createObjectURL(new Blob([content], { type: mimeType }));
 	const link = document.createElement("a");
 	link.href = url;
 	link.download = filename;
