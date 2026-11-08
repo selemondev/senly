@@ -40,6 +40,8 @@ REDIS_URL=redis://localhost:6379
 SENLY_WEBHOOK_SECRET=
 ```
 
+SENLY_WEBHOOK_SECRET signs every webhook delivery and seals per-endpoint secrets. Changing it requires rotating every endpoint that has its own secret; the CLI [doctor](/docs/cli#doctor) command reports endpoint secrets that no longer open.
+
 </Step>
 <Step>
 
