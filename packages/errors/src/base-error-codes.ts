@@ -97,7 +97,7 @@ export const SENLY_BASE_ERROR_CODES = defineErrorCodes({
 	PAYMENT_INTENT_NOT_CONFIRMED: "Payment intent has not been confirmed",
 	PAYMENT_INTENT_ALREADY_PROCESSING: "Payment intent is already processing",
 	PAYMENT_INTENT_AMOUNT_STALE:
-		"Payment intent amount no longer matches its invoice's amount due",
+		"Payment intent amount is above its invoice's amount due",
 	PAYMENT_INTENT_ALREADY_SUCCEEDED: "Payment intent has already succeeded",
 	PAYMENT_INTENT_ALREADY_FAILED: "Payment intent has already failed",
 	PAYMENT_INTENT_ALREADY_CANCELED: "Payment intent has already been canceled",
