@@ -117,33 +117,32 @@ const c2bConflictKey = (transactionId: string) =>
 export const recordC2BConfirmationBinding = async (
 	redis: Pick<RedisClient, "get" | "set" | "setIfAbsent">,
 	callback: ParsedC2BCallback,
-): Promise<"first" | "repeat" | "conflict"> => {
+): Promise<{ kind: "first" | "repeat" | "conflict" | "unavailable" }> => {
+	if (!redis.setIfAbsent) return { kind: "unavailable" };
 	const key = c2bConfirmationBindingKey(callback.transaction_id);
 	const binding: C2BConfirmationBinding = {
 		bill_ref_number: callback.bill_ref_number,
 		transaction_amount: callback.transaction_amount,
 		msisdn: callback.msisdn,
 	};
-	if (
-		redis.setIfAbsent &&
-		(await redis.setIfAbsent(key, binding, ISSUED_QUERY_TTL_MS))
-	) {
-		return "first";
+	for (let attempt = 0; attempt < 2; attempt++) {
+		if (await redis.setIfAbsent(key, binding, ISSUED_QUERY_TTL_MS)) {
+			return { kind: "first" };
+		}
+		const stored = await redis.get<C2BConfirmationBinding>(key);
+		if (stored) {
+			if (sameC2BConfirmationBinding(stored, binding)) {
+				return { kind: "repeat" };
+			}
+			await redis.set<boolean>(
+				c2bConflictKey(callback.transaction_id),
+				true,
+				ISSUED_QUERY_TTL_MS,
+			);
+			return { kind: "conflict" };
+		}
 	}
-	const stored = await redis.get<C2BConfirmationBinding>(key);
-	if (!stored) {
-		await redis.set(key, binding, ISSUED_QUERY_TTL_MS);
-		return "first";
-	}
-	if (sameC2BConfirmationBinding(stored, binding)) {
-		return "repeat";
-	}
-	await redis.set<boolean>(
-		c2bConflictKey(callback.transaction_id),
-		true,
-		ISSUED_QUERY_TTL_MS,
-	);
-	return "conflict";
+	return { kind: "unavailable" };
 };
 
 const CONFLICTING_CONFIRMATIONS: UnverifiedC2BReason =

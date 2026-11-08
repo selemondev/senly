@@ -1188,16 +1188,32 @@ export const receiveDarajaC2BConfirmation = () =>
 							result.callback,
 						);
 						const receipt =
-							await ctx.context.internalAdapter.findPaymentReceiptByProviderTransactionId(
-								PaymentProviders.DARAJA,
-								result.callback.transaction_id,
-							);
+							binding.kind === "unavailable"
+								? null
+								: await ctx.context.internalAdapter.findPaymentReceiptByProviderTransactionId(
+										PaymentProviders.DARAJA,
+										result.callback.transaction_id,
+									);
 						const conflicting =
-							binding === "conflict" ||
+							binding.kind === "conflict" ||
 							isConflictingC2BReceipt(receipt) ||
 							(receipt !== null &&
 								c2bConfirmationDiffersFromReceipt(receipt, result.callback));
-						if (!conflicting) {
+						if (binding.kind === "unavailable") {
+							await recordUnverifiedC2BConfirmation(
+								ctx,
+								c2bCallbackSchema.parse(ctx.body),
+								"verification_unavailable",
+							);
+							providerLog.warn(
+								"Daraja C2B confirmation cannot be verified: the Redis client cannot record its TransID binding atomically; stored as an unmatched receipt",
+								{
+									details: {
+										code: "DARAJA_C2B_VERIFICATION_UNAVAILABLE",
+									},
+								},
+							);
+						} else if (!conflicting) {
 							await enqueueC2BTransactionStatusVerification(
 								ctx.context.internalQueues,
 								{
