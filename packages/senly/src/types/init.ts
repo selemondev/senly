@@ -101,6 +101,10 @@ export type SenlyOptions = {
 				numberPrefix?: string;
 				/** Business details printed at the top of invoice and receipt PDFs. @default { name: appName } */
 				seller?: InvoiceSeller;
+				/** Whether an open invoice accepts payments smaller than its amount due; an invoice's own `partial_payments` wins. @default "allowed" */
+				partialPayments?: "allowed" | "disallowed";
+				/** Smallest partial payment in minor units; the final payment of a smaller remainder is always accepted. @default 100 */
+				minimumPartialPayment?: number;
 		  }
 		| undefined;
 

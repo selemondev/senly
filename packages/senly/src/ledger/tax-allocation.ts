@@ -36,14 +36,30 @@ export const largestRemainderSplit = (
 	return result;
 };
 
+const cumulativeTaxPortion = (
+	paid: number,
+	invoiceTotal: number,
+	invoiceTax: number,
+): number => {
+	if (paid >= invoiceTotal) {
+		return invoiceTax;
+	}
+	return largestRemainderSplit(Math.max(paid, 0), [
+		invoiceTotal - invoiceTax,
+		invoiceTax,
+	])[1]!;
+};
+
 export const captureTaxPortion = ({
 	gross,
 	invoiceTotal,
 	invoiceTax,
+	paidBefore = 0,
 }: {
 	gross: number;
 	invoiceTotal: number;
 	invoiceTax: number;
+	paidBefore?: number;
 }): number => {
 	if (invoiceTax <= 0 || invoiceTotal <= 0) {
 		return 0;
@@ -53,13 +69,10 @@ export const captureTaxPortion = ({
 			`Invoice tax (${invoiceTax}) exceeds invoice total (${invoiceTotal}).`,
 		);
 	}
-	if (gross >= invoiceTotal) {
-		return invoiceTax;
-	}
-	return largestRemainderSplit(gross, [
-		invoiceTotal - invoiceTax,
-		invoiceTax,
-	])[1]!;
+	return (
+		cumulativeTaxPortion(paidBefore + gross, invoiceTotal, invoiceTax) -
+		cumulativeTaxPortion(paidBefore, invoiceTotal, invoiceTax)
+	);
 };
 
 export const refundTaxPortion = ({
