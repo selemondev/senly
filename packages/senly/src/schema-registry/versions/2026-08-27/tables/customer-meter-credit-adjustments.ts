@@ -42,6 +42,7 @@ export const customerMeterCreditAdjustmentSchema = defineTable(
 				table.reason.eq("benefit_grant_revoked"),
 				table.reason.eq("benefit_grant_restored"),
 				table.reason.eq("invoice_voided"),
+				table.reason.eq("credit_expired"),
 			),
 		),
 		customerMeterCreditAdjustmentsCustomerFk: foreignKey(

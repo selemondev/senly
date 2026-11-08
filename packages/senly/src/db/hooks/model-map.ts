@@ -32,9 +32,13 @@ import type {
 	DbCustomerMeterCreditBalanceInsert,
 	DbCustomerMeterCreditAdjustment,
 	DbCustomerMeterCreditAdjustmentInsert,
+	DbCustomerMeterCreditAllocation,
+	DbCustomerMeterCreditAllocationInsert,
 	DbCustomerMeterCreditConsumption,
 	DbCustomerMeterCreditConsumptionInsert,
 	DbCustomerMeterCreditInsert,
+	DbCustomerMeterCreditRemainder,
+	DbCustomerMeterCreditRemainderInsert,
 	DbDiscount,
 	DbDiscountCustomer,
 	DbDiscountCustomerInsert,
@@ -335,6 +339,16 @@ export type ModelMap = {
 		select: DbCustomerMeterCreditAdjustment;
 		insert: DbCustomerMeterCreditAdjustmentInsert;
 		update: DefaultUpdate<DbCustomerMeterCreditAdjustmentInsert>;
+	};
+	customer_meter_credit_allocations: {
+		select: DbCustomerMeterCreditAllocation;
+		insert: DbCustomerMeterCreditAllocationInsert;
+		update: DefaultUpdate<DbCustomerMeterCreditAllocationInsert>;
+	};
+	customer_meter_credit_remainders: {
+		select: DbCustomerMeterCreditRemainder;
+		insert: DbCustomerMeterCreditRemainderInsert;
+		update: DefaultUpdate<DbCustomerMeterCreditRemainderInsert>;
 	};
 	transactions: {
 		select: DbTransaction;

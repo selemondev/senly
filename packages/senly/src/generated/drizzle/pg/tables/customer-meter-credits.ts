@@ -34,6 +34,11 @@ export const customerMeterCreditSchema: any = pgTable(
 			.default(0),
 		benefitGrantId: uuid("benefit_grant_id"),
 		description: text("description"),
+		expiresAt: timestamp("expires_at", {
+			precision: 6,
+			withTimezone: true,
+			mode: "date",
+		}),
 		createdAt: timestamp("created_at", {
 			precision: 6,
 			withTimezone: true,

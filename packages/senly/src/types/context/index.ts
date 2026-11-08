@@ -1331,12 +1331,25 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 	findMeterCreditBalances(
 		customer_id: string,
 		meter_ids: string[],
+		at: Date,
 	): Promise<{ meter_id: string; available: number }[]>;
+	findMeterCreditsByGrants(
+		benefit_grant_ids: string[],
+		at: Date,
+	): Promise<
+		{
+			grant_id: string;
+			meter_id: string;
+			remaining: number;
+			expires_at: Date | null;
+		}[]
+	>;
 	consumeMeterCredits(
 		customer_id: string,
 		meter_id: string,
 		invoice_id: string,
 		requested: number,
+		period_end: Date,
 	): Promise<number>;
 	restoreMeterCreditsForGrant(benefit_grant_id: string): Promise<number | null>;
 	revokeMeterCreditsForGrant(benefit_grant_id: string): Promise<number>;
@@ -1346,7 +1359,12 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions> {
 		amount: number;
 		benefit_grant_id?: string | null;
 		description?: string | null;
+		expires_in_days?: number | null;
 	}): Promise<{ id: string }>;
+	findMeterCreditsDueForExpiry(before: Date, limit: number): Promise<string[]>;
+	expireMeterCredit(
+		credit_id: string,
+	): Promise<{ customer_id: string; expired: number } | null>;
 
 	createPaymentMethod(
 		method: PaymentMethodCreateRequest,
