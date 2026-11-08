@@ -157,6 +157,15 @@ SENLY_BASE_ERROR_CODES.CUSTOMER_NOT_FOUND;
 
 Payment and refund errors use lower-case codes, such as `insufficient_funds`, and their `url` field links to the [error code reference](/docs/errors). Each page there lists the code's HTTP status, message, action, customer message, agent block and Daraja result codes.
 
+Webhook endpoints and deliveries add these codes:
+
+| Code                                | Status | Meaning                                                                       | Fix                                                                                                                                      |
+| ----------------------------------- | ------ | ----------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `WEBHOOK_ENDPOINT_SECRET_SHARED`    | 409    | The endpoint signs with `SENLY_WEBHOOK_SECRET` and has no secret of its own.  | Generate an endpoint secret with `POST /webhook-endpoints/:id/rotate_secret`; the endpoint signs with `SENLY_WEBHOOK_SECRET` until then. |
+| `INVALID_WEBHOOK_SECRET`            | 400    | `secret` is not `whsec_` plus base64 of 24 to 64 bytes.                       | Send `secret: "generate"`, a secret of that form, or no `secret` field.                                                                  |
+| `WEBHOOK_ENDPOINT_DISABLED`         | 409    | A replay names a delivery whose endpoint is disabled.                         | Enable the endpoint with `PUT /webhook-endpoints/:id` and `is_active: true`, then replay the delivery.                                   |
+| `WEBHOOK_DELIVERY_PAYLOAD_REDACTED` | 409    | The delivery's payload was removed after `retention.webhookPayloadDays` days. | Read the current object with `GET` on the delivery's `object_type` and `object_id`.                                                      |
+
 ## HTTP error body
 
 Every error response from `billing.handler` has the same JSON body, typed as `ApiErrorEnvelope`. Every response carries an `X-Request-Id` header, and every error body repeats it as `request_id`:
@@ -317,6 +326,16 @@ A client reads the body with the `ApiErrorEnvelope` type:
 <include meta='twoslash title="src/read-customer.ts"'>
 	../../snippets/error-envelope.ts
 </include>
+
+## Log records
+
+The billing instance writes these records through the same drains as `billing.logger`:
+
+| Action                      | Level   | Written when                                                                                         |
+| --------------------------- | ------- | ---------------------------------------------------------------------------------------------------- |
+| `webhook.endpoint_disabled` | `error` | A `410` response or the failure rule disables a webhook endpoint.                                    |
+| `webhook.secret_unreadable` | `error` | An endpoint's own signing secret no longer opens after `SENLY_WEBHOOK_SECRET` changed.               |
+| `retention.purge`           | `info`  | The hourly retention job reports how many payloads, event data entries and delivery rows it removed. |
 
 ## Exports
 
