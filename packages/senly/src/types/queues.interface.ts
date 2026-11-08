@@ -213,7 +213,13 @@ export type SubscriptionJobData =
 	| { type: "incomplete_expiry_check" }
 	| { type: "reminder_check" }
 	| { type: "benefit_fulfillment_sweep" }
-	| { type: "meter_credit_expiry_check" };
+	| { type: "meter_credit_expiry_check" }
+	| { type: "meter_usage_rebuild"; data: MeterUsageRebuildJobData };
+
+export interface MeterUsageRebuildJobData {
+	meter_id: string;
+	customer_id?: string;
+}
 
 export type EmailJobData =
 	| {

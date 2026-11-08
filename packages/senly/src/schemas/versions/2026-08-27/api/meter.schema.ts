@@ -158,10 +158,10 @@ export const meterUsageRebuildSchema = z.object({
 
 export const meterUsageRebuildResponseSchema = z.object({
 	object: z.literal("meter_usage_rebuild"),
+	id: z.string(),
 	meter_id: MeterIdSchema,
 	customer_id: CustomerIdSchema.nullable(),
-	customers: z.number().int().nonnegative(),
-	buckets: z.number().int().nonnegative(),
+	status: z.literal("queued"),
 });
 
 export const meterUsageResponseSchema = z.object({
