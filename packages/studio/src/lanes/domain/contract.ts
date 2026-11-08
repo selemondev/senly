@@ -1175,6 +1175,7 @@ export const providerCallbackListQuerySchema = z
 		outcome: providerCallbackOutcomeSchema.optional(),
 		kind: providerCallbackKindSchema.optional(),
 		paymentIntent: paymentIntentIdSchema.optional(),
+		search: z.string().trim().min(1).max(100).optional(),
 	})
 	.refine(
 		(query) =>
@@ -1204,6 +1205,9 @@ export const encodeProviderCallbackListQuery = (
 	if (query.paymentIntent !== undefined) {
 		params.set("payment_intent", query.paymentIntent);
 	}
+	if (query.search !== undefined && query.search.trim() !== "") {
+		params.set("search", query.search);
+	}
 	return params.toString();
 };
 
@@ -1218,6 +1222,7 @@ export const decodeProviderCallbackListQuery = (
 		outcome: params.get("outcome") ?? undefined,
 		kind: params.get("kind") ?? undefined,
 		paymentIntent: params.get("payment_intent") ?? undefined,
+		search: params.get("search") ?? undefined,
 	});
 };
 

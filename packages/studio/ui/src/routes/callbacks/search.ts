@@ -20,6 +20,7 @@ export const callbacksSearchSchema = z.object({
 	outcome: providerCallbackOutcomeSchema.optional().catch(undefined),
 	kind: providerCallbackKindSchema.optional().catch(undefined),
 	paymentIntent: paymentIntentIdSchema.optional().catch(undefined),
+	q: z.string().trim().min(1).max(100).optional().catch(undefined),
 });
 
 export type CallbacksSearch = z.infer<typeof callbacksSearchSchema>;
@@ -31,6 +32,7 @@ export const initialCallbacksSearch: CallbacksSearch = {
 export const callbackQueryFromSearch = (
 	search: CallbacksSearch,
 ): ProviderCallbackListQueryInput => {
+	const term = (search.q ?? "").trim();
 	const query: ProviderCallbackListQueryInput = {
 		limit: search.limit,
 		startingAfter: search.starting_after,
@@ -41,6 +43,7 @@ export const callbackQueryFromSearch = (
 	if (search.paymentIntent !== undefined) {
 		query.paymentIntent = search.paymentIntent;
 	}
+	if (term !== "") query.search = term;
 	return query;
 };
 
