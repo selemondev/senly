@@ -90,6 +90,9 @@ export const subscriptionSchema = defineTable(
 			)
 			.default("CREATE_INVOICE")
 			.notNull(),
+		usageInvoiceDueAt: column.timestamptz("usage_invoice_due_at"),
+		usagePeriodStart: column.timestamptz("usage_period_start"),
+		usagePeriodEnd: column.timestamptz("usage_period_end"),
 	},
 	(table) => ({
 		subscriptionsCustomerStatusIdxIndex: index(

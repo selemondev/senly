@@ -801,9 +801,23 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 								),
 							enqueueRenewal,
 						);
+						const usageInvoices = await sweepDueRows(
+							deps.context,
+							"usage_invoice",
+							SCHEDULED_CHECK_BATCH_LIMIT,
+							(page) =>
+								internalAdapter.findSubscriptionsDueForUsageInvoice(
+									now(),
+									page,
+								),
+							enqueueRenewal,
+						);
 						return {
-							due: renewals.due + finalInvoices.due,
-							enqueued: renewals.enqueued + finalInvoices.enqueued,
+							due: renewals.due + finalInvoices.due + usageInvoices.due,
+							enqueued:
+								renewals.enqueued +
+								finalInvoices.enqueued +
+								usageInvoices.enqueued,
 						};
 					}
 					case "trial_end_check":

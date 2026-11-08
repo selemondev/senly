@@ -146,6 +146,21 @@ export const subscriptionSchema: any = pgTable(
 		)
 			.notNull()
 			.default("CREATE_INVOICE"),
+		usageInvoiceDueAt: timestamp("usage_invoice_due_at", {
+			precision: 6,
+			withTimezone: true,
+			mode: "date",
+		}),
+		usagePeriodStart: timestamp("usage_period_start", {
+			precision: 6,
+			withTimezone: true,
+			mode: "date",
+		}),
+		usagePeriodEnd: timestamp("usage_period_end", {
+			precision: 6,
+			withTimezone: true,
+			mode: "date",
+		}),
 	},
 	(table) => [
 		foreignKey({
