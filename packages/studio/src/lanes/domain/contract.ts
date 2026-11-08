@@ -578,6 +578,13 @@ export const customerStateBenefitSchema = z.discriminatedUnion("type", [
 		meterSlug: z.string(),
 		units: z.number().int(),
 		available: z.number().int(),
+		credits: z.array(
+			z.object({
+				grantId: z.string(),
+				remaining: z.number().int(),
+				expiresAt: z.string().nullable(),
+			}),
+		),
 	}),
 	z.object({
 		...customerStateBenefitBase,
