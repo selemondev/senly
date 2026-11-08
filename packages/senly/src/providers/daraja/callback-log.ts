@@ -352,6 +352,7 @@ export const recordCallbackOutcome = async (
 		await context.internalAdapter.updateProviderCallback(
 			stripPrefix(providerCallbackId),
 			outcomePatch(outcome),
+			{ onlyWhileReceived: true },
 		);
 	} catch (error) {
 		warnLogFailure(
