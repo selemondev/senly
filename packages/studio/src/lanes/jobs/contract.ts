@@ -111,6 +111,7 @@ export const runRowSchema = z.object({
 	durationMs: z.number().nullable(),
 	attemptsMade: z.number().int(),
 	failedReason: z.string().nullable(),
+	repeatJobKey: z.string().nullable(),
 });
 export type RunRow = z.infer<typeof runRowSchema>;
 
@@ -173,7 +174,6 @@ export const jobDetailSchema = runRowSchema.extend({
 	priority: z.number().int().nullable(),
 	delayMs: z.number().int().nullable(),
 	backoff: z.unknown(),
-	repeatJobKey: z.string().nullable(),
 	parent: jobRefSchema.nullable(),
 	logCount: z.number().int(),
 	options: z.record(z.string(), z.unknown()),
@@ -336,6 +336,29 @@ export type EnqueueInput = z.input<typeof enqueueInputSchema>;
 
 export const bulkActionSchema = z.enum(["retry", "remove", "promote"]);
 export type BulkAction = z.infer<typeof bulkActionSchema>;
+
+export const jobActionRefusal = (
+	action: BulkAction,
+	job: { id: string; state: string; repeatJobKey: string | null },
+): string | null => {
+	switch (action) {
+		case "retry":
+			return job.state === "failed"
+				? null
+				: `Job ${job.id} is ${job.state}; only failed jobs can be retried.`;
+		case "promote":
+			return job.state === "delayed"
+				? null
+				: `Job ${job.id} is ${job.state}; only delayed jobs can be run now.`;
+		case "remove":
+			if (job.state === "active") {
+				return `Job ${job.id} is running; it can be removed once it finishes.`;
+			}
+			return job.state === "delayed" && job.repeatJobKey !== null
+				? `Job ${job.id} is the next run of scheduler ${job.repeatJobKey}; remove the scheduler in the app instead.`
+				: null;
+	}
+};
 
 export const bulkInputSchema = z.object({
 	action: bulkActionSchema,
