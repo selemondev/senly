@@ -19,11 +19,9 @@ type Probe = {
 
 const Harness = ({
 	calls,
-	keepErrors,
 	onRender,
 }: {
 	calls: string[];
-	keepErrors?: boolean;
 	onRender: (probe: Probe) => void;
 }) => {
 	const [open, setOpen] = useState(false);
@@ -39,7 +37,6 @@ const Harness = ({
 			calls.push("clearForm");
 			setValue("");
 		},
-		keepErrors,
 	});
 	onRender({ dialog, open, value, setOpen, setValue });
 	return null;
@@ -47,9 +44,7 @@ const Harness = ({
 
 let root: Root | null = null;
 
-const mount = async (
-	keepErrors?: boolean,
-): Promise<{ probe: () => Probe; calls: string[] }> => {
+const mount = async (): Promise<{ probe: () => Probe; calls: string[] }> => {
 	const calls: string[] = [];
 	let latest: Probe | undefined;
 	root = createRoot(document.createElement("div"));
@@ -57,7 +52,6 @@ const mount = async (
 		root?.render(
 			<Harness
 				calls={calls}
-				keepErrors={keepErrors}
 				onRender={(probe) => {
 					latest = probe;
 				}}
@@ -170,12 +164,13 @@ describe("useWriteDialog", () => {
 		expect(probe().dialog.idempotencyKey).not.toBe(first);
 	});
 
-	it("keeps validation errors across a clean close when asked to", async () => {
-		const { probe } = await mount(true);
+	it("drops validation errors when the parent reopens the dialog", async () => {
+		const { probe } = await mount();
 		await run(() => probe().setOpen(true));
 		await run(() => probe().dialog.setErrors({ name: "Enter a name" }));
-		await run(() => probe().dialog.sheet.onOpenChange(false));
-		await run(() => probe().setOpen(true));
+		await run(() => probe().setOpen(false));
 		expect(probe().dialog.errors).toEqual({ name: "Enter a name" });
+		await run(() => probe().setOpen(true));
+		expect(probe().dialog.errors).toEqual({});
 	});
 });

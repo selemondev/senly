@@ -137,6 +137,9 @@ const fillCustomer = async () => {
 	await type("email", CUSTOMER.email);
 };
 
+const invalidFields = (): number =>
+	document.querySelectorAll('[aria-invalid="true"]').length;
+
 beforeAll(() => {
 	Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 	capturePairing({
@@ -179,5 +182,15 @@ describe("write sheets", () => {
 		await click("Create customer");
 		await settle();
 		expect(history.location.pathname).toBe(`/customers/${CUSTOMER.id}`);
+	});
+
+	it("drops validation errors when a clean customer sheet closes", async () => {
+		await mount(CustomerCreateDialog);
+		await open(true);
+		await click("Create customer");
+		expect(invalidFields()).toBeGreaterThan(0);
+		await click("Cancel");
+		await open(true);
+		expect(invalidFields()).toBe(0);
 	});
 });
