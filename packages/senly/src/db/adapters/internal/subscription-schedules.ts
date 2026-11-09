@@ -1,3 +1,4 @@
+import { subscriptionScheduleLifecycle } from "@senly/machines/subscription_schedule/subscription_schedule.transition.machine";
 import { SubscriptionScheduleStatus } from "@senly/shared";
 
 import { now } from "@/core/context/clock";
@@ -24,6 +25,20 @@ import type {
 import type { Metadata } from "@/core/utils/metadata";
 
 import type { KeysetPager } from "./pagination";
+
+const PHASE_APPLICABLE_SCHEDULE_STATUSES =
+	subscriptionScheduleLifecycle.sources({
+		type: "APPLY_PHASE",
+		finalPhase: false,
+	});
+
+const FAILABLE_SCHEDULE_STATUSES = subscriptionScheduleLifecycle.sources({
+	type: "FAIL",
+});
+
+const CANCELABLE_SCHEDULE_STATUSES = subscriptionScheduleLifecycle.sources({
+	type: "CANCEL",
+});
 
 type SubscriptionScheduleMethodKeys =
 	| "createSubscriptionSchedule"
@@ -134,13 +149,14 @@ export const createSubscriptionScheduleMethods = (
 
 	const settle = async (
 		row: DbSubscriptionSchedule,
+		from: SubscriptionScheduleStatus[],
 		changes: Partial<DbSubscriptionSchedule>,
 	) => {
 		const settled = await update(
 			"subscription_schedules",
 			[
 				{ field: "id", value: row.id },
-				{ field: "status", value: SubscriptionScheduleStatus.PENDING },
+				{ field: "status", value: from, operator: "in" },
 				{ field: "applied_phases", value: row.applied_phases },
 			],
 			changes,
@@ -160,7 +176,7 @@ export const createSubscriptionScheduleMethods = (
 		outcome: "failed",
 		previous: subscriptionScheduleResponse(row),
 		schedule: subscriptionScheduleResponse(
-			await settle(row, {
+			await settle(row, FAILABLE_SCHEDULE_STATUSES, {
 				status: SubscriptionScheduleStatus.FAILED,
 				failed_at: now(),
 				next_phase_at: null,
@@ -277,7 +293,11 @@ export const createSubscriptionScheduleMethods = (
 				"subscription_schedules",
 				[
 					{ field: "id", value: scheduleId },
-					{ field: "status", value: SubscriptionScheduleStatus.PENDING },
+					{
+						field: "status",
+						value: CANCELABLE_SCHEDULE_STATUSES,
+						operator: "in",
+					},
 				],
 				{
 					status: SubscriptionScheduleStatus.CANCELED,
@@ -429,7 +449,7 @@ export const createSubscriptionScheduleMethods = (
 			);
 			const appliedAt = Math.floor(boundary.getTime() / 1000);
 			const next = starts[1];
-			const settled = await settle(row, {
+			const settled = await settle(row, PHASE_APPLICABLE_SCHEDULE_STATUSES, {
 				phases: phases.map((entry, index) =>
 					index < row.applied_phases
 						? entry
@@ -444,9 +464,10 @@ export const createSubscriptionScheduleMethods = (
 				),
 				applied_phases: row.applied_phases + 1,
 				next_phase_at: next ?? null,
-				status: next
-					? SubscriptionScheduleStatus.PENDING
-					: SubscriptionScheduleStatus.COMPLETED,
+				status: subscriptionScheduleLifecycle.transition(
+					row.status as SubscriptionScheduleStatus,
+					{ type: "APPLY_PHASE", finalPhase: !next },
+				),
 				completed_at: next ? null : boundary,
 			});
 			return {
