@@ -8,6 +8,7 @@ import {
 	type TestClockOutcomeName,
 } from "@senly/errors";
 import type { PaymentError } from "@senly/errors/types";
+import { checkoutSessionLifecycle } from "@senly/machines/checkout_session/checkout_session.transition.machine";
 import { invoiceLifecycle } from "@senly/machines/invoice/invoice.transition.machine";
 import type {
 	AuditAction,
@@ -343,6 +344,12 @@ const PAYABLE_INVOICE_STATUSES = invoiceLifecycle.sources({ type: "PAY" });
 const VOIDABLE_INVOICE_STATUSES = invoiceLifecycle.sources({ type: "VOID" });
 const COLLECTIBLE_INVOICE_STATUSES = invoiceLifecycle.sources({
 	type: "MARK_UNCOLLECTIBLE",
+});
+const EXPIRABLE_CHECKOUT_SESSION_STATUSES = checkoutSessionLifecycle.sources({
+	type: "EXPIRE",
+});
+const COMPLETABLE_CHECKOUT_SESSION_STATUSES = checkoutSessionLifecycle.sources({
+	type: "COMPLETE",
 });
 
 const testClockRef = (testClockId: string | null | undefined) =>
@@ -15683,7 +15690,11 @@ export const createInternalAdapter = (
 				"checkout_sessions",
 				[
 					{ field: "id", value: sessionId },
-					{ field: "status", value: CheckoutSessionStatus.OPEN },
+					{
+						field: "status",
+						value: EXPIRABLE_CHECKOUT_SESSION_STATUSES,
+						operator: "in",
+					},
 				],
 				{
 					status: CheckoutSessionStatus.EXPIRED,
@@ -15706,7 +15717,11 @@ export const createInternalAdapter = (
 				"checkout_sessions",
 				[
 					{ field: "id", value: sessionId },
-					{ field: "status", value: CheckoutSessionStatus.OPEN },
+					{
+						field: "status",
+						value: COMPLETABLE_CHECKOUT_SESSION_STATUSES,
+						operator: "in",
+					},
 				],
 				{
 					status: CheckoutSessionStatus.COMPLETE,
