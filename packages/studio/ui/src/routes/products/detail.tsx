@@ -493,7 +493,7 @@ export const ProductDetailPage = (): ReactElement => {
 			loading: { title: "Unarchiving product", description: unarchiveName },
 			success: {
 				title: "Product unarchived",
-				description: "Its prices stay inactive until each one is activated.",
+				description: "Its prices can be sold again.",
 			},
 			failure: "Couldn't unarchive product",
 		}),
