@@ -18,7 +18,7 @@ export const webhookDeliveryMachine = setup({
 				CLAIM: WebHookStatus.PROCESSING,
 				THROTTLE: WebHookStatus.PENDING,
 				JOB_FAILED: [
-					{ target: WebHookStatus.PENDING, guard: "attemptsRemain" },
+					{ target: WebHookStatus.RETRYING, guard: "attemptsRemain" },
 					{ target: WebHookStatus.FAILED },
 				],
 				ENDPOINT_INACTIVE: WebHookStatus.FAILED,
@@ -29,11 +29,11 @@ export const webhookDeliveryMachine = setup({
 			on: {
 				SUCCEED: WebHookStatus.SUCCEEDED,
 				ATTEMPT_FAILED: [
-					{ target: WebHookStatus.PENDING, guard: "willRetry" },
+					{ target: WebHookStatus.RETRYING, guard: "willRetry" },
 					{ target: WebHookStatus.FAILED },
 				],
 				JOB_FAILED: [
-					{ target: WebHookStatus.PENDING, guard: "attemptsRemain" },
+					{ target: WebHookStatus.RETRYING, guard: "attemptsRemain" },
 					{ target: WebHookStatus.FAILED },
 				],
 				RECOVER_STALE: WebHookStatus.PENDING,
@@ -54,7 +54,7 @@ export const webhookDeliveryMachine = setup({
 				CLAIM: WebHookStatus.PROCESSING,
 				THROTTLE: WebHookStatus.RETRYING,
 				JOB_FAILED: [
-					{ target: WebHookStatus.PENDING, guard: "attemptsRemain" },
+					{ target: WebHookStatus.RETRYING, guard: "attemptsRemain" },
 					{ target: WebHookStatus.FAILED },
 				],
 				ENDPOINT_INACTIVE: WebHookStatus.FAILED,

@@ -27,13 +27,13 @@ describe("transitionWebhookDelivery", () => {
 		);
 	});
 
-	it("queues a retryable failed attempt and fails a non-retryable one", () => {
+	it("schedules a retryable failed attempt and fails a non-retryable one", () => {
 		expect(
 			transitionWebhookDelivery(PROCESSING, {
 				type: "ATTEMPT_FAILED",
 				retryable: true,
 			}),
-		).toBe(PENDING);
+		).toBe(RETRYING);
 		expect(
 			transitionWebhookDelivery(PROCESSING, {
 				type: "ATTEMPT_FAILED",
@@ -42,14 +42,14 @@ describe("transitionWebhookDelivery", () => {
 		).toBe(FAILED);
 	});
 
-	it("settles a failed job to PENDING while attempts remain and FAILED once they run out", () => {
+	it("settles a failed job to RETRYING while attempts remain and FAILED once they run out", () => {
 		for (const status of [PENDING, PROCESSING, RETRYING]) {
 			expect(
 				transitionWebhookDelivery(status, {
 					type: "JOB_FAILED",
 					attemptsExhausted: false,
 				}),
-			).toBe(PENDING);
+			).toBe(RETRYING);
 			expect(
 				transitionWebhookDelivery(status, {
 					type: "JOB_FAILED",
