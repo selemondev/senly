@@ -55,7 +55,7 @@ describe("captureCli", () => {
 		const labels = [...(titles?.[1] ?? "").matchAll(/: "([^"]+)"/g)].map(
 			(match) => match[1] ?? "",
 		);
-		expect(labels).toHaveLength(9);
+		expect(labels).toHaveLength(10);
 		const shown = rows(captures.doctor);
 		for (const label of labels)
 			expect(shown.some((row) => row.startsWith(`${label}: `))).toBe(true);

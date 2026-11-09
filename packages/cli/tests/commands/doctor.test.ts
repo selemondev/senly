@@ -176,6 +176,7 @@ const IDS: CheckId[] = [
 	"database",
 	"redis",
 	"schema",
+	"endpointSecrets",
 	"providers",
 	"tunnel",
 	"route",
@@ -311,7 +312,7 @@ describe("doctor", () => {
 	});
 
 	it("accepts options.secret without the env variable", async () => {
-		await billing(`{ secret: "b" }`);
+		await billing(`{ secret: "${"s".repeat(64)}" }`);
 
 		const checks = await runChecks({ cwd: dir });
 
