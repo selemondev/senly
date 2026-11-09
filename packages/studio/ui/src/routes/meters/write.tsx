@@ -316,7 +316,6 @@ export const MeterCreateSheet = ({
 		noErrors: {},
 		resetRequests: create.reset,
 		clearForm: () => setValues(emptyMeterForm()),
-		keepErrors: true,
 	});
 	const { errors, setErrors, pending } = dialog;
 	const body = useRef<HTMLDivElement>(null);
