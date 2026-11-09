@@ -1,3 +1,4 @@
+import { tunnelEventsToken } from "@senly/core/security";
 import type { CliCommandProperties } from "@senly/telemetry";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -411,7 +412,9 @@ describe("listen", () => {
 		expect(out()).not.toMatch(/\byou(r)?\b/i);
 		expect(out()).toContain("Stopped listening");
 		const events = eventsRequests(app)[0];
-		expect(events?.headers.authorization).toBe("Bearer from-env");
+		expect(events?.headers.authorization).toBe(
+			`Bearer ${tunnelEventsToken("from-env")}`,
+		);
 		expect(events?.headers.accept).toBe("text/event-stream");
 		expect(events?.headers["last-event-id"]).toBeUndefined();
 	});
@@ -562,7 +565,7 @@ describe("listen", () => {
 			app.requests.find(
 				(request) => request.path === "/api/billing/tunnel/events",
 			)?.headers.authorization,
-		).toBe("Bearer s3cret");
+		).toBe(`Bearer ${tunnelEventsToken("s3cret")}`);
 	});
 
 	it.each(["ends", "breaks"])(
@@ -605,7 +608,9 @@ describe("listen", () => {
 			const [first, second] = eventsRequests(app);
 			expect(first?.headers["last-event-id"]).toBeUndefined();
 			expect(second?.headers["last-event-id"]).toBe("evt_21");
-			expect(second?.headers.authorization).toBe("Bearer s3cret");
+			expect(second?.headers.authorization).toBe(
+				`Bearer ${tunnelEventsToken("s3cret")}`,
+			);
 			expect(out()).toContain("Prompt accepted");
 			expect(err()).toContain("Connection to the app dropped. Reconnecting.");
 			expect(out()).toContain("Reconnected to the app.");
