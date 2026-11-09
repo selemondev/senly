@@ -1451,7 +1451,7 @@ describe.skipIf(skip !== null)(
 			});
 		});
 
-		test("two equally good pulled receipts are not guessed between; the refund waits", async () => {
+		test("of two equally good pulled receipts the first to arrive is claimed; the refund reverses it and the second stays unmatched", async () => {
 			const customer = await seedCustomer();
 			const invoice = await seedOpenInvoice(customer.id, 5_000);
 			const stk = await seedStkIntent(customer, invoice.id, 5_000);
@@ -1470,11 +1470,13 @@ describe.skipIf(skip !== null)(
 
 			await initiateRefund(refundId);
 
-			expect(reverse).not.toHaveBeenCalled();
+			expect(
+				reverse.mock.calls.map(([input]) => input.providerTransactionId),
+			).toEqual(["QKTWIN0001"]);
 			expect(
 				(await refundRow(refundId)).provider_metadata?.awaiting_receipt,
-			).toBe(true);
-			expect(await receiptHolder("QKTWIN0001")).toBeNull();
+			).toBeUndefined();
+			expect(await receiptHolder("QKTWIN0001")).toBe(stk.id);
 			expect(await receiptHolder("QKTWIN0002")).toBeNull();
 		});
 
