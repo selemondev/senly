@@ -834,5 +834,143 @@ describe.skipIf(skip !== null)(
 			expect(reverse).not.toHaveBeenCalled();
 			expect(refund?.status).toBe(RefundStatus.PROCESSING);
 		});
+
+		const flagDuringRequest = (refundId: string) =>
+			kit.pool.query(
+				`update refunds set provider_metadata = coalesce(provider_metadata, '{}'::jsonb) || '{"reconciliation":{"pending":true,"reason":"reversal_reference_missing"}}'::jsonb where id = $1`,
+				[stripPrefix(refundId)],
+			);
+
+		test("metadata written while the reversal request is in flight survives the acknowledgement", async () => {
+			const { refundId } = await processedRefund(1_000);
+			stubReverse(async () => {
+				await flagDuringRequest(refundId);
+				return accepted("oc_flight", "AG_flight")();
+			});
+
+			await initiate(refundId);
+			const refund = await kit.internalAdapter.findRefundById(refundId);
+
+			expect({
+				reference: refund?.provider_reference,
+				reconciliation: (refund?.provider_metadata as Record<string, unknown>)
+					.reconciliation,
+			}).toEqual({
+				reference: "oc_flight",
+				reconciliation: {
+					pending: true,
+					reason: "reversal_reference_missing",
+				},
+			});
+		});
+
+		test("metadata written while the reversal request is in flight survives an unanswered request", async () => {
+			const { refundId } = await processedRefund(1_000);
+			stubReverse(async () => {
+				await flagDuringRequest(refundId);
+				throw darajaError("500.003.1001", 503);
+			});
+
+			await initiate(refundId);
+			const refund = await kit.internalAdapter.findRefundById(refundId);
+
+			expect(refund?.provider_metadata).toMatchObject({
+				initiation_outcome: "unknown",
+				reconciliation: {
+					pending: true,
+					reason: "reversal_reference_missing",
+				},
+			});
+		});
+
+		const claimElsewhere = (refundId: string) =>
+			kit.pool.query(
+				`update refunds set provider_metadata = coalesce(provider_metadata, '{}'::jsonb) || jsonb_build_object('reversal_requested_at_ms', $2::bigint) where id = $1`,
+				[stripPrefix(refundId), Date.now()],
+			);
+
+		test("a refund another job claims before it is failed for a missing transaction keeps its reversal request", async () => {
+			const { refundId } = await processedRefund(1_000);
+			const findIntent = kit.internalAdapter.findPaymentIntentById;
+			vi.spyOn(
+				kit.internalAdapter,
+				"findPaymentIntentById",
+			).mockImplementationOnce(async (id) => {
+				const intent = await findIntent(id);
+				await claimElsewhere(refundId);
+				return intent && { ...intent, provider_transaction_id: null };
+			});
+
+			await initiate(refundId);
+			const refund = await kit.internalAdapter.findRefundById(refundId);
+
+			expect({
+				status: refund?.status,
+				requested: (refund?.provider_metadata as Record<string, unknown>)
+					.reversal_requested_at_ms,
+			}).toEqual({
+				status: RefundStatus.PROCESSING,
+				requested: expect.any(Number),
+			});
+		});
+
+		test("metadata a sweeper writes while an exhausted initiation job records an unknown outcome survives", async () => {
+			const { refundId } = await processedRefund(1_000);
+			stubReverse(async () => {
+				throw darajaError("500.003.1001", 503);
+			});
+			await initiate(refundId);
+			let flagged = false;
+			const flagOnce = async () => {
+				if (flagged) return;
+				flagged = true;
+				await flagDuringRequest(refundId);
+			};
+			const findRefund = kit.internalAdapter.findRefundById;
+			const lockRefund = kit.internalAdapter.lockRefund;
+			vi.spyOn(kit.internalAdapter, "findRefundById").mockImplementation(
+				async (id) => {
+					const refund = await findRefund(id);
+					await flagOnce();
+					return refund;
+				},
+			);
+			vi.spyOn(kit.internalAdapter, "lockRefund").mockImplementation(
+				async (id) => {
+					await flagOnce();
+					return lockRefund(id);
+				},
+			);
+
+			await exhaust(refundId, darajaError("500.003.1001", 503));
+			vi.restoreAllMocks();
+			const refund = await kit.internalAdapter.findRefundById(refundId);
+
+			expect(refund?.provider_metadata).toMatchObject({
+				initiation_outcome: "unknown",
+				reconciliation: {
+					pending: true,
+					reason: "reversal_reference_missing",
+				},
+			});
+		});
+
+		test("an exhausted initiation job leaves an acknowledged reversal untouched", async () => {
+			const originator = `oc_${randomUUID()}`;
+			const { refundId } = await sentRefund(1_000, originator);
+
+			await exhaust(refundId, new Error("connection terminated"));
+			const refund = await kit.internalAdapter.findRefundById(refundId);
+
+			expect({
+				status: refund?.status,
+				reference: refund?.provider_reference,
+				error: refund?.last_error,
+			}).toEqual({
+				status: RefundStatus.PROCESSING,
+				reference: originator,
+				error: null,
+			});
+		});
 	},
 );

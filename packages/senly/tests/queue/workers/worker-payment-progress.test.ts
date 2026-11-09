@@ -32,20 +32,22 @@ const makeContext = () => {
 
 const makeAdapter = () => {
 	const updates: Array<Record<string, unknown>> = [];
+	const intent = {
+		id: "pi_1",
+		amount: 100,
+		currency: "KES",
+		status: "PROCESSING",
+		phone_number: PHONE,
+		provider_metadata: {},
+		provider_transaction_id: CHECKOUT_REQUEST_ID,
+		test_clock_id: null,
+	};
 	return withInitiationClaim({
 		updates,
-		findPaymentIntentById: async () => ({
-			id: "pi_1",
-			amount: 100,
-			currency: "KES",
-			status: "PROCESSING",
-			phone_number: PHONE,
-			provider_metadata: {},
-			provider_transaction_id: CHECKOUT_REQUEST_ID,
-			test_clock_id: null,
-		}),
+		findPaymentIntentById: async () => structuredClone(intent),
 		updatePaymentIntent: async (_id: string, data: Record<string, unknown>) => {
 			updates.push(data);
+			Object.assign(intent, data);
 		},
 	});
 };

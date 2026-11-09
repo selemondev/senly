@@ -45,6 +45,10 @@ import {
 	paymentLinkResponse,
 	paymentLinkStore,
 } from "@/core/payment-links/store";
+import {
+	priceAvailability,
+	refuseUnsellablePrice,
+} from "@/core/prices/availability";
 import type {
 	PaymentLinkPublicResponse,
 	PaymentLinkVisitResponse,
@@ -348,6 +352,7 @@ export const createPaymentLink = (rateLimiter: RateLimiters) =>
 											"IDEMPOTENCY_KEY_REQUIRED",
 											"IDEMPOTENCY_KEY_TOO_LONG",
 											"PRICE_NOT_ACTIVE",
+											"PRODUCT_NOT_ACTIVE",
 											"PAYMENT_LINK_PRICE_MIX",
 											"PRICE_BILLING_INTERVAL_MISMATCH",
 											"PAYMENT_LINK_TRIAL_NOT_ALLOWED",
@@ -410,13 +415,17 @@ export const createPaymentLink = (rateLimiter: RateLimiters) =>
 						404,
 					);
 				}
-				if (!price.active || price.currency !== Currency.KES) {
+				if (
+					priceAvailability(price) !== "available" ||
+					price.currency !== Currency.KES
+				) {
 					throw new ApiError(
 						`Price '${item.price_id}' is not an active KES price`,
 						"PRICE_NOT_ACTIVE",
 						400,
 					);
 				}
+				await refuseUnsellablePrice(internalAdapter, item.price_id, price);
 				if (price.type === Price.ONE_TIME) {
 					types.add("ONE_TIME");
 				} else {
@@ -1072,13 +1081,19 @@ export const createPaymentLinkSession = (rateLimiter: RateLimiters) =>
 							},
 						},
 						"400": {
-							description: "Invalid request body",
+							description:
+								"Invalid request body, or the link sells an inactive price or a price of an inactive product",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
 									schema: errorSchema(
 										"invalid_request_error",
-										["VALIDATION_ERROR", "INVALID_JSON"],
+										[
+											"VALIDATION_ERROR",
+											"INVALID_JSON",
+											"PRICE_NOT_ACTIVE",
+											"PRODUCT_NOT_ACTIVE",
+										],
 										{ includeParam: true },
 									),
 								},
@@ -1111,6 +1126,19 @@ export const createPaymentLinkSession = (rateLimiter: RateLimiters) =>
 					"PAYMENT_LINK_INACTIVE",
 					409,
 				);
+			}
+			for (const item of paymentLinkLineItems(link)) {
+				const price = await ctx.context.internalAdapter.findPriceById(
+					item.price_id,
+					{ includeArchived: true },
+				);
+				if (price) {
+					await refuseUnsellablePrice(
+						ctx.context.internalAdapter,
+						price.id,
+						price,
+					);
+				}
 			}
 
 			const session = await openPaymentLinkCheckoutSession(ctx, link, {

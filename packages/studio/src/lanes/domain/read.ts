@@ -1415,6 +1415,7 @@ export const toEndpointSummary = (
 	isActive: endpoint.is_active,
 	disabledReason: endpoint.disabled_reason ?? null,
 	failingSince: isoOrNull(endpoint.failing_since ?? null),
+	throttledUntil: isoOrNull(endpoint.throttled_until ?? null),
 	eventShape: endpoint.event_shape,
 	apiVersion: endpoint.api_version,
 	createdAt: isoFromUnix(endpoint.created_at),
@@ -1431,7 +1432,6 @@ export const toEndpointFull = (
 		endpoint.previous_secret_expires_at ?? null,
 	),
 	disabledAt: isoOrNull(endpoint.disabled_at ?? null),
-	throttledUntil: isoOrNull(endpoint.throttled_until ?? null),
 	updatedAt: isoFromUnix(endpoint.updated_at as number),
 });
 

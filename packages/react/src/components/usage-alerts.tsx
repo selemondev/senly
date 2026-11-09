@@ -5,12 +5,15 @@ import {
 	DEFAULT_USAGE_ALERT_PRESETS,
 	defaultUsageAlertsLabels,
 	EMPTY_USAGE_ALERT_RULE,
+	emitUsageAlertsValue,
 	EMPTY_USAGE_ALERTS_VALUE,
 	fill,
 	formatNumber as defaultFormatNumber,
 	limitedUsageMeters,
 	parseUsageAlertCustom,
+	receiveUsageAlertsValue,
 	serializeUsageAlerts,
+	startUsageAlertsValueSync,
 	toggleUsageAlertChannel,
 	toggleUsageAlertThreshold,
 	type UsageAlertChannel,
@@ -18,7 +21,7 @@ import {
 	usageAlertMeterView,
 	type UsageAlertRule,
 	type UsageAlertsLabels,
-	type UsageAlertsSaveStatus,
+	usageAlertsSaveMachine,
 	usageAlertStopNote,
 	usageAlertsStatusText,
 	type UsageAlertsValue,
@@ -32,7 +35,9 @@ import { cn } from "@senly/ui";
 import { Button } from "@senly/ui/button";
 import { Switch } from "@senly/ui/switch";
 import type { ChangeEvent, ReactNode } from "react";
-import { useId, useRef, useState } from "react";
+import { useId, useState } from "react";
+
+import { useMachineActor } from "./internal/machine-actor";
 
 export type {
 	UsageAlertChannel,
@@ -83,17 +88,24 @@ export function UsageAlerts({
 	);
 	const current = value ?? uncontrolled;
 	const [baseline, setBaseline] = useState(current);
-	const [status, setStatus] = useState<UsageAlertsSaveStatus>("idle");
+	const [saveSnapshot, sendSave] = useMachineActor(
+		usageAlertsSaveMachine,
+		() => undefined,
+		({ value: saved, savedFrom }) => {
+			setBaseline((prev) => (prev === savedFrom ? saved : prev));
+		},
+	);
+	const status = saveSnapshot.value;
 	const [invalid, setInvalid] = useState<ReadonlySet<string>>(new Set());
 	const [resetKey, setResetKey] = useState(0);
-	const saveRun = useRef(0);
-	const valueKey = value && serializeUsageAlerts(value);
-	const [syncedKey, setSyncedKey] = useState(valueKey);
-	const [emittedKey, setEmittedKey] = useState<string>();
-	if (value !== undefined && valueKey !== syncedKey) {
-		setSyncedKey(valueKey);
-		if (valueKey !== emittedKey) {
-			setBaseline(value);
+	const [valueSync, setValueSync] = useState(() =>
+		startUsageAlertsValueSync(value),
+	);
+	const valueChange = receiveUsageAlertsValue(valueSync, value);
+	if (valueChange) {
+		setValueSync(valueChange.sync);
+		if (valueChange.resetTo) {
+			setBaseline(valueChange.resetTo);
 			setInvalid(new Set());
 			setResetKey((key) => key + 1);
 		}
@@ -110,9 +122,9 @@ export function UsageAlerts({
 	const commit = (change: UsageAlertsValue) => {
 		const next = withoutEmptyUsageAlertRules(change);
 		if (value === undefined) setUncontrolled(next);
-		else setEmittedKey(serializeUsageAlerts(next));
+		setValueSync((sync) => emitUsageAlertsValue(sync, next));
 		onChange?.(next);
-		if (status === "saved" || status === "error") setStatus("idle");
+		sendSave({ type: "EDIT" });
 	};
 
 	const updateRule = (id: string, patch: Partial<UsageAlertRule>) => {
@@ -140,29 +152,21 @@ export function UsageAlerts({
 		});
 	};
 
-	const save = async () => {
+	const save = () => {
 		if (!onSave || !canSave) return;
-		const run = ++saveRun.current;
-		const snapshot = withoutEmptyUsageAlertRules(current);
-		const savedFrom = baseline;
-		setStatus("saving");
-		try {
-			await onSave(snapshot);
-			if (run !== saveRun.current) return;
-			setBaseline((prev) => (prev === savedFrom ? snapshot : prev));
-			setStatus("saved");
-		} catch {
-			if (run !== saveRun.current) return;
-			setStatus("error");
-		}
+		sendSave({
+			type: "SAVE",
+			value: withoutEmptyUsageAlertRules(current),
+			savedFrom: baseline,
+			save: onSave,
+		});
 	};
 
 	const cancel = () => {
-		saveRun.current++;
+		sendSave({ type: "CANCEL" });
 		setInvalid(new Set());
 		setResetKey((key) => key + 1);
 		commit(baseline);
-		setStatus("idle");
 	};
 
 	const statusText = usageAlertsStatusText(status, dirty, copy);

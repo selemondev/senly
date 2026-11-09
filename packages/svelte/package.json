@@ -63,7 +63,8 @@
     "@senly/billing-core": "workspace:*",
     "bits-ui": "^2.19.5",
     "clsx": "^2.1.1",
-    "tailwind-merge": "^3.7.0"
+    "tailwind-merge": "^3.7.0",
+    "xstate": "^5.33.2"
   },
   "devDependencies": {
     "@senly/react": "workspace:*",

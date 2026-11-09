@@ -1,21 +1,37 @@
 import { InvoiceStatus } from "@senly/shared";
-import { createMachine } from "xstate";
+import { setup } from "xstate";
 
-export const invoiceMachine = createMachine({
+const VOIDED =
+	"the invoice is voided, its subscription is paused with invoices voided or ends incomplete, or its test clock is deleted";
+
+export const invoiceMachine = setup({
+	types: {} as { events: InvoiceEvent },
+}).createMachine({
 	id: "invoice",
 	initial: InvoiceStatus.DRAFT,
 	states: {
 		[InvoiceStatus.DRAFT]: {
 			on: {
-				FINALIZE: InvoiceStatus.OPEN,
-				VOID: InvoiceStatus.VOID,
+				FINALIZE: {
+					target: InvoiceStatus.OPEN,
+					description: "the invoice is finalized and takes its number",
+				},
+				VOID: { target: InvoiceStatus.VOID, description: VOIDED },
 			},
 		},
 		[InvoiceStatus.OPEN]: {
 			on: {
-				PAY: InvoiceStatus.PAID,
-				VOID: InvoiceStatus.VOID,
-				MARK_UNCOLLECTIBLE: InvoiceStatus.UNCOLLECTIBLE,
+				PAY: {
+					target: InvoiceStatus.PAID,
+					description:
+						"payments, credit notes or the customer balance clear its amount due, or it finalizes with nothing due",
+				},
+				VOID: { target: InvoiceStatus.VOID, description: VOIDED },
+				MARK_UNCOLLECTIBLE: {
+					target: InvoiceStatus.UNCOLLECTIBLE,
+					description:
+						"the invoice is marked uncollectible, dunning ends with it unpaid, or its subscription is paused with invoices marked uncollectible",
+				},
 			},
 		},
 		[InvoiceStatus.PAID]: {
@@ -26,8 +42,14 @@ export const invoiceMachine = createMachine({
 		},
 		[InvoiceStatus.UNCOLLECTIBLE]: {
 			on: {
-				PAY: InvoiceStatus.PAID,
-				VOID: InvoiceStatus.VOID,
+				PAY: {
+					target: InvoiceStatus.PAID,
+					description: "payments or the customer balance clear its amount due",
+				},
+				VOID: {
+					target: InvoiceStatus.VOID,
+					description: "the invoice is voided through the API",
+				},
 			},
 		},
 	},

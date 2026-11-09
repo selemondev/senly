@@ -4,15 +4,18 @@ import {
 	DEFAULT_USAGE_ALERT_PRESETS,
 	defaultUsageAlertsLabels,
 	EMPTY_USAGE_ALERT_RULE,
+	emitUsageAlertsValue,
 	EMPTY_USAGE_ALERTS_VALUE,
 	formatNumber as defaultFormatNumber,
 	limitedUsageMeters,
+	receiveUsageAlertsValue,
 	serializeUsageAlerts,
+	startUsageAlertsValueSync,
 	toggleUsageAlertChannel,
 	type UsageAlertChannel,
 	type UsageAlertRule,
 	type UsageAlertsLabels,
-	type UsageAlertsSaveStatus,
+	usageAlertsSaveMachine,
 	usageAlertsStatusText,
 	type UsageAlertsValue,
 	type UsageMeter,
@@ -20,6 +23,7 @@ import {
 } from "@senly/billing-core";
 import { computed, ref, shallowRef, useId, watch } from "vue";
 
+import { useMachineActor } from "../../internal/machine-actor";
 import Button from "../../ui/Button.vue";
 import UsageAlertChip from "./UsageAlertChip.vue";
 import UsageAlertRow from "./UsageAlertRow.vue";
@@ -64,17 +68,26 @@ const uncontrolled = shallowRef(
 );
 const current = computed(() => props.modelValue ?? uncontrolled.value);
 const baseline = shallowRef(current.value);
-const status = ref<UsageAlertsSaveStatus>("idle");
+const saveActor = useMachineActor(
+	usageAlertsSaveMachine,
+	undefined,
+	({ value: saved, savedFrom }) => {
+		if (baseline.value === savedFrom) baseline.value = saved;
+	},
+);
+const status = computed(() => saveActor.snapshot.value.value);
 const invalid = shallowRef<ReadonlySet<string>>(new Set());
 const resetKey = ref(0);
-let saveRun = 0;
-let emittedKey: string | undefined;
+let valueSync = startUsageAlertsValueSync(props.modelValue);
 
 watch(
 	() => props.modelValue && serializeUsageAlerts(props.modelValue),
-	(valueKey) => {
-		if (props.modelValue === undefined || valueKey === emittedKey) return;
-		baseline.value = props.modelValue;
+	() => {
+		const change = receiveUsageAlertsValue(valueSync, props.modelValue);
+		if (!change) return;
+		valueSync = change.sync;
+		if (!change.resetTo) return;
+		baseline.value = change.resetTo;
 		invalid.value = new Set();
 		resetKey.value++;
 	},
@@ -106,12 +119,10 @@ const statusText = computed(() =>
 function commit(change: UsageAlertsValue) {
 	const next = withoutEmptyUsageAlertRules(change);
 	if (props.modelValue === undefined) uncontrolled.value = next;
-	else emittedKey = serializeUsageAlerts(next);
+	valueSync = emitUsageAlertsValue(valueSync, next);
 	emit("update:modelValue", next);
 	emit("change", next);
-	if (status.value === "saved" || status.value === "error") {
-		status.value = "idle";
-	}
+	saveActor.send({ type: "EDIT" });
 }
 
 function updateRule(id: string, patch: Partial<UsageAlertRule>) {
@@ -130,29 +141,21 @@ function setMeterInvalid(id: string, isInvalid: boolean) {
 	invalid.value = next;
 }
 
-async function save() {
+function save() {
 	if (!props.onSave || !canSave.value) return;
-	const run = ++saveRun;
-	const snapshot = withoutEmptyUsageAlertRules(current.value);
-	const savedFrom = baseline.value;
-	status.value = "saving";
-	try {
-		await props.onSave(snapshot);
-		if (run !== saveRun) return;
-		if (baseline.value === savedFrom) baseline.value = snapshot;
-		status.value = "saved";
-	} catch {
-		if (run !== saveRun) return;
-		status.value = "error";
-	}
+	saveActor.send({
+		type: "SAVE",
+		value: withoutEmptyUsageAlertRules(current.value),
+		savedFrom: baseline.value,
+		save: props.onSave,
+	});
 }
 
 function cancel() {
-	saveRun++;
+	saveActor.send({ type: "CANCEL" });
 	invalid.value = new Set();
 	resetKey.value++;
 	commit(baseline.value);
-	status.value = "idle";
 }
 </script>
 

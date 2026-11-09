@@ -555,6 +555,18 @@ export class TestClockAdvanceFailedError extends ApiError {
 	}
 }
 
+export class TestClockWaitTimeoutError extends ApiError {
+	constructor(input: { testClockId: string; timeoutMs: number }) {
+		super(
+			"The test clock was still advancing when the wait ended. Check that a worker processes the test-clock-advance queue, or wait longer.",
+			"TEST_CLOCK_WAIT_TIMEOUT",
+			504 as Status,
+			{ test_clock_id: input.testClockId, timeout_ms: input.timeoutMs },
+		);
+		initializeError(this, "TestClockWaitTimeoutError");
+	}
+}
+
 export class ProviderDuplicateEventIgnored extends Error {
 	constructor(provider: string, eventId: string) {
 		super(`Duplicate ${provider} provider event ignored.`);

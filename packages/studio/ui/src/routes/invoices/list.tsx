@@ -51,7 +51,7 @@ import "../domain.css";
 import { DomainErrorPanel } from "../customers/errors";
 import { useListHotkeys } from "../use-list-hotkeys";
 import { INVOICE_STATUSES, InvoiceStatusBadge } from "./detail";
-import { invoiceNumberLabel, showsAmountDue } from "./format";
+import { invoiceDueDate, invoiceNumberLabel, showsAmountDue } from "./format";
 import { invoiceQueryFromSearch, NUMBER_TERM_MAX } from "./search";
 import type { InvoicesSearch } from "./search";
 import { InvoiceCreateSheet } from "./write";
@@ -111,12 +111,14 @@ const INVOICE_COLUMNS: ReadonlyArray<DomainColumn<InvoiceSummary>> = [
 		header: "Due",
 		kind: "date",
 		priority: 2,
-		cell: (invoice) =>
-			invoice.dueDate === null ? (
+		cell: (invoice) => {
+			const due = invoiceDueDate(invoice);
+			return due === null ? (
 				<span className="domain-cell__empty">—</span>
 			) : (
-				<TimeCell iso={invoice.dueDate} format="date" />
-			),
+				<TimeCell iso={due} format="date" />
+			);
+		},
 	},
 	{
 		id: "paid",

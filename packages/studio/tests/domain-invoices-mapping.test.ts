@@ -195,6 +195,8 @@ describe("toInvoiceDomainError", () => {
 			[400, "INVOICE_ALREADY_UNCOLLECTIBLE", "invoice_status_changed"],
 			[400, "INVOICE_NOT_FINALIZED", "invoice_status_changed"],
 			[404, "PRICE_NOT_FOUND", "invalid_input"],
+			[400, "PRICE_NOT_ACTIVE", "invalid_input"],
+			[400, "PRODUCT_NOT_ACTIVE", "invalid_input"],
 			[409, "PAYMENT_IN_PROGRESS", "payment_in_progress"],
 			[400, "INVOICE_TOTAL_NEGATIVE", "invalid_input"],
 		];

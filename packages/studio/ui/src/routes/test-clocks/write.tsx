@@ -17,14 +17,21 @@ import type { ChangeEvent, FormEvent, ReactElement } from "react";
 
 import type { TestClockSummary } from "../../../../src/lanes/domain/contract";
 import { SheetError } from "../../components/sheet-error";
-import { useResetOnOpen } from "../../components/use-reset-on-open";
+import { useWriteDialog } from "../../components/use-write-dialog";
 import { useCreateTestClock, useDeleteTestClock } from "../../lib/queries";
 import { useDomainClient } from "../customers/client";
-import { ConfirmDeleteDialog } from "../customers/write";
+import { ConfirmDeleteDialog, DiscardGuard } from "../customers/write";
 import { localDateTimeMs } from "../discounts/write-form";
 import { localInputValue } from "./advance";
 
 type CreateErrors = { name?: string; frozenTime?: string };
+
+type CreateForm = { name: string; start: string; startedAt: string };
+
+const blankCreateForm = (): CreateForm => {
+	const now = localInputValue(new Date().toISOString());
+	return { name: "", start: now, startedAt: now };
+};
 
 const NAME_REQUIRED = "Enter a name of up to 100 characters.";
 const START_REQUIRED = "Enter the date and time the clock starts at.";
@@ -42,22 +49,27 @@ export const TestClockCreateSheet = ({
 	const formId = useId();
 	const startId = useId();
 	const startErrorId = useId();
-	const [name, setName] = useState("");
-	const [start, setStart] = useState(() =>
-		localInputValue(new Date().toISOString()),
-	);
-	const [errors, setErrors] = useState<CreateErrors>({});
-	useResetOnOpen(open, create);
+	const [form, setForm] = useState(blankCreateForm);
+	const dialog = useWriteDialog<CreateErrors>({
+		open,
+		onOpenChange,
+		dirty: form.name !== "" || form.start !== form.startedAt,
+		noErrors: {},
+		resetRequests: create.reset,
+		clearForm: () => setForm(blankCreateForm()),
+	});
+	const { errors, setErrors, pending } = dialog;
 
 	const submit = (event: FormEvent<HTMLFormElement>): void => {
 		event.preventDefault();
-		const trimmed = name.trim();
-		const startMs = localDateTimeMs(start.trim());
+		const trimmed = form.name.trim();
+		const startMs = localDateTimeMs(form.start.trim());
 		const next: CreateErrors = {};
 		if (trimmed === "" || trimmed.length > 100) next.name = NAME_REQUIRED;
 		if (startMs === null) next.frozenTime = START_REQUIRED;
 		setErrors(next);
 		if (startMs === null || next.name !== undefined) return;
+		dialog.submitted();
 		create.mutate(
 			{ name: trimmed, frozenTime: new Date(startMs).toISOString() },
 			{
@@ -66,16 +78,17 @@ export const TestClockCreateSheet = ({
 						title: "Test clock created",
 						description: clock.name,
 					});
-					setName("");
-					onOpenChange(false);
-					void navigate({ to: "/test-clocks/$id", params: { id: clock.id } });
+					dialog.succeeded(() => {
+						void navigate({ to: "/test-clocks/$id", params: { id: clock.id } });
+					});
 				},
+				onError: () => dialog.failed(),
 			},
 		);
 	};
 
 	return (
-		<Sheet open={open} onOpenChange={onOpenChange}>
+		<Sheet {...dialog.sheet}>
 			<SheetContent side="right" className="customer-sheet">
 				<SheetHeader>
 					<SheetTitle>Create test clock</SheetTitle>
@@ -88,12 +101,13 @@ export const TestClockCreateSheet = ({
 					<Field name="name" invalid={errors.name !== undefined}>
 						<FieldLabel>Name</FieldLabel>
 						<FieldControl
-							value={name}
-							disabled={create.isPending}
+							value={form.name}
+							disabled={pending}
 							autoComplete="off"
-							onChange={(event: ChangeEvent<HTMLInputElement>) =>
-								setName(event.target.value)
-							}
+							onChange={(event: ChangeEvent<HTMLInputElement>) => {
+								const name = event.target.value;
+								setForm((current) => ({ ...current, name }));
+							}}
 						/>
 						<FieldError match={errors.name !== undefined}>
 							{errors.name}
@@ -103,13 +117,15 @@ export const TestClockCreateSheet = ({
 						<FieldLabel htmlFor={startId}>Start time</FieldLabel>
 						<DateTimePicker
 							id={startId}
-							value={start}
-							disabled={create.isPending}
+							value={form.start}
+							disabled={pending}
 							invalid={errors.frozenTime !== undefined}
 							aria-describedby={
 								errors.frozenTime === undefined ? undefined : startErrorId
 							}
-							onValueChange={setStart}
+							onValueChange={(start) =>
+								setForm((current) => ({ ...current, start }))
+							}
 						/>
 						<FieldError
 							id={startErrorId}
@@ -124,15 +140,11 @@ export const TestClockCreateSheet = ({
 					<SheetClose render={<Button variant="outline" size="sm" />}>
 						Cancel
 					</SheetClose>
-					<Button
-						type="submit"
-						form={formId}
-						size="sm"
-						pending={create.isPending}
-					>
+					<Button type="submit" form={formId} size="sm" pending={pending}>
 						Create test clock
 					</Button>
 				</SheetFooter>
+				<DiscardGuard {...dialog.discardGuard} />
 			</SheetContent>
 		</Sheet>
 	);

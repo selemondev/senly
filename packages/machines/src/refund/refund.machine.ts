@@ -1,32 +1,63 @@
 import { RefundStatus } from "@senly/shared";
-import { createMachine } from "xstate";
+import { setup } from "xstate";
 
-export const refundMachine = createMachine({
+export const refundMachine = setup({
 	types: {} as { events: RefundEvent },
+	guards: {
+		reversalClaimedByAnotherRefund: ({ event }) =>
+			event.type === "CANCEL" && event.reversalClaimedByAnotherRefund === true,
+	},
+}).createMachine({
 	id: "refund",
 	initial: RefundStatus.PENDING,
 	states: {
 		[RefundStatus.PENDING]: {
 			on: {
-				PROCESS: RefundStatus.PROCESSING,
-				CANCEL: RefundStatus.CANCELED,
+				PROCESS: {
+					target: RefundStatus.PROCESSING,
+					description:
+						"the caller starts the refund, or a payment lands on a paid or void invoice",
+				},
+				CANCEL: {
+					target: RefundStatus.CANCELED,
+					description:
+						"the caller cancels the refund, or its test clock is deleted",
+				},
 			},
 		},
 		[RefundStatus.PROCESSING]: {
 			on: {
-				REFUND_SUCCEEDED: RefundStatus.SUCCEEDED,
-				REFUND_FAILED: RefundStatus.FAILED,
+				REFUND_SUCCEEDED: {
+					target: RefundStatus.SUCCEEDED,
+					description: "M-PESA confirms the reversal",
+				},
+				REFUND_FAILED: {
+					target: RefundStatus.FAILED,
+					description:
+						"M-PESA rejects or never answers the reversal, it cannot be sent, or another refund settles it",
+				},
 				CANCEL: {
 					target: RefundStatus.CANCELED,
-					guard: ({ event }) => event.reversalClaimedByAnotherRefund === true,
+					guard: "reversalClaimedByAnotherRefund",
+					description:
+						"the caller cancels the refund after M-PESA reports another refund already reversed the payment",
 				},
 			},
 		},
 		[RefundStatus.FAILED]: {
 			on: {
-				RETRY: RefundStatus.PROCESSING,
-				CANCEL: RefundStatus.CANCELED,
-				REFUND_SUCCEEDED: RefundStatus.SUCCEEDED,
+				RETRY: {
+					target: RefundStatus.PROCESSING,
+					description: "the caller starts the failed refund again",
+				},
+				CANCEL: {
+					target: RefundStatus.CANCELED,
+					description: "the caller cancels the failed refund",
+				},
+				REFUND_SUCCEEDED: {
+					target: RefundStatus.SUCCEEDED,
+					description: "a later M-PESA result shows the reversal went through",
+				},
 			},
 		},
 		[RefundStatus.SUCCEEDED]: {

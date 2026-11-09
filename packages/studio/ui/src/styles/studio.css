@@ -563,6 +563,30 @@ body {
 	color: var(--senly-color-secondary-foreground);
 }
 
+.studio-connection-banner {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px 12px;
+	padding: 6px 12px;
+	border-bottom: 1px solid var(--senly-color-border);
+	background: var(--senly-color-muted);
+}
+
+.studio-connection-banner__text {
+	flex: 1 1 320px;
+	min-width: 0;
+	margin: 0;
+	color: var(--senly-color-foreground);
+	line-height: 1.55;
+	text-wrap: pretty;
+}
+
+.studio-connection-banner__text strong {
+	font-weight: 600;
+}
+
 .studio-content {
 	position: relative;
 	flex: 1;

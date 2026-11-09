@@ -1,5 +1,6 @@
 import { resolve } from "node:path";
 
+import type { TestClockStatus } from "@senly/shared";
 import type { ArgsDef } from "citty";
 
 import { discoverConfig } from "../../core/config";
@@ -24,7 +25,7 @@ export interface TestClock {
 	object: "test_clock";
 	name: string;
 	frozen_time: number;
-	status: "READY" | "ADVANCING" | "FAILED";
+	status: TestClockStatus;
 	advance_target: number | null;
 	failure: ClockFailure | null;
 	outcome_queue: { kind: "payment" | "refund"; outcome: string }[];

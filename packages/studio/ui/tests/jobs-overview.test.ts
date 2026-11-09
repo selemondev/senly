@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { JOB_LIST_STATES } from "../../src/lanes/jobs/contract";
 import {
+	backlogBreakdown,
 	backlogState,
 	buildAttention,
 	hourlyPeak,
@@ -58,9 +59,26 @@ describe("queue backlog", () => {
 
 	it("names a state only when it holds the whole backlog", () => {
 		expect(backlogState(queue("q", { counts: { paused: 4 } }))).toBe("paused");
+		expect(backlogState(queue("q", { counts: { prioritized: 3 } }))).toBe(
+			"prioritized",
+		);
 		expect(
 			backlogState(queue("q", { counts: { waiting: 5, prioritized: 3 } })),
 		).toBeUndefined();
+	});
+
+	it("breaks a mixed backlog down by state and leaves a single-state backlog alone", () => {
+		expect(
+			backlogBreakdown(
+				queue("q", {
+					counts: { waiting: 5, prioritized: 3, "waiting-children": 1 },
+				}),
+			),
+		).toBe("5 waiting, 3 prioritized, 1 waiting on children");
+		expect(
+			backlogBreakdown(queue("q", { counts: { prioritized: 3 } })),
+		).toBeUndefined();
+		expect(backlogBreakdown(queue("q"))).toBeUndefined();
 	});
 });
 
@@ -145,11 +163,15 @@ describe("buildAttention", () => {
 	});
 
 	it("orders rows by severity: no workers, then failed, then paused", () => {
+		const failedHour = (failed: number) => [
+			{ completed: 0, failed: 0 },
+			{ completed: 1, failed },
+		];
 		const groups = buildAttention([
-			queue("f", { key: "invoice", counts: { failed: 1 } }),
+			queue("f", { key: "invoice", hourly: failedHour(1) }),
 			queue("p", { key: "email", paused: true }),
 			queue("s", { key: "webhook", workers: 0, counts: { waiting: 2 } }),
-			queue("g", { key: "payment", counts: { failed: 12 } }),
+			queue("g", { key: "payment", hourly: failedHour(12) }),
 		]);
 		expect(groups.map((group) => group.id)).toEqual([
 			"stalled",
@@ -159,12 +181,52 @@ describe("buildAttention", () => {
 		expect(groups[2]?.queues[0]?.detail).toBe("no jobs waiting");
 		expect(groups[1]).toMatchObject({
 			tone: "negative",
-			text: "2 queues have failed jobs",
+			text: "2 queues have failed jobs this hour",
 			queues: [
-				{ label: "Invoice", state: "failed", detail: "1 failed job" },
-				{ label: "Payment", state: "failed", detail: "12 failed jobs" },
+				{ label: "Invoice", state: "failed", detail: "1 job failed this hour" },
+				{
+					label: "Payment",
+					state: "failed",
+					detail: "12 jobs failed this hour",
+				},
 			],
 		});
+	});
+
+	it("lists a queue as failed only when its badge says Failing", () => {
+		const kept = queue("k", {
+			key: "invoice",
+			counts: { failed: 9 },
+			hourly: [
+				{ completed: 1, failed: 4 },
+				{ completed: 1, failed: 0 },
+			],
+		});
+		const failing = queue("n", {
+			key: "payment",
+			counts: { failed: 9 },
+			hourly: [
+				{ completed: 0, failed: 0 },
+				{ completed: 1, failed: 2 },
+			],
+		});
+		expect(queueStatus(kept)).toBe("running");
+		expect(queueStatus(failing)).toBe("failing");
+		expect(buildAttention([kept, failing])).toEqual([
+			{
+				id: "failed",
+				tone: "negative",
+				text: "1 queue has failed jobs this hour",
+				queues: [
+					{
+						name: "n",
+						label: "Payment",
+						state: "failed",
+						detail: "2 jobs failed this hour",
+					},
+				],
+			},
+		]);
 	});
 });
 
@@ -275,6 +337,18 @@ describe("overview totals", () => {
 		const stats = overviewStats(overview([queue("a", { workers: null })]));
 		expect(stats.workers).toBeNull();
 		expect(stats.errorRate).toBeNull();
+	});
+
+	it("counts prioritized and child-waiting jobs as waiting", () => {
+		const stats = overviewStats(
+			overview([
+				queue("a", { counts: { prioritized: 3 } }),
+				queue("b", { counts: { "waiting-children": 2 } }),
+				queue("c", { counts: { delayed: 4 } }),
+			]),
+		);
+		expect(stats.waiting).toBe(5);
+		expect(stats.waitingQueues).toBe(2);
 	});
 
 	it("sums every queue per hour, lining a shorter series up with the current hour", () => {

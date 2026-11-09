@@ -813,8 +813,8 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		"Do not resend this external ID; another customer has it.",
 	),
 	CUSTOMER_HAS_ACTIVE_SUBSCRIPTIONS: refusal(
-		"Cancel the customer's active subscriptions with POST /subscriptions/:id/cancel, then delete the customer.",
-		"Do not retry; cancel each ACTIVE subscription of this customer from GET /subscriptions first.",
+		"Cancel each of the customer's subscriptions that has not ended with POST /subscriptions/:id/cancel and cancel_at_period_end: false, then delete the customer.",
+		"Do not retry; cancel each subscription of this customer whose status is not CANCELED or INCOMPLETE_EXPIRED, from GET /subscriptions, first.",
 	),
 	PRODUCT_NOT_FOUND: notFound("products", "/products"),
 	PRODUCT_NAME_TAKEN: refusal(
@@ -822,8 +822,8 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		"Do not resend this name; choose a different product name.",
 	),
 	PRODUCT_HAS_ACTIVE_PRICES: refusal(
-		"Set active: false on each of the product's prices with PUT /prices/:id, then delete the product.",
-		"Do not retry; deactivate the product's active prices with PUT /prices/:id first.",
+		"Set active: false on the product with PUT /products/:id, or on each of its prices with PUT /prices/:id, then delete the product.",
+		"Do not retry; deactivate the product with PUT /products/:id first.",
 	),
 	PRODUCT_NOT_ACTIVE: refusal(
 		"Set active: true on the product with PUT /products/:id, or use an active product.",
@@ -1292,10 +1292,6 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		"Skip this step; the benefit is already delivered.",
 		"/customers/:id/state",
 	),
-	BENEFIT_FULFILLMENT_ALREADY_FAILED: settled(
-		"Retry the failed delivery instead of repeating this step.",
-		"/customers/:id/state",
-	),
 	BENEFIT_FULFILLMENT_NOT_FAILED: settled(
 		"Retry only failed deliveries; redeliver a delivered benefit instead.",
 		"/customers/:id/state",
@@ -1491,6 +1487,11 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 	TEST_CLOCK_ADVANCE_FAILED: refusal(
 		"Fix the failure in context.cause for the event in context.event, then advance again to resume.",
 		"Do not retry as is; report context.cause to the app's engineers, then advance again after the fix.",
+	),
+	TEST_CLOCK_WAIT_TIMEOUT: waitThen(
+		"Start a worker that processes the test-clock-advance queue, then read GET /test_clocks/:id until status is READY or FAILED.",
+		30,
+		"read GET /test_clocks/:id until status is READY or FAILED.",
 	),
 	ENTITLEMENT_OVERRIDE_SUBSCRIPTION_NOT_LIVE: refusal(
 		"Set limit overrides only on ACTIVE, TRIALING, PAST_DUE or PAUSED subscriptions.",

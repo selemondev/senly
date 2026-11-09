@@ -45,14 +45,14 @@ import { RelatedCard, TimelineCard } from "../../components/related-cards";
 import { SheetError } from "../../components/sheet-error";
 import { StatusBadge, StatusCell } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
-import { useResetOnOpen } from "../../components/use-reset-on-open";
+import { useWriteDialog } from "../../components/use-write-dialog";
 import {
 	disabledActionLabel,
 	physicalId,
 	READ_ONLY_REASON,
 } from "../../lib/detail-copy";
 import { explainDomainError } from "../../lib/domain-errors";
-import { formatMoney, shortId, statusTone } from "../../lib/domain-format";
+import { formatMoney, shortId } from "../../lib/domain-format";
 import {
 	studioQueryKeys,
 	useAttachBenefitProduct,
@@ -72,6 +72,7 @@ import { initialEventsSearch } from "../events/search";
 import "../domain.css";
 import { duplicatePriceForm } from "../prices/price-form";
 import type { PriceFormValues } from "../prices/price-form";
+import { priceStatus, PriceStatusBadge } from "../prices/status";
 import {
 	PartialPriceAlert,
 	PriceArchiveDialog,
@@ -84,6 +85,7 @@ import {
 	ProductDeleteDialog,
 	ProductEditDialog,
 } from "./write";
+import { productDeleteBlock } from "./write-form";
 
 const route = getRouteApi("/products/$id");
 
@@ -247,17 +249,16 @@ const ProductBenefitAttachSheet = ({
 	const client = useDomainClient();
 	const attach = useAttachBenefitProduct(client, open ? "inline" : "toast");
 	const [benefitId, setBenefitId] = useState<string | null>(null);
-	const [error, setError] = useState<string | undefined>(undefined);
-	const [discarding, setDiscarding] = useState(false);
+	const dialog = useWriteDialog<string | undefined>({
+		open,
+		onOpenChange,
+		dirty: benefitId !== null,
+		noErrors: undefined,
+		resetRequests: attach.reset,
+		clearForm: () => setBenefitId(null),
+	});
+	const { errors: error, setErrors: setError, pending } = dialog;
 	const body = useRef<HTMLDivElement>(null);
-	useResetOnOpen(open, attach);
-
-	const pending = attach.isPending;
-
-	const clear = (): void => {
-		setBenefitId(null);
-		setError(undefined);
-	};
 
 	const submit = (): void => {
 		if (pending) return;
@@ -267,6 +268,7 @@ const ProductBenefitAttachSheet = ({
 			return;
 		}
 		setError(undefined);
+		dialog.submitted();
 		attach.mutate(
 			{ benefitId, productId: product.id },
 			{
@@ -275,34 +277,15 @@ const ProductBenefitAttachSheet = ({
 						title: "Benefit attached",
 						description: `${detail.benefit.name} · ${product.name}`,
 					});
-					clear();
-					onOpenChange(false);
+					dialog.succeeded();
 				},
+				onError: () => dialog.failed(),
 			},
 		);
 	};
 
-	const discard = (): void => {
-		setDiscarding(false);
-		clear();
-		onOpenChange(false);
-	};
-
-	const close = (next: boolean): void => {
-		if (next || pending) {
-			onOpenChange(next);
-			return;
-		}
-		if (benefitId !== null) {
-			setDiscarding(true);
-			return;
-		}
-		clear();
-		onOpenChange(false);
-	};
-
 	return (
-		<Sheet open={open} onOpenChange={close}>
+		<Sheet {...dialog.sheet}>
 			<SheetContent side="right" className="customer-sheet">
 				<SheetHeader>
 					<SheetTitle>Attach benefit</SheetTitle>
@@ -340,11 +323,7 @@ const ProductBenefitAttachSheet = ({
 						Attach benefit
 					</Button>
 				</SheetFooter>
-				<DiscardGuard
-					open={discarding}
-					onOpenChange={setDiscarding}
-					onDiscard={discard}
-				/>
+				<DiscardGuard {...dialog.discardGuard} />
 			</SheetContent>
 		</Sheet>
 	);
@@ -397,22 +376,14 @@ const priceColumns = (
 		header: "Status",
 		kind: "status",
 		priority: 1,
-		cell: (price) => {
-			const status =
-				price.archivedAt !== null
-					? "Archived"
-					: price.active
-						? "Active"
-						: "Inactive";
-			return (
-				<StatusCell>
-					<StatusBadge tone={statusTone(status)}>{status}</StatusBadge>
-					{price.id === defaultPriceId ? (
-						<StatusBadge tone="neutral">Default</StatusBadge>
-					) : null}
-				</StatusCell>
-			);
-		},
+		cell: (price) => (
+			<StatusCell>
+				<PriceStatusBadge price={price} />
+				{price.id === defaultPriceId ? (
+					<StatusBadge tone="neutral">Default</StatusBadge>
+				) : null}
+			</StatusCell>
+		),
 	},
 	{
 		id: "created",
@@ -455,7 +426,7 @@ const priceActionsColumn = ({
 				>
 					<CopyPlus aria-hidden="true" />
 				</Button>
-				{price.archivedAt === null ? (
+				{priceStatus(price) !== "archived" ? (
 					<Button
 						variant="ghost"
 						size="icon-sm"
@@ -513,6 +484,8 @@ export const ProductDetailPage = (): ReactElement => {
 	const archivable = loaded?.product.active === true;
 	const { mutateAsync: unarchiveProduct, isPending: unarchiving } = unarchive;
 	const unarchiveName = detail.data?.product.name;
+	const activePriceCount =
+		detail.data?.prices.filter((price) => price.active).length ?? 0;
 	const unarchivable = loaded?.product.active === false && !unarchiving;
 	const restore = useMemo<MenuMutation>(
 		() => ({
@@ -523,14 +496,20 @@ export const ProductDetailPage = (): ReactElement => {
 			loading: { title: "Unarchiving product", description: unarchiveName },
 			success: {
 				title: "Product unarchived",
-				description: "Its prices stay inactive until each one is activated.",
+				description:
+					activePriceCount === 0
+						? "It has no active prices."
+						: activePriceCount === 1
+							? "Its price sells again."
+							: `Its ${activePriceCount} prices sell again.`,
 			},
 			failure: "Couldn't unarchive product",
 		}),
-		[unarchiveProduct, unarchiving, unarchiveName],
+		[unarchiveProduct, unarchiving, unarchiveName, activePriceCount],
 	);
 	const deletable =
-		loaded !== undefined && loaded.prices.every((price) => !price.active);
+		loaded !== undefined &&
+		productDeleteBlock(loaded.product, loaded.prices) === null;
 	const actions = useMemo<StudioAction[]>(() => {
 		if (!writable) return [];
 		const pageActions: StudioAction[] = [
@@ -701,7 +680,7 @@ export const ProductDetailPage = (): ReactElement => {
 		events,
 		benefits,
 	} = detail.data;
-	const activePrices = prices.filter((price) => price.active).length;
+	const deleteBlock = productDeleteBlock(product, prices);
 	const rows = showArchived ? [...prices, ...archivedPrices] : prices;
 	const good = product.type === "good";
 	const landingPartial =
@@ -792,11 +771,7 @@ export const ProductDetailPage = (): ReactElement => {
 								id: "delete",
 								label: "Delete product…",
 								destructive: true,
-								disabledReason:
-									readOnly ??
-									(activePrices > 0
-										? `archive its ${activePrices} active price${activePrices === 1 ? "" : "s"} first`
-										: null),
+								disabledReason: readOnly ?? deleteBlock,
 								onSelect: () => setRemoving(true),
 							},
 						]}
@@ -1006,7 +981,7 @@ export const ProductDetailPage = (): ReactElement => {
 			/>
 			<ProductArchiveDialog
 				product={product}
-				priceCount={prices.length}
+				priceCount={activePriceCount}
 				open={archiving}
 				onOpenChange={setArchiving}
 			/>

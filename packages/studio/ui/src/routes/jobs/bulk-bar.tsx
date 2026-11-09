@@ -18,14 +18,25 @@ import type {
 	BulkResult,
 	RunRow,
 } from "../../../../src/lanes/jobs/contract";
-import { JOBS_BULK_MAX } from "../../../../src/lanes/jobs/contract";
+import {
+	jobActionRefusal,
+	JOBS_BULK_MAX,
+} from "../../../../src/lanes/jobs/contract";
 import { disabledActionLabel, READ_ONLY_REASON } from "../../lib/detail-copy";
 import { explainDomainError } from "../../lib/domain-errors";
 import { useBulkJobs } from "../../lib/jobs-queries";
 
 import "./runs.css";
 
-export type BulkJob = Pick<RunRow, "queue" | "id" | "state">;
+export type BulkJob = Pick<RunRow, "queue" | "id" | "state" | "repeatJobKey">;
+
+export const bulkTargets = (
+	jobs: ReadonlyArray<BulkJob>,
+): Record<BulkAction, BulkJob[]> => ({
+	retry: jobs.filter((job) => jobActionRefusal("retry", job) === null),
+	promote: jobs.filter((job) => jobActionRefusal("promote", job) === null),
+	remove: jobs.filter((job) => jobActionRefusal("remove", job) === null),
+});
 
 const COUNT = new Intl.NumberFormat();
 
@@ -154,13 +165,12 @@ export const JobsBulkBar = ({
 	const [running, setRunning] = useState<BulkAction | null>(null);
 	const [confirming, setConfirming] = useState(false);
 
-	const failed = jobs.filter((job) => job.state === "failed");
-	const delayed = jobs.filter((job) => job.state === "delayed");
+	const targets = bulkTargets(jobs);
 	const busy = running !== null;
 	const removeLabel =
-		jobs.length === 1
+		targets.remove.length === 1
 			? "Remove 1 job"
-			: `Remove ${COUNT.format(jobs.length)} jobs`;
+			: `Remove ${COUNT.format(targets.remove.length)} jobs`;
 
 	const run = async (
 		action: BulkAction,
@@ -206,7 +216,7 @@ export const JobsBulkBar = ({
 			</span>
 			<ActionButton
 				label="Retry"
-				count={failed.length}
+				count={targets.retry.length}
 				total={jobs.length}
 				icon={<RotateCcw aria-hidden="true" data-icon="inline-start" />}
 				pending={running === "retry"}
@@ -214,15 +224,15 @@ export const JobsBulkBar = ({
 				disabledReason={
 					readOnly
 						? READ_ONLY_REASON
-						: failed.length === 0
+						: targets.retry.length === 0
 							? "no failed jobs selected"
 							: null
 				}
-				onClick={() => void run("retry", failed)}
+				onClick={() => void run("retry", targets.retry)}
 			/>
 			<ActionButton
 				label="Run now"
-				count={delayed.length}
+				count={targets.promote.length}
 				total={jobs.length}
 				icon={<Play aria-hidden="true" data-icon="inline-start" />}
 				pending={running === "promote"}
@@ -230,20 +240,26 @@ export const JobsBulkBar = ({
 				disabledReason={
 					readOnly
 						? READ_ONLY_REASON
-						: delayed.length === 0
+						: targets.promote.length === 0
 							? "no delayed jobs selected"
 							: null
 				}
-				onClick={() => void run("promote", delayed)}
+				onClick={() => void run("promote", targets.promote)}
 			/>
 			<ActionButton
 				label="Remove"
-				count={jobs.length}
+				count={targets.remove.length}
 				total={jobs.length}
 				icon={<Trash2 aria-hidden="true" data-icon="inline-start" />}
 				pending={running === "remove"}
 				busy={busy}
-				disabledReason={readOnly ? READ_ONLY_REASON : null}
+				disabledReason={
+					readOnly
+						? READ_ONLY_REASON
+						: targets.remove.length === 0
+							? "every selected job is running or a scheduler's next run"
+							: null
+				}
 				destructive
 				onClick={() => setConfirming(true)}
 			/>
@@ -274,7 +290,7 @@ export const JobsBulkBar = ({
 							size="sm"
 							pending={running === "remove"}
 							disabled={busy}
-							onClick={() => void run("remove", jobs)}
+							onClick={() => void run("remove", targets.remove)}
 						>
 							{removeLabel}
 						</Button>

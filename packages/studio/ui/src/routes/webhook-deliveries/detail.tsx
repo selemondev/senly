@@ -1,3 +1,4 @@
+import { canTransitionWebhookDelivery } from "@senly/machines";
 import {
 	AlertDialog,
 	AlertDialogClose,
@@ -90,8 +91,12 @@ const HEADER_COLUMNS: ReadonlyArray<DomainColumn<HeaderRow>> = [
 	},
 ];
 
-const isRetryable = (status: string): boolean =>
-	status === "FAILED" || status === "RETRYING";
+export const canRetryDelivery = (status: DeliverySummary["status"]): boolean =>
+	canTransitionWebhookDelivery(
+		// SAFETY: deliveryStatusSchema lists exactly the WebHookStatus values.
+		status as Parameters<typeof canTransitionWebhookDelivery>[0],
+		{ type: "REPLAY" },
+	);
 
 const RetryDeliveryDialog = ({
 	deliveryId,
@@ -169,7 +174,7 @@ export const WebhookDeliveryDetailPage = (): ReactElement => {
 	const status = detail.data?.delivery.status;
 	const paletteRetry =
 		status !== undefined &&
-		isRetryable(status) &&
+		canRetryDelivery(status) &&
 		detail.data?.delivery.payloadRedactedAt === null &&
 		!handshake.readOnly &&
 		!retry.isPending;
@@ -257,7 +262,7 @@ export const WebhookDeliveryDetailPage = (): ReactElement => {
 					<DetailActions
 						menuLabel="More delivery actions"
 						secondary={
-							isRetryable(delivery.status)
+							canRetryDelivery(delivery.status)
 								? [
 										{
 											id: "retry",
