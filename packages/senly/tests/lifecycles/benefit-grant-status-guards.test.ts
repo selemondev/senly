@@ -3,6 +3,7 @@ import { describe, expect, test } from "vitest";
 
 import {
 	REVOCABLE_GRANTED_GRANT_STATUSES,
+	REVOCABLE_ON_BENEFIT_DELETE_GRANT_STATUSES,
 	REVOCABLE_PENDING_GRANT_STATUSES,
 } from "@/core/benefits/grant-statuses";
 
@@ -18,6 +19,10 @@ describe("benefit grant status guards narrower than REVOKE", () => {
 	test.each([
 		["revoking a pending grant", REVOCABLE_PENDING_GRANT_STATUSES],
 		["revoking a granted grant", REVOCABLE_GRANTED_GRANT_STATUSES],
+		[
+			"revoking the ungranted grants of a deleted benefit",
+			REVOCABLE_ON_BENEFIT_DELETE_GRANT_STATUSES,
+		],
 	])("%s stays within the lifecycle sources", (_, narrow) => {
 		expectNarrowerGuard(
 			narrow,
