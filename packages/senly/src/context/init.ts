@@ -11,6 +11,7 @@ import { createProviderCircuitBreakers } from "../circuit-breaker";
 import { createDarajaProvider } from "../payments/providers/daraja-provider";
 import { paymentRegistry } from "../payments/registry";
 import { resolveSenlyPlugins } from "../plugins/runtime";
+import { trackTunnelURL } from "../plugins/tunnel/tunnel-url";
 import type { SenlyWrappedEndpointTree } from "../plugins/types";
 import {
 	BASE_URLS,
@@ -143,14 +144,7 @@ export const init = async <Options extends SenlyOptions>(
 		);
 	}
 
-	ctx.runtimeEvents.subscribe((event) => {
-		if (event.type === "tunnel.connected") {
-			const url = (event.data as { url?: string } | null)?.url;
-			if (typeof url === "string" && url.length > 0) {
-				ctx.tunnelURL = url;
-			}
-		}
-	});
+	trackTunnelURL(ctx);
 
 	const routeSignatures = new Map<string, string>();
 	collectRouteSignatures(
