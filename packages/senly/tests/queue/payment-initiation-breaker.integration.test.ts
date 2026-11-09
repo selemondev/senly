@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 
+import { ApiError } from "@senly/errors";
 import {
 	Currency,
 	PaymentIntentStatus,
@@ -12,6 +13,7 @@ import {
 	createProviderCircuitBreakers,
 	DARAJA_BREAKER_RESET_MS,
 } from "@/core/circuit-breaker";
+import { stripPrefix } from "@/core/db/utils";
 import { initiationAttempt } from "@/core/payments/initiation-attempt";
 import { PaymentProgress } from "@/core/payments/progress-events";
 import { createDarajaProvider } from "@/core/payments/providers/daraja-provider";
@@ -315,6 +317,56 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			expect(reversalRequest).not.toHaveBeenCalled();
 			expect(refund?.status).toBe(RefundStatus.FAILED);
 			expect(refund?.last_error?.code).toBe("provider_unavailable");
+		});
+
+		test("a refused STK push for an attempt a newer confirm replaced leaves the new attempt PROCESSING", async () => {
+			breakers.darajaFn.close();
+			stkPush.mockReset();
+			const { intent } = await createProcessingIntent();
+			const newAttempt = randomUUID();
+			stkPush.mockImplementationOnce(async () => {
+				await kit.pool.query(
+					`update payment_intents set provider_metadata = jsonb_build_object(
+						'initiation_attempt', $2::text,
+						'initiation_sent_attempt', $2::text,
+						'initiation_sent_at', now()::text
+					) where id = $1`,
+					[stripPrefix(intent.id), newAttempt],
+				);
+				throw Object.assign(
+					new ApiError("Invalid PhoneNumber", "invalid_phone_number", 400),
+					{ context: { provider_code: "400.002.02" } },
+				);
+			});
+			const job = await enqueuePaymentInitiation(queues, stkJobData(intent), {
+				attempts: 3,
+			});
+
+			await vi.waitFor(
+				async () => expect(await job.getState()).toBe("failed"),
+				{ timeout: 10_000 },
+			);
+			// A fixed wait costs 1.5 s per run; the worker's failure hook exposes no completion signal to await.
+			const hookSettled = Promise.withResolvers<void>();
+			setTimeout(hookSettled.resolve, 1_500);
+			await hookSettled.promise;
+			const stored = await kit.internalAdapter.findPaymentIntentById(intent.id);
+			const { rows } = await kit.pool.query(
+				"select id from events where type = 'payment_intent.failed' and object_id = $1",
+				[stripPrefix(intent.id)],
+			);
+
+			expect({
+				status: stored?.status,
+				error: stored?.last_error ?? null,
+				claimed: stored?.provider_metadata?.initiation_sent_attempt,
+				failedEvents: rows.length,
+			}).toEqual({
+				status: PaymentIntentStatus.PROCESSING,
+				error: null,
+				claimed: newAttempt,
+				failedEvents: 0,
+			});
 		});
 	},
 );
