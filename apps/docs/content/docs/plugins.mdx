@@ -210,6 +210,10 @@ export const billing = createSenly({
 
 The invoice response shows the receipt under `external_references.etims`. A webhook endpoint subscribed to `invoice.updated` receives each status change, from `pending` to `accepted` or `failed`. Studio shows the same reference on the invoice detail screen.
 
+## Better Auth webhooks
+
+The `subject-updated` webhook changes the linked customer's email only when its body carries `email_verified: true`. A body without `email_verified`, or with `false`, leaves the email unchanged.
+
 ## Test the plugin
 
 A test clock runs the whole flow with a fake authority: finalize an invoice, let the fake authority fail twice, then check that `external_references.etims.status` becomes `accepted` after the third attempt. [Test clocks](/docs/test-clocks) covers clock setup.

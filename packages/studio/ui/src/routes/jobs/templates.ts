@@ -662,6 +662,7 @@ export const BETTER_AUTH_TEMPLATES = [
 		data: {
 			auth_subject_id: AUTH_SUBJECT,
 			email: EMAIL,
+			email_verified: true,
 			name: "Amina Wanjiru",
 		},
 	},
