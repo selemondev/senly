@@ -1,3 +1,5 @@
+import { flushRuntimeLogs, initRuntimeLogger } from "@senly/logger";
+import { subscribeToLogs } from "@senly/logger/stream";
 import { afterEach, expect, test, vi } from "vitest";
 
 import { createProviderCircuitBreakers } from "@/core/circuit-breaker";
@@ -8,6 +10,52 @@ import {
 
 afterEach(() => {
 	vi.useRealTimers();
+});
+
+test("a webhook breaker logs open, half-open and closed for its endpoint", async () => {
+	await initRuntimeLogger("circuit-breaker-test", { silent: true });
+	const logged: unknown[] = [];
+	const unsubscribe = subscribeToLogs(
+		(event) => {
+			logged.push({
+				level: event.level,
+				outcome: event.outcome,
+				related: event.related,
+				details: event.details,
+			});
+		},
+		{ filter: (event) => event.action === "webhook.state_change" },
+	);
+	vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+	const breakers = createWebhookCircuitBreakers();
+	try {
+		const breaker = breakers.get("we_flaky");
+		breaker.open();
+		await vi.advanceTimersByTimeAsync(60_000);
+		vi.useRealTimers();
+		await expect(breaker.fire(async () => "delivered")).resolves.toBe(
+			"delivered",
+		);
+		await flushRuntimeLogs();
+	} finally {
+		unsubscribe();
+		breakers.shutdown();
+	}
+
+	expect(logged).toEqual(
+		(
+			[
+				["error", "open", "failed"],
+				["info", "half_open", "info"],
+				["info", "closed", "info"],
+			] as const
+		).map(([level, state, outcome]) => ({
+			level,
+			outcome,
+			related: { endpoint_id: "we_flaky" },
+			details: { state },
+		})),
+	);
 });
 
 test("shutting down one instance's webhook breakers leaves another instance's breakers working", async () => {
