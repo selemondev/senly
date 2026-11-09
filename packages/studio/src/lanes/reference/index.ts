@@ -1,7 +1,8 @@
 import { buildOpenApiDocument, listApiVersions } from "@senly/core/openapi";
 import type { OpenApiDocument } from "@senly/core/openapi";
+import { tunnelEventsToken } from "@senly/core/security";
 
-import type { ApiVersionList } from "./contract";
+import type { ApiVersionList, ReferencePlayground } from "./contract";
 import { StudioReferenceError, toReferenceError } from "./errors";
 
 export type ReferenceContext = Parameters<
@@ -25,11 +26,13 @@ const CORE_GENERATOR: ReferenceGenerator = {
 export type ReferenceLaneOptions = {
 	pinnedVersion?: string | undefined;
 	serverUrl?: string | undefined;
+	readOnly?: boolean | undefined;
 };
 
 export type ReferenceLane = {
 	versions(): ApiVersionList;
 	schema(version?: string): Promise<OpenApiDocument>;
+	playground(): Promise<ReferencePlayground>;
 	refresh(): void;
 };
 
@@ -114,13 +117,26 @@ export const createReferenceLane = (input: {
 			const wanted = resolveVersion(version);
 			return documents[wanted] ?? generate(wanted);
 		},
+		playground: async () => {
+			const context = await settled;
+			return {
+				authorization:
+					context.ok && context.ctx.secret && !input.options?.readOnly
+						? `Bearer ${tunnelEventsToken(context.ctx.secret)}`
+						: null,
+			};
+		},
 		refresh: () => {
 			documents = {};
 		},
 	};
 };
 
-export type { ApiVersionList, OpenApiDocument } from "./contract";
+export type {
+	ApiVersionList,
+	OpenApiDocument,
+	ReferencePlayground,
+} from "./contract";
 export { REFERENCE_LANE_BASE } from "./contract";
 export { REFERENCE_ERROR_STATUS, StudioReferenceError } from "./errors";
 export type { ReferenceErrorCode } from "./errors";
