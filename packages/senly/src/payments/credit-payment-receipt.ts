@@ -30,6 +30,7 @@ import {
 	stkReceiptNumber,
 } from "@/core/payments/stk-receipt";
 import { isConflictingC2BReceipt } from "@/core/providers/daraja/status-query";
+import { normalizePhoneNumber } from "@/core/providers/daraja/utils";
 import type {
 	EventResponse,
 	PaymentIntentResponse,
@@ -95,7 +96,11 @@ export const findStkPaymentIntentForReceipt = async (
 	adapter: DBAdapter,
 	receipt: Pick<
 		PaymentReceiptRecord,
-		"provider_transaction_id" | "payment_reference" | "amount"
+		| "provider_transaction_id"
+		| "payment_reference"
+		| "amount"
+		| "normalized_payer_phone_number"
+		| "payer_phone_number_is_masked"
 	> & { provider_recorded_at: Date | number },
 	statuses: ReadonlyArray<PaymentIntentStatus> = STK_RECEIPT_STATUSES,
 ): Promise<string | null> => {
@@ -142,7 +147,11 @@ export const findStkPaymentIntentForReceipt = async (
 			const matched = receiptNumber
 				? receiptNumber === receipt.provider_transaction_id
 				: stkAccountReference({ id: String(candidate.id) }) ===
-					receipt.payment_reference;
+						receipt.payment_reference &&
+					(receipt.payer_phone_number_is_masked ||
+						!receipt.normalized_payer_phone_number ||
+						receipt.normalized_payer_phone_number ===
+							normalizePhoneNumber(candidate.phone_number));
 			if (matched) matches.push(String(candidate.id));
 			if (matches.length > 1) return null;
 		}
@@ -561,6 +570,8 @@ export const creditPaymentReceipt = async (
 					provider_transaction_id: row.provider_transaction_id,
 					payment_reference: row.payment_reference,
 					amount: row.amount,
+					normalized_payer_phone_number: row.normalized_payer_phone_number,
+					payer_phone_number_is_masked: row.payer_phone_number_is_masked,
 					provider_recorded_at: row.provider_recorded_at,
 				}));
 			if (recordedBy) {
