@@ -1,5 +1,4 @@
-import type { BenefitFulfillmentStatus } from "@senly/shared";
-import { EventsEnum } from "@senly/shared";
+import { BenefitFulfillmentStatus, EventsEnum } from "@senly/shared";
 
 import { emitEvent } from "@/core/api/utils/emit-events";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
@@ -26,6 +25,17 @@ export interface FulfillmentEventContext {
 }
 
 export const MAX_FULFILLMENT_ATTEMPTS = 10;
+
+export const FIRST_FAILURE_FULFILLMENT_STATUSES: BenefitFulfillmentStatus[] = [
+	BenefitFulfillmentStatus.PENDING,
+];
+
+export const STALE_PENDING_FULFILLMENT_STATUSES: BenefitFulfillmentStatus[] = [
+	BenefitFulfillmentStatus.PENDING,
+];
+
+export const RETRIABLE_FAILED_FULFILLMENT_STATUSES: BenefitFulfillmentStatus[] =
+	[BenefitFulfillmentStatus.FAILED];
 
 const EVENT_TYPE_BY_KIND = {
 	delivered: EventsEnum.BENEFIT_FULFILLMENT_DELIVERED,
