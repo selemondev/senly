@@ -1,7 +1,8 @@
 import { ApiError } from "@senly/errors";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 
 import { processStkCallback } from "@/core/providers/daraja/process";
+import type { STKPushResponse } from "@/core/providers/daraja/types";
 import {
 	handlePaymentInitiation,
 	handlePaymentStatusCheck,
@@ -364,6 +365,48 @@ describe("status check left over from an earlier confirm attempt", () => {
 			merchantRequestId: "mr_B",
 		});
 	});
+
+	test("an earlier attempt's first check keeps its CheckoutRequestID matchable and queries nothing", async () => {
+		const { intent, adapter } = storedIntent({
+			provider_metadata: {
+				initiation_attempt: "attempt_2",
+				initiation_sent_attempt: "attempt_2",
+			},
+		});
+		const { added, queues } = recordingQueues();
+		const queried: unknown[] = [];
+		const client = {
+			stkQuery: async (input: unknown) => {
+				queried.push(input);
+				return {};
+			},
+		};
+
+		await handlePaymentStatusCheck(
+			{
+				payment_intent_id: "pi_1",
+				provider: "DARAJA",
+				provider_account_id: "default",
+				provider_transaction_id: "ws_CO_A",
+				merchant_request_id: "mr_A",
+				initiation_attempt: "attempt_1",
+				attempt: 1,
+				max_attempts: 5,
+			} as never,
+			workerContext,
+			adapter,
+			queues as never,
+			passThroughBreaker as never,
+			() => client as never,
+		);
+
+		expect({
+			stored: intent.provider_transaction_id,
+			earlier: intent.provider_metadata.earlier_checkout_request_ids,
+			queried,
+			queued: added,
+		}).toEqual({ stored: null, earlier: ["ws_CO_A"], queried: [], queued: [] });
+	});
 });
 
 describe("an initiation job whose attempt a newer confirm replaced during the push", () => {
@@ -472,6 +515,45 @@ describe("an initiation job whose attempt a newer confirm replaced during the pu
 			promptAttempt: undefined,
 			earlier: ["ws_CO_1"],
 		});
+	});
+
+	test("a prompt that arrives after the push timed out stays matchable and schedules no status check", async () => {
+		const { intent, adapter, reconfirm } = reconfirmDuringPush();
+		const { added, queues } = recordingQueues();
+		const late = Promise.withResolvers<STKPushResponse>();
+		const timingOutBreaker = {
+			darajaFn: {
+				fire: async (fn: () => Promise<unknown>) => {
+					void fn();
+					throw new TypeError("socket hang up");
+				},
+			},
+		};
+
+		await handlePaymentInitiation(
+			{ ...jobData, initiation_attempt: "attempt_1" } as never,
+			workerContext,
+			adapter,
+			queues as never,
+			timingOutBreaker as never,
+			() => ({ stkPush: () => late.promise }) as never,
+		);
+		reconfirm();
+		late.resolve(ack(1));
+		await vi.waitFor(() =>
+			expect(intent.provider_metadata.earlier_checkout_request_ids).toEqual([
+				"ws_CO_1",
+			]),
+		);
+		const drained = Promise.withResolvers<void>();
+		setImmediate(drained.resolve);
+		await drained.promise;
+
+		expect({
+			stored: intent.provider_transaction_id,
+			claimed: intent.provider_metadata.initiation_sent_attempt,
+			queued: added,
+		}).toEqual({ stored: null, claimed: "attempt_2", queued: [] });
 	});
 });
 

@@ -10,7 +10,10 @@ import { transitionPaymentIntent } from "@senly/machines/payment_intent/payment_
 import { transitionRefund } from "@senly/machines/refund/refund.transition.machine";
 import type { RefundReversalEvent } from "@senly/machines/refund_reversal/refund_reversal.machine";
 import { refundReversalLifecycle } from "@senly/machines/refund_reversal/refund_reversal.transition.machine";
-import type { StkInitiationAttemptEvent } from "@senly/machines/stk_initiation_attempt/stk_initiation_attempt.machine";
+import type {
+	StkInitiationAttemptEvent,
+	StkInitiationAttemptState,
+} from "@senly/machines/stk_initiation_attempt/stk_initiation_attempt.machine";
 import type { PaymentProvider } from "@senly/shared";
 import {
 	AgentOrderStatus,
@@ -905,15 +908,17 @@ const scheduleFirstStkStatusCheck = (
 		getPaymentStatusRetryDelay(1),
 	);
 
-const recordStkPrompt = (
+const recordStkPrompt = async (
 	internalAdapter: InternalAdapter,
 	paymentIntentId: string,
 	attempt: string | undefined,
 	prompt: Required<StkPrompt>,
-) =>
-	internalAdapter.updatePaymentIntentUnderLock(
+): Promise<StkInitiationAttemptState | null> => {
+	let recorded: StkInitiationAttemptState | null = null;
+	const written = await internalAdapter.updatePaymentIntentUnderLock(
 		paymentIntentId,
 		changeStkAttempt(attempt, { type: "PROMPT_STORED" }, (current, next) => {
+			recorded = next;
 			const earlier = earlierCheckoutRequestIds(current);
 			const replaced = current.provider_transaction_id;
 			if (next === "superseded") {
@@ -954,6 +959,8 @@ const recordStkPrompt = (
 			};
 		}),
 	);
+	return written ? recorded : null;
+};
 
 const recordLateStkPrompt = async (
 	context: PaymentContext,
@@ -980,18 +987,19 @@ const recordLateStkPrompt = async (
 			!current ||
 			current.status === PaymentIntentStatus.SUCCEEDED ||
 			current.status === PaymentIntentStatus.CANCELED ||
-			initiationAttempt(current) !== data.initiation_attempt ||
 			stkAttemptState(current, data.initiation_attempt) === "prompt_stored"
 		) {
 			return;
 		}
-		await recordStkPrompt(
+		const recorded = await recordStkPrompt(
 			internalAdapter,
 			data.payment_intent_id,
 			data.initiation_attempt,
 			prompt,
 		);
-		await scheduleFirstStkStatusCheck(queues, data, prompt);
+		if (recorded === "prompt_stored") {
+			await scheduleFirstStkStatusCheck(queues, data, prompt);
+		}
 	} catch (error) {
 		context.logger.warn(
 			"Could not store an STK prompt reference that arrived after the push timed out",
@@ -2397,25 +2405,27 @@ const checkPaymentStatus = async (
 	darajaClient: DarajaClient,
 	paymentIntent: PaymentIntentResponse,
 ) => {
+	if (["SUCCEEDED", "CANCELED", "FAILED"].includes(paymentIntent.status)) {
+		return;
+	}
+	const recorded =
+		data.merchant_request_id &&
+		stkAttemptState(paymentIntent, data.initiation_attempt) !== "prompt_stored"
+			? await recordStkPrompt(
+					internalAdapter,
+					data.payment_intent_id,
+					data.initiation_attempt,
+					{
+						checkoutRequestId: data.provider_transaction_id,
+						merchantRequestId: data.merchant_request_id,
+					},
+				)
+			: null;
 	if (
-		["SUCCEEDED", "CANCELED", "FAILED"].includes(paymentIntent.status) ||
+		recorded === "superseded" ||
 		data.initiation_attempt !== initiationAttempt(paymentIntent)
 	) {
 		return;
-	}
-	if (
-		data.merchant_request_id &&
-		stkAttemptState(paymentIntent, data.initiation_attempt) !== "prompt_stored"
-	) {
-		await recordStkPrompt(
-			internalAdapter,
-			data.payment_intent_id,
-			data.initiation_attempt,
-			{
-				checkoutRequestId: data.provider_transaction_id,
-				merchantRequestId: data.merchant_request_id,
-			},
-		);
 	}
 
 	const recordFinalStatusCheckIssue = async (lastError: PaymentError) => {
