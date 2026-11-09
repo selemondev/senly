@@ -72,6 +72,14 @@ describe("invoice item routes", () => {
 				currency: Currency.KES,
 			},
 			context: context({
+				findPriceById: async () =>
+					({
+						id: "price_01923f3a-7c2e-7000-8000-000000000002",
+						product_id: "prod_01923f3a-7c2e-7000-8000-000000000003",
+						active: true,
+						archived_at: null,
+					}) as never,
+				findProductById: async () => ({ active: true }) as never,
 				createInvoiceItem: async (input) => {
 					received = input;
 					return result;

@@ -39,7 +39,7 @@ const session = await billing.checkout.sessions.create({
 
 - The checkout page reads the session with `GET /checkout/sessions/public/{token}` and charges it with `POST /checkout/sessions/public/{token}/pay`.
 - A recurring price in a `PAYMENT` session, or a one-time price in a `SUBSCRIPTION` session, returns `400 PRICE_TYPE_MISMATCH`.
-- A price whose product has `active: false` returns `400 PRODUCT_NOT_ACTIVE` in new checkout sessions, subscriptions, subscription items, schedules, payment links and agent quotes; existing subscriptions on that price keep renewing, and open sessions stay payable.
+- A price whose product has `active: false` returns `400 PRODUCT_NOT_ACTIVE` in new checkout sessions, subscriptions, subscription items, schedules, payment links, invoice items and agent quotes; existing subscriptions on that price keep renewing, and open sessions stay payable.
 - A session created from a [payment link](/docs/payment-links) carries the link's id in `payment_link_id`.
 
 [Checkout session statuses](/docs/lifecycles/checkout-session) lists each status and the moves allowed from it.
