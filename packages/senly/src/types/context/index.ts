@@ -2289,8 +2289,8 @@ export interface InternalAdapter<
 	updateProviderCallback(
 		id: string,
 		patch: ProviderCallbackPatch,
-		options?: { onlyWhileReceived?: boolean },
-	): Promise<void>;
+		options?: { fromOutcomes?: ProviderCallbackOutcome[] },
+	): Promise<boolean>;
 	findProviderCallbackById(
 		id: string,
 	): Promise<ProviderCallbackResponse | null>;

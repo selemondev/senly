@@ -15063,23 +15063,30 @@ export const createInternalAdapter = (
 			const result = await create("provider_callbacks", {
 				...input,
 				provider: "DARAJA",
-				outcome: "received",
+				outcome: ProviderCallbackOutcome.RECEIVED,
 				...createTimestampPair(),
 			});
 			return { id: result.id };
 		},
 
 		updateProviderCallback: async (id, patch, options) => {
-			await update(
+			const updated = await update(
 				"provider_callbacks",
 				[
 					{ field: "id", value: id },
-					...(options?.onlyWhileReceived
-						? [{ field: "outcome", value: ProviderCallbackOutcome.RECEIVED }]
+					...(options?.fromOutcomes
+						? [
+								{
+									field: "outcome",
+									value: options.fromOutcomes,
+									operator: "in" as const,
+								},
+							]
 						: []),
 				],
 				{ ...patch, updated_at: realClock.now() },
 			);
+			return updated !== null;
 		},
 
 		findProviderCallbackById: async (id) => {
