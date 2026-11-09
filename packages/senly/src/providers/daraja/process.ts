@@ -1,3 +1,4 @@
+import { ProviderEventRecordStatus } from "@senly/machines/provider_event_record/provider_event_record.machine";
 import {
 	EventsEnum,
 	InvoiceStatus,
@@ -893,7 +894,7 @@ export const processTransactionStatusResult = async (
 					event_type: "transaction.status.result",
 					raw_payload: serializeProviderPayload(redactCallbackBody(body)),
 					payload_hash: hashProviderPayload(body),
-					status: "processed",
+					status: ProviderEventRecordStatus.PROCESSED,
 					processed_at: realClock.now(),
 				}),
 			);
