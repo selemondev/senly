@@ -882,5 +882,36 @@ describe.skipIf(skip !== null)(
 				},
 			});
 		});
+
+		const claimElsewhere = (refundId: string) =>
+			kit.pool.query(
+				`update refunds set provider_metadata = coalesce(provider_metadata, '{}'::jsonb) || jsonb_build_object('reversal_requested_at_ms', $2::bigint) where id = $1`,
+				[stripPrefix(refundId), Date.now()],
+			);
+
+		test("a refund another job claims before it is failed for a missing transaction keeps its reversal request", async () => {
+			const { refundId } = await processedRefund(1_000);
+			const findIntent = kit.internalAdapter.findPaymentIntentById;
+			vi.spyOn(
+				kit.internalAdapter,
+				"findPaymentIntentById",
+			).mockImplementationOnce(async (id) => {
+				const intent = await findIntent(id);
+				await claimElsewhere(refundId);
+				return intent && { ...intent, provider_transaction_id: null };
+			});
+
+			await initiate(refundId);
+			const refund = await kit.internalAdapter.findRefundById(refundId);
+
+			expect({
+				status: refund?.status,
+				requested: (refund?.provider_metadata as Record<string, unknown>)
+					.reversal_requested_at_ms,
+			}).toEqual({
+				status: RefundStatus.PROCESSING,
+				requested: expect.any(Number),
+			});
+		});
 	},
 );
