@@ -8,6 +8,7 @@ import {
 	type TestClockOutcomeName,
 } from "@senly/errors";
 import type { PaymentError } from "@senly/errors/types";
+import { agentQuoteLifecycle } from "@senly/machines/agent_quote/agent_quote.transition.machine";
 import type {
 	AuditAction,
 	AuditActor,
@@ -1367,6 +1368,14 @@ type InvoiceLineItemFinder = (
 		sortBy?: { field: string; direction: "asc" | "desc" };
 	},
 ) => Promise<DbInvoiceLineItem[]>;
+
+const AGENT_QUOTE_ACCEPT_SOURCES = agentQuoteLifecycle.sources({
+	type: "ACCEPT",
+});
+
+const AGENT_QUOTE_EXPIRE_SOURCES = agentQuoteLifecycle.sources({
+	type: "EXPIRE",
+});
 
 const INVOICE_LINE_PAGE = 100;
 
@@ -13951,7 +13960,11 @@ export const createInternalAdapter = (
 				"agent_quotes",
 				[
 					{ field: "id", value: quoteId },
-					{ field: "status", value: AgentQuoteStatus.OPEN },
+					{
+						field: "status",
+						value: AGENT_QUOTE_ACCEPT_SOURCES,
+						operator: "in",
+					},
 					{ field: "expires_at", value: acceptedAt, operator: "gt" },
 				],
 				{
@@ -13968,32 +13981,17 @@ export const createInternalAdapter = (
 				"agent_quotes",
 				[
 					{ field: "id", value: quoteId },
-					{ field: "status", value: AgentQuoteStatus.OPEN },
+					{
+						field: "status",
+						value: AGENT_QUOTE_EXPIRE_SOURCES,
+						operator: "in",
+					},
 				],
 				{
 					status: AgentQuoteStatus.EXPIRED,
 				},
 			);
 			if (!result) return null;
-			return agentQuoteResponse(result);
-		},
-
-		updateAgentQuote: async (quoteId, data) => {
-			const { accepted_at, ...rest } = data;
-			const updateData = {
-				...rest,
-				...(accepted_at !== undefined
-					? {
-							accepted_at: accepted_at ? new Date(accepted_at * 1000) : null,
-						}
-					: {}),
-			};
-			const result = await update(
-				"agent_quotes",
-				[{ field: "id", value: quoteId }],
-				updateData,
-			);
-			if (!result) throw new Error(`Agent quote ${quoteId} not found`);
 			return agentQuoteResponse(result);
 		},
 
