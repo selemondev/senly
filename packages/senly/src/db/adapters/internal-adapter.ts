@@ -14,6 +14,7 @@ import { IdempotencyRecordStatus } from "@senly/machines/idempotency_record/idem
 import { idempotencyRecordLifecycle } from "@senly/machines/idempotency_record/idempotency_record.transition.machine";
 import { invoiceLifecycle } from "@senly/machines/invoice/invoice.transition.machine";
 import { licenseKeyLifecycle } from "@senly/machines/license_key/license_key.transition.machine";
+import { paymentIntentLifecycle } from "@senly/machines/payment_intent/payment_intent.transition.machine";
 import { seatLifecycle } from "@senly/machines/seat/seat.transition.machine";
 import {
 	canTransitionSubscription,
@@ -2440,6 +2441,12 @@ const NON_TERMINAL_PAYMENT_INTENT_STATUSES = [
 	PaymentIntentStatus.PROCESSING,
 	PaymentIntentStatus.REQUIRES_ACTION,
 ];
+const CONFIRMABLE_PAYMENT_INTENT_STATUSES = paymentIntentLifecycle.sources({
+	type: "CONFIRM",
+});
+const UPDATABLE_PAYMENT_INTENT_STATUSES = paymentIntentLifecycle.sources({
+	type: "UPDATE",
+});
 const TEST_CLOCK_EVENT_ORDER: readonly TestClockDueEvent["type"][] = [
 	"meter_credit_expiry",
 	"renewal",
@@ -11668,11 +11675,7 @@ export const createInternalAdapter = (
 					{ field: "id", value: intentId },
 					{
 						field: "status",
-						value: [
-							PaymentIntentStatus.REQUIRES_CONFIRMATION,
-							PaymentIntentStatus.REQUIRES_ACTION,
-							PaymentIntentStatus.FAILED,
-						],
+						value: UPDATABLE_PAYMENT_INTENT_STATUSES,
 						operator: "in",
 					},
 				],
@@ -11760,11 +11763,7 @@ export const createInternalAdapter = (
 					{ field: "id", value: paymentIntentId },
 					{
 						field: "status",
-						value: [
-							PaymentIntentStatus.REQUIRES_CONFIRMATION,
-							PaymentIntentStatus.REQUIRES_ACTION,
-							PaymentIntentStatus.FAILED,
-						],
+						value: CONFIRMABLE_PAYMENT_INTENT_STATUSES,
 						operator: "in",
 					},
 				],
@@ -11777,20 +11776,6 @@ export const createInternalAdapter = (
 				},
 			);
 			return result ? paymentIntentResponse(result) : null;
-		},
-
-		cancelPaymentIntent: async (paymentIntentId: string) => {
-			const result = await update(
-				"payment_intents",
-				[{ field: "id", value: paymentIntentId }],
-				{
-					status: PaymentIntentStatus.CANCELED,
-					canceled_at: now(),
-				},
-			);
-			if (!result)
-				throw new Error(`Payment intent ${paymentIntentId} not found`);
-			return paymentIntentResponse(result);
 		},
 
 		findPaymentIntentsByCustomer: async (customerId, status) => {
@@ -11903,26 +11888,6 @@ export const createInternalAdapter = (
 				if (page.length < limit) break;
 			}
 			return due.slice(0, limit);
-		},
-
-		updatePaymentIntentStatus: async (
-			intentId: string,
-			data: {
-				status: PaymentIntentStatus;
-				provider_transaction_id?: string;
-				provider_metadata?: Record<string, unknown>;
-				last_error?: PaymentError | null;
-				completed_at?: Date | null;
-				canceled_at?: Date | null;
-			},
-		) => {
-			const result = await update(
-				"payment_intents",
-				[{ field: "id", value: intentId }],
-				data,
-			);
-			if (!result) throw new Error(`Payment intent ${intentId} not found`);
-			return paymentIntentResponse(result);
 		},
 
 		updatePaymentIntentStatusIfCurrent: async (
