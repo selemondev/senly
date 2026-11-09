@@ -27,6 +27,7 @@ export * from "./provider_event_record/provider_event_record.machine";
 export * from "./provider_event_record/provider_event_record.transition.machine";
 export * from "./refund/refund.machine";
 export * from "./refund/refund.transition.machine";
+export * from "./registry";
 export * from "./seat/seat.machine";
 export * from "./seat/seat.transition.machine";
 export * from "./subscription/subscription.machine";

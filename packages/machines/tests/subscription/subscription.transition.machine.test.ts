@@ -167,11 +167,13 @@ describe("subscriptionLifecycle.graph", () => {
 			event: "RESUME",
 			target: SubscriptionStatus.TRIALING,
 			guard: "trialRemaining",
+			description: "the subscription is resumed before its trial ends",
 		});
 		expect(paused?.on).toContainEqual({
 			event: "RESUME",
 			target: SubscriptionStatus.ACTIVE,
 			guard: null,
+			description: "the subscription is resumed",
 		});
 		expect(
 			graph.states.filter((state) => state.final).map((state) => state.status),
