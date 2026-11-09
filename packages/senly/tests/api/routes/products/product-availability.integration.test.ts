@@ -238,5 +238,86 @@ describe.skipIf(unavailable !== null)(
 				invoices.json.data.map((invoice) => invoice.period.start),
 			).toContain(unix("2030-02-01T00:00:00Z"));
 		}, 240_000);
+
+		it("refuses invoice items priced from an inactive product or an archived price and keeps editing a line already priced", async () => {
+			const clock = await app.clock(
+				"inactive product invoice items",
+				new Date("2030-01-01T00:00:00Z"),
+			);
+			const customer = await app.customer(clock.id, "254708000023");
+			const plan = await product();
+			const setup = await created<{ id: string }>("/prices", {
+				product_id: plan.id,
+				unit_amount: 15_000,
+				currency: Currency.KES,
+				type: Price.ONE_TIME,
+			});
+			const other = await product();
+			const retired = await created<{ id: string }>("/prices", {
+				product_id: other.id,
+				unit_amount: 5_000,
+				currency: Currency.KES,
+				type: Price.ONE_TIME,
+			});
+			const draft = await created<{ id: string }>("/invoices", {
+				customer_id: customer.id,
+				collection_method: "SEND_INVOICE",
+				days_until_due: 30,
+			});
+			const priced = await created<{ id: string }>("/invoice_line_items", {
+				invoice_id: draft.id,
+				price_id: setup.id,
+				description: "Setup",
+				unit_amount: 15_000,
+			});
+			const unpriced = await created<{ id: string }>("/invoice_line_items", {
+				invoice_id: draft.id,
+				description: "Travel",
+				unit_amount: 2_000,
+			});
+
+			await setProductActive(plan.id, false);
+
+			expectProductRefusal(
+				await app.request("POST", "/invoice_line_items", {
+					invoice_id: draft.id,
+					price_id: setup.id,
+					description: "Setup",
+					unit_amount: 15_000,
+				}),
+				plan.id,
+			);
+			expectProductRefusal(
+				await app.request("PUT", `/invoice_line_items/${unpriced.id}`, {
+					price_id: setup.id,
+				}),
+				plan.id,
+			);
+			const edited = await app.request<{ quantity: number }>(
+				"PUT",
+				`/invoice_line_items/${priced.id}`,
+				{ price_id: setup.id, quantity: 2 },
+			);
+			expect(edited.status, JSON.stringify(edited.json)).toBe(200);
+			expect(edited.json.quantity).toBe(2);
+
+			const archived = await app.request("DELETE", `/prices/${retired.id}`);
+			expect(archived.status, JSON.stringify(archived.json)).toBe(200);
+			const refused = await app.request<ErrorBody>(
+				"POST",
+				"/invoice_line_items",
+				{
+					invoice_id: draft.id,
+					price_id: retired.id,
+					description: "Add-on",
+					unit_amount: 5_000,
+				},
+			);
+			expect(refused.status, JSON.stringify(refused.json)).toBe(400);
+			expect(refused.json.error).toMatchObject({
+				code: "PRICE_NOT_ACTIVE",
+				message: `Price '${retired.id}' is not active`,
+			});
+		}, 120_000);
 	},
 );
