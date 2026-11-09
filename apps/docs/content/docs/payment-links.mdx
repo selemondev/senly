@@ -83,6 +83,7 @@ const session = await response.json();
 ## Inactive links
 
 - A deactivated link refuses new sessions with `409 PAYMENT_LINK_INACTIVE`.
+- A link whose price is inactive or archived refuses new sessions with `400 PRICE_NOT_ACTIVE`; a link whose product has `active: false` refuses them with `400 PRODUCT_NOT_ACTIVE` until the product is active again.
 - An unknown token returns `404 PAYMENT_LINK_NOT_FOUND`.
 
 ## Link events

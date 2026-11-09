@@ -83,7 +83,10 @@ import {
 	latestPromptAt,
 	withInitiationNotBefore,
 } from "@/core/payments/initiation-attempt";
-import { priceAvailability } from "@/core/prices/availability";
+import {
+	priceAvailability,
+	refuseUnsellablePrice,
+} from "@/core/prices/availability";
 import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
 import {
 	enqueueInvoiceAutoCharge,
@@ -833,6 +836,7 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 											"PAYMENT_METHOD_REQUIRED",
 											"PRICE_BILLING_INTERVAL_MISMATCH",
 											"PRICE_NOT_ACTIVE",
+											"PRODUCT_NOT_ACTIVE",
 											"PRICE_NOT_RECURRING",
 											"TRIAL_END_IN_PAST",
 										],
@@ -961,13 +965,11 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 								);
 							}
 
-							if (priceAvailability(price) !== "available") {
-								throw new ApiError(
-									`Price '${item.price_id}' is not active`,
-									"PRICE_NOT_ACTIVE",
-									400,
-								);
-							}
+							await refuseUnsellablePrice(
+								ctx.context.internalAdapter,
+								item.price_id,
+								price,
+							);
 
 							if (!["RECURRING", "METERED"].includes(price.type)) {
 								throw new ApiError(
@@ -1561,6 +1563,7 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 											"PAYMENT_METHOD_REQUIRED",
 											"PRICE_BILLING_INTERVAL_MISMATCH",
 											"PRICE_NOT_ACTIVE",
+											"PRODUCT_NOT_ACTIVE",
 											"PRICE_NOT_RECURRING",
 											"TRIAL_END_IN_PAST",
 										],
@@ -1699,6 +1702,9 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 
 					let billingInterval: string | null = null;
 					let billingIntervalCount: number | null = null;
+					const billedPriceIds = new Set(
+						existing.items.map((current) => current.price.id),
+					);
 
 					for (const item of items) {
 						const price = await ctx.context.internalAdapter.findPriceById(
@@ -1718,6 +1724,14 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 								`Price '${item.price_id}' is not active`,
 								"PRICE_NOT_ACTIVE",
 								400,
+							);
+						}
+
+						if (!billedPriceIds.has(price.id)) {
+							await refuseUnsellablePrice(
+								ctx.context.internalAdapter,
+								item.price_id,
+								price,
 							);
 						}
 
