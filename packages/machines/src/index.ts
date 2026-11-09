@@ -11,5 +11,6 @@ export * from "./payment_intent/payment_intent.machine";
 export * from "./payment_intent/payment_intent.transition.machine";
 export * from "./refund/refund.machine";
 export * from "./refund/refund.transition.machine";
+export * from "./registry";
 export * from "./subscription/subscription.machine";
 export * from "./subscription/subscription.transition.machine";
