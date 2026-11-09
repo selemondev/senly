@@ -816,7 +816,7 @@ const pushStk = async (
 			realClock.now(),
 			"payment_initiation_failed",
 		);
-		await mergeStkAttemptMetadata(
+		const released = await mergeStkAttemptMetadata(
 			internalAdapter,
 			data,
 			{ type: "RELEASE" },
@@ -824,10 +824,12 @@ const pushStk = async (
 			{ last_error: lastError },
 			["initiation_sent_attempt", "initiation_sent_at"],
 		);
-		emitPaymentProgress(context, PaymentProgress.PROMPT_REJECTED, {
-			...paymentIntent,
-			last_error: lastError,
-		});
+		if (released) {
+			emitPaymentProgress(context, PaymentProgress.PROMPT_REJECTED, {
+				...paymentIntent,
+				last_error: lastError,
+			});
+		}
 
 		if (isFinalProviderRefusal(err)) {
 			throw Object.assign(new UnrecoverableError(err.message), { cause: err });
@@ -839,8 +841,9 @@ const pushStk = async (
 		checkoutRequestId: stkResult.CheckoutRequestID,
 		merchantRequestId: stkResult.MerchantRequestID,
 	};
+	let recorded: StkInitiationAttemptState | null;
 	try {
-		await recordStkPrompt(
+		recorded = await recordStkPrompt(
 			internalAdapter,
 			data.payment_intent_id,
 			data.initiation_attempt,
@@ -863,6 +866,7 @@ const pushStk = async (
 		);
 		return;
 	}
+	if (recorded !== "prompt_stored") return;
 	emitPaymentProgress(context, PaymentProgress.PROMPT_ACCEPTED, paymentIntent, {
 		checkout_request_id: prompt.checkoutRequestId,
 	});
@@ -1050,13 +1054,14 @@ const recordUnknownInitiationOutcome = async (
 		null,
 		data.provider,
 	);
-	await mergeStkAttemptMetadata(
+	const marked = await mergeStkAttemptMetadata(
 		internalAdapter,
 		data,
 		{ type: "OUTCOME_UNKNOWN" },
 		outcomeUnknownMetadata,
 		{ last_error: lastError },
 	);
+	if (!marked) return;
 	emitPaymentProgress(context, PaymentProgress.PROMPT_UNCONFIRMED, {
 		...paymentIntent,
 		last_error: lastError,
