@@ -8,11 +8,20 @@ export const DARAJA_CALL_TIMEOUT_MS = 30_000;
 
 export const DARAJA_BREAKER_RESET_MS = 30_000;
 
-export const isBreakerOpen = (error: unknown): boolean =>
+export type CircuitBreakerState = "open" | "half_open" | "closed";
+
+const BREAKER_REFUSED_CODES: ReadonlySet<string> = new Set([
+	"EOPENBREAKER",
+	"ESEMLOCKED",
+	"ESHUTDOWN",
+]);
+
+export const isBreakerRefusal = (error: unknown): boolean =>
 	typeof error === "object" &&
 	error !== null &&
 	"code" in error &&
-	error.code === "EOPENBREAKER";
+	typeof error.code === "string" &&
+	BREAKER_REFUSED_CODES.has(error.code);
 
 export const createProviderCircuitBreakers = () => {
 	const darajaFn = new CircuitBreaker(async <T>(fn: () => Promise<T>) => fn(), {
@@ -26,7 +35,7 @@ export const createProviderCircuitBreakers = () => {
 	});
 
 	for (const breaker of [darajaFn]) {
-		const emitCircuitLog = (state: "open" | "half_open" | "closed") => {
+		const emitCircuitLog = (state: CircuitBreakerState) => {
 			const log = createLogContext({
 				domain: "circuit_breaker",
 				action: "provider.state_change",

@@ -1,8 +1,10 @@
-import { ApiError } from "@senly/errors";
+import { ApiError, paymentErrorFor } from "@senly/errors";
+import { PaymentProviders } from "@senly/shared";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { ZodError } from "zod";
 
-import { CircuitBreaker } from "@/core/circuit-breaker";
+import { CircuitBreaker, isBreakerRefusal } from "@/core/circuit-breaker";
+import { paymentErrorFromCause } from "@/core/payments/payment-error";
 import { createDarajaClient } from "@/core/providers/daraja/client";
 import { getToken, invalidateToken } from "@/core/providers/daraja/constant";
 import {
@@ -354,15 +356,59 @@ describe("a failure raised before the request is sent", () => {
 		expect(classifyProviderInitiationFailure(error)).toEqual(REJECTED);
 	});
 
-	test("a call refused by an open circuit breaker is a definitive rejection", async () => {
-		const call = vi.fn(async () => "sent");
-		const breaker = new CircuitBreaker(async () => call());
-		breaker.open();
-		const error = await failureOf(() => breaker.fire());
-		expect(error).toMatchObject({ code: "EOPENBREAKER" });
-		expect(call).not.toHaveBeenCalled();
-		expect(classifyProviderInitiationFailure(error)).toEqual(REJECTED);
-	});
+	test.each([
+		{
+			code: "EOPENBREAKER",
+			refuse: (breaker: CircuitBreaker) => {
+				breaker.open();
+			},
+		},
+		{
+			code: "ESEMLOCKED",
+			refuse: (breaker: CircuitBreaker) => {
+				void breaker.fire(new Promise(() => {}));
+			},
+		},
+		{
+			code: "ESHUTDOWN",
+			refuse: (breaker: CircuitBreaker) => {
+				breaker.shutdown();
+			},
+		},
+	])(
+		"a call the circuit breaker refused with $code was never sent, is a definitive rejection and reads as provider unavailable",
+		async ({ code, refuse }) => {
+			const call = vi.fn(async () => "sent");
+			const breaker = new CircuitBreaker(
+				async (pending?: Promise<string>) => pending ?? call(),
+				{ capacity: 1, timeout: false },
+			);
+			refuse(breaker);
+			const error = await failureOf(() => breaker.fire());
+			const at = new Date("2026-11-09T10:00:00Z");
+
+			expect(error).toMatchObject({ code });
+			expect(call).not.toHaveBeenCalled();
+			expect(isBreakerRefusal(error)).toBe(true);
+			expect(classifyProviderInitiationFailure(error)).toEqual(REJECTED);
+			expect(
+				paymentErrorFromCause(
+					PaymentProviders.DARAJA,
+					error,
+					at,
+					"payment_initiation_failed",
+				),
+			).toEqual(
+				paymentErrorFor(
+					"provider_unavailable",
+					at,
+					null,
+					PaymentProviders.DARAJA,
+				),
+			);
+			breaker.shutdown();
+		},
+	);
 
 	test("a call the circuit breaker timed out is an unknown outcome", async () => {
 		const hung = Promise.withResolvers<string>();
@@ -372,6 +418,7 @@ describe("a failure raised before the request is sent", () => {
 		const error = await failureOf(() => breaker.fire());
 		hung.resolve("late");
 		expect(error).toMatchObject({ code: "ETIMEDOUT" });
+		expect(isBreakerRefusal(error)).toBe(false);
 		expect(classifyProviderInitiationFailure(error)).toEqual(UNKNOWN);
 	});
 
