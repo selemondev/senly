@@ -6,6 +6,7 @@ import {
 	TestClocksDisabledError,
 } from "@senly/errors";
 import type { PaymentError } from "@senly/errors/types";
+import { benefitFulfillmentLifecycle } from "@senly/machines/benefit_fulfillment/benefit_fulfillment.transition.machine";
 import { transitionPaymentIntent } from "@senly/machines/payment_intent/payment_intent.transition.machine";
 import {
 	refundLifecycle,
@@ -48,6 +49,8 @@ import { expireMeterCreditWithState } from "@/core/benefits/credit-expiry";
 import {
 	MAX_FULFILLMENT_ATTEMPTS,
 	recordFulfillmentTransition,
+	RETRIABLE_FAILED_FULFILLMENT_STATUSES,
+	STALE_PENDING_FULFILLMENT_STATUSES,
 } from "@/core/benefits/fulfillment-events";
 import {
 	announceRevokedGrant,
@@ -308,6 +311,9 @@ const STK_RECEIPT_LOOKUP_WINDOW_SECONDS = 48 * 60 * 60;
 
 const FAILABLE_REFUND_STATUSES = refundLifecycle.sources({
 	type: "REFUND_FAILED",
+});
+const RETRYABLE_FULFILLMENT_STATUSES = benefitFulfillmentLifecycle.sources({
+	type: "RETRY",
 });
 
 const getPaymentStatusRetryDelay = (attempt: number) =>
@@ -5123,7 +5129,7 @@ export const handleBenefitFulfillmentSweep = async (
 				await recordFulfillmentTransition(fulfillmentContext, {
 					customerId: grant.customer_id,
 					fulfillmentId: fulfillment.id,
-					from: [BenefitFulfillmentStatus.PENDING],
+					from: STALE_PENDING_FULFILLMENT_STATUSES,
 					patch: {
 						status: BenefitFulfillmentStatus.FAILED,
 						last_error: `benefit grant is ${grant.status}`,
@@ -5140,7 +5146,7 @@ export const handleBenefitFulfillmentSweep = async (
 				const terminal = await recordFulfillmentTransition(fulfillmentContext, {
 					customerId: grant.customer_id,
 					fulfillmentId: fulfillment.id,
-					from: [BenefitFulfillmentStatus.PENDING],
+					from: STALE_PENDING_FULFILLMENT_STATUSES,
 					patch: {
 						status: BenefitFulfillmentStatus.FAILED,
 						last_error: pendingTooLong
@@ -5187,7 +5193,7 @@ export const handleBenefitFulfillmentSweep = async (
 				await recordFulfillmentTransition(fulfillmentContext, {
 					customerId: grant.customer_id,
 					fulfillmentId: fulfillment.id,
-					from: [BenefitFulfillmentStatus.FAILED],
+					from: RETRIABLE_FAILED_FULFILLMENT_STATUSES,
 					patch: {
 						status: BenefitFulfillmentStatus.FAILED,
 						last_error: `benefit grant is ${grant.status}`,
@@ -5202,7 +5208,7 @@ export const handleBenefitFulfillmentSweep = async (
 			const reset = await recordFulfillmentTransition(fulfillmentContext, {
 				customerId: grant.customer_id,
 				fulfillmentId: fulfillment.id,
-				from: [BenefitFulfillmentStatus.FAILED],
+				from: RETRYABLE_FULFILLMENT_STATUSES,
 				patch: { status: BenefitFulfillmentStatus.PENDING, last_error: null },
 			});
 			if (!reset) continue;

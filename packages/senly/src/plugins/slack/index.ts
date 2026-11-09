@@ -1,11 +1,17 @@
-import { transitionBenefitFulfillment } from "@senly/machines/benefit_fulfillment/benefit_fulfillment.transition.machine";
+import {
+	benefitFulfillmentLifecycle,
+	transitionBenefitFulfillment,
+} from "@senly/machines/benefit_fulfillment/benefit_fulfillment.transition.machine";
 import {
 	BenefitFulfillmentStatus,
 	BenefitGrantStatus,
 	BenefitType,
 } from "@senly/shared";
 
-import { recordFulfillmentTransition } from "@/core/benefits/fulfillment-events";
+import {
+	FIRST_FAILURE_FULFILLMENT_STATUSES,
+	recordFulfillmentTransition,
+} from "@/core/benefits/fulfillment-events";
 import { defineSenlyJob, defineSenlyPlugin } from "@/core/plugins";
 import { benefitDeliveryJobId } from "@/core/plugins/job-ids";
 
@@ -21,6 +27,9 @@ export type {
 } from "./types";
 
 const PROVIDER = "SLACK_CONNECT" as const;
+const DELIVERABLE_FULFILLMENT_STATUSES = benefitFulfillmentLifecycle.sources({
+	type: "DELIVER_SUCCEEDED",
+});
 
 export const slack = (options: SlackPluginOptions) => {
 	const client = options.client ?? createSlackClient();
@@ -121,7 +130,7 @@ export const slack = (options: SlackPluginOptions) => {
 						await recordFulfillmentTransition(jobCtx, {
 							customerId: grant.customer_id,
 							fulfillmentId: fulfillment.id,
-							from: [BenefitFulfillmentStatus.PENDING],
+							from: FIRST_FAILURE_FULFILLMENT_STATUSES,
 							patch: {
 								status: BenefitFulfillmentStatus.FAILED,
 								last_error: "customer has no email",
@@ -155,10 +164,7 @@ export const slack = (options: SlackPluginOptions) => {
 						await recordFulfillmentTransition(jobCtx, {
 							customerId: grant.customer_id,
 							fulfillmentId: fulfillment.id,
-							from: [
-								BenefitFulfillmentStatus.PENDING,
-								BenefitFulfillmentStatus.FAILED,
-							],
+							from: DELIVERABLE_FULFILLMENT_STATUSES,
 							patch: {
 								status: BenefitFulfillmentStatus.DELIVERED,
 								external_ref: inviteId,
@@ -172,7 +178,7 @@ export const slack = (options: SlackPluginOptions) => {
 							await recordFulfillmentTransition(jobCtx, {
 								customerId: grant.customer_id,
 								fulfillmentId: fulfillment.id,
-								from: [BenefitFulfillmentStatus.PENDING],
+								from: FIRST_FAILURE_FULFILLMENT_STATUSES,
 								patch: {
 									status: BenefitFulfillmentStatus.FAILED,
 									last_error: message,

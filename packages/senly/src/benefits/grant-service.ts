@@ -1,4 +1,5 @@
 import { ApiError } from "@senly/errors";
+import { benefitFulfillmentLifecycle } from "@senly/machines/benefit_fulfillment/benefit_fulfillment.transition.machine";
 import { benefitGrantLifecycle } from "@senly/machines/benefit_grant/benefit_grant.transition.machine";
 import {
 	BenefitFulfillmentStatus,
@@ -71,6 +72,9 @@ const GRANTABLE_GRANT_STATUSES = benefitGrantLifecycle.sources({
 });
 const FAILABLE_GRANT_STATUSES = benefitGrantLifecycle.sources({
 	type: "GRANT_FAILED",
+});
+const REDELIVERABLE_FULFILLMENT_STATUSES = benefitFulfillmentLifecycle.sources({
+	type: "REDELIVER",
 });
 
 const purchaseStillEntitles = async (
@@ -495,7 +499,7 @@ const revokeGrant = async (
 					}
 					await ctx.internalAdapter.updateBenefitFulfillmentStatusIfCurrent(
 						fulfillment.id,
-						[BenefitFulfillmentStatus.DELIVERED],
+						REDELIVERABLE_FULFILLMENT_STATUSES,
 						{ status: BenefitFulfillmentStatus.PENDING },
 					);
 				}
