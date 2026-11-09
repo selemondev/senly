@@ -98,7 +98,7 @@ describe("lifecycle reference", () => {
 			`${code("SUCCEEDED")} when M-PESA confirms the reversal`,
 		);
 		expect(row).toContain(
-			`${code("CANCELED")} when the refund is canceled while another refund holds its reversal`,
+			`${code("CANCELED")} when the caller cancels the refund after M-PESA reports another refund already reversed the payment`,
 		);
 		expect(row).not.toContain("reversalClaimedByAnotherRefund");
 		expect(row).not.toContain("REFUND_SUCCEEDED");

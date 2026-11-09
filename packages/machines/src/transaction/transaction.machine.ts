@@ -1,10 +1,29 @@
 import { TransactionStatus } from "@senly/shared";
 import { setup } from "xstate";
 
+const REPORTED_COMPLETED =
+	"an M-PESA Transaction Status result reports the receipt Completed";
+const REPORTED_FAILED =
+	"an M-PESA Transaction Status result reports the receipt Cancelled, Declined or Expired";
+const REPORTED_REVERSED =
+	"an M-PESA Transaction Status result reports the receipt Reversed";
+
 const providerReport = [
-	{ target: TransactionStatus.COMPLETED, guard: "reportsCompleted" },
-	{ target: TransactionStatus.FAILED, guard: "reportsFailed" },
-	{ target: TransactionStatus.REVERSED, guard: "reportsReversed" },
+	{
+		target: TransactionStatus.COMPLETED,
+		guard: "reportsCompleted",
+		description: REPORTED_COMPLETED,
+	},
+	{
+		target: TransactionStatus.FAILED,
+		guard: "reportsFailed",
+		description: REPORTED_FAILED,
+	},
+	{
+		target: TransactionStatus.REVERSED,
+		guard: "reportsReversed",
+		description: REPORTED_REVERSED,
+	},
 ] as const;
 
 export const transactionMachine = setup({
@@ -31,7 +50,11 @@ export const transactionMachine = setup({
 		},
 		[TransactionStatus.COMPLETED]: {
 			on: {
-				REVERSE: TransactionStatus.REVERSED,
+				REVERSE: {
+					target: TransactionStatus.REVERSED,
+					description:
+						"a reversal made outside the app brings the payment intent's reversals to the full amount",
+				},
 				PROVIDER_STATUS_REPORTED: providerReport,
 			},
 		},
@@ -45,6 +68,7 @@ export const transactionMachine = setup({
 				PROVIDER_STATUS_REPORTED: {
 					target: TransactionStatus.REVERSED,
 					guard: "reportsReversed",
+					description: REPORTED_REVERSED,
 				},
 			},
 		},

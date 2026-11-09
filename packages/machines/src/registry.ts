@@ -1,18 +1,40 @@
+import { agentIdentityLifecycle } from "./agent_identity/agent_identity.transition.machine";
+import { agentOrderLifecycle } from "./agent_order/agent_order.transition.machine";
+import { agentQuoteLifecycle } from "./agent_quote/agent_quote.transition.machine";
 import { benefitFulfillmentLifecycle } from "./benefit_fulfillment/benefit_fulfillment.transition.machine";
 import { benefitGrantLifecycle } from "./benefit_grant/benefit_grant.transition.machine";
 import { checkoutSessionLifecycle } from "./checkout_session/checkout_session.transition.machine";
+import { creditNoteLifecycle } from "./credit_note/credit_note.transition.machine";
 import { invoiceLifecycle } from "./invoice/invoice.transition.machine";
+import { licenseKeyLifecycle } from "./license_key/license_key.transition.machine";
 import { paymentIntentLifecycle } from "./payment_intent/payment_intent.transition.machine";
+import { providerCallbackOutcomeLifecycle } from "./provider_callback_outcome/provider_callback_outcome.transition.machine";
 import { refundLifecycle } from "./refund/refund.transition.machine";
+import { seatLifecycle } from "./seat/seat.transition.machine";
 import { subscriptionLifecycle } from "./subscription/subscription.transition.machine";
+import { subscriptionScheduleLifecycle } from "./subscription_schedule/subscription_schedule.transition.machine";
+import { testClockLifecycle } from "./test_clock/test_clock.transition.machine";
+import { transactionLifecycle } from "./transaction/transaction.transition.machine";
+import { webhookDeliveryLifecycle } from "./webhook_delivery/webhook_delivery.transition.machine";
 
-/** Every resource lifecycle, keyed by resource; each lifecycle's `name` is its public label. */
+/** Every lifecycle of a public API resource, keyed by resource; each lifecycle's `name` is its public label. */
 export const lifecycles = {
 	payment_intent: paymentIntentLifecycle,
-	invoice: invoiceLifecycle,
-	subscription: subscriptionLifecycle,
+	transaction: transactionLifecycle,
 	refund: refundLifecycle,
+	provider_callback_outcome: providerCallbackOutcomeLifecycle,
+	invoice: invoiceLifecycle,
+	credit_note: creditNoteLifecycle,
 	checkout_session: checkoutSessionLifecycle,
+	subscription: subscriptionLifecycle,
+	subscription_schedule: subscriptionScheduleLifecycle,
+	subscription_seat: seatLifecycle,
 	benefit_grant: benefitGrantLifecycle,
 	benefit_fulfillment: benefitFulfillmentLifecycle,
+	license_key: licenseKeyLifecycle,
+	agent_identity: agentIdentityLifecycle,
+	agent_quote: agentQuoteLifecycle,
+	agent_order: agentOrderLifecycle,
+	test_clock: testClockLifecycle,
+	webhook_delivery: webhookDeliveryLifecycle,
 } as const;

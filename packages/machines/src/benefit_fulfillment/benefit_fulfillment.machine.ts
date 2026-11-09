@@ -61,11 +61,12 @@ export const benefitFulfillmentMachine = setup({
 				},
 				GIVE_UP: {
 					target: BenefitFulfillmentStatus.FAILED,
-					description: GAVE_UP,
+					description: "its benefit grant is no longer granted",
 				},
 				RETRY: {
 					target: BenefitFulfillmentStatus.PENDING,
-					description: "the delivery is retried",
+					description:
+						"a failed delivery with fewer than 10 attempts is tried again",
 				},
 			},
 		},

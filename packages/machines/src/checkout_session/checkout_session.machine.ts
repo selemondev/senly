@@ -12,12 +12,12 @@ export const checkoutSessionMachine = setup({
 				COMPLETE: {
 					target: CheckoutSessionStatus.COMPLETE,
 					description:
-						"its payment succeeds, or a session with nothing to pay is submitted",
+						"M-PESA confirms its payment, a discount covers the total, or its subscription starts with nothing due",
 				},
 				EXPIRE: {
 					target: CheckoutSessionStatus.EXPIRED,
 					description:
-						"the session is expired, reaches its expiry time or loses its discount",
+						"the API expires it, its expiry time passes, its discount runs out or its test clock is deleted",
 				},
 			},
 		},

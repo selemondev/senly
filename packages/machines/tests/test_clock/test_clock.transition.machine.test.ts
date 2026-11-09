@@ -82,7 +82,7 @@ describe("testClockLifecycle", () => {
 
 	it("lists every edge in its graph", () => {
 		expect(testClockLifecycle.graph()).toEqual({
-			id: "testClock",
+			id: "test_clock",
 			initial: READY,
 			createdIn: [READY],
 			states: [
@@ -94,7 +94,7 @@ describe("testClockLifecycle", () => {
 							event: "ADVANCE",
 							target: ADVANCING,
 							guard: null,
-							description: null,
+							description: "the caller advances the clock to a later time",
 						},
 					],
 				},
@@ -106,31 +106,36 @@ describe("testClockLifecycle", () => {
 							event: "ADVANCE_SUCCEEDED",
 							target: READY,
 							guard: null,
-							description: null,
+							description:
+								"the clock reaches its target time after running every billing action due on the way",
 						},
 						{
 							event: "ADVANCE_FAILED",
 							target: FAILED,
 							guard: null,
-							description: null,
+							description:
+								"a billing action due during the advance fails, or the advance stops with an error",
 						},
 						{
 							event: "ADVANCE_LOST",
 							target: FAILED,
 							guard: null,
-							description: null,
+							description:
+								"the advance has not changed for 60 seconds and has stopped running",
 						},
 						{
 							event: "ADVANCE_ABORTED",
 							target: READY,
 							guard: "abortedFromReady",
-							description: null,
+							description:
+								"starting the advance fails and the clock was ready before it",
 						},
 						{
 							event: "ADVANCE_ABORTED",
 							target: FAILED,
 							guard: "abortedFromFailed",
-							description: null,
+							description:
+								"starting the advance fails and the clock had failed before it",
 						},
 					],
 				},
@@ -142,7 +147,7 @@ describe("testClockLifecycle", () => {
 							event: "ADVANCE",
 							target: ADVANCING,
 							guard: null,
-							description: null,
+							description: "the caller advances the clock to a later time",
 						},
 					],
 				},
