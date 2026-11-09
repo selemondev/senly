@@ -207,7 +207,7 @@ export const createBillingThresholds = (
 			discount.type === "FIXED_AMOUNT"
 				? Math.min(
 						discount.value,
-						discount.maximum_discount_amount ?? Number.POSITIVE_INFINITY,
+						discount.maximum_discount_amount || Number.POSITIVE_INFINITY,
 					)
 				: discount.maximum_discount_amount;
 		if (!allowance || amount <= 0) return amount;
