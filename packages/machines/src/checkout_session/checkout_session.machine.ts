@@ -9,8 +9,16 @@ export const checkoutSessionMachine = setup({
 	states: {
 		[CheckoutSessionStatus.OPEN]: {
 			on: {
-				COMPLETE: CheckoutSessionStatus.COMPLETE,
-				EXPIRE: CheckoutSessionStatus.EXPIRED,
+				COMPLETE: {
+					target: CheckoutSessionStatus.COMPLETE,
+					description:
+						"its payment succeeds, or a session with nothing to pay is submitted",
+				},
+				EXPIRE: {
+					target: CheckoutSessionStatus.EXPIRED,
+					description:
+						"the session is expired, reaches its expiry time or loses its discount",
+				},
 			},
 		},
 		[CheckoutSessionStatus.COMPLETE]: {

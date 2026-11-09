@@ -33,6 +33,8 @@ export interface LifecycleEdge<
 	event: TEventType;
 	target: TStatus;
 	guard: string | null;
+	/** The transition's `description`: what happens for the move to take place, in plain words. */
+	description: string | null;
 }
 
 export interface LifecycleState<
@@ -72,10 +74,16 @@ export interface Lifecycle<
 	refusals(): readonly LifecycleRefusal<TStatus, TEvent["type"]>[];
 }
 
+interface TransitionObject {
+	target?: string | string[];
+	guard?: unknown;
+	description?: string;
+}
+
 type TransitionConfig =
 	| string
-	| { target?: string | string[]; guard?: unknown }
-	| Array<string | { target?: string | string[]; guard?: unknown }>;
+	| TransitionObject
+	| Array<string | TransitionObject>;
 
 interface StateConfig {
 	type?: string;
@@ -85,7 +93,7 @@ interface StateConfig {
 const edgesOf = (event: string, config: TransitionConfig) =>
 	(Array.isArray(config) ? config : [config]).flatMap((entry) => {
 		if (typeof entry === "string") {
-			return [{ event, target: entry, guard: null }];
+			return [{ event, target: entry, guard: null, description: null }];
 		}
 		const targets = Array.isArray(entry.target)
 			? entry.target
@@ -96,6 +104,7 @@ const edgesOf = (event: string, config: TransitionConfig) =>
 			event,
 			target,
 			guard: typeof entry.guard === "string" ? entry.guard : null,
+			description: entry.description ?? null,
 		}));
 	});
 

@@ -1,6 +1,12 @@
 import { PaymentIntentStatus } from "@senly/shared";
 import { setup } from "xstate";
 
+const CONFIRMED =
+	"the payment intent is confirmed and an M-PESA prompt is requested";
+const CANCELED =
+	"the payment intent is canceled, or its invoice is voided or paid another way";
+const UPDATED = "its amount, phone number, description or metadata changes";
+
 export const paymentIntentMachine = setup({
 	types: {} as { events: PaymentIntentEvent },
 }).createMachine({
@@ -9,24 +15,50 @@ export const paymentIntentMachine = setup({
 	states: {
 		[PaymentIntentStatus.REQUIRES_CONFIRMATION]: {
 			on: {
-				CONFIRM: PaymentIntentStatus.PROCESSING,
-				CANCEL: PaymentIntentStatus.CANCELED,
-				UPDATE: PaymentIntentStatus.REQUIRES_CONFIRMATION,
+				CONFIRM: {
+					target: PaymentIntentStatus.PROCESSING,
+					description: CONFIRMED,
+				},
+				CANCEL: { target: PaymentIntentStatus.CANCELED, description: CANCELED },
+				UPDATE: {
+					target: PaymentIntentStatus.REQUIRES_CONFIRMATION,
+					description: UPDATED,
+				},
 			},
 		},
 		[PaymentIntentStatus.PROCESSING]: {
 			on: {
-				PAYMENT_SUCCEEDED: PaymentIntentStatus.SUCCEEDED,
-				PAYMENT_FAILED: PaymentIntentStatus.FAILED,
-				REQUIRES_ACTION: PaymentIntentStatus.REQUIRES_ACTION,
-				CANCEL: PaymentIntentStatus.CANCELED,
+				PAYMENT_SUCCEEDED: {
+					target: PaymentIntentStatus.SUCCEEDED,
+					description: "M-PESA confirms the payment",
+				},
+				PAYMENT_FAILED: {
+					target: PaymentIntentStatus.FAILED,
+					description:
+						"M-PESA reports the payment failed, or the prompt cannot be sent",
+				},
+				REQUIRES_ACTION: {
+					target: PaymentIntentStatus.REQUIRES_ACTION,
+					description: "M-PESA asks the customer for another step",
+				},
+				CANCEL: {
+					target: PaymentIntentStatus.CANCELED,
+					description:
+						"the payment intent is canceled, or its invoice is paid by paybill",
+				},
 			},
 		},
 		[PaymentIntentStatus.REQUIRES_ACTION]: {
 			on: {
-				CONFIRM: PaymentIntentStatus.PROCESSING,
-				CANCEL: PaymentIntentStatus.CANCELED,
-				UPDATE: PaymentIntentStatus.REQUIRES_ACTION,
+				CONFIRM: {
+					target: PaymentIntentStatus.PROCESSING,
+					description: CONFIRMED,
+				},
+				CANCEL: { target: PaymentIntentStatus.CANCELED, description: CANCELED },
+				UPDATE: {
+					target: PaymentIntentStatus.REQUIRES_ACTION,
+					description: UPDATED,
+				},
 			},
 		},
 		[PaymentIntentStatus.SUCCEEDED]: {
@@ -34,9 +66,13 @@ export const paymentIntentMachine = setup({
 		},
 		[PaymentIntentStatus.FAILED]: {
 			on: {
-				CONFIRM: PaymentIntentStatus.PROCESSING,
-				CANCEL: PaymentIntentStatus.CANCELED,
-				UPDATE: PaymentIntentStatus.FAILED,
+				CONFIRM: {
+					target: PaymentIntentStatus.PROCESSING,
+					description:
+						"the payment intent is confirmed again and a new M-PESA prompt is requested",
+				},
+				CANCEL: { target: PaymentIntentStatus.CANCELED, description: CANCELED },
+				UPDATE: { target: PaymentIntentStatus.FAILED, description: UPDATED },
 			},
 		},
 		[PaymentIntentStatus.CANCELED]: {

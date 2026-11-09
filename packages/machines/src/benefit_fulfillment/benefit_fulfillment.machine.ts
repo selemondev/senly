@@ -10,19 +10,34 @@ export const benefitFulfillmentMachine = setup({
 	states: {
 		[BenefitFulfillmentStatus.PENDING]: {
 			on: {
-				DELIVER_SUCCEEDED: BenefitFulfillmentStatus.DELIVERED,
-				DELIVER_FAILED: BenefitFulfillmentStatus.FAILED,
+				DELIVER_SUCCEEDED: {
+					target: BenefitFulfillmentStatus.DELIVERED,
+					description: "the Discord, GitHub or Slack access is delivered",
+				},
+				DELIVER_FAILED: {
+					target: BenefitFulfillmentStatus.FAILED,
+					description: "a delivery attempt fails",
+				},
 			},
 		},
 		[BenefitFulfillmentStatus.DELIVERED]: {
 			on: {
-				REDELIVER: BenefitFulfillmentStatus.PENDING,
+				REDELIVER: {
+					target: BenefitFulfillmentStatus.PENDING,
+					description: "its benefit grant is revoked",
+				},
 			},
 		},
 		[BenefitFulfillmentStatus.FAILED]: {
 			on: {
-				DELIVER_SUCCEEDED: BenefitFulfillmentStatus.DELIVERED,
-				RETRY: BenefitFulfillmentStatus.PENDING,
+				DELIVER_SUCCEEDED: {
+					target: BenefitFulfillmentStatus.DELIVERED,
+					description: "a later delivery attempt succeeds",
+				},
+				RETRY: {
+					target: BenefitFulfillmentStatus.PENDING,
+					description: "the delivery is retried",
+				},
 			},
 		},
 	},
