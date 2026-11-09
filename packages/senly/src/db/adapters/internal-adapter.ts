@@ -6551,16 +6551,23 @@ export const createInternalAdapter = (
 		deleteProduct: async (
 			productId: string,
 		): Promise<ProductDeleteResponse> => {
-			await update("products", [{ field: "id", value: productId }], {
-				deleted: true,
-				deleted_at: realClock.now(),
-			});
+			return runWithTransaction(adapter, async () => {
+				await update("products", [{ field: "id", value: productId }], {
+					deleted: true,
+					deleted_at: realClock.now(),
+				});
+				await updateMany(
+					"prices",
+					[{ field: "product_id", value: productId }],
+					{ active: false },
+				);
 
-			return {
-				id: addPrefix("products", productId),
-				object: "product",
-				deleted: true,
-			};
+				return {
+					id: addPrefix("products", productId),
+					object: "product" as const,
+					deleted: true as const,
+				};
+			});
 		},
 
 		listProducts: async (

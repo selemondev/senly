@@ -109,8 +109,8 @@ describe.skipIf(unavailable !== null)(
 			expect([200, 201], JSON.stringify(sold.json)).toContain(sold.status);
 		}, 60_000);
 
-		it("deletes an inactive product without deactivating its prices and refuses an active one", async () => {
-			const { productId } = await catalog();
+		it("refuses to delete an active product, then deletes it once inactive and deactivates its prices", async () => {
+			const { productId, priceId } = await catalog();
 
 			const refused = await app.request<ErrorBody>(
 				"DELETE",
@@ -126,6 +126,13 @@ describe.skipIf(unavailable !== null)(
 			);
 			expect(deleted.status, JSON.stringify(deleted.json)).toBe(200);
 			expect(deleted.json.deleted).toBe(true);
+			expect(await priceActive(priceId)).toBe(false);
+			const listed = await app.request<{ data: { id: string }[] }>(
+				"GET",
+				`/prices?active=true&product_id=${productId}`,
+			);
+			expect(listed.status, JSON.stringify(listed.json)).toBe(200);
+			expect(listed.json.data).toEqual([]);
 		}, 60_000);
 	},
 );
