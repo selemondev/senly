@@ -9,6 +9,7 @@ import type { PaymentError } from "@senly/errors/types";
 import { transitionPaymentIntent } from "@senly/machines/payment_intent/payment_intent.transition.machine";
 import { transitionRefund } from "@senly/machines/refund/refund.transition.machine";
 import type { RefundReversalEvent } from "@senly/machines/refund_reversal/refund_reversal.machine";
+import { refundReversalLifecycle } from "@senly/machines/refund_reversal/refund_reversal.transition.machine";
 import type { StkInitiationAttemptEvent } from "@senly/machines/stk_initiation_attempt/stk_initiation_attempt.machine";
 import type { PaymentProvider } from "@senly/shared";
 import {
@@ -168,6 +169,7 @@ import {
 	REVERSAL_REQUESTED_AT,
 	refundProcessingAttempt,
 	requeueStoredReversalResult,
+	reversalSendState,
 } from "@/core/payments/refund-reversal-claim";
 import { ProviderCapability, paymentRegistry } from "@/core/payments/registry";
 import { sweepIntent } from "@/core/payments/status-sweeper";
@@ -2741,9 +2743,9 @@ export const markRefundInitiationFailed = async (
 		id: string;
 		status: string;
 		payment_intent_id: string;
-		provider_metadata: unknown;
 	},
 	lastError: PaymentError,
+	event: RefundReversalEvent,
 	extraMetadata?: Record<string, unknown>,
 ) => {
 	if (refund.status === RefundStatus.PROCESSING) {
@@ -2754,6 +2756,13 @@ export const markRefundInitiationFailed = async (
 		requireTransaction: true,
 		execute: async () => {
 			await internalAdapter.lockPaymentIntent(refund.payment_intent_id);
+			const current = await internalAdapter.lockRefund(refund.id);
+			if (
+				!current ||
+				!refundReversalLifecycle.can(reversalSendState(current), event)
+			) {
+				return null;
+			}
 			const failed = await internalAdapter.updateRefundStatusIfCurrent(
 				refund.id,
 				[RefundStatus.PROCESSING],
@@ -2762,7 +2771,7 @@ export const markRefundInitiationFailed = async (
 					failed_at: now(),
 					last_error: lastError,
 					provider_metadata: {
-						...(refund.provider_metadata as Record<string, unknown>),
+						...(current.provider_metadata as Record<string, unknown>),
 						...extraMetadata,
 					},
 				},
@@ -2882,6 +2891,7 @@ const reverseRefund = async (
 			apiVersion,
 			refund,
 			paymentErrorFor("reversal_missing_transaction", realClock.now()),
+			{ type: "FAIL_UNSENT" },
 		);
 		return;
 	}
@@ -2908,6 +2918,7 @@ const reverseRefund = async (
 			apiVersion,
 			refund,
 			paymentErrorFor("refund_exceeds_refundable", realClock.now()),
+			{ type: "FAIL_UNSENT" },
 		);
 		return;
 	}
@@ -2929,6 +2940,7 @@ const reverseRefund = async (
 				apiVersion,
 				refund,
 				paymentErrorFor("reversal_receipt_not_found", realClock.now()),
+				{ type: "FAIL_UNSENT" },
 			);
 			return;
 		}
@@ -3076,6 +3088,7 @@ const reverseRefund = async (
 				z.object({ ResponseCode: z.string() }).safeParse(ack.raw).data
 					?.ResponseCode ?? null,
 			),
+			{ type: "REJECT" },
 			{
 				reversal_ack: reversalAckFields(ack.raw),
 				[REVERSAL_REQUESTED_AT]: undefined,
@@ -3138,6 +3151,7 @@ export const markRefundInitiationExhausted = async (
 			realClock.now(),
 			"refund_initiation_failed",
 		),
+		{ type: "FAIL_UNSENT" },
 	);
 };
 
