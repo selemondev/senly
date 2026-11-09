@@ -188,7 +188,7 @@ const sendStateSchema = z.object({
 const sendState = (refund: { provider_metadata: unknown }) =>
 	sendStateSchema.safeParse(refund.provider_metadata ?? {}).data ?? {};
 
-export const isReversalRequestOutstanding = (refund: {
+const isReversalRequestOutstanding = (refund: {
 	provider_metadata: unknown;
 }) => {
 	const state = sendState(refund);
