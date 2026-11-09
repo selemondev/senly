@@ -6,7 +6,7 @@ import {
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { createElement } from "react";
 import { describe, expect, it, vi } from "vitest";
-import { h } from "vue";
+import { h, nextTick, reactive } from "vue";
 
 import {
 	UsageAlerts,
@@ -313,6 +313,27 @@ describe("UsageAlerts value sync", () => {
 		expect(wrapper.props("modelValue")).toEqual(lastEmitted(wrapper));
 		expect(chip(wrapper, "100%").attributes("aria-pressed")).toBe("true");
 		expect(dirty(wrapper)).toBe("");
+	});
+
+	it("resets the rows when the host changes the bound value in place", async () => {
+		const model = reactive<UsageAlertsValue>({
+			rules: { ...value.rules },
+			channels: [...value.channels],
+		});
+		const wrapper = mount(UsageAlerts, {
+			props: { meters, modelValue: model, onSave: vi.fn() },
+		});
+		const input = () =>
+			wrapper.findAll<HTMLInputElement>(
+				".senly-usage-alerts__custom-input",
+			)[0]!;
+		await input().setValue("0");
+		expect(wrapper.find(".senly-usage-alerts__error").exists()).toBe(true);
+
+		model.channels.push("sms");
+		await nextTick();
+		expect(wrapper.find(".senly-usage-alerts__error").exists()).toBe(false);
+		expect(input().element.value).toBe("85");
 	});
 
 	it("returns to the value it started with when the host stops passing v-model", async () => {

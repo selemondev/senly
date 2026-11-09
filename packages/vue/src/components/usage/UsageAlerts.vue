@@ -81,9 +81,9 @@ const resetKey = ref(0);
 let valueSync = startUsageAlertsValueSync(props.modelValue);
 
 watch(
-	() => props.modelValue,
-	(value) => {
-		const change = receiveUsageAlertsValue(valueSync, value);
+	() => props.modelValue && serializeUsageAlerts(props.modelValue),
+	() => {
+		const change = receiveUsageAlertsValue(valueSync, props.modelValue);
 		if (!change) return;
 		valueSync = change.sync;
 		if (!change.resetTo) return;
