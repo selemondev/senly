@@ -1,3 +1,4 @@
+import { TEST_CLOCK_ADVANCING_REASON } from "./contract";
 import type { DomainErrorCode } from "./contract";
 
 export class StudioDomainError extends Error {
@@ -479,8 +480,7 @@ const TEST_CLOCK_DELETE_ERROR_CODES: Readonly<Record<string, DomainErrorCode>> =
 	};
 
 const TEST_CLOCK_DELETE_REFUSALS: Readonly<Record<string, string>> = {
-	TEST_CLOCK_ADVANCING:
-		"This test clock is advancing. Wait for the advance to finish, then delete the clock.",
+	TEST_CLOCK_ADVANCING: `${TEST_CLOCK_ADVANCING_REASON}. Wait for the advance to finish, then delete the clock.`,
 	PAYMENT_IN_PROGRESS:
 		"A payment or refund on this clock is still in progress, or an invoice is partly paid. Advance the clock until the payment or refund settles, or pay the invoice, then delete the clock.",
 };
