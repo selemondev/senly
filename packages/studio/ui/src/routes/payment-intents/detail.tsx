@@ -38,7 +38,11 @@ import {
 import { StatusBadge } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { physicalId } from "../../lib/detail-copy";
-import { formatMoney, shortId, statusTone } from "../../lib/domain-format";
+import {
+	formatMoney,
+	PAYMENT_INTENT_STATUS_TONES,
+	shortId,
+} from "../../lib/domain-format";
 import { providerLabel, refundReasonLabel } from "../../lib/domain-labels";
 import { usePaymentIntent } from "../../lib/queries";
 import { CallbackOutcomeBadge } from "../callbacks/list";
@@ -198,7 +202,7 @@ export const PaymentIntentDetailPage = (): ReactElement => {
 				kind="money"
 				status={
 					<StatusBadge
-						tone={statusTone(intent.status)}
+						tone={PAYMENT_INTENT_STATUS_TONES[intent.status]}
 						title={failureTitle(intent.failureCode, intent.failureMessage)}
 					>
 						{PAYMENT_INTENT_STATUS_LABELS[intent.status]}

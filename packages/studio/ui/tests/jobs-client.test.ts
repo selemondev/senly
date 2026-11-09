@@ -52,6 +52,7 @@ const ROW = {
 	durationMs: 120,
 	attemptsMade: 3,
 	failedReason: "card_declined",
+	repeatJobKey: null,
 };
 
 const DETAIL = {
@@ -66,7 +67,6 @@ const DETAIL = {
 	priority: null,
 	delayMs: null,
 	backoff: { type: "exponential", delay: 1000 },
-	repeatJobKey: null,
 	parent: null,
 	logCount: 2,
 	options: { attempts: 3 },
