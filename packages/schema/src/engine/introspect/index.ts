@@ -50,6 +50,8 @@ export interface LiveTable {
 	constraints: LiveConstraint[];
 	/** Names of the triggers defined on this table. */
 	triggers: string[];
+	/** Trigger bodies by trigger name: the PostgreSQL function source or the MySQL `BEGIN … END` block. */
+	triggerBodies?: Record<string, string>;
 }
 
 /** A PostgreSQL enum type and its labels in sort order. */

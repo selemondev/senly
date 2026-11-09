@@ -5,6 +5,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { column } from "@/builder/column";
 import {
 	foreignKey,
+	freezeWhen,
 	immutable,
 	index,
 	nonNegative,
@@ -172,6 +173,58 @@ describe.skipIf(skip !== undefined)(
 
 			await apply(first);
 			expect(await plan()).toEqual(upToDate);
+		});
+
+		it("replaces an installed freeze guard whose frozen statuses or writable columns changed", async () => {
+			const payments = (frozen: [string, ...string[]], writableNote: boolean) =>
+				buildSchema({
+					tables: {
+						payments: defineTable(
+							"payments",
+							{
+								id: column.id(),
+								status: column.string("status", { length: 20 }).notNull(),
+								amount: column.integer("amount").notNull(),
+								note: column.text("note"),
+							},
+							(table) => ({
+								guard: freezeWhen(table.status, frozen, {
+									writable: writableNote ? [table.note] : [],
+								}),
+							}),
+						),
+					},
+				});
+			const before = payments(["PAID", "VOID"], false);
+			const after = payments(["PAID"], true);
+			await apply(await plan(before));
+			expect(await plan(before)).toEqual(upToDate);
+			await mysql.connection.query(
+				"insert into `payments` (`status`, `amount`) values ('PAID', 10), ('VOID', 10)",
+			);
+
+			const migration = await plan(after);
+			expect(
+				ddl(migration).some((entry) =>
+					entry.sql.startsWith("create trigger `senly_guard_payments_update`"),
+				),
+			).toBe(true);
+			await apply(migration);
+			expect(await plan(after)).toEqual(upToDate);
+
+			await mysql.connection.query(
+				"update `payments` set `status` = 'PAID' where `status` = 'VOID'",
+			);
+			await mysql.connection.query("update `payments` set `note` = 'receipt'");
+			await expect(
+				mysql.connection.query("update `payments` set `amount` = 20"),
+			).rejects.toThrow(/guard=freeze/);
+			await expect(
+				mysql.connection.query("update `payments` set `status` = 'VOID'"),
+			).rejects.toThrow(/guard=freeze/);
+			await expect(
+				mysql.connection.query("delete from `payments`"),
+			).rejects.toThrow(/guard=freeze/);
 		});
 
 		it("converges when a foreign key's emulation trigger name is hashed to fit 64 characters", async () => {

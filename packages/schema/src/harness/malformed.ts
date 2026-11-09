@@ -1190,6 +1190,31 @@ export const MALFORMED_CASES: readonly MalformedCase[] = [
 		},
 	},
 	{
+		code: "writable_freeze_column",
+		description: "a freezeWhen that lists its own column as writable",
+		input: {
+			tables: {
+				t: table("writable_freeze", {
+					columns: {
+						id: id(),
+						status: col({ name: "status", type: "string", length: 20 }),
+					},
+					mutationGuard: {
+						kind: "mutation_guard",
+						name: "freeze_when",
+						operations: ["update", "delete"],
+						predicate: {
+							kind: "old_column_in",
+							column: "status",
+							values: ["DONE"],
+							writable: ["status"],
+						},
+					},
+				}),
+			},
+		},
+	},
+	{
 		code: "empty_guard_operations",
 		description: "a mutation guard with no guarded operations",
 		input: {
