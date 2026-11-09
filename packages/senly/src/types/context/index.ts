@@ -1,7 +1,10 @@
 import type { TestClockOutcomeName } from "@senly/errors";
 import type { PaymentError } from "@senly/errors/types";
 import type { PublicLogger } from "@senly/logger";
-import type { ProviderEventRecordStatus as WrittenProviderEventRecordStatus } from "@senly/machines";
+import type {
+	IdempotencyRecordStatus as WrittenIdempotencyRecordStatus,
+	ProviderEventRecordStatus as WrittenProviderEventRecordStatus,
+} from "@senly/machines";
 import type {
 	AgentIdentityStatus,
 	AgentOrderStatus,
@@ -374,9 +377,7 @@ export type ProviderCallbackPatch = Partial<{
 }>;
 
 export type IdempotencyRecordStatus =
-	| "pending"
-	| "completed"
-	| "failed"
+	| WrittenIdempotencyRecordStatus
 	| "expired";
 
 export interface IdempotencyRecord {

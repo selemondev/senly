@@ -7,6 +7,7 @@ import {
 	IdempotencyOwnershipLostError,
 	IdempotencyRecordExpiredError,
 } from "@senly/errors";
+import { IdempotencyRecordStatus } from "@senly/machines/idempotency_record/idempotency_record.machine";
 
 import { errorResponse, StoredErrorResponse } from "../api/error-response";
 import { newRequestId } from "../api/middlewares/request-id";
@@ -179,7 +180,7 @@ const getIdempotencyReplay = async (
 
 	assertReusableRecord(record, params.requestHash);
 
-	if (record.status === "completed") {
+	if (record.status === IdempotencyRecordStatus.COMPLETED) {
 		return {
 			kind: "completed",
 			record,
@@ -187,11 +188,11 @@ const getIdempotencyReplay = async (
 		};
 	}
 
-	if (record.status === "pending") {
+	if (record.status === IdempotencyRecordStatus.PENDING) {
 		return { kind: "in_progress", record };
 	}
 
-	if (record.status === "failed") {
+	if (record.status === IdempotencyRecordStatus.FAILED) {
 		return {
 			kind: "failed",
 			record,
@@ -222,7 +223,7 @@ export const acquireIdempotencyRecord = async (
 				scope: params.scope,
 				key: params.key,
 				request_hash: params.requestHash,
-				status: "pending",
+				status: IdempotencyRecordStatus.PENDING,
 				locked_until: lockedUntil,
 				expires_at: params.expiresAt ?? new Date(now + DEFAULT_TTL_MS),
 			}),
@@ -243,7 +244,7 @@ export const acquireIdempotencyRecord = async (
 				replay.record.id,
 				new Date(replay.record.locked_until),
 				{
-					status: "pending",
+					status: IdempotencyRecordStatus.PENDING,
 					locked_until: lockedUntil,
 				},
 			);
@@ -276,7 +277,7 @@ export const completeIdempotencyRecord = async (
 		params.recordId,
 		new Date(params.lockToken),
 		{
-			status: "completed",
+			status: IdempotencyRecordStatus.COMPLETED,
 			response_body: stableStringify(params.responseBody),
 			response_status: params.responseStatus,
 			locked_until: null,
@@ -317,7 +318,7 @@ export const settleIdempotencyFailure = async (
 			params.recordId,
 			new Date(params.lockToken),
 			{
-				status: "failed",
+				status: IdempotencyRecordStatus.FAILED,
 				error_body: JSON.stringify(response.body),
 				response_status: response.status,
 				locked_until: null,
