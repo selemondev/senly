@@ -24,15 +24,13 @@ import {
 	resolveRefundTaxPortion,
 	resolveReturnedSettlementExcess,
 } from "@/core/payments/refund-ledger";
+import { sumRefundAmountHeld } from "@/core/payments/refund-reversal-claim";
 import type {
 	EventResponse,
 	RefundResponse,
 	TransactionResponse,
 } from "@/core/schemas";
-import {
-	computeRefundableAmount,
-	REFUND_CONSUMING_STATUSES,
-} from "@/core/schemas";
+import { computeRefundableAmount } from "@/core/schemas";
 import type { InternalAdapter } from "@/core/types/context";
 import type { DBAdapter } from "@/core/types/db/adapter";
 
@@ -130,10 +128,7 @@ export const recordExternalReversal = async (
 
 			const refundable = computeRefundableAmount(
 				intent.amount,
-				await internalAdapter.sumRefundAmountByPaymentIntent(
-					intent.id,
-					REFUND_CONSUMING_STATUSES,
-				),
+				await sumRefundAmountHeld(internalAdapter, intent.id),
 			);
 			if (refundable <= 0) {
 				const reversal = (

@@ -187,6 +187,7 @@ import {
 	refundProcessingAttempt,
 	requeueStoredReversalResult,
 	reversalSendState,
+	sumRefundAmountHeld,
 } from "@/core/payments/refund-reversal-claim";
 import { ProviderCapability, paymentRegistry } from "@/core/payments/registry";
 import { sweepIntent } from "@/core/payments/status-sweeper";
@@ -2954,9 +2955,9 @@ const reverseRefund = async (
 		return;
 	}
 
-	const consumedByOthers = await internalAdapter.sumRefundAmountByPaymentIntent(
+	const consumedByOthers = await sumRefundAmountHeld(
+		internalAdapter,
 		refund.payment_intent_id,
-		REFUND_CONSUMING_STATUSES,
 		refund.id,
 	);
 	const reversalShillings = await resolveReversalShillings(

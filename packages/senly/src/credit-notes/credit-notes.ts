@@ -31,6 +31,10 @@ import {
 	createInvoiceNumberAllocator,
 } from "@/core/invoices/invoice-number";
 import { isWholeShillingAmount } from "@/core/payments/money-scale";
+import {
+	holdsRefundableAmount,
+	sumRefundAmountHeld,
+} from "@/core/payments/refund-reversal-claim";
 import type {
 	CreditNoteCreateRequest,
 	CreditNoteLineResponse,
@@ -40,10 +44,7 @@ import type {
 	InvoiceResponse,
 	RefundResponse,
 } from "@/core/schemas";
-import {
-	computeRefundableAmount,
-	REFUND_CONSUMING_STATUSES,
-} from "@/core/schemas";
+import { computeRefundableAmount } from "@/core/schemas";
 import {
 	restoreSubscriptionAfterPayment,
 	type SubscriptionStatusChange,
@@ -241,7 +242,7 @@ const invoiceCreditRoom = async (
 		const refundedOutside = sumAmounts(
 			refunds.filter(
 				(refund) =>
-					REFUND_CONSUMING_STATUSES.includes(refund.status) &&
+					holdsRefundableAmount(refund) &&
 					!creditNoteRefundIds.has(stripPrefix(refund.id)) &&
 					stripPrefix(refund.id) !== excluded,
 			),
@@ -266,9 +267,9 @@ export const creditableOnPayment = async (
 	paymentIntent: { id: string; amount: number; invoice_id?: string | null },
 	excludeRefundId?: string,
 ): Promise<number> => {
-	const refunded = await internalAdapter.sumRefundAmountByPaymentIntent(
+	const refunded = await sumRefundAmountHeld(
+		internalAdapter,
 		paymentIntent.id,
-		REFUND_CONSUMING_STATUSES,
 		excludeRefundId,
 	);
 	const onPayment = Math.max(

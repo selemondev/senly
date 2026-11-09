@@ -12,6 +12,7 @@ import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-ide
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { runWithTransaction } from "@/core/context";
 import { now, realClock } from "@/core/context/clock";
+import { stripPrefix } from "@/core/db/utils";
 import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
 import { isInitiationOutcomeUnknown } from "@/core/providers/daraja/initiation-outcome";
 import {
@@ -20,7 +21,7 @@ import {
 } from "@/core/providers/daraja/reversal-requests";
 import { hashProviderPayload } from "@/core/providers/provider-events";
 import { enqueueRefundResult } from "@/core/queue/queues/jobs";
-import type { RefundResponse } from "@/core/schemas";
+import { REFUND_CONSUMING_STATUSES, type RefundResponse } from "@/core/schemas";
 import type { InternalAdapter } from "@/core/types/context";
 import type { DBAdapter } from "@/core/types/db/adapter";
 import type { InternalQueues } from "@/core/types/queues.interface";
@@ -117,6 +118,24 @@ export const holdsReversalClaim = (sibling: RefundResponse) => {
 
 export const isReversalFailureUnconfirmed = (refund: RefundResponse) =>
 	refund.status === RefundStatus.FAILED && holdsReversalClaim(refund);
+
+export const holdsRefundableAmount = (refund: RefundResponse) =>
+	REFUND_CONSUMING_STATUSES.includes(refund.status) ||
+	isReversalFailureUnconfirmed(refund);
+
+export const sumRefundAmountHeld = async (
+	internalAdapter: InternalAdapter,
+	paymentIntentId: string,
+	excludeRefundId?: string,
+) =>
+	(await internalAdapter.findRefundsByPaymentIntent(paymentIntentId))
+		.filter(
+			(refund) =>
+				(excludeRefundId === undefined ||
+					stripPrefix(refund.id) !== stripPrefix(excludeRefundId)) &&
+				holdsRefundableAmount(refund),
+		)
+		.reduce((sum, refund) => sum + refund.amount, 0);
 
 const reversalRecheckEventId = (
 	flagged: RefundResponse,
