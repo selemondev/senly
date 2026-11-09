@@ -834,5 +834,53 @@ describe.skipIf(skip !== null)(
 			expect(reverse).not.toHaveBeenCalled();
 			expect(refund?.status).toBe(RefundStatus.PROCESSING);
 		});
+
+		const flagDuringRequest = (refundId: string) =>
+			kit.pool.query(
+				`update refunds set provider_metadata = coalesce(provider_metadata, '{}'::jsonb) || '{"reconciliation":{"pending":true,"reason":"reversal_reference_missing"}}'::jsonb where id = $1`,
+				[stripPrefix(refundId)],
+			);
+
+		test("metadata written while the reversal request is in flight survives the acknowledgement", async () => {
+			const { refundId } = await processedRefund(1_000);
+			stubReverse(async () => {
+				await flagDuringRequest(refundId);
+				return accepted("oc_flight", "AG_flight")();
+			});
+
+			await initiate(refundId);
+			const refund = await kit.internalAdapter.findRefundById(refundId);
+
+			expect({
+				reference: refund?.provider_reference,
+				reconciliation: (refund?.provider_metadata as Record<string, unknown>)
+					.reconciliation,
+			}).toEqual({
+				reference: "oc_flight",
+				reconciliation: {
+					pending: true,
+					reason: "reversal_reference_missing",
+				},
+			});
+		});
+
+		test("metadata written while the reversal request is in flight survives an unanswered request", async () => {
+			const { refundId } = await processedRefund(1_000);
+			stubReverse(async () => {
+				await flagDuringRequest(refundId);
+				throw darajaError("500.003.1001", 503);
+			});
+
+			await initiate(refundId);
+			const refund = await kit.internalAdapter.findRefundById(refundId);
+
+			expect(refund?.provider_metadata).toMatchObject({
+				initiation_outcome: "unknown",
+				reconciliation: {
+					pending: true,
+					reason: "reversal_reference_missing",
+				},
+			});
+		});
 	},
 );
