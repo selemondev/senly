@@ -8,6 +8,7 @@ import {
 	type TestClockOutcomeName,
 } from "@senly/errors";
 import type { PaymentError } from "@senly/errors/types";
+import { invoiceLifecycle } from "@senly/machines/invoice/invoice.transition.machine";
 import type {
 	AuditAction,
 	AuditActor,
@@ -334,6 +335,15 @@ type InvoiceResponse = PublicInvoiceResponse & TestClockRef;
 type PaymentIntentResponse = PublicPaymentIntentResponse & TestClockRef;
 type RefundResponse = PublicRefundResponse & TestClockRef;
 type CheckoutSessionResponse = PublicCheckoutSessionResponse & TestClockRef;
+
+const FINALIZABLE_INVOICE_STATUSES = invoiceLifecycle.sources({
+	type: "FINALIZE",
+});
+const PAYABLE_INVOICE_STATUSES = invoiceLifecycle.sources({ type: "PAY" });
+const VOIDABLE_INVOICE_STATUSES = invoiceLifecycle.sources({ type: "VOID" });
+const COLLECTIBLE_INVOICE_STATUSES = invoiceLifecycle.sources({
+	type: "MARK_UNCOLLECTIBLE",
+});
 
 const testClockRef = (testClockId: string | null | undefined) =>
 	testClockId ? addPrefix("test_clocks", testClockId) : null;
@@ -10860,7 +10870,11 @@ export const createInternalAdapter = (
 						"invoices",
 						[
 							{ field: "id", value: invoiceId },
-							{ field: "status", value: InvoiceStatus.DRAFT },
+							{
+								field: "status",
+								value: FINALIZABLE_INVOICE_STATUSES,
+								operator: "in",
+							},
 							...(options?.requireAutoAdvance
 								? [{ field: "auto_advance", value: true }]
 								: []),
@@ -10872,7 +10886,11 @@ export const createInternalAdapter = (
 						"invoices",
 						[
 							{ field: "id", value: invoiceId },
-							{ field: "status", value: InvoiceStatus.DRAFT },
+							{
+								field: "status",
+								value: FINALIZABLE_INVOICE_STATUSES,
+								operator: "in",
+							},
 						],
 						{
 							status: InvoiceStatus.OPEN,
@@ -10903,7 +10921,11 @@ export const createInternalAdapter = (
 						"invoices",
 						[
 							{ field: "id", value: invoiceId },
-							{ field: "status", value: InvoiceStatus.OPEN },
+							{
+								field: "status",
+								value: PAYABLE_INVOICE_STATUSES,
+								operator: "in",
+							},
 						],
 						{
 							status: InvoiceStatus.PAID,
@@ -10946,7 +10968,10 @@ export const createInternalAdapter = (
 			const amountDue = payable - amountPaid;
 			const result = await update(
 				"invoices",
-				[{ field: "id", value: invoiceId }],
+				[
+					{ field: "id", value: invoiceId },
+					{ field: "status", value: currentStatuses, operator: "in" },
+				],
 				{
 					...(amountDue === 0 && {
 						status: InvoiceStatus.PAID,
@@ -10978,11 +11003,7 @@ export const createInternalAdapter = (
 							{ field: "id", value: invoiceId },
 							{
 								field: "status",
-								value: [
-									InvoiceStatus.DRAFT,
-									InvoiceStatus.OPEN,
-									InvoiceStatus.UNCOLLECTIBLE,
-								],
+								value: VOIDABLE_INVOICE_STATUSES,
 								operator: "in",
 							},
 						],
@@ -11044,7 +11065,11 @@ export const createInternalAdapter = (
 				"invoices",
 				[
 					{ field: "id", value: invoiceId },
-					{ field: "status", value: InvoiceStatus.OPEN },
+					{
+						field: "status",
+						value: COLLECTIBLE_INVOICE_STATUSES,
+						operator: "in",
+					},
 				],
 				{
 					status: InvoiceStatus.UNCOLLECTIBLE,

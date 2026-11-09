@@ -9,7 +9,6 @@ import {
 	AuditAction,
 	CheckoutSessionStatus,
 	EventsEnum,
-	InvoiceStatus,
 	PaymentIntentStatus,
 	RefundStatus,
 	SubscriptionStatus,
@@ -25,6 +24,7 @@ import { runCustomerBalanceEffects } from "@/core/customer-balance";
 import { getAdapterOperations } from "@/core/db/hooks";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
 import {
+	BULK_VOIDABLE_INVOICE_STATUSES,
 	CANCELABLE_PAYMENT_INTENT_STATUSES,
 	type CanceledInvoicePaymentIntent,
 	cancelUnsentPaymentIntentInTransaction,
@@ -63,8 +63,6 @@ const CANCELABLE_SUBSCRIPTION_STATUSES = [
 	SubscriptionStatus.UNPAID,
 	SubscriptionStatus.PAUSED,
 ];
-
-const VOIDABLE_INVOICE_STATUSES = [InvoiceStatus.DRAFT, InvoiceStatus.OPEN];
 
 const FAILABLE_REFUND_STATUSES = refundLifecycle.sources({
 	type: "REFUND_FAILED",
@@ -216,7 +214,11 @@ export const deleteTestClockInTransaction = async (
 				"invoices",
 				[
 					onClock,
-					{ field: "status", value: VOIDABLE_INVOICE_STATUSES, operator: "in" },
+					{
+						field: "status",
+						value: BULK_VOIDABLE_INVOICE_STATUSES,
+						operator: "in",
+					},
 					{ field: "amount_paid", value: 0, operator: "gt" },
 					...afterId(after),
 				],
@@ -297,7 +299,11 @@ export const deleteTestClockInTransaction = async (
 				"invoices",
 				[
 					onClock,
-					{ field: "status", value: VOIDABLE_INVOICE_STATUSES, operator: "in" },
+					{
+						field: "status",
+						value: BULK_VOIDABLE_INVOICE_STATUSES,
+						operator: "in",
+					},
 				],
 				page,
 			),
