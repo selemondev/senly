@@ -3,11 +3,15 @@ import { RefundStatus } from "@senly/shared";
 import { describe, expect, test } from "vitest";
 
 import {
+	claimReversalRequest,
 	isRefundUnsent,
+	markReversalResultNotReceived,
 	refundProcessingAttempt,
 	reversalSendState,
 } from "@/core/payments/refund-reversal-claim";
 import type { RefundResponse } from "@/core/schemas";
+import type { InternalAdapter } from "@/core/types/context";
+import type { DBAdapter } from "@/core/types/db/adapter";
 
 const refund = (overrides: Partial<RefundResponse>) =>
 	({
@@ -108,5 +112,51 @@ describe("reversal send state", () => {
 		expect(refundReversalLifecycle.sources({ type: "FAIL_UNSENT" })).toContain(
 			"unsent",
 		);
+	});
+});
+
+describe("reversal writes refused by the send state", () => {
+	const lockedRefund = (stored: RefundResponse) => {
+		const writes: Array<Record<string, unknown>> = [];
+		const internalAdapter = {
+			lockRefund: async () => stored,
+			updateRefund: async (_id: string, data: Record<string, unknown>) => {
+				writes.push(data);
+				return { ...stored, ...data };
+			},
+		} as unknown as InternalAdapter;
+		const adapter = {
+			transaction: async (fn: (trx: unknown) => unknown) => fn({}),
+		} as unknown as DBAdapter;
+		return { writes, internalAdapter, adapter };
+	};
+
+	test("a refund that already has a reversal reference is never claimed for a second request", async () => {
+		const { writes, internalAdapter, adapter } = lockedRefund(
+			refund({ provider_reference: "oc_1", provider_metadata: {} }),
+		);
+
+		const claimed = await claimReversalRequest(
+			adapter,
+			internalAdapter,
+			"re_1",
+		);
+
+		expect({ claimed, writes }).toEqual({ claimed: null, writes: [] });
+	});
+
+	test("a refund with no reversal reference gets no result-not-received flag", async () => {
+		const { writes, internalAdapter, adapter } = lockedRefund(
+			refund({ provider_metadata: { reversal_requested_at_ms: 1 } }),
+		);
+
+		const flagged = await markReversalResultNotReceived(
+			adapter,
+			internalAdapter,
+			"re_1",
+			true,
+		);
+
+		expect({ flagged, writes }).toEqual({ flagged: false, writes: [] });
 	});
 });
