@@ -49,8 +49,8 @@ Branch names are on `origin`. "Review" is the Fable 5.2 review.
 | C-06                                | `lane/better-auth-link`   | `e6b59069f`                                 | not reviewed                                                                         |
 | H-10                                | `lane/better-auth-link`   | `0482030eb`                                 | not reviewed                                                                         |
 | C-06, second attack (see decisions) | `lane/better-auth-link`   | `6153c7d0b`                                 | not reviewed                                                                         |
-| C-07                                | `lane/stk-callback-items` | `d4e5647e7`                                 | reviewed: fix first (see below)                                                      |
-| H-01                                | `lane/stk-callback-items` | `9f77488e1`                                 | not reviewed                                                                         |
+| C-07                                | `lane/stk-callback-items` | `f1b2ccd22`                                 | reviewed: fix first (see below)                                                      |
+| H-01                                | `lane/stk-callback-items` | `4ca6f133b`                                 | not reviewed                                                                         |
 | H-06                                | `lane/breaker`            | `18ae51308`                                 | review stopped before its report                                                     |
 | H-12                                | `lane/billing-credit`     | `85223121a`                                 | not reviewed; author stopped before reporting                                        |
 | H-13                                | `lane/billing-credit`     | `8e852bf96`                                 | not reviewed; author stopped before reporting                                        |
@@ -60,17 +60,17 @@ Branch names are on `origin`. "Review" is the Fable 5.2 review.
 
 Each patch is `git diff HEAD` plus new files, taken when the author was stopped. Apply with `git apply docs/handoff/wip/<name>.patch` on the base named here. None was checked.
 
-| IDs         | Patch                      | Base                                           | What it holds                                                                                      |
-| ----------- | -------------------------- | ---------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| C-07 rework | `stk-callback-items.patch` | `lane/stk-callback-items-rework` (`f1b2ccd22`) | review fixes for C-07, mid-rebase                                                                  |
-| H-22        | `stk-late-success.patch`   | `lane/stk-late-success` (`8c8dddd45`)          | started in `providers/daraja/callback-log.ts`                                                      |
-| H-03, H-21  | `status-poll.patch`        | `dev` at `97ffa51ac`                           | worker, internal adapter, context types                                                            |
-| H-07, H-08  | `node-env.patch`           | `dev` at `97ffa51ac`                           | core init, certificates, std-env, Studio handshake                                                 |
-| H-09, H-16  | `studio-console.patch`     | `dev` at `97ffa51ac`                           | test files only; no source change yet                                                              |
-| H-11        | `checkout-visitor.patch`   | `lane/checkout-visitor` (`c9b1aa239`)          | test files only; design not chosen (see decisions)                                                 |
-| H-14, H-15  | `checkout-tax.patch`       | `dev` at `97ffa51ac`                           | session discount, checkout route, internal adapter                                                 |
-| H-17, H-18  | `packaging.patch`          | `dev` at `97ffa51ac`                           | `package.json` and `bun.lock` only (a dependency was added; check which and why before keeping it) |
-| H-19        | `kysely-ledger.patch`      | `dev` at `97ffa51ac`                           | `decodeRow` change in the Kysely adapter                                                           |
+| IDs         | Patch                      | Base                                                                                 | What it holds                                                                                      |
+| ----------- | -------------------------- | ------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------- |
+| C-07 rework | `stk-callback-items.patch` | `f1b2ccd22` (also `lane/stk-callback-items-rework`); rebase `4ca6f133b` on top after | review fixes 2 to 4 for C-07                                                                       |
+| H-22        | `stk-late-success.patch`   | `lane/stk-late-success` (`8c8dddd45`)                                                | started in `providers/daraja/callback-log.ts`                                                      |
+| H-03, H-21  | `status-poll.patch`        | `dev` at `97ffa51ac`                                                                 | worker, internal adapter, context types                                                            |
+| H-07, H-08  | `node-env.patch`           | `dev` at `97ffa51ac`                                                                 | core init, certificates, std-env, Studio handshake                                                 |
+| H-09, H-16  | `studio-console.patch`     | `dev` at `97ffa51ac`                                                                 | test files only; no source change yet                                                              |
+| H-11        | `checkout-visitor.patch`   | `lane/checkout-visitor` (`c9b1aa239`)                                                | test files only; design not chosen (see decisions)                                                 |
+| H-14, H-15  | `checkout-tax.patch`       | `dev` at `97ffa51ac`                                                                 | session discount, checkout route, internal adapter                                                 |
+| H-17, H-18  | `packaging.patch`          | `dev` at `97ffa51ac`                                                                 | `package.json` and `bun.lock` only (a dependency was added; check which and why before keeping it) |
+| H-19        | `kysely-ledger.patch`      | `dev` at `97ffa51ac`                                                                 | `decodeRow` change in the Kysely adapter                                                           |
 
 ### Not started (64)
 
@@ -96,9 +96,9 @@ Planned grouping for the medium and low items (one agent per group, same files):
 
 ## Review findings not yet applied
 
-C-07 (`d4e5647e7`), verdict "fix first":
+C-07 (`f1b2ccd22`), verdict "fix first":
 
-1. The commit carries the H-01 test, which fails until `9f77488e1`. Under "tests last" this no longer blocks; land C-07 and H-01 back to back.
+1. Done: the H-01 test moved out of the C-07 commit into `4ca6f133b`.
 2. `contracts.ts:282-296` calls `String(item.Value)`; only a name set stops it writing the text `"undefined"` as a receipt. Make the reader unable to do that.
 3. `{ "Name": "Balance", "Value": null }` still throws. Treat `null` like a missing `Value`.
 4. A `PhoneNumber` or `TransactionDate` item with no value rejects the whole callback, while a missing item parses. Treat valueless as missing for those two; keep rejecting a valueless `Amount` or `MpesaReceiptNumber`.
