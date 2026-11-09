@@ -1,5 +1,5 @@
 import { ApiError } from "@senly/errors";
-import { transitionBenefitGrant } from "@senly/machines/benefit_grant/benefit_grant.transition.machine";
+import { benefitGrantLifecycle } from "@senly/machines/benefit_grant/benefit_grant.transition.machine";
 import {
 	BenefitFulfillmentStatus,
 	BenefitGrantStatus,
@@ -24,6 +24,10 @@ import type { PaymentContext } from "@/core/types/context";
 import { buildBenefitPortalUrl } from "@/core/utils/checkout-links";
 
 import { signBenefitPortalToken } from "./benefit-portal-token";
+import {
+	REVOCABLE_GRANTED_GRANT_STATUSES,
+	REVOCABLE_PENDING_GRANT_STATUSES,
+} from "./grant-statuses";
 import {
 	DEFAULT_LICENSE_KEY_PREFIX,
 	generateLicenseKey,
@@ -55,6 +59,19 @@ const GRANTABLE_SUBSCRIPTION_STATUSES: Partial<
 	[SubscriptionStatus.PAST_DUE]: true,
 	[SubscriptionStatus.PAUSED]: true,
 };
+
+const REGRANTABLE_GRANT_STATUSES = benefitGrantLifecycle.sources({
+	type: "REGRANT",
+});
+const RETRYABLE_GRANT_STATUSES = benefitGrantLifecycle.sources({
+	type: "RETRY",
+});
+const GRANTABLE_GRANT_STATUSES = benefitGrantLifecycle.sources({
+	type: "GRANT_SUCCEEDED",
+});
+const FAILABLE_GRANT_STATUSES = benefitGrantLifecycle.sources({
+	type: "GRANT_FAILED",
+});
 
 const purchaseStillEntitles = async (
 	ctx: GrantContext,
@@ -186,19 +203,17 @@ const resetGrantToPending = async (
 	if (grant.status === BenefitGrantStatus.PENDING) return grant;
 
 	if (grant.status === BenefitGrantStatus.REVOKED) {
-		transitionBenefitGrant(BenefitGrantStatus.REVOKED, { type: "REGRANT" });
 		return ctx.internalAdapter.updateBenefitGrantStatusIfCurrent(
 			grant.id,
-			[BenefitGrantStatus.REVOKED],
+			REGRANTABLE_GRANT_STATUSES,
 			{ status: BenefitGrantStatus.PENDING, revoked_at: null, error: null },
 		);
 	}
 
 	if (grant.status === BenefitGrantStatus.FAILED) {
-		transitionBenefitGrant(BenefitGrantStatus.FAILED, { type: "RETRY" });
 		return ctx.internalAdapter.updateBenefitGrantStatusIfCurrent(
 			grant.id,
-			[BenefitGrantStatus.FAILED],
+			RETRYABLE_GRANT_STATUSES,
 			{ status: BenefitGrantStatus.PENDING, error: null },
 		);
 	}
@@ -256,7 +271,7 @@ const revokePendingGrant = (
 ): Promise<BenefitGrantResponse | null> =>
 	ctx.internalAdapter.updateBenefitGrantStatusIfCurrent(
 		grant.id,
-		[BenefitGrantStatus.PENDING],
+		REVOCABLE_PENDING_GRANT_STATUSES,
 		{ status: BenefitGrantStatus.REVOKED, revoked_at: now() },
 	);
 
@@ -326,10 +341,6 @@ export const grantBenefitsForPurchase = async (
 		if (!pending) continue;
 
 		try {
-			transitionBenefitGrant(BenefitGrantStatus.PENDING, {
-				type: "GRANT_SUCCEEDED",
-			});
-
 			const { result } = await atomicStateChange<BenefitGrantResponse | null>(
 				ctx.adapter,
 				ctx.internalAdapter,
@@ -361,7 +372,7 @@ export const grantBenefitsForPurchase = async (
 						const granted =
 							await ctx.internalAdapter.updateBenefitGrantStatusIfCurrent(
 								pending.id,
-								[BenefitGrantStatus.PENDING],
+								GRANTABLE_GRANT_STATUSES,
 								{
 									status: BenefitGrantStatus.GRANTED,
 									granted_at: now(),
@@ -399,7 +410,7 @@ export const grantBenefitsForPurchase = async (
 			const failed =
 				await ctx.internalAdapter.updateBenefitGrantStatusIfCurrent(
 					pending.id,
-					[BenefitGrantStatus.PENDING],
+					FAILABLE_GRANT_STATUSES,
 					{ status: BenefitGrantStatus.FAILED, error: message },
 				);
 			if (failed) {
@@ -453,8 +464,6 @@ const revokeGrant = async (
 	grant: BenefitGrantResponse,
 	stillRevocable?: (grant: BenefitGrantResponse) => Promise<boolean>,
 ): Promise<BenefitGrantResponse | null> => {
-	transitionBenefitGrant(BenefitGrantStatus.GRANTED, { type: "REVOKE" });
-
 	const { result } = await atomicStateChange<BenefitGrantResponse | null>(
 		ctx.adapter,
 		ctx.internalAdapter,
@@ -465,7 +474,7 @@ const revokeGrant = async (
 				const revoked =
 					await ctx.internalAdapter.updateBenefitGrantStatusIfCurrent(
 						grant.id,
-						[BenefitGrantStatus.GRANTED],
+						REVOCABLE_GRANTED_GRANT_STATUSES,
 						{
 							status: BenefitGrantStatus.REVOKED,
 							revoked_at: now(),
