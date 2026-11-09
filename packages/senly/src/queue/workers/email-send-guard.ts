@@ -28,7 +28,7 @@ export const sendEmailOnce = async <T>(
 		},
 	};
 	const guard = await acquireDuplicateWorkGuard(guardOptions);
-	if (!guard.acquired) {
+	if (guard.state === "contended") {
 		if ((await redis.get<string>(guardOptions.key)) === EMAIL_SENT) {
 			return undefined;
 		}
@@ -45,7 +45,7 @@ export const sendEmailOnce = async <T>(
 		throw error;
 	}
 
-	if (!guard.degraded) {
+	if (guard.state === "acquired") {
 		await redis
 			.set(guardOptions.key, EMAIL_SENT, EMAIL_SEND_GUARD_TTL_MS)
 			.catch((error: unknown) => {
