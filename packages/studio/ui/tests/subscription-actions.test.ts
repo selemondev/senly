@@ -1,8 +1,10 @@
+import { subscriptionLifecycle } from "@senly/machines/subscription/subscription.transition.machine";
 import { describe, expect, it } from "vitest";
 
 import { subscriptionStatusSchema } from "../../src/lanes/domain/contract";
 import type { SubscriptionStatus } from "../../src/lanes/domain/contract";
 import {
+	MODIFIABLE_SUBSCRIPTION_STATUSES,
 	cancelsAtPeriodEnd,
 	subscriptionActionsFor,
 } from "../src/routes/subscriptions/actions";
@@ -45,6 +47,17 @@ describe("subscriptionActionsFor", () => {
 			);
 		},
 	);
+
+	it("only treats statuses the lifecycle can cancel as modifiable", () => {
+		const cancelable: readonly string[] = subscriptionLifecycle.sources({
+			type: "CANCEL",
+		});
+		const modifiable = subscriptionStatusSchema.options.filter(
+			(status) => MODIFIABLE_SUBSCRIPTION_STATUSES[status],
+		);
+		expect(modifiable).toEqual(["TRIALING", "ACTIVE"]);
+		for (const status of modifiable) expect(cancelable).toContain(status);
+	});
 });
 
 describe("cancelsAtPeriodEnd", () => {

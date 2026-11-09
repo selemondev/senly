@@ -1,3 +1,7 @@
+import type { InvoiceEvent } from "@senly/machines/invoice/invoice.machine";
+import { canTransitionInvoice } from "@senly/machines/invoice/invoice.transition.machine";
+import { InvoiceStatus as LifecycleStatus } from "@senly/shared";
+
 import type {
 	InvoiceFull,
 	InvoiceStatus,
@@ -17,32 +21,33 @@ export type InvoiceActionOffer = {
 
 export const FINALIZE_NEEDS_LINES = "add a line first";
 
+const can = (status: InvoiceStatus, type: InvoiceEvent["type"]): boolean =>
+	canTransitionInvoice(LifecycleStatus[status], { type });
+
 export const invoiceActionsFor = (
 	status: InvoiceStatus,
 	lineCount: number,
 ): InvoiceActionOffer[] => {
-	switch (status) {
-		case "DRAFT":
-			return [
-				{ action: "edit", disabledReason: null },
-				{ action: "add_line", disabledReason: null },
-				{
-					action: "finalize",
-					disabledReason: lineCount === 0 ? FINALIZE_NEEDS_LINES : null,
-				},
-				{ action: "void", disabledReason: null },
-			];
-		case "OPEN":
-			return [
-				{ action: "void", disabledReason: null },
-				{ action: "mark_uncollectible", disabledReason: null },
-			];
-		case "UNCOLLECTIBLE":
-			return [{ action: "void", disabledReason: null }];
-		case "PAID":
-		case "VOID":
-			return [];
+	const offers: InvoiceActionOffer[] = [];
+	if (status === "DRAFT") {
+		offers.push(
+			{ action: "edit", disabledReason: null },
+			{ action: "add_line", disabledReason: null },
+		);
 	}
+	if (can(status, "FINALIZE")) {
+		offers.push({
+			action: "finalize",
+			disabledReason: lineCount === 0 ? FINALIZE_NEEDS_LINES : null,
+		});
+	}
+	if (can(status, "VOID")) {
+		offers.push({ action: "void", disabledReason: null });
+	}
+	if (can(status, "MARK_UNCOLLECTIBLE")) {
+		offers.push({ action: "mark_uncollectible", disabledReason: null });
+	}
+	return offers;
 };
 
 export const invoiceHasPdf = (
