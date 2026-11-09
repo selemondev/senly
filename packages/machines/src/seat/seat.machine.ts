@@ -4,12 +4,16 @@ import { setup } from "xstate";
 export const seatMachine = setup({
 	types: {} as { events: SeatEvent },
 }).createMachine({
-	id: "seat",
+	id: "subscription_seat",
 	initial: SeatStatus.ASSIGNED,
 	states: {
 		[SeatStatus.ASSIGNED]: {
 			on: {
-				REVOKE: SeatStatus.REVOKED,
+				REVOKE: {
+					target: SeatStatus.REVOKED,
+					description:
+						"the seat is revoked and its subscription item can assign one more seat",
+				},
 			},
 		},
 		[SeatStatus.REVOKED]: {

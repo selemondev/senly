@@ -62,7 +62,11 @@ describe("defineLifecycle", () => {
 		const graph = refundLifecycle.graph();
 		expect(graph.id).toBe("refund");
 		expect(graph.initial).toBe(RefundStatus.PENDING);
-		expect(graph.createdIn).toEqual([RefundStatus.PENDING]);
+		expect(graph.createdIn).toEqual([
+			RefundStatus.PENDING,
+			RefundStatus.PROCESSING,
+			RefundStatus.SUCCEEDED,
+		]);
 		expect(JSON.parse(JSON.stringify(graph))).toEqual(graph);
 
 		const processing = graph.states.find(
@@ -73,7 +77,7 @@ describe("defineLifecycle", () => {
 			target: RefundStatus.CANCELED,
 			guard: "reversalClaimedByAnotherRefund",
 			description:
-				"the refund is canceled while another refund holds its reversal",
+				"the caller cancels the refund after M-PESA reports another refund already reversed the payment",
 		});
 		expect(
 			graph.states.filter((state) => state.final).map((state) => state.status),

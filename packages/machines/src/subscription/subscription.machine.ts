@@ -2,7 +2,8 @@ import { SubscriptionStatus } from "@senly/shared";
 import { setup } from "xstate";
 
 const CANCELED = "the subscription is canceled, at once or at the period end";
-const OPEN_INVOICES_PAID = "its last open invoice is paid";
+const OPEN_INVOICES_PAID =
+	"every automatically charged invoice it still owes is paid";
 const CHARGE_FAILED = "an automatic charge for one of its invoices fails";
 const DUNNING_ENDED = "dunning ends with an invoice still unpaid";
 
@@ -20,7 +21,8 @@ export const subscriptionMachine = setup({
 			on: {
 				PAYMENT_SUCCEEDED: {
 					target: SubscriptionStatus.ACTIVE,
-					description: "its first invoice is paid",
+					description:
+						"its first invoice is paid, or it is created with nothing to charge",
 				},
 				EXPIRE: {
 					target: SubscriptionStatus.INCOMPLETE_EXPIRED,

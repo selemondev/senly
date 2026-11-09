@@ -8,6 +8,7 @@ export const refundLifecycle = defineLifecycle<RefundStatus, RefundEvent>({
 	machine: refundMachine,
 	name: "refund",
 	subject: "a refund",
+	alsoCreatedIn: [RefundStatus.PROCESSING, RefundStatus.SUCCEEDED],
 	errors: {
 		[`PROCESS:${RefundStatus.PROCESSING}`]: {
 			message:
