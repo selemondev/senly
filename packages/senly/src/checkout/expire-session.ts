@@ -17,6 +17,7 @@ import {
 	abandonCheckoutSubscriptionInTransaction,
 	runAbandonedCheckoutSubscriptionEffects,
 } from "@/core/checkout/subscription-checkout";
+import { nowUnix } from "@/core/context/clock";
 import { stripPrefix } from "@/core/db/utils";
 import {
 	CANCELABLE_PAYMENT_INTENT_STATUSES,
@@ -25,6 +26,13 @@ import {
 } from "@/core/invoices/void-invoice";
 import type { CheckoutSessionResponse } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
+
+export const isCheckoutSessionOpen = (session: {
+	status: string;
+	expires_at: number;
+}): boolean =>
+	session.status === CheckoutSessionStatus.OPEN &&
+	session.expires_at > nowUnix();
 
 export const expireOpenCheckoutSession = async (
 	context: PaymentContext & { requestId?: string },
