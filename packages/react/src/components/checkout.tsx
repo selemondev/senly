@@ -476,7 +476,7 @@ export function Checkout({
 	const [shownError, setShownError] = useState(discountError);
 	const [flowSnapshot, sendFlow] = useMachineActor(
 		checkoutFlowMachine,
-		{ status },
+		(previous) => ({ status, request: previous?.context.request }),
 		(event) => {
 			if (event.type === "retry") {
 				onRetry?.();

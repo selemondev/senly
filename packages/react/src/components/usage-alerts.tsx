@@ -87,7 +87,7 @@ export function UsageAlerts({
 	const [baseline, setBaseline] = useState(current);
 	const [saveSnapshot, sendSave] = useMachineActor(
 		usageAlertsSaveMachine,
-		undefined,
+		() => undefined,
 		({ value: saved, savedFrom }) => {
 			setBaseline((prev) => (prev === savedFrom ? saved : prev));
 		},

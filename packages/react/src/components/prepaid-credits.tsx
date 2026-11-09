@@ -258,7 +258,7 @@ export function PrepaidCredits({
 	const [phoneError, setPhoneError] = useState<string | null>(null);
 	const [flowSnapshot, sendFlow] = useMachineActor(
 		prepaidCreditsFlowMachine,
-		{ status },
+		(previous) => ({ status, request: previous?.context.request }),
 		(event) => {
 			if (event.type === "retry") {
 				onRetry?.();
