@@ -10,11 +10,18 @@ export const DARAJA_BREAKER_RESET_MS = 30_000;
 
 export type CircuitBreakerState = "open" | "half_open" | "closed";
 
-export const isBreakerOpen = (error: unknown): boolean =>
+const BREAKER_REFUSED_CODES: ReadonlySet<string> = new Set([
+	"EOPENBREAKER",
+	"ESEMLOCKED",
+	"ESHUTDOWN",
+]);
+
+export const isBreakerRefusal = (error: unknown): boolean =>
 	typeof error === "object" &&
 	error !== null &&
 	"code" in error &&
-	error.code === "EOPENBREAKER";
+	typeof error.code === "string" &&
+	BREAKER_REFUSED_CODES.has(error.code);
 
 export const createProviderCircuitBreakers = () => {
 	const darajaFn = new CircuitBreaker(async <T>(fn: () => Promise<T>) => fn(), {
