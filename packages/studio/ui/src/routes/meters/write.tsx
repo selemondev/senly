@@ -39,7 +39,7 @@ import type { ChangeEvent, ReactElement, RefObject } from "react";
 import { meterAggregationSchema } from "../../../../src/lanes/domain/contract";
 import type { MeterSummary } from "../../../../src/lanes/domain/contract";
 import { SheetError } from "../../components/sheet-error";
-import { useResetOnOpen } from "../../components/use-reset-on-open";
+import { useWriteDialog } from "../../components/use-write-dialog";
 import { useCreateMeter, useUpdateMeter } from "../../lib/queries";
 import { useDomainClient } from "../customers/client";
 import { DiscardGuard } from "../customers/write";
@@ -141,22 +141,21 @@ export const MeterRenameSheet = ({
 	const client = useDomainClient();
 	const update = useUpdateMeter(client, meter.id, open ? "inline" : "toast");
 	const [name, setName] = useState(meter.name);
-	const [error, setError] = useState<string | undefined>(undefined);
-	const [discarding, setDiscarding] = useState(false);
-	const [seeded, setSeeded] = useState(open);
+	const reseed = (): void => setName(meter.name);
+	const dialog = useWriteDialog<string | undefined>({
+		open,
+		onOpenChange,
+		dirty: name.trim() !== meter.name,
+		noErrors: undefined,
+		resetRequests: update.reset,
+		seed: reseed,
+		clearForm: reseed,
+	});
+	const { errors: error, setErrors: setError, pending } = dialog;
 	const body = useRef<HTMLDivElement>(null);
-	useResetOnOpen(open, update);
-
-	if (seeded !== open) {
-		setSeeded(open);
-		if (open && !update.isPending) {
-			setName(meter.name);
-			setError(undefined);
-		}
-	}
 
 	const submit = (): void => {
-		if (update.isPending) return;
+		if (pending) return;
 		const verdict = validateMeterRename(meter.name, name);
 		if (verdict.state === "invalid") {
 			setError(verdict.error);
@@ -168,35 +167,18 @@ export const MeterRenameSheet = ({
 			onOpenChange(false);
 			return;
 		}
+		dialog.submitted();
 		update.mutate(verdict.input, {
 			onSuccess: (next) => {
 				toast.success({ title: "Meter renamed", description: next.name });
-				onOpenChange(false);
+				dialog.succeeded();
 			},
+			onError: () => dialog.failed(),
 		});
 	};
 
-	const close = (next: boolean): void => {
-		if (next || update.isPending) {
-			onOpenChange(next);
-			return;
-		}
-		if (name.trim() !== meter.name) {
-			setDiscarding(true);
-			return;
-		}
-		onOpenChange(false);
-	};
-
-	const discard = (): void => {
-		setDiscarding(false);
-		onOpenChange(false);
-	};
-
-	const pending = update.isPending;
-
 	return (
-		<Sheet open={open} onOpenChange={close}>
+		<Sheet {...dialog.sheet}>
 			<SheetContent
 				side="right"
 				className="customer-sheet"
@@ -230,11 +212,7 @@ export const MeterRenameSheet = ({
 						Rename meter
 					</Button>
 				</SheetFooter>
-				<DiscardGuard
-					open={discarding}
-					onOpenChange={setDiscarding}
-					onDiscard={discard}
-				/>
+				<DiscardGuard {...dialog.discardGuard} />
 			</SheetContent>
 		</Sheet>
 	);
@@ -331,13 +309,19 @@ export const MeterCreateSheet = ({
 	const navigate = useNavigate();
 	const create = useCreateMeter(client, open ? "inline" : "toast");
 	const [values, setValues] = useState<MeterFormValues>(emptyMeterForm);
-	const [errors, setErrors] = useState<MeterFormErrors>({});
-	const [discarding, setDiscarding] = useState(false);
+	const dialog = useWriteDialog<MeterFormErrors>({
+		open,
+		onOpenChange,
+		dirty: meterCreateDirty(values),
+		noErrors: {},
+		resetRequests: create.reset,
+		clearForm: () => setValues(emptyMeterForm()),
+	});
+	const { errors, setErrors, pending } = dialog;
 	const body = useRef<HTMLDivElement>(null);
-	useResetOnOpen(open, create);
 
 	const submit = (): void => {
-		if (create.isPending) return;
+		if (pending) return;
 		const verdict = validateMeterCreate(values);
 		if (verdict.state === "invalid") {
 			setErrors(verdict.errors);
@@ -345,39 +329,20 @@ export const MeterCreateSheet = ({
 			return;
 		}
 		setErrors({});
+		dialog.submitted();
 		create.mutate(verdict.input, {
 			onSuccess: (meter) => {
 				toast.success({ title: "Meter created", description: meter.name });
-				setValues(emptyMeterForm());
-				onOpenChange(false);
-				void navigate({ to: "/meters/$id", params: { id: meter.id } });
+				dialog.succeeded(() => {
+					void navigate({ to: "/meters/$id", params: { id: meter.id } });
+				});
 			},
+			onError: () => dialog.failed(),
 		});
 	};
 
-	const discard = (): void => {
-		setDiscarding(false);
-		setValues(emptyMeterForm());
-		setErrors({});
-		onOpenChange(false);
-	};
-
-	const close = (next: boolean): void => {
-		if (next || create.isPending) {
-			onOpenChange(next);
-			return;
-		}
-		if (meterCreateDirty(values)) {
-			setDiscarding(true);
-			return;
-		}
-		onOpenChange(false);
-	};
-
-	const pending = create.isPending;
-
 	return (
-		<Sheet open={open} onOpenChange={close}>
+		<Sheet {...dialog.sheet}>
 			<SheetContent side="right" className="customer-sheet">
 				<SheetHeader>
 					<SheetTitle>Create meter</SheetTitle>
@@ -483,11 +448,7 @@ export const MeterCreateSheet = ({
 						Create meter
 					</Button>
 				</SheetFooter>
-				<DiscardGuard
-					open={discarding}
-					onOpenChange={setDiscarding}
-					onDiscard={discard}
-				/>
+				<DiscardGuard {...dialog.discardGuard} />
 			</SheetContent>
 		</Sheet>
 	);

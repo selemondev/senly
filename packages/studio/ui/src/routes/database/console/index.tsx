@@ -13,7 +13,6 @@ import {
 } from "react";
 import type { PointerEvent as ReactPointerEvent, ReactElement } from "react";
 
-import { DatabaseLaneError } from "../../../lib/database-client";
 import {
 	useCancelQuery,
 	useRunQuery,
@@ -22,15 +21,14 @@ import {
 import { useConnection } from "../../../shell/connection";
 import { useDatabaseClient } from "../client";
 import { consoleRunError } from "../errors";
-import { WriteConfirmSheet, sheetPreview } from "./confirm";
-import type { ConfirmingWrite } from "./confirm";
+import { WriteConfirmSheet } from "./confirm";
 import { consoleScopeKey, seedScoped, useSqlDraft } from "./draft";
 import type { Scoped } from "./draft";
-import { useDeferredPending } from "./pending";
 import { ConsolePickers } from "./pickers";
 import { QueryResults } from "./results";
 import { shareableSearch } from "./search";
 import { readStored, writeStored } from "./storage";
+import { useConsoleRun } from "./use-console-run";
 
 import "./console.css";
 
@@ -86,7 +84,6 @@ export const SqlConsolePage = (): ReactElement => {
 	const { sql, setSql } = useSqlDraft(scope);
 	const runner = useRunQuery(client);
 	const canceller = useCancelQuery(client);
-	const runIdRef = useRef("");
 	const [notice, setNotice] = useState("");
 	const [heldSplit, setHeldSplit] = useState<Scoped<number>>(() => ({
 		scope,
@@ -148,47 +145,20 @@ export const SqlConsolePage = (): ReactElement => {
 		);
 	}, [split.scope, split.value]);
 
-	const runMutate = runner.mutate;
-	const cancelMutate = canceller.mutate;
-
-	const pendingRef = useRef(false);
-	useEffect(() => {
-		if (!runner.isPending) pendingRef.current = false;
-	}, [runner.isPending]);
-
 	const focusEditor = useCallback((): void => {
 		editorFocusTarget()?.focus();
 	}, [editorFocusTarget]);
 
-	const resetCancel = canceller.reset;
-
-	const run = useCallback(
-		(text: string, confirmationToken?: string): void => {
-			if (pendingRef.current) return;
-			const trimmed = text.trim();
-			if (trimmed === "") {
-				focusEditor();
-				setNotice(EMPTY_RUN_NOTICE);
-				return;
-			}
-			pendingRef.current = true;
-			resetCancel();
-			const runId = crypto.randomUUID();
-			runIdRef.current = runId;
-			runMutate(
-				confirmationToken === undefined
-					? { sql: trimmed, runId }
-					: { sql: trimmed, runId, confirmationToken },
-			);
+	const consoleRun = useConsoleRun({
+		runner,
+		canceller,
+		onBlank: () => {
+			focusEditor();
+			setNotice(EMPTY_RUN_NOTICE);
 		},
-		[runMutate, resetCancel, focusEditor],
-	);
-
-	const cancelPending = canceller.isPending;
-	const cancel = useCallback((): void => {
-		if (runIdRef.current === "" || cancelPending) return;
-		cancelMutate(runIdRef.current);
-	}, [cancelMutate, cancelPending]);
+	});
+	const { run, cancel, canCancel, running, pendingShown, startedAt } =
+		consoleRun;
 
 	const shareTarget = shareableSearch(sql).sql;
 	const shareLink = (): string => {
@@ -199,7 +169,7 @@ export const SqlConsolePage = (): ReactElement => {
 	};
 	const sqlEmpty = sql.trim() === "";
 	const linkable = sqlEmpty || shareTarget !== undefined;
-	const canceling = canceller.isPending || canceller.data?.cancelled === true;
+
 	if (notice !== "" && !sqlEmpty) setNotice("");
 
 	useEffect(() => {
@@ -208,31 +178,28 @@ export const SqlConsolePage = (): ReactElement => {
 		return () => window.clearTimeout(timer);
 	}, [notice]);
 
-	const showPending = useDeferredPending(runner.isPending);
-
 	const [elapsedMs, setElapsedMs] = useState(0);
-	const submittedAt = runner.submittedAt;
 	useEffect(() => {
-		if (!runner.isPending) return;
-		setElapsedMs(Date.now() - submittedAt);
+		if (!running) return;
+		setElapsedMs(Date.now() - startedAt);
 		const timer = window.setInterval(
-			() => setElapsedMs(Date.now() - submittedAt),
+			() => setElapsedMs(Date.now() - startedAt),
 			ELAPSED_TICK_MS,
 		);
 		return () => window.clearInterval(timer);
-	}, [runner.isPending, submittedAt]);
+	}, [running, startedAt]);
 
 	useEffect(() => {
-		if (!runner.isPending) return;
 		const onKeyDown = (event: KeyboardEvent): void => {
 			if (event.key !== "Escape" || event.defaultPrevented) return;
 			if (document.querySelector(OVERLAY_SELECTOR) !== null) return;
+			if (!canCancel()) return;
 			event.preventDefault();
 			cancel();
 		};
 		window.addEventListener("keydown", onKeyDown);
 		return () => window.removeEventListener("keydown", onKeyDown);
-	}, [runner.isPending, cancel]);
+	}, [canCancel, cancel]);
 
 	const startDrag = useCallback(
 		(event: ReactPointerEvent): void => {
@@ -253,40 +220,8 @@ export const SqlConsolePage = (): ReactElement => {
 		[setSplit, editorMax],
 	);
 
-	const [confirming, setConfirming] = useState<ConfirmingWrite | null>(null);
-	const rejection = runner.error;
-	const runVariables = runner.variables;
-	useEffect(() => {
-		if (rejection === null || runVariables === undefined) return;
-		const preview = sheetPreview(rejection);
-		if (preview !== null) {
-			setConfirming({ sql: runVariables.sql, preview });
-			return;
-		}
-		if (
-			rejection instanceof DatabaseLaneError &&
-			(rejection.code === "schema_drift" ||
-				rejection.code === "confirmation_expired")
-		) {
-			setConfirming(null);
-		}
-	}, [rejection, runVariables]);
-
-	const confirmWrite = useCallback(() => {
-		if (confirming === null) return;
-		const { sql, preview } = confirming;
-		setConfirming(null);
-		run(sql, preview.token);
-	}, [confirming, run]);
-
-	const dismissWrite = useCallback(() => {
-		setConfirming(null);
-	}, []);
-
-	const error = useMemo(() => {
-		if (confirming !== null || sheetPreview(runner.error) !== null) return null;
-		return consoleRunError(runner.error);
-	}, [confirming, runner.error]);
+	const runError = consoleRun.error;
+	const error = useMemo(() => consoleRunError(runError), [runError]);
 
 	return (
 		<div
@@ -296,7 +231,7 @@ export const SqlConsolePage = (): ReactElement => {
 		>
 			<header className="sql-console__bar" ref={barRef}>
 				<div className="sql-console__action">
-					{showPending ? (
+					{pendingShown ? (
 						<Button
 							size="sm"
 							variant="outline"
@@ -341,7 +276,7 @@ export const SqlConsolePage = (): ReactElement => {
 				>
 					{linkable ? "Copy link" : "Copy SQL"}
 				</CopyButton>
-				{showPending && canceller.error !== null ? (
+				{pendingShown && consoleRun.cancelFailed ? (
 					<span
 						className="sql-console__notice sql-console__notice--error"
 						role="alert"
@@ -350,9 +285,9 @@ export const SqlConsolePage = (): ReactElement => {
 					</span>
 				) : (
 					<span className="sql-console__notice">
-						{showPending ? (
+						{pendingShown ? (
 							<span className="sql-console__elapsed" aria-hidden="true">
-								{canceling ? "Canceling…" : "Running…"}{" "}
+								{consoleRun.canceling ? "Canceling…" : "Running…"}{" "}
 								{elapsedLabel(elapsedMs)}
 							</span>
 						) : (
@@ -371,7 +306,7 @@ export const SqlConsolePage = (): ReactElement => {
 					<SqlEditor
 						value={sql}
 						schema={snapshot.data ?? null}
-						disabled={runner.isPending}
+						disabled={running}
 						onChange={setSql}
 						onRun={run}
 					/>
@@ -404,15 +339,15 @@ export const SqlConsolePage = (): ReactElement => {
 				<QueryResults
 					result={runner.data ?? null}
 					error={error}
-					running={showPending}
+					running={pendingShown}
 					announcement={notice}
 				/>
 			</section>
 
 			<WriteConfirmSheet
-				confirming={confirming}
-				onConfirm={confirmWrite}
-				onDismiss={dismissWrite}
+				confirming={consoleRun.confirming}
+				onConfirm={consoleRun.confirm}
+				onDismiss={consoleRun.dismiss}
 				returnFocus={editorFocusTarget}
 			/>
 		</div>

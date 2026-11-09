@@ -40,7 +40,7 @@ import {
 } from "@senly/ui/sheet";
 import { Textarea } from "@senly/ui/textarea";
 import { toast } from "@senly/ui/toast";
-import { useCallback, useId, useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import type { ChangeEvent, ReactElement } from "react";
 
 import { creditNoteReasonSchema } from "../../../../src/lanes/domain/contract";
@@ -52,7 +52,7 @@ import type {
 	InvoiceLine,
 } from "../../../../src/lanes/domain/contract";
 import { SheetError } from "../../components/sheet-error";
-import { useResetOnOpen } from "../../components/use-reset-on-open";
+import { useWriteDialog } from "../../components/use-write-dialog";
 import { isStaleCreditNoteWrite } from "../../lib/domain-errors";
 import { formatMoney } from "../../lib/domain-format";
 import { useCreateCreditNote, useVoidCreditNote } from "../../lib/queries";
@@ -101,24 +101,21 @@ export const CreditNoteSheet = ({
 	const [values, setValues] = useState<CreditNoteFormValues>(() =>
 		emptyCreditNoteForm(firstOutcome),
 	);
-	const [errors, setErrors] = useState<CreditNoteFormErrors>({});
-	const [discarding, setDiscarding] = useState(false);
-	const [idempotencyKey, setIdempotencyKey] = useState(() =>
-		crypto.randomUUID(),
-	);
+	const dialog = useWriteDialog<CreditNoteFormErrors>({
+		open,
+		onOpenChange,
+		dirty: creditNoteFormDirty(values),
+		noErrors: {},
+		resetRequests: create.reset,
+		clearForm: () => setValues(emptyCreditNoteForm(firstOutcome)),
+	});
+	const { errors, setErrors, pending } = dialog;
 	const body = useRef<HTMLDivElement>(null);
 	const outcomeLabel = useId();
 	const modeLabel = useId();
 	const amountId = useId();
 	const memoId = useId();
-	const { reset } = create;
-	const restart = useCallback((): void => {
-		setIdempotencyKey(crypto.randomUUID());
-		reset();
-	}, [reset]);
-	useResetOnOpen(open, { isPending: create.isPending, reset: restart });
 
-	const pending = create.isPending;
 	const outcome = outcomes.includes(values.outcome)
 		? values.outcome
 		: firstOutcome;
@@ -128,15 +125,9 @@ export const CreditNoteSheet = ({
 	const label = invoiceNumberLabel(invoice);
 
 	const update = (patch: Partial<CreditNoteFormValues>): void => {
-		if (create.error !== null) create.reset();
+		dialog.dismissFailure();
 		setValues((current) => ({ ...current, ...patch }));
-		setIdempotencyKey(crypto.randomUUID());
-	};
-
-	const clear = (): void => {
-		setValues(emptyCreditNoteForm(firstOutcome));
-		setErrors({});
-		setIdempotencyKey(crypto.randomUUID());
+		dialog.edited();
 	};
 
 	const submit = (): void => {
@@ -164,43 +155,25 @@ export const CreditNoteSheet = ({
 			return;
 		}
 		setErrors({});
+		dialog.submitted();
 		create.mutate(
-			{ ...verdict.input, invoiceId: invoice.id, idempotencyKey },
+			{
+				...verdict.input,
+				invoiceId: invoice.id,
+				idempotencyKey: dialog.idempotencyKey,
+			},
 			{
 				onSuccess: ({ creditNote }) => {
 					toast.success({
 						title: "Credit note issued",
 						description: `${creditNote.number} · ${creditNoteAmount(creditNote)}`,
 					});
-					clear();
-					onOpenChange(false);
+					dialog.succeeded();
 				},
-				onError: (error) => {
-					if (isStaleCreditNoteWrite(error)) {
-						setIdempotencyKey(crypto.randomUUID());
-					}
-				},
+				onError: (error) =>
+					dialog.failed({ freshKey: isStaleCreditNoteWrite(error) }),
 			},
 		);
-	};
-
-	const discard = (): void => {
-		setDiscarding(false);
-		clear();
-		onOpenChange(false);
-	};
-
-	const close = (next: boolean): void => {
-		if (next || pending) {
-			onOpenChange(next);
-			return;
-		}
-		if (creditNoteFormDirty(values)) {
-			setDiscarding(true);
-			return;
-		}
-		setErrors({});
-		onOpenChange(false);
 	};
 
 	const description =
@@ -209,7 +182,7 @@ export const CreditNoteSheet = ({
 			: label;
 
 	return (
-		<Sheet open={open} onOpenChange={close}>
+		<Sheet {...dialog.sheet}>
 			<SheetContent side="right" className="customer-sheet">
 				<SheetHeader>
 					<SheetTitle>Issue credit note</SheetTitle>
@@ -401,11 +374,7 @@ export const CreditNoteSheet = ({
 						Issue credit note
 					</Button>
 				</SheetFooter>
-				<DiscardGuard
-					open={discarding}
-					onOpenChange={setDiscarding}
-					onDiscard={discard}
-				/>
+				<DiscardGuard {...dialog.discardGuard} />
 			</SheetContent>
 		</Sheet>
 	);
