@@ -1,4 +1,5 @@
 import { ApiError } from "@senly/errors";
+import { agentIdentityLifecycle } from "@senly/machines/agent_identity/agent_identity.transition.machine";
 import type { Currency, Providers } from "@senly/shared";
 import {
 	AgentIdentityStatus,
@@ -490,6 +491,18 @@ export const updateAgentIdentity = (rateLimiter: RateLimiters) =>
 					404,
 				);
 			}
+			const update =
+				ctx.body.status === undefined || ctx.body.status === existing.status
+					? ctx.body
+					: {
+							...ctx.body,
+							status: agentIdentityLifecycle.transition(existing.status, {
+								type:
+									ctx.body.status === AgentIdentityStatus.REVOKED
+										? "REVOKE"
+										: "REACTIVATE",
+							}),
+						};
 			const { result, event } = await atomicStateChange(
 				ctx.context.adapter,
 				ctx.context.internalAdapter,
@@ -497,7 +510,7 @@ export const updateAgentIdentity = (rateLimiter: RateLimiters) =>
 					execute: () =>
 						ctx.context.internalAdapter.updateAgentIdentity(
 							stripPrefix(ctx.params.id),
-							ctx.body,
+							update,
 						),
 					event: (agentIdentity) => ({
 						type: EventsEnum.AGENT_IDENTITY_UPDATED,
