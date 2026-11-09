@@ -11653,6 +11653,7 @@ export const createInternalAdapter = (
 				phone_number?: string;
 				description?: string;
 				metadata?: Metadata;
+				provider_metadata?: Record<string, unknown>;
 			},
 		) => {
 			const result = await update(

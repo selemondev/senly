@@ -66,7 +66,12 @@ import {
 import { SETTLEABLE_INVOICE_STATUSES } from "@/core/invoices/settle-invoice";
 import { recordExternalReversal } from "@/core/payments/external-reversal";
 import { initiateProviderPayment } from "@/core/payments/initiate-provider-payment";
-import { hasInitiationClaim } from "@/core/payments/initiation-attempt";
+import {
+	earlierCheckoutRequestIds,
+	hasInitiationClaim,
+	promptPhoneNumbers,
+	providerMetadataRecord,
+} from "@/core/payments/initiation-attempt";
 import { refuseAmountAboveMpesaLimit } from "@/core/payments/money-scale";
 import {
 	emitPaymentProgress,
@@ -1245,10 +1250,40 @@ export const updatePaymentIntent = (rateLimiter: RateLimiters) =>
 									amount,
 								});
 							}
+							const promptPhones = locked ? promptPhoneNumbers(locked) : {};
+							const unphonedPrompts =
+								locked?.phone_number &&
+								phone_number !== undefined &&
+								phone_number !== locked.phone_number
+									? [
+											locked.provider_transaction_id,
+											...earlierCheckoutRequestIds(locked),
+										].filter(
+											(checkoutRequestId): checkoutRequestId is string =>
+												!!checkoutRequestId &&
+												promptPhones[checkoutRequestId] === undefined,
+										)
+									: [];
 							const updated =
 								await ctx.context.internalAdapter.updatePaymentIntentIfUpdatable(
 									id,
-									updateData,
+									locked && unphonedPrompts.length > 0
+										? {
+												...updateData,
+												provider_metadata: {
+													...providerMetadataRecord(locked),
+													prompt_phone_numbers: {
+														...promptPhones,
+														...Object.fromEntries(
+															unphonedPrompts.map((checkoutRequestId) => [
+																checkoutRequestId,
+																locked.phone_number,
+															]),
+														),
+													},
+												},
+											}
+										: updateData,
 								);
 
 							if (!updated) {

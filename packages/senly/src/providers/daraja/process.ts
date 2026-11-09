@@ -27,6 +27,7 @@ import {
 import {
 	awaitsUnrecordedStkPrompt,
 	earlierCheckoutRequestIds,
+	promptPhoneNumbers,
 } from "@/core/payments/initiation-attempt";
 import {
 	isWholeShillingAmount,
@@ -430,7 +431,10 @@ export const processStkCallback = async (
 	}
 
 	const reportedPhone = comparablePhone(callback.phone_number);
-	const expectedPhone = comparablePhone(paymentIntent.phone_number);
+	const expectedPhone = comparablePhone(
+		promptPhoneNumbers(paymentIntent)[callback.checkout_request_id] ??
+			paymentIntent.phone_number,
+	);
 	const rawCallback = {
 		...callback,
 		callback: body as Record<string, unknown>,
