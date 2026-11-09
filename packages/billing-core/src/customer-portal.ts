@@ -355,7 +355,10 @@ export function canCancelPortalSubscription<Node>(
 export function canResumePortalSubscription<Node>(
 	subscription: CustomerPortalSubscription<Node> | undefined,
 ): boolean {
-	return subscription?.cancelAtPeriodEnd === true;
+	return (
+		subscription?.cancelAtPeriodEnd === true &&
+		subscription.status !== "canceled"
+	);
 }
 
 export function portalInterval<Node>(
