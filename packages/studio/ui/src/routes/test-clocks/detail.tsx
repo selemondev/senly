@@ -19,9 +19,8 @@ import type { SkeletonCard } from "../../components/detail-page";
 import type { DomainColumn } from "../../components/domain-columns";
 import { RelatedCard, TimelineCard } from "../../components/related-cards";
 import { TimeCell } from "../../components/time-cell";
-import { READ_ONLY_REASON } from "../../lib/detail-copy";
 import { orDash } from "../../lib/domain-format";
-import { useTestClock } from "../../lib/queries";
+import { useAdvanceTestClock, useTestClock } from "../../lib/queries";
 import { useConnection } from "../../shell/connection";
 import { useDomainClient } from "../customers/client";
 
@@ -29,9 +28,9 @@ import "../domain.css";
 import "./test-clocks.css";
 import { customerName } from "../customers/format";
 import {
-	ADVANCING_REASON,
 	AdvanceCard,
 	AdvanceFailureAlert,
+	testClockBlockReason,
 } from "./advance-card";
 import { TestClockStatusBadge } from "./list";
 import { TestClockDeleteDialog } from "./write";
@@ -85,6 +84,7 @@ export const TestClockDetailPage = (): ReactElement => {
 	const [deleted, setDeleted] = useState(false);
 	const [removing, setRemoving] = useState(false);
 	const detail = useTestClock(client, id, !deleted);
+	const advance = useAdvanceTestClock(client, id, "inline");
 	const heading = useRef<HTMLHeadingElement>(null);
 
 	const back = <DetailBackLink to="/test-clocks">Test clocks</DetailBackLink>;
@@ -129,11 +129,11 @@ export const TestClockDetailPage = (): ReactElement => {
 								id: "delete",
 								label: "Delete test clock…",
 								destructive: true,
-								disabledReason: readOnly
-									? READ_ONLY_REASON
-									: clock.status === "ADVANCING"
-										? ADVANCING_REASON
-										: null,
+								disabledReason: testClockBlockReason(
+									clock,
+									readOnly,
+									advance.isPending,
+								),
 								onSelect: () => setRemoving(true),
 							},
 						]}
@@ -145,7 +145,7 @@ export const TestClockDetailPage = (): ReactElement => {
 				<AdvanceFailureAlert failure={clock.failure} />
 			)}
 
-			<AdvanceCard client={client} clock={clock} readOnly={readOnly} />
+			<AdvanceCard advance={advance} clock={clock} readOnly={readOnly} />
 
 			<RelatedCard
 				title="Customers on this clock"

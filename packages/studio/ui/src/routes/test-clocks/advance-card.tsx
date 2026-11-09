@@ -4,12 +4,15 @@ import { Card } from "@senly/ui/card";
 import { DateTimePicker } from "@senly/ui/date-time-picker";
 import { Field, FieldError, FieldLabel } from "@senly/ui/field";
 import { toast } from "@senly/ui/toast";
+import type { UseMutationResult } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { TriangleAlert } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import type { FormEvent, ReactElement } from "react";
 
+import { TEST_CLOCK_ADVANCING_REASON } from "../../../../src/lanes/domain/contract";
 import type {
+	TestClockAdvanceInput,
 	TestClockFailure,
 	TestClockSummary,
 } from "../../../../src/lanes/domain/contract";
@@ -19,9 +22,7 @@ import {
 	timeValue,
 } from "../../components/detail-fields";
 import { disabledActionLabel, READ_ONLY_REASON } from "../../lib/detail-copy";
-import type { DomainClient } from "../../lib/domain-client";
 import { formatDateTime, shortId } from "../../lib/domain-format";
-import { useAdvanceTestClock } from "../../lib/queries";
 import { DomainErrorPanel } from "../customers/errors";
 import {
 	ADVANCE_STEPS,
@@ -33,7 +34,25 @@ import {
 } from "./advance";
 import type { AdvanceStep } from "./advance";
 
-export const ADVANCING_REASON = "the clock is advancing";
+export type AdvanceMutation = UseMutationResult<
+	TestClockSummary,
+	Error,
+	TestClockAdvanceInput
+>;
+
+export const ADVANCING_REASON = TEST_CLOCK_ADVANCING_REASON.toLowerCase();
+
+export const testClockBlockReason = (
+	clock: TestClockSummary,
+	readOnly: boolean,
+	advancePending: boolean,
+): string | null => {
+	if (readOnly) return READ_ONLY_REASON;
+	if (advancePending || clock.status === "ADVANCING") {
+		return ADVANCING_REASON;
+	}
+	return null;
+};
 
 const statusLine = (clock: TestClockSummary): string => {
 	switch (clock.status) {
@@ -58,27 +77,22 @@ const settledAdvance = (
 };
 
 export const AdvanceCard = ({
-	client,
+	advance,
 	clock,
 	readOnly,
 }: {
-	client: DomainClient;
+	advance: AdvanceMutation;
 	clock: TestClockSummary;
 	readOnly: boolean;
 }): ReactElement => {
-	const advance = useAdvanceTestClock(client, clock.id, "inline");
 	const [trigger, setTrigger] = useState<AdvanceTrigger>("to");
 	const [to, setTo] = useState(() => defaultAdvanceInput(clock.frozenTime));
 	const [toError, setToError] = useState<string | null>(null);
 	const toId = useId();
 	const toErrorId = useId();
 	const advancing = clock.status === "ADVANCING";
-	const reason = readOnly
-		? READ_ONLY_REASON
-		: advancing
-			? ADVANCING_REASON
-			: null;
-	const blocked = reason !== null || advance.isPending;
+	const reason = testClockBlockReason(clock, readOnly, advance.isPending);
+	const blocked = reason !== null;
 	const running = advance.isPending || advancing ? trigger : null;
 	const advancedFrom = useRef<string | null>(null);
 
