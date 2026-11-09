@@ -88,7 +88,7 @@ describe("Redis duplicate-work coordination", () => {
 			ttlMs: 1_000,
 		});
 
-		expect(guard.acquired).toBe(true);
+		expect(guard.state).toBe("acquired");
 		expect(redis.values.has("coord:callback:event_1")).toBe(true);
 
 		await releaseDuplicateWorkGuard(
@@ -168,7 +168,7 @@ describe("Redis duplicate-work coordination", () => {
 			},
 			async (guard) => {
 				ran = true;
-				expect(guard.degraded).toBe(true);
+				expect(guard.state).toBe("degraded");
 				return "db-correctness";
 			},
 		);
@@ -237,6 +237,30 @@ describe("Redis duplicate-work coordination", () => {
 			"provider-replay-db-path",
 			"provider-replay-db-path",
 		]);
+	});
+
+	test("a guard is acquired, contended or degraded, and only an acquired guard releases its key", async () => {
+		const redis = new FakeRedis();
+		const options = { redis, key: "coord:callback:event_9", ttlMs: 1_000 };
+		const held = await acquireDuplicateWorkGuard(options);
+		const contended = await acquireDuplicateWorkGuard(options);
+		const withoutAtomicSet = await acquireDuplicateWorkGuard({
+			...options,
+			redis: Object.assign(new FakeRedis(), { setIfAbsent: undefined }),
+		});
+		redis.fail = true;
+		const unavailable = await acquireDuplicateWorkGuard(options);
+
+		expect(
+			[held, contended, withoutAtomicSet, unavailable].map(
+				(guard) => guard.state,
+			),
+		).toEqual(["acquired", "contended", "degraded", "degraded"]);
+
+		await releaseDuplicateWorkGuard(options, contended);
+		expect(await redis.get<string>(options.key)).toBe(held.token);
+		await releaseDuplicateWorkGuard(options, held);
+		expect(redis.values.has(options.key)).toBe(false);
 	});
 
 	test("Redis restart or eviction before release is tolerated", async () => {
@@ -313,7 +337,7 @@ describe("Redis duplicate-work coordination", () => {
 			},
 			async (guard) => {
 				ran = true;
-				expect(guard.degraded).toBe(true);
+				expect(guard.state).toBe("degraded");
 				return "db-path";
 			},
 		);
