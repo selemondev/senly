@@ -25,8 +25,8 @@ import type {
 	PaymentIntentResponse,
 } from "@senly/core/schemas";
 
-import type { TunnelStatus } from "../../../../../../packages/cli/src/core/dev-app";
 import { EXIT } from "../../../../../../packages/cli/src/core/errors";
+import type { TunnelStatus } from "../../../../../../packages/machines/src/tunnel/tunnel.machine";
 import type {
 	TunnelEventData,
 	TunnelEventType,
