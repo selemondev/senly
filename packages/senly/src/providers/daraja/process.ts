@@ -473,7 +473,8 @@ export type TransactionStatusResultRejection =
 	| "unknown_originator_conversation"
 	| "c2b_not_confirmed"
 	| "c2b_contradicted"
-	| "c2b_conflicting_confirmations";
+	| "c2b_conflicting_confirmations"
+	| "transaction_status_not_allowed";
 
 const INITIATOR_ERROR_RESULT_CODES = new Set<number | string>([
 	21, 2001, 2028, 8006,
@@ -991,6 +992,9 @@ export const processTransactionStatusResult = async (
 		transaction_id: transaction.id,
 		provider_event_record_id: providerEventRecordId,
 		result,
+		...(updated
+			? {}
+			: { rejection: "transaction_status_not_allowed" as const }),
 	};
 };
 
