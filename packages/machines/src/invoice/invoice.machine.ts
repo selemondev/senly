@@ -1,7 +1,9 @@
 import { InvoiceStatus } from "@senly/shared";
-import { createMachine } from "xstate";
+import { setup } from "xstate";
 
-export const invoiceMachine = createMachine({
+export const invoiceMachine = setup({
+	types: {} as { events: InvoiceEvent },
+}).createMachine({
 	id: "invoice",
 	initial: InvoiceStatus.DRAFT,
 	states: {
