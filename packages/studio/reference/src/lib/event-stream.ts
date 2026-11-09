@@ -134,16 +134,26 @@ const REQUEST_TIMEOUT_SECONDS = 10;
 
 const playgroundRequests = new WeakSet<RequestInit>();
 const feeds = new WeakMap<Headers, EventStreamFeed>();
+let playgroundAuthorization: string | null = null;
 
 export const eventStreamFeedFor = (
 	headers: Headers,
 ): EventStreamFeed | undefined => feeds.get(headers);
 
+export const setPlaygroundAuthorization = (value: string | null): void => {
+	playgroundAuthorization = value;
+};
+
 export const playgroundFetchOptions = {
 	requestTimeout: false,
 	onRequestInit: (init: RequestInit): RequestInit => {
-		playgroundRequests.add(init);
-		return init;
+		const headers = new Headers(init.headers);
+		if (playgroundAuthorization !== null && !headers.has("authorization")) {
+			headers.set("authorization", playgroundAuthorization);
+		}
+		const sent = { ...init, headers };
+		playgroundRequests.add(sent);
+		return sent;
 	},
 } as const;
 
