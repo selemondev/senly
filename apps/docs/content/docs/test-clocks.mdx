@@ -88,6 +88,8 @@ curl -X POST http://localhost:3000/api/billing/test_clocks \
 | `advance_target` | The time an advance in progress is moving to, otherwise `null`.             |
 | `failure`        | `{ code, message, context }` when the status is `FAILED`, otherwise `null`. |
 
+[Test clock statuses](/docs/lifecycles/test-clock) lists each status and the moves allowed from it.
+
 ## Advance a Clock
 
 An advance moves the clock to a later time, `to`, in unix seconds. It runs as a job on the Senly worker. The clock turns `ADVANCING` straight away and `READY` when the job finishes.

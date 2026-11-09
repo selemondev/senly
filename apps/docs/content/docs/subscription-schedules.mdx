@@ -46,6 +46,8 @@ A phase fails when it sets an item's quantity below its assigned seats, or remov
 
 `POST /subscription_schedules/:id/cancel` ends a `PENDING` schedule as `CANCELED`. A schedule in any other status is refused with `SUBSCRIPTION_SCHEDULE_NOT_PENDING`. Canceling the subscription at once also cancels its pending schedule.
 
+[Subscription schedule statuses](/docs/lifecycles/subscription-schedule) lists each status and the moves allowed from it.
+
 ## Events
 
 | Event                             | Sent when                                                   |
