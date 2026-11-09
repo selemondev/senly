@@ -121,7 +121,7 @@ describe("testClockLifecycle", () => {
 							target: FAILED,
 							guard: null,
 							description:
-								"the advance has not changed for 60 seconds and has stopped running",
+								"the advance stops running and shows no progress after its time limit",
 						},
 						{
 							event: "ADVANCE_ABORTED",
