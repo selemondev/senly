@@ -1,4 +1,10 @@
-import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import {
+	useCallback,
+	useEffect,
+	useLayoutEffect,
+	useRef,
+	useState,
+} from "react";
 import {
 	type Actor,
 	type AnyStateMachine,
@@ -11,10 +17,12 @@ import {
 
 export function useMachineActor<TMachine extends AnyStateMachine>(
 	machine: TMachine,
-	input: InputFrom<TMachine>,
+	input: (previous: SnapshotFrom<TMachine> | undefined) => InputFrom<TMachine>,
 	onEmitted?: (event: EmittedFrom<TMachine>) => void,
 ) {
-	const [initial] = useState(() => createActor(machine, { input }));
+	const [initial] = useState(() =>
+		createActor(machine, { input: input(undefined) }),
+	);
 	const actorRef = useRef<Actor<TMachine>>(initial);
 	const stopped = useRef(false);
 	const [snapshot, setSnapshot] = useState<SnapshotFrom<TMachine>>(() =>
@@ -27,7 +35,9 @@ export function useMachineActor<TMachine extends AnyStateMachine>(
 
 	useLayoutEffect(() => {
 		if (stopped.current) {
-			actorRef.current = createActor(machine, { input: latest.current.input });
+			actorRef.current = createActor(machine, {
+				input: latest.current.input(actorRef.current.getSnapshot()),
+			});
 			stopped.current = false;
 		}
 		const actor = actorRef.current;
