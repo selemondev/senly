@@ -50,7 +50,7 @@ import type {
 	ProductSummary,
 } from "../../../../src/lanes/domain/contract";
 import { SheetError } from "../../components/sheet-error";
-import { useResetOnOpen } from "../../components/use-reset-on-open";
+import { useWriteDialog } from "../../components/use-write-dialog";
 import { keepNumberText } from "../../lib/number-text";
 import {
 	useArchiveProduct,
@@ -443,32 +443,38 @@ export const ProductCreateDialog = ({
 	const createPrice = useCreatePrice(client, "inline");
 	const [values, setValues] = useState<ProductFormValues>(emptyProductForm);
 	const [price, setPrice] = useState<PriceFormValues | null>(null);
-	const [errors, setErrors] = useState<ProductFormErrors>({});
-	const [priceErrors, setPriceErrors] = useState<PriceFormErrors>({});
-	const [discarding, setDiscarding] = useState(false);
+	const dialog = useWriteDialog<{
+		product: ProductFormErrors;
+		price: PriceFormErrors;
+	}>({
+		open,
+		onOpenChange,
+		dirty:
+			createFormDirty(values) ||
+			(price !== null && JSON.stringify(price) !== EMPTY_PRICE),
+		noErrors: { product: {}, price: {} },
+		resetRequests: create.reset,
+		clearForm: () => {
+			setValues(emptyProductForm());
+			setPrice(null);
+		},
+		keepErrors: true,
+	});
+	const { setErrors, pending } = dialog;
+	const { product: errors, price: priceErrors } = dialog.errors;
 	const [body, focusInvalid] = useInvalidFocus([
 		...FIELD_ORDER,
 		...(price === null ? [] : priceFieldOrder(price.tiers)),
 	]);
-	const pending = create.isPending || createPrice.isPending;
-	useResetOnOpen(open, { isPending: pending, reset: create.reset });
 
-	const reset = (): void => {
-		setValues(emptyProductForm());
-		setPrice(null);
-		setErrors({});
-		setPriceErrors({});
-	};
-
-	const land = (product: ProductSummary, pricePartial?: PartialPrice): void => {
-		reset();
-		onOpenChange(false);
-		void navigate({
-			to: "/products/$id",
-			params: { id: product.id },
-			state: pricePartial === undefined ? {} : { pricePartial },
+	const land = (product: ProductSummary, pricePartial?: PartialPrice): void =>
+		dialog.succeeded(() => {
+			void navigate({
+				to: "/products/$id",
+				params: { id: product.id },
+				state: pricePartial === undefined ? {} : { pricePartial },
+			});
 		});
-	};
 
 	const landCreated = (product: ProductSummary): void => {
 		toast.success({ title: "Product created", description: product.name });
@@ -479,16 +485,16 @@ export const ProductCreateDialog = ({
 		if (pending) return;
 		const plan = productCreatePlan(values, price ?? undefined);
 		if (plan.kind === "invalid") {
-			setErrors(plan.errors);
-			setPriceErrors(plan.priceErrors);
+			setErrors({ product: plan.errors, price: plan.priceErrors });
 			focusInvalid({ ...plan.priceErrors, ...plan.errors }, values.metadata);
 			return;
 		}
-		setErrors({});
-		setPriceErrors({});
+		setErrors({ product: {}, price: {} });
+		dialog.submitted();
 		if (plan.kind === "single") {
 			create.mutate(plan.input, {
 				onSuccess: landCreated,
+				onError: () => dialog.failed(),
 			});
 			return;
 		}
@@ -511,28 +517,8 @@ export const ProductCreateDialog = ({
 					},
 				);
 			},
+			onError: () => dialog.failed(),
 		});
-	};
-
-	const discard = (): void => {
-		setDiscarding(false);
-		reset();
-		onOpenChange(false);
-	};
-
-	const close = (next: boolean): void => {
-		if (next || pending) {
-			onOpenChange(next);
-			return;
-		}
-		if (
-			createFormDirty(values) ||
-			(price !== null && JSON.stringify(price) !== EMPTY_PRICE)
-		) {
-			setDiscarding(true);
-			return;
-		}
-		onOpenChange(false);
 	};
 
 	const pricing = (
@@ -545,7 +531,7 @@ export const ProductCreateDialog = ({
 						disabled={pending}
 						onCheckedChange={(next: boolean) => {
 							setPrice(next ? emptyPriceForm() : null);
-							setPriceErrors({});
+							setErrors((current) => ({ ...current, price: {} }));
 						}}
 					/>
 					Add a first price
@@ -569,7 +555,7 @@ export const ProductCreateDialog = ({
 	);
 
 	return (
-		<Sheet open={open} onOpenChange={close}>
+		<Sheet {...dialog.sheet}>
 			<SheetContent side="right" className="customer-sheet">
 				<SheetHeader>
 					<SheetTitle>Create product</SheetTitle>
@@ -599,11 +585,7 @@ export const ProductCreateDialog = ({
 						Create product
 					</Button>
 				</SheetFooter>
-				<DiscardGuard
-					open={discarding}
-					onOpenChange={setDiscarding}
-					onDiscard={discard}
-				/>
+				<DiscardGuard {...dialog.discardGuard} />
 			</SheetContent>
 		</Sheet>
 	);
@@ -636,23 +618,29 @@ export const ProductEditDialog = ({
 	const defaultPriceId = product.defaultPrice?.id ?? null;
 	const [form, setForm] = useState<EditForm>(() => editFormFor(product));
 	const [chosenDefault, setChosenDefault] = useState(defaultPriceId);
-	const [errors, setErrors] = useState<ProductFormErrors>({});
-	const [discarding, setDiscarding] = useState(false);
-	const [seeded, setSeeded] = useState(open);
+	const reseed = (): void => {
+		setForm(editFormFor(product));
+		setChosenDefault(defaultPriceId);
+	};
+	const dialog = useWriteDialog<ProductFormErrors>({
+		open,
+		onOpenChange,
+		dirty: editFormDirty(
+			form.shown,
+			form.values,
+			defaultPriceId,
+			chosenDefault,
+		),
+		noErrors: {},
+		resetRequests: update.reset,
+		seed: reseed,
+		clearForm: reseed,
+	});
+	const { errors, setErrors, pending } = dialog;
 	const [body, focusInvalid] = useInvalidFocus(FIELD_ORDER);
-	useResetOnOpen(open, update);
-
-	if (seeded !== open) {
-		setSeeded(open);
-		if (open && !update.isPending) {
-			setForm(editFormFor(product));
-			setChosenDefault(defaultPriceId);
-			setErrors({});
-		}
-	}
 
 	const submit = (): void => {
-		if (update.isPending) return;
+		if (pending) return;
 		const verdict = productUpdatePatch(
 			form.shown,
 			form.values,
@@ -669,32 +657,14 @@ export const ProductEditDialog = ({
 			return;
 		}
 		setErrors({});
+		dialog.submitted();
 		update.mutate(verdict.input, {
 			onSuccess: (saved) => {
 				toast.success({ title: "Product updated", description: saved.name });
-				onOpenChange(false);
+				dialog.succeeded();
 			},
+			onError: () => dialog.failed(),
 		});
-	};
-
-	const discard = (): void => {
-		setDiscarding(false);
-		setForm(editFormFor(product));
-		setChosenDefault(defaultPriceId);
-		setErrors({});
-		onOpenChange(false);
-	};
-
-	const close = (next: boolean): void => {
-		if (next || update.isPending) {
-			onOpenChange(next);
-			return;
-		}
-		if (editFormDirty(form.shown, form.values, defaultPriceId, chosenDefault)) {
-			setDiscarding(true);
-			return;
-		}
-		onOpenChange(false);
 	};
 
 	const pricing = (
@@ -707,7 +677,7 @@ export const ProductEditDialog = ({
 						defaultPriceOptions.map((option) => [option.id, option.label]),
 					)}
 					value={chosenDefault}
-					disabled={update.isPending || defaultPriceOptions.length === 0}
+					disabled={pending || defaultPriceOptions.length === 0}
 					onValueChange={(next: unknown) =>
 						setChosenDefault(typeof next === "string" ? next : null)
 					}
@@ -736,7 +706,7 @@ export const ProductEditDialog = ({
 	);
 
 	return (
-		<Sheet open={open} onOpenChange={close}>
+		<Sheet {...dialog.sheet}>
 			<SheetContent side="right" className="customer-sheet">
 				<SheetHeader>
 					<SheetTitle>Edit product</SheetTitle>
@@ -749,7 +719,7 @@ export const ProductEditDialog = ({
 					values={form.values}
 					errors={errors}
 					failure={update.error}
-					disabled={update.isPending}
+					disabled={pending}
 					taxLocked
 					pricing={pricing}
 					onChange={(patch) =>
@@ -764,15 +734,11 @@ export const ProductEditDialog = ({
 					<SheetClose render={<Button variant="outline" size="sm" />}>
 						Cancel
 					</SheetClose>
-					<Button size="sm" pending={update.isPending} onClick={submit}>
+					<Button size="sm" pending={pending} onClick={submit}>
 						Save product
 					</Button>
 				</SheetFooter>
-				<DiscardGuard
-					open={discarding}
-					onOpenChange={setDiscarding}
-					onDiscard={discard}
-				/>
+				<DiscardGuard {...dialog.discardGuard} />
 			</SheetContent>
 		</Sheet>
 	);

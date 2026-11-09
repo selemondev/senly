@@ -50,7 +50,7 @@ import {
 } from "../../components/catalog-pickers";
 import type { CatalogPickerProps } from "../../components/catalog-pickers";
 import { SheetError } from "../../components/sheet-error";
-import { useResetOnOpen } from "../../components/use-reset-on-open";
+import { useWriteDialog } from "../../components/use-write-dialog";
 import { keepNumberText } from "../../lib/number-text";
 import {
 	useCreateDiscount,
@@ -619,11 +619,18 @@ export const DiscountCreateSheet = ({
 	const navigate = useNavigate();
 	const create = useCreateDiscount(client, open ? "inline" : "toast");
 	const [values, setValues] = useState<DiscountFormValues>(emptyDiscountForm);
-	const [errors, setErrors] = useState<DiscountFormErrors>({});
-	const [discarding, setDiscarding] = useState(false);
+	const dialog = useWriteDialog<DiscountFormErrors>({
+		open,
+		onOpenChange,
+		dirty: createFormDirty(values),
+		noErrors: {},
+		resetRequests: create.reset,
+		clearForm: () => setValues(emptyDiscountForm()),
+		keepErrors: true,
+	});
+	const { errors, setErrors, pending } = dialog;
 	const [body, focusInvalid] = useInvalidFocus(CREATE_ORDER);
 	const codeRefusal = discountCodeRefusal(create.error);
-	useResetOnOpen(open, create);
 
 	useEffect(() => {
 		if (codeRefusal === undefined) return;
@@ -631,7 +638,7 @@ export const DiscountCreateSheet = ({
 	}, [codeRefusal, body]);
 
 	const submit = (): void => {
-		if (create.isPending) return;
+		if (pending) return;
 		const verdict = validateDiscountCreate(values);
 		if (verdict.state === "invalid") {
 			setErrors(verdict.errors);
@@ -639,40 +646,23 @@ export const DiscountCreateSheet = ({
 			return;
 		}
 		setErrors({});
+		dialog.submitted();
 		create.mutate(verdict.input, {
 			onSuccess: (discount) => {
 				toast.success({
 					title: "Discount created",
 					description: discount.code,
 				});
-				setValues(emptyDiscountForm());
-				onOpenChange(false);
-				void navigate({ to: "/discounts/$id", params: { id: discount.id } });
+				dialog.succeeded(() => {
+					void navigate({ to: "/discounts/$id", params: { id: discount.id } });
+				});
 			},
+			onError: () => dialog.failed(),
 		});
 	};
 
-	const discard = (): void => {
-		setDiscarding(false);
-		setValues(emptyDiscountForm());
-		setErrors({});
-		onOpenChange(false);
-	};
-
-	const close = (next: boolean): void => {
-		if (next || create.isPending) {
-			onOpenChange(next);
-			return;
-		}
-		if (createFormDirty(values)) {
-			setDiscarding(true);
-			return;
-		}
-		onOpenChange(false);
-	};
-
 	return (
-		<Sheet open={open} onOpenChange={close}>
+		<Sheet {...dialog.sheet}>
 			<SheetContent side="right" className="customer-sheet">
 				<SheetHeader>
 					<SheetTitle>Create discount</SheetTitle>
@@ -688,10 +678,10 @@ export const DiscountCreateSheet = ({
 								? errors
 								: { ...errors, code: errors.code ?? codeRefusal }
 						}
-						disabled={create.isPending}
+						disabled={pending}
 						onChange={(patch) => {
 							if (codeRefusal !== undefined && patch.code !== undefined) {
-								create.reset();
+								dialog.dismissFailure();
 							}
 							setValues((current) => ({ ...current, ...patch }));
 						}}
@@ -704,15 +694,11 @@ export const DiscountCreateSheet = ({
 					<SheetClose render={<Button variant="outline" size="sm" />}>
 						Cancel
 					</SheetClose>
-					<Button size="sm" pending={create.isPending} onClick={submit}>
+					<Button size="sm" pending={pending} onClick={submit}>
 						Create discount
 					</Button>
 				</SheetFooter>
-				<DiscardGuard
-					open={discarding}
-					onOpenChange={setDiscarding}
-					onDiscard={discard}
-				/>
+				<DiscardGuard {...dialog.discardGuard} />
 			</SheetContent>
 		</Sheet>
 	);
@@ -741,19 +727,18 @@ export const DiscountEditSheet = ({
 		open ? "inline" : "toast",
 	);
 	const [form, setForm] = useState<EditForm>(() => editFormFor(discount));
-	const [errors, setErrors] = useState<DiscountFormErrors>({});
-	const [discarding, setDiscarding] = useState(false);
-	const [seeded, setSeeded] = useState(open);
+	const reseed = (): void => setForm(editFormFor(discount));
+	const dialog = useWriteDialog<DiscountFormErrors>({
+		open,
+		onOpenChange,
+		dirty: editFormDirty(form.shown, form.values),
+		noErrors: {},
+		resetRequests: update.reset,
+		seed: reseed,
+		clearForm: reseed,
+	});
+	const { errors, setErrors, pending } = dialog;
 	const [body, focusInvalid] = useInvalidFocus(EDIT_ORDER);
-	useResetOnOpen(open, update);
-
-	if (seeded !== open) {
-		setSeeded(open);
-		if (open && !update.isPending) {
-			setForm(editFormFor(discount));
-			setErrors({});
-		}
-	}
 
 	const change = (patch: Partial<DiscountEditValues>): void =>
 		setForm((current) => ({
@@ -762,7 +747,7 @@ export const DiscountEditSheet = ({
 		}));
 
 	const submit = (): void => {
-		if (update.isPending) return;
+		if (pending) return;
 		const verdict = discountUpdatePatch(form.shown, form.values);
 		if (verdict.state === "unchanged") {
 			onOpenChange(false);
@@ -774,35 +759,18 @@ export const DiscountEditSheet = ({
 			return;
 		}
 		setErrors({});
+		dialog.submitted();
 		update.mutate(verdict.input, {
 			onSuccess: (saved) => {
 				toast.success({ title: "Discount updated", description: saved.code });
-				onOpenChange(false);
+				dialog.succeeded();
 			},
+			onError: () => dialog.failed(),
 		});
 	};
 
-	const discard = (): void => {
-		setDiscarding(false);
-		setForm(editFormFor(discount));
-		setErrors({});
-		onOpenChange(false);
-	};
-
-	const close = (next: boolean): void => {
-		if (next || update.isPending) {
-			onOpenChange(next);
-			return;
-		}
-		if (editFormDirty(form.shown, form.values)) {
-			setDiscarding(true);
-			return;
-		}
-		onOpenChange(false);
-	};
-
 	return (
-		<Sheet open={open} onOpenChange={close}>
+		<Sheet {...dialog.sheet}>
 			<SheetContent side="right" className="customer-sheet">
 				<SheetHeader>
 					<SheetTitle>Edit discount</SheetTitle>
@@ -817,13 +785,13 @@ export const DiscountEditSheet = ({
 								label="Name"
 								value={form.values.name}
 								error={errors.name}
-								disabled={update.isPending}
+								disabled={pending}
 								onChange={(name) => change({ name })}
 							/>
 							<DescriptionField
 								value={form.values.description}
 								error={errors.description}
-								disabled={update.isPending}
+								disabled={pending}
 								onChange={(description) => change({ description })}
 								onSubmit={submit}
 							/>
@@ -834,7 +802,7 @@ export const DiscountEditSheet = ({
 						<label className="price-sheet__check">
 							<Switch
 								checked={form.values.active}
-								disabled={update.isPending}
+								disabled={pending}
 								onCheckedChange={(active: boolean) => change({ active })}
 							/>
 							Active
@@ -845,7 +813,7 @@ export const DiscountEditSheet = ({
 						<MetadataEditor
 							rows={form.values.metadata}
 							errors={errors}
-							disabled={update.isPending}
+							disabled={pending}
 							onMetadata={(metadata) => change({ metadata })}
 						/>
 					</div>
@@ -855,15 +823,11 @@ export const DiscountEditSheet = ({
 					<SheetClose render={<Button variant="outline" size="sm" />}>
 						Cancel
 					</SheetClose>
-					<Button size="sm" pending={update.isPending} onClick={submit}>
+					<Button size="sm" pending={pending} onClick={submit}>
 						Save discount
 					</Button>
 				</SheetFooter>
-				<DiscardGuard
-					open={discarding}
-					onOpenChange={setDiscarding}
-					onDiscard={discard}
-				/>
+				<DiscardGuard {...dialog.discardGuard} />
 			</SheetContent>
 		</Sheet>
 	);
