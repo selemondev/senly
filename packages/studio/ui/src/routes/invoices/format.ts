@@ -74,9 +74,13 @@ const AWAITS_PAYMENT: Readonly<Record<InvoiceStatus, boolean>> = {
 	UNCOLLECTIBLE: false,
 };
 
+export const invoiceAwaitsPayment = (status: InvoiceStatus): boolean =>
+	AWAITS_PAYMENT[status];
+
 export const invoiceDueDate = (
 	invoice: Pick<InvoiceSummary, "status" | "dueDate">,
-): string | null => (AWAITS_PAYMENT[invoice.status] ? invoice.dueDate : null);
+): string | null =>
+	invoiceAwaitsPayment(invoice.status) ? invoice.dueDate : null;
 
 export const invoicePastDue = (
 	invoice: Pick<InvoiceSummary, "status" | "dueDate">,

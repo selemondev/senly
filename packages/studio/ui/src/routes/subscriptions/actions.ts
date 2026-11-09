@@ -1,5 +1,8 @@
 import type { SubscriptionEvent } from "@senly/machines/subscription/subscription.machine";
-import { canTransitionSubscription } from "@senly/machines/subscription/subscription.transition.machine";
+import {
+	canTransitionSubscription,
+	subscriptionLifecycle,
+} from "@senly/machines/subscription/subscription.transition.machine";
 import { SubscriptionStatus as LifecycleStatus } from "@senly/shared";
 
 import type { SubscriptionStatus } from "../../../../src/lanes/domain/contract";
@@ -55,10 +58,18 @@ export const subscriptionActionsFor = (
 	return offers;
 };
 
+const ENDED_STATUSES: ReadonlySet<string> = new Set(
+	subscriptionLifecycle
+		.graph()
+		.states.filter((state) => state.final)
+		.map((state) => state.status),
+);
+
+export const subscriptionEnded = (status: SubscriptionStatus): boolean =>
+	ENDED_STATUSES.has(status);
+
 export const cancelsAtPeriodEnd = (subscription: {
 	status: SubscriptionStatus;
 	cancelAtPeriodEnd: boolean;
 }): boolean =>
-	subscription.cancelAtPeriodEnd &&
-	subscription.status !== "CANCELED" &&
-	subscription.status !== "INCOMPLETE_EXPIRED";
+	subscription.cancelAtPeriodEnd && !subscriptionEnded(subscription.status);
