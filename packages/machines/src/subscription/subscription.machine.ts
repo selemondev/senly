@@ -27,7 +27,7 @@ export const subscriptionMachine = setup({
 				EXPIRE: {
 					target: SubscriptionStatus.INCOMPLETE_EXPIRED,
 					description:
-						"its first invoice is still unpaid after 23 hours, or its checkout session expires",
+						"its first invoice is still unpaid when the payment window closes, or its checkout session expires",
 				},
 				CANCEL: { target: SubscriptionStatus.CANCELED, description: CANCELED },
 			},
