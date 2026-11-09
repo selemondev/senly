@@ -1,5 +1,6 @@
 import type { AgentGuidance } from "@senly/core/errors";
 import { tunnelEventsToken } from "@senly/core/security";
+import type { TunnelStatus } from "@senly/machines/tunnel/tunnel.machine";
 
 import type { LoadedConfig } from "./config";
 import { CliError, EXIT } from "./errors";
@@ -11,12 +12,6 @@ export const TUNNEL_KEYS = [
 	"SENLY_TUNNEL_CLOUDFLARE_TOKEN",
 	"SENLY_TUNNEL_CLOUDFLARE_HOSTNAME",
 ];
-
-export type TunnelStatus =
-	| { state: "disabled" }
-	| { state: "connecting" }
-	| { state: "connected"; url: string; tunnelId: string; hostname: string }
-	| { state: "error"; message: string };
 
 export type ConnectedTunnel = Extract<TunnelStatus, { state: "connected" }>;
 

@@ -1,0 +1,120 @@
+import { ApiError } from "@senly/errors";
+import { TestClockStatus } from "@senly/shared";
+import { describe, expect, it } from "vitest";
+
+import {
+	canTransitionTestClock,
+	testClockLifecycle,
+	transitionTestClock,
+} from "../../src/test_clock/test_clock.transition.machine.js";
+
+const { READY, ADVANCING, FAILED } = TestClockStatus;
+
+describe("testClockLifecycle", () => {
+	it("starts an advance from READY or FAILED", () => {
+		expect(transitionTestClock(READY, { type: "ADVANCE" })).toBe(ADVANCING);
+		expect(transitionTestClock(FAILED, { type: "ADVANCE" })).toBe(ADVANCING);
+		expect(testClockLifecycle.sources({ type: "ADVANCE" })).toEqual([
+			READY,
+			FAILED,
+		]);
+	});
+
+	it("settles an advance only from ADVANCING", () => {
+		expect(transitionTestClock(ADVANCING, { type: "ADVANCE_SUCCEEDED" })).toBe(
+			READY,
+		);
+		expect(transitionTestClock(ADVANCING, { type: "ADVANCE_FAILED" })).toBe(
+			FAILED,
+		);
+		expect(transitionTestClock(ADVANCING, { type: "ADVANCE_LOST" })).toBe(
+			FAILED,
+		);
+		for (const type of [
+			"ADVANCE_SUCCEEDED",
+			"ADVANCE_FAILED",
+			"ADVANCE_LOST",
+		] as const) {
+			expect(testClockLifecycle.sources({ type })).toEqual([ADVANCING]);
+		}
+	});
+
+	it("returns an aborted advance to the status it started from", () => {
+		expect(
+			transitionTestClock(ADVANCING, {
+				type: "ADVANCE_ABORTED",
+				previous: READY,
+			}),
+		).toBe(READY);
+		expect(
+			transitionTestClock(ADVANCING, {
+				type: "ADVANCE_ABORTED",
+				previous: FAILED,
+			}),
+		).toBe(FAILED);
+		expect(
+			testClockLifecycle.sources({ type: "ADVANCE_ABORTED", previous: READY }),
+		).toEqual([ADVANCING]);
+	});
+
+	it("refuses a second advance with TEST_CLOCK_ADVANCING", () => {
+		expect(canTransitionTestClock(ADVANCING, { type: "ADVANCE" })).toBe(false);
+		try {
+			transitionTestClock(ADVANCING, { type: "ADVANCE" });
+			throw new Error("expected to throw");
+		} catch (error) {
+			expect(error).toBeInstanceOf(ApiError);
+			expect((error as ApiError).errorCode).toBe("TEST_CLOCK_ADVANCING");
+			expect((error as ApiError).statusCode).toBe(409);
+		}
+	});
+
+	it("refuses settling a clock that is not advancing", () => {
+		for (const status of [READY, FAILED]) {
+			expect(() =>
+				transitionTestClock(status, { type: "ADVANCE_SUCCEEDED" }),
+			).toThrow(ApiError);
+			expect(canTransitionTestClock(status, { type: "ADVANCE_LOST" })).toBe(
+				false,
+			);
+		}
+	});
+
+	it("lists every edge in its graph", () => {
+		expect(testClockLifecycle.graph()).toEqual({
+			id: "testClock",
+			initial: READY,
+			states: [
+				{
+					status: READY,
+					final: false,
+					on: [{ event: "ADVANCE", target: ADVANCING, guard: null }],
+				},
+				{
+					status: ADVANCING,
+					final: false,
+					on: [
+						{ event: "ADVANCE_SUCCEEDED", target: READY, guard: null },
+						{ event: "ADVANCE_FAILED", target: FAILED, guard: null },
+						{ event: "ADVANCE_LOST", target: FAILED, guard: null },
+						{
+							event: "ADVANCE_ABORTED",
+							target: READY,
+							guard: "abortedFromReady",
+						},
+						{
+							event: "ADVANCE_ABORTED",
+							target: FAILED,
+							guard: "abortedFromFailed",
+						},
+					],
+				},
+				{
+					status: FAILED,
+					final: false,
+					on: [{ event: "ADVANCE", target: ADVANCING, guard: null }],
+				},
+			],
+		});
+	});
+});
