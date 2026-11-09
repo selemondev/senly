@@ -6,7 +6,7 @@ import { seatMachine } from "./seat.machine";
 
 export const seatLifecycle = defineLifecycle<SeatStatus, SeatEvent>({
 	machine: seatMachine,
-	name: "seat",
+	name: "subscription seat",
 	subject: "a seat",
 });
 

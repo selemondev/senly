@@ -1,6 +1,9 @@
 import { AgentIdentityStatus } from "@senly/shared";
 import { setup } from "xstate";
 
+const REVOKED = "the agent identity is revoked through the API";
+const REACTIVATED = "the revoked agent identity is reactivated through the API";
+
 export const agentIdentityMachine = setup({
 	types: {} as { events: AgentIdentityEvent },
 }).createMachine({
@@ -9,12 +12,18 @@ export const agentIdentityMachine = setup({
 	states: {
 		[AgentIdentityStatus.ACTIVE]: {
 			on: {
-				REVOKE: AgentIdentityStatus.REVOKED,
+				REVOKE: {
+					target: AgentIdentityStatus.REVOKED,
+					description: REVOKED,
+				},
 			},
 		},
 		[AgentIdentityStatus.REVOKED]: {
 			on: {
-				REACTIVATE: AgentIdentityStatus.ACTIVE,
+				REACTIVATE: {
+					target: AgentIdentityStatus.ACTIVE,
+					description: REACTIVATED,
+				},
 			},
 		},
 	},

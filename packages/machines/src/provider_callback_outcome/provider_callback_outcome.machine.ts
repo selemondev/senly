@@ -4,18 +4,46 @@ import { setup } from "xstate";
 export const providerCallbackOutcomeMachine = setup({
 	types: {} as { events: ProviderCallbackOutcomeEvent },
 }).createMachine({
-	id: "providerCallbackOutcome",
+	id: "provider_callback_outcome",
 	initial: ProviderCallbackOutcome.RECEIVED,
 	states: {
 		[ProviderCallbackOutcome.RECEIVED]: {
 			on: {
-				PROCESS: ProviderCallbackOutcome.PROCESSED,
-				MARK_DUPLICATE: ProviderCallbackOutcome.DUPLICATE,
-				MARK_UNMATCHED: ProviderCallbackOutcome.UNMATCHED,
-				REFUSE: ProviderCallbackOutcome.REFUSED,
-				DROP: ProviderCallbackOutcome.DROPPED,
-				FAIL: ProviderCallbackOutcome.FAILED,
-				RECORD_INTERIM_RESULT: ProviderCallbackOutcome.INTERIM_RESULT,
+				PROCESS: {
+					target: ProviderCallbackOutcome.PROCESSED,
+					description:
+						"the callback settles its payment intent, refund or receipt, or C2B validation accepts the payment",
+				},
+				MARK_DUPLICATE: {
+					target: ProviderCallbackOutcome.DUPLICATE,
+					description:
+						"M-PESA delivers a result already recorded for the same payment or reversal",
+				},
+				MARK_UNMATCHED: {
+					target: ProviderCallbackOutcome.UNMATCHED,
+					description:
+						"the callback matches no payment intent, refund or invoice, names the wrong MerchantRequestID, carries conflicting C2B confirmations or no payer phone, or is a Transaction Status timeout or a body of no known kind",
+				},
+				REFUSE: {
+					target: ProviderCallbackOutcome.REFUSED,
+					description:
+						"the callback fails its IP or token check, or its payment details are rejected",
+				},
+				DROP: {
+					target: ProviderCallbackOutcome.DROPPED,
+					description:
+						"no STK status query or C2B check ever confirms the payment, or no job queue is configured to take the callback",
+				},
+				FAIL: {
+					target: ProviderCallbackOutcome.FAILED,
+					description:
+						"the callback route returns an error, or applying the result fails on every retry",
+				},
+				RECORD_INTERIM_RESULT: {
+					target: ProviderCallbackOutcome.INTERIM_RESULT,
+					description:
+						"M-PESA sends a Result whose ResultType marks it as not final",
+				},
 			},
 		},
 		[ProviderCallbackOutcome.PROCESSED]: { type: "final" },

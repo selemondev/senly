@@ -1,6 +1,8 @@
 import { LicenseKeyStatus } from "@senly/shared";
 import { setup } from "xstate";
 
+const REVOKED = "the key is revoked through the API";
+
 export const licenseKeyMachine = setup({
 	types: {} as { events: LicenseKeyEvent },
 	guards: {
@@ -13,15 +15,30 @@ export const licenseKeyMachine = setup({
 	states: {
 		[LicenseKeyStatus.GRANTED]: {
 			on: {
-				DISABLE: LicenseKeyStatus.DISABLED,
-				REVOKE: LicenseKeyStatus.REVOKED,
-				GRANT_REVOKED: LicenseKeyStatus.REVOKED,
+				DISABLE: {
+					target: LicenseKeyStatus.DISABLED,
+					description: "the key is disabled through the API",
+				},
+				REVOKE: {
+					target: LicenseKeyStatus.REVOKED,
+					description: REVOKED,
+				},
+				GRANT_REVOKED: {
+					target: LicenseKeyStatus.REVOKED,
+					description: "its benefit grant is revoked",
+				},
 			},
 		},
 		[LicenseKeyStatus.DISABLED]: {
 			on: {
-				ENABLE: LicenseKeyStatus.GRANTED,
-				REVOKE: LicenseKeyStatus.REVOKED,
+				ENABLE: {
+					target: LicenseKeyStatus.GRANTED,
+					description: "the disabled key is enabled through the API",
+				},
+				REVOKE: {
+					target: LicenseKeyStatus.REVOKED,
+					description: REVOKED,
+				},
 			},
 		},
 		[LicenseKeyStatus.REVOKED]: {
@@ -29,6 +46,8 @@ export const licenseKeyMachine = setup({
 				GRANT_REGRANTED: {
 					target: LicenseKeyStatus.GRANTED,
 					guard: "revokedByGrant",
+					description:
+						"its revoked benefit grant is given again and the key was revoked with that grant",
 				},
 			},
 		},
