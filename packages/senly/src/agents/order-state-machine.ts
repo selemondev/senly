@@ -61,6 +61,11 @@ const assertAgentOrderTransition = (
 	);
 };
 
+export const agentOrderApprovalWindowElapsed = (
+	order: Pick<AgentOrderRecord, "approval_expires_at">,
+	now = nowUnix(),
+) => order.approval_expires_at <= now;
+
 export const getInitialAgentOrderState = (): {
 	status: AgentOrderStatus.REQUIRES_APPROVAL;
 } => ({
