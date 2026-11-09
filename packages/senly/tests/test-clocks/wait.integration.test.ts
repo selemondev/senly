@@ -18,6 +18,7 @@ describe.skipIf(skip !== null)(
 	() => {
 		let kit: TestDatabase;
 		let queuedClockIds: string[] = [];
+		let jobReads = 0;
 
 		const contextFor = () =>
 			// SAFETY: the wait and the lost-advance check read only these fields; a full PaymentContext needs Redis.
@@ -31,10 +32,12 @@ describe.skipIf(skip !== null)(
 				internalAdapter: kit.internalAdapter,
 				internalQueues: {
 					testClock: {
-						getJobs: async () =>
-							queuedClockIds.map((id) => ({
+						getJobs: async () => {
+							jobReads += 1;
+							return queuedClockIds.map((id) => ({
 								data: { data: { test_clock_id: id } },
-							})),
+							}));
+						},
 					},
 				},
 				runtimeEvents: { emit: <T>(value: T) => value },
@@ -104,14 +107,15 @@ describe.skipIf(skip !== null)(
 			).toBe(TestClockStatus.FAILED);
 		}, 15_000);
 
-		it("keeps waiting while the advance job is still queued", async () => {
+		it("keeps waiting while the advance job is still queued, reading the queue at most every 5 s", async () => {
 			const clock = await advancingClock(120_000);
 			queuedClockIds = [clock.id];
+			jobReads = 0;
 
 			const error = await waitForTestClockAdvance(
 				contextFor(),
 				clock.id,
-				300,
+				1_000,
 			).then(
 				() => null,
 				(caught: unknown) => caught,
@@ -119,8 +123,9 @@ describe.skipIf(skip !== null)(
 
 			expect(error).toMatchObject({
 				errorCode: "TEST_CLOCK_WAIT_TIMEOUT",
-				context: { test_clock_id: clock.id, timeout_ms: 300 },
+				context: { test_clock_id: clock.id, timeout_ms: 1_000 },
 			});
+			expect(jobReads).toBe(1);
 			expect(
 				(await kit.internalAdapter.findTestClockById(clock.id))?.status,
 			).toBe(TestClockStatus.ADVANCING);

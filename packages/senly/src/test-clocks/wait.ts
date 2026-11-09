@@ -13,6 +13,7 @@ import type { PaymentContext, TestClockResponse } from "@/core/types/context";
 import { failLostTestClockAdvance } from "./advance";
 
 const ADVANCE_POLL_INTERVAL_MS = 100;
+const LOST_CHECK_INTERVAL_MS = 5_000;
 
 const advanceFailedError = (clock: TestClockResponse) => {
 	const context = clock.failure?.context ?? {};
@@ -39,10 +40,13 @@ export const waitForTestClockAdvance = async (
 	timeoutMs: number,
 ): Promise<TestClockResponse> => {
 	const deadline = performance.now() + timeoutMs;
+	let nextLostCheck = 0;
 	for (;;) {
 		const clock = await runWithAdapter(ctx.adapter, async () => {
 			const found = await ctx.internalAdapter.findTestClockById(id);
-			return found && failLostTestClockAdvance(ctx, found);
+			if (!found || performance.now() < nextLostCheck) return found;
+			nextLostCheck = performance.now() + LOST_CHECK_INTERVAL_MS;
+			return failLostTestClockAdvance(ctx, found);
 		});
 		if (!clock) throw new TestClockNotFoundError(id);
 		if (clock.status === TestClockStatus.READY) return clock;
