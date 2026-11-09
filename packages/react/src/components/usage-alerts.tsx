@@ -122,7 +122,7 @@ export function UsageAlerts({
 	const commit = (change: UsageAlertsValue) => {
 		const next = withoutEmptyUsageAlertRules(change);
 		if (value === undefined) setUncontrolled(next);
-		else setValueSync((sync) => emitUsageAlertsValue(sync, next));
+		setValueSync((sync) => emitUsageAlertsValue(sync, next));
 		onChange?.(next);
 		sendSave({ type: "EDIT" });
 	};
