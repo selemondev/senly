@@ -12,13 +12,15 @@ export const paymentIntentMachine = setup({
 				CONFIRM: PaymentIntentStatus.PROCESSING,
 				CANCEL: PaymentIntentStatus.CANCELED,
 				UPDATE: PaymentIntentStatus.REQUIRES_CONFIRMATION,
+				PAYMENT_SUCCEEDED: PaymentIntentStatus.SUCCEEDED,
+				PAYMENT_FAILED: PaymentIntentStatus.FAILED,
 			},
 		},
 		[PaymentIntentStatus.PROCESSING]: {
 			on: {
 				PAYMENT_SUCCEEDED: PaymentIntentStatus.SUCCEEDED,
 				PAYMENT_FAILED: PaymentIntentStatus.FAILED,
-				REQUIRES_ACTION: PaymentIntentStatus.REQUIRES_ACTION,
+				INITIATION_UNSENT: PaymentIntentStatus.REQUIRES_CONFIRMATION,
 				CANCEL: PaymentIntentStatus.CANCELED,
 			},
 		},
@@ -27,6 +29,8 @@ export const paymentIntentMachine = setup({
 				CONFIRM: PaymentIntentStatus.PROCESSING,
 				CANCEL: PaymentIntentStatus.CANCELED,
 				UPDATE: PaymentIntentStatus.REQUIRES_ACTION,
+				PAYMENT_SUCCEEDED: PaymentIntentStatus.SUCCEEDED,
+				PAYMENT_FAILED: PaymentIntentStatus.FAILED,
 			},
 		},
 		[PaymentIntentStatus.SUCCEEDED]: {
@@ -37,10 +41,13 @@ export const paymentIntentMachine = setup({
 				CONFIRM: PaymentIntentStatus.PROCESSING,
 				CANCEL: PaymentIntentStatus.CANCELED,
 				UPDATE: PaymentIntentStatus.FAILED,
+				PAYMENT_SUCCEEDED: PaymentIntentStatus.SUCCEEDED,
 			},
 		},
 		[PaymentIntentStatus.CANCELED]: {
-			type: "final",
+			on: {
+				PAYMENT_SUCCEEDED: PaymentIntentStatus.SUCCEEDED,
+			},
 		},
 	},
 });
@@ -51,4 +58,4 @@ export type PaymentIntentEvent =
 	| { type: "UPDATE" }
 	| { type: "PAYMENT_SUCCEEDED" }
 	| { type: "PAYMENT_FAILED" }
-	| { type: "REQUIRES_ACTION" };
+	| { type: "INITIATION_UNSENT" };
