@@ -2,7 +2,13 @@ import { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { column } from "@/builder/column";
-import { foreignKey, immutable, index, unique } from "@/builder/constraints";
+import {
+	foreignKey,
+	freezeWhen,
+	immutable,
+	index,
+	unique,
+} from "@/builder/constraints";
 import { definePlugin } from "@/builder/plugin";
 import { defineTable } from "@/builder/table";
 import { buildSchema } from "@/engine/compiler";
@@ -375,6 +381,59 @@ describe(
 
 			await apply(migration);
 			expect((await plan()).upToDate).toBe(true);
+		});
+
+		it("replaces an installed freeze guard whose frozen statuses or writable columns changed", async () => {
+			const payments = (frozen: [string, ...string[]], writableNote: boolean) =>
+				buildSchema({
+					tables: {
+						payments: defineTable(
+							"payments",
+							{
+								id: column.uuid("id").primaryKey(),
+								status: column.string("status", { length: 20 }).notNull(),
+								amount: column.integer("amount").notNull(),
+								note: column.text("note"),
+							},
+							(table) => ({
+								guard: freezeWhen(table.status, frozen, {
+									writable: writableNote ? [table.note] : [],
+								}),
+							}),
+						),
+					},
+				});
+			const before = payments(["PAID", "VOID"], false);
+			const after = payments(["PAID"], true);
+			await apply(await plan(false, before));
+			expect((await plan(false, before)).upToDate).toBe(true);
+			await db.exec(
+				`insert into "payments" values ('00000000-0000-0000-0000-000000000001', 'PAID', 10, null), ('00000000-0000-0000-0000-000000000002', 'VOID', 10, null);`,
+			);
+
+			const migration = await plan(false, after);
+			expect(
+				ddl(migration).some((entry) =>
+					entry.sql.startsWith(
+						'create or replace function "senly_guard_payments"()',
+					),
+				),
+			).toBe(true);
+			await apply(migration);
+			expect((await plan(false, after)).upToDate).toBe(true);
+
+			await db.exec(
+				`update "payments" set "status" = 'PAID' where "status" = 'VOID'; update "payments" set "note" = 'receipt' where "status" = 'PAID';`,
+			);
+			await expect(
+				db.exec(`update "payments" set "amount" = 20 where "note" = 'receipt'`),
+			).rejects.toThrow(/guard=freeze/);
+			await expect(
+				db.exec(`update "payments" set "status" = 'VOID'`),
+			).rejects.toThrow(/guard=freeze/);
+			await expect(db.exec(`delete from "payments"`)).rejects.toThrow(
+				/guard=freeze/,
+			);
 		});
 
 		it("appends a new enum label and refuses removed or reordered ones", async () => {

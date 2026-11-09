@@ -214,6 +214,7 @@ export const introspectMysql = async (query: QueryFn): Promise<LiveSchema> => {
 		triggers: triggers.rows.map((row) => ({
 			table: text(row, "table_name"),
 			trigger: text(row, "trigger_name"),
+			body: text(row, "action_statement"),
 		})),
 	});
 	const live: LiveSchema = {

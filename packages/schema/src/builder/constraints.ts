@@ -328,10 +328,11 @@ type FreezeColumnRef<TColumn extends ColumnIR> = TColumn extends {
 		? never
 		: AnyColumnRef<TColumn>;
 
-/** Rejects UPDATE/DELETE once the old row's `column` is in `values`; a NULL value stays writable and TRUNCATE is always refused. */
+/** Rejects UPDATE/DELETE once the old row's `column` is in `values`, except updates that change only `writable` columns; a NULL value stays writable and TRUNCATE is always refused. */
 export const freezeWhen = <TColumn extends ColumnIR>(
 	column: FreezeColumnRef<TColumn>,
 	values: readonly [ColumnValue<TColumn>, ...ColumnValue<TColumn>[]],
+	options: { writable?: readonly AnyColumnRef[] } = {},
 ): MutationGuardIR => ({
 	kind: "mutation_guard",
 	name: "freeze_when",
@@ -340,6 +341,9 @@ export const freezeWhen = <TColumn extends ColumnIR>(
 		kind: "old_column_in",
 		column: column.name,
 		values: [...values] as ExpressionValue[],
+		...(options.writable?.length
+			? { writable: options.writable.map((entry) => entry.name) }
+			: {}),
 	},
 	metadata: { guard: "freeze_when" },
 });
