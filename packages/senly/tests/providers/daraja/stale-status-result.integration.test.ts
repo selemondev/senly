@@ -31,7 +31,7 @@ import {
 const skip = integrationUnavailableReason();
 
 describe.skipIf(skip !== null)(
-	"Daraja status Result for a reversed payment (real PostgreSQL)",
+	"Daraja status Result for a completed or reversed payment (real PostgreSQL)",
 	{ timeout: 60_000 },
 	() => {
 		let kit: TestDatabase;
@@ -162,6 +162,7 @@ describe.skipIf(skip !== null)(
 
 		const ignoredWarning = (
 			transactionId: string,
+			currentStatus: TransactionStatus,
 			reportedStatus: TransactionStatus,
 		) => ({
 			message:
@@ -169,7 +170,7 @@ describe.skipIf(skip !== null)(
 			fields: expect.objectContaining({
 				code: "DARAJA_TRANSACTION_STATUS_RESULT_IGNORED",
 				transactionId,
-				currentStatus: TransactionStatus.REVERSED,
+				currentStatus,
 				reportedStatus,
 			}),
 		});
@@ -195,7 +196,11 @@ describe.skipIf(skip !== null)(
 			);
 			expect(await recordedResultStatuses()).toEqual(["ignored"]);
 			expect(warnings).toEqual([
-				ignoredWarning(payment.id, TransactionStatus.COMPLETED),
+				ignoredWarning(
+					payment.id,
+					TransactionStatus.REVERSED,
+					TransactionStatus.COMPLETED,
+				),
 			]);
 		});
 
@@ -214,7 +219,11 @@ describe.skipIf(skip !== null)(
 			);
 			expect(await recordedResultStatuses()).toEqual(["ignored"]);
 			expect(warnings).toEqual([
-				ignoredWarning(payment.id, TransactionStatus.FAILED),
+				ignoredWarning(
+					payment.id,
+					TransactionStatus.REVERSED,
+					TransactionStatus.FAILED,
+				),
 			]);
 		});
 
@@ -243,6 +252,56 @@ describe.skipIf(skip !== null)(
 
 			expect(outcome).not.toHaveProperty("rejection");
 
+			expect(await transactionStatus(payment.id)).toBe(
+				TransactionStatus.COMPLETED,
+			);
+			expect(await recordedResultStatuses()).toEqual(["processed"]);
+			expect(warnings).toEqual([]);
+		});
+
+		test.each(["Declined", "Cancelled", "Expired"])(
+			"a COMPLETED payment stays COMPLETED on a %s Result",
+			async (reported) => {
+				const { payment, receipt } = await seedPayment(
+					TransactionStatus.COMPLETED,
+				);
+
+				const outcome = await deliverStatusResult(receipt, reported);
+
+				expect(outcome).toMatchObject({
+					kind: "transaction_status",
+					matched: true,
+					rejection: "transaction_status_not_allowed",
+				});
+				expect(darajaCallbackOutcome(outcome)).toMatchObject({
+					outcome: ProviderCallbackOutcome.REFUSED,
+					outcome_code: "transaction_status_not_allowed",
+				});
+				expect(await transactionStatus(payment.id)).toBe(
+					TransactionStatus.COMPLETED,
+				);
+				expect(await recordedResultStatuses()).toEqual(["ignored"]);
+				expect(warnings).toEqual([
+					ignoredWarning(
+						payment.id,
+						TransactionStatus.COMPLETED,
+						TransactionStatus.FAILED,
+					),
+				]);
+			},
+		);
+
+		test("a repeated Completed Result on a COMPLETED payment is processed", async () => {
+			const { payment, receipt } = await seedPayment(
+				TransactionStatus.COMPLETED,
+			);
+
+			const outcome = await deliverStatusResult(receipt, "Completed");
+
+			expect(outcome).not.toHaveProperty("rejection");
+			expect(darajaCallbackOutcome(outcome)).toMatchObject({
+				outcome: ProviderCallbackOutcome.PROCESSED,
+			});
 			expect(await transactionStatus(payment.id)).toBe(
 				TransactionStatus.COMPLETED,
 			);
