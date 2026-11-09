@@ -6,7 +6,10 @@ import {
 	IdempotencyKeyReuseError,
 	paymentErrorFor,
 } from "@senly/errors";
-import { transitionPaymentIntent } from "@senly/machines/payment_intent/payment_intent.transition.machine";
+import {
+	paymentIntentLifecycle,
+	transitionPaymentIntent,
+} from "@senly/machines/payment_intent/payment_intent.transition.machine";
 import type { Currency, Providers } from "@senly/shared";
 import {
 	AuditAction,
@@ -386,6 +389,10 @@ const assertInvoiceAcceptsPayment = (
 	}
 };
 
+const INITIATION_UNSENT_SOURCES = paymentIntentLifecycle.sources({
+	type: "INITIATION_UNSENT",
+});
+
 const revertUnsentConfirmation = (
 	ctx: PaymentIntentRouteContext,
 	paymentIntent: PaymentIntentResponse,
@@ -404,7 +411,7 @@ const revertUnsentConfirmation = (
 			const reverted =
 				await ctx.context.internalAdapter.updatePaymentIntentStatusIfCurrent(
 					paymentIntent.id,
-					[PaymentIntentStatus.PROCESSING],
+					INITIATION_UNSENT_SOURCES,
 					{
 						status: PaymentIntentStatus.REQUIRES_CONFIRMATION,
 						last_error: paymentErrorFor(

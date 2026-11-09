@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 
 import { ApiError, CodedError, paymentErrorFor } from "@senly/errors";
+import { paymentIntentLifecycle } from "@senly/machines/payment_intent/payment_intent.transition.machine";
 import { transitionSubscription } from "@senly/machines/subscription/subscription.transition.machine";
 import {
 	AuditAction,
@@ -355,13 +356,17 @@ const requireSubscriptionQueues = (
 	return queues;
 };
 
+const INITIATION_UNSENT_SOURCES = paymentIntentLifecycle.sources({
+	type: "INITIATION_UNSENT",
+});
+
 const recoverSubscriptionPaymentIntentInitiationFailure = async (
 	ctx: SubscriptionRouteContext,
 	paymentIntentId: string,
 ) => {
 	await ctx.context.internalAdapter.updatePaymentIntentStatusIfCurrent(
 		paymentIntentId,
-		[PaymentIntentStatus.PROCESSING],
+		INITIATION_UNSENT_SOURCES,
 		{
 			status: PaymentIntentStatus.REQUIRES_CONFIRMATION,
 			last_error: paymentErrorFor("payment_initiation_failed", realClock.now()),

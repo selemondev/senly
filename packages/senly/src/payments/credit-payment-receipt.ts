@@ -81,6 +81,9 @@ const STK_CANDIDATE_PAGE = 100;
 
 const STK_RECEIPT_LOOKBACK_MS = 30 * 60_000;
 const STK_RECEIPT_LEAD_MS = 60_000;
+export const BALANCE_FUNDING_SUCCEEDABLE_STATUSES = [
+	PaymentIntentStatus.REQUIRES_CONFIRMATION,
+];
 const STK_RECEIPT_STATUSES = [
 	PaymentIntentStatus.SUCCEEDED,
 	PaymentIntentStatus.PROCESSING,
@@ -642,7 +645,7 @@ export const creditPaymentReceipt = async (
 			const paymentIntent =
 				await internalAdapter.updatePaymentIntentStatusIfCurrent(
 					created.id,
-					[PaymentIntentStatus.REQUIRES_CONFIRMATION],
+					BALANCE_FUNDING_SUCCEEDABLE_STATUSES,
 					{
 						status: PaymentIntentStatus.SUCCEEDED,
 						provider_transaction_id: receiptNumber,
