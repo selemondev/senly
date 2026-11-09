@@ -39,12 +39,13 @@
 		limitedUsageMeters,
 		serializeUsageAlerts,
 		toggleUsageAlertChannel,
-		type UsageAlertsSaveStatus,
+		usageAlertsSaveMachine,
 		usageAlertsStatusText,
 		withoutEmptyUsageAlertRules,
 	} from "@senly/billing-core";
 	import { untrack } from "svelte";
 
+	import { useMachineActor } from "../../internal/machine-actor.svelte.js";
 	import Button from "../../ui/button.svelte";
 	import { cn } from "../../ui/cn.js";
 	import Chip from "./UsageAlertsChip.svelte";
@@ -76,10 +77,16 @@
 	let uncontrolled = $state.raw(untrack(() => defaultValue ?? value ?? EMPTY_USAGE_ALERTS_VALUE));
 	const current = $derived(value ?? uncontrolled);
 	let baseline = $state.raw(untrack(() => current));
-	let status = $state<UsageAlertsSaveStatus>("idle");
+	const saveActor = useMachineActor(
+		usageAlertsSaveMachine,
+		undefined,
+		({ value: saved, savedFrom }) => {
+			if (baseline === savedFrom) baseline = saved;
+		},
+	);
+	const status = $derived(saveActor.snapshot.value);
 	let invalid = $state.raw<ReadonlySet<string>>(new Set());
 	let resetKey = $state(0);
-	let saveRun = 0;
 	const valueKey = $derived(value && serializeUsageAlerts(value));
 	let syncedKey = untrack(() => valueKey);
 	let emittedKey: string | undefined;
@@ -110,7 +117,7 @@
 		uncontrolled = next;
 		value = next;
 		onChange?.(next);
-		if (status === "saved" || status === "error") status = "idle";
+		saveActor.send({ type: "EDIT" });
 	}
 
 	function updateRule(id: string, patch: Partial<UsageAlertRule>) {
@@ -130,29 +137,21 @@
 		invalid = next;
 	}
 
-	async function save() {
+	function save() {
 		if (!onSave || !canSave) return;
-		const run = ++saveRun;
-		const snapshot = withoutEmptyUsageAlertRules(current);
-		const savedFrom = baseline;
-		status = "saving";
-		try {
-			await onSave(snapshot);
-			if (run !== saveRun) return;
-			if (baseline === savedFrom) baseline = snapshot;
-			status = "saved";
-		} catch {
-			if (run !== saveRun) return;
-			status = "error";
-		}
+		saveActor.send({
+			type: "SAVE",
+			value: withoutEmptyUsageAlertRules(current),
+			savedFrom: baseline,
+			save: onSave,
+		});
 	}
 
 	function cancel() {
-		saveRun++;
+		saveActor.send({ type: "CANCEL" });
 		invalid = new Set();
 		resetKey += 1;
 		commit(baseline);
-		status = "idle";
 	}
 </script>
 
