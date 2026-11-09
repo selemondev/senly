@@ -143,7 +143,6 @@ export const startConnector = (options: StartConnectorOptions): Connector => {
 		const { promise, resolve, reject } =
 			Promise.withResolvers<ConnectorOutcome>();
 		const timer = setTimeout(() => {
-			cleanup();
 			const error = new Error(
 				`cloudflared did not register a tunnel connection within ${readyTimeoutMs}ms`,
 			);

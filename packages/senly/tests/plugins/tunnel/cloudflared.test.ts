@@ -288,4 +288,32 @@ describe("cloudflared connector", () => {
 			await connector.stop();
 		}
 	}, 10_000);
+
+	it("reports a connection that registers after the readiness timeout", async () => {
+		const binary = await writeStub(
+			'#!/bin/sh\ntrap "exit 0" TERM\nsleep 1\necho "Registered tunnel connection" >&2\nwhile :; do sleep 0.1; done\n',
+		);
+		created.push(binary);
+		let connections = 0;
+
+		const connector = startConnector({
+			binary,
+			token: "tok",
+			origin: "http://localhost:3000",
+			restart: false,
+			readyTimeoutMs: 200,
+			logger: { info: () => {}, warn: () => {}, error: () => {} },
+			onConnected: () => {
+				connections += 1;
+			},
+		});
+		try {
+			await expect(connector.ready).rejects.toThrow(
+				/did not register a tunnel connection within 200ms/,
+			);
+			await vi.waitFor(() => expect(connections).toBe(1), { timeout: 5_000 });
+		} finally {
+			await connector.stop();
+		}
+	}, 10_000);
 });
