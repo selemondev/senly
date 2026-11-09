@@ -24,11 +24,6 @@ export const benefitFulfillmentLifecycle = defineLifecycle<
 			code: "BENEFIT_FULFILLMENT_ALREADY_DELIVERED",
 			status: 400,
 		},
-		[`DELIVER_FAILED:${BenefitFulfillmentStatus.FAILED}`]: {
-			message: "Benefit fulfillment has already failed",
-			code: "BENEFIT_FULFILLMENT_ALREADY_FAILED",
-			status: 400,
-		},
 
 		[`RETRY:${BenefitFulfillmentStatus.PENDING}`]: {
 			message: "Benefit fulfillment has not failed — cannot retry",

@@ -1,5 +1,8 @@
 import { ApiError } from "@senly/errors";
-import { transitionBenefitFulfillment } from "@senly/machines/benefit_fulfillment/benefit_fulfillment.transition.machine";
+import {
+	benefitFulfillmentLifecycle,
+	transitionBenefitFulfillment,
+} from "@senly/machines/benefit_fulfillment/benefit_fulfillment.transition.machine";
 import {
 	BenefitFulfillmentStatus,
 	BenefitGrantStatus,
@@ -49,6 +52,14 @@ const DELIVER_JOB_OPTIONS = {
 	attempts: 5,
 	backoff: { type: "exponential", delay: 5_000 },
 } as const;
+const RESENDABLE_FULFILLMENT_STATUSES = benefitFulfillmentLifecycle.sources({
+	type: "RESEND",
+});
+const DELIVERABLE_FULFILLMENT_STATUSES = benefitFulfillmentLifecycle.sources({
+	type: "DELIVER_SUCCEEDED",
+});
+const REVOKE_FAILABLE_FULFILLMENT_STATUSES =
+	benefitFulfillmentLifecycle.sources({ type: "REVOKE_FAILED" });
 
 type DeliveryMetadata = {
 	owner: string;
@@ -533,7 +544,7 @@ export const github = (options: GithubPluginOptions) => {
 							await recordFulfillmentTransition(jobCtx, {
 								customerId: grant.customer_id,
 								fulfillmentId: fulfillment.id,
-								from: [BenefitFulfillmentStatus.DELIVERED],
+								from: RESENDABLE_FULFILLMENT_STATUSES,
 								patch: {
 									status: BenefitFulfillmentStatus.DELIVERED,
 									metadata: delivered,
@@ -549,10 +560,7 @@ export const github = (options: GithubPluginOptions) => {
 						await recordFulfillmentTransition(jobCtx, {
 							customerId: grant.customer_id,
 							fulfillmentId: fulfillment.id,
-							from: [
-								BenefitFulfillmentStatus.PENDING,
-								BenefitFulfillmentStatus.FAILED,
-							],
+							from: DELIVERABLE_FULFILLMENT_STATUSES,
 							patch: {
 								status: BenefitFulfillmentStatus.DELIVERED,
 								external_ref: username,
@@ -687,10 +695,7 @@ export const github = (options: GithubPluginOptions) => {
 								await recordFulfillmentTransition(jobCtx, {
 									customerId: payload.customerId,
 									fulfillmentId: fulfillment.id,
-									from: [
-										BenefitFulfillmentStatus.PENDING,
-										BenefitFulfillmentStatus.FAILED,
-									],
+									from: REVOKE_FAILABLE_FULFILLMENT_STATUSES,
 									patch: {
 										status: BenefitFulfillmentStatus.FAILED,
 										last_error: `Revoke failed: ${message}`,
