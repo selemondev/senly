@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { JOB_LIST_STATES } from "../../src/lanes/jobs/contract";
 import {
+	backlogBreakdown,
 	backlogState,
 	buildAttention,
 	hourlyPeak,
@@ -58,9 +59,26 @@ describe("queue backlog", () => {
 
 	it("names a state only when it holds the whole backlog", () => {
 		expect(backlogState(queue("q", { counts: { paused: 4 } }))).toBe("paused");
+		expect(backlogState(queue("q", { counts: { prioritized: 3 } }))).toBe(
+			"prioritized",
+		);
 		expect(
 			backlogState(queue("q", { counts: { waiting: 5, prioritized: 3 } })),
 		).toBeUndefined();
+	});
+
+	it("breaks a mixed backlog down by state and leaves a single-state backlog alone", () => {
+		expect(
+			backlogBreakdown(
+				queue("q", {
+					counts: { waiting: 5, prioritized: 3, "waiting-children": 1 },
+				}),
+			),
+		).toBe("5 waiting, 3 prioritized, 1 waiting on children");
+		expect(
+			backlogBreakdown(queue("q", { counts: { prioritized: 3 } })),
+		).toBeUndefined();
+		expect(backlogBreakdown(queue("q"))).toBeUndefined();
 	});
 });
 
@@ -275,6 +293,18 @@ describe("overview totals", () => {
 		const stats = overviewStats(overview([queue("a", { workers: null })]));
 		expect(stats.workers).toBeNull();
 		expect(stats.errorRate).toBeNull();
+	});
+
+	it("counts prioritized and child-waiting jobs as waiting", () => {
+		const stats = overviewStats(
+			overview([
+				queue("a", { counts: { prioritized: 3 } }),
+				queue("b", { counts: { "waiting-children": 2 } }),
+				queue("c", { counts: { delayed: 4 } }),
+			]),
+		);
+		expect(stats.waiting).toBe(5);
+		expect(stats.waitingQueues).toBe(2);
 	});
 
 	it("sums every queue per hour, lining a shorter series up with the current hour", () => {
