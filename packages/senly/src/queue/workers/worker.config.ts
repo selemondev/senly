@@ -24,7 +24,7 @@ import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { sweepExpiredCheckoutSessions } from "@/core/checkout/expire-session";
 import {
 	DARAJA_BREAKER_RESET_MS,
-	isBreakerOpen,
+	isBreakerRefusal,
 	type ProviderCircuitBreakers,
 } from "@/core/circuit-breaker";
 import { now, realClock } from "@/core/context/clock";
@@ -335,7 +335,7 @@ export const REVERSAL_BREAKER_WAIT_CAP_MS = 60 * 60_000;
 const delayWhileBreakerOpen =
 	(job: Job<PaymentJobData>, token: string | undefined, waitCapMs: number) =>
 	async (error: unknown): Promise<never> => {
-		if (!isBreakerOpen(error)) throw error;
+		if (!isBreakerRefusal(error)) throw error;
 		if (realClock.now().getTime() - job.timestamp >= waitCapMs) throw error;
 		createWorkerLog({
 			queue: {
@@ -406,6 +406,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 					next_retry_at: null,
 				},
 			);
+			breakers.webhook.evict(stripPrefix(delivery.endpoint_id));
 			return;
 		}
 
@@ -605,7 +606,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 					: new WebhookDeliveryError(
 							err instanceof Error ? err.message : String(err),
 							true,
-							{ countsAsEndpointFailure: !isBreakerOpen(err) },
+							{ countsAsEndpointFailure: !isBreakerRefusal(err) },
 						);
 			if (failure.retryable && failure.retryDelayMs === undefined) {
 				failure.retryDelayMs = getWebhookRetryDelay(attempt);
@@ -656,6 +657,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 						requestId,
 					},
 				);
+				breakers.webhook.evict(endpoint.id);
 			} else if (failure.countsAsEndpointFailure) {
 				const failedAt = realClock.now();
 				const failing = await internalAdapter.recordWebhookEndpointFailure(
@@ -676,6 +678,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 							requestId,
 						},
 					);
+					breakers.webhook.evict(endpoint.id);
 				}
 			}
 

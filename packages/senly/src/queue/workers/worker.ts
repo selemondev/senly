@@ -68,7 +68,7 @@ import {
 	isCheckoutCollectingInvoice,
 } from "@/core/checkout/subscription-checkout";
 import {
-	isBreakerOpen,
+	isBreakerRefusal,
 	type ProviderCircuitBreakers,
 } from "@/core/circuit-breaker";
 import { queueAfterTransactionHook, runWithTransaction } from "@/core/context";
@@ -771,7 +771,7 @@ const pushStk = async (
 			return pushCall;
 		});
 	} catch (err) {
-		if (isBreakerOpen(err)) {
+		if (isBreakerRefusal(err)) {
 			await mergeProviderMetadata(
 				internalAdapter,
 				data.payment_intent_id,
@@ -2964,7 +2964,7 @@ const reverseRefund = async (
 			}),
 		)) as NormalizedReversalAck;
 	} catch (err) {
-		if (isBreakerOpen(err)) {
+		if (isBreakerRefusal(err)) {
 			await internalAdapter.updateRefund(data.refund_id, {
 				provider_metadata: {
 					...claimedMetadata,
