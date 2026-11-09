@@ -38,7 +38,7 @@ import { toast } from "@senly/ui/toast";
 import { ToggleGroup, ToggleGroupItem } from "@senly/ui/toggle-group";
 import { Link } from "@tanstack/react-router";
 import { Plus, TriangleAlert, X } from "lucide-react";
-import { useCallback, useId, useState } from "react";
+import { useCallback, useId, useRef, useState } from "react";
 import type { ChangeEvent, ReactElement } from "react";
 
 import { priceUpdateInputSchema } from "../../../../src/lanes/domain/contract";
@@ -52,8 +52,7 @@ import type {
 } from "../../../../src/lanes/domain/contract";
 import { MeterPicker } from "../../components/meter-picker";
 import { SheetError } from "../../components/sheet-error";
-import { useCurrent } from "../../components/use-current";
-import { useResetOnOpen } from "../../components/use-reset-on-open";
+import { useWriteDialog } from "../../components/use-write-dialog";
 import { disabledActionLabel, READ_ONLY_REASON } from "../../lib/detail-copy";
 import { keepNumberText } from "../../lib/number-text";
 import {
@@ -723,42 +722,36 @@ export const PriceCreateSheet = ({
 }): ReactElement => {
 	const client = useDomainClient();
 	const source = prefill === undefined ? null : JSON.stringify(prefill);
-	const [saving, setSaving] = useState<{
-		source: string | null;
-		form: CreateForm;
-	} | null>(null);
-	const ownsSave = (saving?.source ?? null) === source;
-	const inline = open && ownsSave;
-	const create = useCreatePrice(client, inline ? "inline" : "toast");
 	const [form, setForm] = useState<CreateForm>(() => createFormFor(prefill));
-	const [errors, setErrors] = useState<PriceFormErrors>({});
-	const [discarding, setDiscarding] = useState(false);
-	const failure = ownsSave ? create.error : null;
+	const savedForm = useRef(form);
+	const reseed = (): void => setForm(createFormFor(prefill));
+	const dialog = useWriteDialog<PriceFormErrors>({
+		open,
+		onOpenChange,
+		dirty: JSON.stringify(form.values) !== JSON.stringify(form.shown),
+		noErrors: {},
+		resetRequests: () => create.reset(),
+		subject: source,
+		seed: reseed,
+		resume: () => setForm(savedForm.current),
+		clearForm: reseed,
+	});
+	const { errors, setErrors, pending } = dialog;
+	const create = useCreatePrice(
+		client,
+		open && dialog.ownsWrite ? "inline" : "toast",
+	);
+	const failure = dialog.ownsWrite ? create.error : null;
 	const refusal = failure === null ? null : priceCreateFailure(failure);
-	const [seeded, setSeeded] = useState({ open, source });
 	const [body, focusInvalid] = useInvalidFocus(
 		priceFieldOrder(form.values.tiers),
 	);
-	useResetOnOpen(open, create);
-	const shown = useCurrent(inline);
 	const revealFailure = useCallback((node: HTMLDivElement | null) => {
 		node?.scrollIntoView({ block: "nearest" });
 	}, []);
 
-	if (seeded.open !== open || seeded.source !== source) {
-		setSeeded({ open, source });
-		if (open) {
-			setForm(
-				create.isPending && saving !== null && ownsSave
-					? saving.form
-					: createFormFor(prefill),
-			);
-			setErrors({});
-		}
-	}
-
 	const submit = (): void => {
-		if (create.isPending) return;
+		if (pending) return;
 		const verdict = validatePriceCreate(form.values, productId);
 		if (verdict.state === "invalid") {
 			setErrors(verdict.errors);
@@ -766,7 +759,8 @@ export const PriceCreateSheet = ({
 			return;
 		}
 		setErrors({});
-		setSaving({ source, form });
+		savedForm.current = form;
+		dialog.submitted();
 		create.mutate(verdict.input, {
 			onSuccess: (result) => {
 				if ("price" in result) {
@@ -775,33 +769,15 @@ export const PriceCreateSheet = ({
 						description: priceLine(result.price),
 					});
 				}
-				if (shown.current) onOpenChange(false);
+				dialog.succeeded();
 				onCreated(result, verdict.input.makeDefault === true);
 			},
+			onError: () => dialog.failed(),
 		});
 	};
 
-	const discard = (): void => {
-		setDiscarding(false);
-		setForm(createFormFor(prefill));
-		setErrors({});
-		onOpenChange(false);
-	};
-
-	const close = (next: boolean): void => {
-		if (next || create.isPending) {
-			onOpenChange(next);
-			return;
-		}
-		if (JSON.stringify(form.values) !== JSON.stringify(form.shown)) {
-			setDiscarding(true);
-			return;
-		}
-		onOpenChange(false);
-	};
-
 	return (
-		<Sheet open={open} onOpenChange={close}>
+		<Sheet {...dialog.sheet}>
 			<SheetContent side="right" className="customer-sheet">
 				<SheetHeader>
 					<SheetTitle>
@@ -817,7 +793,7 @@ export const PriceCreateSheet = ({
 					<PriceFormFields
 						values={form.values}
 						errors={errors}
-						disabled={create.isPending}
+						disabled={pending}
 						onChange={(patch) =>
 							setForm((current) => ({
 								...current,
@@ -838,15 +814,11 @@ export const PriceCreateSheet = ({
 					<SheetClose render={<Button variant="outline" size="sm" />}>
 						Cancel
 					</SheetClose>
-					<Button size="sm" pending={create.isPending} onClick={submit}>
+					<Button size="sm" pending={pending} onClick={submit}>
 						Create price
 					</Button>
 				</SheetFooter>
-				<DiscardGuard
-					open={discarding}
-					onOpenChange={setDiscarding}
-					onDiscard={discard}
-				/>
+				<DiscardGuard {...dialog.discardGuard} />
 			</SheetContent>
 		</Sheet>
 	);
@@ -878,26 +850,24 @@ export const PriceEditSheet = ({
 	const client = useDomainClient();
 	const update = useUpdatePrice(client, price.id, open ? "inline" : "toast");
 	const [form, setForm] = useState<EditForm>(() => editFormFor(price));
-	const [errors, setErrors] = useState<MetadataErrors>({});
-	const [discarding, setDiscarding] = useState(false);
-	const [seeded, setSeeded] = useState(open);
-	const [body, focusInvalid] = useInvalidFocus([]);
-	useResetOnOpen(open, update);
-
-	if (seeded !== open) {
-		setSeeded(open);
-		if (open && !update.isPending) {
-			setForm(editFormFor(price));
-			setErrors({});
-		}
-	}
-
 	const metadata = metadataPatch(form.shown.metadata, form.values.metadata);
 	const changed =
 		form.values.active !== form.shown.active || metadata.state !== "unchanged";
+	const reseed = (): void => setForm(editFormFor(price));
+	const dialog = useWriteDialog<MetadataErrors>({
+		open,
+		onOpenChange,
+		dirty: changed,
+		noErrors: {},
+		resetRequests: update.reset,
+		seed: reseed,
+		clearForm: reseed,
+	});
+	const { errors, setErrors, pending } = dialog;
+	const [body, focusInvalid] = useInvalidFocus([]);
 
 	const submit = (): void => {
-		if (update.isPending) return;
+		if (pending) return;
 		if (metadata.state === "invalid") {
 			const invalid = { metadataRows: metadata.rows };
 			setErrors(invalid);
@@ -924,38 +894,21 @@ export const PriceEditSheet = ({
 			return;
 		}
 		setErrors({});
+		dialog.submitted();
 		update.mutate(parsed.data, {
 			onSuccess: (saved) => {
 				toast.success({
 					title: "Price updated",
 					description: priceLine(saved),
 				});
-				onOpenChange(false);
+				dialog.succeeded();
 			},
+			onError: () => dialog.failed(),
 		});
 	};
 
-	const discard = (): void => {
-		setDiscarding(false);
-		setForm(editFormFor(price));
-		setErrors({});
-		onOpenChange(false);
-	};
-
-	const close = (next: boolean): void => {
-		if (next || update.isPending) {
-			onOpenChange(next);
-			return;
-		}
-		if (changed) {
-			setDiscarding(true);
-			return;
-		}
-		onOpenChange(false);
-	};
-
 	return (
-		<Sheet open={open} onOpenChange={close}>
+		<Sheet {...dialog.sheet}>
 			<SheetContent side="right" className="customer-sheet">
 				<SheetHeader>
 					<SheetTitle>Edit price</SheetTitle>
@@ -967,7 +920,7 @@ export const PriceEditSheet = ({
 						<label className="price-sheet__check">
 							<Switch
 								checked={form.values.active}
-								disabled={update.isPending}
+								disabled={pending}
 								onCheckedChange={(active: boolean) =>
 									setForm((current) => ({
 										...current,
@@ -983,7 +936,7 @@ export const PriceEditSheet = ({
 						<MetadataEditor
 							rows={form.values.metadata}
 							errors={errors}
-							disabled={update.isPending}
+							disabled={pending}
 							onMetadata={(rows) =>
 								setForm((current) => ({
 									...current,
@@ -998,15 +951,11 @@ export const PriceEditSheet = ({
 					<SheetClose render={<Button variant="outline" size="sm" />}>
 						Cancel
 					</SheetClose>
-					<Button size="sm" pending={update.isPending} onClick={submit}>
+					<Button size="sm" pending={pending} onClick={submit}>
 						Save price
 					</Button>
 				</SheetFooter>
-				<DiscardGuard
-					open={discarding}
-					onOpenChange={setDiscarding}
-					onDiscard={discard}
-				/>
+				<DiscardGuard {...dialog.discardGuard} />
 			</SheetContent>
 		</Sheet>
 	);

@@ -70,12 +70,14 @@
     "@tanstack/react-router": "^1.170.45",
     "@tanstack/react-table": "^9.3.1",
     "@tanstack/react-virtual": "^3.14.21",
+    "@xstate/react": "^6.1.0",
     "jiti": "^2.7.0",
     "lucide-react": "^1.58.0",
     "motion": "^14.3.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "sql-formatter": "^15.9.0",
+    "xstate": "^5.33.2",
     "zod": "^4.6.7"
   },
   "devDependencies": {
