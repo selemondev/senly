@@ -4,7 +4,7 @@ import type {
 	SubscriptionSummary,
 } from "../../../../src/lanes/domain/contract";
 import { formatMoney } from "../../lib/domain-format";
-import { cancelsAtPeriodEnd } from "./actions";
+import { cancelsAtPeriodEnd, subscriptionEnded } from "./actions";
 
 export const SUBSCRIPTION_STATUS_LABELS: Record<SubscriptionStatus, string> = {
 	INCOMPLETE: "Incomplete",
@@ -82,7 +82,7 @@ export const periodEnd = (
 		"status" | "cancelAtPeriodEnd" | "canceledAt" | "currentPeriodEnd"
 	>,
 ): { prefix: "Ended" | "Ends" | "Renews"; at: string } | null => {
-	if (row.status === "CANCELED" || row.status === "INCOMPLETE_EXPIRED") {
+	if (subscriptionEnded(row.status)) {
 		const at = row.cancelAtPeriodEnd
 			? (row.currentPeriodEnd ?? row.canceledAt)
 			: (row.canceledAt ?? row.currentPeriodEnd);

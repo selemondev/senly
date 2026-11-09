@@ -77,7 +77,7 @@ export type Payment<Options extends SenlyOptions = SenlyOptions> = {
 	close: () => Promise<void>;
 } & FlattenEndpoint<SenlyEndpointTree> & {
 		testClocks: {
-			/** Advances the clock and resolves once it is READY; throws TEST_CLOCK_ADVANCE_FAILED on failure. */
+			/** Advances the clock and resolves once it is READY; throws TEST_CLOCK_ADVANCE_FAILED when the advance fails or its job is lost, and TEST_CLOCK_WAIT_TIMEOUT when the clock is still advancing after `timeoutMs`. */
 			advanceAndWait: TestClockAdvanceAndWait;
 		};
 	} & PluginNamespacesFromPlugins<Options["plugins"]>;

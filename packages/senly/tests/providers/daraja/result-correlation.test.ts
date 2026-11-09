@@ -54,7 +54,7 @@ const setup = () => {
 			reference === TRANSACTION.provider_reference ? TRANSACTION : null,
 		),
 		findProviderEventRecord: vi.fn(async () => null),
-		updateTransactionStatus: vi.fn(async () => null),
+		updateTransactionStatusIfCurrent: vi.fn(async () => null),
 		createProviderEventRecord: vi.fn(async () => null),
 	};
 	const add = vi.fn(async () => null);
@@ -81,7 +81,9 @@ describe("Daraja Result correlation", () => {
 			rejection: "unknown_originator_conversation",
 		});
 		expect(add).not.toHaveBeenCalled();
-		expect(internalAdapter.updateTransactionStatus).not.toHaveBeenCalled();
+		expect(
+			internalAdapter.updateTransactionStatusIfCurrent,
+		).not.toHaveBeenCalled();
 	});
 
 	test("a reversal Result carrying both stored conversation ids queues the refund result", async () => {
@@ -120,7 +122,9 @@ describe("Daraja Result correlation", () => {
 		expect(
 			internalAdapter.findTransactionByProviderReference,
 		).not.toHaveBeenCalled();
-		expect(internalAdapter.updateTransactionStatus).not.toHaveBeenCalled();
+		expect(
+			internalAdapter.updateTransactionStatusIfCurrent,
+		).not.toHaveBeenCalled();
 	});
 
 	test("a status Result for a query Senly issued updates the transaction", async () => {
@@ -152,8 +156,15 @@ describe("Daraja Result correlation", () => {
 			matched: true,
 			transaction_id: "txn_1",
 		});
-		expect(internalAdapter.updateTransactionStatus).toHaveBeenCalledWith(
+		expect(
+			internalAdapter.updateTransactionStatusIfCurrent,
+		).toHaveBeenCalledWith(
 			"txn_1",
+			[
+				TransactionStatus.PENDING,
+				TransactionStatus.COMPLETED,
+				TransactionStatus.FAILED,
+			],
 			expect.objectContaining({ status: TransactionStatus.COMPLETED }),
 		);
 	});
@@ -188,6 +199,8 @@ describe("Daraja Result correlation", () => {
 			refund_id: REFUND.id,
 		});
 		expect(add).toHaveBeenCalledTimes(1);
-		expect(internalAdapter.updateTransactionStatus).not.toHaveBeenCalled();
+		expect(
+			internalAdapter.updateTransactionStatusIfCurrent,
+		).not.toHaveBeenCalled();
 	});
 });

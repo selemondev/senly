@@ -1,5 +1,6 @@
 import { ApiError, TestClockAdvanceFailedError } from "@senly/errors";
-import { AuditActor, EventsEnum } from "@senly/shared";
+import { testClockLifecycle } from "@senly/machines/test_clock/test_clock.transition.machine";
+import { AuditActor, EventsEnum, TestClockStatus } from "@senly/shared";
 import type { Job, JobType } from "bullmq";
 
 import { expireMeterCreditWithState } from "@/core/benefits/credit-expiry";
@@ -361,11 +362,20 @@ const LIVE_ADVANCE_JOB_STATES: JobType[] = [
 	"waiting-children",
 ];
 
+const ADVANCE_SUCCEEDED_FROM = testClockLifecycle.sources({
+	type: "ADVANCE_SUCCEEDED",
+});
+const ADVANCE_FAILED_FROM = testClockLifecycle.sources({
+	type: "ADVANCE_FAILED",
+});
+const ADVANCE_LOST_FROM = testClockLifecycle.sources({ type: "ADVANCE_LOST" });
+
 type SettleDeps = Parameters<typeof settleTestClock>[0];
 
 const settleFailed = async (
 	deps: SettleDeps,
 	testClockId: string,
+	from: TestClockStatus[],
 	failedAt: Date,
 	step: FailedStep,
 	cause: { code: string; message: string },
@@ -376,15 +386,21 @@ const settleFailed = async (
 		event: step,
 		cause,
 	});
-	return settleTestClock(deps, testClockId, EventsEnum.TEST_CLOCK_FAILED, {
-		status: "FAILED",
-		advance_target: null,
-		failure: {
-			code: failure.errorCode,
-			message: failure.message,
-			context: failure.context ?? {},
+	return settleTestClock(
+		deps,
+		testClockId,
+		EventsEnum.TEST_CLOCK_FAILED,
+		from,
+		{
+			status: TestClockStatus.FAILED,
+			advance_target: null,
+			failure: {
+				code: failure.errorCode,
+				message: failure.message,
+				context: failure.context ?? {},
+			},
 		},
-	});
+	);
 };
 
 export const failDeadTestClockAdvance = async (
@@ -393,7 +409,7 @@ export const failDeadTestClockAdvance = async (
 	error: unknown,
 ): Promise<void> => {
 	const clock = await deps.internalAdapter.findTestClockById(testClockId);
-	if (clock?.status !== "ADVANCING") return;
+	if (!clock || !ADVANCE_FAILED_FROM.includes(clock.status)) return;
 	deps.context.logger.error(
 		error instanceof Error ? error : new Error(String(error)),
 		{ details: { operation: "test_clock_advance", testClockId } },
@@ -401,6 +417,7 @@ export const failDeadTestClockAdvance = async (
 	await settleFailed(
 		deps,
 		testClockId,
+		ADVANCE_FAILED_FROM,
 		new Date(clock.frozen_time * 1000),
 		advanceStep(testClockId),
 		internalCause,
@@ -411,7 +428,7 @@ export const failLostTestClockAdvance = async (
 	context: PaymentContext,
 	clock: TestClockResponse,
 ): Promise<TestClockResponse> => {
-	if (clock.status !== "ADVANCING") return clock;
+	if (!ADVANCE_LOST_FROM.includes(clock.status)) return clock;
 	const idleMs = realClock.now().getTime() - clock.updated_at * 1000;
 	if (idleMs < TEST_CLOCK_ADVANCE_LOST_AFTER_MS) return clock;
 	const queue = context.internalQueues?.testClock;
@@ -446,6 +463,7 @@ export const failLostTestClockAdvance = async (
 			apiVersion: context.version,
 		},
 		clock.id,
+		ADVANCE_LOST_FROM,
 		new Date(clock.frozen_time * 1000),
 		advanceStep(clock.id),
 		lostCause,
@@ -459,7 +477,11 @@ export const runTestClockAdvance = async (
 ): Promise<void> => {
 	const { internalAdapter } = deps;
 	const clock = await internalAdapter.findTestClockById(testClockId);
-	if (!clock || clock.status !== "ADVANCING" || clock.advance_target === null) {
+	if (
+		!clock ||
+		!ADVANCE_SUCCEEDED_FROM.includes(clock.status) ||
+		clock.advance_target === null
+	) {
 		return;
 	}
 	const target = new Date(clock.advance_target * 1000);
@@ -485,7 +507,14 @@ export const runTestClockAdvance = async (
 				details: { operation: "test_clock_advance", testClockId, event: step },
 			},
 		);
-		await settleFailed(deps, testClockId, current, step, cause);
+		await settleFailed(
+			deps,
+			testClockId,
+			ADVANCE_FAILED_FROM,
+			current,
+			step,
+			cause,
+		);
 	};
 
 	try {
@@ -546,12 +575,18 @@ export const runTestClockAdvance = async (
 			undrained = true;
 		}
 
-		await settleTestClock(deps, testClockId, EventsEnum.TEST_CLOCK_READY, {
-			status: "READY",
-			frozen_time: target,
-			advance_target: null,
-			failure: null,
-		});
+		await settleTestClock(
+			deps,
+			testClockId,
+			EventsEnum.TEST_CLOCK_READY,
+			ADVANCE_SUCCEEDED_FROM,
+			{
+				status: TestClockStatus.READY,
+				frozen_time: target,
+				advance_target: null,
+				failure: null,
+			},
+		);
 	} catch (error) {
 		await fail(advanceStep(testClockId), internalCause, error);
 	}

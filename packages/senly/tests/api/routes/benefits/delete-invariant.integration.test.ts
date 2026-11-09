@@ -210,6 +210,27 @@ describe.skipIf(skip !== null)(
 			}
 		});
 
+		test("delete revokes FAILED grants", async () => {
+			const customer = await seedCustomer();
+			const intent = await seedPaidIntent(customer.id);
+			const benefit = await seedBenefit();
+			const grant = await seedGrant(benefit.id, customer.id, intent.id);
+			await kit.internalAdapter.updateBenefitGrantStatusIfCurrent(
+				grant.id,
+				[BenefitGrantStatus.PENDING],
+				{
+					status: BenefitGrantStatus.FAILED,
+					error: "license key issue failed",
+				},
+			);
+
+			await remove(benefit.id);
+
+			const [row] = await grantRows(benefit.id);
+			expect(row?.status).toBe("REVOKED");
+			expect(row?.revoked_at).toBeInstanceOf(Date);
+		});
+
 		test("delete racing a grant: exactly one wins", async () => {
 			const customer = await seedCustomer();
 			const intent = await seedPaidIntent(customer.id);

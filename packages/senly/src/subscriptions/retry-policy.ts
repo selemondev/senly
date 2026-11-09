@@ -208,7 +208,6 @@ export const planNextRetry = (input: {
 	config: ResolvedDunningConfig;
 }): {
 	retryClass: RetryClass;
-	countsAttempt: boolean;
 	nextAttemptAt: Date | null;
 	episodeEnd: Date;
 } => {
@@ -219,7 +218,6 @@ export const planNextRetry = (input: {
 	if (retryClass === "stop") {
 		return {
 			retryClass,
-			countsAttempt: false,
 			nextAttemptAt: null,
 			episodeEnd,
 		};
@@ -264,11 +262,10 @@ export const planNextRetry = (input: {
 		);
 	}
 	if (nextAttemptAt.getTime() <= failedAt.getTime()) {
-		return { retryClass, countsAttempt: true, nextAttemptAt: null, episodeEnd };
+		return { retryClass, nextAttemptAt: null, episodeEnd };
 	}
 	return {
 		retryClass,
-		countsAttempt: retryClass !== "provider",
 		nextAttemptAt,
 		episodeEnd,
 	};

@@ -616,7 +616,9 @@ export const deleteBenefit = (rateLimiter: RateLimiters) =>
 								409,
 							);
 						}
-						await ctx.context.internalAdapter.revokePendingGrantsForBenefit(id);
+						await ctx.context.internalAdapter.revokeUngrantedGrantsForBenefit(
+							id,
+						);
 						return deleted;
 					},
 					event: (benefit) => ({

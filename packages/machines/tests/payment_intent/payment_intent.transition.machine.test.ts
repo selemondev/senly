@@ -4,8 +4,19 @@ import { describe, expect, it } from "vitest";
 
 import {
 	canTransitionPaymentIntent,
+	paymentIntentLifecycle,
 	transitionPaymentIntent,
 } from "../../src/payment_intent/payment_intent.transition.machine.js";
+
+const errorOf = (run: () => unknown) => {
+	try {
+		run();
+	} catch (error) {
+		expect(error).toBeInstanceOf(ApiError);
+		return error as ApiError;
+	}
+	throw new Error("expected to throw");
+};
 
 describe("transitionPaymentIntent", () => {
 	it("returns the new status for a valid transition", () => {
@@ -35,52 +46,98 @@ describe("transitionPaymentIntent", () => {
 		).toBe(PaymentIntentStatus.FAILED);
 	});
 
-	it("throws the mapped error code for an invalid transition", () => {
-		try {
-			transitionPaymentIntent(PaymentIntentStatus.SUCCEEDED, {
-				type: "CONFIRM",
-			});
-			throw new Error("expected to throw");
-		} catch (error) {
-			expect(error).toBeInstanceOf(ApiError);
-			expect((error as ApiError).errorCode).toBe(
-				"PAYMENT_INTENT_ALREADY_SUCCEEDED",
-			);
+	it("records a provider success from every status but SUCCEEDED", () => {
+		for (const status of [
+			PaymentIntentStatus.REQUIRES_CONFIRMATION,
+			PaymentIntentStatus.PROCESSING,
+			PaymentIntentStatus.REQUIRES_ACTION,
+			PaymentIntentStatus.FAILED,
+			PaymentIntentStatus.CANCELED,
+		]) {
+			expect(
+				transitionPaymentIntent(status, { type: "PAYMENT_SUCCEEDED" }),
+			).toBe(PaymentIntentStatus.SUCCEEDED);
 		}
+	});
+
+	it("records a provider failure from REQUIRES_CONFIRMATION, PROCESSING and REQUIRES_ACTION", () => {
+		expect(paymentIntentLifecycle.sources({ type: "PAYMENT_FAILED" })).toEqual([
+			PaymentIntentStatus.REQUIRES_CONFIRMATION,
+			PaymentIntentStatus.PROCESSING,
+			PaymentIntentStatus.REQUIRES_ACTION,
+		]);
+	});
+
+	it("returns a PROCESSING intent whose prompt was never sent to REQUIRES_CONFIRMATION", () => {
+		expect(
+			transitionPaymentIntent(PaymentIntentStatus.PROCESSING, {
+				type: "INITIATION_UNSENT",
+			}),
+		).toBe(PaymentIntentStatus.REQUIRES_CONFIRMATION);
+		expect(
+			paymentIntentLifecycle.sources({ type: "INITIATION_UNSENT" }),
+		).toEqual([PaymentIntentStatus.PROCESSING]);
+	});
+
+	it("confirms from REQUIRES_CONFIRMATION, REQUIRES_ACTION and FAILED", () => {
+		expect(paymentIntentLifecycle.sources({ type: "CONFIRM" })).toEqual([
+			PaymentIntentStatus.REQUIRES_CONFIRMATION,
+			PaymentIntentStatus.REQUIRES_ACTION,
+			PaymentIntentStatus.FAILED,
+		]);
+	});
+
+	it("throws the mapped error code for an invalid transition", () => {
+		expect(
+			errorOf(() =>
+				transitionPaymentIntent(PaymentIntentStatus.SUCCEEDED, {
+					type: "CONFIRM",
+				}),
+			).errorCode,
+		).toBe("PAYMENT_INTENT_ALREADY_SUCCEEDED");
 	});
 
 	it("still rejects redelivery of PAYMENT_SUCCEEDED in SUCCEEDED (no self-loop)", () => {
-		expect(() =>
-			transitionPaymentIntent(PaymentIntentStatus.SUCCEEDED, {
-				type: "PAYMENT_SUCCEEDED",
-			}),
-		).toThrow(ApiError);
+		expect(
+			errorOf(() =>
+				transitionPaymentIntent(PaymentIntentStatus.SUCCEEDED, {
+					type: "PAYMENT_SUCCEEDED",
+				}),
+			).errorCode,
+		).toBe("PAYMENT_INTENT_ALREADY_SUCCEEDED");
+	});
+
+	it("refuses CONFIRM, CANCEL and UPDATE on a CANCELED intent with the canceled codes", () => {
+		for (const type of ["CONFIRM", "CANCEL", "UPDATE"] as const) {
+			const error = errorOf(() =>
+				transitionPaymentIntent(PaymentIntentStatus.CANCELED, { type }),
+			);
+			expect({
+				code: error.errorCode,
+				status: Number(error.statusCode),
+			}).toEqual({ code: "PAYMENT_INTENT_ALREADY_CANCELED", status: 400 });
+		}
 	});
 
 	it("throws the generic INVALID_STATUS_TRANSITION when unmapped", () => {
-		try {
+		const error = errorOf(() =>
 			transitionPaymentIntent(PaymentIntentStatus.REQUIRES_CONFIRMATION, {
-				type: "PAYMENT_SUCCEEDED",
-			});
-			throw new Error("expected to throw");
-		} catch (error) {
-			expect(error).toBeInstanceOf(ApiError);
-			expect((error as ApiError).errorCode).toBe(
-				"PAYMENT_INTENT_NOT_CONFIRMED",
-			);
-		}
+				type: "INITIATION_UNSENT",
+			}),
+		);
+		expect({ code: error.errorCode, status: Number(error.statusCode) }).toEqual(
+			{ code: "INVALID_STATUS_TRANSITION", status: 409 },
+		);
 	});
 
 	it("throws INVALID_STATUS for an unknown status", () => {
-		try {
-			transitionPaymentIntent("bogus" as PaymentIntentStatus, {
-				type: "CONFIRM",
-			});
-			throw new Error("expected to throw");
-		} catch (error) {
-			expect(error).toBeInstanceOf(ApiError);
-			expect((error as ApiError).errorCode).toBe("INVALID_STATUS");
-		}
+		expect(
+			errorOf(() =>
+				transitionPaymentIntent("bogus" as PaymentIntentStatus, {
+					type: "CONFIRM",
+				}),
+			).errorCode,
+		).toBe("INVALID_STATUS");
 	});
 });
 
@@ -104,5 +161,14 @@ describe("canTransitionPaymentIntent", () => {
 				type: "CONFIRM",
 			}),
 		).toBe(false);
+	});
+
+	it("leaves SUCCEEDED as the only final status", () => {
+		expect(
+			paymentIntentLifecycle
+				.graph()
+				.states.filter((state) => state.final)
+				.map((state) => state.status),
+		).toEqual([PaymentIntentStatus.SUCCEEDED]);
 	});
 });

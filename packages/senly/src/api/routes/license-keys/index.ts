@@ -1,4 +1,6 @@
 import { ApiError } from "@senly/errors";
+import type { LicenseKeyEvent } from "@senly/machines/license_key/license_key.machine";
+import { licenseKeyLifecycle } from "@senly/machines/license_key/license_key.transition.machine";
 import { EventsEnum, LicenseKeyStatus } from "@senly/shared";
 
 import {
@@ -340,14 +342,11 @@ export const listLicenseKeys = (rateLimiter: RateLimiters) =>
 		},
 	);
 
-const statusTransitionSources: Record<LicenseKeyStatus, LicenseKeyStatus[]> = {
-	[LicenseKeyStatus.DISABLED]: [LicenseKeyStatus.GRANTED],
-	[LicenseKeyStatus.GRANTED]: [LicenseKeyStatus.DISABLED],
-	[LicenseKeyStatus.REVOKED]: [
-		LicenseKeyStatus.GRANTED,
-		LicenseKeyStatus.DISABLED,
-	],
-};
+const statusChangeEvents = {
+	[LicenseKeyStatus.GRANTED]: { type: "ENABLE" },
+	[LicenseKeyStatus.DISABLED]: { type: "DISABLE" },
+	[LicenseKeyStatus.REVOKED]: { type: "REVOKE" },
+} satisfies Record<LicenseKeyStatus, LicenseKeyEvent>;
 
 class UnchangedLicenseKey extends Error {}
 
@@ -465,20 +464,16 @@ export const updateLicenseKey = (rateLimiter: RateLimiters) =>
 						const previous: Partial<Omit<LicenseKeyResponse, "key">> = {};
 
 						if (status !== undefined && status !== existing.status) {
-							const sources =
-								statusTransitionSources[status as LicenseKeyStatus];
-							if (!sources.includes(existing.status as LicenseKeyStatus)) {
-								throw new ApiError(
-									`Cannot change license key status from ${existing.status} to ${status}`,
-									"LICENSE_KEY_INVALID_STATUS_TRANSITION",
-									400,
-								);
-							}
+							const from = existing.status as LicenseKeyStatus;
+							const to = licenseKeyLifecycle.transition(
+								from,
+								statusChangeEvents[status as LicenseKeyStatus],
+							);
 							const moved =
 								await internalAdapter.updateLicenseKeyStatusIfCurrent(
 									id,
-									[existing.status as LicenseKeyStatus],
-									status as LicenseKeyStatus,
+									[from],
+									to,
 								);
 							if (!moved) {
 								throw new ApiError(

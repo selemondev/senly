@@ -36,11 +36,15 @@ import type {
 	InvoiceResponse,
 	SubscriptionResponse,
 } from "@/core/schemas";
+import { SUBSCRIPTION_EXPIRE_SOURCES } from "@/core/subscriptions/lifecycle";
 import type { InternalAdapter, PaymentContext } from "@/core/types/context";
 import type { DBAdapter, DBTransactionAdapter } from "@/core/types/db/adapter";
 
 export const CHECKOUT_REUSED_CUSTOMER_KEY = "_senly_reused_customer";
 const REUSED_CUSTOMER_DAYS_UNTIL_DUE = 7;
+export const STRAY_PAYMENT_INTENT_CANCELABLE_STATUSES = [
+	PaymentIntentStatus.REQUIRES_CONFIRMATION,
+];
 
 export interface CheckoutSubscriptionStart {
 	subscription: SubscriptionResponse;
@@ -207,9 +211,10 @@ export const startCheckoutSubscription = async (
 			if (stray.status !== PaymentIntentStatus.REQUIRES_CONFIRMATION) continue;
 			const canceled = await internalAdapter.updatePaymentIntentStatusIfCurrent(
 				stripPrefix(stray.id),
-				[PaymentIntentStatus.REQUIRES_CONFIRMATION],
+				STRAY_PAYMENT_INTENT_CANCELABLE_STATUSES,
 				{
 					status: PaymentIntentStatus.CANCELED,
+					canceled_at: now(),
 					metadata: {
 						...stray.metadata,
 						canceled_reason: "collected_by_checkout_session",
@@ -350,7 +355,7 @@ export const abandonCheckoutSubscriptionInTransaction = async (
 			status: SubscriptionStatus.INCOMPLETE_EXPIRED,
 			ended_at: Math.floor(now().getTime() / 1000),
 		},
-		[SubscriptionStatus.INCOMPLETE],
+		SUBSCRIPTION_EXPIRE_SOURCES,
 	);
 	if (!after) return null;
 	await emitCustomerStateChanged(

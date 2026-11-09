@@ -3,19 +3,56 @@ import {
 	type CheckoutPayment,
 	type CheckoutStatus,
 } from "@senly/react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
-export function CheckoutPage() {
+type PublicSession = {
+	status: "OPEN" | "COMPLETE" | "EXPIRED";
+	payment: { status: string } | null;
+};
+
+async function settled(
+	session: string,
+	signal?: AbortSignal,
+): Promise<CheckoutStatus> {
+	for (;;) {
+		await new Promise((wait) => setTimeout(wait, 2000));
+		const res = await fetch(session, { signal });
+		if (!res.ok) return "failed";
+		const { status: state, payment }: PublicSession = await res.json();
+		if (state === "COMPLETE") return "succeeded";
+		if (
+			state === "EXPIRED" ||
+			payment?.status === "FAILED" ||
+			payment?.status === "CANCELED"
+		)
+			return "failed";
+	}
+}
+
+export function CheckoutPage({ token }: { token: string }) {
+	const session = `/api/billing/checkout/sessions/public/${token}`;
 	const [status, setStatus] = useState<CheckoutStatus>("idle");
+	const signal = useRef<AbortSignal>(undefined);
+
+	useEffect(() => {
+		const controller = new AbortController();
+		signal.current = controller.signal;
+		return () => controller.abort();
+	}, []);
 
 	async function pay(payment: CheckoutPayment) {
 		setStatus("processing");
-		const res = await fetch("/api/checkout/pay", {
-			method: "POST",
-			headers: { "Content-Type": "application/json" },
-			body: JSON.stringify(payment),
-		});
-		setStatus(res.ok ? "succeeded" : "failed");
+		try {
+			const res = await fetch(`${session}/pay`, {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ phone_number: payment.phoneNumber }),
+				signal: signal.current,
+			});
+			setStatus(res.ok ? await settled(session, signal.current) : "failed");
+		} catch {
+			setStatus("failed");
+		}
 	}
 
 	return (

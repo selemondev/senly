@@ -6,8 +6,23 @@ import {
 	TestClocksDisabledError,
 } from "@senly/errors";
 import type { PaymentError } from "@senly/errors/types";
-import { transitionPaymentIntent } from "@senly/machines/payment_intent/payment_intent.transition.machine";
-import { transitionRefund } from "@senly/machines/refund/refund.transition.machine";
+import { benefitFulfillmentLifecycle } from "@senly/machines/benefit_fulfillment/benefit_fulfillment.transition.machine";
+import {
+	paymentIntentLifecycle,
+	transitionPaymentIntent,
+} from "@senly/machines/payment_intent/payment_intent.transition.machine";
+import { ProviderEventRecordStatus } from "@senly/machines/provider_event_record/provider_event_record.machine";
+import {
+	refundLifecycle,
+	transitionRefund,
+} from "@senly/machines/refund/refund.transition.machine";
+import type { RefundReversalEvent } from "@senly/machines/refund_reversal/refund_reversal.machine";
+import { refundReversalLifecycle } from "@senly/machines/refund_reversal/refund_reversal.transition.machine";
+import type {
+	StkInitiationAttemptEvent,
+	StkInitiationAttemptState,
+} from "@senly/machines/stk_initiation_attempt/stk_initiation_attempt.machine";
+import { transitionSubscription } from "@senly/machines/subscription/subscription.transition.machine";
 import type { PaymentProvider } from "@senly/shared";
 import {
 	AgentOrderStatus,
@@ -35,7 +50,10 @@ import type { Job } from "bullmq";
 import { DelayedError, UnrecoverableError } from "bullmq";
 import * as z from "zod";
 
-import { getCompletedAgentOrderUpdate } from "@/core/agents/order-state-machine";
+import {
+	AGENT_ORDER_COMPLETE_SOURCES,
+	getCompletedAgentOrderUpdate,
+} from "@/core/agents/order-state-machine";
 import { emitEvent } from "@/core/api/utils/emit-events";
 import { buildEventData, getErrorMeta } from "@/core/api/utils/event-schema";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
@@ -45,6 +63,8 @@ import { expireMeterCreditWithState } from "@/core/benefits/credit-expiry";
 import {
 	MAX_FULFILLMENT_ATTEMPTS,
 	recordFulfillmentTransition,
+	RETRIABLE_FAILED_FULFILLMENT_STATUSES,
+	STALE_PENDING_FULFILLMENT_STATUSES,
 } from "@/core/benefits/fulfillment-events";
 import {
 	announceRevokedGrant,
@@ -65,7 +85,7 @@ import {
 	isCheckoutCollectingInvoice,
 } from "@/core/checkout/subscription-checkout";
 import {
-	isBreakerOpen,
+	isBreakerRefusal,
 	type ProviderCircuitBreakers,
 } from "@/core/circuit-breaker";
 import { queueAfterTransactionHook, runWithTransaction } from "@/core/context";
@@ -112,6 +132,7 @@ import {
 } from "@/core/payments/dunning-cadence";
 import { initiateProviderPayment } from "@/core/payments/initiate-provider-payment";
 import {
+	changeStkAttempt,
 	earlierCheckoutRequestIds,
 	hasInitiationClaim,
 	initiationAttempt,
@@ -151,6 +172,7 @@ import {
 	resolveReversalShillings,
 } from "@/core/payments/refund-ledger";
 import {
+	changeReversalUnderLock,
 	claimReversalRequest,
 	DARAJA_REVERSAL_ALREADY_REVERSED,
 	findRefundsFlaggedAgainst,
@@ -158,11 +180,12 @@ import {
 	holdsReversalClaim,
 	isReversalClaimedByAnotherRefund,
 	isReversalFailureUnconfirmed,
-	isReversalRequestOutstanding,
 	REVERSAL_CLAIMED_BY_ANOTHER_REFUND,
 	REVERSAL_FAILURE_CONFIRMED_AT,
 	REVERSAL_REQUESTED_AT,
+	refundProcessingAttempt,
 	requeueStoredReversalResult,
+	reversalSendState,
 } from "@/core/payments/refund-reversal-claim";
 import { ProviderCapability, paymentRegistry } from "@/core/payments/registry";
 import { sweepIntent } from "@/core/payments/status-sweeper";
@@ -181,7 +204,7 @@ import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency"
 import {
 	classifyProviderInitiationFailure,
 	isFinalProviderRefusal,
-	outcomeUnknownResolution,
+	outcomeUnknownMetadata,
 } from "@/core/providers/daraja/initiation-outcome";
 import { mapDarajaTransactionStatus } from "@/core/providers/daraja/process";
 import { DARAJA_STK_FINAL_FAILURE_CODES } from "@/core/providers/daraja/stk-result-codes";
@@ -230,6 +253,13 @@ import {
 	scheduleDunningFollowUps,
 	settleCloseRetryReminder,
 } from "@/core/subscriptions/dunning";
+import {
+	canApplySubscriptionEvent,
+	DUNNING_EXHAUSTED_UNPAID_SOURCES,
+	SUBSCRIPTION_EXPIRE_SOURCES,
+	SUBSCRIPTION_MARK_UNPAID_SOURCES,
+	SUBSCRIPTION_TRIAL_END_SOURCES,
+} from "@/core/subscriptions/lifecycle";
 import {
 	requeueHeldCollection,
 	resumeSubscriptionInTransaction,
@@ -298,10 +328,29 @@ const OPEN_INVOICE_PAYMENT_INTENT_STATUSES = [
 	PaymentIntentStatus.PROCESSING,
 ];
 
+const MARK_UNPAID = { type: "MARK_UNPAID" } as const;
+const TRIAL_END = { type: "TRIAL_END" } as const;
+const INITIATION_UNSENT_SOURCES = paymentIntentLifecycle.sources({
+	type: "INITIATION_UNSENT",
+});
+const PAYMENT_SUCCEEDED_SOURCES = paymentIntentLifecycle.sources({
+	type: "PAYMENT_SUCCEEDED",
+});
+const PAYMENT_FAILED_SOURCES = paymentIntentLifecycle.sources({
+	type: "PAYMENT_FAILED",
+});
+
 const STK_STATUS_RETRY_DELAYS_MS = [30_000, 60_000, 120_000] as const;
 
 const STK_RECEIPT_RETRY_DELAY_MS = 15 * 60_000;
 const STK_RECEIPT_LOOKUP_WINDOW_SECONDS = 48 * 60 * 60;
+
+const FAILABLE_REFUND_STATUSES = refundLifecycle.sources({
+	type: "REFUND_FAILED",
+});
+const RETRYABLE_FULFILLMENT_STATUSES = benefitFulfillmentLifecycle.sources({
+	type: "RETRY",
+});
 
 const getPaymentStatusRetryDelay = (attempt: number) =>
 	STK_STATUS_RETRY_DELAYS_MS[
@@ -421,7 +470,7 @@ const recoverWorkerPaymentIntentInitiationFailure = async (
 			if (!live || hasInitiationClaim(live)) return;
 			await internalAdapter.updatePaymentIntentStatusIfCurrent(
 				paymentIntentId,
-				[PaymentIntentStatus.PROCESSING],
+				INITIATION_UNSENT_SOURCES,
 				{
 					status: PaymentIntentStatus.REQUIRES_CONFIRMATION,
 					last_error: paymentErrorFor(
@@ -768,10 +817,11 @@ const pushStk = async (
 			return pushCall;
 		});
 	} catch (err) {
-		if (isBreakerOpen(err)) {
-			await mergeProviderMetadata(
+		if (isBreakerRefusal(err)) {
+			await mergeStkAttemptMetadata(
 				internalAdapter,
-				data.payment_intent_id,
+				data,
+				{ type: "RELEASE" },
 				{},
 				{},
 				["initiation_sent_attempt", "initiation_sent_at"],
@@ -806,17 +856,20 @@ const pushStk = async (
 			realClock.now(),
 			"payment_initiation_failed",
 		);
-		await mergeProviderMetadata(
+		const released = await mergeStkAttemptMetadata(
 			internalAdapter,
-			data.payment_intent_id,
+			data,
+			{ type: "RELEASE" },
 			{},
 			{ last_error: lastError },
 			["initiation_sent_attempt", "initiation_sent_at"],
 		);
-		emitPaymentProgress(context, PaymentProgress.PROMPT_REJECTED, {
-			...paymentIntent,
-			last_error: lastError,
-		});
+		if (released) {
+			emitPaymentProgress(context, PaymentProgress.PROMPT_REJECTED, {
+				...paymentIntent,
+				last_error: lastError,
+			});
+		}
 
 		if (isFinalProviderRefusal(err)) {
 			throw Object.assign(new UnrecoverableError(err.message), { cause: err });
@@ -828,8 +881,9 @@ const pushStk = async (
 		checkoutRequestId: stkResult.CheckoutRequestID,
 		merchantRequestId: stkResult.MerchantRequestID,
 	};
+	let recorded: StkInitiationAttemptState | null;
 	try {
-		await recordStkPrompt(
+		recorded = await recordStkPrompt(
 			internalAdapter,
 			data.payment_intent_id,
 			data.initiation_attempt,
@@ -852,6 +906,7 @@ const pushStk = async (
 		);
 		return;
 	}
+	if (recorded !== "prompt_stored") return;
 	emitPaymentProgress(context, PaymentProgress.PROMPT_ACCEPTED, paymentIntent, {
 		checkout_request_id: prompt.checkoutRequestId,
 	});
@@ -897,38 +952,59 @@ const scheduleFirstStkStatusCheck = (
 		getPaymentStatusRetryDelay(1),
 	);
 
-const recordStkPrompt = (
+const recordStkPrompt = async (
 	internalAdapter: InternalAdapter,
 	paymentIntentId: string,
 	attempt: string | undefined,
 	prompt: Required<StkPrompt>,
-) =>
-	internalAdapter.updatePaymentIntentUnderLock(paymentIntentId, (current) => {
-		const earlier = earlierCheckoutRequestIds(current);
-		const replaced = current.provider_transaction_id;
-		const {
-			initiation_outcome: _outcome,
-			resolution: _resolution,
-			...metadata
-		} = providerMetadataRecord(current);
-		return {
-			provider_transaction_id: prompt.checkoutRequestId,
-			...(current.last_error?.code === "provider_outcome_unknown"
-				? { last_error: null }
-				: {}),
-			provider_metadata: {
-				...metadata,
-				merchant_request_id: prompt.merchantRequestId,
-				checkout_request_id: prompt.checkoutRequestId,
-				prompt_attempt: attempt ?? null,
-				prompt_sent_at: realClock.now().toISOString(),
-				earlier_checkout_request_ids:
-					replaced && replaced !== prompt.checkoutRequestId
-						? [...earlier, replaced]
-						: earlier,
-			},
-		};
-	});
+): Promise<StkInitiationAttemptState | null> => {
+	let recorded: StkInitiationAttemptState | null = null;
+	const written = await internalAdapter.updatePaymentIntentUnderLock(
+		paymentIntentId,
+		changeStkAttempt(attempt, { type: "PROMPT_STORED" }, (current, next) => {
+			recorded = next;
+			const earlier = earlierCheckoutRequestIds(current);
+			const replaced = current.provider_transaction_id;
+			if (next === "superseded") {
+				return replaced === prompt.checkoutRequestId ||
+					earlier.includes(prompt.checkoutRequestId)
+					? null
+					: {
+							provider_metadata: {
+								...providerMetadataRecord(current),
+								earlier_checkout_request_ids: [
+									...earlier,
+									prompt.checkoutRequestId,
+								],
+							},
+						};
+			}
+			const {
+				initiation_outcome: _outcome,
+				resolution: _resolution,
+				...metadata
+			} = providerMetadataRecord(current);
+			return {
+				provider_transaction_id: prompt.checkoutRequestId,
+				...(current.last_error?.code === "provider_outcome_unknown"
+					? { last_error: null }
+					: {}),
+				provider_metadata: {
+					...metadata,
+					merchant_request_id: prompt.merchantRequestId,
+					checkout_request_id: prompt.checkoutRequestId,
+					prompt_attempt: attempt ?? null,
+					prompt_sent_at: realClock.now().toISOString(),
+					earlier_checkout_request_ids:
+						replaced && replaced !== prompt.checkoutRequestId
+							? [...earlier, replaced]
+							: earlier,
+				},
+			};
+		}),
+	);
+	return written ? recorded : null;
+};
 
 const recordLateStkPrompt = async (
 	context: PaymentContext,
@@ -955,18 +1031,19 @@ const recordLateStkPrompt = async (
 			!current ||
 			current.status === PaymentIntentStatus.SUCCEEDED ||
 			current.status === PaymentIntentStatus.CANCELED ||
-			initiationAttempt(current) !== data.initiation_attempt ||
 			stkAttemptState(current, data.initiation_attempt) === "prompt_stored"
 		) {
 			return;
 		}
-		await recordStkPrompt(
+		const recorded = await recordStkPrompt(
 			internalAdapter,
 			data.payment_intent_id,
 			data.initiation_attempt,
 			prompt,
 		);
-		await scheduleFirstStkStatusCheck(queues, data, prompt);
+		if (recorded === "prompt_stored") {
+			await scheduleFirstStkStatusCheck(queues, data, prompt);
+		}
 	} catch (error) {
 		context.logger.warn(
 			"Could not store an STK prompt reference that arrived after the push timed out",
@@ -984,22 +1061,26 @@ const recordLateStkPrompt = async (
 	}
 };
 
-const mergeProviderMetadata = (
+const mergeStkAttemptMetadata = (
 	internalAdapter: InternalAdapter,
-	paymentIntentId: string,
+	data: PaymentInitiationJobData,
+	event: StkInitiationAttemptEvent,
 	metadata: Record<string, unknown>,
-	fields: { provider_transaction_id?: string; last_error?: PaymentError } = {},
+	fields: { last_error?: PaymentError } = {},
 	remove: readonly string[] = [],
 ) =>
-	internalAdapter.updatePaymentIntentUnderLock(paymentIntentId, (current) => ({
-		...fields,
-		provider_metadata: Object.fromEntries(
-			Object.entries({
-				...providerMetadataRecord(current),
-				...metadata,
-			}).filter(([key]) => !remove.includes(key)),
-		),
-	}));
+	internalAdapter.updatePaymentIntentUnderLock(
+		data.payment_intent_id,
+		changeStkAttempt(data.initiation_attempt, event, (current) => ({
+			...fields,
+			provider_metadata: Object.fromEntries(
+				Object.entries({
+					...providerMetadataRecord(current),
+					...metadata,
+				}).filter(([key]) => !remove.includes(key)),
+			),
+		})),
+	);
 
 const recordUnknownInitiationOutcome = async (
 	context: PaymentContext,
@@ -1013,12 +1094,14 @@ const recordUnknownInitiationOutcome = async (
 		null,
 		data.provider,
 	);
-	await mergeProviderMetadata(
+	const marked = await mergeStkAttemptMetadata(
 		internalAdapter,
-		data.payment_intent_id,
-		{ initiation_outcome: "unknown", resolution: outcomeUnknownResolution },
+		data,
+		{ type: "OUTCOME_UNKNOWN" },
+		outcomeUnknownMetadata,
 		{ last_error: lastError },
 	);
+	if (!marked) return;
 	emitPaymentProgress(context, PaymentProgress.PROMPT_UNCONFIRMED, {
 		...paymentIntent,
 		last_error: lastError,
@@ -1384,7 +1467,7 @@ const settlePaymentCallback = async (
 								payment_intent_id: data.payment_intent_id,
 								raw_payload: rawPayload,
 								payload_hash: data.provider_event_payload_hash,
-								status: "processing",
+								status: ProviderEventRecordStatus.PROCESSING,
 							});
 
 						const receiptHolder = paybillReceipt?.payment_intent_id ?? null;
@@ -1394,7 +1477,10 @@ const settlePaymentCallback = async (
 						) {
 							await internalAdapter.updateProviderEventRecord(
 								providerEvent.id,
-								{ status: "ignored", processed_at: realClock.now() },
+								{
+									status: ProviderEventRecordStatus.IGNORED,
+									processed_at: realClock.now(),
+								},
 							);
 							const balanceApplication = paymentIntent.invoice_id
 								? await applyBalanceToInvoice(
@@ -1422,13 +1508,7 @@ const settlePaymentCallback = async (
 						const transitioned =
 							await internalAdapter.updatePaymentIntentStatusIfCurrent(
 								data.payment_intent_id,
-								[
-									PaymentIntentStatus.REQUIRES_CONFIRMATION,
-									PaymentIntentStatus.REQUIRES_ACTION,
-									PaymentIntentStatus.PROCESSING,
-									PaymentIntentStatus.CANCELED,
-									PaymentIntentStatus.FAILED,
-								],
+								PAYMENT_SUCCEEDED_SOURCES,
 								{
 									status: PaymentIntentStatus.SUCCEEDED,
 									provider_transaction_id: data.provider_transaction_id,
@@ -1442,7 +1522,7 @@ const settlePaymentCallback = async (
 							await internalAdapter.updateProviderEventRecord(
 								providerEvent.id,
 								{
-									status: "ignored",
+									status: ProviderEventRecordStatus.IGNORED,
 									processed_at: realClock.now(),
 								},
 							);
@@ -1504,7 +1584,7 @@ const settlePaymentCallback = async (
 						await internalAdapter.updateProviderEventRecord(
 							result.providerEvent.id,
 							{
-								status: "processed",
+								status: ProviderEventRecordStatus.PROCESSED,
 								processed_at: realClock.now(),
 							},
 						);
@@ -1814,7 +1894,7 @@ const settlePaymentCallback = async (
 										execute: () =>
 											internalAdapter.updateAgentOrderIfStatus(
 												stripPrefix(agentOrder.id),
-												[AgentOrderStatus.CHECKOUT_CREATED],
+												AGENT_ORDER_COMPLETE_SOURCES,
 												getCompletedAgentOrderUpdate(agentOrder),
 											),
 										event: (order) =>
@@ -1994,7 +2074,7 @@ const settlePaymentCallback = async (
 							execute: () =>
 								internalAdapter.updateAgentOrderIfStatus(
 									stripPrefix(agentOrder.id),
-									[AgentOrderStatus.CHECKOUT_CREATED],
+									AGENT_ORDER_COMPLETE_SOURCES,
 									getCompletedAgentOrderUpdate(agentOrder),
 								),
 							event: (order) =>
@@ -2128,17 +2208,13 @@ const settlePaymentCallback = async (
 								payment_intent_id: data.payment_intent_id,
 								raw_payload: rawPayload,
 								payload_hash: data.provider_event_payload_hash,
-								status: "processing",
+								status: ProviderEventRecordStatus.PROCESSING,
 							});
 
 						const transitioned =
 							await internalAdapter.updatePaymentIntentStatusIfCurrent(
 								data.payment_intent_id,
-								[
-									PaymentIntentStatus.REQUIRES_CONFIRMATION,
-									PaymentIntentStatus.REQUIRES_ACTION,
-									PaymentIntentStatus.PROCESSING,
-								],
+								PAYMENT_FAILED_SOURCES,
 								{
 									status: PaymentIntentStatus.FAILED,
 									provider_metadata: stkResultMetadata(data, merchantRequestId),
@@ -2151,7 +2227,7 @@ const settlePaymentCallback = async (
 							await internalAdapter.updateProviderEventRecord(
 								providerEvent.id,
 								{
-									status: "ignored",
+									status: ProviderEventRecordStatus.IGNORED,
 									processed_at: realClock.now(),
 								},
 							);
@@ -2201,7 +2277,7 @@ const settlePaymentCallback = async (
 						await internalAdapter.updateProviderEventRecord(
 							result.providerEvent.id,
 							{
-								status: "processed",
+								status: ProviderEventRecordStatus.PROCESSED,
 								processed_at: realClock.now(),
 							},
 						);
@@ -2367,25 +2443,27 @@ const checkPaymentStatus = async (
 	darajaClient: DarajaClient,
 	paymentIntent: PaymentIntentResponse,
 ) => {
+	if (["SUCCEEDED", "CANCELED", "FAILED"].includes(paymentIntent.status)) {
+		return;
+	}
+	const recorded =
+		data.merchant_request_id &&
+		stkAttemptState(paymentIntent, data.initiation_attempt) !== "prompt_stored"
+			? await recordStkPrompt(
+					internalAdapter,
+					data.payment_intent_id,
+					data.initiation_attempt,
+					{
+						checkoutRequestId: data.provider_transaction_id,
+						merchantRequestId: data.merchant_request_id,
+					},
+				)
+			: null;
 	if (
-		["SUCCEEDED", "CANCELED", "FAILED"].includes(paymentIntent.status) ||
+		recorded === "superseded" ||
 		data.initiation_attempt !== initiationAttempt(paymentIntent)
 	) {
 		return;
-	}
-	if (
-		data.merchant_request_id &&
-		stkAttemptState(paymentIntent, data.initiation_attempt) !== "prompt_stored"
-	) {
-		await recordStkPrompt(
-			internalAdapter,
-			data.payment_intent_id,
-			data.initiation_attempt,
-			{
-				checkoutRequestId: data.provider_transaction_id,
-				merchantRequestId: data.merchant_request_id,
-			},
-		);
 	}
 
 	const recordFinalStatusCheckIssue = async (lastError: PaymentError) => {
@@ -2710,30 +2788,32 @@ export const markRefundInitiationFailed = async (
 	apiVersion: ApiVersion,
 	refund: {
 		id: string;
-		status: string;
 		payment_intent_id: string;
-		provider_metadata: unknown;
 	},
 	lastError: PaymentError,
+	event: RefundReversalEvent,
 	extraMetadata?: Record<string, unknown>,
 ) => {
-	if (refund.status === RefundStatus.PROCESSING) {
-		transitionRefund(RefundStatus.PROCESSING, { type: "REFUND_FAILED" });
-	}
-
 	const change = await atomicStateChange(adapter, internalAdapter, {
 		requireTransaction: true,
 		execute: async () => {
 			await internalAdapter.lockPaymentIntent(refund.payment_intent_id);
+			const current = await internalAdapter.lockRefund(refund.id);
+			if (
+				!current ||
+				!refundReversalLifecycle.can(reversalSendState(current), event)
+			) {
+				return null;
+			}
 			const failed = await internalAdapter.updateRefundStatusIfCurrent(
 				refund.id,
-				[RefundStatus.PROCESSING],
+				FAILABLE_REFUND_STATUSES,
 				{
 					status: RefundStatus.FAILED,
 					failed_at: now(),
 					last_error: lastError,
 					provider_metadata: {
-						...(refund.provider_metadata as Record<string, unknown>),
+						...(current.provider_metadata as Record<string, unknown>),
 						...extraMetadata,
 					},
 				},
@@ -2853,6 +2933,7 @@ const reverseRefund = async (
 			apiVersion,
 			refund,
 			paymentErrorFor("reversal_missing_transaction", realClock.now()),
+			{ type: "FAIL_UNSENT" },
 		);
 		return;
 	}
@@ -2879,6 +2960,7 @@ const reverseRefund = async (
 			apiVersion,
 			refund,
 			paymentErrorFor("refund_exceeds_refundable", realClock.now()),
+			{ type: "FAIL_UNSENT" },
 		);
 		return;
 	}
@@ -2900,6 +2982,7 @@ const reverseRefund = async (
 				apiVersion,
 				refund,
 				paymentErrorFor("reversal_receipt_not_found", realClock.now()),
+				{ type: "FAIL_UNSENT" },
 			);
 			return;
 		}
@@ -2908,21 +2991,31 @@ const reverseRefund = async (
 				`Payment queues are not configured; refund ${refund.id} cannot wait for its M-PESA receipt`,
 			);
 		}
-		const refundMetadata = refund.provider_metadata as Record<
-			string,
-			unknown
-		> | null;
-		const lookupAttempt =
-			(typeof refundMetadata?.receipt_lookup_attempts === "number"
-				? refundMetadata.receipt_lookup_attempts
-				: 0) + 1;
-		await internalAdapter.updateRefund(refund.id, {
-			provider_metadata: {
-				...refundMetadata,
-				awaiting_receipt: true,
-				receipt_lookup_attempts: lookupAttempt,
+		let lookupAttempt = 0;
+		const waiting = await changeReversalUnderLock(
+			adapter,
+			internalAdapter,
+			refund.id,
+			{ type: "WAIT_FOR_RECEIPT" },
+			(current) => {
+				const currentMetadata = current.provider_metadata as Record<
+					string,
+					unknown
+				> | null;
+				lookupAttempt =
+					(typeof currentMetadata?.receipt_lookup_attempts === "number"
+						? currentMetadata.receipt_lookup_attempts
+						: 0) + 1;
+				return {
+					provider_metadata: {
+						...currentMetadata,
+						awaiting_receipt: true,
+						receipt_lookup_attempts: lookupAttempt,
+					},
+				};
 			},
-		});
+		);
+		if (!waiting) return;
 		await enqueueRefundInitiation(context.internalQueues, data, {
 			delay: STK_RECEIPT_RETRY_DELAY_MS,
 			jobId: `refund-init-${refund.id}-receipt-${lookupAttempt}`,
@@ -2942,7 +3035,29 @@ const reverseRefund = async (
 	if (!claimed) {
 		return;
 	}
-	const claimedMetadata = claimed.provider_metadata as Record<string, unknown>;
+	const claimedAttempt = refundProcessingAttempt(claimed);
+	const mergeClaimed = (
+		event: RefundReversalEvent,
+		change: {
+			provider_reference?: string;
+			last_error?: PaymentError;
+			provider_metadata: Record<string, unknown>;
+		},
+	) =>
+		changeReversalUnderLock(
+			adapter,
+			internalAdapter,
+			data.refund_id,
+			event,
+			(current) => ({
+				...change,
+				provider_metadata: {
+					...(current.provider_metadata as Record<string, unknown>),
+					...change.provider_metadata,
+				},
+			}),
+			claimedAttempt,
+		);
 
 	let ack: NormalizedReversalAck;
 	try {
@@ -2961,47 +3076,44 @@ const reverseRefund = async (
 			}),
 		)) as NormalizedReversalAck;
 	} catch (err) {
-		if (isBreakerOpen(err)) {
-			await internalAdapter.updateRefund(data.refund_id, {
-				provider_metadata: {
-					...claimedMetadata,
-					[REVERSAL_REQUESTED_AT]: undefined,
-				},
-			});
+		if (isBreakerRefusal(err)) {
+			await mergeClaimed(
+				{ type: "RELEASE" },
+				{ provider_metadata: { [REVERSAL_REQUESTED_AT]: undefined } },
+			);
 			throw err;
 		}
 		if (
 			classifyProviderInitiationFailure(err).kind ===
 			"ambiguous_transport_failure"
 		) {
-			await internalAdapter.updateRefund(data.refund_id, {
-				last_error: paymentErrorFor(
-					"reversal_outcome_unknown",
-					realClock.now(),
-					null,
-					refund.provider,
-				),
-				provider_metadata: {
-					...claimedMetadata,
-					initiation_outcome: "unknown",
-					resolution: outcomeUnknownResolution,
+			await mergeClaimed(
+				{ type: "OUTCOME_UNKNOWN" },
+				{
+					last_error: paymentErrorFor(
+						"reversal_outcome_unknown",
+						realClock.now(),
+						null,
+						refund.provider,
+					),
+					provider_metadata: outcomeUnknownMetadata,
 				},
-			});
+			);
 			return;
 		}
 
-		await internalAdapter.updateRefund(data.refund_id, {
-			last_error: paymentErrorFromCause(
-				refund.provider,
-				err,
-				realClock.now(),
-				"refund_initiation_failed",
-			),
-			provider_metadata: {
-				...claimedMetadata,
-				[REVERSAL_REQUESTED_AT]: undefined,
+		await mergeClaimed(
+			{ type: "RELEASE" },
+			{
+				last_error: paymentErrorFromCause(
+					refund.provider,
+					err,
+					realClock.now(),
+					"refund_initiation_failed",
+				),
+				provider_metadata: { [REVERSAL_REQUESTED_AT]: undefined },
 			},
-		});
+		);
 		throw err;
 	}
 
@@ -3018,6 +3130,7 @@ const reverseRefund = async (
 				z.object({ ResponseCode: z.string() }).safeParse(ack.raw).data
 					?.ResponseCode ?? null,
 			),
+			{ type: "REJECT" },
 			{
 				reversal_ack: reversalAckFields(ack.raw),
 				[REVERSAL_REQUESTED_AT]: undefined,
@@ -3026,19 +3139,21 @@ const reverseRefund = async (
 		return;
 	}
 
-	await internalAdapter.updateRefund(data.refund_id, {
-		...(ack.originatorConversationId
-			? { provider_reference: ack.originatorConversationId }
-			: {}),
-		provider_metadata: {
-			...claimedMetadata,
-			awaiting_receipt: undefined,
-			originator_conversation_id: ack.originatorConversationId,
-			conversation_id: ack.conversationId,
-			reversal_ack: reversalAckFields(ack.raw),
-			reversal_amount: shillingsToMinorUnits(reversalShillings),
+	await mergeClaimed(
+		{ type: "ACK" },
+		{
+			...(ack.originatorConversationId
+				? { provider_reference: ack.originatorConversationId }
+				: {}),
+			provider_metadata: {
+				awaiting_receipt: undefined,
+				originator_conversation_id: ack.originatorConversationId,
+				conversation_id: ack.conversationId,
+				reversal_ack: reversalAckFields(ack.raw),
+				reversal_amount: shillingsToMinorUnits(reversalShillings),
+			},
 		},
-	});
+	);
 };
 
 export const markRefundInitiationExhausted = async (
@@ -3049,24 +3164,27 @@ export const markRefundInitiationExhausted = async (
 	refundId: string,
 	cause: unknown,
 ) => {
-	const refund = await internalAdapter.findRefundById(refundId);
-	if (!refund || refund.status !== RefundStatus.PROCESSING) return;
-	if (isReversalRequestOutstanding(refund)) {
-		await internalAdapter.updateRefund(refundId, {
+	const marked = await changeReversalUnderLock(
+		adapter,
+		internalAdapter,
+		refundId,
+		{ type: "OUTCOME_UNKNOWN" },
+		(current) => ({
 			last_error: paymentErrorFor(
 				"reversal_outcome_unknown",
 				realClock.now(),
 				null,
-				refund.provider,
+				current.provider,
 			),
 			provider_metadata: {
-				...(refund.provider_metadata as Record<string, unknown>),
-				initiation_outcome: "unknown",
-				resolution: outcomeUnknownResolution,
+				...(current.provider_metadata as Record<string, unknown>),
+				...outcomeUnknownMetadata,
 			},
-		});
-		return;
-	}
+		}),
+	);
+	if (marked) return;
+	const refund = await internalAdapter.findRefundById(refundId);
+	if (!refund) return;
 	await markRefundInitiationFailed(
 		context,
 		internalAdapter,
@@ -3079,6 +3197,7 @@ export const markRefundInitiationExhausted = async (
 			realClock.now(),
 			"refund_initiation_failed",
 		),
+		{ type: "FAIL_UNSENT" },
 	);
 };
 
@@ -3224,7 +3343,6 @@ const failRefundsFlaggedAgainst = async (
 		) {
 			continue;
 		}
-		transitionRefund(RefundStatus.PROCESSING, { type: "REFUND_FAILED" });
 		const failedAt = realClock.now();
 		const lastError: PaymentError = {
 			...paymentErrorFor(
@@ -3238,7 +3356,7 @@ const failRefundsFlaggedAgainst = async (
 		const metadata = current.provider_metadata as Record<string, unknown>;
 		const failed = await internalAdapter.updateRefundStatusIfCurrent(
 			current.id,
-			[RefundStatus.PROCESSING],
+			FAILABLE_REFUND_STATUSES,
 			{
 				status: RefundStatus.FAILED,
 				failed_at: now(),
@@ -3339,13 +3457,13 @@ const applyRefundResult = async (
 							payment_intent_id: refund.payment_intent_id,
 							raw_payload: rawPayload,
 							payload_hash: data.provider_event_payload_hash,
-							status: "processing",
+							status: ProviderEventRecordStatus.PROCESSING,
 						},
 					);
 
 					const ignored = async () => {
 						await internalAdapter.updateProviderEventRecord(providerEvent.id, {
-							status: "ignored",
+							status: ProviderEventRecordStatus.IGNORED,
 							processed_at: realClock.now(),
 						});
 						return {
@@ -3388,7 +3506,7 @@ const applyRefundResult = async (
 							});
 						}
 						await internalAdapter.updateProviderEventRecord(providerEvent.id, {
-							status: "processed",
+							status: ProviderEventRecordStatus.PROCESSED,
 							processed_at: flaggedAt,
 						});
 						return {
@@ -3447,7 +3565,7 @@ const applyRefundResult = async (
 									payment_intent_id: current.payment_intent_id,
 									raw_payload: serializeProviderPayload(payload),
 									payload_hash: hashProviderPayload(payload),
-									status: "processed",
+									status: ProviderEventRecordStatus.PROCESSED,
 									processed_at: realClock.now(),
 								});
 								return ignored();
@@ -3551,7 +3669,7 @@ const applyRefundResult = async (
 							},
 						});
 						await internalAdapter.updateProviderEventRecord(providerEvent.id, {
-							status: "processed",
+							status: ProviderEventRecordStatus.PROCESSED,
 							processed_at: flaggedAt,
 						});
 						return {
@@ -3596,7 +3714,7 @@ const applyRefundResult = async (
 							},
 						});
 						await internalAdapter.updateProviderEventRecord(providerEvent.id, {
-							status: "processed",
+							status: ProviderEventRecordStatus.PROCESSED,
 							processed_at: confirmedAt,
 						});
 						return {
@@ -3785,7 +3903,10 @@ const applyRefundResult = async (
 					if (!result.refund) return;
 					await internalAdapter.updateProviderEventRecord(
 						result.providerEvent.id,
-						{ status: "processed", processed_at: realClock.now() },
+						{
+							status: ProviderEventRecordStatus.PROCESSED,
+							processed_at: realClock.now(),
+						},
 					);
 				},
 			});
@@ -4875,13 +4996,14 @@ export const runInvoiceDunningAction = async (
 							uncollectible.subscription_id,
 						)
 					: null;
-				const after = before
-					? await internalAdapter.updateSubscriptionStatus(
-							stripPrefix(before.id),
-							{ status: SubscriptionStatus.UNPAID },
-							[SubscriptionStatus.ACTIVE, SubscriptionStatus.PAST_DUE],
-						)
-					: null;
+				const after =
+					before && canApplySubscriptionEvent(before.status, MARK_UNPAID)
+						? await internalAdapter.updateSubscriptionStatus(
+								stripPrefix(before.id),
+								{ status: transitionSubscription(before.status, MARK_UNPAID) },
+								SUBSCRIPTION_MARK_UNPAID_SOURCES,
+							)
+						: null;
 				if (after) {
 					await emitCustomerStateChanged(
 						{ internalAdapter, version: apiVersion, requestId },
@@ -5122,7 +5244,7 @@ export const handleBenefitFulfillmentSweep = async (
 				await recordFulfillmentTransition(fulfillmentContext, {
 					customerId: grant.customer_id,
 					fulfillmentId: fulfillment.id,
-					from: [BenefitFulfillmentStatus.PENDING],
+					from: STALE_PENDING_FULFILLMENT_STATUSES,
 					patch: {
 						status: BenefitFulfillmentStatus.FAILED,
 						last_error: `benefit grant is ${grant.status}`,
@@ -5139,7 +5261,7 @@ export const handleBenefitFulfillmentSweep = async (
 				const terminal = await recordFulfillmentTransition(fulfillmentContext, {
 					customerId: grant.customer_id,
 					fulfillmentId: fulfillment.id,
-					from: [BenefitFulfillmentStatus.PENDING],
+					from: STALE_PENDING_FULFILLMENT_STATUSES,
 					patch: {
 						status: BenefitFulfillmentStatus.FAILED,
 						last_error: pendingTooLong
@@ -5186,7 +5308,7 @@ export const handleBenefitFulfillmentSweep = async (
 				await recordFulfillmentTransition(fulfillmentContext, {
 					customerId: grant.customer_id,
 					fulfillmentId: fulfillment.id,
-					from: [BenefitFulfillmentStatus.FAILED],
+					from: RETRIABLE_FAILED_FULFILLMENT_STATUSES,
 					patch: {
 						status: BenefitFulfillmentStatus.FAILED,
 						last_error: `benefit grant is ${grant.status}`,
@@ -5201,7 +5323,7 @@ export const handleBenefitFulfillmentSweep = async (
 			const reset = await recordFulfillmentTransition(fulfillmentContext, {
 				customerId: grant.customer_id,
 				fulfillmentId: fulfillment.id,
-				from: [BenefitFulfillmentStatus.FAILED],
+				from: RETRYABLE_FULFILLMENT_STATUSES,
 				patch: { status: BenefitFulfillmentStatus.PENDING, last_error: null },
 			});
 			if (!reset) continue;
@@ -5754,7 +5876,11 @@ const endSubscriptionTrial = async (
 		{ type: "trial_end" }
 	>;
 
-	if (subscription.status !== "TRIALING") return;
+	if (!canApplySubscriptionEvent(subscription.status, TRIAL_END)) return;
+	const statusAfterTrial = transitionSubscription(
+		subscription.status,
+		TRIAL_END,
+	);
 	if (
 		subscription.trial_end !== null &&
 		subscription.trial_end * 1000 > now().getTime()
@@ -5834,8 +5960,8 @@ const endSubscriptionTrial = async (
 			const period = await internalAdapter.advanceSubscriptionPeriod(
 				data.subscription_id,
 				{
-					expectedStatuses: [SubscriptionStatus.TRIALING],
-					newStatus: SubscriptionStatus.ACTIVE,
+					expectedStatuses: SUBSCRIPTION_TRIAL_END_SOURCES,
+					newStatus: statusAfterTrial,
 					expectedPeriodEnd: subscription.current_period_end,
 				},
 			);
@@ -6012,7 +6138,7 @@ const retrySubscriptionPayment = async (
 		{ type: "dunning" }
 	>;
 
-	if (subscription.status !== "PAST_DUE") return;
+	if (subscription.status !== SubscriptionStatus.PAST_DUE) return;
 
 	const invoice = await internalAdapter.findInvoiceById(data.invoice_id);
 	if (invoice?.status !== InvoiceStatus.OPEN || invoice.amount_due <= 0) return;
@@ -6033,6 +6159,10 @@ const retrySubscriptionPayment = async (
 		(episodeEnd !== null && startedAt.getTime() >= episodeEnd.getTime())
 	) {
 		const requestId = `job:${job.id}`;
+		const unpaidStatus = transitionSubscription(
+			subscription.status,
+			MARK_UNPAID,
+		);
 		const uncollectible: UncollectibleInvoice[] = [];
 		const subscriptionUpdated = await atomicStateChange(
 			adapter,
@@ -6043,9 +6173,9 @@ const retrySubscriptionPayment = async (
 					const unpaid = await internalAdapter.updateSubscriptionStatus(
 						data.subscription_id,
 						{
-							status: SubscriptionStatus.UNPAID,
+							status: unpaidStatus,
 						},
-						[SubscriptionStatus.PAST_DUE],
+						DUNNING_EXHAUSTED_UNPAID_SOURCES,
 					);
 					if (unpaid) {
 						await emitJobStateChanged(
@@ -6826,6 +6956,9 @@ const expireIncompleteSubscription = async (
 	) {
 		return "skipped";
 	}
+	const expiredStatus = transitionSubscription(subscription.status, {
+		type: "EXPIRE",
+	});
 
 	const subscriptionId = stripPrefix(subscription.id);
 	const requestId = `job:${job.id}`;
@@ -6837,10 +6970,10 @@ const expireIncompleteSubscription = async (
 			const after = await internalAdapter.updateSubscriptionStatus(
 				subscriptionId,
 				{
-					status: SubscriptionStatus.INCOMPLETE_EXPIRED,
+					status: expiredStatus,
 					ended_at: getCurrentUnixTimestamp(),
 				},
-				[SubscriptionStatus.INCOMPLETE],
+				SUBSCRIPTION_EXPIRE_SOURCES,
 			);
 			if (!after) return null;
 			await emitJobStateChanged(
@@ -6929,7 +7062,9 @@ export const handleSubscriptionPause = async (
 		data.subscription_id,
 	);
 	if (!subscription) return;
-	if (subscription.status !== "ACTIVE") return;
+	if (!canApplySubscriptionEvent(subscription.status, { type: "PAUSE" })) {
+		return;
+	}
 
 	const subscriptionPaused = await atomicStateChange(adapter, internalAdapter, {
 		execute: async () => {

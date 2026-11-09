@@ -1,10 +1,5 @@
 import { ApiError } from "@senly/errors";
-import {
-	AuditAction,
-	AuditActor,
-	EventsEnum,
-	SubscriptionStatus,
-} from "@senly/shared";
+import { AuditAction, AuditActor, EventsEnum } from "@senly/shared";
 
 import { commonHeaders } from "@/core/api/constant";
 import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
@@ -38,6 +33,7 @@ import {
 	entitlementOverrideSubscriptionParamsSchema,
 	MAX_ENTITLEMENT_LIMIT,
 } from "@/core/schemas";
+import { ENTITLED_SUBSCRIPTION_STATUSES } from "@/core/subscriptions/lifecycle";
 import type { RateLimiters } from "@/core/types/redis";
 
 import { createPaymentEndpoint } from "../..";
@@ -46,13 +42,6 @@ import {
 	type BenefitRouteContext,
 	requestMeta,
 } from "../benefits/route-context";
-
-const LIVE_STATUSES: readonly string[] = [
-	SubscriptionStatus.ACTIVE,
-	SubscriptionStatus.TRIALING,
-	SubscriptionStatus.PAST_DUE,
-	SubscriptionStatus.PAUSED,
-];
 
 const OVERRIDES_ROUTE = "/subscriptions/:id/entitlement_overrides";
 const OVERRIDE_ROUTE = "/subscriptions/:id/entitlement_overrides/:key";
@@ -247,7 +236,7 @@ export const setEntitlementOverride = (rateLimiter: RateLimiters) =>
 			const { internalAdapter } = ctx.context;
 
 			const subscription = await requireSubscription(ctx, id);
-			if (!LIVE_STATUSES.includes(subscription.status)) {
+			if (!ENTITLED_SUBSCRIPTION_STATUSES.has(subscription.status)) {
 				throw notLive(id, subscription.status);
 			}
 
@@ -257,7 +246,7 @@ export const setEntitlementOverride = (rateLimiter: RateLimiters) =>
 				{
 					execute: async () => {
 						const status = await lockAndEmitStateChanged(ctx, subscription);
-						if (!status || !LIVE_STATUSES.includes(status)) {
+						if (!status || !ENTITLED_SUBSCRIPTION_STATUSES.has(status)) {
 							throw notLive(id, status ?? "missing");
 						}
 						const existing = await internalAdapter.findEntitlementOverride(

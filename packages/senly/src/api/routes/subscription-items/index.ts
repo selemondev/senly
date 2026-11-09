@@ -50,6 +50,10 @@ import { stripPrefix } from "@/core/db/utils";
 import { violatesConstraint } from "@/core/idempotency";
 import type { FinalizedInvoice } from "@/core/invoices/finalize-invoice";
 import { runFinalizedInvoiceEffects } from "@/core/invoices/finalize-invoice";
+import {
+	priceAvailability,
+	refuseUnsellablePrice,
+} from "@/core/prices/availability";
 import type {
 	SubscriptionItemCreateRequest,
 	SubscriptionItemDeleteResponse,
@@ -150,6 +154,7 @@ const emitSubscriptionItemFailure = (
 
 const ensureRecurringActivePrice = async (
 	ctx: SubscriptionItemRouteContext,
+	subscription: SubscriptionResponse,
 	priceId: string,
 ) => {
 	const price = await ctx.context.internalAdapter.findPriceById(priceId);
@@ -158,12 +163,16 @@ const ensureRecurringActivePrice = async (
 		throw new ApiError(`Price '${priceId}' not found`, "PRICE_NOT_FOUND", 404);
 	}
 
-	if (!price.active) {
+	if (priceAvailability(price) !== "available") {
 		throw new ApiError(
 			`Price '${priceId}' is not active`,
 			"PRICE_NOT_ACTIVE",
 			400,
 		);
+	}
+
+	if (!subscription.items.some((item) => item.price.id === price.id)) {
+		await refuseUnsellablePrice(ctx.context.internalAdapter, priceId, price);
 	}
 
 	if (!["RECURRING", "METERED"].includes(price.type)) {
@@ -298,6 +307,7 @@ export const createSubscriptionItem = (rateLimiter: RateLimiters) =>
 											"PAYMENT_AMOUNT_EXCEEDS_LIMIT",
 											"PRICE_BILLING_INTERVAL_MISMATCH",
 											"PRICE_NOT_ACTIVE",
+											"PRODUCT_NOT_ACTIVE",
 											"PRICE_NOT_RECURRING",
 										],
 										{ includeParam: true },
@@ -406,7 +416,11 @@ export const createSubscriptionItem = (rateLimiter: RateLimiters) =>
 					async () => {
 						ensureSubscriptionModifiable(subscription);
 
-						const price = await ensureRecurringActivePrice(ctx, price_id);
+						const price = await ensureRecurringActivePrice(
+							ctx,
+							subscription,
+							price_id,
+						);
 						ensureSubscriptionItemCadence(subscription, price);
 
 						idempotency =
@@ -732,6 +746,7 @@ export const updateSubscriptionItem = (rateLimiter: RateLimiters) =>
 											"PAYMENT_AMOUNT_EXCEEDS_LIMIT",
 											"PRICE_BILLING_INTERVAL_MISMATCH",
 											"PRICE_NOT_ACTIVE",
+											"PRODUCT_NOT_ACTIVE",
 											"PRICE_NOT_RECURRING",
 										],
 										{ includeParam: true },
@@ -821,7 +836,11 @@ export const updateSubscriptionItem = (rateLimiter: RateLimiters) =>
 
 						let nextPrice = null;
 						if (price_id) {
-							nextPrice = await ensureRecurringActivePrice(ctx, price_id);
+							nextPrice = await ensureRecurringActivePrice(
+								ctx,
+								subscription,
+								price_id,
+							);
 							ensureSubscriptionItemCadence(
 								subscription,
 								nextPrice,

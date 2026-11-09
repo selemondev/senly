@@ -1,5 +1,5 @@
 import { ApiError } from "@senly/errors";
-import { AuditAction, AuditActor, EventsEnum } from "@senly/shared";
+import { AuditAction, AuditActor, EventsEnum, SeatStatus } from "@senly/shared";
 
 import {
 	commonHeaders,
@@ -154,7 +154,7 @@ const subscriptionSeatResponseOpenApiSchema: BetterCallOpenAPISchema = {
 		object: { type: "string", enum: ["subscription_seat"] },
 		subscription_item_id: { type: "string" },
 		external_seat_id: { type: "string" },
-		status: { type: "string", enum: ["ASSIGNED", "REVOKED"] },
+		status: { type: "string", enum: Object.values(SeatStatus) },
 		assigned_at: { type: "integer", description: "Unix timestamp" },
 		revoked_at: {
 			type: "integer",
@@ -695,7 +695,7 @@ export const listSubscriptionSeats = (rateLimiter: RateLimiters) =>
 							name: "status",
 							in: "query",
 							required: false,
-							schema: { type: "string", enum: ["ASSIGNED", "REVOKED"] },
+							schema: { type: "string", enum: Object.values(SeatStatus) },
 						},
 						{
 							name: "limit",

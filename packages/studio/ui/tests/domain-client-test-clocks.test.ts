@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { TEST_CLOCK_ADVANCING_REASON } from "../../src/lanes/domain/contract";
 import type { ConnectorClient } from "../src/lib/connector";
 import { createDomainClient, DomainLaneError } from "../src/lib/domain-client";
 import { explainDomainError } from "../src/lib/domain-errors";
@@ -137,7 +138,23 @@ describe("domain client test clocks", () => {
 		expect(error).toMatchObject({ code: "test_clock_advancing", status: 409 });
 		if (!(error instanceof Error)) throw new Error("expected an error");
 		expect(explainDomainError(error)).toEqual({
-			title: "This test clock is already advancing",
+			title: TEST_CLOCK_ADVANCING_REASON,
+			body: message,
+		});
+	});
+
+	it("titles a delete refused by an advance with the same reason as its sentence", async () => {
+		const message = `${TEST_CLOCK_ADVANCING_REASON}. Wait for the advance to finish, then delete the clock.`;
+		stubFetch(answer({ code: "test_clock_advancing", message }, 409));
+		const client = createDomainClient(CONNECTOR, PAIRING);
+
+		const error = await client
+			.deleteTestClock(CLOCK_ID)
+			.catch((thrown: unknown) => thrown);
+
+		if (!(error instanceof Error)) throw new Error("expected an error");
+		expect(explainDomainError(error)).toEqual({
+			title: TEST_CLOCK_ADVANCING_REASON,
 			body: message,
 		});
 	});

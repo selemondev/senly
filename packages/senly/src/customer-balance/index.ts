@@ -1,4 +1,5 @@
 import { ApiError } from "@senly/errors";
+import { invoiceLifecycle } from "@senly/machines/invoice/invoice.transition.machine";
 import {
 	EventsEnum,
 	InvoiceStatus,
@@ -57,17 +58,16 @@ const BALANCE_SOURCE_TYPE = "customer_balance_transaction";
 
 export const BALANCE_FUNDING_INTENT_KIND = "balance_funding";
 
-const APPLICABLE_INVOICE_STATUSES: string[] = [
-	InvoiceStatus.OPEN,
-	InvoiceStatus.UNCOLLECTIBLE,
-];
+const APPLICABLE_INVOICE_STATUSES: string[] = invoiceLifecycle.sources({
+	type: "PAY",
+});
 
 const IN_FLIGHT_INTENT_STATUSES: string[] = [
 	PaymentIntentStatus.PROCESSING,
 	PaymentIntentStatus.REQUIRES_ACTION,
 ];
 
-const UNSENT_INTENT_STATUSES: string[] = [
+export const UNSENT_INTENT_STATUSES: string[] = [
 	PaymentIntentStatus.REQUIRES_CONFIRMATION,
 	PaymentIntentStatus.FAILED,
 ];
@@ -870,6 +870,11 @@ const applyToLockedInvoice = async (
 		"invoices",
 		[
 			{ field: "id", value: invoice.id },
+			{
+				field: "status",
+				value: APPLICABLE_INVOICE_STATUSES,
+				operator: "in",
+			},
 			{ field: "amount_paid", value: amountPaid },
 		],
 		{

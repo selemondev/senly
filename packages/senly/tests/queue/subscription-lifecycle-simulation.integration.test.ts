@@ -1,4 +1,4 @@
-import { subscriptionMachine } from "@senly/machines";
+import { subscriptionLifecycle } from "@senly/machines";
 import {
 	AuditActor,
 	CollectionMethod,
@@ -72,15 +72,11 @@ const mulberry32 = (seed: number) => {
 };
 
 const allowedTransitions = new Set(
-	Object.entries(
-		// SAFETY: the machine is declared with string targets on every state's `on` map.
-		subscriptionMachine.config.states as Record<
-			string,
-			{ on?: Record<string, string> }
-		>,
-	).flatMap(([from, state]) =>
-		Object.values(state.on ?? {}).map((to) => `${from}->${to}`),
-	),
+	subscriptionLifecycle
+		.graph()
+		.states.flatMap((state) =>
+			state.on.map((edge) => `${state.status}->${edge.target}`),
+		),
 );
 
 const addUtcMonths = (from: Date, months: number) => {
@@ -685,7 +681,7 @@ describe.skipIf(skip !== null)(
 					if (index === 0) continue;
 					const pair = `${statuses[index - 1]}->${status}`;
 					expect(
-						allowedTransitions.has(pair) || pair === "PAUSED->ACTIVE",
+						allowedTransitions.has(pair),
 						`${context}\nillegal transition ${pair}`,
 					).toBe(true);
 				}

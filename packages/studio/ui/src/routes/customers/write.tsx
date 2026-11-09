@@ -47,6 +47,7 @@ import type { ChangeEvent, FormEvent, ReactElement, RefObject } from "react";
 import type { CustomerSummary } from "../../../../src/lanes/domain/contract";
 import { SheetError } from "../../components/sheet-error";
 import { useResetOnOpen } from "../../components/use-reset-on-open";
+import { useWriteDialog } from "../../components/use-write-dialog";
 import { handshakeTimeZone } from "../../lib/domain-format";
 import {
 	useCreateCustomer,
@@ -527,10 +528,16 @@ export const CustomerCreateDialog = ({
 	const navigate = useNavigate();
 	const create = useCreateCustomer(client, open ? "inline" : "toast");
 	const [values, setValues] = useState<CustomerFormValues>(EMPTY_CUSTOMER_FORM);
-	const [errors, setErrors] = useState<CustomerFormErrors>({});
-	const [discarding, setDiscarding] = useState(false);
+	const dialog = useWriteDialog<CustomerFormErrors>({
+		open,
+		onOpenChange,
+		dirty: createFormDirty(values),
+		noErrors: {},
+		resetRequests: create.reset,
+		clearForm: () => setValues(EMPTY_CUSTOMER_FORM),
+	});
+	const { errors, setErrors, pending } = dialog;
 	const [body, focusInvalid] = useInvalidFocus(FIELD_ORDER);
-	useResetOnOpen(open, create);
 	const zoneRefusal = timeZoneRefusal(create.error);
 
 	const submit = (): void => {
@@ -541,40 +548,23 @@ export const CustomerCreateDialog = ({
 			return;
 		}
 		setErrors({});
+		dialog.submitted();
 		create.mutate(verdict.input, {
 			onSuccess: (customer) => {
 				toast.success({
 					title: "Customer created",
 					description: customerName(customer),
 				});
-				setValues(EMPTY_CUSTOMER_FORM);
-				onOpenChange(false);
-				void navigate({ to: "/customers/$id", params: { id: customer.id } });
+				dialog.succeeded(() => {
+					void navigate({ to: "/customers/$id", params: { id: customer.id } });
+				});
 			},
+			onError: () => dialog.failed(),
 		});
 	};
 
-	const discard = (): void => {
-		setDiscarding(false);
-		setValues(EMPTY_CUSTOMER_FORM);
-		setErrors({});
-		onOpenChange(false);
-	};
-
-	const close = (next: boolean): void => {
-		if (next || create.isPending) {
-			onOpenChange(next);
-			return;
-		}
-		if (createFormDirty(values)) {
-			setDiscarding(true);
-			return;
-		}
-		onOpenChange(false);
-	};
-
 	return (
-		<Sheet open={open} onOpenChange={close}>
+		<Sheet {...dialog.sheet}>
 			<SheetContent side="right" className="customer-sheet">
 				<SheetHeader>
 					<SheetTitle>Create customer</SheetTitle>
@@ -591,10 +581,10 @@ export const CustomerCreateDialog = ({
 							: { ...errors, time_zone: errors.time_zone ?? zoneRefusal }
 					}
 					failure={zoneRefusal === undefined ? create.error : null}
-					disabled={create.isPending}
+					disabled={pending}
 					onChange={(field, value) => {
 						if (field === "time_zone" && zoneRefusal !== undefined) {
-							create.reset();
+							dialog.dismissFailure();
 						}
 						setValues((current) => ({ ...current, [field]: value }));
 					}}
@@ -606,15 +596,11 @@ export const CustomerCreateDialog = ({
 					<SheetClose render={<Button variant="outline" size="sm" />}>
 						Cancel
 					</SheetClose>
-					<Button size="sm" pending={create.isPending} onClick={submit}>
+					<Button size="sm" pending={pending} onClick={submit}>
 						Create customer
 					</Button>
 				</SheetFooter>
-				<DiscardGuard
-					open={discarding}
-					onOpenChange={setDiscarding}
-					onDiscard={discard}
-				/>
+				<DiscardGuard {...dialog.discardGuard} />
 			</SheetContent>
 		</Sheet>
 	);
@@ -638,20 +624,19 @@ export const CustomerEditDialog = ({
 	const [form, setForm] = useState<CustomerEditForm>(() =>
 		customerEditForm(customer),
 	);
-	const [errors, setErrors] = useState<CustomerFormErrors>({});
-	const [discarding, setDiscarding] = useState(false);
-	const [seeded, setSeeded] = useState(open);
+	const reseed = (): void => setForm(customerEditForm(customer));
+	const dialog = useWriteDialog<CustomerFormErrors>({
+		open,
+		onOpenChange,
+		dirty: editFormDirty(form),
+		noErrors: {},
+		resetRequests: update.reset,
+		seed: reseed,
+		clearForm: reseed,
+	});
+	const { errors, setErrors, pending } = dialog;
 	const [body, focusInvalid] = useInvalidFocus(FIELD_ORDER);
 	const zoneRefusal = timeZoneRefusal(update.error);
-	useResetOnOpen(open, update);
-
-	if (seeded !== open) {
-		setSeeded(open);
-		if (open && !update.isPending) {
-			setForm(customerEditForm(customer));
-			setErrors({});
-		}
-	}
 
 	const submit = (): void => {
 		const verdict = customerUpdatePatch(form);
@@ -665,38 +650,21 @@ export const CustomerEditDialog = ({
 			return;
 		}
 		setErrors({});
+		dialog.submitted();
 		update.mutate(verdict.input, {
 			onSuccess: (saved) => {
 				toast.success({
 					title: "Customer updated",
 					description: customerName(saved),
 				});
-				onOpenChange(false);
+				dialog.succeeded();
 			},
+			onError: () => dialog.failed(),
 		});
 	};
 
-	const discard = (): void => {
-		setDiscarding(false);
-		setForm(customerEditForm(customer));
-		setErrors({});
-		onOpenChange(false);
-	};
-
-	const close = (next: boolean): void => {
-		if (next || update.isPending) {
-			onOpenChange(next);
-			return;
-		}
-		if (editFormDirty(form)) {
-			setDiscarding(true);
-			return;
-		}
-		onOpenChange(false);
-	};
-
 	return (
-		<Sheet open={open} onOpenChange={close}>
+		<Sheet {...dialog.sheet}>
 			<SheetContent side="right" className="customer-sheet">
 				<SheetHeader>
 					<SheetTitle>Edit customer</SheetTitle>
@@ -713,10 +681,10 @@ export const CustomerEditDialog = ({
 							: { ...errors, time_zone: errors.time_zone ?? zoneRefusal }
 					}
 					failure={zoneRefusal === undefined ? update.error : null}
-					disabled={update.isPending}
+					disabled={pending}
 					onChange={(field, value) => {
 						if (field === "time_zone" && zoneRefusal !== undefined) {
-							update.reset();
+							dialog.dismissFailure();
 						}
 						setForm((current) => editCustomerField(current, field, value));
 					}}
@@ -731,15 +699,11 @@ export const CustomerEditDialog = ({
 					<SheetClose render={<Button variant="outline" size="sm" />}>
 						Cancel
 					</SheetClose>
-					<Button size="sm" pending={update.isPending} onClick={submit}>
+					<Button size="sm" pending={pending} onClick={submit}>
 						Save customer
 					</Button>
 				</SheetFooter>
-				<DiscardGuard
-					open={discarding}
-					onOpenChange={setDiscarding}
-					onDiscard={discard}
-				/>
+				<DiscardGuard {...dialog.discardGuard} />
 			</SheetContent>
 		</Sheet>
 	);

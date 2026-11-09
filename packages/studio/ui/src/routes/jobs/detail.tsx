@@ -32,6 +32,7 @@ import type { ReactElement, ReactNode } from "react";
 import * as z from "zod";
 
 import type { JobDetail } from "../../../../src/lanes/jobs/contract";
+import { jobActionRefusal } from "../../../../src/lanes/jobs/contract";
 import { DetailActions } from "../../components/detail-actions";
 import { Field, FieldGrid, timeValue } from "../../components/detail-fields";
 import {
@@ -498,14 +499,12 @@ export const JobDetailPage = (): ReactElement => {
 
 	const job = detail.data;
 	const readOnly = handshake.readOnly;
-	const retryable = job?.state === "failed";
-	const promotable = job?.state === "delayed";
+	const retryable =
+		job !== undefined && jobActionRefusal("retry", job) === null;
+	const promotable =
+		job !== undefined && jobActionRefusal("promote", job) === null;
 	const removeBlocked =
-		job?.state === "active"
-			? "Running jobs can't be removed until they finish."
-			: job?.state === "delayed" && job.repeatJobKey !== null
-				? "A scheduler's next run can't be removed."
-				: null;
+		job === undefined ? null : jobActionRefusal("remove", job);
 
 	const actions = useMemo<StudioAction[]>(() => {
 		if (job === undefined) return [];
@@ -534,7 +533,7 @@ export const JobDetailPage = (): ReactElement => {
 			keywords: ["duplicate", "copy", "enqueue"],
 			run: () => enqueue.open(cloneDraft(job)),
 		});
-		if (job.state === "failed") {
+		if (retryable) {
 			list.push({
 				id: "job.retry",
 				label: "Retry job",
@@ -553,7 +552,7 @@ export const JobDetailPage = (): ReactElement => {
 				},
 			});
 		}
-		if (job.state === "delayed") {
+		if (promotable) {
 			list.push({
 				id: "job.promote",
 				label: "Run job now",
@@ -585,6 +584,8 @@ export const JobDetailPage = (): ReactElement => {
 	}, [
 		job,
 		readOnly,
+		retryable,
+		promotable,
 		removeBlocked,
 		enqueue,
 		retryJob,

@@ -2,6 +2,12 @@ import type { EmailAdapter } from "@senly/email";
 import { EmailDeliveryError } from "@senly/email";
 import { WebhookDeliveryError } from "@senly/errors";
 import { createWorkerLog } from "@senly/logger";
+import {
+	transitionWebhookDelivery,
+	webhookDeliveryLifecycle,
+	webhookEndpointHealth,
+} from "@senly/machines";
+import { paymentIntentLifecycle } from "@senly/machines/payment_intent/payment_intent.transition.machine";
 import type { RefundStatus } from "@senly/shared";
 import {
 	EventsEnum,
@@ -24,7 +30,7 @@ import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { sweepExpiredCheckoutSessions } from "@/core/checkout/expire-session";
 import {
 	DARAJA_BREAKER_RESET_MS,
-	isBreakerOpen,
+	isBreakerRefusal,
 	type ProviderCircuitBreakers,
 } from "@/core/circuit-breaker";
 import { now, realClock } from "@/core/context/clock";
@@ -36,6 +42,7 @@ import {
 	recordC2BStatusVerificationOutcome,
 	verifyC2BWithTransactionStatus,
 } from "@/core/payments/c2b-status-verification";
+import { initiationAttempt } from "@/core/payments/initiation-attempt";
 import { paymentErrorFromCause } from "@/core/payments/payment-error";
 import {
 	formatPullWindowDate,
@@ -187,6 +194,10 @@ import {
 	sweepDueRows,
 } from "./worker";
 
+const PAYMENT_FAILED_SOURCES = paymentIntentLifecycle.sources({
+	type: "PAYMENT_FAILED",
+});
+
 export interface WorkerDependencies {
 	context: PaymentContext;
 	connection: ConnectionOptions;
@@ -230,6 +241,29 @@ const PAYMENT_STATUS_POLL_STALE_MS = 5 * 60_000;
 
 const STALE_PROCESSING_WEBHOOK_MS = 10 * 60_000;
 
+const CLAIM_SOURCES = webhookDeliveryLifecycle.sources({ type: "CLAIM" });
+
+const SUCCEED_SOURCES = webhookDeliveryLifecycle.sources({ type: "SUCCEED" });
+
+const ATTEMPT_FAILED_SOURCES = webhookDeliveryLifecycle.sources({
+	type: "ATTEMPT_FAILED",
+	retryable: true,
+	attemptsExhausted: false,
+});
+
+const JOB_FAILED_SOURCES = webhookDeliveryLifecycle.sources({
+	type: "JOB_FAILED",
+	attemptsExhausted: false,
+});
+
+const RECOVER_STALE_SOURCES = webhookDeliveryLifecycle.sources({
+	type: "RECOVER_STALE",
+});
+
+const ENDPOINT_INACTIVE_SOURCES = webhookDeliveryLifecycle.sources({
+	type: "ENDPOINT_INACTIVE",
+});
+
 export const getQueueName = (id: keyof typeof QUEUE_IDS, prefix?: string) =>
 	prefix ? `${prefix}-${QUEUE_IDS[id]}` : QUEUE_IDS[id];
 
@@ -247,20 +281,19 @@ export const settleFailedWebhookDeliveryJob = async (
 
 	const { delivery_id } = job.data.data;
 	const attempt = job.attemptsMade;
-	const activeStatuses = [
-		WebHookStatus.PENDING,
-		WebHookStatus.PROCESSING,
-		WebHookStatus.RETRYING,
-	];
+	const status = transitionWebhookDelivery(WebHookStatus.PROCESSING, {
+		type: "JOB_FAILED",
+		attemptsExhausted: attempt >= MAX_WEBHOOK_ATTEMPTS,
+	});
 
-	if (attempt < MAX_WEBHOOK_ATTEMPTS) {
+	if (status !== WebHookStatus.FAILED) {
 		const delay = webhookRetryDelay(err, attempt);
 
 		await internalAdapter.updateWebhookDeliveryStatusIfCurrent(
 			delivery_id,
-			activeStatuses,
+			JOB_FAILED_SOURCES,
 			{
-				status: WebHookStatus.PENDING,
+				status,
 				headers: {},
 				next_retry_at: Math.floor((realClock.now().getTime() + delay) / 1000),
 			},
@@ -269,9 +302,9 @@ export const settleFailedWebhookDeliveryJob = async (
 	} else {
 		const failed = await internalAdapter.updateWebhookDeliveryStatusIfCurrent(
 			delivery_id,
-			activeStatuses,
+			JOB_FAILED_SOURCES,
 			{
-				status: WebHookStatus.FAILED,
+				status,
 				headers: {},
 				next_retry_at: null,
 			},
@@ -311,7 +344,7 @@ export const reconcileWebhookDeliveries = async (
 			const reclaimed =
 				await internalAdapter.updateWebhookDeliveryStatusIfCurrent(
 					delivery.id,
-					[WebHookStatus.PROCESSING],
+					RECOVER_STALE_SOURCES,
 					{ status: WebHookStatus.PENDING },
 				);
 			if (reclaimed) await reEnqueue(delivery);
@@ -335,7 +368,7 @@ export const REVERSAL_BREAKER_WAIT_CAP_MS = 60 * 60_000;
 const delayWhileBreakerOpen =
 	(job: Job<PaymentJobData>, token: string | undefined, waitCapMs: number) =>
 	async (error: unknown): Promise<never> => {
-		if (!isBreakerOpen(error)) throw error;
+		if (!isBreakerRefusal(error)) throw error;
 		if (realClock.now().getTime() - job.timestamp >= waitCapMs) throw error;
 		createWorkerLog({
 			queue: {
@@ -396,34 +429,51 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 		}
 
 		const { delivery, endpoint } = found;
-		if (!endpoint || endpoint.deleted || !endpoint.is_active) {
+		const sendAt = realClock.now();
+		const health = endpoint
+			? webhookEndpointHealth(
+					{
+						deleted: endpoint.deleted,
+						isActive: endpoint.is_active,
+						disabledReason: endpoint.disabled_reason,
+						failingSince: endpoint.failing_since,
+						throttledUntil: endpoint.throttled_until,
+					},
+					sendAt,
+				)
+			: ({ status: "deleted" } as const);
+		if (
+			!endpoint ||
+			health.status === "deleted" ||
+			health.status === "disabled"
+		) {
 			await internalAdapter.updateWebhookDeliveryStatusIfCurrent(
 				delivery_id,
-				[WebHookStatus.PENDING, WebHookStatus.RETRYING],
+				ENDPOINT_INACTIVE_SOURCES,
 				{
 					status: WebHookStatus.FAILED,
 					error: WEBHOOK_ENDPOINT_INACTIVE_ERROR,
 					next_retry_at: null,
 				},
 			);
+			breakers.webhook.evict(stripPrefix(delivery.endpoint_id));
 			return;
 		}
 
 		const endpointId = addPrefix("webhook_endpoints", endpoint.id);
-		const sendAt = realClock.now();
-		const throttledUntil = endpoint.throttled_until;
 		if (
-			(delivery.status === WebHookStatus.PENDING ||
-				delivery.status === WebHookStatus.RETRYING) &&
-			throttledUntil !== null &&
-			throttledUntil > sendAt &&
+			health.status === "throttled" &&
+			webhookDeliveryLifecycle.can(delivery.status, { type: "THROTTLE" }) &&
 			sendAt.getTime() - job.timestamp < WEBHOOK_THROTTLE_JOB_AGE_CAP_MS
 		) {
+			const throttledUntil = health.until;
 			await internalAdapter.updateWebhookDeliveryStatusIfCurrent(
 				delivery_id,
 				[delivery.status],
 				{
-					status: delivery.status,
+					status: transitionWebhookDelivery(delivery.status, {
+						type: "THROTTLE",
+					}),
 					next_retry_at: Math.floor(throttledUntil.getTime() / 1000),
 				},
 			);
@@ -436,7 +486,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 
 		const claimed = await internalAdapter.updateWebhookDeliveryStatusIfCurrent(
 			delivery_id,
-			[WebHookStatus.PENDING, WebHookStatus.RETRYING],
+			CLAIM_SOURCES,
 			{ status: WebHookStatus.PROCESSING, url: endpoint.url },
 		);
 		if (!claimed) {
@@ -447,6 +497,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 		}
 
 		const attempt = job.attemptsMade + 1;
+		const attemptsExhausted = attempt >= MAX_WEBHOOK_ATTEMPTS;
 		const eventId = stripPrefix(delivery.event_id);
 		const payload = delivery.payload;
 		const eventType = String(payload.type);
@@ -456,13 +507,19 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 			signing = signingSecrets(endpoint, webhookSecret, sendAt);
 		} catch (error) {
 			if (!(error instanceof WebhookSecretUnreadableError)) throw error;
+			const status = transitionWebhookDelivery(WebHookStatus.PROCESSING, {
+				type: "ATTEMPT_FAILED",
+				retryable: true,
+				attemptsExhausted,
+			});
 			await internalAdapter.updateWebhookDeliveryStatusIfCurrent(
 				delivery_id,
-				[WebHookStatus.PROCESSING],
+				ATTEMPT_FAILED_SOURCES,
 				{
-					status: WebHookStatus.PENDING,
+					status,
 					error: WEBHOOK_SECRET_UNREADABLE_ERROR,
 					attempts: attempt,
+					...(status === WebHookStatus.FAILED ? { next_retry_at: null } : {}),
 				},
 			);
 			const failure = new WebhookDeliveryError(
@@ -530,7 +587,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 				const recorded =
 					await internalAdapter.updateWebhookDeliveryStatusIfCurrent(
 						delivery_id,
-						[WebHookStatus.PROCESSING],
+						SUCCEED_SOURCES,
 						{
 							status: WebHookStatus.SUCCEEDED,
 							status_code: response.status,
@@ -605,7 +662,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 					: new WebhookDeliveryError(
 							err instanceof Error ? err.message : String(err),
 							true,
-							{ countsAsEndpointFailure: !isBreakerOpen(err) },
+							{ countsAsEndpointFailure: !isBreakerRefusal(err) },
 						);
 			if (failure.retryable && failure.retryDelayMs === undefined) {
 				failure.retryDelayMs = getWebhookRetryDelay(attempt);
@@ -619,23 +676,26 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 				maxAttempts: MAX_WEBHOOK_ATTEMPTS,
 				statusCode,
 				error: failure,
-				final: !failure.retryable || attempt >= MAX_WEBHOOK_ATTEMPTS,
+				final: !failure.retryable || attemptsExhausted,
 			});
 
+			const status = transitionWebhookDelivery(WebHookStatus.PROCESSING, {
+				type: "ATTEMPT_FAILED",
+				retryable: failure.retryable,
+				attemptsExhausted,
+			});
 			await internalAdapter.updateWebhookDeliveryStatusIfCurrent(
 				delivery_id,
-				[WebHookStatus.PROCESSING],
+				ATTEMPT_FAILED_SOURCES,
 				{
-					status: failure.retryable
-						? WebHookStatus.PENDING
-						: WebHookStatus.FAILED,
+					status,
 					status_code: statusCode,
 					response_body: responseBody,
 					response_time_ms: realClock.now().getTime() - start,
 					headers,
 					error: failure.message.slice(0, 1024),
 					attempts: attempt,
-					...(failure.retryable ? {} : { next_retry_at: null }),
+					...(status === WebHookStatus.FAILED ? { next_retry_at: null } : {}),
 				},
 			);
 
@@ -656,6 +716,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 						requestId,
 					},
 				);
+				breakers.webhook.evict(endpoint.id);
 			} else if (failure.countsAsEndpointFailure) {
 				const failedAt = realClock.now();
 				const failing = await internalAdapter.recordWebhookEndpointFailure(
@@ -676,6 +737,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 							requestId,
 						},
 					);
+					breakers.webhook.evict(endpoint.id);
 				}
 			}
 
@@ -1453,6 +1515,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 		}
 
 		const paymentIntentId = job.data.data.payment_intent_id;
+		const jobAttempt = job.data.data.initiation_attempt;
 		const paymentError = paymentErrorFromCause(
 			job.data.data.provider,
 			err,
@@ -1467,14 +1530,16 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 				if (live?.invoice_id) {
 					await internalAdapter.lockInvoiceWithOwners(live.invoice_id);
 				}
+				await internalAdapter.lockPaymentIntent(paymentIntentId);
+				const locked =
+					await internalAdapter.findPaymentIntentById(paymentIntentId);
+				if (!locked || initiationAttempt(locked) !== jobAttempt) {
+					return { paymentIntent: null, invoiceFailure: null };
+				}
 				const paymentIntent =
 					await internalAdapter.updatePaymentIntentStatusIfCurrent(
 						paymentIntentId,
-						[
-							PaymentIntentStatus.REQUIRES_CONFIRMATION,
-							PaymentIntentStatus.REQUIRES_ACTION,
-							PaymentIntentStatus.PROCESSING,
-						],
+						PAYMENT_FAILED_SOURCES,
 						{
 							status: PaymentIntentStatus.FAILED,
 							last_error: paymentError,

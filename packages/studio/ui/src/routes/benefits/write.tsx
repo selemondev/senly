@@ -38,7 +38,7 @@ import {
 } from "../../components/github-repository-picker";
 import { ACTIVE_METERS, MeterPicker } from "../../components/meter-picker";
 import { SheetError } from "../../components/sheet-error";
-import { useResetOnOpen } from "../../components/use-reset-on-open";
+import { useWriteDialog } from "../../components/use-write-dialog";
 import { keepNumberText } from "../../lib/number-text";
 import {
 	useAttachBenefitProduct,
@@ -459,13 +459,16 @@ export const BenefitCreateSheet = ({
 	const navigate = useNavigate();
 	const create = useCreateBenefit(client, open ? "inline" : "toast");
 	const [values, setValues] = useState<BenefitFormValues>(emptyBenefitForm);
-	const [errors, setErrors] = useState<BenefitFormErrors>({});
-	const [discarding, setDiscarding] = useState(false);
+	const dialog = useWriteDialog<BenefitFormErrors>({
+		open,
+		onOpenChange,
+		dirty: createFormDirty(values),
+		noErrors: {},
+		resetRequests: create.reset,
+		clearForm: () => setValues(emptyBenefitForm()),
+	});
+	const { errors, setErrors, pending } = dialog;
 	const [body, focusInvalid] = useInvalidFocus(FIELD_ORDER);
-	const { reset } = create;
-	useResetOnOpen(open, create);
-
-	const pending = create.isPending;
 	const slugRefusal = benefitSlugRefusal(create.error);
 
 	const change: Patch = (patch) =>
@@ -480,44 +483,26 @@ export const BenefitCreateSheet = ({
 			return;
 		}
 		setErrors({});
+		dialog.submitted();
 		create.mutate(verdict.input, {
 			onSuccess: (detail) => {
 				toast.success({
 					title: "Benefit created",
 					description: detail.benefit.name,
 				});
-				setValues(emptyBenefitForm());
-				onOpenChange(false);
-				void navigate({
-					to: "/benefits/$id",
-					params: { id: detail.benefit.id },
+				dialog.succeeded(() => {
+					void navigate({
+						to: "/benefits/$id",
+						params: { id: detail.benefit.id },
+					});
 				});
 			},
+			onError: () => dialog.failed(),
 		});
 	};
 
-	const discard = (): void => {
-		setDiscarding(false);
-		setValues(emptyBenefitForm());
-		setErrors({});
-		onOpenChange(false);
-	};
-
-	const close = (next: boolean): void => {
-		if (next || pending) {
-			onOpenChange(next);
-			return;
-		}
-		if (createFormDirty(values)) {
-			setDiscarding(true);
-			return;
-		}
-		setErrors({});
-		onOpenChange(false);
-	};
-
 	return (
-		<Sheet open={open} onOpenChange={close}>
+		<Sheet {...dialog.sheet}>
 			<SheetContent side="right" className="customer-sheet">
 				<SheetHeader>
 					<SheetTitle>Create benefit</SheetTitle>
@@ -568,7 +553,9 @@ export const BenefitCreateSheet = ({
 								error={errors.name}
 								disabled={pending}
 								onChange={(name) => {
-									if (slugRefusal !== undefined && !values.slugEdited) reset();
+									if (slugRefusal !== undefined && !values.slugEdited) {
+										dialog.dismissFailure();
+									}
 									setValues((current) => withBenefitName(current, name));
 								}}
 							/>
@@ -581,7 +568,7 @@ export const BenefitCreateSheet = ({
 								error={errors.slug ?? slugRefusal}
 								disabled={pending}
 								onChange={(slug) => {
-									if (slugRefusal !== undefined) reset();
+									if (slugRefusal !== undefined) dialog.dismissFailure();
 									setValues((current) => withBenefitSlug(current, slug));
 								}}
 							/>
@@ -620,11 +607,7 @@ export const BenefitCreateSheet = ({
 						Create benefit
 					</Button>
 				</SheetFooter>
-				<DiscardGuard
-					open={discarding}
-					onOpenChange={setDiscarding}
-					onDiscard={discard}
-				/>
+				<DiscardGuard {...dialog.discardGuard} />
 			</SheetContent>
 		</Sheet>
 	);
@@ -648,21 +631,18 @@ export const BenefitEditSheet = ({
 	const [form, setForm] = useState<BenefitEditForm>(() =>
 		benefitEditForm(benefit),
 	);
-	const [errors, setErrors] = useState<BenefitFormErrors>({});
-	const [discarding, setDiscarding] = useState(false);
-	const [seeded, setSeeded] = useState(open);
+	const reseed = (): void => setForm(benefitEditForm(benefit));
+	const dialog = useWriteDialog<BenefitFormErrors>({
+		open,
+		onOpenChange,
+		dirty: editFormDirty(form),
+		noErrors: {},
+		resetRequests: update.reset,
+		seed: reseed,
+		clearForm: reseed,
+	});
+	const { errors, setErrors, pending } = dialog;
 	const [body, focusInvalid] = useInvalidFocus(FIELD_ORDER);
-	useResetOnOpen(open, update);
-
-	if (seeded !== open) {
-		setSeeded(open);
-		if (open && !update.isPending) {
-			setForm(benefitEditForm(benefit));
-			setErrors({});
-		}
-	}
-
-	const pending = update.isPending;
 	const { values } = form;
 
 	const change: Patch = (patch) =>
@@ -684,39 +664,21 @@ export const BenefitEditSheet = ({
 			onOpenChange(false);
 			return;
 		}
+		dialog.submitted();
 		update.mutate(verdict.input, {
 			onSuccess: (detail) => {
 				toast.success({
 					title: "Benefit updated",
 					description: detail.benefit.name,
 				});
-				onOpenChange(false);
+				dialog.succeeded();
 			},
+			onError: () => dialog.failed(),
 		});
 	};
 
-	const discard = (): void => {
-		setDiscarding(false);
-		setForm(benefitEditForm(benefit));
-		setErrors({});
-		onOpenChange(false);
-	};
-
-	const close = (next: boolean): void => {
-		if (next || pending) {
-			onOpenChange(next);
-			return;
-		}
-		if (editFormDirty(form)) {
-			setDiscarding(true);
-			return;
-		}
-		setErrors({});
-		onOpenChange(false);
-	};
-
 	return (
-		<Sheet open={open} onOpenChange={close}>
+		<Sheet {...dialog.sheet}>
 			<SheetContent side="right" className="customer-sheet">
 				<SheetHeader>
 					<SheetTitle>Edit benefit</SheetTitle>
@@ -786,11 +748,7 @@ export const BenefitEditSheet = ({
 						Save benefit
 					</Button>
 				</SheetFooter>
-				<DiscardGuard
-					open={discarding}
-					onOpenChange={setDiscarding}
-					onDiscard={discard}
-				/>
+				<DiscardGuard {...dialog.discardGuard} />
 			</SheetContent>
 		</Sheet>
 	);
@@ -812,17 +770,16 @@ export const BenefitAttachProductSheet = ({
 	const client = useDomainClient();
 	const attach = useAttachBenefitProduct(client, open ? "inline" : "toast");
 	const [productId, setProductId] = useState<string | null>(null);
-	const [error, setError] = useState<string | undefined>(undefined);
-	const [discarding, setDiscarding] = useState(false);
+	const dialog = useWriteDialog<string | undefined>({
+		open,
+		onOpenChange,
+		dirty: productId !== null,
+		noErrors: undefined,
+		resetRequests: attach.reset,
+		clearForm: () => setProductId(null),
+	});
+	const { errors: error, setErrors: setError, pending } = dialog;
 	const body = useRef<HTMLDivElement>(null);
-	useResetOnOpen(open, attach);
-
-	const pending = attach.isPending;
-
-	const clear = (): void => {
-		setProductId(null);
-		setError(undefined);
-	};
 
 	const submit = (): void => {
 		if (pending) return;
@@ -832,6 +789,7 @@ export const BenefitAttachProductSheet = ({
 			return;
 		}
 		setError(undefined);
+		dialog.submitted();
 		attach.mutate(
 			{ benefitId: benefit.id, productId },
 			{
@@ -844,34 +802,15 @@ export const BenefitAttachProductSheet = ({
 								? benefit.name
 								: `${benefit.name} · ${product.name}`,
 					});
-					clear();
-					onOpenChange(false);
+					dialog.succeeded();
 				},
+				onError: () => dialog.failed(),
 			},
 		);
 	};
 
-	const discard = (): void => {
-		setDiscarding(false);
-		clear();
-		onOpenChange(false);
-	};
-
-	const close = (next: boolean): void => {
-		if (next || pending) {
-			onOpenChange(next);
-			return;
-		}
-		if (productId !== null) {
-			setDiscarding(true);
-			return;
-		}
-		clear();
-		onOpenChange(false);
-	};
-
 	return (
-		<Sheet open={open} onOpenChange={close}>
+		<Sheet {...dialog.sheet}>
 			<SheetContent side="right" className="customer-sheet">
 				<SheetHeader>
 					<SheetTitle>Attach to product</SheetTitle>
@@ -910,11 +849,7 @@ export const BenefitAttachProductSheet = ({
 						Attach benefit
 					</Button>
 				</SheetFooter>
-				<DiscardGuard
-					open={discarding}
-					onOpenChange={setDiscarding}
-					onDiscard={discard}
-				/>
+				<DiscardGuard {...dialog.discardGuard} />
 			</SheetContent>
 		</Sheet>
 	);

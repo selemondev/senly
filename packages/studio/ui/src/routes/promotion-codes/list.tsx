@@ -10,10 +10,7 @@ import { RefreshCw, Search, X } from "lucide-react";
 import { useMemo, useRef } from "react";
 import type { ReactElement } from "react";
 
-import type {
-	DiscountState,
-	DiscountSummary,
-} from "../../../../src/lanes/domain/contract";
+import type { DiscountSummary } from "../../../../src/lanes/domain/contract";
 import { idColumn } from "../../components/domain-columns";
 import type { DomainColumn } from "../../components/domain-columns";
 import {
@@ -21,10 +18,9 @@ import {
 	DomainListTable,
 } from "../../components/domain-list-table";
 import { DomainPager } from "../../components/domain-pager";
-import { StatusBadge, StatusCell } from "../../components/status-badge";
+import { StatusCell } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
-import type { StatusTone } from "../../lib/domain-format";
 import { emptyFilterCopy } from "../../lib/empty-filter-copy";
 import type { ListFilter } from "../../lib/empty-filter-copy";
 import { useDiscountList } from "../../lib/queries";
@@ -33,6 +29,7 @@ import { useRefresh } from "../../lib/use-refresh";
 import { CheckoutTabs } from "../checkout-sessions/tabs";
 import { useDomainClient } from "../customers/client";
 import { DomainErrorPanel } from "../customers/errors";
+import { DiscountStateBadge } from "../discounts/detail";
 import { discountValueLabel } from "../discounts/write-form";
 import { useListHotkeys } from "../use-list-hotkeys";
 import { promotionCodeQueryFromSearch } from "./search";
@@ -45,17 +42,6 @@ const route = getRouteApi("/promotion-codes");
 const COUNT = new Intl.NumberFormat();
 
 const CODE_MAX_LENGTH = 50;
-
-const PROMOTION_CODE_STATES: Record<
-	DiscountState,
-	{ label: string; tone: StatusTone }
-> = {
-	valid: { label: "Active", tone: "positive" },
-	scheduled: { label: "Scheduled", tone: "info" },
-	expired: { label: "Expired", tone: "neutral" },
-	used_up: { label: "Used up", tone: "neutral" },
-	inactive: { label: "Inactive", tone: "neutral" },
-};
 
 const PROMOTION_CODE_COLUMNS: ReadonlyArray<DomainColumn<DiscountSummary>> = [
 	idColumn((discount) => discount.id),
@@ -83,9 +69,7 @@ const PROMOTION_CODE_COLUMNS: ReadonlyArray<DomainColumn<DiscountSummary>> = [
 		priority: 1,
 		cell: (discount) => (
 			<StatusCell>
-				<StatusBadge tone={PROMOTION_CODE_STATES[discount.state].tone}>
-					{PROMOTION_CODE_STATES[discount.state].label}
-				</StatusBadge>
+				<DiscountStateBadge state={discount.state} />
 			</StatusCell>
 		),
 	},

@@ -1,7 +1,13 @@
 import { randomUUID } from "node:crypto";
 
+import type {
+	StkInitiationAttemptEvent,
+	StkInitiationAttemptState,
+} from "@senly/machines/stk_initiation_attempt/stk_initiation_attempt.machine";
+import { stkInitiationAttemptLifecycle } from "@senly/machines/stk_initiation_attempt/stk_initiation_attempt.transition.machine";
 import * as z from "zod";
 
+import { isInitiationOutcomeUnknown } from "@/core/providers/daraja/initiation-outcome";
 import type { PaymentIntentResponse } from "@/core/schemas";
 
 type IntentMetadata = Pick<PaymentIntentResponse, "provider_metadata">;
@@ -107,6 +113,39 @@ export const hasInitiationClaim = (
 	>,
 ) => stkAttemptState(intent, initiationAttempt(intent)) !== "not_sent";
 
+export const stkAttemptPhase = (
+	intent: Pick<
+		PaymentIntentResponse,
+		"provider_metadata" | "provider_transaction_id"
+	>,
+	attempt: string | undefined,
+): StkInitiationAttemptState => {
+	if (initiationAttempt(intent) !== attempt) return "superseded";
+	const state = stkAttemptState(intent, attempt);
+	return state === "sent_without_prompt" &&
+		isInitiationOutcomeUnknown(intent.provider_metadata)
+		? "outcome_unknown"
+		: state;
+};
+
+export const changeStkAttempt =
+	<TChange>(
+		attempt: string | undefined,
+		event: StkInitiationAttemptEvent,
+		change: (
+			current: PaymentIntentResponse,
+			next: StkInitiationAttemptState,
+		) => TChange | null,
+	) =>
+	(current: PaymentIntentResponse): TChange | null => {
+		const phase = stkAttemptPhase(current, attempt);
+		return stkInitiationAttemptLifecycle.can(phase, event)
+			? change(current, stkInitiationAttemptLifecycle.transition(phase, event))
+			: null;
+	};
+
+const CLAIM: StkInitiationAttemptEvent = { type: "CLAIM" };
+
 export const claimedInitiationMetadata = (
 	intent: Pick<
 		PaymentIntentResponse,
@@ -116,8 +155,7 @@ export const claimedInitiationMetadata = (
 	sentAt: Date,
 ) =>
 	intent.status === "PROCESSING" &&
-	initiationAttempt(intent) === attempt &&
-	stkAttemptState(intent, attempt) === "not_sent"
+	stkInitiationAttemptLifecycle.can(stkAttemptPhase(intent, attempt), CLAIM)
 		? {
 				...providerMetadataRecord(intent),
 				initiation_sent_attempt: attempt ?? null,
@@ -138,8 +176,7 @@ export const awaitsUnrecordedStkPrompt = (
 	stkAttemptState(intent, initiationAttempt(intent)) ===
 		"sent_without_prompt" ||
 	(!intent.provider_transaction_id &&
-		initiationMetadataSchema.parse(intent.provider_metadata)
-			.initiation_outcome === "unknown");
+		isInitiationOutcomeUnknown(intent.provider_metadata));
 
 export const isUnsentPaymentIntent = (
 	intent: Pick<

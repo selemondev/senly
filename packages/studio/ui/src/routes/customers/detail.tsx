@@ -53,7 +53,7 @@ import { initialCheckoutSessionsSearch } from "../checkout-sessions/search";
 import { encodeFilter, initialTableSearch } from "../database/search";
 import { initialEventsSearch } from "../events/search";
 import { InvoiceStatusBadge } from "../invoices/detail";
-import { invoiceNumberLabel } from "../invoices/format";
+import { invoiceDueDate, invoiceNumberLabel } from "../invoices/format";
 import { initialInvoicesSearch } from "../invoices/search";
 import { COLLECTION_METHOD_LABELS } from "../invoices/write-form";
 import { initialPaymentIntentsSearch } from "../payment-intents/search";
@@ -246,13 +246,14 @@ const INVOICE_COLUMNS: ReadonlyArray<DomainColumn<CustomerInvoice>> = [
 		header: "Due",
 		kind: "date",
 		priority: 2,
-		cell: (row) =>
-			(row.status === "DRAFT" || row.status === "OPEN") &&
-			row.dueDate !== null ? (
-				<TimeCell iso={row.dueDate} format="date" prefix="Due" />
-			) : (
+		cell: (row) => {
+			const due = invoiceDueDate(row);
+			return due === null ? (
 				muted
-			),
+			) : (
+				<TimeCell iso={due} format="date" prefix="Due" />
+			);
+		},
 	},
 	{
 		id: "created",

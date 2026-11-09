@@ -19,7 +19,13 @@ import type {
 	TransactionSummary,
 } from "../../../src/lanes/domain/contract";
 import { relatedCapNote, relatedCountLabel } from "../lib/detail-copy";
-import { formatMoney, shortId, statusTone } from "../lib/domain-format";
+import {
+	formatMoney,
+	PAYMENT_INTENT_STATUS_TONES,
+	shortId,
+	toneOf,
+	TRANSACTION_STATUS_TONES,
+} from "../lib/domain-format";
 import { TRANSACTION_STATUS_LABELS } from "../lib/domain-labels";
 import { paymentIntentStatusLabel } from "../routes/payment-intents/format";
 import { signedAmount } from "../routes/transactions/list";
@@ -230,7 +236,7 @@ const PAYMENT_INTENT_COLUMNS: ReadonlyArray<
 		priority: 1,
 		cell: (intent) => (
 			<StatusBadge
-				tone={statusTone(intent.status)}
+				tone={toneOf(PAYMENT_INTENT_STATUS_TONES, intent.status)}
 				title={failureTitle(
 					intent.failureCode ?? null,
 					intent.failureMessage ?? null,
@@ -309,7 +315,7 @@ const TRANSACTION_COLUMNS: ReadonlyArray<DomainColumn<RelatedTransaction>> = [
 		kind: "status",
 		priority: 1,
 		cell: (txn) => (
-			<StatusBadge tone={statusTone(txn.status)}>
+			<StatusBadge tone={TRANSACTION_STATUS_TONES[txn.status]}>
 				{TRANSACTION_STATUS_LABELS[txn.status]}
 			</StatusBadge>
 		),

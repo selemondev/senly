@@ -25,8 +25,8 @@ import type {
 	PaymentIntentResponse,
 } from "@senly/core/schemas";
 
-import type { TunnelStatus } from "../../../../../../packages/cli/src/core/dev-app";
 import { EXIT } from "../../../../../../packages/cli/src/core/errors";
+import type { TunnelStatus } from "../../../../../../packages/machines/src/tunnel/tunnel.machine";
 import type {
 	TunnelEventData,
 	TunnelEventType,
@@ -331,7 +331,9 @@ async function startStandInApp(): Promise<{ url: string; server: Server }> {
 		last_name: "Test",
 		email: "senly-cli-trigger@example.com",
 		external_id: "senly-cli-trigger",
+		time_zone: null,
 		default_payment_method: null,
+		balance: 0,
 		deleted: false,
 		deleted_at: null,
 		metadata: {},

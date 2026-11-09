@@ -11,6 +11,10 @@ import type { InternalQueues } from "../types/queues.interface";
 import { hasInitiationClaim } from "./initiation-attempt";
 import { ProviderCapability, paymentRegistry } from "./registry";
 
+export const UNSENT_INITIATION_FAILURE_SOURCES = [
+	PaymentIntentStatus.PROCESSING,
+];
+
 export const initiateProviderPayment = async (
 	queues: InternalQueues,
 	paymentIntent: PaymentIntentResponse,
@@ -47,7 +51,7 @@ export const initiateProviderPaymentOrFail = async (
 				if (!live || hasInitiationClaim(live)) return null;
 				return context.internalAdapter.updatePaymentIntentStatusIfCurrent(
 					paymentIntent.id,
-					[PaymentIntentStatus.PROCESSING],
+					UNSENT_INITIATION_FAILURE_SOURCES,
 					{ status: PaymentIntentStatus.FAILED, last_error: paymentError },
 				);
 			},
