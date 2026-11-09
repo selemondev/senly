@@ -11,7 +11,4 @@ export const trackTunnelURL = (
 				ctx.tunnelURL = url;
 			}
 		}
-		if (event.type === "tunnel.disconnected") {
-			ctx.tunnelURL = "";
-		}
 	});
