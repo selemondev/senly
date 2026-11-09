@@ -49,6 +49,7 @@ describe("connection machine", () => {
 			handshake: null,
 			error: null,
 			at: null,
+			failures: 0,
 		});
 	});
 
@@ -60,6 +61,7 @@ describe("connection machine", () => {
 			handshake: HANDSHAKE,
 			error: null,
 			at: 10,
+			failures: 0,
 		});
 	});
 
@@ -71,6 +73,7 @@ describe("connection machine", () => {
 			handshake: null,
 			error: UNREACHABLE,
 			at: 10,
+			failures: 1,
 		});
 	});
 
@@ -94,6 +97,7 @@ describe("connection machine", () => {
 			handshake: HANDSHAKE,
 			error: null,
 			at: 20,
+			failures: 0,
 		});
 	});
 
@@ -109,15 +113,43 @@ describe("connection machine", () => {
 		});
 	});
 
-	it("moves from connected to disconnected on a failed poll and keeps the handshake", () => {
+	it("stays connected through one failed poll and records the error", () => {
 		const connection = start();
 		connection.succeed(10);
 		connection.fail(20);
 		expect(connection.read()).toEqual({
-			state: "disconnected",
+			state: "connected",
 			handshake: HANDSHAKE,
 			error: UNREACHABLE,
 			at: 20,
+			failures: 1,
+		});
+	});
+
+	it("moves from connected to disconnected on the second failed poll in a row and keeps the handshake", () => {
+		const connection = start();
+		connection.succeed(10);
+		connection.fail(20);
+		connection.fail(30);
+		expect(connection.read()).toEqual({
+			state: "disconnected",
+			handshake: HANDSHAKE,
+			error: UNREACHABLE,
+			at: 30,
+			failures: 2,
+		});
+	});
+
+	it("starts counting again after a successful poll between two failures", () => {
+		const connection = start();
+		connection.succeed(10);
+		connection.fail(20);
+		connection.succeed(30);
+		connection.fail(40);
+		expect(connection.read()).toMatchObject({
+			state: "connected",
+			error: UNREACHABLE,
+			failures: 1,
 		});
 	});
 
@@ -125,12 +157,14 @@ describe("connection machine", () => {
 		const connection = start();
 		connection.succeed(10);
 		connection.fail(20);
-		connection.fail(30, UNAUTHORIZED);
+		connection.fail(30);
+		connection.fail(40, UNAUTHORIZED);
 		expect(connection.read()).toEqual({
 			state: "disconnected",
 			handshake: HANDSHAKE,
 			error: UNAUTHORIZED,
-			at: 30,
+			at: 40,
+			failures: 3,
 		});
 	});
 
@@ -138,12 +172,14 @@ describe("connection machine", () => {
 		const connection = start();
 		connection.succeed(10);
 		connection.fail(20);
-		connection.succeed(30);
+		connection.fail(30);
+		connection.succeed(40);
 		expect(connection.read()).toEqual({
 			state: "connected",
 			handshake: HANDSHAKE,
 			error: null,
-			at: 30,
+			at: 40,
+			failures: 0,
 		});
 	});
 
@@ -151,11 +187,24 @@ describe("connection machine", () => {
 		[NOTHING, "connecting"],
 		[{ handshake: HANDSHAKE, error: null, at: 10 }, "connected"],
 		[{ handshake: null, error: UNREACHABLE, at: 10 }, "failed"],
-		[{ handshake: HANDSHAKE, error: UNREACHABLE, at: 10 }, "disconnected"],
+		[{ handshake: HANDSHAKE, error: UNREACHABLE, at: 10 }, "connected"],
 	];
 
 	it.each(cached)("resolves a cached result %# to %s", (input, state) => {
 		expect(start(input).read().state).toBe(state);
+	});
+
+	it("counts a cached failed poll as the first failure", () => {
+		const connection = start({
+			handshake: HANDSHAKE,
+			error: UNREACHABLE,
+			at: 10,
+		});
+		connection.fail(20);
+		expect(connection.read()).toMatchObject({
+			state: "disconnected",
+			failures: 2,
+		});
 	});
 });
 
