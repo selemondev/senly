@@ -173,6 +173,15 @@ describe("write dialog machine", () => {
 		expect(dialog.state()).toBe("closed");
 	});
 
+	it("does not run the success callback when the write finishes after the dialog closed", () => {
+		const dialog = start();
+		const landed: string[] = [];
+		dialog.send(OPEN, { type: "SUBMIT" }, { type: "CLOSE", dirty: true });
+		dialog.send({ type: "SUCCEED", shown: () => landed.push("navigate") });
+		expect(landed).toEqual([]);
+		expect(dialog.state()).toBe("closed");
+	});
+
 	it("resumes the running write when reopened for the same subject", () => {
 		const dialog = start("line_a");
 		dialog.send(

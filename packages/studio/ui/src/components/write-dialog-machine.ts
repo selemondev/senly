@@ -125,7 +125,7 @@ export const writeDialogMachine = setup({
 			on: {
 				SUCCEED: {
 					target: "closed",
-					actions: ["rotateKey", "clearForm", "runShown"],
+					actions: ["rotateKey", "clearForm"],
 				},
 				FAIL: [
 					{ guard: "freshKey", target: "closed", actions: "rotateKey" },
