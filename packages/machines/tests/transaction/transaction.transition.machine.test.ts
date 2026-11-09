@@ -30,8 +30,13 @@ describe("transactionLifecycle", () => {
 		}
 	});
 
-	it("moves any transaction to the status the provider reports", () => {
-		for (const from of transactionLifecycle.statuses) {
+	it("moves an unreversed transaction to the status the provider reports", () => {
+		const unreversed = [
+			TransactionStatus.PENDING,
+			TransactionStatus.COMPLETED,
+			TransactionStatus.FAILED,
+		];
+		for (const from of unreversed) {
 			for (const status of reported) {
 				expect(
 					transitionTransaction(from, {
@@ -41,13 +46,31 @@ describe("transactionLifecycle", () => {
 				).toBe(status);
 			}
 		}
-		for (const status of reported) {
+		expect(
+			transactionLifecycle.sources({
+				type: "PROVIDER_STATUS_REPORTED",
+				status: TransactionStatus.COMPLETED,
+			}),
+		).toEqual(unreversed);
+		expect(
+			transactionLifecycle.sources({
+				type: "PROVIDER_STATUS_REPORTED",
+				status: TransactionStatus.REVERSED,
+			}),
+		).toEqual(transactionLifecycle.statuses);
+	});
+
+	it("never moves a REVERSED transaction back on a provider report", () => {
+		for (const status of [
+			TransactionStatus.COMPLETED,
+			TransactionStatus.FAILED,
+		] as const) {
 			expect(
-				transactionLifecycle.sources({
+				canTransitionTransaction(TransactionStatus.REVERSED, {
 					type: "PROVIDER_STATUS_REPORTED",
 					status,
 				}),
-			).toEqual(transactionLifecycle.statuses);
+			).toBe(false);
 		}
 	});
 
