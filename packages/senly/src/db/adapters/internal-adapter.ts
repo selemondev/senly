@@ -215,6 +215,7 @@ import {
 	splitCancelCredit,
 } from "@/core/subscriptions/cancel-refund";
 import {
+	ENDED_SUBSCRIPTION_STATUSES,
 	SCHEDULED_CANCEL_SOURCES,
 	SUBSCRIPTION_CANCEL_SOURCES,
 	SUBSCRIPTION_PAUSE_SOURCES,
@@ -1382,11 +1383,6 @@ type InvoiceLineItemFinder = (
 const INVOICE_LINE_PAGE = 100;
 
 const SUBSCRIPTION_ITEM_PAGE = 500;
-
-const ENDED_SUBSCRIPTION_STATUSES = [
-	SubscriptionStatus.CANCELED,
-	SubscriptionStatus.INCOMPLETE_EXPIRED,
-];
 
 type MeterLineWindow = {
 	meterId: string;
