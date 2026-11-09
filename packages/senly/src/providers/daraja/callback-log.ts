@@ -3,6 +3,11 @@ import { createHash } from "node:crypto";
 import { ApiError } from "@senly/errors";
 import { redactLogValue } from "@senly/logger";
 import {
+	PROVIDER_CALLBACK_OUTCOME_EVENTS,
+	providerCallbackOutcomeLifecycle,
+	type SettledProviderCallbackOutcome,
+} from "@senly/machines";
+import {
 	PaymentProviders,
 	ProviderCallbackKind,
 	ProviderCallbackOutcome,
@@ -72,15 +77,26 @@ export type CallbackLogOutcome = {
 	provider_event_record_id?: string | null;
 };
 
+export type SettledCallbackLogOutcome = CallbackLogOutcome & {
+	outcome: SettledProviderCallbackOutcome;
+};
+
 export type CallbackLogClose = CallbackLogOutcome & {
 	http_status: number;
 	response_body?: unknown;
 	dropBody?: boolean;
 };
 
-export const PULLED_RECOVERY_OUTCOMES: Record<
-	PulledRecoveryOutcome,
-	ProviderCallbackOutcome
+// SAFETY: the entries are built from PROVIDER_CALLBACK_OUTCOME_EVENTS, which has one key per settled outcome.
+const SETTLE_SOURCES = Object.fromEntries(
+	Object.entries(PROVIDER_CALLBACK_OUTCOME_EVENTS).map(([outcome, event]) => [
+		outcome,
+		providerCallbackOutcomeLifecycle.sources(event),
+	]),
+) as Record<SettledProviderCallbackOutcome, ProviderCallbackOutcome[]>;
+
+export const PULLED_RECOVERY_OUTCOMES: Readonly<
+	Record<PulledRecoveryOutcome, SettledProviderCallbackOutcome>
 > = {
 	recovered: ProviderCallbackOutcome.PROCESSED,
 	duplicate: ProviderCallbackOutcome.DUPLICATE,
@@ -312,18 +328,29 @@ export const closeCallbackLog = async (
 	if (!log?.id) return;
 	try {
 		const { http_status, response_body, dropBody, ...fields } = close;
-		const patch: ProviderCallbackPatch = {
-			...outcomePatch(fields),
+		const response: ProviderCallbackPatch = {
 			http_status,
 			response_body: response_body ?? null,
 			duration_ms: Math.max(0, realClock.now().getTime() - log.startedAt),
 		};
 		if (dropBody) {
-			patch.body = null;
-			patch.body_sha256 = null;
-			patch.body_truncated = false;
+			response.body = null;
+			response.body_sha256 = null;
+			response.body_truncated = false;
 		}
-		await context.internalAdapter.updateProviderCallback(log.id, patch);
+		const patch = { ...outcomePatch(fields), ...response };
+		if (fields.outcome === ProviderCallbackOutcome.RECEIVED) {
+			await context.internalAdapter.updateProviderCallback(log.id, patch);
+			return;
+		}
+		const settled = await context.internalAdapter.updateProviderCallback(
+			log.id,
+			patch,
+			{ fromOutcomes: SETTLE_SOURCES[fields.outcome] },
+		);
+		if (!settled) {
+			await context.internalAdapter.updateProviderCallback(log.id, response);
+		}
 	} catch (error) {
 		warnLogFailure(context, "provider_callback.close", error, log.id);
 	}
@@ -332,14 +359,14 @@ export const closeCallbackLog = async (
 export const recordCallbackOutcome = async (
 	context: CallbackLogContext,
 	providerCallbackId: string | null | undefined,
-	outcome: CallbackLogOutcome,
+	outcome: SettledCallbackLogOutcome,
 ): Promise<void> => {
 	if (!providerCallbackId) return;
 	try {
 		await context.internalAdapter.updateProviderCallback(
 			stripPrefix(providerCallbackId),
 			outcomePatch(outcome),
-			{ onlyWhileReceived: true },
+			{ fromOutcomes: SETTLE_SOURCES[outcome.outcome] },
 		);
 	} catch (error) {
 		warnLogFailure(
@@ -592,7 +619,7 @@ export const c2bReceiptLinks = async (
 export const recordPulledTransaction = async (
 	context: CallbackLogContext & ReceiptLookupContext,
 	pull: ParsedPullTransaction,
-	outcome: "recovered" | "unmatched",
+	outcome: Exclude<PulledRecoveryOutcome, "duplicate">,
 ): Promise<void> => {
 	try {
 		const id = await insertCallbackRow(context, {
@@ -607,10 +634,7 @@ export const recordPulledTransaction = async (
 		});
 		if (!id) return;
 		await recordCallbackOutcome(context, id, {
-			outcome:
-				outcome === "recovered"
-					? ProviderCallbackOutcome.PROCESSED
-					: ProviderCallbackOutcome.UNMATCHED,
+			outcome: PULLED_RECOVERY_OUTCOMES[outcome],
 			receipt_number: pull.transaction_id,
 			...(await c2bReceiptLinks(context, pull.transaction_id)),
 		});
