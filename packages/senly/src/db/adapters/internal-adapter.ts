@@ -8,6 +8,7 @@ import {
 	type TestClockOutcomeName,
 } from "@senly/errors";
 import type { PaymentError } from "@senly/errors/types";
+import { seatLifecycle } from "@senly/machines/seat/seat.transition.machine";
 import type {
 	AuditAction,
 	AuditActor,
@@ -37,6 +38,7 @@ import {
 	ProviderCallbackOutcome,
 	ProrationBehavior,
 	RefundStatus,
+	SeatStatus,
 	SubscriptionStatus,
 	TrialMissingPaymentMethod,
 	WebHookStatus,
@@ -1200,7 +1202,7 @@ const subscriptionSeatResponse = (
 		result.subscription_item_id,
 	),
 	external_seat_id: result.external_seat_id,
-	status: result.status,
+	status: result.status as SeatStatus,
 	assigned_at: Math.floor(result.assigned_at.getTime() / 1000),
 	revoked_at: toUnix(result.revoked_at),
 	metadata: (result.metadata ?? {}) as Metadata,
@@ -1385,6 +1387,8 @@ type MeterLineWindow = {
 };
 
 const METER_CREDIT_ROW_PAGE = 500;
+
+const REVOCABLE_SEAT_STATUSES = seatLifecycle.sources({ type: "REVOKE" });
 
 const findAllInvoiceLines = async (
 	findManyFn: InvoiceLineItemFinder,
@@ -8363,7 +8367,7 @@ export const createInternalAdapter = (
 						if (existing) {
 							const assigned = await count("subscription_seats", [
 								{ field: "subscription_item_id", value: existing.id },
-								{ field: "status", value: "ASSIGNED" },
+								{ field: "status", value: SeatStatus.ASSIGNED },
 							]);
 							if (assigned > item.quantity) {
 								throw new ApiError(
@@ -10341,7 +10345,7 @@ export const createInternalAdapter = (
 				if (data.quantity !== undefined) {
 					const assigned = await count("subscription_seats", [
 						{ field: "subscription_item_id", value: itemId },
-						{ field: "status", value: "ASSIGNED" },
+						{ field: "status", value: SeatStatus.ASSIGNED },
 					]);
 					if (assigned > data.quantity) {
 						throw new ApiError(
@@ -10447,7 +10451,7 @@ export const createInternalAdapter = (
 		countAssignedSubscriptionSeats: async (subscriptionItemId) => {
 			return count("subscription_seats", [
 				{ field: "subscription_item_id", value: subscriptionItemId },
-				{ field: "status", value: "ASSIGNED" },
+				{ field: "status", value: SeatStatus.ASSIGNED },
 			]);
 		},
 
@@ -10479,7 +10483,7 @@ export const createInternalAdapter = (
 
 			const assignedBefore = await count("subscription_seats", [
 				{ field: "subscription_item_id", value: subscription_item_id },
-				{ field: "status", value: "ASSIGNED" },
+				{ field: "status", value: SeatStatus.ASSIGNED },
 			]);
 
 			if (assignedBefore >= quantity) {
@@ -10493,14 +10497,14 @@ export const createInternalAdapter = (
 			const result = await create("subscription_seats", {
 				subscription_item_id,
 				external_seat_id,
-				status: "ASSIGNED",
+				status: SeatStatus.ASSIGNED,
 				metadata: metadata ?? {},
 				...createTimestampPair(),
 			});
 
 			const assignedAfter = await count("subscription_seats", [
 				{ field: "subscription_item_id", value: subscription_item_id },
-				{ field: "status", value: "ASSIGNED" },
+				{ field: "status", value: SeatStatus.ASSIGNED },
 			]);
 
 			if (assignedAfter > quantity) {
@@ -10527,9 +10531,13 @@ export const createInternalAdapter = (
 				"subscription_seats",
 				[
 					{ field: "id", value: seatId },
-					{ field: "status", value: "ASSIGNED" },
+					{
+						field: "status",
+						value: REVOCABLE_SEAT_STATUSES,
+						operator: "in",
+					},
 				],
-				{ status: "REVOKED", revoked_at: now() },
+				{ status: SeatStatus.REVOKED, revoked_at: now() },
 			);
 			if (!result) return null;
 			return subscriptionSeatResponse(result);
