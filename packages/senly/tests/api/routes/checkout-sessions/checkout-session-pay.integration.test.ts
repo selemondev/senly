@@ -336,6 +336,31 @@ describe.skipIf(skip !== null)(
 			expect(completed.payment_intent_id).toEqual(expect.any(String));
 		}, 120_000);
 
+		it("completes a SUBSCRIPTION session and starts its subscription", async () => {
+			const { session } = await openSession({ mode: "SUBSCRIPTION" });
+
+			const paid = await pay(session.public_token, {
+				phone_number: SUCCESS_PHONE,
+			});
+			expect(paid.status, JSON.stringify(paid.json)).toBe(202);
+
+			const completed = await app.waitFor(
+				() =>
+					app.request<Session & { subscription_id: string | null }>(
+						"GET",
+						`/checkout/sessions/${session.id}`,
+					),
+				(result) => result.json.status === CheckoutSessionStatus.COMPLETE,
+			);
+			const subscriptionId = completed.json.subscription_id;
+			expect(subscriptionId).toEqual(expect.any(String));
+			const subscription = await app.request<{ status: string }>(
+				"GET",
+				`/subscriptions/${subscriptionId}`,
+			);
+			expect(subscription.json.status).toBe("ACTIVE");
+		}, 120_000);
+
 		it("adds product VAT to the charge and books it to VAT_PAYABLE", async () => {
 			const { session } = await openSession({ quantity: 2, tax: 16 });
 
@@ -739,25 +764,6 @@ describe.skipIf(skip !== null)(
 			);
 			expect(unknown.status).toBe(404);
 			expect(unknown.json.error.code).toBe("CHECKOUT_SESSION_NOT_FOUND");
-
-			const subscription = await openSession({ mode: "SUBSCRIPTION" });
-			const recurring = await pay<ErrorBody>(
-				subscription.session.public_token,
-				{
-					phone_number: SUCCESS_PHONE,
-				},
-			);
-			expect(recurring.status).toBe(400);
-			expect(recurring.json.error.code).toBe(
-				"CHECKOUT_SESSION_MODE_NOT_SUPPORTED",
-			);
-			expect(recurring.json.error.message).toMatch(/subscription/i);
-			expect(recurring.json.error.context).toEqual({
-				reason: "subscription_mode",
-			});
-			expect(recurring.json.error.agent?.instruction).toMatch(
-				/POST \/subscriptions/,
-			);
 
 			const lapsed = await openSession();
 			await app.database.pool.query(
