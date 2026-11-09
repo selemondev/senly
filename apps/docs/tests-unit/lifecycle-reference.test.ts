@@ -78,7 +78,12 @@ describe("lifecycle reference", () => {
 		for (const { slug, lifecycle } of entries) {
 			const page = pageOf(slug);
 			const graph = lifecycle.graph();
-			expect(page, slug).toContain(`starts as ${code(graph.initial)}`);
+			const lede =
+				page.split("\n").find((line) => line.startsWith("Every ")) ?? "";
+			expect(lede, slug).toContain(`starts as ${code(graph.initial)}`);
+			for (const status of graph.createdIn) {
+				expect(lede, `${slug} ${status}`).toContain(code(status));
+			}
 			for (const state of graph.states) {
 				const row = rowOf(page, state.status);
 				expect(row, state.status).toContain(state.final ? "| Yes |" : "| No |");
@@ -102,6 +107,15 @@ describe("lifecycle reference", () => {
 		);
 		expect(row).not.toContain("reversalClaimedByAnotherRefund");
 		expect(row).not.toContain("REFUND_SUCCEEDED");
+	});
+
+	it("names every status a new record starts in", () => {
+		expect(pageOf("subscription")).toContain(
+			`Every subscription starts as ${code("INCOMPLETE")}, ${code("TRIALING")} or ${code("ACTIVE")}.`,
+		);
+		expect(pageOf("invoice")).toContain(
+			`Every invoice starts as ${code("DRAFT")}.`,
+		);
 	});
 
 	it("falls back to the event and guard in plain words without a description", () => {

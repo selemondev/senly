@@ -31,10 +31,10 @@ const words = (identifier: string) =>
 const sentence = (value: string) =>
 	`${value.charAt(0).toUpperCase()}${value.slice(1)}`;
 
-const list = (values: string[]) =>
+const list = (values: string[], conjunction = "and") =>
 	values.length <= 1
 		? (values[0] ?? "")
-		: `${values.slice(0, -1).join(", ")} and ${values.at(-1)}`;
+		: `${values.slice(0, -1).join(", ")} ${conjunction} ${values.at(-1)}`;
 
 function lifecycleResources(): LifecycleResource[] {
 	return Object.entries(lifecycles).map(([key, lifecycle]) => ({
@@ -72,7 +72,7 @@ function finalStatuses(resource: LifecycleResource): string[] {
 
 function lede(resource: LifecycleResource): string {
 	const ends = finalStatuses(resource);
-	const start = `Every ${resource.label} starts as ${code(resource.graph.initial)}.`;
+	const start = `Every ${resource.label} starts as ${list(resource.graph.createdIn.map(code), "or")}.`;
 	if (ends.length === 0) return `${start} No status is final.`;
 	return `${start} ${list(ends)} ${ends.length === 1 ? "is" : "are"} final.`;
 }
@@ -118,7 +118,7 @@ function indexPage(resources: LifecycleResource[]): LifecycleReferenceFile {
 				const ends = finalStatuses(resource);
 				return [
 					`[${sentence(resource.label)}](${REFERENCE_URL}/${resource.slug})`,
-					code(resource.graph.initial),
+					list(resource.graph.createdIn.map(code), "or"),
 					ends.length === 0 ? "None" : ends.join(", "),
 				];
 			}),
