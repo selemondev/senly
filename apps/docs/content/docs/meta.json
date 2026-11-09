@@ -28,6 +28,7 @@
     "test-clocks",
     "logging-and-errors",
     "errors",
+    "lifecycles",
     "telemetry"
   ]
 }
