@@ -727,7 +727,7 @@ export const setPortalDefaultPaymentMethod = (
 		portalAction: "payment_method.default",
 	});
 
-const LIVE_SUBSCRIPTION_STATUSES = new Set<string>([
+const PORTAL_USAGE_SUBSCRIPTION_STATUSES = new Set<string>([
 	SubscriptionStatus.ACTIVE,
 	SubscriptionStatus.TRIALING,
 	SubscriptionStatus.PAST_DUE,
@@ -743,7 +743,7 @@ export const listPortalUsage = async (
 	);
 	const data: CustomerPortalMeterUsage[] = [];
 	for (const subscription of subscriptions) {
-		if (!LIVE_SUBSCRIPTION_STATUSES.has(subscription.status)) continue;
+		if (!PORTAL_USAGE_SUBSCRIPTION_STATUSES.has(subscription.status)) continue;
 		const meterIds = new Set(
 			subscription.items.flatMap((item) => {
 				const meterId = item.meter_id ?? item.price.meter_id;

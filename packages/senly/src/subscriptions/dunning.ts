@@ -32,6 +32,7 @@ import type { InternalAdapter, PaymentContext } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import { buildInvoicePaymentUrl } from "@/core/utils/checkout-links";
 
+import { canApplySubscriptionEvent } from "./lifecycle";
 import type { ResolvedDunningConfig, RetryClass } from "./retry-policy";
 import {
 	classifyRetryCode,
@@ -656,9 +657,8 @@ export const restoreSubscriptionAfterPayment = async (
 		invoice.subscription_id,
 	);
 	if (
-		before?.status !== SubscriptionStatus.PAST_DUE &&
-		before?.status !== SubscriptionStatus.UNPAID &&
-		before?.status !== SubscriptionStatus.INCOMPLETE
+		!before ||
+		!canApplySubscriptionEvent(before.status, { type: "PAYMENT_SUCCEEDED" })
 	) {
 		return null;
 	}

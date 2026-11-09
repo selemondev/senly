@@ -3,6 +3,10 @@ import { setup } from "xstate";
 
 export const subscriptionMachine = setup({
 	types: {} as { events: SubscriptionEvent },
+	guards: {
+		trialRemaining: ({ event }) =>
+			event.type === "RESUME" && event.trialRemaining === true,
+	},
 }).createMachine({
 	id: "subscription",
 	initial: SubscriptionStatus.INCOMPLETE,
@@ -10,8 +14,6 @@ export const subscriptionMachine = setup({
 		[SubscriptionStatus.INCOMPLETE]: {
 			on: {
 				PAYMENT_SUCCEEDED: SubscriptionStatus.ACTIVE,
-				TRIAL_START: SubscriptionStatus.TRIALING,
-				PAYMENT_FAILED: SubscriptionStatus.INCOMPLETE,
 				EXPIRE: SubscriptionStatus.INCOMPLETE_EXPIRED,
 				CANCEL: SubscriptionStatus.CANCELED,
 			},
@@ -21,7 +23,7 @@ export const subscriptionMachine = setup({
 		},
 		[SubscriptionStatus.TRIALING]: {
 			on: {
-				TRIAL_END_PAYMENT_SUCCEEDED: SubscriptionStatus.ACTIVE,
+				TRIAL_END: SubscriptionStatus.ACTIVE,
 				TRIAL_END_PAYMENT_FAILED: SubscriptionStatus.PAST_DUE,
 				CANCEL: SubscriptionStatus.CANCELED,
 			},
@@ -29,6 +31,7 @@ export const subscriptionMachine = setup({
 		[SubscriptionStatus.ACTIVE]: {
 			on: {
 				PAYMENT_FAILED: SubscriptionStatus.PAST_DUE,
+				MARK_UNPAID: SubscriptionStatus.UNPAID,
 				CANCEL: SubscriptionStatus.CANCELED,
 				PAUSE: SubscriptionStatus.PAUSED,
 			},
@@ -48,7 +51,10 @@ export const subscriptionMachine = setup({
 		},
 		[SubscriptionStatus.PAUSED]: {
 			on: {
-				RESUME: SubscriptionStatus.ACTIVE,
+				RESUME: [
+					{ target: SubscriptionStatus.TRIALING, guard: "trialRemaining" },
+					{ target: SubscriptionStatus.ACTIVE },
+				],
 				CANCEL: SubscriptionStatus.CANCELED,
 			},
 		},
@@ -61,11 +67,10 @@ export const subscriptionMachine = setup({
 export type SubscriptionEvent =
 	| { type: "PAYMENT_SUCCEEDED" }
 	| { type: "PAYMENT_FAILED" }
-	| { type: "TRIAL_START" }
-	| { type: "TRIAL_END_PAYMENT_SUCCEEDED" }
+	| { type: "TRIAL_END" }
 	| { type: "TRIAL_END_PAYMENT_FAILED" }
 	| { type: "CANCEL" }
 	| { type: "PAUSE" }
-	| { type: "RESUME" }
+	| { type: "RESUME"; trialRemaining?: boolean }
 	| { type: "EXPIRE" }
 	| { type: "MARK_UNPAID" };
