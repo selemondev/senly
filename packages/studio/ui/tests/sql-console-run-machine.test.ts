@@ -201,9 +201,18 @@ describe("the console run's pending display", () => {
 });
 
 describe("canceling a console run", () => {
-	it("accepts CANCEL as soon as the run starts", () => {
+	it("accepts CANCEL only once the pending display shows", () => {
 		const { actor, cancels, view } = start();
 		actor.send({ type: "RUN", sql: "select pg_sleep(5)" });
+		expect(view().canCancel).toBe(false);
+		actor.send({ type: "CANCEL" });
+		expect(cancels).toHaveLength(0);
+		expect(view().run).toEqual({
+			run: { running: "active" },
+			pending: "delaying",
+		});
+
+		vi.advanceTimersByTime(PENDING_DELAY_MS);
 		expect(view().canCancel).toBe(true);
 		actor.send({ type: "CANCEL" });
 
