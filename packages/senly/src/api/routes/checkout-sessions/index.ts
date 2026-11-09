@@ -81,7 +81,7 @@ import {
 import { lineTaxCalculator } from "@/core/ledger/tax-allocation";
 import { initiateProviderPaymentOrFail } from "@/core/payments/initiate-provider-payment";
 import { consumeStkPromptAllowance } from "@/core/payments/stk-prompt-limit";
-import { priceAvailability } from "@/core/prices/availability";
+import { refuseUnsellablePrice } from "@/core/prices/availability";
 import type {
 	CheckoutSessionApplyDiscountRequest,
 	CheckoutSessionCreateRequest,
@@ -563,7 +563,7 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 						},
 						"400": {
 							description:
-								"Invalid request body or Idempotency-Key, no line items, or a price that is inactive or of the wrong type",
+								"Invalid request body or Idempotency-Key, no line items, a price or product that is inactive, or a price of the wrong type",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
@@ -577,6 +577,7 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 											"LINE_ITEMS_REQUIRED",
 											"PAYMENT_METHOD_MISMATCH",
 											"PRICE_NOT_ACTIVE",
+											"PRODUCT_NOT_ACTIVE",
 											"PRICE_TYPE_MISMATCH",
 											"PRICE_BILLING_INTERVAL_MISMATCH",
 											"SUBSCRIPTION_ITEM_DUPLICATE_PRICE",
@@ -764,13 +765,11 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 							);
 						}
 
-						if (priceAvailability(price) !== "available") {
-							throw new ApiError(
-								`Price '${item.price_id}' is not active`,
-								"PRICE_NOT_ACTIVE",
-								400,
-							);
-						}
+						await refuseUnsellablePrice(
+							ctx.context.internalAdapter,
+							item.price_id,
+							price,
+						);
 						productIds.add(price.product_id);
 
 						if (

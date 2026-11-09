@@ -31,6 +31,7 @@ import { getDurationMs } from "@/core/api/utils/request-timing";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { realClock, runWithClock } from "@/core/context/clock";
 import { violatesConstraint } from "@/core/idempotency";
+import { refuseUnsellablePrice } from "@/core/prices/availability";
 import type {
 	EventResponse,
 	SubscriptionResponse,
@@ -196,6 +197,14 @@ export const scheduleSubscriptionPhases = async (
 	);
 	if (problem)
 		throw new ApiError(problem.message, problem.code, problem.status);
+	for (const { price_id, price } of prices) {
+		if (
+			price &&
+			!subscription.items.some((item) => item.price.id === price.id)
+		) {
+			await refuseUnsellablePrice(internalAdapter, price_id, price);
+		}
+	}
 
 	return runWithClock(
 		await resolveRowClock(internalAdapter, subscription.test_clock_id),
@@ -404,6 +413,7 @@ export const createSubscriptionSchedule = (rateLimiter: RateLimiters) =>
 										"VALIDATION_ERROR",
 										"SUBSCRIPTION_NOT_ACTIVE",
 										"PRICE_NOT_ACTIVE",
+										"PRODUCT_NOT_ACTIVE",
 										"PRICE_NOT_RECURRING",
 										"PRICE_BILLING_INTERVAL_MISMATCH",
 									]),
