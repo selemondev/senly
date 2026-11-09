@@ -1,0 +1,419 @@
+diff --git a/packages/senly/src/db/adapters/internal-adapter.ts b/packages/senly/src/db/adapters/internal-adapter.ts
+index 889d57347..19f5f38b3 100644
+--- a/packages/senly/src/db/adapters/internal-adapter.ts
++++ b/packages/senly/src/db/adapters/internal-adapter.ts
+@@ -11806,6 +11806,25 @@ export const createInternalAdapter = (
+ 			return results.map(paymentIntentResponse);
+ 		},
+ 
++		touchStalePaymentIntents: async (paymentIntentIds) => {
++			if (paymentIntentIds.length === 0) return 0;
++			return updateMany(
++				"payment_intents",
++				[
++					{ field: "id", value: paymentIntentIds, operator: "in" },
++					{
++						field: "status",
++						value: [
++							PaymentIntentStatus.PROCESSING,
++							PaymentIntentStatus.REQUIRES_ACTION,
++						],
++						operator: "in",
++					},
++				],
++				{ updated_at: realClock.now() },
++			);
++		},
++
+ 		findPaymentIntentsAwaitingStkResult: async (since: Date, limit: number) => {
+ 			const processing = await findMany(
+ 				"payment_intents",
+diff --git a/packages/senly/src/queue/workers/worker.ts b/packages/senly/src/queue/workers/worker.ts
+index ec2227bc6..cebeb11d7 100644
+--- a/packages/senly/src/queue/workers/worker.ts
++++ b/packages/senly/src/queue/workers/worker.ts
+@@ -2721,6 +2721,9 @@ export const handlePaymentStatusPoll = async (
+ 			);
+ 		}
+ 	}
++	await internalAdapter.touchStalePaymentIntents(
++		candidates.map((intent) => intent.id),
++	);
+ 
+ 	return { candidates: candidates.length, polled, errored };
+ };
+diff --git a/packages/senly/src/types/context/index.ts b/packages/senly/src/types/context/index.ts
+index f91ef407c..a263a98d8 100644
+--- a/packages/senly/src/types/context/index.ts
++++ b/packages/senly/src/types/context/index.ts
+@@ -1143,6 +1143,7 @@ export interface InternalAdapter<
+ 		before: Date,
+ 		limit: number,
+ 	): Promise<PaymentIntentResponse[]>;
++	touchStalePaymentIntents(payment_intent_ids: string[]): Promise<number>;
+ 	updatePaymentIntentStatusIfCurrent(
+ 		intent_id: string,
+ 		current_statuses: PaymentIntentStatus[],
+diff --git a/packages/senly/tests/payments/status-poll-pending-starvation.integration.test.ts b/packages/senly/tests/payments/status-poll-pending-starvation.integration.test.ts
+new file mode 100644
+index 000000000..1056c9ba6
+--- /dev/null
++++ b/packages/senly/tests/payments/status-poll-pending-starvation.integration.test.ts
+@@ -0,0 +1,108 @@
++import { Currency, PaymentProviders } from "@senly/shared";
++import {
++	afterAll,
++	afterEach,
++	beforeAll,
++	beforeEach,
++	describe,
++	expect,
++	test,
++	vi,
++} from "vitest";
++
++import { stripPrefix } from "@/core/db/utils";
++import { paymentRegistry } from "@/core/payments/registry";
++import { handlePaymentStatusPoll } from "@/core/queue/workers/worker";
++import type { InternalQueues } from "@/core/types/queues.interface";
++import type { TestDatabase } from "@/test-support/pg-harness";
++import {
++	createTestDatabase,
++	integrationUnavailableReason,
++} from "@/test-support/pg-harness";
++
++describe.skipIf(integrationUnavailableReason() !== null)(
++	"status poll with intents Daraja keeps reporting as pending (real Postgres)",
++	() => {
++		let kit: TestDatabase;
++
++		beforeAll(async () => {
++			kit = await createTestDatabase();
++		}, 120_000);
++
++		afterAll(async () => {
++			await kit?.teardown();
++		});
++
++		beforeEach(async () => {
++			await kit.reset();
++		});
++
++		afterEach(() => {
++			vi.restoreAllMocks();
++		});
++
++		test("a newer stale STK payment is polled even when 100 older ones keep answering pending", async () => {
++			const customer = await kit.internalAdapter.createCustomer({
++				email: `poll-pending-${Date.now()}@example.com`,
++				first_name: "Akinyi",
++			});
++			for (let i = 0; i < 101; i += 1) {
++				const intent = await kit.internalAdapter.createPaymentIntent({
++					amount: 1_000,
++					currency: Currency.KES,
++					phone_number: "+254700000000",
++					customer_id: customer.id,
++					provider: PaymentProviders.DARAJA,
++				});
++				const ageMinutes = i < 100 ? 120 - i : 10;
++				await kit.pool.query(
++					`update payment_intents
++					   set status = 'PROCESSING',
++					       provider_transaction_id = $2,
++					       updated_at = now() - ($3 || ' minutes')::interval
++					 where id = $1`,
++					[
++						stripPrefix(intent.id),
++						i < 100 ? `ws_CO_pending_${i}` : "ws_CO_newer",
++						String(ageMinutes),
++					],
++				);
++			}
++
++			const queried = new Set<string>();
++			// SAFETY: the poll reads only queryStatus from the resolved provider.
++			vi.spyOn(paymentRegistry, "resolve").mockReturnValue({
++				queryStatus: async ({
++					providerTransactionId,
++				}: {
++					providerTransactionId: string;
++				}) => {
++					queried.add(providerTransactionId);
++					return {
++						status: null,
++						providerReference: providerTransactionId,
++						amount: null,
++						raw: { ResponseCode: "0", ResultCode: "4999" },
++					};
++				},
++			} as never);
++
++			const poll = () =>
++				handlePaymentStatusPoll(
++					kit.internalAdapter,
++					// SAFETY: a pending answer enqueues nothing, so the queues are never read.
++					{} as InternalQueues,
++					{
++						staleBefore: new Date(Date.now() - 5 * 60_000),
++						limit: 100,
++						onError: () => {},
++					},
++				);
++			await poll();
++			await poll();
++			await poll();
++
++			expect(queried.has("ws_CO_newer")).toBe(true);
++		});
++	},
++);
+diff --git a/packages/senly/tests/payments/stk-pending-status-blocks-invoice.integration.test.ts b/packages/senly/tests/payments/stk-pending-status-blocks-invoice.integration.test.ts
+new file mode 100644
+index 000000000..552657495
+--- /dev/null
++++ b/packages/senly/tests/payments/stk-pending-status-blocks-invoice.integration.test.ts
+@@ -0,0 +1,243 @@
++import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
++import { CollectionMethod, Currency, PaymentProviders } from "@senly/shared";
++import { Redis } from "ioredis";
++import {
++	afterAll,
++	afterEach,
++	beforeAll,
++	beforeEach,
++	describe,
++	expect,
++	test,
++	vi,
++} from "vitest";
++
++import { startInvoiceTokenPayment } from "@/core/api/routes/pay/index";
++import { requirePaymentPhoneNumber } from "@/core/api/routes/pay/link-payment";
++import { createProviderCircuitBreakers } from "@/core/circuit-breaker";
++import { stripPrefix } from "@/core/db/utils";
++import { paymentRegistry } from "@/core/payments/registry";
++import {
++	handlePaymentStatusCheck,
++	handlePaymentStatusPoll,
++} from "@/core/queue/workers/worker";
++import type { PaymentContext } from "@/core/types/context";
++import type { InternalQueues } from "@/core/types/queues.interface";
++import { DEFAULT_VERSION } from "@/core/utils/version";
++import type { TestDatabase } from "@/test-support/pg-harness";
++import {
++	createTestDatabase,
++	integrationUnavailableReason,
++} from "@/test-support/pg-harness";
++import type { TestRedis } from "@/test-support/redis-harness";
++import { createTestRedis } from "@/test-support/redis-harness";
++
++const PHONE = "254712345678";
++const CHECKOUT = "ws_CO_PENDING_24H";
++
++describe.skipIf(integrationUnavailableReason() !== null)(
++	"an STK payment Daraja keeps reporting as pending (real PostgreSQL + Redis)",
++	{ timeout: 120_000 },
++	() => {
++		let kit: TestDatabase;
++		let redis: TestRedis;
++		let raw: Redis;
++		let context: PaymentContext;
++		const jobs: Array<{ name: string; data: { type: string } }> = [];
++		const queues = {
++			payment: {
++				add: async (name: string, data: { type: string }) => {
++					jobs.push({ name, data });
++					return { id: `${name}-${jobs.length}` };
++				},
++				getJob: async () => null,
++			},
++		} as unknown as InternalQueues;
++
++		beforeAll(async () => {
++			kit = await createTestDatabase();
++			redis = await createTestRedis();
++			raw = new Redis({
++				host: redis.host,
++				port: redis.port,
++				lazyConnect: true,
++			});
++			await raw.connect();
++			// SAFETY: the pay route, status check and poll read only these context fields.
++			context = {
++				options: {
++					version: DEFAULT_VERSION,
++					redis: ioRedisAdapter({
++						client: raw as never,
++						keyPrefix: `stk-pending-${Date.now()}:`,
++					}),
++				},
++				secret: "stk-pending-test-secret-0123456789abcdef",
++				version: DEFAULT_VERSION,
++				appName: "test",
++				baseURL: "https://merchant.example.com",
++				tunnelURL: "",
++				adapter: kit.adapter,
++				internalAdapter: kit.internalAdapter,
++				internalQueues: queues,
++				runtimeEvents: { emit: <T>(value: T) => value },
++				plugins: [],
++				pluginEvents: {},
++				requestId: "req_stk_pending",
++				logger: {
++					debug: () => {},
++					info: () => {},
++					warn: () => {},
++					error: () => {},
++					logWarning: () => {},
++				},
++			} as unknown as PaymentContext;
++		}, 180_000);
++
++		afterAll(async () => {
++			raw?.disconnect();
++			await redis?.teardown();
++			await kit?.teardown();
++		});
++
++		beforeEach(async () => {
++			await kit.reset();
++			jobs.length = 0;
++		});
++
++		afterEach(() => {
++			vi.useRealTimers();
++			vi.restoreAllMocks();
++		});
++
++		const seedInvoiceWithPendingStk = async () => {
++			const customer = await kit.internalAdapter.createCustomer({
++				email: `stk-pending-${Date.now()}@example.com`,
++				first_name: "Achieng",
++				phone_number: `+${PHONE}`,
++			});
++			const invoice = await kit.internalAdapter.createInvoice({
++				customer_id: customer.id,
++				collection_method: CollectionMethod.SEND_INVOICE,
++			});
++			const invoiceId = stripPrefix(invoice.id);
++			await kit.pool.query(
++				`update invoices
++				   set status = 'OPEN', subtotal = 1000, total = 1000, amount_due = 1000,
++				       number = 'INV-PEND-0001', finalized_at = now(), updated_at = now()
++				 where id = $1`,
++				[invoiceId],
++			);
++			const intent = await kit.internalAdapter.createPaymentIntent({
++				amount: 1_000,
++				currency: Currency.KES,
++				phone_number: `+${PHONE}`,
++				customer_id: customer.id,
++				provider: PaymentProviders.DARAJA,
++				invoice_id: invoice.id,
++			});
++			const intentId = stripPrefix(intent.id);
++			await kit.pool.query(
++				`update payment_intents
++				   set status = 'PROCESSING', provider_transaction_id = $2,
++				       provider_metadata = $3::jsonb, updated_at = now()
++				 where id = $1`,
++				[
++					intentId,
++					CHECKOUT,
++					JSON.stringify({
++						checkout_request_id: CHECKOUT,
++						merchant_request_id: "mr_PENDING_24H",
++					}),
++				],
++			);
++			await kit.pool.query(
++				"update invoices set payment_intent_id = $2 where id = $1",
++				[invoiceId, intentId],
++			);
++			return { invoiceId, intentId };
++		};
++
++		test("a customer can start a new M-PESA prompt on an invoice whose STK payment Daraja has reported pending for 24 hours", async () => {
++			const { invoiceId, intentId } = await seedInvoiceWithPendingStk();
++			vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
++			const pending = {
++				ResponseCode: "0",
++				ResponseDescription:
++					"The service request has been accepted successfully",
++				MerchantRequestID: "mr_PENDING_24H",
++				CheckoutRequestID: CHECKOUT,
++				ResultCode: "1001",
++				ResultDesc:
++					"A transaction is already in process for the current subscriber",
++			};
++
++			for (const [attempt, delay] of [
++				[1, 30_000],
++				[2, 60_000],
++				[3, 120_000],
++			] as const) {
++				vi.advanceTimersByTime(delay);
++				await handlePaymentStatusCheck(
++					{
++						payment_intent_id: intentId,
++						provider: PaymentProviders.DARAJA,
++						provider_account_id: "600000",
++						provider_transaction_id: CHECKOUT,
++						attempt,
++						max_attempts: 3,
++					},
++					context,
++					kit.internalAdapter,
++					queues,
++					createProviderCircuitBreakers(),
++					() => ({ stkQuery: async () => pending }) as never,
++				);
++			}
++
++			// SAFETY: the poll reads only queryStatus from the resolved provider.
++			vi.spyOn(paymentRegistry, "resolve").mockReturnValue({
++				queryStatus: async () => ({
++					status: null,
++					providerReference: CHECKOUT,
++					amount: null,
++					raw: pending,
++				}),
++			} as never);
++			let polls = 0;
++			for (
++				let elapsed = 0;
++				elapsed < 24 * 60 * 60_000;
++				elapsed += 30 * 60_000
++			) {
++				vi.advanceTimersByTime(30 * 60_000);
++				const outcome = await handlePaymentStatusPoll(
++					kit.internalAdapter,
++					queues,
++					{
++						staleBefore: new Date(Date.now() - 5 * 60_000),
++						limit: 100,
++						onError: () => {},
++					},
++				);
++				polls += outcome.polled;
++			}
++			vi.restoreAllMocks();
++
++			const stuck = await kit.internalAdapter.findPaymentIntentById(intentId);
++			const invoice = await kit.internalAdapter.findInvoiceById(invoiceId);
++			await startInvoiceTokenPayment(
++				{ context } as never,
++				invoice!,
++				requirePaymentPhoneNumber({ phone_number: PHONE }),
++				{ scope: "pay.token.initiate" },
++			);
++			const after = await kit.internalAdapter.findInvoiceById(invoiceId);
++
++			expect(
++				stripPrefix(after!.payment_intent_id!),
++				`after ${polls} polls the old intent is ${stuck?.status} (${JSON.stringify(stuck?.last_error)})`,
++			).not.toBe(intentId);
++		});
++	},
++);
