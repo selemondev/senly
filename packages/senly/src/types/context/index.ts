@@ -1265,7 +1265,7 @@ export interface InternalAdapter<
 	): Promise<BenefitResponse>;
 	softDeleteBenefit(benefit_id: string): Promise<BenefitResponse | null>;
 	countGrantedGrantsForBenefit(benefit_id: string): Promise<number>;
-	revokePendingGrantsForBenefit(benefit_id: string): Promise<number>;
+	revokeUngrantedGrantsForBenefit(benefit_id: string): Promise<number>;
 	listBenefits(
 		limit?: number,
 		starting_after?: string,

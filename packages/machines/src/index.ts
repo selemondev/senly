@@ -29,6 +29,7 @@ export * from "./refund/refund.machine";
 export * from "./refund/refund.transition.machine";
 export * from "./refund_reversal/refund_reversal.machine";
 export * from "./refund_reversal/refund_reversal.transition.machine";
+export * from "./registry";
 export * from "./seat/seat.machine";
 export * from "./seat/seat.transition.machine";
 export * from "./stk_initiation_attempt/stk_initiation_attempt.machine";

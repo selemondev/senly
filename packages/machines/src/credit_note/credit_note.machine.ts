@@ -9,7 +9,11 @@ export const creditNoteMachine = setup({
 	states: {
 		[CreditNoteStatus.ISSUED]: {
 			on: {
-				VOID: CreditNoteStatus.VOID,
+				VOID: {
+					target: CreditNoteStatus.VOID,
+					description:
+						"the credit note is voided, taking its credit back from the invoice or customer balance",
+				},
 			},
 		},
 		[CreditNoteStatus.VOID]: {

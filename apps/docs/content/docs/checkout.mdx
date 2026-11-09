@@ -41,6 +41,8 @@ const session = await billing.checkout.sessions.create({
 - A recurring price in a `PAYMENT` session, or a one-time price in a `SUBSCRIPTION` session, returns `400 PRICE_TYPE_MISMATCH`.
 - A session created from a [payment link](/docs/payment-links) carries the link's id in `payment_link_id`.
 
+[Checkout session statuses](/docs/lifecycles/checkout-session) lists each status and the moves allowed from it.
+
 ## Subscription checkout
 
 A session with `mode: "SUBSCRIPTION"` sells recurring and metered prices and starts a subscription when it completes.

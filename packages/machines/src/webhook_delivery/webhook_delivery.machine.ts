@@ -1,6 +1,17 @@
 import { WebHookStatus } from "@senly/shared";
 import { setup } from "xstate";
 
+const CLAIMED = "the delivery starts sending to its endpoint";
+const THROTTLED =
+	"the endpoint is throttled and the send waits until the throttle ends";
+const ERRORED_WITH_ATTEMPTS_LEFT =
+	"sending stops on an unexpected error before the last attempt and the delivery is scheduled again";
+const ERRORED_ON_LAST_ATTEMPT =
+	"sending stops on an unexpected error and no attempts are left";
+const ENDPOINT_INACTIVE =
+	"the endpoint is disabled or deleted before the delivery is sent";
+const REPLAYED = "the caller replays the delivery";
+
 export const webhookDeliveryMachine = setup({
 	types: {} as { events: WebhookDeliveryEvent },
 	guards: {
@@ -12,55 +23,98 @@ export const webhookDeliveryMachine = setup({
 			event.type === "JOB_FAILED" && !event.attemptsExhausted,
 	},
 }).createMachine({
-	id: "webhookDelivery",
+	id: "webhook_delivery",
 	initial: WebHookStatus.PENDING,
 	states: {
 		[WebHookStatus.PENDING]: {
 			on: {
-				CLAIM: WebHookStatus.PROCESSING,
-				THROTTLE: WebHookStatus.PENDING,
+				CLAIM: { target: WebHookStatus.PROCESSING, description: CLAIMED },
+				THROTTLE: { target: WebHookStatus.PENDING, description: THROTTLED },
 				JOB_FAILED: [
-					{ target: WebHookStatus.RETRYING, guard: "attemptsRemain" },
-					{ target: WebHookStatus.FAILED },
+					{
+						target: WebHookStatus.RETRYING,
+						guard: "attemptsRemain",
+						description: ERRORED_WITH_ATTEMPTS_LEFT,
+					},
+					{
+						target: WebHookStatus.FAILED,
+						description: ERRORED_ON_LAST_ATTEMPT,
+					},
 				],
-				ENDPOINT_INACTIVE: WebHookStatus.FAILED,
-				REPLAY: WebHookStatus.PENDING,
+				ENDPOINT_INACTIVE: {
+					target: WebHookStatus.FAILED,
+					description: ENDPOINT_INACTIVE,
+				},
+				REPLAY: { target: WebHookStatus.PENDING, description: REPLAYED },
 			},
 		},
 		[WebHookStatus.PROCESSING]: {
 			on: {
-				SUCCEED: WebHookStatus.SUCCEEDED,
+				SUCCEED: {
+					target: WebHookStatus.SUCCEEDED,
+					description: "the endpoint answers with a 2xx status",
+				},
 				ATTEMPT_FAILED: [
-					{ target: WebHookStatus.RETRYING, guard: "willRetry" },
-					{ target: WebHookStatus.FAILED },
+					{
+						target: WebHookStatus.RETRYING,
+						guard: "willRetry",
+						description:
+							"an attempt before the last gets no 2xx answer or cannot be signed, and the next attempt is scheduled",
+					},
+					{
+						target: WebHookStatus.FAILED,
+						description:
+							"the endpoint answers 410, its URL is refused, or the last attempt gets no 2xx answer",
+					},
 				],
 				JOB_FAILED: [
-					{ target: WebHookStatus.RETRYING, guard: "attemptsRemain" },
-					{ target: WebHookStatus.FAILED },
+					{
+						target: WebHookStatus.RETRYING,
+						guard: "attemptsRemain",
+						description: ERRORED_WITH_ATTEMPTS_LEFT,
+					},
+					{
+						target: WebHookStatus.FAILED,
+						description: ERRORED_ON_LAST_ATTEMPT,
+					},
 				],
-				RECOVER_STALE: WebHookStatus.PENDING,
+				RECOVER_STALE: {
+					target: WebHookStatus.PENDING,
+					description:
+						"a send is still in progress with no result after its time limit",
+				},
 			},
 		},
 		[WebHookStatus.SUCCEEDED]: {
 			on: {
-				REPLAY: WebHookStatus.PENDING,
+				REPLAY: { target: WebHookStatus.PENDING, description: REPLAYED },
 			},
 		},
 		[WebHookStatus.FAILED]: {
 			on: {
-				REPLAY: WebHookStatus.PENDING,
+				REPLAY: { target: WebHookStatus.PENDING, description: REPLAYED },
 			},
 		},
 		[WebHookStatus.RETRYING]: {
 			on: {
-				CLAIM: WebHookStatus.PROCESSING,
-				THROTTLE: WebHookStatus.RETRYING,
+				CLAIM: { target: WebHookStatus.PROCESSING, description: CLAIMED },
+				THROTTLE: { target: WebHookStatus.RETRYING, description: THROTTLED },
 				JOB_FAILED: [
-					{ target: WebHookStatus.RETRYING, guard: "attemptsRemain" },
-					{ target: WebHookStatus.FAILED },
+					{
+						target: WebHookStatus.RETRYING,
+						guard: "attemptsRemain",
+						description: ERRORED_WITH_ATTEMPTS_LEFT,
+					},
+					{
+						target: WebHookStatus.FAILED,
+						description: ERRORED_ON_LAST_ATTEMPT,
+					},
 				],
-				ENDPOINT_INACTIVE: WebHookStatus.FAILED,
-				REPLAY: WebHookStatus.PENDING,
+				ENDPOINT_INACTIVE: {
+					target: WebHookStatus.FAILED,
+					description: ENDPOINT_INACTIVE,
+				},
+				REPLAY: { target: WebHookStatus.PENDING, description: REPLAYED },
 			},
 		},
 	},

@@ -1,6 +1,11 @@
 import { BenefitFulfillmentStatus } from "@senly/shared";
 import { setup } from "xstate";
 
+const ATTEMPT_FAILED = "a delivery attempt fails";
+const REVOKE_FAILED = "removing the GitHub access fails";
+const GAVE_UP =
+	"delivery runs out of attempts or time, or its benefit grant is no longer granted";
+
 /** State machine for the external delivery of a benefit grant. */
 export const benefitFulfillmentMachine = setup({
 	types: {} as { events: BenefitFulfillmentEvent },
@@ -10,25 +15,58 @@ export const benefitFulfillmentMachine = setup({
 	states: {
 		[BenefitFulfillmentStatus.PENDING]: {
 			on: {
-				DELIVER_SUCCEEDED: BenefitFulfillmentStatus.DELIVERED,
-				DELIVER_FAILED: BenefitFulfillmentStatus.FAILED,
-				REVOKE_FAILED: BenefitFulfillmentStatus.FAILED,
-				GIVE_UP: BenefitFulfillmentStatus.FAILED,
+				DELIVER_SUCCEEDED: {
+					target: BenefitFulfillmentStatus.DELIVERED,
+					description: "the Discord, GitHub or Slack access is delivered",
+				},
+				DELIVER_FAILED: {
+					target: BenefitFulfillmentStatus.FAILED,
+					description: ATTEMPT_FAILED,
+				},
+				REVOKE_FAILED: {
+					target: BenefitFulfillmentStatus.FAILED,
+					description: REVOKE_FAILED,
+				},
+				GIVE_UP: {
+					target: BenefitFulfillmentStatus.FAILED,
+					description: GAVE_UP,
+				},
 			},
 		},
 		[BenefitFulfillmentStatus.DELIVERED]: {
 			on: {
-				REDELIVER: BenefitFulfillmentStatus.PENDING,
-				RESEND: BenefitFulfillmentStatus.DELIVERED,
+				REDELIVER: {
+					target: BenefitFulfillmentStatus.PENDING,
+					description: "its benefit grant is revoked",
+				},
+				RESEND: {
+					target: BenefitFulfillmentStatus.DELIVERED,
+					description: "an expired GitHub invitation is sent again",
+				},
 			},
 		},
 		[BenefitFulfillmentStatus.FAILED]: {
 			on: {
-				DELIVER_SUCCEEDED: BenefitFulfillmentStatus.DELIVERED,
-				DELIVER_FAILED: BenefitFulfillmentStatus.FAILED,
-				REVOKE_FAILED: BenefitFulfillmentStatus.FAILED,
-				GIVE_UP: BenefitFulfillmentStatus.FAILED,
-				RETRY: BenefitFulfillmentStatus.PENDING,
+				DELIVER_SUCCEEDED: {
+					target: BenefitFulfillmentStatus.DELIVERED,
+					description: "a later delivery attempt succeeds",
+				},
+				DELIVER_FAILED: {
+					target: BenefitFulfillmentStatus.FAILED,
+					description: "a GitHub delivery attempt fails again",
+				},
+				REVOKE_FAILED: {
+					target: BenefitFulfillmentStatus.FAILED,
+					description: REVOKE_FAILED,
+				},
+				GIVE_UP: {
+					target: BenefitFulfillmentStatus.FAILED,
+					description: "its benefit grant is no longer granted",
+				},
+				RETRY: {
+					target: BenefitFulfillmentStatus.PENDING,
+					description: "a failed delivery with attempts left is tried again",
+				},
 			},
 		},
 	},
