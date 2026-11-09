@@ -12,8 +12,14 @@ const OFFERED: Record<
 	SubscriptionStatus,
 	{ scheduled: SubscriptionAction[]; unscheduled: SubscriptionAction[] }
 > = {
-	ACTIVE: { unscheduled: ["cancel", "pause"], scheduled: ["keep", "pause"] },
-	TRIALING: { unscheduled: ["cancel"], scheduled: ["keep"] },
+	ACTIVE: {
+		unscheduled: ["cancel", "pause", "threshold"],
+		scheduled: ["keep", "pause", "threshold"],
+	},
+	TRIALING: {
+		unscheduled: ["cancel", "threshold"],
+		scheduled: ["keep", "threshold"],
+	},
 	PAUSED: {
 		unscheduled: ["resume", "cancel_now"],
 		scheduled: ["resume", "cancel_now"],
