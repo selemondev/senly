@@ -8,6 +8,7 @@ import {
 import type { PaymentError } from "@senly/errors/types";
 import { transitionPaymentIntent } from "@senly/machines/payment_intent/payment_intent.transition.machine";
 import { transitionRefund } from "@senly/machines/refund/refund.transition.machine";
+import type { RefundReversalEvent } from "@senly/machines/refund_reversal/refund_reversal.machine";
 import type { StkInitiationAttemptEvent } from "@senly/machines/stk_initiation_attempt/stk_initiation_attempt.machine";
 import type { PaymentProvider } from "@senly/shared";
 import {
@@ -153,6 +154,7 @@ import {
 	resolveReversalShillings,
 } from "@/core/payments/refund-ledger";
 import {
+	changeReversalUnderLock,
 	claimReversalRequest,
 	DARAJA_REVERSAL_ALREADY_REVERSED,
 	findRefundsFlaggedAgainst,
@@ -164,6 +166,7 @@ import {
 	REVERSAL_CLAIMED_BY_ANOTHER_REFUND,
 	REVERSAL_FAILURE_CONFIRMED_AT,
 	REVERSAL_REQUESTED_AT,
+	refundProcessingAttempt,
 	requeueStoredReversalResult,
 } from "@/core/payments/refund-reversal-claim";
 import { ProviderCapability, paymentRegistry } from "@/core/payments/registry";
@@ -2934,21 +2937,31 @@ const reverseRefund = async (
 				`Payment queues are not configured; refund ${refund.id} cannot wait for its M-PESA receipt`,
 			);
 		}
-		const refundMetadata = refund.provider_metadata as Record<
-			string,
-			unknown
-		> | null;
-		const lookupAttempt =
-			(typeof refundMetadata?.receipt_lookup_attempts === "number"
-				? refundMetadata.receipt_lookup_attempts
-				: 0) + 1;
-		await internalAdapter.updateRefund(refund.id, {
-			provider_metadata: {
-				...refundMetadata,
-				awaiting_receipt: true,
-				receipt_lookup_attempts: lookupAttempt,
+		let lookupAttempt = 0;
+		const waiting = await changeReversalUnderLock(
+			adapter,
+			internalAdapter,
+			refund.id,
+			{ type: "WAIT_FOR_RECEIPT" },
+			(current) => {
+				const currentMetadata = current.provider_metadata as Record<
+					string,
+					unknown
+				> | null;
+				lookupAttempt =
+					(typeof currentMetadata?.receipt_lookup_attempts === "number"
+						? currentMetadata.receipt_lookup_attempts
+						: 0) + 1;
+				return {
+					provider_metadata: {
+						...currentMetadata,
+						awaiting_receipt: true,
+						receipt_lookup_attempts: lookupAttempt,
+					},
+				};
 			},
-		});
+		);
+		if (!waiting) return;
 		await enqueueRefundInitiation(context.internalQueues, data, {
 			delay: STK_RECEIPT_RETRY_DELAY_MS,
 			jobId: `refund-init-${refund.id}-receipt-${lookupAttempt}`,
@@ -2968,7 +2981,29 @@ const reverseRefund = async (
 	if (!claimed) {
 		return;
 	}
-	const claimedMetadata = claimed.provider_metadata as Record<string, unknown>;
+	const claimedAttempt = refundProcessingAttempt(claimed);
+	const mergeClaimed = (
+		event: RefundReversalEvent,
+		change: {
+			provider_reference?: string;
+			last_error?: PaymentError;
+			provider_metadata: Record<string, unknown>;
+		},
+	) =>
+		changeReversalUnderLock(
+			adapter,
+			internalAdapter,
+			data.refund_id,
+			event,
+			(current) => ({
+				...change,
+				provider_metadata: {
+					...(current.provider_metadata as Record<string, unknown>),
+					...change.provider_metadata,
+				},
+			}),
+			claimedAttempt,
+		);
 
 	let ack: NormalizedReversalAck;
 	try {
@@ -2988,45 +3023,43 @@ const reverseRefund = async (
 		)) as NormalizedReversalAck;
 	} catch (err) {
 		if (isBreakerOpen(err)) {
-			await internalAdapter.updateRefund(data.refund_id, {
-				provider_metadata: {
-					...claimedMetadata,
-					[REVERSAL_REQUESTED_AT]: undefined,
-				},
-			});
+			await mergeClaimed(
+				{ type: "RELEASE" },
+				{ provider_metadata: { [REVERSAL_REQUESTED_AT]: undefined } },
+			);
 			throw err;
 		}
 		if (
 			classifyProviderInitiationFailure(err).kind ===
 			"ambiguous_transport_failure"
 		) {
-			await internalAdapter.updateRefund(data.refund_id, {
-				last_error: paymentErrorFor(
-					"reversal_outcome_unknown",
-					realClock.now(),
-					null,
-					refund.provider,
-				),
-				provider_metadata: {
-					...claimedMetadata,
-					...outcomeUnknownMetadata,
+			await mergeClaimed(
+				{ type: "OUTCOME_UNKNOWN" },
+				{
+					last_error: paymentErrorFor(
+						"reversal_outcome_unknown",
+						realClock.now(),
+						null,
+						refund.provider,
+					),
+					provider_metadata: outcomeUnknownMetadata,
 				},
-			});
+			);
 			return;
 		}
 
-		await internalAdapter.updateRefund(data.refund_id, {
-			last_error: paymentErrorFromCause(
-				refund.provider,
-				err,
-				realClock.now(),
-				"refund_initiation_failed",
-			),
-			provider_metadata: {
-				...claimedMetadata,
-				[REVERSAL_REQUESTED_AT]: undefined,
+		await mergeClaimed(
+			{ type: "RELEASE" },
+			{
+				last_error: paymentErrorFromCause(
+					refund.provider,
+					err,
+					realClock.now(),
+					"refund_initiation_failed",
+				),
+				provider_metadata: { [REVERSAL_REQUESTED_AT]: undefined },
 			},
-		});
+		);
 		throw err;
 	}
 
@@ -3051,19 +3084,21 @@ const reverseRefund = async (
 		return;
 	}
 
-	await internalAdapter.updateRefund(data.refund_id, {
-		...(ack.originatorConversationId
-			? { provider_reference: ack.originatorConversationId }
-			: {}),
-		provider_metadata: {
-			...claimedMetadata,
-			awaiting_receipt: undefined,
-			originator_conversation_id: ack.originatorConversationId,
-			conversation_id: ack.conversationId,
-			reversal_ack: reversalAckFields(ack.raw),
-			reversal_amount: shillingsToMinorUnits(reversalShillings),
+	await mergeClaimed(
+		{ type: "ACK" },
+		{
+			...(ack.originatorConversationId
+				? { provider_reference: ack.originatorConversationId }
+				: {}),
+			provider_metadata: {
+				awaiting_receipt: undefined,
+				originator_conversation_id: ack.originatorConversationId,
+				conversation_id: ack.conversationId,
+				reversal_ack: reversalAckFields(ack.raw),
+				reversal_amount: shillingsToMinorUnits(reversalShillings),
+			},
 		},
-	});
+	);
 };
 
 export const markRefundInitiationExhausted = async (
