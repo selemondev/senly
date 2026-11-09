@@ -1,3 +1,4 @@
+import { createTunnelTracker } from "@senly/machines/tunnel/tunnel.machine";
 import { getEnvVar, isStudioRun } from "@senly/std-env";
 
 import { createPaymentEndpoint } from "@/core/api";
@@ -20,13 +21,7 @@ export type CloudflarePlugin = ReturnType<typeof cloudflare>;
 
 /** Dev-only Cloudflare tunnel that gives callbacks a public URL; a no-op in production. */
 export const cloudflare = (_options: CloudflarePluginOptions = {}) => {
-	type TunnelStatus =
-		| { state: "disabled" }
-		| { state: "connecting" }
-		| { state: "connected"; url: string; tunnelId: string; hostname: string }
-		| { state: "error"; message: string };
-
-	let status: TunnelStatus = { state: "disabled" };
+	const tunnel = createTunnelTracker();
 
 	const statusEndpoint = () =>
 		createPaymentEndpoint(
@@ -47,31 +42,30 @@ export const cloudflare = (_options: CloudflarePluginOptions = {}) => {
 					},
 				},
 			},
-			async (ctx) => ctx.json(status),
+			async (ctx) => ctx.json(tunnel.status()),
 		);
 
 	return defineSenlyPlugin({
 		id: "tunnel",
 		endpoints: () => ({
 			status: statusEndpoint(),
-			events: createTunnelEventsEndpoint(() =>
-				status.state === "connected" ? status.url : undefined,
-			),
+			events: createTunnelEventsEndpoint(() => {
+				const status = tunnel.status();
+				return status.state === "connected" ? status.url : undefined;
+			}),
 		}),
 		init: async (ctx) => {
 			if (!tunnelPluginEnabled()) {
-				status = { state: "disabled" };
 				ctx.logger.info(
 					"Tunnel plugin disabled outside development; Daraja callbacks will use the configured public URL.",
 				);
 				return;
 			}
 			if (isStudioRun() || getEnvVar("SENLY_INTROSPECT") === "1") {
-				status = { state: "disabled" };
 				return;
 			}
 
-			status = { state: "connecting" };
+			tunnel.send({ type: "START" });
 			if (!URL.canParse(ctx.baseURL)) {
 				throw new Error(
 					"Tunnel plugin needs the app's local URL to forward callbacks to. Set SENLY_URL or baseURL in createSenly, such as http://localhost:3000.",
@@ -84,12 +78,11 @@ export const cloudflare = (_options: CloudflarePluginOptions = {}) => {
 			});
 
 			const binary = await resolveCloudflaredBinary();
-			const connected = {
-				state: "connected",
+			const connection = {
 				url: provisioned.url,
 				tunnelId: provisioned.tunnelId,
 				hostname: provisioned.hostname,
-			} as const;
+			};
 			const connectors = runningConnectors();
 			const previous = connectors.get(provisioned.tunnelId);
 			const connector = startConnector({
@@ -98,14 +91,14 @@ export const cloudflare = (_options: CloudflarePluginOptions = {}) => {
 				origin,
 				logger: ctx.logger,
 				onDisconnected: (retryInMs) => {
-					status = { state: "connecting" };
+					tunnel.send({ type: "DISCONNECTED" });
 					ctx.runtimeEvents.emit({
 						type: "tunnel.disconnected",
 						data: { url: provisioned.url, retryInMs },
 					});
 				},
 				onConnected: () => {
-					status = connected;
+					tunnel.send({ type: "CONNECTED", connection });
 					ctx.runtimeEvents.emit({
 						type: "tunnel.connected",
 						data: { url: provisioned.url },
