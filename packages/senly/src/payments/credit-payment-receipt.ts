@@ -108,6 +108,7 @@ export const findStkPaymentIntentForReceipt = async (
 		typeof receipt.provider_recorded_at === "number"
 			? receipt.provider_recorded_at * 1000
 			: receipt.provider_recorded_at.getTime();
+	const lookbackFrom = new Date(recordedAtMs - STK_RECEIPT_LOOKBACK_MS);
 	const { findMany } = getAdapterOperations(adapter);
 	const matches: string[] = [];
 	let afterId: string | null = null;
@@ -118,13 +119,20 @@ export const findStkPaymentIntentForReceipt = async (
 			{ field: "amount", value: receipt.amount + 100, operator: "lt" },
 			{
 				field: "created_at",
-				value: new Date(recordedAtMs - STK_RECEIPT_LOOKBACK_MS),
-				operator: "gte",
-			},
-			{
-				field: "created_at",
 				value: new Date(recordedAtMs + STK_RECEIPT_LEAD_MS),
 				operator: "lte",
+			},
+			{
+				field: "completed_at",
+				value: lookbackFrom,
+				operator: "gte",
+				connector: "OR",
+			},
+			{
+				field: "updated_at",
+				value: lookbackFrom,
+				operator: "gte",
+				connector: "OR",
 			},
 		];
 		if (afterId) filters.push({ field: "id", value: afterId, operator: "gt" });
@@ -148,6 +156,7 @@ export const findStkPaymentIntentForReceipt = async (
 				? receiptNumber === receipt.provider_transaction_id
 				: stkAccountReference({ id: String(candidate.id) }) ===
 						receipt.payment_reference &&
+					(candidate.completed_at ?? candidate.updated_at) >= lookbackFrom &&
 					(receipt.payer_phone_number_is_masked ||
 						!receipt.normalized_payer_phone_number ||
 						receipt.normalized_payer_phone_number ===
