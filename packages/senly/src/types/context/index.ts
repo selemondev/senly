@@ -127,7 +127,6 @@ import type {
 	MeterResponse,
 	MeterUpdate,
 	MeterUsageResponse,
-	PaymentIntentCancelRequest,
 	PaymentIntentConfirmRequest,
 	PaymentIntentCreateRequest,
 	PaymentIntentListResponse,
@@ -1108,10 +1107,6 @@ export interface InternalAdapter<
 		data?: PaymentIntentConfirmRequest,
 		options?: { require_auto_advance?: boolean; dunning_attempt?: number },
 	): Promise<PaymentIntentResponse | null>;
-	cancelPaymentIntent(
-		intent_id: string,
-		data?: PaymentIntentCancelRequest,
-	): Promise<PaymentIntentResponse>;
 	listPaymentIntents(
 		limit?: number,
 		starting_after?: string,
@@ -1147,17 +1142,6 @@ export interface InternalAdapter<
 		before: Date,
 		limit: number,
 	): Promise<PaymentIntentResponse[]>;
-	updatePaymentIntentStatus(
-		intent_id: string,
-		data: {
-			status: PaymentIntentStatus;
-			provider_transaction_id?: string;
-			provider_metadata?: Record<string, unknown>;
-			last_error?: PaymentError | null;
-			completed_at?: Date | null;
-			canceled_at?: Date | null;
-		},
-	): Promise<PaymentIntentResponse>;
 	updatePaymentIntentStatusIfCurrent(
 		intent_id: string,
 		current_statuses: PaymentIntentStatus[],
