@@ -102,7 +102,7 @@ const ready = await billing.testClocks.advanceAndWait(clock.id, {
 });
 ```
 
-It waits up to 120 seconds by default; pass `timeoutMs` to change that. When the clock fails, it throws `TEST_CLOCK_ADVANCE_FAILED` with the cause.
+It waits up to 120 seconds by default; pass `timeoutMs` to change that. When the clock fails, it throws `TEST_CLOCK_ADVANCE_FAILED` with the cause. When the clock is still advancing at the timeout, it throws `TEST_CLOCK_WAIT_TIMEOUT`.
 
 `advance` starts the advance and returns the clock with status `ADVANCING` without waiting:
 
@@ -181,7 +181,7 @@ The worker finds the earliest billing event due on the clock, sets the clock to 
 
 If an event fails, the clock turns `FAILED` and keeps the cause in `failure`. Events before it stay done. Advancing a `FAILED` clock again resumes from its current time, and no event is billed twice.
 
-A clock can stay `ADVANCING` after its advance job is lost, for example when the worker process is killed or Redis is flushed. When such a clock has not changed for 60 seconds and no advance job is queued for it, the next advance or delete turns it `FAILED` with the cause `TEST_CLOCK_ADVANCE_LOST` and then goes ahead.
+A clock can stay `ADVANCING` after its advance job is lost, for example when the worker process is killed or Redis is flushed. When such a clock has not changed for 60 seconds and no advance job is queued for it, the next advance or delete turns it `FAILED` with the cause `TEST_CLOCK_ADVANCE_LOST` and then goes ahead. `advanceAndWait` turns it `FAILED` the same way and throws `TEST_CLOCK_ADVANCE_FAILED` with that cause.
 
 ## Test Phone Numbers
 
@@ -281,6 +281,7 @@ Errors use the standard Senly error body. `message` says what happened and what 
 | `INVALID_TEST_CLOCK_OUTCOME`            | 400     | A queued outcome is not one of the allowed names.                                    | Use a value from `context.allowed`.                                                                     |
 | `TEST_CLOCK_ACCOUNT_NOT_ON_CLOCK`       | 400     | The paybill account belongs to a customer outside the clock.                         | Use an account on this clock, or an unknown one to test a rejected payment.                             |
 | `TEST_CLOCK_ADVANCE_FAILED`             | 500     | An event failed during the advance. Thrown by `advanceAndWait`.                      | Read `context.cause`, fix it, and advance again to resume.                                              |
+| `TEST_CLOCK_WAIT_TIMEOUT`               | 504     | The clock was still advancing when `timeoutMs` ran out. Thrown by `advanceAndWait`.  | Start a worker for the test-clock-advance queue, or pass a larger `timeoutMs`.                          |
 | `PAYMENT_IN_PROGRESS`                   | 409     | A delete met a payment intent or refund still in progress, or a partly paid invoice. | Advance the clock until the payment or refund settles, or pay the invoice, then delete the clock again. |
 
 A `FAILED` clock's `failure` and the `test_clock.failed` webhook carry the same `{ code, message, context }` as the thrown `TEST_CLOCK_ADVANCE_FAILED` error. The CLI reports each code with the same name, a reason, and a command that fixes it.

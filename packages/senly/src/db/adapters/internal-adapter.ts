@@ -52,6 +52,7 @@ import {
 	RefundStatus,
 	SeatStatus,
 	SubscriptionStatus,
+	TestClockStatus,
 	TrialMissingPaymentMethod,
 	WebHookStatus,
 	WebHookTrigger,
@@ -2262,6 +2263,11 @@ const outcomeQueueOf = (clock: DbTestClock) =>
 // SAFETY: as above; a missing clock reads as no results.
 const simulatedResultsOf = (clock: DbTestClock | null) =>
 	(clock?.simulated_results ?? {}) as Record<string, SimulatedResult>;
+
+const DELETABLE_TEST_CLOCK_STATUSES = [
+	TestClockStatus.READY,
+	TestClockStatus.FAILED,
+];
 
 const testClockResponse = (result: DbTestClock): TestClockResponse => ({
 	id: addPrefix("test_clocks", result.id),
@@ -15920,7 +15926,7 @@ export const createInternalAdapter = (
 				await create("test_clocks", {
 					name,
 					frozen_time,
-					status: "READY",
+					status: TestClockStatus.READY,
 					outcome_queue: [],
 					simulated_results: {},
 					...createTimestampPair(),
@@ -15988,7 +15994,11 @@ export const createInternalAdapter = (
 					"test_clocks",
 					[
 						...liveTestClock(id),
-						{ field: "status", value: ["READY", "FAILED"], operator: "in" },
+						{
+							field: "status",
+							value: DELETABLE_TEST_CLOCK_STATUSES,
+							operator: "in",
+						},
 					],
 					{ deleted_at: deletedAt },
 				);

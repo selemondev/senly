@@ -1,11 +1,15 @@
-import { KENYAN_PHONE_MESSAGE, toKenyanPhoneNumber } from "@senly/shared";
+import {
+	KENYAN_PHONE_MESSAGE,
+	TestClockStatus,
+	toKenyanPhoneNumber,
+} from "@senly/shared";
 import * as z from "zod";
 
 import { publicIdSchema } from "@/core/utils/public-id";
 
 export const TestClockIdSchema = publicIdSchema("clock");
 const TimestampSchema = z.number().int().positive();
-const TestClockStatusSchema = z.enum(["READY", "ADVANCING", "FAILED"]);
+const TestClockStatusSchema = z.enum(TestClockStatus);
 const OutcomeKindSchema = z.enum(["payment", "refund"]);
 
 export const testClockCreateSchema = z.object({

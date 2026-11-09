@@ -1,5 +1,7 @@
 import { setTimeout as sleep } from "node:timers/promises";
 
+import { TestClockStatus } from "@senly/shared";
+
 import type { DevApp } from "../../core/dev-app";
 import { CLI_ERROR_AGENT } from "../../core/error-agents";
 import { CliError } from "../../core/errors";
@@ -19,7 +21,7 @@ export const waitForClock = async (input: {
 	let current = await clockRequest<TestClock>(app, clockPath(id), {
 		method: "GET",
 	});
-	while (current.status === "ADVANCING") {
+	while (current.status === TestClockStatus.ADVANCING) {
 		const left = deadline - Date.now();
 		if (left <= 0) {
 			throw new CliError({
@@ -34,7 +36,7 @@ export const waitForClock = async (input: {
 			method: "GET",
 		});
 	}
-	if (current.status === "FAILED") {
+	if (current.status === TestClockStatus.FAILED) {
 		const failure = current.failure ?? {
 			code: "TEST_CLOCK_ADVANCE_FAILED",
 			message: "The test clock stopped at an event that failed.",

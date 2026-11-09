@@ -194,4 +194,6 @@ export const SENLY_BASE_ERROR_CODES = defineErrorCodes({
 		"This paybill account belongs to a customer outside this clock. Use an account on this clock, or an unknown account to test unmatched payments.",
 	TEST_CLOCK_ADVANCE_FAILED:
 		"The test clock stopped at an event that failed. See the cause, fix it, and advance again to resume.",
+	TEST_CLOCK_WAIT_TIMEOUT:
+		"The test clock was still advancing when the wait ended. Check that a worker processes the test-clock-advance queue, or wait longer.",
 });
