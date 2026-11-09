@@ -56,7 +56,7 @@ import {
 import { syncSubscriptionBenefits } from "@/core/benefits/plan-change";
 import { emitCustomerStateChanged } from "@/core/benefits/state-changed";
 import { runWithTransaction } from "@/core/context";
-import { nowUnix, realClock, runWithClock } from "@/core/context/clock";
+import { now, nowUnix, realClock, runWithClock } from "@/core/context/clock";
 import {
 	type CustomerBalanceEffectsInput,
 	type InvoiceFinalizationBalance,
@@ -65,6 +65,7 @@ import {
 import { stripPrefix } from "@/core/db/utils";
 import { resolveDiscountApplicability } from "@/core/discounts/applicability";
 import { assertDiscountAttachable } from "@/core/discounts/attachable";
+import { discountResponseAvailability } from "@/core/discounts/availability";
 import type { FinalizedInvoice } from "@/core/invoices/finalize-invoice";
 import {
 	finalizeSubscriptionDraftsInTransaction,
@@ -1062,7 +1063,10 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 							);
 						}
 
-						if (discount && !discount.active) {
+						if (
+							discount &&
+							discountResponseAvailability(discount, now()) === "inactive"
+						) {
 							throw new ApiError(
 								`Discount '${discount_id}' is not active`,
 								"DISCOUNT_NOT_ACTIVE",
@@ -1816,7 +1820,9 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 								);
 							}
 
-							if (!discount.active) {
+							if (
+								discountResponseAvailability(discount, now()) === "inactive"
+							) {
 								throw new ApiError(
 									`Discount '${discount_id}' is not active`,
 									"DISCOUNT_NOT_ACTIVE",

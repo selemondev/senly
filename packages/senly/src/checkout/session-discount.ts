@@ -10,6 +10,10 @@ import { addPrefix, stripPrefix } from "@/core/db/utils";
 import { resolveDiscountApplicability } from "@/core/discounts/applicability";
 import { assertDiscountAttachable } from "@/core/discounts/attachable";
 import {
+	discountAvailability,
+	discountResponseAvailability,
+} from "@/core/discounts/availability";
+import {
 	calculateLineTax,
 	type LineTaxCalculator,
 } from "@/core/ledger/tax-allocation";
@@ -139,7 +143,7 @@ export const resolveCheckoutDiscount = async (
 	},
 ): Promise<CheckoutTotals> => {
 	const { discount } = input;
-	if (!discount.active) {
+	if (discountResponseAvailability(discount, now()) === "inactive") {
 		throw notApplicable(
 			`Discount '${discount.code}' is not active`,
 			"DISCOUNT_INACTIVE",
@@ -212,17 +216,18 @@ export const claimCheckoutDiscount = async (
 	const discount =
 		locked ??
 		(await findOne("discounts", [{ field: "id", value: discountId }]));
-	if (!discount || discount.deleted || !discount.active) return false;
-	const nowMs = now().getTime();
-	if (discount.starts_at && discount.starts_at.getTime() > nowMs) return false;
-	if (discount.expires_at && discount.expires_at.getTime() <= nowMs) {
-		return false;
-	}
+	if (!discount) return false;
+	const at = now();
+	if (discountAvailability(discount, at) !== "available") return false;
 	if (
 		discount.max_uses !== null &&
-		(await count("discount_redemptions", [
-			{ field: "discount_id", value: discountId },
-		])) >= discount.max_uses
+		discountAvailability(
+			discount,
+			at,
+			await count("discount_redemptions", [
+				{ field: "discount_id", value: discountId },
+			]),
+		) === "used_up"
 	) {
 		return false;
 	}

@@ -83,6 +83,7 @@ import {
 } from "@/core/customer-balance";
 import type { ModelMap } from "@/core/db/hooks";
 import { resolveDiscountApplicability } from "@/core/discounts/applicability";
+import { discountAvailability } from "@/core/discounts/availability";
 import { isUniqueConstraintViolation } from "@/core/idempotency";
 import {
 	CREDIT_NOTE_NUMBER_PREFIX,
@@ -2775,14 +2776,8 @@ export const createInternalAdapter = (
 		customerId: string,
 		base: number,
 	): Promise<boolean> => {
-		const nowMs = now().getTime();
-		if (!discount.active) return false;
-		if (discount.starts_at && discount.starts_at.getTime() > nowMs) {
-			return false;
-		}
-		if (discount.expires_at && discount.expires_at.getTime() <= nowMs) {
-			return false;
-		}
+		const at = now();
+		if (discountAvailability(discount, at) !== "available") return false;
 		if (base < (discount.minimum_amount ?? 0)) return false;
 
 		await update("discounts", [{ field: "id", value: discount.id }], {
@@ -2791,9 +2786,13 @@ export const createInternalAdapter = (
 
 		if (
 			discount.max_uses !== null &&
-			(await count("discount_redemptions", [
-				{ field: "discount_id", value: discount.id },
-			])) >= discount.max_uses
+			discountAvailability(
+				discount,
+				at,
+				await count("discount_redemptions", [
+					{ field: "discount_id", value: discount.id },
+				]),
+			) === "used_up"
 		) {
 			return false;
 		}
@@ -7418,16 +7417,9 @@ export const createInternalAdapter = (
 						customer_id,
 					});
 				}
-				const nowMs = now().getTime();
-				const valid =
-					(response.active ?? true) === true &&
-					(response.deleted ?? false) === false &&
-					(response.starts_at ? response.starts_at.getTime() <= nowMs : true) &&
-					(response.expires_at ? response.expires_at.getTime() > nowMs : true);
-
 				return discountResponse({
 					...response,
-					valid: valid,
+					valid: discountAvailability(response, now()) === "available",
 					times_redeemed: 0,
 				});
 			});
@@ -7447,16 +7439,9 @@ export const createInternalAdapter = (
 				{ field: "discount_id", value: response.id },
 			]);
 
-			const nowMs = now().getTime();
-			const valid =
-				(response.active ?? true) === true &&
-				(response.deleted ?? false) === false &&
-				(response.starts_at ? response.starts_at.getTime() <= nowMs : true) &&
-				(response.expires_at ? response.expires_at.getTime() > nowMs : true);
-
 			return discountResponse({
 				...response,
-				valid: valid,
+				valid: discountAvailability(response, now()) === "available",
 				times_redeemed: times_redeemed,
 			});
 		},
@@ -7475,16 +7460,9 @@ export const createInternalAdapter = (
 				{ field: "discount_id", value: response.id },
 			]);
 
-			const nowMs = now().getTime();
-			const valid =
-				(response.active ?? true) === true &&
-				(response.deleted ?? false) === false &&
-				(response.starts_at ? response.starts_at.getTime() <= nowMs : true) &&
-				(response.expires_at ? response.expires_at.getTime() > nowMs : true);
-
 			return discountResponse({
 				...response,
-				valid: valid,
+				valid: discountAvailability(response, now()) === "available",
 				times_redeemed: times_redeemed,
 			});
 		},
@@ -7523,16 +7501,9 @@ export const createInternalAdapter = (
 				{ field: "discount_id", value: response.id },
 			]);
 
-			const nowMs = now().getTime();
-			const valid =
-				response.deleted === false &&
-				response.active === true &&
-				(response.starts_at ? response.starts_at.getTime() <= nowMs : true) &&
-				(response.expires_at ? response.expires_at.getTime() > nowMs : true);
-
 			return discountResponse({
 				...response,
-				valid: valid,
+				valid: discountAvailability(response, now()) === "available",
 				times_redeemed: times_redeemed,
 			});
 		},
@@ -7604,23 +7575,16 @@ export const createInternalAdapter = (
 				redemptionCounts.map((r) => [String(r.key), r.count]),
 			);
 
-			const nowMs = now().getTime();
+			const at = now();
 
-			const data = rows.map((discount) => {
-				const times_redeemed = countsById.get(discount.id) ?? 0;
-
-				const valid =
-					discount.deleted === false &&
-					discount.active === true &&
-					(discount.starts_at ? discount.starts_at.getTime() <= nowMs : true) &&
-					(discount.expires_at ? discount.expires_at.getTime() > nowMs : true);
-
-				return discountResponse({
-					...discount,
-					valid: valid,
-					times_redeemed: times_redeemed,
-				}) satisfies DiscountResponse;
-			});
+			const data = rows.map(
+				(discount) =>
+					discountResponse({
+						...discount,
+						valid: discountAvailability(discount, at) === "available",
+						times_redeemed: countsById.get(discount.id) ?? 0,
+					}) satisfies DiscountResponse,
+			);
 
 			return {
 				object: "list",
@@ -7734,16 +7698,8 @@ export const createInternalAdapter = (
 					throw new Error("Discount not found");
 				}
 
-				const now = currentClock().now().getTime();
-				const isActive = discount.active === true;
-				const hasStarted = discount.starts_at
-					? discount.starts_at.getTime() <= now
-					: true;
-				const notExpired = discount.expires_at
-					? discount.expires_at.getTime() > now
-					: true;
-
-				if (!isActive || !hasStarted || !notExpired) {
+				const at = now();
+				if (discountAvailability(discount, at) !== "available") {
 					throw new Error("Discount is not valid");
 				}
 
@@ -7751,14 +7707,17 @@ export const createInternalAdapter = (
 					updated_at: realClock.now(),
 				});
 
-				if (discount.max_uses !== null) {
-					const totalRedemptions = await count("discount_redemptions", [
-						{ field: "discount_id", value: discount.id },
-					]);
-
-					if (totalRedemptions >= discount.max_uses) {
-						throw new Error("Discount has reached maximum uses");
-					}
+				if (
+					discount.max_uses !== null &&
+					discountAvailability(
+						discount,
+						at,
+						await count("discount_redemptions", [
+							{ field: "discount_id", value: discount.id },
+						]),
+					) === "used_up"
+				) {
+					throw new Error("Discount has reached maximum uses");
 				}
 
 				if (discount.max_uses_per_customer !== null) {
