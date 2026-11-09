@@ -41,8 +41,7 @@ import {
 	LinePricePicker,
 } from "../../components/catalog-pickers";
 import { SheetError } from "../../components/sheet-error";
-import { useCurrent } from "../../components/use-current";
-import { useResetOnOpen } from "../../components/use-reset-on-open";
+import { useWriteDialog } from "../../components/use-write-dialog";
 import { isStaleInvoiceWrite, toastDomainError } from "../../lib/domain-errors";
 import { keepNumberText } from "../../lib/number-text";
 import {
@@ -215,9 +214,8 @@ const MethodFields = ({
 );
 
 const closeIfStale =
-	(shown: RefObject<boolean>, onOpenChange: (open: boolean) => void) =>
-	(error: Error): void => {
-		if (!shown.current || !isStaleInvoiceWrite(error)) return;
+	(error: Error, onOpenChange: (open: boolean) => void) => (): void => {
+		if (!isStaleInvoiceWrite(error)) return;
 		toastDomainError(error);
 		onOpenChange(false);
 	};
@@ -233,16 +231,23 @@ export const InvoiceCreateSheet = ({
 	const navigate = useNavigate();
 	const create = useCreateInvoice(client, open ? "inline" : "toast");
 	const [values, setValues] = useState<InvoiceFormValues>(emptyInvoiceForm);
-	const [errors, setErrors] = useState<InvoiceFormErrors>({});
-	const [discarding, setDiscarding] = useState(false);
+	const dialog = useWriteDialog<InvoiceFormErrors>({
+		open,
+		onOpenChange,
+		dirty: invoiceCreateDirty(values),
+		noErrors: {},
+		resetRequests: create.reset,
+		clearForm: () => setValues(emptyInvoiceForm()),
+		keepErrors: true,
+	});
+	const { errors, setErrors, pending } = dialog;
 	const body = useRef<HTMLDivElement>(null);
-	useResetOnOpen(open, create);
 
 	const change = (patch: Partial<InvoiceFormValues>): void =>
 		setValues((current) => ({ ...current, ...patch }));
 
 	const submit = (): void => {
-		if (create.isPending) return;
+		if (pending) return;
 		const verdict = validateInvoiceCreate(values);
 		if (verdict.state === "invalid") {
 			setErrors(verdict.errors);
@@ -250,37 +255,20 @@ export const InvoiceCreateSheet = ({
 			return;
 		}
 		setErrors({});
+		dialog.submitted();
 		create.mutate(verdict.input, {
 			onSuccess: (invoice) => {
 				toast.success({ title: "Draft invoice created" });
-				setValues(emptyInvoiceForm());
-				onOpenChange(false);
-				void navigate({ to: "/invoices/$id", params: { id: invoice.id } });
+				dialog.succeeded(() => {
+					void navigate({ to: "/invoices/$id", params: { id: invoice.id } });
+				});
 			},
+			onError: () => dialog.failed(),
 		});
 	};
 
-	const discard = (): void => {
-		setDiscarding(false);
-		setValues(emptyInvoiceForm());
-		setErrors({});
-		onOpenChange(false);
-	};
-
-	const close = (next: boolean): void => {
-		if (next || create.isPending) {
-			onOpenChange(next);
-			return;
-		}
-		if (invoiceCreateDirty(values)) {
-			setDiscarding(true);
-			return;
-		}
-		onOpenChange(false);
-	};
-
 	return (
-		<Sheet open={open} onOpenChange={close}>
+		<Sheet {...dialog.sheet}>
 			<SheetContent side="right" className="customer-sheet">
 				<SheetHeader>
 					<SheetTitle>Create invoice</SheetTitle>
@@ -304,7 +292,7 @@ export const InvoiceCreateSheet = ({
 									placeholder="Search by name, email or phone"
 									value={values.customerId}
 									invalid={errors.customer !== undefined}
-									disabled={create.isPending}
+									disabled={pending}
 									onValueChange={(customerId) => change({ customerId })}
 								/>
 								<FieldError match={errors.customer !== undefined}>
@@ -314,12 +302,12 @@ export const InvoiceCreateSheet = ({
 							<MethodFields
 								values={values}
 								errors={errors}
-								disabled={create.isPending}
+								disabled={pending}
 								onChange={change}
 							/>
 							<DescriptionField
 								value={values.description}
-								disabled={create.isPending}
+								disabled={pending}
 								onChange={(description) => change({ description })}
 								onSubmit={submit}
 							/>
@@ -331,15 +319,11 @@ export const InvoiceCreateSheet = ({
 					<SheetClose render={<Button variant="outline" size="sm" />}>
 						Cancel
 					</SheetClose>
-					<Button size="sm" pending={create.isPending} onClick={submit}>
+					<Button size="sm" pending={pending} onClick={submit}>
 						Create invoice
 					</Button>
 				</SheetFooter>
-				<DiscardGuard
-					open={discarding}
-					onOpenChange={setDiscarding}
-					onDiscard={discard}
-				/>
+				<DiscardGuard {...dialog.discardGuard} />
 			</SheetContent>
 		</Sheet>
 	);
@@ -368,20 +352,18 @@ export const InvoiceEditSheet = ({
 		open ? "inline" : "toast",
 	);
 	const [form, setForm] = useState<EditForm>(() => editFormFor(invoice));
-	const [errors, setErrors] = useState<InvoiceFormErrors>({});
-	const [discarding, setDiscarding] = useState(false);
-	const [seeded, setSeeded] = useState(open);
+	const reseed = (): void => setForm(editFormFor(invoice));
+	const dialog = useWriteDialog<InvoiceFormErrors>({
+		open,
+		onOpenChange,
+		dirty: invoiceEditDirty(form.shown, form.values),
+		noErrors: {},
+		resetRequests: update.reset,
+		seed: reseed,
+		clearForm: reseed,
+	});
+	const { errors, setErrors, pending } = dialog;
 	const body = useRef<HTMLDivElement>(null);
-	useResetOnOpen(open, update);
-	const shown = useCurrent(open);
-
-	if (seeded !== open) {
-		setSeeded(open);
-		if (open && !update.isPending) {
-			setForm(editFormFor(invoice));
-			setErrors({});
-		}
-	}
 
 	const change = (patch: Partial<InvoiceEditValues>): void =>
 		setForm((current) => ({
@@ -390,7 +372,7 @@ export const InvoiceEditSheet = ({
 		}));
 
 	const submit = (): void => {
-		if (update.isPending) return;
+		if (pending) return;
 		const verdict = invoiceUpdatePatch(form.shown, form.values);
 		if (verdict.state === "unchanged") {
 			onOpenChange(false);
@@ -402,39 +384,22 @@ export const InvoiceEditSheet = ({
 			return;
 		}
 		setErrors({});
+		dialog.submitted();
 		update.mutate(verdict.input, {
 			onSuccess: (saved) => {
 				toast.success({
 					title: "Invoice updated",
 					description: invoiceNumberLabel(saved),
 				});
-				onOpenChange(false);
+				dialog.succeeded();
 			},
-			onError: closeIfStale(shown, onOpenChange),
+			onError: (error) =>
+				dialog.failed({ shown: closeIfStale(error, onOpenChange) }),
 		});
 	};
 
-	const discard = (): void => {
-		setDiscarding(false);
-		setForm(editFormFor(invoice));
-		setErrors({});
-		onOpenChange(false);
-	};
-
-	const close = (next: boolean): void => {
-		if (next || update.isPending) {
-			onOpenChange(next);
-			return;
-		}
-		if (invoiceEditDirty(form.shown, form.values)) {
-			setDiscarding(true);
-			return;
-		}
-		onOpenChange(false);
-	};
-
 	return (
-		<Sheet open={open} onOpenChange={close}>
+		<Sheet {...dialog.sheet}>
 			<SheetContent side="right" className="customer-sheet">
 				<SheetHeader>
 					<SheetTitle>Edit invoice</SheetTitle>
@@ -448,12 +413,12 @@ export const InvoiceEditSheet = ({
 							<MethodFields
 								values={form.values}
 								errors={errors}
-								disabled={update.isPending}
+								disabled={pending}
 								onChange={change}
 							/>
 							<DescriptionField
 								value={form.values.description}
-								disabled={update.isPending}
+								disabled={pending}
 								onChange={(description) => change({ description })}
 								onSubmit={submit}
 							/>
@@ -465,15 +430,11 @@ export const InvoiceEditSheet = ({
 					<SheetClose render={<Button variant="outline" size="sm" />}>
 						Cancel
 					</SheetClose>
-					<Button size="sm" pending={update.isPending} onClick={submit}>
+					<Button size="sm" pending={pending} onClick={submit}>
 						Save invoice
 					</Button>
 				</SheetFooter>
-				<DiscardGuard
-					open={discarding}
-					onOpenChange={setDiscarding}
-					onDiscard={discard}
-				/>
+				<DiscardGuard {...dialog.discardGuard} />
 			</SheetContent>
 		</Sheet>
 	);
@@ -533,43 +494,28 @@ export const InvoiceLineSheet = ({
 }): ReactElement => {
 	const client = useDomainClient();
 	const lineId = line?.id ?? null;
-	const [saving, setSaving] = useState<{
-		lineId: string | null;
-		form: LineForm;
-	} | null>(null);
-	const ownsSave = (saving?.lineId ?? null) === lineId;
-	const inline = open && ownsSave;
-	const create = useCreateInvoiceLine(
-		client,
-		invoice.id,
-		inline ? "inline" : "toast",
-	);
-	const update = useUpdateInvoiceLine(
-		client,
-		invoice.id,
-		inline ? "inline" : "toast",
-	);
-	const pending = create.isPending || update.isPending;
 	const [form, setForm] = useState<LineForm>(() => lineFormFor(line));
-	const [errors, setErrors] = useState<LineFormErrors>({});
-	const [discarding, setDiscarding] = useState(false);
-	const [seeded, setSeeded] = useState({ open, lineId });
+	const savedForm = useRef(form);
+	const reseed = (): void => setForm(lineFormFor(line));
+	const dialog = useWriteDialog<LineFormErrors>({
+		open,
+		onOpenChange,
+		dirty: lineFormDirty(form.shown, form.values),
+		noErrors: {},
+		resetRequests: () => {
+			create.reset();
+			update.reset();
+		},
+		subject: lineId,
+		seed: reseed,
+		resume: () => setForm(savedForm.current),
+		clearForm: reseed,
+	});
+	const surface = open && dialog.ownsWrite ? "inline" : "toast";
+	const create = useCreateInvoiceLine(client, invoice.id, surface);
+	const update = useUpdateInvoiceLine(client, invoice.id, surface);
+	const { errors, setErrors, pending } = dialog;
 	const body = useRef<HTMLDivElement>(null);
-	useResetOnOpen(open, create);
-	useResetOnOpen(open, update);
-	const shown = useCurrent(inline);
-
-	if (seeded.open !== open || seeded.lineId !== lineId) {
-		setSeeded({ open, lineId });
-		if (open) {
-			setForm(
-				pending && saving !== null && ownsSave
-					? saving.form
-					: lineFormFor(line),
-			);
-			setErrors({});
-		}
-	}
 
 	const change = (patch: Partial<LineFormValues>): void =>
 		setForm((current) => ({
@@ -591,16 +537,18 @@ export const InvoiceLineSheet = ({
 				return;
 			}
 			setErrors({});
-			setSaving({ lineId: null, form });
+			savedForm.current = form;
+			dialog.submitted();
 			create.mutate(verdict.input, {
 				onSuccess: (saved) => {
 					toast.success({
 						title: "Line added",
 						description: saved.description,
 					});
-					if (shown.current) onOpenChange(false);
+					dialog.succeeded();
 				},
-				onError: closeIfStale(shown, onOpenChange),
+				onError: (error) =>
+					dialog.failed({ shown: closeIfStale(error, onOpenChange) }),
 			});
 			return;
 		}
@@ -614,7 +562,8 @@ export const InvoiceLineSheet = ({
 			return;
 		}
 		setErrors({});
-		setSaving({ lineId: line.id, form });
+		savedForm.current = form;
+		dialog.submitted();
 		update.mutate(
 			{ lineId: line.id, patch: verdict.input },
 			{
@@ -623,34 +572,16 @@ export const InvoiceLineSheet = ({
 						title: "Line updated",
 						description: saved.description,
 					});
-					if (shown.current) onOpenChange(false);
+					dialog.succeeded();
 				},
-				onError: closeIfStale(shown, onOpenChange),
+				onError: (error) =>
+					dialog.failed({ shown: closeIfStale(error, onOpenChange) }),
 			},
 		);
 	};
 
-	const discard = (): void => {
-		setDiscarding(false);
-		setForm(lineFormFor(line));
-		setErrors({});
-		onOpenChange(false);
-	};
-
-	const close = (next: boolean): void => {
-		if (next || pending) {
-			onOpenChange(next);
-			return;
-		}
-		if (lineFormDirty(form.shown, form.values)) {
-			setDiscarding(true);
-			return;
-		}
-		onOpenChange(false);
-	};
-
 	return (
-		<Sheet open={open} onOpenChange={close}>
+		<Sheet {...dialog.sheet}>
 			<SheetContent side="right" className="customer-sheet">
 				<SheetHeader>
 					<SheetTitle>{line === null ? "Add line" : "Edit line"}</SheetTitle>
@@ -720,7 +651,7 @@ export const InvoiceLineSheet = ({
 						</div>
 					</div>
 					<SheetError
-						error={ownsSave ? (create.error ?? update.error) : null}
+						error={dialog.ownsWrite ? (create.error ?? update.error) : null}
 					/>
 				</div>
 				<SheetFooter>
@@ -731,11 +662,7 @@ export const InvoiceLineSheet = ({
 						{line === null ? "Add line" : "Save line"}
 					</Button>
 				</SheetFooter>
-				<DiscardGuard
-					open={discarding}
-					onOpenChange={setDiscarding}
-					onDiscard={discard}
-				/>
+				<DiscardGuard {...dialog.discardGuard} />
 			</SheetContent>
 		</Sheet>
 	);

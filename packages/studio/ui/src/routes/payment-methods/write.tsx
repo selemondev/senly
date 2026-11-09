@@ -39,7 +39,7 @@ import type {
 } from "../../../../src/lanes/domain/contract";
 import { CustomerSelect } from "../../components/catalog-pickers";
 import { SheetError } from "../../components/sheet-error";
-import { useResetOnOpen } from "../../components/use-reset-on-open";
+import { useWriteDialog } from "../../components/use-write-dialog";
 import { DomainLaneError } from "../../lib/domain-client";
 import {
 	useAttachPaymentMethod,
@@ -189,22 +189,23 @@ export const PaymentMethodCreateSheet = ({
 		phoneNumber: "",
 	});
 	const [values, setValues] = useState<CreateValues>(fresh);
-	const [errors, setErrors] = useState<CreateErrors>({});
-	const [discarding, setDiscarding] = useState(false);
+	const locked = customerId !== undefined;
+	const dialog = useWriteDialog<CreateErrors>({
+		open,
+		onOpenChange,
+		dirty: values.phoneNumber !== "" || (!locked && values.customerId !== null),
+		noErrors: {},
+		resetRequests: create.reset,
+		clearForm: () => setValues(fresh()),
+	});
+	const { errors, setErrors, pending } = dialog;
 	const body = useRef<HTMLDivElement>(null);
-	const { reset } = create;
-	useResetOnOpen(open, create);
 
 	const [seededCustomer, setSeededCustomer] = useState(customerId);
 	if (seededCustomer !== customerId) {
 		setSeededCustomer(customerId);
 		setValues((current) => ({ ...current, customerId: customerId ?? null }));
 	}
-
-	const pending = create.isPending;
-	const locked = customerId !== undefined;
-	const dirty =
-		values.phoneNumber !== "" || (!locked && values.customerId !== null);
 
 	const submit = (): void => {
 		if (pending) return;
@@ -217,6 +218,7 @@ export const PaymentMethodCreateSheet = ({
 			return;
 		}
 		setErrors({});
+		dialog.submitted();
 		create.mutate(verdict.input, {
 			onSuccess: (detail) => {
 				const { paymentMethod } = detail;
@@ -224,42 +226,25 @@ export const PaymentMethodCreateSheet = ({
 					title: "Payment method added",
 					description: paymentMethod.phoneNumber,
 				});
-				setValues(fresh());
-				onOpenChange(false);
-				if (!locked) {
-					void navigate({
-						to: "/payment-methods/$id",
-						params: { id: paymentMethod.id },
-					});
-				}
+				dialog.succeeded(
+					locked
+						? undefined
+						: () => {
+								void navigate({
+									to: "/payment-methods/$id",
+									params: { id: paymentMethod.id },
+								});
+							},
+				);
 			},
+			onError: () => dialog.failed(),
 		});
 	};
 
 	const phoneRefusal = duplicatePhoneRefusal(create.error);
 
-	const discard = (): void => {
-		setDiscarding(false);
-		setValues(fresh());
-		setErrors({});
-		onOpenChange(false);
-	};
-
-	const close = (next: boolean): void => {
-		if (next || pending) {
-			onOpenChange(next);
-			return;
-		}
-		if (dirty) {
-			setDiscarding(true);
-			return;
-		}
-		setErrors({});
-		onOpenChange(false);
-	};
-
 	return (
-		<Sheet open={open} onOpenChange={close}>
+		<Sheet {...dialog.sheet}>
 			<SheetContent side="right" className="customer-sheet">
 				<SheetHeader>
 					<SheetTitle>Add payment method</SheetTitle>
@@ -282,7 +267,7 @@ export const PaymentMethodCreateSheet = ({
 							error={errors.phone ?? phoneRefusal}
 							disabled={pending}
 							onChange={(phoneNumber) => {
-								if (phoneRefusal !== undefined) reset();
+								if (phoneRefusal !== undefined) dialog.dismissFailure();
 								setValues((current) => ({ ...current, phoneNumber }));
 							}}
 						/>
@@ -299,11 +284,7 @@ export const PaymentMethodCreateSheet = ({
 						Add payment method
 					</Button>
 				</SheetFooter>
-				<DiscardGuard
-					open={discarding}
-					onOpenChange={setDiscarding}
-					onDiscard={discard}
-				/>
+				<DiscardGuard {...dialog.discardGuard} />
 			</SheetContent>
 		</Sheet>
 	);
@@ -325,17 +306,16 @@ export const PaymentMethodAttachSheet = ({
 		open ? "inline" : "toast",
 	);
 	const [customerId, setCustomerId] = useState<string | null>(null);
-	const [error, setError] = useState<string | undefined>(undefined);
-	const [discarding, setDiscarding] = useState(false);
+	const dialog = useWriteDialog<string | undefined>({
+		open,
+		onOpenChange,
+		dirty: customerId !== null,
+		noErrors: undefined,
+		resetRequests: attach.reset,
+		clearForm: () => setCustomerId(null),
+	});
+	const { errors: error, setErrors: setError, pending } = dialog;
 	const body = useRef<HTMLDivElement>(null);
-	useResetOnOpen(open, attach);
-
-	const pending = attach.isPending;
-
-	const clear = (): void => {
-		setCustomerId(null);
-		setError(undefined);
-	};
 
 	const submit = (): void => {
 		if (pending) return;
@@ -345,6 +325,7 @@ export const PaymentMethodAttachSheet = ({
 			return;
 		}
 		setError(undefined);
+		dialog.submitted();
 		attach.mutate(
 			{ customer_id: customerId },
 			{
@@ -357,34 +338,15 @@ export const PaymentMethodAttachSheet = ({
 								? phoneNumber
 								: `${phoneNumber} · ${customerName}`,
 					});
-					clear();
-					onOpenChange(false);
+					dialog.succeeded();
 				},
+				onError: () => dialog.failed(),
 			},
 		);
 	};
 
-	const discard = (): void => {
-		setDiscarding(false);
-		clear();
-		onOpenChange(false);
-	};
-
-	const close = (next: boolean): void => {
-		if (next || pending) {
-			onOpenChange(next);
-			return;
-		}
-		if (customerId !== null) {
-			setDiscarding(true);
-			return;
-		}
-		clear();
-		onOpenChange(false);
-	};
-
 	return (
-		<Sheet open={open} onOpenChange={close}>
+		<Sheet {...dialog.sheet}>
 			<SheetContent side="right" className="customer-sheet">
 				<SheetHeader>
 					<SheetTitle>Attach to customer</SheetTitle>
@@ -411,11 +373,7 @@ export const PaymentMethodAttachSheet = ({
 						Attach payment method
 					</Button>
 				</SheetFooter>
-				<DiscardGuard
-					open={discarding}
-					onOpenChange={setDiscarding}
-					onDiscard={discard}
-				/>
+				<DiscardGuard {...dialog.discardGuard} />
 			</SheetContent>
 		</Sheet>
 	);
@@ -446,24 +404,22 @@ export const PaymentMethodMetadataSheet = ({
 	const [form, setForm] = useState<MetadataForm>(() =>
 		metadataFormFor(paymentMethod.metadata),
 	);
-	const [errors, setErrors] = useState<MetadataErrors>({});
-	const [discarding, setDiscarding] = useState(false);
-	const [seeded, setSeeded] = useState(open);
-	const [body, focusInvalid] = useInvalidFocus([]);
-	useResetOnOpen(open, update);
-
-	if (seeded !== open) {
-		setSeeded(open);
-		if (open && !update.isPending) {
-			setForm(metadataFormFor(paymentMethod.metadata));
-			setErrors({});
-		}
-	}
-
 	const patch = metadataPatch(form.shown, form.values);
+	const reseed = (): void => setForm(metadataFormFor(paymentMethod.metadata));
+	const dialog = useWriteDialog<MetadataErrors>({
+		open,
+		onOpenChange,
+		dirty: patch.state !== "unchanged",
+		noErrors: {},
+		resetRequests: update.reset,
+		seed: reseed,
+		clearForm: reseed,
+	});
+	const { errors, setErrors, pending } = dialog;
+	const [body, focusInvalid] = useInvalidFocus([]);
 
 	const submit = (): void => {
-		if (update.isPending) return;
+		if (pending) return;
 		if (patch.state === "invalid") {
 			const invalid = { metadataRows: patch.rows };
 			setErrors(invalid);
@@ -486,38 +442,21 @@ export const PaymentMethodMetadataSheet = ({
 			return;
 		}
 		setErrors({});
+		dialog.submitted();
 		update.mutate(parsed.data, {
 			onSuccess: (detail) => {
 				toast.success({
 					title: "Payment method updated",
 					description: detail.paymentMethod.phoneNumber,
 				});
-				onOpenChange(false);
+				dialog.succeeded();
 			},
+			onError: () => dialog.failed(),
 		});
 	};
 
-	const discard = (): void => {
-		setDiscarding(false);
-		setForm(metadataFormFor(paymentMethod.metadata));
-		setErrors({});
-		onOpenChange(false);
-	};
-
-	const close = (next: boolean): void => {
-		if (next || update.isPending) {
-			onOpenChange(next);
-			return;
-		}
-		if (patch.state !== "unchanged") {
-			setDiscarding(true);
-			return;
-		}
-		onOpenChange(false);
-	};
-
 	return (
-		<Sheet open={open} onOpenChange={close}>
+		<Sheet {...dialog.sheet}>
 			<SheetContent side="right" className="customer-sheet">
 				<SheetHeader>
 					<SheetTitle>Edit metadata</SheetTitle>
@@ -531,7 +470,7 @@ export const PaymentMethodMetadataSheet = ({
 						<MetadataEditor
 							rows={form.values}
 							errors={errors}
-							disabled={update.isPending}
+							disabled={pending}
 							onMetadata={(rows) =>
 								setForm((current) => ({ ...current, values: rows }))
 							}
@@ -543,15 +482,11 @@ export const PaymentMethodMetadataSheet = ({
 					<SheetClose render={<Button variant="outline" size="sm" />}>
 						Cancel
 					</SheetClose>
-					<Button size="sm" pending={update.isPending} onClick={submit}>
+					<Button size="sm" pending={pending} onClick={submit}>
 						Save payment method
 					</Button>
 				</SheetFooter>
-				<DiscardGuard
-					open={discarding}
-					onOpenChange={setDiscarding}
-					onDiscard={discard}
-				/>
+				<DiscardGuard {...dialog.discardGuard} />
 			</SheetContent>
 		</Sheet>
 	);
