@@ -4,10 +4,13 @@ import {
 	DEFAULT_USAGE_ALERT_PRESETS,
 	defaultUsageAlertsLabels,
 	EMPTY_USAGE_ALERT_RULE,
+	emitUsageAlertsValue,
 	EMPTY_USAGE_ALERTS_VALUE,
 	formatNumber as defaultFormatNumber,
 	limitedUsageMeters,
+	receiveUsageAlertsValue,
 	serializeUsageAlerts,
+	startUsageAlertsValueSync,
 	toggleUsageAlertChannel,
 	type UsageAlertChannel,
 	type UsageAlertRule,
@@ -75,13 +78,16 @@ const saveActor = useMachineActor(
 const status = computed(() => saveActor.snapshot.value.value);
 const invalid = shallowRef<ReadonlySet<string>>(new Set());
 const resetKey = ref(0);
-let emittedKey: string | undefined;
+let valueSync = startUsageAlertsValueSync(props.modelValue);
 
 watch(
-	() => props.modelValue && serializeUsageAlerts(props.modelValue),
-	(valueKey) => {
-		if (props.modelValue === undefined || valueKey === emittedKey) return;
-		baseline.value = props.modelValue;
+	() => props.modelValue,
+	(value) => {
+		const change = receiveUsageAlertsValue(valueSync, value);
+		if (!change) return;
+		valueSync = change.sync;
+		if (!change.resetTo) return;
+		baseline.value = change.resetTo;
 		invalid.value = new Set();
 		resetKey.value++;
 	},
@@ -113,7 +119,7 @@ const statusText = computed(() =>
 function commit(change: UsageAlertsValue) {
 	const next = withoutEmptyUsageAlertRules(change);
 	if (props.modelValue === undefined) uncontrolled.value = next;
-	else emittedKey = serializeUsageAlerts(next);
+	else valueSync = emitUsageAlertsValue(valueSync, next);
 	emit("update:modelValue", next);
 	emit("change", next);
 	saveActor.send({ type: "EDIT" });

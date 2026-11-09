@@ -3,7 +3,7 @@ import {
 	UsageAlerts as ReactUsageAlerts,
 	type UsageAlertsProps as ReactUsageAlertsProps,
 } from "@senly/react";
-import { flushPromises, mount } from "@vue/test-utils";
+import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { createElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { h } from "vue";
@@ -261,5 +261,68 @@ describe("UsageAlerts behaviour", () => {
 		await wrapper.get("[data-slot='switch']").trigger("click");
 		const changes = wrapper.emitted<[UsageAlertsValue]>("change");
 		expect(changes?.at(-1)?.[0].rules.api?.stopAtLimit).toBe(true);
+	});
+});
+
+describe("UsageAlerts value sync", () => {
+	function chip(wrapper: VueWrapper, label: string) {
+		const found = wrapper
+			.findAll('[aria-label="Alert thresholds for API calls"] button')
+			.find((button) => button.find("span").text() === label);
+		if (!found) throw new Error(`No ${label} chip`);
+		return found;
+	}
+	const dirty = (wrapper: VueWrapper) =>
+		wrapper.get(".senly-usage-alerts__status").attributes("data-dirty");
+	const lastEmitted = (wrapper: VueWrapper) =>
+		wrapper.emitted<[UsageAlertsValue]>("update:modelValue")?.at(-1)?.[0];
+
+	it("keeps showing the host's value when the host ignores a change", async () => {
+		const wrapper = mount(UsageAlerts, {
+			props: { meters, modelValue: value, onSave: vi.fn() },
+		});
+		await chip(wrapper, "100%").trigger("click");
+		expect(wrapper.emitted("update:modelValue")).toHaveLength(1);
+		expect(chip(wrapper, "100%").attributes("aria-pressed")).toBe("false");
+		expect(dirty(wrapper)).toBeUndefined();
+	});
+
+	it("takes a value the host changes on the way back as the new clean state", async () => {
+		const wrapper = mount(UsageAlerts, {
+			props: { meters, modelValue: value, onSave: vi.fn() },
+		});
+		await chip(wrapper, "100%").trigger("click");
+		await wrapper.setProps({
+			modelValue: { ...lastEmitted(wrapper)!, channels: ["sms"] },
+		});
+		expect(chip(wrapper, "100%").attributes("aria-pressed")).toBe("true");
+		expect(dirty(wrapper)).toBeUndefined();
+	});
+
+	it("returns to the value it started with when the host stops passing v-model", async () => {
+		const wrapper = mount(UsageAlerts, {
+			props: { meters, modelValue: value, onSave: vi.fn() },
+		});
+		await chip(wrapper, "100%").trigger("click");
+		await wrapper.setProps({ modelValue: lastEmitted(wrapper) });
+		await wrapper.setProps({ modelValue: undefined });
+		expect(chip(wrapper, "100%").attributes("aria-pressed")).toBe("false");
+	});
+
+	it("resets the rows when the host passes v-model again after leaving it unset", async () => {
+		const wrapper = mount(UsageAlerts, {
+			props: { meters, modelValue: value, onSave: vi.fn() },
+		});
+		await wrapper.setProps({ modelValue: undefined });
+		const input = () =>
+			wrapper.findAll<HTMLInputElement>(
+				".senly-usage-alerts__custom-input",
+			)[0]!;
+		await input().setValue("0");
+		expect(wrapper.find(".senly-usage-alerts__error").exists()).toBe(true);
+
+		await wrapper.setProps({ modelValue: value });
+		expect(wrapper.find(".senly-usage-alerts__error").exists()).toBe(false);
+		expect(input().element.value).toBe("85");
 	});
 });
