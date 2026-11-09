@@ -453,7 +453,10 @@ export const ProductCreateDialog = ({
 			createFormDirty(values) ||
 			(price !== null && JSON.stringify(price) !== EMPTY_PRICE),
 		noErrors: { product: {}, price: {} },
-		resetRequests: create.reset,
+		resetRequests: () => {
+			create.reset();
+			createPrice.reset();
+		},
 		clearForm: () => {
 			setValues(emptyProductForm());
 			setPrice(null);

@@ -15,6 +15,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { ConnectorClient, Handshake } from "../src/lib/connector";
 import { capturePairing } from "../src/lib/pairing";
 import { CustomerCreateDialog } from "../src/routes/customers/write";
+import { ProductCreateDialog } from "../src/routes/products/write";
 import { ConnectionContext } from "../src/shell/connection";
 import { SessionProvider } from "../src/shell/session";
 
@@ -44,6 +45,16 @@ const CUSTOMER = {
 	createdAt: "2026-09-01T09:00:00.000Z",
 };
 
+const PRODUCT = {
+	id: "prod_40010000-000d-4000-8000-00000000b001",
+	name: "Maasai shuka",
+	description: null,
+	type: "good",
+	active: true,
+	defaultPrice: null,
+	createdAt: "2026-09-01T09:00:00.000Z",
+};
+
 type Sheet = ComponentType<{
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
@@ -59,7 +70,10 @@ const Host = ({ Dialog }: { Dialog: Sheet }) => {
 	return <Dialog open={open} onOpenChange={set} />;
 };
 
-const mount = async (Dialog: Sheet): Promise<void> => {
+const mount = async (
+	Dialog: Sheet,
+	queryClient = new QueryClient(),
+): Promise<void> => {
 	history = createMemoryHistory();
 	const router = createRouter({ routeTree: createRootRoute(), history });
 	const host = document.createElement("div");
@@ -68,7 +82,7 @@ const mount = async (Dialog: Sheet): Promise<void> => {
 	await act(async () => {
 		root?.render(
 			<RouterContextProvider router={router}>
-				<QueryClientProvider client={new QueryClient()}>
+				<QueryClientProvider client={queryClient}>
 					<SessionProvider>
 						<ConnectionContext.Provider
 							value={{ client: CONNECTOR, handshake: HANDSHAKE }}
@@ -88,13 +102,19 @@ const answer = (body: unknown, status = 201): Response =>
 		headers: { "content-type": "application/json" },
 	});
 
-const stubCreate = (response: Promise<Response>): void => {
-	vi.stubGlobal("fetch", (url: string) =>
-		url.endsWith("/api/studio/domain/customers")
-			? response
-			: Promise.reject(new Error(`unexpected request to ${url}`)),
-	);
+const stubRoutes = (routes: Record<string, Promise<Response>>): void => {
+	vi.stubGlobal("fetch", (url: string) => {
+		const path = Object.keys(routes).find((route) => url.endsWith(route));
+		const response = path === undefined ? undefined : routes[path];
+		return (
+			response?.then((answered) => answered.clone()) ??
+			Promise.reject(new Error(`unexpected request to ${url}`))
+		);
+	});
 };
+
+const stubCreate = (response: Promise<Response>): void =>
+	stubRoutes({ "/api/studio/domain/customers": response });
 
 const settle = () =>
 	act(async () => {
@@ -139,6 +159,30 @@ const fillCustomer = async () => {
 
 const invalidFields = (): number =>
 	document.querySelectorAll('[aria-invalid="true"]').length;
+
+const pick = async (trigger: string, option: string) => {
+	const opener = document.querySelector<HTMLElement>(
+		`[aria-label="${trigger}"]`,
+	);
+	if (opener === null) throw new Error(`no ${trigger} select`);
+	await act(async () => opener.click());
+	await settle();
+	const choice = [...document.querySelectorAll('[role="option"]')].find(
+		(candidate) => candidate.textContent?.includes(option),
+	);
+	if (!(choice instanceof HTMLElement)) throw new Error(`no ${option} option`);
+	await act(async () => choice.click());
+	await settle();
+};
+
+const check = async (label: string) => {
+	const box = [...document.querySelectorAll("label")]
+		.find((candidate) => candidate.textContent?.trim() === label)
+		?.querySelector<HTMLInputElement>('input[type="checkbox"]');
+	if (box === null || box === undefined) throw new Error(`no ${label} box`);
+	await act(async () => box.click());
+	await settle();
+};
 
 beforeAll(() => {
 	Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -192,5 +236,36 @@ describe("write sheets", () => {
 		await click("Cancel");
 		await open(true);
 		expect(invalidFields()).toBe(0);
+	});
+
+	it("lets go of a failed first-price request when the product sheet reopens", async () => {
+		stubRoutes({
+			"/api/studio/domain/products": Promise.resolve(answer(PRODUCT)),
+			"/api/studio/domain/prices": Promise.resolve(
+				answer({ code: "invalid_input", message: "Tier 1 is invalid." }, 400),
+			),
+		});
+		const queryClient = new QueryClient({
+			defaultOptions: { mutations: { gcTime: 0 } },
+		});
+		const failed = () =>
+			queryClient
+				.getMutationCache()
+				.getAll()
+				.filter((mutation) => mutation.state.status === "error").length;
+		await mount(ProductCreateDialog, queryClient);
+		await open(true);
+		await type("name", PRODUCT.name);
+		await check("Add a first price");
+		await pick("Pricing model", "Graduated");
+		await type("tierRows.0.unitAmount", "10");
+		await click("Create product");
+		await settle();
+		expect(history.location.pathname).toBe(`/products/${PRODUCT.id}`);
+		expect(failed()).toBe(1);
+
+		await open(true);
+		await settle();
+		expect(failed()).toBe(0);
 	});
 });
