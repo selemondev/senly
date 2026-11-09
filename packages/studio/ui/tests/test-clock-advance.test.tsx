@@ -1,4 +1,8 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+	QueryClient,
+	QueryClientProvider,
+	useMutation,
+} from "@tanstack/react-query";
 import {
 	createMemoryHistory,
 	createRootRoute,
@@ -12,13 +16,17 @@ import { describe, expect, it } from "vitest";
 import { TEST_CLOCK_TIMELINE_LIMIT } from "../../src/lanes/domain/contract";
 import type {
 	EventSummary,
+	TestClockAdvanceInput,
 	TestClockFailure,
 	TestClockSummary,
 } from "../../src/lanes/domain/contract";
 import { TimelineCard } from "../src/components/related-cards";
+import { READ_ONLY_REASON } from "../src/lib/detail-copy";
 import {
+	ADVANCING_REASON,
 	AdvanceCard,
 	AdvanceFailureAlert,
+	testClockBlockReason,
 } from "../src/routes/test-clocks/advance-card";
 
 const ADVANCING: TestClockSummary = {
@@ -29,6 +37,12 @@ const ADVANCING: TestClockSummary = {
 	advanceTarget: "2026-02-01T00:00:00.000Z",
 	failure: null,
 	createdAt: "2026-09-01T00:00:00.000Z",
+};
+
+const READY: TestClockSummary = {
+	...ADVANCING,
+	status: "READY",
+	advanceTarget: null,
 };
 
 const SUBSCRIPTION_ID = "sub_0199a0a0-0000-7000-8000-000000000074";
@@ -61,21 +75,50 @@ const render = (element: ReactElement): string => {
 	).replaceAll("&#x27;", "'");
 };
 
+const IdleAdvanceCard = ({
+	clock,
+}: {
+	clock: TestClockSummary;
+}): ReactElement => {
+	const advance = useMutation<TestClockSummary, Error, TestClockAdvanceInput>({
+		mutationFn: async () => clock,
+	});
+	return <AdvanceCard advance={advance} clock={clock} readOnly={false} />;
+};
+
 describe("advance card", () => {
 	it("keeps the status region outside the busy controls, so the change is announced", () => {
-		const markup = render(
-			<AdvanceCard
-				client={{ id: "test" } as never}
-				clock={ADVANCING}
-				readOnly={false}
-			/>,
-		);
+		const markup = render(<IdleAdvanceCard clock={ADVANCING} />);
 		const status = markup.indexOf('role="status"');
 		expect(status).toBeGreaterThan(-1);
 		expect(markup.slice(0, status)).not.toContain('aria-busy="true"');
 		expect(markup.slice(status)).toContain(
 			'<div class="test-clock-advance" aria-busy="true">',
 		);
+	});
+
+	it("names the advancing reason on the advance button of an advancing clock", () => {
+		const markup = render(<IdleAdvanceCard clock={ADVANCING} />);
+		expect(markup).toContain(
+			`aria-label="Advance clock — unavailable, this test clock is advancing"`,
+		);
+	});
+});
+
+describe("test clock block reason", () => {
+	it("blocks advance and delete while an advance request is still pending", () => {
+		expect(testClockBlockReason(READY, false, true)).toBe(ADVANCING_REASON);
+	});
+
+	it("blocks advance and delete while the clock is advancing", () => {
+		expect(testClockBlockReason(ADVANCING, false, false)).toBe(
+			ADVANCING_REASON,
+		);
+	});
+
+	it("names read-only first, and leaves a ready clock with no request open", () => {
+		expect(testClockBlockReason(ADVANCING, true, true)).toBe(READ_ONLY_REASON);
+		expect(testClockBlockReason(READY, false, false)).toBeNull();
 	});
 });
 
