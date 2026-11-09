@@ -142,6 +142,19 @@ describe("UsageAlerts value sync", () => {
 		expect(statusText()).toBe("");
 	});
 
+	it("keeps the first change unsaved when the host starts passing the emitted value", () => {
+		const onChange = vi.fn();
+		const { rerender } = renderAlerts({ defaultValue: saved, onChange });
+		click(chip("API calls", "100%"));
+		rerender({
+			defaultValue: saved,
+			value: onChange.mock.lastCall?.[0],
+			onChange,
+		});
+		expect(chip("API calls", "100%").getAttribute("aria-pressed")).toBe("true");
+		expect(statusText()).toBe("Unsaved changes");
+	});
+
 	it("returns to the value it started with when the host stops passing value", () => {
 		const onChange = vi.fn();
 		const { rerender } = renderAlerts({ value: saved, onChange });
