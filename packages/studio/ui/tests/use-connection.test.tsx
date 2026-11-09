@@ -154,6 +154,34 @@ describe("useConnection", () => {
 		});
 	});
 
+	it("counts a cached failed poll once when the shell mounts again", async () => {
+		await mountProbe(HANDSHAKE);
+		await poll(UNREACHABLE);
+		expect(latest()).toMatchObject({ state: "connected", error: UNREACHABLE });
+
+		await act(async () => {
+			root?.unmount();
+		});
+		host?.remove();
+		seen.length = 0;
+		await mount(
+			<QueryClientProvider client={client}>
+				<Probe />
+			</QueryClientProvider>,
+		);
+		expect(seen.map((connection) => connection.state)).not.toContain(
+			"disconnected",
+		);
+		expect(latest()).toMatchObject({
+			state: "connected",
+			handshake: HANDSHAKE,
+			error: UNREACHABLE,
+		});
+
+		await poll(UNREACHABLE);
+		expect(latest()).toMatchObject({ state: "disconnected" });
+	});
+
 	it("keeps the failure through a retry and clears it on the first handshake", async () => {
 		await mountProbe(UNREACHABLE);
 		expect(latest()).toEqual({
