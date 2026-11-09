@@ -68,6 +68,7 @@ export const connectionMachine = setup({
 			context.failures + 1 >= LOST_AFTER_FAILURES,
 		hasHandshake: ({ context }) => context.handshake !== null,
 		hasError: ({ context }) => context.error !== null,
+		alreadySeen: ({ context, event }) => event.at === context.at,
 	},
 	actions: {
 		storeHandshake: assign({
@@ -106,20 +107,33 @@ export const connectionMachine = setup({
 		},
 		connecting: {
 			on: {
-				HANDSHAKE_SUCCEEDED: { target: "connected", actions: "storeHandshake" },
-				HANDSHAKE_FAILED: { target: "failed", actions: "storeError" },
+				HANDSHAKE_SUCCEEDED: [
+					{ guard: "alreadySeen" },
+					{ target: "connected", actions: "storeHandshake" },
+				],
+				HANDSHAKE_FAILED: [
+					{ guard: "alreadySeen" },
+					{ target: "failed", actions: "storeError" },
+				],
 			},
 		},
 		failed: {
 			on: {
-				HANDSHAKE_SUCCEEDED: { target: "connected", actions: "storeHandshake" },
-				HANDSHAKE_FAILED: { actions: "storeError" },
+				HANDSHAKE_SUCCEEDED: [
+					{ guard: "alreadySeen" },
+					{ target: "connected", actions: "storeHandshake" },
+				],
+				HANDSHAKE_FAILED: [{ guard: "alreadySeen" }, { actions: "storeError" }],
 			},
 		},
 		connected: {
 			on: {
-				HANDSHAKE_SUCCEEDED: { actions: "storeHandshake" },
+				HANDSHAKE_SUCCEEDED: [
+					{ guard: "alreadySeen" },
+					{ actions: "storeHandshake" },
+				],
 				HANDSHAKE_FAILED: [
+					{ guard: "alreadySeen" },
 					{
 						guard: "lostConnection",
 						target: "disconnected",
@@ -131,8 +145,11 @@ export const connectionMachine = setup({
 		},
 		disconnected: {
 			on: {
-				HANDSHAKE_SUCCEEDED: { target: "connected", actions: "storeHandshake" },
-				HANDSHAKE_FAILED: { actions: "storeError" },
+				HANDSHAKE_SUCCEEDED: [
+					{ guard: "alreadySeen" },
+					{ target: "connected", actions: "storeHandshake" },
+				],
+				HANDSHAKE_FAILED: [{ guard: "alreadySeen" }, { actions: "storeError" }],
 			},
 		},
 	},
