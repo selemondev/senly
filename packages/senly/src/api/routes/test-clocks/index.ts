@@ -208,6 +208,7 @@ export const createTestClock = (r: RateLimiters) =>
 			use: use(r, "create"),
 			body: testClockCreateSchema,
 			metadata: {
+				public: true,
 				$Infer: { body: {} as TestClockCreate },
 				openapi: openapi({
 					summary: "Create a test clock",
@@ -294,6 +295,7 @@ export const listTestClocks = (r: RateLimiters) =>
 			use: use(r, "read"),
 			query: testClockListSchema,
 			metadata: {
+				public: true,
 				$Infer: { query: {} as TestClockList },
 				openapi: openapi({
 					summary: "List test clocks",
@@ -386,6 +388,7 @@ export const retrieveTestClock = (r: RateLimiters) =>
 			use: use(r, "read"),
 			params: testClockRetrieveSchema,
 			metadata: {
+				public: true,
 				openapi: openapi({
 					summary: "Retrieve a test clock",
 					tags: ["Test Clocks"],
@@ -441,6 +444,7 @@ export const deleteTestClock = (r: RateLimiters) =>
 			use: use(r, "delete"),
 			params: testClockRetrieveSchema,
 			metadata: {
+				public: true,
 				openapi: openapi({
 					summary: "Delete a test clock",
 					tags: ["Test Clocks"],
@@ -564,6 +568,7 @@ export const advanceTestClock = (r: RateLimiters) =>
 			params: testClockRetrieveSchema,
 			body: testClockAdvanceSchema,
 			metadata: {
+				public: true,
 				$Infer: { body: {} as TestClockAdvance },
 				openapi: openapi({
 					summary: "Advance a test clock",
@@ -750,6 +755,7 @@ export const queueTestClockOutcomes = (r: RateLimiters) =>
 			params: testClockRetrieveSchema,
 			body: testClockOutcomesSchema,
 			metadata: {
+				public: true,
 				$Infer: { body: {} as TestClockOutcomes },
 				openapi: openapi({
 					summary: "Queue payment outcomes",
@@ -829,6 +835,7 @@ export const simulateTestClockPaybill = (r: RateLimiters) =>
 			params: testClockRetrieveSchema,
 			body: testClockPaybillSchema,
 			metadata: {
+				public: true,
 				$Infer: { body: {} as TestClockPaybill },
 				openapi: openapi({
 					summary: "Simulate a paybill payment",

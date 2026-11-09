@@ -29,6 +29,7 @@ export const retrieveReceiptPdfByToken = (rateLimiter: RateLimiters) =>
 			operationId: "retrieveReceiptPdfByToken",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
 			metadata: {
+				public: true,
 				$Infer: { body: {} },
 				openapi: openapi({
 					summary: "Download a payment receipt PDF",

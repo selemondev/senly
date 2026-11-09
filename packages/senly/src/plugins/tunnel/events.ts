@@ -1,4 +1,4 @@
-import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
+import { randomUUID } from "node:crypto";
 
 import type { AgentGuidance } from "@senly/errors/types";
 
@@ -18,7 +18,7 @@ import type {
 } from "@/core/runtime/events";
 import type { PaymentIntentResponse } from "@/core/schemas";
 import { agentGuidanceSchema } from "@/core/schemas/versions/2026-08-27/api/payment-intent.schema";
-import { tunnelEventsToken } from "@/core/security/instance-key";
+import { hasTunnelEventsToken } from "@/core/security/instance-key";
 import type { InternalAdapter } from "@/core/types/context";
 
 import { tunnelPluginEnabled } from "./reconcile";
@@ -290,27 +290,6 @@ const eventsAfter = (
 	return index === -1 ? recent : recent.slice(index + 1);
 };
 
-const BEARER_SCHEME = "bearer ";
-
-const hasTunnelEventsToken = (
-	authorization: string | null | undefined,
-	secret: string | undefined,
-): boolean => {
-	if (
-		!secret ||
-		authorization?.slice(0, BEARER_SCHEME.length).toLowerCase() !==
-			BEARER_SCHEME
-	) {
-		return false;
-	}
-	return timingSafeEqual(
-		createHash("sha256")
-			.update(authorization.slice(BEARER_SCHEME.length))
-			.digest(),
-		createHash("sha256").update(tunnelEventsToken(secret)).digest(),
-	);
-};
-
 export const createTunnelEventsEndpoint = (
 	connectedUrl: () => string | undefined,
 ) =>
@@ -320,6 +299,7 @@ export const createTunnelEventsEndpoint = (
 			method: "GET",
 			operationId: "streamTunnelEvents",
 			metadata: {
+				public: true,
 				openapi: {
 					description:
 						"Dev-only: live payment events for the local tunnel, as server-sent events. Send the tunnel events token derived from the instance secret (`tunnelEventsToken` from `@senly/core/security`) as a bearer token, and the last received event id as Last-Event-ID to replay missed events.",
