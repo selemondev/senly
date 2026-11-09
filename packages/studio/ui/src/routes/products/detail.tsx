@@ -484,6 +484,8 @@ export const ProductDetailPage = (): ReactElement => {
 	const archivable = loaded?.product.active === true;
 	const { mutateAsync: unarchiveProduct, isPending: unarchiving } = unarchive;
 	const unarchiveName = detail.data?.product.name;
+	const activePriceCount =
+		detail.data?.prices.filter((price) => price.active).length ?? 0;
 	const unarchivable = loaded?.product.active === false && !unarchiving;
 	const restore = useMemo<MenuMutation>(
 		() => ({
@@ -494,11 +496,16 @@ export const ProductDetailPage = (): ReactElement => {
 			loading: { title: "Unarchiving product", description: unarchiveName },
 			success: {
 				title: "Product unarchived",
-				description: "Its prices can be sold again.",
+				description:
+					activePriceCount === 0
+						? "It has no active prices."
+						: activePriceCount === 1
+							? "Its price sells again."
+							: `Its ${activePriceCount} prices sell again.`,
 			},
 			failure: "Couldn't unarchive product",
 		}),
-		[unarchiveProduct, unarchiving, unarchiveName],
+		[unarchiveProduct, unarchiving, unarchiveName, activePriceCount],
 	);
 	const deletable =
 		loaded !== undefined &&
@@ -974,7 +981,7 @@ export const ProductDetailPage = (): ReactElement => {
 			/>
 			<ProductArchiveDialog
 				product={product}
-				priceCount={prices.length}
+				priceCount={activePriceCount}
 				open={archiving}
 				onOpenChange={setArchiving}
 			/>
