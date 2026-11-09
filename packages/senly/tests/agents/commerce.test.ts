@@ -8,7 +8,11 @@ import {
 	evaluateAgentAuthorizationPolicy,
 } from "@/core/agents/commerce";
 import {
+	agentOrderApprovalWindowElapsed,
+	canCreateAgentCheckoutSession,
 	getAgentApprovalUpdate,
+	getCheckoutCreatedAgentOrderUpdate,
+	getCompletedAgentOrderUpdate,
 	getExpiredAgentOrderUpdate,
 	getInitialAgentOrderState,
 	getRejectedAgentOrderUpdate,
@@ -169,6 +173,58 @@ describe("agent authorization policy", () => {
 				reason: "No",
 			}),
 		).toThrow();
+	});
+
+	test("refuses an agent order move the lifecycle forbids and allows a same-status update", () => {
+		const approved = {
+			status: AgentOrderStatus.APPROVED,
+			required_approvals: 2,
+		} as AgentOrderRecord;
+
+		try {
+			getCompletedAgentOrderUpdate(approved);
+			throw new Error("expected to throw");
+		} catch (error) {
+			expect(error).toBeInstanceOf(ApiError);
+			expect((error as ApiError).errorCode).toBe(
+				"AGENT_ORDER_INVALID_STATE_TRANSITION",
+			);
+			expect((error as ApiError).statusCode).toBe(409);
+			expect((error as ApiError).message).toBe(
+				"Agent order cannot transition from APPROVED to COMPLETED during agent order completion",
+			);
+		}
+		expect(
+			errorCode(() =>
+				getAgentApprovalUpdate(approved, {
+					approval_count: 1,
+					approved_by_id: "operator-1",
+				}),
+			),
+		).toBe("AGENT_ORDER_INVALID_STATE_TRANSITION");
+		expect(
+			getExpiredAgentOrderUpdate({
+				...approved,
+				status: AgentOrderStatus.EXPIRED,
+			}),
+		).toEqual({ status: AgentOrderStatus.EXPIRED });
+		expect(
+			getCheckoutCreatedAgentOrderUpdate(
+				{ ...approved, status: AgentOrderStatus.CHECKOUT_CREATED },
+				{ checkout_session_id: "cs_2", payment_intent_id: "pi_2" },
+			),
+		).toEqual({
+			status: AgentOrderStatus.CHECKOUT_CREATED,
+			checkout_session_id: "cs_2",
+			payment_intent_id: "pi_2",
+		});
+		expect(canCreateAgentCheckoutSession(AgentOrderStatus.EXPIRED)).toBe(false);
+		expect(
+			agentOrderApprovalWindowElapsed({ approval_expires_at: 100 }, 100),
+		).toBe(true);
+		expect(
+			agentOrderApprovalWindowElapsed({ approval_expires_at: 101 }, 100),
+		).toBe(false);
 	});
 
 	test("enforces KES, the provider allowlist, and max amount", () => {
