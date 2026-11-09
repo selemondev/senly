@@ -23,6 +23,12 @@ export const betterAuthErrors = defineSenlyErrors("better-auth", {
 			"The authenticated user has not verified this email address, so no customer is created or linked.",
 		statusCode: 403,
 	},
+	customerAlreadyLinked: {
+		code: "BETTER_AUTH_CUSTOMER_ALREADY_LINKED",
+		message:
+			"The customer with this email address is already linked to another user.",
+		statusCode: 403,
+	},
 	webhookUnauthorized: {
 		code: "BETTER_AUTH_WEBHOOK_UNAUTHORIZED",
 		message: "Missing or invalid webhook signature.",
