@@ -81,6 +81,7 @@ import {
 import { lineTaxCalculator } from "@/core/ledger/tax-allocation";
 import { initiateProviderPaymentOrFail } from "@/core/payments/initiate-provider-payment";
 import { consumeStkPromptAllowance } from "@/core/payments/stk-prompt-limit";
+import { priceAvailability } from "@/core/prices/availability";
 import type {
 	CheckoutSessionApplyDiscountRequest,
 	CheckoutSessionCreateRequest,
@@ -763,7 +764,7 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 							);
 						}
 
-						if (!price.active) {
+						if (priceAvailability(price) !== "available") {
 							throw new ApiError(
 								`Price '${item.price_id}' is not active`,
 								"PRICE_NOT_ACTIVE",
