@@ -1,0 +1,87 @@
+import { BillingInterval, Currency, Price, Product } from "@senly/shared";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import {
+	createTestClockApp,
+	testClockUnavailable,
+	type TestClockApp,
+} from "@/test-support/test-clock-harness";
+
+const unavailable = testClockUnavailable();
+
+type ErrorBody = { error: { code: string } };
+
+describe.skipIf(unavailable !== null)(
+	"product deactivation (real PostgreSQL + Redis)",
+	() => {
+		let app: TestClockApp;
+
+		beforeAll(async () => {
+			app = await createTestClockApp();
+		}, 120_000);
+
+		afterAll(async () => {
+			await app?.teardown();
+		}, 120_000);
+
+		const catalog = async () => {
+			const product = await app.request<{ id: string }>("POST", "/products", {
+				name: `Msimu plan ${crypto.randomUUID().slice(0, 8)}`,
+				type: Product.SERVICE,
+			});
+			expect([200, 201], JSON.stringify(product.json)).toContain(
+				product.status,
+			);
+			const price = await app.request<{ id: string }>("POST", "/prices", {
+				product_id: product.json.id,
+				unit_amount: 10_000,
+				currency: Currency.KES,
+				type: Price.RECURRING,
+				billing_interval: BillingInterval.MONTH,
+				billing_interval_count: 1,
+			});
+			expect([200, 201], JSON.stringify(price.json)).toContain(price.status);
+			return { productId: product.json.id, priceId: price.json.id };
+		};
+
+		const setProductActive = async (productId: string, active: boolean) => {
+			const result = await app.request("PUT", `/products/${productId}`, {
+				active,
+			});
+			expect(result.status, JSON.stringify(result.json)).toBe(200);
+		};
+
+		const priceActive = async (priceId: string) =>
+			(await app.request<{ active: boolean }>("GET", `/prices/${priceId}`)).json
+				.active;
+
+		it("leaves the product's prices active through deactivation and reactivation", async () => {
+			const { productId, priceId } = await catalog();
+
+			await setProductActive(productId, false);
+			expect(await priceActive(priceId)).toBe(true);
+
+			await setProductActive(productId, true);
+			expect(await priceActive(priceId)).toBe(true);
+		}, 60_000);
+
+		it("deletes an inactive product without deactivating its prices and refuses an active one", async () => {
+			const { productId } = await catalog();
+
+			const refused = await app.request<ErrorBody>(
+				"DELETE",
+				`/products/${productId}`,
+			);
+			expect(refused.status, JSON.stringify(refused.json)).toBe(409);
+			expect(refused.json.error.code).toBe("PRODUCT_HAS_ACTIVE_PRICES");
+
+			await setProductActive(productId, false);
+			const deleted = await app.request<{ deleted: boolean }>(
+				"DELETE",
+				`/products/${productId}`,
+			);
+			expect(deleted.status, JSON.stringify(deleted.json)).toBe(200);
+			expect(deleted.json.deleted).toBe(true);
+		}, 60_000);
+	},
+);

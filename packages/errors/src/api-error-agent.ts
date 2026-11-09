@@ -822,8 +822,8 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		"Do not resend this name; choose a different product name.",
 	),
 	PRODUCT_HAS_ACTIVE_PRICES: refusal(
-		"Set active: false on each of the product's prices with PUT /prices/:id, then delete the product.",
-		"Do not retry; deactivate the product's active prices with PUT /prices/:id first.",
+		"Set active: false on the product with PUT /products/:id, or on each of its prices with PUT /prices/:id, then delete the product.",
+		"Do not retry; deactivate the product with PUT /products/:id first.",
 	),
 	PRODUCT_NOT_ACTIVE: refusal(
 		"Set active: true on the product with PUT /products/:id, or use an active product.",
