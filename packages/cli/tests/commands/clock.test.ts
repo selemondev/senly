@@ -1,3 +1,4 @@
+import { tunnelEventsToken } from "@senly/core/security";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { CLI_ERROR_AGENT } from "../../src/core/error-agents";
@@ -135,7 +136,9 @@ describe("clock create", () => {
 			name: "Renewals",
 			frozen_time: FROZEN,
 		});
-		expect(app.requests[0]?.headers.authorization).toBe("Bearer s3cret");
+		expect(app.requests[0]?.headers.authorization).toBe(
+			`Bearer ${tunnelEventsToken("s3cret")}`,
+		);
 	});
 
 	it("exits 3 with the createSenly fix and the app's agent block when test clocks are off", async () => {
