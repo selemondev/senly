@@ -7,7 +7,6 @@ import {
 	EventsEnum,
 	LicenseKeyStatus,
 	RefundStatus,
-	SubscriptionStatus,
 } from "@senly/shared";
 
 import { emitEvent } from "@/core/api/utils/emit-events";
@@ -20,6 +19,7 @@ import { isUniqueConstraintViolation } from "@/core/idempotency";
 import { dispatchPluginLifecycleHook } from "@/core/plugins/runtime";
 import { enqueueEmail } from "@/core/queue/queues/jobs";
 import type { BenefitGrantResponse, BenefitResponse } from "@/core/schemas";
+import { ENTITLED_SUBSCRIPTION_STATUSES } from "@/core/subscriptions/lifecycle";
 import type { PaymentContext } from "@/core/types/context";
 import { buildBenefitPortalUrl } from "@/core/utils/checkout-links";
 
@@ -47,15 +47,6 @@ type RevokeScopeInput = {
 	meterCredits?: "keep" | "only";
 };
 
-const GRANTABLE_SUBSCRIPTION_STATUSES: Partial<
-	Record<SubscriptionStatus, true>
-> = {
-	[SubscriptionStatus.ACTIVE]: true,
-	[SubscriptionStatus.TRIALING]: true,
-	[SubscriptionStatus.PAST_DUE]: true,
-	[SubscriptionStatus.PAUSED]: true,
-};
-
 const purchaseStillEntitles = async (
 	ctx: GrantContext,
 	input: GrantPurchaseInput,
@@ -65,7 +56,7 @@ const purchaseStillEntitles = async (
 		const status = await ctx.internalAdapter.lockSubscription(
 			input.subscriptionId,
 		);
-		return status !== null && GRANTABLE_SUBSCRIPTION_STATUSES[status] === true;
+		return status !== null && ENTITLED_SUBSCRIPTION_STATUSES.has(status);
 	}
 	if (!input.paymentIntentId) return true;
 	await ctx.internalAdapter.lockCustomer(customerId);

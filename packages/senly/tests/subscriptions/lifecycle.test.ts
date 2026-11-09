@@ -5,6 +5,7 @@ import { describe, expect, test } from "vitest";
 import {
 	canApplySubscriptionEvent,
 	DUNNING_EXHAUSTED_UNPAID_SOURCES,
+	ENDED_SUBSCRIPTION_STATUSES,
 	SCHEDULED_CANCEL_SOURCES,
 } from "@/core/subscriptions/lifecycle";
 
@@ -21,6 +22,13 @@ describe("subscription guard sets", () => {
 		for (const status of DUNNING_EXHAUSTED_UNPAID_SOURCES) {
 			expect(markable).toContain(status);
 		}
+	});
+
+	test("ended statuses are the machine's final states", () => {
+		expect([...ENDED_SUBSCRIPTION_STATUSES].sort()).toEqual([
+			SubscriptionStatus.CANCELED,
+			SubscriptionStatus.INCOMPLETE_EXPIRED,
+		]);
 	});
 });
 

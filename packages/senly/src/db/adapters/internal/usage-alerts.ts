@@ -9,6 +9,7 @@ import type {
 	UsageAlertResponse,
 	UsageAlertThreshold,
 } from "@/core/schemas";
+import { ENTITLED_SUBSCRIPTION_STATUSES } from "@/core/subscriptions/lifecycle";
 import type {
 	InternalAdapter,
 	UsageAlertEvaluation,
@@ -65,13 +66,6 @@ type AlertSource = {
 };
 
 export type AddedUsage = { properties: unknown } | { quantity: number };
-
-const LIVE_STATUSES: Record<string, true> = {
-	ACTIVE: true,
-	TRIALING: true,
-	PAST_DUE: true,
-	PAUSED: true,
-};
 
 const unix = (date: Date) => Math.floor(date.getTime() / 1000);
 
@@ -185,7 +179,7 @@ export const createUsageAlertMethods = (deps: UsageAlertMethodDeps) => {
 			subscription.ended_at
 				? at < subscription.ended_at &&
 					deps.openUsageBoundary(subscription) < subscription.ended_at
-				: LIVE_STATUSES[subscription.status] === true,
+				: ENTITLED_SUBSCRIPTION_STATUSES.has(subscription.status),
 		);
 		if (subscriptions.length === 0) return [];
 		const items = (
