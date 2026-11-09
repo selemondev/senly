@@ -63,11 +63,11 @@ export const COUNT = new Intl.NumberFormat();
 
 const EDIT_HOTKEY: RawHotkey = { key: "E" };
 
-const DISCOUNT_STATES: Record<
+export const DISCOUNT_STATES: Record<
 	DiscountState,
 	{ label: string; tone: StatusTone }
 > = {
-	valid: { label: "Valid", tone: "positive" },
+	valid: { label: "Active", tone: "positive" },
 	scheduled: { label: "Scheduled", tone: "info" },
 	expired: { label: "Expired", tone: "neutral" },
 	used_up: { label: "Used up", tone: "neutral" },
