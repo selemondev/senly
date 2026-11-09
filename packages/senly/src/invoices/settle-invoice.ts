@@ -1,3 +1,4 @@
+import { refundLifecycle } from "@senly/machines/refund/refund.transition.machine";
 import type { Providers } from "@senly/shared";
 import {
 	AuditAction,
@@ -43,6 +44,10 @@ export const SETTLEABLE_INVOICE_STATUSES = [
 	InvoiceStatus.OPEN,
 	InvoiceStatus.UNCOLLECTIBLE,
 ];
+
+const PROCESSABLE_REFUND_STATUSES = refundLifecycle.sources({
+	type: "PROCESS",
+});
 
 export interface InvoicePaymentApplied {
 	kind: "applied";
@@ -245,7 +250,7 @@ export const createAutomaticRefund = async (
 	});
 	const refund = await internalAdapter.updateRefundStatusIfCurrent(
 		created.id,
-		[RefundStatus.PENDING],
+		PROCESSABLE_REFUND_STATUSES,
 		{ status: RefundStatus.PROCESSING },
 	);
 	if (!refund) {

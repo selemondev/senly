@@ -4,7 +4,7 @@ import {
 	TestClockNotFoundError,
 } from "@senly/errors";
 import type { PaymentError } from "@senly/errors/types";
-import { transitionRefund } from "@senly/machines/refund/refund.transition.machine";
+import { refundLifecycle } from "@senly/machines/refund/refund.transition.machine";
 import {
 	AuditAction,
 	CheckoutSessionStatus,
@@ -65,6 +65,14 @@ const CANCELABLE_SUBSCRIPTION_STATUSES = [
 ];
 
 const VOIDABLE_INVOICE_STATUSES = [InvoiceStatus.DRAFT, InvoiceStatus.OPEN];
+
+const FAILABLE_REFUND_STATUSES = refundLifecycle.sources({
+	type: "REFUND_FAILED",
+});
+
+export const CANCELABLE_TEST_CLOCK_REFUND_STATUSES: RefundStatus[] = [
+	RefundStatus.PENDING,
+];
 
 type CanceledSubscription = {
 	subscription: SubscriptionResponse & TestClockRef;
@@ -426,7 +434,6 @@ export const deleteTestClockInTransaction = async (
 		) {
 			throw moneyInFlight(clock.id, { type: "refund", id: current.id });
 		}
-		transitionRefund(RefundStatus.PROCESSING, { type: "REFUND_FAILED" });
 		const lastError = paymentErrorFor(
 			"reversal_no_response",
 			now(),
@@ -435,7 +442,7 @@ export const deleteTestClockInTransaction = async (
 		);
 		const refund = await internalAdapter.updateRefundStatusIfCurrent(
 			current.id,
-			[RefundStatus.PROCESSING],
+			FAILABLE_REFUND_STATUSES,
 			{
 				status: RefundStatus.FAILED,
 				failed_at: now(),
@@ -507,7 +514,7 @@ export const deleteTestClockInTransaction = async (
 			if (current?.status !== RefundStatus.PENDING) return;
 			const refund = await internalAdapter.updateRefundStatusIfCurrent(
 				current.id,
-				[RefundStatus.PENDING],
+				CANCELABLE_TEST_CLOCK_REFUND_STATUSES,
 				{ status: RefundStatus.CANCELED, canceled_at: now() },
 			);
 			if (!refund) {

@@ -1,4 +1,5 @@
 import { paymentErrorFor } from "@senly/errors";
+import { refundLifecycle } from "@senly/machines/refund/refund.transition.machine";
 import { EventsEnum, RefundStatus } from "@senly/shared";
 import * as z from "zod";
 
@@ -26,6 +27,10 @@ export const REVERSAL_CLAIMED_BY_ANOTHER_REFUND =
 	"reversal_claimed_by_another_refund";
 
 export const DARAJA_REVERSAL_ALREADY_REVERSED = "R000001";
+
+const FAILABLE_REFUND_STATUSES = refundLifecycle.sources({
+	type: "REFUND_FAILED",
+});
 
 const reconciliationSchema = z.object({
 	reconciliation: z
@@ -326,7 +331,7 @@ export const failUnsentRefund = (
 			);
 			const refund = await internalAdapter.updateRefundStatusIfCurrent(
 				refundId,
-				[RefundStatus.PROCESSING],
+				FAILABLE_REFUND_STATUSES,
 				{
 					status: RefundStatus.FAILED,
 					failed_at: now(),
