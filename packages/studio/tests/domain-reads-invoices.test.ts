@@ -80,7 +80,8 @@ describe.skipIf(skip !== null)(
 			senly = createSenly({
 				appName: "studio-invoice-reads-test",
 				baseURL: "http://127.0.0.1:4983",
-				secret: "studio-invoice-reads-test-secret",
+				secret:
+					"5f0c2a9e7b1d4c3a8e6f9b2d1c0a7e4f3b5d8c6a9e2f1b0d4c7a3e6f9b8d2c1a",
 				database: kit.pool,
 				redis: ioRedisAdapter({ client: client as never }),
 			} as never) as never;
@@ -138,7 +139,11 @@ describe.skipIf(skip !== null)(
 
 			const open = await create("open", { customer_id: ada });
 			await line(open, { description: "Support", unit_amount: 7_500 });
-			await finalize(open);
+			// SAFETY: the finalize route answers the finalized invoice, which carries its number.
+			invoices.open = {
+				...invoice("open"),
+				number: ((await finalize(open)) as Created).number,
+			};
 
 			const voided = await create("voided", { customer_id: bob });
 			await line(voided, {
@@ -358,7 +363,7 @@ describe.skipIf(skip !== null)(
 			})) as Created;
 			await kit.internalAdapter.deleteCustomer(cleo);
 
-			const listed = await list({ number: created.number });
+			const listed = await list({ customer: cleo });
 			const detail = await readInvoiceDetail(ctx, created.id);
 
 			expect(listed.data.map((row) => row.customerName)).toEqual([

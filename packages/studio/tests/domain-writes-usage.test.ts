@@ -247,6 +247,7 @@ describe("meter and usage event writes", () => {
 				period_end: 1_790_812_800,
 				measured_usage: 12,
 				available_credits: 5,
+				credited_usage: 5,
 				billable_usage: 7,
 			}),
 		});
@@ -471,7 +472,7 @@ describe.skipIf(writeSkip !== null)(
 			senly = createSenly({
 				appName: "studio-usage-writes-test",
 				baseURL: "http://127.0.0.1:4983",
-				secret: "studio-usage-writes-test-secret",
+				secret: "studio-usage-writes-test-secret-ab",
 				database: kit.pool,
 				redis: ioRedisAdapter({ client: client as never }),
 			} as never) as never;
