@@ -49,7 +49,7 @@ const baseOptions = (extra: Partial<SenlyOptions>) =>
 	({
 		database: {},
 		redis: {},
-		secret: "whsec_test",
+		secret: "5f0c2a9e7b1d4c3a8e6f9b2d1c0a7e4f3b5d8c6a9e2f1b0d4c7a3e6f9b8d2c1a",
 		...extra,
 	}) as unknown as SenlyOptions;
 
@@ -103,7 +103,11 @@ const probeRoutes = (options: SenlyOptions) => ({
 	probe: {
 		probe: createPaymentEndpoint(
 			"/probe",
-			{ method: "POST", use: [createRateLimiters(options).create] },
+			{
+				method: "POST",
+				use: [createRateLimiters(options).create],
+				metadata: { public: true },
+			},
 			async () => ({ ok: true }),
 		),
 	},
@@ -297,8 +301,8 @@ describe("instance rate limiting", () => {
 			}),
 		);
 
-		await post(senly, "/customers");
-		const rejected = await post(senly, "/customers");
+		await post(senly, "/pay/pay_rate_limit_probe");
+		const rejected = await post(senly, "/pay/pay_rate_limit_probe");
 		expect(rejected.status).toBe(429);
 		expect(consumed[0]).toEqual({
 			key: "rl:create",
@@ -313,7 +317,7 @@ describe("instance rate limiting", () => {
 			probe: {
 				read: createPaymentEndpoint(
 					"/probe-read",
-					{ method: "POST", use: [probe.read] },
+					{ method: "POST", use: [probe.read], metadata: { public: true } },
 					async () => ({ ok: true }),
 				),
 			},
@@ -357,8 +361,10 @@ describe("instance rate limiting", () => {
 		}
 		expect(consumed).toEqual([]);
 
-		await post(senly, "/customers", SAFARICOM_IP);
-		expect((await post(senly, "/customers", SAFARICOM_IP)).status).toBe(429);
+		await post(senly, "/pay/pay_rate_limit_probe", SAFARICOM_IP);
+		expect(
+			(await post(senly, "/pay/pay_rate_limit_probe", SAFARICOM_IP)).status,
+		).toBe(429);
 	});
 
 	it("keys plugin limits by client IP", async () => {
@@ -371,7 +377,7 @@ describe("instance rate limiting", () => {
 					"/limited/ping",
 					{
 						method: "POST",
-						metadata: { scope: "http" },
+						metadata: { scope: "http", public: true },
 						use: [pluginCtx.rateLimit({ max: 1, window: 60 })],
 					},
 					async () => ({ ok: true }),

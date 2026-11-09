@@ -61,6 +61,7 @@ export const validateLicenseKey = (rateLimiter: RateLimiters) =>
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
 			body: licenseKeyValidateSchema,
 			metadata: {
+				public: true,
 				$Infer: { body: {} as LicenseKeyValidateRequest },
 				openapi: openapi({
 					summary: "Validate a license key",

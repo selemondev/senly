@@ -673,14 +673,15 @@ describe("buildOpenApiDocument", () => {
 		).toBeUndefined();
 	});
 
-	test("keeps the Daraja callbacks off the router's /reference page", async () => {
+	test("keeps server-only routes and the Daraja callbacks off the router's /reference page", async () => {
 		const response = await router(testContext).handler(
 			new Request(`${testContext.baseURL}/reference`),
 		);
 		const html = await response.text();
 
 		expect(response.status).toBe(200);
-		expect(html).toContain('"/checkout/sessions"');
+		expect(html).toContain('"/checkout/sessions/public/:token"');
+		expect(html).not.toContain('"/checkout/sessions"');
 		expect(html).not.toContain('"/payment_intents/callback"');
 		expect(html).not.toContain('"/providers/daraja/c2b/validation"');
 		expect(html).not.toContain('"/providers/daraja/c2b/confirmation"');

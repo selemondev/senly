@@ -75,6 +75,7 @@ export const retrieveBenefitPortal = (rateLimiter: RateLimiters) =>
 			operationId: "retrieveBenefitPortal",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
 			metadata: {
+				public: true,
 				$Infer: { body: {} },
 				openapi: openapi({
 					summary: "Retrieve a benefit portal",
@@ -253,6 +254,7 @@ export const retrieveBenefitPortalFileDownload = (rateLimiter: RateLimiters) =>
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
 			params: benefitPortalFileRequestSchema,
 			metadata: {
+				public: true,
 				$Infer: { body: {} },
 				openapi: openapi({
 					summary: "Download a benefit portal file",

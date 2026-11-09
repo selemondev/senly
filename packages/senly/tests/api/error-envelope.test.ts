@@ -18,7 +18,7 @@ const BASE = "https://api.acme.test/api/billing";
 const throwing = (path: string, thrown: () => unknown) =>
 	createPaymentEndpoint(
 		path,
-		{ method: "GET", use: [requestIdMiddleware] },
+		{ method: "GET", use: [requestIdMiddleware], metadata: { public: true } },
 		async () => {
 			throw thrown();
 		},
@@ -175,13 +175,14 @@ const testContext = {
 			),
 			bare: createPaymentEndpoint(
 				"/probe/bare",
-				{ method: "GET" },
+				{ method: "GET", metadata: { public: true } },
 				async () => ({ ok: true }),
 			),
 			body: createPaymentEndpoint(
 				"/probe/body",
 				{
 					method: "POST",
+					metadata: { public: true },
 					body: z.object({
 						amount: z.number(),
 						currency: z.string(),
@@ -194,7 +195,11 @@ const testContext = {
 			),
 			echo: createPaymentEndpoint(
 				"/probe/echo",
-				{ method: "GET", use: [requestIdMiddleware] },
+				{
+					method: "GET",
+					use: [requestIdMiddleware],
+					metadata: { public: true },
+				},
 				async (ctx) => ({ request_id: ctx.context.requestId }),
 			),
 		},
@@ -208,7 +213,7 @@ const testContext = {
 	},
 } as unknown as PaymentContext;
 
-const { handler } = router(testContext);
+const { handler } = router(testContext, { routeServerOnly: true });
 
 const requestIdPattern = /^req_[0-9a-f-]{36}$/;
 

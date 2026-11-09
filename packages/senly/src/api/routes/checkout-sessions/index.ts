@@ -989,6 +989,7 @@ export const retrieveCheckoutSessionByPublicToken = (
 			operationId: "retrieveCheckoutSessionByPublicToken",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
 			metadata: {
+				public: true,
 				$Infer: {
 					body: {},
 				},
@@ -1069,6 +1070,7 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 			operationId: "payCheckoutSessionByToken",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.create],
 			metadata: {
+				public: true,
 				$Infer: {
 					body: {} as { phone_number: string },
 				},
@@ -2153,6 +2155,7 @@ export const applyCheckoutSessionDiscountByPublicToken = (
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.create],
 			body: CheckoutSessionApplyDiscountRequestSchema,
 			metadata: {
+				public: true,
 				$Infer: {
 					body: {} as CheckoutSessionApplyDiscountRequest,
 				},
