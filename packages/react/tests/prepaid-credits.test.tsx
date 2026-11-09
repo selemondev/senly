@@ -17,11 +17,13 @@ function renderPrepaid(props: Partial<PrepaidCreditsProps>) {
 	const host = document.createElement("div");
 	document.body.append(host);
 	root = createRoot(host);
-	act(() =>
-		root?.render(
-			<PrepaidCredits balance={1200} defaultAmount={1000} {...props} />,
-		),
-	);
+	const render = (next: Partial<PrepaidCreditsProps>) =>
+		act(() =>
+			root?.render(
+				<PrepaidCredits balance={1200} defaultAmount={1000} {...next} />,
+			),
+		);
+	render(props);
 	const form = host.querySelector("form");
 	if (!form) throw new Error("top-up form not rendered");
 	const submit = () =>
@@ -30,7 +32,7 @@ function renderPrepaid(props: Partial<PrepaidCreditsProps>) {
 				new Event("submit", { bubbles: true, cancelable: true }),
 			);
 		});
-	return { host, submit };
+	return { host, submit, rerender: render };
 }
 
 afterEach(() => {
@@ -85,5 +87,37 @@ describe("PrepaidCredits phone rule", () => {
 			network: "airtel-money",
 			phoneNumber: "0712 345 678",
 		});
+	});
+});
+
+describe("PrepaidCredits retry", () => {
+	const retryButton = (host: HTMLElement) =>
+		host.querySelector<HTMLButtonElement>(".senly-prepaid-credits__retry");
+
+	it("resends the last top-up when no onRetry is given", () => {
+		const onTopUp = vi.fn();
+		const props = {
+			defaultNetwork: "mpesa",
+			defaultPhoneNumber: "0712345678",
+			onTopUp,
+		};
+		const { host, submit, rerender } = renderPrepaid(props);
+		rerender({ ...props, status: "failed" });
+		expect(retryButton(host)).toBeNull();
+		rerender({ ...props, status: "idle" });
+		submit();
+		rerender({ ...props, status: "failed" });
+		act(() => retryButton(host)?.click());
+		expect(onTopUp).toHaveBeenCalledTimes(2);
+		expect(onTopUp.mock.calls[1]).toEqual(onTopUp.mock.calls[0]);
+	});
+
+	it("calls onRetry instead of resending when given", () => {
+		const onTopUp = vi.fn();
+		const onRetry = vi.fn();
+		const { host } = renderPrepaid({ status: "failed", onRetry, onTopUp });
+		act(() => retryButton(host)?.click());
+		expect(onRetry).toHaveBeenCalledTimes(1);
+		expect(onTopUp).not.toHaveBeenCalled();
 	});
 });

@@ -1,5 +1,9 @@
 // @vitest-environment happy-dom
-import { CHECKOUT_DEFAULTS } from "@senly/billing-core";
+import {
+	CHECKOUT_DEFAULTS,
+	CHECKOUT_RECEIPT_DELAY_MS,
+	CHECKOUT_RECEIPT_EXIT_MS,
+} from "@senly/billing-core";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -136,5 +140,36 @@ describe("Checkout invalid submit", () => {
 		expect(onRetry).toHaveBeenCalledTimes(1);
 		expect(host.querySelector(".senly-checkout__field-error")).toBeNull();
 		expect(host.querySelector('[aria-invalid="true"]')).toBeNull();
+	});
+});
+
+describe("Checkout payment flow", () => {
+	afterEach(() => {
+		vi.useRealTimers();
+	});
+
+	it("shows the receipt after the delay and unmounts it after the fade-out", () => {
+		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+		const { host, form, rerender } = renderCheckout({
+			...filled,
+			status: "processing",
+		});
+		rerender({ ...filled, status: "succeeded" });
+		act(() => vi.advanceTimersByTime(CHECKOUT_RECEIPT_DELAY_MS - 1));
+		expect(host.querySelector(".senly-checkout__success")).toBeNull();
+		act(() => vi.advanceTimersByTime(1));
+		expect(form.hasAttribute("inert")).toBe(true);
+		expect(
+			host.querySelector(".senly-checkout__success")?.hasAttribute("inert"),
+		).toBe(false);
+		rerender({ ...filled, status: "idle" });
+		expect(form.hasAttribute("inert")).toBe(false);
+		expect(
+			host
+				.querySelector(".senly-checkout__success")
+				?.getAttribute("data-hidden"),
+		).toBe("");
+		act(() => vi.advanceTimersByTime(CHECKOUT_RECEIPT_EXIT_MS));
+		expect(host.querySelector(".senly-checkout__success")).toBeNull();
 	});
 });

@@ -4,6 +4,7 @@ export * from "./format";
 export * from "./hold-to-confirm";
 export * from "./invoices";
 export * from "./networks";
+export * from "./payment-flow";
 export * from "./prepaid-credits";
 export * from "./pricing-table";
 export * from "./scroll-fade";
