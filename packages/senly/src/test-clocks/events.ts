@@ -1,4 +1,4 @@
-import type { EventsEnum } from "@senly/shared";
+import type { EventsEnum, TestClockStatus } from "@senly/shared";
 
 import { emitEvent } from "@/core/api/utils/emit-events";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
@@ -8,7 +8,6 @@ import type {
 	InternalAdapter,
 	PaymentContext,
 	TestClockResponse,
-	TestClockStatus,
 } from "@/core/types/context";
 import type { DBAdapter } from "@/core/types/db/adapter";
 
@@ -23,8 +22,9 @@ export const settleTestClock = async (
 	},
 	testClockId: string,
 	type: SettledEvent,
+	from: TestClockStatus[],
 	patch: Parameters<InternalAdapter["transitionTestClock"]>[2] & {
-		status: Exclude<TestClockStatus, "ADVANCING">;
+		status: Exclude<TestClockStatus, TestClockStatus.ADVANCING>;
 	},
 ): Promise<TestClockResponse | null> => {
 	const { result, event } = await atomicStateChange(
@@ -32,11 +32,7 @@ export const settleTestClock = async (
 		deps.internalAdapter,
 		{
 			execute: () =>
-				deps.internalAdapter.transitionTestClock(
-					testClockId,
-					["ADVANCING"],
-					patch,
-				),
+				deps.internalAdapter.transitionTestClock(testClockId, from, patch),
 			event: (clock) =>
 				clock
 					? {
