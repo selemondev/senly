@@ -19,6 +19,7 @@ import type {
 	CustomerSummary,
 	PriceSummary,
 	PriceType,
+	ProductListQueryInput,
 } from "../../../src/lanes/domain/contract";
 import { shortId } from "../lib/domain-format";
 import {
@@ -73,6 +74,17 @@ const PRODUCT_WORDING: Wording = {
 	},
 	chosen: "Chosen products",
 };
+
+const LINE_PRODUCT_NONE = (term: string): string =>
+	term === ""
+		? "No active products yet."
+		: `No active product name contains "${term}".`;
+
+export const lineProductQuery = (term: string): ProductListQueryInput => ({
+	limit: PICKER_LIMIT,
+	active: true,
+	...(term === "" ? {} : { search: term }),
+});
 
 const CUSTOMER_WORDING: Wording = {
 	label: "Search customers",
@@ -900,10 +912,7 @@ export const LinePricePicker = ({
 	const [linkedLabel, setLinkedLabel] = useState<string | null>(null);
 	const [pricesAnnouncement, setPricesAnnouncement] = useState("");
 
-	const results = useProductList(client, {
-		limit: PICKER_LIMIT,
-		search: settled === "" ? undefined : settled,
-	});
+	const results = useProductList(client, lineProductQuery(settled));
 	const products = results.data?.data ?? [];
 	const names = new Map(products.map((row) => [row.id, row.name]));
 	const searchSettled = !results.isFetching && results.data !== undefined;
@@ -912,7 +921,7 @@ export const LinePricePicker = ({
 	if (open && searchSettled) {
 		announcement =
 			products.length === 0
-				? PRODUCT_WORDING.none(settled)
+				? LINE_PRODUCT_NONE(settled)
 				: PRODUCT_WORDING.found(
 						products.length,
 						results.data?.hasMore ?? false,
@@ -962,7 +971,7 @@ export const LinePricePicker = ({
 					<ComboboxEmpty>
 						{results.isFetching
 							? PRODUCT_WORDING.searching
-							: PRODUCT_WORDING.none(settled)}
+							: LINE_PRODUCT_NONE(settled)}
 					</ComboboxEmpty>
 					<ComboboxList>
 						{(id: string) => (
