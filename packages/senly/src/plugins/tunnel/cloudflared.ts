@@ -112,11 +112,14 @@ export type StartConnectorOptions = {
 	origin: string;
 	logger?: CloudflaredLogger;
 	restart?: boolean;
+	readyTimeoutMs?: number;
 	onDisconnected?: (retryInMs: number) => void;
 	onConnected?: () => void;
+	onFailed?: (message: string) => void;
 };
 
 export const startConnector = (options: StartConnectorOptions): Connector => {
+	const readyTimeoutMs = options.readyTimeoutMs ?? READY_TIMEOUT_MS;
 	let child: ChildProcess | null = null;
 	let stopping = false;
 	let restartCount = 0;
@@ -141,12 +144,12 @@ export const startConnector = (options: StartConnectorOptions): Connector => {
 			Promise.withResolvers<ConnectorOutcome>();
 		const timer = setTimeout(() => {
 			cleanup();
-			reject(
-				new Error(
-					`cloudflared did not register a tunnel connection within ${READY_TIMEOUT_MS}ms`,
-				),
+			const error = new Error(
+				`cloudflared did not register a tunnel connection within ${readyTimeoutMs}ms`,
 			);
-		}, READY_TIMEOUT_MS);
+			options.onFailed?.(error.message);
+			reject(error);
+		}, readyTimeoutMs);
 
 		const onReady = (chunk: Uint8Array) => {
 			if (READY_PATTERN.test(String(chunk))) {
