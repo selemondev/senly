@@ -1,5 +1,6 @@
 import type { ServerResponse } from "node:http";
 
+import { tunnelEventsToken } from "@senly/core/security";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { main, runCli } from "../../src/main";
@@ -233,7 +234,9 @@ describe("trigger", () => {
 			phone_number: "+254708374149",
 		});
 		expect(intent?.headers["idempotency-key"]).toMatch(/\S+/);
-		expect(intent?.headers.authorization).toBe("Bearer s3cret");
+		expect(intent?.headers.authorization).toBe(
+			`Bearer ${tunnelEventsToken("s3cret")}`,
+		);
 		expect(cancel?.body).toEqual({
 			cancellation_reason: "requested_by_customer",
 		});
