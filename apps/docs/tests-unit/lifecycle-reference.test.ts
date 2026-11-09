@@ -11,7 +11,6 @@ import {
 	buildLifecycleReference,
 	code,
 	describeMove,
-	describeRefusal,
 } from "../scripts/lifecycle-reference";
 
 const CONTENT_DIR = fileURLToPath(new URL("../content", import.meta.url));
@@ -93,63 +92,37 @@ describe("lifecycle reference", () => {
 		}
 	});
 
-	it("names a guard in plain words on its move", () => {
+	it("words each move from its description", () => {
 		const row = rowOf(pageOf("refund"), "PROCESSING");
 		expect(row).toContain(
-			`${code("CANCELED")} on cancel, only when reversal claimed by another refund`,
+			`${code("SUCCEEDED")} when M-PESA confirms the reversal`,
+		);
+		expect(row).toContain(
+			`${code("CANCELED")} when the refund is canceled while another refund holds its reversal`,
 		);
 		expect(row).not.toContain("reversalClaimedByAnotherRefund");
+		expect(row).not.toContain("REFUND_SUCCEEDED");
 	});
 
-	it("lists every refusal code with its HTTP status and refused moves", () => {
-		for (const { slug, lifecycle } of entries) {
-			const page = pageOf(slug);
-			const lines = page.split("\n");
-			for (const refusal of lifecycle.refusals()) {
-				const row = lines.find((line) =>
-					line.startsWith(
-						`| ${code(refusal.code)} | ${code(refusal.httpStatus)} |`,
-					),
-				);
-				expect(row, refusal.code).toBeDefined();
-				const moves = (row ?? "").split(" | ")[2]?.split("<br />") ?? [];
-				const event = refusal.event.replaceAll("_", " ").toLowerCase();
-				expect(
-					moves.some(
-						(move) =>
-							move.includes(` from ${code(refusal.status)}`) &&
-							move.toLowerCase().includes(event),
-					),
-					`${refusal.event} from ${refusal.status}`,
-				).toBe(true);
-			}
-			expect(page).toContain(
-				`| ${code("INVALID_STATUS_TRANSITION")} | ${code(409)} | Any other move the current status does not allow |`,
-			);
-		}
-	});
-
-	it("groups refused moves by status and names the guard that would allow one", () => {
-		const row = pageOf("refund")
-			.split("\n")
-			.find((line) =>
-				line.startsWith(`| ${code("REFUND_ALREADY_PROCESSING")} |`),
-			);
-		expect(row).toBe(
-			`| ${code("REFUND_ALREADY_PROCESSING")} | ${code(409)} | ${describeRefusal(["PROCESS", "RETRY"], "PROCESSING", null)}<br />${describeRefusal(["CANCEL"], "PROCESSING", "reversalClaimedByAnotherRefund")} |`,
-		);
-		expect(describeRefusal(["PROCESS", "RETRY"], "PROCESSING", null)).toBe(
-			`Process or retry from ${code("PROCESSING")}`,
-		);
+	it("falls back to the event and guard in plain words without a description", () => {
 		expect(
-			describeRefusal(
-				["CANCEL"],
-				"PROCESSING",
-				"reversalClaimedByAnotherRefund",
-			),
+			describeMove({
+				event: "CANCEL",
+				target: "CANCELED",
+				guard: "reversalClaimedByAnotherRefund",
+				description: null,
+			}),
 		).toBe(
-			`Cancel from ${code("PROCESSING")}, unless reversal claimed by another refund`,
+			`${code("CANCELED")} on cancel, only when reversal claimed by another refund`,
 		);
+	});
+
+	it("lists no refusal codes", () => {
+		for (const { slug } of entries) {
+			const page = pageOf(slug);
+			expect(page, slug).not.toContain("## Refusal codes");
+			expect(page, slug).not.toContain("INVALID_STATUS_TRANSITION");
+		}
 	});
 
 	it("links every lifecycle page from the index in registry order", () => {
