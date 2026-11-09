@@ -167,6 +167,13 @@ export const betterAuth = (options: BetterAuthPluginOptions) => {
 			const existing = await ctx.internalAdapter.findCustomerByEmail(
 				user.email,
 			);
+			if (
+				existing &&
+				(await findLinksByCustomer(ctx.adapter, provider, existing.id)).length >
+					0
+			) {
+				throw betterAuthErrors.customerAlreadyLinked();
+			}
 			const customer =
 				existing ??
 				(await ctx.internalAdapter.createCustomer({
