@@ -1292,10 +1292,6 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		"Skip this step; the benefit is already delivered.",
 		"/customers/:id/state",
 	),
-	BENEFIT_FULFILLMENT_ALREADY_FAILED: settled(
-		"Retry the failed delivery instead of repeating this step.",
-		"/customers/:id/state",
-	),
 	BENEFIT_FULFILLMENT_NOT_FAILED: settled(
 		"Retry only failed deliveries; redeliver a delivered benefit instead.",
 		"/customers/:id/state",
