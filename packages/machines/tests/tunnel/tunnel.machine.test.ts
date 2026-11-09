@@ -74,4 +74,24 @@ describe("tunnelMachine", () => {
 			),
 		).toEqual({ state: "connected", ...connection });
 	});
+
+	it("connects again when the tunnel restarts from any state", () => {
+		expect(
+			statusAfter(
+				{ type: "START" },
+				{ type: "CONNECTED", connection },
+				{ type: "START" },
+			),
+		).toEqual({ state: "connecting" });
+		expect(
+			statusAfter(
+				{ type: "START" },
+				{ type: "FAILED", message: "timed out" },
+				{ type: "START" },
+			),
+		).toEqual({ state: "connecting" });
+		expect(statusAfter({ type: "START" }, { type: "START" })).toEqual({
+			state: "connecting",
+		});
+	});
 });
