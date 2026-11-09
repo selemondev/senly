@@ -5,8 +5,8 @@
   "type": "module",
   "sideEffects": false,
   "scripts": {
-    "dev": "bun scripts/copy-studio-demo.ts && bun scripts/generate-error-reference.ts && fumapress dev --host 127.0.0.1 --port 3335",
-    "build": "bun scripts/copy-studio-demo.ts && bun scripts/generate-error-reference.ts && fumapress build",
+    "dev": "bun scripts/copy-studio-demo.ts && bun scripts/generate-error-reference.ts && bun scripts/generate-lifecycle-reference.ts && fumapress dev --host 127.0.0.1 --port 3335",
+    "build": "bun scripts/copy-studio-demo.ts && bun scripts/generate-error-reference.ts && bun scripts/generate-lifecycle-reference.ts && fumapress build",
     "start": "fumapress start",
     "check-types": "tsc --noEmit && tsc --noEmit -p tsconfig.snippets.json",
     "capture:studio": "bun scripts/capture-studio.ts",
