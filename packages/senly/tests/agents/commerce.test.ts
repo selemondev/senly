@@ -8,6 +8,7 @@ import {
 	evaluateAgentAuthorizationPolicy,
 } from "@/core/agents/commerce";
 import {
+	agentOrderApprovalWindowElapsed,
 	canCreateAgentCheckoutSession,
 	getAgentApprovalUpdate,
 	getCheckoutCreatedAgentOrderUpdate,
@@ -218,6 +219,12 @@ describe("agent authorization policy", () => {
 			payment_intent_id: "pi_2",
 		});
 		expect(canCreateAgentCheckoutSession(AgentOrderStatus.EXPIRED)).toBe(false);
+		expect(
+			agentOrderApprovalWindowElapsed({ approval_expires_at: 100 }, 100),
+		).toBe(true);
+		expect(
+			agentOrderApprovalWindowElapsed({ approval_expires_at: 101 }, 100),
+		).toBe(false);
 	});
 
 	test("enforces KES, the provider allowlist, and max amount", () => {
