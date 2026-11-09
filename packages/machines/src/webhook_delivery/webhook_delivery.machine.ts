@@ -5,7 +5,9 @@ export const webhookDeliveryMachine = setup({
 	types: {} as { events: WebhookDeliveryEvent },
 	guards: {
 		willRetry: ({ event }) =>
-			event.type === "ATTEMPT_FAILED" && event.retryable,
+			event.type === "ATTEMPT_FAILED" &&
+			event.retryable &&
+			!event.attemptsExhausted,
 		attemptsRemain: ({ event }) =>
 			event.type === "JOB_FAILED" && !event.attemptsExhausted,
 	},
@@ -67,7 +69,7 @@ export const webhookDeliveryMachine = setup({
 export type WebhookDeliveryEvent =
 	| { type: "CLAIM" }
 	| { type: "SUCCEED" }
-	| { type: "ATTEMPT_FAILED"; retryable: boolean }
+	| { type: "ATTEMPT_FAILED"; retryable: boolean; attemptsExhausted: boolean }
 	| { type: "JOB_FAILED"; attemptsExhausted: boolean }
 	| { type: "RECOVER_STALE" }
 	| { type: "THROTTLE" }

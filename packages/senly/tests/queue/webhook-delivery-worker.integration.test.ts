@@ -14,6 +14,7 @@ import {
 
 import { createProviderCircuitBreakers } from "@/core/circuit-breaker";
 import { stripPrefix } from "@/core/db/utils";
+import { MAX_WEBHOOK_ATTEMPTS } from "@/core/queue/constant";
 import { enqueueWebhookDelivery } from "@/core/queue/queues/jobs";
 import { createQueues } from "@/core/queue/queues/queue.config";
 import type { WorkerInstances } from "@/core/queue/workers/worker.config";
@@ -46,6 +47,24 @@ describe.skipIf(skip !== null)(
 			redis = await createTestRedis();
 			const prefix = `test-webhook-worker-${randomUUID().slice(0, 8)}`;
 			queues = createQueues({ connection: redis.connection, prefix });
+			await database.pool.query(`
+				create table webhook_delivery_status_log (
+					seq serial primary key,
+					delivery_id text not null,
+					status text not null,
+					attempts integer not null
+				);
+				create function log_webhook_delivery_status() returns trigger as $$
+				begin
+					insert into webhook_delivery_status_log (delivery_id, status, attempts)
+					values (new.id::text, new.status::text, new.attempts);
+					return new;
+				end
+				$$ language plpgsql;
+				create trigger webhook_delivery_status_log
+					after update of status, attempts on webhook_deliveries
+					for each row execute function log_webhook_delivery_status();
+			`);
 			workers = createWorkers({
 				context: {
 					options: { version: DEFAULT_VERSION },
@@ -88,6 +107,7 @@ describe.skipIf(skip !== null)(
 
 		beforeEach(async () => {
 			await database.reset();
+			await database.pool.query("truncate webhook_delivery_status_log");
 		});
 
 		const seedUnreachableDelivery = async () => {
@@ -132,6 +152,14 @@ describe.skipIf(skip !== null)(
 			return failed.promise;
 		};
 
+		const statusLog = async (deliveryId: string) =>
+			(
+				await database.pool.query<{ status: string; attempts: number }>(
+					"select status, attempts from webhook_delivery_status_log where delivery_id = $1 order by seq",
+					[stripPrefix(deliveryId)],
+				)
+			).rows;
+
 		// Polls the row because the status settle runs in a BullMQ failed listener this test cannot await.
 		const settled = async (
 			deliveryId: string,
@@ -163,6 +191,30 @@ describe.skipIf(skip !== null)(
 				attempts: 1,
 			});
 			expect(row.next_retry_at).toBeGreaterThan(Date.now() / 1000);
+		});
+
+		test("the last failed attempt writes FAILED directly, never a retryable status", async () => {
+			const { delivery, jobData } = await seedUnreachableDelivery();
+			const lastFailure = failedAttempt(
+				`wh-${delivery.id}`,
+				MAX_WEBHOOK_ATTEMPTS,
+			);
+
+			await enqueueWebhookDelivery(queues, jobData, {
+				backoff: { type: "fixed", delay: 0 },
+			});
+			await lastFailure;
+			await settled(
+				delivery.id,
+				(current) => current.status === WebHookStatus.FAILED,
+			);
+
+			const lastAttemptWrites = (await statusLog(delivery.id)).filter(
+				(write) => write.attempts === MAX_WEBHOOK_ATTEMPTS,
+			);
+			expect(lastAttemptWrites.map((write) => write.status)).toEqual([
+				WebHookStatus.FAILED,
+			]);
 		});
 	},
 );

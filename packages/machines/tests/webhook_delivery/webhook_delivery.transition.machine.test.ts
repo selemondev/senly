@@ -32,12 +32,24 @@ describe("transitionWebhookDelivery", () => {
 			transitionWebhookDelivery(PROCESSING, {
 				type: "ATTEMPT_FAILED",
 				retryable: true,
+				attemptsExhausted: false,
 			}),
 		).toBe(RETRYING);
 		expect(
 			transitionWebhookDelivery(PROCESSING, {
 				type: "ATTEMPT_FAILED",
 				retryable: false,
+				attemptsExhausted: false,
+			}),
+		).toBe(FAILED);
+	});
+
+	it("fails a retryable attempt that used the last attempt", () => {
+		expect(
+			transitionWebhookDelivery(PROCESSING, {
+				type: "ATTEMPT_FAILED",
+				retryable: true,
+				attemptsExhausted: true,
 			}),
 		).toBe(FAILED);
 	});
@@ -115,8 +127,14 @@ describe("webhookDeliveryLifecycle.sources", () => {
 	it.each([
 		[{ type: "CLAIM" }, [PENDING, RETRYING]],
 		[{ type: "SUCCEED" }, [PROCESSING]],
-		[{ type: "ATTEMPT_FAILED", retryable: true }, [PROCESSING]],
-		[{ type: "ATTEMPT_FAILED", retryable: false }, [PROCESSING]],
+		[
+			{ type: "ATTEMPT_FAILED", retryable: true, attemptsExhausted: false },
+			[PROCESSING],
+		],
+		[
+			{ type: "ATTEMPT_FAILED", retryable: true, attemptsExhausted: true },
+			[PROCESSING],
+		],
 		[
 			{ type: "JOB_FAILED", attemptsExhausted: false },
 			[PENDING, PROCESSING, RETRYING],
