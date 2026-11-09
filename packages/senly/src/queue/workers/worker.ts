@@ -7,7 +7,10 @@ import {
 } from "@senly/errors";
 import type { PaymentError } from "@senly/errors/types";
 import { transitionPaymentIntent } from "@senly/machines/payment_intent/payment_intent.transition.machine";
-import { transitionRefund } from "@senly/machines/refund/refund.transition.machine";
+import {
+	refundLifecycle,
+	transitionRefund,
+} from "@senly/machines/refund/refund.transition.machine";
 import type { PaymentProvider } from "@senly/shared";
 import {
 	AgentOrderStatus,
@@ -302,6 +305,10 @@ const STK_STATUS_RETRY_DELAYS_MS = [30_000, 60_000, 120_000] as const;
 
 const STK_RECEIPT_RETRY_DELAY_MS = 15 * 60_000;
 const STK_RECEIPT_LOOKUP_WINDOW_SECONDS = 48 * 60 * 60;
+
+const FAILABLE_REFUND_STATUSES = refundLifecycle.sources({
+	type: "REFUND_FAILED",
+});
 
 const getPaymentStatusRetryDelay = (attempt: number) =>
 	STK_STATUS_RETRY_DELAYS_MS[
@@ -2710,24 +2717,19 @@ export const markRefundInitiationFailed = async (
 	apiVersion: ApiVersion,
 	refund: {
 		id: string;
-		status: string;
 		payment_intent_id: string;
 		provider_metadata: unknown;
 	},
 	lastError: PaymentError,
 	extraMetadata?: Record<string, unknown>,
 ) => {
-	if (refund.status === RefundStatus.PROCESSING) {
-		transitionRefund(RefundStatus.PROCESSING, { type: "REFUND_FAILED" });
-	}
-
 	const change = await atomicStateChange(adapter, internalAdapter, {
 		requireTransaction: true,
 		execute: async () => {
 			await internalAdapter.lockPaymentIntent(refund.payment_intent_id);
 			const failed = await internalAdapter.updateRefundStatusIfCurrent(
 				refund.id,
-				[RefundStatus.PROCESSING],
+				FAILABLE_REFUND_STATUSES,
 				{
 					status: RefundStatus.FAILED,
 					failed_at: now(),
@@ -3224,7 +3226,6 @@ const failRefundsFlaggedAgainst = async (
 		) {
 			continue;
 		}
-		transitionRefund(RefundStatus.PROCESSING, { type: "REFUND_FAILED" });
 		const failedAt = realClock.now();
 		const lastError: PaymentError = {
 			...paymentErrorFor(
@@ -3238,7 +3239,7 @@ const failRefundsFlaggedAgainst = async (
 		const metadata = current.provider_metadata as Record<string, unknown>;
 		const failed = await internalAdapter.updateRefundStatusIfCurrent(
 			current.id,
-			[RefundStatus.PROCESSING],
+			FAILABLE_REFUND_STATUSES,
 			{
 				status: RefundStatus.FAILED,
 				failed_at: now(),
