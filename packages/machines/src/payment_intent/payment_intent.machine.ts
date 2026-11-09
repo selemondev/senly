@@ -9,7 +9,7 @@ const UPDATED = "its amount, phone number, description or metadata changes";
 const SUCCEEDED = "M-PESA confirms the payment from the prompt or by paybill";
 const SUCCEEDED_LATE = "M-PESA later confirms the payment from the prompt";
 const FAILED =
-	"M-PESA reports the payment failed, or the prompt cannot be sent";
+	"M-PESA reports the payment failed, or a checkout, invoice payment or payment link prompt cannot be sent";
 
 export const paymentIntentMachine = setup({
 	types: {} as { events: PaymentIntentEvent },
@@ -50,7 +50,8 @@ export const paymentIntentMachine = setup({
 				},
 				INITIATION_UNSENT: {
 					target: PaymentIntentStatus.REQUIRES_CONFIRMATION,
-					description: "the M-PESA prompt fails before it is sent",
+					description:
+						"a prompt from the confirm API or an automatic subscription charge fails before it is sent",
 				},
 				CANCEL: {
 					target: PaymentIntentStatus.CANCELED,

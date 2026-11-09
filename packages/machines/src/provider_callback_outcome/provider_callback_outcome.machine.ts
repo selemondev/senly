@@ -22,7 +22,7 @@ export const providerCallbackOutcomeMachine = setup({
 				MARK_UNMATCHED: {
 					target: ProviderCallbackOutcome.UNMATCHED,
 					description:
-						"the callback matches no payment intent, refund, invoice or status query",
+						"the callback matches no payment intent, refund or invoice, names the wrong MerchantRequestID, carries conflicting C2B confirmations or no payer phone, or is a Transaction Status timeout or a body of no known kind",
 				},
 				REFUSE: {
 					target: ProviderCallbackOutcome.REFUSED,
@@ -32,7 +32,7 @@ export const providerCallbackOutcomeMachine = setup({
 				DROP: {
 					target: ProviderCallbackOutcome.DROPPED,
 					description:
-						"the STK result cannot be applied later, or M-PESA never confirms the C2B payment",
+						"no STK status query or C2B check ever confirms the payment, or no job queue is configured to take the callback",
 				},
 				FAIL: {
 					target: ProviderCallbackOutcome.FAILED,
