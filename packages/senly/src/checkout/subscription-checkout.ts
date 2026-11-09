@@ -36,6 +36,7 @@ import type {
 	InvoiceResponse,
 	SubscriptionResponse,
 } from "@/core/schemas";
+import { SUBSCRIPTION_EXPIRE_SOURCES } from "@/core/subscriptions/lifecycle";
 import type { InternalAdapter, PaymentContext } from "@/core/types/context";
 import type { DBAdapter, DBTransactionAdapter } from "@/core/types/db/adapter";
 
@@ -350,7 +351,7 @@ export const abandonCheckoutSubscriptionInTransaction = async (
 			status: SubscriptionStatus.INCOMPLETE_EXPIRED,
 			ended_at: Math.floor(now().getTime() / 1000),
 		},
-		[SubscriptionStatus.INCOMPLETE],
+		SUBSCRIPTION_EXPIRE_SOURCES,
 	);
 	if (!after) return null;
 	await emitCustomerStateChanged(

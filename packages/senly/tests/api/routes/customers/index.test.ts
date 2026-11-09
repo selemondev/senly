@@ -1,11 +1,15 @@
+import { ApiError, EndpointError } from "@senly/errors";
+import { SubscriptionStatus } from "@senly/shared";
 import { describe, expect, test } from "vitest";
 
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
 import {
 	createCustomer,
+	deleteCustomer,
 	listCustomers,
 	updateCustomer,
 } from "@/core/api/routes/customers/index";
+import type { SubscriptionResponse } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
 
@@ -161,5 +165,76 @@ describe("customer route field forwarding", () => {
 			phone_number: undefined,
 			external_id: "clerk_user_123",
 		});
+	});
+});
+
+const subscriptionWith = (status: SubscriptionStatus) =>
+	({
+		id: "sub_01923f3a-7c2e-7000-8000-000000000004",
+		status,
+	}) as SubscriptionResponse;
+
+const deleteWith = (statuses: SubscriptionStatus[]) => {
+	const calls = { deleted: false };
+	const context = buildContext({
+		findCustomerById: async () => customer(),
+		findSubscriptionsByCustomer: async (_customerId, status) =>
+			statuses.flatMap((each) =>
+				status === undefined || each === status ? [subscriptionWith(each)] : [],
+			),
+		deleteCustomer: async () => {
+			calls.deleted = true;
+			return { id: CUSTOMER_ID, object: "customer", deleted: true };
+		},
+	});
+	return {
+		calls,
+		run: () =>
+			deleteCustomer(rateLimiters)({
+				params: { id: CUSTOMER_ID },
+				context,
+				asResponse: true,
+			}),
+	};
+};
+
+describe("customer delete", () => {
+	test.each([
+		SubscriptionStatus.INCOMPLETE,
+		SubscriptionStatus.TRIALING,
+		SubscriptionStatus.ACTIVE,
+		SubscriptionStatus.PAST_DUE,
+		SubscriptionStatus.UNPAID,
+		SubscriptionStatus.PAUSED,
+	])("refuses while a %s subscription has not ended", async (status) => {
+		const { calls, run } = deleteWith([SubscriptionStatus.CANCELED, status]);
+
+		const error = await run().then(
+			() => null,
+			(thrown: unknown) =>
+				thrown instanceof EndpointError ? thrown.cause : thrown,
+		);
+
+		expect(error).toBeInstanceOf(ApiError);
+		expect((error as ApiError).errorCode).toBe(
+			"CUSTOMER_HAS_ACTIVE_SUBSCRIPTIONS",
+		);
+		expect((error as ApiError).message).toBe(
+			"Cannot delete a customer with subscriptions that have not ended. Cancel those subscriptions first.",
+		);
+		expect(Number((error as ApiError).statusCode)).toBe(409);
+		expect(calls.deleted).toBe(false);
+	});
+
+	test("deletes a customer whose subscriptions have all ended", async () => {
+		const { calls, run } = deleteWith([
+			SubscriptionStatus.CANCELED,
+			SubscriptionStatus.INCOMPLETE_EXPIRED,
+		]);
+
+		const response = (await run()) as Response;
+
+		expect(response.status).toBe(200);
+		expect(calls.deleted).toBe(true);
 	});
 });

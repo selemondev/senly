@@ -13,6 +13,10 @@ import { checkoutSessionLifecycle } from "@senly/machines/checkout_session/check
 import { IdempotencyRecordStatus } from "@senly/machines/idempotency_record/idempotency_record.machine";
 import { idempotencyRecordLifecycle } from "@senly/machines/idempotency_record/idempotency_record.transition.machine";
 import { invoiceLifecycle } from "@senly/machines/invoice/invoice.transition.machine";
+import {
+	canTransitionSubscription,
+	transitionSubscription,
+} from "@senly/machines/subscription/subscription.transition.machine";
 import type {
 	AuditAction,
 	AuditActor,
@@ -216,6 +220,14 @@ import {
 	prorationRefundNotAvailable,
 	splitCancelCredit,
 } from "@/core/subscriptions/cancel-refund";
+import {
+	ENDED_SUBSCRIPTION_STATUSES,
+	SCHEDULED_CANCEL_SOURCES,
+	SUBSCRIPTION_CANCEL_SOURCES,
+	SUBSCRIPTION_PAUSE_SOURCES,
+	SUBSCRIPTION_PAYMENT_SUCCEEDED_SOURCES,
+	SUBSCRIPTION_RESUME_SOURCES,
+} from "@/core/subscriptions/lifecycle";
 import {
 	PRORATION_CREDIT_NOT_SUPPORTED_MESSAGE,
 	SUBSCRIPTION_PRORATION_PURPOSE_KEY,
@@ -1402,11 +1414,6 @@ const AGENT_QUOTE_EXPIRE_SOURCES = agentQuoteLifecycle.sources({
 const INVOICE_LINE_PAGE = 100;
 
 const SUBSCRIPTION_ITEM_PAGE = 500;
-
-const ENDED_SUBSCRIPTION_STATUSES = [
-	SubscriptionStatus.CANCELED,
-	SubscriptionStatus.INCOMPLETE_EXPIRED,
-];
 
 type MeterLineWindow = {
 	meterId: string;
@@ -8159,9 +8166,22 @@ export const createInternalAdapter = (
 						});
 					} else if (sub.status === SubscriptionStatus.INCOMPLETE) {
 						sub =
-							(await update("subscriptions", [{ field: "id", value: sub.id }], {
-								status: SubscriptionStatus.ACTIVE,
-							})) ?? sub;
+							(await update(
+								"subscriptions",
+								[
+									{ field: "id", value: sub.id },
+									{
+										field: "status",
+										value: SUBSCRIPTION_PAYMENT_SUCCEEDED_SOURCES,
+										operator: "in",
+									},
+								],
+								{
+									status: transitionSubscription(sub.status, {
+										type: "PAYMENT_SUCCEEDED",
+									}),
+								},
+							)) ?? sub;
 					}
 				}
 
@@ -8796,7 +8816,7 @@ export const createInternalAdapter = (
 
 			const scheduledCancelStatus = {
 				field: "status",
-				value: [SubscriptionStatus.ACTIVE, SubscriptionStatus.TRIALING],
+				value: SCHEDULED_CANCEL_SOURCES,
 				operator: "in" as const,
 			};
 
@@ -8838,14 +8858,7 @@ export const createInternalAdapter = (
 						{ field: "id", value: subscriptionId },
 						{
 							field: "status",
-							value: [
-								SubscriptionStatus.INCOMPLETE,
-								SubscriptionStatus.TRIALING,
-								SubscriptionStatus.ACTIVE,
-								SubscriptionStatus.PAST_DUE,
-								SubscriptionStatus.UNPAID,
-								SubscriptionStatus.PAUSED,
-							],
+							value: SUBSCRIPTION_CANCEL_SOURCES,
 							operator: "in",
 						},
 						...(endsAtPeriodEnd
@@ -9035,7 +9048,7 @@ export const createInternalAdapter = (
 					{ field: "id", value: subscriptionId },
 					{
 						field: "status",
-						value: [SubscriptionStatus.ACTIVE, SubscriptionStatus.TRIALING],
+						value: SUBSCRIPTION_PAUSE_SOURCES,
 						operator: "in",
 					},
 					{
@@ -9101,18 +9114,25 @@ export const createInternalAdapter = (
 				firstPrice !== undefined;
 			if (restartPeriod) await requireDatabaseTransaction(adapter);
 
+			const resume = {
+				type: "RESUME",
+				trialRemaining:
+					current.trial_end !== null &&
+					current.trial_end.getTime() > now.getTime(),
+			} as const;
+			if (!canTransitionSubscription(current.status, resume)) return null;
 			const result = await update(
 				"subscriptions",
 				[
 					{ field: "id", value: subscriptionId },
-					{ field: "status", value: SubscriptionStatus.PAUSED },
+					{
+						field: "status",
+						value: SUBSCRIPTION_RESUME_SOURCES,
+						operator: "in",
+					},
 				],
 				{
-					status:
-						current.trial_end !== null &&
-						current.trial_end.getTime() > now.getTime()
-							? SubscriptionStatus.TRIALING
-							: SubscriptionStatus.ACTIVE,
+					status: transitionSubscription(current.status, resume),
 					paused_at: null,
 					resumes_at: null,
 					...(restartPeriod && firstPrice
@@ -10126,7 +10146,7 @@ export const createInternalAdapter = (
 				paused_at?: number | null;
 				resumes_at?: number | null;
 			},
-			expectedPriorStatuses?: SubscriptionStatus[],
+			expectedPriorStatuses: SubscriptionStatus[],
 		): Promise<SubscriptionResponse | null> => {
 			const existing = await findOne("subscriptions", [
 				{ field: "id", value: subscriptionId },
@@ -10140,15 +10160,11 @@ export const createInternalAdapter = (
 				"subscriptions",
 				[
 					{ field: "id", value: subscriptionId },
-					...(expectedPriorStatuses
-						? [
-								{
-									field: "status",
-									value: expectedPriorStatuses,
-									operator: "in" as const,
-								},
-							]
-						: []),
+					{
+						field: "status",
+						value: expectedPriorStatuses,
+						operator: "in" as const,
+					},
 				],
 				{
 					status: data.status,
@@ -10188,10 +10204,7 @@ export const createInternalAdapter = (
 				},
 			);
 
-			if (!updated) {
-				if (expectedPriorStatuses) return null;
-				throw new Error("Failed to update subscription");
-			}
+			if (!updated) return null;
 
 			const subscriptionItems = await findMany("subscription_items", [
 				{ field: "subscription_id", value: subscriptionId },
@@ -16015,14 +16028,7 @@ export const createInternalAdapter = (
 					{ field: "id", value: subscriptionId },
 					{
 						field: "status",
-						value: [
-							SubscriptionStatus.INCOMPLETE,
-							SubscriptionStatus.TRIALING,
-							SubscriptionStatus.ACTIVE,
-							SubscriptionStatus.PAST_DUE,
-							SubscriptionStatus.UNPAID,
-							SubscriptionStatus.PAUSED,
-						],
+						value: SUBSCRIPTION_CANCEL_SOURCES,
 						operator: "in",
 					},
 				],
