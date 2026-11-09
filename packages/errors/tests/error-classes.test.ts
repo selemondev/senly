@@ -75,7 +75,7 @@ describe("specialized API errors", () => {
 			new IdempotencyKeyReuseError("customers.create"),
 			"IdempotencyKeyReuseError",
 			"IDEMPOTENCY_KEY_REUSE",
-			400,
+			422,
 		],
 		[
 			new IdempotencyInProgressError("customers.create"),
