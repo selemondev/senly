@@ -6536,12 +6536,6 @@ export const createInternalAdapter = (
 
 				if (!updated) throw new Error("Product not found");
 
-				if (data.active === false) {
-					await update("prices", [{ field: "product_id", value: productId }], {
-						active: false,
-					});
-				}
-
 				let defaultPrice: PriceResponse | null = null;
 				if (updated.default_price_id) {
 					const price = await findOne("prices", [
