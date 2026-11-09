@@ -29,3 +29,12 @@ export const useConnectionCheck = (
 
 	return { checking, lastCheck, check };
 };
+
+export const shownCheck = (
+	manual: ConnectionCheck | null,
+	polled: ConnectionCheck | null,
+): ConnectionCheck | null => {
+	if (polled === null) return manual;
+	if (manual === null) return polled.error === null ? null : polled;
+	return manual.at.getTime() >= polled.at.getTime() ? manual : polled;
+};

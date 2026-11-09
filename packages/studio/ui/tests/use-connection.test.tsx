@@ -14,8 +14,14 @@ import { ConnectorError } from "../src/lib/connector";
 import type { Handshake } from "../src/lib/connector";
 import { useConnection } from "../src/shell/use-connection";
 import type { Connection } from "../src/shell/use-connection";
-import { useConnectionCheck } from "../src/shell/use-connection-check";
-import type { ConnectionCheckState } from "../src/shell/use-connection-check";
+import {
+	shownCheck,
+	useConnectionCheck,
+} from "../src/shell/use-connection-check";
+import type {
+	ConnectionCheck,
+	ConnectionCheckState,
+} from "../src/shell/use-connection-check";
 
 const HANDSHAKE: Handshake = {
 	connectorVersion: "0.4.0",
@@ -215,5 +221,34 @@ describe("useConnectionCheck", () => {
 		});
 		expect(current().checking).toBe(false);
 		expect(current().lastCheck?.error).toBe(UNREACHABLE);
+	});
+});
+
+describe("shownCheck", () => {
+	const ok = (seconds: number): ConnectionCheck => ({
+		error: null,
+		at: new Date(seconds * 1000),
+	});
+	const lost = (seconds: number): ConnectionCheck => ({
+		error: UNREACHABLE,
+		at: new Date(seconds * 1000),
+	});
+
+	it("shows nothing while the polls succeed and no one checked", () => {
+		expect(shownCheck(null, ok(10))).toBeNull();
+		expect(shownCheck(null, null)).toBeNull();
+	});
+
+	it("shows a failed poll even when no one checked", () => {
+		expect(shownCheck(null, lost(10))).toEqual(lost(10));
+	});
+
+	it("shows a manual check over an older poll", () => {
+		expect(shownCheck(lost(20), ok(10))).toEqual(lost(20));
+	});
+
+	it("shows a newer poll over an older manual check", () => {
+		expect(shownCheck(ok(10), lost(20))).toEqual(lost(20));
+		expect(shownCheck(lost(10), ok(20))).toEqual(ok(20));
 	});
 });
