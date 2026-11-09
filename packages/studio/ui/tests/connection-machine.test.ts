@@ -194,6 +194,24 @@ describe("connection machine", () => {
 		expect(start(input).read().state).toBe(state);
 	});
 
+	it("ignores the cached result when it arrives again as an event", () => {
+		const connection = start({
+			handshake: HANDSHAKE,
+			error: UNREACHABLE,
+			at: 10,
+		});
+		connection.fail(10);
+		expect(connection.read()).toMatchObject({
+			state: "connected",
+			failures: 1,
+		});
+		connection.fail(20);
+		expect(connection.read()).toMatchObject({
+			state: "disconnected",
+			failures: 2,
+		});
+	});
+
 	it("counts a cached failed poll as the first failure", () => {
 		const connection = start({
 			handshake: HANDSHAKE,
