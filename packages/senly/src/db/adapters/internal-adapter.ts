@@ -11692,20 +11692,6 @@ export const createInternalAdapter = (
 			return result ? paymentIntentResponse(result) : null;
 		},
 
-		cancelPaymentIntent: async (paymentIntentId: string) => {
-			const result = await update(
-				"payment_intents",
-				[{ field: "id", value: paymentIntentId }],
-				{
-					status: PaymentIntentStatus.CANCELED,
-					canceled_at: now(),
-				},
-			);
-			if (!result)
-				throw new Error(`Payment intent ${paymentIntentId} not found`);
-			return paymentIntentResponse(result);
-		},
-
 		findPaymentIntentsByCustomer: async (customerId, status) => {
 			const filters: Where[] = [{ field: "customer_id", value: customerId }];
 			if (status) filters.push({ field: "status", value: status });
@@ -11816,26 +11802,6 @@ export const createInternalAdapter = (
 				if (page.length < limit) break;
 			}
 			return due.slice(0, limit);
-		},
-
-		updatePaymentIntentStatus: async (
-			intentId: string,
-			data: {
-				status: PaymentIntentStatus;
-				provider_transaction_id?: string;
-				provider_metadata?: Record<string, unknown>;
-				last_error?: PaymentError | null;
-				completed_at?: Date | null;
-				canceled_at?: Date | null;
-			},
-		) => {
-			const result = await update(
-				"payment_intents",
-				[{ field: "id", value: intentId }],
-				data,
-			);
-			if (!result) throw new Error(`Payment intent ${intentId} not found`);
-			return paymentIntentResponse(result);
 		},
 
 		updatePaymentIntentStatusIfCurrent: async (
