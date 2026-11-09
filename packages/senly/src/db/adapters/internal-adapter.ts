@@ -2254,6 +2254,9 @@ const webhookEndpointSigningState = (
 	url: result.url,
 	is_active: result.is_active,
 	deleted: result.deleted,
+	// SAFETY: disabled_reason is the webhook_endpoint_disabled_reason enum, whose values are WebhookEndpointDisabledReason.
+	disabled_reason:
+		result.disabled_reason as WebhookEndpointDisabledReason | null,
 	secret_sealed: result.secret_sealed ?? null,
 	previous_secret_sealed: result.previous_secret_sealed ?? null,
 	previous_secret_expires_at: result.previous_secret_expires_at ?? null,

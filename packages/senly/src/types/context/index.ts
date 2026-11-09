@@ -218,6 +218,7 @@ export type WebhookEndpointSigningState = {
 	url: string;
 	is_active: boolean;
 	deleted: boolean;
+	disabled_reason: WebhookEndpointDisabledReason | null;
 	secret_sealed: string | null;
 	previous_secret_sealed: string | null;
 	previous_secret_expires_at: Date | null;
