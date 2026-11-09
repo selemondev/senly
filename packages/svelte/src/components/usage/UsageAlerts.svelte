@@ -115,7 +115,7 @@
 	function commit(change: UsageAlertsValue) {
 		const next = withoutEmptyUsageAlertRules(change);
 		valueSync = emitUsageAlertsValue(valueSync, next);
-		uncontrolled = next;
+		if (value === undefined) uncontrolled = next;
 		value = next;
 		onChange?.(next);
 		saveActor.send({ type: "EDIT" });

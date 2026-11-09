@@ -515,6 +515,24 @@ describe("UsageAlerts value binding", () => {
 		expect(screen.getAllByRole("status").at(-1)!.textContent?.trim()).toBe("");
 	});
 
+	it("returns to the value it started with when the host stops passing value", async () => {
+		const onChange = vi.fn();
+		const { rerender } = render(UsageAlerts, {
+			meters,
+			value: saved,
+			onChange,
+			onSave: () => {},
+		});
+		const user = userEvent.setup();
+
+		await user.click(within(document.body, "API calls", "100%"));
+		await rerender({ value: onChange.mock.lastCall![0] });
+		await rerender({ value: undefined });
+		expect(
+			within(document.body, "API calls", "100%").getAttribute("aria-pressed"),
+		).toBe("false");
+	});
+
 	it("resets the rows when the host passes value again after leaving it unset", async () => {
 		const { rerender } = render(UsageAlerts, {
 			meters,
