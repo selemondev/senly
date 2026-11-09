@@ -94,6 +94,7 @@ import { PersonalizationDialog } from "./personalization";
 import { ReportIssueDialog } from "./report-issue";
 import { useSession } from "./session";
 import type { StudioSession } from "./session";
+import { useConnection } from "./use-connection";
 
 const PALETTE_HOTKEY: RawHotkey = { key: "K", mod: true };
 const THEME_HOTKEY: RawHotkey = { key: "L", mod: true, shift: true };
@@ -479,9 +480,10 @@ const ConnectedShell = ({
 	onToggleTheme: () => void;
 	onSelectTheme: (next: Theme) => void;
 }) => {
-	const { data: handshake, error, refetch } = useHandshake(session.client);
-	const [lastError, setLastError] = useState<Error | null>(null);
-	if (error !== null && error !== lastError) setLastError(error);
+	const handshakeQuery = useHandshake(session.client);
+	const { refetch } = handshakeQuery;
+	const connection = useConnection(handshakeQuery);
+	const handshake = connection.handshake ?? undefined;
 	const testClocksOn = useTestClocksEnabled(
 		createDomainClient(session.client, session.pairing),
 		handshake,
@@ -656,11 +658,11 @@ const ConnectedShell = ({
 		return (
 			<>
 				<BareFrame theme={theme} onToggleTheme={onToggleTheme}>
-					{lastError === null ? (
+					{connection.error === null ? (
 						<ConnectorLoading />
 					) : (
 						<ConnectorErrorState
-							error={lastError}
+							error={connection.error}
 							baseUrl={session.client.target}
 							onRetry={async () => {
 								await refetch();
