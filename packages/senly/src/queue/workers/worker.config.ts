@@ -2,6 +2,7 @@ import type { EmailAdapter } from "@senly/email";
 import { EmailDeliveryError } from "@senly/email";
 import { WebhookDeliveryError } from "@senly/errors";
 import { createWorkerLog } from "@senly/logger";
+import { paymentIntentLifecycle } from "@senly/machines/payment_intent/payment_intent.transition.machine";
 import type { RefundStatus } from "@senly/shared";
 import {
 	EventsEnum,
@@ -186,6 +187,10 @@ import {
 	settleExhaustedInvoiceAutoCharge,
 	sweepDueRows,
 } from "./worker";
+
+const PAYMENT_FAILED_SOURCES = paymentIntentLifecycle.sources({
+	type: "PAYMENT_FAILED",
+});
 
 export interface WorkerDependencies {
 	context: PaymentContext;
@@ -1473,11 +1478,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 				const paymentIntent =
 					await internalAdapter.updatePaymentIntentStatusIfCurrent(
 						paymentIntentId,
-						[
-							PaymentIntentStatus.REQUIRES_CONFIRMATION,
-							PaymentIntentStatus.REQUIRES_ACTION,
-							PaymentIntentStatus.PROCESSING,
-						],
+						PAYMENT_FAILED_SOURCES,
 						{
 							status: PaymentIntentStatus.FAILED,
 							last_error: paymentError,

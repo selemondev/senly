@@ -186,10 +186,11 @@ describe.skipIf(skip !== null)(
 				customer_id: customer.id,
 				provider: PaymentProviders.DARAJA,
 			});
-			await kit.internalAdapter.updatePaymentIntentStatus(intent.id, {
-				status: PaymentIntentStatus.SUCCEEDED,
-				completed_at: new Date(),
-			});
+			await kit.internalAdapter.updatePaymentIntentStatusIfCurrent(
+				intent.id,
+				[PaymentIntentStatus.REQUIRES_CONFIRMATION],
+				{ status: PaymentIntentStatus.SUCCEEDED, completed_at: new Date() },
+			);
 			return {
 				scope: `refund.create:${intent.id}`,
 				send: (body, key) =>
@@ -760,10 +761,11 @@ describe.skipIf(skip !== null)(
 					customer_id: customer.id,
 					provider: PaymentProviders.DARAJA,
 				});
-				await kit.internalAdapter.updatePaymentIntentStatus(intent.id, {
-					status: PaymentIntentStatus.SUCCEEDED,
-					completed_at: new Date(),
-				});
+				await kit.internalAdapter.updatePaymentIntentStatusIfCurrent(
+					intent.id,
+					[PaymentIntentStatus.REQUIRES_CONFIRMATION],
+					{ status: PaymentIntentStatus.SUCCEEDED, completed_at: new Date() },
+				);
 				return intent;
 			};
 

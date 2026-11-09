@@ -73,9 +73,9 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 		}, 120_000);
 
 		const seedProrationInvoice = async () => {
-			const phone = "+254712345678";
+			const phone = `+2547${String(Math.floor(Math.random() * 1e8)).padStart(8, "0")}`;
 			const customer = await kit.internalAdapter.createCustomer({
-				email: "proration-queue-down@example.com",
+				email: `proration-queue-down-${crypto.randomUUID()}@example.com`,
 				first_name: "Achieng",
 				phone_number: phone,
 			});
@@ -125,6 +125,10 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 					quantity: 1,
 					proration_behavior: "ALWAYS_INVOICE",
 				}),
+			);
+			await kit.pool.query(
+				"update invoices set status = 'OPEN' where subscription_id = $1 and description = 'Proration adjustment'",
+				[stripPrefix(subscription.id)],
 			);
 			return subscription;
 		};
@@ -190,6 +194,60 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			expect(await prorationIntents(subscription.id)).toMatchObject([
 				{ status: PaymentIntentStatus.REQUIRES_CONFIRMATION },
 			]);
+		});
+
+		it("keeps an intent PROCESSING when a worker claimed its prompt before the enqueue call failed", async () => {
+			const subscription = await seedProrationInvoice();
+			const noop = () => {};
+			const claimedThenTimedOut = {
+				payment: {
+					add: async (
+						_name: string,
+						job: {
+							data: { payment_intent_id: string; initiation_attempt?: string };
+						},
+					) => {
+						await kit.internalAdapter.claimPaymentInitiationAttempt(
+							job.data.payment_intent_id,
+							job.data.initiation_attempt,
+						);
+						throw new Error("Command timed out");
+					},
+				},
+			};
+			// SAFETY: the auto-charge reads only these context fields and calls only payment.add.
+			const context = {
+				options: { version: "2026-08-27" },
+				version: "2026-08-27",
+				appName: "test",
+				baseURL: "https://merchant.example.com",
+				tunnelURL: "",
+				adapter: kit.adapter,
+				internalAdapter: kit.internalAdapter,
+				internalQueues: claimedThenTimedOut,
+				runtimeEvents: { emit: <T>(value: T) => value },
+				requestId: "proration-claimed-prompt-test",
+				plugins: [],
+				pluginEvents: {},
+				logger: { debug: noop, info: noop, warn: noop, error: noop },
+			} as unknown as PaymentContext;
+
+			const thrown = await startSubscriptionProrationAutoCharge(
+				{ context },
+				subscription.id,
+				new Set([SUBSCRIPTION_PRORATION_UPDATE_PURPOSE]),
+			).then(
+				() => null,
+				(error: unknown) => error,
+			);
+
+			expect({
+				code: (thrown as ApiError | null)?.errorCode,
+				intents: await prorationIntents(subscription.id),
+			}).toMatchObject({
+				code: "PAYMENT_INITIATION_FAILED",
+				intents: [{ status: PaymentIntentStatus.PROCESSING }],
+			});
 		});
 	},
 );
