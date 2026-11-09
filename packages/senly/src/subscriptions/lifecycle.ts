@@ -36,6 +36,18 @@ export const SCHEDULED_CANCEL_SOURCES = [
 
 export const DUNNING_EXHAUSTED_UNPAID_SOURCES = [SubscriptionStatus.PAST_DUE];
 
+export const ENDED_SUBSCRIPTION_STATUSES = subscriptionLifecycle
+	.graph()
+	.states.filter((state) => state.final)
+	.map((state) => state.status);
+
+export const ENTITLED_SUBSCRIPTION_STATUSES: ReadonlySet<string> = new Set([
+	SubscriptionStatus.ACTIVE,
+	SubscriptionStatus.TRIALING,
+	SubscriptionStatus.PAST_DUE,
+	SubscriptionStatus.PAUSED,
+]);
+
 const SUBSCRIPTION_STATUSES: ReadonlySet<string> = new Set(
 	subscriptionLifecycle.statuses,
 );
