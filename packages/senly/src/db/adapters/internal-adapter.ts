@@ -122,6 +122,10 @@ import {
 	isReversalRecheckDue,
 	REFUND_STATUS_STALE_AFTER_MS,
 } from "@/core/payments/refund-reversal-claim";
+import {
+	availablePriceWhere,
+	priceAvailability,
+} from "@/core/prices/availability";
 import type {
 	AgentAuthorizationPolicyResponse,
 	PaymentLinkResponse,
@@ -6807,8 +6811,7 @@ export const createInternalAdapter = (
 		): Promise<PriceResponse[]> => {
 			const prices = await findMany("prices", [
 				{ field: "product_id", value: productId },
-				{ field: "archived_at", value: null },
-				{ field: "active", value: true },
+				...availablePriceWhere,
 			]);
 
 			return prices.map((price) => priceResponse(price));
@@ -7826,11 +7829,12 @@ export const createInternalAdapter = (
 						throw new Error(`Price ${item.price_id} not found`);
 					}
 
-					if (price.archived_at) {
+					const availability = priceAvailability(price);
+					if (availability === "archived") {
 						throw new Error(`Price ${item.price_id} is archived`);
 					}
 
-					if (!price.active) {
+					if (availability === "inactive") {
 						throw new Error(`Price ${item.price_id} is not active`);
 					}
 
@@ -8330,11 +8334,12 @@ export const createInternalAdapter = (
 							throw new Error(`Price ${item.price_id} not found`);
 						}
 
-						if (price.archived_at) {
+						const availability = priceAvailability(price);
+						if (availability === "archived") {
 							throw new Error(`Price ${item.price_id} is archived`);
 						}
 
-						if (!price.active) {
+						if (availability === "inactive") {
 							throw new Error(`Price ${item.price_id} is not active`);
 						}
 
