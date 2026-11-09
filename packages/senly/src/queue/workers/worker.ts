@@ -163,7 +163,6 @@ import {
 	holdsReversalClaim,
 	isReversalClaimedByAnotherRefund,
 	isReversalFailureUnconfirmed,
-	isReversalRequestOutstanding,
 	REVERSAL_CLAIMED_BY_ANOTHER_REFUND,
 	REVERSAL_FAILURE_CONFIRMED_AT,
 	REVERSAL_REQUESTED_AT,
@@ -3122,23 +3121,27 @@ export const markRefundInitiationExhausted = async (
 	refundId: string,
 	cause: unknown,
 ) => {
-	const refund = await internalAdapter.findRefundById(refundId);
-	if (!refund || refund.status !== RefundStatus.PROCESSING) return;
-	if (isReversalRequestOutstanding(refund)) {
-		await internalAdapter.updateRefund(refundId, {
+	const marked = await changeReversalUnderLock(
+		adapter,
+		internalAdapter,
+		refundId,
+		{ type: "OUTCOME_UNKNOWN" },
+		(current) => ({
 			last_error: paymentErrorFor(
 				"reversal_outcome_unknown",
 				realClock.now(),
 				null,
-				refund.provider,
+				current.provider,
 			),
 			provider_metadata: {
-				...(refund.provider_metadata as Record<string, unknown>),
+				...(current.provider_metadata as Record<string, unknown>),
 				...outcomeUnknownMetadata,
 			},
-		});
-		return;
-	}
+		}),
+	);
+	if (marked) return;
+	const refund = await internalAdapter.findRefundById(refundId);
+	if (!refund) return;
 	await markRefundInitiationFailed(
 		context,
 		internalAdapter,
