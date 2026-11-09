@@ -134,7 +134,7 @@ describe("useConnection", () => {
 
 		await poll(UNREACHABLE);
 		expect(latest()).toMatchObject({
-			state: "disconnected",
+			state: "connected",
 			handshake: HANDSHAKE,
 			error: UNREACHABLE,
 		});
@@ -142,6 +142,7 @@ describe("useConnection", () => {
 		await poll(UNREACHABLE);
 		expect(latest()).toMatchObject({
 			state: "disconnected",
+			handshake: HANDSHAKE,
 			error: UNREACHABLE,
 		});
 
