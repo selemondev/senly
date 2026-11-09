@@ -7,6 +7,7 @@ import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { runWithTransaction } from "@/core/context";
 import { now, realClock } from "@/core/context/clock";
 import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
+import { isInitiationOutcomeUnknown } from "@/core/providers/daraja/initiation-outcome";
 import {
 	currentReversalRequest,
 	retiredReversalRequests,
@@ -175,7 +176,6 @@ export const requeueStoredReversalResult = async (
 const sendStateSchema = z.object({
 	[REVERSAL_REQUESTED_AT]: z.number().optional().catch(undefined),
 	awaiting_receipt: z.boolean().optional().catch(undefined),
-	initiation_outcome: z.string().optional().catch(undefined),
 	processing_attempt: z.number().int().positive().optional().catch(undefined),
 	reversal_attempts: z.number().int().optional().catch(undefined),
 });
@@ -189,7 +189,7 @@ export const isReversalRequestOutstanding = (refund: {
 	const state = sendState(refund);
 	return (
 		state[REVERSAL_REQUESTED_AT] !== undefined ||
-		state.initiation_outcome === "unknown"
+		isInitiationOutcomeUnknown(refund.provider_metadata)
 	);
 };
 
@@ -390,7 +390,7 @@ const isUnconfirmedReversal = (refund: RefundResponse, nowMs: number) => {
 	const state = sendState(refund);
 	const requestedAt =
 		state[REVERSAL_REQUESTED_AT] ??
-		(state.initiation_outcome === "unknown"
+		(isInitiationOutcomeUnknown(refund.provider_metadata)
 			? refund.created_at * 1000
 			: undefined);
 	return (
