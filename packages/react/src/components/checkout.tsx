@@ -696,7 +696,7 @@ export function Checkout({
 					spellCheck={input.type === "email" ? false : undefined}
 					className="senly-checkout__input"
 					value={input.value}
-					disabled={processing}
+					disabled={locked}
 					aria-invalid={message ? true : undefined}
 					aria-describedby={message ? errorId : undefined}
 					onChange={(event) => {
@@ -1205,7 +1205,7 @@ export function Checkout({
 										<input
 											type="checkbox"
 											checked={business}
-											disabled={processing}
+											disabled={locked}
 											onChange={(event) => setBusiness(event.target.checked)}
 										/>
 										<span>{businessLabel}</span>
