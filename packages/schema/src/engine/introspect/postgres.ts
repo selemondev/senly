@@ -41,10 +41,11 @@ left join pg_class ref on ref.oid = con.confrelid
 where n.nspname = current_schema() and con.contype in ('p', 'u', 'f', 'c')
 order by cl.relname, con.conname`;
 
-const TRIGGERS_SQL = `select cl.relname as table_name, t.tgname as trigger_name
+const TRIGGERS_SQL = `select cl.relname as table_name, t.tgname as trigger_name, p.prosrc as body
 from pg_trigger t
 join pg_class cl on cl.oid = t.tgrelid
 join pg_namespace n on n.oid = cl.relnamespace
+join pg_proc p on p.oid = t.tgfoid
 where n.nspname = current_schema() and not t.tgisinternal
 order by cl.relname, t.tgname`;
 
@@ -208,6 +209,7 @@ export const introspectPostgres = async (
 		triggers: triggers.rows.map((row) => ({
 			table: text(row, "table_name"),
 			trigger: text(row, "trigger_name"),
+			body: optionalText(row, "body"),
 		})),
 	});
 	const live: LiveSchema = {

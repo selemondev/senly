@@ -136,10 +136,9 @@ export const paymentIntentSchema = defineTable(
 			.columns(table.invoiceId)
 			.references((schema) => schema.invoiceSchema!.id!)
 			.onDelete("set_null"),
-		paymentIntentTerminalFreeze: freezeWhen(table.status, [
-			"SUCCEEDED",
-			"CANCELED",
-		]),
+		paymentIntentTerminalFreeze: freezeWhen(table.status, ["SUCCEEDED"], {
+			writable: [table.providerMetadata, table.lastError, table.updatedAt],
+		}),
 		paymentIntentsTestClockIdxIndex: index("payment_intents_test_clock_idx").on(
 			table.testClockId,
 		),

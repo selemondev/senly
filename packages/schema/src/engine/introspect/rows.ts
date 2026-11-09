@@ -12,7 +12,7 @@ export const groupTables = (rows: {
 	columns: { table: string; column: LiveColumn }[];
 	indexes: { table: string; index: LiveIndex }[];
 	constraints: { table: string; constraint: LiveConstraint }[];
-	triggers: { table: string; trigger: string }[];
+	triggers: { table: string; trigger: string; body: string | null }[];
 }): LiveTable[] => {
 	const tables = new Map<string, LiveTable>();
 	for (const { table, column } of rows.columns) {
@@ -35,8 +35,11 @@ export const groupTables = (rows: {
 	for (const { table, constraint } of rows.constraints) {
 		tables.get(table)?.constraints.push(constraint);
 	}
-	for (const { table, trigger } of rows.triggers) {
-		tables.get(table)?.triggers.push(trigger);
+	for (const { table, trigger, body } of rows.triggers) {
+		const entry = tables.get(table);
+		if (!entry) continue;
+		entry.triggers.push(trigger);
+		if (body !== null) (entry.triggerBodies ??= {})[trigger] = body;
 	}
 	return [...tables.values()];
 };

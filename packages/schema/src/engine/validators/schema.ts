@@ -690,6 +690,27 @@ const validateMutationGuards = (
 					});
 				}
 			}
+			for (const writable of guard.predicate.writable ?? []) {
+				if (!findColumnByName(table, writable)) {
+					issues.push({
+						level: "error",
+						code: "invalid_guard_column",
+						message: `Table "${table.name}" declares ${helper} with writable column "${writable}", which the table does not have.`,
+						table: table.name,
+						column: writable,
+						constraint: guard.name,
+					});
+				} else if (writable === guard.predicate.column) {
+					issues.push({
+						level: "error",
+						code: "writable_freeze_column",
+						message: `Table "${table.name}" declares ${helper} with its own column "${writable}" as writable. A frozen row could then leave the frozen state.`,
+						table: table.name,
+						column: writable,
+						constraint: guard.name,
+					});
+				}
+			}
 		}
 	}
 };
