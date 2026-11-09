@@ -6395,7 +6395,7 @@ export const createInternalAdapter = (
 							product.default_price_data.transform_quantity?.divide_by ?? null,
 						transform_quantity_round:
 							product.default_price_data.transform_quantity?.round ?? null,
-						active: product.active ?? true,
+						active: true,
 						metadata: product.default_price_data.metadata ?? {},
 						...priceTimestamps,
 					});
@@ -6520,7 +6520,7 @@ export const createInternalAdapter = (
 							data.default_price_data.transform_quantity?.divide_by ?? null,
 						transform_quantity_round:
 							data.default_price_data.transform_quantity?.round ?? null,
-						active: data.active ?? existingProduct.active ?? true,
+						active: true,
 						metadata: data.default_price_data.metadata ?? {},
 						...priceTimestamps,
 					});
@@ -6535,12 +6535,6 @@ export const createInternalAdapter = (
 				);
 
 				if (!updated) throw new Error("Product not found");
-
-				if (data.active === false) {
-					await update("prices", [{ field: "product_id", value: productId }], {
-						active: false,
-					});
-				}
 
 				let defaultPrice: PriceResponse | null = null;
 				if (updated.default_price_id) {
@@ -6557,16 +6551,23 @@ export const createInternalAdapter = (
 		deleteProduct: async (
 			productId: string,
 		): Promise<ProductDeleteResponse> => {
-			await update("products", [{ field: "id", value: productId }], {
-				deleted: true,
-				deleted_at: realClock.now(),
-			});
+			return runWithTransaction(adapter, async () => {
+				await update("products", [{ field: "id", value: productId }], {
+					deleted: true,
+					deleted_at: realClock.now(),
+				});
+				await updateMany(
+					"prices",
+					[{ field: "product_id", value: productId }],
+					{ active: false },
+				);
 
-			return {
-				id: addPrefix("products", productId),
-				object: "product",
-				deleted: true,
-			};
+				return {
+					id: addPrefix("products", productId),
+					object: "product" as const,
+					deleted: true as const,
+				};
+			});
 		},
 
 		listProducts: async (

@@ -261,6 +261,8 @@ const INVOICE_ERROR_CODES: Readonly<Record<string, DomainErrorCode>> = {
 	INVOICE_NOT_FINALIZED: "invoice_status_changed",
 	PAYMENT_IN_PROGRESS: "payment_in_progress",
 	PRICE_NOT_FOUND: "invalid_input",
+	PRICE_NOT_ACTIVE: "invalid_input",
+	PRODUCT_NOT_ACTIVE: "invalid_input",
 };
 
 export const toInvoiceDomainError = (
@@ -337,6 +339,7 @@ export const CHECKOUT_SESSION_ERROR_CODES: Readonly<
 	CUSTOMER_NOT_FOUND: "invalid_input",
 	PRICE_NOT_FOUND: "invalid_input",
 	PRICE_NOT_ACTIVE: "invalid_input",
+	PRODUCT_NOT_ACTIVE: "invalid_input",
 	PRICE_TYPE_MISMATCH: "invalid_input",
 };
 

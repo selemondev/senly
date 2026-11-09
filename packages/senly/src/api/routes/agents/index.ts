@@ -1101,6 +1101,7 @@ export const createAgentQuote = (rateLimiter: RateLimiters) =>
 											"AGENT_POLICY_PROVIDER_NOT_ALLOWED",
 											"CURRENCY_MISMATCH",
 											"PRICE_NOT_ACTIVE",
+											"PRODUCT_NOT_ACTIVE",
 											"PRICE_NOT_QUOTABLE",
 											"PRICE_TYPE_MISMATCH",
 											"PRODUCT_TYPE_REQUIRED",

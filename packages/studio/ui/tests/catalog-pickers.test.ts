@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { CustomerSummary } from "../../src/lanes/domain/contract";
 import {
 	customerSelectLabel,
+	lineProductQuery,
 	usageCustomerOption,
 } from "../src/components/catalog-pickers";
 
@@ -83,6 +84,17 @@ describe("usageCustomerOption", () => {
 			label: "Amina Achieng",
 			hint: "Needs an external ID",
 			disabled: true,
+		});
+	});
+});
+
+describe("lineProductQuery", () => {
+	it("offers only active products to checkout and invoice lines", () => {
+		expect(lineProductQuery("")).toEqual({ limit: 10, active: true });
+		expect(lineProductQuery("shuka")).toEqual({
+			limit: 10,
+			active: true,
+			search: "shuka",
 		});
 	});
 });

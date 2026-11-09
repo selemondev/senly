@@ -851,7 +851,9 @@ describe.skipIf(writeSkip !== null)(
 			senly = createSenly({
 				appName: "studio-catalog-writes-test",
 				baseURL: "http://127.0.0.1:4983",
-				secret: "studio-catalog-writes-test-secret",
+				secret: Buffer.from("studio-catalog-writes-test-secret").toString(
+					"base64",
+				),
 				database: kit.pool,
 				redis: ioRedisAdapter({ client: client as never }),
 			} as never) as never;
@@ -892,7 +894,7 @@ describe.skipIf(writeSkip !== null)(
 			expect(audit.rows.map((row) => row.action)).toEqual(["CREATE"]);
 		});
 
-		it("archiving a product deactivates every price on it", async () => {
+		it("archiving a product leaves its prices active", async () => {
 			const created = await createProduct(senly.$api, {
 				name: "Growth",
 				default_price_data: { unit_amount: 1_000, currency: "KES" },
@@ -914,10 +916,10 @@ describe.skipIf(writeSkip !== null)(
 				`select "active" from "prices" where "product_id" = $1`,
 				[rowId(created.id)],
 			);
-			expect(after.rows.map((row) => row.active)).toEqual([false, false]);
+			expect(after.rows.map((row) => row.active)).toEqual([true, true]);
 		});
 
-		it("refuses to delete a product with a live price, then deletes it", async () => {
+		it("refuses to delete an active product with a live price, then deletes it once archived", async () => {
 			const created = await createProduct(senly.$api, {
 				name: "Scale",
 				default_price_data: { unit_amount: 5_000, currency: "KES" },
@@ -930,15 +932,21 @@ describe.skipIf(writeSkip !== null)(
 			);
 			expect(refused.code).toBe("invalid_input");
 			expect(refused.message).toBe(
-				"Cannot delete a product with active prices. Deactivate all prices first.",
+				"Cannot delete an active product with active prices. Deactivate the product or all its prices first.",
 			);
 
-			await senly.$api.prices.archive({ params: { id: priceId } });
+			await setProductActive(senly.$api, created.id, false);
 
 			expect(await deleteProduct(senly.$api, created.id)).toEqual({
 				id: created.id,
 				deleted: true,
 			});
+
+			const price = await kit.pool.query<{ active: boolean }>(
+				`select "active" from "prices" where "id" = $1`,
+				[rowId(priceId)],
+			);
+			expect(price.rows.map((row) => row.active)).toEqual([false]);
 		});
 
 		it("runs the graduated sequence to an active price with its three tiers", async () => {
