@@ -1,7 +1,9 @@
 import { BenefitGrantStatus } from "@senly/shared";
-import { createMachine } from "xstate";
+import { setup } from "xstate";
 
-export const benefitGrantMachine = createMachine({
+export const benefitGrantMachine = setup({
+	types: {} as { events: BenefitGrantEvent },
+}).createMachine({
 	id: "benefit_grant",
 	initial: BenefitGrantStatus.PENDING,
 	states: {

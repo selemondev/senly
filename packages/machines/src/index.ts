@@ -6,6 +6,7 @@ export * from "./checkout_session/checkout_session.machine";
 export * from "./checkout_session/checkout_session.transition.machine";
 export * from "./invoice/invoice.machine";
 export * from "./invoice/invoice.transition.machine";
+export * from "./lifecycle";
 export * from "./payment_intent/payment_intent.machine";
 export * from "./payment_intent/payment_intent.transition.machine";
 export * from "./refund/refund.machine";

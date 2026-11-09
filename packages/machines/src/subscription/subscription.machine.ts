@@ -1,7 +1,9 @@
 import { SubscriptionStatus } from "@senly/shared";
-import { createMachine } from "xstate";
+import { setup } from "xstate";
 
-export const subscriptionMachine = createMachine({
+export const subscriptionMachine = setup({
+	types: {} as { events: SubscriptionEvent },
+}).createMachine({
 	id: "subscription",
 	initial: SubscriptionStatus.INCOMPLETE,
 	states: {
