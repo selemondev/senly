@@ -8,6 +8,7 @@ import {
 	type TestClockOutcomeName,
 } from "@senly/errors";
 import type { PaymentError } from "@senly/errors/types";
+import { paymentIntentLifecycle } from "@senly/machines/payment_intent/payment_intent.transition.machine";
 import type {
 	AuditAction,
 	AuditActor,
@@ -2379,6 +2380,12 @@ const NON_TERMINAL_PAYMENT_INTENT_STATUSES = [
 	PaymentIntentStatus.PROCESSING,
 	PaymentIntentStatus.REQUIRES_ACTION,
 ];
+const CONFIRMABLE_PAYMENT_INTENT_STATUSES = paymentIntentLifecycle.sources({
+	type: "CONFIRM",
+});
+const UPDATABLE_PAYMENT_INTENT_STATUSES = paymentIntentLifecycle.sources({
+	type: "UPDATE",
+});
 const TEST_CLOCK_EVENT_ORDER: readonly TestClockDueEvent["type"][] = [
 	"meter_credit_expiry",
 	"renewal",
@@ -11582,11 +11589,7 @@ export const createInternalAdapter = (
 					{ field: "id", value: intentId },
 					{
 						field: "status",
-						value: [
-							PaymentIntentStatus.REQUIRES_CONFIRMATION,
-							PaymentIntentStatus.REQUIRES_ACTION,
-							PaymentIntentStatus.FAILED,
-						],
+						value: UPDATABLE_PAYMENT_INTENT_STATUSES,
 						operator: "in",
 					},
 				],
@@ -11674,11 +11677,7 @@ export const createInternalAdapter = (
 					{ field: "id", value: paymentIntentId },
 					{
 						field: "status",
-						value: [
-							PaymentIntentStatus.REQUIRES_CONFIRMATION,
-							PaymentIntentStatus.REQUIRES_ACTION,
-							PaymentIntentStatus.FAILED,
-						],
+						value: CONFIRMABLE_PAYMENT_INTENT_STATUSES,
 						operator: "in",
 					},
 				],
