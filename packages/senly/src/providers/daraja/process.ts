@@ -320,12 +320,15 @@ const comparablePhone = (phoneNumber: string | undefined | null) => {
 export const mayOwnUnrecordedStkPrompt = (
 	intent: Pick<
 		PaymentIntentResponse,
-		"status" | "provider_metadata" | "provider_transaction_id"
+		"status" | "provider_metadata" | "provider_transaction_id" | "created_at"
 	>,
 	checkoutRequestId: string,
 ) =>
-	(intent.status === PaymentIntentStatus.PROCESSING &&
-		awaitsUnrecordedStkPrompt(intent)) ||
+	(awaitsUnrecordedStkPrompt(intent) &&
+		(intent.status === PaymentIntentStatus.PROCESSING ||
+			(intent.status === PaymentIntentStatus.FAILED &&
+				intent.created_at * 1000 >=
+					realClock.now().getTime() - UNRECORDED_STK_PROMPT_WINDOW_MS))) ||
 	earlierCheckoutRequestIds(intent).includes(checkoutRequestId);
 
 const findIntentForUnrecordedStkPrompt = async (
@@ -356,7 +359,8 @@ const findIntentForUnrecordedStkPrompt = async (
 	const phone = comparablePhone(callback.phone_number);
 	const [match, ...others] = candidates.filter(
 		(intent) =>
-			intent.status === PaymentIntentStatus.PROCESSING &&
+			(intent.status === PaymentIntentStatus.PROCESSING ||
+				intent.status === PaymentIntentStatus.FAILED) &&
 			awaitsUnrecordedStkPrompt(intent) &&
 			phone !== null &&
 			comparablePhone(intent.phone_number) === phone &&
