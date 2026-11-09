@@ -5,6 +5,7 @@ import { createWorkerLog } from "@senly/logger";
 import {
 	transitionWebhookDelivery,
 	webhookDeliveryLifecycle,
+	webhookEndpointHealth,
 } from "@senly/machines";
 import type { RefundStatus } from "@senly/shared";
 import {
@@ -422,7 +423,24 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 		}
 
 		const { delivery, endpoint } = found;
-		if (!endpoint || endpoint.deleted || !endpoint.is_active) {
+		const sendAt = realClock.now();
+		const health = endpoint
+			? webhookEndpointHealth(
+					{
+						deleted: endpoint.deleted,
+						isActive: endpoint.is_active,
+						disabledReason: endpoint.disabled_reason,
+						failingSince: endpoint.failing_since,
+						throttledUntil: endpoint.throttled_until,
+					},
+					sendAt,
+				)
+			: ({ status: "deleted" } as const);
+		if (
+			!endpoint ||
+			health.status === "deleted" ||
+			health.status === "disabled"
+		) {
 			await internalAdapter.updateWebhookDeliveryStatusIfCurrent(
 				delivery_id,
 				ENDPOINT_INACTIVE_SOURCES,
@@ -436,14 +454,12 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 		}
 
 		const endpointId = addPrefix("webhook_endpoints", endpoint.id);
-		const sendAt = realClock.now();
-		const throttledUntil = endpoint.throttled_until;
 		if (
+			health.status === "throttled" &&
 			webhookDeliveryLifecycle.can(delivery.status, { type: "THROTTLE" }) &&
-			throttledUntil !== null &&
-			throttledUntil > sendAt &&
 			sendAt.getTime() - job.timestamp < WEBHOOK_THROTTLE_JOB_AGE_CAP_MS
 		) {
+			const throttledUntil = health.until;
 			await internalAdapter.updateWebhookDeliveryStatusIfCurrent(
 				delivery_id,
 				[delivery.status],
