@@ -8,6 +8,8 @@ export const DARAJA_CALL_TIMEOUT_MS = 30_000;
 
 export const DARAJA_BREAKER_RESET_MS = 30_000;
 
+export type CircuitBreakerState = "open" | "half_open" | "closed";
+
 export const isBreakerOpen = (error: unknown): boolean =>
 	typeof error === "object" &&
 	error !== null &&
@@ -26,7 +28,7 @@ export const createProviderCircuitBreakers = () => {
 	});
 
 	for (const breaker of [darajaFn]) {
-		const emitCircuitLog = (state: "open" | "half_open" | "closed") => {
+		const emitCircuitLog = (state: CircuitBreakerState) => {
 			const log = createLogContext({
 				domain: "circuit_breaker",
 				action: "provider.state_change",

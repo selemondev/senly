@@ -3,6 +3,8 @@ import CircuitBreaker from "opossum";
 
 import { realClock } from "@/core/context/clock";
 
+import type { CircuitBreakerState } from "./index";
+
 export const WEBHOOK_BREAKER_LIMIT = 1_000;
 
 export const WEBHOOK_BREAKER_IDLE_MS = 15 * 60_000;
@@ -13,6 +15,12 @@ export interface WebhookCircuitBreakers {
 	readonly size: number;
 	shutdown(): void;
 }
+
+const STATE_MESSAGES = {
+	open: "Webhook circuit breaker opened",
+	half_open: "Webhook circuit breaker half-open",
+	closed: "Webhook circuit breaker closed",
+} as const satisfies Record<CircuitBreakerState, string>;
 
 const createWebhookBreaker = (endpointId: string): CircuitBreaker => {
 	const breaker = new CircuitBreaker(async <T>(fn: () => Promise<T>) => fn(), {
@@ -25,7 +33,7 @@ const createWebhookBreaker = (endpointId: string): CircuitBreaker => {
 		volumeThreshold: 10,
 	});
 
-	breaker.on("open", () => {
+	const emitCircuitLog = (state: CircuitBreakerState) => {
 		const log = createLogContext({
 			domain: "circuit_breaker",
 			action: "webhook.state_change",
@@ -33,26 +41,19 @@ const createWebhookBreaker = (endpointId: string): CircuitBreaker => {
 				endpoint_id: endpointId,
 			},
 			details: {
-				state: "open",
+				state,
 			},
-			outcome: "failed",
+			outcome: state === "open" ? "failed" : "info",
 		});
-		log.error("Webhook circuit breaker opened");
-	});
-	breaker.on("close", () => {
-		const log = createLogContext({
-			domain: "circuit_breaker",
-			action: "webhook.state_change",
-			related: {
-				endpoint_id: endpointId,
-			},
-			details: {
-				state: "closed",
-			},
-			outcome: "info",
-		});
-		log.info("Webhook circuit breaker closed");
-	});
+		if (state === "open") {
+			log.error(STATE_MESSAGES.open);
+		} else {
+			log.info(STATE_MESSAGES[state]);
+		}
+	};
+	breaker.on("open", () => emitCircuitLog("open"));
+	breaker.on("halfOpen", () => emitCircuitLog("half_open"));
+	breaker.on("close", () => emitCircuitLog("closed"));
 	return breaker;
 };
 
