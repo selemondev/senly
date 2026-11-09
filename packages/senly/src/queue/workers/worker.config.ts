@@ -36,6 +36,7 @@ import {
 	recordC2BStatusVerificationOutcome,
 	verifyC2BWithTransactionStatus,
 } from "@/core/payments/c2b-status-verification";
+import { initiationAttempt } from "@/core/payments/initiation-attempt";
 import { paymentErrorFromCause } from "@/core/payments/payment-error";
 import {
 	formatPullWindowDate,
@@ -1453,6 +1454,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 		}
 
 		const paymentIntentId = job.data.data.payment_intent_id;
+		const jobAttempt = job.data.data.initiation_attempt;
 		const paymentError = paymentErrorFromCause(
 			job.data.data.provider,
 			err,
@@ -1466,6 +1468,12 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 			execute: async () => {
 				if (live?.invoice_id) {
 					await internalAdapter.lockInvoiceWithOwners(live.invoice_id);
+				}
+				await internalAdapter.lockPaymentIntent(paymentIntentId);
+				const locked =
+					await internalAdapter.findPaymentIntentById(paymentIntentId);
+				if (!locked || initiationAttempt(locked) !== jobAttempt) {
+					return { paymentIntent: null, invoiceFailure: null };
 				}
 				const paymentIntent =
 					await internalAdapter.updatePaymentIntentStatusIfCurrent(
