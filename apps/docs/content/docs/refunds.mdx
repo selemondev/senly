@@ -75,6 +75,8 @@ An `amount` below the remaining refundable balance makes a partial refund. One p
 | `FAILED`     | The reversal failed; the refund can be processed again or canceled. |
 | `CANCELED`   | Canceled; `canceled_at` set. Final.                                 |
 
+[Refund statuses](/docs/lifecycles/refund) lists each status and the moves allowed from it.
+
 These webhook events follow a refund:
 
 | Event               | Sent when                           | `data`                                       |
