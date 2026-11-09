@@ -2220,6 +2220,8 @@ const ENDPOINT_INACTIVE_SOURCES = webhookDeliveryLifecycle.sources({
 	type: "ENDPOINT_INACTIVE",
 });
 
+const CLAIM_SOURCES = webhookDeliveryLifecycle.sources({ type: "CLAIM" });
+
 const REPLAY_SOURCES = webhookDeliveryLifecycle.sources({ type: "REPLAY" });
 
 const webhookEndpointResponse = (result: DbWebhookEndpoint) => ({
@@ -15032,12 +15034,12 @@ export const createInternalAdapter = (
 
 		findPendingWebhookDeliveries: async (before) => {
 			const pendingWithoutRetryAt = await findMany("webhook_deliveries", [
-				{ field: "status", value: "PENDING" },
+				{ field: "status", value: CLAIM_SOURCES, operator: "in" },
 				{ field: "next_retry_at", value: null },
 			]);
 
 			const pendingReadyToRetry = await findMany("webhook_deliveries", [
-				{ field: "status", value: "PENDING" },
+				{ field: "status", value: CLAIM_SOURCES, operator: "in" },
 				{ field: "next_retry_at", value: before, operator: "lte" },
 			]);
 

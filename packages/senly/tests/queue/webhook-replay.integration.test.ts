@@ -236,9 +236,9 @@ describe.skipIf(skip !== null)(
 					if (job.attemptsMade + 1 !== lostAttemptWrite) {
 						await database.internalAdapter.updateWebhookDeliveryStatusIfCurrent(
 							stripPrefix(jobData.delivery_id),
-							[WebHookStatus.PENDING],
+							[WebHookStatus.PENDING, WebHookStatus.RETRYING],
 							{
-								status: WebHookStatus.PENDING,
+								status: WebHookStatus.RETRYING,
 								headers: {},
 								attempts: job.attemptsMade + 1,
 							},
@@ -358,7 +358,7 @@ describe.skipIf(skip !== null)(
 			["10 seconds", "failed", 10_000],
 			["2 minutes", "waiting", 120_000],
 		] as const)(
-			"reconcile of a PENDING delivery whose last attempt write was lost and whose job failed %s ago leaves the job %s",
+			"reconcile of a RETRYING delivery whose last attempt write was lost and whose job failed %s ago leaves the job %s",
 			async (_age, expectedState, ageMs) => {
 				const { delivery, jobData } = await seedDelivery();
 				const exhaustedJob = await exhaustAttempts(
@@ -371,7 +371,7 @@ describe.skipIf(skip !== null)(
 					database.internalAdapter,
 					new Error("socket hang up"),
 				);
-				expect(await deliveryStatus(delivery.id)).toBe(WebHookStatus.PENDING);
+				expect(await deliveryStatus(delivery.id)).toBe(WebHookStatus.RETRYING);
 				const client = new Redis(redis.connection as RedisOptions);
 				try {
 					await client.hset(
