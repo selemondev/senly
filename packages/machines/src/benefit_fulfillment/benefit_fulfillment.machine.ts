@@ -1,8 +1,10 @@
 import { BenefitFulfillmentStatus } from "@senly/shared";
-import { createMachine } from "xstate";
+import { setup } from "xstate";
 
 /** State machine for the external delivery of a benefit grant. */
-export const benefitFulfillmentMachine = createMachine({
+export const benefitFulfillmentMachine = setup({
+	types: {} as { events: BenefitFulfillmentEvent },
+}).createMachine({
 	id: "benefit_fulfillment",
 	initial: BenefitFulfillmentStatus.PENDING,
 	states: {

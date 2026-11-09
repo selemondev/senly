@@ -1,7 +1,9 @@
 import { PaymentIntentStatus } from "@senly/shared";
-import { createMachine } from "xstate";
+import { setup } from "xstate";
 
-export const paymentIntentMachine = createMachine({
+export const paymentIntentMachine = setup({
+	types: {} as { events: PaymentIntentEvent },
+}).createMachine({
 	id: "payment_intent",
 	initial: PaymentIntentStatus.REQUIRES_CONFIRMATION,
 	states: {

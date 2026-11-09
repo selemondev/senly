@@ -1,8 +1,13 @@
 import { RefundStatus } from "@senly/shared";
-import { createMachine } from "xstate";
+import { setup } from "xstate";
 
-export const refundMachine = createMachine({
+export const refundMachine = setup({
 	types: {} as { events: RefundEvent },
+	guards: {
+		reversalClaimedByAnotherRefund: ({ event }) =>
+			event.type === "CANCEL" && event.reversalClaimedByAnotherRefund === true,
+	},
+}).createMachine({
 	id: "refund",
 	initial: RefundStatus.PENDING,
 	states: {
@@ -18,7 +23,7 @@ export const refundMachine = createMachine({
 				REFUND_FAILED: RefundStatus.FAILED,
 				CANCEL: {
 					target: RefundStatus.CANCELED,
-					guard: ({ event }) => event.reversalClaimedByAnotherRefund === true,
+					guard: "reversalClaimedByAnotherRefund",
 				},
 			},
 		},
