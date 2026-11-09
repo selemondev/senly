@@ -29,6 +29,10 @@ const initiationMetadataSchema = z
 			.array(z.string())
 			.optional()
 			.catch(undefined),
+		prompt_phone_numbers: z
+			.record(z.string(), z.string())
+			.optional()
+			.catch(undefined),
 	})
 	.catch({});
 
@@ -166,6 +170,10 @@ export const claimedInitiationMetadata = (
 export const earlierCheckoutRequestIds = (intent: IntentMetadata) =>
 	initiationMetadataSchema.parse(intent.provider_metadata)
 		.earlier_checkout_request_ids ?? [];
+
+export const promptPhoneNumbers = (intent: IntentMetadata) =>
+	initiationMetadataSchema.parse(intent.provider_metadata)
+		.prompt_phone_numbers ?? {};
 
 export const awaitsUnrecordedStkPrompt = (
 	intent: Pick<

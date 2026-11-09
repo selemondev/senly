@@ -52,6 +52,7 @@ export interface PaymentStatusCheckJobData {
 	max_attempts: number;
 	merchant_request_id?: string;
 	initiation_attempt?: string;
+	phone_number?: string;
 }
 
 export interface RefundInitiationJobData {

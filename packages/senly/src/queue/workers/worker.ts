@@ -138,6 +138,7 @@ import {
 	hasInitiationClaim,
 	initiationAttempt,
 	isUnsentPaymentIntent,
+	promptPhoneNumbers,
 	providerMetadataRecord,
 	stkAttemptState,
 } from "@/core/payments/initiation-attempt";
@@ -784,9 +785,12 @@ const pushStk = async (
 		}
 		const attemptState = stkAttemptState(current, data.initiation_attempt);
 		if (attemptState === "prompt_stored" && current.provider_transaction_id) {
-			await scheduleFirstStkStatusCheck(queues, data, {
-				checkoutRequestId: current.provider_transaction_id,
-			});
+			await scheduleFirstStkStatusCheck(
+				queues,
+				data,
+				{ checkoutRequestId: current.provider_transaction_id },
+				current.phone_number,
+			);
 		} else if (attemptState === "sent_without_prompt") {
 			await recordUnknownInitiationOutcome(
 				context,
@@ -853,6 +857,7 @@ const pushStk = async (
 					queues,
 					data,
 					pushCall,
+					paymentIntent.phone_number,
 				);
 			}
 			return;
@@ -896,9 +901,15 @@ const pushStk = async (
 			data.payment_intent_id,
 			data.initiation_attempt,
 			prompt,
+			paymentIntent.phone_number,
 		);
 	} catch (error) {
-		await scheduleFirstStkStatusCheck(queues, data, prompt);
+		await scheduleFirstStkStatusCheck(
+			queues,
+			data,
+			prompt,
+			paymentIntent.phone_number,
+		);
 		context.logger.warn(
 			"Could not store the STK prompt reference; the scheduled status check stores it",
 			{
@@ -920,7 +931,12 @@ const pushStk = async (
 	});
 
 	try {
-		await scheduleFirstStkStatusCheck(queues, data, prompt);
+		await scheduleFirstStkStatusCheck(
+			queues,
+			data,
+			prompt,
+			paymentIntent.phone_number,
+		);
 	} catch (error) {
 		context.logger.warn(
 			"Could not schedule the STK status check; the status poll queries this prompt instead",
@@ -944,6 +960,7 @@ const scheduleFirstStkStatusCheck = (
 	queues: InternalQueues,
 	data: PaymentInitiationJobData,
 	prompt: StkPrompt,
+	phoneNumber: string,
 ) =>
 	schedulePaymentStatusCheck(
 		queues,
@@ -954,6 +971,7 @@ const scheduleFirstStkStatusCheck = (
 			provider_transaction_id: prompt.checkoutRequestId,
 			merchant_request_id: prompt.merchantRequestId,
 			initiation_attempt: data.initiation_attempt,
+			phone_number: phoneNumber,
 			attempt: 1,
 			max_attempts: STK_STATUS_RETRY_DELAYS_MS.length,
 		},
@@ -965,6 +983,7 @@ const recordStkPrompt = async (
 	paymentIntentId: string,
 	attempt: string | undefined,
 	prompt: Required<StkPrompt>,
+	phoneNumber: string,
 ): Promise<StkInitiationAttemptState | null> => {
 	let recorded: StkInitiationAttemptState | null = null;
 	const written = await internalAdapter.updatePaymentIntentUnderLock(
@@ -973,6 +992,10 @@ const recordStkPrompt = async (
 			recorded = next;
 			const earlier = earlierCheckoutRequestIds(current);
 			const replaced = current.provider_transaction_id;
+			const promptPhones = {
+				...promptPhoneNumbers(current),
+				[prompt.checkoutRequestId]: phoneNumber,
+			};
 			if (next === "superseded") {
 				return replaced === prompt.checkoutRequestId ||
 					earlier.includes(prompt.checkoutRequestId)
@@ -984,6 +1007,7 @@ const recordStkPrompt = async (
 									...earlier,
 									prompt.checkoutRequestId,
 								],
+								prompt_phone_numbers: promptPhones,
 							},
 						};
 			}
@@ -1007,6 +1031,7 @@ const recordStkPrompt = async (
 						replaced && replaced !== prompt.checkoutRequestId
 							? [...earlier, replaced]
 							: earlier,
+					prompt_phone_numbers: promptPhones,
 				},
 			};
 		}),
@@ -1020,6 +1045,7 @@ const recordLateStkPrompt = async (
 	queues: InternalQueues,
 	data: PaymentInitiationJobData,
 	pushCall: Promise<STKPushResponse>,
+	phoneNumber: string,
 ) => {
 	let late: STKPushResponse;
 	try {
@@ -1048,9 +1074,10 @@ const recordLateStkPrompt = async (
 			data.payment_intent_id,
 			data.initiation_attempt,
 			prompt,
+			phoneNumber,
 		);
 		if (recorded === "prompt_stored") {
-			await scheduleFirstStkStatusCheck(queues, data, prompt);
+			await scheduleFirstStkStatusCheck(queues, data, prompt, phoneNumber);
 		}
 	} catch (error) {
 		context.logger.warn(
@@ -2217,13 +2244,15 @@ const settlePaymentCallback = async (
 			data.result_code,
 			realClock.now(),
 		);
-		const unrecordedAttemptMetadata = awaitsUnrecordedStkPrompt(paymentIntent)
-			? Object.fromEntries(
-					Object.entries(providerMetadataRecord(paymentIntent)).filter(
-						([key]) => UNRECORDED_ATTEMPT_METADATA_KEYS.includes(key),
-					),
-				)
-			: {};
+		const awaitsUnrecordedPrompt = awaitsUnrecordedStkPrompt(paymentIntent);
+		const keptPromptMetadata = Object.fromEntries(
+			Object.entries(providerMetadataRecord(paymentIntent)).filter(
+				([key]) =>
+					key === "prompt_phone_numbers" ||
+					(awaitsUnrecordedPrompt &&
+						UNRECORDED_ATTEMPT_METADATA_KEYS.includes(key)),
+			),
+		);
 
 		const paymentIntentFailed = await (async () => {
 			try {
@@ -2253,7 +2282,7 @@ const settlePaymentCallback = async (
 								{
 									status: PaymentIntentStatus.FAILED,
 									provider_metadata: {
-										...unrecordedAttemptMetadata,
+										...keptPromptMetadata,
 										...stkResultMetadata(data, merchantRequestId),
 									},
 									last_error: paymentError,
@@ -2495,6 +2524,7 @@ const checkPaymentStatus = async (
 						checkoutRequestId: data.provider_transaction_id,
 						merchantRequestId: data.merchant_request_id,
 					},
+					data.phone_number ?? paymentIntent.phone_number,
 				)
 			: null;
 	if (

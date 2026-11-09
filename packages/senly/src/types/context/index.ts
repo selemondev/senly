@@ -1102,6 +1102,7 @@ export interface InternalAdapter<
 			phone_number?: string;
 			description?: string;
 			metadata?: Metadata;
+			provider_metadata?: Record<string, unknown>;
 		},
 	): Promise<PaymentIntentResponse | null>;
 	confirmPaymentIntent(
