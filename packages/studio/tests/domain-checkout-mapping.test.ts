@@ -254,6 +254,7 @@ describe("toCheckoutSessionDomainError", () => {
 			[404, "CUSTOMER_NOT_FOUND", "invalid_input", 400],
 			[404, "PRICE_NOT_FOUND", "invalid_input", 400],
 			[400, "PRICE_NOT_ACTIVE", "invalid_input", 400],
+			[400, "PRODUCT_NOT_ACTIVE", "invalid_input", 400],
 			[400, "PRICE_TYPE_MISMATCH", "invalid_input", 400],
 			[400, "IDEMPOTENCY_KEY_REUSE", "invalid_input", 400],
 		];

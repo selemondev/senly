@@ -778,8 +778,8 @@ export const ProductArchiveDialog = ({
 						{priceCount === 0
 							? "Archiving hides this product from new checkouts. Existing subscriptions keep running."
 							: priceCount === 1
-								? "Archiving hides this product from new checkouts and deactivates its price. Existing subscriptions keep running. Unarchiving later leaves it inactive."
-								: `Archiving hides this product from new checkouts and deactivates all ${priceCount} of its prices. Existing subscriptions keep running. Unarchiving later leaves them inactive.`}
+								? "Its price stops selling in new checkouts, subscriptions and payment links. Existing subscriptions keep renewing."
+								: `Its ${priceCount} prices stop selling in new checkouts, subscriptions and payment links. Existing subscriptions keep renewing.`}
 					</AlertDialogDescription>
 				</AlertDialogHeader>
 				<AlertDialogFooter>

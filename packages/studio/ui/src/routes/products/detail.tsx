@@ -85,6 +85,7 @@ import {
 	ProductDeleteDialog,
 	ProductEditDialog,
 } from "./write";
+import { productDeleteBlock } from "./write-form";
 
 const route = getRouteApi("/products/$id");
 
@@ -493,14 +494,15 @@ export const ProductDetailPage = (): ReactElement => {
 			loading: { title: "Unarchiving product", description: unarchiveName },
 			success: {
 				title: "Product unarchived",
-				description: "Its prices stay inactive until each one is activated.",
+				description: "Its prices can be sold again.",
 			},
 			failure: "Couldn't unarchive product",
 		}),
 		[unarchiveProduct, unarchiving, unarchiveName],
 	);
 	const deletable =
-		loaded !== undefined && loaded.prices.every((price) => !price.active);
+		loaded !== undefined &&
+		productDeleteBlock(loaded.product, loaded.prices) === null;
 	const actions = useMemo<StudioAction[]>(() => {
 		if (!writable) return [];
 		const pageActions: StudioAction[] = [
@@ -671,7 +673,7 @@ export const ProductDetailPage = (): ReactElement => {
 		events,
 		benefits,
 	} = detail.data;
-	const activePrices = prices.filter((price) => price.active).length;
+	const deleteBlock = productDeleteBlock(product, prices);
 	const rows = showArchived ? [...prices, ...archivedPrices] : prices;
 	const good = product.type === "good";
 	const landingPartial =
@@ -762,11 +764,7 @@ export const ProductDetailPage = (): ReactElement => {
 								id: "delete",
 								label: "Delete product…",
 								destructive: true,
-								disabledReason:
-									readOnly ??
-									(activePrices > 0
-										? `archive its ${activePrices} active price${activePrices === 1 ? "" : "s"} first`
-										: null),
+								disabledReason: readOnly ?? deleteBlock,
 								onSelect: () => setRemoving(true),
 							},
 						]}
