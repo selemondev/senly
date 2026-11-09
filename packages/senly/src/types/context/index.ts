@@ -1934,13 +1934,14 @@ export interface InternalAdapter<
 	findTransactionsByPaymentIntent(
 		payment_intent_id: string,
 	): Promise<TransactionResponse[]>;
-	updateTransactionStatus(
+	updateTransactionStatusIfCurrent(
 		transaction_id: string,
+		currentStatuses: TransactionStatus[],
 		data: {
 			status: TransactionStatus;
 			provider_metadata?: Record<string, unknown>;
 		},
-	): Promise<TransactionResponse>;
+	): Promise<TransactionResponse | null>;
 
 	createPaymentReceipt(data: {
 		provider: Providers;

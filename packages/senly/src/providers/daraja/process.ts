@@ -1,4 +1,5 @@
 import { ProviderEventRecordStatus } from "@senly/machines/provider_event_record/provider_event_record.machine";
+import { transactionLifecycle } from "@senly/machines/transaction/transaction.transition.machine";
 import {
 	EventsEnum,
 	InvoiceStatus,
@@ -19,7 +20,10 @@ import { stripPrefix } from "@/core/db/utils";
 import { isUniqueConstraintViolation } from "@/core/idempotency";
 import { checkInvoicePaymentAmount } from "@/core/invoices/partial-payments";
 import { isCallbackAmountAcceptable } from "@/core/payments/callback-amount";
-import { recordExternalReversal } from "@/core/payments/external-reversal";
+import {
+	recordExternalReversal,
+	REVERSIBLE_TRANSACTION_STATUSES,
+} from "@/core/payments/external-reversal";
 import {
 	awaitsUnrecordedStkPrompt,
 	earlierCheckoutRequestIds,
@@ -192,6 +196,21 @@ export const mapDarajaTransactionStatus = (status?: string) => {
 		default:
 			return null;
 	}
+};
+
+const PROVIDER_REPORT_SOURCES = {
+	[TransactionStatus.COMPLETED]: transactionLifecycle.sources({
+		type: "PROVIDER_STATUS_REPORTED",
+		status: TransactionStatus.COMPLETED,
+	}),
+	[TransactionStatus.FAILED]: transactionLifecycle.sources({
+		type: "PROVIDER_STATUS_REPORTED",
+		status: TransactionStatus.FAILED,
+	}),
+	[TransactionStatus.REVERSED]: transactionLifecycle.sources({
+		type: "PROVIDER_STATUS_REPORTED",
+		status: TransactionStatus.REVERSED,
+	}),
 };
 
 type DarajaProcessingContext = Pick<
@@ -456,7 +475,8 @@ export type TransactionStatusResultRejection =
 	| "unknown_originator_conversation"
 	| "c2b_not_confirmed"
 	| "c2b_contradicted"
-	| "c2b_conflicting_confirmations";
+	| "c2b_conflicting_confirmations"
+	| "transaction_status_not_allowed";
 
 const INITIATOR_ERROR_RESULT_CODES = new Set<number | string>([
 	21, 2001, 2028, 8006,
@@ -583,25 +603,33 @@ const settleReversedPayment = async (
 						const current = await internalAdapter.findTransactionById(
 							transaction.id,
 						);
-						if (current?.status === TransactionStatus.COMPLETED) {
-							const reversed = await internalAdapter.updateTransactionStatus(
-								current.id,
-								{
-									status: TransactionStatus.REVERSED,
-									provider_metadata: {
-										...current.provider_metadata,
-										...statusResult,
-										...(alreadyRecorded && existing
-											? {
-													external_reversal: {
-														refund_id: existing.id,
-														provider_reference: transaction.provider_reference,
-													},
-												}
-											: {}),
-									},
-								},
-							);
+						const reversed =
+							current &&
+							REVERSIBLE_TRANSACTION_STATUSES.includes(
+								current.status as TransactionStatus,
+							)
+								? await internalAdapter.updateTransactionStatusIfCurrent(
+										current.id,
+										REVERSIBLE_TRANSACTION_STATUSES,
+										{
+											status: TransactionStatus.REVERSED,
+											provider_metadata: {
+												...current.provider_metadata,
+												...statusResult,
+												...(alreadyRecorded && existing
+													? {
+															external_reversal: {
+																refund_id: existing.id,
+																provider_reference:
+																	transaction.provider_reference,
+															},
+														}
+													: {}),
+											},
+										},
+									)
+								: null;
+						if (reversed) {
 							const idempotencyKey = generateEventIdempotencyKey(
 								EventsEnum.TRANSACTION_REVERSED,
 								reversed.id,
@@ -885,7 +913,9 @@ export const processTransactionStatusResult = async (
 		options?.providerCallbackId,
 	);
 	let providerEventRecordId: string | undefined;
-	const recordStatusResult = async () => {
+	const recordStatusResult = async (
+		status: ProviderEventRecordStatus = ProviderEventRecordStatus.PROCESSED,
+	) => {
 		try {
 			const providerEventRecord = await runInSavepoint(() =>
 				context.internalAdapter.createProviderEventRecord({
@@ -895,7 +925,7 @@ export const processTransactionStatusResult = async (
 					event_type: "transaction.status.result",
 					raw_payload: serializeProviderPayload(redactCallbackBody(body)),
 					payload_hash: hashProviderPayload(body),
-					status: ProviderEventRecordStatus.PROCESSED,
+					status,
 					processed_at: realClock.now(),
 				}),
 			);
@@ -909,7 +939,9 @@ export const processTransactionStatusResult = async (
 
 	if (
 		transaction.type === Transaction.PAYMENT &&
-		transaction.status === TransactionStatus.COMPLETED &&
+		REVERSIBLE_TRANSACTION_STATUSES.includes(
+			transaction.status as TransactionStatus,
+		) &&
 		mappedStatus === TransactionStatus.REVERSED
 	) {
 		const reversal = await settleReversedPayment(
@@ -927,14 +959,38 @@ export const processTransactionStatusResult = async (
 		};
 	}
 
-	await context.internalAdapter.updateTransactionStatus(transaction.id, {
-		status: mappedStatus,
-		provider_metadata: {
-			...transaction.provider_metadata,
-			...statusResult,
-		},
-	});
-	await recordStatusResult();
+	const updated =
+		await context.internalAdapter.updateTransactionStatusIfCurrent(
+			transaction.id,
+			PROVIDER_REPORT_SOURCES[mappedStatus],
+			{
+				status: mappedStatus,
+				provider_metadata: {
+					...transaction.provider_metadata,
+					...statusResult,
+				},
+			},
+		);
+	if (!updated) {
+		context.logger?.warn(
+			"Ignoring Daraja transaction status Result: the transaction cannot move to the reported status",
+			{
+				code: "DARAJA_TRANSACTION_STATUS_RESULT_IGNORED",
+				transactionId: transaction.id,
+				currentStatus: transaction.status,
+				reportedStatus: mappedStatus,
+				provider: {
+					provider: PaymentProviders.DARAJA,
+					providerTransactionId: providerReference,
+				},
+			},
+		);
+	}
+	await recordStatusResult(
+		updated
+			? ProviderEventRecordStatus.PROCESSED
+			: ProviderEventRecordStatus.IGNORED,
+	);
 
 	return {
 		received: true as const,
@@ -942,6 +998,9 @@ export const processTransactionStatusResult = async (
 		transaction_id: transaction.id,
 		provider_event_record_id: providerEventRecordId,
 		result,
+		...(updated
+			? {}
+			: { rejection: "transaction_status_not_allowed" as const }),
 	};
 };
 
