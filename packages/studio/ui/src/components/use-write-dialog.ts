@@ -15,7 +15,6 @@ export type WriteDialogOptions<TErrors> = {
 	seed?: () => void;
 	resume?: () => void;
 	clearForm?: () => void;
-	keepErrors?: boolean;
 };
 
 export type WriteDialog<TErrors> = {
@@ -60,15 +59,7 @@ export const useWriteDialog = <TErrors>(
 				seed: () => latest.current.seed?.(),
 				resume: () => latest.current.resume?.(),
 				clearForm: () => latest.current.clearForm?.(),
-				clearErrors: ({ event }) => {
-					if (
-						latest.current.keepErrors === true &&
-						(event.type === "OPENED" || event.type === "CLOSE")
-					) {
-						return;
-					}
-					setErrors(latest.current.noErrors);
-				},
+				clearErrors: () => setErrors(latest.current.noErrors),
 				close: () => latest.current.onOpenChange(false),
 			},
 		}),

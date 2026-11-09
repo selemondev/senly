@@ -535,7 +535,6 @@ export const CustomerCreateDialog = ({
 		noErrors: {},
 		resetRequests: create.reset,
 		clearForm: () => setValues(EMPTY_CUSTOMER_FORM),
-		keepErrors: true,
 	});
 	const { errors, setErrors, pending } = dialog;
 	const [body, focusInvalid] = useInvalidFocus(FIELD_ORDER);

@@ -458,7 +458,6 @@ export const ProductCreateDialog = ({
 			setValues(emptyProductForm());
 			setPrice(null);
 		},
-		keepErrors: true,
 	});
 	const { setErrors, pending } = dialog;
 	const { product: errors, price: priceErrors } = dialog.errors;

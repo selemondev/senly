@@ -204,7 +204,6 @@ export const UsageEventRecordSheet = ({
 		noErrors: {},
 		resetRequests: create.reset,
 		clearForm: () => setValues(emptyUsageEventForm()),
-		keepErrors: true,
 	});
 	const { errors, setErrors, pending } = dialog;
 	const body = useRef<HTMLDivElement>(null);

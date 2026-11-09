@@ -626,7 +626,6 @@ export const DiscountCreateSheet = ({
 		noErrors: {},
 		resetRequests: create.reset,
 		clearForm: () => setValues(emptyDiscountForm()),
-		keepErrors: true,
 	});
 	const { errors, setErrors, pending } = dialog;
 	const [body, focusInvalid] = useInvalidFocus(CREATE_ORDER);

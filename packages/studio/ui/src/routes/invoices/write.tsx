@@ -238,7 +238,6 @@ export const InvoiceCreateSheet = ({
 		noErrors: {},
 		resetRequests: create.reset,
 		clearForm: () => setValues(emptyInvoiceForm()),
-		keepErrors: true,
 	});
 	const { errors, setErrors, pending } = dialog;
 	const body = useRef<HTMLDivElement>(null);

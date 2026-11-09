@@ -130,7 +130,6 @@ export const CheckoutSessionCreateSheet = ({
 		noErrors: {},
 		resetRequests: create.reset,
 		clearForm: () => setValues(emptyCheckoutForm()),
-		keepErrors: true,
 	});
 	const { errors, setErrors, pending } = dialog;
 	const body = useRef<HTMLDivElement>(null);
