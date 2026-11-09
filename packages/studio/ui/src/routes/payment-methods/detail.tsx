@@ -47,6 +47,7 @@ import { encodeFilter, initialTableSearch } from "../database/search";
 import type { TableSearch } from "../database/search";
 import { initialEventsSearch } from "../events/search";
 import { InvoiceStatusBadge } from "../invoices/detail";
+import { invoiceDueDate } from "../invoices/format";
 import { SubscriptionStatusBadge } from "../subscriptions/detail";
 import { initialPaymentMethodsSearch } from "./search";
 import {
@@ -190,7 +191,17 @@ const INVOICE_COLUMNS: ReadonlyArray<DomainColumn<ChargedInvoice>> = [
 		header: "Due",
 		kind: "date",
 		priority: 2,
-		cell: (row) => <TimeCell iso={row.dueDate} format="date" prefix="Due" />,
+		cell: (row) => {
+			const status = invoiceStatusSchema.safeParse(row.status);
+			const due = status.success
+				? invoiceDueDate({ status: status.data, dueDate: row.dueDate })
+				: row.dueDate;
+			return due === null ? (
+				muted
+			) : (
+				<TimeCell iso={due} format="date" prefix="Due" />
+			);
+		},
 	},
 ];
 
