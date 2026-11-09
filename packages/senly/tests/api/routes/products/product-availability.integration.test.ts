@@ -189,11 +189,39 @@ describe.skipIf(unavailable !== null)(
 				200,
 			);
 			expect(quantityChange.json.items[0]?.quantity).toBe(2);
+			const billedItem = quantityChange.json.items[0];
+			if (!billedItem) throw new Error("Expected a billed item");
+
+			const itemQuantity = await app.request<{ quantity: number }>(
+				"PUT",
+				`/subscription_items/${billedItem.id}`,
+				{ quantity: 4, proration_behavior: "NONE" },
+			);
+			expect(itemQuantity.status, JSON.stringify(itemQuantity.json)).toBe(200);
+			expect(itemQuantity.json.quantity).toBe(4);
+
+			const keptAtPeriodEnd = await app.request<{
+				schedule: { phases: unknown[] } | null;
+			}>("PUT", `/subscriptions/${existing.json.id}`, {
+				items: [{ price_id: retiredMonthly.id, quantity: 3 }],
+				apply_at: "period_end",
+			});
+			expect(keptAtPeriodEnd.status, JSON.stringify(keptAtPeriodEnd.json)).toBe(
+				200,
+			);
+			expect(keptAtPeriodEnd.json.schedule).not.toBeNull();
 
 			expectProductRefusal(
 				await app.request("PUT", `/subscriptions/${other.json.id}`, {
 					items: [{ price_id: retiredUpgrade.id, quantity: 1 }],
 					proration_behavior: "NONE",
+				}),
+				retired.id,
+			);
+			expectProductRefusal(
+				await app.request("PUT", `/subscriptions/${other.json.id}`, {
+					items: [{ price_id: retiredUpgrade.id, quantity: 1 }],
+					apply_at: "period_end",
 				}),
 				retired.id,
 			);
@@ -230,6 +258,7 @@ describe.skipIf(unavailable !== null)(
 				current_period_start: unix("2030-02-01T00:00:00Z"),
 				current_period_end: unix("2030-03-01T00:00:00Z"),
 			});
+			expect(renewed.json.items.map((item) => item.quantity)).toEqual([3]);
 			const invoices = await app.request<{ data: Invoice[] }>(
 				"GET",
 				`/invoices?subscription_id=${existing.json.id}&limit=100`,
