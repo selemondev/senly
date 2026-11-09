@@ -86,4 +86,20 @@ describe("UsageAlerts value sync", () => {
 		const unset = receive(startUsageAlertsValueSync(loaded), undefined).sync;
 		expect(receive(unset, loaded).resetTo).toBe(loaded);
 	});
+
+	it("resets when the host re-passes its last echo after leaving value unset", () => {
+		const emitted = emitUsageAlertsValue(
+			startUsageAlertsValueSync(loaded),
+			edited,
+		);
+		const echoed = receive(emitted, edited).sync;
+		const unset = receive(echoed, undefined).sync;
+		expect(receive(unset, edited).resetTo).toBe(edited);
+	});
+
+	it("still treats the first edit made while value is unset as an echo", () => {
+		const unset = receive(startUsageAlertsValueSync(loaded), undefined).sync;
+		const emitted = emitUsageAlertsValue(unset, edited);
+		expect(receive(emitted, edited).resetTo).toBeUndefined();
+	});
 });

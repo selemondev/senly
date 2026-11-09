@@ -38,7 +38,10 @@ export function receiveUsageAlertsValue(
 	const hostKey = value && serializeUsageAlerts(value);
 	if (hostKey === sync.hostKey) return null;
 	return {
-		sync: { hostKey, emittedKey: sync.emittedKey },
+		sync: {
+			hostKey,
+			emittedKey: hostKey === undefined ? undefined : sync.emittedKey,
+		},
 		resetTo: hostKey === sync.emittedKey ? undefined : value,
 	};
 }
