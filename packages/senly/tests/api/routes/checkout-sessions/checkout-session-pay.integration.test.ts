@@ -315,6 +315,27 @@ describe.skipIf(skip !== null)(
 			expect(app.safaricomCalls()).toHaveLength(0);
 		}, 120_000);
 
+		it("completes a session opened before its product was deactivated", async () => {
+			const { product, session } = await openSession({ quantity: 1 });
+			const deactivated = await app.request<{ active: boolean }>(
+				"PUT",
+				`/products/${product.id}`,
+				{ active: false },
+			);
+			expect(deactivated.status, JSON.stringify(deactivated.json)).toBe(200);
+
+			const paid = await pay(session.public_token, {
+				phone_number: SUCCESS_PHONE,
+			});
+			expect(paid.status, JSON.stringify(paid.json)).toBe(202);
+
+			const completed = await app.waitFor(
+				() => privateSession(session.id),
+				(row) => row.status === CheckoutSessionStatus.COMPLETE,
+			);
+			expect(completed.payment_intent_id).toEqual(expect.any(String));
+		}, 120_000);
+
 		it("adds product VAT to the charge and books it to VAT_PAYABLE", async () => {
 			const { session } = await openSession({ quantity: 2, tax: 16 });
 
