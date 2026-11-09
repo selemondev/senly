@@ -14,6 +14,8 @@ import { ConnectorError } from "../src/lib/connector";
 import type { Handshake } from "../src/lib/connector";
 import { useConnection } from "../src/shell/use-connection";
 import type { Connection } from "../src/shell/use-connection";
+import { useConnectionCheck } from "../src/shell/use-connection-check";
+import type { ConnectionCheckState } from "../src/shell/use-connection-check";
 
 const HANDSHAKE: Handshake = {
 	connectorVersion: "0.4.0",
@@ -171,5 +173,47 @@ describe("useConnection", () => {
 			handshake: HANDSHAKE,
 			error: null,
 		});
+	});
+});
+
+describe("useConnectionCheck", () => {
+	let check: ConnectionCheckState | null = null;
+
+	const Probe = ({ run }: { run: () => Promise<Error | null> }) => {
+		check = useConnectionCheck(run);
+		return null;
+	};
+
+	const current = (): ConnectionCheckState => {
+		if (check === null) throw new Error("Probe never rendered");
+		return check;
+	};
+
+	it("ends the check and reports the failure when the check throws", async () => {
+		const thrown = new TypeError("refetch exploded");
+		const run = Promise.withResolvers<Error | null>();
+		await mount(<Probe run={() => run.promise} />);
+
+		let pending: Promise<void> = Promise.resolve();
+		await act(async () => {
+			pending = current().check();
+		});
+		expect(current().checking).toBe(true);
+
+		await act(async () => {
+			run.reject(thrown);
+			await pending;
+		});
+		expect(current().checking).toBe(false);
+		expect(current().lastCheck?.error).toBe(thrown);
+	});
+
+	it("records the error a finished check returns", async () => {
+		await mount(<Probe run={() => Promise.resolve(UNREACHABLE)} />);
+		await act(async () => {
+			await current().check();
+		});
+		expect(current().checking).toBe(false);
+		expect(current().lastCheck?.error).toBe(UNREACHABLE);
 	});
 });
