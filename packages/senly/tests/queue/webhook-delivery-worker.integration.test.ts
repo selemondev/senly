@@ -160,7 +160,6 @@ describe.skipIf(skip !== null)(
 				)
 			).rows;
 
-		// Polls the row because the status settle runs in a BullMQ failed listener this test cannot await.
 		const settled = async (
 			deliveryId: string,
 			done: (row: { status: string; next_retry_at: number | null }) => boolean,
