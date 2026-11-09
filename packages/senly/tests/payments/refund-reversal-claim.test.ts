@@ -1,9 +1,11 @@
+import { refundReversalLifecycle } from "@senly/machines/refund_reversal/refund_reversal.transition.machine";
 import { RefundStatus } from "@senly/shared";
 import { describe, expect, test } from "vitest";
 
 import {
 	isRefundUnsent,
 	refundProcessingAttempt,
+	reversalSendState,
 } from "@/core/payments/refund-reversal-claim";
 import type { RefundResponse } from "@/core/schemas";
 
@@ -46,5 +48,65 @@ describe("unsent refunds", () => {
 				refund({ provider_metadata: { processing_attempt: 3 } }),
 			),
 		).toBe(3);
+	});
+});
+
+describe("reversal send state", () => {
+	test.each([
+		["not_processing", refund({ status: RefundStatus.FAILED })],
+		["unsent", refund({})],
+		[
+			"awaiting_receipt",
+			refund({ provider_metadata: { awaiting_receipt: true } }),
+		],
+		[
+			"requested",
+			refund({ provider_metadata: { reversal_requested_at_ms: 1 } }),
+		],
+		[
+			"outcome_unknown",
+			refund({
+				provider_metadata: {
+					reversal_requested_at_ms: 1,
+					initiation_outcome: "unknown",
+				},
+			}),
+		],
+		[
+			"unconfirmed",
+			refund({
+				provider_metadata: { reversal_requested_at_ms: 1 },
+				last_error: { code: "reversal_unconfirmed" } as never,
+			}),
+		],
+		[
+			"acknowledged",
+			refund({
+				provider_reference: "oc_1",
+				provider_metadata: { reversal_requested_at_ms: 1 },
+			}),
+		],
+		[
+			"reconciliation_pending",
+			refund({
+				provider_reference: "oc_1",
+				provider_metadata: { reconciliation: { pending: true } },
+			}),
+		],
+		[
+			"claimed_by_another_refund",
+			refund({
+				provider_reference: "oc_1",
+				provider_metadata: { conflicting_refund_id: "re_2" },
+			}),
+		],
+	] as const)("reads %s", (state, input) => {
+		expect(reversalSendState(input)).toBe(state);
+	});
+
+	test("failUnsentRefund's unsent-only guard is a subset of FAIL_UNSENT's sources", () => {
+		expect(refundReversalLifecycle.sources({ type: "FAIL_UNSENT" })).toContain(
+			"unsent",
+		);
 	});
 });

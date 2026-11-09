@@ -33,6 +33,9 @@ describe("refundReversalLifecycle", () => {
 		expect(transitionRefundReversal("unconfirmed", { type: "ACK" })).toBe(
 			"reconciliation_pending",
 		);
+		expect(
+			transitionRefundReversal("unconfirmed", { type: "OUTCOME_UNKNOWN" }),
+		).toBe("outcome_unknown");
 	});
 
 	it("never sends a second request while one is out", () => {

@@ -47,7 +47,7 @@ export const refundReversalMachine = setup({
 				ACK: "reconciliation_pending",
 				REJECT: "not_processing",
 				RELEASE: "unsent",
-				OUTCOME_UNKNOWN: "unconfirmed",
+				OUTCOME_UNKNOWN: "outcome_unknown",
 			},
 		},
 		acknowledged: {
