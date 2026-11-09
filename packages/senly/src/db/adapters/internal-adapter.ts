@@ -62,7 +62,7 @@ import {
 } from "@senly/shared";
 import { uuidv7 } from "uuidv7";
 
-import { REVOCABLE_PENDING_GRANT_STATUSES } from "@/core/benefits/grant-statuses";
+import { REVOCABLE_ON_BENEFIT_DELETE_GRANT_STATUSES } from "@/core/benefits/grant-statuses";
 import { withSupersededPaymentIntent } from "@/core/checkout/superseded-payment-intents";
 import {
 	requireDatabaseTransaction,
@@ -12279,14 +12279,14 @@ export const createInternalAdapter = (
 			]);
 		},
 
-		revokePendingGrantsForBenefit: async (benefitId) => {
+		revokeUngrantedGrantsForBenefit: async (benefitId) => {
 			return updateMany(
 				"benefit_grants",
 				[
 					{ field: "benefit_id", value: benefitId },
 					{
 						field: "status",
-						value: REVOCABLE_PENDING_GRANT_STATUSES,
+						value: REVOCABLE_ON_BENEFIT_DELETE_GRANT_STATUSES,
 						operator: "in",
 					},
 				],

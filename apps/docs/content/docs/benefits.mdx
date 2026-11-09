@@ -39,6 +39,7 @@ await billing.products.benefits.attach({
 - `slug` takes lowercase letters and digits separated by single hyphens, up to 255 characters, and is unique among live benefits.
 - `type` and `slug` never change after create. `properties` can change, and must still match the type.
 - A benefit with a `GRANTED` grant cannot be deleted.
+- Deleting a benefit revokes its `PENDING` and `FAILED` grants.
 
 | Code                        | Status | Meaning                                      |
 | --------------------------- | ------ | -------------------------------------------- |
