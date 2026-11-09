@@ -258,4 +258,34 @@ describe("cloudflared connector", () => {
 		expect(errors).toEqual([]);
 		expect(connections).toBe(1);
 	});
+
+	it("reports a restarted child that never registers through onFailed", async () => {
+		const dir = sandbox();
+		mkdirSync(dir, { recursive: true });
+		created.push(dir);
+		const binary = await writeStub(
+			`#!/bin/sh\necho x >> ${dir}/runs\nif [ "$(wc -l < ${dir}/runs)" -lt 2 ]; then echo "Registered tunnel connection" >&2; exit 1; fi\ntrap "exit 0" TERM\nwhile :; do sleep 0.1; done\n`,
+		);
+		const failures: string[] = [];
+
+		const connector = startConnector({
+			binary,
+			token: "tok",
+			origin: "http://localhost:3000",
+			readyTimeoutMs: 1_500,
+			logger: { info: () => {}, warn: () => {}, error: () => {} },
+			onFailed: (message) => failures.push(message),
+		});
+		try {
+			await expect(connector.ready).resolves.toBe("connected");
+			await vi.waitFor(() => expect(failures).toHaveLength(1), {
+				timeout: 6_000,
+			});
+			expect(failures[0]).toMatch(
+				/did not register a tunnel connection within 1500ms/,
+			);
+		} finally {
+			await connector.stop();
+		}
+	}, 10_000);
 });
