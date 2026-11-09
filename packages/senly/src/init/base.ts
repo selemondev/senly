@@ -1,11 +1,7 @@
-import { setTimeout as sleep } from "node:timers/promises";
-
 import {
 	API_ERROR_GUIDANCE,
 	InvalidInstanceWebhookSecretError,
 	SenlyError,
-	TestClockAdvanceFailedError,
-	TestClockNotFoundError,
 	TestClocksNotAllowedInProductionError,
 } from "@senly/errors";
 import { SENLY_BASE_ERROR_CODES } from "@senly/errors/base-error-codes";
@@ -33,8 +29,9 @@ import { hasTunnelEventsToken } from "../security/instance-key";
 import { resolveFinalizationGraceMs } from "../subscriptions/finalization-grace";
 import { resolveDunningConfig } from "../subscriptions/retry-policy";
 import { canonicalTimeZone } from "../subscriptions/zoned-time";
+import { waitForTestClockAdvance } from "../test-clocks/wait";
 import { noopTracing, traceRequest } from "../tracing";
-import type { PaymentContext, TestClockResponse } from "../types/context";
+import type { PaymentContext } from "../types/context";
 import type { SenlyOptions } from "../types/init";
 import type {
 	Payment,
@@ -192,27 +189,7 @@ const createPluginNamespaceProxy = <Options extends SenlyOptions>(
 		},
 	}) as SenlyWrappedEndpoint;
 };
-const ADVANCE_POLL_INTERVAL_MS = 100;
 const ADVANCE_DEFAULT_TIMEOUT_MS = 120_000;
-
-const advanceFailedError = (clock: TestClockResponse) => {
-	const context = clock.failure?.context ?? {};
-	// SAFETY: the advance job stores TestClockAdvanceFailedError's own context as `failure.context`.
-	const stored = context as {
-		failed_at?: number;
-		event?: { type: string; id: string };
-		cause?: { code: string; message: string };
-	};
-	return new TestClockAdvanceFailedError({
-		testClockId: clock.id,
-		failedAt: stored.failed_at ?? clock.frozen_time,
-		event: stored.event ?? { type: "unknown", id: "" },
-		cause: stored.cause ?? {
-			code: clock.failure?.code ?? "UNKNOWN",
-			message: clock.failure?.message ?? "",
-		},
-	});
-};
 
 const createAdvanceAndWait =
 	<Options extends SenlyOptions>(
@@ -222,21 +199,12 @@ const createAdvanceAndWait =
 	async (id, { to, timeoutMs = ADVANCE_DEFAULT_TIMEOUT_MS }) => {
 		await advance({ id, to });
 		const ctx = await senlyContext;
-		const deadline = performance.now() + timeoutMs;
-		for (;;) {
-			const clock = await runWithAdapter(ctx.adapter, () =>
-				ctx.internalAdapter.findTestClockById(id),
-			);
-			if (!clock) throw new TestClockNotFoundError(id);
-			if (clock.status === "READY") return clock;
-			if (clock.status === "FAILED") throw advanceFailedError(clock);
-			if (performance.now() >= deadline) {
-				throw new SenlyError(
-					`Test clock ${id} was still advancing after ${timeoutMs} ms. Check that the worker is running, or pass a larger timeoutMs.`,
-				);
-			}
-			await sleep(ADVANCE_POLL_INTERVAL_MS);
-		}
+		// SAFETY: Options only narrows the caller's option types, which the wait never reads.
+		return waitForTestClockAdvance(
+			ctx as unknown as PaymentContext,
+			id,
+			timeoutMs,
+		);
 	};
 
 const isSchemaIntrospectionRun = (): boolean =>
