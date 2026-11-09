@@ -22,7 +22,12 @@ import { JsonCard } from "../../components/json-card";
 import { RelatedCard } from "../../components/related-cards";
 import { StatusBadge } from "../../components/status-badge";
 import { READ_ONLY_REASON } from "../../lib/detail-copy";
-import { formatMoney, shortId, statusTone } from "../../lib/domain-format";
+import {
+	formatMoney,
+	REFUND_STATUS_TONES,
+	shortId,
+	toneOf,
+} from "../../lib/domain-format";
 import { sentenceCase } from "../../lib/domain-labels";
 import { useCreditNote } from "../../lib/queries";
 import { useConnection } from "../../shell/connection";
@@ -227,7 +232,7 @@ export const CreditNoteDetailPage = (): ReactElement => {
 						hideWhenNull
 						value={
 							refund === null ? null : (
-								<StatusBadge tone={statusTone(refund.status)}>
+								<StatusBadge tone={toneOf(REFUND_STATUS_TONES, refund.status)}>
 									{sentenceCase(refund.status)}
 								</StatusBadge>
 							)

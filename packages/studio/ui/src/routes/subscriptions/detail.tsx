@@ -44,7 +44,7 @@ import {
 	formatDateTime,
 	formatMoney,
 	shortId,
-	statusTone,
+	SUBSCRIPTION_STATUS_TONES,
 } from "../../lib/domain-format";
 import { useSubscription } from "../../lib/queries";
 import { useRegisterActions } from "../../shell/action-registry";
@@ -100,7 +100,7 @@ export const SubscriptionStatusBadge = ({
 }: {
 	status: SubscriptionStatus;
 }): ReactElement => (
-	<StatusBadge tone={statusTone(status)}>
+	<StatusBadge tone={SUBSCRIPTION_STATUS_TONES[status]}>
 		{SUBSCRIPTION_STATUS_LABELS[status]}
 	</StatusBadge>
 );
