@@ -241,6 +241,7 @@ const SUCCEED_SOURCES = webhookDeliveryLifecycle.sources({ type: "SUCCEED" });
 const ATTEMPT_FAILED_SOURCES = webhookDeliveryLifecycle.sources({
 	type: "ATTEMPT_FAILED",
 	retryable: true,
+	attemptsExhausted: false,
 });
 
 const JOB_FAILED_SOURCES = webhookDeliveryLifecycle.sources({
@@ -473,6 +474,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 		}
 
 		const attempt = job.attemptsMade + 1;
+		const attemptsExhausted = attempt >= MAX_WEBHOOK_ATTEMPTS;
 		const eventId = stripPrefix(delivery.event_id);
 		const payload = delivery.payload;
 		const eventType = String(payload.type);
@@ -482,16 +484,19 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 			signing = signingSecrets(endpoint, webhookSecret, sendAt);
 		} catch (error) {
 			if (!(error instanceof WebhookSecretUnreadableError)) throw error;
+			const status = transitionWebhookDelivery(WebHookStatus.PROCESSING, {
+				type: "ATTEMPT_FAILED",
+				retryable: true,
+				attemptsExhausted,
+			});
 			await internalAdapter.updateWebhookDeliveryStatusIfCurrent(
 				delivery_id,
 				ATTEMPT_FAILED_SOURCES,
 				{
-					status: transitionWebhookDelivery(WebHookStatus.PROCESSING, {
-						type: "ATTEMPT_FAILED",
-						retryable: true,
-					}),
+					status,
 					error: WEBHOOK_SECRET_UNREADABLE_ERROR,
 					attempts: attempt,
+					...(status === WebHookStatus.FAILED ? { next_retry_at: null } : {}),
 				},
 			);
 			const failure = new WebhookDeliveryError(
@@ -648,12 +653,13 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 				maxAttempts: MAX_WEBHOOK_ATTEMPTS,
 				statusCode,
 				error: failure,
-				final: !failure.retryable || attempt >= MAX_WEBHOOK_ATTEMPTS,
+				final: !failure.retryable || attemptsExhausted,
 			});
 
 			const status = transitionWebhookDelivery(WebHookStatus.PROCESSING, {
 				type: "ATTEMPT_FAILED",
 				retryable: failure.retryable,
+				attemptsExhausted,
 			});
 			await internalAdapter.updateWebhookDeliveryStatusIfCurrent(
 				delivery_id,

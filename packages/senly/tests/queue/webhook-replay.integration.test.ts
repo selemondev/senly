@@ -238,7 +238,10 @@ describe.skipIf(skip !== null)(
 							stripPrefix(jobData.delivery_id),
 							[WebHookStatus.PENDING, WebHookStatus.RETRYING],
 							{
-								status: WebHookStatus.RETRYING,
+								status:
+									job.attemptsMade + 1 >= MAX_WEBHOOK_ATTEMPTS
+										? WebHookStatus.FAILED
+										: WebHookStatus.RETRYING,
 								headers: {},
 								attempts: job.attemptsMade + 1,
 							},
