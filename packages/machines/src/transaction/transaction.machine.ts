@@ -8,22 +8,26 @@ const REPORTED_FAILED =
 const REPORTED_REVERSED =
 	"an M-PESA Transaction Status result reports the receipt Reversed";
 
+const reportedCompleted = {
+	target: TransactionStatus.COMPLETED,
+	guard: "reportsCompleted",
+	description: REPORTED_COMPLETED,
+} as const;
+const reportedFailed = {
+	target: TransactionStatus.FAILED,
+	guard: "reportsFailed",
+	description: REPORTED_FAILED,
+} as const;
+const reportedReversed = {
+	target: TransactionStatus.REVERSED,
+	guard: "reportsReversed",
+	description: REPORTED_REVERSED,
+} as const;
+
 const providerReport = [
-	{
-		target: TransactionStatus.COMPLETED,
-		guard: "reportsCompleted",
-		description: REPORTED_COMPLETED,
-	},
-	{
-		target: TransactionStatus.FAILED,
-		guard: "reportsFailed",
-		description: REPORTED_FAILED,
-	},
-	{
-		target: TransactionStatus.REVERSED,
-		guard: "reportsReversed",
-		description: REPORTED_REVERSED,
-	},
+	reportedCompleted,
+	reportedFailed,
+	reportedReversed,
 ] as const;
 
 export const transactionMachine = setup({
@@ -55,7 +59,7 @@ export const transactionMachine = setup({
 					description:
 						"a reversal made outside the app brings the payment intent's reversals to the full amount",
 				},
-				PROVIDER_STATUS_REPORTED: providerReport,
+				PROVIDER_STATUS_REPORTED: [reportedCompleted, reportedReversed],
 			},
 		},
 		[TransactionStatus.FAILED]: {
@@ -65,11 +69,7 @@ export const transactionMachine = setup({
 		},
 		[TransactionStatus.REVERSED]: {
 			on: {
-				PROVIDER_STATUS_REPORTED: {
-					target: TransactionStatus.REVERSED,
-					guard: "reportsReversed",
-					description: REPORTED_REVERSED,
-				},
+				PROVIDER_STATUS_REPORTED: reportedReversed,
 			},
 		},
 	},
