@@ -18,20 +18,13 @@ import {
 } from "@senly/ui/sheet";
 import { toast } from "@senly/ui/toast";
 import { Plus, X } from "lucide-react";
-import {
-	useCallback,
-	useEffect,
-	useId,
-	useMemo,
-	useRef,
-	useState,
-} from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { ChangeEvent, ReactElement } from "react";
 
 import { CustomerSelect } from "../../components/catalog-pickers";
 import { ACTIVE_METERS, EventNamePicker } from "../../components/meter-picker";
 import { SheetError } from "../../components/sheet-error";
-import { useResetOnOpen } from "../../components/use-reset-on-open";
+import { useWriteDialog } from "../../components/use-write-dialog";
 import { useCreateUsageEvent, useMeterList } from "../../lib/queries";
 import { useDomainClient } from "../customers/client";
 import { DiscardGuard } from "../customers/write";
@@ -204,33 +197,35 @@ export const UsageEventRecordSheet = ({
 				: start,
 		);
 	}, [open, start]);
-	const [errors, setErrors] = useState<UsageEventFormErrors>({});
-	const [discarding, setDiscarding] = useState(false);
+	const dialog = useWriteDialog<UsageEventFormErrors>({
+		open,
+		onOpenChange,
+		dirty: usageEventDirty(values, start),
+		noErrors: {},
+		resetRequests: create.reset,
+		clearForm: () => setValues(emptyUsageEventForm()),
+	});
+	const { errors, setErrors, pending } = dialog;
 	const body = useRef<HTMLDivElement>(null);
 	const propertiesTitle = useId();
 	const timestampId = useId();
 	const timestampHintId = useId();
 	const timestampErrorId = useId();
 
-	const [idempotencyKey, setIdempotencyKey] = useState(() =>
-		crypto.randomUUID(),
-	);
-	const { reset } = create;
-	const restart = useCallback((): void => {
-		setIdempotencyKey(crypto.randomUUID());
-		reset();
-	}, [reset]);
-	useResetOnOpen(open, { isPending: create.isPending, reset: restart });
 	const change = (
 		next: (current: UsageEventFormValues) => UsageEventFormValues,
 	): void => {
 		setValues(next);
-		setIdempotencyKey(crypto.randomUUID());
+		dialog.edited();
 	};
 
 	const submit = (): void => {
-		if (create.isPending) return;
-		const verdict = validateUsageEventCreate(values, idempotencyKey, meters);
+		if (pending) return;
+		const verdict = validateUsageEventCreate(
+			values,
+			dialog.idempotencyKey,
+			meters,
+		);
 		if (verdict.state === "invalid") {
 			setErrors(verdict.errors);
 			const boxes = invalidBoxes(values.properties, verdict.errors);
@@ -242,38 +237,18 @@ export const UsageEventRecordSheet = ({
 			return;
 		}
 		setErrors({});
+		dialog.submitted();
 		create.mutate(verdict.input, {
 			onSuccess: (event) => {
 				toast.success({ title: "Usage event recorded", description: event.id });
-				setValues(emptyUsageEventForm());
-				onOpenChange(false);
+				dialog.succeeded();
 			},
+			onError: () => dialog.failed(),
 		});
 	};
 
-	const discard = (): void => {
-		setDiscarding(false);
-		setValues(emptyUsageEventForm());
-		setErrors({});
-		onOpenChange(false);
-	};
-
-	const close = (next: boolean): void => {
-		if (next || create.isPending) {
-			onOpenChange(next);
-			return;
-		}
-		if (usageEventDirty(values, start)) {
-			setDiscarding(true);
-			return;
-		}
-		onOpenChange(false);
-	};
-
-	const pending = create.isPending;
-
 	return (
-		<Sheet open={open} onOpenChange={close}>
+		<Sheet {...dialog.sheet}>
 			<SheetContent side="right" className="customer-sheet">
 				<SheetHeader>
 					<SheetTitle>Record usage event</SheetTitle>
@@ -383,11 +358,7 @@ export const UsageEventRecordSheet = ({
 						Record event
 					</Button>
 				</SheetFooter>
-				<DiscardGuard
-					open={discarding}
-					onOpenChange={setDiscarding}
-					onDiscard={discard}
-				/>
+				<DiscardGuard {...dialog.discardGuard} />
 			</SheetContent>
 		</Sheet>
 	);

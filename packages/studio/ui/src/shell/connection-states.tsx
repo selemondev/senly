@@ -6,10 +6,12 @@ import { CommandHint } from "../components/command-hint";
 import { ConnectorError } from "../lib/connector";
 import {
 	CONNECTOR_COPY,
+	explainDomainError,
 	RECONNECT_INSTRUCTION,
 	UNEXPLAINED_FAILURE_COPY,
 } from "../lib/domain-errors";
 import { DEV_INSTALLERS } from "../lib/package-manager";
+import { useConnectionCheck } from "./use-connection-check";
 
 export const STUDIO_ARGS = "@senly/studio ./src/senly.ts";
 
@@ -20,23 +22,20 @@ const RetryActions = ({
 	onRetry: () => Promise<void>;
 	onUnpair: () => void;
 }) => {
-	const [retrying, setRetrying] = useState(false);
-	const [checkedAt, setCheckedAt] = useState(() => new Date());
-
-	const retry = async () => {
-		setRetrying(true);
+	const [mountedAt] = useState(() => new Date());
+	const { checking, lastCheck, check } = useConnectionCheck(async () => {
 		await onRetry();
-		setRetrying(false);
-		setCheckedAt(new Date());
-	};
+		return null;
+	});
+	const checkedAt = lastCheck?.at ?? mountedAt;
 
 	return (
 		<>
 			<div className="studio-state__actions">
 				<Button
-					pending={retrying}
+					pending={checking}
 					onClick={() => {
-						void retry();
+						void check();
 					}}
 				>
 					Retry connection
@@ -139,6 +138,44 @@ export const ConnectorErrorState = ({
 			)}
 			<p className="studio-state__hint">{error.message}</p>
 			<RetryActions onRetry={onRetry} onUnpair={onUnpair} />
+		</div>
+	);
+};
+
+export const ConnectionLostBanner = ({
+	error,
+	onRetry,
+	onUnpair,
+}: {
+	error: Error;
+	onRetry: () => Promise<Error | null>;
+	onUnpair: () => void;
+}) => {
+	const kind = error instanceof ConnectorError ? error.kind : null;
+	const copy = explainDomainError(error);
+	const { checking, check } = useConnectionCheck(onRetry);
+
+	return (
+		<div className="studio-connection-banner" role="alert">
+			<p className="studio-connection-banner__text">
+				<strong>{copy.title}.</strong> {copy.body}
+			</p>
+			{kind === "forbidden" ? null : kind === "unauthorized" ? (
+				<Button variant="outline" size="xs" onClick={onUnpair}>
+					Forget pairing
+				</Button>
+			) : (
+				<Button
+					variant="outline"
+					size="xs"
+					pending={checking}
+					onClick={() => {
+						void check();
+					}}
+				>
+					Retry connection
+				</Button>
+			)}
 		</div>
 	);
 };
