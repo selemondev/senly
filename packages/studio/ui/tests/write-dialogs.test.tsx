@@ -16,6 +16,7 @@ import type { ConnectorClient, Handshake } from "../src/lib/connector";
 import { capturePairing } from "../src/lib/pairing";
 import { CustomerCreateDialog } from "../src/routes/customers/write";
 import { ProductCreateDialog } from "../src/routes/products/write";
+import { TestClockCreateSheet } from "../src/routes/test-clocks/write";
 import { ConnectionContext } from "../src/shell/connection";
 import { SessionProvider } from "../src/shell/session";
 
@@ -52,6 +53,16 @@ const PRODUCT = {
 	type: "good",
 	active: true,
 	defaultPrice: null,
+	createdAt: "2026-09-01T09:00:00.000Z",
+};
+
+const TEST_CLOCK = {
+	id: "clock_40010000-000d-4000-8000-00000000c001",
+	name: "Renewal run",
+	frozenTime: "2026-09-01T09:00:00.000Z",
+	status: "READY",
+	advanceTarget: null,
+	failure: null,
 	createdAt: "2026-09-01T09:00:00.000Z",
 };
 
@@ -267,5 +278,30 @@ describe("write sheets", () => {
 		await open(true);
 		await settle();
 		expect(failed()).toBe(0);
+	});
+
+	it("does not open the new test clock after the sheet was closed mid-save", async () => {
+		const { promise, resolve } = Promise.withResolvers<Response>();
+		stubRoutes({ "/api/studio/domain/test-clocks": promise });
+		await mount(TestClockCreateSheet);
+		await open(true);
+		await type("name", TEST_CLOCK.name);
+		await click("Create test clock");
+		await open(false);
+		await act(async () => resolve(answer(TEST_CLOCK)));
+		await settle();
+		expect(history.location.pathname).toBe("/");
+	});
+
+	it("asks before discarding a typed test clock name and clears it after the discard", async () => {
+		await mount(TestClockCreateSheet);
+		await open(true);
+		await type("name", TEST_CLOCK.name);
+		await click("Cancel");
+		await click("Discard changes");
+		await open(true);
+		expect(
+			document.querySelector<HTMLInputElement>('[name="name"]')?.value,
+		).toBe("");
 	});
 });
