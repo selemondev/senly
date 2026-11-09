@@ -1,14 +1,17 @@
 import { describe, expect, it } from "vitest";
 
 import {
+	CHECKOUT_SESSION_STATUS_TONES,
+	DELIVERY_STATUS_TONES,
 	formatDuration,
 	formatListDate,
 	formatListTime,
 	formatRelativeTime,
 	isPastDue,
 	listTimeTitle,
+	PAYMENT_INTENT_STATUS_TONES,
 	shortId,
-	statusTone,
+	SUBSCRIPTION_STATUS_TONES,
 } from "../src/lib/domain-format";
 
 describe("shortId", () => {
@@ -29,10 +32,10 @@ describe("shortId", () => {
 	});
 });
 
-describe("statusTone", () => {
+describe("CHECKOUT_SESSION_STATUS_TONES", () => {
 	it("reads a finished checkout session as positive and a lapsed one as neutral", () => {
-		expect(statusTone("COMPLETE")).toBe("positive");
-		expect(statusTone("EXPIRED")).toBe("neutral");
+		expect(CHECKOUT_SESSION_STATUS_TONES.COMPLETE).toBe("positive");
+		expect(CHECKOUT_SESSION_STATUS_TONES.EXPIRED).toBe("neutral");
 	});
 });
 
@@ -104,22 +107,18 @@ describe("isPastDue", () => {
 	});
 });
 
-describe("statusTone, attention and terminal states", () => {
+describe("status tones, attention and terminal states", () => {
 	it("warns on states that need the reader and quiets deliberate ends", () => {
-		for (const status of [
-			"REQUIRES_ACTION",
-			"REQUIRES_CONFIRMATION",
-			"PAST_DUE",
-			"INCOMPLETE",
-			"RETRYING",
-			"PAUSED",
-		]) {
-			expect(statusTone(status)).toBe("warning");
-		}
-		for (const status of ["CANCELED", "VOID", "DRAFT", "INCOMPLETE_EXPIRED"]) {
-			expect(statusTone(status)).toBe("neutral");
-		}
-		expect(statusTone("UNCOLLECTIBLE")).toBe("negative");
-		expect(statusTone("failed")).toBe("negative");
+		expect(PAYMENT_INTENT_STATUS_TONES.REQUIRES_ACTION).toBe("warning");
+		expect(PAYMENT_INTENT_STATUS_TONES.REQUIRES_CONFIRMATION).toBe("warning");
+		expect(SUBSCRIPTION_STATUS_TONES.PAST_DUE).toBe("warning");
+		expect(SUBSCRIPTION_STATUS_TONES.INCOMPLETE).toBe("warning");
+		expect(DELIVERY_STATUS_TONES.RETRYING).toBe("warning");
+		expect(SUBSCRIPTION_STATUS_TONES.PAUSED).toBe("warning");
+		expect(PAYMENT_INTENT_STATUS_TONES.CANCELED).toBe("neutral");
+		expect(SUBSCRIPTION_STATUS_TONES.CANCELED).toBe("neutral");
+		expect(SUBSCRIPTION_STATUS_TONES.INCOMPLETE_EXPIRED).toBe("neutral");
+		expect(SUBSCRIPTION_STATUS_TONES.UNPAID).toBe("negative");
+		expect(DELIVERY_STATUS_TONES.FAILED).toBe("negative");
 	});
 });
