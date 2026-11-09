@@ -39,10 +39,9 @@ export const tunnelMachine = setup({
 	id: "tunnel",
 	initial: "disabled",
 	context: { connection: null, message: "" },
+	on: { START: ".connecting" },
 	states: {
-		disabled: {
-			on: { START: "connecting" },
-		},
+		disabled: {},
 		connecting: {
 			on: {
 				CONNECTED: { target: "connected", actions: "storeConnection" },
