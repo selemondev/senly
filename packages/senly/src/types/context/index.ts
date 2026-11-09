@@ -222,6 +222,7 @@ export type WebhookEndpointSigningState = {
 	url: string;
 	is_active: boolean;
 	deleted: boolean;
+	disabled_reason: WebhookEndpointDisabledReason | null;
 	secret_sealed: string | null;
 	previous_secret_sealed: string | null;
 	previous_secret_expires_at: Date | null;
@@ -2288,21 +2289,6 @@ export interface InternalAdapter<
 		has_more: boolean;
 	}>;
 	deleteProviderCallbacksBefore(before: Date, limit: number): Promise<number>;
-	updateWebhookDeliveryStatus(
-		delivery_id: string,
-		data: {
-			status: WebHookStatus;
-			status_code?: number | null;
-			response_body?: string | null;
-			response_time_ms?: number | null;
-			error?: string | null;
-			headers: Record<string, string>;
-			attempts?: number;
-			next_retry_at?: number | null;
-			delivered_at?: number | null;
-			url?: string;
-		},
-	): Promise<WebhookDeliveryResponse>;
 	/** Compare-and-set on `expected_statuses` and, when given, `expected_attempts`; null on a lost race. */
 	updateWebhookDeliveryStatusIfCurrent(
 		delivery_id: string,

@@ -158,8 +158,9 @@ describe.skipIf(skip !== null)(
 			async (outcome, finalStatus) => {
 				const { delivery, jobData } = await seedDelivery();
 				await finishFirstJob(jobData, outcome);
-				await database.internalAdapter.updateWebhookDeliveryStatus(
+				await database.internalAdapter.updateWebhookDeliveryStatusIfCurrent(
 					stripPrefix(delivery.id),
+					[WebHookStatus.PENDING],
 					{ status: finalStatus },
 				);
 
@@ -179,8 +180,9 @@ describe.skipIf(skip !== null)(
 		test("a delivery being sent refuses replay with 409 and keeps its job", async () => {
 			const { delivery, jobData } = await seedDelivery();
 			await finishFirstJob(jobData, "completed");
-			await database.internalAdapter.updateWebhookDeliveryStatus(
+			await database.internalAdapter.updateWebhookDeliveryStatusIfCurrent(
 				stripPrefix(delivery.id),
+				[WebHookStatus.PENDING],
 				{ status: WebHookStatus.PROCESSING },
 			);
 
@@ -203,8 +205,9 @@ describe.skipIf(skip !== null)(
 		test("12 concurrent replays leave one waiting job", async () => {
 			const { delivery, jobData } = await seedDelivery();
 			await finishFirstJob(jobData, "failed");
-			await database.internalAdapter.updateWebhookDeliveryStatus(
+			await database.internalAdapter.updateWebhookDeliveryStatusIfCurrent(
 				stripPrefix(delivery.id),
+				[WebHookStatus.PENDING],
 				{ status: WebHookStatus.FAILED },
 			);
 
@@ -231,10 +234,14 @@ describe.skipIf(skip !== null)(
 				targetQueues.webhook.name,
 				async (job) => {
 					if (job.attemptsMade + 1 !== lostAttemptWrite) {
-						await database.internalAdapter.updateWebhookDeliveryStatus(
+						await database.internalAdapter.updateWebhookDeliveryStatusIfCurrent(
 							stripPrefix(jobData.delivery_id),
+							[WebHookStatus.PENDING, WebHookStatus.RETRYING],
 							{
-								status: WebHookStatus.PENDING,
+								status:
+									job.attemptsMade + 1 >= MAX_WEBHOOK_ATTEMPTS
+										? WebHookStatus.FAILED
+										: WebHookStatus.RETRYING,
 								headers: {},
 								attempts: job.attemptsMade + 1,
 							},
@@ -280,6 +287,7 @@ describe.skipIf(skip !== null)(
 				await settleFailedWebhookDeliveryJob(
 					exhaustedJob,
 					database.internalAdapter,
+					new Error("socket hang up"),
 				);
 
 				const row = await database.internalAdapter.findWebhookDeliveryById(
@@ -315,6 +323,7 @@ describe.skipIf(skip !== null)(
 				await settleFailedWebhookDeliveryJob(
 					exhaustedJob,
 					database.internalAdapter,
+					new Error("socket hang up"),
 				);
 
 				expect(await deliveryStatus(delivery.id)).toBe(WebHookStatus.FAILED);
@@ -338,6 +347,7 @@ describe.skipIf(skip !== null)(
 			await settleFailedWebhookDeliveryJob(
 				exhaustedJob,
 				database.internalAdapter,
+				new Error("socket hang up"),
 			);
 			await replayWebhookDeliveryJob(queues, jobData);
 
@@ -351,7 +361,7 @@ describe.skipIf(skip !== null)(
 			["10 seconds", "failed", 10_000],
 			["2 minutes", "waiting", 120_000],
 		] as const)(
-			"reconcile of a PENDING delivery whose last attempt write was lost and whose job failed %s ago leaves the job %s",
+			"reconcile of a RETRYING delivery whose last attempt write was lost and whose job failed %s ago leaves the job %s",
 			async (_age, expectedState, ageMs) => {
 				const { delivery, jobData } = await seedDelivery();
 				const exhaustedJob = await exhaustAttempts(
@@ -362,8 +372,9 @@ describe.skipIf(skip !== null)(
 				await settleFailedWebhookDeliveryJob(
 					exhaustedJob,
 					database.internalAdapter,
+					new Error("socket hang up"),
 				);
-				expect(await deliveryStatus(delivery.id)).toBe(WebHookStatus.PENDING);
+				expect(await deliveryStatus(delivery.id)).toBe(WebHookStatus.RETRYING);
 				const client = new Redis(redis.connection as RedisOptions);
 				try {
 					await client.hset(
@@ -375,11 +386,7 @@ describe.skipIf(skip !== null)(
 					client.disconnect();
 				}
 
-				await reconcileWebhookDeliveries(
-					database.internalAdapter,
-					queues,
-					DEFAULT_VERSION,
-				);
+				await reconcileWebhookDeliveries(database.internalAdapter, queues);
 
 				expect(await queues.webhook.getJobState(`wh-${delivery.id}`)).toBe(
 					expectedState,
@@ -396,11 +403,7 @@ describe.skipIf(skip !== null)(
 				[stripPrefix(delivery.id)],
 			);
 
-			await reconcileWebhookDeliveries(
-				database.internalAdapter,
-				queues,
-				DEFAULT_VERSION,
-			);
+			await reconcileWebhookDeliveries(database.internalAdapter, queues);
 
 			expect(await deliveryStatus(delivery.id)).toBe(WebHookStatus.PENDING);
 			expect(await queues.webhook.getJobState(`wh-${delivery.id}`)).toBe(
@@ -412,11 +415,7 @@ describe.skipIf(skip !== null)(
 			const { delivery, jobData } = await seedDelivery();
 			const queued = await enqueueWebhookDelivery(queues, jobData);
 
-			await reconcileWebhookDeliveries(
-				database.internalAdapter,
-				queues,
-				DEFAULT_VERSION,
-			);
+			await reconcileWebhookDeliveries(database.internalAdapter, queues);
 
 			const current = await queues.webhook.getJob(`wh-${delivery.id}`);
 			expect(current?.timestamp).toBe(queued.timestamp);

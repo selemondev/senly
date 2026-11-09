@@ -1592,6 +1592,7 @@ export const webhookEndpointSummarySchema = z.object({
 	isActive: z.boolean(),
 	disabledReason: webhookEndpointDisabledReasonSchema.nullable(),
 	failingSince: z.string().nullable(),
+	throttledUntil: z.string().nullable(),
 	eventShape: z.string(),
 	apiVersion: z.string(),
 	createdAt: z.string(),
@@ -1727,7 +1728,6 @@ export const webhookEndpointFullSchema = webhookEndpointSummarySchema.extend({
 	sharedSecret: z.boolean(),
 	previousSecretExpiresAt: z.string().nullable(),
 	disabledAt: z.string().nullable(),
-	throttledUntil: z.string().nullable(),
 	updatedAt: z.string(),
 });
 export type WebhookEndpointFull = z.infer<typeof webhookEndpointFullSchema>;
