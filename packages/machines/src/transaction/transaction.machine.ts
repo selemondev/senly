@@ -42,7 +42,10 @@ export const transactionMachine = setup({
 		},
 		[TransactionStatus.REVERSED]: {
 			on: {
-				PROVIDER_STATUS_REPORTED: providerReport,
+				PROVIDER_STATUS_REPORTED: {
+					target: TransactionStatus.REVERSED,
+					guard: "reportsReversed",
+				},
 			},
 		},
 	},
