@@ -29,6 +29,7 @@ import {
 	minorUnitsToShillingText,
 	quantizeToShillingMinorUnits,
 } from "@/core/payments/money-scale";
+import { isUnverifiedPaymentReceipt } from "@/core/payments/payment-receipt-state";
 import {
 	providerCallbackIdField,
 	transactionStatusResultFields,
@@ -1127,7 +1128,7 @@ export const processC2BConfirmation = async (
 		);
 
 	if (existingReceipt) {
-		const receiptUnverified = Boolean(existingReceipt.raw_payload.verification);
+		const receiptUnverified = isUnverifiedPaymentReceipt(existingReceipt);
 		const receiptConflicting = isConflictingC2BReceipt(existingReceipt);
 		const creditedIntent =
 			existingReceipt.payment_intent_id && !existingReceipt.matched_invoice_id

@@ -58,6 +58,7 @@ import {
 import {
 	isClaimableReceipt,
 	isReceiptSettled,
+	isUnverifiedPaymentReceipt,
 } from "@/core/payments/payment-receipt-state";
 import { c2bPaymentMetadata } from "@/core/payments/provider-metadata";
 import type { PulledRecoveryOutcome } from "@/core/payments/pull-sweeper";
@@ -380,7 +381,7 @@ const storeVerifiedC2BReceipt = (
 	const verified = unlinkedC2BReceiptInput(result, ctx.body);
 	return !existingReceipt
 		? ctx.context.internalAdapter.createPaymentReceipt(verified)
-		: existingReceipt.raw_payload.verification
+		: isUnverifiedPaymentReceipt(existingReceipt)
 			? ctx.context.internalAdapter.updatePaymentReceipt(existingReceipt.id, {
 					amount: verified.amount,
 					raw_payload: verified.raw_payload,
@@ -800,7 +801,7 @@ const confirmMatchedDarajaC2BPaymentOnce = async (
 					});
 				}
 
-				const receiptUnverified = Boolean(receipt.raw_payload.verification);
+				const receiptUnverified = isUnverifiedPaymentReceipt(receipt);
 				if (
 					receiptUnverified ||
 					receipt.matched_invoice_id !== invoice.id ||
@@ -1092,7 +1093,7 @@ export const settleC2BConfirmationBody = async (
 								receiptId,
 								(current) =>
 									isConflictingC2BReceipt(current) ||
-									!current.raw_payload.verification
+									!isUnverifiedPaymentReceipt(current)
 										? null
 										: {
 												amount: result.callback.transaction_amount,
@@ -1811,7 +1812,7 @@ export const receiveDarajaC2BConfirmation = () =>
 									? "Daraja C2B confirmation names a different account, amount or payer than an earlier confirmation with the same TransID; the payment already paid an invoice from the first confirmation, this confirmation was ignored and the receipt is flagged conflicting_confirmations"
 									: receipt.payment_intent_id
 										? "Daraja C2B confirmation names a different account, amount or payer than an earlier confirmation with the same TransID; the payment was already recorded from the first confirmation by the receipt's payment intent, this confirmation was ignored and the receipt is flagged conflicting_confirmations"
-										: !receipt.raw_payload.verification
+										: !isUnverifiedPaymentReceipt(receipt)
 											? "Daraja C2B confirmation names a different account, amount or payer than an earlier confirmation with the same TransID; the payment was verified from the first confirmation but never matched an invoice, so its receipt is now marked conflicting_confirmations and stays unmatched"
 											: "Daraja C2B confirmation names a different account, amount or payer than an earlier confirmation with the same TransID; settling neither and marking the unmatched receipt conflicting_confirmations",
 								conflictDetails,
