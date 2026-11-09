@@ -619,7 +619,7 @@ export const c2bReceiptLinks = async (
 export const recordPulledTransaction = async (
 	context: CallbackLogContext & ReceiptLookupContext,
 	pull: ParsedPullTransaction,
-	outcome: "recovered" | "unmatched",
+	outcome: Exclude<PulledRecoveryOutcome, "duplicate">,
 ): Promise<void> => {
 	try {
 		const id = await insertCallbackRow(context, {
@@ -634,10 +634,7 @@ export const recordPulledTransaction = async (
 		});
 		if (!id) return;
 		await recordCallbackOutcome(context, id, {
-			outcome:
-				outcome === "recovered"
-					? ProviderCallbackOutcome.PROCESSED
-					: ProviderCallbackOutcome.UNMATCHED,
+			outcome: PULLED_RECOVERY_OUTCOMES[outcome],
 			receipt_number: pull.transaction_id,
 			...(await c2bReceiptLinks(context, pull.transaction_id)),
 		});
