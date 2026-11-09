@@ -165,6 +165,7 @@
       "dependencies": {
         "@clack/prompts": "^1.8.1",
         "@senly/core": "workspace:*",
+        "@senly/machines": "workspace:*",
         "@senly/schema": "workspace:*",
         "@senly/shared": "workspace:*",
         "@senly/telemetry": "workspace:*",
