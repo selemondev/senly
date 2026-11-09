@@ -33,6 +33,8 @@ export interface LifecycleGraph<
 > {
 	id: string;
 	initial: TStatus;
+	/** Every status a new row can be written in; `initial` unless the lifecycle lists more. */
+	createdIn: TStatus[];
 	states: LifecycleState<TStatus, TEventType>[];
 }
 
@@ -87,6 +89,8 @@ export const defineLifecycle = <
 	/** Noun phrase with article used in "Cannot 'PAY' an invoice in 'VOID' status". */
 	subject: string;
 	errors?: Partial<Record<`${TEvent["type"]}:${TStatus}`, IllegalTransition>>;
+	/** Statuses a row is inserted in besides the machine's initial state. */
+	alsoCreatedIn?: readonly TStatus[];
 }): Lifecycle<TStatus, TEvent> => {
 	const { machine, name, subject } = options;
 	const errors: Partial<Record<string, IllegalTransition>> =
@@ -145,10 +149,12 @@ export const defineLifecycle = <
 		graph() {
 			// SAFETY: machine.config is the literal config the machine was created from; StateConfig only reads `type` and `on`.
 			const states = machine.config.states as Record<string, StateConfig>;
+			// SAFETY: the initial state of every lifecycle machine is a TStatus key.
+			const initial = machine.config.initial as TStatus;
 			return {
 				id: machine.id,
-				// SAFETY: the initial state of every lifecycle machine is a TStatus key.
-				initial: machine.config.initial as TStatus,
+				initial,
+				createdIn: [initial, ...(options.alsoCreatedIn ?? [])],
 				states: statuses.map((status) => {
 					const config = states[status] ?? {};
 					return {

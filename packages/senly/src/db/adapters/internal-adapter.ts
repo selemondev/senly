@@ -10,6 +10,8 @@ import {
 import type { PaymentError } from "@senly/errors/types";
 import { agentQuoteLifecycle } from "@senly/machines/agent_quote/agent_quote.transition.machine";
 import { checkoutSessionLifecycle } from "@senly/machines/checkout_session/checkout_session.transition.machine";
+import { IdempotencyRecordStatus } from "@senly/machines/idempotency_record/idempotency_record.machine";
+import { idempotencyRecordLifecycle } from "@senly/machines/idempotency_record/idempotency_record.transition.machine";
 import { invoiceLifecycle } from "@senly/machines/invoice/invoice.transition.machine";
 import type {
 	AuditAction,
@@ -1701,6 +1703,14 @@ const paymentReceiptResponse = (result: DbPaymentReceipt) => ({
 	raw_payload: result.raw_payload as Record<string, unknown>,
 	created_at: toUnix(result.created_at)!,
 	updated_at: toUnix(result.updated_at)!,
+});
+
+const IDEMPOTENCY_LOCK_HOLDER_STATUSES = idempotencyRecordLifecycle.sources({
+	type: "COMPLETE",
+});
+
+const IDEMPOTENCY_UNREPLAYABLE_STATUSES = idempotencyRecordLifecycle.sources({
+	type: "RECLAIM_UNREPLAYABLE",
 });
 
 const idempotencyRecordResponse = (result: DbIdempotencyRecord) => ({
@@ -14624,7 +14634,11 @@ export const createInternalAdapter = (
 				"idempotency_records",
 				[
 					{ field: "id", value: recordId },
-					{ field: "status", value: "pending" },
+					{
+						field: "status",
+						value: IDEMPOTENCY_LOCK_HOLDER_STATUSES,
+						operator: "in",
+					},
 					{ field: "locked_until", value: currentLockedUntil },
 				],
 				data,
@@ -14637,11 +14651,15 @@ export const createInternalAdapter = (
 				"idempotency_records",
 				[
 					{ field: "id", value: recordId },
-					{ field: "status", value: "failed" },
+					{
+						field: "status",
+						value: IDEMPOTENCY_UNREPLAYABLE_STATUSES,
+						operator: "in",
+					},
 					{ field: "response_status", value: null },
 				],
 				{
-					status: "pending",
+					status: IdempotencyRecordStatus.PENDING,
 					locked_until: lockedUntil,
 					error_body: null,
 					failed_at: null,
@@ -14653,7 +14671,11 @@ export const createInternalAdapter = (
 		deleteIdempotencyRecordIfCurrent: async (recordId, currentLockedUntil) => {
 			const deleted = await removeMany("idempotency_records", [
 				{ field: "id", value: recordId },
-				{ field: "status", value: "pending" },
+				{
+					field: "status",
+					value: IDEMPOTENCY_LOCK_HOLDER_STATUSES,
+					operator: "in",
+				},
 				{ field: "locked_until", value: currentLockedUntil },
 			]);
 			return deleted > 0;
@@ -15100,23 +15122,30 @@ export const createInternalAdapter = (
 			const result = await create("provider_callbacks", {
 				...input,
 				provider: "DARAJA",
-				outcome: "received",
+				outcome: ProviderCallbackOutcome.RECEIVED,
 				...createTimestampPair(),
 			});
 			return { id: result.id };
 		},
 
 		updateProviderCallback: async (id, patch, options) => {
-			await update(
+			const updated = await update(
 				"provider_callbacks",
 				[
 					{ field: "id", value: id },
-					...(options?.onlyWhileReceived
-						? [{ field: "outcome", value: ProviderCallbackOutcome.RECEIVED }]
+					...(options?.fromOutcomes
+						? [
+								{
+									field: "outcome",
+									value: options.fromOutcomes,
+									operator: "in" as const,
+								},
+							]
 						: []),
 				],
 				{ ...patch, updated_at: realClock.now() },
 			);
+			return updated !== null;
 		},
 
 		findProviderCallbackById: async (id) => {

@@ -8,6 +8,7 @@ import {
 import type { PaymentError } from "@senly/errors/types";
 import { benefitFulfillmentLifecycle } from "@senly/machines/benefit_fulfillment/benefit_fulfillment.transition.machine";
 import { transitionPaymentIntent } from "@senly/machines/payment_intent/payment_intent.transition.machine";
+import { ProviderEventRecordStatus } from "@senly/machines/provider_event_record/provider_event_record.machine";
 import {
 	refundLifecycle,
 	transitionRefund,
@@ -1400,7 +1401,7 @@ const settlePaymentCallback = async (
 								payment_intent_id: data.payment_intent_id,
 								raw_payload: rawPayload,
 								payload_hash: data.provider_event_payload_hash,
-								status: "processing",
+								status: ProviderEventRecordStatus.PROCESSING,
 							});
 
 						const receiptHolder = paybillReceipt?.payment_intent_id ?? null;
@@ -1410,7 +1411,10 @@ const settlePaymentCallback = async (
 						) {
 							await internalAdapter.updateProviderEventRecord(
 								providerEvent.id,
-								{ status: "ignored", processed_at: realClock.now() },
+								{
+									status: ProviderEventRecordStatus.IGNORED,
+									processed_at: realClock.now(),
+								},
 							);
 							const balanceApplication = paymentIntent.invoice_id
 								? await applyBalanceToInvoice(
@@ -1458,7 +1462,7 @@ const settlePaymentCallback = async (
 							await internalAdapter.updateProviderEventRecord(
 								providerEvent.id,
 								{
-									status: "ignored",
+									status: ProviderEventRecordStatus.IGNORED,
 									processed_at: realClock.now(),
 								},
 							);
@@ -1520,7 +1524,7 @@ const settlePaymentCallback = async (
 						await internalAdapter.updateProviderEventRecord(
 							result.providerEvent.id,
 							{
-								status: "processed",
+								status: ProviderEventRecordStatus.PROCESSED,
 								processed_at: realClock.now(),
 							},
 						);
@@ -2144,7 +2148,7 @@ const settlePaymentCallback = async (
 								payment_intent_id: data.payment_intent_id,
 								raw_payload: rawPayload,
 								payload_hash: data.provider_event_payload_hash,
-								status: "processing",
+								status: ProviderEventRecordStatus.PROCESSING,
 							});
 
 						const transitioned =
@@ -2167,7 +2171,7 @@ const settlePaymentCallback = async (
 							await internalAdapter.updateProviderEventRecord(
 								providerEvent.id,
 								{
-									status: "ignored",
+									status: ProviderEventRecordStatus.IGNORED,
 									processed_at: realClock.now(),
 								},
 							);
@@ -2217,7 +2221,7 @@ const settlePaymentCallback = async (
 						await internalAdapter.updateProviderEventRecord(
 							result.providerEvent.id,
 							{
-								status: "processed",
+								status: ProviderEventRecordStatus.PROCESSED,
 								processed_at: realClock.now(),
 							},
 						);
@@ -3349,13 +3353,13 @@ const applyRefundResult = async (
 							payment_intent_id: refund.payment_intent_id,
 							raw_payload: rawPayload,
 							payload_hash: data.provider_event_payload_hash,
-							status: "processing",
+							status: ProviderEventRecordStatus.PROCESSING,
 						},
 					);
 
 					const ignored = async () => {
 						await internalAdapter.updateProviderEventRecord(providerEvent.id, {
-							status: "ignored",
+							status: ProviderEventRecordStatus.IGNORED,
 							processed_at: realClock.now(),
 						});
 						return {
@@ -3398,7 +3402,7 @@ const applyRefundResult = async (
 							});
 						}
 						await internalAdapter.updateProviderEventRecord(providerEvent.id, {
-							status: "processed",
+							status: ProviderEventRecordStatus.PROCESSED,
 							processed_at: flaggedAt,
 						});
 						return {
@@ -3457,7 +3461,7 @@ const applyRefundResult = async (
 									payment_intent_id: current.payment_intent_id,
 									raw_payload: serializeProviderPayload(payload),
 									payload_hash: hashProviderPayload(payload),
-									status: "processed",
+									status: ProviderEventRecordStatus.PROCESSED,
 									processed_at: realClock.now(),
 								});
 								return ignored();
@@ -3561,7 +3565,7 @@ const applyRefundResult = async (
 							},
 						});
 						await internalAdapter.updateProviderEventRecord(providerEvent.id, {
-							status: "processed",
+							status: ProviderEventRecordStatus.PROCESSED,
 							processed_at: flaggedAt,
 						});
 						return {
@@ -3606,7 +3610,7 @@ const applyRefundResult = async (
 							},
 						});
 						await internalAdapter.updateProviderEventRecord(providerEvent.id, {
-							status: "processed",
+							status: ProviderEventRecordStatus.PROCESSED,
 							processed_at: confirmedAt,
 						});
 						return {
@@ -3795,7 +3799,10 @@ const applyRefundResult = async (
 					if (!result.refund) return;
 					await internalAdapter.updateProviderEventRecord(
 						result.providerEvent.id,
-						{ status: "processed", processed_at: realClock.now() },
+						{
+							status: ProviderEventRecordStatus.PROCESSED,
+							processed_at: realClock.now(),
+						},
 					);
 				},
 			});
