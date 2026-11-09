@@ -33,10 +33,10 @@ import {
 	DomainListTable,
 } from "../../components/domain-list-table";
 import { DomainPager } from "../../components/domain-pager";
-import { StatusBadge, StatusCell } from "../../components/status-badge";
+import { StatusCell } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
-import { formatMoney, shortId, statusTone } from "../../lib/domain-format";
+import { formatMoney, shortId } from "../../lib/domain-format";
 import { STATUS_FILTER_LABEL } from "../../lib/domain-labels";
 import { emptyFilterCopy } from "../../lib/empty-filter-copy";
 import type { ListFilter } from "../../lib/empty-filter-copy";
@@ -54,7 +54,6 @@ import "../domain.css";
 import { DomainErrorPanel } from "../customers/errors";
 import { formatBilling, PRICING_MODEL_LABELS } from "../products/detail";
 import { useListHotkeys } from "../use-list-hotkeys";
-import { priceStatus } from "./detail";
 import { priceQueryFromSearch } from "./search";
 import type {
 	PriceModelFilter,
@@ -62,6 +61,7 @@ import type {
 	PriceStatusFilter,
 	PriceTypeFilter,
 } from "./search";
+import { PRICE_STATUSES, PriceStatusBadge } from "./status";
 
 const route = getRouteApi("/prices/");
 
@@ -69,9 +69,9 @@ const COUNT = new Intl.NumberFormat();
 
 const STATUS_ITEMS: Record<PriceStatusFilter, string> = {
 	all: "Active and inactive",
-	active: "Active",
-	inactive: "Inactive",
-	archived: "Archived",
+	active: PRICE_STATUSES.active.label,
+	inactive: PRICE_STATUSES.inactive.label,
+	archived: PRICE_STATUSES.archived.label,
 };
 
 const TYPE_ITEMS: Record<PriceTypeFilter, string> = {
@@ -233,14 +233,11 @@ const PRICE_COLUMNS: ReadonlyArray<DomainColumn<PriceListRow>> = [
 		header: "Status",
 		kind: "status",
 		priority: 1,
-		cell: (price) => {
-			const status = priceStatus(price);
-			return (
-				<StatusCell>
-					<StatusBadge tone={statusTone(status)}>{status}</StatusBadge>
-				</StatusCell>
-			);
-		},
+		cell: (price) => (
+			<StatusCell>
+				<PriceStatusBadge price={price} />
+			</StatusCell>
+		),
 	},
 	{
 		id: "billing",
