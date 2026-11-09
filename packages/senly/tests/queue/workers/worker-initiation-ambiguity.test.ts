@@ -250,8 +250,8 @@ describe("handleRefundInitiation ambiguity", () => {
 		};
 		return {
 			refundUpdates,
-			findRefundById: async () => refund,
-			lockRefund: async () => refund,
+			findRefundById: async () => structuredClone(refund),
+			lockRefund: async () => structuredClone(refund),
 			findPaymentIntentById: async () => ({
 				id: "pi_1",
 				amount: 100,
@@ -261,7 +261,8 @@ describe("handleRefundInitiation ambiguity", () => {
 			sumReversedShillingsByPaymentIntent: async () => 0,
 			updateRefund: async (_id: string, data: Record<string, unknown>) => {
 				refundUpdates.push(data);
-				return { ...refund, ...data };
+				Object.assign(refund, data);
+				return structuredClone(refund);
 			},
 			updateRefundStatusIfCurrent: async () => null,
 		};
