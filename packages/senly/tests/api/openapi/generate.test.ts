@@ -44,6 +44,7 @@ type Operation = {
 	}[];
 	requestBody?: unknown;
 	responses?: Record<string, unknown>;
+	"x-senly-server-only"?: boolean;
 };
 
 // SAFETY: the generator always emits each path item as a method-to-operation record.
@@ -119,7 +120,6 @@ type RouterEndpoint = {
 		query?: unknown;
 		operationId?: string;
 		metadata?: {
-			SERVER_ONLY?: boolean;
 			hideFromReference?: boolean;
 			senly?: { bodySchemaName?: string; querySchemaName?: string };
 			openapi?: { requestBody?: unknown };
@@ -423,10 +423,7 @@ describe("buildOpenApiDocument", () => {
 		let covered = 0;
 
 		for (const endpoint of routerEndpoints()) {
-			if (
-				!endpoint.options.metadata?.senly?.bodySchemaName ||
-				endpoint.options.metadata.SERVER_ONLY === true
-			) {
+			if (!endpoint.options.metadata?.senly?.bodySchemaName) {
 				continue;
 			}
 
@@ -521,6 +518,38 @@ describe("buildOpenApiDocument", () => {
 		expect(pluginDocument.tags.map((tag) => tag.name)).toContain(
 			"Demo Widgets",
 		);
+	});
+
+	test("documents a server-only endpoint and marks it x-senly-server-only", async () => {
+		// SAFETY: the partial test context plus one plugin namespace holding a public and a server-only endpoint.
+		const withPlugin = {
+			...testContext,
+			pluginNamespaces: {
+				demo: {
+					listWidgets: {
+						path: "/demo_widgets",
+						options: {
+							method: "GET",
+							operationId: "listDemoWidgets",
+							metadata: { SERVER_ONLY: true },
+						},
+					},
+					retrieveWidget: {
+						path: "/demo_widgets/:widget_id",
+						options: { method: "GET", operationId: "retrieveDemoWidget" },
+					},
+				},
+			},
+		} as unknown as PaymentContext;
+
+		const pluginDocument = await buildOpenApiDocument({ ctx: withPlugin });
+
+		expect(
+			pathItem(pluginDocument, "/demo_widgets").get?.["x-senly-server-only"],
+		).toBe(true);
+		expect(
+			pathItem(pluginDocument, "/demo_widgets/{widget_id}").get,
+		).not.toHaveProperty("x-senly-server-only");
 	});
 
 	test("populates components.schemas with no dangling $ref", () => {
@@ -794,10 +823,7 @@ describe("buildOpenApiDocument", () => {
 		const missing: string[] = [];
 
 		for (const endpoint of routerEndpoints()) {
-			if (
-				!endpoint.options.metadata?.senly?.bodySchemaName ||
-				endpoint.options.metadata.SERVER_ONLY === true
-			) {
+			if (!endpoint.options.metadata?.senly?.bodySchemaName) {
 				continue;
 			}
 			const operationId = endpoint.options.operationId;
@@ -826,7 +852,6 @@ describe("buildOpenApiDocument", () => {
 					getSchema(VERSION, name as Parameters<typeof getSchema>[1])
 				: query;
 			return (
-				metadata?.SERVER_ONLY !== true &&
 				metadata?.hideFromReference !== true &&
 				schema instanceof z.ZodObject &&
 				"starting_after" in schema.shape
