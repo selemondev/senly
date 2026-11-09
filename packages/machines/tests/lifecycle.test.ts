@@ -71,6 +71,8 @@ describe("defineLifecycle", () => {
 			event: "CANCEL",
 			target: RefundStatus.CANCELED,
 			guard: "reversalClaimedByAnotherRefund",
+			description:
+				"the refund is canceled while another refund holds its reversal",
 		});
 		expect(
 			graph.states.filter((state) => state.final).map((state) => state.status),
