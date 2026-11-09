@@ -9,6 +9,7 @@ import type { InternalAdapter } from "@/core/types/context";
 import type { DBAdapter } from "@/core/types/db/adapter";
 
 import { quantizeToShillingMinorUnits } from "./money-scale";
+import { isClaimableReceipt } from "./payment-receipt-state";
 
 const RECEIPT_WINDOW_BEFORE_SECONDS = 60;
 const RECEIPT_WINDOW_AFTER_SECONDS = 10 * 60;
@@ -68,7 +69,7 @@ const claimPulledReceipt = async (
 			})
 		).filter(
 			(receipt) =>
-				!receipt.raw_payload.verification &&
+				isClaimableReceipt(receipt) &&
 				!siblingReceipts.has(receipt.provider_transaction_id) &&
 				(receipt.payer_phone_number_is_masked ||
 					!receipt.normalized_payer_phone_number ||

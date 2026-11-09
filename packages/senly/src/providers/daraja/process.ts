@@ -1,3 +1,4 @@
+import { ProviderEventRecordStatus } from "@senly/machines/provider_event_record/provider_event_record.machine";
 import {
 	EventsEnum,
 	InvoiceStatus,
@@ -28,6 +29,7 @@ import {
 	minorUnitsToShillingText,
 	quantizeToShillingMinorUnits,
 } from "@/core/payments/money-scale";
+import { isUnverifiedPaymentReceipt } from "@/core/payments/payment-receipt-state";
 import {
 	providerCallbackIdField,
 	transactionStatusResultFields,
@@ -893,7 +895,7 @@ export const processTransactionStatusResult = async (
 					event_type: "transaction.status.result",
 					raw_payload: serializeProviderPayload(redactCallbackBody(body)),
 					payload_hash: hashProviderPayload(body),
-					status: "processed",
+					status: ProviderEventRecordStatus.PROCESSED,
 					processed_at: realClock.now(),
 				}),
 			);
@@ -1126,7 +1128,7 @@ export const processC2BConfirmation = async (
 		);
 
 	if (existingReceipt) {
-		const receiptUnverified = Boolean(existingReceipt.raw_payload.verification);
+		const receiptUnverified = isUnverifiedPaymentReceipt(existingReceipt);
 		const receiptConflicting = isConflictingC2BReceipt(existingReceipt);
 		const creditedIntent =
 			existingReceipt.payment_intent_id && !existingReceipt.matched_invoice_id
