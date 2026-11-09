@@ -42,6 +42,16 @@ export const jobListStateSchema = jobStateSchema.exclude(["unknown"]);
 export type JobListState = z.infer<typeof jobListStateSchema>;
 export const JOB_LIST_STATES = jobListStateSchema.options;
 
+export const JOB_BACKLOG_STATES = [
+	"waiting",
+	"paused",
+	"prioritized",
+	"waiting-children",
+] as const satisfies ReadonlyArray<JobListState>;
+
+export const isBacklogState = (state: JobState): boolean =>
+	JOB_BACKLOG_STATES.some((backlog) => backlog === state);
+
 export const jobCountsSchema = z.object({
 	active: z.number().int(),
 	waiting: z.number().int(),
