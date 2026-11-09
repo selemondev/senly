@@ -386,7 +386,7 @@ export const QueueCount = ({
 			className="jobs-overview__count"
 			data-zero={count === 0}
 			data-state={state}
-			aria-label={`${COUNT.format(count)} ${state ?? "waiting"} ${count === 1 ? "job" : "jobs"} in ${label}`}
+			aria-label={`${COUNT.format(count)} ${state === undefined ? "waiting" : jobStateLabel(state).toLowerCase()} ${count === 1 ? "job" : "jobs"} in ${label}`}
 		>
 			{COUNT.format(count)}
 		</Link>
