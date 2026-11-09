@@ -382,6 +382,7 @@
         "@lezer/highlight": "^1.2.5",
         "@senly/core": "workspace:*",
         "@senly/logger": "workspace:*",
+        "@senly/machines": "workspace:*",
         "@senly/telemetry": "workspace:*",
         "@senly/ui": "workspace:*",
         "@tanstack/react-hotkeys": "^0.14.5",
