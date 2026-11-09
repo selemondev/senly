@@ -1079,6 +1079,8 @@ export const listPrices = (rateLimiter: RateLimiters) =>
 							in: "query",
 							required: false,
 							schema: { type: "boolean" },
+							description:
+								"Filters on the price's own active flag. A price of an inactive product cannot be sold.",
 						},
 						{
 							name: "currency",

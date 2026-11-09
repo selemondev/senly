@@ -996,7 +996,7 @@ export const deleteProduct = (rateLimiter: RateLimiters) =>
 							},
 						},
 						"409": {
-							description: "Product has active prices",
+							description: "Product is active and has active prices",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
@@ -1035,14 +1035,16 @@ export const deleteProduct = (rateLimiter: RateLimiters) =>
 						ctx.context.internalAdapter,
 						{
 							execute: async () => {
-								const activePrices =
-									await ctx.context.internalAdapter.findActivePricesByProduct(
-										id,
-									);
-
-								if (activePrices.length > 0) {
+								if (
+									existing.active &&
+									(
+										await ctx.context.internalAdapter.findActivePricesByProduct(
+											id,
+										)
+									).length > 0
+								) {
 									throw new ApiError(
-										"Cannot delete a product with active prices. Deactivate all prices first.",
+										"Cannot delete an active product with active prices. Deactivate the product or all its prices first.",
 										"PRODUCT_HAS_ACTIVE_PRICES",
 										409,
 									);

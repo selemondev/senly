@@ -22,6 +22,7 @@ import {
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { stripPrefix } from "@/core/db/utils";
+import { refuseUnsellablePrice } from "@/core/prices/availability";
 import type {
 	InvoiceItemCreateRequest,
 	InvoiceItemListRequest,
@@ -35,6 +36,7 @@ import {
 	invoiceItemRetrieveSchema,
 	invoiceItemUpdateSchema,
 } from "@/core/schemas";
+import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
 
 import { createPaymentEndpoint } from "../..";
@@ -48,6 +50,18 @@ const mapInvoiceItemError = (cause: unknown): never => {
 		throw new ApiError(cause.message, "INVOICE_ITEM_NOT_FOUND", 404);
 	}
 	throw cause;
+};
+
+const refuseUnsellableItemPrice = async (
+	ctx: { context: PaymentContext },
+	priceId: string,
+) => {
+	const price = await ctx.context.internalAdapter.findPriceById(priceId, {
+		includeArchived: true,
+	});
+	if (price) {
+		await refuseUnsellablePrice(ctx.context.internalAdapter, priceId, price);
+	}
 };
 
 const TRACKED_ITEM_FIELDS = [
@@ -127,7 +141,7 @@ export const createInvoiceItem = (rateLimiter: RateLimiters) =>
 						...responses("Invoice item created", "201"),
 						"400": {
 							description:
-								"Invalid request body, or the item would make the invoice total negative",
+								"Invalid request body, the item would make the invoice total negative, or its price or product is inactive",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
@@ -137,6 +151,8 @@ export const createInvoiceItem = (rateLimiter: RateLimiters) =>
 											"VALIDATION_ERROR",
 											"INVALID_JSON",
 											"INVOICE_TOTAL_NEGATIVE",
+											"PRICE_NOT_ACTIVE",
+											"PRODUCT_NOT_ACTIVE",
 										],
 										{ includeParam: true },
 									),
@@ -178,6 +194,7 @@ export const createInvoiceItem = (rateLimiter: RateLimiters) =>
 		async (ctx) => {
 			try {
 				const { invoice_id, price_id, ...rest } = ctx.body;
+				if (price_id) await refuseUnsellableItemPrice(ctx, price_id);
 				const { result, event } = await atomicStateChange(
 					ctx.context.adapter,
 					ctx.context.internalAdapter,
@@ -319,7 +336,7 @@ export const updateInvoiceItem = (rateLimiter: RateLimiters) =>
 						...responses("Invoice item updated"),
 						"400": {
 							description:
-								"Invalid request, or the change would make the invoice total negative",
+								"Invalid request, the change would make the invoice total negative, or the new price or its product is inactive",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
@@ -329,6 +346,8 @@ export const updateInvoiceItem = (rateLimiter: RateLimiters) =>
 											"VALIDATION_ERROR",
 											"INVALID_JSON",
 											"INVOICE_TOTAL_NEGATIVE",
+											"PRICE_NOT_ACTIVE",
+											"PRODUCT_NOT_ACTIVE",
 										],
 										{ includeParam: true },
 									),
@@ -385,6 +404,15 @@ export const updateInvoiceItem = (rateLimiter: RateLimiters) =>
 								await ctx.context.internalAdapter.lockInvoiceItem(id);
 							if (!changesInvoiceItem(before, ctx.body)) {
 								throw new UnchangedInvoiceItem(before);
+							}
+							if (
+								price_id &&
+								stripPrefix(price_id).toLowerCase() !==
+									(before.price_id
+										? stripPrefix(before.price_id).toLowerCase()
+										: null)
+							) {
+								await refuseUnsellableItemPrice(ctx, price_id);
 							}
 							const item = await ctx.context.internalAdapter.updateInvoiceItem(
 								id,

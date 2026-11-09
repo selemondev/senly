@@ -90,6 +90,47 @@ describe("agent authorization policy", () => {
 		throw new Error("Expected inactive price rejection");
 	});
 
+	test("rejects prices of inactive products", async () => {
+		const productId = "prod_01923f3a-7c2e-7000-8000-000000000004";
+		const context = {
+			adapter: {
+				findOne: async () => ({
+					id: productId,
+					active: false,
+					type: "SERVICE",
+					tax: 0,
+				}),
+			},
+			internalAdapter: {
+				findPriceById: async () => ({
+					id: "price_01923f3a-7c2e-7000-8000-000000000005",
+					product_id: productId,
+					active: true,
+					archived_at: null,
+					unit_amount: 1_000,
+					currency: Currency.KES,
+				}),
+			},
+		} as unknown as PaymentContext;
+
+		try {
+			await buildAgentQuoteSnapshot(context, [
+				{
+					price_id: "price_01923f3a-7c2e-7000-8000-000000000005",
+					quantity: 1,
+				},
+			]);
+		} catch (error) {
+			expect(error).toBeInstanceOf(ApiError);
+			expect((error as ApiError).errorCode).toBe("PRODUCT_NOT_ACTIVE");
+			expect((error as ApiError).message).toBe(
+				`Product '${productId}' is not active`,
+			);
+			return;
+		}
+		throw new Error("Expected inactive product rejection");
+	});
+
 	test("requires a policy and always requires human approval", () => {
 		expect(
 			errorCode(() =>
