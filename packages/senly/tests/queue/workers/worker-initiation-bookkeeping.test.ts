@@ -1,6 +1,7 @@
 import { ApiError } from "@senly/errors";
 import { describe, expect, test, vi } from "vitest";
 
+import { PaymentProgress } from "@/core/payments/progress-events";
 import { processStkCallback } from "@/core/providers/daraja/process";
 import type { STKPushResponse } from "@/core/providers/daraja/types";
 import {
@@ -554,6 +555,55 @@ describe("an initiation job whose attempt a newer confirm replaced during the pu
 			claimed: intent.provider_metadata.initiation_sent_attempt,
 			queued: added,
 		}).toEqual({ stored: null, claimed: "attempt_2", queued: [] });
+	});
+
+	test.each([
+		[
+			"a definitive rejection",
+			async () => {
+				throw Object.assign(
+					new ApiError("Invalid PhoneNumber", "invalid_phone_number", 400),
+					{ context: { provider_code: "400.002.02" } },
+				);
+			},
+		],
+		[
+			"an unanswered push",
+			async () => {
+				throw new TypeError("socket hang up");
+			},
+		],
+		["an accepted push", async () => ack(1)],
+	])("%s emits no prompt outcome for the replaced attempt", async (_, push) => {
+		const { adapter, reconfirm } = reconfirmDuringPush();
+		const runtimeEvents = createRuntimeEvents();
+		const emitted: string[] = [];
+		runtimeEvents.subscribe((event) => emitted.push(event.type));
+		const client = {
+			stkPush: async () => {
+				reconfirm();
+				return push();
+			},
+		};
+
+		await handlePaymentInitiation(
+			{ ...jobData, initiation_attempt: "attempt_1" } as never,
+			{ ...(workerContext as object), runtimeEvents } as never,
+			adapter,
+			recordingQueues().queues as never,
+			passThroughBreaker as never,
+			() => client as never,
+		).catch(() => {});
+
+		expect(
+			emitted.filter((type) =>
+				[
+					PaymentProgress.PROMPT_REJECTED,
+					PaymentProgress.PROMPT_ACCEPTED,
+					PaymentProgress.PROMPT_UNCONFIRMED,
+				].includes(type as PaymentProgress),
+			),
+		).toEqual([]);
 	});
 });
 
