@@ -5,8 +5,9 @@ const CLAIMED = "the delivery starts sending to its endpoint";
 const THROTTLED =
 	"the endpoint is throttled and the send waits until the throttle ends";
 const ERRORED_WITH_ATTEMPTS_LEFT =
-	"a send attempt before the last one ends in an error";
-const ERRORED_ON_LAST_ATTEMPT = "the last send attempt ends in an error";
+	"sending stops on an unexpected error before the last attempt and the delivery is scheduled again";
+const ERRORED_ON_LAST_ATTEMPT =
+	"sending stops on an unexpected error and no attempts are left";
 const ENDPOINT_INACTIVE =
 	"the endpoint is disabled or deleted before the delivery is sent";
 const REPLAYED = "the caller replays the delivery";
@@ -58,12 +59,12 @@ export const webhookDeliveryMachine = setup({
 						target: WebHookStatus.RETRYING,
 						guard: "willRetry",
 						description:
-							"a send attempt before the last one fails and the next attempt is scheduled",
+							"an attempt before the last gets no 2xx answer or cannot be signed, and the next attempt is scheduled",
 					},
 					{
 						target: WebHookStatus.FAILED,
 						description:
-							"the endpoint answers 410, its URL is refused, or the last attempt fails",
+							"the endpoint answers 410, its URL is refused, or the last attempt gets no 2xx answer",
 					},
 				],
 				JOB_FAILED: [

@@ -3,7 +3,7 @@ import { setup } from "xstate";
 
 const CANCELED = "the subscription is canceled, at once or at the period end";
 const OPEN_INVOICES_PAID =
-	"every automatically charged invoice it still owes is paid";
+	"a payment leaves no open automatically charged invoice with an amount due";
 const CHARGE_FAILED = "an automatic charge for one of its invoices fails";
 const DUNNING_ENDED = "dunning ends with an invoice still unpaid";
 
