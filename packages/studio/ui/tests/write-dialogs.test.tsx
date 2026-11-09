@@ -293,6 +293,18 @@ describe("write sheets", () => {
 		expect(history.location.pathname).toBe("/");
 	});
 
+	it("opens the new test clock when the save finishes with the sheet open", async () => {
+		stubRoutes({
+			"/api/studio/domain/test-clocks": Promise.resolve(answer(TEST_CLOCK)),
+		});
+		await mount(TestClockCreateSheet);
+		await open(true);
+		await type("name", TEST_CLOCK.name);
+		await click("Create test clock");
+		await settle();
+		expect(history.location.pathname).toBe(`/test-clocks/${TEST_CLOCK.id}`);
+	});
+
 	it("asks before discarding a typed test clock name and clears it after the discard", async () => {
 		await mount(TestClockCreateSheet);
 		await open(true);
