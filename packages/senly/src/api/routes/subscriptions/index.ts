@@ -107,6 +107,7 @@ import {
 	subscriptionRetrieveRequestSchema,
 	subscriptionUpdateRequestSchema,
 } from "@/core/schemas";
+import { SCHEDULED_CANCEL_SOURCES } from "@/core/subscriptions/lifecycle";
 import {
 	SUBSCRIPTION_PRORATION_PURPOSE_KEY,
 	SUBSCRIPTION_PRORATION_RESUME_PURPOSE,
@@ -2351,8 +2352,9 @@ export const cancelSubscription = (rateLimiter: RateLimiters) =>
 
 						if (
 							cancel_at_period_end &&
-							existing.status !== SubscriptionStatus.ACTIVE &&
-							existing.status !== SubscriptionStatus.TRIALING
+							!SCHEDULED_CANCEL_SOURCES.includes(
+								existing.status as SubscriptionStatus,
+							)
 						) {
 							throw new ApiError(
 								`Subscription '${id}' is '${existing.status}' and can only be canceled immediately`,
