@@ -10,6 +10,7 @@ import {
 import { getAdapterOperations } from "@/core/db/hooks";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
 import { calculateLineTax, lineTaxCalculator } from "@/core/ledger";
+import { priceAvailability } from "@/core/prices/availability";
 
 import type { AgentLineItemSnapshot } from "../schemas";
 import type { PaymentContext } from "../types/context";
@@ -37,7 +38,7 @@ export const buildAgentQuoteSnapshot = async (
 				404,
 			);
 		}
-		if (!price.active) {
+		if (priceAvailability(price) !== "available") {
 			throw new ApiError(
 				`Price '${lineItem.price_id}' is not active`,
 				"PRICE_NOT_ACTIVE",

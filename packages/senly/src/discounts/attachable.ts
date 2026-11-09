@@ -1,6 +1,7 @@
 import { ApiError } from "@senly/errors";
 
-import { nowUnix } from "@/core/context/clock";
+import { now } from "@/core/context/clock";
+import { discountResponseAvailability } from "@/core/discounts/availability";
 import type { DiscountResponse } from "@/core/schemas";
 import type { InternalAdapter } from "@/core/types/context";
 
@@ -13,18 +14,26 @@ export const assertDiscountAttachable = async (
 	customerId: string,
 	subscriptionId?: string,
 ): Promise<void> => {
-	const now = nowUnix();
-	if (discount.starts_at !== null && discount.starts_at > now) {
+	const availability = discountResponseAvailability(discount, now());
+	if (availability === "inactive") {
 		throw new ApiError(
-			`Discount '${discount.id}' starts at ${new Date(discount.starts_at * 1000).toISOString()} and cannot be attached before then`,
+			`Discount '${discount.id}' is not active`,
+			"DISCOUNT_NOT_ACTIVE",
+			400,
+			{ param: "discount_id" },
+		);
+	}
+	if (availability === "not_started") {
+		throw new ApiError(
+			`Discount '${discount.id}' starts at ${new Date((discount.starts_at ?? 0) * 1000).toISOString()} and cannot be attached before then`,
 			"DISCOUNT_NOT_STARTED",
 			400,
 			{ param: "discount_id", starts_at: discount.starts_at },
 		);
 	}
-	if (discount.expires_at !== null && discount.expires_at <= now) {
+	if (availability === "expired") {
 		throw new ApiError(
-			`Discount '${discount.id}' expired at ${new Date(discount.expires_at * 1000).toISOString()}`,
+			`Discount '${discount.id}' expired at ${new Date((discount.expires_at ?? 0) * 1000).toISOString()}`,
 			"DISCOUNT_EXPIRED",
 			400,
 			{ param: "discount_id", expires_at: discount.expires_at },
@@ -43,10 +52,7 @@ export const assertDiscountAttachable = async (
 		);
 		if (held.data.length > 0) return;
 	}
-	if (
-		discount.max_uses !== null &&
-		discount.times_redeemed >= discount.max_uses
-	) {
+	if (availability === "used_up") {
 		throw new ApiError(
 			`Discount '${discount.id}' has reached its maximum of ${discount.max_uses} redemptions`,
 			"DISCOUNT_MAX_USES_REACHED",

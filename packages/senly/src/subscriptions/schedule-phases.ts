@@ -1,5 +1,7 @@
 import * as z from "zod";
 
+import { priceAvailability } from "@/core/prices/availability";
+
 import { nextBillingPeriodEnd } from "./billing-period";
 
 /** The phase record stored in `subscription_schedules.phases`; price ids are unprefixed. */
@@ -25,6 +27,7 @@ type SchedulablePrice = BillingCadence & {
 	id: string;
 	type: string;
 	active: boolean;
+	archived_at: Date | number | null;
 };
 
 export type SchedulePriceProblem = {
@@ -50,7 +53,7 @@ export const schedulePriceProblem = (
 				status: 404,
 			};
 		}
-		if (!price.active) {
+		if (priceAvailability(price) !== "available") {
 			return {
 				code: "PRICE_NOT_ACTIVE",
 				message: `Price '${price_id}' is not active`,

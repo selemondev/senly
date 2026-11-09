@@ -45,6 +45,7 @@ import {
 	paymentLinkResponse,
 	paymentLinkStore,
 } from "@/core/payment-links/store";
+import { priceAvailability } from "@/core/prices/availability";
 import type {
 	PaymentLinkPublicResponse,
 	PaymentLinkVisitResponse,
@@ -410,7 +411,10 @@ export const createPaymentLink = (rateLimiter: RateLimiters) =>
 						404,
 					);
 				}
-				if (!price.active || price.currency !== Currency.KES) {
+				if (
+					priceAvailability(price) !== "available" ||
+					price.currency !== Currency.KES
+				) {
 					throw new ApiError(
 						`Price '${item.price_id}' is not an active KES price`,
 						"PRICE_NOT_ACTIVE",

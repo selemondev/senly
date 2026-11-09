@@ -50,6 +50,7 @@ import { stripPrefix } from "@/core/db/utils";
 import { violatesConstraint } from "@/core/idempotency";
 import type { FinalizedInvoice } from "@/core/invoices/finalize-invoice";
 import { runFinalizedInvoiceEffects } from "@/core/invoices/finalize-invoice";
+import { priceAvailability } from "@/core/prices/availability";
 import type {
 	SubscriptionItemCreateRequest,
 	SubscriptionItemDeleteResponse,
@@ -158,7 +159,7 @@ const ensureRecurringActivePrice = async (
 		throw new ApiError(`Price '${priceId}' not found`, "PRICE_NOT_FOUND", 404);
 	}
 
-	if (!price.active) {
+	if (priceAvailability(price) !== "available") {
 		throw new ApiError(
 			`Price '${priceId}' is not active`,
 			"PRICE_NOT_ACTIVE",
