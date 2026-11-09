@@ -12,6 +12,7 @@ export * from "./template";
 export * from "./usage";
 export * from "./usage-alerts";
 export * from "./usage-alerts-save";
+export * from "./usage-alerts-sync";
 export * from "./usage-breakdown";
 export * from "./usage-events";
 export * from "./usage-meters";
