@@ -219,6 +219,9 @@ describe("customer delete", () => {
 		expect((error as ApiError).errorCode).toBe(
 			"CUSTOMER_HAS_ACTIVE_SUBSCRIPTIONS",
 		);
+		expect((error as ApiError).message).toBe(
+			"Cannot delete a customer with subscriptions that have not ended. Cancel those subscriptions first.",
+		);
 		expect(Number((error as ApiError).statusCode)).toBe(409);
 		expect(calls.deleted).toBe(false);
 	});
