@@ -11,6 +11,7 @@ export const subscriptionLifecycle = defineLifecycle<
 	machine: subscriptionMachine,
 	name: "subscription",
 	subject: "a subscription",
+	alsoCreatedIn: [SubscriptionStatus.TRIALING, SubscriptionStatus.ACTIVE],
 	errors: {
 		[`CANCEL:${SubscriptionStatus.CANCELED}`]: {
 			message: "Subscription is already canceled",

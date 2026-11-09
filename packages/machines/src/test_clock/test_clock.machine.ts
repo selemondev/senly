@@ -1,6 +1,8 @@
 import { TestClockStatus } from "@senly/shared";
 import { setup } from "xstate";
 
+const ADVANCED = "the caller advances the clock to a later time";
+
 export const testClockMachine = setup({
 	types: {} as { events: TestClockEvent },
 	guards: {
@@ -12,28 +14,50 @@ export const testClockMachine = setup({
 			event.previous === TestClockStatus.FAILED,
 	},
 }).createMachine({
-	id: "testClock",
+	id: "test_clock",
 	initial: TestClockStatus.READY,
 	states: {
 		[TestClockStatus.READY]: {
 			on: {
-				ADVANCE: TestClockStatus.ADVANCING,
+				ADVANCE: { target: TestClockStatus.ADVANCING, description: ADVANCED },
 			},
 		},
 		[TestClockStatus.ADVANCING]: {
 			on: {
-				ADVANCE_SUCCEEDED: TestClockStatus.READY,
-				ADVANCE_FAILED: TestClockStatus.FAILED,
-				ADVANCE_LOST: TestClockStatus.FAILED,
+				ADVANCE_SUCCEEDED: {
+					target: TestClockStatus.READY,
+					description:
+						"the clock reaches its target time after running every billing action due on the way",
+				},
+				ADVANCE_FAILED: {
+					target: TestClockStatus.FAILED,
+					description:
+						"a billing action due during the advance fails, or the advance stops with an error",
+				},
+				ADVANCE_LOST: {
+					target: TestClockStatus.FAILED,
+					description:
+						"the advance has not changed for 60 seconds and has stopped running",
+				},
 				ADVANCE_ABORTED: [
-					{ target: TestClockStatus.READY, guard: "abortedFromReady" },
-					{ target: TestClockStatus.FAILED, guard: "abortedFromFailed" },
+					{
+						target: TestClockStatus.READY,
+						guard: "abortedFromReady",
+						description:
+							"starting the advance fails and the clock was ready before it",
+					},
+					{
+						target: TestClockStatus.FAILED,
+						guard: "abortedFromFailed",
+						description:
+							"starting the advance fails and the clock had failed before it",
+					},
 				],
 			},
 		},
 		[TestClockStatus.FAILED]: {
 			on: {
-				ADVANCE: TestClockStatus.ADVANCING,
+				ADVANCE: { target: TestClockStatus.ADVANCING, description: ADVANCED },
 			},
 		},
 	},

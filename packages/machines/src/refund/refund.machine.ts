@@ -1,8 +1,6 @@
 import { RefundStatus } from "@senly/shared";
 import { setup } from "xstate";
 
-const CANCELED = "the refund is canceled";
-
 export const refundMachine = setup({
 	types: {} as { events: RefundEvent },
 	guards: {
@@ -18,9 +16,13 @@ export const refundMachine = setup({
 				PROCESS: {
 					target: RefundStatus.PROCESSING,
 					description:
-						"the refund is processed and the reversal is sent to M-PESA",
+						"the caller starts the refund, or a payment lands on a paid or void invoice",
 				},
-				CANCEL: { target: RefundStatus.CANCELED, description: CANCELED },
+				CANCEL: {
+					target: RefundStatus.CANCELED,
+					description:
+						"the caller cancels the refund, or its test clock is deleted",
+				},
 			},
 		},
 		[RefundStatus.PROCESSING]: {
@@ -32,13 +34,13 @@ export const refundMachine = setup({
 				REFUND_FAILED: {
 					target: RefundStatus.FAILED,
 					description:
-						"M-PESA reports the reversal failed, or the reversal cannot be sent",
+						"M-PESA rejects or never answers the reversal, it cannot be sent, or another refund settles it",
 				},
 				CANCEL: {
 					target: RefundStatus.CANCELED,
 					guard: "reversalClaimedByAnotherRefund",
 					description:
-						"the refund is canceled while another refund holds its reversal",
+						"the caller cancels the refund after M-PESA reports another refund already reversed the payment",
 				},
 			},
 		},
@@ -46,12 +48,15 @@ export const refundMachine = setup({
 			on: {
 				RETRY: {
 					target: RefundStatus.PROCESSING,
-					description: "the refund is processed again",
+					description: "the caller starts the failed refund again",
 				},
-				CANCEL: { target: RefundStatus.CANCELED, description: CANCELED },
+				CANCEL: {
+					target: RefundStatus.CANCELED,
+					description: "the caller cancels the failed refund",
+				},
 				REFUND_SUCCEEDED: {
 					target: RefundStatus.SUCCEEDED,
-					description: "a status check shows M-PESA reversed the amount",
+					description: "a later M-PESA result shows the reversal went through",
 				},
 			},
 		},

@@ -1,9 +1,8 @@
 import { InvoiceStatus } from "@senly/shared";
 import { setup } from "xstate";
 
-const PAID =
-	"payments, credit notes or the customer balance bring the amount due to zero";
-const VOIDED = "the invoice is voided";
+const VOIDED =
+	"the invoice is voided, its subscription is paused with invoices voided or ends incomplete, or its test clock is deleted";
 
 export const invoiceMachine = setup({
 	types: {} as { events: InvoiceEvent },
@@ -22,11 +21,16 @@ export const invoiceMachine = setup({
 		},
 		[InvoiceStatus.OPEN]: {
 			on: {
-				PAY: { target: InvoiceStatus.PAID, description: PAID },
+				PAY: {
+					target: InvoiceStatus.PAID,
+					description:
+						"payments, credit notes or the customer balance clear its amount due, or it finalizes with nothing due",
+				},
 				VOID: { target: InvoiceStatus.VOID, description: VOIDED },
 				MARK_UNCOLLECTIBLE: {
 					target: InvoiceStatus.UNCOLLECTIBLE,
-					description: "the invoice is marked uncollectible",
+					description:
+						"the invoice is marked uncollectible, dunning ends with it unpaid, or its subscription is paused with invoices marked uncollectible",
 				},
 			},
 		},
@@ -38,8 +42,14 @@ export const invoiceMachine = setup({
 		},
 		[InvoiceStatus.UNCOLLECTIBLE]: {
 			on: {
-				PAY: { target: InvoiceStatus.PAID, description: PAID },
-				VOID: { target: InvoiceStatus.VOID, description: VOIDED },
+				PAY: {
+					target: InvoiceStatus.PAID,
+					description: "payments or the customer balance clear its amount due",
+				},
+				VOID: {
+					target: InvoiceStatus.VOID,
+					description: "the invoice is voided through the API",
+				},
 			},
 		},
 	},
