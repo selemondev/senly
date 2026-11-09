@@ -7,8 +7,7 @@ import type { RedisClient } from "../types/redis";
 export interface DuplicateWorkGuard {
 	key: string;
 	token: string;
-	acquired: boolean;
-	degraded: boolean;
+	state: "acquired" | "contended" | "degraded";
 }
 
 export interface DuplicateWorkGuardOptions {
@@ -68,8 +67,7 @@ export const acquireDuplicateWorkGuard = async (
 			return {
 				key: options.key,
 				token,
-				acquired: true,
-				degraded: true,
+				state: "degraded",
 			};
 		}
 
@@ -98,8 +96,7 @@ export const acquireDuplicateWorkGuard = async (
 		return {
 			key: options.key,
 			token,
-			acquired,
-			degraded: false,
+			state: acquired ? "acquired" : "contended",
 		};
 	} catch (error) {
 		options.logger?.warn(
@@ -119,8 +116,7 @@ export const acquireDuplicateWorkGuard = async (
 		return {
 			key: options.key,
 			token,
-			acquired: true,
-			degraded: true,
+			state: "degraded",
 		};
 	}
 };
@@ -129,7 +125,7 @@ export const releaseDuplicateWorkGuard = async (
 	options: DuplicateWorkGuardOptions,
 	guard: DuplicateWorkGuard,
 ): Promise<void> => {
-	if (!guard.acquired || guard.degraded) return;
+	if (guard.state !== "acquired") return;
 
 	try {
 		if (!options.redis.delIfValue) {
@@ -174,7 +170,7 @@ export const withDuplicateWorkGuard = async <T>(
 ): Promise<T | undefined> => {
 	const guard = await acquireDuplicateWorkGuard(options);
 
-	if (!guard.acquired && !options.runWhenContended) {
+	if (guard.state === "contended" && !options.runWhenContended) {
 		options.logger?.warn(
 			"Duplicate work skipped",
 			logFields(options.fields, {
