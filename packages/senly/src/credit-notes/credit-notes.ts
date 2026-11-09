@@ -54,6 +54,10 @@ import type { Metadata } from "@/core/utils/metadata";
 
 import { resolveCreditNoteAmounts } from "./credit-note-amounts";
 
+export const CREDITABLE_OPEN_INVOICE_STATUSES: InvoiceStatus[] = [
+	InvoiceStatus.OPEN,
+];
+
 export interface CreditNoteWriter {
 	apiVersion: string;
 	requestId?: string;
@@ -352,7 +356,11 @@ const changeAmountCredited = async (
 		"invoices",
 		[
 			{ field: "id", value: invoice.id },
-			{ field: "status", value: InvoiceStatus.OPEN },
+			{
+				field: "status",
+				value: CREDITABLE_OPEN_INVOICE_STATUSES,
+				operator: "in",
+			},
 			{ field: "amount_credited", value: invoice.amount_credited },
 		],
 		{

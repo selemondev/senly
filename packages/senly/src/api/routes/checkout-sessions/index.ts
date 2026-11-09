@@ -46,7 +46,10 @@ import {
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { withCheckoutChargeSnapshot } from "@/core/checkout/charge-snapshot";
-import { expireOpenCheckoutSession } from "@/core/checkout/expire-session";
+import {
+	expireOpenCheckoutSession,
+	isCheckoutSessionOpen,
+} from "@/core/checkout/expire-session";
 import { completeCheckoutWithoutPayment } from "@/core/checkout/free-checkout";
 import {
 	priceCheckoutLines,
@@ -249,11 +252,7 @@ const closedSessionRefusal = (
 			410,
 		);
 	}
-	if (
-		session &&
-		(session.status === CheckoutSessionStatus.EXPIRED ||
-			session.expires_at <= nowUnix())
-	) {
+	if (session && !isCheckoutSessionOpen(session)) {
 		const expiredAt =
 			session.status === CheckoutSessionStatus.EXPIRED
 				? Math.min(session.updated_at ?? session.expires_at, session.expires_at)
@@ -1209,10 +1208,7 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 			return await runWithClock(
 				await resolveRowClock(internalAdapter, session.test_clock_id),
 				async () => {
-					if (
-						session.status !== CheckoutSessionStatus.OPEN ||
-						session.expires_at <= nowUnix()
-					) {
+					if (!isCheckoutSessionOpen(session)) {
 						throw closedSessionRefusal(session);
 					}
 
@@ -2273,10 +2269,7 @@ export const applyCheckoutSessionDiscountByPublicToken = (
 			return await runWithClock(
 				await resolveRowClock(internalAdapter, session.test_clock_id),
 				async () => {
-					if (
-						session.status !== CheckoutSessionStatus.OPEN ||
-						session.expires_at <= nowUnix()
-					) {
+					if (!isCheckoutSessionOpen(session)) {
 						throw closedSessionRefusal(session);
 					}
 					if (!session.allow_promotion_codes) {
