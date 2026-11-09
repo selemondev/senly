@@ -1,4 +1,5 @@
 import { ApiError } from "@senly/errors";
+import { transactionLifecycle } from "@senly/machines/transaction/transaction.transition.machine";
 import type { Providers } from "@senly/shared";
 import {
 	EventsEnum,
@@ -49,6 +50,10 @@ export type ExternalReversal = {
 	events: EventResponse[];
 	created: boolean;
 };
+
+export const REVERSIBLE_TRANSACTION_STATUSES = transactionLifecycle.sources({
+	type: "REVERSE",
+});
 
 export const recordExternalReversal = async (
 	internalAdapter: InternalAdapter,
@@ -184,24 +189,30 @@ export const recordExternalReversal = async (
 			).find(
 				(transaction) =>
 					transaction.type === Transaction.PAYMENT &&
-					transaction.status === TransactionStatus.COMPLETED,
+					REVERSIBLE_TRANSACTION_STATUSES.includes(
+						transaction.status as TransactionStatus,
+					),
 			);
 			const reversedTransaction =
 				payment && reversedBefore + amount >= intent.amount
-					? await internalAdapter.updateTransactionStatus(payment.id, {
-							status: TransactionStatus.REVERSED,
-							provider_metadata: {
-								...(payment.provider_metadata as Record<
-									string,
-									unknown
-								> | null),
-								...input.transactionMetadata,
-								external_reversal: {
-									refund_id: refund.id,
-									provider_reference: input.providerReference,
+					? await internalAdapter.updateTransactionStatusIfCurrent(
+							payment.id,
+							REVERSIBLE_TRANSACTION_STATUSES,
+							{
+								status: TransactionStatus.REVERSED,
+								provider_metadata: {
+									...(payment.provider_metadata as Record<
+										string,
+										unknown
+									> | null),
+									...input.transactionMetadata,
+									external_reversal: {
+										refund_id: refund.id,
+										provider_reference: input.providerReference,
+									},
 								},
 							},
-						})
+						)
 					: null;
 
 			const debit =

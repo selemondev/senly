@@ -1,3 +1,4 @@
+import { transactionLifecycle } from "@senly/machines/transaction/transaction.transition.machine";
 import {
 	EventsEnum,
 	InvoiceStatus,
@@ -18,7 +19,10 @@ import { stripPrefix } from "@/core/db/utils";
 import { isUniqueConstraintViolation } from "@/core/idempotency";
 import { checkInvoicePaymentAmount } from "@/core/invoices/partial-payments";
 import { isCallbackAmountAcceptable } from "@/core/payments/callback-amount";
-import { recordExternalReversal } from "@/core/payments/external-reversal";
+import {
+	recordExternalReversal,
+	REVERSIBLE_TRANSACTION_STATUSES,
+} from "@/core/payments/external-reversal";
 import {
 	awaitsUnrecordedStkPrompt,
 	earlierCheckoutRequestIds,
@@ -190,6 +194,21 @@ export const mapDarajaTransactionStatus = (status?: string) => {
 		default:
 			return null;
 	}
+};
+
+const PROVIDER_REPORT_SOURCES = {
+	[TransactionStatus.COMPLETED]: transactionLifecycle.sources({
+		type: "PROVIDER_STATUS_REPORTED",
+		status: TransactionStatus.COMPLETED,
+	}),
+	[TransactionStatus.FAILED]: transactionLifecycle.sources({
+		type: "PROVIDER_STATUS_REPORTED",
+		status: TransactionStatus.FAILED,
+	}),
+	[TransactionStatus.REVERSED]: transactionLifecycle.sources({
+		type: "PROVIDER_STATUS_REPORTED",
+		status: TransactionStatus.REVERSED,
+	}),
 };
 
 type DarajaProcessingContext = Pick<
@@ -581,25 +600,33 @@ const settleReversedPayment = async (
 						const current = await internalAdapter.findTransactionById(
 							transaction.id,
 						);
-						if (current?.status === TransactionStatus.COMPLETED) {
-							const reversed = await internalAdapter.updateTransactionStatus(
-								current.id,
-								{
-									status: TransactionStatus.REVERSED,
-									provider_metadata: {
-										...current.provider_metadata,
-										...statusResult,
-										...(alreadyRecorded && existing
-											? {
-													external_reversal: {
-														refund_id: existing.id,
-														provider_reference: transaction.provider_reference,
-													},
-												}
-											: {}),
-									},
-								},
-							);
+						const reversed =
+							current &&
+							REVERSIBLE_TRANSACTION_STATUSES.includes(
+								current.status as TransactionStatus,
+							)
+								? await internalAdapter.updateTransactionStatusIfCurrent(
+										current.id,
+										REVERSIBLE_TRANSACTION_STATUSES,
+										{
+											status: TransactionStatus.REVERSED,
+											provider_metadata: {
+												...current.provider_metadata,
+												...statusResult,
+												...(alreadyRecorded && existing
+													? {
+															external_reversal: {
+																refund_id: existing.id,
+																provider_reference:
+																	transaction.provider_reference,
+															},
+														}
+													: {}),
+											},
+										},
+									)
+								: null;
+						if (reversed) {
 							const idempotencyKey = generateEventIdempotencyKey(
 								EventsEnum.TRANSACTION_REVERSED,
 								reversed.id,
@@ -907,7 +934,9 @@ export const processTransactionStatusResult = async (
 
 	if (
 		transaction.type === Transaction.PAYMENT &&
-		transaction.status === TransactionStatus.COMPLETED &&
+		REVERSIBLE_TRANSACTION_STATUSES.includes(
+			transaction.status as TransactionStatus,
+		) &&
 		mappedStatus === TransactionStatus.REVERSED
 	) {
 		const reversal = await settleReversedPayment(
@@ -925,13 +954,17 @@ export const processTransactionStatusResult = async (
 		};
 	}
 
-	await context.internalAdapter.updateTransactionStatus(transaction.id, {
-		status: mappedStatus,
-		provider_metadata: {
-			...transaction.provider_metadata,
-			...statusResult,
+	await context.internalAdapter.updateTransactionStatusIfCurrent(
+		transaction.id,
+		PROVIDER_REPORT_SOURCES[mappedStatus],
+		{
+			status: mappedStatus,
+			provider_metadata: {
+				...transaction.provider_metadata,
+				...statusResult,
+			},
 		},
-	});
+	);
 	await recordStatusResult();
 
 	return {
