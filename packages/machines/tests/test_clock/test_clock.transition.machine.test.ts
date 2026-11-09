@@ -84,6 +84,7 @@ describe("testClockLifecycle", () => {
 		expect(testClockLifecycle.graph()).toEqual({
 			id: "testClock",
 			initial: READY,
+			createdIn: [READY],
 			states: [
 				{
 					status: READY,
