@@ -345,27 +345,19 @@ export const claimReversalRequest = (
 	internalAdapter: InternalAdapter,
 	refundId: string,
 ) =>
-	runWithTransaction(
+	changeReversalUnderLock(
 		adapter,
-		async () => {
-			const current = await internalAdapter.lockRefund(refundId);
-			if (
-				!current ||
-				current.status !== RefundStatus.PROCESSING ||
-				isReversalRequestOutstanding(current)
-			) {
-				return null;
-			}
-			return internalAdapter.updateRefund(refundId, {
-				provider_metadata: {
-					...(current.provider_metadata as Record<string, unknown>),
-					awaiting_receipt: undefined,
-					[REVERSAL_REQUESTED_AT]: realClock.now().getTime(),
-					reversal_attempts: (sendState(current).reversal_attempts ?? 0) + 1,
-				},
-			});
-		},
-		{ requireTransaction: true },
+		internalAdapter,
+		refundId,
+		{ type: "REQUEST" },
+		(current) => ({
+			provider_metadata: {
+				...(current.provider_metadata as Record<string, unknown>),
+				awaiting_receipt: undefined,
+				[REVERSAL_REQUESTED_AT]: realClock.now().getTime(),
+				reversal_attempts: (sendState(current).reversal_attempts ?? 0) + 1,
+			},
+		}),
 	);
 
 export const failUnsentRefund = (
@@ -420,35 +412,32 @@ export const failUnsentRefund = (
 				: null,
 	});
 
-export const markReversalResultNotReceived = (
+export const markReversalResultNotReceived = async (
 	adapter: DBAdapter,
 	internalAdapter: InternalAdapter,
 	refundId: string,
 	statusQueried: boolean,
 ) =>
-	runWithTransaction(
+	(await changeReversalUnderLock(
 		adapter,
-		async () => {
-			const current = await internalAdapter.lockRefund(refundId);
-			if (!current || current.status !== RefundStatus.PROCESSING) return false;
-			await internalAdapter.updateRefund(refundId, {
-				provider_metadata: {
-					...(current.provider_metadata as Record<string, unknown>),
-					reconciliation: {
-						...reconciliationState(current),
-						reason:
-							reconciliationState(current)?.reason ??
-							"reversal_result_not_received",
-						pending: true,
-						last_reconcile_attempt_at_ms: realClock.now().getTime(),
-						status_query_initiated: statusQueried,
-					},
+		internalAdapter,
+		refundId,
+		{ type: "RESULT_NOT_RECEIVED" },
+		(current) => ({
+			provider_metadata: {
+				...(current.provider_metadata as Record<string, unknown>),
+				reconciliation: {
+					...reconciliationState(current),
+					reason:
+						reconciliationState(current)?.reason ??
+						"reversal_result_not_received",
+					pending: true,
+					last_reconcile_attempt_at_ms: realClock.now().getTime(),
+					status_query_initiated: statusQueried,
 				},
-			});
-			return true;
-		},
-		{ requireTransaction: true },
-	);
+			},
+		}),
+	)) !== null;
 
 export const REVERSAL_UNCONFIRMED_AFTER_MS = 24 * 60 * 60_000;
 
