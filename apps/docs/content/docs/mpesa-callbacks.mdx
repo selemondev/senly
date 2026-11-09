@@ -1,6 +1,6 @@
 ---
 title: M-PESA callbacks
-description: What the provider callback log stores, its redaction rules, outcomes, retention and HTTP API.
+description: What the provider callback log stores, its redaction rules, outcomes, retention and API.
 ---
 
 The callback log stores one row for every request Daraja sends to the STK, Transaction Status, Reversal, queue timeout and C2B validation and confirmation routes, and one row for every Pull row recovered from Pull Transactions or left unmatched.
@@ -101,9 +101,9 @@ export const billing = createSenly({
 });
 ```
 
-## HTTP API
+## API
 
-With the handler mounted at `/api/billing`:
+Server code reads the log through `billing.providerCallbacks`:
 
 | Route                         | Query                                                                                                                              | Returns                                    |
 | ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------ |
@@ -114,8 +114,12 @@ With the handler mounted at `/api/billing`:
 - `payment_intent` takes a `pi_` id.
 - `created[gte]` and `created[lt]` take unix seconds from 0 to 253402300799 (the end of year 9999).
 
-```bash title="Terminal"
-curl "http://localhost:3000/api/billing/provider_callbacks?kind=stk&outcome=processed&limit=20"
+```ts title="src/provider-callbacks.ts"
+const callbacks = await billing.providerCallbacks.list({
+	kind: "stk",
+	outcome: "processed",
+	limit: 20,
+});
 ```
 
 The list response is `{ "object": "list", "data": […], "has_more": true, "url": "/api/billing/provider_callbacks" }`. Each item in `data` is a provider callback:

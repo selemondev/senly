@@ -1,7 +1,7 @@
 import type { ApiErrorEnvelope } from "@senly/core/errors";
 
-export async function readCustomer(id: string) {
-	const response = await fetch(`/api/billing/customers/${id}`);
+export async function readPaymentPage(token: string) {
+	const response = await fetch(`/api/billing/pay/${token}`);
 	if (response.ok) return response.json();
 
 	const { error } = (await response.json()) as ApiErrorEnvelope;

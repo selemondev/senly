@@ -27,8 +27,10 @@ The digits run to six places and grow past `999999`. A draft created before sequ
 
 `GET /invoices/:id/pdf` returns a finalized invoice as a PDF named after its number, such as `INV-000001.pdf`.
 
-```bash title="Terminal"
-curl -o INV-000001.pdf http://localhost:3000/api/billing/invoices/in_01923f3a-7c2e-7000-8000-000000000040/pdf
+```ts title="src/invoice-pdf.ts"
+const pdf: Response = await billing.invoices.pdf({
+	id: "in_01923f3a-7c2e-7000-8000-000000000040",
+});
 ```
 
 The PDF shows:

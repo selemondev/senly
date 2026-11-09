@@ -9,15 +9,15 @@ A refund returns all or part of a succeeded M-PESA payment to the payer as an M-
 
 `POST /refunds` creates a `PENDING` refund for a payment intent in `SUCCEEDED` status. No money moves until the refund is processed.
 
-```bash title="Terminal"
-curl -X POST http://localhost:3000/api/billing/refunds \
-  -H "content-type: application/json" \
-  -H "Idempotency-Key: refund-inv-0042" \
-  -d '{
-    "payment_intent_id": "pi_01923f3a-7c2e-7000-8000-000000000001",
-    "amount": 50000,
-    "reason": "REQUESTED_BY_CUSTOMER"
-  }'
+```ts title="src/refund.ts"
+const refund = await billing.refunds.create(
+	{
+		payment_intent_id: "pi_01923f3a-7c2e-7000-8000-000000000001",
+		amount: 50000,
+		reason: "REQUESTED_BY_CUSTOMER",
+	},
+	{ idempotencyKey: "refund-inv-0042" },
+);
 ```
 
 | Body field          | Value                                                                           |
@@ -38,8 +38,10 @@ curl -X POST http://localhost:3000/api/billing/refunds \
 
 `POST /refunds/:id/process` moves a `PENDING` refund to `PROCESSING` and sends the reversal to M-PESA. The response is the refund, with status `200`.
 
-```bash title="Terminal"
-curl -X POST http://localhost:3000/api/billing/refunds/ref_01923f3a-7c2e-7000-8000-000000000002/process
+```ts title="src/refund.ts"
+await billing.refunds.process({
+	id: "ref_01923f3a-7c2e-7000-8000-000000000002",
+});
 ```
 
 - M-PESA's result moves the refund to `SUCCEEDED`, with `succeeded_at` set, or to `FAILED`, with `failed_at` and `last_error` set.
