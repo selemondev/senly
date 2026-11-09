@@ -910,7 +910,9 @@ export const processTransactionStatusResult = async (
 		options?.providerCallbackId,
 	);
 	let providerEventRecordId: string | undefined;
-	const recordStatusResult = async () => {
+	const recordStatusResult = async (
+		status: "processed" | "ignored" = "processed",
+	) => {
 		try {
 			const providerEventRecord = await runInSavepoint(() =>
 				context.internalAdapter.createProviderEventRecord({
@@ -920,7 +922,7 @@ export const processTransactionStatusResult = async (
 					event_type: "transaction.status.result",
 					raw_payload: serializeProviderPayload(redactCallbackBody(body)),
 					payload_hash: hashProviderPayload(body),
-					status: "processed",
+					status,
 					processed_at: realClock.now(),
 				}),
 			);
@@ -954,18 +956,34 @@ export const processTransactionStatusResult = async (
 		};
 	}
 
-	await context.internalAdapter.updateTransactionStatusIfCurrent(
-		transaction.id,
-		PROVIDER_REPORT_SOURCES[mappedStatus],
-		{
-			status: mappedStatus,
-			provider_metadata: {
-				...transaction.provider_metadata,
-				...statusResult,
+	const updated =
+		await context.internalAdapter.updateTransactionStatusIfCurrent(
+			transaction.id,
+			PROVIDER_REPORT_SOURCES[mappedStatus],
+			{
+				status: mappedStatus,
+				provider_metadata: {
+					...transaction.provider_metadata,
+					...statusResult,
+				},
 			},
-		},
-	);
-	await recordStatusResult();
+		);
+	if (!updated) {
+		context.logger?.warn(
+			"Ignoring Daraja transaction status Result: the transaction cannot move to the reported status",
+			{
+				code: "DARAJA_TRANSACTION_STATUS_RESULT_IGNORED",
+				transactionId: transaction.id,
+				currentStatus: transaction.status,
+				reportedStatus: mappedStatus,
+				provider: {
+					provider: PaymentProviders.DARAJA,
+					providerTransactionId: providerReference,
+				},
+			},
+		);
+	}
+	await recordStatusResult(updated ? "processed" : "ignored");
 
 	return {
 		received: true as const,

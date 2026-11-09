@@ -164,7 +164,6 @@ describe("Daraja Result correlation", () => {
 				TransactionStatus.PENDING,
 				TransactionStatus.COMPLETED,
 				TransactionStatus.FAILED,
-				TransactionStatus.REVERSED,
 			],
 			expect.objectContaining({ status: TransactionStatus.COMPLETED }),
 		);
