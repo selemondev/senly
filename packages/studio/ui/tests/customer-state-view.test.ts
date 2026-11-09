@@ -59,6 +59,7 @@ describe("current benefits access", () => {
 			kind: "credits",
 			balance: "1,250 left",
 			meterSlug: "api-calls",
+			credits: [],
 		});
 	});
 

@@ -187,7 +187,7 @@ describe("meter create body", () => {
 			["space in slug", { ...sum, slug: "api calls" }],
 			["COUNT with a property", { ...sum, aggregation: "COUNT" }],
 			["SUM without a property", propertyless],
-			["unknown aggregation", { ...sum, aggregation: "AVG" }],
+			["unknown aggregation", { ...sum, aggregation: "MEDIAN" }],
 			["blank name", { ...sum, name: "  " }],
 			["blank event name", { ...sum, eventName: "" }],
 		] as const) {

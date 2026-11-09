@@ -265,6 +265,7 @@ const STATE: CustomerState = {
 			deliveries: [{ grantId: PAY_GRANT_ID, status: "FAILED", linked: true }],
 		},
 	],
+	limits: [],
 };
 
 const refuse: DomainWriteCallable = async () => {
@@ -359,6 +360,7 @@ describe("customer state read", () => {
 			version: 4,
 			generatedAt: "2026-09-29T10:00:00.000Z",
 			benefits: [],
+			limits: [],
 		});
 	});
 
@@ -471,7 +473,7 @@ describe.skipIf(stateSkip !== null)(
 			senly = createSenly({
 				appName: "studio-customer-state-test",
 				baseURL: "http://127.0.0.1:4983",
-				secret: "studio-customer-state-test-secret",
+				secret: "studio-customer-state-test-secret-ab",
 				database: kit.pool,
 				redis: ioRedisAdapter({ client: client as never }),
 			} as never) as never;
@@ -552,6 +554,13 @@ describe.skipIf(stateSkip !== null)(
 					meterSlug: "api-calls",
 					units: 1000,
 					available: 1000,
+					credits: [
+						{
+							grantId: expect.stringMatching(/^bgr_/),
+							remaining: 1000,
+							expiresAt: null,
+						},
+					],
 				},
 			]);
 		});

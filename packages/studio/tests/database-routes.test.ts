@@ -1,4 +1,5 @@
 import { mkdtemp, readFile } from "node:fs/promises";
+import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -525,13 +526,44 @@ describe("studio sql console routes", () => {
 	});
 
 	it("refuses a body past the database lane's limit", async () => {
-		const response = await post("/query", {
+		const payload = JSON.stringify({
 			runId: "run-abcdef12",
 			sql: "s".repeat(600 * 1024),
 		});
+		const answer = await new Promise<{ status: number; text: string }>(
+			(resolve, reject) => {
+				const sent = request(
+					`${served.url}${DATABASE_LANE_BASE}/query`,
+					{
+						method: "POST",
+						headers: {
+							"x-studio-token": served.token,
+							"content-type": "application/json",
+							"content-length": Buffer.byteLength(payload),
+						},
+					},
+					(response) => {
+						let text = "";
+						response.setEncoding("utf8");
+						response.on("data", (chunk: string) => {
+							text += chunk;
+						});
+						response.on("end", () => {
+							sent.destroy();
+							resolve({ status: response.statusCode ?? 0, text });
+						});
+						response.on("error", reject);
+					},
+				);
+				sent.on("error", reject);
+				sent.flushHeaders();
+			},
+		);
 
-		expect(response.status).toBe(400);
-		expect((await laneBody(response)).message).toContain("database lane");
+		expect(answer.status).toBe(400);
+		expect((JSON.parse(answer.text) as { message?: string }).message).toContain(
+			"database lane",
+		);
 	});
 
 	it("rejects a body the contract cannot parse", async () => {

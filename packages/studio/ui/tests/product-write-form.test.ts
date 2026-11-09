@@ -95,7 +95,7 @@ describe("productCreatePlan without a price", () => {
 		);
 	});
 
-	it.each(["0", "-5", "16.5", "abc", "16%"])(
+	it.each(["-5", "101", "16.5", "abc", "16%"])(
 		"refuses a tax rate of %j",
 		(tax) => {
 			expect(productCreatePlan({ ...named("Shuka"), tax })).toEqual({
@@ -201,7 +201,7 @@ describe("productCreatePlan without a price", () => {
 		const rows = editMetadataRow(addMetadataRow([]), "0", { value: "x" });
 		const verdict = productCreatePlan({
 			...emptyProductForm(),
-			tax: "0",
+			tax: "-5",
 			metadata: rows,
 		});
 		expect(verdict).toMatchObject({

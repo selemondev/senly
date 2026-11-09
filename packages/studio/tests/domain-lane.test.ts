@@ -4,6 +4,7 @@ import { Redis } from "ioredis";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import type { SenlyRuntimeEvent } from "@/core/runtime/events";
+import { tunnelEventsToken } from "@/core/security/instance-key";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -1004,9 +1005,12 @@ describe("domain lane writes without an instance", () => {
 			routes.map((route) => `${route.method} ${route.path} ${route.op}`),
 		).toEqual([
 			`GET ${DOMAIN_LANE_BASE}/overview overview.read`,
+			`GET ${DOMAIN_LANE_BASE}/reports reports.read`,
 			`GET ${DOMAIN_LANE_BASE}/customers customers.list`,
 			`GET ${DOMAIN_LANE_BASE}/customers/:id customers.get`,
 			`GET ${DOMAIN_LANE_BASE}/customers/:id/state customers.state`,
+			`GET ${DOMAIN_LANE_BASE}/customers/:id/balance-transactions customers.balance_transactions.list`,
+			`POST ${DOMAIN_LANE_BASE}/customers/:id/balance-transactions customers.balance_transactions.create`,
 			`POST ${DOMAIN_LANE_BASE}/customers customers.create`,
 			`PUT ${DOMAIN_LANE_BASE}/customers/:id customers.update`,
 			`DELETE ${DOMAIN_LANE_BASE}/customers/:id customers.delete`,
@@ -1016,6 +1020,9 @@ describe("domain lane writes without an instance", () => {
 			`GET ${DOMAIN_LANE_BASE}/transactions/:id transactions.get`,
 			`GET ${DOMAIN_LANE_BASE}/receipts receipts.list`,
 			`GET ${DOMAIN_LANE_BASE}/receipts/:id receipts.get`,
+			`POST ${DOMAIN_LANE_BASE}/receipts/:id/credit receipts.credit`,
+			`GET ${DOMAIN_LANE_BASE}/callbacks provider_callbacks.list`,
+			`GET ${DOMAIN_LANE_BASE}/callbacks/:id provider_callbacks.get`,
 			`GET ${DOMAIN_LANE_BASE}/payment-methods payment_methods.list`,
 			`GET ${DOMAIN_LANE_BASE}/payment-methods/:id payment_methods.get`,
 			`POST ${DOMAIN_LANE_BASE}/payment-methods payment_methods.create`,
@@ -1038,6 +1045,9 @@ describe("domain lane writes without an instance", () => {
 			`GET ${DOMAIN_LANE_BASE}/events/:id events.get`,
 			`GET ${DOMAIN_LANE_BASE}/webhooks webhook_endpoints.list`,
 			`GET ${DOMAIN_LANE_BASE}/webhooks/:id webhook_endpoints.get`,
+			`POST ${DOMAIN_LANE_BASE}/webhooks/:id/enable webhook_endpoints.enable`,
+			`POST ${DOMAIN_LANE_BASE}/webhooks/:id/rotate_secret webhook_endpoints.rotate_secret`,
+			`GET ${DOMAIN_LANE_BASE}/webhooks/:id/secret webhook_endpoints.reveal_secret`,
 			`GET ${DOMAIN_LANE_BASE}/webhook-deliveries webhook_deliveries.list`,
 			`GET ${DOMAIN_LANE_BASE}/webhook-deliveries/:id webhook_deliveries.get`,
 			`POST ${DOMAIN_LANE_BASE}/webhook-deliveries/:id/retry webhook_deliveries.retry`,
@@ -1072,19 +1082,27 @@ describe("domain lane writes without an instance", () => {
 			`POST ${DOMAIN_LANE_BASE}/invoices/:id/finalize invoices.finalize`,
 			`POST ${DOMAIN_LANE_BASE}/invoices/:id/void invoices.void`,
 			`POST ${DOMAIN_LANE_BASE}/invoices/:id/mark_uncollectible invoices.mark_uncollectible`,
+			`GET ${DOMAIN_LANE_BASE}/invoices/:id/pdf invoices.pdf`,
 			`POST ${DOMAIN_LANE_BASE}/invoices/:id/lines invoice_lines.create`,
 			`PUT ${DOMAIN_LANE_BASE}/invoices/:id/lines/:id invoice_lines.update`,
 			`DELETE ${DOMAIN_LANE_BASE}/invoices/:id/lines/:id invoice_lines.delete`,
+			`GET ${DOMAIN_LANE_BASE}/credit-notes credit_notes.list`,
+			`GET ${DOMAIN_LANE_BASE}/credit-notes/:id credit_notes.retrieve`,
+			`POST ${DOMAIN_LANE_BASE}/credit-notes credit_notes.create`,
+			`POST ${DOMAIN_LANE_BASE}/credit-notes/:id/void credit_notes.void`,
 			`GET ${DOMAIN_LANE_BASE}/subscriptions subscriptions.list`,
 			`GET ${DOMAIN_LANE_BASE}/subscriptions/:id subscriptions.get`,
 			`POST ${DOMAIN_LANE_BASE}/subscriptions/:id/cancel subscriptions.cancel`,
 			`POST ${DOMAIN_LANE_BASE}/subscriptions/:id/keep subscriptions.keep`,
+			`POST ${DOMAIN_LANE_BASE}/subscriptions/:id/billing-threshold subscriptions.billing_threshold`,
 			`POST ${DOMAIN_LANE_BASE}/subscriptions/:id/pause subscriptions.pause`,
 			`POST ${DOMAIN_LANE_BASE}/subscriptions/:id/resume subscriptions.resume`,
+			`POST ${DOMAIN_LANE_BASE}/subscriptions/:id/cancel_change subscriptions.cancel_change`,
 			`GET ${DOMAIN_LANE_BASE}/checkout-sessions checkout_sessions.list`,
 			`GET ${DOMAIN_LANE_BASE}/checkout-sessions/:id checkout_sessions.get`,
 			`POST ${DOMAIN_LANE_BASE}/checkout-sessions checkout_sessions.create`,
 			`POST ${DOMAIN_LANE_BASE}/checkout-sessions/:id/expire checkout_sessions.expire`,
+			`GET ${DOMAIN_LANE_BASE}/payment-links payment_links.list`,
 			`GET ${DOMAIN_LANE_BASE}/test-clocks test_clocks.list`,
 			`GET ${DOMAIN_LANE_BASE}/test-clocks/:id test_clocks.retrieve`,
 			`POST ${DOMAIN_LANE_BASE}/test-clocks test_clocks.create`,
@@ -1209,7 +1227,7 @@ describe.skipIf(writeSkip !== null)(
 			senly = createSenly({
 				appName: "studio-writes-test",
 				baseURL: "http://127.0.0.1:4983",
-				secret: "studio-writes-test-secret",
+				secret: "studio-writes-test-secret-012345678",
 				database: kit.pool,
 				redis: ioRedisAdapter({ client: client as never }),
 			} as never) as never;
@@ -1341,7 +1359,10 @@ describe.skipIf(writeSkip !== null)(
 			const response = await senly.handler(
 				new Request(`http://127.0.0.1:4983${mountPath}/customers`, {
 					method: "POST",
-					headers: { "content-type": "application/json" },
+					headers: {
+						"content-type": "application/json",
+						authorization: `Bearer ${tunnelEventsToken("studio-writes-test-secret-012345678")}`,
+					},
 					body: JSON.stringify({
 						email: "parity-api@example.com",
 						first_name: "Parity",
