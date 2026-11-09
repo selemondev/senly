@@ -341,7 +341,9 @@ type CheckoutSessionResponse = PublicCheckoutSessionResponse & TestClockRef;
 const FINALIZABLE_INVOICE_STATUSES = invoiceLifecycle.sources({
 	type: "FINALIZE",
 });
-const PAYABLE_INVOICE_STATUSES = invoiceLifecycle.sources({ type: "PAY" });
+export const FINALIZED_SETTLEABLE_INVOICE_STATUSES: InvoiceStatus[] = [
+	InvoiceStatus.OPEN,
+];
 const VOIDABLE_INVOICE_STATUSES = invoiceLifecycle.sources({ type: "VOID" });
 const COLLECTIBLE_INVOICE_STATUSES = invoiceLifecycle.sources({
 	type: "MARK_UNCOLLECTIBLE",
@@ -10931,7 +10933,7 @@ export const createInternalAdapter = (
 							{ field: "id", value: invoiceId },
 							{
 								field: "status",
-								value: PAYABLE_INVOICE_STATUSES,
+								value: FINALIZED_SETTLEABLE_INVOICE_STATUSES,
 								operator: "in",
 							},
 						],
