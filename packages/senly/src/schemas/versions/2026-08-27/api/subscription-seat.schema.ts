@@ -1,3 +1,4 @@
+import { SeatStatus } from "@senly/shared";
 import * as z from "zod";
 
 import { metadataSchema } from "@/core/utils/metadata";
@@ -8,7 +9,7 @@ const SubscriptionSeatIdSchema = publicIdSchema("seat");
 const SubscriptionItemIdSchema = publicIdSchema("si");
 const TimestampSchema = z.number().int();
 const ExternalSeatIdSchema = z.string().min(1).max(255);
-const SeatStatusSchema = z.enum(["ASSIGNED", "REVOKED"]);
+const SeatStatusSchema = z.enum(SeatStatus);
 
 export const subscriptionSeatRetrieveSchema = z.object({
 	id: SubscriptionItemIdSchema,
