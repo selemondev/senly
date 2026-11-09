@@ -48,6 +48,7 @@ import {
 } from "@senly/shared";
 import { uuidv7 } from "uuidv7";
 
+import { REVOCABLE_PENDING_GRANT_STATUSES } from "@/core/benefits/grant-statuses";
 import { withSupersededPaymentIntent } from "@/core/checkout/superseded-payment-intents";
 import {
 	requireDatabaseTransaction,
@@ -12247,7 +12248,11 @@ export const createInternalAdapter = (
 				"benefit_grants",
 				[
 					{ field: "benefit_id", value: benefitId },
-					{ field: "status", value: "PENDING" },
+					{
+						field: "status",
+						value: REVOCABLE_PENDING_GRANT_STATUSES,
+						operator: "in",
+					},
 				],
 				{ status: "REVOKED", revoked_at: now() },
 			);
