@@ -181,7 +181,7 @@ import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency"
 import {
 	classifyProviderInitiationFailure,
 	isFinalProviderRefusal,
-	outcomeUnknownResolution,
+	outcomeUnknownMetadata,
 } from "@/core/providers/daraja/initiation-outcome";
 import { mapDarajaTransactionStatus } from "@/core/providers/daraja/process";
 import { DARAJA_STK_FINAL_FAILURE_CODES } from "@/core/providers/daraja/stk-result-codes";
@@ -1016,7 +1016,7 @@ const recordUnknownInitiationOutcome = async (
 	await mergeProviderMetadata(
 		internalAdapter,
 		data.payment_intent_id,
-		{ initiation_outcome: "unknown", resolution: outcomeUnknownResolution },
+		outcomeUnknownMetadata,
 		{ last_error: lastError },
 	);
 	emitPaymentProgress(context, PaymentProgress.PROMPT_UNCONFIRMED, {
@@ -2983,8 +2983,7 @@ const reverseRefund = async (
 				),
 				provider_metadata: {
 					...claimedMetadata,
-					initiation_outcome: "unknown",
-					resolution: outcomeUnknownResolution,
+					...outcomeUnknownMetadata,
 				},
 			});
 			return;
@@ -3061,8 +3060,7 @@ export const markRefundInitiationExhausted = async (
 			),
 			provider_metadata: {
 				...(refund.provider_metadata as Record<string, unknown>),
-				initiation_outcome: "unknown",
-				resolution: outcomeUnknownResolution,
+				...outcomeUnknownMetadata,
 			},
 		});
 		return;
