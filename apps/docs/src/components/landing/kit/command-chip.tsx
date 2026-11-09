@@ -7,7 +7,7 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@senly/ui/select";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 
 import { cn } from "./cn";
 import type { CommandToken, HighlightedCommand } from "./highlight";
@@ -20,12 +20,11 @@ import {
 	usePackageManager,
 } from "./package-manager";
 import { PackageManagerLogo } from "./package-manager-logo";
+import { useCopyState } from "./use-copy-state";
 import { usePrefersReducedMotion } from "./use-playback";
 import { useSwap } from "./use-swap";
 
 import "./command-chip.css";
-
-type CopyState = "idle" | "copied" | "failed";
 
 const CYCLE_MS = 2600;
 
@@ -118,7 +117,7 @@ export function CommandChip(props: CommandChipProps) {
 	const label =
 		props.label ??
 		(props.run === undefined ? "Copy install command" : "Copy command");
-	const [state, setState] = useState<CopyState>("idle");
+	const [state, copy] = useCopyState();
 	const stem = cycles ? commonPrefix(packages.map((entry) => entry.name)) : "";
 	const stemFor = (item: PackageManager) =>
 		props.stemTokens ? (
@@ -126,26 +125,12 @@ export function CommandChip(props: CommandChipProps) {
 		) : (
 			installCommand(item, stem)
 		);
-	const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-
-	useEffect(() => () => clearTimeout(timer.current), []);
 
 	useEffect(() => {
 		if (!cycles || held || reduced) return;
 		const id = setInterval(() => setIndex((value) => value + 1), CYCLE_MS);
 		return () => clearInterval(id);
 	}, [cycles, held, reduced]);
-
-	async function copy() {
-		clearTimeout(timer.current);
-		try {
-			await navigator.clipboard.writeText(command);
-			setState("copied");
-		} catch {
-			setState("failed");
-		}
-		timer.current = setTimeout(() => setState("idle"), 2000);
-	}
 
 	return (
 		<div
@@ -249,7 +234,7 @@ export function CommandChip(props: CommandChipProps) {
 			)}
 			<button
 				type="button"
-				onClick={copy}
+				onClick={() => copy(command)}
 				aria-label={`${label}: ${command}`}
 				className="inline-flex size-11 shrink-0 items-center justify-center rounded-lg text-fd-muted-foreground transition-colors hover:text-fd-foreground"
 			>

@@ -1,13 +1,6 @@
 "use client";
 
-import {
-	useEffect,
-	useId,
-	useLayoutEffect,
-	useRef,
-	useState,
-	type KeyboardEvent,
-} from "react";
+import { useId, useLayoutEffect, useRef, type KeyboardEvent } from "react";
 
 import {
 	cn,
@@ -18,9 +11,8 @@ import {
 import type { CommandToken } from "@/components/landing/kit/highlight";
 import type { PackageManager } from "@/components/landing/kit/install-command";
 import { nextTabIndex } from "@/components/landing/kit/tabs";
+import { useCopyState } from "@/components/landing/kit/use-copy-state";
 import { useSwap } from "@/components/landing/kit/use-swap";
-
-type CopyState = "idle" | "copied" | "failed";
 
 export interface InstallCommand {
 	text: string;
@@ -111,10 +103,7 @@ export function InstallTabsView({
 	const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
 	const indicatorRef = useRef<HTMLSpanElement>(null);
 	const { shown, leaving, phase } = useSwap(manager, (a, b) => a === b);
-	const [copy, setCopy] = useState<CopyState>("idle");
-	const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-
-	useEffect(() => () => clearTimeout(timer.current), []);
+	const [copy, copyText] = useCopyState();
 
 	useLayoutEffect(() => {
 		const tab = tabRefs.current[current];
@@ -142,18 +131,6 @@ export function InstallTabsView({
 		if (next === null) return;
 		event.preventDefault();
 		select(next);
-	}
-
-	async function copyCommand() {
-		clearTimeout(timer.current);
-		let next: CopyState = "copied";
-		try {
-			await navigator.clipboard.writeText(command);
-		} catch {
-			next = "failed";
-		}
-		setCopy(next);
-		timer.current = setTimeout(() => setCopy("idle"), 2000);
 	}
 
 	return (
@@ -238,7 +215,7 @@ export function InstallTabsView({
 				</code>
 				<button
 					type="button"
-					onClick={copyCommand}
+					onClick={() => copyText(command)}
 					aria-label={`Copy command: ${command}`}
 					className={cn(
 						"inline-flex size-11 shrink-0 items-center justify-center rounded-lg transition-colors focus-visible:outline-2 focus-visible:-outline-offset-4",

@@ -1,10 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCopyState } from "@/components/landing/kit/use-copy-state";
 
 import { type ThemeMode, type ThemeVars, themeCss } from "./theme-palette";
-
-type CopyState = "idle" | "copied" | "failed";
 
 const TOKEN = {
 	plain: "text-[#e1e4e8]",
@@ -25,28 +23,14 @@ export function ThemeCssCode({
 	mode: ThemeMode;
 	vars: ThemeVars;
 }) {
-	const [state, setState] = useState<CopyState>("idle");
-	const timer = useRef<number>(undefined);
+	const [state, copy] = useCopyState();
 	const css = themeCss(mode, vars);
-
-	useEffect(() => () => window.clearTimeout(timer.current), []);
-
-	async function copy() {
-		window.clearTimeout(timer.current);
-		try {
-			await navigator.clipboard.writeText(css);
-			setState("copied");
-		} catch {
-			setState("failed");
-		}
-		timer.current = window.setTimeout(() => setState("idle"), 2000);
-	}
 
 	return (
 		<div className="relative h-full min-w-0 bg-[#16161a] text-[#e1e4e8]">
 			<button
 				type="button"
-				onClick={copy}
+				onClick={() => copy(css)}
 				aria-label="Copy theme CSS"
 				className="absolute top-2 right-2 inline-flex size-11 items-center justify-center rounded-lg text-white/60 transition-colors hover:text-white focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[color:var(--senly-color-ring)] motion-reduce:transition-none"
 			>
