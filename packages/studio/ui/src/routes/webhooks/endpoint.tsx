@@ -42,9 +42,8 @@ import {
 
 type EndpointHealth = Pick<
 	WebhookEndpointSummary,
-	"isActive" | "disabledReason" | "failingSince"
-> &
-	Partial<Pick<WebhookEndpointFull, "throttledUntil">>;
+	"isActive" | "disabledReason" | "failingSince" | "throttledUntil"
+>;
 
 export const endpointStatus = (
 	endpoint: EndpointHealth,
@@ -58,9 +57,10 @@ export const endpointStatus = (
 			disabledReason: endpoint.disabledReason,
 			failingSince:
 				endpoint.failingSince === null ? null : new Date(endpoint.failingSince),
-			throttledUntil: endpoint.throttledUntil
-				? new Date(endpoint.throttledUntil)
-				: null,
+			throttledUntil:
+				endpoint.throttledUntil === null
+					? null
+					: new Date(endpoint.throttledUntil),
 		},
 		now,
 	);

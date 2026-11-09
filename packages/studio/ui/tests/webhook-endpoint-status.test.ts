@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { webhookEndpointSummarySchema } from "../../src/lanes/domain/contract";
 import { endpointStatus } from "../src/routes/webhooks/endpoint";
 
 const NOW = new Date("2026-01-05T12:00:00.000Z");
@@ -40,6 +41,13 @@ describe("endpointStatus", () => {
 		).toEqual({ label: "Active · throttled", tone: "warning" });
 		expect(
 			endpointStatus(
+				{ ...active, throttledUntil: "2026-01-05T12:05:00.000Z" },
+				"detail",
+				NOW,
+			).label,
+		).toMatch(/^Active · throttled until /);
+		expect(
+			endpointStatus(
 				{ ...active, throttledUntil: "2026-01-05T11:55:00.000Z" },
 				"list",
 				NOW,
@@ -58,5 +66,11 @@ describe("endpointStatus", () => {
 		expect(
 			endpointStatus({ ...disabled, disabledReason: "manual" }, "list", NOW),
 		).toEqual({ label: "Inactive", tone: "neutral" });
+	});
+
+	it("keeps throttledUntil on a list row, so the list badge can show a throttle", () => {
+		expect(Object.keys(webhookEndpointSummarySchema.shape)).toContain(
+			"throttledUntil",
+		);
 	});
 });
