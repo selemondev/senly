@@ -420,3 +420,11 @@ export const editFormDirty = (
 
 export const deleteConfirmationTarget = (product: ProductSummary): string =>
 	product.name;
+
+export const productDeleteBlock = (
+	product: { active: boolean },
+	prices: readonly { active: boolean }[],
+): string | null =>
+	product.active && prices.some((price) => price.active)
+		? "archive the product first"
+		: null;

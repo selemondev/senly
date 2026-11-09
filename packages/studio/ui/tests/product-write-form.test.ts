@@ -15,6 +15,7 @@ import {
 	emptyProductForm,
 	firstPriceFailure,
 	productCreatePlan,
+	productDeleteBlock,
 	productFormFrom,
 	productUpdatePatch,
 } from "../src/routes/products/write-form";
@@ -692,5 +693,29 @@ describe("editFormDirty", () => {
 describe("deleteConfirmationTarget", () => {
 	it("asks for the product name", () => {
 		expect(deleteConfirmationTarget(PRODUCT)).toBe("Maasai shuka");
+	});
+});
+
+describe("productDeleteBlock", () => {
+	it("blocks an active product that still has an active price", () => {
+		expect(
+			productDeleteBlock({ active: true }, [
+				{ active: false },
+				{ active: true },
+			]),
+		).toBe("archive the product first");
+	});
+
+	it("allows an archived product whatever its prices", () => {
+		expect(productDeleteBlock({ active: false }, [{ active: true }])).toBe(
+			null,
+		);
+	});
+
+	it("allows an active product with no active price", () => {
+		expect(productDeleteBlock({ active: true }, [])).toBe(null);
+		expect(productDeleteBlock({ active: true }, [{ active: false }])).toBe(
+			null,
+		);
 	});
 });
