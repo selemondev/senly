@@ -8,12 +8,7 @@ import {
 	TestClockNotFoundError,
 	TestClocksDisabledError,
 } from "@senly/errors";
-import {
-	AuditAction,
-	AuditActor,
-	EventsEnum,
-	SubscriptionStatus,
-} from "@senly/shared";
+import { AuditAction, AuditActor, EventsEnum } from "@senly/shared";
 
 import {
 	commonHeaders,
@@ -62,6 +57,7 @@ import {
 	customerRetrieveSchema,
 	customerUpdateSchema,
 } from "@/core/schemas";
+import { canApplySubscriptionEvent } from "@/core/subscriptions/lifecycle";
 import { canonicalTimeZone } from "@/core/subscriptions/zoned-time";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
@@ -1390,13 +1386,13 @@ export const deleteCustomer = (rateLimiter: RateLimiters) =>
 					);
 				}
 
-				const activeSubscriptions =
-					await ctx.context.internalAdapter.findSubscriptionsByCustomer(
-						id,
-						SubscriptionStatus.ACTIVE,
-					);
+				const liveSubscriptions = (
+					await ctx.context.internalAdapter.findSubscriptionsByCustomer(id)
+				).filter((subscription) =>
+					canApplySubscriptionEvent(subscription.status, { type: "CANCEL" }),
+				);
 
-				if (activeSubscriptions && activeSubscriptions.length > 0) {
+				if (liveSubscriptions.length > 0) {
 					throw new ApiError(
 						"Cannot delete a customer with active subscriptions. Cancel all subscriptions first.",
 						"CUSTOMER_HAS_ACTIVE_SUBSCRIPTIONS",
@@ -1481,7 +1477,7 @@ export const deleteCustomer = (rateLimiter: RateLimiters) =>
 									},
 									details: {
 										subscriptions: {
-											activeCount: activeSubscriptions?.length ?? 0,
+											activeCount: liveSubscriptions.length,
 										},
 									},
 								}),
