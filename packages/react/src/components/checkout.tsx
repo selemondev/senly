@@ -2,8 +2,6 @@
 
 import {
 	CHECKOUT_DEFAULTS,
-	CHECKOUT_RECEIPT_DELAY_MS,
-	CHECKOUT_RECEIPT_EXIT_MS,
 	type CheckoutDiscount as CoreCheckoutDiscount,
 	type CheckoutDiscountStatus,
 	checkoutApproveText,
@@ -17,7 +15,7 @@ import {
 	type CheckoutPayment,
 	checkoutPayment,
 	type CheckoutPaymentMethod as CoreCheckoutPaymentMethod,
-	checkoutPayPhase,
+	checkoutFlowMachine,
 	type CheckoutProduct as CoreCheckoutProduct,
 	type CheckoutStatus,
 	type CheckoutSummaryRow as CoreCheckoutSummaryRow,
@@ -26,6 +24,8 @@ import {
 	fill,
 	hasCheckoutFieldErrors,
 	NO_CHECKOUT_FIELD_ERRORS,
+	PAYMENT_FLOW_STATUS_EVENT,
+	paymentFlowView,
 	selectCheckoutOption,
 	validateCheckoutFields,
 } from "@senly/billing-core";
@@ -42,6 +42,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 
 import { AnimatedNumber, type AnimatedNumberFormat } from "./animated-number";
 import { useControllable } from "./internal/controllable";
+import { useMachineActor } from "./internal/machine-actor";
 import { DEFAULT_NETWORKS } from "./internal/mobile-money";
 
 export type {
@@ -473,12 +474,24 @@ export function Checkout({
 	);
 	const [shownDiscount, setShownDiscount] = useState(discount);
 	const [shownError, setShownError] = useState(discountError);
-	const failed = status === "failed";
-	const [failureDismissed, setFailureDismissed] = useState(false);
-	useEffect(() => {
-		setFailureDismissed(false);
-	}, [failed]);
-	const showFailure = failed && !failureDismissed;
+	const [flowSnapshot, sendFlow] = useMachineActor(
+		checkoutFlowMachine,
+		(previous) => ({ status, request: previous?.context.request }),
+		(event) => {
+			if (event.type === "retry") {
+				onRetry?.();
+				return;
+			}
+			onPay?.(event.request);
+			setPaidWith(selectedNetwork?.label ?? selectedMethod.label);
+		},
+	);
+	useLayoutEffect(() => {
+		sendFlow(PAYMENT_FLOW_STATUS_EVENT[status]);
+	}, [status, sendFlow]);
+	const flow = paymentFlowView(flowSnapshot);
+	const failed = flow.status === "failed";
+	const showFailure = flow.failureShown;
 	const failureText = error ?? CHECKOUT_DEFAULTS.failureMessage;
 	const [shownFailure, setShownFailure] = useState<ReactNode>(failureText);
 	useEffect(() => {
@@ -554,33 +567,9 @@ export function Checkout({
 		return () => document.removeEventListener("pointerdown", onPointer, true);
 	}, []);
 
-	const processing = status === "processing";
-	const succeeded = status === "succeeded";
-	const phase = checkoutPayPhase(status);
-	const [receipt, setReceipt] = useState(succeeded);
-	useEffect(() => {
-		if (!succeeded) {
-			setReceipt(false);
-			return;
-		}
-		const timer = window.setTimeout(
-			() => setReceipt(true),
-			CHECKOUT_RECEIPT_DELAY_MS,
-		);
-		return () => clearTimeout(timer);
-	}, [succeeded]);
-	const [receiptMounted, setReceiptMounted] = useState(receipt);
-	useEffect(() => {
-		if (receipt) {
-			setReceiptMounted(true);
-			return;
-		}
-		const timer = window.setTimeout(
-			() => setReceiptMounted(false),
-			CHECKOUT_RECEIPT_EXIT_MS,
-		);
-		return () => clearTimeout(timer);
-	}, [receipt]);
+	const processing = flow.status === "processing";
+	const succeeded = flow.status === "succeeded";
+	const { phase, locked, receipt, receiptMounted } = flow;
 	const payFocused = useRef(false);
 	const formRef = useRef<HTMLFormElement>(null);
 	const focusFirstError = useRef(false);
@@ -604,8 +593,6 @@ export function Checkout({
 	const applying = discountStatus === "applying";
 	const revealOpen = discountOpenValue && !discount;
 	const showAddDiscount = !revealOpen && !discount;
-	const discountLocked = processing || succeeded || receipt;
-	const methodLocked = processing || succeeded;
 	const subscription = mode === "subscription";
 	const payText =
 		payLabel ??
@@ -622,7 +609,7 @@ export function Checkout({
 
 	function handleSubmit(event: FormEvent<HTMLFormElement>) {
 		event.preventDefault();
-		if (processing || succeeded) return;
+		if (locked) return;
 		const values = {
 			email: emailValue,
 			firstName: firstNameValue,
@@ -645,19 +632,19 @@ export function Checkout({
 		);
 		const invalid = hasCheckoutFieldErrors(next);
 		setErrors(next);
-		setFailureDismissed(invalid);
 		if (invalid) {
+			sendFlow({ type: "SUBMIT_INVALID" });
 			focusFirstError.current = true;
 			return;
 		}
-		onPay?.(
-			checkoutPayment(values, {
+		sendFlow({
+			type: "PAY",
+			request: checkoutPayment(values, {
 				business,
 				paymentMethod: selectedMethod.id,
 				network: selectedNetwork?.id ?? null,
 			}),
-		);
-		setPaidWith(selectedNetwork?.label ?? selectedMethod.label);
+		});
 	}
 
 	function applyDiscount() {
@@ -709,7 +696,7 @@ export function Checkout({
 					spellCheck={input.type === "email" ? false : undefined}
 					className="senly-checkout__input"
 					value={input.value}
-					disabled={processing}
+					disabled={locked}
 					aria-invalid={message ? true : undefined}
 					aria-describedby={message ? errorId : undefined}
 					onChange={(event) => {
@@ -731,7 +718,7 @@ export function Checkout({
 		<div
 			ref={discountBlockRef}
 			className="senly-checkout__discount"
-			data-locked={discountLocked ? "" : undefined}
+			data-locked={locked ? "" : undefined}
 			onFocus={() => {
 				focusInDiscount.current = true;
 			}}
@@ -748,7 +735,7 @@ export function Checkout({
 				<div
 					className="senly-checkout__collapse"
 					data-open={showAddDiscount ? "" : undefined}
-					inert={!showAddDiscount || discountLocked}
+					inert={!showAddDiscount || locked}
 				>
 					<div className="senly-checkout__collapse-inner">
 						<div className="senly-checkout__discount-row">
@@ -772,7 +759,7 @@ export function Checkout({
 					id={discountPanelId}
 					className="senly-checkout__collapse"
 					data-open={revealOpen ? "" : undefined}
-					inert={!revealOpen || discountLocked}
+					inert={!revealOpen || locked}
 					onBlur={(event) => {
 						const next = event.relatedTarget;
 						if (
@@ -870,10 +857,7 @@ export function Checkout({
 				>
 					<div className="senly-checkout__collapse-inner">
 						<div className="senly-checkout__discount-row">
-							<div
-								className="senly-checkout__discount-code"
-								inert={discountLocked}
-							>
+							<div className="senly-checkout__discount-code" inert={locked}>
 								<span className="senly-checkout__pill senly-checkout__chip">
 									<TagIcon />
 									<span className="senly-checkout__sr-only">
@@ -946,7 +930,7 @@ export function Checkout({
 				onValueChange={(next) => {
 					if (next) setNetworkId(next);
 				}}
-				disabled={methodLocked}
+				disabled={locked}
 			>
 				<SelectTrigger
 					id={networkTriggerId}
@@ -1172,7 +1156,7 @@ export function Checkout({
 														name={`${id}-method`}
 														value={method.id}
 														checked={selected}
-														disabled={methodLocked}
+														disabled={locked}
 														onChange={() => setMethodId(method.id)}
 													/>
 													{icon ? (
@@ -1221,7 +1205,7 @@ export function Checkout({
 										<input
 											type="checkbox"
 											checked={business}
-											disabled={processing}
+											disabled={locked}
 											onChange={(event) => setBusiness(event.target.checked)}
 										/>
 										<span>{businessLabel}</span>
@@ -1234,7 +1218,7 @@ export function Checkout({
 									type="submit"
 									className="senly-checkout__pay"
 									data-phase={phase}
-									aria-disabled={processing || succeeded ? true : undefined}
+									aria-disabled={locked ? true : undefined}
 									onFocus={() => {
 										payFocused.current = true;
 									}}
@@ -1296,7 +1280,7 @@ export function Checkout({
 													className="senly-checkout__retry"
 													onClick={() => {
 														setErrors(NO_CHECKOUT_FIELD_ERRORS);
-														onRetry();
+														sendFlow({ type: "RETRY", hostRetries: true });
 													}}
 												>
 													{retryLabel}
