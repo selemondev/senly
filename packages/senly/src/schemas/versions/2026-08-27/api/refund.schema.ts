@@ -106,7 +106,6 @@ export const REFUND_CONSUMING_STATUSES: RefundStatus[] = [
 	RefundStatus.PROCESSING,
 ];
 
-/** `consumedByPriorRefunds` covers SUCCEEDED, PENDING and PROCESSING refunds. */
 export const computeRefundableAmount = (
 	paymentIntentAmount: number,
 	consumedByPriorRefunds: number,

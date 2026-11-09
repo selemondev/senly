@@ -332,7 +332,7 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 						},
 						"409": {
 							description:
-								"A refund is already in flight, the amount exceeds the refundable balance, the customer balance does not cover a balance-funded refund, or a request with this Idempotency-Key is in progress, expired or lost its lock",
+								"A refund is already in flight, M-PESA has not yet confirmed that an earlier refund's reversal failed, the amount exceeds the refundable balance, the customer balance does not cover a balance-funded refund, or a request with this Idempotency-Key is in progress, expired or lost its lock",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
@@ -455,6 +455,14 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 									)?.status
 								: undefined,
 						);
+						const unconfirmed = (
+							await ctx.context.internalAdapter.findRefundsByPaymentIntent(
+								payment_intent_id,
+							)
+						).find(isReversalFailureUnconfirmed);
+						if (unconfirmed) {
+							await refuseUnconfirmedReversal(ctx.context, unconfirmed);
+						}
 
 						const idempotency = await claimIdempotencyRecord(ctx.context, {
 							scope: idempotencyScope,
@@ -495,6 +503,14 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 									await ctx.context.internalAdapter.lockPaymentIntent(
 										payment_intent_id,
 									);
+									const unconfirmedUnderLock = (
+										await ctx.context.internalAdapter.findRefundsByPaymentIntent(
+											payment_intent_id,
+										)
+									).find(isReversalFailureUnconfirmed);
+									if (unconfirmedUnderLock) {
+										throw unconfirmedReversalError(unconfirmedUnderLock.id);
+									}
 									const refundable = await creditableOnPayment(
 										ctx.context.internalAdapter,
 										ctx.context.adapter,
