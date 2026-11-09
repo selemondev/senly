@@ -3610,11 +3610,45 @@ const seedEventsAndDeliveries = async () => {
 	);
 };
 
+type GuardTrigger = { table_name: string; trigger_name: string };
+
+const pauseGuardTriggers = async (): Promise<GuardTrigger[]> => {
+	const { rows } = await pool.query<GuardTrigger>(
+		`select c.relname as table_name, t.tgname as trigger_name
+		   from pg_trigger t join pg_class c on c.oid = t.tgrelid
+		  where t.tgname like 'senly\\_guard\\_%' and t.tgenabled = 'A' and not t.tgisinternal`,
+	);
+	for (const row of rows) {
+		await pool.query(
+			`alter table "${row.table_name}" disable trigger "${row.trigger_name}"`,
+		);
+	}
+	return rows;
+};
+
+const resumeGuardTriggers = async (paused: GuardTrigger[]): Promise<void> => {
+	for (const row of paused) {
+		await pool.query(
+			`alter table "${row.table_name}" enable always trigger "${row.trigger_name}"`,
+		);
+	}
+};
+
 export const seed = async (client: Queryable): Promise<void> => {
 	pool = client;
 	random = createRandom(RANDOM_SEED);
 	mintedIds = new Map();
 
+	const paused = await pauseGuardTriggers();
+	try {
+		await seedAll();
+	} finally {
+		await resumeGuardTriggers(paused);
+	}
+	await pool.query("analyze");
+};
+
+const seedAll = async (): Promise<void> => {
 	const targets: string[] = [];
 	for (const table of SEEDED_TABLES) {
 		targets.push(`"${table}"`);
@@ -3660,8 +3694,6 @@ export const seed = async (client: Queryable): Promise<void> => {
 			`select setval(pg_get_serial_sequence('"${table}"', 'id'), max("id")) from "${table}"`,
 		);
 	}
-
-	await pool.query("analyze");
 };
 
 if (import.meta.main) {
