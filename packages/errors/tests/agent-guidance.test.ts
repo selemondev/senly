@@ -84,7 +84,7 @@ describe("error guidance", () => {
 	});
 
 	it("has no guidance for a code without a next step", () => {
-		expect(guidanceForErrorCode("CUSTOMER_NOT_FOUND")).toBeUndefined();
+		expect(guidanceForErrorCode("NOT_A_SENLY_ERROR_CODE")).toBeUndefined();
 	});
 
 	it("names the wait in a rate limit and a prompt limit", () => {

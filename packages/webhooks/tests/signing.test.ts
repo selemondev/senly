@@ -48,7 +48,7 @@ describe("webhook signing", () => {
 		vi.setSystemTime(timestamp * 1000);
 
 		const headers = await webhookDeliveryHeaders({
-			secret,
+			secrets: [secret],
 			deliveryId: "whd_123",
 			body,
 			eventType: "payment.succeeded",

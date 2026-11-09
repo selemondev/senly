@@ -133,6 +133,8 @@ const state: CustomerState = {
 		files,
 		discord,
 	],
+	limits: [],
+	usage_limits: [],
 };
 
 const deepFreeze = <T>(value: T): T => {
