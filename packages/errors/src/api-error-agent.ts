@@ -293,7 +293,7 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 	),
 	REFUND_REVERSAL_UNCONFIRMED: {
 		action:
-			"Wait for the M-PESA Transaction Status check this refusal queued, then cancel or retry the refund again; GET /refunds/:id shows provider_metadata.reversal_failure_confirmed_at_ms once M-PESA confirms the failure.",
+			"Wait for the M-PESA Transaction Status check this refusal queued, then send the request again; GET /refunds/:id shows provider_metadata.reversal_failure_confirmed_at_ms once M-PESA confirms the failure.",
 		agent: {
 			retry: "after_wait",
 			wait_seconds: 300,

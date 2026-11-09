@@ -2,24 +2,24 @@
 
 Stopped by the owner on 2026-11-09 at 15:30 (local). Phase 4 of 4: fix the 93 confirmed bugs, one commit and one pull request per fix, merged into `dev`.
 
-**This branch (`handoff/launch-fixes`) is for pickup only. Never merge it into `dev`. Delete it after pickup.**
+**These notes are merged into `dev` at the owner's request. Remove `docs/handoff/` before the repository goes public: `bug-report.md` describes security bugs that are not fixed yet.**
 
 ## Start here on the other machine
 
-1. `git fetch origin && git checkout handoff/launch-fixes`
+1. `git checkout dev && git pull`
 2. Read the "State of each fix" table below.
-3. Review, then land the 18 written commits (commands under "How to land a fix").
+3. Review, then land the 14 written commits that are not merged (commands under "How to land a fix").
 
 ## Counts
 
-| State                                                  | Fixes                                                                                 |
-| ------------------------------------------------------ | ------------------------------------------------------------------------------------- |
-| Merged into `dev`                                      | 0 of 93 (5 test-repair pull requests merged: #735 to #739)                            |
-| Written and committed on a `lane/*` branch, not merged | 16 bugs in 18 commits (includes the Postgres harness change and 1 extra security fix) |
-| Half-written, saved as patches in `docs/handoff/wip/`  | 13 bugs in 9 patches                                                                  |
-| Not started                                            | 64                                                                                    |
+| State                                                  | Fixes                                                                                                         |
+| ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------- |
+| Merged into `dev`                                      | 4 of 93: C-01 (#740), C-02 (#741), C-03 (#742), C-04 (#744). Also 6 test pull requests: #735 to #739 and #743 |
+| Written and committed on a `lane/*` branch, not merged | 12 bugs in 14 commits (includes the Postgres harness change and 1 extra security fix)                         |
+| Half-written, saved as patches in `docs/handoff/wip/`  | 13 bugs in 9 patches                                                                                          |
+| Not started                                            | 64                                                                                                            |
 
-Nothing was tested as a whole after the fixes: the owner's last instruction was "fixes first, tests last".
+Nothing was tested as a whole after the fixes: the owner's last instruction was "fixes first, tests last". The 4 merged fixes went in without a finished review and without a full test run; only lint and typecheck ran on each push.
 
 ## Rules the owner set during this phase
 
@@ -35,26 +35,26 @@ Branch names are on `origin`. "Review" is the Fable 5.2 review.
 
 ### Written and committed
 
-| ID                                  | Branch                    | Commit                                      | Review                                                                               |
-| ----------------------------------- | ------------------------- | ------------------------------------------- | ------------------------------------------------------------------------------------ |
-| C-01                                | `lane/freeze-trigger`     | `ce1e59292`                                 | not reviewed; author stopped before reporting                                        |
-| (harness triggers, Postgres)        | `lane/freeze-trigger`     | `4743d8bb5`                                 | not reviewed; MySQL harness not done; which tests now fail under triggers is unknown |
-| C-02                                | `lane/stk-late-success`   | `9ae5c93ff`                                 | review stopped before its report                                                     |
-| H-02                                | `lane/stk-late-success`   | `8c8dddd45`                                 | not reviewed                                                                         |
-| C-03                                | `lane/refund-unconfirmed` | `654ad365e`                                 | review stopped before its report                                                     |
-| C-04                                | `lane/c2b-receipts`       | `686720a8e` (after test commit `b08bd733e`) | review stopped before its report                                                     |
-| C-05                                | `lane/c2b-receipts`       | `05175c181`                                 | review stopped before its report                                                     |
-| H-04                                | `lane/c2b-receipts`       | `3e225d6f4`                                 | not reviewed                                                                         |
-| H-05                                | `lane/c2b-receipts`       | `181a5c641`                                 | not reviewed                                                                         |
-| C-06                                | `lane/better-auth-link`   | `e6b59069f`                                 | not reviewed                                                                         |
-| H-10                                | `lane/better-auth-link`   | `0482030eb`                                 | not reviewed                                                                         |
-| C-06, second attack (see decisions) | `lane/better-auth-link`   | `6153c7d0b`                                 | not reviewed                                                                         |
-| C-07                                | `lane/stk-callback-items` | `f1b2ccd22`                                 | reviewed: fix first (see below)                                                      |
-| H-01                                | `lane/stk-callback-items` | `4ca6f133b`                                 | not reviewed                                                                         |
-| H-06                                | `lane/breaker`            | `18ae51308`                                 | review stopped before its report                                                     |
-| H-12                                | `lane/billing-credit`     | `85223121a`                                 | not reviewed; author stopped before reporting                                        |
-| H-13                                | `lane/billing-credit`     | `8e852bf96`                                 | not reviewed; author stopped before reporting                                        |
-| H-20                                | `lane/checkout-visitor`   | `c9b1aa239`                                 | not reviewed                                                                         |
+| ID                                  | Branch                          | Commit               | Review                                                                               |
+| ----------------------------------- | ------------------------------- | -------------------- | ------------------------------------------------------------------------------------ |
+| C-01                                | merged, #740                    | `f6f32227d` on `dev` | not reviewed; author stopped before reporting                                        |
+| (harness triggers, Postgres)        | `lane/freeze-trigger`           | `4743d8bb5`          | not reviewed; MySQL harness not done; which tests now fail under triggers is unknown |
+| C-02                                | merged, #741                    | `2a060fab8` on `dev` | review stopped before its report                                                     |
+| H-02                                | `lane/stk-late-success`         | `8c8dddd45`          | not reviewed                                                                         |
+| C-03                                | merged, #742                    | `094e17e45` on `dev` | review stopped before its report                                                     |
+| C-04                                | merged, #744 (test commit #743) | `041d4f4b9` on `dev` | review stopped before its report                                                     |
+| C-05                                | `lane/c2b-receipts`             | `05175c181`          | review stopped before its report                                                     |
+| H-04                                | `lane/c2b-receipts`             | `3e225d6f4`          | not reviewed                                                                         |
+| H-05                                | `lane/c2b-receipts`             | `181a5c641`          | not reviewed                                                                         |
+| C-06                                | `lane/better-auth-link`         | `e6b59069f`          | not reviewed                                                                         |
+| H-10                                | `lane/better-auth-link`         | `0482030eb`          | not reviewed                                                                         |
+| C-06, second attack (see decisions) | `lane/better-auth-link`         | `6153c7d0b`          | not reviewed                                                                         |
+| C-07                                | `lane/stk-callback-items`       | `f1b2ccd22`          | reviewed: fix first (see below)                                                      |
+| H-01                                | `lane/stk-callback-items`       | `4ca6f133b`          | not reviewed                                                                         |
+| H-06                                | `lane/breaker`                  | `18ae51308`          | review stopped before its report                                                     |
+| H-12                                | `lane/billing-credit`           | `85223121a`          | not reviewed; author stopped before reporting                                        |
+| H-13                                | `lane/billing-credit`           | `8e852bf96`          | not reviewed; author stopped before reporting                                        |
+| H-20                                | `lane/checkout-visitor`         | `c9b1aa239`          | not reviewed                                                                         |
 
 ### Half-written (apply the patch to continue)
 
@@ -154,11 +154,11 @@ gh pr merge --merge
 
 `scripts/land.sh ID:sha …` does the same for several fixes in a row and appends to a ledger. It holds paths from the first machine (`~/Desktop/senly-wt/integration`, `~/.cache/senly-launch-hunt`); change them first.
 
-Order: C-01, C-02, C-03, C-04 (with `b08bd733e` first), C-05, C-06 (three commits), C-07, then the high items. `lane/stk-late-success` and `lane/freeze-trigger` both touch `packages/senly/src/queue/workers/worker.ts`; expect a cherry-pick conflict there.
+Order for what is left: C-05, C-06 (three commits), C-07, then the high items, then the harness commit `4743d8bb5`. `lane/stk-late-success` (H-02) touches `packages/senly/src/queue/workers/worker.ts`, which C-01 and C-02 changed; a cherry-pick conflict is possible there.
 
 ## The tests
 
-- The 92 new test files (one or more per bug) are on this branch at their real paths under `packages/*/tests/` and `packages/senly/tests/types/`. 154 tests in them fail until their bug is fixed. Copy one with `git checkout origin/handoff/launch-fixes -- <path>`.
+- The 92 new test files (one or more per bug) are on `dev` at their real paths under `packages/*/tests/` and `packages/senly/tests/types/`. About 150 tests in them fail until their bug is fixed, so the suite on `dev` is red by that amount. A lane commit that carries its own test file conflicts on that file in the cherry-pick: keep the lane commit's version.
 - Baseline on `dev` after #735 to #739: 6,976 tests, 6,940 pass, 21 fail (all 21 belong to listed bugs or to two decision tests), 11 skipped.
 - Full run: `bunx vitest run --project root --maxWorkers=5` with Docker running (Postgres 16, Redis 7, MySQL 9.7 images). About 7.5 minutes. `scripts/verify.sh` runs build, lint, format, typecheck, `tsc --noEmit`, `check-types` and the suite.
 - The test harness leaves Docker volumes behind: run `docker volume prune -af` after big runs.
@@ -168,7 +168,7 @@ Order: C-01, C-02, C-03, C-04 (with `b08bd733e` first), C-05, C-06 (three commit
 - `bug-report.md`: the 93 bugs with file:line, repro, test name and suggested fix. Paths that start with `docs/superpowers/` or `/Users/brahanus/` refer to the first machine.
 - `b2c-scope.md`: what B2C, B2B and account balance would take.
 - `fix-brief.md`, `review-brief.md`: the instructions given to the fix and review agents. `fix-brief.md` predates "tests last": skip its test-running steps beyond one run of the bug's own test file.
-- `merged.tsv`: what is merged so far (the 5 test-repair pull requests).
+- `merged.tsv`: what is merged so far (11 pull requests).
 - `wip/`: the 9 patches.
 - `scripts/`: `land.sh`, `verify.sh`, `gate.py`, `compare.py`, `usage-watch.sh`.
 
