@@ -19,9 +19,11 @@ type Probe = {
 
 const Harness = ({
 	calls,
+	seeded,
 	onRender,
 }: {
 	calls: string[];
+	seeded: boolean;
 	onRender: (probe: Probe) => void;
 }) => {
 	const [open, setOpen] = useState(false);
@@ -32,7 +34,7 @@ const Harness = ({
 		dirty: value !== "",
 		noErrors: {},
 		resetRequests: () => calls.push("resetRequests"),
-		seed: () => calls.push("seed"),
+		seed: seeded ? () => calls.push("seed") : undefined,
 		clearForm: () => {
 			calls.push("clearForm");
 			setValue("");
@@ -44,7 +46,9 @@ const Harness = ({
 
 let root: Root | null = null;
 
-const mount = async (): Promise<{ probe: () => Probe; calls: string[] }> => {
+const mount = async (
+	seeded = true,
+): Promise<{ probe: () => Probe; calls: string[] }> => {
 	const calls: string[] = [];
 	let latest: Probe | undefined;
 	root = createRoot(document.createElement("div"));
@@ -52,6 +56,7 @@ const mount = async (): Promise<{ probe: () => Probe; calls: string[] }> => {
 		root?.render(
 			<Harness
 				calls={calls}
+				seeded={seeded}
 				onRender={(probe) => {
 					latest = probe;
 				}}
@@ -120,7 +125,7 @@ describe("useWriteDialog", () => {
 	});
 
 	it("reports pending from submit until the write settles, and closes on success", async () => {
-		const { probe } = await mount();
+		const { probe } = await mount(false);
 		await run(() => probe().setOpen(true));
 		await run(() => probe().setValue("Acme"));
 		await run(() => probe().dialog.submitted());
@@ -129,6 +134,21 @@ describe("useWriteDialog", () => {
 		expect(probe().dialog.pending).toBe(false);
 		expect(probe().open).toBe(false);
 		expect(probe().value).toBe("");
+	});
+
+	it("keeps a seeded form untouched while it closes on success and reseeds it on the next open", async () => {
+		const { probe, calls } = await mount();
+		await run(() => probe().setOpen(true));
+		await run(() => probe().setValue("Acme"));
+		await run(() => probe().dialog.submitted());
+		calls.length = 0;
+		await run(() => probe().dialog.succeeded());
+		expect(probe().open).toBe(false);
+		expect(probe().value).toBe("Acme");
+		expect(calls).toEqual([]);
+
+		await run(() => probe().setOpen(true));
+		expect(calls).toEqual(["resetRequests", "seed"]);
 	});
 
 	it("closes without asking while a write runs and stays pending until it settles", async () => {

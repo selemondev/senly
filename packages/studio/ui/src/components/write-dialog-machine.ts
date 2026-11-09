@@ -17,6 +17,7 @@ export type WriteDialogContext = {
 	idempotencyKey: string;
 	subject: string | null;
 	writing: string | null;
+	seeded: boolean;
 };
 
 const runShown = ({ event }: { event: WriteDialogEvent }): void => {
@@ -27,13 +28,14 @@ export const writeDialogMachine = setup({
 	types: {} as {
 		context: WriteDialogContext;
 		events: WriteDialogEvent;
-		input: { subject: string | null };
+		input: { subject: string | null; seeded: boolean };
 	},
 	guards: {
 		dirty: ({ event }) => event.type === "CLOSE" && event.dirty,
 		freshKey: ({ event }) => event.type === "FAIL" && event.freshKey,
 		ownsWrite: ({ context, event }) =>
 			event.type === "OPENED" && event.subject === context.writing,
+		seeded: ({ context }) => context.seeded,
 	},
 	actions: {
 		rotateKey: assign({ idempotencyKey: () => crypto.randomUUID() }),
@@ -55,6 +57,7 @@ export const writeDialogMachine = setup({
 		idempotencyKey: crypto.randomUUID(),
 		subject: input.subject,
 		writing: null,
+		seeded: input.seeded,
 	}),
 	initial: "closed",
 	states: {
@@ -105,10 +108,17 @@ export const writeDialogMachine = setup({
 		},
 		submitting: {
 			on: {
-				SUCCEED: {
-					target: "closed",
-					actions: ["rotateKey", "clearForm", "close", "runShown"],
-				},
+				SUCCEED: [
+					{
+						guard: "seeded",
+						target: "closed",
+						actions: ["rotateKey", "close", "runShown"],
+					},
+					{
+						target: "closed",
+						actions: ["rotateKey", "clearForm", "close", "runShown"],
+					},
+				],
 				FAIL: [
 					{
 						guard: "freshKey",

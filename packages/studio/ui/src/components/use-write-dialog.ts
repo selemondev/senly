@@ -65,7 +65,10 @@ export const useWriteDialog = <TErrors>(
 		}),
 	);
 	const actor = useActorRef(machine, {
-		input: { subject: options.subject ?? null },
+		input: {
+			subject: options.subject ?? null,
+			seeded: options.seed !== undefined,
+		},
 	});
 	const snapshot = useSelector(actor, (current) => current);
 	const { open, subject = null } = options;
