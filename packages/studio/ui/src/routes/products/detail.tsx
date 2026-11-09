@@ -45,7 +45,7 @@ import { RelatedCard, TimelineCard } from "../../components/related-cards";
 import { SheetError } from "../../components/sheet-error";
 import { StatusBadge, StatusCell } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
-import { useResetOnOpen } from "../../components/use-reset-on-open";
+import { useWriteDialog } from "../../components/use-write-dialog";
 import {
 	disabledActionLabel,
 	physicalId,
@@ -248,17 +248,16 @@ const ProductBenefitAttachSheet = ({
 	const client = useDomainClient();
 	const attach = useAttachBenefitProduct(client, open ? "inline" : "toast");
 	const [benefitId, setBenefitId] = useState<string | null>(null);
-	const [error, setError] = useState<string | undefined>(undefined);
-	const [discarding, setDiscarding] = useState(false);
+	const dialog = useWriteDialog<string | undefined>({
+		open,
+		onOpenChange,
+		dirty: benefitId !== null,
+		noErrors: undefined,
+		resetRequests: attach.reset,
+		clearForm: () => setBenefitId(null),
+	});
+	const { errors: error, setErrors: setError, pending } = dialog;
 	const body = useRef<HTMLDivElement>(null);
-	useResetOnOpen(open, attach);
-
-	const pending = attach.isPending;
-
-	const clear = (): void => {
-		setBenefitId(null);
-		setError(undefined);
-	};
 
 	const submit = (): void => {
 		if (pending) return;
@@ -268,6 +267,7 @@ const ProductBenefitAttachSheet = ({
 			return;
 		}
 		setError(undefined);
+		dialog.submitted();
 		attach.mutate(
 			{ benefitId, productId: product.id },
 			{
@@ -276,34 +276,15 @@ const ProductBenefitAttachSheet = ({
 						title: "Benefit attached",
 						description: `${detail.benefit.name} · ${product.name}`,
 					});
-					clear();
-					onOpenChange(false);
+					dialog.succeeded();
 				},
+				onError: () => dialog.failed(),
 			},
 		);
 	};
 
-	const discard = (): void => {
-		setDiscarding(false);
-		clear();
-		onOpenChange(false);
-	};
-
-	const close = (next: boolean): void => {
-		if (next || pending) {
-			onOpenChange(next);
-			return;
-		}
-		if (benefitId !== null) {
-			setDiscarding(true);
-			return;
-		}
-		clear();
-		onOpenChange(false);
-	};
-
 	return (
-		<Sheet open={open} onOpenChange={close}>
+		<Sheet {...dialog.sheet}>
 			<SheetContent side="right" className="customer-sheet">
 				<SheetHeader>
 					<SheetTitle>Attach benefit</SheetTitle>
@@ -341,11 +322,7 @@ const ProductBenefitAttachSheet = ({
 						Attach benefit
 					</Button>
 				</SheetFooter>
-				<DiscardGuard
-					open={discarding}
-					onOpenChange={setDiscarding}
-					onDiscard={discard}
-				/>
+				<DiscardGuard {...dialog.discardGuard} />
 			</SheetContent>
 		</Sheet>
 	);

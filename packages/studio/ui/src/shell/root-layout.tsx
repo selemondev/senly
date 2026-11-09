@@ -77,6 +77,7 @@ import { CommandPalette } from "./command-palette";
 import { ConnectionContext } from "./connection";
 import { connectionBanner } from "./connection-banner";
 import {
+	ConnectionLostBanner,
 	ConnectorErrorState,
 	ConnectorLoading,
 	NotPairedState,
@@ -94,6 +95,9 @@ import { PersonalizationDialog } from "./personalization";
 import { ReportIssueDialog } from "./report-issue";
 import { useSession } from "./session";
 import type { StudioSession } from "./session";
+import { useConnection } from "./use-connection";
+import { shownCheck, useConnectionCheck } from "./use-connection-check";
+import type { ConnectionCheck } from "./use-connection-check";
 
 const PALETTE_HOTKEY: RawHotkey = { key: "K", mod: true };
 const THEME_HOTKEY: RawHotkey = { key: "L", mod: true, shift: true };
@@ -347,8 +351,6 @@ const SettingLinkRow = ({
 	</button>
 );
 
-type ConnectionCheck = { error: Error | null; at: Date };
-
 const checkCopy = (check: ConnectionCheck | null): string => {
 	if (check === null) return "Checks that the connector answers";
 	const time = check.at.toLocaleTimeString();
@@ -360,12 +362,14 @@ const checkCopy = (check: ConnectionCheck | null): string => {
 const SettingsMenu = ({
 	gearRef,
 	handshake,
+	status,
 	onOpenPersonalization,
 	onOpenReport,
 	onCheckConnection,
 	onUnpair,
 }: {
 	handshake: Handshake;
+	status: ConnectionCheck | null;
 	onOpenPersonalization: () => void;
 	onOpenReport: () => void;
 	onCheckConnection: () => Promise<Error | null>;
@@ -373,15 +377,7 @@ const SettingsMenu = ({
 	gearRef: RefObject<HTMLButtonElement | null>;
 }) => {
 	const [open, setOpen] = useState(false);
-	const [checking, setChecking] = useState(false);
-	const [lastCheck, setLastCheck] = useState<ConnectionCheck | null>(null);
-
-	const check = async () => {
-		setChecking(true);
-		const error = await onCheckConnection();
-		setChecking(false);
-		setLastCheck({ error, at: new Date() });
-	};
+	const { checking, lastCheck, check } = useConnectionCheck(onCheckConnection);
 
 	return (
 		<Popover open={open} onOpenChange={setOpen}>
@@ -428,7 +424,7 @@ const SettingsMenu = ({
 
 						<SettingRow
 							label="Connection status"
-							description={checkCopy(lastCheck)}
+							description={checkCopy(shownCheck(lastCheck, status))}
 							live
 							control={
 								<Button
@@ -479,9 +475,10 @@ const ConnectedShell = ({
 	onToggleTheme: () => void;
 	onSelectTheme: (next: Theme) => void;
 }) => {
-	const { data: handshake, error, refetch } = useHandshake(session.client);
-	const [lastError, setLastError] = useState<Error | null>(null);
-	if (error !== null && error !== lastError) setLastError(error);
+	const handshakeQuery = useHandshake(session.client);
+	const { refetch } = handshakeQuery;
+	const connection = useConnection(handshakeQuery);
+	const handshake = connection.handshake ?? undefined;
 	const testClocksOn = useTestClocksEnabled(
 		createDomainClient(session.client, session.pairing),
 		handshake,
@@ -656,11 +653,11 @@ const ConnectedShell = ({
 		return (
 			<>
 				<BareFrame theme={theme} onToggleTheme={onToggleTheme}>
-					{lastError === null ? (
+					{connection.error === null ? (
 						<ConnectorLoading />
 					) : (
 						<ConnectorErrorState
-							error={lastError}
+							error={connection.error}
 							baseUrl={session.client.target}
 							onRetry={async () => {
 								await refetch();
@@ -752,6 +749,11 @@ const ConnectedShell = ({
 				<SettingsMenu
 					gearRef={gearRef}
 					handshake={handshake}
+					status={
+						connection.at === null
+							? null
+							: { error: connection.error, at: new Date(connection.at) }
+					}
 					onOpenPersonalization={() => {
 						if (compact) drawerExit.current = "dialog";
 						setDrawerOpen(false);
@@ -806,6 +808,13 @@ const ConnectedShell = ({
 				)}
 				<SidebarInset className="studio-main">
 					<EnvironmentBanner handshake={handshake} />
+					{connection.state === "disconnected" && connection.error !== null ? (
+						<ConnectionLostBanner
+							error={connection.error}
+							onRetry={async () => (await refetch()).error}
+							onUnpair={requestUnpair}
+						/>
+					) : null}
 					<header className="studio-header">
 						<SidebarTrigger
 							ref={triggerRef}

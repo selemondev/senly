@@ -21,7 +21,7 @@ import { Skeleton } from "@senly/ui/skeleton";
 import { Textarea } from "@senly/ui/textarea";
 import { toast } from "@senly/ui/toast";
 import { Link } from "@tanstack/react-router";
-import { Fragment, useCallback, useId, useRef, useState } from "react";
+import { Fragment, useId, useRef, useState } from "react";
 import type { ChangeEvent, ReactElement, ReactNode } from "react";
 
 import {
@@ -38,7 +38,7 @@ import { DomainPager } from "../../components/domain-pager";
 import { RelatedCard } from "../../components/related-cards";
 import { SheetError } from "../../components/sheet-error";
 import { TimeCell } from "../../components/time-cell";
-import { useResetOnOpen } from "../../components/use-reset-on-open";
+import { useWriteDialog } from "../../components/use-write-dialog";
 import { cursorPager, firstPage, PAGE_SIZES } from "../../lib/cursor-pager";
 import type { CursorSearch, PageSize } from "../../lib/cursor-pager";
 import { DomainLaneError } from "../../lib/domain-client";
@@ -376,24 +376,21 @@ export const BalanceAdjustSheet = ({
 		open ? "inline" : "toast",
 	);
 	const [values, setValues] = useState<AdjustValues>(EMPTY_VALUES);
-	const [errors, setErrors] = useState<AdjustErrors>({});
-	const [discarding, setDiscarding] = useState(false);
+	const dirty = values.amount !== "" || values.description !== "";
+	const dialog = useWriteDialog<AdjustErrors>({
+		open,
+		onOpenChange,
+		dirty,
+		noErrors: {},
+		resetRequests: create.reset,
+		clearForm: () => setValues(EMPTY_VALUES),
+	});
+	const { errors, setErrors, pending } = dialog;
 	const body = useRef<HTMLDivElement>(null);
 	const directionLabel = useId();
 	const amountId = useId();
 	const descriptionId = useId();
-	const [idempotencyKey, setIdempotencyKey] = useState(() =>
-		crypto.randomUUID(),
-	);
-	const { reset } = create;
-	const restart = useCallback((): void => {
-		setIdempotencyKey(crypto.randomUUID());
-		reset();
-	}, [reset]);
-	useResetOnOpen(open, { isPending: create.isPending, reset: restart });
 
-	const pending = create.isPending;
-	const dirty = values.amount !== "" || values.description !== "";
 	const insufficient =
 		create.error instanceof DomainLaneError &&
 		create.error.code === "customer_balance_insufficient";
@@ -402,9 +399,9 @@ export const BalanceAdjustSheet = ({
 		(insufficient ? `Debit at most ${formatBalance(balance)}` : undefined);
 
 	const update = (patch: Partial<AdjustValues>): void => {
-		if (create.error !== null) create.reset();
+		dialog.dismissFailure();
 		setValues((current) => ({ ...current, ...patch }));
-		setIdempotencyKey(crypto.randomUUID());
+		dialog.edited();
 	};
 
 	const submit = (): void => {
@@ -418,8 +415,9 @@ export const BalanceAdjustSheet = ({
 			return;
 		}
 		setErrors({});
+		dialog.submitted();
 		create.mutate(
-			{ ...verdict.input, idempotencyKey },
+			{ ...verdict.input, idempotencyKey: dialog.idempotencyKey },
 			{
 				onSuccess: (transaction) => {
 					toast.success({
@@ -427,45 +425,20 @@ export const BalanceAdjustSheet = ({
 							transaction.amount > 0 ? "Balance granted" : "Balance debited",
 						description: `${customerName} · balance ${formatMoney(transaction.endingBalance, transaction.currency)}`,
 					});
-					setValues(EMPTY_VALUES);
-					setIdempotencyKey(crypto.randomUUID());
-					onOpenChange(false);
+					dialog.succeeded();
 				},
-				onError: (error) => {
-					if (
-						error instanceof DomainLaneError &&
-						error.code === "balance_write_reused"
-					) {
-						setIdempotencyKey(crypto.randomUUID());
-					}
-				},
+				onError: (error) =>
+					dialog.failed({
+						freshKey:
+							error instanceof DomainLaneError &&
+							error.code === "balance_write_reused",
+					}),
 			},
 		);
 	};
 
-	const discard = (): void => {
-		setDiscarding(false);
-		setValues(EMPTY_VALUES);
-		setIdempotencyKey(crypto.randomUUID());
-		setErrors({});
-		onOpenChange(false);
-	};
-
-	const close = (next: boolean): void => {
-		if (next || pending) {
-			onOpenChange(next);
-			return;
-		}
-		if (dirty) {
-			setDiscarding(true);
-			return;
-		}
-		setErrors({});
-		onOpenChange(false);
-	};
-
 	return (
-		<Sheet open={open} onOpenChange={close}>
+		<Sheet {...dialog.sheet}>
 			<SheetContent side="right" className="customer-sheet">
 				<SheetHeader>
 					<SheetTitle>Grant or debit</SheetTitle>
@@ -560,11 +533,7 @@ export const BalanceAdjustSheet = ({
 						{values.direction === "grant" ? "Grant balance" : "Debit balance"}
 					</Button>
 				</SheetFooter>
-				<DiscardGuard
-					open={discarding}
-					onOpenChange={setDiscarding}
-					onDiscard={discard}
-				/>
+				<DiscardGuard {...dialog.discardGuard} />
 			</SheetContent>
 		</Sheet>
 	);
