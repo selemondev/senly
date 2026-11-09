@@ -1,3 +1,5 @@
+import { invoiceLifecycle } from "@senly/machines/invoice/invoice.transition.machine";
+import { refundLifecycle } from "@senly/machines/refund/refund.transition.machine";
 import type { Providers } from "@senly/shared";
 import {
 	AuditAction,
@@ -39,10 +41,13 @@ import type { InternalAdapter, PaymentContext } from "@/core/types/context";
 import type { DBAdapter } from "@/core/types/db/adapter";
 import { getCurrentUnixTimestamp } from "@/core/utils/time";
 
-export const SETTLEABLE_INVOICE_STATUSES = [
-	InvoiceStatus.OPEN,
-	InvoiceStatus.UNCOLLECTIBLE,
-];
+export const SETTLEABLE_INVOICE_STATUSES = invoiceLifecycle.sources({
+	type: "PAY",
+});
+
+const PROCESSABLE_REFUND_STATUSES = refundLifecycle.sources({
+	type: "PROCESS",
+});
 
 export interface InvoicePaymentApplied {
 	kind: "applied";
@@ -103,10 +108,7 @@ export const applySucceededPaymentToInvoice = async (
 		return null;
 	}
 
-	if (
-		before.status === InvoiceStatus.OPEN ||
-		before.status === InvoiceStatus.UNCOLLECTIBLE
-	) {
+	if (SETTLEABLE_INVOICE_STATUSES.some((status) => status === before.status)) {
 		const paid = await internalAdapter.payInvoiceIfCurrent(
 			before.id,
 			SETTLEABLE_INVOICE_STATUSES,
@@ -245,7 +247,7 @@ export const createAutomaticRefund = async (
 	});
 	const refund = await internalAdapter.updateRefundStatusIfCurrent(
 		created.id,
-		[RefundStatus.PENDING],
+		PROCESSABLE_REFUND_STATUSES,
 		{ status: RefundStatus.PROCESSING },
 	);
 	if (!refund) {

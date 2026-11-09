@@ -243,7 +243,10 @@ export const markInvoiceUncollectibleInTransaction = (
 		cancellationReason: "invoice_marked_uncollectible",
 	});
 
-const VOIDABLE_INVOICE_STATUSES = [InvoiceStatus.DRAFT, InvoiceStatus.OPEN];
+export const BULK_VOIDABLE_INVOICE_STATUSES: InvoiceStatus[] = [
+	InvoiceStatus.DRAFT,
+	InvoiceStatus.OPEN,
+];
 const INVOICE_PAGE = 100;
 
 export const voidSubscriptionInvoicesInTransaction = async (
@@ -252,7 +255,7 @@ export const voidSubscriptionInvoicesInTransaction = async (
 	writer: VoidInvoiceWriter,
 ): Promise<VoidedInvoice[]> => {
 	const invoiceIds: string[] = [];
-	for (const status of VOIDABLE_INVOICE_STATUSES) {
+	for (const status of BULK_VOIDABLE_INVOICE_STATUSES) {
 		let startingAfter: string | undefined;
 		for (;;) {
 			const page = await internalAdapter.listInvoices(

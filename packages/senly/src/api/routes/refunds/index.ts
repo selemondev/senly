@@ -3,7 +3,10 @@ import {
 	IdempotencyKeyRequiredError,
 	IdempotencyKeyReuseError,
 } from "@senly/errors";
-import { transitionRefund } from "@senly/machines/refund/refund.transition.machine";
+import {
+	refundLifecycle,
+	transitionRefund,
+} from "@senly/machines/refund/refund.transition.machine";
 import type { Providers } from "@senly/shared";
 import {
 	AuditAction,
@@ -104,6 +107,12 @@ import type { InternalQueues } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
 
 import { createPaymentEndpoint } from "../..";
+
+const CANCELABLE_REFUND_STATUSES = refundLifecycle.sources({ type: "CANCEL" });
+const CANCELABLE_CLAIMED_REFUND_STATUSES = refundLifecycle.sources({
+	type: "CANCEL",
+	reversalClaimedByAnotherRefund: true,
+});
 
 type RefundRouteContext = {
 	context: PaymentContext & {
@@ -1090,13 +1099,9 @@ export const cancelRefund = (rateLimiter: RateLimiters) =>
 								const canceled =
 									await ctx.context.internalAdapter.updateRefundStatusIfCurrent(
 										id,
-										[
-											RefundStatus.PENDING,
-											RefundStatus.FAILED,
-											...(reversalClaimedByAnotherRefund
-												? [RefundStatus.PROCESSING]
-												: []),
-										],
+										reversalClaimedByAnotherRefund
+											? CANCELABLE_CLAIMED_REFUND_STATUSES
+											: CANCELABLE_REFUND_STATUSES,
 										{ status: RefundStatus.CANCELED, canceled_at: now() },
 									);
 								if (!canceled) {

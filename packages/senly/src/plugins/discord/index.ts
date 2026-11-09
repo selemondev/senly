@@ -1,5 +1,8 @@
 import { ApiError } from "@senly/errors";
-import { transitionBenefitFulfillment } from "@senly/machines/benefit_fulfillment/benefit_fulfillment.transition.machine";
+import {
+	benefitFulfillmentLifecycle,
+	transitionBenefitFulfillment,
+} from "@senly/machines/benefit_fulfillment/benefit_fulfillment.transition.machine";
 import {
 	BenefitFulfillmentStatus,
 	BenefitGrantStatus,
@@ -8,7 +11,10 @@ import {
 import * as z from "zod";
 
 import { verifyBenefitPortalToken } from "@/core/benefits/benefit-portal-token";
-import { recordFulfillmentTransition } from "@/core/benefits/fulfillment-events";
+import {
+	FIRST_FAILURE_FULFILLMENT_STATUSES,
+	recordFulfillmentTransition,
+} from "@/core/benefits/fulfillment-events";
 import { signOAuthState, verifyOAuthState } from "@/core/benefits/oauth-state";
 import { emitCustomerStateChanged } from "@/core/benefits/state-changed";
 import { runWithTransaction } from "@/core/context";
@@ -34,6 +40,9 @@ export type {
 const SCOPES = "identify guilds.join";
 const PROVIDER = "DISCORD" as const;
 const AUTHORIZE_URL = "https://discord.com/oauth2/authorize";
+const DELIVERABLE_FULFILLMENT_STATUSES = benefitFulfillmentLifecycle.sources({
+	type: "DELIVER_SUCCEEDED",
+});
 
 const redirect = (location: string): Response =>
 	new Response(null, { status: 302, headers: { Location: location } });
@@ -337,10 +346,7 @@ export const discord = (options: DiscordPluginOptions) => {
 						await recordFulfillmentTransition(jobCtx, {
 							customerId: grant.customer_id,
 							fulfillmentId: fulfillment.id,
-							from: [
-								BenefitFulfillmentStatus.PENDING,
-								BenefitFulfillmentStatus.FAILED,
-							],
+							from: DELIVERABLE_FULFILLMENT_STATUSES,
 							patch: {
 								status: BenefitFulfillmentStatus.DELIVERED,
 								external_ref: link.external_id,
@@ -354,7 +360,7 @@ export const discord = (options: DiscordPluginOptions) => {
 							await recordFulfillmentTransition(jobCtx, {
 								customerId: grant.customer_id,
 								fulfillmentId: fulfillment.id,
-								from: [BenefitFulfillmentStatus.PENDING],
+								from: FIRST_FAILURE_FULFILLMENT_STATUSES,
 								patch: {
 									status: BenefitFulfillmentStatus.FAILED,
 									last_error: message,

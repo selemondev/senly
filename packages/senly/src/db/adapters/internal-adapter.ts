@@ -9,6 +9,8 @@ import {
 } from "@senly/errors";
 import type { PaymentError } from "@senly/errors/types";
 import { agentQuoteLifecycle } from "@senly/machines/agent_quote/agent_quote.transition.machine";
+import { checkoutSessionLifecycle } from "@senly/machines/checkout_session/checkout_session.transition.machine";
+import { invoiceLifecycle } from "@senly/machines/invoice/invoice.transition.machine";
 import type {
 	AuditAction,
 	AuditActor,
@@ -47,6 +49,7 @@ import {
 } from "@senly/shared";
 import { uuidv7 } from "uuidv7";
 
+import { REVOCABLE_PENDING_GRANT_STATUSES } from "@/core/benefits/grant-statuses";
 import { withSupersededPaymentIntent } from "@/core/checkout/superseded-payment-intents";
 import {
 	requireDatabaseTransaction,
@@ -335,6 +338,23 @@ type InvoiceResponse = PublicInvoiceResponse & TestClockRef;
 type PaymentIntentResponse = PublicPaymentIntentResponse & TestClockRef;
 type RefundResponse = PublicRefundResponse & TestClockRef;
 type CheckoutSessionResponse = PublicCheckoutSessionResponse & TestClockRef;
+
+const FINALIZABLE_INVOICE_STATUSES = invoiceLifecycle.sources({
+	type: "FINALIZE",
+});
+export const FINALIZED_SETTLEABLE_INVOICE_STATUSES: InvoiceStatus[] = [
+	InvoiceStatus.OPEN,
+];
+const VOIDABLE_INVOICE_STATUSES = invoiceLifecycle.sources({ type: "VOID" });
+const COLLECTIBLE_INVOICE_STATUSES = invoiceLifecycle.sources({
+	type: "MARK_UNCOLLECTIBLE",
+});
+const EXPIRABLE_CHECKOUT_SESSION_STATUSES = checkoutSessionLifecycle.sources({
+	type: "EXPIRE",
+});
+const COMPLETABLE_CHECKOUT_SESSION_STATUSES = checkoutSessionLifecycle.sources({
+	type: "COMPLETE",
+});
 
 const testClockRef = (testClockId: string | null | undefined) =>
 	testClockId ? addPrefix("test_clocks", testClockId) : null;
@@ -10869,7 +10889,11 @@ export const createInternalAdapter = (
 						"invoices",
 						[
 							{ field: "id", value: invoiceId },
-							{ field: "status", value: InvoiceStatus.DRAFT },
+							{
+								field: "status",
+								value: FINALIZABLE_INVOICE_STATUSES,
+								operator: "in",
+							},
 							...(options?.requireAutoAdvance
 								? [{ field: "auto_advance", value: true }]
 								: []),
@@ -10881,7 +10905,11 @@ export const createInternalAdapter = (
 						"invoices",
 						[
 							{ field: "id", value: invoiceId },
-							{ field: "status", value: InvoiceStatus.DRAFT },
+							{
+								field: "status",
+								value: FINALIZABLE_INVOICE_STATUSES,
+								operator: "in",
+							},
 						],
 						{
 							status: InvoiceStatus.OPEN,
@@ -10912,7 +10940,11 @@ export const createInternalAdapter = (
 						"invoices",
 						[
 							{ field: "id", value: invoiceId },
-							{ field: "status", value: InvoiceStatus.OPEN },
+							{
+								field: "status",
+								value: FINALIZED_SETTLEABLE_INVOICE_STATUSES,
+								operator: "in",
+							},
 						],
 						{
 							status: InvoiceStatus.PAID,
@@ -10955,7 +10987,10 @@ export const createInternalAdapter = (
 			const amountDue = payable - amountPaid;
 			const result = await update(
 				"invoices",
-				[{ field: "id", value: invoiceId }],
+				[
+					{ field: "id", value: invoiceId },
+					{ field: "status", value: currentStatuses, operator: "in" },
+				],
 				{
 					...(amountDue === 0 && {
 						status: InvoiceStatus.PAID,
@@ -10987,11 +11022,7 @@ export const createInternalAdapter = (
 							{ field: "id", value: invoiceId },
 							{
 								field: "status",
-								value: [
-									InvoiceStatus.DRAFT,
-									InvoiceStatus.OPEN,
-									InvoiceStatus.UNCOLLECTIBLE,
-								],
+								value: VOIDABLE_INVOICE_STATUSES,
 								operator: "in",
 							},
 						],
@@ -11053,7 +11084,11 @@ export const createInternalAdapter = (
 				"invoices",
 				[
 					{ field: "id", value: invoiceId },
-					{ field: "status", value: InvoiceStatus.OPEN },
+					{
+						field: "status",
+						value: COLLECTIBLE_INVOICE_STATUSES,
+						operator: "in",
+					},
 				],
 				{
 					status: InvoiceStatus.UNCOLLECTIBLE,
@@ -12224,7 +12259,11 @@ export const createInternalAdapter = (
 				"benefit_grants",
 				[
 					{ field: "benefit_id", value: benefitId },
-					{ field: "status", value: "PENDING" },
+					{
+						field: "status",
+						value: REVOCABLE_PENDING_GRANT_STATUSES,
+						operator: "in",
+					},
 				],
 				{ status: "REVOKED", revoked_at: now() },
 			);
@@ -15656,7 +15695,11 @@ export const createInternalAdapter = (
 				"checkout_sessions",
 				[
 					{ field: "id", value: sessionId },
-					{ field: "status", value: CheckoutSessionStatus.OPEN },
+					{
+						field: "status",
+						value: EXPIRABLE_CHECKOUT_SESSION_STATUSES,
+						operator: "in",
+					},
 				],
 				{
 					status: CheckoutSessionStatus.EXPIRED,
@@ -15679,7 +15722,11 @@ export const createInternalAdapter = (
 				"checkout_sessions",
 				[
 					{ field: "id", value: sessionId },
-					{ field: "status", value: CheckoutSessionStatus.OPEN },
+					{
+						field: "status",
+						value: COMPLETABLE_CHECKOUT_SESSION_STATUSES,
+						operator: "in",
+					},
 				],
 				{
 					status: CheckoutSessionStatus.COMPLETE,

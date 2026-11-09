@@ -3,6 +3,7 @@ import { BenefitFulfillmentStatus } from "@senly/shared";
 import { describe, expect, it } from "vitest";
 
 import {
+	benefitFulfillmentLifecycle,
 	canTransitionBenefitFulfillment,
 	transitionBenefitFulfillment,
 } from "../../src/benefit_fulfillment/benefit_fulfillment.transition.machine.js";
@@ -36,6 +37,46 @@ describe("transitionBenefitFulfillment", () => {
 		).toBe(BenefitFulfillmentStatus.PENDING);
 	});
 
+	it("keeps a delivered fulfillment delivered on RESEND", () => {
+		expect(
+			transitionBenefitFulfillment(BenefitFulfillmentStatus.DELIVERED, {
+				type: "RESEND",
+			}),
+		).toBe(BenefitFulfillmentStatus.DELIVERED);
+		expect(benefitFulfillmentLifecycle.sources({ type: "RESEND" })).toEqual([
+			BenefitFulfillmentStatus.DELIVERED,
+		]);
+	});
+
+	it("moves PENDING and FAILED to FAILED on every failure event", () => {
+		for (const type of [
+			"DELIVER_FAILED",
+			"REVOKE_FAILED",
+			"GIVE_UP",
+		] as const) {
+			expect(benefitFulfillmentLifecycle.sources({ type })).toEqual([
+				BenefitFulfillmentStatus.PENDING,
+				BenefitFulfillmentStatus.FAILED,
+			]);
+			expect(
+				transitionBenefitFulfillment(BenefitFulfillmentStatus.FAILED, { type }),
+			).toBe(BenefitFulfillmentStatus.FAILED);
+		}
+	});
+
+	it("throws ALREADY_DELIVERED for DELIVER_FAILED in DELIVERED", () => {
+		try {
+			transitionBenefitFulfillment(BenefitFulfillmentStatus.DELIVERED, {
+				type: "DELIVER_FAILED",
+			});
+			throw new Error("expected to throw");
+		} catch (error) {
+			expect((error as ApiError).errorCode).toBe(
+				"BENEFIT_FULFILLMENT_ALREADY_DELIVERED",
+			);
+		}
+	});
+
 	it("throws ALREADY_DELIVERED for DELIVER_SUCCEEDED in DELIVERED", () => {
 		try {
 			transitionBenefitFulfillment(BenefitFulfillmentStatus.DELIVERED, {
@@ -46,19 +87,6 @@ describe("transitionBenefitFulfillment", () => {
 			expect(error).toBeInstanceOf(ApiError);
 			expect((error as ApiError).errorCode).toBe(
 				"BENEFIT_FULFILLMENT_ALREADY_DELIVERED",
-			);
-		}
-	});
-
-	it("throws ALREADY_FAILED for DELIVER_FAILED in FAILED", () => {
-		try {
-			transitionBenefitFulfillment(BenefitFulfillmentStatus.FAILED, {
-				type: "DELIVER_FAILED",
-			});
-			throw new Error("expected to throw");
-		} catch (error) {
-			expect((error as ApiError).errorCode).toBe(
-				"BENEFIT_FULFILLMENT_ALREADY_FAILED",
 			);
 		}
 	});
