@@ -10,6 +10,7 @@ import {
 	UNEXPLAINED_FAILURE_COPY,
 } from "../lib/domain-errors";
 import { DEV_INSTALLERS } from "../lib/package-manager";
+import { useConnectionCheck } from "./use-connection-check";
 
 export const STUDIO_ARGS = "@senly/studio ./src/senly.ts";
 
@@ -20,23 +21,20 @@ const RetryActions = ({
 	onRetry: () => Promise<void>;
 	onUnpair: () => void;
 }) => {
-	const [retrying, setRetrying] = useState(false);
-	const [checkedAt, setCheckedAt] = useState(() => new Date());
-
-	const retry = async () => {
-		setRetrying(true);
+	const [mountedAt] = useState(() => new Date());
+	const { checking, lastCheck, check } = useConnectionCheck(async () => {
 		await onRetry();
-		setRetrying(false);
-		setCheckedAt(new Date());
-	};
+		return null;
+	});
+	const checkedAt = lastCheck?.at ?? mountedAt;
 
 	return (
 		<>
 			<div className="studio-state__actions">
 				<Button
-					pending={retrying}
+					pending={checking}
 					onClick={() => {
-						void retry();
+						void check();
 					}}
 				>
 					Retry connection

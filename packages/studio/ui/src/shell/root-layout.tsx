@@ -95,6 +95,8 @@ import { ReportIssueDialog } from "./report-issue";
 import { useSession } from "./session";
 import type { StudioSession } from "./session";
 import { useConnection } from "./use-connection";
+import { useConnectionCheck } from "./use-connection-check";
+import type { ConnectionCheck } from "./use-connection-check";
 
 const PALETTE_HOTKEY: RawHotkey = { key: "K", mod: true };
 const THEME_HOTKEY: RawHotkey = { key: "L", mod: true, shift: true };
@@ -348,8 +350,6 @@ const SettingLinkRow = ({
 	</button>
 );
 
-type ConnectionCheck = { error: Error | null; at: Date };
-
 const checkCopy = (check: ConnectionCheck | null): string => {
 	if (check === null) return "Checks that the connector answers";
 	const time = check.at.toLocaleTimeString();
@@ -374,15 +374,7 @@ const SettingsMenu = ({
 	gearRef: RefObject<HTMLButtonElement | null>;
 }) => {
 	const [open, setOpen] = useState(false);
-	const [checking, setChecking] = useState(false);
-	const [lastCheck, setLastCheck] = useState<ConnectionCheck | null>(null);
-
-	const check = async () => {
-		setChecking(true);
-		const error = await onCheckConnection();
-		setChecking(false);
-		setLastCheck({ error, at: new Date() });
-	};
+	const { checking, lastCheck, check } = useConnectionCheck(onCheckConnection);
 
 	return (
 		<Popover open={open} onOpenChange={setOpen}>
