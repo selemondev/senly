@@ -148,6 +148,27 @@ describe("Checkout payment flow", () => {
 		vi.useRealTimers();
 	});
 
+	const editable = (host: HTMLElement) =>
+		[
+			...host.querySelectorAll<HTMLInputElement>(
+				'.senly-checkout__input, input[type="radio"]',
+			),
+		].map((input) => !input.disabled);
+
+	it("keeps every field read-only from processing until the host resets", () => {
+		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+		const { host, rerender } = renderCheckout(filled);
+		expect(editable(host).every(Boolean)).toBe(true);
+		rerender({ ...filled, status: "processing" });
+		expect(editable(host).some(Boolean)).toBe(false);
+		rerender({ ...filled, status: "succeeded" });
+		expect(editable(host).some(Boolean)).toBe(false);
+		act(() => vi.advanceTimersByTime(CHECKOUT_RECEIPT_DELAY_MS));
+		expect(editable(host).some(Boolean)).toBe(false);
+		rerender({ ...filled, status: "idle" });
+		expect(editable(host).every(Boolean)).toBe(true);
+	});
+
 	it("shows the receipt after the delay and unmounts it after the fade-out", () => {
 		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
 		const { host, form, rerender } = renderCheckout({

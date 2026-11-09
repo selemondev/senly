@@ -554,7 +554,7 @@
 			spellcheck={input.type === "email" ? false : undefined}
 			class="senly-checkout__input"
 			value={input.value}
-			disabled={processing}
+			disabled={locked}
 			aria-invalid={message ? true : undefined}
 			aria-describedby={message ? errorId : undefined}
 			oninput={(event) => {
@@ -880,7 +880,7 @@
 								>
 							{/each}</div
 						>{#if allowBusiness}<label class="senly-checkout__check"
-								><input type="checkbox" bind:checked={business} disabled={processing} /><span
+								><input type="checkbox" bind:checked={business} disabled={locked} /><span
 									><RenderNode node={businessLabel} /></span
 								></label
 							>{/if}</fieldset
