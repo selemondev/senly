@@ -300,8 +300,7 @@ const INVOICE_COLUMNS: ReadonlyArray<DomainColumn<InvoiceSummary>> = [
 		kind: "date",
 		priority: 2,
 		cell: (invoice) => {
-			const stamp =
-				invoice.status === "UNCOLLECTIBLE" ? null : dueOrPaid(invoice);
+			const stamp = dueOrPaid(invoice);
 			return stamp === null ? (
 				muted
 			) : (

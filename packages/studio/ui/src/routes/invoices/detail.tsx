@@ -46,7 +46,6 @@ import {
 	formatDate,
 	formatMoney,
 	handshakeTimeZone,
-	isPastDue,
 	shortId,
 } from "../../lib/domain-format";
 import type { StatusTone } from "../../lib/domain-format";
@@ -65,8 +64,10 @@ import type { InvoiceAction } from "./actions";
 import { InvoiceCreditNotesCard } from "./credit-notes-card";
 import {
 	attemptOf,
+	dueOrPaid,
 	formatZonedTime,
 	invoiceNumberLabel,
+	invoicePastDue,
 	invoiceTotalsRows,
 } from "./format";
 import { initialInvoicesSearch } from "./search";
@@ -102,7 +103,7 @@ export const invoiceBadge = (
 	dueDate: string | null,
 	now: Date,
 ): { label: string; tone: StatusTone } =>
-	status === "OPEN" && isPastDue(dueDate, now)
+	invoicePastDue({ status, dueDate }, now)
 		? { label: "Past due", tone: "warning" }
 		: INVOICE_STATUSES[status];
 
@@ -122,24 +123,12 @@ const InvoiceDueStamp = ({
 }: {
 	invoice: InvoiceFull;
 }): ReactElement | null => {
-	if (invoice.status === "PAID" && invoice.paidAt !== null) {
-		return (
-			<DetailStamp>
-				<TimeCell iso={invoice.paidAt} format="date" prefix="Paid" />
-			</DetailStamp>
-		);
-	}
-	if (
-		(invoice.status === "DRAFT" || invoice.status === "OPEN") &&
-		invoice.dueDate !== null
-	) {
-		return (
-			<DetailStamp>
-				<TimeCell iso={invoice.dueDate} format="date" prefix="Due" />
-			</DetailStamp>
-		);
-	}
-	return null;
+	const stamp = dueOrPaid(invoice);
+	return stamp === null ? null : (
+		<DetailStamp>
+			<TimeCell iso={stamp.at} format="date" prefix={stamp.prefix} />
+		</DetailStamp>
+	);
 };
 
 export const ZonedTime = ({
