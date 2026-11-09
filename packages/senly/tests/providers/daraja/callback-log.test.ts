@@ -70,4 +70,47 @@ describe("closeCallbackLog", () => {
 		expect(calls[0]?.patch).not.toHaveProperty("outcome");
 		expect(calls[0]?.patch.http_status).toBe(200);
 	});
+
+	it("settles a received row with the route's outcome and response in one write", async () => {
+		const { calls, context } = callbackLogContext(
+			ProviderCallbackOutcome.RECEIVED,
+		);
+		await closeCallbackLog(context, log, {
+			outcome: ProviderCallbackOutcome.UNMATCHED,
+			http_status: 200,
+		});
+		expect(calls).toHaveLength(1);
+		expect(calls[0]?.options).toEqual({
+			fromOutcomes: [ProviderCallbackOutcome.RECEIVED],
+		});
+		expect(calls[0]?.patch).toMatchObject({
+			outcome: ProviderCallbackOutcome.UNMATCHED,
+			http_status: 200,
+			response_body: null,
+		});
+	});
+
+	it("keeps an outcome a job already recorded and still stores the response", async () => {
+		const { calls, context } = callbackLogContext(
+			ProviderCallbackOutcome.PROCESSED,
+		);
+		await closeCallbackLog(context, log, {
+			outcome: ProviderCallbackOutcome.FAILED,
+			outcome_code: "internal_error",
+			http_status: 500,
+			dropBody: true,
+		});
+		expect(calls).toHaveLength(2);
+		const [, response] = calls;
+		expect(response?.options).toBeUndefined();
+		expect(response?.patch).not.toHaveProperty("outcome");
+		expect(response?.patch).not.toHaveProperty("outcome_code");
+		expect(response?.patch).toMatchObject({
+			http_status: 500,
+			response_body: null,
+			body: null,
+			body_sha256: null,
+			body_truncated: false,
+		});
+	});
 });
