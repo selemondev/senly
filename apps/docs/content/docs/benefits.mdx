@@ -66,6 +66,8 @@ Each change sends `benefit_grant.granted`, `benefit_grant.revoked` or `benefit_g
 
 [Benefit grant statuses](/docs/lifecycles/benefit-grant) lists each status and the moves allowed from it.
 
+[Benefit fulfillment statuses](/docs/lifecycles/benefit-fulfillment) lists each status of a Discord, GitHub or Slack delivery and the moves allowed from it.
+
 A customer with an email address receives one "Your benefits are ready" email after a purchase grants something new. The email links to the [benefit portal](/docs/customer-portal).
 
 ## Customer state
@@ -128,6 +130,8 @@ A new label on a key at its activation limit fails with `LICENSE_KEY_ACTIVATION_
 | `DELETE /license_keys/:id/activations/:activationId` | Deactivates one device and frees its slot.                         |
 
 A revoked key never changes again: a `PATCH` fails with `LICENSE_KEY_REVOKED_IMMUTABLE` (409). Each change sends `license_key.updated`.
+
+[License key statuses](/docs/lifecycles/license-key) lists each status and the moves allowed from it.
 
 ## Benefit files
 

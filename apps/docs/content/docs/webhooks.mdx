@@ -148,6 +148,8 @@ A `2xx` response within 10 seconds completes a delivery. Any other response, a t
 - A `410` response fails the delivery at once and disables the endpoint.
 - The ninth failed attempt leaves the delivery `FAILED`. `POST /webhook-deliveries/:id/replay` sends it again, starting at attempt 1.
 
+[Webhook delivery statuses](/docs/lifecycles/webhook-delivery) lists each status and the moves allowed from it.
+
 ## Disabled endpoints
 
 A disabled endpoint receives no deliveries. The endpoint response carries `disabled_reason`, `disabled_at` and `failing_since`.

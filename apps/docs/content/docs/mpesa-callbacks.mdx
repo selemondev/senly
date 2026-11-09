@@ -61,6 +61,8 @@ Stored bodies keep the fields that identify a transaction and lose the fields th
 | `failed`         | An unexpected error; `outcome_code` names the error code, or `internal_error` when none applies.                                                                                                      |
 | `interim_result` | A Transaction Status or Reversal result with a `ResultType` other than `0`; nothing changes, and `outcome_code` is `result_type_` plus the `ResultType`.                                              |
 
+[Provider callback outcome statuses](/docs/lifecycles/provider-callback-outcome) lists each outcome and the moves allowed from it.
+
 Common `outcome_code` values:
 
 | `outcome_code`                        | Outcome                  | Reason                                                                        |
