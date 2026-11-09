@@ -34,10 +34,13 @@
 		DEFAULT_USAGE_ALERT_PRESETS,
 		defaultUsageAlertsLabels,
 		EMPTY_USAGE_ALERT_RULE,
+		emitUsageAlertsValue,
 		EMPTY_USAGE_ALERTS_VALUE,
 		formatNumber as defaultFormatNumber,
 		limitedUsageMeters,
+		receiveUsageAlertsValue,
 		serializeUsageAlerts,
+		startUsageAlertsValueSync,
 		toggleUsageAlertChannel,
 		usageAlertsSaveMachine,
 		usageAlertsStatusText,
@@ -87,20 +90,18 @@
 	const status = $derived(saveActor.snapshot.value);
 	let invalid = $state.raw<ReadonlySet<string>>(new Set());
 	let resetKey = $state(0);
-	const valueKey = $derived(value && serializeUsageAlerts(value));
-	let syncedKey = untrack(() => valueKey);
-	let emittedKey: string | undefined;
+	let valueSync = startUsageAlertsValueSync(untrack(() => value));
 
 	$effect.pre(() => {
-		const key = valueKey;
+		const change = receiveUsageAlertsValue(valueSync, value);
+		if (!change) return;
+		valueSync = change.sync;
+		const resetTo = change.resetTo;
+		if (!resetTo) return;
 		untrack(() => {
-			if (value === undefined || key === syncedKey) return;
-			syncedKey = key;
-			if (key !== emittedKey) {
-				baseline = value;
-				invalid = new Set();
-				resetKey += 1;
-			}
+			baseline = resetTo;
+			invalid = new Set();
+			resetKey += 1;
 		});
 	});
 
@@ -113,7 +114,7 @@
 
 	function commit(change: UsageAlertsValue) {
 		const next = withoutEmptyUsageAlertRules(change);
-		emittedKey = serializeUsageAlerts(next);
+		valueSync = emitUsageAlertsValue(valueSync, next);
 		uncontrolled = next;
 		value = next;
 		onChange?.(next);
