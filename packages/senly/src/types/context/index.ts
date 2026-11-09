@@ -1784,7 +1784,7 @@ export interface InternalAdapter<
 			paused_at?: number | null;
 			resumes_at?: number | null;
 		},
-		expected_prior_statuses?: SubscriptionStatus[],
+		expected_prior_statuses: SubscriptionStatus[],
 	): Promise<SubscriptionResponse | null>;
 
 	advanceSubscriptionPeriod(
