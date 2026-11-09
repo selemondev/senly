@@ -912,7 +912,7 @@ function onPayBlur(event: FocusEvent) {
 								input-mode="email"
 								auto-complete="email"
 								:placeholder="emailPlaceholder"
-								:disabled="processing"
+								:disabled="locked"
 								:message="errors.email"
 								@input="updateField('email', $event)"
 							/>
@@ -921,7 +921,7 @@ function onPayBlur(event: FocusEvent) {
 								:label="firstNameLabel"
 								:value="firstNameValue"
 								auto-complete="given-name"
-								:disabled="processing"
+								:disabled="locked"
 								:message="errors.firstName"
 								@input="updateField('firstName', $event)"
 							/>
@@ -930,7 +930,7 @@ function onPayBlur(event: FocusEvent) {
 								:label="lastNameLabel"
 								:value="lastNameValue"
 								auto-complete="family-name"
-								:disabled="processing"
+								:disabled="locked"
 								:message="errors.lastName"
 								@input="updateField('lastName', $event)"
 							/>
@@ -1038,7 +1038,7 @@ function onPayBlur(event: FocusEvent) {
 											input-mode="tel"
 											auto-complete="tel"
 											:placeholder="phonePlaceholder"
-											:disabled="processing"
+											:disabled="locked"
 											:message="errors.phone"
 											@input="updateField('phone', $event)"
 										/>
@@ -1049,7 +1049,7 @@ function onPayBlur(event: FocusEvent) {
 								<input
 									type="checkbox"
 									:checked="business"
-									:disabled="processing"
+									:disabled="locked"
 									@change="
 										business = ($event.target as HTMLInputElement).checked
 									"
