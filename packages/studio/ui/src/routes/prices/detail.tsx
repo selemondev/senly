@@ -28,7 +28,7 @@ import { RelatedCard, TimelineCard } from "../../components/related-cards";
 import { StatusBadge } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { physicalId, READ_ONLY_REASON } from "../../lib/detail-copy";
-import { formatMoney, statusTone } from "../../lib/domain-format";
+import { formatMoney } from "../../lib/domain-format";
 import { usePrice } from "../../lib/queries";
 import { useRegisterActions } from "../../shell/action-registry";
 import type { StudioAction } from "../../shell/action-registry";
@@ -49,6 +49,7 @@ import {
 } from "./price-form";
 import type { PriceFormValues } from "./price-form";
 import { initialPricesSearch } from "./search";
+import { priceStatus, PriceStatusBadge } from "./status";
 import {
 	PartialPriceAlert,
 	PriceArchiveDialog,
@@ -68,9 +69,6 @@ const SKELETON: ReadonlyArray<SkeletonCard> = [
 	{ kind: "table", title: "Timeline", rows: 3 },
 	{ kind: "json", title: "Metadata" },
 ];
-
-export const priceStatus = (price: PriceSummary): string =>
-	price.archivedAt !== null ? "Archived" : price.active ? "Active" : "Inactive";
 
 const packageRule = (price: PriceFull): string | null => {
 	const { divideBy, round } = price.transformQuantity;
@@ -160,7 +158,7 @@ export const PriceDetailPage = (): ReactElement => {
 	const changeable =
 		detail.error === null &&
 		detail.data !== undefined &&
-		detail.data.price.archivedAt === null &&
+		priceStatus(detail.data.price) !== "archived" &&
 		!handshake.readOnly;
 	const duplicateSource =
 		detail.error === null &&
@@ -229,8 +227,7 @@ export const PriceDetailPage = (): ReactElement => {
 
 	const loaded = detail.data;
 	const { price, tiers, product, meter, events } = loaded;
-	const status = priceStatus(price);
-	const archived = price.archivedAt !== null;
+	const archived = priceStatus(price) === "archived";
 	const tiered = price.model === "TIERED" || price.model === "VOLUME";
 	const metered = price.type === "METERED";
 	const headline = priceHeadline(price);
@@ -251,7 +248,7 @@ export const PriceDetailPage = (): ReactElement => {
 				kind="money"
 				status={
 					<>
-						<StatusBadge tone={statusTone(status)}>{status}</StatusBadge>
+						<PriceStatusBadge price={price} />
 						{price.isDefault ? (
 							<StatusBadge tone="neutral">Default</StatusBadge>
 						) : null}
