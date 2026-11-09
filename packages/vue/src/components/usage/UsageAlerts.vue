@@ -119,7 +119,7 @@ const statusText = computed(() =>
 function commit(change: UsageAlertsValue) {
 	const next = withoutEmptyUsageAlertRules(change);
 	if (props.modelValue === undefined) uncontrolled.value = next;
-	else valueSync = emitUsageAlertsValue(valueSync, next);
+	valueSync = emitUsageAlertsValue(valueSync, next);
 	emit("update:modelValue", next);
 	emit("change", next);
 	saveActor.send({ type: "EDIT" });
