@@ -15,7 +15,7 @@ const PI_EVENTS = [
 	{ type: "UPDATE" },
 	{ type: "PAYMENT_SUCCEEDED" },
 	{ type: "PAYMENT_FAILED" },
-	{ type: "REQUIRES_ACTION" },
+	{ type: "INITIATION_UNSENT" },
 ] as const;
 
 type PiEvent = (typeof PI_EVENTS)[number];

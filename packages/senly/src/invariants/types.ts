@@ -90,7 +90,7 @@ export interface Invariant {
 export const TERMINAL_STATES: Readonly<
 	Record<MonotonicObjectType, ReadonlySet<string>>
 > = {
-	payment_intent: new Set(["SUCCEEDED", "CANCELED"]),
+	payment_intent: new Set(["SUCCEEDED"]),
 	invoice: new Set(["PAID", "VOID", "UNCOLLECTIBLE"]),
 	refund: new Set(["SUCCEEDED", "CANCELED"]),
 	checkout_session: new Set(["COMPLETE", "EXPIRED"]),
