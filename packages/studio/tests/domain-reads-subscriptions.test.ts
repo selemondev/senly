@@ -96,7 +96,8 @@ describe.skipIf(skip !== null)(
 			senly = createSenly({
 				appName: "studio-subscription-reads-test",
 				baseURL: "http://127.0.0.1:4983",
-				secret: "studio-subscription-reads-test-secret",
+				secret:
+					"5f0c2a9e7b1d4c3a8e6f9b2d1c0a7e4f3b5d8c6a9e2f1b0d4c7a3e6f9b8d2c1a",
 				database: kit.pool,
 				redis: ioRedisAdapter({ client: client as never }),
 			} as never) as never;

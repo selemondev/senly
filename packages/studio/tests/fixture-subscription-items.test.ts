@@ -46,12 +46,12 @@ describe.skipIf(skip !== null)("studio fixture subscription items", () => {
 		await kit?.teardown();
 	});
 
-	it("seeds 62 items and 6 seats", async () => {
+	it("seeds 66 items and 6 seats", async () => {
 		const { rows } = await kit.pool.query<{ items: number; seats: number }>(
 			`select (select count(*)::int from subscription_items) as items,
 			        (select count(*)::int from subscription_seats) as seats`,
 		);
-		expect(rows).toEqual([{ items: 62, seats: 6 }]);
+		expect(rows).toEqual([{ items: 66, seats: 6 }]);
 	});
 
 	it("gives every subscription one monthly recurring plan item sized to its seats", async () => {
@@ -68,7 +68,8 @@ describe.skipIf(skip !== null)("studio fixture subscription items", () => {
 			            and ss.status = 'ASSIGNED') as assigned
 			   from subscriptions s
 			   left join (subscription_items si
-			              join prices p on p.id = si.price_id and p.type <> 'METERED')
+			              join prices p on p.id = si.price_id and p.type <> 'METERED'
+							and p.model::text not in ('TIERED', 'VOLUME'))
 			     on si.subscription_id = s.id
 			  group by s.id
 			  order by s.id`,

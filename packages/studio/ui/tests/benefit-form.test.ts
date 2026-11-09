@@ -49,7 +49,11 @@ const errorsOf = (values: BenefitFormValues): Record<string, unknown> => {
 describe("visibleFields", () => {
 	it("shows each type its own property boxes and nothing else", () => {
 		expect([...visibleFields("CUSTOM")]).toEqual(["note"]);
-		expect([...visibleFields("CREDITS")]).toEqual(["meterSlug", "units"]);
+		expect([...visibleFields("CREDITS")]).toEqual([
+			"meterSlug",
+			"units",
+			"expiresDays",
+		]);
 		expect([...visibleFields("LICENSE_KEYS")]).toEqual([
 			"prefix",
 			"limitActivations",
@@ -461,6 +465,7 @@ describe("BENEFIT_TYPE_FIELDS", () => {
 				"FILE_DOWNLOADS",
 				"GITHUB_REPOSITORY",
 				"LICENSE_KEYS",
+				"LIMIT",
 				"SLACK_CONNECT",
 			].sort(),
 		);

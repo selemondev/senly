@@ -235,9 +235,13 @@ describe("subscription writes without an instance", () => {
 
 		expect(sent()).toEqual({
 			params: { id: SUBSCRIPTION_ID },
-			body: { cancel_at_period_end: true, prorate: false },
+			body: { cancel_at_period_end: true, prorate: false, refund: false },
 		});
-		expect(result).toEqual({ subscription: summary, credit: null });
+		expect(result).toEqual({
+			subscription: summary,
+			credit: null,
+			refund: null,
+		});
 		expect(ops()).toEqual(["subscriptions.cancel", "summary"]);
 	});
 
@@ -264,6 +268,7 @@ describe("subscription writes without an instance", () => {
 		expect(sent()?.body).toEqual({
 			cancel_at_period_end: false,
 			prorate: true,
+			refund: false,
 		});
 		expect(result.credit).toEqual({
 			invoiceId: INVOICE_ID,
@@ -288,6 +293,7 @@ describe("subscription writes without an instance", () => {
 		expect(sent()?.body).toEqual({
 			cancel_at_period_end: false,
 			prorate: false,
+			refund: false,
 		});
 		expect(result.credit).toBeNull();
 	});
@@ -575,6 +581,7 @@ describe("subscription writes without an instance", () => {
 					amount: 1_250,
 					currency: "KES",
 				},
+				refund: null,
 			});
 			for (const [action, run] of [
 				["keep", () => keepSubscription(api, SUBSCRIPTION_ID, unreadable)],
@@ -693,8 +700,9 @@ describe.skipIf(writeSkip !== null)(
 				`insert into subscriptions
 				 (id, customer_id, status, collection_method, days_until_due,
 				  current_period_start, current_period_end, metadata, created_at, updated_at)
-				 values ($1, $2, $3, $4, $5, now() - interval '10 days',
-				  now() + interval '20 days', '{}', now(), now())`,
+				 values ($1, $2, $3, $4, $5,
+				  date_trunc('milliseconds', now() - interval '10 days'),
+				  date_trunc('milliseconds', now() + interval '20 days'), '{}', now(), now())`,
 				[
 					id,
 					rowId(ada),
@@ -907,6 +915,14 @@ describe.skipIf(writeSkip !== null)(
 		it("cancels now with a credit on the draft invoice, and names that invoice", async () => {
 			const id = await seed("ACTIVE");
 			const invoice = await openInvoice(id, 2_500, false);
+			await kit.pool.query(
+				`update invoices
+				 set period_start = s.current_period_start,
+				  period_end = s.current_period_end, auto_advance = true
+				 from subscriptions s
+				 where invoices.id = $1 and s.id = $2`,
+				[rowId(invoice.id), rowId(id)],
+			);
 
 			const result = await cancelSubscription(
 				senly.$api,
