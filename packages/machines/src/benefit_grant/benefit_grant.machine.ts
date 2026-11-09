@@ -41,8 +41,7 @@ export const benefitGrantMachine = setup({
 				RETRY: { target: BenefitGrantStatus.PENDING, description: GIVEN_AGAIN },
 				REVOKE: {
 					target: BenefitGrantStatus.REVOKED,
-					description:
-						"the purchase or subscription behind the failed benefit no longer includes it",
+					description: "the benefit is deleted",
 				},
 			},
 		},
