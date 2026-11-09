@@ -10,12 +10,27 @@ type PublicSession = {
 	payment: { status: string } | null;
 };
 
+function wait(ms: number, signal?: AbortSignal): Promise<void> {
+	return new Promise((resolve, reject) => {
+		const timer = setTimeout(() => {
+			signal?.removeEventListener("abort", stop);
+			resolve();
+		}, ms);
+		function stop() {
+			clearTimeout(timer);
+			reject(signal?.reason);
+		}
+		if (signal?.aborted) stop();
+		else signal?.addEventListener("abort", stop, { once: true });
+	});
+}
+
 async function settled(
 	session: string,
 	signal?: AbortSignal,
 ): Promise<CheckoutStatus> {
-	for (;;) {
-		await new Promise((wait) => setTimeout(wait, 2000));
+	while (true) {
+		await wait(2000, signal);
 		const res = await fetch(session, { signal });
 		if (!res.ok) return "failed";
 		const { status: state, payment }: PublicSession = await res.json();
