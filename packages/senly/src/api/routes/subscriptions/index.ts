@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 
 import { ApiError, CodedError, paymentErrorFor } from "@senly/errors";
+import { paymentIntentLifecycle } from "@senly/machines/payment_intent/payment_intent.transition.machine";
 import { transitionSubscription } from "@senly/machines/subscription/subscription.transition.machine";
 import {
 	AuditAction,
@@ -54,7 +55,8 @@ import {
 } from "@/core/benefits/grant-service";
 import { syncSubscriptionBenefits } from "@/core/benefits/plan-change";
 import { emitCustomerStateChanged } from "@/core/benefits/state-changed";
-import { nowUnix, realClock, runWithClock } from "@/core/context/clock";
+import { runWithTransaction } from "@/core/context";
+import { now, nowUnix, realClock, runWithClock } from "@/core/context/clock";
 import {
 	type CustomerBalanceEffectsInput,
 	type InvoiceFinalizationBalance,
@@ -63,6 +65,7 @@ import {
 import { stripPrefix } from "@/core/db/utils";
 import { resolveDiscountApplicability } from "@/core/discounts/applicability";
 import { assertDiscountAttachable } from "@/core/discounts/attachable";
+import { discountResponseAvailability } from "@/core/discounts/availability";
 import type { FinalizedInvoice } from "@/core/invoices/finalize-invoice";
 import {
 	finalizeSubscriptionDraftsInTransaction,
@@ -76,9 +79,14 @@ import {
 } from "@/core/invoices/void-invoice";
 import { initiateProviderPayment } from "@/core/payments/initiate-provider-payment";
 import {
+	hasInitiationClaim,
 	latestPromptAt,
 	withInitiationNotBefore,
 } from "@/core/payments/initiation-attempt";
+import {
+	priceAvailability,
+	refuseUnsellablePrice,
+} from "@/core/prices/availability";
 import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
 import {
 	enqueueInvoiceAutoCharge,
@@ -107,6 +115,7 @@ import {
 	subscriptionRetrieveRequestSchema,
 	subscriptionUpdateRequestSchema,
 } from "@/core/schemas";
+import { SCHEDULED_CANCEL_SOURCES } from "@/core/subscriptions/lifecycle";
 import {
 	SUBSCRIPTION_PRORATION_PURPOSE_KEY,
 	SUBSCRIPTION_PRORATION_RESUME_PURPOSE,
@@ -355,19 +364,37 @@ const requireSubscriptionQueues = (
 	return queues;
 };
 
-const recoverSubscriptionPaymentIntentInitiationFailure = async (
+const INITIATION_UNSENT_SOURCES = paymentIntentLifecycle.sources({
+	type: "INITIATION_UNSENT",
+});
+
+const recoverSubscriptionPaymentIntentInitiationFailure = (
 	ctx: SubscriptionRouteContext,
 	paymentIntentId: string,
-) => {
-	await ctx.context.internalAdapter.updatePaymentIntentStatusIfCurrent(
-		paymentIntentId,
-		[PaymentIntentStatus.PROCESSING],
-		{
-			status: PaymentIntentStatus.REQUIRES_CONFIRMATION,
-			last_error: paymentErrorFor("payment_initiation_failed", realClock.now()),
+) =>
+	runWithTransaction(
+		ctx.context.adapter,
+		async () => {
+			await ctx.context.internalAdapter.lockPaymentIntent(paymentIntentId);
+			const live =
+				await ctx.context.internalAdapter.findPaymentIntentById(
+					paymentIntentId,
+				);
+			if (!live || hasInitiationClaim(live)) return;
+			await ctx.context.internalAdapter.updatePaymentIntentStatusIfCurrent(
+				paymentIntentId,
+				INITIATION_UNSENT_SOURCES,
+				{
+					status: PaymentIntentStatus.REQUIRES_CONFIRMATION,
+					last_error: paymentErrorFor(
+						"payment_initiation_failed",
+						realClock.now(),
+					),
+				},
+			);
 		},
+		{ requireTransaction: true },
 	);
-};
 
 const pendingProrationInvoices = async (
 	ctx: SubscriptionRouteContext,
@@ -809,6 +836,7 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 											"PAYMENT_METHOD_REQUIRED",
 											"PRICE_BILLING_INTERVAL_MISMATCH",
 											"PRICE_NOT_ACTIVE",
+											"PRODUCT_NOT_ACTIVE",
 											"PRICE_NOT_RECURRING",
 											"TRIAL_END_IN_PAST",
 										],
@@ -937,13 +965,11 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 								);
 							}
 
-							if (!price.active) {
-								throw new ApiError(
-									`Price '${item.price_id}' is not active`,
-									"PRICE_NOT_ACTIVE",
-									400,
-								);
-							}
+							await refuseUnsellablePrice(
+								ctx.context.internalAdapter,
+								item.price_id,
+								price,
+							);
 
 							if (!["RECURRING", "METERED"].includes(price.type)) {
 								throw new ApiError(
@@ -1040,7 +1066,10 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 							);
 						}
 
-						if (discount && !discount.active) {
+						if (
+							discount &&
+							discountResponseAvailability(discount, now()) === "inactive"
+						) {
 							throw new ApiError(
 								`Discount '${discount_id}' is not active`,
 								"DISCOUNT_NOT_ACTIVE",
@@ -1534,6 +1563,7 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 											"PAYMENT_METHOD_REQUIRED",
 											"PRICE_BILLING_INTERVAL_MISMATCH",
 											"PRICE_NOT_ACTIVE",
+											"PRODUCT_NOT_ACTIVE",
 											"PRICE_NOT_RECURRING",
 											"TRIAL_END_IN_PAST",
 										],
@@ -1672,6 +1702,9 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 
 					let billingInterval: string | null = null;
 					let billingIntervalCount: number | null = null;
+					const billedPriceIds = new Set(
+						existing.items.map((current) => current.price.id),
+					);
 
 					for (const item of items) {
 						const price = await ctx.context.internalAdapter.findPriceById(
@@ -1686,11 +1719,19 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 							);
 						}
 
-						if (!price.active) {
+						if (priceAvailability(price) !== "available") {
 							throw new ApiError(
 								`Price '${item.price_id}' is not active`,
 								"PRICE_NOT_ACTIVE",
 								400,
+							);
+						}
+
+						if (!billedPriceIds.has(price.id)) {
+							await refuseUnsellablePrice(
+								ctx.context.internalAdapter,
+								item.price_id,
+								price,
 							);
 						}
 
@@ -1794,7 +1835,9 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 								);
 							}
 
-							if (!discount.active) {
+							if (
+								discountResponseAvailability(discount, now()) === "inactive"
+							) {
 								throw new ApiError(
 									`Discount '${discount_id}' is not active`,
 									"DISCOUNT_NOT_ACTIVE",
@@ -2351,8 +2394,9 @@ export const cancelSubscription = (rateLimiter: RateLimiters) =>
 
 						if (
 							cancel_at_period_end &&
-							existing.status !== SubscriptionStatus.ACTIVE &&
-							existing.status !== SubscriptionStatus.TRIALING
+							!SCHEDULED_CANCEL_SOURCES.includes(
+								existing.status as SubscriptionStatus,
+							)
 						) {
 							throw new ApiError(
 								`Subscription '${id}' is '${existing.status}' and can only be canceled immediately`,

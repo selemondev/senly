@@ -1,3 +1,4 @@
+import type { TestClockStatus } from "@senly/shared";
 import type { InferInsertModel, InferSelectModel } from "drizzle-orm";
 
 import type * as schema from "@/core/generated/drizzle/pg/schema";
@@ -26,7 +27,7 @@ export type DbTestClock = {
 	id: string;
 	name: string;
 	frozen_time: Date;
-	status: "READY" | "ADVANCING" | "FAILED";
+	status: TestClockStatus;
 	advance_target: Date | null;
 	failure: unknown;
 	outcome_queue: unknown;

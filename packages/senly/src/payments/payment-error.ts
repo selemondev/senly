@@ -6,9 +6,10 @@ import type {
 } from "@senly/errors/types";
 import * as z from "zod";
 
+import { isBreakerRefusal } from "@/core/circuit-breaker";
+
 const failureCauseSchema = z
 	.object({
-		code: z.string().optional().catch(undefined),
 		errorCode: z.string().optional().catch(undefined),
 	})
 	.catch({});
@@ -36,11 +37,11 @@ export const paymentErrorFromCause = (
 	if (providerCode.success) {
 		return createPaymentError(provider, providerCode.data, at);
 	}
-	const { code, errorCode } = failureCauseSchema.parse(cause);
+	const { errorCode } = failureCauseSchema.parse(cause);
 	if (errorCode === "TEST_CLOCKS_DISABLED") {
 		return paymentErrorFor("test_clocks_disabled", at, null, provider);
 	}
-	if (code === "EOPENBREAKER") {
+	if (isBreakerRefusal(cause)) {
 		return paymentErrorFor("provider_unavailable", at, null, provider);
 	}
 	return paymentErrorFor(fallback, at, null, provider);

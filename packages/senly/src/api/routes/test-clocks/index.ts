@@ -10,11 +10,13 @@ import {
 	TestClockTimeBackwardsError,
 	type TestClockOutcomeName,
 } from "@senly/errors";
+import { testClockLifecycle } from "@senly/machines/test_clock/test_clock.transition.machine";
 import {
 	AuditActor,
 	EventsEnum,
 	PaymentProviders,
 	SubscriptionStatus,
+	TestClockStatus,
 } from "@senly/shared";
 
 import {
@@ -85,6 +87,18 @@ const use = (rateLimiter: RateLimiters, limiter: keyof RateLimiters) => [
 const responses = (description: string, status = "200") => ({
 	[status]: { description, headers: { ...commonHeaders } },
 });
+
+const ADVANCE_FROM = testClockLifecycle.sources({ type: "ADVANCE" });
+const ADVANCE_ABORTED_FROM = {
+	[TestClockStatus.READY]: testClockLifecycle.sources({
+		type: "ADVANCE_ABORTED",
+		previous: TestClockStatus.READY,
+	}),
+	[TestClockStatus.FAILED]: testClockLifecycle.sources({
+		type: "ADVANCE_ABORTED",
+		previous: TestClockStatus.FAILED,
+	}),
+};
 
 const assertEnabled = (context: PaymentContext) => {
 	if (!context.options.testClocks) throw new TestClocksDisabledError();
@@ -504,7 +518,7 @@ export const deleteTestClock = (r: RateLimiters) =>
 				ctx.context,
 				await requireClock(ctx.context, ctx.params.id),
 			);
-			if (clock.status === "ADVANCING") {
+			if (clock.status === TestClockStatus.ADVANCING) {
 				throw new TestClockAdvancingError({
 					testClockId: clock.id,
 					// SAFETY: the table's check constraint requires advance_target while ADVANCING.
@@ -637,7 +651,7 @@ export const advanceTestClock = (r: RateLimiters) =>
 				await requireClock(ctx.context, ctx.params.id),
 			);
 			const { to } = ctx.body;
-			if (clock.status === "ADVANCING") {
+			if (clock.status === TestClockStatus.ADVANCING) {
 				throw new TestClockAdvancingError({
 					testClockId: clock.id,
 					// SAFETY: the table's check constraint requires advance_target while ADVANCING.
@@ -684,8 +698,11 @@ export const advanceTestClock = (r: RateLimiters) =>
 					execute: async () => {
 						const advancing = await internalAdapter.transitionTestClock(
 							clock.id,
-							["READY", "FAILED"],
-							{ status: "ADVANCING", advance_target: new Date(to * 1000) },
+							ADVANCE_FROM,
+							{
+								status: TestClockStatus.ADVANCING,
+								advance_target: new Date(to * 1000),
+							},
 						);
 						if (!advancing) {
 							const current = await internalAdapter.findTestClockById(clock.id);
@@ -722,9 +739,10 @@ export const advanceTestClock = (r: RateLimiters) =>
 						apiVersion: ctx.context.version,
 					},
 					clock.id,
-					clock.status === "FAILED"
+					clock.status === TestClockStatus.FAILED
 						? EventsEnum.TEST_CLOCK_FAILED
 						: EventsEnum.TEST_CLOCK_READY,
+					ADVANCE_ABORTED_FROM[clock.status],
 					{
 						status: clock.status,
 						advance_target: null,

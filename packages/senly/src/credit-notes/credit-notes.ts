@@ -1,4 +1,5 @@
 import { ApiError } from "@senly/errors";
+import { creditNoteLifecycle } from "@senly/machines/credit_note/credit_note.transition.machine";
 import type { AuditActor, Providers } from "@senly/shared";
 import {
 	AuditAction,
@@ -53,6 +54,10 @@ import type { DbCreditNote, DbInvoice } from "@/core/types/db/schema/db";
 import type { Metadata } from "@/core/utils/metadata";
 
 import { resolveCreditNoteAmounts } from "./credit-note-amounts";
+
+export const CREDITABLE_OPEN_INVOICE_STATUSES: InvoiceStatus[] = [
+	InvoiceStatus.OPEN,
+];
 
 export interface CreditNoteWriter {
 	apiVersion: string;
@@ -352,7 +357,11 @@ const changeAmountCredited = async (
 		"invoices",
 		[
 			{ field: "id", value: invoice.id },
-			{ field: "status", value: InvoiceStatus.OPEN },
+			{
+				field: "status",
+				value: CREDITABLE_OPEN_INVOICE_STATUSES,
+				operator: "in",
+			},
 			{ field: "amount_credited", value: invoice.amount_credited },
 		],
 		{
@@ -658,6 +667,10 @@ export const createCreditNote = async (
 		{ requireTransaction: true },
 	);
 
+const VOIDABLE_CREDIT_NOTE_STATUSES = creditNoteLifecycle.sources({
+	type: "VOID",
+});
+
 const notVoidable = (creditNote: DbCreditNote, why: string) =>
 	new ApiError(
 		`Credit note ${addPrefix("credit_notes", creditNote.id)} cannot be voided: ${why}`,
@@ -695,7 +708,12 @@ export const voidCreditNote = async (
 			const existing = await ops.findOne("credit_notes", [
 				{ field: "id", value: id },
 			]);
-			if (!existing || existing.status !== CreditNoteStatus.ISSUED) {
+			if (
+				!existing ||
+				!VOIDABLE_CREDIT_NOTE_STATUSES.includes(
+					existing.status as CreditNoteStatus,
+				)
+			) {
 				throw notVoidable(found, "it is already void.");
 			}
 			if (existing.outcome === CreditNoteOutcome.REFUND) {
@@ -753,7 +771,11 @@ export const voidCreditNote = async (
 				"credit_notes",
 				[
 					{ field: "id", value: id },
-					{ field: "status", value: CreditNoteStatus.ISSUED },
+					{
+						field: "status",
+						value: VOIDABLE_CREDIT_NOTE_STATUSES,
+						operator: "in",
+					},
 				],
 				{ status: CreditNoteStatus.VOID, voided_at: now() },
 			);

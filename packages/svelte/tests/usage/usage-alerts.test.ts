@@ -474,4 +474,82 @@ describe("UsageAlerts value binding", () => {
 		).toBe("true");
 		expect(customInput(document.body, "API calls").value).toBe("40");
 	});
+
+	it("keeps the first change unsaved when the host starts passing the emitted value", async () => {
+		const onChange = vi.fn();
+		const { rerender } = render(UsageAlerts, {
+			meters,
+			defaultValue: saved,
+			onChange,
+			onSave: () => {},
+		});
+		const user = userEvent.setup();
+
+		await user.click(within(document.body, "API calls", "100%"));
+		await rerender({ value: onChange.mock.lastCall![0] });
+		expect(
+			within(document.body, "API calls", "100%").getAttribute("aria-pressed"),
+		).toBe("true");
+		expect(screen.getAllByRole("status").at(-1)!.textContent?.trim()).toBe(
+			"Unsaved changes",
+		);
+	});
+
+	it("takes a value the host changes on the way back as the new clean state", async () => {
+		const onChange = vi.fn();
+		const { rerender } = render(UsageAlerts, {
+			meters,
+			value: saved,
+			onChange,
+			onSave: () => {},
+		});
+		const user = userEvent.setup();
+
+		await user.click(within(document.body, "API calls", "100%"));
+		await rerender({
+			value: { ...onChange.mock.lastCall![0], channels: ["sms"] },
+		});
+		expect(
+			within(document.body, "API calls", "100%").getAttribute("aria-pressed"),
+		).toBe("true");
+		expect(screen.getAllByRole("status").at(-1)!.textContent?.trim()).toBe("");
+	});
+
+	it("returns to the value it started with when the host stops passing value", async () => {
+		const onChange = vi.fn();
+		const { rerender } = render(UsageAlerts, {
+			meters,
+			value: saved,
+			onChange,
+			onSave: () => {},
+		});
+		const user = userEvent.setup();
+
+		await user.click(within(document.body, "API calls", "100%"));
+		await rerender({ value: onChange.mock.lastCall![0] });
+		await rerender({ value: undefined });
+		expect(
+			within(document.body, "API calls", "100%").getAttribute("aria-pressed"),
+		).toBe("false");
+	});
+
+	it("resets the rows when the host passes value again after leaving it unset", async () => {
+		const { rerender } = render(UsageAlerts, {
+			meters,
+			value: saved,
+			onSave: () => {},
+		});
+		const user = userEvent.setup();
+		await rerender({ value: undefined });
+		await user.type(customInput(document.body, "Seats"), "9");
+		expect(
+			screen.queryByText("Enter a whole number from 1 to 100."),
+		).not.toBeNull();
+
+		await rerender({ value: saved });
+		expect(
+			screen.queryByText("Enter a whole number from 1 to 100."),
+		).toBeNull();
+		expect(customInput(document.body, "Seats").value).toBe("95");
+	});
 });

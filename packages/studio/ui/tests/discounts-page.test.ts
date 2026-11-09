@@ -2,7 +2,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { ConnectorClient } from "../src/lib/connector";
 import { createDomainClient, DomainLaneError } from "../src/lib/domain-client";
-import { redemptionsLabel } from "../src/routes/discounts/detail";
+import {
+	DISCOUNT_STATES,
+	redemptionsLabel,
+} from "../src/routes/discounts/detail";
 import {
 	discountQueryFromSearch,
 	discountsSearchSchema,
@@ -212,5 +215,15 @@ describe("redemptionsLabel", () => {
 			"4 / 100",
 		);
 		expect(redemptionsLabel({ timesRedeemed: 4, maxUses: null })).toBe("4");
+	});
+});
+
+describe("DISCOUNT_STATES", () => {
+	it("labels a redeemable discount Active, the word the promotion codes list and catalog use", () => {
+		expect(DISCOUNT_STATES.valid).toEqual({
+			label: "Active",
+			tone: "positive",
+		});
+		expect(DISCOUNT_STATES.inactive.label).toBe("Inactive");
 	});
 });

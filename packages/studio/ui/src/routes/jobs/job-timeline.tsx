@@ -2,6 +2,7 @@ import { Card } from "@senly/ui/card";
 import type { ReactElement } from "react";
 
 import type { JobDetail } from "../../../../src/lanes/jobs/contract";
+import { isBacklogState } from "../../../../src/lanes/jobs/contract";
 import { TimeCell } from "../../components/time-cell";
 import type { StatusTone } from "../../lib/domain-format";
 import { useNow } from "../../lib/use-now";
@@ -22,13 +23,6 @@ type Timeline = {
 	endMs: number;
 	spans: TimelineSpan[];
 	attempt: number;
-};
-
-const WAITING_STATES: Partial<Record<JobDetail["state"], true>> = {
-	waiting: true,
-	"waiting-children": true,
-	prioritized: true,
-	paused: true,
 };
 
 const RUN_TONES: Partial<Record<JobDetail["state"], StatusTone>> = {
@@ -63,7 +57,7 @@ export const jobTimeline = (
 		job.state === "active"
 			? job.attemptsMade + 1
 			: Math.max(job.attemptsMade, 1);
-	const waiting = WAITING_STATES[job.state] === true;
+	const waiting = isBacklogState(job.state);
 	const spans: TimelineSpan[] = [];
 
 	const delayEnd =
@@ -141,7 +135,7 @@ export const jobTimeline = (
 };
 
 export const JobTimeline = ({ job }: { job: JobDetail }): ReactElement => {
-	const moving = job.state === "active" || WAITING_STATES[job.state] === true;
+	const moving = job.state === "active" || isBacklogState(job.state);
 	const now = useNow(moving ? 1_000 : 60_000);
 	const timeline = jobTimeline(job, now.getTime());
 	const total = Math.max(timeline.endMs - timeline.startMs, 1);

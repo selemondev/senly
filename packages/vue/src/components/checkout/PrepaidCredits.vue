@@ -7,10 +7,12 @@ import {
 	initialPrepaidAmountChoice,
 	initialPrepaidCustomAmount,
 	parsePrepaidAmount,
+	PAYMENT_FLOW_STATUS_EVENT,
+	paymentFlowView,
 	PREPAID_CUSTOM_AMOUNT,
-	PREPAID_RECEIPT_DELAY_MS,
 	prepaidApproveText,
 	prepaidBalanceTone,
+	prepaidCreditsFlowMachine,
 	prepaidDaysLeft,
 	prepaidDaysLeftText,
 	prepaidLowBalanceThreshold,
@@ -21,16 +23,9 @@ import {
 } from "@senly/billing-core";
 import type { AcceptableValue } from "reka-ui";
 import { SelectRoot } from "reka-ui";
-import {
-	computed,
-	onBeforeUnmount,
-	onMounted,
-	ref,
-	shallowRef,
-	useId,
-	watch,
-} from "vue";
+import { computed, ref, useId, watch } from "vue";
 
+import { useMachineActor } from "../../internal/machine-actor";
 import RenderNode from "../../internal/RenderNode";
 import SelectContent from "../../ui/SelectContent.vue";
 import SelectItem from "../../ui/SelectItem.vue";
@@ -141,34 +136,36 @@ const phone = useControllable(
 
 const amountError = ref<string | null>(null);
 const phoneError = ref<string | null>(null);
-const submitted = shallowRef<{
-	request: PrepaidCreditsTopUpRequest;
-	networkLabel: string;
-} | null>(null);
-
-const processing = computed(() => props.status === "processing");
-const succeeded = computed(() => props.status === "succeeded");
-const failed = computed(() => props.status === "failed");
-const locked = computed(() => processing.value || succeeded.value);
-const phase = computed(() =>
-	succeeded.value ? "paid" : processing.value ? "pending" : "idle",
+const flowActor = useMachineActor(
+	prepaidCreditsFlowMachine,
+	{ status: props.status },
+	(event) => {
+		if (event.type === "retry") {
+			props.onRetry?.();
+			return;
+		}
+		emit("top-up", event.request.request);
+	},
 );
-
-const receipt = ref(succeeded.value);
-let receiptTimer: ReturnType<typeof setTimeout> | undefined;
-function updateReceipt() {
-	clearTimeout(receiptTimer);
-	if (!succeeded.value) {
-		receipt.value = false;
-		return;
-	}
-	receiptTimer = setTimeout(() => {
-		receipt.value = true;
-	}, PREPAID_RECEIPT_DELAY_MS);
-}
-watch(succeeded, updateReceipt);
-onMounted(updateReceipt);
-onBeforeUnmount(() => clearTimeout(receiptTimer));
+watch(
+	() => props.status,
+	(status) => flowActor.send(PAYMENT_FLOW_STATUS_EVENT[status]),
+	{ flush: "sync" },
+);
+const flow = computed(() => paymentFlowView(flowActor.snapshot.value));
+const submitted = computed(() => flowActor.snapshot.value.context.request);
+const processing = computed(() => flow.value.status === "processing");
+const succeeded = computed(() => flow.value.status === "succeeded");
+const failed = computed(() => flow.value.status === "failed");
+const locked = computed(() => flow.value.locked);
+const phase = computed(() => flow.value.phase);
+const receipt = computed(() => flow.value.receipt);
+const canRetry = computed(() =>
+	flowActor.snapshot.value.can({
+		type: "RETRY",
+		hostRetries: props.onRetry !== undefined,
+	}),
+);
 
 const submitRef = ref<HTMLButtonElement | null>(null);
 const successRef = ref<HTMLDivElement | null>(null);
@@ -226,11 +223,6 @@ const approveText = computed(() =>
 );
 const failureText = computed(() => props.error ?? labels.value.failed);
 
-function submit(request: PrepaidCreditsTopUpRequest, networkLabel: string) {
-	submitted.value = { request, networkLabel };
-	emit("top-up", request);
-}
-
 function handleSubmit(event: Event) {
 	event.preventDefault();
 	if (locked.value) return;
@@ -260,26 +252,24 @@ function handleSubmit(event: Event) {
 		else if (nextPhoneError) document.getElementById(phoneId)?.focus();
 		return;
 	}
-	submit(
-		{
-			amount: amount.value,
-			network: selectedNetwork.value.id,
-			phoneNumber: mobileMoneyPhoneNumber(
-				phone.value,
-				selectedNetwork.value.id,
-			),
+	flowActor.send({
+		type: "PAY",
+		request: {
+			request: {
+				amount: amount.value,
+				network: selectedNetwork.value.id,
+				phoneNumber: mobileMoneyPhoneNumber(
+					phone.value,
+					selectedNetwork.value.id,
+				),
+			},
+			networkLabel: selectedNetwork.value.label,
 		},
-		selectedNetwork.value.label,
-	);
+	});
 }
 
 function retry() {
-	if (props.onRetry) {
-		props.onRetry();
-		return;
-	}
-	if (submitted.value)
-		submit(submitted.value.request, submitted.value.networkLabel);
+	flowActor.send({ type: "RETRY", hostRetries: props.onRetry !== undefined });
 }
 
 function choosePreset(value: number) {
@@ -596,7 +586,7 @@ function onReceiptFocusOut(event: FocusEvent) {
 						<p v-if="failed" class="senly-prepaid-credits__failed">
 							<span aria-hidden="true"><RenderNode :node="failureText" /></span>
 							<button
-								v-if="onRetry || submitted"
+								v-if="canRetry"
 								type="button"
 								class="senly-prepaid-credits__retry"
 								@click="retry"

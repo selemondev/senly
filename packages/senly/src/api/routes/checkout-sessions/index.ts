@@ -46,7 +46,10 @@ import {
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { withCheckoutChargeSnapshot } from "@/core/checkout/charge-snapshot";
-import { expireOpenCheckoutSession } from "@/core/checkout/expire-session";
+import {
+	expireOpenCheckoutSession,
+	isCheckoutSessionOpen,
+} from "@/core/checkout/expire-session";
 import { completeCheckoutWithoutPayment } from "@/core/checkout/free-checkout";
 import {
 	priceCheckoutLines,
@@ -78,6 +81,7 @@ import {
 import { lineTaxCalculator } from "@/core/ledger/tax-allocation";
 import { initiateProviderPaymentOrFail } from "@/core/payments/initiate-provider-payment";
 import { consumeStkPromptAllowance } from "@/core/payments/stk-prompt-limit";
+import { refuseUnsellablePrice } from "@/core/prices/availability";
 import type {
 	CheckoutSessionApplyDiscountRequest,
 	CheckoutSessionCreateRequest,
@@ -249,11 +253,7 @@ const closedSessionRefusal = (
 			410,
 		);
 	}
-	if (
-		session &&
-		(session.status === CheckoutSessionStatus.EXPIRED ||
-			session.expires_at <= nowUnix())
-	) {
+	if (session && !isCheckoutSessionOpen(session)) {
 		const expiredAt =
 			session.status === CheckoutSessionStatus.EXPIRED
 				? Math.min(session.updated_at ?? session.expires_at, session.expires_at)
@@ -563,7 +563,7 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 						},
 						"400": {
 							description:
-								"Invalid request body or Idempotency-Key, no line items, or a price that is inactive or of the wrong type",
+								"Invalid request body or Idempotency-Key, no line items, a price or product that is inactive, or a price of the wrong type",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
@@ -577,6 +577,7 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 											"LINE_ITEMS_REQUIRED",
 											"PAYMENT_METHOD_MISMATCH",
 											"PRICE_NOT_ACTIVE",
+											"PRODUCT_NOT_ACTIVE",
 											"PRICE_TYPE_MISMATCH",
 											"PRICE_BILLING_INTERVAL_MISMATCH",
 											"SUBSCRIPTION_ITEM_DUPLICATE_PRICE",
@@ -764,13 +765,11 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 							);
 						}
 
-						if (!price.active) {
-							throw new ApiError(
-								`Price '${item.price_id}' is not active`,
-								"PRICE_NOT_ACTIVE",
-								400,
-							);
-						}
+						await refuseUnsellablePrice(
+							ctx.context.internalAdapter,
+							item.price_id,
+							price,
+						);
 						productIds.add(price.product_id);
 
 						if (
@@ -1209,10 +1208,7 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 			return await runWithClock(
 				await resolveRowClock(internalAdapter, session.test_clock_id),
 				async () => {
-					if (
-						session.status !== CheckoutSessionStatus.OPEN ||
-						session.expires_at <= nowUnix()
-					) {
+					if (!isCheckoutSessionOpen(session)) {
 						throw closedSessionRefusal(session);
 					}
 
@@ -2273,10 +2269,7 @@ export const applyCheckoutSessionDiscountByPublicToken = (
 			return await runWithClock(
 				await resolveRowClock(internalAdapter, session.test_clock_id),
 				async () => {
-					if (
-						session.status !== CheckoutSessionStatus.OPEN ||
-						session.expires_at <= nowUnix()
-					) {
+					if (!isCheckoutSessionOpen(session)) {
 						throw closedSessionRefusal(session);
 					}
 					if (!session.allow_promotion_codes) {

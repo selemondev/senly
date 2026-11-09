@@ -1,4 +1,7 @@
 import { ApiError } from "@senly/errors";
+import * as z from "zod";
+
+import { isBreakerRefusal } from "@/core/circuit-breaker";
 
 export type ProviderInitiationFailure =
 	| { kind: "definitive_rejection" }
@@ -12,11 +15,6 @@ const DEFINITIVE_SERVER_ERROR_CODES: ReadonlySet<string> = new Set([
 	"500.001.1001",
 	"500.003.02",
 	"500.003.03",
-]);
-
-const BREAKER_REFUSED_CODES: ReadonlySet<string> = new Set([
-	"EOPENBREAKER",
-	"ESEMLOCKED",
 ]);
 
 const SERVER_ERROR_CODE = /^5\d\d(?:\.|$)/;
@@ -39,11 +37,7 @@ const failedBeforeSend = (cause: unknown): boolean => {
 	if (cause instanceof ApiError) {
 		return cause.errorCode === DARAJA_TOKEN_FETCH_FAILURE_CODE;
 	}
-	return (
-		"code" in cause &&
-		typeof cause.code === "string" &&
-		BREAKER_REFUSED_CODES.has(cause.code)
-	);
+	return isBreakerRefusal(cause);
 };
 
 export const classifyProviderInitiationFailure = (
@@ -84,3 +78,16 @@ export const outcomeUnknownResolution = {
 	instructions:
 		"Do not initiate another operation. Reconcile the existing provider request before retrying.",
 } as const;
+
+export const outcomeUnknownMetadata = {
+	initiation_outcome: "unknown",
+	resolution: outcomeUnknownResolution,
+} as const;
+
+const initiationOutcomeSchema = z.object({
+	initiation_outcome: z.string().optional().catch(undefined),
+});
+
+export const isInitiationOutcomeUnknown = (providerMetadata: unknown) =>
+	initiationOutcomeSchema.safeParse(providerMetadata ?? {}).data
+		?.initiation_outcome === "unknown";

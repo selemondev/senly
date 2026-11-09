@@ -28,7 +28,11 @@ import { DomainPager } from "../../components/domain-pager";
 import { StatusBadge, StatusCell } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
-import { formatMoney, shortId, statusTone } from "../../lib/domain-format";
+import {
+	formatMoney,
+	shortId,
+	TRANSACTION_STATUS_TONES,
+} from "../../lib/domain-format";
 import {
 	ALL_STATUSES_LABEL,
 	STATUS_FILTER_LABEL,
@@ -105,7 +109,7 @@ const TRANSACTION_COLUMNS: ReadonlyArray<DomainColumn<TransactionSummary>> = [
 		priority: 1,
 		cell: (txn) => (
 			<StatusCell>
-				<StatusBadge tone={statusTone(txn.status)}>
+				<StatusBadge tone={TRANSACTION_STATUS_TONES[txn.status]}>
 					{TRANSACTION_STATUS_LABELS[txn.status]}
 				</StatusBadge>
 			</StatusCell>

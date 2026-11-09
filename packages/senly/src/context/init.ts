@@ -11,6 +11,7 @@ import { createProviderCircuitBreakers } from "../circuit-breaker";
 import { createDarajaProvider } from "../payments/providers/daraja-provider";
 import { paymentRegistry } from "../payments/registry";
 import { resolveSenlyPlugins } from "../plugins/runtime";
+import { trackTunnelURL } from "../plugins/tunnel/tunnel-url";
 import type { SenlyWrappedEndpointTree } from "../plugins/types";
 import {
 	BASE_URLS,
@@ -28,7 +29,11 @@ import { createWorkers, shutdownWorkers } from "../queue/workers/worker.config";
 import { initializeRedis, resetRedis } from "../redis";
 import { resolveQueueConnection } from "../redis/queue-connection";
 import { createRateLimiters } from "../redis/rate-limit";
-import { logStartupWarning, replaceRunningSenly } from "../runtime/instance";
+import {
+	logStartupWarning,
+	replaceRunningSenly,
+	type RunningSenly,
+} from "../runtime/instance";
 import { recordCoreBoot } from "../telemetry/boot";
 import { createTracing } from "../tracing";
 import type { PaymentContext } from "../types/context";
@@ -82,10 +87,10 @@ const collectRouteSignatures = (
 	}
 };
 
-export const init = async <Options extends SenlyOptions>(
+const startSenly = async <Options extends SenlyOptions>(
 	options: Options,
+	running: RunningSenly,
 ): Promise<PaymentContext<Options>> => {
-	const running = await replaceRunningSenly();
 	running.own(flushRuntimeLogs);
 	resetRedis();
 	const redisConnection = initializeRedis(options.redis);
@@ -143,14 +148,7 @@ export const init = async <Options extends SenlyOptions>(
 		);
 	}
 
-	ctx.runtimeEvents.subscribe((event) => {
-		if (event.type === "tunnel.connected") {
-			const url = (event.data as { url?: string } | null)?.url;
-			if (typeof url === "string" && url.length > 0) {
-				ctx.tunnelURL = url;
-			}
-		}
-	});
+	trackTunnelURL(ctx);
 
 	const routeSignatures = new Map<string, string>();
 	collectRouteSignatures(
@@ -243,4 +241,16 @@ export const init = async <Options extends SenlyOptions>(
 
 	void recordCoreBoot(options, runtimeCtx);
 	return ctx as PaymentContext<Options>;
+};
+
+export const init = async <Options extends SenlyOptions>(
+	options: Options,
+): Promise<PaymentContext<Options>> => {
+	const running = await replaceRunningSenly();
+	try {
+		return await startSenly(options, running);
+	} catch (error) {
+		await running.close();
+		throw error;
+	}
 };

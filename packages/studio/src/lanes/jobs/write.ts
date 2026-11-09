@@ -10,6 +10,7 @@ import type {
 	QueueSummary,
 	RemovedJob,
 } from "./contract";
+import { jobActionRefusal } from "./contract";
 import { StudioJobsError, toJobsError } from "./errors";
 import type { JobLike, JobsQueue } from "./queue-like";
 import { findQueue, summarizeQueue } from "./read";
@@ -49,44 +50,35 @@ const findJob = async (
 	return job;
 };
 
-const retryFound = async (job: JobLike, ref: JobRef): Promise<void> => {
-	const state = await job.getState();
-	if (state !== "failed") {
-		throw new StudioJobsError(
-			"job_state_conflict",
-			`Job ${ref.id} is ${state}; only failed jobs can be retried.`,
-		);
+const refuseUnless = async (
+	action: BulkAction,
+	job: JobLike,
+	ref: JobRef,
+): Promise<void> => {
+	const refusal = jobActionRefusal(action, {
+		id: ref.id,
+		state: await job.getState(),
+		repeatJobKey: job.repeatJobKey ?? null,
+	});
+	if (refusal !== null) {
+		throw new StudioJobsError("job_state_conflict", refusal);
 	}
-	await job.retry(state);
+};
+
+const retryFound = async (job: JobLike, ref: JobRef): Promise<void> => {
+	await refuseUnless("retry", job, ref);
+	await job.retry("failed");
 };
 
 const promoteFound = async (job: JobLike, ref: JobRef): Promise<void> => {
-	const state = await job.getState();
-	if (state !== "delayed") {
-		throw new StudioJobsError(
-			"job_state_conflict",
-			`Job ${ref.id} is ${state}; only delayed jobs can be run now.`,
-		);
-	}
+	await refuseUnless("promote", job, ref);
 	await job.promote();
 };
 
 const REMOVE_REFUSAL = /locked by another worker|belongs to a job scheduler/;
 
 const removeFound = async (job: JobLike, ref: JobRef): Promise<void> => {
-	const state = await job.getState();
-	if (state === "active") {
-		throw new StudioJobsError(
-			"job_state_conflict",
-			`Job ${ref.id} is running; it can be removed once it finishes.`,
-		);
-	}
-	if (state === "delayed" && job.repeatJobKey !== undefined) {
-		throw new StudioJobsError(
-			"job_state_conflict",
-			`Job ${ref.id} is the next run of scheduler ${job.repeatJobKey}; remove the scheduler in the app instead.`,
-		);
-	}
+	await refuseUnless("remove", job, ref);
 	try {
 		await job.remove();
 	} catch (cause) {

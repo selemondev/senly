@@ -28,14 +28,7 @@ import {
 import { toast } from "@senly/ui/toast";
 import { useNavigate } from "@tanstack/react-router";
 import { Plus, X } from "lucide-react";
-import {
-	useCallback,
-	useEffect,
-	useId,
-	useLayoutEffect,
-	useRef,
-	useState,
-} from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { ChangeEvent, ReactElement, RefObject } from "react";
 
 import type { CheckoutSessionSummary } from "../../../../src/lanes/domain/contract";
@@ -44,7 +37,7 @@ import {
 	LinePricePicker,
 } from "../../components/catalog-pickers";
 import { SheetError } from "../../components/sheet-error";
-import { useResetOnOpen } from "../../components/use-reset-on-open";
+import { useWriteDialog } from "../../components/use-write-dialog";
 import { isStaleCheckoutSessionWrite } from "../../lib/domain-errors";
 import {
 	useCreateCheckoutSession,
@@ -130,8 +123,15 @@ export const CheckoutSessionCreateSheet = ({
 	const create = useCreateCheckoutSession(client, open ? "inline" : "toast");
 	const copy = useCopy();
 	const [values, setValues] = useState<CheckoutFormValues>(emptyCheckoutForm);
-	const [errors, setErrors] = useState<CheckoutFormErrors>({});
-	const [discarding, setDiscarding] = useState(false);
+	const dialog = useWriteDialog<CheckoutFormErrors>({
+		open,
+		onOpenChange,
+		dirty: checkoutCreateDirty(values),
+		noErrors: {},
+		resetRequests: create.reset,
+		clearForm: () => setValues(emptyCheckoutForm()),
+	});
+	const { errors, setErrors, pending } = dialog;
 	const body = useRef<HTMLDivElement>(null);
 	const addLine = useRef<HTMLButtonElement>(null);
 	const linesTitle = useId();
@@ -149,20 +149,11 @@ export const CheckoutSessionCreateSheet = ({
 		button?.focus();
 	}, [values.lines]);
 
-	const [idempotencyKey, setIdempotencyKey] = useState(() =>
-		crypto.randomUUID(),
-	);
-	const { reset } = create;
-	const restart = useCallback((): void => {
-		setIdempotencyKey(crypto.randomUUID());
-		reset();
-	}, [reset]);
-	useResetOnOpen(open, { isPending: create.isPending, reset: restart });
 	const change = (
 		next: (current: CheckoutFormValues) => CheckoutFormValues,
 	): void => {
 		setValues(next);
-		setIdempotencyKey(crypto.randomUUID());
+		dialog.edited();
 	};
 	const changeLine = (
 		id: string,
@@ -189,8 +180,8 @@ export const CheckoutSessionCreateSheet = ({
 	};
 
 	const submit = (): void => {
-		if (create.isPending) return;
-		const verdict = validateCheckoutCreate(values, idempotencyKey);
+		if (pending) return;
+		const verdict = validateCheckoutCreate(values, dialog.idempotencyKey);
 		if (verdict.state === "invalid") {
 			setErrors(verdict.errors);
 			const boxes = invalidBoxes(values.lines, verdict.errors);
@@ -202,6 +193,7 @@ export const CheckoutSessionCreateSheet = ({
 			return;
 		}
 		setErrors({});
+		dialog.submitted();
 		create.mutate(verdict.input, {
 			onSuccess: (session: CheckoutSessionSummary) => {
 				const { linkUrl } = session;
@@ -217,40 +209,21 @@ export const CheckoutSessionCreateSheet = ({
 										copy({ text: linkUrl, subject: "checkout link" }),
 								},
 				});
-				setValues(emptyCheckoutForm());
-				onOpenChange(false);
-				void navigate({
-					to: "/checkout-sessions/$id",
-					params: { id: session.id },
+				dialog.succeeded(() => {
+					void navigate({
+						to: "/checkout-sessions/$id",
+						params: { id: session.id },
+					});
 				});
 			},
+			onError: () => dialog.failed(),
 		});
 	};
 
-	const discard = (): void => {
-		setDiscarding(false);
-		setValues(emptyCheckoutForm());
-		setErrors({});
-		onOpenChange(false);
-	};
-
-	const close = (next: boolean): void => {
-		if (next || create.isPending) {
-			onOpenChange(next);
-			return;
-		}
-		if (checkoutCreateDirty(values)) {
-			setDiscarding(true);
-			return;
-		}
-		onOpenChange(false);
-	};
-
-	const pending = create.isPending;
 	const onlyLine = values.lines.length === 1;
 
 	return (
-		<Sheet open={open} onOpenChange={close}>
+		<Sheet {...dialog.sheet}>
 			<SheetContent side="right" className="customer-sheet">
 				<SheetHeader>
 					<SheetTitle>Create checkout session</SheetTitle>
@@ -399,11 +372,7 @@ export const CheckoutSessionCreateSheet = ({
 						Create session
 					</Button>
 				</SheetFooter>
-				<DiscardGuard
-					open={discarding}
-					onOpenChange={setDiscarding}
-					onDiscard={discard}
-				/>
+				<DiscardGuard {...dialog.discardGuard} />
 			</SheetContent>
 		</Sheet>
 	);

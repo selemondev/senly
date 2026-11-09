@@ -1,4 +1,6 @@
 import { ApiError } from "@senly/errors";
+import type { AgentOrderEvent } from "@senly/machines/agent_order/agent_order.machine";
+import { agentOrderLifecycle } from "@senly/machines/agent_order/agent_order.transition.machine";
 import { AgentOrderStatus } from "@senly/shared";
 
 import { nowUnix } from "../context/clock";
@@ -19,50 +21,50 @@ type AgentOrderUpdateInput = {
 	invoice_id?: string | null;
 };
 
-const AGENT_ORDER_TRANSITIONS: Record<
-	AgentOrderStatus,
-	readonly AgentOrderStatus[]
-> = {
-	[AgentOrderStatus.REQUIRES_APPROVAL]: [
-		AgentOrderStatus.APPROVED,
-		AgentOrderStatus.CANCELED,
-		AgentOrderStatus.EXPIRED,
-		AgentOrderStatus.REJECTED,
-	],
-	[AgentOrderStatus.APPROVED]: [
-		AgentOrderStatus.CHECKOUT_CREATED,
-		AgentOrderStatus.CANCELED,
-		AgentOrderStatus.EXPIRED,
-		AgentOrderStatus.REJECTED,
-	],
-	[AgentOrderStatus.CHECKOUT_CREATED]: [
-		AgentOrderStatus.COMPLETED,
-		AgentOrderStatus.CANCELED,
-		AgentOrderStatus.EXPIRED,
-	],
-	[AgentOrderStatus.COMPLETED]: [],
-	[AgentOrderStatus.REJECTED]: [],
-	[AgentOrderStatus.CANCELED]: [],
-	[AgentOrderStatus.EXPIRED]: [],
-};
+export const AGENT_ORDER_APPROVE_SOURCES = agentOrderLifecycle.sources({
+	type: "APPROVE",
+});
+
+export const AGENT_ORDER_REJECT_SOURCES = agentOrderLifecycle.sources({
+	type: "REJECT",
+});
+
+export const AGENT_ORDER_EXPIRE_SOURCES = agentOrderLifecycle.sources({
+	type: "EXPIRE",
+});
+
+export const AGENT_ORDER_CREATE_CHECKOUT_SOURCES = agentOrderLifecycle.sources({
+	type: "CREATE_CHECKOUT",
+});
+
+export const AGENT_ORDER_COMPLETE_SOURCES = agentOrderLifecycle.sources({
+	type: "COMPLETE",
+});
 
 const assertAgentOrderTransition = (
 	currentStatus: AgentOrderStatus,
+	event: AgentOrderEvent,
 	nextStatus: AgentOrderStatus,
 	context: string,
 ) => {
-	if (currentStatus === nextStatus) {
+	if (
+		currentStatus === nextStatus ||
+		agentOrderLifecycle.can(currentStatus, event)
+	) {
 		return;
 	}
 
-	if (!AGENT_ORDER_TRANSITIONS[currentStatus].includes(nextStatus)) {
-		throw new ApiError(
-			`Agent order cannot transition from ${currentStatus} to ${nextStatus} during ${context}`,
-			"AGENT_ORDER_INVALID_STATE_TRANSITION",
-			409,
-		);
-	}
+	throw new ApiError(
+		`Agent order cannot transition from ${currentStatus} to ${nextStatus} during ${context}`,
+		"AGENT_ORDER_INVALID_STATE_TRANSITION",
+		409,
+	);
 };
+
+export const agentOrderApprovalWindowElapsed = (
+	order: Pick<AgentOrderRecord, "approval_expires_at">,
+	now = nowUnix(),
+) => order.approval_expires_at <= now;
 
 export const getInitialAgentOrderState = (): {
 	status: AgentOrderStatus.REQUIRES_APPROVAL;
@@ -81,6 +83,7 @@ export const getAgentApprovalUpdate = (
 	if (input.approval_count < order.required_approvals) {
 		assertAgentOrderTransition(
 			order.status,
+			{ type: "APPROVE" },
 			AgentOrderStatus.REQUIRES_APPROVAL,
 			"agent order approval",
 		);
@@ -89,6 +92,7 @@ export const getAgentApprovalUpdate = (
 
 	assertAgentOrderTransition(
 		order.status,
+		{ type: "APPROVE", quorumReached: true },
 		AgentOrderStatus.APPROVED,
 		"agent order approval",
 	);
@@ -111,6 +115,7 @@ export const getRejectedAgentOrderUpdate = (
 ): AgentOrderUpdateInput => {
 	assertAgentOrderTransition(
 		order.status,
+		{ type: "REJECT" },
 		AgentOrderStatus.REJECTED,
 		"agent order rejection",
 	);
@@ -128,6 +133,7 @@ export const getExpiredAgentOrderUpdate = (
 ): AgentOrderUpdateInput => {
 	assertAgentOrderTransition(
 		order.status,
+		{ type: "EXPIRE" },
 		AgentOrderStatus.EXPIRED,
 		"agent approval expiry",
 	);
@@ -143,6 +149,7 @@ export const getCheckoutCreatedAgentOrderUpdate = (
 ): AgentOrderUpdateInput => {
 	assertAgentOrderTransition(
 		order.status,
+		{ type: "CREATE_CHECKOUT" },
 		AgentOrderStatus.CHECKOUT_CREATED,
 		"agent checkout session creation",
 	);
@@ -159,6 +166,7 @@ export const getCompletedAgentOrderUpdate = (
 ): AgentOrderUpdateInput => {
 	assertAgentOrderTransition(
 		order.status,
+		{ type: "COMPLETE" },
 		AgentOrderStatus.COMPLETED,
 		"agent order completion",
 	);
@@ -169,6 +177,4 @@ export const getCompletedAgentOrderUpdate = (
 };
 
 export const canCreateAgentCheckoutSession = (status: AgentOrderStatus) =>
-	[AgentOrderStatus.APPROVED, AgentOrderStatus.CHECKOUT_CREATED].includes(
-		status,
-	);
+	AGENT_ORDER_CREATE_CHECKOUT_SOURCES.includes(status);

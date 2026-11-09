@@ -37,6 +37,8 @@ import { queueLabel } from "./format";
 import { formatRate } from "./insights";
 import { QueueActionsMenu } from "./queue-actions";
 import {
+	backlogBreakdown,
+	backlogState,
 	buildAttention,
 	hourlyPeak,
 	hourlyWindowStart,
@@ -44,6 +46,7 @@ import {
 	QueueCount,
 	QueueSparkline,
 	QueueStatusLabel,
+	queueBacklog,
 	queueStatusDetail,
 	QueueWorkers,
 	sumHourly,
@@ -151,14 +154,11 @@ const COLUMNS: ReadonlyArray<DomainColumn<QueueRow>> = [
 		cell: (queue) => (
 			<QueueCount
 				queue={queue}
-				state={queue.paused ? "paused" : "waiting"}
-				count={queue.counts.waiting + queue.counts.paused}
+				state={backlogState(queue)}
+				count={queueBacklog(queue)}
 			/>
 		),
-		title: (queue) =>
-			queue.counts.prioritized + queue.counts["waiting-children"] === 0
-				? undefined
-				: `Also waiting: ${COUNT.format(queue.counts.prioritized)} prioritized, ${COUNT.format(queue.counts["waiting-children"])} on child jobs`,
+		title: backlogBreakdown,
 	},
 	countColumn("delayed", "Delayed", 3),
 	countColumn("failed", "Failed", 1),

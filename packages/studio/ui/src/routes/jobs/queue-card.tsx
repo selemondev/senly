@@ -2,12 +2,15 @@ import { Link } from "@tanstack/react-router";
 import type { ReactElement } from "react";
 
 import type {
+	JobCounts,
 	JobListState,
 	JobsOverview,
 } from "../../../../src/lanes/jobs/contract";
+import { JOB_BACKLOG_STATES } from "../../../../src/lanes/jobs/contract";
 import { StatusBadge } from "../../components/status-badge";
 import type { StatusTone } from "../../lib/domain-format";
 import { queueLabel } from "./format";
+import { jobStateLabel } from "./state-badge";
 
 export type OverviewQueue = JobsOverview["queues"][number];
 
@@ -17,25 +20,31 @@ const COUNT = new Intl.NumberFormat("en-US");
 
 const HOUR_MS = 3_600_000;
 
-export const queueBacklog = (queue: OverviewQueue): number =>
-	queue.counts.waiting +
-	queue.counts.paused +
-	queue.counts.prioritized +
-	queue.counts["waiting-children"];
+const backlogCount = (counts: JobCounts): number => {
+	let backlog = 0;
+	for (const state of JOB_BACKLOG_STATES) backlog += counts[state];
+	return backlog;
+};
 
-const BACKLOG_STATES = [
-	"waiting",
-	"paused",
-	"prioritized",
-	"waiting-children",
-] as const satisfies ReadonlyArray<JobListState>;
+export const queueBacklog = (queue: OverviewQueue): number =>
+	backlogCount(queue.counts);
 
 export const backlogState = (
 	queue: OverviewQueue,
 ): JobListState | undefined => {
 	const backlog = queueBacklog(queue);
-	return BACKLOG_STATES.find((state) => queue.counts[state] === backlog);
+	return JOB_BACKLOG_STATES.find((state) => queue.counts[state] === backlog);
 };
+
+export const backlogBreakdown = (queue: OverviewQueue): string | undefined =>
+	backlogState(queue) === undefined
+		? JOB_BACKLOG_STATES.filter((state) => queue.counts[state] > 0)
+				.map(
+					(state) =>
+						`${COUNT.format(queue.counts[state])} ${jobStateLabel(state).toLowerCase()}`,
+				)
+				.join(", ")
+		: undefined;
 
 export const sumHourly = (
 	hourly: ReadonlyArray<HourlyCounts>,
@@ -110,7 +119,7 @@ export const overviewStats = (overview: JobsOverview): OverviewStats => {
 	let failedLastDay = 0;
 	for (const queue of overview.queues) {
 		if (queue.workers !== null) workers = (workers ?? 0) + queue.workers;
-		if (queue.counts.waiting + queue.counts.paused > 0) waitingQueues += 1;
+		if (queueBacklog(queue) > 0) waitingQueues += 1;
 		if (queue.counts.delayed > 0) delayedQueues += 1;
 		const finished = sumHourly(queue.hourly);
 		completed += finished.completed;
@@ -120,7 +129,7 @@ export const overviewStats = (overview: JobsOverview): OverviewStats => {
 	return {
 		active: overview.totals.active,
 		workers,
-		waiting: overview.totals.waiting + overview.totals.paused,
+		waiting: backlogCount(overview.totals),
 		paused: overview.totals.paused,
 		waitingQueues,
 		delayed: overview.totals.delayed,
@@ -147,13 +156,16 @@ export const QUEUE_STATUS: Record<
 const isStalled = (queue: OverviewQueue): boolean =>
 	queue.workers === 0 && queueBacklog(queue) > 0 && !queue.paused;
 
+const failedThisHour = (queue: OverviewQueue): number =>
+	queue.hourly.at(-1)?.failed ?? 0;
+
 const jobs = (count: number): string =>
 	count === 1 ? "1 job" : `${COUNT.format(count)} jobs`;
 
 export const queueStatus = (queue: OverviewQueue): QueueStatus => {
 	if (queue.paused) return "paused";
 	if (isStalled(queue)) return "stalled";
-	if ((queue.hourly.at(-1)?.failed ?? 0) > 0) return "failing";
+	if (failedThisHour(queue) > 0) return "failing";
 	if (queue.counts.active > 0 || (queue.workers ?? 0) > 0) return "running";
 	return "idle";
 };
@@ -166,10 +178,8 @@ export const queueStatusDetail = (queue: OverviewQueue): string | undefined => {
 		}
 		case "stalled":
 			return `${jobs(queueBacklog(queue))} waiting`;
-		case "failing": {
-			const failed = queue.hourly.at(-1)?.failed ?? 0;
-			return `${jobs(failed)} failed this hour`;
-		}
+		case "failing":
+			return `${jobs(failedThisHour(queue))} failed this hour`;
 		default:
 			return undefined;
 	}
@@ -198,7 +208,7 @@ const GROUP_TEXT: Record<AttentionGroup["id"], (count: number) => string> = {
 	paused: (count) =>
 		`${queueCount(count)} ${count === 1 ? "is" : "are"} paused`,
 	failed: (count) =>
-		`${queueCount(count)} ${count === 1 ? "has" : "have"} failed jobs`,
+		`${queueCount(count)} ${count === 1 ? "has" : "have"} failed jobs this hour`,
 };
 
 const GROUP_TONE: Record<AttentionGroup["id"], AttentionGroup["tone"]> = {
@@ -235,15 +245,13 @@ export const buildAttention = (
 				detail: backlog > 0 ? `${jobs(backlog)} waiting` : "no jobs waiting",
 			});
 		}
-		if (queue.counts.failed > 0) {
+		const failed = failedThisHour(queue);
+		if (failed > 0) {
 			groups.failed.push({
 				name: queue.name,
 				label,
 				state: "failed",
-				detail:
-					queue.counts.failed === 1
-						? "1 failed job"
-						: `${COUNT.format(queue.counts.failed)} failed jobs`,
+				detail: `${jobs(failed)} failed this hour`,
 			});
 		}
 	}
@@ -366,7 +374,7 @@ export const QueueCount = ({
 	from,
 }: {
 	queue: OverviewQueue;
-	state: JobListState;
+	state: JobListState | undefined;
 	count: number;
 	from?: string;
 }): ReactElement => {
@@ -378,7 +386,7 @@ export const QueueCount = ({
 			className="jobs-overview__count"
 			data-zero={count === 0}
 			data-state={state}
-			aria-label={`${COUNT.format(count)} ${state} ${count === 1 ? "job" : "jobs"} in ${label}`}
+			aria-label={`${COUNT.format(count)} ${state === undefined ? "waiting" : jobStateLabel(state).toLowerCase()} ${count === 1 ? "job" : "jobs"} in ${label}`}
 		>
 			{COUNT.format(count)}
 		</Link>

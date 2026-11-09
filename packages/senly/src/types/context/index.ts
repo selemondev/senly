@@ -2,6 +2,10 @@ import type { TestClockOutcomeName } from "@senly/errors";
 import type { PaymentError } from "@senly/errors/types";
 import type { PublicLogger } from "@senly/logger";
 import type {
+	IdempotencyRecordStatus as WrittenIdempotencyRecordStatus,
+	ProviderEventRecordStatus as WrittenProviderEventRecordStatus,
+} from "@senly/machines";
+import type {
 	AgentIdentityStatus,
 	AgentOrderStatus,
 	AgentQuoteStatus,
@@ -24,6 +28,7 @@ import type {
 	RefundStatus,
 	SubscriptionScheduleStatus,
 	SubscriptionStatus,
+	TestClockStatus,
 	Transaction,
 	CustomerStateUsageLimit,
 	TransactionStatus,
@@ -127,7 +132,6 @@ import type {
 	MeterResponse,
 	MeterUpdate,
 	MeterUsageResponse,
-	PaymentIntentCancelRequest,
 	PaymentIntentConfirmRequest,
 	PaymentIntentCreateRequest,
 	PaymentIntentListResponse,
@@ -218,6 +222,7 @@ export type WebhookEndpointSigningState = {
 	url: string;
 	is_active: boolean;
 	deleted: boolean;
+	disabled_reason: WebhookEndpointDisabledReason | null;
 	secret_sealed: string | null;
 	previous_secret_sealed: string | null;
 	previous_secret_expires_at: Date | null;
@@ -237,7 +242,6 @@ type PaymentIntentResponse = PublicPaymentIntentResponse & TestClockRef;
 type RefundResponse = PublicRefundResponse & TestClockRef;
 type CheckoutSessionResponse = PublicCheckoutSessionResponse & TestClockRef;
 
-export type TestClockStatus = "READY" | "ADVANCING" | "FAILED";
 export type TestClockOutcome = {
 	kind: "payment" | "refund";
 	outcome: TestClockOutcomeName;
@@ -373,9 +377,7 @@ export type ProviderCallbackPatch = Partial<{
 }>;
 
 export type IdempotencyRecordStatus =
-	| "pending"
-	| "completed"
-	| "failed"
+	| WrittenIdempotencyRecordStatus
 	| "expired";
 
 export interface IdempotencyRecord {
@@ -397,9 +399,7 @@ export interface IdempotencyRecord {
 }
 
 export type ProviderEventRecordStatus =
-	| "processing"
-	| "processed"
-	| "ignored"
+	| WrittenProviderEventRecordStatus
 	| "failed";
 
 export interface ProviderEventRecord {
@@ -1108,10 +1108,6 @@ export interface InternalAdapter<
 		data?: PaymentIntentConfirmRequest,
 		options?: { require_auto_advance?: boolean; dunning_attempt?: number },
 	): Promise<PaymentIntentResponse | null>;
-	cancelPaymentIntent(
-		intent_id: string,
-		data?: PaymentIntentCancelRequest,
-	): Promise<PaymentIntentResponse>;
 	listPaymentIntents(
 		limit?: number,
 		starting_after?: string,
@@ -1147,17 +1143,6 @@ export interface InternalAdapter<
 		before: Date,
 		limit: number,
 	): Promise<PaymentIntentResponse[]>;
-	updatePaymentIntentStatus(
-		intent_id: string,
-		data: {
-			status: PaymentIntentStatus;
-			provider_transaction_id?: string;
-			provider_metadata?: Record<string, unknown>;
-			last_error?: PaymentError | null;
-			completed_at?: Date | null;
-			canceled_at?: Date | null;
-		},
-	): Promise<PaymentIntentResponse>;
 	updatePaymentIntentStatusIfCurrent(
 		intent_id: string,
 		current_statuses: PaymentIntentStatus[],
@@ -1280,7 +1265,7 @@ export interface InternalAdapter<
 	): Promise<BenefitResponse>;
 	softDeleteBenefit(benefit_id: string): Promise<BenefitResponse | null>;
 	countGrantedGrantsForBenefit(benefit_id: string): Promise<number>;
-	revokePendingGrantsForBenefit(benefit_id: string): Promise<number>;
+	revokeUngrantedGrantsForBenefit(benefit_id: string): Promise<number>;
 	listBenefits(
 		limit?: number,
 		starting_after?: string,
@@ -1784,7 +1769,7 @@ export interface InternalAdapter<
 			paused_at?: number | null;
 			resumes_at?: number | null;
 		},
-		expected_prior_statuses?: SubscriptionStatus[],
+		expected_prior_statuses: SubscriptionStatus[],
 	): Promise<SubscriptionResponse | null>;
 
 	advanceSubscriptionPeriod(
@@ -1934,13 +1919,14 @@ export interface InternalAdapter<
 	findTransactionsByPaymentIntent(
 		payment_intent_id: string,
 	): Promise<TransactionResponse[]>;
-	updateTransactionStatus(
+	updateTransactionStatusIfCurrent(
 		transaction_id: string,
+		currentStatuses: TransactionStatus[],
 		data: {
 			status: TransactionStatus;
 			provider_metadata?: Record<string, unknown>;
 		},
-	): Promise<TransactionResponse>;
+	): Promise<TransactionResponse | null>;
 
 	createPaymentReceipt(data: {
 		provider: Providers;
@@ -2024,14 +2010,6 @@ export interface InternalAdapter<
 	findAgentQuoteById(quote_id: string): Promise<AgentQuoteRecord | null>;
 	acceptOpenAgentQuote(quote_id: string): Promise<AgentQuoteRecord | null>;
 	expireOpenAgentQuote(quote_id: string): Promise<AgentQuoteRecord | null>;
-	updateAgentQuote(
-		quote_id: string,
-		data: {
-			status?: AgentQuoteStatus;
-			accepted_at?: number | null;
-			metadata?: Metadata;
-		},
-	): Promise<AgentQuoteRecord>;
 	listAgentQuotes(
 		limit?: number,
 		starting_after?: string,
@@ -2289,8 +2267,8 @@ export interface InternalAdapter<
 	updateProviderCallback(
 		id: string,
 		patch: ProviderCallbackPatch,
-		options?: { onlyWhileReceived?: boolean },
-	): Promise<void>;
+		options?: { fromOutcomes?: ProviderCallbackOutcome[] },
+	): Promise<boolean>;
 	findProviderCallbackById(
 		id: string,
 	): Promise<ProviderCallbackResponse | null>;
@@ -2311,21 +2289,6 @@ export interface InternalAdapter<
 		has_more: boolean;
 	}>;
 	deleteProviderCallbacksBefore(before: Date, limit: number): Promise<number>;
-	updateWebhookDeliveryStatus(
-		delivery_id: string,
-		data: {
-			status: WebHookStatus;
-			status_code?: number | null;
-			response_body?: string | null;
-			response_time_ms?: number | null;
-			error?: string | null;
-			headers: Record<string, string>;
-			attempts?: number;
-			next_retry_at?: number | null;
-			delivered_at?: number | null;
-			url?: string;
-		},
-	): Promise<WebhookDeliveryResponse>;
 	/** Compare-and-set on `expected_statuses` and, when given, `expected_attempts`; null on a lost race. */
 	updateWebhookDeliveryStatusIfCurrent(
 		delivery_id: string,

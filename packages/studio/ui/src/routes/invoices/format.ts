@@ -4,7 +4,11 @@ import type {
 	InvoiceStatus,
 	InvoiceSummary,
 } from "../../../../src/lanes/domain/contract";
-import { formatListTime, formatMoney } from "../../lib/domain-format";
+import {
+	formatListTime,
+	formatMoney,
+	isPastDue,
+} from "../../lib/domain-format";
 
 const COUNT = new Intl.NumberFormat("en-US");
 
@@ -62,6 +66,27 @@ export const nextAttempt = (
 	collection: Pick<InvoiceCollection, "attemptCount" | "maxAttempts">,
 ): number => Math.min(collection.attemptCount + 1, collection.maxAttempts);
 
+const AWAITS_PAYMENT: Readonly<Record<InvoiceStatus, boolean>> = {
+	DRAFT: true,
+	OPEN: true,
+	PAID: false,
+	VOID: false,
+	UNCOLLECTIBLE: false,
+};
+
+export const invoiceAwaitsPayment = (status: InvoiceStatus): boolean =>
+	AWAITS_PAYMENT[status];
+
+export const invoiceDueDate = (
+	invoice: Pick<InvoiceSummary, "status" | "dueDate">,
+): string | null =>
+	invoiceAwaitsPayment(invoice.status) ? invoice.dueDate : null;
+
+export const invoicePastDue = (
+	invoice: Pick<InvoiceSummary, "status" | "dueDate">,
+	now: Date,
+): boolean => invoice.status === "OPEN" && isPastDue(invoice.dueDate, now);
+
 export const dueOrPaid = (
 	invoice: Pick<InvoiceSummary, "status" | "paidAt" | "dueDate">,
 ): { prefix: "Paid" | "Due"; at: string } | null => {
@@ -70,8 +95,8 @@ export const dueOrPaid = (
 			? null
 			: { prefix: "Paid", at: invoice.paidAt };
 	}
-	if (invoice.status === "VOID" || invoice.dueDate === null) return null;
-	return { prefix: "Due", at: invoice.dueDate };
+	const due = invoiceDueDate(invoice);
+	return due === null ? null : { prefix: "Due", at: due };
 };
 
 export const showsAmountDue = (status: InvoiceStatus): boolean =>

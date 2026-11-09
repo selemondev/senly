@@ -483,3 +483,9 @@ export enum SeatStatus {
 	ASSIGNED = "ASSIGNED",
 	REVOKED = "REVOKED",
 }
+
+export enum TestClockStatus {
+	READY = "READY",
+	ADVANCING = "ADVANCING",
+	FAILED = "FAILED",
+}

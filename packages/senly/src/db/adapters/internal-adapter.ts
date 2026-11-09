@@ -8,6 +8,19 @@ import {
 	type TestClockOutcomeName,
 } from "@senly/errors";
 import type { PaymentError } from "@senly/errors/types";
+import { webhookDeliveryLifecycle } from "@senly/machines";
+import { agentQuoteLifecycle } from "@senly/machines/agent_quote/agent_quote.transition.machine";
+import { checkoutSessionLifecycle } from "@senly/machines/checkout_session/checkout_session.transition.machine";
+import { IdempotencyRecordStatus } from "@senly/machines/idempotency_record/idempotency_record.machine";
+import { idempotencyRecordLifecycle } from "@senly/machines/idempotency_record/idempotency_record.transition.machine";
+import { invoiceLifecycle } from "@senly/machines/invoice/invoice.transition.machine";
+import { licenseKeyLifecycle } from "@senly/machines/license_key/license_key.transition.machine";
+import { paymentIntentLifecycle } from "@senly/machines/payment_intent/payment_intent.transition.machine";
+import { seatLifecycle } from "@senly/machines/seat/seat.transition.machine";
+import {
+	canTransitionSubscription,
+	transitionSubscription,
+} from "@senly/machines/subscription/subscription.transition.machine";
 import type {
 	AuditAction,
 	AuditActor,
@@ -31,13 +44,16 @@ import {
 	CollectionMethod,
 	InvoiceBillingReason,
 	InvoiceStatus,
+	LicenseKeyStatus,
 	Model,
 	PaymentIntentStatus,
 	PaymentProviders,
 	ProviderCallbackOutcome,
 	ProrationBehavior,
 	RefundStatus,
+	SeatStatus,
 	SubscriptionStatus,
+	TestClockStatus,
 	TrialMissingPaymentMethod,
 	WebHookStatus,
 	WebHookTrigger,
@@ -46,6 +62,7 @@ import {
 } from "@senly/shared";
 import { uuidv7 } from "uuidv7";
 
+import { REVOCABLE_ON_BENEFIT_DELETE_GRANT_STATUSES } from "@/core/benefits/grant-statuses";
 import { withSupersededPaymentIntent } from "@/core/checkout/superseded-payment-intents";
 import {
 	requireDatabaseTransaction,
@@ -66,6 +83,7 @@ import {
 } from "@/core/customer-balance";
 import type { ModelMap } from "@/core/db/hooks";
 import { resolveDiscountApplicability } from "@/core/discounts/applicability";
+import { discountAvailability } from "@/core/discounts/availability";
 import { isUniqueConstraintViolation } from "@/core/idempotency";
 import {
 	CREDIT_NOTE_NUMBER_PREFIX,
@@ -104,6 +122,10 @@ import {
 	isReversalRecheckDue,
 	REFUND_STATUS_STALE_AFTER_MS,
 } from "@/core/payments/refund-reversal-claim";
+import {
+	availablePriceWhere,
+	priceAvailability,
+} from "@/core/prices/availability";
 import type {
 	AgentAuthorizationPolicyResponse,
 	PaymentLinkResponse,
@@ -210,6 +232,14 @@ import {
 	prorationRefundNotAvailable,
 	splitCancelCredit,
 } from "@/core/subscriptions/cancel-refund";
+import {
+	ENDED_SUBSCRIPTION_STATUSES,
+	SCHEDULED_CANCEL_SOURCES,
+	SUBSCRIPTION_CANCEL_SOURCES,
+	SUBSCRIPTION_PAUSE_SOURCES,
+	SUBSCRIPTION_PAYMENT_SUCCEEDED_SOURCES,
+	SUBSCRIPTION_RESUME_SOURCES,
+} from "@/core/subscriptions/lifecycle";
 import {
 	PRORATION_CREDIT_NOT_SUPPORTED_MESSAGE,
 	SUBSCRIPTION_PRORATION_PURPOSE_KEY,
@@ -334,6 +364,23 @@ type InvoiceResponse = PublicInvoiceResponse & TestClockRef;
 type PaymentIntentResponse = PublicPaymentIntentResponse & TestClockRef;
 type RefundResponse = PublicRefundResponse & TestClockRef;
 type CheckoutSessionResponse = PublicCheckoutSessionResponse & TestClockRef;
+
+const FINALIZABLE_INVOICE_STATUSES = invoiceLifecycle.sources({
+	type: "FINALIZE",
+});
+export const FINALIZED_SETTLEABLE_INVOICE_STATUSES: InvoiceStatus[] = [
+	InvoiceStatus.OPEN,
+];
+const VOIDABLE_INVOICE_STATUSES = invoiceLifecycle.sources({ type: "VOID" });
+const COLLECTIBLE_INVOICE_STATUSES = invoiceLifecycle.sources({
+	type: "MARK_UNCOLLECTIBLE",
+});
+const EXPIRABLE_CHECKOUT_SESSION_STATUSES = checkoutSessionLifecycle.sources({
+	type: "EXPIRE",
+});
+const COMPLETABLE_CHECKOUT_SESSION_STATUSES = checkoutSessionLifecycle.sources({
+	type: "COMPLETE",
+});
 
 const testClockRef = (testClockId: string | null | undefined) =>
 	testClockId ? addPrefix("test_clocks", testClockId) : null;
@@ -1200,7 +1247,7 @@ const subscriptionSeatResponse = (
 		result.subscription_item_id,
 	),
 	external_seat_id: result.external_seat_id,
-	status: result.status,
+	status: result.status as SeatStatus,
 	assigned_at: Math.floor(result.assigned_at.getTime() / 1000),
 	revoked_at: toUnix(result.revoked_at),
 	metadata: (result.metadata ?? {}) as Metadata,
@@ -1368,14 +1415,17 @@ type InvoiceLineItemFinder = (
 	},
 ) => Promise<DbInvoiceLineItem[]>;
 
+const AGENT_QUOTE_ACCEPT_SOURCES = agentQuoteLifecycle.sources({
+	type: "ACCEPT",
+});
+
+const AGENT_QUOTE_EXPIRE_SOURCES = agentQuoteLifecycle.sources({
+	type: "EXPIRE",
+});
+
 const INVOICE_LINE_PAGE = 100;
 
 const SUBSCRIPTION_ITEM_PAGE = 500;
-
-const ENDED_SUBSCRIPTION_STATUSES = [
-	SubscriptionStatus.CANCELED,
-	SubscriptionStatus.INCOMPLETE_EXPIRED,
-];
 
 type MeterLineWindow = {
 	meterId: string;
@@ -1385,6 +1435,17 @@ type MeterLineWindow = {
 };
 
 const METER_CREDIT_ROW_PAGE = 500;
+
+const REVOCABLE_SEAT_STATUSES = seatLifecycle.sources({ type: "REVOKE" });
+
+const GRANT_REVOCABLE_LICENSE_KEY_STATUSES = licenseKeyLifecycle.sources({
+	type: "GRANT_REVOKED",
+});
+
+const GRANT_RESTORABLE_LICENSE_KEY_STATUSES = licenseKeyLifecycle.sources({
+	type: "GRANT_REGRANTED",
+	revokedByGrant: true,
+});
 
 const findAllInvoiceLines = async (
 	findManyFn: InvoiceLineItemFinder,
@@ -1672,6 +1733,14 @@ const paymentReceiptResponse = (result: DbPaymentReceipt) => ({
 	raw_payload: result.raw_payload as Record<string, unknown>,
 	created_at: toUnix(result.created_at)!,
 	updated_at: toUnix(result.updated_at)!,
+});
+
+const IDEMPOTENCY_LOCK_HOLDER_STATUSES = idempotencyRecordLifecycle.sources({
+	type: "COMPLETE",
+});
+
+const IDEMPOTENCY_UNREPLAYABLE_STATUSES = idempotencyRecordLifecycle.sources({
+	type: "RECLAIM_UNREPLAYABLE",
 });
 
 const idempotencyRecordResponse = (result: DbIdempotencyRecord) => ({
@@ -2201,6 +2270,11 @@ const outcomeQueueOf = (clock: DbTestClock) =>
 const simulatedResultsOf = (clock: DbTestClock | null) =>
 	(clock?.simulated_results ?? {}) as Record<string, SimulatedResult>;
 
+const DELETABLE_TEST_CLOCK_STATUSES = [
+	TestClockStatus.READY,
+	TestClockStatus.FAILED,
+];
+
 const testClockResponse = (result: DbTestClock): TestClockResponse => ({
 	id: addPrefix("test_clocks", result.id),
 	object: "test_clock",
@@ -2214,6 +2288,14 @@ const testClockResponse = (result: DbTestClock): TestClockResponse => ({
 	created_at: Math.floor(result.created_at.getTime() / 1000),
 	updated_at: Math.floor(result.updated_at.getTime() / 1000),
 });
+
+const ENDPOINT_INACTIVE_SOURCES = webhookDeliveryLifecycle.sources({
+	type: "ENDPOINT_INACTIVE",
+});
+
+const CLAIM_SOURCES = webhookDeliveryLifecycle.sources({ type: "CLAIM" });
+
+const REPLAY_SOURCES = webhookDeliveryLifecycle.sources({ type: "REPLAY" });
 
 const webhookEndpointResponse = (result: DbWebhookEndpoint) => ({
 	id: addPrefix("webhook_endpoints", result.id),
@@ -2245,6 +2327,9 @@ const webhookEndpointSigningState = (
 	url: result.url,
 	is_active: result.is_active,
 	deleted: result.deleted,
+	// SAFETY: disabled_reason is the webhook_endpoint_disabled_reason enum, whose values are WebhookEndpointDisabledReason.
+	disabled_reason:
+		result.disabled_reason as WebhookEndpointDisabledReason | null,
 	secret_sealed: result.secret_sealed ?? null,
 	previous_secret_sealed: result.previous_secret_sealed ?? null,
 	previous_secret_expires_at: result.previous_secret_expires_at ?? null,
@@ -2379,6 +2464,12 @@ const NON_TERMINAL_PAYMENT_INTENT_STATUSES = [
 	PaymentIntentStatus.PROCESSING,
 	PaymentIntentStatus.REQUIRES_ACTION,
 ];
+const CONFIRMABLE_PAYMENT_INTENT_STATUSES = paymentIntentLifecycle.sources({
+	type: "CONFIRM",
+});
+const UPDATABLE_PAYMENT_INTENT_STATUSES = paymentIntentLifecycle.sources({
+	type: "UPDATE",
+});
 const TEST_CLOCK_EVENT_ORDER: readonly TestClockDueEvent["type"][] = [
 	"meter_credit_expiry",
 	"renewal",
@@ -2482,7 +2573,7 @@ export const createInternalAdapter = (
 				{ field: "endpoint_id", value: endpointId },
 				{
 					field: "status",
-					value: [WebHookStatus.PENDING, WebHookStatus.RETRYING],
+					value: ENDPOINT_INACTIVE_SOURCES,
 					operator: "in",
 				},
 			],
@@ -2689,14 +2780,8 @@ export const createInternalAdapter = (
 		customerId: string,
 		base: number,
 	): Promise<boolean> => {
-		const nowMs = now().getTime();
-		if (!discount.active) return false;
-		if (discount.starts_at && discount.starts_at.getTime() > nowMs) {
-			return false;
-		}
-		if (discount.expires_at && discount.expires_at.getTime() <= nowMs) {
-			return false;
-		}
+		const at = now();
+		if (discountAvailability(discount, at) !== "available") return false;
 		if (base < (discount.minimum_amount ?? 0)) return false;
 
 		await update("discounts", [{ field: "id", value: discount.id }], {
@@ -2705,9 +2790,13 @@ export const createInternalAdapter = (
 
 		if (
 			discount.max_uses !== null &&
-			(await count("discount_redemptions", [
-				{ field: "discount_id", value: discount.id },
-			])) >= discount.max_uses
+			discountAvailability(
+				discount,
+				at,
+				await count("discount_redemptions", [
+					{ field: "discount_id", value: discount.id },
+				]),
+			) === "used_up"
 		) {
 			return false;
 		}
@@ -6306,7 +6395,7 @@ export const createInternalAdapter = (
 							product.default_price_data.transform_quantity?.divide_by ?? null,
 						transform_quantity_round:
 							product.default_price_data.transform_quantity?.round ?? null,
-						active: product.active ?? true,
+						active: true,
 						metadata: product.default_price_data.metadata ?? {},
 						...priceTimestamps,
 					});
@@ -6431,7 +6520,7 @@ export const createInternalAdapter = (
 							data.default_price_data.transform_quantity?.divide_by ?? null,
 						transform_quantity_round:
 							data.default_price_data.transform_quantity?.round ?? null,
-						active: data.active ?? existingProduct.active ?? true,
+						active: true,
 						metadata: data.default_price_data.metadata ?? {},
 						...priceTimestamps,
 					});
@@ -6446,12 +6535,6 @@ export const createInternalAdapter = (
 				);
 
 				if (!updated) throw new Error("Product not found");
-
-				if (data.active === false) {
-					await update("prices", [{ field: "product_id", value: productId }], {
-						active: false,
-					});
-				}
 
 				let defaultPrice: PriceResponse | null = null;
 				if (updated.default_price_id) {
@@ -6468,16 +6551,23 @@ export const createInternalAdapter = (
 		deleteProduct: async (
 			productId: string,
 		): Promise<ProductDeleteResponse> => {
-			await update("products", [{ field: "id", value: productId }], {
-				deleted: true,
-				deleted_at: realClock.now(),
-			});
+			return runWithTransaction(adapter, async () => {
+				await update("products", [{ field: "id", value: productId }], {
+					deleted: true,
+					deleted_at: realClock.now(),
+				});
+				await updateMany(
+					"prices",
+					[{ field: "product_id", value: productId }],
+					{ active: false },
+				);
 
-			return {
-				id: addPrefix("products", productId),
-				object: "product",
-				deleted: true,
-			};
+				return {
+					id: addPrefix("products", productId),
+					object: "product" as const,
+					deleted: true as const,
+				};
+			});
 		},
 
 		listProducts: async (
@@ -6722,8 +6812,7 @@ export const createInternalAdapter = (
 		): Promise<PriceResponse[]> => {
 			const prices = await findMany("prices", [
 				{ field: "product_id", value: productId },
-				{ field: "archived_at", value: null },
-				{ field: "active", value: true },
+				...availablePriceWhere,
 			]);
 
 			return prices.map((price) => priceResponse(price));
@@ -7332,16 +7421,9 @@ export const createInternalAdapter = (
 						customer_id,
 					});
 				}
-				const nowMs = now().getTime();
-				const valid =
-					(response.active ?? true) === true &&
-					(response.deleted ?? false) === false &&
-					(response.starts_at ? response.starts_at.getTime() <= nowMs : true) &&
-					(response.expires_at ? response.expires_at.getTime() > nowMs : true);
-
 				return discountResponse({
 					...response,
-					valid: valid,
+					valid: discountAvailability(response, now()) === "available",
 					times_redeemed: 0,
 				});
 			});
@@ -7361,16 +7443,9 @@ export const createInternalAdapter = (
 				{ field: "discount_id", value: response.id },
 			]);
 
-			const nowMs = now().getTime();
-			const valid =
-				(response.active ?? true) === true &&
-				(response.deleted ?? false) === false &&
-				(response.starts_at ? response.starts_at.getTime() <= nowMs : true) &&
-				(response.expires_at ? response.expires_at.getTime() > nowMs : true);
-
 			return discountResponse({
 				...response,
-				valid: valid,
+				valid: discountAvailability(response, now()) === "available",
 				times_redeemed: times_redeemed,
 			});
 		},
@@ -7389,16 +7464,9 @@ export const createInternalAdapter = (
 				{ field: "discount_id", value: response.id },
 			]);
 
-			const nowMs = now().getTime();
-			const valid =
-				(response.active ?? true) === true &&
-				(response.deleted ?? false) === false &&
-				(response.starts_at ? response.starts_at.getTime() <= nowMs : true) &&
-				(response.expires_at ? response.expires_at.getTime() > nowMs : true);
-
 			return discountResponse({
 				...response,
-				valid: valid,
+				valid: discountAvailability(response, now()) === "available",
 				times_redeemed: times_redeemed,
 			});
 		},
@@ -7437,16 +7505,9 @@ export const createInternalAdapter = (
 				{ field: "discount_id", value: response.id },
 			]);
 
-			const nowMs = now().getTime();
-			const valid =
-				response.deleted === false &&
-				response.active === true &&
-				(response.starts_at ? response.starts_at.getTime() <= nowMs : true) &&
-				(response.expires_at ? response.expires_at.getTime() > nowMs : true);
-
 			return discountResponse({
 				...response,
-				valid: valid,
+				valid: discountAvailability(response, now()) === "available",
 				times_redeemed: times_redeemed,
 			});
 		},
@@ -7518,23 +7579,16 @@ export const createInternalAdapter = (
 				redemptionCounts.map((r) => [String(r.key), r.count]),
 			);
 
-			const nowMs = now().getTime();
+			const at = now();
 
-			const data = rows.map((discount) => {
-				const times_redeemed = countsById.get(discount.id) ?? 0;
-
-				const valid =
-					discount.deleted === false &&
-					discount.active === true &&
-					(discount.starts_at ? discount.starts_at.getTime() <= nowMs : true) &&
-					(discount.expires_at ? discount.expires_at.getTime() > nowMs : true);
-
-				return discountResponse({
-					...discount,
-					valid: valid,
-					times_redeemed: times_redeemed,
-				}) satisfies DiscountResponse;
-			});
+			const data = rows.map(
+				(discount) =>
+					discountResponse({
+						...discount,
+						valid: discountAvailability(discount, at) === "available",
+						times_redeemed: countsById.get(discount.id) ?? 0,
+					}) satisfies DiscountResponse,
+			);
 
 			return {
 				object: "list",
@@ -7648,16 +7702,8 @@ export const createInternalAdapter = (
 					throw new Error("Discount not found");
 				}
 
-				const now = currentClock().now().getTime();
-				const isActive = discount.active === true;
-				const hasStarted = discount.starts_at
-					? discount.starts_at.getTime() <= now
-					: true;
-				const notExpired = discount.expires_at
-					? discount.expires_at.getTime() > now
-					: true;
-
-				if (!isActive || !hasStarted || !notExpired) {
+				const at = now();
+				if (discountAvailability(discount, at) !== "available") {
 					throw new Error("Discount is not valid");
 				}
 
@@ -7665,14 +7711,17 @@ export const createInternalAdapter = (
 					updated_at: realClock.now(),
 				});
 
-				if (discount.max_uses !== null) {
-					const totalRedemptions = await count("discount_redemptions", [
-						{ field: "discount_id", value: discount.id },
-					]);
-
-					if (totalRedemptions >= discount.max_uses) {
-						throw new Error("Discount has reached maximum uses");
-					}
+				if (
+					discount.max_uses !== null &&
+					discountAvailability(
+						discount,
+						at,
+						await count("discount_redemptions", [
+							{ field: "discount_id", value: discount.id },
+						]),
+					) === "used_up"
+				) {
+					throw new Error("Discount has reached maximum uses");
 				}
 
 				if (discount.max_uses_per_customer !== null) {
@@ -7781,11 +7830,12 @@ export const createInternalAdapter = (
 						throw new Error(`Price ${item.price_id} not found`);
 					}
 
-					if (price.archived_at) {
+					const availability = priceAvailability(price);
+					if (availability === "archived") {
 						throw new Error(`Price ${item.price_id} is archived`);
 					}
 
-					if (!price.active) {
+					if (availability === "inactive") {
 						throw new Error(`Price ${item.price_id} is not active`);
 					}
 
@@ -8120,9 +8170,22 @@ export const createInternalAdapter = (
 						});
 					} else if (sub.status === SubscriptionStatus.INCOMPLETE) {
 						sub =
-							(await update("subscriptions", [{ field: "id", value: sub.id }], {
-								status: SubscriptionStatus.ACTIVE,
-							})) ?? sub;
+							(await update(
+								"subscriptions",
+								[
+									{ field: "id", value: sub.id },
+									{
+										field: "status",
+										value: SUBSCRIPTION_PAYMENT_SUCCEEDED_SOURCES,
+										operator: "in",
+									},
+								],
+								{
+									status: transitionSubscription(sub.status, {
+										type: "PAYMENT_SUCCEEDED",
+									}),
+								},
+							)) ?? sub;
 					}
 				}
 
@@ -8272,11 +8335,12 @@ export const createInternalAdapter = (
 							throw new Error(`Price ${item.price_id} not found`);
 						}
 
-						if (price.archived_at) {
+						const availability = priceAvailability(price);
+						if (availability === "archived") {
 							throw new Error(`Price ${item.price_id} is archived`);
 						}
 
-						if (!price.active) {
+						if (availability === "inactive") {
 							throw new Error(`Price ${item.price_id} is not active`);
 						}
 
@@ -8363,7 +8427,7 @@ export const createInternalAdapter = (
 						if (existing) {
 							const assigned = await count("subscription_seats", [
 								{ field: "subscription_item_id", value: existing.id },
-								{ field: "status", value: "ASSIGNED" },
+								{ field: "status", value: SeatStatus.ASSIGNED },
 							]);
 							if (assigned > item.quantity) {
 								throw new ApiError(
@@ -8757,7 +8821,7 @@ export const createInternalAdapter = (
 
 			const scheduledCancelStatus = {
 				field: "status",
-				value: [SubscriptionStatus.ACTIVE, SubscriptionStatus.TRIALING],
+				value: SCHEDULED_CANCEL_SOURCES,
 				operator: "in" as const,
 			};
 
@@ -8799,14 +8863,7 @@ export const createInternalAdapter = (
 						{ field: "id", value: subscriptionId },
 						{
 							field: "status",
-							value: [
-								SubscriptionStatus.INCOMPLETE,
-								SubscriptionStatus.TRIALING,
-								SubscriptionStatus.ACTIVE,
-								SubscriptionStatus.PAST_DUE,
-								SubscriptionStatus.UNPAID,
-								SubscriptionStatus.PAUSED,
-							],
+							value: SUBSCRIPTION_CANCEL_SOURCES,
 							operator: "in",
 						},
 						...(endsAtPeriodEnd
@@ -8996,7 +9053,7 @@ export const createInternalAdapter = (
 					{ field: "id", value: subscriptionId },
 					{
 						field: "status",
-						value: [SubscriptionStatus.ACTIVE, SubscriptionStatus.TRIALING],
+						value: SUBSCRIPTION_PAUSE_SOURCES,
 						operator: "in",
 					},
 					{
@@ -9062,18 +9119,25 @@ export const createInternalAdapter = (
 				firstPrice !== undefined;
 			if (restartPeriod) await requireDatabaseTransaction(adapter);
 
+			const resume = {
+				type: "RESUME",
+				trialRemaining:
+					current.trial_end !== null &&
+					current.trial_end.getTime() > now.getTime(),
+			} as const;
+			if (!canTransitionSubscription(current.status, resume)) return null;
 			const result = await update(
 				"subscriptions",
 				[
 					{ field: "id", value: subscriptionId },
-					{ field: "status", value: SubscriptionStatus.PAUSED },
+					{
+						field: "status",
+						value: SUBSCRIPTION_RESUME_SOURCES,
+						operator: "in",
+					},
 				],
 				{
-					status:
-						current.trial_end !== null &&
-						current.trial_end.getTime() > now.getTime()
-							? SubscriptionStatus.TRIALING
-							: SubscriptionStatus.ACTIVE,
+					status: transitionSubscription(current.status, resume),
 					paused_at: null,
 					resumes_at: null,
 					...(restartPeriod && firstPrice
@@ -10087,7 +10151,7 @@ export const createInternalAdapter = (
 				paused_at?: number | null;
 				resumes_at?: number | null;
 			},
-			expectedPriorStatuses?: SubscriptionStatus[],
+			expectedPriorStatuses: SubscriptionStatus[],
 		): Promise<SubscriptionResponse | null> => {
 			const existing = await findOne("subscriptions", [
 				{ field: "id", value: subscriptionId },
@@ -10101,15 +10165,11 @@ export const createInternalAdapter = (
 				"subscriptions",
 				[
 					{ field: "id", value: subscriptionId },
-					...(expectedPriorStatuses
-						? [
-								{
-									field: "status",
-									value: expectedPriorStatuses,
-									operator: "in" as const,
-								},
-							]
-						: []),
+					{
+						field: "status",
+						value: expectedPriorStatuses,
+						operator: "in" as const,
+					},
 				],
 				{
 					status: data.status,
@@ -10149,10 +10209,7 @@ export const createInternalAdapter = (
 				},
 			);
 
-			if (!updated) {
-				if (expectedPriorStatuses) return null;
-				throw new Error("Failed to update subscription");
-			}
+			if (!updated) return null;
 
 			const subscriptionItems = await findMany("subscription_items", [
 				{ field: "subscription_id", value: subscriptionId },
@@ -10341,7 +10398,7 @@ export const createInternalAdapter = (
 				if (data.quantity !== undefined) {
 					const assigned = await count("subscription_seats", [
 						{ field: "subscription_item_id", value: itemId },
-						{ field: "status", value: "ASSIGNED" },
+						{ field: "status", value: SeatStatus.ASSIGNED },
 					]);
 					if (assigned > data.quantity) {
 						throw new ApiError(
@@ -10447,7 +10504,7 @@ export const createInternalAdapter = (
 		countAssignedSubscriptionSeats: async (subscriptionItemId) => {
 			return count("subscription_seats", [
 				{ field: "subscription_item_id", value: subscriptionItemId },
-				{ field: "status", value: "ASSIGNED" },
+				{ field: "status", value: SeatStatus.ASSIGNED },
 			]);
 		},
 
@@ -10479,7 +10536,7 @@ export const createInternalAdapter = (
 
 			const assignedBefore = await count("subscription_seats", [
 				{ field: "subscription_item_id", value: subscription_item_id },
-				{ field: "status", value: "ASSIGNED" },
+				{ field: "status", value: SeatStatus.ASSIGNED },
 			]);
 
 			if (assignedBefore >= quantity) {
@@ -10493,14 +10550,14 @@ export const createInternalAdapter = (
 			const result = await create("subscription_seats", {
 				subscription_item_id,
 				external_seat_id,
-				status: "ASSIGNED",
+				status: SeatStatus.ASSIGNED,
 				metadata: metadata ?? {},
 				...createTimestampPair(),
 			});
 
 			const assignedAfter = await count("subscription_seats", [
 				{ field: "subscription_item_id", value: subscription_item_id },
-				{ field: "status", value: "ASSIGNED" },
+				{ field: "status", value: SeatStatus.ASSIGNED },
 			]);
 
 			if (assignedAfter > quantity) {
@@ -10527,9 +10584,13 @@ export const createInternalAdapter = (
 				"subscription_seats",
 				[
 					{ field: "id", value: seatId },
-					{ field: "status", value: "ASSIGNED" },
+					{
+						field: "status",
+						value: REVOCABLE_SEAT_STATUSES,
+						operator: "in",
+					},
 				],
-				{ status: "REVOKED", revoked_at: now() },
+				{ status: SeatStatus.REVOKED, revoked_at: now() },
 			);
 			if (!result) return null;
 			return subscriptionSeatResponse(result);
@@ -10860,7 +10921,11 @@ export const createInternalAdapter = (
 						"invoices",
 						[
 							{ field: "id", value: invoiceId },
-							{ field: "status", value: InvoiceStatus.DRAFT },
+							{
+								field: "status",
+								value: FINALIZABLE_INVOICE_STATUSES,
+								operator: "in",
+							},
 							...(options?.requireAutoAdvance
 								? [{ field: "auto_advance", value: true }]
 								: []),
@@ -10872,7 +10937,11 @@ export const createInternalAdapter = (
 						"invoices",
 						[
 							{ field: "id", value: invoiceId },
-							{ field: "status", value: InvoiceStatus.DRAFT },
+							{
+								field: "status",
+								value: FINALIZABLE_INVOICE_STATUSES,
+								operator: "in",
+							},
 						],
 						{
 							status: InvoiceStatus.OPEN,
@@ -10903,7 +10972,11 @@ export const createInternalAdapter = (
 						"invoices",
 						[
 							{ field: "id", value: invoiceId },
-							{ field: "status", value: InvoiceStatus.OPEN },
+							{
+								field: "status",
+								value: FINALIZED_SETTLEABLE_INVOICE_STATUSES,
+								operator: "in",
+							},
 						],
 						{
 							status: InvoiceStatus.PAID,
@@ -10946,7 +11019,10 @@ export const createInternalAdapter = (
 			const amountDue = payable - amountPaid;
 			const result = await update(
 				"invoices",
-				[{ field: "id", value: invoiceId }],
+				[
+					{ field: "id", value: invoiceId },
+					{ field: "status", value: currentStatuses, operator: "in" },
+				],
 				{
 					...(amountDue === 0 && {
 						status: InvoiceStatus.PAID,
@@ -10978,11 +11054,7 @@ export const createInternalAdapter = (
 							{ field: "id", value: invoiceId },
 							{
 								field: "status",
-								value: [
-									InvoiceStatus.DRAFT,
-									InvoiceStatus.OPEN,
-									InvoiceStatus.UNCOLLECTIBLE,
-								],
+								value: VOIDABLE_INVOICE_STATUSES,
 								operator: "in",
 							},
 						],
@@ -11044,7 +11116,11 @@ export const createInternalAdapter = (
 				"invoices",
 				[
 					{ field: "id", value: invoiceId },
-					{ field: "status", value: InvoiceStatus.OPEN },
+					{
+						field: "status",
+						value: COLLECTIBLE_INVOICE_STATUSES,
+						operator: "in",
+					},
 				],
 				{
 					status: InvoiceStatus.UNCOLLECTIBLE,
@@ -11582,11 +11658,7 @@ export const createInternalAdapter = (
 					{ field: "id", value: intentId },
 					{
 						field: "status",
-						value: [
-							PaymentIntentStatus.REQUIRES_CONFIRMATION,
-							PaymentIntentStatus.REQUIRES_ACTION,
-							PaymentIntentStatus.FAILED,
-						],
+						value: UPDATABLE_PAYMENT_INTENT_STATUSES,
 						operator: "in",
 					},
 				],
@@ -11674,11 +11746,7 @@ export const createInternalAdapter = (
 					{ field: "id", value: paymentIntentId },
 					{
 						field: "status",
-						value: [
-							PaymentIntentStatus.REQUIRES_CONFIRMATION,
-							PaymentIntentStatus.REQUIRES_ACTION,
-							PaymentIntentStatus.FAILED,
-						],
+						value: CONFIRMABLE_PAYMENT_INTENT_STATUSES,
 						operator: "in",
 					},
 				],
@@ -11691,20 +11759,6 @@ export const createInternalAdapter = (
 				},
 			);
 			return result ? paymentIntentResponse(result) : null;
-		},
-
-		cancelPaymentIntent: async (paymentIntentId: string) => {
-			const result = await update(
-				"payment_intents",
-				[{ field: "id", value: paymentIntentId }],
-				{
-					status: PaymentIntentStatus.CANCELED,
-					canceled_at: now(),
-				},
-			);
-			if (!result)
-				throw new Error(`Payment intent ${paymentIntentId} not found`);
-			return paymentIntentResponse(result);
 		},
 
 		findPaymentIntentsByCustomer: async (customerId, status) => {
@@ -11817,26 +11871,6 @@ export const createInternalAdapter = (
 				if (page.length < limit) break;
 			}
 			return due.slice(0, limit);
-		},
-
-		updatePaymentIntentStatus: async (
-			intentId: string,
-			data: {
-				status: PaymentIntentStatus;
-				provider_transaction_id?: string;
-				provider_metadata?: Record<string, unknown>;
-				last_error?: PaymentError | null;
-				completed_at?: Date | null;
-				canceled_at?: Date | null;
-			},
-		) => {
-			const result = await update(
-				"payment_intents",
-				[{ field: "id", value: intentId }],
-				data,
-			);
-			if (!result) throw new Error(`Payment intent ${intentId} not found`);
-			return paymentIntentResponse(result);
 		},
 
 		updatePaymentIntentStatusIfCurrent: async (
@@ -12210,12 +12244,16 @@ export const createInternalAdapter = (
 			]);
 		},
 
-		revokePendingGrantsForBenefit: async (benefitId) => {
+		revokeUngrantedGrantsForBenefit: async (benefitId) => {
 			return updateMany(
 				"benefit_grants",
 				[
 					{ field: "benefit_id", value: benefitId },
-					{ field: "status", value: "PENDING" },
+					{
+						field: "status",
+						value: REVOCABLE_ON_BENEFIT_DELETE_GRANT_STATUSES,
+						operator: "in",
+					},
 				],
 				{ status: "REVOKED", revoked_at: now() },
 			);
@@ -12837,9 +12875,13 @@ export const createInternalAdapter = (
 				"license_keys",
 				[
 					{ field: "id", value: licenseKeyId },
-					{ field: "status", value: "GRANTED" },
+					{
+						field: "status",
+						value: GRANT_REVOCABLE_LICENSE_KEY_STATUSES,
+						operator: "in",
+					},
 				],
-				{ status: "REVOKED", revoked_by_grant: true },
+				{ status: LicenseKeyStatus.REVOKED, revoked_by_grant: true },
 			);
 			return result ? licenseKeyResponse(result) : null;
 		},
@@ -12849,10 +12891,14 @@ export const createInternalAdapter = (
 				"license_keys",
 				[
 					{ field: "id", value: licenseKeyId },
-					{ field: "status", value: "REVOKED" },
+					{
+						field: "status",
+						value: GRANT_RESTORABLE_LICENSE_KEY_STATUSES,
+						operator: "in",
+					},
 					{ field: "revoked_by_grant", value: true },
 				],
-				{ status: "GRANTED", revoked_by_grant: false },
+				{ status: LicenseKeyStatus.GRANTED, revoked_by_grant: false },
 			);
 			return result ? licenseKeyResponse(result) : null;
 		},
@@ -13951,7 +13997,11 @@ export const createInternalAdapter = (
 				"agent_quotes",
 				[
 					{ field: "id", value: quoteId },
-					{ field: "status", value: AgentQuoteStatus.OPEN },
+					{
+						field: "status",
+						value: AGENT_QUOTE_ACCEPT_SOURCES,
+						operator: "in",
+					},
 					{ field: "expires_at", value: acceptedAt, operator: "gt" },
 				],
 				{
@@ -13968,32 +14018,17 @@ export const createInternalAdapter = (
 				"agent_quotes",
 				[
 					{ field: "id", value: quoteId },
-					{ field: "status", value: AgentQuoteStatus.OPEN },
+					{
+						field: "status",
+						value: AGENT_QUOTE_EXPIRE_SOURCES,
+						operator: "in",
+					},
 				],
 				{
 					status: AgentQuoteStatus.EXPIRED,
 				},
 			);
 			if (!result) return null;
-			return agentQuoteResponse(result);
-		},
-
-		updateAgentQuote: async (quoteId, data) => {
-			const { accepted_at, ...rest } = data;
-			const updateData = {
-				...rest,
-				...(accepted_at !== undefined
-					? {
-							accepted_at: accepted_at ? new Date(accepted_at * 1000) : null,
-						}
-					: {}),
-			};
-			const result = await update(
-				"agent_quotes",
-				[{ field: "id", value: quoteId }],
-				updateData,
-			);
-			if (!result) throw new Error(`Agent quote ${quoteId} not found`);
 			return agentQuoteResponse(result);
 		},
 
@@ -14587,7 +14622,11 @@ export const createInternalAdapter = (
 				"idempotency_records",
 				[
 					{ field: "id", value: recordId },
-					{ field: "status", value: "pending" },
+					{
+						field: "status",
+						value: IDEMPOTENCY_LOCK_HOLDER_STATUSES,
+						operator: "in",
+					},
 					{ field: "locked_until", value: currentLockedUntil },
 				],
 				data,
@@ -14600,11 +14639,15 @@ export const createInternalAdapter = (
 				"idempotency_records",
 				[
 					{ field: "id", value: recordId },
-					{ field: "status", value: "failed" },
+					{
+						field: "status",
+						value: IDEMPOTENCY_UNREPLAYABLE_STATUSES,
+						operator: "in",
+					},
 					{ field: "response_status", value: null },
 				],
 				{
-					status: "pending",
+					status: IdempotencyRecordStatus.PENDING,
 					locked_until: lockedUntil,
 					error_body: null,
 					failed_at: null,
@@ -14616,7 +14659,11 @@ export const createInternalAdapter = (
 		deleteIdempotencyRecordIfCurrent: async (recordId, currentLockedUntil) => {
 			const deleted = await removeMany("idempotency_records", [
 				{ field: "id", value: recordId },
-				{ field: "status", value: "pending" },
+				{
+					field: "status",
+					value: IDEMPOTENCY_LOCK_HOLDER_STATUSES,
+					operator: "in",
+				},
 				{ field: "locked_until", value: currentLockedUntil },
 			]);
 			return deleted > 0;
@@ -15025,12 +15072,12 @@ export const createInternalAdapter = (
 
 		findPendingWebhookDeliveries: async (before) => {
 			const pendingWithoutRetryAt = await findMany("webhook_deliveries", [
-				{ field: "status", value: "PENDING" },
+				{ field: "status", value: CLAIM_SOURCES, operator: "in" },
 				{ field: "next_retry_at", value: null },
 			]);
 
 			const pendingReadyToRetry = await findMany("webhook_deliveries", [
-				{ field: "status", value: "PENDING" },
+				{ field: "status", value: CLAIM_SOURCES, operator: "in" },
 				{ field: "next_retry_at", value: before, operator: "lte" },
 			]);
 
@@ -15063,23 +15110,30 @@ export const createInternalAdapter = (
 			const result = await create("provider_callbacks", {
 				...input,
 				provider: "DARAJA",
-				outcome: "received",
+				outcome: ProviderCallbackOutcome.RECEIVED,
 				...createTimestampPair(),
 			});
 			return { id: result.id };
 		},
 
 		updateProviderCallback: async (id, patch, options) => {
-			await update(
+			const updated = await update(
 				"provider_callbacks",
 				[
 					{ field: "id", value: id },
-					...(options?.onlyWhileReceived
-						? [{ field: "outcome", value: ProviderCallbackOutcome.RECEIVED }]
+					...(options?.fromOutcomes
+						? [
+								{
+									field: "outcome",
+									value: options.fromOutcomes,
+									operator: "in" as const,
+								},
+							]
 						: []),
 				],
 				{ ...patch, updated_at: realClock.now() },
 			);
+			return updated !== null;
 		},
 
 		findProviderCallbackById: async (id) => {
@@ -15151,49 +15205,6 @@ export const createInternalAdapter = (
 			]);
 		},
 
-		updateWebhookDeliveryStatus: async (
-			deliveryId: string,
-			data: {
-				status: WebHookStatus;
-				status_code?: number | null;
-				response_body?: string | null;
-				response_time_ms?: number | null;
-				error?: string | null;
-				attempts?: number;
-				headers?: Record<string, string>;
-				next_retry_at?: number | null;
-				delivered_at?: number | null;
-				url?: string;
-			},
-		) => {
-			const result = await update(
-				"webhook_deliveries",
-				[{ field: "id", value: deliveryId }],
-				{
-					status: data.status,
-					url: data.url,
-					status_code: data.status_code,
-					response_body: data.response_body,
-					response_time_ms: data.response_time_ms,
-					error: data.error,
-					headers: data.headers,
-					attempts: data.attempts,
-					next_retry_at: data.next_retry_at
-						? new Date(data.next_retry_at * 1000)
-						: data.next_retry_at === null
-							? null
-							: undefined,
-					delivered_at: data.delivered_at
-						? new Date(data.delivered_at * 1000)
-						: data.delivered_at === null
-							? null
-							: undefined,
-				},
-			);
-			if (!result) throw new Error(`Webhook delivery ${deliveryId} not found`);
-			return webhookDeliveryResponse(result);
-		},
-
 		updateWebhookDeliveryStatusIfCurrent: async (
 			deliveryId: string,
 			expectedStatuses: WebHookStatus[],
@@ -15251,8 +15262,8 @@ export const createInternalAdapter = (
 					{ field: "id", value: deliveryId },
 					{
 						field: "status",
-						value: WebHookStatus.PROCESSING,
-						operator: "ne",
+						value: REPLAY_SOURCES,
+						operator: "in",
 					},
 				],
 				{
@@ -15658,7 +15669,11 @@ export const createInternalAdapter = (
 				"checkout_sessions",
 				[
 					{ field: "id", value: sessionId },
-					{ field: "status", value: CheckoutSessionStatus.OPEN },
+					{
+						field: "status",
+						value: EXPIRABLE_CHECKOUT_SESSION_STATUSES,
+						operator: "in",
+					},
 				],
 				{
 					status: CheckoutSessionStatus.EXPIRED,
@@ -15681,7 +15696,11 @@ export const createInternalAdapter = (
 				"checkout_sessions",
 				[
 					{ field: "id", value: sessionId },
-					{ field: "status", value: CheckoutSessionStatus.OPEN },
+					{
+						field: "status",
+						value: COMPLETABLE_CHECKOUT_SESSION_STATUSES,
+						operator: "in",
+					},
 				],
 				{
 					status: CheckoutSessionStatus.COMPLETE,
@@ -15841,7 +15860,7 @@ export const createInternalAdapter = (
 				await create("test_clocks", {
 					name,
 					frozen_time,
-					status: "READY",
+					status: TestClockStatus.READY,
 					outcome_queue: [],
 					simulated_results: {},
 					...createTimestampPair(),
@@ -15909,7 +15928,11 @@ export const createInternalAdapter = (
 					"test_clocks",
 					[
 						...liveTestClock(id),
-						{ field: "status", value: ["READY", "FAILED"], operator: "in" },
+						{
+							field: "status",
+							value: DELETABLE_TEST_CLOCK_STATUSES,
+							operator: "in",
+						},
 					],
 					{ deleted_at: deletedAt },
 				);
@@ -15941,14 +15964,7 @@ export const createInternalAdapter = (
 					{ field: "id", value: subscriptionId },
 					{
 						field: "status",
-						value: [
-							SubscriptionStatus.INCOMPLETE,
-							SubscriptionStatus.TRIALING,
-							SubscriptionStatus.ACTIVE,
-							SubscriptionStatus.PAST_DUE,
-							SubscriptionStatus.UNPAID,
-							SubscriptionStatus.PAUSED,
-						],
+						value: SUBSCRIPTION_CANCEL_SOURCES,
 						operator: "in",
 					},
 				],
