@@ -58,6 +58,7 @@ export const consoleRunMachine = setup({
 			event.type === "CANCEL_SETTLED" && !event.cancelled,
 		running: stateIn(RUNNING),
 		settled: not(stateIn(RUNNING)),
+		pendingShown: stateIn("#consoleRun.pending.shown"),
 	},
 	actions: {
 		beginRun: assign(({ event }) =>
@@ -131,7 +132,7 @@ export const consoleRunMachine = setup({
 					states: {
 						active: {
 							on: {
-								CANCEL: "canceling",
+								CANCEL: { guard: "pendingShown", target: "canceling" },
 							},
 						},
 						canceling: {
