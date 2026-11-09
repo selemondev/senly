@@ -5,12 +5,15 @@ import {
 	DEFAULT_USAGE_ALERT_PRESETS,
 	defaultUsageAlertsLabels,
 	EMPTY_USAGE_ALERT_RULE,
+	emitUsageAlertsValue,
 	EMPTY_USAGE_ALERTS_VALUE,
 	fill,
 	formatNumber as defaultFormatNumber,
 	limitedUsageMeters,
 	parseUsageAlertCustom,
+	receiveUsageAlertsValue,
 	serializeUsageAlerts,
+	startUsageAlertsValueSync,
 	toggleUsageAlertChannel,
 	toggleUsageAlertThreshold,
 	type UsageAlertChannel,
@@ -95,13 +98,14 @@ export function UsageAlerts({
 	const status = saveSnapshot.value;
 	const [invalid, setInvalid] = useState<ReadonlySet<string>>(new Set());
 	const [resetKey, setResetKey] = useState(0);
-	const valueKey = value && serializeUsageAlerts(value);
-	const [syncedKey, setSyncedKey] = useState(valueKey);
-	const [emittedKey, setEmittedKey] = useState<string>();
-	if (value !== undefined && valueKey !== syncedKey) {
-		setSyncedKey(valueKey);
-		if (valueKey !== emittedKey) {
-			setBaseline(value);
+	const [valueSync, setValueSync] = useState(() =>
+		startUsageAlertsValueSync(value),
+	);
+	const valueChange = receiveUsageAlertsValue(valueSync, value);
+	if (valueChange) {
+		setValueSync(valueChange.sync);
+		if (valueChange.resetTo) {
+			setBaseline(valueChange.resetTo);
 			setInvalid(new Set());
 			setResetKey((key) => key + 1);
 		}
@@ -118,7 +122,7 @@ export function UsageAlerts({
 	const commit = (change: UsageAlertsValue) => {
 		const next = withoutEmptyUsageAlertRules(change);
 		if (value === undefined) setUncontrolled(next);
-		else setEmittedKey(serializeUsageAlerts(next));
+		else setValueSync((sync) => emitUsageAlertsValue(sync, next));
 		onChange?.(next);
 		sendSave({ type: "EDIT" });
 	};
