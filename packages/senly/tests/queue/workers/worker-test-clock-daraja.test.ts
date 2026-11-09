@@ -28,22 +28,24 @@ const openBreakers = () => {
 
 const makeIntentAdapter = (testClockId: string | null) => {
 	const updates: Array<Record<string, unknown>> = [];
+	const intent = {
+		id: "pi_1",
+		amount: 100,
+		status: "PROCESSING",
+		provider_metadata: {},
+		provider_transaction_id: null,
+		test_clock_id: testClockId,
+	};
 	return withInitiationClaim({
 		updates,
-		findPaymentIntentById: async () => ({
-			id: "pi_1",
-			amount: 100,
-			status: "PROCESSING",
-			provider_metadata: {},
-			provider_transaction_id: null,
-			test_clock_id: testClockId,
-		}),
+		findPaymentIntentById: async () => structuredClone(intent),
 		findTestClockById: async () => ({
 			id: CLOCK_ID,
 			frozen_time: 1_893_456_000,
 		}),
 		updatePaymentIntent: async (_id: string, data: Record<string, unknown>) => {
 			updates.push(data);
+			Object.assign(intent, data);
 		},
 	});
 };
@@ -62,8 +64,8 @@ const makeRefundAdapter = (testClockId: string | null) => {
 	};
 	return {
 		refundUpdates,
-		findRefundById: async () => refund,
-		lockRefund: async () => refund,
+		findRefundById: async () => structuredClone(refund),
+		lockRefund: async () => structuredClone(refund),
 		findPaymentIntentById: async () => ({
 			id: "pi_1",
 			amount: 100,
@@ -78,7 +80,8 @@ const makeRefundAdapter = (testClockId: string | null) => {
 		sumReversedShillingsByPaymentIntent: async () => 0,
 		updateRefund: async (_id: string, data: Record<string, unknown>) => {
 			refundUpdates.push(data);
-			return { ...refund, ...data };
+			Object.assign(refund, data);
+			return structuredClone(refund);
 		},
 	};
 };
