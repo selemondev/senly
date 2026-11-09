@@ -56,7 +56,7 @@ import {
 import { syncSubscriptionBenefits } from "@/core/benefits/plan-change";
 import { emitCustomerStateChanged } from "@/core/benefits/state-changed";
 import { runWithTransaction } from "@/core/context";
-import { nowUnix, realClock, runWithClock } from "@/core/context/clock";
+import { now, nowUnix, realClock, runWithClock } from "@/core/context/clock";
 import {
 	type CustomerBalanceEffectsInput,
 	type InvoiceFinalizationBalance,
@@ -65,6 +65,7 @@ import {
 import { stripPrefix } from "@/core/db/utils";
 import { resolveDiscountApplicability } from "@/core/discounts/applicability";
 import { assertDiscountAttachable } from "@/core/discounts/attachable";
+import { discountResponseAvailability } from "@/core/discounts/availability";
 import type { FinalizedInvoice } from "@/core/invoices/finalize-invoice";
 import {
 	finalizeSubscriptionDraftsInTransaction,
@@ -82,6 +83,7 @@ import {
 	latestPromptAt,
 	withInitiationNotBefore,
 } from "@/core/payments/initiation-attempt";
+import { priceAvailability } from "@/core/prices/availability";
 import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
 import {
 	enqueueInvoiceAutoCharge,
@@ -959,7 +961,7 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 								);
 							}
 
-							if (!price.active) {
+							if (priceAvailability(price) !== "available") {
 								throw new ApiError(
 									`Price '${item.price_id}' is not active`,
 									"PRICE_NOT_ACTIVE",
@@ -1062,7 +1064,10 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 							);
 						}
 
-						if (discount && !discount.active) {
+						if (
+							discount &&
+							discountResponseAvailability(discount, now()) === "inactive"
+						) {
 							throw new ApiError(
 								`Discount '${discount_id}' is not active`,
 								"DISCOUNT_NOT_ACTIVE",
@@ -1708,7 +1713,7 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 							);
 						}
 
-						if (!price.active) {
+						if (priceAvailability(price) !== "available") {
 							throw new ApiError(
 								`Price '${item.price_id}' is not active`,
 								"PRICE_NOT_ACTIVE",
@@ -1816,7 +1821,9 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 								);
 							}
 
-							if (!discount.active) {
+							if (
+								discountResponseAvailability(discount, now()) === "inactive"
+							) {
 								throw new ApiError(
 									`Discount '${discount_id}' is not active`,
 									"DISCOUNT_NOT_ACTIVE",
