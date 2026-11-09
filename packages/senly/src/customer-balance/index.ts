@@ -67,7 +67,7 @@ const IN_FLIGHT_INTENT_STATUSES: string[] = [
 	PaymentIntentStatus.REQUIRES_ACTION,
 ];
 
-const UNSENT_INTENT_STATUSES: string[] = [
+export const UNSENT_INTENT_STATUSES: string[] = [
 	PaymentIntentStatus.REQUIRES_CONFIRMATION,
 	PaymentIntentStatus.FAILED,
 ];

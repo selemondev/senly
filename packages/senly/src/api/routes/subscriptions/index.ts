@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 
 import { ApiError, CodedError, paymentErrorFor } from "@senly/errors";
+import { paymentIntentLifecycle } from "@senly/machines/payment_intent/payment_intent.transition.machine";
 import { transitionSubscription } from "@senly/machines/subscription/subscription.transition.machine";
 import {
 	AuditAction,
@@ -54,6 +55,7 @@ import {
 } from "@/core/benefits/grant-service";
 import { syncSubscriptionBenefits } from "@/core/benefits/plan-change";
 import { emitCustomerStateChanged } from "@/core/benefits/state-changed";
+import { runWithTransaction } from "@/core/context";
 import { nowUnix, realClock, runWithClock } from "@/core/context/clock";
 import {
 	type CustomerBalanceEffectsInput,
@@ -76,6 +78,7 @@ import {
 } from "@/core/invoices/void-invoice";
 import { initiateProviderPayment } from "@/core/payments/initiate-provider-payment";
 import {
+	hasInitiationClaim,
 	latestPromptAt,
 	withInitiationNotBefore,
 } from "@/core/payments/initiation-attempt";
@@ -356,19 +359,37 @@ const requireSubscriptionQueues = (
 	return queues;
 };
 
-const recoverSubscriptionPaymentIntentInitiationFailure = async (
+const INITIATION_UNSENT_SOURCES = paymentIntentLifecycle.sources({
+	type: "INITIATION_UNSENT",
+});
+
+const recoverSubscriptionPaymentIntentInitiationFailure = (
 	ctx: SubscriptionRouteContext,
 	paymentIntentId: string,
-) => {
-	await ctx.context.internalAdapter.updatePaymentIntentStatusIfCurrent(
-		paymentIntentId,
-		[PaymentIntentStatus.PROCESSING],
-		{
-			status: PaymentIntentStatus.REQUIRES_CONFIRMATION,
-			last_error: paymentErrorFor("payment_initiation_failed", realClock.now()),
+) =>
+	runWithTransaction(
+		ctx.context.adapter,
+		async () => {
+			await ctx.context.internalAdapter.lockPaymentIntent(paymentIntentId);
+			const live =
+				await ctx.context.internalAdapter.findPaymentIntentById(
+					paymentIntentId,
+				);
+			if (!live || hasInitiationClaim(live)) return;
+			await ctx.context.internalAdapter.updatePaymentIntentStatusIfCurrent(
+				paymentIntentId,
+				INITIATION_UNSENT_SOURCES,
+				{
+					status: PaymentIntentStatus.REQUIRES_CONFIRMATION,
+					last_error: paymentErrorFor(
+						"payment_initiation_failed",
+						realClock.now(),
+					),
+				},
+			);
 		},
+		{ requireTransaction: true },
 	);
-};
 
 const pendingProrationInvoices = async (
 	ctx: SubscriptionRouteContext,
