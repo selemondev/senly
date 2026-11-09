@@ -148,7 +148,11 @@ describe("invoice item routes", () => {
 			(
 				(await updateInvoiceItem(rateLimiters)({
 					params: { id: "il_123" },
-					body: { currency: Currency.KES, invoice_period_start: null },
+					body: {
+						description: "Seats, annual",
+						currency: Currency.KES,
+						invoice_period_start: null,
+					},
 					context: ctx,
 					asResponse: true,
 				})) as Response

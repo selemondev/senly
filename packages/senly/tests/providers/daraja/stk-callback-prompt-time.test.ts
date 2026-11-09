@@ -15,7 +15,7 @@ describe("STK callback processing", () => {
 				},
 			})),
 		};
-		const add = vi.fn(async () => null);
+		const add = vi.fn(async () => ({ id: "job_1" }));
 
 		const result = await processDarajaCallback(
 			{

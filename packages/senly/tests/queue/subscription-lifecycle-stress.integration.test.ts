@@ -214,6 +214,8 @@ describe.skipIf(skip !== null)(
 				},
 			);
 			expect(subscription.status).toBe(SubscriptionStatus.INCOMPLETE);
+			const [draft] = await invoicesOf(subscription.id);
+			await app.context.internalAdapter.finalizeInvoice(draft!.id);
 			const [first] = await invoicesOf(subscription.id);
 
 			await pay(first!.id, 0);
@@ -346,7 +348,7 @@ describe.skipIf(skip !== null)(
 				quantity: number;
 				pending_proration_adjustment: number;
 			}>(
-				`select i.quantity, s.pending_proration_adjustment
+				`select i.quantity, s.pending_proration_adjustment::int as pending_proration_adjustment
 				   from subscription_items i join subscriptions s on s.id = i.subscription_id
 				  where s.id = $1`,
 				[stripPrefix(subscription.id)],
@@ -556,6 +558,10 @@ describe.skipIf(skip !== null)(
 				}),
 			);
 			const subscriptionId = stripPrefix(subscription.id);
+			const [draft] = await invoicesOf(subscription.id);
+			await onClock(clock, () =>
+				app.context.internalAdapter.finalizeInvoice(draft!.id),
+			);
 			const periodStart = new Date(now - 32 * DAY_MS);
 			const periodEnd = new Date(now - 2 * DAY_MS);
 			await app.database.pool.query(
@@ -575,6 +581,17 @@ describe.skipIf(skip !== null)(
 			});
 			await subscriptionQueueIdle();
 
+			const renewed = await app.waitFor(
+				() => invoicesOf(subscription.id),
+				(rows) => rows.length === 2 && rows[1]!.status === InvoiceStatus.PAID,
+			);
+			expect(renewed.map((invoice) => invoice.status)).toEqual([
+				InvoiceStatus.OPEN,
+				InvoiceStatus.PAID,
+			]);
+			expect((await subscriptionRow(subscription.id))?.status).toBe(
+				SubscriptionStatus.PAST_DUE,
+			);
 			await pay(open!.id, 0);
 			expect((await subscriptionRow(subscription.id))?.status).toBe(
 				SubscriptionStatus.ACTIVE,

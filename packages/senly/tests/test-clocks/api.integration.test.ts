@@ -74,7 +74,8 @@ describe.skipIf(unavailable !== null)(
 			senly = createSenly<SenlyOptions>({
 				appName: "test-clocks-api",
 				baseURL: BASE_URL,
-				secret: "test-clocks-api-secret",
+				secret:
+					"5f0c2a9e7b1d4c3a8e6f9b2d1c0a7e4f3b5d8c6a9e2f1b0d4c7a3e6f9b8d2c1a",
 				version: DEFAULT_VERSION,
 				database: () => database.adapter,
 				redis: ioRedisAdapter({ client }),
@@ -105,7 +106,7 @@ describe.skipIf(unavailable !== null)(
 					headers: {
 						"content-type": "application/json",
 						"idempotency-key": crypto.randomUUID(),
-						authorization: `Bearer ${tunnelEventsToken("test-clocks-api-secret")}`,
+						authorization: `Bearer ${tunnelEventsToken("5f0c2a9e7b1d4c3a8e6f9b2d1c0a7e4f3b5d8c6a9e2f1b0d4c7a3e6f9b8d2c1a")}`,
 					},
 					...(body !== undefined && { body: JSON.stringify(body) }),
 				}),

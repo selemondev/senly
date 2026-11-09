@@ -261,7 +261,7 @@ describe.skipIf(skip !== null)(
 			const { rows } = await kit.pool.query<{
 				pending_proration_adjustment: number;
 			}>(
-				"select pending_proration_adjustment from subscriptions where id = $1",
+				"select pending_proration_adjustment::int as pending_proration_adjustment from subscriptions where id = $1",
 				[stripPrefix(subscriptionId)],
 			);
 			return rows[0]!.pending_proration_adjustment;
@@ -406,7 +406,7 @@ describe.skipIf(skip !== null)(
 					pending_proration_adjustment: number;
 					pending_proration_tax: number;
 				}>(
-					"select pending_proration_adjustment, pending_proration_tax from subscriptions where id = $1",
+					"select pending_proration_adjustment::int as pending_proration_adjustment, pending_proration_tax::int as pending_proration_tax from subscriptions where id = $1",
 					[stripPrefix(subscription.id)],
 				);
 				expect(rows[0]).toEqual({
@@ -476,7 +476,7 @@ describe.skipIf(skip !== null)(
 					const { rows: upgraded } = await kit.pool.query<{
 						pending_proration_adjustment: number;
 					}>(
-						"select pending_proration_adjustment from subscriptions where id = $1",
+						"select pending_proration_adjustment::int as pending_proration_adjustment from subscriptions where id = $1",
 						[stripPrefix(subscription.id)],
 					);
 					expect(upgraded[0]?.pending_proration_adjustment).toBe(501);
@@ -489,7 +489,7 @@ describe.skipIf(skip !== null)(
 				const { rows } = await kit.pool.query<{
 					pending_proration_adjustment: number;
 				}>(
-					"select pending_proration_adjustment from subscriptions where id = $1",
+					"select pending_proration_adjustment::int as pending_proration_adjustment from subscriptions where id = $1",
 					[stripPrefix(subscription.id)],
 				);
 				expect(rows[0]?.pending_proration_adjustment).toBe(0);
@@ -567,11 +567,7 @@ describe.skipIf(skip !== null)(
 					discountId: discount.id,
 				});
 				const [first] = await invoicesOf(subscription.id);
-				await midPeriod(subscription.id, 18);
-				await kit.pool.query(
-					"update invoices set period_start = $2 where id = $1",
-					[first!.id, new Date(Date.now() - 18 * DAY_MS)],
-				);
+				await billedMidPeriod(subscription.id, first!.id, 18);
 
 				const canceled = await kit.internalAdapter.cancelSubscription(
 					subscription.id,
@@ -614,7 +610,8 @@ describe.skipIf(skip !== null)(
 						{ price_id: metered.id, quantity: 1 },
 					],
 				});
-				await midPeriod(subscription.id, 15);
+				const [first] = await invoicesOf(subscription.id);
+				await billedMidPeriod(subscription.id, first!.id, 15);
 
 				const canceled = await kit.internalAdapter.cancelSubscription(
 					subscription.id,

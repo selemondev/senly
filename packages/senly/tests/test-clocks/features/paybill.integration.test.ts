@@ -71,10 +71,7 @@ describe.skipIf(unavailable !== null)(
 				)
 			).json.data;
 			if (!draft) throw new Error("The subscription created no invoice");
-			const invoice = await created<Invoice>(
-				`/invoices/${draft.id}/finalize`,
-				{},
-			);
+			const invoice = await getInvoice(draft.id);
 			expect(invoice.status).toBe("OPEN");
 			if (!invoice.number) throw new Error("The open invoice has no number");
 			return {

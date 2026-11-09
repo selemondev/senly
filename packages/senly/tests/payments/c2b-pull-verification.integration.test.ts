@@ -1,4 +1,6 @@
+import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
 import { CollectionMethod } from "@senly/shared";
+import { Redis } from "ioredis";
 import {
 	afterAll,
 	beforeAll,
@@ -22,6 +24,7 @@ import type {
 } from "@/core/providers/daraja/types";
 import { enqueueC2BConfirmationVerification } from "@/core/queue/queues/jobs";
 import { createQueues } from "@/core/queue/queues/queue.config";
+import { DEFAULT_DUNNING_CONFIG } from "@/core/subscriptions/retry-policy";
 import type { PaymentContext } from "@/core/types/context";
 import type {
 	C2BConfirmationVerificationJobData,
@@ -45,19 +48,34 @@ describe.skipIf(skip !== null)(
 	() => {
 		let kit: TestDatabase;
 		let redis: TestRedis;
+		let raw: Redis;
 		let queues: InternalQueues;
 		let context: PaymentContext;
 
 		beforeAll(async () => {
 			kit = await createTestDatabase();
 			redis = await createTestRedis();
+			raw = new Redis({
+				host: redis.host,
+				port: redis.port,
+				lazyConnect: true,
+			});
+			await raw.connect();
 			vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "600000");
 			queues = createQueues({
 				connection: redis.connection,
 				prefix: `test-c2b-verify-${Math.trunc(process.hrtime()[1]).toString(36)}`,
 			});
 			context = {
-				options: { version: DEFAULT_VERSION },
+				options: {
+					version: DEFAULT_VERSION,
+					redis: ioRedisAdapter({
+						client: raw as never,
+						keyPrefix: `c2b-verify-${Date.now()}:`,
+					}),
+				},
+				secret: "c2b-pull-instance-secret-0123456789",
+				dunning: DEFAULT_DUNNING_CONFIG,
 				version: DEFAULT_VERSION,
 				appName: "test",
 				baseURL: "https://merchant.example.com",
@@ -83,6 +101,7 @@ describe.skipIf(skip !== null)(
 			await Promise.allSettled(
 				Object.values(queues ?? {}).map((queue) => queue.close()),
 			);
+			raw?.disconnect();
 			await redis?.teardown();
 			await kit?.teardown();
 		});
@@ -109,7 +128,8 @@ describe.skipIf(skip !== null)(
 			await kit.pool.query(
 				`update invoices
 				   set status = 'OPEN', subtotal = $1, total = $1, amount_due = $1,
-				       finalized_at = now(), updated_at = now()
+				       finalized_at = now(), updated_at = now(),
+				       number = 'INV-' || upper(right(replace(id::text, '-', ''), 12))
 				 where id = $2`,
 				[total, stripPrefix(invoice.id)],
 			);
@@ -255,14 +275,14 @@ describe.skipIf(skip !== null)(
 
 			expect(
 				await verify(job, [pulledRow("QKMISMATCH", invoice.number, 100)], warn),
-			).toBe("unmatched");
+			).toBe("recovered");
 			expect(warn).toHaveBeenCalledOnce();
 			expect(await invoiceStatus(invoice.id)).toBe("OPEN");
 			expect(await receipts()).toEqual([
 				{
 					amount: 100,
 					payment_reference: invoice.number,
-					matched_invoice_id: null,
+					matched_invoice_id: invoice.id,
 				},
 			]);
 		});

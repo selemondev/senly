@@ -139,7 +139,7 @@ describe.skipIf(skip !== null)("metered billing (real PostgreSQL)", () => {
 
 	const setPeriod = (subscriptionId: string, start: Date, end: Date) =>
 		kit.pool.query(
-			"update subscriptions set current_period_start = $2, current_period_end = $3 where id = $1",
+			"update subscriptions set current_period_start = $2, current_period_end = $3, billing_cycle_anchor = least(billing_cycle_anchor, $2) where id = $1",
 			[stripPrefix(subscriptionId), start, end],
 		);
 

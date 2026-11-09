@@ -21,11 +21,14 @@ import { stripPrefix } from "@/core/db/utils";
 import type { VerifyC2BWithTransactionStatusDeps } from "@/core/payments/c2b-status-verification";
 import { verifyC2BWithTransactionStatus } from "@/core/payments/c2b-status-verification";
 import {
+	isC2BConfirmationConflicting,
 	isC2BContradicted,
 	issueTransactionStatusQuery,
+	restoreC2BConfirmation,
 } from "@/core/providers/daraja/status-query";
 import { enqueueC2BTransactionStatusVerification } from "@/core/queue/queues/jobs";
 import { createQueues } from "@/core/queue/queues/queue.config";
+import { DEFAULT_DUNNING_CONFIG } from "@/core/subscriptions/retry-policy";
 import type { PaymentContext } from "@/core/types/context";
 import type {
 	C2BTransactionStatusVerificationJobData,
@@ -80,6 +83,8 @@ describe.skipIf(skip !== null)(
 						keyPrefix: `c2b-status-${Date.now()}:`,
 					}),
 				},
+				secret: "c2b-status-instance-secret-0123456789",
+				dunning: DEFAULT_DUNNING_CONFIG,
 				version: DEFAULT_VERSION,
 				appName: "test",
 				baseURL: "https://merchant.example.com",
@@ -133,7 +138,8 @@ describe.skipIf(skip !== null)(
 			await kit.pool.query(
 				`update invoices
 				   set status = 'OPEN', subtotal = $1, total = $1, amount_due = $1,
-				       finalized_at = now(), updated_at = now()
+				       finalized_at = now(), updated_at = now(),
+				       number = 'INV-' || upper(right(replace(id::text, '-', ''), 12))
 				 where id = $2`,
 				[total, stripPrefix(invoice.id)],
 			);
@@ -207,7 +213,7 @@ describe.skipIf(skip !== null)(
 			callRoute(receiveDarajaCallback(), "/payment_intents/callback", body);
 
 		const queuedVerification = async (transId: string) => {
-			const job = await queues.payment.getJob(`c2b-status-verify-${transId}-0`);
+			const job = await queues.payment.getJob(`c2b-status-verify-${transId}-1`);
 			expect(job?.data.type).toBe("c2b_transaction_status_verification");
 			return job!.data.data as C2BTransactionStatusVerificationJobData;
 		};
@@ -225,6 +231,12 @@ describe.skipIf(skip !== null)(
 					isC2BReceiptSettled(kit.internalAdapter, transactionId),
 				isContradicted: (transactionId) =>
 					isC2BContradicted(context.options.redis, transactionId),
+				isConflicting: (transactionId) =>
+					isC2BConfirmationConflicting(
+						context.options.redis,
+						kit.internalAdapter,
+						transactionId,
+					),
 				query: (data) =>
 					issueTransactionStatusQuery(
 						{
@@ -250,7 +262,11 @@ describe.skipIf(skip !== null)(
 				storeUnverified: (data, reason) =>
 					recordUnverifiedC2BConfirmation(
 						{ context } as never,
-						data.confirmation,
+						restoreC2BConfirmation(
+							data.confirmation,
+							context.secret,
+							context.logger,
+						),
 						reason,
 					),
 				logger: observed?.logger,
@@ -348,7 +364,7 @@ describe.skipIf(skip !== null)(
 			expect({ invoice: (await settled(invoice.id)).status, receipts }).toEqual(
 				{
 					invoice: "OPEN",
-					receipts: [{ amount: 100, matched_invoice_id: null }],
+					receipts: [{ amount: 100, matched_invoice_id: invoice.id }],
 				},
 			);
 		});

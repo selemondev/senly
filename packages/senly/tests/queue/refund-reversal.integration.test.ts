@@ -31,6 +31,7 @@ import { paymentCapturedPosting } from "@/core/ledger/postings";
 import { paymentRegistry } from "@/core/payments/registry";
 import { DarajaProviderError } from "@/core/providers/daraja/client";
 import { processDarajaCallback } from "@/core/providers/daraja/process";
+import { issuedTransactionStatusQueryKey } from "@/core/providers/daraja/status-query";
 import {
 	handleRefundInitiation,
 	handleRefundResult,
@@ -121,7 +122,10 @@ describe.skipIf(skip !== null)(
 		beforeAll(async () => {
 			kit = await createTestDatabase();
 			context = {
-				options: { version: VERSION },
+				options: {
+					version: VERSION,
+					redis: { get: async () => null, set: async () => "OK" },
+				},
 				version: VERSION,
 				appName: "test",
 				baseURL: "https://merchant.example.com",
@@ -336,6 +340,43 @@ describe.skipIf(skip !== null)(
 			);
 			await runResultJobs();
 			return outcome;
+		};
+
+		const confirmReversalFailed = async (originator: string) => {
+			const query = `oc_query_${randomUUID()}`;
+			await processDarajaCallback(
+				{
+					...context,
+					options: {
+						...context.options,
+						redis: {
+							get: async (key: string) =>
+								key === issuedTransactionStatusQueryKey(query)
+									? { original_conversation_id: originator }
+									: null,
+							set: async () => "OK",
+						},
+					},
+				} as never,
+				{
+					Result: {
+						ResultType: 0,
+						ResultCode: 0,
+						ResultDesc: "The service request is processed successfully.",
+						OriginatorConversationID: query,
+						ConversationID: `AG_${query}`,
+						TransactionID: `RVS_${query}`,
+						ResultParameters: {
+							ResultParameter: [
+								{ Key: "ReceiptNo", Value: `RVS_${originator}` },
+								{ Key: "TransactionStatus", Value: "Declined" },
+								{ Key: "Amount", Value: "10" },
+							],
+						},
+					},
+				},
+			);
+			await runResultJobs();
 		};
 
 		test.each([
@@ -579,7 +620,7 @@ describe.skipIf(skip !== null)(
 				const { refundId } = await sentRefund(1_000, originator);
 				const redis = {
 					get: async (key: string) =>
-						key.endsWith(query)
+						key === issuedTransactionStatusQueryKey(query)
 							? { original_conversation_id: originator }
 							: null,
 					set: async () => "OK",
@@ -645,7 +686,10 @@ describe.skipIf(skip !== null)(
 			const canceled = await cancel(second.body!.id);
 
 			expect(firstProcess.status).toBe(500);
-			expect(afterError?.status).toBe(RefundStatus.PENDING);
+			expect(afterError?.status).toBe(RefundStatus.FAILED);
+			expect(afterError?.last_error).toMatchObject({
+				code: "refund_initiation_failed",
+			});
 			expect(retry.status).toBe(200);
 			expect(canceled.status).toBe(200);
 			expect(
@@ -657,6 +701,7 @@ describe.skipIf(skip !== null)(
 			const originator = `oc_${randomUUID()}`;
 			const { refundId } = await sentRefund(1_000, originator);
 			await deliverResult(originator, 1);
+			await confirmReversalFailed(originator);
 			jobs.length = 0;
 
 			const retry = await process(refundId);
@@ -768,7 +813,7 @@ describe.skipIf(skip !== null)(
 			expect(retry.status).toBe(500);
 			expect(afterRetry?.status).toBe(RefundStatus.FAILED);
 			expect(afterRetry?.last_error).toMatchObject({
-				code: "reversal_receipt_not_found",
+				code: "refund_initiation_failed",
 			});
 		});
 
@@ -776,6 +821,7 @@ describe.skipIf(skip !== null)(
 			const originator = `oc_${randomUUID()}`;
 			const { refundId } = await sentRefund(1_000, originator);
 			await deliverResult(originator, 1);
+			await confirmReversalFailed(originator);
 
 			failEnqueue = true;
 			const blocked = await process(refundId);
@@ -796,7 +842,7 @@ describe.skipIf(skip !== null)(
 			expect(retried?.provider_metadata).not.toHaveProperty("reversal_ack");
 		});
 
-		test("a PENDING refund rolled back after a lost queue reply is queued under a new job id", async () => {
+		test("a PENDING refund failed after a lost queue reply is queued under a new job id", async () => {
 			const intent = await seedSucceededIntent(1_000);
 			const refund = await create({
 				payment_intent_id: intent.id,
@@ -811,7 +857,10 @@ describe.skipIf(skip !== null)(
 			const retry = await process(refundId);
 
 			expect(lost.status).toBe(500);
-			expect(afterLoss?.status).toBe(RefundStatus.PENDING);
+			expect(afterLoss?.status).toBe(RefundStatus.FAILED);
+			expect(afterLoss?.last_error).toMatchObject({
+				code: "refund_initiation_failed",
+			});
 			expect(retry.status).toBe(200);
 			expect(jobs.map((job) => job.jobId)).toEqual([
 				`refund-init-${refundId}`,

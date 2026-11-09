@@ -26,6 +26,7 @@ import {
 	handleSubscriptionIncompleteExpiry,
 } from "@/core/queue/workers/worker";
 import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
+import { DEFAULT_DUNNING_CONFIG } from "@/core/subscriptions/retry-policy";
 import type { PaymentContext } from "@/core/types/context";
 import type {
 	InternalQueues,
@@ -60,6 +61,7 @@ describe.skipIf(skip !== null)(
 			});
 			context = {
 				options: { version: DEFAULT_VERSION },
+				dunning: DEFAULT_DUNNING_CONFIG,
 				version: DEFAULT_VERSION,
 				appName: "test",
 				baseURL: "https://merchant.example.com",
@@ -131,6 +133,13 @@ describe.skipIf(skip !== null)(
 				cancel_at_period_end: false,
 			});
 			expect(subscription.status).toBe(SubscriptionStatus.INCOMPLETE);
+			const {
+				rows: [first],
+			} = await kit.pool.query<{ id: string }>(
+				"select id from invoices where subscription_id = $1",
+				[stripPrefix(subscription.id)],
+			);
+			await kit.internalAdapter.finalizeInvoice(first!.id);
 			const start = new Date(Date.now() - startedHoursAgo * HOUR_MS);
 			await kit.pool.query(
 				"update subscriptions set current_period_start = $2, current_period_end = $3, billing_cycle_anchor = $2 where id = $1",

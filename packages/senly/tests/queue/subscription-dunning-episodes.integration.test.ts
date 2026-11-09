@@ -23,6 +23,7 @@ import {
 	handlePaymentCallbackDurable,
 } from "@/core/queue/workers/worker";
 import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
+import { DEFAULT_DUNNING_CONFIG } from "@/core/subscriptions/retry-policy";
 import type { PaymentContext } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
@@ -54,6 +55,7 @@ describe.skipIf(skip !== null)(
 			});
 			context = {
 				options: { version: DEFAULT_VERSION },
+				dunning: DEFAULT_DUNNING_CONFIG,
 				version: DEFAULT_VERSION,
 				appName: "test",
 				baseURL: "https://merchant.example.com",
@@ -143,7 +145,8 @@ describe.skipIf(skip !== null)(
 			await kit.pool.query(
 				`update invoices
 				   set status = 'OPEN', subscription_id = $2, subtotal = $3, total = $3,
-				       amount_due = $3, finalized_at = now()
+				       amount_due = $3, finalized_at = now(),
+				       number = 'T-' || right(replace(id::text, '-', ''), 16)
 				 where id = $1`,
 				[invoiceId, subscriptionId, AMOUNT],
 			);

@@ -126,6 +126,20 @@ describe.skipIf(skip !== null)(
 			expect(
 				await kit.internalAdapter.findNextTestClockEvent(clock.id, day(31)),
 			).toEqual({
+				type: "reminder",
+				at: day(7),
+				subscription_id: trialing.id,
+				kind: "trial",
+				period_end: day(10).toISOString(),
+			});
+			await set(
+				"subscriptions",
+				trialing.id,
+				"trial_reminder_sent_for = trial_end",
+			);
+			expect(
+				await kit.internalAdapter.findNextTestClockEvent(clock.id, day(31)),
+			).toEqual({
 				type: "trial_end",
 				at: day(10),
 				subscription_id: trialing.id,

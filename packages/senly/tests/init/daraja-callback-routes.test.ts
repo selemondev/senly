@@ -17,6 +17,7 @@ import type { RedisClient } from "@/core/types/redis";
 const BASE_URL = "https://acme.test/api/billing";
 const SAFARICOM_IP = "196.201.214.200";
 const SHORT_CODE = "600638";
+const SECRET = "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIjRSB9AYP6x6BH4KW8n0";
 
 const STK_CALLBACK = {
 	Body: {
@@ -76,7 +77,7 @@ const startSenly = (
 	const options = {
 		database: {},
 		redis: {},
-		secret: "whsec_test",
+		secret: SECRET,
 		trustedIpHeaders: ["x-real-ip"],
 		...overrides,
 	} as unknown as SenlyOptions;
@@ -98,6 +99,7 @@ const startSenly = (
 	const context = {
 		options: { ...options, baseURL: "https://acme.test" },
 		baseURL: BASE_URL,
+		secret: SECRET,
 		pluginNamespaces: {},
 		adapter: {},
 		internalAdapter,
@@ -119,6 +121,14 @@ const post = (senly: Payment, url: string, body: unknown, ip = SAFARICOM_IP) =>
 const lookedUp = (calls: AdapterCall[], method: string) =>
 	calls.flatMap((call) => (call.method === method ? [call.args] : []));
 
+const CALLBACK_LOG_METHODS = new Set([
+	"createProviderCallback",
+	"updateProviderCallback",
+]);
+
+const withoutCallbackLog = (calls: AdapterCall[]) =>
+	calls.filter((call) => !CALLBACK_LOG_METHODS.has(call.method));
+
 // SAFETY: the callback paths under test call only get, set and consume on the Redis client.
 const createMemoryRedis = () => {
 	const values = new Map<string, unknown>();
@@ -129,6 +139,11 @@ const createMemoryRedis = () => {
 		},
 		async set<T>(key: string, value: T) {
 			values.set(key, value);
+		},
+		async setIfAbsent<T>(key: string, value: T) {
+			if (values.has(key)) return false;
+			values.set(key, value);
+			return true;
 		},
 		async consume(key: string, maxRequests: number, windowSeconds: number) {
 			const count = (counts.get(key) ?? 0) + 1;
@@ -238,7 +253,7 @@ describe("Daraja callback routes over HTTP", () => {
 		const senly = startSenly(
 			calls,
 			{ findInvoiceByNumber: { status: InvoiceStatus.OPEN, amount_due: 1000 } },
-			{},
+			{ redis: createMemoryRedis() },
 			{ internalQueues: { payment: { add } } as never },
 		);
 
@@ -249,21 +264,23 @@ describe("Daraja callback routes over HTTP", () => {
 		);
 
 		expect(response.status).toBe(200);
-		expect(calls).toEqual([]);
+		expect(withoutCallbackLog(calls).map((call) => call.method)).toEqual([
+			"findPaymentReceiptByProviderTransactionId",
+		]);
 		expect(add).toHaveBeenCalledWith(
 			"payment:c2b_status_verify:DARAJA",
 			{
 				type: "c2b_transaction_status_verification",
 				data: {
 					transaction_id: "RKTQDM7W6S",
-					attempt: 0,
+					attempt: 1,
 					confirmation: expect.objectContaining({
 						TransID: "RKTQDM7W6S",
 						BillRefNumber: "INV-0008",
 					}),
 				},
 			},
-			{ jobId: "c2b-status-verify-RKTQDM7W6S-0" },
+			{ jobId: "c2b-status-verify-RKTQDM7W6S-1", delay: 30_000 },
 		);
 	});
 
@@ -284,7 +301,7 @@ describe("Daraja callback routes over HTTP", () => {
 			ResultCode: 0,
 			ResultDesc: "Accepted",
 		});
-		expect(calls).toEqual([]);
+		expect(withoutCallbackLog(calls)).toEqual([]);
 	});
 
 	test("with Pull configured, queues a C2B confirmation for verification instead of settling it", async () => {
@@ -305,7 +322,7 @@ describe("Daraja callback routes over HTTP", () => {
 		);
 
 		expect(response.status).toBe(200);
-		expect(calls).toEqual([]);
+		expect(withoutCallbackLog(calls)).toEqual([]);
 		expect(add).toHaveBeenCalledWith(
 			"payment:c2b_verify:DARAJA",
 			{
@@ -359,7 +376,7 @@ describe("Daraja callback routes over HTTP", () => {
 			const response = await post(senly, url, C2B_PAYMENT, "203.0.113.7");
 			expect(response.status).toBe(403);
 		}
-		expect(calls).toEqual([]);
+		expect(withoutCallbackLog(calls)).toEqual([]);
 	});
 
 	test("refuses callbacks in production when no trustedIpHeaders are configured", async () => {
@@ -383,7 +400,7 @@ describe("Daraja callback routes over HTTP", () => {
 				"DARAJA_CALLBACK_SOURCE_IP_MISSING",
 			);
 		}
-		expect(calls).toEqual([]);
+		expect(withoutCallbackLog(calls)).toEqual([]);
 	});
 
 	test("still accepts a callback forwarded in-process with its request", async () => {

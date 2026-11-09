@@ -216,7 +216,7 @@ describe.skipIf(skip !== null)("subscription items (real PostgreSQL)", () => {
 			);
 
 			expect(error.errorCode).toBe(code);
-			expect(Number(error.statusCode)).toBe(400);
+			expect(Number(error.statusCode)).toBe(409);
 		});
 
 		test(`update refuses with ${code}`, async () => {
@@ -231,7 +231,7 @@ describe.skipIf(skip !== null)("subscription items (real PostgreSQL)", () => {
 			);
 
 			expect(error.errorCode).toBe(code);
-			expect(Number(error.statusCode)).toBe(400);
+			expect(Number(error.statusCode)).toBe(409);
 		});
 
 		test(`delete refuses with ${code}`, async () => {
@@ -245,7 +245,7 @@ describe.skipIf(skip !== null)("subscription items (real PostgreSQL)", () => {
 			);
 
 			expect(error.errorCode).toBe(code);
-			expect(Number(error.statusCode)).toBe(400);
+			expect(Number(error.statusCode)).toBe(409);
 		});
 	});
 
@@ -366,7 +366,7 @@ describe.skipIf(skip !== null)("subscription items (real PostgreSQL)", () => {
 			const { rows } = await kit.pool.query<{
 				pending_proration_adjustment: number;
 			}>(
-				"select pending_proration_adjustment from subscriptions where id = $1",
+				"select pending_proration_adjustment::int as pending_proration_adjustment from subscriptions where id = $1",
 				[stripPrefix(subscription.id)],
 			);
 			expect(rows[0]?.pending_proration_adjustment).toBe(30_000);
@@ -376,7 +376,7 @@ describe.skipIf(skip !== null)("subscription items (real PostgreSQL)", () => {
 			const { rows } = await kit.pool.query<{
 				pending_proration_adjustment: number;
 			}>(
-				"select pending_proration_adjustment from subscriptions where id = $1",
+				"select pending_proration_adjustment::int as pending_proration_adjustment from subscriptions where id = $1",
 				[stripPrefix(subscriptionId)],
 			);
 			return rows[0]?.pending_proration_adjustment;
@@ -473,7 +473,7 @@ describe.skipIf(skip !== null)("subscription items (real PostgreSQL)", () => {
 				pending_proration_adjustment: number;
 				pending_proration_tax: number;
 			}>(
-				"select pending_proration_adjustment, pending_proration_tax from subscriptions where id = $1",
+				"select pending_proration_adjustment::int as pending_proration_adjustment, pending_proration_tax::int as pending_proration_tax from subscriptions where id = $1",
 				[stripPrefix(subscription.id)],
 			);
 			expect(pending).toEqual([

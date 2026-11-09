@@ -73,6 +73,7 @@ const invoke = async (
 		body?: Record<string, unknown>;
 		method?: "GET" | "POST";
 		params?: Record<string, string>;
+		query?: Record<string, unknown>;
 		headers?: Record<string, string>;
 	},
 ): Promise<Response> => {
@@ -113,7 +114,14 @@ describe.skipIf(skip !== null)("agent purchase flow (real PostgreSQL)", () => {
 		kit = await createTestDatabase();
 		emittedEvents = [];
 		context = {
-			options: { version: "2026-08-27" },
+			options: {
+				version: "2026-08-27",
+				redis: {
+					consumeAll: async (limits: unknown[]) =>
+						limits.map(() => ({ admitted: true, reset: Date.now() })),
+				},
+			},
+			secret: "agent-test-instance-secret-0123456789",
 			version: "2026-08-27",
 			appName: "test",
 			baseURL: "https://merchant.example.com",
@@ -808,6 +816,7 @@ describe.skipIf(skip !== null)("agent purchase flow (real PostgreSQL)", () => {
 				await invoke(listAgentOrderApprovals(rateLimiters), context, {
 					method: "GET",
 					params: { id: order.id },
+					query: {},
 				})
 			).json(),
 		);
@@ -835,6 +844,7 @@ describe.skipIf(skip !== null)("agent purchase flow (real PostgreSQL)", () => {
 				await invoke(listAgentOrderApprovals(rateLimiters), context, {
 					method: "GET",
 					params: { id: order.id },
+					query: {},
 				})
 			).json(),
 		);

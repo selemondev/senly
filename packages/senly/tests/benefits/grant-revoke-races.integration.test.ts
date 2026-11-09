@@ -570,28 +570,32 @@ describe.skipIf(skip !== null)(
 				"select meter_id, created_at::text as created_at from customer_meter_credit_adjustments where customer_id = $1 order by balance_sequence desc limit 1",
 				[customer],
 			);
-			const {
-				rows: [balance],
-			} = await kit.pool.query<{ sequence: string }>(
-				"update customer_meter_credit_balances set sequence = sequence + 1, available = available - $3 where customer_id = $1 and meter_id = $2 returning sequence",
-				[customer, revoke!.meter_id, units],
-			);
 			const invoice = await kit.internalAdapter.createInvoice({
 				customer_id: customerId,
 				collection_method: CollectionMethod.SEND_INVOICE,
 				days_until_due: 7,
 			});
-			await kit.pool.query(
-				"insert into customer_meter_credit_consumptions (id, customer_id, meter_id, invoice_id, amount, balance_sequence, idempotency_key, created_at) values ('00000000-0000-7000-8000-000000000000', $1, $2, $3, $4, $5, $6, $7::timestamptz)",
-				[
+			const invoiceId = stripPrefix(invoice.id);
+			expect(
+				await kit.internalAdapter.consumeMeterCredits(
 					customer,
 					revoke!.meter_id,
-					stripPrefix(invoice.id),
+					invoiceId,
 					units,
-					balance!.sequence,
-					`tied-${invoice.id}`,
-					revoke!.created_at,
-				],
+				),
+			).toBe(units);
+			const tiedId = "00000000-0000-7000-8000-000000000000";
+			await kit.pool.query(
+				"insert into customer_meter_credit_consumptions (id, customer_id, meter_id, invoice_id, amount, balance_sequence, idempotency_key, created_at) select $1, customer_id, meter_id, invoice_id, amount, balance_sequence, 'tied-' || idempotency_key, $3::timestamptz from customer_meter_credit_consumptions where invoice_id = $2",
+				[tiedId, invoiceId, revoke!.created_at],
+			);
+			await kit.pool.query(
+				"update customer_meter_credit_allocations set consumption_id = $1 where consumption_id in (select id from customer_meter_credit_consumptions where invoice_id = $2 and id <> $1)",
+				[tiedId, invoiceId],
+			);
+			await kit.pool.query(
+				"delete from customer_meter_credit_consumptions where invoice_id = $2 and id <> $1",
+				[tiedId, invoiceId],
 			);
 		};
 

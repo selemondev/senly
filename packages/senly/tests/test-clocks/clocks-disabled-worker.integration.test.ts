@@ -19,6 +19,7 @@ import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency"
 import { enqueueRefundInitiation } from "@/core/queue/queues/jobs";
 import { resetRedis } from "@/core/redis";
 import { paymentMethodCreateRequestSchema } from "@/core/schemas";
+import { tunnelEventsToken } from "@/core/security";
 import type { SenlyOptions } from "@/core/types/init";
 import type { Payment } from "@/core/types/payment";
 import { DEFAULT_VERSION } from "@/core/utils/version";
@@ -86,7 +87,8 @@ describe.skipIf(unavailable !== null)(
 			senly = createSenly<SenlyOptions>({
 				appName: "clocks-disabled-test",
 				baseURL: BASE_URL,
-				secret: "clocks-disabled-test-secret",
+				secret:
+					"5f0c2a9e7b1d4c3a8e6f9b2d1c0a7e4f3b5d8c6a9e2f1b0d4c7a3e6f9b8d2c1a",
 				version: DEFAULT_VERSION,
 				database: () => database.adapter,
 				redis: ioRedisAdapter({ client }),
@@ -161,7 +163,7 @@ describe.skipIf(unavailable !== null)(
 			});
 			await database.pool.query(
 				`update invoices
-				   set status = 'OPEN', subtotal = 10000, total = 10000, amount_due = 10000,
+				   set status = 'OPEN', number = 'INV-' || substr(md5(id::text), 1, 8), subtotal = 10000, total = 10000, amount_due = 10000,
 				       finalized_at = now(), updated_at = now()
 				 where id = $1`,
 				[stripPrefix(invoice.id)],
@@ -170,7 +172,10 @@ describe.skipIf(unavailable !== null)(
 			const paid = await senly.handler(
 				new Request(`${BASE_URL}/api/billing/invoices/${invoice.id}/pay`, {
 					method: "POST",
-					headers: { "content-type": "application/json" },
+					headers: {
+						"content-type": "application/json",
+						authorization: `Bearer ${tunnelEventsToken("5f0c2a9e7b1d4c3a8e6f9b2d1c0a7e4f3b5d8c6a9e2f1b0d4c7a3e6f9b8d2c1a")}`,
+					},
 					body: JSON.stringify({ payment_method_id: paymentMethod.id }),
 				}),
 			);

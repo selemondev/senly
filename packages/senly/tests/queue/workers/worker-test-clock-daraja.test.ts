@@ -32,6 +32,7 @@ const makeIntentAdapter = (testClockId: string | null) => {
 		id: "pi_1",
 		amount: 100,
 		status: "PROCESSING",
+		phone_number: "254712345678",
 		provider_metadata: {},
 		provider_transaction_id: null,
 		test_clock_id: testClockId,
@@ -164,7 +165,7 @@ describe("clocked rows and the shared Daraja circuit breaker", () => {
 						},
 					}) as never,
 			),
-		).rejects.toBeInstanceOf(ApiError);
+		).rejects.toBeInstanceOf(UnrecoverableError);
 		expect(fire).not.toHaveBeenCalled();
 		expect(breakers.darajaFn.stats.failures).toBe(0);
 	});

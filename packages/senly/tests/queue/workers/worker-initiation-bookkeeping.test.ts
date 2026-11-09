@@ -1,4 +1,5 @@
 import { ApiError } from "@senly/errors";
+import { UnrecoverableError } from "bullmq";
 import { describe, expect, test, vi } from "vitest";
 
 import { PaymentProgress } from "@/core/payments/progress-events";
@@ -240,7 +241,7 @@ describe("payment initiation job re-run", () => {
 });
 
 describe("payment initiation after a definitive STK rejection", () => {
-	test("the BullMQ retry pushes again and the intent records no unknown outcome", async () => {
+	test("a definitive STK rejection fails without retry and records no unknown outcome", async () => {
 		const { intent, adapter } = storedIntent({
 			provider_metadata: { initiation_attempt: "attempt_1" },
 		});
@@ -265,8 +266,8 @@ describe("payment initiation after a definitive STK rejection", () => {
 				() => client as never,
 			);
 
-		await expect(run()).rejects.toBeInstanceOf(ApiError);
-		await expect(run()).rejects.toBeInstanceOf(ApiError);
+		await expect(run()).rejects.toBeInstanceOf(UnrecoverableError);
+		await expect(run()).rejects.toBeInstanceOf(UnrecoverableError);
 
 		expect({
 			pushes: pushes.length,

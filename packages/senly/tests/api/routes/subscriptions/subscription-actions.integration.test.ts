@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { ApiError, CodedError, EndpointError } from "@senly/errors";
+import { ApiError, EndpointError } from "@senly/errors";
 import {
 	CollectionMethod,
 	Currency,
@@ -340,7 +340,7 @@ describe.skipIf(skip !== null)("subscription actions (real PostgreSQL)", () => {
 			const error = await expectApiError(() => cancel(subscription.id, body));
 
 			expect(error.errorCode).toBe("INVALID_STATUS_TRANSITION");
-			expect(Number(error.statusCode)).toBe(400);
+			expect(Number(error.statusCode)).toBe(409);
 			expect(await rowOf(subscription.id)).toEqual(before);
 			expect(await canceledEventCount(subscription.id)).toBe(0);
 		});
@@ -419,10 +419,16 @@ describe.skipIf(skip !== null)("subscription actions (real PostgreSQL)", () => {
 	describe("cancel answer", () => {
 		const midPeriod = async () => {
 			const subscription = await seedSubscription();
+			const periodStart = new Date(Date.now() - 10 * DAY_MS);
+			const periodEnd = new Date(Date.now() + 20 * DAY_MS);
 			await setRow(subscription.id, {
-				current_period_start: new Date(Date.now() - 10 * DAY_MS),
-				current_period_end: new Date(Date.now() + 20 * DAY_MS),
+				current_period_start: periodStart,
+				current_period_end: periodEnd,
 			});
+			await kit.pool.query(
+				"update invoices set period_start = $2, period_end = $3 where subscription_id = $1",
+				[stripPrefix(subscription.id), periodStart, periodEnd],
+			);
 			const { rows } = await kit.pool.query<{ id: string; number: string }>(
 				"select id, number from invoices where subscription_id = $1 and status = 'DRAFT'",
 				[stripPrefix(subscription.id)],
@@ -564,10 +570,9 @@ describe.skipIf(skip !== null)("subscription actions (real PostgreSQL)", () => {
 					(error: unknown) => error,
 				);
 
-			expect(failure).toBeInstanceOf(CodedError);
-			expect((failure as CodedError).code).toBe(
-				"SUBSCRIPTION_ALREADY_CANCELED",
-			);
+			expect(failure).toBeInstanceOf(ApiError);
+			expect((failure as ApiError).errorCode).toBe("SUBSCRIPTION_NOT_ACTIVE");
+			expect(Number((failure as ApiError).statusCode)).toBe(409);
 		});
 
 		test("the route refuses a canceled row as already canceled", async () => {
@@ -582,7 +587,7 @@ describe.skipIf(skip !== null)("subscription actions (real PostgreSQL)", () => {
 			);
 
 			expect(error.errorCode).toBe("SUBSCRIPTION_ALREADY_CANCELED");
-			expect(Number(error.statusCode)).toBe(400);
+			expect(Number(error.statusCode)).toBe(409);
 		});
 
 		test("the route still refuses other inactive statuses as not active", async () => {
@@ -598,19 +603,23 @@ describe.skipIf(skip !== null)("subscription actions (real PostgreSQL)", () => {
 			);
 
 			expect(error.errorCode).toBe("SUBSCRIPTION_NOT_ACTIVE");
-			expect(Number(error.statusCode)).toBe(400);
+			expect(Number(error.statusCode)).toBe(409);
 		});
 
-		test("the route answers 400 when the row was canceled after it read it", async () => {
+		test("the route answers 409 when the row was canceled after it read it", async () => {
 			const subscription = await canceledRow();
+			let reads = 0;
 			const staleRead = {
 				...context,
 				internalAdapter: {
 					...kit.internalAdapter,
-					findSubscriptionById: async () => ({
-						...subscription,
-						status: SubscriptionStatus.ACTIVE,
-					}),
+					findSubscriptionById: async (id: string) => {
+						reads += 1;
+						if (reads === 1) {
+							return { ...subscription, status: SubscriptionStatus.ACTIVE };
+						}
+						return kit.internalAdapter.findSubscriptionById(id);
+					},
 				},
 			} as unknown as PaymentContext;
 
@@ -626,8 +635,8 @@ describe.skipIf(skip !== null)("subscription actions (real PostgreSQL)", () => {
 				),
 			);
 
-			expect(error.errorCode).toBe("SUBSCRIPTION_ALREADY_CANCELED");
-			expect(Number(error.statusCode)).toBe(400);
+			expect(error.errorCode).toBe("SUBSCRIPTION_NOT_ACTIVE");
+			expect(Number(error.statusCode)).toBe(409);
 		});
 	});
 

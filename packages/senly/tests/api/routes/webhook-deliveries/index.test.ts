@@ -36,6 +36,7 @@ const delivery = {
 	trigger: WebHookTrigger.SYSTEM,
 	created_at: 1,
 	updated_at: null,
+	payload_redacted_at: null,
 };
 const context = (adapter: Partial<PaymentContext["internalAdapter"]>) =>
 	({
@@ -100,6 +101,10 @@ describe("webhook delivery routes", () => {
 		const response = (await replayWebhookDelivery(rateLimiters)({
 			params: { id },
 			context: context({
+				findWebhookDeliveryById: async () => delivery,
+				// SAFETY: replay reads only is_active from the endpoint row.
+				findWebhookEndpointById: async () =>
+					({ id: delivery.endpoint_id, is_active: true }) as never,
 				retryWebhookDelivery: async (value) => {
 					received = value;
 					return delivery;

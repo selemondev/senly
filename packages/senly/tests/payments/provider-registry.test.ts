@@ -143,7 +143,7 @@ describe("DarajaProvider.initiate", () => {
 		const data = (added[0]!.data as { data: Record<string, unknown> }).data;
 		expect(data.payment_intent_id).toBe("pi_1");
 		expect(data.provider).toBe(PaymentProviders.DARAJA);
-		expect(data.phone_number).toBe("+254700000000");
+		expect(data).not.toHaveProperty("phone_number");
 		expect(data.amount).toBe(1000);
 	});
 });

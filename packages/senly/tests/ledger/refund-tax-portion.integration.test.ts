@@ -21,7 +21,7 @@ import {
 	paymentCapturedPosting,
 	refundSettledPosting,
 } from "@/core/ledger/postings";
-import { resolveRefundTaxPortion } from "@/core/queue/workers/worker";
+import { resolveRefundTaxPortion } from "@/core/payments/refund-ledger";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
