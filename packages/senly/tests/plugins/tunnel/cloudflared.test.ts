@@ -258,4 +258,62 @@ describe("cloudflared connector", () => {
 		expect(errors).toEqual([]);
 		expect(connections).toBe(1);
 	});
+
+	it("reports a restarted child that never registers through onFailed", async () => {
+		const dir = sandbox();
+		mkdirSync(dir, { recursive: true });
+		created.push(dir);
+		const binary = await writeStub(
+			`#!/bin/sh\necho x >> ${dir}/runs\nif [ "$(wc -l < ${dir}/runs)" -lt 2 ]; then echo "Registered tunnel connection" >&2; exit 1; fi\ntrap "exit 0" TERM\nwhile :; do sleep 0.1; done\n`,
+		);
+		const failures: string[] = [];
+
+		const connector = startConnector({
+			binary,
+			token: "tok",
+			origin: "http://localhost:3000",
+			readyTimeoutMs: 1_500,
+			logger: { info: () => {}, warn: () => {}, error: () => {} },
+			onFailed: (message) => failures.push(message),
+		});
+		try {
+			await expect(connector.ready).resolves.toBe("connected");
+			await vi.waitFor(() => expect(failures).toHaveLength(1), {
+				timeout: 6_000,
+			});
+			expect(failures[0]).toMatch(
+				/did not register a tunnel connection within 1500ms/,
+			);
+		} finally {
+			await connector.stop();
+		}
+	}, 10_000);
+
+	it("reports a connection that registers after the readiness timeout", async () => {
+		const binary = await writeStub(
+			'#!/bin/sh\ntrap "exit 0" TERM\nsleep 1\necho "Registered tunnel connection" >&2\nwhile :; do sleep 0.1; done\n',
+		);
+		created.push(binary);
+		let connections = 0;
+
+		const connector = startConnector({
+			binary,
+			token: "tok",
+			origin: "http://localhost:3000",
+			restart: false,
+			readyTimeoutMs: 200,
+			logger: { info: () => {}, warn: () => {}, error: () => {} },
+			onConnected: () => {
+				connections += 1;
+			},
+		});
+		try {
+			await expect(connector.ready).rejects.toThrow(
+				/did not register a tunnel connection within 200ms/,
+			);
+			await vi.waitFor(() => expect(connections).toBe(1), { timeout: 5_000 });
+		} finally {
+			await connector.stop();
+		}
+	}, 10_000);
 });

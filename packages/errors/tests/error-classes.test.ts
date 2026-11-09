@@ -26,6 +26,7 @@ import {
 	TestClocksDisabledError,
 	TestClocksNotAllowedInProductionError,
 	TestClockTimeBackwardsError,
+	TestClockWaitTimeoutError,
 	WebhookDeliveryError,
 	WebhookVerificationError,
 } from "../src/index.js";
@@ -277,6 +278,18 @@ describe("test clock errors", () => {
 				cause: { code: "STK_PUSH_FAILED", message: "boom" },
 			},
 			"The test clock stopped at an event that failed. See the cause, fix it, and advance again to resume.",
+		],
+		[
+			"TestClockWaitTimeoutError",
+			() =>
+				new TestClockWaitTimeoutError({
+					testClockId: "clock_1",
+					timeoutMs: 120_000,
+				}),
+			"TEST_CLOCK_WAIT_TIMEOUT",
+			504,
+			{ test_clock_id: "clock_1", timeout_ms: 120_000 },
+			"The test clock was still advancing when the wait ended. Check that a worker processes the test-clock-advance queue, or wait longer.",
 		],
 	] as const)(
 		"sets %s metadata",

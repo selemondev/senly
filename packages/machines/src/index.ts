@@ -33,5 +33,8 @@ export * from "./subscription/subscription.machine";
 export * from "./subscription/subscription.transition.machine";
 export * from "./subscription_schedule/subscription_schedule.machine";
 export * from "./subscription_schedule/subscription_schedule.transition.machine";
+export * from "./test_clock/test_clock.machine";
+export * from "./test_clock/test_clock.transition.machine";
 export * from "./transaction/transaction.machine";
 export * from "./transaction/transaction.transition.machine";
+export * from "./tunnel/tunnel.machine";

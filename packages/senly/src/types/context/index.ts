@@ -28,6 +28,7 @@ import type {
 	RefundStatus,
 	SubscriptionScheduleStatus,
 	SubscriptionStatus,
+	TestClockStatus,
 	Transaction,
 	CustomerStateUsageLimit,
 	TransactionStatus,
@@ -240,7 +241,6 @@ type PaymentIntentResponse = PublicPaymentIntentResponse & TestClockRef;
 type RefundResponse = PublicRefundResponse & TestClockRef;
 type CheckoutSessionResponse = PublicCheckoutSessionResponse & TestClockRef;
 
-export type TestClockStatus = "READY" | "ADVANCING" | "FAILED";
 export type TestClockOutcome = {
 	kind: "payment" | "refund";
 	outcome: TestClockOutcomeName;

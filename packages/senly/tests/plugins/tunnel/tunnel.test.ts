@@ -196,6 +196,34 @@ describe("tunnel plugin", () => {
 		expect(frame).toContain('"url":"https://senly.myapp.dev"');
 	});
 
+	it("reports error with the cause when provisioning the tunnel fails", async () => {
+		setEnv();
+		const realFetch = globalThis.fetch;
+		globalThis.fetch = (async () =>
+			new Response(
+				JSON.stringify({
+					success: false,
+					result: null,
+					errors: [{ code: 10000, message: "Authentication error" }],
+				}),
+				{ status: 403 },
+			)) as unknown as typeof fetch;
+		stubs.push(realFetch);
+		const ctx = makeCtx();
+		const plugin = cloudflare();
+
+		const error = await Promise.resolve(plugin.init?.(ctx)).then(
+			() => null,
+			(caught: unknown) => caught,
+		);
+
+		expect(error).toBeInstanceOf(Error);
+		expect(await readStatus(plugin, ctx)).toEqual({
+			state: "error",
+			message: (error as Error).message,
+		});
+	});
+
 	it("stops the previous connector when init runs again in the same process", async () => {
 		setEnv();
 		const dir = join(
