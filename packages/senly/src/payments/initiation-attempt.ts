@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import * as z from "zod";
 
+import { isInitiationOutcomeUnknown } from "@/core/providers/daraja/initiation-outcome";
 import type { PaymentIntentResponse } from "@/core/schemas";
 
 type IntentMetadata = Pick<PaymentIntentResponse, "provider_metadata">;
@@ -138,8 +139,7 @@ export const awaitsUnrecordedStkPrompt = (
 	stkAttemptState(intent, initiationAttempt(intent)) ===
 		"sent_without_prompt" ||
 	(!intent.provider_transaction_id &&
-		initiationMetadataSchema.parse(intent.provider_metadata)
-			.initiation_outcome === "unknown");
+		isInitiationOutcomeUnknown(intent.provider_metadata));
 
 export const isUnsentPaymentIntent = (
 	intent: Pick<
