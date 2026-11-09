@@ -8,6 +8,7 @@ import {
 	type TestClockOutcomeName,
 } from "@senly/errors";
 import type { PaymentError } from "@senly/errors/types";
+import { webhookDeliveryLifecycle } from "@senly/machines";
 import type {
 	AuditAction,
 	AuditActor,
@@ -2215,6 +2216,12 @@ const testClockResponse = (result: DbTestClock): TestClockResponse => ({
 	updated_at: Math.floor(result.updated_at.getTime() / 1000),
 });
 
+const ENDPOINT_INACTIVE_SOURCES = webhookDeliveryLifecycle.sources({
+	type: "ENDPOINT_INACTIVE",
+});
+
+const REPLAY_SOURCES = webhookDeliveryLifecycle.sources({ type: "REPLAY" });
+
 const webhookEndpointResponse = (result: DbWebhookEndpoint) => ({
 	id: addPrefix("webhook_endpoints", result.id),
 	object: "webhook_endpoint" as const,
@@ -2482,7 +2489,7 @@ export const createInternalAdapter = (
 				{ field: "endpoint_id", value: endpointId },
 				{
 					field: "status",
-					value: [WebHookStatus.PENDING, WebHookStatus.RETRYING],
+					value: ENDPOINT_INACTIVE_SOURCES,
 					operator: "in",
 				},
 			],
@@ -15151,49 +15158,6 @@ export const createInternalAdapter = (
 			]);
 		},
 
-		updateWebhookDeliveryStatus: async (
-			deliveryId: string,
-			data: {
-				status: WebHookStatus;
-				status_code?: number | null;
-				response_body?: string | null;
-				response_time_ms?: number | null;
-				error?: string | null;
-				attempts?: number;
-				headers?: Record<string, string>;
-				next_retry_at?: number | null;
-				delivered_at?: number | null;
-				url?: string;
-			},
-		) => {
-			const result = await update(
-				"webhook_deliveries",
-				[{ field: "id", value: deliveryId }],
-				{
-					status: data.status,
-					url: data.url,
-					status_code: data.status_code,
-					response_body: data.response_body,
-					response_time_ms: data.response_time_ms,
-					error: data.error,
-					headers: data.headers,
-					attempts: data.attempts,
-					next_retry_at: data.next_retry_at
-						? new Date(data.next_retry_at * 1000)
-						: data.next_retry_at === null
-							? null
-							: undefined,
-					delivered_at: data.delivered_at
-						? new Date(data.delivered_at * 1000)
-						: data.delivered_at === null
-							? null
-							: undefined,
-				},
-			);
-			if (!result) throw new Error(`Webhook delivery ${deliveryId} not found`);
-			return webhookDeliveryResponse(result);
-		},
-
 		updateWebhookDeliveryStatusIfCurrent: async (
 			deliveryId: string,
 			expectedStatuses: WebHookStatus[],
@@ -15251,8 +15215,8 @@ export const createInternalAdapter = (
 					{ field: "id", value: deliveryId },
 					{
 						field: "status",
-						value: WebHookStatus.PROCESSING,
-						operator: "ne",
+						value: REPLAY_SOURCES,
+						operator: "in",
 					},
 				],
 				{
