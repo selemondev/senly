@@ -61,6 +61,7 @@ describe("defineLifecycle", () => {
 		const graph = refundLifecycle.graph();
 		expect(graph.id).toBe("refund");
 		expect(graph.initial).toBe(RefundStatus.PENDING);
+		expect(graph.createdIn).toEqual([RefundStatus.PENDING]);
 		expect(JSON.parse(JSON.stringify(graph))).toEqual(graph);
 
 		const processing = graph.states.find(
