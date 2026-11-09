@@ -26,7 +26,10 @@ import { failureTitle } from "../../components/payment-error";
 import { StatusBadge, StatusCell } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
-import { formatMoney, statusTone } from "../../lib/domain-format";
+import {
+	formatMoney,
+	PAYMENT_INTENT_STATUS_TONES,
+} from "../../lib/domain-format";
 import {
 	ALL_STATUSES_LABEL,
 	STATUS_FILTER_LABEL,
@@ -79,7 +82,7 @@ const INTENT_COLUMNS: ReadonlyArray<DomainColumn<PaymentIntentSummary>> = [
 		cell: (intent) => (
 			<StatusCell>
 				<StatusBadge
-					tone={statusTone(intent.status)}
+					tone={PAYMENT_INTENT_STATUS_TONES[intent.status]}
 					title={
 						intent.status === "FAILED"
 							? failureTitle(intent.failureCode, intent.failureMessage)

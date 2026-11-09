@@ -143,6 +143,7 @@ const toRunRow = (queue: string, job: JobLike, state: JobState): RunRow => ({
 			: null,
 	attemptsMade: job.attemptsMade,
 	failedReason: job.failedReason || null,
+	repeatJobKey: job.repeatJobKey ?? null,
 });
 
 const numberOpt = (job: JobLike, key: string): number | null => {
@@ -240,7 +241,6 @@ export const readJobDetail = async (
 		priority: priority === null || priority === 0 ? null : Math.trunc(priority),
 		delayMs: delay > 0 ? Math.trunc(delay) : null,
 		backoff: options.backoff ?? null,
-		repeatJobKey: job.repeatJobKey ?? null,
 		parent: parentOf(queues, job),
 		logCount: logs.count,
 		options,

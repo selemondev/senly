@@ -23,7 +23,11 @@ import type { DomainColumn } from "../../components/domain-columns";
 import { JsonCard } from "../../components/json-card";
 import { RelatedTable } from "../../components/related-cards";
 import { StatusBadge } from "../../components/status-badge";
-import { formatMoney, shortId, statusTone } from "../../lib/domain-format";
+import {
+	formatMoney,
+	shortId,
+	TRANSACTION_STATUS_TONES,
+} from "../../lib/domain-format";
 import {
 	ledgerAccountLabel,
 	ledgerSourceLabel,
@@ -158,7 +162,7 @@ export const TransactionDetailPage = (): ReactElement => {
 				title={amount}
 				kind="money"
 				status={
-					<StatusBadge tone={statusTone(transaction.status)}>
+					<StatusBadge tone={TRANSACTION_STATUS_TONES[transaction.status]}>
 						{TRANSACTION_STATUS_LABELS[transaction.status]}
 					</StatusBadge>
 				}

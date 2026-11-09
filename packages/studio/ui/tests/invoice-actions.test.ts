@@ -47,13 +47,20 @@ describe("invoiceActionsFor", () => {
 		},
 	);
 
+	it.each([0, 2])(
+		"offers an uncollectible invoice with %i lines only void",
+		(lineCount) => {
+			expect(invoiceActionsFor("UNCOLLECTIBLE", lineCount)).toEqual([
+				{ action: "void", disabledReason: null },
+			]);
+		},
+	);
+
 	it.each<[InvoiceStatus, number]>([
 		["PAID", 0],
 		["PAID", 2],
 		["VOID", 0],
 		["VOID", 2],
-		["UNCOLLECTIBLE", 0],
-		["UNCOLLECTIBLE", 2],
 	])("offers nothing on a %s invoice with %i lines", (status, lineCount) => {
 		expect(invoiceActionsFor(status, lineCount)).toEqual([]);
 	});

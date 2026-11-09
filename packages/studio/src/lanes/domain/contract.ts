@@ -3680,6 +3680,8 @@ export type UsageEventCreateInput = z.input<typeof usageEventCreateInputSchema>;
 export const testClockStatusSchema = z.enum(["READY", "ADVANCING", "FAILED"]);
 export type TestClockStatus = z.infer<typeof testClockStatusSchema>;
 
+export const TEST_CLOCK_ADVANCING_REASON = "This test clock is advancing";
+
 export const testClockFailureSchema = z.object({
 	code: z.string(),
 	message: z.string(),

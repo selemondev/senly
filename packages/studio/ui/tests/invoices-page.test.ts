@@ -7,6 +7,8 @@ import { isStaleInvoiceWrite } from "../src/lib/domain-errors";
 import { formatMoney } from "../src/lib/domain-format";
 import {
 	dueOrPaid,
+	invoiceDueDate,
+	invoicePastDue,
 	invoiceTotalsRows,
 	showsAmountDue,
 } from "../src/routes/invoices/format";
@@ -301,16 +303,44 @@ describe("dueOrPaid", () => {
 			prefix: "Due",
 			at,
 		});
-		expect(
-			dueOrPaid({ status: "UNCOLLECTIBLE", paidAt: null, dueDate: at })?.prefix,
-		).toBe("Due");
 	});
-	it("has nothing to say for a void invoice or a missing date", () => {
+	it("has nothing to say for a void or written-off invoice or a missing date", () => {
 		expect(dueOrPaid({ status: "VOID", paidAt: null, dueDate: at })).toBeNull();
+		expect(
+			dueOrPaid({ status: "UNCOLLECTIBLE", paidAt: null, dueDate: at }),
+		).toBeNull();
 		expect(
 			dueOrPaid({ status: "OPEN", paidAt: null, dueDate: null }),
 		).toBeNull();
 		expect(dueOrPaid({ status: "PAID", paidAt: null, dueDate: at })).toBeNull();
+	});
+});
+
+describe("invoiceDueDate", () => {
+	const at = "2026-01-20T09:00:00.000Z";
+	it("gives a due date only while the invoice awaits payment", () => {
+		expect(invoiceDueDate({ status: "DRAFT", dueDate: at })).toBe(at);
+		expect(invoiceDueDate({ status: "OPEN", dueDate: at })).toBe(at);
+		for (const status of ["PAID", "VOID", "UNCOLLECTIBLE"] as const) {
+			expect(invoiceDueDate({ status, dueDate: at })).toBeNull();
+		}
+	});
+});
+
+describe("invoicePastDue", () => {
+	const now = new Date("2026-10-01T12:00:00.000Z");
+	const past = "2026-09-30T00:00:00.000Z";
+	it("is true only for an open invoice whose due date has passed", () => {
+		expect(invoicePastDue({ status: "OPEN", dueDate: past }, now)).toBe(true);
+		expect(
+			invoicePastDue(
+				{ status: "OPEN", dueDate: "2026-10-30T00:00:00.000Z" },
+				now,
+			),
+		).toBe(false);
+		for (const status of ["DRAFT", "PAID", "VOID", "UNCOLLECTIBLE"] as const) {
+			expect(invoicePastDue({ status, dueDate: past }, now)).toBe(false);
+		}
 	});
 });
 
