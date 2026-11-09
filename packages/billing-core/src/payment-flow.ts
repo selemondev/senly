@@ -31,7 +31,11 @@ export type PaymentFlowEmitted<TRequest> =
 	| { type: "pay"; request: TRequest }
 	| { type: "retry" };
 
-export type PaymentFlowInput = { status: PaymentFlowStatus };
+/** `request` restores the last request when a component recreates its flow, for example after being hidden. */
+export type PaymentFlowInput<TRequest> = {
+	status: PaymentFlowStatus;
+	request?: TRequest | null;
+};
 
 export type PaymentFlowContext<TRequest> = {
 	initialStatus: PaymentFlowStatus;
@@ -60,7 +64,7 @@ export function createPaymentFlowMachine<TRequest>(receiptDelayMs: number) {
 			context: PaymentFlowContext<TRequest>;
 			events: PaymentFlowEvent<TRequest>;
 			emitted: PaymentFlowEmitted<TRequest>;
-			input: PaymentFlowInput;
+			input: PaymentFlowInput<TRequest>;
 			tags: PaymentFlowTag;
 		},
 		guards: {
@@ -89,7 +93,10 @@ export function createPaymentFlowMachine<TRequest>(receiptDelayMs: number) {
 	}).createMachine({
 		id: "paymentFlow",
 		type: "parallel",
-		context: ({ input }) => ({ initialStatus: input.status, request: null }),
+		context: ({ input }) => ({
+			initialStatus: input.status,
+			request: input.request ?? null,
+		}),
 		states: {
 			payment: {
 				initial: "boot",

@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { defaultPrepaidCreditsLabels } from "@senly/billing-core";
-import { act } from "react";
+import { Activity, act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -119,5 +119,50 @@ describe("PrepaidCredits retry", () => {
 		act(() => retryButton(host)?.click());
 		expect(onRetry).toHaveBeenCalledTimes(1);
 		expect(onTopUp).not.toHaveBeenCalled();
+	});
+});
+
+describe("PrepaidCredits hidden and shown again", () => {
+	it("keeps the last top-up for Try again after an Activity hides it", () => {
+		const host = document.createElement("div");
+		document.body.append(host);
+		root = createRoot(host);
+		const onTopUp = vi.fn();
+		const render = (
+			mode: "visible" | "hidden",
+			status: PrepaidCreditsProps["status"],
+		) =>
+			act(() =>
+				root?.render(
+					<Activity mode={mode}>
+						<PrepaidCredits
+							balance={1200}
+							defaultAmount={1000}
+							defaultNetwork="mpesa"
+							defaultPhoneNumber="0712345678"
+							status={status}
+							onTopUp={onTopUp}
+						/>
+					</Activity>,
+				),
+			);
+		render("visible", "idle");
+		act(() => {
+			host
+				.querySelector("form")
+				?.dispatchEvent(
+					new Event("submit", { bubbles: true, cancelable: true }),
+				);
+		});
+		render("visible", "failed");
+		render("hidden", "failed");
+		render("visible", "failed");
+		const retry = host.querySelector<HTMLButtonElement>(
+			".senly-prepaid-credits__retry",
+		);
+		expect(retry).not.toBeNull();
+		act(() => retry?.click());
+		expect(onTopUp).toHaveBeenCalledTimes(2);
+		expect(onTopUp.mock.calls[1]).toEqual(onTopUp.mock.calls[0]);
 	});
 });
