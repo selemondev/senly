@@ -14,7 +14,7 @@ database tables, the payment provider calls, webhooks and emails. The HTTP handl
 - Never read from or write to Senly tables with SQL, an ORM or a migration you wrote by hand. The SDK keeps the
   ledger, events, invoices and webhooks consistent; a direct write breaks them.
 - https://senly.app/docs/lifecycles lists each resource's statuses and the moves allowed from each. A status changes
-  only through the SDK action that performs the move, such as `billing.refunds.process` for `PENDING` to `PROCESSING`.
+  only through the SDK action or provider result that performs the move.
 - Amounts are integers in the currency's minor unit (cents). `2500` is 25.00.
 - Pass an `idempotency_key` for anything that can be retried, such as meter events from a request handler.
 - After changing `billing.ts` (plugins, options, the schema it generates), run `npx @senly/cli migrate`.
