@@ -3,6 +3,11 @@ import { createHash } from "node:crypto";
 import { ApiError } from "@senly/errors";
 import { redactLogValue } from "@senly/logger";
 import {
+	PROVIDER_CALLBACK_OUTCOME_EVENTS,
+	providerCallbackOutcomeLifecycle,
+	type SettledProviderCallbackOutcome,
+} from "@senly/machines";
+import {
 	PaymentProviders,
 	ProviderCallbackKind,
 	ProviderCallbackOutcome,
@@ -72,15 +77,26 @@ export type CallbackLogOutcome = {
 	provider_event_record_id?: string | null;
 };
 
+export type SettledCallbackLogOutcome = CallbackLogOutcome & {
+	outcome: SettledProviderCallbackOutcome;
+};
+
 export type CallbackLogClose = CallbackLogOutcome & {
 	http_status: number;
 	response_body?: unknown;
 	dropBody?: boolean;
 };
 
-export const PULLED_RECOVERY_OUTCOMES: Record<
-	PulledRecoveryOutcome,
-	ProviderCallbackOutcome
+// SAFETY: the entries are built from PROVIDER_CALLBACK_OUTCOME_EVENTS, which has one key per settled outcome.
+const SETTLE_SOURCES = Object.fromEntries(
+	Object.entries(PROVIDER_CALLBACK_OUTCOME_EVENTS).map(([outcome, event]) => [
+		outcome,
+		providerCallbackOutcomeLifecycle.sources(event),
+	]),
+) as Record<SettledProviderCallbackOutcome, ProviderCallbackOutcome[]>;
+
+export const PULLED_RECOVERY_OUTCOMES: Readonly<
+	Record<PulledRecoveryOutcome, SettledProviderCallbackOutcome>
 > = {
 	recovered: ProviderCallbackOutcome.PROCESSED,
 	duplicate: ProviderCallbackOutcome.DUPLICATE,
@@ -332,14 +348,14 @@ export const closeCallbackLog = async (
 export const recordCallbackOutcome = async (
 	context: CallbackLogContext,
 	providerCallbackId: string | null | undefined,
-	outcome: CallbackLogOutcome,
+	outcome: SettledCallbackLogOutcome,
 ): Promise<void> => {
 	if (!providerCallbackId) return;
 	try {
 		await context.internalAdapter.updateProviderCallback(
 			stripPrefix(providerCallbackId),
 			outcomePatch(outcome),
-			{ onlyWhileReceived: true },
+			{ fromOutcomes: SETTLE_SOURCES[outcome.outcome] },
 		);
 	} catch (error) {
 		warnLogFailure(
