@@ -65,6 +65,50 @@ describe.skipIf(unavailable !== null)(
 			expect(await priceActive(priceId)).toBe(true);
 		}, 60_000);
 
+		it("sells the default price of a product created inactive once the product is active", async () => {
+			const clock = await app.clock(
+				"inactive default price",
+				new Date("2030-01-01T00:00:00Z"),
+			);
+			const customer = await app.customer(clock.id, "254708000031");
+			const product = await app.request<{
+				id: string;
+				active: boolean;
+				default_price: { id: string; active: boolean } | null;
+			}>("POST", "/products", {
+				name: `Kilimo plan ${crypto.randomUUID().slice(0, 8)}`,
+				type: Product.SERVICE,
+				active: false,
+				default_price_data: { unit_amount: 5_000, currency: Currency.KES },
+			});
+			expect([200, 201], JSON.stringify(product.json)).toContain(
+				product.status,
+			);
+			expect(product.json.active).toBe(false);
+			const priceId = product.json.default_price?.id;
+			if (priceId === undefined) throw new Error("Expected a default price");
+			expect(product.json.default_price?.active).toBe(true);
+			const checkout = {
+				mode: "PAYMENT",
+				customer_id: customer.id,
+				success_url: "/thanks",
+				cancel_url: "/shop",
+				line_items: [{ price_id: priceId, quantity: 1 }],
+			};
+
+			const refused = await app.request<ErrorBody>(
+				"POST",
+				"/checkout/sessions",
+				checkout,
+			);
+			expect(refused.status, JSON.stringify(refused.json)).toBe(400);
+			expect(refused.json.error.code).toBe("PRODUCT_NOT_ACTIVE");
+
+			await setProductActive(product.json.id, true);
+			const sold = await app.request("POST", "/checkout/sessions", checkout);
+			expect([200, 201], JSON.stringify(sold.json)).toContain(sold.status);
+		}, 60_000);
+
 		it("deletes an inactive product without deactivating its prices and refuses an active one", async () => {
 			const { productId } = await catalog();
 
