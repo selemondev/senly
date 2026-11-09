@@ -18,9 +18,24 @@ const controller = new AbortController();
 const { signal } = controller;
 onBeforeUnmount(() => controller.abort());
 
+function wait(ms: number): Promise<void> {
+	return new Promise((resolve, reject) => {
+		const timer = setTimeout(() => {
+			signal.removeEventListener("abort", stop);
+			resolve();
+		}, ms);
+		function stop() {
+			clearTimeout(timer);
+			reject(signal.reason);
+		}
+		if (signal.aborted) stop();
+		else signal.addEventListener("abort", stop, { once: true });
+	});
+}
+
 async function settled(): Promise<CheckoutStatus> {
-	for (;;) {
-		await new Promise((wait) => setTimeout(wait, 2000));
+	while (true) {
+		await wait(2000);
 		const res = await fetch(session, { signal });
 		if (!res.ok) return "failed";
 		const { status: state, payment }: PublicSession = await res.json();
