@@ -2,7 +2,12 @@ import { Link } from "@tanstack/react-router";
 import type { ReactElement } from "react";
 
 import type { DeliverySummary } from "../../../src/lanes/domain/contract";
-import { formatDuration, shortId, statusTone } from "../lib/domain-format";
+import {
+	DELIVERY_STATUS_TONES,
+	formatDuration,
+	shortId,
+	toneOf,
+} from "../lib/domain-format";
 import type { StatusTone } from "../lib/domain-format";
 import { deliveryStatusLabel } from "../lib/domain-labels";
 import { hostOf } from "../routes/webhooks/search";
@@ -26,7 +31,7 @@ export const DeliveryStatusBadge = ({
 }: {
 	status: string;
 }): ReactElement => (
-	<StatusBadge tone={statusTone(status)}>
+	<StatusBadge tone={toneOf(DELIVERY_STATUS_TONES, status)}>
 		{deliveryStatusLabel(status)}
 	</StatusBadge>
 );

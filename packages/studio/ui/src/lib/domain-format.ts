@@ -1,3 +1,13 @@
+import type { RefundStatus } from "@senly/shared";
+
+import type {
+	CheckoutSessionStatus,
+	DeliveryStatus,
+	PaymentIntentStatus,
+	SubscriptionStatus,
+	TransactionStatus,
+} from "../../../src/lanes/domain/contract";
+
 const minorUnitDigits = (currency: string): number => {
 	try {
 		const options = new Intl.NumberFormat("en-US", {
@@ -212,48 +222,73 @@ export type StatusTone =
 	| "warning"
 	| "neutral";
 
-const STATUS_TONES: Record<string, StatusTone> = {
-	SUCCEEDED: "positive",
-	COMPLETED: "positive",
-	COMPLETE: "positive",
-	PAID: "positive",
-	ACTIVE: "positive",
-	VALID: "positive",
-	DELIVERED: "positive",
-	READY: "positive",
-
-	TRIALING: "info",
-	PROCESSING: "info",
-	PENDING: "info",
-	OPEN: "info",
-	SCHEDULED: "info",
-	ADVANCING: "info",
-
+export const PAYMENT_INTENT_STATUS_TONES: Readonly<
+	Record<PaymentIntentStatus, StatusTone>
+> = {
 	REQUIRES_CONFIRMATION: "warning",
-	REQUIRES_PAYMENT_METHOD: "warning",
+	PROCESSING: "info",
 	REQUIRES_ACTION: "warning",
-	PAST_DUE: "warning",
-	INCOMPLETE: "warning",
-	RETRYING: "warning",
-	PAUSED: "warning",
-
+	SUCCEEDED: "positive",
 	FAILED: "negative",
-	UNPAID: "negative",
-	UNCOLLECTIBLE: "negative",
-
-	DRAFT: "neutral",
-	VOID: "neutral",
 	CANCELED: "neutral",
-	EXPIRED: "neutral",
-	INCOMPLETE_EXPIRED: "neutral",
-	REVERSED: "neutral",
-	INACTIVE: "neutral",
-	ARCHIVED: "neutral",
-	USED_UP: "neutral",
 };
 
-export const statusTone = (status: string): StatusTone =>
-	STATUS_TONES[status.toUpperCase()] ?? "neutral";
+export const TRANSACTION_STATUS_TONES: Readonly<
+	Record<TransactionStatus, StatusTone>
+> = {
+	PENDING: "info",
+	COMPLETED: "positive",
+	FAILED: "negative",
+	REVERSED: "neutral",
+};
+
+export const DELIVERY_STATUS_TONES: Readonly<
+	Record<DeliveryStatus, StatusTone>
+> = {
+	PENDING: "info",
+	PROCESSING: "info",
+	SUCCEEDED: "positive",
+	FAILED: "negative",
+	RETRYING: "warning",
+};
+
+export const SUBSCRIPTION_STATUS_TONES: Readonly<
+	Record<SubscriptionStatus, StatusTone>
+> = {
+	INCOMPLETE: "warning",
+	INCOMPLETE_EXPIRED: "neutral",
+	TRIALING: "info",
+	ACTIVE: "positive",
+	PAST_DUE: "warning",
+	CANCELED: "neutral",
+	UNPAID: "negative",
+	PAUSED: "warning",
+};
+
+export const CHECKOUT_SESSION_STATUS_TONES: Readonly<
+	Record<CheckoutSessionStatus, StatusTone>
+> = {
+	OPEN: "info",
+	COMPLETE: "positive",
+	EXPIRED: "neutral",
+};
+
+export const REFUND_STATUS_TONES: Readonly<Record<RefundStatus, StatusTone>> = {
+	PENDING: "info",
+	PROCESSING: "info",
+	SUCCEEDED: "positive",
+	FAILED: "negative",
+	CANCELED: "neutral",
+};
+
+export const toneOf = <TStatus extends string>(
+	tones: Readonly<Record<TStatus, StatusTone>>,
+	status: string,
+): StatusTone =>
+	Object.hasOwn(tones, status)
+		? // SAFETY: Object.hasOwn proved `status` is a key of `tones`.
+			tones[status as TStatus]
+		: "neutral";
 
 export const orDash = (value: string | null | undefined): string =>
 	value === null || value === undefined || value === "" ? "—" : value;
