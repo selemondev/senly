@@ -227,6 +227,7 @@ describe("benefit display", () => {
 			"Discord role",
 			"GitHub repository",
 			"Slack Connect",
+			"Limit",
 		]);
 	});
 });

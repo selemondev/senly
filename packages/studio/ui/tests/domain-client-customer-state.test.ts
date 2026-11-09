@@ -29,6 +29,7 @@ const STATE = {
 			meterSlug: "api-calls",
 			units: 10000,
 			available: 1250,
+			credits: [],
 			grants: [
 				{
 					id: "bgr_0199a0a0-0000-7000-8000-000000000201",
