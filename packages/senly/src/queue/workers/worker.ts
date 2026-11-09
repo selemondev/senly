@@ -6,7 +6,10 @@ import {
 	TestClocksDisabledError,
 } from "@senly/errors";
 import type { PaymentError } from "@senly/errors/types";
-import { transitionPaymentIntent } from "@senly/machines/payment_intent/payment_intent.transition.machine";
+import {
+	paymentIntentLifecycle,
+	transitionPaymentIntent,
+} from "@senly/machines/payment_intent/payment_intent.transition.machine";
 import { transitionRefund } from "@senly/machines/refund/refund.transition.machine";
 import type { PaymentProvider } from "@senly/shared";
 import {
@@ -298,6 +301,16 @@ const OPEN_INVOICE_PAYMENT_INTENT_STATUSES = [
 	PaymentIntentStatus.PROCESSING,
 ];
 
+const INITIATION_UNSENT_SOURCES = paymentIntentLifecycle.sources({
+	type: "INITIATION_UNSENT",
+});
+const PAYMENT_SUCCEEDED_SOURCES = paymentIntentLifecycle.sources({
+	type: "PAYMENT_SUCCEEDED",
+});
+const PAYMENT_FAILED_SOURCES = paymentIntentLifecycle.sources({
+	type: "PAYMENT_FAILED",
+});
+
 const STK_STATUS_RETRY_DELAYS_MS = [30_000, 60_000, 120_000] as const;
 
 const STK_RECEIPT_RETRY_DELAY_MS = 15 * 60_000;
@@ -421,7 +434,7 @@ const recoverWorkerPaymentIntentInitiationFailure = async (
 			if (!live || hasInitiationClaim(live)) return;
 			await internalAdapter.updatePaymentIntentStatusIfCurrent(
 				paymentIntentId,
-				[PaymentIntentStatus.PROCESSING],
+				INITIATION_UNSENT_SOURCES,
 				{
 					status: PaymentIntentStatus.REQUIRES_CONFIRMATION,
 					last_error: paymentErrorFor(
@@ -1422,13 +1435,7 @@ const settlePaymentCallback = async (
 						const transitioned =
 							await internalAdapter.updatePaymentIntentStatusIfCurrent(
 								data.payment_intent_id,
-								[
-									PaymentIntentStatus.REQUIRES_CONFIRMATION,
-									PaymentIntentStatus.REQUIRES_ACTION,
-									PaymentIntentStatus.PROCESSING,
-									PaymentIntentStatus.CANCELED,
-									PaymentIntentStatus.FAILED,
-								],
+								PAYMENT_SUCCEEDED_SOURCES,
 								{
 									status: PaymentIntentStatus.SUCCEEDED,
 									provider_transaction_id: data.provider_transaction_id,
@@ -2134,11 +2141,7 @@ const settlePaymentCallback = async (
 						const transitioned =
 							await internalAdapter.updatePaymentIntentStatusIfCurrent(
 								data.payment_intent_id,
-								[
-									PaymentIntentStatus.REQUIRES_CONFIRMATION,
-									PaymentIntentStatus.REQUIRES_ACTION,
-									PaymentIntentStatus.PROCESSING,
-								],
+								PAYMENT_FAILED_SOURCES,
 								{
 									status: PaymentIntentStatus.FAILED,
 									provider_metadata: stkResultMetadata(data, merchantRequestId),
