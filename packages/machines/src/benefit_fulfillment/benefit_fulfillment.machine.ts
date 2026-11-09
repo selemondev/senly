@@ -53,7 +53,7 @@ export const benefitFulfillmentMachine = setup({
 				},
 				DELIVER_FAILED: {
 					target: BenefitFulfillmentStatus.FAILED,
-					description: ATTEMPT_FAILED,
+					description: "a GitHub delivery attempt fails again",
 				},
 				REVOKE_FAILED: {
 					target: BenefitFulfillmentStatus.FAILED,

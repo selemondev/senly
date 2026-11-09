@@ -23,7 +23,7 @@ export const benefitGrantMachine = setup({
 				REVOKE: {
 					target: BenefitGrantStatus.REVOKED,
 					description:
-						"the payment is fully refunded, the subscription ends or drops the benefit, or the benefit is deleted",
+						"the payment is fully refunded, the subscription is incomplete, unpaid or ended, the subscription drops the benefit, or the benefit is deleted",
 				},
 			},
 		},
@@ -32,7 +32,7 @@ export const benefitGrantMachine = setup({
 				REVOKE: {
 					target: BenefitGrantStatus.REVOKED,
 					description:
-						"the payment is fully refunded, or the subscription ends or drops the benefit in a plan change",
+						"the payment is fully refunded, or the subscription ends, turns unpaid or drops the benefit in a plan change",
 				},
 			},
 		},
