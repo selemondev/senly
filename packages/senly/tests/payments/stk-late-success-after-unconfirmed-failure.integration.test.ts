@@ -1,0 +1,150 @@
+import { Currency, PaymentIntentStatus, PaymentProviders } from "@senly/shared";
+import {
+	afterAll,
+	beforeAll,
+	beforeEach,
+	describe,
+	expect,
+	test,
+} from "vitest";
+
+import { stripPrefix } from "@/core/db/utils";
+import { processStkCallback } from "@/core/providers/daraja/process";
+import { createQueues } from "@/core/queue/queues/queue.config";
+import {
+	handlePaymentCallbackDurable,
+	resolveUnconfirmedPaymentInitiations,
+} from "@/core/queue/workers/worker";
+import type { InternalQueues } from "@/core/types/queues.interface";
+import { DEFAULT_VERSION } from "@/core/utils/version";
+import type { TestDatabase } from "@/test-support/pg-harness";
+import {
+	createTestDatabase,
+	integrationUnavailableReason,
+} from "@/test-support/pg-harness";
+import type { TestRedis } from "@/test-support/redis-harness";
+import { createTestRedis } from "@/test-support/redis-harness";
+
+describe.skipIf(integrationUnavailableReason() !== null)(
+	"late STK success after the unconfirmed-initiation sweep (real PostgreSQL + Redis)",
+	{ timeout: 60_000 },
+	() => {
+		let kit: TestDatabase;
+		let redis: TestRedis;
+		let queues: InternalQueues;
+
+		beforeAll(async () => {
+			kit = await createTestDatabase();
+			redis = await createTestRedis();
+			queues = createQueues({
+				connection: redis.connection,
+				prefix: `test-late-unconfirmed-${Math.trunc(process.hrtime()[1]).toString(36)}`,
+			});
+		}, 120_000);
+
+		afterAll(async () => {
+			await Promise.allSettled(
+				Object.values(queues ?? {}).map((queue) => queue.close()),
+			);
+			await redis?.teardown();
+			await kit?.teardown();
+		});
+
+		beforeEach(async () => {
+			await kit.reset();
+			await Promise.all(
+				Object.values(queues).map((queue) => queue.obliterate({ force: true })),
+			);
+		});
+
+		const queuedCallbacks = async () =>
+			(await queues.payment.getJobs(["waiting", "prioritized", "delayed"]))
+				.filter((job) => job?.data.type === "callback")
+				.map((job) => job!);
+
+		test("a success for a prompt whose push timed out still reaches its intent after the 5-minute sweep failed it", async () => {
+			const customer = await kit.internalAdapter.createCustomer({
+				email: `late-${Date.now()}@example.com`,
+				first_name: "Wanjiru",
+			});
+			const intent = await kit.internalAdapter.createPaymentIntent({
+				amount: 1_000,
+				currency: Currency.KES,
+				phone_number: "+254711111111",
+				customer_id: customer.id,
+				provider: PaymentProviders.DARAJA,
+			});
+			const intentId = stripPrefix(intent.id);
+			await kit.pool.query(
+				`update payment_intents
+				    set status = 'PROCESSING', provider_metadata = $2::jsonb,
+				        updated_at = now() - interval '10 minutes'
+				  where id = $1`,
+				[
+					intentId,
+					JSON.stringify({
+						initiation_attempt: "a1",
+						initiation_sent_attempt: "a1",
+						initiation_sent_at: new Date(
+							Date.now() - 10 * 60_000,
+						).toISOString(),
+						initiation_outcome: "unknown",
+					}),
+				],
+			);
+
+			await resolveUnconfirmedPaymentInitiations(kit.internalAdapter, queues, {
+				before: new Date(Date.now() - 5 * 60_000),
+				limit: 100,
+			});
+			const [sweepResult] = await queuedCallbacks();
+			// SAFETY: settling a failure result reads only these context fields.
+			await handlePaymentCallbackDurable(
+				sweepResult!.data.data,
+				{
+					runtimeEvents: { emit: <T>(value: T) => value },
+					options: { version: DEFAULT_VERSION },
+					logger: { debug() {}, info() {}, warn() {}, error() {} },
+					internalAdapter: kit.internalAdapter,
+					adapter: kit.adapter,
+				} as never,
+				kit.internalAdapter,
+				kit.adapter,
+				DEFAULT_VERSION,
+			);
+			expect(
+				(await kit.internalAdapter.findPaymentIntentById(intentId))?.status,
+			).toBe(PaymentIntentStatus.FAILED);
+			await queues.payment.obliterate({ force: true });
+
+			const result = await processStkCallback(
+				{ internalAdapter: kit.internalAdapter, internalQueues: queues },
+				{
+					Body: {
+						stkCallback: {
+							MerchantRequestID: "mr_LATE0001",
+							CheckoutRequestID: "ws_CO_LATE0001",
+							ResultCode: 0,
+							ResultDesc: "The service request is processed successfully.",
+							CallbackMetadata: {
+								Item: [
+									{ Name: "Amount", Value: 10 },
+									{ Name: "MpesaReceiptNumber", Value: "TJKLATE001" },
+									{ Name: "TransactionDate", Value: 20261109120000 },
+									{ Name: "PhoneNumber", Value: 254711111111 },
+								],
+							},
+						},
+					},
+				},
+			);
+
+			expect({
+				matched: result.matched,
+				queued: (await queuedCallbacks()).map((job) =>
+					stripPrefix(job.data.data.payment_intent_id),
+				),
+			}).toEqual({ matched: true, queued: [intentId] });
+		});
+	},
+);

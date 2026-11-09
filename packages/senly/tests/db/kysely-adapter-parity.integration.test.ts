@@ -1,0 +1,97 @@
+import { LedgerAccount, LedgerDirection } from "@senly/shared";
+import { Kysely, PostgresDialect } from "kysely";
+import { uuidv7 } from "uuidv7";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { kyselyAdapter } from "@/core/db/adapters/kysely-adapter/kysely-adapter";
+import { checkLedgerConservation } from "@/core/ledger/ledger-reconciliation";
+import type { DBAdapter } from "@/core/types/db/adapter";
+import type { SenlyOptions } from "@/core/types/init";
+import type { TestDatabase } from "@/test-support/pg-harness";
+import {
+	createTestDatabase,
+	integrationUnavailableReason,
+} from "@/test-support/pg-harness";
+
+const options = { version: "2026-08-27" } as unknown as SenlyOptions;
+
+describe.skipIf(integrationUnavailableReason() !== null)(
+	"kysely adapter matches the drizzle adapter on PostgreSQL",
+	() => {
+		let pg: TestDatabase;
+		let kysely: DBAdapter<SenlyOptions>;
+
+		const adapters: Array<[string, () => DBAdapter<SenlyOptions>]> = [
+			["drizzle pg", () => pg.adapter],
+			["kysely pg", () => kysely],
+		];
+
+		beforeAll(async () => {
+			pg = await createTestDatabase();
+			kysely = kyselyAdapter(
+				new Kysely({ dialect: new PostgresDialect({ pool: pg.pool }) }),
+			)(options);
+		}, 240_000);
+
+		afterAll(async () => {
+			await pg?.teardown();
+		}, 60_000);
+
+		const singleLeg = (
+			adapter: DBAdapter<SenlyOptions>,
+			direction: LedgerDirection,
+		) => {
+			const entryGroupId = uuidv7();
+			return adapter
+				.create({
+					model: "ledger_entries",
+					data: {
+						entry_group_id: entryGroupId,
+						account: LedgerAccount.REVENUE,
+						direction,
+						amount: 500,
+						currency: "KES",
+						source_type: "manual_test",
+						source_id: entryGroupId,
+					},
+				})
+				.then(() => entryGroupId);
+		};
+
+		describe.each(adapters)("%s", (_name, adapterOf) => {
+			it("findMany with an empty in-list returns no rows", async () => {
+				const adapter = adapterOf();
+				await expect(
+					adapter.findMany({
+						model: "refunds",
+						where: [{ field: "id", value: [], operator: "in" }],
+					}),
+				).resolves.toEqual([]);
+			});
+
+			it("ledger reconciliation names every entry group that has a single leg", async () => {
+				const adapter = adapterOf();
+				const debitOnly = await singleLeg(adapter, LedgerDirection.DEBIT);
+				const creditOnly = await singleLeg(adapter, LedgerDirection.CREDIT);
+
+				const flagged = (await checkLedgerConservation(adapter))
+					.filter(
+						(violation) =>
+							violation.invariant === "I1_CONSERVATION" &&
+							violation.detail === "ledger entry group has fewer than two legs",
+					)
+					.map(({ evidence }) =>
+						evidence &&
+						typeof evidence === "object" &&
+						"entryGroupId" in evidence
+							? evidence.entryGroupId
+							: undefined,
+					);
+
+				expect(flagged).toEqual(
+					expect.arrayContaining([debitOnly, creditOnly]),
+				);
+			});
+		});
+	},
+);
