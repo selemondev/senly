@@ -27,7 +27,7 @@ const testContext = {
 } as unknown as PaymentContext;
 
 describe("path param validation", () => {
-	const { handler } = router(testContext);
+	const { handler } = router(testContext, { routeServerOnly: true });
 
 	test.each([
 		["payment_intents", "pi_doesnotexist", "pi"],
