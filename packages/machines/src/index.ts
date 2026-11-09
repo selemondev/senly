@@ -13,3 +13,5 @@ export * from "./refund/refund.machine";
 export * from "./refund/refund.transition.machine";
 export * from "./subscription/subscription.machine";
 export * from "./subscription/subscription.transition.machine";
+export * from "./test_clock/test_clock.machine";
+export * from "./test_clock/test_clock.transition.machine";
