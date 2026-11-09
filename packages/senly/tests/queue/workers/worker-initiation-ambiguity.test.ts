@@ -50,19 +50,21 @@ describe("classifyProviderInitiationFailure", () => {
 describe("handlePaymentInitiation ambiguity", () => {
 	const makeAdapter = () => {
 		const updates: Array<Record<string, unknown>> = [];
+		const intent = {
+			id: "pi_1",
+			status: "PROCESSING",
+			provider_metadata: {},
+			provider_transaction_id: null,
+		};
 		return withInitiationClaim({
 			updates,
-			findPaymentIntentById: async () => ({
-				id: "pi_1",
-				status: "PROCESSING",
-				provider_metadata: {},
-				provider_transaction_id: null,
-			}),
+			findPaymentIntentById: async () => structuredClone(intent),
 			updatePaymentIntent: async (
 				_id: string,
 				data: Record<string, unknown>,
 			) => {
 				updates.push(data);
+				Object.assign(intent, data);
 			},
 		});
 	};

@@ -8,6 +8,7 @@ import {
 import type { PaymentError } from "@senly/errors/types";
 import { transitionPaymentIntent } from "@senly/machines/payment_intent/payment_intent.transition.machine";
 import { transitionRefund } from "@senly/machines/refund/refund.transition.machine";
+import type { StkInitiationAttemptEvent } from "@senly/machines/stk_initiation_attempt/stk_initiation_attempt.machine";
 import type { PaymentProvider } from "@senly/shared";
 import {
 	AgentOrderStatus,
@@ -112,6 +113,7 @@ import {
 } from "@/core/payments/dunning-cadence";
 import { initiateProviderPayment } from "@/core/payments/initiate-provider-payment";
 import {
+	changeStkAttempt,
 	earlierCheckoutRequestIds,
 	hasInitiationClaim,
 	initiationAttempt,
@@ -769,9 +771,10 @@ const pushStk = async (
 		});
 	} catch (err) {
 		if (isBreakerOpen(err)) {
-			await mergeProviderMetadata(
+			await mergeStkAttemptMetadata(
 				internalAdapter,
-				data.payment_intent_id,
+				data,
+				{ type: "RELEASE" },
 				{},
 				{},
 				["initiation_sent_attempt", "initiation_sent_at"],
@@ -806,9 +809,10 @@ const pushStk = async (
 			realClock.now(),
 			"payment_initiation_failed",
 		);
-		await mergeProviderMetadata(
+		await mergeStkAttemptMetadata(
 			internalAdapter,
-			data.payment_intent_id,
+			data,
+			{ type: "RELEASE" },
 			{},
 			{ last_error: lastError },
 			["initiation_sent_attempt", "initiation_sent_at"],
@@ -903,32 +907,49 @@ const recordStkPrompt = (
 	attempt: string | undefined,
 	prompt: Required<StkPrompt>,
 ) =>
-	internalAdapter.updatePaymentIntentUnderLock(paymentIntentId, (current) => {
-		const earlier = earlierCheckoutRequestIds(current);
-		const replaced = current.provider_transaction_id;
-		const {
-			initiation_outcome: _outcome,
-			resolution: _resolution,
-			...metadata
-		} = providerMetadataRecord(current);
-		return {
-			provider_transaction_id: prompt.checkoutRequestId,
-			...(current.last_error?.code === "provider_outcome_unknown"
-				? { last_error: null }
-				: {}),
-			provider_metadata: {
-				...metadata,
-				merchant_request_id: prompt.merchantRequestId,
-				checkout_request_id: prompt.checkoutRequestId,
-				prompt_attempt: attempt ?? null,
-				prompt_sent_at: realClock.now().toISOString(),
-				earlier_checkout_request_ids:
-					replaced && replaced !== prompt.checkoutRequestId
-						? [...earlier, replaced]
-						: earlier,
-			},
-		};
-	});
+	internalAdapter.updatePaymentIntentUnderLock(
+		paymentIntentId,
+		changeStkAttempt(attempt, { type: "PROMPT_STORED" }, (current, next) => {
+			const earlier = earlierCheckoutRequestIds(current);
+			const replaced = current.provider_transaction_id;
+			if (next === "superseded") {
+				return replaced === prompt.checkoutRequestId ||
+					earlier.includes(prompt.checkoutRequestId)
+					? null
+					: {
+							provider_metadata: {
+								...providerMetadataRecord(current),
+								earlier_checkout_request_ids: [
+									...earlier,
+									prompt.checkoutRequestId,
+								],
+							},
+						};
+			}
+			const {
+				initiation_outcome: _outcome,
+				resolution: _resolution,
+				...metadata
+			} = providerMetadataRecord(current);
+			return {
+				provider_transaction_id: prompt.checkoutRequestId,
+				...(current.last_error?.code === "provider_outcome_unknown"
+					? { last_error: null }
+					: {}),
+				provider_metadata: {
+					...metadata,
+					merchant_request_id: prompt.merchantRequestId,
+					checkout_request_id: prompt.checkoutRequestId,
+					prompt_attempt: attempt ?? null,
+					prompt_sent_at: realClock.now().toISOString(),
+					earlier_checkout_request_ids:
+						replaced && replaced !== prompt.checkoutRequestId
+							? [...earlier, replaced]
+							: earlier,
+				},
+			};
+		}),
+	);
 
 const recordLateStkPrompt = async (
 	context: PaymentContext,
@@ -984,22 +1005,26 @@ const recordLateStkPrompt = async (
 	}
 };
 
-const mergeProviderMetadata = (
+const mergeStkAttemptMetadata = (
 	internalAdapter: InternalAdapter,
-	paymentIntentId: string,
+	data: PaymentInitiationJobData,
+	event: StkInitiationAttemptEvent,
 	metadata: Record<string, unknown>,
-	fields: { provider_transaction_id?: string; last_error?: PaymentError } = {},
+	fields: { last_error?: PaymentError } = {},
 	remove: readonly string[] = [],
 ) =>
-	internalAdapter.updatePaymentIntentUnderLock(paymentIntentId, (current) => ({
-		...fields,
-		provider_metadata: Object.fromEntries(
-			Object.entries({
-				...providerMetadataRecord(current),
-				...metadata,
-			}).filter(([key]) => !remove.includes(key)),
-		),
-	}));
+	internalAdapter.updatePaymentIntentUnderLock(
+		data.payment_intent_id,
+		changeStkAttempt(data.initiation_attempt, event, (current) => ({
+			...fields,
+			provider_metadata: Object.fromEntries(
+				Object.entries({
+					...providerMetadataRecord(current),
+					...metadata,
+				}).filter(([key]) => !remove.includes(key)),
+			),
+		})),
+	);
 
 const recordUnknownInitiationOutcome = async (
 	context: PaymentContext,
@@ -1013,9 +1038,10 @@ const recordUnknownInitiationOutcome = async (
 		null,
 		data.provider,
 	);
-	await mergeProviderMetadata(
+	await mergeStkAttemptMetadata(
 		internalAdapter,
-		data.payment_intent_id,
+		data,
+		{ type: "OUTCOME_UNKNOWN" },
 		outcomeUnknownMetadata,
 		{ last_error: lastError },
 	);
