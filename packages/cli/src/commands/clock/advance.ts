@@ -1,3 +1,4 @@
+import { TestClockStatus } from "@senly/shared";
 import { defineCommand } from "citty";
 
 import { withSpinner } from "../../core/dev-app";
@@ -156,7 +157,7 @@ export default defineCommand({
 
 		showClock(output, clock);
 		output.outro(
-			clock.status === "READY"
+			clock.status === TestClockStatus.READY
 				? "Clock is ready"
 				: `The clock advances in the background. Check it with ${cli("clock", "list")}`,
 		);
