@@ -1,0 +1,171 @@
+diff --git a/packages/senly/src/db/adapters/kysely-adapter/kysely-adapter.ts b/packages/senly/src/db/adapters/kysely-adapter/kysely-adapter.ts
+index b34e40f58..39b7b148a 100644
+--- a/packages/senly/src/db/adapters/kysely-adapter/kysely-adapter.ts
++++ b/packages/senly/src/db/adapters/kysely-adapter/kysely-adapter.ts
+@@ -243,6 +243,32 @@ const bigintFieldsOf = (schema: SenlyDBSchema): Map<string, string[]> => {
+ 	return bigintFields;
+ };
+ 
++type PropertyAlias = { property: string; column: string };
++
++const propertyAliasesBySchema = new WeakMap<
++	SenlyDBSchema,
++	Map<string, PropertyAlias[]>
++>();
++
++const propertyAliasesOf = (
++	schema: SenlyDBSchema,
++): Map<string, PropertyAlias[]> => {
++	const cached = propertyAliasesBySchema.get(schema);
++	if (cached) return cached;
++	const propertyAliases = new Map<string, PropertyAlias[]>();
++	for (const [key, table] of Object.entries(schema)) {
++		const aliases = Object.entries(table.fields).flatMap(([name, field]) =>
++			field.fieldName && field.fieldName !== name
++				? [{ property: name, column: field.fieldName }]
++				: [],
++		);
++		propertyAliases.set(key, aliases);
++		propertyAliases.set(table.modelName, aliases);
++	}
++	propertyAliasesBySchema.set(schema, propertyAliases);
++	return propertyAliases;
++};
++
+ type IdGenerator = () => DBPrimitive;
+ 
+ const idGeneratorsBySchema = new WeakMap<
+@@ -303,6 +329,7 @@ export const kyselyAdapter = (
+ 			const getFieldName = initGetFieldName({ schema });
+ 
+ 			const bigintFields = bigintFieldsOf(schema);
++			const propertyAliases = propertyAliasesOf(schema);
+ 			const idGenerators = idGeneratorsOf(schema);
+ 			const onUpdateFields = onUpdateFieldsOf(schema);
+ 
+@@ -323,9 +350,10 @@ export const kyselyAdapter = (
+ 
+ 			const decodeRow = (model: string, row: KyselyRow): KyselyRow => {
+ 				const fields = bigintFields.get(model);
+-				if (!fields?.length) return row;
++				const aliases = propertyAliases.get(model);
++				if (!fields?.length && !aliases?.length) return row;
+ 				const decoded: KyselyRow = { ...row };
+-				for (const field of fields) {
++				for (const field of fields ?? []) {
+ 					const value = decoded[field];
+ 					if (typeof value !== "string" && typeof value !== "bigint") continue;
+ 					const number = Number(value);
+@@ -336,6 +364,9 @@ export const kyselyAdapter = (
+ 					}
+ 					decoded[field] = number;
+ 				}
++				for (const { property, column } of aliases ?? []) {
++					if (column in decoded) decoded[property] = decoded[column];
++				}
+ 				return decoded;
+ 			};
+ 
+diff --git a/packages/senly/tests/db/kysely-adapter-parity.integration.test.ts b/packages/senly/tests/db/kysely-adapter-parity.integration.test.ts
+new file mode 100644
+index 000000000..5400ad26e
+--- /dev/null
++++ b/packages/senly/tests/db/kysely-adapter-parity.integration.test.ts
+@@ -0,0 +1,97 @@
++import { LedgerAccount, LedgerDirection } from "@senly/shared";
++import { Kysely, PostgresDialect } from "kysely";
++import { uuidv7 } from "uuidv7";
++import { afterAll, beforeAll, describe, expect, it } from "vitest";
++
++import { kyselyAdapter } from "@/core/db/adapters/kysely-adapter/kysely-adapter";
++import { checkLedgerConservation } from "@/core/ledger/ledger-reconciliation";
++import type { DBAdapter } from "@/core/types/db/adapter";
++import type { SenlyOptions } from "@/core/types/init";
++import type { TestDatabase } from "@/test-support/pg-harness";
++import {
++	createTestDatabase,
++	integrationUnavailableReason,
++} from "@/test-support/pg-harness";
++
++const options = { version: "2026-08-27" } as unknown as SenlyOptions;
++
++describe.skipIf(integrationUnavailableReason() !== null)(
++	"kysely adapter matches the drizzle adapter on PostgreSQL",
++	() => {
++		let pg: TestDatabase;
++		let kysely: DBAdapter<SenlyOptions>;
++
++		const adapters: Array<[string, () => DBAdapter<SenlyOptions>]> = [
++			["drizzle pg", () => pg.adapter],
++			["kysely pg", () => kysely],
++		];
++
++		beforeAll(async () => {
++			pg = await createTestDatabase();
++			kysely = kyselyAdapter(
++				new Kysely({ dialect: new PostgresDialect({ pool: pg.pool }) }),
++			)(options);
++		}, 240_000);
++
++		afterAll(async () => {
++			await pg?.teardown();
++		}, 60_000);
++
++		const singleLeg = (
++			adapter: DBAdapter<SenlyOptions>,
++			direction: LedgerDirection,
++		) => {
++			const entryGroupId = uuidv7();
++			return adapter
++				.create({
++					model: "ledger_entries",
++					data: {
++						entry_group_id: entryGroupId,
++						account: LedgerAccount.REVENUE,
++						direction,
++						amount: 500,
++						currency: "KES",
++						source_type: "manual_test",
++						source_id: entryGroupId,
++					},
++				})
++				.then(() => entryGroupId);
++		};
++
++		describe.each(adapters)("%s", (_name, adapterOf) => {
++			it("findMany with an empty in-list returns no rows", async () => {
++				const adapter = adapterOf();
++				await expect(
++					adapter.findMany({
++						model: "refunds",
++						where: [{ field: "id", value: [], operator: "in" }],
++					}),
++				).resolves.toEqual([]);
++			});
++
++			it("ledger reconciliation names every entry group that has a single leg", async () => {
++				const adapter = adapterOf();
++				const debitOnly = await singleLeg(adapter, LedgerDirection.DEBIT);
++				const creditOnly = await singleLeg(adapter, LedgerDirection.CREDIT);
++
++				const flagged = (await checkLedgerConservation(adapter))
++					.filter(
++						(violation) =>
++							violation.invariant === "I1_CONSERVATION" &&
++							violation.detail === "ledger entry group has fewer than two legs",
++					)
++					.map(({ evidence }) =>
++						evidence &&
++						typeof evidence === "object" &&
++						"entryGroupId" in evidence
++							? evidence.entryGroupId
++							: undefined,
++					);
++
++				expect(flagged).toEqual(
++					expect.arrayContaining([debitOnly, creditOnly]),
++				);
++			});
++		});
++	},
++);

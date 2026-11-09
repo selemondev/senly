@@ -1,0 +1,62 @@
+import { mkdir, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { afterEach, describe, expect, it } from "vitest";
+
+import { launchStudio, parseStudioFlags } from "../src/server/launch";
+
+const sandboxes: string[] = [];
+
+afterEach(async () => {
+	await Promise.all(
+		sandboxes
+			.splice(0)
+			.map((dir) => rm(dir, { recursive: true, force: true }).catch(() => {})),
+	);
+});
+
+describe("launchStudio without NODE_ENV", () => {
+	it("serves a read-only Studio when NODE_ENV is unset, the setting core runs against production Daraja", async () => {
+		const dir = join(
+			tmpdir(),
+			`senly-studio-env-${process.pid}-${Math.random().toString(36).slice(2)}`,
+		);
+		await mkdir(dir, { recursive: true });
+		sandboxes.push(dir);
+		await writeFile(
+			join(dir, "app.ts"),
+			'export const senly = { options: { appName: "unset-env", version: "2026-08-27", database: {} }, handler: () => {} };\n',
+		);
+		const priorStudioEnv = process.env.SENLY_STUDIO;
+		const session = await launchStudio({
+			flags: parseStudioFlags(["app.ts", "--no-open"]),
+			cwd: dir,
+			env: {},
+			pickPort: async () => 24992,
+			openBrowser: async () => {},
+			recordLaunch: async () => {},
+		});
+		try {
+			const token = new URLSearchParams(
+				session.pairingUrl.slice(session.pairingUrl.indexOf("#") + 1),
+			).get("token");
+			const served = await fetch(`${session.url}/api/studio/handshake`, {
+				headers: { "x-studio-token": token ?? "" },
+			});
+			// SAFETY: the handshake route answers the HandshakeInfo JSON object, whose fields are all optional here.
+			const envelope = (await served.json()) as {
+				readOnly?: boolean;
+				environment?: string;
+			};
+			expect(envelope).toMatchObject({ readOnly: true });
+		} finally {
+			await session.stop();
+			if (priorStudioEnv === undefined) {
+				delete process.env.SENLY_STUDIO;
+			} else {
+				process.env.SENLY_STUDIO = priorStudioEnv;
+			}
+		}
+	});
+});

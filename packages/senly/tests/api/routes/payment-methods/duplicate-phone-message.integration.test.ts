@@ -1,0 +1,99 @@
+import {
+	afterAll,
+	beforeAll,
+	beforeEach,
+	describe,
+	expect,
+	test,
+} from "vitest";
+
+import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
+import { createPaymentMethod } from "@/core/api/routes/payment-methods/index";
+import type { PaymentContext } from "@/core/types/context";
+import type { RateLimiters } from "@/core/types/redis";
+import { DEFAULT_VERSION } from "@/core/utils/version";
+import type { TestDatabase } from "@/test-support/pg-harness";
+import {
+	createTestDatabase,
+	integrationUnavailableReason,
+} from "@/test-support/pg-harness";
+
+const skip = integrationUnavailableReason();
+
+describe.skipIf(skip !== null)(
+	"payment method phone conflicts (real PostgreSQL)",
+	{ timeout: 60_000 },
+	() => {
+		let kit: TestDatabase;
+		let context: PaymentContext;
+
+		beforeAll(async () => {
+			kit = await createTestDatabase();
+			context = {
+				options: { version: DEFAULT_VERSION },
+				version: DEFAULT_VERSION,
+				appName: "test",
+				baseURL: "https://merchant.example.com",
+				tunnelURL: "",
+				adapter: kit.adapter,
+				internalAdapter: kit.internalAdapter,
+				runtimeEvents: { emit: <T>(value: T) => value },
+				plugins: [],
+				pluginEvents: {},
+				requestId: "req_pm_phone",
+				secret: "whsec_test",
+				logger: {
+					debug: () => {},
+					info: () => {},
+					warn: () => {},
+					error: () => {},
+				},
+			} as unknown as PaymentContext;
+		}, 120_000);
+
+		afterAll(async () => {
+			await kit?.teardown();
+		});
+
+		beforeEach(async () => {
+			await kit.reset();
+		});
+
+		const passthrough = createPaymentMiddleware(async () => ({}));
+		const rateLimiters = {
+			read: passthrough,
+			create: passthrough,
+			update: passthrough,
+			delete: passthrough,
+		} as unknown as RateLimiters;
+		const create = (body: Record<string, unknown>) =>
+			(
+				createPaymentMethod(rateLimiters) as unknown as (
+					input: Record<string, unknown>,
+				) => Promise<unknown>
+			)({ context, body }).then(
+				(value) => ({ ok: true as const, value }),
+				(error: unknown) => ({ ok: false as const, error }),
+			);
+
+		test("a duplicate payment method error does not repeat the full phone number", async () => {
+			const customer = await kit.internalAdapter.createCustomer({
+				email: `pm-phone-${Date.now()}@example.com`,
+				first_name: "Wanjiru",
+			});
+			const body = { customer_id: customer.id, phone_number: "+254712345678" };
+
+			const first = await create(body);
+			expect(first.ok).toBe(true);
+			const second = await create(body);
+
+			expect(second).toMatchObject({
+				ok: false,
+				error: { cause: { errorCode: "PAYMENT_METHOD_ALREADY_EXISTS" } },
+			});
+			expect(second).toMatchObject({
+				error: { cause: { message: expect.not.stringContaining("712345678") } },
+			});
+		});
+	},
+);

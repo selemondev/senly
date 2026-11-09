@@ -1,0 +1,166 @@
+import { randomUUID } from "node:crypto";
+
+import { ApiError, EndpointError } from "@senly/errors";
+import {
+	CreditNoteOutcome,
+	Currency,
+	PaymentIntentStatus,
+	PaymentProviders,
+} from "@senly/shared";
+import {
+	afterAll,
+	beforeAll,
+	beforeEach,
+	describe,
+	expect,
+	test,
+} from "vitest";
+
+import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
+import { createCreditNote } from "@/core/api/routes/credit-notes/index";
+import { createRefund } from "@/core/api/routes/refunds/index";
+import { addPrefix, stripPrefix } from "@/core/db/utils";
+import type { PaymentContext } from "@/core/types/context";
+import type { RateLimiters } from "@/core/types/redis";
+import type { TestDatabase } from "@/test-support/pg-harness";
+import {
+	createTestDatabase,
+	integrationUnavailableReason,
+} from "@/test-support/pg-harness";
+
+const skip = integrationUnavailableReason();
+const VERSION = "2026-08-27";
+const passthrough = createPaymentMiddleware(async () => ({}));
+// SAFETY: the routes only call the rate limiter middleware slots.
+const rateLimiters = {
+	read: passthrough,
+	create: passthrough,
+	update: passthrough,
+	delete: passthrough,
+} as unknown as RateLimiters;
+
+type DirectEndpoint = (input: Record<string, unknown>) => Promise<unknown>;
+
+const settle = async (operation: () => Promise<unknown>) => {
+	try {
+		const response = (await operation()) as Response;
+		return { status: response.status, code: null as string | null };
+	} catch (error) {
+		const cause = error instanceof EndpointError ? error.cause : error;
+		return cause instanceof ApiError
+			? { status: Number(cause.statusCode), code: cause.errorCode }
+			: { status: 500, code: String(cause) };
+	}
+};
+
+describe.skipIf(skip !== null)(
+	"credit note refunds beside an in-flight refund (real PostgreSQL)",
+	{ timeout: 120_000 },
+	() => {
+		let kit: TestDatabase;
+		let context: PaymentContext;
+
+		beforeAll(async () => {
+			kit = await createTestDatabase();
+			// SAFETY: the routes read only these context fields.
+			context = {
+				options: { version: VERSION },
+				version: VERSION,
+				appName: "test",
+				baseURL: "https://merchant.example.com",
+				tunnelURL: "",
+				adapter: kit.adapter,
+				internalAdapter: kit.internalAdapter,
+				internalQueues: {
+					payment: { add: async (name: string) => ({ id: name }) },
+				},
+				runtimeEvents: { emit: <T>(value: T) => value },
+				requestId: "credit-note-in-flight",
+				plugins: [],
+				pluginEvents: {},
+				logger: {
+					debug: () => {},
+					info: () => {},
+					warn: () => {},
+					error: () => {},
+				},
+			} as unknown as PaymentContext;
+		}, 180_000);
+
+		afterAll(async () => {
+			await kit?.teardown();
+		});
+
+		beforeEach(async () => {
+			await kit.reset();
+		});
+
+		test("a REFUND credit note on a payment with a pending refund answers 409, not 500", async () => {
+			const phone = "+254700500001";
+			const customer = await kit.internalAdapter.createCustomer({
+				email: `in-flight-${randomUUID()}@example.com`,
+				first_name: "Mutua",
+				phone_number: phone,
+			});
+			const invoiceId = randomUUID();
+			await kit.pool.query(
+				`insert into invoices
+				   (id, number, customer_id, status, subtotal, total, amount_due,
+				    amount_paid, finalized_at, paid_at, updated_at)
+				 values ($1, 'INV-FLT-1', $2, 'PAID', 2000, 2000, 0, 2000, now(), now(), now())`,
+				[invoiceId, stripPrefix(customer.id)],
+			);
+			const intent = await kit.internalAdapter.createPaymentIntent({
+				amount: 2_000,
+				currency: Currency.KES,
+				phone_number: phone,
+				customer_id: customer.id,
+				provider: PaymentProviders.DARAJA,
+				invoice_id: invoiceId,
+			});
+			await kit.internalAdapter.updatePaymentIntentStatusIfCurrent(
+				intent.id,
+				[PaymentIntentStatus.REQUIRES_CONFIRMATION],
+				{
+					status: PaymentIntentStatus.SUCCEEDED,
+					provider_transaction_id: `MPESA_${randomUUID().slice(0, 8)}`,
+					completed_at: new Date(),
+				},
+			);
+			await kit.pool.query(
+				"update invoices set payment_intent_id = $2 where id = $1",
+				[invoiceId, stripPrefix(intent.id)],
+			);
+			const pending = await settle(() =>
+				(createRefund(rateLimiters) as DirectEndpoint)({
+					body: { payment_intent_id: intent.id, amount: 500 },
+					context,
+					request: new Request("https://merchant.example.com", {
+						method: "POST",
+						headers: { "idempotency-key": randomUUID() },
+					}),
+					asResponse: true,
+				}),
+			);
+
+			const creditNote = await settle(() =>
+				(createCreditNote(rateLimiters) as DirectEndpoint)({
+					body: {
+						invoice_id: addPrefix("invoices", invoiceId),
+						outcome: CreditNoteOutcome.REFUND,
+						amount: 500,
+					},
+					context,
+					request: new Request("https://merchant.example.com", {
+						method: "POST",
+						headers: { "idempotency-key": randomUUID() },
+					}),
+					asResponse: true,
+				}),
+			);
+
+			expect(pending.status).toBe(201);
+			expect(creditNote.status).toBe(409);
+		});
+	},
+);

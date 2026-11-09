@@ -1,0 +1,82 @@
+import { InvalidInstanceWebhookSecretError } from "@senly/errors";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+
+import { initSenly } from "@/core/init/base";
+import type { PaymentContext } from "@/core/types/context";
+import type { SenlyOptions } from "@/core/types/init";
+
+const VALID_SECRET =
+	"5f0c2a9e7b1d4c3a8e6f9b2d1c0a7e4f3b5d8c6a9e2f1b0d4c7a3e6f9b8d2c1a";
+
+const settle = async () => {
+	for (let turn = 0; turn < 10; turn += 1) {
+		const { promise, resolve } = Promise.withResolvers<void>();
+		setImmediate(resolve);
+		await promise;
+	}
+};
+
+const createSenlyWith = (options: Record<string, unknown>) => {
+	const initFn = vi.fn(
+		() => new Promise<PaymentContext<SenlyOptions>>(() => {}),
+	);
+	// SAFETY: initFn is a stub, so nothing reads the stub database or Redis client.
+	const start = () => initSenly(options as unknown as SenlyOptions, initFn);
+	return { initFn, start };
+};
+
+describe("createSenly refused at startup", () => {
+	beforeEach(() => {
+		vi.stubEnv("NODE_ENV", "development");
+		vi.stubEnv("SENLY_STUDIO", "");
+		vi.stubEnv("SENLY_WEBHOOK_SECRET", "");
+		vi.stubEnv("DARAJA_CONSUMER_KEY", "key");
+		vi.stubEnv("DARAJA_CONSUMER_SECRET", "secret");
+		vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "174379");
+		vi.stubEnv("DARAJA_PASS_KEY", "pass");
+	});
+
+	afterEach(() => {
+		vi.unstubAllEnvs();
+	});
+
+	test("a createSenly call refused for a too-short secret never starts the runtime", async () => {
+		const { initFn, start } = createSenlyWith({
+			database: {},
+			redis: {},
+			secret: "whsec_test",
+			baseURL: "http://localhost:3000",
+		});
+
+		expect(start).toThrow(InvalidInstanceWebhookSecretError);
+		await settle();
+
+		expect(initFn).not.toHaveBeenCalled();
+	});
+
+	test("a createSenly call refused for a missing database never starts the runtime", async () => {
+		const { initFn, start } = createSenlyWith({
+			redis: {},
+			secret: VALID_SECRET,
+			baseURL: "http://localhost:3000",
+		});
+
+		expect(start).toThrow("Database is required");
+		await settle();
+
+		expect(initFn).not.toHaveBeenCalled();
+	});
+
+	test("a createSenly call refused for a missing redis never starts the runtime", async () => {
+		const { initFn, start } = createSenlyWith({
+			database: {},
+			secret: VALID_SECRET,
+			baseURL: "http://localhost:3000",
+		});
+
+		expect(start).toThrow("Redis is required");
+		await settle();
+
+		expect(initFn).not.toHaveBeenCalled();
+	});
+});
