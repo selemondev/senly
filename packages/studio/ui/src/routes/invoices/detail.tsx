@@ -66,6 +66,7 @@ import {
 	attemptOf,
 	dueOrPaid,
 	formatZonedTime,
+	invoiceAwaitsPayment,
 	invoiceNumberLabel,
 	invoicePastDue,
 	invoiceTotalsRows,
@@ -553,10 +554,7 @@ export const InvoiceDetailPage = (): ReactElement => {
 				}),
 			]
 		: LINE_COLUMNS;
-	const settled =
-		invoice.status === "PAID" ||
-		invoice.status === "VOID" ||
-		invoice.status === "UNCOLLECTIBLE";
+	const settled = !invoiceAwaitsPayment(invoice.status);
 
 	return (
 		<DetailPage title={invoiceNumberLabel(invoice)} section="Invoices">
