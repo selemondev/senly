@@ -2,11 +2,13 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { generateTriggers } from "@senly/schema/engine";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 
 import { drizzleAdapter } from "@/core/db/adapters/drizzle-adapter/adapter";
 import { createInternalAdapter } from "@/core/db/adapters/internal-adapter";
+import { senlySchema } from "@/core/db/schema";
 import * as schema from "@/core/generated/drizzle/pg/schema";
 import type { InternalAdapter } from "@/core/types/context";
 import type { DBAdapter } from "@/core/types/db/adapter";
@@ -81,6 +83,11 @@ export const createTestDatabase = async (): Promise<TestDatabase> => {
 		const pool = new Pool({ connectionString, max: 10 });
 		const schemaSql = readFileSync(SCHEMA_SQL_PATH, "utf8");
 		await pool.query(schemaSql);
+		const guardsSql = generateTriggers({
+			dialect: "postgres",
+			schema: senlySchema,
+		}).sql.join("\n");
+		await pool.query(guardsSql);
 
 		const db = drizzle(pool, { schema });
 		const adapterFactory = drizzleAdapter(db, {
@@ -93,12 +100,31 @@ export const createTestDatabase = async (): Promise<TestDatabase> => {
 		const internalAdapter = createInternalAdapter(adapter);
 
 		const reset = async () => {
-			const { rows } = await pool.query<{ tablename: string }>(
+			const { rows: tableRows } = await pool.query<{ tablename: string }>(
 				"select tablename from pg_tables where schemaname = 'public'",
 			);
-			if (rows.length === 0) return;
-			const tables = rows.map((row) => `"${row.tablename}"`).join(", ");
-			await pool.query(`truncate table ${tables} restart identity cascade`);
+			if (tableRows.length === 0) return;
+			const { rows: triggerRows } = await pool.query<{
+				table_name: string;
+				trigger_name: string;
+			}>(
+				`select c.relname as table_name, t.tgname as trigger_name
+				 from pg_trigger t
+				 join pg_class c on c.oid = t.tgrelid
+				 join pg_namespace n on n.oid = c.relnamespace
+				 where n.nspname = 'public' and not t.tgisinternal`,
+			);
+			const tables = tableRows.map((row) => `"${row.tablename}"`).join(", ");
+			const alter = (action: string) =>
+				triggerRows
+					.map(
+						(row) =>
+							`alter table "${row.table_name}" ${action} trigger "${row.trigger_name}";`,
+					)
+					.join("\n");
+			await pool.query(
+				`${alter("disable")}\ntruncate table ${tables} restart identity cascade;\n${alter("enable always")}`,
+			);
 		};
 
 		const teardown = async () => {

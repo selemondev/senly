@@ -1432,8 +1432,9 @@ describe.skipIf(skip !== null)(
 			const stk = await seedStkIntent(customer, invoice.id, 1_000);
 			await settleByStatusQuery(stk);
 			await kit.pool.query(
-				"update payment_intents set completed_at = now() - interval '49 hours' where id = $1",
-				[stk.id],
+				`alter table payment_intents disable trigger senly_guard_payment_intents_update;
+				 update payment_intents set completed_at = now() - interval '49 hours' where id = '${stk.id}';
+				 alter table payment_intents enable always trigger senly_guard_payment_intents_update;`,
 			);
 			const refundId = await startRefund(stk.id, customer.id, 1_000);
 			const reverse = stubReverse();
