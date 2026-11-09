@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import { ApiError, EndpointError } from "@senly/errors";
 import {
+	AuditActor,
 	CollectionMethod,
 	Currency,
 	InvoiceStatus,
@@ -19,7 +20,9 @@ import {
 	cancelSubscription,
 	updateSubscription,
 } from "@/core/api/routes/subscriptions/index";
+import { runWithTransaction } from "@/core/context/transaction";
 import { stripPrefix } from "@/core/db/utils";
+import { finalizeSubscriptionDraftsInTransaction } from "@/core/invoices/finalize-invoice";
 import type {
 	SubscriptionCancelResponse,
 	SubscriptionResponse,
@@ -179,6 +182,18 @@ describe.skipIf(skip !== null)(
 				cancel_at_period_end: false,
 			});
 			expect(subscription.status).toBe(SubscriptionStatus.INCOMPLETE);
+			await runWithTransaction(kit.adapter, () =>
+				finalizeSubscriptionDraftsInTransaction(
+					kit.internalAdapter,
+					subscription.id,
+					null,
+					{
+						apiVersion: "2026-08-27",
+						requestId: "subscription-cancel-effects-test",
+						audit: { actor_type: AuditActor.API },
+					},
+				),
+			);
 			return subscription;
 		};
 
@@ -270,11 +285,16 @@ describe.skipIf(skip !== null)(
 					InvoiceStatus.VOID,
 				]);
 				for (const invoice of invoices) {
+					const finalizedFirst = invoice.id === firstInvoice.id;
 					expect(invoice.voided_at).toBeInstanceOf(Date);
-					expect(await eventTypesFor(invoice.id)).toEqual(["invoice.voided"]);
-					expect(await auditActionsFor("invoice", invoice.id)).toEqual([
-						"UPDATE",
-					]);
+					expect(await eventTypesFor(invoice.id)).toEqual(
+						finalizedFirst
+							? ["invoice.finalized", "invoice.voided"]
+							: ["invoice.voided"],
+					);
+					expect(await auditActionsFor("invoice", invoice.id)).toEqual(
+						finalizedFirst ? ["UPDATE", "UPDATE"] : ["UPDATE"],
+					);
 				}
 
 				const intents = new Map(
@@ -355,7 +375,9 @@ describe.skipIf(skip !== null)(
 					expect((await paymentIntentsOf(subscription.id))[0]?.status).toBe(
 						status,
 					);
-					expect(await eventTypesFor(invoice.id)).toEqual([]);
+					expect(await eventTypesFor(invoice.id)).toEqual([
+						"invoice.finalized",
+					]);
 					expect(await eventTypesFor(intent.id)).toEqual([]);
 					expect(
 						await eventTypesFor(stripPrefix(subscription.id)),
@@ -435,7 +457,7 @@ describe.skipIf(skip !== null)(
 				[stripPrefix(subscription.id)],
 			);
 			await kit.pool.query(
-				"update invoices set status = 'OPEN', finalized_at = now() where subscription_id = $1",
+				"update invoices set status = 'OPEN', finalized_at = now(), number = coalesce(number, 'T' || substr(replace(id::text, '-', ''), 1, 19)) where subscription_id = $1",
 				[stripPrefix(subscription.id)],
 			);
 
@@ -546,13 +568,15 @@ describe.skipIf(skip !== null)(
 
 			const midPeriodDraft = async () => {
 				const subscription = await seedInvoicedSubscription();
+				const periodStart = new Date(Date.now() - 10 * DAY_MS);
+				const periodEnd = new Date(Date.now() + 20 * DAY_MS);
 				await kit.pool.query(
 					"update subscriptions set current_period_start = $2, current_period_end = $3 where id = $1",
-					[
-						stripPrefix(subscription.id),
-						new Date(Date.now() - 10 * DAY_MS),
-						new Date(Date.now() + 20 * DAY_MS),
-					],
+					[stripPrefix(subscription.id), periodStart, periodEnd],
+				);
+				await kit.pool.query(
+					"update invoices set period_start = $2, period_end = $3 where subscription_id = $1",
+					[stripPrefix(subscription.id), periodStart, periodEnd],
 				);
 				const [invoice] = await invoicesOf(subscription.id);
 				if (invoice?.status !== InvoiceStatus.DRAFT) {
@@ -637,6 +661,7 @@ describe.skipIf(skip !== null)(
 				);
 				await kit.pool.query(
 					`update invoices set status = $2::invoice_status, period_start = $3, period_end = $4, finalized_at = now(),
+					   number = coalesce(number, 'T' || substr(replace(id::text, '-', ''), 1, 19)),
 					   amount_paid = case when $2::text = 'PAID' then total else 0 end,
 					   amount_due = case when $2::text = 'PAID' then 0 else total end
 					 where subscription_id = $1`,
@@ -665,7 +690,7 @@ describe.skipIf(skip !== null)(
 					period_start: periodStart,
 				});
 				const proration = rows[1];
-				expect(proration?.status).toBe(InvoiceStatus.DRAFT);
+				expect(proration?.status).toBe(InvoiceStatus.OPEN);
 				expect(proration?.total).toBeGreaterThan(0);
 				expect(proration?.period_start.getTime()).toBeGreaterThanOrEqual(
 					changedAfter,
@@ -817,7 +842,7 @@ describe.skipIf(skip !== null)(
 				const { rows } = await kit.pool.query<{
 					pending_proration_adjustment: number;
 				}>(
-					"select pending_proration_adjustment from subscriptions where id = $1",
+					"select pending_proration_adjustment::int as pending_proration_adjustment from subscriptions where id = $1",
 					[stripPrefix(subscription.id)],
 				);
 				expect(rows[0]?.pending_proration_adjustment).toBeLessThan(0);

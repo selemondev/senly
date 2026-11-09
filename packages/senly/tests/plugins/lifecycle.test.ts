@@ -1,13 +1,28 @@
 import { EventsEnum } from "@senly/shared";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 
 import { runWithTransaction } from "@/core/context";
 import {
 	queuePluginLifecycleHook,
 	queuePluginLifecycleHookForEvent,
 } from "@/core/plugins/lifecycle";
+import type { LifecycleRecordReader } from "@/core/plugins/lifecycle";
 import type { ResolvedSenlyPlugin } from "@/core/plugins/link";
 import type { DBAdapter } from "@/core/types/db/adapter";
+
+// SAFETY: the invoice hooks read only the invoice id and its customer_id.
+const records = {
+	findInvoiceById: async (id: string) => ({ id, customer_id: "cus_1" }),
+	findCustomerById: async (id: string) => ({ id }),
+	findRefundById: async () => null,
+	findPaymentIntentById: async () => null,
+} as unknown as LifecycleRecordReader;
+
+const nextTurn = () => {
+	const { promise, resolve } = Promise.withResolvers<void>();
+	setImmediate(resolve);
+	return promise;
+};
 
 const resolvedPlugin = (calls: string[]): ResolvedSenlyPlugin =>
 	({
@@ -61,11 +76,11 @@ describe("plugin lifecycle bridge", () => {
 		const calls: string[] = [];
 		const plugins = [resolvedPlugin(calls)];
 
-		await queuePluginLifecycleHookForEvent(plugins, {
+		await queuePluginLifecycleHookForEvent(plugins, records, {
 			type: EventsEnum.CUSTOMER_CREATED,
 			object_id: "cus_1",
 		});
-		await queuePluginLifecycleHookForEvent(plugins, {
+		await queuePluginLifecycleHookForEvent(plugins, records, {
 			type: EventsEnum.SUBSCRIPTION_CREATED,
 			object_id: "sub_1",
 		});
@@ -75,27 +90,27 @@ describe("plugin lifecycle bridge", () => {
 			EventsEnum.SUBSCRIPTION_PAUSED,
 			EventsEnum.SUBSCRIPTION_RESUMED,
 		]) {
-			await queuePluginLifecycleHookForEvent(plugins, {
+			await queuePluginLifecycleHookForEvent(plugins, records, {
 				type,
 				object_id: "sub_1",
 			});
 		}
-		await queuePluginLifecycleHookForEvent(plugins, {
+		await queuePluginLifecycleHookForEvent(plugins, records, {
 			type: EventsEnum.INVOICE_PAID,
 			object_id: "in_1",
 		});
-		await queuePluginLifecycleHookForEvent(plugins, {
+		await queuePluginLifecycleHookForEvent(plugins, records, {
 			type: EventsEnum.PAYMENT_INTENT_SUCCEEDED,
 			object_id: "pi_1",
 		});
-		await queuePluginLifecycleHookForEvent(plugins, {
+		await queuePluginLifecycleHookForEvent(plugins, records, {
 			type: EventsEnum.PAYMENT_INTENT_UPDATED,
 			object_id: "pi_2",
 			data: {
 				payment_intent: { status: "SUCCEEDED" },
 			},
 		});
-		await queuePluginLifecycleHookForEvent(plugins, {
+		await queuePluginLifecycleHookForEvent(plugins, records, {
 			type: EventsEnum.PAYMENT_INTENT_UPDATED,
 			object_id: "pi_3",
 			data: {
@@ -103,6 +118,7 @@ describe("plugin lifecycle bridge", () => {
 			},
 		});
 
+		await vi.waitFor(() => expect(calls).toHaveLength(9));
 		expect(calls).toEqual([
 			"customer:cus_1",
 			"subscription-created:sub_1",
@@ -160,14 +176,16 @@ describe("plugin lifecycle bridge", () => {
 		const calls: string[] = [];
 		const plugins = [resolvedPlugin(calls)];
 
-		await queuePluginLifecycleHookForEvent(plugins, {
+		await queuePluginLifecycleHookForEvent(plugins, records, {
 			type: EventsEnum.PRODUCT_CREATED,
 			object_id: "prod_1",
 		});
-		await queuePluginLifecycleHookForEvent(plugins, {
+		await queuePluginLifecycleHookForEvent(plugins, records, {
 			type: EventsEnum.CUSTOMER_CREATED,
 			object_id: null,
 		});
+		await nextTurn();
+		await nextTurn();
 
 		expect(calls).toEqual([]);
 	});

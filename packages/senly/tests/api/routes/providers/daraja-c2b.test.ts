@@ -37,6 +37,10 @@ const callback = {
 };
 
 class FakeAdapter {
+	async findOne() {
+		return { id: "cus_1", deleted: false };
+	}
+
 	async transaction<T>(fn: (trx: this) => Promise<T>) {
 		return fn(this);
 	}
@@ -71,6 +75,18 @@ class FakeInternalAdapter {
 			customer_phone: "254700000000",
 		});
 	}
+
+	async lockPaymentReceiptByProviderTransactionId(
+		provider: string,
+		providerTransactionId: string,
+	) {
+		return this.findPaymentReceiptByProviderTransactionId(
+			provider,
+			providerTransactionId,
+		);
+	}
+
+	async lockInvoiceWithOwners() {}
 
 	async findInvoiceById(id: string) {
 		return this.invoices.get(id) ?? null;
@@ -242,6 +258,7 @@ const createContext = (internalAdapter = new FakeInternalAdapter()) =>
 			internalAdapter,
 			version: "2026-08-27",
 			requestId: "req_1",
+			options: { redis: { get: async () => null } },
 		},
 	}) as any;
 

@@ -132,9 +132,16 @@ describe.skipIf(skip !== null)(
 				prefix: `idempotency-routes-${process.pid}`,
 			});
 			context = {
-				options: { version: "2026-08-27" },
+				options: {
+					version: "2026-08-27",
+					redis: {
+						consumeAll: async (limits: unknown[]) =>
+							limits.map(() => ({ admitted: true, reset: 0 })),
+					},
+				},
 				version: "2026-08-27",
 				appName: "test",
+				secret: "test-instance-secret-0123456789abcdef",
 				baseURL: "https://merchant.example.com",
 				tunnelURL: "",
 				adapter: kit.adapter,
@@ -496,7 +503,7 @@ describe.skipIf(skip !== null)(
 				expect({ status: outcome.status, code: outcome.code }, summary).toEqual(
 					body === winnerBody
 						? { status: 409, code: "IDEMPOTENCY_IN_PROGRESS" }
-						: { status: 400, code: "IDEMPOTENCY_KEY_REUSE" },
+						: { status: 422, code: "IDEMPOTENCY_KEY_REUSE" },
 				);
 			}
 
@@ -682,7 +689,7 @@ describe.skipIf(skip !== null)(
 				[subscriptionId, periodStart, periodEnd],
 			);
 			await kit.pool.query(
-				"update invoices set status = 'PAID', amount_paid = total, amount_due = 0, paid_at = now(), finalized_at = coalesce(finalized_at, now()), period_start = $2, period_end = $3 where subscription_id = $1",
+				"update invoices set status = 'PAID', amount_paid = total, amount_due = 0, paid_at = now(), finalized_at = coalesce(finalized_at, now()), number = coalesce(number, 'INV-T' || substr(md5(id::text), 1, 8)), period_start = $2, period_end = $3 where subscription_id = $1",
 				[subscriptionId, periodStart, periodEnd],
 			);
 			const key = `add-on-retry-${seq}`;
@@ -794,16 +801,26 @@ describe.skipIf(skip !== null)(
 				expect(retry).toEqual(first);
 			}, 60_000);
 
-			test("a refused refund amount replays the same refusal", async () => {
+			test("a refused refund amount is refused again on a retry with the same key and creates no refund", async () => {
 				const intent = await succeededIntent();
 				const body = { payment_intent_id: intent.id, amount: 90_000 };
 
 				const first = await post("/refunds", body, "too-much");
 				const retry = await post("/refunds", body, "too-much");
 
-				expect(first.status).toBe(400);
+				expect(first.status).toBe(409);
 				expect(first.body.error?.code).toBe("REFUND_AMOUNT_EXCEEDS_PAYMENT");
-				expect(retry).toEqual(first);
+				expect({
+					status: retry.status,
+					code: retry.body.error?.code,
+				}).toEqual({ status: 409, code: "REFUND_AMOUNT_EXCEEDS_PAYMENT" });
+				expect(
+					await countRows(
+						"refunds",
+						"payment_intent_id",
+						stripPrefix(intent.id),
+					),
+				).toBe(0);
 			}, 60_000);
 
 			test("a refund refused while another is in flight runs once that refund ends", async () => {

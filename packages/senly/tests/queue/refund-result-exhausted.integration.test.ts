@@ -23,6 +23,7 @@ import { checkLedgerConservation } from "@/core/ledger/ledger-reconciliation";
 import { postLedgerGroup } from "@/core/ledger/ledger-writer";
 import { paymentCapturedPosting } from "@/core/ledger/postings";
 import { processDarajaCallback } from "@/core/providers/daraja/process";
+import { issuedTransactionStatusQueryKey } from "@/core/providers/daraja/status-query";
 import type { DarajaClient } from "@/core/providers/daraja/types";
 import { createQueues } from "@/core/queue/queues/queue.config";
 import type { WorkerInstances } from "@/core/queue/workers/worker.config";
@@ -67,8 +68,8 @@ describe.skipIf(skip !== null)(
 					version: DEFAULT_VERSION,
 					redis: {
 						get: async (key: string) => {
-							const query = [...issuedQueries.keys()].find((id) =>
-								key.endsWith(id),
+							const query = [...issuedQueries.keys()].find(
+								(id) => key === issuedTransactionStatusQueryKey(id),
 							);
 							return query
 								? { original_conversation_id: issuedQueries.get(query) }

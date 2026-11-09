@@ -102,6 +102,7 @@ type RouterEndpoint = {
 const NON_SENLY_ID_PARAMS: Record<string, true> = {
 	token: true,
 	external_id: true,
+	key: true,
 };
 
 const RESOURCE_BY_SEGMENT: Record<string, keyof typeof PREFIXES> = {
@@ -139,7 +140,10 @@ describe("mounted routes", () => {
 			const owner = segments[index - 1] ?? "";
 			idParams.push({
 				route: `${String(endpoint.options.method)} ${endpoint.path} :${name}`,
-				resource: RESOURCE_BY_SEGMENT[owner] ?? owner,
+				resource:
+					owner === "sessions" && segments[index - 2] === "customer_portal"
+						? "customer_portal_sessions"
+						: (RESOURCE_BY_SEGMENT[owner] ?? owner),
 				schema: endpoint.options.params?.shape[name],
 			});
 		}
@@ -197,7 +201,7 @@ describe("publicIdSchema", () => {
 
 		expect(stripPrefix(schema.parse(`${prefix}_${UUID}`))).toBe(UUID);
 		expect(stripPrefix(schema.parse(`${prefix}_${UUID.toUpperCase()}`))).toBe(
-			UUID.toUpperCase(),
+			UUID,
 		);
 		expect(schema.safeParse(`${prefix.toUpperCase()}_${UUID}`).success).toBe(
 			false,

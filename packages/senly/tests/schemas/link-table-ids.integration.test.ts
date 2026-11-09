@@ -54,7 +54,8 @@ describeIntegration.each(bindings)(
 			senly = createSenly<SenlyOptions>({
 				appName: "link-table-ids-test",
 				baseURL: "http://127.0.0.1:0",
-				secret: "link-table-ids-secret",
+				secret:
+					"5f0c2a9e7b1d4c3a8e6f9b2d1c0a7e4f3b5d8c6a9e2f1b0d4c7a3e6f9b8d2c1a",
 				version: DEFAULT_VERSION,
 				database: bind(database),
 				// SAFETY: ioredis' overloaded signatures satisfy the adapter's
@@ -128,6 +129,7 @@ describeIntegration.each(bindings)(
 
 			const listed = (await senly.$api.prices.tiers.list({
 				params: { price_id: price.id },
+				query: {},
 			})) as { data: { id: number }[] };
 			expect(listed.data.map((tier) => tier.id)).toEqual(
 				created.data.map((tier) => tier.id),

@@ -133,6 +133,7 @@ describe("versioned endpoint validation", () => {
 				method: "POST",
 				body: usageEventCreateSchema,
 				use: [holdUntilBothArrive],
+				metadata: { public: true },
 			},
 			async (ctx) => ({ idempotency_key: ctx.body.idempotency_key }),
 		);

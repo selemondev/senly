@@ -13,6 +13,7 @@ import { createTunnelEventsEndpoint } from "@/core/plugins/tunnel/events";
 import type { SenlyPluginContext } from "@/core/plugins/types";
 import type { SenlyRuntimeEvents } from "@/core/runtime/events";
 import { createRuntimeEvents } from "@/core/runtime/events";
+import { tunnelEventsToken } from "@/core/security";
 import type { PaymentContext } from "@/core/types/context";
 
 const SECRET = "whsec_test_tunnel_events";
@@ -81,7 +82,9 @@ type App = { handler: (request: Request) => Promise<Response> };
 
 const openStream = (
 	app: App,
-	headers: Record<string, string> = { authorization: `Bearer ${SECRET}` },
+	headers: Record<string, string> = {
+		authorization: `Bearer ${tunnelEventsToken(SECRET)}`,
+	},
 ) =>
 	app.handler(
 		new Request(`${BASE_URL}/tunnel/events`, { method: "GET", headers }),
@@ -523,7 +526,7 @@ describe("tunnel events stream", () => {
 
 		const second = bodyReader(
 			await openStream(app, {
-				authorization: `Bearer ${SECRET}`,
+				authorization: `Bearer ${tunnelEventsToken(SECRET)}`,
 				"last-event-id": requested.id,
 			}),
 		);
@@ -555,7 +558,7 @@ describe("tunnel events stream", () => {
 
 		for (const scheme of ["bearer", "BEARER", "BeArEr"]) {
 			const response = await openStream(app, {
-				authorization: `${scheme} ${SECRET}`,
+				authorization: `${scheme} ${tunnelEventsToken(SECRET)}`,
 			});
 			expect(response.status).toBe(200);
 			await response.body?.cancel();

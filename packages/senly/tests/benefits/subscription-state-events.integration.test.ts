@@ -49,6 +49,7 @@ import {
 	priceCreateSchema,
 	productCreateRequestSchema,
 } from "@/core/schemas";
+import { resolveDunningConfig } from "@/core/subscriptions/retry-policy";
 import type { PaymentContext } from "@/core/types/context";
 import type {
 	InternalQueues,
@@ -99,6 +100,7 @@ describe.skipIf(skip !== null)(
 				options: { version: DEFAULT_VERSION },
 				version: DEFAULT_VERSION,
 				appName: "test",
+				dunning: resolveDunningConfig(),
 				baseURL: "https://merchant.example.com",
 				tunnelURL: "",
 				adapter: kit.adapter,
@@ -231,7 +233,8 @@ describe.skipIf(skip !== null)(
 				`update invoices
 				   set status = 'OPEN', collection_method = 'CHARGE_AUTOMATICALLY',
 				       subtotal = $2, total = $2, amount_due = $2,
-				       finalized_at = now(), updated_at = now()
+				       finalized_at = now(), updated_at = now(),
+				       number = 'INV-T' || substr(md5(id::text), 1, 8)
 				 where id = $1`,
 				[invoiceId, AMOUNT],
 			);

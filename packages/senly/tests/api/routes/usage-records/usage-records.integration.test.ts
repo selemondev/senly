@@ -181,7 +181,7 @@ describe.skipIf(skip !== null)("POST /usage_records (real PostgreSQL)", () => {
 			});
 
 			expect(reported).toEqual({
-				status: 400,
+				status: 409,
 				body: { error: { code: "SUBSCRIPTION_NOT_ACTIVE" } },
 			});
 			expect(await storedQuantities(itemId)).toEqual([]);
@@ -220,7 +220,7 @@ describe.skipIf(skip !== null)("POST /usage_records (real PostgreSQL)", () => {
 		},
 	);
 
-	test("a replayed key with the same body answers 409 with the stored record", async () => {
+	test("a replayed key with the same body answers 200 with the stored record", async () => {
 		const { itemId } = await seedUsageSubscription(SubscriptionStatus.ACTIVE);
 		const body = {
 			subscription_item_id: itemId,
@@ -236,7 +236,7 @@ describe.skipIf(skip !== null)("POST /usage_records (real PostgreSQL)", () => {
 		});
 
 		expect(original.status).toBe(201);
-		expect(replay).toEqual({ status: 409, body: original.body });
+		expect(replay).toEqual({ status: 200, body: original.body });
 		expect(await storedQuantities(itemId)).toEqual([5]);
 	});
 
@@ -246,7 +246,7 @@ describe.skipIf(skip !== null)("POST /usage_records (real PostgreSQL)", () => {
 		{ change: "metadata", patch: { metadata: { region: "mombasa" } } },
 		{ change: "subscription_item_id", patch: null },
 	])(
-		"a replayed key with a different $change answers 400 IDEMPOTENCY_KEY_REUSE",
+		"a replayed key with a different $change answers 422 IDEMPOTENCY_KEY_REUSE",
 		async ({ patch }) => {
 			const first = await seedUsageSubscription(SubscriptionStatus.ACTIVE);
 			const second = await seedUsageSubscription(SubscriptionStatus.ACTIVE);
@@ -265,7 +265,7 @@ describe.skipIf(skip !== null)("POST /usage_records (real PostgreSQL)", () => {
 
 			expect(original.status).toBe(201);
 			expect(replay).toEqual({
-				status: 400,
+				status: 422,
 				body: { error: { code: "IDEMPOTENCY_KEY_REUSE" } },
 			});
 			expect(await storedQuantities(first.itemId)).toEqual([5]);
@@ -302,7 +302,7 @@ describe.skipIf(skip !== null)("POST /usage_records (real PostgreSQL)", () => {
 				.sort();
 
 		expect(stored).toHaveLength(1);
-		expect(statusesFor(true)).toEqual([201, 409, 409, 409, 409, 409]);
-		expect(statusesFor(false)).toEqual([400, 400, 400, 400, 400, 400]);
+		expect(statusesFor(true)).toEqual([200, 200, 200, 200, 200, 201]);
+		expect(statusesFor(false)).toEqual([422, 422, 422, 422, 422, 422]);
 	});
 });

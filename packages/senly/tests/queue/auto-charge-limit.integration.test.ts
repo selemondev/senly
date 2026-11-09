@@ -15,6 +15,7 @@ import {
 	shutdownWorkers,
 } from "@/core/queue/workers/worker.config";
 import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
+import { DEFAULT_DUNNING_CONFIG } from "@/core/subscriptions/retry-policy";
 import type { PaymentContext } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
@@ -47,6 +48,7 @@ describe.skipIf(skip !== null)(
 			workers = createWorkers({
 				context: {
 					options: { version: DEFAULT_VERSION },
+					dunning: DEFAULT_DUNNING_CONFIG,
 					version: DEFAULT_VERSION,
 					appName: "test",
 					baseURL: "https://merchant.example.com",

@@ -54,7 +54,7 @@ describe.skipIf(skip !== null)(
 			queues = createQueues({ connection: redis.connection, prefix });
 
 			const dependencies: WorkerDependencies = {
-				context: {} as PaymentContext,
+				context: { options: {} } as unknown as PaymentContext,
 				connection: redis.connection,
 				prefix,
 				adapter: database.adapter,

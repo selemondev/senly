@@ -105,7 +105,10 @@ describe.skipIf(skip !== null)(
 			const worker = new Worker(
 				queues.payment.name,
 				async (job) => {
-					processed.push(job.data.data.phone_number);
+					const initiated = await kit.internalAdapter.findPaymentIntentById(
+						job.data.data.payment_intent_id,
+					);
+					processed.push(initiated!.phone_number);
 				},
 				{ connection: redis.connection },
 			);

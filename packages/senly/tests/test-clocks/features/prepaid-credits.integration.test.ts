@@ -233,10 +233,10 @@ describe.skipIf(unavailable !== null)(
 			});
 			expect(await meterUsage()).toMatchObject({
 				measured_usage: 150,
-				available_credits: PACK_UNITS,
+				available_credits: 0,
 			});
 
-			await app.advance(clock.id, new Date("2030-02-01T00:00:01Z"));
+			await app.advance(clock.id, new Date("2030-02-01T01:00:01Z"));
 			const renewal = await app.waitFor(
 				async () =>
 					(await invoices()).find((row) => row.id !== firstInvoice?.id),

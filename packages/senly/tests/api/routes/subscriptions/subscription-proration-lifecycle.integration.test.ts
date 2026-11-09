@@ -1,4 +1,5 @@
 import {
+	AuditActor,
 	CollectionMethod,
 	Currency,
 	PaymentProviders,
@@ -19,6 +20,7 @@ import {
 import { startSubscriptionProrationAutoCharge } from "@/core/api/routes/subscriptions/index";
 import { runWithTransaction } from "@/core/context/transaction";
 import { stripPrefix } from "@/core/db/utils";
+import { finalizeSubscriptionDraftsInTransaction } from "@/core/invoices/finalize-invoice";
 import { createQueues } from "@/core/queue/queues/queue.config";
 import { handleSubscriptionRenewal } from "@/core/queue/workers/worker";
 import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
@@ -179,7 +181,7 @@ describe.skipIf(skip !== null)(
 
 		const markInvoicesPaid = (subscriptionId: string) =>
 			kit.pool.query(
-				"update invoices set status = 'PAID', amount_paid = total, amount_due = 0, paid_at = now(), finalized_at = coalesce(finalized_at, now()) where subscription_id = $1",
+				"update invoices set status = 'PAID', amount_paid = total, amount_due = 0, paid_at = now(), finalized_at = coalesce(finalized_at, now()), number = coalesce(number, 'T' || substr(replace(id::text, '-', ''), 1, 19)) where subscription_id = $1",
 				[stripPrefix(subscriptionId)],
 			);
 
@@ -223,7 +225,7 @@ describe.skipIf(skip !== null)(
 				pending_proration_adjustment: number;
 				pending_proration_tax: number;
 			}>(
-				"select pending_proration_adjustment, pending_proration_tax from subscriptions where id = $1",
+				"select pending_proration_adjustment::int as pending_proration_adjustment, pending_proration_tax::int as pending_proration_tax from subscriptions where id = $1",
 				[stripPrefix(subscriptionId)],
 			);
 			return rows[0]!;
@@ -273,9 +275,21 @@ describe.skipIf(skip !== null)(
 				await markInvoicesPaid(subscription.id);
 				await midPeriod(subscription.id);
 				for (const price of [mid, top]) {
-					await kit.internalAdapter.updateSubscription(subscription.id, {
-						items: [{ price_id: price.id, quantity: 1 }],
-						proration_behavior: ProrationBehavior.ALWAYS_INVOICE,
+					await runWithTransaction(kit.adapter, async () => {
+						await kit.internalAdapter.updateSubscription(subscription.id, {
+							items: [{ price_id: price.id, quantity: 1 }],
+							proration_behavior: ProrationBehavior.ALWAYS_INVOICE,
+						});
+						await finalizeSubscriptionDraftsInTransaction(
+							kit.internalAdapter,
+							subscription.id,
+							SUBSCRIPTION_PRORATION_UPDATE_PURPOSE,
+							{
+								apiVersion: DEFAULT_VERSION,
+								requestId: "proration-lifecycle-test",
+								audit: { actor_type: AuditActor.API },
+							},
+						);
 					});
 				}
 				return subscription;
@@ -530,6 +544,14 @@ describe.skipIf(skip !== null)(
 				return end;
 			};
 
+			const prorationBalanceCredits = async (customerId: string) => {
+				const { rows } = await kit.pool.query<{ amount: number }>(
+					"select amount::int from customer_balance_transactions where customer_id = $1 and type = 'PRORATION_CREDIT' order by created_at",
+					[stripPrefix(customerId)],
+				);
+				return rows.map((row) => row.amount);
+			};
+
 			test("writes no KES 0 final invoice and keeps the unplaced credit on the canceled subscription and its event", async () => {
 				const pro = await seedPrice(20_000);
 				const basic = await seedPrice(10_000, pro.product_id);
@@ -552,9 +574,13 @@ describe.skipIf(skip !== null)(
 				const canceled = await kit.internalAdapter.findSubscriptionById(
 					subscription.id,
 				);
-				expect(canceled).toMatchObject({
-					status: "CANCELED",
-					unapplied_credit: 5_000,
+				expect(canceled).toMatchObject({ status: "CANCELED" });
+				expect(await prorationBalanceCredits(subscription.customer_id)).toEqual(
+					[5_000],
+				);
+				expect(await pendingProration(subscription.id)).toEqual({
+					pending_proration_adjustment: 0,
+					pending_proration_tax: 0,
 				});
 				expect(
 					(await invoicesOf(subscription.id)).map((invoice) => [
@@ -563,10 +589,7 @@ describe.skipIf(skip !== null)(
 					]),
 				).toEqual([["PAID", 20_000]]);
 				expect(await canceledEventSubscription(subscription.id)).toEqual([
-					expect.objectContaining({
-						status: "CANCELED",
-						unapplied_credit: 5_000,
-					}),
+					expect.objectContaining({ status: "CANCELED" }),
 				]);
 			});
 
@@ -581,7 +604,10 @@ describe.skipIf(skip !== null)(
 
 				expect(
 					await kit.internalAdapter.findSubscriptionById(subscription.id),
-				).toMatchObject({ status: "CANCELED", unapplied_credit: 0 });
+				).toMatchObject({ status: "CANCELED" });
+				expect(await prorationBalanceCredits(subscription.customer_id)).toEqual(
+					[],
+				);
 				expect(await invoicesOf(subscription.id)).toHaveLength(1);
 			});
 		});

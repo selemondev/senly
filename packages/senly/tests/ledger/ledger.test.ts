@@ -245,13 +245,13 @@ describe("posting builders", () => {
 		expect(group.legs[1]!.direction).toBe(LedgerDirection.CREDIT);
 	});
 
-	it("creditsGrantedPosting is balanced: DEBIT REVENUE / CREDIT CREDITS_LIABILITY", () => {
+	it("creditsGrantedPosting is balanced: DEBIT REVENUE / CREDIT CUSTOMER_BALANCE", () => {
 		const group = creditsGrantedPosting({ amount: 500, sourceId: "cg_1" });
 		const { debit, credit } = sumByDirection(group);
 		expect(debit).toBe(credit);
 		expect(group.legs[0]!.account).toBe(LedgerAccount.REVENUE);
 		expect(group.legs[0]!.direction).toBe(LedgerDirection.DEBIT);
-		expect(group.legs[1]!.account).toBe(LedgerAccount.CREDITS_LIABILITY);
+		expect(group.legs[1]!.account).toBe(LedgerAccount.CUSTOMER_BALANCE);
 		expect(group.legs[1]!.direction).toBe(LedgerDirection.CREDIT);
 	});
 

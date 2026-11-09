@@ -1,4 +1,5 @@
 import { ApiError } from "@senly/errors";
+import { UnrecoverableError } from "bullmq";
 import { describe, expect, test, vi } from "vitest";
 
 import { createProviderCircuitBreakers } from "@/core/circuit-breaker";
@@ -152,7 +153,7 @@ describe("payment progress events", () => {
 			throw new ApiError("Invalid phone number.", "invalid_phone", 400);
 		});
 
-		expect(outcome).toBeInstanceOf(ApiError);
+		expect(outcome).toBeInstanceOf(UnrecoverableError);
 		expect(events.map((event) => event.type)).toEqual([
 			"payment_intent.prompt_requested",
 			"payment_intent.prompt_rejected",
