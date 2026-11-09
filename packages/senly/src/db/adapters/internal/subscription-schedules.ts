@@ -358,7 +358,8 @@ export const createSubscriptionScheduleMethods = (
 							? {
 									id: price.id,
 									type: price.type,
-									active: price.active && !price.archived_at,
+									active: price.active,
+									archived_at: price.archived_at,
 									billing_interval: price.billing_interval,
 									billing_interval_count: price.billing_interval_count,
 								}

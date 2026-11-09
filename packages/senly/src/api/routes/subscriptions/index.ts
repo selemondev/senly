@@ -83,6 +83,7 @@ import {
 	latestPromptAt,
 	withInitiationNotBefore,
 } from "@/core/payments/initiation-attempt";
+import { priceAvailability } from "@/core/prices/availability";
 import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
 import {
 	enqueueInvoiceAutoCharge,
@@ -960,7 +961,7 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 								);
 							}
 
-							if (!price.active) {
+							if (priceAvailability(price) !== "available") {
 								throw new ApiError(
 									`Price '${item.price_id}' is not active`,
 									"PRICE_NOT_ACTIVE",
@@ -1712,7 +1713,7 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 							);
 						}
 
-						if (!price.active) {
+						if (priceAvailability(price) !== "available") {
 							throw new ApiError(
 								`Price '${item.price_id}' is not active`,
 								"PRICE_NOT_ACTIVE",
