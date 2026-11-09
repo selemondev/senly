@@ -6,7 +6,10 @@ import {
 	DOMAIN_LANE_BASE,
 	matchDomainRoute,
 } from "../src/lanes/domain";
-import { TEST_CLOCK_TIMELINE_LIMIT } from "../src/lanes/domain/contract";
+import {
+	TEST_CLOCK_ADVANCING_REASON,
+	TEST_CLOCK_TIMELINE_LIMIT,
+} from "../src/lanes/domain/contract";
 import type { TestClockSummary } from "../src/lanes/domain/contract";
 import type { DomainContext } from "../src/lanes/domain/read";
 import {
@@ -314,6 +317,23 @@ describe("test clock writes", () => {
 		expect(
 			(await rejection(() => deleteTestClock(missing.api, CLOCK_ID))).code,
 		).toBe("unknown_test_clock");
+	});
+
+	it("refuses to delete an advancing clock with the shared advancing reason", async () => {
+		const { api } = clockApi({
+			delete: async () => {
+				throw refusal(
+					409,
+					"TEST_CLOCK_ADVANCING",
+					"This test clock is already advancing. Wait for `test_clock.ready`, then advance again.",
+				);
+			},
+		});
+		const error = await rejection(() => deleteTestClock(api, CLOCK_ID));
+		expect([error.code, error.message]).toEqual([
+			"test_clock_advancing",
+			`${TEST_CLOCK_ADVANCING_REASON}. Wait for the advance to finish, then delete the clock.`,
+		]);
 	});
 
 	it("reports test clocks off when the app's core has none", async () => {

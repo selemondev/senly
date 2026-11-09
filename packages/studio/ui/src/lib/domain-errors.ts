@@ -1,5 +1,6 @@
 import { toast } from "@senly/ui/toast";
 
+import { TEST_CLOCK_ADVANCING_REASON } from "../../../src/lanes/domain/contract";
 import type { DomainErrorCode } from "../../../src/lanes/domain/contract";
 import { ConnectorError } from "./connector";
 import type { ConnectorFailureKind } from "./connector";
@@ -183,7 +184,7 @@ const LANE_COPY: Record<DomainErrorCode, LaneCopy> = {
 		body: "This instance has no test clock with that id; it may have been deleted. Find the clock in the list.",
 	},
 	test_clock_advancing: {
-		title: "This test clock is already advancing",
+		title: TEST_CLOCK_ADVANCING_REASON,
 		body: "Wait for the advance to finish, then advance again.",
 	},
 	test_clock_payment_in_progress: {

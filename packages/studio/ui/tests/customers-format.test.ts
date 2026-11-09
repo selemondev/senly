@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
 
 import type { CustomerSummary } from "../../src/lanes/domain/contract";
-import { formatDate, formatMoney, statusTone } from "../src/lib/domain-format";
+import {
+	formatDate,
+	formatMoney,
+	PAYMENT_INTENT_STATUS_TONES,
+	SUBSCRIPTION_STATUS_TONES,
+	toneOf,
+	TRANSACTION_STATUS_TONES,
+} from "../src/lib/domain-format";
 import { customerName } from "../src/routes/customers/format";
 
 const customer = (patch: Partial<CustomerSummary>): CustomerSummary => ({
@@ -39,23 +46,29 @@ describe("customerName", () => {
 	});
 });
 
-describe("statusTone", () => {
+describe("status tones", () => {
 	it("separates settled money from failed money", () => {
-		expect(statusTone("SUCCEEDED")).toBe("positive");
-		expect(statusTone("COMPLETED")).toBe("positive");
-		expect(statusTone("ACTIVE")).toBe("positive");
-		expect(statusTone("PAID")).toBe("positive");
-		expect(statusTone("FAILED")).toBe("negative");
+		expect(PAYMENT_INTENT_STATUS_TONES.SUCCEEDED).toBe("positive");
+		expect(TRANSACTION_STATUS_TONES.COMPLETED).toBe("positive");
+		expect(SUBSCRIPTION_STATUS_TONES.ACTIVE).toBe("positive");
+		expect(PAYMENT_INTENT_STATUS_TONES.FAILED).toBe("negative");
+		expect(TRANSACTION_STATUS_TONES.FAILED).toBe("negative");
 	});
 
 	it("tones in-flight states blue", () => {
-		for (const status of ["OPEN", "PENDING", "PROCESSING", "TRIALING"]) {
-			expect(statusTone(status)).toBe("info");
-		}
+		expect(TRANSACTION_STATUS_TONES.PENDING).toBe("info");
+		expect(PAYMENT_INTENT_STATUS_TONES.PROCESSING).toBe("info");
+		expect(SUBSCRIPTION_STATUS_TONES.TRIALING).toBe("info");
 	});
 
-	it("reads a status whatever case it arrives in", () => {
-		expect(statusTone("succeeded")).toBe("positive");
+	it("reads a status the contract types as text through the entity's map, neutral when unknown", () => {
+		expect(toneOf(PAYMENT_INTENT_STATUS_TONES, "REQUIRES_ACTION")).toBe(
+			"warning",
+		);
+		expect(toneOf(PAYMENT_INTENT_STATUS_TONES, "toString")).toBe("neutral");
+		expect(toneOf(PAYMENT_INTENT_STATUS_TONES, "SOMETHING_NEW")).toBe(
+			"neutral",
+		);
 	});
 });
 

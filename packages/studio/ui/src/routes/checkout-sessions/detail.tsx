@@ -30,7 +30,11 @@ import {
 } from "../../components/related-cards";
 import { StatusBadge } from "../../components/status-badge";
 import { physicalId, READ_ONLY_REASON } from "../../lib/detail-copy";
-import { formatMoney, shortId, statusTone } from "../../lib/domain-format";
+import {
+	CHECKOUT_SESSION_STATUS_TONES,
+	formatMoney,
+	shortId,
+} from "../../lib/domain-format";
 import { useCheckoutSession } from "../../lib/queries";
 import { useRegisterActions } from "../../shell/action-registry";
 import type { StudioAction } from "../../shell/action-registry";
@@ -63,7 +67,7 @@ export const CheckoutSessionStatusBadge = ({
 }: {
 	status: CheckoutSessionStatus;
 }): ReactElement => (
-	<StatusBadge tone={statusTone(status)}>
+	<StatusBadge tone={CHECKOUT_SESSION_STATUS_TONES[status]}>
 		{CHECKOUT_SESSION_STATUS_LABELS[status]}
 	</StatusBadge>
 );

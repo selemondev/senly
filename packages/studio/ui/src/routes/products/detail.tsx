@@ -52,7 +52,7 @@ import {
 	READ_ONLY_REASON,
 } from "../../lib/detail-copy";
 import { explainDomainError } from "../../lib/domain-errors";
-import { formatMoney, shortId, statusTone } from "../../lib/domain-format";
+import { formatMoney, shortId } from "../../lib/domain-format";
 import {
 	studioQueryKeys,
 	useAttachBenefitProduct,
@@ -72,6 +72,7 @@ import { initialEventsSearch } from "../events/search";
 import "../domain.css";
 import { duplicatePriceForm } from "../prices/price-form";
 import type { PriceFormValues } from "../prices/price-form";
+import { priceStatus, PriceStatusBadge } from "../prices/status";
 import {
 	PartialPriceAlert,
 	PriceArchiveDialog,
@@ -397,22 +398,14 @@ const priceColumns = (
 		header: "Status",
 		kind: "status",
 		priority: 1,
-		cell: (price) => {
-			const status =
-				price.archivedAt !== null
-					? "Archived"
-					: price.active
-						? "Active"
-						: "Inactive";
-			return (
-				<StatusCell>
-					<StatusBadge tone={statusTone(status)}>{status}</StatusBadge>
-					{price.id === defaultPriceId ? (
-						<StatusBadge tone="neutral">Default</StatusBadge>
-					) : null}
-				</StatusCell>
-			);
-		},
+		cell: (price) => (
+			<StatusCell>
+				<PriceStatusBadge price={price} />
+				{price.id === defaultPriceId ? (
+					<StatusBadge tone="neutral">Default</StatusBadge>
+				) : null}
+			</StatusCell>
+		),
 	},
 	{
 		id: "created",
@@ -455,7 +448,7 @@ const priceActionsColumn = ({
 				>
 					<CopyPlus aria-hidden="true" />
 				</Button>
-				{price.archivedAt === null ? (
+				{priceStatus(price) !== "archived" ? (
 					<Button
 						variant="ghost"
 						size="icon-sm"

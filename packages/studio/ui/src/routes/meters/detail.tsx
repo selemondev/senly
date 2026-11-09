@@ -30,7 +30,7 @@ import { RelatedCard } from "../../components/related-cards";
 import { StatusBadge } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { READ_ONLY_REASON } from "../../lib/detail-copy";
-import { orDash, statusTone } from "../../lib/domain-format";
+import { orDash } from "../../lib/domain-format";
 import { useMeter } from "../../lib/queries";
 import { useRegisterActions } from "../../shell/action-registry";
 import type { StudioAction } from "../../shell/action-registry";
@@ -38,7 +38,7 @@ import { useConnection } from "../../shell/connection";
 import { useDomainClient } from "../customers/client";
 
 import "../domain.css";
-import { priceStatus } from "../prices/detail";
+import { priceStatus, PriceStatusBadge } from "../prices/status";
 import {
 	formatBilling,
 	formatPriceAmount,
@@ -163,10 +163,7 @@ const PRICE_COLUMNS: ReadonlyArray<DomainColumn<PriceListRow>> = [
 		header: "Status",
 		kind: "status",
 		priority: 2,
-		cell: (price) => {
-			const status = priceStatus(price);
-			return <StatusBadge tone={statusTone(status)}>{status}</StatusBadge>;
-		},
+		cell: (price) => <PriceStatusBadge price={price} />,
 	},
 ];
 
@@ -333,7 +330,7 @@ export const MeterDetailPage = (): ReactElement => {
 	const recordReason =
 		readOnly ?? (meter.active ? null : "this meter is inactive");
 	const activePrices = prices.filter(
-		(price) => price.active && price.archivedAt === null,
+		(price) => priceStatus(price) === "active",
 	).length;
 	const aggregation = meterAggregation(meter);
 
