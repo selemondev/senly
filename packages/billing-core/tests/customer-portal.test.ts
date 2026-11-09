@@ -158,6 +158,14 @@ describe("subscription actions", () => {
 		expect(canResumePortalSubscription(undefined)).toBe(false);
 	});
 
+	it("refuses to resume a canceled plan that still carries cancelAtPeriodEnd", () => {
+		expect(
+			canResumePortalSubscription(
+				subscription({ status: "canceled", cancelAtPeriodEnd: true }),
+			),
+		).toBe(false);
+	});
+
 	it("maps the subscription interval to a pricing interval", () => {
 		expect(portalInterval(subscription({ interval: "year" }))).toBe("yearly");
 		expect(portalInterval(subscription())).toBe("monthly");
