@@ -35,7 +35,10 @@ import type { Job } from "bullmq";
 import { DelayedError, UnrecoverableError } from "bullmq";
 import * as z from "zod";
 
-import { getCompletedAgentOrderUpdate } from "@/core/agents/order-state-machine";
+import {
+	AGENT_ORDER_COMPLETE_SOURCES,
+	getCompletedAgentOrderUpdate,
+} from "@/core/agents/order-state-machine";
 import { emitEvent } from "@/core/api/utils/emit-events";
 import { buildEventData, getErrorMeta } from "@/core/api/utils/event-schema";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
@@ -1814,7 +1817,7 @@ const settlePaymentCallback = async (
 										execute: () =>
 											internalAdapter.updateAgentOrderIfStatus(
 												stripPrefix(agentOrder.id),
-												[AgentOrderStatus.CHECKOUT_CREATED],
+												AGENT_ORDER_COMPLETE_SOURCES,
 												getCompletedAgentOrderUpdate(agentOrder),
 											),
 										event: (order) =>
@@ -1994,7 +1997,7 @@ const settlePaymentCallback = async (
 							execute: () =>
 								internalAdapter.updateAgentOrderIfStatus(
 									stripPrefix(agentOrder.id),
-									[AgentOrderStatus.CHECKOUT_CREATED],
+									AGENT_ORDER_COMPLETE_SOURCES,
 									getCompletedAgentOrderUpdate(agentOrder),
 								),
 							event: (order) =>

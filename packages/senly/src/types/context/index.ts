@@ -2024,14 +2024,6 @@ export interface InternalAdapter<
 	findAgentQuoteById(quote_id: string): Promise<AgentQuoteRecord | null>;
 	acceptOpenAgentQuote(quote_id: string): Promise<AgentQuoteRecord | null>;
 	expireOpenAgentQuote(quote_id: string): Promise<AgentQuoteRecord | null>;
-	updateAgentQuote(
-		quote_id: string,
-		data: {
-			status?: AgentQuoteStatus;
-			accepted_at?: number | null;
-			metadata?: Metadata;
-		},
-	): Promise<AgentQuoteRecord>;
 	listAgentQuotes(
 		limit?: number,
 		starting_after?: string,

@@ -1,6 +1,7 @@
 import { ApiError, EndpointError } from "@senly/errors";
 import {
 	AgentOrderStatus,
+	AuditActor,
 	BenefitGrantStatus,
 	BenefitType,
 	CheckoutSessionStatus,
@@ -29,6 +30,7 @@ import {
 	cancelPaymentIntent,
 	confirmPaymentIntent,
 } from "@/core/api/routes/payment-intents";
+import { expireOpenCheckoutSession } from "@/core/checkout/expire-session";
 import { stripPrefix } from "@/core/db/utils";
 import { handlePaymentCallbackDurable } from "@/core/queue/workers/worker";
 import {
@@ -1022,6 +1024,52 @@ describe.skipIf(skip !== null)("agent purchase flow (real PostgreSQL)", () => {
 				ready.order.id,
 			),
 		).toBeNull();
+	}, 30_000);
+
+	test("issues a new checkout session after the previous one expires", async () => {
+		await kit.reset();
+		const pending = await createPendingOrder();
+		await invoke(approveAgentOrder(rateLimiters), context, {
+			params: { id: pending.order.id },
+			body: {
+				approved_by_type: "human",
+				approved_by_id: "operator-1",
+			},
+		});
+		const checkoutInput = {
+			payment_method_id: pending.paymentMethod.id,
+			success_url: "/success",
+			cancel_url: "/cancel",
+		};
+		const first = checkoutResultSchema.parse(
+			await (
+				await invoke(createAgentOrderCheckoutSession(rateLimiters), context, {
+					params: { id: pending.order.id },
+					body: checkoutInput,
+				})
+			).json(),
+		);
+		await expireOpenCheckoutSession(
+			context,
+			stripPrefix(first.checkout_session.id),
+			AuditActor.SYSTEM,
+		);
+		const orderAfterExpiry = await kit.internalAdapter.findAgentOrderById(
+			pending.order.id,
+		);
+		expect(orderAfterExpiry?.status).toBe(AgentOrderStatus.CHECKOUT_CREATED);
+
+		const replacement = await invoke(
+			createAgentOrderCheckoutSession(rateLimiters),
+			context,
+			{ params: { id: pending.order.id }, body: checkoutInput },
+		);
+		expect(replacement.status).toBe(201);
+		const second = checkoutResultSchema.parse(await replacement.json());
+		expect(second.checkout_session.id).not.toBe(first.checkout_session.id);
+		expect(second.checkout_session.status).toBe(CheckoutSessionStatus.OPEN);
+		expect(second.order.status).toBe(AgentOrderStatus.CHECKOUT_CREATED);
+		expect(second.order.checkout_session_id).toBe(second.checkout_session.id);
 	}, 30_000);
 
 	test("rechecks approval deadlines at locked commit points", async () => {
