@@ -30,6 +30,7 @@ import {
 	type VoidInvoiceWriter,
 	voidSubscriptionInvoicesInTransaction,
 } from "@/core/invoices/void-invoice";
+import { refuseAmountAboveMpesaLimit } from "@/core/payments/money-scale";
 import type {
 	CheckoutSessionResponse,
 	EventResponse,
@@ -204,6 +205,7 @@ export const startCheckoutSubscription = async (
 		)
 	).filter((invoice) => invoice.status === InvoiceStatus.DRAFT);
 	if (firstDraft) {
+		refuseAmountAboveMpesaLimit(firstDraft.amount_due);
 		await internalAdapter.lockInvoiceWithOwners(stripPrefix(firstDraft.id));
 		for (const stray of await internalAdapter.findPaymentIntentsByInvoice(
 			stripPrefix(firstDraft.id),
