@@ -139,6 +139,22 @@ app.all("/api/billing/*", (c) => billing.handler(c.req.raw));
 export default app;
 ```
 
+The handler serves the routes a buyer's browser, M-PESA or a buyer's software calls, each one guarded by a token in its URL, a Safaricom check or a license key:
+
+| Group                  | Routes                                                                                                               |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| Checkout page          | `GET /checkout/sessions/public/:token`, `POST …/pay`, `POST …/discount`                                              |
+| Invoice payment page   | `GET /pay/:token`, `POST /pay/:token`, `GET /pay/:token/status`, `GET /pay/:token/receipt.pdf`                       |
+| Payment links          | `GET /payment_links/public/:token`, `POST /payment_links/public/:token/sessions`                                     |
+| Customer portal        | `/customer_portal/:token` and its invoices, payment methods, subscriptions and usage routes                          |
+| Benefits portal        | `GET /benefits/portal/:token`, `GET /benefits/portal/:token/files/:fileId`                                           |
+| License key validation | `POST /license_keys/validate`                                                                                        |
+| M-PESA callbacks       | `POST /payment_intents/callback`, `POST /providers/daraja/c2b/validation`, `POST /providers/daraja/c2b/confirmation` |
+| Plugin routes          | The Better Auth, GitHub, Discord and tunnel plugin routes                                                            |
+| Test clocks            | `/test_clocks` routes, in development only                                                                           |
+
+Every other operation runs from server code, such as `billing.refunds.create(...)`, and answers `404` over HTTP. In development, `senly trigger` and Studio's API reference also reach those operations over HTTP with a token made from the app's secret.
+
 </Step>
 <Step>
 

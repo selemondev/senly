@@ -720,6 +720,8 @@ Events that need a test clock need `testClocks: true` in `createSenly`; the cloc
 
 `trigger` writes test records only to an app on the same machine. For any event, it refuses with exit code `3` and `APP_NOT_LOCAL` when the app's URL isn't `localhost`, a `*.localhost` name or a loopback address. `--allow-remote` lifts the check for an app on another host.
 
+`trigger` needs the app's secret, read from `secret` in the billing file or from `SENLY_WEBHOOK_SECRET`, and an app running with `NODE_ENV=development`. Without the secret, it refuses with exit code `3` and `APP_SECRET_MISSING` before it calls the app.
+
 ### Test payments on a real phone
 
 `payment.succeeded`, `payment.failed` and `payment.cancelled` run a test payment through the dev tunnel instead. Start [`listen`](#listen) in another terminal first to watch the payment events arrive.
