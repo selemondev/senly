@@ -18,6 +18,11 @@ import {
 	evaluateAgentAuthorizationPolicy,
 } from "@/core/agents/commerce";
 import {
+	AGENT_ORDER_APPROVE_SOURCES,
+	AGENT_ORDER_COMPLETE_SOURCES,
+	AGENT_ORDER_CREATE_CHECKOUT_SOURCES,
+	AGENT_ORDER_EXPIRE_SOURCES,
+	AGENT_ORDER_REJECT_SOURCES,
 	canCreateAgentCheckoutSession,
 	getAgentApprovalUpdate,
 	getCheckoutCreatedAgentOrderUpdate,
@@ -185,7 +190,7 @@ const expireAgentOrder = async (
 			execute: () =>
 				ctx.context.internalAdapter.updateAgentOrderIfStatus(
 					stripPrefix(order.id),
-					[AgentOrderStatus.REQUIRES_APPROVAL, AgentOrderStatus.APPROVED],
+					AGENT_ORDER_EXPIRE_SOURCES,
 					getExpiredAgentOrderUpdate(order),
 				),
 			event: (expiredOrder) =>
@@ -2100,10 +2105,7 @@ export const approveAgentOrder = (rateLimiter: RateLimiters) =>
 				async () => {
 					const approvalNow = nowUnix();
 					if (
-						[
-							AgentOrderStatus.REQUIRES_APPROVAL,
-							AgentOrderStatus.APPROVED,
-						].includes(existing.status) &&
+						AGENT_ORDER_EXPIRE_SOURCES.includes(existing.status) &&
 						approvalWindowElapsed(existing, approvalNow)
 					) {
 						await expireAgentOrder(ctx, existing);
@@ -2113,12 +2115,7 @@ export const approveAgentOrder = (rateLimiter: RateLimiters) =>
 							409,
 						);
 					}
-					if (
-						[
-							AgentOrderStatus.REQUIRES_APPROVAL,
-							AgentOrderStatus.APPROVED,
-						].includes(existing.status)
-					) {
+					if (AGENT_ORDER_EXPIRE_SOURCES.includes(existing.status)) {
 						const duplicate =
 							await ctx.context.internalAdapter.findAgentOrderApprovalByApprover(
 								orderId,
@@ -2126,7 +2123,7 @@ export const approveAgentOrder = (rateLimiter: RateLimiters) =>
 							);
 						if (duplicate) return ctx.json(existing, { status: 200 });
 					}
-					if (existing.status !== AgentOrderStatus.REQUIRES_APPROVAL) {
+					if (!AGENT_ORDER_APPROVE_SOURCES.includes(existing.status)) {
 						throw new ApiError(
 							`Agent order ${ctx.params.id} does not accept approvals`,
 							"AGENT_ORDER_APPROVAL_NOT_REQUIRED",
@@ -2144,7 +2141,7 @@ export const approveAgentOrder = (rateLimiter: RateLimiters) =>
 										const lockedOrder =
 											await ctx.context.internalAdapter.updateAgentOrderIfStatus(
 												orderId,
-												[AgentOrderStatus.REQUIRES_APPROVAL],
+												AGENT_ORDER_APPROVE_SOURCES,
 												{ status: AgentOrderStatus.REQUIRES_APPROVAL },
 											);
 										if (!lockedOrder) {
@@ -2218,7 +2215,7 @@ export const approveAgentOrder = (rateLimiter: RateLimiters) =>
 										const updatedOrder =
 											await ctx.context.internalAdapter.updateAgentOrderIfStatus(
 												orderId,
-												[AgentOrderStatus.REQUIRES_APPROVAL],
+												AGENT_ORDER_APPROVE_SOURCES,
 												getAgentApprovalUpdate(lockedOrder, {
 													approval_count: approvalCount,
 													approved_by_id: ctx.body.approved_by_id,
@@ -2311,10 +2308,7 @@ export const approveAgentOrder = (rateLimiter: RateLimiters) =>
 									await ctx.context.internalAdapter.findAgentOrderById(orderId);
 								if (
 									currentOrder &&
-									[
-										AgentOrderStatus.REQUIRES_APPROVAL,
-										AgentOrderStatus.APPROVED,
-									].includes(currentOrder.status)
+									AGENT_ORDER_EXPIRE_SOURCES.includes(currentOrder.status)
 								) {
 									await expireAgentOrder(ctx, currentOrder);
 								}
@@ -2439,10 +2433,7 @@ export const rejectAgentOrder = (rateLimiter: RateLimiters) =>
 				),
 				async () => {
 					if (
-						[
-							AgentOrderStatus.REQUIRES_APPROVAL,
-							AgentOrderStatus.APPROVED,
-						].includes(existing.status) &&
+						AGENT_ORDER_EXPIRE_SOURCES.includes(existing.status) &&
 						approvalWindowElapsed(existing)
 					) {
 						await expireAgentOrder(ctx, existing);
@@ -2459,12 +2450,7 @@ export const rejectAgentOrder = (rateLimiter: RateLimiters) =>
 					) {
 						return ctx.json(existing, { status: 200 });
 					}
-					if (
-						![
-							AgentOrderStatus.REQUIRES_APPROVAL,
-							AgentOrderStatus.APPROVED,
-						].includes(existing.status)
-					) {
+					if (!AGENT_ORDER_REJECT_SOURCES.includes(existing.status)) {
 						throw new ApiError(
 							`Agent order ${ctx.params.id} cannot be rejected in status ${existing.status}`,
 							"AGENT_ORDER_REJECTION_NOT_ALLOWED",
@@ -2565,10 +2551,7 @@ export const rejectAgentOrder = (rateLimiter: RateLimiters) =>
 									await ctx.context.internalAdapter.findAgentOrderById(orderId);
 								if (
 									currentOrder &&
-									[
-										AgentOrderStatus.REQUIRES_APPROVAL,
-										AgentOrderStatus.APPROVED,
-									].includes(currentOrder.status)
+									AGENT_ORDER_EXPIRE_SOURCES.includes(currentOrder.status)
 								) {
 									await expireAgentOrder(ctx, currentOrder);
 								}
@@ -2825,10 +2808,7 @@ export const createAgentOrderCheckoutSession = (rateLimiter: RateLimiters) =>
 				),
 				async () => {
 					if (
-						[
-							AgentOrderStatus.REQUIRES_APPROVAL,
-							AgentOrderStatus.APPROVED,
-						].includes(order.status) &&
+						AGENT_ORDER_EXPIRE_SOURCES.includes(order.status) &&
 						approvalWindowElapsed(order)
 					) {
 						await expireAgentOrder(ctx, order);
@@ -3152,10 +3132,7 @@ export const createAgentOrderCheckoutSession = (rateLimiter: RateLimiters) =>
 								const updatedOrder =
 									await ctx.context.internalAdapter.updateAgentOrderIfStatus(
 										stripPrefix(order.id),
-										[
-											AgentOrderStatus.APPROVED,
-											AgentOrderStatus.CHECKOUT_CREATED,
-										],
+										AGENT_ORDER_CREATE_CHECKOUT_SOURCES,
 										getCheckoutCreatedAgentOrderUpdate(lockedCheckoutOrder, {
 											checkout_session_id: stripPrefix(linkedSession.id),
 											payment_intent_id: stripPrefix(paymentIntent.id),
@@ -3311,7 +3288,7 @@ export const createAgentOrderCheckoutSession = (rateLimiter: RateLimiters) =>
 									execute: () =>
 										ctx.context.internalAdapter.updateAgentOrderIfStatus(
 											stripPrefix(order.id),
-											[AgentOrderStatus.CHECKOUT_CREATED],
+											AGENT_ORDER_COMPLETE_SOURCES,
 											getCompletedAgentOrderUpdate(repairedOrderBefore),
 										),
 
@@ -3402,10 +3379,7 @@ export const createAgentOrderCheckoutSession = (rateLimiter: RateLimiters) =>
 								);
 							if (
 								currentOrder &&
-								[
-									AgentOrderStatus.REQUIRES_APPROVAL,
-									AgentOrderStatus.APPROVED,
-								].includes(currentOrder.status)
+								AGENT_ORDER_EXPIRE_SOURCES.includes(currentOrder.status)
 							) {
 								await expireAgentOrder(ctx, currentOrder);
 							}
