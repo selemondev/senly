@@ -776,7 +776,7 @@ export const ProductArchiveDialog = ({
 					<AlertDialogTitle>Archive this product?</AlertDialogTitle>
 					<AlertDialogDescription>
 						{priceCount === 0
-							? "Archiving hides this product from new checkouts. Existing subscriptions keep running."
+							? "It has no active prices. Existing subscriptions keep renewing."
 							: priceCount === 1
 								? "Its price stops selling in new checkouts, subscriptions and payment links. Existing subscriptions keep renewing."
 								: `Its ${priceCount} prices stop selling in new checkouts, subscriptions and payment links. Existing subscriptions keep renewing.`}
