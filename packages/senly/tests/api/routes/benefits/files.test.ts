@@ -177,7 +177,9 @@ describe("POST /benefits/:id/files (merchant upload)", () => {
 			true,
 		);
 		expect(body.storage_key.endsWith("/asset.zip")).toBe(true);
-		expect(storage.read(body.storage_key)?.toString()).toBe("zip-bytes-here");
+		expect(new TextDecoder().decode(storage.read(body.storage_key))).toBe(
+			"zip-bytes-here",
+		);
 		expect(created).toHaveLength(1);
 	});
 

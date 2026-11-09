@@ -299,18 +299,18 @@ describeIntegration.each(bindings)(
 				 values ($1, $2, $3, now())`,
 				[itemId, subscriptionId, priceId],
 			);
-			return { customerId, subscriptionId, itemId };
+			return { customerId, subscriptionId, itemId, priceId };
 		};
 
 		it("pages usage records both ways on (recorded_at, id)", async () => {
-			const { subscriptionId, itemId } = await seedSubscription();
+			const { subscriptionId, itemId, priceId } = await seedSubscription();
 			const rows = tiedRows();
 			for (const row of rows) {
 				await database.pool.query(
 					`insert into usage_records
-					   (id, subscription_id, subscription_item_id, quantity, recorded_at, idempotency_key)
-					 values ($1, $2, $3, 1, $4, $5)`,
-					[row.id, subscriptionId, itemId, row.at, `ur-key-${row.id}`],
+					   (id, subscription_id, subscription_item_id, price_id, quantity, recorded_at, idempotency_key)
+					 values ($1, $2, $3, $4, 1, $5, $6)`,
+					[row.id, subscriptionId, itemId, priceId, row.at, `ur-key-${row.id}`],
 				);
 			}
 			await expectKeysetPaging(
@@ -337,22 +337,21 @@ describeIntegration.each(bindings)(
 			);
 		}, 30_000);
 
-		it("pages subscription schedules both ways on (scheduled_at, id), soonest first", async () => {
+		it("pages subscription schedules both ways on (created_at, id), newest first", async () => {
 			const { customerId, subscriptionId } = await seedSubscription();
 			const rows = tiedRows();
 			for (const row of rows) {
 				await database.pool.query(
 					`insert into subscription_schedules
-					   (id, subscription_id, customer_id, scheduled_at,
-					    cancel_at_scheduled_time, updated_at)
-					 values ($1, $2, $3, $4, true, now())`,
+					   (id, subscription_id, customer_id, status, phases, created_at, updated_at)
+					 values ($1, $2, $3, 'COMPLETED', '[]'::jsonb, $4, now())`,
 					[row.id, subscriptionId, customerId, row.at],
 				);
 			}
 			await expectKeysetPaging(
 				(limit, after, before) =>
 					internal.listSubscriptionSchedules(limit, after, before),
-				inKeysetOrder(rows, "asc"),
+				inKeysetOrder(rows, "desc"),
 			);
 		}, 30_000);
 

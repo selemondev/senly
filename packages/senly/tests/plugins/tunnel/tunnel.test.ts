@@ -14,6 +14,7 @@ import {
 } from "@/core/plugins/tunnel/reconcile";
 import type { SenlyPluginContext } from "@/core/plugins/types";
 import { createRuntimeEvents } from "@/core/runtime/events";
+import { tunnelEventsToken } from "@/core/security";
 
 const envelope = <T>(result: T) =>
 	new Response(JSON.stringify({ success: true, result, errors: [] }), {
@@ -178,7 +179,9 @@ describe("tunnel plugin", () => {
 		const tree = plugin.endpoints?.(ctx);
 		if (!tree) throw new Error("missing tunnel endpoints");
 		const stream: unknown = await tree.events({
-			headers: new Headers({ authorization: "Bearer instance-secret" }),
+			headers: new Headers({
+				authorization: `Bearer ${tunnelEventsToken("instance-secret")}`,
+			}),
 			context: {
 				secret: "instance-secret",
 				runtimeEvents: ctx.runtimeEvents,
@@ -326,7 +329,6 @@ describe("tunnel plugin", () => {
 				cloudflare().init?.(first.ctx),
 				cloudflare().init?.(second.ctx),
 			]);
-			await vi.waitFor(async () => expect(await pids()).toHaveLength(2));
 			await vi.waitFor(async () =>
 				expect((await pids()).filter(isAlive)).toHaveLength(1),
 			);

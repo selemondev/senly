@@ -809,15 +809,28 @@ describe("buildOpenApiDocument", () => {
 				.flatMap(({ error }) => error.properties.code?.enum ?? []),
 		);
 
-		expect([...codes]).toEqual(["INTERNAL_SERVER_ERROR"]);
+		expect([...codes].sort()).toEqual([
+			"DATABASE_TRANSACTIONS_REQUIRED",
+			"INTERNAL_ERROR",
+			"INTERNAL_SERVER_ERROR",
+		]);
 	});
 
-	test("documents no 422, a status the server never sends", () => {
+	test("documents 422 only for a request that parses but cannot be carried out", () => {
 		expect(
-			errorResponses
-				.filter(({ status }) => status === "422")
-				.map(({ operationId }) => operationId),
-		).toEqual([]);
+			[
+				...new Set(
+					errorResponses
+						.filter(({ status }) => status === "422")
+						.flatMap(({ error }) => error.properties.code?.enum ?? []),
+				),
+			].sort(),
+		).toEqual([
+			"BENEFIT_INVALID_PROPERTIES",
+			"DISCOUNT_NOT_APPLICABLE",
+			"IDEMPOTENCY_KEY_REUSE",
+			"INVOICE_PAYMENT_AMOUNT_INVALID",
+		]);
 	});
 
 	test("documents the 400 a malformed body gets on every operation that validates one", () => {

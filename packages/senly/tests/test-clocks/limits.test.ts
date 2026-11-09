@@ -7,6 +7,7 @@ describe("latestAllowedAdvance", () => {
 		expect(
 			latestAllowedAdvance({
 				frozenTime: new Date("2030-01-31T00:00:00Z"),
+				zone: "UTC",
 				shortestInterval: { interval: "month", count: 1 },
 			}),
 		).toEqual({
@@ -19,6 +20,7 @@ describe("latestAllowedAdvance", () => {
 		expect(
 			latestAllowedAdvance({
 				frozenTime: new Date("2030-01-01T12:00:00Z"),
+				zone: "UTC",
 				shortestInterval: { interval: "week", count: 1 },
 			}),
 		).toEqual({
@@ -31,6 +33,7 @@ describe("latestAllowedAdvance", () => {
 		expect(
 			latestAllowedAdvance({
 				frozenTime: new Date("2030-08-31T00:00:00Z"),
+				zone: "UTC",
 				shortestInterval: { interval: "month", count: 3 },
 			}).at,
 		).toEqual(new Date("2031-02-28T00:00:00Z"));
@@ -40,6 +43,7 @@ describe("latestAllowedAdvance", () => {
 		expect(
 			latestAllowedAdvance({
 				frozenTime: new Date("2030-01-01T00:00:00Z"),
+				zone: "UTC",
 				shortestInterval: null,
 			}),
 		).toEqual({ at: new Date("2032-01-01T00:00:00Z"), limit: "two_years" });

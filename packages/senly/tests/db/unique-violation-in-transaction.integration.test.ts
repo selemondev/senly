@@ -211,7 +211,14 @@ describe.skipIf(skip !== null)(
 				customer.id,
 				[meter.id],
 			);
-			expect(balance?.available).toBe(15);
+			const {
+				rows: [row],
+			} = await kit.pool.query<{ available: string }>(
+				"select available from customer_meter_credit_balances where customer_id = $1 and meter_id = $2",
+				[stripPrefix(customer.id), stripPrefix(meter.id)],
+			);
+			expect(balance?.available).toBe(10);
+			expect(Number(row?.available)).toBe(15);
 			expect(await kit.adapter.count({ model: "customer_meter_credits" })).toBe(
 				1,
 			);

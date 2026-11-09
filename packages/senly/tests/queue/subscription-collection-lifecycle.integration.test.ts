@@ -29,6 +29,7 @@ import {
 	runInvoiceDunningAction,
 } from "@/core/queue/workers/worker";
 import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
+import { DEFAULT_DUNNING_CONFIG } from "@/core/subscriptions/retry-policy";
 import type { InternalAdapter, PaymentContext } from "@/core/types/context";
 import type {
 	InternalQueues,
@@ -65,6 +66,7 @@ describe.skipIf(skip !== null)(
 			});
 			context = {
 				options: { version: DEFAULT_VERSION },
+				dunning: DEFAULT_DUNNING_CONFIG,
 				version: DEFAULT_VERSION,
 				appName: "test",
 				baseURL: "https://merchant.example.com",
@@ -151,13 +153,21 @@ describe.skipIf(skip !== null)(
 				phone_number: customer.phone_number ?? "+254700000000",
 				provider: PaymentProviders.DARAJA,
 			});
-			return kit.internalAdapter.createSubscription({
+			const subscription = await kit.internalAdapter.createSubscription({
 				customer_id: customer.id,
 				items: [{ price_id: priceId, quantity: 1 }],
 				collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
 				payment_method_id: method.id,
 				cancel_at_period_end: false,
 			});
+			const {
+				rows: [first],
+			} = await kit.pool.query<{ id: string }>(
+				"select id from invoices where subscription_id = $1",
+				[stripPrefix(subscription.id)],
+			);
+			await kit.internalAdapter.finalizeInvoice(first!.id);
+			return subscription;
 		};
 
 		const invoicesOf = async (subscriptionId: string) => {
@@ -577,7 +587,7 @@ describe.skipIf(skip !== null)(
 					events: await unpaidEvents(subscription.id),
 				}).toEqual({
 					status: SubscriptionStatus.UNPAID,
-					invoices: ["UNCOLLECTIBLE"],
+					invoices: ["UNCOLLECTIBLE", "DRAFT"],
 					grant: BenefitGrantStatus.REVOKED,
 					events: [{ status: SubscriptionStatus.ACTIVE }],
 				});

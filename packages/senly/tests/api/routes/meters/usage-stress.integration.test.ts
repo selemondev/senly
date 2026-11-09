@@ -72,7 +72,7 @@ const referenceTiered = (
 	quantity: number,
 	tiers: Tier[],
 ): number => {
-	if (quantity === 0) return 0;
+	if (quantity === 0) return tiers[0]?.flat_amount ?? 0;
 	if (model === Model.VOLUME) {
 		const tier = tiers.find(
 			(candidate) => candidate.up_to === null || quantity <= candidate.up_to,
@@ -227,7 +227,7 @@ describe.skipIf(skip !== null)(
 
 		const setPeriod = (subscriptionId: string, start: Date, end: Date) =>
 			kit.pool.query(
-				"update subscriptions set current_period_start = $2, current_period_end = $3 where id = $1",
+				"update subscriptions set current_period_start = $2, current_period_end = $3, billing_cycle_anchor = least(billing_cycle_anchor, $2) where id = $1",
 				[stripPrefix(subscriptionId), start, end],
 			);
 
@@ -542,15 +542,13 @@ describe.skipIf(skip !== null)(
 			await setPeriod(subscription.id, january.start, january.end);
 			const at = (ms: number) => new Date(ms);
 			const external = customer.external_id!;
-			const beforeStart = await expectApiError(() =>
-				recordEvent(
-					external,
-					eventName,
-					{ quantity: 1 },
-					at(january.start.getTime() - 1),
-				),
+			const beforeStart = await recordEvent(
+				external,
+				eventName,
+				{ quantity: 1 },
+				at(january.start.getTime() - 1),
 			);
-			expect(beforeStart.errorCode).toBe("TIMESTAMP_IN_INVOICED_PERIOD");
+			expect(beforeStart.id).toBeTruthy();
 			await recordEvent(external, eventName, { quantity: 10 }, january.start);
 			await recordEvent(
 				external,

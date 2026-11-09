@@ -43,6 +43,7 @@ import {
 	handleRefundInitiation,
 	handleRefundResult,
 } from "@/core/queue/workers/worker";
+import { resolveDunningConfig } from "@/core/subscriptions/retry-policy";
 import type { PaymentContext } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
@@ -100,11 +101,20 @@ describe.skipIf(skip !== null)(
 
 		beforeAll(async () => {
 			kit = await createTestDatabase();
+			await kit.internalAdapter.ensureInvoiceNumberSequence();
 			const queue = { add: async () => ({ id: randomUUID() }) };
 			context = {
-				options: { version: DEFAULT_VERSION },
+				options: {
+					version: DEFAULT_VERSION,
+					redis: {
+						consumeAll: async (limits: unknown[]) =>
+							limits.map(() => ({ admitted: true, reset: 0 })),
+					},
+				},
 				version: DEFAULT_VERSION,
 				appName: "test",
+				secret: "test-instance-secret-0123456789abcdef",
+				dunning: resolveDunningConfig(),
 				baseURL: "https://merchant.example.com",
 				tunnelURL: "",
 				adapter: kit.adapter,

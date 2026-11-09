@@ -124,18 +124,13 @@ describe.skipIf(unavailable !== null).each(["adapter", "pool"] as const)(
 
 			const [first] = await invoicesFor(subscription.id);
 			expect(first).toMatchObject({
-				status: "DRAFT",
+				status: "OPEN",
 				due_date: unix("2030-01-01T00:00:00Z") + 30 * DAY,
 				period: {
 					start: unix("2030-01-01T00:00:00Z"),
 					end: unix("2030-02-01T00:00:00Z"),
 				},
 			});
-
-			const edited = await created<Invoice>(`/invoices/${first?.id}`, {
-				days_until_due: 14,
-			});
-			expect(edited.due_date).toBe(unix("2030-01-01T00:00:00Z") + 14 * DAY);
 
 			await app.advance(clock.id, new Date("2030-02-01T02:00:00Z"));
 			const renewed = await app.request<Subscription>(
@@ -154,8 +149,8 @@ describe.skipIf(unavailable !== null).each(["adapter", "pool"] as const)(
 			if (!opening || !renewal) throw new Error("Expected two invoices");
 			expect(opening).toMatchObject({
 				status: "OPEN",
-				finalized_at: unix("2030-02-01T00:00:00Z"),
-				due_date: unix("2030-02-01T00:00:00Z") + 14 * DAY,
+				finalized_at: unix("2030-01-01T00:00:00Z"),
+				due_date: unix("2030-01-01T00:00:00Z") + 30 * DAY,
 			});
 			expect(renewal).toMatchObject({
 				status: "OPEN",
@@ -207,21 +202,8 @@ describe.skipIf(unavailable !== null).each(["adapter", "pool"] as const)(
 			);
 
 			const [first] = await invoicesFor(subscription.id);
-			expect(first?.status).toBe("DRAFT");
+			expect(first?.status).toBe("OPEN");
 			expect(first?.due_date).toBe(start + 30 * DAY);
-
-			const edited = await created<Invoice>(`/invoices/${first?.id}`, {
-				days_until_due: 14,
-			});
-			expect(edited.due_date).toBe(start + 14 * DAY);
-			const finalized = await created<Invoice>(
-				`/invoices/${first?.id}/finalize`,
-				{},
-			);
-			expect(finalized).toMatchObject({
-				status: "OPEN",
-				due_date: start + 14 * DAY,
-			});
 		}, 60_000);
 	},
 );

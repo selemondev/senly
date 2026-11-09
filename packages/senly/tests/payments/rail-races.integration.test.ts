@@ -10,6 +10,7 @@ import {
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { runWithTransaction } from "@/core/context";
+import { stripPrefix } from "@/core/db/utils";
 import { isUniqueConstraintViolation } from "@/core/idempotency";
 import {
 	assertInvariants,
@@ -28,7 +29,7 @@ import {
 	paymentCapturedPosting,
 	refundSettledPosting,
 } from "@/core/ledger/postings";
-import { resolveRefundTaxPortion } from "@/core/queue/workers/worker";
+import { resolveRefundTaxPortion } from "@/core/payments/refund-ledger";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -113,9 +114,10 @@ describe.skipIf(skip !== null)("settlement rail-races (real Postgres)", () => {
 		await kit.pool.query(
 			`update invoices
          set status = 'OPEN', subtotal = $1, total = $1, amount_due = $1,
-             finalized_at = now(), updated_at = now()
-       where number = $2`,
-			[AMOUNT, invoice.number],
+             finalized_at = now(), updated_at = now(),
+             number = 'INV-' || upper(right(replace(id::text, '-', ''), 12))
+       where id = $2`,
+			[AMOUNT, stripPrefix(invoice.id)],
 		);
 
 		return { customer, intent, invoice };

@@ -8,6 +8,7 @@ import {
 	PAYMENT_PROMPT_LIMIT_EXCEEDED,
 	STK_PROMPT_LIMITS,
 } from "@/core/payments/stk-prompt-limit";
+import { deriveInstanceKey } from "@/core/security/instance-key";
 import type { RedisClient } from "@/core/types/redis";
 
 const createMemoryRedis = () => {
@@ -133,7 +134,10 @@ describe("consumeStkPromptAllowance", () => {
 			).toBeNull();
 		}
 
-		const phoneKey = createHmac("sha256", "whsec_test")
+		const phoneKey = createHmac(
+			"sha256",
+			deriveInstanceKey("whsec_test", "stk-prompt-limit"),
+		)
 			.update("+254742643813")
 			.digest("hex");
 		expect(redis.hits.get(`stk_prompts:phone:${phoneKey}`)).toBe(3);

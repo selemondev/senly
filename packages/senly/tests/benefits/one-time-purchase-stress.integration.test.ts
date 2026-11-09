@@ -78,7 +78,10 @@ describe.skipIf(skip !== null)(
 		beforeAll(async () => {
 			kit = await createTestDatabase();
 			context = {
-				options: { version: DEFAULT_VERSION },
+				options: {
+					version: DEFAULT_VERSION,
+					redis: { get: async () => null, set: async () => "OK" },
+				},
 				version: DEFAULT_VERSION,
 				appName: "test",
 				baseURL: "https://merchant.example.com",
@@ -251,6 +254,24 @@ describe.skipIf(skip !== null)(
 				DEFAULT_VERSION,
 			);
 
+		const confirmReversalFailed = (refundId: string) =>
+			handleRefundResult(
+				{
+					refund_id: refundId,
+					provider: PROVIDER,
+					provider_account_id: "600000",
+					provider_event_id: `reversal-status-${randomUUID()}`,
+					provider_event_payload_hash: `hash-${randomUUID()}`,
+					result_code: "Declined",
+					result_description: "declined",
+					raw_callback: {},
+				},
+				context,
+				kit.internalAdapter,
+				kit.adapter,
+				DEFAULT_VERSION,
+			);
+
 		const initiate = (refundId: string) =>
 			handleRefundInitiation(
 				{
@@ -281,6 +302,7 @@ describe.skipIf(skip !== null)(
 			await initiate(refund.id);
 			if (failFirst) {
 				await reversalResult(refund.id, 1);
+				await confirmReversalFailed(refund.id);
 				const intent =
 					await kit.internalAdapter.findPaymentIntentById(paymentIntentId);
 				reversals.get(intent?.provider_transaction_id ?? "")?.pop();

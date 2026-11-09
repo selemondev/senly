@@ -33,7 +33,7 @@ describe("the running pin", () => {
 		const resolvedSchema = compileSenlySchemaAtVersion(SENLY_SCHEMA_VERSION);
 		const authoritativeSchema = toSchemaIR(senlySchema);
 
-		expect(Object.keys(resolved.tables).length).toBe(51);
+		expect(Object.keys(resolved.tables).length).toBe(62);
 		expect(resolvedSchema.tables.length).toBe(
 			authoritativeSchema.tables.length,
 		);

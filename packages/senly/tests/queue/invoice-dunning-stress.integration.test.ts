@@ -12,6 +12,7 @@ import {
 
 import { stripPrefix } from "@/core/db/utils";
 import { handleInvoiceDunningSweep } from "@/core/queue/workers/worker";
+import { DEFAULT_DUNNING_CONFIG } from "@/core/subscriptions/retry-policy";
 import type { PaymentContext } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
@@ -55,6 +56,7 @@ describe.skipIf(skip !== null)(
 			kit = await createTestDatabase();
 			context = {
 				options: { version: DEFAULT_VERSION },
+				dunning: DEFAULT_DUNNING_CONFIG,
 				version: DEFAULT_VERSION,
 				appName: "test",
 				baseURL: "https://merchant.example.com",
@@ -79,6 +81,7 @@ describe.skipIf(skip !== null)(
 
 		beforeEach(async () => {
 			await kit.reset();
+			await kit.internalAdapter.ensureInvoiceNumberSequence();
 			vi.useFakeTimers({ toFake: ["Date"] });
 			vi.setSystemTime(START);
 			reminders = [];

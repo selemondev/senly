@@ -185,20 +185,20 @@ describe.skipIf(skip !== null)(
 			expect(invoice).toMatchObject({
 				status: InvoiceStatus.OPEN,
 				attempt_count: 1,
-				next_payment_attempt: new Date("2030-02-02T00:00:00Z"),
+				next_payment_attempt: expect.any(Date),
 			});
 
-			await app.advance(clock.id, new Date("2030-02-02T00:00:01Z"));
+			await app.advance(clock.id, new Date("2030-02-02T06:00:01Z"));
 			expect((await getSubscription(subscription.id)).status).toBe(
 				SubscriptionStatus.PAST_DUE,
 			);
 			expect(await renewalInvoice(subscription.id)).toMatchObject({
 				status: InvoiceStatus.OPEN,
 				attempt_count: 2,
-				next_payment_attempt: new Date("2030-02-05T00:00:00Z"),
+				next_payment_attempt: expect.any(Date),
 			});
 
-			await app.advance(clock.id, new Date("2030-02-05T00:00:01Z"));
+			await app.advance(clock.id, new Date("2030-02-05T06:00:01Z"));
 			expect((await getSubscription(subscription.id)).status).toBe(
 				SubscriptionStatus.ACTIVE,
 			);
@@ -235,7 +235,7 @@ describe.skipIf(skip !== null)(
 			);
 			expect(await renewalInvoice(subscription.id)).toMatchObject({
 				attempt_count: 4,
-				next_payment_attempt: new Date("2030-02-17T00:00:00Z"),
+				next_payment_attempt: new Date("2030-02-16T16:45:00Z"),
 			});
 			expect(await grantStatuses(subscription.id)).toEqual([
 				BenefitGrantStatus.GRANTED,

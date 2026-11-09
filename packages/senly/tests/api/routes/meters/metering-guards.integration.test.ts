@@ -279,7 +279,7 @@ describe.skipIf(skip !== null)("metering guards (real PostgreSQL)", () => {
 
 		expect(outcome).toMatchObject({
 			errorCode: "SUBSCRIPTION_NOT_ACTIVE",
-			statusCode: 400,
+			statusCode: 409,
 		});
 		expect(stored).toEqual([]);
 		expect(state).toEqual([{ status: SubscriptionStatus.CANCELED }]);

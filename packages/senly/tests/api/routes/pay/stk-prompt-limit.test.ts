@@ -20,6 +20,7 @@ import {
 	PAYMENT_PROMPT_LIMIT_EXCEEDED,
 	STK_PROMPT_LIMITS,
 } from "@/core/payments/stk-prompt-limit";
+import { deriveInstanceKey } from "@/core/security/instance-key";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters, RedisClient } from "@/core/types/redis";
 
@@ -102,6 +103,30 @@ class FakeInternalAdapter {
 
 	async findInvoiceByPaymentToken(token: string) {
 		return this.invoices.get(token) ?? null;
+	}
+
+	async lockInvoiceWithOwners() {}
+
+	async findInvoiceById(id: string) {
+		return (
+			[...this.invoices.values()].find((invoice) => invoice.id === id) ?? null
+		);
+	}
+
+	async lockPaymentIntent() {}
+
+	async updatePaymentIntentStatusIfCurrent(
+		id: string,
+		currentStatuses: string[],
+		data: Record<string, unknown>,
+	) {
+		const intent = this.paymentIntents.get(id);
+		if (!intent || !currentStatuses.includes(intent.status as string)) {
+			return null;
+		}
+		const updated = { ...intent, ...data };
+		this.paymentIntents.set(id, updated);
+		return updated;
 	}
 
 	async findPaymentIntentById(id: string) {
@@ -304,7 +329,10 @@ describe("STK prompt limits on /pay/:token", () => {
 
 		expect(results.map((result) => result.status)).toEqual([202, 202, 202]);
 		expect(initiated).toHaveLength(1);
-		const phoneKey = createHmac("sha256", "whsec_test")
+		const phoneKey = createHmac(
+			"sha256",
+			deriveInstanceKey("whsec_test", "stk-prompt-limit"),
+		)
 			.update("+254755000001")
 			.digest("hex");
 		expect(redis.hits.get(`stk_prompts:phone:${phoneKey}`)).toHaveLength(1);
@@ -324,7 +352,10 @@ describe("STK prompt limits on /pay/:token", () => {
 		}
 
 		expectPromptLimit(await pay("tokenA", "0766000099"));
-		const phoneKey = createHmac("sha256", "whsec_test")
+		const phoneKey = createHmac(
+			"sha256",
+			deriveInstanceKey("whsec_test", "stk-prompt-limit"),
+		)
 			.update("+254766000099")
 			.digest("hex");
 		expect(redis.hits.get(`stk_prompts:phone:${phoneKey}`) ?? []).toHaveLength(
@@ -367,7 +398,11 @@ describe("STK prompt limits on /pay/:token", () => {
 		expect(result.status).toBe(503);
 		expect(result.error?.errorCode).toBe("SERVICE_UNAVAILABLE");
 		expect(initiated).toHaveLength(0);
-		expect(internalAdapter.paymentIntents.size).toBe(0);
+		expect(
+			[...internalAdapter.paymentIntents.values()].map(
+				(intent) => intent.status,
+			),
+		).toEqual([PaymentIntentStatus.FAILED]);
 	});
 
 	test("stores the payer's phone as +254… whatever spelling was sent", async () => {
@@ -375,12 +410,13 @@ describe("STK prompt limits on /pay/:token", () => {
 
 		const [intent] = [...internalAdapter.paymentIntents.values()];
 		expect(intent?.phone_number).toBe("+254742643813");
-		expect(initiated[0]?.phone_number).toBe("+254742643813");
+		expect(initiated[0]).not.toHaveProperty("phone_number");
 	});
 
 	test("payments on a test clock skip both prompt limits while real payments stay limited", async () => {
 		internalAdapter.addInvoice("tokenClocked", "cus_clocked");
 		internalAdapter.customerClocks.set("cus_clocked", "clock_1");
+		internalAdapter.setInvoice("tokenClocked", { test_clock_id: "clock_1" });
 		const phone = "0700000001";
 
 		for (let attempt = 0; attempt < 6; attempt++) {

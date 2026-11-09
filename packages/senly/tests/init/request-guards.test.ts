@@ -41,7 +41,7 @@ const startSenly = (
 	const fullOptions = {
 		database: {},
 		redis,
-		secret: "whsec_test",
+		secret: "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIjRSB9AYP6x6BH4KW8n0",
 		trustedIpHeaders: ["x-real-ip"],
 		...options,
 	} as unknown as SenlyOptions;
@@ -131,7 +131,7 @@ describe("callback base URL outside development and test", () => {
 	const options = {
 		database: {},
 		redis: {},
-		secret: "whsec_test",
+		secret: "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIjRSB9AYP6x6BH4KW8n0",
 	} as unknown as SenlyOptions;
 
 	test.each(["staging", undefined])(

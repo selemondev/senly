@@ -7,7 +7,10 @@ import { issueTransactionStatusQuery } from "@/core/providers/daraja/status-quer
 const REFUND = {
 	id: "re_1",
 	provider_reference: "oc_reversal",
-	provider_metadata: { conversation_id: "AG_reversal" },
+	provider_metadata: {
+		originator_conversation_id: "oc_reversal",
+		conversation_id: "AG_reversal",
+	},
 };
 
 const TRANSACTION = {
@@ -57,7 +60,7 @@ const setup = () => {
 		updateTransactionStatusIfCurrent: vi.fn(async () => null),
 		createProviderEventRecord: vi.fn(async () => null),
 	};
-	const add = vi.fn(async () => null);
+	const add = vi.fn(async () => ({ id: "job_1" }));
 	const context = {
 		internalAdapter,
 		internalQueues: { payment: { add } },
