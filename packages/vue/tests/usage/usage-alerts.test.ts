@@ -299,6 +299,22 @@ describe("UsageAlerts value sync", () => {
 		expect(dirty(wrapper)).toBeUndefined();
 	});
 
+	it("keeps the first change unsaved when v-model starts out unset", async () => {
+		const wrapper = mount(UsageAlerts, {
+			props: {
+				meters,
+				defaultValue: value,
+				onSave: vi.fn(),
+				"onUpdate:modelValue": (next: UsageAlertsValue) =>
+					wrapper.setProps({ modelValue: next }),
+			},
+		});
+		await chip(wrapper, "100%").trigger("click");
+		expect(wrapper.props("modelValue")).toEqual(lastEmitted(wrapper));
+		expect(chip(wrapper, "100%").attributes("aria-pressed")).toBe("true");
+		expect(dirty(wrapper)).toBe("");
+	});
+
 	it("returns to the value it started with when the host stops passing v-model", async () => {
 		const wrapper = mount(UsageAlerts, {
 			props: { meters, modelValue: value, onSave: vi.fn() },
