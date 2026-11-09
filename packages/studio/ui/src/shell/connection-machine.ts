@@ -11,7 +11,10 @@ export type ConnectionContext = {
 	handshake: Handshake | null;
 	error: Error | null;
 	at: number | null;
+	failures: number;
 };
+
+const LOST_AFTER_FAILURES = 2;
 
 export type ConnectionInput = {
 	handshake: Handshake | null;
@@ -62,7 +65,7 @@ export const connectionMachine = setup({
 	},
 	guards: {
 		lostConnection: ({ context }) =>
-			context.handshake !== null && context.error !== null,
+			context.failures + 1 >= LOST_AFTER_FAILURES,
 		hasHandshake: ({ context }) => context.handshake !== null,
 		hasError: ({ context }) => context.error !== null,
 	},
@@ -75,11 +78,13 @@ export const connectionMachine = setup({
 			error: ({ context, event }) =>
 				event.type === "HANDSHAKE_SUCCEEDED" ? null : context.error,
 			at: ({ event }) => event.at,
+			failures: 0,
 		}),
 		storeError: assign({
 			error: ({ context, event }) =>
 				event.type === "HANDSHAKE_FAILED" ? event.error : context.error,
 			at: ({ event }) => event.at,
+			failures: ({ context }) => context.failures + 1,
 		}),
 	},
 }).createMachine({
@@ -88,12 +93,12 @@ export const connectionMachine = setup({
 		handshake: input.handshake,
 		error: input.error,
 		at: input.at,
+		failures: input.error === null ? 0 : 1,
 	}),
 	initial: "resolving",
 	states: {
 		resolving: {
 			always: [
-				{ guard: "lostConnection", target: "disconnected" },
 				{ guard: "hasHandshake", target: "connected" },
 				{ guard: "hasError", target: "failed" },
 				{ target: "connecting" },
@@ -114,7 +119,14 @@ export const connectionMachine = setup({
 		connected: {
 			on: {
 				HANDSHAKE_SUCCEEDED: { actions: "storeHandshake" },
-				HANDSHAKE_FAILED: { target: "disconnected", actions: "storeError" },
+				HANDSHAKE_FAILED: [
+					{
+						guard: "lostConnection",
+						target: "disconnected",
+						actions: "storeError",
+					},
+					{ actions: "storeError" },
+				],
 			},
 		},
 		disconnected: {
