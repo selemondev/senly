@@ -899,11 +899,35 @@ const methodNotAllowedResponse = (
 	return Response.json(body, { status, headers });
 };
 
-export const router = <O extends SenlyOptions>(ctx: PaymentContext<O>) => {
+const withServerOnlyRouted = (endpoints: RouterEndpoints): RouterEndpoints =>
+	Object.fromEntries(
+		Object.entries(endpoints).map(([key, endpoint]) => [
+			key,
+			endpoint.options.metadata?.SERVER_ONLY
+				? Object.assign(
+						(inputCtx: Parameters<typeof endpoint>[0]) => endpoint(inputCtx),
+						{
+							path: endpoint.path,
+							options: {
+								...endpoint.options,
+								metadata: { ...endpoint.options.metadata, SERVER_ONLY: false },
+							},
+						},
+					)
+				: endpoint,
+		]),
+	);
+
+export const router = <O extends SenlyOptions>(
+	ctx: PaymentContext<O>,
+	{ routeServerOnly = false }: { routeServerOnly?: boolean } = {},
+) => {
 	const flat = getRouterEndpoints(ctx);
 	flat.openapi = createReferenceEndpoint(flat);
 	const basePath = new URL(ctx.baseURL).pathname;
-	const endpoints = flat as RouterEndpoints;
+	const endpoints = routeServerOnly
+		? withServerOnlyRouted(flat as RouterEndpoints)
+		: (flat as RouterEndpoints);
 
 	return createRouter(endpoints, {
 		routerContext: ctx,
@@ -971,6 +995,10 @@ export function createPaymentEndpoint<
 	const runtimeEndpointOptions = buildRuntimeEndpointOptions(options);
 	const runtimeOptions = {
 		...runtimeEndpointOptions,
+		metadata: {
+			...runtimeEndpointOptions.metadata,
+			SERVER_ONLY: runtimeEndpointOptions.metadata?.public !== true,
+		},
 		use: [
 			createMiddleware(async (ctx) => {
 				if (ctx.request) recordRoute(path, ctx.params);

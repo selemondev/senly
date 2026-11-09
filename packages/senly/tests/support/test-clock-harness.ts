@@ -8,6 +8,7 @@ import { checkLedgerConservation } from "@/core/ledger/ledger-reconciliation";
 import { drainDeliveries } from "@/core/providers/daraja/simulator";
 import * as webhookRequest from "@/core/queue/workers/webhook-request";
 import { resetRedis } from "@/core/redis";
+import { tunnelEventsToken } from "@/core/security";
 import type { PaymentContext, TestClockResponse } from "@/core/types/context";
 import type { SenlyOptions } from "@/core/types/init";
 import type { Payment } from "@/core/types/payment";
@@ -28,6 +29,8 @@ export const testClockUnavailable = (): string | null =>
 
 export const BASE_URL = "http://localhost:3000";
 export const WEBHOOK_URL = "https://example.com/senly-test-webhooks";
+const SECRET =
+	"5f0c2a9e7b1d4c3a8e6f9b2d1c0a7e4f3b5d8c6a9e2f1b0d4c7a3e6f9b8d2c1a";
 
 export type WebhookHit = {
 	type: string;
@@ -125,7 +128,7 @@ export const createTestClockApp = async ({
 	const senly: Payment<SenlyOptions> = createSenly<SenlyOptions>({
 		appName: "test-clock-features",
 		baseURL: BASE_URL,
-		secret: "5f0c2a9e7b1d4c3a8e6f9b2d1c0a7e4f3b5d8c6a9e2f1b0d4c7a3e6f9b8d2c1a",
+		secret: SECRET,
 		version: DEFAULT_VERSION,
 		database: binding === "pool" ? database.pool : () => database.adapter,
 		redis: ioRedisAdapter({ client }),
@@ -144,6 +147,7 @@ export const createTestClockApp = async ({
 				headers: {
 					"content-type": "application/json",
 					"idempotency-key": crypto.randomUUID(),
+					authorization: `Bearer ${tunnelEventsToken(SECRET)}`,
 				},
 				...(body !== undefined && { body: JSON.stringify(body) }),
 			}),

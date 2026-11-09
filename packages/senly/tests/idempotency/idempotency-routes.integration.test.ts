@@ -726,10 +726,13 @@ describe.skipIf(skip !== null)(
 		}, 60_000);
 		describe("requests that fail after claiming their key", () => {
 			const post = async (path: string, body: unknown, key: string) => {
-				const response = await router({
-					...context,
-					options: { ...context.options, rateLimit: { enabled: false } },
-				}).handler(
+				const response = await router(
+					{
+						...context,
+						options: { ...context.options, rateLimit: { enabled: false } },
+					},
+					{ routeServerOnly: true },
+				).handler(
 					new Request(`https://merchant.example.com${path}`, {
 						method: "POST",
 						headers: {
