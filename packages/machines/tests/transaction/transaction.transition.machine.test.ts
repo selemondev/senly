@@ -30,13 +30,11 @@ describe("transactionLifecycle", () => {
 		}
 	});
 
-	it("moves an unreversed transaction to the status the provider reports", () => {
-		const unreversed = [
+	it("moves a pending or failed transaction to the status the provider reports", () => {
+		for (const from of [
 			TransactionStatus.PENDING,
-			TransactionStatus.COMPLETED,
 			TransactionStatus.FAILED,
-		];
-		for (const from of unreversed) {
+		] as const) {
 			for (const status of reported) {
 				expect(
 					transitionTransaction(from, {
@@ -51,13 +49,50 @@ describe("transactionLifecycle", () => {
 				type: "PROVIDER_STATUS_REPORTED",
 				status: TransactionStatus.COMPLETED,
 			}),
-		).toEqual(unreversed);
+		).toEqual([
+			TransactionStatus.PENDING,
+			TransactionStatus.COMPLETED,
+			TransactionStatus.FAILED,
+		]);
+		expect(
+			transactionLifecycle.sources({
+				type: "PROVIDER_STATUS_REPORTED",
+				status: TransactionStatus.FAILED,
+			}),
+		).toEqual([TransactionStatus.PENDING, TransactionStatus.FAILED]);
 		expect(
 			transactionLifecycle.sources({
 				type: "PROVIDER_STATUS_REPORTED",
 				status: TransactionStatus.REVERSED,
 			}),
 		).toEqual(transactionLifecycle.statuses);
+	});
+
+	it("keeps a COMPLETED transaction completed unless the provider reports it reversed", () => {
+		expect(
+			transitionTransaction(TransactionStatus.COMPLETED, {
+				type: "PROVIDER_STATUS_REPORTED",
+				status: TransactionStatus.COMPLETED,
+			}),
+		).toBe(TransactionStatus.COMPLETED);
+		expect(
+			transitionTransaction(TransactionStatus.COMPLETED, {
+				type: "PROVIDER_STATUS_REPORTED",
+				status: TransactionStatus.REVERSED,
+			}),
+		).toBe(TransactionStatus.REVERSED);
+		expect(
+			canTransitionTransaction(TransactionStatus.COMPLETED, {
+				type: "PROVIDER_STATUS_REPORTED",
+				status: TransactionStatus.FAILED,
+			}),
+		).toBe(false);
+		expect(() =>
+			transitionTransaction(TransactionStatus.COMPLETED, {
+				type: "PROVIDER_STATUS_REPORTED",
+				status: TransactionStatus.FAILED,
+			}),
+		).toThrow();
 	});
 
 	it("never moves a REVERSED transaction back on a provider report", () => {
