@@ -55,4 +55,14 @@ describe("providerEventRecordLifecycle", () => {
 			Object.values(ProviderEventRecordStatus),
 		);
 	});
+
+	it("shows rows created already processed beside rows created processing", () => {
+		const graph = providerEventRecordLifecycle.graph();
+		expect(graph.initial).toBe(ProviderEventRecordStatus.PROCESSING);
+		expect(graph.createdIn).toEqual([
+			ProviderEventRecordStatus.PROCESSING,
+			ProviderEventRecordStatus.PROCESSED,
+		]);
+		expect(graph.createdIn).not.toContain(ProviderEventRecordStatus.IGNORED);
+	});
 });
