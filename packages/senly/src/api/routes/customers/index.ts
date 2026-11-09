@@ -1294,7 +1294,7 @@ export const deleteCustomer = (rateLimiter: RateLimiters) =>
 					summary: "Delete a customer",
 					tags: ["Customers"],
 					description:
-						"Permanently delete a customer. This cannot be undone. Active subscriptions must be canceled first, and any remaining balance must be refunded or debited.",
+						"Permanently delete a customer. This cannot be undone. Subscriptions that have not ended must be canceled first, and any remaining balance must be refunded or debited.",
 					responses: {
 						"200": {
 							description: "Customer deleted successfully",
@@ -1353,7 +1353,7 @@ export const deleteCustomer = (rateLimiter: RateLimiters) =>
 						},
 						"409": {
 							description:
-								"Customer has active subscriptions that must be canceled first, or holds a balance that must be refunded or debited first",
+								"Customer has subscriptions that have not ended and must be canceled first, or holds a balance that must be refunded or debited first",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
@@ -1394,7 +1394,7 @@ export const deleteCustomer = (rateLimiter: RateLimiters) =>
 
 				if (liveSubscriptions.length > 0) {
 					throw new ApiError(
-						"Cannot delete a customer with active subscriptions. Cancel all subscriptions first.",
+						"Cannot delete a customer with subscriptions that have not ended. Cancel those subscriptions first.",
 						"CUSTOMER_HAS_ACTIVE_SUBSCRIPTIONS",
 						409,
 					);
