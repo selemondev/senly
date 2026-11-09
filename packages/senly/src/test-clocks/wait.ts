@@ -1,13 +1,16 @@
 import { setTimeout as sleep } from "node:timers/promises";
 
 import {
-	SenlyError,
 	TestClockAdvanceFailedError,
 	TestClockNotFoundError,
+	TestClockWaitTimeoutError,
 } from "@senly/errors";
+import { TestClockStatus } from "@senly/shared";
 
 import { runWithAdapter } from "@/core/context";
 import type { PaymentContext, TestClockResponse } from "@/core/types/context";
+
+import { failLostTestClockAdvance } from "./advance";
 
 const ADVANCE_POLL_INTERVAL_MS = 100;
 
@@ -37,16 +40,17 @@ export const waitForTestClockAdvance = async (
 ): Promise<TestClockResponse> => {
 	const deadline = performance.now() + timeoutMs;
 	for (;;) {
-		const clock = await runWithAdapter(ctx.adapter, () =>
-			ctx.internalAdapter.findTestClockById(id),
-		);
+		const clock = await runWithAdapter(ctx.adapter, async () => {
+			const found = await ctx.internalAdapter.findTestClockById(id);
+			return found && failLostTestClockAdvance(ctx, found);
+		});
 		if (!clock) throw new TestClockNotFoundError(id);
-		if (clock.status === "READY") return clock;
-		if (clock.status === "FAILED") throw advanceFailedError(clock);
+		if (clock.status === TestClockStatus.READY) return clock;
+		if (clock.status === TestClockStatus.FAILED) {
+			throw advanceFailedError(clock);
+		}
 		if (performance.now() >= deadline) {
-			throw new SenlyError(
-				`Test clock ${id} was still advancing after ${timeoutMs} ms. Check that the worker is running, or pass a larger timeoutMs.`,
-			);
+			throw new TestClockWaitTimeoutError({ testClockId: clock.id, timeoutMs });
 		}
 		await sleep(ADVANCE_POLL_INTERVAL_MS);
 	}

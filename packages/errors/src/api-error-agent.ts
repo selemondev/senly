@@ -1492,6 +1492,11 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		"Fix the failure in context.cause for the event in context.event, then advance again to resume.",
 		"Do not retry as is; report context.cause to the app's engineers, then advance again after the fix.",
 	),
+	TEST_CLOCK_WAIT_TIMEOUT: waitThen(
+		"Start a worker that processes the test-clock-advance queue, then read GET /test_clocks/:id until status is READY or FAILED.",
+		30,
+		"read GET /test_clocks/:id until status is READY or FAILED.",
+	),
 	ENTITLEMENT_OVERRIDE_SUBSCRIPTION_NOT_LIVE: refusal(
 		"Set limit overrides only on ACTIVE, TRIALING, PAST_DUE or PAUSED subscriptions.",
 		"Do not retry on this subscription; set the override on a live subscription of the same customer.",
