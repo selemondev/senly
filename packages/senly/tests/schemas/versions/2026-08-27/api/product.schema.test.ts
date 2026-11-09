@@ -18,8 +18,14 @@ describe("productCreateRequestSchema tax", () => {
 		expect(result.error?.issues[0]?.path).toEqual(["tax"]);
 	});
 
-	test("rejects zero and negative rates", () => {
-		for (const tax of [0, -16]) {
+	test("accepts a zero rate", () => {
+		expect(
+			productCreateRequestSchema.safeParse({ name: "Plan", tax: 0 }).success,
+		).toBe(true);
+	});
+
+	test("rejects negative rates and rates above 100", () => {
+		for (const tax of [-16, 101]) {
 			expect(
 				productCreateRequestSchema.safeParse({ name: "Plan", tax }).success,
 			).toBe(false);

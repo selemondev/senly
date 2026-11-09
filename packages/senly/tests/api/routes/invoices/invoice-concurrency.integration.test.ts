@@ -62,9 +62,16 @@ describe.skipIf(skip !== null)(
 			kit = await createTestDatabase();
 			const queue = { add: async () => ({ id: randomUUID() }) };
 			context = {
-				options: { version: DEFAULT_VERSION },
+				options: {
+					version: DEFAULT_VERSION,
+					redis: {
+						consumeAll: async (limits: unknown[]) =>
+							limits.map(() => ({ admitted: true, reset: 0 })),
+					},
+				},
 				version: DEFAULT_VERSION,
 				appName: "test",
+				secret: "test-instance-secret-0123456789abcdef",
 				baseURL: "https://merchant.example.com",
 				tunnelURL: "",
 				adapter: kit.adapter,
@@ -285,7 +292,7 @@ describe.skipIf(skip !== null)(
 			);
 			expect({ outcome, deleted, ...rows[0] }).toEqual({
 				outcome: "ok",
-				deleted: expect.stringContaining("not a draft"),
+				deleted: expect.stringContaining("can only be changed in DRAFT status"),
 				status: InvoiceStatus.OPEN,
 				lines: 1,
 				paid_events: 0,

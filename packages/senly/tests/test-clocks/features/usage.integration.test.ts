@@ -159,7 +159,7 @@ describe.skipIf(unavailable !== null)(
 				idempotency_key: uuidv7(),
 			});
 
-			await app.advance(clock.id, new Date("2030-02-01T00:00:01Z"));
+			await app.advance(clock.id, new Date("2030-02-01T01:00:01Z"));
 			expect(
 				(
 					await app.request<Subscription>(

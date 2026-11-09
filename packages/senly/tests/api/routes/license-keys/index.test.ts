@@ -180,8 +180,10 @@ const statefulAdapter = (initial: LicenseRow) => {
 			data: id === row.id ? [...activations] : [],
 			has_more: false,
 		}),
-		deleteLicenseKeyActivation: async (activationId: string) => {
-			const idx = activations.findIndex((a) => a.id === activationId);
+		deleteLicenseKeyActivation: async (keyId: string, activationId: string) => {
+			const idx = activations.findIndex(
+				(a) => a.id === activationId && a.license_key_id === keyId,
+			);
 			if (idx === -1) return false;
 			activations.splice(idx, 1);
 			return true;
@@ -380,7 +382,7 @@ describe("license-key activations endpoints", () => {
 		const endpoint = listLicenseKeyActivations(stubRateLimiters);
 		const res = (await endpoint({
 			params: { id: KEY_ID },
-
+			query: {},
 			context: buildContext(adapter),
 			asResponse: true,
 		})) as Response;
@@ -396,7 +398,7 @@ describe("license-key activations endpoints", () => {
 		const err = await expectApiError(() =>
 			endpoint({
 				params: { id: MISSING_KEY_ID },
-
+				query: {},
 				context: buildContext(adapter),
 				asResponse: true,
 			}),

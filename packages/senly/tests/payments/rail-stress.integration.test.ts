@@ -1,3 +1,4 @@
+import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
 import {
 	CollectionMethod,
 	Currency,
@@ -7,6 +8,7 @@ import {
 	PaymentProviders,
 	RefundStatus,
 } from "@senly/shared";
+import { Redis } from "ioredis";
 import {
 	afterAll,
 	afterEach,
@@ -42,6 +44,7 @@ import {
 	handlePaymentStatusPoll,
 	handleRefundInitiation,
 } from "@/core/queue/workers/worker";
+import { DEFAULT_DUNNING_CONFIG } from "@/core/subscriptions/retry-policy";
 import type { PaymentContext } from "@/core/types/context";
 import type {
 	InternalQueues,
@@ -75,19 +78,34 @@ describe.skipIf(skip !== null)(
 	() => {
 		let kit: TestDatabase;
 		let redis: TestRedis;
+		let raw: Redis;
 		let queues: InternalQueues;
 		let context: PaymentContext;
 
 		beforeAll(async () => {
 			kit = await createTestDatabase();
 			redis = await createTestRedis();
+			raw = new Redis({
+				host: redis.host,
+				port: redis.port,
+				lazyConnect: true,
+			});
+			await raw.connect();
 			vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "600000");
 			queues = createQueues({
 				connection: redis.connection,
 				prefix: `test-rail-stress-${Math.trunc(process.hrtime()[1]).toString(36)}`,
 			});
 			context = {
-				options: { version: DEFAULT_VERSION },
+				options: {
+					version: DEFAULT_VERSION,
+					redis: ioRedisAdapter({
+						client: raw as never,
+						keyPrefix: `rail-stress-${Date.now()}:`,
+					}),
+				},
+				secret: "rail-stress-instance-secret-0123456789",
+				dunning: DEFAULT_DUNNING_CONFIG,
 				version: DEFAULT_VERSION,
 				appName: "test",
 				baseURL: "https://merchant.example.com",
@@ -113,6 +131,7 @@ describe.skipIf(skip !== null)(
 			await Promise.allSettled(
 				Object.values(queues ?? {}).map((queue) => queue.close()),
 			);
+			raw?.disconnect();
 			await redis?.teardown();
 			await kit?.teardown();
 		}, 120_000);
@@ -165,7 +184,8 @@ describe.skipIf(skip !== null)(
 			await kit.pool.query(
 				`update invoices
 				   set status = 'OPEN', subtotal = $1, total = $1, amount_due = $1,
-				       finalized_at = now(), updated_at = now()
+				       finalized_at = now(), updated_at = now(),
+				       number = 'INV-' || upper(right(replace(id::text, '-', ''), 12))
 				 where id = $2`,
 				[total, stripPrefix(invoice.id)],
 			);
@@ -1235,7 +1255,7 @@ describe.skipIf(skip !== null)(
 			expect(await capturedMinor()).toBe(12_400);
 		}, 60_000);
 
-		test("paybill payments with wrong, partial, over amounts or unknown accounts are kept as unmatched receipts", async () => {
+		test("paybill payments with partial or over amounts are credited to the balance and pay the invoice; unknown accounts stay unmatched receipts", async () => {
 			const customer = await seedCustomer();
 			const invoice = await seedOpenInvoice(customer.id, 10_000);
 			const cases = [
@@ -1260,15 +1280,42 @@ describe.skipIf(skip !== null)(
 			}>(
 				"select provider_transaction_id, amount, matched_invoice_id from payment_receipts order by provider_transaction_id",
 			);
-			expect(rows).toEqual(
-				cases.map((c) => ({
-					provider_transaction_id: c.transId,
-					amount: c.amountMinor,
+			expect(rows).toEqual([
+				{
+					provider_transaction_id: "QKBAD00001",
+					amount: 5_000,
+					matched_invoice_id: invoice.id,
+				},
+				{
+					provider_transaction_id: "QKBAD00002",
+					amount: 10_100,
+					matched_invoice_id: invoice.id,
+				},
+				{
+					provider_transaction_id: "QKBAD00003",
+					amount: 10_000,
 					matched_invoice_id: null,
-				})),
+				},
+				{
+					provider_transaction_id: "QKBAD00004",
+					amount: 10_000,
+					matched_invoice_id: null,
+				},
+			]);
+			expect(await invoiceRow(invoice.id)).toMatchObject({
+				status: InvoiceStatus.PAID,
+				amount_paid: 10_000,
+			});
+			expect(await capturedMinor()).toBe(15_100);
+			const { rows: balance } = await kit.pool.query<{ held: number }>(
+				`select (sum(amount) filter (where direction = 'CREDIT') - coalesce(sum(amount) filter (where direction = 'DEBIT'), 0))::int as held
+				   from ledger_entries where account = 'CUSTOMER_BALANCE'`,
 			);
-			expect((await invoiceRow(invoice.id)).status).toBe(InvoiceStatus.OPEN);
-			expect(await capturedMinor()).toBe(0);
+			expect(balance[0]!.held).toBe(5_100);
+			const { rows: refunds } = await kit.pool.query<{ n: number }>(
+				"select count(*)::int as n from refunds",
+			);
+			expect(refunds[0]!.n).toBe(0);
 		});
 
 		test("a refund of a payment settled by the status query reverses the pulled M-PESA receipt", async () => {

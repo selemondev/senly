@@ -118,7 +118,8 @@ describe.skipIf(skip !== null)(
 			await kit.pool.query(
 				`update invoices
 				   set status = 'OPEN', subtotal = $1, total = $1, amount_due = $1,
-				       finalized_at = now(), updated_at = now()
+				       finalized_at = now(), updated_at = now(),
+				       number = 'INV-' || upper(right(replace(id::text, '-', ''), 12))
 				 where id = $2`,
 				[total, stripPrefix(invoice.id)],
 			);

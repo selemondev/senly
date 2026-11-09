@@ -26,6 +26,7 @@ import {
 } from "@/core/queue/workers/worker";
 import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
 import { requeueHeldCollection } from "@/core/subscriptions/resume";
+import { DEFAULT_DUNNING_CONFIG } from "@/core/subscriptions/retry-policy";
 import type {
 	InternalQueues,
 	InvoiceJobData,
@@ -67,6 +68,7 @@ describe.skipIf(skip !== null)(
 			});
 			context = {
 				options: { version: DEFAULT_VERSION },
+				dunning: DEFAULT_DUNNING_CONFIG,
 				version: DEFAULT_VERSION,
 				appName: "test",
 				baseURL: "https://merchant.example.com",

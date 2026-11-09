@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 
 import {
-	DUNNING_SCAN_LEAD_DAYS,
+	dunningScanLeadDays,
 	planDunningAction,
 	REMINDER_STAGES,
 	UNCOLLECTIBLE_GRACE_DAYS,
@@ -108,9 +108,9 @@ describe("planDunningAction", () => {
 	});
 
 	test("scan lead covers the earliest reminder offset", () => {
-		const earliestOffset = Math.min(
-			...REMINDER_STAGES.map((s) => s.offsetDays),
+		const offsets = REMINDER_STAGES.map((s) => s.offsetDays);
+		expect(dunningScanLeadDays(offsets)).toBe(
+			Math.max(0, -Math.min(...offsets)),
 		);
-		expect(DUNNING_SCAN_LEAD_DAYS).toBe(Math.max(0, -earliestOffset));
 	});
 });

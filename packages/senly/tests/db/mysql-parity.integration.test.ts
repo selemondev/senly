@@ -40,8 +40,10 @@ import {
 	paymentMethodCreateRequestSchema,
 	priceCreateSchema,
 	productCreateRequestSchema,
+	usageEventCreateSchema,
 	webhookEndpointCreateRequestSchema,
 } from "@/core/schemas";
+import { resolveDunningConfig } from "@/core/subscriptions/retry-policy";
 import type { InternalAdapter, PaymentContext } from "@/core/types/context";
 import type { DBAdapter } from "@/core/types/db/adapter";
 import type { SenlyOptions } from "@/core/types/init";
@@ -116,6 +118,7 @@ const bind = (runtime: DatabaseRuntime, queues: InternalQueues): Backend => {
 		options,
 		version: DEFAULT_VERSION,
 		appName: "parity",
+		dunning: resolveDunningConfig(),
 		baseURL: "https://merchant.example.com",
 		tunnelURL: "",
 		adapter,
@@ -580,7 +583,13 @@ describeLive("billing flows behave the same on MySQL and PostgreSQL", () => {
 				applies_to_all_prices: true,
 			}),
 		);
-		const customer = await seedCustomer(internal);
+		seq += 1;
+		const customer = await internal.createCustomer({
+			email: `parity-${seq}@example.com`,
+			first_name: "Ada",
+			phone_number: `+2547${String(seq).padStart(8, "0")}`,
+			external_id: `parity-user-${dialect}-${seq}`,
+		});
 		const subscription = await internal.createSubscription({
 			customer_id: customer.id,
 			items: [
@@ -619,18 +628,22 @@ describeLive("billing flows behave the same on MySQL and PostgreSQL", () => {
 			const endSeconds = Math.floor(end.getTime() / 1000);
 			await Promise.all(
 				Array.from({ length: 40 }, (_, index) =>
-					internal.createUsageRecord({
-						subscription_item_id: stripPrefix(meteredItem.id),
-						quantity: 1 + Math.floor(next() * 1_000),
-						recorded_at:
-							index === 0
-								? startSeconds
-								: index === 1
-									? endSeconds
-									: startSeconds +
-										Math.floor(next() * (endSeconds - startSeconds)),
-						idempotency_key: `usage-${dialect}-${seq}-${month}-${index}`,
-					}),
+					internal.createUsageEvent(
+						usageEventCreateSchema.parse({
+							external_customer_id: customer.external_id,
+							event_name: meter.event_name,
+							properties: { quantity: 1 + Math.floor(next() * 1_000) },
+							idempotency_key: `usage-${dialect}-${seq}-${month}-${index}`,
+							timestamp: new Date(
+								(index === 0
+									? startSeconds
+									: index === 1
+										? endSeconds
+										: startSeconds +
+											Math.floor(next() * (endSeconds - startSeconds))) * 1000,
+							),
+						}),
+					),
 				),
 			);
 			await internal.createRenewalInvoice(subscriptionId, { start, end });

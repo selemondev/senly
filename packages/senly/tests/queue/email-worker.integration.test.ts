@@ -20,12 +20,13 @@ import {
 	shutdownWorkers,
 } from "@/core/queue/workers/worker.config";
 import type { InternalAdapter, PaymentContext } from "@/core/types/context";
-import type { DBAdapter } from "@/core/types/db/adapter";
 import type {
 	EmailJobData,
 	InternalQueues,
 } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import type { TestDatabase } from "@/test-support/pg-harness";
+import { createTestDatabase } from "@/test-support/pg-harness";
 import type { TestRedis } from "@/test-support/redis-harness";
 import {
 	createTestRedis,
@@ -35,7 +36,7 @@ import {
 const INVOICE_PAID: EmailJobData = {
 	type: "invoice.paid",
 	to: "wanjiku@example.com",
-	customer_id: "cus_email_worker",
+	customer_id: "cus_01a1c1d5-0000-7000-8000-000000000001",
 	data: {
 		invoice_id: "in_email_worker",
 		invoice_number: "INV-0042",
@@ -48,6 +49,7 @@ describe.skipIf(redisUnavailableReason() !== null)(
 	{ timeout: 60_000 },
 	() => {
 		let redis: TestRedis;
+		let kit: TestDatabase;
 		let queues: InternalQueues;
 		let workers: WorkerInstances;
 		let send: (params: Readonly<SendParams>) => Promise<void>;
@@ -82,6 +84,7 @@ describe.skipIf(redisUnavailableReason() !== null)(
 
 		beforeAll(async () => {
 			redis = await createTestRedis();
+			kit = await createTestDatabase();
 			const prefix = `test-email-${Math.trunc(process.hrtime()[1]).toString(36)}`;
 			queues = createQueues({
 				connection: redis.connection,
@@ -90,10 +93,18 @@ describe.skipIf(redisUnavailableReason() !== null)(
 			});
 			// SAFETY: only email jobs run, so the context, billing, Daraja and breaker dependencies are never read.
 			workers = createWorkers({
-				context: {} as PaymentContext,
+				context: {
+					options: { redis: {} },
+					logger: {
+						debug: () => {},
+						info: () => {},
+						warn: () => {},
+						error: () => {},
+					},
+				} as unknown as PaymentContext,
 				connection: redis.connection,
 				prefix,
-				adapter: {} as DBAdapter,
+				adapter: kit.adapter,
 				internalAdapter: {} as InternalAdapter,
 				darajaClient: {} as DarajaClient,
 				breakers: {} as ProviderCircuitBreakers,
@@ -111,6 +122,7 @@ describe.skipIf(redisUnavailableReason() !== null)(
 				Object.values(queues ?? {}).map((queue) => queue.close()),
 			);
 			await redis?.teardown();
+			await kit?.teardown();
 		});
 
 		beforeEach(() => {

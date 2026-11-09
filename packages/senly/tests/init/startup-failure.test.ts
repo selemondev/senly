@@ -15,7 +15,7 @@ const failedStart = (baseURL: string) => {
 		{
 			database: {},
 			redis: {},
-			secret: "whsec_test",
+			secret: "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIjRSB9AYP6x6BH4KW8n0",
 			baseURL,
 		} as unknown as SenlyOptions,
 		() => startup,

@@ -1,4 +1,5 @@
 import { ApiError } from "@senly/errors";
+import { UnrecoverableError } from "bullmq";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
 import {
@@ -53,6 +54,7 @@ describe("handlePaymentInitiation ambiguity", () => {
 		const intent = {
 			id: "pi_1",
 			status: "PROCESSING",
+			phone_number: "254712345678",
 			provider_metadata: {},
 			provider_transaction_id: null,
 		};
@@ -138,7 +140,7 @@ describe("handlePaymentInitiation ambiguity", () => {
 				passThroughBreaker as never,
 				() => darajaClient as never,
 			),
-		).rejects.toBeInstanceOf(ApiError);
+		).rejects.toBeInstanceOf(UnrecoverableError);
 	});
 
 	test("a Daraja rejection stores the registry error with the raw Daraja code", async () => {
@@ -161,7 +163,7 @@ describe("handlePaymentInitiation ambiguity", () => {
 				passThroughBreaker as never,
 				() => darajaClient as never,
 			),
-		).rejects.toBeInstanceOf(ApiError);
+		).rejects.toBeInstanceOf(UnrecoverableError);
 
 		expect(adapter.updates.at(-1)!.last_error).toMatchObject({
 			type: "invalid_request_error",

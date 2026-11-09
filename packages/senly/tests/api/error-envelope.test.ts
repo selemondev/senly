@@ -106,6 +106,10 @@ const testContext = {
 				"/probe/404",
 				() => new ApiError("Missing.", "CUSTOMER_NOT_FOUND", 404),
 			),
+			unregistered: throwing(
+				"/probe/404-unregistered",
+				() => new ApiError("Missing.", "PROBE_RECORD_NOT_FOUND", 404),
+			),
 			conflict: throwing(
 				"/probe/409",
 				() => new ApiError("Busy.", "PAYMENT_INTENT_ALREADY_PROCESSING", 409),
@@ -352,14 +356,18 @@ describe("error envelope", () => {
 		"answers Postgres %s with %i and no table, constraint, detail or SQL",
 		async (sqlState, status, expected) => {
 			const response = await handler(new Request(`${BASE}/probe/${sqlState}`));
-			const text = await response.text();
-			const { error } = JSON.parse(text);
+			const { error } = JSON.parse(await response.text());
+			const { action, agent, ...envelope } = error;
+			const text = JSON.stringify(envelope);
 
 			expect(response.status).toBe(status);
 			expect(error).toMatchObject({ status, ...expected });
 			expect(Object.keys(error.context ?? {}).sort()).toEqual(
 				"context" in expected ? ["field"] : [],
 			);
+			const guidance = guidanceForErrorCode(expected.code);
+			expect(action).toBe(guidance?.action);
+			expect(agent).toEqual(guidance?.agent);
 			for (const fragment of DRIVER_TEXT) {
 				expect(text, fragment).not.toContain(fragment);
 			}
@@ -375,7 +383,7 @@ describe("error envelope", () => {
 		expect(warned).toHaveBeenCalledTimes(1);
 		const [message, fields] = warned.mock.calls[0] ?? [];
 		expect(message).toBe(
-			"Postgres refused the write with 23505; answered 409 CUSTOMER_ALREADY_EXISTS.",
+			"The database refused the write with 23505; answered 409 CUSTOMER_ALREADY_EXISTS.",
 		);
 		expect(fields).toEqual({
 			request_id: error.request_id,
@@ -420,7 +428,7 @@ describe("error envelope", () => {
 
 	test("leaves the action and agent block off a code with no next step", async () => {
 		const { error } = await (
-			await handler(new Request(`${BASE}/probe/404`))
+			await handler(new Request(`${BASE}/probe/404-unregistered`))
 		).json();
 
 		expect(error).not.toHaveProperty("action");

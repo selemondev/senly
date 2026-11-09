@@ -108,7 +108,7 @@ describe.skipIf(skip !== null)(
 				.filter((violation) => violation.invariant === "I10_TAX_LIABILITY")
 				.map((violation) => violation.detail);
 			expect(details).toEqual([
-				"VAT_PAYABLE debited by a source that may not reduce tax liability (only a refund or a tax remittance may)",
+				"VAT_PAYABLE debited by a source that may not reduce tax liability (only a refund, a customer balance transaction or a tax remittance may)",
 				"VAT_PAYABLE balance is negative (more tax un-booked than was collected)",
 			]);
 		});

@@ -40,6 +40,7 @@ import {
 } from "@/core/schemas";
 import { addBillingPeriods } from "@/core/subscriptions/billing-period";
 import { resumeSubscriptionInTransaction } from "@/core/subscriptions/resume";
+import { DEFAULT_DUNNING_CONFIG } from "@/core/subscriptions/retry-policy";
 import type { PaymentContext } from "@/core/types/context";
 import type {
 	InternalQueues,
@@ -139,6 +140,7 @@ type SubscriptionRow = {
 	pending_proration_adjustment: number;
 	pending_proration_tax: number;
 	cancel_at_period_end: boolean;
+	billing_time_zone: string;
 };
 
 describe.skipIf(skip !== null)(
@@ -159,6 +161,7 @@ describe.skipIf(skip !== null)(
 			// SAFETY: the handlers under test read only these context fields.
 			context = {
 				options: { version: DEFAULT_VERSION },
+				dunning: DEFAULT_DUNNING_CONFIG,
 				version: DEFAULT_VERSION,
 				appName: "test",
 				baseURL: "https://merchant.example.com",
@@ -320,7 +323,9 @@ describe.skipIf(skip !== null)(
 			const row = async () => {
 				const { rows } = await kit.pool.query<SubscriptionRow>(
 					`select status, current_period_start, current_period_end, billing_cycle_anchor,
-					        pending_proration_adjustment, pending_proration_tax, cancel_at_period_end
+					        pending_proration_adjustment::int as pending_proration_adjustment,
+					        pending_proration_tax::int as pending_proration_tax, cancel_at_period_end,
+					        billing_time_zone
 					   from subscriptions where id = $1`,
 					[rawId],
 				);
@@ -624,7 +629,7 @@ describe.skipIf(skip !== null)(
 							sub.billing_cycle_anchor,
 							"MONTH",
 							1,
-							"UTC",
+							sub.billing_time_zone,
 							periods,
 						) < sub.current_period_end &&
 						periods < 60
@@ -642,14 +647,14 @@ describe.skipIf(skip !== null)(
 							sub.billing_cycle_anchor,
 							"MONTH",
 							1,
-							"UTC",
+							sub.billing_time_zone,
 							periods - 1,
 						).toISOString(),
 						end: addBillingPeriods(
 							sub.billing_cycle_anchor,
 							"MONTH",
 							1,
-							"UTC",
+							sub.billing_time_zone,
 							periods,
 						).toISOString(),
 					});
@@ -725,7 +730,6 @@ describe.skipIf(skip !== null)(
 				await kit.internalAdapter.cancelSubscription(rawId, {
 					cancel_at_period_end: false,
 					prorate: false,
-					keep_unplaced_credit: true,
 				});
 				trace.push(`${now.toISOString()} cancel now`);
 			};

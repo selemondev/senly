@@ -27,6 +27,7 @@ const context = (methods: Partial<PaymentContext["internalAdapter"]>) =>
 		version: "2026-08-27",
 		baseURL: "https://example.test",
 		internalAdapter: methods,
+		internalQueues: { subscription: { add: async () => ({}) } },
 		runtimeEvents: { emit: () => undefined },
 	}) as unknown as PaymentContext;
 

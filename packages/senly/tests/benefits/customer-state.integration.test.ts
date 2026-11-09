@@ -231,7 +231,7 @@ describe.skipIf(skip !== null)("buildCustomerState (real PostgreSQL)", () => {
 		expect(entry).toMatchObject({ type: "FEATURE_FLAG", flag: "beta-reports" });
 	});
 
-	test("CREDITS units come from the newest grant snapshot and available from the balance row", async () => {
+	test("CREDITS units come from the newest grant snapshot and available from the live credits of every grant", async () => {
 		const customer = await seedCustomer();
 		const meter = await seedMeter();
 		const benefit = await seedBenefit(BenefitType.CREDITS, {
@@ -250,14 +250,6 @@ describe.skipIf(skip !== null)("buildCustomerState (real PostgreSQL)", () => {
 		await kit.internalAdapter.updateBenefit(benefit.id, {
 			properties: { meter_slug: meter.slug, units: 999 },
 		});
-		await kit.pool.query(
-			"update customer_meter_credit_balances set available = 40 where customer_id = $1 and meter_id = $2",
-			[stripPrefix(customer.id), stripPrefix(meter.id)],
-		);
-		const { rows } = await kit.pool.query<{ available: string }>(
-			"select available from customer_meter_credit_balances where customer_id = $1 and meter_id = $2",
-			[stripPrefix(customer.id), stripPrefix(meter.id)],
-		);
 
 		const [entry] = (await stateOf(customer.id)).benefits;
 
@@ -265,9 +257,8 @@ describe.skipIf(skip !== null)("buildCustomerState (real PostgreSQL)", () => {
 			type: "CREDITS",
 			meter_slug: meter.slug,
 			units: 250,
-			available: Number(rows[0]?.available),
+			available: 350,
 		});
-		expect(Number(rows[0]?.available)).toBe(40);
 	});
 
 	test("LICENSE_KEYS lists every key of every live grant, including a REVOKED key", async () => {
@@ -544,6 +535,8 @@ describe.skipIf(skip !== null)("buildCustomerState (real PostgreSQL)", () => {
 			version: await kit.internalAdapter.findCustomerStateVersion(customer.id),
 			generated_at: expect.any(Number),
 			benefits: [],
+			limits: [],
+			usage_limits: [],
 		});
 	});
 

@@ -10,6 +10,7 @@ import {
 	PAYMENT_PROMPT_LIMIT_EXCEEDED,
 	STK_PROMPT_LIMITS,
 } from "@/core/payments/stk-prompt-limit";
+import { deriveInstanceKey } from "@/core/security/instance-key";
 import type { TestRedis } from "@/test-support/redis-harness";
 import {
 	createTestRedis,
@@ -55,7 +56,7 @@ describe.skipIf(skip !== null)("STK prompt allowance (real Redis)", () => {
 		raw.zcard(`${KEY_PREFIX}stk_prompts:link:${paymentLinkId}`);
 	const phoneCount = (phoneNumber: string) =>
 		raw.zcard(
-			`${KEY_PREFIX}stk_prompts:phone:${createHmac("sha256", SECRET).update(phoneNumber).digest("hex")}`,
+			`${KEY_PREFIX}stk_prompts:phone:${createHmac("sha256", deriveInstanceKey(SECRET, "stk-prompt-limit")).update(phoneNumber).digest("hex")}`,
 		);
 
 	const prompt = (paymentLinkId: string, phoneNumber: string) =>

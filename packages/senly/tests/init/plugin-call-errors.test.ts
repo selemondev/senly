@@ -35,7 +35,7 @@ describe("plugin calls through the instance", () => {
 		const options = {
 			database: {},
 			redis: {},
-			secret: "whsec_test",
+			secret: "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIjRSB9AYP6x6BH4KW8n0",
 			baseURL: "http://localhost:3000",
 			plugins: [{ id: "shop", endpoints: () => ({}) }],
 		} as unknown as SenlyOptions;

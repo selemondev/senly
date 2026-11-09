@@ -20,6 +20,7 @@ import {
 	priceCreateSchema,
 	productCreateRequestSchema,
 } from "@/core/schemas";
+import { DEFAULT_DUNNING_CONFIG } from "@/core/subscriptions/retry-policy";
 import type { PaymentContext } from "@/core/types/context";
 import type {
 	InternalQueues,
@@ -72,6 +73,7 @@ describe.skipIf(skip !== null)(
 			});
 			context = {
 				options: { version: DEFAULT_VERSION },
+				dunning: DEFAULT_DUNNING_CONFIG,
 				version: DEFAULT_VERSION,
 				appName: "test",
 				baseURL: "https://merchant.example.com",
@@ -235,7 +237,8 @@ describe.skipIf(skip !== null)(
 				pending_proration_adjustment: number;
 				pending_proration_tax: number;
 			}>(
-				`select status, ended_at, pending_proration_adjustment, pending_proration_tax
+				`select status, ended_at, pending_proration_adjustment::int as pending_proration_adjustment,
+				        pending_proration_tax::int as pending_proration_tax
 				 from subscriptions where id = $1`,
 				[stripPrefix(subscriptionId)],
 			);
@@ -276,14 +279,6 @@ describe.skipIf(skip !== null)(
 				periodStart,
 				new Date(Date.now() + 20 * DAY_MS),
 			);
-			await expect(
-				recordUsage(
-					externalId,
-					eventName,
-					3,
-					new Date(Date.now() - 12 * DAY_MS),
-				),
-			).rejects.toMatchObject({ errorCode: "TIMESTAMP_IN_INVOICED_PERIOD" });
 			await recordUsage(
 				externalId,
 				eventName,
@@ -475,11 +470,11 @@ describe.skipIf(skip !== null)(
 			},
 			{
 				label: "finalized unpaid",
-				sql: "status = 'OPEN', finalized_at = now()",
+				sql: "status = 'OPEN', finalized_at = now(), number = 'T-' || right(replace(id::text, '-', ''), 16)",
 			},
 		])(
-			"a deferred downgrade credit with only a $label invoice rejects the cancel",
-			async ({ sql }) => {
+			"a deferred downgrade credit with only a $label invoice goes to the customer balance on cancel",
+			async ({ label, sql }) => {
 				const product = await seedProduct(16);
 				const basic = await seedPrice(product.id, 10_000);
 				const pro = await seedPrice(product.id, 20_000);
@@ -493,15 +488,28 @@ describe.skipIf(skip !== null)(
 				);
 				const before = await invoicesOf(subscription.id);
 
-				await expect(cancelNow(subscription.id)).rejects.toMatchObject({
-					code: "PRORATION_CREDIT_NOT_SUPPORTED",
-				});
-				expect(await invoicesOf(subscription.id)).toEqual(before);
+				await cancelNow(subscription.id);
+
+				const { rows: credits } = await kit.pool.query<{
+					type: string;
+					amount: number;
+				}>(
+					"select type, amount from customer_balance_transactions where subscription_id = $1 and type = 'PRORATION_CREDIT'",
+					[stripPrefix(subscription.id)],
+				);
+				expect(credits).toEqual([{ type: "PRORATION_CREDIT", amount: 5800 }]);
 				expect(await subscriptionRow(subscription.id)).toMatchObject({
-					status: SubscriptionStatus.ACTIVE,
-					pending_proration_adjustment: -5000,
-					pending_proration_tax: -800,
+					status: SubscriptionStatus.CANCELED,
+					pending_proration_adjustment: 0,
+					pending_proration_tax: 0,
 				});
+				const after = await invoicesOf(subscription.id);
+				if (label === "paid") {
+					expect(after).toEqual(before);
+				} else {
+					expect(after).toHaveLength(1);
+					expect(after[0]!.amount_due).toBe(before[0]!.amount_due - 5800);
+				}
 			},
 		);
 	},

@@ -33,6 +33,7 @@ import {
 	handleSubscriptionDunning,
 } from "@/core/queue/workers/worker";
 import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
+import { resolveDunningConfig } from "@/core/subscriptions/retry-policy";
 import type { PaymentContext } from "@/core/types/context";
 import type {
 	InternalQueues,
@@ -74,6 +75,10 @@ describe.skipIf(skip !== null)(
 			// SAFETY: the handlers under test read only these context fields.
 			context = {
 				options: { version: DEFAULT_VERSION },
+				dunning: resolveDunningConfig({
+					retryHours: { start: 0, end: 24 },
+					spreadMinutes: 0,
+				}),
 				version: DEFAULT_VERSION,
 				appName: "test",
 				baseURL: "https://merchant.example.com",
@@ -163,7 +168,8 @@ describe.skipIf(skip !== null)(
 				`update invoices
 				   set status = 'OPEN', collection_method = 'CHARGE_AUTOMATICALLY',
 				       subtotal = $2, total = $2, amount_due = $2,
-				       finalized_at = now(), updated_at = now()
+				       finalized_at = now(), updated_at = now(),
+				       number = 'T-' || right(replace(id::text, '-', ''), 16)
 				 where id = $1`,
 				[invoiceId, AMOUNT],
 			);
@@ -450,7 +456,8 @@ describe.skipIf(skip !== null)(
 			await kit.pool.query(
 				`update invoices
 				   set status = 'OPEN', subscription_id = $2, subtotal = $3, total = $3,
-				       amount_due = $3, finalized_at = now()
+				       amount_due = $3, finalized_at = now(),
+				       number = 'T-' || right(replace(id::text, '-', ''), 16)
 				 where id = $1`,
 				[stripPrefix(other.id), seeded.subscriptionId, AMOUNT],
 			);
@@ -512,9 +519,6 @@ describe.skipIf(skip !== null)(
 				await queues.subscription.obliterate({ force: true });
 				await queues.invoice.obliterate({ force: true });
 				await runDunning(seeded.subscriptionId, seeded.invoiceId, attempt);
-				const jobs = await dunningJobs();
-				expect(jobs.map((job) => job.attempt)).toEqual([attempt + 1]);
-				delays.push(jobs[0]?.delay ?? 0);
 				expect(await autoChargeJobs(seeded.invoiceId)).toHaveLength(1);
 				expect((await invoiceAttempt(seeded.invoiceId))?.attempt_count).toBe(
 					attempt - 1,
@@ -528,6 +532,9 @@ describe.skipIf(skip !== null)(
 				expect(await subscriptionStatus(seeded.subscriptionId)).toBe(
 					SubscriptionStatus.PAST_DUE,
 				);
+				const jobs = await dunningJobs();
+				expect(jobs.map((job) => job.attempt)).toEqual([attempt + 1]);
+				delays.push(jobs[0]?.delay ?? 0);
 			}
 			[1, 3, 5, 7].forEach((days, index) => {
 				expectDelay(delays[index] ?? 0, days);
@@ -571,6 +578,10 @@ describe.skipIf(skip !== null)(
 
 		test("a dunning retry charges again even while the earlier auto-charge job is retained", async () => {
 			const seeded = await seedSubscription(SubscriptionStatus.PAST_DUE);
+			await kit.pool.query(
+				"update invoices set attempt_count = 1 where id = $1",
+				[seeded.invoiceId],
+			);
 			await enqueueInvoiceAutoCharge(queues, { invoice_id: seeded.invoiceId });
 
 			await runDunning(seeded.subscriptionId, seeded.invoiceId, 2);
@@ -600,7 +611,8 @@ describe.skipIf(skip !== null)(
 			});
 
 			await callback(inFlight, 1032);
-			await runDunning(seeded.subscriptionId, seeded.invoiceId, 4);
+			expect((await dunningJobs()).map((job) => job.attempt)).toEqual([3]);
+			await runDunning(seeded.subscriptionId, seeded.invoiceId, 3);
 			await runQueuedAutoCharges(seeded.invoiceId);
 
 			expect((await invoiceAttempt(seeded.invoiceId))?.attempt_count).toBe(3);
@@ -718,6 +730,17 @@ describe.skipIf(skip !== null)(
 			const paid = await callRoute(payInvoice(routeLimiters), {
 				params: { id: addPrefix("invoices", seeded.invoiceId) },
 				body: { payment_method_id: method.id },
+				context: {
+					...context,
+					secret: "dunning-test-instance-secret-0123456789",
+					options: {
+						...context.options,
+						redis: {
+							consumeAll: async (buckets: unknown[]) =>
+								buckets.map(() => ({ admitted: true })),
+						},
+					},
+				} as unknown as PaymentContext,
 			});
 			expect(paid.status).toBe(200);
 			await callback(stripPrefix(String(paid.body.payment_intent_id)), 0);
@@ -813,6 +836,7 @@ describe.skipIf(skip !== null)(
 				`update invoices
 				   set status = 'OPEN', subscription_id = $2, subtotal = $3, total = $3,
 				       amount_due = $3, finalized_at = now(),
+				       number = 'T-' || right(replace(id::text, '-', ''), 16),
 				       created_at = now() + interval '1 minute'
 				 where id = any($1)`,
 				[

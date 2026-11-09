@@ -29,7 +29,7 @@ const startSenly = () => {
 	const options = {
 		database: {},
 		redis: {},
-		secret: "whsec_test",
+		secret: "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIjRSB9AYP6x6BH4KW8n0",
 		trustedIpHeaders: [],
 	} as unknown as SenlyOptions;
 	const internalAdapter = new Proxy({}, { get: () => async () => null });

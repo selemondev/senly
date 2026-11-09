@@ -9,8 +9,10 @@ import {
 } from "@senly/shared";
 import { afterAll, beforeAll, beforeEach, describe, it } from "vitest";
 
+import { stripPrefix } from "@/core/db/utils";
 import { isUniqueConstraintViolation } from "@/core/idempotency";
 import { handleInvoiceDunningSweep } from "@/core/queue/workers/worker";
+import { DEFAULT_DUNNING_CONFIG } from "@/core/subscriptions/retry-policy";
 import type { PaymentContext } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
@@ -55,7 +57,7 @@ describe.skipIf(skip !== null)(
 			});
 		};
 
-		const rawInvoice = async (number: string) => {
+		const rawInvoice = async (invoiceId: string) => {
 			const { rows } = await kit.pool.query<{
 				status: string;
 				collection_method: string;
@@ -68,16 +70,16 @@ describe.skipIf(skip !== null)(
 				amount_due: number;
 				total: number;
 			}>(
-				`select *, amount_paid::int as amount_paid, amount_due::int as amount_due, total::int as total from invoices where number = $1`,
-				[number],
+				`select *, amount_paid::int as amount_paid, amount_due::int as amount_due, total::int as total from invoices where id = $1`,
+				[stripPrefix(invoiceId)],
 			);
 			return rows[0];
 		};
 
-		const setBalance = async (number: string, amount: number) => {
+		const setBalance = async (invoiceId: string, amount: number) => {
 			await kit.pool.query(
-				`update invoices set subtotal = $1, total = $1, amount_due = $1 where number = $2`,
-				[amount, number],
+				`update invoices set subtotal = $1, total = $1, amount_due = $1 where id = $2`,
+				[amount, stripPrefix(invoiceId)],
 			);
 		};
 
@@ -89,7 +91,7 @@ describe.skipIf(skip !== null)(
 				collection_method: CollectionMethod.SEND_INVOICE,
 				days_until_due: 5,
 			});
-			await setBalance(sendInvoice.number, 10_000);
+			await setBalance(sendInvoice.id, 10_000);
 			const finalizedSend = await kit.internalAdapter.finalizeInvoice(
 				sendInvoice.id,
 			);
@@ -100,7 +102,7 @@ describe.skipIf(skip !== null)(
 			assert.equal(finalizedSend.status, InvoiceStatus.OPEN);
 			assert.notEqual(finalizedSend.due_date, null, "due_date must be set");
 
-			const sendRow = await rawInvoice(sendInvoice.number);
+			const sendRow = await rawInvoice(sendInvoice.id);
 			assert.ok(sendRow);
 			assert.ok(
 				sendRow.payment_token,
@@ -113,14 +115,14 @@ describe.skipIf(skip !== null)(
 				collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
 				days_until_due: 5,
 			});
-			await setBalance(autoInvoice.number, 10_000);
+			await setBalance(autoInvoice.id, 10_000);
 			const finalizedAuto = await kit.internalAdapter.finalizeInvoice(
 				autoInvoice.id,
 			);
 			assert.ok(finalizedAuto);
 			assert.equal(finalizedAuto.status, InvoiceStatus.OPEN);
 
-			const autoRow = await rawInvoice(autoInvoice.number);
+			const autoRow = await rawInvoice(autoInvoice.id);
 			assert.ok(autoRow);
 			assert.equal(
 				autoRow.payment_token,
@@ -146,8 +148,8 @@ describe.skipIf(skip !== null)(
 				`update invoices
            set created_at = now() - interval '30 days',
                due_date   = now() - interval '23 days'
-         where number = $1`,
-				[invoice.number],
+         where id = $1`,
+				[stripPrefix(invoice.id)],
 			);
 
 			const before = Date.now();
@@ -155,7 +157,7 @@ describe.skipIf(skip !== null)(
 			const afterFinalize = Date.now();
 			assert.ok(finalized);
 
-			const row = await rawInvoice(invoice.number);
+			const row = await rawInvoice(invoice.id);
 			assert.ok(row);
 			assert.ok(row.due_date, "due_date must still be set");
 			assert.ok(
@@ -177,7 +179,7 @@ describe.skipIf(skip !== null)(
 				days_until_due: 7,
 			});
 
-			const beforeRow = await rawInvoice(invoice.number);
+			const beforeRow = await rawInvoice(invoice.id);
 			assert.ok(beforeRow);
 			assert.ok(
 				beforeRow.due_date && beforeRow.due_date.getTime() > Date.now(),
@@ -185,7 +187,7 @@ describe.skipIf(skip !== null)(
 
 			await kit.internalAdapter.finalizeInvoice(invoice.id);
 
-			const afterRow = await rawInvoice(invoice.number);
+			const afterRow = await rawInvoice(invoice.id);
 			assert.ok(afterRow);
 			assert.equal(
 				afterRow.due_date?.getTime(),
@@ -200,7 +202,7 @@ describe.skipIf(skip !== null)(
 				customer_id: customer.id,
 				collection_method: CollectionMethod.SEND_INVOICE,
 			});
-			await kit.internalAdapter.finalizeInvoice(invoice.id);
+			const finalized = await kit.internalAdapter.finalizeInvoice(invoice.id);
 
 			const token = await kit.internalAdapter.findInvoicePaymentToken(
 				invoice.id,
@@ -211,7 +213,7 @@ describe.skipIf(skip !== null)(
 				await kit.internalAdapter.findInvoiceByPaymentToken(token);
 			assert.ok(byToken, "token must resolve back to an invoice");
 			assert.equal(byToken.id, invoice.id);
-			assert.equal(byToken.number, invoice.number);
+			assert.equal(byToken.number, finalized?.number);
 
 			const bogus =
 				await kit.internalAdapter.findInvoiceByPaymentToken(
@@ -227,7 +229,7 @@ describe.skipIf(skip !== null)(
 				customer_id: customer.id,
 				collection_method: CollectionMethod.SEND_INVOICE,
 			});
-			await setBalance(invoice.number, AMOUNT);
+			await setBalance(invoice.id, AMOUNT);
 			const finalized = await kit.internalAdapter.finalizeInvoice(invoice.id);
 			assert.ok(finalized);
 			assert.equal(finalized.status, InvoiceStatus.OPEN);
@@ -256,7 +258,7 @@ describe.skipIf(skip !== null)(
 			assert.equal(paid.invoice.amount_due, 0);
 			assert.equal(paid.unapplied, 0);
 
-			const row = await rawInvoice(invoice.number);
+			const row = await rawInvoice(invoice.id);
 			assert.ok(row);
 			assert.equal(row.status, InvoiceStatus.PAID);
 			assert.equal(row.amount_paid, AMOUNT);
@@ -279,8 +281,8 @@ describe.skipIf(skip !== null)(
 					`update invoices
              set status = $1,
                  due_date = now() + ($2 || ' days')::interval
-           where number = $3`,
-					[opts.status, String(opts.dueOffsetDays), inv.number],
+           where id = $3`,
+					[opts.status, String(opts.dueOffsetDays), stripPrefix(inv.id)],
 				);
 				return inv;
 			};
@@ -346,10 +348,10 @@ describe.skipIf(skip !== null)(
 				(results[0]!.due_date ?? 0) <= (results[1]!.due_date ?? 0),
 				"results must be ordered oldest-due first",
 			);
-			const returnedNumbers = results.map((r) => r.number);
+			const returnedIds = results.map((r) => r.id);
 			assert.deepEqual(
-				returnedNumbers,
-				[oldest.number, secondOldest.number],
+				returnedIds,
+				[oldest.id, secondOldest.id],
 				"the two returned invoices must be the two oldest-due ones",
 			);
 		});
@@ -361,7 +363,7 @@ describe.skipIf(skip !== null)(
 				customer_id: customer.id,
 				collection_method: CollectionMethod.SEND_INVOICE,
 			});
-			await setBalance(open.number, 10_000);
+			await setBalance(open.id, 10_000);
 			await kit.internalAdapter.finalizeInvoice(open.id);
 			const marked = await kit.internalAdapter.markUncollectible(open.id);
 			assert.ok(marked, "OPEN invoice must transition");
@@ -391,7 +393,7 @@ describe.skipIf(skip !== null)(
 				next_payment_attempt: nextSeconds,
 			});
 
-			const row = await rawInvoice(invoice.number);
+			const row = await rawInvoice(invoice.id);
 			assert.ok(row);
 			assert.equal(row.attempt_count, 2);
 			assert.ok(
@@ -411,7 +413,7 @@ describe.skipIf(skip !== null)(
 				customer_id: customer.id,
 				collection_method: CollectionMethod.SEND_INVOICE,
 			});
-			await setBalance(invoice.number, 100_000);
+			await setBalance(invoice.id, 100_000);
 			await kit.internalAdapter.finalizeInvoice(invoice.id);
 
 			const first = await kit.internalAdapter.createPaymentIntent({
@@ -477,11 +479,11 @@ describe.skipIf(skip !== null)(
 				customer_id: customer.id,
 				collection_method: CollectionMethod.SEND_INVOICE,
 			});
-			await setBalance(invoice.number, 10_000);
-			await kit.internalAdapter.finalizeInvoice(invoice.id);
+			await setBalance(invoice.id, 10_000);
+			const finalized = await kit.internalAdapter.finalizeInvoice(invoice.id);
 			await kit.pool.query(
-				`update invoices set due_date = now(), customer_email = $1 where number = $2`,
-				[`due-${Date.now()}@example.com`, invoice.number],
+				`update invoices set due_date = now(), customer_email = $1 where id = $2`,
+				[`due-${Date.now()}@example.com`, stripPrefix(invoice.id)],
 			);
 
 			const enqueued: Array<{ name: string; data: Record<string, unknown> }> =
@@ -497,6 +499,11 @@ describe.skipIf(skip !== null)(
 
 			const warnings: string[] = [];
 			const context = {
+				options: {},
+				dunning: {
+					...DEFAULT_DUNNING_CONFIG,
+					retryHours: { start: 0, end: 24 },
+				},
 				baseURL: "https://pay.example.com",
 				logger: {
 					warn: (message: string) => warnings.push(message),
@@ -523,10 +530,10 @@ describe.skipIf(skip !== null)(
 			};
 			assert.equal(emailJob.type, "invoice.reminder");
 			assert.equal(emailJob.data.stage, "due");
-			assert.equal(emailJob.data.invoice_number, invoice.number);
+			assert.equal(emailJob.data.invoice_number, finalized?.number);
 			assert.equal(warnings.length, 0, "a well-configured sweep must not warn");
 
-			const row = await rawInvoice(invoice.number);
+			const row = await rawInvoice(invoice.id);
 			assert.ok(row);
 			assert.equal(row.attempt_count, 2);
 

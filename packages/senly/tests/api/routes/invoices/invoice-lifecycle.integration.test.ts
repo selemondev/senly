@@ -20,8 +20,6 @@ import {
 	payInvoice,
 	updateInvoice,
 } from "@/core/api/routes/invoices/index";
-import { createInternalAdapter } from "@/core/db/adapters/internal-adapter";
-import { generateInvoiceNumber } from "@/core/db/utils";
 import type { InvoiceResponse } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
@@ -52,9 +50,16 @@ describe.skipIf(skip !== null)("invoice lifecycle (real PostgreSQL)", () => {
 	beforeAll(async () => {
 		kit = await createTestDatabase();
 		context = {
-			options: { version: "2026-08-27" },
+			options: {
+				version: "2026-08-27",
+				redis: {
+					consumeAll: async (limits: unknown[]) =>
+						limits.map(() => ({ admitted: true, reset: 0 })),
+				},
+			},
 			version: "2026-08-27",
 			appName: "test",
+			secret: "test-instance-secret-0123456789abcdef",
 			baseURL: "https://merchant.example.com",
 			tunnelURL: "",
 			adapter: kit.adapter,
@@ -309,24 +314,19 @@ describe.skipIf(skip !== null)("invoice lifecycle (real PostgreSQL)", () => {
 		});
 	});
 
-	test("a colliding invoice number does not fail invoice creation", async () => {
-		const customer = await seedCustomer();
-		const first = await kit.internalAdapter.createInvoice({
-			customer_id: customer.id,
-			collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
-		});
-		const numbers = [first.number];
-		const internalAdapter = createInternalAdapter(kit.adapter, {
-			generateInvoiceNumber: () => numbers.shift() ?? generateInvoiceNumber(),
-		});
+	test("a number already taken does not fail invoice finalization", async () => {
+		const { invoice: firstDraft } = await seedDraft([1_000]);
+		const first = await kit.internalAdapter.finalizeInvoice(firstDraft.id);
+		await kit.pool.query(
+			"update invoice_number_sequences set last_value = last_value - 1 where prefix = 'INV-'",
+		);
+		const { invoice: secondDraft } = await seedDraft([1_000]);
 
-		const second = await internalAdapter.createInvoice({
-			customer_id: customer.id,
-			collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
-		});
+		const second = await kit.internalAdapter.finalizeInvoice(secondDraft.id);
 
-		expect(numbers).toEqual([]);
-		expect(second.number).not.toBe(first.number);
-		expect(second.number).toMatch(/^INV-[0-9A-F]{8}$/);
+		expect(first?.number).toMatch(/^INV-\d{6}$/);
+		expect(second?.number).toBe(
+			`INV-${String(Number(first!.number!.slice(4)) + 1).padStart(6, "0")}`,
+		);
 	});
 });
