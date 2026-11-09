@@ -13,10 +13,12 @@
 		initialPrepaidAmountChoice,
 		initialPrepaidCustomAmount,
 		parsePrepaidAmount,
+		PAYMENT_FLOW_STATUS_EVENT,
+		paymentFlowView,
 		PREPAID_CUSTOM_AMOUNT,
-		PREPAID_RECEIPT_DELAY_MS,
 		prepaidApproveText,
 		prepaidBalanceTone,
+		prepaidCreditsFlowMachine,
 		prepaidDaysLeft,
 		prepaidDaysLeftText,
 		prepaidLowBalanceThreshold,
@@ -27,6 +29,7 @@
 	} from "@senly/billing-core";
 	import { tick, untrack } from "svelte";
 
+	import { useMachineActor } from "../../internal/machine-actor.svelte.js";
 	import RenderNode from "../../internal/RenderNode.svelte";
 	import { cn } from "../../ui/cn.js";
 	import Select from "../../ui/select.svelte";
@@ -36,7 +39,7 @@
 	import SelectValue from "../../ui/select-value.svelte";
 	import AnimatedNumber from "../portal/AnimatedNumber.svelte";
 	import { DEFAULT_NETWORKS } from "./DefaultNetworks.svelte";
-	import type { CheckoutNetwork, PrepaidCreditsTopUpRequest } from "./types.js";
+	import type { CheckoutNetwork } from "./types.js";
 
 	let {
 		balance,
@@ -114,26 +117,28 @@
 
 	let amountError = $state<string | null>(null);
 	let phoneError = $state<string | null>(null);
-	let submitted = $state<{
-		request: PrepaidCreditsTopUpRequest;
-		networkLabel: string;
-	} | null>(null);
-
-	const processing = $derived(status === "processing");
-	const succeeded = $derived(status === "succeeded");
-	const failed = $derived(status === "failed");
-	const locked = $derived(processing || succeeded);
-	const phase = $derived(succeeded ? "paid" : processing ? "pending" : "idle");
-
-	let receipt = $state(untrack(() => status === "succeeded"));
-	$effect(() => {
-		if (!succeeded) {
-			receipt = false;
-			return;
-		}
-		const timer = window.setTimeout(() => (receipt = true), PREPAID_RECEIPT_DELAY_MS);
-		return () => clearTimeout(timer);
+	const flowActor = useMachineActor(
+		prepaidCreditsFlowMachine,
+		untrack(() => ({ status })),
+		(event) => {
+			if (event.type === "retry") {
+				onRetry?.();
+				return;
+			}
+			onTopUp?.(event.request.request);
+		},
+	);
+	$effect.pre(() => {
+		flowActor.send(PAYMENT_FLOW_STATUS_EVENT[status]);
 	});
+	const flow = $derived(paymentFlowView(flowActor.snapshot));
+	const submitted = $derived(flowActor.snapshot.context.request);
+	const processing = $derived(flow.status === "processing");
+	const succeeded = $derived(flow.status === "succeeded");
+	const failed = $derived(flow.status === "failed");
+	const { locked, phase, receipt } = $derived(flow);
+	const hostRetries = $derived(onRetry !== undefined);
+	const canRetry = $derived(flowActor.snapshot.can({ type: "RETRY", hostRetries }));
 
 	let submitButton = $state<HTMLButtonElement>();
 	let successElement = $state<HTMLDivElement>();
@@ -174,11 +179,6 @@
 	);
 	const failureText = $derived(error ?? labels.failed);
 
-	function submit(request: PrepaidCreditsTopUpRequest, networkLabel: string) {
-		submitted = { request, networkLabel };
-		onTopUp?.(request);
-	}
-
 	function handleSubmit(event: SubmitEvent) {
 		event.preventDefault();
 		if (locked) return;
@@ -203,22 +203,21 @@
 			else if (nextPhoneError) document.getElementById(phoneId)?.focus();
 			return;
 		}
-		submit(
-			{
-				amount,
-				network: selectedNetwork.id,
-				phoneNumber: mobileMoneyPhoneNumber(phoneNumber, selectedNetwork.id),
+		flowActor.send({
+			type: "PAY",
+			request: {
+				request: {
+					amount,
+					network: selectedNetwork.id,
+					phoneNumber: mobileMoneyPhoneNumber(phoneNumber, selectedNetwork.id),
+				},
+				networkLabel: selectedNetwork.label,
 			},
-			selectedNetwork.label,
-		);
+		});
 	}
 
 	function retry() {
-		if (onRetry) {
-			onRetry();
-			return;
-		}
-		if (submitted) submit(submitted.request, submitted.networkLabel);
+		flowActor.send({ type: "RETRY", hostRetries });
 	}
 
 	function choosePreset(value: number) {
@@ -460,7 +459,7 @@
 						>{#if failed}<RenderNode node={failureText} />{/if}</p
 					>{#if failed}<p class="senly-prepaid-credits__failed"
 							><span aria-hidden="true"><RenderNode node={failureText} /></span
-							>{#if onRetry || submitted}<button
+							>{#if canRetry}<button
 									type="button"
 									class="senly-prepaid-credits__retry"
 									onclick={retry}><RenderNode node={labels.retry} /></button

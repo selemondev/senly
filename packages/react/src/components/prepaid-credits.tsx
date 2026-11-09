@@ -8,11 +8,13 @@ import {
 	initialPrepaidAmountChoice,
 	initialPrepaidCustomAmount,
 	parsePrepaidAmount,
+	PAYMENT_FLOW_STATUS_EVENT,
+	paymentFlowView,
 	PREPAID_CUSTOM_AMOUNT,
-	PREPAID_RECEIPT_DELAY_MS,
 	prepaidApproveText,
 	prepaidBalanceTone,
 	type PrepaidCreditsLabels as CorePrepaidCreditsLabels,
+	prepaidCreditsFlowMachine,
 	type PrepaidCreditsStatus,
 	type PrepaidCreditsTopUp as CorePrepaidCreditsTopUp,
 	type PrepaidCreditsTopUpRequest,
@@ -34,11 +36,12 @@ import {
 	SelectValue,
 } from "@senly/ui/select";
 import type { FormEvent, ReactNode } from "react";
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 
 import { AnimatedNumber, type AnimatedNumberFormat } from "./animated-number";
 import type { CheckoutNetwork } from "./checkout";
 import { useControllable } from "./internal/controllable";
+import { useMachineActor } from "./internal/machine-actor";
 import { DEFAULT_NETWORKS } from "./internal/mobile-money";
 
 export type {
@@ -253,29 +256,27 @@ export function PrepaidCredits({
 
 	const [amountError, setAmountError] = useState<string | null>(null);
 	const [phoneError, setPhoneError] = useState<string | null>(null);
-	const [submitted, setSubmitted] = useState<{
-		request: PrepaidCreditsTopUpRequest;
-		networkLabel: string;
-	} | null>(null);
-
-	const processing = status === "processing";
-	const succeeded = status === "succeeded";
-	const failed = status === "failed";
-	const locked = processing || succeeded;
-	const phase = succeeded ? "paid" : processing ? "pending" : "idle";
-
-	const [receipt, setReceipt] = useState(succeeded);
-	useEffect(() => {
-		if (!succeeded) {
-			setReceipt(false);
-			return;
-		}
-		const timer = window.setTimeout(
-			() => setReceipt(true),
-			PREPAID_RECEIPT_DELAY_MS,
-		);
-		return () => clearTimeout(timer);
-	}, [succeeded]);
+	const [flowSnapshot, sendFlow] = useMachineActor(
+		prepaidCreditsFlowMachine,
+		{ status },
+		(event) => {
+			if (event.type === "retry") {
+				onRetry?.();
+				return;
+			}
+			onTopUp?.(event.request.request);
+		},
+	);
+	useLayoutEffect(() => {
+		sendFlow(PAYMENT_FLOW_STATUS_EVENT[status]);
+	}, [status, sendFlow]);
+	const flow = paymentFlowView(flowSnapshot);
+	const submitted = flowSnapshot.context.request;
+	const processing = flow.status === "processing";
+	const succeeded = flow.status === "succeeded";
+	const failed = flow.status === "failed";
+	const { locked, phase, receipt } = flow;
+	const hostRetries = onRetry !== undefined;
 
 	const submitRef = useRef<HTMLButtonElement>(null);
 	const successRef = useRef<HTMLDivElement>(null);
@@ -313,11 +314,6 @@ export function PrepaidCredits({
 	);
 	const failureText = error ?? labels.failed;
 
-	function submit(request: PrepaidCreditsTopUpRequest, networkLabel: string) {
-		setSubmitted({ request, networkLabel });
-		onTopUp?.(request);
-	}
-
 	function handleSubmit(event: FormEvent<HTMLFormElement>) {
 		event.preventDefault();
 		if (locked) return;
@@ -342,22 +338,17 @@ export function PrepaidCredits({
 			else if (nextPhoneError) document.getElementById(phoneId)?.focus();
 			return;
 		}
-		submit(
-			{
-				amount,
-				network: selectedNetwork.id,
-				phoneNumber: mobileMoneyPhoneNumber(phone, selectedNetwork.id),
+		sendFlow({
+			type: "PAY",
+			request: {
+				request: {
+					amount,
+					network: selectedNetwork.id,
+					phoneNumber: mobileMoneyPhoneNumber(phone, selectedNetwork.id),
+				},
+				networkLabel: selectedNetwork.label,
 			},
-			selectedNetwork.label,
-		);
-	}
-
-	function retry() {
-		if (onRetry) {
-			onRetry();
-			return;
-		}
-		if (submitted) submit(submitted.request, submitted.networkLabel);
+		});
 	}
 
 	function choosePreset(value: number) {
@@ -643,11 +634,11 @@ export function PrepaidCredits({
 							{failed ? (
 								<p className="senly-prepaid-credits__failed">
 									<span aria-hidden="true">{failureText}</span>
-									{onRetry || submitted ? (
+									{flowSnapshot.can({ type: "RETRY", hostRetries }) ? (
 										<button
 											type="button"
 											className="senly-prepaid-credits__retry"
-											onClick={retry}
+											onClick={() => sendFlow({ type: "RETRY", hostRetries })}
 										>
 											{labels.retry}
 										</button>

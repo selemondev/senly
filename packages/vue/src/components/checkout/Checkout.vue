@@ -1,18 +1,18 @@
 <script setup lang="ts">
 import {
 	CHECKOUT_DEFAULTS,
-	CHECKOUT_RECEIPT_DELAY_MS,
-	CHECKOUT_RECEIPT_EXIT_MS,
 	type CheckoutFieldErrors,
 	checkoutApproveText,
 	checkoutDiscountRowIndex,
+	checkoutFlowMachine,
 	checkoutPayment,
-	checkoutPayPhase,
 	checkoutTermsText,
 	defaultCheckoutPaymentMethods,
 	fill,
 	hasCheckoutFieldErrors,
 	NO_CHECKOUT_FIELD_ERRORS,
+	PAYMENT_FLOW_STATUS_EVENT,
+	paymentFlowView,
 	selectCheckoutOption,
 	validateCheckoutFields,
 } from "@senly/billing-core";
@@ -31,6 +31,7 @@ import {
 	watch,
 } from "vue";
 
+import { useMachineActor } from "../../internal/machine-actor";
 import RenderNode from "../../internal/RenderNode";
 import SelectContent from "../../ui/SelectContent.vue";
 import SelectItem from "../../ui/SelectItem.vue";
@@ -258,12 +259,26 @@ const discountCodeValue = useControllable(
 );
 const shownDiscount = shallowRef(props.discount);
 const shownError = shallowRef<VNodeChild>(props.discountError);
-const failed = computed(() => props.status === "failed");
-const failureDismissed = ref(false);
-watch(failed, () => {
-	failureDismissed.value = false;
-});
-const showFailure = computed(() => failed.value && !failureDismissed.value);
+const flowActor = useMachineActor(
+	checkoutFlowMachine,
+	{ status: props.status },
+	(event) => {
+		if (event.type === "retry") {
+			props.onRetry?.();
+			return;
+		}
+		emit("pay", event.request);
+		paidWith.value = selectedNetwork.value?.label ?? selectedMethod.value.label;
+	},
+);
+watch(
+	() => props.status,
+	(status) => flowActor.send(PAYMENT_FLOW_STATUS_EVENT[status]),
+	{ flush: "sync" },
+);
+const flow = computed(() => paymentFlowView(flowActor.snapshot.value));
+const failed = computed(() => flow.value.status === "failed");
+const showFailure = computed(() => flow.value.failureShown);
 const failureText = computed(
 	() => props.error ?? CHECKOUT_DEFAULTS.failureMessage,
 );
@@ -350,35 +365,13 @@ function onPointer(event: PointerEvent) {
 		focusInDiscount = false;
 }
 
-const processing = computed(() => props.status === "processing");
-const succeeded = computed(() => props.status === "succeeded");
-const phase = computed(() => checkoutPayPhase(props.status));
-const receipt = ref(succeeded.value);
-let receiptTimer: ReturnType<typeof setTimeout> | undefined;
-function updateReceipt() {
-	clearTimeout(receiptTimer);
-	if (!succeeded.value) {
-		receipt.value = false;
-		return;
-	}
-	receiptTimer = setTimeout(() => {
-		receipt.value = true;
-	}, CHECKOUT_RECEIPT_DELAY_MS);
-}
-watch(succeeded, updateReceipt);
-const receiptMounted = ref(receipt.value);
-let receiptExitTimer: ReturnType<typeof setTimeout> | undefined;
+const processing = computed(() => flow.value.status === "processing");
+const succeeded = computed(() => flow.value.status === "succeeded");
+const phase = computed(() => flow.value.phase);
+const locked = computed(() => flow.value.locked);
+const receipt = computed(() => flow.value.receipt);
+const receiptMounted = computed(() => flow.value.receiptMounted);
 let payFocused = false;
-watch(receipt, (shown) => {
-	clearTimeout(receiptExitTimer);
-	if (shown) {
-		receiptMounted.value = true;
-		return;
-	}
-	receiptExitTimer = setTimeout(() => {
-		receiptMounted.value = false;
-	}, CHECKOUT_RECEIPT_EXIT_MS);
-});
 watch(
 	receipt,
 	(shown) => {
@@ -394,23 +387,16 @@ onMounted(() => {
 	document.addEventListener("pointerdown", onPointer, true);
 	showDiscountError();
 	updateTyping();
-	updateReceipt();
 });
 
 onBeforeUnmount(() => {
 	document.removeEventListener("pointerdown", onPointer, true);
 	clearTimeout(typingTimer);
-	clearTimeout(receiptTimer);
-	clearTimeout(receiptExitTimer);
 });
 
 const applying = computed(() => props.discountStatus === "applying");
 const revealOpen = computed(() => discountOpenValue.value && !props.discount);
 const showAddDiscount = computed(() => !revealOpen.value && !props.discount);
-const discountLocked = computed(
-	() => processing.value || succeeded.value || receipt.value,
-);
-const methodLocked = computed(() => processing.value || succeeded.value);
 const subscription = computed(() => props.mode === "subscription");
 const payText = computed(
 	() =>
@@ -435,7 +421,7 @@ const successText = computed(
 
 function handleSubmit(event: Event) {
 	event.preventDefault();
-	if (processing.value || succeeded.value) return;
+	if (locked.value) return;
 	const values = {
 		email: emailValue.value,
 		firstName: firstNameValue.value,
@@ -458,8 +444,8 @@ function handleSubmit(event: Event) {
 	);
 	const invalid = hasCheckoutFieldErrors(next);
 	errors.value = next;
-	failureDismissed.value = invalid;
 	if (invalid) {
+		flowActor.send({ type: "SUBMIT_INVALID" });
 		void nextTick(() =>
 			formRef.value
 				?.querySelector<HTMLInputElement>(
@@ -469,20 +455,19 @@ function handleSubmit(event: Event) {
 		);
 		return;
 	}
-	emit(
-		"pay",
-		checkoutPayment(values, {
+	flowActor.send({
+		type: "PAY",
+		request: checkoutPayment(values, {
 			business: business.value,
 			paymentMethod: selectedMethod.value.id,
 			network: selectedNetwork.value?.id ?? null,
 		}),
-	);
-	paidWith.value = selectedNetwork.value?.label ?? selectedMethod.value.label;
+	});
 }
 
 function retry() {
 	errors.value = NO_CHECKOUT_FIELD_ERRORS;
-	props.onRetry?.();
+	flowActor.send({ type: "RETRY", hostRetries: props.onRetry !== undefined });
 }
 
 function applyDiscount() {
@@ -687,7 +672,7 @@ function onPayBlur(event: FocusEvent) {
 							v-if="hasDiscount"
 							ref="discountBlockRef"
 							class="senly-checkout__discount"
-							:data-locked="discountLocked ? '' : undefined"
+							:data-locked="locked ? '' : undefined"
 							@focusin="onDiscountBlockFocusIn"
 							@focusout="onDiscountBlockFocusOut"
 						>
@@ -702,7 +687,7 @@ function onPayBlur(event: FocusEvent) {
 								v-if="onApplyDiscount"
 								class="senly-checkout__collapse"
 								:data-open="showAddDiscount ? '' : undefined"
-								:inert="!showAddDiscount || discountLocked"
+								:inert="!showAddDiscount || locked"
 							>
 								<div class="senly-checkout__collapse-inner">
 									<div class="senly-checkout__discount-row">
@@ -726,7 +711,7 @@ function onPayBlur(event: FocusEvent) {
 								ref="discountPanelRef"
 								class="senly-checkout__collapse"
 								:data-open="revealOpen ? '' : undefined"
-								:inert="!revealOpen || discountLocked"
+								:inert="!revealOpen || locked"
 								@focusout="onDiscountPanelFocusOut"
 							>
 								<div class="senly-checkout__collapse-inner">
@@ -814,10 +799,7 @@ function onPayBlur(event: FocusEvent) {
 							>
 								<div class="senly-checkout__collapse-inner">
 									<div class="senly-checkout__discount-row">
-										<div
-											class="senly-checkout__discount-code"
-											:inert="discountLocked"
-										>
+										<div class="senly-checkout__discount-code" :inert="locked">
 											<span class="senly-checkout__pill senly-checkout__chip">
 												<TagIcon />
 												<span class="senly-checkout__sr-only"
@@ -974,7 +956,7 @@ function onPayBlur(event: FocusEvent) {
 											:name="`${id}-method`"
 											:value="method.id"
 											:checked="method.id === selectedMethod.id"
-											:disabled="methodLocked"
+											:disabled="locked"
 											@change="selectMethod($event, method.id)"
 										/>
 										<span
@@ -1014,7 +996,7 @@ function onPayBlur(event: FocusEvent) {
 											</label>
 											<SelectRoot
 												:model-value="selectedNetwork.id"
-												:disabled="methodLocked"
+												:disabled="locked"
 												@update:model-value="onNetworkSelect"
 											>
 												<SelectTrigger
@@ -1081,7 +1063,7 @@ function onPayBlur(event: FocusEvent) {
 								type="submit"
 								class="senly-checkout__pay"
 								:data-phase="phase"
-								:aria-disabled="processing || succeeded ? true : undefined"
+								:aria-disabled="locked ? true : undefined"
 								:aria-describedby="statusId"
 								@focus="onPayFocus"
 								@blur="onPayBlur"
