@@ -1070,6 +1070,7 @@ export interface InternalAdapter<
 	lockPriceTiersForChange(price_id: string): Promise<void>;
 	createPaymentIntent(
 		intent: PaymentIntentCreateRequest & { idempotency_key?: string },
+		options?: { allowAboveMpesaLimit?: boolean },
 	): Promise<PaymentIntentResponse>;
 	findPaymentIntentById(
 		intent_id: string,
