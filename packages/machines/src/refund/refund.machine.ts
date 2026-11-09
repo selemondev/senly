@@ -1,6 +1,8 @@
 import { RefundStatus } from "@senly/shared";
 import { setup } from "xstate";
 
+const CANCELED = "the refund is canceled";
+
 export const refundMachine = setup({
 	types: {} as { events: RefundEvent },
 	guards: {
@@ -13,25 +15,44 @@ export const refundMachine = setup({
 	states: {
 		[RefundStatus.PENDING]: {
 			on: {
-				PROCESS: RefundStatus.PROCESSING,
-				CANCEL: RefundStatus.CANCELED,
+				PROCESS: {
+					target: RefundStatus.PROCESSING,
+					description:
+						"the refund is processed and the reversal is sent to M-PESA",
+				},
+				CANCEL: { target: RefundStatus.CANCELED, description: CANCELED },
 			},
 		},
 		[RefundStatus.PROCESSING]: {
 			on: {
-				REFUND_SUCCEEDED: RefundStatus.SUCCEEDED,
-				REFUND_FAILED: RefundStatus.FAILED,
+				REFUND_SUCCEEDED: {
+					target: RefundStatus.SUCCEEDED,
+					description: "M-PESA confirms the reversal",
+				},
+				REFUND_FAILED: {
+					target: RefundStatus.FAILED,
+					description:
+						"M-PESA reports the reversal failed, or the reversal cannot be sent",
+				},
 				CANCEL: {
 					target: RefundStatus.CANCELED,
 					guard: "reversalClaimedByAnotherRefund",
+					description:
+						"the refund is canceled while another refund holds its reversal",
 				},
 			},
 		},
 		[RefundStatus.FAILED]: {
 			on: {
-				RETRY: RefundStatus.PROCESSING,
-				CANCEL: RefundStatus.CANCELED,
-				REFUND_SUCCEEDED: RefundStatus.SUCCEEDED,
+				RETRY: {
+					target: RefundStatus.PROCESSING,
+					description: "the refund is processed again",
+				},
+				CANCEL: { target: RefundStatus.CANCELED, description: CANCELED },
+				REFUND_SUCCEEDED: {
+					target: RefundStatus.SUCCEEDED,
+					description: "a status check shows M-PESA reversed the amount",
+				},
 			},
 		},
 		[RefundStatus.SUCCEEDED]: {

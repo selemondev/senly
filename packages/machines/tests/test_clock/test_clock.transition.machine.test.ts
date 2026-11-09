@@ -89,31 +89,62 @@ describe("testClockLifecycle", () => {
 				{
 					status: READY,
 					final: false,
-					on: [{ event: "ADVANCE", target: ADVANCING, guard: null }],
+					on: [
+						{
+							event: "ADVANCE",
+							target: ADVANCING,
+							guard: null,
+							description: null,
+						},
+					],
 				},
 				{
 					status: ADVANCING,
 					final: false,
 					on: [
-						{ event: "ADVANCE_SUCCEEDED", target: READY, guard: null },
-						{ event: "ADVANCE_FAILED", target: FAILED, guard: null },
-						{ event: "ADVANCE_LOST", target: FAILED, guard: null },
+						{
+							event: "ADVANCE_SUCCEEDED",
+							target: READY,
+							guard: null,
+							description: null,
+						},
+						{
+							event: "ADVANCE_FAILED",
+							target: FAILED,
+							guard: null,
+							description: null,
+						},
+						{
+							event: "ADVANCE_LOST",
+							target: FAILED,
+							guard: null,
+							description: null,
+						},
 						{
 							event: "ADVANCE_ABORTED",
 							target: READY,
 							guard: "abortedFromReady",
+							description: null,
 						},
 						{
 							event: "ADVANCE_ABORTED",
 							target: FAILED,
 							guard: "abortedFromFailed",
+							description: null,
 						},
 					],
 				},
 				{
 					status: FAILED,
 					final: false,
-					on: [{ event: "ADVANCE", target: ADVANCING, guard: null }],
+					on: [
+						{
+							event: "ADVANCE",
+							target: ADVANCING,
+							guard: null,
+							description: null,
+						},
+					],
 				},
 			],
 		});
