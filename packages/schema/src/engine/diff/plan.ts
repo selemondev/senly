@@ -812,7 +812,17 @@ export const diffSchema = (input: DiffSchemaInput): MigrationPlan => {
 		const guardMissing =
 			guard.triggers.some((trigger) => !live.triggers.includes(trigger)) ||
 			guard.tables.some((sentinel) => !liveTables.has(sentinel));
-		if (guardMissing && guard.statements.every(ready)) {
+		const guardChanged = Object.entries(guard.bodies).some(
+			([trigger, body]) => {
+				const installed = live.triggerBodies?.[trigger];
+				return (
+					installed !== undefined &&
+					installed.replace(/\s+/g, " ").trim() !==
+						body.replace(/\s+/g, " ").trim()
+				);
+			},
+		);
+		if ((guardMissing || guardChanged) && guard.statements.every(ready)) {
 			guards.push(...guard.statements.map(planned("alter")));
 		}
 	}

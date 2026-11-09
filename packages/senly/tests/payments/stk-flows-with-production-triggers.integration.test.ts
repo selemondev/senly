@@ -1,0 +1,477 @@
+import { randomUUID } from "node:crypto";
+
+import { ApiError, EndpointError } from "@senly/errors";
+import { generateTriggers } from "@senly/schema/engine";
+import {
+	CollectionMethod,
+	Currency,
+	PaymentIntentStatus,
+	PaymentProviders,
+	RefundStatus,
+} from "@senly/shared";
+import {
+	afterAll,
+	afterEach,
+	beforeAll,
+	beforeEach,
+	describe,
+	expect,
+	test,
+	vi,
+} from "vitest";
+
+import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
+import { confirmPaymentIntent } from "@/core/api/routes/payment-intents/index";
+import { recoverPulledC2BTransaction } from "@/core/api/routes/providers/daraja-c2b";
+import { senlySchema } from "@/core/db/schema";
+import { stripPrefix } from "@/core/db/utils";
+import { initiationAttempt } from "@/core/payments/initiation-attempt";
+import { paymentRegistry } from "@/core/payments/registry";
+import {
+	stkAccountReference,
+	stkReceiptNumber,
+} from "@/core/payments/stk-receipt";
+import { createQueues } from "@/core/queue/queues/queue.config";
+import {
+	handlePaymentCallbackDurable,
+	handlePaymentInitiation,
+	handlePaymentStatusCheck,
+	handleRefundInitiation,
+} from "@/core/queue/workers/worker";
+import type { PaymentContext } from "@/core/types/context";
+import type {
+	InternalQueues,
+	PaymentCallbackJobData,
+} from "@/core/types/queues.interface";
+import type { RateLimiters } from "@/core/types/redis";
+import { DEFAULT_VERSION } from "@/core/utils/version";
+import type { TestDatabase } from "@/test-support/pg-harness";
+import {
+	createTestDatabase,
+	integrationUnavailableReason,
+} from "@/test-support/pg-harness";
+import type { TestRedis } from "@/test-support/redis-harness";
+import { createTestRedis } from "@/test-support/redis-harness";
+
+const skip = integrationUnavailableReason();
+const breakers = {
+	darajaFn: { fire: async (fn: () => Promise<unknown>) => fn() },
+} as never;
+const passthrough = createPaymentMiddleware(async () => ({}));
+const rateLimiters = {
+	read: passthrough,
+	create: passthrough,
+	update: passthrough,
+	delete: passthrough,
+} as unknown as RateLimiters;
+
+describe.skipIf(skip !== null)(
+	"STK payments on a database migrated with the production mutation guards (real PostgreSQL + Redis)",
+	{ timeout: 60_000 },
+	() => {
+		let kit: TestDatabase;
+		let redis: TestRedis;
+		let queues: InternalQueues;
+		let context: PaymentContext;
+
+		beforeAll(async () => {
+			kit = await createTestDatabase();
+			await kit.pool.query(
+				generateTriggers({ dialect: "postgres", schema: senlySchema }).sql.join(
+					"\n",
+				),
+			);
+			redis = await createTestRedis();
+			vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "600000");
+			queues = createQueues({
+				connection: redis.connection,
+				prefix: `test-stk-guards-${Math.trunc(process.hrtime()[1]).toString(36)}`,
+			});
+			context = {
+				options: {
+					version: DEFAULT_VERSION,
+					redis: {
+						consumeAll: async (buckets: unknown[]) =>
+							buckets.map(() => ({
+								admitted: true,
+								count: 0,
+								remaining: 1,
+								reset: Date.now(),
+							})),
+					},
+				},
+				secret: "guards-instance-secret-0123456789abcdef",
+				version: DEFAULT_VERSION,
+				appName: "test",
+				baseURL: "https://merchant.example.com",
+				tunnelURL: "",
+				adapter: kit.adapter,
+				internalAdapter: kit.internalAdapter,
+				internalQueues: queues,
+				runtimeEvents: { emit: <T>(value: T) => value },
+				plugins: [],
+				pluginEvents: {},
+				requestId: "req_stk_guards",
+				logger: {
+					debug: () => {},
+					info: () => {},
+					warn: () => {},
+					error: () => {},
+					logWarning: () => {},
+				},
+			} as unknown as PaymentContext;
+		}, 120_000);
+
+		afterAll(async () => {
+			vi.unstubAllEnvs();
+			await Promise.allSettled(
+				Object.values(queues ?? {}).map((queue) => queue.close()),
+			);
+			await redis?.teardown();
+			await kit?.teardown();
+		}, 120_000);
+
+		beforeEach(async () => {
+			await Promise.all(
+				Object.values(queues).map((queue) => queue.obliterate({ force: true })),
+			);
+		});
+
+		afterEach(() => {
+			vi.restoreAllMocks();
+		});
+
+		let seq = 0;
+		const seedCustomer = async () => {
+			seq += 1;
+			return kit.internalAdapter.createCustomer({
+				email: `guards-${Date.now()}-${seq}@example.com`,
+				first_name: "Wanjiru",
+				phone_number: `+2547${String(seq).padStart(8, "0")}`,
+			});
+		};
+
+		const seedOpenInvoice = async (customerId: string, total: number) => {
+			const invoice = await kit.internalAdapter.createInvoice({
+				customer_id: customerId,
+				collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
+			});
+			await kit.pool.query(
+				`update invoices
+				   set status = 'OPEN', subtotal = $1, total = $1, amount_due = $1,
+				       finalized_at = now(), updated_at = now(), number = $3
+				 where id = $2`,
+				[total, stripPrefix(invoice.id), `INV-G-${seq}`],
+			);
+			return stripPrefix(invoice.id);
+		};
+
+		const seedStkIntent = async (
+			customer: { id: string; phone_number?: string | null },
+			invoiceId: string,
+			amount: number,
+		) => {
+			const intent = await kit.internalAdapter.createPaymentIntent({
+				amount,
+				currency: Currency.KES,
+				phone_number: customer.phone_number ?? "+254700000000",
+				customer_id: customer.id,
+				provider: PaymentProviders.DARAJA,
+				invoice_id: invoiceId,
+			});
+			const id = stripPrefix(intent.id);
+			const checkoutRequestId = `ws_CO_${id}`;
+			await kit.pool.query(
+				`update payment_intents
+				   set status = 'PROCESSING', provider_transaction_id = $2,
+				       provider_metadata = $3
+				 where id = $1`,
+				[
+					id,
+					checkoutRequestId,
+					JSON.stringify({
+						merchant_request_id: `mr_${checkoutRequestId}`,
+						checkout_request_id: checkoutRequestId,
+					}),
+				],
+			);
+			await kit.pool.query(
+				"update invoices set payment_intent_id = $2 where id = $1",
+				[invoiceId, id],
+			);
+			return { id, checkoutRequestId };
+		};
+
+		const statusQueryClient = (checkoutRequestId: string) => () =>
+			({
+				stkQuery: async () => ({
+					ResponseCode: "0",
+					ResponseDescription: "accepted",
+					MerchantRequestID: `mr_${checkoutRequestId}`,
+					CheckoutRequestID: checkoutRequestId,
+					ResultCode: "0",
+					ResultDesc: "The service request is processed successfully.",
+				}),
+			}) as never;
+
+		const drainCallbacks = async (checkoutRequestId: string) => {
+			for (;;) {
+				const jobs = (
+					await queues.payment.getJobs(["waiting", "delayed", "prioritized"])
+				).filter((job) => job?.data.type === "callback");
+				if (jobs.length === 0) return;
+				for (const job of jobs) {
+					await job.remove();
+					await handlePaymentCallbackDurable(
+						job.data.data as PaymentCallbackJobData,
+						context,
+						kit.internalAdapter,
+						kit.adapter,
+						DEFAULT_VERSION,
+						{
+							queues,
+							breakers,
+							darajaClientFor: statusQueryClient(checkoutRequestId),
+						},
+					);
+				}
+			}
+		};
+
+		const settleByStatusQuery = async (stk: {
+			id: string;
+			checkoutRequestId: string;
+		}) => {
+			await handlePaymentStatusCheck(
+				{
+					payment_intent_id: stk.id,
+					provider: PaymentProviders.DARAJA,
+					provider_account_id: "600000",
+					provider_transaction_id: stk.checkoutRequestId,
+					attempt: 1,
+					max_attempts: 3,
+				},
+				context,
+				kit.internalAdapter,
+				queues,
+				breakers,
+				statusQueryClient(stk.checkoutRequestId),
+			);
+			await drainCallbacks(stk.checkoutRequestId);
+			const intent = await kit.internalAdapter.findPaymentIntentById(stk.id);
+			expect(intent?.status).toBe(PaymentIntentStatus.SUCCEEDED);
+			expect(stkReceiptNumber(intent!)).toBeNull();
+			return intent!;
+		};
+
+		const outcomeOf = (work: Promise<unknown>) =>
+			work.then(
+				() => "ok",
+				(error: unknown) => {
+					const cause = error instanceof EndpointError ? error.cause : error;
+					if (cause instanceof ApiError) return cause.errorCode;
+					return cause instanceof Error
+						? String(cause.cause ?? cause.message)
+						: String(cause);
+				},
+			);
+
+		test("the paybill record of an STK payment settled by the status query is stored and gives the payment its M-PESA receipt", async () => {
+			const customer = await seedCustomer();
+			const invoiceId = await seedOpenInvoice(customer.id, 2_600);
+			const stk = await seedStkIntent(customer, invoiceId, 2_600);
+			const intent = await settleByStatusQuery(stk);
+
+			const outcome = await outcomeOf(
+				recoverPulledC2BTransaction({ context } as never, {
+					transaction_id: "QKGUARD001",
+					trx_date: "",
+					transaction_at: Date.now(),
+					msisdn: customer.phone_number!.replace("+", ""),
+					transaction_type: "Pay Bill Online",
+					bill_ref_number: stkAccountReference(intent),
+					amount: 2_600,
+				}),
+			);
+
+			const { rows } = await kit.pool.query<{
+				payment_intent_id: string | null;
+			}>(
+				"select payment_intent_id from payment_receipts where provider_transaction_id = 'QKGUARD001'",
+			);
+			expect({
+				outcome,
+				receipts: rows.map((row) => row.payment_intent_id),
+				receiptOnIntent: stkReceiptNumber(
+					(await kit.internalAdapter.findPaymentIntentById(stk.id))!,
+				),
+			}).toEqual({
+				outcome: "ok",
+				receipts: [stk.id],
+				receiptOnIntent: "QKGUARD001",
+			});
+		});
+
+		test("a refund of an STK payment settled by the status query reverses its stored paybill receipt", async () => {
+			const customer = await seedCustomer();
+			const invoiceId = await seedOpenInvoice(customer.id, 2_600);
+			const stk = await seedStkIntent(customer, invoiceId, 2_600);
+			const intent = await settleByStatusQuery(stk);
+			const msisdn = customer.phone_number!.replace("+", "");
+			await kit.internalAdapter.createPaymentReceipt({
+				provider: PaymentProviders.DARAJA,
+				provider_transaction_id: "QKGUARD002",
+				payment_reference: stkAccountReference(intent),
+				amount: 2_600,
+				provider_transaction_time: "",
+				provider_recorded_at: Math.floor(Date.now() / 1000),
+				receiver_account_id: "600000",
+				payer_phone_number: msisdn,
+				normalized_payer_phone_number: msisdn,
+				payer_phone_number_is_masked: false,
+				raw_payload: {},
+			} as never);
+			const refund = await kit.internalAdapter.createRefund({
+				payment_intent_id: stk.id,
+				customer_id: customer.id,
+				amount: 2_600,
+				currency: Currency.KES,
+				provider: PaymentProviders.DARAJA,
+			});
+			await kit.internalAdapter.updateRefundStatusIfCurrent(
+				refund.id,
+				[RefundStatus.PENDING],
+				{ status: RefundStatus.PROCESSING },
+			);
+			const reverse = vi.fn(
+				async (input: { providerTransactionId: string }) => ({
+					accepted: true,
+					originatorConversationId: `oc_${input.providerTransactionId}`,
+					conversationId: "c_1",
+					raw: {},
+				}),
+			);
+			vi.spyOn(paymentRegistry, "assertSupports").mockReturnValue({
+				reverse,
+			} as never);
+
+			const outcome = await outcomeOf(
+				handleRefundInitiation(
+					{
+						refund_id: refund.id,
+						provider: PaymentProviders.DARAJA,
+						provider_account_id: "600000",
+					},
+					context,
+					kit.internalAdapter,
+					kit.adapter,
+					DEFAULT_VERSION,
+					breakers,
+					{} as never,
+				),
+			);
+
+			expect({
+				outcome,
+				reversed: reverse.mock.calls.map(
+					([input]) => input.providerTransactionId,
+				),
+			}).toEqual({ outcome: "ok", reversed: ["QKGUARD002"] });
+		});
+
+		test("an STK prompt Daraja accepts after the merchant canceled the intent keeps its CheckoutRequestID on the intent", async () => {
+			const customer = await seedCustomer();
+			const intent = await kit.internalAdapter.createPaymentIntent({
+				amount: 1_000,
+				currency: Currency.KES,
+				phone_number: customer.phone_number!,
+				customer_id: customer.id,
+				provider: PaymentProviders.DARAJA,
+			});
+			const confirmed = await kit.internalAdapter.confirmPaymentIntent(
+				intent.id,
+			);
+			const client = {
+				stkPush: async () => {
+					await kit.pool.query(
+						"update payment_intents set status = 'CANCELED', canceled_at = now() where id = $1",
+						[stripPrefix(intent.id)],
+					);
+					return {
+						MerchantRequestID: "mr_after_cancel",
+						CheckoutRequestID: "ws_CO_after_cancel",
+						ResponseCode: "0",
+						ResponseDescription: "Accepted",
+						CustomerMessage: "Accepted",
+					};
+				},
+			};
+
+			await handlePaymentInitiation(
+				{
+					payment_intent_id: confirmed!.id,
+					provider: PaymentProviders.DARAJA,
+					provider_account_id: "default",
+					phone_number: customer.phone_number!.replace("+", ""),
+					amount: 1_000,
+					currency: Currency.KES,
+					initiation_attempt: initiationAttempt(confirmed!),
+				} as never,
+				context,
+				kit.internalAdapter,
+				queues,
+				breakers,
+				() => client as never,
+			);
+
+			const stored = await kit.internalAdapter.findPaymentIntentById(intent.id);
+			expect({
+				status: stored?.status,
+				reference: stored?.provider_transaction_id,
+			}).toEqual({
+				status: PaymentIntentStatus.CANCELED,
+				reference: "ws_CO_after_cancel",
+			});
+		});
+
+		test("a confirm with a new phone number for an intent canceled while the confirm waited is refused as canceled", async () => {
+			const customer = await seedCustomer();
+			const invoiceId = await seedOpenInvoice(customer.id, 1_000);
+			const intent = await kit.internalAdapter.createPaymentIntent({
+				amount: 1_000,
+				currency: Currency.KES,
+				phone_number: customer.phone_number!,
+				customer_id: customer.id,
+				provider: PaymentProviders.DARAJA,
+				invoice_id: invoiceId,
+			});
+			const cancelingAdapter = {
+				...kit.internalAdapter,
+				lockInvoice: async (id: string) => {
+					await kit.pool.query(
+						"update payment_intents set status = 'CANCELED', canceled_at = now() where id = $1",
+						[stripPrefix(intent.id)],
+					);
+					return kit.internalAdapter.lockInvoice(id);
+				},
+			};
+
+			const outcome = await outcomeOf(
+				(
+					confirmPaymentIntent(rateLimiters) as (
+						input: Record<string, unknown>,
+					) => Promise<unknown>
+				)({
+					method: "POST",
+					params: { id: intent.id },
+					body: { phone_number: "+254799000111" },
+					headers: { "idempotency-key": randomUUID() },
+					context: { ...context, internalAdapter: cancelingAdapter },
+					asResponse: true,
+				}),
+			);
+
+			expect(outcome).toBe("PAYMENT_INTENT_ALREADY_CANCELED");
+		});
+	},
+);
