@@ -13,11 +13,16 @@
 	let { token }: { token: string } = $props();
 	const session = $derived(`/api/billing/checkout/sessions/public/${token}`);
 	let status = $state<CheckoutStatus>("idle");
+	const controller = new AbortController();
+	const { signal } = controller;
+	$effect(() => () => controller.abort());
 
 	async function settled(): Promise<CheckoutStatus> {
 		for (;;) {
 			await new Promise((wait) => setTimeout(wait, 2000));
-			const { status: state, payment }: PublicSession = await (await fetch(session)).json();
+			const res = await fetch(session, { signal });
+			if (!res.ok) return "failed";
+			const { status: state, payment }: PublicSession = await res.json();
 			if (state === "COMPLETE") return "succeeded";
 			if (state === "EXPIRED" || payment?.status === "FAILED" || payment?.status === "CANCELED")
 				return "failed";
@@ -31,6 +36,7 @@
 				method: "POST",
 				headers: { "Content-Type": "application/json" },
 				body: JSON.stringify({ phone_number: payment.phoneNumber }),
+				signal,
 			});
 			status = res.ok ? await settled() : "failed";
 		} catch {

@@ -4,7 +4,7 @@ import {
 	type CheckoutPayment,
 	type CheckoutStatus,
 } from "@senly/vue";
-import { ref } from "vue";
+import { onBeforeUnmount, ref } from "vue";
 
 type PublicSession = {
 	status: "OPEN" | "COMPLETE" | "EXPIRED";
@@ -14,13 +14,16 @@ type PublicSession = {
 const props = defineProps<{ token: string }>();
 const session = `/api/billing/checkout/sessions/public/${props.token}`;
 const status = ref<CheckoutStatus>("idle");
+const controller = new AbortController();
+const { signal } = controller;
+onBeforeUnmount(() => controller.abort());
 
 async function settled(): Promise<CheckoutStatus> {
 	for (;;) {
 		await new Promise((wait) => setTimeout(wait, 2000));
-		const { status: state, payment }: PublicSession = await (
-			await fetch(session)
-		).json();
+		const res = await fetch(session, { signal });
+		if (!res.ok) return "failed";
+		const { status: state, payment }: PublicSession = await res.json();
 		if (state === "COMPLETE") return "succeeded";
 		if (
 			state === "EXPIRED" ||
@@ -38,6 +41,7 @@ async function pay(payment: CheckoutPayment) {
 			method: "POST",
 			headers: { "Content-Type": "application/json" },
 			body: JSON.stringify({ phone_number: payment.phoneNumber }),
+			signal,
 		});
 		status.value = res.ok ? await settled() : "failed";
 	} catch {
