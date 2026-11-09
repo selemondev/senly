@@ -1,3 +1,4 @@
+import { webhookEndpointHealth } from "@senly/machines";
 import { Button } from "@senly/ui/button";
 import { useCopy } from "@senly/ui/copy-button";
 import {
@@ -42,43 +43,83 @@ import {
 type EndpointHealth = Pick<
 	WebhookEndpointSummary,
 	"isActive" | "disabledReason" | "failingSince"
->;
+> &
+	Partial<Pick<WebhookEndpointFull, "throttledUntil">>;
 
 export const endpointStatus = (
 	endpoint: EndpointHealth,
 	form: "list" | "detail",
+	now: Date,
 ): { label: string; tone: StatusTone } => {
-	if (endpoint.isActive) return { label: "Active", tone: "positive" };
-	switch (endpoint.disabledReason) {
-		case "gone":
-			return {
-				label:
-					form === "detail"
-						? "Disabled · returned 410 Gone"
-						: "Disabled · 410 Gone",
-				tone: "negative",
-			};
+	const health = webhookEndpointHealth(
+		{
+			deleted: false,
+			isActive: endpoint.isActive,
+			disabledReason: endpoint.disabledReason,
+			failingSince:
+				endpoint.failingSince === null ? null : new Date(endpoint.failingSince),
+			throttledUntil: endpoint.throttledUntil
+				? new Date(endpoint.throttledUntil)
+				: null,
+		},
+		now,
+	);
+	switch (health.status) {
+		case "healthy":
+			return { label: "Active", tone: "positive" };
 		case "failing":
 			return {
 				label:
-					form === "detail" && endpoint.failingSince !== null
-						? `Disabled · failing since ${formatDate(endpoint.failingSince)}`
-						: "Disabled · failing",
-				tone: "negative",
+					form === "detail"
+						? `Active · failing since ${formatDate(health.since.toISOString())}`
+						: "Active · failing",
+				tone: "warning",
 			};
-		default:
-			return { label: "Inactive", tone: "neutral" };
+		case "throttled":
+			return {
+				label:
+					form === "detail"
+						? `Active · throttled until ${formatDateTime(health.until.toISOString())}`
+						: "Active · throttled",
+				tone: "warning",
+			};
+		case "deleted":
+			return { label: "Deleted", tone: "neutral" };
+		case "disabled":
+			switch (health.reason) {
+				case "gone":
+					return {
+						label:
+							form === "detail"
+								? "Disabled · returned 410 Gone"
+								: "Disabled · 410 Gone",
+						tone: "negative",
+					};
+				case "failing":
+					return {
+						label:
+							form === "detail" && endpoint.failingSince !== null
+								? `Disabled · failing since ${formatDate(endpoint.failingSince)}`
+								: "Disabled · failing",
+						tone: "negative",
+					};
+				case "manual":
+				case null:
+					return { label: "Inactive", tone: "neutral" };
+			}
 	}
 };
 
 export const EndpointStatusBadge = ({
 	endpoint,
 	form,
+	now,
 }: {
 	endpoint: EndpointHealth;
 	form: "list" | "detail";
+	now?: Date;
 }): ReactElement => {
-	const status = endpointStatus(endpoint, form);
+	const status = endpointStatus(endpoint, form, now ?? new Date());
 	return <StatusBadge tone={status.tone}>{status.label}</StatusBadge>;
 };
 

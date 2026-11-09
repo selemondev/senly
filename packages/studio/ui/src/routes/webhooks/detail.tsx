@@ -187,7 +187,9 @@ export const WebhookEndpointDetailPage = (): ReactElement => {
 				headingRef={heading}
 				title={host}
 				titleHint={endpoint.url}
-				status={<EndpointStatusBadge endpoint={endpoint} form="detail" />}
+				status={
+					<EndpointStatusBadge endpoint={endpoint} form="detail" now={now} />
+				}
 				meta={[<CreatedStamp key="created" iso={endpoint.createdAt} />]}
 				id={endpoint.id}
 				idSubject="webhook endpoint ID"
