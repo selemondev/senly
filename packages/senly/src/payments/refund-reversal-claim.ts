@@ -1,4 +1,9 @@
 import { paymentErrorFor } from "@senly/errors";
+import type {
+	RefundReversalEvent,
+	RefundReversalState,
+} from "@senly/machines/refund_reversal/refund_reversal.machine";
+import { refundReversalLifecycle } from "@senly/machines/refund_reversal/refund_reversal.transition.machine";
 import { EventsEnum, RefundStatus } from "@senly/shared";
 import * as z from "zod";
 
@@ -193,16 +198,77 @@ export const isReversalRequestOutstanding = (refund: {
 	);
 };
 
+const unconfirmedErrorSchema = z.object({
+	code: z.literal("reversal_unconfirmed"),
+});
+
+export const reversalSendState = (
+	refund: Pick<
+		RefundResponse,
+		"status" | "provider_reference" | "provider_metadata" | "last_error"
+	>,
+): RefundReversalState => {
+	if (refund.status !== RefundStatus.PROCESSING) return "not_processing";
+	if (!refund.provider_reference) {
+		if (!isReversalRequestOutstanding(refund)) {
+			return sendState(refund).awaiting_receipt === true
+				? "awaiting_receipt"
+				: "unsent";
+		}
+		if (unconfirmedErrorSchema.safeParse(refund.last_error).success) {
+			return "unconfirmed";
+		}
+		return isInitiationOutcomeUnknown(refund.provider_metadata)
+			? "outcome_unknown"
+			: "requested";
+	}
+	if (conflictingRefundId(refund) !== undefined) {
+		return "claimed_by_another_refund";
+	}
+	return isReconciliationPending(refund)
+		? "reconciliation_pending"
+		: "acknowledged";
+};
+
 export const isAwaitingReceipt = (refund: RefundResponse) =>
-	!refund.provider_reference &&
-	sendState(refund).awaiting_receipt === true &&
-	!isReversalRequestOutstanding(refund);
+	reversalSendState(refund) === "awaiting_receipt";
 
 export const isRefundUnsent = (refund: RefundResponse) =>
-	refund.status === RefundStatus.PROCESSING &&
-	!refund.provider_reference &&
-	!isReversalRequestOutstanding(refund) &&
-	sendState(refund).awaiting_receipt !== true;
+	reversalSendState(refund) === "unsent";
+
+type RefundChange = Parameters<InternalAdapter["updateRefund"]>[1];
+
+export const changeReversalUnderLock = (
+	adapter: DBAdapter,
+	internalAdapter: InternalAdapter,
+	refundId: string,
+	event: RefundReversalEvent,
+	change: (
+		current: RefundResponse,
+		next: RefundReversalState,
+	) => RefundChange | null,
+	attempt?: number,
+) =>
+	runWithTransaction(
+		adapter,
+		async () => {
+			const current = await internalAdapter.lockRefund(refundId);
+			if (
+				!current ||
+				(attempt !== undefined && refundProcessingAttempt(current) !== attempt)
+			) {
+				return null;
+			}
+			const state = reversalSendState(current);
+			if (!refundReversalLifecycle.can(state, event)) return null;
+			const data = change(
+				current,
+				refundReversalLifecycle.transition(state, event),
+			);
+			return data ? internalAdapter.updateRefund(refundId, data) : null;
+		},
+		{ requireTransaction: true },
+	);
 
 export const REFUND_STATUS_STALE_AFTER_MS = 30 * 60_000;
 
@@ -386,21 +452,14 @@ export const markReversalResultNotReceived = (
 
 export const REVERSAL_UNCONFIRMED_AFTER_MS = 24 * 60 * 60_000;
 
+const FLAG_UNCONFIRMED: RefundReversalEvent = { type: "FLAG_UNCONFIRMED" };
+
 const isUnconfirmedReversal = (refund: RefundResponse, nowMs: number) => {
-	const state = sendState(refund);
 	const requestedAt =
-		state[REVERSAL_REQUESTED_AT] ??
-		(isInitiationOutcomeUnknown(refund.provider_metadata)
-			? refund.created_at * 1000
-			: undefined);
+		sendState(refund)[REVERSAL_REQUESTED_AT] ?? refund.created_at * 1000;
 	return (
-		refund.status === RefundStatus.PROCESSING &&
-		!refund.provider_reference &&
-		requestedAt !== undefined &&
-		nowMs - requestedAt >= REVERSAL_UNCONFIRMED_AFTER_MS &&
-		!z
-			.object({ code: z.literal("reversal_unconfirmed") })
-			.safeParse(refund.last_error).success
+		refundReversalLifecycle.can(reversalSendState(refund), FLAG_UNCONFIRMED) &&
+		nowMs - requestedAt >= REVERSAL_UNCONFIRMED_AFTER_MS
 	);
 };
 
@@ -413,31 +472,31 @@ export const flagUnconfirmedReversal = async (
 	if (!isUnconfirmedReversal(refund, nowMs)) {
 		return false;
 	}
-	return runWithTransaction(
-		adapter,
-		async () => {
-			const current = await internalAdapter.lockRefund(refund.id);
-			if (!current || !isUnconfirmedReversal(current, nowMs)) {
-				return false;
-			}
-			await internalAdapter.updateRefund(current.id, {
-				last_error: paymentErrorFor(
-					"reversal_unconfirmed",
-					new Date(nowMs),
-					null,
-					current.provider,
-				),
-				provider_metadata: {
-					...(current.provider_metadata as Record<string, unknown>),
-					reconciliation: {
-						pending: true,
-						reason: "reversal_reference_missing",
-						flagged_at_ms: nowMs,
-					},
-				},
-			});
-			return true;
-		},
-		{ requireTransaction: true },
+	return (
+		(await changeReversalUnderLock(
+			adapter,
+			internalAdapter,
+			refund.id,
+			FLAG_UNCONFIRMED,
+			(current) =>
+				isUnconfirmedReversal(current, nowMs)
+					? {
+							last_error: paymentErrorFor(
+								"reversal_unconfirmed",
+								new Date(nowMs),
+								null,
+								current.provider,
+							),
+							provider_metadata: {
+								...(current.provider_metadata as Record<string, unknown>),
+								reconciliation: {
+									pending: true,
+									reason: "reversal_reference_missing",
+									flagged_at_ms: nowMs,
+								},
+							},
+						}
+					: null,
+		)) !== null
 	);
 };
