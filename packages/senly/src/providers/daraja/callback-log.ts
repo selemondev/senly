@@ -328,18 +328,29 @@ export const closeCallbackLog = async (
 	if (!log?.id) return;
 	try {
 		const { http_status, response_body, dropBody, ...fields } = close;
-		const patch: ProviderCallbackPatch = {
-			...outcomePatch(fields),
+		const response: ProviderCallbackPatch = {
 			http_status,
 			response_body: response_body ?? null,
 			duration_ms: Math.max(0, realClock.now().getTime() - log.startedAt),
 		};
 		if (dropBody) {
-			patch.body = null;
-			patch.body_sha256 = null;
-			patch.body_truncated = false;
+			response.body = null;
+			response.body_sha256 = null;
+			response.body_truncated = false;
 		}
-		await context.internalAdapter.updateProviderCallback(log.id, patch);
+		const patch = { ...outcomePatch(fields), ...response };
+		if (fields.outcome === ProviderCallbackOutcome.RECEIVED) {
+			await context.internalAdapter.updateProviderCallback(log.id, patch);
+			return;
+		}
+		const settled = await context.internalAdapter.updateProviderCallback(
+			log.id,
+			patch,
+			{ fromOutcomes: SETTLE_SOURCES[fields.outcome] },
+		);
+		if (!settled) {
+			await context.internalAdapter.updateProviderCallback(log.id, response);
+		}
 	} catch (error) {
 		warnLogFailure(context, "provider_callback.close", error, log.id);
 	}
