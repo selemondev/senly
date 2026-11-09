@@ -337,6 +337,7 @@ export const CHECKOUT_SESSION_ERROR_CODES: Readonly<
 	CUSTOMER_NOT_FOUND: "invalid_input",
 	PRICE_NOT_FOUND: "invalid_input",
 	PRICE_NOT_ACTIVE: "invalid_input",
+	PRODUCT_NOT_ACTIVE: "invalid_input",
 	PRICE_TYPE_MISMATCH: "invalid_input",
 };
 
