@@ -50,7 +50,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 					rateLimit: { enabled: false },
 				},
 			} as unknown as PaymentContext;
-			({ handler } = router(context));
+			({ handler } = router(context, { routeServerOnly: true }));
 		}, 120_000);
 
 		afterAll(async () => {
