@@ -260,13 +260,14 @@ export interface CheckIR {
 
 export type MutationGuardOperation = "update" | "delete";
 
-/** `old_column_in` holds the physical column name so the trigger can read `OLD.<column>` directly. */
+/** `old_column_in` holds physical column names so the trigger can read `OLD.<column>` directly; `writable` columns may still change on a frozen row. */
 export type MutationGuardPredicate =
 	| { kind: "all_rows" }
 	| {
 			kind: "old_column_in";
 			column: string;
 			values: readonly ExpressionValue[];
+			writable?: readonly string[] | undefined;
 	  };
 
 export interface MutationGuardIR {

@@ -25,6 +25,7 @@ import { postLedgerGroup } from "@/core/ledger/ledger-writer";
 import { paymentCapturedPosting } from "@/core/ledger/postings";
 import { paymentRegistry } from "@/core/payments/registry";
 import { processDarajaCallback } from "@/core/providers/daraja/process";
+import { issuedTransactionStatusQueryKey } from "@/core/providers/daraja/status-query";
 import {
 	handleRefundInitiation,
 	handleRefundResult,
@@ -244,6 +245,55 @@ describe.skipIf(skip !== null)(
 			}
 		};
 
+		const confirmFailedByStatusQuery = async (refundId: string) => {
+			const refund = await kit.internalAdapter.findRefundById(refundId);
+			const originator = refund!.provider_reference!;
+			const query = `oc_query_${randomUUID()}`;
+			await processDarajaCallback(
+				{
+					...context,
+					options: {
+						...context.options,
+						redis: {
+							get: async (key: string) =>
+								key === issuedTransactionStatusQueryKey(query)
+									? { original_conversation_id: originator }
+									: null,
+							set: async () => "OK",
+						},
+					},
+				} as never,
+				{
+					Result: {
+						ResultType: 0,
+						ResultCode: 0,
+						ResultDesc: "The service request is processed successfully.",
+						OriginatorConversationID: query,
+						ConversationID: `AG_${query}`,
+						TransactionID: `RVS_${query}`,
+						ResultParameters: {
+							ResultParameter: [
+								{ Key: "ReceiptNo", Value: `RVS_${originator}` },
+								{ Key: "TransactionStatus", Value: "Declined" },
+								{ Key: "Amount", Value: "10" },
+							],
+						},
+					},
+				},
+			);
+			for (const job of jobs
+				.splice(0)
+				.filter((queued) => queued.data.type === "refund_result")) {
+				await handleRefundResult(
+					job.data.data,
+					context,
+					kit.internalAdapter,
+					kit.adapter,
+					VERSION as never,
+				);
+			}
+		};
+
 		test("a new refund is refused while an earlier refund's failed reversal is unconfirmed by M-PESA", async () => {
 			acceptReversals();
 			const intent = await seedSucceededIntent(1_000);
@@ -268,6 +318,40 @@ describe.skipIf(skip !== null)(
 				status: replacement.status,
 				code: replacement.code,
 			}).toEqual({ status: 409, code: "REFUND_REVERSAL_UNCONFIRMED" });
+		});
+
+		test("the refundable amount is free again once M-PESA confirms the earlier reversal failed", async () => {
+			acceptReversals();
+			const intent = await seedSucceededIntent(1_000);
+			const first = await create({
+				payment_intent_id: intent.id,
+				amount: 1_000,
+			});
+			await process(first.body!.id);
+			await initiate(first.body!.id);
+			await deliverFailedResult(first.body!.id);
+			await confirmFailedByStatusQuery(first.body!.id);
+			const confirmed = await kit.internalAdapter.findRefundById(
+				first.body!.id,
+			);
+
+			const replacement = await create({
+				payment_intent_id: intent.id,
+				amount: 1_000,
+			});
+			await process(replacement.body!.id);
+			await initiate(replacement.body!.id);
+			const sent = await kit.internalAdapter.findRefundById(
+				replacement.body!.id,
+			);
+
+			expect(confirmed?.status).toBe(RefundStatus.FAILED);
+			expect(confirmed?.provider_metadata).toHaveProperty(
+				"reversal_failure_confirmed_at_ms",
+			);
+			expect(replacement.status).toBe(201);
+			expect(sent?.status).toBe(RefundStatus.PROCESSING);
+			expect(sent?.provider_reference).toEqual(expect.any(String));
 		});
 	},
 );

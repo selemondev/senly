@@ -584,6 +584,7 @@ describe.skipIf(skip !== null)(
 			const first = `oc_${randomUUID()}`;
 			const firstId = await sendRefund(intent.id, 1_000, first);
 			await deliverResult(first, 1);
+			await confirmReversalFailed(first);
 			const second = `oc_${randomUUID()}`;
 			const secondId = await sendRefund(intent.id, 1_000, second);
 			await deliverResult(second, 0);

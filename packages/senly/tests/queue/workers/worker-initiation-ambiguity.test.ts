@@ -259,7 +259,7 @@ describe("handleRefundInitiation ambiguity", () => {
 				amount: 100,
 				provider_transaction_id: "ws_CO_1",
 			}),
-			sumRefundAmountByPaymentIntent: async () => 0,
+			findRefundsByPaymentIntent: async () => [],
 			sumReversedShillingsByPaymentIntent: async () => 0,
 			updateRefund: async (_id: string, data: Record<string, unknown>) => {
 				refundUpdates.push(data);

@@ -77,7 +77,7 @@ const makeRefundAdapter = (testClockId: string | null) => {
 			id: CLOCK_ID,
 			frozen_time: 1_893_456_000,
 		}),
-		sumRefundAmountByPaymentIntent: async () => 0,
+		findRefundsByPaymentIntent: async () => [],
 		sumReversedShillingsByPaymentIntent: async () => 0,
 		updateRefund: async (_id: string, data: Record<string, unknown>) => {
 			refundUpdates.push(data);

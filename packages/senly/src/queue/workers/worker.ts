@@ -132,6 +132,7 @@ import {
 } from "@/core/payments/dunning-cadence";
 import { initiateProviderPayment } from "@/core/payments/initiate-provider-payment";
 import {
+	awaitsUnrecordedStkPrompt,
 	changeStkAttempt,
 	earlierCheckoutRequestIds,
 	hasInitiationClaim,
@@ -186,6 +187,7 @@ import {
 	refundProcessingAttempt,
 	requeueStoredReversalResult,
 	reversalSendState,
+	sumRefundAmountHeld,
 } from "@/core/payments/refund-reversal-claim";
 import { ProviderCapability, paymentRegistry } from "@/core/payments/registry";
 import { sweepIntent } from "@/core/payments/status-sweeper";
@@ -339,6 +341,11 @@ const PAYMENT_SUCCEEDED_SOURCES = paymentIntentLifecycle.sources({
 const PAYMENT_FAILED_SOURCES = paymentIntentLifecycle.sources({
 	type: "PAYMENT_FAILED",
 });
+const UNRECORDED_ATTEMPT_METADATA_KEYS: readonly string[] = [
+	"initiation_attempt",
+	"initiation_sent_attempt",
+	"initiation_sent_at",
+];
 
 const STK_STATUS_RETRY_DELAYS_MS = [30_000, 60_000, 120_000] as const;
 
@@ -2189,6 +2196,13 @@ const settlePaymentCallback = async (
 			data.result_code,
 			realClock.now(),
 		);
+		const unrecordedAttemptMetadata = awaitsUnrecordedStkPrompt(paymentIntent)
+			? Object.fromEntries(
+					Object.entries(providerMetadataRecord(paymentIntent)).filter(
+						([key]) => UNRECORDED_ATTEMPT_METADATA_KEYS.includes(key),
+					),
+				)
+			: {};
 
 		const paymentIntentFailed = await (async () => {
 			try {
@@ -2217,7 +2231,10 @@ const settlePaymentCallback = async (
 								PAYMENT_FAILED_SOURCES,
 								{
 									status: PaymentIntentStatus.FAILED,
-									provider_metadata: stkResultMetadata(data, merchantRequestId),
+									provider_metadata: {
+										...unrecordedAttemptMetadata,
+										...stkResultMetadata(data, merchantRequestId),
+									},
 									last_error: paymentError,
 								},
 							);
@@ -2938,9 +2955,9 @@ const reverseRefund = async (
 		return;
 	}
 
-	const consumedByOthers = await internalAdapter.sumRefundAmountByPaymentIntent(
+	const consumedByOthers = await sumRefundAmountHeld(
+		internalAdapter,
 		refund.payment_intent_id,
-		REFUND_CONSUMING_STATUSES,
 		refund.id,
 	);
 	const reversalShillings = await resolveReversalShillings(
