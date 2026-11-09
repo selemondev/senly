@@ -63,6 +63,7 @@
         "simple-icons": "^16.35.0",
         "sucrase": "^3.35.1",
         "waku": "1.0.0-rc.1",
+        "xstate": "^5.33.2",
       },
       "devDependencies": {
         "@iconify-json/logos": "^1.2.16",

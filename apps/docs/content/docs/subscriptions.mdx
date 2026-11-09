@@ -30,6 +30,8 @@ const subscription = await billing.subscriptions.create({
 - An `INCOMPLETE` subscription still unpaid after 23 hours turns `INCOMPLETE_EXPIRED`.
 - `CHARGE_AUTOMATICALLY` needs `payment_method_id` or a default payment method on the customer, or fails with `PAYMENT_METHOD_REQUIRED` (400). `SEND_INVOICE` needs `days_until_due`.
 
+[Subscription statuses](/docs/lifecycles/subscription) lists each status and the moves allowed from it.
+
 ## Plan changes
 
 `PUT /subscriptions/:id` with `items` replaces the subscription's items. `proration_behavior` sets how the price difference is billed.

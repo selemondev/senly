@@ -82,38 +82,74 @@ describe("testClockLifecycle", () => {
 
 	it("lists every edge in its graph", () => {
 		expect(testClockLifecycle.graph()).toEqual({
-			id: "testClock",
+			id: "test_clock",
 			initial: READY,
 			createdIn: [READY],
 			states: [
 				{
 					status: READY,
 					final: false,
-					on: [{ event: "ADVANCE", target: ADVANCING, guard: null }],
+					on: [
+						{
+							event: "ADVANCE",
+							target: ADVANCING,
+							guard: null,
+							description: "the caller advances the clock to a later time",
+						},
+					],
 				},
 				{
 					status: ADVANCING,
 					final: false,
 					on: [
-						{ event: "ADVANCE_SUCCEEDED", target: READY, guard: null },
-						{ event: "ADVANCE_FAILED", target: FAILED, guard: null },
-						{ event: "ADVANCE_LOST", target: FAILED, guard: null },
+						{
+							event: "ADVANCE_SUCCEEDED",
+							target: READY,
+							guard: null,
+							description:
+								"the clock reaches its target time after running every billing action due on the way",
+						},
+						{
+							event: "ADVANCE_FAILED",
+							target: FAILED,
+							guard: null,
+							description:
+								"a billing action due during the advance fails, or the advance stops with an error",
+						},
+						{
+							event: "ADVANCE_LOST",
+							target: FAILED,
+							guard: null,
+							description:
+								"the advance stops running and shows no progress after its time limit",
+						},
 						{
 							event: "ADVANCE_ABORTED",
 							target: READY,
 							guard: "abortedFromReady",
+							description:
+								"starting the advance fails and the clock was ready before it",
 						},
 						{
 							event: "ADVANCE_ABORTED",
 							target: FAILED,
 							guard: "abortedFromFailed",
+							description:
+								"starting the advance fails and the clock had failed before it",
 						},
 					],
 				},
 				{
 					status: FAILED,
 					final: false,
-					on: [{ event: "ADVANCE", target: ADVANCING, guard: null }],
+					on: [
+						{
+							event: "ADVANCE",
+							target: ADVANCING,
+							guard: null,
+							description: "the caller advances the clock to a later time",
+						},
+					],
 				},
 			],
 		});

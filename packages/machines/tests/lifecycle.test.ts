@@ -3,6 +3,7 @@ import { InvoiceStatus, RefundStatus } from "@senly/shared";
 import { describe, expect, it } from "vitest";
 
 import { invoiceLifecycle } from "../src/invoice/invoice.transition.machine.js";
+import { defineLifecycle, UNMAPPED_REFUSAL } from "../src/lifecycle.js";
 import { refundLifecycle } from "../src/refund/refund.transition.machine.js";
 
 describe("defineLifecycle", () => {
@@ -61,7 +62,11 @@ describe("defineLifecycle", () => {
 		const graph = refundLifecycle.graph();
 		expect(graph.id).toBe("refund");
 		expect(graph.initial).toBe(RefundStatus.PENDING);
-		expect(graph.createdIn).toEqual([RefundStatus.PENDING]);
+		expect(graph.createdIn).toEqual([
+			RefundStatus.PENDING,
+			RefundStatus.PROCESSING,
+			RefundStatus.SUCCEEDED,
+		]);
 		expect(JSON.parse(JSON.stringify(graph))).toEqual(graph);
 
 		const processing = graph.states.find(
@@ -71,6 +76,8 @@ describe("defineLifecycle", () => {
 			event: "CANCEL",
 			target: RefundStatus.CANCELED,
 			guard: "reversalClaimedByAnotherRefund",
+			description:
+				"the caller cancels the refund after M-PESA reports another refund already reversed the payment",
 		});
 		expect(
 			graph.states.filter((state) => state.final).map((state) => state.status),
@@ -86,5 +93,46 @@ describe("defineLifecycle", () => {
 			expect((error as ApiError).statusCode).toBe(409);
 			expect((error as ApiError).errorCode).toBe("REFUND_ALREADY_PROCESSING");
 		}
+	});
+
+	it("lists the error map as plain data, matching what transition() throws", () => {
+		const refusals = refundLifecycle.refusals();
+		expect(JSON.parse(JSON.stringify(refusals))).toEqual(refusals);
+		expect(refusals).toContainEqual({
+			event: "PROCESS",
+			status: RefundStatus.PROCESSING,
+			code: "REFUND_ALREADY_PROCESSING",
+			httpStatus: 409,
+			message:
+				"Refund is already being processed. Wait for the provider to respond.",
+		});
+		for (const refusal of refusals) {
+			expect(() =>
+				refundLifecycle.transition(refusal.status, { type: refusal.event }),
+			).toThrow(
+				expect.objectContaining({
+					errorCode: refusal.code,
+					statusCode: refusal.httpStatus,
+					message: refusal.message,
+				}) as Error,
+			);
+		}
+	});
+
+	it("lists no refusals for a lifecycle without an error map", () => {
+		const bare = defineLifecycle<RefundStatus, { type: "PROCESS" }>({
+			machine: refundLifecycle.machine,
+			name: "refund",
+			subject: "a refund",
+		});
+		expect(bare.refusals()).toEqual([]);
+		expect(() =>
+			bare.transition(RefundStatus.SUCCEEDED, { type: "PROCESS" }),
+		).toThrow(
+			expect.objectContaining({
+				errorCode: UNMAPPED_REFUSAL.code,
+				statusCode: UNMAPPED_REFUSAL.httpStatus,
+			}) as Error,
+		);
 	});
 });

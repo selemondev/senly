@@ -1,6 +1,8 @@
 import { BenefitGrantStatus } from "@senly/shared";
 import { setup } from "xstate";
 
+const GIVEN_AGAIN = "the same purchase or subscription gives the benefit again";
+
 export const benefitGrantMachine = setup({
 	types: {} as { events: BenefitGrantEvent },
 }).createMachine({
@@ -9,25 +11,46 @@ export const benefitGrantMachine = setup({
 	states: {
 		[BenefitGrantStatus.PENDING]: {
 			on: {
-				GRANT_SUCCEEDED: BenefitGrantStatus.GRANTED,
-				GRANT_FAILED: BenefitGrantStatus.FAILED,
-				REVOKE: BenefitGrantStatus.REVOKED,
+				GRANT_SUCCEEDED: {
+					target: BenefitGrantStatus.GRANTED,
+					description:
+						"the customer receives the benefit from a completed checkout or a paying or trialing subscription",
+				},
+				GRANT_FAILED: {
+					target: BenefitGrantStatus.FAILED,
+					description: "issuing the benefit's credits or license key fails",
+				},
+				REVOKE: {
+					target: BenefitGrantStatus.REVOKED,
+					description:
+						"the payment is fully refunded, the subscription is incomplete, unpaid or ended, the subscription drops the benefit, or the benefit is deleted",
+				},
 			},
 		},
 		[BenefitGrantStatus.GRANTED]: {
 			on: {
-				REVOKE: BenefitGrantStatus.REVOKED,
+				REVOKE: {
+					target: BenefitGrantStatus.REVOKED,
+					description:
+						"the payment is fully refunded, or the subscription ends, turns unpaid or drops the benefit in a plan change",
+				},
 			},
 		},
 		[BenefitGrantStatus.FAILED]: {
 			on: {
-				RETRY: BenefitGrantStatus.PENDING,
-				REVOKE: BenefitGrantStatus.REVOKED,
+				RETRY: { target: BenefitGrantStatus.PENDING, description: GIVEN_AGAIN },
+				REVOKE: {
+					target: BenefitGrantStatus.REVOKED,
+					description: "the benefit is deleted",
+				},
 			},
 		},
 		[BenefitGrantStatus.REVOKED]: {
 			on: {
-				REGRANT: BenefitGrantStatus.PENDING,
+				REGRANT: {
+					target: BenefitGrantStatus.PENDING,
+					description: GIVEN_AGAIN,
+				},
 			},
 		},
 	},

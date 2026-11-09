@@ -13,11 +13,28 @@ export const subscriptionScheduleMachine = setup({
 		[SubscriptionScheduleStatus.PENDING]: {
 			on: {
 				APPLY_PHASE: [
-					{ target: SubscriptionScheduleStatus.COMPLETED, guard: "finalPhase" },
-					{ target: SubscriptionScheduleStatus.PENDING },
+					{
+						target: SubscriptionScheduleStatus.COMPLETED,
+						guard: "finalPhase",
+						description:
+							"its last phase starts at a renewal, trial end or resume of the subscription",
+					},
+					{
+						target: SubscriptionScheduleStatus.PENDING,
+						description:
+							"a phase before the last starts at a renewal, trial end or resume of the subscription",
+					},
 				],
-				FAIL: SubscriptionScheduleStatus.FAILED,
-				CANCEL: SubscriptionScheduleStatus.CANCELED,
+				FAIL: {
+					target: SubscriptionScheduleStatus.FAILED,
+					description:
+						"a due phase names a price it cannot bill, or a quantity below the assigned seats",
+				},
+				CANCEL: {
+					target: SubscriptionScheduleStatus.CANCELED,
+					description:
+						"the schedule is canceled, or its subscription is canceled",
+				},
 			},
 		},
 		[SubscriptionScheduleStatus.COMPLETED]: {

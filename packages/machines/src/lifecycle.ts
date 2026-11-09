@@ -8,6 +8,24 @@ export interface IllegalTransition {
 	status: 400 | 409;
 }
 
+/** The refusal for any move the error map does not name. */
+export const UNMAPPED_REFUSAL = {
+	code: "INVALID_STATUS_TRANSITION",
+	httpStatus: 409,
+} as const;
+
+/** One `EVENT:STATUS` pair the lifecycle refuses with a specific code, as plain data. */
+export interface LifecycleRefusal<
+	TStatus extends string,
+	TEventType extends string,
+> {
+	event: TEventType;
+	status: TStatus;
+	code: string;
+	httpStatus: 400 | 409;
+	message: string;
+}
+
 export interface LifecycleEdge<
 	TStatus extends string,
 	TEventType extends string,
@@ -15,6 +33,8 @@ export interface LifecycleEdge<
 	event: TEventType;
 	target: TStatus;
 	guard: string | null;
+	/** The transition's `description`: what happens for the move to take place, in plain words. */
+	description: string | null;
 }
 
 export interface LifecycleState<
@@ -43,6 +63,8 @@ export interface Lifecycle<
 	TEvent extends { type: string },
 > {
 	readonly machine: AnyStateMachine;
+	/** The resource noun, such as "payment intent". */
+	readonly name: string;
 	readonly statuses: readonly TStatus[];
 	/** Returns the status `event` moves `current` to, or throws an `ApiError` when the move is not allowed. */
 	transition(current: TStatus, event: TEvent): TStatus;
@@ -50,12 +72,20 @@ export interface Lifecycle<
 	/** Lists the statuses `event` is allowed from, in machine order, for `WHERE status IN (…)` guards. */
 	sources(event: TEvent): TStatus[];
 	graph(): LifecycleGraph<TStatus, TEvent["type"]>;
+	/** Lists the moves refused with a specific code instead of `INVALID_STATUS_TRANSITION`, in error map order. */
+	refusals(): readonly LifecycleRefusal<TStatus, TEvent["type"]>[];
+}
+
+interface TransitionObject {
+	target?: string | string[];
+	guard?: unknown;
+	description?: string;
 }
 
 type TransitionConfig =
 	| string
-	| { target?: string | string[]; guard?: unknown }
-	| Array<string | { target?: string | string[]; guard?: unknown }>;
+	| TransitionObject
+	| Array<string | TransitionObject>;
 
 interface StateConfig {
 	type?: string;
@@ -65,7 +95,7 @@ interface StateConfig {
 const edgesOf = (event: string, config: TransitionConfig) =>
 	(Array.isArray(config) ? config : [config]).flatMap((entry) => {
 		if (typeof entry === "string") {
-			return [{ event, target: entry, guard: null }];
+			return [{ event, target: entry, guard: null, description: null }];
 		}
 		const targets = Array.isArray(entry.target)
 			? entry.target
@@ -76,6 +106,7 @@ const edgesOf = (event: string, config: TransitionConfig) =>
 			event,
 			target,
 			guard: typeof entry.guard === "string" ? entry.guard : null,
+			description: entry.description ?? null,
 		}));
 	});
 
@@ -97,6 +128,21 @@ export const defineLifecycle = <
 		options.errors ?? {};
 	// SAFETY: every machine passed here keys its top-level states by TStatus values.
 	const statuses = Object.keys(machine.states) as TStatus[];
+	const refusals = Object.entries(errors).flatMap(([key, refusal]) => {
+		if (!refusal) return [];
+		const split = key.indexOf(":");
+		return [
+			{
+				// SAFETY: error map keys are typed as `${TEvent["type"]}:${TStatus}`.
+				event: key.slice(0, split) as TEvent["type"],
+				// SAFETY: error map keys are typed as `${TEvent["type"]}:${TStatus}`.
+				status: key.slice(split + 1) as TStatus,
+				code: refusal.code,
+				httpStatus: refusal.status,
+				message: refusal.message,
+			},
+		];
+	});
 
 	const resolve = (current: TStatus) => {
 		if (!Object.hasOwn(machine.states, current)) {
@@ -120,14 +166,15 @@ export const defineLifecycle = <
 		}
 		return new ApiError(
 			`Cannot '${event.type}' ${subject} in '${current}' status`,
-			"INVALID_STATUS_TRANSITION",
-			409,
+			UNMAPPED_REFUSAL.code,
+			UNMAPPED_REFUSAL.httpStatus,
 			{ status: current },
 		);
 	};
 
 	return {
 		machine,
+		name,
 		statuses,
 		transition(current, event) {
 			const snapshot = resolve(current);
@@ -167,6 +214,9 @@ export const defineLifecycle = <
 					};
 				}),
 			};
+		},
+		refusals() {
+			return refusals;
 		},
 	};
 };
