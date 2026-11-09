@@ -366,6 +366,115 @@ describe("status check left over from an earlier confirm attempt", () => {
 	});
 });
 
+describe("an initiation job whose attempt a newer confirm replaced during the push", () => {
+	const reconfirmDuringPush = () => {
+		const { intent, adapter } = storedIntent({
+			provider_metadata: { initiation_attempt: "attempt_1" },
+		});
+		const reconfirm = () => {
+			intent.provider_metadata = {
+				initiation_attempt: "attempt_2",
+				initiation_sent_attempt: "attempt_2",
+				initiation_sent_at: "2026-11-05T12:01:00.000Z",
+			};
+		};
+		return { intent, adapter, reconfirm };
+	};
+
+	const run = (
+		adapter: InternalAdapter,
+		client: unknown,
+		breaker: unknown = passThroughBreaker,
+	) =>
+		handlePaymentInitiation(
+			{ ...jobData, initiation_attempt: "attempt_1" } as never,
+			workerContext,
+			adapter,
+			recordingQueues().queues as never,
+			breaker as never,
+			() => client as never,
+		);
+
+	test("a definitive rejection leaves the new attempt's claim and error alone", async () => {
+		const { intent, adapter, reconfirm } = reconfirmDuringPush();
+		const client = {
+			stkPush: async () => {
+				reconfirm();
+				throw Object.assign(
+					new ApiError("Invalid PhoneNumber", "invalid_phone_number", 400),
+					{ context: { provider_code: "400.002.02" } },
+				);
+			},
+		};
+
+		await expect(run(adapter, client)).rejects.toThrow("Invalid PhoneNumber");
+
+		expect({
+			claimed: intent.provider_metadata.initiation_sent_attempt,
+			error: intent.last_error,
+		}).toEqual({ claimed: "attempt_2", error: null });
+	});
+
+	test("an open breaker leaves the new attempt's claim alone", async () => {
+		const { intent, adapter, reconfirm } = reconfirmDuringPush();
+		const openBreaker = {
+			darajaFn: {
+				fire: async () => {
+					reconfirm();
+					throw Object.assign(new Error("Breaker is open"), {
+						code: "EOPENBREAKER",
+					});
+				},
+			},
+		};
+
+		await expect(run(adapter, {}, openBreaker)).rejects.toMatchObject({
+			code: "EOPENBREAKER",
+		});
+
+		expect(intent.provider_metadata.initiation_sent_attempt).toBe("attempt_2");
+	});
+
+	test("an unanswered push records no unknown outcome on the new attempt", async () => {
+		const { intent, adapter, reconfirm } = reconfirmDuringPush();
+		const client = {
+			stkPush: async () => {
+				reconfirm();
+				throw new TypeError("socket hang up");
+			},
+		};
+
+		await run(adapter, client);
+
+		expect({
+			outcome: intent.provider_metadata.initiation_outcome,
+			error: intent.last_error,
+		}).toEqual({ outcome: undefined, error: null });
+	});
+
+	test("an accepted push keeps its CheckoutRequestID matchable without stamping the new attempt", async () => {
+		const { intent, adapter, reconfirm } = reconfirmDuringPush();
+		const client = {
+			stkPush: async () => {
+				reconfirm();
+				return ack(1);
+			},
+		};
+
+		await run(adapter, client);
+
+		expect({
+			stored: intent.provider_transaction_id,
+			promptAttempt: intent.provider_metadata.prompt_attempt,
+			earlier: intent.provider_metadata.earlier_checkout_request_ids,
+		}).toEqual({
+			stored: null,
+			promptAttempt: undefined,
+			earlier: ["ws_CO_1"],
+		});
+	});
+});
+
 describe("status-check scheduling fails after the prompt was stored", () => {
 	test("the success callback for the stored prompt still matches the intent", async () => {
 		const { intent, adapter } = storedIntent();
