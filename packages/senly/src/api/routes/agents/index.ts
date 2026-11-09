@@ -23,6 +23,7 @@ import {
 	AGENT_ORDER_CREATE_CHECKOUT_SOURCES,
 	AGENT_ORDER_EXPIRE_SOURCES,
 	AGENT_ORDER_REJECT_SOURCES,
+	agentOrderApprovalWindowElapsed,
 	canCreateAgentCheckoutSession,
 	getAgentApprovalUpdate,
 	getCheckoutCreatedAgentOrderUpdate,
@@ -175,9 +176,6 @@ const createAgentAuditLog = async (
 			: {},
 	});
 };
-
-const approvalWindowElapsed = (order: AgentOrderRecord, now = nowUnix()) =>
-	order.approval_expires_at <= now;
 
 const expireAgentOrder = async (
 	ctx: AgentRouteContext,
@@ -2106,7 +2104,7 @@ export const approveAgentOrder = (rateLimiter: RateLimiters) =>
 					const approvalNow = nowUnix();
 					if (
 						AGENT_ORDER_EXPIRE_SOURCES.includes(existing.status) &&
-						approvalWindowElapsed(existing, approvalNow)
+						agentOrderApprovalWindowElapsed(existing, approvalNow)
 					) {
 						await expireAgentOrder(ctx, existing);
 						throw new ApiError(
@@ -2168,7 +2166,9 @@ export const approveAgentOrder = (rateLimiter: RateLimiters) =>
 											);
 										}
 										const lockedNow = nowUnix();
-										if (approvalWindowElapsed(lockedOrder, lockedNow)) {
+										if (
+											agentOrderApprovalWindowElapsed(lockedOrder, lockedNow)
+										) {
 											throw new ApiError(
 												`Agent order ${ctx.params.id} approval window has expired`,
 												"AGENT_ORDER_APPROVAL_EXPIRED",
@@ -2190,7 +2190,10 @@ export const approveAgentOrder = (rateLimiter: RateLimiters) =>
 										}
 										const approvalCommittedAt = nowUnix();
 										if (
-											approvalWindowElapsed(lockedOrder, approvalCommittedAt)
+											agentOrderApprovalWindowElapsed(
+												lockedOrder,
+												approvalCommittedAt,
+											)
 										) {
 											throw new ApiError(
 												`Agent order ${ctx.params.id} approval window has expired`,
@@ -2228,7 +2231,10 @@ export const approveAgentOrder = (rateLimiter: RateLimiters) =>
 												await ctx.context.internalAdapter.findAgentOrderById(
 													orderId,
 												);
-											if (currentOrder && approvalWindowElapsed(currentOrder)) {
+											if (
+												currentOrder &&
+												agentOrderApprovalWindowElapsed(currentOrder)
+											) {
 												throw new ApiError(
 													`Agent order ${ctx.params.id} approval window has expired`,
 													"AGENT_ORDER_APPROVAL_EXPIRED",
@@ -2434,7 +2440,7 @@ export const rejectAgentOrder = (rateLimiter: RateLimiters) =>
 				async () => {
 					if (
 						AGENT_ORDER_EXPIRE_SOURCES.includes(existing.status) &&
-						approvalWindowElapsed(existing)
+						agentOrderApprovalWindowElapsed(existing)
 					) {
 						await expireAgentOrder(ctx, existing);
 						throw new ApiError(
@@ -2479,7 +2485,9 @@ export const rejectAgentOrder = (rateLimiter: RateLimiters) =>
 											);
 										}
 										const rejectionNow = nowUnix();
-										if (approvalWindowElapsed(lockedOrder, rejectionNow)) {
+										if (
+											agentOrderApprovalWindowElapsed(lockedOrder, rejectionNow)
+										) {
 											throw new ApiError(
 												`Agent order ${ctx.params.id} approval window has expired`,
 												"AGENT_ORDER_APPROVAL_EXPIRED",
@@ -2501,7 +2509,10 @@ export const rejectAgentOrder = (rateLimiter: RateLimiters) =>
 												await ctx.context.internalAdapter.findAgentOrderById(
 													orderId,
 												);
-											if (currentOrder && approvalWindowElapsed(currentOrder)) {
+											if (
+												currentOrder &&
+												agentOrderApprovalWindowElapsed(currentOrder)
+											) {
 												throw new ApiError(
 													`Agent order ${ctx.params.id} approval window has expired`,
 													"AGENT_ORDER_APPROVAL_EXPIRED",
@@ -2809,7 +2820,7 @@ export const createAgentOrderCheckoutSession = (rateLimiter: RateLimiters) =>
 				async () => {
 					if (
 						AGENT_ORDER_EXPIRE_SOURCES.includes(order.status) &&
-						approvalWindowElapsed(order)
+						agentOrderApprovalWindowElapsed(order)
 					) {
 						await expireAgentOrder(ctx, order);
 						throw new ApiError(
@@ -3017,7 +3028,7 @@ export const createAgentOrderCheckoutSession = (rateLimiter: RateLimiters) =>
 								}
 								if (
 									checkoutOrder.status === AgentOrderStatus.APPROVED &&
-									approvalWindowElapsed(checkoutOrder)
+									agentOrderApprovalWindowElapsed(checkoutOrder)
 								) {
 									throw new ApiError(
 										`Agent order ${ctx.params.id} approval window has expired`,
@@ -3047,7 +3058,7 @@ export const createAgentOrderCheckoutSession = (rateLimiter: RateLimiters) =>
 								}
 								if (
 									lockedCheckoutOrder.status === AgentOrderStatus.APPROVED &&
-									approvalWindowElapsed(lockedCheckoutOrder)
+									agentOrderApprovalWindowElapsed(lockedCheckoutOrder)
 								) {
 									throw new ApiError(
 										`Agent order ${ctx.params.id} approval window has expired`,
