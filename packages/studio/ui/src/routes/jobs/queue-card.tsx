@@ -156,13 +156,16 @@ export const QUEUE_STATUS: Record<
 const isStalled = (queue: OverviewQueue): boolean =>
 	queue.workers === 0 && queueBacklog(queue) > 0 && !queue.paused;
 
+const failedThisHour = (queue: OverviewQueue): number =>
+	queue.hourly.at(-1)?.failed ?? 0;
+
 const jobs = (count: number): string =>
 	count === 1 ? "1 job" : `${COUNT.format(count)} jobs`;
 
 export const queueStatus = (queue: OverviewQueue): QueueStatus => {
 	if (queue.paused) return "paused";
 	if (isStalled(queue)) return "stalled";
-	if ((queue.hourly.at(-1)?.failed ?? 0) > 0) return "failing";
+	if (failedThisHour(queue) > 0) return "failing";
 	if (queue.counts.active > 0 || (queue.workers ?? 0) > 0) return "running";
 	return "idle";
 };
@@ -175,10 +178,8 @@ export const queueStatusDetail = (queue: OverviewQueue): string | undefined => {
 		}
 		case "stalled":
 			return `${jobs(queueBacklog(queue))} waiting`;
-		case "failing": {
-			const failed = queue.hourly.at(-1)?.failed ?? 0;
-			return `${jobs(failed)} failed this hour`;
-		}
+		case "failing":
+			return `${jobs(failedThisHour(queue))} failed this hour`;
 		default:
 			return undefined;
 	}
@@ -207,7 +208,7 @@ const GROUP_TEXT: Record<AttentionGroup["id"], (count: number) => string> = {
 	paused: (count) =>
 		`${queueCount(count)} ${count === 1 ? "is" : "are"} paused`,
 	failed: (count) =>
-		`${queueCount(count)} ${count === 1 ? "has" : "have"} failed jobs`,
+		`${queueCount(count)} ${count === 1 ? "has" : "have"} failed jobs this hour`,
 };
 
 const GROUP_TONE: Record<AttentionGroup["id"], AttentionGroup["tone"]> = {
@@ -244,15 +245,13 @@ export const buildAttention = (
 				detail: backlog > 0 ? `${jobs(backlog)} waiting` : "no jobs waiting",
 			});
 		}
-		if (queue.counts.failed > 0) {
+		const failed = failedThisHour(queue);
+		if (failed > 0) {
 			groups.failed.push({
 				name: queue.name,
 				label,
 				state: "failed",
-				detail:
-					queue.counts.failed === 1
-						? "1 failed job"
-						: `${COUNT.format(queue.counts.failed)} failed jobs`,
+				detail: `${jobs(failed)} failed this hour`,
 			});
 		}
 	}

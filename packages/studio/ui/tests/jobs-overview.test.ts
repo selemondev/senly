@@ -163,11 +163,15 @@ describe("buildAttention", () => {
 	});
 
 	it("orders rows by severity: no workers, then failed, then paused", () => {
+		const failedHour = (failed: number) => [
+			{ completed: 0, failed: 0 },
+			{ completed: 1, failed },
+		];
 		const groups = buildAttention([
-			queue("f", { key: "invoice", counts: { failed: 1 } }),
+			queue("f", { key: "invoice", hourly: failedHour(1) }),
 			queue("p", { key: "email", paused: true }),
 			queue("s", { key: "webhook", workers: 0, counts: { waiting: 2 } }),
-			queue("g", { key: "payment", counts: { failed: 12 } }),
+			queue("g", { key: "payment", hourly: failedHour(12) }),
 		]);
 		expect(groups.map((group) => group.id)).toEqual([
 			"stalled",
@@ -177,12 +181,52 @@ describe("buildAttention", () => {
 		expect(groups[2]?.queues[0]?.detail).toBe("no jobs waiting");
 		expect(groups[1]).toMatchObject({
 			tone: "negative",
-			text: "2 queues have failed jobs",
+			text: "2 queues have failed jobs this hour",
 			queues: [
-				{ label: "Invoice", state: "failed", detail: "1 failed job" },
-				{ label: "Payment", state: "failed", detail: "12 failed jobs" },
+				{ label: "Invoice", state: "failed", detail: "1 job failed this hour" },
+				{
+					label: "Payment",
+					state: "failed",
+					detail: "12 jobs failed this hour",
+				},
 			],
 		});
+	});
+
+	it("lists a queue as failed only when its badge says Failing", () => {
+		const kept = queue("k", {
+			key: "invoice",
+			counts: { failed: 9 },
+			hourly: [
+				{ completed: 1, failed: 4 },
+				{ completed: 1, failed: 0 },
+			],
+		});
+		const failing = queue("n", {
+			key: "payment",
+			counts: { failed: 9 },
+			hourly: [
+				{ completed: 0, failed: 0 },
+				{ completed: 1, failed: 2 },
+			],
+		});
+		expect(queueStatus(kept)).toBe("running");
+		expect(queueStatus(failing)).toBe("failing");
+		expect(buildAttention([kept, failing])).toEqual([
+			{
+				id: "failed",
+				tone: "negative",
+				text: "1 queue has failed jobs this hour",
+				queues: [
+					{
+						name: "n",
+						label: "Payment",
+						state: "failed",
+						detail: "2 jobs failed this hour",
+					},
+				],
+			},
+		]);
 	});
 });
 
