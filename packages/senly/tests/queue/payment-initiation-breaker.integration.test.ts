@@ -56,6 +56,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 		const reversalRequest = vi.fn();
 		const darajaClient = { stkPush, reversalRequest } as never as DarajaClient;
 		const emitted: string[] = [];
+		const loggedError = vi.fn();
 
 		beforeAll(async () => {
 			kit = await createTestDatabase();
@@ -83,6 +84,12 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 					},
 					plugins: [],
 					pluginEvents: {},
+					logger: {
+						debug: () => {},
+						info: () => {},
+						warn: () => {},
+						error: loggedError,
+					},
 				} as unknown as PaymentContext,
 				connection: redis.connection,
 				prefix,
@@ -338,18 +345,32 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 					{ context: { provider_code: "400.002.02" } },
 				);
 			});
-			const job = await enqueuePaymentInitiation(queues, stkJobData(intent), {
-				attempts: 3,
-			});
-
-			await vi.waitFor(
-				async () => expect(await job.getState()).toBe("failed"),
-				{ timeout: 10_000 },
-			);
-			// A fixed wait costs 1.5 s per run; the worker's failure hook exposes no completion signal to await.
-			const hookSettled = Promise.withResolvers<void>();
-			setTimeout(hookSettled.resolve, 1_500);
-			await hookSettled.promise;
+			type FailedListener = (...args: unknown[]) => unknown;
+			// SAFETY: BullMQ's typed `listeners("failed")` returns the handlers registered with `on("failed")`.
+			const hooks = workers.payment.listeners("failed") as FailedListener[];
+			const hookRuns: unknown[] = [];
+			const observed: FailedListener = (...args) => {
+				for (const hook of hooks) hookRuns.push(hook(...args));
+			};
+			for (const hook of hooks) workers.payment.off("failed", hook);
+			workers.payment.on("failed", observed);
+			loggedError.mockClear();
+			try {
+				const job = await enqueuePaymentInitiation(queues, stkJobData(intent), {
+					attempts: 3,
+				});
+				await vi.waitFor(
+					async () => {
+						expect(await job.getState()).toBe("failed");
+						expect(hookRuns.length).toBeGreaterThan(0);
+					},
+					{ timeout: 10_000 },
+				);
+				await Promise.all(hookRuns);
+			} finally {
+				workers.payment.off("failed", observed);
+				for (const hook of hooks) workers.payment.on("failed", hook);
+			}
 			const stored = await kit.internalAdapter.findPaymentIntentById(intent.id);
 			const { rows } = await kit.pool.query(
 				"select id from events where type = 'payment_intent.failed' and object_id = $1",
@@ -361,11 +382,17 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				error: stored?.last_error ?? null,
 				claimed: stored?.provider_metadata?.initiation_sent_attempt,
 				failedEvents: rows.length,
+				hookErrors: loggedError.mock.calls.filter(
+					([, fields]) =>
+						(fields as { details?: { operation?: string } } | undefined)
+							?.details?.operation === "payment_job_failed",
+				),
 			}).toEqual({
 				status: PaymentIntentStatus.PROCESSING,
 				error: null,
 				claimed: newAttempt,
 				failedEvents: 0,
+				hookErrors: [],
 			});
 		});
 	},
