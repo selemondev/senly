@@ -1,5 +1,5 @@
 import { subscriptionScheduleLifecycle } from "@senly/machines/subscription_schedule/subscription_schedule.transition.machine";
-import { SubscriptionScheduleStatus } from "@senly/shared";
+import { SeatStatus, SubscriptionScheduleStatus } from "@senly/shared";
 
 import { now } from "@/core/context/clock";
 import type { AdapterOperations } from "@/core/db/hooks";
@@ -379,7 +379,7 @@ export const createSubscriptionScheduleMethods = (
 			for (const { item, quantity } of seatChecks) {
 				const assigned = await count("subscription_seats", [
 					{ field: "subscription_item_id", value: item.id },
-					{ field: "status", value: "ASSIGNED" },
+					{ field: "status", value: SeatStatus.ASSIGNED },
 				]);
 				if (assigned > quantity) {
 					return fail(row, {
