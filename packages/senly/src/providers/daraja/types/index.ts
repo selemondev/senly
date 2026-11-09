@@ -79,7 +79,7 @@ export interface STKCallbackBody {
 			CallbackMetadata?: {
 				Item: Array<{
 					Name: string;
-					Value: string | number;
+					Value?: string | number;
 				}>;
 			};
 		};

@@ -123,4 +123,97 @@ describe("Safaricom callback samples", () => {
 			result: { amount: 100 },
 		});
 	});
+
+	const stkBodyWith = (items: unknown[]) => ({
+		Body: {
+			stkCallback: {
+				...stkSuccessWithBalanceItem.Body.stkCallback,
+				CallbackMetadata: { Item: items },
+			},
+		},
+	});
+
+	const stkContext = () => {
+		const internalQueues = queues();
+		const findPaymentIntentByProviderTransactionId = vi.fn(async () => ({
+			id: "pi_1",
+			phone_number: "+254706506361",
+			provider_metadata: { merchant_request_id: "21605-295434-4" },
+		}));
+		return {
+			findPaymentIntentByProviderTransactionId,
+			internalQueues,
+			// SAFETY: the STK path reads only these context members.
+			context: {
+				internalAdapter: { findPaymentIntentByProviderTransactionId },
+				internalQueues,
+				options: {},
+			} as never,
+		};
+	};
+
+	test.each(["Amount", "MpesaReceiptNumber"])(
+		"a successful STK callback whose %s item has no Value is rejected before it reaches the payment queue",
+		async (name) => {
+			const {
+				context,
+				findPaymentIntentByProviderTransactionId,
+				internalQueues,
+			} = stkContext();
+			const body = stkBodyWith(
+				stkSuccessWithBalanceItem.Body.stkCallback.CallbackMetadata.Item.map(
+					(item) => (item.Name === name ? { Name: name } : item),
+				),
+			);
+
+			await expect(processDarajaCallback(context, body)).rejects.toThrow();
+			expect(findPaymentIntentByProviderTransactionId).not.toHaveBeenCalled();
+			expect(internalQueues.payment.add).not.toHaveBeenCalled();
+		},
+	);
+
+	test("a successful STK callback whose Amount item has a null Value is rejected", async () => {
+		const { context } = stkContext();
+		const body = stkBodyWith([
+			{ Name: "Amount", Value: null },
+			{ Name: "MpesaReceiptNumber", Value: "LK451H35OP" },
+		]);
+
+		await expect(processDarajaCallback(context, body)).rejects.toThrow();
+	});
+
+	test.each(["PhoneNumber", "TransactionDate"])(
+		"a successful STK callback whose %s item has no Value parses as if the item were missing",
+		async (name) => {
+			const { context } = stkContext();
+			const body = stkBodyWith(
+				stkSuccessWithBalanceItem.Body.stkCallback.CallbackMetadata.Item.map(
+					(item) => (item.Name === name ? { Name: name } : item),
+				),
+			);
+
+			const result = await processDarajaCallback(context, body);
+
+			expect(result).toMatchObject({
+				kind: "stk",
+				callback: { amount: 100, provider_receipt_number: "LK451H35OP" },
+			});
+			expect(JSON.stringify(result)).not.toContain("undefined");
+		},
+	);
+
+	test("a Balance item with a null Value parses", async () => {
+		const { context } = stkContext();
+		const body = stkBodyWith([
+			{ Name: "Amount", Value: 1 },
+			{ Name: "MpesaReceiptNumber", Value: "LK451H35OP" },
+			{ Name: "Balance", Value: null },
+		]);
+
+		await expect(processDarajaCallback(context, body)).resolves.toMatchObject({
+			kind: "stk",
+			matched: true,
+			callback: { amount: 100, provider_receipt_number: "LK451H35OP" },
+		});
+	});
 });
