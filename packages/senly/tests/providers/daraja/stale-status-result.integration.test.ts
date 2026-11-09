@@ -4,6 +4,7 @@ import {
 	Currency,
 	PaymentIntentStatus,
 	PaymentProviders,
+	ProviderCallbackOutcome,
 	Transaction,
 	TransactionStatus,
 } from "@senly/shared";
@@ -17,6 +18,7 @@ import {
 } from "vitest";
 
 import { stripPrefix } from "@/core/db/utils";
+import { darajaCallbackOutcome } from "@/core/providers/daraja/callback-log";
 import { processDarajaCallback } from "@/core/providers/daraja/process";
 import { issueTransactionStatusQuery } from "@/core/providers/daraja/status-query";
 import type { PaymentContext } from "@/core/types/context";
@@ -158,6 +160,20 @@ describe.skipIf(skip !== null)(
 			return rows.map((row) => row.status);
 		};
 
+		const ignoredWarning = (
+			transactionId: string,
+			reportedStatus: TransactionStatus,
+		) => ({
+			message:
+				"Ignoring Daraja transaction status Result: the transaction cannot move to the reported status",
+			fields: expect.objectContaining({
+				code: "DARAJA_TRANSACTION_STATUS_RESULT_IGNORED",
+				transactionId,
+				currentStatus: TransactionStatus.REVERSED,
+				reportedStatus,
+			}),
+		});
+
 		test("a Completed Result for a query whose refund moved on leaves a REVERSED payment REVERSED", async () => {
 			const { payment, receipt } = await seedPayment(
 				TransactionStatus.REVERSED,
@@ -168,22 +184,18 @@ describe.skipIf(skip !== null)(
 			expect(outcome).toMatchObject({
 				kind: "transaction_status",
 				matched: true,
+				rejection: "transaction_status_not_allowed",
+			});
+			expect(darajaCallbackOutcome(outcome)).toMatchObject({
+				outcome: ProviderCallbackOutcome.REFUSED,
+				outcome_code: "transaction_status_not_allowed",
 			});
 			expect(await transactionStatus(payment.id)).toBe(
 				TransactionStatus.REVERSED,
 			);
 			expect(await recordedResultStatuses()).toEqual(["ignored"]);
 			expect(warnings).toEqual([
-				{
-					message:
-						"Ignoring Daraja transaction status Result: the transaction cannot move to the reported status",
-					fields: expect.objectContaining({
-						code: "DARAJA_TRANSACTION_STATUS_RESULT_IGNORED",
-						transactionId: payment.id,
-						currentStatus: TransactionStatus.REVERSED,
-						reportedStatus: TransactionStatus.COMPLETED,
-					}),
-				},
+				ignoredWarning(payment.id, TransactionStatus.COMPLETED),
 			]);
 		});
 
@@ -192,17 +204,44 @@ describe.skipIf(skip !== null)(
 				TransactionStatus.REVERSED,
 			);
 
-			await deliverStatusResult(receipt, "Declined");
+			const outcome = await deliverStatusResult(receipt, "Declined");
 
+			expect(outcome).toMatchObject({
+				rejection: "transaction_status_not_allowed",
+			});
 			expect(await transactionStatus(payment.id)).toBe(
 				TransactionStatus.REVERSED,
 			);
+			expect(await recordedResultStatuses()).toEqual(["ignored"]);
+			expect(warnings).toEqual([
+				ignoredWarning(payment.id, TransactionStatus.FAILED),
+			]);
+		});
+
+		test("a repeated Reversed Result on a REVERSED payment is processed", async () => {
+			const { payment, receipt } = await seedPayment(
+				TransactionStatus.REVERSED,
+			);
+
+			const outcome = await deliverStatusResult(receipt, "Reversed");
+
+			expect(outcome).not.toHaveProperty("rejection");
+			expect(darajaCallbackOutcome(outcome)).toMatchObject({
+				outcome: ProviderCallbackOutcome.PROCESSED,
+			});
+			expect(await transactionStatus(payment.id)).toBe(
+				TransactionStatus.REVERSED,
+			);
+			expect(await recordedResultStatuses()).toEqual(["processed"]);
+			expect(warnings).toEqual([]);
 		});
 
 		test("a Completed Result still corrects a FAILED payment", async () => {
 			const { payment, receipt } = await seedPayment(TransactionStatus.FAILED);
 
-			await deliverStatusResult(receipt, "Completed");
+			const outcome = await deliverStatusResult(receipt, "Completed");
+
+			expect(outcome).not.toHaveProperty("rejection");
 
 			expect(await transactionStatus(payment.id)).toBe(
 				TransactionStatus.COMPLETED,
