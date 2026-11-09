@@ -6395,7 +6395,7 @@ export const createInternalAdapter = (
 							product.default_price_data.transform_quantity?.divide_by ?? null,
 						transform_quantity_round:
 							product.default_price_data.transform_quantity?.round ?? null,
-						active: product.active ?? true,
+						active: true,
 						metadata: product.default_price_data.metadata ?? {},
 						...priceTimestamps,
 					});
@@ -6520,7 +6520,7 @@ export const createInternalAdapter = (
 							data.default_price_data.transform_quantity?.divide_by ?? null,
 						transform_quantity_round:
 							data.default_price_data.transform_quantity?.round ?? null,
-						active: data.active ?? existingProduct.active ?? true,
+						active: true,
 						metadata: data.default_price_data.metadata ?? {},
 						...priceTimestamps,
 					});
