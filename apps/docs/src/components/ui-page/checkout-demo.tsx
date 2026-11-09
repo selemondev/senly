@@ -5,7 +5,7 @@ import {
 	type AnimatedNumberFormat,
 	type CheckoutStatus,
 } from "@senly/react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import "./checkout-demo.css";
 
@@ -19,6 +19,7 @@ const KES_FORMAT: AnimatedNumberFormat = {
 const DISCOUNT_CODE = "LAUNCH20";
 const SUBTOTAL = 3500;
 const DISCOUNT_AMOUNT = -700;
+const PROMPT_MS = 1800;
 const REJECTED = "This code isn't valid";
 
 function AcmeProArt() {
@@ -147,6 +148,12 @@ export function CheckoutDemo() {
 	const [status, setStatus] = useState<CheckoutStatus>("idle");
 	const total = discounted ? SUBTOTAL + DISCOUNT_AMOUNT : SUBTOTAL;
 
+	useEffect(() => {
+		if (status !== "processing") return;
+		const timer = window.setTimeout(() => setStatus("succeeded"), PROMPT_MS);
+		return () => window.clearTimeout(timer);
+	}, [status]);
+
 	return (
 		<div className="flex w-full min-w-0 justify-center">
 			<Checkout
@@ -202,7 +209,7 @@ export function CheckoutDemo() {
 				defaultLastName="Otieno"
 				defaultPhoneNumber="0712 345 678"
 				allowBusiness
-				onPay={() => setStatus("succeeded")}
+				onPay={() => setStatus("processing")}
 				reference="ACME-7F3K2Q"
 				onContinue={() => setStatus("idle")}
 			/>

@@ -1,18 +1,18 @@
 <script lang="ts" module>
 	import {
 		CHECKOUT_DEFAULTS,
-		CHECKOUT_RECEIPT_DELAY_MS,
-		CHECKOUT_RECEIPT_EXIT_MS,
 		checkoutApproveText,
 		checkoutDiscountRowIndex,
 		type CheckoutFieldErrors,
+		checkoutFlowMachine,
 		checkoutPayment,
-		checkoutPayPhase,
 		checkoutTermsText,
 		defaultCheckoutPaymentMethods,
 		fill,
 		hasCheckoutFieldErrors,
 		NO_CHECKOUT_FIELD_ERRORS,
+		PAYMENT_FLOW_STATUS_EVENT,
+		paymentFlowView,
 		selectCheckoutOption,
 		validateCheckoutFields,
 	} from "@senly/billing-core";
@@ -43,6 +43,7 @@
 <script lang="ts">
 	import { tick, untrack } from "svelte";
 
+	import { useMachineActor } from "../../internal/machine-actor.svelte.js";
 	import RenderNode, { type RenderableNode } from "../../internal/RenderNode.svelte";
 	import { cn } from "../../ui/cn.js";
 	import Select from "../../ui/select.svelte";
@@ -230,13 +231,24 @@
 
 	let shownDiscount = $state(untrack(() => discount));
 	let shownError = $state(untrack(() => discountError));
-	const failed = $derived(status === "failed");
-	let failureDismissed = $state(false);
-	$effect(() => {
-		void failed;
-		failureDismissed = false;
+	const flowActor = useMachineActor(
+		checkoutFlowMachine,
+		untrack(() => ({ status })),
+		(event) => {
+			if (event.type === "retry") {
+				onRetry?.();
+				return;
+			}
+			onPay?.(event.request);
+			paidWith = selectedNetwork?.label ?? selectedMethod.label;
+		},
+	);
+	$effect.pre(() => {
+		flowActor.send(PAYMENT_FLOW_STATUS_EVENT[status]);
 	});
-	const showFailure = $derived(failed && !failureDismissed);
+	const flow = $derived(paymentFlowView(flowActor.snapshot));
+	const failed = $derived(flow.status === "failed");
+	const showFailure = $derived(flow.failureShown);
 	const failureText = $derived(error ?? CHECKOUT_DEFAULTS.failureMessage);
 	let shownFailure = $state<RenderableNode>(untrack(() => failureText));
 	$effect(() => {
@@ -312,27 +324,9 @@
 			focusInDiscount = false;
 	}
 
-	const processing = $derived(status === "processing");
-	const succeeded = $derived(status === "succeeded");
-	const phase = $derived(checkoutPayPhase(status));
-	let receipt = $state(untrack(() => status === "succeeded"));
-	$effect(() => {
-		if (!succeeded) {
-			receipt = false;
-			return;
-		}
-		const timer = window.setTimeout(() => (receipt = true), CHECKOUT_RECEIPT_DELAY_MS);
-		return () => clearTimeout(timer);
-	});
-	let receiptMounted = $state(untrack(() => receipt));
-	$effect(() => {
-		if (receipt) {
-			receiptMounted = true;
-			return;
-		}
-		const timer = window.setTimeout(() => (receiptMounted = false), CHECKOUT_RECEIPT_EXIT_MS);
-		return () => clearTimeout(timer);
-	});
+	const processing = $derived(flow.status === "processing");
+	const succeeded = $derived(flow.status === "succeeded");
+	const { phase, locked, receipt, receiptMounted } = $derived(flow);
 	let payFocused = false;
 	$effect(() => {
 		if (receipt && payFocused) {
@@ -344,8 +338,6 @@
 	const applying = $derived(discountStatus === "applying");
 	const revealOpen = $derived(discountOpen && !discount);
 	const showAddDiscount = $derived(!revealOpen && !discount);
-	const discountLocked = $derived(processing || succeeded || receipt);
-	const methodLocked = $derived(processing || succeeded);
 	const subscription = $derived(mode === "subscription");
 	const payText = $derived(
 		payLabel ?? (subscription ? CHECKOUT_DEFAULTS.subscribeLabel : CHECKOUT_DEFAULTS.payLabel),
@@ -361,7 +353,7 @@
 
 	function handleSubmit(event: SubmitEvent) {
 		event.preventDefault();
-		if (processing || succeeded) return;
+		if (locked) return;
 		const values = {
 			email,
 			firstName,
@@ -384,8 +376,8 @@
 		);
 		const invalid = hasCheckoutFieldErrors(next);
 		errors = next;
-		failureDismissed = invalid;
 		if (invalid) {
+			flowActor.send({ type: "SUBMIT_INVALID" });
 			void tick().then(() =>
 				formElement
 					?.querySelector<HTMLInputElement>('.senly-checkout__input[aria-invalid="true"]')
@@ -393,19 +385,19 @@
 			);
 			return;
 		}
-		onPay?.(
-			checkoutPayment(values, {
+		flowActor.send({
+			type: "PAY",
+			request: checkoutPayment(values, {
 				business,
 				paymentMethod: selectedMethod.id,
 				network: selectedNetwork?.id ?? null,
 			}),
-		);
-		paidWith = selectedNetwork?.label ?? selectedMethod.label;
+		});
 	}
 
 	function retry() {
 		errors = NO_CHECKOUT_FIELD_ERRORS;
-		onRetry?.();
+		flowActor.send({ type: "RETRY", hostRetries: onRetry !== undefined });
 	}
 
 	function applyDiscount() {
@@ -562,7 +554,7 @@
 			spellcheck={input.type === "email" ? false : undefined}
 			class="senly-checkout__input"
 			value={input.value}
-			disabled={processing}
+			disabled={locked}
 			aria-invalid={message ? true : undefined}
 			aria-describedby={message ? errorId : undefined}
 			oninput={(event) => {
@@ -635,7 +627,7 @@
 							>{/if}{#if hasDiscount}<div
 								bind:this={discountBlock}
 								class="senly-checkout__discount"
-								data-locked={discountLocked ? "" : undefined}
+								data-locked={locked ? "" : undefined}
 								onfocusin={() => {
 									focusInDiscount = true;
 								}}
@@ -649,7 +641,7 @@
 								>{#if onApplyDiscount}<div
 										class="senly-checkout__collapse"
 										data-open={showAddDiscount ? "" : undefined}
-										inert={!showAddDiscount || discountLocked}
+										inert={!showAddDiscount || locked}
 										><div class="senly-checkout__collapse-inner"
 											><div class="senly-checkout__discount-row"
 												><button
@@ -667,7 +659,7 @@
 										id={discountPanelId}
 										class="senly-checkout__collapse"
 										data-open={revealOpen ? "" : undefined}
-										inert={!revealOpen || discountLocked}
+										inert={!revealOpen || locked}
 										onfocusout={(event) => {
 											const next = event.relatedTarget;
 											if (
@@ -743,7 +735,7 @@
 										aria-hidden={discount ? undefined : true}
 										><div class="senly-checkout__collapse-inner"
 											><div class="senly-checkout__discount-row"
-												><div class="senly-checkout__discount-code" inert={discountLocked}
+												><div class="senly-checkout__discount-code" inert={locked}
 													><span class="senly-checkout__pill senly-checkout__chip"
 														>{@render tagIcon()}<span class="senly-checkout__sr-only"
 															><RenderNode node={discountRowLabel} />{" "}</span
@@ -834,7 +826,7 @@
 											name={`${id}-method`}
 											value={method.id}
 											checked={selected}
-											disabled={methodLocked}
+											disabled={locked}
 											onchange={() => setMethodId(method.id)}
 										/>{#if icon}<span class="senly-checkout__method-icon"
 												><RenderNode node={icon} /></span
@@ -856,7 +848,7 @@
 														onValueChange={(next) => {
 															if (next) setNetworkId(next);
 														}}
-														disabled={methodLocked}
+														disabled={locked}
 														items={networkItems}
 														><SelectTrigger
 															id={networkTriggerId}
@@ -888,7 +880,7 @@
 								>
 							{/each}</div
 						>{#if allowBusiness}<label class="senly-checkout__check"
-								><input type="checkbox" bind:checked={business} disabled={processing} /><span
+								><input type="checkbox" bind:checked={business} disabled={locked} /><span
 									><RenderNode node={businessLabel} /></span
 								></label
 							>{/if}</fieldset
@@ -897,7 +889,7 @@
 							type="submit"
 							class="senly-checkout__pay"
 							data-phase={phase}
-							aria-disabled={processing || succeeded ? true : undefined}
+							aria-disabled={locked ? true : undefined}
 							onfocus={() => {
 								payFocused = true;
 							}}
