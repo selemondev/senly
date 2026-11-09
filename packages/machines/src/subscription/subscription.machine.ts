@@ -1,6 +1,11 @@
 import { SubscriptionStatus } from "@senly/shared";
 import { setup } from "xstate";
 
+const CANCELED = "the subscription is canceled, at once or at the period end";
+const OPEN_INVOICES_PAID = "its last open invoice is paid";
+const CHARGE_FAILED = "an automatic charge for one of its invoices fails";
+const DUNNING_ENDED = "dunning ends with an invoice still unpaid";
+
 export const subscriptionMachine = setup({
 	types: {} as { events: SubscriptionEvent },
 	guards: {
@@ -13,9 +18,16 @@ export const subscriptionMachine = setup({
 	states: {
 		[SubscriptionStatus.INCOMPLETE]: {
 			on: {
-				PAYMENT_SUCCEEDED: SubscriptionStatus.ACTIVE,
-				EXPIRE: SubscriptionStatus.INCOMPLETE_EXPIRED,
-				CANCEL: SubscriptionStatus.CANCELED,
+				PAYMENT_SUCCEEDED: {
+					target: SubscriptionStatus.ACTIVE,
+					description: "its first invoice is paid",
+				},
+				EXPIRE: {
+					target: SubscriptionStatus.INCOMPLETE_EXPIRED,
+					description:
+						"its first invoice is still unpaid after 23 hours, or its checkout session expires",
+				},
+				CANCEL: { target: SubscriptionStatus.CANCELED, description: CANCELED },
 			},
 		},
 		[SubscriptionStatus.INCOMPLETE_EXPIRED]: {
@@ -23,39 +35,70 @@ export const subscriptionMachine = setup({
 		},
 		[SubscriptionStatus.TRIALING]: {
 			on: {
-				TRIAL_END: SubscriptionStatus.ACTIVE,
-				TRIAL_END_PAYMENT_FAILED: SubscriptionStatus.PAST_DUE,
-				CANCEL: SubscriptionStatus.CANCELED,
+				TRIAL_END: {
+					target: SubscriptionStatus.ACTIVE,
+					description: "the trial ends",
+				},
+				TRIAL_END_PAYMENT_FAILED: {
+					target: SubscriptionStatus.PAST_DUE,
+					description: CHARGE_FAILED,
+				},
+				CANCEL: { target: SubscriptionStatus.CANCELED, description: CANCELED },
 			},
 		},
 		[SubscriptionStatus.ACTIVE]: {
 			on: {
-				PAYMENT_FAILED: SubscriptionStatus.PAST_DUE,
-				MARK_UNPAID: SubscriptionStatus.UNPAID,
-				CANCEL: SubscriptionStatus.CANCELED,
-				PAUSE: SubscriptionStatus.PAUSED,
+				PAYMENT_FAILED: {
+					target: SubscriptionStatus.PAST_DUE,
+					description: CHARGE_FAILED,
+				},
+				MARK_UNPAID: {
+					target: SubscriptionStatus.UNPAID,
+					description: DUNNING_ENDED,
+				},
+				CANCEL: { target: SubscriptionStatus.CANCELED, description: CANCELED },
+				PAUSE: {
+					target: SubscriptionStatus.PAUSED,
+					description: "the subscription is paused",
+				},
 			},
 		},
 		[SubscriptionStatus.PAST_DUE]: {
 			on: {
-				PAYMENT_SUCCEEDED: SubscriptionStatus.ACTIVE,
-				CANCEL: SubscriptionStatus.CANCELED,
-				MARK_UNPAID: SubscriptionStatus.UNPAID,
+				PAYMENT_SUCCEEDED: {
+					target: SubscriptionStatus.ACTIVE,
+					description: OPEN_INVOICES_PAID,
+				},
+				CANCEL: { target: SubscriptionStatus.CANCELED, description: CANCELED },
+				MARK_UNPAID: {
+					target: SubscriptionStatus.UNPAID,
+					description: DUNNING_ENDED,
+				},
 			},
 		},
 		[SubscriptionStatus.UNPAID]: {
 			on: {
-				PAYMENT_SUCCEEDED: SubscriptionStatus.ACTIVE,
-				CANCEL: SubscriptionStatus.CANCELED,
+				PAYMENT_SUCCEEDED: {
+					target: SubscriptionStatus.ACTIVE,
+					description: OPEN_INVOICES_PAID,
+				},
+				CANCEL: { target: SubscriptionStatus.CANCELED, description: CANCELED },
 			},
 		},
 		[SubscriptionStatus.PAUSED]: {
 			on: {
 				RESUME: [
-					{ target: SubscriptionStatus.TRIALING, guard: "trialRemaining" },
-					{ target: SubscriptionStatus.ACTIVE },
+					{
+						target: SubscriptionStatus.TRIALING,
+						guard: "trialRemaining",
+						description: "the subscription is resumed before its trial ends",
+					},
+					{
+						target: SubscriptionStatus.ACTIVE,
+						description: "the subscription is resumed",
+					},
 				],
-				CANCEL: SubscriptionStatus.CANCELED,
+				CANCEL: { target: SubscriptionStatus.CANCELED, description: CANCELED },
 			},
 		},
 		[SubscriptionStatus.CANCELED]: {
