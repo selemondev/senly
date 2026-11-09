@@ -15,6 +15,9 @@ import {
 	type SnapshotFrom,
 } from "xstate";
 
+const useIsomorphicLayoutEffect =
+	typeof window === "undefined" ? useEffect : useLayoutEffect;
+
 export function useMachineActor<TMachine extends AnyStateMachine>(
 	machine: TMachine,
 	input: (previous: SnapshotFrom<TMachine> | undefined) => InputFrom<TMachine>,
@@ -29,11 +32,11 @@ export function useMachineActor<TMachine extends AnyStateMachine>(
 		initial.getSnapshot(),
 	);
 	const latest = useRef({ input, onEmitted });
-	useLayoutEffect(() => {
+	useIsomorphicLayoutEffect(() => {
 		latest.current = { input, onEmitted };
 	});
 
-	useLayoutEffect(() => {
+	useIsomorphicLayoutEffect(() => {
 		if (stopped.current) {
 			actorRef.current = createActor(machine, {
 				input: latest.current.input(actorRef.current.getSnapshot()),
