@@ -65,8 +65,7 @@ export const benefitFulfillmentMachine = setup({
 				},
 				RETRY: {
 					target: BenefitFulfillmentStatus.PENDING,
-					description:
-						"a failed delivery with fewer than 10 attempts is tried again",
+					description: "a failed delivery with attempts left is tried again",
 				},
 			},
 		},

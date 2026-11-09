@@ -37,7 +37,7 @@ export const testClockMachine = setup({
 				ADVANCE_LOST: {
 					target: TestClockStatus.FAILED,
 					description:
-						"the advance has not changed for 60 seconds and has stopped running",
+						"the advance stops running and shows no progress after its time limit",
 				},
 				ADVANCE_ABORTED: [
 					{
