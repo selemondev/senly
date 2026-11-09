@@ -8,6 +8,7 @@ import {
 	type TestClockOutcomeName,
 } from "@senly/errors";
 import type { PaymentError } from "@senly/errors/types";
+import { licenseKeyLifecycle } from "@senly/machines/license_key/license_key.transition.machine";
 import { seatLifecycle } from "@senly/machines/seat/seat.transition.machine";
 import type {
 	AuditAction,
@@ -32,6 +33,7 @@ import {
 	CollectionMethod,
 	InvoiceBillingReason,
 	InvoiceStatus,
+	LicenseKeyStatus,
 	Model,
 	PaymentIntentStatus,
 	PaymentProviders,
@@ -1389,6 +1391,15 @@ type MeterLineWindow = {
 const METER_CREDIT_ROW_PAGE = 500;
 
 const REVOCABLE_SEAT_STATUSES = seatLifecycle.sources({ type: "REVOKE" });
+
+const GRANT_REVOCABLE_LICENSE_KEY_STATUSES = licenseKeyLifecycle.sources({
+	type: "GRANT_REVOKED",
+});
+
+const GRANT_RESTORABLE_LICENSE_KEY_STATUSES = licenseKeyLifecycle.sources({
+	type: "GRANT_REGRANTED",
+	revokedByGrant: true,
+});
 
 const findAllInvoiceLines = async (
 	findManyFn: InvoiceLineItemFinder,
@@ -12845,9 +12856,13 @@ export const createInternalAdapter = (
 				"license_keys",
 				[
 					{ field: "id", value: licenseKeyId },
-					{ field: "status", value: "GRANTED" },
+					{
+						field: "status",
+						value: GRANT_REVOCABLE_LICENSE_KEY_STATUSES,
+						operator: "in",
+					},
 				],
-				{ status: "REVOKED", revoked_by_grant: true },
+				{ status: LicenseKeyStatus.REVOKED, revoked_by_grant: true },
 			);
 			return result ? licenseKeyResponse(result) : null;
 		},
@@ -12857,10 +12872,14 @@ export const createInternalAdapter = (
 				"license_keys",
 				[
 					{ field: "id", value: licenseKeyId },
-					{ field: "status", value: "REVOKED" },
+					{
+						field: "status",
+						value: GRANT_RESTORABLE_LICENSE_KEY_STATUSES,
+						operator: "in",
+					},
 					{ field: "revoked_by_grant", value: true },
 				],
-				{ status: "GRANTED", revoked_by_grant: false },
+				{ status: LicenseKeyStatus.GRANTED, revoked_by_grant: false },
 			);
 			return result ? licenseKeyResponse(result) : null;
 		},
