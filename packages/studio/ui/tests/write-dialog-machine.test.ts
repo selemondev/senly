@@ -18,7 +18,7 @@ const EFFECTS = [
 
 type Effect = (typeof EFFECTS)[number];
 
-const start = (subject: string | null = null) => {
+const start = (subject: string | null = null, seeded = false) => {
 	const effects: Effect[] = [];
 	const record = (name: Effect) => () => {
 		effects.push(name);
@@ -34,7 +34,7 @@ const start = (subject: string | null = null) => {
 				close: record("close"),
 			},
 		}),
-		{ input: { subject } },
+		{ input: { subject, seeded } },
 	).start();
 	const send = (...events: WriteDialogEvent[]): Effect[] => {
 		effects.length = 0;
@@ -125,6 +125,18 @@ describe("write dialog machine", () => {
 		expect(landed).toEqual(["navigate"]);
 		expect(dialog.state()).toBe("closed");
 		expect(dialog.key()).not.toBe(before);
+	});
+
+	it("closes a seeded form without clearing it when the write succeeds while shown", () => {
+		const dialog = start(null, true);
+		const landed: string[] = [];
+		dialog.send(OPEN, { type: "SUBMIT" });
+		expect(
+			dialog.send({ type: "SUCCEED", shown: () => landed.push("navigate") }),
+		).toEqual(["close"]);
+		expect(landed).toEqual(["navigate"]);
+		expect(dialog.state()).toBe("closed");
+		expect(dialog.send(OPEN)).toEqual(["resetRequests", "clearErrors", "seed"]);
 	});
 
 	it("keeps the key after a failure unless the failure asks for a fresh one", () => {
