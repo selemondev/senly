@@ -32,10 +32,10 @@ export const subscriptionActionsFor = (
 				? [offer("keep"), offer("threshold")]
 				: [offer("cancel"), offer("threshold")];
 		case "PAUSED":
-			return [offer("resume"), offer("threshold"), offer("cancel_now")];
+			return [offer("resume"), offer("cancel_now")];
 		case "PAST_DUE":
 		case "UNPAID":
-			return [offer("threshold"), offer("cancel_now")];
+			return [offer("cancel_now")];
 		case "INCOMPLETE":
 			return [offer("cancel_now")];
 		case "CANCELED":
