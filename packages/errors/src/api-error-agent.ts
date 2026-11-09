@@ -314,6 +314,10 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 				"Wait 5 minutes, then send the same request again; never create another refund for this payment while the request is refused.",
 		},
 	},
+	BETTER_AUTH_EMAIL_NOT_VERIFIED: refusal(
+		"Have the app's Better Auth setup verify the user's email address before calling /better-auth/customer/resolve; an unverified email never links to an existing customer.",
+		"Do not retry this request; link the customer only after Better Auth reports the session email as verified.",
+	),
 	PAYMENT_INTENT_AMOUNT_STALE: refusal(
 		"Retrieve the invoice and create or confirm a payment intent for its current amount_due.",
 		"Do not confirm this payment intent again; GET /invoices/:id, then pay context.amount_due with POST /invoices/:id/pay.",
