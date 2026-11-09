@@ -214,6 +214,7 @@ export const startCheckoutSubscription = async (
 				STRAY_PAYMENT_INTENT_CANCELABLE_STATUSES,
 				{
 					status: PaymentIntentStatus.CANCELED,
+					canceled_at: now(),
 					metadata: {
 						...stray.metadata,
 						canceled_reason: "collected_by_checkout_session",
