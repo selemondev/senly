@@ -109,6 +109,17 @@ const requireLocalApp = (
 	});
 };
 
+const requireAppSecret = (app: DevApp, rerun: string): void => {
+	if (app.secret !== undefined) return;
+	throw new CliError({
+		code: "APP_SECRET_MISSING",
+		message: "trigger needs the app's secret",
+		why: "The app answers trigger's billing calls only in development, and only with a token derived from its secret. Neither the billing file nor SENLY_WEBHOOK_SECRET sets one.",
+		fix: `set SENLY_WEBHOOK_SECRET in .env to the app's secret, run the app with NODE_ENV=development, then run ${rerun}`,
+		exit: EXIT.refused,
+	});
+};
+
 export default defineCommand({
 	meta: {
 		name: "trigger",
@@ -159,6 +170,7 @@ export default defineCommand({
 				});
 			}
 			const app = resolveDevApp(loaded, { url: args.url, rerun });
+			requireAppSecret(app, rerun);
 			requireLocalApp(app, rerun, args["allow-remote"] === true);
 			await triggerApiEvent({ app, output, event, url: args.url });
 			return;
@@ -215,6 +227,7 @@ export default defineCommand({
 		const paymentRerun =
 			phone === undefined ? rerun : `${rerun} --phone ${phone}`;
 		const app = resolveDevApp(loaded, { url: args.url, rerun: paymentRerun });
+		requireAppSecret(app, paymentRerun);
 		requireLocalApp(app, paymentRerun, args["allow-remote"] === true);
 		await withSpinner(
 			output,
