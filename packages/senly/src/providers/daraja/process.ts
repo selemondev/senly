@@ -483,7 +483,14 @@ export type TransactionStatusResultRejection =
 	| "transaction_status_not_allowed";
 
 const INITIATOR_ERROR_RESULT_CODES = new Set<number | string>([
-	21, 2001, 2028, 8006,
+	21,
+	2001,
+	2028,
+	8006,
+	"SFC_IC0003",
+]);
+const TEMPORARY_RESULT_CODES = new Set<number | string>([
+	17, 26, 100000001, 100000002, 100000011,
 ]);
 
 type C2BStatusVerdict =
@@ -502,7 +509,8 @@ const judgeC2BConfirmation = (
 	result: ParsedTransactionStatusResult,
 ): C2BStatusVerdict => {
 	if (result.result_code !== 0) {
-		return INITIATOR_ERROR_RESULT_CODES.has(result.result_code)
+		return INITIATOR_ERROR_RESULT_CODES.has(result.result_code) ||
+			TEMPORARY_RESULT_CODES.has(result.result_code)
 			? { kind: "unchecked" }
 			: { kind: "contradicted" };
 	}
