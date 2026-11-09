@@ -813,8 +813,8 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		"Do not resend this external ID; another customer has it.",
 	),
 	CUSTOMER_HAS_ACTIVE_SUBSCRIPTIONS: refusal(
-		"Cancel the customer's active subscriptions with POST /subscriptions/:id/cancel, then delete the customer.",
-		"Do not retry; cancel each ACTIVE subscription of this customer from GET /subscriptions first.",
+		"Cancel each of the customer's subscriptions that has not ended with POST /subscriptions/:id/cancel and cancel_at_period_end: false, then delete the customer.",
+		"Do not retry; cancel each subscription of this customer whose status is not CANCELED or INCOMPLETE_EXPIRED, from GET /subscriptions, first.",
 	),
 	PRODUCT_NOT_FOUND: notFound("products", "/products"),
 	PRODUCT_NAME_TAKEN: refusal(

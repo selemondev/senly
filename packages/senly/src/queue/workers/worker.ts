@@ -13,6 +13,7 @@ import {
 	refundLifecycle,
 	transitionRefund,
 } from "@senly/machines/refund/refund.transition.machine";
+import { transitionSubscription } from "@senly/machines/subscription/subscription.transition.machine";
 import type { PaymentProvider } from "@senly/shared";
 import {
 	AgentOrderStatus,
@@ -241,6 +242,13 @@ import {
 	settleCloseRetryReminder,
 } from "@/core/subscriptions/dunning";
 import {
+	canApplySubscriptionEvent,
+	DUNNING_EXHAUSTED_UNPAID_SOURCES,
+	SUBSCRIPTION_EXPIRE_SOURCES,
+	SUBSCRIPTION_MARK_UNPAID_SOURCES,
+	SUBSCRIPTION_TRIAL_END_SOURCES,
+} from "@/core/subscriptions/lifecycle";
+import {
 	requeueHeldCollection,
 	resumeSubscriptionInTransaction,
 	startRestartedPeriod,
@@ -307,6 +315,9 @@ const OPEN_INVOICE_PAYMENT_INTENT_STATUSES = [
 	PaymentIntentStatus.REQUIRES_ACTION,
 	PaymentIntentStatus.PROCESSING,
 ];
+
+const MARK_UNPAID = { type: "MARK_UNPAID" } as const;
+const TRIAL_END = { type: "TRIAL_END" } as const;
 
 const STK_STATUS_RETRY_DELAYS_MS = [30_000, 60_000, 120_000] as const;
 
@@ -4892,13 +4903,14 @@ export const runInvoiceDunningAction = async (
 							uncollectible.subscription_id,
 						)
 					: null;
-				const after = before
-					? await internalAdapter.updateSubscriptionStatus(
-							stripPrefix(before.id),
-							{ status: SubscriptionStatus.UNPAID },
-							[SubscriptionStatus.ACTIVE, SubscriptionStatus.PAST_DUE],
-						)
-					: null;
+				const after =
+					before && canApplySubscriptionEvent(before.status, MARK_UNPAID)
+						? await internalAdapter.updateSubscriptionStatus(
+								stripPrefix(before.id),
+								{ status: transitionSubscription(before.status, MARK_UNPAID) },
+								SUBSCRIPTION_MARK_UNPAID_SOURCES,
+							)
+						: null;
 				if (after) {
 					await emitCustomerStateChanged(
 						{ internalAdapter, version: apiVersion, requestId },
@@ -5771,7 +5783,11 @@ const endSubscriptionTrial = async (
 		{ type: "trial_end" }
 	>;
 
-	if (subscription.status !== "TRIALING") return;
+	if (!canApplySubscriptionEvent(subscription.status, TRIAL_END)) return;
+	const statusAfterTrial = transitionSubscription(
+		subscription.status,
+		TRIAL_END,
+	);
 	if (
 		subscription.trial_end !== null &&
 		subscription.trial_end * 1000 > now().getTime()
@@ -5851,8 +5867,8 @@ const endSubscriptionTrial = async (
 			const period = await internalAdapter.advanceSubscriptionPeriod(
 				data.subscription_id,
 				{
-					expectedStatuses: [SubscriptionStatus.TRIALING],
-					newStatus: SubscriptionStatus.ACTIVE,
+					expectedStatuses: SUBSCRIPTION_TRIAL_END_SOURCES,
+					newStatus: statusAfterTrial,
 					expectedPeriodEnd: subscription.current_period_end,
 				},
 			);
@@ -6029,7 +6045,7 @@ const retrySubscriptionPayment = async (
 		{ type: "dunning" }
 	>;
 
-	if (subscription.status !== "PAST_DUE") return;
+	if (subscription.status !== SubscriptionStatus.PAST_DUE) return;
 
 	const invoice = await internalAdapter.findInvoiceById(data.invoice_id);
 	if (invoice?.status !== InvoiceStatus.OPEN || invoice.amount_due <= 0) return;
@@ -6050,6 +6066,10 @@ const retrySubscriptionPayment = async (
 		(episodeEnd !== null && startedAt.getTime() >= episodeEnd.getTime())
 	) {
 		const requestId = `job:${job.id}`;
+		const unpaidStatus = transitionSubscription(
+			subscription.status,
+			MARK_UNPAID,
+		);
 		const uncollectible: UncollectibleInvoice[] = [];
 		const subscriptionUpdated = await atomicStateChange(
 			adapter,
@@ -6060,9 +6080,9 @@ const retrySubscriptionPayment = async (
 					const unpaid = await internalAdapter.updateSubscriptionStatus(
 						data.subscription_id,
 						{
-							status: SubscriptionStatus.UNPAID,
+							status: unpaidStatus,
 						},
-						[SubscriptionStatus.PAST_DUE],
+						DUNNING_EXHAUSTED_UNPAID_SOURCES,
 					);
 					if (unpaid) {
 						await emitJobStateChanged(
@@ -6843,6 +6863,9 @@ const expireIncompleteSubscription = async (
 	) {
 		return "skipped";
 	}
+	const expiredStatus = transitionSubscription(subscription.status, {
+		type: "EXPIRE",
+	});
 
 	const subscriptionId = stripPrefix(subscription.id);
 	const requestId = `job:${job.id}`;
@@ -6854,10 +6877,10 @@ const expireIncompleteSubscription = async (
 			const after = await internalAdapter.updateSubscriptionStatus(
 				subscriptionId,
 				{
-					status: SubscriptionStatus.INCOMPLETE_EXPIRED,
+					status: expiredStatus,
 					ended_at: getCurrentUnixTimestamp(),
 				},
-				[SubscriptionStatus.INCOMPLETE],
+				SUBSCRIPTION_EXPIRE_SOURCES,
 			);
 			if (!after) return null;
 			await emitJobStateChanged(
@@ -6946,7 +6969,9 @@ export const handleSubscriptionPause = async (
 		data.subscription_id,
 	);
 	if (!subscription) return;
-	if (subscription.status !== "ACTIVE") return;
+	if (!canApplySubscriptionEvent(subscription.status, { type: "PAUSE" })) {
+		return;
+	}
 
 	const subscriptionPaused = await atomicStateChange(adapter, internalAdapter, {
 		execute: async () => {

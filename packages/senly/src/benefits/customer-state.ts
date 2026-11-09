@@ -7,6 +7,7 @@ import type {
 import { type LimitGrant, mergeLimits } from "@/core/benefits/limits";
 import { runWithClock } from "@/core/context/clock";
 import type { BenefitGrantResponse, BenefitResponse } from "@/core/schemas";
+import { ENTITLED_SUBSCRIPTION_STATUSES } from "@/core/subscriptions/lifecycle";
 import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
 import type { InternalAdapter } from "@/core/types/context";
 
@@ -16,17 +17,10 @@ type SubscriptionSource = Extract<
 >;
 type LiveSubscriptionStatus = SubscriptionSource["status"];
 
-const LIVE_SUBSCRIPTION_STATUSES: readonly string[] = [
-	"ACTIVE",
-	"TRIALING",
-	"PAST_DUE",
-	"PAUSED",
-];
-
 const isLiveSubscriptionStatus = (
 	status: string,
 ): status is LiveSubscriptionStatus =>
-	LIVE_SUBSCRIPTION_STATUSES.includes(status);
+	ENTITLED_SUBSCRIPTION_STATUSES.has(status);
 
 type LiveGrant = {
 	grant: BenefitGrantResponse;

@@ -46,6 +46,7 @@ import type {
 	RefundResponse,
 	SubscriptionResponse,
 } from "@/core/schemas";
+import { SUBSCRIPTION_CANCEL_SOURCES } from "@/core/subscriptions/lifecycle";
 import type {
 	PaymentContext,
 	TestClockRef,
@@ -54,15 +55,6 @@ import type {
 
 const PAGE = 100;
 const CANCELLATION_REASON = "test_clock_deleted";
-
-const CANCELABLE_SUBSCRIPTION_STATUSES = [
-	SubscriptionStatus.INCOMPLETE,
-	SubscriptionStatus.TRIALING,
-	SubscriptionStatus.ACTIVE,
-	SubscriptionStatus.PAST_DUE,
-	SubscriptionStatus.UNPAID,
-	SubscriptionStatus.PAUSED,
-];
 
 const FAILABLE_REFUND_STATUSES = refundLifecycle.sources({
 	type: "REFUND_FAILED",
@@ -242,7 +234,7 @@ export const deleteTestClockInTransaction = async (
 					onClock,
 					{
 						field: "status",
-						value: CANCELABLE_SUBSCRIPTION_STATUSES,
+						value: SUBSCRIPTION_CANCEL_SOURCES,
 						operator: "in",
 					},
 				],
