@@ -61,7 +61,7 @@ await billing.refunds.process({
 
 An `amount` below the remaining refundable balance makes a partial refund. One payment can take several partial refunds, one after another.
 
-- The remaining refundable balance is the payment amount minus every `PENDING`, `PROCESSING` and `SUCCEEDED` refund on the payment. `FAILED` and `CANCELED` refunds count for nothing.
+- The remaining refundable balance is the payment amount minus every `PENDING`, `PROCESSING` and `SUCCEEDED` refund on the payment and every `FAILED` refund whose reversal M-PESA has not yet confirmed as failed. Other `FAILED` refunds and `CANCELED` refunds count for nothing.
 - An `amount` above the remaining balance returns `409 REFUND_AMOUNT_EXCEEDS_PAYMENT`, on create and on process.
 - A partial `amount` follows the whole-shilling rule under [Refund limits](#refund-limits).
 
@@ -92,5 +92,6 @@ These webhook events follow a refund:
 ## Refund limits
 
 - One payment intent holds at most one `PENDING` or `PROCESSING` refund. A second `POST /refunds` returns `409 REFUND_ALREADY_IN_FLIGHT` until the first refund succeeds, fails or is canceled.
+- While M-PESA has not confirmed that a `FAILED` refund's reversal failed, `POST /refunds` on the same payment returns `409 REFUND_REVERSAL_UNCONFIRMED`.
 - M-PESA reverses whole shillings only. A partial `amount` is a multiple of `100` minor units; any other value returns `400 REFUND_AMOUNT_NOT_WHOLE_SHILLINGS`. An `amount` equal to the full remaining balance is accepted as is.
 - Refunds are in KES, the currency of the payment.
