@@ -23,6 +23,7 @@ import {
 import { getAdapterOperations } from "@/core/db/hooks";
 import { addPrefix, stripPrefix, toUnix } from "@/core/db/utils";
 import { quantizeToShillingMinorUnits } from "@/core/payments/money-scale";
+import { isUnverifiedPaymentReceipt } from "@/core/payments/payment-receipt-state";
 import { maskPhoneNumber } from "@/core/payments/progress-events";
 import {
 	stkAccountReference,
@@ -147,13 +148,6 @@ export const findStkPaymentIntentForReceipt = async (
 	}
 	return matches.length === 1 ? matches[0]! : null;
 };
-
-export const isUnverifiedPaymentReceipt = (receipt: {
-	raw_payload: unknown;
-}): boolean =>
-	Boolean(
-		(receipt.raw_payload as Record<string, unknown> | null)?.verification,
-	);
 
 export const paymentReceiptStatus = (
 	receipt: Pick<
