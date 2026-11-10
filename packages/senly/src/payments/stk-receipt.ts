@@ -5,10 +5,12 @@ import { runWithTransaction } from "@/core/context";
 import { nowUnix } from "@/core/context/clock";
 import { normalizePhoneNumber } from "@/core/providers/daraja/utils";
 import type { PaymentIntentResponse } from "@/core/schemas";
-import type { InternalAdapter } from "@/core/types/context";
 import type { DBAdapter } from "@/core/types/db/adapter";
 
-import { announceLinkedPaymentReceipt } from "./linked-payment-receipt";
+import {
+	announceLinkedPaymentReceipt,
+	type LinkedReceiptContext,
+} from "./linked-payment-receipt";
 import { quantizeToShillingMinorUnits } from "./money-scale";
 import { isClaimableReceipt } from "./payment-receipt-state";
 
@@ -46,11 +48,12 @@ type ReversibleIntent = Pick<
 >;
 
 const claimPulledReceipt = async (
-	internalAdapter: InternalAdapter,
+	context: LinkedReceiptContext,
 	adapter: DBAdapter,
 	intent: ReversibleIntent,
 	writer: { apiVersion: string; requestId?: string | null },
 ) => {
+	const { internalAdapter } = context;
 	const siblingReceipts = new Set(
 		intent.invoice_id
 			? (await internalAdapter.findPaymentIntentsByInvoice(intent.invoice_id))
@@ -100,7 +103,7 @@ const claimPulledReceipt = async (
 					provider_receipt_number: claimed.provider_transaction_id,
 				},
 			});
-			await announceLinkedPaymentReceipt(internalAdapter, claimed, writer);
+			await announceLinkedPaymentReceipt(context, claimed, writer);
 			return claimed.provider_transaction_id;
 		},
 		{ requireTransaction: true },
@@ -108,7 +111,7 @@ const claimPulledReceipt = async (
 };
 
 export const resolveReversalTransactionId = async (
-	internalAdapter: InternalAdapter,
+	context: LinkedReceiptContext,
 	adapter: DBAdapter,
 	intent: ReversibleIntent,
 	writer: { apiVersion: string; requestId?: string | null },
@@ -121,5 +124,5 @@ export const resolveReversalTransactionId = async (
 	if (checkoutRequestId !== intent.provider_transaction_id) {
 		return intent.provider_transaction_id;
 	}
-	return claimPulledReceipt(internalAdapter, adapter, intent, writer);
+	return claimPulledReceipt(context, adapter, intent, writer);
 };

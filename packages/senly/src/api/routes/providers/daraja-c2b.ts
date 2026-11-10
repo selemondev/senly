@@ -416,7 +416,7 @@ const claimStkC2BReceipt = async (
 			},
 		});
 	}
-	await announceLinkedPaymentReceipt(ctx.context.internalAdapter, claimed, {
+	await announceLinkedPaymentReceipt(ctx.context, claimed, {
 		apiVersion: ctx.context.version,
 		requestId: ctx.context.requestId,
 	});

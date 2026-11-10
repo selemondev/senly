@@ -1,22 +1,27 @@
 import { EventsEnum } from "@senly/shared";
 
+import { enqueueWebhookDeliveriesForEvent } from "@/core/api/utils/dispatch-webhooks";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
+import { queueAfterTransactionHook } from "@/core/context/transaction";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
 import { toPaymentReceiptResponse } from "@/core/payments/credit-payment-receipt";
 import type { EventResponse } from "@/core/schemas";
 import type {
-	InternalAdapter,
+	PaymentContext,
 	PaymentReceiptRecord,
 } from "@/core/types/context";
 
+export type LinkedReceiptContext = Pick<
+	PaymentContext,
+	"internalAdapter" | "internalQueues"
+>;
+
 export const announceLinkedPaymentReceipt = async (
-	internalAdapter: Pick<
-		InternalAdapter,
-		"findEventByIdempotencyKey" | "findPaymentIntentById" | "createEvent"
-	>,
+	context: LinkedReceiptContext,
 	receipt: PaymentReceiptRecord,
 	writer: { apiVersion: string; requestId?: string | null },
 ): Promise<EventResponse | null> => {
+	const { internalAdapter } = context;
 	if (!receipt.payment_intent_id) return null;
 	const receiptId = addPrefix("payment_receipts", receipt.id);
 	const announced = await internalAdapter.findEventByIdempotencyKey(
@@ -40,7 +45,7 @@ export const announceLinkedPaymentReceipt = async (
 	const existing =
 		await internalAdapter.findEventByIdempotencyKey(idempotencyKey);
 	if (existing) return existing;
-	return internalAdapter.createEvent({
+	const event = await internalAdapter.createEvent({
 		type: EventsEnum.PAYMENT_RECEIPT_LINKED,
 		data: { payment_receipt: paymentReceipt },
 		object_type: "payment_receipt",
@@ -49,4 +54,8 @@ export const announceLinkedPaymentReceipt = async (
 		request_id: writer.requestId ?? undefined,
 		idempotency_key: idempotencyKey,
 	});
+	await queueAfterTransactionHook(() =>
+		enqueueWebhookDeliveriesForEvent(event, context),
+	);
+	return event;
 };
