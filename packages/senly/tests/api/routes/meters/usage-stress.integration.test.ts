@@ -786,7 +786,14 @@ describe.skipIf(skip !== null)(
 			);
 
 			const results = await Promise.allSettled(
-				subscriptions.map((subscription) => renew(subscription.id)),
+				subscriptions.map(async (subscription) => {
+					await setPeriod(
+						subscription.id,
+						openPeriod.end,
+						new Date(openPeriod.end.getTime() + 30 * DAY_MS),
+					);
+					return shared.createRenewalInvoice(subscription.id, openPeriod);
+				}),
 			);
 			const failures = results.flatMap((result) =>
 				result.status === "rejected" ? [String(result.reason)] : [],
