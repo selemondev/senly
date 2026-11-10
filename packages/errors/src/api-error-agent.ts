@@ -1160,7 +1160,7 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		"Do not retry this session unchanged; create a new checkout session.",
 	),
 	CHECKOUT_SESSION_CHANGED: refusal(
-		"Read the checkout session again; a payment or subscription started after it was read.",
+		"Read the checkout session again; a payment started, a subscription started or its promotion code changed after it was read.",
 		"Retry only after reading the session again.",
 	),
 	WEBHOOK_ENDPOINT_NOT_FOUND: notFound(
