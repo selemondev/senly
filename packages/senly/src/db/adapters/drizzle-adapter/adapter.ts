@@ -558,7 +558,10 @@ export const drizzleAdapter = (
 							runtime.transaction((tx) => {
 								const adapter = createAdapterFactory({
 									config: adapterOptions!.config,
-									adapter: createQueryAdapter(tx),
+									adapter: createQueryAdapter({
+										...tx,
+										transaction: (run) => run(tx),
+									}),
 								})(lazyOptions!);
 								return cb({
 									...adapter,
