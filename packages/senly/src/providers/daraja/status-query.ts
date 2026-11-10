@@ -341,13 +341,15 @@ export const shouldWriteC2BConflictMarker = (
 		!c2bConflictEvidenceSchema.safeParse(receipt.raw_payload.verification)
 			.success);
 
-export const markC2BReceiptConflicting = (
+export const markC2BReceiptConflicting = async (
 	internalAdapter: Pick<InternalAdapter, "updatePaymentReceiptUnderLock">,
 	receiptId: string,
 	confirmations: C2BConflictEvidence[],
-) =>
-	internalAdapter.updatePaymentReceiptUnderLock(receiptId, (current) =>
-		shouldWriteC2BConflictMarker(current, confirmations)
+): Promise<PaymentReceiptRecord | null> => {
+	let locked: PaymentReceiptRecord | null = null;
+	await internalAdapter.updatePaymentReceiptUnderLock(receiptId, (current) => {
+		locked = current;
+		return shouldWriteC2BConflictMarker(current, confirmations)
 			? {
 					raw_payload: {
 						...current.raw_payload,
@@ -357,8 +359,10 @@ export const markC2BReceiptConflicting = (
 						),
 					},
 				}
-			: null,
-	);
+			: null;
+	});
+	return locked;
+};
 
 export const isC2BConflictRecorded = async (
 	redis: Pick<RedisClient, "get">,
