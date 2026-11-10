@@ -525,7 +525,6 @@ export const kyselyAdapter = (
 					const column = getFieldName({ model, field });
 					const query = applyWhereToUpdate(
 						(db.updateTable(model as string) as AnyUpdateBuilder).set((eb) => ({
-							...stampOnUpdate(model, {}),
 							[column]: eb(column, "+", by),
 						})),
 						model,
