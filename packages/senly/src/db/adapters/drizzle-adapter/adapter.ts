@@ -68,6 +68,41 @@ interface MySqlResultHeader {
 const resultHeader = (result: unknown): MySqlResultHeader =>
 	(Array.isArray(result) ? result[0] : result) as MySqlResultHeader;
 
+const WRITE_COUNT_ERRORS = {
+	updateMany: "DRIZZLE_ADAPTER_UPDATE_MANY_INVALID_RESULT",
+	deleteMany: "DRIZZLE_ADAPTER_DELETE_MANY_INVALID_RESULT",
+} as const;
+
+const countFrom = (res: unknown): unknown => {
+	if (Array.isArray(res)) return res.length;
+	if (!res || typeof res !== "object") return undefined;
+	if ("rowCount" in res) return res.rowCount;
+	if ("affectedRows" in res) return res.affectedRows;
+	if ("rowsAffected" in res) return res.rowsAffected;
+	if ("changes" in res) return res.changes;
+	return undefined;
+};
+
+const affectedRowCount = (
+	raw: unknown,
+	supportsReturning: boolean,
+	operation: keyof typeof WRITE_COUNT_ERRORS,
+	context: { model: string; where: unknown },
+): number => {
+	const res = supportsReturning ? raw : resultHeader(raw);
+	const count = countFrom(res);
+	if (typeof count !== "number") {
+		throw new ApiError(
+			`[Drizzle Adapter] The result of the ${operation} operation is not a number. ` +
+				"This is likely a bug in the adapter. Please report this issue to the Senly team.",
+			WRITE_COUNT_ERRORS[operation],
+			500,
+			{ res, ...context },
+		);
+	}
+	return count;
+};
+
 export const drizzleAdapter = (
 	connection: DatabaseConnection | DatabaseRuntime,
 	config: DrizzleAdapterConfig = {},
@@ -397,8 +432,11 @@ export const drizzleAdapter = (
 						schemaModel,
 						values as Record<string, unknown>,
 					);
-					return asModel(
+					return affectedRowCount(
 						await db.update(schemaModel).set(schemaValues).where(clause),
+						runtime.supportsReturning,
+						"updateMany",
+						{ model, where },
 					);
 				},
 
@@ -411,36 +449,12 @@ export const drizzleAdapter = (
 				async deleteMany({ model, where }) {
 					const schemaModel = getSchema(model);
 					const clause = convertWhereClause(where, model);
-					const raw: unknown = await db.delete(schemaModel).where(clause);
-					const res = runtime.supportsReturning ? raw : resultHeader(raw);
-
-					let deleteCount: unknown = 0;
-					if (res && typeof res === "object" && "rowCount" in res)
-						deleteCount = (res as { rowCount: unknown }).rowCount;
-					else if (Array.isArray(res)) deleteCount = res.length;
-					else if (
-						res &&
-						typeof res === "object" &&
-						("affectedRows" in res || "rowsAffected" in res || "changes" in res)
-					) {
-						const r = res as {
-							affectedRows?: unknown;
-							rowsAffected?: unknown;
-							changes?: unknown;
-						};
-						deleteCount = r.affectedRows ?? r.rowsAffected ?? r.changes;
-					}
-
-					if (typeof deleteCount !== "number") {
-						throw new ApiError(
-							"[Drizzle Adapter] The result of the deleteMany operation is not a number. " +
-								"This is likely a bug in the adapter. Please report this issue to the Senly team.",
-							"DRIZZLE_ADAPTER_DELETE_MANY_INVALID_RESULT",
-							500,
-							{ res, model, where },
-						);
-					}
-					return deleteCount;
+					return affectedRowCount(
+						await db.delete(schemaModel).where(clause),
+						runtime.supportsReturning,
+						"deleteMany",
+						{ model, where },
+					);
 				},
 
 				async countBy({ model, where, groupBy }) {

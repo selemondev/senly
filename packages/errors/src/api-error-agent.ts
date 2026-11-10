@@ -527,6 +527,9 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 	DRIZZLE_ADAPTER_DELETE_MANY_INVALID_RESULT: serverFault(
 		"Check that the Drizzle and database driver versions match the ones Senly supports; deleteMany returned no row count.",
 	),
+	DRIZZLE_ADAPTER_UPDATE_MANY_INVALID_RESULT: serverFault(
+		"Check that the Drizzle and database driver versions match the ones Senly supports; updateMany returned no row count.",
+	),
 	LEDGER_GROUP_INVALID: serverFault(
 		"Find the request_id in the server log and report the ledger posting it names to the Senly maintainers.",
 	),
