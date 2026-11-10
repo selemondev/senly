@@ -810,6 +810,85 @@ describe.skipIf(skip !== null)(
 			);
 		});
 
+		test("two subscriptions that hand a meter over renew at the same moment and bill each event once", async () => {
+			const eventName = `handover.${next()}`;
+			const meter = await seedMeter(UsageAggregation.SUM, eventName);
+			const product = await seedProduct();
+			const metered = await seedMeteredPrice(product.id, meter.id, {
+				unitAmount: 100,
+			});
+			const licensed = await kit.internalAdapter.createPrice(
+				priceCreateSchema.parse({
+					product_id: product.id,
+					unit_amount: 1_000,
+					currency: Currency.KES,
+					type: Price.RECURRING,
+					billing_interval: "MONTH",
+					billing_interval_count: 1,
+				}),
+			);
+			const customer = await seedCustomer();
+			const handedOverAt = new Date(openPeriod.start.getTime() + 15 * DAY_MS);
+			await recordEvent(
+				customer.external_id!,
+				eventName,
+				{ quantity: 10 },
+				new Date(openPeriod.start.getTime() + 5 * DAY_MS),
+			);
+			await recordEvent(
+				customer.external_id!,
+				eventName,
+				{ quantity: 7 },
+				new Date(openPeriod.start.getTime() + 20 * DAY_MS),
+			);
+
+			const previous = await subscribe(customer.id, [
+				{ price_id: licensed.id, quantity: 1 },
+				{ price_id: metered.id, quantity: 1 },
+			]);
+			await setPeriod(previous.id, openPeriod.start, openPeriod.end);
+			const handedOver = previous.items.find(
+				(item) => item.price.id === metered.id,
+			)!;
+			await kit.internalAdapter.deleteSubscriptionItem(handedOver.id);
+			await kit.pool.query(
+				"update subscription_items set ended_at = $2 where id = $1",
+				[stripPrefix(handedOver.id), handedOverAt],
+			);
+			const current = await subscribe(customer.id, [
+				{ price_id: metered.id, quantity: 1 },
+			]);
+			await setPeriod(current.id, openPeriod.start, openPeriod.end);
+
+			const invoices = await Promise.all(
+				[previous.id, current.id].map((subscriptionId) =>
+					runWithTransaction(
+						kit.adapter,
+						async () => {
+							const period =
+								await kit.internalAdapter.advanceSubscriptionPeriod(
+									subscriptionId,
+								);
+							return kit.internalAdapter.createRenewalInvoice(
+								subscriptionId,
+								period!.ended_period,
+							);
+						},
+						{ requireTransaction: true },
+					),
+				),
+			);
+			const usageLines = (
+				await Promise.all(invoices.map((invoice) => linesOf(invoice!.id)))
+			).map((lines) =>
+				lines
+					.filter((line) => line.price_id === stripPrefix(metered.id))
+					.reduce((sum, line) => sum + line.quantity, 0),
+			);
+
+			expect(usageLines).toEqual([10, 7]);
+		});
+
 		test("fifty concurrent credit grants all land in the balance", async () => {
 			const meter = await seedMeter(UsageAggregation.SUM, `grant.${next()}`);
 			const customer = await seedCustomer();
