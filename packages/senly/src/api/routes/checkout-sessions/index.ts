@@ -580,7 +580,6 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 											"PRODUCT_NOT_ACTIVE",
 											"PRICE_TYPE_MISMATCH",
 											"PRICE_BILLING_INTERVAL_MISMATCH",
-											"SUBSCRIPTION_ITEM_DUPLICATE_PRICE",
 											"CHECKOUT_SESSION_TRIAL_NOT_ALLOWED",
 											"CHECKOUT_SESSION_CUSTOMER_REQUIRED",
 										],
@@ -606,15 +605,20 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 						},
 						"409": {
 							description:
-								"A request with this Idempotency-Key is in progress, expired or lost its lock",
+								"A price appears twice in a SUBSCRIPTION session, or a request with this Idempotency-Key is in progress, expired or lost its lock",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"IDEMPOTENCY_IN_PROGRESS",
-										"IDEMPOTENCY_OWNERSHIP_LOST",
-										"IDEMPOTENCY_RECORD_EXPIRED",
-									]),
+									schema: errorSchema(
+										"invalid_request_error",
+										[
+											"SUBSCRIPTION_ITEM_DUPLICATE_PRICE",
+											"IDEMPOTENCY_IN_PROGRESS",
+											"IDEMPOTENCY_OWNERSHIP_LOST",
+											"IDEMPOTENCY_RECORD_EXPIRED",
+										],
+										{ includeParam: true },
+									),
 								},
 							},
 						},
@@ -808,8 +812,8 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 								throw new ApiError(
 									`Price '${item.price_id}' appears more than once; set its quantity instead`,
 									"SUBSCRIPTION_ITEM_DUPLICATE_PRICE",
-									400,
-									{ param: "line_items" },
+									409,
+									{ param: "line_items", price_id: item.price_id },
 								);
 							}
 							subscriptionPrices.add(price.id);
