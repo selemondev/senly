@@ -1,5 +1,10 @@
 import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
-import { CollectionMethod } from "@senly/shared";
+import {
+	CollectionMethod,
+	Currency,
+	EventsEnum,
+	PaymentProviders,
+} from "@senly/shared";
 import { Redis } from "ioredis";
 import {
 	afterAll,
@@ -12,9 +17,10 @@ import {
 } from "vitest";
 
 import { settleC2BConfirmationBody } from "@/core/api/routes/providers/daraja-c2b";
-import { stripPrefix } from "@/core/db/utils";
+import { addPrefix, stripPrefix } from "@/core/db/utils";
 import { checkLedgerConservation } from "@/core/ledger/ledger-reconciliation";
 import { creditPaymentReceipt } from "@/core/payments/credit-payment-receipt";
+import { announceLinkedPaymentReceipt } from "@/core/payments/linked-payment-receipt";
 import type { C2BCallbackBody } from "@/core/providers/daraja/types";
 import type { PaymentContext } from "@/core/types/context";
 import { DEFAULT_VERSION } from "@/core/utils/version";
@@ -209,6 +215,51 @@ describe.skipIf(skip !== null)(
 				receipt_credits: 1,
 			});
 			expect(await checkLedgerConservation(kit.adapter)).toEqual([]);
+		}, 60_000);
+
+		test("an unmatched receipt later linked to a payment announces payment_receipt.linked once", async () => {
+			const invoice = await seedOpenInvoice(10_000);
+			expect(await settle(paybill("QKLINK0001", "NO-SUCH-REF", "75"))).toBe(
+				"unmatched",
+			);
+			const { rows } = await kit.pool.query<{ id: string }>(
+				"select id from payment_receipts where provider_transaction_id = 'QKLINK0001'",
+			);
+			const intent = await kit.internalAdapter.createPaymentIntent({
+				amount: 7_500,
+				currency: Currency.KES,
+				phone_number: "+254700000001",
+				customer_id: invoice.customerId,
+				provider: PaymentProviders.DARAJA,
+			});
+			const claimed = await kit.internalAdapter.claimPaymentReceipt(
+				rows[0]!.id,
+				stripPrefix(intent.id),
+			);
+			const writer = { apiVersion: DEFAULT_VERSION, requestId: "req_link" };
+
+			const first = await announceLinkedPaymentReceipt(
+				kit.internalAdapter,
+				claimed!,
+				writer,
+			);
+			const again = await announceLinkedPaymentReceipt(
+				kit.internalAdapter,
+				claimed!,
+				writer,
+			);
+
+			expect(first).toMatchObject({
+				type: EventsEnum.PAYMENT_RECEIPT_LINKED,
+				data: {
+					payment_receipt: {
+						payment_intent_id: intent.id,
+						customer_id: addPrefix("customers", invoice.customerId),
+						status: "matched",
+					},
+				},
+			});
+			expect(again?.id).toBe(first?.id);
 		}, 60_000);
 
 		test("20 concurrent deliveries of one exact payment pay the invoice once", async () => {

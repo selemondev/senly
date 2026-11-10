@@ -186,6 +186,7 @@ A paybill payment arrives with a receipt number, an account reference, the payer
 - An overpayment pays the invoice in full and keeps the surplus as balance.
 - An invoice with a payment prompt waiting takes none of it; the whole amount stays as balance.
 - A payment whose reference names no invoice stays an unmatched receipt and sends `payment_receipt.unmatched`.
+- An unmatched receipt that later turns out to be an M-PESA prompt payment is linked to that payment intent and sends `payment_receipt.linked`.
 
 | Status       | Meaning                                                                                 |
 | ------------ | --------------------------------------------------------------------------------------- |
@@ -304,6 +305,7 @@ A transaction status check that reports a completed payment as reversed marks th
 | `customer_balance_transaction.created` | `customer_balance_transaction` | Any balance transaction is written.                                                 |
 | `payment_receipt.unmatched`            | `payment_receipt`              | Paybill money names no invoice.                                                     |
 | `payment_receipt.credited`             | `payment_receipt`              | A receipt is credited, by hand or automatically.                                    |
+| `payment_receipt.linked`               | `payment_receipt`              | A receipt sent as unmatched is linked to an M-PESA prompt payment.                  |
 | `invoice.paid`                         | `invoice`                      | An application settles an invoice.                                                  |
 | `invoice.updated`                      | `invoice`                      | An application pays part of an invoice, at finalization or through `apply_balance`. |
 | `transaction.reversed`                 | `transaction`                  | A completed M-PESA transaction is reversed.                                         |
