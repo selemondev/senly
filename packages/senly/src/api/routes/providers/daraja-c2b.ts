@@ -1795,24 +1795,25 @@ export const receiveDarajaC2BConfirmation = () =>
 								conflictDetails,
 							);
 						} else {
-							await markC2BReceiptConflicting(
-								ctx.context.internalAdapter,
-								receipt.id,
-								[first, current],
-							);
+							const locked =
+								(await markC2BReceiptConflicting(
+									ctx.context.internalAdapter,
+									receipt.id,
+									[first, current],
+								)) ?? receipt;
 							callbackOutcome = {
 								...confirmationFields,
 								outcome: ProviderCallbackOutcome.REFUSED,
 								outcome_code: "conflicting_confirmations",
-								payment_receipt_id: receipt.id,
-								payment_intent_id: receipt.payment_intent_id ?? undefined,
+								payment_receipt_id: locked.id,
+								payment_intent_id: locked.payment_intent_id ?? undefined,
 							};
 							providerLog.error(
-								receipt.matched_invoice_id
+								locked.matched_invoice_id
 									? "Daraja C2B confirmation names a different account, amount or payer than an earlier confirmation with the same TransID; the payment already paid an invoice from the first confirmation, this confirmation was ignored and the receipt is flagged conflicting_confirmations"
-									: receipt.payment_intent_id
+									: locked.payment_intent_id
 										? "Daraja C2B confirmation names a different account, amount or payer than an earlier confirmation with the same TransID; the payment was already recorded from the first confirmation by the receipt's payment intent, this confirmation was ignored and the receipt is flagged conflicting_confirmations"
-										: !isUnverifiedPaymentReceipt(receipt)
+										: !isUnverifiedPaymentReceipt(locked)
 											? "Daraja C2B confirmation names a different account, amount or payer than an earlier confirmation with the same TransID; the payment was verified from the first confirmation but never matched an invoice, so its receipt is now marked conflicting_confirmations and stays unmatched"
 											: "Daraja C2B confirmation names a different account, amount or payer than an earlier confirmation with the same TransID; settling neither and marking the unmatched receipt conflicting_confirmations",
 								conflictDetails,
