@@ -141,6 +141,7 @@ import {
 	providerMetadataRecord,
 	stkAttemptState,
 } from "@/core/payments/initiation-attempt";
+import { announceLinkedPaymentReceipt } from "@/core/payments/linked-payment-receipt";
 import { MPESA_MAX_TRANSACTION_MINOR_UNITS } from "@/core/payments/money-scale";
 import {
 	quantizeToShillingMinorUnits,
@@ -1546,10 +1547,16 @@ const settlePaymentCallback = async (
 								!paybillReceipt.payment_intent_id &&
 								!paybillReceipt.matched_invoice_id
 							) {
-								await internalAdapter.claimPaymentReceipt(
+								const linked = await internalAdapter.claimPaymentReceipt(
 									paybillReceipt.id,
 									data.payment_intent_id,
 								);
+								if (linked) {
+									await announceLinkedPaymentReceipt(internalAdapter, linked, {
+										apiVersion,
+										requestId: `cb:${data.provider_transaction_id}`,
+									});
+								}
 							}
 							invoicePayment = await applySucceededPaymentToInvoice(
 								internalAdapter,
@@ -1676,10 +1683,16 @@ const settlePaymentCallback = async (
 						succeeded?.status === PaymentIntentStatus.SUCCEEDED &&
 						succeeded.provider_transaction_id === data.provider_transaction_id
 					) {
-						await internalAdapter.claimPaymentReceipt(
+						const linked = await internalAdapter.claimPaymentReceipt(
 							receipt.id,
 							data.payment_intent_id,
 						);
+						if (linked) {
+							await announceLinkedPaymentReceipt(internalAdapter, linked, {
+								apiVersion,
+								requestId: `cb:${data.provider_transaction_id}`,
+							});
+						}
 					}
 				},
 				{ requireTransaction: true },
@@ -2986,6 +2999,7 @@ const reverseRefund = async (
 		internalAdapter,
 		adapter,
 		paymentIntent,
+		{ apiVersion },
 	);
 	if (!providerTransactionId) {
 		const receiptDeadline =

@@ -475,6 +475,9 @@ type EventDataMap = {
 	[EventsEnum.PAYMENT_RECEIPT_CREDITED]: {
 		payment_receipt: PaymentReceiptResponse;
 	};
+	[EventsEnum.PAYMENT_RECEIPT_LINKED]: {
+		payment_receipt: PaymentReceiptResponse;
+	};
 
 	[EventsEnum.PAYMENT_INTENT_CREATED]: {
 		payment_intent: PaymentIntentResponse;
