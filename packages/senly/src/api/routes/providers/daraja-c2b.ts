@@ -55,6 +55,7 @@ import {
 	type PaymentReceiptCredit,
 	toPaymentReceiptResponse,
 } from "@/core/payments/credit-payment-receipt";
+import { announceLinkedPaymentReceipt } from "@/core/payments/linked-payment-receipt";
 import {
 	isClaimableReceipt,
 	isReceiptSettled,
@@ -415,6 +416,10 @@ const claimStkC2BReceipt = async (
 			},
 		});
 	}
+	await announceLinkedPaymentReceipt(ctx.context.internalAdapter, claimed, {
+		apiVersion: ctx.context.version,
+		requestId: ctx.context.requestId,
+	});
 	return claimed;
 };
 

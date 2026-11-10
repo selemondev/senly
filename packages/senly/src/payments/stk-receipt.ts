@@ -8,6 +8,7 @@ import type { PaymentIntentResponse } from "@/core/schemas";
 import type { InternalAdapter } from "@/core/types/context";
 import type { DBAdapter } from "@/core/types/db/adapter";
 
+import { announceLinkedPaymentReceipt } from "./linked-payment-receipt";
 import { quantizeToShillingMinorUnits } from "./money-scale";
 import { isClaimableReceipt } from "./payment-receipt-state";
 
@@ -48,6 +49,7 @@ const claimPulledReceipt = async (
 	internalAdapter: InternalAdapter,
 	adapter: DBAdapter,
 	intent: ReversibleIntent,
+	writer: { apiVersion: string; requestId?: string | null },
 ) => {
 	const siblingReceipts = new Set(
 		intent.invoice_id
@@ -98,6 +100,7 @@ const claimPulledReceipt = async (
 					provider_receipt_number: claimed.provider_transaction_id,
 				},
 			});
+			await announceLinkedPaymentReceipt(internalAdapter, claimed, writer);
 			return claimed.provider_transaction_id;
 		},
 		{ requireTransaction: true },
@@ -108,6 +111,7 @@ export const resolveReversalTransactionId = async (
 	internalAdapter: InternalAdapter,
 	adapter: DBAdapter,
 	intent: ReversibleIntent,
+	writer: { apiVersion: string; requestId?: string | null },
 ): Promise<string | null> => {
 	const receipt = stkReceiptNumber(intent);
 	if (receipt) return receipt;
@@ -117,5 +121,5 @@ export const resolveReversalTransactionId = async (
 	if (checkoutRequestId !== intent.provider_transaction_id) {
 		return intent.provider_transaction_id;
 	}
-	return claimPulledReceipt(internalAdapter, adapter, intent);
+	return claimPulledReceipt(internalAdapter, adapter, intent, writer);
 };
