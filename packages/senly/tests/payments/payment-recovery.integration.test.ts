@@ -3,6 +3,7 @@ import {
 	CheckoutSessionStatus,
 	CollectionMethod,
 	Currency,
+	Discount,
 	InvoiceStatus,
 	PaymentIntentStatus,
 	PaymentProviders,
@@ -35,7 +36,11 @@ import {
 	handlePaymentInitiation,
 	handlePaymentStatusCheck,
 } from "@/core/queue/workers/worker";
-import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
+import {
+	discountCreateRequestSchema,
+	priceCreateSchema,
+	productCreateRequestSchema,
+} from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import type {
 	InternalQueues,
@@ -464,6 +469,7 @@ describe.skipIf(skip !== null)(
 			await kit.internalAdapter.linkCheckoutSessionPaymentIntent(
 				sessionId,
 				null,
+				null,
 				first,
 				session.metadata,
 			);
@@ -475,6 +481,7 @@ describe.skipIf(skip !== null)(
 				await kit.internalAdapter.linkCheckoutSessionPaymentIntent(
 					sessionId,
 					first,
+					null,
 					second,
 					session.metadata,
 				),
@@ -525,6 +532,47 @@ describe.skipIf(skip !== null)(
 				captured: 2_000,
 				refunds: [{ payment_intent_id: first, reason: "DUPLICATE" }],
 			});
+		});
+
+		test("a checkout payment does not start when a promotion code was applied after the session was read", async () => {
+			const { customer, session } = await seedCheckoutSession(1_000);
+			const discount = await kit.internalAdapter.createDiscount(
+				discountCreateRequestSchema.parse({
+					code: `LATE${Date.now()}`,
+					type: Discount.PERCENTAGE,
+					value: 50,
+					minimum_amount: 0,
+					maximum_discount_amount: 0,
+					max_uses_per_customer: 10,
+				}),
+			);
+			const intent = await kit.internalAdapter.createPaymentIntent({
+				amount: 1_000,
+				currency: Currency.KES,
+				phone_number: customer.phone_number ?? "+254700000000",
+				customer_id: stripPrefix(customer.id),
+				provider: PaymentProviders.DARAJA,
+				metadata: { checkout_session_id: session.id },
+			});
+			await kit.pool.query(
+				"update checkout_sessions set discount_id = $2 where id = $1",
+				[stripPrefix(session.id), stripPrefix(discount.id)],
+			);
+
+			const linked = await kit.internalAdapter.linkCheckoutSessionPaymentIntent(
+				stripPrefix(session.id),
+				null,
+				session.discount_id,
+				intent.id,
+				session.metadata,
+			);
+			const current = await kit.internalAdapter.findCheckoutSessionById(
+				session.id,
+			);
+
+			expect(linked).toBeNull();
+			expect(current?.payment_intent_id).toBeNull();
+			expect(current?.discount_id).toBe(discount.id);
 		});
 
 		const settleSuccess = (intentId: string) =>

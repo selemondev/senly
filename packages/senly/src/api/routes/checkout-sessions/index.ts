@@ -224,6 +224,22 @@ const checkoutSessionErrorResponse = (
 
 class PaymentAttemptSuperseded extends Error {}
 
+const refuseChangedPromotionCode = (
+	read: Pick<CheckoutSessionResponse, "discount_id" | "payment_intent_id">,
+	current: Pick<CheckoutSessionResponse, "discount_id" | "payment_intent_id">,
+) => {
+	if (
+		current.payment_intent_id === read.payment_intent_id &&
+		current.discount_id !== read.discount_id
+	) {
+		throw new ApiError(
+			"The checkout session's promotion code changed while the payment was starting; read the session again and pay.",
+			"CHECKOUT_SESSION_CHANGED",
+			409,
+		);
+	}
+};
+
 const checkoutRefusal = (
 	refused: Parameters<typeof checkoutSessionNotPayableGuidance>[0],
 	message: string,
@@ -1162,6 +1178,7 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 							"The session belongs to an agent order, a prompt is already waiting on another phone, or the session changed while the payment was starting",
 							[
 								"CHECKOUT_SESSION_NOT_PAYABLE",
+								"CHECKOUT_SESSION_CHANGED",
 								"PAYMENT_IN_PROGRESS",
 								"PAYMENT_INTENT_ALREADY_PROCESSING",
 								"CHECKOUT_SUBSCRIPTION_NOT_STARTABLE",
@@ -1445,6 +1462,7 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 											await internalAdapter.linkCheckoutSessionPaymentIntent(
 												session.id,
 												session.payment_intent_id,
+												session.discount_id,
 												paymentIntent.id,
 												withCheckoutChargeSnapshot(session.metadata, {
 													payment_intent_id: paymentIntent.id,
@@ -1537,6 +1555,7 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 							if (current?.status !== CheckoutSessionStatus.OPEN) {
 								throw closedSessionRefusal(current);
 							}
+							refuseChangedPromotionCode(session, current);
 							return pendingResponse();
 						}
 						if (charge.kind !== "charge") {
@@ -1568,6 +1587,7 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 											await internalAdapter.linkCheckoutSessionPaymentIntent(
 												session.id,
 												session.payment_intent_id,
+												session.discount_id,
 												paymentIntent.id,
 												withCheckoutChargeSnapshot(session.metadata, {
 													payment_intent_id: paymentIntent.id,
@@ -1615,6 +1635,7 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 							if (current?.status !== CheckoutSessionStatus.OPEN) {
 								throw closedSessionRefusal(current);
 							}
+							refuseChangedPromotionCode(session, current);
 							const winner = current.payment_intent_id
 								? await internalAdapter.findPaymentIntentById(
 										current.payment_intent_id,

@@ -15581,6 +15581,7 @@ export const createInternalAdapter = (
 		linkCheckoutSessionPaymentIntent: async (
 			sessionId,
 			expectedPaymentIntentId,
+			expectedDiscountId,
 			paymentIntentId,
 			metadata,
 		) => {
@@ -15590,6 +15591,10 @@ export const createInternalAdapter = (
 					{ field: "id", value: sessionId },
 					{ field: "status", value: CheckoutSessionStatus.OPEN },
 					{ field: "payment_intent_id", value: expectedPaymentIntentId },
+					{
+						field: "discount_id",
+						value: expectedDiscountId ? stripPrefix(expectedDiscountId) : null,
+					},
 				],
 				{
 					payment_intent_id: paymentIntentId,
