@@ -1552,10 +1552,14 @@ const settlePaymentCallback = async (
 									data.payment_intent_id,
 								);
 								if (linked) {
-									await announceLinkedPaymentReceipt(internalAdapter, linked, {
-										apiVersion,
-										requestId: `cb:${data.provider_transaction_id}`,
-									});
+									await announceLinkedPaymentReceipt(
+										{ internalAdapter, internalQueues: context.internalQueues },
+										linked,
+										{
+											apiVersion,
+											requestId: `cb:${data.provider_transaction_id}`,
+										},
+									);
 								}
 							}
 							invoicePayment = await applySucceededPaymentToInvoice(
@@ -1688,10 +1692,14 @@ const settlePaymentCallback = async (
 							data.payment_intent_id,
 						);
 						if (linked) {
-							await announceLinkedPaymentReceipt(internalAdapter, linked, {
-								apiVersion,
-								requestId: `cb:${data.provider_transaction_id}`,
-							});
+							await announceLinkedPaymentReceipt(
+								{ internalAdapter, internalQueues: context.internalQueues },
+								linked,
+								{
+									apiVersion,
+									requestId: `cb:${data.provider_transaction_id}`,
+								},
+							);
 						}
 					}
 				},
@@ -2996,7 +3004,7 @@ const reverseRefund = async (
 	}
 
 	const providerTransactionId = await resolveReversalTransactionId(
-		internalAdapter,
+		{ internalAdapter, internalQueues: context.internalQueues },
 		adapter,
 		paymentIntent,
 		{ apiVersion },
