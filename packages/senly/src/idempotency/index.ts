@@ -138,10 +138,14 @@ export const violatesConstraint = (
 		}
 		if (typeof record.errno !== "number") return false;
 		const message = record.message ?? "";
-		return (
-			message.includes(`'${constraint}'`) ||
-			message.includes(`.${constraint}'`) ||
-			message.includes(`\`${constraint}\``)
+		const mysqlName = constraint.endsWith("_pkey")
+			? `${constraint.slice(0, -"_pkey".length)}.PRIMARY`
+			: constraint;
+		return [constraint, mysqlName].some(
+			(name) =>
+				message.includes(`'${name}'`) ||
+				message.includes(`.${name}'`) ||
+				message.includes(`\`${name}\``),
 		);
 	});
 
