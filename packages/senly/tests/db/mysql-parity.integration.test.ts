@@ -1,6 +1,7 @@
 import { ApiError, EndpointError } from "@senly/errors";
 import { generateSQL, generateTriggers } from "@senly/schema/engine";
 import {
+	CheckoutSessionMode,
 	CollectionMethod,
 	Currency,
 	Discount,
@@ -20,17 +21,20 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
 import { createRefund, processRefund } from "@/core/api/routes/refunds/index";
+import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import { runWithTransaction } from "@/core/context/transaction";
 import { drizzleAdapter } from "@/core/db/adapters/drizzle-adapter/adapter";
 import { createInternalAdapter } from "@/core/db/adapters/internal-adapter";
 import type { DatabaseRuntime, MySqlPool } from "@/core/db/runtime";
 import { createMySqlRuntime, createPostgresRuntime } from "@/core/db/runtime";
 import { senlySchema } from "@/core/db/schema";
-import { stripPrefix } from "@/core/db/utils";
+import { addPrefix, stripPrefix } from "@/core/db/utils";
 import { isUniqueConstraintViolation } from "@/core/idempotency";
 import { checkLedgerConservation } from "@/core/ledger/ledger-reconciliation";
 import { postLedgerGroup } from "@/core/ledger/ledger-writer";
 import { paymentCapturedPosting } from "@/core/ledger/postings";
+import { announceLinkedPaymentReceipt } from "@/core/payments/linked-payment-receipt";
+import { webhookDeliveryJobData } from "@/core/queue/queues/jobs";
 import { createQueues } from "@/core/queue/queues/queue.config";
 import { handlePaymentCallbackDurable } from "@/core/queue/workers/worker";
 import {
@@ -398,6 +402,167 @@ describeLive("billing flows behave the same on MySQL and PostgreSQL", () => {
 				await internal.findWebhookEndpointsForEvent(EventsEnum.INVOICE_VOIDED),
 			).not.toContainEqual(expect.objectContaining({ id: endpoint.id }));
 			expect(event.id).toMatch(/^evt_/);
+		},
+	);
+
+	it.each(DIALECTS)(
+		"%s: a checkout payment does not link when the session's promotion code changed after it was read",
+		async (dialect) => {
+			const { internal } = backends[dialect];
+			const customer = await seedCustomer(internal);
+			const price = await seedOneTimePrice(internal, 1_000);
+			const session = await internal.createCheckoutSession({
+				mode: CheckoutSessionMode.PAYMENT,
+				customer_id: stripPrefix(customer.id),
+				customer_email: customer.email,
+				success_url: "/billing/success",
+				cancel_url: "/billing/cancel",
+				line_items: [{ price_id: stripPrefix(price.id), quantity: 1 }],
+				metadata: {},
+			});
+			seq += 1;
+			const discount = await internal.createDiscount(
+				discountCreateRequestSchema.parse({
+					code: `PARITY${dialect.toUpperCase()}${seq}`,
+					type: Discount.PERCENTAGE,
+					value: 50,
+					minimum_amount: 0,
+					maximum_discount_amount: 0,
+					max_uses_per_customer: 10,
+				}),
+			);
+			const intent = await internal.createPaymentIntent({
+				amount: 1_000,
+				currency: Currency.KES,
+				phone_number: customer.phone_number ?? "+254700000000",
+				customer_id: stripPrefix(customer.id),
+				provider: PaymentProviders.DARAJA,
+			});
+			await internal.updateCheckoutSession(stripPrefix(session.id), {
+				discount_id: discount.id,
+			});
+
+			const stale = await internal.linkCheckoutSessionPaymentIntent(
+				stripPrefix(session.id),
+				null,
+				null,
+				intent.id,
+				{},
+			);
+			const current = await internal.linkCheckoutSessionPaymentIntent(
+				stripPrefix(session.id),
+				null,
+				discount.id,
+				intent.id,
+				{},
+			);
+
+			expect(stale).toBeNull();
+			expect(current?.payment_intent_id).toBe(intent.id);
+		},
+	);
+
+	it.each(DIALECTS)(
+		"%s: payment_receipt.linked goes out once, only for a receipt sent as unmatched, and is queued when the transaction commits",
+		async (dialect) => {
+			const { adapter, internal, context } = backends[dialect];
+			const customer = await seedCustomer(internal);
+			seq += 1;
+			await internal.createWebhookEndpoint(
+				webhookEndpointCreateRequestSchema.parse({
+					url: `https://hooks.example.com/linked/${dialect}/${seq}`,
+					enabled_events: [EventsEnum.PAYMENT_RECEIPT_LINKED],
+					api_version: DEFAULT_VERSION,
+				}),
+			);
+			const receiptFor = (transactionId: string) =>
+				internal.createPaymentReceipt({
+					provider: PaymentProviders.DARAJA,
+					provider_transaction_id: transactionId,
+					payment_reference: "NO-SUCH-REF",
+					amount: 7_500,
+					provider_transaction_time: "20261105120000",
+					provider_recorded_at: Math.floor(Date.now() / 1000),
+					receiver_account_id: "600000",
+					payer_phone_number: "254700000001",
+					payer_phone_number_is_masked: false,
+					raw_payload: {},
+				});
+			const announced = await receiptFor(`QKLA${dialect}${seq}`);
+			const silentReceipt = await receiptFor(`QKLS${dialect}${seq}`);
+			const announcedId = addPrefix("payment_receipts", announced.id);
+			await internal.createEvent({
+				type: EventsEnum.PAYMENT_RECEIPT_UNMATCHED,
+				data: {},
+				object_type: "payment_receipt",
+				object_id: announcedId,
+				api_version: DEFAULT_VERSION,
+				idempotency_key: generateEventIdempotencyKey(
+					EventsEnum.PAYMENT_RECEIPT_UNMATCHED,
+					announcedId,
+				),
+			});
+			const intentFor = () =>
+				internal.createPaymentIntent({
+					amount: 7_500,
+					currency: Currency.KES,
+					phone_number: "+254700000001",
+					customer_id: stripPrefix(customer.id),
+					provider: PaymentProviders.DARAJA,
+				});
+			const [firstIntent, secondIntent] = [
+				await intentFor(),
+				await intentFor(),
+			];
+			const writer = { apiVersion: DEFAULT_VERSION };
+			const queuedJob = async (eventId: string) => {
+				const [delivery] = await internal.findWebhookDeliveriesByEvent(
+					stripPrefix(eventId),
+				);
+				return context.internalQueues!.webhook.getJob(
+					`wh-${webhookDeliveryJobData(delivery!).delivery_id}`,
+				);
+			};
+
+			let queuedBeforeCommit: unknown = "not checked";
+			const { linked, silent } = await runWithTransaction(
+				adapter,
+				async () => {
+					const linkedEvent = await announceLinkedPaymentReceipt(
+						context,
+						(await internal.claimPaymentReceipt(
+							announced.id,
+							stripPrefix(firstIntent.id),
+						))!,
+						writer,
+					);
+					queuedBeforeCommit = await queuedJob(linkedEvent!.id);
+					const silentEvent = await announceLinkedPaymentReceipt(
+						context,
+						(await internal.claimPaymentReceipt(
+							silentReceipt.id,
+							stripPrefix(secondIntent.id),
+						))!,
+						writer,
+					);
+					return { linked: linkedEvent, silent: silentEvent };
+				},
+				{ requireTransaction: true },
+			);
+			const again = await announceLinkedPaymentReceipt(
+				context,
+				(await internal.findPaymentReceiptByProviderTransactionId(
+					PaymentProviders.DARAJA,
+					announced.provider_transaction_id,
+				))!,
+				writer,
+			);
+
+			expect(linked?.type).toBe(EventsEnum.PAYMENT_RECEIPT_LINKED);
+			expect(silent).toBeNull();
+			expect(again?.id).toBe(linked?.id);
+			expect(queuedBeforeCommit).toBeUndefined();
+			expect(await queuedJob(linked!.id)).toBeTruthy();
 		},
 	);
 

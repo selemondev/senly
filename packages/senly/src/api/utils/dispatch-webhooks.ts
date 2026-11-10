@@ -11,7 +11,7 @@ import type { InternalQueues } from "@/core/types/queues.interface";
 
 export const enqueueWebhookDeliveriesForEvent = async (
 	event: Pick<EventResponse, "id">,
-	context: PaymentContext,
+	context: Pick<PaymentContext, "internalAdapter" | "internalQueues">,
 ) => {
 	const deliveries = await context.internalAdapter.findWebhookDeliveriesByEvent(
 		stripPrefix(event.id),

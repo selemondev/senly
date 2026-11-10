@@ -239,12 +239,12 @@ describe.skipIf(skip !== null)(
 			const writer = { apiVersion: DEFAULT_VERSION, requestId: "req_link" };
 
 			const first = await announceLinkedPaymentReceipt(
-				kit.internalAdapter,
+				context,
 				claimed!,
 				writer,
 			);
 			const again = await announceLinkedPaymentReceipt(
-				kit.internalAdapter,
+				context,
 				claimed!,
 				writer,
 			);
