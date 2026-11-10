@@ -145,6 +145,25 @@ describe.skipIf(skip !== null)(
 			expect(error.statusCode).toBe(400);
 		});
 
+		test("a SUBSCRIPTION session refuses a price listed twice with 409", async () => {
+			const { customer, price } = await seed(Price.RECURRING);
+			const error = await expectApiError(() =>
+				createOverHttp({
+					...bodyFor("SUBSCRIPTION", customer.id, price.id),
+					line_items: [
+						{ price_id: price.id, quantity: 1 },
+						{ price_id: price.id, quantity: 2 },
+					],
+				}),
+			);
+			expect(error.errorCode).toBe("SUBSCRIPTION_ITEM_DUPLICATE_PRICE");
+			expect(error.statusCode).toBe(409);
+			expect(error.context).toMatchObject({
+				param: "line_items",
+				price_id: price.id,
+			});
+		});
+
 		test("a PAYMENT session records the product's benefits for the worker", async () => {
 			const { customer, product, price } = await seed(Price.ONE_TIME);
 			const benefit = await kit.internalAdapter.createBenefit({
