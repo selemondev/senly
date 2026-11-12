@@ -36,7 +36,7 @@ export interface PaymentCallbackJobData {
 	amount?: number;
 	phone_mismatch?: boolean;
 	transaction_date?: string;
-	result_code: number;
+	result_code: number | string;
 	result_description: string;
 	verify_with_provider?: boolean;
 	verification_attempt?: number;
