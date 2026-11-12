@@ -49,7 +49,7 @@ export const priceCheckoutLines = (
 ): CheckoutTotals => {
 	const base = lines.reduce(
 		(sum, line, index) =>
-			eligible[index] && line.amount > 0 ? sum + line.amount : sum,
+			eligible[index] && line.price_amount > 0 ? sum + line.price_amount : sum,
 		0,
 	);
 	const applied = discount ? calculateDiscountAmount(discount, base) : 0;
@@ -76,37 +76,41 @@ export const priceCheckoutLines = (
 		};
 	}
 	const allocated = lines.map((line, index) =>
-		applied > 0 && eligible[index] && line.amount > 0
-			? Math.floor((applied * line.amount) / base)
+		applied > 0 && eligible[index] && line.price_amount > 0
+			? Math.floor((applied * line.price_amount) / base)
 			: 0,
 	);
 	let remainder = applied - allocated.reduce((sum, value) => sum + value, 0);
 	for (let index = 0; remainder > 0 && index < lines.length; index += 1) {
 		const line = lines[index];
-		if (!line || !eligible[index] || line.amount <= (allocated[index] ?? 0))
+		if (
+			!line ||
+			!eligible[index] ||
+			line.price_amount <= (allocated[index] ?? 0)
+		)
 			continue;
 		allocated[index] = (allocated[index] ?? 0) + 1;
 		remainder -= 1;
 	}
 	const priced = lines.map((line, index) => {
 		const discountAmount = allocated[index] ?? 0;
+		if (discountAmount === 0) return { ...line, discount_amount: 0 };
+		const taxed = calculateLineTax(
+			{
+				amount: line.price_amount - discountAmount,
+				taxRate: line.tax_rate,
+				productId: addPrefix("products", stripPrefix(line.product_id)),
+				priceId: line.price_id,
+				customerId: options.customerId,
+				currency: line.currency,
+			},
+			options.lineTax,
+		);
 		return {
 			...line,
+			amount: taxed.amount + discountAmount,
 			discount_amount: discountAmount,
-			tax_amount:
-				discountAmount === 0
-					? line.tax_amount
-					: calculateLineTax(
-							{
-								amount: line.amount - discountAmount,
-								taxRate: line.tax_rate,
-								productId: addPrefix("products", stripPrefix(line.product_id)),
-								priceId: line.price_id,
-								customerId: options.customerId,
-								currency: line.currency,
-							},
-							options.lineTax,
-						).taxAmount,
+			tax_amount: taxed.taxAmount,
 		};
 	});
 	const subtotal = priced.reduce((sum, line) => sum + line.amount, 0);
@@ -184,8 +188,8 @@ export const resolveCheckoutDiscount = async (
 	);
 	const eligibleBase = input.lines.reduce(
 		(sum, line, index) =>
-			applicability.eligible[index] && line.amount > 0
-				? sum + line.amount
+			applicability.eligible[index] && line.price_amount > 0
+				? sum + line.price_amount
 				: sum,
 		0,
 	);
