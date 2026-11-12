@@ -2,13 +2,14 @@ import { mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { launchStudio, parseStudioFlags } from "../src/server/launch";
 
 const sandboxes: string[] = [];
 
 afterEach(async () => {
+	vi.unstubAllEnvs();
 	await Promise.all(
 		sandboxes
 			.splice(0)
@@ -59,4 +60,60 @@ describe("launchStudio without NODE_ENV", () => {
 			}
 		}
 	});
+
+	it("opens a read-only Studio on a real createSenly billing file when NODE_ENV is unset", async () => {
+		const dir = join(
+			import.meta.dirname,
+			`.launch-real-${process.pid}-${Math.random().toString(36).slice(2)}`,
+		);
+		await mkdir(dir, { recursive: true });
+		sandboxes.push(dir);
+		await writeFile(
+			join(dir, "app.ts"),
+			[
+				'import { createSenly } from "@senly/core";',
+				"export const senly = createSenly({",
+				'\tappName: "unset-env-real",',
+				"\tdatabase: {},",
+				"\tredis: {},",
+				'\tsecret: `whsec_${Buffer.alloc(32, 7).toString("base64")}`,',
+				"} as never);",
+				"senly.$context.catch(() => {});",
+				"",
+			].join("\n"),
+		);
+		for (const name of [
+			"NODE_ENV",
+			"SENLY_URL",
+			"SENLY_WEBHOOK_SECRET",
+			"DARAJA_CONSUMER_KEY",
+			"DARAJA_CONSUMER_SECRET",
+			"DARAJA_BUSINESS_SHORT_CODE",
+			"DARAJA_PASS_KEY",
+		]) {
+			vi.stubEnv(name, undefined);
+		}
+		const priorStudioEnv = process.env.SENLY_STUDIO;
+		const session = await launchStudio({
+			flags: parseStudioFlags(["app.ts", "--no-open"]),
+			cwd: dir,
+			env: {},
+			pickPort: async () => 24993,
+			openBrowser: async () => {},
+			recordLaunch: async () => {},
+		});
+		try {
+			expect(session.handshake).toMatchObject({
+				readOnly: true,
+				environment: "production",
+			});
+		} finally {
+			await session.stop();
+			if (priorStudioEnv === undefined) {
+				delete process.env.SENLY_STUDIO;
+			} else {
+				process.env.SENLY_STUDIO = priorStudioEnv;
+			}
+		}
+	}, 60_000);
 });

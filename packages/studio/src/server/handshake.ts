@@ -16,8 +16,8 @@ export const PROTOCOL_VERSION = "1.0" as const;
 export const resolveEnvironment = (
 	nodeEnv: string | undefined,
 ): StudioEnvironment | "unknown" => {
-	const value = nodeEnv?.trim() ?? "";
-	if (value === "") return "development";
+	const value = nodeEnv;
+	if (value === "dev") return "development";
 	if (value === "development" || value === "test" || value === "production")
 		return value;
 	return "unknown";
