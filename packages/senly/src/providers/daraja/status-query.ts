@@ -3,6 +3,7 @@ import { createHmac } from "node:crypto";
 import { PaymentProviders } from "@senly/shared";
 import * as z from "zod";
 
+import { stripPrefix } from "@/core/db/utils";
 import { maskPhoneNumber } from "@/core/payments/progress-events";
 import { deriveInstanceKey } from "@/core/security/instance-key";
 import { openSecret, sealSecret } from "@/core/security/secret-box";
@@ -112,6 +113,29 @@ export const findIssuedTransactionStatusQuery = (
 	redis.get<IssuedTransactionStatusQuery>(
 		issuedTransactionStatusQueryKey(originatorConversationId),
 	);
+
+const stkReceiptContradictionKey = (paymentIntentId: string, receipt: string) =>
+	`daraja:stk_receipt_contradicted:${stripPrefix(paymentIntentId)}:${receipt}`;
+
+export const recordStkReceiptContradiction = (
+	redis: Pick<RedisClient, "set">,
+	paymentIntentId: string,
+	receipt: string,
+) =>
+	redis.set<boolean>(
+		stkReceiptContradictionKey(paymentIntentId, receipt),
+		true,
+		ISSUED_QUERY_TTL_MS,
+	);
+
+export const isStkReceiptContradicted = async (
+	redis: Pick<RedisClient, "get">,
+	paymentIntentId: string,
+	receipt: string,
+) =>
+	(await redis.get<boolean>(
+		stkReceiptContradictionKey(paymentIntentId, receipt),
+	)) === true;
 
 const c2bContradictionKey = (transactionId: string) =>
 	`daraja:c2b_contradicted:${transactionId}`;

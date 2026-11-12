@@ -378,6 +378,37 @@ export const recordCallbackOutcome = async (
 	}
 };
 
+export const recordStkCallbackCandidate = async (
+	context: CallbackLogContext,
+	providerCallbackId: string | null | undefined,
+	fields: {
+		result_code: string | number;
+		provider_reference: string;
+		receipt_number: string | undefined;
+		amount: number | undefined;
+	},
+): Promise<void> => {
+	if (!providerCallbackId) return;
+	try {
+		await context.internalAdapter.updateProviderCallback(
+			stripPrefix(providerCallbackId),
+			outcomePatch({
+				outcome: ProviderCallbackOutcome.RECEIVED,
+				kind: ProviderCallbackKind.STK,
+				...fields,
+			}),
+			{ fromOutcomes: [ProviderCallbackOutcome.RECEIVED] },
+		);
+	} catch (error) {
+		warnLogFailure(
+			context,
+			"provider_callback.candidate",
+			error,
+			providerCallbackId,
+		);
+	}
+};
+
 const queuedCallbackSchema = z.object({
 	data: z.object({ provider_callback_id: z.string().optional() }),
 });

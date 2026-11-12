@@ -176,6 +176,7 @@ import {
 	handlePaymentCallback,
 	handlePaymentInitiation,
 	handlePaymentStatusCheck,
+	handleStkReceiptVerification,
 	handlePaymentStatusPoll,
 	resolveUnconfirmedPaymentInitiations,
 	handleRefundInitiation,
@@ -1400,6 +1401,14 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 						);
 						return outcome;
 					}
+					case "stk_receipt_verification":
+						return handleStkReceiptVerification(
+							job.data.data,
+							deps.context,
+							internalAdapter,
+							queues,
+							darajaClientFor,
+						);
 					case "c2b_transaction_status_verification": {
 						const verification = job.data.data;
 						const outcome = await verifyC2BWithTransactionStatus(verification, {

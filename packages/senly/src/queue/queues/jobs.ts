@@ -24,6 +24,7 @@ import type {
 	RefundInitiationJobData,
 	RefundResultJobData,
 	RefundReversalStatusCheckJobData,
+	StkReceiptVerificationJobData,
 	SubscriptionCancelJobData,
 	SubscriptionDunningJobData,
 	SubscriptionDunningReminderJobData,
@@ -250,6 +251,18 @@ export const enqueueC2BTransactionStatusVerification = async (
 	};
 	return queues.payment.add("payment:c2b_status_verify:DARAJA", jobData, {
 		jobId: `c2b-status-verify-${data.transaction_id}-${data.attempt}`,
+		...opts,
+	});
+};
+
+export const enqueueStkReceiptVerification = async (
+	queues: InternalQueues,
+	data: StkReceiptVerificationJobData,
+	opts?: JobsOptions,
+) => {
+	const jobData: PaymentJobData = { type: "stk_receipt_verification", data };
+	return queues.payment.add("payment:stk_receipt_verify:DARAJA", jobData, {
+		jobId: `stk-receipt-verify-${data.callback.payment_intent_id}-${data.callback.provider_receipt_number}-${data.attempt}`,
 		...opts,
 	});
 };
