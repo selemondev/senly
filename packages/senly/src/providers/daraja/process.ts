@@ -225,6 +225,7 @@ const isPayableC2BAmount = (
 	amount: number,
 ) =>
 	invoice.status === InvoiceStatus.OPEN &&
+	isWholeShillingAmount(amount) &&
 	checkInvoicePaymentAmount(context.options, invoice, amount).ok;
 
 const evaluateC2BValidation = async (
@@ -1161,6 +1162,7 @@ export const fundsBalanceFromC2BConfirmation = (
 	invoice: Pick<InvoiceResponse, "status" | "amount_due">,
 	callback: Pick<ParsedC2BCallback, "transaction_amount">,
 ) =>
+	isWholeShillingAmount(callback.transaction_amount) &&
 	(invoice.status === InvoiceStatus.OPEN ||
 		invoice.status === InvoiceStatus.UNCOLLECTIBLE) &&
 	quantizeToShillingMinorUnits(invoice.amount_due) !==
