@@ -311,7 +311,15 @@ export const verify = async (
 		);
 	}
 
-	const key = await importHmacKey(secret, ["verify"]);
+	let key: CryptoKey;
+	try {
+		key = await importHmacKey(secret, ["verify"]);
+	} catch {
+		throw new WebhookVerificationError(
+			"The webhook signing secret is empty or is not base64 or base64url",
+			"INVALID_SECRET",
+		);
+	}
 	const content = textEncoder.encode(`${msgId}.${ts}.${body}`);
 
 	for (const candidate of msgSignature.split(" ")) {
