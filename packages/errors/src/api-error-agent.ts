@@ -318,10 +318,6 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		"Have the app's Better Auth setup verify the user's email address before calling /better-auth/customer/resolve; an unverified email never links to an existing customer.",
 		"Do not retry this request; link the customer only after Better Auth reports the session email as verified.",
 	),
-	BETTER_AUTH_CUSTOMER_ALREADY_LINKED: refusal(
-		"If the customer's earlier subject no longer exists in Better Auth, send the subject-deleted webhook for that subject, which removes its link, then resolve the new subject again.",
-		"Do not retry this request as is; send the subject-deleted webhook for the stale subject, then resolve this subject again, or report the request_id to the app's engineers.",
-	),
 	PAYMENT_INTENT_AMOUNT_STALE: refusal(
 		"Retrieve the invoice and create or confirm a payment intent for its current amount_due.",
 		"Do not confirm this payment intent again; GET /invoices/:id, then pay context.amount_due with POST /invoices/:id/pay.",
@@ -806,12 +802,8 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 	),
 	CUSTOMER_NOT_FOUND: notFound("customers", "/customers"),
 	CUSTOMER_ALREADY_EXISTS: refusal(
-		"Use the existing customer from GET /customers, or send a different email, phone number or external ID.",
+		"Use the existing customer from GET /customers, or send a different phone number or external ID.",
 		"Do not retry; find the existing customer with GET /customers and use its id.",
-	),
-	EMAIL_ALREADY_IN_USE: refusal(
-		"Use a different email, or update the customer that already has it.",
-		"Do not resend this email; another customer has it.",
 	),
 	PHONE_NUMBER_ALREADY_IN_USE: refusal(
 		"Use a different phone number, or update the customer that already has it.",

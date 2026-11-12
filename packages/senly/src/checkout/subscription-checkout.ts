@@ -41,8 +41,6 @@ import { SUBSCRIPTION_EXPIRE_SOURCES } from "@/core/subscriptions/lifecycle";
 import type { InternalAdapter, PaymentContext } from "@/core/types/context";
 import type { DBAdapter, DBTransactionAdapter } from "@/core/types/db/adapter";
 
-export const CHECKOUT_REUSED_CUSTOMER_KEY = "_senly_reused_customer";
-const REUSED_CUSTOMER_DAYS_UNTIL_DUE = 7;
 export const STRAY_PAYMENT_INTENT_CANCELABLE_STATUSES = [
 	PaymentIntentStatus.REQUIRES_CONFIRMATION,
 ];
@@ -86,8 +84,6 @@ export const startCheckoutSubscription = async (
 		metadata: { request_id: writer.requestId },
 	};
 	const events: EventResponse[] = [];
-	const reusedCustomer =
-		session.metadata?.[CHECKOUT_REUSED_CUSTOMER_KEY] === true;
 
 	await internalAdapter.lockCustomer(stripPrefix(session.customer_id));
 	if (
@@ -105,42 +101,38 @@ export const startCheckoutSubscription = async (
 		);
 	}
 
-	let paymentMethodId: string | undefined;
-	if (!reusedCustomer) {
-		let paymentMethod = await internalAdapter.findPaymentMethodByCustomerPhone(
-			stripPrefix(session.customer_id),
-			input.phoneNumber,
-		);
-		if (!paymentMethod) {
-			paymentMethod = await internalAdapter.createPaymentMethod({
-				customer_id: session.customer_id,
-				phone_number: input.phoneNumber,
-				provider: PaymentProviders.DARAJA,
-				metadata: { checkout_session_id: session.id },
-			});
-			events.push(
-				await internalAdapter.createEvent({
-					type: EventsEnum.PAYMENT_METHOD_CREATED,
-					data: { payment_method: paymentMethod },
-					object_type: "payment_method",
-					object_id: paymentMethod.id,
-					api_version: writer.apiVersion,
-					request_id: writer.requestId,
-					idempotency_key: generateEventIdempotencyKey(
-						EventsEnum.PAYMENT_METHOD_CREATED,
-						paymentMethod.id,
-					),
-				}),
-			);
-			await internalAdapter.createAuditLog({
-				action: AuditAction.CREATE,
+	let paymentMethod = await internalAdapter.findPaymentMethodByCustomerPhone(
+		stripPrefix(session.customer_id),
+		input.phoneNumber,
+	);
+	if (!paymentMethod) {
+		paymentMethod = await internalAdapter.createPaymentMethod({
+			customer_id: session.customer_id,
+			phone_number: input.phoneNumber,
+			provider: PaymentProviders.DARAJA,
+			metadata: { checkout_session_id: session.id },
+		});
+		events.push(
+			await internalAdapter.createEvent({
+				type: EventsEnum.PAYMENT_METHOD_CREATED,
+				data: { payment_method: paymentMethod },
 				object_type: "payment_method",
 				object_id: paymentMethod.id,
-				changes: { after: paymentMethod },
-				...audit,
-			});
-		}
-		paymentMethodId = paymentMethod.id;
+				api_version: writer.apiVersion,
+				request_id: writer.requestId,
+				idempotency_key: generateEventIdempotencyKey(
+					EventsEnum.PAYMENT_METHOD_CREATED,
+					paymentMethod.id,
+				),
+			}),
+		);
+		await internalAdapter.createAuditLog({
+			action: AuditAction.CREATE,
+			object_type: "payment_method",
+			object_id: paymentMethod.id,
+			changes: { after: paymentMethod },
+			...audit,
+		});
 	}
 
 	let created: SubscriptionResponse;
@@ -151,16 +143,11 @@ export const startCheckoutSubscription = async (
 				price_id: item.price_id,
 				quantity: item.quantity,
 			})),
-			payment_method_id: paymentMethodId,
+			payment_method_id: paymentMethod.id,
 			discount_id: session.discount_id ?? undefined,
 			trial_period_days: session.trial_period_days ?? undefined,
 			cancel_at_period_end: false,
-			collection_method: reusedCustomer
-				? CollectionMethod.SEND_INVOICE
-				: CollectionMethod.CHARGE_AUTOMATICALLY,
-			days_until_due: reusedCustomer
-				? REUSED_CUSTOMER_DAYS_UNTIL_DUE
-				: undefined,
+			collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
 			metadata: { checkout_session_id: session.id },
 		});
 	} catch (error) {
@@ -252,7 +239,6 @@ export const startCheckoutSubscription = async (
 				requestId: writer.requestId,
 				audit: { actor_type: writer.actor, metadata: audit.metadata },
 			},
-			{ applyBalance: !reusedCustomer },
 		)
 	).map((entry) => ({ ...entry, autoCharge: false }));
 

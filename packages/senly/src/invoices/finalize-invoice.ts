@@ -46,7 +46,6 @@ export const finalizeSubscriptionDraftsInTransaction = async (
 	subscriptionId: string,
 	prorationPurpose: string | null,
 	writer: VoidInvoiceWriter,
-	options: { applyBalance?: boolean } = {},
 ): Promise<FinalizedInvoice[]> => {
 	const pending = await internalAdapter.findPendingSubscriptionInvoices(
 		stripPrefix(subscriptionId),
@@ -71,7 +70,6 @@ export const finalizeSubscriptionDraftsInTransaction = async (
 			apiVersion: writer.apiVersion,
 			requestId: writer.requestId,
 			events: [],
-			skip: options.applyBalance === false,
 		};
 		const invoice = await internalAdapter.finalizeInvoice(draftId, undefined, {
 			balance,

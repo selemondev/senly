@@ -210,6 +210,14 @@ export const billing = createSenly({
 
 The invoice response shows the receipt under `external_references.etims`. A webhook endpoint subscribed to `invoice.updated` receives each status change, from `pending` to `accepted` or `failed`. Studio shows the same reference on the invoice detail screen.
 
+## Better Auth customers
+
+- Customers can share an email, so the email alone does not identify one customer.
+- A subject with a verified email links to a customer by that email only when exactly one customer with the email has no Better Auth link.
+- When no customer, or more than one unlinked customer, has the email, the subject gets a new customer.
+- A customer that already has a Better Auth link is never reused for another subject.
+- A subject with an unverified email returns `403 BETTER_AUTH_EMAIL_NOT_VERIFIED`.
+
 ## Better Auth webhooks
 
 The `subject-updated` webhook changes the linked customer's email only when its body carries `email_verified: true`. A body without `email_verified`, or with `false`, leaves the email unchanged.

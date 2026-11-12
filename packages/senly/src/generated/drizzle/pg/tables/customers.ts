@@ -67,9 +67,7 @@ export const customerSchema: any = pgTable(
 		uniqueIndex("customer_phone_number_idx")
 			.on(table.phoneNumber)
 			.where(sql.raw('("phone_number" IS NOT NULL) AND ("deleted" = false)')),
-		uniqueIndex("customer_email_idx")
-			.on(table.email)
-			.where(sql.raw('"deleted" = false')),
+		index("customer_email_idx").on(table.email),
 		uniqueIndex("customer_external_id_idx")
 			.on(table.externalId)
 			.where(sql.raw('("external_id" IS NOT NULL) AND ("deleted" = false)')),

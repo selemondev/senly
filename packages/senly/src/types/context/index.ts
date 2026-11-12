@@ -533,7 +533,7 @@ export interface InternalAdapter<
 	ensureInvoiceNumberSequence(): Promise<void>;
 	createCustomer(customer: CustomerCreate): Promise<CustomerResponse>;
 	findCustomerById(customer_id: string): Promise<CustomerResponse | null>;
-	findCustomerByEmail(email: string): Promise<CustomerResponse | null>;
+	findCustomersByEmail(email: string): Promise<CustomerResponse[]>;
 	findCustomerByExternalId(
 		external_id: string,
 	): Promise<CustomerResponse | null>;

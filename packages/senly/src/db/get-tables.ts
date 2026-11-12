@@ -752,7 +752,6 @@ const getLegacyTables = (): SenlyDBSchema => {
 					required: true,
 					fieldName: "email",
 					sortable: true,
-					unique: true,
 					validator: {
 						input: z.email().max(255),
 						output: z.string(),
@@ -833,12 +832,7 @@ const getLegacyTables = (): SenlyDBSchema => {
 						where: "phone_number IS NOT NULL AND deleted = false",
 					},
 					{ name: "customer_first_name_idx", fields: ["firstName"] },
-					{
-						name: "customer_email_idx",
-						unique: true,
-						fields: ["email"],
-						where: "deleted = false",
-					},
+					{ name: "customer_email_idx", fields: ["email"] },
 					{
 						name: "customer_external_id_idx",
 						unique: true,

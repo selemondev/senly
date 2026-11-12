@@ -172,11 +172,11 @@ describe("explainDomainError", () => {
 			explainDomainError(
 				new DomainLaneError(
 					"invalid_input",
-					"Customer with this email already exists",
+					"Customer with this phone number already exists",
 					400,
 				),
 			).body,
-		).toBe("Customer with this email already exists");
+		).toBe("Customer with this phone number already exists");
 	});
 
 	it("never repeats a failed write's own message back to the reader", () => {
@@ -184,10 +184,10 @@ describe("explainDomainError", () => {
 			explainDomainError(
 				new DomainLaneError(
 					"write_failed",
-					'duplicate key value violates unique constraint "customer_email_idx"',
+					'duplicate key value violates unique constraint "customer_phone_number_idx"',
 					500,
 				),
 			).body,
-		).not.toContain("customer_email_idx");
+		).not.toContain("customer_phone_number_idx");
 	});
 });

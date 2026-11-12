@@ -61,10 +61,10 @@ const buildContext = (links: LinkRow[]) => {
 	const ctx = {
 		adapter,
 		internalAdapter: {
-			findCustomerByEmail: async (email: string) =>
-				[...customers.values()].find(
+			findCustomersByEmail: async (email: string) =>
+				[...customers.values()].filter(
 					(customer) => customer.email === email.toLowerCase(),
-				) ?? null,
+				),
 			findCustomerById: async (id: string) => customers.get(id) ?? null,
 			createCustomer: async (input: { email: string; first_name: string }) => {
 				const created = { id: "cus_new", ...input };
