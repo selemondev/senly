@@ -388,7 +388,7 @@ Run `migrate` again afterwards. It adds the foreign key `usage_records_price_id_
 
 ### Subscription schedule phases
 
-Each subscription schedule stores its changes as a list of phases in `subscription_schedules.phases`. Tables created before phases hold one change per row in `scheduled_at`, `new_price_id`, `new_quantity`, `new_payment_method_id` and `cancel_at_scheduled_time`, and `migrate` stops on those columns with `The column exists in the database but not in the schema`. These statements add the phase columns, turn each `PENDING` schedule on a subscription with one live item into one phase, cancel the `PENDING` schedules that cannot become a phase, and drop the old columns:
+Each subscription schedule stores its changes as a list of phases in `subscription_schedules.phases`. Tables created before phases hold one change per row in `scheduled_at`, `new_price_id`, `new_quantity`, `new_payment_method_id` and `cancel_at_scheduled_time`, and `migrate` stops on those columns with `The column exists in the database but not in the schema`. These statements add the phase columns, cancel the `PENDING` schedules that cannot become a phase, cancel each `PENDING` schedule that follows an earlier one on the same subscription, turn each remaining `PENDING` schedule into one phase, and drop the old columns with the foreign keys, checks, trigger and index that use them:
 
 ```sql tab="PostgreSQL"
 alter table "subscription_schedules"
@@ -399,6 +399,14 @@ alter table "subscription_schedules"
   add column "canceled_at" timestamp(6) with time zone,
   add column "last_error" jsonb;
 update "subscription_schedules" set "completed_at" = "executed_at" where "status" = 'COMPLETED';
+update "subscription_schedules" s
+set "status" = 'CANCELED', "canceled_at" = statement_timestamp(),
+  "last_error" = '{"code":"SCHEDULE_NOT_MIGRATED","message":"The change has no item phase; schedule it again"}'::jsonb
+where s."status" = 'PENDING' and not (
+  not s."cancel_at_scheduled_time"
+  and (s."new_price_id" is not null or s."new_quantity" is not null)
+  and (select count(*) from "subscription_items" c
+       where c."subscription_id" = s."subscription_id" and c."ended_at" is null) = 1);
 update "subscription_schedules" s
 set "status" = 'CANCELED', "canceled_at" = statement_timestamp(),
   "last_error" = '{"code":"SCHEDULE_NOT_MIGRATED","message":"An earlier pending schedule on this subscription is kept"}'::jsonb
@@ -416,15 +424,8 @@ set "phases" = jsonb_build_array(jsonb_build_object(
     'applied_at', null)),
   "next_phase_at" = s."scheduled_at"
 from "subscription_items" i
-where s."status" = 'PENDING' and not s."cancel_at_scheduled_time"
-  and (s."new_price_id" is not null or s."new_quantity" is not null)
-  and i."subscription_id" = s."subscription_id" and i."ended_at" is null
-  and (select count(*) from "subscription_items" c
-       where c."subscription_id" = s."subscription_id" and c."ended_at" is null) = 1;
-update "subscription_schedules"
-set "status" = 'CANCELED', "canceled_at" = statement_timestamp(),
-  "last_error" = '{"code":"SCHEDULE_NOT_MIGRATED","message":"The change has no item phase; schedule it again"}'::jsonb
-where "status" = 'PENDING' and "phases" = '[]'::jsonb;
+where s."status" = 'PENDING'
+  and i."subscription_id" = s."subscription_id" and i."ended_at" is null;
 alter table "subscription_schedules"
   drop column "scheduled_at", drop column "new_price_id", drop column "new_quantity",
   drop column "new_payment_method_id", drop column "cancel_at_scheduled_time",
@@ -441,6 +442,14 @@ alter table `subscription_schedules`
   add column `last_error` json;
 update `subscription_schedules` set `completed_at` = `executed_at` where `status` = 'COMPLETED';
 update `subscription_schedules` s
+set s.`status` = 'CANCELED', s.`canceled_at` = current_timestamp(6),
+  s.`last_error` = json_object('code', 'SCHEDULE_NOT_MIGRATED', 'message', 'The change has no item phase; schedule it again')
+where s.`status` = 'PENDING' and not (
+  not s.`cancel_at_scheduled_time`
+  and (s.`new_price_id` is not null or s.`new_quantity` is not null)
+  and (select count(*) from `subscription_items` c
+       where c.`subscription_id` = s.`subscription_id` and c.`ended_at` is null) = 1);
+update `subscription_schedules` s
 join (
   select s2.`id` from `subscription_schedules` s2
   join `subscription_schedules` o on o.`subscription_id` = s2.`subscription_id` and o.`status` = 'PENDING'
@@ -451,10 +460,6 @@ set s.`status` = 'CANCELED', s.`canceled_at` = current_timestamp(6),
   s.`last_error` = json_object('code', 'SCHEDULE_NOT_MIGRATED', 'message', 'An earlier pending schedule on this subscription is kept');
 update `subscription_schedules` s
 join `subscription_items` i on i.`subscription_id` = s.`subscription_id` and i.`ended_at` is null
-join (
-  select `subscription_id` from `subscription_items` where `ended_at` is null
-  group by `subscription_id` having count(*) = 1
-) single on single.`subscription_id` = s.`subscription_id`
 set s.`phases` = json_array(json_object(
     'start_at', floor(unix_timestamp(s.`scheduled_at`)),
     'iterations', null,
@@ -463,22 +468,21 @@ set s.`phases` = json_array(json_object(
       'quantity', coalesce(s.`new_quantity`, i.`quantity`, 1))),
     'applied_at', null)),
   s.`next_phase_at` = s.`scheduled_at`
-where s.`status` = 'PENDING' and not s.`cancel_at_scheduled_time`
-  and (s.`new_price_id` is not null or s.`new_quantity` is not null);
-update `subscription_schedules`
-set `status` = 'CANCELED', `canceled_at` = current_timestamp(6),
-  `last_error` = json_object('code', 'SCHEDULE_NOT_MIGRATED', 'message', 'The change has no item phase; schedule it again')
-where `status` = 'PENDING' and json_length(`phases`) = 0;
+where s.`status` = 'PENDING';
+drop trigger `senly_fk_subscription_schedules_subscription_schedules__6a06fae`;
 alter table `subscription_schedules`
   drop foreign key `subscription_schedules_new_price_id_prices_id_fk_2`,
   drop foreign key `subscription_schedules_new_payment_method_fk`,
   drop check `subscription_schedule_has_change`,
-  drop check `subscription_schedule_quantity_positive`;
+  drop check `subscription_schedule_quantity_positive`,
+  drop index `subscription_schedule_status_scheduled_idx`;
 alter table `subscription_schedules`
   drop column `scheduled_at`, drop column `new_price_id`, drop column `new_quantity`,
   drop column `new_payment_method_id`, drop column `cancel_at_scheduled_time`,
   drop column `executed_at`, drop column `error`;
 ```
+
+A `PENDING` schedule becomes a phase when it sets `new_price_id` or `new_quantity`, leaves `cancel_at_scheduled_time` false and sits on a subscription with one live item. The phase holds the price and the quantity only, so `new_payment_method_id` is not kept. Every canceled schedule carries `last_error` with the code `SCHEDULE_NOT_MIGRATED`.
 
 Run `migrate` again afterwards. It adds the index `subscription_schedule_status_next_phase_idx`, the partial unique index `subscription_schedule_pending_idx` and the check `subscription_schedule_applied_phases_non_negative`. A schedule with an empty phase list applies nothing at renewal.
 
@@ -517,7 +521,7 @@ No column tells those lines apart from invoice items added through the API. An i
 
 ### Meter usage rollups
 
-`migrate` adds the `meter_usage_rollups` table empty and `meters.rollups_ready_at` as null. Meter usage and renewal invoices read every event of a meter until its rollups are rebuilt, and totals stay the same across the upgrade. After `migrate`, with the worker running, `POST /meters/:id/rebuild_usage` for each meter rebuilds its rollups and sets `rollups_ready_at`; from then on that meter reads whole hours from the rollups.
+`migrate` adds the `meter_usage_rollups` table empty and `meters.rollups_ready_at` as null. Meter usage and renewal invoices read every event of a meter until its rollups are rebuilt, and totals stay the same across the upgrade. After `migrate`, with the worker running, `billing.meters.rebuildUsage({ id })` from server code for each meter rebuilds its rollups and sets `rollups_ready_at`; from then on that meter reads whole hours from the rollups.
 
 ## generate
 
