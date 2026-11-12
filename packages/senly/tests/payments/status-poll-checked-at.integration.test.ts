@@ -1,4 +1,4 @@
-import { Currency, PaymentProviders } from "@senly/shared";
+import { Currency, PaymentProviders, TransactionStatus } from "@senly/shared";
 import {
 	afterAll,
 	afterEach,
@@ -224,6 +224,53 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				updatedAt: after.updated_at,
 				checked: after.status_checked_at !== null,
 			}).toEqual({ updatedAt: before.updated_at, checked: true });
+		});
+
+		test("a prompt canceled as superseded in the last 24 hours is polled; other canceled intents are not", async () => {
+			const recent = await seedIntent("ws_CO_superseded", {
+				status: "CANCELED",
+				canceledMinutesAgo: 60,
+				cancellationReason: "payment_superseded",
+			});
+			await seedIntent("ws_CO_voided", {
+				status: "CANCELED",
+				canceledMinutesAgo: 60,
+				cancellationReason: "invoice_voided",
+			});
+			await seedIntent("ws_CO_old", {
+				status: "CANCELED",
+				canceledMinutesAgo: 25 * 60,
+				cancellationReason: "payment_superseded",
+			});
+			const queried = stubProvider(async (reference) => pending(reference));
+
+			await poll();
+
+			expect({
+				queried,
+				checked: (await row(recent)).status_checked_at !== null,
+			}).toEqual({ queried: ["ws_CO_superseded"], checked: true });
+		});
+
+		test("a failure answer for a canceled intent queues nothing and still marks it checked", async () => {
+			const canceled = await seedIntent("ws_CO_declined", {
+				status: "CANCELED",
+				canceledMinutesAgo: 30,
+				cancellationReason: "payment_superseded",
+			});
+			stubProvider(async (reference) => ({
+				status: TransactionStatus.FAILED,
+				providerReference: reference,
+				amount: null,
+				raw: { ResponseCode: "0", ResultCode: "1032" },
+			}));
+
+			const outcome = await poll();
+
+			expect({
+				errored: outcome.errored,
+				checked: (await row(canceled)).status_checked_at !== null,
+			}).toEqual({ errored: 0, checked: true });
 		});
 	},
 );

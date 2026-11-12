@@ -67,7 +67,7 @@ import {
 	createCheckoutSessionRecord,
 	findOrCreateCheckoutCustomer,
 } from "@/core/checkout/visitor-session";
-import { nowUnix, runWithClock } from "@/core/context/clock";
+import { now, nowUnix, runWithClock } from "@/core/context/clock";
 import { getAdapterOperations } from "@/core/db/hooks";
 import { stripPrefix } from "@/core/db/utils";
 import { resolveDiscountApplicability } from "@/core/discounts/applicability";
@@ -82,6 +82,7 @@ import {
 import { lineTaxCalculator } from "@/core/ledger/tax-allocation";
 import { initiateProviderPaymentOrFail } from "@/core/payments/initiate-provider-payment";
 import { consumeStkPromptAllowance } from "@/core/payments/stk-prompt-limit";
+import { hasStkStatusCheckEnded } from "@/core/payments/stk-status-check";
 import { refuseUnsellablePrice } from "@/core/prices/availability";
 import type {
 	CheckoutSessionApplyDiscountRequest,
@@ -104,12 +105,14 @@ import type { RateLimiters } from "@/core/types/redis";
 import { createPaymentEndpoint } from "../..";
 import {
 	checkoutPaymentDescription,
+	isPaymentAttemptOpen,
 	paymentPhoneNumberRequestBody,
 	paymentPromptLimitResponse,
 	refusePromptOnOtherPhone,
 	requirePaymentPhoneNumber,
 	requirePayQueues,
 	RETRYABLE_PRIOR_INTENT_STATUSES,
+	supersedeEndedPrompt,
 } from "../pay/link-payment";
 
 const checkoutSessionExample = {
@@ -1347,15 +1350,22 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 							)
 						: null;
 
+					const checkedAt = now().getTime();
 					if (
 						existingPaymentIntent &&
-						!RETRYABLE_PRIOR_INTENT_STATUSES.has(existingPaymentIntent.status)
+						isPaymentAttemptOpen(existingPaymentIntent, checkedAt)
 					) {
 						refusePromptOnOtherPhone(existingPaymentIntent, phoneNumber, {
 							noun: "checkout session",
 							guidance: CHECKOUT_PROMPT_PENDING_GUIDANCE,
 						});
 						return pendingResponse();
+					}
+					if (
+						existingPaymentIntent &&
+						hasStkStatusCheckEnded(existingPaymentIntent, checkedAt)
+					) {
+						await supersedeEndedPrompt(ctx, existingPaymentIntent);
 					}
 
 					const queues = requirePayQueues(ctx);
@@ -2322,7 +2332,7 @@ export const applyCheckoutSessionDiscountByPublicToken = (
 								session.payment_intent_id,
 							)
 						: null;
-					if (intent && !RETRYABLE_PRIOR_INTENT_STATUSES.has(intent.status)) {
+					if (intent && isPaymentAttemptOpen(intent, now().getTime())) {
 						throw new ApiError(
 							"A payment for this checkout session is in progress.",
 							"PAYMENT_IN_PROGRESS",
