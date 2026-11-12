@@ -343,7 +343,7 @@ describe("launchStudio", () => {
 		const session = await launchStudio({
 			flags: parseStudioFlags(["app.ts"]),
 			cwd: dir,
-			env: {},
+			env: { NODE_ENV: "development" },
 			pickPort: async () => 24985,
 			openBrowser: async () => {},
 		});
