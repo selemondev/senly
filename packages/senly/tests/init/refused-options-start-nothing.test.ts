@@ -79,4 +79,19 @@ describe("createSenly refused at startup", () => {
 
 		expect(initFn).not.toHaveBeenCalled();
 	});
+
+	test("a createSenly call refused for an unknown schema version never starts the runtime", async () => {
+		const { initFn, start } = createSenlyWith({
+			database: {},
+			redis: {},
+			secret: VALID_SECRET,
+			baseURL: "http://localhost:3000",
+			version: "2099-01-01",
+		});
+
+		expect(start).toThrow();
+		await settle();
+
+		expect(initFn).not.toHaveBeenCalled();
+	});
 });
