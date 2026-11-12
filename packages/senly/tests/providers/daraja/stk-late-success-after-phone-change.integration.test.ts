@@ -13,9 +13,13 @@ import {
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
 import { updatePaymentIntent } from "@/core/api/routes/payment-intents/index";
 import { stripPrefix } from "@/core/db/utils";
+import { promptPhoneNumbers } from "@/core/payments/initiation-attempt";
 import { processStkCallback } from "@/core/providers/daraja/process";
 import { createQueues } from "@/core/queue/queues/queue.config";
-import { handlePaymentCallbackDurable } from "@/core/queue/workers/worker";
+import {
+	handlePaymentCallbackDurable,
+	handlePaymentStatusCheck,
+} from "@/core/queue/workers/worker";
 import type { PaymentContext } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
@@ -227,6 +231,147 @@ describe.skipIf(skip !== null)(
 			expect(after?.status, warnings.join(" | ")).toBe(
 				PaymentIntentStatus.SUCCEEDED,
 			);
+		});
+
+		const lateCallbackBody = (phone: number) => ({
+			Body: {
+				stkCallback: {
+					MerchantRequestID: "mr_late",
+					CheckoutRequestID: "ws_CO_late",
+					ResultCode: 0,
+					ResultDesc: "The service request is processed successfully.",
+					CallbackMetadata: {
+						Item: [
+							{ Name: "Amount", Value: 10 },
+							{ Name: "MpesaReceiptNumber", Value: "TK1LATE002" },
+							{ Name: "TransactionDate", Value: 20261109120000 },
+							{ Name: "PhoneNumber", Value: phone },
+						],
+					},
+				},
+			},
+		});
+
+		test("a late success from a third phone on the old CheckoutRequestID is refused as a phone mismatch", async () => {
+			const customer = await kit.internalAdapter.createCustomer({
+				email: `third-phone-${Date.now()}@example.com`,
+				first_name: "Wanjiru",
+				phone_number: PROMPTED_PHONE,
+			});
+			const intent = await kit.internalAdapter.createPaymentIntent({
+				amount: 1000,
+				currency: Currency.KES,
+				phone_number: PROMPTED_PHONE,
+				customer_id: customer.id,
+				provider: PaymentProviders.DARAJA,
+			});
+			await kit.pool.query(
+				`update payment_intents
+				   set status = 'FAILED', provider_transaction_id = 'ws_CO_late',
+				       provider_metadata = $2::jsonb
+				 where id = $1`,
+				[
+					stripPrefix(intent.id),
+					JSON.stringify({
+						merchant_request_id: "mr_late",
+						checkout_request_id: "ws_CO_late",
+						prompt_sent_at: new Date().toISOString(),
+					}),
+				],
+			);
+			await callRoute(updatePaymentIntent(rateLimiters), {
+				params: { id: intent.id },
+				body: { phone_number: NEW_PHONE },
+			});
+
+			await processStkCallback(
+				{
+					internalAdapter: kit.internalAdapter,
+					internalQueues: queues,
+					options: {},
+					logger: context.logger,
+				} as never,
+				lateCallbackBody(254733999000),
+			);
+			const jobs = (
+				await queues.payment.getJobs(["waiting", "delayed", "prioritized"])
+			).filter((job) => job?.data.type === "callback");
+			for (const job of jobs) {
+				await handlePaymentCallbackDurable(
+					job!.data.data,
+					context,
+					kit.internalAdapter,
+					kit.adapter,
+					DEFAULT_VERSION,
+					{ queues, breakers, darajaClientFor: daraja },
+				);
+			}
+
+			const after = await kit.internalAdapter.findPaymentIntentById(intent.id);
+			expect(after?.status).toBe(PaymentIntentStatus.FAILED);
+		});
+
+		test("a status check stores the phone the push went to, not the intent's current phone", async () => {
+			const customer = await kit.internalAdapter.createCustomer({
+				email: `push-phone-${Date.now()}@example.com`,
+				first_name: "Wanjiru",
+				phone_number: PROMPTED_PHONE,
+			});
+			const intent = await kit.internalAdapter.createPaymentIntent({
+				amount: 1000,
+				currency: Currency.KES,
+				phone_number: NEW_PHONE,
+				customer_id: customer.id,
+				provider: PaymentProviders.DARAJA,
+			});
+			await kit.pool.query(
+				`update payment_intents
+				   set status = 'PROCESSING', provider_metadata = $2::jsonb
+				 where id = $1`,
+				[
+					stripPrefix(intent.id),
+					JSON.stringify({
+						initiation_attempt: "a1",
+						initiation_sent_attempt: "a1",
+						initiation_sent_at: new Date().toISOString(),
+						initiation_outcome: "unknown",
+					}),
+				],
+			);
+
+			await handlePaymentStatusCheck(
+				{
+					payment_intent_id: stripPrefix(intent.id),
+					provider: PaymentProviders.DARAJA,
+					provider_account_id: "600000",
+					provider_transaction_id: "ws_CO_pushed",
+					merchant_request_id: "mr_pushed",
+					initiation_attempt: "a1",
+					phone_number: PROMPTED_PHONE,
+					attempt: 1,
+					max_attempts: 3,
+				},
+				context,
+				kit.internalAdapter,
+				queues,
+				breakers,
+				() =>
+					({
+						stkQuery: async () => ({
+							ResponseCode: "0",
+							ResponseDescription: "accepted",
+							MerchantRequestID: "mr_pushed",
+							CheckoutRequestID: "ws_CO_pushed",
+							ResultCode: "1037",
+							ResultDesc: "DS timeout",
+						}),
+					}) as never,
+			);
+
+			const after = await kit.internalAdapter.findPaymentIntentById(intent.id);
+			expect(after && promptPhoneNumbers(after)).toEqual({
+				ws_CO_pushed: PROMPTED_PHONE,
+			});
 		});
 	},
 );
