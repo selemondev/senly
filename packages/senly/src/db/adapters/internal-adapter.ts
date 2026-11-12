@@ -15695,6 +15695,7 @@ export const createInternalAdapter = (
 					quantity,
 					unit_amount:
 						unitAmount * quantity === line.amount ? unitAmount : null,
+					price_amount: amount,
 					amount: line.amount,
 					tax_amount: line.taxAmount,
 					tax_rate: product.tax ?? 0,
