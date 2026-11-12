@@ -46,14 +46,14 @@ const invoiceVatBooked = async (
 ): Promise<number> => {
 	const ops = getAdapterOperations(adapter);
 	const paymentIntentIds = (
-		await ops.findMany("payment_intents", [
+		await ops.findAll("payment_intents", [
 			{ field: "invoice_id", value: invoiceId },
 		])
 	)
 		.map((intent) => intent.id)
 		.filter((id) => id !== excludePaymentIntentId);
 	const appliedIds = (
-		await ops.findMany("customer_balance_transactions", [
+		await ops.findAll("customer_balance_transactions", [
 			{ field: "invoice_id", value: invoiceId },
 			{ field: "type", value: CustomerBalanceTransactionType.INVOICE_APPLIED },
 		])

@@ -1178,13 +1178,13 @@ const capturedPaymentsForInvoice = async (
 	ops: AdapterOperations,
 	invoiceId: string,
 ): Promise<{ refunded: number; tax: number; paymentIntentIds: string[] }> => {
-	const intents = await ops.findMany("payment_intents", [
+	const intents = await ops.findAll("payment_intents", [
 		{ field: "invoice_id", value: invoiceId },
 		{ field: "status", value: PaymentIntentStatus.SUCCEEDED },
 	]);
 	if (intents.length === 0)
 		return { refunded: 0, tax: 0, paymentIntentIds: [] };
-	const refunds = await ops.findMany("refunds", [
+	const refunds = await ops.findAll("refunds", [
 		{
 			field: "payment_intent_id",
 			value: bareAndPrefixed(

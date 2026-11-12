@@ -11,6 +11,8 @@ export type { ModelMap, ModelName } from "./model-map";
 
 import { stripDataIds, stripWhereIds } from "../utils";
 
+const FIND_ALL_PAGE_SIZE = 500;
+
 export type AdapterOperations = ReturnType<typeof getAdapterOperations>;
 
 export const getAdapterOperations = (
@@ -108,6 +110,33 @@ export const getAdapterOperations = (
 			where: getOptionalWhere(model, where),
 			...options,
 		});
+	};
+
+	const findAll = async <M extends ModelName>(
+		model: M,
+		where: Where[] = [],
+		options?: { lock?: "share" | "update" },
+	): Promise<Array<ModelMap[M]["select"]>> => {
+		const rows: Array<ModelMap[M]["select"]> = [];
+		let lastId: string | undefined;
+		for (;;) {
+			const page = await findMany(
+				model,
+				lastId
+					? [...where, { field: "id", value: lastId, operator: "gt" }]
+					: where,
+				{
+					limit: FIND_ALL_PAGE_SIZE,
+					sortBy: { field: "id", direction: "asc" },
+					...options,
+				},
+			);
+			rows.push(...page);
+			// SAFETY: every model read through `findAll` has a string `id` primary key.
+			const last = page.at(-1) as { id: string } | undefined;
+			if (!last || page.length < FIND_ALL_PAGE_SIZE) return rows;
+			lastId = last.id;
+		}
 	};
 
 	const count = async <M extends ModelName>(
@@ -211,6 +240,7 @@ export const getAdapterOperations = (
 		updateMany,
 		findOne,
 		findMany,
+		findAll,
 		count,
 		remove,
 		removeMany,

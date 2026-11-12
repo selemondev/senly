@@ -81,7 +81,6 @@ import {
 	lockOpenInvoicesForBalance,
 	returnAppliedBalance,
 } from "@/core/customer-balance";
-import type { ModelMap } from "@/core/db/hooks";
 import { resolveDiscountApplicability } from "@/core/discounts/applicability";
 import { discountAvailability } from "@/core/discounts/availability";
 import { isUniqueConstraintViolation } from "@/core/idempotency";
@@ -1440,8 +1439,6 @@ type MeterLineWindow = {
 	end: Date;
 };
 
-const METER_CREDIT_ROW_PAGE = 500;
-
 const WEBHOOK_FAN_OUT_CHUNK = 100;
 
 const periodEndMatches = (periodEnd: Date): Where[] => [
@@ -2565,6 +2562,7 @@ export const createInternalAdapter = (
 		count,
 		countBy,
 		findMany,
+		findAll,
 		remove,
 		updateMany,
 		removeMany,
@@ -2977,7 +2975,7 @@ export const createInternalAdapter = (
 			}
 		}
 		if (periodInvoice) {
-			const lines = await findMany("invoice_line_items", [
+			const lines = await findAll("invoice_line_items", [
 				{ field: "invoice_id", value: periodInvoice.id },
 			]);
 			const discountId = lines.find((line) => line.discount_id)?.discount_id;
@@ -3681,47 +3679,11 @@ export const createInternalAdapter = (
 		return { ...opened, sequence: 1 };
 	};
 
-	const findEveryRow = async <
-		M extends
-			| "customer_meter_credit_remainders"
-			| "customer_meter_credit_allocations"
-			| "customer_meter_credit_consumptions"
-			| "payment_intents"
-			| "webhook_endpoints"
-			| "webhook_deliveries",
-	>(
-		model: M,
-		where: Where[],
-	): Promise<Array<ModelMap[M]["select"]>> => {
-		const rows: Array<ModelMap[M]["select"]> = [];
-		let lastId: string | undefined;
-		for (;;) {
-			const page = await findMany(
-				model,
-				[
-					...where,
-					...(lastId
-						? [{ field: "id", value: lastId, operator: "gt" as const }]
-						: []),
-				],
-				{
-					limit: METER_CREDIT_ROW_PAGE,
-					sortBy: { field: "id", direction: "asc" },
-				},
-			);
-			rows.push(...page);
-			// SAFETY: every model `findEveryRow` accepts has a string `id` primary key.
-			const last = page.at(-1) as { id: string } | undefined;
-			if (!last || page.length < METER_CREDIT_ROW_PAGE) return rows;
-			lastId = last.id;
-		}
-	};
-
 	const findLiveMeterCreditRemainders = (
 		customerId: string,
 		meterIds: string[],
 	) =>
-		findEveryRow("customer_meter_credit_remainders", [
+		findAll("customer_meter_credit_remainders", [
 			{ field: "customer_id", value: customerId },
 			{ field: "meter_id", value: meterIds, operator: "in" },
 			{ field: "remaining", value: 0, operator: "gt" },
@@ -3933,20 +3895,18 @@ export const createInternalAdapter = (
 	};
 
 	const restoreMeterCreditsForInvoice = async (invoiceId: string) => {
-		const consumptions = await findEveryRow(
-			"customer_meter_credit_consumptions",
-			[{ field: "invoice_id", value: invoiceId }],
-		);
+		const consumptions = await findAll("customer_meter_credit_consumptions", [
+			{ field: "invoice_id", value: invoiceId },
+		]);
 		consumptions.sort((a, b) => a.meter_id.localeCompare(b.meter_id));
 		for (const consumption of consumptions) {
 			const lock = await lockOrOpenMeterCreditBalance(
 				consumption.customer_id,
 				consumption.meter_id,
 			);
-			const allocations = await findEveryRow(
-				"customer_meter_credit_allocations",
-				[{ field: "consumption_id", value: consumption.id }],
-			);
+			const allocations = await findAll("customer_meter_credit_allocations", [
+				{ field: "consumption_id", value: consumption.id },
+			]);
 			if (allocations.length === 0) continue;
 			allocations.sort((a, b) =>
 				a.customer_meter_credit_id.localeCompare(b.customer_meter_credit_id),
@@ -4972,7 +4932,7 @@ export const createInternalAdapter = (
 			{ field: "id", value: invoice.payment_intent_id },
 		]);
 		if (intent?.status !== PaymentIntentStatus.SUCCEEDED) return fromBalance;
-		const refunds = await findMany("refunds", [
+		const refunds = await findAll("refunds", [
 			{ field: "payment_intent_id", value: intent.id },
 			{
 				field: "status",
@@ -5025,7 +4985,7 @@ export const createInternalAdapter = (
 			) {
 				continue;
 			}
-			const prior = await findMany("refunds", [
+			const prior = await findAll("refunds", [
 				{ field: "payment_intent_id", value: intent.id },
 				{ field: "status", value: REFUND_CONSUMING_STATUSES, operator: "in" },
 			]);
@@ -10091,7 +10051,7 @@ export const createInternalAdapter = (
 				lastId = page[page.length - 1]?.id;
 				if (!lastId) break;
 
-				const openInvoices = await findMany("invoices", [
+				const openInvoices = await findAll("invoices", [
 					{
 						field: "subscription_id",
 						value: page.map((subscription) => subscription.id),
@@ -10104,7 +10064,7 @@ export const createInternalAdapter = (
 					},
 				]);
 				const paying = openInvoices.length
-					? await findMany("payment_intents", [
+					? await findAll("payment_intents", [
 							{
 								field: "invoice_id",
 								value: openInvoices.map((invoice) => invoice.id),
@@ -11111,7 +11071,7 @@ export const createInternalAdapter = (
 						},
 					);
 					if (!result) return null;
-					const voidedLines = await findMany("invoice_line_items", [
+					const voidedLines = await findAll("invoice_line_items", [
 						{ field: "invoice_id", value: result.id },
 					]);
 					const heldRedemptions = await findMany("discount_redemptions", [
@@ -11823,7 +11783,7 @@ export const createInternalAdapter = (
 		},
 
 		findSucceededPaymentIntentsCompletedBetween: async (from, to) => {
-			const results = await findEveryRow("payment_intents", [
+			const results = await findAll("payment_intents", [
 				{ field: "status", value: PaymentIntentStatus.SUCCEEDED },
 				{ field: "completed_at", value: from, operator: "gte" },
 				{ field: "completed_at", value: to, operator: "lte" },
@@ -11832,7 +11792,7 @@ export const createInternalAdapter = (
 		},
 
 		findPaymentIntentsByInvoice: async (invoiceId) => {
-			const results = await findEveryRow("payment_intents", [
+			const results = await findAll("payment_intents", [
 				{ field: "invoice_id", value: invoiceId },
 			]);
 			return results.map(paymentIntentResponse);
@@ -14563,7 +14523,7 @@ export const createInternalAdapter = (
 			if (endDate)
 				filters.push({ field: "recorded_at", value: endDate, operator: "lte" });
 
-			const results = await findMany("usage_records", filters);
+			const results = await findAll("usage_records", filters);
 			return results.map(usageRecordResponse);
 		},
 
@@ -14572,7 +14532,7 @@ export const createInternalAdapter = (
 			startDate,
 			endDate,
 		) => {
-			const records = await findMany("usage_records", [
+			const records = await findAll("usage_records", [
 				{ field: "subscription_item_id", value: subscriptionItemId },
 				{ field: "recorded_at", value: startDate, operator: "gte" },
 				{ field: "recorded_at", value: endDate, operator: "lte" },
@@ -14598,7 +14558,7 @@ export const createInternalAdapter = (
 				created_at: realClock.now(),
 			});
 			const response = eventResponse(result) as EventResponse<T>;
-			const endpoints = await findEveryRow("webhook_endpoints", [
+			const endpoints = await findAll("webhook_endpoints", [
 				{ field: "is_active", value: true },
 				{ field: "deleted", value: false },
 				{
@@ -15209,7 +15169,7 @@ export const createInternalAdapter = (
 			return results.map(webhookDeliveryResponse);
 		},
 		findWebhookDeliveriesByEvent: async (eventId) => {
-			const results = await findEveryRow("webhook_deliveries", [
+			const results = await findAll("webhook_deliveries", [
 				{ field: "event_id", value: eventId },
 			]);
 			return results.map(webhookDeliveryResponse);
