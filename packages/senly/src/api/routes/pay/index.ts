@@ -34,6 +34,7 @@ import {
 } from "@/core/api/utils/openapi-responses";
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
+import { now } from "@/core/context/clock";
 import { violatesConstraint } from "@/core/idempotency";
 import { requireInvoicePaymentAmount } from "@/core/invoices/partial-payments";
 import {
@@ -487,7 +488,11 @@ export const startInvoiceTokenPayment = async (
 			)
 		: null;
 
-	if (existingPaymentIntent && isPromptInFlight(existingPaymentIntent)) {
+	const checkedAt = now().getTime();
+	if (
+		existingPaymentIntent &&
+		isPromptInFlight(existingPaymentIntent, checkedAt)
+	) {
 		refusePromptOnOtherPhone(existingPaymentIntent, phoneNumber, promptPending);
 		return pendingResponse();
 	}
@@ -527,7 +532,9 @@ export const startInvoiceTokenPayment = async (
 				const open = (
 					await internalAdapter.findPaymentIntentsByInvoice(invoice.id)
 				).filter((intent) => OPEN_PAYMENT_INTENT_STATUSES.has(intent.status));
-				const inFlight = open.find(isPromptInFlight);
+				const inFlight = open.find((intent) =>
+					isPromptInFlight(intent, checkedAt),
+				);
 				if (inFlight) {
 					return { kind: "pending" as const, intent: inFlight };
 				}

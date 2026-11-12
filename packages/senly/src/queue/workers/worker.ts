@@ -2769,13 +2769,14 @@ export const handlePaymentStatusPoll = async (
 						0,
 						"Recovered via provider status query (status_poll sweep).",
 					),
-				onFailed: ({ state }) => {
+				onFailed: async ({ state }) => {
+					if (intent.status === PaymentIntentStatus.CANCELED) return;
 					const raw = state.raw;
 					const resultCode =
 						raw && typeof raw === "object" && "ResultCode" in raw
 							? Number(raw.ResultCode)
 							: Number.NaN;
-					return enqueueResult(
+					await enqueueResult(
 						state,
 						Number.isInteger(resultCode) && resultCode !== 0 ? resultCode : -1,
 						"Failed per provider status query (status_poll sweep).",

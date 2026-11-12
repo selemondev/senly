@@ -1520,6 +1520,8 @@ const buildInvoiceResponsesWithLines = async (
 	}));
 };
 
+const SUPERSEDED_PAYMENT_RECOVERY_MS = 24 * 60 * 60_000;
+
 const paymentIntentResponse = (result: DbPaymentIntent) => ({
 	id: addPrefix("payment_intents", result.id),
 	object: "payment_intent" as const,
@@ -11825,39 +11827,73 @@ export const createInternalAdapter = (
 		},
 
 		findStalePaymentIntents: async (before, limit) => {
-			const open: Where[] = [
-				{
-					field: "status",
-					value: [
-						PaymentIntentStatus.PROCESSING,
-						PaymentIntentStatus.REQUIRES_ACTION,
-					],
-					operator: "in",
-				},
-				{ field: "provider_transaction_id", value: null, operator: "ne" },
-				{ field: "updated_at", value: before, operator: "lte" },
-				{ field: "test_clock_id", value: null },
-			];
-			const neverChecked = await findMany(
-				"payment_intents",
-				[...open, { field: "status_checked_at", value: null }],
-				{ limit, sortBy: { field: "updated_at", direction: "asc" } },
+			const supersededSince = new Date(
+				realClock.now().getTime() - SUPERSEDED_PAYMENT_RECOVERY_MS,
 			);
-			const checked =
-				neverChecked.length < limit
-					? await findMany(
-							"payment_intents",
-							[
-								...open,
-								{ field: "status_checked_at", value: before, operator: "lte" },
+			const sources: Array<{ where: Where[]; supersededOnly: boolean }> = [
+				{
+					supersededOnly: false,
+					where: [
+						{
+							field: "status",
+							value: [
+								PaymentIntentStatus.PROCESSING,
+								PaymentIntentStatus.REQUIRES_ACTION,
 							],
-							{
-								limit: limit - neverChecked.length,
-								sortBy: { field: "status_checked_at", direction: "asc" },
-							},
-						)
-					: [];
-			return [...neverChecked, ...checked].map(paymentIntentResponse);
+							operator: "in",
+						},
+						{ field: "provider_transaction_id", value: null, operator: "ne" },
+						{ field: "updated_at", value: before, operator: "lte" },
+						{ field: "test_clock_id", value: null },
+					],
+				},
+				{
+					supersededOnly: true,
+					where: [
+						{ field: "status", value: PaymentIntentStatus.CANCELED },
+						{ field: "provider_transaction_id", value: null, operator: "ne" },
+						{ field: "canceled_at", value: supersededSince, operator: "gte" },
+						{ field: "updated_at", value: before, operator: "lte" },
+						{ field: "test_clock_id", value: null },
+					],
+				},
+			];
+			const phases: Array<{
+				where: Where;
+				sortBy: { field: string; direction: "asc" };
+			}> = [
+				{
+					where: { field: "status_checked_at", value: null },
+					sortBy: { field: "updated_at", direction: "asc" },
+				},
+				{
+					where: { field: "status_checked_at", value: before, operator: "lte" },
+					sortBy: { field: "status_checked_at", direction: "asc" },
+				},
+			];
+			const due: DbPaymentIntent[] = [];
+			for (const phase of phases) {
+				for (const source of sources) {
+					for (let offset = 0; due.length < limit; offset += limit) {
+						const page = await findMany(
+							"payment_intents",
+							[...source.where, phase.where],
+							{ limit, offset, sortBy: phase.sortBy },
+						);
+						for (const row of page) {
+							if (due.length >= limit) break;
+							if (
+								!source.supersededOnly ||
+								row.metadata?.cancellation_reason === "payment_superseded"
+							) {
+								due.push(row);
+							}
+						}
+						if (page.length < limit) break;
+					}
+				}
+			}
+			return due.map(paymentIntentResponse);
 		},
 
 		markPaymentIntentsStatusChecked: async (paymentIntentIds) => {
@@ -11878,6 +11914,7 @@ export const createInternalAdapter = (
 							value: [
 								PaymentIntentStatus.PROCESSING,
 								PaymentIntentStatus.REQUIRES_ACTION,
+								PaymentIntentStatus.CANCELED,
 							],
 							operator: "in",
 						},
