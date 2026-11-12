@@ -123,7 +123,7 @@ const reportDrainFailure = (droppedCount: number, error?: Error): void => {
 			timestamp: new Date().toISOString(),
 			level: "warn",
 			service: config.service ?? "senly",
-			environment: config.environment ?? process.env.NODE_ENV ?? "development",
+			environment: config.environment ?? process.env.NODE_ENV ?? "production",
 			message: "Runtime log drain dropped records",
 			domain: "logger",
 			outcome: "degraded",
@@ -530,7 +530,7 @@ export const initRuntimeLogger = async (
 		enabled: true,
 		env: {
 			service: config.service ?? service,
-			environment: config.environment ?? process.env.NODE_ENV ?? "development",
+			environment: config.environment ?? process.env.NODE_ENV ?? "production",
 		},
 		pretty: config.pretty,
 		silent: config.silent ?? true,

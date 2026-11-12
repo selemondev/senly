@@ -174,8 +174,16 @@ describe("validateEnvironment (F7)", () => {
 			expect(result.issues).toContainEqual({
 				variable: "SENLY_URL",
 				message:
-					"is required in production (it is the Daraja callback base URL)",
+					'is required in production (it is the Daraja callback base URL; NODE_ENV is "unset")',
 			});
+		});
+
+		it("names the NODE_ENV value in the production SENLY_URL error", () => {
+			const result = validateEnvironment(
+				{ ...validEnvironment(), NODE_ENV: "staging" },
+				{ production: true },
+			);
+			expect(result.issues[0]?.message).toContain('NODE_ENV is "staging"');
 		});
 
 		it("requires https:// for SENLY_URL in production", () => {
