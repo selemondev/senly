@@ -121,7 +121,7 @@
     "clean": "rm -rf dist node_modules/.cache/ts/publish.tsbuildinfo",
     "build": "bun run clean && bun run build:js && bun run build:types",
     "build:js": "bun build ./src/index.ts ./src/aws-ses-adapter/index.ts ./src/inbound-adapter/index.ts ./src/mailersend-adapter/index.ts ./src/nodemailer-adapter/index.ts ./src/postmark-adapter/index.ts ./src/resend-adapter/index.ts ./src/sendgrid-adapter/index.ts --outdir ./dist --target node --format esm --splitting --sourcemap=linked --packages external",
-    "build:types": "tsc --project tsconfig.build.json",
+    "build:types": "tsc --project tsconfig.build.json && bun ../../tools/declarations/rewrite-specifiers.ts",
     "lint": "oxlint .",
     "typecheck": "tsc --noEmit --emitDeclarationOnly false --project tsconfig.json",
     "test": "vitest run --config ../../vitest.config.ts tests",

@@ -56,7 +56,7 @@
     "build": "bun run clean && bun run build:assets && bun run build:css && bun run build:types",
     "build:assets": "vite build",
     "build:css": "bun --conditions=dev-source scripts/build-css.ts",
-    "build:types": "vue-tsc --project tsconfig.build.json",
+    "build:types": "vue-tsc --project tsconfig.build.json && bun ../../tools/declarations/rewrite-specifiers.ts",
     "lint": "oxlint .",
     "check-types": "vue-tsc --noEmit --emitDeclarationOnly false --project tsconfig.json",
     "test": "vitest run"
