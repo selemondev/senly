@@ -100,13 +100,16 @@ export const betterAuth = (options: BetterAuthPluginOptions) => {
 	const syncCustomerProfile = async (
 		ctx: SenlyPluginContext,
 		customer: { id: string; email: string; first_name: string },
-		user: Pick<BetterAuthUser, "id" | "email"> & { name?: string | null },
+		user: Pick<BetterAuthUser, "id" | "email" | "emailVerified"> & {
+			name?: string | null;
+		},
 	) => {
 		if (!syncProfile) return customer;
 
 		const names = deriveCustomerNames(user);
 		const changedFields: string[] = [];
-		if (customer.email !== user.email) changedFields.push("email");
+		const syncEmail = user.emailVerified && customer.email !== user.email;
+		if (syncEmail) changedFields.push("email");
 		if (customer.first_name !== names.first_name) {
 			changedFields.push("first_name");
 		}
@@ -119,7 +122,7 @@ export const betterAuth = (options: BetterAuthPluginOptions) => {
 		});
 
 		const updated = await ctx.internalAdapter.updateCustomer(customer.id, {
-			email: user.email,
+			...(syncEmail ? { email: user.email } : {}),
 			first_name: names.first_name,
 			...(names.last_name ? { last_name: names.last_name } : {}),
 		});
@@ -320,6 +323,7 @@ export const betterAuth = (options: BetterAuthPluginOptions) => {
 					body: z.object({
 						auth_subject_id: z.string().min(1),
 						email: z.email(),
+						email_verified: z.boolean().optional(),
 						name: z.string().nullish(),
 					}),
 				},
@@ -327,6 +331,7 @@ export const betterAuth = (options: BetterAuthPluginOptions) => {
 					await ctx.jobs.enqueue("syncSubject", {
 						auth_subject_id: body.auth_subject_id,
 						email: body.email,
+						email_verified: body.email_verified === true,
 						name: body.name ?? null,
 					});
 					return { received: true };
@@ -377,6 +382,7 @@ export const betterAuth = (options: BetterAuthPluginOptions) => {
 				handler: async (payload: {
 					auth_subject_id: string;
 					email: string;
+					email_verified?: boolean;
 					name: string | null;
 				}) => {
 					const link = await findLinkBySubject(
@@ -408,6 +414,7 @@ export const betterAuth = (options: BetterAuthPluginOptions) => {
 					await syncCustomerProfile(ctx, customer, {
 						id: payload.auth_subject_id,
 						email: payload.email,
+						emailVerified: payload.email_verified === true,
 						name: payload.name,
 					});
 				},
