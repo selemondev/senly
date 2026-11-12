@@ -35,7 +35,7 @@ import {
 import {
 	claimIdempotencyRecord,
 	completeIdempotencyRecord,
-	hashIdempotencyRequest,
+	idempotencyRequestHashes,
 	readIdempotencyKey,
 	settleIdempotencyFailure,
 } from "@/core/idempotency";
@@ -246,7 +246,7 @@ export const createCreditNote = (rateLimiter: RateLimiters) =>
 			const idempotency = await claimIdempotencyRecord(ctx.context, {
 				scope,
 				key: idempotencyKey,
-				requestHash: hashIdempotencyRequest(body),
+				...idempotencyRequestHashes(body),
 			});
 			if (idempotency.kind === "replay") {
 				return ctx.json(idempotency.response as Record<string, unknown>, {

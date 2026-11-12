@@ -58,7 +58,7 @@ import {
 	claimIdempotencyRecord,
 	completeIdempotencyRecord,
 	findIdempotencyReplay,
-	hashIdempotencyRequest,
+	idempotencyRequestHashes,
 	readIdempotencyKey,
 	settleIdempotencyFailure,
 	violatesConstraint,
@@ -402,7 +402,7 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 					throw new IdempotencyKeyRequiredError(idempotencyScope);
 				}
 
-				const requestHash = hashIdempotencyRequest({
+				const requestHashes = idempotencyRequestHashes({
 					payment_intent_id,
 					amount: amount ?? null,
 					reason: reason ?? null,
@@ -413,7 +413,7 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 				const replay = await findIdempotencyReplay(ctx.context, {
 					scope: idempotencyScope,
 					key: idempotencyKey,
-					requestHash,
+					...requestHashes,
 				});
 				if (replay) {
 					return ctx.json(replayedBody<RefundResponse>(replay.response), {
@@ -468,7 +468,7 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 						const idempotency = await claimIdempotencyRecord(ctx.context, {
 							scope: idempotencyScope,
 							key: idempotencyKey,
-							requestHash,
+							...requestHashes,
 						});
 
 						if (idempotency.kind === "replay") {
