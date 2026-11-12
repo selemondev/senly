@@ -966,6 +966,7 @@ create table "payment_intents" (
   "canceled_at" timestamp(6) with time zone,
   "test_clock_id" uuid,
   "dunning_attempt" integer,
+  "status_checked_at" timestamp(6) with time zone,
   "created_at" timestamp(6) with time zone not null default statement_timestamp(),
   "updated_at" timestamp(6) with time zone not null default statement_timestamp(),
   constraint "payment_intent_amount_check" check ("amount" > 0),
@@ -974,6 +975,7 @@ create table "payment_intents" (
   constraint "payment_intent_canceled_at_check" check ((("status" = 'CANCELED') != true) OR (("canceled_at" is not null))),
   constraint "senly_domain_d679984e" check ("completed_at" is null or (isfinite("completed_at") and "completed_at" >= '1000-01-01 00:00:00.000000+00' and "completed_at" <= '9999-12-31 23:59:59.499999+00')),
   constraint "senly_domain_df8809a6" check ("canceled_at" is null or (isfinite("canceled_at") and "canceled_at" >= '1000-01-01 00:00:00.000000+00' and "canceled_at" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "senly_domain_c5114167" check ("status_checked_at" is null or (isfinite("status_checked_at") and "status_checked_at" >= '1000-01-01 00:00:00.000000+00' and "status_checked_at" <= '9999-12-31 23:59:59.499999+00')),
   constraint "senly_domain_c1e2863d" check ("created_at" is null or (isfinite("created_at") and "created_at" >= '1000-01-01 00:00:00.000000+00' and "created_at" <= '9999-12-31 23:59:59.499999+00')),
   constraint "senly_domain_e8426618" check ("updated_at" is null or (isfinite("updated_at") and "updated_at" >= '1000-01-01 00:00:00.000000+00' and "updated_at" <= '9999-12-31 23:59:59.499999+00'))
 );

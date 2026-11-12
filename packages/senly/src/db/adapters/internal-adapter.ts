@@ -11825,27 +11825,72 @@ export const createInternalAdapter = (
 		},
 
 		findStalePaymentIntents: async (before, limit) => {
-			const results = await findMany(
-				"payment_intents",
-				[
-					{
-						field: "status",
-						value: [
-							PaymentIntentStatus.PROCESSING,
-							PaymentIntentStatus.REQUIRES_ACTION,
-						],
-						operator: "in",
-					},
-					{ field: "provider_transaction_id", value: null, operator: "ne" },
-					{ field: "updated_at", value: before, operator: "lte" },
-					{ field: "test_clock_id", value: null },
-				],
+			const open: Where[] = [
 				{
-					limit,
-					sortBy: { field: "updated_at", direction: "asc" },
+					field: "status",
+					value: [
+						PaymentIntentStatus.PROCESSING,
+						PaymentIntentStatus.REQUIRES_ACTION,
+					],
+					operator: "in",
 				},
+				{ field: "provider_transaction_id", value: null, operator: "ne" },
+				{ field: "updated_at", value: before, operator: "lte" },
+				{ field: "test_clock_id", value: null },
+			];
+			const neverChecked = await findMany(
+				"payment_intents",
+				[...open, { field: "status_checked_at", value: null }],
+				{ limit, sortBy: { field: "updated_at", direction: "asc" } },
 			);
-			return results.map(paymentIntentResponse);
+			const checked =
+				neverChecked.length < limit
+					? await findMany(
+							"payment_intents",
+							[
+								...open,
+								{ field: "status_checked_at", value: before, operator: "lte" },
+							],
+							{
+								limit: limit - neverChecked.length,
+								sortBy: { field: "status_checked_at", direction: "asc" },
+							},
+						)
+					: [];
+			return [...neverChecked, ...checked].map(paymentIntentResponse);
+		},
+
+		markPaymentIntentsStatusChecked: async (paymentIntentIds) => {
+			if (paymentIntentIds.length === 0) return 0;
+			const checkedAt = realClock.now();
+			const rows = await findMany("payment_intents", [
+				{ field: "id", value: paymentIntentIds, operator: "in" },
+			]);
+			let marked = 0;
+			for (const row of rows) {
+				// Writing updated_at back keeps the row's own time: the column stamps itself on every update.
+				marked += await updateMany(
+					"payment_intents",
+					[
+						{ field: "id", value: row.id },
+						{
+							field: "status",
+							value: [
+								PaymentIntentStatus.PROCESSING,
+								PaymentIntentStatus.REQUIRES_ACTION,
+							],
+							operator: "in",
+						},
+						{
+							field: "updated_at",
+							value: new Date(row.updated_at.getTime() + 1),
+							operator: "lte",
+						},
+					],
+					{ status_checked_at: checkedAt, updated_at: row.updated_at },
+				);
+			}
+			return marked;
 		},
 
 		findPaymentIntentsAwaitingStkResult: async (since: Date, limit: number) => {
