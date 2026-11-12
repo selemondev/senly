@@ -1,5 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 
+import { redactStringValue } from "@senly/logger";
+
 export type SpanAttributeValue = string | number | boolean;
 
 /** The parts of an OpenTelemetry `Span` that Senly calls. */
@@ -78,12 +80,27 @@ const definedAttributes = (
 	return defined;
 };
 
+const REDACTION = { redactPhoneNumbers: true } as const;
+
+const redactedException = (error: unknown): Error | string => {
+	if (!(error instanceof Error))
+		return redactStringValue(String(error), REDACTION);
+	const redacted = new Error(redactStringValue(error.message, REDACTION));
+	redacted.name = error.name;
+	const { code } = error as Error & { code?: unknown };
+	if (code !== undefined) Object.assign(redacted, { code });
+	redacted.stack = error.stack
+		? redactStringValue(error.stack, REDACTION)
+		: undefined;
+	return redacted;
+};
+
 export const markSpanError = (span: SenlySpan, error: unknown): void => {
-	const exception = error instanceof Error ? error : String(error);
+	const exception = redactedException(error);
 	span.recordException(exception);
 	span.setStatus({
 		code: SPAN_STATUS_ERROR,
-		message: error instanceof Error ? error.message : String(error),
+		message: typeof exception === "string" ? exception : exception.message,
 	});
 };
 
