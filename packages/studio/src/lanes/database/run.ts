@@ -59,11 +59,20 @@ const isDigit = (char: string): boolean => char >= "0" && char <= "9";
 const isWordChar = (char: string): boolean =>
 	isWordStart(char) || isDigit(char);
 
+const isIdentifierChar = (char: string): boolean =>
+	isWordChar(char) || char === "$";
+
+const skipIdentifier = (sql: string, at: number): number => {
+	let i = at + 1;
+	while (i < sql.length && isIdentifierChar(sql[i] ?? "")) i++;
+	return i;
+};
+
 const isEscapeString = (sql: string, at: number): boolean => {
 	const prefix = sql[at - 1] ?? "";
 	if (prefix !== "E" && prefix !== "e") return false;
 	const before = sql[at - 2];
-	return before === undefined || !isWordChar(before);
+	return before === undefined || !isIdentifierChar(before);
 };
 
 const skipQuoted = (
@@ -92,8 +101,9 @@ const skipQuoted = (
 };
 
 const skipLineComment = (sql: string, at: number): number => {
-	const end = sql.indexOf("\n", at + 2);
-	return end === -1 ? sql.length : end;
+	let i = at + 2;
+	while (i < sql.length && sql[i] !== "\n" && sql[i] !== "\r") i++;
+	return i;
 };
 
 const skipBlockComment = (sql: string, at: number): number => {
@@ -128,6 +138,7 @@ const skipDollarQuoted = (sql: string, at: number): number => {
 
 const skipOpaque = (sql: string, at: number): number => {
 	const char = sql[at] ?? "";
+	if (isWordChar(char)) return skipIdentifier(sql, at);
 	if (char === "'") return skipQuoted(sql, at, "'", isEscapeString(sql, at));
 	if (char === '"') return skipQuoted(sql, at, '"', false);
 	if (char === "-" && sql[at + 1] === "-") return skipLineComment(sql, at);
@@ -211,8 +222,7 @@ const nextToken = (sql: string, at: number): Token | null => {
 
 	const char = sql[i] ?? "";
 	if (isWordStart(char)) {
-		let end = i + 1;
-		while (end < sql.length && isWordChar(sql[end] ?? "")) end++;
+		const end = skipIdentifier(sql, i);
 		return { text: sql.slice(i, end).toUpperCase(), start: i, end };
 	}
 	const opaque = skipOpaque(sql, i);
@@ -1046,13 +1056,14 @@ export const runQuery = async (input: {
 	): Promise<void> => {
 		if (pending.length === 0) return;
 		const own = await input.executor.session(async (statement) => {
-			const probe = await statement(SESSION_PROBE, []);
+			const probe = await statement(SESSION_PROBE, [], { simple: true });
 			const fence = probeRow(probe);
 			if (!isOwnSession(fence)) return false;
 			const pid = backendPid(fence);
-			await statement("begin read only", []);
 
 			try {
+				await statement("set default_transaction_read_only = on", []);
+				await statement("begin read only", []);
 				let timeout = Math.min(budget, runBudget);
 				await statement(`set local statement_timeout = ${timeout}`, []);
 
@@ -1117,6 +1128,9 @@ export const runQuery = async (input: {
 				throw cause;
 			} finally {
 				await statement("reset statement_timeout", []).catch(() => undefined);
+				await statement("reset default_transaction_read_only", []).catch(
+					() => undefined,
+				);
 			}
 		});
 		if (!own) throw inheritedTransaction();
@@ -1134,7 +1148,7 @@ export const runQuery = async (input: {
 		const timeout = Math.min(budget, left);
 
 		const own = await input.executor.session(async (statement) => {
-			const probe = await statement(SESSION_PROBE, []);
+			const probe = await statement(SESSION_PROBE, [], { simple: true });
 			const fence = probeRow(probe);
 			if (!isOwnSession(fence)) return false;
 			const pid = backendPid(fence);

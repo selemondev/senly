@@ -21,6 +21,10 @@ const LANE_COPY: Record<DatabaseErrorCode, LaneCopy> = {
 		title: "Unsupported database",
 		body: "The explorer reads Postgres today. The driver this app booted with is a different engine, so schema and row reads are turned off rather than guessed at.",
 	},
+	console_unavailable: {
+		title: "SQL console unavailable",
+		body: "This app's database driver cannot be held to one command per statement, so the console is turned off rather than trusting its statement splitter alone. Pass a pg Pool to createSenly({ database }) to use it.",
+	},
 	unknown_table: {
 		title: "Table not in the snapshot",
 		body: "The connector does not know this table. It may have been dropped, or the snapshot predates a migration — refresh the schema and pick the table again.",

@@ -87,6 +87,54 @@ describe("console statement splitting", () => {
 		]);
 	});
 
+	it("reads an identifier that holds a dollar sign as an identifier, never as a dollar-quote opener", () => {
+		const hidden = "commit; delete from t; select 1 as b$x$";
+		expect(split(`select 1 as a$x$; ${hidden}`)).toEqual([
+			["select 1 as a$x$", 1, 1],
+			["commit", 1, 1],
+			["delete from t", 1, 1],
+			["select 1 as b$x$", 1, 1],
+		]);
+		expect(split("select 1 as a$$; delete from t; select 1 as b$$")).toEqual([
+			["select 1 as a$$", 1, 1],
+			["delete from t", 1, 1],
+			["select 1 as b$$", 1, 1],
+		]);
+		expect(split("select 1 as t1$x$; delete from t; select 2$x$")).toEqual([
+			["select 1 as t1$x$", 1, 1],
+			["delete from t", 1, 1],
+			["select 2$x$", 1, 1],
+		]);
+		expect(split("select a$x$ from t; delete from t; select $x$ $x$")).toEqual([
+			["select a$x$ from t", 1, 1],
+			["delete from t", 1, 1],
+			["select $x$ $x$", 1, 1],
+		]);
+	});
+
+	it("keeps a dollar-quoted block after whitespace, an operator or a parenthesis", () => {
+		expect(split("select 1 where x = $q$a;b$q$; select 2")).toEqual([
+			["select 1 where x = $q$a;b$q$", 1, 1],
+			["select 2", 1, 1],
+		]);
+		expect(split("select($q$a;b$q$); select 2")).toEqual([
+			["select($q$a;b$q$)", 1, 1],
+			["select 2", 1, 1],
+		]);
+		expect(split('select "a"$q$;$q$; select 2')).toEqual([
+			['select "a"$q$;$q$', 1, 1],
+			["select 2", 1, 1],
+		]);
+	});
+
+	it("does not read an escape-string prefix out of an identifier that ends in e", () => {
+		expect(split("select a$e'\\'; delete from t; select 'x'")).toEqual([
+			["select a$e'\\'", 1, 1],
+			["delete from t", 1, 1],
+			["select 'x'", 1, 1],
+		]);
+	});
+
 	it("never splits inside a comment, and nests block comments", () => {
 		expect(split("select 1 -- ; not a split\n;\nselect 2")).toEqual([
 			["select 1 -- ; not a split", 1, 1],
@@ -99,6 +147,24 @@ describe("console statement splitting", () => {
 		expect(split("/* a /* b ; */ c */ select 1")).toEqual([
 			["/* a /* b ; */ c */ select 1", 1, 1],
 		]);
+	});
+
+	it("ends a line comment at a carriage return as well as a newline, as PostgreSQL does", () => {
+		const statements = splitStatements("select 1 --x\r; delete from t");
+		expect(statements.map((statement) => statement.sql)).toEqual([
+			"select 1 --x",
+			"delete from t",
+		]);
+		expect(
+			statements.map((statement) => classifyStatement(statement.sql)),
+		).toEqual(["rows", "write"]);
+		expect(split("select 1 --x\rselect 2; select 3")).toEqual([
+			["select 1 --x\rselect 2", 1, 1],
+			["select 3", 1, 1],
+		]);
+		expect(classifyStatement("select 1 --x\rinto made_by_select")).toBe(
+			"write",
+		);
 	});
 
 	it("emits an unterminated run as one statement, inventing no recovery point", () => {
@@ -433,11 +499,13 @@ const houseKeeping = (text: string): FakeReply | null => {
 	if (
 		text.startsWith("begin") ||
 		text.startsWith("set local") ||
+		text.startsWith("set default_transaction_read_only") ||
 		text.startsWith("commit") ||
 		text.startsWith("rollback") ||
 		text.startsWith("declare") ||
 		text.startsWith("close") ||
-		text.startsWith("reset statement_timeout")
+		text.startsWith("reset statement_timeout") ||
+		text.startsWith("reset default_transaction_read_only")
 	) {
 		return { rows: [], fields: [] };
 	}
@@ -585,6 +653,7 @@ describe("console runs", () => {
 
 		expect(sent).toEqual([
 			"select pg_backend_pid() as pid, (transaction_timestamp() = statement_timestamp()) as own",
+			"set default_transaction_read_only = on",
 			"begin read only",
 			`set local statement_timeout = ${QUERY_TIMEOUT_MS_DEFAULT}`,
 			'declare "senly_studio_cursor" no scroll cursor for select 1',
@@ -592,6 +661,7 @@ describe("console runs", () => {
 			'close "senly_studio_cursor"',
 			"commit",
 			"reset statement_timeout",
+			"reset default_transaction_read_only",
 		]);
 
 		expect(result.statements.map((statement) => statement.kind)).toEqual([
@@ -723,7 +793,11 @@ describe("console runs", () => {
 		const inside = sent.findIndex((text) => text.includes("set_config"));
 		expect(inside).toBeGreaterThan(sent.indexOf("begin read only"));
 		expect(inside).toBeLessThan(sent.indexOf("commit"));
-		expect(sent.slice(-2)).toEqual(["commit", "reset statement_timeout"]);
+		expect(sent.slice(-3)).toEqual([
+			"commit",
+			"reset statement_timeout",
+			"reset default_transaction_read_only",
+		]);
 	});
 
 	it("sends the segment's timeout reset even when the segment dies mid-way", async () => {
@@ -747,7 +821,32 @@ describe("console runs", () => {
 		);
 
 		expect(error.code).toBe("query_failed");
-		expect(sent.slice(-2)).toEqual(["rollback", "reset statement_timeout"]);
+		expect(sent.slice(-3)).toEqual([
+			"rollback",
+			"reset statement_timeout",
+			"reset default_transaction_read_only",
+		]);
+	});
+
+	it("refuses a hidden write behind a dollar-sign identifier before sending anything", async () => {
+		const { executor, sent } = fakeExecutor((text) => {
+			return houseKeeping(text) ?? { rows: [], fields: [] };
+		});
+
+		const error = await runRejection(() =>
+			runQuery({
+				executor,
+				request: request({
+					sql: "select 1 as a$x$; commit; delete from t; select 1 as b$x$",
+				}),
+				signal: new AbortController().signal,
+				readOnly: true,
+			}),
+		);
+
+		expect(error.code).toBe("write_statement");
+		expect(error.statement).toEqual({ index: 1, startLine: 1, endLine: 1 });
+		expect(sent).toEqual([]);
 	});
 
 	it("reports a cancelled run as cancelled, not as a timeout", async () => {
