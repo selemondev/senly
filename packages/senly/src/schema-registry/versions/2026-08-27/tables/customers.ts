@@ -39,9 +39,7 @@ export const customerSchema = defineTable(
 		customerPhoneNumberIdxUnique: unique("customer_phone_number_idx")
 			.on(table.phoneNumber)
 			.when(and(table.phoneNumber.isNotNull(), table.deleted.eq(false))),
-		customerEmailIdxUnique: unique("customer_email_idx")
-			.on(table.email)
-			.when(table.deleted.eq(false)),
+		customerEmailIdxIndex: index("customer_email_idx").on(table.email),
 		customerExternalIdIdxUnique: unique("customer_external_id_idx")
 			.on(table.externalId)
 			.when(and(table.externalId.isNotNull(), table.deleted.eq(false))),

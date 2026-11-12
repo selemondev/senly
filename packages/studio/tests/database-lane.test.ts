@@ -158,7 +158,7 @@ describe.skipIf(skip !== null)("studio database lane (real PostgreSQL)", () => {
 		expect(emailIndex).toEqual({
 			name: "customer_email_idx",
 			columns: ["email"],
-			unique: true,
+			unique: false,
 		});
 		expect(customers.indexes.map((index) => index.name)).not.toContain(
 			"customers_pkey",
@@ -168,7 +168,7 @@ describe.skipIf(skip !== null)("studio database lane (real PostgreSQL)", () => {
 			dataType: "character varying",
 			nullable: false,
 			maxLength: 255,
-			isUnique: true,
+			isUnique: false,
 		});
 		expect(columnOf(customers, "metadata")).toMatchObject({
 			dataType: "jsonb",

@@ -135,7 +135,6 @@ export type CustomerBalanceEffectsInput =
 
 export interface InvoiceFinalizationBalance extends CustomerBalanceWriter {
 	events: EventResponse[];
-	skip?: boolean;
 }
 
 export interface FinalizationBalanceApplication {

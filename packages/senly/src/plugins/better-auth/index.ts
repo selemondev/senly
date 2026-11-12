@@ -164,16 +164,19 @@ export const betterAuth = (options: BetterAuthPluginOptions) => {
 
 			if (!user.emailVerified) throw betterAuthErrors.emailNotVerified();
 
-			const existing = await ctx.internalAdapter.findCustomerByEmail(
+			const sameEmail = await ctx.internalAdapter.findCustomersByEmail(
 				user.email,
 			);
-			if (
-				existing &&
-				(await findLinksByCustomer(ctx.adapter, provider, existing.id)).length >
-					0
-			) {
-				throw betterAuthErrors.customerAlreadyLinked();
+			const unlinked: typeof sameEmail = [];
+			for (const candidate of sameEmail) {
+				const links = await findLinksByCustomer(
+					ctx.adapter,
+					provider,
+					candidate.id,
+				);
+				if (links.length === 0) unlinked.push(candidate);
 			}
+			const existing = unlinked.length === 1 ? (unlinked[0] ?? null) : null;
 			const customer =
 				existing ??
 				(await ctx.internalAdapter.createCustomer({

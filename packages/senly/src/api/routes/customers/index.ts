@@ -191,10 +191,9 @@ const getCustomerEventRequestMeta = (
 
 const isCustomerUniqueConflict = (
 	cause: unknown,
-	key?: "id" | "email" | "phone_number" | "external_id",
+	key?: "id" | "phone_number" | "external_id",
 ) => {
 	if (key === "id") return violatesConstraint(cause, "customers_pkey");
-	if (key === "email") return violatesConstraint(cause, "customer_email_idx");
 	if (key === "phone_number")
 		return violatesConstraint(cause, "customer_phone_number_idx");
 	if (key === "external_id")
@@ -518,7 +517,7 @@ export const createCustomer = (rateLimiter: RateLimiters) =>
 						},
 						"409": {
 							description:
-								"Customer with this email, ID, phone number, or external ID already exists",
+								"Customer with this ID, phone number, or external ID already exists",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
@@ -634,13 +633,6 @@ export const createCustomer = (rateLimiter: RateLimiters) =>
 
 				return ctx.json(result, { status: 201 });
 			} catch (error) {
-				if (isCustomerUniqueConflict(error, "email")) {
-					throw new ApiError(
-						"Customer with this email already exists",
-						"CUSTOMER_ALREADY_EXISTS",
-						409,
-					);
-				}
 				if (isCustomerUniqueConflict(error, "id")) {
 					throw new ApiError(
 						"Customer with this ID already exists",
@@ -1043,12 +1035,11 @@ export const updateCustomer = (rateLimiter: RateLimiters) =>
 						},
 						"409": {
 							description:
-								"Email, phone number, or external ID already in use by another customer",
+								"Phone number or external ID already in use by another customer",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
 									schema: errorSchema("invalid_request_error", [
-										"EMAIL_ALREADY_IN_USE",
 										"EXTERNAL_ID_ALREADY_IN_USE",
 										"PHONE_NUMBER_ALREADY_IN_USE",
 									]),
@@ -1235,13 +1226,6 @@ export const updateCustomer = (rateLimiter: RateLimiters) =>
 
 				return ctx.json(result, { status: 200 });
 			} catch (error) {
-				if (isCustomerUniqueConflict(error, "email")) {
-					throw new ApiError(
-						"A customer with this email already exists",
-						"EMAIL_ALREADY_IN_USE",
-						409,
-					);
-				}
 				if (isCustomerUniqueConflict(error, "phone_number")) {
 					throw new ApiError(
 						"A customer with this phone number already exists",

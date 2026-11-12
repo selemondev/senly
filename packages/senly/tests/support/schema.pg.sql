@@ -126,11 +126,11 @@ create table "customers" (
 
 create index "customer_first_name_idx" on "customers" ("first_name");
 
+create index "customer_email_idx" on "customers" ("email");
+
 create index "customers_test_clock_idx" on "customers" ("test_clock_id");
 
 create unique index "customer_phone_number_idx" on "customers" ("phone_number") where ("phone_number" is not null) AND ("deleted" = false);
-
-create unique index "customer_email_idx" on "customers" ("email") where "deleted" = false;
 
 create unique index "customer_external_id_idx" on "customers" ("external_id") where ("external_id" is not null) AND ("deleted" = false);
 
