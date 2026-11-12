@@ -47,14 +47,18 @@ const buildExpression = (
 	value: RequiredWhere["value"],
 ) => {
 	switch (operator) {
-		case "in":
-			return eb(qualifiedField, "in", Array.isArray(value) ? value : [value]);
-		case "not_in":
-			return eb(
-				qualifiedField,
-				"not in",
-				Array.isArray(value) ? value : [value],
-			);
+		case "in": {
+			const values = Array.isArray(value) ? value : [value];
+			return values.length === 0
+				? eb.lit(false)
+				: eb(qualifiedField, "in", values);
+		}
+		case "not_in": {
+			const values = Array.isArray(value) ? value : [value];
+			return values.length === 0
+				? eb.lit(true)
+				: eb(qualifiedField, "not in", values);
+		}
 		case "contains":
 			return eb(qualifiedField, "like", `%${value}%`);
 		case "starts_with":
