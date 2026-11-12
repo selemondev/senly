@@ -40,6 +40,7 @@ export interface PaymentCallbackJobData {
 	result_description: string;
 	verify_with_provider?: boolean;
 	verification_attempt?: number;
+	receipt_verified?: boolean;
 	provider_callback_id?: string;
 }
 
