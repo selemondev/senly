@@ -1,7 +1,12 @@
 import { randomUUID } from "node:crypto";
 
 import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
-import { Currency, PaymentIntentStatus, PaymentProviders } from "@senly/shared";
+import {
+	Currency,
+	PaymentIntentStatus,
+	PaymentProviders,
+	RefundStatus,
+} from "@senly/shared";
 import { Redis } from "ioredis";
 import {
 	afterAll,
@@ -13,16 +18,23 @@ import {
 	vi,
 } from "vitest";
 
+import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
 import { receiveDarajaCallback } from "@/core/api/routes/payment-intents/index";
+import { createRefund, processRefund } from "@/core/api/routes/refunds/index";
 import { createProviderCircuitBreakers } from "@/core/circuit-breaker";
 import { stripPrefix } from "@/core/db/utils";
+import { paymentRegistry } from "@/core/payments/registry";
 import { stkReceiptNumber } from "@/core/payments/stk-receipt";
+import { processTransactionStatusResult } from "@/core/providers/daraja/process";
+import { formatDarajaTimestamp } from "@/core/providers/daraja/time";
 import {
 	handlePaymentCallbackDurable,
 	handlePaymentStatusCheck,
+	handleRefundInitiation,
 } from "@/core/queue/workers/worker";
 import type { PaymentContext } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
+import type { RateLimiters } from "@/core/types/redis";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -34,6 +46,15 @@ import { createTestRedis } from "@/test-support/redis-harness";
 
 const SAFARICOM_IP = "196.201.214.200";
 const PHONE = "254733000222";
+
+const passthrough = createPaymentMiddleware(async () => ({}));
+// SAFETY: the routes only call the rate limiter middleware slots.
+const rateLimiters = {
+	read: passthrough,
+	create: passthrough,
+	update: passthrough,
+	delete: passthrough,
+} as unknown as RateLimiters;
 
 type DirectEndpoint = (input: Record<string, unknown>) => Promise<unknown>;
 type Job = { type: string; data: never };
@@ -99,6 +120,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 		}, 180_000);
 
 		afterAll(async () => {
+			vi.restoreAllMocks();
 			vi.unstubAllEnvs();
 			raw?.disconnect();
 			await redis?.teardown();
@@ -108,20 +130,23 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 		beforeEach(async () => {
 			await kit.reset();
 			jobs.length = 0;
-		});
+			issuedQueries.length = 0;
+		}, 120_000);
 
-		test("a success callback for a payment settled by status query does not store its MpesaReceiptNumber before M-PESA confirms that receipt", async () => {
+		const issuedQueries: string[] = [];
+
+		const seedProcessing = async (phone = PHONE) => {
 			const checkout = `ws_CO_${randomUUID().slice(0, 12)}`;
 			const merchant = `mr_${randomUUID().slice(0, 12)}`;
 			const customer = await kit.internalAdapter.createCustomer({
 				email: `late-receipt-${randomUUID()}@example.com`,
 				first_name: "Mwangi",
-				phone_number: `+${PHONE}`,
+				phone_number: `+${phone}`,
 			});
 			const intent = await kit.internalAdapter.createPaymentIntent({
 				amount: 1_000,
 				currency: Currency.KES,
-				phone_number: `+${PHONE}`,
+				phone_number: `+${phone}`,
 				customer_id: customer.id,
 				provider: PaymentProviders.DARAJA,
 			});
@@ -140,31 +165,58 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 					}),
 				],
 			);
-			const stkQuery = vi.fn(async () => ({
-				ResponseCode: "0",
-				ResponseDescription:
-					"The service request has been accepted successfully",
-				MerchantRequestID: merchant,
-				CheckoutRequestID: checkout,
-				ResultCode: "0",
-				ResultDesc: "The service request is processed successfully.",
-			}));
-			const darajaClientFor = () => ({ stkQuery }) as never;
-			const breakers = createProviderCircuitBreakers();
-			const runQueued = async () => {
-				for (const job of jobs.splice(0)) {
-					if (job.type !== "callback") continue;
-					await handlePaymentCallbackDurable(
-						job.data,
-						context,
-						kit.internalAdapter,
-						kit.adapter,
-						DEFAULT_VERSION,
-						{ queues, breakers, darajaClientFor },
-					);
-				}
-			};
+			return { intentId, checkout, merchant };
+		};
 
+		const darajaClientFor = (checkout: string, merchant: string) => () =>
+			({
+				stkQuery: async () => ({
+					ResponseCode: "0",
+					ResponseDescription:
+						"The service request has been accepted successfully",
+					MerchantRequestID: merchant,
+					CheckoutRequestID: checkout,
+					ResultCode: "0",
+					ResultDesc: "The service request is processed successfully.",
+				}),
+				transactionStatusQuery: async (request: {
+					transaction_id?: string;
+				}) => {
+					issuedQueries.push(request.transaction_id ?? "");
+					return {
+						OriginatorConversationID: `oc_${issuedQueries.length}`,
+						ConversationID: `AG_${issuedQueries.length}`,
+						ResponseCode: "0",
+						ResponseDescription: "Accept the service request successfully.",
+					};
+				},
+			}) as never;
+
+		const breakers = createProviderCircuitBreakers();
+
+		const runQueued = async (checkout: string, merchant: string) => {
+			for (const job of jobs.splice(0)) {
+				if (job.type !== "callback") continue;
+				await handlePaymentCallbackDurable(
+					job.data,
+					context,
+					kit.internalAdapter,
+					kit.adapter,
+					DEFAULT_VERSION,
+					{
+						queues,
+						breakers,
+						darajaClientFor: darajaClientFor(checkout, merchant),
+					},
+				);
+			}
+		};
+
+		const settleThroughStatusQuery = async (
+			intentId: string,
+			checkout: string,
+			merchant: string,
+		) => {
 			await handlePaymentStatusCheck(
 				{
 					payment_intent_id: intentId,
@@ -178,12 +230,17 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				kit.internalAdapter,
 				queues,
 				breakers,
-				darajaClientFor,
+				darajaClientFor(checkout, merchant),
 			);
-			await runQueued();
-			const settled = await kit.internalAdapter.findPaymentIntentById(intentId);
+			await runQueued(checkout, merchant);
+			return kit.internalAdapter.findPaymentIntentById(intentId);
+		};
 
-			const unconfirmedReceipt = "TKUNCONF01";
+		const deliverSuccessCallback = async (
+			checkout: string,
+			merchant: string,
+			receipt: string,
+		) => {
 			await (receiveDarajaCallback() as DirectEndpoint)({
 				context,
 				body: {
@@ -196,7 +253,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 							CallbackMetadata: {
 								Item: [
 									{ Name: "Amount", Value: 10 },
-									{ Name: "MpesaReceiptNumber", Value: unconfirmedReceipt },
+									{ Name: "MpesaReceiptNumber", Value: receipt },
 									{ Name: "TransactionDate", Value: 20261109120000 },
 									{ Name: "PhoneNumber", Value: Number(PHONE) },
 								],
@@ -209,20 +266,293 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 					{ method: "POST", headers: { "x-real-ip": SAFARICOM_IP } },
 				),
 			});
-			await runQueued();
-			const after = await kit.internalAdapter.findPaymentIntentById(intentId);
+			await runQueued(checkout, merchant);
+		};
 
+		const deliverStatusResult = async (
+			originator: string,
+			parameters: Record<string, string>,
+		) => {
+			const result = await processTransactionStatusResult(context, {
+				Result: {
+					ConversationID: `AG_${originator}`,
+					OriginatorConversationID: originator,
+					ResultCode: 0,
+					ResultDesc: "The service request is processed successfully.",
+					ResultType: 0,
+					TransactionID: parameters.ReceiptNo ?? "",
+					ResultParameters: {
+						ResultParameter: Object.entries(parameters).map(([Key, Value]) => ({
+							Key,
+							Value,
+						})),
+					},
+				},
+			});
+			return result;
+		};
+
+		const lateCallbackOnSettledPayment = async (receipt: string) => {
+			const { intentId, checkout, merchant } = await seedProcessing();
+			const settled = await settleThroughStatusQuery(
+				intentId,
+				checkout,
+				merchant,
+			);
 			expect(
 				{
-					settledStatus: settled?.status,
-					settledReceipt: stkReceiptNumber(settled!),
+					status: settled?.status,
+					receipt: stkReceiptNumber(settled!),
 				},
-				"the callback reached a payment the status query settled without a receipt",
-			).toEqual({
-				settledStatus: PaymentIntentStatus.SUCCEEDED,
-				settledReceipt: null,
-			});
+				"the callback reaches a payment the status query settled without a receipt",
+			).toEqual({ status: PaymentIntentStatus.SUCCEEDED, receipt: null });
+			await deliverSuccessCallback(checkout, merchant, receipt);
+			return { intentId, checkout, merchant };
+		};
+
+		const completedResult = (receipt: string) => ({
+			ReceiptNo: receipt,
+			TransactionStatus: "Completed",
+			Amount: "10.00",
+			DebitPartyName: `${PHONE} - MWANGI`,
+			FinalisedTime: formatDarajaTimestamp(Date.now()),
+		});
+
+		test("a success callback for a payment settled by status query does not store its MpesaReceiptNumber before M-PESA confirms that receipt", async () => {
+			const { intentId } = await lateCallbackOnSettledPayment("TKUNCONF01");
+			const after = await kit.internalAdapter.findPaymentIntentById(intentId);
+
 			expect(stkReceiptNumber(after!)).toBeNull();
+			expect(issuedQueries).toEqual(["TKUNCONF01"]);
+		});
+
+		test.each([
+			{
+				name: "a different receipt",
+				result: completedResult("TKOTHER002"),
+			},
+			{
+				name: "a different amount",
+				result: { ...completedResult("TKFORGED03"), Amount: "11.00" },
+			},
+			{
+				name: "a different payer",
+				result: {
+					...completedResult("TKFORGED03"),
+					DebitPartyName: "254711999888 - OTHER",
+				},
+			},
+			{
+				name: "a Reversed status",
+				result: {
+					...completedResult("TKFORGED03"),
+					TransactionStatus: "Reversed",
+				},
+			},
+		])(
+			"a Transaction Status Result with $name never stores the callback's receipt",
+			async ({ result }) => {
+				const { intentId, checkout, merchant } =
+					await lateCallbackOnSettledPayment("TKFORGED03");
+				const outcome = await deliverStatusResult("oc_1", result);
+				await runQueued(checkout, merchant);
+				const after = await kit.internalAdapter.findPaymentIntentById(intentId);
+
+				expect(outcome.matched).toBe(false);
+				expect(stkReceiptNumber(after!)).toBeNull();
+			},
+		);
+
+		test("a Completed Transaction Status Result with the same receipt, amount and payer stores the callback's receipt", async () => {
+			const { intentId, checkout, merchant } =
+				await lateCallbackOnSettledPayment("TKCONFIRM4");
+			const outcome = await deliverStatusResult(
+				"oc_1",
+				completedResult("TKCONFIRM4"),
+			);
+			await runQueued(checkout, merchant);
+			const after = await kit.internalAdapter.findPaymentIntentById(intentId);
+
+			expect(outcome.matched).toBe(true);
+			expect(stkReceiptNumber(after!)).toBe("TKCONFIRM4");
+		});
+
+		test.each([
+			{ name: "no DebitPartyName", change: { DebitPartyName: undefined } },
+			{ name: "no completion time", change: { FinalisedTime: undefined } },
+			{
+				name: "a completion time a month before the prompt",
+				change: {
+					FinalisedTime: formatDarajaTimestamp(Date.now() - 30 * 86_400_000),
+				},
+			},
+		])(
+			"a Transaction Status Result with $name stores nothing",
+			async ({ change }) => {
+				const { intentId, checkout, merchant } =
+					await lateCallbackOnSettledPayment("TKNOPROOF6");
+				const parameters = Object.fromEntries(
+					Object.entries({
+						...completedResult("TKNOPROOF6"),
+						...change,
+					}).filter(
+						(entry): entry is [string, string] => entry[1] !== undefined,
+					),
+				);
+				const outcome = await deliverStatusResult("oc_1", parameters);
+				await runQueued(checkout, merchant);
+				const after = await kit.internalAdapter.findPaymentIntentById(intentId);
+
+				expect(outcome.matched).toBe(false);
+				expect(stkReceiptNumber(after!)).toBeNull();
+			},
+		);
+
+		test.each([
+			{ form: "07", party: "0733***222 - MWANGI" },
+			{ form: "2547", party: "254733***222 - MWANGI" },
+		])(
+			"a masked DebitPartyName in the $form form that fits the prompt phone confirms the receipt",
+			async ({ party }) => {
+				const { intentId, checkout, merchant } =
+					await lateCallbackOnSettledPayment("TKMASKED07");
+				const outcome = await deliverStatusResult("oc_1", {
+					...completedResult("TKMASKED07"),
+					DebitPartyName: party,
+				});
+				await runQueued(checkout, merchant);
+				const after = await kit.internalAdapter.findPaymentIntentById(intentId);
+
+				expect(outcome.matched).toBe(true);
+				expect(stkReceiptNumber(after!)).toBe("TKMASKED07");
+			},
+		);
+
+		test("a masked DebitPartyName that does not fit the prompt phone never stores the receipt", async () => {
+			const { intentId, checkout, merchant } =
+				await lateCallbackOnSettledPayment("TKMASKBAD8");
+			const outcome = await deliverStatusResult("oc_1", {
+				...completedResult("TKMASKBAD8"),
+				DebitPartyName: "0711***999 - OTHER",
+			});
+			await runQueued(checkout, merchant);
+			const after = await kit.internalAdapter.findPaymentIntentById(intentId);
+
+			expect(outcome.matched).toBe(false);
+			expect(stkReceiptNumber(after!)).toBeNull();
+		});
+
+		test("a verified receipt that another payment intent already holds is not stored", async () => {
+			const first = await seedProcessing("254711000444");
+			await kit.pool.query(
+				`update payment_intents
+				   set status = 'SUCCEEDED', completed_at = now(),
+				       provider_metadata = provider_metadata || '{"provider_receipt_number":"TKHELD0009"}'::jsonb
+				 where id = $1`,
+				[first.intentId],
+			);
+			const { intentId, checkout, merchant } =
+				await lateCallbackOnSettledPayment("TKHELD0009");
+			const outcome = await deliverStatusResult(
+				"oc_1",
+				completedResult("TKHELD0009"),
+			);
+			await runQueued(checkout, merchant);
+			const after = await kit.internalAdapter.findPaymentIntentById(intentId);
+
+			expect(outcome.matched).toBe(true);
+			expect(stkReceiptNumber(after!)).toBeNull();
+		});
+
+		test("a late callback that Transaction Status has not confirmed never claims an unmatched paybill receipt", async () => {
+			const receipt = "TKPAYBILL7";
+			await kit.internalAdapter.createPaymentReceipt({
+				provider: PaymentProviders.DARAJA,
+				provider_transaction_id: receipt,
+				payment_reference: "ACCT0001",
+				amount: 1_000,
+				provider_transaction_time: "20261109120000",
+				provider_recorded_at: Math.floor(Date.now() / 1000),
+				receiver_account_id: "600000",
+				payer_phone_number: `+${PHONE}`,
+				payer_phone_number_is_masked: false,
+				raw_payload: {},
+			});
+			const { intentId } = await lateCallbackOnSettledPayment(receipt);
+			const held =
+				await kit.internalAdapter.findPaymentReceiptByProviderTransactionId(
+					PaymentProviders.DARAJA,
+					receipt,
+				);
+			const after = await kit.internalAdapter.findPaymentIntentById(intentId);
+
+			expect(held?.payment_intent_id ?? null).toBeNull();
+			expect(stkReceiptNumber(after!)).toBeNull();
+		});
+
+		test("a refund asked for before the receipt is confirmed sends no reversal and fails with reversal_receipt_not_found", async () => {
+			const { intentId } = await lateCallbackOnSettledPayment("TKREFUND05");
+			await kit.pool.query(
+				`alter table payment_intents disable trigger senly_guard_payment_intents_update;
+				 update payment_intents set completed_at = now() - interval '49 hours' where id = '${intentId}';
+				 alter table payment_intents enable always trigger senly_guard_payment_intents_update;`,
+			);
+			const reverse = vi.fn(async () => ({
+				accepted: true,
+				originatorConversationId: "oc_reverse",
+				conversationId: "AG_oc_reverse",
+				raw: { ResponseCode: "0" },
+			}));
+			// SAFETY: the refund worker reads only reverse from the resolved provider.
+			vi.spyOn(paymentRegistry, "assertSupports").mockReturnValue({
+				reverse,
+			} as never);
+
+			const created = (await (createRefund(rateLimiters) as DirectEndpoint)({
+				body: { payment_intent_id: `pi_${intentId}`, amount: 1_000 },
+				context,
+				request: new Request("https://merchant.example.com", {
+					method: "POST",
+					headers: { "idempotency-key": randomUUID() },
+				}),
+				asResponse: true,
+			})) as Response;
+			const createdBody: { id: string } = await created.json();
+			await (processRefund(rateLimiters) as DirectEndpoint)({
+				body: {},
+				params: { id: createdBody.id },
+				context,
+				request: new Request("https://merchant.example.com", {
+					method: "POST",
+				}),
+				asResponse: true,
+			});
+			await handleRefundInitiation(
+				{
+					refund_id: createdBody.id,
+					provider: PaymentProviders.DARAJA,
+					provider_account_id: "600000",
+				},
+				context,
+				kit.internalAdapter,
+				kit.adapter,
+				DEFAULT_VERSION,
+				{
+					darajaFn: { fire: async (fn: () => Promise<unknown>) => fn() },
+				} as never,
+				{} as never,
+			);
+			const refund = await kit.internalAdapter.findRefundById(createdBody.id);
+
+			expect({
+				status: refund?.status,
+				error: refund?.last_error?.code ?? null,
+				reversals: reverse.mock.calls.length,
+			}).toEqual({
+				status: RefundStatus.FAILED,
+				error: "reversal_receipt_not_found",
+				reversals: 0,
+			});
 		});
 	},
 );

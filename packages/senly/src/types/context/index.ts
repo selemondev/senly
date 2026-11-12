@@ -1193,6 +1193,10 @@ export interface InternalAdapter<
 		payment_intent_id: string,
 		exclude_refund_id: string,
 	): Promise<number>;
+	findSucceededPaymentIntentsCompletedBetween(
+		from: Date,
+		to: Date,
+	): Promise<PaymentIntentResponse[]>;
 	lockPaymentIntent(payment_intent_id: string): Promise<void>;
 	updatePaymentIntentUnderLock(
 		payment_intent_id: string,

@@ -213,6 +213,7 @@ import {
 	outcomeUnknownMetadata,
 } from "@/core/providers/daraja/initiation-outcome";
 import { mapDarajaTransactionStatus } from "@/core/providers/daraja/process";
+import { issueTransactionStatusQuery } from "@/core/providers/daraja/status-query";
 import { DARAJA_STK_FINAL_FAILURE_CODES } from "@/core/providers/daraja/stk-result-codes";
 import type {
 	DarajaClient,
@@ -1156,6 +1157,56 @@ export type StkCallbackVerifier = {
 	darajaClientFor: (testClockId: string | null) => DarajaClient;
 };
 
+const STK_RECEIPT_HOLDER_WINDOW_MS = 6 * 60 * 60_000;
+
+const storeVerifiedStkReceipt = async (
+	context: PaymentContext,
+	internalAdapter: InternalAdapter,
+	paymentIntent: PaymentIntentResponse,
+	receipt: string,
+) => {
+	const paybillHolder =
+		await internalAdapter.findPaymentReceiptByProviderTransactionId(
+			PaymentProviders.DARAJA,
+			receipt,
+		);
+	const completedMs =
+		(paymentIntent.completed_at ?? now().getTime() / 1000) * 1000;
+	const siblings =
+		await internalAdapter.findSucceededPaymentIntentsCompletedBetween(
+			new Date(completedMs - STK_RECEIPT_HOLDER_WINDOW_MS),
+			new Date(completedMs + STK_RECEIPT_HOLDER_WINDOW_MS),
+		);
+	const heldElsewhere =
+		(paybillHolder?.payment_intent_id &&
+			stripPrefix(paybillHolder.payment_intent_id) !==
+				stripPrefix(paymentIntent.id)) ||
+		siblings.some(
+			(sibling) =>
+				stripPrefix(sibling.id) !== stripPrefix(paymentIntent.id) &&
+				stkReceiptNumber(sibling) === receipt,
+		);
+	if (heldElsewhere) {
+		context.logger.warn(
+			"Verified M-PESA receipt is already recorded for another payment intent; it was not stored on this one",
+			{ payment: { paymentIntentId: paymentIntent.id } },
+		);
+		return;
+	}
+	await internalAdapter.updatePaymentIntentUnderLock(
+		paymentIntent.id,
+		(current) =>
+			stkReceiptNumber(current)
+				? null
+				: {
+						provider_metadata: {
+							...(current.provider_metadata as Record<string, unknown>),
+							provider_receipt_number: receipt,
+						},
+					},
+	);
+};
+
 export const handlePaymentCallbackDurable = async (
 	data: PaymentCallbackJobData,
 	context: PaymentContext,
@@ -1693,7 +1744,11 @@ const settlePaymentCallback = async (
 		}
 		const newlySucceededPaymentIntent =
 			paymentIntentSucceeded.result.paymentIntent;
-		if (data.provider_receipt_number && !receiptHolder) {
+		if (
+			data.provider_receipt_number &&
+			!receiptHolder &&
+			(paymentIntentSucceeded.result.paymentIntent || data.receipt_verified)
+		) {
 			const receiptNumber = data.provider_receipt_number;
 			await runWithTransaction(
 				adapter,
@@ -1753,15 +1808,29 @@ const settlePaymentCallback = async (
 				currentPaymentIntent.provider_transaction_id ===
 					data.provider_transaction_id
 			) {
-				await internalAdapter.updatePaymentIntent(data.payment_intent_id, {
-					provider_metadata: {
-						...(currentPaymentIntent.provider_metadata as Record<
-							string,
-							unknown
-						>),
-						provider_receipt_number: data.provider_receipt_number,
-					},
-				});
+				if (data.receipt_verified) {
+					await storeVerifiedStkReceipt(
+						context,
+						internalAdapter,
+						currentPaymentIntent,
+						data.provider_receipt_number,
+					);
+				} else {
+					if (!verifier) {
+						throw new Error(
+							`STK callback for ${data.payment_intent_id} carries a receipt that needs a Transaction Status query but the worker has no Daraja client`,
+						);
+					}
+					await issueTransactionStatusQuery(
+						resolveRowDarajaClient(
+							verifier.darajaClientFor,
+							currentPaymentIntent.test_clock_id,
+						),
+						context.options.redis,
+						{ transaction_id: data.provider_receipt_number },
+						{ stkReceipt: { callback: data } },
+					);
+				}
 			}
 			await resumeAutomaticRefund(
 				context,
