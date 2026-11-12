@@ -7,15 +7,51 @@ import type { ObjectRoute } from "../events/search";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-const plusMonthUtc = (at: Date): Date => {
-	const next = new Date(at);
-	next.setUTCDate(1);
-	next.setUTCMonth(next.getUTCMonth() + 1);
+const ZONE_PARTS = new Map<string, Intl.DateTimeFormat>();
+
+const wallClock = (at: Date, zone: string): number => {
+	let format = ZONE_PARTS.get(zone);
+	if (format === undefined) {
+		format = new Intl.DateTimeFormat("en-US", {
+			timeZone: zone,
+			hourCycle: "h23",
+			year: "numeric",
+			month: "numeric",
+			day: "numeric",
+			hour: "numeric",
+			minute: "numeric",
+			second: "numeric",
+		});
+		ZONE_PARTS.set(zone, format);
+	}
+	const parts: Record<string, number> = {};
+	for (const part of format.formatToParts(at))
+		parts[part.type] = Number(part.value);
+	return (
+		Date.UTC(
+			parts.year ?? 0,
+			(parts.month ?? 1) - 1,
+			parts.day ?? 1,
+			parts.hour ?? 0,
+			parts.minute ?? 0,
+			parts.second ?? 0,
+		) +
+		(at.getTime() % 1000)
+	);
+};
+
+const plusZonedMonth = (at: Date, zone: string): Date => {
+	const wall = new Date(wallClock(at, zone));
+	const day = wall.getUTCDate();
+	wall.setUTCDate(1);
+	wall.setUTCMonth(wall.getUTCMonth() + 1);
 	const lastDay = new Date(
-		Date.UTC(next.getUTCFullYear(), next.getUTCMonth() + 1, 0),
+		Date.UTC(wall.getUTCFullYear(), wall.getUTCMonth() + 1, 0),
 	).getUTCDate();
-	next.setUTCDate(Math.min(at.getUTCDate(), lastDay));
-	return next;
+	wall.setUTCDate(Math.min(day, lastDay));
+	const target = wall.getTime();
+	const guess = target - (wallClock(new Date(target), zone) - target);
+	return new Date(guess - (wallClock(new Date(guess), zone) - target));
 };
 
 export type AdvanceStep = "day" | "week" | "month";
@@ -32,6 +68,7 @@ export const ADVANCE_STEPS: ReadonlyArray<{
 export const advanceTarget = (
 	frozenTime: string,
 	step: AdvanceStep,
+	zone: string,
 ): string => {
 	const at = new Date(frozenTime);
 	switch (step) {
@@ -40,7 +77,7 @@ export const advanceTarget = (
 		case "week":
 			return new Date(at.getTime() + 7 * DAY_MS).toISOString();
 		case "month":
-			return plusMonthUtc(at).toISOString();
+			return plusZonedMonth(at, zone).toISOString();
 	}
 };
 
@@ -52,7 +89,9 @@ export const localInputValue = (iso: string): string => {
 };
 
 export const defaultAdvanceInput = (frozenTime: string): string =>
-	localInputValue(advanceTarget(frozenTime, "day"));
+	localInputValue(
+		new Date(new Date(frozenTime).getTime() + DAY_MS).toISOString(),
+	);
 
 export const ADVANCE_TIME_REQUIRED = "Enter a date and time to advance to.";
 export const ADVANCE_TIME_BACKWARDS =

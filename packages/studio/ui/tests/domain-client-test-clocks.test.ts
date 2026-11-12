@@ -161,13 +161,19 @@ describe("domain client test clocks", () => {
 });
 
 describe("advance targets", () => {
-	it("adds a calendar month, clamped to the end of a shorter month", () => {
-		expect(advanceTarget("2026-01-31T09:30:00.000Z", "month")).toBe(
+	it("adds a calendar month in the billing zone, clamped to the end of a shorter month", () => {
+		expect(advanceTarget("2026-01-31T09:30:00.000Z", "month", "UTC")).toBe(
 			"2026-02-28T09:30:00.000Z",
 		);
-		expect(advanceTarget("2026-01-15T00:00:00.000Z", "week")).toBe(
-			"2026-01-22T00:00:00.000Z",
-		);
+		expect(
+			advanceTarget("2026-01-30T21:30:00.000Z", "month", "Africa/Nairobi"),
+		).toBe("2026-02-27T21:30:00.000Z");
+		expect(
+			advanceTarget("2026-03-01T12:00:00.000Z", "month", "America/New_York"),
+		).toBe("2026-04-01T11:00:00.000Z");
+		expect(
+			advanceTarget("2026-01-15T00:00:00.000Z", "week", "Africa/Nairobi"),
+		).toBe("2026-01-22T00:00:00.000Z");
 	});
 
 	it("refuses a time at or before the clock's", () => {

@@ -6,8 +6,8 @@ import { main, runCli } from "../../src/main";
 import { useNpxRunner } from "../npx-runner";
 import {
 	type DevApp,
-	json,
 	type JsonValue,
+	json,
 	makeProject,
 	startDevApp,
 	type TestProject,
@@ -225,6 +225,22 @@ describe("clock advance", () => {
 			await run("advance", "clock_1", "--to", "1m", "--url", app.url, "--json"),
 		).toBe(0);
 		expect(app.requests[1]?.body).toEqual({ to: Date.UTC(2030, 1, 28) / 1000 });
+	});
+
+	it("adds --to 1m on the billing zone's calendar", async () => {
+		const lateEvening = Date.UTC(2030, 0, 30, 21, 30) / 1000;
+		app = await clockApp((route) =>
+			route === "GET /api/billing/test_clocks/clock_1"
+				? [200, clock({ frozen_time: lateEvening })]
+				: [200, clock({ status: "ADVANCING" })],
+		);
+
+		expect(
+			await run("advance", "clock_1", "--to", "1m", "--url", app.url, "--json"),
+		).toBe(0);
+		expect(app.requests[1]?.body).toEqual({
+			to: Date.UTC(2030, 1, 27, 21, 30) / 1000,
+		});
 	});
 
 	it("sends an ISO --to without reading the clock first", async () => {

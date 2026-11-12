@@ -13,6 +13,7 @@ export interface LoadedConfig {
 		options: {
 			basePath?: string;
 			baseURL?: string;
+			billingTimeZone?: string;
 			database?: unknown;
 			plugins?: { id: string }[];
 		};
