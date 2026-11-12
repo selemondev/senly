@@ -9,46 +9,65 @@ afterEach(() => {
 	vi.unstubAllEnvs();
 });
 
+const handshakeOf = async (readOnlyOption?: boolean) => {
+	const handler = createStudioHandler({
+		instance: {
+			options: { appName: "runtime-env", version: "2026-08-27", database: {} },
+			handler: () => {},
+		},
+		token: "runtime-token-0123456789",
+		...(readOnlyOption === undefined ? {} : { readOnly: readOnlyOption }),
+	});
+	const server = createServer((request, response) => {
+		void handler(request, response);
+	});
+	const listening = Promise.withResolvers<void>();
+	server.listen(0, "127.0.0.1", () => listening.resolve());
+	await listening.promise;
+	try {
+		// SAFETY: a TCP server listening on a port reports an AddressInfo.
+		const { port } = server.address() as AddressInfo;
+		const served = await fetch(
+			`http://127.0.0.1:${port}/api/studio/handshake`,
+			{
+				headers: { "x-studio-token": "runtime-token-0123456789" },
+			},
+		);
+		// SAFETY: the handshake route answers the HandshakeInfo JSON object.
+		const envelope = (await served.json()) as {
+			environment?: string;
+			readOnly?: boolean;
+		};
+		return { environment: envelope.environment, readOnly: envelope.readOnly };
+	} finally {
+		const closed = Promise.withResolvers<void>();
+		server.close(() => closed.resolve());
+		await closed.promise;
+	}
+};
+
 describe("createStudioHandler", () => {
 	it("serves a read-only production Studio when the process runs with NODE_ENV=production and no readOnly option", async () => {
 		vi.stubEnv("NODE_ENV", "production");
-		const handler = createStudioHandler({
-			instance: {
-				options: {
-					appName: "runtime-env",
-					version: "2026-08-27",
-					database: {},
-				},
-				handler: () => {},
-			},
-			token: "runtime-token-0123456789",
+		expect(await handshakeOf()).toEqual({
+			environment: "production",
+			readOnly: true,
 		});
-		const server = createServer((request, response) => {
-			void handler(request, response);
+	});
+
+	it("serves a read-only production Studio when NODE_ENV is unset", async () => {
+		vi.stubEnv("NODE_ENV", undefined);
+		expect(await handshakeOf()).toEqual({
+			environment: "production",
+			readOnly: true,
 		});
-		const listening = Promise.withResolvers<void>();
-		server.listen(0, "127.0.0.1", () => listening.resolve());
-		await listening.promise;
-		try {
-			// SAFETY: a TCP server listening on a port reports an AddressInfo.
-			const { port } = server.address() as AddressInfo;
-			const served = await fetch(
-				`http://127.0.0.1:${port}/api/studio/handshake`,
-				{ headers: { "x-studio-token": "runtime-token-0123456789" } },
-			);
-			// SAFETY: the handshake route answers the HandshakeInfo JSON object, whose fields are all optional here.
-			const envelope = (await served.json()) as {
-				environment?: string;
-				readOnly?: boolean;
-			};
-			expect({
-				environment: envelope.environment,
-				readOnly: envelope.readOnly,
-			}).toEqual({ environment: "production", readOnly: true });
-		} finally {
-			const closed = Promise.withResolvers<void>();
-			server.close(() => closed.resolve());
-			await closed.promise;
-		}
+	});
+
+	it("serves a writable development Studio when NODE_ENV=development", async () => {
+		vi.stubEnv("NODE_ENV", "development");
+		expect(await handshakeOf()).toEqual({
+			environment: "development",
+			readOnly: false,
+		});
 	});
 });
