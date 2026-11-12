@@ -159,6 +159,8 @@ export const betterAuth = (options: BetterAuthPluginOptions) => {
 				throw betterAuthErrors.customerNotLinked();
 			}
 
+			if (!user.emailVerified) throw betterAuthErrors.emailNotVerified();
+
 			const existing = await ctx.internalAdapter.findCustomerByEmail(
 				user.email,
 			);

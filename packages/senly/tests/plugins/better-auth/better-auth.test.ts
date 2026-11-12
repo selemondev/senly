@@ -79,6 +79,7 @@ describe("betterAuth customer lifecycle", () => {
 						id: "auth_1",
 						email: "ada@example.com",
 						name: "Ada Lovelace",
+						emailVerified: true,
 					},
 					session: { id: "session_1", expiresAt: null },
 				}),
