@@ -1,8 +1,8 @@
 import { Buffer } from "node:buffer";
 
+import { ApiError, createProviderError } from "@senly/errors";
+import { PaymentProviders } from "@senly/shared";
 import { ENV, isDevelopment } from "@senly/std-env";
-
-import { DarajaProviderError } from "../client";
 
 const DARAJA_CALLBACK_IPS = new Set([
 	"196.201.214.200",
@@ -25,12 +25,16 @@ export const generatePassword = (timestamp: string): string => {
 	).toString("base64");
 };
 
+const NOT_A_MOBILE_NUMBER_MESSAGE =
+	"The phone number is not a Kenyan M-PESA mobile number.";
+
 const KENYAN_MOBILE_DIGITS = /^254(?:7\d|1[0-4])\d{7}$/;
 
 export const tryNormalizePhoneNumber = (phoneNumber: string): string | null => {
-	let digits = phoneNumber.replace(/\s+/g, "").replace(/[^0-9+]/g, "");
+	const compact = phoneNumber.replace(/[\s\-.()]/g, "");
+	if (!/^\+?\d+$/.test(compact)) return null;
 
-	if (digits.startsWith("+")) digits = digits.slice(1);
+	let digits = compact.startsWith("+") ? compact.slice(1) : compact;
 
 	if (digits.startsWith("0")) {
 		digits = `254${digits.slice(1)}`;
@@ -44,7 +48,13 @@ export const tryNormalizePhoneNumber = (phoneNumber: string): string | null => {
 export const normalizePhoneNumber = (phoneNumber: string): string => {
 	const normalized = tryNormalizePhoneNumber(phoneNumber);
 	if (normalized) return normalized;
-	return DarajaProviderError("400.002.02");
+
+	const { error } = createProviderError(PaymentProviders.DARAJA, "400.002.02");
+	throw new ApiError(NOT_A_MOBILE_NUMBER_MESSAGE, error.code, 400, {
+		type: error.type,
+		action: error.action,
+		url: error.url,
+	});
 };
 
 const resolveDarajaPathUrl = (
