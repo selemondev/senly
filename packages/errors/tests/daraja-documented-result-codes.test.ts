@@ -26,20 +26,26 @@ describe("Daraja codes listed in the M-PESA standard", () => {
 		expect(error.code).toBe("resource_not_found");
 	});
 
-	it("the HTTP errorCode 405.001 maps to a named configuration error, not unknown_error", () => {
+	it("the HTTP errorCode 405.001 (method not allowed) maps to internal_server_error", () => {
 		const { error } = createProviderError(PaymentProviders.DARAJA, "405.001");
 
-		expect(error.code).not.toBe("unknown_error");
+		expect(error.code).toBe("internal_server_error");
 	});
 
-	it.each(["11", "2006", "2028"])(
-		"the documented reversal ResultCode %s maps to a named refund error, not unknown_error",
+	it.each(["11", "2006"])(
+		"the reversal ResultCode %s (account not active) maps to reversal_not_accepted",
 		(code) => {
-			expect(
-				createRefundError(PaymentProviders.DARAJA, code, AT).code,
-			).not.toBe("unknown_error");
+			expect(createRefundError(PaymentProviders.DARAJA, code, AT).code).toBe(
+				"reversal_not_accepted",
+			);
 		},
 	);
+
+	it("the reversal ResultCode 2028 maps to initiator_rejected", () => {
+		expect(createRefundError(PaymentProviders.DARAJA, "2028", AT).code).toBe(
+			"initiator_rejected",
+		);
+	});
 
 	it("reversal ResultCode 21 (initiator lacks the reversal role) maps to initiator_rejected", () => {
 		expect(createRefundError(PaymentProviders.DARAJA, 21, AT).code).toBe(
