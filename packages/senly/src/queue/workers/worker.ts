@@ -424,6 +424,11 @@ const reschedulePaymentStatusCheck = async (
 	return true;
 };
 
+const providerResultCode = (resultCode: string): number | string => {
+	const trimmed = resultCode.trim();
+	return /^-?\d+$/.test(trimmed) ? Number(trimmed) : trimmed;
+};
+
 export const enqueueProviderPaymentResult = async (
 	queues: InternalQueues,
 	data: {
@@ -431,7 +436,7 @@ export const enqueueProviderPaymentResult = async (
 		provider_account_id: string;
 		payment_intent_id: string;
 		provider_transaction_id: string;
-		result_code: number;
+		result_code: number | string;
 		result_description: string;
 		amount: number;
 		provider_payload: Record<string, unknown>;
@@ -1380,11 +1385,7 @@ const confirmStkCallbackWithDaraja = async (
 		provider_account_id: data.provider_account_id,
 		payment_intent_id: data.payment_intent_id,
 		provider_transaction_id: data.provider_transaction_id,
-		result_code: darajaSucceeded
-			? 0
-			: Number.isNaN(Number(resultCode))
-				? -1
-				: Number(resultCode),
+		result_code: darajaSucceeded ? 0 : providerResultCode(resultCode),
 		result_description: queryResult.ResultDesc,
 		amount: quantizeToShillingMinorUnits(paymentIntent.amount),
 		provider_payload: queryResult as unknown as Record<string, unknown>,
@@ -2603,7 +2604,7 @@ const checkPaymentStatus = async (
 				provider_account_id: data.provider_account_id,
 				payment_intent_id: data.payment_intent_id,
 				provider_transaction_id: data.provider_transaction_id,
-				result_code: Number.isNaN(Number(resultCode)) ? -1 : Number(resultCode),
+				result_code: providerResultCode(resultCode),
 				result_description: queryResult.ResultDesc,
 				amount: quantizeToShillingMinorUnits(paymentIntent.amount),
 				provider_payload: queryResult as unknown as Record<string, unknown>,
@@ -2744,7 +2745,7 @@ export const handlePaymentStatusPoll = async (
 		if (!paymentRegistry.has(intent.provider)) continue;
 		const enqueueResult = (
 			state: NormalizedTransactionState,
-			resultCode: number,
+			resultCode: number | string,
 			description: string,
 		) =>
 			enqueueProviderPaymentResult(queues, {
@@ -2771,11 +2772,11 @@ export const handlePaymentStatusPoll = async (
 					const raw = state.raw;
 					const resultCode =
 						raw && typeof raw === "object" && "ResultCode" in raw
-							? Number(raw.ResultCode)
-							: Number.NaN;
+							? providerResultCode(String(raw.ResultCode))
+							: -1;
 					return enqueueResult(
 						state,
-						Number.isInteger(resultCode) && resultCode !== 0 ? resultCode : -1,
+						resultCode === 0 || resultCode === "" ? -1 : resultCode,
 						"Failed per provider status query (status_poll sweep).",
 					);
 				},
