@@ -309,7 +309,11 @@ const priceSession = async (
 	if (!discount) {
 		return {
 			discount: null,
-			totals: priceCheckoutLines(lines, null, undefined, { invoicePricing }),
+			totals: priceCheckoutLines(lines, null, undefined, {
+				invoicePricing,
+				lineTax: lineTaxCalculator(context.options),
+				customerId: session.customer_id,
+			}),
 		};
 	}
 	const applicability = await resolveDiscountApplicability(context.adapter, {
@@ -1288,6 +1292,8 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 							)
 						: priceCheckoutLines(lines, null, undefined, {
 								invoicePricing: subscriptionMode,
+								lineTax: lineTaxCalculator(ctx.context.options),
+								customerId: session.customer_id,
 							});
 					if (!subscriptionMode && amount <= 0) {
 						if (discountAmount <= 0) {
