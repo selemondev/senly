@@ -200,6 +200,7 @@ import {
 	stkAccountReference,
 	stkReceiptNumber,
 } from "@/core/payments/stk-receipt";
+import { verifyStkReceipt } from "@/core/payments/stk-receipt-verification";
 import { dispatchPluginLifecycleHook } from "@/core/plugins/runtime";
 import { recordCallbackOutcome } from "@/core/providers/daraja/callback-log";
 import {
@@ -213,7 +214,6 @@ import {
 	outcomeUnknownMetadata,
 } from "@/core/providers/daraja/initiation-outcome";
 import { mapDarajaTransactionStatus } from "@/core/providers/daraja/process";
-import { issueTransactionStatusQuery } from "@/core/providers/daraja/status-query";
 import { DARAJA_STK_FINAL_FAILURE_CODES } from "@/core/providers/daraja/stk-result-codes";
 import type {
 	DarajaClient,
@@ -302,6 +302,7 @@ import type {
 	InternalQueues,
 	InvoiceJobData,
 	PaymentCallbackJobData,
+	StkReceiptVerificationJobData,
 	PaymentInitiationJobData,
 	PaymentStatusCheckJobData,
 	RefundInitiationJobData,
@@ -927,7 +928,9 @@ const pushStk = async (
 					providerTransactionId: prompt.checkoutRequestId,
 				},
 				details: {
-					error: error instanceof Error ? error.message : String(error),
+					error: {
+						message: error instanceof Error ? error.message : String(error),
+					},
 				},
 			},
 		);
@@ -955,7 +958,9 @@ const pushStk = async (
 					providerTransactionId: prompt.checkoutRequestId,
 				},
 				details: {
-					error: error instanceof Error ? error.message : String(error),
+					error: {
+						message: error instanceof Error ? error.message : String(error),
+					},
 				},
 			},
 		);
@@ -1097,7 +1102,9 @@ const recordLateStkPrompt = async (
 					providerTransactionId: prompt.checkoutRequestId,
 				},
 				details: {
-					error: error instanceof Error ? error.message : String(error),
+					error: {
+						message: error instanceof Error ? error.message : String(error),
+					},
 				},
 			},
 		);
@@ -1204,6 +1211,101 @@ const storeVerifiedStkReceipt = async (
 							provider_receipt_number: receipt,
 						},
 					},
+	);
+};
+
+const queueDownReceiptCandidate = async (
+	context: PaymentContext,
+	internalAdapter: InternalAdapter,
+	data: PaymentCallbackJobData,
+) => {
+	const candidates = await internalAdapter.findQueueDownStkCallbackReceipts(
+		data.provider_transaction_id,
+	);
+	if (candidates.length > 1) {
+		context.logger.warn(
+			"STK callbacks for one checkout request reported different receipts; none is verified",
+			{ payment: { paymentIntentId: data.payment_intent_id } },
+		);
+		return null;
+	}
+	return candidates[0] ?? null;
+};
+
+const startStkReceiptVerification = async (
+	context: PaymentContext,
+	internalAdapter: InternalAdapter,
+	verifier: StkCallbackVerifier | undefined,
+	data: PaymentCallbackJobData,
+) => {
+	try {
+		if (data.receipt_verified || data.result_code !== 0) return;
+		const current = await internalAdapter.findPaymentIntentById(
+			data.payment_intent_id,
+		);
+		if (
+			current?.status !== PaymentIntentStatus.SUCCEEDED ||
+			stkReceiptNumber(current) ||
+			current.provider_transaction_id !== data.provider_transaction_id
+		) {
+			return;
+		}
+		const candidate =
+			data.provider_receipt_number ??
+			(await queueDownReceiptCandidate(context, internalAdapter, data));
+		if (!candidate) return;
+		if (!verifier) {
+			context.logger.warn(
+				"An STK receipt needs a Transaction Status query but the worker has no Daraja client",
+				{ payment: { paymentIntentId: current.id } },
+			);
+			return;
+		}
+		await verifyStkReceipt(
+			{
+				internalAdapter,
+				queues: verifier.queues,
+				redis: context.options.redis,
+				client: resolveRowDarajaClient(
+					verifier.darajaClientFor,
+					current.test_clock_id,
+				),
+				logger: context.logger,
+			},
+			{ callback: { ...data, provider_receipt_number: candidate }, attempt: 0 },
+		);
+	} catch (error) {
+		context.logger.warn("Could not start the STK receipt verification", {
+			payment: { paymentIntentId: data.payment_intent_id },
+			error: {
+				message: error instanceof Error ? error.message : String(error),
+			},
+		});
+	}
+};
+
+export const handleStkReceiptVerification = async (
+	data: StkReceiptVerificationJobData,
+	context: PaymentContext,
+	internalAdapter: InternalAdapter,
+	queues: InternalQueues,
+	darajaClientFor: (testClockId: string | null) => DarajaClient,
+) => {
+	const intent = await internalAdapter.findPaymentIntentById(
+		data.callback.payment_intent_id,
+	);
+	return verifyStkReceipt(
+		{
+			internalAdapter,
+			queues,
+			redis: context.options.redis,
+			client: resolveRowDarajaClient(
+				darajaClientFor,
+				intent?.test_clock_id ?? null,
+			),
+			logger: context.logger,
+		},
+		data,
 	);
 };
 
@@ -1803,34 +1905,18 @@ const settlePaymentCallback = async (
 				return;
 			}
 			if (
+				data.receipt_verified &&
 				data.provider_receipt_number &&
 				!stkReceiptNumber(currentPaymentIntent) &&
 				currentPaymentIntent.provider_transaction_id ===
 					data.provider_transaction_id
 			) {
-				if (data.receipt_verified) {
-					await storeVerifiedStkReceipt(
-						context,
-						internalAdapter,
-						currentPaymentIntent,
-						data.provider_receipt_number,
-					);
-				} else {
-					if (!verifier) {
-						throw new Error(
-							`STK callback for ${data.payment_intent_id} carries a receipt that needs a Transaction Status query but the worker has no Daraja client`,
-						);
-					}
-					await issueTransactionStatusQuery(
-						resolveRowDarajaClient(
-							verifier.darajaClientFor,
-							currentPaymentIntent.test_clock_id,
-						),
-						context.options.redis,
-						{ transaction_id: data.provider_receipt_number },
-						{ stkReceipt: { callback: data } },
-					);
-				}
+				await storeVerifiedStkReceipt(
+					context,
+					internalAdapter,
+					currentPaymentIntent,
+					data.provider_receipt_number,
+				);
 			}
 			await resumeAutomaticRefund(
 				context,
@@ -1888,6 +1974,7 @@ const settlePaymentCallback = async (
 				data.provider_account_id,
 			);
 		}
+		await startStkReceiptVerification(context, internalAdapter, verifier, data);
 
 		const checkoutSession =
 			await internalAdapter.findCheckoutSessionByPaymentIntentId(

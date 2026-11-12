@@ -46,6 +46,7 @@ const makeAdapter = () => {
 	return withInitiationClaim({
 		updates,
 		findPaymentIntentById: async () => structuredClone(intent),
+		findQueueDownStkCallbackReceipts: async () => [],
 		updatePaymentIntent: async (_id: string, data: Record<string, unknown>) => {
 			updates.push(data);
 			Object.assign(intent, data);

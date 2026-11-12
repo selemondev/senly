@@ -31,7 +31,6 @@ import type {
 	EventsEnum,
 	Price,
 	Product,
-	ProviderCallbackKind,
 	Providers,
 	RefundReason,
 	UsageAggregation,
@@ -48,6 +47,7 @@ import {
 	Model,
 	PaymentIntentStatus,
 	PaymentProviders,
+	ProviderCallbackKind,
 	ProviderCallbackOutcome,
 	ProrationBehavior,
 	RefundStatus,
@@ -15335,6 +15335,26 @@ export const createInternalAdapter = (
 				data: results.map(providerCallbackResponse),
 				has_more: hasMore,
 			};
+		},
+
+		findQueueDownStkCallbackReceipts: async (checkoutRequestId) => {
+			const stored = await findMany(
+				"provider_callbacks",
+				[
+					{ field: "provider_reference", value: checkoutRequestId },
+					{ field: "kind", value: ProviderCallbackKind.STK },
+					{ field: "result_code", value: "0" },
+					{ field: "outcome", value: ProviderCallbackOutcome.FAILED },
+				],
+				{ limit: 10, sortBy: { field: "created_at", direction: "asc" } },
+			);
+			return [
+				...new Set(
+					stored.flatMap((row) =>
+						row.receipt_number ? [row.receipt_number] : [],
+					),
+				),
+			];
 		},
 
 		deleteProviderCallbacksBefore: async (before, limit) => {
