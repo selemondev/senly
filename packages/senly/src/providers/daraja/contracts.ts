@@ -73,24 +73,49 @@ export const stkQueryRequestSchema = z.object({
 	checkout_request_id: trimmedString(),
 }) satisfies z.ZodType<STKQueryRequest>;
 
+const STK_CALLBACK_REQUIRED_ITEMS: ReadonlySet<string> = new Set([
+	"Amount",
+	"MpesaReceiptNumber",
+]);
+
 export const stkCallbackSchema = z.object({
 	Body: z.object({
-		stkCallback: z.object({
-			MerchantRequestID: trimmedString(),
-			CheckoutRequestID: trimmedString(),
-			ResultCode: z.number().int(),
-			ResultDesc: trimmedString(),
-			CallbackMetadata: z
-				.object({
-					Item: z.array(
-						z.object({
-							Name: trimmedString(),
-							Value: z.union([z.string(), z.number()]),
-						}),
-					),
-				})
-				.optional(),
-		}),
+		stkCallback: z
+			.object({
+				MerchantRequestID: trimmedString(),
+				CheckoutRequestID: trimmedString(),
+				ResultCode: z.number().int(),
+				ResultDesc: trimmedString(),
+				CallbackMetadata: z
+					.object({
+						Item: z.array(
+							z.object({
+								Name: trimmedString(),
+								Value: z
+									.union([z.string(), z.number(), z.null()])
+									.transform((value) => value ?? undefined)
+									.optional(),
+							}),
+						),
+					})
+					.optional(),
+			})
+			.superRefine((callback, ctx) => {
+				if (callback.ResultCode !== 0) return;
+				for (const [index, item] of (
+					callback.CallbackMetadata?.Item ?? []
+				).entries()) {
+					if (
+						item.Value === undefined &&
+						STK_CALLBACK_REQUIRED_ITEMS.has(item.Name)
+					) {
+						ctx.addIssue({
+							code: "custom",
+							path: ["CallbackMetadata", "Item", index, "Value"],
+						});
+					}
+				}
+			}),
 	}),
 }) satisfies z.ZodType<STKCallbackBody>;
 
@@ -260,6 +285,7 @@ export const parseStkCallbackBody = (body: unknown): ParsedSTKCallback => {
 
 	if (success && callback.CallbackMetadata) {
 		for (const item of callback.CallbackMetadata.Item) {
+			if (item.Value === undefined) continue;
 			switch (item.Name) {
 				case "Amount":
 					result.amount = darajaAmountMinorUnits(item.Value);
