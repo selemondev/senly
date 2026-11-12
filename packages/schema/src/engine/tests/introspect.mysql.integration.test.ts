@@ -11,6 +11,7 @@ import {
 	nonNegative,
 	unique,
 } from "@/builder/constraints";
+import { and, not, or } from "@/builder/expressions";
 import { definePlugin } from "@/builder/plugin";
 import { defineTable } from "@/builder/table";
 import { buildSchema } from "@/engine/compiler";
@@ -302,6 +303,177 @@ describe.skipIf(skip !== undefined)(
 			);
 			await apply(await plan(schema, true));
 			expect(await plan()).toEqual(upToDate);
+		});
+
+		describe("index definitions", () => {
+			const InvoiceStatus = {
+				draft: "DRAFT",
+				open: "OPEN",
+				void: "VOID",
+			} as const;
+
+			const invoicesWith = (options: { purpose: boolean }) =>
+				buildSchema({
+					tables: {
+						invoices: defineTable(
+							"invoices",
+							{
+								id: column.id(),
+								number: column.string("number", { length: 32 }),
+								subscriptionId: column.bigint("subscription_id"),
+								periodStart: column.timestamptz("period_start"),
+								status: column.enumOf("status", InvoiceStatus).notNull(),
+								prorationPurpose: column.string("proration_purpose", {
+									length: 32,
+								}),
+								deleted: column.boolean("deleted").default(false).notNull(),
+								reference: column.string("reference", { length: 32 }),
+							},
+							(table) => ({
+								numberUnique: unique("invoices_number_idx")
+									.on(table.number)
+									.when(table.number.isNotNull()),
+								periodUnique: unique("invoices_subscription_period_idx")
+									.on(table.subscriptionId, table.periodStart)
+									.when(
+										and(
+											table.subscriptionId.isNotNull(),
+											table.periodStart.isNotNull(),
+											table.status.ne("VOID"),
+											...(options.purpose
+												? [table.prorationPurpose.isNull()]
+												: []),
+										),
+									),
+								liveUnique: unique("invoices_live_reference_idx")
+									.on(table.reference)
+									.when(
+										and(
+											table.deleted.eq(false),
+											table.status.in(["DRAFT", "OPEN"]),
+											or(
+												table.reference.like("a%"),
+												not(table.reference.isNull()),
+											),
+										),
+									),
+								openUnique: unique("invoices_open_idx")
+									.on(table.subscriptionId)
+									.when(table.status.in(["OPEN"])),
+								notDraftUnique: unique("invoices_not_draft_idx")
+									.on(table.reference, table.periodStart)
+									.when(table.status.notIn(["DRAFT", "VOID"])),
+							}),
+						),
+					},
+				});
+
+			const periodColumn = "senly_invoices_subscription_period_idx";
+
+			it("reports a fresh database up to date, whatever spelling the catalog gives each predicate", async () => {
+				const target = invoicesWith({ purpose: true });
+				await apply(await plan(target));
+				const live = await introspect({ dialect: "mysql", query });
+				const indexes = live.tables.find(
+					(entry) => entry.name === "invoices",
+				)?.indexes;
+
+				expect(
+					indexes?.find(
+						(entry) => entry.name === "invoices_subscription_period_idx",
+					)?.predicate,
+				).toContain("proration_purpose");
+				expect(
+					indexes?.find((entry) => entry.name === "invoices_number_idx")
+						?.predicate,
+				).toBeUndefined();
+				expect(await plan(target)).toEqual(upToDate);
+			});
+
+			it("rewrites the predicate column of a unique key whose live condition lost a term", async () => {
+				const target = invoicesWith({ purpose: true });
+				await apply(await plan(target));
+				await mysql.connection.query(
+					`alter table \`invoices\` modify column \`${periodColumn}\` tinyint generated always as (case when \`status\` <> 'VOID' then 1 else null end) stored`,
+				);
+
+				const migration = await plan(target);
+				expect(migration.refusals).toEqual([]);
+				expect(ddl(migration).map((entry) => entry.sql)).toEqual([
+					`alter table \`invoices\` modify column \`${periodColumn}\` tinyint generated always as (case when (\`status\` != 'VOID') AND (\`proration_purpose\` is null) then 1 else null end) stored;`,
+				]);
+				await apply(migration);
+				expect(await plan(target)).toEqual(upToDate);
+			});
+
+			it("rebuilds a unique key whose live definition has no predicate column", async () => {
+				const target = invoicesWith({ purpose: true });
+				await apply(await plan(target));
+				await mysql.connection.query(
+					"drop index `invoices_subscription_period_idx` on `invoices`",
+				);
+				await mysql.connection.query(
+					`alter table \`invoices\` drop column \`${periodColumn}\``,
+				);
+				await mysql.connection.query(
+					"create unique index `invoices_subscription_period_idx` on `invoices` (`subscription_id`, `period_start`)",
+				);
+
+				const migration = await plan(target);
+				expect(migration.refusals).toEqual([]);
+				expect(ddl(migration).map((entry) => entry.kind)).toEqual([
+					"add-column",
+					"add-index",
+					"drop",
+					"alter",
+				]);
+				await apply(migration);
+				expect(await plan(target)).toEqual(upToDate);
+			});
+
+			it("rebuilds an index whose key columns changed and whose predicate stayed", async () => {
+				const target = invoicesWith({ purpose: true });
+				await apply(await plan(target));
+				await mysql.connection.query(
+					"drop index `invoices_not_draft_idx` on `invoices`",
+				);
+				await mysql.connection.query(
+					`alter table \`invoices\` drop column \`senly_invoices_not_draft_idx\``,
+				);
+				await mysql.connection.query(
+					"alter table `invoices` add column `senly_invoices_not_draft_idx` tinyint generated always as (case when `status` not in ('DRAFT', 'VOID') then 1 else null end) stored",
+				);
+				await mysql.connection.query(
+					"create unique index `invoices_not_draft_idx` on `invoices` (`reference`, `senly_invoices_not_draft_idx`)",
+				);
+
+				const migration = await plan(target);
+				expect(migration.refusals).toEqual([]);
+				expect(ddl(migration).map((entry) => entry.kind)).toEqual([
+					"add-index",
+					"drop",
+					"alter",
+				]);
+				await apply(migration);
+				expect(await plan(target)).toEqual(upToDate);
+			});
+
+			it("refuses a predicate that drops a condition until data loss is accepted", async () => {
+				await apply(await plan(invoicesWith({ purpose: true })));
+				const relaxed = invoicesWith({ purpose: false });
+
+				const refused = await plan(relaxed);
+				expect(refused.statements).toEqual([]);
+				expect(refused.refusals).toHaveLength(1);
+				expect(refused.refusals[0]?.reason).toContain(
+					"invoices_subscription_period_idx",
+				);
+
+				const accepted = await plan(relaxed, true);
+				expect(ddl(accepted).map((entry) => entry.kind)).toEqual(["alter"]);
+				await apply(accepted);
+				expect(await plan(relaxed)).toEqual(upToDate);
+			});
 		});
 
 		describe("a table renamed in the schema but not in the database", () => {
