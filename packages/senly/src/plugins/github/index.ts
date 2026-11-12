@@ -15,7 +15,11 @@ import {
 	MAX_FULFILLMENT_ATTEMPTS,
 	recordFulfillmentTransition,
 } from "@/core/benefits/fulfillment-events";
-import { signOAuthState, verifyOAuthState } from "@/core/benefits/oauth-state";
+import {
+	clearOAuthNonceCookie,
+	startOAuthFlow,
+	verifyOAuthState,
+} from "@/core/benefits/oauth-state";
 import { emitCustomerStateChanged } from "@/core/benefits/state-changed";
 import { runWithTransaction } from "@/core/context";
 import { realClock } from "@/core/context/clock";
@@ -115,8 +119,11 @@ const sameLogin = (a: string | null, b: string): boolean =>
 const errorMessage = (error: unknown): string =>
 	error instanceof Error ? error.message : String(error);
 
-const redirect = (location: string): Response =>
-	new Response(null, { status: 302, headers: { Location: location } });
+const redirect = (location: string, setCookie: string): Response =>
+	new Response(null, {
+		status: 302,
+		headers: { Location: location, "Set-Cookie": setCookie },
+	});
 
 const buildPortalReturnUrl = (baseURL: string, portalToken: string): string =>
 	`${new URL(baseURL).origin}/benefits/${portalToken}?connected=github`;
@@ -200,11 +207,13 @@ export const github = (options: GithubPluginOptions) => {
 						return new Response("Not found", { status: 404 });
 					}
 
-					const state = signOAuthState(
+					const redirectUri = buildRedirectUri(ctx.baseURL);
+					const { state, nonceCookie } = startOAuthFlow(
 						{
 							portalToken: query.token,
 							provider: PROVIDER,
 							nowSeconds: Math.floor(realClock.now().getTime() / 1000),
+							redirectUri,
 						},
 						secret,
 					);
@@ -212,13 +221,10 @@ export const github = (options: GithubPluginOptions) => {
 					const authorizeUrl = new URL(AUTHORIZE_URL);
 					authorizeUrl.searchParams.set("client_id", options.clientId);
 					authorizeUrl.searchParams.set("scope", SCOPES);
-					authorizeUrl.searchParams.set(
-						"redirect_uri",
-						buildRedirectUri(ctx.baseURL),
-					);
+					authorizeUrl.searchParams.set("redirect_uri", redirectUri);
 					authorizeUrl.searchParams.set("state", state);
 
-					return redirect(authorizeUrl.toString());
+					return redirect(authorizeUrl.toString(), nonceCookie);
 				},
 			),
 
@@ -228,16 +234,25 @@ export const github = (options: GithubPluginOptions) => {
 					method: "GET",
 					metadata: { scope: "http", public: true },
 					query: z.object({
-						code: z.string().min(1),
+						code: z.string().min(1).optional(),
 						state: z.string().min(1),
 					}),
 					use: [ctx.rateLimit({ max: 30, window: 60 })],
 				},
-				async ({ query }) => {
+				async ({ query, headers }) => {
 					const secret = ctx.options.secret ?? "";
 					const nowSeconds = Math.floor(realClock.now().getTime() / 1000);
+					const clearNonce = clearOAuthNonceCookie(
+						PROVIDER,
+						buildRedirectUri(ctx.baseURL),
+					);
 
-					const state = verifyOAuthState(query.state, secret, nowSeconds);
+					const state = verifyOAuthState(
+						query.state,
+						secret,
+						nowSeconds,
+						headers?.get("cookie"),
+					);
 					if (!state || state.provider !== PROVIDER) {
 						return new Response("Invalid OAuth state", { status: 400 });
 					}
@@ -247,7 +262,17 @@ export const github = (options: GithubPluginOptions) => {
 						secret,
 					);
 					if (!customerId) {
-						return new Response("Invalid portal token", { status: 400 });
+						return new Response("Invalid portal token", {
+							status: 400,
+							headers: { "Set-Cookie": clearNonce },
+						});
+					}
+
+					if (!query.code) {
+						return redirect(
+							`${new URL(ctx.baseURL).origin}/benefits/${state.portalToken}?error=github_connect_failed`,
+							clearNonce,
+						);
 					}
 
 					try {
@@ -280,6 +305,7 @@ export const github = (options: GithubPluginOptions) => {
 
 						return redirect(
 							buildPortalReturnUrl(ctx.baseURL, state.portalToken),
+							clearNonce,
 						);
 					} catch (error) {
 						ctx.logger.error("github oauth callback failed", {
@@ -287,6 +313,7 @@ export const github = (options: GithubPluginOptions) => {
 						});
 						return redirect(
 							`${new URL(ctx.baseURL).origin}/benefits/${state.portalToken}?error=github_connect_failed`,
+							clearNonce,
 						);
 					}
 				},

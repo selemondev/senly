@@ -62,6 +62,10 @@ curl http://localhost:3000/api/billing/benefits/portal/cus_01923f3a-7c2e-7000-80
 | `fulfillment`  | The `provider` and delivery `status` of a `DISCORD`, `GITHUB_REPOSITORY` or `SLACK_CONNECT` benefit, `PENDING` at first.   |
 | `connect`      | For `DISCORD` and `GITHUB_REPOSITORY`: `linked`, and a `connect_url` that opens the account connection until it is linked. |
 
+## Account connections
+
+`connect_url` sets a 10-minute `HttpOnly`, `SameSite=Lax` cookie (`Secure` on https) and redirects to Discord or GitHub. The callback links the account only in the browser that holds the cookie, then clears the cookie. A denied consent screen redirects to the portal with `?error=discord_connect_failed` or `?error=github_connect_failed`. Any other browser, a repeated callback or a link older than 10 minutes receives `400 Invalid OAuth state`.
+
 ## File downloads
 
 `GET /benefits/portal/:token/files/:fileId` returns `{ "url": "…" }`, a download link that works for 5 minutes. The file must belong to a benefit the customer holds. [Benefit files](/docs/benefits#benefit-files) covers uploads.
