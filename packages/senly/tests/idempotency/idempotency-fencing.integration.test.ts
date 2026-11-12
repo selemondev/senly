@@ -13,6 +13,7 @@ import {
 	acquireIdempotencyRecord,
 	completeIdempotencyRecord,
 	hashIdempotencyRequest,
+	renewIdempotencyLock,
 	settleIdempotencyFailure,
 } from "@/core/idempotency/index";
 import type { IdempotencyRecord } from "@/core/types/context";
@@ -135,6 +136,73 @@ describe.skipIf(skip !== null)(
 				"idem_fence_fail",
 			);
 			expect(failed?.status).toBe("failed");
+		});
+
+		test("a renewed lock fences the token it replaced", async () => {
+			const owner = acquired(
+				await acquireIdempotencyRecord(ctx(), {
+					scope,
+					key: "idem_renew",
+					requestHash,
+					lockedUntil: new Date(Date.now() + 1_000),
+				}),
+			);
+			const original = owner.record.locked_until!;
+
+			const renewed = await renewIdempotencyLock(ctx(), {
+				recordId: owner.record.id,
+				lockToken: original,
+			});
+
+			expect(renewed).toBeGreaterThan(original);
+			await expect(
+				completeIdempotencyRecord(ctx(), {
+					recordId: owner.record.id,
+					lockToken: original,
+					responseBody: { id: "pi_old_token" },
+					responseStatus: 200,
+				}),
+			).rejects.toBeInstanceOf(IdempotencyOwnershipLostError);
+			const completed = await completeIdempotencyRecord(ctx(), {
+				recordId: owner.record.id,
+				lockToken: renewed,
+				responseBody: { id: "pi_renewed" },
+				responseStatus: 200,
+			});
+			expect(completed.status).toBe("completed");
+		});
+
+		test("refuses to renew a lock another request took over", async () => {
+			const ownerA = acquired(
+				await acquireIdempotencyRecord(ctx(), {
+					scope,
+					key: "idem_renew_lost",
+					requestHash,
+					lockedUntil: new Date(Date.now() - 1_000),
+				}),
+			);
+			const ownerB = acquired(
+				await acquireIdempotencyRecord(ctx(), {
+					scope,
+					key: "idem_renew_lost",
+					requestHash,
+					lockedUntil: new Date(Date.now() + 60_000),
+				}),
+			);
+
+			await expect(
+				renewIdempotencyLock(ctx(), {
+					recordId: ownerA.record.id,
+					lockToken: ownerA.record.locked_until!,
+				}),
+			).rejects.toBeInstanceOf(IdempotencyOwnershipLostError);
+			const completed = await completeIdempotencyRecord(ctx(), {
+				recordId: ownerB.record.id,
+				lockToken: ownerB.record.locked_until!,
+				responseBody: { id: "pi_winner" },
+				responseStatus: 200,
+			});
+			expect(completed.status).toBe("completed");
 		});
 
 		test("rolls back the enclosing transaction when a stale completion throws", async () => {

@@ -1,4 +1,4 @@
-import { ApiError } from "@senly/errors";
+import { ApiError, IdempotencyOwnershipLostError } from "@senly/errors";
 import { transitionInvoice } from "@senly/machines/invoice/invoice.transition.machine";
 import type { InvoiceStatus } from "@senly/shared";
 import {
@@ -1870,8 +1870,11 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 							ctx.context,
 							queues,
 							confirmedPaymentIntent,
+							{ beforeEnqueue: claimed.renew },
 						).catch((error: unknown) => {
-							throw new PaymentPromptEnqueueError(error);
+							throw error instanceof IdempotencyOwnershipLostError
+								? error
+								: new PaymentPromptEnqueueError(error);
 						});
 						await claimed.complete(result, 200);
 

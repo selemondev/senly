@@ -4,6 +4,7 @@ import {
 	ApiError,
 	IdempotencyKeyRequiredError,
 	IdempotencyKeyReuseError,
+	IdempotencyOwnershipLostError,
 	paymentErrorFor,
 } from "@senly/errors";
 import {
@@ -61,6 +62,7 @@ import {
 	findIdempotencyReplay,
 	idempotencyRequestHashes,
 	readIdempotencyKey,
+	renewIdempotencyLock,
 	settleIdempotencyFailure,
 	violatesConstraint,
 } from "@/core/idempotency";
@@ -1863,7 +1865,13 @@ export const confirmPaymentIntent = (rateLimiter: RateLimiters) =>
 					},
 				);
 
+				let lockToken = idempotency.lockToken;
 				try {
+					lockToken = await renewIdempotencyLock(ctx.context, {
+						recordId: idempotency.recordId,
+						lockToken,
+					});
+					acquiredIdempotencyLockToken = lockToken;
 					await initiateProviderPayment(requirePaymentQueues(ctx), result);
 				} catch (error) {
 					const reverted = await revertUnsentConfirmation(ctx, existing);
@@ -1871,13 +1879,15 @@ export const confirmPaymentIntent = (rateLimiter: RateLimiters) =>
 						event: reverted.event,
 						scope: "payment_intent.confirm_reverted",
 					});
-					throw new PaymentPromptEnqueueError(error);
+					throw error instanceof IdempotencyOwnershipLostError
+						? error
+						: new PaymentPromptEnqueueError(error);
 				}
 				acquiredIdempotencyRecordId = null;
 				acquiredIdempotencyLockToken = null;
 				await completeIdempotencyRecord(ctx.context, {
 					recordId: idempotency.recordId,
-					lockToken: idempotency.lockToken,
+					lockToken,
 					responseBody: result,
 					responseStatus: 200,
 				});
