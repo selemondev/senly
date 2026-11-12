@@ -279,9 +279,6 @@ const createEventIfMissing = async (
 	await internalAdapter.createEvent(eventInput);
 };
 
-const c2bPaymentIntentSucceededEventKey = (providerTransactionId: string) =>
-	`${EventsEnum.PAYMENT_INTENT_UPDATED}:${PaymentProviders.DARAJA}:${providerTransactionId}:payment_intent_succeeded`;
-
 const c2bTransactionCreatedEventKey = (providerTransactionId: string) =>
 	generateEventIdempotencyKey(
 		EventsEnum.TRANSACTION_CREATED,
@@ -358,11 +355,7 @@ const buildC2BReceiptInput = (
 });
 
 const primaryC2BEvent = (events: CreateEventInput[]) =>
-	events.find(
-		(event) =>
-			event.type === EventsEnum.PAYMENT_INTENT_UPDATED &&
-			String(event.idempotency_key ?? "").includes(":payment_intent_succeeded"),
-	) ??
+	events.find((event) => event.type === EventsEnum.PAYMENT_INTENT_SUCCEEDED) ??
 	events.find((event) => event.type === EventsEnum.PAYMENT_INTENT_CREATED) ??
 	events[0] ??
 	null;
@@ -712,47 +705,32 @@ const confirmMatchedDarajaC2BPaymentOnce = async (
 					}
 				}
 
+				const succeededEvent = (): CreateEventInput => ({
+					type: EventsEnum.PAYMENT_INTENT_SUCCEEDED,
+					data: { payment_intent: paymentIntent },
+					object_type: "payment_intent",
+					object_id: paymentIntent.id,
+					api_version: ctx.context.version,
+					request_id: ctx.context.requestId,
+					idempotency_key: generateEventIdempotencyKey(
+						EventsEnum.PAYMENT_INTENT_SUCCEEDED,
+						paymentIntent.id,
+					),
+				});
 				if (paymentIntentSucceeded) {
-					events.push({
-						type: EventsEnum.PAYMENT_INTENT_UPDATED,
-						data: {
-							payment_intent: paymentIntent,
-							previous_attributes: {
-								status: previousPaymentIntentStatus,
-							},
-						},
-						object_type: "payment_intent",
-						object_id: paymentIntent.id,
-						api_version: ctx.context.version,
-						request_id: ctx.context.requestId,
-						idempotency_key: c2bPaymentIntentSucceededEventKey(
-							result.callback.transaction_id,
-						),
-					});
+					events.push(succeededEvent());
 				} else if (
 					paymentIntent.status === PaymentIntentStatus.SUCCEEDED &&
 					paymentIntent.provider_transaction_id ===
 						result.callback.transaction_id &&
 					!(await ctx.context.internalAdapter.findEventByIdempotencyKey(
-						c2bPaymentIntentSucceededEventKey(result.callback.transaction_id),
+						generateEventIdempotencyKey(
+							EventsEnum.PAYMENT_INTENT_SUCCEEDED,
+							paymentIntent.id,
+						),
 					))
 				) {
-					events.push({
-						type: EventsEnum.PAYMENT_INTENT_UPDATED,
-						data: {
-							payment_intent: paymentIntent,
-							previous_attributes: {
-								status: previousPaymentIntentStatus,
-							},
-						},
-						object_type: "payment_intent",
-						object_id: paymentIntent.id,
-						api_version: ctx.context.version,
-						request_id: ctx.context.requestId,
-						idempotency_key: c2bPaymentIntentSucceededEventKey(
-							result.callback.transaction_id,
-						),
-					});
+					events.push(succeededEvent());
 				}
 
 				let transaction =
