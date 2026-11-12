@@ -14,6 +14,7 @@ import {
 	Price,
 	Product,
 	SubscriptionStatus,
+	TestClockStatus,
 	UsageAggregation,
 } from "@senly/shared";
 import { uuidv7 } from "uuidv7";
@@ -122,7 +123,7 @@ const bind = (runtime: DatabaseRuntime, queues: InternalQueues): Backend => {
 		options,
 		version: DEFAULT_VERSION,
 		appName: "parity",
-		dunning: resolveDunningConfig(),
+		dunning: resolveDunningConfig(undefined),
 		baseURL: "https://merchant.example.com",
 		tunnelURL: "",
 		adapter,
@@ -278,7 +279,6 @@ describeLive("billing flows behave the same on MySQL and PostgreSQL", () => {
 		result_code: 0,
 		result_description: "The service request is processed successfully.",
 		amount,
-		raw_callback: {},
 	});
 
 	it.each(DIALECTS)(
@@ -342,10 +342,14 @@ describeLive("billing flows behave the same on MySQL and PostgreSQL", () => {
 			});
 			const results = await Promise.all(
 				[0, 1].map(() =>
-					internal.transitionTestClock(clock.id, ["READY", "FAILED"], {
-						status: "ADVANCING",
-						advance_target: new Date("2030-02-01Z"),
-					}),
+					internal.transitionTestClock(
+						clock.id,
+						[TestClockStatus.READY, TestClockStatus.FAILED],
+						{
+							status: TestClockStatus.ADVANCING,
+							advance_target: new Date("2030-02-01Z"),
+						},
+					),
 				),
 			);
 			expect(results.filter(Boolean)).toHaveLength(1);
@@ -793,22 +797,22 @@ describeLive("billing flows behave the same on MySQL and PostgreSQL", () => {
 			const endSeconds = Math.floor(end.getTime() / 1000);
 			await Promise.all(
 				Array.from({ length: 40 }, (_, index) =>
-					internal.createUsageEvent(
-						usageEventCreateSchema.parse({
+					internal.createUsageEvent({
+						...usageEventCreateSchema.parse({
 							external_customer_id: customer.external_id,
 							event_name: meter.event_name,
 							properties: { quantity: 1 + Math.floor(next() * 1_000) },
 							idempotency_key: `usage-${dialect}-${seq}-${month}-${index}`,
-							timestamp: new Date(
-								(index === 0
-									? startSeconds
-									: index === 1
-										? endSeconds
-										: startSeconds +
-											Math.floor(next() * (endSeconds - startSeconds))) * 1000,
-							),
 						}),
-					),
+						timestamp: new Date(
+							(index === 0
+								? startSeconds
+								: index === 1
+									? endSeconds
+									: startSeconds +
+										Math.floor(next() * (endSeconds - startSeconds))) * 1000,
+						),
+					}),
 				),
 			);
 			await internal.createRenewalInvoice(subscriptionId, { start, end });

@@ -4,6 +4,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { createSenly } from "@/core/init";
 import { resetRedis } from "@/core/redis";
+import type { SenlyOptions } from "@/core/types/init";
 import type { Payment } from "@/core/types/payment";
 import type { TestRedis } from "@/test-support/redis-harness";
 import {
@@ -40,7 +41,7 @@ describeRedis("studio-mode boot", () => {
 
 	let redis: TestRedis;
 	let client: Redis;
-	let senly: Payment<never> | undefined;
+	let senly: Payment | undefined;
 
 	beforeAll(async () => {
 		redis = await createTestRedis();
@@ -78,7 +79,7 @@ describeRedis("studio-mode boot", () => {
 
 	it("boots the context without registering schedulers", async () => {
 		// SAFETY: the stub adapter implements only the factory shape, which a studio boot never invokes.
-		senly = await createSenly({
+		senly = await createSenly<SenlyOptions>({
 			appName: "studio-boot-test",
 			baseURL: "http://127.0.0.1:0",
 			secret:

@@ -25,13 +25,16 @@ const drained = () => {
 	const drain = (batch: LogDrainRecord[]) => {
 		records.push(...batch);
 	};
+	const requestLogsOf = (event: WideEvent): Array<{ message?: string }> =>
+		Array.isArray(event.requestLogs) ? event.requestLogs : [];
 	const find = (message: string) =>
 		records
 			.map((record) => record.event)
 			.find(
 				(event) =>
-					event.requestLogs?.some((log) => log.message === message) ||
-					event.error?.message === message,
+					requestLogsOf(event).some((log) => log.message === message) ||
+					(event.error as { message?: string } | undefined)?.message ===
+						message,
 			);
 	return { drain, find };
 };

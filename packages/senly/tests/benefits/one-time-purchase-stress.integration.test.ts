@@ -38,6 +38,7 @@ import { meterCreateSchema } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import type { DirectEndpoint } from "@/test-support/direct-endpoint";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -53,8 +54,6 @@ const rateLimiters = {
 	update: passthrough,
 	delete: passthrough,
 } as unknown as RateLimiters;
-
-type DirectEndpoint = (input: Record<string, unknown>) => Promise<unknown>;
 
 const mulberry32 = (seed: number) => {
 	let state = seed >>> 0;
@@ -246,7 +245,6 @@ describe.skipIf(skip !== null)(
 					provider_event_payload_hash: `hash-${randomUUID()}`,
 					result_code: resultCode,
 					result_description: resultCode === 0 ? "accepted" : "declined",
-					raw_callback: {},
 				},
 				context,
 				kit.internalAdapter,
@@ -264,7 +262,6 @@ describe.skipIf(skip !== null)(
 					provider_event_payload_hash: `hash-${randomUUID()}`,
 					result_code: "Declined",
 					result_description: "declined",
-					raw_callback: {},
 				},
 				context,
 				kit.internalAdapter,

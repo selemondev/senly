@@ -119,7 +119,11 @@ describe.skipIf(skip !== null)(
 			return { customer, product, price };
 		};
 
-		const bodyFor = (mode: string, customerId: string, priceId: string) => ({
+		const bodyFor = (
+			mode: "PAYMENT" | "SUBSCRIPTION",
+			customerId: string,
+			priceId: string,
+		) => ({
 			mode,
 			customer_id: customerId,
 			success_url: "/billing/success",
@@ -193,7 +197,7 @@ describe.skipIf(skip !== null)(
 			const { customer, price } = await seed(Price.ONE_TIME);
 			const call = {
 				body: bodyFor("PAYMENT", customer.id, price.id),
-				headers: { "idempotency-key": `studio-${randomUUID()}` },
+				headers: new Headers({ "idempotency-key": `studio-${randomUUID()}` }),
 			};
 
 			const first = (await api.checkout.sessions.create(

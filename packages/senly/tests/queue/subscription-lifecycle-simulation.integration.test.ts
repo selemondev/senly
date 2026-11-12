@@ -421,7 +421,6 @@ describe.skipIf(skip !== null)(
 						result_code: resultCode,
 						result_description: resultCode === 0 ? "Success" : "Cancelled",
 						amount: quantizeToShillingMinorUnits(invoice.amount_due),
-						raw_callback: {},
 					},
 					context,
 					kit.internalAdapter,
@@ -823,6 +822,7 @@ describe.skipIf(skip !== null)(
 						) {
 							await kit.internalAdapter.cancelSubscription(rawId, {
 								cancel_at_period_end: true,
+								prorate: false,
 							});
 							trace.push(`${now.toISOString()} cancel at period end`);
 						} else if (action === "cancel_now" && now >= cancelsFrom) {

@@ -1,3 +1,4 @@
+import { TestClockStatus } from "@senly/shared";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import type { TestDatabase } from "@/test-support/pg-harness";
@@ -26,10 +27,14 @@ describe.skipIf(skip !== null)("test clock adapter (real PostgreSQL)", () => {
 		});
 		const results = await Promise.all(
 			[0, 1].map(() =>
-				kit.internalAdapter.transitionTestClock(clock.id, ["READY", "FAILED"], {
-					status: "ADVANCING",
-					advance_target: new Date("2030-02-01Z"),
-				}),
+				kit.internalAdapter.transitionTestClock(
+					clock.id,
+					[TestClockStatus.READY, TestClockStatus.FAILED],
+					{
+						status: TestClockStatus.ADVANCING,
+						advance_target: new Date("2030-02-01Z"),
+					},
+				),
 			),
 		);
 		expect(results.filter(Boolean)).toHaveLength(1);

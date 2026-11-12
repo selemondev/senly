@@ -8,6 +8,7 @@ import {
 	updateLicenseKey,
 	validateLicenseKey,
 } from "@/core/api/routes/license-keys/index";
+import type { LicenseKeyValidateRequest } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
 
@@ -363,7 +364,8 @@ describe("POST /license_keys/validate (usage enforcement)", () => {
 		);
 		const res = (await validateLicenseKey(stubRateLimiters)({
 			params: {},
-			body: { key: "SENLY-RAW-KEY" },
+			// SAFETY: the schema defaults increment_usage; the endpoint types the parsed body.
+			body: { key: "SENLY-RAW-KEY" } as LicenseKeyValidateRequest,
 			context: buildContext(adapter),
 			asResponse: true,
 		})) as Response;
@@ -382,7 +384,7 @@ describe("license-key activations endpoints", () => {
 		const endpoint = listLicenseKeyActivations(stubRateLimiters);
 		const res = (await endpoint({
 			params: { id: KEY_ID },
-			query: {},
+			query: { limit: 10 },
 			context: buildContext(adapter),
 			asResponse: true,
 		})) as Response;
@@ -398,7 +400,7 @@ describe("license-key activations endpoints", () => {
 		const err = await expectApiError(() =>
 			endpoint({
 				params: { id: MISSING_KEY_ID },
-				query: {},
+				query: { limit: 10 },
 				context: buildContext(adapter),
 				asResponse: true,
 			}),

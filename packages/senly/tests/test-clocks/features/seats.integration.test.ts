@@ -100,10 +100,12 @@ describe.skipIf(unavailable !== null)(
 			expect(firstIntent?.status).toBe("REQUIRES_CONFIRMATION");
 			await created(`/payment_intents/${firstIntent?.id}/confirm`, {});
 			const item = subscription.items[0];
+			if (!item) throw new Error("The subscription has no items");
 			const [firstInvoice] = await app.waitFor(
 				() => invoicesFor(subscription.id),
-				(rows) => rows.length === 1 && rows[0].status === "PAID",
+				(rows) => rows.length === 1 && rows[0]?.status === "PAID",
 			);
+			if (!firstInvoice) throw new Error("No first invoice");
 			expect(firstInvoice).toMatchObject({ total: 2 * SEAT_PRICE });
 
 			for (const seat of ["amina", "baraka"]) {

@@ -139,7 +139,7 @@ describe.skipIf(skip !== null)("meter events (real PostgreSQL)", () => {
 		const response = (await (
 			createMeterEvent(rateLimiters) as unknown as DirectEndpoint
 		)({ body, context, asResponse: true })) as Response;
-		const stored = await kit.adapter.findOne<{ timestamp: Date }>({
+		const stored = await kit.adapter.findOne({
 			model: "usage_events",
 			where: [{ field: "idempotency_key", value: body.idempotency_key }],
 		});
@@ -396,7 +396,7 @@ describe.skipIf(skip !== null)("meter events (real PostgreSQL)", () => {
 					return { code: cause.errorCode, status: cause.statusCode };
 				},
 			);
-			const stored = await kit.adapter.findOne<{ timestamp: Date }>({
+			const stored = await kit.adapter.findOne({
 				model: "usage_events",
 				where: [{ field: "idempotency_key", value: body.idempotency_key }],
 			});
@@ -430,7 +430,7 @@ describe.skipIf(skip !== null)("meter events (real PostgreSQL)", () => {
 			if (!(cause instanceof ApiError)) throw error;
 			return { code: cause.errorCode, status: cause.statusCode };
 		});
-		const stored = await kit.adapter.findMany<{ id: string }>({
+		const stored = await kit.adapter.findMany({
 			model: "usage_events",
 			where: [{ field: "idempotency_key", value: body.idempotency_key }],
 		});

@@ -15,7 +15,6 @@ const memoryRedis = () => {
 		get: async <T>(key: string) => (store.get(key) ?? null) as T | null,
 		set: async <T>(key: string, value: T) => {
 			store.set(key, value);
-			return "OK";
 		},
 	};
 };

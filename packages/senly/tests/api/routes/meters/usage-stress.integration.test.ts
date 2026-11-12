@@ -306,15 +306,15 @@ describe.skipIf(skip !== null)(
 			timestamp: Date,
 			idempotencyKey = `usage-${randomUUID()}`,
 		) =>
-			kit.internalAdapter.createUsageEvent(
-				usageEventCreateSchema.parse({
+			kit.internalAdapter.createUsageEvent({
+				...usageEventCreateSchema.parse({
 					external_customer_id: externalId,
 					event_name: eventName,
 					properties,
 					idempotency_key: idempotencyKey,
-					timestamp,
 				}),
-			);
+				timestamp,
+			});
 
 		const expectApiError = async (operation: () => Promise<unknown>) => {
 			try {
@@ -948,7 +948,7 @@ describe.skipIf(skip !== null)(
 						const period = await kit.internalAdapter.advanceSubscriptionPeriod(
 							subscription.id,
 							{
-								expectedStatus: SubscriptionStatus.ACTIVE,
+								expectedStatuses: [SubscriptionStatus.ACTIVE],
 								expectedPeriodEnd: periodEnd,
 							},
 						);
@@ -1102,7 +1102,7 @@ describe.skipIf(skip !== null)(
 
 			const invoice = await runWithTransaction(kit.adapter, async () => {
 				await kit.internalAdapter.advanceSubscriptionPeriod(subscription.id, {
-					expectedStatus: SubscriptionStatus.ACTIVE,
+					expectedStatuses: [SubscriptionStatus.ACTIVE],
 					expectedPeriodEnd: periodEnd,
 				});
 				const renewal = await kit.internalAdapter.createRenewalInvoice(

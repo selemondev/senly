@@ -44,7 +44,9 @@ describe.skipIf(skip !== null)(
 
 		beforeAll(async () => {
 			app = await createTestClockApp();
-			queues = await app.senly.$queues;
+			const appQueues = await app.senly.$queues;
+			if (!appQueues) throw new Error("the app exposes no queues");
+			queues = appQueues;
 		}, 120_000);
 
 		afterAll(async () => {
@@ -169,7 +171,6 @@ describe.skipIf(skip !== null)(
 					result_description:
 						resultCode === 0 ? "Success" : "Request cancelled",
 					amount: quantizeToShillingMinorUnits(invoice.amount_due),
-					raw_callback: {},
 				},
 				app.context,
 				app.context.internalAdapter,

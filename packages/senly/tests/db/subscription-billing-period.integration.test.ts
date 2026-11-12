@@ -218,7 +218,7 @@ describe.skipIf(skip !== null)(
 				);
 				expect(
 					await advanceEnds(subscription.id, 3, {
-						expectedStatus: SubscriptionStatus.TRIALING,
+						expectedStatuses: [SubscriptionStatus.TRIALING],
 						newStatus: SubscriptionStatus.ACTIVE,
 					}),
 				).toEqual([

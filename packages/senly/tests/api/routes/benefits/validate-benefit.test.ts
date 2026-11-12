@@ -7,6 +7,7 @@ import type { ResolvedSenlyPlugin } from "@/core/plugins";
 import { github } from "@/core/plugins/github";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
+import type { DirectEndpoint } from "@/test-support/direct-endpoint";
 import { createStagedTransaction } from "@/test-support/staged-transaction";
 
 const passthrough = createPaymentMiddleware(async () => ({}));
@@ -16,8 +17,6 @@ const rateLimiters = {
 	update: passthrough,
 	delete: passthrough,
 } as unknown as RateLimiters;
-
-type DirectEndpoint = (input: Record<string, unknown>) => Promise<unknown>;
 
 const BENEFIT_ID = "ben_01923f3a-7c2e-7000-8000-000000000001";
 const personalRepository = {

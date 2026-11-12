@@ -173,7 +173,6 @@ describe.skipIf(skip !== null)(
 					provider_event_payload_hash: `hash-${seq}`,
 					result_code: 0,
 					result_description: "Reversal accepted",
-					raw_callback: {},
 				},
 				context,
 				kit.internalAdapter,
@@ -278,10 +277,12 @@ describe.skipIf(skip !== null)(
 					kit.internalAdapter.findBenefitGrantsByPaymentIntent(id),
 				),
 			);
-			expect(refundedGrants.map((grant) => grant.status)).toEqual([
+			expect(refundedGrants).toBeDefined();
+			expect(keptGrants).toBeDefined();
+			expect(refundedGrants?.map((grant) => grant.status)).toEqual([
 				BenefitGrantStatus.REVOKED,
 			]);
-			expect(keptGrants.map((grant) => grant.status)).toEqual([
+			expect(keptGrants?.map((grant) => grant.status)).toEqual([
 				BenefitGrantStatus.GRANTED,
 			]);
 		});

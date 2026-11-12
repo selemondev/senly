@@ -233,7 +233,7 @@ describe("a failure raised outside a Daraja error body", () => {
 		expect(classifyProviderInitiationFailure(error)).toEqual(UNKNOWN);
 	});
 
-	test.each([400, 402, 409, 499] as const)(
+	test.each([400, 402, 409, 451] as const)(
 		"an ApiError with status %i and no provider code is a definitive rejection",
 		(status) => {
 			const error = new ApiError("Rejected", "REJECTED", status);

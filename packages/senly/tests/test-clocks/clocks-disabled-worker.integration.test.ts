@@ -125,8 +125,14 @@ describe.skipIf(unavailable !== null)(
 			return rows;
 		};
 
-		const expectFailedOnce = async (jobId: string) => {
+		const requireQueues = async () => {
 			const queues = await senly.$queues;
+			if (!queues) throw new Error("the app exposes no queues");
+			return queues;
+		};
+
+		const expectFailedOnce = async (jobId: string) => {
+			const queues = await requireQueues();
 			await vi.waitFor(
 				async () => {
 					expect(await (await queues.payment.getJob(jobId))?.getState()).toBe(
@@ -251,7 +257,7 @@ describe.skipIf(unavailable !== null)(
 				],
 			);
 
-			const queues = await senly.$queues;
+			const queues = await requireQueues();
 			await enqueueRefundInitiation(queues, {
 				refund_id: refundId,
 				provider: PaymentProviders.DARAJA,

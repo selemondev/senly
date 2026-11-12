@@ -76,6 +76,7 @@ const credits: CustomerStateBenefit = {
 	meter_slug: "api-calls",
 	units: 100,
 	available: 42,
+	credits: [{ grant_id: "bgr_5", remaining: 42, expires_at: null }],
 	grants: [
 		subscriptionGrant("bgr_5", 200, 1_000, false),
 		subscriptionGrant("bgr_6", 300, 2_000, true),

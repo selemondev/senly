@@ -48,7 +48,9 @@ describe("createSlackClient.inviteToChannel", () => {
 
 		expect(result.inviteId).toBe("I01234567");
 
-		const [call] = calls;
+		const call = calls[0];
+
+		if (!call) throw new Error("No request was recorded");
 		expect(call.url).toBe("https://slack.com/api/conversations.inviteShared");
 		expect(call.method).toBe("POST");
 		expect(call.headers?.Authorization).toBe("Bearer xoxb-bot-token");

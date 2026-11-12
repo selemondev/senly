@@ -175,15 +175,16 @@ describe.skipIf(skip !== null)("metered billing (real PostgreSQL)", () => {
 		timestamp: Date,
 		idempotencyKey = `usage-${randomUUID()}`,
 	) =>
-		kit.internalAdapter.createUsageEvent(
-			usageEventCreateSchema.parse({
+		kit.internalAdapter.createUsageEvent({
+			...usageEventCreateSchema.parse({
 				external_customer_id: externalId,
 				event_name: eventName,
 				properties: { quantity },
 				idempotency_key: idempotencyKey,
 				timestamp,
 			}),
-		);
+			timestamp,
+		});
 
 	const expectApiError = async (operation: () => Promise<object>) => {
 		try {

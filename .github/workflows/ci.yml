@@ -54,6 +54,9 @@ jobs:
       - name: Type-check packages
         run: bun run check-types
 
+      - name: Type-check tests
+        run: bun run typecheck:test
+
   build:
     name: Build
     runs-on: ubuntu-latest

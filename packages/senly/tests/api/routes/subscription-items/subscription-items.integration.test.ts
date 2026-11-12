@@ -533,7 +533,7 @@ describe.skipIf(skip !== null)("subscription items (real PostgreSQL)", () => {
 			["create", "adding an item"],
 		] as const)(
 			"%s with ALWAYS_INVOICE charges the proration invoice on a CHARGE_AUTOMATICALLY subscription (%s)",
-			async (action) => {
+			async (action, _label) => {
 				const pushes: string[] = [];
 				vi.spyOn(paymentRegistry, "assertSupports").mockReturnValue({
 					initiate: async (_deps: unknown, intent: { id: string }) => {

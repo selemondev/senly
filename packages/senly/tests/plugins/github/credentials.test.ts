@@ -70,12 +70,19 @@ const NOW = Date.parse("2026-10-25T12:00:00Z");
 
 const decodeJwt = (jwt: string) => {
 	const [header, payload, signature] = jwt.split(".");
+	if (!header || !payload || !signature) throw new Error("Malformed JWT");
 	return {
 		header: JSON.parse(Buffer.from(header, "base64url").toString()),
 		payload: JSON.parse(Buffer.from(payload, "base64url").toString()),
 		signed: `${header}.${payload}`,
 		signature: Buffer.from(signature, "base64url"),
 	};
+};
+
+const requestAt = (calls: RecordedRequest[], index: number) => {
+	const req = calls[index];
+	if (!req) throw new Error(`No request recorded at index ${index}`);
+	return req;
 };
 
 const bearer = (req: RecordedRequest) =>
@@ -393,7 +400,7 @@ describe("app credentials", () => {
 		expect(credentials.kind).toBe("app");
 		await credentials.tokenFor({ owner: "acme", repo: "web" });
 
-		const jwt = decodeJwt(bearer(calls[0]));
+		const jwt = decodeJwt(bearer(requestAt(calls, 0)));
 		expect(jwt.header).toEqual({ alg: "RS256", typ: "JWT" });
 		expect(jwt.payload).toEqual({
 			iat: NOW / 1000 - 60,
@@ -403,7 +410,7 @@ describe("app credentials", () => {
 		expect(
 			verify("RSA-SHA256", Buffer.from(jwt.signed), publicKey, jwt.signature),
 		).toBe(true);
-		expect(bearer(calls[1])).toBe(bearer(calls[0]));
+		expect(bearer(requestAt(calls, 1))).toBe(bearer(requestAt(calls, 0)));
 	});
 
 	it("looks up the repository's installation and returns its access token", async () => {

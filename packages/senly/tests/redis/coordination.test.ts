@@ -46,6 +46,15 @@ class FakeRedis implements RedisClient {
 		return { admitted: true, count: 1, remaining: 0, reset: 1 };
 	}
 
+	async consumeAll(buckets: readonly unknown[]) {
+		return buckets.map(() => ({
+			admitted: true,
+			count: 1,
+			remaining: 0,
+			reset: 1,
+		}));
+	}
+
 	getRawClient(): unknown {
 		return this;
 	}
