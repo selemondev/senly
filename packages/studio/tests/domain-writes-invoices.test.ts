@@ -661,7 +661,7 @@ describe.skipIf(writeSkip !== null)(
 			).toBe("invoice_status_changed");
 		});
 
-		it("marks an open invoice uncollectible, then refuses to void it", async () => {
+		it("marks an open invoice uncollectible, then voids it", async () => {
 			const created = await draft();
 			await createInvoiceLine(senly.$api, created.id, {
 				description: "Support",
@@ -672,10 +672,9 @@ describe.skipIf(writeSkip !== null)(
 			expect(
 				await markInvoiceUncollectible(senly.$api, created.id, nameOf),
 			).toMatchObject({ status: "UNCOLLECTIBLE" });
-			expect(
-				(await rejection(() => voidInvoice(senly.$api, created.id, nameOf)))
-					.code,
-			).toBe("invoice_status_changed");
+			expect(await voidInvoice(senly.$api, created.id, nameOf)).toMatchObject({
+				status: "VOID",
+			});
 
 			const events = await kit.pool.query<{ type: string }>(
 				`select "type" from "events" where "object_id" = $1`,
@@ -686,6 +685,7 @@ describe.skipIf(writeSkip !== null)(
 					"invoice.created",
 					"invoice.finalized",
 					"invoice.marked_uncollectible",
+					"invoice.voided",
 				]),
 			);
 		});
