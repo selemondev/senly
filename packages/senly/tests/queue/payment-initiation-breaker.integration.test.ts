@@ -58,6 +58,38 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 		const emitted: string[] = [];
 		const loggedError = vi.fn();
 
+		const failedWithHookSettled = async <
+			TJob extends { id?: string; getState: () => Promise<string> },
+		>(
+			enqueue: () => Promise<TJob>,
+		) => {
+			type FailedListener = (...args: unknown[]) => unknown;
+			// SAFETY: BullMQ's typed `listeners("failed")` returns the handlers registered with `on("failed")`.
+			const hooks = workers.payment.listeners("failed") as FailedListener[];
+			const hookRuns: unknown[] = [];
+			const observed: FailedListener = (...args) => {
+				for (const hook of hooks) hookRuns.push(hook(...args));
+			};
+			for (const hook of hooks) workers.payment.off("failed", hook);
+			workers.payment.on("failed", observed);
+			loggedError.mockClear();
+			try {
+				const job = await enqueue();
+				await vi.waitFor(
+					async () => {
+						expect(await job.getState()).toBe("failed");
+						expect(hookRuns.length).toBeGreaterThan(0);
+					},
+					{ timeout: 10_000 },
+				);
+				await Promise.all(hookRuns);
+				return job;
+			} finally {
+				workers.payment.off("failed", observed);
+				for (const hook of hooks) workers.payment.on("failed", hook);
+			}
+		};
+
 		beforeAll(async () => {
 			kit = await createTestDatabase();
 			redis = await createTestRedis();
@@ -238,14 +270,11 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			breakers.darajaFn.open();
 			stkPush.mockClear();
 			const { intent } = await createProcessingIntent();
-			const job = await enqueuePaymentInitiation(queues, stkJobData(intent), {
-				timestamp: Date.now() - STK_BREAKER_WAIT_CAP_MS - 1_000,
-				attempts: 1,
-			});
-
-			await vi.waitFor(
-				async () => expect(await job.getState()).toBe("failed"),
-				{ timeout: 10_000 },
+			const job = await failedWithHookSettled(() =>
+				enqueuePaymentInitiation(queues, stkJobData(intent), {
+					timestamp: Date.now() - STK_BREAKER_WAIT_CAP_MS - 1_000,
+					attempts: 1,
+				}),
 			);
 
 			const failed = await queues.payment.getJob(job.id!);
@@ -304,18 +333,11 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			breakers.darajaFn.open();
 			reversalRequest.mockClear();
 			const created = await createProcessingRefund();
-			const job = await enqueueRefundInitiation(
-				queues,
-				refundJobData(created.id),
-				{
+			const job = await failedWithHookSettled(() =>
+				enqueueRefundInitiation(queues, refundJobData(created.id), {
 					timestamp: Date.now() - REVERSAL_BREAKER_WAIT_CAP_MS - 1_000,
 					attempts: 1,
-				},
-			);
-
-			await vi.waitFor(
-				async () => expect(await job.getState()).toBe("failed"),
-				{ timeout: 10_000 },
+				}),
 			);
 
 			const failed = await queues.payment.getJob(job.id!);
@@ -345,32 +367,9 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 					{ context: { provider_code: "400.002.02" } },
 				);
 			});
-			type FailedListener = (...args: unknown[]) => unknown;
-			// SAFETY: BullMQ's typed `listeners("failed")` returns the handlers registered with `on("failed")`.
-			const hooks = workers.payment.listeners("failed") as FailedListener[];
-			const hookRuns: unknown[] = [];
-			const observed: FailedListener = (...args) => {
-				for (const hook of hooks) hookRuns.push(hook(...args));
-			};
-			for (const hook of hooks) workers.payment.off("failed", hook);
-			workers.payment.on("failed", observed);
-			loggedError.mockClear();
-			try {
-				const job = await enqueuePaymentInitiation(queues, stkJobData(intent), {
-					attempts: 3,
-				});
-				await vi.waitFor(
-					async () => {
-						expect(await job.getState()).toBe("failed");
-						expect(hookRuns.length).toBeGreaterThan(0);
-					},
-					{ timeout: 10_000 },
-				);
-				await Promise.all(hookRuns);
-			} finally {
-				workers.payment.off("failed", observed);
-				for (const hook of hooks) workers.payment.on("failed", hook);
-			}
+			await failedWithHookSettled(() =>
+				enqueuePaymentInitiation(queues, stkJobData(intent), { attempts: 3 }),
+			);
 			const stored = await kit.internalAdapter.findPaymentIntentById(intent.id);
 			const { rows } = await kit.pool.query(
 				"select id from events where type = 'payment_intent.failed' and object_id = $1",
@@ -380,7 +379,13 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			expect({
 				status: stored?.status,
 				error: stored?.last_error ?? null,
-				claimed: stored?.provider_metadata?.initiation_sent_attempt,
+				claimed: // SAFETY: the initiation claim is stored in the intent's provider_metadata JSON.
+					(
+						stored?.provider_metadata as
+							| { initiation_sent_attempt?: number }
+							| null
+							| undefined
+					)?.initiation_sent_attempt,
 				failedEvents: rows.length,
 				hookErrors: loggedError.mock.calls.filter(
 					([, fields]) =>
