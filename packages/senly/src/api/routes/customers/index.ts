@@ -4,9 +4,6 @@ import {
 	ApiError,
 	InvalidTimeZoneError,
 	TestClockCustomerImmutableError,
-	TestClockCustomerLimitError,
-	TestClockNotFoundError,
-	TestClocksDisabledError,
 } from "@senly/errors";
 import { AuditAction, AuditActor, EventsEnum } from "@senly/shared";
 
@@ -59,27 +56,11 @@ import {
 } from "@/core/schemas";
 import { canApplySubscriptionEvent } from "@/core/subscriptions/lifecycle";
 import { canonicalTimeZone } from "@/core/subscriptions/zoned-time";
+import { assertTestClockAcceptsCustomer } from "@/core/test-clocks/limits";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
 
 import { createPaymentEndpoint } from "../..";
-
-const TEST_CLOCK_CUSTOMER_LIMIT = 100;
-
-// The count runs outside the insert's transaction, so two racing creates can land one customer over.
-const assertTestClockAcceptsCustomer = async (
-	context: PaymentContext,
-	testClockId: string,
-) => {
-	if (!context.options.testClocks) throw new TestClocksDisabledError();
-	const clock = await context.internalAdapter.findTestClockById(testClockId);
-	if (!clock) throw new TestClockNotFoundError(testClockId);
-	const customers =
-		await context.internalAdapter.countTestClockCustomers(testClockId);
-	if (customers >= TEST_CLOCK_CUSTOMER_LIMIT) {
-		throw new TestClockCustomerLimitError(testClockId);
-	}
-};
 
 const customerResponseSchema: BetterCallOpenAPISchema = {
 	type: "object",

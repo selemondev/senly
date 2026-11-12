@@ -5,12 +5,15 @@ import { buildEventData, getApiEventMeta } from "@/core/api/utils/event-schema";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
+import { runWithClock } from "@/core/context/clock";
 import type {
 	CheckoutSessionCreateRequest,
 	CheckoutSessionResponse,
 	CustomerResponse,
 	EventResponse,
 } from "@/core/schemas";
+import { assertTestClockAcceptsCustomer } from "@/core/test-clocks/limits";
+import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
 import type { PaymentContext } from "@/core/types/context";
 import type { Metadata } from "@/core/utils/metadata";
 
@@ -19,7 +22,11 @@ type EndpointCtx = {
 	request?: Request;
 };
 
-export type GuestBuyer = { email: string; name: string | null };
+export type GuestBuyer = {
+	email: string;
+	name: string | null;
+	test_clock_id?: string | null;
+};
 
 const guestFirstName = (email: string, name: string | null): string =>
 	(name?.split(/\s+/)[0] ?? email.split("@")[0] ?? "Customer").slice(0, 50) ||
@@ -44,6 +51,7 @@ const createGuestCustomer = async (
 					first_name: guestFirstName(input.email, input.name),
 					last_name: lastName || undefined,
 					metadata: { created_by: "checkout" },
+					...(input.test_clock_id && { test_clock_id: input.test_clock_id }),
 				}),
 			event: (customer) => ({
 				type: EventsEnum.CUSTOMER_CREATED,
@@ -185,8 +193,22 @@ export const createCheckoutSessionForVisitor = async (
 		allow_promotion_codes: boolean;
 		trial_period_days: number | null;
 		payment_link_id: string;
+		test_clock_id: string | null;
 		metadata: Record<string, unknown> | null;
 	},
+): Promise<CheckoutSessionResponse> => {
+	if (input.test_clock_id) {
+		await assertTestClockAcceptsCustomer(ctx.context, input.test_clock_id);
+	}
+	return runWithClock(
+		await resolveRowClock(ctx.context.internalAdapter, input.test_clock_id),
+		() => openVisitorSession(ctx, input),
+	);
+};
+
+const openVisitorSession = async (
+	ctx: EndpointCtx,
+	input: Parameters<typeof createCheckoutSessionForVisitor>[1],
 ): Promise<CheckoutSessionResponse> => {
 	const productIds = new Set<string>();
 	for (const item of input.line_items) {
@@ -203,7 +225,13 @@ export const createCheckoutSessionForVisitor = async (
 			: [];
 	return createCheckoutSessionRecord(ctx, {
 		mode: input.mode,
-		buyer: { guest: { email: input.email, name: input.name } },
+		buyer: {
+			guest: {
+				email: input.email,
+				name: input.name,
+				test_clock_id: input.test_clock_id,
+			},
+		},
 		line_items: input.line_items,
 		success_url: input.success_url,
 		cancel_url: input.cancel_url,
