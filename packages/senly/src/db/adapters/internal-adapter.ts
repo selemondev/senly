@@ -3678,7 +3678,10 @@ export const createInternalAdapter = (
 		M extends
 			| "customer_meter_credit_remainders"
 			| "customer_meter_credit_allocations"
-			| "customer_meter_credit_consumptions",
+			| "customer_meter_credit_consumptions"
+			| "payment_intents"
+			| "webhook_endpoints"
+			| "webhook_deliveries",
 	>(
 		model: M,
 		where: Where[],
@@ -11806,7 +11809,7 @@ export const createInternalAdapter = (
 		},
 
 		findPaymentIntentsByInvoice: async (invoiceId) => {
-			const results = await findMany("payment_intents", [
+			const results = await findEveryRow("payment_intents", [
 				{ field: "invoice_id", value: invoiceId },
 			]);
 			return results.map(paymentIntentResponse);
