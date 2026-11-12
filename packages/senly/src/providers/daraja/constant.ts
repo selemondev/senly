@@ -50,7 +50,8 @@ const leaseWaitTimeouts = new WeakSet<ApiError>();
 
 const isStale = (cached: TokenData): boolean => {
 	return (
-		realClock.now().getTime() >= cached.expiresAt - config.refreshThreshold
+		realClock.now().getTime() >=
+		(cached.refreshAt ?? cached.expiresAt - config.refreshThreshold)
 	);
 };
 
@@ -68,18 +69,26 @@ const sleep = (ms: number): Promise<void> => {
 	return wait.promise;
 };
 
+type TokenResponse = {
+	access_token?: string;
+	expires_in?: string | number;
+};
+
 type TokenAttempt =
-	| { accessToken: string }
+	| { accessToken: string; lifetimeMs: number }
 	| { reason: string; retryable: boolean };
 
 const requestToken = async (credentials: string): Promise<TokenAttempt> => {
 	try {
-		const { data, error } = await $tokenFetch<TokenData>("/oauth/v1/generate", {
-			method: "GET",
-			headers: { Authorization: `Basic ${credentials}` },
-			query: { grant_type: "client_credentials" },
-			timeout: config.timeout,
-		});
+		const { data, error } = await $tokenFetch<TokenResponse>(
+			"/oauth/v1/generate",
+			{
+				method: "GET",
+				headers: { Authorization: `Basic ${credentials}` },
+				query: { grant_type: "client_credentials" },
+				timeout: config.timeout,
+			},
+		);
 		if (error) {
 			return {
 				reason: error.message ?? `${error.status} ${error.statusText}`,
@@ -89,7 +98,10 @@ const requestToken = async (credentials: string): Promise<TokenAttempt> => {
 		if (!data?.access_token) {
 			return { reason: "response missing access_token", retryable: true };
 		}
-		return { accessToken: data.access_token };
+		return {
+			accessToken: data.access_token,
+			lifetimeMs: lifetimeFrom(data.expires_in),
+		};
 	} catch (cause) {
 		return {
 			reason: cause instanceof Error ? cause.message : String(cause),
@@ -98,14 +110,23 @@ const requestToken = async (credentials: string): Promise<TokenAttempt> => {
 	}
 };
 
-const fetchToken = async (deadline: number): Promise<string> => {
+const lifetimeFrom = (expiresIn: unknown): number => {
+	const seconds = Number(expiresIn);
+	return Number.isFinite(seconds) && seconds > 0
+		? Math.min(seconds * 1000, config.ttl)
+		: config.ttl;
+};
+
+const fetchToken = async (
+	deadline: number,
+): Promise<{ accessToken: string; lifetimeMs: number }> => {
 	const credentials = Buffer.from(
 		`${ENV.DARAJA_CONSUMER_KEY}:${ENV.DARAJA_CONSUMER_SECRET}`,
 	).toString("base64");
 
 	for (let attempt = 0; ; attempt += 1) {
 		const result = await requestToken(credentials);
-		if ("accessToken" in result) return result.accessToken;
+		if ("accessToken" in result) return result;
 		const delay = Math.min(config.retryDelay * 2 ** attempt, MAX_RETRY_DELAY);
 		if (
 			!result.retryable ||
@@ -121,10 +142,13 @@ const fetchToken = async (deadline: number): Promise<string> => {
 };
 
 const issueToken = async (deadline: number): Promise<TokenData> => {
-	const accessToken = await fetchToken(deadline);
+	const { accessToken, lifetimeMs } = await fetchToken(deadline);
+	const issuedAt = realClock.now().getTime();
 	return {
 		access_token: accessToken,
-		expiresAt: realClock.now().getTime() + config.ttl,
+		expiresAt: issuedAt + lifetimeMs,
+		refreshAt:
+			issuedAt + lifetimeMs - Math.min(config.refreshThreshold, lifetimeMs / 2),
 	};
 };
 
