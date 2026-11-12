@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import {
 	ApiError,
 	CHECKOUT_PROMPT_PENDING_GUIDANCE,
@@ -680,7 +682,14 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 			} = ctx.body;
 
 			const idempotencyKey = readIdempotencyKey(ctx) ?? "";
-			const idempotencyScope = `checkout_session.create:${customer_id ?? customer_email?.toLowerCase()}`;
+			const scopeSubject =
+				customer_id ??
+				(customer_email == null
+					? undefined
+					: createHash("sha256")
+							.update(customer_email.toLowerCase())
+							.digest("hex"));
+			const idempotencyScope = `checkout_session.create:${scopeSubject}`;
 			if (!idempotencyKey) {
 				throw new IdempotencyKeyRequiredError(idempotencyScope);
 			}
