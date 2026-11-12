@@ -27,7 +27,7 @@ import { addPrefix, toUnix } from "@/core/db/utils";
 import {
 	claimIdempotencyRecord,
 	completeIdempotencyRecord,
-	hashIdempotencyRequest,
+	idempotencyRequestHashes,
 	isUniqueConstraintViolation,
 	readIdempotencyKey,
 	settleIdempotencyFailure,
@@ -834,7 +834,7 @@ export const rotateWebhookEndpointSecret = (rateLimiter: RateLimiters) =>
 					const idempotency = await claimIdempotencyRecord(ctx.context, {
 						scope: `webhook_endpoint.rotate_secret:${id}`,
 						key: idempotencyKey,
-						requestHash: hashIdempotencyRequest({
+						...idempotencyRequestHashes({
 							id,
 							expires_in_hours,
 							secret: secret ?? null,

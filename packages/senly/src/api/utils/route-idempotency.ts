@@ -8,7 +8,7 @@ import {
 	claimIdempotencyRecord,
 	completeIdempotencyRecord,
 	findIdempotencyReplay,
-	hashIdempotencyRequest,
+	idempotencyRequestHashes,
 	readIdempotencyKey,
 	settleIdempotencyFailure,
 } from "@/core/idempotency";
@@ -66,7 +66,7 @@ export const findOptionalIdempotencyReplay = async <TResponse>(
 	const replay = await findIdempotencyReplay(ctx.context, {
 		scope: params.scope,
 		key,
-		requestHash: hashIdempotencyRequest(params.request),
+		...idempotencyRequestHashes(params.request),
 	});
 	if (!replay) return null;
 	return {
@@ -86,7 +86,7 @@ export const claimOptionalIdempotencyKey = async <TResponse>(
 	const claim = await claimIdempotencyRecord(ctx.context, {
 		scope: params.scope,
 		key,
-		requestHash: hashIdempotencyRequest(params.request),
+		...idempotencyRequestHashes(params.request),
 	});
 	if (claim.kind === "replay") {
 		return {

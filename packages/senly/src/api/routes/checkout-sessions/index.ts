@@ -75,7 +75,7 @@ import {
 	claimIdempotencyRecord,
 	completeIdempotencyRecord,
 	findIdempotencyReplay,
-	hashIdempotencyRequest,
+	idempotencyRequestHashes,
 	readIdempotencyKey,
 	settleIdempotencyFailure,
 } from "@/core/idempotency";
@@ -688,7 +688,7 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 				throw new IdempotencyKeyRequiredError(idempotencyScope);
 			}
 
-			const requestHash = hashIdempotencyRequest({
+			const requestHashes = idempotencyRequestHashes({
 				mode,
 				customer_id: customer_id ?? null,
 				customer_email: customer_email ?? null,
@@ -707,7 +707,7 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 			const replay = await findIdempotencyReplay(ctx.context, {
 				scope: idempotencyScope,
 				key: idempotencyKey,
-				requestHash,
+				...requestHashes,
 			});
 			if (replay) {
 				return ctx.json(
@@ -873,7 +873,7 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 					const idempotency = await claimIdempotencyRecord(ctx.context, {
 						scope: idempotencyScope,
 						key: idempotencyKey,
-						requestHash,
+						...requestHashes,
 					});
 
 					if (idempotency.kind === "replay") {
