@@ -5,6 +5,7 @@
     "declaration": false,
     "emitDeclarationOnly": false,
     "noEmit": true,
+    "jsx": "react-jsx",
     "paths": {
       "@/core/*": ["./packages/senly/src/*"],
       "@/test-support/*": ["./packages/senly/tests/support/*"],
@@ -14,6 +15,7 @@
   },
   "include": [
     "vitest.config.ts",
+    "packages/ui/src/styles.d.ts",
     "apps/**/*.test.ts",
     "apps/**/*.test.tsx",
     "apps/**/*.spec.ts",
@@ -26,6 +28,8 @@
   "exclude": [
     "**/dist/**",
     "**/node_modules/**",
+    "packages/studio/ui/**",
+    "packages/studio/reference/**",
     "packages/svelte/**",
     "packages/vue/**"
   ]
