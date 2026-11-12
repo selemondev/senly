@@ -1263,7 +1263,7 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 						session.trial_period_days ?? firstPrice?.trial_period_days ?? 0;
 					const lines = pricedLines.map((line) =>
 						(subscriptionMode && trialDays > 0) || line.type === Price.METERED
-							? { ...line, amount: 0, tax_amount: 0 }
+							? { ...line, price_amount: 0, amount: 0, tax_amount: 0 }
 							: line,
 					);
 					const sessionDiscount = session.discount_id
