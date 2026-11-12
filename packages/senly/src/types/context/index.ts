@@ -469,6 +469,7 @@ export interface CheckoutSessionLineAmount {
 	currency: string;
 	quantity: number;
 	unit_amount: number | null;
+	price_amount: number;
 	amount: number;
 	tax_amount: number;
 	tax_rate: number;
