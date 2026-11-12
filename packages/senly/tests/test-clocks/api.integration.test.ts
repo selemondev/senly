@@ -3,7 +3,13 @@ import {
 	TestClockAdvanceFailedError,
 } from "@senly/errors";
 import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
-import { CollectionMethod, Currency, Price, Product } from "@senly/shared";
+import {
+	CollectionMethod,
+	Currency,
+	Price,
+	Product,
+	TestClockStatus,
+} from "@senly/shared";
 import { Redis } from "ioredis";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -230,6 +236,7 @@ describe.skipIf(unavailable !== null)(
 			const allowed = latestAllowedAdvance({
 				frozenTime: new Date(JAN_1_2030 * 1000),
 				shortestInterval: null,
+				zone: "UTC",
 			});
 			const latestAllowedTo = allowed.at.getTime() / 1000;
 			expectApiError(
@@ -289,10 +296,14 @@ describe.skipIf(unavailable !== null)(
 		it("refuses to advance or delete a clock that is already advancing", async () => {
 			const clock = await createClock();
 			const target = new Date((JAN_1_2030 + DAY) * 1000);
-			await context.internalAdapter.transitionTestClock(clock.id, ["READY"], {
-				status: "ADVANCING",
-				advance_target: target,
-			});
+			await context.internalAdapter.transitionTestClock(
+				clock.id,
+				[TestClockStatus.READY],
+				{
+					status: TestClockStatus.ADVANCING,
+					advance_target: target,
+				},
+			);
 			const conflict = {
 				test_clock_id: clock.id,
 				advance_target: JAN_1_2030 + DAY,

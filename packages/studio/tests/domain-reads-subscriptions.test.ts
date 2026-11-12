@@ -164,7 +164,8 @@ describe.skipIf(skip !== null)(
 					 values ($1, $2, $3, $4,
 					  case when $6 then now() - interval '2 days' end,
 					  case when $6 then now() + interval '12 days' end,
-					  now() - interval '2 days', now() + interval '28 days', '{}',
+					  date_trunc('milliseconds', now() - interval '2 days'),
+					  date_trunc('milliseconds', now() + interval '28 days'), '{}',
 					  now() - make_interval(mins => 10 - $5::int), now())`,
 					[
 						id,
@@ -395,6 +396,13 @@ describe.skipIf(skip !== null)(
 		});
 
 		it("details a subscription with its items, seats, invoices and intents", async () => {
+			await kit.pool.query(
+				`update subscriptions
+				    set billing_time_zone = 'America/New_York',
+				        billing_cycle_anchor = '2027-02-14T07:30:00Z'
+				  where id = $1`,
+				[rowId(sub("seated"))],
+			);
 			const detail = await readSubscriptionDetail(ctx, sub("seated"));
 
 			expect(detail.subscription).toMatchObject({
@@ -408,6 +416,8 @@ describe.skipIf(skip !== null)(
 				pausedAt: null,
 				resumesAt: null,
 				daysUntilDue: null,
+				billingTimeZone: "America/New_York",
+				billingCycleAnchor: "2027-02-14T07:30:00.000Z",
 			});
 			expect(detail.items).toEqual([
 				{
