@@ -2301,6 +2301,9 @@ export interface InternalAdapter<
 		data: ProviderCallbackResponse[];
 		has_more: boolean;
 	}>;
+	findQueueDownStkCallbackReceipts(
+		checkout_request_id: string,
+	): Promise<string[]>;
 	deleteProviderCallbacksBefore(before: Date, limit: number): Promise<number>;
 	/** Compare-and-set on `expected_statuses` and, when given, `expected_attempts`; null on a lost race. */
 	updateWebhookDeliveryStatusIfCurrent(
