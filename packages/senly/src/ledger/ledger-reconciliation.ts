@@ -256,6 +256,8 @@ const checkCustomerBalancePostings = async (
 };
 
 const PAYMENT_LOOKUP_BATCH = 100;
+const UUID_PATTERN =
+	/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const checkPaymentPostings = async (
 	adapter: DBAdapter | DBTransactionAdapter,
@@ -285,6 +287,45 @@ const checkPaymentPostings = async (
 				capturePostings: captures.posted,
 			},
 		});
+	}
+
+	const captured = await sumBy("ledger_entries", "source_id", "amount", [
+		{ field: "account", value: LedgerAccount.MPESA_CLEARING },
+		{ field: "source_type", value: "payment_intent" },
+	]);
+	const capturedIds = captured
+		.map(({ key }) => String(key))
+		.filter((id) => UUID_PATTERN.test(id));
+	for (
+		let start = 0;
+		start < capturedIds.length;
+		start += PAYMENT_LOOKUP_BATCH
+	) {
+		const batch = capturedIds.slice(start, start + PAYMENT_LOOKUP_BATCH);
+		const unsucceeded = await findMany(
+			"payment_intents",
+			[
+				{
+					field: "id",
+					value: batch,
+					operator: "in",
+				},
+				{
+					field: "status",
+					value: PaymentIntentStatus.SUCCEEDED,
+					operator: "ne",
+				},
+			],
+			{ limit: batch.length },
+		);
+		for (const payment of unsucceeded) {
+			violations.push({
+				invariant: "I11_CAPTURES_POSTED",
+				severity: "CRITICAL",
+				detail: "a capture posting exists for a payment that did not succeed",
+				evidence: { paymentIntentId: payment.id, status: payment.status },
+			});
+		}
 	}
 
 	const refunded = await sumBy("refunds", "payment_intent_id", "amount", [
