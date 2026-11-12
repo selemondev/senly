@@ -96,5 +96,37 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 			},
 			180_000,
 		);
+
+		it.each(["postgres", "mysql"] as const)(
+			"%s: an invoice index that lost its predicate is rebuilt, then a second run has nothing to do",
+			async (dialect) => {
+				const run = queries[dialect];
+				if (dialect === "postgres") {
+					await run(
+						'drop index "invoices_number_idx"; create unique index "invoices_number_idx" on "invoices" ("number")',
+					);
+					await run(
+						'drop index "invoices_subscription_period_idx"; create unique index "invoices_subscription_period_idx" on "invoices" ("subscription_id", "period_start") where ("subscription_id" is not null) and ("period_start" is not null) and ("status" != \'VOID\')',
+					);
+				} else {
+					await run(
+						"alter table `invoices` modify column `senly_invoices_subscription_period_idx` tinyint generated always as (case when `status` != 'VOID' then 1 else null end) stored",
+					);
+				}
+				const repair = await plan(dialect);
+				expect(repair.refusals).toEqual([]);
+				expect(repair.upToDate).toBe(false);
+				expect(
+					repair.statements
+						.filter((entry) => entry.kind !== "registry")
+						.every((entry) => entry.table === "invoices"),
+				).toBe(true);
+				await apply(dialect, repair);
+				const again = await plan(dialect);
+				expect(again.statements.map((entry) => entry.sql)).toEqual([]);
+				expect(again.upToDate).toBe(true);
+			},
+			180_000,
+		);
 	},
 );

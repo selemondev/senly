@@ -33,6 +33,11 @@ import {
 	truncateIdentifier,
 } from "../validators/identifiers.js";
 import { expectedDefault, liveDefault } from "./defaults.js";
+import {
+	narrowsPredicate,
+	predicateTerms,
+	samePredicate,
+} from "./predicates.js";
 
 export interface PlannedStatement {
 	sql: string;
@@ -722,22 +727,43 @@ export const diffSchema = (input: DiffSchemaInput): MigrationPlan => {
 				else statements.push(planned("add-index")(index.sql));
 				continue;
 			}
-			if (!index.columns || sameKey(current, index)) continue;
-			// A unique key only holds for existing rows if it keeps every column of an old unique key.
+			if (!index.columns) continue;
+			const liveTerms = predicateTerms(dialect, current.predicate, true);
+			const expectedTerms = predicateTerms(dialect, index.predicate, false);
+			const keyChanged = !sameKey(current, index);
+			const predicateChanged = !samePredicate(liveTerms, expectedTerms);
+			if (!keyChanged && !predicateChanged) continue;
+			// A unique key only holds for existing rows if it keeps every column of an old unique key
+			// and every condition of an old predicate.
 			const stricter =
 				index.unique &&
 				!(
 					current.unique &&
-					current.columns.every((column) => index.columns?.includes(column))
+					current.columns.every((column) => index.columns?.includes(column)) &&
+					narrowsPredicate(liveTerms, expectedTerms)
 				);
 			if (stricter && !acceptDataLoss) {
 				refusals.push({
 					table: name,
-					reason: `Index "${index.name}" becomes a stricter unique key (${index.columns.join(", ")}). Rows that repeat those values would block it.`,
+					reason: `Index "${index.name}" becomes a stricter unique key (${index.columns.join(", ")}${index.predicate ? ` where ${index.predicate}` : ""}). Rows that repeat those values would block it.`,
 				});
 				continue;
 			}
 			const quotedIndex = quoteLive(dialect, current.name);
+			if (dialect === "mysql" && predicateChanged && index.predicateColumn) {
+				const predicateColumn = rendered.columns.find(
+					(column) => column.name === index.predicateColumn,
+				);
+				if (predicateColumn && liveColumns.has(predicateColumn.name)) {
+					// Changing a stored generated column's expression rebuilds the keys on it in the same statement.
+					statements.push(
+						planned("alter")(
+							predicateColumn.sql.replace(" add column ", " modify column "),
+						),
+					);
+					if (!keyChanged) continue;
+				}
+			}
 			if (dialect === "postgres") {
 				statements.push(
 					planned("drop")(`drop index ${quotedIndex};`),
