@@ -23,6 +23,7 @@ import {
 	handlePaymentInitiation,
 	resolveUnconfirmedPaymentInitiations,
 } from "@/core/queue/workers/worker";
+import type { SenlyOptions } from "@/core/types/init";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 import type { TestDatabase } from "@/test-support/pg-harness";
@@ -251,7 +252,6 @@ describe.skipIf(skip !== null)(
 					payment_intent_id: confirmed.id,
 					provider: PaymentProviders.DARAJA,
 					provider_account_id: "default",
-					phone_number: "254711111111",
 					amount: 1_000,
 					currency: Currency.KES,
 					initiation_attempt: initiationAttempt(confirmed),
@@ -400,6 +400,7 @@ describe.skipIf(skip !== null)(
 				{
 					internalAdapter: createInternalAdapter(racingAdapter),
 					internalQueues: queues,
+					options: { version: DEFAULT_VERSION } as SenlyOptions,
 				},
 				unknownPromptSuccess("OLD0001"),
 			);
@@ -419,7 +420,11 @@ describe.skipIf(skip !== null)(
 			const intentId = await unrecordedPrompt("2 days");
 
 			const result = await processStkCallback(
-				{ internalAdapter: kit.internalAdapter, internalQueues: queues },
+				{
+					internalAdapter: kit.internalAdapter,
+					internalQueues: queues,
+					options: { version: DEFAULT_VERSION } as SenlyOptions,
+				},
 				unknownPromptSuccess("OLD0001"),
 			);
 

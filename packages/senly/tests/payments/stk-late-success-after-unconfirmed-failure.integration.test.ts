@@ -15,6 +15,7 @@ import {
 	handlePaymentCallbackDurable,
 	resolveUnconfirmedPaymentInitiations,
 } from "@/core/queue/workers/worker";
+import type { SenlyOptions } from "@/core/types/init";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 import type { TestDatabase } from "@/test-support/pg-harness";
@@ -118,7 +119,11 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			await queues.payment.obliterate({ force: true });
 
 			const result = await processStkCallback(
-				{ internalAdapter: kit.internalAdapter, internalQueues: queues },
+				{
+					internalAdapter: kit.internalAdapter,
+					internalQueues: queues,
+					options: { version: DEFAULT_VERSION } as SenlyOptions,
+				},
 				{
 					Body: {
 						stkCallback: {

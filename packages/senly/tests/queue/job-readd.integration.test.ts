@@ -38,6 +38,7 @@ const callback = (key: string) => ({
 	provider_event_id: `evt_${key}`,
 	provider_event_payload_hash: "hash",
 	result_code: 0,
+	result_description: "ok",
 });
 
 const cases: ReadonlyArray<[string, keyof InternalQueues, Enqueue]> = [
@@ -65,7 +66,6 @@ const cases: ReadonlyArray<[string, keyof InternalQueues, Enqueue]> = [
 					provider_event_payload_hash: "hash",
 					result_code: 0,
 					result_description: "ok",
-					raw_callback: {},
 				},
 				opts,
 			),
@@ -176,7 +176,7 @@ describe.skipIf(skip !== null)("re-adding a job (real Redis + BullMQ)", () => {
 			workers.push(
 				new Worker(
 					queue.name,
-					async () => {
+					async (): Promise<void> => {
 						throw new Error("handler failed");
 					},
 					{ connection: redis.connection },
@@ -231,7 +231,8 @@ describe.skipIf(skip !== null)("re-adding a job (real Redis + BullMQ)", () => {
 				"prioritized",
 				"delayed",
 			);
-			expect(counts.waiting + counts.prioritized + counts.delayed).toBe(1);
+			const { waiting = 0, prioritized = 0, delayed = 0 } = counts;
+			expect(waiting + prioritized + delayed).toBe(1);
 			await queue.obliterate({ force: true });
 		},
 	);

@@ -95,6 +95,7 @@ describe("toast.promise", () => {
 			error: { title: "Couldn't save plan" },
 		});
 		const [loading] = deck.state.toasts;
+		if (!loading) throw new Error("The loading toast was not shown");
 		closeByUser(loading.id);
 		expect(deck.state.toasts).toEqual([]);
 
@@ -119,6 +120,7 @@ describe("toast.promise", () => {
 
 		expect(result).toEqual({ ok: false, error: failure });
 		const [errorToast] = shown();
+		if (!errorToast) throw new Error("The error toast was not shown");
 		expect(errorToast).toMatchObject({
 			type: "error",
 			title: "Couldn't save plan",

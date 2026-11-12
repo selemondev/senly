@@ -22,7 +22,7 @@ const BASE_PRICE = 1_000;
 const TIERS = [
 	{ up_to: 100, unit_amount: 10 },
 	{ up_to: null, unit_amount: 5 },
-];
+] as const;
 
 type Subscription = {
 	id: string;
@@ -138,7 +138,7 @@ describe.skipIf(unavailable !== null)(
 			const opening = TIERS[0].unit_amount;
 			const firstInvoice = await app.waitFor(
 				() => invoicesFor(subscription.id),
-				(rows) => rows.length === 1 && rows[0].status === "PAID",
+				(rows) => rows.length === 1 && rows[0]?.status === "PAID",
 			);
 			expect(firstInvoice[0]).toMatchObject({
 				total: BASE_PRICE + opening,
@@ -178,7 +178,7 @@ describe.skipIf(unavailable !== null)(
 				(rows) =>
 					rows.length === 2 && rows.every((row) => row.status === "PAID"),
 			);
-			const renewal = invoices.find((row) => row.id !== firstInvoice[0].id);
+			const renewal = invoices.find((row) => row.id !== firstInvoice[0]?.id);
 			if (!renewal) throw new Error("No renewal invoice");
 			const usageAmount = 100 * 10 + 50 * 5;
 			expect(renewal.lines).toContainEqual(

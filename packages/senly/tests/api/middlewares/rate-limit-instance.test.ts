@@ -409,7 +409,7 @@ describe("rate limit startup checks", () => {
 		await initRuntimeLogger("rate-limit-test", { silent: true });
 		const actions: string[] = [];
 		const unsubscribe = subscribeToLogs((event) => {
-			actions.push(event.action ?? "");
+			actions.push(typeof event.action === "string" ? event.action : "");
 		});
 		try {
 			await createPaymentContext({} as never, options);

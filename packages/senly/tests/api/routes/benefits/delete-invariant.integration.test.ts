@@ -22,6 +22,7 @@ import { stripPrefix } from "@/core/db/utils";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import type { DirectEndpoint } from "@/test-support/direct-endpoint";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -36,8 +37,6 @@ const rateLimiters = {
 	update: passthrough,
 	delete: passthrough,
 } as unknown as RateLimiters;
-
-type DirectEndpoint = (input: Record<string, unknown>) => Promise<unknown>;
 
 const unwrap = (thrown: unknown) =>
 	thrown instanceof EndpointError ? thrown.cause : thrown;

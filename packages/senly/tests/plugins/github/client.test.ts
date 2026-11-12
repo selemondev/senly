@@ -56,7 +56,9 @@ describe("createGithubClient.exchangeCode", () => {
 		expect(tokens.access_token).toBe("gho_user-access");
 		expect(tokens.scope).toBe("read:user");
 
-		const [call] = calls;
+		const call = calls[0];
+
+		if (!call) throw new Error("No request was recorded");
 		expect(call.url).toBe("https://github.com/login/oauth/access_token");
 		expect(call.method).toBe("POST");
 		expect(call.headers?.Accept).toBe("application/json");
@@ -102,7 +104,9 @@ describe("createGithubClient.getCurrentUser", () => {
 		const user = await client.getCurrentUser("gho_user-access");
 		expect(user).toEqual({ id: 4242, login: "ada" });
 
-		const [call] = calls;
+		const call = calls[0];
+
+		if (!call) throw new Error("No request was recorded");
 		expect(call.url).toBe("https://api.github.com/user");
 		expect(call.headers?.Authorization).toBe("Bearer gho_user-access");
 		expect(call.headers?.Accept).toBe("application/vnd.github+json");
@@ -127,7 +131,8 @@ describe("createGithubClient.addCollaborator", () => {
 		});
 
 		expect(result).toEqual({ invited: true, invitationId: 4321 });
-		const [call] = calls;
+		const call = calls[0];
+		if (!call) throw new Error("No request was recorded");
 		expect(call.url).toBe(
 			"https://api.github.com/repos/acme/widgets/collaborators/ada",
 		);
@@ -179,7 +184,9 @@ describe("createGithubClient.removeCollaborator", () => {
 			token: "merchant-token",
 		});
 
-		const [call] = calls;
+		const call = calls[0];
+
+		if (!call) throw new Error("No request was recorded");
 		expect(call.method).toBe("DELETE");
 		expect(call.url).toBe(
 			"https://api.github.com/repos/acme/widgets/collaborators/ada",

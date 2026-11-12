@@ -178,6 +178,16 @@ describe.skipIf(skip !== null)(
 			return prices;
 		};
 
+		const priceAt = <T>(prices: T[], index: number): T => {
+			const price = prices[index];
+			if (price === undefined) {
+				throw new Error(`seedPrices returned no price at ${index}`);
+			}
+			return price;
+		};
+
+		const seedPrice = async () => priceAt(await seedPrices(1), 0);
+
 		const bodyFor = (
 			customerId: string,
 			priceIds: string[],
@@ -192,7 +202,7 @@ describe.skipIf(skip !== null)(
 
 		const seedPaidSession = async (status: PaymentIntentStatus) => {
 			const customer = await seedCustomer();
-			const [price] = await seedPrices(1);
+			const price = await seedPrice();
 			const session = await kit.internalAdapter.createCheckoutSession({
 				mode: CheckoutSessionMode.PAYMENT,
 				customer_id: stripPrefix(customer.id),
@@ -236,7 +246,6 @@ describe.skipIf(skip !== null)(
 			result_code: 0,
 			result_description: "The service request is processed successfully.",
 			amount: 1_000,
-			raw_callback: {},
 		});
 
 		const callback = (data: PaymentCallbackJobData) =>
@@ -254,7 +263,7 @@ describe.skipIf(skip !== null)(
 			(await kit.internalAdapter.findPaymentIntentById(intentId))?.status;
 		const countRows = async (sql: string, params: unknown[]) => {
 			const { rows } = await kit.pool.query<{ n: string }>(sql, params);
-			return Number(rows[0].n);
+			return Number(rows[0]?.n);
 		};
 		const refundsFor = (intentId: string) =>
 			countRows(
@@ -296,9 +305,9 @@ describe.skipIf(skip !== null)(
 			const customer = await seedCustomer();
 			const prices = await seedPrices(2);
 			const key = randomUUID();
-			await create(bodyFor(customer.id, [prices[0].id]), key);
+			await create(bodyFor(customer.id, [priceAt(prices, 0).id]), key);
 			const error = await create(
-				bodyFor(customer.id, [prices[1].id]),
+				bodyFor(customer.id, [priceAt(prices, 1).id]),
 				key,
 			).then(() => null, apiErrorOf);
 			expect(error?.statusCode).toBeGreaterThanOrEqual(400);
@@ -313,7 +322,7 @@ describe.skipIf(skip !== null)(
 
 		test("a replay returns the stored session after its price is archived", async () => {
 			const customer = await seedCustomer();
-			const [price] = await seedPrices(1);
+			const price = await seedPrice();
 			const key = randomUUID();
 			const body = bodyFor(customer.id, [price.id]);
 			const first = await create(body, key);
@@ -362,7 +371,7 @@ describe.skipIf(skip !== null)(
 
 		test("a quantity past the integer column is a 400, not a database error", async () => {
 			const customer = await seedCustomer();
-			const [price] = await seedPrices(1);
+			const price = await seedPrice();
 			const body = {
 				...bodyFor(customer.id, [price.id]),
 				line_items: [{ price_id: price.id, quantity: 2_147_483_648 }],
@@ -379,7 +388,7 @@ describe.skipIf(skip !== null)(
 
 		test("30 concurrent expires succeed once and record one expired event", async () => {
 			const customer = await seedCustomer();
-			const [price] = await seedPrices(1);
+			const price = await seedPrice();
 			const session = await create(bodyFor(customer.id, [price.id]));
 			const results = await Promise.allSettled(
 				Array.from({ length: 30 }, () => expire(session.id)),
@@ -503,7 +512,7 @@ describe.skipIf(skip !== null)(
 
 		test("the expiry sweep closes due sessions, withdraws unsent payments and waits for in-flight ones", async () => {
 			const customer = await seedCustomer();
-			const [price] = await seedPrices(1);
+			const price = await seedPrice();
 			for (let index = 0; index < 10; index += 1) {
 				await create(bodyFor(customer.id, [price.id]));
 			}

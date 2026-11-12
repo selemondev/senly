@@ -5,6 +5,7 @@ import {
 	TestClocksNotAllowedInProductionError,
 	TestClockTimeBackwardsError,
 } from "@senly/errors";
+import { TestClockStatus } from "@senly/shared";
 import { afterEach, describe, expect, test } from "vitest";
 
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
@@ -38,7 +39,7 @@ const clock: TestClockResponse = {
 	object: "test_clock",
 	name: "unit",
 	frozen_time: 1_893_456_000,
-	status: "READY",
+	status: TestClockStatus.READY,
 	advance_target: null,
 	failure: null,
 	outcome_queue: [],

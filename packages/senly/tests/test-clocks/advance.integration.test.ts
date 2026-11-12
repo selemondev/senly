@@ -8,6 +8,7 @@ import {
 	Price,
 	Product,
 	SubscriptionStatus,
+	TestClockStatus,
 } from "@senly/shared";
 import { Redis } from "ioredis";
 import {
@@ -224,8 +225,12 @@ describe.skipIf(unavailable !== null)(
 		const startAdvance = async (clockId: string, to: Date) => {
 			const advancing = await database.internalAdapter.transitionTestClock(
 				clockId,
-				["READY", "FAILED"],
-				{ status: "ADVANCING", advance_target: to, failure: null },
+				[TestClockStatus.READY, TestClockStatus.FAILED],
+				{
+					status: TestClockStatus.ADVANCING,
+					advance_target: to,
+					failure: null,
+				},
 			);
 			expect(advancing?.status).toBe("ADVANCING");
 		};

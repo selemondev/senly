@@ -166,7 +166,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				const productId = await seedProduct();
 				const result = await listProductBenefits(rateLimiters)({
 					params: { id: productId },
-					query: {},
+					query: { limit: 10 },
 					context: { ...context, baseURL },
 				});
 				expect(result).toMatchObject({

@@ -64,11 +64,8 @@ const ENV_KEYS = [
 	"NODE_ENV",
 ] as const;
 
-const readStatus = async (
-	plugin: CloudflarePlugin,
-	ctx: SenlyPluginContext,
-): Promise<unknown> => {
-	const tree = plugin.endpoints?.(ctx);
+const readStatus = async (plugin: CloudflarePlugin): Promise<unknown> => {
+	const tree = plugin.endpoints?.();
 	if (!tree) throw new Error("missing tunnel endpoints");
 	return tree.status({
 		headers: new Headers(),
@@ -171,12 +168,12 @@ describe("tunnel plugin", () => {
 				data: { url: "https://senly.myapp.dev" },
 			}),
 		);
-		expect(await readStatus(plugin, ctx)).toMatchObject({
+		expect(await readStatus(plugin)).toMatchObject({
 			state: "connected",
 			url: "https://senly.myapp.dev",
 		});
 
-		const tree = plugin.endpoints?.(ctx);
+		const tree = plugin.endpoints?.();
 		if (!tree) throw new Error("missing tunnel endpoints");
 		const stream: unknown = await tree.events({
 			headers: new Headers({
@@ -221,7 +218,7 @@ describe("tunnel plugin", () => {
 		);
 
 		expect(error).toBeInstanceOf(Error);
-		expect(await readStatus(plugin, ctx)).toEqual({
+		expect(await readStatus(plugin)).toEqual({
 			state: "error",
 			message: (error as Error).message,
 		});
@@ -371,7 +368,7 @@ describe("tunnel plugin", () => {
 				url: "https://senly.myapp.dev",
 				retryInMs: 1_000,
 			});
-			expect(await readStatus(plugin, ctx)).toMatchObject({
+			expect(await readStatus(plugin)).toMatchObject({
 				state: "connected",
 			});
 		} finally {
@@ -412,7 +409,7 @@ describe("tunnel plugin", () => {
 			expect(await pids()).toEqual([]);
 			expect(fetched).toEqual([]);
 			expect(events).toEqual([]);
-			expect(await readStatus(plugin, ctx)).toEqual({ state: "disabled" });
+			expect(await readStatus(plugin)).toEqual({ state: "disabled" });
 		},
 	);
 
@@ -428,7 +425,7 @@ describe("tunnel plugin", () => {
 		await plugin.init?.(ctx);
 
 		expect(events).toHaveLength(0);
-		expect(await readStatus(plugin, ctx)).toEqual({ state: "disabled" });
+		expect(await readStatus(plugin)).toEqual({ state: "disabled" });
 	});
 });
 

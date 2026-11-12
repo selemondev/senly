@@ -34,7 +34,10 @@ const customer = (externalId: string | null = "clerk_user_123") => ({
 	last_name: null,
 	email: "customer@example.com",
 	external_id: externalId,
+	time_zone: null,
 	default_payment_method: null,
+	test_clock_id: null,
+	balance: 0,
 	deleted: false,
 	deleted_at: null,
 	metadata: {},
@@ -191,6 +194,7 @@ const deleteWith = (statuses: SubscriptionStatus[]) => {
 		calls,
 		run: () =>
 			deleteCustomer(rateLimiters)({
+				body: {},
 				params: { id: CUSTOMER_ID },
 				context,
 				asResponse: true,

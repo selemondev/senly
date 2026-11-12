@@ -35,8 +35,10 @@ const customer: CustomerResponse = {
 	last_name: null,
 	email: "customer@example.com",
 	external_id: "auth0|123",
+	time_zone: null,
 	default_payment_method: null,
 	test_clock_id: null,
+	balance: 0,
 	deleted: false,
 	deleted_at: null,
 	metadata: {},
@@ -138,6 +140,7 @@ const expectedBenefits = [
 describe("GET /customers/:id/state", () => {
 	test("returns the state", async () => {
 		const response = (await retrieveCustomerState(rateLimiters)({
+			body: {},
 			params: { id: CUSTOMER_ID },
 			context: buildContext({}),
 			asResponse: true,
@@ -157,6 +160,7 @@ describe("GET /customers/:id/state", () => {
 	test("404 for an unknown id", async () => {
 		const error = await expectApiError(() =>
 			retrieveCustomerState(rateLimiters)({
+				body: {},
 				params: { id: "cus_01923f3a-7c2e-7000-8000-0000000000ff" },
 				context: buildContext({}),
 				asResponse: true,
@@ -185,6 +189,7 @@ describe("GET /customers/external/:external_id/state", () => {
 	test("decodes a percent-encoded external id from an HTTP request", async () => {
 		const received: string[] = [];
 		const response = (await retrieveCustomerStateByExternalId(rateLimiters)({
+			body: {},
 			params: { external_id: "auth0%7C123" },
 			request: httpRequest("auth0%7C123"),
 			context: lookups(received),
@@ -198,6 +203,7 @@ describe("GET /customers/external/:external_id/state", () => {
 	test("keeps an HTTP external id that is not valid percent-encoding", async () => {
 		const received: string[] = [];
 		await retrieveCustomerStateByExternalId(rateLimiters)({
+			body: {},
 			params: { external_id: "100%" },
 			request: httpRequest("100%"),
 			context: lookups(received),
@@ -210,6 +216,7 @@ describe("GET /customers/external/:external_id/state", () => {
 	test("keeps an in-process external id raw", async () => {
 		const received: string[] = [];
 		await retrieveCustomerStateByExternalId(rateLimiters)({
+			body: {},
 			params: { external_id: "a%20b" },
 			context: lookups(received),
 			asResponse: true,
@@ -221,6 +228,7 @@ describe("GET /customers/external/:external_id/state", () => {
 	test("404 for an unknown external id", async () => {
 		const error = await expectApiError(() =>
 			retrieveCustomerStateByExternalId(rateLimiters)({
+				body: {},
 				params: { external_id: "missing" },
 				context: buildContext({ findCustomerByExternalId: async () => null }),
 				asResponse: true,

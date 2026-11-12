@@ -104,7 +104,12 @@ describe.skipIf(skip !== null)("custom job ids (real Redis + BullMQ)", () => {
 			type: "invoice.paid",
 			to: "buyer@example.com",
 			customer_id: "cus_01a13180-f046-7ed4-968b-28aff8815cfc",
-			data: { invoice_id: "in_1", invoice_number: "INV-1", amount_paid: 100 },
+			data: {
+				invoice_id: "in_1",
+				invoice_number: "INV-1",
+				amount_paid: 100,
+				receipt_link: null,
+			},
 		});
 		expect(job?.id).not.toContain(":");
 	});

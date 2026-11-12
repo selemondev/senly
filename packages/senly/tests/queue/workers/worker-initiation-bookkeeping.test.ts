@@ -11,6 +11,8 @@ import {
 } from "@/core/queue/workers/worker";
 import { createRuntimeEvents } from "@/core/runtime/events";
 import type { InternalAdapter } from "@/core/types/context";
+import type { SenlyOptions } from "@/core/types/init";
+import { DEFAULT_VERSION } from "@/core/utils/version";
 import { withInitiationClaim } from "@/test-support/initiation-claim";
 
 const workerContext = {
@@ -228,6 +230,7 @@ describe("payment initiation job re-run", () => {
 			{
 				internalAdapter: adapter,
 				internalQueues: { payment: { add: async () => ({}) } } as never,
+				options: { version: DEFAULT_VERSION } as SenlyOptions,
 			},
 			stkSuccessCallback(1),
 		);
@@ -598,11 +601,13 @@ describe("an initiation job whose attempt a newer confirm replaced during the pu
 
 		expect(
 			emitted.filter((type) =>
-				[
-					PaymentProgress.PROMPT_REJECTED,
-					PaymentProgress.PROMPT_ACCEPTED,
-					PaymentProgress.PROMPT_UNCONFIRMED,
-				].includes(type as PaymentProgress),
+				(
+					[
+						PaymentProgress.PROMPT_REJECTED,
+						PaymentProgress.PROMPT_ACCEPTED,
+						PaymentProgress.PROMPT_UNCONFIRMED,
+					] as string[]
+				).includes(type),
 			),
 		).toEqual([]);
 	});
@@ -632,6 +637,7 @@ describe("status-check scheduling fails after the prompt was stored", () => {
 			{
 				internalAdapter: adapter,
 				internalQueues: { payment: { add: async () => ({}) } } as never,
+				options: { version: DEFAULT_VERSION } as SenlyOptions,
 			},
 			stkSuccessCallback(1),
 		);

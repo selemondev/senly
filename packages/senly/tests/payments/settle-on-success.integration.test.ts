@@ -169,11 +169,10 @@ describe.skipIf(skip !== null)(
 			result_code: 0,
 			result_description: "The service request is processed successfully.",
 			amount,
-			raw_callback: {},
 		});
 
 		const callback = (
-			data: PaymentCallbackJobData,
+			data: PaymentCallbackJobData & { phone_number?: string },
 			internalAdapter: InternalAdapter = kit.internalAdapter,
 		) =>
 			handlePaymentCallbackDurable(

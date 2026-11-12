@@ -349,7 +349,7 @@ describe.skipIf(skip !== null)(
 				queryFailed: 0,
 			});
 			expect(second.candidates).toBe(2);
-			expect(second.queried + second.queryFailed).toBe(1);
+			expect((second.queried ?? 0) + (second.queryFailed ?? 0)).toBe(1);
 			expect(reached?.provider_metadata).toMatchObject({
 				reconciliation: {
 					pending: true,

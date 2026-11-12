@@ -45,6 +45,7 @@ import type {
 } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import type { DirectEndpoint } from "@/test-support/direct-endpoint";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -457,11 +458,7 @@ describe.skipIf(skip !== null)(
 			};
 
 			const outcome = await outcomeOf(
-				(
-					confirmPaymentIntent(rateLimiters) as (
-						input: Record<string, unknown>,
-					) => Promise<unknown>
-				)({
+				(confirmPaymentIntent(rateLimiters) as DirectEndpoint)({
 					method: "POST",
 					params: { id: intent.id },
 					body: { phone_number: "+254799000111" },

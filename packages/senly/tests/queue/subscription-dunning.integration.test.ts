@@ -230,7 +230,6 @@ describe.skipIf(skip !== null)(
 					result_description:
 						resultCode === 0 ? "Success" : "Request cancelled",
 					amount: AMOUNT,
-					raw_callback: {},
 				},
 				context,
 				kit.internalAdapter,
