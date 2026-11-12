@@ -28,6 +28,7 @@ import { stripPrefix } from "@/core/db/utils";
 import { checkLedgerConservation } from "@/core/ledger/ledger-reconciliation";
 import { postLedgerGroup } from "@/core/ledger/ledger-writer";
 import { paymentCapturedPosting } from "@/core/ledger/postings";
+import { markReversalResultNotReceived } from "@/core/payments/refund-reversal-claim";
 import { paymentRegistry } from "@/core/payments/registry";
 import { DarajaProviderError } from "@/core/providers/daraja/client";
 import { processDarajaCallback } from "@/core/providers/daraja/process";
@@ -1021,6 +1022,308 @@ describe.skipIf(skip !== null)(
 				reference: originator,
 				error: null,
 			});
+		});
+		const failedThenReplacement = async () => {
+			const intent = await seedSucceededIntent(1_000);
+			const a = `oc_${randomUUID()}`;
+			const aId = await sendRefund(intent.id, 1_000, a);
+			await deliverResult(a, 1);
+			await confirmReversalFailed(a);
+			const b = `oc_${randomUUID()}`;
+			const bId = await sendRefund(intent.id, 1_000, b);
+			return { intent, a, aId, b, bId };
+		};
+
+		const settlementRows = async (...refundIds: string[]) => {
+			let rows = 0;
+			for (const id of refundIds) rows += await refundLedgerRows(id);
+			return rows;
+		};
+
+		const claimHeldByFailedRefund = async (refundId: string) => {
+			await kit.pool.query(
+				"update refunds set provider_metadata = provider_metadata - 'reversal_failure_confirmed_at_ms' where id = $1",
+				[stripPrefix(refundId)],
+			);
+		};
+
+		const flaggedPair = async () => {
+			const pair = await failedThenReplacement();
+			await claimHeldByFailedRefund(pair.aId);
+			await deliverResult(pair.b, "R000001");
+			return pair;
+		};
+
+		const errorCode = (refund: { last_error: unknown } | null | undefined) =>
+			(refund?.last_error as { code?: string } | null)?.code;
+
+		const statusOf = async (refundId: string) =>
+			(await kit.internalAdapter.findRefundById(refundId))?.status;
+
+		test("B's R000001 settles B after A failed and A's failure was confirmed; A's late success then settles nothing and keeps I12", async () => {
+			const { a, aId, b, bId } = await failedThenReplacement();
+
+			await deliverResult(b, "R000001");
+			await deliverResult(a, 0);
+
+			expect(await statusOf(bId)).toBe(RefundStatus.SUCCEEDED);
+			expect(await statusOf(aId)).toBe(RefundStatus.FAILED);
+			expect(errorCode(await kit.internalAdapter.findRefundById(aId))).toBe(
+				"reversal_claimed_by_another_refund",
+			);
+			expect(await refundLedgerRows(bId)).toBe(2);
+			expect(await refundLedgerRows(aId)).toBe(0);
+			expect(await checkLedgerConservation(kit.adapter)).toEqual([]);
+		});
+
+		test("A's late success settles A after A failed and A's failure was confirmed; B's R000001 then fails B and keeps I12", async () => {
+			const { a, aId, b, bId } = await failedThenReplacement();
+
+			await deliverResult(a, 0);
+			await deliverResult(b, "R000001");
+
+			expect(await statusOf(aId)).toBe(RefundStatus.SUCCEEDED);
+			expect(await statusOf(bId)).toBe(RefundStatus.FAILED);
+			expect(await refundLedgerRows(aId)).toBe(2);
+			expect(await refundLedgerRows(bId)).toBe(0);
+			expect(await checkLedgerConservation(kit.adapter)).toEqual([]);
+		});
+
+		test.each([1, 2, 3, 4, 5, 6])(
+			"A's late success and B's R000001 delivered concurrently post exactly one settlement (run %s)",
+			async () => {
+				const { a, aId, b, bId } = await failedThenReplacement();
+				for (const [originator, code] of [
+					[a, 0],
+					[b, "R000001"],
+				] as const) {
+					await processDarajaCallback(
+						context as never,
+						reversalResult({
+							originator,
+							conversation: `AG_${originator}`,
+							code,
+							transactionId: `RVS_${originator}`,
+						}),
+					);
+				}
+				const pending = jobs
+					.splice(0)
+					.filter((job) => job.data.type === "refund_result");
+
+				await Promise.all(
+					pending.map((job) =>
+						handleRefundResult(
+							job.data.data,
+							context,
+							kit.internalAdapter,
+							kit.adapter,
+							VERSION as never,
+						),
+					),
+				);
+
+				expect(pending).toHaveLength(2);
+				expect(await settlementRows(aId, bId)).toBe(2);
+				expect(
+					[await statusOf(aId), await statusOf(bId)].filter(
+						(status) => status === RefundStatus.SUCCEEDED,
+					),
+				).toHaveLength(1);
+				expect(await checkLedgerConservation(kit.adapter)).toEqual([]);
+			},
+		);
+
+		test("R000001 for a refund while an earlier FAILED refund still holds the reversal flags it and leaves it PROCESSING", async () => {
+			const { aId, bId } = await flaggedPair();
+
+			const a = await kit.internalAdapter.findRefundById(aId);
+			const b = await kit.internalAdapter.findRefundById(bId);
+
+			expect(a?.status).toBe(RefundStatus.FAILED);
+			expect(b?.status).toBe(RefundStatus.PROCESSING);
+			expect(errorCode(b)).toBe("reversal_claimed_by_another_refund");
+			expect(b?.provider_metadata).toMatchObject({
+				conflicting_refund_id: aId,
+				reconciliation: {
+					pending: true,
+					reason: "reversal_claimed_by_another_refund",
+				},
+			});
+			expect(await settlementRows(aId, bId)).toBe(0);
+			expect(await checkLedgerConservation(kit.adapter)).toEqual([]);
+		});
+
+		test("a flagged refund fails when the refund that owns the reversal settles, and the owner posts one settlement", async () => {
+			const { a, aId, bId } = await flaggedPair();
+
+			await deliverResult(a, 0);
+
+			const refundB = await kit.internalAdapter.findRefundById(bId);
+			expect(await statusOf(aId)).toBe(RefundStatus.SUCCEEDED);
+			expect(refundB?.status).toBe(RefundStatus.FAILED);
+			expect(errorCode(refundB)).toBe("reversal_settled_by_another_refund");
+			expect(refundB?.provider_metadata).toMatchObject({
+				reconciliation: { pending: false, settled_refund_id: aId },
+			});
+			expect(await refundLedgerRows(aId)).toBe(2);
+			expect(await refundLedgerRows(bId)).toBe(0);
+			expect(await checkLedgerConservation(kit.adapter)).toEqual([]);
+		});
+
+		test("a flagged refund is canceled through the cancel route, and A's late success then settles A alone", async () => {
+			const { a, aId, bId } = await flaggedPair();
+
+			const canceled = await cancel(bId);
+			await deliverResult(a, 0);
+
+			expect(canceled.status).toBe(200);
+			expect(await statusOf(bId)).toBe(RefundStatus.CANCELED);
+			expect(await statusOf(aId)).toBe(RefundStatus.SUCCEEDED);
+			expect(await refundLedgerRows(aId)).toBe(2);
+			expect(await refundLedgerRows(bId)).toBe(0);
+			expect(await checkLedgerConservation(kit.adapter)).toEqual([]);
+		});
+
+		test("an acknowledged PROCESSING refund that nothing flagged cannot be canceled", async () => {
+			const { refundId } = await sentRefund(1_000, `oc_${randomUUID()}`);
+
+			const refused = await cancel(refundId);
+
+			expect(refused.status).toBe(409);
+			expect(refused.body).toBeNull();
+			expect(await statusOf(refundId)).toBe(RefundStatus.PROCESSING);
+		});
+
+		test("a refund A's settlement failed is canceled like any FAILED refund and gives its amount back", async () => {
+			const { a, intent, bId } = await flaggedPair();
+			await deliverResult(a, 0);
+
+			const canceled = await cancel(bId);
+
+			expect(canceled.status).toBe(200);
+			expect(await statusOf(bId)).toBe(RefundStatus.CANCELED);
+			expect(
+				await kit.internalAdapter.sumRefundAmountByPaymentIntent(intent.id, [
+					RefundStatus.SUCCEEDED,
+				]),
+			).toBe(1_000);
+		});
+
+		test("the status sweep keeps the flag, its conflicting refund and its error on a flagged refund", async () => {
+			const { aId, bId } = await flaggedPair();
+
+			const marked = await markReversalResultNotReceived(
+				kit.adapter,
+				kit.internalAdapter,
+				bId,
+				true,
+			);
+
+			const b = await kit.internalAdapter.findRefundById(bId);
+			expect(marked).toBe(true);
+			expect(b?.status).toBe(RefundStatus.PROCESSING);
+			expect(errorCode(b)).toBe("reversal_claimed_by_another_refund");
+			expect(b?.provider_metadata).toMatchObject({
+				conflicting_refund_id: aId,
+				reconciliation: {
+					pending: true,
+					reason: "reversal_claimed_by_another_refund",
+					status_query_initiated: true,
+				},
+			});
+		});
+
+		test.each([1, 2, 3, 4, 5])(
+			"a sweep write racing the R000001 flag never erases the flag (run %s)",
+			async () => {
+				const { aId, b, bId } = await failedThenReplacement();
+				await claimHeldByFailedRefund(aId);
+				await processDarajaCallback(
+					context as never,
+					reversalResult({
+						originator: b,
+						conversation: `AG_${b}`,
+						code: "R000001",
+						transactionId: `RVS_${b}`,
+					}),
+				);
+				const [job] = jobs
+					.splice(0)
+					.filter((queued) => queued.data.type === "refund_result");
+
+				await Promise.all([
+					handleRefundResult(
+						job!.data.data,
+						context,
+						kit.internalAdapter,
+						kit.adapter,
+						VERSION as never,
+					),
+					markReversalResultNotReceived(
+						kit.adapter,
+						kit.internalAdapter,
+						bId,
+						true,
+					),
+					markReversalResultNotReceived(
+						kit.adapter,
+						kit.internalAdapter,
+						bId,
+						false,
+					),
+				]);
+
+				const refundB = await kit.internalAdapter.findRefundById(bId);
+				expect(refundB?.status).toBe(RefundStatus.PROCESSING);
+				expect(errorCode(refundB)).toBe("reversal_claimed_by_another_refund");
+				expect(refundB?.provider_metadata).toMatchObject({
+					conflicting_refund_id: aId,
+					reconciliation: {
+						pending: true,
+						reason: "reversal_claimed_by_another_refund",
+					},
+				});
+			},
+		);
+
+		test("an immediate M-PESA refusal clears the reversal request marker and leaves the refund retryable", async () => {
+			const { refundId } = await processedRefund(1_000);
+			stubReverse(async () => {
+				throw darajaError("400.002.02", 400);
+			});
+
+			await initiate(refundId).catch(() => {});
+
+			const refund = await kit.internalAdapter.findRefundById(refundId);
+			expect(refund?.provider_metadata).not.toHaveProperty(
+				"reversal_requested_at_ms",
+			);
+			expect(refund?.status).toBe(RefundStatus.PROCESSING);
+			expect(errorCode(refund)).toBe("invalid_phone_number");
+			const resend = stubReverse(accepted("oc_after_refusal", "AG_after"));
+			await initiate(refundId);
+			expect(resend).toHaveBeenCalledTimes(1);
+		});
+
+		test("a reversal request M-PESA answers with a refusal code fails the refund and clears the request marker", async () => {
+			const { refundId } = await processedRefund(1_000);
+			stubReverse(async () => ({
+				accepted: false,
+				originatorConversationId: null,
+				conversationId: null,
+				raw: { ResponseCode: "1", ResponseDescription: "Rejected" },
+			}));
+
+			await initiate(refundId);
+
+			const refund = await kit.internalAdapter.findRefundById(refundId);
+			expect(refund?.status).toBe(RefundStatus.FAILED);
+			expect(errorCode(refund)).toBe("reversal_not_accepted");
+			expect(refund?.provider_metadata).not.toHaveProperty(
+				"reversal_requested_at_ms",
+			);
+			expect(refund?.provider_metadata).toHaveProperty("reversal_ack");
 		});
 	},
 );
