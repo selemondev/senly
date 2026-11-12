@@ -722,6 +722,53 @@ describe("diffSchema", () => {
 		expect(ddl(missingKey)[0]?.sql).toBe(emulated?.sql);
 	});
 
+	it("drops the MySQL generated key column of a removed partial unique index without refusing", () => {
+		const lookup = buildSchema({
+			tables: {
+				notes: defineTable(
+					"notes",
+					{
+						id: column.id(),
+						slug: column.string("slug", { length: 64 }).notNull(),
+						archived: column.boolean("archived").default(false).notNull(),
+					},
+					(table) => ({
+						liveSlug: index("notes_live_slug_unique").on(table.slug),
+					}),
+				),
+			},
+		});
+		const plan = diffSchema({
+			schema: lookup,
+			live: mysql({
+				name: "notes",
+				columns: [
+					col("id", "bigint"),
+					col("slug", "varchar(64)"),
+					col("archived", "tinyint(1)", false, "0"),
+					col("senly_notes_live_slug_unique", "int", true),
+				],
+				indexes: [
+					{
+						name: "notes_live_slug_unique",
+						columns: ["slug", "senly_notes_live_slug_unique"],
+						unique: true,
+					},
+				],
+				...catalogObjects("mysql", lookup.tables[0]!),
+			}),
+			dialect: "mysql",
+		});
+
+		expect(plan.refusals).toEqual([]);
+		expect(ddl(plan).map((entry) => entry.sql)).toEqual([
+			"create index `senly_new_notes_live_slug_unique` on `notes` (`slug`);",
+			"drop index `notes_live_slug_unique` on `notes`;",
+			"alter table `notes` rename index `senly_new_notes_live_slug_unique` to `notes_live_slug_unique`;",
+			"alter table `notes` drop column `senly_notes_live_slug_unique`;",
+		]);
+	});
+
 	it("creates every MySQL table in generateSQL order, foreign keys and triggers last", () => {
 		const owners = defineTable("owners", { id: column.id() });
 		const pets = defineTable(

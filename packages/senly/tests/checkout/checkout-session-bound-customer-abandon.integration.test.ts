@@ -17,7 +17,6 @@ import {
 const skip = testClockUnavailable();
 
 type Resource = { id: string; status?: string };
-type Link = Resource & { token: string };
 type Visit = { id: string; public_token: string };
 type Session = Resource & {
 	subscription_id: string | null;
@@ -26,7 +25,7 @@ type Session = Resource & {
 type Invoice = Resource & { amount_due: number };
 
 describe.skipIf(skip !== null)(
-	"payment-link subscription opened with an existing customer's email (real PostgreSQL + Redis + worker)",
+	"subscription session created with an existing customer's customer_id (real PostgreSQL + Redis + worker)",
 	() => {
 		let app: TestClockApp;
 
@@ -50,7 +49,7 @@ describe.skipIf(skip !== null)(
 			return result.json;
 		};
 
-		test("an expired payment-link session leaves no live subscription or open invoice on the existing customer it named", async () => {
+		test("an expired subscription session the server created for an existing customer leaves no live subscription or open invoice", async () => {
 			const clock = await app.clock("payment link abandon", new Date());
 			const existing = await app.customer(clock.id, "254708000001");
 
@@ -66,17 +65,14 @@ describe.skipIf(skip !== null)(
 				billing_interval: BillingInterval.MONTH,
 				billing_interval_count: 1,
 			});
-			const link = await created<Link>("/payment_links", {
+			const visit = await created<Visit>("/checkout/sessions", {
+				mode: "SUBSCRIPTION",
+				customer_id: existing.id,
 				line_items: [{ price_id: price.id, quantity: 1 }],
 				success_url: "/thanks",
 				cancel_url: "/cancel",
 				checkout: { base_url: "https://shop.example.co.ke" },
 			});
-
-			const visit = await created<Visit>(
-				`/payment_links/public/${link.token}/sessions`,
-				{ email: existing.email, name: "Someone Else" },
-			);
 			const paid = await app.request(
 				"POST",
 				`/checkout/sessions/public/${visit.public_token}/pay`,

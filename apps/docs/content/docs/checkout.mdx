@@ -66,7 +66,6 @@ const session = await billing.checkout.sessions.create({
 - The subscription stays `INCOMPLETE` until that payment succeeds; a later pay call charges the same open invoice.
 - The subscription carries the session's discount and `trial_period_days`. A promotion code applied after the subscription starts returns `409 CHECKOUT_SESSION_CHANGED`.
 - A price, meter or limit that stops the subscription from starting returns `409 CHECKOUT_SUBSCRIPTION_NOT_STARTABLE` before any prompt.
-- A session opened from a [payment link](/docs/payment-links) by an email that already belongs to a customer takes no customer balance and saves no payment method; its subscription bills by invoice, due in 7 days.
 - Every price in the session needs the same billing interval; a mix returns `400 PRICE_BILLING_INTERVAL_MISMATCH`.
 - `trial_period_days` on a `PAYMENT` session returns `400 CHECKOUT_SESSION_TRIAL_NOT_ALLOWED`.
 
@@ -93,8 +92,9 @@ const session = await billing.checkout.sessions.create({
 });
 ```
 
-- The session reuses the customer with that email, or creates one with `customer_name`.
-- The session's `customer_id` names that customer from the start.
+- Each session creates a new customer from that email and `customer_name`, even when another customer already has the email.
+- The session's `customer_id` names the new customer from the start.
+- Only `customer_id` binds a session to an existing customer.
 - A body with both or neither of `customer_id` and `customer_email` returns `400 VALIDATION_ERROR`.
 - `payment_method_id` without `customer_id` returns `400 CHECKOUT_SESSION_CUSTOMER_REQUIRED`.
 

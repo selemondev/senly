@@ -102,7 +102,7 @@ describe("betterAuth customer lifecycle", () => {
 		const ctx = {
 			adapter,
 			internalAdapter: {
-				findCustomerByEmail: async () => null,
+				findCustomersByEmail: async () => [],
 				createCustomer: async () => customer,
 			},
 			events: { emit: async () => ({}) },

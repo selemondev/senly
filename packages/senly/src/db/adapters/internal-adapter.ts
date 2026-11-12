@@ -6168,12 +6168,17 @@ export const createInternalAdapter = (
 			);
 		},
 
-		findCustomerByEmail: async (email: string) => {
-			return mapCustomerResponse(
-				await findOne("customers", [
+		findCustomersByEmail: async (email: string) => {
+			const customers = await findMany(
+				"customers",
+				[
 					{ field: "email", value: email.trim().toLowerCase() },
 					{ field: "deleted", value: false },
-				]),
+				],
+				{ limit: 100, sortBy: { field: "created_at", direction: "asc" } },
+			);
+			return customers.map((customer) =>
+				customerResponse(customer, customer.payment_method_id ?? null),
 			);
 		},
 
@@ -10999,14 +11004,12 @@ export const createInternalAdapter = (
 						},
 					);
 					if (!opened) return null;
-					const application = options?.balance?.skip
-						? null
-						: await applyBalanceOnFinalize(
-								internalAdapter,
-								adapter,
-								{ invoiceId: opened.id },
-								options?.balance ?? { apiVersion: DEFAULT_VERSION },
-							);
+					const application = await applyBalanceOnFinalize(
+						internalAdapter,
+						adapter,
+						{ invoiceId: opened.id },
+						options?.balance ?? { apiVersion: DEFAULT_VERSION },
+					);
 					if (application) options?.balance?.events.push(...application.events);
 					const result = application?.invoice ?? opened;
 					if (result.amount_due > 0) {

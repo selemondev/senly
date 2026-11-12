@@ -796,7 +796,7 @@ export const diffSchema = (input: DiffSchemaInput): MigrationPlan => {
 		]);
 		for (const column of live.columns) {
 			if (expected.has(column.name)) continue;
-			if (!acceptDataLoss) {
+			if (!acceptDataLoss && !column.name.startsWith("senly_")) {
 				refusals.push({
 					table: name,
 					column: column.name,

@@ -676,11 +676,13 @@ describe("domain lane write failures", () => {
 		).toBe("unknown_customer");
 
 		const conflict = toDomainError(
-			wrapped(apiError(409, "Customer with this email already exists")),
+			wrapped(apiError(409, "Customer with this phone number already exists")),
 			"write_failed",
 		);
 		expect(conflict.code).toBe("invalid_input");
-		expect(conflict.message).toBe("Customer with this email already exists");
+		expect(conflict.message).toBe(
+			"Customer with this phone number already exists",
+		);
 
 		expect(
 			toDomainError(
@@ -726,12 +728,12 @@ describe("domain lane write failures", () => {
 				{
 					cause: Object.assign(
 						new Error(
-							'duplicate key value violates unique constraint "customer_email_idx"',
+							'duplicate key value violates unique constraint "customer_phone_number_idx"',
 						),
 						{
 							code: "23505",
 							table: "customers",
-							detail: "Key (email)=(ada@example.com) already exists.",
+							detail: "Key (phone_number)=(+254700000001) already exists.",
 						},
 					),
 				},
@@ -740,8 +742,12 @@ describe("domain lane write failures", () => {
 
 		const failure = toDomainError(duplicate, "write_failed");
 		expect(failure.code).toBe("invalid_input");
-		expect(failure.message).toBe("Customer with this email already exists");
-		expect(failure.message).not.toMatch(/insert into|customer_email_idx/i);
+		expect(failure.message).toBe(
+			"Customer with this phone number already exists",
+		);
+		expect(failure.message).not.toMatch(
+			/insert into|customer_phone_number_idx/i,
+		);
 	});
 
 	it("still reports a read against a dead context as unavailable", () => {
@@ -1330,15 +1336,17 @@ describe.skipIf(writeSkip !== null)(
 			});
 		});
 
-		it("refuses a duplicate email with the api's own sentence", async () => {
+		it("refuses a duplicate phone number with the api's own sentence", async () => {
 			await lane.createCustomer({
-				email: "taken@example.com",
+				email: "first@example.com",
 				first_name: "First",
+				phone_number: "+254700000001",
 			});
 			const failure = await rejection(() =>
 				lane.createCustomer({
-					email: "taken@example.com",
+					email: "second@example.com",
 					first_name: "Second",
+					phone_number: "+254700000001",
 				}),
 			);
 

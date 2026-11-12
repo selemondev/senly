@@ -63,10 +63,7 @@ import {
 	runCheckoutSubscriptionEffects,
 	startCheckoutSubscription,
 } from "@/core/checkout/subscription-checkout";
-import {
-	createCheckoutSessionRecord,
-	findOrCreateCheckoutCustomer,
-} from "@/core/checkout/visitor-session";
+import { createCheckoutSessionRecord } from "@/core/checkout/visitor-session";
 import { now, nowUnix, runWithClock } from "@/core/context/clock";
 import { getAdapterOperations } from "@/core/db/hooks";
 import { stripPrefix } from "@/core/db/utils";
@@ -456,7 +453,7 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 											type: "string",
 											format: "email",
 											description:
-												"The buyer's email for a guest checkout. The session uses the customer with this email, or creates one.",
+												"The buyer's email for a guest checkout. Each session creates a new customer with this email, even when another customer already has it; pass customer_id to buy as an existing customer.",
 										},
 										customer_name: {
 											type: "string",
@@ -760,16 +757,10 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 					404,
 				);
 			}
-			const customer =
-				existingCustomer ??
-				(await findOrCreateCheckoutCustomer(ctx, {
-					email: customer_email as string,
-					name: customer_name ?? null,
-				}));
 			return await runWithClock(
 				await resolveRowClock(
 					ctx.context.internalAdapter,
-					customer.test_clock_id,
+					existingCustomer?.test_clock_id ?? null,
 				),
 				async () => {
 					if (!line_items || line_items.length === 0) {
@@ -895,7 +886,14 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 						ctx,
 						{
 							mode,
-							customer,
+							buyer: existingCustomer
+								? { customer: existingCustomer }
+								: {
+										guest: {
+											email: customer_email as string,
+											name: customer_name ?? null,
+										},
+									},
 							line_items,
 							success_url,
 							cancel_url,
