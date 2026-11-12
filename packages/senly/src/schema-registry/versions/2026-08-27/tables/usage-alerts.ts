@@ -20,7 +20,11 @@ export const usageAlertSchema = defineTable(
 		stopAtLimit: column.boolean("stop_at_limit").default(false).notNull(),
 		metadata: column.json("metadata"),
 		createdAt: column.timestamptz("created_at").defaultNow().notNull(),
-		updatedAt: column.timestamptz("updated_at").notNull().runtimeOnUpdateNow(),
+		updatedAt: column
+			.timestamptz("updated_at")
+			.defaultNow()
+			.notNull()
+			.runtimeOnUpdateNow(),
 	},
 	(table) => ({
 		usageAlertsCustomerMeterIdx: index("usage_alerts_customer_meter_idx").on(
