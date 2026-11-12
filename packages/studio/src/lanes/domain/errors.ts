@@ -40,6 +40,7 @@ export const DOMAIN_ERROR_STATUS: Record<DomainErrorCode, number> = {
 	invoice_status_changed: 409,
 	subscription_status_changed: 409,
 	subscription_already_canceled: 409,
+	proration_credit_not_supported: 400,
 	checkout_session_not_open: 409,
 	checkout_create_in_progress: 409,
 	payment_in_progress: 409,
@@ -280,6 +281,7 @@ export const SUBSCRIPTION_ERROR_CODES: Readonly<
 	SUBSCRIPTION_NOT_PAUSED: "subscription_status_changed",
 	SUBSCRIPTION_NOT_ACTIVE: "subscription_status_changed",
 	SUBSCRIPTION_ALREADY_CANCELED: "subscription_already_canceled",
+	PRORATION_CREDIT_NOT_SUPPORTED: "proration_credit_not_supported",
 	PAYMENT_IN_PROGRESS: "payment_in_progress",
 };
 

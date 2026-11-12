@@ -66,6 +66,7 @@ export const domainErrorCodeSchema = z.enum([
 	"unknown_subscription",
 	"subscription_status_changed",
 	"subscription_already_canceled",
+	"proration_credit_not_supported",
 	"customer_balance_insufficient",
 	"balance_write_in_progress",
 	"balance_write_reused",
