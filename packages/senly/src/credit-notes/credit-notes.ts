@@ -129,7 +129,7 @@ const exceeds = (amount: number, creditable: number, invoiceId: string) =>
 
 const findIssuedCreditNotes = async (adapter: DBAdapter, invoiceId: string) =>
 	(
-		await getAdapterOperations(adapter).findMany("credit_notes", [
+		await getAdapterOperations(adapter).findAll("credit_notes", [
 			{ field: "invoice_id", value: stripPrefix(invoiceId) },
 			{ field: "status", value: CreditNoteStatus.ISSUED },
 		])

@@ -79,6 +79,7 @@ const SETTLEABLE_STATUSES: ReadonlyArray<string> = [
 	InvoiceStatus.UNCOLLECTIBLE,
 ];
 
+const RECEIPT_INTENT_CHUNK = 1000;
 const RECEIPT_SCAN_BATCH = 100;
 const STK_CANDIDATE_PAGE = 100;
 
@@ -365,76 +366,111 @@ export const listPaymentReceipts = async (
 	data: PaymentReceiptResponse[];
 	has_more: boolean;
 }> => {
-	const { findMany, findOne } = getAdapterOperations(adapter);
+	const { findAll, findMany, findOne } = getAdapterOperations(adapter);
 	const empty = { object: "list" as const, data: [], has_more: false };
 	const filters: Where[] = [
 		...receiptStatusFilters(query.status),
 		...createdFilters(query),
 	];
 
+	let intentIdChunks: string[][] = [[]];
 	if (query.customer) {
 		if (query.status === "unmatched" || query.status === "unverified") {
 			return empty;
 		}
-		const customerIntents = await findMany("payment_intents", [
+		const customerIntents = await findAll("payment_intents", [
 			{ field: "customer_id", value: query.customer },
 		]);
 		if (customerIntents.length === 0) return empty;
-		filters.push({
-			field: "payment_intent_id",
-			value: customerIntents.map((intent) => intent.id),
-			operator: "in",
-		});
+		intentIdChunks = [];
+		for (let at = 0; at < customerIntents.length; at += RECEIPT_INTENT_CHUNK) {
+			intentIdChunks.push(
+				customerIntents
+					.slice(at, at + RECEIPT_INTENT_CHUNK)
+					.map((intent) => intent.id),
+			);
+		}
 	}
 
 	const cursorParam = query.ending_before ? "ending_before" : "starting_after";
 	const cursorId = query.ending_before ?? query.starting_after;
 	const backward = Boolean(query.ending_before);
-	let boundary: string | null = null;
+	let startBoundary: string | null = null;
 	if (cursorId) {
 		const cursor = await findOne("payment_receipts", [
 			{ field: "id", value: cursorId },
 		]);
 		if (!cursor) throw new InvalidCursorError(cursorParam);
-		boundary = cursor.id;
+		startBoundary = cursor.id;
 	}
 
-	const collected: PaymentReceiptResponse[] = [];
-	for (;;) {
-		const batch = await findMany(
-			"payment_receipts",
-			boundary
-				? [
-						...filters,
-						{ field: "id", value: boundary, operator: backward ? "gt" : "lt" },
-					]
-				: filters,
-			{
-				limit: RECEIPT_SCAN_BATCH,
-				sortBy: { field: "id", direction: backward ? "asc" : "desc" },
-			},
-		);
-		const receipts = batch.map(asReceiptFields);
-		const links = await resolveReceiptLinks(adapter, receipts);
-		for (const row of receipts) {
-			const receipt = toPaymentReceiptResponse(
-				row,
-				links.get(row.id) ?? { fundsBalance: false, customerId: null },
+	const scan = async (
+		chunkFilters: Where[],
+	): Promise<PaymentReceiptResponse[]> => {
+		const collected: PaymentReceiptResponse[] = [];
+		let boundary = startBoundary;
+		for (;;) {
+			const batch = await findMany(
+				"payment_receipts",
+				boundary
+					? [
+							...chunkFilters,
+							{
+								field: "id",
+								value: boundary,
+								operator: backward ? "gt" : "lt",
+							},
+						]
+					: chunkFilters,
+				{
+					limit: RECEIPT_SCAN_BATCH,
+					sortBy: { field: "id", direction: backward ? "asc" : "desc" },
+				},
 			);
-			if (!query.status || receipt.status === query.status) {
-				collected.push(receipt);
+			const receipts = batch.map(asReceiptFields);
+			const links = await resolveReceiptLinks(adapter, receipts);
+			for (const row of receipts) {
+				const receipt = toPaymentReceiptResponse(
+					row,
+					links.get(row.id) ?? { fundsBalance: false, customerId: null },
+				);
+				if (!query.status || receipt.status === query.status) {
+					collected.push(receipt);
+				}
 			}
+			const last = batch.at(-1);
+			if (
+				collected.length > query.limit ||
+				batch.length < RECEIPT_SCAN_BATCH ||
+				!last
+			) {
+				return collected;
+			}
+			boundary = last.id;
 		}
-		const last = batch.at(-1);
-		if (
-			collected.length > query.limit ||
-			batch.length < RECEIPT_SCAN_BATCH ||
-			!last
-		) {
-			break;
-		}
-		boundary = last.id;
-	}
+	};
+
+	const scanned = await Promise.all(
+		intentIdChunks.map((ids) =>
+			scan(
+				query.customer
+					? [
+							...filters,
+							{ field: "payment_intent_id", value: ids, operator: "in" },
+						]
+					: filters,
+			),
+		),
+	);
+	const collected =
+		scanned.length === 1
+			? scanned[0]!
+			: scanned
+					.flat()
+					.sort(
+						(a, b) =>
+							(a.id < b.id ? -1 : a.id > b.id ? 1 : 0) * (backward ? 1 : -1),
+					);
 
 	const page = collected.slice(0, query.limit);
 	return {
