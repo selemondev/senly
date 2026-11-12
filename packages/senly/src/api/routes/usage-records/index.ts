@@ -256,18 +256,9 @@ export const createUsageRecord = (rateLimiter: RateLimiters) =>
 						},
 					},
 					responses: {
-						"200": {
-							description:
-								"A usage record with this idempotency_key and the same body already exists; returns that record",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: usageRecordResponseOpenApiSchema,
-								},
-							},
-						},
 						"201": {
-							description: "Usage record created successfully",
+							description:
+								"Usage record created. A repeat with the same idempotency_key and body returns the stored record with the same status",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
@@ -371,7 +362,8 @@ export const createUsageRecord = (rateLimiter: RateLimiters) =>
 					);
 				if (existingByKey) {
 					assertSameUsageRecordRequest(existingByKey, ctx.body);
-					return ctx.json(existingByKey, { status: 200 });
+					ctx.setStatus(201);
+					return ctx.json(existingByKey, { status: 201 });
 				}
 
 				const subscriptionItem =
@@ -554,7 +546,7 @@ export const createUsageRecord = (rateLimiter: RateLimiters) =>
 								measured,
 							);
 						}
-
+						ctx.setStatus(201);
 						return ctx.json(result, { status: 201 });
 					},
 				);
@@ -567,7 +559,8 @@ export const createUsageRecord = (rateLimiter: RateLimiters) =>
 
 					if (existingByKey) {
 						assertSameUsageRecordRequest(existingByKey, ctx.body);
-						return ctx.json(existingByKey, { status: 200 });
+						ctx.setStatus(201);
+						return ctx.json(existingByKey, { status: 201 });
 					}
 
 					throw new ApiError(

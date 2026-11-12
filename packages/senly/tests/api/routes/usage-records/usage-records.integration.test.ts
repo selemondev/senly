@@ -220,7 +220,7 @@ describe.skipIf(skip !== null)("POST /usage_records (real PostgreSQL)", () => {
 		},
 	);
 
-	test("a replayed key with the same body answers 200 with the stored record", async () => {
+	test("a replayed key with the same body answers 201 with the stored record", async () => {
 		const { itemId } = await seedUsageSubscription(SubscriptionStatus.ACTIVE);
 		const body = {
 			subscription_item_id: itemId,
@@ -236,7 +236,7 @@ describe.skipIf(skip !== null)("POST /usage_records (real PostgreSQL)", () => {
 		});
 
 		expect(original.status).toBe(201);
-		expect(replay).toEqual({ status: 200, body: original.body });
+		expect(replay).toEqual({ status: 201, body: original.body });
 		expect(await storedQuantities(itemId)).toEqual([5]);
 	});
 
@@ -302,7 +302,7 @@ describe.skipIf(skip !== null)("POST /usage_records (real PostgreSQL)", () => {
 				.sort();
 
 		expect(stored).toHaveLength(1);
-		expect(statusesFor(true)).toEqual([200, 200, 200, 200, 200, 201]);
+		expect(statusesFor(true)).toEqual([201, 201, 201, 201, 201, 201]);
 		expect(statusesFor(false)).toEqual([422, 422, 422, 422, 422, 422]);
 	});
 });
