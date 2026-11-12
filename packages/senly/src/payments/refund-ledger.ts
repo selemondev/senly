@@ -9,6 +9,7 @@ import { getAdapterOperations } from "@/core/db/hooks";
 import { stripPrefix } from "@/core/db/utils";
 import { largestRemainderSplit, refundTaxPortion } from "@/core/ledger";
 import {
+	KES_MINOR_UNITS_PER_SHILLING,
 	minorUnitsToShillings,
 	quantizeToShillingMinorUnits,
 	shillingsToMinorUnits,
@@ -142,15 +143,21 @@ export const resolveReversalShillings = async (
 	refund: LedgerRefund,
 	paymentIntentAmount: number,
 	internalAdapter: InternalAdapter,
-): Promise<number> =>
-	Math.min(
-		minorUnitsToShillings(refund.amount),
-		minorUnitsToShillings(paymentIntentAmount) -
-			(await internalAdapter.sumReversedShillingsByPaymentIntent(
-				refund.payment_intent_id,
-				refund.id,
-			)),
-	);
+): Promise<number> => {
+	const reversedShillings =
+		await internalAdapter.sumReversedShillingsByPaymentIntent(
+			refund.payment_intent_id,
+			refund.id,
+		);
+	const remainingShillings =
+		minorUnitsToShillings(paymentIntentAmount) - reversedShillings;
+	const refundShillings =
+		refund.amount <
+		paymentIntentAmount - shillingsToMinorUnits(reversedShillings)
+			? Math.floor(refund.amount / KES_MINOR_UNITS_PER_SHILLING)
+			: minorUnitsToShillings(refund.amount);
+	return Math.min(refundShillings, remainingShillings);
+};
 
 export const resolveReturnedSettlementExcess = async (
 	refund: LedgerRefund,
