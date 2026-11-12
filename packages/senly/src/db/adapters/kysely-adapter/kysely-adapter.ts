@@ -243,6 +243,32 @@ const bigintFieldsOf = (schema: SenlyDBSchema): Map<string, string[]> => {
 	return bigintFields;
 };
 
+type PropertyAlias = { property: string; column: string };
+
+const propertyAliasesBySchema = new WeakMap<
+	SenlyDBSchema,
+	Map<string, PropertyAlias[]>
+>();
+
+const propertyAliasesOf = (
+	schema: SenlyDBSchema,
+): Map<string, PropertyAlias[]> => {
+	const cached = propertyAliasesBySchema.get(schema);
+	if (cached) return cached;
+	const propertyAliases = new Map<string, PropertyAlias[]>();
+	for (const [key, table] of Object.entries(schema)) {
+		const aliases = Object.entries(table.fields).flatMap(([name, field]) =>
+			field.fieldName && field.fieldName !== name
+				? [{ property: name, column: field.fieldName }]
+				: [],
+		);
+		propertyAliases.set(key, aliases);
+		propertyAliases.set(table.modelName, aliases);
+	}
+	propertyAliasesBySchema.set(schema, propertyAliases);
+	return propertyAliases;
+};
+
 type IdGenerator = () => DBPrimitive;
 
 const idGeneratorsBySchema = new WeakMap<
@@ -303,6 +329,7 @@ export const kyselyAdapter = (
 			const getFieldName = initGetFieldName({ schema });
 
 			const bigintFields = bigintFieldsOf(schema);
+			const propertyAliases = propertyAliasesOf(schema);
 			const idGenerators = idGeneratorsOf(schema);
 			const onUpdateFields = onUpdateFieldsOf(schema);
 
@@ -323,9 +350,10 @@ export const kyselyAdapter = (
 
 			const decodeRow = (model: string, row: KyselyRow): KyselyRow => {
 				const fields = bigintFields.get(model);
-				if (!fields?.length) return row;
+				const aliases = propertyAliases.get(model);
+				if (!fields?.length && !aliases?.length) return row;
 				const decoded: KyselyRow = { ...row };
-				for (const field of fields) {
+				for (const field of fields ?? []) {
 					const value = decoded[field];
 					if (typeof value !== "string" && typeof value !== "bigint") continue;
 					const number = Number(value);
@@ -335,6 +363,9 @@ export const kyselyAdapter = (
 						);
 					}
 					decoded[field] = number;
+				}
+				for (const { property, column } of aliases ?? []) {
+					if (column in decoded) decoded[property] = decoded[column];
 				}
 				return decoded;
 			};
