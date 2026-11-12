@@ -23,6 +23,9 @@ import {
 	triggerApiEvent,
 } from "./trigger-events";
 
+const isDevelopmentOrTest = (nodeEnv: string | undefined): boolean =>
+	nodeEnv === "development" || nodeEnv === "dev" || nodeEnv === "test";
+
 const EVENTS = [
 	"payment.succeeded",
 	"payment.failed",
@@ -160,11 +163,11 @@ export default defineCommand({
 				cwd: resolve(args.cwd ?? process.cwd()),
 				config: args.config,
 			});
-			if (process.env.NODE_ENV === "production") {
+			if (!isDevelopmentOrTest(process.env.NODE_ENV)) {
 				throw new CliError({
 					code: "PRODUCTION",
 					message: "trigger only runs in development",
-					why: "NODE_ENV is production, and trigger creates billing records through the app.",
+					why: `NODE_ENV is ${process.env.NODE_ENV ?? "unset"}, and trigger creates billing records through the app.`,
 					fix: `NODE_ENV=development ${rerun}`,
 					exit: EXIT.refused,
 				});
@@ -215,11 +218,11 @@ export default defineCommand({
 			cwd: resolve(args.cwd ?? process.cwd()),
 			config: args.config,
 		});
-		if (process.env.NODE_ENV === "production") {
+		if (!isDevelopmentOrTest(process.env.NODE_ENV)) {
 			throw new CliError({
 				code: "PRODUCTION",
 				message: "trigger only runs in development",
-				why: "NODE_ENV is production, and trigger creates payments through the app.",
+				why: `NODE_ENV is ${process.env.NODE_ENV ?? "unset"}, and trigger creates payments through the app.`,
 				fix: `NODE_ENV=development ${rerun}`,
 				exit: EXIT.refused,
 			});
