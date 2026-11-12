@@ -249,6 +249,7 @@ import type {
 } from "@/core/subscriptions/dunning";
 import {
 	dunningPolicyOf,
+	findSentPromptTimes,
 	invoicePaymentLink,
 	recordInvoiceAutoChargeRefusal,
 	recordInvoicePaymentFailure,
@@ -275,6 +276,7 @@ import {
 import type { ResolvedDunningConfig } from "@/core/subscriptions/retry-policy";
 import {
 	DEFAULT_DUNNING_CONFIG,
+	deferPastFullPromptDay,
 	dunningEndAt,
 	dunningEpisodeEnd,
 	dunningReminderLeadMs,
@@ -4718,12 +4720,19 @@ const autoChargeInvoice = async (
 			invoice.id,
 			dunningPolicyOf(context),
 		);
+		const promptWindow = {
+			zone: state.zone,
+			invoiceId: stripPrefix(invoice.id),
+			config: context.dunning,
+		};
 		const windowAt = invoice.test_clock_id
 			? at
-			: snapToWindow(at, {
-					zone: state.zone,
-					invoiceId: stripPrefix(invoice.id),
-					config: context.dunning,
+			: deferPastFullPromptDay(snapToWindow(at, promptWindow), {
+					...promptWindow,
+					sentPrompts: await findSentPromptTimes(
+						internalAdapter,
+						stripPrefix(invoice.id),
+					),
 				});
 		const episodeEnd = state.startedAt
 			? dunningEpisodeEnd(state.startedAt, context.dunning)
@@ -6632,11 +6641,21 @@ const retrySubscriptionPayment = async (
 		return;
 	}
 
-	const windowAt = snapToWindow(startedAt, {
+	const promptWindow = {
 		zone: dunningState.zone,
 		invoiceId: stripPrefix(invoice.id),
 		config: context.dunning,
-	});
+	};
+	const windowAt = deferPastFullPromptDay(
+		snapToWindow(startedAt, promptWindow),
+		{
+			...promptWindow,
+			sentPrompts: await findSentPromptTimes(
+				internalAdapter,
+				stripPrefix(invoice.id),
+			),
+		},
+	);
 	if (windowAt.getTime() > startedAt.getTime()) {
 		const lastChance =
 			episodeEnd !== null && windowAt.getTime() >= episodeEnd.getTime();

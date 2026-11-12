@@ -144,6 +144,37 @@ export const snapToWindow = (
 
 const LAST_PROMPT_MARGIN_MS = 15 * MS_PER_MINUTE;
 
+export const MAX_DUNNING_PROMPTS_PER_DAY = 3;
+
+const localDayKey = (at: Date, zone: string): number => {
+	const parts = zonedParts(at, zone);
+	return parts.year * 10_000 + parts.month * 100 + parts.day;
+};
+
+const promptDayIsFull = (
+	at: Date,
+	zone: string,
+	sentPrompts: readonly Date[],
+): boolean => {
+	const day = localDayKey(at, zone);
+	return (
+		sentPrompts.filter((sentAt) => localDayKey(sentAt, zone) === day).length >=
+		MAX_DUNNING_PROMPTS_PER_DAY
+	);
+};
+
+const nextLocalMidnight = (at: Date, zone: string): Date =>
+	fromZonedParts(
+		{
+			...zonedParts(addZonedDays(at, 1, zone), zone),
+			hour: 0,
+			minute: 0,
+			second: 0,
+			millisecond: 0,
+		},
+		zone,
+	);
+
 const latestWindowInstantAtOrBefore = (
 	bound: Date,
 	zone: string,
@@ -200,6 +231,19 @@ const nextPaydayWindowStart = (
 	);
 };
 
+export const deferPastFullPromptDay = (
+	at: Date,
+	input: {
+		zone: string;
+		invoiceId: string;
+		config: ResolvedDunningConfig;
+		sentPrompts: readonly Date[];
+	},
+): Date =>
+	promptDayIsFull(at, input.zone, input.sentPrompts)
+		? snapToWindow(nextLocalMidnight(at, input.zone), input)
+		: at;
+
 export const planNextRetry = (input: {
 	code: string | null | undefined;
 	attempt: number;
@@ -208,6 +252,7 @@ export const planNextRetry = (input: {
 	zone: string;
 	invoiceId: string;
 	config: ResolvedDunningConfig;
+	sentPrompts?: readonly Date[];
 }): {
 	retryClass: RetryClass;
 	nextAttemptAt: Date | null;
@@ -215,6 +260,7 @@ export const planNextRetry = (input: {
 } => {
 	const { code, attempt, failedAt, firstFailureAt, zone, invoiceId, config } =
 		input;
+	const sentPrompts = input.sentPrompts ?? [];
 	const retryClass = classifyRetryCode(code);
 	const episodeEnd = dunningEpisodeEnd(firstFailureAt, config);
 	if (retryClass === "stop") {
@@ -256,6 +302,12 @@ export const planNextRetry = (input: {
 		}
 	}
 
+	nextAttemptAt = deferPastFullPromptDay(nextAttemptAt, {
+		zone,
+		invoiceId,
+		config,
+		sentPrompts,
+	});
 	if (nextAttemptAt.getTime() > lastPromptBound.getTime()) {
 		nextAttemptAt = latestWindowInstantAtOrBefore(
 			lastPromptBound,
@@ -263,7 +315,10 @@ export const planNextRetry = (input: {
 			config,
 		);
 	}
-	if (nextAttemptAt.getTime() <= failedAt.getTime()) {
+	if (
+		nextAttemptAt.getTime() <= failedAt.getTime() ||
+		promptDayIsFull(nextAttemptAt, zone, sentPrompts)
+	) {
 		return { retryClass, nextAttemptAt: null, episodeEnd };
 	}
 	return {

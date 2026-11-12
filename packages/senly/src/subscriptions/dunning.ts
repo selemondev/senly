@@ -17,6 +17,7 @@ import { emitCustomerStateChanged } from "@/core/benefits/state-changed";
 import { now } from "@/core/context/clock";
 import { stripPrefix } from "@/core/db/utils";
 import { finalizedInvoiceNumber } from "@/core/invoices/invoice-number";
+import { wasStkPromptSent } from "@/core/payments/initiation-attempt";
 import {
 	enqueueEmail,
 	scheduleDunningAttemptAt,
@@ -74,6 +75,14 @@ export const dunningPolicyOf = (context: PaymentContext): DunningPolicy => ({
 });
 
 const toUnixSeconds = (at: Date): number => Math.floor(at.getTime() / 1000);
+
+export const findSentPromptTimes = async (
+	internalAdapter: InternalAdapter,
+	invoiceId: string,
+): Promise<Date[]> =>
+	(await internalAdapter.findPaymentIntentsByInvoice(invoiceId))
+		.filter(wasStkPromptSent)
+		.map((intent) => new Date(intent.created_at * 1000));
 
 export const resolveInvoiceDunningState = async (
 	internalAdapter: InternalAdapter,
@@ -328,6 +337,7 @@ const recordInvoiceChargeFailure = async (
 			zone: state.zone,
 			invoiceId,
 			config,
+			sentPrompts: await findSentPromptTimes(internalAdapter, invoiceId),
 		};
 		const plan = planNextRetry({ ...retry, code: options.error.code });
 		retryClass = plan.retryClass;
