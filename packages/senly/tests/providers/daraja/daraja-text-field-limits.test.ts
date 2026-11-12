@@ -68,3 +68,17 @@ describe("Reversal Remarks", () => {
 		expect(remarks.isWellFormed()).toBe(true);
 	});
 });
+
+describe("STK Push AccountReference", () => {
+	test("a reference with an emoji at character 12 sends well-formed text of at most 12 characters", async () => {
+		await client().stkPush({
+			amount: 100,
+			phone_number: "0712345678",
+			account_reference: `${"a".repeat(11)}🎉tail`,
+		});
+
+		const reference = String(sentBody().AccountReference);
+		expect(reference.isWellFormed()).toBe(true);
+		expect([...reference].length).toBeLessThanOrEqual(12);
+	});
+});
