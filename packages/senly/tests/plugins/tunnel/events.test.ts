@@ -13,7 +13,7 @@ import { cloudflare } from "@/core/plugins/tunnel";
 import { createTunnelEventsEndpoint } from "@/core/plugins/tunnel/events";
 import type { SenlyRuntimeEvents } from "@/core/runtime/events";
 import { createRuntimeEvents } from "@/core/runtime/events";
-import { tunnelEventsToken } from "@/core/security";
+import { playgroundToken, tunnelEventsToken } from "@/core/security";
 import type { PaymentContext } from "@/core/types/context";
 
 const SECRET = "whsec_test_tunnel_events";
@@ -548,6 +548,25 @@ describe("tunnel events stream", () => {
 			(await openStream(app, { authorization: "Bearer wrong" })).status,
 		).toBe(401);
 		expect(subscribers()).toBe(0);
+	});
+
+	it("opens for a fresh playground token and rejects an expired one", async () => {
+		const { app } = makeApp();
+		const fresh = playgroundToken(SECRET, new Date());
+		const expired = playgroundToken(
+			SECRET,
+			new Date(Date.now() - 11 * 60 * 1000),
+		);
+
+		const open = await openStream(app, {
+			authorization: `Bearer ${fresh.token}`,
+		});
+		expect(open.status).toBe(200);
+		await open.body?.cancel();
+		expect(
+			(await openStream(app, { authorization: `Bearer ${expired.token}` }))
+				.status,
+		).toBe(401);
 	});
 
 	it("matches the bearer scheme in any case", async () => {

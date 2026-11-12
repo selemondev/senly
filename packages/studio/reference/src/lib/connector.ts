@@ -6,7 +6,12 @@ const VERSIONS_PATH = "/api/studio/reference/versions";
 const SCHEMA_PATH = "/api/studio/reference/schema";
 const PLAYGROUND_PATH = "/api/studio/reference/playground";
 
-const playgroundSchema = z.object({ authorization: z.string().nullable() });
+const playgroundSchema = z.object({
+	authorization: z.string().nullable(),
+	expiresAt: z.number().nullable().default(null),
+});
+
+export type PlaygroundAccess = z.infer<typeof playgroundSchema>;
 
 export const apiVersionListSchema = z.object({
 	versions: z.array(z.string().min(1)).min(1),
@@ -183,7 +188,7 @@ export const fetchDocument = async (
 
 export const fetchPlaygroundAuthorization = async (
 	pairing: Pairing,
-): Promise<string | null> => {
+): Promise<PlaygroundAccess> => {
 	const parsed = playgroundSchema.safeParse(
 		await request(pairing, PLAYGROUND_PATH),
 	);
@@ -193,5 +198,5 @@ export const fetchPlaygroundAuthorization = async (
 			"The connector's playground settings did not match the expected shape",
 		);
 	}
-	return parsed.data.authorization;
+	return parsed.data;
 };

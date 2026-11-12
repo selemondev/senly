@@ -4,7 +4,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
 
 import { createSenly } from "@/core/init";
 import { resetRedis } from "@/core/redis";
-import { tunnelEventsToken } from "@/core/security";
+import { playgroundToken, tunnelEventsToken } from "@/core/security";
 import type { SenlyOptions } from "@/core/types/init";
 import type { Payment } from "@/core/types/payment";
 import { DEFAULT_VERSION } from "@/core/utils/version";
@@ -146,6 +146,33 @@ describe.skipIf(unavailable !== null)(
 			for (const nodeEnv of ["production", "test"]) {
 				process.env.NODE_ENV = nodeEnv;
 				await expectHidden(await send("GET", "/customers", DEV_BEARER));
+			}
+		});
+
+		test("serves server-only routes in development to a fresh playground token only", async () => {
+			process.env.NODE_ENV = "development";
+			const fresh = playgroundToken(SECRET, new Date());
+			const expired = playgroundToken(
+				SECRET,
+				new Date(Date.now() - 11 * 60 * 1000),
+			);
+			const foreign = playgroundToken("another-secret", new Date());
+
+			expect(
+				(await send("GET", "/customers", `Bearer ${fresh.token}`)).status,
+			).toBe(200);
+			await expectHidden(
+				await send("GET", "/customers", `Bearer ${expired.token}`),
+			);
+			await expectHidden(
+				await send("GET", "/customers", `Bearer ${foreign.token}`),
+			);
+
+			for (const nodeEnv of ["production", "test"]) {
+				process.env.NODE_ENV = nodeEnv;
+				await expectHidden(
+					await send("GET", "/customers", `Bearer ${fresh.token}`),
+				);
 			}
 		});
 	},

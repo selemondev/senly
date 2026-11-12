@@ -1,6 +1,6 @@
 import { buildOpenApiDocument, listApiVersions } from "@senly/core/openapi";
 import type { OpenApiDocument } from "@senly/core/openapi";
-import { tunnelEventsToken } from "@senly/core/security";
+import { playgroundToken } from "@senly/core/security";
 
 import type { ApiVersionList, ReferencePlayground } from "./contract";
 import { StudioReferenceError, toReferenceError } from "./errors";
@@ -50,6 +50,7 @@ export const createReferenceLane = (input: {
 	ctxPromise: Promise<ReferenceContext>;
 	options?: ReferenceLaneOptions | undefined;
 	generator?: ReferenceGenerator | undefined;
+	now?: (() => Date) | undefined;
 }): ReferenceLane => {
 	const settled: Promise<ContextResult> = input.ctxPromise.then(
 		(ctx): ContextResult => ({ ok: true, ctx }),
@@ -57,6 +58,7 @@ export const createReferenceLane = (input: {
 	);
 
 	const generator = input.generator ?? CORE_GENERATOR;
+	const now = input.now ?? (() => new Date());
 
 	const versions = (): ApiVersionList => {
 		const registry = generator.versions();
@@ -119,11 +121,13 @@ export const createReferenceLane = (input: {
 		},
 		playground: async () => {
 			const context = await settled;
+			if (!context.ok || !context.ctx.secret || input.options?.readOnly) {
+				return { authorization: null, expiresAt: null };
+			}
+			const issued = playgroundToken(context.ctx.secret, now());
 			return {
-				authorization:
-					context.ok && context.ctx.secret && !input.options?.readOnly
-						? `Bearer ${tunnelEventsToken(context.ctx.secret)}`
-						: null,
+				authorization: `Bearer ${issued.token}`,
+				expiresAt: issued.expiresAt.getTime(),
 			};
 		},
 		refresh: () => {

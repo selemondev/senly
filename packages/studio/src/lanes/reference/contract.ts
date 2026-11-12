@@ -17,4 +17,5 @@ export type ReferenceSchema = OpenApiDocument;
 
 export type ReferencePlayground = {
 	authorization: string | null;
+	expiresAt: number | null;
 };

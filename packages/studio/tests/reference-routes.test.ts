@@ -57,7 +57,7 @@ const DOCUMENT: OpenApiDocument = {
 const stubLane: ReferenceLane = {
 	versions: () => VERSIONS,
 	schema: async () => DOCUMENT,
-	playground: async () => ({ authorization: null }),
+	playground: async () => ({ authorization: null, expiresAt: null }),
 	refresh: () => undefined,
 };
 
