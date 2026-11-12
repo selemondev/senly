@@ -335,7 +335,6 @@ const priceSession = async (
 		session,
 		await context.internalAdapter.priceCheckoutSessionLineItems(session.id),
 	);
-	const invoicePricing = session.mode === CheckoutSessionMode.SUBSCRIPTION;
 	const discount = session.discount_id
 		? await context.internalAdapter.findDiscountById(session.discount_id)
 		: null;
@@ -343,7 +342,6 @@ const priceSession = async (
 		return {
 			discount: null,
 			totals: priceCheckoutLines(lines, null, undefined, {
-				invoicePricing,
 				lineTax: lineTaxCalculator(context.options),
 				customerId: session.customer_id,
 			}),
@@ -361,7 +359,6 @@ const priceSession = async (
 	return {
 		discount,
 		totals: priceCheckoutLines(lines, discount, applicability.eligible, {
-			invoicePricing,
 			lineTax: lineTaxCalculator(context.options),
 			customerId: session.customer_id,
 		}),
@@ -1326,12 +1323,10 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 									discount: sessionDiscount,
 									customer_id: session.customer_id,
 									lines,
-									invoicePricing: subscriptionMode,
 									lineTax: lineTaxCalculator(ctx.context.options),
 								},
 							)
 						: priceCheckoutLines(lines, null, undefined, {
-								invoicePricing: subscriptionMode,
 								lineTax: lineTaxCalculator(ctx.context.options),
 								customerId: session.customer_id,
 							});

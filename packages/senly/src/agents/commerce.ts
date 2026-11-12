@@ -7,6 +7,7 @@ import {
 	Price,
 } from "@senly/shared";
 
+import { priceInvoiceLines } from "@/core/db/adapters/internal-adapter";
 import { getAdapterOperations } from "@/core/db/hooks";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
 import { calculateLineTax, lineTaxCalculator } from "@/core/ledger";
@@ -28,6 +29,7 @@ export const buildAgentQuoteSnapshot = async (
 	lineItems: AgentLineItemSnapshot[];
 }> => {
 	const snapshots: AgentLineItemSnapshot[] = [];
+	const taxRates: number[] = [];
 	const { findOne } = getAdapterOperations(context.adapter);
 
 	for (const lineItem of lineItems) {
@@ -90,6 +92,7 @@ export const buildAgentQuoteSnapshot = async (
 			},
 			lineTaxCalculator(context.options),
 		);
+		taxRates.push(product.tax ?? 0);
 		snapshots.push({
 			price_id: stripPrefix(price.id),
 			product_id: stripPrefix(product.id),
@@ -101,6 +104,20 @@ export const buildAgentQuoteSnapshot = async (
 			product_name: product.name,
 			product_type: product.type,
 			price_type: price.type,
+		});
+	}
+
+	if (!lineTaxCalculator(context.options)) {
+		const pricing = priceInvoiceLines(
+			snapshots.map((lineItem, index) => ({
+				amount: lineItem.amount,
+				taxRate: taxRates[index] ?? 0,
+				discountable: false,
+			})),
+			0,
+		);
+		snapshots.forEach((lineItem, index) => {
+			lineItem.tax_amount = pricing.lines[index]?.tax_amount ?? 0;
 		});
 	}
 

@@ -13,10 +13,7 @@ import {
 	discountAvailability,
 	discountResponseAvailability,
 } from "@/core/discounts/availability";
-import {
-	calculateLineTax,
-	type LineTaxCalculator,
-} from "@/core/ledger/tax-allocation";
+import type { LineTaxCalculator } from "@/core/ledger/tax-allocation";
 import type { DiscountResponse } from "@/core/schemas";
 import type {
 	CheckoutSessionLineAmount,
@@ -42,7 +39,6 @@ export const priceCheckoutLines = (
 	discount: DiscountResponse | null,
 	eligible: readonly boolean[] = lines.map(() => true),
 	options: {
-		invoicePricing?: boolean;
 		lineTax?: LineTaxCalculator;
 		customerId: string;
 	},
@@ -53,90 +49,40 @@ export const priceCheckoutLines = (
 		0,
 	);
 	const applied = discount ? calculateDiscountAmount(discount, base) : 0;
-	if (options.invoicePricing) {
-		const invoiceLineTax = options.lineTax
-			? {
-					calculator: options.lineTax,
-					customerId: addPrefix("customers", stripPrefix(options.customerId)),
-				}
-			: undefined;
-		const pricing = priceInvoiceLines(
-			lines.map((line, index) => ({
-				amount: line.price_amount,
-				taxRate: line.tax_rate,
-				discountable: eligible[index] ?? false,
-				...(invoiceLineTax && {
-					taxSubject: {
-						productId: addPrefix("products", stripPrefix(line.product_id)),
-						priceId: line.price_id,
-						currency: line.currency,
-					},
-				}),
-			})),
-			applied,
-			invoiceLineTax,
-		);
-		return {
-			lines: lines.map((line, index) => ({
-				...line,
-				amount: pricing.lines[index]?.amount ?? line.amount,
-				discount_amount: pricing.lines[index]?.discount_amount ?? 0,
-				tax_amount: pricing.lines[index]?.tax_amount ?? 0,
-			})),
-			subtotal: pricing.subtotal,
-			discount: pricing.discount,
-			net: pricing.subtotal - pricing.discount,
-			tax: pricing.tax,
-			total: pricing.total,
-		};
-	}
-	const allocated = lines.map((line, index) =>
-		applied > 0 && eligible[index] && line.price_amount > 0
-			? Math.floor((applied * line.price_amount) / base)
-			: 0,
+	const invoiceLineTax = options.lineTax
+		? {
+				calculator: options.lineTax,
+				customerId: addPrefix("customers", stripPrefix(options.customerId)),
+			}
+		: undefined;
+	const pricing = priceInvoiceLines(
+		lines.map((line, index) => ({
+			amount: line.price_amount,
+			taxRate: line.tax_rate,
+			discountable: eligible[index] ?? false,
+			...(invoiceLineTax && {
+				taxSubject: {
+					productId: addPrefix("products", stripPrefix(line.product_id)),
+					priceId: line.price_id,
+					currency: line.currency,
+				},
+			}),
+		})),
+		applied,
+		invoiceLineTax,
 	);
-	let remainder = applied - allocated.reduce((sum, value) => sum + value, 0);
-	for (let index = 0; remainder > 0 && index < lines.length; index += 1) {
-		const line = lines[index];
-		if (
-			!line ||
-			!eligible[index] ||
-			line.price_amount <= (allocated[index] ?? 0)
-		)
-			continue;
-		allocated[index] = (allocated[index] ?? 0) + 1;
-		remainder -= 1;
-	}
-	const priced = lines.map((line, index) => {
-		const discountAmount = allocated[index] ?? 0;
-		if (discountAmount === 0) return { ...line, discount_amount: 0 };
-		const taxed = calculateLineTax(
-			{
-				amount: line.price_amount - discountAmount,
-				taxRate: line.tax_rate,
-				productId: addPrefix("products", stripPrefix(line.product_id)),
-				priceId: line.price_id,
-				customerId: options.customerId,
-				currency: line.currency,
-			},
-			options.lineTax,
-		);
-		return {
-			...line,
-			amount: taxed.amount + discountAmount,
-			discount_amount: discountAmount,
-			tax_amount: taxed.taxAmount,
-		};
-	});
-	const subtotal = priced.reduce((sum, line) => sum + line.amount, 0);
-	const tax = priced.reduce((sum, line) => sum + line.tax_amount, 0);
 	return {
-		lines: priced,
-		subtotal,
-		discount: applied,
-		net: subtotal - applied,
-		tax,
-		total: subtotal - applied + tax,
+		lines: lines.map((line, index) => ({
+			...line,
+			amount: pricing.lines[index]?.amount ?? line.amount,
+			discount_amount: pricing.lines[index]?.discount_amount ?? 0,
+			tax_amount: pricing.lines[index]?.tax_amount ?? 0,
+		})),
+		subtotal: pricing.subtotal,
+		discount: pricing.discount,
+		net: pricing.subtotal - pricing.discount,
+		tax: pricing.tax,
+		total: pricing.total,
 	};
 };
 
@@ -157,7 +103,6 @@ export const resolveCheckoutDiscount = async (
 		discount: DiscountResponse;
 		customer_id: string;
 		lines: readonly CheckoutSessionLineAmount[];
-		invoicePricing?: boolean;
 		lineTax?: LineTaxCalculator;
 	},
 ): Promise<CheckoutTotals> => {
@@ -196,7 +141,6 @@ export const resolveCheckoutDiscount = async (
 		discount,
 		applicability.eligible,
 		{
-			invoicePricing: input.invoicePricing,
 			lineTax: input.lineTax,
 			customerId: input.customer_id,
 		},
