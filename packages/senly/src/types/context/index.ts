@@ -2258,9 +2258,11 @@ export interface InternalAdapter<
 	findWebhookDeliveriesByEvent(
 		event_id: string,
 	): Promise<WebhookDeliveryResponse[]>;
-	findPendingWebhookDeliveries(
+	forEachPendingWebhookDeliveryPage(
 		before: Date,
-	): Promise<WebhookDeliveryResponse[]>;
+		limit: number,
+		onPage: (page: WebhookDeliveryResponse[]) => Promise<void>,
+	): Promise<void>;
 	findStaleProcessingWebhookDeliveries(
 		before: Date,
 		limit: number,

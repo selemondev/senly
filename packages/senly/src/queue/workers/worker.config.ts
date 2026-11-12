@@ -318,6 +318,8 @@ export const settleFailedWebhookDeliveryJob = async (
 	}
 };
 
+const WEBHOOK_RECONCILE_PAGE = 100;
+
 export const reconcileWebhookDeliveries = async (
 	internalAdapter: InternalAdapter,
 	queues: InternalQueues,
@@ -325,11 +327,13 @@ export const reconcileWebhookDeliveries = async (
 	const reEnqueue = (delivery: WebhookDeliveryResponse) =>
 		requeueWebhookDelivery(queues, webhookDeliveryJobData(delivery));
 
-	const pending = await internalAdapter.findPendingWebhookDeliveries(
+	await internalAdapter.forEachPendingWebhookDeliveryPage(
 		realClock.now(),
+		WEBHOOK_RECONCILE_PAGE,
+		async (page) => {
+			await Promise.all(page.map(reEnqueue));
+		},
 	);
-
-	await Promise.all(pending.map(reEnqueue));
 
 	const staleBefore = new Date(
 		realClock.now().getTime() - STALE_PROCESSING_WEBHOOK_MS,
