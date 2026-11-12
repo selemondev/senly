@@ -137,10 +137,12 @@ const splitKeyParts = (list: string): string[] => {
 	return parts;
 };
 
-/** Reads the key parts out of `CREATE [UNIQUE] INDEX name ON tbl USING method (parts) ...`. */
-const indexColumns = (definition: string): string[] => {
+/** Splits `CREATE [UNIQUE] INDEX name ON tbl USING method (parts) [WITH (...)] [WHERE predicate]` into its key list and predicate. */
+const indexParts = (
+	definition: string,
+): { keys: string[]; predicate: string | null } => {
 	const using = / USING \S+ \(/.exec(definition);
-	if (!using) return [];
+	if (!using) return { keys: [], predicate: null };
 	const open = using.index + using[0].length;
 	let depth = 1;
 	let close = open;
@@ -150,13 +152,35 @@ const indexColumns = (definition: string): string[] => {
 		else if (char === ")") depth -= 1;
 		close += 1;
 	}
-	return splitKeyParts(definition.slice(open, close - 1)).map((part) => {
+	const keys = splitKeyParts(definition.slice(open, close - 1));
+	let predicate: string | null = null;
+	let quote: string | null = null;
+	let nesting = 0;
+	for (let index = close; index < definition.length; index += 1) {
+		const char = definition[index];
+		if (quote) {
+			if (char === quote) quote = null;
+		} else if (char === "'" || char === '"') quote = char;
+		else if (char === "(") nesting += 1;
+		else if (char === ")") nesting -= 1;
+		else if (nesting === 0 && /^\sWHERE\s/i.test(definition.slice(index))) {
+			predicate = definition
+				.slice(index)
+				.replace(/^\sWHERE\s/i, "")
+				.trim();
+			break;
+		}
+	}
+	return { keys, predicate };
+};
+
+const indexColumns = (keys: string[]): string[] =>
+	keys.map((part) => {
 		const quoted = /^"((?:[^"]|"")+)"(?:\s|$)/.exec(part);
 		if (quoted?.[1]) return quoted[1].replaceAll('""', '"');
 		const bare = /^([A-Za-z_][A-Za-z0-9_$]*)(?:\s|$)/.exec(part);
 		return bare?.[1] ?? part;
 	});
-};
 
 export const introspectPostgres = async (
 	query: QueryFn,
@@ -188,11 +212,13 @@ export const introspectPostgres = async (
 		})),
 		indexes: indexes.rows.map((row) => {
 			const definition = text(row, "index_def");
+			const { keys, predicate } = indexParts(definition);
 			const index: LiveIndex = {
 				name: text(row, "index_name"),
-				columns: indexColumns(definition),
+				columns: indexColumns(keys),
 				unique: /^CREATE UNIQUE /i.test(definition),
 			};
+			if (predicate !== null) index.predicate = predicate;
 			return { table: text(row, "table_name"), index };
 		}),
 		constraints: constraints.rows.flatMap((row) => {

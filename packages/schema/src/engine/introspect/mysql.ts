@@ -17,7 +17,8 @@ import {
 
 // Every query reads `database()`, the database unqualified DDL lands in.
 const COLUMNS_SQL = `select c.table_name as table_name, c.column_name as column_name,
-  c.column_type as column_type, c.is_nullable as is_nullable, c.column_default as column_default
+  c.column_type as column_type, c.is_nullable as is_nullable, c.column_default as column_default,
+  c.generation_expression as generation_expression
 from information_schema.columns c
 join information_schema.tables t
   on t.table_schema = c.table_schema and t.table_name = c.table_name
@@ -161,6 +162,20 @@ export const introspectMysql = async (query: QueryFn): Promise<LiveSchema> => {
 		entry.referencedColumns.push(text(row, "referenced_column_name"));
 	}
 
+	// A partial unique's condition lives in the generated `case when <condition> then 1 else NULL end` column in its key.
+	const predicates = new Map<string, string>();
+	for (const row of registry.columns) {
+		const match = /^\(?case when (.*) then 1 else NULL end\)?$/is.exec(
+			optionalText(row, "generation_expression") ?? "",
+		);
+		if (match?.[1]) {
+			predicates.set(
+				`${text(row, "table_name")}\u0000${text(row, "column_name")}`,
+				match[1],
+			);
+		}
+	}
+
 	// Statistics hold one row per key part, so parts gather under their index in key order.
 	const indexes = new Map<string, { table: string; index: LiveIndex }>();
 	for (const row of statistics.rows) {
@@ -179,9 +194,11 @@ export const introspectMysql = async (query: QueryFn): Promise<LiveSchema> => {
 			};
 			indexes.set(key, entry);
 		}
-		entry.index.columns.push(
-			optionalText(row, "column_name") ?? text(row, "expression"),
-		);
+		const part = optionalText(row, "column_name");
+		entry.index.columns.push(part ?? text(row, "expression"));
+		const predicate =
+			part === null ? undefined : predicates.get(`${table}\u0000${part}`);
+		if (predicate !== undefined) entry.index.predicate = predicate;
 	}
 
 	const tables = groupTables({

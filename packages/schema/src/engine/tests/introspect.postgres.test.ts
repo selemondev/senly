@@ -9,6 +9,7 @@ import {
 	index,
 	unique,
 } from "@/builder/constraints";
+import { and, not, or } from "@/builder/expressions";
 import { definePlugin } from "@/builder/plugin";
 import { defineTable } from "@/builder/table";
 import { buildSchema } from "@/engine/compiler";
@@ -619,6 +620,219 @@ describe(
 			]);
 			await apply(migration);
 			expect((await plan()).upToDate).toBe(true);
+		});
+
+		describe("index definitions", () => {
+			const InvoiceStatus = {
+				draft: "DRAFT",
+				open: "OPEN",
+				void: "VOID",
+			} as const;
+
+			const invoicesWith = (options: { numberWhere: boolean }) =>
+				buildSchema({
+					tables: {
+						invoices: defineTable(
+							"invoices",
+							{
+								id: column.id(),
+								number: column.string("number", { length: 32 }),
+								subscriptionId: column.uuid("subscription_id"),
+								periodStart: column.timestamptz("period_start"),
+								status: column
+									.enumOf("status", InvoiceStatus, {
+										enumName: "invoice_status",
+									})
+									.notNull(),
+								prorationPurpose: column.string("proration_purpose", {
+									length: 32,
+								}),
+								deleted: column.boolean("deleted").default(false).notNull(),
+								reference: column.string("reference", { length: 32 }),
+							},
+							(table) => ({
+								numberUnique: options.numberWhere
+									? unique("invoices_number_idx")
+											.on(table.number)
+											.when(table.number.isNotNull())
+									: unique("invoices_number_idx").on(table.number),
+								periodUnique: unique("invoices_subscription_period_idx")
+									.on(table.subscriptionId, table.periodStart)
+									.when(
+										and(
+											table.subscriptionId.isNotNull(),
+											table.periodStart.isNotNull(),
+											table.status.ne("VOID"),
+											table.prorationPurpose.isNull(),
+										),
+									),
+								liveUnique: unique("invoices_live_reference_idx")
+									.on(table.reference)
+									.when(
+										and(
+											table.deleted.eq(false),
+											table.status.in(["DRAFT", "OPEN"]),
+											or(
+												table.reference.like("a%"),
+												not(table.reference.isNull()),
+											),
+										),
+									),
+								openUnique: unique("invoices_open_idx")
+									.on(table.subscriptionId)
+									.when(table.status.in(["OPEN"])),
+								notDraftUnique: unique("invoices_not_draft_idx")
+									.on(table.reference, table.periodStart)
+									.when(table.status.notIn(["DRAFT", "VOID"])),
+							}),
+						),
+					},
+				});
+
+			it("reports a fresh database up to date, whatever spelling the catalog gives each predicate", async () => {
+				const target = invoicesWith({ numberWhere: true });
+				await apply(await plan(false, target));
+				const live = await introspect({ dialect: "postgres", query });
+				const indexes = live.tables.find(
+					(entry) => entry.name === "invoices",
+				)?.indexes;
+
+				expect(
+					indexes?.find((entry) => entry.name === "invoices_number_idx"),
+				).toMatchObject({ unique: true, predicate: "(number IS NOT NULL)" });
+				expect(
+					indexes?.find((entry) => entry.name === "invoices_not_draft_idx")
+						?.predicate,
+				).toMatch(/^\(status <> ALL \(ARRAY\[/);
+				const second = await plan(false, target);
+				expect(second.statements).toEqual([]);
+				expect(second.upToDate).toBe(true);
+			});
+
+			it("recreates a unique index whose live definition lost its WHERE predicate", async () => {
+				const target = invoicesWith({ numberWhere: true });
+				await apply(await plan(false, target));
+				await db.exec(
+					`drop index "invoices_number_idx"; create unique index "invoices_number_idx" on "invoices" ("number");`,
+				);
+
+				const migration = await plan(false, target);
+				expect(migration.refusals).toEqual([]);
+				expect(ddl(migration)).toEqual([
+					{
+						sql: `drop index "invoices_number_idx";`,
+						table: "invoices",
+						kind: "drop",
+					},
+					{
+						sql: `create unique index "invoices_number_idx" on "invoices" ("number") where "number" is not null;`,
+						table: "invoices",
+						kind: "add-index",
+					},
+				]);
+				await apply(migration);
+				expect((await plan(false, target)).upToDate).toBe(true);
+				const live = await introspect({ dialect: "postgres", query });
+				expect(
+					live.tables
+						.find((entry) => entry.name === "invoices")
+						?.indexes.find((entry) => entry.name === "invoices_number_idx")
+						?.predicate,
+				).toBe("(number IS NOT NULL)");
+			});
+
+			it("recreates a unique index that lacks one condition of its predicate", async () => {
+				const target = invoicesWith({ numberWhere: true });
+				await apply(await plan(false, target));
+				await db.exec(
+					`drop index "invoices_subscription_period_idx"; create unique index "invoices_subscription_period_idx" on "invoices" ("subscription_id", "period_start") where ("subscription_id" is not null) and ("period_start" is not null) and ("status" != 'VOID');`,
+				);
+
+				const migration = await plan(false, target);
+				expect(migration.refusals).toEqual([]);
+				expect(ddl(migration).map((entry) => entry.kind)).toEqual([
+					"drop",
+					"add-index",
+				]);
+				expect(ddl(migration)[1]?.sql).toContain(
+					`AND ("proration_purpose" is null)`,
+				);
+				await apply(migration);
+				expect((await plan(false, target)).upToDate).toBe(true);
+			});
+
+			it("recreates an index whose key columns changed and whose predicate stayed", async () => {
+				const target = invoicesWith({ numberWhere: true });
+				await apply(await plan(false, target));
+				await db.exec(
+					`drop index "invoices_not_draft_idx"; create unique index "invoices_not_draft_idx" on "invoices" ("reference") where "status" not in ('DRAFT', 'VOID');`,
+				);
+
+				const migration = await plan(false, target);
+				expect(migration.refusals).toEqual([]);
+				expect(ddl(migration).map((entry) => entry.sql)).toEqual([
+					`drop index "invoices_not_draft_idx";`,
+					`create unique index "invoices_not_draft_idx" on "invoices" ("reference", "period_start") where "status" not in ('DRAFT', 'VOID');`,
+				]);
+				await apply(migration);
+				expect((await plan(false, target)).upToDate).toBe(true);
+			});
+
+			it("recreates a unique index whose live predicate names a different value", async () => {
+				const target = invoicesWith({ numberWhere: true });
+				await apply(await plan(false, target));
+				await db.exec(
+					`drop index "invoices_open_idx"; create unique index "invoices_open_idx" on "invoices" ("subscription_id") where "status" = 'DRAFT';`,
+				);
+
+				expect((await plan(false, target)).refusals).toHaveLength(1);
+				const migration = await plan(true, target);
+				expect(ddl(migration).map((entry) => entry.kind)).toEqual([
+					"drop",
+					"add-index",
+				]);
+				await apply(migration);
+				expect((await plan(false, target)).upToDate).toBe(true);
+			});
+
+			it("refuses a predicate that gets stricter until data loss is accepted", async () => {
+				const loose = invoicesWith({ numberWhere: false });
+				await apply(await plan(false, loose));
+				const strict = invoicesWith({ numberWhere: true });
+				const tightened = await plan(false, strict);
+				expect(tightened.refusals).toEqual([]);
+				expect(ddl(tightened).map((entry) => entry.kind)).toEqual([
+					"drop",
+					"add-index",
+				]);
+
+				await apply(tightened);
+				const relaxed = invoicesWith({ numberWhere: false });
+				const refused = await plan(false, relaxed);
+				expect(refused.statements).toEqual([]);
+				expect(refused.refusals).toHaveLength(1);
+				expect(refused.refusals[0]?.reason).toContain("invoices_number_idx");
+
+				const accepted = await plan(true, relaxed);
+				expect(ddl(accepted).map((entry) => entry.kind)).toEqual([
+					"drop",
+					"add-index",
+				]);
+				await apply(accepted);
+				expect((await plan(false, relaxed)).upToDate).toBe(true);
+			});
+
+			it("plans nothing for an index the database already holds in the schema's definition", async () => {
+				const target = invoicesWith({ numberWhere: true });
+				await apply(await plan(false, target));
+				await db.exec(
+					`drop index "invoices_number_idx"; create unique index "invoices_number_idx" on "invoices" ("number") where number is not null;`,
+				);
+
+				const migration = await plan(false, target);
+				expect(migration.statements).toEqual([]);
+				expect(migration.upToDate).toBe(true);
+			});
 		});
 
 		it("replaces a foreign key whose action changed under the same name", async () => {
