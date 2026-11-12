@@ -38,6 +38,7 @@ import {
 	hashIdempotencyRequest,
 	readIdempotencyKey,
 	settleIdempotencyFailure,
+	violatesConstraint,
 } from "@/core/idempotency";
 import type {
 	CreditNoteCreateRequest,
@@ -215,6 +216,7 @@ export const createCreditNote = (rateLimiter: RateLimiters) =>
 								"CREDIT_NOTE_AMOUNT_EXCEEDS_INVOICE",
 								"CREDIT_NOTE_LINE_NOT_FOUND",
 								"CREDIT_NOTE_REFUND_UNAVAILABLE",
+								"REFUND_ALREADY_IN_FLIGHT",
 								"INVOICE_PAYMENT_IN_PROGRESS",
 								"IDEMPOTENCY_IN_PROGRESS",
 							],
@@ -298,15 +300,22 @@ export const createCreditNote = (rateLimiter: RateLimiters) =>
 					},
 				);
 			} catch (error) {
+				const refusal = violatesConstraint(error, "refunds_in_flight_idx")
+					? new ApiError(
+							`A refund is already in flight for the payment of invoice ${body.invoice_id}`,
+							"REFUND_ALREADY_IN_FLIGHT",
+							409,
+						)
+					: error;
 				if (claim) {
 					throw await settleIdempotencyFailure(ctx.context, {
 						recordId: claim.recordId,
 						lockToken: claim.lockToken,
-						error,
+						error: refusal,
 						requestId: ctx.context.requestId,
 					});
 				}
-				throw error;
+				throw refusal;
 			}
 		},
 	);
