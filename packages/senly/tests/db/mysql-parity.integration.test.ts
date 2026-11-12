@@ -784,6 +784,15 @@ describeLive("billing flows behave the same on MySQL and PostgreSQL", () => {
 			).map((invoice) => invoice.id),
 		);
 
+		const subscribedAt = new Date(Date.UTC(2025, 11, 31, 23, 59, 59, 999));
+		for (const invoiceId of initial) {
+			await adapter.update({
+				model: "invoices",
+				where: [{ field: "id", value: invoiceId }],
+				update: { period_start: subscribedAt },
+			});
+		}
+
 		const next = random(42);
 		let start = new Date(Date.UTC(2026, 0, 31, 23, 59, 59, 999));
 		for (let month = 0; month < 12; month++) {
@@ -867,7 +876,13 @@ describeLive("billing flows behave the same on MySQL and PostgreSQL", () => {
 			subscriptionYearFlow("mysql"),
 		]);
 		expect(onPg.length).toBe(12);
+		expect(onPg.map((invoice) => invoice.discount > 0)).toEqual([
+			true,
+			true,
+			...Array.from({ length: 10 }, () => false),
+		]);
 		for (const invoice of onPg) {
+			expect(invoice.tax).toBeGreaterThan(0);
 			expect(invoice.total).toBe(
 				invoice.subtotal - invoice.discount + invoice.tax,
 			);
