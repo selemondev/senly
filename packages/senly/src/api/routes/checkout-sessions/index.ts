@@ -44,6 +44,7 @@ import {
 	unsupportedMediaTypeResponse,
 } from "@/core/api/utils/openapi-responses";
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
+import { replayedBody } from "@/core/api/utils/route-idempotency";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { withCheckoutChargeSnapshot } from "@/core/checkout/charge-snapshot";
 import {
@@ -702,9 +703,12 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 				requestHash,
 			});
 			if (replay) {
-				return ctx.json(replay.response as Record<string, unknown>, {
-					status: replay.responseStatus ?? 201,
-				});
+				return ctx.json(
+					replayedBody<CheckoutSessionResponse>(replay.response),
+					{
+						status: replay.responseStatus ?? 201,
+					},
+				);
 			}
 
 			if (trial_period_days && mode !== CheckoutSessionMode.SUBSCRIPTION) {
@@ -866,9 +870,12 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 					});
 
 					if (idempotency.kind === "replay") {
-						return ctx.json(idempotency.response as Record<string, unknown>, {
-							status: idempotency.responseStatus ?? 201,
-						});
+						return ctx.json(
+							replayedBody<CheckoutSessionResponse>(idempotency.response),
+							{
+								status: idempotency.responseStatus ?? 201,
+							},
+						);
 					}
 
 					const purchaseBenefits =

@@ -49,6 +49,7 @@ import {
 } from "@/core/api/utils/openapi-responses";
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { getDurationMs } from "@/core/api/utils/request-timing";
+import { replayedBody } from "@/core/api/utils/route-idempotency";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { runWithTransaction } from "@/core/context";
 import { now, realClock, runWithClock } from "@/core/context/clock";
@@ -679,9 +680,12 @@ export const createPaymentIntent = (rateLimiter: RateLimiters) =>
 					requestHash,
 				});
 				if (replay) {
-					return ctx.json(replay.response as Record<string, unknown>, {
-						status: replay.responseStatus ?? 201,
-					});
+					return ctx.json(
+						replayedBody<PaymentIntentResponse>(replay.response),
+						{
+							status: replay.responseStatus ?? 201,
+						},
+					);
 				}
 
 				const customer =
@@ -733,9 +737,12 @@ export const createPaymentIntent = (rateLimiter: RateLimiters) =>
 				});
 
 				if (idempotency.kind === "replay") {
-					return ctx.json(idempotency.response as Record<string, unknown>, {
-						status: idempotency.responseStatus ?? 201,
-					});
+					return ctx.json(
+						replayedBody<PaymentIntentResponse>(idempotency.response),
+						{
+							status: idempotency.responseStatus ?? 201,
+						},
+					);
 				}
 				acquiredIdempotencyRecordId = idempotency.recordId;
 				acquiredIdempotencyLockToken = idempotency.lockToken;
@@ -864,7 +871,7 @@ export const createPaymentIntent = (rateLimiter: RateLimiters) =>
 							acquiredIdempotencyRecordId = null;
 							acquiredIdempotencyLockToken = null;
 						}
-						return ctx.json(existing as Record<string, unknown>, {
+						return ctx.json(existing, {
 							status: 201,
 						});
 					}
@@ -1672,9 +1679,12 @@ export const confirmPaymentIntent = (rateLimiter: RateLimiters) =>
 					requestHash,
 				});
 				if (replay) {
-					return ctx.json(replay.response as Record<string, unknown>, {
-						status: replay.responseStatus ?? 200,
-					});
+					return ctx.json(
+						replayedBody<PaymentIntentResponse>(replay.response),
+						{
+							status: replay.responseStatus ?? 200,
+						},
+					);
 				}
 
 				const existing =
@@ -1716,9 +1726,12 @@ export const confirmPaymentIntent = (rateLimiter: RateLimiters) =>
 				});
 
 				if (idempotency.kind === "replay") {
-					return ctx.json(idempotency.response as Record<string, unknown>, {
-						status: idempotency.responseStatus ?? 200,
-					});
+					return ctx.json(
+						replayedBody<PaymentIntentResponse>(idempotency.response),
+						{
+							status: idempotency.responseStatus ?? 200,
+						},
+					);
 				}
 				acquiredIdempotencyRecordId = idempotency.recordId;
 				acquiredIdempotencyLockToken = idempotency.lockToken;
