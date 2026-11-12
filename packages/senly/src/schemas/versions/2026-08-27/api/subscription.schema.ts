@@ -43,6 +43,7 @@ const MeterIdSchema = publicIdSchema("mtr");
 const InvoiceIdSchema = publicIdSchema("in");
 const TestClockIdSchema = publicIdSchema("clock");
 const TimestampSchema = z.number().int();
+const MAX_TRIAL_DAYS = 730;
 const QuantitySchema = z.number().int();
 
 export const subscriptionItemRequestSchema = z.object({
@@ -57,7 +58,7 @@ export const subscriptionCreateRequestSchema = z
 		items: z.array(subscriptionItemRequestSchema).min(1),
 		payment_method_id: PaymentMethodIdSchema.optional(),
 		discount_id: DiscountIdSchema.optional(),
-		trial_period_days: z.number().int().min(0).optional(),
+		trial_period_days: z.number().int().min(0).max(MAX_TRIAL_DAYS).optional(),
 		trial_end: TimestampSchema.optional(),
 		trial_settings: TrialSettingsSchema.optional(),
 		cancel_at_period_end: z.boolean().default(false),
