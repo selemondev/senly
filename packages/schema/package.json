@@ -30,6 +30,7 @@
     "src/builder",
     "src/engine",
     "src/internal",
+    "!src/**/tests",
     "README.md",
     "LICENSE"
   ],
