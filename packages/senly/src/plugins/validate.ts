@@ -6,6 +6,7 @@ import type { SenlyPluginGraph } from "./collect";
 const CORE_NAMESPACE_KEYS = new Set([
 	"agents",
 	"customers",
+	"customerBalanceTransactions",
 	"checkout",
 	"products",
 	"benefits",
@@ -35,6 +36,12 @@ const CORE_NAMESPACE_KEYS = new Set([
 	"testClocks",
 	"reports",
 	"ledgerEntries",
+	"customerPortal",
+	"subscriptionSchedules",
+	"paymentLinks",
+	"paymentReceipts",
+	"openapi",
+	"metadata",
 ]);
 
 const RESERVED_BILLING_NAMESPACE_KEYS = new Set([
