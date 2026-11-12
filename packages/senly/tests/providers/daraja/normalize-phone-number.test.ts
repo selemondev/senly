@@ -55,9 +55,24 @@ describe("phone numbers sent to M-PESA", () => {
 	test.each([
 		["0110123456", "254110123456"],
 		["0140123456", "254140123456"],
+		["0712-345-678", "254712345678"],
+		["(0712) 345678", "254712345678"],
+		["+254-712-345678", "254712345678"],
 		["712 345 678", "254712345678"],
 	])("normalizePhoneNumber turns %s into %s", (phone, expected) => {
 		expect(normalizePhoneNumber(phone)).toBe(expected);
+	});
+
+	test("a number refused locally carries no Daraja provider code", () => {
+		const error = thrown(() => normalizePhoneNumber("0712abc345678"));
+
+		expect(error).toMatchObject({
+			errorCode: "invalid_phone_number",
+			statusCode: 400,
+			context: expect.not.objectContaining({
+				provider_code: expect.anything(),
+			}),
+		});
 	});
 
 	test("the customer, payment method and payment intent APIs refuse a Kenyan landline as phone_number", () => {
