@@ -1801,6 +1801,13 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 											paymentIntentForConfirmation.id,
 										);
 										if (stale) throw stale;
+										const settled =
+											await ctx.context.internalAdapter.findInvoiceById(id);
+										if (settled) {
+											transitionInvoice(settled.status as InvoiceStatus, {
+												type: "PAY",
+											});
+										}
 										throw new ApiError(
 											`Invoice '${id}' already has a payment attempt in progress`,
 											"PAYMENT_INTENT_ALREADY_PROCESSING",
