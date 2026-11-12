@@ -30,6 +30,7 @@ export class StudioDatabaseError extends Error {
 export const DATABASE_ERROR_STATUS: Record<DatabaseErrorCode, number> = {
 	no_sql_access: 501,
 	unsupported_dialect: 501,
+	console_unavailable: 501,
 	unknown_table: 400,
 	unknown_column: 400,
 	invalid_query: 400,
@@ -46,13 +47,15 @@ export const DATABASE_ERROR_STATUS: Record<DatabaseErrorCode, number> = {
 
 const QUERY_CANCELED = "57014";
 
+export const sqlStateOf = (cause: unknown): string | null =>
+	cause instanceof Object && "code" in cause && typeof cause.code === "string"
+		? cause.code
+		: null;
+
 export const toDatabaseError = (cause: unknown): StudioDatabaseError => {
 	if (cause instanceof StudioDatabaseError) return cause;
 
-	const sqlState =
-		cause instanceof Object && "code" in cause && typeof cause.code === "string"
-			? cause.code
-			: null;
+	const sqlState = sqlStateOf(cause);
 	if (sqlState === QUERY_CANCELED) {
 		return new StudioDatabaseError(
 			"timeout",
