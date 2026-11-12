@@ -282,10 +282,6 @@ export const initSenly = <Options extends SenlyOptions>(
 		? Promise.resolve()
 		: initRuntimeLogging(options.appName || "Senly", options.logger);
 	const logger = createServiceAppLogger(options, loggingConfigured);
-	const senlyContext = isSchemaIntrospectionRun()
-		? (new Promise<never>(() => {}) as Promise<PaymentContext<Options>>)
-		: loggingConfigured.then(() => initFn(options));
-
 	if (!options.database) {
 		throw new SenlyError(
 			"Database is required. Provide a database connection.",
@@ -362,6 +358,17 @@ export const initSenly = <Options extends SenlyOptions>(
 		}
 	}
 
+	const $schema = buildSchema({
+		schemaVersion: options.version ?? SENLY_SCHEMA_VERSION,
+		tables: resolveSenlyTablesAtVersion(options.version ?? SENLY_SCHEMA_VERSION)
+			.tables,
+		plugins: pluginSchemasToSchemaPlugins(options.plugins ?? []),
+	});
+
+	const senlyContext = isSchemaIntrospectionRun()
+		? (new Promise<never>(() => {}) as Promise<PaymentContext<Options>>)
+		: loggingConfigured.then(() => initFn(options));
+
 	const rateLimiters = createRateLimiters(options);
 	const { api } = getEndpoints<Options>(senlyContext, rateLimiters);
 	const wrappedApi = wrapEndpoints(api);
@@ -385,13 +392,6 @@ export const initSenly = <Options extends SenlyOptions>(
 				),
 			]),
 	);
-
-	const $schema = buildSchema({
-		schemaVersion: options.version ?? SENLY_SCHEMA_VERSION,
-		tables: resolveSenlyTablesAtVersion(options.version ?? SENLY_SCHEMA_VERSION)
-			.tables,
-		plugins: pluginSchemasToSchemaPlugins(options.plugins ?? []),
-	});
 
 	return {
 		handler: async (request: Request) => {
