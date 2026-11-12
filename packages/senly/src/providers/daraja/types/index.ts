@@ -3,6 +3,7 @@ import type { createDarajaClient } from "../client";
 export type TokenData = {
 	access_token: string;
 	expiresAt: number;
+	refreshAt?: number;
 };
 
 export type TokenConfig = {
