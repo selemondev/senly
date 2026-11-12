@@ -1892,7 +1892,7 @@ const buildDunningEmailBody = (args: {
 	};
 };
 
-const buildEmailContent = (
+export const buildEmailContent = (
 	type: EmailJobData["type"],
 	data: EmailJobData["data"],
 	timeZone: string,
@@ -1978,6 +1978,16 @@ const buildEmailContent = (
 				EmailJobData,
 				{ type: "invoice.payment_failed" }
 			>["data"];
+			if (payload.error_code === "invalid_amount") {
+				const body = buildDunningEmailBody({
+					intro:
+						"This invoice is above the M-PESA limit and cannot be charged automatically. Contact the merchant to arrange payment.",
+					amountDue: payload.amount_due,
+					paymentLink: payload.payment_link,
+					details: [],
+				});
+				return { subject: "Invoice above the M-PESA limit", ...body };
+			}
 			if (payload.error_code === "PAYMENT_AMOUNT_EXCEEDS_LIMIT") {
 				const body = buildDunningEmailBody({
 					intro:
