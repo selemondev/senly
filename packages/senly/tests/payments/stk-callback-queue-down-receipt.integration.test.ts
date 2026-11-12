@@ -306,8 +306,9 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			queueDown = false;
 			await settleThroughStatusQuery(intentId, checkout, merchant);
 			await kit.pool.query(
-				"update payment_intents set completed_at = now() - interval '49 hours' where id = $1",
-				[intentId],
+				`alter table payment_intents disable trigger senly_guard_payment_intents_update;
+				 update payment_intents set completed_at = now() - interval '49 hours' where id = '${intentId}';
+				 alter table payment_intents enable always trigger senly_guard_payment_intents_update;`,
 			);
 			const reverse = vi.fn(
 				async (_request: { providerTransactionId: string }) => {
