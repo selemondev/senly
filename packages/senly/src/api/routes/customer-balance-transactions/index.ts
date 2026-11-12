@@ -40,7 +40,7 @@ import {
 import {
 	claimIdempotencyRecord,
 	completeIdempotencyRecord,
-	hashIdempotencyRequest,
+	idempotencyRequestHashes,
 	readIdempotencyKey,
 	settleIdempotencyFailure,
 } from "@/core/idempotency";
@@ -622,7 +622,7 @@ export const createCustomerBalanceTransaction = (rateLimiter: RateLimiters) =>
 					);
 				}
 
-				const requestHash = hashIdempotencyRequest({
+				const requestHashes = idempotencyRequestHashes({
 					customer_id: id,
 					amount,
 					description: description ?? null,
@@ -632,7 +632,7 @@ export const createCustomerBalanceTransaction = (rateLimiter: RateLimiters) =>
 				const idempotency = await claimIdempotencyRecord(ctx.context, {
 					scope: idempotencyScope,
 					key: idempotencyKey,
-					requestHash,
+					...requestHashes,
 				});
 
 				if (idempotency.kind === "replay") {

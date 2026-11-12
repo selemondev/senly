@@ -73,27 +73,50 @@ export const readIdempotencyKey = (
 	return key;
 };
 
+type KeyComparator = (left: string, right: string) => number;
+
+const codeUnitOrder: KeyComparator = (left, right) =>
+	left < right ? -1 : left > right ? 1 : 0;
+
+const localeOrder: KeyComparator = (left, right) => left.localeCompare(right);
+
 // STRUCTURAL: the fingerprint covers whatever JSON a request carried.
-const stableNormalize = (value: unknown): unknown => {
-	if (Array.isArray(value)) return value.map(stableNormalize);
+const normalizeWith = (value: unknown, compare: KeyComparator): unknown => {
+	if (Array.isArray(value))
+		return value.map((item) => normalizeWith(item, compare));
 	if (!value || typeof value !== "object") return value;
 
 	const entries = Object.entries(value as Record<string, unknown>)
 		.filter(([, entryValue]) => entryValue !== undefined)
-		.sort(([left], [right]) => left.localeCompare(right));
+		.sort(([left], [right]) => compare(left, right));
 
 	return Object.fromEntries(
-		entries.map(([key, entryValue]) => [key, stableNormalize(entryValue)]),
+		entries.map(([key, entryValue]) => [
+			key,
+			normalizeWith(entryValue, compare),
+		]),
 	);
 };
 
 // STRUCTURAL: the fingerprinted payload is arbitrary request JSON.
 export const stableStringify = (value: unknown): string =>
-	JSON.stringify(stableNormalize(value));
+	JSON.stringify(normalizeWith(value, codeUnitOrder));
+
+const sha256 = (text: string): string =>
+	createHash("sha256").update(text).digest("hex");
 
 // STRUCTURAL: the fingerprinted params are arbitrary request JSON.
 export const hashIdempotencyRequest = (params: unknown): string =>
-	createHash("sha256").update(stableStringify(params)).digest("hex");
+	sha256(stableStringify(params));
+
+// Trade-off: records stored before keys sorted by code unit hold a localeCompare hash; keeping the second hash until those records expire stops a retry from being refused as key reuse.
+export const idempotencyRequestHashes = (
+	params: unknown,
+): { requestHash: string; legacyRequestHash: string } => ({
+	requestHash: hashIdempotencyRequest(params),
+	legacyRequestHash: sha256(JSON.stringify(normalizeWith(params, localeOrder))),
+});
+
 type DatabaseErrorRecord = {
 	code?: string | number;
 	errno?: number;
@@ -162,8 +185,12 @@ const parseStoredBody = (body: string | null): unknown => {
 const assertReusableRecord = (
 	record: IdempotencyRecord,
 	requestHash: string,
+	legacyRequestHash?: string,
 ): void => {
-	if (record.request_hash !== requestHash) {
+	if (
+		record.request_hash !== requestHash &&
+		record.request_hash !== legacyRequestHash
+	) {
 		throw new IdempotencyKeyReuseError(record.scope);
 	}
 
@@ -174,7 +201,12 @@ const assertReusableRecord = (
 
 const getIdempotencyReplay = async (
 	ctx: IdempotencyStoreContext,
-	params: { scope: string; key: string; requestHash: string },
+	params: {
+		scope: string;
+		key: string;
+		requestHash: string;
+		legacyRequestHash?: string;
+	},
 ): Promise<Exclude<IdempotencyAcquireResult, { kind: "acquired" }> | null> => {
 	const record = await ctx.internalAdapter.findIdempotencyRecord(
 		params.scope,
@@ -182,7 +214,7 @@ const getIdempotencyReplay = async (
 	);
 	if (!record) return null;
 
-	assertReusableRecord(record, params.requestHash);
+	assertReusableRecord(record, params.requestHash, params.legacyRequestHash);
 
 	if (record.status === IdempotencyRecordStatus.COMPLETED) {
 		return {
@@ -211,6 +243,7 @@ type AcquireParams = {
 	scope: string;
 	key: string;
 	requestHash: string;
+	legacyRequestHash?: string;
 	expiresAt?: Date;
 	lockedUntil?: Date;
 };
@@ -401,7 +434,12 @@ export const claimIdempotencyRecord = async (
 
 export const findIdempotencyReplay = async (
 	ctx: IdempotencyStoreContext,
-	params: { scope: string; key: string; requestHash: string },
+	params: {
+		scope: string;
+		key: string;
+		requestHash: string;
+		legacyRequestHash?: string;
+	},
 ): Promise<IdempotencyReplay | null> => {
 	const existing = await getIdempotencyReplay(ctx, params);
 	if (!existing) return null;
