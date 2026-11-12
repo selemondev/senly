@@ -1,4 +1,4 @@
-import { StudioDatabaseError, toDatabaseError } from "./errors";
+import { sqlStateOf, StudioDatabaseError, toDatabaseError } from "./errors";
 
 export type SqlExecutor = {
 	dialect: "postgres";
@@ -16,6 +16,7 @@ export type SqlStatementResult = {
 export type SqlStatement = (
 	text: string,
 	params: readonly unknown[],
+	options?: { simple?: boolean },
 ) => Promise<SqlStatementResult>;
 
 export const STATEMENT_TIMEOUT_MS = 5000;
@@ -44,6 +45,7 @@ type RunStatement = (
 	text: string,
 	params: readonly unknown[],
 	rowMode?: "array",
+	simple?: boolean,
 ) => Promise<QueryRows>;
 
 type WithConnection = <T>(
@@ -59,6 +61,7 @@ type TypeParsers = {
 type PgQuery = {
 	text: string;
 	values: readonly unknown[];
+	queryMode?: "extended";
 	rowMode?: "array";
 	types?: TypeParsers;
 };
@@ -91,8 +94,10 @@ const datesAsText = (client: PgClientLike): TypeParsers | undefined => {
 	};
 };
 
+type ExtendedQueryConfig = { text: string; queryMode: "extended" };
+
 type CompiledQueryLike = {
-	sql: string;
+	sql: string | ExtendedQueryConfig;
 	parameters: readonly unknown[];
 	query: {
 		kind: "RawNode";
@@ -122,12 +127,16 @@ type DriverLike = {
 type DialectLike = { createDriver(): DriverLike };
 
 const compileRaw = (
-	sql: string,
+	sql: CompiledQueryLike["sql"],
 	parameters: readonly unknown[],
 ): CompiledQueryLike => ({
 	sql,
 	parameters,
-	query: { kind: "RawNode", sqlFragments: [sql], parameters: [] },
+	query: {
+		kind: "RawNode",
+		sqlFragments: [typeof sql === "string" ? sql : sql.text],
+		parameters: [],
+	},
 	queryId: { queryId: "senly-studio" },
 });
 
@@ -165,7 +174,9 @@ const readOnly = (
 	const budget = Math.max(1, Math.floor(timeoutMs));
 	return async <T>(text: string, params: readonly unknown[]) => {
 		try {
-			return await withConnection(async (statement) => {
+			return await withConnection(async (run) => {
+				const statement: RunStatement = (sql, values) =>
+					run(sql, values, undefined, true);
 				const probe = await statement(`select ${OWN_TRANSACTION_COLUMN}`, []);
 				if (!isOwnSession(probe.rows?.[0])) throw inheritedTransaction();
 				await statement("begin read only", []);
@@ -202,40 +213,81 @@ const positional = (
 
 const asStatement =
 	(run: RunStatement): SqlStatement =>
-	async (text, params) => {
-		const result = await run(text, params, "array");
+	async (text, params, options) => {
+		const result = await run(text, params, "array", options?.simple === true);
 		return { ...positional(result), affectedCount: result.rowCount ?? null };
 	};
+
+const SYNTAX_ERROR = "42601";
+
+const refusesSecondCommand = async (
+	statement: RunStatement,
+): Promise<boolean> => {
+	try {
+		await statement("select 1; select 2", []);
+		return false;
+	} catch (error) {
+		if (
+			sqlStateOf(error) === SYNTAX_ERROR ||
+			(error instanceof Error && error.message.includes("multiple commands"))
+		) {
+			return true;
+		}
+		throw error;
+	}
+};
+
+const unguardedDriver = (): StudioDatabaseError =>
+	new StudioDatabaseError(
+		"console_unavailable",
+		"this app's database driver sent a two-command statement through as one text instead of refusing it, so the console would trust its own statement splitter alone. Nothing was sent. Pass a `pg` Pool to `createSenly({ database })` to use the console.",
+	);
 
 const executorOver = (
 	withConnection: WithConnection,
 	timeoutMs: number,
-): SqlExecutor => ({
-	dialect: "postgres",
-	query: readOnly(withConnection, timeoutMs),
-	session: async (run) => {
-		try {
-			return await withConnection(async (statement) => {
-				try {
-					return await run(asStatement(statement));
-				} catch (error) {
-					await statement("rollback", []).catch(() => undefined);
-					throw error;
-				}
-			});
-		} catch (error) {
-			throw toDatabaseError(error);
-		}
-	},
-});
+): SqlExecutor => {
+	let singleCommand: boolean | null = null;
+	return {
+		dialect: "postgres",
+		query: readOnly(withConnection, timeoutMs),
+		session: async (run) => {
+			try {
+				return await withConnection(async (statement) => {
+					const guarded: RunStatement = async (
+						text,
+						params,
+						rowMode,
+						simple,
+					) => {
+						if (simple !== true) {
+							singleCommand ??= await refusesSecondCommand(statement);
+							if (!singleCommand) throw unguardedDriver();
+						}
+						return statement(text, params, rowMode, simple);
+					};
+					try {
+						return await run(asStatement(guarded));
+					} catch (error) {
+						await statement("rollback", []).catch(() => undefined);
+						throw error;
+					}
+				});
+			} catch (error) {
+				throw toDatabaseError(error);
+			}
+		},
+	};
+};
 
 const poolExecutor = (pool: PgPoolLike, timeoutMs: number): SqlExecutor =>
 	executorOver(async (run) => {
 		const client = await pool.connect();
 		const types = datesAsText(client);
 		try {
-			return await run((text, params, rowMode) => {
+			return await run((text, params, rowMode, simple) => {
 				const query: PgQuery = { text, values: params };
+				if (simple !== true) query.queryMode = "extended";
 				if (rowMode !== undefined) query.rowMode = rowMode;
 				if (types !== undefined) query.types = types;
 				return client.query(query);
@@ -245,14 +297,20 @@ const poolExecutor = (pool: PgPoolLike, timeoutMs: number): SqlExecutor =>
 		}
 	}, timeoutMs);
 
+// Trade-off: a pg driver behind Kysely receives the config object as the query, the only way to set queryMode through it, and a driver that ignores it is refused by the two-command probe.
 const kyselyExecutor = (kysely: KyselyLike, timeoutMs: number): SqlExecutor =>
 	executorOver(
 		(run) =>
 			kysely
 				.connection()
 				.execute((connected) =>
-					run((text, params) =>
-						connected.executeQuery(compileRaw(text, params)),
+					run((text, params, _rowMode, simple) =>
+						connected.executeQuery(
+							compileRaw(
+								simple === true ? text : { text, queryMode: "extended" },
+								params,
+							),
+						),
 					),
 				),
 		timeoutMs,
@@ -272,8 +330,13 @@ const dialectExecutor = (
 			await start();
 			const connection = await driver.acquireConnection();
 			try {
-				return await run((text, params) =>
-					connection.executeQuery(compileRaw(text, params)),
+				return await run((text, params, _rowMode, simple) =>
+					connection.executeQuery(
+						compileRaw(
+							simple === true ? text : { text, queryMode: "extended" },
+							params,
+						),
+					),
 				);
 			} finally {
 				await driver.releaseConnection(connection);
