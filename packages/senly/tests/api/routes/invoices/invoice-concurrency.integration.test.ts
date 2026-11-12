@@ -349,6 +349,45 @@ describe.skipIf(skip !== null)(
 			},
 		);
 
+		test("an auto-charge intent opened before its invoice became UNCOLLECTIBLE is not confirmed afterwards, while a manual payment still is", async () => {
+			const { customerId } = await seedCustomer();
+			const invoiceId = await seedDraft(customerId);
+			expect(await post(finalizeInvoice(rateLimiters), invoiceId)).toBe("ok");
+			const intent = await kit.internalAdapter.createPaymentIntent({
+				amount: 30_000,
+				currency: Currency.KES,
+				phone_number: "+254711000111",
+				customer_id: customerId,
+				provider: PaymentProviders.DARAJA,
+				invoice_id: invoiceId,
+			});
+			await kit.pool.query(
+				"update invoices set status = $2, auto_advance = true, marked_uncollectible_at = now() where id = $1",
+				[invoiceId, InvoiceStatus.UNCOLLECTIBLE],
+			);
+			const intentStatus = async () => {
+				const { rows } = await kit.pool.query<{ status: string }>(
+					"select status from payment_intents where id = $1",
+					[stripPrefix(intent.id)],
+				);
+				return rows[0]?.status;
+			};
+
+			const autoCharged = await kit.internalAdapter.confirmPaymentIntent(
+				intent.id,
+				undefined,
+				{ require_auto_advance: true },
+			);
+			expect(autoCharged).toBeNull();
+			expect(await intentStatus()).toBe(
+				PaymentIntentStatus.REQUIRES_CONFIRMATION,
+			);
+
+			const manual = await kit.internalAdapter.confirmPaymentIntent(intent.id);
+			expect(manual).not.toBeNull();
+			expect(await intentStatus()).toBe(PaymentIntentStatus.PROCESSING);
+		});
+
 		test("pay racing void and mark-uncollectible never pushes an STK prompt for a voided invoice", async () => {
 			const { customerId, methodId } = await seedCustomer();
 			const races = [];
