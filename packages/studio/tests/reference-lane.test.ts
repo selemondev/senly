@@ -167,3 +167,45 @@ describe("reference lane", () => {
 		expect(calls).toHaveLength(0);
 	});
 });
+
+describe("reference lane playground token", () => {
+	const ISSUED_AT = new Date("2026-11-12T09:00:00.000Z");
+	const withSecret = (
+		options?: { readOnly?: boolean },
+		secret: string | null = "whsec_test_playground",
+	) =>
+		createReferenceLane({
+			ctxPromise: Promise.resolve({
+				secret: secret ?? undefined,
+			} as ReferenceContext),
+			options,
+			now: () => ISSUED_AT,
+		});
+
+	it("hands out a bearer token that expires 10 minutes after issue", async () => {
+		const access = await withSecret().playground();
+
+		expect(access.authorization).toMatch(/^Bearer sp1\.\d+\.[\w-]+$/);
+		expect(access.expiresAt).toBe(ISSUED_AT.getTime() + 10 * 60 * 1000);
+	});
+
+	it("never hands out the long-lived tunnel events token", async () => {
+		const { tunnelEventsToken } = await import("@senly/core/security");
+		const access = await withSecret().playground();
+
+		expect(access.authorization).not.toContain(
+			tunnelEventsToken("whsec_test_playground"),
+		);
+	});
+
+	it("hands out nothing for a read-only instance or one without a secret", async () => {
+		expect(await withSecret({ readOnly: true }).playground()).toEqual({
+			authorization: null,
+			expiresAt: null,
+		});
+		expect(await withSecret(undefined, null).playground()).toEqual({
+			authorization: null,
+			expiresAt: null,
+		});
+	});
+});

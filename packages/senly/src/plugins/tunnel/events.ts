@@ -18,7 +18,7 @@ import type {
 } from "@/core/runtime/events";
 import type { PaymentIntentResponse } from "@/core/schemas";
 import { agentGuidanceSchema } from "@/core/schemas/versions/2026-08-27/api/payment-intent.schema";
-import { hasTunnelEventsToken } from "@/core/security/instance-key";
+import { hasDevApiToken } from "@/core/security/instance-key";
 import type { InternalAdapter } from "@/core/types/context";
 
 import { tunnelPluginEnabled } from "./reconcile";
@@ -313,9 +313,10 @@ export const createTunnelEventsEndpoint = (
 				throw tunnelErrors.eventsNotFound();
 			}
 			if (
-				!hasTunnelEventsToken(
+				!hasDevApiToken(
 					ctx.headers?.get("authorization"),
 					ctx.context.secret,
+					realClock.now(),
 				)
 			) {
 				throw tunnelErrors.eventsUnauthorized();
