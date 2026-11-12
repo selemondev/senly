@@ -23,6 +23,18 @@ export const paymentPromptLimitGuidance = (
 	agent: waitAgent(waitSeconds),
 });
 
+/** The guidance for an HTTP 429 `DARAJA_CALLBACK_RATE_LIMITED` that lifts after `waitSeconds`. */
+export const darajaCallbackRateLimitGuidance = (
+	waitSeconds: number,
+): ErrorGuidance => ({
+	action:
+		"Find the rejected Daraja callbacks from this source in the server log and fix their cause; the source is accepted again after the Retry-After seconds.",
+	agent: {
+		...waitAgent(waitSeconds),
+		instruction: `Wait ${waitSeconds} ${waitSeconds === 1 ? "second" : "seconds"}, then send the callback again.`,
+	},
+});
+
 const unavailableAgent: AgentGuidance = {
 	retry: "after_wait",
 	wait_seconds: 30,
@@ -342,16 +354,11 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		"Add tiers ending in a tier with up_to null to the price named in context.price_id with POST /prices/:price_id/tiers before sending the request again.",
 		"Do not retry as is; give the price named in context.price_id a tier set ending in up_to null first, or use another price.",
 	),
-	SUBSCRIPTION_PERIOD_PENDING_RENEWAL: {
-		action:
-			"Send the request again once GET /subscriptions/:id for the subscription named in context.subscription_id shows a current_period_end in the future.",
-		agent: {
-			retry: "after_wait",
-			needs_customer: false,
-			instruction:
-				"Wait until GET /subscriptions/:id shows a current_period_end in the future, then send the same request again.",
-		},
-	},
+	SUBSCRIPTION_PERIOD_PENDING_RENEWAL: waitThen(
+		"Send the request again once GET /subscriptions/:id for the subscription named in context.subscription_id shows a current_period_end in the future.",
+		60,
+		"Wait 60 seconds until GET /subscriptions/:id shows a current_period_end in the future, then send the same request again.",
+	),
 	SUBSCRIPTION_ITEM_DUPLICATE_PRICE: refusal(
 		"Raise the quantity of the existing item on the price named in context.price_id instead of adding a second item on it.",
 		"Do not retry; raise the quantity of the subscription's existing item on the price named in context.price_id.",
@@ -582,11 +589,11 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 	),
 	INVALID_PHONE_NUMBER: customerRefusal(
 		"Accept Kenyan M-PESA numbers in the form 07XXXXXXXX, 01XXXXXXXX or 2547XXXXXXXX.",
-		"Ask the customer for a Kenyan M-PESA number in the form 07XXXXXXXX, 01XXXXXXXX or 2547XXXXXXXX, then send it as phone_number.",
+		"Do not retry this number; send a Kenyan M-PESA number in the form 07XXXXXXXX, 01XXXXXXXX or 2547XXXXXXXX as phone_number.",
 	),
 	PHONE_NUMBER_REQUIRED: customerRefusal(
 		"Collect the payer's M-PESA phone number and send it as phone_number.",
-		"Ask the customer for an M-PESA phone number, then send it as phone_number.",
+		"Do not retry without a number; send the payer's M-PESA phone number as phone_number.",
 	),
 	"[TOKEN_FETCH_FAILURE]": waitThen(
 		"Check DARAJA_CONSUMER_KEY, DARAJA_CONSUMER_SECRET and the server's connection to Daraja; no payment prompt was sent.",
@@ -597,16 +604,7 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		"Check GET /payment_intents/:id for the outcome before charging again; Daraja's reply could not be read.",
 		"Check GET /payment_intents/:id until it reaches a final state; never charge again while PROCESSING.",
 	),
-	DARAJA_CALLBACK_RATE_LIMITED: {
-		action:
-			"Find the rejected Daraja callbacks from this source in the server log and fix their cause; the source is accepted again after the Retry-After seconds.",
-		agent: {
-			retry: "after_wait",
-			needs_customer: false,
-			instruction:
-				"Wait the Retry-After seconds, then send the callback again.",
-		},
-	},
+	DARAJA_CALLBACK_RATE_LIMITED: darajaCallbackRateLimitGuidance(600),
 	DARAJA_CALLBACK_SOURCE_IP_MISSING: serverFault(
 		"Set trustedIpHeaders in createSenly to the header the proxy or tunnel writes the client IP to, then restart the server.",
 	),
@@ -663,11 +661,11 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		"Confirm with POST /payment_intents/:id/confirm, then check GET /payment_intents/:id for the outcome.",
 	),
 	PAYMENT_INTENT_ALREADY_REQUIRES_ACTION: refusal(
-		"Wait for the customer to answer the M-PESA prompt; GET /payment_intents/:id shows the outcome.",
+		"Wait for the M-PESA prompt to be answered; GET /payment_intents/:id shows the outcome.",
 		"Check GET /payment_intents/:id until it reaches a final state; never charge again while REQUIRES_ACTION.",
 	),
 	PAYMENT_INTENT_REQUIRES_ACTION: refusal(
-		"Wait for the customer to answer the M-PESA prompt; GET /payment_intents/:id shows the outcome.",
+		"Wait for the M-PESA prompt to be answered; GET /payment_intents/:id shows the outcome.",
 		"Check GET /payment_intents/:id until it reaches a final state; never charge again while REQUIRES_ACTION.",
 	),
 	PAYMENT_INTENT_ALREADY_SUCCEEDED: refusal(
@@ -1123,7 +1121,7 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 	),
 	PAYMENT_LINK_NOT_FOUND: customerRefusal(
 		"Check that the id or token names an existing payment link: one from GET /payment_links, or the link sent with an invoice.",
-		"Do not retry this id or token; list payment links with GET /payment_links, or ask the customer for the payment link sent with their invoice.",
+		"Do not retry this id or token; list payment links with GET /payment_links, or use the payment link sent with the invoice.",
 	),
 	PAYMENT_LINK_INACTIVE: refusal(
 		"Turn the link back on with POST /payment_links/:id and active true, or share an active link.",
@@ -1142,7 +1140,7 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		"Do not retry the code on this session; it accepts no promotion codes.",
 	),
 	DISCOUNT_NOT_APPLICABLE: refusal(
-		"context.reason names the discount rule the session fails; use another code or change the session.",
+		"Read context.reason for the discount rule the session fails, then use another code or change the session.",
 		"Do not retry the same code on this session unless the session or discount changes.",
 	),
 	CHECKOUT_SESSION_TRIAL_NOT_ALLOWED: refusal(
@@ -1237,7 +1235,7 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 	),
 	BENEFIT_PORTAL_NOT_FOUND: customerRefusal(
 		"Send the customer the benefits link from their latest benefits email.",
-		"Do not retry this token; ask the customer to open the benefits link from their latest benefits email.",
+		"Do not retry this token; use the benefits link from the customer's latest benefits email.",
 	),
 	CUSTOMER_PORTAL_SESSION_NOT_FOUND: refusal(
 		"Create a customer portal session with POST /customer_portal/sessions and open its url.",
@@ -1328,12 +1326,12 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		"Do not retry; report the benefit named in the message to the app's engineers.",
 	),
 	DISCORD_LINK_MISSING_TOKEN: customerRefusal(
-		"Ask the customer to connect Discord again from the benefits link.",
-		"Ask the customer to connect their Discord account again from the benefits link.",
+		"Reconnect Discord from the benefits link.",
+		"Do not retry; the customer's Discord connection is missing its token and must be reconnected from the benefits link.",
 	),
 	GITHUB_LINK_MISSING_USERNAME: customerRefusal(
-		"Ask the customer to connect GitHub again from the benefits link.",
-		"Ask the customer to connect their GitHub account again from the benefits link.",
+		"Reconnect GitHub from the benefits link.",
+		"Do not retry; the customer's GitHub connection is missing its username and must be reconnected from the benefits link.",
 	),
 	GITHUB_REPOSITORIES_UNAVAILABLE: waitThen(
 		"Check the GitHub plugin credential and GitHub's status; the message carries GitHub's error.",
