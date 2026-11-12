@@ -500,7 +500,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 			return;
 		}
 
-		const attempt = job.attemptsMade + 1;
+		const attempt = Math.max(job.attemptsMade, delivery.attempts) + 1;
 		const attemptsExhausted = attempt >= MAX_WEBHOOK_ATTEMPTS;
 		const eventId = stripPrefix(delivery.event_id);
 		const payload = delivery.payload;
