@@ -64,6 +64,17 @@ const DRIVER_VIOLATIONS: Partial<
 	"1048": "not_null",
 };
 
+const REQUEST_INPUT_VIOLATIONS: Partial<Record<string, "check">> = {
+	"22001": "check",
+	"22003": "check",
+	ER_DATA_TOO_LONG: "check",
+	"1406": "check",
+	ER_WARN_DATA_OUT_OF_RANGE: "check",
+	"1264": "check",
+	ER_DATA_OUT_OF_RANGE: "check",
+	"1690": "check",
+};
+
 const extractDatabaseDriverError = (cause: unknown): DriverError | null => {
 	let currentError = cause as DriverError | undefined;
 
@@ -164,9 +175,15 @@ export const createPersistenceApiError = (cause: unknown): ApiError | null => {
 			configurable: true,
 		});
 
+	const driverCode = String(databaseError.code ?? "");
+	const driverErrno = String(databaseError.errno ?? "");
 	const violation =
-		DRIVER_VIOLATIONS[String(databaseError.code ?? "")] ??
-		DRIVER_VIOLATIONS[String(databaseError.errno ?? "")];
+		DRIVER_VIOLATIONS[driverCode] ??
+		DRIVER_VIOLATIONS[driverErrno] ??
+		(requestContext
+			? (REQUEST_INPUT_VIOLATIONS[driverCode] ??
+				REQUEST_INPUT_VIOLATIONS[driverErrno])
+			: undefined);
 	const resource = formatResourceName(
 		databaseError.table ??
 			(violation === "unique"

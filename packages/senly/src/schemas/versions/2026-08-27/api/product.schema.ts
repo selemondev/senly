@@ -64,7 +64,7 @@ export const defaultPriceDataSchema = z
 		meter_id: SenlyMeterIdSchema.optional(),
 		billing_interval: BillingIntervalSchema.optional(),
 		billing_interval_count: ColumnIntegerSchema.positive().optional(),
-		trial_period_days: ColumnIntegerSchema.min(0).optional(),
+		trial_period_days: ColumnIntegerSchema.min(0).max(730).optional(),
 		usage_aggregation: UsageAggregationSchema.optional(),
 		transform_quantity: TransformQuantitySchema.optional(),
 		metadata: MetadataSchema.optional(),

@@ -209,6 +209,18 @@ const trialSettingsOpenApi = {
 	required: ["end_behavior"],
 } as const;
 
+const MAX_TRIAL_DAYS = 730;
+
+const refuseTrialEndBeyondLimit = (trialEnd: number): void => {
+	if (trialEnd <= nowUnix() + MAX_TRIAL_DAYS * 86_400) return;
+	const message = `trial_end: must be at most ${MAX_TRIAL_DAYS} days from now, as a Unix timestamp in seconds.`;
+	throw new ApiError(message, "VALIDATION_ERROR", 400, {
+		param: "trial_end",
+		location: "body",
+		errors: [{ param: "trial_end", location: "body", message }],
+	});
+};
+
 // STRUCTURAL: a caught throwable has no type; unrecognised ones are returned for the caller to rethrow.
 const mapSubscriptionRouteError = (cause: unknown): unknown => {
 	if (cause instanceof CodedError) {
@@ -1007,6 +1019,7 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 						const effectivePaymentMethodId =
 							payment_method_id ?? customer.default_payment_method ?? undefined;
 
+						if (trial_end !== undefined) refuseTrialEndBeyondLimit(trial_end);
 						if (trial_end !== undefined && trial_end <= nowUnix()) {
 							throw new ApiError(
 								`trial_end ${trial_end} is not in the future`,
@@ -1923,6 +1936,9 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 							);
 						}
 
+						if (typeof trial_end === "number") {
+							refuseTrialEndBeyondLimit(trial_end);
+						}
 						if (typeof trial_end === "number" && trial_end <= nowUnix()) {
 							throw new ApiError(
 								`trial_end ${trial_end} is not in the future; send "now" to end the trial at once`,
