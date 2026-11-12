@@ -92,4 +92,34 @@ describe("Daraja environment selection at startup", () => {
 			expect(perimeterWarned()).toBe(true);
 		},
 	);
+
+	test.each([
+		["DARAJA_BUSINESS_SHORT_CODE", "174379"],
+		[
+			"DARAJA_PASS_KEY",
+			"bfb279f9aa9bdbcf158e97dd71a467cd2e0c893059b10f78e6b72ada1ed2c919",
+		],
+	])(
+		"refuses the public sandbox %s when the production Daraja host is selected",
+		(variable, value) => {
+			vi.stubEnv("NODE_ENV", "production");
+			vi.stubEnv("SENLY_URL", "https://billing.acme.test");
+			vi.stubEnv(variable, value);
+
+			expect(() => initSenly(options, neverInit)).toThrow(
+				new RegExp(`${variable}: .*public Daraja sandbox`),
+			);
+		},
+	);
+
+	test("accepts the public sandbox shortcode and passkey on the sandbox host", () => {
+		vi.stubEnv("NODE_ENV", "development");
+		vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "174379");
+		vi.stubEnv(
+			"DARAJA_PASS_KEY",
+			"bfb279f9aa9bdbcf158e97dd71a467cd2e0c893059b10f78e6b72ada1ed2c919",
+		);
+
+		expect(() => initSenly(options, neverInit)).not.toThrow();
+	});
 });
