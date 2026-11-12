@@ -47,10 +47,7 @@ const assertAgentOrderTransition = (
 	nextStatus: AgentOrderStatus,
 	context: string,
 ) => {
-	if (
-		currentStatus === nextStatus ||
-		agentOrderLifecycle.can(currentStatus, event)
-	) {
+	if (agentOrderLifecycle.can(currentStatus, event)) {
 		return;
 	}
 
