@@ -59,10 +59,14 @@ const currentNodeEnv = () => env.NODE_ENV ?? "";
 /** `NODE_ENV` as read at module load. */
 export const nodeENV = currentNodeEnv();
 
-/** Whether `NODE_ENV` was `production` at module load; `isProductionEnv()` reads it live. */
-export const isProduction = nodeENV === "production";
+const isRelaxedNodeEnv = (nodeEnv: string) =>
+	nodeEnv === "dev" || nodeEnv === "development" || nodeEnv === "test";
 
-export const isProductionEnv = () => currentNodeEnv() === "production";
+/** Whether `NODE_ENV` named no development or test mode at module load; `isProductionEnv()` reads it live. */
+export const isProduction = !isRelaxedNodeEnv(nodeENV);
+
+/** Whether production safeguards apply: every `NODE_ENV` except `development`, `dev` and `test`, including none. */
+export const isProductionEnv = () => !isRelaxedNodeEnv(currentNodeEnv());
 
 export const isDevelopment = () => {
 	const nodeEnv = currentNodeEnv();
@@ -145,7 +149,7 @@ export const ENV = Object.freeze({
 		return getEnvVar("DO_NOT_TRACK");
 	},
 	get NODE_ENV() {
-		return getEnvVar("NODE_ENV", "development");
+		return getEnvVar("NODE_ENV", "production");
 	},
 	get PACKAGE_VERSION() {
 		return getEnvVar("PACKAGE_VERSION", "0.0.0");
