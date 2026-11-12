@@ -158,4 +158,122 @@ describe("better-auth links a subject to a customer only through a verified emai
 		expect(links).toEqual([]);
 		expect([...customers.keys()]).toEqual([victim.id]);
 	});
+
+	it("a linked subject whose session email is unverified does not overwrite the customer's email", async () => {
+		const links: LinkRow[] = [
+			{
+				id: "link_1",
+				auth_provider: "better-auth",
+				auth_subject_id: "auth_wanjiku",
+				customer_id: victim.id,
+			},
+		];
+		const { ctx, customers } = buildContext(links);
+		const changedToUnverified = sessionFor({
+			id: "auth_wanjiku",
+			email: "mallory@attacker.example",
+			name: "Wanjiku",
+			emailVerified: false,
+		});
+
+		await call(changedToUnverified, ctx, "getCustomer");
+
+		expect(customers.get(victim.id)?.email).toBe(victim.email);
+	});
+
+	it("a linked subject whose session email is verified updates the customer's email", async () => {
+		const links: LinkRow[] = [
+			{
+				id: "link_1",
+				auth_provider: "better-auth",
+				auth_subject_id: "auth_wanjiku",
+				customer_id: victim.id,
+			},
+		];
+		const { ctx, customers } = buildContext(links);
+		const changedToVerified = sessionFor({
+			id: "auth_wanjiku",
+			email: "wanjiku@new.example",
+			name: "Wanjiku",
+			emailVerified: true,
+		});
+
+		const resolved = await call(changedToVerified, ctx, "getCustomer");
+
+		expect(resolved.customerId).toBe(victim.id);
+		expect(customers.get(victim.id)?.email).toBe("wanjiku@new.example");
+	});
+});
+
+describe("better-auth subject-updated webhook changes the email only when the body marks it verified", () => {
+	const deliver = async (body: Record<string, unknown>) => {
+		const links: LinkRow[] = [
+			{
+				id: "link_1",
+				auth_provider: "better-auth",
+				auth_subject_id: "auth_wanjiku",
+				customer_id: victim.id,
+			},
+		];
+		const { ctx, customers } = buildContext(links);
+		const queued: unknown[] = [];
+		const webhookCtx = {
+			...ctx,
+			jobs: {
+				enqueue: async (_name: string, payload: unknown) => {
+					queued.push(payload);
+				},
+			},
+		} as unknown as SenlyPluginContext;
+		const plugin = betterAuth({
+			auth: sessionFor({
+				id: "auth_wanjiku",
+				email: victim.email,
+				name: "Wanjiku",
+				emailVerified: true,
+			}),
+			webhookSecret: "shh",
+		});
+		const endpoint = plugin.endpoints(webhookCtx).subjectUpdated as unknown as (
+			input: Record<string, unknown>,
+		) => Promise<unknown>;
+		await endpoint({
+			body: { auth_subject_id: "auth_wanjiku", name: "Wanjiku", ...body },
+			headers: new Headers(),
+			context: { options: { version: "2026-08-27" } },
+		});
+		const { syncSubject } = plugin.jobs(webhookCtx);
+		for (const payload of queued) {
+			// SAFETY: the endpoint enqueues the `syncSubject` payload it parsed.
+			await syncSubject.handler(
+				payload as Parameters<typeof syncSubject.handler>[0],
+				webhookCtx,
+			);
+		}
+		return customers.get(victim.id)?.email;
+	};
+
+	it("a body with email_verified true changes the customer's email", async () => {
+		const email = await deliver({
+			email: "wanjiku@new.example",
+			email_verified: true,
+		});
+
+		expect(email).toBe("wanjiku@new.example");
+	});
+
+	it("a body with email_verified false leaves the customer's email unchanged", async () => {
+		const email = await deliver({
+			email: "mallory@attacker.example",
+			email_verified: false,
+		});
+
+		expect(email).toBe(victim.email);
+	});
+
+	it("a body without email_verified leaves the customer's email unchanged", async () => {
+		const email = await deliver({ email: "mallory@attacker.example" });
+
+		expect(email).toBe(victim.email);
+	});
 });
