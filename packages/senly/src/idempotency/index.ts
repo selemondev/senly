@@ -17,6 +17,14 @@ import type { ApiErrorEnvelope } from "../errors";
 import type { PublicLogger } from "../logger";
 import type { IdempotencyRecord, InternalAdapter } from "../types/context";
 
+const MAX_ACQUIRE_ATTEMPTS = 3;
+const ACQUIRE_BACKOFF_MS = 10;
+
+const backoffBeforeReacquire = (attempt: number): Promise<void> =>
+	new Promise((resolve) => {
+		setTimeout(resolve, ACQUIRE_BACKOFF_MS * attempt * (1 + Math.random()));
+	});
+
 export type IdempotencyAcquireResult =
 	| { kind: "acquired"; record: IdempotencyRecord }
 	| { kind: "completed"; record: IdempotencyRecord; response: unknown }
@@ -251,6 +259,7 @@ type AcquireParams = {
 export const acquireIdempotencyRecord = async (
 	ctx: IdempotencyStoreContext,
 	params: AcquireParams,
+	attemptsLeft = MAX_ACQUIRE_ATTEMPTS,
 ): Promise<IdempotencyAcquireResult> => {
 	const now = realClock.now().getTime();
 	const lockedUntil = params.lockedUntil ?? new Date(now + DEFAULT_LOCK_MS);
@@ -271,7 +280,13 @@ export const acquireIdempotencyRecord = async (
 		if (!isUniqueConstraintViolation(error)) throw error;
 
 		const replay = await getIdempotencyReplay(ctx, params);
-		if (!replay) throw error;
+		if (!replay) {
+			if (attemptsLeft <= 1) {
+				throw new IdempotencyInProgressError(params.scope);
+			}
+			await backoffBeforeReacquire(MAX_ACQUIRE_ATTEMPTS - attemptsLeft + 1);
+			return acquireIdempotencyRecord(ctx, params, attemptsLeft - 1);
+		}
 		if (
 			replay.kind === "in_progress" &&
 			replay.record.locked_until !== null &&
