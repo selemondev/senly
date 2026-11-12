@@ -102,7 +102,6 @@ const failedSequence = [
 		id: "evt_11",
 		at: "2026-10-31T13:20:31.000Z",
 		paymentIntentId: PI_FAILED,
-		reference: "ws_CO_31102026162045123456789",
 	}),
 	frame("payment.verified", {
 		id: "evt_12",
@@ -153,7 +152,6 @@ const succeededSequence = [
 		id: "evt_21",
 		at: "2026-10-31T13:30:01.000Z",
 		paymentIntentId: PI_PAID,
-		reference: "ws_CO_31102026163001987654321",
 	}),
 	frame("payment.callback_received", {
 		id: "evt_22",
@@ -396,13 +394,13 @@ describe("listen", () => {
 		);
 		const lines = [
 			`${clock("2026-10-31T13:20:30.000Z")}  Prompt requested     KES 1.00 to 07••••3813 · payment ${PI_FAILED} · checkout ${CHECKOUT}`,
-			`${clock("2026-10-31T13:20:31.000Z")}  Prompt accepted      M-PESA sent the prompt to the phone · request ws_CO_…6789 · pi_…5c6d`,
+			`${clock("2026-10-31T13:20:31.000Z")}  Prompt accepted      M-PESA sent the prompt to the phone · pi_…5c6d`,
 			`${clock("2026-10-31T13:21:00.000Z")}  Verified             M-PESA has no final result yet · pi_…5c6d`,
 			`${clock("2026-10-31T13:21:01.000Z")}  Retry scheduled      Next status check at ${clock("2026-10-31T13:21:31.000Z")} (check 2 of 3) · pi_…5c6d`,
 			`${clock("2026-10-31T13:21:31.000Z")}  Verified             M-PESA reports the payment failed · pi_…5c6d`,
 			`${clock("2026-10-31T13:21:32.000Z")}  Payment failed       KES 1.00 · INSUFFICIENT_FUNDS: The M-PESA balance is too low for this payment. Top up the M-PESA account, then pay again. · pi_…5c6d`,
 			`${clock("2026-10-31T13:30:00.000Z")}  Prompt requested     KES 1,500.00 to 07••••4521 · payment ${PI_PAID}`,
-			`${clock("2026-10-31T13:30:01.000Z")}  Prompt accepted      M-PESA sent the prompt to the phone · request ws_CO_…4321 · pi_…3e4f`,
+			`${clock("2026-10-31T13:30:01.000Z")}  Prompt accepted      M-PESA sent the prompt to the phone · pi_…3e4f`,
 			`${clock("2026-10-31T13:30:13.000Z")}  Callback received    12.3s after the prompt · pi_…3e4f`,
 			`${clock("2026-10-31T13:30:14.000Z")}  Verified             M-PESA confirms the payment · pi_…3e4f`,
 			`${clock("2026-10-31T13:30:15.000Z")}  Payment succeeded    KES 1,500.00 · receipt TJ51ABCDEF · 15.0s · pi_…3e4f`,
