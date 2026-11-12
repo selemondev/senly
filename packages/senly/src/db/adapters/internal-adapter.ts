@@ -11591,20 +11591,25 @@ export const createInternalAdapter = (
 			]);
 		},
 
-		createPaymentIntent: async (intent: {
-			amount: number;
-			currency: Currency.KES;
-			phone_number: string;
-			customer_id: string;
-			provider: Providers;
-			description?: string;
-			subscription_id?: string;
-			invoice_id?: string;
-			idempotency_key?: string;
-			metadata?: Metadata;
-		}) => {
+		createPaymentIntent: async (
+			intent: {
+				amount: number;
+				currency: Currency.KES;
+				phone_number: string;
+				customer_id: string;
+				provider: Providers;
+				description?: string;
+				subscription_id?: string;
+				invoice_id?: string;
+				idempotency_key?: string;
+				metadata?: Metadata;
+			},
+			options?: { allowAboveMpesaLimit?: boolean },
+		) => {
 			const { currency, provider, ...rest } = intent;
-			refuseAmountAboveMpesaLimit(intent.amount);
+			if (!options?.allowAboveMpesaLimit) {
+				refuseAmountAboveMpesaLimit(intent.amount);
+			}
 			const timestamps = createTimestampPair();
 
 			const result = await create("payment_intents", {
