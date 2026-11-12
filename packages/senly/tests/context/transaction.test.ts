@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { __getSenlyGlobal } from "@/core/context/global";
 import {
@@ -311,5 +311,74 @@ describe("concurrent transactions", () => {
 			seen.map(({ after }) => after),
 		);
 		expect(new Set(seen.map(({ after }) => after))).toEqual(new Set(opened));
+	});
+});
+
+describe("deadlock retries", () => {
+	const deadlockingAdapter = (failures: number) => {
+		const adapter = {} as DBAdapter;
+		let attempts = 0;
+		adapter.transaction = async (callback) => {
+			attempts += 1;
+			if (attempts <= failures) {
+				throw Object.assign(new Error("Deadlock found"), {
+					code: "ER_LOCK_DEADLOCK",
+				});
+			}
+			return callback({} as DBTransactionAdapter);
+		};
+		return { adapter, attempts: () => attempts };
+	};
+
+	test("retries a deadlock after a growing random delay and returns the later success", async () => {
+		const delays: number[] = [];
+		const timeout = vi.spyOn(globalThis, "setTimeout").mockImplementation(((
+			resolve: () => void,
+			ms?: number,
+		) => {
+			delays.push(ms ?? 0);
+			resolve();
+			return 0;
+		}) as unknown as typeof setTimeout);
+		const random = vi.spyOn(Math, "random").mockReturnValue(1);
+		try {
+			const { adapter, attempts } = deadlockingAdapter(3);
+
+			await expect(runWithTransaction(adapter, async () => "ok")).resolves.toBe(
+				"ok",
+			);
+			expect({ attempts: attempts(), delays }).toEqual({
+				attempts: 4,
+				delays: [10, 20, 40],
+			});
+		} finally {
+			timeout.mockRestore();
+			random.mockRestore();
+		}
+	});
+
+	test("throws the deadlock after the eighth attempt without a final delay", async () => {
+		const delays: number[] = [];
+		const timeout = vi.spyOn(globalThis, "setTimeout").mockImplementation(((
+			resolve: () => void,
+			ms?: number,
+		) => {
+			delays.push(ms ?? 0);
+			resolve();
+			return 0;
+		}) as unknown as typeof setTimeout);
+		try {
+			const { adapter, attempts } = deadlockingAdapter(100);
+
+			await expect(
+				runWithTransaction(adapter, async () => "ok"),
+			).rejects.toMatchObject({ code: "ER_LOCK_DEADLOCK" });
+			expect({ attempts: attempts(), delays: delays.length }).toEqual({
+				attempts: 8,
+				delays: 7,
+			});
+		} finally {
+			timeout.mockRestore();
+		}
 	});
 });
