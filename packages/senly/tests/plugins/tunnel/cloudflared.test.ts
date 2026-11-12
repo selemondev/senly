@@ -144,7 +144,7 @@ describe("cloudflared connector", () => {
 		const dir = sandbox();
 		mkdirSync(dir, { recursive: true });
 		const binary = await writeStub(
-			`#!/bin/sh\necho "$@" > ${dir}/args\necho "Registered tunnel connection" >&2\nsleep 30\n`,
+			`#!/bin/sh\necho "$@ $TUNNEL_TOKEN" > ${dir}/args\necho "Registered tunnel connection" >&2\nsleep 30\n`,
 		);
 		created.push(dir);
 
@@ -158,7 +158,7 @@ describe("cloudflared connector", () => {
 		await connector.stop();
 
 		expect((await readFile(`${dir}/args`, "utf8")).trim()).toBe(
-			"tunnel --no-autoupdate --url http://localhost:4000 run --token tok",
+			"tunnel --no-autoupdate --url http://localhost:4000 run tok",
 		);
 	});
 
