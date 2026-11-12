@@ -1,4 +1,4 @@
-import { ApiError } from "@senly/errors";
+import { ApiError, darajaCallbackRateLimitGuidance } from "@senly/errors";
 import { createProviderLog } from "@senly/logger";
 import { PaymentProviders } from "@senly/shared";
 import * as z from "zod";
@@ -80,6 +80,7 @@ export const assertDarajaCallbackSourceNotBlocked = async (
 		nowMs,
 	);
 	error.headers = { "Retry-After": retryAfter.toString() };
+	error.guidance = darajaCallbackRateLimitGuidance(retryAfter);
 	throw error;
 };
 
