@@ -1,4 +1,8 @@
-import { buildHandshake } from "./server/handshake";
+import {
+	buildHandshake,
+	resolveEnvironment,
+	resolveReadOnly,
+} from "./server/handshake";
 import {
 	billingTimeZoneOf,
 	createStudioLanes,
@@ -40,7 +44,11 @@ export const createStudioHandler = (
 ): ((request: StudioRequest, response: StudioResponse) => Promise<void>) => {
 	const instance = options.instance as StudioInstance;
 	const apiVersion = resolveApiVersion(instance);
-	const readOnly = options.readOnly ?? false;
+	const nodeEnv = process.env.NODE_ENV;
+	const readOnly = resolveReadOnly({
+		flag: options.readOnly ?? false,
+		environment: resolveEnvironment(nodeEnv),
+	});
 	const appName = options.appName ?? instance.options.appName ?? "Senly";
 	const lanes = createStudioLanes({
 		instance,
@@ -56,7 +64,7 @@ export const createStudioHandler = (
 			connectorVersion: CONNECTOR_VERSION,
 			apiVersion,
 			appName,
-			nodeEnv: "development",
+			nodeEnv,
 			readOnly,
 			testClocks: testClocksEnabled(instance),
 			billingTimeZone: billingTimeZoneOf(instance),

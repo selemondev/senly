@@ -5,11 +5,11 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { main } from "../src/main";
+import { resolveReadOnly } from "../src/server/handshake";
 import { StudioInstanceError } from "../src/server/instance-error";
 import {
 	launchStudio,
 	parseStudioFlags,
-	resolveReadOnly,
 	StudioFlagError,
 	studioUsage,
 } from "../src/server/launch";

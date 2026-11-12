@@ -75,6 +75,7 @@ ${exportNames.map((key) => `export const ${key} = stub.${key};`).join("\n")}`;
 
 export const workerDefines = () => ({
 	"process.env.SENLY_STUDIO": JSON.stringify("1"),
+	"process.env.NODE_ENV": JSON.stringify("development"),
 	__DEMO_ASSET_BYTES__: JSON.stringify({
 		pgliteWasm: statSync(`${PGLITE_DIST}/pglite.wasm`).size,
 		pgliteData: statSync(`${PGLITE_DIST}/pglite.data`).size,

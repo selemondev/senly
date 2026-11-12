@@ -44,3 +44,8 @@ export const buildHandshake = (input: {
 		billingTimeZone: input.billingTimeZone,
 	};
 };
+
+export const resolveReadOnly = (input: {
+	flag: boolean;
+	environment: StudioEnvironment | "unknown";
+}): boolean => input.flag || input.environment !== "development";
