@@ -129,15 +129,18 @@ describe.skipIf(skip !== null)(
 			);
 
 			const seeded = new Set([queued.id, due.id, later.id]);
-			const found =
-				await database.internalAdapter.findPendingWebhookDeliveries(now);
+			const found: string[] = [];
+			await database.internalAdapter.forEachPendingWebhookDeliveryPage(
+				now,
+				100,
+				async (page) => {
+					for (const delivery of page) {
+						if (seeded.has(delivery.id)) found.push(delivery.id);
+					}
+				},
+			);
 
-			expect(
-				found
-					.map((delivery) => delivery.id)
-					.filter((id) => seeded.has(id))
-					.toSorted(),
-			).toEqual([queued.id, due.id].toSorted());
+			expect(found.toSorted()).toEqual([queued.id, due.id].toSorted());
 		});
 
 		test("replay resets a RETRYING or SUCCEEDED delivery to PENDING and refuses one being sent", async () => {
