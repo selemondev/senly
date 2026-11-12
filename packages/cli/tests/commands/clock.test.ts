@@ -173,11 +173,12 @@ describe("clock create", () => {
 		});
 	});
 
-	it.each(["production", "test", "staging"])(
+	it.each(["production", "test", "staging", "unset"])(
 		"refuses with NODE_ENV=%s without calling the app",
 		async (nodeEnv) => {
 			app = await clockApp(() => [201, clock()]);
-			process.env.NODE_ENV = nodeEnv;
+			if (nodeEnv === "unset") delete process.env.NODE_ENV;
+			else process.env.NODE_ENV = nodeEnv;
 
 			expect(await run("create", "--url", app.url)).toBe(3);
 			expect(err()).toContain("clock only runs in development");

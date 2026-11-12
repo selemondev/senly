@@ -774,7 +774,7 @@ yarn dlx @senly/cli trigger payment.cancelled
 bunx @senly/cli trigger payment.cancelled
 ```
 
-`trigger` needs the same dev tunnel as `listen`. It refuses with exit code `3` when `NODE_ENV` is `production`, the app isn't on the same machine and `--allow-remote` is absent, or the tunnel isn't connected yet, and exits with `2` when `--phone` is missing or can't be read.
+`trigger` needs the same dev tunnel as `listen`. It refuses with exit code `3` when `NODE_ENV` is not `development`, `dev` or `test` (an unset `NODE_ENV` is refused), the app isn't on the same machine and `--allow-remote` is absent, or the tunnel isn't connected yet, and exits with `2` when `--phone` is missing or can't be read.
 
 ## clock
 
@@ -807,7 +807,7 @@ bunx @senly/cli clock advance clock_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d70 --to 30
 
 Each subcommand also takes `--url <url>`, the running app's URL, which defaults to `baseURL` in the billing file, then `SENLY_URL`. The outcomes are `success`, `insufficient_funds`, `no_response`, `cancelled` and `wrong_pin`. A month (`1m`) counts on the calendar of the billing file's `billingTimeZone` (`Africa/Nairobi` when unset) and keeps the day of the month, so January 31 moves to the last day of February. Studio's "+1 month" button counts the same way.
 
-`clock` refuses with exit code `3` when `NODE_ENV` is set to anything other than `development` or the app runs without `testClocks: true`. An advance past the limit exits with `2`, and its fix advances to the latest allowed time. When `--wait` sees the clock fail, `clock` exits with `1`, names the event that failed, and prints the command that resumes the advance. `--wait` gives up after `--timeout` seconds, 120 by default, and exits with `1`; a clock that stays `ADVANCING` usually means no worker is processing the `test-clock-advance` queue. With `--json`, `data` is the clock, the list, the deletion or the paybill result, and errors carry the same `code` as the API.
+`clock` refuses with exit code `3` when `NODE_ENV` is not `development` or `dev` (an unset `NODE_ENV` is refused) or the app runs without `testClocks: true`. An advance past the limit exits with `2`, and its fix advances to the latest allowed time. When `--wait` sees the clock fail, `clock` exits with `1`, names the event that failed, and prints the command that resumes the advance. `--wait` gives up after `--timeout` seconds, 120 by default, and exits with `1`; a clock that stays `ADVANCING` usually means no worker is processing the `test-clock-advance` queue. With `--json`, `data` is the clock, the list, the deletion or the paybill result, and errors carry the same `code` as the API.
 
 ## agents
 

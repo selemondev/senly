@@ -59,11 +59,11 @@ export const connect = async (
 		config: args.config,
 	});
 	const nodeEnv = process.env.NODE_ENV;
-	if (nodeEnv && nodeEnv !== "development" && nodeEnv !== "dev") {
+	if (nodeEnv !== "development" && nodeEnv !== "dev") {
 		throw new CliError({
 			code: "PRODUCTION",
 			message: "clock only runs in development",
-			why: `NODE_ENV is ${nodeEnv}, and Senly runs test clocks only when NODE_ENV is development.`,
+			why: `NODE_ENV is ${nodeEnv ?? "unset"}, and Senly runs test clocks only when NODE_ENV is development.`,
 			fix: `NODE_ENV=development ${rerun}`,
 			exit: EXIT.refused,
 		});
