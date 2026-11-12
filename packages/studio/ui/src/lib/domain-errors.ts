@@ -119,6 +119,10 @@ const LANE_COPY: Record<DomainErrorCode, LaneCopy> = {
 		title: "This subscription is already canceled",
 		body: "It was canceled before this action reached the instance, so nothing else can change. The subscription has been reloaded with its current status.",
 	},
+	proration_credit_not_supported: {
+		title: "This subscription cannot be credited",
+		body: "The instance cannot credit the unused part of the period for this subscription. Untick the credit and try again.",
+	},
 	customer_balance_insufficient: {
 		title: "The balance is too low",
 		body: "The debit is larger than the customer's balance. The balance has been reloaded.",
