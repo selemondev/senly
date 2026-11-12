@@ -112,7 +112,7 @@ Each delivery also carries `senly-event-type`, `senly-version`, `senly-trigger`,
 - `secret` is the endpoint's own secret, or `SENLY_WEBHOOK_SECRET` for an endpoint with `shared_secret: true`.
 - A `webhook-timestamp` more than 300 seconds before or after the receiver's clock fails the check. The `tolerance` option sets another limit, in seconds.
 - A passed check returns `ok: true` with the parsed `event`, the raw `body`, and the `id`, `timestamp` and `signature` header values.
-- A failed check returns `ok: false` with a `WebhookVerificationError` whose `code` is `MISSING_HEADERS`, `INVALID_TIMESTAMP`, `TIMESTAMP_TOO_OLD`, `TIMESTAMP_TOO_NEW` or `SIGNATURE_MISMATCH`.
+- A failed check returns `ok: false` with a `WebhookVerificationError` whose `code` is `MISSING_HEADERS`, `INVALID_TIMESTAMP`, `TIMESTAMP_TOO_OLD`, `TIMESTAMP_TOO_NEW`, `SIGNATURE_MISMATCH` or `INVALID_SECRET`.
 - `webhooks.verify(body, headers, secret, tolerance?)` runs the same check on a raw body string and a header object, and throws the same error.
 
 ## Duplicates and ordering
