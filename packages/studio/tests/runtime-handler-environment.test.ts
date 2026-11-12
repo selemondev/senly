@@ -37,8 +37,13 @@ const handshakeOf = async (readOnlyOption?: boolean) => {
 		const envelope = (await served.json()) as {
 			environment?: string;
 			readOnly?: boolean;
+			appName?: string;
 		};
-		return { environment: envelope.environment, readOnly: envelope.readOnly };
+		return {
+			environment: envelope.environment,
+			readOnly: envelope.readOnly,
+			appName: envelope.appName,
+		};
 	} finally {
 		const closed = Promise.withResolvers<void>();
 		server.close(() => closed.resolve());
@@ -49,7 +54,7 @@ const handshakeOf = async (readOnlyOption?: boolean) => {
 describe("createStudioHandler", () => {
 	it("serves a read-only production Studio when the process runs with NODE_ENV=production and no readOnly option", async () => {
 		vi.stubEnv("NODE_ENV", "production");
-		expect(await handshakeOf()).toEqual({
+		expect(await handshakeOf()).toMatchObject({
 			environment: "production",
 			readOnly: true,
 		});
@@ -57,7 +62,7 @@ describe("createStudioHandler", () => {
 
 	it("serves a read-only production Studio when NODE_ENV is unset", async () => {
 		vi.stubEnv("NODE_ENV", undefined);
-		expect(await handshakeOf()).toEqual({
+		expect(await handshakeOf()).toMatchObject({
 			environment: "production",
 			readOnly: true,
 		});
@@ -65,9 +70,26 @@ describe("createStudioHandler", () => {
 
 	it("serves a writable development Studio when NODE_ENV=development", async () => {
 		vi.stubEnv("NODE_ENV", "development");
-		expect(await handshakeOf()).toEqual({
+		expect(await handshakeOf()).toMatchObject({
 			environment: "development",
 			readOnly: false,
+			appName: "runtime-env",
+		});
+	});
+
+	it("serves a read-only development Studio when readOnly is true", async () => {
+		vi.stubEnv("NODE_ENV", "development");
+		expect(await handshakeOf(true)).toMatchObject({
+			environment: "development",
+			readOnly: true,
+		});
+	});
+
+	it("keeps a production Studio read-only when readOnly is false", async () => {
+		vi.stubEnv("NODE_ENV", "production");
+		expect(await handshakeOf(false)).toMatchObject({
+			environment: "production",
+			readOnly: true,
 		});
 	});
 });
