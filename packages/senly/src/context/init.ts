@@ -1,7 +1,7 @@
 import type { EmailAdapter } from "@senly/email";
 import { SenlyError, TestClocksDisabledError } from "@senly/errors";
 import { flushRuntimeLogs } from "@senly/logger";
-import { isDevelopment, isStudioRun } from "@senly/std-env";
+import { isStudioRun } from "@senly/std-env";
 
 import { getAdapter } from "@/core/db/adapters/get-adapter";
 
@@ -13,6 +13,7 @@ import { paymentRegistry } from "../payments/registry";
 import { resolveSenlyPlugins } from "../plugins/runtime";
 import { trackTunnelURL } from "../plugins/tunnel/tunnel-url";
 import type { SenlyWrappedEndpointTree } from "../plugins/types";
+import { resolveMpesaEnvironment } from "../providers/daraja/certificates";
 import {
 	BASE_URLS,
 	getToken,
@@ -119,7 +120,7 @@ const startSenly = async <Options extends SenlyOptions>(
 
 	shareDarajaTokenThrough(redisConnection);
 	initFetch({
-		baseURL: isDevelopment() ? BASE_URLS["sandbox"] : BASE_URLS["production"],
+		baseURL: BASE_URLS[resolveMpesaEnvironment()],
 		getToken,
 		invalidateToken,
 	});

@@ -4,14 +4,14 @@ import {
 	createRequestLog,
 	initRuntimeLogger,
 } from "@senly/logger";
-import { isProductionEnv, isTest } from "@senly/std-env";
+import { env, isTest } from "@senly/std-env";
 
 export const initRuntimeLogging = async (
 	service: string,
 	logger?: LoggerOptions,
 ) => {
 	await initRuntimeLogger(service, {
-		silent: isProductionEnv() || isTest(),
+		silent: env.NODE_ENV === "production" || isTest(),
 		sampling: logger?.sampling,
 		drain: logger?.drain,
 		drains: logger?.drains,

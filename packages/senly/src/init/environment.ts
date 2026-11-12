@@ -60,6 +60,7 @@ export const validateEnvironment = (
 	if (options?.production) {
 		const optionBase = options.baseURL?.trim();
 		const envBase = source.SENLY_URL?.trim();
+		const nodeEnv = `NODE_ENV is "${source.NODE_ENV ?? "unset"}"`;
 		const alreadyFlagged = issues.some(
 			(issue) => issue.variable === "SENLY_URL",
 		);
@@ -67,8 +68,7 @@ export const validateEnvironment = (
 			if (!/^https:\/\//i.test(optionBase)) {
 				issues.push({
 					variable: "baseURL",
-					message:
-						"must be an https:// URL in production (it overrides SENLY_URL as the Daraja callback base URL, and Daraja rejects non-HTTPS callback URLs)",
+					message: `must be an https:// URL in production (it overrides SENLY_URL as the Daraja callback base URL, and Daraja rejects non-HTTPS callback URLs; ${nodeEnv})`,
 				});
 			}
 		} else if (alreadyFlagged) {
@@ -77,14 +77,12 @@ export const validateEnvironment = (
 		} else if (!envBase) {
 			issues.push({
 				variable: "SENLY_URL",
-				message:
-					"is required in production (it is the Daraja callback base URL)",
+				message: `is required in production (it is the Daraja callback base URL; ${nodeEnv})`,
 			});
 		} else if (!/^https:\/\//i.test(envBase)) {
 			issues.push({
 				variable: "SENLY_URL",
-				message:
-					"must be an https:// URL in production (Daraja rejects non-HTTPS callback URLs)",
+				message: `must be an https:// URL in production (Daraja rejects non-HTTPS callback URLs; ${nodeEnv})`,
 			});
 		}
 	}
