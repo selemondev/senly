@@ -1,0 +1,261 @@
+import { Currency, PaymentIntentStatus, PaymentProviders } from "@senly/shared";
+import {
+	afterAll,
+	beforeAll,
+	beforeEach,
+	describe,
+	expect,
+	test,
+	vi,
+} from "vitest";
+
+import { processDarajaCallback } from "@/core/providers/daraja/process";
+import { handlePaymentCallbackDurable } from "@/core/queue/workers/worker";
+import type { PaymentContext } from "@/core/types/context";
+import type { PaymentCallbackJobData } from "@/core/types/queues.interface";
+import { DEFAULT_VERSION } from "@/core/utils/version";
+import type { TestDatabase } from "@/test-support/pg-harness";
+import {
+	createTestDatabase,
+	integrationUnavailableReason,
+} from "@/test-support/pg-harness";
+
+const skip = integrationUnavailableReason();
+
+const stkBody = (phone: number | undefined, resultCode = 0) => ({
+	Body: {
+		stkCallback: {
+			MerchantRequestID: "mr_phone",
+			CheckoutRequestID: "ws_CO_phone",
+			ResultCode: resultCode,
+			ResultDesc:
+				resultCode === 0
+					? "The service request is processed successfully."
+					: "Request cancelled by user",
+			...(resultCode === 0
+				? {
+						CallbackMetadata: {
+							Item: [
+								{ Name: "Amount", Value: 10 },
+								{ Name: "MpesaReceiptNumber", Value: "QKT1PHONE01" },
+								{ Name: "TransactionDate", Value: 20261105120000 },
+								...(phone === undefined
+									? []
+									: [{ Name: "PhoneNumber", Value: phone }]),
+							],
+						},
+					}
+				: {}),
+		},
+	},
+});
+
+describe("the phone_mismatch flag on a queued STK callback", () => {
+	const queued = async (
+		body: ReturnType<typeof stkBody>,
+		intentPhone: string,
+	) => {
+		const add = vi.fn(async () => ({ id: "job_1" }));
+		await processDarajaCallback(
+			// SAFETY: the STK path reads only these context members.
+			{
+				internalAdapter: {
+					findPaymentIntentByProviderTransactionId: async () => ({
+						id: "pi_1",
+						phone_number: intentPhone,
+						provider_metadata: { merchant_request_id: "mr_phone" },
+					}),
+				},
+				internalQueues: { payment: { add, getJob: async () => null } },
+				options: {},
+			} as never,
+			body,
+		);
+		const [, job] = add.mock.calls[0] as unknown as [
+			string,
+			{ data: PaymentCallbackJobData },
+		];
+		return job.data.phone_mismatch;
+	};
+
+	test.each([
+		["+254712345678", 254712345678],
+		["0712345678", 254712345678],
+		["254712345678", 254712345678],
+	])(
+		"is false when the intent's phone %s and the paying phone %s are the same number",
+		async (intentPhone, reported) => {
+			expect(await queued(stkBody(reported), intentPhone)).toBe(false);
+		},
+	);
+
+	test("is true when another phone paid", async () => {
+		expect(await queued(stkBody(254733999000), "+254712345678")).toBe(true);
+	});
+
+	test("is false when the callback does not name the paying phone", async () => {
+		expect(await queued(stkBody(undefined), "+254712345678")).toBe(false);
+	});
+
+	test("is false for a cancelled prompt, which carries no phone", async () => {
+		expect(await queued(stkBody(undefined, 1032), "+254712345678")).toBe(false);
+	});
+});
+
+describe.skipIf(skip !== null)(
+	"STK callbacks from another phone (real PostgreSQL)",
+	{ timeout: 120_000 },
+	() => {
+		let database: TestDatabase;
+		const warnings: string[] = [];
+		const context = {
+			options: {},
+			logger: {
+				warn: (message: string) => warnings.push(message),
+				info: () => {},
+				error: () => {},
+				debug: () => {},
+			},
+		} as unknown as PaymentContext;
+
+		beforeAll(async () => {
+			database = await createTestDatabase();
+		}, 120_000);
+		afterAll(async () => {
+			await database?.teardown();
+		});
+		beforeEach(async () => {
+			warnings.length = 0;
+			await database.reset();
+		});
+
+		const seedProcessingIntent = async () => {
+			const customer = await database.internalAdapter.createCustomer({
+				email: `payer-${Date.now()}@example.com`,
+				first_name: "Wanjiru",
+				phone_number: "+254712345678",
+			});
+			const intent = await database.internalAdapter.createPaymentIntent({
+				amount: 1_000,
+				currency: Currency.KES,
+				phone_number: "+254712345678",
+				customer_id: customer.id,
+				provider: PaymentProviders.DARAJA,
+			});
+			await database.internalAdapter.updatePaymentIntentStatusIfCurrent(
+				intent.id,
+				[PaymentIntentStatus.REQUIRES_CONFIRMATION],
+				{ status: PaymentIntentStatus.PROCESSING },
+			);
+			return intent;
+		};
+
+		const callbackFor = (
+			intentId: string,
+			extra: Record<string, unknown>,
+		): PaymentCallbackJobData =>
+			// SAFETY: the extra fields are phone_mismatch, result_code or the legacy phone_number.
+			({
+				provider: PaymentProviders.DARAJA,
+				provider_account_id: "600000",
+				payment_intent_id: intentId,
+				provider_transaction_id: "ws_CO_phone",
+				provider_event_id: "EVT_PHONE",
+				provider_event_payload_hash: "hash_phone",
+				provider_receipt_number: "QKT1PHONE01",
+				result_code: 0,
+				result_description: "The service request is processed successfully.",
+				amount: 1_000,
+				...extra,
+			}) as PaymentCallbackJobData;
+
+		const run = (job: PaymentCallbackJobData) =>
+			handlePaymentCallbackDurable(
+				job,
+				context,
+				database.internalAdapter,
+				database.adapter,
+				DEFAULT_VERSION,
+			);
+
+		const ledgerRows = async () =>
+			Number(
+				(
+					await database.pool.query<{ count: string }>(
+						"select count(*)::text as count from ledger_entries",
+					)
+				).rows[0]?.count,
+			);
+
+		test("a success from another phone is refused and leaves the payment PROCESSING with nothing posted", async () => {
+			const intent = await seedProcessingIntent();
+
+			await run(callbackFor(intent.id, { phone_mismatch: true }));
+
+			const after = await database.internalAdapter.findPaymentIntentById(
+				intent.id,
+			);
+			expect(after?.status).toBe(PaymentIntentStatus.PROCESSING);
+			expect(await ledgerRows()).toBe(0);
+			expect(warnings).toContain(
+				"Refusing to settle STK callback: reported phone number does not match the payment intent",
+			);
+		});
+
+		test("a success from the prompted phone settles the payment", async () => {
+			const intent = await seedProcessingIntent();
+
+			await run(callbackFor(intent.id, { phone_mismatch: false }));
+
+			const after = await database.internalAdapter.findPaymentIntentById(
+				intent.id,
+			);
+			expect(after?.status).toBe(PaymentIntentStatus.SUCCEEDED);
+			expect(warnings).not.toContain(
+				"Refusing to settle STK callback: reported phone number does not match the payment intent",
+			);
+		});
+
+		test("a job queued by an earlier release with another phone_number is refused", async () => {
+			const intent = await seedProcessingIntent();
+
+			await run(callbackFor(intent.id, { phone_number: "254733999000" }));
+
+			const after = await database.internalAdapter.findPaymentIntentById(
+				intent.id,
+			);
+			expect(after?.status).toBe(PaymentIntentStatus.PROCESSING);
+			expect(await ledgerRows()).toBe(0);
+		});
+
+		test("a job queued by an earlier release with the prompted phone_number settles", async () => {
+			const intent = await seedProcessingIntent();
+
+			await run(callbackFor(intent.id, { phone_number: "0712345678" }));
+
+			const after = await database.internalAdapter.findPaymentIntentById(
+				intent.id,
+			);
+			expect(after?.status).toBe(PaymentIntentStatus.SUCCEEDED);
+		});
+
+		test("a cancelled prompt still fails the payment whatever phone_mismatch says", async () => {
+			const intent = await seedProcessingIntent();
+
+			await run(
+				callbackFor(intent.id, {
+					phone_mismatch: true,
+					result_code: 1032,
+					result_description: "Request cancelled by user",
+					amount: undefined,
+					provider_receipt_number: undefined,
+				}),
+			);
+
+			const after = await database.internalAdapter.findPaymentIntentById(
+				intent.id,
+			);
+			expect(after?.status).toBe(PaymentIntentStatus.FAILED);
+		});
+	},
+);
