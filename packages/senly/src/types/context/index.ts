@@ -1147,6 +1147,9 @@ export interface InternalAdapter<
 		before: Date,
 		limit: number,
 	): Promise<PaymentIntentResponse[]>;
+	markPaymentIntentsStatusChecked(
+		payment_intent_ids: string[],
+	): Promise<number>;
 	updatePaymentIntentStatusIfCurrent(
 		intent_id: string,
 		current_statuses: PaymentIntentStatus[],

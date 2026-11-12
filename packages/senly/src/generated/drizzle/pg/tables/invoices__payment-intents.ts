@@ -267,6 +267,11 @@ export const paymentIntentSchema: any = pgTable(
 		}),
 		testClockId: uuid("test_clock_id"),
 		dunningAttempt: integer("dunning_attempt"),
+		statusCheckedAt: timestamp("status_checked_at", {
+			precision: 6,
+			withTimezone: true,
+			mode: "date",
+		}),
 		createdAt: timestamp("created_at", {
 			precision: 6,
 			withTimezone: true,

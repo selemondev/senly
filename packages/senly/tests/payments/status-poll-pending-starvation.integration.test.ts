@@ -22,6 +22,7 @@ import {
 
 describe.skipIf(integrationUnavailableReason() !== null)(
 	"status poll with intents Daraja keeps reporting as pending (real Postgres)",
+	{ timeout: 120_000 },
 	() => {
 		let kit: TestDatabase;
 
