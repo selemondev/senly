@@ -128,6 +128,14 @@ const registryCodeFor = (
 	return errorCode;
 };
 
+const clipToCodePoints = (text: string, max: number): string =>
+	Array.from(text).slice(0, max).join("");
+
+const reversalText = (value: string | undefined): string => {
+	const text = clipToCodePoints((value ?? "").trim(), 100);
+	return Array.from(text).length < 2 ? "Refund" : text;
+};
+
 const beforeSend = <T>(build: () => T): T => {
 	try {
 		return build();
@@ -259,8 +267,11 @@ export const createDarajaClient = (config?: {
 				PartyB: target.tillNumber ?? ENV.DARAJA_BUSINESS_SHORT_CODE,
 				PhoneNumber: phoneNumber,
 				CallBackURL: callbackUrl,
-				AccountReference: input.account_reference.slice(0, 12),
-				TransactionDesc: (input.transaction_desc ?? "Payment").slice(0, 13),
+				AccountReference: clipToCodePoints(input.account_reference, 12),
+				TransactionDesc: clipToCodePoints(
+					input.transaction_desc ?? "Payment",
+					13,
+				),
 			};
 		});
 
@@ -435,8 +446,8 @@ export const createDarajaClient = (config?: {
 				RecieverIdentifierType: "11",
 				ResultURL: urls.result_url,
 				QueueTimeOutURL: urls.timeout_url,
-				Remarks: (input.remarks ?? "Refund").slice(0, 100),
-				Occasion: (input.occasion ?? "Refund").slice(0, 100),
+				Remarks: reversalText(input.remarks),
+				Occasion: reversalText(input.occasion),
 			};
 
 			if (!built.Initiator || !built.SecurityCredential) {

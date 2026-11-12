@@ -44,4 +44,33 @@ describe("Daraja reversal Remarks", () => {
 		const body = JSON.parse(init.body) as { Remarks: string };
 		expect(body.Remarks.length).toBeGreaterThanOrEqual(2);
 	});
+
+	it.each([
+		["x", "Refund"],
+		[" x ", "Refund"],
+		["   ", "Refund"],
+		["", "Refund"],
+		["ok", "ok"],
+		["  ok  ", "ok"],
+		["🎉", "Refund"],
+		["🎉🎉", "🎉🎉"],
+	])("sends Remarks and Occasion %j as %j", async (description, expected) => {
+		await createDarajaClient({
+			baseURL: "https://acme.test/api/billing",
+			fetch,
+		}).reversalRequest({
+			transaction_id: "QKA1234567",
+			amount: 10000,
+			remarks: description,
+			occasion: description,
+		});
+
+		const [, init] = fetchMock.mock.calls[0]!;
+		const body = JSON.parse(init.body) as {
+			Remarks: string;
+			Occasion: string;
+		};
+		expect(body.Remarks).toBe(expected);
+		expect(body.Occasion).toBe(expected);
+	});
 });
