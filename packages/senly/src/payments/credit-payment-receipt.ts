@@ -30,7 +30,7 @@ import {
 	stkReceiptNumber,
 } from "@/core/payments/stk-receipt";
 import { isConflictingC2BReceipt } from "@/core/providers/daraja/status-query";
-import { normalizePhoneNumber } from "@/core/providers/daraja/utils";
+import { tryNormalizePhoneNumber } from "@/core/providers/daraja/utils";
 import type {
 	EventResponse,
 	PaymentIntentResponse,
@@ -160,7 +160,7 @@ export const findStkPaymentIntentForReceipt = async (
 					(receipt.payer_phone_number_is_masked ||
 						!receipt.normalized_payer_phone_number ||
 						receipt.normalized_payer_phone_number ===
-							normalizePhoneNumber(candidate.phone_number));
+							tryNormalizePhoneNumber(candidate.phone_number));
 			if (matched) matches.push(String(candidate.id));
 			if (matches.length > 1) return null;
 		}
