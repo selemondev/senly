@@ -1,8 +1,7 @@
 import { CONNECTOR_VERSION } from "../version";
 import { buildHandshake, startStudioConnector } from "./connector";
 import type { HandshakeInfo } from "./connector";
-import { resolveEnvironment } from "./handshake";
-import type { StudioEnvironment } from "./handshake";
+import { resolveEnvironment, resolveReadOnly } from "./handshake";
 import { resolveInstance } from "./instance";
 import { createRpcJournal } from "./journal";
 import {
@@ -92,11 +91,6 @@ export const parseStudioFlags = (
 	flags.instancePath = positionalPath ?? instanceFlagPath;
 	return flags;
 };
-
-export const resolveReadOnly = (input: {
-	flag: boolean;
-	environment: StudioEnvironment | "unknown";
-}): boolean => input.flag || input.environment !== "development";
 
 export type StudioSession = {
 	url: string;
