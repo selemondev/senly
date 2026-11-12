@@ -54,7 +54,7 @@ export const priceCreateSchema = z
 		pricing_model: PricingModelSchema.default(Model.FLAT),
 		billing_interval: BillingIntervalSchema.optional(),
 		billing_interval_count: ColumnIntegerSchema.min(1).optional(),
-		trial_period_days: ColumnIntegerSchema.min(0).optional(),
+		trial_period_days: ColumnIntegerSchema.min(0).max(730).optional(),
 		usage_aggregation: UsageAggregationSchema.optional(),
 		active: z.boolean().default(true),
 		transform_quantity: TransformQuantityCreateSchema.optional(),

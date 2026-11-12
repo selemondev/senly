@@ -162,6 +162,24 @@ describe.skipIf(unavailable !== null)(
 			expect(error).toMatchObject({ statusCode: 400 });
 		});
 
+		test("a subscription with trial_end 731 days ahead is rejected with 400 VALIDATION_ERROR", async () => {
+			const priceId = await monthlyPrice();
+			const customer = await newCustomer();
+
+			const error = await rejection(
+				senly.subscriptions.create({
+					customer_id: customer.id,
+					items: [{ price_id: priceId }],
+					trial_end: Math.floor(Date.now() / 1000) + 731 * 86_400,
+				}),
+			);
+
+			expect(error).toMatchObject({
+				statusCode: 400,
+				errorCode: "VALIDATION_ERROR",
+			});
+		});
+
 		test("a subscription with trial_period_days 1,000,000,000 is rejected with 400, not 500", async () => {
 			const priceId = await monthlyPrice();
 			const customer = await newCustomer();

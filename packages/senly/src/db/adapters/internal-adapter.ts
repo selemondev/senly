@@ -1370,6 +1370,9 @@ const invoiceResponse = (result: DbInvoice) => ({
 	test_clock_id: testClockRef(result.test_clock_id),
 });
 
+const isStorableLineItemId = (itemId: string): boolean =>
+	Number.isSafeInteger(Number(stripPrefix(itemId)));
+
 const lineItemResponse = (result: DbInvoiceLineItem) => ({
 	id: addPrefix("invoice_line_items", result.id.toString()),
 	object: "invoice_item" as const,
@@ -4644,6 +4647,9 @@ export const createInternalAdapter = (
 	const lockInvoiceLine = async (
 		itemId: string,
 	): Promise<{ invoice: DbInvoice; line: DbInvoiceLineItem }> => {
+		if (!isStorableLineItemId(itemId)) {
+			throw new Error(`Invoice line item ${itemId} not found`);
+		}
 		const where: Where[] = [{ field: "id", value: itemId }];
 		const unlocked = await findOne("invoice_line_items", where);
 		if (!unlocked) throw new Error(`Invoice line item ${itemId} not found`);
@@ -11415,6 +11421,7 @@ export const createInternalAdapter = (
 			),
 
 		findInvoiceItemById: async (itemId: string) => {
+			if (!isStorableLineItemId(itemId)) return null;
 			const result = await findOne("invoice_line_items", [
 				{ field: "id", value: itemId },
 			]);
