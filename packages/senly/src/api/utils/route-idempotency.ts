@@ -52,6 +52,10 @@ const readOptionalKey = (
 	return key;
 };
 
+export const replayedBody = <TResponse>(response: unknown): TResponse =>
+	// SAFETY: every route that claims a key completes it with the TResponse it returned.
+	response as TResponse;
+
 export const findOptionalIdempotencyReplay = async <TResponse>(
 	ctx: RouteIdempotencyContext,
 	params: { scope: string; request: unknown },

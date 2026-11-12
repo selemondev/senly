@@ -43,25 +43,22 @@ export type SenlyOptions = {
 
 	plugins?: readonly SenlyAnyPlugin[] | undefined;
 
-	database?:
-		| (
-				| RuntimePostgresPool
-				| RuntimeDatabaseDialect
-				| DBAdapterInstance
-				| {
-						dialect: RuntimeDatabaseDialect;
-						type: KyselyDatabaseType;
-						casing?: "snake" | "camel";
-						transaction?: boolean;
-				  }
-				| {
-						db: RuntimeDatabaseClient;
-						type: KyselyDatabaseType;
-						casing?: "snake" | "camel";
-						transaction?: boolean;
-				  }
-		  )
-		| undefined;
+	database:
+		| RuntimePostgresPool
+		| RuntimeDatabaseDialect
+		| DBAdapterInstance
+		| {
+				dialect: RuntimeDatabaseDialect;
+				type: KyselyDatabaseType;
+				casing?: "snake" | "camel";
+				transaction?: boolean;
+		  }
+		| {
+				db: RuntimeDatabaseClient;
+				type: KyselyDatabaseType;
+				casing?: "snake" | "camel";
+				transaction?: boolean;
+		  };
 	redis: RedisClient;
 	/** BullMQ Redis connection; required with REST-only Redis adapters such as Upstash. */
 	queueConnection?: ConnectionOptions;

@@ -30,6 +30,7 @@ import {
 	unsupportedMediaTypeResponse,
 } from "@/core/api/utils/openapi-responses";
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
+import { replayedBody } from "@/core/api/utils/route-idempotency";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import {
 	claimIdempotencyRecord,
@@ -231,6 +232,10 @@ const linkNotFound = (idOrToken: string) =>
 		404,
 	);
 
+type PaymentLinkCreated = Awaited<
+	ReturnType<ReturnType<typeof paymentLinkStore>["create"]>
+>;
+
 export const createPaymentLink = (rateLimiter: RateLimiters) =>
 	createPaymentEndpoint(
 		"/payment_links",
@@ -399,7 +404,7 @@ export const createPaymentLink = (rateLimiter: RateLimiters) =>
 				requestHash,
 			});
 			if (replay) {
-				return ctx.json(replay.response as Record<string, unknown>, {
+				return ctx.json(replayedBody<PaymentLinkCreated>(replay.response), {
 					status: replay.responseStatus ?? 201,
 				});
 			}
@@ -480,9 +485,12 @@ export const createPaymentLink = (rateLimiter: RateLimiters) =>
 				requestHash,
 			});
 			if (idempotency.kind === "replay") {
-				return ctx.json(idempotency.response as Record<string, unknown>, {
-					status: idempotency.responseStatus ?? 201,
-				});
+				return ctx.json(
+					replayedBody<PaymentLinkCreated>(idempotency.response),
+					{
+						status: idempotency.responseStatus ?? 201,
+					},
+				);
 			}
 
 			const store = paymentLinkStore(ctx.context.adapter);
