@@ -120,6 +120,7 @@ describe.skipIf(skip !== null)("subscription actions (real PostgreSQL)", () => {
 			context: ctx,
 			request: new Request("https://merchant.example.com", {
 				method: input.method,
+				headers: { "idempotency-key": crypto.randomUUID() },
 			}),
 			asResponse: true,
 		})) as Response;

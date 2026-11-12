@@ -1132,6 +1132,7 @@ describeLive("billing flows behave the same on MySQL and PostgreSQL", () => {
 				params: { id: pending.id },
 				request: new Request("https://merchant.example.com", {
 					method: "POST",
+					headers: { "idempotency-key": crypto.randomUUID() },
 				}),
 			},
 		);

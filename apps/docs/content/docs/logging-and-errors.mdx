@@ -173,6 +173,9 @@ Webhook endpoints and deliveries add these codes:
 
 A request with an `Idempotency-Key` header runs once; a repeat with the same key returns the stored result.
 
+- Operations that move money require the key: payment intents (create, confirm), refunds, credit notes, customer balance transactions, invoice payment, checkout sessions, payment links, subscriptions, subscription items and subscription seats. Without it they return `400 IDEMPOTENCY_KEY_REQUIRED` and change nothing.
+- The SDK sends exactly the key the caller passes and never makes one up: `billing.refunds.create(body, { idempotencyKey: "refund-inv-0042" })`. Reuse the same key when the application retries the same operation.
+
 - A key lives for 24 hours from its first request. A repeat with the same key and body inside that window returns the first response and its status.
 - A request in progress holds its key for 5 minutes. A repeat in that window returns `409 IDEMPOTENCY_IN_PROGRESS`; a repeat after it runs the request again. `POST /invoices/:id/pay` and `POST /payment_intents/:id/confirm` hold the key for another 5 minutes from the moment they send the M-PESA prompt.
 - A request whose key a repeat took over after 5 minutes stops with `409 IDEMPOTENCY_OWNERSHIP_LOST`. `POST /invoices/:id/pay` and `POST /payment_intents/:id/confirm` stop before they send an M-PESA prompt.

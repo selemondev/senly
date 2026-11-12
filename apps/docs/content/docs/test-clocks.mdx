@@ -316,16 +316,19 @@ const paymentMethod = await billing.paymentMethods.create({
 Create a checkout session in `PAYMENT` mode with a checkout link, then pay it with its public token. The payment succeeds, the session is `COMPLETE`, the benefit is granted, and `checkout_session.completed` is sent. No advance is needed.
 
 ```ts title="tests/one-time.test.ts"
-const session = await billing.checkout.sessions.create({
-	mode: "PAYMENT",
-	customer_id: customer.id,
-	line_items: [
-		{ price_id: "price_0192a7c4-6d2f-7b4e-8a1c-5f9e2b7d4c82", quantity: 1 },
-	],
-	success_url: "/thanks",
-	cancel_url: "/cancel",
-	checkout: { base_url: "https://shop.example.co.ke" },
-});
+const session = await billing.checkout.sessions.create(
+	{
+		mode: "PAYMENT",
+		customer_id: customer.id,
+		line_items: [
+			{ price_id: "price_0192a7c4-6d2f-7b4e-8a1c-5f9e2b7d4c82", quantity: 1 },
+		],
+		success_url: "/thanks",
+		cancel_url: "/cancel",
+		checkout: { base_url: "https://shop.example.co.ke" },
+	},
+	{ idempotencyKey: "checkout-order-0042" },
+);
 
 await billing.checkout.sessions.payByPublicToken({
 	token: session.public_token,
@@ -341,14 +344,17 @@ Pay with `+254708000004` to test a cancelled prompt: the session stays `OPEN`, a
 ### Subscription with a trial
 
 ```ts title="tests/subscription.test.ts"
-const subscription = await billing.subscriptions.create({
-	customer_id: customer.id,
-	items: [
-		{ price_id: "price_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d71", quantity: 1 },
-	],
-	payment_method_id: paymentMethod.id,
-	trial_period_days: 14,
-});
+const subscription = await billing.subscriptions.create(
+	{
+		customer_id: customer.id,
+		items: [
+			{ price_id: "price_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d71", quantity: 1 },
+		],
+		payment_method_id: paymentMethod.id,
+		trial_period_days: 14,
+	},
+	{ idempotencyKey: "subscribe-trial-0001" },
+);
 
 await billing.testClocks.advanceAndWait(clock.id, {
 	to: at("2030-01-15T00:00:01Z"),
@@ -382,13 +388,16 @@ const paymentMethod = await billing.paymentMethods.create({
 	customer_id: customer.id,
 	phone_number: "+254708000001",
 });
-const subscription = await billing.subscriptions.create({
-	customer_id: customer.id,
-	items: [
-		{ price_id: "price_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d71", quantity: 1 },
-	],
-	payment_method_id: paymentMethod.id,
-});
+const subscription = await billing.subscriptions.create(
+	{
+		customer_id: customer.id,
+		items: [
+			{ price_id: "price_0192a7c4-5b1e-7c3a-9f2d-4e8b1a6c3d71", quantity: 1 },
+		],
+		payment_method_id: paymentMethod.id,
+	},
+	{ idempotencyKey: "subscribe-renewal-0002" },
+);
 
 await billing.testClocks.advanceAndWait(clock.id, {
 	to: at("2027-03-14T07:30:00Z"),

@@ -153,14 +153,17 @@ describeIntegration("instance in-process api surface", () => {
 		};
 	};
 
-	it("creates a checkout session through the flat surface without a key", async () => {
+	it("rejects a flat checkout session create without a key", async () => {
 		const body = await seedCheckout();
 
-		const first = await senly.checkout.sessions.create(body);
-		const second = await senly.checkout.sessions.create(body);
+		const error = await senly.checkout.sessions
+			.create(body)
+			.catch((thrown: unknown) => thrown);
 
-		expect(first.id).toMatch(/^cs_/);
-		expect(second.id).not.toBe(first.id);
+		expect(error).toMatchObject({
+			errorCode: "IDEMPOTENCY_KEY_REQUIRED",
+			statusCode: 400,
+		});
 	}, 30_000);
 
 	it("replays a flat create when the caller supplies the same key", async () => {
@@ -174,44 +177,99 @@ describeIntegration("instance in-process api surface", () => {
 		expect(replay.id).toBe(first.id);
 	}, 30_000);
 
-	it("creates a payment intent through the flat surface without a key", async () => {
+	it("rejects a flat payment intent create without a key", async () => {
 		const { customer_id } = await seedCheckout();
 
-		const intent = await senly.paymentIntents.create({
-			amount: 30_000,
-			phone_number: "+254700000001",
-			customer_id,
+		const error = await senly.paymentIntents
+			.create({
+				amount: 30_000,
+				phone_number: "+254700000001",
+				customer_id,
+			})
+			.catch((thrown: unknown) => thrown);
+
+		expect(error).toMatchObject({
+			errorCode: "IDEMPOTENCY_KEY_REQUIRED",
+			statusCode: 400,
 		});
+	}, 30_000);
+
+	it("creates a payment intent through the flat surface with a key", async () => {
+		const { customer_id } = await seedCheckout();
+
+		const intent = await senly.paymentIntents.create(
+			{
+				amount: 30_000,
+				phone_number: "+254700000001",
+				customer_id,
+			},
+			{ idempotencyKey: `intent-${seq}` },
+		);
 
 		expect(intent.id).toMatch(/^pi_/);
 		expect(intent.status).toBe(PaymentIntentStatus.REQUIRES_CONFIRMATION);
 	}, 30_000);
 
-	it("creates a refund through the flat surface without a key", async () => {
-		const { customer_id } = await seedCheckout();
-		const intent = await database.internalAdapter.createPaymentIntent({
-			amount: 30_000,
-			currency: Currency.KES,
-			phone_number: "+254700000002",
-			customer_id,
-			provider: PaymentProviders.DARAJA,
-		});
-		await database.internalAdapter.updatePaymentIntentStatusIfCurrent(
-			intent.id,
-			[PaymentIntentStatus.REQUIRES_CONFIRMATION],
-			{ status: PaymentIntentStatus.SUCCEEDED, completed_at: new Date() },
-		);
+	describe("refunds", () => {
+		const seedSucceededIntent = async () => {
+			const { customer_id } = await seedCheckout();
+			const intent = await database.internalAdapter.createPaymentIntent({
+				amount: 30_000,
+				currency: Currency.KES,
+				phone_number: "+254700000002",
+				customer_id,
+				provider: PaymentProviders.DARAJA,
+			});
+			await database.internalAdapter.updatePaymentIntentStatusIfCurrent(
+				intent.id,
+				[PaymentIntentStatus.REQUIRES_CONFIRMATION],
+				{ status: PaymentIntentStatus.SUCCEEDED, completed_at: new Date() },
+			);
+			return intent;
+		};
 
-		const refund = await senly.refunds.create({
-			payment_intent_id: intent.id,
-			amount: 10_000,
-		});
+		it("rejects a flat refund create without a key and creates no refund", async () => {
+			const intent = await seedSucceededIntent();
+			const body = { payment_intent_id: intent.id, amount: 10_000 };
 
-		expect(refund).toMatchObject({
-			amount: 10_000,
-			payment_intent_id: intent.id,
-		});
-	}, 30_000);
+			const first = await senly.refunds
+				.create(body)
+				.catch((thrown: unknown) => thrown);
+			const second = await senly.refunds
+				.create(body)
+				.catch((thrown: unknown) => thrown);
+
+			for (const error of [first, second]) {
+				expect(error).toMatchObject({
+					errorCode: "IDEMPOTENCY_KEY_REQUIRED",
+					statusCode: 400,
+				});
+			}
+			const listed = (await senly.refunds.list({
+				payment_intent_id: intent.id,
+			})) as { data: unknown[] };
+			expect(listed.data).toHaveLength(0);
+		}, 30_000);
+
+		it("refunds once when the same key is sent twice", async () => {
+			const intent = await seedSucceededIntent();
+			const body = { payment_intent_id: intent.id, amount: 10_000 };
+			const options = { idempotencyKey: `refund-${seq}` };
+
+			const first = await senly.refunds.create(body, options);
+			const second = await senly.refunds.create(body, options);
+
+			expect(first).toMatchObject({
+				amount: 10_000,
+				payment_intent_id: intent.id,
+			});
+			expect(second.id).toBe(first.id);
+			const listed = (await senly.refunds.list({
+				payment_intent_id: intent.id,
+			})) as { data: unknown[] };
+			expect(listed.data).toHaveLength(1);
+		}, 30_000);
+	});
 
 	it("rejects a missing customer with an ApiError carrying the code and status", async () => {
 		const error = await senly.customers

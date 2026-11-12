@@ -684,6 +684,7 @@ describe.skipIf(skip !== null)(
 				context: input.context ?? context,
 				request: new Request("https://merchant.example.com", {
 					method: "POST",
+					headers: { "idempotency-key": crypto.randomUUID() },
 				}),
 				asResponse: true,
 			})) as Response;

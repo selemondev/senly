@@ -45,8 +45,8 @@ import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { getDurationMs } from "@/core/api/utils/request-timing";
 import type { RouteIdempotency } from "@/core/api/utils/route-idempotency";
 import {
-	claimOptionalIdempotencyKey,
-	findOptionalIdempotencyReplay,
+	claimRouteIdempotencyKey,
+	findIdempotencyReplayForRoute,
 } from "@/core/api/utils/route-idempotency";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import {
@@ -696,7 +696,7 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 					description:
 						"Create a new subscription for a customer. Each subscription must have at least one item with a recurring price. " +
 						"A retry with the same Idempotency-Key and body returns the first response; the same key with a different body returns 422 IDEMPOTENCY_KEY_REUSE.",
-					parameters: [idempotencyKeyParameter(false)],
+					parameters: [idempotencyKeyParameter(true)],
 					requestBody: {
 						content: {
 							"application/json": {
@@ -935,7 +935,7 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 					request: ctx.body,
 				};
 				const replay =
-					await findOptionalIdempotencyReplay<SubscriptionResponse>(
+					await findIdempotencyReplayForRoute<SubscriptionResponse>(
 						ctx,
 						idempotencyRequest,
 					);
@@ -1090,11 +1090,10 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 							);
 						}
 
-						idempotency =
-							await claimOptionalIdempotencyKey<SubscriptionResponse>(
-								ctx,
-								idempotencyRequest,
-							);
+						idempotency = await claimRouteIdempotencyKey<SubscriptionResponse>(
+							ctx,
+							idempotencyRequest,
+						);
 						if (idempotency.replay) {
 							return ctx.json(idempotency.replay.body, {
 								status: idempotency.replay.status ?? 201,
@@ -1135,7 +1134,7 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 							ctx.context.adapter,
 							ctx.context.internalAdapter,
 							{
-								requireTransaction: claimed.hasKey,
+								requireTransaction: true,
 								execute: async () => {
 									const subscription =
 										await ctx.context.internalAdapter.createSubscription({

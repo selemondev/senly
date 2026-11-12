@@ -111,9 +111,9 @@ const wrapEndpoints = (
 					return await endpoint({
 						...(params && { params }),
 						body: rest,
-						headers: {
-							"idempotency-key": options?.idempotencyKey ?? crypto.randomUUID(),
-						},
+						headers: options?.idempotencyKey
+							? { "idempotency-key": options.idempotencyKey }
+							: {},
 					});
 				} catch (error) {
 					throw toCallError(error);

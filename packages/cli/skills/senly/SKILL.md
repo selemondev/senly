@@ -34,13 +34,16 @@ Let TypeScript tell you the exact parameters; they use snake_case, like `custome
 import { billing } from "./billing";
 
 // Start a subscription checkout and redirect the buyer to the URL.
-const checkout = await billing.checkout.sessions.create({
-	mode: "SUBSCRIPTION",
-	customer_id: customerId,
-	line_items: [{ price_id: priceId, quantity: 1 }],
-	success_url: "/welcome",
-	cancel_url: "/pricing",
-});
+const checkout = await billing.checkout.sessions.create(
+	{
+		mode: "SUBSCRIPTION",
+		customer_id: customerId,
+		line_items: [{ price_id: priceId, quantity: 1 }],
+		success_url: "/welcome",
+		cancel_url: "/pricing",
+	},
+	{ idempotencyKey: `checkout-${customerId}-${priceId}` },
+);
 
 // Read a customer's subscriptions to gate features.
 const { data } = await billing.subscriptions.list({ customer_id: customerId });

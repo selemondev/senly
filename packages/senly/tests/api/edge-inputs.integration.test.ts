@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
 import { Redis } from "ioredis";
 import { uuidv7 } from "uuidv7";
@@ -152,11 +154,14 @@ describe.skipIf(unavailable !== null)(
 			const customer = await newCustomer();
 
 			const error = await rejection(
-				senly.subscriptions.create({
-					customer_id: customer.id,
-					items: [{ price_id: priceId }],
-					trial_end: Date.now(),
-				}),
+				senly.subscriptions.create(
+					{
+						customer_id: customer.id,
+						items: [{ price_id: priceId }],
+						trial_end: Date.now(),
+					},
+					{ idempotencyKey: `edge-${randomUUID()}` },
+				),
 			);
 
 			expect(error).toMatchObject({ statusCode: 400 });
@@ -167,11 +172,14 @@ describe.skipIf(unavailable !== null)(
 			const customer = await newCustomer();
 
 			const error = await rejection(
-				senly.subscriptions.create({
-					customer_id: customer.id,
-					items: [{ price_id: priceId }],
-					trial_end: Math.floor(Date.now() / 1000) + 731 * 86_400,
-				}),
+				senly.subscriptions.create(
+					{
+						customer_id: customer.id,
+						items: [{ price_id: priceId }],
+						trial_end: Math.floor(Date.now() / 1000) + 731 * 86_400,
+					},
+					{ idempotencyKey: `edge-${randomUUID()}` },
+				),
 			);
 
 			expect(error).toMatchObject({
@@ -185,11 +193,14 @@ describe.skipIf(unavailable !== null)(
 			const customer = await newCustomer();
 
 			const error = await rejection(
-				senly.subscriptions.create({
-					customer_id: customer.id,
-					items: [{ price_id: priceId }],
-					trial_period_days: 1_000_000_000,
-				}),
+				senly.subscriptions.create(
+					{
+						customer_id: customer.id,
+						items: [{ price_id: priceId }],
+						trial_period_days: 1_000_000_000,
+					},
+					{ idempotencyKey: `edge-${randomUUID()}` },
+				),
 			);
 
 			expect(error).toMatchObject({ statusCode: 400 });

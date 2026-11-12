@@ -8,13 +8,16 @@ const PRO_PRICES = ["price_pro_month", "price_pro_year"];
 
 export async function subscribe(customerId: string, yearly: boolean) {
 	const price = yearly ? "price_pro_year" : "price_pro_month";
-	const checkout = await billing.checkout.sessions.create({
-		mode: "SUBSCRIPTION",
-		customer_id: customerId,
-		line_items: [{ price_id: price, quantity: 1 }],
-		success_url: "/welcome",
-		cancel_url: "/pricing",
-	});
+	const checkout = await billing.checkout.sessions.create(
+		{
+			mode: "SUBSCRIPTION",
+			customer_id: customerId,
+			line_items: [{ price_id: price, quantity: 1 }],
+			success_url: "/welcome",
+			cancel_url: "/pricing",
+		},
+		{ idempotencyKey: `subscribe-${customerId}-${price}` },
+	);
 	return checkout.url;
 }
 
@@ -40,5 +43,8 @@ export async function cancelPro(customerId: string) {
 }
 
 export async function retryRenewal(invoiceId: string) {
-	return billing.invoices.pay({ id: invoiceId });
+	return billing.invoices.pay(
+		{ id: invoiceId },
+		{ idempotencyKey: `renewal-retry-${invoiceId}` },
+	);
 }

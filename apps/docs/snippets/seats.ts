@@ -3,12 +3,15 @@ import { billing } from "./billing";
 type Team = { itemId: string; seats: number };
 
 export async function startTeam(customerId: string, members: string[]) {
-	const subscription = await billing.subscriptions.create({
-		customer_id: customerId,
-		items: [{ price_id: "price_team_seat", quantity: members.length }],
-		collection_method: "SEND_INVOICE",
-		days_until_due: 14,
-	});
+	const subscription = await billing.subscriptions.create(
+		{
+			customer_id: customerId,
+			items: [{ price_id: "price_team_seat", quantity: members.length }],
+			collection_method: "SEND_INVOICE",
+			days_until_due: 14,
+		},
+		{ idempotencyKey: `team-${customerId}` },
+	);
 	const item = subscription.items[0];
 	if (!item) throw new Error("Team plan has no seat item");
 	for (const userId of members) await giveSeat(item.id, userId);
@@ -30,8 +33,11 @@ function setSeats({ itemId, seats }: Team) {
 }
 
 function giveSeat(itemId: string, userId: string) {
-	return billing.subscriptionItems.seats.assign({
-		id: itemId,
-		external_seat_id: userId,
-	});
+	return billing.subscriptionItems.seats.assign(
+		{
+			id: itemId,
+			external_seat_id: userId,
+		},
+		{ idempotencyKey: `seat-${itemId}-${userId}` },
+	);
 }

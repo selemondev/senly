@@ -10,13 +10,16 @@ Amounts are in minor units: `30000` is KES 300.00.
 ## Create a subscription
 
 ```ts title="scripts/subscribe.ts"
-const subscription = await billing.subscriptions.create({
-	customer_id: "cus_01923f3a-7c2e-7000-8000-000000000001",
-	items: [
-		{ price_id: "price_01923f3a-7c2e-7000-8000-000000000020", quantity: 1 },
-	],
-	payment_method_id: "pm_01923f3a-7c2e-7000-8000-000000000030",
-});
+const subscription = await billing.subscriptions.create(
+	{
+		customer_id: "cus_01923f3a-7c2e-7000-8000-000000000001",
+		items: [
+			{ price_id: "price_01923f3a-7c2e-7000-8000-000000000020", quantity: 1 },
+		],
+		payment_method_id: "pm_01923f3a-7c2e-7000-8000-000000000030",
+	},
+	{ idempotencyKey: "subscribe-cus-0001" },
+);
 ```
 
 | The subscription starts | When                                                        |
