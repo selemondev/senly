@@ -17,9 +17,10 @@ export const getAdapterOperations = (
 	adapter: DBAdapter | DBTransactionAdapter,
 ) => {
 	const getCtx = () => getCurrentAdapter(adapter);
-	const getRequiredWhere = (where: Where[]) => stripWhereIds(where);
-	const getOptionalWhere = (where?: Where[]) =>
-		where ? stripWhereIds(where) : undefined;
+	const getRequiredWhere = (model: string, where: Where[]) =>
+		stripWhereIds(model, where);
+	const getOptionalWhere = (model: string, where?: Where[]) =>
+		where ? stripWhereIds(model, where) : undefined;
 	const normalizeText = (value: unknown): string | undefined =>
 		typeof value === "string" ? value.trim().toLowerCase() : undefined;
 	const normalizeUpperText = (value: unknown): string | undefined =>
@@ -44,7 +45,7 @@ export const getAdapterOperations = (
 			const normalizedCode = normalizeUpperText(row.code);
 			if (normalizedCode !== undefined) row.normalized_code = normalizedCode;
 		}
-		return stripDataIds(row) as D;
+		return stripDataIds(model, row) as D;
 	};
 
 	const create = async <M extends ModelName>(
@@ -66,7 +67,7 @@ export const getAdapterOperations = (
 		return (await getCtx()).update({
 			model,
 			update: withNormalizedFields(model, data),
-			where: getRequiredWhere(where),
+			where: getRequiredWhere(model, where),
 		});
 	};
 
@@ -78,7 +79,7 @@ export const getAdapterOperations = (
 		return (await getCtx()).updateMany({
 			model,
 			update: withNormalizedFields(model, data),
-			where: getRequiredWhere(where),
+			where: getRequiredWhere(model, where),
 		});
 	};
 
@@ -88,7 +89,7 @@ export const getAdapterOperations = (
 	): Promise<ModelMap[M]["select"] | null> => {
 		return (await getCtx()).findOne({
 			model,
-			where: getRequiredWhere(where),
+			where: getRequiredWhere(model, where),
 		});
 	};
 
@@ -104,7 +105,7 @@ export const getAdapterOperations = (
 	): Promise<Array<ModelMap[M]["select"]>> => {
 		return (await getCtx()).findMany({
 			model,
-			where: getOptionalWhere(where),
+			where: getOptionalWhere(model, where),
 			...options,
 		});
 	};
@@ -115,7 +116,7 @@ export const getAdapterOperations = (
 	): Promise<number> => {
 		return (await getCtx()).count({
 			model,
-			where: getOptionalWhere(where),
+			where: getOptionalWhere(model, where),
 		});
 	};
 
@@ -127,7 +128,7 @@ export const getAdapterOperations = (
 			await getCtx()
 		).delete({
 			model,
-			where: getRequiredWhere(where),
+			where: getRequiredWhere(model, where),
 		});
 	};
 
@@ -137,7 +138,7 @@ export const getAdapterOperations = (
 	): Promise<number> => {
 		return (await getCtx()).deleteMany({
 			model,
-			where: getRequiredWhere(where),
+			where: getRequiredWhere(model, where),
 		});
 	};
 
@@ -149,7 +150,7 @@ export const getAdapterOperations = (
 		return (await getCtx()).countBy({
 			model,
 			groupBy,
-			where: getOptionalWhere(where),
+			where: getOptionalWhere(model, where),
 		});
 	};
 
@@ -163,7 +164,7 @@ export const getAdapterOperations = (
 			model,
 			groupBy,
 			field,
-			where: getOptionalWhere(where),
+			where: getOptionalWhere(model, where),
 		});
 	};
 
@@ -174,7 +175,7 @@ export const getAdapterOperations = (
 			sums: sums.map(({ model, field, where }) => ({
 				model,
 				field,
-				where: getOptionalWhere(where),
+				where: getOptionalWhere(model, where),
 			})),
 		});
 	};
@@ -187,7 +188,7 @@ export const getAdapterOperations = (
 	): Promise<number | null> => {
 		return (await getCtx()).increment({
 			model,
-			where: getRequiredWhere(where),
+			where: getRequiredWhere(model, where),
 			field,
 			by,
 		});
