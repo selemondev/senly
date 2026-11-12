@@ -184,6 +184,8 @@ const answeredRow = {
 	ended_at: 1_701_000_000,
 	paused_at: null,
 	resumes_at: null,
+	billing_time_zone: "Africa/Nairobi",
+	billing_cycle_anchor: 1_700_000_000,
 	days_until_due: null,
 	created_at: 1_700_000_000,
 };
