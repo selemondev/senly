@@ -98,7 +98,11 @@ import {
 	checkoutSessionLineItemListRequestSchema,
 } from "@/core/schemas";
 import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
-import type { InternalAdapter, PaymentContext } from "@/core/types/context";
+import type {
+	CheckoutSessionLineAmount,
+	InternalAdapter,
+	PaymentContext,
+} from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
 
 import { createPaymentEndpoint } from "../..";
@@ -293,6 +297,28 @@ const closedSessionRefusal = (
 	);
 };
 
+const linesChargedAtCheckout = async (
+	internalAdapter: InternalAdapter,
+	session: {
+		mode: string;
+		trial_period_days: number | null;
+		line_items: readonly { price_id: string }[];
+	},
+	lines: readonly CheckoutSessionLineAmount[],
+): Promise<CheckoutSessionLineAmount[]> => {
+	const subscriptionMode = session.mode === CheckoutSessionMode.SUBSCRIPTION;
+	const firstPrice = subscriptionMode
+		? await internalAdapter.findPriceById(session.line_items[0]?.price_id ?? "")
+		: null;
+	const trialDays =
+		session.trial_period_days ?? firstPrice?.trial_period_days ?? 0;
+	return lines.map((line) =>
+		(subscriptionMode && trialDays > 0) || line.type === Price.METERED
+			? { ...line, price_amount: 0, amount: 0, tax_amount: 0 }
+			: line,
+	);
+};
+
 const priceSession = async (
 	context: Pick<PaymentContext, "adapter" | "internalAdapter" | "options">,
 	session: {
@@ -300,10 +326,14 @@ const priceSession = async (
 		mode: string;
 		customer_id: string;
 		discount_id: string | null;
+		trial_period_days: number | null;
+		line_items: readonly { price_id: string }[];
 	},
 ) => {
-	const lines = await context.internalAdapter.priceCheckoutSessionLineItems(
-		session.id,
+	const lines = await linesChargedAtCheckout(
+		context.internalAdapter,
+		session,
+		await context.internalAdapter.priceCheckoutSessionLineItems(session.id),
 	);
 	const invoicePricing = session.mode === CheckoutSessionMode.SUBSCRIPTION;
 	const discount = session.discount_id
@@ -1275,17 +1305,10 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 							400,
 						);
 					}
-					const firstPrice = subscriptionMode
-						? await internalAdapter.findPriceById(
-								session.line_items[0]?.price_id ?? "",
-							)
-						: null;
-					const trialDays =
-						session.trial_period_days ?? firstPrice?.trial_period_days ?? 0;
-					const lines = pricedLines.map((line) =>
-						(subscriptionMode && trialDays > 0) || line.type === Price.METERED
-							? { ...line, price_amount: 0, amount: 0, tax_amount: 0 }
-							: line,
+					const lines = await linesChargedAtCheckout(
+						internalAdapter,
+						session,
+						pricedLines,
 					);
 					const sessionDiscount = session.discount_id
 						? await internalAdapter.findDiscountById(session.discount_id)
