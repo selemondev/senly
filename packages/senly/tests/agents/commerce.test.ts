@@ -216,7 +216,7 @@ describe("agent authorization policy", () => {
 		).toThrow();
 	});
 
-	test("refuses an agent order move the lifecycle forbids and allows a same-status update", () => {
+	test("refuses an agent order move the lifecycle forbids and allows a replaced checkout", () => {
 		const approved = {
 			status: AgentOrderStatus.APPROVED,
 			required_approvals: 2,
@@ -244,11 +244,29 @@ describe("agent authorization policy", () => {
 			),
 		).toBe("AGENT_ORDER_INVALID_STATE_TRANSITION");
 		expect(
-			getExpiredAgentOrderUpdate({
-				...approved,
-				status: AgentOrderStatus.EXPIRED,
-			}),
-		).toEqual({ status: AgentOrderStatus.EXPIRED });
+			errorCode(() =>
+				getExpiredAgentOrderUpdate({
+					...approved,
+					status: AgentOrderStatus.EXPIRED,
+				}),
+			),
+		).toBe("AGENT_ORDER_INVALID_STATE_TRANSITION");
+		expect(
+			errorCode(() =>
+				getRejectedAgentOrderUpdate(
+					{ ...approved, status: AgentOrderStatus.REJECTED },
+					{ rejected_by_id: "operator-1", reason: "Second rejection" },
+				),
+			),
+		).toBe("AGENT_ORDER_INVALID_STATE_TRANSITION");
+		expect(
+			errorCode(() =>
+				getCompletedAgentOrderUpdate({
+					...approved,
+					status: AgentOrderStatus.COMPLETED,
+				}),
+			),
+		).toBe("AGENT_ORDER_INVALID_STATE_TRANSITION");
 		expect(
 			getCheckoutCreatedAgentOrderUpdate(
 				{ ...approved, status: AgentOrderStatus.CHECKOUT_CREATED },
