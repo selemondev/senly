@@ -49,6 +49,7 @@ const RESERVED_BILLING_NAMESPACE_KEYS = new Set([
 	"handler",
 	"close",
 	"options",
+	"logger",
 	"then",
 	...Object.getOwnPropertyNames(Object.prototype),
 ]);
