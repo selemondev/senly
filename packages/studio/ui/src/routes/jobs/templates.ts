@@ -15,6 +15,7 @@ const INITIATION_ATTEMPT =
 const INVOICE = "in_01a13161-78c0-70ee-9531-985d5d9dc9f8";
 const SUBSCRIPTION = "sub_01a134af-ebf7-7160-8999-50d836f675cc";
 const REFUND = "ref_01a13418-ccba-73d8-91e2-0b8f6b0d549b";
+const METER = "mtr_01a13620-5d1e-7a4b-8c3f-2e9b7d6a4c10";
 const ENDPOINT = "we_01a13526-be16-7393-b28c-105d1fb17c23";
 const DELIVERY = "whd_01a135ac-3719-7f2a-953f-48f1a09f76b5";
 const TEST_CLOCK = "clock_01a1311f-6307-765a-95e6-0af593bd04cf";
@@ -181,6 +182,15 @@ export const PAYMENT_TEMPLATES = [
 		label: "Poll stuck payments",
 		name: "poll-stuck-payments",
 		data: { type: "status_poll" },
+	},
+	{
+		id: "refund_reversal_status_check",
+		label: "Check refund reversal status",
+		name: "refund:reversal_status_check",
+		data: {
+			type: "refund_reversal_status_check",
+			data: { refund_id: REFUND },
+		},
 	},
 	{
 		id: "refund_status_sweep",
@@ -401,6 +411,15 @@ export const SUBSCRIPTION_TEMPLATES = [
 		data: { type: "meter_credit_expiry_check" },
 	},
 	{
+		id: "meter_usage_rebuild",
+		label: "Rebuild meter usage",
+		name: "meter:usage_rebuild",
+		data: {
+			type: "meter_usage_rebuild",
+			data: { meter_id: METER, customer_id: CUSTOMER, mark_ready: true },
+		},
+	},
+	{
 		id: "benefit_fulfillment_sweep",
 		label: "Sweep pending benefit fulfillments",
 		name: "sweep-pending-benefit-fulfillments",
@@ -553,6 +572,23 @@ export const EMAIL_TEMPLATES = [
 				subscription_id: SUBSCRIPTION,
 				trial_end: 1792886400,
 				time_zone: "Africa/Nairobi",
+			},
+		},
+	},
+	{
+		id: "usage_alert.threshold_reached",
+		label: "Usage alert email",
+		name: "email:usage_alert.threshold_reached",
+		data: {
+			type: "usage_alert.threshold_reached",
+			to: EMAIL,
+			customer_id: CUSTOMER,
+			data: {
+				meter_name: "API requests",
+				usage: 8000,
+				limit: 10000,
+				threshold: { type: "PERCENT", value: 80 },
+				blocked: false,
 			},
 		},
 	},
