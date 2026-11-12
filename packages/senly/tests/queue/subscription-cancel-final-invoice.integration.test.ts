@@ -328,6 +328,7 @@ describe.skipIf(skip !== null)(
 			);
 			await kit.internalAdapter.cancelSubscription(subscription.id, {
 				cancel_at_period_end: true,
+				prorate: true,
 			});
 			const before = await invoicesOf(subscription.id);
 
@@ -408,6 +409,7 @@ describe.skipIf(skip !== null)(
 			);
 			await kit.internalAdapter.cancelSubscription(subscription.id, {
 				cancel_at_period_end: true,
+				prorate: true,
 			});
 
 			await handleSubscriptionRenewal(
@@ -440,7 +442,7 @@ describe.skipIf(skip !== null)(
 			});
 		});
 
-		test("a deferred downgrade credit reduces the draft invoice on cancel", async () => {
+		test("a deferred downgrade credit goes to the customer balance when a cancel stops the draft invoice", async () => {
 			const product = await seedProduct(16);
 			const basic = await seedPrice(product.id, 10_000);
 			const pro = await seedPrice(product.id, 20_000);
@@ -455,7 +457,15 @@ describe.skipIf(skip !== null)(
 
 			const invoices = await invoicesOf(subscription.id);
 			expect(invoices).toHaveLength(1);
-			expect(invoices[0]!.amount_due).toBe(first!.amount_due - 5800);
+			expect(invoices[0]!.amount_due).toBe(first!.amount_due);
+			const { rows: credits } = await kit.pool.query<{
+				type: string;
+				amount: number;
+			}>(
+				"select type, amount from customer_balance_transactions where subscription_id = $1 and type = 'PRORATION_CREDIT'",
+				[stripPrefix(subscription.id)],
+			);
+			expect(credits).toEqual([{ type: "PRORATION_CREDIT", amount: 5800 }]);
 			expect(await subscriptionRow(subscription.id)).toMatchObject({
 				status: SubscriptionStatus.CANCELED,
 				pending_proration_adjustment: 0,
