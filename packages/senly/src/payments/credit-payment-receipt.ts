@@ -7,6 +7,7 @@ import {
 	PaymentProviders,
 	Transaction,
 	TransactionStatus,
+	toKenyanPhoneNumber,
 } from "@senly/shared";
 
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
@@ -646,7 +647,7 @@ export const creditPaymentReceipt = async (
 					currency: Currency.KES,
 					phone_number:
 						input.phoneNumber ??
-						row.normalized_payer_phone_number ??
+						toKenyanPhoneNumber(row.normalized_payer_phone_number ?? "") ??
 						customer.phone_number ??
 						row.payer_phone_number.slice(0, 20),
 					customer_id: customerId,
