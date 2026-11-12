@@ -4,6 +4,7 @@ import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
 import type { SenlyPluginContext } from "@/core/plugins";
 import { betterAuth } from "@/core/plugins/better-auth";
 import type { BetterAuthLike } from "@/core/plugins/better-auth/types";
+import { SenlyPluginError } from "@/core/plugins/errors";
 import type { DBAdapter } from "@/core/types/db/adapter";
 
 type Customer = { id: string; email: string; first_name: string };
@@ -105,16 +106,22 @@ const call = async (
 		})) as Response;
 		// SAFETY: both endpoints answer `{ customer }` with a nullable customer.
 		const body = (await response.json()) as { customer: Customer | null };
-		return { status: response.status, customerId: body.customer?.id ?? null };
-	} catch {
-		return { status: null, customerId: null };
+		return {
+			status: response.status,
+			code: null,
+			customerId: body.customer?.id ?? null,
+		};
+	} catch (error) {
+		const cause = error instanceof Error ? error.cause : null;
+		if (!(cause instanceof SenlyPluginError)) throw error;
+		return { status: cause.statusCode, code: cause.code, customerId: null };
 	}
 };
 
 describe("better-auth links a subject to a customer only through a verified email", () => {
 	it("a sign-up with an unverified email equal to an existing customer's email is not linked to that customer", async () => {
 		const links: LinkRow[] = [];
-		const { ctx } = buildContext(links);
+		const { ctx, customers } = buildContext(links);
 		const attacker = sessionFor({
 			id: "auth_attacker",
 			email: victim.email,
@@ -124,29 +131,31 @@ describe("better-auth links a subject to a customer only through a verified emai
 
 		const resolved = await call(attacker, ctx, "requireCustomer");
 
-		expect(resolved.customerId).not.toBe(victim.id);
-		expect(links.filter((link) => link.customer_id === victim.id)).toEqual([]);
+		expect(resolved).toMatchObject({
+			status: 403,
+			code: "BETTER_AUTH_EMAIL_NOT_VERIFIED",
+		});
+		expect(links).toEqual([]);
+		expect([...customers.keys()]).toEqual([victim.id]);
 	});
 
-	it("a linked subject whose session email is unverified does not overwrite the customer's email", async () => {
-		const links: LinkRow[] = [
-			{
-				id: "link_1",
-				auth_provider: "better-auth",
-				auth_subject_id: "auth_wanjiku",
-				customer_id: victim.id,
-			},
-		];
+	it("a sign-up with an unverified email that matches no customer is refused and creates no customer or link", async () => {
+		const links: LinkRow[] = [];
 		const { ctx, customers } = buildContext(links);
-		const changedToUnverified = sessionFor({
-			id: "auth_wanjiku",
-			email: "mallory@attacker.example",
-			name: "Wanjiku",
+		const stranger = sessionFor({
+			id: "auth_stranger",
+			email: "stranger@example.co.ke",
+			name: "Stranger",
 			emailVerified: false,
 		});
 
-		await call(changedToUnverified, ctx, "getCustomer");
+		const resolved = await call(stranger, ctx, "requireCustomer");
 
-		expect(customers.get(victim.id)?.email).toBe(victim.email);
+		expect(resolved).toMatchObject({
+			status: 403,
+			code: "BETTER_AUTH_EMAIL_NOT_VERIFIED",
+		});
+		expect(links).toEqual([]);
+		expect([...customers.keys()]).toEqual([victim.id]);
 	});
 });
