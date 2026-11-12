@@ -192,11 +192,10 @@ export const createDarajaClient = (config?: {
 						);
 					if (errorCode)
 						span.setAttribute("senly.daraja.error_code", errorCode);
+					const registryCode = registryCodeFor(errorCode, errorMessage);
 					DarajaProviderError(
-						registryCodeFor(errorCode, errorMessage) ??
-							response.error.status ??
-							"500.003.1001",
-						response.error.status,
+						registryCode ?? response.error.status ?? "500.003.1001",
+						registryCode === errorCode ? response.error.status : undefined,
 						errorMessage,
 					);
 				}
