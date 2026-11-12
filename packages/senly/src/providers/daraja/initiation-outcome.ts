@@ -23,6 +23,8 @@ const RETRY_LATER_STATUS_CODES: ReadonlySet<number> = new Set([401, 409, 429]);
 
 const INVALID_ACCESS_TOKEN_CODE = "invalid_access_token";
 
+const INVALID_CREDENTIALS_CODE = "invalid_credentials";
+
 const unsentFailures = new WeakSet<object>();
 
 export const markRequestNotSent = (cause: unknown): void => {
@@ -70,7 +72,8 @@ export const isFinalProviderRefusal = (cause: unknown): cause is ApiError =>
 	cause.errorCode !== INVALID_ACCESS_TOKEN_CODE &&
 	cause.statusCode >= 400 &&
 	cause.statusCode < 500 &&
-	!RETRY_LATER_STATUS_CODES.has(cause.statusCode);
+	(cause.errorCode === INVALID_CREDENTIALS_CODE ||
+		!RETRY_LATER_STATUS_CODES.has(cause.statusCode));
 
 export const outcomeUnknownResolution = {
 	action: "reconcile",
