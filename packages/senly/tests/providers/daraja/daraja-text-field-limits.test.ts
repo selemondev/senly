@@ -82,3 +82,72 @@ describe("STK Push AccountReference", () => {
 		expect([...reference].length).toBeLessThanOrEqual(12);
 	});
 });
+
+describe("Daraja text limits for plain text", () => {
+	test("a 40-character TransactionDesc is cut to its first 13 characters", async () => {
+		await client().stkPush({
+			amount: 100,
+			phone_number: "0712345678",
+			account_reference: "0f3c9a1b2d4e",
+			transaction_desc: "Monthly subscription payment for Acme Gym",
+		});
+
+		expect(sentBody().TransactionDesc).toBe("Monthly subsc");
+	});
+
+	test("a TransactionDesc of exactly 13 characters is sent unchanged", async () => {
+		await client().stkPush({
+			amount: 100,
+			phone_number: "0712345678",
+			account_reference: "0f3c9a1b2d4e",
+			transaction_desc: "Invoice INV-1",
+		});
+
+		expect(sentBody().TransactionDesc).toBe("Invoice INV-1");
+	});
+
+	test("an omitted TransactionDesc sends Payment", async () => {
+		await client().stkPush({
+			amount: 100,
+			phone_number: "0712345678",
+			account_reference: "0f3c9a1b2d4e",
+		});
+
+		expect(sentBody().TransactionDesc).toBe("Payment");
+	});
+
+	test("a 30-character AccountReference is cut to its first 12 characters", async () => {
+		await client().stkPush({
+			amount: 100,
+			phone_number: "0712345678",
+			account_reference: "INVOICE0123456789012345678901",
+		});
+
+		expect(sentBody().AccountReference).toBe("INVOICE01234");
+	});
+
+	test("a 250-character reversal remark is cut to 100 characters on Remarks and Occasion", async () => {
+		await client().reversalRequest({
+			transaction_id: "OEI2AK4Q16",
+			amount: 10000,
+			remarks: "r".repeat(250),
+			occasion: "o".repeat(250),
+		});
+
+		expect(sentBody()).toMatchObject({
+			Remarks: "r".repeat(100),
+			Occasion: "o".repeat(100),
+		});
+	});
+
+	test("a blank or one-character reversal remark is sent as Refund", async () => {
+		await client().reversalRequest({
+			transaction_id: "OEI2AK4Q16",
+			amount: 10000,
+			remarks: "   ",
+			occasion: "x",
+		});
+
+		expect(sentBody()).toMatchObject({ Remarks: "Refund", Occasion: "Refund" });
+	});
+});
