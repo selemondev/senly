@@ -263,6 +263,7 @@ describe.skipIf(skip !== null)(
 				rows[0]!.meter_id,
 				stripPrefix(invoice),
 				units,
+				new Date(),
 			);
 		};
 
@@ -309,7 +310,6 @@ describe.skipIf(skip !== null)(
 					provider_event_payload_hash: `race-hash-${seq}`,
 					result_code: 0,
 					result_description: "Reversal accepted",
-					raw_callback: {},
 				},
 				context,
 				kit.internalAdapter,
@@ -400,7 +400,6 @@ describe.skipIf(skip !== null)(
 							provider_event_payload_hash: `credits-hash-${refund.id}`,
 							result_code: 0,
 							result_description: "Reversal accepted",
-							raw_callback: {},
 						},
 						context,
 						kit.internalAdapter,
@@ -519,6 +518,7 @@ describe.skipIf(skip !== null)(
 							stripPrefix(meter!.id),
 							stripPrefix(invoice.id),
 							units,
+							new Date(),
 						),
 					).toBe(units);
 					return invoice.id;
@@ -582,6 +582,7 @@ describe.skipIf(skip !== null)(
 					revoke!.meter_id,
 					invoiceId,
 					units,
+					new Date(),
 				),
 			).toBe(units);
 			const tiedId = "00000000-0000-7000-8000-000000000000";
@@ -840,7 +841,6 @@ describe.skipIf(skip !== null)(
 						provider_event_payload_hash: `retry-hash-${refund.id}`,
 						result_code: 0,
 						result_description: "Reversal accepted",
-						raw_callback: {},
 					},
 					resultContext,
 					kit.internalAdapter,
