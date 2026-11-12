@@ -2,11 +2,11 @@ import { describe, expect, it } from "vitest";
 
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
 import { signBenefitPortalToken } from "@/core/benefits/benefit-portal-token";
-import { signOAuthState } from "@/core/benefits/oauth-state";
 import type { SenlyPluginContext } from "@/core/plugins";
 import { discord } from "@/core/plugins/discord";
 import type { DiscordClient } from "@/core/plugins/discord/types";
 import { isSealed, openSecret, sealSecret } from "@/core/security/secret-box";
+import { startFlow } from "@/test-support/oauth-flow";
 import { createStagedTransaction } from "@/test-support/staged-transaction";
 
 const SECRET = "instance-secret-with-plenty-of-entropy-0123456789";
@@ -209,7 +209,7 @@ describe("discord oauthCallback", () => {
 		});
 
 		const portalToken = signBenefitPortalToken(CUSTOMER_ID, SECRET);
-		const state = signOAuthState(
+		const { state, headers } = startFlow(
 			{
 				portalToken,
 				provider: "DISCORD",
@@ -223,6 +223,7 @@ describe("discord oauthCallback", () => {
 		const endpoint = endpointTree.oauthCallback;
 		const res = (await endpoint({
 			query: { code: "auth-code", state },
+			headers,
 			context: { options: { version: "2026-08-27" } },
 			asResponse: true,
 		})) as Response;
@@ -286,7 +287,7 @@ describe("discord oauthCallback", () => {
 			client,
 		});
 		const portalToken = signBenefitPortalToken(CUSTOMER_ID, SECRET);
-		const state = signOAuthState(
+		const { state, headers } = startFlow(
 			{
 				portalToken,
 				provider: "DISCORD",
@@ -299,6 +300,7 @@ describe("discord oauthCallback", () => {
 		const endpoint = endpointTree.oauthCallback;
 		await endpoint({
 			query: { code: "auth-code", state },
+			headers,
 			context: { options: { version: "2026-08-27" } },
 			asResponse: true,
 		});
@@ -336,7 +338,7 @@ describe("discord oauthCallback", () => {
 			client,
 		});
 		const portalToken = signBenefitPortalToken(CUSTOMER_ID, SECRET);
-		const state = signOAuthState(
+		const { state, headers } = startFlow(
 			{
 				portalToken,
 				provider: "DISCORD",
@@ -348,6 +350,7 @@ describe("discord oauthCallback", () => {
 		if (!endpointTree) throw new Error("missing Discord endpoints");
 		const res = (await endpointTree.oauthCallback({
 			query: { code: "auth-code", state },
+			headers,
 			context: { options: { version: "2026-08-27" } },
 			asResponse: true,
 		})) as Response;
@@ -369,7 +372,7 @@ describe("discord oauthCallback", () => {
 			client,
 		});
 		const portalToken = signBenefitPortalToken(CUSTOMER_ID, SECRET);
-		const state = signOAuthState(
+		const { state, headers } = startFlow(
 			{
 				portalToken,
 				provider: "DISCORD",
@@ -381,6 +384,7 @@ describe("discord oauthCallback", () => {
 		if (!endpointTree) throw new Error("missing Discord endpoints");
 		const res = (await endpointTree.oauthCallback({
 			query: { code: "auth-code", state },
+			headers,
 			context: { options: { version: "2026-08-27" } },
 			asResponse: true,
 		})) as Response;
@@ -418,6 +422,182 @@ describe("discord oauthCallback", () => {
 
 		expect(res.status).toBe(400);
 		expect(upserts).toHaveLength(0);
+	});
+});
+
+describe("Discord OAuth browser binding", () => {
+	const setup = () => {
+		const { client, calls } = makeFakeClient();
+		const { ctx, upserts } = buildCtx({
+			findBenefitFulfillmentsByCustomer: async () => [],
+		});
+		const plugin = discord({
+			clientId: "client-123",
+			clientSecret: "secret-abc",
+			botToken: "bot-token",
+			client,
+		});
+		const endpointTree = plugin.endpoints?.(ctx);
+		if (!endpointTree) throw new Error("missing Discord endpoints");
+		const portalToken = signBenefitPortalToken(CUSTOMER_ID, SECRET);
+		const callback = (
+			state: string,
+			headers?: Headers,
+			code: string | null = "auth-code",
+		) =>
+			endpointTree.oauthCallback({
+				query: { code: code ?? undefined, state },
+				headers,
+				context: { options: { version: "2026-08-27" } },
+				asResponse: true,
+			}) as Promise<Response>;
+		return { endpointTree, portalToken, callback, calls, upserts };
+	};
+
+	it("sets a nonce cookie on connect and signs a state that only that cookie completes", async () => {
+		const { endpointTree, portalToken, callback, upserts } = setup();
+		const res = (await endpointTree.connect({
+			query: { token: portalToken },
+			context: { options: { version: "2026-08-27" } },
+			asResponse: true,
+		})) as Response;
+
+		expect(res.status).toBe(302);
+		const setCookie = res.headers.get("Set-Cookie") ?? "";
+		expect(setCookie).toMatch(/^senly_oauth_discord=[\w-]{20,};/);
+		expect(setCookie).toContain("HttpOnly");
+		expect(setCookie).toContain("Secure");
+		expect(setCookie).toContain("SameSite=Lax");
+		expect(setCookie).toContain("Path=/api/billing/discord/oauth/callback");
+		const state = new URL(res.headers.get("Location") ?? "").searchParams.get(
+			"state",
+		);
+		expect(state).toBeTruthy();
+
+		const cookie = setCookie.split(";")[0] ?? "";
+		const replay = await callback(state ?? "", new Headers());
+		expect(replay.status).toBe(400);
+		expect(upserts).toHaveLength(0);
+
+		const original = await callback(state ?? "", new Headers({ cookie }));
+		expect(original.status).toBe(302);
+		expect(upserts).toHaveLength(1);
+	});
+
+	it("rejects a valid state replayed from a browser without the cookie", async () => {
+		const { portalToken, callback, calls, upserts } = setup();
+		const { state } = startFlow(
+			{
+				portalToken,
+				provider: "DISCORD",
+				nowSeconds: Math.floor(Date.now() / 1000),
+			},
+			SECRET,
+		);
+
+		const res = await callback(state, new Headers());
+
+		expect(res.status).toBe(400);
+		expect(calls.exchangeCode).toHaveLength(0);
+		expect(upserts).toHaveLength(0);
+		expect(res.headers.get("Set-Cookie")).toBeNull();
+	});
+
+	it("rejects a valid state replayed from a browser holding another flow's cookie", async () => {
+		const { portalToken, callback, calls, upserts } = setup();
+		const nowSeconds = Math.floor(Date.now() / 1000);
+		const victim = startFlow(
+			{ portalToken, provider: "DISCORD", nowSeconds },
+			SECRET,
+		);
+		const attacker = startFlow(
+			{ portalToken, provider: "DISCORD", nowSeconds },
+			SECRET,
+		);
+
+		const res = await callback(victim.state, attacker.headers);
+
+		expect(res.status).toBe(400);
+		expect(calls.exchangeCode).toHaveLength(0);
+		expect(upserts).toHaveLength(0);
+	});
+
+	it("completes for the original browser and clears the nonce cookie", async () => {
+		const { portalToken, callback, calls, upserts } = setup();
+		const { state, headers } = startFlow(
+			{
+				portalToken,
+				provider: "DISCORD",
+				nowSeconds: Math.floor(Date.now() / 1000),
+			},
+			SECRET,
+		);
+
+		const res = await callback(state, headers);
+
+		expect(res.status).toBe(302);
+		expect(res.headers.get("Location")).toBe(
+			`https://host/benefits/${portalToken}?connected=discord`,
+		);
+		expect(res.headers.get("Set-Cookie")).toMatch(
+			/^senly_oauth_discord=; Max-Age=0;/,
+		);
+		expect(calls.exchangeCode).toHaveLength(1);
+		expect(upserts).toHaveLength(1);
+	});
+	it("leaves the cookie alone when the state is garbage", async () => {
+		const { callback, calls, upserts } = setup();
+
+		const res = await callback(
+			"not-a-valid-signed-state",
+			new Headers({ cookie: "senly_oauth_discord=in-flight-nonce" }),
+		);
+
+		expect(res.status).toBe(400);
+		expect(res.headers.get("Set-Cookie")).toBeNull();
+		expect(calls.exchangeCode).toHaveLength(0);
+		expect(upserts).toHaveLength(0);
+	});
+
+	it("redirects a provider denial to the connect-failed page and clears the cookie", async () => {
+		const { portalToken, callback, calls, upserts } = setup();
+		const { state, headers } = startFlow(
+			{
+				portalToken,
+				provider: "DISCORD",
+				nowSeconds: Math.floor(Date.now() / 1000),
+			},
+			SECRET,
+		);
+
+		const res = await callback(state, headers, null);
+
+		expect(res.status).toBe(302);
+		expect(res.headers.get("Location")).toBe(
+			`https://host/benefits/${portalToken}?error=discord_connect_failed`,
+		);
+		expect(res.headers.get("Set-Cookie")).toMatch(
+			/^senly_oauth_discord=; Max-Age=0;/,
+		);
+		expect(calls.exchangeCode).toHaveLength(0);
+		expect(upserts).toHaveLength(0);
+	});
+
+	it("rejects a provider denial whose state does not match the browser", async () => {
+		const { portalToken, callback } = setup();
+		const { state } = startFlow(
+			{
+				portalToken,
+				provider: "DISCORD",
+				nowSeconds: Math.floor(Date.now() / 1000),
+			},
+			SECRET,
+		);
+
+		const res = await callback(state, new Headers(), null);
+
+		expect(res.status).toBe(400);
+		expect(res.headers.get("Set-Cookie")).toBeNull();
 	});
 });
 
