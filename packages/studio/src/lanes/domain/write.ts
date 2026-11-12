@@ -1782,7 +1782,7 @@ const invoiceFrom = (value: unknown): SdkInvoice => {
 	if (
 		!hasId(value) ||
 		!("number" in value) ||
-		typeof value.number !== "string"
+		(value.number !== null && typeof value.number !== "string")
 	) {
 		throw new StudioDomainError(
 			"write_failed",
