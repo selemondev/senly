@@ -19,7 +19,7 @@ import type { SkeletonCard } from "../../components/detail-page";
 import type { DomainColumn } from "../../components/domain-columns";
 import { RelatedCard, TimelineCard } from "../../components/related-cards";
 import { TimeCell } from "../../components/time-cell";
-import { orDash } from "../../lib/domain-format";
+import { handshakeTimeZone, orDash } from "../../lib/domain-format";
 import { useAdvanceTestClock, useTestClock } from "../../lib/queries";
 import { useConnection } from "../../shell/connection";
 import { useDomainClient } from "../customers/client";
@@ -145,7 +145,12 @@ export const TestClockDetailPage = (): ReactElement => {
 				<AdvanceFailureAlert failure={clock.failure} />
 			)}
 
-			<AdvanceCard advance={advance} clock={clock} readOnly={readOnly} />
+			<AdvanceCard
+				advance={advance}
+				clock={clock}
+				readOnly={readOnly}
+				timeZone={handshakeTimeZone(handshake)}
+			/>
 
 			<RelatedCard
 				title="Customers on this clock"

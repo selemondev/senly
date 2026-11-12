@@ -40,18 +40,6 @@ const parseTarget = (raw: string): Target | null => {
 	return to === null ? null : { kind: "absolute", to };
 };
 
-const addMonths = (fromUnix: number, count: number): number => {
-	const date = new Date(fromUnix * 1000);
-	const day = date.getUTCDate();
-	date.setUTCDate(1);
-	date.setUTCMonth(date.getUTCMonth() + count);
-	const lastDay = new Date(
-		Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0),
-	).getUTCDate();
-	date.setUTCDate(Math.min(day, lastDay));
-	return Math.floor(date.getTime() / 1000);
-};
-
 export default defineCommand({
 	meta: {
 		name: "advance",
@@ -116,10 +104,19 @@ export default defineCommand({
 				{ method: "GET" },
 				{ test_clock_id: args.id },
 			);
-			to =
-				target.unit === "m"
-					? addMonths(current.frozen_time, target.count)
-					: current.frozen_time + target.count * UNIT_SECONDS[target.unit];
+			if (target.unit === "m") {
+				const { addZonedMonths, resolveBillingTimeZone } =
+					await import("@senly/core");
+				to = Math.floor(
+					addZonedMonths(
+						new Date(current.frozen_time * 1000),
+						target.count,
+						resolveBillingTimeZone({ defaultTimeZone: app.billingTimeZone }),
+					).getTime() / 1000,
+				);
+			} else {
+				to = current.frozen_time + target.count * UNIT_SECONDS[target.unit];
+			}
 		}
 
 		let clock = await withSpinner(
