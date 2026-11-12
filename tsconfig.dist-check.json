@@ -8,10 +8,8 @@
     "emitDeclarationOnly": false,
     "incremental": false,
     "customConditions": [],
-    "paths": {
-      "@/core/*": ["./packages/senly/src/*"],
-      "@/*": ["./packages/schema/src/*"]
-    }
+    "module": "nodenext",
+    "moduleResolution": "nodenext"
   },
   "include": ["dist-check.d.ts", "packages/*/dist/**/*.d.ts"],
   "exclude": ["**/node_modules/**"]
