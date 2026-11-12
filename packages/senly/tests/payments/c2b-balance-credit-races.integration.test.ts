@@ -63,6 +63,7 @@ describe.skipIf(skip !== null)(
 				},
 				version: DEFAULT_VERSION,
 				appName: "test",
+				secret: "c2b-test-instance-secret-0123456789",
 				baseURL: "https://merchant.example.com",
 				tunnelURL: "",
 				adapter: kit.adapter,
