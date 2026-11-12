@@ -135,6 +135,42 @@ export const DARAJA_ERROR_REGISTRY = {
 		url: "https://senly.app/docs/errors/daily-limit-exceeded",
 	},
 
+	merchant_balance_limit_exceeded: {
+		code: "merchant_balance_limit_exceeded",
+		type: ERROR_TYPE.PAYMENT,
+		statusCode: 402,
+		message:
+			"The payment would take the Pay Bill or Till Number over its M-PESA balance limit.",
+		action:
+			"Ask Safaricom to raise the balance limit of the Pay Bill or Till Number, or settle funds out of it, then create a new payment.",
+		agent: {
+			retry: "none",
+			needs_customer: false,
+			instruction:
+				"Do not retry until the Pay Bill or Till Number is under its balance limit; then create a new payment intent with POST /payment_intents.",
+		},
+		customerMessage:
+			"The payment could not be completed. Contact the seller to finish the payment.",
+		url: "https://senly.app/docs/errors/merchant-balance-limit-exceeded",
+	},
+
+	customer_pin_locked: {
+		code: "customer_pin_locked",
+		type: ERROR_TYPE.PAYMENT,
+		statusCode: 402,
+		message: "The customer's M-PESA security credential is locked.",
+		action:
+			"Show the customer message and offer a new payment once the customer has had the M-PESA PIN unlocked.",
+		agent: {
+			retry: "new_payment",
+			needs_customer: true,
+			instruction: NEW_PAYMENT_INSTRUCTION,
+		},
+		customerMessage:
+			"The M-PESA PIN is locked. Call Safaricom Customer Care on 100 or 200 to unlock it, then try again.",
+		url: "https://senly.app/docs/errors/customer-pin-locked",
+	},
+
 	invalid_amount: {
 		code: "invalid_amount",
 		type: ERROR_TYPE.INVALID_REQUEST,
