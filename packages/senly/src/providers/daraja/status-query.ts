@@ -10,6 +10,7 @@ import type {
 	InternalAdapter,
 	PaymentReceiptRecord,
 } from "@/core/types/context";
+import type { PaymentCallbackJobData } from "@/core/types/queues.interface";
 import type { RedisClient } from "@/core/types/redis";
 
 import type {
@@ -68,6 +69,7 @@ export const restoreC2BConfirmation = (
 export type IssuedTransactionStatusQuery = {
 	original_conversation_id: string | null;
 	c2b_confirmation?: ProtectedC2BConfirmation;
+	stk_receipt?: { callback: PaymentCallbackJobData };
 };
 
 export const issuedTransactionStatusQueryKey = (
@@ -78,7 +80,10 @@ export const issueTransactionStatusQuery = async (
 	client: Pick<DarajaClient, "transactionStatusQuery">,
 	redis: Pick<RedisClient, "set">,
 	request: TransactionStatusQueryRequest,
-	options?: { c2bConfirmation?: ProtectedC2BConfirmation },
+	options?: {
+		c2bConfirmation?: ProtectedC2BConfirmation;
+		stkReceipt?: { callback: PaymentCallbackJobData };
+	},
 ): Promise<TransactionStatusQueryResponse> => {
 	const ack = await client.transactionStatusQuery(request);
 	if (!ack.OriginatorConversationID) {
@@ -93,6 +98,7 @@ export const issueTransactionStatusQuery = async (
 			...(options?.c2bConfirmation
 				? { c2b_confirmation: options.c2bConfirmation }
 				: {}),
+			...(options?.stkReceipt ? { stk_receipt: options.stkReceipt } : {}),
 		},
 		ISSUED_QUERY_TTL_MS,
 	);

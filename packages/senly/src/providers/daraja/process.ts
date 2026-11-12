@@ -56,6 +56,7 @@ import {
 } from "@/core/schemas";
 import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
 import type { PaymentContext } from "@/core/types/context";
+import type { PaymentCallbackJobData } from "@/core/types/queues.interface";
 
 import {
 	hashProviderPayload,
@@ -86,7 +87,7 @@ import {
 	restoreC2BConfirmation,
 	sameC2BConfirmationBinding,
 } from "./status-query";
-import { formatDarajaTimestamp } from "./time";
+import { formatDarajaTimestamp, parseDarajaDateTime } from "./time";
 import type {
 	C2BCallbackBody,
 	ParsedC2BCallback,
@@ -484,6 +485,8 @@ export type TransactionStatusResultRejection =
 	| "c2b_not_confirmed"
 	| "c2b_contradicted"
 	| "c2b_conflicting_confirmations"
+	| "stk_receipt_not_confirmed"
+	| "stk_receipt_contradicted"
 	| "transaction_status_not_allowed";
 
 const INITIATOR_ERROR_RESULT_CODES = new Set<number | string>([
@@ -544,6 +547,91 @@ const judgeC2BConfirmation = (
 			TransAmount: minorUnitsToShillingText(result.amount),
 		},
 	};
+};
+
+type StkReceiptVerdict = "confirmed" | "contradicted" | "unchecked";
+
+const STK_RECEIPT_TIME_SKEW_SECONDS = 120;
+
+const canonicalMaskedMsisdn = (shown: string) => {
+	const compact = shown.replace(/[^0-9*]/g, "");
+	if (/^0[17][0-9*]{8}$/.test(compact)) return `254${compact.slice(1)}`;
+	if (/^[17][0-9*]{8}$/.test(compact)) return `254${compact}`;
+	return compact;
+};
+
+const payerPartyMatches = (party: string, phoneNumber: string | null) => {
+	const payer = comparablePhone(phoneNumber);
+	const shown = canonicalMaskedMsisdn(party.split("-")[0]?.trim() ?? "");
+	if (!payer || !shown) return false;
+	if (!shown.includes("*")) return shown === payer;
+	return new RegExp(`^${shown.replace(/\*/g, "\\d")}$`).test(payer);
+};
+
+const completionTimeInPromptWindow = (
+	completionTime: string | undefined,
+	intent: Pick<
+		PaymentIntentResponse,
+		"created_at" | "completed_at" | "provider_metadata"
+	>,
+) => {
+	const completedAt = completionTime
+		? parseDarajaDateTime(completionTime)
+		: null;
+	if (completedAt === null) return null;
+	const promptSentAt = (
+		intent.provider_metadata as Record<string, unknown> | null
+	)?.prompt_sent_at;
+	const promptMs =
+		typeof promptSentAt === "string" ? Date.parse(promptSentAt) : Number.NaN;
+	const from =
+		(Number.isNaN(promptMs) ? intent.created_at * 1000 : promptMs) -
+		STK_RECEIPT_TIME_SKEW_SECONDS * 1000;
+	const to =
+		(intent.completed_at ?? Math.floor(realClock.now().getTime() / 1000)) *
+			1000 +
+		STK_RECEIPT_TIME_SKEW_SECONDS * 1000;
+	return completedAt >= from && completedAt <= to;
+};
+
+const judgeStkReceipt = (
+	callback: PaymentCallbackJobData,
+	intent: Pick<
+		PaymentIntentResponse,
+		| "amount"
+		| "phone_number"
+		| "created_at"
+		| "completed_at"
+		| "provider_metadata"
+	>,
+	result: ParsedTransactionStatusResult,
+): StkReceiptVerdict => {
+	if (result.result_code !== 0) {
+		return INITIATOR_ERROR_RESULT_CODES.has(result.result_code) ||
+			TEMPORARY_RESULT_CODES.has(result.result_code)
+			? "unchecked"
+			: "contradicted";
+	}
+	const receipt = result.receipt_no ?? result.transaction_id;
+	const status = result.transaction_status?.trim().toLowerCase();
+	if (!receipt || !status) return "unchecked";
+	if (receipt !== callback.provider_receipt_number) return "contradicted";
+	if (Object.hasOwn(PENDING_TRANSACTION_STATUSES, status)) return "unchecked";
+	if (status !== "completed") return "contradicted";
+	if (result.amount === undefined) return "unchecked";
+	if (!isCallbackAmountAcceptable(intent.amount, result.amount)) {
+		return "contradicted";
+	}
+	const payer = result.result_parameters.DebitPartyName;
+	if (payer === undefined) return "unchecked";
+	if (!payerPartyMatches(payer, intent.phone_number)) return "contradicted";
+	const inWindow = completionTimeInPromptWindow(
+		result.result_parameters.FinalisedTime ??
+			result.result_parameters.TransactionCompletedDateTime,
+		intent,
+	);
+	if (inWindow === null) return "unchecked";
+	return inWindow ? "confirmed" : "contradicted";
 };
 
 const settleReversedPayment = async (
@@ -733,6 +821,48 @@ export const processTransactionStatusResult = async (
 			result,
 			rejection: "unknown_originator_conversation" as const,
 		};
+	}
+
+	if (issuedQuery.stk_receipt) {
+		const { callback } = issuedQuery.stk_receipt;
+		const intent = await context.internalAdapter.findPaymentIntentById(
+			callback.payment_intent_id,
+		);
+		const verdict =
+			intent?.status === PaymentIntentStatus.SUCCEEDED &&
+			intent.provider_transaction_id === callback.provider_transaction_id
+				? judgeStkReceipt(callback, intent, result)
+				: "unchecked";
+		if (verdict !== "confirmed") {
+			context.logger?.warn(
+				verdict === "contradicted"
+					? "Daraja transaction status Result contradicts the receipt an STK callback reported; the receipt was not stored"
+					: "Daraja transaction status Result does not confirm the receipt an STK callback reported; the receipt was not stored",
+				{
+					provider: {
+						provider: PaymentProviders.DARAJA,
+						providerTransactionId: callback.provider_transaction_id,
+					},
+				},
+			);
+			return {
+				received: true as const,
+				matched: false,
+				result,
+				rejection:
+					verdict === "contradicted"
+						? ("stk_receipt_contradicted" as const)
+						: ("stk_receipt_not_confirmed" as const),
+			};
+		}
+		if (context.internalQueues) {
+			await enqueuePaymentCallback(
+				context.internalQueues,
+				{ ...callback, receipt_verified: true },
+				{ jobId: `cb-${callback.provider_event_id}-receipt-verified` },
+			);
+		}
+		return { received: true as const, matched: true, result };
 	}
 
 	if (issuedQuery.c2b_confirmation) {

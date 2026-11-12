@@ -11819,6 +11819,15 @@ export const createInternalAdapter = (
 			return results.map(paymentIntentResponse);
 		},
 
+		findSucceededPaymentIntentsCompletedBetween: async (from, to) => {
+			const results = await findEveryRow("payment_intents", [
+				{ field: "status", value: PaymentIntentStatus.SUCCEEDED },
+				{ field: "completed_at", value: from, operator: "gte" },
+				{ field: "completed_at", value: to, operator: "lte" },
+			]);
+			return results.map(paymentIntentResponse);
+		},
+
 		findPaymentIntentsByInvoice: async (invoiceId) => {
 			const results = await findEveryRow("payment_intents", [
 				{ field: "invoice_id", value: invoiceId },
