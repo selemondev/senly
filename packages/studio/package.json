@@ -42,7 +42,7 @@
     "lint": "oxlint .",
     "build": "bun run clean && bun run build:js && bun run build:types && bun run build:ui",
     "build:js": "bun build ./src/cli.ts ./src/server/launch.ts ./src/runtime.ts --root ./src --outdir ./dist --target node --format esm --splitting --packages external",
-    "build:types": "tsc --project tsconfig.build.json",
+    "build:types": "tsc --project tsconfig.build.json && bun ../../tools/declarations/rewrite-specifiers.ts",
     "dev:ui": "vite ui",
     "build:ui": "vite build ui",
     "check-types": "tsc --noEmit --emitDeclarationOnly false --project tsconfig.json && tsc --noEmit --project tsconfig.tests.json && tsc --noEmit --project ui/tsconfig.json",
