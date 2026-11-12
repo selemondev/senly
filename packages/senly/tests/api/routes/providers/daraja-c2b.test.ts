@@ -285,6 +285,7 @@ const createContext = (internalAdapter = new FakeInternalAdapter()) =>
 			adapter: new FakeAdapter(),
 			internalAdapter,
 			version: "2026-08-27",
+			secret: "c2b-test-instance-secret",
 			requestId: "req_1",
 			options: { redis: { get: async () => null } },
 			logger: { error: vi.fn(), warn: vi.fn(), info: vi.fn() },
@@ -364,7 +365,7 @@ describe("Daraja C2B confirmation consistency", () => {
 			[...internalAdapter.events.values()].map((event) => event.type),
 		).toEqual(
 			expect.arrayContaining([
-				EventsEnum.PAYMENT_INTENT_UPDATED,
+				EventsEnum.PAYMENT_INTENT_SUCCEEDED,
 				EventsEnum.TRANSACTION_CREATED,
 			]),
 		);

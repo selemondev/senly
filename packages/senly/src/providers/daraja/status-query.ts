@@ -139,7 +139,9 @@ export type C2BConfirmationBinding = Pick<
 const CONFLICTING_CONFIRMATIONS: UnverifiedC2BReason =
 	"conflicting_confirmations";
 
-type C2BConflictEvidence = C2BConfirmationBinding & { msisdn_masked?: string };
+export type C2BConflictEvidence = C2BConfirmationBinding & {
+	msisdn_masked?: string;
+};
 
 export const c2bVerificationMarker = (
 	reason: UnverifiedC2BReason,
@@ -169,21 +171,13 @@ const c2bConfirmationBindingSchema = z.object({
 	msisdn: z.string(),
 });
 
-export const c2bConfirmationBinding = (
-	callback: C2BConfirmationBinding,
-): C2BConfirmationBinding => ({
-	bill_ref_number: callback.bill_ref_number,
-	transaction_amount: callback.transaction_amount,
-	msisdn: callback.msisdn,
-});
-
 export const sameC2BConfirmationBinding = (
-	a: C2BConfirmationBinding,
-	b: C2BConfirmationBinding,
+	a: StoredC2BBinding,
+	b: StoredC2BBinding,
 ) =>
 	a.bill_ref_number === b.bill_ref_number &&
 	a.transaction_amount === b.transaction_amount &&
-	a.msisdn === b.msisdn;
+	a.msisdn_hash === b.msisdn_hash;
 
 const storedC2BBindingSchema = z.union([
 	z.object({
@@ -195,14 +189,14 @@ const storedC2BBindingSchema = z.union([
 	c2bConfirmationBindingSchema,
 ]);
 
-type StoredC2BBinding = {
+export type StoredC2BBinding = {
 	bill_ref_number: string;
 	transaction_amount: number;
 	msisdn_hash: string;
 	msisdn_masked: string;
 };
 
-const storedC2BBinding = (
+export const storedC2BBinding = (
 	binding: C2BConfirmationBinding,
 	instanceSecret: string,
 ): StoredC2BBinding => ({
@@ -229,11 +223,29 @@ const readStoredC2BBinding = (
 		: storedC2BBinding(parsed.data, instanceSecret);
 };
 
-const conflictEvidence = (stored: StoredC2BBinding): C2BConflictEvidence => ({
+export const c2bConflictEvidence = (
+	stored: StoredC2BBinding,
+): C2BConflictEvidence => ({
 	bill_ref_number: stored.bill_ref_number,
 	transaction_amount: stored.transaction_amount,
 	msisdn: "",
 	msisdn_masked: stored.msisdn_masked,
+});
+
+export const c2bReceiptCallback = (
+	callback: ParsedC2BCallback,
+	instanceSecret: string,
+) => ({
+	transaction_type: callback.transaction_type,
+	transaction_id: callback.transaction_id,
+	transaction_time: callback.transaction_time,
+	transaction_at: callback.transaction_at,
+	business_short_code: callback.business_short_code,
+	invoice_number: callback.invoice_number,
+	org_account_balance: callback.org_account_balance,
+	third_party_transaction_id: callback.third_party_transaction_id,
+	msisdn_is_masked: callback.msisdn_is_masked,
+	...storedC2BBinding(callback, instanceSecret),
 });
 
 const c2bValidationBindingKey = (transactionId: string) =>
@@ -275,7 +287,7 @@ export const recordC2BConfirmationBinding = async (
 			true,
 			ISSUED_QUERY_TTL_MS,
 		);
-		return { kind: "conflict" as const, first: conflictEvidence(first) };
+		return { kind: "conflict" as const, first: c2bConflictEvidence(first) };
 	};
 
 	const validated = readStoredC2BBinding(
@@ -321,12 +333,8 @@ export const isConflictingC2BReceipt = (
 
 export const receiptC2BConfirmationBinding = (
 	receipt: Pick<PaymentReceiptRecord, "raw_payload">,
-) => {
-	const stored = c2bConfirmationBindingSchema.safeParse(
-		receipt.raw_payload.callback,
-	);
-	return stored.success ? stored.data : null;
-};
+	instanceSecret: string,
+) => readStoredC2BBinding(receipt.raw_payload.callback, instanceSecret);
 
 const c2bConflictEvidenceSchema = z.object({
 	confirmations: z.array(z.unknown()).min(1),

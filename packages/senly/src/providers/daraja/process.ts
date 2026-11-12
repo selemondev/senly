@@ -75,7 +75,7 @@ import {
 } from "./idempotency";
 import { findReversalRequest } from "./reversal-requests";
 import {
-	c2bConfirmationBinding,
+	c2bConflictEvidence,
 	findIssuedTransactionStatusQuery,
 	isC2BConflictRecorded,
 	isConflictingC2BReceipt,
@@ -85,6 +85,7 @@ import {
 	recordC2BValidationBinding,
 	restoreC2BConfirmation,
 	sameC2BConfirmationBinding,
+	storedC2BBinding,
 } from "./status-query";
 import { formatDarajaTimestamp } from "./time";
 import type {
@@ -775,10 +776,13 @@ export const processTransactionStatusResult = async (
 				transactionId,
 			);
 		const receiptConflicting = isConflictingC2BReceipt(receipt);
-		const queried = c2bConfirmationBinding(parseC2BCallbackBody(confirmation));
+		const queried = storedC2BBinding(
+			parseC2BCallbackBody(confirmation),
+			context.secret,
+		);
 		const stored =
 			receipt && !receipt.matched_invoice_id
-				? receiptC2BConfirmationBinding(receipt)
+				? receiptC2BConfirmationBinding(receipt, context.secret)
 				: null;
 		const differsFromReceipt =
 			stored !== null && !sameC2BConfirmationBinding(stored, queried);
@@ -789,8 +793,8 @@ export const processTransactionStatusResult = async (
 		) {
 			if (receipt && stored && differsFromReceipt) {
 				await markC2BReceiptConflicting(context.internalAdapter, receipt.id, [
-					stored,
-					queried,
+					c2bConflictEvidence(stored),
+					c2bConflictEvidence(queried),
 				]);
 			}
 			context.logger?.error(
