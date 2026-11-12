@@ -305,7 +305,7 @@ describe.skipIf(unavailable !== null)(
 				"PRICE_NOT_FOUND",
 			]);
 			expect(afterRefusal).toEqual([]);
-			expect(retried.status, JSON.stringify(retried.json)).toBe(200);
+			expect(retried.status, JSON.stringify(retried.json)).toBe(201);
 			expect(afterRetry.map((customer) => customer.id)).toEqual([
 				retried.json.customer_id,
 			]);
@@ -349,7 +349,7 @@ describe.skipIf(unavailable !== null)(
 
 			expect(outage.status).toBe(503);
 			expect(afterOutage).toEqual([]);
-			expect(retried.status, JSON.stringify(retried.json)).toBe(200);
+			expect(retried.status, JSON.stringify(retried.json)).toBe(201);
 			expect(replayed.json.id).toBe(retried.json.id);
 			expect(afterRetry.map((customer) => customer.id)).toEqual([
 				retried.json.customer_id,

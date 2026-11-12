@@ -51,7 +51,7 @@ describe.skipIf(skip !== null)(
 				cancel_url: "/cancel",
 				checkout: { base_url: "https://shop.example.co.ke" },
 			});
-			expect(session.status, JSON.stringify(session.json)).toBe(200);
+			expect(session.status, JSON.stringify(session.json)).toBe(201);
 
 			const paid = await app.request(
 				"POST",

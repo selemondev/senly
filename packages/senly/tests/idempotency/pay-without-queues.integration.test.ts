@@ -365,7 +365,7 @@ describe.skipIf(skip !== null)(
 					},
 					"checkout-setup",
 				);
-				expect(created.status, JSON.stringify(created.json)).toBe(200);
+				expect(created.status, JSON.stringify(created.json)).toBe(201);
 				const session = created.json as { id: string };
 				const { rows } = await kit.pool.query<{ public_token: string }>(
 					"select public_token from checkout_sessions where id = $1",

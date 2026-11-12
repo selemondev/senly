@@ -61,7 +61,7 @@ describe.skipIf(unavailable !== null)(
 				collection_method: CollectionMethod.SEND_INVOICE,
 				days_until_due: 30,
 			});
-			expect(result.status, JSON.stringify(result.json)).toBe(200);
+			expect(result.status, JSON.stringify(result.json)).toBe(201);
 			await app.database.pool.query(
 				"update subscriptions set status = 'ACTIVE' where id = $1",
 				[stripPrefix(result.json.id)],

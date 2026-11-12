@@ -280,7 +280,7 @@ describe.skipIf(unavailable !== null)(
 				collection_method: CollectionMethod.SEND_INVOICE,
 				days_until_due: 7,
 			});
-			expect(subscription.status).toBe(200);
+			expect(subscription.status).toBe(201);
 
 			const mar31 = Date.UTC(2030, 2, 31) / 1000;
 			expectApiError(

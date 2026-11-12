@@ -87,7 +87,7 @@ describe.skipIf(skip !== null)("POST /subscriptions on a shared meter", () => {
 		const first = await subscribe();
 		const second = await subscribe();
 
-		expect(first.status, JSON.stringify(first.json)).toBe(200);
+		expect(first.status, JSON.stringify(first.json)).toBe(201);
 		expect(second.status).toBe(409);
 		expect(second.json.error).toMatchObject({
 			type: "invalid_request_error",
