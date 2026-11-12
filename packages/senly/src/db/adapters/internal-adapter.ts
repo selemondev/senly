@@ -1439,6 +1439,8 @@ type MeterLineWindow = {
 
 const METER_CREDIT_ROW_PAGE = 500;
 
+const WEBHOOK_FAN_OUT_CHUNK = 100;
+
 const periodEndMatches = (periodEnd: Date): Where[] => [
 	{ field: "current_period_end", value: periodEnd, operator: "gte" },
 	{
@@ -14495,7 +14497,7 @@ export const createInternalAdapter = (
 				created_at: realClock.now(),
 			});
 			const response = eventResponse(result) as EventResponse<T>;
-			const endpoints = await findMany("webhook_endpoints", [
+			const endpoints = await findEveryRow("webhook_endpoints", [
 				{ field: "is_active", value: true },
 				{ field: "deleted", value: false },
 				{
@@ -14505,21 +14507,23 @@ export const createInternalAdapter = (
 				},
 			]);
 
-			await Promise.all(
-				endpoints.map((endpoint) =>
-					create("webhook_deliveries", {
-						endpoint_id: endpoint.id,
-						event_id: result.id,
-						url: endpoint.url,
-						payload: webhookEventPayload(
-							response,
-							endpoint.event_shape ?? WebhookEventShape.SNAPSHOT,
-						),
-						trigger: WebHookTrigger.SYSTEM,
-						...createTimestampPair(),
-					}),
-				),
-			);
+			for (let at = 0; at < endpoints.length; at += WEBHOOK_FAN_OUT_CHUNK) {
+				await Promise.all(
+					endpoints.slice(at, at + WEBHOOK_FAN_OUT_CHUNK).map((endpoint) =>
+						create("webhook_deliveries", {
+							endpoint_id: endpoint.id,
+							event_id: result.id,
+							url: endpoint.url,
+							payload: webhookEventPayload(
+								response,
+								endpoint.event_shape ?? WebhookEventShape.SNAPSHOT,
+							),
+							trigger: WebHookTrigger.SYSTEM,
+							...createTimestampPair(),
+						}),
+					),
+				);
+			}
 
 			return response;
 		},
@@ -15104,7 +15108,7 @@ export const createInternalAdapter = (
 			return results.map(webhookDeliveryResponse);
 		},
 		findWebhookDeliveriesByEvent: async (eventId) => {
-			const results = await findMany("webhook_deliveries", [
+			const results = await findEveryRow("webhook_deliveries", [
 				{ field: "event_id", value: eventId },
 			]);
 			return results.map(webhookDeliveryResponse);
