@@ -1,4 +1,5 @@
 import type { ConnectionOptions } from "bullmq";
+import type { RedisOptions } from "ioredis";
 
 // STRUCTURAL: the raw client is whichever Redis surface the app configured; only ioredis has `options`.
 export const resolveQueueConnection = (
@@ -16,7 +17,7 @@ export const resolveQueueConnection = (
 						db?: number;
 						username?: string;
 						password?: string;
-						tls?: unknown;
+						tls?: RedisOptions["tls"];
 					};
 			  }
 			| null
@@ -31,7 +32,7 @@ export const resolveQueueConnection = (
 		db: options.db,
 		username: options.username,
 		password: options.password,
-		tls: options.tls ? {} : undefined,
+		tls: options.tls ? options.tls : undefined,
 		maxRetriesPerRequest: null,
 		enableReadyCheck: false,
 	};
