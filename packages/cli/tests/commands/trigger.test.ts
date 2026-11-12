@@ -140,14 +140,18 @@ describe("trigger", () => {
 		},
 	);
 
-	it("refuses in production without calling the app", async () => {
-		app = await paymentsApp({});
-		process.env.NODE_ENV = "production";
+	it.each(["production", "staging", "unset"])(
+		"refuses with NODE_ENV=%s without calling the app",
+		async (nodeEnv) => {
+			app = await paymentsApp({});
+			if (nodeEnv === "unset") delete process.env.NODE_ENV;
+			else process.env.NODE_ENV = nodeEnv;
 
-		expect(await run("payment.cancelled", "--url", app.url)).toBe(3);
-		expect(err()).toContain("trigger only runs in development");
-		expect(app.requests).toEqual([]);
-	});
+			expect(await run("payment.cancelled", "--url", app.url)).toBe(3);
+			expect(err()).toContain("trigger only runs in development");
+			expect(app.requests).toEqual([]);
+		},
+	);
 
 	it.each(["payment.cancelled", "customer.created"])(
 		"refuses %s without the app's secret, before calling the app",
