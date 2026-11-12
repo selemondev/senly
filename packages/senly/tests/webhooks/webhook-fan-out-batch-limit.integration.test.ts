@@ -10,6 +10,7 @@ import {
 	test,
 } from "vitest";
 
+import { enqueueWebhookDeliveriesForEvent } from "@/core/api/utils/dispatch-webhooks";
 import { stripPrefix } from "@/core/db/utils";
 import {
 	enqueueWebhookDelivery,
@@ -88,6 +89,30 @@ describe.skipIf(skip !== null)(
 				[stripPrefix(event.id)],
 			);
 			expect(Number(rows[0]?.count)).toBe(101);
+		});
+
+		test("enqueueing an event's deliveries queues a job for each of 101 deliveries", async () => {
+			for (let index = 0; index < 101; index++) await createEndpoint();
+			const event = await createInvoicePaidEvent();
+
+			await enqueueWebhookDeliveriesForEvent(event, {
+				internalAdapter: database.internalAdapter,
+				internalQueues: queues,
+			});
+
+			const deliveries =
+				await database.internalAdapter.findWebhookDeliveriesByEvent(
+					stripPrefix(event.id),
+				);
+			const states = await Promise.all(
+				deliveries.map((delivery) =>
+					queues.webhook.getJobState(`wh-${delivery.id}`),
+				),
+			);
+			expect({
+				deliveries: deliveries.length,
+				queued: states.filter((state) => state !== "unknown").length,
+			}).toEqual({ deliveries: 101, queued: 101 });
 		});
 
 		test("the reconcile sweep re-enqueues a lost delivery while 100 other pending deliveries wait in the queue", async () => {
