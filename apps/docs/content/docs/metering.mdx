@@ -13,6 +13,7 @@ A meter adds up a customer's usage events, and each renewal invoice of a subscri
 - A timestamp more than 35 days before the current time is refused with `TIMESTAMP_TOO_OLD`.
 - A timestamp before the open period of a subscription that bills the meter is refused with `TIMESTAMP_IN_INVOICED_PERIOD`. That period stays open until its renewal runs, after the finalization grace. A subscription that started after the timestamp does not refuse the event.
 - An event resent with the idempotency key of a stored event returns the stored event, whatever its timestamp.
+- A repeat of `POST /usage_records` with the same `idempotency_key` and body returns `201` and the stored record. A different body returns `422 IDEMPOTENCY_KEY_REUSE`.
 - A usage record on a subscription item whose price is METERED is refused with `400 USAGE_RECORD_ON_METERED_PRICE`; a metered price bills from meter events.
 - A usage record bills at the price its subscription item had when the record was reported. A record reported before an item price change bills once, at the old price, on the invoice for its period.
 - A change between two tiered or volume prices billed from usage records with `LAST_EVER` aggregation carries the latest reading to the new price. The new price bills that reading on the invoice for the period of the change and on later invoices; the old price bills nothing for that period.
