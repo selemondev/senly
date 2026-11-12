@@ -223,6 +223,7 @@ describe.skipIf(skip !== null)(
 			query: (transactionId: string) => Promise<string>,
 			observed?: {
 				delays: number[];
+				attempts?: number[];
 				logger: VerifyC2BWithTransactionStatusDeps["logger"];
 			},
 		) =>
@@ -255,6 +256,7 @@ describe.skipIf(skip !== null)(
 					),
 				reschedule: (data, delay) => {
 					observed?.delays.push(delay);
+					observed?.attempts?.push(data.attempt);
 					return enqueueC2BTransactionStatusVerification(queues, data, {
 						delay,
 					});
@@ -502,6 +504,212 @@ describe.skipIf(skip !== null)(
 				matchedAfter: [invoice.id],
 				settledCheck: "settled",
 			});
+		});
+
+		test.each([
+			{
+				case: "names no invoice",
+				billRef: "INV-NOSUCH",
+				shillings: "50",
+				paid: false,
+			},
+			{
+				case: "pays another amount",
+				billRef: "",
+				shillings: "70",
+				paid: true,
+			},
+		])(
+			"a late Completed Result that $case settles the stored unverified receipt at Daraja's amount",
+			async ({ billRef, shillings, paid }) => {
+				const invoice = await seedOpenInvoice(5_000);
+				const transId = billRef ? "QKLATEUN08" : "QKLATEAM09";
+				await confirmPaybill(transId, billRef || invoice.number, 40);
+				const job = await queuedVerification(transId);
+				const originators: string[] = [];
+				const query = async () => {
+					originators.push(`oc_late_${transId}_${originators.length}`);
+					return originators.at(-1)!;
+				};
+				for (let attempt = 0; attempt <= 4; attempt++) {
+					await verify({ ...job, attempt }, query);
+				}
+
+				await deliverResult(
+					statusResult(originators.at(-1)!, transId, { shillings }),
+				);
+
+				expect({
+					invoice: (await settled(invoice.id)).status,
+					receipts: await unverifiedReceipts(),
+					next: await verify({ ...job, attempt: 5 }, query),
+				}).toEqual({
+					invoice: paid ? "PAID" : "OPEN",
+					receipts: [
+						{
+							provider_transaction_id: transId,
+							amount: Number(shillings) * 100,
+							matched_invoice_id: paid ? invoice.id : null,
+							verification: null,
+						},
+					],
+					next: "settled",
+				});
+			},
+		);
+
+		test("a late Completed Result that pays the invoice records the stored unverified receipt at Daraja's amount", async () => {
+			const invoice = await seedOpenInvoice(5_000);
+			await confirmPaybill("QKLATEPD10", invoice.number, 40);
+			const job = await queuedVerification("QKLATEPD10");
+			const originators: string[] = [];
+			const query = async () => {
+				originators.push(`oc_latepd_${originators.length}`);
+				return originators.at(-1)!;
+			};
+			for (let attempt = 0; attempt <= 4; attempt++) {
+				await verify({ ...job, attempt }, query);
+			}
+
+			await deliverResult(
+				statusResult(originators.at(-1)!, "QKLATEPD10", { shillings: "50" }),
+			);
+
+			expect({
+				invoice: (await settled(invoice.id)).status,
+				receipts: await unverifiedReceipts(),
+				next: await verify({ ...job, attempt: 5 }, query),
+			}).toEqual({
+				invoice: "PAID",
+				receipts: [
+					{
+						provider_transaction_id: "QKLATEPD10",
+						amount: 5_000,
+						matched_invoice_id: invoice.id,
+						verification: null,
+					},
+				],
+				next: "settled",
+			});
+		});
+
+		const contradictedReceipt = (transId: string) => ({
+			provider_transaction_id: transId,
+			amount: 5_000,
+			matched_invoice_id: null,
+			verification: {
+				status: "unverified",
+				code: "DARAJA_C2B_VERIFICATION_UNAVAILABLE",
+				reason: "contradicted_by_transaction_status",
+			},
+		});
+
+		test.each([
+			{ case: "ResultCode 2032", transId: "QKCONTRA11", resultCode: 2032 },
+			{ case: "status Declined", transId: "QKCONTRA12", status: "Declined" },
+			{ case: "another receipt", transId: "QKCONTRA13", receipt: "QKOTHER013" },
+		])(
+			"a Result with $case stops the queries and stores the receipt at 22.5 minutes as contradicted",
+			async ({ transId, resultCode, status, receipt }) => {
+				const invoice = await seedOpenInvoice(5_000);
+				await confirmPaybill(transId, invoice.number, 50);
+				const job = await queuedVerification(transId);
+				const observed = {
+					delays: [] as number[],
+					attempts: [] as number[],
+					logger: { warn: vi.fn(), error: vi.fn() },
+				};
+				const originators: string[] = [];
+				const query = async () => {
+					originators.push(`oc_contra_${transId}_${originators.length}`);
+					return originators.at(-1)!;
+				};
+
+				const outcomes = [await verify(job, query, observed)];
+				await deliverResult(
+					statusResult(originators[0]!, receipt ?? transId, {
+						resultCode,
+						status,
+					}),
+				);
+				for (const attempt of [1, 4]) {
+					outcomes.push(await verify({ ...job, attempt }, query, observed));
+				}
+
+				expect({
+					outcomes,
+					delays: observed.delays,
+					attempts: observed.attempts,
+					queries: originators.length,
+					invoice: (await settled(invoice.id)).status,
+					receipts: await unverifiedReceipts(),
+					errors: observed.logger.error.mock.calls.length,
+				}).toEqual({
+					outcomes: ["rescheduled", "rescheduled", "contradicted"],
+					delays: [120_000, 1_320_000],
+					attempts: [2, 4],
+					queries: 1,
+					invoice: "OPEN",
+					receipts: [contradictedReceipt(transId)],
+					errors: 0,
+				});
+			},
+		);
+
+		test("a contradicting Result after the 22.5-minute store relabels the receipt as contradicted and stops the queries", async () => {
+			const invoice = await seedOpenInvoice(5_000);
+			await confirmPaybill("QKCONTRA14", invoice.number, 50);
+			const job = await queuedVerification("QKCONTRA14");
+			const observed = {
+				delays: [] as number[],
+				attempts: [] as number[],
+				logger: { warn: vi.fn(), error: vi.fn() },
+			};
+			const originators: string[] = [];
+			const query = async () => {
+				originators.push(`oc_contra14_${originators.length}`);
+				return originators.at(-1)!;
+			};
+			for (let attempt = 0; attempt <= 4; attempt++) {
+				await verify({ ...job, attempt }, query, observed);
+			}
+
+			await deliverResult(
+				statusResult(originators.at(-1)!, "QKCONTRA14", { status: "Declined" }),
+			);
+
+			expect({
+				outcome: await verify({ ...job, attempt: 5 }, query, observed),
+				attempts: observed.attempts,
+				queries: originators.length,
+				receipts: await unverifiedReceipts(),
+			}).toEqual({
+				outcome: "contradicted",
+				attempts: [1, 2, 3, 4, 5],
+				queries: 5,
+				receipts: [contradictedReceipt("QKCONTRA14")],
+			});
+		});
+
+		test("a Result that reports an initiator error keeps the queries running", async () => {
+			const invoice = await seedOpenInvoice(5_000);
+			await confirmPaybill("QKINITER15", invoice.number, 50);
+			const job = await queuedVerification("QKINITER15");
+			const originators: string[] = [];
+			const query = async () => {
+				originators.push(`oc_initer_${originators.length}`);
+				return originators.at(-1)!;
+			};
+
+			await verify(job, query);
+			await deliverResult(
+				statusResult(originators[0]!, "QKINITER15", { resultCode: 2001 }),
+			);
+
+			expect({
+				next: await verify({ ...job, attempt: 1 }, query),
+				queries: originators.length,
+			}).toEqual({ next: "rescheduled", queries: 2 });
 		});
 	},
 );

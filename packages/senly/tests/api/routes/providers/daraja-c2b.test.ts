@@ -10,12 +10,27 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import {
 	confirmMatchedDarajaC2BPayment,
 	ensureInvoicePaymentIntent,
+	recordUnverifiedC2BConfirmation,
+	recoverPulledC2BTransaction,
+	settleC2BConfirmationBody,
 } from "@/core/api/routes/providers/daraja-c2b";
+import { maskPhoneNumber } from "@/core/payments/progress-events";
 import {
 	buildC2BConfirmationFromPull,
+	parseC2BCallback,
 	processC2BConfirmation,
+	processC2BValidation,
 } from "@/core/providers/daraja/process";
+import {
+	c2bVerificationMarker,
+	isC2BConflictRecorded,
+	isConflictingC2BReceipt,
+	markC2BReceiptConflicting,
+	recordC2BConfirmationBinding,
+	recordC2BValidationBinding,
+} from "@/core/providers/daraja/status-query";
 import type { ParsedPullTransaction } from "@/core/providers/daraja/types";
+import type { RedisClient } from "@/core/types/redis";
 
 const callback = {
 	transaction_type: "Pay Bill",
@@ -84,6 +99,19 @@ class FakeInternalAdapter {
 			provider,
 			providerTransactionId,
 		);
+	}
+
+	async updatePaymentReceiptUnderLock(
+		id: string,
+		change: (current: any) => Record<string, unknown> | null,
+	) {
+		const current = this.receipts.get(id);
+		if (!current) return null;
+		const data = change(current);
+		if (!data) return null;
+		const updated = { ...current, ...data };
+		this.receipts.set(id, updated);
+		return updated;
 	}
 
 	async lockInvoiceWithOwners() {}
@@ -259,6 +287,7 @@ const createContext = (internalAdapter = new FakeInternalAdapter()) =>
 			version: "2026-08-27",
 			requestId: "req_1",
 			options: { redis: { get: async () => null } },
+			logger: { error: vi.fn(), warn: vi.fn(), info: vi.fn() },
 		},
 	}) as any;
 
@@ -573,5 +602,509 @@ describe("Daraja C2B confirmation trust", () => {
 		expect(result.matched).toBe(false);
 		expect(result.invoice_id).toBeUndefined();
 		expect(lookup).not.toHaveBeenCalled();
+	});
+});
+
+const C2B_BODY = {
+	TransactionType: "Pay Bill",
+	TransID: "C2B_TX_CONFLICT",
+	TransTime: "20260515120000",
+	TransAmount: "15",
+	BusinessShortCode: "123456",
+	BillRefNumber: "INV-001",
+	InvoiceNumber: "",
+	OrgAccountBalance: "",
+	ThirdPartyTransID: "",
+	MSISDN: "254700000000",
+	FirstName: "Ada",
+	MiddleName: "",
+	LastName: "Lovelace",
+};
+
+const FIRST_BINDING = {
+	bill_ref_number: "INV-001",
+	transaction_amount: 1500,
+	msisdn: "254700000000",
+};
+
+const SECOND_BINDING = {
+	bill_ref_number: "INV-002",
+	transaction_amount: 1500,
+	msisdn: "254711111111",
+};
+
+const memoryRedis = (
+	options: { withoutSetIfAbsent?: boolean } = {},
+): RedisClient => {
+	const values = new Map<string, unknown>();
+	return {
+		async get<T>(key: string) {
+			return (values.get(key) ?? null) as T | null;
+		},
+		async set<T>(key: string, value: T) {
+			values.set(key, value);
+		},
+		...(options.withoutSetIfAbsent
+			? {}
+			: {
+					async setIfAbsent<T>(key: string, value: T) {
+						if (values.has(key)) return false;
+						values.set(key, value);
+						return true;
+					},
+				}),
+	} as unknown as RedisClient;
+};
+
+const conflictingReceipt = (
+	overrides: Record<string, unknown> = {},
+	confirmations = [FIRST_BINDING, SECOND_BINDING],
+) => ({
+	provider: PaymentProviders.DARAJA,
+	provider_transaction_id: C2B_BODY.TransID,
+	matched_invoice_id: null,
+	payment_intent_id: null,
+	raw_payload: {
+		callback: FIRST_BINDING,
+		verification: c2bVerificationMarker(
+			"conflicting_confirmations",
+			confirmations,
+		),
+	},
+	...overrides,
+});
+
+describe("Daraja C2B conflicting confirmations", () => {
+	beforeEach(() => {
+		vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "123456");
+	});
+
+	afterEach(() => {
+		vi.unstubAllEnvs();
+	});
+
+	test("a matched confirmation for a conflicting receipt pays nothing and leaves the receipt untouched, with the Redis conflict key gone", async () => {
+		const internalAdapter = new FakeInternalAdapter();
+		const ctx = createContext(internalAdapter);
+		await internalAdapter.createPaymentReceipt(conflictingReceipt());
+		const before = structuredClone([...internalAdapter.receipts.values()]);
+
+		const confirmation = await confirmMatchedDarajaC2BPayment(
+			ctx,
+			matchedResult({ transaction_id: C2B_BODY.TransID }),
+			"254700000000",
+		);
+
+		expect(confirmation).toBeNull();
+		expect(internalAdapter.invoices.get("inv_1")).toMatchObject({
+			status: InvoiceStatus.OPEN,
+			amount_due: 1500,
+			amount_paid: 0,
+		});
+		expect(internalAdapter.paymentIntents.size).toBe(0);
+		expect(internalAdapter.transactions.size).toBe(0);
+		expect([...internalAdapter.receipts.values()]).toEqual(before);
+	});
+
+	test("a matched confirmation pays nothing while Redis records a conflict for its TransID", async () => {
+		const internalAdapter = new FakeInternalAdapter();
+		const ctx = createContext(internalAdapter);
+		ctx.context.options.redis = { get: async () => true };
+
+		const confirmation = await confirmMatchedDarajaC2BPayment(
+			ctx,
+			matchedResult({ transaction_id: C2B_BODY.TransID }),
+			"254700000000",
+		);
+
+		expect(confirmation).toBeNull();
+		expect(internalAdapter.invoices.get("inv_1")?.status).toBe(
+			InvoiceStatus.OPEN,
+		);
+		expect(internalAdapter.receipts.size).toBe(0);
+		expect(internalAdapter.transactions.size).toBe(0);
+	});
+
+	test("Pull recovery of a conflicting TransID reports a duplicate, logs an error and pays nothing", async () => {
+		const internalAdapter = new FakeInternalAdapter();
+		const ctx = createContext(internalAdapter);
+		const error = vi.fn();
+		ctx.context.logger = { error, warn: vi.fn(), info: vi.fn() };
+		await internalAdapter.createPaymentReceipt(conflictingReceipt());
+		const before = structuredClone([...internalAdapter.receipts.values()]);
+
+		const outcome = await recoverPulledC2BTransaction(ctx, {
+			transaction_id: C2B_BODY.TransID,
+			trx_date: "2026-05-15T12:00:00Z",
+			transaction_at: Date.parse("2026-05-15T12:00:00Z"),
+			msisdn: "254700000000",
+			transaction_type: "c2b-pay-bill-debit",
+			bill_ref_number: "INV-001",
+			amount: 1500,
+		});
+
+		expect(outcome).toBe("duplicate");
+		expect(error).toHaveBeenCalledTimes(1);
+		expect(error.mock.calls[0]?.[1]).toMatchObject({
+			code: "DARAJA_C2B_CONFIRMATION_CONFLICT",
+			transactionId: C2B_BODY.TransID,
+		});
+		expect(internalAdapter.invoices.get("inv_1")?.status).toBe(
+			InvoiceStatus.OPEN,
+		);
+		expect(internalAdapter.transactions.size).toBe(0);
+		expect([...internalAdapter.receipts.values()]).toEqual(before);
+	});
+
+	test("a settled confirmation body for a conflicting receipt returns duplicate", async () => {
+		const internalAdapter = new FakeInternalAdapter();
+		const ctx = createContext(internalAdapter);
+		ctx.context.logger = { error: vi.fn(), warn: vi.fn(), info: vi.fn() };
+		await internalAdapter.createPaymentReceipt(conflictingReceipt());
+
+		await expect(settleC2BConfirmationBody(ctx, C2B_BODY)).resolves.toBe(
+			"duplicate",
+		);
+		expect(internalAdapter.invoices.get("inv_1")?.status).toBe(
+			InvoiceStatus.OPEN,
+		);
+	});
+
+	test("the conflict marker keeps both confirmations with masked phone numbers and no raw number", async () => {
+		const internalAdapter = new FakeInternalAdapter();
+		const receipt = await internalAdapter.createPaymentReceipt({
+			provider: PaymentProviders.DARAJA,
+			provider_transaction_id: C2B_BODY.TransID,
+			matched_invoice_id: null,
+			raw_payload: { callback: FIRST_BINDING },
+		});
+
+		await markC2BReceiptConflicting(internalAdapter as never, receipt.id, [
+			FIRST_BINDING,
+			SECOND_BINDING,
+		]);
+
+		const { verification } = internalAdapter.receipts.get(
+			receipt.id,
+		).raw_payload;
+		expect(verification).toEqual({
+			status: "conflicting",
+			code: "DARAJA_C2B_CONFIRMATION_CONFLICT",
+			reason: "conflicting_confirmations",
+			confirmations: [
+				{
+					bill_ref_number: "INV-001",
+					transaction_amount: 1500,
+					msisdn: maskPhoneNumber("254700000000"),
+				},
+				{
+					bill_ref_number: "INV-002",
+					transaction_amount: 1500,
+					msisdn: maskPhoneNumber("254711111111"),
+				},
+			],
+		});
+		expect(JSON.stringify(verification)).not.toContain("254700000000");
+		expect(JSON.stringify(verification)).not.toContain("254711111111");
+	});
+
+	test("the flag is set on a receipt that already paid an invoice and keeps its invoice link", async () => {
+		const internalAdapter = new FakeInternalAdapter();
+		const receipt = await internalAdapter.createPaymentReceipt({
+			provider: PaymentProviders.DARAJA,
+			provider_transaction_id: C2B_BODY.TransID,
+			matched_invoice_id: "inv_1",
+			payment_intent_id: "pi_1",
+			raw_payload: { callback: FIRST_BINDING },
+		});
+
+		const locked = await markC2BReceiptConflicting(
+			internalAdapter as never,
+			receipt.id,
+			[FIRST_BINDING, SECOND_BINDING],
+		);
+
+		const stored = internalAdapter.receipts.get(receipt.id);
+		expect(locked?.matched_invoice_id).toBe("inv_1");
+		expect(isConflictingC2BReceipt(stored)).toBe(true);
+		expect(stored).toMatchObject({
+			matched_invoice_id: "inv_1",
+			payment_intent_id: "pi_1",
+		});
+		expect(stored.raw_payload.callback).toEqual(FIRST_BINDING);
+	});
+
+	test("a second conflict never replaces the evidence already stored", async () => {
+		const internalAdapter = new FakeInternalAdapter();
+		const receipt =
+			await internalAdapter.createPaymentReceipt(conflictingReceipt());
+		const before = structuredClone(
+			internalAdapter.receipts.get(receipt.id).raw_payload.verification,
+		);
+
+		await markC2BReceiptConflicting(internalAdapter as never, receipt.id, [
+			SECOND_BINDING,
+			{ ...FIRST_BINDING, bill_ref_number: "INV-009" },
+		]);
+
+		expect(
+			internalAdapter.receipts.get(receipt.id).raw_payload.verification,
+		).toEqual(before);
+	});
+
+	test("a conflicting receipt stored without evidence takes the evidence once it arrives", async () => {
+		const internalAdapter = new FakeInternalAdapter();
+		const receipt = await internalAdapter.createPaymentReceipt(
+			conflictingReceipt({}, []),
+		);
+
+		await markC2BReceiptConflicting(internalAdapter as never, receipt.id, [
+			FIRST_BINDING,
+			SECOND_BINDING,
+		]);
+
+		const { verification } = internalAdapter.receipts.get(
+			receipt.id,
+		).raw_payload;
+		expect(verification.confirmations).toHaveLength(2);
+	});
+
+	test.each([
+		"no_transaction_status_result",
+		"contradicted_by_transaction_status",
+		"verification_unavailable",
+	] as const)(
+		"relabelling a conflicting receipt as %s leaves conflicting_confirmations in place",
+		async (reason) => {
+			const internalAdapter = new FakeInternalAdapter();
+			const ctx = createContext(internalAdapter);
+			const receipt =
+				await internalAdapter.createPaymentReceipt(conflictingReceipt());
+			const before = structuredClone(
+				internalAdapter.receipts.get(receipt.id).raw_payload.verification,
+			);
+
+			const stored = await recordUnverifiedC2BConfirmation(
+				{ context: ctx.context } as never,
+				C2B_BODY,
+				reason,
+			);
+
+			expect(stored).toBe("duplicate");
+			expect(
+				internalAdapter.receipts.get(receipt.id).raw_payload.verification,
+			).toEqual(before);
+		},
+	);
+
+	test("an unverified receipt relabelled as conflicting records both confirmations", async () => {
+		const internalAdapter = new FakeInternalAdapter();
+		const ctx = createContext(internalAdapter);
+		const receipt = await internalAdapter.createPaymentReceipt({
+			provider: PaymentProviders.DARAJA,
+			provider_transaction_id: C2B_BODY.TransID,
+			matched_invoice_id: null,
+			raw_payload: {
+				callback: FIRST_BINDING,
+				verification: c2bVerificationMarker("verification_unavailable"),
+			},
+		});
+
+		await recordUnverifiedC2BConfirmation(
+			{ context: ctx.context } as never,
+			C2B_BODY,
+			"conflicting_confirmations",
+			[FIRST_BINDING, SECOND_BINDING],
+		);
+
+		const { verification } = internalAdapter.receipts.get(
+			receipt.id,
+		).raw_payload;
+		expect(verification).toMatchObject({
+			reason: "conflicting_confirmations",
+			status: "conflicting",
+		});
+		expect(verification.confirmations).toHaveLength(2);
+	});
+
+	test("an unverified receipt that already paid an invoice is not relabelled by a later non-conflict reason", async () => {
+		const internalAdapter = new FakeInternalAdapter();
+		const ctx = createContext(internalAdapter);
+		const receipt = await internalAdapter.createPaymentReceipt({
+			provider: PaymentProviders.DARAJA,
+			provider_transaction_id: C2B_BODY.TransID,
+			matched_invoice_id: "inv_1",
+			raw_payload: {
+				callback: FIRST_BINDING,
+				verification: c2bVerificationMarker("verification_unavailable"),
+			},
+		});
+
+		await recordUnverifiedC2BConfirmation(
+			{ context: ctx.context } as never,
+			C2B_BODY,
+			"no_transaction_status_result",
+		);
+
+		expect(
+			internalAdapter.receipts.get(receipt.id).raw_payload.verification.reason,
+		).toBe("verification_unavailable");
+	});
+});
+
+describe("Daraja C2B confirmation bindings", () => {
+	const callbackOf = (overrides: Record<string, unknown> = {}) =>
+		parseC2BCallback({ ...C2B_BODY, ...overrides });
+	const SECRET = "binding-instance-secret";
+
+	beforeEach(() => {
+		vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "123456");
+	});
+
+	afterEach(() => {
+		vi.unstubAllEnvs();
+	});
+
+	test("a confirmation that names another bill reference than the validation is a conflict and is remembered", async () => {
+		const redis = memoryRedis();
+		await recordC2BValidationBinding(redis, SECRET, callbackOf());
+
+		const outcome = await recordC2BConfirmationBinding(
+			redis,
+			SECRET,
+			callbackOf({ BillRefNumber: "INV-002" }),
+		);
+
+		expect(outcome).toMatchObject({
+			kind: "conflict",
+			first: { bill_ref_number: "INV-001", transaction_amount: 1500 },
+		});
+		expect(await isC2BConflictRecorded(redis, C2B_BODY.TransID)).toBe(true);
+	});
+
+	test("a confirmation that names another amount than the validation is a conflict", async () => {
+		const redis = memoryRedis();
+		await recordC2BValidationBinding(redis, SECRET, callbackOf());
+
+		const outcome = await recordC2BConfirmationBinding(
+			redis,
+			SECRET,
+			callbackOf({ TransAmount: "16" }),
+		);
+
+		expect(outcome.kind).toBe("conflict");
+	});
+
+	test("a confirmation from another phone than the validation is accepted, then a later confirmation from a third phone conflicts", async () => {
+		const redis = memoryRedis();
+		await recordC2BValidationBinding(redis, SECRET, callbackOf());
+
+		const first = await recordC2BConfirmationBinding(
+			redis,
+			SECRET,
+			callbackOf({ MSISDN: "254722222222" }),
+		);
+		const repeat = await recordC2BConfirmationBinding(
+			redis,
+			SECRET,
+			callbackOf({ MSISDN: "254722222222" }),
+		);
+		const third = await recordC2BConfirmationBinding(
+			redis,
+			SECRET,
+			callbackOf({ MSISDN: "254733333333" }),
+		);
+
+		expect([first.kind, repeat.kind, third.kind]).toEqual([
+			"first",
+			"repeat",
+			"conflict",
+		]);
+	});
+
+	test("without a validation binding the first confirmation is accepted and an identical repeat is not a conflict", async () => {
+		const redis = memoryRedis();
+
+		const first = await recordC2BConfirmationBinding(
+			redis,
+			SECRET,
+			callbackOf({ BillRefNumber: "INV-002" }),
+		);
+		const repeat = await recordC2BConfirmationBinding(
+			redis,
+			SECRET,
+			callbackOf({ BillRefNumber: "INV-002" }),
+		);
+
+		expect([first.kind, repeat.kind]).toEqual(["first", "repeat"]);
+		expect(await isC2BConflictRecorded(redis, C2B_BODY.TransID)).toBe(false);
+	});
+
+	test("without a validation binding a different second confirmation still conflicts", async () => {
+		const redis = memoryRedis();
+		await recordC2BConfirmationBinding(redis, SECRET, callbackOf());
+
+		const outcome = await recordC2BConfirmationBinding(
+			redis,
+			SECRET,
+			callbackOf({ BillRefNumber: "INV-002" }),
+		);
+
+		expect(outcome.kind).toBe("conflict");
+	});
+
+	test("a Redis client without setIfAbsent reports the binding as unavailable and records nothing", async () => {
+		const redis = memoryRedis({ withoutSetIfAbsent: true });
+
+		await recordC2BValidationBinding(redis, SECRET, callbackOf());
+		const outcome = await recordC2BConfirmationBinding(
+			redis,
+			SECRET,
+			callbackOf(),
+		);
+
+		expect(outcome).toEqual({ kind: "unavailable" });
+		expect(await isC2BConflictRecorded(redis, C2B_BODY.TransID)).toBe(false);
+	});
+
+	test("a Redis error while storing the validation binding still accepts the validation and warns", async () => {
+		const internalAdapter = new FakeInternalAdapter();
+		const warn = vi.fn();
+
+		const result = await processC2BValidation(
+			{
+				internalAdapter,
+				secret: SECRET,
+				logger: { warn },
+				options: {
+					redis: {
+						setIfAbsent: async () => {
+							throw new Error("redis connection lost");
+						},
+					},
+				},
+			} as never,
+			C2B_BODY,
+		);
+
+		expect(String(result.validation_response.ResultCode)).toBe("0");
+		expect(warn).toHaveBeenCalledTimes(1);
+	});
+
+	test("a rejected validation stores no binding", async () => {
+		const internalAdapter = new FakeInternalAdapter();
+		const setIfAbsent = vi.fn(async () => true);
+
+		const result = await processC2BValidation(
+			{
+				internalAdapter,
+				secret: SECRET,
+				options: { redis: { setIfAbsent } },
+			} as never,
+			{ ...C2B_BODY, BillRefNumber: "INV-404" },
+		);
+
+		expect(String(result.validation_response.ResultCode)).not.toBe("0");
+		expect(setIfAbsent).not.toHaveBeenCalled();
 	});
 });
