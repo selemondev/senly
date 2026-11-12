@@ -636,10 +636,10 @@ export const createInit = ({
 				}
 				if (answers.consumerKey && !("DARAJA_CONSUMER_SECRET" in project.env)) {
 					answers.consumerSecret = answer(
-						await optionalText(
-							prompts.text,
-							"Sandbox consumer secret (leave empty to skip)",
-						),
+						await prompts.password({
+							message: "Sandbox consumer secret (leave empty to skip)",
+							mask: "•",
+						}),
 						rerun(),
 					);
 				}
