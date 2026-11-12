@@ -10,6 +10,7 @@ import {
 	findIdempotencyReplay,
 	idempotencyRequestHashes,
 	readIdempotencyKey,
+	renewIdempotencyLock,
 	settleIdempotencyFailure,
 } from "@/core/idempotency";
 
@@ -29,6 +30,7 @@ export type RouteIdempotency<TResponse> = {
 	hasKey: boolean;
 	replay: RouteIdempotencyReplay<TResponse> | null;
 	complete: (responseBody: TResponse, responseStatus: number) => Promise<void>;
+	renew: () => Promise<void>;
 	fail: (error: unknown) => Promise<unknown>;
 };
 
@@ -36,6 +38,7 @@ const unclaimed = {
 	hasKey: false,
 	replay: null,
 	complete: async () => {},
+	renew: async () => {},
 	fail: async (error: unknown) => error,
 };
 
@@ -100,7 +103,8 @@ export const claimOptionalIdempotencyKey = async <TResponse>(
 		};
 	}
 
-	const { recordId, lockToken } = claim;
+	const { recordId } = claim;
+	let { lockToken } = claim;
 	return {
 		hasKey: true,
 		replay: null,
@@ -110,6 +114,12 @@ export const claimOptionalIdempotencyKey = async <TResponse>(
 				lockToken,
 				responseBody,
 				responseStatus,
+			});
+		},
+		renew: async () => {
+			lockToken = await renewIdempotencyLock(ctx.context, {
+				recordId,
+				lockToken,
 			});
 		},
 		fail: async (error) => {

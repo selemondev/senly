@@ -340,6 +340,20 @@ export const completeIdempotencyRecord = async (
 	return record;
 };
 
+export const renewIdempotencyLock = async (
+	ctx: IdempotencyStoreContext,
+	params: { recordId: string; lockToken: number },
+): Promise<number> => {
+	const lockedUntil = new Date(realClock.now().getTime() + DEFAULT_LOCK_MS);
+	const record = await ctx.internalAdapter.updateIdempotencyRecordIfCurrent(
+		params.recordId,
+		new Date(params.lockToken),
+		{ status: IdempotencyRecordStatus.PENDING, locked_until: lockedUntil },
+	);
+	if (!record) throw new IdempotencyOwnershipLostError(params.recordId);
+	return lockedUntil.getTime();
+};
+
 export const settleIdempotencyFailure = async (
 	ctx: IdempotencySettleContext,
 	params: {
