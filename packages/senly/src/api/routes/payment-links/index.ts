@@ -36,7 +36,7 @@ import {
 	claimIdempotencyRecord,
 	completeIdempotencyRecord,
 	findIdempotencyReplay,
-	hashIdempotencyRequest,
+	idempotencyRequestHashes,
 	readIdempotencyKey,
 	settleIdempotencyFailure,
 } from "@/core/idempotency";
@@ -388,7 +388,7 @@ export const createPaymentLink = (rateLimiter: RateLimiters) =>
 			if (!idempotencyKey) {
 				throw new IdempotencyKeyRequiredError(idempotencyScope);
 			}
-			const requestHash = hashIdempotencyRequest({
+			const requestHashes = idempotencyRequestHashes({
 				line_items: body.line_items,
 				success_url: body.success_url,
 				cancel_url: body.cancel_url,
@@ -401,7 +401,7 @@ export const createPaymentLink = (rateLimiter: RateLimiters) =>
 			const replay = await findIdempotencyReplay(ctx.context, {
 				scope: idempotencyScope,
 				key: idempotencyKey,
-				requestHash,
+				...requestHashes,
 			});
 			if (replay) {
 				return ctx.json(replayedBody<PaymentLinkCreated>(replay.response), {
@@ -482,7 +482,7 @@ export const createPaymentLink = (rateLimiter: RateLimiters) =>
 			const idempotency = await claimIdempotencyRecord(ctx.context, {
 				scope: idempotencyScope,
 				key: idempotencyKey,
-				requestHash,
+				...requestHashes,
 			});
 			if (idempotency.kind === "replay") {
 				return ctx.json(
