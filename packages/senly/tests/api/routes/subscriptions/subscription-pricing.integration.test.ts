@@ -280,7 +280,7 @@ describe.skipIf(skip !== null)(
 			const period = await kit.internalAdapter.advanceSubscriptionPeriod(
 				subscriptionId,
 				{
-					expectedStatus: SubscriptionStatus.TRIALING,
+					expectedStatuses: [SubscriptionStatus.TRIALING],
 					newStatus: SubscriptionStatus.ACTIVE,
 				},
 			);

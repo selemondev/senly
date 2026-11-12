@@ -120,15 +120,15 @@ describe.skipIf(skip !== null)("metering guards (real PostgreSQL)", () => {
 
 	const recordEvent = (externalId: string, eventName: string) =>
 		kit.internalAdapter
-			.createUsageEvent(
-				usageEventCreateSchema.parse({
+			.createUsageEvent({
+				...usageEventCreateSchema.parse({
 					external_customer_id: externalId,
 					event_name: eventName,
 					properties: { quantity: 10 },
 					idempotency_key: `usage-${randomUUID()}`,
-					timestamp: new Date(),
 				}),
-			)
+				timestamp: new Date(),
+			})
 			.then(
 				() => "recorded",
 				(error: { errorCode?: string }) => error.errorCode ?? "error",
@@ -171,7 +171,7 @@ describe.skipIf(skip !== null)("metering guards (real PostgreSQL)", () => {
 
 		const invoice = await runWithTransaction(kit.adapter, async () => {
 			await kit.internalAdapter.advanceSubscriptionPeriod(subscription.id, {
-				expectedStatus: SubscriptionStatus.ACTIVE,
+				expectedStatuses: [SubscriptionStatus.ACTIVE],
 				expectedPeriodEnd: periodEnd,
 			});
 			const renewal = await kit.internalAdapter.createRenewalInvoice(

@@ -29,6 +29,7 @@ import type {
 } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import type { DirectEndpoint } from "@/test-support/direct-endpoint";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -167,7 +168,6 @@ describe.skipIf(skip !== null)(
 			result_code: 0,
 			result_description: "The service request is processed successfully.",
 			amount,
-			raw_callback: {},
 		});
 
 		const callback = (data: PaymentCallbackJobData) =>
@@ -304,11 +304,7 @@ describe.skipIf(skip !== null)(
 				PaymentIntentStatus.PROCESSING,
 			);
 			const canceled = (await (
-				(await (
-					cancelPaymentIntent(rateLimiters) as (
-						input: Record<string, unknown>,
-					) => Promise<unknown>
-				)({
+				(await (cancelPaymentIntent(rateLimiters) as DirectEndpoint)({
 					method: "POST",
 					params: { id: addPrefix("payment_intents", intentId) },
 					body: {},

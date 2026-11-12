@@ -29,6 +29,7 @@ import type {
 } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import type { DirectEndpoint } from "@/test-support/direct-endpoint";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -233,11 +234,7 @@ describe.skipIf(skip !== null)(
 		test("a merchant cancel racing the success callback of an open prompt still captures the payment once", async () => {
 			const { intentId, invoiceId } = await seedProcessingIntent(3000);
 			const cancel = () =>
-				(
-					cancelPaymentIntent(rateLimiters) as (
-						input: Record<string, unknown>,
-					) => Promise<unknown>
-				)({
+				(cancelPaymentIntent(rateLimiters) as DirectEndpoint)({
 					method: "POST",
 					params: { id: addPrefix("payment_intents", intentId) },
 					body: { cancellation_reason: "requested_by_customer" },

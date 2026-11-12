@@ -8,6 +8,7 @@ import {
 	Price,
 	Product,
 	ProrationBehavior,
+	RefundStatus,
 } from "@senly/shared";
 import {
 	afterAll,
@@ -30,6 +31,7 @@ import { createRefund } from "@/core/api/routes/refunds/index";
 import { createSubscriptionItem } from "@/core/api/routes/subscription-items/index";
 import { assignSubscriptionSeat } from "@/core/api/routes/subscription-seats/index";
 import { createSubscription } from "@/core/api/routes/subscriptions/index";
+import type { ModelName } from "@/core/db/hooks/model-map";
 import { stripPrefix } from "@/core/db/utils";
 import { purgeExpiredIdempotencyRecords } from "@/core/idempotency";
 import { createQueues } from "@/core/queue/queues/queue.config";
@@ -181,7 +183,7 @@ describe.skipIf(skip !== null)(
 			});
 		};
 
-		const countRows = async (model: string, field: string, value: string) =>
+		const countRows = async (model: ModelName, field: string, value: string) =>
 			(await kit.adapter.findMany({ model, where: [{ field, value }] })).length;
 
 		const refundRoute = async (): Promise<RouteUnderTest> => {
@@ -833,10 +835,12 @@ describe.skipIf(skip !== null)(
 				const body = { payment_intent_id: intent.id, amount: 20_000 };
 
 				const refused = await post("/refunds", body, "second-refund");
-				await kit.internalAdapter.updateRefund(inFlight.body.id ?? "", {
-					status: "CANCELED",
-					canceled_at: new Date(),
-				});
+				const canceled = await kit.internalAdapter.updateRefundStatusIfCurrent(
+					inFlight.body.id ?? "",
+					[RefundStatus.PENDING, RefundStatus.PROCESSING],
+					{ status: RefundStatus.CANCELED, canceled_at: new Date() },
+				);
+				expect(canceled?.status).toBe(RefundStatus.CANCELED);
 				const retry = await post("/refunds", body, "second-refund");
 
 				expect(refused.body.error?.code).toBe("REFUND_ALREADY_IN_FLIGHT");

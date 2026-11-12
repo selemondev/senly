@@ -236,7 +236,11 @@ describe("discord oauthCallback", () => {
 		expect(calls.getCurrentUser).toEqual(["user-access-token"]);
 
 		expect(upserts).toHaveLength(1);
-		const link = upserts[0] as Record<string, string>;
+		const link = upserts[0] as {
+			external_id: string;
+			access_token: string;
+			refresh_token: string;
+		};
 		expect(link.external_id).toBe(DISCORD_USER_ID);
 		expect(isSealed(link.access_token)).toBe(true);
 		expect(isSealed(link.refresh_token)).toBe(true);

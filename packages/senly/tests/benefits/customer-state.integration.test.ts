@@ -311,9 +311,10 @@ describe.skipIf(skip !== null)("buildCustomerState (real PostgreSQL)", () => {
 		const customer = await seedCustomer();
 		const benefit = await seedBenefit(BenefitType.FILE_DOWNLOADS);
 		await grantForPayment(customer.id, benefit.id);
+		const storageKey = `benefits/${stripPrefix(benefit.id)}/guide.pdf`;
 		const file = await kit.internalAdapter.createBenefitFile({
 			benefit_id: benefit.id,
-			storage_key: `benefits/${stripPrefix(benefit.id)}/guide.pdf`,
+			storage_key: storageKey,
 			filename: "guide.pdf",
 			size: 2048,
 		});
@@ -324,7 +325,7 @@ describe.skipIf(skip !== null)("buildCustomerState (real PostgreSQL)", () => {
 			type: "FILE_DOWNLOADS",
 			files: [{ id: file.id, filename: "guide.pdf", size: 2048 }],
 		});
-		expect(JSON.stringify(entry)).not.toContain(file.storage_key);
+		expect(JSON.stringify(entry)).not.toContain(storageKey);
 	});
 
 	test("DISCORD reads PENDING and unlinked before any fulfillment row, then the row's status and the link", async () => {

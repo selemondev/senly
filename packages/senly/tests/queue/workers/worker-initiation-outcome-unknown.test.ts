@@ -7,7 +7,9 @@ import { processStkCallback } from "@/core/providers/daraja/process";
 import { handlePaymentInitiation } from "@/core/queue/workers/worker";
 import { createRuntimeEvents } from "@/core/runtime/events";
 import type { InternalAdapter } from "@/core/types/context";
+import type { SenlyOptions } from "@/core/types/init";
 import type { $fetch } from "@/core/utils/fetch";
+import { DEFAULT_VERSION } from "@/core/utils/version";
 import { withInitiationClaim } from "@/test-support/initiation-claim";
 
 const workerContext = {
@@ -136,6 +138,7 @@ describe("STK push that outlives the circuit-breaker timeout", () => {
 			{
 				internalAdapter: adapter as unknown as InternalAdapter,
 				internalQueues: recordingQueues().queues as never,
+				options: { version: DEFAULT_VERSION } as SenlyOptions,
 			},
 			stkSuccessCallback(1),
 		);
@@ -180,6 +183,7 @@ describe("STK callback for a CheckoutRequestID Senly never stored", () => {
 			context: {
 				internalAdapter: internalAdapter as unknown as InternalAdapter,
 				internalQueues: queues as never,
+				options: { version: DEFAULT_VERSION } as SenlyOptions,
 			},
 		};
 	};

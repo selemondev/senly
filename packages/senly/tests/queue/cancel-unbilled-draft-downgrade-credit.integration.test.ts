@@ -41,20 +41,21 @@ describe.skipIf(skip !== null)(
 					tax: 16,
 				}),
 			);
-			const [basic, pro] = await Promise.all(
-				[10_000, 20_000].map((unitAmount) =>
-					kit.internalAdapter.createPrice(
-						priceCreateSchema.parse({
-							product_id: product.id,
-							unit_amount: unitAmount,
-							currency: Currency.KES,
-							type: Price.RECURRING,
-							billing_interval: "MONTH",
-							billing_interval_count: 1,
-						}),
-					),
-				),
-			);
+			const createMonthlyPrice = (unitAmount: number) =>
+				kit.internalAdapter.createPrice(
+					priceCreateSchema.parse({
+						product_id: product.id,
+						unit_amount: unitAmount,
+						currency: Currency.KES,
+						type: Price.RECURRING,
+						billing_interval: "MONTH",
+						billing_interval_count: 1,
+					}),
+				);
+			const [basic, pro] = await Promise.all([
+				createMonthlyPrice(10_000),
+				createMonthlyPrice(20_000),
+			]);
 			const customer = await kit.internalAdapter.createCustomer({
 				email: `unbilled-draft-${Date.now()}@example.com`,
 				first_name: "Njeri",

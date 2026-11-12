@@ -68,7 +68,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 						audit: { actor_type: AuditActor.SYSTEM },
 					}),
 				).then(
-					(voided) => voided?.invoice.status ?? null,
+					async (voided) => (await voided)?.invoice.status ?? null,
 					(error: unknown) => {
 						const cause = error instanceof EndpointError ? error.cause : error;
 						return cause && typeof cause === "object" && "errorCode" in cause

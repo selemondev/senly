@@ -270,7 +270,6 @@ describe.skipIf(skip !== null)(
 				amount: 3_700,
 				provider_event_id: `stk-${randomUUID()}`,
 				provider_event_payload_hash: `hash-${randomUUID()}`,
-				raw_callback: {},
 			};
 			await handlePaymentCallbackDurable(
 				callback,
