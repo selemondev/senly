@@ -2,6 +2,8 @@ import { createLogContext } from "@senly/logger";
 import { PaymentProviders } from "@senly/shared";
 import CircuitBreaker from "opossum";
 
+import { isFinalProviderRefusal } from "@/core/providers/daraja/initiation-outcome";
+
 import { createWebhookCircuitBreakers } from "./webhook-circuit-breaker";
 
 export const DARAJA_CALL_TIMEOUT_MS = 30_000;
@@ -32,6 +34,7 @@ export const createProviderCircuitBreakers = () => {
 		rollingCountTimeout: 60_000,
 		rollingCountBuckets: 6,
 		volumeThreshold: 5,
+		errorFilter: isFinalProviderRefusal,
 	});
 
 	for (const breaker of [darajaFn]) {
