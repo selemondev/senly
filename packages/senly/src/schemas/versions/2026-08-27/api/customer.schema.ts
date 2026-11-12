@@ -24,7 +24,7 @@ const ExternalIdSchema = z
 export const customerCreateSchema = z.object({
 	id: z.uuid({ version: "v7" }).optional(),
 	phone_number: PhoneNumberSchema.optional(),
-	first_name: z.string().min(1, "First name is required").max(50),
+	first_name: z.string().trim().min(1, "First name is required").max(50),
 	last_name: z.string().min(1).max(50).optional(),
 	email: z.email("Enter a valid email address"),
 	external_id: ExternalIdSchema.optional(),
@@ -42,7 +42,7 @@ export const customerRetrieveSchema = z.object({
 /** `external_id` can be changed or cleared. */
 export const customerUpdateSchema = z
 	.object({
-		first_name: z.string().min(1).max(50).optional(),
+		first_name: z.string().trim().min(1).max(50).optional(),
 		last_name: z.string().min(1).max(50).optional(),
 		email: z.email("Enter a valid email address").optional(),
 		phone_number: PhoneNumberSchema.optional(),
