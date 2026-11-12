@@ -115,43 +115,54 @@ describe.skipIf(skip !== null)(
 			await kit.reset();
 		});
 
-		test("a checkout session for a valid 91-character customer email is created with status 201", async () => {
-			const product = await kit.internalAdapter.createProduct(
-				productCreateRequestSchema.parse({
-					name: "Annual course",
-					type: Product.SERVICE,
-				}),
-			);
-			const price = await kit.internalAdapter.createPrice(
-				priceCreateSchema.parse({
-					product_id: product.id,
-					unit_amount: 30_000,
-					currency: Currency.KES,
-					type: Price.ONE_TIME,
-				}),
-			);
-			const email =
-				"achieng.otieno.accounts.payable@procurement-office.kenyatta-national-hospital.example.co.ke";
+		test.each([
+			[
+				91,
+				"achieng.otieno.accounts.payable@procurement-office.kenyatta-national-hospital.example.co.ke",
+			],
+			[
+				254,
+				`${"a".repeat(64)}@${"b".repeat(63)}.${"c".repeat(63)}.${"d".repeat(55)}.co.ke`,
+			],
+		])(
+			"a checkout session for a valid %i-character customer email is created with status 201",
+			async (length, email) => {
+				const product = await kit.internalAdapter.createProduct(
+					productCreateRequestSchema.parse({
+						name: "Annual course",
+						type: Product.SERVICE,
+					}),
+				);
+				const price = await kit.internalAdapter.createPrice(
+					priceCreateSchema.parse({
+						product_id: product.id,
+						unit_amount: 30_000,
+						currency: Currency.KES,
+						type: Price.ONE_TIME,
+					}),
+				);
 
-			const outcome = await send(
-				createCheckoutSession(rateLimiters),
-				{
-					body: {
-						mode: CheckoutSessionMode.PAYMENT,
-						customer_email: email,
-						success_url: "/billing/success",
-						cancel_url: "/billing/cancel",
-						line_items: [{ price_id: price.id, quantity: 1 }],
+				const outcome = await send(
+					createCheckoutSession(rateLimiters),
+					{
+						body: {
+							mode: CheckoutSessionMode.PAYMENT,
+							customer_email: email,
+							success_url: "/billing/success",
+							cancel_url: "/billing/cancel",
+							line_items: [{ price_id: price.id, quantity: 1 }],
+						},
+						context,
 					},
-					context,
-				},
-				"checkout-long-email-1",
-			);
+					`checkout-long-email-${length}`,
+				);
 
-			expect({ length: email.length, outcome }).toEqual({
-				length: 91,
-				outcome: { status: 201, code: null, customer_email: email },
-			});
-		}, 60_000);
+				expect({ length: email.length, outcome }).toEqual({
+					length,
+					outcome: { status: 201, code: null, customer_email: email },
+				});
+			},
+			60_000,
+		);
 	},
 );
