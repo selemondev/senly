@@ -945,7 +945,7 @@ const runJob = (
 	plugin: ReturnType<typeof github>,
 	name: JobName,
 	ctx: SenlyPluginContext,
-) => plugin.jobs?.(ctx)[name].handler(PAYLOAD as never, ctx);
+) => plugin.jobs?.()[name].handler(PAYLOAD as never, ctx);
 
 const jsonResponse = (status: number, body?: unknown) =>
 	new Response(body === undefined ? null : JSON.stringify(body), { status });
@@ -1398,13 +1398,10 @@ describe("github deliver job metadata and invitations", () => {
 		await runJob(plugin, "deliver", ctx);
 		await expect(
 			rejection(
-				plugin.validateBenefit?.(
-					{
-						type: "GITHUB_REPOSITORY",
-						properties: { owner: "acme", repository: "widgets" },
-					},
-					ctx,
-				),
+				plugin.validateBenefit?.({
+					type: "GITHUB_REPOSITORY",
+					properties: { owner: "acme", repository: "widgets" },
+				}),
 			),
 		).resolves.toBeDefined();
 
@@ -1644,7 +1641,7 @@ describe("github revoke job from delivery metadata", () => {
 
 	it("retries with exponential backoff", () => {
 		const { plugin } = revokeWith();
-		expect(plugin.jobs?.(buildCtx().ctx).revoke.options).toMatchObject({
+		expect(plugin.jobs?.().revoke.options).toMatchObject({
 			attempts: 5,
 			backoff: { type: "exponential", delay: 5_000 },
 		});
@@ -1719,13 +1716,12 @@ describe("github listRepositories endpoint", () => {
 
 describe("github validateBenefit", () => {
 	const validate = (type: string, properties: Record<string, unknown>) => {
-		const { ctx } = buildCtx();
 		const plugin = github({
 			clientId: "c",
 			clientSecret: "s",
 			token: "merchant-token",
 		});
-		return plugin.validateBenefit?.({ type, properties }, ctx);
+		return plugin.validateBenefit?.({ type, properties });
 	};
 
 	it("rejects a repository owned by a personal account", async () => {

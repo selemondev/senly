@@ -122,7 +122,16 @@ describe.skipIf(skip !== null)(
 					},
 				})
 				.then(
-					(row) => String(row.provider_metadata?.provider_receipt_number),
+					(row) => {
+						const metadata = row.provider_metadata;
+						return String(
+							typeof metadata === "object" &&
+								metadata !== null &&
+								"provider_receipt_number" in metadata
+								? metadata.provider_receipt_number
+								: undefined,
+						);
+					},
 					(error: Error) => String(error.cause ?? error),
 				);
 

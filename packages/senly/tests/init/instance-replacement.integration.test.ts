@@ -4,6 +4,7 @@ import type { EmailAdapter } from "@senly/email";
 import type { LoggerOptions } from "@senly/logger";
 import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
 import { Queue } from "bullmq";
+import type { WideEvent } from "evlog";
 import { Redis } from "ioredis";
 import {
 	afterAll,
@@ -26,6 +27,9 @@ import {
 } from "@/test-support/redis-harness";
 
 const describeRedis = redisUnavailableReason() ? describe.skip : describe;
+
+const requestLogsOf = (event: WideEvent): Array<{ message?: string }> =>
+	Array.isArray(event.requestLogs) ? event.requestLogs : [];
 
 const emptyAdapterFactory = () => ({
 	async create() {
@@ -250,7 +254,7 @@ describeRedis(
 			const reloaded = await boot(second.createSenly, {
 				drains: [
 					(event) => {
-						const message = event.requestLogs?.[0]?.message;
+						const message = requestLogsOf(event)[0]?.message;
 						if (message !== "dead drain probe") return;
 						attempts += 1;
 						throw new Error("dead drain");
@@ -390,7 +394,7 @@ describeRedis(
 			const senly = await boot(createSenly, {
 				drains: [
 					(event) => {
-						delivered.push(event.requestLogs?.[0]?.message);
+						delivered.push(requestLogsOf(event)[0]?.message);
 					},
 				],
 				pipeline: { batch: { size: 1000, intervalMs: 60_000 } },

@@ -570,7 +570,6 @@ describe.skipIf(skip !== null)("agent purchase flow (real PostgreSQL)", () => {
 			result_code: 0,
 			result_description: "Processed",
 			amount: order.total_amount,
-			raw_callback: {},
 		};
 		let transactionCalls = 0;
 		const rollbackAfterCheckoutAdapter: typeof kit.adapter = {

@@ -55,11 +55,11 @@ describeRedis("queue setup from createSenly options", () => {
 
 	let redis: TestRedis;
 	let client: Redis;
-	let senly: Payment<never> | undefined;
+	let senly: Payment | undefined;
 
 	const boot = async (options: Pick<SenlyOptions, "email" | "queues">) => {
 		// SAFETY: the stub adapter implements only the factory shape, which a studio boot never invokes.
-		senly = await createSenly({
+		senly = await createSenly<SenlyOptions>({
 			appName: "queue-boot-test",
 			baseURL: "http://127.0.0.1:0",
 			secret:

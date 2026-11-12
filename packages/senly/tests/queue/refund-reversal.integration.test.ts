@@ -40,6 +40,7 @@ import {
 } from "@/core/queue/workers/worker";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
+import type { DirectEndpoint } from "@/test-support/direct-endpoint";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -65,7 +66,6 @@ const darajaError = (code: string, status: number) => {
 	throw new Error("DarajaProviderError did not throw");
 };
 
-type DirectEndpoint = (input: Record<string, unknown>) => Promise<unknown>;
 type RefundBody = { id: string; amount: number; status: string };
 type Outcome = { status: number; code: string | null; body: RefundBody | null };
 

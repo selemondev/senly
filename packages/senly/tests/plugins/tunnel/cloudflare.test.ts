@@ -49,7 +49,7 @@ describe("createCloudflareClient", () => {
 
 		const found = await client.findTunnelByName("senly-app");
 		expect(found?.id).toBe("t1");
-		expect(requests[0].path).toContain(
+		expect(requests[0]?.path).toContain(
 			"/accounts/acct1/cfd_tunnel?name=senly-app&is_deleted=false",
 		);
 

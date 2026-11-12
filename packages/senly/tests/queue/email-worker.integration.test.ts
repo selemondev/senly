@@ -41,6 +41,7 @@ const INVOICE_PAID: EmailJobData = {
 		invoice_id: "in_email_worker",
 		invoice_number: "INV-0042",
 		amount_paid: 150_000,
+		receipt_link: null,
 	},
 };
 

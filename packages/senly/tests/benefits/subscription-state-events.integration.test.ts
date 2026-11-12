@@ -100,7 +100,7 @@ describe.skipIf(skip !== null)(
 				options: { version: DEFAULT_VERSION },
 				version: DEFAULT_VERSION,
 				appName: "test",
-				dunning: resolveDunningConfig(),
+				dunning: resolveDunningConfig(undefined),
 				baseURL: "https://merchant.example.com",
 				tunnelURL: "",
 				adapter: kit.adapter,
@@ -279,7 +279,6 @@ describe.skipIf(skip !== null)(
 					result_description:
 						resultCode === 0 ? "Success" : "Request cancelled",
 					amount: AMOUNT,
-					raw_callback: {},
 				},
 				context,
 				kit.internalAdapter,

@@ -76,7 +76,6 @@ describe.skipIf(skip !== null)(
 			result_code: 0,
 			result_description: "The service request is processed successfully.",
 			amount: reportedAmount,
-			raw_callback: {},
 		});
 
 		const rowCount = async (table: string): Promise<number> => {

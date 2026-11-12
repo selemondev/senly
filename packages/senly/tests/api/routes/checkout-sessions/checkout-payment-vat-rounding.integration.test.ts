@@ -76,7 +76,7 @@ describe.skipIf(skip !== null)(
 				)
 			).json;
 
-			const session = await created<{ public_token: string }>(
+			const session = await created<{ id: string; public_token: string }>(
 				"/checkout/sessions",
 				{
 					mode: "PAYMENT",

@@ -504,7 +504,6 @@ describe.skipIf(skip !== null)(
 						result_description:
 							"The service request is processed successfully.",
 						amount: 1_000,
-						raw_callback: {},
 					},
 					context,
 					kit.internalAdapter,
@@ -587,7 +586,6 @@ describe.skipIf(skip !== null)(
 					result_code: 0,
 					result_description: "The service request is processed successfully.",
 					amount: 1_000,
-					raw_callback: {},
 				},
 				context,
 				kit.internalAdapter,

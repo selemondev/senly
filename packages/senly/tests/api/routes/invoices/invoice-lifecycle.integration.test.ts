@@ -145,6 +145,7 @@ describe.skipIf(skip !== null)("invoice lifecycle (real PostgreSQL)", () => {
 				description: `Line ${index + 1}`,
 				quantity: 1,
 				unit_amount: unitAmount,
+				currency: Currency.KES,
 			});
 		}
 		return { customer, invoice };

@@ -27,6 +27,7 @@ import {
 import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
 import { requeueHeldCollection } from "@/core/subscriptions/resume";
 import { DEFAULT_DUNNING_CONFIG } from "@/core/subscriptions/retry-policy";
+import type { PaymentContext } from "@/core/types/context";
 import type {
 	InternalQueues,
 	InvoiceJobData,

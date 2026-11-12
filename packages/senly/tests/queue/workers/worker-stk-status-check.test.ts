@@ -30,7 +30,7 @@ const FINAL_FAILURE_CODES = [
 ];
 
 const runStatusCheck = async (resultCode: string) => {
-	const add = vi.fn(async () => ({}));
+	const add = vi.fn(async (_name: string, _job: unknown) => ({}));
 	const intentAdapter = {
 		findPaymentIntentById: async () => ({
 			id: "pi_1",
@@ -72,10 +72,7 @@ const runStatusCheck = async (resultCode: string) => {
 
 	return add.mock.calls.map(
 		([name, job]) =>
-			[name, job] as unknown as [
-				string,
-				{ type: string; data: Record<string, unknown> },
-			],
+			[name, job] as [string, { type: string; data: Record<string, unknown> }],
 	);
 };
 

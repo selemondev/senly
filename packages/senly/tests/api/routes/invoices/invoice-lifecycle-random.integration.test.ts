@@ -114,7 +114,7 @@ describe.skipIf(skip !== null)(
 				version: DEFAULT_VERSION,
 				appName: "test",
 				secret: "test-instance-secret-0123456789abcdef",
-				dunning: resolveDunningConfig(),
+				dunning: resolveDunningConfig(undefined),
 				baseURL: "https://merchant.example.com",
 				tunnelURL: "",
 				adapter: kit.adapter,
@@ -258,7 +258,12 @@ describe.skipIf(skip !== null)(
 			const pick = <T>(items: readonly T[]): T | undefined =>
 				items[Math.floor(random() * items.length)];
 
-			const customers = [];
+			const customers: {
+				customer: Awaited<
+					ReturnType<typeof kit.internalAdapter.createCustomer>
+				>;
+				methodId: string;
+			}[] = [];
 			for (let index = 0; index < 4; index += 1) {
 				const phone = `+2547110000${String(index).padStart(2, "0")}`;
 				const customer = await kit.internalAdapter.createCustomer({
@@ -339,7 +344,6 @@ describe.skipIf(skip !== null)(
 						result_code: success ? 0 : 1032,
 						result_description: success ? "Success" : "Cancelled",
 						amount: quantizeToShillingMinorUnits(intent.amount),
-						raw_callback: {},
 					},
 					context,
 					kit.internalAdapter,
@@ -400,7 +404,6 @@ describe.skipIf(skip !== null)(
 						result_code: success ? 0 : 1,
 						result_description: success ? "Success" : "Declined",
 						provider_transaction_id: success ? `REV_${refundId}` : undefined,
-						raw_callback: {},
 					},
 					context,
 					kit.internalAdapter,

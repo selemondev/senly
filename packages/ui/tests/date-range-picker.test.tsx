@@ -49,7 +49,7 @@ describe("DateRangePicker", () => {
 		const markup = renderToStaticMarkup(<DateRangePicker minDate={minDate} />);
 		const disabledDays = [
 			...markup.matchAll(/rdp-disabled[^>]*data-day="([^"]+)"/g),
-		].flatMap((m) => (m[1].startsWith("2026-09") ? [m[1]] : []));
+		].flatMap(([, day]) => (day?.startsWith("2026-09") ? [day] : []));
 
 		expect(disabledDays).toEqual(["2026-09-01", "2026-09-02", "2026-09-03"]);
 	});

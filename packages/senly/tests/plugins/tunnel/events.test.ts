@@ -1,3 +1,4 @@
+import { Currency } from "@senly/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { router } from "@/core/api";
@@ -10,7 +11,6 @@ import {
 } from "@/core/payments/progress-events";
 import { cloudflare } from "@/core/plugins/tunnel";
 import { createTunnelEventsEndpoint } from "@/core/plugins/tunnel/events";
-import type { SenlyPluginContext } from "@/core/plugins/types";
 import type { SenlyRuntimeEvents } from "@/core/runtime/events";
 import { createRuntimeEvents } from "@/core/runtime/events";
 import { tunnelEventsToken } from "@/core/security";
@@ -48,11 +48,9 @@ const makeApp = (
 ) => {
 	const { runtimeEvents, subscribers } = countingRuntimeEvents();
 	const plugin = cloudflare();
-	// SAFETY: the plugin's endpoint factory ignores its context; the route reads the request context instead.
-	const pluginCtx = { runtimeEvents } as unknown as SenlyPluginContext;
 	const tunnelEndpoints =
 		options.tunnelUrl === undefined
-			? (plugin.endpoints?.(pluginCtx) ?? {})
+			? (plugin.endpoints?.() ?? {})
 			: { events: createTunnelEventsEndpoint(() => options.tunnelUrl) };
 	// SAFETY: the events route reads only secret, runtimeEvents and the checkout lookup; the router needs options and baseURL.
 	const context = {
@@ -319,7 +317,7 @@ describe("tunnel events stream", () => {
 
 	const FULL_PHONE = /(?:2547|07)\d{8}/;
 	const CHECKOUT_REQUEST_ID = "ws_CO_31102026162045123456789";
-	const intent = { id: PAYMENT_INTENT_ID, amount: 100, currency: "KES" };
+	const intent = { id: PAYMENT_INTENT_ID, amount: 100, currency: Currency.KES };
 	const rawCallback = {
 		CallbackMetadata: {
 			Item: [{ Name: "PhoneNumber", Value: 254_712_343_813 }],
