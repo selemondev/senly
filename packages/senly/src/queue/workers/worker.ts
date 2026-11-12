@@ -44,6 +44,7 @@ import {
 	SubscriptionStatus,
 	TrialMissingPaymentMethod,
 	toKenyanPhoneNumber,
+	Transaction,
 	TransactionStatus,
 } from "@senly/shared";
 import type { Job } from "bullmq";
@@ -130,6 +131,7 @@ import {
 	dunningScanLeadDays,
 	planDunningAction,
 } from "@/core/payments/dunning-cadence";
+import { recordExternalReversal } from "@/core/payments/external-reversal";
 import { initiateProviderPayment } from "@/core/payments/initiate-provider-payment";
 import {
 	awaitsUnrecordedStkPrompt,
@@ -3489,6 +3491,39 @@ const handleRefundResultDurable = async (
 	);
 };
 
+const recordRemainderAsExternalReversal = async (
+	internalAdapter: InternalAdapter,
+	adapter: DBAdapter,
+	paymentIntentId: string,
+	writer: { apiVersion: string; requestId: string },
+): Promise<EventResponse[]> => {
+	const intent = await internalAdapter.findPaymentIntentById(paymentIntentId);
+	if (!intent) return [];
+	const remainder = computeRefundableAmount(
+		intent.amount,
+		await sumRefundAmountHeld(internalAdapter, intent.id),
+	);
+	if (remainder <= 0) return [];
+	const receipt = (
+		await internalAdapter.findTransactionsByPaymentIntent(intent.id)
+	).find(
+		(transaction) => transaction.type === Transaction.PAYMENT,
+	)?.provider_reference;
+	if (!receipt) return [];
+	return (
+		await recordExternalReversal(
+			internalAdapter,
+			adapter,
+			{
+				paymentIntentId: intent.id,
+				providerReference: receipt,
+				amount: remainder,
+			},
+			writer,
+		)
+	).events;
+};
+
 const applyRefundResult = async (
 	data: RefundResultJobData,
 	context: PaymentContext,
@@ -3514,6 +3549,7 @@ const applyRefundResult = async (
 		mapDarajaTransactionStatus(data.result_code) === TransactionStatus.FAILED;
 
 	let reclaimedBalanceEvent: EventResponse | null = null;
+	let externalReversalEvents: EventResponse[] = [];
 	const change = await (async () => {
 		try {
 			return await atomicStateChange(adapter, internalAdapter, {
@@ -3937,6 +3973,14 @@ const applyRefundResult = async (
 						context,
 						{ paymentIntentId: refund.payment_intent_id },
 					);
+					if (data.result_code === DARAJA_REVERSAL_ALREADY_REVERSED) {
+						externalReversalEvents = await recordRemainderAsExternalReversal(
+							internalAdapter,
+							adapter,
+							refund.payment_intent_id,
+							{ apiVersion, requestId: `cb:${data.provider_event_id}` },
+						);
+					}
 
 					return {
 						refund: transitioned,
@@ -3985,6 +4029,7 @@ const applyRefundResult = async (
 			});
 		} catch (error) {
 			reclaimedBalanceEvent = null;
+			externalReversalEvents = [];
 			if (isUniqueConstraintViolation(error)) {
 				return {
 					result: {
@@ -4004,6 +4049,13 @@ const applyRefundResult = async (
 		}
 	})();
 	await runCustomerBalanceEffects(context, { event: reclaimedBalanceEvent });
+	for (const event of externalReversalEvents) {
+		await runWorkerPostCommitEffects(
+			context,
+			event,
+			"refund.external_reversal",
+		);
+	}
 
 	if (change.result.conflictingRefundId) {
 		await recordCallbackOutcome(context, data.provider_callback_id, {
