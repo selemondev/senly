@@ -195,3 +195,14 @@ export const isUnsentPaymentIntent = (
 	intent.status === "REQUIRES_CONFIRMATION" &&
 	!intent.provider_transaction_id &&
 	!awaitsUnrecordedStkPrompt(intent);
+
+export const wasStkPromptSent = (
+	intent: Pick<
+		PaymentIntentResponse,
+		"status" | "provider_metadata" | "provider_transaction_id"
+	>,
+) =>
+	intent.status === "CANCELED" || intent.status === "FAILED"
+		? Boolean(intent.provider_transaction_id) ||
+			awaitsUnrecordedStkPrompt(intent)
+		: !isUnsentPaymentIntent(intent);

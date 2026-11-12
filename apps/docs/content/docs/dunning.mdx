@@ -39,6 +39,8 @@ Every prompt lands between 08:00 and 20:00 in the subscription's billing time zo
 
 A prompt time moved into the window lands in its first 60 minutes, spread per invoice by `spreadMinutes`.
 
+An invoice gets at most 3 automatic prompts per day in the billing time zone. The count includes every M-PESA prompt that reached the provider for the invoice that day, automatic or started by the customer, and leaves out prompts that failed before reaching it. A retry that would be the fourth waits for the first prompt hour of the next day, or passes without a prompt when that hour falls at or after the episode end. Payments the customer starts are never blocked by the cap.
+
 ## Emails and event
 
 Each email can be switched off under `emails` in the dunning block.
