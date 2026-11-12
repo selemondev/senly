@@ -255,7 +255,7 @@ describe.skipIf(skip !== null)(
 							max_attempts: maxDunningAttempts(DEFAULT_DUNNING_CONFIG),
 						},
 					},
-				} as Job<SubscriptionJobData>,
+				} as unknown as Job<SubscriptionJobData>,
 				kit.internalAdapter,
 				queues,
 				kit.adapter,

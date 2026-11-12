@@ -1,3 +1,4 @@
+import { Discount, DiscountDuration } from "@senly/shared";
 import { describe, expect, test } from "vitest";
 
 import { priceCheckoutLines } from "@/core/checkout/session-discount";
@@ -27,7 +28,7 @@ const line = (
 });
 
 const discount = (
-	type: "PERCENTAGE" | "FIXED_AMOUNT",
+	type: Discount,
 	value: number,
 	maximum = 0,
 ): DiscountResponse => ({
@@ -43,7 +44,7 @@ const discount = (
 	max_uses: null,
 	max_uses_per_customer: 1,
 	times_redeemed: 0,
-	duration: "ONCE",
+	duration: DiscountDuration.ONCE,
 	duration_in_months: null,
 	starts_at: null,
 	expires_at: null,
@@ -61,7 +62,12 @@ const discount = (
 describe("priceCheckoutLines", () => {
 	test("no lines price to zero totals", () => {
 		expect(
-			priceCheckoutLines([], discount("PERCENTAGE", 10), undefined, CUSTOMER),
+			priceCheckoutLines(
+				[],
+				discount(Discount.PERCENTAGE, 10),
+				undefined,
+				CUSTOMER,
+			),
 		).toEqual({
 			lines: [],
 			subtotal: 0,
@@ -97,7 +103,7 @@ describe("priceCheckoutLines", () => {
 	test("a percentage discount comes off before tax", () => {
 		const totals = priceCheckoutLines(
 			[line(10_000, 16)],
-			discount("PERCENTAGE", 20),
+			discount(Discount.PERCENTAGE, 20),
 			undefined,
 			CUSTOMER,
 		);
@@ -113,7 +119,7 @@ describe("priceCheckoutLines", () => {
 	test("a fixed discount over lines at one rate splits by largest remainder and rounds the shared tax once", () => {
 		const totals = priceCheckoutLines(
 			[line(3_333, 16), line(3_333, 16), line(3_333, 16)],
-			discount("FIXED_AMOUNT", 1_000),
+			discount(Discount.FIXED_AMOUNT, 1_000),
 			undefined,
 			CUSTOMER,
 		);
@@ -132,7 +138,7 @@ describe("priceCheckoutLines", () => {
 	test("an ineligible line takes no discount and stays out of the discount base, while lines at other rates keep their own tax", () => {
 		const totals = priceCheckoutLines(
 			[line(1_000, 16), line(1_000, 0), line(1_000, 8)],
-			discount("FIXED_AMOUNT", 300),
+			discount(Discount.FIXED_AMOUNT, 300),
 			[true, false, false],
 			CUSTOMER,
 		);
@@ -145,7 +151,7 @@ describe("priceCheckoutLines", () => {
 	test("a discount larger than the base is cut to the base and the total is 0", () => {
 		const totals = priceCheckoutLines(
 			[line(1_000, 16)],
-			discount("FIXED_AMOUNT", 5_000),
+			discount(Discount.FIXED_AMOUNT, 5_000),
 			undefined,
 			CUSTOMER,
 		);
@@ -156,7 +162,7 @@ describe("priceCheckoutLines", () => {
 	test("a maximum_discount_amount caps a percentage discount", () => {
 		const totals = priceCheckoutLines(
 			[line(10_000)],
-			discount("PERCENTAGE", 50, 1_200),
+			discount(Discount.PERCENTAGE, 50, 1_200),
 			undefined,
 			CUSTOMER,
 		);
@@ -168,7 +174,7 @@ describe("priceCheckoutLines", () => {
 		expect(
 			priceCheckoutLines(
 				[line(5)],
-				discount("PERCENTAGE", 50),
+				discount(Discount.PERCENTAGE, 50),
 				undefined,
 				CUSTOMER,
 			).discount,
@@ -184,7 +190,7 @@ describe("priceCheckoutLines", () => {
 	test("a zero-price line pays nothing and takes no discount", () => {
 		const totals = priceCheckoutLines(
 			[line(0, 16), line(1_000, 16)],
-			discount("FIXED_AMOUNT", 100),
+			discount(Discount.FIXED_AMOUNT, 100),
 			undefined,
 			CUSTOMER,
 		);
@@ -201,7 +207,7 @@ describe("priceCheckoutLines", () => {
 		test("the plugin taxes each line's net after discount and the total equals that net", () => {
 			const totals = priceCheckoutLines(
 				[line(11_600, 16)],
-				discount("FIXED_AMOUNT", 1_000),
+				discount(Discount.FIXED_AMOUNT, 1_000),
 				undefined,
 				{ ...CUSTOMER, lineTax: vatInclusive },
 			);

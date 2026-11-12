@@ -1,3 +1,4 @@
+import { PaymentIntentStatus } from "@senly/shared";
 import { describe, expect, test } from "vitest";
 
 import { wasStkPromptSent } from "@/core/payments/initiation-attempt";
@@ -125,7 +126,7 @@ describe("per-day prompt cap in planNextRetry", () => {
 
 describe("wasStkPromptSent", () => {
 	const intent = (
-		status: string,
+		status: PaymentIntentStatus,
 		providerTransactionId: string | null,
 	): Parameters<typeof wasStkPromptSent>[0] => ({
 		status,
@@ -134,14 +135,26 @@ describe("wasStkPromptSent", () => {
 	});
 
 	test("counts an intent that reached the provider", () => {
-		expect(wasStkPromptSent(intent("FAILED", "ws_CO_1"))).toBe(true);
-		expect(wasStkPromptSent(intent("PROCESSING", null))).toBe(true);
-		expect(wasStkPromptSent(intent("SUCCEEDED", "ws_CO_2"))).toBe(true);
+		expect(
+			wasStkPromptSent(intent(PaymentIntentStatus.FAILED, "ws_CO_1")),
+		).toBe(true);
+		expect(wasStkPromptSent(intent(PaymentIntentStatus.PROCESSING, null))).toBe(
+			true,
+		);
+		expect(
+			wasStkPromptSent(intent(PaymentIntentStatus.SUCCEEDED, "ws_CO_2")),
+		).toBe(true);
 	});
 
 	test("ignores an intent that failed or was canceled before any prompt", () => {
-		expect(wasStkPromptSent(intent("FAILED", null))).toBe(false);
-		expect(wasStkPromptSent(intent("CANCELED", null))).toBe(false);
-		expect(wasStkPromptSent(intent("REQUIRES_CONFIRMATION", null))).toBe(false);
+		expect(wasStkPromptSent(intent(PaymentIntentStatus.FAILED, null))).toBe(
+			false,
+		);
+		expect(wasStkPromptSent(intent(PaymentIntentStatus.CANCELED, null))).toBe(
+			false,
+		);
+		expect(
+			wasStkPromptSent(intent(PaymentIntentStatus.REQUIRES_CONFIRMATION, null)),
+		).toBe(false);
 	});
 });
