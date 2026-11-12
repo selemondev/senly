@@ -177,16 +177,11 @@ export const runInSavepoint = async <R>(fn: () => Promise<R>): Promise<R> => {
 export const queueAfterTransactionHook = async (
 	hook: () => Promise<void>,
 ): Promise<void> => {
-	return ensureAsyncStorage()
-		.then((als) => {
-			const store = als.getStore();
-			if (store?.inTransaction) {
-				store.pendingHooks.push(hook);
-				return;
-			}
-			return hook();
-		})
-		.catch(() => {
-			return hook();
-		});
+	const als = await ensureAsyncStorage().catch(() => null);
+	const store = als?.getStore();
+	if (store?.inTransaction) {
+		store.pendingHooks.push(hook);
+		return;
+	}
+	return hook();
 };
