@@ -471,6 +471,8 @@ export interface MysqlIndexPlan {
 	/** `prefix` is a character count, set only when the part is narrowed. */
 	keyParts: { column: string; prefix?: number }[];
 	expressions: string[];
+	predicate?: string;
+	predicateColumn?: string;
 }
 
 export interface MysqlTablePlan {
@@ -574,6 +576,12 @@ export const planMysqlTable = (table: TableIR): MysqlTablePlan => {
 			expressions: (unique.expressions ?? []).map((expression) =>
 				renderExpression("mysql", expression),
 			),
+			...(where && predicateColumn
+				? {
+						predicate: renderExpression("mysql", where),
+						predicateColumn,
+					}
+				: {}),
 		});
 	}
 
@@ -592,6 +600,8 @@ export interface NamedStatement {
 
 export interface IndexStatement extends NamedStatement {
 	unique: boolean;
+	predicate?: string;
+	predicateColumn?: string;
 	/** Key column names in order; absent when the key has expressions, which catalogs re-spell. */
 	columns?: string[];
 }
@@ -626,6 +636,12 @@ const renderMysqlTablePlan = (
 				index.keyParts.map((part) => part.column),
 				index.expressions,
 			),
+			...(index.predicate && index.predicateColumn
+				? {
+						predicate: index.predicate,
+						predicateColumn: truncateIdentifier(index.predicateColumn),
+					}
+				: {}),
 		})),
 	};
 };
@@ -655,6 +671,9 @@ const renderPostgresIndexes = (table: TableIR): IndexStatement[] => {
 				index.columns.map((column) => column.name),
 				index.expressions,
 			),
+			...(index.where
+				? { predicate: renderExpression(dialect, index.where) }
+				: {}),
 		})),
 		...table.uniques.map((unique) => ({
 			name: truncateIdentifier(unique.name),
@@ -664,6 +683,9 @@ const renderPostgresIndexes = (table: TableIR): IndexStatement[] => {
 				unique.columns.map((column) => column.name),
 				unique.expressions,
 			),
+			...(unique.where
+				? { predicate: renderExpression(dialect, unique.where) }
+				: {}),
 		})),
 	];
 };

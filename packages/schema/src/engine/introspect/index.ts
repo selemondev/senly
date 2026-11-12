@@ -22,6 +22,7 @@ export interface LiveIndex {
 	/** Key column names in key order; an expression part keeps its SQL text. */
 	columns: string[];
 	unique: boolean;
+	predicate?: string;
 }
 
 /** A foreign key as enforced; actions use `ReferentialAction`'s spelling. */
