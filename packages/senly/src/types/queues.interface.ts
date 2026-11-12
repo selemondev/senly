@@ -99,6 +99,11 @@ export interface C2BTransactionStatusVerificationJobData {
 	provider_callback_id?: string;
 }
 
+export interface StkReceiptVerificationJobData {
+	callback: PaymentCallbackJobData;
+	attempt: number;
+}
+
 export type PaymentJobData =
 	| { type: "payment_initiation"; data: PaymentInitiationJobData }
 	| { type: "callback"; data: PaymentCallbackJobData }
@@ -123,6 +128,10 @@ export type PaymentJobData =
 	| {
 			type: "c2b_transaction_status_verification";
 			data: C2BTransactionStatusVerificationJobData;
+	  }
+	| {
+			type: "stk_receipt_verification";
+			data: StkReceiptVerificationJobData;
 	  };
 
 export interface InvoiceFinalizeJobData {

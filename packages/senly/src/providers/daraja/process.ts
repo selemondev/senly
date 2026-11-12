@@ -62,7 +62,11 @@ import {
 	hashProviderPayload,
 	serializeProviderPayload,
 } from "../provider-events";
-import { recordRepeatedDelivery, redactCallbackBody } from "./callback-log";
+import {
+	recordRepeatedDelivery,
+	recordStkCallbackCandidate,
+	redactCallbackBody,
+} from "./callback-log";
 import {
 	buildC2BValidationResponse,
 	parseC2BCallbackBody,
@@ -83,6 +87,7 @@ import {
 	markC2BReceiptConflicting,
 	receiptC2BConfirmationBinding,
 	recordC2BContradiction,
+	recordStkReceiptContradiction,
 	recordC2BValidationBinding,
 	restoreC2BConfirmation,
 	sameC2BConfirmationBinding,
@@ -444,7 +449,7 @@ export const processStkCallback = async (
 	};
 	const providerEventId = buildDarajaStkEventFingerprint(callback);
 
-	const queuedCallback = await enqueuePaymentCallback(context.internalQueues, {
+	const callbackJob: PaymentCallbackJobData = {
 		provider: PaymentProviders.DARAJA,
 		provider_account_id: DARAJA_PROVIDER_ACCOUNT_ID,
 		payment_intent_id: paymentIntent.id,
@@ -462,6 +467,20 @@ export const processStkCallback = async (
 		result_description: callback.result_desc,
 		verify_with_provider: true,
 		...providerCallbackIdField(options?.providerCallbackId),
+	};
+	const queuedCallback = await enqueuePaymentCallback(
+		context.internalQueues,
+		callbackJob,
+	).catch(async (error: unknown) => {
+		if (callback.result_code === 0) {
+			await recordStkCallbackCandidate(context, options?.providerCallbackId, {
+				result_code: callback.result_code,
+				provider_reference: callback.checkout_request_id,
+				receipt_number: callback.provider_receipt_number,
+				amount: callback.amount,
+			});
+		}
+		throw error;
 	});
 	await recordRepeatedDelivery(
 		context,
@@ -835,6 +854,13 @@ export const processTransactionStatusResult = async (
 			intent.provider_transaction_id === callback.provider_transaction_id
 				? judgeStkReceipt(callback, intent, result)
 				: "unchecked";
+		if (verdict === "contradicted" && callback.provider_receipt_number) {
+			await recordStkReceiptContradiction(
+				context.options.redis,
+				callback.payment_intent_id,
+				callback.provider_receipt_number,
+			);
+		}
 		if (verdict !== "confirmed") {
 			context.logger?.warn(
 				verdict === "contradicted"

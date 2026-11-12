@@ -178,6 +178,29 @@ export const PAYMENT_TEMPLATES = [
 		},
 	},
 	{
+		id: "stk_receipt_verification",
+		label: "Check STK payment receipt",
+		name: `payment:stk_receipt_verify:${DARAJA}`,
+		data: {
+			type: "stk_receipt_verification",
+			data: {
+				attempt: 0,
+				callback: {
+					provider: DARAJA,
+					provider_account_id: PROVIDER_ACCOUNT,
+					payment_intent_id: INTENT,
+					provider_transaction_id: CHECKOUT_REQUEST,
+					provider_event_id: `${DARAJA}:${CHECKOUT_REQUEST}`,
+					provider_event_payload_hash: PAYLOAD_HASH,
+					provider_receipt_number: RECEIPT,
+					amount: 1500,
+					result_code: 0,
+					result_description: "The service request is processed successfully.",
+				},
+			},
+		},
+	},
+	{
 		id: "status_poll",
 		label: "Poll stuck payments",
 		name: "poll-stuck-payments",
