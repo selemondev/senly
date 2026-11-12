@@ -8887,6 +8887,33 @@ export const createInternalAdapter = (
 					},
 				);
 				if (!result) return null;
+				if (
+					!creditDraft &&
+					result.pending_proration_adjustment + result.pending_proration_tax < 0
+				) {
+					const credited = await creditPendingInvoice(
+						subscriptionId,
+						{
+							net: -result.pending_proration_adjustment,
+							tax: -result.pending_proration_tax,
+						},
+						{
+							description: "Proration credit",
+							period_start: current.current_period_start,
+							period_end: endedAt,
+							metadata: {
+								proration_behavior: ProrationBehavior.CREATE_PRORATIONS,
+							},
+						},
+					);
+					if (credited) {
+						await adjustPendingProration(
+							subscriptionId,
+							credited.appliedNet,
+							credited.appliedTax,
+						);
+					}
+				}
 				await updateMany(
 					"invoices",
 					[
