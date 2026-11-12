@@ -29,6 +29,7 @@
     "lint:dependencies": "knip && knip --production",
     "lint:fix": "oxlint --fix",
     "test": "vitest run",
+    "test:packed": "bun run build && vitest run --project packed",
     "test:watch": "vitest",
     "test:e2e": "turbo run test:e2e",
     "typecheck": "tsc --build --force",

@@ -10,6 +10,21 @@ const frameworkProjects =
 		? [resolve(repoRoot, "packages/svelte"), resolve(repoRoot, "packages/vue")]
 		: [];
 
+const packedProjects =
+	resolve(process.cwd()) === resolve(repoRoot)
+		? [
+				{
+					extends: true,
+					test: {
+						name: "packed",
+						include: ["packages/senly/tests/packaging/packed-packages.test.ts"],
+						testTimeout: 300_000,
+						hookTimeout: 300_000,
+					},
+				},
+			]
+		: [];
+
 export default defineConfig({
 	resolve: {
 		alias: {
@@ -31,10 +46,12 @@ export default defineConfig({
 						...configDefaults.exclude,
 						"packages/svelte/**",
 						"packages/vue/**",
+						"**/packed-packages.test.ts",
 					],
 				},
 			},
 			...frameworkProjects,
+			...packedProjects,
 		],
 	},
 });
