@@ -267,6 +267,7 @@ export const explainNodeSchema: z.ZodType<ExplainNode> = z.lazy(() =>
 export const databaseErrorCodeSchema = z.enum([
 	"no_sql_access",
 	"unsupported_dialect",
+	"console_unavailable",
 	"unknown_table",
 	"unknown_column",
 	"invalid_query",

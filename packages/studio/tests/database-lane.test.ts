@@ -466,6 +466,12 @@ type DriverRows = {
 type PgQuery = { text: string; values: readonly unknown[]; rowMode?: "array" };
 
 const answer = (text: string): DriverRows => {
+	if (text === "select 1; select 2") {
+		throw Object.assign(
+			new Error("cannot insert multiple commands into a prepared statement"),
+			{ code: "42601" },
+		);
+	}
 	if (text.startsWith("select pg_backend_pid")) {
 		return {
 			rows: [{ pid: 4242, own: true }],
@@ -775,6 +781,48 @@ const explainPool = (plan: unknown) => ({
 				: answer(text),
 		release: (): void => {},
 	}),
+});
+
+describe("studio sql console single-command probe", () => {
+	it("remembers nothing when the probe dies on a connection error, and runs once the next probe answers", async () => {
+		let probes = 0;
+		const pool = {
+			connect: async () => ({
+				query: async ({ text }: PgQuery): Promise<DriverRows> => {
+					if (text === "select 1; select 2") {
+						probes += 1;
+						if (probes === 1) {
+							throw Object.assign(
+								new Error(
+									"terminating connection due to administrator command",
+								),
+								{ code: "57P01" },
+							);
+						}
+					}
+					return answer(text);
+				},
+				release: (): void => {},
+			}),
+		};
+		const lane = createDatabaseLane({ database: pool, readOnly: true });
+		try {
+			const first = await rejection(() =>
+				lane.query({ sql: "select 1 as n", runId: "run-probe0001" }),
+			);
+			expect(first.code).toBe("query_failed");
+			expect(first.message).toContain("terminating connection");
+
+			const second = await lane.query({
+				sql: "select 1 as n",
+				runId: "run-probe0002",
+			});
+			expect(second.statements).toHaveLength(1);
+			expect(probes).toBe(2);
+		} finally {
+			await lane.close();
+		}
+	});
 });
 
 describe("studio sql console explain depth cap", () => {
