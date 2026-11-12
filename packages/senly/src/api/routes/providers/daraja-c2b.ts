@@ -81,6 +81,7 @@ import {
 	closeCallbackLog,
 	openCallbackLog,
 	recordRepeatedDelivery,
+	redactCallbackBody,
 } from "@/core/providers/daraja/callback-log";
 import { c2bCallbackSchema } from "@/core/providers/daraja/contracts";
 import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
@@ -93,8 +94,9 @@ import {
 } from "@/core/providers/daraja/process";
 import { isSimulatorRequest } from "@/core/providers/daraja/simulator/deliver";
 import {
-	type C2BConfirmationBinding,
-	c2bConfirmationBinding,
+	type C2BConflictEvidence,
+	c2bConflictEvidence,
+	c2bReceiptCallback,
 	c2bVerificationMarker,
 	isC2BConflictRecorded,
 	isConflictingC2BReceipt,
@@ -103,11 +105,13 @@ import {
 	receiptC2BConfirmationBinding,
 	recordC2BConfirmationBinding,
 	sameC2BConfirmationBinding,
+	storedC2BBinding,
 	shouldWriteC2BConflictMarker,
 	type UnverifiedC2BReason,
 } from "@/core/providers/daraja/status-query";
 import type {
 	C2BCallbackBody,
+	ParsedC2BCallback,
 	ParsedPullTransaction,
 } from "@/core/providers/daraja/types";
 import {
@@ -319,8 +323,18 @@ type C2BConfirmationAtomicResult = {
 	storedUnmatched?: boolean;
 };
 
-// STRUCTURAL: `rawBody` is whatever Safaricom posted, stored verbatim as the receipt's audit payload.
+const c2bReceiptRawPayload = (
+	secret: string,
+	callback: ParsedC2BCallback,
+	rawBody: unknown,
+) => ({
+	callback: c2bReceiptCallback(callback, secret),
+	// SAFETY: redactCallbackBody maps the posted JSON object to a JSON object.
+	payload: redactCallbackBody(rawBody) as Record<string, unknown>,
+});
+
 const buildC2BReceiptInput = (
+	secret: string,
 	result: C2BProcessResult,
 	rawBody: unknown,
 	links?: {
@@ -348,10 +362,7 @@ const buildC2BReceiptInput = (
 	matched_invoice_id: links?.invoiceId ?? result.invoice_id,
 	payment_intent_id: links?.paymentIntentId ?? result.payment_intent_id,
 	transaction_record_id: links?.transactionId ?? result.transaction_record_id,
-	raw_payload: {
-		callback: result.callback,
-		payload: rawBody as Record<string, unknown>,
-	},
+	raw_payload: c2bReceiptRawPayload(secret, result.callback, rawBody),
 });
 
 const primaryC2BEvent = (events: CreateEventInput[]) =>
@@ -361,10 +372,11 @@ const primaryC2BEvent = (events: CreateEventInput[]) =>
 	null;
 
 const unlinkedC2BReceiptInput = (
+	secret: string,
 	result: C2BProcessResult,
 	rawBody: unknown,
 ) => ({
-	...buildC2BReceiptInput(result, rawBody),
+	...buildC2BReceiptInput(secret, result, rawBody),
 	matched_invoice_id: undefined,
 	payment_intent_id: undefined,
 	transaction_record_id: undefined,
@@ -375,7 +387,11 @@ const storeVerifiedC2BReceipt = (
 	result: C2BProcessResult,
 	existingReceipt: PaymentReceiptRecord | null,
 ) => {
-	const verified = unlinkedC2BReceiptInput(result, ctx.body);
+	const verified = unlinkedC2BReceiptInput(
+		ctx.context.secret,
+		result,
+		ctx.body,
+	);
 	return !existingReceipt
 		? ctx.context.internalAdapter.createPaymentReceipt(verified)
 		: isUnverifiedPaymentReceipt(existingReceipt)
@@ -653,7 +669,7 @@ const confirmMatchedDarajaC2BPaymentOnce = async (
 				const duplicate = Boolean(receipt);
 				if (!receipt) {
 					receipt = await ctx.context.internalAdapter.createPaymentReceipt(
-						buildC2BReceiptInput(result, ctx.body, {
+						buildC2BReceiptInput(ctx.context.secret, result, ctx.body, {
 							invoiceId: invoice.id,
 							paymentIntentId: paymentIntent.id,
 						}),
@@ -799,7 +815,11 @@ const confirmMatchedDarajaC2BPaymentOnce = async (
 						payment_intent_id: paymentIntent.id,
 						transaction_record_id: transaction.id,
 					};
-					const verified = buildC2BReceiptInput(result, ctx.body);
+					const verified = buildC2BReceiptInput(
+						ctx.context.secret,
+						result,
+						ctx.body,
+					);
 					receipt = await ctx.context.internalAdapter.updatePaymentReceipt(
 						receipt.id,
 						receiptUnverified
@@ -996,7 +1016,7 @@ const storeUnmatchedC2BReceipt = async (
 				execute: async () => {
 					const receipt =
 						await ctx.context.internalAdapter.createPaymentReceipt(
-							buildC2BReceiptInput(result, body),
+							buildC2BReceiptInput(ctx.context.secret, result, body),
 						);
 					return (await claimStkC2BReceipt(ctx, receipt)) ?? receipt;
 				},
@@ -1038,7 +1058,7 @@ const storeUnmatchedC2BReceipt = async (
 const resolveC2BPaymentPhoneNumber = async (
 	internalAdapter: InternalAdapter,
 	invoice: InvoiceResponse,
-	callback: Pick<ParsedC2BCallback, "msisdn" | "normalized_msisdn">,
+	callback: Pick<ParsedC2BCallback, "msisdn"> & { normalized_msisdn?: string },
 ) => {
 	const customer = await internalAdapter.findCustomerById(invoice.customer_id);
 	const invoicePaymentMethod = invoice.payment_method_id
@@ -1117,10 +1137,11 @@ export const settleC2BConfirmationBody = async (
 										? null
 										: {
 												amount: result.callback.transaction_amount,
-												raw_payload: {
-													callback: result.callback,
-													payload: body,
-												},
+												raw_payload: c2bReceiptRawPayload(
+													ctx.context.secret,
+													result.callback,
+													body,
+												),
 											},
 							);
 						return verified &&
@@ -1166,7 +1187,7 @@ const relabelUnverifiedC2BReceipt = async (
 	ctx: GenericEndpointContext,
 	transactionId: string,
 	reason: UnverifiedC2BReason,
-	confirmations: C2BConfirmationBinding[],
+	confirmations: C2BConflictEvidence[],
 ) => {
 	const receipt =
 		await ctx.context.internalAdapter.findPaymentReceiptByProviderTransactionId(
@@ -1203,12 +1224,12 @@ export const recordUnverifiedC2BConfirmation = async (
 	ctx: GenericEndpointContext,
 	body: C2BCallbackBody,
 	reason: UnverifiedC2BReason,
-	confirmations: C2BConfirmationBinding[] = [],
+	confirmations: C2BConflictEvidence[] = [],
 ): Promise<"stored" | "duplicate"> => {
 	const result = await processC2BConfirmation(ctx.context, body, {
 		holdForVerification: true,
 	});
-	const receipt = buildC2BReceiptInput(result, body);
+	const receipt = buildC2BReceiptInput(ctx.context.secret, result, body);
 	try {
 		await atomicStateChange(ctx.context.adapter, ctx.context.internalAdapter, {
 			execute: () =>
@@ -1704,15 +1725,18 @@ export const receiveDarajaC2BConfirmation = () =>
 										PaymentProviders.DARAJA,
 										result.callback.transaction_id,
 									);
-						const current = c2bConfirmationBinding(result.callback);
+						const current = storedC2BBinding(
+							result.callback,
+							ctx.context.secret,
+						);
 						const stored = receipt
-							? receiptC2BConfirmationBinding(receipt)
+							? receiptC2BConfirmationBinding(receipt, ctx.context.secret)
 							: null;
 						const first =
 							binding.kind === "conflict"
 								? binding.first
 								: stored && !sameC2BConfirmationBinding(stored, current)
-									? stored
+									? c2bConflictEvidence(stored)
 									: null;
 						const conflictDetails = {
 							details: {
@@ -1798,7 +1822,7 @@ export const receiveDarajaC2BConfirmation = () =>
 								ctx,
 								c2bCallbackSchema.parse(ctx.body),
 								"conflicting_confirmations",
-								[first, current],
+								[first, c2bConflictEvidence(current)],
 							);
 							callbackOutcome = {
 								...confirmationFields,
@@ -1818,7 +1842,7 @@ export const receiveDarajaC2BConfirmation = () =>
 								(await markC2BReceiptConflicting(
 									ctx.context.internalAdapter,
 									receipt.id,
-									[first, current],
+									[first, c2bConflictEvidence(current)],
 								)) ?? receipt;
 							callbackOutcome = {
 								...confirmationFields,
