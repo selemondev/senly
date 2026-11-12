@@ -39,6 +39,7 @@ import { getDurationMs } from "@/core/api/utils/request-timing";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { realClock } from "@/core/context/clock";
 import { violatesConstraint } from "@/core/idempotency";
+import { maskPhoneNumber } from "@/core/payments/progress-events";
 import type {
 	PaymentMethodAttachRequest,
 	PaymentMethodCreateRequest,
@@ -361,7 +362,7 @@ export const createPaymentMethod = (rateLimiter: RateLimiters) =>
 
 				if (existing) {
 					throw new ApiError(
-						`A payment method with phone number '${phone_number}' already exists for this customer`,
+						`A payment method with phone number '${maskPhoneNumber(phone_number)}' already exists for this customer`,
 						"PAYMENT_METHOD_ALREADY_EXISTS",
 						409,
 						{ payment_method_id: existing.id },
@@ -905,7 +906,7 @@ export const attachPaymentMethod = (rateLimiter: RateLimiters) =>
 
 				if (duplicate) {
 					throw new ApiError(
-						`Customer '${customer_id}' already has a payment method with phone number '${existing.phone_number}'`,
+						`Customer '${customer_id}' already has a payment method with phone number '${maskPhoneNumber(existing.phone_number)}'`,
 						"PAYMENT_METHOD_ALREADY_EXISTS",
 						409,
 						{ payment_method_id: duplicate.id },
