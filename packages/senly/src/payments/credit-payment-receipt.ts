@@ -640,22 +640,25 @@ export const creditPaymentReceipt = async (
 			}
 
 			const receiptNumber = row.provider_transaction_id;
-			const created = await internalAdapter.createPaymentIntent({
-				amount: row.amount,
-				currency: Currency.KES,
-				phone_number:
-					input.phoneNumber ??
-					row.normalized_payer_phone_number ??
-					customer.phone_number ??
-					row.payer_phone_number.slice(0, 20),
-				customer_id: customerId,
-				provider: PaymentProviders.DARAJA,
-				description: `Paybill payment ${receiptNumber} kept as customer balance`,
-				metadata: {
-					kind: "balance_funding",
-					payment_receipt_id: publicReceiptId,
+			const created = await internalAdapter.createPaymentIntent(
+				{
+					amount: row.amount,
+					currency: Currency.KES,
+					phone_number:
+						input.phoneNumber ??
+						row.normalized_payer_phone_number ??
+						customer.phone_number ??
+						row.payer_phone_number.slice(0, 20),
+					customer_id: customerId,
+					provider: PaymentProviders.DARAJA,
+					description: `Paybill payment ${receiptNumber} kept as customer balance`,
+					metadata: {
+						kind: "balance_funding",
+						payment_receipt_id: publicReceiptId,
+					},
 				},
-			});
+				{ allowAboveMpesaLimit: true },
+			);
 			const paymentIntent =
 				await internalAdapter.updatePaymentIntentStatusIfCurrent(
 					created.id,

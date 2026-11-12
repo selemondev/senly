@@ -240,16 +240,19 @@ export const ensureInvoicePaymentIntent = async (
 				)) ?? undefined)
 			: undefined;
 
-	const paymentIntent = await internalAdapter.createPaymentIntent({
-		amount,
-		currency: Currency.KES,
-		phone_number: phoneNumber,
-		customer_id: invoice.customer_id,
-		provider: PaymentProviders.DARAJA,
-		description: getInvoicePaymentDescription(invoice),
-		invoice_id: invoice.id,
-		subscription_id: invoice.subscription_id ?? undefined,
-	});
+	const paymentIntent = await internalAdapter.createPaymentIntent(
+		{
+			amount,
+			currency: Currency.KES,
+			phone_number: phoneNumber,
+			customer_id: invoice.customer_id,
+			provider: PaymentProviders.DARAJA,
+			description: getInvoicePaymentDescription(invoice),
+			invoice_id: invoice.id,
+			subscription_id: invoice.subscription_id ?? undefined,
+		},
+		{ allowAboveMpesaLimit: true },
+	);
 
 	return {
 		paymentIntent,
@@ -1478,7 +1481,6 @@ export const receiveDarajaC2BConfirmation = () =>
 									schema: errorSchema("invalid_request_error", [
 										"INVALID_JSON",
 										"C2B_CONFIRMATION_INVOICE_MISSING",
-										"PAYMENT_AMOUNT_EXCEEDS_LIMIT",
 									]),
 								},
 							},
