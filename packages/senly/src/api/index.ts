@@ -1,4 +1,5 @@
 import { ApiError, EndpointError } from "@senly/errors";
+import { isProductionEnv } from "@senly/std-env";
 import type {
 	EndpointContext,
 	EndpointOptions,
@@ -841,13 +842,14 @@ const createReferenceEndpoint = (flat: Record<string, unknown>) => {
 		}),
 	) as Parameters<typeof generator>[0];
 
-	return createEndpoint(
-		"/reference",
-		{ method: "GET" },
-		async () =>
-			new Response(getHTML(await generator(documented), REFERENCE_PAGE), {
-				headers: { "Content-Type": "text/html" },
-			}),
+	return createEndpoint("/reference", { method: "GET" }, async () =>
+		isProductionEnv()
+			? new Response("The API reference is served outside production.", {
+					headers: { "Content-Type": "text/plain; charset=utf-8" },
+				})
+			: new Response(getHTML(await generator(documented), REFERENCE_PAGE), {
+					headers: { "Content-Type": "text/html" },
+				}),
 	);
 };
 
