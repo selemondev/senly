@@ -44,8 +44,8 @@ export const priceCheckoutLines = (
 	options: {
 		invoicePricing?: boolean;
 		lineTax?: LineTaxCalculator;
-		customerId?: string;
-	} = {},
+		customerId: string;
+	},
 ): CheckoutTotals => {
 	const base = lines.reduce(
 		(sum, line, index) =>
@@ -54,17 +54,32 @@ export const priceCheckoutLines = (
 	);
 	const applied = discount ? calculateDiscountAmount(discount, base) : 0;
 	if (options.invoicePricing) {
+		const invoiceLineTax = options.lineTax
+			? {
+					calculator: options.lineTax,
+					customerId: addPrefix("customers", stripPrefix(options.customerId)),
+				}
+			: undefined;
 		const pricing = priceInvoiceLines(
 			lines.map((line, index) => ({
-				amount: line.amount,
+				amount: line.price_amount,
 				taxRate: line.tax_rate,
 				discountable: eligible[index] ?? false,
+				...(invoiceLineTax && {
+					taxSubject: {
+						productId: addPrefix("products", stripPrefix(line.product_id)),
+						priceId: line.price_id,
+						currency: line.currency,
+					},
+				}),
 			})),
 			applied,
+			invoiceLineTax,
 		);
 		return {
 			lines: lines.map((line, index) => ({
 				...line,
+				amount: pricing.lines[index]?.amount ?? line.amount,
 				discount_amount: pricing.lines[index]?.discount_amount ?? 0,
 				tax_amount: pricing.lines[index]?.tax_amount ?? 0,
 			})),
