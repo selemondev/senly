@@ -1,7 +1,11 @@
+import { TestClockStatus } from "@senly/shared";
 import { Kysely, PostgresDialect } from "kysely";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { kyselyAdapter } from "@/core/db/adapters/kysely-adapter/kysely-adapter";
+import { mergeCanonicalTableMetadata } from "@/core/db/canonical-table-metadata";
+import { getTables } from "@/core/db/get-tables";
+import type { ModelName } from "@/core/db/hooks";
 import type { DBAdapter } from "@/core/types/db/adapter";
 import type { SenlyOptions } from "@/core/types/init";
 import type { TestDatabase } from "@/test-support/pg-harness";
@@ -23,7 +27,7 @@ const PRICE = "00000000-0000-4000-8000-0000000000e1";
 const testClock = (name: string) => ({
 	name,
 	frozen_time: new Date("2026-01-01T00:00:00.000Z"),
-	status: "READY" as const,
+	status: TestClockStatus.READY,
 	outcome_queue: {},
 	simulated_results: {},
 	updated_at: new Date("2026-01-01T00:00:00.000Z"),
@@ -76,6 +80,164 @@ describeIntegration("adapter create", () => {
 	beforeEach(async () => {
 		await database.reset();
 	});
+
+	const randomUuid = () => crypto.randomUUID();
+
+	interface ColumnInfo {
+		name: string;
+		dataType: string;
+		udt: string;
+		nullable: boolean;
+		hasDefault: boolean;
+	}
+
+	const columnsOf = async (table: string): Promise<ColumnInfo[]> => {
+		const { rows } = await database.pool.query<{
+			column_name: string;
+			data_type: string;
+			udt_name: string;
+			is_nullable: string;
+			column_default: string | null;
+		}>(
+			`select column_name, data_type, udt_name, is_nullable, column_default
+			 from information_schema.columns
+			 where table_schema = 'public' and table_name = $1
+			 order by ordinal_position`,
+			[table],
+		);
+		return rows.map((row) => ({
+			name: row.column_name,
+			dataType: row.data_type,
+			udt: row.udt_name,
+			nullable: row.is_nullable === "YES",
+			hasDefault: row.column_default !== null,
+		}));
+	};
+
+	const parentOf = async (table: string, column: string) => {
+		const { rows } = await database.pool.query<{ parent: string }>(
+			`select c.confrelid::regclass::text as parent
+			 from pg_constraint c
+			 join pg_attribute a on a.attrelid = c.conrelid and a.attnum = any (c.conkey)
+			 where c.contype = 'f' and c.conrelid = $1::regclass
+			   and array_length(c.conkey, 1) = 1 and a.attname = $2`,
+			[`public.${table}`, column],
+		);
+		return rows[0]?.parent.replaceAll('"', "");
+	};
+
+	const filler = async (column: ColumnInfo): Promise<unknown> => {
+		if (column.dataType === "ARRAY") return [];
+		if (column.dataType === "USER-DEFINED") {
+			const { rows } = await database.pool.query<{ label: string }>(
+				`select enumlabel as label from pg_enum e join pg_type t on t.oid = e.enumtypid
+				 where t.typname = $1 order by e.enumsortorder limit 1`,
+				[column.udt],
+			);
+			return rows[0]?.label;
+		}
+		switch (column.dataType) {
+			case "uuid":
+				return randomUuid();
+			case "integer":
+			case "bigint":
+			case "smallint":
+			case "numeric":
+				return 1;
+			case "boolean":
+				return false;
+			case "json":
+			case "jsonb":
+				return {};
+			case "date":
+				return "2026-01-01";
+			case "timestamp with time zone":
+			case "timestamp without time zone":
+				return new Date(
+					column.name.endsWith("_end")
+						? "2026-02-01T00:00:00.000Z"
+						: "2026-01-01T00:00:00.000Z",
+				);
+			default:
+				return column.name === "currency"
+					? "KES"
+					: `x${randomUuid().slice(0, 8)}`;
+		}
+	};
+
+	const insertParent = async (table: string): Promise<string> => {
+		const columns = await columnsOf(table);
+		const names: string[] = [];
+		const values: unknown[] = [];
+		for (const column of columns) {
+			if (column.nullable || column.hasDefault) continue;
+			names.push(column.name);
+			values.push(
+				column.name === "id" && column.dataType === "uuid"
+					? randomUuid()
+					: await filler(column),
+			);
+		}
+		if (
+			columns.some(
+				(column) => column.name === "id" && column.dataType === "uuid",
+			) &&
+			!names.includes("id")
+		) {
+			names.push("id");
+			values.push(randomUuid());
+		}
+		const client = await database.pool.connect();
+		try {
+			await client.query("set session_replication_role = replica");
+			const { rows } = await client.query<{ id: string }>(
+				`insert into "${table}" (${names.map((name) => `"${name}"`).join(", ")})
+				 values (${names.map((_, index) => `$${index + 1}`).join(", ")})
+				 returning id`,
+				values.map((value) =>
+					value !== null &&
+					typeof value === "object" &&
+					!(value instanceof Date)
+						? JSON.stringify(value)
+						: value,
+				),
+			);
+			return String(rows[0]?.id);
+		} finally {
+			await client.query("reset session_replication_role");
+			client.release();
+		}
+	};
+
+	const rowFor = async (table: string, columns: ColumnInfo[]) => {
+		const data: Record<string, unknown> = {};
+		for (const column of columns) {
+			if (column.nullable || column.hasDefault) continue;
+			if (["id", "created_at", "updated_at"].includes(column.name)) continue;
+			const parent = await parentOf(table, column.name);
+			data[column.name] = parent
+				? await insertParent(parent)
+				: await filler(column);
+		}
+		return data;
+	};
+
+	const modelsWithTimestamps = async () => {
+		const models = Object.values(
+			mergeCanonicalTableMetadata(getTables()) as Record<
+				string,
+				{ modelName: string }
+			>,
+		);
+		const found: string[] = [];
+		for (const model of models) {
+			const names = (await columnsOf(model.modelName)).map((c) => c.name);
+			if (names.includes("updated_at") && names.includes("created_at")) {
+				found.push(model.modelName);
+			}
+		}
+		return found.toSorted();
+	};
 
 	describe.each(adapters)("%s", (_name, adapterOf) => {
 		it("generates a UUIDv7 id when the row has none and reads it back", async () => {
@@ -151,5 +313,67 @@ describeIntegration("adapter create", () => {
 			expect(Number.isSafeInteger(created.id)).toBe(true);
 			expect(created.id).toBeGreaterThan(0);
 		}, 30_000);
+
+		it("stamps updated_at equal to created_at on every table without an explicit updated_at", async () => {
+			const tables = await modelsWithTimestamps();
+			expect(tables.length).toBeGreaterThan(0);
+			expect(tables).toEqual(
+				expect.arrayContaining([
+					"credit_notes",
+					"customer_portal_sessions",
+					"entitlement_overrides",
+					"usage_alerts",
+				]),
+			);
+
+			const mismatches: string[] = [];
+			const verified: string[] = [];
+			for (const table of tables) {
+				const columns = await columnsOf(table);
+				let created: Record<string, unknown> | undefined;
+				try {
+					const data = await rowFor(table, columns);
+					if (table === "usage_alerts")
+						data.meter_id = await insertParent("meters");
+					const id = columns.find((column) => column.name === "id");
+					if (id && id.dataType === "uuid" && !id.hasDefault && !data.id) {
+						data.id = randomUuid();
+					}
+					created = (await adapterOf().create({
+						// SAFETY: `table` comes from the migrated schema, every table of which is a registered model.
+						model: table as ModelName,
+						data,
+						forceAllowId: "id" in data,
+					})) as Record<string, unknown>;
+				} catch (error) {
+					const text = String(error) + String((error as Error).cause ?? "");
+					if (text.includes('column "updated_at"')) mismatches.push(table);
+					continue;
+				}
+				verified.push(table);
+				const { rows } = await database.pool.query<{
+					created_at: Date;
+					updated_at: Date;
+				}>(`select created_at, updated_at from "${table}" limit 1`);
+				const row = rows[0];
+				if (
+					!row ||
+					created === undefined ||
+					row.updated_at.getTime() !== row.created_at.getTime()
+				) {
+					mismatches.push(table);
+				}
+				await database.pool.query(`delete from "${table}"`);
+			}
+			expect(mismatches).toEqual([]);
+			expect(verified).toEqual(
+				expect.arrayContaining([
+					"credit_notes",
+					"customer_portal_sessions",
+					"entitlement_overrides",
+					"usage_alerts",
+				]),
+			);
+		}, 120_000);
 	});
 });

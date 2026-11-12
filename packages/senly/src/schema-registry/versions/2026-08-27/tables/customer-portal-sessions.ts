@@ -8,7 +8,11 @@ export const customerPortalSessionSchema = defineTable(
 		expiresAt: column.timestamptz("expires_at").notNull(),
 		revokedAt: column.timestamptz("revoked_at"),
 		createdAt: column.timestamptz("created_at").defaultNow().notNull(),
-		updatedAt: column.timestamptz("updated_at").notNull().runtimeOnUpdateNow(),
+		updatedAt: column
+			.timestamptz("updated_at")
+			.defaultNow()
+			.notNull()
+			.runtimeOnUpdateNow(),
 	},
 	(table) => ({
 		customerPortalSessionsCustomerIdxIndex: index(

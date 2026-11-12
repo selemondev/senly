@@ -54,7 +54,11 @@ export const creditNoteSchema = defineTable(
 		metadata: column.json("metadata"),
 		voidedAt: column.timestamptz("voided_at"),
 		createdAt: column.timestamptz("created_at").defaultNow().notNull(),
-		updatedAt: column.timestamptz("updated_at").notNull().runtimeOnUpdateNow(),
+		updatedAt: column
+			.timestamptz("updated_at")
+			.defaultNow()
+			.notNull()
+			.runtimeOnUpdateNow(),
 	},
 	(table) => ({
 		creditNotesNumberIdx: unique("credit_notes_number_idx").on(table.number),

@@ -65,7 +65,7 @@ export const creditNoteSchema: any = pgTable(
 			mode: "date",
 		})
 			.notNull()
-			.$onUpdateFn(() => new Date()),
+			.defaultNow(),
 	},
 	(table) => [
 		foreignKey({
