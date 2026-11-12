@@ -54,7 +54,7 @@ export interface DoctorDeps {
 const ROUTE_PROBE = "/reference";
 const ROUTE_TIMEOUT_MS = 2000;
 const DATABASE_TIMEOUT_MS = 5000;
-const MIN_NODE = { major: 20, minor: 12 };
+const MIN_NODE_MAJOR = 24;
 const rerun = (): string => cli("doctor");
 
 const PROVIDER_KEYS = [
@@ -123,17 +123,13 @@ export const checkRuntime = (
 	versions: { node: string; bun?: string } = process.versions,
 ): Check => {
 	if (versions.bun !== undefined) return pass("runtime", `Bun ${versions.bun}`);
-	const [major = 0, minor = 0] = versions.node.split(".").map(Number);
-	if (
-		major > MIN_NODE.major ||
-		(major === MIN_NODE.major && minor >= MIN_NODE.minor)
-	)
-		return pass("runtime", `Node ${versions.node}`);
+	const [major = 0] = versions.node.split(".").map(Number);
+	if (major >= MIN_NODE_MAJOR) return pass("runtime", `Node ${versions.node}`);
 	return {
 		id: "runtime",
 		status: "fail",
 		message: `Node ${versions.node} is too old`,
-		fix: `install Node ${MIN_NODE.major}.${MIN_NODE.minor} or later, then rerun ${rerun()}`,
+		fix: `install Node ${MIN_NODE_MAJOR} or later, then rerun ${rerun()}`,
 	};
 };
 

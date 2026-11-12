@@ -25,7 +25,7 @@ yarn dlx @senly/cli <command>
 bunx @senly/cli <command>
 ```
 
-The CLI runs on Node 20.12 or later and on Bun. Add `--help` to any command to list its flags, or run `npx @senly/cli --version` to print the version. `init` and `agents` print and write commands with your project's package manager, such as `bunx @senly/cli migrate` in a Bun project. Other fix lines use the runner you started the CLI with, so under `pnpm dlx` they read `pnpm dlx @senly/cli ...`.
+The CLI runs on Node 24 or later and on Bun. Add `--help` to any command to list its flags, or run `npx @senly/cli --version` to print the version. `init` and `agents` print and write commands with your project's package manager, such as `bunx @senly/cli migrate` in a Bun project. Other fix lines use the runner you started the CLI with, so under `pnpm dlx` they read `pnpm dlx @senly/cli ...`.
 
 | Command                 | What it does                                                    |
 | ----------------------- | --------------------------------------------------------------- |
@@ -581,7 +581,7 @@ bunx @senly/cli doctor
 
 | Check            | What it looks at                                                                                                                                                                              |
 | ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Runtime          | Node 20.12 or later, or Bun.                                                                                                                                                                  |
+| Runtime          | Node 24 or later, or Bun.                                                                                                                                                                     |
 | Config           | Your billing file is found and loads.                                                                                                                                                         |
 | Webhook secret   | `SENLY_WEBHOOK_SECRET` is set, or the `secret` option, but not both, and it decodes to 24 to 64 bytes.                                                                                        |
 | Database         | The database in your billing file answers.                                                                                                                                                    |
