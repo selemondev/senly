@@ -1359,12 +1359,22 @@ const legacyPhoneMismatch = (
 	return Boolean(reported && expected && reported !== expected);
 };
 
+const STK_CALLBACK_OUTAGE_RETRY_MS = 15 * 60_000;
 const STK_CALLBACK_VERIFY_DELAYS_MS = [
 	30_000,
 	2 * 60_000,
 	5 * 60_000,
-	15 * 60_000,
+	STK_CALLBACK_OUTAGE_RETRY_MS,
 ] as const;
+const STK_CALLBACK_OUTAGE_LIMIT_MS = 24 * 60 * 60_000;
+const STK_CALLBACK_BOUNDED_ATTEMPTS = STK_CALLBACK_VERIFY_DELAYS_MS.length + 1;
+const STK_CALLBACK_OUTAGE_ATTEMPTS =
+	STK_CALLBACK_BOUNDED_ATTEMPTS +
+	Math.ceil(
+		(STK_CALLBACK_OUTAGE_LIMIT_MS -
+			STK_CALLBACK_VERIFY_DELAYS_MS.reduce((sum, delay) => sum + delay, 0)) /
+			STK_CALLBACK_OUTAGE_RETRY_MS,
+	);
 
 const rescheduleStkCallbackVerification = async (
 	data: PaymentCallbackJobData,
@@ -1378,7 +1388,14 @@ const rescheduleStkCallbackVerification = async (
 		outcome,
 	});
 	const attempt = data.verification_attempt ?? 0;
-	const delay = STK_CALLBACK_VERIFY_DELAYS_MS[attempt];
+	const nowMs = realClock.now().getTime();
+	const startedAt = data.verification_started_at ?? nowMs;
+	const outage = outcome === "unavailable";
+	const delay =
+		STK_CALLBACK_VERIFY_DELAYS_MS[attempt] ??
+		(outage && nowMs - startedAt < STK_CALLBACK_OUTAGE_LIMIT_MS
+			? STK_CALLBACK_OUTAGE_RETRY_MS
+			: undefined);
 	const fields = {
 		payment: { paymentIntentId: data.payment_intent_id },
 		provider: {
@@ -1401,13 +1418,19 @@ const rescheduleStkCallbackVerification = async (
 	}
 	await enqueuePaymentCallback(
 		queues,
-		{ ...data, verification_attempt: attempt + 1 },
+		{
+			...data,
+			verification_attempt: attempt + 1,
+			verification_started_at: startedAt,
+		},
 		{ jobId: `cb-${data.provider_event_id}-v${attempt + 1}`, delay },
 	);
 	emitPaymentProgress(context, PaymentProgress.RETRY_SCHEDULED, paymentIntent, {
 		attempt: attempt + 2,
-		max_attempts: STK_CALLBACK_VERIFY_DELAYS_MS.length + 1,
-		next_attempt_at: new Date(realClock.now().getTime() + delay).toISOString(),
+		max_attempts: outage
+			? STK_CALLBACK_OUTAGE_ATTEMPTS
+			: STK_CALLBACK_BOUNDED_ATTEMPTS,
+		next_attempt_at: new Date(nowMs + delay).toISOString(),
 	});
 };
 
@@ -1493,7 +1516,7 @@ const confirmStkCallbackWithDaraja = async (
 			context,
 			verifier.queues,
 			paymentIntent,
-			"unavailable",
+			"refused",
 			`STK query not accepted (${queryResult.ResponseCode}): ${queryResult.ResponseDescription}`,
 		);
 		return false;

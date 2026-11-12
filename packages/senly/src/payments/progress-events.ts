@@ -20,6 +20,7 @@ export type PaymentVerificationOutcome =
 	| "succeeded"
 	| "failed"
 	| "pending"
+	| "refused"
 	| "unavailable";
 
 export type PaymentProgressDetails = {
