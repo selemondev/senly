@@ -210,6 +210,7 @@ describe.skipIf(skip !== null)(
 			const [balance] = await kit.internalAdapter.findMeterCreditBalances(
 				customer.id,
 				[meter.id],
+				new Date(),
 			);
 			const {
 				rows: [row],
