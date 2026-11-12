@@ -229,7 +229,6 @@ describe("tunnel events stream", () => {
 			paymentIntentId: "pi_11111111-1111-4111-8111-111111111111",
 			amount: 500,
 			currency: "KES",
-			reference: "ws_CO_1",
 		});
 		expect(parseFrame(text, "payment.cancelled")).toMatchObject({
 			amount: 900,
@@ -395,10 +394,10 @@ describe("tunnel events stream", () => {
 			phone: "07••••3813",
 			checkoutSessionId: CHECKOUT_SESSION_ID,
 		});
-		expect(parseFrame(text, "payment.prompt_accepted")).toMatchObject({
-			paymentIntentId: PAYMENT_INTENT_ID,
-			reference: CHECKOUT_REQUEST_ID,
-		});
+		const accepted = parseFrame(text, "payment.prompt_accepted");
+		expect(accepted).toMatchObject({ paymentIntentId: PAYMENT_INTENT_ID });
+		expect(accepted).not.toHaveProperty("reference");
+		expect(text).not.toContain(CHECKOUT_REQUEST_ID);
 		expect(parseFrame(text, "payment.verified")).toMatchObject({
 			paymentIntentId: PAYMENT_INTENT_ID,
 			outcome: "pending",
