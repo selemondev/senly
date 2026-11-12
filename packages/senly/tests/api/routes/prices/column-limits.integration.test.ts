@@ -248,7 +248,7 @@ describe.skipIf(skip !== null)(
 						body: productBody(productBodies[field]!(INT32_MAX)),
 					});
 
-					expect(result.status).toBe(200);
+					expect(result.status).toBe(201);
 					expect(result.body).toMatchObject({ object: "product" });
 				},
 			);

@@ -72,7 +72,7 @@ describe.skipIf(unavailable !== null)(
 				"/subscriptions",
 				subscribeBody(customerId, priceIds),
 			);
-			expect(result.status, JSON.stringify(result.json)).toBe(200);
+			expect(result.status, JSON.stringify(result.json)).toBe(201);
 			return result.json;
 		};
 

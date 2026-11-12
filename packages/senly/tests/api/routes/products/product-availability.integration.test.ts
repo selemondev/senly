@@ -169,9 +169,9 @@ describe.skipIf(unavailable !== null)(
 			const currentMonthly = await monthlyPrice(current.id);
 
 			const existing = await subscribe(customer.id, retiredMonthly.id);
-			expect(existing.status, JSON.stringify(existing.json)).toBe(200);
+			expect(existing.status, JSON.stringify(existing.json)).toBe(201);
 			const other = await subscribe(customer.id, currentMonthly.id);
-			expect(other.status, JSON.stringify(other.json)).toBe(200);
+			expect(other.status, JSON.stringify(other.json)).toBe(201);
 			const otherItem = other.json.items[0];
 			if (!otherItem) throw new Error("Expected a subscription item");
 

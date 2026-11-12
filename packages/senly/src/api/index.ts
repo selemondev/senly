@@ -1075,7 +1075,8 @@ export function createPaymentEndpoint<
 			);
 
 			if (responseSchema && "parse" in (responseSchema as object)) {
-				return (responseSchema as z.ZodTypeAny).parse(payload);
+				const parsed = (responseSchema as z.ZodTypeAny).parse(payload);
+				return payload === result ? parsed : { ...result, body: parsed };
 			}
 
 			return result;

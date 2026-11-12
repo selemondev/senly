@@ -51,7 +51,7 @@ describe.skipIf(skip !== null)(
 				customer_id: customer.id,
 				collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
 			});
-			expect(draft.status, JSON.stringify(draft.json)).toBe(200);
+			expect(draft.status, JSON.stringify(draft.json)).toBe(201);
 			const item = await app.request("POST", "/invoice_line_items", {
 				invoice_id: draft.json.id,
 				description: "Annual licence",
