@@ -22,20 +22,16 @@ afterEach(() => {
 });
 
 describe("the router's /reference page in production", () => {
-	test("loads no third-party script without a pinned integrity hash on the billing origin", async () => {
+	test("answers a plain-text notice with no script", async () => {
 		vi.stubEnv("NODE_ENV", "production");
 		const response = await router(productionContext).handler(
 			new Request(`${productionContext.baseURL}/reference`),
 		);
-		const html = response.status === 200 ? await response.text() : "";
-		const externalScripts = [
-			...html.matchAll(/<script\b[^>]*\bsrc="https?:\/\/[^"]+"[^>]*>/g),
-		].map((match) => match[0]);
 
-		expect(
-			externalScripts.filter(
-				(tag) => !/\bintegrity="sha(256|384|512)-/.test(tag),
-			),
-		).toEqual([]);
+		expect(response.status).toBe(200);
+		expect(response.headers.get("content-type")).toContain("text/plain");
+		const body = await response.text();
+		expect(body).toBe("The API reference is served outside production.");
+		expect(body).not.toContain("<script");
 	});
 });
