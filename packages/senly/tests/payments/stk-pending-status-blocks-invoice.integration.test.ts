@@ -148,6 +148,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 					JSON.stringify({
 						checkout_request_id: CHECKOUT,
 						merchant_request_id: "mr_PENDING_24H",
+						prompt_sent_at: new Date().toISOString(),
 					}),
 				],
 			);

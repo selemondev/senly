@@ -1,6 +1,10 @@
 import { ApiError } from "@senly/errors";
 import type { ErrorGuidance } from "@senly/errors/types";
-import { PaymentIntentStatus, toKenyanPhoneNumber } from "@senly/shared";
+import {
+	AuditActor,
+	PaymentIntentStatus,
+	toKenyanPhoneNumber,
+} from "@senly/shared";
 
 import {
 	commonHeaders,
@@ -9,9 +13,16 @@ import {
 } from "@/core/api/constant";
 import type { SenlyOpenAPIMediaType } from "@/core/api/utils/openapi";
 import { errorSchema } from "@/core/api/utils/openapi-responses";
+import { atomicStateChange } from "@/core/atom/atomic-state-change";
+import { now } from "@/core/context/clock";
+import {
+	cancelUnsentPaymentIntentInTransaction,
+	runCanceledInvoicePaymentIntentEffects,
+} from "@/core/invoices/void-invoice";
 import { isUnsentPaymentIntent } from "@/core/payments/initiation-attempt";
 import { maskPhoneNumber } from "@/core/payments/progress-events";
 import { PAYMENT_PROMPT_LIMIT_EXCEEDED } from "@/core/payments/stk-prompt-limit";
+import { hasStkStatusCheckEnded } from "@/core/payments/stk-status-check";
 import type { PaymentIntentResponse } from "@/core/schemas";
 import type {
 	CheckoutSessionLineAmount,
@@ -50,14 +61,65 @@ export const OPEN_PAYMENT_INTENT_STATUSES = new Set<string>([
 	PaymentIntentStatus.PROCESSING,
 ]);
 
+export const isPaymentAttemptOpen = (
+	intent: Pick<
+		PaymentIntentResponse,
+		"status" | "last_error" | "provider_metadata" | "provider_transaction_id"
+	>,
+	nowMs: number,
+) =>
+	!RETRYABLE_PRIOR_INTENT_STATUSES.has(intent.status) &&
+	!hasStkStatusCheckEnded(intent, nowMs);
+
 export const isPromptInFlight = (
 	intent: Pick<
 		PaymentIntentResponse,
-		"status" | "provider_metadata" | "provider_transaction_id"
+		"status" | "provider_metadata" | "provider_transaction_id" | "last_error"
 	>,
-) =>
-	!RETRYABLE_PRIOR_INTENT_STATUSES.has(intent.status) &&
-	!isUnsentPaymentIntent(intent);
+	nowMs: number,
+) => isPaymentAttemptOpen(intent, nowMs) && !isUnsentPaymentIntent(intent);
+
+export const supersedeEndedPrompt = async (
+	ctx: PayRouteContext,
+	intent: PaymentIntentResponse,
+) => {
+	const { adapter, internalAdapter, requestId, version } = ctx.context;
+	const { result: canceled } = await atomicStateChange(
+		adapter,
+		internalAdapter,
+		{
+			requireTransaction: true,
+			execute: async () => {
+				await internalAdapter.lockPaymentIntent(intent.id);
+				const live = await internalAdapter.findPaymentIntentById(intent.id);
+				if (!live || !hasStkStatusCheckEnded(live, now().getTime())) {
+					return null;
+				}
+				return cancelUnsentPaymentIntentInTransaction(
+					internalAdapter,
+					live,
+					{
+						apiVersion: version,
+						requestId,
+						audit: {
+							actor_type: AuditActor.API,
+							metadata: { request_id: requestId ?? null },
+						},
+					},
+					"payment_superseded",
+				);
+			},
+			event: () => null,
+		},
+	);
+	if (canceled) {
+		await runCanceledInvoicePaymentIntentEffects(
+			ctx.context,
+			[canceled],
+			"payment_superseded",
+		);
+	}
+};
 
 /** Throws 409 `PAYMENT_IN_PROGRESS` when `intent`'s prompt is still open on a phone other than `phoneNumber`. */
 export const refusePromptOnOtherPhone = (
