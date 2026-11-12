@@ -1,4 +1,6 @@
 import type { Where } from "@/core/types/db/adapter";
+
+import { holdsPrefixedId } from "../canonical-table-metadata";
 export const toUnix = (d: Date | null) =>
 	d ? Math.floor(d.getTime() / 1000) : null;
 export const PREFIXES = {
@@ -72,14 +74,14 @@ export const stripPrefix = (id: string): string => {
 		: id;
 };
 
-const isIdField = (field: string): boolean =>
-	field === "id" || field.endsWith("_id");
-
-export const stripDataIds = <T extends Record<string, unknown>>(data: T): T => {
+export const stripDataIds = <T extends Record<string, unknown>>(
+	model: string,
+	data: T,
+): T => {
 	let changed = false;
 	const next: Record<string, unknown> = {};
 	for (const [field, value] of Object.entries(data)) {
-		if (isIdField(field) && typeof value === "string") {
+		if (typeof value === "string" && holdsPrefixedId(model, field)) {
 			const stripped = stripPrefix(value);
 			next[field] = stripped;
 			if (stripped !== value) changed = true;
@@ -93,9 +95,9 @@ export const stripDataIds = <T extends Record<string, unknown>>(data: T): T => {
 const stripWhereIdValue = (value: string | number) =>
 	typeof value === "string" ? stripPrefix(value) : value;
 
-export const stripWhereIds = (where: Where[]): Where[] => {
+export const stripWhereIds = (model: string, where: Where[]): Where[] => {
 	return where.map((w) => {
-		if (!w.field.endsWith("_id") && w.field !== "id") return w;
+		if (!holdsPrefixedId(model, w.field)) return w;
 
 		if (Array.isArray(w.value)) {
 			return {

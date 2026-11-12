@@ -156,6 +156,48 @@ const numericIdTables: ReadonlySet<string> = new Set(
 export const hasNumericId = (table: string): boolean =>
 	numericIdTables.has(table);
 
+const prefixedIdFieldsByTable = new Map<string, ReadonlySet<string>>(
+	canonicalTables.map((table) => {
+		const fields = new Set<string>();
+		for (const [propertyName, column] of Object.entries(table.columns)) {
+			const referencesNumericId = table.foreignKeys.some(
+				(foreignKey) =>
+					numericIdTables.has(foreignKey.references.table) &&
+					foreignKey.columns.some(
+						(foreignColumn) => foreignColumn.propertyName === propertyName,
+					),
+			);
+			const holdsSenlyId =
+				!column.array &&
+				(column.type === "uuid" ||
+					referencesNumericId ||
+					(propertyName === "id" && numericIdTables.has(table.name)));
+			if (!holdsSenlyId) continue;
+			fields.add(propertyName);
+			fields.add(column.name);
+		}
+		return [table.name, fields];
+	}),
+);
+
+const SENLY_IDS_IN_TEXT_COLUMNS: ReadonlyMap<
+	string,
+	ReadonlySet<string>
+> = new Map([
+	["events", new Set(["object_id"])],
+	["audit_logs", new Set(["object_id"])],
+	["ledger_entries", new Set(["source_id"])],
+]);
+
+export const holdsPrefixedId = (table: string, field: string): boolean => {
+	const fields = prefixedIdFieldsByTable.get(table);
+	if (!fields) return field === "id" || field.endsWith("_id");
+	return (
+		fields.has(field) ||
+		(SENLY_IDS_IN_TEXT_COLUMNS.get(table)?.has(field) ?? false)
+	);
+};
+
 const singularModelName = (name: string): string =>
 	name.endsWith("ies")
 		? `${name.slice(0, -3)}y`
