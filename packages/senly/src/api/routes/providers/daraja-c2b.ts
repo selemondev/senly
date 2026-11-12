@@ -1035,6 +1035,31 @@ const storeUnmatchedC2BReceipt = async (
 	}
 };
 
+const resolveC2BPaymentPhoneNumber = async (
+	internalAdapter: InternalAdapter,
+	invoice: InvoiceResponse,
+	callback: Pick<ParsedC2BCallback, "msisdn" | "normalized_msisdn">,
+) => {
+	const customer = await internalAdapter.findCustomerById(invoice.customer_id);
+	const invoicePaymentMethod = invoice.payment_method_id
+		? await internalAdapter.findPaymentMethodById(invoice.payment_method_id)
+		: null;
+	const customerDefaultPaymentMethod = customer?.default_payment_method
+		? await internalAdapter.findPaymentMethodById(
+				customer.default_payment_method,
+			)
+		: null;
+
+	return (
+		callback.normalized_msisdn ??
+		invoicePaymentMethod?.phone_number ??
+		customerDefaultPaymentMethod?.phone_number ??
+		invoice.customer_phone ??
+		customer?.phone_number ??
+		callback.msisdn
+	);
+};
+
 export const settleC2BConfirmationBody = async (
 	ctx: GenericEndpointContext,
 	body: C2BCallbackBody,
@@ -1054,10 +1079,19 @@ export const settleC2BConfirmationBody = async (
 	}
 
 	if (result.matched && result.invoice_id && !result.handled) {
+		const invoice = await ctx.context.internalAdapter.findInvoiceById(
+			result.invoice_id,
+		);
 		const confirmation = await confirmMatchedDarajaC2BPayment(
 			{ ...ctx, body },
 			result,
-			result.callback.normalized_msisdn ?? result.callback.msisdn,
+			invoice
+				? await resolveC2BPaymentPhoneNumber(
+						ctx.context.internalAdapter,
+						invoice,
+						result.callback,
+					)
+				: (result.callback.normalized_msisdn ?? result.callback.msisdn),
 		);
 		return !confirmation
 			? "duplicate"
@@ -1846,28 +1880,11 @@ export const receiveDarajaC2BConfirmation = () =>
 						);
 					}
 
-					const customer = await ctx.context.internalAdapter.findCustomerById(
-						invoice.customer_id,
+					const paymentPhoneNumber = await resolveC2BPaymentPhoneNumber(
+						ctx.context.internalAdapter,
+						invoice,
+						result.callback,
 					);
-
-					const invoicePaymentMethod = invoice.payment_method_id
-						? await ctx.context.internalAdapter.findPaymentMethodById(
-								invoice.payment_method_id,
-							)
-						: null;
-					const customerDefaultPaymentMethod = customer?.default_payment_method
-						? await ctx.context.internalAdapter.findPaymentMethodById(
-								customer.default_payment_method,
-							)
-						: null;
-
-					const paymentPhoneNumber =
-						result.callback.normalized_msisdn ??
-						invoicePaymentMethod?.phone_number ??
-						customerDefaultPaymentMethod?.phone_number ??
-						invoice.customer_phone ??
-						customer?.phone_number ??
-						result.callback.msisdn;
 
 					if (paymentPhoneNumber) {
 						const confirmation = await confirmMatchedDarajaC2BPayment(
