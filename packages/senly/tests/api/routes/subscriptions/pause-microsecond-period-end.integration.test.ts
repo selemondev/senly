@@ -81,6 +81,29 @@ describe.skipIf(unavailable !== null)(
 			expect(paused.json.status).toBe("PAUSED");
 		}, 120_000);
 
+		it("renews an ACTIVE subscription whose current_period_end was written by SQL with microseconds", async () => {
+			const customer = await created<{ id: string }>("/customers", {
+				email: `microsecond-renew-${crypto.randomUUID().slice(0, 8)}@example.com`,
+				first_name: "Achieng",
+				phone_number: "+254708000073",
+			});
+			const subscription = await subscribe(customer.id);
+			await app.database.pool.query(
+				`update subscriptions
+				    set current_period_end = date_trunc('milliseconds', now())
+				        + interval '20 days' + interval '123 microseconds'
+				  where id = $1`,
+				[stripPrefix(subscription.id)],
+			);
+
+			const advanced =
+				await app.database.internalAdapter.advanceSubscriptionPeriod(
+					stripPrefix(subscription.id),
+				);
+
+			expect(advanced).not.toBeNull();
+		}, 120_000);
+
 		it("cancels an ACTIVE subscription immediately inside the finalization grace when its period end carries microseconds", async () => {
 			const clock = await app.clock(
 				"microsecond cancel",
