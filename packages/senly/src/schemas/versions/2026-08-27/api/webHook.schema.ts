@@ -15,6 +15,7 @@ const WebhookEventShapeSchema = z.enum(WebhookEventShape);
 const WebhookEndpointIdSchema = publicIdSchema("we");
 const HttpsUrlSchema = z
 	.url({ abort: true, error: "URL is not a valid URL." })
+	.max(600, "URL must be at most 600 characters.")
 	.superRefine((url, ctx) => {
 		const problem = findWebhookUrlProblem(url);
 		if (problem) ctx.addIssue({ code: "custom", message: problem });

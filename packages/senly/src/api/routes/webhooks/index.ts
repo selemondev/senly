@@ -97,7 +97,7 @@ const webhookEndpointSecretExample = {
 const webhookEndpointOpenApiProperties = {
 	id: publicIdOpenApi("we"),
 	object: { type: "string", enum: ["webhook_endpoint"] },
-	url: { type: "string", format: "uri" },
+	url: { type: "string", format: "uri", maxLength: 600 },
 	description: { type: "string", nullable: true },
 	enabled_events: {
 		type: "array",
@@ -297,6 +297,7 @@ export const createWebhookEndpoint = (rateLimiter: RateLimiters) =>
 										url: {
 											type: "string",
 											format: "uri",
+											maxLength: 600,
 											description:
 												"The HTTPS URL that will receive webhook POST requests",
 										},
@@ -1054,6 +1055,7 @@ export const updateWebhookEndpoint = (rateLimiter: RateLimiters) =>
 										url: {
 											type: "string",
 											format: "uri",
+											maxLength: 600,
 											description: "Updated HTTPS URL for webhook delivery",
 										},
 										description: {
