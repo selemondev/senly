@@ -127,16 +127,11 @@ export const startConnector = (options: StartConnectorOptions): Connector => {
 	const spawnChild = (): ChildProcess =>
 		spawn(
 			options.binary,
-			[
-				"tunnel",
-				"--no-autoupdate",
-				"--url",
-				options.origin,
-				"run",
-				"--token",
-				options.token,
-			],
-			{ stdio: ["ignore", "ignore", "pipe"] },
+			["tunnel", "--no-autoupdate", "--url", options.origin, "run"],
+			{
+				stdio: ["ignore", "ignore", "pipe"],
+				env: { ...process.env, TUNNEL_TOKEN: options.token },
+			},
 		);
 
 	const awaitReady = (current: ChildProcess): Promise<ConnectorOutcome> => {
