@@ -156,14 +156,26 @@ describe("payment errors from Daraja result codes", () => {
 		});
 	});
 
+	it.each([
+		["8", "merchant_balance_limit_exceeded"],
+		["1025", "invalid_request_payload"],
+		["2028", "invalid_request_payload"],
+		["8006", "customer_pin_locked"],
+		["SFC_IC0003", "invalid_request_payload"],
+	])("maps the STK final result code %s to %s", (code, expected) => {
+		expect(createPaymentError(PaymentProviders.DARAJA, code, AT).code).toBe(
+			expected,
+		);
+	});
+
 	it("keeps the raw code of an unknown Daraja result", () => {
-		const error = createPaymentError(PaymentProviders.DARAJA, " 8006 ", AT);
+		const error = createPaymentError(PaymentProviders.DARAJA, " 7777 ", AT);
 
 		expect(error).toMatchObject({
 			type: "api_error",
 			code: "unknown_error",
 			message: "M-PESA returned a result code Senly does not recognise.",
-			provider_code: "8006",
+			provider_code: "7777",
 		});
 		expect(error.action).toContain("provider_code");
 	});
