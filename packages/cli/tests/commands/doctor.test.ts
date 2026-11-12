@@ -183,14 +183,14 @@ const IDS: CheckId[] = [
 ];
 
 describe("checkRuntime", () => {
-	it.each(["20.0.0", "20.11.1", "18.20.4"])(
-		"fails Node %s, which lacks node:util styleText",
+	it.each(["20.12.0", "21.7.3", "22.3.1", "23.11.0"])(
+		"fails Node %s, which is below the Node 24 minimum",
 		(node) => {
 			expect(checkRuntime({ node })).toMatchObject({ status: "fail" });
 		},
 	);
 
-	it.each(["20.12.0", "21.0.0", "22.3.1"])("passes Node %s", (node) => {
+	it.each(["24.0.0", "24.20.1", "26.8.1"])("passes Node %s", (node) => {
 		expect(checkRuntime({ node }).status).toBe("pass");
 	});
 
