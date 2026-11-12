@@ -21,8 +21,6 @@ import {
 	integrationUnavailableReason as pgUnavailableReason,
 } from "@/test-support/pg-harness";
 
-// Trade-off: InnoDB can still abort one of 20 racing inserts as a deadlock after runWithTransaction exhausts its retries; that is a separate failure from the missing-record answer this test pins.
-const MYSQL_DEADLOCK = "ER_LOCK_DEADLOCK 1213";
 const REQUESTS = 20;
 const ROUNDS = 10;
 
@@ -135,9 +133,7 @@ describe.each(DIALECTS)("%s", (dialect, open, unavailable) => {
 				expect(
 					[...outcomes].filter(
 						(outcome) =>
-							outcome !== "released" &&
-							outcome !== "IDEMPOTENCY_IN_PROGRESS" &&
-							!outcome.endsWith(MYSQL_DEADLOCK),
+							outcome !== "released" && outcome !== "IDEMPOTENCY_IN_PROGRESS",
 					),
 				).toEqual([]);
 			}, 240_000);

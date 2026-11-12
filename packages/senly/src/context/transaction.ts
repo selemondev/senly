@@ -73,7 +73,8 @@ export const runWithAdapter = async <R, O extends SenlyOptions = SenlyOptions>(
 		});
 };
 
-const DEADLOCK_ATTEMPTS = 5;
+const DEADLOCK_ATTEMPTS = 8;
+const DEADLOCK_BACKOFF_MS = 5;
 
 const DEADLOCK_CODES: Record<string, true> = {
 	ER_LOCK_DEADLOCK: true,
@@ -158,8 +159,11 @@ export const runWithTransaction = async <R>(
 				);
 			});
 		} catch (error) {
-			if (attempt < DEADLOCK_ATTEMPTS && isDeadlock(error)) continue;
-			throw error;
+			if (attempt >= DEADLOCK_ATTEMPTS || !isDeadlock(error)) throw error;
+			await new Promise((resolve) =>
+				setTimeout(resolve, Math.random() * DEADLOCK_BACKOFF_MS * 2 ** attempt),
+			);
+			continue;
 		}
 		for (const hook of pendingHooks) {
 			await hook();
