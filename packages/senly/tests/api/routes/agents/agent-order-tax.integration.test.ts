@@ -138,7 +138,7 @@ describe.skipIf(skip !== null)(
 			);
 		};
 
-		test("quotes add each line's VAT at its product rate, rounded down like invoice lines", async () => {
+		test("quotes add each line's VAT at its product rate, rounded half up like invoices", async () => {
 			const random = mulberry32(16);
 			const rates = [undefined, 1, 8, 16, 30];
 			const prices = await Promise.all(
@@ -160,7 +160,8 @@ describe.skipIf(skip !== null)(
 					Math.floor(
 						((price.unit_amount ?? 0) *
 							(lineItems[index]?.quantity ?? 0) *
-							rate) /
+							rate +
+							50) /
 							100,
 					),
 				);

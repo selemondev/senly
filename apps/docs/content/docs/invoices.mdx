@@ -133,7 +133,7 @@ An invoice's own `partial_payments` field, `allowed` or `disallowed`, wins over 
 
 ## Line tax
 
-A product's `tax` is a whole percent from 0 to 100, set when the product is created. Each line's tax is `floor(amount × tax / 100)`, charged on top of the line amount.
+A product's `tax` is a whole percent from 0 to 100, set when the product is created. Tax is charged on top of the line amount and rounded once per rate: the lines at one rate are summed, taxed at that rate, rounded half up to a whole minor unit and split back across those lines. Checkout sessions and agent quotes use the same rule, so 3 × KES 9.99 at 16% carries KES 4.80 of tax everywhere.
 
 A plugin with `calculateLineTax` replaces that rule. It receives the line `amount`, `taxRate`, `productId`, `priceId`, `customerId` and `currency`, and returns the net `amount` and `taxAmount`.
 
