@@ -39,6 +39,7 @@ import {
 } from "@/core/api/utils/openapi-responses";
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { getDurationMs } from "@/core/api/utils/request-timing";
+import { replayedBody } from "@/core/api/utils/route-idempotency";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { now, realClock, runWithClock } from "@/core/context/clock";
 import {
@@ -415,7 +416,7 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 					requestHash,
 				});
 				if (replay) {
-					return ctx.json(replay.response as Record<string, unknown>, {
+					return ctx.json(replayedBody<RefundResponse>(replay.response), {
 						status: replay.responseStatus ?? 201,
 					});
 				}
@@ -471,9 +472,12 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 						});
 
 						if (idempotency.kind === "replay") {
-							return ctx.json(idempotency.response as Record<string, unknown>, {
-								status: idempotency.responseStatus ?? 201,
-							});
+							return ctx.json(
+								replayedBody<RefundResponse>(idempotency.response),
+								{
+									status: idempotency.responseStatus ?? 201,
+								},
+							);
 						}
 						acquiredIdempotencyRecordId = idempotency.recordId;
 						acquiredIdempotencyLockToken = idempotency.lockToken;
@@ -664,7 +668,7 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 							acquiredIdempotencyRecordId = null;
 							acquiredIdempotencyLockToken = null;
 						}
-						return ctx.json(existing as Record<string, unknown>, {
+						return ctx.json(existing, {
 							status: 201,
 						});
 					}
