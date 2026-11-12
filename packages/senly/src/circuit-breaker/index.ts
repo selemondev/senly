@@ -2,7 +2,10 @@ import { createLogContext } from "@senly/logger";
 import { PaymentProviders } from "@senly/shared";
 import CircuitBreaker from "opossum";
 
-import { isFinalProviderRefusal } from "@/core/providers/daraja/initiation-outcome";
+import {
+	isFinalProviderRefusal,
+	isSubscriberBusyRefusal,
+} from "@/core/providers/daraja/initiation-outcome";
 
 import { createWebhookCircuitBreakers } from "./webhook-circuit-breaker";
 
@@ -34,7 +37,8 @@ export const createProviderCircuitBreakers = () => {
 		rollingCountTimeout: 60_000,
 		rollingCountBuckets: 6,
 		volumeThreshold: 5,
-		errorFilter: isFinalProviderRefusal,
+		errorFilter: (cause: unknown) =>
+			isFinalProviderRefusal(cause) || isSubscriberBusyRefusal(cause),
 	});
 
 	for (const breaker of [darajaFn]) {

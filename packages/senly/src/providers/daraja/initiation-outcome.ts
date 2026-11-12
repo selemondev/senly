@@ -25,6 +25,8 @@ const INVALID_ACCESS_TOKEN_CODE = "invalid_access_token";
 
 const INVALID_CREDENTIALS_CODE = "invalid_credentials";
 
+const SUBSCRIBER_BUSY_CODE = "transaction_in_progress";
+
 const unsentFailures = new WeakSet<object>();
 
 export const markRequestNotSent = (cause: unknown): void => {
@@ -74,6 +76,11 @@ export const isFinalProviderRefusal = (cause: unknown): cause is ApiError =>
 	cause.statusCode < 500 &&
 	(cause.errorCode === INVALID_CREDENTIALS_CODE ||
 		!RETRY_LATER_STATUS_CODES.has(cause.statusCode));
+
+export const isSubscriberBusyRefusal = (cause: unknown): cause is ApiError =>
+	cause instanceof ApiError &&
+	!failedBeforeSend(cause) &&
+	cause.errorCode === SUBSCRIBER_BUSY_CODE;
 
 export const outcomeUnknownResolution = {
 	action: "reconcile",
