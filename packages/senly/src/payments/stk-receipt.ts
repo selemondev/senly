@@ -3,7 +3,7 @@ import * as z from "zod";
 
 import { runWithTransaction } from "@/core/context";
 import { nowUnix } from "@/core/context/clock";
-import { normalizePhoneNumber } from "@/core/providers/daraja/utils";
+import { tryNormalizePhoneNumber } from "@/core/providers/daraja/utils";
 import type { PaymentIntentResponse } from "@/core/schemas";
 import type { DBAdapter } from "@/core/types/db/adapter";
 
@@ -61,7 +61,7 @@ const claimPulledReceipt = async (
 					.filter((receipt) => receipt !== null)
 			: [],
 	);
-	const phone = normalizePhoneNumber(intent.phone_number);
+	const phone = tryNormalizePhoneNumber(intent.phone_number);
 	const candidatesFor = async (paymentReference: string) =>
 		(
 			await internalAdapter.findUnclaimedPaymentReceipts({

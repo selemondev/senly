@@ -1,7 +1,10 @@
 import { describe, expect, test } from "vitest";
 
 import { requirePaymentPhoneNumber } from "@/core/api/routes/pay/link-payment";
-import { normalizePhoneNumber } from "@/core/providers/daraja/utils";
+import {
+	normalizePhoneNumber,
+	tryNormalizePhoneNumber,
+} from "@/core/providers/daraja/utils";
 import {
 	customerCreateSchema,
 	paymentIntentCreateRequestSchema,
@@ -35,6 +38,26 @@ describe("phone numbers sent to M-PESA", () => {
 			errorCode: "invalid_phone_number",
 			message: expect.not.stringMatching(/M-PESA rejected/),
 		});
+	});
+
+	test.each([
+		["a Nairobi landline with +254", "+254202345678"],
+		["a +2540 prefix", "+254012345678"],
+		["all zeros", "254000000000"],
+		["the 15X range", "0150123456"],
+	])("normalizePhoneNumber refuses %s", (_name, phone) => {
+		expect(thrown(() => normalizePhoneNumber(phone))).toMatchObject({
+			errorCode: "invalid_phone_number",
+		});
+		expect(tryNormalizePhoneNumber(phone)).toBeNull();
+	});
+
+	test.each([
+		["0110123456", "254110123456"],
+		["0140123456", "254140123456"],
+		["712 345 678", "254712345678"],
+	])("normalizePhoneNumber turns %s into %s", (phone, expected) => {
+		expect(normalizePhoneNumber(phone)).toBe(expected);
 	});
 
 	test("the customer, payment method and payment intent APIs refuse a Kenyan landline as phone_number", () => {

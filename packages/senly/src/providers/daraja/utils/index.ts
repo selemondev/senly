@@ -25,36 +25,26 @@ export const generatePassword = (timestamp: string): string => {
 	).toString("base64");
 };
 
+const KENYAN_MOBILE_DIGITS = /^254(?:7\d|1[0-4])\d{7}$/;
+
+export const tryNormalizePhoneNumber = (phoneNumber: string): string | null => {
+	let digits = phoneNumber.replace(/\s+/g, "").replace(/[^0-9+]/g, "");
+
+	if (digits.startsWith("+")) digits = digits.slice(1);
+
+	if (digits.startsWith("0")) {
+		digits = `254${digits.slice(1)}`;
+	} else if (digits.length === 9) {
+		digits = `254${digits}`;
+	}
+
+	return KENYAN_MOBILE_DIGITS.test(digits) ? digits : null;
+};
+
 export const normalizePhoneNumber = (phoneNumber: string): string => {
-	let normalizedPhoneNumber = phoneNumber
-		.replace(/\s+/g, "")
-		.replace(/[^0-9+]/g, "");
-
-	if (normalizedPhoneNumber.startsWith("+")) {
-		normalizedPhoneNumber = normalizedPhoneNumber.slice(1);
-	}
-
-	if (normalizedPhoneNumber.startsWith("0")) {
-		normalizedPhoneNumber = `254${normalizedPhoneNumber.slice(1)}`;
-	}
-
-	if (
-		normalizedPhoneNumber.length === 9 &&
-		(normalizedPhoneNumber.startsWith("7") ||
-			normalizedPhoneNumber.startsWith("1"))
-	) {
-		normalizedPhoneNumber = `254${normalizedPhoneNumber}`;
-	}
-
-	if (!normalizedPhoneNumber.startsWith("254")) {
-		DarajaProviderError("400.002.02");
-	}
-
-	if (normalizedPhoneNumber.length !== 12) {
-		DarajaProviderError("400.002.02");
-	}
-
-	return normalizedPhoneNumber;
+	const normalized = tryNormalizePhoneNumber(phoneNumber);
+	if (normalized) return normalized;
+	return DarajaProviderError("400.002.02");
 };
 
 const resolveDarajaPathUrl = (
