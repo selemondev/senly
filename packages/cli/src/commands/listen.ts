@@ -131,10 +131,7 @@ const describe = (event: string, fields: Fields): (string | undefined)[] => {
 			];
 		}
 		case "payment.prompt_accepted":
-			return [
-				"M-PESA sent the prompt to the phone",
-				reference && `request ${shorten(reference, "ws_CO_")}`,
-			];
+			return ["M-PESA sent the prompt to the phone"];
 		case "payment.prompt_rejected":
 			return [describeError(fields.error) ?? "M-PESA did not send the prompt"];
 		case "payment.prompt_unconfirmed":

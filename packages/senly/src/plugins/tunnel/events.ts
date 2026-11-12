@@ -166,10 +166,7 @@ const toPaymentData = async (
 	paymentIntentId: intent.id,
 	amount: intent.amount,
 	currency: intent.currency,
-	reference:
-		receiptNumber(intent.provider_metadata) ??
-		intent.provider_transaction_id ??
-		undefined,
+	reference: receiptNumber(intent.provider_metadata),
 	checkoutSessionId: intent.id
 		? await findCheckoutSessionId(intent.id, lookup)
 		: undefined,
@@ -200,7 +197,7 @@ const toProgressData = async (
 					: undefined,
 			};
 		case "payment.prompt_accepted":
-			return { paymentIntentId, reference: details.checkout_request_id };
+			return { paymentIntentId };
 		case "payment.callback_received":
 			return { paymentIntentId, latencyMs: details.latency_ms };
 		case "payment.verified":
