@@ -18,7 +18,10 @@ export {
 	plannedDunningRetries,
 	type ResolvedDunningConfig,
 } from "./subscriptions/retry-policy";
-export { resolveBillingTimeZone } from "./subscriptions/zoned-time";
+export {
+	addZonedMonths,
+	resolveBillingTimeZone,
+} from "./subscriptions/zoned-time";
 export * from "./plugins";
 export {
 	type BrowserCustomerState,

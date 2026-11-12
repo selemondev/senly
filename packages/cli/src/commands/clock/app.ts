@@ -48,10 +48,12 @@ export const idArg = {
 	required: true,
 } as const;
 
+export type ClockApp = DevApp & { billingTimeZone: string | undefined };
+
 export const connect = async (
 	args: { cwd?: string; config?: string; url?: string },
 	rerun: string,
-): Promise<DevApp> => {
+): Promise<ClockApp> => {
 	const loaded = await discoverConfig({
 		cwd: resolve(args.cwd ?? process.cwd()),
 		config: args.config,
@@ -66,7 +68,10 @@ export const connect = async (
 			exit: EXIT.refused,
 		});
 	}
-	return resolveDevApp(loaded, { url: args.url, rerun });
+	return {
+		...resolveDevApp(loaded, { url: args.url, rerun }),
+		billingTimeZone: loaded.instance.options.billingTimeZone,
+	};
 };
 
 export const clockRequest = async <T>(
