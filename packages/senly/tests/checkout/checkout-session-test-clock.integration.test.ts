@@ -10,11 +10,10 @@ import {
 const skip = testClockUnavailable();
 
 type Resource = { id: string };
-type Link = Resource & { token: string };
-type Visit = Resource & { public_token: string };
+type Session = Resource & { public_token: string };
 
 describe.skipIf(skip !== null)(
-	"payment-link session for a customer on a test clock (real PostgreSQL + Redis + worker)",
+	"checkout session for a customer on a test clock (real PostgreSQL + Redis + worker)",
 	() => {
 		let app: TestClockApp;
 
@@ -26,9 +25,9 @@ describe.skipIf(skip !== null)(
 			await app?.teardown();
 		}, 120_000);
 
-		test("a session opened from a payment link by a clocked customer is payable at the clock's time", async () => {
+		test("a session the server creates for a clocked customer is payable at the clock's time", async () => {
 			const clock = await app.clock(
-				"payment link clock",
+				"checkout session clock",
 				new Date("2030-01-01T00:00:00Z"),
 			);
 			const customer = await app.customer(clock.id, "254708000001");
@@ -44,24 +43,19 @@ describe.skipIf(skip !== null)(
 				billing_interval: BillingInterval.MONTH,
 				billing_interval_count: 1,
 			});
-			const link = await app.request<Link>("POST", "/payment_links", {
+			const session = await app.request<Session>("POST", "/checkout/sessions", {
+				mode: "SUBSCRIPTION",
+				customer_id: customer.id,
 				line_items: [{ price_id: price.json.id, quantity: 1 }],
 				success_url: "/thanks",
 				cancel_url: "/cancel",
 				checkout: { base_url: "https://shop.example.co.ke" },
-				test_clock_id: clock.id,
 			});
-			expect(link.status, JSON.stringify(link.json)).toBe(201);
-			const visit = await app.request<Visit>(
-				"POST",
-				`/payment_links/public/${link.json.token}/sessions`,
-				{ email: customer.email },
-			);
-			expect(visit.status, JSON.stringify(visit.json)).toBe(201);
+			expect(session.status, JSON.stringify(session.json)).toBe(200);
 
 			const paid = await app.request(
 				"POST",
-				`/checkout/sessions/public/${visit.json.public_token}/pay`,
+				`/checkout/sessions/public/${session.json.public_token}/pay`,
 				{ phone_number: "0708000001" },
 			);
 			expect(paid.status, JSON.stringify(paid.json)).toBe(202);

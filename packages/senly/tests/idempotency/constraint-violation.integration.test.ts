@@ -90,15 +90,17 @@ describe.skipIf(skip !== null)(
 			});
 			const error = await caught(() =>
 				kit.internalAdapter.createCustomer({
-					email: "wanjiru@example.com",
+					email: "wanjiru.k@example.com",
 					first_name: "Wanjiru",
-					phone_number: "+254700000002",
+					phone_number: "+254700000001",
 				}),
 			);
 
-			expect((error as Error).message).not.toContain("customer_email_idx");
+			expect((error as Error).message).not.toContain(
+				"customer_phone_number_idx",
+			);
 			expect(isUniqueConstraintViolation(error)).toBe(true);
-			expect(violatesConstraint(error, "customer_email_idx")).toBe(true);
+			expect(violatesConstraint(error, "customer_phone_number_idx")).toBe(true);
 			expect(violatesConstraint(error, "customers_pkey")).toBe(false);
 		});
 

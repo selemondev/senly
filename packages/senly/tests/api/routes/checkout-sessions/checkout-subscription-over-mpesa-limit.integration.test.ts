@@ -55,7 +55,7 @@ describe.skipIf(skip !== null)(
 			return { subscriptions, openInvoices, session: sessions[0] };
 		};
 
-		test("a returning customer's refused KES 250,000.01 payment link SUBSCRIPTION checkout leaves no subscription and no open invoice behind", async () => {
+		test("a returning customer's refused KES 250,000.01 SUBSCRIPTION checkout leaves no subscription and no open invoice behind", async () => {
 			const customer = await created<{ id: string; email: string }>(
 				"/customers",
 				{
@@ -76,15 +76,16 @@ describe.skipIf(skip !== null)(
 				billing_interval: BillingInterval.MONTH,
 				billing_interval_count: 1,
 			});
-			const link = await created<{ token: string }>("/payment_links", {
-				line_items: [{ price_id: price.id, quantity: 1 }],
-				success_url: "/thanks",
-				cancel_url: "/shop",
-				checkout: { base_url: "https://duka.example.co.ke" },
-			});
 			const session = await created<{ id: string; public_token: string }>(
-				`/payment_links/public/${link.token}/sessions`,
-				{ email: customer.email, name: "Wambui Kariuki" },
+				"/checkout/sessions",
+				{
+					mode: "SUBSCRIPTION",
+					customer_id: customer.id,
+					line_items: [{ price_id: price.id, quantity: 1 }],
+					success_url: "/thanks",
+					cancel_url: "/shop",
+					checkout: { base_url: "https://duka.example.co.ke" },
+				},
 			);
 
 			const pay = () =>

@@ -77,8 +77,31 @@ const session = await response.json();
 ```
 
 - The response is `201` with the new `OPEN` [checkout session](/docs/checkout)'s `id`, `public_token`, `url` and `payment_link_id`.
-- The session reuses the customer with that email, or creates one with `name`.
+- The session creates a customer from that email and `name`.
 - The session carries the link's prices, URLs, `allow_promotion_codes` and `trial_period_days`.
+
+## Customers with an account
+
+- Each link purchase creates a new customer, even when another customer already has the email.
+- A merchant sells to an existing customer by creating the session on the server with `POST /checkout/sessions` and that customer's `customer_id`.
+
+```ts title="src/checkout.ts"
+const session = await billing.checkout.sessions.create({
+	mode: "SUBSCRIPTION",
+	customer_id: "cus_01923f3a-7c2e-7000-8000-000000000010",
+	line_items: [
+		{ price_id: "price_01923f3a-7c2e-7000-8000-000000000030", quantity: 1 },
+	],
+	trial_period_days: 14,
+	allow_promotion_codes: true,
+	success_url: "/account/plan",
+	cancel_url: "/pricing",
+	checkout: { base_url: "https://duka.example.co.ke" },
+});
+```
+
+- A session created with `customer_id` takes that customer's balance and saves the paying phone as the subscription's payment method.
+- A promotion code limited to chosen customers applies only to a session created with one of those `customer_id` values.
 
 ## Inactive links
 
