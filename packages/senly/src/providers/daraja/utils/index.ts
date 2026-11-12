@@ -192,5 +192,18 @@ export const isDarajaTransactionStatusConfigured = (): boolean =>
 		process.env.DARAJA_INITIATOR_PASSWORD?.trim(),
 	);
 
+const MAPPED_DOTTED = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/i;
+const MAPPED_HEX = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/i;
+
+const unmapIPv4 = (ip: string): string => {
+	const dotted = MAPPED_DOTTED.exec(ip);
+	if (dotted) return dotted[1]!;
+	const hex = MAPPED_HEX.exec(ip);
+	if (!hex) return ip;
+	const high = Number.parseInt(hex[1]!, 16);
+	const low = Number.parseInt(hex[2]!, 16);
+	return `${high >> 8}.${high & 255}.${low >> 8}.${low & 255}`;
+};
+
 export const isAllowedDarajaCallbackIp = (ip: string): boolean =>
-	DARAJA_CALLBACK_IPS.has(ip);
+	DARAJA_CALLBACK_IPS.has(unmapIPv4(ip.trim()));
