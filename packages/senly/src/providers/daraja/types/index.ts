@@ -176,13 +176,13 @@ export interface TransactionStatusResultBody {
 		TransactionID?: string;
 		ReferenceData?: {
 			ReferenceItem?:
-				| { Key: string; Value?: string }
-				| Array<{ Key: string; Value?: string }>;
+				| { Key: string; Value?: string | number }
+				| Array<{ Key: string; Value?: string | number }>;
 		};
 		ResultParameters?: {
 			ResultParameter?:
-				| Array<{ Key: string; Value?: string }>
-				| { Key: string; Value?: string };
+				| Array<{ Key: string; Value?: string | number }>
+				| { Key: string; Value?: string | number };
 		};
 	};
 }

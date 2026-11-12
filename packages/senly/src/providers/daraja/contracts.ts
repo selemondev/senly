@@ -47,6 +47,12 @@ const optionalTrimmedString = () =>
 		})
 		.optional();
 
+const optionalParameterValue = () =>
+	z
+		.union([z.number().transform(String), z.string(), z.null(), z.undefined()])
+		.pipe(optionalTrimmedString())
+		.optional();
+
 const DARAJA_AMOUNT_PATTERN = /^\d+(\.\d{1,2})?$/;
 
 const darajaAmountMinorUnits = (
@@ -205,11 +211,11 @@ export const transactionStatusResultSchema = z.object({
 			.object({
 				ReferenceItem: z
 					.union([
-						z.object({ Key: trimmedString(), Value: optionalTrimmedString() }),
+						z.object({ Key: trimmedString(), Value: optionalParameterValue() }),
 						z.array(
 							z.object({
 								Key: trimmedString(),
-								Value: optionalTrimmedString(),
+								Value: optionalParameterValue(),
 							}),
 						),
 					])
@@ -220,11 +226,11 @@ export const transactionStatusResultSchema = z.object({
 			.object({
 				ResultParameter: z
 					.union([
-						z.object({ Key: trimmedString(), Value: optionalTrimmedString() }),
+						z.object({ Key: trimmedString(), Value: optionalParameterValue() }),
 						z.array(
 							z.object({
 								Key: trimmedString(),
-								Value: optionalTrimmedString(),
+								Value: optionalParameterValue(),
 							}),
 						),
 					])
