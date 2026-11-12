@@ -166,6 +166,7 @@ export const openPaymentLinkCheckoutSession = (
 		allow_promotion_codes: link.allow_promotion_codes,
 		trial_period_days: link.trial_period_days ?? null,
 		payment_link_id: addPrefix("payment_links", link.id),
+		test_clock_id: link.test_clock_id,
 		// SAFETY: metadata is written only from a validated Metadata object.
 		metadata: (link.metadata ?? null) as Record<string, unknown> | null,
 	});

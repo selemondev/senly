@@ -1090,7 +1090,7 @@ export const createPaymentLinkSession = (rateLimiter: RateLimiters) =>
 						},
 						"400": {
 							description:
-								"Invalid request body, or the link sells an inactive price or a price of an inactive product",
+								"Invalid request body, the link sells an inactive price or a price of an inactive product, or the link's test clock holds 100 customers",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
@@ -1101,6 +1101,7 @@ export const createPaymentLinkSession = (rateLimiter: RateLimiters) =>
 											"INVALID_JSON",
 											"PRICE_NOT_ACTIVE",
 											"PRODUCT_NOT_ACTIVE",
+											"TEST_CLOCK_CUSTOMER_LIMIT",
 										],
 										{ includeParam: true },
 									),
@@ -1108,9 +1109,14 @@ export const createPaymentLinkSession = (rateLimiter: RateLimiters) =>
 							},
 						},
 						"403": originForbiddenResponse,
-						"404": errorResponse("Payment link not found", [
-							"PAYMENT_LINK_NOT_FOUND",
-						]),
+						"404": errorResponse(
+							"Payment link not found, or its test clock is gone or test clocks are turned off",
+							[
+								"PAYMENT_LINK_NOT_FOUND",
+								"TEST_CLOCK_NOT_FOUND",
+								"TEST_CLOCKS_DISABLED",
+							],
+						),
 						"409": errorResponse("Payment link is inactive", [
 							"PAYMENT_LINK_INACTIVE",
 						]),
