@@ -119,3 +119,85 @@ describe(
 		});
 	},
 );
+
+describe(
+	"default runtime redaction of party fields and shortcodes",
+	{ concurrent: false },
+	() => {
+		it("masks a customer number under PartyB of a B2C-shaped payload", async () => {
+			const record = await logged("reversal result", {
+				details: { PartyA: 600000, PartyB: "254712345678" },
+			});
+
+			expect(record).not.toContain("254712345678");
+		});
+
+		it("keeps a shortcode under PartyA and PartyB readable", async () => {
+			const record = await logged("transaction status result", {
+				details: { PartyA: 600000, PartyB: 174379 },
+			});
+
+			expect(record).toContain("600000");
+			expect(record).toContain("174379");
+		});
+	},
+);
+
+describe(
+	"default runtime redaction of URL credentials and harmless keys",
+	{ concurrent: false },
+	() => {
+		it.each([
+			["postgres://:Empty-User-Pw-1@db.internal:5432/senly", "Empty-User-Pw-1"],
+			["redis://cache:p@ss-Word-2@cache.internal:6379/0", "p@ss-Word-2"],
+		])("never writes the password in %s", async (url, password) => {
+			const record = await logged(`connect failed for ${url}`);
+
+			expect(record).not.toContain(password);
+			expect(record).toContain("@");
+		});
+
+		it("does not treat a path or query after the host as credentials", async () => {
+			const url = "https://shop.example.com:8443/hook?email=a@b.com";
+			const record = await logged(`callback registered at ${url}`);
+
+			expect(record).toContain(url);
+		});
+
+		it("does not let the password match cross a slash", async () => {
+			const message = "see https://a.example:80/docs and mail ops@example.com";
+			const record = await logged(message);
+
+			expect(record).toContain(message);
+		});
+
+		it("keeps the value of keys that only look sensitive", async () => {
+			const record = await logged("paged list", {
+				details: { page: 3, token_count: 41, maxTokens: 512 },
+			});
+
+			expect(record).toContain('"page":3');
+			expect(record).toContain('"token_count":41');
+			expect(record).toContain('"maxTokens":512');
+		});
+	},
+);
+
+describe(
+	"default runtime masking of card numbers",
+	{ concurrent: false },
+	() => {
+		it.each([
+			["4-4-4-4 grouped", "4111 1111 1111 1111", "4111 1111 1111 1111"],
+			["dash grouped", "4111-1111-1111-1111", "4111-1111-1111-1111"],
+			["Amex 4-6-5", "3782 822463 10005", "3782 822463 10005"],
+			["19 digits", "6304000000000000000", "6304000000000000000"],
+			["16 digits", "4111111111111111", "4111111111111111"],
+		])("masks a %s card number", async (_label, card, raw) => {
+			const record = await logged(`charge failed for card ${card}`);
+
+			expect(record).not.toContain(raw);
+			expect(record).toContain("****");
+		});
+	},
+);

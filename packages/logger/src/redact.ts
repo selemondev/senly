@@ -69,7 +69,12 @@ const RAW_PAYLOAD_KEYS = normalizedSet([
 const BEARER_GUARD = /bearer/i;
 const BEARER_PATTERN = /\bBearer\s+[\w.~+/=-]+/gi;
 const JWT_PATTERN = /\beyJ[\w-]{4,}\.[\w-]{4,}\.[\w-]+/g;
-const CARD_CANDIDATE_PATTERN = /(?<![\w:-])\d(?:[ -]?\d){12,18}(?![\w:-])/g;
+const CARD_CANDIDATE_PATTERN =
+	/(?<![\w:-])(?:\d{13,19}|\d{4}(?:[ -]\d{4}){2,3}(?:[ -]\d{1,3})?|\d{4}[ -]\d{6}[ -]\d{5})(?![\w:-])/g;
+const DARAJA_TIMESTAMP_PATTERN =
+	/^(?:19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])(?:[01]\d|2\d)[0-5]\d[0-5]\d$/;
+const URL_CREDENTIALS_PATTERN =
+	/(\b[a-z][a-z0-9+.-]*:\/\/[^\s/?#:@]*:)[^\s/?#]*@/gi;
 const DEFAULT_PHONE_PATTERNS = [
 	/\+\d{9,15}\b/g,
 	/\b(?:254|0)(?:7\d|1[0-4])\d{7}\b/g,
@@ -108,9 +113,13 @@ export const redactStringValue = (
 	if (result.includes("eyJ")) {
 		result = result.replace(JWT_PATTERN, "eyJ***.***");
 	}
+	if (result.includes("://")) {
+		result = result.replace(URL_CREDENTIALS_PATTERN, "$1***@");
+	}
 	if (HAS_DIGIT.test(result)) {
 		result = result.replace(CARD_CANDIDATE_PATTERN, (match) => {
 			const digits = match.replace(/[ -]/g, "");
+			if (DARAJA_TIMESTAMP_PATTERN.test(match)) return match;
 			return passesLuhn(digits) ? maskTail(digits, 4) : match;
 		});
 
@@ -146,6 +155,29 @@ export const isRecordLike = (
 ): value is Record<string, unknown> =>
 	Boolean(value) && typeof value === "object";
 
+const SENSITIVE_KEY_SUFFIXES = [
+	"secret",
+	"password",
+	"passkey",
+	"privatekey",
+	"apikey",
+	"token",
+] as const;
+const PARTY_KEYS = normalizedSet(["PartyA", "PartyB"]);
+const SHORTCODE_MAX_DIGITS = 7;
+
+const isPartyMsisdn = (
+	key: string,
+	value: unknown,
+	config: RedactionConfig,
+): boolean => {
+	if (!config.redactPhoneNumbers || !PARTY_KEYS.has(normalizeKey(key))) {
+		return false;
+	}
+	if (typeof value !== "string" && typeof value !== "number") return false;
+	return String(value).replace(/\D/g, "").length > SHORTCODE_MAX_DIGITS;
+};
+
 const isSensitiveKey = (
 	key: string,
 	config: RedactionConfig,
@@ -154,6 +186,7 @@ const isSensitiveKey = (
 	const normalizedKey = normalizeKey(key);
 	return (
 		DEFAULT_REDACTED_KEYS.has(normalizedKey) ||
+		SENSITIVE_KEY_SUFFIXES.some((suffix) => normalizedKey.endsWith(suffix)) ||
 		extraKeys.has(normalizedKey) ||
 		(config.redactPhoneNumbers && PHONE_KEYS.has(normalizedKey)) ||
 		(config.redactEmails && EMAIL_KEYS.has(normalizedKey)) ||
@@ -273,9 +306,19 @@ const redactValue = (
 
 		if (isExoticBuiltin(value)) return value;
 
+		const label = [value.Name, value.Key].find(
+			(candidate): candidate is string => typeof candidate === "string",
+		);
+		const labelIsSensitive =
+			label !== undefined && isSensitiveKey(label, config, extraKeys);
+
 		let changed = false;
 		const entries = Object.entries(value).map(([key, entryValue]) => {
-			if (isSensitiveKey(key, config, extraKeys)) {
+			if (
+				isSensitiveKey(key, config, extraKeys) ||
+				isPartyMsisdn(key, entryValue, config) ||
+				(labelIsSensitive && (key === "Value" || key === "value"))
+			) {
 				changed = true;
 				return [key, "[redacted]"];
 			}
