@@ -32,6 +32,7 @@ export const DARAJA_ERROR_CODES: ReadonlyMap<string, CanonicalDarajaErrorCode> =
 		["500.001.1001", "transaction_in_progress"],
 		["1019", "transaction_expired"],
 		["500.003.1001", "internal_server_error"],
+		["urls_already_registered", "urls_already_registered"],
 		["500.003.02", "provider_unavailable"],
 		["17", "internal_server_error"],
 		["1055", "provider_timeout"],
