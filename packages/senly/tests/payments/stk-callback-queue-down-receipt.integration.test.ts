@@ -81,6 +81,10 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 		const jobs: Job[] = [];
 		const scheduled: Array<{ data: never; delay: number }> = [];
 		let failTransactionStatus = false;
+		let failStkQuery = false;
+		let refuseStkQuery = false;
+		const events: Array<{ type: string; data: unknown }> = [];
+		const delayOf = new WeakMap<object, number>();
 		const queues = {
 			payment: {
 				add: async (name: string, data: Job, opts?: { delay?: number }) => {
@@ -90,6 +94,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 						return { id: `${name}-${scheduled.length}` };
 					}
 					jobs.push(data);
+					delayOf.set(data, opts?.delay ?? 0);
 					return { id: `${name}-${jobs.length}` };
 				},
 				getJob: async () => null,
@@ -124,7 +129,12 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				adapter: kit.adapter,
 				internalAdapter: kit.internalAdapter,
 				internalQueues: queues,
-				runtimeEvents: { emit: <T>(value: T) => value },
+				runtimeEvents: {
+					emit: <T extends { type: string; data: unknown }>(value: T) => {
+						events.push(value);
+						return value;
+					},
+				},
 				plugins: [],
 				pluginEvents: {},
 				requestId: "req_stk_queue_down",
@@ -150,10 +160,14 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			issuedQueries.length = 0;
 			scheduled.length = 0;
 			failTransactionStatus = false;
+			failStkQuery = false;
+			refuseStkQuery = false;
+			events.length = 0;
 			queueDown = false;
 		}, 120_000);
 
 		afterEach(() => {
+			vi.useRealTimers();
 			vi.restoreAllMocks();
 		});
 
@@ -232,15 +246,28 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 
 		const darajaClientFor = (checkout: string, merchant: string) => () =>
 			({
-				stkQuery: async () => ({
-					ResponseCode: "0",
-					ResponseDescription:
-						"The service request has been accepted successfully",
-					MerchantRequestID: merchant,
-					CheckoutRequestID: checkout,
-					ResultCode: "0",
-					ResultDesc: "The service request is processed successfully.",
-				}),
+				stkQuery: async () => {
+					if (failStkQuery) throw new Error("STK Query is unavailable.");
+					if (refuseStkQuery) {
+						return {
+							ResponseCode: "1",
+							ResponseDescription: "The service request was refused.",
+							MerchantRequestID: merchant,
+							CheckoutRequestID: checkout,
+							ResultCode: "",
+							ResultDesc: "",
+						};
+					}
+					return {
+						ResponseCode: "0",
+						ResponseDescription:
+							"The service request has been accepted successfully",
+						MerchantRequestID: merchant,
+						CheckoutRequestID: checkout,
+						ResultCode: "0",
+						ResultDesc: "The service request is processed successfully.",
+					};
+				},
 				transactionStatusQuery: async (request: {
 					transaction_id?: string;
 				}) => {
@@ -382,6 +409,152 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			const verified =
 				await kit.internalAdapter.findPaymentIntentById(intentId);
 			expect(stkReceiptNumber(verified!)).toBe(receipt);
+		});
+
+		const driveCallbackRetries = async (
+			checkout: string,
+			merchant: string,
+			forMs: number,
+		) => {
+			const startedAt = Date.now();
+			let runs = 0;
+			while (Date.now() - startedAt < forMs) {
+				const next = jobs.find((job) => job.type === "callback");
+				if (!next) break;
+				jobs.splice(jobs.indexOf(next), 1);
+				vi.setSystemTime(Date.now() + (delayOf.get(next) ?? 0));
+				runs += 1;
+				await handlePaymentCallbackDurable(
+					next.data,
+					context,
+					kit.internalAdapter,
+					kit.adapter,
+					DEFAULT_VERSION,
+					{
+						queues,
+						breakers: createProviderCircuitBreakers(),
+						darajaClientFor: darajaClientFor(checkout, merchant),
+					},
+				);
+			}
+			return { runs, elapsedMs: Date.now() - startedAt };
+		};
+
+		const retryAttempts = () =>
+			events.flatMap((event) => {
+				if (event.type !== "payment_intent.retry_scheduled") return [];
+				// SAFETY: retry_scheduled events carry numeric attempt and max_attempts details.
+				const { details } = event.data as {
+					details: { attempt: number; max_attempts: number };
+				};
+				return [
+					{ attempt: details.attempt, max_attempts: details.max_attempts },
+				];
+			});
+
+		test("a success callback that outlives a 25-minute STK Query outage still settles the payment with its M-PESA receipt", async () => {
+			vi.useFakeTimers({ toFake: ["Date"] });
+			const { intentId, checkout, merchant } = await seedProcessingStk();
+			const receipt = `TK${randomUUID().slice(0, 8).toUpperCase()}`;
+			const outageMs = 25 * 60_000;
+			const startedAt = Date.now();
+
+			failStkQuery = true;
+			failTransactionStatus = true;
+			const answered = await deliverSuccessCallback(
+				checkout,
+				merchant,
+				receipt,
+			);
+			await driveCallbackRetries(checkout, merchant, outageMs);
+			const duringOutage =
+				await kit.internalAdapter.findPaymentIntentById(intentId);
+			const callbackStillQueued = jobs.some((job) => job.type === "callback");
+
+			vi.setSystemTime(Math.max(Date.now(), startedAt + outageMs));
+			failStkQuery = false;
+			failTransactionStatus = false;
+			await runQueued(checkout, merchant);
+			const settled = await kit.internalAdapter.findPaymentIntentById(intentId);
+
+			expect({
+				answered,
+				duringOutage: duringOutage?.status,
+				callbackStillQueued,
+				status: settled?.status,
+				receipt: settled ? stkReceiptNumber(settled) : null,
+			}).toEqual({
+				answered: 200,
+				duringOutage: PaymentIntentStatus.PROCESSING,
+				callbackStillQueued: true,
+				status: PaymentIntentStatus.SUCCEEDED,
+				receipt,
+			});
+		});
+
+		test("a permanent STK Query outage drops the callback 24 hours after it arrived and never reports an attempt past the maximum", async () => {
+			vi.useFakeTimers({ toFake: ["Date"] });
+			const { intentId, checkout, merchant } = await seedProcessingStk();
+			failStkQuery = true;
+			await deliverSuccessCallback(checkout, merchant, "TKOUTAGE001");
+
+			const { elapsedMs } = await driveCallbackRetries(
+				checkout,
+				merchant,
+				48 * 60 * 60_000,
+			);
+			const stored = await storedCallback();
+			const intent = await kit.internalAdapter.findPaymentIntentById(intentId);
+			const attempts = retryAttempts();
+
+			expect({
+				queued: jobs.some((job) => job.type === "callback"),
+				status: intent?.status,
+				dropped: stored.map((row) => row.outcome),
+				pastCutoff: elapsedMs >= 24 * 60 * 60_000,
+				withinOneRetryOfCutoff: elapsedMs < 24 * 60 * 60_000 + 15 * 60_000,
+				attemptsWithinMax: attempts.every(
+					({ attempt, max_attempts }) => attempt <= max_attempts,
+				),
+			}).toEqual({
+				queued: false,
+				status: PaymentIntentStatus.PROCESSING,
+				dropped: ["dropped"],
+				pastCutoff: true,
+				withinOneRetryOfCutoff: true,
+				attemptsWithinMax: true,
+			});
+		});
+
+		test("a refused STK Query keeps the four bounded re-queries and then drops the callback", async () => {
+			vi.useFakeTimers({ toFake: ["Date"] });
+			const { intentId, checkout, merchant } = await seedProcessingStk();
+			refuseStkQuery = true;
+			await deliverSuccessCallback(checkout, merchant, "TKREFUSED01");
+
+			const { runs, elapsedMs } = await driveCallbackRetries(
+				checkout,
+				merchant,
+				60 * 60_000,
+			);
+			const stored = await storedCallback();
+			const intent = await kit.internalAdapter.findPaymentIntentById(intentId);
+
+			expect({
+				runs,
+				elapsedMs,
+				queued: jobs.some((job) => job.type === "callback"),
+				status: intent?.status,
+				dropped: stored.map((row) => row.outcome),
+				attempts: retryAttempts(),
+			}).toEqual({
+				runs: 5,
+				elapsedMs: 22.5 * 60_000,
+				queued: false,
+				status: PaymentIntentStatus.PROCESSING,
+				dropped: ["dropped"],
+				attempts: [2, 3, 4, 5].map((attempt) => ({ attempt, max_attempts: 5 })),
+			});
 		});
 
 		test.each([
