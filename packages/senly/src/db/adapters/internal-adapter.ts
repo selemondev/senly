@@ -1439,6 +1439,15 @@ type MeterLineWindow = {
 
 const METER_CREDIT_ROW_PAGE = 500;
 
+const periodEndMatches = (periodEnd: Date): Where[] => [
+	{ field: "current_period_end", value: periodEnd, operator: "gte" },
+	{
+		field: "current_period_end",
+		value: new Date(periodEnd.getTime() + 1),
+		operator: "lt",
+	},
+];
+
 const REVOCABLE_SEAT_STATUSES = seatLifecycle.sources({ type: "REVOKE" });
 
 const GRANT_REVOCABLE_LICENSE_KEY_STATUSES = licenseKeyLifecycle.sources({
@@ -8870,12 +8879,7 @@ export const createInternalAdapter = (
 							operator: "in",
 						},
 						...(endsAtPeriodEnd
-							? [
-									{
-										field: "current_period_end",
-										value: current.current_period_end,
-									},
-								]
+							? periodEndMatches(current.current_period_end)
 							: []),
 					],
 					{
@@ -9086,10 +9090,7 @@ export const createInternalAdapter = (
 						value: SUBSCRIPTION_PAUSE_SOURCES,
 						operator: "in",
 					},
-					{
-						field: "current_period_end",
-						value: current.current_period_end,
-					},
+					...periodEndMatches(current.current_period_end),
 				],
 				{
 					status: SubscriptionStatus.PAUSED,
@@ -9449,7 +9450,7 @@ export const createInternalAdapter = (
 				"subscriptions",
 				[
 					{ field: "id", value: subscriptionId },
-					{ field: "current_period_end", value: periodEnd },
+					...periodEndMatches(periodEnd),
 					...(options?.expectedStatuses
 						? [
 								{
