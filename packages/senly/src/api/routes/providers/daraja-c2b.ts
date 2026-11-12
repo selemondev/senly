@@ -255,7 +255,7 @@ export const ensureInvoicePaymentIntent = async (
 			invoice_id: invoice.id,
 			subscription_id: invoice.subscription_id ?? undefined,
 		},
-		{ allowAboveMpesaLimit: true },
+		{ receivedPayment: true },
 	);
 
 	return {

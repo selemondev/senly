@@ -1295,7 +1295,7 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 						},
 						"400": {
 							description:
-								"Invalid request or Idempotency-Key, the invoice is a draft, paid or void, or the payment method is missing, mismatched or the amount is above the M-PESA limit",
+								"Invalid request or Idempotency-Key, the invoice is a draft, paid or void, or the payment method is missing, mismatched or the amount is not in whole shillings or is above the M-PESA limit",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
@@ -1310,6 +1310,7 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 											"INVOICE_ALREADY_VOIDED",
 											"INVOICE_NOT_FINALIZED",
 											"NO_PAYMENT_METHOD",
+											"INVALID_AMOUNT",
 											"PAYMENT_AMOUNT_EXCEEDS_LIMIT",
 											"PAYMENT_METHOD_MISMATCH",
 										],

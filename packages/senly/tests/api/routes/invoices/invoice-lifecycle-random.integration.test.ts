@@ -302,7 +302,10 @@ describe.skipIf(skip !== null)(
 						invoice_id: invoiceId,
 						description: "Service",
 						quantity: 1 + Math.floor(random() * 3),
-						unit_amount: 1 + Math.floor(random() * 60_000),
+						unit_amount:
+							random() < 0.75
+								? (1 + Math.floor(random() * 600)) * 100
+								: 1 + Math.floor(random() * 60_000),
 						currency: Currency.KES,
 					});
 				} catch (error) {

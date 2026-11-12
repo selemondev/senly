@@ -21,7 +21,7 @@ const unavailable = testClockUnavailable();
 const unix = (iso: string) => Date.parse(iso) / 1000;
 const BASIC = 30_000;
 const PRO = 60_000;
-const PRORATION = Math.round(((PRO - BASIC) * 16) / 31);
+const PRORATION = Math.floor(Math.round(((PRO - BASIC) * 16) / 31) / 100) * 100;
 
 type Subscription = {
 	id: string;

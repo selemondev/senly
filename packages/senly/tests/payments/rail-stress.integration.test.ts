@@ -216,14 +216,17 @@ describe.skipIf(skip !== null)(
 			invoiceId: string,
 			amount: number,
 		) => {
-			const intent = await kit.internalAdapter.createPaymentIntent({
-				amount,
-				currency: Currency.KES,
-				phone_number: customer.phone_number ?? "+254700000000",
-				customer_id: customer.id,
-				provider: PaymentProviders.DARAJA,
-				invoice_id: invoiceId,
-			});
+			const intent = await kit.internalAdapter.createPaymentIntent(
+				{
+					amount,
+					currency: Currency.KES,
+					phone_number: customer.phone_number ?? "+254700000000",
+					customer_id: customer.id,
+					provider: PaymentProviders.DARAJA,
+					invoice_id: invoiceId,
+				},
+				{ receivedPayment: true },
+			);
 			const id = stripPrefix(intent.id);
 			const checkoutRequestId = `ws_CO_${id}`;
 			await kit.pool.query(

@@ -56,6 +56,7 @@ await billing.subscriptions.update({
 | `NONE`               | Bills nothing until the renewal, which charges the new price.        |
 
 - A request without `proration_behavior` bills as `NONE`.
+- A proration charged automatically rounds down to the whole shilling, with a `Rounding` line for the part shilling. A proration of `29333` charges `29300`; a proration below `100` is settled without an M-PESA prompt. See [Whole-shilling amounts](/docs/invoices#whole-shilling-amounts).
 - A downgrade credit with `CREATE_PRORATIONS` goes to the next invoice. When the subscription ends before an invoice absorbs it, the [customer balance](/docs/customer-balance#what-credits-the-balance) receives the amount.
 - Every new price bills on the subscription's billing interval.
 

@@ -2,15 +2,15 @@ import { describe, expect, test } from "vitest";
 
 import { buildEmailContent } from "@/core/queue/workers/worker.config";
 
-describe("invoice.payment_failed email for an amount-limit decline", () => {
-	test("invalid_amount tells the customer to contact the merchant about the M-PESA limit", () => {
+describe("invoice.payment_failed email for an invalid-amount decline", () => {
+	test("invalid_amount tells the customer the invoice is not whole shillings and to contact the merchant", () => {
 		const content = buildEmailContent(
 			"invoice.payment_failed",
 			{
 				subscription_id: "sub_1",
 				invoice_id: "in_1",
 				invoice_number: "INV-0001",
-				amount_due: 30_000_000,
+				amount_due: 3_477,
 				payment_link: null,
 				attempt: 1,
 				max_attempts: 4,
@@ -23,9 +23,9 @@ describe("invoice.payment_failed email for an amount-limit decline", () => {
 			"Africa/Nairobi",
 		);
 
-		expect(content.subject).toBe("Invoice above the M-PESA limit");
+		expect(content.subject).toBe("Invoice not payable by M-PESA");
 		expect(content.text).toContain(
-			"above the M-PESA limit and cannot be charged automatically. Contact the merchant to arrange payment.",
+			"not a whole number of shillings, and M-PESA charges whole shillings, so it cannot be charged automatically. Contact the merchant to arrange payment.",
 		);
 	});
 });

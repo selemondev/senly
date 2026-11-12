@@ -1990,12 +1990,12 @@ export const buildEmailContent = (
 			if (payload.error_code === "invalid_amount") {
 				const body = buildDunningEmailBody({
 					intro:
-						"This invoice is above the M-PESA limit and cannot be charged automatically. Contact the merchant to arrange payment.",
+						"This invoice is not a whole number of shillings, and M-PESA charges whole shillings, so it cannot be charged automatically. Contact the merchant to arrange payment.",
 					amountDue: payload.amount_due,
 					paymentLink: payload.payment_link,
 					details: [],
 				});
-				return { subject: "Invoice above the M-PESA limit", ...body };
+				return { subject: "Invoice not payable by M-PESA", ...body };
 			}
 			if (payload.error_code === "PAYMENT_AMOUNT_EXCEEDS_LIMIT") {
 				const body = buildDunningEmailBody({

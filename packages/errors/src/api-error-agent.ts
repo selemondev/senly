@@ -579,7 +579,7 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 	URL_NOT_HTTPS: invalidValue("url", "an https:// URL"),
 	INVALID_AMOUNT: invalidValue(
 		"amount",
-		"a positive integer in minor units (100 is KES 1)",
+		"a positive integer in minor units; an M-PESA payment takes a multiple of 100 (100 is KES 1)",
 	),
 	INVALID_QUANTITY: invalidValue("quantity", "a positive integer"),
 	INVALID_PROVIDER: invalidValue("provider", "DARAJA"),

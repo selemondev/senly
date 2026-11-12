@@ -55,7 +55,7 @@ const nextPhone = () => {
 	phoneSeq += 1;
 	return `+2547${String(Date.now() % 10_000).padStart(4, "0")}${String(phoneSeq).padStart(4, "0")}`;
 };
-const OVER_LIMIT = 25_000_001;
+const OVER_LIMIT = 25_000_100;
 const MAX_ATTEMPTS = 4;
 
 describe.skipIf(skip !== null)(
@@ -341,7 +341,7 @@ describe.skipIf(skip !== null)(
 				),
 			);
 
-		test("a renewal invoice of KES 250,000.01 on an automatic subscription fails once, stops auto-charge, moves the subscription to PAST_DUE and queues the final dunning attempt", async () => {
+		test("a renewal invoice of KES 250,001 on an automatic subscription fails once, stops auto-charge, moves the subscription to PAST_DUE and queues the final dunning attempt", async () => {
 			const { subscription, subscriptionId } = await seedActiveSubscription();
 			const [first] = await invoicesOf(subscriptionId);
 			await kit.pool.query(

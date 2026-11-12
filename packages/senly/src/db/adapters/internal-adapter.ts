@@ -112,8 +112,10 @@ import {
 	withNewInitiationAttempt,
 } from "@/core/payments/initiation-attempt";
 import {
+	KES_MINOR_UNITS_PER_SHILLING,
 	minorUnitsToShillings,
 	refuseAmountAboveMpesaLimit,
+	refuseUnchargeableAmount,
 } from "@/core/payments/money-scale";
 import {
 	conflictingRefundId,
@@ -2466,6 +2468,7 @@ const invoiceIssuedAt = (invoice: DbInvoice): Date | null =>
 
 const DEFAULT_DUE_DAYS = 7;
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
+const INVOICE_ROUNDING_DESCRIPTION = "Rounding";
 const REFUND_PAGE_SIZE = 500;
 const DUE_RENEWAL_PAGE = 100;
 type DueRenewal = {
@@ -4816,6 +4819,38 @@ export const createInternalAdapter = (
 		);
 	};
 
+	const roundInvoiceDownToWholeShilling = async (
+		invoiceId: string,
+	): Promise<DbInvoice | null> => {
+		const invoice = await findOne("invoices", [
+			{ field: "id", value: invoiceId },
+		]);
+		if (!invoice) return null;
+		const part = invoice.amount_due % KES_MINOR_UNITS_PER_SHILLING;
+		if (invoice.amount_due <= 0 || part === 0) {
+			return invoice;
+		}
+		const netPart = Math.min(part, invoice.subtotal);
+		const taxPart = part - netPart;
+		await create("invoice_line_items", {
+			invoice_id: invoice.id,
+			subscription_item_id: null,
+			price_id: null,
+			discount_id: null,
+			description: INVOICE_ROUNDING_DESCRIPTION,
+			quantity: 1,
+			unit_amount: -netPart,
+			amount: -netPart,
+			discount_amount: 0,
+			tax_amount: -taxPart,
+			period_start: invoice.period_start,
+			period_end: invoice.period_end,
+			metadata: {},
+		});
+		await recalculateInvoiceTotals(invoice);
+		return findOne("invoices", [{ field: "id", value: invoiceId }]);
+	};
+
 	const creditDraftInvoice = async (
 		invoiceId: string,
 		credit: { net: number; tax: number },
@@ -5881,25 +5916,30 @@ export const createInternalAdapter = (
 				]);
 
 				if (paymentMethod) {
-					refuseAmountAboveMpesaLimit(prorationAmount);
-					const paymentIntentTimestamps = createTimestampPair();
-					const paymentIntent = await create("payment_intents", {
-						customer_id: current.customer_id,
-						test_clock_id: customer.test_clock_id,
-						amount: prorationAmount,
-						phone_number: paymentMethod.phone_number,
-						payment_provider: paymentMethod.payment_provider,
-						status: PaymentIntentStatus.REQUIRES_CONFIRMATION,
-						subscription_id: subscriptionId,
-						invoice_id: invoice.id,
-						description: `Proration adjustment for subscription ${subscriptionId}`,
-						metadata: {},
-						...paymentIntentTimestamps,
-					});
+					const chargeable =
+						(await roundInvoiceDownToWholeShilling(invoice.id))?.amount_due ??
+						prorationAmount;
+					refuseAmountAboveMpesaLimit(chargeable);
+					if (chargeable > 0) {
+						const paymentIntentTimestamps = createTimestampPair();
+						const paymentIntent = await create("payment_intents", {
+							customer_id: current.customer_id,
+							test_clock_id: customer.test_clock_id,
+							amount: chargeable,
+							phone_number: paymentMethod.phone_number,
+							payment_provider: paymentMethod.payment_provider,
+							status: PaymentIntentStatus.REQUIRES_CONFIRMATION,
+							subscription_id: subscriptionId,
+							invoice_id: invoice.id,
+							description: `Proration adjustment for subscription ${subscriptionId}`,
+							metadata: {},
+							...paymentIntentTimestamps,
+						});
 
-					await update("invoices", [{ field: "id", value: invoice.id }], {
-						payment_intent_id: paymentIntent.id,
-					});
+						await update("invoices", [{ field: "id", value: invoice.id }], {
+							payment_intent_id: paymentIntent.id,
+						});
+					}
 				}
 			}
 			await recordProrationRedemption(
@@ -8135,20 +8175,26 @@ export const createInternalAdapter = (
 						});
 					}
 
-					if (
+					const chargeable =
 						subscription.collection_method === "CHARGE_AUTOMATICALLY" &&
 						total > 0
+							? ((await roundInvoiceDownToWholeShilling(invoice.id))
+									?.amount_due ?? total)
+							: total;
+					if (
+						subscription.collection_method === "CHARGE_AUTOMATICALLY" &&
+						chargeable > 0
 					) {
 						const paymentMethod = await findOne("payment_methods", [
 							{ field: "id", value: effectivePaymentMethodId! },
 						]);
 
-						refuseAmountAboveMpesaLimit(total);
+						refuseAmountAboveMpesaLimit(chargeable);
 						const paymentIntentTimestamps = createTimestampPair();
 						await create("payment_intents", {
 							customer_id: subscription.customer_id,
 							test_clock_id: customer.test_clock_id,
-							amount: total,
+							amount: chargeable,
 							phone_number: paymentMethod!.phone_number,
 							payment_provider: paymentMethod!.payment_provider,
 							status: PaymentIntentStatus.REQUIRES_CONFIRMATION,
@@ -9339,25 +9385,34 @@ export const createInternalAdapter = (
 							]);
 
 							if (paymentMethod) {
-								refuseAmountAboveMpesaLimit(prorationAmount);
-								const paymentIntentTimestamps = createTimestampPair();
-								const paymentIntent = await create("payment_intents", {
-									customer_id: result.customer_id,
-									test_clock_id: customer.test_clock_id,
-									amount: prorationAmount,
-									phone_number: paymentMethod.phone_number,
-									payment_provider: paymentMethod.payment_provider,
-									status: PaymentIntentStatus.REQUIRES_CONFIRMATION,
-									subscription_id: subscriptionId,
-									invoice_id: invoice.id,
-									description: `Proration adjustment for subscription ${subscriptionId}`,
-									metadata: {},
-									...paymentIntentTimestamps,
-								});
+								const chargeable =
+									(await roundInvoiceDownToWholeShilling(invoice.id))
+										?.amount_due ?? prorationAmount;
+								refuseAmountAboveMpesaLimit(chargeable);
+								if (chargeable > 0) {
+									const paymentIntentTimestamps = createTimestampPair();
+									const paymentIntent = await create("payment_intents", {
+										customer_id: result.customer_id,
+										test_clock_id: customer.test_clock_id,
+										amount: chargeable,
+										phone_number: paymentMethod.phone_number,
+										payment_provider: paymentMethod.payment_provider,
+										status: PaymentIntentStatus.REQUIRES_CONFIRMATION,
+										subscription_id: subscriptionId,
+										invoice_id: invoice.id,
+										description: `Proration adjustment for subscription ${subscriptionId}`,
+										metadata: {},
+										...paymentIntentTimestamps,
+									});
 
-								await update("invoices", [{ field: "id", value: invoice.id }], {
-									payment_intent_id: paymentIntent.id,
-								});
+									await update(
+										"invoices",
+										[{ field: "id", value: invoice.id }],
+										{
+											payment_intent_id: paymentIntent.id,
+										},
+									);
+								}
 							}
 						}
 					}
@@ -10971,7 +11026,14 @@ export const createInternalAdapter = (
 						options?.balance ?? { apiVersion: DEFAULT_VERSION },
 					);
 					if (application) options?.balance?.events.push(...application.events);
-					const result = application?.invoice ?? opened;
+					let result = application?.invoice ?? opened;
+					if (
+						result.subscription_id &&
+						result.collection_method === CollectionMethod.CHARGE_AUTOMATICALLY
+					) {
+						result =
+							(await roundInvoiceDownToWholeShilling(invoiceId)) ?? result;
+					}
 					if (result.amount_due > 0) {
 						return buildInvoiceResponseWithLines(result, findMany);
 					}
@@ -11582,11 +11644,11 @@ export const createInternalAdapter = (
 				idempotency_key?: string;
 				metadata?: Metadata;
 			},
-			options?: { allowAboveMpesaLimit?: boolean },
+			options?: { receivedPayment?: boolean },
 		) => {
 			const { currency, provider, ...rest } = intent;
-			if (!options?.allowAboveMpesaLimit) {
-				refuseAmountAboveMpesaLimit(intent.amount);
+			if (!options?.receivedPayment) {
+				refuseUnchargeableAmount(intent.amount);
 			}
 			const timestamps = createTimestampPair();
 

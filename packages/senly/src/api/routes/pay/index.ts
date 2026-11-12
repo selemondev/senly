@@ -414,11 +414,12 @@ export const initiatePaymentByToken = (rateLimiter: RateLimiters) =>
 							},
 						},
 						"400": payLinkErrorResponse(
-							"Invalid phone number, the invoice has nothing due, or the amount is above the M-PESA limit",
+							"Invalid phone number, the invoice has nothing due, or the amount is not in whole shillings or is above the M-PESA limit",
 							[
 								"PHONE_NUMBER_REQUIRED",
 								"INVALID_PHONE_NUMBER",
 								"INVOICE_NOT_PAYABLE",
+								"INVALID_AMOUNT",
 								"PAYMENT_AMOUNT_EXCEEDS_LIMIT",
 							],
 							{ refusal: true },

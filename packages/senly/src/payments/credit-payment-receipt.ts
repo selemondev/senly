@@ -694,7 +694,7 @@ export const creditPaymentReceipt = async (
 						payment_receipt_id: publicReceiptId,
 					},
 				},
-				{ allowAboveMpesaLimit: true },
+				{ receivedPayment: true },
 			);
 			const paymentIntent =
 				await internalAdapter.updatePaymentIntentStatusIfCurrent(

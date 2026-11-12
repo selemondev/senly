@@ -177,7 +177,7 @@ describe.skipIf(skip !== null)(
 			}
 		});
 
-		test("an agent one-time order charges product VAT and the capture books it to VAT_PAYABLE", async () => {
+		const seedApprovedOrder = async (unitAmount: number, total: number) => {
 			phoneSeq += 1;
 			const phone = `+2547${String(20_000_000 + phoneSeq).slice(-8)}`;
 			const customer = await kit.internalAdapter.createCustomer(
@@ -194,7 +194,7 @@ describe.skipIf(skip !== null)(
 					provider: PaymentProviders.DARAJA,
 				}),
 			);
-			const price = await seedTaxedPrice(1_050, 16);
+			const price = await seedTaxedPrice(unitAmount, 16);
 			const identity = agentIdentityResponseSchema.parse(
 				await invoke(createAgentIdentity(rateLimiters), context, {
 					body: { name: "Tax agent" },
@@ -219,8 +219,7 @@ describe.skipIf(skip !== null)(
 					},
 				}),
 			);
-			expect(quote.line_items.map((line) => line.tax_amount)).toEqual([504]);
-			expect(quote.total_amount).toBe(3_654);
+			expect(quote.total_amount).toBe(total);
 
 			const order = agentOrderResponseSchema.parse(
 				await invoke(createAgentOrder(rateLimiters), context, {
@@ -234,6 +233,48 @@ describe.skipIf(skip !== null)(
 				}),
 			);
 			expect(approved.status).toBe(AgentOrderStatus.APPROVED);
+			return { order, paymentMethod, quote };
+		};
+
+		test("an agent order whose VAT total is not whole shillings is refused before a payment intent exists", async () => {
+			const { order, paymentMethod, quote } = await seedApprovedOrder(
+				1_050,
+				3_654,
+			);
+			expect(quote.line_items.map((line) => line.tax_amount)).toEqual([504]);
+			const intentsBefore = await kit.pool.query<{ n: number }>(
+				"select count(*)::int as n from payment_intents",
+			);
+
+			const refusal = await invoke(
+				createAgentOrderCheckoutSession(rateLimiters),
+				context,
+				{
+					params: { id: order.id },
+					body: {
+						payment_method_id: paymentMethod.id,
+						success_url: "/success",
+						cancel_url: "/cancel",
+					},
+				},
+			).then(
+				() => null,
+				(error: { cause?: { errorCode?: string; statusCode?: number } }) =>
+					error.cause,
+			);
+
+			expect(refusal).toMatchObject({
+				errorCode: "INVALID_AMOUNT",
+				statusCode: 400,
+			});
+			const intentsAfter = await kit.pool.query<{ n: number }>(
+				"select count(*)::int as n from payment_intents",
+			);
+			expect(intentsAfter.rows[0]!.n).toBe(intentsBefore.rows[0]!.n);
+		});
+
+		test("an agent one-time order charges product VAT and the capture books it to VAT_PAYABLE", async () => {
+			const { order, paymentMethod } = await seedApprovedOrder(2_500, 8_700);
 			const checkout = z
 				.object({
 					order: agentOrderResponseSchema,
@@ -252,7 +293,7 @@ describe.skipIf(skip !== null)(
 			const paymentIntentId = checkout.order.payment_intent_id ?? "";
 			const intent =
 				await kit.internalAdapter.findPaymentIntentById(paymentIntentId);
-			expect(intent?.amount).toBe(3_654);
+			expect(intent?.amount).toBe(8_700);
 			await kit.internalAdapter.updatePaymentIntentStatusIfCurrent(
 				paymentIntentId,
 				[PaymentIntentStatus.REQUIRES_CONFIRMATION],
@@ -268,7 +309,7 @@ describe.skipIf(skip !== null)(
 				merchant_request_id: randomUUID(),
 				result_code: 0,
 				result_description: "The service request is processed successfully.",
-				amount: 3_700,
+				amount: 8_700,
 				provider_event_id: `stk-${randomUUID()}`,
 				provider_event_payload_hash: `hash-${randomUUID()}`,
 			};
@@ -291,7 +332,7 @@ describe.skipIf(skip !== null)(
 				Object.fromEntries(
 					rows.map((row) => [row.account, Number(row.amount)]),
 				),
-			).toEqual({ REVENUE: 3_150, VAT_PAYABLE: 504, CREDITS_LIABILITY: 46 });
+			).toEqual({ REVENUE: 7_500, VAT_PAYABLE: 1_200 });
 			expect(await checkLedgerConservation(kit.adapter)).toEqual([]);
 		});
 	},
