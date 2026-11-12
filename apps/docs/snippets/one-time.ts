@@ -17,13 +17,16 @@ export async function setupCourseAccess() {
 }
 
 export async function buyCourse(customerId: string) {
-	const checkout = await billing.checkout.sessions.create({
-		mode: "PAYMENT",
-		customer_id: customerId,
-		line_items: [{ price_id: COURSE_PRICE, quantity: 1 }],
-		success_url: "/library",
-		cancel_url: "/course",
-	});
+	const checkout = await billing.checkout.sessions.create(
+		{
+			mode: "PAYMENT",
+			customer_id: customerId,
+			line_items: [{ price_id: COURSE_PRICE, quantity: 1 }],
+			success_url: "/library",
+			cancel_url: "/course",
+		},
+		{ idempotencyKey: `course-${customerId}` },
+	);
 	return checkout.url;
 }
 

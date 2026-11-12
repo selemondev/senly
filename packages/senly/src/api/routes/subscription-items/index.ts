@@ -40,8 +40,8 @@ import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { getDurationMs } from "@/core/api/utils/request-timing";
 import type { RouteIdempotency } from "@/core/api/utils/route-idempotency";
 import {
-	claimOptionalIdempotencyKey,
-	findOptionalIdempotencyReplay,
+	claimRouteIdempotencyKey,
+	findIdempotencyReplayForRoute,
 } from "@/core/api/utils/route-idempotency";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { syncSubscriptionBenefits } from "@/core/benefits/plan-change";
@@ -245,7 +245,7 @@ export const createSubscriptionItem = (rateLimiter: RateLimiters) =>
 					description:
 						"Add a new item to an existing subscription. The price must be a recurring price with the same billing interval as the subscription's other items. " +
 						"A retry with the same Idempotency-Key and body returns the first response; the same key with a different body returns 422 IDEMPOTENCY_KEY_REUSE.",
-					parameters: [idempotencyKeyParameter(false)],
+					parameters: [idempotencyKeyParameter(true)],
 					requestBody: {
 						content: {
 							"application/json": {
@@ -387,7 +387,7 @@ export const createSubscriptionItem = (rateLimiter: RateLimiters) =>
 					request: ctx.body,
 				};
 				const replay =
-					await findOptionalIdempotencyReplay<SubscriptionItemsResponse>(
+					await findIdempotencyReplayForRoute<SubscriptionItemsResponse>(
 						ctx,
 						idempotencyRequest,
 					);
@@ -424,7 +424,7 @@ export const createSubscriptionItem = (rateLimiter: RateLimiters) =>
 						ensureSubscriptionItemCadence(subscription, price);
 
 						idempotency =
-							await claimOptionalIdempotencyKey<SubscriptionItemsResponse>(
+							await claimRouteIdempotencyKey<SubscriptionItemsResponse>(
 								ctx,
 								idempotencyRequest,
 							);
@@ -441,7 +441,7 @@ export const createSubscriptionItem = (rateLimiter: RateLimiters) =>
 								ctx.context.adapter,
 								ctx.context.internalAdapter,
 								{
-									requireTransaction: claimed.hasKey,
+									requireTransaction: true,
 									execute: () =>
 										ctx.context.internalAdapter.createSubscriptionItem({
 											subscription_id,

@@ -10,17 +10,20 @@ A payment link is one reusable URL for a fixed set of prices, and each buyer who
 `POST /payment_links` creates an active link. The response holds the link, prefixed `plink_`, with its public token and its `url`.
 
 ```ts title="src/payment-links.ts"
-const link = await billing.paymentLinks.create({
-	mode: "PAYMENT",
-	line_items: [
-		{ price_id: "price_01923f3a-7c2e-7000-8000-000000000020", quantity: 1 },
-	],
-	success_url: "/checkout/success",
-	cancel_url: "/shop",
-	checkout: { base_url: "https://duka.example.co.ke", path: "/buy" },
-	allow_promotion_codes: true,
-	metadata: { campaign: "nairobi-launch" },
-});
+const link = await billing.paymentLinks.create(
+	{
+		mode: "PAYMENT",
+		line_items: [
+			{ price_id: "price_01923f3a-7c2e-7000-8000-000000000020", quantity: 1 },
+		],
+		success_url: "/checkout/success",
+		cancel_url: "/shop",
+		checkout: { base_url: "https://duka.example.co.ke", path: "/buy" },
+		allow_promotion_codes: true,
+		metadata: { campaign: "nairobi-launch" },
+	},
+	{ idempotencyKey: "payment-link-nairobi-launch" },
+);
 ```
 
 | Body field              | Value                                                                                |
@@ -86,18 +89,21 @@ const session = await response.json();
 - A merchant sells to an existing customer by creating the session on the server with `POST /checkout/sessions` and that customer's `customer_id`.
 
 ```ts title="src/checkout.ts"
-const session = await billing.checkout.sessions.create({
-	mode: "SUBSCRIPTION",
-	customer_id: "cus_01923f3a-7c2e-7000-8000-000000000010",
-	line_items: [
-		{ price_id: "price_01923f3a-7c2e-7000-8000-000000000030", quantity: 1 },
-	],
-	trial_period_days: 14,
-	allow_promotion_codes: true,
-	success_url: "/account/plan",
-	cancel_url: "/pricing",
-	checkout: { base_url: "https://duka.example.co.ke" },
-});
+const session = await billing.checkout.sessions.create(
+	{
+		mode: "SUBSCRIPTION",
+		customer_id: "cus_01923f3a-7c2e-7000-8000-000000000010",
+		line_items: [
+			{ price_id: "price_01923f3a-7c2e-7000-8000-000000000030", quantity: 1 },
+		],
+		trial_period_days: 14,
+		allow_promotion_codes: true,
+		success_url: "/account/plan",
+		cancel_url: "/pricing",
+		checkout: { base_url: "https://duka.example.co.ke" },
+	},
+	{ idempotencyKey: "checkout-plan-0043" },
+);
 ```
 
 - A session created with `customer_id` takes that customer's balance and saves the paying phone as the subscription's payment method.

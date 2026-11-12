@@ -648,11 +648,14 @@ describe.skipIf(skip !== null)(
 			["POST /subscription_items/:id/seats", subscriptionSeatAssignRoute],
 			["POST /invoices/:id/pay", invoicePayRoute],
 		] as const)("%s", (_name, seedRoute) => {
-			test("runs a request without an Idempotency-Key header once and stores no key", async () => {
+			test("refuses a request without an Idempotency-Key header and runs nothing", async () => {
 				const route = await seedRoute();
 				const outcome = await route.send("a", null);
-				expect(outcome.ok, outcome.code ?? "ok").toBe(true);
-				expect(await route.executions()).toBe(1);
+				expect({ status: outcome.status, code: outcome.code }).toEqual({
+					status: 400,
+					code: "IDEMPOTENCY_KEY_REQUIRED",
+				});
+				expect(await route.executions()).toBe(0);
 				expect(
 					await countRows("idempotency_records", "scope", route.scope),
 				).toBe(0);

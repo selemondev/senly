@@ -10,16 +10,19 @@ A checkout session charges a buyer for one or more prices over M-PESA and holds 
 `POST /checkout/sessions` creates an `OPEN` session. The response holds the session, its `public_token` and its checkout link in `url`.
 
 ```ts title="src/checkout.ts"
-const session = await billing.checkout.sessions.create({
-	mode: "PAYMENT",
-	customer_id: "cus_01923f3a-7c2e-7000-8000-000000000010",
-	line_items: [
-		{ price_id: "price_01923f3a-7c2e-7000-8000-000000000020", quantity: 2 },
-	],
-	success_url: "/checkout/success",
-	cancel_url: "/checkout/cancel",
-	checkout: { base_url: "https://duka.example.co.ke" },
-});
+const session = await billing.checkout.sessions.create(
+	{
+		mode: "PAYMENT",
+		customer_id: "cus_01923f3a-7c2e-7000-8000-000000000010",
+		line_items: [
+			{ price_id: "price_01923f3a-7c2e-7000-8000-000000000020", quantity: 2 },
+		],
+		success_url: "/checkout/success",
+		cancel_url: "/checkout/cancel",
+		checkout: { base_url: "https://duka.example.co.ke" },
+	},
+	{ idempotencyKey: "checkout-order-0042" },
+);
 ```
 
 | Body field              | Value                                                                                            |
@@ -49,17 +52,20 @@ const session = await billing.checkout.sessions.create({
 A session with `mode: "SUBSCRIPTION"` sells recurring and metered prices and starts a subscription when it completes.
 
 ```ts title="src/checkout.ts"
-const session = await billing.checkout.sessions.create({
-	mode: "SUBSCRIPTION",
-	customer_email: "amina.wanjiru@example.co.ke",
-	line_items: [
-		{ price_id: "price_01923f3a-7c2e-7000-8000-000000000030", quantity: 1 },
-	],
-	trial_period_days: 14,
-	success_url: "/account/plan",
-	cancel_url: "/pricing",
-	checkout: { base_url: "https://duka.example.co.ke" },
-});
+const session = await billing.checkout.sessions.create(
+	{
+		mode: "SUBSCRIPTION",
+		customer_email: "amina.wanjiru@example.co.ke",
+		line_items: [
+			{ price_id: "price_01923f3a-7c2e-7000-8000-000000000030", quantity: 1 },
+		],
+		trial_period_days: 14,
+		success_url: "/account/plan",
+		cancel_url: "/pricing",
+		checkout: { base_url: "https://duka.example.co.ke" },
+	},
+	{ idempotencyKey: "checkout-plan-0043" },
+);
 ```
 
 - The first pay call starts the subscription with the paying phone as its payment method and finalizes its first invoice, taking any customer balance. The M-PESA prompt asks for that invoice's `amount_due`, and the payment pays the invoice.
@@ -79,17 +85,20 @@ const session = await billing.checkout.sessions.create({
 A session created with `customer_email` in place of `customer_id` sells to a buyer with no customer record.
 
 ```ts title="src/checkout.ts"
-const session = await billing.checkout.sessions.create({
-	mode: "PAYMENT",
-	customer_email: "amina.wanjiru@example.co.ke",
-	customer_name: "Amina Wanjiru",
-	line_items: [
-		{ price_id: "price_01923f3a-7c2e-7000-8000-000000000020", quantity: 1 },
-	],
-	success_url: "/checkout/success",
-	cancel_url: "/checkout/cancel",
-	checkout: { base_url: "https://duka.example.co.ke" },
-});
+const session = await billing.checkout.sessions.create(
+	{
+		mode: "PAYMENT",
+		customer_email: "amina.wanjiru@example.co.ke",
+		customer_name: "Amina Wanjiru",
+		line_items: [
+			{ price_id: "price_01923f3a-7c2e-7000-8000-000000000020", quantity: 1 },
+		],
+		success_url: "/checkout/success",
+		cancel_url: "/checkout/cancel",
+		checkout: { base_url: "https://duka.example.co.ke" },
+	},
+	{ idempotencyKey: "checkout-guest-0044" },
+);
 ```
 
 - Each session creates a new customer from that email and `customer_name`, even when another customer already has the email.

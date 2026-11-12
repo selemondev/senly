@@ -34,8 +34,8 @@ import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { getDurationMs } from "@/core/api/utils/request-timing";
 import type { RouteIdempotency } from "@/core/api/utils/route-idempotency";
 import {
-	claimOptionalIdempotencyKey,
-	findOptionalIdempotencyReplay,
+	claimRouteIdempotencyKey,
+	findIdempotencyReplayForRoute,
 } from "@/core/api/utils/route-idempotency";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { realClock, runWithClock } from "@/core/context/clock";
@@ -208,7 +208,7 @@ export const assignSubscriptionSeat = (rateLimiter: RateLimiters) =>
 						"external_seat_id that was previously revoked creates a new seat row. " +
 						"A retry with the same Idempotency-Key and body returns the first response; " +
 						"the same key with a different body returns 422 IDEMPOTENCY_KEY_REUSE.",
-					parameters: [idempotencyKeyParameter(false)],
+					parameters: [idempotencyKeyParameter(true)],
 					requestBody: {
 						content: {
 							"application/json": {
@@ -324,7 +324,7 @@ export const assignSubscriptionSeat = (rateLimiter: RateLimiters) =>
 					request: ctx.body,
 				};
 				const replay =
-					await findOptionalIdempotencyReplay<SubscriptionSeatResponse>(
+					await findIdempotencyReplayForRoute<SubscriptionSeatResponse>(
 						ctx,
 						idempotencyRequest,
 					);
@@ -365,7 +365,7 @@ export const assignSubscriptionSeat = (rateLimiter: RateLimiters) =>
 						ensureSubscriptionSeatable(subscription);
 
 						idempotency =
-							await claimOptionalIdempotencyKey<SubscriptionSeatResponse>(
+							await claimRouteIdempotencyKey<SubscriptionSeatResponse>(
 								ctx,
 								idempotencyRequest,
 							);
@@ -381,7 +381,7 @@ export const assignSubscriptionSeat = (rateLimiter: RateLimiters) =>
 								ctx.context.adapter,
 								ctx.context.internalAdapter,
 								{
-									requireTransaction: claimed.hasKey,
+									requireTransaction: true,
 									execute: () =>
 										ctx.context.internalAdapter.assignSubscriptionSeat({
 											subscription_item_id: id,

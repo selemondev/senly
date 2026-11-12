@@ -42,8 +42,8 @@ import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { getDurationMs } from "@/core/api/utils/request-timing";
 import type { RouteIdempotency } from "@/core/api/utils/route-idempotency";
 import {
-	claimOptionalIdempotencyKey,
-	findOptionalIdempotencyReplay,
+	claimRouteIdempotencyKey,
+	findIdempotencyReplayForRoute,
 } from "@/core/api/utils/route-idempotency";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { runWithTransaction } from "@/core/context";
@@ -1246,7 +1246,7 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 					description:
 						"Attempt to pay an open or uncollectible invoice. Triggers an STK push to the customer's payment method for amount_due, or for `amount` when it pays part of the invoice. " +
 						"A retry with the same Idempotency-Key and body returns the first response; the same key with a different body returns 422 IDEMPOTENCY_KEY_REUSE.",
-					parameters: [idempotencyKeyParameter(false)],
+					parameters: [idempotencyKeyParameter(true)],
 					requestBody: {
 						content: {
 							"application/json": {
@@ -1380,7 +1380,7 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 					scope: `invoice.pay:${id}`,
 					request: ctx.body,
 				};
-				const replay = await findOptionalIdempotencyReplay<InvoiceResponse>(
+				const replay = await findIdempotencyReplayForRoute<InvoiceResponse>(
 					ctx,
 					idempotencyRequest,
 				);
@@ -1464,7 +1464,7 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 							);
 						}
 
-						idempotency = await claimOptionalIdempotencyKey<InvoiceResponse>(
+						idempotency = await claimRouteIdempotencyKey<InvoiceResponse>(
 							ctx,
 							idempotencyRequest,
 						);

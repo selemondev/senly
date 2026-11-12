@@ -103,6 +103,7 @@ describe.skipIf(skip !== null)("invoice lifecycle (real PostgreSQL)", () => {
 			context,
 			request: new Request("https://merchant.example.com", {
 				method: input.method,
+				headers: { "idempotency-key": crypto.randomUUID() },
 			}),
 			asResponse: true,
 		})) as Response;

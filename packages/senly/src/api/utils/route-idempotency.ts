@@ -27,29 +27,16 @@ export type RouteIdempotencyReplay<TResponse> = {
 };
 
 export type RouteIdempotency<TResponse> = {
-	hasKey: boolean;
 	replay: RouteIdempotencyReplay<TResponse> | null;
 	complete: (responseBody: TResponse, responseStatus: number) => Promise<void>;
 	renew: () => Promise<void>;
 	fail: (error: unknown) => Promise<unknown>;
 };
 
-const unclaimed = {
-	hasKey: false,
-	replay: null,
-	complete: async () => {},
-	renew: async () => {},
-	fail: async (error: unknown) => error,
-};
-
-const readOptionalKey = (
+const readRequiredKey = (
 	ctx: RouteIdempotencyContext,
 	scope: string,
-): string | null => {
-	const header =
-		ctx.getHeader("idempotency-key") ??
-		ctx.request?.headers.get("idempotency-key");
-	if (header == null) return null;
+): string => {
 	const key = readIdempotencyKey(ctx);
 	if (!key) throw new IdempotencyKeyRequiredError(scope);
 	return key;
@@ -59,12 +46,11 @@ export const replayedBody = <TResponse>(response: unknown): TResponse =>
 	// SAFETY: every route that claims a key completes it with the TResponse it returned.
 	response as TResponse;
 
-export const findOptionalIdempotencyReplay = async <TResponse>(
+export const findIdempotencyReplayForRoute = async <TResponse>(
 	ctx: RouteIdempotencyContext,
 	params: { scope: string; request: unknown },
 ): Promise<RouteIdempotencyReplay<TResponse> | null> => {
-	const key = readOptionalKey(ctx, params.scope);
-	if (key == null) return null;
+	const key = readRequiredKey(ctx, params.scope);
 
 	const replay = await findIdempotencyReplay(ctx.context, {
 		scope: params.scope,
@@ -79,12 +65,11 @@ export const findOptionalIdempotencyReplay = async <TResponse>(
 	};
 };
 
-export const claimOptionalIdempotencyKey = async <TResponse>(
+export const claimRouteIdempotencyKey = async <TResponse>(
 	ctx: RouteIdempotencyContext,
 	params: { scope: string; request: unknown },
 ): Promise<RouteIdempotency<TResponse>> => {
-	const key = readOptionalKey(ctx, params.scope);
-	if (key == null) return unclaimed;
+	const key = readRequiredKey(ctx, params.scope);
 
 	const claim = await claimIdempotencyRecord(ctx.context, {
 		scope: params.scope,
@@ -93,20 +78,20 @@ export const claimOptionalIdempotencyKey = async <TResponse>(
 	});
 	if (claim.kind === "replay") {
 		return {
-			...unclaimed,
-			hasKey: true,
 			replay: {
 				// SAFETY: every route that claims a key completes it with the TResponse it returned.
 				body: claim.response as TResponse,
 				status: claim.responseStatus,
 			},
+			complete: async () => {},
+			renew: async () => {},
+			fail: async (error: unknown) => error,
 		};
 	}
 
 	const { recordId } = claim;
 	let { lockToken } = claim;
 	return {
-		hasKey: true,
 		replay: null,
 		complete: async (responseBody, responseStatus) => {
 			await completeIdempotencyRecord(ctx.context, {
