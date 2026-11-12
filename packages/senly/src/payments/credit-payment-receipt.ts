@@ -744,6 +744,18 @@ export const creditPaymentReceipt = async (
 					paymentIntent.id,
 				),
 			});
+			const succeededEvent = await internalAdapter.createEvent({
+				type: EventsEnum.PAYMENT_INTENT_SUCCEEDED,
+				data: { payment_intent: paymentIntent },
+				object_type: "payment_intent",
+				object_id: paymentIntent.id,
+				api_version: writer.apiVersion,
+				request_id: requestId,
+				idempotency_key: generateEventIdempotencyKey(
+					EventsEnum.PAYMENT_INTENT_SUCCEEDED,
+					paymentIntent.id,
+				),
+			});
 			const transactionEvent = await internalAdapter.createEvent({
 				type: EventsEnum.TRANSACTION_CREATED,
 				data: { transaction },
@@ -777,6 +789,7 @@ export const creditPaymentReceipt = async (
 				application,
 				events: [
 					intentEvent,
+					succeededEvent,
 					transactionEvent,
 					...(credit.event ? [credit.event] : []),
 					...(application?.events ?? []),
