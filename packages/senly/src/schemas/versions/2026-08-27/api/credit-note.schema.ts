@@ -18,13 +18,13 @@ const TimestampSchema = z.number().int();
 
 export const creditNoteLineRequestSchema = z.object({
 	invoice_item_id: InvoiceLineItemIdSchema,
-	amount: z.number().int().positive(),
+	amount: z.number().int().positive().max(2_147_483_647),
 });
 
 export const creditNoteCreateRequestSchema = z
 	.object({
 		invoice_id: InvoiceIdSchema,
-		amount: z.number().int().positive().optional(),
+		amount: z.number().int().positive().max(2_147_483_647).optional(),
 		lines: z.array(creditNoteLineRequestSchema).min(1).max(100).optional(),
 		outcome: z.enum(CreditNoteOutcome),
 		reason: z.enum(CreditNoteReason).optional(),
