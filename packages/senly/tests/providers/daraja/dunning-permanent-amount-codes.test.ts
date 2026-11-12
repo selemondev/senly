@@ -14,4 +14,13 @@ describe("dunning retry class for amount-limit declines", () => {
 			classifyRetryCode("PAYMENT_AMOUNT_EXCEEDS_LIMIT"),
 		);
 	});
+
+	test("ResultCode 8 (merchant account balance limit) retries as a provider-side failure", () => {
+		const { code } = createPaymentError(PaymentProviders.DARAJA, "8", AT);
+
+		expect({ code, retryClass: classifyRetryCode(code) }).toEqual({
+			code: "merchant_balance_limit_exceeded",
+			retryClass: "provider",
+		});
+	});
 });
