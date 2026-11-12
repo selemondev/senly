@@ -80,10 +80,12 @@ export const AdvanceCard = ({
 	advance,
 	clock,
 	readOnly,
+	timeZone,
 }: {
 	advance: AdvanceMutation;
 	clock: TestClockSummary;
 	readOnly: boolean;
+	timeZone: string;
 }): ReactElement => {
 	const [trigger, setTrigger] = useState<AdvanceTrigger>("to");
 	const [to, setTo] = useState(() => defaultAdvanceInput(clock.frozenTime));
@@ -166,7 +168,9 @@ export const AdvanceCard = ({
 										? `Advance ${label}`
 										: disabledActionLabel(`Advance ${label}`, reason)
 								}
-								onClick={() => run(step, advanceTarget(clock.frozenTime, step))}
+								onClick={() =>
+									run(step, advanceTarget(clock.frozenTime, step, timeZone))
+								}
 							>
 								{label}
 							</Button>

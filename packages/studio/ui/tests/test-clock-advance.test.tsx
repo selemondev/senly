@@ -83,7 +83,14 @@ const IdleAdvanceCard = ({
 	const advance = useMutation<TestClockSummary, Error, TestClockAdvanceInput>({
 		mutationFn: async () => clock,
 	});
-	return <AdvanceCard advance={advance} clock={clock} readOnly={false} />;
+	return (
+		<AdvanceCard
+			advance={advance}
+			clock={clock}
+			readOnly={false}
+			timeZone="Africa/Nairobi"
+		/>
+	);
 };
 
 describe("advance card", () => {
