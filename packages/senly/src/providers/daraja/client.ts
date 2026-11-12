@@ -100,6 +100,9 @@ const INVALID_PAYLOAD_CODE = "400.002.05";
 const PHONE_FIELD = /phone|party\s?a/i;
 const SUBSCRIBER_OR_MERCHANT_CODE = "500.001.1001";
 const INVALID_CREDENTIALS_CODE = "400.008.01";
+const URLS_ALREADY_REGISTERED_CODE = "urls_already_registered";
+const INTERNAL_SERVER_ERROR_CODE = "500.003.1001";
+const URLS_ALREADY_REGISTERED_MESSAGE = /urls are already registered/i;
 const CREDENTIAL_MESSAGE = /wrong credentials|merchant does not exist/i;
 
 const registryCodeFor = (
@@ -115,6 +118,12 @@ const registryCodeFor = (
 		CREDENTIAL_MESSAGE.test(errorMessage)
 	) {
 		return INVALID_CREDENTIALS_CODE;
+	}
+	if (
+		errorCode === INTERNAL_SERVER_ERROR_CODE &&
+		URLS_ALREADY_REGISTERED_MESSAGE.test(errorMessage)
+	) {
+		return URLS_ALREADY_REGISTERED_CODE;
 	}
 	return errorCode;
 };
