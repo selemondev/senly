@@ -112,6 +112,27 @@ describe("console statement splitting", () => {
 		]);
 	});
 
+	it("keeps identifiers such as col$1 and my$table whole beside a dollar-quoted body", () => {
+		expect(
+			split(
+				'select col$1, "c$2" from my$table; select $$a;b$$ as x$1; select 2',
+			),
+		).toEqual([
+			['select col$1, "c$2" from my$table', 1, 1],
+			["select $$a;b$$ as x$1", 1, 1],
+			["select 2", 1, 1],
+		]);
+		expect(split("select my$table$$; delete from t; select $$ ; $$")).toEqual([
+			["select my$table$$", 1, 1],
+			["delete from t", 1, 1],
+			["select $$ ; $$", 1, 1],
+		]);
+		expect(split("select col$1 from t where a = $1; select $1$$x$$")).toEqual([
+			["select col$1 from t where a = $1", 1, 1],
+			["select $1$$x$$", 1, 1],
+		]);
+	});
+
 	it("keeps a dollar-quoted block after whitespace, an operator or a parenthesis", () => {
 		expect(split("select 1 where x = $q$a;b$q$; select 2")).toEqual([
 			["select 1 where x = $q$a;b$q$", 1, 1],
