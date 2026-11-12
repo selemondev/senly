@@ -101,6 +101,18 @@ import "@senly/svelte/styles.css";
 </Step>
 </Steps>
 
+## Server rendering
+
+The React components import CSS files, which plain Node cannot load. Server rendering them needs a bundler or runtime that handles CSS imports, such as Bun or Vite.
+
+Vite SSR loads packages from `node_modules` through Node. Listing the packages keeps them in the Vite build:
+
+```ts title="vite.config.ts"
+export default defineConfig({
+	ssr: { noExternal: ["@senly/react", "@senly/ui"] },
+});
+```
+
 ## Checkout
 
 `Checkout` takes a mobile money payment for a one-time purchase or a subscription. It reports the payment details on pay; the app starts the charge and sets `status` from the result, which moves the screen from the form to processing, then to the receipt or the failure message.

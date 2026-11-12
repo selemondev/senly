@@ -19,6 +19,18 @@ The styles have these properties:
 - CSS custom properties for theme overrides
 - Component-level CSS files instead of one package stylesheet
 
+## Server rendering
+
+Component entries import `.css` files, which plain Node cannot load. Server rendering needs a bundler or runtime that handles CSS imports, such as Bun or Vite.
+
+Vite SSR loads packages from `node_modules` through Node. Listing the package keeps it in the Vite build:
+
+```ts title="vite.config.ts"
+export default defineConfig({
+	ssr: { noExternal: ["@senly/ui"] },
+});
+```
+
 ## Install
 
 Install the package and its React peer dependency:
