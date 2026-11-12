@@ -69,4 +69,41 @@ describe("webhook signing", () => {
 			[SENLY_HEADERS.ENDPOINT_ID]: "we_123",
 		});
 	});
+
+	it("signs with every secret, space separated, so a receiver can verify with either", async () => {
+		vi.useFakeTimers();
+		vi.setSystemTime(timestamp * 1000);
+		const previous = "whsec_cHJldmlvdXM=";
+
+		const headers = await webhookDeliveryHeaders({
+			secrets: [secret, previous],
+			deliveryId: "whd_123",
+			body,
+			eventType: "payment.succeeded",
+			apiVersion: "2026-08-30",
+			trigger: WebHookTrigger.RETRY,
+			attempt: 1,
+			endpointId: "we_123",
+		});
+
+		expect(headers[STANDARD_HEADERS.SIGNATURE].split(" ")).toEqual([
+			await sign("whd_123", timestamp, body, secret),
+			await sign("whd_123", timestamp, body, previous),
+		]);
+	});
+
+	it("refuses to deliver without any secret", async () => {
+		await expect(
+			webhookDeliveryHeaders({
+				secrets: [],
+				deliveryId: "whd_123",
+				body,
+				eventType: "payment.succeeded",
+				apiVersion: "2026-08-30",
+				trigger: WebHookTrigger.RETRY,
+				attempt: 1,
+				endpointId: "we_123",
+			}),
+		).rejects.toThrow("at least one signing secret");
+	});
 });
