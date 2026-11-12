@@ -107,7 +107,7 @@ describe("callback base URL outside development and test", () => {
 		delete process.env.SENLY_STUDIO;
 		vi.stubEnv("DARAJA_CONSUMER_KEY", "key");
 		vi.stubEnv("DARAJA_CONSUMER_SECRET", "secret");
-		vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "174379");
+		vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "600123");
 		vi.stubEnv("DARAJA_PASS_KEY", "pass");
 		vi.stubEnv("SENLY_WEBHOOK_SECRET", undefined);
 		for (const name of [

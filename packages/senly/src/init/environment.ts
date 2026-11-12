@@ -1,5 +1,9 @@
 import * as z from "zod";
 
+const SANDBOX_SHORT_CODE = "174379";
+const SANDBOX_PASS_KEY =
+	"bfb279f9aa9bdbcf158e97dd71a467cd2e0c893059b10f78e6b72ada1ed2c919";
+
 const requiredSecret = z.string().trim().min(1, "must be set and non-empty");
 
 export const environmentSchema = z.object({
@@ -58,6 +62,19 @@ export const validateEnvironment = (
 	}
 
 	if (options?.production) {
+		if (source.DARAJA_BUSINESS_SHORT_CODE?.trim() === SANDBOX_SHORT_CODE) {
+			issues.push({
+				variable: "DARAJA_BUSINESS_SHORT_CODE",
+				message: `${SANDBOX_SHORT_CODE} is the public Daraja sandbox shortcode, but the production Daraja host is selected. Set the paybill or till number issued for the app, or set NODE_ENV=development to use the sandbox`,
+			});
+		}
+		if (source.DARAJA_PASS_KEY?.trim() === SANDBOX_PASS_KEY) {
+			issues.push({
+				variable: "DARAJA_PASS_KEY",
+				message:
+					"is the public Daraja sandbox passkey, but the production Daraja host is selected. Set the passkey issued for the app, or set NODE_ENV=development to use the sandbox",
+			});
+		}
 		const optionBase = options.baseURL?.trim();
 		const envBase = source.SENLY_URL?.trim();
 		const nodeEnv = `NODE_ENV is "${source.NODE_ENV ?? "unset"}"`;
