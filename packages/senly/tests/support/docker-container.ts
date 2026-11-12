@@ -21,6 +21,7 @@ export const startTestContainer = (options: {
 	image: string;
 	containerPort: number;
 	env?: Record<string, string>;
+	command?: string[];
 }): TestContainer => {
 	const name = `${options.prefix}-${process.pid}-${randomBytes(4).toString("hex")}`;
 	const remove = () => {
@@ -31,7 +32,12 @@ export const startTestContainer = (options: {
 	for (const [key, value] of Object.entries(options.env ?? {})) {
 		args.push("-e", `${key}=${value}`);
 	}
-	args.push("-p", `${HOST}::${options.containerPort}`, options.image);
+	args.push(
+		"-p",
+		`${HOST}::${options.containerPort}`,
+		options.image,
+		...(options.command ?? []),
+	);
 
 	try {
 		docker(args);
