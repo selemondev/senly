@@ -2740,8 +2740,10 @@ export const handlePaymentStatusPoll = async (
 
 	let polled = 0;
 	let errored = 0;
+	const checked: string[] = [];
 	for (const intent of candidates) {
 		if (!paymentRegistry.has(intent.provider)) continue;
+		checked.push(intent.id);
 		const enqueueResult = (
 			state: NormalizedTransactionState,
 			resultCode: number,
@@ -2789,6 +2791,7 @@ export const handlePaymentStatusPoll = async (
 			);
 		}
 	}
+	await internalAdapter.markPaymentIntentsStatusChecked(checked);
 
 	return { candidates: candidates.length, polled, errored };
 };

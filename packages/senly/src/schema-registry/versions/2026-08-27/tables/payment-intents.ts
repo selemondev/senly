@@ -56,6 +56,7 @@ export const paymentIntentSchema = defineTable(
 		canceledAt: column.timestamptz("canceled_at"),
 		testClockId: column.uuid("test_clock_id"),
 		dunningAttempt: column.integer("dunning_attempt"),
+		statusCheckedAt: column.timestamptz("status_checked_at"),
 		createdAt: column.timestamptz("created_at").defaultNow().notNull(),
 		updatedAt: column
 			.timestamptz("updated_at")
