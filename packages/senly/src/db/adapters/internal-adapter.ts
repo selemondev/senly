@@ -15114,25 +15114,31 @@ export const createInternalAdapter = (
 			return results.map(webhookDeliveryResponse);
 		},
 
-		findPendingWebhookDeliveries: async (before) => {
-			const pendingWithoutRetryAt = await findMany("webhook_deliveries", [
-				{ field: "status", value: CLAIM_SOURCES, operator: "in" },
+		forEachPendingWebhookDeliveryPage: async (before, limit, onPage) => {
+			for (const retryAt of [
 				{ field: "next_retry_at", value: null },
-			]);
-
-			const pendingReadyToRetry = await findMany("webhook_deliveries", [
-				{ field: "status", value: CLAIM_SOURCES, operator: "in" },
-				{ field: "next_retry_at", value: before, operator: "lte" },
-			]);
-
-			const merged = new Map(
-				[...pendingWithoutRetryAt, ...pendingReadyToRetry].map((delivery) => [
-					delivery.id,
-					delivery,
-				]),
-			);
-
-			return [...merged.values()].map(webhookDeliveryResponse);
+				{ field: "next_retry_at", value: before, operator: "lte" as const },
+			]) {
+				let lastId: string | undefined;
+				for (;;) {
+					const page = await findMany(
+						"webhook_deliveries",
+						[
+							{ field: "status", value: CLAIM_SOURCES, operator: "in" },
+							retryAt,
+							...(lastId
+								? [{ field: "id", value: lastId, operator: "gt" as const }]
+								: []),
+						],
+						{ limit, sortBy: { field: "id", direction: "asc" } },
+					);
+					const last = page.at(-1);
+					if (!last) break;
+					await onPage(page.map(webhookDeliveryResponse));
+					if (page.length < limit) break;
+					lastId = last.id;
+				}
+			}
 		},
 
 		findStaleProcessingWebhookDeliveries: async (before, limit) => {
