@@ -187,6 +187,7 @@ const SENLY_IDS_IN_TEXT_COLUMNS: ReadonlyMap<
 	["events", new Set(["object_id"])],
 	["audit_logs", new Set(["object_id"])],
 	["ledger_entries", new Set(["source_id"])],
+	["customers", new Set(["payment_method_id"])],
 ]);
 
 export const holdsPrefixedId = (table: string, field: string): boolean => {
