@@ -23,6 +23,7 @@ import {
 import { deriveInstanceKey } from "@/core/security/instance-key";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters, RedisClient } from "@/core/types/redis";
+import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 
 type InitiationJob = {
 	type: string;
@@ -227,6 +228,7 @@ beforeEach(() => {
 			},
 		},
 		internalAdapter,
+		paymentRegistry: createTestPaymentRegistry(),
 		internalQueues: { payment: paymentQueue },
 		runtimeEvents: { emit: <T>(value: T) => value },
 		secret: "whsec_test",
