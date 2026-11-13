@@ -36,7 +36,9 @@ import {
 	buildC2BConfirmationFromPull,
 	processC2BConfirmation,
 	processStkCallback,
+	processTransactionStatusResult,
 } from "@/core/providers/daraja/process";
+import { formatDarajaTimestamp } from "@/core/providers/daraja/time";
 import { createQueues } from "@/core/queue/queues/queue.config";
 import {
 	handlePaymentCallbackDurable,
@@ -142,6 +144,7 @@ describe.skipIf(skip !== null)(
 				Object.values(queues).map((queue) => queue.obliterate({ force: true })),
 			);
 			darajaStkOutcome.clear();
+			transactionStatusQueries.length = 0;
 		});
 
 		afterEach(() => {
@@ -149,6 +152,7 @@ describe.skipIf(skip !== null)(
 		});
 
 		const darajaStkOutcome = new Map<string, string>();
+		const transactionStatusQueries: string[] = [];
 		const stkPhone = new Map<string, string>();
 		const stkQueryClient = () =>
 			({
@@ -164,6 +168,17 @@ describe.skipIf(skip !== null)(
 					ResultCode: darajaStkOutcome.get(checkout_request_id) ?? "4999",
 					ResultDesc: "STK query result",
 				}),
+				transactionStatusQuery: async (request: {
+					transaction_id?: string;
+				}) => {
+					transactionStatusQueries.push(request.transaction_id ?? "");
+					return {
+						OriginatorConversationID: `oc_status_${request.transaction_id}`,
+						ConversationID: `AG_status_${request.transaction_id}`,
+						ResponseCode: "0",
+						ResponseDescription: "Accept the service request successfully.",
+					};
+				},
 			}) as never;
 
 		let seq = 0;
@@ -475,6 +490,37 @@ describe.skipIf(skip !== null)(
 				reverse,
 			} as never);
 			return reverse;
+		};
+
+		const confirmReceiptByTransactionStatus = async (
+			receipt: string,
+			amountMinor: number,
+			phone: string,
+		) => {
+			const result = await processTransactionStatusResult(context, {
+				Result: {
+					ConversationID: `AG_status_${receipt}`,
+					OriginatorConversationID: `oc_status_${receipt}`,
+					ResultCode: 0,
+					ResultDesc: "The service request is processed successfully.",
+					ResultType: 0,
+					TransactionID: receipt,
+					ResultParameters: {
+						ResultParameter: [
+							{ Key: "ReceiptNo", Value: receipt },
+							{ Key: "TransactionStatus", Value: "Completed" },
+							{ Key: "Amount", Value: (amountMinor / 100).toFixed(2) },
+							{ Key: "DebitPartyName", Value: `${phone} - WANJIRU` },
+							{
+								Key: "FinalisedTime",
+								Value: formatDarajaTimestamp(Date.now()),
+							},
+						],
+					},
+				},
+			});
+			await drainCallbacks();
+			return result;
 		};
 
 		const initiateRefund = (refundId: string) =>
@@ -1416,6 +1462,16 @@ describe.skipIf(skip !== null)(
 			);
 
 			await deliverStk(stkBody(stk.checkoutRequestId, 0, 4_000, "QKLATECB01"));
+			expect(transactionStatusQueries).toEqual(["QKLATECB01"]);
+			await initiateRefund(refundId);
+			expect(reverse).not.toHaveBeenCalled();
+
+			const confirmed = await confirmReceiptByTransactionStatus(
+				"QKLATECB01",
+				4_000,
+				customer.phone_number!.replace("+", ""),
+			);
+			expect(confirmed.matched).toBe(true);
 			await initiateRefund(refundId);
 
 			expect(

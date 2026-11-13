@@ -265,7 +265,7 @@ describe.skipIf(skip !== null)(
 			]);
 		});
 
-		test("a second success callback carrying the M-PESA receipt stores the receipt on an intent the status query settled", async () => {
+		test("a second success callback carrying the M-PESA receipt is recorded on an intent the status query settled without storing the unverified receipt", async () => {
 			const customer = await seedCustomer();
 			const invoiceId = await seedOpenInvoice(customer.id, 3000);
 			const intentId = await seedIntent(
@@ -289,9 +289,9 @@ describe.skipIf(skip !== null)(
 			);
 
 			expect(outcome).toBe("recorded");
-			expect((await intentRow(intentId))?.provider_metadata).toMatchObject({
-				provider_receipt_number: "TK91ABCDEF",
-			});
+			expect((await intentRow(intentId))?.provider_metadata).not.toHaveProperty(
+				"provider_receipt_number",
+			);
 		});
 
 		test("a payment the customer completes after the merchant canceled the open prompt through the API is captured once", async () => {
