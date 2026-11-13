@@ -111,6 +111,7 @@ const utf8 = new TextEncoder();
 const STORED_BODY_REDACTION = {
 	keys: [...SECRET_KEYS, ...NAME_KEYS],
 	redactValuePatterns: false,
+	redactPhoneNumbers: false,
 	includeRawPayloads: true,
 };
 
