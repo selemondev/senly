@@ -1,8 +1,4 @@
-import {
-	TestClockCustomerLimitError,
-	TestClockNotFoundError,
-	TestClocksDisabledError,
-} from "@senly/errors";
+import { TestClocksDisabledError } from "@senly/errors";
 
 import { addBillingPeriods } from "@/core/subscriptions/billing-period";
 import type { PaymentContext } from "@/core/types/context";
@@ -35,19 +31,10 @@ export const latestAllowedAdvance = (input: {
 	};
 };
 
-const TEST_CLOCK_CUSTOMER_LIMIT = 100;
+export const TEST_CLOCK_CUSTOMER_LIMIT = 100;
 
-// The count runs outside the insert's transaction, so two racing creates can land one customer over.
-export const assertTestClockAcceptsCustomer = async (
-	context: Pick<PaymentContext, "options" | "internalAdapter">,
-	testClockId: string,
+export const assertTestClocksEnabled = (
+	context: Pick<PaymentContext, "options">,
 ) => {
 	if (!context.options.testClocks) throw new TestClocksDisabledError();
-	const clock = await context.internalAdapter.findTestClockById(testClockId);
-	if (!clock) throw new TestClockNotFoundError(testClockId);
-	const customers =
-		await context.internalAdapter.countTestClockCustomers(testClockId);
-	if (customers >= TEST_CLOCK_CUSTOMER_LIMIT) {
-		throw new TestClockCustomerLimitError(testClockId);
-	}
 };

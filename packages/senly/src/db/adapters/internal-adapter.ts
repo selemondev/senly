@@ -4,6 +4,7 @@ import {
 	type CursorParam,
 	InvalidCursorError,
 	TestClockAdvancingError,
+	TestClockCustomerLimitError,
 	TestClockNotFoundError,
 	type TestClockOutcomeName,
 } from "@senly/errors";
@@ -264,6 +265,7 @@ import {
 	addZonedMonths,
 	resolveBillingTimeZone,
 } from "@/core/subscriptions/zoned-time";
+import { TEST_CLOCK_CUSTOMER_LIMIT } from "@/core/test-clocks/limits";
 import type {
 	AdapterList,
 	CheckoutSessionLineAmount,
@@ -2680,6 +2682,27 @@ export const createInternalAdapter = (
 			}
 			return result;
 		});
+
+	const admitTestClockCustomer = async (id: string): Promise<void> => {
+		const [clock] = await findMany("test_clocks", liveTestClock(id), {
+			limit: 1,
+			lock: "update",
+		});
+		if (!clock) {
+			throw new TestClockNotFoundError(
+				addPrefix("test_clocks", stripPrefix(id)),
+			);
+		}
+		const held = await count("customers", [
+			{ field: "test_clock_id", value: id },
+			{ field: "deleted", value: false },
+		]);
+		if (held >= TEST_CLOCK_CUSTOMER_LIMIT) {
+			throw new TestClockCustomerLimitError(
+				addPrefix("test_clocks", stripPrefix(id)),
+			);
+		}
+	};
 
 	const SWEEP_PAGE_DEFAULT_LIMIT = 100;
 
@@ -6194,20 +6217,28 @@ export const createInternalAdapter = (
 		): Promise<CustomerResponse> => {
 			const id = customer.id ?? uuidv7();
 			const timestamps = createTimestampPair();
+			const testClockId = customer.test_clock_id ?? null;
 
-			const result = await create("customers", {
-				id,
-				email: customer.email.toLowerCase(),
-				first_name: customer.first_name,
-				last_name: customer.last_name,
-				phone_number: customer.phone_number,
-				external_id: customer.external_id ?? null,
-				time_zone: customer.time_zone ?? null,
-				metadata: customer.metadata ?? {},
-				test_clock_id: customer.test_clock_id ?? null,
-				...timestamps,
+			const insert = async () => {
+				const result = await create("customers", {
+					id,
+					email: customer.email.toLowerCase(),
+					first_name: customer.first_name,
+					last_name: customer.last_name,
+					phone_number: customer.phone_number,
+					external_id: customer.external_id ?? null,
+					time_zone: customer.time_zone ?? null,
+					metadata: customer.metadata ?? {},
+					test_clock_id: testClockId,
+					...timestamps,
+				});
+				return customerResponse(result, null);
+			};
+			if (!testClockId) return insert();
+			return runWithTransaction(adapter, async () => {
+				await admitTestClockCustomer(testClockId);
+				return insert();
 			});
-			return customerResponse(result, null);
 		},
 
 		findCustomerById: async (
