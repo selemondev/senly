@@ -1976,6 +1976,12 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 			payment_intent_id?: string | null;
 			transaction_record_id?: string | null;
 			raw_payload?: Record<string, unknown>;
+			payer_phone_number?: string | null;
+			normalized_payer_phone_number?: string | null;
+			payer_phone_number_is_masked?: boolean;
+			payer_first_name?: string | null;
+			payer_middle_name?: string | null;
+			payer_last_name?: string | null;
 		},
 	): Promise<PaymentReceiptRecord>;
 	lockPaymentReceiptByProviderTransactionId(
@@ -1987,6 +1993,12 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		change: (current: PaymentReceiptRecord) => {
 			amount?: number;
 			raw_payload: Record<string, unknown>;
+			payer_phone_number?: string | null;
+			normalized_payer_phone_number?: string | null;
+			payer_phone_number_is_masked?: boolean;
+			payer_first_name?: string | null;
+			payer_middle_name?: string | null;
+			payer_last_name?: string | null;
 		} | null,
 	): Promise<PaymentReceiptRecord | null>;
 	findUnclaimedPaymentReceipts(query: {

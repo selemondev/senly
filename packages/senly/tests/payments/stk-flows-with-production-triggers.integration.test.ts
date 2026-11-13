@@ -25,8 +25,10 @@ import { confirmPaymentIntent } from "@/core/api/routes/payment-intents/index";
 import { recoverPulledC2BTransaction } from "@/core/api/routes/providers/daraja-c2b";
 import { senlySchema } from "@/core/db/schema";
 import { stripPrefix } from "@/core/db/utils";
+import { creditPaymentReceipt } from "@/core/payments/credit-payment-receipt";
 import { initiationAttempt } from "@/core/payments/initiation-attempt";
 import {
+	resolveReversalTransactionId,
 	stkAccountReference,
 	stkReceiptNumber,
 } from "@/core/payments/stk-receipt";
@@ -327,6 +329,12 @@ describe.skipIf(skip !== null)(
 				mask: (phone: string) => `254711***${phone.slice(9)}`,
 				claimed: false,
 			},
+			{
+				case: "a hash instead of digits",
+				mask: () =>
+					"2b2a5c0e1e4e0b3b6f7d4f2a8c9e1d3f5a7b9c0d2e4f6a8b0c1d3e5f7a9b1c3d",
+				claimed: false,
+			},
 		])(
 			"a paybill record with a masked MSISDN of $case $claimed claims the STK payment",
 			async ({ mask, claimed }) => {
@@ -366,6 +374,46 @@ describe.skipIf(skip !== null)(
 				);
 			},
 		);
+
+		test("a hashed-MSISDN paybill receipt is neither claimed by a refund nor creditable on top of the STK payment", async () => {
+			const customer = await seedCustomer();
+			const invoiceId = await seedOpenInvoice(customer.id, 2_600);
+			const stk = await seedStkIntent(customer, invoiceId, 2_600);
+			const intent = await settleByStatusQuery(stk);
+			const receipt = await kit.internalAdapter.createPaymentReceipt({
+				provider: PaymentProviders.DARAJA,
+				provider_transaction_id: "QKHASHGD01",
+				payment_reference: stkAccountReference(intent),
+				amount: 2_600,
+				provider_transaction_time: "",
+				provider_recorded_at: Math.floor(Date.now() / 1000),
+				receiver_account_id: "600000",
+				payer_phone_number:
+					"2b2a5c0e1e4e0b3b6f7d4f2a8c9e1d3f5a7b9c0d2e4f6a8b0c1d3e5f7a9b1c3d",
+				payer_phone_number_is_masked: true,
+				raw_payload: {},
+			} as never);
+
+			const reversal = await resolveReversalTransactionId(
+				context,
+				kit.adapter,
+				intent as never,
+				{ apiVersion: DEFAULT_VERSION },
+			);
+			const credit = await outcomeOf(
+				creditPaymentReceipt(
+					kit.internalAdapter,
+					kit.adapter,
+					{ receiptId: receipt.id, customerId: customer.id },
+					{ apiVersion: DEFAULT_VERSION, requestId: "req_hash_guard" },
+				),
+			);
+
+			expect({ reversal, credit }).toEqual({
+				reversal: null,
+				credit: "PAYMENT_RECEIPT_ALREADY_APPLIED",
+			});
+		});
 
 		test("a refund of an STK payment settled by the status query reverses its stored paybill receipt", async () => {
 			const customer = await seedCustomer();

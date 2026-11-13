@@ -103,6 +103,8 @@ import type {
 	TransactionStatusTimeoutBody,
 } from "./types";
 import {
+	comparePhones,
+	hashedMsisdnMatches,
 	maskedPhoneMatches,
 	normalizePhoneNumber,
 	normalizeShortCode,
@@ -566,12 +568,13 @@ const judgeC2BConfirmation = (
 		return { kind: "unchecked" };
 	}
 	const debitParty = result.result_parameters.DebitPartyName;
-	if (
-		debitParty !== undefined &&
-		/^[\d+*\s().-]+$/.test(confirmation.MSISDN) &&
-		!maskedPhoneMatches(debitParty.split("-")[0] ?? "", confirmation.MSISDN)
-	) {
-		return { kind: "contradicted" };
+	if (debitParty !== undefined) {
+		const shown = debitParty.split("-")[0] ?? "";
+		const comparison = /^[0-9a-f]{64}$/i.test(confirmation.MSISDN)
+			? hashedMsisdnMatches(confirmation.MSISDN, shown)
+			: comparePhones(shown, confirmation.MSISDN);
+		if (comparison === "mismatch") return { kind: "contradicted" };
+		if (comparison === "unknown") return { kind: "unchecked" };
 	}
 	return {
 		kind: "confirmed",
