@@ -1811,26 +1811,6 @@ const settlePaymentCallback = async (
 								paymentIntent,
 								data.payment_intent_id,
 							);
-							if (
-								paybillReceipt &&
-								!paybillReceipt.payment_intent_id &&
-								!paybillReceipt.matched_invoice_id
-							) {
-								const linked = await internalAdapter.claimPaymentReceipt(
-									paybillReceipt.id,
-									data.payment_intent_id,
-								);
-								if (linked) {
-									await announceLinkedPaymentReceipt(
-										{ internalAdapter, internalQueues: context.internalQueues },
-										linked,
-										{
-											apiVersion,
-											requestId: `cb:${data.provider_transaction_id}`,
-										},
-									);
-								}
-							}
 							invoicePayment = await applySucceededPaymentToInvoice(
 								internalAdapter,
 								transitioned,
@@ -1935,7 +1915,7 @@ const settlePaymentCallback = async (
 		if (
 			data.provider_receipt_number &&
 			!receiptHolder &&
-			(paymentIntentSucceeded.result.paymentIntent || data.receipt_verified)
+			data.receipt_verified
 		) {
 			const receiptNumber = data.provider_receipt_number;
 			await runWithTransaction(

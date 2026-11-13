@@ -380,6 +380,85 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			expect(stkReceiptNumber(after!)).toBe("TKCONFIRM4");
 		});
 
+		const onTimeSuccessCallback = async (receipt: string) => {
+			const { intentId, checkout, merchant } = await seedProcessing();
+			await deliverSuccessCallback(checkout, merchant, receipt);
+			return { intentId, checkout, merchant };
+		};
+
+		test("an on-time success callback succeeds the payment but stores its MpesaReceiptNumber only after Transaction Status confirms it", async () => {
+			const { intentId, checkout, merchant } =
+				await onTimeSuccessCallback("TKONTIME01");
+			const beforeConfirmation =
+				await kit.internalAdapter.findPaymentIntentById(intentId);
+
+			expect({
+				status: beforeConfirmation?.status,
+				receipt: stkReceiptNumber(beforeConfirmation!),
+				queries: issuedQueries,
+			}).toEqual({
+				status: PaymentIntentStatus.SUCCEEDED,
+				receipt: null,
+				queries: ["TKONTIME01"],
+			});
+
+			const outcome = await deliverStatusResult(
+				"oc_1",
+				completedResult("TKONTIME01"),
+			);
+			await runQueued(checkout, merchant);
+			const afterConfirmation =
+				await kit.internalAdapter.findPaymentIntentById(intentId);
+
+			expect(outcome.matched).toBe(true);
+			expect(stkReceiptNumber(afterConfirmation!)).toBe("TKONTIME01");
+		});
+
+		test("an on-time success callback never stores a receipt that a Transaction Status Result contradicts", async () => {
+			const { intentId, checkout, merchant } =
+				await onTimeSuccessCallback("TKONTIME02");
+			const outcome = await deliverStatusResult(
+				"oc_1",
+				completedResult("TKOTHER002"),
+			);
+			await runQueued(checkout, merchant);
+			const after = await kit.internalAdapter.findPaymentIntentById(intentId);
+
+			expect(outcome.matched).toBe(false);
+			expect(stkReceiptNumber(after!)).toBeNull();
+		});
+
+		test("an on-time success callback claims an unmatched paybill receipt only after Transaction Status confirms it", async () => {
+			const receipt = "TKONTIME03";
+			await kit.internalAdapter.createPaymentReceipt({
+				provider: PaymentProviders.DARAJA,
+				provider_transaction_id: receipt,
+				payment_reference: "ACCT0001",
+				amount: 1_000,
+				provider_transaction_time: "20261109120000",
+				provider_recorded_at: Math.floor(Date.now() / 1000),
+				receiver_account_id: "600000",
+				payer_phone_number: `+${PHONE}`,
+				payer_phone_number_is_masked: false,
+				raw_payload: {},
+			});
+			const { checkout, merchant } = await onTimeSuccessCallback(receipt);
+			const findHolder = async () =>
+				(
+					await kit.internalAdapter.findPaymentReceiptByProviderTransactionId(
+						PaymentProviders.DARAJA,
+						receipt,
+					)
+				)?.payment_intent_id ?? null;
+
+			expect(await findHolder()).toBeNull();
+
+			await deliverStatusResult("oc_1", completedResult(receipt));
+			await runQueued(checkout, merchant);
+
+			expect(await findHolder()).not.toBeNull();
+		});
+
 		test.each([
 			{ name: "no DebitPartyName", change: { DebitPartyName: undefined } },
 			{ name: "no completion time", change: { FinalisedTime: undefined } },
