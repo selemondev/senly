@@ -1,5 +1,10 @@
 import { ApiError } from "@senly/errors";
-import { AuditAction, AuditActor, EventsEnum } from "@senly/shared";
+import {
+	AuditAction,
+	AuditActor,
+	CheckoutSessionMode,
+	EventsEnum,
+} from "@senly/shared";
 
 import { emitEvent } from "@/core/api/utils/emit-events";
 import { buildEventData, getApiEventMeta } from "@/core/api/utils/event-schema";
@@ -7,6 +12,7 @@ import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-ide
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { grantBenefitsForPurchase } from "@/core/benefits/grant-service";
+import { findProductIdsForLineItems } from "@/core/checkout/line-item-products";
 import {
 	claimCheckoutDiscount,
 	recordCheckoutDiscountRedemption,
@@ -51,7 +57,6 @@ export const completeCheckoutWithoutPayment = async (
 				const done = await internalAdapter.completeOpenCheckoutSession(
 					stripPrefix(session.id),
 					nowUnix(),
-					undefined,
 					session.discount_id,
 				);
 				if (!done) return null;
@@ -115,14 +120,13 @@ export const completeCheckoutWithoutPayment = async (
 		},
 	});
 
-	const snapshot = completed.metadata?._senly_benefit_ids;
-	if (
-		Array.isArray(snapshot) &&
-		snapshot.every((benefitId) => typeof benefitId === "string")
-	) {
+	if (completed.mode === CheckoutSessionMode.PAYMENT) {
 		await grantBenefitsForPurchase(ctx.context, {
 			customerId: completed.customer_id,
-			benefitIds: snapshot,
+			productIds: await findProductIdsForLineItems(
+				internalAdapter,
+				completed.line_items,
+			),
 		});
 	}
 	return completed;

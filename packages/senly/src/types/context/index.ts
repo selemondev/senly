@@ -675,7 +675,6 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 	completeOpenCheckoutSession(
 		session_id: string,
 		completed_at: number,
-		metadata?: Metadata,
 		expected_discount_id?: string | null,
 	): Promise<CheckoutSessionResponse | null>;
 	listCheckoutSessions(

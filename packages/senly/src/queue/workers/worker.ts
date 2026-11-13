@@ -69,13 +69,13 @@ import {
 import {
 	announceRevokedGrant,
 	grantBenefitsForPurchase,
-	retryBenefitsForPayment,
 	revokeBenefitsForRefundedPayment,
 	revokeBenefitsForScope,
 } from "@/core/benefits/grant-service";
 import { syncSubscriptionBenefits } from "@/core/benefits/plan-change";
 import { emitCustomerStateChanged } from "@/core/benefits/state-changed";
 import { readCheckoutChargeSnapshot } from "@/core/checkout/charge-snapshot";
+import { findProductIdsForLineItems } from "@/core/checkout/line-item-products";
 import {
 	claimCheckoutDiscount,
 	recordCheckoutDiscountRedemption,
@@ -532,15 +532,6 @@ const runWorkerPostCommitEffects = async (
 		},
 	);
 };
-const getCheckoutBenefitSnapshot = (metadata: unknown): string[] | null => {
-	if (!metadata || typeof metadata !== "object") return null;
-	const snapshot = (metadata as Record<string, unknown>)._senly_benefit_ids;
-	return Array.isArray(snapshot) &&
-		snapshot.every((benefitId) => typeof benefitId === "string")
-		? (snapshot as string[])
-		: null;
-};
-
 const getWorkerApiEventMeta = (
 	event?: {
 		id: string;
@@ -2126,29 +2117,6 @@ const settlePaymentCallback = async (
 					internalAdapter,
 					{
 						execute: async () => {
-							let completionMetadata:
-								| typeof checkoutSession.metadata
-								| undefined;
-							if (
-								checkoutSession.mode === CheckoutSessionMode.PAYMENT &&
-								getCheckoutBenefitSnapshot(checkoutSession.metadata) === null
-							) {
-								const productIds = new Set<string>();
-								for (const lineItem of checkoutSession.line_items) {
-									const price = await internalAdapter.findPriceById(
-										lineItem.price_id,
-									);
-									if (price) productIds.add(price.product_id);
-								}
-								const benefits = await internalAdapter.findBenefitsForProducts([
-									...productIds,
-								]);
-								completionMetadata = {
-									...checkoutSession.metadata,
-									_senly_benefit_ids: benefits.map((benefit) => benefit.id),
-								};
-							}
-
 							const chargeSnapshot = readCheckoutChargeSnapshot(
 								checkoutSession.metadata,
 								data.payment_intent_id,
@@ -2195,7 +2163,6 @@ const settlePaymentCallback = async (
 								await internalAdapter.completeOpenCheckoutSession(
 									stripPrefix(checkoutSession.id),
 									completedAt,
-									completionMetadata,
 								);
 							if (completed && chargedDiscountId) {
 								await recordCheckoutDiscountRedemption(adapter, {
@@ -2499,21 +2466,14 @@ const settlePaymentCallback = async (
 			}
 
 			if (completedCheckoutSession?.mode === CheckoutSessionMode.PAYMENT) {
-				const benefitIds = getCheckoutBenefitSnapshot(
-					completedCheckoutSession.metadata,
-				);
-				if (benefitIds) {
-					await grantBenefitsForPurchase(context, {
-						customerId: completedCheckoutSession.customer_id,
-						benefitIds,
-						paymentIntentId: data.payment_intent_id,
-					});
-				} else {
-					await retryBenefitsForPayment(context, {
-						customerId: completedCheckoutSession.customer_id,
-						paymentIntentId: data.payment_intent_id,
-					});
-				}
+				await grantBenefitsForPurchase(context, {
+					customerId: completedCheckoutSession.customer_id,
+					productIds: await findProductIdsForLineItems(
+						internalAdapter,
+						completedCheckoutSession.line_items,
+					),
+					paymentIntentId: data.payment_intent_id,
+				});
 			}
 		} else {
 			await refundPaymentForSupersededCheckoutSession(
