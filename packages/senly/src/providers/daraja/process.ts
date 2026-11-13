@@ -102,7 +102,11 @@ import type {
 	ParsedTransactionStatusResult,
 	TransactionStatusTimeoutBody,
 } from "./types";
-import { normalizePhoneNumber, normalizeShortCode } from "./utils";
+import {
+	maskedPhoneMatches,
+	normalizePhoneNumber,
+	normalizeShortCode,
+} from "./utils";
 
 export type StkCallbackRejection =
 	| "unknown_checkout_request"
@@ -561,6 +565,14 @@ const judgeC2BConfirmation = (
 	if (result.amount === undefined || !confirmation.MSISDN) {
 		return { kind: "unchecked" };
 	}
+	const debitParty = result.result_parameters.DebitPartyName;
+	if (
+		debitParty !== undefined &&
+		/^[\d+*\s().-]+$/.test(confirmation.MSISDN) &&
+		!maskedPhoneMatches(debitParty.split("-")[0] ?? "", confirmation.MSISDN)
+	) {
+		return { kind: "contradicted" };
+	}
 	return {
 		kind: "confirmed",
 		settlement: {
@@ -574,20 +586,8 @@ type StkReceiptVerdict = "confirmed" | "contradicted" | "unchecked";
 
 const STK_RECEIPT_TIME_SKEW_SECONDS = 120;
 
-const canonicalMaskedMsisdn = (shown: string) => {
-	const compact = shown.replace(/[^0-9*]/g, "");
-	if (/^0[17][0-9*]{8}$/.test(compact)) return `254${compact.slice(1)}`;
-	if (/^[17][0-9*]{8}$/.test(compact)) return `254${compact}`;
-	return compact;
-};
-
-const payerPartyMatches = (party: string, phoneNumber: string | null) => {
-	const payer = comparablePhone(phoneNumber);
-	const shown = canonicalMaskedMsisdn(party.split("-")[0]?.trim() ?? "");
-	if (!payer || !shown) return false;
-	if (!shown.includes("*")) return shown === payer;
-	return new RegExp(`^${shown.replace(/\*/g, "\\d")}$`).test(payer);
-};
+const payerPartyMatches = (party: string, phoneNumber: string | null) =>
+	maskedPhoneMatches(party.split("-")[0] ?? "", phoneNumber);
 
 const completionTimeInPromptWindow = (
 	completionTime: string | undefined,

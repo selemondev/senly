@@ -593,6 +593,78 @@ describe.skipIf(skip !== null)(
 			});
 		});
 
+		const payerColumns = async (transId: string) => {
+			const { rows } = await kit.pool.query(
+				`select payer_phone_number, normalized_payer_phone_number,
+				        payer_first_name, payer_last_name
+				   from payment_receipts where provider_transaction_id = $1`,
+				[transId],
+			);
+			return rows[0];
+		};
+
+		const storeUnverifiedThenRewritePayer = async (transId: string) => {
+			const invoice = await seedOpenInvoice(5_000);
+			await confirmPaybill(transId, invoice.number, 50);
+			const job = await queuedVerification(transId);
+			const originators: string[] = [];
+			const query = async () => {
+				originators.push(`oc_payer_${transId}_${originators.length}`);
+				return originators.at(-1)!;
+			};
+			for (let attempt = 0; attempt <= 4; attempt++) {
+				await verify({ ...job, attempt }, query);
+			}
+			await kit.pool.query(
+				`update payment_receipts
+				    set payer_phone_number = '254711999888',
+				        normalized_payer_phone_number = '254711999888',
+				        payer_first_name = 'Forger', payer_last_name = 'Impostor'
+				  where provider_transaction_id = $1`,
+				[transId],
+			);
+			return { invoice, originator: originators.at(-1)! };
+		};
+
+		test("a late Completed Result replaces the payer phone and names stored with the unverified receipt by the confirmed ones", async () => {
+			const { invoice, originator } =
+				await storeUnverifiedThenRewritePayer("QKPAYER016");
+
+			await deliverResult(statusResult(originator, "QKPAYER016", {}));
+
+			expect({
+				invoice: (await settled(invoice.id)).status,
+				payer: await payerColumns("QKPAYER016"),
+			}).toEqual({
+				invoice: "PAID",
+				payer: {
+					payer_phone_number: "254700000001",
+					normalized_payer_phone_number: "254700000001",
+					payer_first_name: null,
+					payer_last_name: null,
+				},
+			});
+		});
+
+		test("a Result whose DebitPartyName differs from the confirmation MSISDN never confirms the receipt", async () => {
+			const invoice = await seedOpenInvoice(5_000);
+			await confirmPaybill("QKPAYER017", invoice.number, 50);
+			const job = await queuedVerification("QKPAYER017");
+			await verify(job, async () => "oc_payer_17");
+			const result = statusResult("oc_payer_17", "QKPAYER017", {});
+			const parameters = result.Result.ResultParameters.ResultParameter;
+			parameters.find((item) => item.Key === "DebitPartyName")!.Value =
+				"254711999888 - Impostor";
+
+			await deliverResult(result);
+
+			expect({
+				invoice: (await settled(invoice.id)).status,
+				transactions: (await settled(invoice.id)).transactions,
+				receipts: (await unverifiedReceipts()).map((r) => r.verification),
+			}).toEqual({ invoice: "OPEN", transactions: 0, receipts: [] });
+		});
+
 		const contradictedReceipt = (transId: string) => ({
 			provider_transaction_id: transId,
 			amount: 5_000,

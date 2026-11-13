@@ -51,6 +51,28 @@ export const tryNormalizePhoneNumber = (phoneNumber: string): string | null => {
 	return KENYAN_MOBILE_DIGITS.test(digits) ? digits : null;
 };
 
+const canonicalMaskedMsisdn = (shown: string) => {
+	const compact = shown.replace(/[^0-9*]/g, "");
+	if (/^0[17][0-9*]{8}$/.test(compact)) return `254${compact.slice(1)}`;
+	if (/^[17][0-9*]{8}$/.test(compact)) return `254${compact}`;
+	return compact;
+};
+
+export const maskedPhoneMatches = (
+	shownPhone: string | null | undefined,
+	otherPhone: string | null | undefined,
+): boolean => {
+	const shown = canonicalMaskedMsisdn(shownPhone?.trim() ?? "");
+	const other = canonicalMaskedMsisdn(otherPhone?.trim() ?? "");
+	if (!shown || shown.length !== other.length) return false;
+	for (let i = 0; i < shown.length; i += 1) {
+		if (shown[i] !== other[i] && shown[i] !== "*" && other[i] !== "*") {
+			return false;
+		}
+	}
+	return true;
+};
+
 export const normalizePhoneNumber = (phoneNumber: string): string => {
 	const normalized = tryNormalizePhoneNumber(phoneNumber);
 	if (normalized) return normalized;
