@@ -89,6 +89,13 @@ export const refundReasonLabel = (reason: string | null): string =>
 		? "—"
 		: (REFUND_REASON_LABELS[reason.toUpperCase()] ?? sentenceCase(reason));
 
+export const REFUND_REVIEW_LABELS: Record<string, string> = {
+	late_success_exceeds_refundable:
+		"M-PESA confirmed this refund after other refunds used the payment",
+};
+export const refundReviewLabel = (reason: string): string =>
+	REFUND_REVIEW_LABELS[reason] ?? sentenceCase(reason);
+
 export const BALANCE_TRANSACTION_TYPE_LABELS: Record<
 	CustomerBalanceTransactionType,
 	string

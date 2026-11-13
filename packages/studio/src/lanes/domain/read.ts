@@ -41,6 +41,7 @@ import {
 	usageAlertThresholdSchema,
 	webhookDeliveryIdSchema,
 	webhookEndpointIdSchema,
+	refundReviewSchema,
 } from "./contract";
 import type {
 	BenefitDetail,
@@ -355,6 +356,7 @@ export type SdkRefund = {
 	reason: string;
 	status: string;
 	last_error: unknown;
+	provider_metadata: unknown;
 	created_at: number;
 };
 
@@ -1383,6 +1385,10 @@ export const toCustomerTransaction = (
 	createdAt: isoFromUnix(transaction.created_at),
 });
 
+const refundReviewOf = (metadata: unknown) =>
+	z.object({ review: refundReviewSchema }).safeParse(metadata).data?.review ??
+	null;
+
 export const toRefundSummary = (refund: SdkRefund): RefundSummary => ({
 	id: refund.id,
 	paymentIntentId: refund.payment_intent_id,
@@ -1391,6 +1397,7 @@ export const toRefundSummary = (refund: SdkRefund): RefundSummary => ({
 	currency: refund.currency,
 	reason: refund.reason,
 	error: paymentErrorOf(refund.last_error),
+	review: refundReviewOf(refund.provider_metadata),
 	createdAt: isoFromUnix(refund.created_at),
 });
 
