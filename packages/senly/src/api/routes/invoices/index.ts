@@ -1295,7 +1295,7 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 						},
 						"400": {
 							description:
-								"Invalid request or Idempotency-Key, the invoice is a draft, paid or void, or the payment method is missing, mismatched or the amount is not in whole shillings or is above the M-PESA limit",
+								"Invalid request or Idempotency-Key, the invoice is a draft, paid or void, the payment method is missing or mismatched, the amount is not in whole shillings or is above the M-PESA limit, or amount is not a positive integer (INVOICE_PAYMENT_AMOUNT_INVALID with reason not_positive_integer)",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
@@ -1311,6 +1311,7 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 											"INVOICE_NOT_FINALIZED",
 											"NO_PAYMENT_METHOD",
 											"INVALID_AMOUNT",
+											"INVOICE_PAYMENT_AMOUNT_INVALID",
 											"PAYMENT_AMOUNT_EXCEEDS_LIMIT",
 											"PAYMENT_METHOD_MISMATCH",
 										],
@@ -1352,7 +1353,7 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 						"415": unsupportedMediaTypeResponse,
 						"422": {
 							description:
-								"Idempotency key reused with a different request, or the amount cannot be paid on this invoice",
+								"Idempotency key reused with a different request, or amount is above amount_due (exceeds_amount_due), not in whole shillings (not_whole_shillings), below the minimum (below_minimum), or less than amount_due on an invoice that takes only full payments (partial_payments_disallowed); error.context holds reason, amount, amount_due, minimum and partial_payments",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
