@@ -45,7 +45,6 @@ export const ENTITLED_SUBSCRIPTION_STATUSES: ReadonlySet<string> = new Set([
 	SubscriptionStatus.ACTIVE,
 	SubscriptionStatus.TRIALING,
 	SubscriptionStatus.PAST_DUE,
-	SubscriptionStatus.PAUSED,
 ]);
 
 const SUBSCRIPTION_STATUSES: ReadonlySet<string> = new Set(

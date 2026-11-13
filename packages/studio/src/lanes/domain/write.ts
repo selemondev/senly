@@ -371,7 +371,7 @@ const sdkCustomerStateGrantSchema = z.object({
 		z.object({
 			kind: z.literal("subscription"),
 			subscription_id: z.string(),
-			status: z.enum(["ACTIVE", "TRIALING", "PAST_DUE", "PAUSED"]),
+			status: z.enum(["ACTIVE", "TRIALING", "PAST_DUE"]),
 			current_period_end: z.number().int(),
 			cancel_at_period_end: z.boolean(),
 		}),

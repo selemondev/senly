@@ -3091,6 +3091,24 @@ export const pauseSubscription = (rateLimiter: RateLimiters) =>
 							await runUncollectibleInvoiceEffects(ctx.context, marked);
 						}
 
+						try {
+							await revokeBenefitsForScope(ctx.context, {
+								customerId: existing.customer_id,
+								subscriptionId: existing.id,
+								meterCredits: "keep",
+							});
+						} catch (error) {
+							ctx.context.logger.error(
+								error instanceof Error ? error : new Error(String(error)),
+								{
+									details: {
+										operation: "benefit_revoke_after_pause_failed",
+										subscriptionId: existing.id,
+									},
+								},
+							);
+						}
+
 						return ctx.json(result, { status: 200 });
 					},
 				);
@@ -3368,6 +3386,23 @@ export const resumeSubscription = (rateLimiter: RateLimiters) =>
 							},
 						});
 						await runFinalizedInvoiceEffects(ctx.context, finalizedInvoices);
+
+						try {
+							await syncSubscriptionBenefits(ctx.context, {
+								customerId: existing.customer_id,
+								subscriptionId: existing.id,
+							});
+						} catch (error) {
+							ctx.context.logger.error(
+								error instanceof Error ? error : new Error(String(error)),
+								{
+									details: {
+										operation: "benefit_sync_after_resume_failed",
+										subscriptionId: existing.id,
+									},
+								},
+							);
+						}
 
 						const itemSwap = resumed.itemSwap;
 						if (itemSwap) {

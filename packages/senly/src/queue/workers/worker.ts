@@ -7472,6 +7472,21 @@ export const handleSubscriptionPause = async (
 		objectId: data.subscription_id,
 		before: subscription,
 	});
+	await revokeBenefitsForScope(context, {
+		customerId: subscription.customer_id,
+		subscriptionId: subscription.id,
+		meterCredits: "keep",
+	}).catch((error: unknown) => {
+		context.logger.error(
+			error instanceof Error ? error : new Error(String(error)),
+			{
+				details: {
+					operation: "benefit_revoke_after_pause_failed",
+					subscriptionId: subscription.id,
+				},
+			},
+		);
+	});
 };
 
 const sweepCursorSchema = z.object({ id: z.string().min(1) });
@@ -7686,6 +7701,20 @@ const resumePausedSubscription = async (
 		before: subscription,
 	});
 
+	await syncSubscriptionBenefits(context, {
+		customerId: subscription.customer_id,
+		subscriptionId: subscription.id,
+	}).catch((error: unknown) => {
+		context.logger.error(
+			error instanceof Error ? error : new Error(String(error)),
+			{
+				details: {
+					operation: "benefit_sync_after_resume_failed",
+					subscriptionId: subscription.id,
+				},
+			},
+		);
+	});
 	await startRestartedPeriod(context, queues, resumed);
 	if (subscriptionResumed.event) {
 		await requeueHeldCollection(

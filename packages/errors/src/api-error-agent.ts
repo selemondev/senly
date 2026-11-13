@@ -1503,7 +1503,7 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		"read GET /test_clocks/:id until status is READY or FAILED.",
 	),
 	ENTITLEMENT_OVERRIDE_SUBSCRIPTION_NOT_LIVE: refusal(
-		"Set limit overrides only on ACTIVE, TRIALING, PAST_DUE or PAUSED subscriptions.",
+		"Set limit overrides only on ACTIVE, TRIALING or PAST_DUE subscriptions.",
 		"Do not retry on this subscription; set the override on a live subscription of the same customer.",
 	),
 	ENTITLEMENT_OVERRIDE_NOT_FOUND: refusal(

@@ -1,4 +1,4 @@
-type SubscriptionStatusValue = "ACTIVE" | "TRIALING" | "PAST_DUE" | "PAUSED";
+type SubscriptionStatusValue = "ACTIVE" | "TRIALING" | "PAST_DUE";
 
 export type CustomerState = {
 	object: "customer_state";
