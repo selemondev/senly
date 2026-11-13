@@ -17,7 +17,6 @@ export const stkResultMetadata = (
 	data: Pick<
 		PaymentCallbackJobData,
 		| "provider_transaction_id"
-		| "provider_receipt_number"
 		| "result_code"
 		| "result_description"
 		| "provider_callback_id"
@@ -26,7 +25,6 @@ export const stkResultMetadata = (
 ) => ({
 	merchant_request_id: merchantRequestId,
 	checkout_request_id: data.provider_transaction_id,
-	provider_receipt_number: data.provider_receipt_number,
 	result_code: data.result_code,
 	result_desc: data.result_description,
 	...providerCallbackIdField(data.provider_callback_id),

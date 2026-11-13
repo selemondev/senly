@@ -455,7 +455,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				];
 			});
 
-		test("a success callback that outlives a 25-minute STK Query outage still settles the payment with its M-PESA receipt", async () => {
+		test("a success callback that outlives a 25-minute STK Query outage settles the payment and stores its M-PESA receipt once Transaction Status confirms it", async () => {
 			vi.useFakeTimers({ toFake: ["Date"] });
 			const { intentId, checkout, merchant } = await seedProcessingStk();
 			const receipt = `TK${randomUUID().slice(0, 8).toUpperCase()}`;
@@ -480,17 +480,29 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			await runQueued(checkout, merchant);
 			const settled = await kit.internalAdapter.findPaymentIntentById(intentId);
 
+			const pendingReceipt = settled ? stkReceiptNumber(settled) : null;
+			await deliverStatusResult(
+				`oc_${issuedQueries.length}`,
+				completedResult(receipt),
+				checkout,
+				merchant,
+			);
+			const confirmed =
+				await kit.internalAdapter.findPaymentIntentById(intentId);
+
 			expect({
 				answered,
 				duringOutage: duringOutage?.status,
 				callbackStillQueued,
 				status: settled?.status,
-				receipt: settled ? stkReceiptNumber(settled) : null,
+				pendingReceipt,
+				receipt: confirmed ? stkReceiptNumber(confirmed) : null,
 			}).toEqual({
 				answered: 200,
 				duringOutage: PaymentIntentStatus.PROCESSING,
 				callbackStillQueued: true,
 				status: PaymentIntentStatus.SUCCEEDED,
+				pendingReceipt: null,
 				receipt,
 			});
 		});
