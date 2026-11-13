@@ -39,7 +39,7 @@ export const StudioCommand = () => {
 			<CodeBlockTab value={manager}>
 				<DynamicCodeBlock
 					lang="bash"
-					code={`${RUNNERS[manager]} @senly/studio ./src/senly.ts`}
+					code={`${RUNNERS[manager]} @senly/studio ./src/billing.ts`}
 					codeblock={{ translate: "no" }}
 				/>
 			</CodeBlockTab>

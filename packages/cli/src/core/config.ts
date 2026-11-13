@@ -1,5 +1,6 @@
 import { join, relative, resolve } from "node:path";
 
+import { BILLING_FILE_CANDIDATES } from "@senly/shared";
 import { createJiti } from "jiti";
 
 import { CliError } from "./errors";
@@ -22,20 +23,7 @@ export interface LoadedConfig {
 	baseURL: string | undefined;
 }
 
-const BILLING_FILES = [
-	"src/billing",
-	"lib/billing",
-	"billing",
-	"src/lib/billing",
-	"server/utils/billing",
-	"src/lib/server/billing",
-	"app/lib/billing.server",
-];
-
-export const CANDIDATES = [
-	...BILLING_FILES.map((file) => `${file}.ts`),
-	...BILLING_FILES.map((file) => `${file}.js`),
-];
+export const CANDIDATES = BILLING_FILE_CANDIDATES;
 const DEFAULT_BASE_PATH = "/api/billing";
 
 const findConfig = async (
@@ -59,7 +47,7 @@ const findConfig = async (
 	throw new CliError({
 		code: "CONFIG_NOT_FOUND",
 		message: "Billing config not found",
-		why: `Looked for ${BILLING_FILES.map((file) => `${file}.ts`).join(", ")} (or .js) in ${cwd}.`,
+		why: `Looked for ${CANDIDATES.join(", ")} in ${cwd}.`,
 		fix: cli("init"),
 	});
 };
