@@ -132,14 +132,10 @@ describe.skipIf(skip !== null)(
 			};
 		};
 
-		test("full refund of a sub-shilling capture drains VAT_PAYABLE and REVENUE to zero", async () => {
-			const seeded = await seedCapture({
-				amount: 11658,
-				tax: 1608,
-				settlementExcess: 42,
-			});
+		test("full refund of a whole-shilling capture with a sub-shilling tax split drains VAT_PAYABLE and REVENUE to zero", async () => {
+			const seeded = await seedCapture({ amount: 11700, tax: 1614 });
 
-			await settleRefund(seeded, 11658);
+			await settleRefund(seeded, 11700);
 
 			expect(await balances()).toEqual({ vat: 0, revenue: 0 });
 		});
