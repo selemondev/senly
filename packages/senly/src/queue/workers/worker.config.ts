@@ -19,6 +19,7 @@ import {
 import { webhookDeliveryHeaders } from "@senly/webhooks";
 import type { ConnectionOptions, Job, Worker } from "bullmq";
 
+import { sweepExpiredAgentOrders } from "@/core/agents/order-expiry";
 import {
 	isC2BReceiptSettled,
 	recordUnverifiedC2BConfirmation,
@@ -1181,6 +1182,12 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 						};
 					case "checkout_session_expiry_sweep":
 						return sweepExpiredCheckoutSessions(
+							deps.context,
+							now(),
+							SCHEDULED_CHECK_BATCH_LIMIT,
+						);
+					case "agent_order_approval_expiry_sweep":
+						return sweepExpiredAgentOrders(
 							deps.context,
 							now(),
 							SCHEDULED_CHECK_BATCH_LIMIT,

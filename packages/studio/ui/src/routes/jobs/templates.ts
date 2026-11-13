@@ -240,6 +240,12 @@ export const PAYMENT_TEMPLATES = [
 		data: { type: "checkout_session_expiry_sweep" },
 	},
 	{
+		id: "agent_order_approval_expiry_sweep",
+		label: "Expire agent order approvals",
+		name: "expire-agent-order-approvals",
+		data: { type: "agent_order_approval_expiry_sweep" },
+	},
+	{
 		id: "idempotency_record_purge",
 		label: "Purge expired idempotency records",
 		name: "purge-expired-idempotency-records",

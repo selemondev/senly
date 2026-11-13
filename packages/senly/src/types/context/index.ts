@@ -2088,6 +2088,11 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 			metadata?: Metadata;
 		},
 	): Promise<AgentOrderRecord>;
+	findAgentOrdersPastApprovalDeadline(
+		before: Date,
+		limit: number,
+		statuses: AgentOrderStatus[],
+	): Promise<AgentOrderRecord[]>;
 	updateAgentOrderIfStatus(
 		order_id: string,
 		expected_statuses: AgentOrderStatus[],

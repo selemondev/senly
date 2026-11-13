@@ -219,6 +219,21 @@ export const registerScheduledJobs = async (
 	);
 
 	await queues.payment.upsertJobScheduler(
+		"agent-order-approval-expiry-sweep",
+		{
+			every: 60_000,
+		},
+		{
+			name: "expire-agent-order-approvals",
+			data: { type: "agent_order_approval_expiry_sweep" },
+			opts: {
+				removeOnComplete: true,
+				removeOnFail: { count: 100 },
+			},
+		},
+	);
+
+	await queues.payment.upsertJobScheduler(
 		"idempotency-record-purge",
 		{
 			every: 15 * 60_000,
@@ -300,6 +315,7 @@ export const removeScheduledJobs = async (
 	await queues.payment.removeJobScheduler("pull-recovery-sweep");
 	await queues.payment.removeJobScheduler("ledger-conservation-check");
 	await queues.payment.removeJobScheduler("checkout-session-expiry-sweep");
+	await queues.payment.removeJobScheduler("agent-order-approval-expiry-sweep");
 	await queues.payment.removeJobScheduler("idempotency-record-purge");
 	await queues.payment.removeJobScheduler("retention-purge");
 };

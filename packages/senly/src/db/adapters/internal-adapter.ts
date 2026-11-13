@@ -14426,6 +14426,43 @@ export const createInternalAdapter = (
 			return agentOrderResponse(result);
 		},
 
+		findAgentOrdersPastApprovalDeadline: async (before, limit, statuses) => {
+			const due: DbAgentOrder[] = [];
+			let after: string | undefined;
+			while (due.length < limit) {
+				const page = await findMany(
+					"agent_orders",
+					[
+						{ field: "status", value: statuses, operator: "in" },
+						{ field: "approval_expires_at", value: before, operator: "lte" },
+						...afterSweepCursor(after),
+					],
+					{ limit, sortBy: { field: "id", direction: "asc" } },
+				);
+				if (!page.length) break;
+				const clocked = new Set(
+					(
+						await findMany("customers", [
+							{
+								field: "id",
+								value: [...new Set(page.map((order) => order.customer_id))],
+								operator: "in",
+							},
+							{ field: "test_clock_id", value: null, operator: "ne" },
+						])
+					).map((customer) => customer.id),
+				);
+				for (const order of page) {
+					if (clocked.has(order.customer_id)) continue;
+					due.push(order);
+					if (due.length === limit) break;
+				}
+				if (page.length < limit) break;
+				after = page[page.length - 1]!.id;
+			}
+			return due.map(agentOrderResponse);
+		},
+
 		listAgentOrders: async (limit, starting_after, ending_before, where) => {
 			const filters: Where[] = [];
 			if (where?.agent_identity_id) {
