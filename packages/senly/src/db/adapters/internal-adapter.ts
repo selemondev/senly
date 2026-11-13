@@ -12079,6 +12079,7 @@ export const createInternalAdapter = (
 				last_error?: PaymentError | null;
 				completed_at?: Date | null;
 				canceled_at?: Date | null;
+				updated_at?: Date;
 			},
 		) => {
 			const result = await update(

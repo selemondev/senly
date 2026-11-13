@@ -52,6 +52,8 @@ import {
 import {
 	conflictingRefundId,
 	flagUnconfirmedReversal,
+	hasUnreadableReversalState,
+	holdRefundSendState,
 	isAwaitingReceipt,
 	isRefundUnsent,
 	isReversalRecheckDue,
@@ -1146,6 +1148,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 							realClock.now().getTime() - PAYMENT_STATUS_POLL_STALE_MS,
 						);
 						await resolveUnconfirmedPaymentInitiations(
+							deps.context,
 							internalAdapter,
 							queues,
 							{
@@ -1234,8 +1237,17 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 						let rechecked = 0;
 						const written = new Set<string>();
 						for (const refund of candidates) {
-							if (!staleIds.has(refund.id) || isAwaitingReceipt(refund))
+							if (!staleIds.has(refund.id)) continue;
+							if (hasUnreadableReversalState(refund)) {
+								await holdRefundSendState(
+									deps.context,
+									internalAdapter,
+									adapter,
+									refund.id,
+								);
 								continue;
+							}
+							if (isAwaitingReceipt(refund)) continue;
 							try {
 								const claimantId = conflictingRefundId(refund);
 								const claimant = claimantId

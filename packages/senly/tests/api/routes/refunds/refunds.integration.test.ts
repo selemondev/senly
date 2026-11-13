@@ -283,6 +283,52 @@ describe.skipIf(skip !== null)(
 			expect(retried?.status).toBe(RefundStatus.FAILED);
 		});
 
+		test("a refund with an unreadable send state holds its claim and does not stop a healthy refund from being sent", async () => {
+			const { intent, customer } = await seedSucceededIntent(1_000);
+			const damaged = await insertRefund({
+				intentId: intent.id,
+				customerId: customer.id,
+				amount: 600,
+				status: RefundStatus.FAILED,
+			});
+			await kit.pool.query(
+				`update refunds set provider_metadata = '{"awaiting_receipt": "true"}'::jsonb where id = $1`,
+				[damaged],
+			);
+			const healthy = await insertRefund({
+				intentId: intent.id,
+				customerId: customer.id,
+				amount: 300,
+				status: RefundStatus.PROCESSING,
+			});
+			const reverse = stubReverse();
+
+			await initiate(healthy);
+
+			const sent = await kit.internalAdapter.findRefundById(healthy);
+			const held = await kit.internalAdapter.findRefundById(damaged);
+			expect({
+				reversals: reverse.mock.calls.length,
+				healthy: sent?.status,
+				reference: Boolean(sent?.provider_reference),
+				damaged: held?.status,
+				damagedError: held?.last_error ?? null,
+			}).toEqual({
+				reversals: 1,
+				healthy: RefundStatus.PROCESSING,
+				reference: true,
+				damaged: RefundStatus.FAILED,
+				damagedError: null,
+			});
+
+			await settleRefund(healthy, RefundStatus.SUCCEEDED);
+			const error = await expectApiError(() =>
+				create({ payment_intent_id: intent.id, amount: 100 }),
+			);
+			expect(error.errorCode).toBe("REFUND_REVERSAL_UNCONFIRMED");
+			expect(Number(error.statusCode)).toBe(409);
+		});
+
 		test("retrying a FAILED refund that still fits the balance processes it", async () => {
 			const { intent } = await seedSucceededIntent(1_000);
 			const first = await create({ payment_intent_id: intent.id, amount: 600 });

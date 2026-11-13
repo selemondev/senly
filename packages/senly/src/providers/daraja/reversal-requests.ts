@@ -1,5 +1,6 @@
 import * as z from "zod";
 
+import { readSendState } from "@/core/payments/send-state";
 import type { RefundResponse } from "@/core/schemas";
 import type { InternalAdapter } from "@/core/types/context";
 import type { RedisClient } from "@/core/types/redis";
@@ -17,8 +18,14 @@ const reversalRequestSchema = z.object({
 
 export type ReversalRequest = z.infer<typeof reversalRequestSchema>;
 
+export const REVERSAL_REQUESTED_AT = "reversal_requested_at_ms";
+
 const requestStateSchema = z.object({
-	originator_conversation_id: z.string().min(1).optional().catch(undefined),
+	originator_conversation_id: z.string().min(1).optional(),
+	[REVERSAL_REQUESTED_AT]: z.number().optional(),
+	awaiting_receipt: z.boolean().optional(),
+	processing_attempt: z.number().int().positive().optional(),
+	reversal_attempts: z.number().int().optional(),
 	conversation_id: z.string().min(1).optional().catch(undefined),
 	reversal_amount: z.number().int().optional().catch(undefined),
 	retired_reversal_requests: z
@@ -27,10 +34,11 @@ const requestStateSchema = z.object({
 		.default([]),
 });
 
-const requestState = (refund: { provider_metadata: unknown }) =>
-	requestStateSchema.safeParse(refund.provider_metadata ?? {}).data ?? {
-		retired_reversal_requests: [],
-	};
+export const reversalSendStateFields = (refund: {
+	provider_metadata: unknown;
+}) => readSendState("refund", requestStateSchema, refund.provider_metadata);
+
+const requestState = reversalSendStateFields;
 
 export const currentReversalRequest = (refund: {
 	provider_metadata: unknown;

@@ -1162,6 +1162,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 			last_error?: PaymentError | null;
 			completed_at?: Date | null;
 			canceled_at?: Date | null;
+			updated_at?: Date;
 		},
 	): Promise<PaymentIntentResponse | null>;
 	createRefund(refund: {

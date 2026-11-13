@@ -10,14 +10,20 @@ import * as z from "zod";
 import { isInitiationOutcomeUnknown } from "@/core/providers/daraja/initiation-outcome";
 import type { PaymentIntentResponse } from "@/core/schemas";
 
+import { readSendState, whenSendStateUnreadable } from "./send-state";
+
 type IntentMetadata = Pick<PaymentIntentResponse, "provider_metadata">;
+
+const sendStateSchema = z.object({
+	initiation_attempt: z.string().min(1).optional(),
+	initiation_sent_attempt: z.string().nullable().optional(),
+	prompt_attempt: z.string().nullable().optional(),
+	prompt_sent_at: z.string().optional(),
+});
 
 const initiationMetadataSchema = z
 	.looseObject({
 		initiation_attempt: z.string().min(1).optional().catch(undefined),
-		initiation_sent_attempt: z.string().nullable().optional().catch(undefined),
-		prompt_attempt: z.string().nullable().optional().catch(undefined),
-		prompt_sent_at: z.string().optional().catch(undefined),
 		initiation_outcome: z.string().optional().catch(undefined),
 		initiation_not_before: z.string().optional().catch(undefined),
 		initiation_not_before_attempt: z
@@ -36,18 +42,24 @@ const initiationMetadataSchema = z
 	})
 	.catch({});
 
+const stkSendState = (intent: IntentMetadata) =>
+	readSendState("payment_intent", sendStateSchema, intent.provider_metadata);
+
 const providerMetadataSchema = z.record(z.string(), z.unknown()).catch({});
 
 export const providerMetadataRecord = (intent: IntentMetadata) =>
 	providerMetadataSchema.parse(intent.provider_metadata ?? {});
 
 export const initiationAttempt = (intent: IntentMetadata) =>
-	initiationMetadataSchema.parse(intent.provider_metadata).initiation_attempt;
+	stkSendState(intent).initiation_attempt;
 
-export const withNewInitiationAttempt = (intent: IntentMetadata) => ({
-	...initiationMetadataSchema.parse(intent.provider_metadata),
-	initiation_attempt: randomUUID(),
-});
+export const withNewInitiationAttempt = (intent: IntentMetadata) => {
+	stkSendState(intent);
+	return {
+		...initiationMetadataSchema.parse(intent.provider_metadata),
+		initiation_attempt: randomUUID(),
+	};
+};
 
 export const withInitiationNotBefore = (
 	intent: IntentMetadata,
@@ -92,7 +104,7 @@ export const stkAttemptState = (
 	>,
 	attempt: string | undefined,
 ): StkAttemptState => {
-	const metadata = initiationMetadataSchema.parse(intent.provider_metadata);
+	const metadata = stkSendState(intent);
 	const key = attempt ?? null;
 	if (
 		intent.provider_transaction_id &&
@@ -115,7 +127,11 @@ export const hasInitiationClaim = (
 		PaymentIntentResponse,
 		"provider_metadata" | "provider_transaction_id"
 	>,
-) => stkAttemptState(intent, initiationAttempt(intent)) !== "not_sent";
+) =>
+	whenSendStateUnreadable(
+		true,
+		() => stkAttemptState(intent, initiationAttempt(intent)) !== "not_sent",
+	);
 
 export const stkAttemptPhase = (
 	intent: Pick<
@@ -181,8 +197,12 @@ export const awaitsUnrecordedStkPrompt = (
 		"provider_metadata" | "provider_transaction_id"
 	>,
 ) =>
-	stkAttemptState(intent, initiationAttempt(intent)) ===
-		"sent_without_prompt" ||
+	whenSendStateUnreadable(
+		true,
+		() =>
+			stkAttemptState(intent, initiationAttempt(intent)) ===
+			"sent_without_prompt",
+	) ||
 	(!intent.provider_transaction_id &&
 		isInitiationOutcomeUnknown(intent.provider_metadata));
 
