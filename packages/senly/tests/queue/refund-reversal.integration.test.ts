@@ -5,7 +5,10 @@ import {
 	Currency,
 	PaymentIntentStatus,
 	PaymentProviders,
+	RefundReason,
 	RefundStatus,
+	Transaction,
+	TransactionStatus,
 } from "@senly/shared";
 import {
 	afterAll,
@@ -28,6 +31,7 @@ import { stripPrefix } from "@/core/db/utils";
 import { checkLedgerConservation } from "@/core/ledger/ledger-reconciliation";
 import { postLedgerGroup } from "@/core/ledger/ledger-writer";
 import { paymentCapturedPosting } from "@/core/ledger/postings";
+import { recordExternalReversal } from "@/core/payments/external-reversal";
 import { markReversalResultNotReceived } from "@/core/payments/refund-reversal-claim";
 import { DarajaProviderError } from "@/core/providers/daraja/client";
 import { processDarajaCallback } from "@/core/providers/daraja/process";
@@ -427,6 +431,54 @@ describe.skipIf(skip !== null)(
 				"refund_exceeds_refundable",
 			);
 			expect(await refundLedgerRows(secondId)).toBe(0);
+			expect(await checkLedgerConservation(kit.adapter)).toEqual([]);
+		});
+
+		test("R000001 settles the refund and logs the unrecorded amount when a partial external reversal already holds the receipt", async () => {
+			const intent = await seedSucceededIntent(3_000);
+			const receipt = `MPESA_${randomUUID().slice(0, 8)}`;
+			await kit.internalAdapter.createTransaction({
+				customer_id: intent.customer_id,
+				payment_intent_id: intent.id,
+				amount: 3_000,
+				type: Transaction.PAYMENT,
+				status: TransactionStatus.COMPLETED,
+				payment_provider: PaymentProviders.DARAJA,
+				provider_reference: receipt,
+			});
+			const originator = `oc_${randomUUID()}`;
+			const refundId = await sendRefund(intent.id, 1_000, originator);
+			await recordExternalReversal(
+				kit.internalAdapter,
+				kit.adapter,
+				{ paymentIntentId: intent.id, providerReference: receipt, amount: 500 },
+				{ apiVersion: VERSION },
+			);
+			const findRefunds = kit.internalAdapter.findRefundsByPaymentIntent.bind(
+				kit.internalAdapter,
+			);
+			vi.spyOn(
+				kit.internalAdapter,
+				"findRefundsByPaymentIntent",
+			).mockImplementationOnce(async (id) =>
+				(await findRefunds(id)).filter(
+					(refund) => refund.reason !== RefundReason.EXTERNAL_REVERSAL,
+				),
+			);
+			const warn = vi.spyOn(context.logger, "warn");
+
+			await deliverResult(originator, "R000001");
+
+			expect((await kit.internalAdapter.findRefundById(refundId))?.status).toBe(
+				RefundStatus.SUCCEEDED,
+			);
+			expect(warn).toHaveBeenCalledWith(
+				expect.any(String),
+				expect.objectContaining({
+					code: "DARAJA_REVERSAL_NOT_RECORDED",
+					unrecordedAmount: 1_500,
+				}),
+			);
 			expect(await checkLedgerConservation(kit.adapter)).toEqual([]);
 		});
 
