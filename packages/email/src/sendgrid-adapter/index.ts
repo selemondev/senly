@@ -30,6 +30,7 @@ export const sendgridAdapter = (
 	client.setApiKey(options.apiKey);
 
 	return {
+		provider: "sendgrid",
 		async send(message): Promise<SendResult> {
 			try {
 				const params = normalizeSendParams("SendGrid", message);

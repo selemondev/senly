@@ -25,6 +25,7 @@ export const mailerSendAdapter = (
 	const client = new MailerSend({ apiKey: options.apiKey });
 
 	return {
+		provider: "mailersend",
 		async send(message): Promise<SendResult> {
 			try {
 				const params = normalizeSendParams("MailerSend", message);
