@@ -226,6 +226,16 @@ describe("betterAuth webhook signature middleware", () => {
 		});
 	});
 
+	it("rejects a body changed after signing", async () => {
+		const original = await signed(now());
+		const tampered = new Request(original.url, {
+			method: "POST",
+			body: JSON.stringify({ auth_subject_id: "auth_2" }),
+			headers: original.headers,
+		});
+		await expect(run(tampered)).rejects.toMatchObject({ statusCode: 401 });
+	});
+
 	it("rejects a signature made with another secret", async () => {
 		const other = "whsec_QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVowMTIzNDU=";
 		await expect(run(await signed(now(), other))).rejects.toMatchObject({
