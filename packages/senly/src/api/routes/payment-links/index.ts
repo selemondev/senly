@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from "node:util";
+
 import { ApiError, IdempotencyKeyRequiredError } from "@senly/errors";
 import {
 	AuditAction,
@@ -690,12 +692,20 @@ export const updatePaymentLink = (rateLimiter: RateLimiters) =>
 			if (!beforeRow) throw linkNotFound(ctx.params.id);
 			const before = paymentLinkResponse(beforeRow);
 			const previousAttributes = {
-				...(ctx.body.active !== undefined && { active: before.active }),
-				...(ctx.body.allow_promotion_codes !== undefined && {
-					allow_promotion_codes: before.allow_promotion_codes,
-				}),
-				...(ctx.body.metadata !== undefined && { metadata: before.metadata }),
+				...(ctx.body.active !== undefined &&
+					ctx.body.active !== before.active && { active: before.active }),
+				...(ctx.body.allow_promotion_codes !== undefined &&
+					ctx.body.allow_promotion_codes !== before.allow_promotion_codes && {
+						allow_promotion_codes: before.allow_promotion_codes,
+					}),
+				...(ctx.body.metadata !== undefined &&
+					!isDeepStrictEqual(ctx.body.metadata, before.metadata) && {
+						metadata: before.metadata,
+					}),
 			};
+			if (Object.keys(previousAttributes).length === 0) {
+				return ctx.json(before, { status: 200 });
+			}
 
 			const { result: updated, event } = await atomicStateChange(
 				ctx.context.adapter,
