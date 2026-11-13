@@ -135,7 +135,10 @@ describe.skipIf(skip !== null)("subscription actions (real PostgreSQL)", () => {
 		});
 
 	let seq = 0;
-	const seedCustomerAndPrice = async (unitAmount = 30_000) => {
+	const seedCustomerAndPrice = async (
+		unitAmount = 30_000,
+		trialDays?: number,
+	) => {
 		seq += 1;
 		const customer = await kit.internalAdapter.createCustomer({
 			email: `subscription-${Date.now()}-${seq}@example.com`,
@@ -156,6 +159,7 @@ describe.skipIf(skip !== null)("subscription actions (real PostgreSQL)", () => {
 				type: Price.RECURRING,
 				billing_interval: "MONTH",
 				billing_interval_count: 1,
+				...(trialDays ? { trial_period_days: trialDays } : {}),
 			}),
 		);
 		return { customer, price };
@@ -192,6 +196,35 @@ describe.skipIf(skip !== null)("subscription actions (real PostgreSQL)", () => {
 			expect(error.errorCode).toBe("PAYMENT_METHOD_REQUIRED");
 			expect(Number(error.statusCode)).toBe(400);
 		});
+
+		test.each([
+			["trial price first", true],
+			["trial price second", false],
+		])(
+			"two items, one with a 30-day trial and one without, trial for 30 days with %s",
+			async (_label, trialFirst) => {
+				const { customer, price: trialPrice } = await seedCustomerAndPrice(
+					30_000,
+					30,
+				);
+				const { price: plainPrice } = await seedCustomerAndPrice(10_000);
+				const items = trialFirst
+					? [trialPrice, plainPrice]
+					: [plainPrice, trialPrice];
+
+				const created = await create<SubscriptionResponse>({
+					customer_id: customer.id,
+					items: items.map((price) => ({ price_id: price.id, quantity: 1 })),
+					collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
+				});
+
+				expect(created.status).toBe("TRIALING");
+				const days =
+					(Number(created.trial_end) * 1000 - Date.now()) / 86_400_000;
+				expect(days).toBeGreaterThan(29);
+				expect(days).toBeLessThan(31);
+			},
+		);
 
 		test("an item without a quantity is one unit", async () => {
 			const { customer, price } = await seedCustomerAndPrice(30_000);
