@@ -399,6 +399,8 @@ export const initSenly = <Options extends SenlyOptions>(
 			]),
 	);
 
+	const routers: Partial<Record<string, ReturnType<typeof router>>> = {};
+
 	return {
 		handler: async (request: Request, connection?: unknown) => {
 			let ctx: Awaited<typeof senlyContext>;
@@ -462,18 +464,16 @@ export const initSenly = <Options extends SenlyOptions>(
 				);
 			}
 			rememberSocketAddress(request, boundedRequest, connection);
-			const { handler } = router(
-				{ ...ctx },
-				{
-					routeServerOnly:
-						isDevelopment() &&
-						hasDevApiToken(
-							boundedRequest.headers.get("authorization"),
-							ctx.secret,
-							realClock.now(),
-						),
-				},
-			);
+			const routeServerOnly =
+				isDevelopment() &&
+				hasDevApiToken(
+					boundedRequest.headers.get("authorization"),
+					ctx.secret,
+					realClock.now(),
+				);
+			const { handler } = (routers[String(routeServerOnly)] ??= router(ctx, {
+				routeServerOnly,
+			}));
 			return traceRequest(
 				ctx.tracing ?? noopTracing,
 				boundedRequest,
