@@ -7,7 +7,12 @@ import type { BetterAuthLike } from "@/core/plugins/better-auth/types";
 import { isSenlyPluginError } from "@/core/plugins/errors";
 import type { DBAdapter } from "@/core/types/db/adapter";
 
-type Customer = { id: string; email: string; first_name: string };
+type Customer = {
+	id: string;
+	email: string;
+	first_name: string;
+	metadata?: Record<string, unknown>;
+};
 type LinkRow = {
 	id: string;
 	auth_provider: string;
@@ -132,6 +137,57 @@ describe("better-auth links a verified subject to a customer by email only when 
 		expect(resolved.customerId).toBe("cus_guest");
 		expect(links.map((link) => link.customer_id)).toEqual(["cus_guest"]);
 		expect([...customers.keys()]).toEqual(["cus_guest"]);
+	});
+
+	it("links the subject to the only unlinked customer that the server created with that email", async () => {
+		const imported = {
+			id: "cus_imported",
+			email,
+			first_name: "Achieng",
+			metadata: { created_by: "migration" },
+		};
+		const { ctx, links, customers } = buildContext([imported]);
+
+		const resolved = await resolve(verified("auth_owner", "Achieng"), ctx);
+
+		expect(resolved.customerId).toBe("cus_imported");
+		expect(links.map((link) => link.customer_id)).toEqual(["cus_imported"]);
+		expect([...customers.keys()]).toEqual(["cus_imported"]);
+	});
+
+	it("creates a new customer instead of linking a guest that checkout created with that email", async () => {
+		const guest = {
+			id: "cus_guest",
+			email,
+			first_name: "Mallory",
+			metadata: { created_by: "checkout" },
+		};
+		const { ctx, links, customers } = buildContext([guest]);
+
+		const resolved = await resolve(verified("auth_owner", "Achieng"), ctx);
+
+		expect(resolved.customerId).not.toBeNull();
+		expect(resolved.customerId).not.toBe("cus_guest");
+		expect(links.map((link) => link.customer_id)).toEqual([
+			resolved.customerId,
+		]);
+		expect(customers.size).toBe(2);
+	});
+
+	it("links the only unlinked customer that is not a checkout guest when a guest has the same email", async () => {
+		const guest = {
+			id: "cus_guest",
+			email,
+			first_name: "Mallory",
+			metadata: { created_by: "checkout" },
+		};
+		const open = { id: "cus_open", email, first_name: "Achieng" };
+		const { ctx, links } = buildContext([guest, open]);
+
+		const resolved = await resolve(verified("auth_owner", "Achieng"), ctx);
+
+		expect(resolved.customerId).toBe("cus_open");
+		expect(links.map((link) => link.customer_id)).toEqual(["cus_open"]);
 	});
 
 	it("creates a new customer when the only customer with that email belongs to another subject", async () => {

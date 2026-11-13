@@ -171,6 +171,7 @@ export const betterAuth = (options: BetterAuthPluginOptions) => {
 			);
 			const unlinked: typeof sameEmail = [];
 			for (const candidate of sameEmail) {
+				if (candidate.metadata?.created_by === "checkout") continue;
 				const links = await findLinksByCustomer(
 					ctx.adapter,
 					provider,
