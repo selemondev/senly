@@ -386,7 +386,11 @@ describe("Daraja callback routes over HTTP", () => {
 		vi.stubEnv("DARAJA_PASS_KEY", "pass");
 		vi.stubEnv("SENLY_URL", "https://acme.test");
 		const calls: AdapterCall[] = [];
-		const senly = startSenly(calls, {}, { trustedIpHeaders: undefined });
+		const senly = startSenly(
+			calls,
+			{},
+			{ trustedIpHeaders: undefined, trustSocketAddress: true },
+		);
 		const urls = [
 			resolveCallbackUrl(BASE_URL),
 			resolveC2BUrls(BASE_URL).validation_url,

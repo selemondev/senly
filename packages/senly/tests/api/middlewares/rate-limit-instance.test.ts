@@ -238,6 +238,115 @@ describe("instance rate limiting", () => {
 		expect(warnings).toEqual(["rate_limit.client_ip_missing"]);
 	});
 
+	describe("socket address fallback", () => {
+		const postFrom = (
+			senly: ReturnType<typeof startSenly>,
+			connection: unknown,
+			headers: Record<string, string> = {},
+		) =>
+			senly.handler(
+				new Request("http://localhost/api/billing/probe", {
+					method: "POST",
+					headers: { "content-type": "application/json", ...headers },
+					body: JSON.stringify(CUSTOMER),
+				}),
+				connection,
+			);
+
+		const socketOptions = () =>
+			baseOptions({
+				trustSocketAddress: true,
+				rateLimit: ONE_CREATE_PER_MINUTE,
+			});
+
+		it("gives each socket address its own bucket when no trusted header names a client", async () => {
+			const options = socketOptions();
+			const senly = startSenly(options, probeRoutes(options));
+
+			expect((await postFrom(senly, { remoteAddress: CLIENT_A })).status).toBe(
+				200,
+			);
+			expect((await postFrom(senly, { remoteAddress: CLIENT_B })).status).toBe(
+				200,
+			);
+			expect((await postFrom(senly, { remoteAddress: CLIENT_A })).status).toBe(
+				429,
+			);
+			expect(consumed.map((entry) => entry.key)).toEqual([
+				`rl:create:${CLIENT_A}`,
+				`rl:create:${CLIENT_B}`,
+				`rl:create:${CLIENT_A}`,
+			]);
+		});
+
+		it("reads the address from a Bun server and from a Node server connection", async () => {
+			const options = socketOptions();
+			const senly = startSenly(options, probeRoutes(options));
+			const bunServer = {
+				requestIP: (request: Request) =>
+					request instanceof Request ? { address: CLIENT_A } : null,
+			};
+			const nodeServer = {
+				incoming: { socket: { remoteAddress: `::ffff:${CLIENT_B}` } },
+			};
+
+			await postFrom(senly, bunServer);
+			await postFrom(senly, nodeServer);
+			expect(consumed.map((entry) => entry.key)).toEqual([
+				`rl:create:${CLIENT_A}`,
+				`rl:create:${CLIENT_B}`,
+			]);
+		});
+
+		it("prefers a usable trusted header over the socket address", async () => {
+			const options = baseOptions({
+				trustedIpHeaders: ["x-real-ip"],
+				trustSocketAddress: true,
+				rateLimit: ONE_CREATE_PER_MINUTE,
+			});
+			const senly = startSenly(options, probeRoutes(options));
+
+			await postFrom(
+				senly,
+				{ remoteAddress: CLIENT_A },
+				{
+					"x-real-ip": CLIENT_B,
+				},
+			);
+			await postFrom(
+				senly,
+				{ remoteAddress: CLIENT_A },
+				{
+					"x-real-ip": "not-an-ip",
+				},
+			);
+			expect(consumed.map((entry) => entry.key)).toEqual([
+				`rl:create:${CLIENT_B}`,
+				`rl:create:${CLIENT_A}`,
+			]);
+		});
+
+		it("ignores the socket address unless trustSocketAddress is set", async () => {
+			const options = baseOptions({ rateLimit: ONE_CREATE_PER_MINUTE });
+			const senly = startSenly(options, probeRoutes(options));
+
+			await postFrom(senly, { remoteAddress: CLIENT_A });
+			expect(consumed.map((entry) => entry.key)).toEqual(["rl:create"]);
+		});
+
+		it("ignores a connection object a caller could build from request headers", async () => {
+			const options = socketOptions();
+			const senly = startSenly(options, probeRoutes(options));
+
+			await postFrom(senly, undefined, { "x-real-ip": CLIENT_A });
+			await postFrom(senly, "203.0.113.9");
+			expect(consumed.map((entry) => entry.key)).toEqual([
+				"rl:create",
+				"rl:create",
+			]);
+		});
+	});
+
 	it("tells a rejected HTTP caller its limit and when to retry", async () => {
 		const options = baseOptions({
 			trustedIpHeaders: ["x-real-ip"],

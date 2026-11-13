@@ -20,7 +20,7 @@ import { resolveDunningConfig } from "../subscriptions/retry-policy";
 import type { PaymentContext } from "../types/context";
 import type { DBAdapter } from "../types/db/adapter";
 import type { RateLimitOptions, SenlyOptions } from "../types/init";
-import { resolveTrustedIpHeaders } from "../utils/request-ip";
+import { clientIpSourceProblem } from "../utils/request-ip";
 import { getBaseURL } from "../utils/url";
 import { DEFAULT_VERSION } from "../utils/version";
 import { assertWebhookEventTypes } from "../utils/webhook-event-types";
@@ -211,13 +211,10 @@ export const createPaymentContext = async <Options extends SenlyOptions>(
 		);
 	}
 
-	if (
-		options.rateLimit?.enabled !== false &&
-		resolveTrustedIpHeaders(options).length === 0
-	) {
+	if (clientIpSourceProblem(options) !== null) {
 		logStartupWarning(
 			appLogger,
-			"Rate limits cannot tell HTTP callers apart: no trustedIpHeaders are configured, so every caller shares one bucket per category. Set trustedIpHeaders to the header your proxy writes the client IP to.",
+			"Rate limits cannot tell HTTP callers apart: no trustedIpHeaders are configured and trustSocketAddress is off, so every caller shares one bucket per category. Set trustedIpHeaders to the header your proxy writes the client IP to, or set trustSocketAddress when the server is reached without a proxy.",
 			{
 				domain: "runtime",
 				action: "rate_limit.shared_bucket",

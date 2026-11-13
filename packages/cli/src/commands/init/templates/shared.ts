@@ -55,9 +55,17 @@ const redisSetup = (
 	};
 };
 
+export type ClientIpSource = "socket" | "x-forwarded-for";
+
+const CLIENT_IP_LINE: Record<ClientIpSource, string> = {
+	socket: "  trustSocketAddress: true,",
+	"x-forwarded-for": '  trustedIpHeaders: ["x-forwarded-for"],',
+};
+
 export const billingFile = (
 	ctx: TemplateContext,
 	defaultPath: string,
+	clientIp: ClientIpSource,
 ): TemplateFile => {
 	const database = DATABASE_SETUP[ctx.database];
 	const redis = redisSetup(ctx.redis, ctx.ts ? "!" : "");
@@ -73,6 +81,7 @@ export const billingFile = (
 		`  appName: ${JSON.stringify(ctx.appName)},`,
 		`  basePath: ${JSON.stringify(ctx.basePath)},`,
 		`  database: ${database.value},`,
+		CLIENT_IP_LINE[clientIp],
 		...redis.lines,
 		...(ctx.tunnel ? ["  plugins: [cloudflare()],"] : []),
 		"});",

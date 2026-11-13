@@ -21,6 +21,7 @@ const options = {
 	database: {},
 	redis: {},
 	secret: `whsec_${Buffer.alloc(32, 7).toString("base64")}`,
+	trustedIpHeaders: ["x-real-ip"],
 } as unknown as SenlyOptions;
 
 describe("Daraja environment selection at startup", () => {

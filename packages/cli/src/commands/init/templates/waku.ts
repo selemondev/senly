@@ -5,7 +5,7 @@ import type { FrameworkTemplate } from "./types";
 
 export const waku: FrameworkTemplate = (ctx) => {
 	const ext = ctx.ts ? "ts" : "js";
-	const billing = billingFile(ctx, `src/lib/billing.${ext}`);
+	const billing = billingFile(ctx, `src/lib/billing.${ext}`, "x-forwarded-for");
 	const route = posix.join(
 		"src/pages/_api",
 		routeDir(ctx.basePath),

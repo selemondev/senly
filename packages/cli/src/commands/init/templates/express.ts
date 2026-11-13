@@ -9,7 +9,11 @@ const APP =
 export const express: FrameworkTemplate = (ctx) => {
 	const ext = ctx.ts ? "ts" : "js";
 	const root = ctx.srcDir ? "src" : "";
-	const billing = billingFile(ctx, posix.join(root, `billing.${ext}`));
+	const billing = billingFile(
+		ctx,
+		posix.join(root, `billing.${ext}`),
+		"socket",
+	);
 	const entry = posix.join(root, `index.${ext}`);
 	const imports = [
 		'import { getRequestListener } from "@hono/node-server";',

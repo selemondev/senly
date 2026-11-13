@@ -94,4 +94,43 @@ describe("createSenly refused at startup", () => {
 
 		expect(initFn).not.toHaveBeenCalled();
 	});
+
+	describe("in production", () => {
+		beforeEach(() => {
+			vi.stubEnv("NODE_ENV", "production");
+			vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "600998");
+			vi.stubEnv("DARAJA_PASS_KEY", "live-pass-key");
+		});
+
+		const productionOptions = (extra: Record<string, unknown> = {}) => ({
+			database: {},
+			redis: {},
+			secret: VALID_SECRET,
+			baseURL: "https://acme.test",
+			trustedOrigins: ["https://acme.test"],
+			...extra,
+		});
+
+		test("a createSenly call with no client IP source never starts the runtime", async () => {
+			const { initFn, start } = createSenlyWith(productionOptions());
+
+			expect(start).toThrow("No client IP source is configured");
+			await settle();
+
+			expect(initFn).not.toHaveBeenCalled();
+		});
+
+		test.each([
+			["trustedIpHeaders", { trustedIpHeaders: ["x-real-ip"] }],
+			["trustSocketAddress", { trustSocketAddress: true }],
+			["rate limiting turned off", { rateLimit: { enabled: false } }],
+		])("a createSenly call with %s starts", async (_name, extra) => {
+			const { initFn, start } = createSenlyWith(productionOptions(extra));
+
+			expect(start).not.toThrow();
+			await settle();
+
+			expect(initFn).toHaveBeenCalledTimes(1);
+		});
+	});
 });

@@ -5,7 +5,7 @@ import type { FrameworkTemplate } from "./types";
 
 export const sveltekit: FrameworkTemplate = (ctx) => {
 	const ext = ctx.ts ? "ts" : "js";
-	const billing = billingFile(ctx, `src/lib/server/billing.${ext}`);
+	const billing = billingFile(ctx, `src/lib/server/billing.${ext}`, "socket");
 	const route = posix.join(
 		"src/routes",
 		routeDir(ctx.basePath),
@@ -18,12 +18,16 @@ export const sveltekit: FrameworkTemplate = (ctx) => {
 		? `import { billing } from "${from}";
 import type { RequestHandler } from "./$types";
 
-export const fallback: RequestHandler = ({ request }) =>
-  billing.handler(request);
+export const fallback: RequestHandler = ({
+  request,
+  getClientAddress,
+}) =>
+  billing.handler(request, { remoteAddress: getClientAddress() });
 `
 		: `import { billing } from "${from}";
 
-export const fallback = ({ request }) => billing.handler(request);
+export const fallback = ({ request, getClientAddress }) =>
+  billing.handler(request, { remoteAddress: getClientAddress() });
 `;
 	return { files: [billing, mountFile(route, content)] };
 };

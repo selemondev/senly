@@ -8,6 +8,7 @@ import type { RateLimitOptions } from "@/core/types/init";
 import type { RateLimitCategory, RateLimitConfig } from "@/core/types/redis";
 import {
 	getTrustedRequestIp,
+	getTrustedSocketAddress,
 	resolveTrustedIpHeaders,
 	toRateLimitClientId,
 } from "@/core/utils/request-ip";
@@ -79,16 +80,23 @@ export const createSlidingWindowRateLimitMiddleware = (
 			ctx.request.headers,
 			ctx.context.options,
 		);
-		const clientId = trustedIp ? toRateLimitClientId(trustedIp) : null;
+		const socketAddress = getTrustedSocketAddress(
+			ctx.request,
+			ctx.context.options,
+		);
+		const clientId =
+			(trustedIp ? toRateLimitClientId(trustedIp) : null) ??
+			(socketAddress ? toRateLimitClientId(socketAddress) : null);
 		if (
 			!clientId &&
 			!warnedMissingClientIp &&
 			!isDevelopment() &&
-			resolveTrustedIpHeaders(ctx.context.options).length > 0
+			(resolveTrustedIpHeaders(ctx.context.options).length > 0 ||
+				ctx.context.options.trustSocketAddress === true)
 		) {
 			warnedMissingClientIp = true;
 			ctx.context.logger.logWarning(
-				"A request carried no usable client IP in trustedIpHeaders, so it was rate limited in the bucket shared by every such caller. Check that the proxy sets one of those headers.",
+				"A request carried no usable client IP in trustedIpHeaders or the connection's remote address, so it was rate limited in the bucket shared by every such caller. Check that the proxy sets one of those headers, or that the server passes its connection to billing.handler.",
 				{
 					domain: "runtime",
 					action: "rate_limit.client_ip_missing",

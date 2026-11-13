@@ -6,12 +6,16 @@ import type { FrameworkTemplate } from "./types";
 export const elysia: FrameworkTemplate = (ctx) => {
 	const ext = ctx.ts ? "ts" : "js";
 	const root = ctx.srcDir ? "src" : "";
-	const billing = billingFile(ctx, posix.join(root, `billing.${ext}`));
+	const billing = billingFile(
+		ctx,
+		posix.join(root, `billing.${ext}`),
+		"socket",
+	);
 	const entry = posix.join(root, `index.${ext}`);
 	const imports = [
 		`import { billing } from "${importPath(entry, billing.path, { extension: !ctx.ts })}";`,
 	];
-	const mount = `.all("${ctx.basePath}/*", ({ request }) => billing.handler(request))`;
+	const mount = `.all("${ctx.basePath}/*", ({ request, server }) => billing.handler(request, server))`;
 	return {
 		files: [
 			billing,

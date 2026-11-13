@@ -9,13 +9,17 @@ const APP =
 export const hono: FrameworkTemplate = (ctx) => {
 	const ext = ctx.ts ? "ts" : "js";
 	const root = ctx.srcDir ? "src" : "";
-	const billing = billingFile(ctx, posix.join(root, `billing.${ext}`));
+	const billing = billingFile(
+		ctx,
+		posix.join(root, `billing.${ext}`),
+		"socket",
+	);
 	const entry = posix.join(root, `index.${ext}`);
 	const imports = [
 		`import { billing } from "${importPath(entry, billing.path, { extension: !ctx.ts })}";`,
 	];
 	const mount = (app: string) =>
-		`${app}.all("${ctx.basePath}/*", (c) => billing.handler(c.req.raw));`;
+		`${app}.all("${ctx.basePath}/*", (c) => billing.handler(c.req.raw, c.env));`;
 	return {
 		files: [
 			billing,

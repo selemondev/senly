@@ -2619,7 +2619,7 @@ export const receiveDarajaCallback = () =>
 				});
 				if (!clientIp) {
 					throw new ApiError(
-						"Could not determine the callback source IP. Set trustedIpHeaders in createSenly to the header the proxy or tunnel writes the client IP to.",
+						"Could not determine the callback source IP. Set trustedIpHeaders in createSenly to the header the proxy or tunnel writes the client IP to, or set trustSocketAddress when the server is reached without a proxy and passes its connection to billing.handler.",
 						"DARAJA_CALLBACK_SOURCE_IP_MISSING",
 						403,
 					);
