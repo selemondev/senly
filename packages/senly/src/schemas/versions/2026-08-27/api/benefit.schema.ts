@@ -76,7 +76,14 @@ export const licenseKeysBenefitPropertiesSchema = z
 			})
 			.optional(),
 		limit_activations: z.number().int().positive().optional(),
-		expires_days: z.number().int().positive().optional(),
+		expires_days: z
+			.number()
+			.int()
+			.positive()
+			.describe(
+				"Days from the first grant until the key expires. A subscription renewal does not extend the expiry. A restored grant reactivates its key and restarts the expiry from the restore time.",
+			)
+			.optional(),
 	})
 	.strict();
 
