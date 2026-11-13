@@ -1,3 +1,5 @@
+import { sign } from "@senly/webhooks";
+import { createRouter } from "better-call";
 import { describe, expect, it } from "vitest";
 
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
@@ -178,5 +180,126 @@ describe("betterAuthErrors", () => {
 
 		expect(betterAuthErrors.webhookUnauthorized().statusCode).toBe(401);
 		expect(betterAuthErrors.customerNotLinked().statusCode).toBe(404);
+	});
+});
+
+describe("betterAuth webhook signature middleware", () => {
+	const secret = "whsec_MfKQ9r8GKYqrTwjGPS0yHfhn7xj3mpTfRd2NGJmVqXc=";
+	const body = JSON.stringify({ auth_subject_id: "auth_1" });
+	const plugin = betterAuth({ auth: fakeAuth, webhookSecret: secret });
+	const run = (request: Request, mount = plugin) =>
+		mount.middlewares?.[0]?.middleware({ request } as never);
+
+	const signed = async (timestamp: number, signingSecret = secret) => {
+		const signature = await sign("msg_1", timestamp, body, signingSecret);
+		return new Request(
+			"http://localhost/better-auth/webhooks/subject-deleted",
+			{
+				method: "POST",
+				body,
+				headers: {
+					"webhook-id": "msg_1",
+					"webhook-timestamp": String(timestamp),
+					"webhook-signature": signature,
+				},
+			},
+		);
+	};
+	const now = () => Math.floor(Date.now() / 1000);
+
+	it("accepts a fresh correctly signed request", async () => {
+		await expect(run(await signed(now()))).resolves.not.toThrow();
+	});
+
+	it("rejects the old static x-senly-auth-signature header", async () => {
+		const request = new Request("http://localhost/x", {
+			method: "POST",
+			body,
+			headers: { "x-senly-auth-signature": secret },
+		});
+		await expect(run(request)).rejects.toMatchObject({ statusCode: 401 });
+	});
+
+	it("rejects a timestamp older than five minutes", async () => {
+		await expect(run(await signed(now() - 600))).rejects.toMatchObject({
+			statusCode: 401,
+		});
+	});
+
+	it("rejects a signature made with another secret", async () => {
+		const other = "whsec_QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVowMTIzNDU=";
+		await expect(run(await signed(now(), other))).rejects.toMatchObject({
+			statusCode: 401,
+		});
+	});
+
+	it("rejects every request when no secret is configured", async () => {
+		const open = betterAuth({ auth: fakeAuth });
+		await expect(run(await signed(now()), open)).rejects.toMatchObject({
+			statusCode: 401,
+		});
+	});
+});
+
+describe("betterAuth webhook through a better-call router", () => {
+	const secret = "whsec_MfKQ9r8GKYqrTwjGPS0yHfhn7xj3mpTfRd2NGJmVqXc=";
+	const body = JSON.stringify({ auth_subject_id: "auth_1" });
+
+	const build = () => {
+		const plugin = betterAuth({ auth: fakeAuth, webhookSecret: secret });
+		const enqueued: unknown[] = [];
+		const ctx = {
+			rateLimit: () => createPaymentMiddleware(async () => ({})),
+			jobs: {
+				enqueue: async (_name: string, payload: unknown) => {
+					enqueued.push(payload);
+				},
+			},
+		} as unknown as SenlyPluginContext;
+		const endpoint = plugin.endpoints?.(ctx).subjectDeleted as never as {
+			(input: unknown): Promise<unknown>;
+		};
+		const middleware = plugin.middlewares?.[0]?.middleware as (
+			input: unknown,
+		) => Promise<void>;
+		const wrapped = Object.assign(async (input: unknown) => {
+			await middleware(input);
+			return endpoint(input);
+		}, endpoint);
+		const router = createRouter(
+			{ subjectDeleted: wrapped as never },
+			{ routerContext: { options: { version: "2026-08-27" } } },
+		);
+		return { router, enqueued };
+	};
+
+	const request = async (timestamp: number) =>
+		new Request("http://localhost/better-auth/webhooks/subject-deleted", {
+			method: "POST",
+			body,
+			headers: {
+				"content-type": "application/json",
+				"webhook-id": "msg_1",
+				"webhook-timestamp": String(timestamp),
+				"webhook-signature": await sign("msg_1", timestamp, body, secret),
+			},
+		});
+
+	it("accepts a correctly signed delivery and enqueues the cleanup", async () => {
+		const { router, enqueued } = build();
+		const response = await router.handler(
+			await request(Math.floor(Date.now() / 1000)),
+		);
+		expect(response.status).toBe(200);
+		expect(enqueued).toEqual([{ auth_subject_id: "auth_1" }]);
+	});
+
+	it("rejects a stale timestamp without enqueueing", async () => {
+		const { router, enqueued } = build();
+		const response = await router.handler(
+			await request(Math.floor(Date.now() / 1000) - 600),
+		);
+		expect(response.status).toBeGreaterThanOrEqual(400);
+		expect(enqueued).toEqual([]);
 	});
 });

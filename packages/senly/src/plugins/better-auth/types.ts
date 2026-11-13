@@ -20,7 +20,7 @@ export type BetterAuthPluginOptions = {
 	/** Provider name stored on each customer auth link. @default "better-auth" */
 	provider?: string | undefined;
 	autoCreateCustomer?: boolean | undefined;
-	/** Required as `x-senly-auth-signature` on the `subject-deleted`/`subject-updated` webhooks; when unset they reject every request. */
+	/** Standard Webhooks signing secret (`whsec_…`); the `subject-deleted`/`subject-updated` webhooks need valid `webhook-id`, `webhook-timestamp` and `webhook-signature` headers, reject timestamps older than 5 minutes, and reject every request when unset. */
 	webhookSecret?: string | undefined;
 	syncProfile?: boolean | undefined;
 };

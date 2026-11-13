@@ -1,6 +1,7 @@
-import { Buffer } from "node:buffer";
-import { timingSafeEqual } from "node:crypto";
-
+import {
+	findWebhookSecretProblem,
+	verifyWebhookFromRequest,
+} from "@senly/webhooks";
 import * as z from "zod";
 
 import { runWithTransaction } from "@/core/context";
@@ -52,21 +53,20 @@ export const deriveCustomerNames = (
 		: { first_name: first };
 };
 
-const constantTimeEqual = (left: string, right: string): boolean => {
-	const leftBuffer = Buffer.from(left);
-	const rightBuffer = Buffer.from(right);
-	return (
-		leftBuffer.length === rightBuffer.length &&
-		timingSafeEqual(leftBuffer, rightBuffer)
-	);
-};
-
 const verifyWebhookSignature =
-	(secret: string | undefined) => async (context: unknown) => {
-		const headers = (context as { headers?: Headers }).headers;
-		const signature = headers?.get?.("x-senly-auth-signature");
+	(
+		secret: string | undefined,
+		logger: () => SenlyPluginContext["logger"] | undefined,
+	) =>
+	async (context: unknown) => {
+		const request = (context as { request?: Request }).request;
+		if (!secret || !request) throw betterAuthErrors.webhookUnauthorized();
 
-		if (!secret || !signature || !constantTimeEqual(signature, secret)) {
+		const result = await verifyWebhookFromRequest(request, { secret });
+		if (!result.ok) {
+			logger()?.warn("Better Auth webhook rejected.", {
+				code: (result.error as { code?: string }).code ?? "UNKNOWN",
+			});
 			throw betterAuthErrors.webhookUnauthorized();
 		}
 	};
@@ -88,6 +88,8 @@ export const betterAuth = (options: BetterAuthPluginOptions) => {
 	const provider = options.provider ?? DEFAULT_PROVIDER;
 	const autoCreateCustomer = options.autoCreateCustomer !== false;
 	const syncProfile = options.syncProfile !== false;
+
+	let pluginLogger: SenlyPluginContext["logger"] | undefined;
 
 	const requireSession = async (
 		headers: Headers,
@@ -314,6 +316,7 @@ export const betterAuth = (options: BetterAuthPluginOptions) => {
 				{
 					method: "POST",
 					metadata: { scope: "http", public: true },
+					cloneRequest: true,
 					body: z.object({ auth_subject_id: z.string().min(1) }),
 				},
 				async ({ body }) => {
@@ -330,6 +333,7 @@ export const betterAuth = (options: BetterAuthPluginOptions) => {
 				{
 					method: "POST",
 					metadata: { scope: "http", public: true },
+					cloneRequest: true,
 					body: z.object({
 						auth_subject_id: z.string().min(1),
 						email: z.email(),
@@ -352,7 +356,10 @@ export const betterAuth = (options: BetterAuthPluginOptions) => {
 		middlewares: [
 			{
 				path: "/better-auth/webhooks/*",
-				middleware: verifyWebhookSignature(options.webhookSecret),
+				middleware: verifyWebhookSignature(
+					options.webhookSecret,
+					() => pluginLogger,
+				),
 			},
 		],
 
@@ -450,13 +457,19 @@ export const betterAuth = (options: BetterAuthPluginOptions) => {
 		}),
 
 		init: (ctx) => {
+			pluginLogger = ctx.logger;
 			if (typeof options.auth?.api?.getSession !== "function") {
 				throw new Error(
 					"betterAuth plugin requires a Better Auth instance exposing api.getSession.",
 				);
 			}
 
-			if (!options.webhookSecret) {
+			if (options.webhookSecret) {
+				const problem = findWebhookSecretProblem(options.webhookSecret);
+				if (problem) {
+					throw new Error(`betterAuth webhookSecret ${problem}.`);
+				}
+			} else {
 				ctx.logger.warn(
 					"No webhookSecret configured; the subject-deleted webhook receiver will reject all requests.",
 				);
