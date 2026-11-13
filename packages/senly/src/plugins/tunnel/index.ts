@@ -7,23 +7,29 @@ import {
 	type SenlyPluginContext,
 } from "@/core/plugins/types";
 
-import { resolveCloudflaredBinary, startConnector } from "./cloudflared";
-import { runningConnectors } from "./connectors";
+import { startRelay } from "./client";
+import { runningRelays } from "./connectors";
 import { createTunnelEventsEndpoint } from "./events";
-import type { TunnelProvisionResult } from "./reconcile";
+import { reportRelayNotice } from "./notices";
 import {
-	provisionTunnel,
+	provisionRelay,
 	resolveTunnelConfig,
 	tunnelPluginEnabled,
 } from "./reconcile";
+
+export { checkTunnelPermission } from "./cloudflare";
+export type { TunnelPermissionCheck } from "./cloudflare";
 
 /** Takes no options; configuration comes from environment variables. */
 export type CloudflarePluginOptions = Record<string, never>;
 
 export type CloudflarePlugin = ReturnType<typeof cloudflare>;
 
-/** Dev-only Cloudflare tunnel that gives callbacks a public URL; a no-op in production. */
-export const cloudflare = (_options: CloudflarePluginOptions = {}) => {
+export type TunnelPluginDependencies = {
+	provision: typeof provisionRelay;
+};
+
+export const createTunnelPlugin = ({ provision }: TunnelPluginDependencies) => {
 	const tunnel = createTunnelTracker();
 
 	const statusEndpoint = () =>
@@ -36,7 +42,7 @@ export const cloudflare = (_options: CloudflarePluginOptions = {}) => {
 					public: true,
 					openapi: {
 						description:
-							"Dev-only: current state of the Cloudflare tunnel used for Daraja callbacks.",
+							"Dev-only: current state of the Cloudflare Worker relay that carries Daraja callbacks and other requests to the local app. A connected status holds the public URL, the Worker name and the hostname.",
 						responses: {
 							"200": {
 								description: "Tunnel status",
@@ -51,28 +57,34 @@ export const cloudflare = (_options: CloudflarePluginOptions = {}) => {
 	const connect = async (ctx: SenlyPluginContext) => {
 		if (!URL.canParse(ctx.baseURL)) {
 			throw new Error(
-				"Tunnel plugin needs the app's local URL to forward callbacks to. Set SENLY_URL or baseURL in createSenly, such as http://localhost:3000.",
+				"Tunnel plugin needs the app's local URL to forward requests to. Set SENLY_URL or baseURL in createSenly, such as http://localhost:3000.",
 			);
 		}
 		const { origin, pathname: basePath } = new URL(ctx.baseURL);
 		const config = resolveTunnelConfig(ctx.appName);
-		const provisioned: TunnelProvisionResult = await provisionTunnel({
-			config,
-		});
+		const provisioned = await provision({ config, basePath });
+		if (provisioned.uploaded) {
+			ctx.logger.info(
+				`Uploaded the relay Worker ${provisioned.workerName} to Cloudflare.`,
+			);
+		}
+		if (provisioned.record === "migrated") {
+			ctx.logger.info(
+				`Moved ${provisioned.hostname} from the old Cloudflare tunnel to the relay Worker.`,
+			);
+		}
 
-		const binary = await resolveCloudflaredBinary();
 		const connection = {
 			url: provisioned.url,
-			tunnelId: provisioned.tunnelId,
+			workerName: provisioned.workerName,
 			hostname: provisioned.hostname,
 		};
-		const connectors = runningConnectors();
-		const previous = connectors.get(provisioned.tunnelId);
-		const connector = startConnector({
-			binary,
-			token: provisioned.connectorToken,
+		const relays = runningRelays();
+		const previous = relays.get(provisioned.workerName);
+		const relay = startRelay({
+			url: provisioned.url,
+			key: provisioned.relayKey,
 			origin,
-			basePath,
 			logger: ctx.logger,
 			onDisconnected: (retryInMs) => {
 				tunnel.send({ type: "DISCONNECTED" });
@@ -90,11 +102,20 @@ export const cloudflare = (_options: CloudflarePluginOptions = {}) => {
 				ctx.logger.info(`Tunnel connected: ${provisioned.url}`);
 			},
 			onFailed: (message) => tunnel.send({ type: "FAILED", message }),
+			onNotice: (notice) => {
+				const report = reportRelayNotice(notice);
+				ctx.logger[report.level](report.message);
+				ctx.runtimeEvents.emit({
+					type: report.type,
+					data: report.data,
+					timestamp: report.timestamp,
+				});
+			},
 		});
-		connectors.set(provisioned.tunnelId, connector);
+		relays.set(provisioned.workerName, relay);
 		await previous?.stop();
 
-		if ((await connector.ready) === "stopped") {
+		if ((await relay.ready) === "stopped") {
 			ctx.logger.warn(
 				"Tunnel connection stopped before it connected: a newer start of the app replaced it.",
 			);
@@ -134,3 +155,7 @@ export const cloudflare = (_options: CloudflarePluginOptions = {}) => {
 		},
 	});
 };
+
+/** Dev-only Cloudflare Worker relay that gives the whole app a public URL, including Daraja callbacks. It does nothing in production. */
+export const cloudflare = (_options: CloudflarePluginOptions = {}) =>
+	createTunnelPlugin({ provision: provisionRelay });

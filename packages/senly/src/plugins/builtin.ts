@@ -2,7 +2,7 @@ import { betterAuth } from "./better-auth";
 import { discord } from "./discord";
 import { github } from "./github";
 import { slack } from "./slack";
-import { cloudflare } from "./tunnel";
+import { checkTunnelPermission, cloudflare } from "./tunnel";
 
 export type {
 	BetterAuthLike,
@@ -14,5 +14,12 @@ export type {
 export type { DiscordPluginOptions } from "./discord/types";
 export type { GithubPluginOptions } from "./github/types";
 export type { SlackPluginOptions } from "./slack/types";
-export type { CloudflarePluginOptions } from "./tunnel";
-export { betterAuth, cloudflare, discord, github, slack };
+export type { CloudflarePluginOptions, TunnelPermissionCheck } from "./tunnel";
+export {
+	betterAuth,
+	checkTunnelPermission,
+	cloudflare,
+	discord,
+	github,
+	slack,
+};

@@ -10,7 +10,7 @@ import {
 	PAYMENT_INTENT_CALLBACK_PATH,
 } from "@/core/providers/daraja/callback-paths";
 
-const DARAJA_CALLBACK_IPS = new Set([
+export const DARAJA_CALLBACK_IPS: ReadonlySet<string> = new Set([
 	"196.201.214.200",
 	"196.201.214.206",
 	"196.201.213.114",

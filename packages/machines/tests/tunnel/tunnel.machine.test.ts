@@ -7,7 +7,7 @@ import {
 
 const connection = {
 	url: "https://senly.myapp.dev",
-	tunnelId: "t1",
+	workerName: "senly-app",
 	hostname: "senly.myapp.dev",
 };
 
