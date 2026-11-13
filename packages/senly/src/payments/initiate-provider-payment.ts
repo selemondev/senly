@@ -9,13 +9,15 @@ import type { PaymentIntentResponse } from "../schemas";
 import type { PaymentRequestContext } from "../types/context";
 import type { InternalQueues } from "../types/queues.interface";
 import { hasInitiationClaim } from "./initiation-attempt";
-import { ProviderCapability, paymentRegistry } from "./registry";
+import type { ProviderRegistry } from "./provider-registry";
+import { ProviderCapability } from "./registry";
 
 export const UNSENT_INITIATION_FAILURE_SOURCES = [
 	PaymentIntentStatus.PROCESSING,
 ];
 
 export const initiateProviderPayment = async (
+	paymentRegistry: ProviderRegistry,
 	queues: InternalQueues,
 	paymentIntent: PaymentIntentResponse,
 	options: { delayMs?: number } = {},
@@ -35,7 +37,11 @@ export const initiateProviderPaymentOrFail = async (
 ) => {
 	try {
 		await options.beforeEnqueue?.();
-		await initiateProviderPayment(queues, paymentIntent);
+		await initiateProviderPayment(
+			context.paymentRegistry,
+			queues,
+			paymentIntent,
+		);
 	} catch (error) {
 		const paymentError = paymentErrorFor(
 			"payment_initiation_failed",

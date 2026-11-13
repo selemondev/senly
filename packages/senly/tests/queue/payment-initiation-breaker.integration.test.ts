@@ -17,7 +17,7 @@ import { stripPrefix } from "@/core/db/utils";
 import { initiationAttempt } from "@/core/payments/initiation-attempt";
 import { PaymentProgress } from "@/core/payments/progress-events";
 import { createDarajaProvider } from "@/core/payments/providers/daraja-provider";
-import { paymentRegistry } from "@/core/payments/registry";
+import { ProviderRegistry } from "@/core/payments/registry";
 import type { DarajaClient } from "@/core/providers/daraja/types";
 import {
 	enqueuePaymentInitiation,
@@ -96,7 +96,9 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			const prefix = `test-breaker-${Math.trunc(process.hrtime()[1]).toString(36)}`;
 			queues = createQueues({ connection: redis.connection, prefix });
 			breakers.darajaFn.open();
-			paymentRegistry.register(createDarajaProvider(darajaClient));
+			const paymentRegistry = new ProviderRegistry().register(
+				createDarajaProvider(darajaClient),
+			);
 			// SAFETY: the STK and reversal jobs read only these context fields.
 			workers = createWorkers({
 				context: {
@@ -122,6 +124,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 						warn: () => {},
 						error: loggedError,
 					},
+					paymentRegistry,
 				} as unknown as PaymentContext,
 				connection: redis.connection,
 				prefix,

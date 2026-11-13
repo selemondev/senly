@@ -1,6 +1,5 @@
 import { PaymentProviders, TransactionStatus } from "@senly/shared";
 
-import { createDarajaClient } from "@/core/providers/daraja/client";
 import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
 import { DARAJA_STK_FINAL_FAILURE_CODES } from "@/core/providers/daraja/stk-result-codes";
 import type {
@@ -33,9 +32,7 @@ export const mapStkQueryResult = (
 	return null;
 };
 
-export const createDarajaProvider = (
-	client: DarajaClient = createDarajaClient(),
-): PaymentProvider => {
+export const createDarajaProvider = (client: DarajaClient): PaymentProvider => {
 	const capabilities: readonly ProviderCapability[] = [
 		ProviderCapability.INITIATE_PUSH,
 		ProviderCapability.COLLECT_C2B,

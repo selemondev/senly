@@ -8,7 +8,7 @@ import {
 	ProviderRegistry,
 } from "@/core/payments/provider-registry";
 import { createDarajaProvider } from "@/core/payments/providers/daraja-provider";
-import { paymentRegistry } from "@/core/payments/registry";
+import { createDarajaClient } from "@/core/providers/daraja/client";
 import type { PaymentIntentResponse } from "@/core/schemas";
 import type { InternalQueues } from "@/core/types/queues.interface";
 
@@ -118,22 +118,9 @@ describe("ProviderRegistry", () => {
 	});
 });
 
-describe("paymentRegistry (default wiring)", () => {
-	test("has Daraja registered with its advertised capabilities", () => {
-		expect(paymentRegistry.has(PaymentProviders.DARAJA)).toBe(true);
-		const caps = paymentRegistry.capabilities(PaymentProviders.DARAJA);
-		expect(caps).toContain(ProviderCapability.INITIATE_PUSH);
-		expect(caps).toContain(ProviderCapability.COLLECT_C2B);
-		expect(caps).toContain(ProviderCapability.QUERY_STATUS);
-		expect(caps).toContain(ProviderCapability.REGISTER_CALLBACKS);
-		expect(caps).toContain(ProviderCapability.REVERSE);
-		expect(caps).not.toContain(ProviderCapability.PULL_TRANSACTIONS);
-	});
-});
-
 describe("DarajaProvider.initiate", () => {
 	test("enqueues a payment-initiation job with the intent's fields", async () => {
-		const daraja = createDarajaProvider();
+		const daraja = createDarajaProvider(createDarajaClient());
 		const { queues, added } = captureQueues();
 
 		await daraja.initiate({ queues }, intent());
@@ -149,9 +136,13 @@ describe("DarajaProvider.initiate", () => {
 });
 
 describe("initiateProviderPayment", () => {
+	const registry = new ProviderRegistry().register(
+		createDarajaProvider(createDarajaClient()),
+	);
+
 	test("routes a Daraja intent through the registry and enqueues it", async () => {
 		const { queues, added } = captureQueues();
-		await initiateProviderPayment(queues, intent());
+		await initiateProviderPayment(registry, queues, intent());
 		expect(added).toHaveLength(1);
 		expect(added[0]!.name).toBe(`payment:initiate:${PaymentProviders.DARAJA}`);
 	});
@@ -160,6 +151,7 @@ describe("initiateProviderPayment", () => {
 		const { queues } = captureQueues();
 		await expect(
 			initiateProviderPayment(
+				registry,
 				queues,
 				intent({ provider: "STRIPE" as PaymentIntentResponse["provider"] }),
 			),

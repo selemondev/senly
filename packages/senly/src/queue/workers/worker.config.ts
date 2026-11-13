@@ -1148,6 +1148,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 							},
 						);
 						return handlePaymentStatusPoll(internalAdapter, queues, {
+							paymentRegistry: deps.context.paymentRegistry,
 							staleBefore: pollStaleBefore,
 							limit: SCHEDULED_CHECK_BATCH_LIMIT,
 							onError: (paymentIntentId, error) => {

@@ -11,14 +11,16 @@ import {
 } from "vitest";
 
 import { stripPrefix } from "@/core/db/utils";
-import { paymentRegistry } from "@/core/payments/registry";
 import { handlePaymentStatusPoll } from "@/core/queue/workers/worker";
 import type { InternalQueues } from "@/core/types/queues.interface";
+import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
 	integrationUnavailableReason,
 } from "@/test-support/pg-harness";
+
+const paymentRegistry = createTestPaymentRegistry();
 
 describe.skipIf(integrationUnavailableReason() !== null)(
 	"status poll with intents Daraja keeps reporting as pending (real Postgres)",
@@ -94,6 +96,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 					// SAFETY: a pending answer enqueues nothing, so the queues are never read.
 					{} as InternalQueues,
 					{
+						paymentRegistry,
 						staleBefore: new Date(Date.now() - 5 * 60_000),
 						limit: 100,
 						onError: () => {},

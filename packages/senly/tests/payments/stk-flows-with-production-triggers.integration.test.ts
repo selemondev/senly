@@ -26,7 +26,6 @@ import { recoverPulledC2BTransaction } from "@/core/api/routes/providers/daraja-
 import { senlySchema } from "@/core/db/schema";
 import { stripPrefix } from "@/core/db/utils";
 import { initiationAttempt } from "@/core/payments/initiation-attempt";
-import { paymentRegistry } from "@/core/payments/registry";
 import {
 	stkAccountReference,
 	stkReceiptNumber,
@@ -46,6 +45,7 @@ import type {
 import type { RateLimiters } from "@/core/types/redis";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 import type { DirectEndpoint } from "@/test-support/direct-endpoint";
+import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -53,6 +53,8 @@ import {
 } from "@/test-support/pg-harness";
 import type { TestRedis } from "@/test-support/redis-harness";
 import { createTestRedis } from "@/test-support/redis-harness";
+
+const paymentRegistry = createTestPaymentRegistry();
 
 const skip = integrationUnavailableReason();
 const breakers = {
@@ -120,6 +122,7 @@ describe.skipIf(skip !== null)(
 					error: () => {},
 					logWarning: () => {},
 				},
+				paymentRegistry,
 			} as unknown as PaymentContext;
 		}, 120_000);
 

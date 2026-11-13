@@ -29,7 +29,6 @@ import { checkLedgerConservation } from "@/core/ledger/ledger-reconciliation";
 import { postLedgerGroup } from "@/core/ledger/ledger-writer";
 import { paymentCapturedPosting } from "@/core/ledger/postings";
 import { markReversalResultNotReceived } from "@/core/payments/refund-reversal-claim";
-import { paymentRegistry } from "@/core/payments/registry";
 import { DarajaProviderError } from "@/core/providers/daraja/client";
 import { processDarajaCallback } from "@/core/providers/daraja/process";
 import { issuedTransactionStatusQueryKey } from "@/core/providers/daraja/status-query";
@@ -41,11 +40,14 @@ import {
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
 import type { DirectEndpoint } from "@/test-support/direct-endpoint";
+import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
 	integrationUnavailableReason,
 } from "@/test-support/pg-harness";
+
+const paymentRegistry = createTestPaymentRegistry();
 
 const skip = integrationUnavailableReason();
 const VERSION = "2026-08-27";
@@ -157,6 +159,7 @@ describe.skipIf(skip !== null)(
 					warn: () => {},
 					error: () => {},
 				},
+				paymentRegistry,
 			} as unknown as PaymentContext;
 		}, 180_000);
 

@@ -22,7 +22,6 @@ import {
 import { startInvoiceTokenPayment } from "@/core/api/routes/pay/index";
 import { requirePaymentPhoneNumber } from "@/core/api/routes/pay/link-payment";
 import { stripPrefix } from "@/core/db/utils";
-import { paymentRegistry } from "@/core/payments/registry";
 import {
 	handlePaymentCallbackDurable,
 	handlePaymentStatusPoll,
@@ -33,6 +32,7 @@ import type {
 	PaymentCallbackJobData,
 } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -40,6 +40,8 @@ import {
 } from "@/test-support/pg-harness";
 import type { TestRedis } from "@/test-support/redis-harness";
 import { createTestRedis } from "@/test-support/redis-harness";
+
+const paymentRegistry = createTestPaymentRegistry();
 
 const PHONE = "254712345678";
 const CHECKOUT = "ws_CO_ENDED_CHECKS";
@@ -107,6 +109,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 					error: () => {},
 					logWarning: () => {},
 				},
+				paymentRegistry,
 			} as unknown as PaymentContext;
 		}, 180_000);
 
@@ -341,6 +344,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			} as never);
 
 			await handlePaymentStatusPoll(kit.internalAdapter, queues, {
+				paymentRegistry,
 				staleBefore: new Date(Date.now() - 5 * MINUTE),
 				limit: 100,
 				onError: () => {},

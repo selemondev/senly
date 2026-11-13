@@ -1,6 +1,9 @@
 import type { TelemetryClient, TelemetryClientOptions } from "@senly/telemetry";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { ProviderRegistry } from "@/core/payments/provider-registry";
+import { createDarajaProvider } from "@/core/payments/providers/daraja-provider";
+import { createDarajaClient } from "@/core/providers/daraja/client";
 import type * as Boot from "@/core/telemetry/boot";
 import type { SenlyOptions } from "@/core/types/init";
 
@@ -29,6 +32,9 @@ const context = (
 ) => ({
 	adapter: { id: overrides.id ?? "drizzle", options: overrides.adapterOptions },
 	version: overrides.version ?? "2026-08-27",
+	paymentRegistry: new ProviderRegistry().register(
+		createDarajaProvider(createDarajaClient()),
+	),
 });
 
 const loadBoot = async (): Promise<typeof Boot> => {

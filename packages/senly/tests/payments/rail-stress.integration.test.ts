@@ -27,7 +27,6 @@ import {
 import { stripPrefix } from "@/core/db/utils";
 import { checkLedgerConservation } from "@/core/ledger/ledger-reconciliation";
 import { quantizeToShillingMinorUnits } from "@/core/payments/money-scale";
-import { paymentRegistry } from "@/core/payments/registry";
 import {
 	stkAccountReference,
 	stkReceiptNumber,
@@ -53,6 +52,7 @@ import type {
 	PaymentCallbackJobData,
 } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -60,6 +60,8 @@ import {
 } from "@/test-support/pg-harness";
 import type { TestRedis } from "@/test-support/redis-harness";
 import { createTestRedis } from "@/test-support/redis-harness";
+
+const paymentRegistry = createTestPaymentRegistry();
 
 const skip = integrationUnavailableReason();
 
@@ -125,6 +127,7 @@ describe.skipIf(skip !== null)(
 					warn: () => {},
 					error: () => {},
 				},
+				paymentRegistry,
 			} as unknown as PaymentContext;
 		}, 120_000);
 
@@ -836,7 +839,12 @@ describe.skipIf(skip !== null)(
 			const summary = await handlePaymentStatusPoll(
 				kit.internalAdapter,
 				queues,
-				{ staleBefore: new Date(), limit: 100, onError: () => {} },
+				{
+					paymentRegistry,
+					staleBefore: new Date(),
+					limit: 100,
+					onError: () => {},
+				},
 			);
 			expect(summary).toMatchObject({ candidates: 2, polled: 2, errored: 0 });
 			expect(await drainCallbacks()).toBe(2);
