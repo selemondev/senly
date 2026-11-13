@@ -20,6 +20,7 @@ import {
 } from "@/core/customer-balance";
 import { stripPrefix } from "@/core/db/utils";
 import { postLedgerGroup, refundSettledPosting } from "@/core/ledger";
+import { findPaymentTransactionId } from "@/core/payments/payment-transaction";
 import {
 	resolveRefundTaxPortion,
 	resolveReturnedSettlementExcess,
@@ -243,6 +244,10 @@ export const recordExternalReversal = async (
 					settlementExcess,
 					fromBalance,
 					sourceId: refund.id,
+					transactionId: await findPaymentTransactionId(
+						internalAdapter,
+						intent.id,
+					),
 				}),
 			);
 

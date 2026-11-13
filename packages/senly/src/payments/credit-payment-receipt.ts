@@ -804,6 +804,7 @@ export const creditPaymentReceipt = async (
 					amount: row.amount,
 					paymentReceiptId: publicReceiptId,
 					paymentIntentId: paymentIntent.id,
+					transactionId: transaction.id,
 					description: `Paybill payment ${receiptNumber}`,
 				},
 				writer,

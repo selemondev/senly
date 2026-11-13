@@ -152,6 +152,7 @@ import {
 	shillingsToMinorUnits,
 } from "@/core/payments/money-scale";
 import { paymentErrorFromCause } from "@/core/payments/payment-error";
+import { findPaymentTransactionId } from "@/core/payments/payment-transaction";
 import type { PaymentVerificationOutcome } from "@/core/payments/progress-events";
 import {
 	emitPaymentProgress,
@@ -4332,6 +4333,10 @@ const applyRefundResult = async (
 							settlementExcess,
 							fromBalance,
 							sourceId: refund.id,
+							transactionId: await findPaymentTransactionId(
+								internalAdapter,
+								refund.payment_intent_id,
+							),
 						}),
 					);
 					const revokedGrants = await revokeBenefitsForRefundedPayment(
