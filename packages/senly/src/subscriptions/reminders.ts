@@ -1,4 +1,8 @@
-import { CollectionMethod, SubscriptionStatus } from "@senly/shared";
+import {
+	CollectionMethod,
+	SubscriptionStatus,
+	TrialMissingPaymentMethod,
+} from "@senly/shared";
 
 import type { AdapterOperations } from "@/core/db/hooks";
 import { addPrefix } from "@/core/db/utils";
@@ -196,6 +200,22 @@ export const reminderIsCurrent = (
 			(subscription.cancel_at === null ||
 				subscription.cancel_at > periodEndUnix) &&
 			subscription.current_period_end === periodEndUnix;
+
+export const trialCancelsAtEnd = (
+	subscription: {
+		cancel_at_period_end: boolean;
+		collection_method: string;
+		payment_method_id: string | null;
+		trial_settings: { end_behavior: { missing_payment_method: string } };
+	},
+	customerHasDefaultPaymentMethod: boolean,
+): boolean =>
+	subscription.cancel_at_period_end ||
+	(subscription.trial_settings.end_behavior.missing_payment_method ===
+		TrialMissingPaymentMethod.CANCEL &&
+		subscription.collection_method === CollectionMethod.CHARGE_AUTOMATICALLY &&
+		!subscription.payment_method_id &&
+		!customerHasDefaultPaymentMethod);
 
 export const claimReminder = async (
 	ops: Pick<AdapterOperations, "update">,

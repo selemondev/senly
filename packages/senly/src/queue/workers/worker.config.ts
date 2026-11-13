@@ -2127,7 +2127,9 @@ export const buildEmailContent = (
 				{ type: "subscription.trial_ending" }
 			>["data"];
 			const endsOn = formatDueDate(payload.trial_end, payload.time_zone);
-			const line = `The trial ends on ${endsOn}. The first payment is due that day.`;
+			const line = payload.cancels_at_end
+				? `The trial ends on ${endsOn}. The subscription ends that day.`
+				: `The trial ends on ${endsOn}. The first payment is due that day.`;
 			return {
 				subject: `Trial ends on ${endsOn}`,
 				html: `<p>${line}</p>`,
