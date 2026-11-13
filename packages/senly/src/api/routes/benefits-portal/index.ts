@@ -102,7 +102,7 @@ export const retrieveBenefitPortal = (rateLimiter: RateLimiters) =>
 							headers: { ...commonHeaders },
 						},
 						"401": {
-							description: "The benefits link expired or was revoked",
+							description: "The benefits link expired",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
@@ -114,7 +114,7 @@ export const retrieveBenefitPortal = (rateLimiter: RateLimiters) =>
 						},
 						"403": originForbiddenResponse,
 						"404": {
-							description: "Benefit portal not found",
+							description: "The benefits link is invalid or was revoked",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
@@ -299,7 +299,7 @@ export const retrieveBenefitPortalFileDownload = (rateLimiter: RateLimiters) =>
 							},
 						},
 						"401": {
-							description: "The benefits link expired or was revoked",
+							description: "The benefits link expired",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
