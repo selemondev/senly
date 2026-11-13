@@ -414,12 +414,13 @@ export const initiatePaymentByToken = (rateLimiter: RateLimiters) =>
 							},
 						},
 						"400": payLinkErrorResponse(
-							"Invalid phone number, the invoice has nothing due, or the amount is not in whole shillings or is above the M-PESA limit",
+							"Invalid phone number, the invoice has nothing due, the amount is not in whole shillings or is above the M-PESA limit, or amount is not a positive integer (INVOICE_PAYMENT_AMOUNT_INVALID with reason not_positive_integer)",
 							[
 								"PHONE_NUMBER_REQUIRED",
 								"INVALID_PHONE_NUMBER",
 								"INVOICE_NOT_PAYABLE",
 								"INVALID_AMOUNT",
+								"INVOICE_PAYMENT_AMOUNT_INVALID",
 								"PAYMENT_AMOUNT_EXCEEDS_LIMIT",
 							],
 							{ refusal: true },
@@ -434,7 +435,7 @@ export const initiatePaymentByToken = (rateLimiter: RateLimiters) =>
 						"410": unavailableTokenResponse,
 						"415": unsupportedMediaTypeResponse,
 						"422": payLinkErrorResponse(
-							"The amount is above amount_due, below the minimum, not in whole shillings, or the invoice takes only full payments",
+							"The amount is above amount_due (exceeds_amount_due), not in whole shillings (not_whole_shillings), below the minimum (below_minimum), or less than amount_due on an invoice that takes only full payments (partial_payments_disallowed); error.context holds reason, amount, amount_due, minimum and partial_payments",
 							["INVOICE_PAYMENT_AMOUNT_INVALID"],
 							{ refusal: true },
 						),
