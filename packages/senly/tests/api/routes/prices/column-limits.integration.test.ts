@@ -56,6 +56,10 @@ type DirectEndpoint = (input: Record<string, unknown>) => Promise<unknown>;
 type Body = Record<string, unknown>;
 
 const INT32_MAX = 2_147_483_647;
+const MAX_TRIAL_PERIOD_DAYS = 730;
+
+const largestAccepted = (field: string) =>
+	field === "trial_period_days" ? MAX_TRIAL_PERIOD_DAYS : INT32_MAX;
 
 describe.skipIf(skip !== null)(
 	"price, product and tier integer column limits (real PostgreSQL)",
@@ -206,10 +210,10 @@ describe.skipIf(skip !== null)(
 			);
 
 			test.each(Object.keys(priceBodies))(
-				"%s at 2^31-1 creates the price",
+				"%s at its largest accepted value creates the price",
 				async (field) => {
 					const result = await send(createPrice(rateLimiters), {
-						body: priceBodies[field]!(INT32_MAX),
+						body: priceBodies[field]!(largestAccepted(field)),
 					});
 
 					expect(result.status).toBe(201);
@@ -242,10 +246,10 @@ describe.skipIf(skip !== null)(
 			);
 
 			test.each(Object.keys(productBodies))(
-				"%s at 2^31-1 creates the product",
+				"%s at its largest accepted value creates the product",
 				async (field) => {
 					const result = await send(createProduct(rateLimiters), {
-						body: productBody(productBodies[field]!(INT32_MAX)),
+						body: productBody(productBodies[field]!(largestAccepted(field))),
 					});
 
 					expect(result.status).toBe(201);
