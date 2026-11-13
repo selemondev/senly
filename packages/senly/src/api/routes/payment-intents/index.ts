@@ -139,7 +139,10 @@ import type { PaymentContext } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
 import type { Metadata } from "@/core/utils/metadata";
-import { getCallbackSourceIp } from "@/core/utils/request-ip";
+import {
+	getCallbackSourceIp,
+	getAuditIpAddress,
+} from "@/core/utils/request-ip";
 
 import { createPaymentEndpoint } from "../..";
 import { paymentPromptLimitResponse } from "../pay/link-payment";
@@ -355,10 +358,7 @@ const getPaymentIntentAuditContext = (
 ) => {
 	return {
 		api_version: apiVersion,
-		ip_address:
-			ctx.request?.headers.get("x-forwarded-for") ??
-			ctx.request?.headers.get("x-real-ip") ??
-			undefined,
+		ip_address: getAuditIpAddress(ctx.request, ctx.context.options),
 		user_agent: ctx.request?.headers.get("user-agent") ?? undefined,
 		...(ctx.context.requestId
 			? { metadata: { request_id: ctx.context.requestId } }

@@ -1,5 +1,6 @@
 import { getDurationMs } from "@/core/api/utils/request-timing";
 import type { PaymentContext } from "@/core/types/context";
+import { getAuditIpAddress } from "@/core/utils/request-ip";
 
 export type BenefitRouteContext = {
 	context: PaymentContext & { requestId?: string };
@@ -24,10 +25,7 @@ export const requestMeta = (
 
 export const auditContext = (ctx: BenefitRouteContext, apiVersion: string) => ({
 	api_version: apiVersion,
-	ip_address:
-		ctx.request?.headers.get("x-forwarded-for") ??
-		ctx.request?.headers.get("x-real-ip") ??
-		undefined,
+	ip_address: getAuditIpAddress(ctx.request, ctx.context.options),
 	user_agent: ctx.request?.headers.get("user-agent") ?? undefined,
 	...(ctx.context.requestId
 		? { metadata: { request_id: ctx.context.requestId } }

@@ -51,6 +51,7 @@ import {
 } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
+import { getAuditIpAddress } from "@/core/utils/request-ip";
 
 import { createPaymentEndpoint } from "../..";
 
@@ -403,10 +404,7 @@ export const createProduct = (rateLimiter: RateLimiters) =>
 								object_id: product.id,
 								changes: { after: product },
 								api_version: event.api_version,
-								ip_address:
-									ctx.request?.headers.get("x-forwarded-for") ??
-									ctx.request?.headers.get("x-real-ip") ??
-									undefined,
+								ip_address: getAuditIpAddress(ctx.request, ctx.context.options),
 								user_agent: ctx.request?.headers.get("user-agent") ?? undefined,
 								metadata: { request_id: ctx.context.requestId },
 							});
@@ -884,10 +882,7 @@ export const updateProduct = (rateLimiter: RateLimiters) =>
 									after: product,
 								},
 								api_version: event.api_version,
-								ip_address:
-									ctx.request?.headers.get("x-forwarded-for") ??
-									ctx.request?.headers.get("x-real-ip") ??
-									undefined,
+								ip_address: getAuditIpAddress(ctx.request, ctx.context.options),
 								user_agent: ctx.request?.headers.get("user-agent") ?? undefined,
 								metadata: { request_id: ctx.context.requestId },
 							});
@@ -1076,10 +1071,10 @@ export const deleteProduct = (rateLimiter: RateLimiters) =>
 									object_id: product.id,
 									changes: { before: existing },
 									api_version: event.api_version,
-									ip_address:
-										ctx.request?.headers.get("x-forwarded-for") ??
-										ctx.request?.headers.get("x-real-ip") ??
-										undefined,
+									ip_address: getAuditIpAddress(
+										ctx.request,
+										ctx.context.options,
+									),
 									user_agent:
 										ctx.request?.headers.get("user-agent") ?? undefined,
 									metadata: { request_id: ctx.context.requestId },

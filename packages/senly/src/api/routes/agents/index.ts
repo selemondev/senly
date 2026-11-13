@@ -102,6 +102,7 @@ import {
 import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
 import type { AgentOrderRecord, PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
+import { getAuditIpAddress } from "@/core/utils/request-ip";
 
 import { createPaymentEndpoint } from "../..";
 import { resolveCustomerClock } from "../customer-clock";
@@ -168,10 +169,7 @@ const createAgentAuditLog = async (
 		object_id: input.object_id,
 		changes: input.changes,
 		api_version: input.api_version ?? undefined,
-		ip_address:
-			ctx.request?.headers.get("x-forwarded-for") ??
-			ctx.request?.headers.get("x-real-ip") ??
-			undefined,
+		ip_address: getAuditIpAddress(ctx.request, ctx.context.options),
 		user_agent: ctx.request?.headers.get("user-agent") ?? undefined,
 		metadata: ctx.context.requestId
 			? { request_id: ctx.context.requestId }

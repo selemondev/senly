@@ -52,6 +52,7 @@ import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
 import type { Metadata } from "@/core/utils/metadata";
+import { getAuditIpAddress } from "@/core/utils/request-ip";
 
 import { createPaymentEndpoint } from "../..";
 
@@ -104,10 +105,7 @@ const errorMeta = (cause: unknown): SenlyErrorEventMeta =>
 
 const auditContext = (ctx: ScheduleRouteContext, apiVersion: string) => ({
 	api_version: apiVersion,
-	ip_address:
-		ctx.request?.headers.get("x-forwarded-for") ??
-		ctx.request?.headers.get("x-real-ip") ??
-		undefined,
+	ip_address: getAuditIpAddress(ctx.request, ctx.context.options),
 	user_agent: ctx.request?.headers.get("user-agent") ?? undefined,
 	...(ctx.context.requestId
 		? { metadata: { request_id: ctx.context.requestId } }

@@ -59,6 +59,7 @@ import { canonicalTimeZone } from "@/core/subscriptions/zoned-time";
 import { assertTestClocksEnabled } from "@/core/test-clocks/limits";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
+import { getAuditIpAddress } from "@/core/utils/request-ip";
 
 import { createPaymentEndpoint } from "../..";
 
@@ -577,10 +578,7 @@ export const createCustomer = (rateLimiter: RateLimiters) =>
 								object_id: customer.id,
 								changes: { after: customer },
 								api_version: event.api_version,
-								ip_address:
-									ctx.request?.headers.get("x-forwarded-for") ??
-									ctx.request?.headers.get("x-real-ip") ??
-									undefined,
+								ip_address: getAuditIpAddress(ctx.request, ctx.context.options),
 								user_agent: ctx.request?.headers.get("user-agent") ?? undefined,
 								metadata: {
 									request_id: ctx.context.requestId,
@@ -1148,10 +1146,7 @@ export const updateCustomer = (rateLimiter: RateLimiters) =>
 									after: customer,
 								},
 								api_version: event.api_version,
-								ip_address:
-									ctx.request?.headers.get("x-forwarded-for") ??
-									ctx.request?.headers.get("x-real-ip") ??
-									undefined,
+								ip_address: getAuditIpAddress(ctx.request, ctx.context.options),
 								user_agent: ctx.request?.headers.get("user-agent") ?? undefined,
 								metadata: {
 									request_id: ctx.context.requestId,
@@ -1401,10 +1396,10 @@ export const deleteCustomer = (rateLimiter: RateLimiters) =>
 									object_id: id,
 									changes: { before: existing },
 									api_version: event.api_version,
-									ip_address:
-										ctx.request?.headers.get("x-forwarded-for") ??
-										ctx.request?.headers.get("x-real-ip") ??
-										undefined,
+									ip_address: getAuditIpAddress(
+										ctx.request,
+										ctx.context.options,
+									),
 									user_agent:
 										ctx.request?.headers.get("user-agent") ?? undefined,
 									metadata: {

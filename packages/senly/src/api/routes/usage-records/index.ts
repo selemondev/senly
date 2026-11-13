@@ -48,6 +48,7 @@ import type {
 } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
 import { fireUsageAlerts } from "@/core/usage-alerts/fire";
+import { getAuditIpAddress } from "@/core/utils/request-ip";
 import { getCurrentUnixTimestamp } from "@/core/utils/time";
 
 import { createPaymentEndpoint } from "../..";
@@ -490,10 +491,10 @@ export const createUsageRecord = (rateLimiter: RateLimiters) =>
 										object_id: usageRecord.id,
 										changes: { after: usageRecord },
 										api_version: event.api_version,
-										ip_address:
-											ctx.request?.headers.get("x-forwarded-for") ??
-											ctx.request?.headers.get("x-real-ip") ??
-											undefined,
+										ip_address: getAuditIpAddress(
+											ctx.request,
+											ctx.context.options,
+										),
 										user_agent:
 											ctx.request?.headers.get("user-agent") ?? undefined,
 										metadata: { request_id: ctx.context.requestId },
