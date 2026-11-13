@@ -96,12 +96,18 @@ const passesLuhn = (digits: string): boolean => {
 	return sum % 10 === 0;
 };
 
+const withDefaults = (config: RedactionConfig): RedactionConfig =>
+	config.redactPhoneNumbers === undefined
+		? { ...config, redactPhoneNumbers: true }
+		: config;
+
 const maskTail = (value: string, keep: number) => `****${value.slice(-keep)}`;
 
 export const redactStringValue = (
 	value: string,
-	config: RedactionConfig = {},
+	settings: RedactionConfig = {},
 ): string => {
+	const config = withDefaults(settings);
 	if (config.enabled === false || config.redactValuePatterns === false) {
 		return value;
 	}
@@ -346,8 +352,9 @@ const redactValue = (
 // STRUCTURAL: entry point to the walker; takes and returns the caller's log value.
 export const redactLogValue = (
 	value: unknown,
-	config: RedactionConfig = {},
+	settings: RedactionConfig = {},
 ): unknown => {
+	const config = withDefaults(settings);
 	const extraKeys = new Set((config.keys ?? []).map(normalizeKey));
 	const requestedDepth = config.maxDepth ?? 32;
 	const maxDepth = Number.isFinite(requestedDepth)
