@@ -1796,6 +1796,7 @@ const settlePaymentCallback = async (
 								status: ProviderEventRecordStatus.PROCESSING,
 							});
 
+						// Trade-off: this reads the callback's unconfirmed receipt only to refuse a second capture; it stores and claims nothing.
 						const receiptHolder = paybillReceipt?.payment_intent_id ?? null;
 						if (
 							receiptHolder &&
