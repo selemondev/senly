@@ -56,7 +56,7 @@ import {
 } from "@/core/schemas";
 import { canApplySubscriptionEvent } from "@/core/subscriptions/lifecycle";
 import { canonicalTimeZone } from "@/core/subscriptions/zoned-time";
-import { assertTestClockAcceptsCustomer } from "@/core/test-clocks/limits";
+import { assertTestClocksEnabled } from "@/core/test-clocks/limits";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
 
@@ -538,7 +538,7 @@ export const createCustomer = (rateLimiter: RateLimiters) =>
 					billingTimeZone = zone;
 				}
 				if (test_clock_id !== undefined) {
-					await assertTestClockAcceptsCustomer(ctx.context, test_clock_id);
+					assertTestClocksEnabled(ctx.context);
 				}
 				const { result, event } = await atomicStateChange<CustomerResponse>(
 					ctx.context.adapter,

@@ -12,7 +12,7 @@ import type {
 	CustomerResponse,
 	EventResponse,
 } from "@/core/schemas";
-import { assertTestClockAcceptsCustomer } from "@/core/test-clocks/limits";
+import { assertTestClocksEnabled } from "@/core/test-clocks/limits";
 import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
 import type { PaymentContext } from "@/core/types/context";
 import type { Metadata } from "@/core/utils/metadata";
@@ -198,7 +198,7 @@ export const createCheckoutSessionForVisitor = async (
 	},
 ): Promise<CheckoutSessionResponse> => {
 	if (input.test_clock_id) {
-		await assertTestClockAcceptsCustomer(ctx.context, input.test_clock_id);
+		assertTestClocksEnabled(ctx.context);
 	}
 	return runWithClock(
 		await resolveRowClock(ctx.context.internalAdapter, input.test_clock_id),
