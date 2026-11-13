@@ -142,12 +142,6 @@ const hasPlaygroundToken = (
 	return valid && now.getTime() < Number(expires) * 1000;
 };
 
-export const hasDevApiToken = (
-	authorization: string | null | undefined,
-	secret: string | undefined,
-	now: Date,
-): boolean => devApiAccess(authorization, secret, now) !== null;
-
 export const devApiAccess = (
 	authorization: string | null | undefined,
 	secret: string | undefined,

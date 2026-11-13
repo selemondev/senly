@@ -586,23 +586,21 @@ describe("tunnel events stream", () => {
 		expect(subscribers()).toBe(0);
 	});
 
-	it("opens for a fresh playground token and rejects an expired one", async () => {
-		const { app } = makeApp();
+	it("refuses the playground token and accepts the tunnel token", async () => {
+		const { app, subscribers } = makeApp();
 		const fresh = playgroundToken(SECRET, new Date());
-		const expired = playgroundToken(
-			SECRET,
-			new Date(Date.now() - 11 * 60 * 1000),
-		);
+
+		expect(
+			(await openStream(app, { authorization: `Bearer ${fresh.token}` }))
+				.status,
+		).toBe(401);
+		expect(subscribers()).toBe(0);
 
 		const open = await openStream(app, {
-			authorization: `Bearer ${fresh.token}`,
+			authorization: `Bearer ${tunnelEventsToken(SECRET)}`,
 		});
 		expect(open.status).toBe(200);
 		await open.body?.cancel();
-		expect(
-			(await openStream(app, { authorization: `Bearer ${expired.token}` }))
-				.status,
-		).toBe(401);
 	});
 
 	it("matches the bearer scheme in any case", async () => {
