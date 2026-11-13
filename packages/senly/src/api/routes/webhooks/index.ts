@@ -286,7 +286,7 @@ export const createWebhookEndpoint = (rateLimiter: RateLimiters) =>
 						"The URL must use HTTPS and a public host: localhost, .local names and private or reserved IP addresses are refused. " +
 						"Event types are exact names; wildcards such as 'invoice.*' are refused. You must specify at least one event type to listen for. " +
 						"Outbound webhook signatures follow the Standard Webhooks format. " +
-						"Endpoints sign with SENLY_WEBHOOK_SECRET by default; secret set to 'generate' or an imported whsec_ secret gives the endpoint its own signing secret, returned once in the response.",
+						"Every new endpoint signs with a secret of its own, returned once in the response: generated when secret is omitted or 'generate', or the imported whsec_ value. Endpoints created earlier without one keep signing with SENLY_WEBHOOK_SECRET until rotated.",
 					requestBody: {
 						content: {
 							"application/json": {
@@ -336,7 +336,7 @@ export const createWebhookEndpoint = (rateLimiter: RateLimiters) =>
 										secret: {
 											type: "string",
 											description:
-												"Set to 'generate' for Senly to create a per-endpoint signing secret, or send a whsec_ value to import one. Omitted, the endpoint signs with SENLY_WEBHOOK_SECRET.",
+												"Send a whsec_ value to import the endpoint's signing secret. Omitted or 'generate', Senly creates one.",
 										},
 									},
 								},
@@ -364,7 +364,7 @@ export const createWebhookEndpoint = (rateLimiter: RateLimiters) =>
 											secret: {
 												type: "string",
 												description:
-													"The endpoint's own whsec_ signing secret, present only when the request generated or imported one",
+													"The endpoint's own whsec_ signing secret, returned once: generated unless the request imported one",
 											},
 										},
 									},
@@ -430,11 +430,9 @@ export const createWebhookEndpoint = (rateLimiter: RateLimiters) =>
 				assertWebhookEventTypes(ctx.context.pluginEvents, enabled_events);
 
 				const ownSecret =
-					secret === undefined
-						? undefined
-						: secret === "generate"
-							? generateWebhookSecret()
-							: importedWebhookSecret(secret);
+					secret === undefined || secret === "generate"
+						? generateWebhookSecret()
+						: importedWebhookSecret(secret);
 
 				const existingByUrl =
 					await ctx.context.internalAdapter.findWebhookEndpointByUrl(url);
@@ -458,10 +456,7 @@ export const createWebhookEndpoint = (rateLimiter: RateLimiters) =>
 								event_shape,
 								api_version,
 								metadata,
-								secret_sealed:
-									ownSecret === undefined
-										? null
-										: sealWebhookSecret(ownSecret, ctx.context.secret),
+								secret_sealed: sealWebhookSecret(ownSecret, ctx.context.secret),
 							}),
 						event: (webhookEndpoint) => ({
 							type: EventsEnum.WEBHOOK_ENDPOINT_CREATED,
@@ -498,10 +493,7 @@ export const createWebhookEndpoint = (rateLimiter: RateLimiters) =>
 					},
 				);
 
-				return ctx.json(
-					ownSecret === undefined ? result : { ...result, secret: ownSecret },
-					{ status: 201 },
-				);
+				return ctx.json({ ...result, secret: ownSecret }, { status: 201 });
 			} catch (error) {
 				if (isWebhookUrlConflict(error)) {
 					throw new ApiError(

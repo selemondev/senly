@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
+import { webhookEndpointCreateRequestSchema } from "@/core/schemas";
 import { tunnelEventsToken } from "@/core/security";
 import { signingSecrets } from "@/core/security/webhook-signing";
 import type { TestClockApp } from "@/test-support/test-clock-harness";
@@ -61,13 +62,26 @@ describe.skipIf(skip !== null)(
 			};
 		};
 
-		const createEndpoint = async (secret?: "generate") => {
+		const createEndpoint = async (
+			secret?: "generate" | "shared",
+		): Promise<{ id: string; secret?: string }> => {
 			urlSeq += 1;
+			const url = `https://example.com/rotation-${crypto.randomUUID()}-${urlSeq}`;
+			if (secret === "shared") {
+				const { id } = await app.context.internalAdapter.createWebhookEndpoint(
+					webhookEndpointCreateRequestSchema.parse({
+						url,
+						enabled_events: ["invoice.paid"],
+						api_version: "2026-08-27",
+					}),
+				);
+				return { id };
+			}
 			const created = await call<{ id: string; secret?: string }>(
 				"POST",
 				"/webhook-endpoints",
 				{
-					url: `https://example.com/rotation-${crypto.randomUUID()}-${urlSeq}`,
+					url,
 					enabled_events: ["invoice.paid"],
 					api_version: "2026-08-27",
 					...(secret ? { secret } : {}),
@@ -90,8 +104,23 @@ describe.skipIf(skip !== null)(
 				(event) => event.object_id === endpointId.replace(/^we_/, ""),
 			);
 
+		test("an endpoint created without a secret field gets its own generated secret", async () => {
+			const created = await createEndpoint();
+
+			expect(created.secret).toMatch(/^whsec_/);
+			const signing = await signingAt(created.id, new Date());
+			expect(signing).toEqual([created.secret]);
+			expect(signing).not.toContain(instanceSecret);
+
+			const fetched = await call<{ shared_secret: boolean }>(
+				"GET",
+				`/webhook-endpoints/${created.id}`,
+			);
+			expect(fetched.json.shared_secret).toBe(false);
+		});
+
 		test("moving a shared endpoint to its own secret signs with both secrets for the window, then only the new one", async () => {
-			const endpoint = await createEndpoint();
+			const endpoint = await createEndpoint("shared");
 			const before = Date.now();
 
 			const rotated = await call<SecretResponse>(
@@ -198,7 +227,7 @@ describe.skipIf(skip !== null)(
 		});
 
 		test.each([
-			["from the shared secret", undefined],
+			["from the shared secret", "shared" as const],
 			["from an own secret", "generate" as const],
 		])(
 			"expires_in_hours 0 %s drops the previous secret at once",
@@ -220,7 +249,7 @@ describe.skipIf(skip !== null)(
 		);
 
 		test("shared: true on an endpoint that already signs with the shared secret changes nothing and emits no event", async () => {
-			const endpoint = await createEndpoint();
+			const endpoint = await createEndpoint("shared");
 
 			const rotated = await call<SecretResponse>(
 				"POST",
@@ -241,7 +270,7 @@ describe.skipIf(skip !== null)(
 		});
 
 		test("a replay with the same Idempotency-Key returns the same secret without rotating again", async () => {
-			const endpoint = await createEndpoint();
+			const endpoint = await createEndpoint("shared");
 			const key = crypto.randomUUID();
 			const path = `/webhook-endpoints/${endpoint.id}/rotate_secret`;
 
