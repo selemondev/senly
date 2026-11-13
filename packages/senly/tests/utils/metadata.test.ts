@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 
-import { metadataSchema } from "@/core/utils/metadata";
+import { MAX_METADATA_NODES, metadataSchema } from "@/core/utils/metadata";
 
 describe("metadataSchema", () => {
 	test("preserves arbitrary JSON value types without coercing to strings", () => {
@@ -53,6 +53,33 @@ describe("metadataSchema", () => {
 		expect(metadataSchema.safeParse({ fn: () => 1 }).success).toBe(false);
 		expect(metadataSchema.safeParse({ missing: undefined }).success).toBe(
 			false,
+		);
+	});
+});
+
+describe("metadataSchema size limit", () => {
+	test("rejects a very wide array without throwing", () => {
+		const result = metadataSchema.safeParse({
+			list: new Array(500_000).fill(1),
+		});
+		expect(result.success).toBe(false);
+	});
+
+	test("rejects a very wide object without throwing", () => {
+		const wide: Record<string, number> = {};
+		for (let i = 0; i < 500_000; i += 1) wide[`k${i}`] = i;
+		const result = metadataSchema.safeParse({ wide });
+		expect(result.success).toBe(false);
+	});
+
+	test("accepts metadata at the limit and ordinary metadata", () => {
+		expect(
+			metadataSchema.safeParse({
+				list: new Array(MAX_METADATA_NODES - 2).fill(1),
+			}).success,
+		).toBe(true);
+		expect(metadataSchema.safeParse({ a: "b", c: { d: [1, 2] } }).success).toBe(
+			true,
 		);
 	});
 });

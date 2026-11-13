@@ -149,6 +149,26 @@ describe.skipIf(unavailable !== null)(
 			});
 		});
 
+		test("customer metadata with 500,000 array entries or object keys is rejected with 400, not 500", async () => {
+			const wideObject: Record<string, number> = {};
+			for (let i = 0; i < 500_000; i += 1) wideObject[`k${i}`] = i;
+			const wideArray = new Array(500_000).fill(1);
+
+			for (const metadata of [{ wide: wideArray }, { wide: wideObject }]) {
+				const error = await rejection(
+					senly.customers.create({
+						email: `${uuidv7()}@example.com`,
+						first_name: "Wanjiku",
+						metadata,
+					}),
+				);
+				expect(error).toMatchObject({
+					statusCode: 400,
+					errorCode: "VALIDATION_ERROR",
+				});
+			}
+		});
+
 		test("a subscription with trial_end sent in milliseconds is rejected with 400, not 500", async () => {
 			const priceId = await monthlyPrice();
 			const customer = await newCustomer();
