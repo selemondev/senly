@@ -1785,6 +1785,21 @@ create table "customer_portal_sessions" (
 
 create index "customer_portal_sessions_customer_idx" on "customer_portal_sessions" ("customer_id", "created_at");
 
+create table "benefit_portal_sessions" (
+  "id" uuid not null primary key,
+  "customer_id" uuid not null,
+  "expires_at" timestamp(6) with time zone not null,
+  "revoked_at" timestamp(6) with time zone,
+  "created_at" timestamp(6) with time zone not null default statement_timestamp(),
+  "updated_at" timestamp(6) with time zone not null default statement_timestamp(),
+  constraint "senly_domain_bc122b61" check ("expires_at" is null or (isfinite("expires_at") and "expires_at" >= '1000-01-01 00:00:00.000000+00' and "expires_at" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "senly_domain_c9e218b7" check ("revoked_at" is null or (isfinite("revoked_at") and "revoked_at" >= '1000-01-01 00:00:00.000000+00' and "revoked_at" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "senly_domain_73a553f9" check ("created_at" is null or (isfinite("created_at") and "created_at" >= '1000-01-01 00:00:00.000000+00' and "created_at" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "senly_domain_4cd9752c" check ("updated_at" is null or (isfinite("updated_at") and "updated_at" >= '1000-01-01 00:00:00.000000+00' and "updated_at" <= '9999-12-31 23:59:59.499999+00'))
+);
+
+create index "benefit_portal_sessions_customer_idx" on "benefit_portal_sessions" ("customer_id", "created_at");
+
 alter table "customers" add constraint "customers_test_clock_id_test_clocks_id_fk_0" foreign key ("test_clock_id") references "test_clocks" ("id") on delete restrict;
 
 alter table "customer_balance_transactions" add constraint "customer_balance_transactions_customer_fk" foreign key ("customer_id") references "customers" ("id") on delete restrict;
@@ -2075,3 +2090,5 @@ alter table "usage_alerts" add constraint "usage_alerts_customer_fk" foreign key
 alter table "usage_alerts" add constraint "usage_alerts_meter_fk" foreign key ("meter_id") references "meters" ("id") on delete restrict;
 
 alter table "usage_alerts" add constraint "usage_alerts_subscription_item_fk" foreign key ("subscription_item_id") references "subscription_items" ("id") on delete cascade;
+
+alter table "benefit_portal_sessions" add constraint "benefit_portal_sessions_customer_id_customers_id_fk_0" foreign key ("customer_id") references "customers" ("id") on delete restrict;

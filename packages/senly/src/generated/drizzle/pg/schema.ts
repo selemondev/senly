@@ -12,6 +12,7 @@ export * from "./tables/benefit-files";
 export * from "./tables/benefit-fulfillments";
 export * from "./tables/benefit-grants";
 export * from "./tables/benefit-oauth-links";
+export * from "./tables/benefit-portal-sessions";
 export * from "./tables/benefits";
 export * from "./tables/checkout-session-line-items";
 export * from "./tables/checkout-sessions";

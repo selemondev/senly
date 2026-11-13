@@ -10,7 +10,6 @@ import {
 } from "@senly/shared";
 import * as z from "zod";
 
-import { verifyBenefitPortalToken } from "@/core/benefits/benefit-portal-token";
 import {
 	MAX_FULFILLMENT_ATTEMPTS,
 	recordFulfillmentTransition,
@@ -20,6 +19,7 @@ import {
 	startOAuthFlow,
 	verifyOAuthState,
 } from "@/core/benefits/oauth-state";
+import { findBenefitPortalCustomerId } from "@/core/benefits/portal-session";
 import { emitCustomerStateChanged } from "@/core/benefits/state-changed";
 import { runWithTransaction } from "@/core/context";
 import { realClock } from "@/core/context/clock";
@@ -202,7 +202,10 @@ export const github = (options: GithubPluginOptions) => {
 				},
 				async ({ query }) => {
 					const secret = ctx.options.secret ?? "";
-					const customerId = verifyBenefitPortalToken(query.token, secret);
+					const customerId = await findBenefitPortalCustomerId(
+						{ secret, internalAdapter: ctx.internalAdapter },
+						query.token,
+					);
 					if (!customerId) {
 						return new Response("Not found", { status: 404 });
 					}
@@ -257,9 +260,9 @@ export const github = (options: GithubPluginOptions) => {
 						return new Response("Invalid OAuth state", { status: 400 });
 					}
 
-					const customerId = verifyBenefitPortalToken(
+					const customerId = await findBenefitPortalCustomerId(
+						{ secret, internalAdapter: ctx.internalAdapter },
 						state.portalToken,
-						secret,
 					);
 					if (!customerId) {
 						return new Response("Invalid portal token", {

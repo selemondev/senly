@@ -7,18 +7,36 @@ A benefit portal link opens one customer's benefits: files to download, license 
 
 ## Portal links
 
-Each customer has one link, `https://<app origin>/benefits/<token>`. The "Your benefits are ready" email carries it after a purchase grants a new benefit to a customer with an email address.
+Each link is `https://<app origin>/benefits/<token>` and belongs to one benefit portal session. The "Your benefits are ready" email carries a new link, valid for 30 days, after a purchase grants a new benefit to a customer with an email address.
 
-- The link never expires.
+- A link answers `401 BENEFIT_PORTAL_SESSION_EXPIRED` after its session expires or is revoked.
 - A new `secret` in `createSenly` stops every link.
-- The app renders the page at `/benefits/:token` from the two routes below.
+- Links issued before sessions existed answer `404 BENEFIT_PORTAL_NOT_FOUND`; `POST /benefits/portal/sessions` issues a replacement.
+- The app renders the page at `/benefits/:token` from the two portal routes below.
+
+## Portal sessions
+
+`POST /benefits/portal/sessions` creates a session for one customer and returns its `token` and `url` once.
+
+| Field         | Description                                                            |
+| ------------- | ---------------------------------------------------------------------- |
+| `customer_id` | The customer the link opens.                                           |
+| `expires_in`  | Lifetime in seconds, from 300 to 31536000. Default: 2592000 (30 days). |
+
+```bash title="Terminal"
+curl -X POST http://localhost:3000/api/billing/benefits/portal/sessions \
+  -H "Content-Type: application/json" \
+  -d '{ "customer_id": "cus_01923f3a-7c2e-7000-8000-000000000001", "expires_in": 604800 }'
+```
+
+`POST /benefits/portal/sessions/:id/revoke` ends a session before it expires. The session id is the first part of the token, for example `bps_01923f3a-7c2e-7000-8000-000000000010` in `bps_01923f3a-7c2e-7000-8000-000000000010.1796169600.q3Z…`. Revoking a revoked session returns it unchanged.
 
 ## Portal summary
 
 `GET /benefits/portal/:token` returns the customer and every `GRANTED` benefit.
 
 ```bash title="Terminal"
-curl http://localhost:3000/api/billing/benefits/portal/cus_01923f3a-7c2e-7000-8000-000000000001.5f0c2a7e3d1b4c8e
+curl http://localhost:3000/api/billing/benefits/portal/bps_01923f3a-7c2e-7000-8000-000000000010.1796169600.q3Zk8mWc1xT2vN5rYd0aHg
 ```
 
 ```json title="Response"
@@ -72,9 +90,11 @@ curl http://localhost:3000/api/billing/benefits/portal/cus_01923f3a-7c2e-7000-80
 
 ## Errors
 
-| Code                       | Status | Meaning                                       |
-| -------------------------- | ------ | --------------------------------------------- |
-| `BENEFIT_PORTAL_NOT_FOUND` | 404    | The token is invalid or its customer is gone. |
-| `BENEFIT_FILE_FORBIDDEN`   | 403    | The customer holds no benefit with this file. |
-| `BENEFIT_FILE_NOT_FOUND`   | 404    | No file has this ID.                          |
-| `STORAGE_NOT_CONFIGURED`   | 501    | `createSenly` has no `storage` adapter.       |
+| Code                               | Status | Meaning                                       |
+| ---------------------------------- | ------ | --------------------------------------------- |
+| `BENEFIT_PORTAL_NOT_FOUND`         | 404    | The token is invalid or its customer is gone. |
+| `BENEFIT_PORTAL_SESSION_EXPIRED`   | 401    | The session expired or was revoked.           |
+| `BENEFIT_PORTAL_SESSION_NOT_FOUND` | 404    | No session has this ID.                       |
+| `BENEFIT_FILE_FORBIDDEN`           | 403    | The customer holds no benefit with this file. |
+| `BENEFIT_FILE_NOT_FOUND`           | 404    | No file has this ID.                          |
+| `STORAGE_NOT_CONFIGURED`           | 501    | `createSenly` has no `storage` adapter.       |

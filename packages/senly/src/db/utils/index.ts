@@ -45,6 +45,7 @@ export const PREFIXES = {
 	benefit_grants: "bgr",
 	benefit_fulfillments: "bfl",
 	benefit_oauth_links: "bol",
+	benefit_portal_sessions: "bps",
 	benefit_files: "bfi",
 	license_keys: "lk",
 	license_key_activations: "lka",

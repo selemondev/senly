@@ -77,8 +77,10 @@ import {
 	uploadBenefitFile,
 } from "./routes/benefits";
 import {
+	createBenefitPortalSession,
 	retrieveBenefitPortal,
 	retrieveBenefitPortalFileDownload,
+	revokeBenefitPortalSession,
 } from "./routes/benefits-portal";
 import {
 	applyCheckoutSessionDiscountByPublicToken,
@@ -545,6 +547,10 @@ export const createEndpointTree = (rateLimiters: RateLimiters) => {
 		benefitsPortal: {
 			retrieve: retrieveBenefitPortal(rateLimiters),
 			fileDownload: retrieveBenefitPortalFileDownload(rateLimiters),
+			sessions: {
+				create: createBenefitPortalSession(rateLimiters),
+				revoke: revokeBenefitPortalSession(rateLimiters),
+			},
 		},
 		customerPortal: {
 			sessions: {

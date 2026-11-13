@@ -339,6 +339,7 @@ import { DEFAULT_VERSION } from "@/core/utils/version";
 
 import { getAdapterOperations } from "../hooks";
 import { addPrefix, stripPrefix, toUnix } from "../utils";
+import { createBenefitPortalSessionMethods } from "./internal/benefit-portal-sessions";
 import {
 	createBillingThresholds,
 	type MeteredCoverage,
@@ -13962,6 +13963,7 @@ export const createInternalAdapter = (
 			}),
 
 		...createCustomerPortalSessionMethods({ create, findOne, update }),
+		...createBenefitPortalSessionMethods({ create, findOne, update }),
 		...usageAlerts.methods,
 
 		...createTransactionMethods({

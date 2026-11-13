@@ -143,7 +143,9 @@ describe("mounted routes", () => {
 				resource:
 					owner === "sessions" && segments[index - 2] === "customer_portal"
 						? "customer_portal_sessions"
-						: (RESOURCE_BY_SEGMENT[owner] ?? owner),
+						: owner === "sessions" && segments[index - 2] === "portal"
+							? "benefit_portal_sessions"
+							: (RESOURCE_BY_SEGMENT[owner] ?? owner),
 				schema: endpoint.options.params?.shape[name],
 			});
 		}

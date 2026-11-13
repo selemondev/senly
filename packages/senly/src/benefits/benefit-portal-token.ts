@@ -1,55 +1,58 @@
 import { Buffer } from "node:buffer";
 import { createHmac, timingSafeEqual } from "node:crypto";
 
-import { realClock } from "@/core/context/clock";
 import { deriveInstanceKey } from "@/core/security/instance-key";
 
-// Stateless and stable per customer so it works as an emailed magic link; rotating the secret is the only way to revoke it.
-
 const SEPARATOR = ".";
-const INFO_PREFIX = "benefit-portal:";
-// A fixed date keeps the token stateless; a deployment that upgrades later gets a shorter window.
-const LEGACY_TOKENS_ACCEPTED_UNTIL_MS = Date.UTC(2026, 11, 8);
+const SESSION_ID_PATTERN =
+	/^bps_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const EXPIRY_PATTERN = /^[0-9]{1,12}$/;
 
-const sign = (customerId: string, key: string | Uint8Array): string =>
-	createHmac("sha256", key).update(`${INFO_PREFIX}${customerId}`).digest("hex");
+export type BenefitPortalTokenClaims = {
+	sessionId: string;
+	expiresAt: number;
+};
 
-const matches = (provided: string, expected: string): boolean =>
-	provided.length === expected.length &&
-	timingSafeEqual(Buffer.from(provided, "utf8"), Buffer.from(expected, "utf8"));
+const sign = (payload: string, secret: string): string =>
+	createHmac("sha256", deriveInstanceKey(secret, "benefit-portal-token"))
+		.update(`benefit-portal:${payload}`)
+		.digest("base64url");
 
 export const signBenefitPortalToken = (
-	customerId: string,
+	claims: BenefitPortalTokenClaims,
 	secret: string,
 ): string => {
-	if (!customerId || !secret) {
+	if (!claims.sessionId || !claims.expiresAt || !secret) {
 		throw new Error(
-			"benefit-portal-token: customerId and secret are both required",
+			"benefit-portal-token: sessionId, expiresAt and secret are all required",
 		);
 	}
-	return `${customerId}${SEPARATOR}${sign(customerId, deriveInstanceKey(secret, "benefit-portal-token"))}`;
+	const payload = [claims.sessionId, claims.expiresAt].join(SEPARATOR);
+	return `${payload}${SEPARATOR}${sign(payload, secret)}`;
 };
 
 export const verifyBenefitPortalToken = (
 	token: string | undefined | null,
 	secret: string,
-): string | null => {
+): BenefitPortalTokenClaims | null => {
 	if (!token || !secret) return null;
-	const separatorIndex = token.lastIndexOf(SEPARATOR);
-	if (separatorIndex <= 0) return null;
-
-	const customerId = token.slice(0, separatorIndex);
-	const provided = token.slice(separatorIndex + 1);
+	const [sessionId, expiry, provided, ...rest] = token.split(SEPARATOR);
 	if (
-		matches(
-			provided,
-			sign(customerId, deriveInstanceKey(secret, "benefit-portal-token")),
-		)
+		rest.length > 0 ||
+		sessionId === undefined ||
+		expiry === undefined ||
+		provided === undefined ||
+		!SESSION_ID_PATTERN.test(sessionId) ||
+		!EXPIRY_PATTERN.test(expiry)
 	) {
-		return customerId;
+		return null;
 	}
-	return realClock.now().getTime() < LEGACY_TOKENS_ACCEPTED_UNTIL_MS &&
-		matches(provided, sign(customerId, secret))
-		? customerId
-		: null;
+	const expected = sign(`${sessionId}${SEPARATOR}${expiry}`, secret);
+	if (
+		provided.length !== expected.length ||
+		!timingSafeEqual(Buffer.from(provided), Buffer.from(expected))
+	) {
+		return null;
+	}
+	return { sessionId, expiresAt: Number(expiry) };
 };

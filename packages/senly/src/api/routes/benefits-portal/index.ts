@@ -1,10 +1,15 @@
 import { ApiError } from "@senly/errors";
 import { BenefitType } from "@senly/shared";
+import * as z from "zod";
 
 import { commonHeaders } from "@/core/api/constant";
 import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
 import { versionMiddleware } from "@/core/api/middlewares/version";
-import { openapi } from "@/core/api/utils/openapi";
+import {
+	type BetterCallOpenAPISchema,
+	openapi,
+	type SenlyOpenAPIResponse,
+} from "@/core/api/utils/openapi";
 import {
 	errorSchema,
 	internalErrorResponse,
@@ -12,9 +17,22 @@ import {
 	rateLimitResponse,
 	serviceUnavailableResponse,
 } from "@/core/api/utils/openapi-responses";
-import { verifyBenefitPortalToken } from "@/core/benefits/benefit-portal-token";
-import type { BenefitGrantResponse } from "@/core/schemas";
-import { benefitPortalFileRequestSchema } from "@/core/schemas";
+import {
+	createPortalSession,
+	requireBenefitPortalSession,
+	revokePortalSession,
+} from "@/core/benefits/portal-session";
+import type {
+	BenefitGrantResponse,
+	BenefitPortalSessionCreateRequest,
+} from "@/core/schemas";
+import {
+	benefitPortalFileRequestSchema,
+	benefitPortalSessionCreateRequestSchema,
+	benefitPortalSessionCreateResponseSchema,
+	benefitPortalSessionResponseSchema,
+	benefitPortalSessionRevokeRequestSchema,
+} from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
 import type { StorageAdapter } from "@/core/types/storage";
@@ -38,21 +56,6 @@ const INTEGRATION_PROVIDERS: Record<
 	DISCORD: { provider: "DISCORD", connectPath: "discord" },
 	GITHUB_REPOSITORY: { provider: "GITHUB_REPOSITORY", connectPath: "github" },
 	SLACK_CONNECT: { provider: "SLACK_CONNECT" },
-};
-
-const requireCustomerIdFromToken = (
-	ctx: PortalRouteContext,
-	token: string,
-): string => {
-	const customerId = verifyBenefitPortalToken(token, ctx.context.secret);
-	if (!customerId) {
-		throw new ApiError(
-			"This benefits link is invalid.",
-			"BENEFIT_PORTAL_NOT_FOUND",
-			404,
-		);
-	}
-	return customerId;
 };
 
 const requireStorage = (ctx: PortalRouteContext): StorageAdapter => {
@@ -98,6 +101,17 @@ export const retrieveBenefitPortal = (rateLimiter: RateLimiters) =>
 							description: "Benefit portal summary retrieved",
 							headers: { ...commonHeaders },
 						},
+						"401": {
+							description: "The benefits link expired or was revoked",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("authentication_error", [
+										"BENEFIT_PORTAL_SESSION_EXPIRED",
+									]),
+								},
+							},
+						},
 						"403": originForbiddenResponse,
 						"404": {
 							description: "Benefit portal not found",
@@ -119,17 +133,11 @@ export const retrieveBenefitPortal = (rateLimiter: RateLimiters) =>
 		},
 		async (ctx) => {
 			const { token } = ctx.params;
-			const customerId = requireCustomerIdFromToken(ctx, token);
-
-			const customer =
-				await ctx.context.internalAdapter.findCustomerById(customerId);
-			if (!customer) {
-				throw new ApiError(
-					"This benefits link is invalid.",
-					"BENEFIT_PORTAL_NOT_FOUND",
-					404,
-				);
-			}
+			const { customer } = await requireBenefitPortalSession(
+				ctx.context,
+				token,
+			);
+			const customerId = customer.id;
 
 			const grants =
 				await ctx.context.internalAdapter.findGrantedBenefitGrantsByCustomer(
@@ -290,6 +298,17 @@ export const retrieveBenefitPortalFileDownload = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
+						"401": {
+							description: "The benefits link expired or was revoked",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("authentication_error", [
+										"BENEFIT_PORTAL_SESSION_EXPIRED",
+									]),
+								},
+							},
+						},
 						"403": {
 							description: "The customer is not entitled to this file",
 							headers: { ...commonHeaders },
@@ -332,7 +351,9 @@ export const retrieveBenefitPortalFileDownload = (rateLimiter: RateLimiters) =>
 		},
 		async (ctx) => {
 			const { token, fileId } = ctx.params;
-			const customerId = requireCustomerIdFromToken(ctx, token);
+			const {
+				customer: { id: customerId },
+			} = await requireBenefitPortalSession(ctx.context, token);
 			const storage = requireStorage(ctx);
 
 			const file =
@@ -364,4 +385,98 @@ export const retrieveBenefitPortalFileDownload = (rateLimiter: RateLimiters) =>
 
 			return ctx.json({ url }, { status: 200 });
 		},
+	);
+
+const sessionBody = (schema: z.ZodType): SenlyOpenAPIResponse["content"] => {
+	const { $schema: _dialect, ...json } = z.toJSONSchema(schema, {
+		io: "output",
+	});
+	return { "application/json": { schema: json as BetterCallOpenAPISchema } };
+};
+
+export const createBenefitPortalSession = (rateLimiter: RateLimiters) =>
+	createPaymentEndpoint(
+		"/benefits/portal/sessions",
+		{
+			method: "POST",
+			operationId: "createBenefitPortalSession",
+			use: [versionMiddleware, requestIdMiddleware, rateLimiter.create],
+			body: benefitPortalSessionCreateRequestSchema,
+			metadata: {
+				$Infer: { body: {} as BenefitPortalSessionCreateRequest },
+				openapi: openapi({
+					summary: "Create a benefit portal session",
+					tags: ["Benefits"],
+					description:
+						"Create a benefit portal link for one customer. The response carries the signed token and the portal page URL; the token is shown only here. " +
+						"The session expires after expires_in seconds (default 2592000, from 300 to 31536000) and POST /benefits/portal/sessions/:id/revoke ends it earlier.",
+					responses: {
+						"201": {
+							description: "Benefit portal session created",
+							headers: { ...commonHeaders },
+							content: sessionBody(benefitPortalSessionCreateResponseSchema),
+						},
+						"404": {
+							description: "Customer not found",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"CUSTOMER_NOT_FOUND",
+									]),
+								},
+							},
+						},
+						"429": rateLimitResponse,
+						"500": internalErrorResponse,
+						"503": serviceUnavailableResponse,
+					},
+				}),
+			},
+		},
+		async (ctx) =>
+			ctx.json(await createPortalSession(ctx, ctx.body), {
+				status: 201,
+			}),
+	);
+
+export const revokeBenefitPortalSession = (rateLimiter: RateLimiters) =>
+	createPaymentEndpoint(
+		"/benefits/portal/sessions/:id/revoke",
+		{
+			method: "POST",
+			operationId: "revokeBenefitPortalSession",
+			use: [versionMiddleware, requestIdMiddleware, rateLimiter.update],
+			params: benefitPortalSessionRevokeRequestSchema,
+			metadata: {
+				openapi: openapi({
+					summary: "Revoke a benefit portal session",
+					tags: ["Benefits"],
+					description:
+						"End a benefit portal session before it expires; its link answers 401 from then on. The session id is the first part of the link's token. Revoking a revoked session returns it unchanged.",
+					responses: {
+						"200": {
+							description: "Benefit portal session revoked",
+							headers: { ...commonHeaders },
+							content: sessionBody(benefitPortalSessionResponseSchema),
+						},
+						"404": {
+							description: "Benefit portal session not found",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"BENEFIT_PORTAL_SESSION_NOT_FOUND",
+									]),
+								},
+							},
+						},
+						"429": rateLimitResponse,
+						"500": internalErrorResponse,
+						"503": serviceUnavailableResponse,
+					},
+				}),
+			},
+		},
+		async (ctx) => ctx.json(await revokePortalSession(ctx, ctx.params.id)),
 	);

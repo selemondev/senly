@@ -22,9 +22,7 @@ import { enqueueEmail } from "@/core/queue/queues/jobs";
 import type { BenefitGrantResponse, BenefitResponse } from "@/core/schemas";
 import { ENTITLED_SUBSCRIPTION_STATUSES } from "@/core/subscriptions/lifecycle";
 import type { PaymentContext } from "@/core/types/context";
-import { buildBenefitPortalUrl } from "@/core/utils/checkout-links";
 
-import { signBenefitPortalToken } from "./benefit-portal-token";
 import {
 	REVOCABLE_GRANTED_GRANT_STATUSES,
 	REVOCABLE_PENDING_GRANT_STATUSES,
@@ -34,6 +32,10 @@ import {
 	generateLicenseKey,
 	maskLicenseKey,
 } from "./license-key";
+import {
+	BENEFIT_PORTAL_EMAIL_LINK_TTL_SECONDS,
+	issueBenefitPortalLink,
+} from "./portal-session";
 import { emitCustomerStateChanged } from "./state-changed";
 
 type GrantContext = PaymentContext & { requestId?: string };
@@ -302,8 +304,11 @@ const enqueueBenefitsReadyEmail = async (
 	const customer = await ctx.internalAdapter.findCustomerById(customerId);
 	if (!customer?.email) return;
 
-	const token = signBenefitPortalToken(customerId, ctx.secret);
-	const portalLink = buildBenefitPortalUrl(ctx.baseURL, token);
+	const { url: portalLink } = await issueBenefitPortalLink(
+		ctx,
+		customerId,
+		BENEFIT_PORTAL_EMAIL_LINK_TTL_SECONDS,
+	);
 
 	await enqueueEmail(queues, {
 		type: "benefits.ready",

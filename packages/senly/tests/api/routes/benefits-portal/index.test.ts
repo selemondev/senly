@@ -16,6 +16,9 @@ const CUSTOMER_ID = "cus_01923f3a7c2e70008000000000000001";
 const OTHER_CUSTOMER_ID = "cus_01923f3a7c2e70008000000000000099";
 const FILE_BENEFIT_ID = "ben_file_0001";
 const LICENSE_BENEFIT_ID = "ben_lic_0001";
+const SESSION_ID = "bps_01923f3a-7c2e-7000-8000-000000000001";
+const OTHER_SESSION_ID = "bps_01923f3a-7c2e-7000-8000-000000000002";
+const EXPIRES_AT = 4_102_444_800;
 const GRANT_ID = "bgr_0001";
 const FILE_ID = "bfi_01923f3a-7c2e-7000-8000-000000000001";
 const STORAGE_KEY = "benefits/ben_file_0001/uuid/asset.zip";
@@ -30,11 +33,30 @@ const stubRateLimiters = {
 
 type AdapterOverrides = Partial<PaymentContext["internalAdapter"]>;
 
+const tokenFor = (sessionId: string, expiresAt = EXPIRES_AT) =>
+	signBenefitPortalToken({ sessionId, expiresAt }, SECRET);
+
 const buildInternalAdapter = (overrides: AdapterOverrides = {}) =>
 	({
+		findBenefitPortalSessionById: async (id: string) => {
+			const customerId =
+				id === SESSION_ID
+					? CUSTOMER_ID
+					: id === OTHER_SESSION_ID
+						? OTHER_CUSTOMER_ID
+						: null;
+			return customerId
+				? {
+						id,
+						customer_id: customerId,
+						expires_at: EXPIRES_AT,
+						revoked_at: null,
+					}
+				: null;
+		},
 		findCustomerById: async (id: string) =>
-			id === CUSTOMER_ID
-				? { id: CUSTOMER_ID, email: "buyer@example.com" }
+			id === CUSTOMER_ID || id === OTHER_CUSTOMER_ID
+				? { id, email: "buyer@example.com", deleted_at: null }
 				: null,
 		findGrantedBenefitGrantsByCustomer: async (id: string) =>
 			id === CUSTOMER_ID
@@ -142,7 +164,7 @@ const expectApiError = async (
 
 describe("GET /benefits/:token (portal summary)", () => {
 	it("returns the customer's granted benefits with files and masked license keys", async () => {
-		const token = signBenefitPortalToken(CUSTOMER_ID, SECRET);
+		const token = tokenFor(SESSION_ID);
 		const endpoint = retrieveBenefitPortal(stubRateLimiters);
 
 		const res = (await endpoint({
@@ -187,6 +209,62 @@ describe("GET /benefits/:token (portal summary)", () => {
 		expect(JSON.stringify(body)).not.toContain("SECRET-RAW-KEY-NEVER-LEAK");
 	});
 
+	it("rejects an expired token with 401 BENEFIT_PORTAL_SESSION_EXPIRED", async () => {
+		const endpoint = retrieveBenefitPortal(stubRateLimiters);
+		const err = await expectApiError(() =>
+			endpoint({
+				params: { token: tokenFor(SESSION_ID, 1_000_000_000) },
+				context: buildContext({ storage: memoryStorageAdapter() }),
+				body: {},
+				asResponse: true,
+			}),
+		);
+		expect(err.statusCode).toBe(401);
+		expect(err.errorCode).toBe("BENEFIT_PORTAL_SESSION_EXPIRED");
+	});
+
+	it("rejects a token whose session was revoked with 401 BENEFIT_PORTAL_SESSION_EXPIRED", async () => {
+		const endpoint = retrieveBenefitPortal(stubRateLimiters);
+		const err = await expectApiError(() =>
+			endpoint({
+				params: { token: tokenFor(SESSION_ID) },
+				context: buildContext({
+					storage: memoryStorageAdapter(),
+					internalAdapter: buildInternalAdapter({
+						findBenefitPortalSessionById: async (id: string) => ({
+							id,
+							object: "benefit_portal_session" as const,
+							customer_id: CUSTOMER_ID,
+							expires_at: EXPIRES_AT,
+							revoked_at: 1_700_000_000,
+							created_at: 1_690_000_000,
+						}),
+					}),
+				}),
+				body: {},
+				asResponse: true,
+			}),
+		);
+		expect(err.statusCode).toBe(401);
+		expect(err.errorCode).toBe("BENEFIT_PORTAL_SESSION_EXPIRED");
+	});
+
+	it("rejects a token signed for a session that does not exist with 404", async () => {
+		const endpoint = retrieveBenefitPortal(stubRateLimiters);
+		const err = await expectApiError(() =>
+			endpoint({
+				params: {
+					token: tokenFor("bps_01923f3a-7c2e-7000-8000-0000000000ff"),
+				},
+				context: buildContext({ storage: memoryStorageAdapter() }),
+				body: {},
+				asResponse: true,
+			}),
+		);
+		expect(err.statusCode).toBe(404);
+		expect(err.errorCode).toBe("BENEFIT_PORTAL_NOT_FOUND");
+	});
+
 	it("rejects an invalid/forged token with 404 BENEFIT_PORTAL_NOT_FOUND", async () => {
 		const endpoint = retrieveBenefitPortal(stubRateLimiters);
 		const err = await expectApiError(() =>
@@ -211,7 +289,7 @@ describe("GET /benefits/:token/files/:fileId (entitlement-gated download)", () =
 			contentType: "application/zip",
 		});
 
-		const token = signBenefitPortalToken(CUSTOMER_ID, SECRET);
+		const token = tokenFor(SESSION_ID);
 		const endpoint = retrieveBenefitPortalFileDownload(stubRateLimiters);
 
 		const res = (await endpoint({
@@ -232,7 +310,7 @@ describe("GET /benefits/:token/files/:fileId (entitlement-gated download)", () =
 		const storage = memoryStorageAdapter();
 		await storage.put({ key: STORAGE_KEY, body: Buffer.from("zip-bytes") });
 
-		const token = signBenefitPortalToken(OTHER_CUSTOMER_ID, SECRET);
+		const token = tokenFor(OTHER_SESSION_ID);
 		const endpoint = retrieveBenefitPortalFileDownload(stubRateLimiters);
 
 		const err = await expectApiError(() =>
@@ -248,7 +326,7 @@ describe("GET /benefits/:token/files/:fileId (entitlement-gated download)", () =
 	});
 
 	it("fails loud with 501 when storage is not configured", async () => {
-		const token = signBenefitPortalToken(CUSTOMER_ID, SECRET);
+		const token = tokenFor(SESSION_ID);
 		const endpoint = retrieveBenefitPortalFileDownload(stubRateLimiters);
 
 		const err = await expectApiError(() =>

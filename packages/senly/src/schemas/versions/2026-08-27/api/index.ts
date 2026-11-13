@@ -103,6 +103,14 @@ export {
 	slackConnectBenefitPropertiesSchema,
 } from "./benefit.schema";
 export {
+	type BenefitPortalSessionCreateRequest,
+	type BenefitPortalSessionResponse,
+	benefitPortalSessionCreateRequestSchema,
+	benefitPortalSessionCreateResponseSchema,
+	benefitPortalSessionResponseSchema,
+	benefitPortalSessionRevokeRequestSchema,
+} from "./benefit-portal-session.schema";
+export {
 	type BenefitFileListRequest,
 	type BenefitFileListResponse,
 	type BenefitFileResponse,

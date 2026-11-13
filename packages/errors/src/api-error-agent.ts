@@ -1237,6 +1237,14 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		"Send the customer the benefits link from their latest benefits email.",
 		"Do not retry this token; use the benefits link from the customer's latest benefits email.",
 	),
+	BENEFIT_PORTAL_SESSION_EXPIRED: customerRefusal(
+		"Send the customer a new benefits link: create one with POST /benefits/portal/sessions.",
+		"Do not retry this token; it expired or was revoked. Create a new link with POST /benefits/portal/sessions.",
+	),
+	BENEFIT_PORTAL_SESSION_NOT_FOUND: refusal(
+		"Use the session id at the start of the benefits link token, or create a link with POST /benefits/portal/sessions.",
+		"Do not retry this id; read it from the start of the link's token or create a new session with POST /benefits/portal/sessions.",
+	),
 	CUSTOMER_PORTAL_SESSION_NOT_FOUND: refusal(
 		"Create a customer portal session with POST /customer_portal/sessions and open its url.",
 		"Do not retry this token; create a new session with POST /customer_portal/sessions.",
