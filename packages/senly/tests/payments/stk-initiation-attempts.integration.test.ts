@@ -14,9 +14,13 @@ import { receiveDarajaCallback } from "@/core/api/routes/payment-intents/index";
 import { createInternalAdapter } from "@/core/db/adapters/internal-adapter";
 import { stripPrefix } from "@/core/db/utils";
 import { initiateProviderPayment } from "@/core/payments/initiate-provider-payment";
-import { initiationAttempt } from "@/core/payments/initiation-attempt";
+import {
+	initiationAttempt,
+	stkAttemptState,
+} from "@/core/payments/initiation-attempt";
 import { ProviderRegistry } from "@/core/payments/provider-registry";
 import { createDarajaProvider } from "@/core/payments/providers/daraja-provider";
+import { SendStateUnreadableError } from "@/core/payments/send-state";
 import {
 	CALLBACK_TOKEN_TTL_SECONDS,
 	signCallbackToken,
@@ -45,6 +49,62 @@ const paymentRegistry = new ProviderRegistry().register(
 );
 
 const skip = integrationUnavailableReason();
+
+const CORRUPT_SEND_STATE = [
+	["initiation_attempt", 7],
+	["initiation_attempt", ""],
+	["initiation_sent_attempt", 7],
+	["initiation_sent_attempt", { attempt: "a1" }],
+	["prompt_attempt", true],
+	["prompt_sent_at", 1_700_000_000],
+	["prompt_sent_at", null],
+] as const;
+
+describe("reading the STK send state", () => {
+	test.each(CORRUPT_SEND_STATE)(
+		"a %s of %j throws instead of reading as not sent",
+		(field, value) => {
+			expect(() =>
+				stkAttemptState(
+					{
+						provider_metadata: { initiation_attempt: "a1", [field]: value },
+						provider_transaction_id: "ws_CO_1",
+					},
+					"a1",
+				),
+			).toThrow(SendStateUnreadableError);
+		},
+	);
+
+	test.each([
+		["no metadata", null],
+		["empty metadata", {}],
+		["metadata without send-state fields", { provider_receipt_number: "TJK1" }],
+	])("%s reads as not sent", (_, provider_metadata) => {
+		expect(
+			stkAttemptState(
+				{ provider_metadata, provider_transaction_id: null },
+				undefined,
+			),
+		).toBe("not_sent");
+	});
+
+	test.each([
+		["a string", "sent"],
+		["an array", ["sent"]],
+		["a number", 1],
+	])("metadata that is %s throws", (_, provider_metadata) => {
+		expect(() =>
+			stkAttemptState(
+				{
+					provider_metadata: provider_metadata as never,
+					provider_transaction_id: null,
+				},
+				undefined,
+			),
+		).toThrow(SendStateUnreadableError);
+	});
+});
 
 describe.skipIf(skip !== null)(
 	"STK initiation attempts (real PostgreSQL + Redis)",
@@ -297,6 +357,7 @@ describe.skipIf(skip !== null)(
 			);
 
 			const { resolved } = await resolveUnconfirmedPaymentInitiations(
+				holdContext,
 				kit.internalAdapter,
 				queues,
 				{ before: new Date(Date.now() - 5 * 60_000), limit: 100 },
@@ -369,6 +430,114 @@ describe.skipIf(skip !== null)(
 			(await queues.payment.getJobs(["waiting", "prioritized", "delayed"]))
 				.filter((job) => job?.data.type === "callback")
 				.map((job) => stripPrefix(job!.data.data.payment_intent_id));
+
+		const holdContext = {
+			runtimeEvents: { emit: <T>(value: T) => value },
+			options: {},
+			logger: { debug() {}, info() {}, warn() {}, error() {} },
+		} as never;
+
+		const corruptedInitiation = async (field: string, value: unknown) => {
+			const intent = await seedIntent();
+			const confirmed = await kit.internalAdapter.confirmPaymentIntent(
+				intent.id,
+			);
+			await kit.pool.query(
+				"update payment_intents set provider_metadata = $2::jsonb where id = $1",
+				[
+					stripPrefix(confirmed!.id),
+					JSON.stringify({ initiation_attempt: "a1", [field]: value }),
+				],
+			);
+			return confirmed!.id;
+		};
+
+		test.each(CORRUPT_SEND_STATE)(
+			"a payment whose %s is %j is held and gets no STK push",
+			async (field, value) => {
+				const intentId = await corruptedInitiation(field, value);
+				const pushes: string[] = [];
+				const client = {
+					stkPush: async () => {
+						pushes.push(intentId);
+						throw new Error("must not send");
+					},
+				};
+				const run = () =>
+					handlePaymentInitiation(
+						{
+							payment_intent_id: intentId,
+							provider: PaymentProviders.DARAJA,
+							provider_account_id: "default",
+							amount: 1_000,
+							currency: Currency.KES,
+							initiation_attempt: "a1",
+						},
+						holdContext,
+						kit.internalAdapter,
+						queues,
+						{
+							darajaFn: { fire: async (fn: () => Promise<unknown>) => fn() },
+						} as never,
+						() => client as never,
+					);
+
+				await run();
+				await run();
+
+				const held = await kit.internalAdapter.findPaymentIntentById(intentId);
+				expect({
+					pushes: pushes.length,
+					status: held?.status,
+					error: held?.last_error?.code,
+				}).toEqual({
+					pushes: 0,
+					status: PaymentIntentStatus.PROCESSING,
+					error: "send_state_unreadable",
+				});
+			},
+		);
+
+		test("the unconfirmed-initiation sweep holds a damaged payment that was never held and still reaches the next one", async () => {
+			const heldId = await corruptedInitiation("prompt_sent_at", 5);
+			const otherId = await unrecordedPrompt("10 minutes");
+			await kit.pool.query(
+				"update payment_intents set updated_at = now() - interval '20 minutes' where id = $1",
+				[stripPrefix(heldId)],
+			);
+			await kit.pool.query(
+				"update payment_intents set updated_at = now() - interval '10 minutes' where id = $1",
+				[stripPrefix(otherId)],
+			);
+			const before = new Date(Date.now() - 5 * 60_000);
+			const sweep = () =>
+				resolveUnconfirmedPaymentInitiations(
+					holdContext,
+					kit.internalAdapter,
+					queues,
+					{ before, limit: 1 },
+				);
+
+			const first = await sweep();
+			const second = await sweep();
+
+			const held = await kit.internalAdapter.findPaymentIntentById(heldId);
+			expect({
+				first: first.resolved,
+				second: second.resolved,
+				status: held?.status,
+				error: held?.last_error?.code,
+				refreshed: new Date(held!.updated_at! * 1000) > before,
+				queued: await queuedCallbackIntents(),
+			}).toEqual({
+				first: 0,
+				second: 1,
+				status: PaymentIntentStatus.PROCESSING,
+				error: "send_state_unreadable",
+				refreshed: true,
+				queued: [stripPrefix(otherId)],
+			});
+		});
 
 		test("a success for an earlier prompt still matches its intent when the intent fails between the two candidate reads", async () => {
 			const intent = await seedIntent();

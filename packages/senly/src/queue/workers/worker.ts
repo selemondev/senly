@@ -183,12 +183,12 @@ import {
 	DARAJA_REVERSAL_ALREADY_REVERSED,
 	findRefundsFlaggedAgainst,
 	exhaustedResultEventIds,
+	holdRefundSendState,
 	holdsReversalClaim,
 	isReversalClaimedByAnotherRefund,
 	isReversalFailureUnconfirmed,
 	REVERSAL_CLAIMED_BY_ANOTHER_REFUND,
 	REVERSAL_FAILURE_CONFIRMED_AT,
-	REVERSAL_REQUESTED_AT,
 	refundProcessingAttempt,
 	requeueStoredReversalResult,
 	reversalSendState,
@@ -196,6 +196,10 @@ import {
 } from "@/core/payments/refund-reversal-claim";
 import { ProviderCapability } from "@/core/payments/registry";
 import type { ProviderRegistry } from "@/core/payments/registry";
+import {
+	isSendStateUnreadable,
+	whenSendStateUnreadable,
+} from "@/core/payments/send-state";
 import { sweepIntent } from "@/core/payments/status-sweeper";
 import {
 	resolveReversalTransactionId,
@@ -216,6 +220,7 @@ import {
 	outcomeUnknownMetadata,
 } from "@/core/providers/daraja/initiation-outcome";
 import { mapDarajaTransactionStatus } from "@/core/providers/daraja/process";
+import { REVERSAL_REQUESTED_AT } from "@/core/providers/daraja/reversal-requests";
 import { DARAJA_STK_FINAL_FAILURE_CODES } from "@/core/providers/daraja/stk-result-codes";
 import type {
 	DarajaClient,
@@ -737,6 +742,50 @@ const fireDaraja = <T>(
 	// SAFETY: the breaker's action returns `call()` unchanged, so `fire` resolves to its T.
 	testClockId ? call() : (breakers.darajaFn.fire(call) as Promise<T>);
 
+const holdOnUnreadableSendState = async (
+	run: () => Promise<unknown>,
+	hold: () => Promise<unknown>,
+) => {
+	try {
+		return await run();
+	} catch (error) {
+		if (!isSendStateUnreadable(error)) throw error;
+		await hold();
+	}
+};
+
+const holdPaymentIntentSendState = async (
+	context: Pick<PaymentContext, "logger">,
+	internalAdapter: InternalAdapter,
+	paymentIntentId: string,
+) => {
+	const current = await internalAdapter.findPaymentIntentById(paymentIntentId);
+	if (!current || current.status !== PaymentIntentStatus.PROCESSING) {
+		return;
+	}
+	const alreadyHeld = current.last_error?.code === "send_state_unreadable";
+	const held = await internalAdapter.updatePaymentIntentStatusIfCurrent(
+		paymentIntentId,
+		[PaymentIntentStatus.PROCESSING],
+		{
+			status: PaymentIntentStatus.PROCESSING,
+			updated_at: realClock.now(),
+			last_error: paymentErrorFor(
+				"send_state_unreadable",
+				realClock.now(),
+				null,
+				current.provider,
+			),
+		},
+	);
+	if (held && !alreadyHeld) {
+		context.logger.error(
+			"The STK send state in provider_metadata is unreadable. Senly held the payment and sent no prompt",
+			{ payment: { paymentIntentId } },
+		);
+	}
+};
+
 export const handlePaymentInitiation = async (
 	data: PaymentInitiationJobData,
 	context: PaymentContext,
@@ -755,16 +804,25 @@ export const handlePaymentInitiation = async (
 		darajaClientFor,
 		paymentIntent.test_clock_id,
 	);
-	return runOnRowClock(internalAdapter, paymentIntent.test_clock_id, () =>
-		pushStk(
-			data,
-			context,
-			internalAdapter,
-			queues,
-			breakers,
-			darajaClient,
-			paymentIntent,
-		),
+	return holdOnUnreadableSendState(
+		() =>
+			runOnRowClock(internalAdapter, paymentIntent.test_clock_id, () =>
+				pushStk(
+					data,
+					context,
+					internalAdapter,
+					queues,
+					breakers,
+					darajaClient,
+					paymentIntent,
+				),
+			),
+		() =>
+			holdPaymentIntentSendState(
+				context,
+				internalAdapter,
+				data.payment_intent_id,
+			),
 	);
 };
 
@@ -2675,16 +2733,25 @@ const handlePaymentStatusCheckDurable = async (
 		darajaClientFor,
 		paymentIntent.test_clock_id,
 	);
-	return runOnRowClock(internalAdapter, paymentIntent.test_clock_id, () =>
-		checkPaymentStatus(
-			data,
-			context,
-			internalAdapter,
-			queues,
-			breakers,
-			darajaClient,
-			paymentIntent,
-		),
+	return holdOnUnreadableSendState(
+		() =>
+			runOnRowClock(internalAdapter, paymentIntent.test_clock_id, () =>
+				checkPaymentStatus(
+					data,
+					context,
+					internalAdapter,
+					queues,
+					breakers,
+					darajaClient,
+					paymentIntent,
+				),
+			),
+		() =>
+			holdPaymentIntentSendState(
+				context,
+				internalAdapter,
+				data.payment_intent_id,
+			),
 	);
 };
 
@@ -2884,6 +2951,7 @@ export const handlePaymentStatusCheck = async (
 	);
 
 export const resolveUnconfirmedPaymentInitiations = async (
+	context: Pick<PaymentContext, "logger">,
 	internalAdapter: InternalAdapter,
 	queues: InternalQueues,
 	options: { before: Date; limit: number },
@@ -2892,7 +2960,16 @@ export const resolveUnconfirmedPaymentInitiations = async (
 		options.before,
 		options.limit,
 	);
+	let resolved = 0;
 	for (const intent of intents) {
+		const attempt = whenSendStateUnreadable(undefined, () => ({
+			current: initiationAttempt(intent) ?? null,
+		}));
+		if (!attempt) {
+			await holdPaymentIntentSendState(context, internalAdapter, intent.id);
+			continue;
+		}
+		resolved++;
 		await enqueueProviderPaymentResult(queues, {
 			provider: intent.provider,
 			provider_account_id: DARAJA_PROVIDER_ACCOUNT_ID,
@@ -2904,11 +2981,11 @@ export const resolveUnconfirmedPaymentInitiations = async (
 			amount: quantizeToShillingMinorUnits(intent.amount),
 			provider_payload: {
 				payment_intent_id: intent.id,
-				initiation_attempt: initiationAttempt(intent) ?? null,
+				initiation_attempt: attempt.current,
 			},
 		});
 	}
-	return { resolved: intents.length };
+	return { resolved };
 };
 
 export const handlePaymentStatusPoll = async (
@@ -3154,17 +3231,21 @@ export const handleRefundInitiation = async (
 	if (!refund) {
 		throw new Error(`Refund ${data.refund_id} not found`);
 	}
-	return runOnRowClock(internalAdapter, refund.test_clock_id, () =>
-		reverseRefund(
-			data,
-			context,
-			internalAdapter,
-			adapter,
-			apiVersion,
-			breakers,
-			darajaClientFor,
-			refund,
-		),
+	return holdOnUnreadableSendState(
+		() =>
+			runOnRowClock(internalAdapter, refund.test_clock_id, () =>
+				reverseRefund(
+					data,
+					context,
+					internalAdapter,
+					adapter,
+					apiVersion,
+					breakers,
+					darajaClientFor,
+					refund,
+				),
+			),
+		() => holdRefundSendState(context, internalAdapter, adapter, refund.id),
 	);
 };
 

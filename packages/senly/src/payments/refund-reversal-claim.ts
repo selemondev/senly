@@ -13,20 +13,21 @@ import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { runWithTransaction } from "@/core/context";
 import { now, realClock } from "@/core/context/clock";
 import { stripPrefix } from "@/core/db/utils";
+import { whenSendStateUnreadable } from "@/core/payments/send-state";
 import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
 import { isInitiationOutcomeUnknown } from "@/core/providers/daraja/initiation-outcome";
 import {
 	currentReversalRequest,
+	REVERSAL_REQUESTED_AT,
 	retiredReversalRequests,
+	reversalSendStateFields,
 } from "@/core/providers/daraja/reversal-requests";
 import { hashProviderPayload } from "@/core/providers/provider-events";
 import { enqueueRefundResult } from "@/core/queue/queues/jobs";
 import { REFUND_CONSUMING_STATUSES, type RefundResponse } from "@/core/schemas";
-import type { InternalAdapter } from "@/core/types/context";
+import type { InternalAdapter, PaymentContext } from "@/core/types/context";
 import type { DBAdapter } from "@/core/types/db/adapter";
 import type { InternalQueues } from "@/core/types/queues.interface";
-
-export const REVERSAL_REQUESTED_AT = "reversal_requested_at_ms";
 
 export const REVERSAL_FAILURE_CONFIRMED_AT = "reversal_failure_confirmed_at_ms";
 
@@ -112,7 +113,9 @@ export const holdsReversalClaim = (sibling: RefundResponse) => {
 		state.reversal_result_code !== DARAJA_REVERSAL_ALREADY_REVERSED &&
 		state[REVERSAL_FAILURE_CONFIRMED_AT] === undefined &&
 		(state.originator_conversation_id !== undefined ||
-			isReversalRequestOutstanding(sibling))
+			whenSendStateUnreadable(true, () =>
+				isReversalRequestOutstanding(sibling),
+			))
 	);
 };
 
@@ -202,15 +205,7 @@ export const requeueStoredReversalResult = async (
 	});
 };
 
-const sendStateSchema = z.object({
-	[REVERSAL_REQUESTED_AT]: z.number().optional().catch(undefined),
-	awaiting_receipt: z.boolean().optional().catch(undefined),
-	processing_attempt: z.number().int().positive().optional().catch(undefined),
-	reversal_attempts: z.number().int().optional().catch(undefined),
-});
-
-const sendState = (refund: { provider_metadata: unknown }) =>
-	sendStateSchema.safeParse(refund.provider_metadata ?? {}).data ?? {};
+const sendState = reversalSendStateFields;
 
 const isReversalRequestOutstanding = (refund: {
 	provider_metadata: unknown;
@@ -462,6 +457,51 @@ export const markReversalResultNotReceived = async (
 			},
 		}),
 	)) !== null;
+
+export const hasUnreadableReversalState = (refund: {
+	provider_metadata: unknown;
+}) =>
+	whenSendStateUnreadable(true, () => {
+		reversalSendStateFields(refund);
+		return false;
+	});
+
+export const holdRefundSendState = async (
+	context: Pick<PaymentContext, "logger">,
+	internalAdapter: InternalAdapter,
+	adapter: DBAdapter,
+	refundId: string,
+) => {
+	const held = await runWithTransaction(
+		adapter,
+		async () => {
+			const refund = await internalAdapter.lockRefund(refundId);
+			if (
+				!refund ||
+				refund.status !== RefundStatus.PROCESSING ||
+				refund.last_error?.code === "send_state_unreadable"
+			) {
+				return null;
+			}
+			return internalAdapter.updateRefund(refundId, {
+				last_error: paymentErrorFor(
+					"send_state_unreadable",
+					realClock.now(),
+					null,
+					refund.provider,
+				),
+			});
+		},
+		{ requireTransaction: true },
+	);
+	if (held) {
+		context.logger.error(
+			"The reversal send state in provider_metadata is unreadable. Senly held the refund and sent no reversal request",
+			{ refund: { refundId } },
+		);
+	}
+	return held !== null;
+};
 
 export const REVERSAL_UNCONFIRMED_AFTER_MS = 24 * 60 * 60_000;
 

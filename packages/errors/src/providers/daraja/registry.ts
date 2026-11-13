@@ -352,6 +352,25 @@ export const DARAJA_ERROR_REGISTRY = {
 		url: "https://senly.app/docs/errors/provider-outcome-unknown",
 	},
 
+	send_state_unreadable: {
+		code: "send_state_unreadable",
+		type: ERROR_TYPE.API,
+		statusCode: 409,
+		message:
+			"Senly cannot tell if M-PESA already received this payment or refund. The send state on the record is unreadable. Senly sent nothing.",
+		action:
+			"Find the payment or refund in the M-PESA business portal. Then repair provider_metadata on the record before Senly sends again.",
+		agent: {
+			retry: "none",
+			needs_customer: false,
+			instruction:
+				"Do not create another payment or refund for this record. Report its id to an operator. The operator finds it in the M-PESA business portal.",
+		},
+		customerMessage:
+			"The payment could not be started. Contact the seller to finish the payment.",
+		url: "https://senly.app/docs/errors/send-state-unreadable",
+	},
+
 	payment_status_unknown: {
 		code: "payment_status_unknown",
 		type: ERROR_TYPE.PROVIDER,

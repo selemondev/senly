@@ -94,10 +94,15 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				],
 			);
 
-			await resolveUnconfirmedPaymentInitiations(kit.internalAdapter, queues, {
-				before: new Date(Date.now() - 5 * 60_000),
-				limit: 100,
-			});
+			await resolveUnconfirmedPaymentInitiations(
+				{ logger: { error() {} } } as never,
+				kit.internalAdapter,
+				queues,
+				{
+					before: new Date(Date.now() - 5 * 60_000),
+					limit: 100,
+				},
+			);
 			const [sweepResult] = await queuedCallbacks();
 			// SAFETY: settling a failure result reads only these context fields.
 			await handlePaymentCallbackDurable(

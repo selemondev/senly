@@ -7,6 +7,7 @@ import {
 	providerMetadataRecord,
 	stkAttemptState,
 } from "./initiation-attempt";
+import { whenSendStateUnreadable } from "./send-state";
 
 export const STK_STATUS_CHECK_RETRY_AFTER_MS = 60 * 60_000;
 
@@ -20,7 +21,9 @@ export const hasStkStatusCheckEnded = (
 	if (
 		intent.status !== PaymentIntentStatus.PROCESSING ||
 		!intent.last_error ||
-		stkAttemptState(intent, initiationAttempt(intent)) !== "prompt_stored"
+		whenSendStateUnreadable("unreadable", () =>
+			stkAttemptState(intent, initiationAttempt(intent)),
+		) !== "prompt_stored"
 	) {
 		return false;
 	}
