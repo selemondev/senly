@@ -33,7 +33,7 @@ export const ledgerEntrySchema = defineTable(
 				enumName: "ledger_direction",
 			})
 			.notNull(),
-		amount: column.integer("amount").notNull(),
+		amount: column.bigint("amount").notNull(),
 		currency: column
 			.enum("currency", ["KES"] as const, { enumName: "currency_type" })
 			.default("KES")

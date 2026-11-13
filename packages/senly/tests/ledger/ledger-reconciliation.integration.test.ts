@@ -64,12 +64,15 @@ describe.skipIf(skip !== null)(
 				paymentCapturedPosting({ amount: 999, sourceId: "pi_c" }),
 			);
 
-			const { rows: legs } = await kit.pool.query<{ amount: number }>(
+			const { rows: legs } = await kit.pool.query<{ amount: string }>(
 				"select amount from ledger_entries",
 			);
 			expect(legs.length, "three balanced groups => six legs").toBe(6);
 			expect(
-				legs.every((leg) => Number.isInteger(leg.amount) && leg.amount > 0),
+				legs.every(
+					(leg) =>
+						Number.isInteger(Number(leg.amount)) && Number(leg.amount) > 0,
+				),
 			).toBe(true);
 
 			const violations = await checkLedgerConservation(kit.adapter);

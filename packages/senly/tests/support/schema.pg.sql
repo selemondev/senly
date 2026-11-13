@@ -1308,7 +1308,7 @@ create table "ledger_entries" (
   "entry_group_id" uuid not null,
   "account" "ledger_account" not null,
   "direction" "ledger_direction" not null,
-  "amount" integer not null,
+  "amount" bigint not null,
   "currency" "currency_type" not null default 'KES',
   "source_type" varchar(50) collate pg_catalog.ucs_basic not null,
   "source_id" varchar(255) collate pg_catalog.ucs_basic not null,
