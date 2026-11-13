@@ -83,6 +83,7 @@ describe("STK status check with a non-numeric final ResultCode", () => {
 		const intentAdapter = {
 			findPaymentIntentById: async () => ({
 				id: "pi_1",
+				provider: PaymentProviders.DARAJA,
 				amount: 100,
 				status: "PROCESSING",
 				provider_metadata: {},
