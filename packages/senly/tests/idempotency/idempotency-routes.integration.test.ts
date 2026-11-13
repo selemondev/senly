@@ -744,7 +744,7 @@ describe.skipIf(skip !== null)(
 						...context,
 						options: { ...context.options, rateLimit: { enabled: false } },
 					},
-					{ routeServerOnly: true },
+					{ routeServerOnly: "all" },
 				).handler(
 					new Request(`https://merchant.example.com${path}`, {
 						method: "POST",

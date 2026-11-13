@@ -217,7 +217,7 @@ const testContext = {
 	},
 } as unknown as PaymentContext;
 
-const { handler } = router(testContext, { routeServerOnly: true });
+const { handler } = router(testContext, { routeServerOnly: "all" });
 
 const requestIdPattern = /^req_[0-9a-f-]{36}$/;
 

@@ -43,6 +43,7 @@ import {
 } from "./middlewares/middleware";
 import { requestIdFor, withRequestIdHeader } from "./middlewares/request-id";
 import { toPaymentEndpoints } from "./payment-endpoints";
+import { isHiddenFromReference } from "./reference-visibility";
 import {
 	approveAgentOrder,
 	createAgentAuthorizationPolicy,
@@ -840,11 +841,7 @@ const createReferenceEndpoint = (flat: Record<string, unknown>) => {
 				typeof endpoint === "function" && "options" in endpoint
 					? endpoint.options
 					: null;
-			return !(
-				isRecord(options) &&
-				isRecord(options.metadata) &&
-				options.metadata.hideFromReference === true
-			);
+			return !(isRecord(options) && isHiddenFromReference(options.metadata));
 		}),
 	) as Parameters<typeof generator>[0];
 
@@ -907,34 +904,46 @@ const methodNotAllowedResponse = (
 	return Response.json(body, { status, headers });
 };
 
-const withServerOnlyRouted = (endpoints: RouterEndpoints): RouterEndpoints =>
+export type ServerOnlyRouting = "all" | "documented";
+
+export const withServerOnlyRouted = (
+	endpoints: RouterEndpoints,
+	scope: ServerOnlyRouting,
+): RouterEndpoints =>
 	Object.fromEntries(
-		Object.entries(endpoints).map(([key, endpoint]) => [
-			key,
-			endpoint.options.metadata?.SERVER_ONLY
-				? Object.assign(
-						(inputCtx: Parameters<typeof endpoint>[0]) => endpoint(inputCtx),
-						{
-							path: endpoint.path,
-							options: {
-								...endpoint.options,
-								metadata: { ...endpoint.options.metadata, SERVER_ONLY: false },
-							},
+		Object.entries(endpoints).map(([key, endpoint]) => {
+			const metadata = endpoint.options.metadata;
+			if (
+				!metadata?.SERVER_ONLY ||
+				(scope === "documented" && isHiddenFromReference(metadata))
+			) {
+				return [key, endpoint];
+			}
+			return [
+				key,
+				Object.assign(
+					(inputCtx: Parameters<typeof endpoint>[0]) => endpoint(inputCtx),
+					{
+						path: endpoint.path,
+						options: {
+							...endpoint.options,
+							metadata: { ...metadata, SERVER_ONLY: false },
 						},
-					)
-				: endpoint,
-		]),
+					},
+				),
+			];
+		}),
 	);
 
 export const router = <O extends SenlyOptions>(
 	ctx: PaymentContext<O>,
-	{ routeServerOnly = false }: { routeServerOnly?: boolean } = {},
+	{ routeServerOnly }: { routeServerOnly?: ServerOnlyRouting } = {},
 ) => {
 	const flat = getRouterEndpoints(ctx);
 	flat.openapi = createReferenceEndpoint(flat);
 	const basePath = new URL(ctx.baseURL).pathname;
 	const endpoints = routeServerOnly
-		? withServerOnlyRouted(flat as RouterEndpoints)
+		? withServerOnlyRouted(flat as RouterEndpoints, routeServerOnly)
 		: (flat as RouterEndpoints);
 
 	return createRouter(endpoints, {

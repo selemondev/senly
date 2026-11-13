@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+	devApiAccess,
 	hasDevApiToken,
 	hasTunnelEventsToken,
 	PLAYGROUND_TOKEN_TTL_MS,
@@ -45,6 +46,17 @@ describe("playground token", () => {
 				after(3_600_000),
 			),
 		).toBe(true);
+	});
+
+	it("limits the playground token to documented routes and the CLI token to all", () => {
+		const { token } = playgroundToken(SECRET, ISSUED_AT);
+
+		expect(devApiAccess(bearer(token), SECRET, ISSUED_AT)).toBe("documented");
+		expect(devApiAccess(bearer(token), SECRET, after(600_000))).toBeNull();
+		expect(
+			devApiAccess(bearer(tunnelEventsToken(SECRET)), SECRET, after(3_600_000)),
+		).toBe("all");
+		expect(devApiAccess(null, SECRET, ISSUED_AT)).toBeNull();
 	});
 
 	it("rejects a forged expiry, a foreign secret and malformed tokens", () => {

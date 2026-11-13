@@ -146,10 +146,14 @@ export const hasDevApiToken = (
 	authorization: string | null | undefined,
 	secret: string | undefined,
 	now: Date,
-): boolean => {
-	if (!secret) return false;
-	return (
-		hasTunnelEventsToken(authorization, secret) ||
-		hasPlaygroundToken(authorization, secret, now)
-	);
+): boolean => devApiAccess(authorization, secret, now) !== null;
+
+export const devApiAccess = (
+	authorization: string | null | undefined,
+	secret: string | undefined,
+	now: Date,
+): "all" | "documented" | null => {
+	if (!secret) return null;
+	if (hasTunnelEventsToken(authorization, secret)) return "all";
+	return hasPlaygroundToken(authorization, secret, now) ? "documented" : null;
 };
