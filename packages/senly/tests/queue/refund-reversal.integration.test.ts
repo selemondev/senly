@@ -793,7 +793,8 @@ describe.skipIf(skip !== null)(
 
 		test("a refund failed for a missing receipt rolls back to FAILED when its retry cannot be queued", async () => {
 			const { intentId, refundId } = await waitingForReceipt();
-			await kit.pool.query(
+			await kit.unguardedQuery(
+				["payment_intents"],
 				`update payment_intents set completed_at = now() - interval '49 hours' where id = $1`,
 				[stripPrefix(intentId)],
 			);

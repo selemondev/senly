@@ -590,11 +590,13 @@ describe.skipIf(skip !== null)(
 				"insert into customer_meter_credit_consumptions (id, customer_id, meter_id, invoice_id, amount, balance_sequence, idempotency_key, created_at) select $1, customer_id, meter_id, invoice_id, amount, balance_sequence, 'tied-' || idempotency_key, $3::timestamptz from customer_meter_credit_consumptions where invoice_id = $2",
 				[tiedId, invoiceId, revoke!.created_at],
 			);
-			await kit.pool.query(
+			await kit.unguardedQuery(
+				["customer_meter_credit_allocations"],
 				"update customer_meter_credit_allocations set consumption_id = $1 where consumption_id in (select id from customer_meter_credit_consumptions where invoice_id = $2 and id <> $1)",
 				[tiedId, invoiceId],
 			);
-			await kit.pool.query(
+			await kit.unguardedQuery(
+				["customer_meter_credit_consumptions"],
 				"delete from customer_meter_credit_consumptions where invoice_id = $2 and id <> $1",
 				[tiedId, invoiceId],
 			);

@@ -363,7 +363,7 @@ describeIntegration("adapter create", () => {
 				) {
 					mismatches.push(table);
 				}
-				await database.pool.query(`delete from "${table}"`);
+				await database.unguardedQuery([table], `delete from "${table}"`);
 			}
 			expect(mismatches).toEqual([]);
 			expect(verified).toEqual(
