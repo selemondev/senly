@@ -52,6 +52,34 @@ export const createDiscordClient = (
 		return data;
 	};
 
+	const refreshToken = async (input: {
+		refreshToken: string;
+		clientId: string;
+		clientSecret: string;
+	}): Promise<DiscordTokenResponse> => {
+		const form = new URLSearchParams({
+			client_id: input.clientId,
+			client_secret: input.clientSecret,
+			grant_type: "refresh_token",
+			refresh_token: input.refreshToken,
+		});
+
+		const response = await doFetch(TOKEN_ENDPOINT, {
+			method: "POST",
+			headers: { "Content-Type": "application/x-www-form-urlencoded" },
+			body: form.toString(),
+		});
+
+		if (!response.ok) {
+			const body = await response.text();
+			throw discordErrors.tokenRefreshFailed({
+				message: summarizeError(response.status, body),
+			});
+		}
+
+		return (await response.json()) as DiscordTokenResponse;
+	};
+
 	const getCurrentUser = async (accessToken: string): Promise<DiscordUser> => {
 		const response = await doFetch(`${apiBase}/users/@me`, {
 			method: "GET",
@@ -148,6 +176,7 @@ export const createDiscordClient = (
 
 	return {
 		exchangeCode,
+		refreshToken,
 		getCurrentUser,
 		addGuildMember,
 		addGuildMemberRole,
