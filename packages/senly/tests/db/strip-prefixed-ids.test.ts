@@ -40,6 +40,12 @@ describe("stripDataIds", () => {
 		);
 	});
 
+	it("strips the payment method id held in a customers text column", () => {
+		expect(
+			stripDataIds("customers", { payment_method_id: `pm_${UUID}` }),
+		).toEqual({ payment_method_id: UUID });
+	});
+
 	it("falls back to the *_id rule for models outside the canonical schema", () => {
 		expect(
 			stripDataIds("plugin_table", {
