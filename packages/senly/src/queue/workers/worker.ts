@@ -278,6 +278,7 @@ import {
 	SUBSCRIPTION_MARK_UNPAID_SOURCES,
 	SUBSCRIPTION_TRIAL_END_SOURCES,
 } from "@/core/subscriptions/lifecycle";
+import { trialCancelsAtEnd } from "@/core/subscriptions/reminders";
 import {
 	requeueHeldCollection,
 	resumeSubscriptionInTransaction,
@@ -6430,10 +6431,13 @@ const endSubscriptionTrial = async (
 		current.trial_end * 1000 <= now().getTime() &&
 		current.trial_settings.end_behavior.missing_payment_method ===
 			TrialMissingPaymentMethod.CANCEL &&
-		current.collection_method === "CHARGE_AUTOMATICALLY" &&
-		!current.payment_method_id &&
-		!(await requireCustomer(internalAdapter, current.customer_id))
-			.default_payment_method;
+		trialCancelsAtEnd(
+			{ ...current, cancel_at_period_end: false },
+			Boolean(
+				(await requireCustomer(internalAdapter, current.customer_id))
+					.default_payment_method,
+			),
+		);
 
 	if (
 		!subscription.cancel_at_period_end &&

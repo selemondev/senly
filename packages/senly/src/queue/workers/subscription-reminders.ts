@@ -18,6 +18,7 @@ import {
 	findDueReminders,
 	reminderIsCurrent,
 	resolveReminderLeadDays,
+	trialCancelsAtEnd,
 } from "@/core/subscriptions/reminders";
 import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
 import type { InternalAdapter, PaymentContext } from "@/core/types/context";
@@ -93,6 +94,15 @@ export const handleSubscriptionReminder = async (
 							subscription.id,
 						)
 					: 0;
+			const customer = await internalAdapter.findCustomerById(
+				subscription.customer_id,
+			);
+			const cancelsAtEnd =
+				kind === "trial" &&
+				trialCancelsAtEnd(
+					subscription,
+					Boolean(customer?.default_payment_method),
+				);
 			const subscriptionId = stripPrefix(subscription.id);
 			const requestId = `job:${job.id}`;
 			const claimed = await atomicStateChange(adapter, internalAdapter, {
@@ -112,7 +122,10 @@ export const handleSubscriptionReminder = async (
 								type: eventType,
 								data:
 									kind === "trial"
-										? { subscription: reminded }
+										? {
+												subscription: reminded,
+												cancels_at_trial_end: cancelsAtEnd,
+											}
 										: {
 												subscription: reminded,
 												amount_due: amountDue,
@@ -157,7 +170,10 @@ export const handleSubscriptionReminder = async (
 									: null,
 								details:
 									kind === "trial"
-										? { trial_end: periodEndUnix }
+										? {
+												trial_end: periodEndUnix,
+												cancels_at_trial_end: cancelsAtEnd,
+											}
 										: { renews_at: periodEndUnix, amount_due: amountDue },
 							}),
 						});
@@ -165,9 +181,6 @@ export const handleSubscriptionReminder = async (
 				},
 			);
 
-			const customer = await internalAdapter.findCustomerById(
-				reminded.customer_id,
-			);
 			if (!customer?.email) return;
 			await enqueueEmail(
 				queues,
@@ -179,6 +192,7 @@ export const handleSubscriptionReminder = async (
 							data: {
 								subscription_id: reminded.id,
 								trial_end: periodEndUnix,
+								cancels_at_end: cancelsAtEnd,
 								time_zone: reminded.billing_time_zone,
 							},
 						}

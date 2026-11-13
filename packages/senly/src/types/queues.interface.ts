@@ -344,6 +344,7 @@ export type EmailJobData =
 			data: {
 				subscription_id: string;
 				trial_end: number;
+				cancels_at_end?: boolean;
 				time_zone: string;
 			};
 	  }
