@@ -365,6 +365,19 @@ const buildC2BReceiptInput = (
 	raw_payload: c2bReceiptRawPayload(secret, result.callback, rawBody),
 });
 
+const confirmedPayerFields = (
+	input: ReturnType<typeof buildC2BReceiptInput>,
+) => ({
+	amount: input.amount,
+	raw_payload: input.raw_payload,
+	payer_phone_number: input.payer_phone_number,
+	normalized_payer_phone_number: input.normalized_payer_phone_number ?? null,
+	payer_phone_number_is_masked: input.payer_phone_number_is_masked,
+	payer_first_name: input.payer_first_name ?? null,
+	payer_middle_name: input.payer_middle_name ?? null,
+	payer_last_name: input.payer_last_name ?? null,
+});
+
 const primaryC2BEvent = (events: CreateEventInput[]) =>
 	events.find((event) => event.type === EventsEnum.PAYMENT_INTENT_SUCCEEDED) ??
 	events.find((event) => event.type === EventsEnum.PAYMENT_INTENT_CREATED) ??
@@ -396,8 +409,7 @@ const storeVerifiedC2BReceipt = (
 		? ctx.context.internalAdapter.createPaymentReceipt(verified)
 		: isUnverifiedPaymentReceipt(existingReceipt)
 			? ctx.context.internalAdapter.updatePaymentReceipt(existingReceipt.id, {
-					amount: verified.amount,
-					raw_payload: verified.raw_payload,
+					...confirmedPayerFields(verified),
 				})
 			: Promise.resolve(existingReceipt);
 };
@@ -825,8 +837,7 @@ const confirmMatchedDarajaC2BPaymentOnce = async (
 						receiptUnverified
 							? {
 									...links,
-									amount: verified.amount,
-									raw_payload: verified.raw_payload,
+									...confirmedPayerFields(verified),
 								}
 							: links,
 					);
@@ -1137,11 +1148,12 @@ export const settleC2BConfirmationBody = async (
 									!isUnverifiedPaymentReceipt(current)
 										? null
 										: {
-												amount: result.callback.transaction_amount,
-												raw_payload: c2bReceiptRawPayload(
-													ctx.context.secret,
-													result.callback,
-													body,
+												...confirmedPayerFields(
+													buildC2BReceiptInput(
+														ctx.context.secret,
+														result,
+														body,
+													),
 												),
 											},
 							);
