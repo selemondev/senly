@@ -1232,8 +1232,11 @@ const STK_RECEIPT_HOLDER_WINDOW_MS = 6 * 60 * 60_000;
 const storeVerifiedStkReceipt = async (
 	context: PaymentContext,
 	internalAdapter: InternalAdapter,
+	adapter: DBAdapter,
 	paymentIntent: PaymentIntentResponse,
 	receipt: string,
+	apiVersion: ApiVersion,
+	requestId: string,
 ) => {
 	const paybillHolder =
 		await internalAdapter.findPaymentReceiptByProviderTransactionId(
@@ -1263,17 +1266,63 @@ const storeVerifiedStkReceipt = async (
 		);
 		return;
 	}
-	await internalAdapter.updatePaymentIntentUnderLock(
-		paymentIntent.id,
-		(current) =>
-			stkReceiptNumber(current)
-				? null
-				: {
+	const previous: { metadata: Record<string, unknown> | null } = {
+		metadata: null,
+	};
+	const stored = await atomicStateChange(adapter, internalAdapter, {
+		execute: () =>
+			internalAdapter.updatePaymentIntentUnderLock(
+				paymentIntent.id,
+				(current) => {
+					if (stkReceiptNumber(current)) return null;
+					previous.metadata = providerMetadataRecord(current);
+					return {
 						provider_metadata: {
-							...(current.provider_metadata as Record<string, unknown>),
+							...previous.metadata,
 							provider_receipt_number: receipt,
 						},
+					};
+				},
+			),
+		event: (updated) =>
+			updated
+				? {
+						type: EventsEnum.PAYMENT_INTENT_UPDATED,
+						data: {
+							payment_intent: updated,
+							previous_attributes: { provider_metadata: previous.metadata },
+						},
+						object_type: "payment_intent",
+						object_id: paymentIntent.id,
+						api_version: apiVersion,
+						request_id: requestId,
+						idempotency_key: generateEventIdempotencyKey(
+							EventsEnum.PAYMENT_INTENT_UPDATED,
+							`${paymentIntent.id}:receipt`,
+						),
+					}
+				: null,
+	});
+	const updatedPaymentIntent = stored.result;
+	if (!updatedPaymentIntent) return;
+	await runWorkerPostCommitEffects(
+		context,
+		stored.event,
+		"payment_intent.stk_receipt_stored",
+		async () => {
+			emitEvent(context, {
+				type: "payment_intent.updated",
+				data: buildEventData({
+					domain: "payment_intent",
+					action: "updated",
+					resource: updatedPaymentIntent,
+					apiEvent: getWorkerApiEventMeta(stored.event),
+					details: {
+						previousAttributes: { provider_metadata: previous.metadata },
 					},
+				}),
+			});
+		},
 	);
 };
 
@@ -1980,8 +2029,11 @@ const settlePaymentCallback = async (
 				await storeVerifiedStkReceipt(
 					context,
 					internalAdapter,
+					adapter,
 					currentPaymentIntent,
 					data.provider_receipt_number,
+					apiVersion,
+					`cb:${data.provider_transaction_id}`,
 				);
 			}
 			await resumeAutomaticRefund(
