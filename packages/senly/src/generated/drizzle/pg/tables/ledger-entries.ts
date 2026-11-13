@@ -4,10 +4,10 @@
 
 import { sql } from "drizzle-orm";
 import {
+	bigint,
 	check,
 	foreignKey,
 	index,
-	integer,
 	pgTable,
 	text,
 	timestamp,
@@ -30,7 +30,7 @@ export const ledgerEntrySchema: any = pgTable(
 		entryGroupId: uuid("entry_group_id").notNull(),
 		account: ledgerAccount("account").notNull(),
 		direction: ledgerDirection("direction").notNull(),
-		amount: integer("amount").notNull(),
+		amount: bigint("amount", { mode: "number" }).notNull(),
 		currency: currencyType("currency").notNull().default("KES"),
 		sourceType: varchar("source_type", { length: 50 }).notNull(),
 		sourceId: varchar("source_id", { length: 255 }).notNull(),
