@@ -35,7 +35,30 @@ export type TunnelEventType =
 	| "payment.retry_scheduled"
 	| "payment.succeeded"
 	| "payment.failed"
-	| "payment.cancelled";
+	| "payment.cancelled"
+	| "tunnel.callback_queued"
+	| "tunnel.callback_replayed"
+	| "tunnel.callback_refused"
+	| "tunnel.callback_expired"
+	| "tunnel.callback_dropped"
+	| "tunnel.page_while_down";
+
+export type RelayNoticeData = {
+	arrivedAt: string;
+	path: string;
+	method?: string;
+	ip?: string | null;
+	kind?: string;
+};
+
+const RELAY_NOTICE_TYPES: ReadonlySet<TunnelEventType> = new Set([
+	"tunnel.callback_queued",
+	"tunnel.callback_replayed",
+	"tunnel.callback_refused",
+	"tunnel.callback_expired",
+	"tunnel.callback_dropped",
+	"tunnel.page_while_down",
+]);
 
 export type TunnelEventError = {
 	code: string;
@@ -61,6 +84,11 @@ export type TunnelEventData = {
 	attempt?: number;
 	maxAttempts?: number;
 	nextAttemptAt?: string;
+	arrivedAt?: string;
+	path?: string;
+	method?: string;
+	ip?: string;
+	callbackKind?: string;
 	error?: TunnelEventError;
 };
 
@@ -82,6 +110,12 @@ const tunnelErrors = defineSenlyErrors("tunnel", {
 const RUNTIME_TO_TUNNEL_TYPE: Record<string, TunnelEventType> = {
 	"tunnel.connected": "tunnel.connected",
 	"tunnel.disconnected": "tunnel.disconnected",
+	"tunnel.callback_queued": "tunnel.callback_queued",
+	"tunnel.callback_replayed": "tunnel.callback_replayed",
+	"tunnel.callback_refused": "tunnel.callback_refused",
+	"tunnel.callback_expired": "tunnel.callback_expired",
+	"tunnel.callback_dropped": "tunnel.callback_dropped",
+	"tunnel.page_while_down": "tunnel.page_while_down",
 	[PaymentProgress.PROMPT_REQUESTED]: "payment.prompt_requested",
 	[PaymentProgress.PROMPT_ACCEPTED]: "payment.prompt_accepted",
 	[PaymentProgress.PROMPT_REJECTED]: "payment.prompt_rejected",
@@ -228,6 +262,21 @@ export const toTunnelEvent = async (
 		return {
 			type,
 			data: { ...base, url: tunnel?.url, retryInMs: tunnel?.retryInMs },
+		};
+	}
+	if (RELAY_NOTICE_TYPES.has(type)) {
+		// SAFETY: the tunnel plugin emits relay notices with the fields of `RelayNoticeData`.
+		const notice = event.data as RelayNoticeData | null;
+		return {
+			type,
+			data: {
+				...base,
+				arrivedAt: notice?.arrivedAt,
+				path: notice?.path,
+				method: notice?.method,
+				ip: notice?.ip ?? undefined,
+				callbackKind: notice?.kind,
+			},
 		};
 	}
 

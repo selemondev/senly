@@ -83,7 +83,7 @@ export const json = (
 export const CONNECTED = {
 	state: "connected",
 	url: "https://pay-dev.example.com",
-	tunnelId: "tun_1",
+	workerName: "senly-app",
 	hostname: "pay-dev.example.com",
 };
 

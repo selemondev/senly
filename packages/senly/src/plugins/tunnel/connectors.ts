@@ -1,25 +1,25 @@
-import type { Connector } from "./cloudflared";
+import type { Relay } from "./client";
 
-const CONNECTORS = Symbol.for("senly.tunnel.connectors");
+const RELAYS = Symbol.for("senly.tunnel.relays");
 
 const STOP_SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
 
-const stopAll = (connectors: Map<string, Connector>) => {
-	for (const connector of connectors.values()) void connector.stop();
+const stopAll = (relays: Map<string, Relay>) => {
+	for (const relay of relays.values()) void relay.stop();
 };
 
-/** Process-wide tunnel connectors, kept on globalThis so `bun --hot` reloads share them and their exit handlers. */
-export const runningConnectors = (): Map<string, Connector> => {
+/** Process-wide tunnel relays, kept on globalThis so `bun --hot` reloads share them and their exit handlers. */
+export const runningRelays = (): Map<string, Relay> => {
 	const scope = globalThis as typeof globalThis & {
-		[CONNECTORS]?: Map<string, Connector>;
+		[RELAYS]?: Map<string, Relay>;
 	};
-	if (scope[CONNECTORS]) return scope[CONNECTORS];
-	const connectors = new Map<string, Connector>();
-	scope[CONNECTORS] = connectors;
-	process.on("exit", () => stopAll(connectors));
+	if (scope[RELAYS]) return scope[RELAYS];
+	const relays = new Map<string, Relay>();
+	scope[RELAYS] = relays;
+	process.on("exit", () => stopAll(relays));
 	for (const signal of STOP_SIGNALS) {
 		const onSignal = () => {
-			stopAll(connectors);
+			stopAll(relays);
 			process.off(signal, onSignal);
 			// Re-raise only when no other handler owns shutdown, so the default exit still happens.
 			if (process.listenerCount(signal) === 0)
@@ -27,5 +27,5 @@ export const runningConnectors = (): Map<string, Connector> => {
 		};
 		process.on(signal, onSignal);
 	}
-	return connectors;
+	return relays;
 };

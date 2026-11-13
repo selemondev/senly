@@ -503,6 +503,42 @@ describe("tunnel events stream", () => {
 		});
 	});
 
+	it.each([
+		"tunnel.callback_queued",
+		"tunnel.callback_replayed",
+		"tunnel.callback_refused",
+		"tunnel.callback_expired",
+		"tunnel.callback_dropped",
+		"tunnel.page_while_down",
+	])(
+		"streams %s with the path, source IP and first arrival time",
+		async (type) => {
+			const { app, runtimeEvents } = makeApp();
+			const reader = bodyReader(await openStream(app));
+
+			runtimeEvents.emit({
+				type,
+				data: {
+					arrivedAt: "2026-11-13T09:15:02.000Z",
+					path: "/api/billing/payment_intents/callback",
+					method: "POST",
+					ip: "203.0.113.5",
+					kind: "stk",
+				},
+			});
+			const text = await readUntil(reader, `event: ${type}`);
+			await reader.cancel();
+
+			expect(parseFrame(text, type)).toMatchObject({
+				arrivedAt: "2026-11-13T09:15:02.000Z",
+				path: "/api/billing/payment_intents/callback",
+				method: "POST",
+				ip: "203.0.113.5",
+				callbackKind: "stk",
+			});
+		},
+	);
+
 	it("replays the events after Last-Event-ID when a client reconnects", async () => {
 		const { app, context } = makeApp({ tunnelUrl: "https://dev.acme.com" });
 		const first = bodyReader(await openStream(app));

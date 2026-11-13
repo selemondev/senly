@@ -2,7 +2,7 @@ import { assign, createActor, type SnapshotFrom, setup } from "xstate";
 
 export interface TunnelConnection {
 	url: string;
-	tunnelId: string;
+	workerName: string;
 	hostname: string;
 }
 
