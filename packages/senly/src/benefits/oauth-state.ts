@@ -1,11 +1,7 @@
 import { Buffer } from "node:buffer";
-import {
-	createHash,
-	createHmac,
-	randomBytes,
-	timingSafeEqual,
-} from "node:crypto";
+import { createHash, createHmac, randomBytes } from "node:crypto";
 
+import { constantTimeEqual } from "@/core/security/constant-time";
 import { deriveInstanceKey } from "@/core/security/instance-key";
 
 const SEPARATOR = ".";
@@ -158,15 +154,7 @@ export const verifyOAuthState = (
 	const provided = state.slice(separatorIndex + 1);
 	const expected = sign(encoded, secret);
 
-	if (provided.length !== expected.length) return null;
-	if (
-		!timingSafeEqual(
-			Buffer.from(provided, "utf8"),
-			Buffer.from(expected, "utf8"),
-		)
-	) {
-		return null;
-	}
+	if (!constantTimeEqual(provided, expected)) return null;
 
 	const payload = decodePayload(encoded);
 	if (!payload) return null;
@@ -174,15 +162,6 @@ export const verifyOAuthState = (
 
 	const nonce = readCookie(cookieHeader, nonceCookieName(payload.provider));
 	if (!nonce) return null;
-	const nonceHash = hashNonce(nonce);
-	if (nonceHash.length !== payload.nonceHash.length) return null;
-	if (
-		!timingSafeEqual(
-			Buffer.from(nonceHash, "utf8"),
-			Buffer.from(payload.nonceHash, "utf8"),
-		)
-	) {
-		return null;
-	}
+	if (!constantTimeEqual(hashNonce(nonce), payload.nonceHash)) return null;
 	return payload;
 };
