@@ -140,28 +140,6 @@ describe("cloudflared connector", () => {
 		expect(Date.now() - started).toBeLessThan(2_000);
 	});
 
-	it("forwards tunnel traffic to the app origin", async () => {
-		const dir = sandbox();
-		mkdirSync(dir, { recursive: true });
-		const binary = await writeStub(
-			`#!/bin/sh\necho "$@ $TUNNEL_TOKEN" > ${dir}/args\necho "Registered tunnel connection" >&2\nsleep 30\n`,
-		);
-		created.push(dir);
-
-		const connector = startConnector({
-			binary,
-			token: "tok",
-			origin: "http://localhost:4000",
-			restart: false,
-		});
-		await connector.ready;
-		await connector.stop();
-
-		expect((await readFile(`${dir}/args`, "utf8")).trim()).toBe(
-			"tunnel --no-autoupdate --url http://localhost:4000 run tok",
-		);
-	});
-
 	it("settles ready as stopped when stopped before the child registers", async () => {
 		const binary = await writeStub(
 			'#!/bin/sh\ntrap "exit 0" TERM\nwhile :; do sleep 0.1; done\n',

@@ -54,7 +54,7 @@ export const cloudflare = (_options: CloudflarePluginOptions = {}) => {
 				"Tunnel plugin needs the app's local URL to forward callbacks to. Set SENLY_URL or baseURL in createSenly, such as http://localhost:3000.",
 			);
 		}
-		const origin = new URL(ctx.baseURL).origin;
+		const { origin, pathname: basePath } = new URL(ctx.baseURL);
 		const config = resolveTunnelConfig(ctx.appName);
 		const provisioned: TunnelProvisionResult = await provisionTunnel({
 			config,
@@ -72,6 +72,7 @@ export const cloudflare = (_options: CloudflarePluginOptions = {}) => {
 			binary,
 			token: provisioned.connectorToken,
 			origin,
+			basePath,
 			logger: ctx.logger,
 			onDisconnected: (retryInMs) => {
 				tunnel.send({ type: "DISCONNECTED" });

@@ -659,6 +659,10 @@ With `--json`, `listen` prints newline-delimited JSON: a `listening` document wi
 
 Payment events also carry `amount` (in the currency's minor unit), `currency`, `reference` and, when the payment came from a checkout, `checkoutSessionId`. If the dev server stops or restarts, `listen` exits with `1`; run it again once the server is back.
 
+The tunnel URL serves only the payment callback routes: `payment_intents/callback`, `providers/daraja/c2b/confirmation` and `providers/daraja/c2b/validation` under the app's base path. Every other path, including the test-clock routes, answers `404` there. `listen` and `trigger` reach the app through its local URL.
+
+The tunnel runs `cloudflared` 2026.11.0. A `cloudflared` on `PATH`, or the one `SENLY_TUNNEL_CLOUDFLARED_PATH` points to, is used as is. Otherwise the first start downloads that release into `~/.cache/senly/bin` and refuses a file whose SHA-256 differs from the pinned value.
+
 ### Forward events to a local route
 
 `listen --forward-to` sends every event the app records after it starts to a route in the app, such as a webhook handler, and prints one line per event with its type, id, the route's status code and the time it took.
