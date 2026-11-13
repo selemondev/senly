@@ -2,20 +2,6 @@
 	"$schema": "https://unpkg.com/knip@6/schema.json",
 	"ignoreDependencies": ["@senly/core"],
 	"workspaces": {
-		"apps/docs": {
-			"entry": [
-				"press.config.tsx",
-				"src/app.css",
-				"src/pages/**/*.{ts,tsx}",
-				"snippets/**/*.ts",
-				"e2e.config.ts",
-				"tests/**/*.e2e.ts",
-			],
-			"ignoreDependencies": ["@iconify-json/logos"],
-		},
-		"apps/docs/snippets/ui": {
-			"entry": ["react/*.tsx", "vue/*.vue", "svelte/*.svelte"],
-		},
 		"apps/ui-playground": {
 			"entry": ["e2e.config.ts", "tests/**/*.e2e.ts"],
 		},
