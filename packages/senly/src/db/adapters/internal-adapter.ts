@@ -113,7 +113,7 @@ import {
 } from "@/core/payments/initiation-attempt";
 import {
 	KES_MINOR_UNITS_PER_SHILLING,
-	minorUnitsToUnits,
+	minorUnitsToShillings,
 	refuseAmountAboveMpesaLimit,
 	refuseUnchargeableAmount,
 } from "@/core/payments/money-scale";
@@ -2578,11 +2578,6 @@ const subscriptionItemGone = (itemId: string) =>
 		404,
 	);
 
-// Trade-off: an adapter built without a registry applies the M-PESA rule to DARAJA and no rule to other providers.
-const assertDarajaChargeable = (provider: string, amount: number): void => {
-	if (provider === PaymentProviders.DARAJA) refuseUnchargeableAmount(amount);
-};
-
 export const createInternalAdapter = (
 	adapter: DBAdapter<SenlyOptions>,
 	options: {
@@ -2591,10 +2586,8 @@ export const createInternalAdapter = (
 		defaultBillingTimeZone?: string;
 		finalizationGraceMs?: number;
 		calculateLineTax?: LineTaxCalculator | undefined;
-		assertChargeable?: ((provider: string, amount: number) => void) | undefined;
 	} = {},
 ): InternalAdapter => {
-	const assertChargeable = options.assertChargeable ?? assertDarajaChargeable;
 	const defaultBillingTimeZone = resolveBillingTimeZone({
 		defaultTimeZone: options.defaultBillingTimeZone,
 	});
@@ -11693,7 +11686,7 @@ export const createInternalAdapter = (
 		) => {
 			const { currency, provider, ...rest } = intent;
 			if (!options?.receivedPayment) {
-				assertChargeable(provider, intent.amount);
+				refuseUnchargeableAmount(intent.amount);
 			}
 			const timestamps = createTimestampPair();
 
@@ -12207,7 +12200,6 @@ export const createInternalAdapter = (
 		sumReversedShillingsByPaymentIntent: async (
 			paymentIntentId,
 			excludeRefundId,
-			unit = KES_MINOR_UNITS_PER_SHILLING,
 		) => {
 			const groups = await countBy("refunds", "amount", [
 				{ field: "payment_intent_id", value: paymentIntentId },
@@ -12216,7 +12208,7 @@ export const createInternalAdapter = (
 			]);
 			return groups.reduce(
 				(sum, group) =>
-					sum + group.count * minorUnitsToUnits(Number(group.key), unit),
+					sum + group.count * minorUnitsToShillings(Number(group.key)),
 				0,
 			);
 		},

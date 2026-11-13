@@ -12,7 +12,9 @@ export const paymentReceiptSchema = defineTable(
 	{
 		id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
 		paymentProvider: column
-			.string("payment_provider", { length: 32 })
+			.enum("payment_provider", ["DARAJA"] as const, {
+				enumName: "provider_type",
+			})
 			.default("DARAJA")
 			.notNull(),
 		providerTransactionId: column

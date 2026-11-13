@@ -1,14 +1,13 @@
-import { Currency, RefundReason, RefundStatus } from "@senly/shared";
+import { Currency, Providers, RefundReason, RefundStatus } from "@senly/shared";
 import * as z from "zod";
 
 import { metadataSchema } from "@/core/utils/metadata";
-import { providerIdSchema } from "@/core/utils/provider-id";
 import { publicIdSchema } from "@/core/utils/public-id";
 
 import { lastErrorSchema } from "./payment-intent.schema";
 
 const CurrencySchema = z.enum(Currency);
-const PaymentProviderSchema = providerIdSchema;
+const PaymentProviderSchema = z.enum(Providers);
 const RefundReasonSchema = z.enum(RefundReason);
 const RefundStatusSchema = z.enum(RefundStatus);
 const RefundIdSchema = publicIdSchema("ref");

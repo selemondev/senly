@@ -15,6 +15,7 @@ import {
 	EventsEnum,
 	InvoiceStatus,
 	PaymentIntentStatus,
+	PaymentProviders,
 	RefundReason,
 	RefundStatus,
 } from "@senly/shared";
@@ -62,7 +63,7 @@ import {
 	settleIdempotencyFailure,
 	violatesConstraint,
 } from "@/core/idempotency";
-import { providerProfile } from "@/core/payments/provider-profile";
+import { isWholeShillingAmount } from "@/core/payments/money-scale";
 import { returnRefundBalance } from "@/core/payments/refund-balance";
 import {
 	failUnsentRefund,
@@ -74,6 +75,7 @@ import {
 	previousAttemptMetadata,
 	requeueStoredReversalResult,
 } from "@/core/payments/refund-reversal-claim";
+import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
 import {
 	currentReversalRequest,
 	recordRetiredReversalRequest,
@@ -527,10 +529,17 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 											{ refundable_amount: refundable },
 										);
 									}
-									providerProfile(
-										ctx.context.paymentRegistry,
-										intent.provider,
-									).amounts.assertRefundable(requestedAmount, refundable);
+									if (
+										intent.provider === PaymentProviders.DARAJA &&
+										requestedAmount !== refundable &&
+										!isWholeShillingAmount(requestedAmount)
+									) {
+										throw new ApiError(
+											`M-PESA reverses whole shillings only: refund amount ${requestedAmount} must be a multiple of 100, or the full refundable balance ${refundable}`,
+											"REFUND_AMOUNT_NOT_WHOLE_SHILLINGS",
+											400,
+										);
+									}
 									const refund = await ctx.context.internalAdapter.createRefund(
 										{
 											payment_intent_id,
@@ -926,10 +935,7 @@ export const processRefund = (rateLimiter: RateLimiters) =>
 					{
 						refund_id: result.id,
 						provider: result.provider,
-						provider_account_id: providerProfile(
-							ctx.context.paymentRegistry,
-							result.provider,
-						).accountId,
+						provider_account_id: DARAJA_PROVIDER_ACCOUNT_ID,
 					},
 					{ jobId: refundInitiationJobId(result.id, processingAttempt) },
 				);

@@ -222,7 +222,7 @@ export const renderExpression = (
 		const parsed = parsePortableRegexPattern(expression.pattern);
 		if (parsed) {
 			const literal = escapeLikeLiteral(parsed.literal);
-			const pattern = `${parsed.anchoredAtStart ? "" : "%"}${literal}${parsed.anchoredAtEnd ? "" : "%"}`;
+			const pattern = parsed.anchoredAtStart ? `${literal}%` : `%${literal}%`;
 			return `${operand(expression.expression)} like ${stringLiteral(dialect, pattern)} escape ${stringLiteral(dialect, "!")}`;
 		}
 		const operator = dialect === "postgres" ? "~" : "regexp";

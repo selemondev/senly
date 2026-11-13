@@ -1152,7 +1152,6 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 							internalAdapter,
 							queues,
 							{
-								paymentRegistry: deps.context.paymentRegistry,
 								before: pollStaleBefore,
 								limit: SCHEDULED_CHECK_BATCH_LIMIT,
 							},

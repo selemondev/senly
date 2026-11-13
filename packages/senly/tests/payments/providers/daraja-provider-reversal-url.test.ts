@@ -34,7 +34,7 @@ describe("Daraja provider reversal ResultURL", () => {
 			createDarajaClient({ baseURL: "https://acme.test/api/billing", fetch }),
 		);
 
-		await provider.refund!({
+		await provider.reverse!({
 			providerTransactionId: "QKA1234567",
 			amount: 10000,
 		});

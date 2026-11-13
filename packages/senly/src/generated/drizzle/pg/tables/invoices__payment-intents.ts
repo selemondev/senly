@@ -28,6 +28,7 @@ import {
 	invoicePartialPayments,
 	invoiceStatus,
 	paymentIntentStatus,
+	providerType,
 } from "../enums";
 import { customerSchema } from "./customers";
 import { paymentMethodSchema } from "./payment-methods";
@@ -240,7 +241,7 @@ export const paymentIntentSchema: any = pgTable(
 		amount: integer("amount").notNull(),
 		currency: currencyType("currency").notNull().default("KES"),
 		phoneNumber: varchar("phone_number", { length: 20 }).notNull(),
-		paymentProvider: varchar("payment_provider", { length: 32 })
+		paymentProvider: providerType("payment_provider")
 			.notNull()
 			.default("DARAJA"),
 		status: paymentIntentStatus("status")

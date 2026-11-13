@@ -1494,7 +1494,6 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 											apiVersion: ctx.context.version,
 											requestId: ctx.context.requestId ?? "",
 											refundUnapplied: false,
-											paymentRegistry: ctx.context.paymentRegistry,
 										},
 									),
 								{ requireTransaction: true },

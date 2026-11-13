@@ -53,7 +53,7 @@ describe.skipIf(skip !== null)(
 			kit.pool.query(
 				`insert into ledger_entries
 				   (id, entry_group_id, account, direction, amount, currency, source_type, source_id)
-				 select gen_random_uuid(), $1, (leg->>0), (leg->>1)::ledger_direction, (leg->>2)::int, 'KES', 'manual', 'tamper'
+				 select gen_random_uuid(), $1, (leg->>0)::ledger_account, (leg->>1)::ledger_direction, (leg->>2)::int, 'KES', 'manual', 'tamper'
 				   from jsonb_array_elements($2::jsonb) as leg`,
 				[groupId, JSON.stringify(legs)],
 			);

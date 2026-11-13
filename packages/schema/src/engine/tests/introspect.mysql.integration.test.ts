@@ -28,10 +28,6 @@ const skip = oracleUnavailableReason();
 
 // A backslash label exercises both the COLUMN_TYPE and the CHECK_CLAUSE escaping.
 const Kind = { plain: "plain", slash: "a\\b" } as const;
-const Account = {
-	mpesa: "MPESA_CLEARING",
-	revenue: "REVENUE",
-} as const;
 
 const tablesWith = (options: {
 	onDelete: "cascade" | "restrict";
@@ -715,54 +711,6 @@ describe.skipIf(skip !== undefined)(
 					{ table_name: "pets", owner: "app" },
 				]);
 			});
-		});
-
-		it("rebuilds a partial unique key around a retype of the column its predicate reads", async () => {
-			const entries = (retyped: boolean) =>
-				buildSchema({
-					tables: {
-						entries: defineTable(
-							"entries",
-							{
-								id: column.id(),
-								account: retyped
-									? column.string("account", { length: 64 }).notNull()
-									: column.enumOf("account", Account).notNull(),
-								sourceId: column.string("source_id", { length: 64 }).notNull(),
-							},
-							(table) => ({
-								clearing: unique("entries_source_clearing_idx")
-									.on(table.sourceId)
-									.when(
-										retyped
-											? table.account.matches("_CLEARING$")
-											: table.account.eq("MPESA_CLEARING"),
-									),
-							}),
-						),
-					},
-				});
-			await apply(await plan(entries(false)));
-			await mysql.connection.query(
-				"insert into `entries` (`account`, `source_id`) values ('MPESA_CLEARING', 'a')",
-			);
-
-			const migration = await plan(entries(true), true);
-			expect(migration.refusals).toEqual([]);
-			expect(ddl(migration).map((entry) => entry.sql)).toContainEqual(
-				"alter table `entries` drop check `senly_enum_entries_account`;",
-			);
-			await apply(migration);
-
-			expect(await plan(entries(true), true)).toEqual(upToDate);
-			await expect(
-				mysql.connection.query(
-					"insert into `entries` (`account`, `source_id`) values ('FAKEPAY_CLEARING', 'a')",
-				),
-			).rejects.toMatchObject({ code: "ER_DUP_ENTRY" });
-			await mysql.connection.query(
-				"insert into `entries` (`account`, `source_id`) values ('FAKEPAYXCLEARING', 'a')",
-			);
 		});
 	},
 );

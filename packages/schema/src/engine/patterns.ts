@@ -19,11 +19,10 @@ export const isPortableSqlText = (value: string): boolean => {
 
 export interface PortableRegexPattern {
 	anchoredAtStart: boolean;
-	anchoredAtEnd: boolean;
 	literal: string;
 }
 
-/** Parses the only regex form both engines can lower: one escaped literal substring, optionally anchored at either end. */
+/** Parses the only regex form both engines can lower: one escaped literal substring, optionally start-anchored. */
 export const parsePortableRegexPattern = (
 	pattern: string,
 ): PortableRegexPattern | undefined => {
@@ -33,7 +32,6 @@ export const parsePortableRegexPattern = (
 	if (index === pattern.length) return undefined;
 
 	let literal = "";
-	let anchoredAtEnd = false;
 	for (; index < pattern.length; index += 1) {
 		const character = pattern[index] as string;
 		if (character === "\\") {
@@ -43,14 +41,10 @@ export const parsePortableRegexPattern = (
 			index += 1;
 			continue;
 		}
-		if (character === "$" && index === pattern.length - 1 && literal !== "") {
-			anchoredAtEnd = true;
-			continue;
-		}
 		if (REGEX_META.includes(character)) return undefined;
 		literal += character;
 	}
-	return { anchoredAtStart, anchoredAtEnd, literal };
+	return { anchoredAtStart, literal };
 };
 
 /** Escape a literal for a LIKE expression that declares `ESCAPE '!'`. */

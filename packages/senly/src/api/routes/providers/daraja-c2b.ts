@@ -850,7 +850,6 @@ const confirmMatchedDarajaC2BPaymentOnce = async (
 						apiVersion: ctx.context.version,
 						requestId: `c2b:${result.callback.transaction_id}`,
 						refundUnapplied: paymentIntentSucceeded,
-						paymentRegistry: ctx.context.paymentRegistry,
 					},
 				);
 				const currentInvoice =

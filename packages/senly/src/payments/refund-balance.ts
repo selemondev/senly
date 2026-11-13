@@ -57,7 +57,6 @@ export const reclaimRefundBalance = async (
 	adapter: DBAdapter,
 	refund: RefundBalanceRow,
 	writer: { apiVersion: string; requestId?: string | null },
-	clearingAccount?: string,
 ): Promise<{
 	reclaimed: number;
 	shortfall: number;
@@ -80,7 +79,6 @@ export const reclaimRefundBalance = async (
 			refundId: refund.id,
 			paymentIntentId: refund.payment_intent_id,
 			amount: returned.amount,
-			clearingAccount,
 		},
 		writer,
 	);

@@ -16,7 +16,11 @@ import {
 } from "drizzle-orm/pg-core";
 import { uuidv7 } from "uuidv7";
 
-import { providerCallbackKind, providerCallbackOutcome } from "../enums";
+import {
+	providerCallbackKind,
+	providerCallbackOutcome,
+	providerType,
+} from "../enums";
 import { paymentIntentSchema } from "./invoices__payment-intents";
 import { paymentReceiptSchema } from "./payment-receipts";
 import { providerEventRecordSchema } from "./provider-event-records";
@@ -29,7 +33,7 @@ export const providerCallbackSchema: any = pgTable(
 			.primaryKey()
 			.notNull()
 			.$defaultFn(() => uuidv7()),
-		provider: varchar("provider", { length: 32 }).notNull().default("DARAJA"),
+		provider: providerType("provider").notNull().default("DARAJA"),
 		route: varchar("route", { length: 255 }).notNull(),
 		kind: providerCallbackKind("kind").notNull().default("unknown"),
 		sourceIp: varchar("source_ip", { length: 64 }),

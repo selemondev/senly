@@ -11,7 +11,6 @@ import { createDarajaProvider } from "@/core/payments/providers/daraja-provider"
 import { createDarajaClient } from "@/core/providers/daraja/client";
 import type { PaymentIntentResponse } from "@/core/schemas";
 import type { InternalQueues } from "@/core/types/queues.interface";
-import { testProviderBase } from "@/test-support/provider-fixtures";
 
 const fakeProvider = (
 	id: string,
@@ -19,10 +18,7 @@ const fakeProvider = (
 ): PaymentProvider => {
 	const set = new Set(capabilities);
 	return {
-		...testProviderBase(id),
 		id: id as PaymentProvider["id"],
-		displayName: id,
-		accountId: "test",
 		capabilities: () => capabilities,
 		supports: (capability) => set.has(capability),
 		initiate: async () => {},
@@ -100,7 +96,7 @@ describe("ProviderRegistry", () => {
 		try {
 			registry.assertSupports(
 				PaymentProviders.DARAJA,
-				ProviderCapability.REFUND,
+				ProviderCapability.REVERSE,
 			);
 			throw new Error("expected assertSupports to throw");
 		} catch (error) {
@@ -119,53 +115,6 @@ describe("ProviderRegistry", () => {
 
 		expect(registry.resolve(PaymentProviders.DARAJA)).toBe(second);
 		expect(registry.list()).toHaveLength(1);
-	});
-});
-
-describe("ProviderRegistry.register guards", () => {
-	test("refuses a clearing account that belongs to another provider", () => {
-		const registry = new ProviderRegistry().register(
-			fakeProvider(PaymentProviders.DARAJA, []),
-		);
-		const taken = {
-			...fakeProvider("AIRTEL_MONEY", []),
-			clearingAccount: `${PaymentProviders.DARAJA}_CLEARING`,
-		};
-
-		expect(() => registry.register(taken)).toThrow(
-			/already belongs to provider DARAJA/,
-		);
-		expect(registry.has("AIRTEL_MONEY")).toBe(false);
-	});
-
-	test("lets a provider register again with its own clearing account", () => {
-		const registry = new ProviderRegistry()
-			.register(fakeProvider("AIRTEL_MONEY", []))
-			.register(fakeProvider("AIRTEL_MONEY", []));
-
-		expect(registry.list()).toHaveLength(1);
-	});
-
-	test.each([
-		["empty", ""],
-		["blank", "   "],
-		["longer than 64 characters", "a".repeat(65)],
-	])("refuses an account ID that is %s", (_label, accountId) => {
-		expect(() =>
-			new ProviderRegistry().register({
-				...fakeProvider("AIRTEL_MONEY", []),
-				accountId,
-			}),
-		).toThrow(/account ID/i);
-	});
-
-	test("accepts an account ID of exactly 64 characters", () => {
-		const registry = new ProviderRegistry().register({
-			...fakeProvider("AIRTEL_MONEY", []),
-			accountId: "a".repeat(64),
-		});
-
-		expect(registry.has("AIRTEL_MONEY")).toBe(true);
 	});
 });
 

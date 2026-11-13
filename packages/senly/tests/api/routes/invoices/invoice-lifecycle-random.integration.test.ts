@@ -142,7 +142,7 @@ describe.skipIf(skip !== null)(
 			} as unknown as PaymentContext;
 			vi.spyOn(paymentRegistry, "assertSupports").mockReturnValue({
 				initiate: async () => {},
-				refund: async () => ({
+				reverse: async () => ({
 					accepted: true,
 					originatorConversationId: `oc_${randomUUID()}`,
 					conversationId: `c_${randomUUID()}`,

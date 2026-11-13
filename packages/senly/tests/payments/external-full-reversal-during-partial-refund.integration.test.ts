@@ -157,7 +157,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				}),
 			);
 			vi.spyOn(paymentRegistry, "assertSupports").mockReturnValue({
-				refund: async () => {
+				reverse: async () => {
 					const originator = `oc_${randomUUID()}`;
 					return {
 						accepted: true,
