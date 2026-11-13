@@ -180,10 +180,7 @@ const createAgentAuditLog = async (
 const expireAgentOrder = (ctx: AgentRouteContext, order: AgentOrderRecord) =>
 	expireAgentOrderWithAudit(ctx.context, order, {
 		actor_type: AuditActor.API,
-		ip_address:
-			ctx.request?.headers.get("x-forwarded-for") ??
-			ctx.request?.headers.get("x-real-ip") ??
-			undefined,
+		ip_address: getAuditIpAddress(ctx.request, ctx.context.options),
 		user_agent: ctx.request?.headers.get("user-agent") ?? undefined,
 	});
 
