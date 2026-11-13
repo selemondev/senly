@@ -36,7 +36,7 @@ export type PaymentProgressDetails = {
 export type PaymentProgressResource = Pick<PaymentIntentResponse, "id"> &
 	Partial<Pick<PaymentIntentResponse, "amount" | "currency" | "last_error">>;
 
-const MASK = "••••";
+export const MASK = "••••";
 
 /** Masks an M-PESA phone number to its local prefix and last four digits: `254712343813` → `07••••3813`. */
 export const maskPhoneNumber = (phone: string): string => {

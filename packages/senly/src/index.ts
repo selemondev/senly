@@ -8,6 +8,7 @@ export const schema = schemaModule;
 export const shared = sharedModule;
 export const webhooks = webhooksModule;
 
+export { redactMaskedPayerPhone } from "./payments/receipt-payer-phone";
 export { createSenly, createSenlyEndpoint } from "./init";
 export { DEFAULT_VERSION } from "./utils/version";
 export type { SenlyOptions } from "./types/init";
