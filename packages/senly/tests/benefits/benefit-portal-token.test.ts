@@ -48,6 +48,13 @@ describe("benefit-portal-token", () => {
 		expect(verifyBenefitPortalToken(undefined, SECRET)).toBeNull();
 	});
 
+	it("rejects a signature of the right length made of multi-byte characters", () => {
+		const token = signBenefitPortalToken(claims, SECRET);
+		const signature = token.slice(token.lastIndexOf(".") + 1);
+		const forged = `${token.slice(0, token.lastIndexOf(".") + 1)}${"é".repeat(signature.length)}`;
+		expect(verifyBenefitPortalToken(forged, SECRET)).toBeNull();
+	});
+
 	it("rejects the old stateless customer-id token", () => {
 		expect(
 			verifyBenefitPortalToken(

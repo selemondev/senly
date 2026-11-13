@@ -1,6 +1,6 @@
-import { Buffer } from "node:buffer";
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHmac } from "node:crypto";
 
+import { constantTimeEqual } from "@/core/security/constant-time";
 import { deriveInstanceKey } from "@/core/security/instance-key";
 
 const SEPARATOR = ".";
@@ -50,10 +50,7 @@ export const verifyCustomerPortalToken = (
 		return null;
 	}
 	const expected = sign(token.slice(0, token.lastIndexOf(SEPARATOR)), secret);
-	if (
-		provided.length !== expected.length ||
-		!timingSafeEqual(Buffer.from(provided), Buffer.from(expected))
-	) {
+	if (!constantTimeEqual(provided, expected)) {
 		return null;
 	}
 	return { sessionId, customerId, expiresAt: Number(expiry) };
