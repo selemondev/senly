@@ -52,6 +52,7 @@ export const resendAdapter = (options: ResendAdapterOptions): EmailAdapter => {
 	const client = options.client ?? new Resend(options.apiKey);
 
 	return {
+		provider: "resend",
 		async send(message): Promise<SendResult> {
 			try {
 				const params = normalizeSendParams("Resend", message);

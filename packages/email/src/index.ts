@@ -28,6 +28,8 @@ export interface SendResult {
 }
 
 export interface EmailAdapter<TResult = SendResult> {
+	/** Provider name reported in telemetry; built-in adapters set it, custom adapters may omit it. */
+	provider?: string;
 	send(params: Readonly<SendParams>): Promise<TResult>;
 }
 

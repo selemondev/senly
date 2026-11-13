@@ -29,6 +29,7 @@ export const inboundAdapter = (
 	});
 
 	return {
+		provider: "inbound",
 		async send(message): Promise<SendResult> {
 			try {
 				const params = normalizeSendParams("Inbound", message);

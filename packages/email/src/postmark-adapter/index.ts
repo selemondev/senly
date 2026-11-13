@@ -26,6 +26,7 @@ export const postmarkAdapter = (
 	const client = new postmark.ServerClient(options.serverToken);
 
 	return {
+		provider: "postmark",
 		async send(message): Promise<SendResult> {
 			try {
 				const params = normalizeSendParams("Postmark", message);
