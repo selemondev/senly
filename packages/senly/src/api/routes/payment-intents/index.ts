@@ -2673,6 +2673,7 @@ export const receiveDarajaCallback = () =>
 					const settlement = await settleC2BConfirmationBody(
 						ctx,
 						result.c2b_settlement,
+						result.c2b_payer_msisdn,
 					);
 					callbackOutcome = {
 						...callbackOutcome,

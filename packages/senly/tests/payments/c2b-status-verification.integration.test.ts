@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
 import { CollectionMethod, PaymentProviders } from "@senly/shared";
 import { Redis } from "ioredis";
@@ -663,6 +665,59 @@ describe.skipIf(skip !== null)(
 				transactions: (await settled(invoice.id)).transactions,
 				receipts: (await unverifiedReceipts()).map((r) => r.verification),
 			}).toEqual({ invoice: "OPEN", transactions: 0, receipts: [] });
+		});
+
+		const HASHED_PAYER = createHash("sha256")
+			.update("254700000001")
+			.digest("hex");
+
+		const confirmHashedPaybill = async (
+			transId: string,
+			debitParty: string,
+		) => {
+			const invoice = await seedOpenInvoice(5_000);
+			await callRoute(
+				receiveDarajaC2BConfirmation(),
+				"/providers/daraja/c2b/confirmation",
+				{
+					TransactionType: "Pay Bill",
+					TransID: transId,
+					TransTime: "20261105120000",
+					TransAmount: "50",
+					BusinessShortCode: "600000",
+					BillRefNumber: "NO-SUCH-REF",
+					InvoiceNumber: "",
+					OrgAccountBalance: "",
+					ThirdPartyTransID: "",
+					MSISDN: HASHED_PAYER,
+					FirstName: "",
+					MiddleName: "",
+					LastName: "",
+				},
+			);
+			const job = await queuedVerification(transId);
+			await verify(job, async () => `oc_${transId}`);
+			const result = statusResult(`oc_${transId}`, transId, {});
+			result.Result.ResultParameters.ResultParameter.find(
+				(item) => item.Key === "DebitPartyName",
+			)!.Value = debitParty;
+			await deliverResult(result);
+			return invoice;
+		};
+
+		test("a hashed-MSISDN receipt confirmed with the matching full DebitPartyName number stores that number as the normalized payer", async () => {
+			await confirmHashedPaybill("QKHASHCF01", "254700000001 - Wanjiru");
+
+			expect(await payerColumns("QKHASHCF01")).toMatchObject({
+				payer_phone_number: HASHED_PAYER,
+				normalized_payer_phone_number: "254700000001",
+			});
+		});
+
+		test("a hashed-MSISDN receipt whose DebitPartyName number hashes differently is never confirmed", async () => {
+			await confirmHashedPaybill("QKHASHCF02", "254711999888 - Impostor");
+
+			expect(await payerColumns("QKHASHCF02")).toBeUndefined();
 		});
 
 		const contradictedReceipt = (transId: string) => ({

@@ -25,7 +25,10 @@ import { confirmPaymentIntent } from "@/core/api/routes/payment-intents/index";
 import { recoverPulledC2BTransaction } from "@/core/api/routes/providers/daraja-c2b";
 import { senlySchema } from "@/core/db/schema";
 import { stripPrefix } from "@/core/db/utils";
-import { creditPaymentReceipt } from "@/core/payments/credit-payment-receipt";
+import {
+	creditPaymentReceipt,
+	findStkPaymentIntentForReceipt,
+} from "@/core/payments/credit-payment-receipt";
 import { initiationAttempt } from "@/core/payments/initiation-attempt";
 import {
 	resolveReversalTransactionId,
@@ -322,7 +325,7 @@ describe.skipIf(skip !== null)(
 			{
 				case: "visible digits that fit the intent phone",
 				mask: (phone: string) => `${phone.slice(0, 6)}***${phone.slice(9)}`,
-				claimed: true,
+				claimed: false,
 			},
 			{
 				case: "visible digits that differ from the intent phone",
@@ -374,6 +377,39 @@ describe.skipIf(skip !== null)(
 				);
 			},
 		);
+
+		test("a hashed-MSISDN receipt confirmed with a full payer number claims only the STK intent of that phone", async () => {
+			const customer = await seedCustomer();
+			const invoiceId = await seedOpenInvoice(customer.id, 2_600);
+			const stk = await seedStkIntent(customer, invoiceId, 2_600);
+			const intent = await settleByStatusQuery(stk);
+			const phone = customer.phone_number!.replace("+", "");
+			const receipt = {
+				provider_transaction_id: "QKCONF0001",
+				payment_reference: stkAccountReference(intent),
+				amount: 2_600,
+				payer_phone_number:
+					"2b2a5c0e1e4e0b3b6f7d4f2a8c9e1d3f5a7b9c0d2e4f6a8b0c1d3e5f7a9b1c3d",
+				payer_phone_number_is_masked: true,
+				provider_recorded_at: Math.floor(Date.now() / 1000),
+			};
+
+			const found = (normalized: string | null) =>
+				findStkPaymentIntentForReceipt(kit.adapter, {
+					...receipt,
+					normalized_payer_phone_number: normalized,
+				});
+
+			expect({
+				confirmedSamePhone: await found(phone),
+				confirmedOtherPhone: await found("254711999888"),
+				unconfirmed: await found(null),
+			}).toEqual({
+				confirmedSamePhone: stk.id,
+				confirmedOtherPhone: null,
+				unconfirmed: null,
+			});
+		});
 
 		test("a hashed-MSISDN paybill receipt is neither claimed by a refund nor creditable on top of the STK payment", async () => {
 			const customer = await seedCustomer();

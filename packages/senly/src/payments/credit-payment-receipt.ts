@@ -101,7 +101,6 @@ export const findStkPaymentIntentForReceipt = async (
 		| "provider_transaction_id"
 		| "payment_reference"
 		| "amount"
-		| "payer_phone_number"
 		| "normalized_payer_phone_number"
 		| "payer_phone_number_is_masked"
 	> & { provider_recorded_at: Date | number },
@@ -621,7 +620,6 @@ export const creditPaymentReceipt = async (
 						provider_transaction_id: row.provider_transaction_id,
 						payment_reference: row.payment_reference,
 						amount: row.amount,
-						payer_phone_number: row.payer_phone_number,
 						normalized_payer_phone_number: row.normalized_payer_phone_number,
 						payer_phone_number_is_masked: row.payer_phone_number_is_masked,
 						provider_recorded_at: row.provider_recorded_at,

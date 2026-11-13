@@ -108,6 +108,7 @@ import {
 	maskedPhoneMatches,
 	normalizePhoneNumber,
 	normalizeShortCode,
+	tryNormalizePhoneNumber,
 } from "./utils";
 
 export type StkCallbackRejection =
@@ -132,6 +133,7 @@ export type ProcessDarajaCallbackResult =
 			duplicate?: boolean;
 			transaction_id?: string;
 			c2b_settlement?: C2BCallbackBody;
+			c2b_payer_msisdn?: string;
 			refund_id?: string;
 			refund_result_queued?: boolean;
 			provider_event_record_id?: string;
@@ -528,7 +530,7 @@ const TEMPORARY_RESULT_CODES = new Set<number | string>([
 ]);
 
 type C2BStatusVerdict =
-	| { kind: "confirmed"; settlement: C2BCallbackBody }
+	| { kind: "confirmed"; settlement: C2BCallbackBody; payer_msisdn?: string }
 	| { kind: "contradicted" }
 	| { kind: "unchecked" };
 
@@ -576,12 +578,16 @@ const judgeC2BConfirmation = (
 		if (comparison === "mismatch") return { kind: "contradicted" };
 		if (comparison === "unknown") return { kind: "unchecked" };
 	}
+	const payerMsisdn = debitParty
+		? tryNormalizePhoneNumber(debitParty.split("-")[0]?.trim() ?? "")
+		: null;
 	return {
 		kind: "confirmed",
 		settlement: {
 			...confirmation,
 			TransAmount: minorUnitsToShillingText(result.amount),
 		},
+		...(payerMsisdn ? { payer_msisdn: payerMsisdn } : {}),
 	};
 };
 
@@ -979,6 +985,7 @@ export const processTransactionStatusResult = async (
 			received: true as const,
 			matched: true,
 			c2b_settlement: verdict.settlement,
+			c2b_payer_msisdn: verdict.payer_msisdn,
 			result,
 		};
 	}

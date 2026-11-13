@@ -1,10 +1,6 @@
-import {
-	maskedPhoneMatches,
-	tryNormalizePhoneNumber,
-} from "@/core/providers/daraja/utils";
+import { tryNormalizePhoneNumber } from "@/core/providers/daraja/utils";
 
 type ReceiptPayerPhone = {
-	payer_phone_number: string | null;
 	normalized_payer_phone_number: string | null;
 	payer_phone_number_is_masked: boolean;
 };
@@ -20,8 +16,5 @@ export const receiptPayerFitsIntentPhone = (
 			(intentPhone ? tryNormalizePhoneNumber(intentPhone) : null)
 		);
 	}
-	if (!receipt.payer_phone_number_is_masked) return true;
-	return mode === "lenient"
-		? true
-		: maskedPhoneMatches(receipt.payer_phone_number, intentPhone);
+	return mode === "lenient" || !receipt.payer_phone_number_is_masked;
 };

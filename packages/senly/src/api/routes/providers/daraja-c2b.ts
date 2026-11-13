@@ -1095,8 +1095,19 @@ const resolveC2BPaymentPhoneNumber = async (
 export const settleC2BConfirmationBody = async (
 	ctx: GenericEndpointContext,
 	body: C2BCallbackBody,
+	confirmedPayerMsisdn?: string,
 ): Promise<PulledRecoveryOutcome> => {
-	const result = await processC2BConfirmation(ctx.context, body);
+	const processed = await processC2BConfirmation(ctx.context, body);
+	const result =
+		confirmedPayerMsisdn && !processed.callback.normalized_msisdn
+			? {
+					...processed,
+					callback: {
+						...processed.callback,
+						normalized_msisdn: confirmedPayerMsisdn,
+					},
+				}
+			: processed;
 
 	if (result.receipt_conflicting) {
 		ctx.context.logger.error(
