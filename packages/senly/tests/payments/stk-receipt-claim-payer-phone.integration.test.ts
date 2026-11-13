@@ -22,6 +22,7 @@ import { recoverPulledC2BTransaction } from "@/core/api/routes/providers/daraja-
 import { stripPrefix } from "@/core/db/utils";
 import {
 	stkAccountReference,
+	resolveReversalTransactionId,
 	stkReceiptNumber,
 } from "@/core/payments/stk-receipt";
 import { createQueues } from "@/core/queue/queues/queue.config";
@@ -349,7 +350,7 @@ describe.skipIf(skip !== null)(
 			}).toEqual({ reversed: ["QKOWNPHONE"], receiptNumber: "QKOWNPHONE" });
 		});
 
-		test("a receipt whose payer phone is masked still matches the STK payment by AccountReference and amount", async () => {
+		test("a receipt whose payer phone is masked and unconfirmed is not claimed as the STK payment's receipt", async () => {
 			const { intent } = await seedPaidStkPayment(2_600);
 			const intentId = stripPrefix(intent.id);
 
@@ -363,7 +364,42 @@ describe.skipIf(skip !== null)(
 			expect({
 				holder: await receiptHolder("QKMASKED01"),
 				receiptNumber: await storedReceiptNumber(intentId),
-			}).toEqual({ holder: intentId, receiptNumber: "QKMASKED01" });
+			}).toEqual({ holder: null, receiptNumber: null });
+		});
+
+		test("a masked receipt whose full payer number was confirmed is claimed by the STK payment with that phone", async () => {
+			const { intent, ownMsisdn } = await seedPaidStkPayment(2_600);
+			const intentId = stripPrefix(intent.id);
+			await kit.internalAdapter.createPaymentReceipt({
+				provider: PaymentProviders.DARAJA,
+				provider_transaction_id: "QKMASKED02",
+				payment_reference: stkAccountReference(intent),
+				amount: 2_600,
+				provider_transaction_time: "",
+				provider_recorded_at: Math.floor(Date.now() / 1000),
+				receiver_account_id: "600000",
+				payer_phone_number: "2547 ***** 126",
+				normalized_payer_phone_number: ownMsisdn,
+				payer_phone_number_is_masked: true,
+				raw_payload: {},
+			} as never);
+
+			const resolved = await resolveReversalTransactionId(
+				context,
+				kit.adapter,
+				intent,
+				{ apiVersion: DEFAULT_VERSION },
+			);
+
+			expect({
+				resolved,
+				holder: await receiptHolder("QKMASKED02"),
+				receiptNumber: await storedReceiptNumber(intentId),
+			}).toEqual({
+				resolved: "QKMASKED02",
+				holder: intentId,
+				receiptNumber: "QKMASKED02",
+			});
 		});
 	},
 );
