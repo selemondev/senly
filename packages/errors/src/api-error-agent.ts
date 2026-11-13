@@ -768,6 +768,10 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		"Refund the customer balance instead; this payment went to the balance when its invoice was voided.",
 		"Do not resend; the voided invoice's payments are in the customer balance, so refund from the balance.",
 	),
+	REFUND_INITIATOR_NOT_CONFIGURED: refusal(
+		"Set DARAJA_INITIATOR_NAME and DARAJA_SECURITY_CREDENTIAL (or DARAJA_INITIATOR_PASSWORD) on the server, restart it, then send the refund again.",
+		"Do not retry until the server operator sets the Daraja initiator name and a security credential; the refund was not created.",
+	),
 	REFUND_ALREADY_SUCCEEDED: refusal(
 		"Show the refund as succeeded; the money is already returned.",
 		"Do not retry; the refund already succeeded.",
