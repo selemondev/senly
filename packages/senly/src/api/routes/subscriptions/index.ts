@@ -132,6 +132,7 @@ import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
 import type { PaymentContext } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
+import { longestTrialPeriodDays } from "@/core/utils/trial";
 
 import { createPaymentEndpoint } from "../..";
 import { scheduleSubscriptionPhases } from "../subscription-schedules";
@@ -745,7 +746,7 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 											type: "integer",
 											minimum: 0,
 											description:
-												"Number of trial days before the first charge. Cannot be sent with trial_end.",
+												"Number of trial days before the first charge. Without it, the longest trial_period_days among the items' prices applies. Cannot be sent with trial_end.",
 										},
 										trial_end: {
 											type: "integer",
@@ -1032,7 +1033,7 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 						}
 						const startsTrial =
 							trial_end !== undefined ||
-							(trial_period_days ?? prices[0]?.trial_period_days ?? 0) > 0;
+							(trial_period_days ?? longestTrialPeriodDays(prices) ?? 0) > 0;
 
 						if (
 							collection_method === "CHARGE_AUTOMATICALLY" &&

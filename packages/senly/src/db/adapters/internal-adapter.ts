@@ -335,6 +335,7 @@ import {
 	normalizeCheckoutBaseUrl,
 } from "@/core/utils/checkout-links";
 import type { Metadata } from "@/core/utils/metadata";
+import { longestTrialPeriodDays } from "@/core/utils/trial";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 
 import { getAdapterOperations } from "../hooks";
@@ -7971,11 +7972,11 @@ export const createInternalAdapter = (
 					);
 				}
 
-				const firstPrice = priceMap.get(subscription.items[0]!.price_id)!;
 				const trialDays =
 					subscription.trial_period_days ??
-					firstPrice.trial_period_days ??
-					null;
+					longestTrialPeriodDays(
+						subscription.items.map((item) => priceMap.get(item.price_id)!),
+					);
 
 				const zone = resolveBillingTimeZone({
 					customerTimeZone: customer.time_zone,

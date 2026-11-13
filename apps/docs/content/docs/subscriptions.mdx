@@ -24,10 +24,11 @@ const subscription = await billing.subscriptions.create(
 
 | The subscription starts | When                                                        |
 | ----------------------- | ----------------------------------------------------------- |
-| `TRIALING`              | `trial_period_days` is set.                                 |
+| `TRIALING`              | `trial_period_days` is set, or an item's price has one.     |
 | `ACTIVE`                | `collection_method` is `SEND_INVOICE`.                      |
 | `INCOMPLETE`            | `collection_method` is `CHARGE_AUTOMATICALLY`, the default. |
 
+- Without `trial_period_days` or `trial_end`, the trial lasts as long as the longest `trial_period_days` among the item prices, whatever the order of the items. `trial_period_days` in the request replaces it.
 - The first invoice is finalized in the same request: it takes its [invoice number](/docs/invoices) and spends the [customer balance](/docs/customer-balance) first.
 - An `INCOMPLETE` subscription turns `ACTIVE` once the first invoice is paid. A first invoice the balance covers in full is `PAID` at once, and no payment prompt is sent.
 - An `INCOMPLETE` subscription still unpaid after 23 hours turns `INCOMPLETE_EXPIRED`.
