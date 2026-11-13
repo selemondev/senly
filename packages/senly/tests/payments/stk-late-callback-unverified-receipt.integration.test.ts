@@ -489,6 +489,81 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			},
 		);
 
+		test("a CreditPartyName with no space around the dash still confirms the receipt for the shortcode", async () => {
+			const { intentId, checkout, merchant } =
+				await onTimeSuccessCallback("TKNOSPACE1");
+			const outcome = await deliverStatusResult("oc_1", {
+				...completedResult("TKNOSPACE1"),
+				CreditPartyName: "600000-SHOP",
+			});
+			await runQueued(checkout, merchant);
+			const after = await kit.internalAdapter.findPaymentIntentById(intentId);
+
+			expect(outcome.matched).toBe(true);
+			expect(stkReceiptNumber(after!)).toBe("TKNOSPACE1");
+		});
+
+		test("a CreditPartyName without a parseable number leaves the receipt unconfirmed instead of contradicted, so a later Result can still confirm it", async () => {
+			const { intentId, checkout, merchant } =
+				await onTimeSuccessCallback("TKGARBLED1");
+			const garbled = await deliverStatusResult("oc_1", {
+				...completedResult("TKGARBLED1"),
+				CreditPartyName: "SHOP LTD",
+			});
+			await runQueued(checkout, merchant);
+			const afterGarbled =
+				await kit.internalAdapter.findPaymentIntentById(intentId);
+			const later = await deliverStatusResult("oc_1", {
+				...completedResult("TKGARBLED1"),
+				CreditPartyName: "600000 - SHOP",
+			});
+			await runQueued(checkout, merchant);
+			const afterLater =
+				await kit.internalAdapter.findPaymentIntentById(intentId);
+
+			expect({
+				garbled: garbled.matched === false ? garbled.rejection : "matched",
+				storedAfterGarbled: stkReceiptNumber(afterGarbled!),
+				later: later.matched,
+				storedAfterLater: stkReceiptNumber(afterLater!),
+			}).toEqual({
+				garbled: "stk_receipt_not_confirmed",
+				storedAfterGarbled: null,
+				later: true,
+				storedAfterLater: "TKGARBLED1",
+			});
+		});
+
+		test.each([
+			{ party: "5123456 - SHOP", matched: true },
+			{ party: "600000 - SHOP", matched: true },
+			{ party: "174379 - OTHER SHOP", matched: false },
+		])(
+			"in till mode a Transaction Status Result crediting $party is confirmed: $matched",
+			async ({ party, matched }) => {
+				context.options.daraja = {
+					transactionType: "till",
+					tillNumber: "5123456",
+				};
+				try {
+					const { intentId, checkout, merchant } =
+						await onTimeSuccessCallback("TKTILLMODE");
+					const outcome = await deliverStatusResult("oc_1", {
+						...completedResult("TKTILLMODE"),
+						CreditPartyName: party,
+					});
+					await runQueued(checkout, merchant);
+					const after =
+						await kit.internalAdapter.findPaymentIntentById(intentId);
+
+					expect(outcome.matched).toBe(matched);
+					expect(stkReceiptNumber(after!)).toBe(matched ? "TKTILLMODE" : null);
+				} finally {
+					context.options.daraja = undefined;
+				}
+			},
+		);
+
 		test("storing a confirmed receipt emits payment_intent.updated with the previous provider_metadata", async () => {
 			const { intentId, checkout, merchant } =
 				await onTimeSuccessCallback("TKEVENT001");

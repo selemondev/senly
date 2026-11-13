@@ -653,7 +653,8 @@ const judgeStkReceipt = (
 	if (status !== "completed") return "contradicted";
 	const creditParty = result.result_parameters.CreditPartyName;
 	if (creditParty !== undefined) {
-		const receiver = creditParty.split("-")[0]?.trim();
+		const receiver = creditParty.split("-")[0]?.trim() ?? "";
+		if (!/^\d{5,10}$/.test(receiver)) return "unchecked";
 		const tillNumber =
 			daraja?.transactionType === "till" ? daraja.tillNumber.trim() : null;
 		if (receiver !== normalizeShortCode() && receiver !== tillNumber) {
