@@ -31,7 +31,10 @@ import {
 	stkReceiptNumber,
 } from "@/core/payments/stk-receipt";
 import { isConflictingC2BReceipt } from "@/core/providers/daraja/status-query";
-import { tryNormalizePhoneNumber } from "@/core/providers/daraja/utils";
+import {
+	maskedPhoneMatches,
+	tryNormalizePhoneNumber,
+} from "@/core/providers/daraja/utils";
 import type {
 	EventResponse,
 	PaymentIntentResponse,
@@ -101,6 +104,7 @@ export const findStkPaymentIntentForReceipt = async (
 		| "provider_transaction_id"
 		| "payment_reference"
 		| "amount"
+		| "payer_phone_number"
 		| "normalized_payer_phone_number"
 		| "payer_phone_number_is_masked"
 	> & { provider_recorded_at: Date | number },
@@ -159,10 +163,14 @@ export const findStkPaymentIntentForReceipt = async (
 				: stkAccountReference({ id: String(candidate.id) }) ===
 						receipt.payment_reference &&
 					(candidate.completed_at ?? candidate.updated_at) >= lookbackFrom &&
-					(receipt.payer_phone_number_is_masked ||
-						!receipt.normalized_payer_phone_number ||
-						receipt.normalized_payer_phone_number ===
-							tryNormalizePhoneNumber(candidate.phone_number));
+					(receipt.normalized_payer_phone_number
+						? receipt.normalized_payer_phone_number ===
+							tryNormalizePhoneNumber(candidate.phone_number)
+						: !receipt.payer_phone_number_is_masked ||
+							maskedPhoneMatches(
+								receipt.payer_phone_number,
+								candidate.phone_number,
+							));
 			if (matched) matches.push(String(candidate.id));
 			if (matches.length > 1) return null;
 		}
@@ -616,6 +624,7 @@ export const creditPaymentReceipt = async (
 					provider_transaction_id: row.provider_transaction_id,
 					payment_reference: row.payment_reference,
 					amount: row.amount,
+					payer_phone_number: row.payer_phone_number,
 					normalized_payer_phone_number: row.normalized_payer_phone_number,
 					payer_phone_number_is_masked: row.payer_phone_number_is_masked,
 					provider_recorded_at: row.provider_recorded_at,

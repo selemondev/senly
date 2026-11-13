@@ -316,6 +316,57 @@ describe.skipIf(skip !== null)(
 			});
 		});
 
+		test.each([
+			{
+				case: "visible digits that fit the intent phone",
+				mask: (phone: string) => `${phone.slice(0, 6)}***${phone.slice(9)}`,
+				claimed: true,
+			},
+			{
+				case: "visible digits that differ from the intent phone",
+				mask: (phone: string) => `254711***${phone.slice(9)}`,
+				claimed: false,
+			},
+		])(
+			"a paybill record with a masked MSISDN of $case $claimed claims the STK payment",
+			async ({ mask, claimed }) => {
+				const customer = await seedCustomer();
+				const invoiceId = await seedOpenInvoice(customer.id, 2_600);
+				const stk = await seedStkIntent(customer, invoiceId, 2_600);
+				const intent = await settleByStatusQuery(stk);
+				const transId = claimed ? "QKMASKOK01" : "QKMASKBAD1";
+
+				await outcomeOf(
+					recoverPulledC2BTransaction({ context } as never, {
+						transaction_id: transId,
+						trx_date: "",
+						transaction_at: Date.now(),
+						msisdn: mask(customer.phone_number!.replace("+", "")),
+						transaction_type: "Pay Bill Online",
+						bill_ref_number: stkAccountReference(intent),
+						amount: 2_600,
+					}),
+				);
+
+				const { rows } = await kit.pool.query<{
+					payment_intent_id: string | null;
+				}>(
+					"select payment_intent_id from payment_receipts where provider_transaction_id = $1",
+					[transId],
+				);
+				expect({
+					receipts: rows.map((row) => row.payment_intent_id),
+					receiptOnIntent: stkReceiptNumber(
+						(await kit.internalAdapter.findPaymentIntentById(stk.id))!,
+					),
+				}).toEqual(
+					claimed
+						? { receipts: [stk.id], receiptOnIntent: transId }
+						: { receipts: [null], receiptOnIntent: null },
+				);
+			},
+		);
+
 		test("a refund of an STK payment settled by the status query reverses its stored paybill receipt", async () => {
 			const customer = await seedCustomer();
 			const invoiceId = await seedOpenInvoice(customer.id, 2_600);
