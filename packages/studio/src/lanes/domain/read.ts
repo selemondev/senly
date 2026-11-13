@@ -3,6 +3,7 @@ import {
 	dunningEpisodeEnd,
 	maxDunningAttempts,
 	plannedDunningRetries,
+	redactMaskedPayerPhone,
 	resolveBillingTimeZone,
 } from "@senly/core";
 import type { ResolvedDunningConfig } from "@senly/core";
@@ -2501,7 +2502,9 @@ const toReceiptSummary = (
 	amount: row.amount,
 	currency: row.currency,
 	payerName: receiptPayerName(row),
-	payerPhone: row.payer_phone_number,
+	payerPhone: row.payer_phone_number_is_masked
+		? redactMaskedPayerPhone(row.payer_phone_number)
+		: row.payer_phone_number,
 	payerPhoneMasked: row.payer_phone_number_is_masked,
 	paybill: row.receiver_account_id,
 	invoiceId:

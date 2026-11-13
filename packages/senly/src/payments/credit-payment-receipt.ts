@@ -26,8 +26,10 @@ import { getAdapterOperations } from "@/core/db/hooks";
 import { addPrefix, stripPrefix, toUnix } from "@/core/db/utils";
 import { quantizeToShillingMinorUnits } from "@/core/payments/money-scale";
 import { isUnverifiedPaymentReceipt } from "@/core/payments/payment-receipt-state";
-import { maskPhoneNumber } from "@/core/payments/progress-events";
-import { receiptPayerFitsIntentPhone } from "@/core/payments/receipt-payer-phone";
+import {
+	receiptPayerFitsIntentPhone,
+	receiptPayerPhoneDisplay,
+} from "@/core/payments/receipt-payer-phone";
 import {
 	stkAccountReference,
 	stkReceiptNumber,
@@ -271,11 +273,7 @@ export const toPaymentReceiptResponse = (
 	receipt_number: receipt.provider_transaction_id,
 	account_reference: receipt.payment_reference,
 	payer_name: payerName(receipt),
-	payer_phone_number: receipt.payer_phone_number_is_masked
-		? receipt.payer_phone_number
-		: maskPhoneNumber(
-				receipt.normalized_payer_phone_number ?? receipt.payer_phone_number,
-			),
+	payer_phone_number: receiptPayerPhoneDisplay(receipt),
 	status: paymentReceiptStatus(receipt, links),
 	invoice_id: receipt.matched_invoice_id
 		? addPrefix("invoices", receipt.matched_invoice_id)
