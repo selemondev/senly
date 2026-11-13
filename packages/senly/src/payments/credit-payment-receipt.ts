@@ -5,6 +5,7 @@ import {
 	InvoiceStatus,
 	PaymentIntentStatus,
 	PaymentProviders,
+	ProviderCallbackKind,
 	Transaction,
 	TransactionStatus,
 	toKenyanPhoneNumber,
@@ -171,7 +172,67 @@ export const findStkPaymentIntentForReceipt = async (
 		if (page.length < STK_CANDIDATE_PAGE) break;
 		afterId = String(page[page.length - 1]!.id);
 	}
-	return matches.length === 1 ? matches[0]! : null;
+	if (matches.length !== 1) return null;
+	const reportedBy = await findMany(
+		"provider_callbacks",
+		[
+			{ field: "kind", value: ProviderCallbackKind.STK },
+			{ field: "result_code", value: "0" },
+			{ field: "receipt_number", value: receipt.provider_transaction_id },
+		],
+		{ limit: 20 },
+	);
+	const reportedEvents = await findMany(
+		"provider_event_records",
+		[
+			{ field: "event_type", value: "stk.callback" },
+			{
+				field: "raw_payload",
+				value: receipt.provider_transaction_id,
+				operator: "contains",
+			},
+		],
+		{ limit: 20 },
+	);
+	const reportedIds = [...reportedBy, ...reportedEvents].flatMap((row) =>
+		row.payment_intent_id ? [stripPrefix(String(row.payment_intent_id))] : [],
+	);
+	const reportedRefs = reportedBy.flatMap((row) =>
+		row.provider_reference ? [String(row.provider_reference)] : [],
+	);
+	const statusFilter: Where = {
+		field: "status",
+		value: [...statuses],
+		operator: "in",
+	};
+	const pendingOwners = [
+		...(reportedIds.length
+			? await findMany("payment_intents", [
+					{ field: "id", value: reportedIds, operator: "in" },
+					statusFilter,
+				])
+			: []),
+		...(reportedRefs.length
+			? await findMany("payment_intents", [
+					{
+						field: "provider_transaction_id",
+						value: reportedRefs,
+						operator: "in",
+					},
+					statusFilter,
+				])
+			: []),
+	];
+	const ownedElsewhere = pendingOwners.some((owner) => {
+		const stored = stkReceiptNumber({
+			provider_metadata: owner.provider_metadata,
+		});
+		return (
+			(stored === null || stored === receipt.provider_transaction_id) &&
+			stripPrefix(String(owner.id)) !== stripPrefix(matches[0]!)
+		);
+	});
+	return ownedElsewhere ? null : matches[0]!;
 };
 
 export const paymentReceiptStatus = (
