@@ -12,6 +12,7 @@ import { toPaymentEndpoints } from "../api/payment-endpoints";
 import { enqueueWebhookDeliveriesForEvent } from "../api/utils/dispatch-webhooks";
 import { emitEvent } from "../api/utils/emit-events";
 import { setInvoiceExternalReference } from "../invoices/external-references";
+import { ingestProviderCallback } from "../payments/provider-callback";
 import { bullmq, isUnrecoverableError } from "../queue/bullmq";
 import { enqueueEmail } from "../queue/queues/jobs";
 import { failFastConnection } from "../queue/queues/queue.config";
@@ -442,6 +443,14 @@ const buildPluginContext = <Options extends SenlyOptions>(
 					invoiceId,
 					reference,
 				);
+			},
+		},
+		paymentProviders: {
+			register(provider) {
+				runtimeCtx.paymentRegistry.register(provider);
+			},
+			receiveCallback(providerId, request) {
+				return ingestProviderCallback(runtimeCtx, providerId, request);
 			},
 		},
 	};
