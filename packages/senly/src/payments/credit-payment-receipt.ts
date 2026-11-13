@@ -26,15 +26,12 @@ import { addPrefix, stripPrefix, toUnix } from "@/core/db/utils";
 import { quantizeToShillingMinorUnits } from "@/core/payments/money-scale";
 import { isUnverifiedPaymentReceipt } from "@/core/payments/payment-receipt-state";
 import { maskPhoneNumber } from "@/core/payments/progress-events";
+import { receiptPayerFitsIntentPhone } from "@/core/payments/receipt-payer-phone";
 import {
 	stkAccountReference,
 	stkReceiptNumber,
 } from "@/core/payments/stk-receipt";
 import { isConflictingC2BReceipt } from "@/core/providers/daraja/status-query";
-import {
-	maskedPhoneMatches,
-	tryNormalizePhoneNumber,
-} from "@/core/providers/daraja/utils";
 import type {
 	EventResponse,
 	PaymentIntentResponse,
@@ -109,6 +106,7 @@ export const findStkPaymentIntentForReceipt = async (
 		| "payer_phone_number_is_masked"
 	> & { provider_recorded_at: Date | number },
 	statuses: ReadonlyArray<PaymentIntentStatus> = STK_RECEIPT_STATUSES,
+	phoneMatch: "strict" | "lenient" = "strict",
 ): Promise<string | null> => {
 	const recordedAtMs =
 		typeof receipt.provider_recorded_at === "number"
@@ -163,14 +161,11 @@ export const findStkPaymentIntentForReceipt = async (
 				: stkAccountReference({ id: String(candidate.id) }) ===
 						receipt.payment_reference &&
 					(candidate.completed_at ?? candidate.updated_at) >= lookbackFrom &&
-					(receipt.normalized_payer_phone_number
-						? receipt.normalized_payer_phone_number ===
-							tryNormalizePhoneNumber(candidate.phone_number)
-						: !receipt.payer_phone_number_is_masked ||
-							maskedPhoneMatches(
-								receipt.payer_phone_number,
-								candidate.phone_number,
-							));
+					receiptPayerFitsIntentPhone(
+						receipt,
+						candidate.phone_number,
+						phoneMatch,
+					);
 			if (matched) matches.push(String(candidate.id));
 			if (matches.length > 1) return null;
 		}
@@ -620,15 +615,20 @@ export const creditPaymentReceipt = async (
 						row.provider_transaction_id,
 					)
 				)?.payment_intent_id ??
-				(await findStkPaymentIntentForReceipt(adapter, {
-					provider_transaction_id: row.provider_transaction_id,
-					payment_reference: row.payment_reference,
-					amount: row.amount,
-					payer_phone_number: row.payer_phone_number,
-					normalized_payer_phone_number: row.normalized_payer_phone_number,
-					payer_phone_number_is_masked: row.payer_phone_number_is_masked,
-					provider_recorded_at: row.provider_recorded_at,
-				}));
+				(await findStkPaymentIntentForReceipt(
+					adapter,
+					{
+						provider_transaction_id: row.provider_transaction_id,
+						payment_reference: row.payment_reference,
+						amount: row.amount,
+						payer_phone_number: row.payer_phone_number,
+						normalized_payer_phone_number: row.normalized_payer_phone_number,
+						payer_phone_number_is_masked: row.payer_phone_number_is_masked,
+						provider_recorded_at: row.provider_recorded_at,
+					},
+					undefined,
+					"lenient",
+				));
 			if (recordedBy) {
 				const paymentIntentId = addPrefix(
 					"payment_intents",

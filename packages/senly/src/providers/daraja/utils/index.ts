@@ -1,4 +1,5 @@
 import { Buffer } from "node:buffer";
+import { createHash } from "node:crypto";
 
 import { ApiError, createProviderError } from "@senly/errors";
 import { PaymentProviders } from "@senly/shared";
@@ -58,19 +59,39 @@ const canonicalMaskedMsisdn = (shown: string) => {
 	return compact;
 };
 
+const MSISDN_DIGITS = 12;
+
+export const comparePhones = (
+	shownPhone: string | null | undefined,
+	otherPhone: string | null | undefined,
+): "match" | "mismatch" | "unknown" => {
+	const shown = canonicalMaskedMsisdn(shownPhone?.trim() ?? "");
+	const other = canonicalMaskedMsisdn(otherPhone?.trim() ?? "");
+	if (shown.length !== MSISDN_DIGITS || other.length !== MSISDN_DIGITS) {
+		return "unknown";
+	}
+	for (let i = 0; i < MSISDN_DIGITS; i += 1) {
+		if (shown[i] !== other[i] && shown[i] !== "*" && other[i] !== "*") {
+			return "mismatch";
+		}
+	}
+	return "match";
+};
+
 export const maskedPhoneMatches = (
 	shownPhone: string | null | undefined,
 	otherPhone: string | null | undefined,
-): boolean => {
-	const shown = canonicalMaskedMsisdn(shownPhone?.trim() ?? "");
-	const other = canonicalMaskedMsisdn(otherPhone?.trim() ?? "");
-	if (!shown || shown.length !== other.length) return false;
-	for (let i = 0; i < shown.length; i += 1) {
-		if (shown[i] !== other[i] && shown[i] !== "*" && other[i] !== "*") {
-			return false;
-		}
-	}
-	return true;
+): boolean => comparePhones(shownPhone, otherPhone) === "match";
+
+export const hashedMsisdnMatches = (
+	hash: string,
+	phone: string,
+): "match" | "mismatch" | "unknown" => {
+	const full = tryNormalizePhoneNumber(phone);
+	if (!full || /[*]/.test(phone)) return "unknown";
+	return createHash("sha256").update(full).digest("hex") === hash.toLowerCase()
+		? "match"
+		: "mismatch";
 };
 
 export const normalizePhoneNumber = (phoneNumber: string): string => {
