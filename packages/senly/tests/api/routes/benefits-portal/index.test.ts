@@ -223,7 +223,7 @@ describe("GET /benefits/:token (portal summary)", () => {
 		expect(err.errorCode).toBe("BENEFIT_PORTAL_SESSION_EXPIRED");
 	});
 
-	it("rejects a token whose session was revoked with 401 BENEFIT_PORTAL_SESSION_EXPIRED", async () => {
+	it("rejects a token whose session was revoked with 404 BENEFIT_PORTAL_NOT_FOUND", async () => {
 		const endpoint = retrieveBenefitPortal(stubRateLimiters);
 		const err = await expectApiError(() =>
 			endpoint({
@@ -245,8 +245,8 @@ describe("GET /benefits/:token (portal summary)", () => {
 				asResponse: true,
 			}),
 		);
-		expect(err.statusCode).toBe(401);
-		expect(err.errorCode).toBe("BENEFIT_PORTAL_SESSION_EXPIRED");
+		expect(err.statusCode).toBe(404);
+		expect(err.errorCode).toBe("BENEFIT_PORTAL_NOT_FOUND");
 	});
 
 	it("rejects a token signed for a session that does not exist with 404", async () => {

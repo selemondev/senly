@@ -57,9 +57,7 @@ export const checkBenefitPortalToken = async (
 	if (!session || session.expires_at !== claims.expiresAt) {
 		return { status: "invalid" };
 	}
-	if (session.revoked_at !== null) {
-		return { status: "expired", expiresAt: session.expires_at };
-	}
+	if (session.revoked_at !== null) return { status: "invalid" };
 
 	const customer = await ctx.internalAdapter.findCustomerById(
 		session.customer_id,

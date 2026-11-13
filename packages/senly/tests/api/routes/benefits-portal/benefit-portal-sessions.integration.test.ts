@@ -95,7 +95,7 @@ describe.skipIf(unavailable !== null)(
 			]);
 		}, 120_000);
 
-		it("a revoked session answers 401 BENEFIT_PORTAL_SESSION_EXPIRED on the portal and on file downloads, and a second revoke changes nothing", async () => {
+		it("a revoked session answers 404 BENEFIT_PORTAL_NOT_FOUND on the portal and on file downloads, and a second revoke changes nothing", async () => {
 			const buyer = await customer();
 			const session = await sessionFor(buyer.id);
 
@@ -119,12 +119,12 @@ describe.skipIf(unavailable !== null)(
 			expect(revoked.json.revoked_at).toEqual(expect.any(Number));
 			expect(again.json.revoked_at).toBe(revoked.json.revoked_at);
 			expect([opened.status, opened.json.error.code]).toEqual([
-				401,
-				"BENEFIT_PORTAL_SESSION_EXPIRED",
+				404,
+				"BENEFIT_PORTAL_NOT_FOUND",
 			]);
 			expect([download.status, download.json.error.code]).toEqual([
-				401,
-				"BENEFIT_PORTAL_SESSION_EXPIRED",
+				404,
+				"BENEFIT_PORTAL_NOT_FOUND",
 			]);
 		}, 120_000);
 
