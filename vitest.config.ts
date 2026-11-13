@@ -11,6 +11,7 @@ const frameworkProjects =
 		: [];
 
 const packedProjects =
+	process.env.SENLY_PACKED === "1" &&
 	resolve(process.cwd()) === resolve(repoRoot)
 		? [
 				{
