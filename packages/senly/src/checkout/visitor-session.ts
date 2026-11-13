@@ -210,19 +210,6 @@ const openVisitorSession = async (
 	ctx: EndpointCtx,
 	input: Parameters<typeof createCheckoutSessionForVisitor>[1],
 ): Promise<CheckoutSessionResponse> => {
-	const productIds = new Set<string>();
-	for (const item of input.line_items) {
-		const price = await ctx.context.internalAdapter.findPriceById(
-			item.price_id,
-		);
-		if (price) productIds.add(price.product_id);
-	}
-	const benefits =
-		input.mode === "PAYMENT"
-			? await ctx.context.internalAdapter.findBenefitsForProducts([
-					...productIds,
-				])
-			: [];
 	return createCheckoutSessionRecord(ctx, {
 		mode: input.mode,
 		buyer: {
@@ -240,9 +227,6 @@ const openVisitorSession = async (
 		trial_period_days: input.trial_period_days,
 		discount_id: null,
 		payment_link_id: input.payment_link_id,
-		metadata: {
-			...((input.metadata ?? {}) as Metadata),
-			_senly_benefit_ids: benefits.map((benefit) => benefit.id),
-		},
+		metadata: (input.metadata ?? {}) as Metadata,
 	});
 };

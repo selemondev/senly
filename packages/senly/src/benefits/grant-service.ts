@@ -443,22 +443,6 @@ export const grantBenefitsForPurchase = async (
 	}
 };
 
-export const retryBenefitsForPayment = async (
-	ctx: GrantContext,
-	input: { customerId: string; paymentIntentId: string },
-): Promise<void> => {
-	const grants = await ctx.internalAdapter.findBenefitGrantsByPaymentIntent(
-		input.paymentIntentId,
-	);
-	if (grants.length === 0) return;
-
-	await grantBenefitsForPurchase(ctx, {
-		customerId: input.customerId,
-		benefitIds: grants.map((grant) => grant.benefit_id),
-		paymentIntentId: input.paymentIntentId,
-	});
-};
-
 const revokeGrant = async (
 	ctx: GrantContext,
 	grant: BenefitGrantResponse,

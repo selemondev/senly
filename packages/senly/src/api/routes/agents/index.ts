@@ -3042,13 +3042,6 @@ export const createAgentOrderCheckoutSession = (rateLimiter: RateLimiters) =>
 								);
 								refuseAmountNotWholeShillings(order.total_amount);
 
-								const purchaseBenefits =
-									await ctx.context.internalAdapter.findBenefitsForProducts([
-										...new Set(
-											order.line_items.map((lineItem) => lineItem.product_id),
-										),
-									]);
-
 								const session =
 									await ctx.context.internalAdapter.createCheckoutSession({
 										agent_order_id: stripPrefix(order.id),
@@ -3066,9 +3059,6 @@ export const createAgentOrderCheckoutSession = (rateLimiter: RateLimiters) =>
 											...order.metadata,
 											agent_order_id: order.id,
 											agent_identity_id: order.agent_identity_id,
-											_senly_benefit_ids: purchaseBenefits.map(
-												(benefit) => benefit.id,
-											),
 										},
 										checkout: ctx.body.checkout,
 									});

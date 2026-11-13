@@ -812,7 +812,6 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 						);
 					}
 
-					const productIds = new Set<string>();
 					const subscriptionPrices = new Set<string>();
 					let subscriptionCadence: string | null = null;
 					for (const item of line_items) {
@@ -833,7 +832,6 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 							item.price_id,
 							price,
 						);
-						productIds.add(price.product_id);
 
 						if (
 							mode === CheckoutSessionMode.PAYMENT &&
@@ -917,12 +915,6 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 						);
 					}
 
-					const purchaseBenefits =
-						mode === CheckoutSessionMode.PAYMENT
-							? await ctx.context.internalAdapter.findBenefitsForProducts([
-									...productIds,
-								])
-							: [];
 					const session = await createCheckoutSessionRecord(
 						ctx,
 						{
@@ -944,12 +936,7 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 							trial_period_days: trial_period_days ?? null,
 							discount_id: presetDiscountId,
 							payment_link_id: null,
-							metadata: {
-								...metadata,
-								_senly_benefit_ids: purchaseBenefits.map(
-									(benefit) => benefit.id,
-								),
-							},
+							metadata: metadata ?? {},
 						},
 						async (created) => {
 							await completeIdempotencyRecord(ctx.context, {

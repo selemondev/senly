@@ -16037,7 +16037,6 @@ export const createInternalAdapter = (
 		completeOpenCheckoutSession: async (
 			sessionId: string,
 			completedAt: number,
-			metadata,
 			expectedDiscountId,
 		) => {
 			const result = await update(
@@ -16063,7 +16062,6 @@ export const createInternalAdapter = (
 				{
 					status: CheckoutSessionStatus.COMPLETE,
 					completed_at: new Date(completedAt * 1000),
-					...(metadata ? { metadata } : {}),
 				},
 			);
 
