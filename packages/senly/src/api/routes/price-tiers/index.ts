@@ -43,6 +43,7 @@ import {
 } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
+import { getAuditIpAddress } from "@/core/utils/request-ip";
 
 import { createPaymentEndpoint } from "../..";
 
@@ -558,10 +559,10 @@ export const createPriceTiers = (rateLimiter: RateLimiters) =>
 										after: { tiers: result.response.data },
 									},
 									api_version: event.api_version,
-									ip_address:
-										ctx.request?.headers.get("x-forwarded-for") ??
-										ctx.request?.headers.get("x-real-ip") ??
-										undefined,
+									ip_address: getAuditIpAddress(
+										ctx.request,
+										ctx.context.options,
+									),
 									user_agent:
 										ctx.request?.headers.get("user-agent") ?? undefined,
 									metadata: {
@@ -812,10 +813,10 @@ export const replacePriceTiers = (rateLimiter: RateLimiters) =>
 										after: { tiers: result.response.data },
 									},
 									api_version: event.api_version,
-									ip_address:
-										ctx.request?.headers.get("x-forwarded-for") ??
-										ctx.request?.headers.get("x-real-ip") ??
-										undefined,
+									ip_address: getAuditIpAddress(
+										ctx.request,
+										ctx.context.options,
+									),
 									user_agent:
 										ctx.request?.headers.get("user-agent") ?? undefined,
 									metadata: {
@@ -1151,10 +1152,10 @@ export const deletePriceTiers = (rateLimiter: RateLimiters) =>
 										before: { tiers: result.previousTiers },
 									},
 									api_version: event.api_version,
-									ip_address:
-										ctx.request?.headers.get("x-forwarded-for") ??
-										ctx.request?.headers.get("x-real-ip") ??
-										undefined,
+									ip_address: getAuditIpAddress(
+										ctx.request,
+										ctx.context.options,
+									),
 									user_agent:
 										ctx.request?.headers.get("user-agent") ?? undefined,
 									metadata: {

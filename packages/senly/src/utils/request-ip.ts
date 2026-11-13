@@ -125,6 +125,11 @@ export const getCallbackSourceIp = (
 	);
 };
 
+export const getAuditIpAddress = (
+	request: Request | undefined,
+	options?: TrustedIpOptions,
+): string | undefined => getCallbackSourceIp(request, options) ?? undefined;
+
 export const clientIpSourceProblem = (
 	options: TrustedIpOptions & Pick<SenlyOptions, "rateLimit">,
 ): string | null =>

@@ -44,6 +44,7 @@ import {
 import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
+import { getAuditIpAddress } from "@/core/utils/request-ip";
 
 import { createPaymentEndpoint } from "../..";
 
@@ -652,10 +653,10 @@ export const creditPaymentReceipt = (rateLimiter: RateLimiters) =>
 											},
 										},
 										api_version: ctx.context.version,
-										ip_address:
-											ctx.request?.headers.get("x-forwarded-for") ??
-											ctx.request?.headers.get("x-real-ip") ??
-											undefined,
+										ip_address: getAuditIpAddress(
+											ctx.request,
+											ctx.context.options,
+										),
 										user_agent:
 											ctx.request?.headers.get("user-agent") ?? undefined,
 										...(ctx.context.requestId
