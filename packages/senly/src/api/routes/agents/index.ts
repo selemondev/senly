@@ -18,6 +18,7 @@ import {
 	buildAgentQuoteSnapshot,
 	evaluateAgentAuthorizationPolicy,
 } from "@/core/agents/commerce";
+import { expireAgentOrder as expireAgentOrderWithAudit } from "@/core/agents/order-expiry";
 import {
 	AGENT_ORDER_APPROVE_SOURCES,
 	AGENT_ORDER_COMPLETE_SOURCES,
@@ -29,7 +30,6 @@ import {
 	getAgentApprovalUpdate,
 	getCheckoutCreatedAgentOrderUpdate,
 	getCompletedAgentOrderUpdate,
-	getExpiredAgentOrderUpdate,
 	getInitialAgentOrderState,
 	getRejectedAgentOrderUpdate,
 } from "@/core/agents/order-state-machine";
@@ -177,71 +177,15 @@ const createAgentAuditLog = async (
 	});
 };
 
-const expireAgentOrder = async (
-	ctx: AgentRouteContext,
-	order: AgentOrderRecord,
-) => {
-	const { result, event } = await atomicStateChange(
-		ctx.context.adapter,
-		ctx.context.internalAdapter,
-		{
-			execute: () =>
-				ctx.context.internalAdapter.updateAgentOrderIfStatus(
-					stripPrefix(order.id),
-					AGENT_ORDER_EXPIRE_SOURCES,
-					getExpiredAgentOrderUpdate(order),
-				),
-			event: (expiredOrder) =>
-				expiredOrder
-					? {
-							type: EventsEnum.AGENT_ORDER_UPDATED,
-							data: {
-								agent_order: expiredOrder,
-								previous_attributes: { status: order.status },
-							},
-							object_type: "agent_order",
-							object_id: stripPrefix(order.id),
-							api_version: ctx.context.version,
-							request_id: ctx.context.requestId,
-							idempotency_key: generateEventIdempotencyKey(
-								EventsEnum.AGENT_ORDER_UPDATED,
-								`${stripPrefix(order.id)}:approval-expired`,
-							),
-						}
-					: null,
-			afterEvent: async ({ result: expiredOrder, event }) => {
-				if (!expiredOrder) return;
-				await createAgentAuditLog(ctx, {
-					action: AuditAction.UPDATE,
-					object_type: "agent_order",
-					object_id: expiredOrder.id,
-					changes: { before: order, after: expiredOrder },
-					api_version: event.api_version,
-				});
-			},
-		},
-	);
-
-	if (result) {
-		await runPostCommitEffects(ctx, {
-			event,
-			scope: "agent.order.approval_expire",
-			task: async () => {
-				emitEvent(ctx.context, {
-					type: "agent_order.updated",
-					data: buildEventData({
-						domain: "agent_order",
-						action: "updated",
-						resource: result,
-						apiEvent: getAgentApiEventMeta(event),
-					}),
-				});
-			},
-		});
-	}
-
-	return result;
-};
+const expireAgentOrder = (ctx: AgentRouteContext, order: AgentOrderRecord) =>
+	expireAgentOrderWithAudit(ctx.context, order, {
+		actor_type: AuditActor.API,
+		ip_address:
+			ctx.request?.headers.get("x-forwarded-for") ??
+			ctx.request?.headers.get("x-real-ip") ??
+			undefined,
+		user_agent: ctx.request?.headers.get("user-agent") ?? undefined,
+	});
 
 export const createAgentIdentity = (rateLimiter: RateLimiters) =>
 	createPaymentEndpoint(

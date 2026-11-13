@@ -173,6 +173,13 @@ const SCHEDULERS: SchedulerDef[] = [
 		type: "checkout_session_expiry_sweep",
 	},
 	{
+		key: "agent-order-approval-expiry-sweep",
+		queue: "payment",
+		every: MINUTE_MS,
+		name: "expire-agent-order-approvals",
+		type: "agent_order_approval_expiry_sweep",
+	},
+	{
 		key: "dunning-retry-check",
 		queue: "subscription",
 		every: 15 * MINUTE_MS,
