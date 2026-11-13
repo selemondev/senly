@@ -194,7 +194,7 @@ export const CheckoutSessionPublicResponseSchema =
 				code: z.string(),
 				name: z.string().nullable(),
 				type: z.enum(["PERCENTAGE", "FIXED_AMOUNT"]),
-				value: z.number().int(),
+				value: z.number(),
 			})
 			.nullable()
 			.describe("The discount applied to the session, or null."),

@@ -33,6 +33,7 @@ export const discountSchema: any = pgTable(
 		description: text("description"),
 		type: discountType("type").notNull().default("FIXED_AMOUNT"),
 		value: integer("value").notNull(),
+		percentBasisPoints: integer("percent_basis_points"),
 		minimumAmount: integer("minimum_amount").notNull(),
 		maximumDiscountAmount: integer("maximum_discount_amount").notNull(),
 		maxUses: integer("max_uses"),

@@ -95,12 +95,21 @@ describe("productCreatePlan without a price", () => {
 		);
 	});
 
-	it.each(["-5", "101", "16.5", "abc", "16%"])(
+	it("sends a fractional tax rate as a number", () => {
+		expect(productCreatePlan({ ...named("Shuka"), tax: "7.5" })).toMatchObject({
+			kind: "single",
+			input: { tax: 7.5 },
+		});
+	});
+
+	it.each(["-5", "101", "16.555", "abc", "16%"])(
 		"refuses a tax rate of %j",
 		(tax) => {
 			expect(productCreatePlan({ ...named("Shuka"), tax })).toEqual({
 				kind: "invalid",
-				errors: { tax: "Enter a whole-number rate above 0, like 16" },
+				errors: {
+					tax: "Enter a rate from 0 to 100 with at most two decimals, like 7.5",
+				},
 				priceErrors: {},
 			});
 		},
@@ -208,7 +217,7 @@ describe("productCreatePlan without a price", () => {
 			kind: "invalid",
 			errors: {
 				name: "Enter a product name",
-				tax: "Enter a whole-number rate above 0, like 16",
+				tax: "Enter a rate from 0 to 100 with at most two decimals, like 7.5",
 				metadataRows: { "0": expect.any(String) },
 			},
 		});

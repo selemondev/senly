@@ -694,7 +694,7 @@ describe("catalog discount writes without an instance", () => {
 		);
 
 		expect(error.code).toBe("invalid_input");
-		expect(error.message).toMatch(/between 1 and 100/);
+		expect(error.message).toMatch(/between 0\.01 and 100/);
 		expect(calls).toEqual([]);
 	});
 

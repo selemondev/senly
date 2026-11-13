@@ -401,7 +401,7 @@ const CreateFields = ({
 					<TextField
 						name="value"
 						label={percentage ? "Percentage off" : "Amount off (KES)"}
-						inputMode={percentage ? "numeric" : "decimal"}
+						inputMode="decimal"
 						placeholder={percentage ? "20" : "0.00"}
 						value={values.value}
 						error={errors.value}

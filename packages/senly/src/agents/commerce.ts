@@ -15,6 +15,7 @@ import {
 	priceAvailability,
 	productNotActiveError,
 } from "@/core/prices/availability";
+import { productTaxPercent } from "@/core/utils/basis-points";
 
 import type { AgentLineItemSnapshot } from "../schemas";
 import type { PaymentContext } from "../types/context";
@@ -85,14 +86,14 @@ export const buildAgentQuoteSnapshot = async (
 		const line = calculateLineTax(
 			{
 				amount: price.unit_amount * lineItem.quantity,
-				taxRate: product.tax ?? 0,
+				taxRate: productTaxPercent(product),
 				productId: addPrefix("products", stripPrefix(product.id)),
 				priceId: addPrefix("prices", stripPrefix(price.id)),
 				currency: price.currency,
 			},
 			lineTaxCalculator(context.options),
 		);
-		taxRates.push(product.tax ?? 0);
+		taxRates.push(productTaxPercent(product));
 		snapshots.push({
 			price_id: stripPrefix(price.id),
 			product_id: stripPrefix(product.id),

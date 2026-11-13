@@ -2434,7 +2434,7 @@ export const discountSummarySchema = z.object({
 	code: z.string(),
 	name: z.string().nullable(),
 	type: discountTypeSchema,
-	value: z.number().int(),
+	value: z.number(),
 	duration: discountDurationSchema,
 	durationInMonths: z.number().int().nullable(),
 	maxUses: z.number().int().nullable(),

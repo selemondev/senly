@@ -25,6 +25,7 @@ export const discountSchema = defineTable(
 			.default("FIXED_AMOUNT")
 			.notNull(),
 		value: column.integer("value").notNull(),
+		percentBasisPoints: column.integer("percent_basis_points"),
 		minimumAmount: column.integer("minimum_amount").notNull(),
 		maximumDiscountAmount: column.integer("maximum_discount_amount").notNull(),
 		maxUses: column.integer("max_uses"),

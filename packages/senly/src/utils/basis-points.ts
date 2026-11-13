@@ -1,0 +1,58 @@
+export const BASIS_POINTS_PER_PERCENT = 100;
+export const BASIS_POINTS_DENOMINATOR = 10_000;
+
+export const percentToBasisPoints = (percent: number): number =>
+	Math.round(percent * BASIS_POINTS_PER_PERCENT);
+
+export const basisPointsToPercent = (basisPoints: number): number =>
+	basisPoints / BASIS_POINTS_PER_PERCENT;
+
+export const hasAtMostTwoDecimals = (percent: number): boolean =>
+	Number.isFinite(percent) &&
+	percentToBasisPoints(percent) / BASIS_POINTS_PER_PERCENT === percent;
+
+export const floorShareOfAmount = (amount: number, percent: number): number => {
+	const scaled = BigInt(amount) * BigInt(percentToBasisPoints(percent));
+	const denominator = BigInt(BASIS_POINTS_DENOMINATOR);
+	return Number(scaled / denominator - (scaled % denominator < 0n ? 1n : 0n));
+};
+
+export const productTaxPercent = (
+	product:
+		| {
+				tax?: number | null | undefined;
+				tax_basis_points?: number | null | undefined;
+		  }
+		| null
+		| undefined,
+): number =>
+	product?.tax_basis_points != null
+		? basisPointsToPercent(product.tax_basis_points)
+		: (product?.tax ?? 0);
+
+export const productTaxColumns = (
+	percent: number,
+): { tax: number; tax_basis_points: number } => ({
+	tax: Math.round(percent),
+	tax_basis_points: percentToBasisPoints(percent),
+});
+
+export const discountValue = (discount: {
+	type?: string;
+	value?: number;
+	percent_basis_points?: number | null | undefined;
+}): number =>
+	discount.type === "PERCENTAGE" && discount.percent_basis_points != null
+		? basisPointsToPercent(discount.percent_basis_points)
+		: (discount.value ?? 0);
+
+export const discountValueColumns = (
+	type: string,
+	value: number,
+): { value: number; percent_basis_points?: number } =>
+	type === "PERCENTAGE"
+		? {
+				value: Math.max(1, Math.round(value)),
+				percent_basis_points: percentToBasisPoints(value),
+			}
+		: { value };

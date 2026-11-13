@@ -38,6 +38,23 @@ describe("calculateDiscountAmount", () => {
 		expect(calculateDiscountAmount(percent(100), 777)).toBe(777);
 	});
 
+	test("a fractional percentage discount takes its exact share, floored to a whole minor unit", () => {
+		expect(calculateDiscountAmount(percent(12.5), 8_000)).toBe(1_000);
+		expect(calculateDiscountAmount(percent(12.5), 1_005)).toBe(125);
+		expect(calculateDiscountAmount(percent(0.01), 1_000_000)).toBe(100);
+		expect(calculateDiscountAmount(percent(99.99), 10_000)).toBe(9_999);
+	});
+
+	test("a whole percentage discount takes the same amount as before basis points", () => {
+		for (const rate of [1, 7, 10, 16, 33, 50, 100]) {
+			for (const base of [1, 3, 99, 1_005, 8_000, 123_457]) {
+				expect(calculateDiscountAmount(percent(rate), base)).toBe(
+					Math.floor((base * rate) / 100),
+				);
+			}
+		}
+	});
+
 	test("a fixed discount larger than the base is cut to the base", () => {
 		expect(calculateDiscountAmount(fixed(500), 300)).toBe(300);
 		expect(calculateDiscountAmount(fixed(500), 800)).toBe(500);
@@ -90,6 +107,60 @@ describe("priceInvoiceLines", () => {
 		expect(pricing.lines.map((l) => l.tax_amount)).toEqual([54, 53, 53]);
 		expect(pricing.tax).toBe(160);
 		expect(pricing.total).toBe(999 + 160);
+	});
+
+	test("a 7.5% tax on a 10,000 line is exactly 750", () => {
+		expect(priceInvoiceLines([line(10_000, 7.5)], 0)).toEqual({
+			lines: [{ amount: 10_000, discount_amount: 0, tax_amount: 750 }],
+			subtotal: 10_000,
+			discount: 0,
+			tax: 750,
+			total: 10_750,
+		});
+	});
+
+	test("a 12.5% discount on an 8,000 line is exactly 1,000", () => {
+		const discount = calculateDiscountAmount(
+			{ type: "PERCENTAGE", value: 12.5, maximum_discount_amount: null },
+			8_000,
+		);
+
+		expect(priceInvoiceLines([line(8_000, 16)], discount)).toEqual({
+			lines: [{ amount: 8_000, discount_amount: 1_000, tax_amount: 1_120 }],
+			subtotal: 8_000,
+			discount: 1_000,
+			tax: 1_120,
+			total: 8_120,
+		});
+	});
+
+	test("a fractional rate rounds the shared tax half away from zero, like a whole rate", () => {
+		expect(taxes([line(10, 7.5)])).toEqual([1]);
+		expect(taxes([line(6, 7.5)])).toEqual([0]);
+		expect(taxes([line(7, 7.5)])).toEqual([1]);
+		expect(taxes([line(-10, 7.5)])).toEqual([-1]);
+		expect(taxes([line(1_001, 7.5)])).toEqual([75]);
+		expect(taxes([line(333, 7.5), line(333, 7.5), line(333, 7.5)])).toEqual([
+			25, 25, 25,
+		]);
+		expect(taxes([line(100, 7.5), line(100, 7.5), line(101, 7.5)])).toEqual([
+			8, 7, 8,
+		]);
+	});
+
+	test("a fractional rate with two decimals keeps its exact value", () => {
+		expect(taxes([line(10_000, 7.55)])).toEqual([755]);
+		expect(taxes([line(10_000, 16.5)])).toEqual([1_650]);
+		expect(taxes([line(10_000, 0.01)])).toEqual([1]);
+	});
+
+	test("whole rates charge the same tax as the percent formula", () => {
+		for (const rate of [1, 8, 10, 16, 18, 100]) {
+			for (const amount of [1, 3, 99, 333, 1_005, 10_000, 123_457]) {
+				const expected = Math.floor((amount * rate + 50) / 100);
+				expect(taxes([line(amount, rate)])).toEqual([expected]);
+			}
+		}
 	});
 
 	test("lines at different rates are taxed at their own rate", () => {

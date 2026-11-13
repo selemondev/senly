@@ -1,6 +1,7 @@
 import { Discount, DiscountDuration } from "@senly/shared";
 import * as z from "zod";
 
+import { hasAtMostTwoDecimals } from "@/core/utils/basis-points";
 import { metadataSchema } from "@/core/utils/metadata";
 import { publicIdSchema } from "@/core/utils/public-id";
 import { queryBooleanSchema } from "@/core/utils/query-boolean";
@@ -24,7 +25,7 @@ export const discountCreateRequestSchema = z
 		name: z.string().max(255).optional(),
 		description: z.string().optional(),
 		type: DiscountTypeSchema.default(Discount.FIXED_AMOUNT),
-		value: ColumnIntegerSchema.positive(),
+		value: z.number().positive().max(2_147_483_647),
 		minimum_amount: ColumnIntegerSchema.min(0),
 		maximum_discount_amount: ColumnIntegerSchema.min(0),
 		max_uses: ColumnIntegerSchema.positive().optional(),
@@ -42,9 +43,21 @@ export const discountCreateRequestSchema = z
 		customer_ids: z.array(CustomerIdSchema).optional(),
 		metadata: MetadataSchema.optional(),
 	})
-	.refine((data) => data.type !== Discount.PERCENTAGE || data.value <= 100, {
-		message: "Percentage discount value must be between 1 and 100",
-	})
+	.refine(
+		(data) =>
+			data.type !== Discount.PERCENTAGE ||
+			(data.value >= 0.01 &&
+				data.value <= 100 &&
+				hasAtMostTwoDecimals(data.value)),
+		{
+			message:
+				"Percentage discount value must be between 0.01 and 100 with at most two decimals",
+		},
+	)
+	.refine(
+		(data) => data.type === Discount.PERCENTAGE || Number.isInteger(data.value),
+		{ message: "Fixed amount discount value must be a whole number" },
+	)
 	.refine(
 		(data) =>
 			data.duration !== DiscountDuration.REPEATING || data.duration_in_months,
@@ -90,7 +103,7 @@ export const discountResponseSchema = z.object({
 	name: z.string().nullable(),
 	description: z.string().nullable(),
 	type: DiscountTypeSchema,
-	value: z.number().int(),
+	value: z.number(),
 	minimum_amount: z.number().int(),
 	maximum_discount_amount: z.number().int(),
 	max_uses: z.number().int().nullable(),

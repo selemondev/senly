@@ -51,6 +51,7 @@ export const productSchema: any = pgTable(
 		deleted: boolean("deleted").notNull().default(false),
 		defaultPriceId: uuid("default_price_id"),
 		tax: integer("tax").notNull().default(0),
+		taxBasisPoints: integer("tax_basis_points"),
 		deletedAt: timestamp("deleted_at", {
 			precision: 6,
 			withTimezone: true,

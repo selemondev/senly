@@ -20,6 +20,7 @@ export const productSchema = defineTable(
 		deleted: column.boolean("deleted").default(false).notNull(),
 		defaultPriceId: column.uuid("default_price_id"),
 		tax: column.integer("tax").default(0).notNull(),
+		taxBasisPoints: column.integer("tax_basis_points"),
 		deletedAt: column.timestamptz("deleted_at"),
 		createdAt: column.timestamptz("created_at").defaultNow().notNull(),
 		updatedAt: column

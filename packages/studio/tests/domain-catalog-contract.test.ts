@@ -344,7 +344,9 @@ describe("discount writes and errors", () => {
 			discountCreateInputSchema
 				.safeParse(create)
 				.error?.issues.map((issue) => issue.message),
-		).toEqual(["Percentage discount value must be between 1 and 100"]);
+		).toEqual([
+			"Percentage discount value must be between 0.01 and 100 with at most two decimals",
+		]);
 		expect(
 			discountCreateInputSchema.safeParse({ ...create, value: 20 }).success,
 		).toBe(true);

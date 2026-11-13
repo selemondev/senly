@@ -74,7 +74,8 @@ describe("validateDiscountCreate", () => {
 			state: "invalid",
 			errors: {
 				code: "Enter a code",
-				value: "Enter a whole percentage from 1 to 100",
+				value:
+					"Enter a percentage from 0.01 to 100 with at most two decimals, like 12.5",
 			},
 		});
 	});
@@ -94,7 +95,7 @@ describe("validateDiscountCreate", () => {
 		});
 	});
 
-	it("takes whole percentages from 1 to 100 and nothing else", () => {
+	it("takes percentages from 0.01 to 100 with at most two decimals and nothing else", () => {
 		expect(validateDiscountCreate(coded({ value: "1" }))).toMatchObject({
 			state: "ready",
 			input: { value: 1 },
@@ -103,9 +104,18 @@ describe("validateDiscountCreate", () => {
 			state: "ready",
 			input: { value: 100 },
 		});
-		for (const value of ["0", "101", "12.5", "-5", "ten"]) {
+		expect(validateDiscountCreate(coded({ value: "12.5" }))).toMatchObject({
+			state: "ready",
+			input: { value: 12.5 },
+		});
+		expect(validateDiscountCreate(coded({ value: "0.01" }))).toMatchObject({
+			state: "ready",
+			input: { value: 0.01 },
+		});
+		for (const value of ["0", "0.001", "101", "12.555", "-5", "ten"]) {
 			expect(errorsOf(coded({ value }))).toEqual({
-				value: "Enter a whole percentage from 1 to 100",
+				value:
+					"Enter a percentage from 0.01 to 100 with at most two decimals, like 12.5",
 			});
 		}
 	});

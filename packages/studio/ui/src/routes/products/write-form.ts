@@ -122,7 +122,8 @@ const issueErrors = (
 				errors.url ??= "Enter a full URL, starting with https://";
 				break;
 			case "tax":
-				errors.tax ??= "Enter a whole-number rate above 0, like 16";
+				errors.tax ??=
+					"Enter a rate from 0 to 100 with at most two decimals, like 7.5";
 				break;
 			case "package_dimensions": {
 				if (!PACKAGE_DIMENSIONS.includes(part as PackageDimension)) break;
