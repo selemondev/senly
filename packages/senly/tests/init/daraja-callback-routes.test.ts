@@ -400,8 +400,10 @@ describe("Daraja callback routes over HTTP", () => {
 		for (const url of urls) {
 			const response = await post(senly, url, C2B_PAYMENT);
 			expect(response.status).toBe(403);
-			expect(JSON.stringify(await response.json())).toContain(
-				"DARAJA_CALLBACK_SOURCE_IP_MISSING",
+			const body = JSON.stringify(await response.json());
+			expect(body).toContain("DARAJA_CALLBACK_SOURCE_IP_MISSING");
+			expect(body).toContain(
+				"https://senly.app/docs/mpesa-callbacks#proxy-only-access",
 			);
 		}
 		expect(withoutCallbackLog(calls)).toEqual([]);

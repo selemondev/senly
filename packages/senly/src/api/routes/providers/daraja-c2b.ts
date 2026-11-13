@@ -292,7 +292,7 @@ const c2bTransactionCreatedEventKey = (providerTransactionId: string) =>
 const assertDarajaCallbackIp = (clientIp: string | null): string => {
 	if (!clientIp) {
 		throw new ApiError(
-			"Could not determine the callback source IP. Set trustedIpHeaders in createSenly to the header the proxy or tunnel writes the client IP to, or set trustSocketAddress when the server is reached without a proxy and passes its connection to billing.handler.",
+			"Could not determine the callback source IP. Set trustedIpHeaders in createSenly to the header the proxy or tunnel writes the client IP to, or set trustSocketAddress when the server is reached without a proxy and passes its connection to billing.handler. See https://senly.app/docs/mpesa-callbacks#proxy-only-access",
 			"DARAJA_CALLBACK_SOURCE_IP_MISSING",
 			403,
 		);
