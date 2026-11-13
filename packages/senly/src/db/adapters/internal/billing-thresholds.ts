@@ -47,8 +47,19 @@ const notVoid: Where = {
 
 export const createBillingThresholds = (
 	ops: Pick<AdapterOperations, "findOne" | "findMany">,
+	pageSize: number = PAGE,
 ) => {
 	const { findOne, findMany } = ops;
+
+	const pages = async function* <T>(
+		fetch: (offset: number, limit: number) => Promise<T[]>,
+	): AsyncGenerator<T[]> {
+		for (let offset = 0; ; offset += pageSize) {
+			const page = await fetch(offset, pageSize);
+			if (page.length > 0) yield page;
+			if (page.length < pageSize) return;
+		}
+	};
 
 	const allInvoices = async (where: Where[]): Promise<DbInvoice[]> => {
 		const invoices: DbInvoice[] = [];
@@ -356,17 +367,20 @@ export const createBillingThresholds = (
 		if (subscription.billing_threshold_amount_gte) {
 			return subscription.billing_threshold_amount_gte;
 		}
-		const items = await findMany(
-			"subscription_items",
-			[
-				{ field: "subscription_id", value: subscription.id },
-				{ field: "ended_at", value: null },
-			],
-			{ limit: PAGE },
-		);
-		const amounts = (
-			await thresholdPrices(items.map((item) => item.price_id))
-		).flatMap((price) =>
+		const priceIds: string[] = [];
+		for await (const page of pages((offset, limit) =>
+			findMany(
+				"subscription_items",
+				[
+					{ field: "subscription_id", value: subscription.id },
+					{ field: "ended_at", value: null },
+				],
+				{ limit, offset, sortBy: { field: "id", direction: "asc" } },
+			),
+		)) {
+			priceIds.push(...page.map((item) => item.price_id));
+		}
+		const amounts = (await thresholdPrices(priceIds)).flatMap((price) =>
 			price.billing_threshold_amount_gte
 				? [price.billing_threshold_amount_gte]
 				: [],
@@ -377,43 +391,47 @@ export const createBillingThresholds = (
 	const billedSubscriptionIds = async (
 		customerId: string,
 	): Promise<string[]> => {
-		const subscriptions = await findMany(
-			"subscriptions",
-			[
-				{ field: "customer_id", value: customerId },
-				{ field: "status", value: SubscriptionStatus.ACTIVE },
-			],
-			{ limit: 1000 },
-		);
-		const ids = new Set(
-			subscriptions
-				.filter((subscription) => subscription.billing_threshold_amount_gte)
-				.map((subscription) => subscription.id),
-		);
-		const unset = subscriptions.filter(
-			(subscription) => !subscription.billing_threshold_amount_gte,
-		);
-		if (unset.length === 0) return [...ids];
-		const items = await findMany(
-			"subscription_items",
-			[
-				{
-					field: "subscription_id",
-					value: unset.map((subscription) => subscription.id),
-					operator: "in",
-				},
-				{ field: "ended_at", value: null },
-			],
-			{ limit: 10_000 },
-		);
-		if (items.length === 0) return [...ids];
-		const priced = new Set(
-			(await thresholdPrices(items.map((item) => item.price_id))).map(
-				(price) => price.id,
+		const ids = new Set<string>();
+		const unsetIds: string[] = [];
+		for await (const page of pages((offset, limit) =>
+			findMany(
+				"subscriptions",
+				[
+					{ field: "customer_id", value: customerId },
+					{ field: "status", value: SubscriptionStatus.ACTIVE },
+				],
+				{ limit, offset, sortBy: { field: "id", direction: "asc" } },
 			),
-		);
-		for (const item of items) {
-			if (priced.has(item.price_id)) ids.add(item.subscription_id);
+		)) {
+			for (const subscription of page) {
+				if (subscription.billing_threshold_amount_gte) {
+					ids.add(subscription.id);
+				} else {
+					unsetIds.push(subscription.id);
+				}
+			}
+		}
+		for (let index = 0; index < unsetIds.length; index += ID_BATCH) {
+			const batch = unsetIds.slice(index, index + ID_BATCH);
+			for await (const page of pages((offset, limit) =>
+				findMany(
+					"subscription_items",
+					[
+						{ field: "subscription_id", value: batch, operator: "in" },
+						{ field: "ended_at", value: null },
+					],
+					{ limit, offset, sortBy: { field: "id", direction: "asc" } },
+				),
+			)) {
+				const priced = new Set(
+					(await thresholdPrices(page.map((item) => item.price_id))).map(
+						(price) => price.id,
+					),
+				);
+				for (const item of page) {
+					if (priced.has(item.price_id)) ids.add(item.subscription_id);
+				}
+			}
 		}
 		return [...ids];
 	};
