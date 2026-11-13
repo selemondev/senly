@@ -9,6 +9,7 @@ import {
 
 const skip = testClockUnavailable();
 const PHONE = "+254711000901";
+const PHONE_ACCEPTED = "+254711000902";
 
 describe.skipIf(skip !== null)(
 	"SUBSCRIPTION checkout above the M-PESA per-payment limit (real PostgreSQL + Redis)",
@@ -55,11 +56,56 @@ describe.skipIf(skip !== null)(
 			return { subscriptions, openInvoices, session: sessions[0] };
 		};
 
-		test("a returning customer's refused KES 250,000.01 SUBSCRIPTION checkout leaves no subscription and no open invoice behind", async () => {
+		test("a KES 250,000.01 SUBSCRIPTION checkout rounds down to KES 250,000 and is accepted", async () => {
 			const customer = await created<{ id: string; email: string }>(
 				"/customers",
 				{
-					email: `wambui-${crypto.randomUUID().slice(0, 8)}@example.co.ke`,
+					email: `njeri-${crypto.randomUUID().slice(0, 8)}@example.co.ke`,
+					first_name: "Njeri",
+					phone_number: PHONE_ACCEPTED,
+				},
+			);
+			const product = await created<{ id: string }>("/products", {
+				name: `Enterprise plan ${crypto.randomUUID().slice(0, 8)}`,
+				type: Product.SERVICE,
+			});
+			const price = await created<{ id: string }>("/prices", {
+				product_id: product.id,
+				unit_amount: 25_000_001,
+				currency: Currency.KES,
+				type: Price.RECURRING,
+				billing_interval: BillingInterval.MONTH,
+				billing_interval_count: 1,
+			});
+			const session = await created<{ id: string; public_token: string }>(
+				"/checkout/sessions",
+				{
+					mode: "SUBSCRIPTION",
+					customer_id: customer.id,
+					line_items: [{ price_id: price.id, quantity: 1 }],
+					success_url: "/thanks",
+					cancel_url: "/shop",
+					checkout: { base_url: "https://duka.example.co.ke" },
+				},
+			);
+			const result = await app.request<{ error?: { code: string } }>(
+				"POST",
+				`/checkout/sessions/public/${session.public_token}/pay`,
+				{ phone_number: PHONE_ACCEPTED },
+			);
+			expect(result.status, JSON.stringify(result.json)).toBe(202);
+			const { rows } = await app.database.pool.query<{ amount_due: number }>(
+				"select amount_due from invoices where customer_id = $1 and status = 'OPEN'",
+				[customer.id.replace(/^cus_/, "")],
+			);
+			expect(rows.map((row) => Number(row.amount_due))).toEqual([25_000_000]);
+		}, 120_000);
+
+		test("a returning customer's refused KES 250,001 SUBSCRIPTION checkout leaves no subscription and no open invoice behind", async () => {
+			const customer = await created<{ id: string; email: string }>(
+				"/customers",
+				{
+					email: `wambui-over-${crypto.randomUUID().slice(0, 8)}@example.co.ke`,
 					first_name: "Wambui",
 					phone_number: PHONE,
 				},
@@ -70,7 +116,7 @@ describe.skipIf(skip !== null)(
 			});
 			const price = await created<{ id: string }>("/prices", {
 				product_id: product.id,
-				unit_amount: 25_000_001,
+				unit_amount: 25_000_100,
 				currency: Currency.KES,
 				type: Price.RECURRING,
 				billing_interval: BillingInterval.MONTH,

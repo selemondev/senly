@@ -6,7 +6,7 @@ import * as z from "zod";
 
 import { DARAJA_CALL_TIMEOUT_MS } from "@/core/circuit-breaker";
 import { realClock } from "@/core/context/clock";
-import { minorUnitsToShillings } from "@/core/payments/money-scale";
+import { minorUnitsToWholeShillings } from "@/core/payments/money-scale";
 import { noopTracing, SPAN_KIND, type Tracing } from "@/core/tracing";
 import type { DarajaOptions } from "@/core/types/init";
 import { $fetch as defaultFetch } from "@/core/utils/fetch";
@@ -262,7 +262,7 @@ export const createDarajaClient = (config?: {
 				Password: password,
 				Timestamp: timestamp,
 				TransactionType: target.transactionType,
-				Amount: minorUnitsToShillings(request.amount),
+				Amount: minorUnitsToWholeShillings(request.amount),
 				PartyA: phoneNumber,
 				PartyB: target.tillNumber ?? ENV.DARAJA_BUSINESS_SHORT_CODE,
 				PhoneNumber: phoneNumber,
@@ -332,7 +332,7 @@ export const createDarajaClient = (config?: {
 		const payload = {
 			ShortCode: Number(normalizeShortCode(input.short_code)),
 			CommandID: input.command_id,
-			Amount: minorUnitsToShillings(input.amount),
+			Amount: minorUnitsToWholeShillings(input.amount),
 			Msisdn: Number(normalizePhoneNumber(input.msisdn)),
 			BillRefNumber: input.bill_ref_number ?? "",
 		};
@@ -441,7 +441,7 @@ export const createDarajaClient = (config?: {
 				),
 				CommandID: "TransactionReversal",
 				TransactionID: input.transaction_id,
-				Amount: minorUnitsToShillings(input.amount),
+				Amount: minorUnitsToWholeShillings(input.amount),
 				ReceiverParty: receiverParty,
 				RecieverIdentifierType: "11",
 				ResultURL: urls.result_url,

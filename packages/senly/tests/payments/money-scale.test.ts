@@ -5,6 +5,7 @@ import {
 	KES_MINOR_UNITS_PER_SHILLING,
 	minorUnitsToShillings,
 	quantizeToShillingMinorUnits,
+	refuseAmountNotWholeShillings,
 	shillingsToMinorUnits,
 } from "@/core/payments/money-scale";
 
@@ -60,5 +61,29 @@ describe("money-scale (M-PESA minor-unit boundary)", () => {
 			expect(quantizeToShillingMinorUnits(11658)).toBe(11700);
 			expect(quantizeToShillingMinorUnits(116)).toBe(200);
 		});
+	});
+
+	it("refuses every amount that is not a multiple of 100 minor units with INVALID_AMOUNT", () => {
+		for (const amount of [1, 99, 150, 3_477, 250_001]) {
+			expect(() => refuseAmountNotWholeShillings(amount)).toThrow(
+				expect.objectContaining({
+					errorCode: "INVALID_AMOUNT",
+					statusCode: 400,
+					context: { param: "amount", amount },
+				}),
+			);
+		}
+	});
+
+	it("accepts every multiple of 100 minor units", () => {
+		for (const amount of [0, 100, 250_000, 25_000_000]) {
+			expect(() => refuseAmountNotWholeShillings(amount)).not.toThrow();
+		}
+	});
+
+	it("names the amount in KES in the refusal", () => {
+		expect(() => refuseAmountNotWholeShillings(3_477)).toThrow(
+			"Amount is 3477 minor units (KES 34.77), but M-PESA charges whole shillings; use a multiple of 100 minor units",
+		);
 	});
 });

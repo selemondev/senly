@@ -3,7 +3,9 @@ import { ApiError } from "@senly/errors";
 import {
 	isWholeShillingAmount,
 	KES_MINOR_UNITS_PER_SHILLING,
+	minorUnitsToShillingText,
 	quantizeToShillingMinorUnits,
+	refuseAmountNotWholeShillings,
 } from "@/core/payments/money-scale";
 import type { SenlyOptions } from "@/core/types/init";
 
@@ -105,7 +107,13 @@ export const requireInvoicePaymentAmount = (
 	invoice: { id: string; amount_due: number; partial_payments: string | null },
 	requested: unknown,
 ): number => {
-	if (requested === undefined || requested === null) return invoice.amount_due;
+	if (requested === undefined || requested === null) {
+		refuseAmountNotWholeShillings(
+			invoice.amount_due,
+			`The amount due on invoice '${invoice.id}'`,
+		);
+		return invoice.amount_due;
+	}
 	if (
 		typeof requested !== "number" ||
 		!Number.isSafeInteger(requested) ||
@@ -118,7 +126,38 @@ export const requireInvoicePaymentAmount = (
 			"not_positive_integer",
 		);
 	}
+	if (requested === invoice.amount_due) {
+		refuseAmountNotWholeShillings(
+			invoice.amount_due,
+			`The amount due on invoice '${invoice.id}'`,
+		);
+		return invoice.amount_due;
+	}
+	if (requested > invoice.amount_due) {
+		throw invoicePaymentAmountError(
+			options,
+			invoice,
+			requested,
+			"exceeds_amount_due",
+		);
+	}
 	const check = checkInvoicePaymentAmount(options, invoice, requested);
-	if (check.ok) return check.partial ? requested : invoice.amount_due;
+	if (check.ok) {
+		const remainder = invoice.amount_due - requested;
+		if (!isWholeShillingAmount(remainder)) {
+			throw new ApiError(
+				`Paying ${requested} on invoice '${invoice.id}' leaves ${remainder} minor units (KES ${minorUnitsToShillingText(remainder)}) due, but M-PESA charges whole shillings; pay the whole amount due or an amount that leaves a multiple of ${KES_MINOR_UNITS_PER_SHILLING}`,
+				"INVALID_AMOUNT",
+				400,
+				{
+					param: "amount",
+					amount: requested,
+					amount_due: invoice.amount_due,
+					remainder,
+				},
+			);
+		}
+		return requested;
+	}
 	throw invoicePaymentAmountError(options, invoice, requested, check.reason);
 };

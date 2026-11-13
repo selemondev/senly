@@ -62,6 +62,7 @@ import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { nowUnix, realClock, runWithClock } from "@/core/context/clock";
 import { stripPrefix } from "@/core/db/utils";
 import { violatesConstraint } from "@/core/idempotency";
+import { refuseAmountNotWholeShillings } from "@/core/payments/money-scale";
 import type {
 	AgentAuthorizationPolicyCreateRequest,
 	AgentAuthorizationPolicyListRequest,
@@ -2734,7 +2735,7 @@ export const createAgentOrderCheckoutSession = (rateLimiter: RateLimiters) =>
 						},
 						"400": {
 							description:
-								"Invalid request, the authorization policy refuses the payment, a payment method or provider mismatch, or an order total above the M-PESA limit",
+								"Invalid request, the authorization policy refuses the payment, a payment method or provider mismatch, or an order total not in whole shillings or above the M-PESA limit",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
@@ -2748,6 +2749,7 @@ export const createAgentOrderCheckoutSession = (rateLimiter: RateLimiters) =>
 											"AGENT_ORDER_PAYMENT_METHOD_REQUIRED",
 											"AGENT_ORDER_PROVIDER_MISMATCH",
 											"AGENT_POLICY_PROVIDER_NOT_ALLOWED",
+											"INVALID_AMOUNT",
 											"PAYMENT_AMOUNT_EXCEEDS_LIMIT",
 											"PAYMENT_METHOD_MISMATCH",
 										],
@@ -3099,6 +3101,8 @@ export const createAgentOrderCheckoutSession = (rateLimiter: RateLimiters) =>
 									},
 									orderPolicy,
 								);
+								refuseAmountNotWholeShillings(order.total_amount);
+
 								const purchaseBenefits =
 									await ctx.context.internalAdapter.findBenefitsForProducts([
 										...new Set(

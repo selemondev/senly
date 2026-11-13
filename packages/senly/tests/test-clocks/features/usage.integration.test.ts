@@ -141,9 +141,12 @@ describe.skipIf(unavailable !== null)(
 				(rows) => rows.length === 1 && rows[0]?.status === "PAID",
 			);
 			expect(firstInvoice[0]).toMatchObject({
-				total: BASE_PRICE + opening,
-				amount_paid: BASE_PRICE + opening,
+				total: BASE_PRICE,
+				amount_paid: BASE_PRICE,
 			});
+			expect(
+				firstInvoice[0]?.lines.find((line) => line.description === "Rounding"),
+			).toMatchObject({ amount: -opening });
 
 			await app.advance(clock.id, new Date("2030-01-10T09:00:00Z"));
 			const morning = await created<UsageRecord>("/usage_records", {
@@ -193,10 +196,15 @@ describe.skipIf(unavailable !== null)(
 					},
 				}),
 			);
+			const renewalGross = BASE_PRICE + opening + usageAmount;
+			const renewalCharge = Math.floor(renewalGross / 100) * 100;
 			expect(renewal).toMatchObject({
-				total: BASE_PRICE + opening + usageAmount,
-				amount_paid: BASE_PRICE + opening + usageAmount,
+				total: renewalCharge,
+				amount_paid: renewalCharge,
 			});
+			expect(
+				renewal.lines.find((line) => line.description === "Rounding"),
+			).toMatchObject({ amount: renewalCharge - renewalGross });
 
 			const intents = await paymentIntentsFor(customer.id);
 			expect(
@@ -204,8 +212,8 @@ describe.skipIf(unavailable !== null)(
 					.map((intent) => [intent.status, intent.amount])
 					.toSorted((a, b) => Number(a[1]) - Number(b[1])),
 			).toEqual([
-				["SUCCEEDED", BASE_PRICE + opening],
-				["SUCCEEDED", BASE_PRICE + opening + usageAmount],
+				["SUCCEEDED", BASE_PRICE],
+				["SUCCEEDED", renewalCharge],
 			]);
 			const paid = new Set(
 				(await app.events("invoice.paid")).map((event) =>

@@ -34,3 +34,27 @@ export const refuseAmountAboveMpesaLimit = (minorUnits: number): void => {
 		);
 	}
 };
+
+export const refuseAmountNotWholeShillings = (
+	minorUnits: number,
+	subject = "Amount",
+): void => {
+	if (!isWholeShillingAmount(minorUnits)) {
+		throw new ApiError(
+			`${subject} is ${minorUnits} minor units (KES ${minorUnitsToShillingText(minorUnits)}), but M-PESA charges whole shillings; use a multiple of ${KES_MINOR_UNITS_PER_SHILLING} minor units`,
+			"INVALID_AMOUNT",
+			400,
+			{ param: "amount", amount: minorUnits },
+		);
+	}
+};
+
+export const refuseUnchargeableAmount = (minorUnits: number): void => {
+	refuseAmountAboveMpesaLimit(minorUnits);
+	refuseAmountNotWholeShillings(minorUnits);
+};
+
+export const minorUnitsToWholeShillings = (minorUnits: number): number => {
+	refuseAmountNotWholeShillings(minorUnits);
+	return minorUnits / KES_MINOR_UNITS_PER_SHILLING;
+};

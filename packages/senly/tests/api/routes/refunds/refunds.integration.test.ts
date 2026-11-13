@@ -144,13 +144,16 @@ describe.skipIf(skip !== null)(
 				first_name: "Akinyi",
 				phone_number: "+254700000001",
 			});
-			const intent = await kit.internalAdapter.createPaymentIntent({
-				amount,
-				currency: Currency.KES,
-				phone_number: "+254700000001",
-				customer_id: customer.id,
-				provider: PaymentProviders.DARAJA,
-			});
+			const intent = await kit.internalAdapter.createPaymentIntent(
+				{
+					amount,
+					currency: Currency.KES,
+					phone_number: "+254700000001",
+					customer_id: customer.id,
+					provider: PaymentProviders.DARAJA,
+				},
+				{ receivedPayment: true },
+			);
 			const succeeded =
 				await kit.internalAdapter.updatePaymentIntentStatusIfCurrent(
 					intent.id,

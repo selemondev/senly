@@ -75,7 +75,10 @@ import {
 	promptPhoneNumbers,
 	providerMetadataRecord,
 } from "@/core/payments/initiation-attempt";
-import { refuseAmountAboveMpesaLimit } from "@/core/payments/money-scale";
+import {
+	refuseAmountNotWholeShillings,
+	refuseUnchargeableAmount,
+} from "@/core/payments/money-scale";
 import {
 	emitPaymentProgress,
 	PaymentProgress,
@@ -578,7 +581,7 @@ export const createPaymentIntent = (rateLimiter: RateLimiters) =>
 						},
 						"400": {
 							description:
-								"Invalid request body, the amount or customer does not match the linked invoice, or the amount is above the M-PESA limit",
+								"Invalid request body, the amount or customer does not match the linked invoice, or the amount is not in whole shillings or is above the M-PESA limit",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
@@ -591,6 +594,7 @@ export const createPaymentIntent = (rateLimiter: RateLimiters) =>
 											"IDEMPOTENCY_KEY_TOO_LONG",
 											"INVOICE_CUSTOMER_MISMATCH",
 											"PAYMENT_AMOUNT_EXCEEDS_INVOICE_BALANCE",
+											"INVALID_AMOUNT",
 											"PAYMENT_AMOUNT_EXCEEDS_LIMIT",
 										],
 										{ includeParam: true },
@@ -735,7 +739,7 @@ export const createPaymentIntent = (rateLimiter: RateLimiters) =>
 					});
 				}
 
-				refuseAmountAboveMpesaLimit(amount);
+				refuseUnchargeableAmount(amount);
 
 				const idempotency = await claimIdempotencyRecord(ctx.context, {
 					scope: idempotencyScope,
@@ -1115,7 +1119,7 @@ export const updatePaymentIntent = (rateLimiter: RateLimiters) =>
 						},
 						"400": {
 							description:
-								"Invalid request body, the payment intent already succeeded or was canceled, the amount or customer does not match the linked invoice, or the amount is above the M-PESA limit",
+								"Invalid request body, the payment intent already succeeded or was canceled, the amount or customer does not match the linked invoice, or the amount is not in whole shillings or is above the M-PESA limit",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
@@ -1126,6 +1130,7 @@ export const updatePaymentIntent = (rateLimiter: RateLimiters) =>
 											"INVALID_JSON",
 											"INVOICE_CUSTOMER_MISMATCH",
 											"PAYMENT_AMOUNT_EXCEEDS_INVOICE_BALANCE",
+											"INVALID_AMOUNT",
 											"PAYMENT_AMOUNT_EXCEEDS_LIMIT",
 											"PAYMENT_INTENT_ALREADY_CANCELED",
 											"PAYMENT_INTENT_ALREADY_SUCCEEDED",
@@ -1240,7 +1245,7 @@ export const updatePaymentIntent = (rateLimiter: RateLimiters) =>
 								}
 							}
 							if (amount !== undefined && amount !== locked?.amount) {
-								refuseAmountAboveMpesaLimit(amount);
+								refuseUnchargeableAmount(amount);
 							}
 							if (amount !== undefined && existing.invoice_id) {
 								const invoice =
@@ -1622,7 +1627,7 @@ export const confirmPaymentIntent = (rateLimiter: RateLimiters) =>
 						},
 						"400": {
 							description:
-								"Invalid request or Idempotency-Key, the payment intent already succeeded or was canceled, or its amount or customer does not match the linked invoice",
+								"Invalid request or Idempotency-Key, the payment intent already succeeded or was canceled, its amount is not in whole shillings, or its amount or customer does not match the linked invoice",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
@@ -1633,6 +1638,7 @@ export const confirmPaymentIntent = (rateLimiter: RateLimiters) =>
 											"INVALID_JSON",
 											"IDEMPOTENCY_KEY_REQUIRED",
 											"IDEMPOTENCY_KEY_TOO_LONG",
+											"INVALID_AMOUNT",
 											"INVOICE_CUSTOMER_MISMATCH",
 											"PAYMENT_AMOUNT_EXCEEDS_INVOICE_BALANCE",
 											"PAYMENT_INTENT_ALREADY_CANCELED",
@@ -1738,6 +1744,7 @@ export const confirmPaymentIntent = (rateLimiter: RateLimiters) =>
 				transitionPaymentIntent(existing.status as PaymentIntentStatus, {
 					type: "CONFIRM",
 				});
+				refuseAmountNotWholeShillings(existing.amount);
 
 				if (existing.invoice_id) {
 					const invoice = await ctx.context.internalAdapter.findInvoiceById(

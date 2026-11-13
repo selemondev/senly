@@ -404,7 +404,7 @@ describe.skipIf(skip !== null)(
 			expect(await app.ledgerViolations()).toEqual([]);
 		}, 120_000);
 
-		it("shows the buyer each line and the total the pay route charges, product tax included", async () => {
+		it("shows the buyer each line and the total, and refuses to charge a total that is not whole shillings", async () => {
 			const { product, session } = await openSession({
 				quantity: 3,
 				unitAmount: 1_550,
@@ -430,15 +430,16 @@ describe.skipIf(skip !== null)(
 				}),
 			]);
 
-			const paid = await pay(session.public_token, {
+			const paid = await pay<ErrorBody>(session.public_token, {
 				phone_number: "254711000101",
 			});
-			expect(paid.status, JSON.stringify(paid.json)).toBe(202);
-			const intentId = (await privateSession(session.id)).payment_intent_id;
-			const intent = (
-				await app.request<PaymentIntent>("GET", `/payment_intents/${intentId}`)
-			).json;
-			expect(intent.amount).toBe(view.amount_total);
+			expect(paid.status, JSON.stringify(paid.json)).toBe(400);
+			expect(paid.json.error).toMatchObject({
+				code: "INVALID_AMOUNT",
+				context: { amount: view.amount_total },
+			});
+			expect(paid.json.error.message).toContain("KES 53.94");
+			expect((await privateSession(session.id)).payment_intent_id).toBeNull();
 		}, 120_000);
 
 		it("keeps the customer, the payment intent and the session metadata out of the public view", async () => {

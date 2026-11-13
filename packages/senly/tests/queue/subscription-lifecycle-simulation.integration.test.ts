@@ -227,12 +227,20 @@ describe.skipIf(skip !== null)(
 				phone_number: customer.phone_number ?? "+254700000000",
 				provider: PaymentProviders.DARAJA,
 			});
+			const collection =
+				Math.floor(seed / 2) % 2 === 0
+					? CollectionMethod.SEND_INVOICE
+					: CollectionMethod.CHARGE_AUTOMATICALLY;
+			const wholeShillings =
+				collection === CollectionMethod.CHARGE_AUTOMATICALLY;
 			const prices: PlanPrice[] = [];
-			for (const unit of [9_999, 25_000, 49_950]) {
-				const tax = pick([0, 0, 16, 8]);
+			for (const listed of [9_999, 25_000, 49_950]) {
+				const unit = wholeShillings ? Math.round(listed / 100) * 100 : listed;
+				const drawnTax = pick([0, 0, 16, 8]);
+				const tax = wholeShillings ? 0 : drawnTax;
 				const product = await kit.internalAdapter.createProduct(
 					productCreateRequestSchema.parse({
-						name: `Sim ${seed} ${unit}`,
+						name: `Sim ${seed} ${listed}`,
 						type: Product.SERVICE,
 						tax: tax > 0 ? tax : undefined,
 					}),
@@ -261,8 +269,12 @@ describe.skipIf(skip !== null)(
 				const type = pick([Discount.PERCENTAGE, Discount.FIXED_AMOUNT]);
 				const value =
 					type === Discount.PERCENTAGE
-						? pick([10, 25, 33, 50, 100])
-						: pick([1_000, 7_777, 30_000]);
+						? pick(wholeShillings ? [10, 50, 100] : [10, 25, 33, 50, 100])
+						: pick(
+								wholeShillings
+									? [1_000, 7_700, 30_000]
+									: [1_000, 7_777, 30_000],
+							);
 				const months = pick([1, 3, 7]);
 				const duration = discountKind;
 				const created = await kit.internalAdapter.createDiscount(
@@ -288,10 +300,7 @@ describe.skipIf(skip !== null)(
 				};
 			}
 
-			const collection = pick([
-				CollectionMethod.SEND_INVOICE,
-				CollectionMethod.CHARGE_AUTOMATICALLY,
-			]);
+			rand();
 			const trialDays = pick([0, 0, 0, 7, 14]);
 			let plan = { price: pick(prices), quantity: 1 + Math.floor(rand() * 3) };
 			trace.push(
@@ -388,15 +397,18 @@ describe.skipIf(skip !== null)(
 						`processing intent left on ${invoice.number} ${JSON.stringify(stuck)}\n${trace.join("\n")}`,
 					);
 				}
-				const intent = await kit.internalAdapter.createPaymentIntent({
-					amount: invoice.amount_due,
-					currency: Currency.KES,
-					phone_number: invoice.customer_phone ?? "+254700000000",
-					customer_id: invoice.customer_id,
-					provider: PaymentProviders.DARAJA,
-					invoice_id: invoice.id,
-					subscription_id: invoice.subscription_id ?? undefined,
-				});
+				const intent = await kit.internalAdapter.createPaymentIntent(
+					{
+						amount: invoice.amount_due,
+						currency: Currency.KES,
+						phone_number: invoice.customer_phone ?? "+254700000000",
+						customer_id: invoice.customer_id,
+						provider: PaymentProviders.DARAJA,
+						invoice_id: invoice.id,
+						subscription_id: invoice.subscription_id ?? undefined,
+					},
+					{ receivedPayment: true },
+				);
 				const intentId = stripPrefix(intent.id);
 				const confirmed = await kit.internalAdapter.confirmPaymentIntent(
 					intent.id,
@@ -774,11 +786,14 @@ describe.skipIf(skip !== null)(
 							"cancel_now",
 							"none",
 						]);
-						const behavior = pick([
+						const requested = pick([
 							ProrationBehavior.NONE,
 							ProrationBehavior.CREATE_PRORATIONS,
 							ProrationBehavior.ALWAYS_INVOICE,
 						]);
+						const behavior = wholeShillings
+							? ProrationBehavior.NONE
+							: requested;
 						if (action === "price") {
 							await changePlan(
 								{ price: pick(prices), quantity: plan.quantity },

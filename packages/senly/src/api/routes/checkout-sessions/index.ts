@@ -81,6 +81,7 @@ import {
 } from "@/core/idempotency";
 import { lineTaxCalculator } from "@/core/ledger/tax-allocation";
 import { initiateProviderPaymentOrFail } from "@/core/payments/initiate-provider-payment";
+import { refuseAmountNotWholeShillings } from "@/core/payments/money-scale";
 import { consumeStkPromptAllowance } from "@/core/payments/stk-prompt-limit";
 import { hasStkStatusCheckEnded } from "@/core/payments/stk-status-check";
 import { refuseUnsellablePrice } from "@/core/prices/availability";
@@ -1210,11 +1211,12 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 							},
 						},
 						"400": checkoutSessionErrorResponse(
-							"Invalid phone number, a price the session mode cannot charge, nothing to pay, or an amount above the M-PESA limit",
+							"Invalid phone number, a price the session mode cannot charge, nothing to pay, or an amount not in whole shillings or above the M-PESA limit",
 							[
 								"PHONE_NUMBER_REQUIRED",
 								"INVALID_PHONE_NUMBER",
 								"CHECKOUT_SESSION_NOT_PAYABLE",
+								"INVALID_AMOUNT",
 								"PAYMENT_AMOUNT_EXCEEDS_LIMIT",
 							],
 							checkoutRefusalContextOpenApi,
@@ -1360,6 +1362,8 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 						);
 					}
 
+					if (!subscriptionMode) refuseAmountNotWholeShillings(amount);
+
 					const pendingResponse = () =>
 						ctx.json(
 							{
@@ -1482,6 +1486,7 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 													),
 											};
 										}
+										refuseAmountNotWholeShillings(invoice.amount_due);
 										const paymentIntent =
 											await internalAdapter.createPaymentIntent({
 												amount: invoice.amount_due,

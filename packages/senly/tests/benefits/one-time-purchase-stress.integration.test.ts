@@ -177,13 +177,16 @@ describe.skipIf(skip !== null)(
 			amount: number,
 			tax = 0,
 		) => {
-			const intent = await kit.internalAdapter.createPaymentIntent({
-				amount,
-				currency: Currency.KES,
-				phone_number: "+254700000002",
-				customer_id: customerId,
-				provider: PROVIDER,
-			});
+			const intent = await kit.internalAdapter.createPaymentIntent(
+				{
+					amount,
+					currency: Currency.KES,
+					phone_number: "+254700000002",
+					customer_id: customerId,
+					provider: PROVIDER,
+				},
+				{ receivedPayment: true },
+			);
 			const providerTransactionId = `MPESA_${randomUUID().slice(0, 12)}`;
 			const succeeded =
 				await kit.internalAdapter.updatePaymentIntentStatusIfCurrent(

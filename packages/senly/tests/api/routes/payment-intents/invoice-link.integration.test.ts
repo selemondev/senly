@@ -293,7 +293,7 @@ describe.skipIf(skip !== null)(
 					body: { amount },
 				});
 
-			const over = await update(INVOICE_TOTAL + 1);
+			const over = await update(INVOICE_TOTAL + 100);
 			const exact = await update(INVOICE_TOTAL);
 
 			expect(over).toMatchObject({

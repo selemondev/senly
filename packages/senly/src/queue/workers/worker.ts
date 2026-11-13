@@ -145,8 +145,10 @@ import {
 	stkAttemptState,
 } from "@/core/payments/initiation-attempt";
 import { announceLinkedPaymentReceipt } from "@/core/payments/linked-payment-receipt";
-import { MPESA_MAX_TRANSACTION_MINOR_UNITS } from "@/core/payments/money-scale";
 import {
+	isWholeShillingAmount,
+	MPESA_MAX_TRANSACTION_MINOR_UNITS,
+	minorUnitsToShillingText,
 	quantizeToShillingMinorUnits,
 	shillingsToMinorUnits,
 } from "@/core/payments/money-scale";
@@ -4641,6 +4643,33 @@ const autoChargeInvoice = async (
 					error: {
 						code: "PAYMENT_AMOUNT_EXCEEDS_LIMIT",
 						message: `Amount ${invoice.amount_due} is above the M-PESA limit of ${MPESA_MAX_TRANSACTION_MINOR_UNITS} (KES 250,000) per payment`,
+					},
+					dunning: dunningPolicyOf(context),
+				}),
+			{ requireTransaction: true },
+		);
+		await runInvoicePaymentFailureEffects(context, refusal);
+		return;
+	}
+
+	if (!isWholeShillingAmount(invoice.amount_due)) {
+		context.logger.warn(
+			"Auto-charge refused: invoice amount is not whole shillings",
+			{
+				code: "invalid_amount",
+				invoice_id: invoice.id,
+				amount_due: invoice.amount_due,
+			},
+		);
+		const refusal = await runWithTransaction(
+			adapter,
+			() =>
+				recordInvoiceAutoChargeRefusal(internalAdapter, invoice.id, {
+					apiVersion: context.version,
+					requestId: `job:${job.id}`,
+					error: {
+						code: "invalid_amount",
+						message: `Amount ${invoice.amount_due} is KES ${minorUnitsToShillingText(invoice.amount_due)}, but M-PESA charges whole shillings`,
 					},
 					dunning: dunningPolicyOf(context),
 				}),
