@@ -118,7 +118,8 @@
   },
   "scripts": {
     "clean": "rm -rf dist node_modules/.cache/ts/publish.tsbuildinfo",
-    "build": "bun run clean && bun run build:js && bun run build:types",
+    "build": "bun run clean && bun run build:relay-worker && bun run build:js && bun run build:types",
+    "build:relay-worker": "bun scripts/build-relay-worker.ts",
     "build:js": "bun run build:js:node && bun run build:js:browser",
     "build:js:node": "bun build ./src/index.ts ./src/plugins/builtin.ts ./src/redis/index.ts ./src/storage/index.ts ./src/api/openapi/generate.ts ./src/errors/index.ts ./src/logger/index.ts ./src/security/index.ts --outdir ./dist --root ./src --target node --format esm --splitting --sourcemap=linked --packages external",
     "build:js:browser": "bun build ./src/schemas/index.ts --outdir ./dist --root ./src --target browser --format esm --sourcemap=linked --packages external",
@@ -167,9 +168,12 @@
     "@types/bun": "^1.4.3",
     "@types/opossum": "^8.1.9",
     "@types/pg": "^8.23.1",
+    "@types/ws": "^8.18.2",
     "fast-check": "^4.10.2",
+    "miniflare": "^4.20260730.0",
     "typescript": "7.0.2",
-    "vitest": "^5.0.5"
+    "vitest": "^5.0.5",
+    "ws": "^8.23.0"
   },
   "peerDependencies": {
     "@opentelemetry/api": "^1.9.0"
