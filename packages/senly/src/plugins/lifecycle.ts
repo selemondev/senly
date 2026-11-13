@@ -179,7 +179,7 @@ export const queuePluginLifecycleHookForEvent = async (
 		return;
 	}
 
-	// One chain per process keeps hooks in commit order at the cost of a slow hook delaying later ones.
+	// One chain per process keeps hooks in commit order; a slow hook delays later ones until pluginHookTimeoutMs passes.
 	await queueAfterTransactionHook(async () => {
 		setImmediate(() => {
 			const deliver = () =>

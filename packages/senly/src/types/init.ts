@@ -49,6 +49,12 @@ export type SenlyOptions = {
 
 	plugins?: readonly SenlyAnyPlugin[] | undefined;
 
+	/**
+	 * Milliseconds a plugin lifecycle hook may run before it is logged as timed out and the next hook starts. The unfinished hook is not cancelled.
+	 * @default 30000
+	 */
+	pluginHookTimeoutMs?: number | undefined;
+
 	database:
 		| RuntimePostgresPool
 		| RuntimeDatabaseDialect
