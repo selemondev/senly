@@ -51,6 +51,7 @@ import {
 } from "@/core/security/webhook-signing";
 import type { WebhookEndpointSigningState } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
+import { assertWebhookApiVersion } from "@/core/utils/webhook-api-version";
 import { assertWebhookEventTypes } from "@/core/utils/webhook-event-types";
 import {
 	generateWebhookSecret,
@@ -326,7 +327,7 @@ export const createWebhookEndpoint = (rateLimiter: RateLimiters) =>
 										api_version: {
 											type: "string",
 											description:
-												"The API version events will be rendered in (e.g. '2026-08-27')",
+												"A version Senly ships, e.g. '2026-08-27'; any other value is refused with INVALID_API_VERSION. Stored on the endpoint and returned in its api_version. Deliveries carry the api_version of the event itself, so this value does not change what the receiver gets.",
 										},
 										metadata: {
 											type: "object",
@@ -387,6 +388,7 @@ export const createWebhookEndpoint = (rateLimiter: RateLimiters) =>
 											"VALIDATION_ERROR",
 											"INVALID_JSON",
 											"INVALID_EVENT_TYPE",
+											"INVALID_API_VERSION",
 											"INVALID_WEBHOOK_SECRET",
 										],
 										{ includeParam: true },
@@ -428,6 +430,7 @@ export const createWebhookEndpoint = (rateLimiter: RateLimiters) =>
 
 			try {
 				assertWebhookEventTypes(ctx.context.pluginEvents, enabled_events);
+				assertWebhookApiVersion(api_version);
 
 				const ownSecret =
 					secret === undefined || secret === "generate"
@@ -1036,7 +1039,7 @@ export const updateWebhookEndpoint = (rateLimiter: RateLimiters) =>
 					tags: ["Webhooks"],
 					description:
 						"Update a webhook endpoint. You can change the URL, enabled events, " +
-						"active status, description, and metadata. At least one field must be provided. " +
+						"active status, description, API version, and metadata. At least one field must be provided. " +
 						"If changing the URL, the new URL must use HTTPS with a public host and must not already be in use. ",
 					requestBody: {
 						content: {
@@ -1072,6 +1075,11 @@ export const updateWebhookEndpoint = (rateLimiter: RateLimiters) =>
 											enum: ["snapshot", "thin"],
 											description:
 												"Choose snapshot to receive full event data or thin to receive event metadata and fetch the latest resource state.",
+										},
+										api_version: {
+											type: "string",
+											description:
+												"A version Senly ships, e.g. '2026-08-27'; any other value is refused with INVALID_API_VERSION. Stored on the endpoint only: deliveries carry the api_version of the event itself, so this value does not change what the receiver gets.",
 										},
 										metadata: {
 											type: "object",
@@ -1120,7 +1128,12 @@ export const updateWebhookEndpoint = (rateLimiter: RateLimiters) =>
 								"application/json": {
 									schema: errorSchema(
 										"invalid_request_error",
-										["VALIDATION_ERROR", "INVALID_JSON", "INVALID_EVENT_TYPE"],
+										[
+											"VALIDATION_ERROR",
+											"INVALID_JSON",
+											"INVALID_EVENT_TYPE",
+											"INVALID_API_VERSION",
+										],
 										{ includeParam: true },
 									),
 								},
@@ -1166,12 +1179,14 @@ export const updateWebhookEndpoint = (rateLimiter: RateLimiters) =>
 				enabled_events,
 				is_active,
 				event_shape,
+				api_version,
 				metadata,
 			} = ctx.body;
 
 			if (enabled_events !== undefined) {
 				assertWebhookEventTypes(ctx.context.pluginEvents, enabled_events);
 			}
+			if (api_version !== undefined) assertWebhookApiVersion(api_version);
 
 			const existing =
 				await ctx.context.internalAdapter.findWebhookEndpointById(id);
@@ -1208,6 +1223,7 @@ export const updateWebhookEndpoint = (rateLimiter: RateLimiters) =>
 								existing.failing_since === null &&
 								existing.throttled_until === null)))) &&
 				(event_shape === undefined || event_shape === existing.event_shape) &&
+				(api_version === undefined || api_version === existing.api_version) &&
 				(metadata === undefined ||
 					isDeepStrictEqual(metadata, existing.metadata))
 			) {
@@ -1221,6 +1237,7 @@ export const updateWebhookEndpoint = (rateLimiter: RateLimiters) =>
 				updateData.enabled_events = enabled_events;
 			if (is_active !== undefined) updateData.is_active = is_active;
 			if (event_shape !== undefined) updateData.event_shape = event_shape;
+			if (api_version !== undefined) updateData.api_version = api_version;
 			if (metadata !== undefined) updateData.metadata = metadata;
 
 			const previousAttributes: Record<string, unknown> = {};
@@ -1233,6 +1250,8 @@ export const updateWebhookEndpoint = (rateLimiter: RateLimiters) =>
 				previousAttributes.is_active = existing.is_active;
 			if (event_shape !== undefined)
 				previousAttributes.event_shape = existing.event_shape;
+			if (api_version !== undefined)
+				previousAttributes.api_version = existing.api_version;
 			if (metadata !== undefined)
 				previousAttributes.metadata = existing.metadata;
 

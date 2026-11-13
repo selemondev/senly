@@ -45,6 +45,7 @@ export const webhookEndpointUpdateRequestSchema = z
 		enabled_events: z.array(EventTypeSchema).min(1).optional(),
 		event_shape: WebhookEventShapeSchema.optional(),
 		is_active: z.boolean().optional(),
+		api_version: z.string().optional(),
 		metadata: MetadataSchema.optional(),
 	})
 	.refine((data) => Object.values(data).some((val) => val !== undefined), {

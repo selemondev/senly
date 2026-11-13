@@ -526,8 +526,9 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 	INVALID_LINE_TAX: serverFault(
 		"Fix the calculateLineTax plugin so it returns integers with the sign of the line amount, each at most the line amount.",
 	),
-	INVALID_API_VERSION: serverFault(
-		"Set version in createSenly to a supported API version, then restart the server.",
+	INVALID_API_VERSION: invalidValue(
+		"api_version",
+		"an API version Senly ships, such as the latest one listed in the error message",
 	),
 	invalid_schema_version: serverFault(
 		"Set version in createSenly to a supported API version, then restart the server.",
