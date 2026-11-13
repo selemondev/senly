@@ -7,12 +7,17 @@ import type {
 } from "../index.js";
 import {
 	createEmailAdapterError,
+	isRetryableHttpStatus,
 	normalizeSendParams,
+	readErrorField,
 	validateEmailAdapterOptions,
 	validateEmailField,
 } from "../utils.js";
 
 export type SendGridClient = Pick<typeof sendgrid, "send" | "setApiKey">;
+
+const isRetryableSendGridError = (error: unknown): boolean =>
+	isRetryableHttpStatus(readErrorField(error, "code"));
 
 const SendGridMailService = sendgrid.constructor as new () => SendGridClient;
 
@@ -54,7 +59,11 @@ export const sendgridAdapter = (
 					accepted: params.to,
 				};
 			} catch (error) {
-				return createEmailAdapterError("sendgrid", error);
+				return createEmailAdapterError(
+					"sendgrid",
+					error,
+					isRetryableSendGridError(error),
+				);
 			}
 		},
 	};

@@ -7,10 +7,18 @@ import type {
 } from "../index.js";
 import {
 	createEmailAdapterError,
+	isRetryableHttpStatus,
 	normalizeSendParams,
+	readErrorField,
 	validateEmailAdapterOptions,
 	validateEmailField,
 } from "../utils.js";
+
+const isRetryableSesError = (error: unknown): boolean =>
+	readErrorField(error, "$retryable") !== undefined ||
+	isRetryableHttpStatus(
+		readErrorField(readErrorField(error, "$metadata"), "httpStatusCode"),
+	);
 
 export interface AwsSesAdapterOptions extends EmailAdapterOptions {
 	region: string;
@@ -89,7 +97,11 @@ export const awsSesAdapter = (options: AwsSesAdapterOptions): EmailAdapter => {
 					accepted: params.to,
 				};
 			} catch (error) {
-				return createEmailAdapterError("aws-ses", error);
+				return createEmailAdapterError(
+					"aws-ses",
+					error,
+					isRetryableSesError(error),
+				);
 			}
 		},
 	};

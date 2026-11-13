@@ -8,7 +8,9 @@ import type {
 } from "../index.js";
 import {
 	createEmailAdapterError,
+	isRetryableHttpStatus,
 	normalizeSendParams,
+	readErrorField,
 	validateEmailAdapterOptions,
 	validateEmailField,
 } from "../utils.js";
@@ -59,7 +61,11 @@ export const inboundAdapter = (
 					accepted: params.to,
 				};
 			} catch (error) {
-				return createEmailAdapterError("inbound", error);
+				return createEmailAdapterError(
+					"inbound",
+					error,
+					isRetryableHttpStatus(readErrorField(error, "status")),
+				);
 			}
 		},
 	};
