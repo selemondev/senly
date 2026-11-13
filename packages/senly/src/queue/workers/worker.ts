@@ -818,7 +818,7 @@ const pushStk = async (
 
 	const callbackSecret = getCallbackTokenSecret();
 	const callbackToken = callbackSecret
-		? signCallbackToken(data.payment_intent_id, callbackSecret)
+		? signCallbackToken(data.payment_intent_id, callbackSecret, realClock.now())
 		: undefined;
 
 	let stkResult: STKPushResponse;
