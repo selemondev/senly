@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
 import {
 	CollectionMethod,
@@ -117,6 +119,7 @@ describe.skipIf(unavailable !== null)(
 					headers: {
 						"content-type": "application/json",
 						authorization: `Bearer ${tunnelEventsToken("5f0c2a9e7b1d4c3a8e6f9b2d1c0a7e4f3b5d8c6a9e2f1b0d4c7a3e6f9b8d2c1a")}`,
+						"idempotency-key": randomUUID(),
 					},
 					body: JSON.stringify({ payment_method_id: paymentMethodId }),
 				}),
