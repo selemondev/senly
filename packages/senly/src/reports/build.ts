@@ -134,7 +134,14 @@ const statusEventDataSchema = z.object({
 
 const statusOf = (event: ModelMap["events"]["select"]): string | null => {
 	const parsed = statusEventDataSchema.safeParse(event.data);
-	return parsed.success ? parsed.data.subscription.status : null;
+	if (parsed.success) return parsed.data.subscription.status;
+	if (event.type === EventsEnum.SUBSCRIPTION_PAUSED) {
+		return SubscriptionStatus.PAUSED;
+	}
+	if (event.type === EventsEnum.SUBSCRIPTION_RESUMED) {
+		return SubscriptionStatus.ACTIVE;
+	}
+	return null;
 };
 
 const findAll = async <
@@ -413,12 +420,15 @@ const loadSubscriptionTimelines = async (
 	return subscriptions.map((row) => {
 		const inactive = inactiveBySubscription.get(row.id) ?? [];
 		const pausedAt = toSeconds(row.paused_at);
+		const isOpen = inactive.at(-1)?.to === null;
 		if (
 			row.status === SubscriptionStatus.PAUSED &&
 			pausedAt !== null &&
-			inactive.at(-1)?.to !== null
+			!isOpen
 		) {
 			inactive.push({ from: pausedAt, to: null });
+		} else if (row.status === SubscriptionStatus.UNPAID && !isOpen) {
+			inactive.push({ from: toSeconds(row.updated_at)!, to: null });
 		}
 		return {
 			customerId: row.customer_id,

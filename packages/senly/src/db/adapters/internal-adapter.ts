@@ -28,7 +28,6 @@ import type {
 	CheckoutSessionMode,
 	Currency,
 	Discount,
-	EventsEnum,
 	Price,
 	Product,
 	Providers,
@@ -41,6 +40,7 @@ import {
 	BenefitGrantStatus,
 	CheckoutSessionStatus,
 	CollectionMethod,
+	EventsEnum,
 	InvoiceBillingReason,
 	InvoiceStatus,
 	LicenseKeyStatus,
@@ -61,6 +61,7 @@ import {
 	WebhookEventShape,
 } from "@senly/shared";
 import { uuidv7 } from "uuidv7";
+import * as z from "zod";
 
 import { REVOCABLE_ON_BENEFIT_DELETE_GRANT_STATUSES } from "@/core/benefits/grant-statuses";
 import { withSupersededPaymentIntent } from "@/core/checkout/superseded-payment-intents";
@@ -2347,6 +2348,21 @@ const ENDPOINT_INACTIVE_SOURCES = webhookDeliveryLifecycle.sources({
 const CLAIM_SOURCES = webhookDeliveryLifecycle.sources({ type: "CLAIM" });
 
 const REPLAY_SOURCES = webhookDeliveryLifecycle.sources({ type: "REPLAY" });
+
+const SUBSCRIPTION_STATUS_EVENT_TYPES: ReadonlySet<string> = new Set([
+	EventsEnum.SUBSCRIPTION_UPDATED,
+	EventsEnum.SUBSCRIPTION_PAUSED,
+	EventsEnum.SUBSCRIPTION_RESUMED,
+]);
+
+const subscriptionStatusEventDataSchema = z.object({
+	subscription: z.object({ status: z.string() }),
+});
+
+const subscriptionStatusOfEventData = (data: unknown): string | null => {
+	const parsed = subscriptionStatusEventDataSchema.safeParse(data);
+	return parsed.success ? parsed.data.subscription.status : null;
+};
 
 const webhookEndpointResponse = (result: DbWebhookEndpoint) => ({
 	id: addPrefix("webhook_endpoints", result.id),
@@ -15563,14 +15579,38 @@ export const createInternalAdapter = (
 				{ limit, sortBy: { field: "created_at", direction: "asc" } },
 			);
 			if (rows.length === 0) return 0;
-			return updateMany(
-				"events",
-				[
-					{ field: "id", value: rows.map((row) => row.id), operator: "in" },
-					{ field: "data_redacted_at", value: null },
-				],
-				{ data: {}, data_redacted_at: now },
-			);
+			const statusKept = new Map<string, string>();
+			for (const row of rows) {
+				if (!SUBSCRIPTION_STATUS_EVENT_TYPES.has(row.type)) continue;
+				const status = subscriptionStatusOfEventData(row.data);
+				if (status) statusKept.set(row.id, status);
+			}
+			let redacted = 0;
+			const plainIds = rows
+				.map((row) => row.id)
+				.filter((id) => !statusKept.has(id));
+			if (plainIds.length > 0) {
+				redacted += await updateMany(
+					"events",
+					[
+						{ field: "id", value: plainIds, operator: "in" },
+						{ field: "data_redacted_at", value: null },
+					],
+					{ data: {}, data_redacted_at: now },
+				);
+			}
+			for (const [id, status] of statusKept) {
+				const result = await update(
+					"events",
+					[
+						{ field: "id", value: id },
+						{ field: "data_redacted_at", value: null },
+					],
+					{ data: { subscription: { status } }, data_redacted_at: now },
+				);
+				if (result) redacted += 1;
+			}
+			return redacted;
 		},
 
 		deleteExpiredWebhookDeliveries: async (before, limit) => {
