@@ -41,6 +41,11 @@ export type DiscordClient = {
 		clientId: string;
 		clientSecret: string;
 	}): Promise<DiscordTokenResponse>;
+	refreshToken(input: {
+		refreshToken: string;
+		clientId: string;
+		clientSecret: string;
+	}): Promise<DiscordTokenResponse>;
 	getCurrentUser(accessToken: string): Promise<DiscordUser>;
 	addGuildMember(input: {
 		guildId: string;

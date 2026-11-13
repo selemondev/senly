@@ -30,7 +30,11 @@ import { benefitDeliveryJobId } from "@/core/plugins/job-ids";
 import { openSecret, sealSecret } from "@/core/security/secret-box";
 
 import { createDiscordClient } from "./client";
-import type { DiscordJobPayload, DiscordPluginOptions } from "./types";
+import type {
+	DiscordJobPayload,
+	DiscordPluginOptions,
+	DiscordTokenResponse,
+} from "./types";
 
 export { createDiscordClient } from "./client";
 export { discordErrors } from "./errors";
@@ -47,6 +51,8 @@ const AUTHORIZE_URL = "https://discord.com/oauth2/authorize";
 const DELIVERABLE_FULFILLMENT_STATUSES = benefitFulfillmentLifecycle.sources({
 	type: "DELIVER_SUCCEEDED",
 });
+
+const REFRESH_SKEW_SECONDS = 60;
 
 const redirect = (location: string, setCookie: string): Response =>
 	new Response(null, {
@@ -329,7 +335,9 @@ export const discord = (options: DiscordPluginOptions) => {
 					if (!link) {
 						jobCtx.logger.debug(
 							"discord deliver: customer not linked, leaving PENDING",
-							{ customerId: payload.customerId },
+							{
+								customerId: payload.customerId,
+							},
 						);
 						return;
 					}
@@ -350,7 +358,58 @@ export const discord = (options: DiscordPluginOptions) => {
 							);
 						}
 
-						const accessToken = openSecret(link.access_token, secret);
+						let accessToken = openSecret(link.access_token, secret);
+
+						const nowSeconds = Math.floor(realClock.now().getTime() / 1000);
+						if (
+							link.expires_at != null &&
+							link.expires_at - REFRESH_SKEW_SECONDS <= nowSeconds
+						) {
+							const expiredLinkMessage =
+								"Discord link expired; the customer must reconnect Discord";
+							if (!link.refresh_token) {
+								throw new ApiError(
+									`${expiredLinkMessage} (no refresh token stored)`,
+									"DISCORD_LINK_EXPIRED",
+									400,
+								);
+							}
+							let refreshed: DiscordTokenResponse;
+							try {
+								refreshed = await client.refreshToken({
+									refreshToken: openSecret(link.refresh_token, secret),
+									clientId: options.clientId,
+									clientSecret: options.clientSecret,
+								});
+							} catch (refreshError) {
+								const detail =
+									refreshError instanceof Error
+										? refreshError.message
+										: String(refreshError);
+								throw new ApiError(
+									`${expiredLinkMessage}: ${detail}`,
+									"DISCORD_LINK_EXPIRED",
+									400,
+								);
+							}
+							accessToken = refreshed.access_token;
+							await jobCtx.internalAdapter.upsertBenefitOauthLink({
+								customer_id: payload.customerId,
+								provider: PROVIDER,
+								external_id: link.external_id,
+								external_username: link.external_username,
+								access_token: sealSecret(refreshed.access_token, secret),
+								refresh_token: refreshed.refresh_token
+									? sealSecret(refreshed.refresh_token, secret)
+									: link.refresh_token,
+								scopes: refreshed.scope ?? link.scopes,
+								expires_at: refreshed.expires_in
+									? new Date(
+											realClock.now().getTime() + refreshed.expires_in * 1000,
+										)
+									: null,
+							});
+						}
 
 						await client.addGuildMember({
 							guildId,
@@ -371,7 +430,9 @@ export const discord = (options: DiscordPluginOptions) => {
 
 						transitionBenefitFulfillment(
 							fulfillment.status as BenefitFulfillmentStatus,
-							{ type: "DELIVER_SUCCEEDED" },
+							{
+								type: "DELIVER_SUCCEEDED",
+							},
 						);
 						await recordFulfillmentTransition(jobCtx, {
 							customerId: grant.customer_id,
@@ -401,7 +462,9 @@ export const discord = (options: DiscordPluginOptions) => {
 						} catch (writeError) {
 							jobCtx.logger.error(
 								"discord deliver: recording FAILED did not commit",
-								{ error: writeError },
+								{
+									error: writeError,
+								},
 							);
 						}
 						throw error;

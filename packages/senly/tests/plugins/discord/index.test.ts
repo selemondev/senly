@@ -53,6 +53,12 @@ const makeFakeClient = (
 				scope: "identify guilds.join",
 			};
 		},
+		refreshToken: async () => ({
+			access_token: "refreshed-access-token",
+			refresh_token: "refreshed-refresh-token",
+			expires_in: 604800,
+			scope: "identify guilds.join",
+		}),
 		getCurrentUser: async (token) => {
 			calls.getCurrentUser.push(token);
 			return { id: DISCORD_USER_ID, username: "ada" };

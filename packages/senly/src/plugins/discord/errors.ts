@@ -16,6 +16,11 @@ export const discordErrors = defineSenlyErrors("discord", {
 		message: "Discord rejected the OAuth authorization code exchange.",
 		statusCode: 502,
 	},
+	tokenRefreshFailed: {
+		code: "DISCORD_TOKEN_REFRESH_FAILED",
+		message: "Discord rejected the OAuth refresh token.",
+		statusCode: 502,
+	},
 	apiError: {
 		code: "DISCORD_API_ERROR",
 		message: "A Discord API call failed.",
