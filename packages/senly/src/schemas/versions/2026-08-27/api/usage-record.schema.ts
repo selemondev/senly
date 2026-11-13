@@ -14,7 +14,10 @@ export const usageRecordCreateSchema = z.object({
 	subscription_item_id: SubscriptionItemIdSchema,
 	quantity: QuantitySchema.min(1).max(2_147_483_647),
 	recorded_at: TimestampSchema.optional(),
-	idempotency_key: z.uuid({ version: "v7" }),
+	idempotency_key: z.uuid({
+		version: "v7",
+		error: "idempotency_key must be a version 7 UUID",
+	}),
 	metadata: MetadataSchema.optional(),
 });
 

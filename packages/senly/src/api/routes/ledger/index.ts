@@ -1,3 +1,5 @@
+import { LedgerAccount } from "@senly/shared";
+
 import {
 	commonHeaders,
 	endingBeforeDescription,
@@ -31,14 +33,7 @@ const filterParameters = [
 		required: false,
 		schema: {
 			type: "string",
-			enum: [
-				"MPESA_CLEARING",
-				"CUSTOMER_RECEIVABLE",
-				"REVENUE",
-				"REFUNDS_PAYABLE",
-				"CREDITS_LIABILITY",
-				"VAT_PAYABLE",
-			],
+			enum: Object.values(LedgerAccount),
 		},
 		description: "Only entries posted to this ledger account.",
 	},

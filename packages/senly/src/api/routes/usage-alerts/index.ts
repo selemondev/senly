@@ -75,7 +75,9 @@ export const createUsageAlert = (r: RateLimiters) =>
 						"Create usage thresholds for one customer and meter, or for one subscription item. " +
 						"A threshold is a percentage of limit or a number of units, and fires " +
 						"meter.threshold_reached once per period. With stop_at_limit, a meter event or usage " +
-						"record that takes period usage past limit is refused (409 USAGE_LIMIT_REACHED).",
+						"record that takes period usage past limit is refused (409 USAGE_LIMIT_REACHED). " +
+						"Usage equal to the limit is accepted and reported as blocked; the next unit is refused. " +
+						"An alert with stop_at_limit and no 100% percent threshold also fires a 100% threshold.",
 					responses: {
 						...responses("Usage alert created", "201"),
 						"400": errorResponse("Invalid request body", [

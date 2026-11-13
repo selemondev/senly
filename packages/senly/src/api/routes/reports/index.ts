@@ -44,7 +44,8 @@ const reportQueryParameters = [
 			enum: ["day", "week", "month"],
 			default: "month",
 		},
-		description: "Length of each period. A report holds at most 366 periods.",
+		description:
+			"Length of each period. A report holds at most 366 periods. A day is 86,400 seconds and a week is 604,800 seconds, counted from start. They do not follow UTC days or Monday weeks, so a report that starts at 10:00 gives day periods from 10:00 to 10:00. A month starts on the day and time of start.",
 	},
 ];
 
