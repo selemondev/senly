@@ -142,6 +142,7 @@ const ORIGINLESS_AAAA_FORMS: ReadonlySet<string> = new Set([
 	"100:0:0:0:0:0:0:0",
 ]);
 const SCRIPT_NOT_FOUND = 10007;
+const ZONES_PER_PAGE = 50;
 
 export const RELAY_COMPATIBILITY = {
 	date: COMPATIBILITY_DATE,
@@ -333,10 +334,15 @@ export const createCloudflareClient = (
 	};
 
 	const findZone = async (hostname: string): Promise<CloudflareZone> => {
-		const zones = await request<CloudflareZone[]>(
-			`/zones?account.id=${options.accountId}&per_page=50`,
-			{ permission: PERMISSIONS.zones },
-		);
+		const zones: CloudflareZone[] = [];
+		for (let page = 1; ; page++) {
+			const batch = await request<CloudflareZone[]>(
+				`/zones?account.id=${options.accountId}&per_page=${ZONES_PER_PAGE}&page=${page}`,
+				{ permission: PERMISSIONS.zones },
+			);
+			zones.push(...batch);
+			if (batch.length < ZONES_PER_PAGE) break;
+		}
 		const zone = matchZone(zones, hostname);
 		if (!zone) {
 			throw new CloudflareApiError(
