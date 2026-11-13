@@ -335,7 +335,6 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			);
 			jobs.length = 0;
 			vi.spyOn(paymentRegistry, "resolve").mockReturnValue({
-				...paymentRegistry.get("DARAJA"),
 				queryStatus: async () => ({
 					status: TransactionStatus.COMPLETED,
 					providerReference: CHECKOUT,

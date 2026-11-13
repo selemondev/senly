@@ -274,7 +274,7 @@ describe.skipIf(skip !== null)(
 				},
 			});
 			vi.spyOn(paymentRegistry, "assertSupports").mockReturnValue({
-				refund: async () =>
+				reverse: async () =>
 					DarajaProviderError("500.003.1001", 503, "Daraja error"),
 			} as never);
 			await initiate();

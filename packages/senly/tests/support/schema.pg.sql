@@ -22,6 +22,8 @@ create type "billing_interval_type" as enum ('DAY', 'WEEK', 'MONTH', 'YEAR');
 
 create type "usage_aggregation_type" as enum ('COUNT', 'SUM', 'MAX', 'LAST_DURING_PERIOD', 'LAST_EVER', 'UNIQUE_COUNT', 'MIN', 'AVG');
 
+create type "provider_type" as enum ('DARAJA');
+
 create type "discount_type" as enum ('PERCENTAGE', 'FIXED_AMOUNT');
 
 create type "discount_duration" as enum ('ONCE', 'FOREVER', 'REPEATING');
@@ -68,6 +70,8 @@ create type "subscription_schedule_status" as enum ('PENDING', 'COMPLETED', 'CAN
 create type "refund_reason" as enum ('REQUESTED_BY_CUSTOMER', 'DUPLICATE', 'FRAUDULENT', 'OTHER', 'EXTERNAL_REVERSAL');
 
 create type "refund_status" as enum ('PENDING', 'PROCESSING', 'SUCCEEDED', 'FAILED', 'CANCELED');
+
+create type "ledger_account" as enum ('MPESA_CLEARING', 'CUSTOMER_RECEIVABLE', 'REVENUE', 'REFUNDS_PAYABLE', 'CREDITS_LIABILITY', 'VAT_PAYABLE', 'CUSTOMER_BALANCE');
 
 create type "ledger_direction" as enum ('DEBIT', 'CREDIT');
 
@@ -296,7 +300,7 @@ create unique index "price_tiers_single_infinity_idx" on "price_tiers" ("price_i
 create table "payment_methods" (
   "id" uuid not null primary key,
   "customer_id" uuid,
-  "payment_provider" varchar(32) collate pg_catalog.ucs_basic not null default 'DARAJA',
+  "payment_provider" "provider_type" not null default 'DARAJA',
   "phone_number" varchar(20) collate pg_catalog.ucs_basic not null,
   "is_default" boolean not null default false,
   "last_used_at" timestamp(6) with time zone,
@@ -950,7 +954,7 @@ create table "payment_intents" (
   "amount" integer not null,
   "currency" "currency_type" not null default 'KES',
   "phone_number" varchar(20) collate pg_catalog.ucs_basic not null,
-  "payment_provider" varchar(32) collate pg_catalog.ucs_basic not null default 'DARAJA',
+  "payment_provider" "provider_type" not null default 'DARAJA',
   "status" "payment_intent_status" not null default 'REQUIRES_CONFIRMATION',
   "subscription_id" uuid,
   "invoice_id" uuid,
@@ -1004,7 +1008,7 @@ create table "transactions" (
   "currency" "currency_type" not null default 'KES',
   "type" "transaction_type" not null default 'PAYMENT',
   "status" "transaction_status" not null default 'PENDING',
-  "payment_provider" varchar(32) collate pg_catalog.ucs_basic not null default 'DARAJA',
+  "payment_provider" "provider_type" not null default 'DARAJA',
   "provider_reference" varchar(255) collate pg_catalog.ucs_basic not null,
   "provider_metadata" jsonb,
   "description" text collate pg_catalog.ucs_basic,
@@ -1028,7 +1032,7 @@ create unique index "transactions_provider_reference_idx" on "transactions" ("pr
 
 create table "payment_receipts" (
   "id" uuid not null primary key,
-  "payment_provider" varchar(32) collate pg_catalog.ucs_basic not null default 'DARAJA',
+  "payment_provider" "provider_type" not null default 'DARAJA',
   "provider_transaction_id" varchar(255) collate pg_catalog.ucs_basic not null,
   "payment_reference" varchar(255) collate pg_catalog.ucs_basic not null,
   "amount" integer not null,
@@ -1099,7 +1103,7 @@ create table "agent_quotes" (
   "customer_id" uuid not null,
   "mode" "checkout_session" not null default 'PAYMENT',
   "currency" "currency_type" not null default 'KES',
-  "provider" varchar(32) collate pg_catalog.ucs_basic not null default 'DARAJA',
+  "provider" "provider_type" not null default 'DARAJA',
   "status" "agent_quote_status" not null default 'OPEN',
   "total_amount" integer not null,
   "approval_required" boolean not null default true,
@@ -1132,7 +1136,7 @@ create table "agent_orders" (
   "customer_id" uuid not null,
   "mode" "checkout_session" not null default 'PAYMENT',
   "currency" "currency_type" not null default 'KES',
-  "provider" varchar(32) collate pg_catalog.ucs_basic not null default 'DARAJA',
+  "provider" "provider_type" not null default 'DARAJA',
   "status" "agent_order_status" not null default 'REQUIRES_APPROVAL',
   "total_amount" integer not null,
   "approval_required" boolean not null default true,
@@ -1261,7 +1265,7 @@ create table "refunds" (
   "currency" "currency_type" not null default 'KES',
   "reason" "refund_reason" not null default 'OTHER',
   "status" "refund_status" not null default 'PENDING',
-  "payment_provider" varchar(32) collate pg_catalog.ucs_basic not null default 'DARAJA',
+  "payment_provider" "provider_type" not null default 'DARAJA',
   "provider_reference" varchar(255) collate pg_catalog.ucs_basic,
   "provider_metadata" jsonb,
   "idempotency_key" varchar(255) collate pg_catalog.ucs_basic,
@@ -1304,7 +1308,7 @@ create unique index "refunds_in_flight_idx" on "refunds" ("payment_intent_id") w
 create table "ledger_entries" (
   "id" uuid not null primary key,
   "entry_group_id" uuid not null,
-  "account" varchar(64) collate pg_catalog.ucs_basic not null,
+  "account" "ledger_account" not null,
   "direction" "ledger_direction" not null,
   "amount" bigint not null,
   "currency" "currency_type" not null default 'KES',
@@ -1323,7 +1327,7 @@ create index "ledger_entries_account_idx" on "ledger_entries" ("account", "creat
 
 create index "ledger_entries_source_idx" on "ledger_entries" ("source_type", "source_id");
 
-create unique index "ledger_entries_source_clearing_idx" on "ledger_entries" ("source_type", "source_id") where "account" like '%!_CLEARING' escape '!';
+create unique index "ledger_entries_source_clearing_idx" on "ledger_entries" ("source_type", "source_id") where "account" = 'MPESA_CLEARING';
 
 create table "benefits" (
   "id" uuid not null primary key,
@@ -1669,7 +1673,7 @@ create table "test_clocks" (
 
 create table "provider_callbacks" (
   "id" uuid not null primary key,
-  "provider" varchar(32) collate pg_catalog.ucs_basic not null default 'DARAJA',
+  "provider" "provider_type" not null default 'DARAJA',
   "route" varchar(255) collate pg_catalog.ucs_basic not null,
   "kind" "provider_callback_kind" not null default 'unknown',
   "source_ip" varchar(64) collate pg_catalog.ucs_basic,

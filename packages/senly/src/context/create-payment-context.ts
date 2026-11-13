@@ -11,7 +11,6 @@ import { lineTaxCalculator } from "@/core/ledger/tax-allocation";
 import { queuePluginLifecycleHookForEvent } from "@/core/plugins/lifecycle";
 
 import { RATE_LIMIT_CATEGORIES } from "../api/middlewares/rate-limit";
-import { providerProfile } from "../payments/provider-profile";
 import { ProviderRegistry } from "../payments/provider-registry";
 import { createRuntimeEvents } from "../runtime/events";
 import { logStartupWarning } from "../runtime/instance";
@@ -224,7 +223,6 @@ export const createPaymentContext = async <Options extends SenlyOptions>(
 		);
 	}
 
-	const paymentRegistry = new ProviderRegistry();
 	const rawInternalAdapter = createInternalAdapter(
 		adapter as unknown as DBAdapter<SenlyOptions>,
 		{
@@ -234,15 +232,11 @@ export const createPaymentContext = async <Options extends SenlyOptions>(
 			defaultBillingTimeZone: options.billingTimeZone,
 			finalizationGraceMs: resolveFinalizationGraceMs(options.metering),
 			calculateLineTax: lineTaxCalculator(options),
-			assertChargeable: (provider, amount) =>
-				providerProfile(paymentRegistry, provider).amounts.assertChargeable(
-					amount,
-				),
 		},
 	);
 
 	const ctx: PaymentContext<Options> = {
-		paymentRegistry,
+		paymentRegistry: new ProviderRegistry(),
 		appName: options.appName || "Senly",
 		baseURL: baseURL || "",
 		tunnelURL: "",

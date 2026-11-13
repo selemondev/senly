@@ -20,12 +20,10 @@ import { supersededCheckoutPaymentIntent } from "@/core/checkout/superseded-paym
 import { runWithTransaction } from "@/core/context";
 import { stripPrefix } from "@/core/db/utils";
 import { isUniqueConstraintViolation } from "@/core/idempotency";
-import type { ProviderProfile } from "@/core/payments/provider-profile";
 import {
-	providerProfile,
-	quantizeForProvider,
-} from "@/core/payments/provider-profile";
-import type { ProviderRegistry } from "@/core/payments/provider-registry";
+	KES_MINOR_UNITS_PER_SHILLING,
+	quantizeToShillingMinorUnits,
+} from "@/core/payments/money-scale";
 import { enqueueRefundInitiation } from "@/core/queue/queues/jobs";
 import type {
 	CheckoutSessionResponse,
@@ -76,15 +74,14 @@ export type InvoicePaymentOutcome =
 const automaticRefundIdempotencyKey = (paymentIntentId: string) =>
 	`auto_refund_${stripPrefix(paymentIntentId)}`;
 
-export const reversibleExcess = (
-	paymentAmount: number,
-	unapplied: number,
-	profile: ProviderProfile,
-) => {
-	const { unit } = profile.amounts;
+const reversibleExcess = (paymentAmount: number, unapplied: number) => {
 	const reversible =
-		quantizeForProvider(profile, paymentAmount) - (paymentAmount - unapplied);
-	return Math.min(unapplied, Math.floor(reversible / unit) * unit);
+		quantizeToShillingMinorUnits(paymentAmount) - (paymentAmount - unapplied);
+	return Math.min(
+		unapplied,
+		Math.floor(reversible / KES_MINOR_UNITS_PER_SHILLING) *
+			KES_MINOR_UNITS_PER_SHILLING,
+	);
 };
 const invoicePaymentEventKey = (paymentIntentId: string) =>
 	generateEventIdempotencyKey(
@@ -95,12 +92,7 @@ const invoicePaymentEventKey = (paymentIntentId: string) =>
 export const applySucceededPaymentToInvoice = async (
 	internalAdapter: InternalAdapter,
 	paymentIntent: PaymentIntentResponse,
-	options: {
-		apiVersion: string;
-		requestId: string;
-		refundUnapplied: boolean;
-		paymentRegistry: ProviderRegistry;
-	},
+	options: { apiVersion: string; requestId: string; refundUnapplied: boolean },
 ): Promise<InvoicePaymentOutcome> => {
 	if (!paymentIntent.invoice_id) return null;
 	await internalAdapter.lockInvoiceWithOwners(paymentIntent.invoice_id);
@@ -171,11 +163,7 @@ export const applySucceededPaymentToInvoice = async (
 				api_version: options.apiVersion,
 				metadata: { request_id: options.requestId },
 			});
-			const excess = reversibleExcess(
-				paymentIntent.amount,
-				paid.unapplied,
-				providerProfile(options.paymentRegistry, paymentIntent.provider),
-			);
+			const excess = reversibleExcess(paymentIntent.amount, paid.unapplied);
 			return {
 				kind: "applied",
 				before,

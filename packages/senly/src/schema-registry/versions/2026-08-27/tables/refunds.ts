@@ -45,7 +45,9 @@ export const refundSchema = defineTable(
 			.default("PENDING")
 			.notNull(),
 		paymentProvider: column
-			.string("payment_provider", { length: 32 })
+			.enum("payment_provider", ["DARAJA"] as const, {
+				enumName: "provider_type",
+			})
 			.default("DARAJA")
 			.notNull(),
 		providerReference: column.string("provider_reference", { length: 255 }),

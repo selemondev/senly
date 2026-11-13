@@ -194,7 +194,7 @@ describe.skipIf(skip !== null)(
 				raw: { ResponseCode: "0" },
 			}));
 			vi.spyOn(paymentRegistry, "assertSupports").mockReturnValue({
-				refund: reverse,
+				reverse,
 			} as never);
 			await handleRefundInitiation(
 				{

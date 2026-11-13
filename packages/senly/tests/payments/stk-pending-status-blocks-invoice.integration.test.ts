@@ -201,7 +201,6 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 
 			// SAFETY: the poll reads only queryStatus from the resolved provider.
 			vi.spyOn(paymentRegistry, "resolve").mockReturnValue({
-				...paymentRegistry.get("DARAJA"),
 				queryStatus: async () => ({
 					status: null,
 					providerReference: CHECKOUT,

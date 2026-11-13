@@ -806,7 +806,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			);
 			// SAFETY: the refund worker reads only reverse from the resolved provider.
 			vi.spyOn(paymentRegistry, "assertSupports").mockReturnValue({
-				refund: reverse,
+				reverse,
 			} as never);
 
 			const created = (await (createRefund(rateLimiters) as DirectEndpoint)({

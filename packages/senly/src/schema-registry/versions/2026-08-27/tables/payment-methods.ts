@@ -13,7 +13,9 @@ export const paymentMethodSchema = defineTable(
 		id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
 		customerId: column.uuid("customer_id"),
 		paymentProvider: column
-			.string("payment_provider", { length: 32 })
+			.enum("payment_provider", ["DARAJA"] as const, {
+				enumName: "provider_type",
+			})
 			.default("DARAJA")
 			.notNull(),
 		phoneNumber: column.string("phone_number", { length: 20 }).notNull(),

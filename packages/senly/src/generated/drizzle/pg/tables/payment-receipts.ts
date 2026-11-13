@@ -18,7 +18,7 @@ import {
 } from "drizzle-orm/pg-core";
 import { uuidv7 } from "uuidv7";
 
-import { currencyType } from "../enums";
+import { currencyType, providerType } from "../enums";
 import {
 	invoiceSchema,
 	paymentIntentSchema,
@@ -32,7 +32,7 @@ export const paymentReceiptSchema: any = pgTable(
 			.primaryKey()
 			.notNull()
 			.$defaultFn(() => uuidv7()),
-		paymentProvider: varchar("payment_provider", { length: 32 })
+		paymentProvider: providerType("payment_provider")
 			.notNull()
 			.default("DARAJA"),
 		providerTransactionId: varchar("provider_transaction_id", {

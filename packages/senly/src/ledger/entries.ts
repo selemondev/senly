@@ -1,3 +1,5 @@
+import type { LedgerAccount } from "@senly/shared";
+
 import { createCursorPager } from "@/core/db/adapters/internal/pagination";
 import { getAdapterOperations } from "@/core/db/hooks";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
@@ -9,7 +11,7 @@ import type { DBAdapter, Where } from "@/core/types/db/adapter";
 import type { DbLedgerEntry } from "@/core/types/db/schema/db";
 
 export type LedgerEntryFilter = {
-	account?: string | undefined;
+	account?: LedgerAccount | undefined;
 	created_gte?: number | undefined;
 	created_lt?: number | undefined;
 };

@@ -27,10 +27,7 @@ import type {
 	TableIR,
 } from "../ir.js";
 import { ownerKey, REGISTRY_TABLE, registrySQL } from "../registry.js";
-import {
-	mysqlEnumCheckName,
-	mysqlForeignKeyTriggerName,
-} from "../validators/derived-names.js";
+import { mysqlForeignKeyTriggerName } from "../validators/derived-names.js";
 import {
 	quoteIdentifier,
 	truncateIdentifier,
@@ -655,55 +652,6 @@ export const diffSchema = (input: DiffSchemaInput): MigrationPlan => {
 				);
 			}
 		}
-		if (dialect === "mysql") {
-			const enumChecked = new Set(
-				mysqlEnumDomainChecks(table).map((check) => check.column),
-			);
-			for (const column of Object.values(table.columns)) {
-				if (enumChecked.has(column.name)) continue;
-				const checkName = truncateIdentifier(
-					mysqlEnumCheckName(table.name, column.name),
-				);
-				if (
-					!live.constraints.some(
-						(entry) => entry.kind === "check" && entry.name === checkName,
-					)
-				) {
-					continue;
-				}
-				statements.push(
-					planned("alter")(
-						`alter table ${quotedTable} drop check ${quoteLive(dialect, checkName)};`,
-					),
-				);
-			}
-		}
-		const rebuiltIndexes = new Set<string>();
-		for (const current of dialect === "postgres" ? live.indexes : []) {
-			const declared = rendered.indexes.find(
-				(entry) => entry.name === current.name,
-			);
-			if (!declared || !ready(declared.sql)) continue;
-			const parts = [
-				current.predicate ?? "",
-				...current.columns.filter((part) => !liveColumns.has(part)),
-			];
-			if (
-				![...changes.retyped].some((column) =>
-					parts.some((part) => mentionsColumn(part, column)),
-				)
-			) {
-				continue;
-			}
-			rebuiltIndexes.add(current.name);
-			statements.push(
-				planned("drop")(
-					dialect === "postgres"
-						? `drop index ${quoteLive(dialect, current.name)};`
-						: `drop index ${quoteLive(dialect, current.name)} on ${quotedTable};`,
-				),
-			);
-		}
 		statements.push(...changes.statements);
 		refusals.push(...changes.refusals);
 
@@ -772,10 +720,6 @@ export const diffSchema = (input: DiffSchemaInput): MigrationPlan => {
 
 		for (const index of rendered.indexes) {
 			if (!ready(index.sql)) continue;
-			if (rebuiltIndexes.has(index.name)) {
-				statements.push(planned("add-index")(index.sql));
-				continue;
-			}
 			const current = live.indexes.find((entry) => entry.name === index.name);
 			if (!current) {
 				const refusal = clash("index", index.name, name);
@@ -949,13 +893,7 @@ interface ColumnChanges {
 	added: Set<string>;
 	/** Missing columns held back; whatever names them waits too. */
 	refused: Set<string>;
-	retyped: Set<string>;
 }
-
-const mentionsColumn = (sql: string, column: string): boolean =>
-	new RegExp(
-		`(^|[^\\w])"?${column.replaceAll(/\W/g, "\\$&")}"?($|[^\\w])`,
-	).test(sql);
 
 const hasDefault = (column: ColumnIR): boolean =>
 	column.default !== undefined &&
@@ -978,7 +916,6 @@ const diffColumns = (
 	const refusals: MigrationRefusal[] = [];
 	const added = new Set<string>();
 	const refused = new Set<string>();
-	const retyped = new Set<string>();
 	const alter = (sql: string) =>
 		statements.push({ sql, table: name, kind: "alter" });
 
@@ -1047,7 +984,6 @@ const diffColumns = (
 			const blocked =
 				(retypeIsLossy || tighten || redefaultIsUnsure) && !acceptDataLoss;
 			if ((retype || tighten || relax || redefault) && !blocked) {
-				if (retype) retyped.add(columnName);
 				alter(
 					`alter table ${quotedTable} modify column ${renderColumn(dialect, { ...column, primaryKey: false, unique: false })};`,
 				);
@@ -1055,7 +991,6 @@ const diffColumns = (
 			continue;
 		}
 		if (retype && (!retypeIsLossy || acceptDataLoss)) {
-			retyped.add(columnName);
 			const type = postgresAlterType(column);
 			alter(
 				`alter table ${quotedTable} alter column ${quotedColumn} type ${type} using ${quotedColumn}::${type.replace(/ collate .*$/, "")};`,
@@ -1079,5 +1014,5 @@ const diffColumns = (
 			);
 		}
 	}
-	return { statements, refusals, added, refused, retyped };
+	return { statements, refusals, added, refused };
 };

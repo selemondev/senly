@@ -5,11 +5,10 @@ import {
 	AuditAction,
 	AuditActor,
 	EventsEnum,
-	isProviderId,
 	PaymentProviders,
+	Providers,
 	SubscriptionStatus,
 } from "@senly/shared";
-import type { Providers } from "@senly/shared";
 
 import {
 	commonHeaders,
@@ -41,7 +40,6 @@ import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { realClock } from "@/core/context/clock";
 import { violatesConstraint } from "@/core/idempotency";
 import { maskPhoneNumber } from "@/core/payments/progress-events";
-import { providerProfile } from "@/core/payments/provider-profile";
 import type {
 	PaymentMethodAttachRequest,
 	PaymentMethodCreateRequest,
@@ -58,13 +56,20 @@ import {
 } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
-import { providerIdOpenApi } from "@/core/utils/provider-id";
 
 import { createPaymentEndpoint } from "../..";
 
+const paymentMethodProviderEnum = Object.values(Providers) as [
+	string,
+	...string[],
+];
+
 const toPaymentMethodProvider = (
 	value: string | undefined,
-): Providers | undefined => (isProviderId(value) ? value : undefined);
+): Providers | undefined =>
+	value && paymentMethodProviderEnum.includes(value)
+		? (value as Providers)
+		: undefined;
 
 const paymentMethodResponseOpenApiSchema: BetterCallOpenAPISchema = {
 	type: "object",
@@ -73,7 +78,7 @@ const paymentMethodResponseOpenApiSchema: BetterCallOpenAPISchema = {
 		object: { type: "string", enum: ["payment_method"] },
 		customer_id: publicIdOpenApi("cus", { nullable: true }),
 		phone_number: { type: "string" },
-		provider: providerIdOpenApi,
+		provider: { type: "string", enum: paymentMethodProviderEnum },
 		is_default: { type: "boolean" },
 		last_used_at: { type: "integer", nullable: true },
 		deleted: { type: "boolean" },
@@ -262,7 +267,8 @@ export const createPaymentMethod = (rateLimiter: RateLimiters) =>
 												"Kenyan phone number in E.164 format (e.g. +254712345678).",
 										},
 										provider: {
-											...providerIdOpenApi,
+											type: "string",
+											enum: paymentMethodProviderEnum,
 											default: PaymentProviders.DARAJA,
 										},
 										metadata: {
@@ -336,7 +342,6 @@ export const createPaymentMethod = (rateLimiter: RateLimiters) =>
 
 			try {
 				const { customer_id, phone_number, provider, metadata } = ctx.body;
-				providerProfile(ctx.context.paymentRegistry, provider);
 
 				const customer =
 					await ctx.context.internalAdapter.findCustomerById(customer_id);
@@ -1454,7 +1459,7 @@ export const listPaymentMethods = (rateLimiter: RateLimiters) =>
 							name: "provider",
 							in: "query",
 							required: false,
-							schema: providerIdOpenApi,
+							schema: { type: "string", enum: paymentMethodProviderEnum },
 						},
 					],
 					responses: {

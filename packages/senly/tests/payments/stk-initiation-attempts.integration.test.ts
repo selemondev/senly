@@ -360,11 +360,7 @@ describe.skipIf(skip !== null)(
 				holdContext,
 				kit.internalAdapter,
 				queues,
-				{
-					paymentRegistry,
-					before: new Date(Date.now() - 5 * 60_000),
-					limit: 100,
-				},
+				{ before: new Date(Date.now() - 5 * 60_000), limit: 100 },
 			);
 			const [failure] = (
 				await queues.payment.getJobs(["waiting", "prioritized", "delayed"])
@@ -519,7 +515,7 @@ describe.skipIf(skip !== null)(
 					holdContext,
 					kit.internalAdapter,
 					queues,
-					{ paymentRegistry, before, limit: 1 },
+					{ before, limit: 1 },
 				);
 
 			const first = await sweep();

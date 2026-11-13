@@ -10,9 +10,9 @@ import { stripPrefix } from "@/core/db/utils";
 import { largestRemainderSplit, refundTaxPortion } from "@/core/ledger";
 import {
 	KES_MINOR_UNITS_PER_SHILLING,
-	minorUnitsToUnits,
-	quantizeToUnit,
-	unitsToMinorUnits,
+	minorUnitsToShillings,
+	quantizeToShillingMinorUnits,
+	shillingsToMinorUnits,
 } from "@/core/payments/money-scale";
 import type { InternalAdapter } from "@/core/types/context";
 import type { DBAdapter } from "@/core/types/db/adapter";
@@ -143,43 +143,38 @@ export const resolveReversalShillings = async (
 	refund: LedgerRefund,
 	paymentIntentAmount: number,
 	internalAdapter: InternalAdapter,
-	unit: number = KES_MINOR_UNITS_PER_SHILLING,
 ): Promise<number> => {
 	const reversedShillings =
 		await internalAdapter.sumReversedShillingsByPaymentIntent(
 			refund.payment_intent_id,
 			refund.id,
-			unit,
 		);
 	const remainingShillings =
-		minorUnitsToUnits(paymentIntentAmount, unit) - reversedShillings;
+		minorUnitsToShillings(paymentIntentAmount) - reversedShillings;
 	const refundShillings =
 		refund.amount <
-		paymentIntentAmount - unitsToMinorUnits(reversedShillings, unit)
-			? Math.floor(refund.amount / unit)
-			: minorUnitsToUnits(refund.amount, unit);
+		paymentIntentAmount - shillingsToMinorUnits(reversedShillings)
+			? Math.floor(refund.amount / KES_MINOR_UNITS_PER_SHILLING)
+			: minorUnitsToShillings(refund.amount);
 	return Math.min(refundShillings, remainingShillings);
 };
 
 export const resolveReturnedSettlementExcess = async (
 	refund: LedgerRefund,
 	internalAdapter: InternalAdapter,
-	unit: number = KES_MINOR_UNITS_PER_SHILLING,
 ): Promise<number> => {
 	const paymentIntent = await internalAdapter.findPaymentIntentById(
 		refund.payment_intent_id,
 	);
 	if (!paymentIntent) return 0;
-	const reversed = unitsToMinorUnits(
+	const reversed = shillingsToMinorUnits(
 		await resolveReversalShillings(
 			refund,
 			paymentIntent.amount,
 			internalAdapter,
-			unit,
 		),
-		unit,
 	);
 	const capturedExcess =
-		quantizeToUnit(paymentIntent.amount, unit) - paymentIntent.amount;
+		quantizeToShillingMinorUnits(paymentIntent.amount) - paymentIntent.amount;
 	return Math.min(capturedExcess, Math.max(0, reversed - refund.amount));
 };

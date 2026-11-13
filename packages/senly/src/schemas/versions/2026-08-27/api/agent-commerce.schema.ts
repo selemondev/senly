@@ -9,13 +9,12 @@ import {
 import * as z from "zod";
 
 import { metadataSchema } from "@/core/utils/metadata";
-import { providerIdSchema } from "@/core/utils/provider-id";
 import { publicIdSchema } from "@/core/utils/public-id";
 import { queryBooleanSchema } from "@/core/utils/query-boolean";
 
 const MetadataSchema = metadataSchema;
 const CurrencySchema = z.enum(Currency);
-const ProviderSchema = providerIdSchema;
+const ProviderSchema = z.enum(Providers);
 const AgentIdentityStatusSchema = z.enum(AgentIdentityStatus);
 const AgentQuoteStatusSchema = z.enum(AgentQuoteStatus);
 const AgentOrderStatusSchema = z.enum(AgentOrderStatus);

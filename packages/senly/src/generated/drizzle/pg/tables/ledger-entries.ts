@@ -17,7 +17,7 @@ import {
 } from "drizzle-orm/pg-core";
 import { uuidv7 } from "uuidv7";
 
-import { currencyType, ledgerDirection } from "../enums";
+import { currencyType, ledgerAccount, ledgerDirection } from "../enums";
 import { transactionSchema } from "./transactions";
 
 export const ledgerEntrySchema: any = pgTable(
@@ -28,7 +28,7 @@ export const ledgerEntrySchema: any = pgTable(
 			.notNull()
 			.$defaultFn(() => uuidv7()),
 		entryGroupId: uuid("entry_group_id").notNull(),
-		account: varchar("account", { length: 64 }).notNull(),
+		account: ledgerAccount("account").notNull(),
 		direction: ledgerDirection("direction").notNull(),
 		amount: bigint("amount", { mode: "number" }).notNull(),
 		currency: currencyType("currency").notNull().default("KES"),
@@ -55,7 +55,7 @@ export const ledgerEntrySchema: any = pgTable(
 		index("ledger_entries_source_idx").on(table.sourceType, table.sourceId),
 		uniqueIndex("ledger_entries_source_clearing_idx")
 			.on(table.sourceType, table.sourceId)
-			.where(sql.raw("\"account\" like '%!_CLEARING' escape '!'")),
+			.where(sql.raw("\"account\" = 'MPESA_CLEARING'")),
 		check("ledger_entries_amount_check", sql.raw('"amount" > 0')),
 	],
 );

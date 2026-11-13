@@ -149,8 +149,7 @@ import {
 	MPESA_MAX_TRANSACTION_MINOR_UNITS,
 	minorUnitsToShillingText,
 	quantizeToShillingMinorUnits,
-	quantizeToUnit,
-	unitsToMinorUnits,
+	shillingsToMinorUnits,
 } from "@/core/payments/money-scale";
 import { paymentErrorFromCause } from "@/core/payments/payment-error";
 import type { PaymentVerificationOutcome } from "@/core/payments/progress-events";
@@ -164,15 +163,11 @@ import {
 	reversalResultFields,
 	stkResultMetadata,
 } from "@/core/payments/provider-metadata";
-import { providerProfile } from "@/core/payments/provider-profile";
 import type {
-	NormalizedRefundAck,
+	NormalizedReversalAck,
 	NormalizedTransactionState,
 } from "@/core/payments/provider-registry";
-import {
-	createDarajaProvider,
-	darajaResultCode,
-} from "@/core/payments/providers/daraja-provider";
+import { createDarajaProvider } from "@/core/payments/providers/daraja-provider";
 import {
 	heldRefundBalance,
 	reclaimRefundBalance,
@@ -441,6 +436,11 @@ const reschedulePaymentStatusCheck = async (
 		).toISOString(),
 	});
 	return true;
+};
+
+const providerResultCode = (resultCode: string): number | string => {
+	const trimmed = resultCode.trim();
+	return /^-?\d+$/.test(trimmed) ? Number(trimmed) : trimmed;
 };
 
 export const enqueueProviderPaymentResult = async (
@@ -1626,7 +1626,7 @@ const confirmStkCallbackWithDaraja = async (
 		provider_account_id: data.provider_account_id,
 		payment_intent_id: data.payment_intent_id,
 		provider_transaction_id: data.provider_transaction_id,
-		result_code: darajaSucceeded ? 0 : darajaResultCode(resultCode),
+		result_code: darajaSucceeded ? 0 : providerResultCode(resultCode),
 		result_description: queryResult.ResultDesc,
 		amount: quantizeToShillingMinorUnits(paymentIntent.amount),
 		provider_payload: queryResult as unknown as Record<string, unknown>,
@@ -1644,7 +1644,6 @@ const settlePaymentCallback = async (
 	verifier?: StkCallbackVerifier,
 ) => {
 	const success = data.result_code === 0;
-	const isDarajaIntent = paymentIntent.provider === PaymentProviders.DARAJA;
 	const merchantRequestId =
 		data.merchant_request_id ??
 		((paymentIntent.provider_metadata as Record<string, unknown> | null)
@@ -1652,12 +1651,7 @@ const settlePaymentCallback = async (
 
 	if (
 		success &&
-		!isCallbackAmountAcceptable(
-			paymentIntent.amount,
-			data.amount,
-			providerProfile(context.paymentRegistry, paymentIntent.provider).amounts
-				.unit,
-		)
+		!isCallbackAmountAcceptable(paymentIntent.amount, data.amount)
 	) {
 		context.logger.warn(
 			"Refusing to settle STK callback: reported amount is missing or does not match the requested amount",
@@ -1727,17 +1721,15 @@ const settlePaymentCallback = async (
 				return await atomicStateChange(adapter, internalAdapter, {
 					requireTransaction: true,
 					execute: async () => {
-						const paybillReceipt = !isDarajaIntent
-							? null
-							: data.provider_receipt_number
-								? await internalAdapter.lockPaymentReceiptByProviderTransactionId(
-										PaymentProviders.DARAJA,
-										data.provider_receipt_number,
-									)
-								: await lockBalanceCreditedStkReceipt(
-										internalAdapter,
-										paymentIntent,
-									);
+						const paybillReceipt = data.provider_receipt_number
+							? await internalAdapter.lockPaymentReceiptByProviderTransactionId(
+									PaymentProviders.DARAJA,
+									data.provider_receipt_number,
+								)
+							: await lockBalanceCreditedStkReceipt(
+									internalAdapter,
+									paymentIntent,
+								);
 						if (paymentIntent.invoice_id) {
 							await internalAdapter.lockInvoiceWithOwners(
 								paymentIntent.invoice_id,
@@ -1846,7 +1838,6 @@ const settlePaymentCallback = async (
 									apiVersion,
 									requestId: `cb:${data.provider_transaction_id}`,
 									refundUnapplied: true,
-									paymentRegistry: context.paymentRegistry,
 								},
 							);
 						}
@@ -1942,7 +1933,6 @@ const settlePaymentCallback = async (
 		const newlySucceededPaymentIntent =
 			paymentIntentSucceeded.result.paymentIntent;
 		if (
-			isDarajaIntent &&
 			data.provider_receipt_number &&
 			!receiptHolder &&
 			(paymentIntentSucceeded.result.paymentIntent || data.receipt_verified)
@@ -2030,7 +2020,6 @@ const settlePaymentCallback = async (
 							apiVersion,
 							requestId: `cb:${data.provider_transaction_id}`,
 							refundUnapplied: false,
-							paymentRegistry: context.paymentRegistry,
 						},
 					),
 				{ requireTransaction: true },
@@ -2071,14 +2060,7 @@ const settlePaymentCallback = async (
 				data.provider_account_id,
 			);
 		}
-		if (isDarajaIntent) {
-			await startStkReceiptVerification(
-				context,
-				internalAdapter,
-				verifier,
-				data,
-			);
-		}
+		await startStkReceiptVerification(context, internalAdapter, verifier, data);
 
 		const checkoutSession =
 			await internalAdapter.findCheckoutSessionByPaymentIntentId(
@@ -2875,7 +2857,7 @@ const checkPaymentStatus = async (
 				provider_account_id: data.provider_account_id,
 				payment_intent_id: data.payment_intent_id,
 				provider_transaction_id: data.provider_transaction_id,
-				result_code: darajaResultCode(resultCode),
+				result_code: providerResultCode(resultCode),
 				result_description: queryResult.ResultDesc,
 				amount: quantizeToShillingMinorUnits(paymentIntent.amount),
 				provider_payload: queryResult as unknown as Record<string, unknown>,
@@ -2972,7 +2954,7 @@ export const resolveUnconfirmedPaymentInitiations = async (
 	context: Pick<PaymentContext, "logger">,
 	internalAdapter: InternalAdapter,
 	queues: InternalQueues,
-	options: { paymentRegistry: ProviderRegistry; before: Date; limit: number },
+	options: { before: Date; limit: number },
 ) => {
 	const intents = await internalAdapter.findUnconfirmedPaymentInitiations(
 		options.before,
@@ -2980,7 +2962,6 @@ export const resolveUnconfirmedPaymentInitiations = async (
 	);
 	let resolved = 0;
 	for (const intent of intents) {
-		if (!options.paymentRegistry.has(intent.provider)) continue;
 		const attempt = whenSendStateUnreadable(undefined, () => ({
 			current: initiationAttempt(intent) ?? null,
 		}));
@@ -2989,15 +2970,15 @@ export const resolveUnconfirmedPaymentInitiations = async (
 			continue;
 		}
 		resolved++;
-		const provider = options.paymentRegistry.resolve(intent.provider);
 		await enqueueProviderPaymentResult(queues, {
 			provider: intent.provider,
-			provider_account_id: provider.accountId,
+			provider_account_id: DARAJA_PROVIDER_ACCOUNT_ID,
 			payment_intent_id: intent.id,
 			provider_transaction_id: "",
 			result_code: -1,
-			result_description: `${provider.displayName} never confirmed a payment prompt for this payment attempt.`,
-			amount: quantizeToUnit(intent.amount, provider.amounts.unit),
+			result_description:
+				"M-PESA never confirmed an STK prompt for this payment attempt.",
+			amount: quantizeToShillingMinorUnits(intent.amount),
 			provider_payload: {
 				payment_intent_id: intent.id,
 				initiation_attempt: attempt.current,
@@ -3027,7 +3008,6 @@ export const handlePaymentStatusPoll = async (
 	const checked: string[] = [];
 	for (const intent of candidates) {
 		if (!options.paymentRegistry.has(intent.provider)) continue;
-		const provider = options.paymentRegistry.resolve(intent.provider);
 		checked.push(intent.id);
 		const enqueueResult = (
 			state: NormalizedTransactionState,
@@ -3036,22 +3016,18 @@ export const handlePaymentStatusPoll = async (
 		) =>
 			enqueueProviderPaymentResult(queues, {
 				provider: intent.provider,
-				provider_account_id: provider.accountId,
+				provider_account_id: DARAJA_PROVIDER_ACCOUNT_ID,
 				payment_intent_id: intent.id,
 				provider_transaction_id:
 					state.providerReference ?? intent.provider_transaction_id ?? "",
 				result_code: resultCode,
 				result_description: description,
-				amount: quantizeToUnit(
-					intent.amount,
-					providerProfile(options.paymentRegistry, intent.provider).amounts
-						.unit,
-				),
+				amount: quantizeToShillingMinorUnits(intent.amount),
 				provider_payload: state.raw as Record<string, unknown>,
 			});
 		try {
 			const outcome = await sweepIntent(intent, {
-				provider,
+				provider: options.paymentRegistry.resolve(intent.provider),
 				onConfirmed: ({ state }) =>
 					enqueueResult(
 						state,
@@ -3060,7 +3036,11 @@ export const handlePaymentStatusPoll = async (
 					),
 				onFailed: async ({ state }) => {
 					if (intent.status === PaymentIntentStatus.CANCELED) return;
-					const resultCode = provider.failureCode?.(state) ?? -1;
+					const raw = state.raw;
+					const resultCode =
+						raw && typeof raw === "object" && "ResultCode" in raw
+							? providerResultCode(String(raw.ResultCode))
+							: -1;
 					await enqueueResult(
 						state,
 						resultCode === 0 || resultCode === "" ? -1 : resultCode,
@@ -3304,13 +3284,10 @@ const reverseRefund = async (
 		refund.payment_intent_id,
 		refund.id,
 	);
-	const providerUnit = providerProfile(context.paymentRegistry, refund.provider)
-		.amounts.unit;
 	const reversalShillings = await resolveReversalShillings(
 		refund,
 		paymentIntent.amount,
 		internalAdapter,
-		providerUnit,
 	);
 	if (
 		refund.amount >
@@ -3329,16 +3306,12 @@ const reverseRefund = async (
 		return;
 	}
 
-	// Trade-off: only M-PESA needs a paybill receipt to reverse a payment; another provider refunds by its own transaction ID.
-	const providerTransactionId =
-		refund.provider === PaymentProviders.DARAJA
-			? await resolveReversalTransactionId(
-					{ internalAdapter, internalQueues: context.internalQueues },
-					adapter,
-					paymentIntent,
-					{ apiVersion },
-				)
-			: paymentIntent.provider_transaction_id;
+	const providerTransactionId = await resolveReversalTransactionId(
+		{ internalAdapter, internalQueues: context.internalQueues },
+		adapter,
+		paymentIntent,
+		{ apiVersion },
+	);
 	if (!providerTransactionId) {
 		const receiptDeadline =
 			(paymentIntent.completed_at ?? paymentIntent.created_at) +
@@ -3428,30 +3401,22 @@ const reverseRefund = async (
 			claimedAttempt,
 		);
 
-	let ack: NormalizedRefundAck;
+	let ack: NormalizedReversalAck;
 	try {
 		const provider = clockedClient
 			? createDarajaProvider(clockedClient)
 			: context.paymentRegistry.assertSupports(
 					refund.provider,
-					ProviderCapability.REFUND,
+					ProviderCapability.REVERSE,
 				);
-		const sendRefund = () =>
-			provider.refund!({
-				providerTransactionId,
-				amount: unitsToMinorUnits(reversalShillings, providerUnit),
-				remarks: refund.description ?? undefined,
-			});
 
-		// Trade-off: only Daraja calls run behind the Daraja circuit breaker, so another provider cannot open it.
-		ack =
-			refund.provider === PaymentProviders.DARAJA
-				? ((await fireDaraja(
-						breakers,
-						refund.test_clock_id,
-						sendRefund,
-					)) as NormalizedRefundAck)
-				: await sendRefund();
+		ack = (await fireDaraja(breakers, refund.test_clock_id, () =>
+			provider.reverse!({
+				providerTransactionId,
+				amount: shillingsToMinorUnits(reversalShillings),
+				remarks: refund.description ?? undefined,
+			}),
+		)) as NormalizedReversalAck;
 	} catch (err) {
 		if (isBreakerRefusal(err)) {
 			await mergeClaimed(
@@ -3527,7 +3492,7 @@ const reverseRefund = async (
 				originator_conversation_id: ack.originatorConversationId,
 				conversation_id: ack.conversationId,
 				reversal_ack: reversalAckFields(ack.raw),
-				reversal_amount: unitsToMinorUnits(reversalShillings, providerUnit),
+				reversal_amount: shillingsToMinorUnits(reversalShillings),
 			},
 		},
 	);
@@ -4046,8 +4011,6 @@ const applyRefundResult = async (
 							adapter,
 							current,
 							{ apiVersion, requestId: `cb:${data.provider_event_id}` },
-							providerProfile(context.paymentRegistry, current.provider)
-								.clearingAccount,
 						);
 						reclaimedBalanceEvent = reclaim?.event ?? null;
 						return flagUnapplied(
@@ -4298,14 +4261,9 @@ const applyRefundResult = async (
 						internalAdapter,
 						adapter,
 					);
-					const profile = providerProfile(
-						context.paymentRegistry,
-						refund.provider,
-					);
 					const settlementExcess = await resolveReturnedSettlementExcess(
 						refund,
 						internalAdapter,
-						profile.amounts.unit,
 					);
 					const fromBalance = await heldRefundBalance(adapter, refund);
 					if (refund.from_balance && fromBalance === 0) {
@@ -4330,7 +4288,6 @@ const applyRefundResult = async (
 							settlementExcess,
 							fromBalance,
 							sourceId: refund.id,
-							clearingAccount: profile.clearingAccount,
 						}),
 					);
 					const revokedGrants = await revokeBenefitsForRefundedPayment(
@@ -4913,7 +4870,6 @@ const autoChargeInvoice = async (
 						apiVersion: context.version,
 						requestId: `job:${job.id}`,
 						refundUnapplied: false,
-						paymentRegistry: context.paymentRegistry,
 					},
 				),
 			{ requireTransaction: true },

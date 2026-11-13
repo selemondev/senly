@@ -564,16 +564,11 @@ export const buildChurnReport = async (
 	};
 };
 
-const clearingTotal = (sums: Partial<Record<string, number>>): number =>
-	Object.entries(sums)
-		.filter(([account]) => account.endsWith("_CLEARING"))
-		.reduce((total, [, sum]) => total + (sum ?? 0), 0);
-
 const ledgerSums = async (
 	ops: AdapterOperations,
 	period: ReportPeriod,
 	direction: LedgerDirection,
-): Promise<Partial<Record<string, number>>> => {
+): Promise<Partial<Record<LedgerAccount, number>>> => {
 	const rows = await ops.sumBy("ledger_entries", "account", "amount", [
 		{ field: "direction", value: direction },
 		{
@@ -617,8 +612,8 @@ export const buildRevenueReport = async (
 		data.push({
 			period_start: period.start,
 			period_end: period.end,
-			payments_collected: clearingTotal(debits),
-			refunded: clearingTotal(credits),
+			payments_collected: debits[LedgerAccount.MPESA_CLEARING] ?? 0,
+			refunded: credits[LedgerAccount.MPESA_CLEARING] ?? 0,
 			net_revenue: net(LedgerAccount.REVENUE),
 			vat_collected: net(LedgerAccount.VAT_PAYABLE),
 			invoiced: await invoiceSum(ops, period, "total", "finalized_at", [
