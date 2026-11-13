@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { generateTriggers } from "@senly/schema/engine";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
+import type { QueryResult, QueryResultRow } from "pg";
 
 import { drizzleAdapter } from "@/core/db/adapters/drizzle-adapter/adapter";
 import { createInternalAdapter } from "@/core/db/adapters/internal-adapter";
@@ -26,6 +27,11 @@ export interface TestDatabase {
 	adapter: DBAdapter<SenlyOptions>;
 	internalAdapter: InternalAdapter;
 	reset: () => Promise<void>;
+	unguardedQuery: <Row extends QueryResultRow = QueryResultRow>(
+		tables: readonly string[],
+		sql: string,
+		params?: readonly unknown[],
+	) => Promise<QueryResult<Row>>;
 	teardown: () => Promise<void>;
 }
 
@@ -127,6 +133,48 @@ export const createTestDatabase = async (): Promise<TestDatabase> => {
 			);
 		};
 
+		const unguardedQuery: TestDatabase["unguardedQuery"] = async (
+			tables,
+			sql,
+			params,
+		) => {
+			const client = await pool.connect();
+			try {
+				await client.query("begin");
+				const { rows } = await client.query<{
+					table_name: string;
+					trigger_name: string;
+				}>(
+					`select c.relname as table_name, t.tgname as trigger_name
+					 from pg_trigger t
+					 join pg_class c on c.oid = t.tgrelid
+					 join pg_namespace n on n.oid = c.relnamespace
+					 where n.nspname = 'public' and not t.tgisinternal and c.relname = any($1)`,
+					[[...tables]],
+				);
+				const alter = (action: string) =>
+					rows
+						.map(
+							(row) =>
+								`alter table "${row.table_name}" ${action} trigger "${row.trigger_name}";`,
+						)
+						.join("\n");
+				if (rows.length > 0) await client.query(alter("disable"));
+				const result = await client.query(
+					sql,
+					params ? [...params] : undefined,
+				);
+				if (rows.length > 0) await client.query(alter("enable always"));
+				await client.query("commit");
+				return result;
+			} catch (error) {
+				await client.query("rollback").catch(() => {});
+				throw error;
+			} finally {
+				client.release();
+			}
+		};
+
 		const teardown = async () => {
 			await pool.end().catch(() => {});
 			removeContainer();
@@ -138,6 +186,7 @@ export const createTestDatabase = async (): Promise<TestDatabase> => {
 			adapter,
 			internalAdapter,
 			reset,
+			unguardedQuery,
 			teardown,
 		};
 	} catch (error) {

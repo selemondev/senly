@@ -675,9 +675,11 @@ describe.skipIf(skip !== null)("agent purchase flow (real PostgreSQL)", () => {
 		);
 		expect(retroactiveGrant).toBeNull();
 
-		await kit.internalAdapter.updateAgentOrder(order.id, {
-			status: AgentOrderStatus.CHECKOUT_CREATED,
-		});
+		await kit.unguardedQuery(
+			["agent_orders"],
+			"update agent_orders set status = $2 where id = $1",
+			[stripPrefix(order.id), AgentOrderStatus.CHECKOUT_CREATED],
+		);
 		let rejectRepairAudit = true;
 		const failingAuditInternalAdapter: typeof kit.internalAdapter = {
 			...kit.internalAdapter,
@@ -718,13 +720,16 @@ describe.skipIf(skip !== null)("agent purchase flow (real PostgreSQL)", () => {
 		await kit.internalAdapter.updateCheckoutSession(first.checkout_session.id, {
 			status: CheckoutSessionStatus.OPEN,
 		});
-		await kit.pool.query(
+		await kit.unguardedQuery(
+			["events"],
 			"delete from events where type = $1 and object_id = $2",
 			["checkout_session.completed", stripPrefix(first.checkout_session.id)],
 		);
-		await kit.internalAdapter.updateAgentOrder(order.id, {
-			status: AgentOrderStatus.CHECKOUT_CREATED,
-		});
+		await kit.unguardedQuery(
+			["agent_orders"],
+			"update agent_orders set status = $2 where id = $1",
+			[stripPrefix(order.id), AgentOrderStatus.CHECKOUT_CREATED],
+		);
 		await handlePaymentCallbackDurable(
 			callback,
 			context,

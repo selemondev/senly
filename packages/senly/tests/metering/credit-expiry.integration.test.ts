@@ -189,7 +189,8 @@ describe.skipIf(skip !== null)("meter credit expiry (real PostgreSQL)", () => {
 		);
 
 	const backdateExpiry = async (creditId: string) => {
-		await kit.pool.query(
+		await kit.unguardedQuery(
+			["customer_meter_credits"],
 			"update customer_meter_credits set expires_at = now() - interval '1 hour' where id = $1",
 			[creditId],
 		);
