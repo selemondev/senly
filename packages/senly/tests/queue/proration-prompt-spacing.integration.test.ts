@@ -21,6 +21,7 @@ import {
 import { SUBSCRIPTION_PRORATION_UPDATE_PURPOSE } from "@/core/subscriptions/proration";
 import type { PaymentContext } from "@/core/types/context";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -70,6 +71,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 						},
 					},
 				},
+				paymentRegistry: createTestPaymentRegistry(),
 				runtimeEvents: { emit: <T>(value: T) => value },
 				requestId: "proration-spacing-test",
 				plugins: [],
