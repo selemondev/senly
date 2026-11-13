@@ -104,13 +104,19 @@ workers can crash after acquiring a Redis guard, and a guard can expire during
 long processing. The durable record in `provider_event_records` remains the
 authoritative replay signal.
 
-Terminal payment states are immutable in normal callback handling:
+Payment states are guarded in normal callback handling:
 
 - success after success is acknowledged/ignored by durable replay checks
 - failure after success does not downgrade the payment
-- success after failure does not silently flip to success
-- corrections must be implemented as an explicit reconciliation/correction path,
-  not hidden inside normal callback processing
+- a late M-PESA confirmation moves a FAILED or CANCELED payment to SUCCEEDED
+  (the `SUCCEEDED_LATE` transition, "M-PESA later confirms the payment from the
+  prompt"). The `PAYMENT_SUCCEEDED` event fires, the `payment_intent.succeeded`
+  webhook is sent, and the invoice payment effects run, including
+  `invoice.paid` when an invoice settles. A buyer charged after a failed or
+  cancelled webhook therefore receives a success webhook afterwards.
+- SUCCEEDED is final; no event moves it to another state
+- any other correction must be implemented as an explicit
+  reconciliation/correction path, not hidden inside normal callback processing
 
 Post-commit runtime effects are intentionally outside the mutation transaction.
 They must be safe to retry and must not be the only place important durable state
