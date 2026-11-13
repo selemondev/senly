@@ -42,9 +42,9 @@ export async function cancelPro(customerId: string) {
 	return new Date(sub.current_period_end * 1000);
 }
 
-export async function retryRenewal(invoiceId: string) {
+export async function retryRenewal(invoiceId: string, attempt: number) {
 	return billing.invoices.pay(
 		{ id: invoiceId },
-		{ idempotencyKey: `renewal-retry-${invoiceId}` },
+		{ idempotencyKey: `renewal-retry-${invoiceId}-${attempt}` },
 	);
 }

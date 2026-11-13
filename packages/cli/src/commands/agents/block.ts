@@ -25,7 +25,7 @@ export const senlyBlock = (
 This project bills through Senly. The instance is exported as \`billing\` from \`${billingPath}\`.
 
 - Call the flat SDK from server code: \`billing.<resource>.<action>(params)\`, for example \`billing.checkout.sessions.create(...)\` or \`billing.subscriptions.list({ customer_id })\`.
-- Money-moving calls (payment intents, refunds, credit notes, balance transactions, invoice pay, checkout sessions, subscriptions) need a stable key: \`billing.refunds.create(params, { idempotencyKey })\`. Without one they fail with \`IDEMPOTENCY_KEY_REQUIRED\`.
+- Money-moving calls (payment intents, refunds, credit notes, balance transactions, invoice pay, checkout sessions, payment links, subscriptions, subscription items, subscription seats) need a stable key: \`billing.refunds.create(params, { idempotencyKey })\`. Without one they fail with \`IDEMPOTENCY_KEY_REQUIRED\`.
 - Never read from or write to Senly tables directly with SQL or an ORM. Go through the SDK.
 - Amounts are integers in the currency's minor unit (cents).
 - After changing the billing file, run \`${CLI} migrate\`.
