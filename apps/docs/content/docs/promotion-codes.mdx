@@ -67,9 +67,11 @@ A code applies only when its discount passes every check:
 
 ## Code errors
 
-| Code                          | Status | Returned when                                                    |
-| ----------------------------- | ------ | ---------------------------------------------------------------- |
-| `DISCOUNT_NOT_FOUND`          | `404`  | No discount has the code.                                        |
-| `PROMOTION_CODES_NOT_ALLOWED` | `409`  | The session has `allow_promotion_codes` set to `false`.          |
-| `PAYMENT_IN_PROGRESS`         | `409`  | A payment prompt for the session is still open.                  |
-| `DISCOUNT_NOT_APPLICABLE`     | `422`  | The discount fails a [code limit](#code-limits) for the session. |
+| Code                          | Status | Returned when                                                                                           |
+| ----------------------------- | ------ | ------------------------------------------------------------------------------------------------------- |
+| `PROMOTION_CODES_NOT_ALLOWED` | `409`  | The session has `allow_promotion_codes` set to `false`.                                                 |
+| `PAYMENT_IN_PROGRESS`         | `409`  | A payment prompt for the session is still open.                                                         |
+| `DISCOUNT_NOT_APPLICABLE`     | `422`  | No discount has the code, or the discount fails a [code limit](#code-limits) for the session.           |
+| `RATE_LIMIT_EXCEEDED`         | `429`  | The session has had 10 code attempts in 10 minutes; `Retry-After` gives the seconds until the next one. |
+
+An unknown code and a code that fails a limit return the same `422` response, so the response never confirms that a code exists. Every attempt counts toward the limit of 10 per session in 10 minutes, whether it succeeds or not.
