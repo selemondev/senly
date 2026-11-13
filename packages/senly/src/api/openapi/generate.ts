@@ -483,6 +483,11 @@ const toJsonSchema = (
 				JSON.stringify(value) !== JSON.stringify(def.defaultValue)
 			) {
 				jsonSchema[COMPUTED_DEFAULT] = true;
+				return;
+			}
+
+			if (def.type === "default") {
+				jsonSchema.default = value;
 			}
 		},
 	});
