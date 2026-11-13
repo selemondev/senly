@@ -24,6 +24,7 @@ import type { InvoiceResponse } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
+import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -78,6 +79,7 @@ describe.skipIf(skip !== null)("invoice lifecycle (real PostgreSQL)", () => {
 				warn: () => {},
 				error: () => {},
 			},
+			paymentRegistry: createTestPaymentRegistry(),
 		} as unknown as PaymentContext;
 	}, 120_000);
 
