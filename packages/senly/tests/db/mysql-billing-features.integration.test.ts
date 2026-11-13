@@ -31,6 +31,7 @@ import { createMySqlRuntime, createPostgresRuntime } from "@/core/db/runtime";
 import { senlySchema } from "@/core/db/schema";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
 import { checkLedgerConservation } from "@/core/ledger/ledger-reconciliation";
+import { bucketStartOf } from "@/core/metering/rollups";
 import {
 	planDunningAction,
 	nextReminderCheckAt,
@@ -451,7 +452,7 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 					days_until_due: 7,
 					cancel_at_period_end: false,
 				});
-				const periodStart = new Date(Date.now() - 30 * DAY_MS);
+				const periodStart = bucketStartOf(new Date(Date.now() - 30 * DAY_MS));
 				const periodEnd = new Date(Date.now() - 60_000);
 				await patch(backend, "subscriptions", subscription.id, {
 					current_period_start: periodStart,
