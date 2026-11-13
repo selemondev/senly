@@ -511,7 +511,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			vi.useFakeTimers({ toFake: ["Date"] });
 			const { intentId, checkout, merchant } = await seedProcessingStk();
 			failStkQuery = true;
-			await deliverSuccessCallback(checkout, merchant, "TKOUTAGE001");
+			await deliverSuccessCallback(checkout, merchant, "TKOUTAGE01");
 
 			const { elapsedMs } = await driveCallbackRetries(
 				checkout,
@@ -545,7 +545,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			vi.useFakeTimers({ toFake: ["Date"] });
 			const { intentId, checkout, merchant } = await seedProcessingStk();
 			refuseStkQuery = true;
-			await deliverSuccessCallback(checkout, merchant, "TKREFUSED01");
+			await deliverSuccessCallback(checkout, merchant, "TKREFUSE01");
 
 			const { runs, elapsedMs } = await driveCallbackRetries(
 				checkout,
@@ -605,8 +605,8 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 		test("two failed callbacks for one checkout request that carry different receipts verify neither", async () => {
 			const { intentId, checkout, merchant } = await seedProcessingStk();
 			queueDown = true;
-			await deliverSuccessCallback(checkout, merchant, "TKFIRST0001");
-			await deliverSuccessCallback(checkout, merchant, "TKSECOND002");
+			await deliverSuccessCallback(checkout, merchant, "TKFIRST001");
+			await deliverSuccessCallback(checkout, merchant, "TKSECOND02");
 			queueDown = false;
 			await settleThroughStatusQuery(intentId, checkout, merchant);
 			const settled = await kit.internalAdapter.findPaymentIntentById(intentId);

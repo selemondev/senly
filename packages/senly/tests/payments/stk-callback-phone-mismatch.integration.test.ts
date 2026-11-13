@@ -37,7 +37,7 @@ const stkBody = (phone: number | undefined, resultCode = 0) => ({
 						CallbackMetadata: {
 							Item: [
 								{ Name: "Amount", Value: 10 },
-								{ Name: "MpesaReceiptNumber", Value: "QKT1PHONE01" },
+								{ Name: "MpesaReceiptNumber", Value: "QKT1PHONE1" },
 								{ Name: "TransactionDate", Value: 20261105120000 },
 								...(phone === undefined
 									? []
@@ -162,7 +162,7 @@ describe.skipIf(skip !== null)(
 				provider_transaction_id: "ws_CO_phone",
 				provider_event_id: "EVT_PHONE",
 				provider_event_payload_hash: "hash_phone",
-				provider_receipt_number: "QKT1PHONE01",
+				provider_receipt_number: "QKT1PHONE1",
 				result_code: 0,
 				result_description: "The service request is processed successfully.",
 				amount: 1_000,
