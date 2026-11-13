@@ -115,5 +115,55 @@ describe.skipIf(skip !== null)(
 				(await context.internalAdapter.findProductById(taxed.id))?.tax,
 			).toBe(16);
 		});
+
+		test("a product keeps a fractional tax rate exactly and stores it as basis points", async () => {
+			const nigeria = await post<ProductResponse>(createProduct(rateLimiters), {
+				name: `Plan ${randomUUID()}`,
+				tax: 7.5,
+			});
+			const finer = await post<ProductResponse>(createProduct(rateLimiters), {
+				name: `Plan ${randomUUID()}`,
+				tax: 16.25,
+			});
+			const whole = await post<ProductResponse>(createProduct(rateLimiters), {
+				name: `Plan ${randomUUID()}`,
+				tax: 16,
+			});
+
+			expect(nigeria.tax).toBe(7.5);
+			expect(finer.tax).toBe(16.25);
+			expect(whole.tax).toBe(16);
+			expect(
+				(await context.internalAdapter.findProductById(nigeria.id))?.tax,
+			).toBe(7.5);
+			const stored = await kit.pool.query<{ tax_basis_points: number }>(
+				"select tax_basis_points from products where id = any($1::uuid[]) order by tax_basis_points",
+				[
+					[nigeria.id, finer.id, whole.id].map((id) =>
+						id.replace(/^prod_/, ""),
+					),
+				],
+			);
+			expect(stored.rows.map((row) => row.tax_basis_points)).toEqual([
+				750, 1_600, 1_625,
+			]);
+		});
+
+		test("a tax rate with more than two decimals or above 100 is rejected", async () => {
+			for (const tax of [7.555, 100.01, -1]) {
+				const response = (await (
+					createProduct(rateLimiters) as unknown as DirectEndpoint
+				)({
+					body: { name: `Plan ${randomUUID()}`, tax },
+					context,
+					asResponse: true,
+				}).catch((error: unknown) => error)) as
+					| Response
+					| { statusCode?: number };
+				const status =
+					response instanceof Response ? response.status : response.statusCode;
+				expect(status).toBe(400);
+			}
+		});
 	},
 );

@@ -437,6 +437,19 @@ describe.skipIf(skip !== null)(
 			);
 		});
 
+		it("details a product with a fractional tax rate", async () => {
+			const product = await senly.$api.products.create({
+				body: { name: "Fractional VAT plan", tax: 7.5 },
+			});
+			try {
+				const detail = await readProductDetail(ctx, product.id);
+
+				expect(detail.product.tax).toBe(7.5);
+			} finally {
+				await senly.$api.products.delete({ params: { id: product.id } });
+			}
+		});
+
 		it("reads a package_dimensions no SDK wrote as none, and still details the product", async () => {
 			const starter = ids["Starter kit"] ?? "";
 			const store = (value: unknown) =>

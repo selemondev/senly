@@ -1163,6 +1163,16 @@ const getLegacyTables = (): SenlyDBSchema => {
 					},
 				},
 
+				taxBasisPoints: {
+					type: "number",
+					fieldName: "tax_basis_points",
+					required: false,
+					validator: {
+						input: z.number().int().min(0).max(10_000).nullable().optional(),
+						output: z.number().int().nullable().optional(),
+					},
+				},
+
 				deleted: {
 					type: "boolean",
 					fieldName: "deleted",
@@ -1625,6 +1635,16 @@ const getLegacyTables = (): SenlyDBSchema => {
 					validator: {
 						input: z.number().int().min(1),
 						output: z.number().int(),
+					},
+				},
+
+				percentBasisPoints: {
+					type: "number",
+					fieldName: "percent_basis_points",
+					required: false,
+					validator: {
+						input: z.number().int().min(1).max(10_000).nullable().optional(),
+						output: z.number().int().nullable().optional(),
 					},
 				},
 

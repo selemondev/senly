@@ -119,7 +119,8 @@ export type DiscountUpdateVerdict =
 const CODE_REQUIRED = "Enter a code";
 const CODE_LENGTH = "Shorten the code to 50 characters or fewer";
 const NAME_LENGTH = "Shorten the name to 255 characters or fewer";
-const PERCENTAGE = "Enter a whole percentage from 1 to 100";
+const PERCENTAGE =
+	"Enter a percentage from 0.01 to 100 with at most two decimals, like 12.5";
 const AMOUNT_REQUIRED = "Enter an amount";
 const AMOUNT_POSITIVE = "Enter an amount above 0";
 const AMOUNT_NON_NEGATIVE = "Enter an amount of 0 or more";
@@ -215,6 +216,7 @@ const TARGETS = [
 ] as const;
 
 const WHOLE = /^\d+$/u;
+const PERCENT_TEXT = /^\d{1,3}(?:\.\d{1,2})?$/u;
 const GROUPED_WHOLE = /^\d{1,3}(?:,\d{3})+$/u;
 
 const wholeFrom = (text: string): number | null => {
@@ -277,8 +279,8 @@ export const localDateTimeMs = (text: string): number | null => {
 const discountValueFrom = (values: DiscountFormValues): Parsed<number> => {
 	const text = values.value.trim();
 	if (values.type === "PERCENTAGE") {
-		const percent = wholeFrom(text);
-		return percent === null || percent < 1 || percent > 100
+		const percent = PERCENT_TEXT.test(text) ? Number(text) : null;
+		return percent === null || percent < 0.01 || percent > 100
 			? { state: "invalid", message: PERCENTAGE }
 			: { state: "ok", value: percent };
 	}

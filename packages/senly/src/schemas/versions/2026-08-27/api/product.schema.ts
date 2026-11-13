@@ -9,6 +9,7 @@ import {
 } from "@senly/shared";
 import * as z from "zod";
 
+import { hasAtMostTwoDecimals } from "@/core/utils/basis-points";
 import { metadataSchema } from "@/core/utils/metadata";
 import { publicIdSchema } from "@/core/utils/public-id";
 import { queryBooleanSchema } from "@/core/utils/query-boolean";
@@ -98,7 +99,14 @@ export const productCreateRequestSchema = z.object({
 	shippable: z.boolean().optional(),
 	url: z.url().optional(),
 	default_price_data: defaultPriceDataSchema.optional(),
-	tax: z.number().int().min(0).max(100).optional(),
+	tax: z
+		.number()
+		.min(0)
+		.max(100)
+		.refine(hasAtMostTwoDecimals, {
+			message: "Tax rate must have at most two decimals",
+		})
+		.optional(),
 });
 
 export const productRetrieveRequestSchema = z.object({
@@ -157,8 +165,9 @@ export const productResponseSchema = z.object({
 	url: z.string().nullable(),
 	tax: z
 		.number()
-		.int()
-		.describe("Tax rate in percent, charged on top of this product's prices."),
+		.describe(
+			"Tax rate in percent with at most two decimals, charged on top of this product's prices.",
+		),
 	default_price: priceResponseSchema.nullable(),
 	deleted: z.boolean(),
 	deleted_at: z.number().int().nullable(),

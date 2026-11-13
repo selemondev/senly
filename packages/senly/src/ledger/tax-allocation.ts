@@ -1,6 +1,7 @@
 import { ApiError } from "@senly/errors";
 
 import type { SenlyOptions } from "@/core/types/init";
+import { floorShareOfAmount } from "@/core/utils/basis-points";
 
 export type VatBasis = "cash" | "accrual";
 
@@ -8,7 +9,7 @@ export const getVatBasis = (options: SenlyOptions): VatBasis =>
 	options.tax?.vatBasis ?? "cash";
 
 export const productTaxAmount = (amount: number, taxRate: number): number =>
-	Math.floor((amount * taxRate) / 100);
+	floorShareOfAmount(amount, taxRate);
 
 export type LineTaxInput = {
 	amount: number;

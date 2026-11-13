@@ -327,6 +327,15 @@ import type {
 } from "@/core/types/db/schema/db";
 import type { SenlyOptions } from "@/core/types/init";
 import {
+	BASIS_POINTS_DENOMINATOR,
+	discountValue,
+	discountValueColumns,
+	floorShareOfAmount,
+	percentToBasisPoints,
+	productTaxColumns,
+	productTaxPercent,
+} from "@/core/utils/basis-points";
+import {
 	buildCheckoutSessionPath,
 	buildCheckoutSessionUrl,
 	generateCheckoutSessionPublicToken,
@@ -871,7 +880,7 @@ export const calculateDiscountAmount = (
 	if (base <= 0) return 0;
 	const raw =
 		discount.type === "PERCENTAGE"
-			? Math.floor((base * discount.value) / 100)
+			? floorShareOfAmount(base, discountValue(discount))
 			: discount.value;
 	const capped = discount.maximum_discount_amount
 		? Math.min(raw, discount.maximum_discount_amount)
@@ -935,35 +944,45 @@ export const priceInvoiceLines = (
 			pluginTaxed.has(index)
 		)
 			return;
-		indexesByRate.set(line.taxRate, [
-			...(indexesByRate.get(line.taxRate) ?? []),
+		const basisPoints = percentToBasisPoints(line.taxRate);
+		indexesByRate.set(basisPoints, [
+			...(indexesByRate.get(basisPoints) ?? []),
 			index,
 		]);
 	});
+	const denominator = BigInt(BASIS_POINTS_DENOMINATOR);
+	const half = denominator / 2n;
 	for (const [rate, indexes] of indexesByRate) {
 		const scaled = indexes.map(
 			(index) => BigInt(nets[index] ?? 0) * BigInt(rate),
 		);
 		const floors = scaled.map(
-			(value) => value / 100n - (value % 100n < 0n ? 1n : 0n),
+			(value) => value / denominator - (value % denominator < 0n ? 1n : 0n),
 		);
 		const scaledTotal = scaled.reduce((sum, value) => sum + value, 0n);
 		const magnitude = scaledTotal < 0n ? -scaledTotal : scaledTotal;
-		const rounded = ((magnitude + 50n) / 100n) * (scaledTotal < 0n ? -1n : 1n);
+		const rounded =
+			((magnitude + half) / denominator) * (scaledTotal < 0n ? -1n : 1n);
 		let remaining = Number(
 			rounded - floors.reduce((sum, value) => sum + value, 0n),
 		);
 		const byRemainder = scaled
 			.map((value, position) => ({
 				position,
-				remainder: Number(value - (floors[position] ?? 0n) * 100n),
+				remainder: value - (floors[position] ?? 0n) * denominator,
 			}))
-			.sort((a, b) => b.remainder - a.remainder || a.position - b.position);
+			.sort((a, b) =>
+				a.remainder === b.remainder
+					? a.position - b.position
+					: a.remainder > b.remainder
+						? -1
+						: 1,
+			);
 		indexes.forEach((index, position) => {
 			taxAmounts[index] = Number(floors[position] ?? 0n);
 		});
 		for (const { position, remainder } of byRemainder) {
-			if (remaining <= 0 || remainder === 0) break;
+			if (remaining <= 0 || remainder === 0n) break;
 			const index = indexes[position]!;
 			taxAmounts[index] = (taxAmounts[index] ?? 0) + 1;
 			remaining -= 1;
@@ -1168,7 +1187,7 @@ const productResponse = (
 	package_dimensions: result.package_dimensions,
 	shippable: result.shippable,
 	url: result.url,
-	tax: result.tax,
+	tax: productTaxPercent(result),
 	default_price: defaultPrice,
 	deleted: result.deleted,
 	deleted_at: result.deleted_at
@@ -2182,7 +2201,11 @@ const discountResponse = (result: Discount_Response) => ({
 	name: result.name ?? null,
 	description: result.description ?? null,
 	type: result.type as Discount,
-	value: result.value,
+	value: discountValue({
+		type: result.type,
+		value: result.value,
+		percent_basis_points: result.percent_basis_points,
+	}),
 	minimum_amount: result.minimum_amount,
 	maximum_discount_amount: result.maximum_discount_amount,
 	max_uses: result.max_uses ?? null,
@@ -2721,7 +2744,9 @@ export const createInternalAdapter = (
 					{ limit: productIds.length },
 				)
 			: [];
-		return new Map(products.map((product) => [product.id, product.tax ?? 0]));
+		return new Map(
+			products.map((product) => [product.id, productTaxPercent(product)]),
+		);
 	};
 
 	const firstDiscountApplication = async (
@@ -4689,7 +4714,7 @@ export const createInternalAdapter = (
 		const product = await findOne("products", [
 			{ field: "id", value: price.product_id },
 		]);
-		const rate = product?.tax ?? 0;
+		const rate = productTaxPercent(product);
 		const lineTax = invoiceLineTax(customerId);
 		if (product && lineTax) {
 			const taxable = Math.max(taxableAmount, 0);
@@ -4705,7 +4730,9 @@ export const createInternalAdapter = (
 		}
 		if (rate <= 0) return { tax: 0 };
 		const tax = Number(
-			(BigInt(Math.max(taxableAmount, 0)) * BigInt(rate) + 50n) / 100n,
+			(BigInt(Math.max(taxableAmount, 0)) * BigInt(percentToBasisPoints(rate)) +
+				BigInt(BASIS_POINTS_DENOMINATOR) / 2n) /
+				BigInt(BASIS_POINTS_DENOMINATOR),
 		);
 		if (!Number.isSafeInteger(tax)) {
 			throw bodyValidationError(LINE_TAX_LIMIT_MESSAGE);
@@ -4745,7 +4772,7 @@ export const createInternalAdapter = (
 				])
 			: [];
 		const rateByProduct = new Map(
-			products.map((product) => [product.id, product.tax ?? 0]),
+			products.map((product) => [product.id, productTaxPercent(product)]),
 		);
 		const rateByPrice = new Map(
 			prices.map((price) => [
@@ -5670,7 +5697,7 @@ export const createInternalAdapter = (
 							{
 								id: resolvedDiscount.discount.id,
 								type: resolvedDiscount.discount.type,
-								value: resolvedDiscount.discount.value,
+								value: discountValue(resolvedDiscount.discount),
 								maximum_discount_amount:
 									resolvedDiscount.discount.maximum_discount_amount,
 							},
@@ -6394,7 +6421,7 @@ export const createInternalAdapter = (
 					marketing_features: product.marketing_features ?? [],
 					package_dimensions: product.package_dimensions ?? null,
 					shippable: product.shippable ?? false,
-					tax: product.tax,
+					...productTaxColumns(product.tax ?? 0),
 					url: product.url ?? null,
 					...productTimestamps,
 				});
@@ -7424,6 +7451,7 @@ export const createInternalAdapter = (
 
 				const response = await create("discounts", {
 					...row,
+					...discountValueColumns(row.type, row.value),
 					deleted: false,
 					starts_at:
 						starts_at === undefined ? undefined : new Date(starts_at * 1000),
@@ -8083,7 +8111,7 @@ export const createInternalAdapter = (
 								price.type === "METERED"
 									? 0
 									: (await licensedLineAmount(price, item.quantity)).amount,
-							taxRate: productMap.get(price.product_id)?.tax ?? 0,
+							taxRate: productTaxPercent(productMap.get(price.product_id)),
 							discountable: true,
 							taxSubject: invoiceLineTaxSubject(price),
 						});
@@ -15841,7 +15869,7 @@ export const createInternalAdapter = (
 				const line = calculateLineTax(
 					{
 						amount,
-						taxRate: product.tax ?? 0,
+						taxRate: productTaxPercent(product),
 						productId: addPrefix("products", product.id),
 						priceId: addPrefix("prices", price.id),
 						currency: price.currency,
@@ -15859,7 +15887,7 @@ export const createInternalAdapter = (
 					price_amount: amount,
 					amount: line.amount,
 					tax_amount: line.taxAmount,
-					tax_rate: product.tax ?? 0,
+					tax_rate: productTaxPercent(product),
 					product_id: product.id,
 				});
 			}

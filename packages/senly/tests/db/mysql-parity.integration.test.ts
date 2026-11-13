@@ -696,14 +696,20 @@ describeLive("billing flows behave the same on MySQL and PostgreSQL", () => {
 		return seed / 2_147_483_648;
 	};
 
-	const subscriptionYearFlow = async (dialect: DialectName) => {
+	const subscriptionYearFlow = async (
+		dialect: DialectName,
+		rates: { tax: number; discountPercent: number } = {
+			tax: 16,
+			discountPercent: 15,
+		},
+	) => {
 		const { adapter, internal } = backends[dialect];
 		seq += 1;
 		const product = await internal.createProduct(
 			productCreateRequestSchema.parse({
 				name: `Parity plan ${seq}`,
 				type: Product.SERVICE,
-				tax: 16,
+				tax: rates.tax,
 			}),
 		);
 		const flat = await internal.createPrice(
@@ -743,7 +749,7 @@ describeLive("billing flows behave the same on MySQL and PostgreSQL", () => {
 			discountCreateRequestSchema.parse({
 				code: `PARITY${seq}`,
 				type: Discount.PERCENTAGE,
-				value: 15,
+				value: rates.discountPercent,
 				minimum_amount: 0,
 				maximum_discount_amount: 0,
 				duration: DiscountDuration.REPEATING,
@@ -889,6 +895,36 @@ describeLive("billing flows behave the same on MySQL and PostgreSQL", () => {
 			expect(invoice.lines.some((line) => line.startsWith("1x=0"))).toBe(false);
 		}
 		expect(onMysql).toEqual(onPg);
+	}, 120_000);
+
+	it("a year of renewals at a 7.5% tax and a 12.5% discount bills the same on both and stores basis points", async () => {
+		const rates = { tax: 7.5, discountPercent: 12.5 };
+		const [onPg, onMysql] = await Promise.all([
+			subscriptionYearFlow("pg", rates),
+			subscriptionYearFlow("mysql", rates),
+		]);
+		expect(onPg.length).toBe(12);
+		expect(onPg[0]?.discount).toBeGreaterThan(0);
+		for (const invoice of onPg) {
+			expect(invoice.tax).toBeGreaterThan(0);
+			expect(invoice.total).toBe(
+				invoice.subtotal - invoice.discount + invoice.tax,
+			);
+		}
+		expect(onMysql).toEqual(onPg);
+		for (const dialect of DIALECTS) {
+			const { adapter } = backends[dialect];
+			const products = (await adapter.findMany({
+				model: "products",
+				where: [{ field: "tax_basis_points", value: 750 }],
+			})) as Array<{ id: string }>;
+			const discounts = (await adapter.findMany({
+				model: "discounts",
+				where: [{ field: "percent_basis_points", value: 1_250 }],
+			})) as Array<{ id: string }>;
+			expect(products.length).toBeGreaterThan(0);
+			expect(discounts.length).toBeGreaterThan(0);
+		}
 	}, 120_000);
 
 	it.each(DIALECTS)(

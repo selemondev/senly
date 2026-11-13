@@ -174,7 +174,7 @@ const VatRateField = ({
 		<InputGroup>
 			<FieldControl
 				render={<InputGroupInput />}
-				inputMode="numeric"
+				inputMode="decimal"
 				value={value}
 				placeholder={locked ? "None" : "16"}
 				readOnly={locked}

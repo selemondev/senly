@@ -299,9 +299,11 @@ export const createProduct = (rateLimiter: RateLimiters) =>
 											required: ["unit_amount"],
 										},
 										tax: {
-											type: "integer",
+											type: "number",
 											minimum: 0,
 											maximum: 100,
+											description:
+												"Tax rate in percent, with at most two decimals, such as 7.5.",
 										},
 									},
 									required: ["name"],

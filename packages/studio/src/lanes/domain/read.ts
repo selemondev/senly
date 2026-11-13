@@ -4237,6 +4237,15 @@ const packageDimensionsFrom = (
 	return parsed.success ? parsed.data : null;
 };
 
+const productTaxPercent = (
+	row: { tax?: unknown; tax_basis_points?: unknown } | undefined,
+): number | null => {
+	if (typeof row?.tax_basis_points === "number") {
+		return row.tax_basis_points / 100;
+	}
+	return typeof row?.tax === "number" ? row.tax : null;
+};
+
 export const readProductDetail = async (
 	ctx: DomainContext,
 	productId: string,
@@ -4297,7 +4306,7 @@ export const readProductDetail = async (
 			url: product.url,
 			shippable: product.shippable,
 			packageDimensions: packageDimensionsFrom(product.package_dimensions),
-			tax: productRows[0]?.tax ?? null,
+			tax: productTaxPercent(productRows[0]),
 			marketingFeatures: product.marketing_features ?? [],
 			metadata: product.metadata,
 			updatedAt:
