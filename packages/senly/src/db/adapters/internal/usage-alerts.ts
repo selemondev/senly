@@ -67,6 +67,8 @@ type AlertSource = {
 
 export type AddedUsage = { properties: unknown } | { quantity: number };
 
+const ALERT_PAGE = 100;
+
 const unix = (date: Date) => Math.floor(date.getTime() / 1000);
 
 const calendarMonth = (at: Date): Period => ({
@@ -350,20 +352,36 @@ export const createUsageAlertMethods = (deps: UsageAlertMethodDeps) => {
 			usage >= alert.usage_limit,
 	});
 
+	const findAllAlerts = async (
+		where: Parameters<typeof findMany<"usage_alerts">>[1],
+		lock?: "update",
+	): Promise<DbUsageAlert[]> => {
+		const all: DbUsageAlert[] = [];
+		for (let offset = 0; ; offset += ALERT_PAGE) {
+			const page = await findMany("usage_alerts", where, {
+				limit: ALERT_PAGE,
+				offset,
+				sortBy: { field: "id", direction: "asc" },
+				lock,
+			});
+			all.push(...page);
+			if (page.length < ALERT_PAGE) return all;
+		}
+	};
+
 	const alertsFor = async (
 		target: UsageAlertTarget,
 		lock?: "update",
 	): Promise<DbUsageAlert[]> => {
 		if ("subscription_item_id" in target) {
-			return findMany(
-				"usage_alerts",
+			return findAllAlerts(
 				[
 					{
 						field: "subscription_item_id",
 						value: stripPrefix(target.subscription_item_id),
 					},
 				],
-				{ limit: 100, sortBy: { field: "id", direction: "asc" }, lock },
+				lock,
 			);
 		}
 		const meterIds =
@@ -375,13 +393,12 @@ export const createUsageAlertMethods = (deps: UsageAlertMethodDeps) => {
 						])
 					).map((meter) => meter.id);
 		if (meterIds.length === 0) return [];
-		return findMany(
-			"usage_alerts",
+		return findAllAlerts(
 			[
 				{ field: "customer_id", value: stripPrefix(target.customer_id) },
 				{ field: "meter_id", value: meterIds, operator: "in" },
 			],
-			{ limit: 100, sortBy: { field: "id", direction: "asc" }, lock },
+			lock,
 		);
 	};
 
@@ -592,11 +609,9 @@ export const createUsageAlertMethods = (deps: UsageAlertMethodDeps) => {
 
 		findUsageLimits: async (customerId) => {
 			const alerts = (
-				await findMany(
-					"usage_alerts",
-					[{ field: "customer_id", value: stripPrefix(customerId) }],
-					{ limit: 100, sortBy: { field: "id", direction: "asc" } },
-				)
+				await findAllAlerts([
+					{ field: "customer_id", value: stripPrefix(customerId) },
+				])
 			).filter((alert) => alert.usage_limit !== null);
 			const meterIds = [
 				...new Set(alerts.flatMap((alert) => alert.meter_id ?? [])),
