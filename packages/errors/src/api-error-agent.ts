@@ -508,6 +508,10 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		"Set the dunning field named in details.field to a value in details.allowed in createSenly, then restart the server.",
 		"Do not retry; report the dunning field in details.field to the app's engineers.",
 	),
+	INVALID_REMINDER_LEAD_CONFIG: refusal(
+		"Set the subscriptions option named in details.field to a value in details.allowed in createSenly, then restart the server.",
+		"Do not retry; report the subscriptions option in details.field to the app's engineers.",
+	),
 	METHOD_NOT_ALLOWED: refusal(
 		"Call this path with one of the methods listed in the Allow header.",
 		"Do not retry with this method; send the request with a method listed in the Allow header.",
