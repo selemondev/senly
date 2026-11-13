@@ -56,6 +56,7 @@ import {
 } from "@/core/schemas";
 import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
 import type { PaymentContext } from "@/core/types/context";
+import type { DarajaOptions } from "@/core/types/init";
 import type { PaymentCallbackJobData } from "@/core/types/queues.interface";
 
 import {
@@ -636,6 +637,7 @@ const judgeStkReceipt = (
 		| "provider_metadata"
 	>,
 	result: ParsedTransactionStatusResult,
+	daraja: DarajaOptions | undefined,
 ): StkReceiptVerdict => {
 	if (result.result_code !== 0) {
 		return INITIATOR_ERROR_RESULT_CODES.has(result.result_code) ||
@@ -649,6 +651,15 @@ const judgeStkReceipt = (
 	if (receipt !== callback.provider_receipt_number) return "contradicted";
 	if (Object.hasOwn(PENDING_TRANSACTION_STATUSES, status)) return "unchecked";
 	if (status !== "completed") return "contradicted";
+	const creditParty = result.result_parameters.CreditPartyName;
+	if (creditParty !== undefined) {
+		const receiver = creditParty.split("-")[0]?.trim();
+		const tillNumber =
+			daraja?.transactionType === "till" ? daraja.tillNumber.trim() : null;
+		if (receiver !== normalizeShortCode() && receiver !== tillNumber) {
+			return "contradicted";
+		}
+	}
 	if (result.amount === undefined) return "unchecked";
 	if (!isCallbackAmountAcceptable(intent.amount, result.amount)) {
 		return "contradicted";
@@ -862,7 +873,7 @@ export const processTransactionStatusResult = async (
 		const verdict =
 			intent?.status === PaymentIntentStatus.SUCCEEDED &&
 			intent.provider_transaction_id === callback.provider_transaction_id
-				? judgeStkReceipt(callback, intent, result)
+				? judgeStkReceipt(callback, intent, result, context.options.daraja)
 				: "unchecked";
 		if (verdict === "contradicted" && callback.provider_receipt_number) {
 			await recordStkReceiptContradiction(
