@@ -49,11 +49,15 @@ window frees a slot. Safaricom's addresses never count, so forged traffic cannot
 genuine callbacks. An unmatched STK callback still answers `200` so its response
 reveals nothing.
 
-A late STK success callback for a payment the status query already settled does not
-store its MpesaReceiptNumber as sent. Senly queues a Transaction Status query for that
-receipt and stores it only when Daraja reports it Completed with the payment's amount
-and payer. A refund waits for the stored receipt. Set `DARAJA_CALLBACK_TOKEN_SECRET` so
-each STK callback must carry a token signed for its intent, valid for 24 hours.
+No STK success callback stores its MpesaReceiptNumber as sent, whether it arrives on
+time, late or after a queue outage. The payment settles on the callback, and Senly queues
+a Transaction Status query for the receipt at once and again after 5 min, 30 min, 2 h and
+6 h. The receipt is stored only when Daraja reports it Completed with the payment's
+amount, payer and shortcode, and a `payment_intent.updated` event then carries it. A
+refund waits for the stored receipt. Without `DARAJA_INITIATOR_NAME` and a security
+credential the query is skipped with one log line and the receipt stays null. Set
+`DARAJA_CALLBACK_TOKEN_SECRET` so each STK callback must carry a token signed for its
+intent, valid for 24 hours.
 
 ## Redis Coordination Boundary
 

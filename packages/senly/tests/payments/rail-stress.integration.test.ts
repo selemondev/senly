@@ -96,6 +96,8 @@ describe.skipIf(skip !== null)(
 			});
 			await raw.connect();
 			vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "600000");
+			vi.stubEnv("DARAJA_INITIATOR_NAME", "testapi");
+			vi.stubEnv("DARAJA_SECURITY_CREDENTIAL", "credential");
 			queues = createQueues({
 				connection: redis.connection,
 				prefix: `test-rail-stress-${Math.trunc(process.hrtime()[1]).toString(36)}`,

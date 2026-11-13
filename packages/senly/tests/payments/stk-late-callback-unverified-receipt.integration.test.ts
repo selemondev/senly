@@ -91,6 +91,8 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			await raw.connect();
 			vi.stubEnv("DARAJA_CALLBACK_TOKEN_SECRET", "");
 			vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "600000");
+			vi.stubEnv("DARAJA_INITIATOR_NAME", "testapi");
+			vi.stubEnv("DARAJA_SECURITY_CREDENTIAL", "credential");
 			// SAFETY: the callback route and payment worker read only these context fields.
 			context = {
 				options: {
@@ -591,6 +593,30 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			expect(
 				rows[0]!.data.previous_attributes.provider_metadata,
 			).not.toHaveProperty("provider_receipt_number");
+		});
+
+		test("without a Transaction Status initiator the receipt stays null and no query or retry is queued", async () => {
+			vi.stubEnv("DARAJA_INITIATOR_NAME", "");
+			try {
+				const { intentId } = await onTimeSuccessCallback("TKNOINIT01");
+				const after = await kit.internalAdapter.findPaymentIntentById(intentId);
+
+				expect({
+					status: after?.status,
+					receipt: stkReceiptNumber(after!),
+					queries: issuedQueries,
+					retries: jobs.filter(
+						(job) => job.type === "stk_receipt_verification",
+					),
+				}).toEqual({
+					status: PaymentIntentStatus.SUCCEEDED,
+					receipt: null,
+					queries: [],
+					retries: [],
+				});
+			} finally {
+				vi.stubEnv("DARAJA_INITIATOR_NAME", "testapi");
+			}
 		});
 
 		test.each([

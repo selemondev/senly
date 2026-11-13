@@ -113,6 +113,8 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			});
 			await raw.connect();
 			vi.stubEnv("DARAJA_CALLBACK_TOKEN_SECRET", "");
+			vi.stubEnv("DARAJA_INITIATOR_NAME", "testapi");
+			vi.stubEnv("DARAJA_SECURITY_CREDENTIAL", "credential");
 			// SAFETY: the callback route, payment worker and refund routes read only these context fields.
 			context = {
 				options: {
