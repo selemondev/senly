@@ -135,9 +135,10 @@ const sumOpenInvoices = async (ctx: PortalRouteContext, customerId: string) => {
 			OPEN_INVOICE_PAGE,
 			startingAfter,
 			undefined,
-			{ customer_id: customerId, status: InvoiceStatus.OPEN },
+			{ customer_id: customerId },
 		);
 		for (const invoice of page.data) {
+			if (!isPayable(invoice)) continue;
 			count += 1;
 			amountDue += invoice.amount_due;
 		}
