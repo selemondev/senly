@@ -79,6 +79,8 @@ export const stkQueryRequestSchema = z.object({
 	checkout_request_id: trimmedString(),
 }) satisfies z.ZodType<STKQueryRequest>;
 
+const MPESA_RECEIPT_NUMBER_PATTERN = /^[A-Z0-9]{10}$/;
+
 const STK_CALLBACK_REQUIRED_ITEMS: ReadonlySet<string> = new Set([
 	"Amount",
 	"MpesaReceiptNumber",
@@ -111,10 +113,14 @@ export const stkCallbackSchema = z.object({
 				for (const [index, item] of (
 					callback.CallbackMetadata?.Item ?? []
 				).entries()) {
-					if (
+					const missing =
 						item.Value === undefined &&
-						STK_CALLBACK_REQUIRED_ITEMS.has(item.Name)
-					) {
+						STK_CALLBACK_REQUIRED_ITEMS.has(item.Name);
+					const malformedReceipt =
+						item.Name === "MpesaReceiptNumber" &&
+						item.Value !== undefined &&
+						!MPESA_RECEIPT_NUMBER_PATTERN.test(String(item.Value));
+					if (missing || malformedReceipt) {
 						ctx.addIssue({
 							code: "custom",
 							path: ["CallbackMetadata", "Item", index, "Value"],
