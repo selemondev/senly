@@ -13,7 +13,7 @@ import {
 import { DEV_INSTALLERS } from "../lib/package-manager";
 import { useConnectionCheck } from "./use-connection-check";
 
-export const STUDIO_ARGS = "@senly/studio ./src/senly.ts";
+export const STUDIO_ARGS = "@senly/studio ./src/billing.ts";
 
 const RetryActions = ({
 	onRetry,

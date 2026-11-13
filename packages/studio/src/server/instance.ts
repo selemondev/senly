@@ -1,12 +1,11 @@
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 
+import { BILLING_FILE_CANDIDATES } from "@senly/shared";
 import { createJiti } from "jiti";
 
 import { StudioInstanceError } from "./instance-error";
 import { studioCommand } from "./runner";
-
-export const DEFAULT_INSTANCE_PATH = "./src/senly.ts";
 
 export type ResolvedInstance = {
 	instance: {
@@ -21,14 +20,17 @@ export const resolveInstance = async (input: {
 	instancePath?: string;
 	env: NodeJS.ProcessEnv;
 }): Promise<ResolvedInstance> => {
-	const path = resolve(input.cwd, input.instancePath ?? DEFAULT_INSTANCE_PATH);
-	if (!existsSync(path)) {
-		const defaultNote =
-			input.instancePath === undefined
-				? ` (no instance path given; tried the default ${DEFAULT_INSTANCE_PATH})`
-				: "";
+	const tried = (
+		input.instancePath === undefined
+			? BILLING_FILE_CANDIDATES
+			: [input.instancePath]
+	).map((candidate) => resolve(input.cwd, candidate));
+	const path = tried.find((candidate) => existsSync(candidate));
+	if (path === undefined) {
 		throw new StudioInstanceError(
-			`Instance module not found: ${path}${defaultNote}. Pass the senly module, e.g. \`${studioCommand(input.env)} ./src/app.ts\`.`,
+			input.instancePath === undefined
+				? `Instance module not found. No instance path given; tried ${tried.join(", ")}. Pass the billing file, e.g. \`${studioCommand(input.env)} ./src/billing.ts\`.`
+				: `Instance module not found: ${tried[0]}. Pass the billing file, e.g. \`${studioCommand(input.env)} ./src/billing.ts\`.`,
 		);
 	}
 
