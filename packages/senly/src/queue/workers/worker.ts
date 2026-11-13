@@ -227,7 +227,10 @@ import type {
 	STKPushResponse,
 	STKQueryResponse,
 } from "@/core/providers/daraja/types";
-import { normalizePhoneNumber } from "@/core/providers/daraja/utils";
+import {
+	isDarajaTransactionStatusConfigured,
+	normalizePhoneNumber,
+} from "@/core/providers/daraja/utils";
 import {
 	hashProviderPayload,
 	serializeProviderPayload,
@@ -1369,6 +1372,13 @@ const startStkReceiptVerification = async (
 		if (!verifier) {
 			context.logger.warn(
 				"An STK receipt needs a Transaction Status query but the worker has no Daraja client",
+				{ payment: { paymentIntentId: current.id } },
+			);
+			return;
+		}
+		if (!current.test_clock_id && !isDarajaTransactionStatusConfigured()) {
+			context.logger.warn(
+				"An STK receipt stays unstored: set DARAJA_INITIATOR_NAME and a security credential to query Transaction Status",
 				{ payment: { paymentIntentId: current.id } },
 			);
 			return;
