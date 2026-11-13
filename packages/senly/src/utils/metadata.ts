@@ -21,27 +21,38 @@ export const jsonValueSchema: z.ZodType<JsonValue> = z.lazy(() =>
 
 export const MAX_METADATA_DEPTH = 20;
 
-const exceedsMetadataDepth = (root: unknown): boolean => {
+export const MAX_METADATA_NODES = 10_000;
+
+const exceedsMetadataLimits = (root: unknown): "depth" | "size" | undefined => {
 	let level: unknown[] = [root];
+	let nodes = 1;
 	for (let depth = 0; level.length > 0; depth += 1) {
 		const next: unknown[] = [];
 		for (const value of level) {
 			if (value === null || typeof value !== "object") continue;
-			if (depth >= MAX_METADATA_DEPTH) return true;
-			next.push(...(Array.isArray(value) ? value : Object.values(value)));
+			if (depth >= MAX_METADATA_DEPTH) return "depth";
+			for (const child of Array.isArray(value) ? value : Object.values(value)) {
+				nodes += 1;
+				if (nodes > MAX_METADATA_NODES) return "size";
+				next.push(child);
+			}
 		}
 		level = next;
 	}
-	return false;
+	return undefined;
 };
 
 export const metadataSchema = z.preprocess(
 	(value, context) => {
-		if (exceedsMetadataDepth(value)) {
+		const exceeded = exceedsMetadataLimits(value);
+		if (exceeded) {
 			context.issues.push({
 				code: "custom",
 				input: value,
-				message: `Metadata can be nested at most ${MAX_METADATA_DEPTH} levels deep`,
+				message:
+					exceeded === "depth"
+						? `Metadata can be nested at most ${MAX_METADATA_DEPTH} levels deep`
+						: `Metadata can hold at most ${MAX_METADATA_NODES} values`,
 			});
 		}
 		return value;
