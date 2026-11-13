@@ -486,6 +486,121 @@ describe("doctor", () => {
 		expect(check.message).toContain("SENLY_TUNNEL_CLOUDFLARE_TOKEN");
 	});
 
+	describe("Workers Scripts permission", () => {
+		const withKeys = async () => {
+			await billing(`{ plugins: [{ id: "tunnel" }] }`);
+			await put(
+				".env",
+				[
+					"SENLY_TUNNEL_CLOUDFLARE_ACCOUNT_ID=acct1",
+					"SENLY_TUNNEL_CLOUDFLARE_TOKEN=tok",
+					"SENLY_TUNNEL_CLOUDFLARE_HOSTNAME=dev.acme.com",
+				].join("\n"),
+			);
+		};
+
+		it("passes when the token can edit Workers scripts", async () => {
+			await withKeys();
+			const calls: unknown[] = [];
+
+			const check = byId(
+				await runChecks({
+					cwd: dir,
+					deps: {
+						checkTunnelPermission: async (options) => {
+							calls.push(options);
+							return { status: "granted" };
+						},
+					},
+				}),
+				"tunnel",
+			);
+
+			expect(calls).toEqual([{ accountId: "acct1", apiToken: "tok" }]);
+			expect(check).toEqual({
+				id: "tunnel",
+				status: "pass",
+				message:
+					"Tunnel keys are set and the token can edit Workers scripts and read tunnels",
+			});
+		});
+
+		it("fails and names the missing permission", async () => {
+			await withKeys();
+
+			const check = byId(
+				await runChecks({
+					cwd: dir,
+					deps: {
+						checkTunnelPermission: async () => ({
+							status: "missing",
+							permissions: [
+								"Workers Scripts Write (account)",
+								"Cloudflare Tunnel Read (account)",
+							],
+							message: "missing",
+						}),
+					},
+				}),
+				"tunnel",
+			);
+
+			expect(check.status).toBe("fail");
+			expect(check.message).toBe(
+				'The Cloudflare token lacks the "Workers Scripts Write (account)" and "Cloudflare Tunnel Read (account)" permission',
+			);
+			expect(check.fix).toContain(
+				'add "Workers Scripts Write (account)" and "Cloudflare Tunnel Read (account)" to SENLY_TUNNEL_CLOUDFLARE_TOKEN',
+			);
+		});
+
+		const answer = async (httpStatus: number) => {
+			await withKeys();
+			return byId(
+				await runChecks({
+					cwd: dir,
+					deps: {
+						checkTunnelPermission: async () => ({
+							status: "unknown",
+							httpStatus,
+							message: `Cloudflare answered the permission test with status ${httpStatus}.`,
+						}),
+					},
+				}),
+				"tunnel",
+			);
+		};
+
+		it("fails and says the token or the account ID is wrong for a 400", async () => {
+			const check = await answer(400);
+
+			expect(check.status).toBe("fail");
+			expect(check.message).toBe(
+				"Cloudflare answered with status 400. The token or the account ID is wrong",
+			);
+			expect(check.fix).toContain("SENLY_TUNNEL_CLOUDFLARE_ACCOUNT_ID");
+			expect(check.fix).not.toContain("reachable");
+		});
+
+		it.each([0, 500, 503])(
+			"warns to rerun when Cloudflare is reachable for status %i",
+			async (httpStatus) => {
+				const check = await answer(httpStatus);
+
+				expect(check.status).toBe("warn");
+				expect(check.fix).toContain("when Cloudflare is reachable");
+			},
+		);
+
+		it("warns without saying Cloudflare is unreachable for another status", async () => {
+			const check = await answer(429);
+
+			expect(check.status).toBe("warn");
+			expect(check.message).toContain("status 429");
+			expect(check.fix).not.toContain("reachable");
+		});
+	});
+
 	it("notes the database dialect it opened and the Redis client it found", async () => {
 		await put(
 			"package.json",

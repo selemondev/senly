@@ -35,6 +35,12 @@ const LABEL_WIDTH = 19;
 const LABELS = new Map([
 	["tunnel.connected", "Tunnel connected"],
 	["tunnel.disconnected", "Tunnel disconnected"],
+	["tunnel.callback_queued", "Callback queued"],
+	["tunnel.callback_replayed", "Callback replayed"],
+	["tunnel.callback_refused", "Callback refused"],
+	["tunnel.callback_expired", "Callback expired"],
+	["tunnel.callback_dropped", "Callback dropped"],
+	["tunnel.page_while_down", "Page while down"],
 	["payment.prompt_requested", "Prompt requested"],
 	["payment.prompt_accepted", "Prompt accepted"],
 	["payment.prompt_rejected", "Prompt rejected"],
@@ -118,6 +124,29 @@ const describe = (event: string, fields: Fields): (string | undefined)[] => {
 				retryInMs === undefined
 					? undefined
 					: `Reconnecting in ${Math.max(1, Math.round(retryInMs / 1000))}s`,
+			];
+		}
+		case "tunnel.callback_replayed":
+			return [
+				text(fields, "path"),
+				`first arrived ${formatTime(text(fields, "arrivedAt"))}`,
+			];
+		case "tunnel.callback_queued":
+			return [text(fields, "path"), "waiting for the app to start"];
+		case "tunnel.callback_refused": {
+			const ip = text(fields, "ip");
+			return [ip && `from ${ip}`, text(fields, "path"), "not a Safaricom IP"];
+		}
+		case "tunnel.callback_expired":
+			return [text(fields, "path"), "dropped after 7 days in the queue"];
+		case "tunnel.callback_dropped":
+			return [text(fields, "path"), "dropped because the queue was full"];
+		case "tunnel.page_while_down": {
+			const method = text(fields, "method");
+			const path = text(fields, "path");
+			return [
+				[method, path].filter(Boolean).join(" ") || undefined,
+				"the app was not running",
 			];
 		}
 		case "payment.prompt_requested": {
