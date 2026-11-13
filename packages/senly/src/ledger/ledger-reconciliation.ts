@@ -119,6 +119,7 @@ const sumLedger = async (
 	return groups.reduce((total, group) => total + Number(group.sum), 0);
 };
 
+const CLEARING_SUFFIX = "_CLEARING";
 const STABLE_READ_ATTEMPTS = 3;
 
 const readBetweenEqualReads = async <T>(
@@ -147,23 +148,28 @@ const checkSourcePostings = async (
 ): Promise<Violation[]> => {
 	const { sumBy } = getAdapterOperations(adapter);
 	const violations: Violation[] = [];
-	const clearing = new Map(
-		(
-			await sumBy("ledger_entries", "direction", "amount", [
-				{ field: "account", value: LedgerAccount.MPESA_CLEARING },
-			])
-		).map(({ key, sum }) => [String(key), Number(sum)]),
-	);
-	const clearingBalance =
-		(clearing.get(LedgerDirection.DEBIT) ?? 0) -
-		(clearing.get(LedgerDirection.CREDIT) ?? 0);
-	if (clearingBalance < 0) {
-		violations.push({
-			invariant: "I8_CLEARING_NON_NEGATIVE",
-			severity: "CRITICAL",
-			detail: "more money left M-PESA clearing than was captured into it",
-			evidence: { clearingBalance },
-		});
+	const clearingByDirection = async (direction: LedgerDirection) =>
+		new Map(
+			(
+				await sumBy("ledger_entries", "account", "amount", [
+					{ field: "account", value: CLEARING_SUFFIX, operator: "ends_with" },
+					{ field: "direction", value: direction },
+				])
+			).map(({ key, sum }) => [String(key), Number(sum)]),
+		);
+	const clearingDebits = await clearingByDirection(LedgerDirection.DEBIT);
+	const clearingCredits = await clearingByDirection(LedgerDirection.CREDIT);
+	for (const [account, credited] of clearingCredits) {
+		const clearingBalance = (clearingDebits.get(account) ?? 0) - credited;
+		if (clearingBalance < 0) {
+			violations.push({
+				invariant: "I8_CLEARING_NON_NEGATIVE",
+				severity: "CRITICAL",
+				detail:
+					"more money left a provider clearing account than was captured into it",
+				evidence: { account, clearingBalance },
+			});
+		}
 	}
 
 	const refunds = await readBetweenEqualReads(
@@ -271,7 +277,7 @@ const checkPaymentPostings = async (
 			]),
 		() =>
 			count("ledger_entries", [
-				{ field: "account", value: LedgerAccount.MPESA_CLEARING },
+				{ field: "account", value: CLEARING_SUFFIX, operator: "ends_with" },
 				{ field: "source_type", value: "payment_intent" },
 			]),
 	);
@@ -290,7 +296,7 @@ const checkPaymentPostings = async (
 	}
 
 	const captured = await sumBy("ledger_entries", "source_id", "amount", [
-		{ field: "account", value: LedgerAccount.MPESA_CLEARING },
+		{ field: "account", value: CLEARING_SUFFIX, operator: "ends_with" },
 		{ field: "source_type", value: "payment_intent" },
 	]);
 	const capturedIds = captured

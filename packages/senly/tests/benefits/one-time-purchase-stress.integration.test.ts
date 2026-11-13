@@ -114,7 +114,7 @@ describe.skipIf(skip !== null)(
 			await kit.reset();
 			reversals.clear();
 			vi.spyOn(paymentRegistry, "assertSupports").mockReturnValue({
-				reverse: async (input: {
+				refund: async (input: {
 					providerTransactionId: string;
 					amount: number;
 				}) => {

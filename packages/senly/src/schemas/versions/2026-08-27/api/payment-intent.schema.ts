@@ -5,15 +5,15 @@ import {
 	KENYAN_PHONE_PATTERN,
 	PaymentIntentStatus,
 	PaymentProviders,
-	Providers,
 } from "@senly/shared";
 import * as z from "zod";
 
 import { metadataSchema } from "@/core/utils/metadata";
+import { providerIdSchema } from "@/core/utils/provider-id";
 import { publicIdSchema } from "@/core/utils/public-id";
 
 const CurrencySchema = z.enum(Currency);
-const PaymentProviderSchema = z.enum(Providers);
+const PaymentProviderSchema = providerIdSchema;
 const PaymentIntentStatusSchema = z.enum(PaymentIntentStatus);
 const CustomerIdSchema = publicIdSchema("cus");
 const PaymentIntentIdSchema = publicIdSchema("pi");

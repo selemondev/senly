@@ -2,7 +2,7 @@ import type { Status } from "better-call";
 import type { Primitive } from "zod/v3";
 
 import { API_ERROR_GUIDANCE } from "./api-error-agent";
-import { ERROR_REGISTRY } from "./constants";
+import { registryFor } from "./constants";
 import { getProviderAdapter } from "./providers/utils";
 import { GENERIC_CUSTOMER_PAYMENT_MESSAGE } from "./shared";
 import { ENVELOPE_ERROR_TYPE } from "./types";
@@ -20,9 +20,6 @@ import type {
 	ValidationErrorCode,
 } from "./types";
 import { initializeError, normalizeProviderErrorCode } from "./utils";
-
-const registryFor = (provider: ProviderId): IndexableRegistry =>
-	ERROR_REGISTRY[provider];
 
 const definitionFor = (
 	provider: ProviderId,

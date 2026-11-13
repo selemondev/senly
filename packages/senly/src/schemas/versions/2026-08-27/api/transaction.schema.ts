@@ -1,7 +1,8 @@
-import { Providers, Transaction, TransactionStatus } from "@senly/shared";
+import { Transaction, TransactionStatus } from "@senly/shared";
 import * as z from "zod";
 
 import { metadataSchema } from "@/core/utils/metadata";
+import { providerIdSchema } from "@/core/utils/provider-id";
 import { publicIdSchema } from "@/core/utils/public-id";
 
 const TransactionTypeSchema = z.enum(
@@ -10,9 +11,7 @@ const TransactionTypeSchema = z.enum(
 const TransactionStatusSchema = z.enum(
 	Object.values(TransactionStatus) as [string, ...string[]],
 );
-const PaymentProviderSchema = z.enum(
-	Object.values(Providers) as [string, ...string[]],
-);
+const PaymentProviderSchema = providerIdSchema;
 const MetadataSchema = metadataSchema;
 const TransactionIdSchema = publicIdSchema("txn");
 const CustomerIdSchema = publicIdSchema("cus");

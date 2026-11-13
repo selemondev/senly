@@ -493,7 +493,7 @@ describe.skipIf(skip !== null)(
 				}),
 			);
 			vi.spyOn(paymentRegistry, "assertSupports").mockReturnValue({
-				reverse,
+				refund: reverse,
 			} as never);
 			return reverse;
 		};
@@ -816,6 +816,7 @@ describe.skipIf(skip !== null)(
 				"update payment_intents set updated_at = now() - interval '1 hour'",
 			);
 			vi.spyOn(paymentRegistry, "resolve").mockReturnValue({
+				...paymentRegistry.get("DARAJA"),
 				queryStatus: async ({
 					providerTransactionId,
 				}: {
@@ -1031,7 +1032,7 @@ describe.skipIf(skip !== null)(
 				}),
 			);
 			vi.spyOn(paymentRegistry, "assertSupports").mockReturnValue({
-				reverse,
+				refund: reverse,
 			} as never);
 
 			await handleRefundInitiation(

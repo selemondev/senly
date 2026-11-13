@@ -261,7 +261,7 @@ describe.skipIf(skip !== null)(
 		) => {
 			const reverse = vi.fn(impl);
 			vi.spyOn(paymentRegistry, "assertSupports").mockReturnValue({
-				reverse,
+				refund: reverse,
 			} as never);
 			return reverse;
 		};

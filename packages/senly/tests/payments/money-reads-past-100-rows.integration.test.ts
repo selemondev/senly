@@ -418,7 +418,7 @@ describe.skipIf(skip !== null)(
 				   returning id
 				 )
 				 insert into ledger_entries (id, entry_group_id, account, direction, amount, source_type, source_id)
-				 select gen_random_uuid(), gen_random_uuid(), leg.account::ledger_account, 'DEBIT', leg.amount,
+				 select gen_random_uuid(), gen_random_uuid(), leg.account, 'DEBIT', leg.amount,
 				        'customer_balance_transaction', movements.id::text
 				 from movements, (values ('VAT_PAYABLE', 10), ('REVENUE', 40)) as leg(account, amount)`,
 				[stripPrefix(customer.id), invoiceId, ROWS],

@@ -13,15 +13,11 @@ import {
 	pgTable,
 	timestamp,
 	uuid,
+	varchar,
 } from "drizzle-orm/pg-core";
 import { uuidv7 } from "uuidv7";
 
-import {
-	agentQuoteStatus,
-	checkoutSession,
-	currencyType,
-	providerType,
-} from "../enums";
+import { agentQuoteStatus, checkoutSession, currencyType } from "../enums";
 import { agentAuthorizationPolicySchema } from "./agent-authorization-policies";
 import { agentIdentitySchema } from "./agent-identities";
 import { customerSchema } from "./customers";
@@ -38,7 +34,7 @@ export const agentQuoteSchema: any = pgTable(
 		customerId: uuid("customer_id").notNull(),
 		mode: checkoutSession("mode").notNull().default("PAYMENT"),
 		currency: currencyType("currency").notNull().default("KES"),
-		provider: providerType("provider").notNull().default("DARAJA"),
+		provider: varchar("provider", { length: 32 }).notNull().default("DARAJA"),
 		status: agentQuoteStatus("status").notNull().default("OPEN"),
 		totalAmount: integer("total_amount").notNull(),
 		approvalRequired: boolean("approval_required").notNull().default(true),

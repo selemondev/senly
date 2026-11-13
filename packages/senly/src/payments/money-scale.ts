@@ -2,12 +2,21 @@ import { ApiError } from "@senly/errors";
 
 export const KES_MINOR_UNITS_PER_SHILLING = 100;
 
+export const minorUnitsToUnits = (minorUnits: number, unit: number): number =>
+	Math.ceil(minorUnits / unit);
+
+export const unitsToMinorUnits = (units: number, unit: number): number =>
+	Math.round(units * unit);
+
+export const quantizeToUnit = (minorUnits: number, unit: number): number =>
+	unitsToMinorUnits(minorUnitsToUnits(minorUnits, unit), unit);
+
 /** Rounds up so a sub-shilling remainder never requests less than is owed. */
 export const minorUnitsToShillings = (minorUnits: number): number =>
-	Math.ceil(minorUnits / KES_MINOR_UNITS_PER_SHILLING);
+	minorUnitsToUnits(minorUnits, KES_MINOR_UNITS_PER_SHILLING);
 
 export const shillingsToMinorUnits = (shillings: number): number =>
-	Math.round(shillings * KES_MINOR_UNITS_PER_SHILLING);
+	unitsToMinorUnits(shillings, KES_MINOR_UNITS_PER_SHILLING);
 
 export const isWholeShillingAmount = (minorUnits: number): boolean =>
 	Number.isInteger(minorUnits) &&

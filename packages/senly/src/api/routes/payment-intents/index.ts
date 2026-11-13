@@ -76,14 +76,11 @@ import {
 	providerMetadataRecord,
 } from "@/core/payments/initiation-attempt";
 import {
-	refuseAmountNotWholeShillings,
-	refuseUnchargeableAmount,
-} from "@/core/payments/money-scale";
-import {
 	emitPaymentProgress,
 	PaymentProgress,
 } from "@/core/payments/progress-events";
 import { PaymentPromptEnqueueError } from "@/core/payments/prompt-enqueue-error";
+import { providerProfile } from "@/core/payments/provider-profile";
 import { consumeStkPromptAllowance } from "@/core/payments/stk-prompt-limit";
 import {
 	assertDarajaCallbackSourceNotBlocked,
@@ -103,19 +100,11 @@ import {
 	openCallbackLog,
 	PULLED_RECOVERY_OUTCOMES,
 } from "@/core/providers/daraja/callback-log";
-import {
-	checkStkCallbackToken,
-	extractStkCheckoutRequestId,
-	getCallbackTokenSecret,
-	isStkCallbackBody,
-	verifyCallbackToken,
-} from "@/core/providers/daraja/callback-token";
+import { verifyDarajaCallbackSource } from "@/core/providers/daraja/callback-verification";
 import {
 	darajaCallbackEnvelope,
-	mayOwnUnrecordedStkPrompt,
 	processDarajaCallback,
 } from "@/core/providers/daraja/process";
-import { isAllowedDarajaCallbackIp } from "@/core/providers/daraja/utils";
 import type {
 	ExternalReversalCreateRequest,
 	PaymentIntentCancelRequest,
@@ -139,6 +128,7 @@ import type { PaymentContext } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
 import type { Metadata } from "@/core/utils/metadata";
+import { providerIdOpenApi } from "@/core/utils/provider-id";
 import { getCallbackSourceIp } from "@/core/utils/request-ip";
 
 import { createPaymentEndpoint } from "../..";
@@ -154,7 +144,7 @@ const paymentIntentResponseOpenApiSchema: BetterCallOpenAPISchema = {
 		currency: { type: "string", enum: ["KES"] },
 		customer_id: publicIdOpenApi("cus"),
 		phone_number: { type: "string" },
-		provider: { type: "string", enum: [PaymentProviders.DARAJA] },
+		provider: providerIdOpenApi,
 		status: {
 			type: "string",
 			enum: [
@@ -529,10 +519,10 @@ export const createPaymentIntent = (rateLimiter: RateLimiters) =>
 											description: "ID of the customer making this payment",
 										}),
 										provider: {
-											type: "string",
-											enum: [PaymentProviders.DARAJA],
+											...providerIdOpenApi,
 											default: PaymentProviders.DARAJA,
-											description: "Mobile money provider to use",
+											description:
+												"ID of the payment provider to use. DARAJA is built in. A plugin can register other IDs.",
 										},
 										description: {
 											type: "string",
@@ -739,7 +729,10 @@ export const createPaymentIntent = (rateLimiter: RateLimiters) =>
 					});
 				}
 
-				refuseUnchargeableAmount(amount);
+				providerProfile(
+					ctx.context.paymentRegistry,
+					provider,
+				).amounts.assertChargeable(amount);
 
 				const idempotency = await claimIdempotencyRecord(ctx.context, {
 					scope: idempotencyScope,
@@ -1245,7 +1238,10 @@ export const updatePaymentIntent = (rateLimiter: RateLimiters) =>
 								}
 							}
 							if (amount !== undefined && amount !== locked?.amount) {
-								refuseUnchargeableAmount(amount);
+								providerProfile(
+									ctx.context.paymentRegistry,
+									existing.provider,
+								).amounts.assertChargeable(amount);
 							}
 							if (amount !== undefined && existing.invoice_id) {
 								const invoice =
@@ -1744,7 +1740,10 @@ export const confirmPaymentIntent = (rateLimiter: RateLimiters) =>
 				transitionPaymentIntent(existing.status as PaymentIntentStatus, {
 					type: "CONFIRM",
 				});
-				refuseAmountNotWholeShillings(existing.amount);
+				providerProfile(
+					ctx.context.paymentRegistry,
+					existing.provider,
+				).amounts.assertChargeable(existing.amount);
 
 				if (existing.invoice_id) {
 					const invoice = await ctx.context.internalAdapter.findInvoiceById(
@@ -2617,70 +2616,14 @@ export const receiveDarajaCallback = () =>
 					sourceIp: clientIp,
 					body: ctx.body,
 				});
-				if (!clientIp) {
-					throw new ApiError(
-						"Could not determine the callback source IP. Set trustedIpHeaders in createSenly to the header the proxy or tunnel writes the client IP to, or set trustSocketAddress when the server is reached without a proxy and passes its connection to billing.handler. See https://senly.app/docs/mpesa-callbacks#proxy-only-access",
-						"DARAJA_CALLBACK_SOURCE_IP_MISSING",
-						403,
-					);
-				}
-
-				if (!isAllowedDarajaCallbackIp(clientIp)) {
-					throw new ApiError(
-						`Forbidden callback source IP: ${clientIp}`,
-						"DARAJA_CALLBACK_SOURCE_IP_FORBIDDEN",
-						403,
-					);
-				}
-
-				const callbackTokenSecret = getCallbackTokenSecret();
-				let attestedIntentId: string | undefined;
-				if (callbackTokenSecret && isStkCallbackBody(ctx.body)) {
-					const rawUrl = ctx.request?.url;
-					const callbackToken = rawUrl
-						? new URL(rawUrl).searchParams.get("t")
-						: null;
-					const checkoutRequestId = extractStkCheckoutRequestId(ctx.body);
-					const boundIntent = checkoutRequestId
-						? await ctx.context.internalAdapter.findPaymentIntentByProviderTransactionId(
-								checkoutRequestId,
-							)
-						: null;
-					const tokenIntentId = verifyCallbackToken(
-						callbackToken,
-						callbackTokenSecret,
-						realClock.now(),
-					);
-					const attestedIntent =
-						!boundIntent && tokenIntentId && checkoutRequestId
-							? await ctx.context.internalAdapter.findPaymentIntentById(
-									stripPrefix(tokenIntentId),
-								)
-							: null;
-					const expectedIntent =
-						boundIntent ??
-						(attestedIntent &&
-						checkoutRequestId &&
-						mayOwnUnrecordedStkPrompt(attestedIntent, checkoutRequestId)
-							? attestedIntent
-							: null);
-					if (
-						checkStkCallbackToken(
-							ctx.body,
-							callbackToken,
-							callbackTokenSecret,
-							expectedIntent?.id ?? null,
-							realClock.now(),
-						)
-					) {
-						throw new ApiError(
-							"Invalid or missing callback token",
-							"DARAJA_CALLBACK_TOKEN_INVALID",
-							403,
-						);
-					}
-					attestedIntentId = boundIntent ? undefined : expectedIntent?.id;
-				}
+				const { attestedIntentId } = await verifyDarajaCallbackSource(
+					ctx.context,
+					{
+						body: ctx.body,
+						url: ctx.request?.url ?? null,
+						sourceIp: clientIp,
+					},
+				);
 
 				emitEvent(ctx.context, {
 					type: `${PaymentProviders.DARAJA.toLowerCase()}.callback.received`,

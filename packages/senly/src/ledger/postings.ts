@@ -9,6 +9,7 @@ interface CapturedPostingInput {
 	settlementExcess?: number;
 	sourceId: string;
 	transactionId?: string;
+	clearingAccount?: string;
 }
 
 interface RefundPostingInput extends CapturedPostingInput {
@@ -20,6 +21,11 @@ interface BalanceFundedPostingInput {
 	settlementExcess?: number;
 	sourceId: string;
 	transactionId?: string;
+	clearingAccount?: string;
+}
+
+interface RefundReclaimedPostingInput extends GrantPostingInput {
+	clearingAccount?: string;
 }
 
 interface GrantPostingInput {
@@ -72,6 +78,7 @@ export const paymentCapturedPosting = ({
 	settlementExcess = 0,
 	sourceId,
 	transactionId,
+	clearingAccount = LedgerAccount.MPESA_CLEARING,
 }: CapturedPostingInput): LedgerGroup => {
 	assertTaxWithinGross(amount, tax, {
 		sourceType: "payment_intent",
@@ -85,7 +92,7 @@ export const paymentCapturedPosting = ({
 	const grossReceived = amount + settlementExcess;
 	const legs: LedgerGroup["legs"] = [
 		{
-			account: LedgerAccount.MPESA_CLEARING,
+			account: clearingAccount,
 			direction: LedgerDirection.DEBIT,
 			amount: grossReceived,
 		},
@@ -139,6 +146,7 @@ export const refundSettledPosting = ({
 	fromBalance = 0,
 	sourceId,
 	transactionId,
+	clearingAccount = LedgerAccount.MPESA_CLEARING,
 }: RefundPostingInput): LedgerGroup => {
 	const context = { sourceType: "refund", sourceId };
 	if (
@@ -184,7 +192,7 @@ export const refundSettledPosting = ({
 		});
 	}
 	legs.push({
-		account: LedgerAccount.MPESA_CLEARING,
+		account: clearingAccount,
 		direction: LedgerDirection.CREDIT,
 		amount: amount + settlementExcess,
 	});
@@ -202,13 +210,14 @@ export const balanceFundedPosting = ({
 	settlementExcess = 0,
 	sourceId,
 	transactionId,
+	clearingAccount = LedgerAccount.MPESA_CLEARING,
 }: BalanceFundedPostingInput): LedgerGroup => {
 	const context = { sourceType: "payment_intent", sourceId };
 	assertPositiveAmount(amount, context);
 	assertSettlementExcess(settlementExcess, context);
 	const legs: LedgerGroup["legs"] = [
 		{
-			account: LedgerAccount.MPESA_CLEARING,
+			account: clearingAccount,
 			direction: LedgerDirection.DEBIT,
 			amount: amount + settlementExcess,
 		},
@@ -382,7 +391,8 @@ export const creditsDebitedPosting = ({
 export const refundReclaimedPosting = ({
 	amount,
 	sourceId,
-}: GrantPostingInput): LedgerGroup => {
+	clearingAccount = LedgerAccount.MPESA_CLEARING,
+}: RefundReclaimedPostingInput): LedgerGroup => {
 	assertPositiveAmount(amount, {
 		sourceType: CUSTOMER_BALANCE_SOURCE,
 		sourceId,
@@ -399,7 +409,7 @@ export const refundReclaimedPosting = ({
 				amount,
 			},
 			{
-				account: LedgerAccount.MPESA_CLEARING,
+				account: clearingAccount,
 				direction: LedgerDirection.CREDIT,
 				amount,
 			},

@@ -194,7 +194,7 @@ describe.skipIf(skip !== null)(
 		const reverse = vi.fn();
 		const acceptReversals = () =>
 			vi.spyOn(paymentRegistry, "assertSupports").mockReturnValue({
-				reverse: reverse.mockImplementation(async () => {
+				refund: reverse.mockImplementation(async () => {
 					const originator = `oc_${randomUUID()}`;
 					return {
 						accepted: true,

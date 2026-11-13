@@ -11,6 +11,7 @@ import {
 	DEFAULT_PAYMENT_PROVIDER,
 	EventsEnum,
 	PaymentIntentStatus,
+	PaymentProviders,
 } from "@senly/shared";
 
 import {
@@ -63,6 +64,7 @@ import { nowUnix, realClock, runWithClock } from "@/core/context/clock";
 import { stripPrefix } from "@/core/db/utils";
 import { violatesConstraint } from "@/core/idempotency";
 import { refuseAmountNotWholeShillings } from "@/core/payments/money-scale";
+import { providerProfile } from "@/core/payments/provider-profile";
 import type {
 	AgentAuthorizationPolicyCreateRequest,
 	AgentAuthorizationPolicyListRequest,
@@ -109,6 +111,29 @@ import { resolveCustomerClock } from "../customer-clock";
 type AgentRouteContext = {
 	context: PaymentContext & { requestId?: string };
 	request?: Request;
+};
+
+const assertProvidersRegistered = (
+	context: PaymentContext,
+	providers: readonly string[],
+) => {
+	for (const provider of providers) {
+		providerProfile(context.paymentRegistry, provider);
+	}
+};
+
+const refuseUnchargeableOrderTotal = (
+	context: PaymentContext,
+	order: { provider: string; total_amount: number },
+) => {
+	if (order.provider === PaymentProviders.DARAJA) {
+		refuseAmountNotWholeShillings(order.total_amount);
+		return;
+	}
+	providerProfile(
+		context.paymentRegistry,
+		order.provider,
+	).amounts.assertChargeable(order.total_amount);
 };
 
 const getAgentRequestMeta = (
@@ -717,6 +742,7 @@ export const createAgentAuthorizationPolicy = (rateLimiter: RateLimiters) =>
 		async (ctx) => {
 			const startedAt = realClock.now().getTime();
 			const route = "/agents/policies";
+			assertProvidersRegistered(ctx.context, ctx.body.allowed_providers);
 			await assertActiveAgentIdentity(
 				ctx.context,
 				stripPrefix(ctx.body.agent_identity_id),
@@ -897,6 +923,7 @@ export const updateAgentAuthorizationPolicy = (rateLimiter: RateLimiters) =>
 		async (ctx) => {
 			const startedAt = realClock.now().getTime();
 			const route = "/agents/policies/:id";
+			assertProvidersRegistered(ctx.context, ctx.body.allowed_providers ?? []);
 			const existing =
 				await ctx.context.internalAdapter.findAgentAuthorizationPolicyById(
 					stripPrefix(ctx.params.id),
@@ -1207,6 +1234,7 @@ export const createAgentQuote = (rateLimiter: RateLimiters) =>
 						);
 					}
 					const provider = ctx.body.provider ?? DEFAULT_PAYMENT_PROVIDER;
+					assertProvidersRegistered(ctx.context, [provider]);
 
 					const snapshot = await buildAgentQuoteSnapshot(
 						ctx.context,
@@ -1706,6 +1734,7 @@ export const createAgentOrder = (rateLimiter: RateLimiters) =>
 										: { status: "NOT_FOUND" },
 								);
 							}
+							assertProvidersRegistered(ctx.context, [quote.provider]);
 							evaluateAgentAuthorizationPolicy(
 								{
 									totalAmount: quote.total_amount,
@@ -3101,7 +3130,7 @@ export const createAgentOrderCheckoutSession = (rateLimiter: RateLimiters) =>
 									},
 									orderPolicy,
 								);
-								refuseAmountNotWholeShillings(order.total_amount);
+								refuseUnchargeableOrderTotal(ctx.context, order);
 
 								const purchaseBenefits =
 									await ctx.context.internalAdapter.findBenefitsForProducts([

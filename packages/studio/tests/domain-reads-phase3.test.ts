@@ -197,7 +197,7 @@ describe.skipIf(skip !== null)(
 					`insert into ledger_entries
 					 (id, entry_group_id, account, direction, amount, currency,
 					  source_type, source_id, transaction_id, created_at)
-					 values ($1, $2, $3::ledger_account, $4::ledger_direction, $5, 'KES',
+					 values ($1, $2, $3, $4::ledger_direction, $5, 'KES',
 					         $6, $7, $8, $9)`,
 					[
 						leg.id,

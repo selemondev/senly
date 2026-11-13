@@ -52,6 +52,27 @@ describe("pattern predicate emission", () => {
 		expect(line).toBe(`constraint "quoted" check ("value" like 'o''brien%')`);
 	});
 
+	it("lowers an end-anchored regex to a suffix LIKE with the underscore escaped", () => {
+		const line = constraintLine("clearing", "matches", "_CLEARING$");
+		expect(line).toBe(
+			`constraint "clearing" check ("value" like '%!_CLEARING' escape '!')`,
+		);
+	});
+
+	it("lowers a start- and end-anchored regex to an exact-match LIKE", () => {
+		const line = constraintLine("exact", "matches", "^a_b$");
+		expect(line).toBe(
+			`constraint "exact" check ("value" like 'a!_b' escape '!')`,
+		);
+	});
+
+	it("keeps an escaped trailing dollar as a literal substring", () => {
+		const line = constraintLine("dollar", "matches", "cost\\$");
+		expect(line).toBe(
+			`constraint "dollar" check ("value" like '%cost$%' escape '!')`,
+		);
+	});
+
 	it("still escapes the literal a portable regex lowers to (matches is unchanged)", () => {
 		const line = constraintLine("code_prefix", "matches", "^100%_off");
 		// Regex `%` and `_` match themselves, so they are escaped; the start anchor becomes a prefix LIKE.

@@ -1,6 +1,7 @@
 import { ApiError, EndpointError } from "@senly/errors";
 import {
 	AgentOrderStatus,
+	AgentQuoteStatus,
 	AuditActor,
 	BenefitGrantStatus,
 	BenefitType,
@@ -32,6 +33,7 @@ import {
 } from "@/core/api/routes/payment-intents";
 import { expireOpenCheckoutSession } from "@/core/checkout/expire-session";
 import { stripPrefix } from "@/core/db/utils";
+import { ProviderCapability } from "@/core/payments/provider-registry";
 import { handlePaymentCallbackDurable } from "@/core/queue/workers/worker";
 import {
 	agentAuthorizationPolicyResponseSchema,
@@ -55,6 +57,7 @@ import {
 	createTestDatabase,
 	integrationUnavailableReason,
 } from "@/test-support/pg-harness";
+import { testProviderBase } from "@/test-support/provider-fixtures";
 
 const skip = integrationUnavailableReason();
 const passthrough = createPaymentMiddleware(async () => ({}));
@@ -1252,6 +1255,93 @@ describe.skipIf(skip !== null)("agent purchase flow (real PostgreSQL)", () => {
 		);
 		expect(expiredCheckoutOrder?.status).toBe(AgentOrderStatus.EXPIRED);
 	}, 30_000);
+
+	test("refuses to turn a quote into an order when its provider is not registered", async () => {
+		await kit.reset();
+		const customer = await kit.internalAdapter.createCustomer(
+			customerCreateSchema.parse({
+				email: `unregistered-${Date.now()}@example.com`,
+				first_name: "Zawadi",
+				phone_number: "+254700000000",
+			}),
+		);
+		const product = await kit.internalAdapter.createProduct(
+			productCreateRequestSchema.parse({
+				name: `Unregistered provider product ${Date.now()}`,
+				type: Product.SERVICE,
+			}),
+		);
+		const price = await kit.internalAdapter.createPrice(
+			priceCreateSchema.parse({
+				product_id: product.id,
+				unit_amount: 200,
+				currency: Currency.KES,
+				type: Price.ONE_TIME,
+			}),
+		);
+		const identity = agentIdentityResponseSchema.parse(
+			await (
+				await invoke(createAgentIdentity(rateLimiters), context, {
+					body: { name: "Unregistered provider agent" },
+				})
+			).json(),
+		);
+		const withFakePay = {
+			...context,
+			paymentRegistry: createTestPaymentRegistry().register({
+				...testProviderBase("FAKEPAY"),
+				capabilities: () => [ProviderCapability.INITIATE_PUSH],
+				supports: () => true,
+				initiate: async () => {},
+			}),
+		} as PaymentContext;
+		const policy = agentAuthorizationPolicyResponseSchema.parse(
+			await (
+				await invoke(
+					createAgentAuthorizationPolicy(rateLimiters),
+					withFakePay,
+					{
+						body: {
+							agent_identity_id: identity.id,
+							name: "Unregistered provider policy",
+							max_amount: 1_000,
+							allowed_providers: ["FAKEPAY"],
+						},
+					},
+				)
+			).json(),
+		);
+		const quote = agentQuoteResponseSchema.parse(
+			await (
+				await invoke(createAgentQuote(rateLimiters), withFakePay, {
+					body: {
+						agent_identity_id: identity.id,
+						customer_id: customer.id,
+						authorization_policy_id: policy.id,
+						provider: "FAKEPAY",
+						line_items: [{ price_id: price.id, quantity: 1 }],
+					},
+				})
+			).json(),
+		);
+		expect(quote.provider).toBe("FAKEPAY");
+		const withoutProvider = context;
+
+		const refusal = await expectApiError(() =>
+			invoke(createAgentOrder(rateLimiters), withoutProvider, {
+				body: { quote_id: quote.id },
+			}),
+		);
+
+		expect(refusal.errorCode).toBe("PAYMENT_PROVIDER_NOT_SUPPORTED");
+		expect(
+			await kit.internalAdapter.findAgentOrderByQuoteId(stripPrefix(quote.id)),
+		).toBeNull();
+		const stored = await kit.internalAdapter.findAgentQuoteById(
+			stripPrefix(quote.id),
+		);
+		expect(stored?.status).toBe(AgentQuoteStatus.OPEN);
+	});
 
 	test("rejects a policy owned by another agent", async () => {
 		await kit.reset();

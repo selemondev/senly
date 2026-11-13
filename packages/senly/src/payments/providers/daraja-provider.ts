@@ -1,6 +1,12 @@
 import { PaymentProviders, TransactionStatus } from "@senly/shared";
 
-import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
+import { verifyDarajaCallbackSource } from "@/core/providers/daraja/callback-verification";
+import { parseStkCallbackBody } from "@/core/providers/daraja/contracts";
+import {
+	buildDarajaStkEventFingerprint,
+	DARAJA_PROVIDER_ACCOUNT_ID,
+} from "@/core/providers/daraja/idempotency";
+import { darajaCallbackEnvelope } from "@/core/providers/daraja/process";
 import { DARAJA_STK_FINAL_FAILURE_CODES } from "@/core/providers/daraja/stk-result-codes";
 import type {
 	DarajaClient,
@@ -9,8 +15,9 @@ import type {
 import { enqueuePaymentInitiation } from "@/core/queue/queues/jobs";
 
 import { initiationAttempt } from "../initiation-attempt";
+import { DARAJA_PROFILE } from "../provider-profile";
 import type {
-	NormalizedReversalAck,
+	NormalizedRefundAck,
 	NormalizedTransactionState,
 	PaymentProvider,
 } from "../provider-registry";
@@ -32,18 +39,27 @@ export const mapStkQueryResult = (
 	return null;
 };
 
+export const darajaResultCode = (resultCode: string): number | string => {
+	const trimmed = resultCode.trim();
+	return /^-?\d+$/.test(trimmed) ? Number(trimmed) : trimmed;
+};
+
 export const createDarajaProvider = (client: DarajaClient): PaymentProvider => {
 	const capabilities: readonly ProviderCapability[] = [
 		ProviderCapability.INITIATE_PUSH,
 		ProviderCapability.COLLECT_C2B,
 		ProviderCapability.QUERY_STATUS,
-		ProviderCapability.REVERSE,
+		ProviderCapability.REFUND,
 		ProviderCapability.REGISTER_CALLBACKS,
 	];
 	const capabilitySet = new Set(capabilities);
 
 	return {
 		id: PaymentProviders.DARAJA,
+		displayName: "M-PESA",
+		accountId: DARAJA_PROFILE.accountId,
+		clearingAccount: DARAJA_PROFILE.clearingAccount,
+		amounts: DARAJA_PROFILE.amounts,
 		capabilities: () => capabilities,
 		supports: (capability) => capabilitySet.has(capability),
 		queryStatus: async ({ providerTransactionId }) => {
@@ -58,14 +74,34 @@ export const createDarajaProvider = (client: DarajaClient): PaymentProvider => {
 			};
 			return state;
 		},
-		reverse: async ({ providerTransactionId, amount, remarks, occasion }) => {
+		failureCode: ({ raw }) =>
+			raw && typeof raw === "object" && "ResultCode" in raw
+				? darajaResultCode(String(raw.ResultCode))
+				: null,
+		verifyCallback: (context, { body, url, sourceIp }) =>
+			verifyDarajaCallbackSource(context, { body, url, sourceIp }),
+		parseCallback: ({ body }) => {
+			if (darajaCallbackEnvelope(body) !== "stk") return null;
+			const callback = parseStkCallbackBody(body);
+			return {
+				providerTransactionId: callback.checkout_request_id,
+				paymentIntentId: null,
+				providerEventId: buildDarajaStkEventFingerprint(callback),
+				providerReceiptNumber: callback.provider_receipt_number ?? null,
+				resultCode: callback.result_code,
+				resultDescription: callback.result_desc,
+				amount: callback.amount ?? null,
+				raw: { ...callback, callback: body as Record<string, unknown> },
+			};
+		},
+		refund: async ({ providerTransactionId, amount, remarks, occasion }) => {
 			const response = await client.reversalRequest({
 				transaction_id: providerTransactionId,
 				amount,
 				remarks,
 				occasion,
 			});
-			const ack: NormalizedReversalAck = {
+			const ack: NormalizedRefundAck = {
 				accepted: response.ResponseCode === "0",
 				originatorConversationId: response.OriginatorConversationID ?? null,
 				conversationId: response.ConversationID ?? null,

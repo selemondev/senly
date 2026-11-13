@@ -129,11 +129,11 @@ describeRedis(
 
 			expect(first.paymentRegistry).not.toBe(second.paymentRegistry);
 
-			await first.paymentRegistry.resolve(PaymentProviders.DARAJA).reverse!({
+			await first.paymentRegistry.resolve(PaymentProviders.DARAJA).refund!({
 				providerTransactionId: "QKA1234567",
 				amount: 10000,
 			});
-			await second.paymentRegistry.resolve(PaymentProviders.DARAJA).reverse!({
+			await second.paymentRegistry.resolve(PaymentProviders.DARAJA).refund!({
 				providerTransactionId: "QKA7654321",
 				amount: 10000,
 			});

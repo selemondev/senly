@@ -124,6 +124,7 @@ describe.skipIf(skip !== null)(
 
 			const queried: string[] = [];
 			vi.spyOn(paymentRegistry, "resolve").mockReturnValue({
+				...paymentRegistry.get("DARAJA"),
 				queryStatus: async ({
 					providerTransactionId,
 				}: {
