@@ -4,6 +4,12 @@ import { ApiError, createProviderError } from "@senly/errors";
 import { PaymentProviders } from "@senly/shared";
 import { ENV, isDevelopment } from "@senly/std-env";
 
+import {
+	C2B_CONFIRMATION_PATH,
+	C2B_VALIDATION_PATH,
+	PAYMENT_INTENT_CALLBACK_PATH,
+} from "@/core/providers/daraja/callback-paths";
+
 const DARAJA_CALLBACK_IPS = new Set([
 	"196.201.214.200",
 	"196.201.214.206",
@@ -100,7 +106,7 @@ export const resolveCallbackUrl = (baseUrl?: string, tunnelURL?: string) => {
 	}
 
 	return resolveDarajaPathUrl(
-		"payment_intents/callback",
+		PAYMENT_INTENT_CALLBACK_PATH,
 		resolvePublicBaseUrl(baseUrl, tunnelURL),
 	);
 };
@@ -114,12 +120,12 @@ export const resolveC2BUrls = (
 ) => {
 	return {
 		confirmation_url: resolveDarajaPathUrl(
-			"providers/daraja/c2b/confirmation",
+			C2B_CONFIRMATION_PATH,
 			baseUrl,
 			input?.confirmation_url,
 		),
 		validation_url: resolveDarajaPathUrl(
-			"providers/daraja/c2b/validation",
+			C2B_VALIDATION_PATH,
 			baseUrl,
 			input?.validation_url,
 		),
@@ -135,12 +141,12 @@ export const resolveTransactionStatusUrls = (
 ) => {
 	return {
 		result_url: resolveDarajaPathUrl(
-			"payment_intents/callback",
+			PAYMENT_INTENT_CALLBACK_PATH,
 			baseUrl,
 			input?.result_url,
 		),
 		timeout_url: resolveDarajaPathUrl(
-			"payment_intents/callback",
+			PAYMENT_INTENT_CALLBACK_PATH,
 			baseUrl,
 			input?.timeout_url,
 		),
@@ -156,12 +162,12 @@ export const resolveReversalUrls = (
 ) => {
 	return {
 		result_url: resolveDarajaPathUrl(
-			"payment_intents/callback",
+			PAYMENT_INTENT_CALLBACK_PATH,
 			baseUrl,
 			input?.result_url,
 		),
 		timeout_url: resolveDarajaPathUrl(
-			"payment_intents/callback",
+			PAYMENT_INTENT_CALLBACK_PATH,
 			baseUrl,
 			input?.timeout_url,
 		),
