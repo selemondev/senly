@@ -31,7 +31,7 @@ const testContext = {
 	},
 } as unknown as PaymentContext;
 
-const { handler } = router(testContext, { routeServerOnly: true });
+const { handler } = router(testContext, { routeServerOnly: "all" });
 
 const send = async (method: "POST" | "PUT", path: string, body: unknown) => {
 	const response = await handler(

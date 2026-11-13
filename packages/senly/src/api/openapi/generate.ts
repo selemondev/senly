@@ -17,6 +17,7 @@ import {
 } from "../../utils/version";
 import { commonHeaders } from "../constant";
 import { getRouterEndpoints } from "../index";
+import { isHiddenFromReference } from "../reference-visibility";
 import {
 	errorSchema,
 	validationErrorProperties,
@@ -226,7 +227,7 @@ const readEndpoint = (
 	}
 
 	const metadata = isRecord(options.metadata) ? options.metadata : {};
-	if (metadata.hideFromReference === true) {
+	if (isHiddenFromReference(metadata)) {
 		return null;
 	}
 

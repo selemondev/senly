@@ -25,7 +25,7 @@ import { createRateLimiters } from "../redis/rate-limit";
 import { resolveRetentionOptions } from "../retention";
 import { logStartupWarning } from "../runtime/instance";
 import { createServiceAppLogger, initRuntimeLogging } from "../runtime/logging";
-import { hasDevApiToken } from "../security/instance-key";
+import { devApiAccess } from "../security/instance-key";
 import { resolveFinalizationGraceMs } from "../subscriptions/finalization-grace";
 import { resolveDunningConfig } from "../subscriptions/retry-policy";
 import { canonicalTimeZone } from "../subscriptions/zoned-time";
@@ -464,15 +464,15 @@ export const initSenly = <Options extends SenlyOptions>(
 				);
 			}
 			rememberSocketAddress(request, boundedRequest, connection);
-			const routeServerOnly =
-				isDevelopment() &&
-				hasDevApiToken(
-					boundedRequest.headers.get("authorization"),
-					ctx.secret,
-					realClock.now(),
-				);
-			const { handler } = (routers[String(routeServerOnly)] ??= router(ctx, {
-				routeServerOnly,
+			const routeServerOnly = isDevelopment()
+				? devApiAccess(
+						boundedRequest.headers.get("authorization"),
+						ctx.secret,
+						realClock.now(),
+					)
+				: null;
+			const { handler } = (routers[routeServerOnly ?? "none"] ??= router(ctx, {
+				routeServerOnly: routeServerOnly ?? undefined,
 			}));
 			return traceRequest(
 				ctx.tracing ?? noopTracing,
