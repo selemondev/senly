@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 
 import { generateTriggers } from "@senly/schema/engine";
 import { drizzle } from "drizzle-orm/node-postgres";
-import { Pool } from "pg";
+import { Pool, types as pgTypes } from "pg";
 import type { QueryResult, QueryResultRow } from "pg";
 
 import { drizzleAdapter } from "@/core/db/adapters/drizzle-adapter/adapter";
@@ -86,7 +86,19 @@ export const createTestDatabase = async (): Promise<TestDatabase> => {
 	try {
 		await waitForReady(connectionString);
 
-		const pool = new Pool({ connectionString, max: 10 });
+		const pool = new Pool({
+			connectionString,
+			max: 10,
+			types: {
+				getTypeParser: ((oid: number, format?: "text" | "binary") =>
+					oid === pgTypes.builtins.INT8
+						? Number
+						: pgTypes.getTypeParser(
+								oid,
+								format as "text",
+							)) as typeof pgTypes.getTypeParser,
+			},
+		});
 		const schemaSql = readFileSync(SCHEMA_SQL_PATH, "utf8");
 		await pool.query(schemaSql);
 		const guardsSql = generateTriggers({
