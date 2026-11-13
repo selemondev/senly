@@ -20,4 +20,6 @@ export interface StorageAdapter {
 	getSignedUrl(key: string, options?: StorageSignedUrlOptions): Promise<string>;
 	/** Deletes the object when its benefit file is deleted. */
 	delete(key: string): Promise<void>;
+	/** Loads what the adapter needs before first use. Startup waits for it, so a missing package fails at startup. */
+	preload?(): Promise<void>;
 }

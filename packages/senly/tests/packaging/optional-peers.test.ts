@@ -1,0 +1,62 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+
+import { describe, expect, it } from "vitest";
+
+const packageRoot = resolve(import.meta.dirname, "../..");
+const manifest = JSON.parse(
+	readFileSync(join(packageRoot, "package.json"), "utf8"),
+) as {
+	dependencies: Record<string, string>;
+	peerDependencies: Record<string, string>;
+	peerDependenciesMeta: Record<string, { optional?: boolean }>;
+};
+
+const OPTIONAL_PEERS = [
+	"pg",
+	"mysql2",
+	"ioredis",
+	"bullmq",
+	"@aws-sdk/client-s3",
+	"@aws-sdk/s3-request-presigner",
+];
+
+const sourceFiles = (dir: string): string[] =>
+	readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
+		entry.isDirectory()
+			? sourceFiles(join(dir, entry.name))
+			: entry.name.endsWith(".ts")
+				? [join(dir, entry.name)]
+				: [],
+	);
+
+describe("optional peer dependencies", () => {
+	it("lists each driver and client as an optional peer, not a dependency", () => {
+		for (const name of OPTIONAL_PEERS) {
+			expect(manifest.dependencies[name], `${name} dependency`).toBeUndefined();
+			expect(manifest.peerDependencies[name], `${name} peer`).toBeTypeOf(
+				"string",
+			);
+			expect(
+				manifest.peerDependenciesMeta[name]?.optional,
+				`${name} optional`,
+			).toBe(true);
+		}
+	});
+
+	it("never imports an optional package as a runtime value at module load", () => {
+		const specifiers = OPTIONAL_PEERS.map((name) =>
+			name.replace(/[/.]/g, "\\$&"),
+		).join("|");
+		const staticValueImport = new RegExp(
+			`^(?:import|export)\\s+(?!type\\b)[^;]*?\\bfrom\\s+["'](?:${specifiers})(?:/[^"']*)?["']`,
+			"gm",
+		);
+		const offenders = sourceFiles(join(packageRoot, "src")).filter(
+			(file) =>
+				staticValueImport.test(readFileSync(file, "utf8")) ||
+				((staticValueImport.lastIndex = 0), false),
+		);
+		expect(offenders).toEqual([]);
+	});
+});

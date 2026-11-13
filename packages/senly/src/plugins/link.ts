@@ -1,7 +1,7 @@
 import { SenlyError } from "@senly/errors";
 import { createLogContext } from "@senly/logger";
 import type { EndpointOptions, StrictEndpoint } from "better-call";
-import { type Job, Queue, UnrecoverableError, Worker } from "bullmq";
+import type { Job, Queue, Worker } from "bullmq";
 
 import {
 	createRateLimitMiddleware,
@@ -12,6 +12,7 @@ import { toPaymentEndpoints } from "../api/payment-endpoints";
 import { enqueueWebhookDeliveriesForEvent } from "../api/utils/dispatch-webhooks";
 import { emitEvent } from "../api/utils/emit-events";
 import { setInvoiceExternalReference } from "../invoices/external-references";
+import { bullmq, isUnrecoverableError } from "../queue/bullmq";
 import { enqueueEmail } from "../queue/queues/jobs";
 import { failFastConnection } from "../queue/queues/queue.config";
 import { RateLimitStore } from "../redis/store";
@@ -550,6 +551,7 @@ export const linkPlugins = <Options extends SenlyOptions>(
 			} else {
 				const queueName = `senly-plugin-${namespace}`;
 				const connection = ctx.queueConnection;
+				const { Queue, Worker } = bullmq();
 				jobQueue = new Queue(queueName, {
 					connection: failFastConnection(connection),
 				});
@@ -598,7 +600,7 @@ export const linkPlugins = <Options extends SenlyOptions>(
 						);
 						if (!job) return;
 						const exhausted =
-							error instanceof UnrecoverableError ||
+							isUnrecoverableError(error) ||
 							error.name === "UnrecoverableError" ||
 							job.attemptsMade >= (job.opts.attempts ?? 1);
 						if (exhausted) void runOnFailed(job, error);

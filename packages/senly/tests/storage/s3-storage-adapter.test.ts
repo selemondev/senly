@@ -55,3 +55,10 @@ describe("s3StorageAdapter", () => {
 		expect(decodeURIComponent(url)).toContain("report.pdf");
 	});
 });
+
+describe("s3StorageAdapter preload", () => {
+	it("loads both AWS SDK packages and resolves", async () => {
+		const storage = s3StorageAdapter({ bucket: "b", region: "us-east-1" });
+		await expect(storage.preload?.()).resolves.toBeUndefined();
+	});
+});

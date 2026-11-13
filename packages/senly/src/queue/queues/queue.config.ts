@@ -1,6 +1,5 @@
 import { createWorkerLog } from "@senly/logger";
 import type { ConnectionOptions, JobsOptions, QueueOptions } from "bullmq";
-import { isRedisInstance, Queue } from "bullmq";
 
 import type {
 	ConnectionConfig,
@@ -9,6 +8,7 @@ import type {
 	SenlyQueueOptions,
 } from "@/core/types/queues.interface";
 
+import { bullmq } from "../bullmq";
 import {
 	DEFAULT_QUEUE_JOB_OPTIONS,
 	DEFAULT_QUEUE_JOB_RETENTION,
@@ -62,7 +62,7 @@ export const createQueueJobDefaultOptions = (opts: {
 export const failFastConnection = (
 	connection: ConnectionOptions,
 ): ConnectionOptions =>
-	isRedisInstance(connection)
+	bullmq().isRedisInstance(connection)
 		? connection
 		: { ...connection, enableOfflineQueue: false };
 
@@ -70,6 +70,7 @@ export const createQueues = (
 	connectionConfig: ConnectionConfig,
 	options?: SenlyQueueOptions,
 ): InternalQueues => {
+	const { Queue } = bullmq();
 	const { connection, prefix } = connectionConfig;
 	const queues = {} as InternalQueues;
 	const queueEntries: {

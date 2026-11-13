@@ -1,3 +1,4 @@
+import { loadBullmq } from "../queue/bullmq";
 import type { PaymentContext } from "../types/context";
 import type { SenlyOptions } from "../types/init";
 import { collectPluginGraph } from "./collect";
@@ -23,6 +24,10 @@ export const resolveSenlyPlugins = async <
 
 	if (plugins.length === 0) {
 		return [];
+	}
+
+	if (ctx.queueConnection) {
+		await loadBullmq();
 	}
 
 	const graph = collectPluginGraph(plugins);

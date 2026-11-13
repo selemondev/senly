@@ -45,7 +45,13 @@ export interface InitPlan {
 	agents: string[];
 }
 
-const CORE_PACKAGES = ["@senly/core", "@senly/schema"];
+export const RUNTIME_ONLY_PACKAGES = ["bullmq"];
+
+const CORE_PACKAGES = [
+	"@senly/core",
+	"@senly/schema",
+	...RUNTIME_ONLY_PACKAGES,
+];
 
 const readText = async (path: string): Promise<string | null> => {
 	try {

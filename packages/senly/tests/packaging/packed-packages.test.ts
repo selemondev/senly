@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
 import {
+	access,
 	mkdir,
 	mkdtemp,
 	readdir,
@@ -160,6 +161,8 @@ beforeAll(async () => {
 			type: "module",
 			dependencies: {
 				...dependencies,
+				bullmq: "^6.3.15",
+				ioredis: "^6.0.0",
 				react: "^19.3.1",
 				"@types/react": "^19.3.0",
 				"@types/node": "^22.0.0",
@@ -297,6 +300,43 @@ describe("a TypeScript consumer of the tarballs", () => {
 		);
 		expect(fromSenly).toEqual([]);
 	}, 120_000);
+});
+
+describe("optional peer packages in a Node consumer of the tarballs", () => {
+	test("npm leaves out the database drivers and the AWS SDK", async () => {
+		for (const name of [
+			"pg",
+			"mysql2",
+			"@aws-sdk/client-s3",
+			"@aws-sdk/s3-request-presigner",
+		]) {
+			await expect(
+				access(join(consumer, "node_modules", name)),
+			).rejects.toThrow();
+		}
+	});
+
+	test("S3 storage names the missing AWS SDK package when it preloads", async () => {
+		await writeFile(
+			join(consumer, "s3-missing.mjs"),
+			`
+import { s3StorageAdapter } from "@senly/core/storage";
+
+const storage = s3StorageAdapter({ bucket: "b", region: "us-east-1" });
+try {
+	await storage.preload();
+	console.log("no error");
+} catch (error) {
+	console.log(error.message);
+}
+`,
+		);
+		const { stdout } = await run("node", ["s3-missing.mjs"], {
+			cwd: consumer,
+			timeout: 60_000,
+		});
+		expect(stdout).toContain("npm install @aws-sdk/client-s3");
+	}, 90_000);
 });
 
 const describeRedis = redisUnavailableReason() ? describe.skip : describe;

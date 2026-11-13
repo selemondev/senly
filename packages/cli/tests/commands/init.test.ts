@@ -277,7 +277,8 @@ describe("init", () => {
 		expect(await run("--yes", "--no-install", "--json")).toBe(0);
 
 		expect(JSON.parse(stdout.join("")).data.install).toEqual({
-			command: "npm install @senly/core @senly/schema @senly/redis ioredis pg",
+			command:
+				"npm install @senly/core @senly/schema bullmq @senly/redis ioredis pg",
 			ran: false,
 		});
 	});
@@ -357,7 +358,8 @@ describe("init", () => {
 			".env",
 		]);
 		expect(data.install).toEqual({
-			command: "npm install @senly/core @senly/schema @senly/redis ioredis pg",
+			command:
+				"npm install @senly/core @senly/schema bullmq @senly/redis ioredis pg",
 			ran: false,
 		});
 		expect(data.next).toEqual([
@@ -390,12 +392,12 @@ describe("init", () => {
 
 		expect(await run("--yes", "--no-install")).toBe(0);
 		expect(printed()).toContain(
-			"bun add @senly/core @senly/schema @senly/redis ioredis pg",
+			"bun add @senly/core @senly/schema bullmq @senly/redis ioredis pg",
 		);
 
 		expect(await run("--yes", "--no-install")).toBe(0);
 		expect(printed()).toContain(
-			"bun add @senly/core @senly/schema @senly/redis ioredis pg",
+			"bun add @senly/core @senly/schema bullmq @senly/redis ioredis pg",
 		);
 	});
 
@@ -679,14 +681,14 @@ describe("init", () => {
 		const text = stripVTControlCharacters(printed());
 		expect(text).toContain("Package manager  not detected");
 		expect(text).toContain(
-			"Install the Senly packages: bun add @senly/core @senly/schema @senly/redis ioredis pg",
+			"Install the Senly packages: bun add @senly/core @senly/schema bullmq @senly/redis ioredis pg",
 		);
 		expect(text).toContain("bunx @senly/cli migrate");
 
 		vi.stubEnv("npm_config_user_agent", undefined);
 		expect(await run("--yes", "--no-install")).toBe(0);
 		expect(printed()).toContain(
-			"npm install @senly/core @senly/schema @senly/redis ioredis pg",
+			"npm install @senly/core @senly/schema bullmq @senly/redis ioredis pg",
 		);
 	});
 
@@ -700,7 +702,7 @@ describe("init", () => {
 
 		const text = stripVTControlCharacters(printed());
 		expect(text).toContain(
-			"Install the Senly packages: pnpm add @senly/core @senly/schema @senly/redis ioredis pg",
+			"Install the Senly packages: pnpm add @senly/core @senly/schema bullmq @senly/redis ioredis pg",
 		);
 		expect(text).toContain("pnpm dlx @senly/cli migrate");
 	});

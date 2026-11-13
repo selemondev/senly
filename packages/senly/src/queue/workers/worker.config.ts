@@ -17,8 +17,7 @@ import {
 	WebhookEndpointDisabledReason,
 } from "@senly/shared";
 import { webhookDeliveryHeaders } from "@senly/webhooks";
-import type { ConnectionOptions, Job } from "bullmq";
-import { DelayedError, UnrecoverableError, Worker } from "bullmq";
+import type { ConnectionOptions, Job, Worker } from "bullmq";
 
 import {
 	isC2BReceiptSettled,
@@ -124,6 +123,12 @@ import {
 } from "@/core/webhooks/endpoint-health";
 
 import { noopTracing, traceJob, type Tracing } from "../../tracing";
+import {
+	bullmq,
+	delayedError,
+	isUnrecoverableError,
+	unrecoverableError,
+} from "../bullmq";
 import {
 	DEFAULT_WEBHOOK_THROTTLE_MS,
 	DEFAULT_WORKER_OPTIONS,
@@ -389,10 +394,11 @@ const delayWhileBreakerOpen =
 			realClock.now().getTime() + DARAJA_BREAKER_RESET_MS,
 			token,
 		);
-		throw new DelayedError();
+		throw delayedError();
 	};
 
 export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
+	const { Worker: BullWorker } = bullmq();
 	const {
 		connection,
 		prefix,
@@ -486,7 +492,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 				`Webhook delivery ${deliveryId} to ${endpointId} waits until ${throttledUntil.toISOString()} while the endpoint is throttled.`,
 			);
 			await job.moveToDelayed(throttledUntil.getTime(), token);
-			throw new DelayedError();
+			throw delayedError();
 		}
 
 		const claimed = await internalAdapter.updateWebhookDeliveryStatusIfCurrent(
@@ -752,7 +758,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 		}
 	};
 
-	const subscriptionWorker = new Worker<SubscriptionJobData>(
+	const subscriptionWorker = new BullWorker<SubscriptionJobData>(
 		getQueueName("QUEUE_SUBSCRIPTION", prefix),
 		traceJob(
 			tracing,
@@ -965,7 +971,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 		workerOpts(connection, "subscription"),
 	);
 
-	const invoiceWorker = new Worker<InvoiceJobData>(
+	const invoiceWorker = new BullWorker<InvoiceJobData>(
 		getQueueName("QUEUE_INVOICE", prefix),
 		traceJob(
 			tracing,
@@ -1022,7 +1028,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 		workerOpts(connection, "invoice"),
 	);
 
-	const webhookWorker = new Worker<WebhookJobData>(
+	const webhookWorker = new BullWorker<WebhookJobData>(
 		getQueueName("QUEUE_WEBHOOK_DELIVERY", prefix),
 		traceJob(
 			tracing,
@@ -1075,7 +1081,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 		settleFailedWebhookDeliveryJob(job, internalAdapter, err),
 	);
 
-	const paymentWorker = new Worker<PaymentJobData>(
+	const paymentWorker = new BullWorker<PaymentJobData>(
 		getQueueName("QUEUE_PAYMENT", prefix),
 		traceJob(
 			tracing,
@@ -1473,7 +1479,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 
 		const maxAttempts =
 			typeof job.opts.attempts === "number" ? job.opts.attempts : 1;
-		const unrecoverable = err instanceof UnrecoverableError;
+		const unrecoverable = isUnrecoverableError(err);
 		if (!unrecoverable && job.attemptsMade < maxAttempts) {
 			return;
 		}
@@ -1598,10 +1604,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 		if (job.data.type !== "auto_charge") return;
 		const maxAttempts =
 			typeof job.opts.attempts === "number" ? job.opts.attempts : 1;
-		if (
-			!(err instanceof UnrecoverableError) &&
-			job.attemptsMade < maxAttempts
-		) {
+		if (!isUnrecoverableError(err) && job.attemptsMade < maxAttempts) {
 			return;
 		}
 		await settleExhaustedInvoiceAutoCharge(
@@ -1630,7 +1633,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 	};
 
 	const emailWorker = emailAdapter
-		? new Worker<EmailJobData>(
+		? new BullWorker<EmailJobData>(
 				getQueueName("QUEUE_EMAIL", prefix),
 				traceJob(tracing, "email", async (job: Job<EmailJobData>) => {
 					const { type, to, data, customer_id } = job.data;
@@ -1674,7 +1677,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 								});
 							} catch (error) {
 								if (error instanceof EmailDeliveryError && !error.retryable) {
-									throw new UnrecoverableError(error.message);
+									throw unrecoverableError(error.message);
 								}
 								throw error;
 							}
@@ -1685,7 +1688,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 			)
 		: undefined;
 	const testClockWorker = queues.testClock
-		? new Worker<TestClockJobData>(
+		? new BullWorker<TestClockJobData>(
 				getQueueName("QUEUE_TEST_CLOCK", prefix),
 				traceJob(tracing, "test_clock", async (job: Job<TestClockJobData>) =>
 					runTestClockAdvance(deps, job.data.data.test_clock_id),

@@ -43,6 +43,14 @@ export default defineConfig({
 			{
 				test: {
 					name: "root",
+					setupFiles: [
+						fileURLToPath(
+							new URL(
+								"./packages/senly/tests/support/load-bullmq.ts",
+								import.meta.url,
+							),
+						),
+					],
 					exclude: [
 						...configDefaults.exclude,
 						"packages/svelte/**",
