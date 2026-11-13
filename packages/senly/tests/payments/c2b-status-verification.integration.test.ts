@@ -714,11 +714,33 @@ describe.skipIf(skip !== null)(
 			});
 		});
 
-		test("a hashed-MSISDN receipt whose DebitPartyName number hashes differently is never confirmed", async () => {
-			await confirmHashedPaybill("QKHASHCF02", "254711999888 - Impostor");
+		test.each([
+			{
+				case: "hashes differently",
+				transId: "QKHASHCF02",
+				party: "254711999888 - Impostor",
+			},
+			{
+				case: "is masked",
+				transId: "QKHASHCF03",
+				party: "2547***001 - Wanjiru",
+			},
+			{
+				case: "is a shortcode",
+				transId: "QKHASHCF04",
+				party: "600310 - Safaricom",
+			},
+		])(
+			"a hashed-MSISDN receipt whose DebitPartyName $case is confirmed without a normalized payer number",
+			async ({ transId, party }) => {
+				await confirmHashedPaybill(transId, party);
 
-			expect(await payerColumns("QKHASHCF02")).toBeUndefined();
-		});
+				expect(await payerColumns(transId)).toMatchObject({
+					payer_phone_number: HASHED_PAYER,
+					normalized_payer_phone_number: null,
+				});
+			},
+		);
 
 		const contradictedReceipt = (transId: string) => ({
 			provider_transaction_id: transId,

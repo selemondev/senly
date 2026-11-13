@@ -570,17 +570,18 @@ const judgeC2BConfirmation = (
 		return { kind: "unchecked" };
 	}
 	const debitParty = result.result_parameters.DebitPartyName;
+	let payerMsisdn: string | null = null;
 	if (debitParty !== undefined) {
-		const shown = debitParty.split("-")[0] ?? "";
-		const comparison = /^[0-9a-f]{64}$/i.test(confirmation.MSISDN)
+		const shown = debitParty.split("-")[0]?.trim() ?? "";
+		const isHash = /^[0-9a-f]{64}$/i.test(confirmation.MSISDN);
+		const comparison = isHash
 			? hashedMsisdnMatches(confirmation.MSISDN, shown)
 			: comparePhones(shown, confirmation.MSISDN);
-		if (comparison === "mismatch") return { kind: "contradicted" };
-		if (comparison === "unknown") return { kind: "unchecked" };
+		if (comparison === "mismatch" && !isHash) {
+			return { kind: "contradicted" };
+		}
+		if (comparison === "match") payerMsisdn = tryNormalizePhoneNumber(shown);
 	}
-	const payerMsisdn = debitParty
-		? tryNormalizePhoneNumber(debitParty.split("-")[0]?.trim() ?? "")
-		: null;
 	return {
 		kind: "confirmed",
 		settlement: {
