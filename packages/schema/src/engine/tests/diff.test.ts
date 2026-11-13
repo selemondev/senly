@@ -571,6 +571,74 @@ describe("diffSchema", () => {
 		expect(plan.session.length).toBeGreaterThan(0);
 	});
 
+	it("drops a partial index that compares a retyped column before the change and builds it after", () => {
+		const entries = (retyped: boolean) =>
+			buildSchema({
+				tables: {
+					entries: defineTable(
+						"entries",
+						{
+							id: column.id(),
+							account: retyped
+								? column.string("account", { length: 64 }).notNull()
+								: column.enumOf("account", Plan).notNull(),
+							sourceId: column.string("source_id", { length: 64 }).notNull(),
+						},
+						(table) => ({
+							clearing: unique("entries_clearing_idx")
+								.on(table.sourceId)
+								.when(
+									retyped
+										? table.account.matches("_CLEARING$")
+										: table.account.eq("free"),
+								),
+							byAccount: index("entries_account_idx").on(table.account),
+						}),
+					),
+				},
+			});
+		const before = entries(false).tables[0]!;
+		const live = postgres({
+			name: "entries",
+			columns: [
+				col("id", "bigint"),
+				col("account", "plan_enum"),
+				col("source_id", "character varying(64)"),
+			],
+			indexes: [
+				{ name: "entries_pkey", columns: ["id"], unique: true },
+				{
+					name: "entries_clearing_idx",
+					columns: ["source_id"],
+					unique: true,
+					predicate: "account = 'free'::plan_enum",
+				},
+				{ name: "entries_account_idx", columns: ["account"], unique: false },
+			],
+			...catalogObjects("postgres", before),
+		});
+
+		const plan = diffSchema({
+			schema: entries(true),
+			live,
+			dialect: "postgres",
+			acceptDataLoss: true,
+		});
+
+		expect(plan.refusals).toEqual([]);
+		expect(ddl(plan).map((entry) => [entry.kind, entry.sql])).toEqual([
+			["drop", `drop index "entries_clearing_idx";`],
+			[
+				"alter",
+				`alter table "entries" alter column "account" type varchar(64) collate pg_catalog.ucs_basic using "account"::varchar(64);`,
+			],
+			[
+				"add-index",
+				`create unique index "entries_clearing_idx" on "entries" ("source_id") where "account" like '%!_CLEARING' escape '!';`,
+			],
+		]);
+	});
+
 	it("refuses a narrowing type change unless data loss is accepted", () => {
 		const live = postgres(
 			withColumn(postgresAccounts(), "email", {
