@@ -723,13 +723,6 @@ const confirmMatchedDarajaC2BPaymentOnce = async (
 					} else {
 						paymentIntent = transitioned;
 						paymentIntentSucceeded = true;
-						await postPaymentCapture(
-							ctx.context.adapter,
-							ctx.context.internalAdapter,
-							ctx.context,
-							paymentIntent,
-							stripPrefix(paymentIntent.id),
-						);
 					}
 				}
 
@@ -783,6 +776,16 @@ const confirmMatchedDarajaC2BPaymentOnce = async (
 						},
 					});
 					transactionCreated = true;
+				}
+
+				if (paymentIntentSucceeded) {
+					await postPaymentCapture(
+						ctx.context.adapter,
+						ctx.context.internalAdapter,
+						ctx.context,
+						paymentIntent,
+						stripPrefix(paymentIntent.id),
+					);
 				}
 
 				if (transactionCreated) {

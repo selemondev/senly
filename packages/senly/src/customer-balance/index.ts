@@ -91,6 +91,7 @@ export interface CreditBalanceInput {
 	subscriptionId?: string;
 	paymentReceiptId?: string;
 	paymentIntentId?: string;
+	transactionId?: string;
 	refundId?: string;
 	idempotencyKey?: string;
 	description?: string;
@@ -506,6 +507,8 @@ const creditPosting = (
 					settlementExcess:
 						quantizeToShillingMinorUnits(input.amount) - input.amount,
 					sourceId: paymentIntentId,
+					transactionId:
+						input.transactionId && stripPrefix(input.transactionId),
 				});
 		}
 		case "ADJUSTMENT":

@@ -11,6 +11,7 @@ import type { InternalAdapter, PaymentContext } from "@/core/types/context";
 import type { DBAdapter } from "@/core/types/db/adapter";
 
 import { quantizeToShillingMinorUnits } from "./money-scale";
+import { findPaymentTransactionId } from "./payment-transaction";
 
 const resolveCaptureTaxPortion = async (
 	paymentIntent: { id: string; amount: number; invoice_id?: string | null },
@@ -104,6 +105,10 @@ export const postPaymentCapture = async (
 				quantizeToShillingMinorUnits(paymentIntent.amount) -
 				paymentIntent.amount,
 			sourceId,
+			transactionId: await findPaymentTransactionId(
+				internalAdapter,
+				paymentIntent.id,
+			),
 		}),
 	);
 };
