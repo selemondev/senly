@@ -5,7 +5,7 @@ import type { FrameworkTemplate } from "./types";
 
 export const tanstackStart: FrameworkTemplate = (ctx) => {
 	const ext = ctx.ts ? "ts" : "js";
-	const billing = billingFile(ctx, `src/lib/billing.${ext}`);
+	const billing = billingFile(ctx, `src/lib/billing.${ext}`, "x-forwarded-for");
 	const dir = routeDir(ctx.basePath);
 	const route = posix.join("src/routes", dir, `$.${ext}`);
 	const router =

@@ -134,7 +134,7 @@ import { billing } from "./billing";
 
 const app = new Hono();
 
-app.all("/api/billing/*", (c) => billing.handler(c.req.raw));
+app.all("/api/billing/*", (c) => billing.handler(c.req.raw, c.env));
 
 export default app;
 ```
@@ -191,6 +191,39 @@ Studio opens in your browser with your customers, subscriptions, and checkouts, 
 
 </Step>
 </Steps>
+
+## Client IP
+
+Rate limits count requests per client IP: 500 reads, 200 creates, 200 updates and 100 deletes per minute for each client. A request with no client IP counts in one bucket shared by every such caller, so a single client can use up the limit for all buyers.
+
+In production, `createSenly` refuses to start without a client IP source unless `rateLimit.enabled` is `false`. A source is one of:
+
+| Option               | Use when                                                                                                     |
+| -------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `trustedIpHeaders`   | A proxy writes the client IP to a header, such as `["x-real-ip"]`.                                           |
+| `trustSocketAddress` | The server is reached without a proxy and passes its connection to `billing.handler` as the second argument. |
+
+```ts tab="Behind a proxy" title="src/billing.ts"
+export const billing = createSenly({
+	trustedIpHeaders: ["x-real-ip"],
+});
+```
+
+```ts tab="Hono on Node or Bun" title="src/server.ts"
+app.all("/api/billing/*", (c) => billing.handler(c.req.raw, c.env));
+```
+
+```ts tab="Bun.serve" title="src/server.ts"
+Bun.serve({
+	routes: { "/api/billing/*": billing.handler },
+});
+```
+
+```ts tab="Other servers" title="src/server.ts"
+billing.handler(request, { remoteAddress: "203.0.113.7" });
+```
+
+The second argument takes the Bun server, the `{ incoming }` object that `@hono/node-server` passes, or `{ remoteAddress }`. Next.js route handlers expose no connection, so they use `trustedIpHeaders`.
 
 ## Paybill payments
 

@@ -70,6 +70,63 @@ describe("templates", () => {
 		expect(mount?.content).toContain("billing.handler");
 	});
 
+	it.each<[FrameworkId, string, string]>([
+		["next", 'trustedIpHeaders: ["x-forwarded-for"]', "trustSocketAddress"],
+		[
+			"react-router",
+			'trustedIpHeaders: ["x-forwarded-for"]',
+			"trustSocketAddress",
+		],
+		["remix", 'trustedIpHeaders: ["x-forwarded-for"]', "trustSocketAddress"],
+		[
+			"tanstack-start",
+			'trustedIpHeaders: ["x-forwarded-for"]',
+			"trustSocketAddress",
+		],
+		["waku", 'trustedIpHeaders: ["x-forwarded-for"]', "trustSocketAddress"],
+		["nuxt", "trustSocketAddress: true", "trustedIpHeaders"],
+		["nitro", "trustSocketAddress: true", "trustedIpHeaders"],
+		["sveltekit", "trustSocketAddress: true", "trustedIpHeaders"],
+		["astro", "trustSocketAddress: true", "trustedIpHeaders"],
+		["solid-start", "trustSocketAddress: true", "trustedIpHeaders"],
+		["express", "trustSocketAddress: true", "trustedIpHeaders"],
+		["hono", "trustSocketAddress: true", "trustedIpHeaders"],
+		["elysia", "trustSocketAddress: true", "trustedIpHeaders"],
+		["node", "trustSocketAddress: true", "trustedIpHeaders"],
+		["bun", "trustSocketAddress: true", "trustedIpHeaders"],
+	])(
+		"%s sets a client IP source in the billing file so production starts",
+		(framework, expected, absent) => {
+			const billing = TEMPLATES[framework](ctx).files.find(
+				(file) => file.role === "billing",
+			);
+			expect(billing?.content).toContain(expected);
+			expect(billing?.content).not.toContain(absent);
+		},
+	);
+
+	it.each<[FrameworkId, string]>([
+		[
+			"sveltekit",
+			"billing.handler(request, { remoteAddress: getClientAddress() })",
+		],
+		["astro", "billing.handler(request, { remoteAddress: clientAddress })"],
+		[
+			"solid-start",
+			"billing.handler(request, { remoteAddress: clientAddress })",
+		],
+		["nuxt", "remoteAddress: getRequestIP(event)"],
+		["hono", "billing.handler(c.req.raw, c.env)"],
+		["elysia", "({ request, server }) => billing.handler(request, server)"],
+		["node", "billing.handler(request, env)"],
+		["bun", '"/api/billing/*": billing.handler,'],
+	])("%s passes the connection to billing.handler", (framework, expected) => {
+		const mount = TEMPLATES[framework](ctx).files.find(
+			(file) => file.role === "mount",
+		);
+		expect(mount?.content).toContain(expected);
+	});
+
 	it("follows the base path, the layout and the language", () => {
 		expect(
 			paths("next", { srcDir: false, basePath: "/billing", ts: false }),
@@ -163,12 +220,14 @@ describe("framework variants", () => {
 	it("writes an h3 handler for nitropack and the Nitro v3 API for nitro", () => {
 		const v2 = mount("nitro", { nitropack: "^2.11.0" });
 		expect(v2).toContain(
-			"export default defineEventHandler((event) =>\n  billing.handler(toWebRequest(event)),\n);",
+			"export default defineEventHandler((event) =>\n  billing.handler(toWebRequest(event), {\n    remoteAddress: getRequestIP(event),\n  }),\n);",
 		);
 		expect(v2).not.toContain('from "nitro"');
 		const v3 = mount("nitro", { nitro: "^3.0.0" });
 		expect(v3).toContain('import { defineHandler } from "nitro";');
-		expect(v3).toContain("billing.handler(event.req)");
+		expect(v3).toContain(
+			"billing.handler(event.req, { remoteAddress: event.req.ip })",
+		);
 	});
 
 	it("imports createFileRoute from the router of the Start variant", () => {

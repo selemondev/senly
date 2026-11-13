@@ -132,6 +132,7 @@ describe("callback base URL outside development and test", () => {
 		database: {},
 		redis: {},
 		secret: "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIjRSB9AYP6x6BH4KW8n0",
+		trustedIpHeaders: ["x-real-ip"],
 	} as unknown as SenlyOptions;
 
 	test.each(["staging", undefined])(

@@ -6,10 +6,14 @@ import type { FrameworkTemplate } from "./types";
 export const node: FrameworkTemplate = (ctx) => {
 	const ext = ctx.ts ? "ts" : "js";
 	const root = ctx.srcDir ? "src" : "";
-	const billing = billingFile(ctx, posix.join(root, `billing.${ext}`));
+	const billing = billingFile(
+		ctx,
+		posix.join(root, `billing.${ext}`),
+		"socket",
+	);
 	const entry = posix.join(root, `index.${ext}`);
 	const importBilling = `import { billing } from "${importPath(entry, billing.path, { extension: !ctx.ts })}";`;
-	const route = `if (pathname.startsWith("${ctx.basePath}/")) return billing.handler(request);`;
+	const route = `if (pathname.startsWith("${ctx.basePath}/")) return billing.handler(request, env);`;
 	return {
 		files: [
 			billing,
@@ -19,7 +23,7 @@ export const node: FrameworkTemplate = (ctx) => {
 import { getRequestListener } from "@hono/node-server";
 ${importBilling}
 
-function app(request${ctx.ts ? ": Request" : ""}) {
+function app(request${ctx.ts ? ": Request" : ""}, env${ctx.ts ? ": unknown" : ""}) {
   const { pathname } = new URL(request.url);
   ${route}
   return new Response("Not found", { status: 404 });

@@ -3,7 +3,11 @@ import type { FrameworkTemplate } from "./types";
 
 export const remix: FrameworkTemplate = (ctx) => {
 	const ext = ctx.ts ? "ts" : "js";
-	const billing = billingFile(ctx, `app/lib/billing.server.${ext}`);
+	const billing = billingFile(
+		ctx,
+		`app/lib/billing.server.${ext}`,
+		"x-forwarded-for",
+	);
 	const route = `app/routes/${routeDir(ctx.basePath).replaceAll("/", ".")}.$.${ext}`;
 	const from = importPath(route, billing.path);
 	const content = ctx.ts

@@ -201,7 +201,7 @@ describe("init", () => {
 		const index = await read("src/index.ts");
 		expect(index).toContain('import { billing } from "./billing";');
 		expect(index).toContain(
-			'app.all("/api/billing/*", (c) => billing.handler(c.req.raw));',
+			'app.all("/api/billing/*", (c) => billing.handler(c.req.raw, c.env));',
 		);
 		expect(await read("src/billing.ts")).toContain("createSenly");
 	});
@@ -217,7 +217,7 @@ describe("init", () => {
 		expect(await run("--yes", "--no-install")).toBe(0);
 
 		expect(await read("src/index.ts")).toBe(
-			`import { Hono } from "hono";\nimport { billing } from "./billing";\n\nconst app = new Hono();\napp.all("/api/billing/*", (c) => billing.handler(c.req.raw));\n\napp.get("/", (c) => c.text("Hello Hono!"));\n\nexport default app;\n`,
+			`import { Hono } from "hono";\nimport { billing } from "./billing";\n\nconst app = new Hono();\napp.all("/api/billing/*", (c) => billing.handler(c.req.raw, c.env));\n\napp.get("/", (c) => c.text("Hello Hono!"));\n\nexport default app;\n`,
 		);
 	});
 

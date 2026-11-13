@@ -8,7 +8,10 @@ import {
 } from "@/core/providers/daraja/simulator/deliver";
 import type { SenlyOptions } from "@/core/types/init";
 
-type TrustedIpOptions = Pick<SenlyOptions, "trustedIpHeaders" | "plugins">;
+type TrustedIpOptions = Pick<
+	SenlyOptions,
+	"trustedIpHeaders" | "plugins" | "trustSocketAddress"
+>;
 
 const TUNNEL_TRUSTED_IP_HEADERS = ["cf-connecting-ip"] as const;
 const NO_TRUSTED_IP_HEADERS: readonly string[] = [];
@@ -57,14 +60,79 @@ export const getTrustedRequestIp = (
 	return null;
 };
 
+const socketAddresses = new WeakMap<Request, string>();
+
+const IPV4_MAPPED_PREFIX = "::ffff:";
+
+const normalizeSocketAddress = (address: string): string | null => {
+	const trimmed = address.trim();
+	if (trimmed.toLowerCase().startsWith(IPV4_MAPPED_PREFIX)) {
+		const mapped = trimmed.slice(IPV4_MAPPED_PREFIX.length);
+		if (isIPv4(mapped)) return mapped;
+	}
+	return isIPv4(trimmed) || isIPv6(trimmed.split("%")[0] ?? "")
+		? trimmed
+		: null;
+};
+
+const readConnectionAddress = (
+	request: Request,
+	connection: unknown,
+): string | null => {
+	if (typeof connection !== "object" || connection === null) return null;
+	const { remoteAddress, requestIP, incoming } = connection as {
+		remoteAddress?: unknown;
+		requestIP?: unknown;
+		incoming?: { socket?: { remoteAddress?: unknown } };
+	};
+	if (typeof remoteAddress === "string") return remoteAddress;
+	if (typeof requestIP === "function") {
+		const info: unknown = requestIP.call(connection, request);
+		const address = (info as { address?: unknown } | null)?.address;
+		return typeof address === "string" ? address : null;
+	}
+	const socketAddress = incoming?.socket?.remoteAddress;
+	return typeof socketAddress === "string" ? socketAddress : null;
+};
+
+export const rememberSocketAddress = (
+	original: Request,
+	bounded: Request,
+	connection: unknown,
+): void => {
+	const address = readConnectionAddress(original, connection);
+	const normalized = address ? normalizeSocketAddress(address) : null;
+	if (normalized) socketAddresses.set(bounded, normalized);
+};
+
+export const getTrustedSocketAddress = (
+	request: Request,
+	options?: TrustedIpOptions,
+): string | null =>
+	options?.trustSocketAddress === true
+		? (socketAddresses.get(request) ?? null)
+		: null;
+
 export const getCallbackSourceIp = (
 	request: Request | undefined,
 	options?: TrustedIpOptions,
 ): string | null => {
 	if (!request) return null;
 	if (isSimulatorRequest(request)) return SIMULATOR_SOURCE_IP;
-	return getTrustedRequestIp(request.headers, options);
+	return (
+		getTrustedRequestIp(request.headers, options) ??
+		getTrustedSocketAddress(request, options)
+	);
 };
+
+export const clientIpSourceProblem = (
+	options: TrustedIpOptions & Pick<SenlyOptions, "rateLimit">,
+): string | null =>
+	options.rateLimit?.enabled === false ||
+	resolveTrustedIpHeaders(options).length > 0 ||
+	options.trustSocketAddress === true
+		? null
+		: "No client IP source is configured, so every caller would share one rate-limit bucket and a single client could exhaust it for all buyers. Set trustedIpHeaders to the header the proxy writes the client IP to, or set trustSocketAddress to true when the server is reached without a proxy.";
 
 const expandIPv6 = (address: string): number[] => {
 	let text = address.toLowerCase();

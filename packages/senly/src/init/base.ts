@@ -38,6 +38,10 @@ import type {
 	SenlyCallOptions,
 	TestClockAdvanceAndWait,
 } from "../types/payment";
+import {
+	clientIpSourceProblem,
+	rememberSocketAddress,
+} from "../utils/request-ip";
 import { getBaseURL, getOrigin } from "../utils/url";
 import { formatEnvironmentIssues, validateEnvironment } from "./environment";
 import { assessPerimeterExposure } from "./perimeter";
@@ -339,6 +343,11 @@ export const initSenly = <Options extends SenlyOptions>(
 			throw baseURLRequiredError();
 		}
 
+		const clientIpProblem = isProductionEnv()
+			? clientIpSourceProblem(options)
+			: null;
+		if (clientIpProblem) throw new SenlyError(clientIpProblem);
+
 		const configuredOrigins = [
 			...(options.baseURL ? [getOrigin(options.baseURL)] : []),
 			...(options.trustedOrigins ?? []),
@@ -391,7 +400,7 @@ export const initSenly = <Options extends SenlyOptions>(
 	);
 
 	return {
-		handler: async (request: Request) => {
+		handler: async (request: Request, connection?: unknown) => {
 			let ctx: Awaited<typeof senlyContext>;
 			try {
 				ctx = await senlyContext;
@@ -452,6 +461,7 @@ export const initSenly = <Options extends SenlyOptions>(
 					{ status: 413, headers: { [REQUEST_ID_HEADER]: requestId } },
 				);
 			}
+			rememberSocketAddress(request, boundedRequest, connection);
 			const { handler } = router(
 				{ ...ctx },
 				{

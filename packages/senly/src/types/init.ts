@@ -25,6 +25,12 @@ export type SenlyOptions = {
 	 */
 	trustedIpHeaders?: string[] | undefined;
 
+	/**
+	 * Uses the connection's remote address as the client IP when no trusted header carries one. Set only when the server is reached without a proxy.
+	 * @default false
+	 */
+	trustSocketAddress?: boolean | undefined;
+
 	/** Browser origins trusted for user-facing requests; the app's base origin is always trusted. */
 	trustedOrigins?: string[] | undefined;
 

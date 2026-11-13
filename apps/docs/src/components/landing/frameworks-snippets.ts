@@ -8,7 +8,11 @@ export interface SnippetFile {
 
 const tidy = (code: string) => code.replaceAll("\t", "  ").trimEnd();
 
-const BILLING = tidy(billingSource);
+const HEADER_BILLING = tidy(billingSource);
+const SOCKET_BILLING = HEADER_BILLING.replace(
+	'trustedIpHeaders: ["x-forwarded-for"],',
+	"trustSocketAddress: true,",
+);
 
 function createSession(
 	indent: string,
@@ -44,7 +48,7 @@ export const PUT = billing.handler;
 export const PATCH = billing.handler;
 export const DELETE = billing.handler;`,
 		},
-		{ name: "lib/billing.ts", code: BILLING },
+		{ name: "lib/billing.ts", code: HEADER_BILLING },
 		{
 			name: "app/actions.ts",
 			code: `"use server";
@@ -63,10 +67,12 @@ ${createSession("  ", "customerId", "priceId", "attemptId")}
 			code: `import { billing } from "~~/server/utils/billing";
 
 export default defineEventHandler((event) =>
-  billing.handler(toWebRequest(event)),
+  billing.handler(toWebRequest(event), {
+    remoteAddress: getRequestIP(event),
+  }),
 );`,
 		},
-		{ name: "server/utils/billing.ts", code: BILLING },
+		{ name: "server/utils/billing.ts", code: SOCKET_BILLING },
 		{
 			name: "server/api/checkout.post.ts",
 			code: `import { billing } from "~~/server/utils/billing";
@@ -84,10 +90,12 @@ ${createSession("  ", "customerId", "priceId", "attemptId")}
 			code: `import { billing } from "$lib/server/billing";
 import type { RequestHandler } from "./$types";
 
-export const fallback: RequestHandler = ({ request }) =>
-  billing.handler(request);`,
+export const fallback: RequestHandler = ({
+  request,
+  getClientAddress,
+}) => billing.handler(request, { remoteAddress: getClientAddress() });`,
 		},
-		{ name: "src/lib/server/billing.ts", code: BILLING },
+		{ name: "src/lib/server/billing.ts", code: SOCKET_BILLING },
 		{
 			name: "src/routes/api/checkout/+server.ts",
 			code: `import { json } from "@sveltejs/kit";
@@ -109,9 +117,10 @@ import { billing } from "../../../lib/billing";
 
 export const prerender = false;
 
-export const ALL: APIRoute = ({ request }) => billing.handler(request);`,
+export const ALL: APIRoute = ({ request, clientAddress }) =>
+  billing.handler(request, { remoteAddress: clientAddress });`,
 		},
-		{ name: "src/lib/billing.ts", code: BILLING },
+		{ name: "src/lib/billing.ts", code: SOCKET_BILLING },
 		{
 			name: "src/pages/api/checkout.ts",
 			code: `import type { APIRoute } from "astro";
@@ -137,7 +146,7 @@ export const loader = ({ request }: Route.LoaderArgs) =>
 export const action = ({ request }: Route.ActionArgs) =>
   billing.handler(request);`,
 		},
-		{ name: "app/lib/billing.server.ts", code: BILLING },
+		{ name: "app/lib/billing.server.ts", code: HEADER_BILLING },
 		{
 			name: "app/routes/checkout.ts",
 			code: `import { billing } from "~/lib/billing.server";
@@ -161,7 +170,7 @@ export const loader = ({ request }: LoaderFunctionArgs) =>
 export const action = ({ request }: ActionFunctionArgs) =>
   billing.handler(request);`,
 		},
-		{ name: "app/lib/billing.server.ts", code: BILLING },
+		{ name: "app/lib/billing.server.ts", code: HEADER_BILLING },
 		{
 			name: "app/routes/checkout.ts",
 			code: `import { json, type ActionFunctionArgs } from "@remix-run/node";
@@ -180,12 +189,13 @@ ${createSession("  ", "customerId", "priceId", "attemptId")}
 			code: `import type { APIEvent } from "@solidjs/start/server";
 import { billing } from "~/lib/billing";
 
-const handler = ({ request }: APIEvent) => billing.handler(request);
+const handler = ({ request, clientAddress }: APIEvent) =>
+  billing.handler(request, { remoteAddress: clientAddress });
 
 export { handler as GET, handler as POST, handler as PUT };
 export { handler as PATCH, handler as DELETE };`,
 		},
-		{ name: "src/lib/billing.ts", code: BILLING },
+		{ name: "src/lib/billing.ts", code: SOCKET_BILLING },
 		{
 			name: "src/lib/checkout.ts",
 			code: `import { action } from "@solidjs/router";
@@ -211,7 +221,7 @@ const handlers = {
 
 export const Route = createFileRoute("/api/billing/$")({ server: { handlers } });`,
 		},
-		{ name: "src/lib/billing.ts", code: BILLING },
+		{ name: "src/lib/billing.ts", code: HEADER_BILLING },
 		{
 			name: "src/lib/checkout.ts",
 			code: `import { createServerFn } from "@tanstack/react-start";
@@ -236,7 +246,7 @@ export const PUT = billing.handler;
 export const PATCH = billing.handler;
 export const DELETE = billing.handler;`,
 		},
-		{ name: "src/lib/billing.ts", code: BILLING },
+		{ name: "src/lib/billing.ts", code: HEADER_BILLING },
 		{
 			name: "src/pages/_api/checkout.ts",
 			code: `import { billing } from "../../lib/billing";
@@ -267,11 +277,11 @@ ${createSession("  ", "req.body.customerId", "req.body.priceId", "req.body.attem
 
 app.listen(3000);`,
 		},
-		{ name: "src/billing.ts", code: BILLING },
+		{ name: "src/billing.ts", code: SOCKET_BILLING },
 	],
 	hono: [
 		{ name: "src/index.ts", code: tidy(honoServerSource) },
-		{ name: "src/billing.ts", code: BILLING },
+		{ name: "src/billing.ts", code: SOCKET_BILLING },
 	],
 	elysia: [
 		{
@@ -280,7 +290,7 @@ app.listen(3000);`,
 import { billing } from "./billing";
 
 new Elysia()
-  .all("/api/billing/*", ({ request }) => billing.handler(request))
+  .all("/api/billing/*", ({ request, server }) => billing.handler(request, server))
   .post(
     "/checkout",
     async ({ body }) => {
@@ -291,7 +301,7 @@ ${createSession("      ", "body.customerId", "body.priceId", "body.attemptId")}
   )
   .listen(3000);`,
 		},
-		{ name: "src/billing.ts", code: BILLING },
+		{ name: "src/billing.ts", code: SOCKET_BILLING },
 	],
 	nitro: [
 		{
@@ -299,9 +309,11 @@ ${createSession("      ", "body.customerId", "body.priceId", "body.attemptId")}
 			code: `import { defineHandler } from "nitro";
 import { billing } from "../../utils/billing";
 
-export default defineHandler((event) => billing.handler(event.req));`,
+export default defineHandler((event) =>
+  billing.handler(event.req, { remoteAddress: event.req.ip }),
+);`,
 		},
-		{ name: "server/utils/billing.ts", code: BILLING },
+		{ name: "server/utils/billing.ts", code: SOCKET_BILLING },
 		{
 			name: "server/api/checkout.post.ts",
 			code: `import { defineHandler } from "nitro";
@@ -321,9 +333,9 @@ ${createSession("  ", "customerId", "priceId", "attemptId")}
 import { getRequestListener } from "@hono/node-server";
 import { billing } from "./billing";
 
-async function app(request: Request) {
+async function app(request: Request, env: unknown) {
   const { pathname } = new URL(request.url);
-  if (pathname.startsWith("/api/billing/")) return billing.handler(request);
+  if (pathname.startsWith("/api/billing/")) return billing.handler(request, env);
   if (pathname === "/checkout" && request.method === "POST") {
     const { customerId, priceId, attemptId } = await request.json();
 ${createSession("    ", "customerId", "priceId", "attemptId")}
@@ -334,7 +346,7 @@ ${createSession("    ", "customerId", "priceId", "attemptId")}
 
 createServer(getRequestListener(app)).listen(3000);`,
 		},
-		{ name: "src/billing.ts", code: BILLING },
+		{ name: "src/billing.ts", code: SOCKET_BILLING },
 	],
 	bun: [
 		{
@@ -354,6 +366,6 @@ ${createSession("        ", "customerId", "priceId", "attemptId")}
   },
 });`,
 		},
-		{ name: "src/billing.ts", code: BILLING },
+		{ name: "src/billing.ts", code: SOCKET_BILLING },
 	],
 } satisfies Record<string, SnippetFile[]>;

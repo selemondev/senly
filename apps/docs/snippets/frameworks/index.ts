@@ -4,7 +4,7 @@ import { billing } from "./billing";
 
 const app = new Hono();
 
-app.all("/api/billing/*", (c) => billing.handler(c.req.raw));
+app.all("/api/billing/*", (c) => billing.handler(c.req.raw, c.env));
 
 app.post("/checkout", async (c) => {
 	const { customerId, priceId, attemptId } = await c.req.json();

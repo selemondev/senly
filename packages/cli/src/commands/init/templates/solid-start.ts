@@ -5,7 +5,7 @@ import type { FrameworkTemplate } from "./types";
 
 export const solidStart: FrameworkTemplate = (ctx) => {
 	const ext = ctx.ts ? "ts" : "js";
-	const billing = billingFile(ctx, `src/lib/billing.${ext}`);
+	const billing = billingFile(ctx, `src/lib/billing.${ext}`, "socket");
 	const route = posix.join(
 		"src/routes",
 		routeDir(ctx.basePath),
@@ -14,7 +14,7 @@ export const solidStart: FrameworkTemplate = (ctx) => {
 	const from = importPath(route, billing.path);
 	const content = `${ctx.ts ? 'import type { APIEvent } from "@solidjs/start/server";\n' : ""}import { billing } from "${from}";
 
-const handler = (${ctx.ts ? "{ request }: APIEvent" : "{ request }"}) => billing.handler(request);
+const handler = (${ctx.ts ? "{ request, clientAddress }: APIEvent" : "{ request, clientAddress }"}) => billing.handler(request, { remoteAddress: clientAddress });
 
 export { handler as GET, handler as POST, handler as PUT };
 export { handler as PATCH, handler as DELETE };

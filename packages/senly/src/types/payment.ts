@@ -64,7 +64,8 @@ type FlattenEndpoint<T> =
 			? { [K in keyof T]: FlattenEndpoint<T[K]> }
 			: T;
 export type Payment<Options extends SenlyOptions = SenlyOptions> = {
-	handler: (request: Request) => Promise<Response>;
+	/** Serves one request. The second argument carries the connection: a Bun server, a Node server's `{ incoming }` env, or `{ remoteAddress }`. */
+	handler: (request: Request, connection?: unknown) => Promise<Response>;
 	options: Options;
 	$ERROR_CODES: typeof SENLY_BASE_ERROR_CODES;
 	$context: Promise<PaymentContext<Options>>;

@@ -7,6 +7,7 @@ import { pool, redis } from "./db";
 
 export const billing = createSenly({
 	appName: "Acme",
+	trustedIpHeaders: ["x-forwarded-for"],
 	database: pool,
 	redis: ioRedisAdapter({ client: redis }),
 	plugins: [betterAuth({ auth })],

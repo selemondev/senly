@@ -32,7 +32,11 @@ const importRoute = (source: string): string | null => {
 
 export const reactRouter: FrameworkTemplate = (ctx) => {
 	const ext = ctx.ts ? "ts" : "js";
-	const billing = billingFile(ctx, `app/lib/billing.server.${ext}`);
+	const billing = billingFile(
+		ctx,
+		`app/lib/billing.server.${ext}`,
+		"x-forwarded-for",
+	);
 	const name = `${routeDir(ctx.basePath).replaceAll("/", ".")}.$`;
 	const route = `app/routes/${name}.${ext}`;
 	const from = importPath(route, billing.path);
