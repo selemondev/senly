@@ -276,6 +276,7 @@ export type ResolvedSenlyPlugin = {
 	startJobWorker?: (() => Worker) | undefined;
 	jobWorker?: Worker | undefined;
 	plugin: SenlyAnyPlugin;
+	hookTimeoutMs?: number | undefined;
 	pluginContext: SenlyPluginContext;
 };
 
@@ -630,6 +631,7 @@ export const linkPlugins = <Options extends SenlyOptions>(
 			startJobWorker,
 			plugin,
 			pluginContext,
+			hookTimeoutMs: ctx.options.pluginHookTimeoutMs,
 		});
 	}
 

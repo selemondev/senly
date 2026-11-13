@@ -83,6 +83,15 @@ const validateRateLimitOptions = (rateLimit?: RateLimitOptions) => {
 	}
 };
 
+const validatePluginHookTimeout = (timeoutMs?: number) => {
+	if (timeoutMs === undefined) return;
+	if (!Number.isInteger(timeoutMs) || timeoutMs <= 0) {
+		throw new SenlyError(
+			`Invalid pluginHookTimeoutMs value: '${timeoutMs}'. Expected a positive integer.`,
+		);
+	}
+};
+
 const validateTrustedOrigin = (origin: string) => {
 	const allowDevelopmentOrigin = isDevelopment();
 
@@ -196,6 +205,7 @@ export const createPaymentContext = async <Options extends SenlyOptions>(
 		trustedOrigins: normalizeTrustedOrigins(options.trustedOrigins),
 	};
 	validateRateLimitOptions(options.rateLimit);
+	validatePluginHookTimeout(options.pluginHookTimeoutMs);
 
 	const tables = getTables();
 	const appLogger = createServiceAppLogger(options);

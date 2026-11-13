@@ -48,6 +48,24 @@ export const runPlugins = async (
 	}
 };
 
+export const DEFAULT_PLUGIN_HOOK_TIMEOUT_MS = 30_000;
+
+const TIMED_OUT = Symbol("timed out");
+
+const runsPastDeadline = async (
+	run: () => void | Promise<void>,
+	timeoutMs: number,
+): Promise<boolean> => {
+	const deadline = Promise.withResolvers<typeof TIMED_OUT>();
+	const timer = setTimeout(() => deadline.resolve(TIMED_OUT), timeoutMs);
+	try {
+		const invocation = (async () => run())();
+		return (await Promise.race([invocation, deadline.promise])) === TIMED_OUT;
+	} finally {
+		clearTimeout(timer);
+	}
+};
+
 export const dispatchPluginLifecycleHook = async <
 	Name extends keyof NonNullable<SenlyAnyPlugin["hooks"]>,
 >(
@@ -58,13 +76,23 @@ export const dispatchPluginLifecycleHook = async <
 	for (const resolved of plugins ?? []) {
 		const handler = resolved.plugin.hooks?.[name];
 		if (!handler) continue;
+		const timeoutMs = resolved.hookTimeoutMs ?? DEFAULT_PLUGIN_HOOK_TIMEOUT_MS;
 		try {
-			await (
-				handler as (
-					e: typeof event,
-					ctx: SenlyPluginContext,
-				) => void | Promise<void>
-			)(event, resolved.pluginContext);
+			const timedOut = await runsPastDeadline(
+				() =>
+					(
+						handler as (
+							e: typeof event,
+							ctx: SenlyPluginContext,
+						) => void | Promise<void>
+					)(event, resolved.pluginContext),
+				timeoutMs,
+			);
+			if (timedOut) {
+				createPluginLogger(resolved.id).error(
+					`Plugin lifecycle hook '${String(name)}' timed out after ${timeoutMs}ms.`,
+				);
+			}
 		} catch (error) {
 			createPluginLogger(resolved.id).error(
 				`Plugin lifecycle hook '${String(name)}' failed.`,
