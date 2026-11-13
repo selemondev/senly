@@ -235,7 +235,7 @@ describe.skipIf(skip !== null)(
 					entry_group_id: string;
 					account: string;
 					direction: "DEBIT" | "CREDIT";
-					amount: number;
+					amount: string;
 					currency: string;
 					source_type: string;
 					source_id: string;
@@ -246,7 +246,7 @@ describe.skipIf(skip !== null)(
 				entryGroupId: row.entry_group_id,
 				account: row.account,
 				direction: row.direction,
-				amount: row.amount,
+				amount: Number(row.amount),
 				currency: row.currency,
 				sourceType: row.source_type,
 				sourceId: row.source_id,
