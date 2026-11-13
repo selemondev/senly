@@ -80,6 +80,7 @@ import {
 	currentReversalRequest,
 	recordRetiredReversalRequest,
 } from "@/core/providers/daraja/reversal-requests";
+import { isDarajaTransactionStatusConfigured } from "@/core/providers/daraja/utils";
 import {
 	enqueueRefundInitiation,
 	enqueueRefundReversalStatusCheck,
@@ -333,7 +334,7 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 						},
 						"409": {
 							description:
-								"A refund is already in flight, M-PESA has not yet confirmed that an earlier refund's reversal failed, the amount exceeds the refundable balance, the customer balance does not cover a balance-funded refund, or a request with this Idempotency-Key is in progress, expired or lost its lock",
+								"A refund is already in flight, M-PESA has not yet confirmed that an earlier refund's reversal failed, the amount exceeds the refundable balance, an M-PESA payment is refunded with no initiator and security credential configured, the customer balance does not cover a balance-funded refund, or a request with this Idempotency-Key is in progress, expired or lost its lock",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
@@ -346,6 +347,7 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 											"IDEMPOTENCY_RECORD_EXPIRED",
 											"REFUND_ALREADY_IN_FLIGHT",
 											"REFUND_AMOUNT_EXCEEDS_PAYMENT",
+											"REFUND_INITIATOR_NOT_CONFIGURED",
 										],
 										{
 											context: {
@@ -443,6 +445,17 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 								`Payment intent ${payment_intent_id} is not SUCCEEDED and cannot be refunded`,
 								"REFUND_PAYMENT_INTENT_NOT_SUCCEEDED",
 								400,
+							);
+						}
+						if (
+							intent.provider === PaymentProviders.DARAJA &&
+							!intent.test_clock_id &&
+							!isDarajaTransactionStatusConfigured()
+						) {
+							throw new ApiError(
+								"Refunds of M-PESA payments need DARAJA_INITIATOR_NAME and a security credential (DARAJA_SECURITY_CREDENTIAL or DARAJA_INITIATOR_PASSWORD); neither is configured",
+								"REFUND_INITIATOR_NOT_CONFIGURED",
+								409,
 							);
 						}
 						await refuseRefundOfVoidPaidReturned(

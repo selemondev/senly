@@ -9,6 +9,7 @@ import { getTables } from "@/core/db/get-tables";
 import { enqueueInvoicePaidEmail } from "@/core/invoices/paid-email";
 import { lineTaxCalculator } from "@/core/ledger/tax-allocation";
 import { queuePluginLifecycleHookForEvent } from "@/core/plugins/lifecycle";
+import { isDarajaTransactionStatusConfigured } from "@/core/providers/daraja/utils";
 
 import { RATE_LIMIT_CATEGORIES } from "../api/middlewares/rate-limit";
 import { ProviderRegistry } from "../payments/provider-registry";
@@ -206,6 +207,18 @@ export const createPaymentContext = async <Options extends SenlyOptions>(
 			{
 				domain: "runtime",
 				action: "base_url.missing",
+				outcome: "degraded",
+			},
+		);
+	}
+
+	if (!isDarajaTransactionStatusConfigured()) {
+		logStartupWarning(
+			appLogger,
+			"DARAJA_INITIATOR_NAME and a security credential (DARAJA_SECURITY_CREDENTIAL or DARAJA_INITIATOR_PASSWORD) are not set: STK receipts stay unstored and refunds cannot be sent to M-PESA.",
+			{
+				domain: "runtime",
+				action: "daraja.initiator.missing",
 				outcome: "degraded",
 			},
 		);
