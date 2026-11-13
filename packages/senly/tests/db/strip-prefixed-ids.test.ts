@@ -79,4 +79,18 @@ describe("stripWhereIds", () => {
 			{ field: "test_clock_id", value: [UUID], operator: "in" },
 		]);
 	});
+
+	it("keeps an empty in-list empty", () => {
+		expect(
+			stripWhereIds("customers", [{ field: "id", value: [], operator: "in" }]),
+		).toEqual([{ field: "id", value: [], operator: "in" }]);
+	});
+
+	it("strips *_id filters on a model outside the canonical schema", () => {
+		expect(
+			stripWhereIds("plugin_widgets", [
+				{ field: "owner_id", value: `cus_${UUID}`, operator: "eq" },
+			]),
+		).toEqual([{ field: "owner_id", value: UUID, operator: "eq" }]);
+	});
 });
