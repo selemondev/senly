@@ -896,7 +896,7 @@ describe.skipIf(skip !== null)(
 			expect(events.rows.map((row) => row.type)).toEqual(
 				expect.arrayContaining([
 					EventsEnum.PAYMENT_INTENT_CREATED,
-					EventsEnum.PAYMENT_INTENT_UPDATED,
+					EventsEnum.PAYMENT_INTENT_SUCCEEDED,
 					EventsEnum.TRANSACTION_CREATED,
 					EventsEnum.INVOICE_PAID,
 				]),
