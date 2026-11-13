@@ -1,4 +1,14 @@
 export { pluginIdToNamespace } from "./collect";
+export type { ProviderCallbackIntake } from "../payments/provider-callback";
+export type {
+	NormalizedPaymentCallback,
+	NormalizedRefundAck,
+	NormalizedTransactionState,
+	PaymentProvider,
+	ProviderCallbackRequest,
+	ProviderRefundRequest,
+} from "../payments/provider-registry";
+export { ProviderCapability } from "../payments/provider-registry";
 export type {
 	SenlyPluginErrorFactories,
 	SenlyPluginErrorFactory,

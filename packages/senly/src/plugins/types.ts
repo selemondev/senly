@@ -2,6 +2,11 @@ import type { EndpointOptions, StrictEndpoint } from "better-call";
 import type { JobsOptions } from "bullmq";
 
 import type { PaymentMiddleware } from "../api";
+import type { ProviderCallbackIntake } from "../payments/provider-callback";
+import type {
+	PaymentProvider,
+	ProviderCallbackRequest,
+} from "../payments/provider-registry";
 import type { SenlyRuntimeEvents } from "../runtime/events";
 import type {
 	CustomerResponse,
@@ -250,6 +255,15 @@ export type SenlyPluginContext = {
 			invoiceId: string,
 			reference: InvoiceExternalReferenceInput,
 		): Promise<InvoiceResponse>;
+	};
+	paymentProviders: {
+		/** Adds a payment provider, so payment intents, refunds and the status sweep can use its ID. */
+		register(provider: PaymentProvider): void;
+		/** Verifies a callback request, parses it and queues the payment result for the provider with this ID. */
+		receiveCallback(
+			providerId: string,
+			request: ProviderCallbackRequest,
+		): Promise<ProviderCallbackIntake>;
 	};
 };
 
