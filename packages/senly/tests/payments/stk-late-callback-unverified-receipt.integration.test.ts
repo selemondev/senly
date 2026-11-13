@@ -508,7 +508,9 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				reverse,
 			} as never);
 
-			const created = (await (createRefund(rateLimiters) as DirectEndpoint)({
+			const created = (await (
+				createRefund(rateLimiters) as unknown as DirectEndpoint
+			)({
 				body: { payment_intent_id: `pi_${intentId}`, amount: 1_000 },
 				context,
 				request: new Request("https://merchant.example.com", {
@@ -518,7 +520,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				asResponse: true,
 			})) as Response;
 			const createdBody: { id: string } = await created.json();
-			await (processRefund(rateLimiters) as DirectEndpoint)({
+			await (processRefund(rateLimiters) as unknown as DirectEndpoint)({
 				body: {},
 				params: { id: createdBody.id },
 				context,
