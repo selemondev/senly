@@ -54,6 +54,7 @@ import {
 	isCheckoutSessionOpen,
 } from "@/core/checkout/expire-session";
 import { completeCheckoutWithoutPayment } from "@/core/checkout/free-checkout";
+import { consumePromotionCodeAttempt } from "@/core/checkout/promotion-code-attempts";
 import {
 	priceCheckoutLines,
 	resolveCheckoutDiscount,
@@ -2213,6 +2214,14 @@ export const listCheckoutSessionLineItems = (rateLimiter: RateLimiters) =>
 		},
 	);
 
+const promotionCodeRefusal = (): ApiError =>
+	new ApiError(
+		"This promotion code cannot be used on this checkout session.",
+		"DISCOUNT_NOT_APPLICABLE",
+		422,
+		{ param: "code" },
+	);
+
 export const applyCheckoutSessionDiscountByPublicToken = (
 	rateLimiter: RateLimiters,
 ) =>
@@ -2278,10 +2287,9 @@ export const applyCheckoutSessionDiscountByPublicToken = (
 							"INVALID_JSON",
 						]),
 						"403": originForbiddenResponse,
-						"404": checkoutSessionErrorResponse(
-							"Checkout session or promotion code not found",
-							["CHECKOUT_SESSION_NOT_FOUND", "DISCOUNT_NOT_FOUND"],
-						),
+						"404": checkoutSessionErrorResponse("Checkout session not found", [
+							"CHECKOUT_SESSION_NOT_FOUND",
+						]),
 						"409": checkoutSessionErrorResponse(
 							"The session does not allow promotion codes, a payment is in progress, or a payment or subscription started after the session was read",
 							[
@@ -2297,27 +2305,8 @@ export const applyCheckoutSessionDiscountByPublicToken = (
 						),
 						"415": unsupportedMediaTypeResponse,
 						"422": checkoutSessionErrorResponse(
-							"The promotion code cannot be used on this session; context.reason names the rule",
+							"The promotion code does not exist or cannot be used on this session; the response does not say which",
 							["DISCOUNT_NOT_APPLICABLE"],
-							{
-								type: "object",
-								properties: {
-									reason: {
-										type: "string",
-										enum: [
-											"DISCOUNT_INACTIVE",
-											"DISCOUNT_NOT_STARTED",
-											"DISCOUNT_EXPIRED",
-											"DISCOUNT_MAX_USES_REACHED",
-											"DISCOUNT_CUSTOMER_LIMIT_REACHED",
-											"DISCOUNT_MINIMUM_NOT_MET",
-											"DISCOUNT_NOT_APPLICABLE_TO_CUSTOMER",
-											"DISCOUNT_FIRST_TIME_CUSTOMER_ONLY",
-											"DISCOUNT_NOT_APPLICABLE_TO_ITEMS",
-										],
-									},
-								},
-							},
 						),
 						"429": rateLimitResponse,
 						"500": transactionalInternalErrorResponse,
@@ -2365,25 +2354,33 @@ export const applyCheckoutSessionDiscountByPublicToken = (
 						);
 					}
 
+					await consumePromotionCodeAttempt({
+						sessionId: session.id,
+						enabled: ctx.context.options.rateLimit?.enabled !== false,
+						requestId: ctx.context.requestId,
+					});
 					const discount = await internalAdapter.findDiscountByCode(
 						ctx.body.code,
 					);
-					if (!discount) {
-						throw new ApiError(
-							`No promotion code '${ctx.body.code}' exists`,
-							"DISCOUNT_NOT_FOUND",
-							404,
-							{ param: "code" },
-						);
-					}
 					const lines = await internalAdapter.priceCheckoutSessionLineItems(
 						session.id,
 					);
-					await resolveCheckoutDiscount(ctx.context.adapter, internalAdapter, {
-						discount,
-						customer_id: session.customer_id,
-						lines,
-					});
+					if (!discount) throw promotionCodeRefusal();
+					try {
+						await resolveCheckoutDiscount(
+							ctx.context.adapter,
+							internalAdapter,
+							{ discount, customer_id: session.customer_id, lines },
+						);
+					} catch (error) {
+						if (
+							error instanceof ApiError &&
+							error.errorCode === "DISCOUNT_NOT_APPLICABLE"
+						) {
+							throw promotionCodeRefusal();
+						}
+						throw error;
+					}
 
 					const { result: updated, event } = await atomicStateChange(
 						ctx.context.adapter,
