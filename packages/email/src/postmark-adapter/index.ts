@@ -7,11 +7,16 @@ import type {
 } from "../index.js";
 import {
 	createEmailAdapterError,
+	isRetryableHttpStatus,
 	normalizeSendParams,
+	readErrorField,
 	serializeEmailRecipients,
 	validateEmailAdapterOptions,
 	validateEmailField,
 } from "../utils.js";
+
+const isRetryablePostmarkError = (error: unknown): boolean =>
+	isRetryableHttpStatus(readErrorField(error, "statusCode"));
 
 export interface PostmarkAdapterOptions extends EmailAdapterOptions {
 	serverToken: string;
@@ -48,7 +53,11 @@ export const postmarkAdapter = (
 					accepted: params.to,
 				};
 			} catch (error) {
-				return createEmailAdapterError("postmark", error);
+				return createEmailAdapterError(
+					"postmark",
+					error,
+					isRetryablePostmarkError(error),
+				);
 			}
 		},
 	};

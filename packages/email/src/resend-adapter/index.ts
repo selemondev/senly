@@ -12,6 +12,7 @@ import type {
 } from "../index.js";
 import {
 	createEmailAdapterError,
+	isTransientHttpStatus,
 	normalizeSendParams,
 	validateEmailAdapterOptions,
 	validateEmailField,
@@ -27,9 +28,7 @@ const isRetryableResendError = (error: {
 	name: string;
 	statusCode: number | null;
 }): boolean =>
-	error.statusCode === 408 ||
-	error.statusCode === 429 ||
-	(error.statusCode !== null && error.statusCode >= 500) ||
+	(error.statusCode !== null && isTransientHttpStatus(error.statusCode)) ||
 	RETRYABLE_RESEND_ERRORS.has(error.name);
 
 export interface ResendClient {

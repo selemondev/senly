@@ -89,6 +89,17 @@ export const parseSenderAddress = (
 	return name && email ? { name, email } : { name: "", email: from.trim() };
 };
 
+export const readErrorField = (cause: unknown, key: string): unknown =>
+	typeof cause === "object" && cause !== null
+		? Object.entries(cause).find(([name]) => name === key)?.[1]
+		: undefined;
+
+export const isTransientHttpStatus = (status: number): boolean =>
+	status === 408 || status === 429 || status >= 500;
+
+export const isRetryableHttpStatus = (status: unknown): boolean =>
+	typeof status !== "number" || status < 400 || isTransientHttpStatus(status);
+
 export const createEmailAdapterError = (
 	provider: string,
 	cause: unknown,
