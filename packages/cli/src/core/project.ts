@@ -67,7 +67,12 @@ const FRAMEWORK_DEPS: [FrameworkId, string[]][] = [
 	["nitro", ["nitropack", "nitro"]],
 ];
 
-const ENV_FILES = [".env", ".env.local"];
+const ENV_FILES = [
+	".env",
+	".env.local",
+	".env.development",
+	".env.development.local",
+];
 
 export const exists = async (
 	path: string,
