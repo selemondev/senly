@@ -3791,6 +3791,29 @@ const recordRemainderAsExternalReversal = async (
 	).events;
 };
 
+const LATE_SUCCESS_REVIEW_REASON = "late_success_exceeds_refundable";
+
+const findLateSuccessOverrun = async (
+	internalAdapter: InternalAdapter,
+	refund: RefundResponse,
+) => {
+	const [paymentIntent, consumedByOthers] = await Promise.all([
+		internalAdapter.findPaymentIntentById(refund.payment_intent_id),
+		internalAdapter.sumRefundAmountByPaymentIntent(
+			refund.payment_intent_id,
+			REFUND_CONSUMING_STATUSES,
+			refund.id,
+		),
+	]);
+	const refundable = computeRefundableAmount(
+		paymentIntent?.amount ?? 0,
+		consumedByOthers,
+	);
+	return refund.amount > refundable
+		? { refund_amount: refund.amount, refundable_amount: refundable }
+		: null;
+};
+
 const applyRefundResult = async (
 	data: RefundResultJobData,
 	context: PaymentContext,
@@ -3817,6 +3840,7 @@ const applyRefundResult = async (
 
 	let reclaimedBalanceEvent: EventResponse | null = null;
 	let externalReversalEvents: EventResponse[] = [];
+	let reviewEvent = null as EventResponse | null;
 	const change = await (async () => {
 		try {
 			return await atomicStateChange(adapter, internalAdapter, {
@@ -4116,6 +4140,20 @@ const applyRefundResult = async (
 						type: success ? "REFUND_SUCCEEDED" : "REFUND_FAILED",
 					});
 
+					const lateOverrun =
+						success && current.status === RefundStatus.FAILED
+							? await findLateSuccessOverrun(internalAdapter, refund)
+							: null;
+					const reviewMetadata = lateOverrun
+						? {
+								review: {
+									reason: LATE_SUCCESS_REVIEW_REASON,
+									...lateOverrun,
+									flagged_at_ms: realClock.now().getTime(),
+								},
+							}
+						: {};
+
 					const transitioned =
 						await internalAdapter.updateRefundStatusIfCurrent(
 							data.refund_id,
@@ -4135,13 +4173,14 @@ const applyRefundResult = async (
 								provider_metadata: isReversalClaimedByAnotherRefund(current)
 									? {
 											...reversalResultMetadata,
+											...reviewMetadata,
 											reconciliation: {
 												...reversalState(current).reconciliation,
 												pending: false,
 												resolved_at_ms: realClock.now().getTime(),
 											},
 										}
-									: reversalResultMetadata,
+									: { ...reversalResultMetadata, ...reviewMetadata },
 							},
 						);
 					if (!transitioned) {
@@ -4171,35 +4210,37 @@ const applyRefundResult = async (
 						},
 					);
 
-					if (current.status === RefundStatus.FAILED) {
-						const [paymentIntent, consumedByOthers] = await Promise.all([
-							internalAdapter.findPaymentIntentById(refund.payment_intent_id),
-							internalAdapter.sumRefundAmountByPaymentIntent(
-								refund.payment_intent_id,
-								REFUND_CONSUMING_STATUSES,
+					if (lateOverrun) {
+						reviewEvent = await internalAdapter.createEvent({
+							type: EventsEnum.REFUND_REVIEW_REQUIRED,
+							data: {
+								refund: transitioned,
+								review: {
+									reason: LATE_SUCCESS_REVIEW_REASON,
+									...lateOverrun,
+								},
+							},
+							object_type: "refund",
+							object_id: refund.id,
+							api_version: apiVersion,
+							request_id: `cb:${data.provider_event_id}`,
+							idempotency_key: generateEventIdempotencyKey(
+								EventsEnum.REFUND_REVIEW_REQUIRED,
 								refund.id,
 							),
-						]);
-						if (
-							refund.amount >
-							computeRefundableAmount(
-								paymentIntent?.amount ?? 0,
-								consumedByOthers,
-							)
-						) {
-							context.logger.error(
-								new Error(
-									`Refund ${refund.id} succeeded at M-PESA after it was marked FAILED, and other refunds already used the payment's refundable balance`,
-								),
-								{
-									details: {
-										operation: "refund_late_success",
-										refundId: refund.id,
-										paymentIntentId: refund.payment_intent_id,
-									},
+						});
+						context.logger.error(
+							new Error(
+								`Refund ${refund.id} succeeded at M-PESA after it was marked FAILED, and other refunds already used the payment's refundable balance`,
+							),
+							{
+								details: {
+									operation: "refund_late_success",
+									refundId: refund.id,
+									paymentIntentId: refund.payment_intent_id,
 								},
-							);
-						}
+							},
+						);
 					}
 
 					const refundTax = await resolveRefundTaxPortion(
@@ -4297,6 +4338,7 @@ const applyRefundResult = async (
 		} catch (error) {
 			reclaimedBalanceEvent = null;
 			externalReversalEvents = [];
+			reviewEvent = null;
 			if (isUniqueConstraintViolation(error)) {
 				return {
 					result: {
@@ -4321,6 +4363,13 @@ const applyRefundResult = async (
 			context,
 			event,
 			"refund.external_reversal",
+		);
+	}
+	if (reviewEvent) {
+		await runWorkerPostCommitEffects(
+			context,
+			reviewEvent,
+			"refund.review_required",
 		);
 	}
 

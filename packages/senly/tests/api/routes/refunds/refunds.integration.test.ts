@@ -21,7 +21,10 @@ import {
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
 import { createRefund, processRefund } from "@/core/api/routes/refunds/index";
 import { stripPrefix } from "@/core/db/utils";
-import { handleRefundInitiation } from "@/core/queue/workers/worker";
+import {
+	handleRefundInitiation,
+	handleRefundResult,
+} from "@/core/queue/workers/worker";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
 import type { DirectEndpoint } from "@/test-support/direct-endpoint";
@@ -327,6 +330,98 @@ describe.skipIf(skip !== null)(
 			);
 			expect(error.errorCode).toBe("REFUND_REVERSAL_UNCONFIRMED");
 			expect(Number(error.statusCode)).toBe(409);
+		});
+
+		const deliverLateSuccess = (refundId: string) =>
+			handleRefundResult(
+				{
+					refund_id: refundId,
+					provider: PaymentProviders.DARAJA,
+					provider_account_id: "600000",
+					provider_event_id: `late_${randomUUID()}`,
+					provider_event_payload_hash: randomUUID(),
+					result_code: 0,
+					result_description: "The service request is processed successfully.",
+					provider_transaction_id: `RVS_${randomUUID().slice(0, 8)}`,
+				},
+				context,
+				kit.internalAdapter,
+				kit.adapter,
+				"2026-08-27" as never,
+			);
+
+		const reviewEvents = async (refundId: string) => {
+			const { rows } = await kit.pool.query<{ type: string; data: unknown }>(
+				"select type, data from events where type = 'refund.review_required' and object_id = $1",
+				[stripPrefix(refundId)],
+			);
+			return rows;
+		};
+
+		test("a late success above the refundable amount posts, flags the refund and emits an event", async () => {
+			const { intent } = await seedSucceededIntent(1_000);
+			const first = await create({
+				payment_intent_id: intent.id,
+				amount: 1_000,
+			});
+			await process(first.body.id);
+			await settleRefund(first.body.id, RefundStatus.FAILED);
+			const second = await create({
+				payment_intent_id: intent.id,
+				amount: 1_000,
+			});
+			await process(second.body.id);
+			await settleRefund(second.body.id, RefundStatus.SUCCEEDED);
+
+			await deliverLateSuccess(first.body.id);
+
+			const settled = await kit.internalAdapter.findRefundById(first.body.id);
+			const events = await reviewEvents(first.body.id);
+			expect({
+				status: settled?.status,
+				review: (settled?.provider_metadata as { review?: unknown }).review,
+				events: events.map((event) => event.type),
+			}).toEqual({
+				status: RefundStatus.SUCCEEDED,
+				review: expect.objectContaining({
+					reason: "late_success_exceeds_refundable",
+					refund_amount: 1_000,
+					refundable_amount: 0,
+				}),
+				events: ["refund.review_required"],
+			});
+			expect(events[0]?.data).toMatchObject({
+				review: { reason: "late_success_exceeds_refundable" },
+			});
+		});
+
+		test("a late success within the refundable amount posts without a flag", async () => {
+			const { intent } = await seedSucceededIntent(1_000);
+			const first = await create({
+				payment_intent_id: intent.id,
+				amount: 400,
+			});
+			await process(first.body.id);
+			await settleRefund(first.body.id, RefundStatus.FAILED);
+			const second = await create({
+				payment_intent_id: intent.id,
+				amount: 400,
+			});
+			await process(second.body.id);
+			await settleRefund(second.body.id, RefundStatus.SUCCEEDED);
+
+			await deliverLateSuccess(first.body.id);
+
+			const settled = await kit.internalAdapter.findRefundById(first.body.id);
+			expect({
+				status: settled?.status,
+				review: (settled?.provider_metadata as { review?: unknown }).review,
+				events: await reviewEvents(first.body.id),
+			}).toEqual({
+				status: RefundStatus.SUCCEEDED,
+				review: undefined,
+				events: [],
+			});
 		});
 
 		test("retrying a FAILED refund that still fits the balance processes it", async () => {

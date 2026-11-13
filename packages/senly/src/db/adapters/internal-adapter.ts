@@ -520,6 +520,14 @@ type EventDataMap = {
 		error: PaymentError;
 	};
 	[EventsEnum.REFUND_CANCELED]: { refund: RefundResponse };
+	[EventsEnum.REFUND_REVIEW_REQUIRED]: {
+		refund: RefundResponse;
+		review: {
+			reason: string;
+			refund_amount: number;
+			refundable_amount: number;
+		};
+	};
 
 	[EventsEnum.BENEFIT_CREATED]: { benefit: BenefitResponse };
 	[EventsEnum.BENEFIT_UPDATED]: {

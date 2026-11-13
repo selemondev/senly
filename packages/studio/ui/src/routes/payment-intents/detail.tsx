@@ -43,7 +43,11 @@ import {
 	PAYMENT_INTENT_STATUS_TONES,
 	shortId,
 } from "../../lib/domain-format";
-import { providerLabel, refundReasonLabel } from "../../lib/domain-labels";
+import {
+	providerLabel,
+	refundReasonLabel,
+	refundReviewLabel,
+} from "../../lib/domain-labels";
 import { usePaymentIntent } from "../../lib/queries";
 import { CallbackOutcomeBadge } from "../callbacks/list";
 import {
@@ -90,6 +94,14 @@ const REFUND_COLUMNS: ReadonlyArray<DomainColumn<RefundSummary>> = [
 		kind: "text",
 		priority: 2,
 		cell: (refund) => refundReasonLabel(refund.reason),
+	},
+	{
+		id: "review",
+		header: "Review",
+		kind: "text",
+		priority: 1,
+		cell: (refund) =>
+			refund.review ? refundReviewLabel(refund.review.reason) : "\u2014",
 	},
 	{
 		id: "created",

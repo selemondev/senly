@@ -268,6 +268,7 @@ export enum EventsEnum {
 	REFUND_SUCCEEDED = "refund.succeeded",
 	REFUND_FAILED = "refund.failed",
 	REFUND_CANCELED = "refund.canceled",
+	REFUND_REVIEW_REQUIRED = "refund.review_required",
 
 	CREDIT_NOTE_CREATED = "credit_note.created",
 	CREDIT_NOTE_VOIDED = "credit_note.voided",

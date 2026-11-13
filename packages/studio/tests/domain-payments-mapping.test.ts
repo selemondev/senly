@@ -178,6 +178,7 @@ describe("toRefundSummary", () => {
 			reason: "REQUESTED_BY_CUSTOMER",
 			status: "FAILED",
 			last_error: { code: "reversal_not_accepted", message: "Declined." },
+			provider_metadata: null,
 			created_at: 1_767_600_120,
 		};
 		expect(toRefundSummary(refund).error).toMatchObject({
@@ -185,6 +186,31 @@ describe("toRefundSummary", () => {
 			message: "Declined.",
 		});
 		expect(toRefundSummary({ ...refund, last_error: null }).error).toBeNull();
+	});
+
+	it("carries the review reason of a flagged refund", () => {
+		const refund: SdkRefund = {
+			id: "ref_40080000-0001-4000-8000-000004c4b402",
+			payment_intent_id: intent.id,
+			amount: 250_000,
+			currency: "KES",
+			reason: "REQUESTED_BY_CUSTOMER",
+			status: "SUCCEEDED",
+			last_error: null,
+			provider_metadata: {
+				review: { reason: "late_success_exceeds_refundable" },
+			},
+			created_at: 1_767_600_120,
+		};
+		expect(toRefundSummary(refund).review).toEqual({
+			reason: "late_success_exceeds_refundable",
+		});
+		expect(
+			toRefundSummary({ ...refund, provider_metadata: { review: 7 } }).review,
+		).toBeNull();
+		expect(
+			toRefundSummary({ ...refund, provider_metadata: null }).review,
+		).toBeNull();
 	});
 });
 

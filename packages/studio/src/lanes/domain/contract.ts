@@ -1656,6 +1656,9 @@ export const ledgerEntrySchema = z.object({
 });
 export type LedgerEntry = z.infer<typeof ledgerEntrySchema>;
 
+export const refundReviewSchema = z.object({ reason: z.string() });
+export type RefundReview = z.infer<typeof refundReviewSchema>;
+
 export const refundSummarySchema = z.object({
 	id: z.string(),
 	paymentIntentId: z.string(),
@@ -1664,6 +1667,7 @@ export const refundSummarySchema = z.object({
 	currency: z.string(),
 	reason: z.string().nullable(),
 	error: paymentErrorSchema.nullable().default(null),
+	review: refundReviewSchema.nullable().default(null),
 	createdAt: z.string(),
 });
 export type RefundSummary = z.infer<typeof refundSummarySchema>;
