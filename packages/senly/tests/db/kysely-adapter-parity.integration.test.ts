@@ -69,6 +69,17 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				).resolves.toEqual([]);
 			});
 
+			it("findMany with an empty not-in-list returns every row", async () => {
+				const adapter = adapterOf();
+				const all = await adapter.findMany({ model: "refunds" });
+				await expect(
+					adapter.findMany({
+						model: "refunds",
+						where: [{ field: "id", value: [], operator: "not_in" }],
+					}),
+				).resolves.toHaveLength(all.length);
+			});
+
 			it("ledger reconciliation names every entry group that has a single leg", async () => {
 				const adapter = adapterOf();
 				const debitOnly = await singleLeg(adapter, LedgerDirection.DEBIT);
