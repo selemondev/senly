@@ -239,7 +239,7 @@ export const createUsageRecord = (rateLimiter: RateLimiters) =>
 											format: "uuid",
 											description:
 												"Required unique key to prevent duplicate usage records. A repeat with the same " +
-												"subscription_item_id, quantity, recorded_at and metadata returns the existing record with 200; " +
+												"subscription_item_id, quantity, recorded_at and metadata returns the stored record with 201; " +
 												"a repeat with any of them changed returns 422 IDEMPOTENCY_KEY_REUSE.",
 										},
 										metadata: {
