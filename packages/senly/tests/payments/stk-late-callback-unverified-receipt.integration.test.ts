@@ -489,6 +489,35 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			},
 		);
 
+		test("storing a confirmed receipt emits payment_intent.updated with the previous provider_metadata", async () => {
+			const { intentId, checkout, merchant } =
+				await onTimeSuccessCallback("TKEVENT001");
+			const { rows: before } = await kit.pool.query(
+				"select 1 from events where type = 'payment_intent.updated'",
+			);
+			await deliverStatusResult("oc_1", completedResult("TKEVENT001"));
+			await runQueued(checkout, merchant);
+			const { rows } = await kit.pool.query<{
+				data: {
+					payment_intent: { provider_metadata: Record<string, unknown> };
+					previous_attributes: { provider_metadata: Record<string, unknown> };
+				};
+				object_id: string;
+			}>(
+				"select data, object_id from events where type = 'payment_intent.updated'",
+			);
+
+			expect(before).toHaveLength(0);
+			expect(rows).toHaveLength(1);
+			expect(stripPrefix(rows[0]!.object_id)).toBe(intentId);
+			expect(rows[0]!.data.payment_intent.provider_metadata).toMatchObject({
+				provider_receipt_number: "TKEVENT001",
+			});
+			expect(
+				rows[0]!.data.previous_attributes.provider_metadata,
+			).not.toHaveProperty("provider_receipt_number");
+		});
+
 		test.each([
 			{ name: "no DebitPartyName", change: { DebitPartyName: undefined } },
 			{ name: "no completion time", change: { FinalisedTime: undefined } },
