@@ -324,6 +324,7 @@ describe.skipIf(skip !== null)(
 				await call(payInvoice(rateLimiters), {
 					params: { id: addPrefix("invoices", invoiceId) },
 					body: { payment_method_id: owner.methodId },
+					key: randomUUID(),
 				});
 			};
 
