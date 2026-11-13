@@ -471,7 +471,7 @@ Call `simulatePaybill` with the number of an open invoice on the clock: the invo
 
 ### Refund
 
-Create a refund with `billing.refunds.create({ payment_intent_id })` for a full refund, or add `amount` for a partial one. A full refund revokes the benefits of a one-time payment; subscription benefits stay until the subscription ends. Queue a `refund` outcome to test a failed reversal. With a `no_response` refund outcome, no result arrives; 30 minutes of clock time later the status check finds no answer, and the refund stays `PROCESSING` with `provider_metadata.reconciliation` pending.
+Create a refund with `billing.refunds.create({ payment_intent_id }, { idempotencyKey })` for a full refund, or add `amount` for a partial one. A full refund revokes the benefits of a one-time payment; subscription benefits stay until the subscription ends. Queue a `refund` outcome to test a failed reversal. With a `no_response` refund outcome, no result arrives; 30 minutes of clock time later the status check finds no answer, and the refund stays `PROCESSING` with `provider_metadata.reconciliation` pending.
 
 ### Agent orders
 

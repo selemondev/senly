@@ -10,7 +10,12 @@ const tidy = (code: string) => code.replaceAll("\t", "  ").trimEnd();
 
 const BILLING = tidy(billingSource);
 
-function createSession(indent: string, customerId: string, priceId: string) {
+function createSession(
+	indent: string,
+	customerId: string,
+	priceId: string,
+	attemptId: string,
+) {
 	return [
 		"const session = await billing.checkout.sessions.create(",
 		"  {",
@@ -20,7 +25,7 @@ function createSession(indent: string, customerId: string, priceId: string) {
 		'    success_url: "/welcome",',
 		'    cancel_url: "/pricing",',
 		"  },",
-		`  { idempotencyKey: \`checkout-\${${customerId}}-\${${priceId}}\` },`,
+		`  { idempotencyKey: \`checkout-\${${customerId}}-\${${priceId}}-\${${attemptId}}\` },`,
 		");",
 	]
 		.map((line) => indent + line)
@@ -46,8 +51,8 @@ export const DELETE = billing.handler;`,
 
 import { billing } from "@/lib/billing";
 
-export async function checkout(customerId: string, priceId: string) {
-${createSession("  ", "customerId", "priceId")}
+export async function checkout(customerId: string, priceId: string, attemptId: string) {
+${createSession("  ", "customerId", "priceId", "attemptId")}
   return session.url;
 }`,
 		},
@@ -67,8 +72,8 @@ export default defineEventHandler((event) =>
 			code: `import { billing } from "~~/server/utils/billing";
 
 export default defineEventHandler(async (event) => {
-  const { customerId, priceId } = await readBody(event);
-${createSession("  ", "customerId", "priceId")}
+  const { customerId, priceId, attemptId } = await readBody(event);
+${createSession("  ", "customerId", "priceId", "attemptId")}
   return { url: session.url };
 });`,
 		},
@@ -90,8 +95,8 @@ import { billing } from "$lib/server/billing";
 import type { RequestHandler } from "./$types";
 
 export const POST: RequestHandler = async ({ request }) => {
-  const { customerId, priceId } = await request.json();
-${createSession("  ", "customerId", "priceId")}
+  const { customerId, priceId, attemptId } = await request.json();
+${createSession("  ", "customerId", "priceId", "attemptId")}
   return json({ url: session.url });
 };`,
 		},
@@ -115,8 +120,8 @@ import { billing } from "../../lib/billing";
 export const prerender = false;
 
 export const POST: APIRoute = async ({ request }) => {
-  const { customerId, priceId } = await request.json();
-${createSession("  ", "customerId", "priceId")}
+  const { customerId, priceId, attemptId } = await request.json();
+${createSession("  ", "customerId", "priceId", "attemptId")}
   return Response.json({ url: session.url });
 };`,
 		},
@@ -139,8 +144,8 @@ export const action = ({ request }: Route.ActionArgs) =>
 import type { Route } from "./+types/checkout";
 
 export async function action({ request }: Route.ActionArgs) {
-  const { customerId, priceId } = await request.json();
-${createSession("  ", "customerId", "priceId")}
+  const { customerId, priceId, attemptId } = await request.json();
+${createSession("  ", "customerId", "priceId", "attemptId")}
   return { url: session.url };
 }`,
 		},
@@ -163,8 +168,8 @@ export const action = ({ request }: ActionFunctionArgs) =>
 import { billing } from "~/lib/billing.server";
 
 export async function action({ request }: ActionFunctionArgs) {
-  const { customerId, priceId } = await request.json();
-${createSession("  ", "customerId", "priceId")}
+  const { customerId, priceId, attemptId } = await request.json();
+${createSession("  ", "customerId", "priceId", "attemptId")}
   return json({ url: session.url });
 }`,
 		},
@@ -186,9 +191,9 @@ export { handler as PATCH, handler as DELETE };`,
 			code: `import { action } from "@solidjs/router";
 import { billing } from "./billing";
 
-export const checkout = action(async (customerId: string, priceId: string) => {
+export const checkout = action(async (customerId: string, priceId: string, attemptId: string) => {
   "use server";
-${createSession("  ", "customerId", "priceId")}
+${createSession("  ", "customerId", "priceId", "attemptId")}
   return session.url;
 });`,
 		},
@@ -213,9 +218,9 @@ export const Route = createFileRoute("/api/billing/$")({ server: { handlers } })
 import { billing } from "./billing";
 
 export const checkout = createServerFn({ method: "POST" })
-  .validator((data: { customerId: string; priceId: string }) => data)
+  .validator((data: { customerId: string; priceId: string; attemptId: string }) => data)
   .handler(async ({ data }) => {
-${createSession("    ", "data.customerId", "data.priceId")}
+${createSession("    ", "data.customerId", "data.priceId", "data.attemptId")}
     return { url: session.url };
   });`,
 		},
@@ -237,8 +242,8 @@ export const DELETE = billing.handler;`,
 			code: `import { billing } from "../../lib/billing";
 
 export const POST = async (request: Request) => {
-  const { customerId, priceId } = await request.json();
-${createSession("  ", "customerId", "priceId")}
+  const { customerId, priceId, attemptId } = await request.json();
+${createSession("  ", "customerId", "priceId", "attemptId")}
   return Response.json({ url: session.url });
 };`,
 		},
@@ -256,7 +261,7 @@ app.all("/api/billing/*splat", getRequestListener(billing.handler));
 app.use(express.json());
 
 app.post("/checkout", async (req, res) => {
-${createSession("  ", "req.body.customerId", "req.body.priceId")}
+${createSession("  ", "req.body.customerId", "req.body.priceId", "req.body.attemptId")}
   res.json({ url: session.url });
 });
 
@@ -279,10 +284,10 @@ new Elysia()
   .post(
     "/checkout",
     async ({ body }) => {
-${createSession("      ", "body.customerId", "body.priceId")}
+${createSession("      ", "body.customerId", "body.priceId", "body.attemptId")}
       return { url: session.url };
     },
-    { body: t.Object({ customerId: t.String(), priceId: t.String() }) },
+    { body: t.Object({ customerId: t.String(), priceId: t.String(), attemptId: t.String() }) },
   )
   .listen(3000);`,
 		},
@@ -303,8 +308,8 @@ export default defineHandler((event) => billing.handler(event.req));`,
 import { billing } from "../utils/billing";
 
 export default defineHandler(async (event) => {
-  const { customerId, priceId } = await event.req.json();
-${createSession("  ", "customerId", "priceId")}
+  const { customerId, priceId, attemptId } = await event.req.json();
+${createSession("  ", "customerId", "priceId", "attemptId")}
   return Response.json({ url: session.url });
 });`,
 		},
@@ -320,8 +325,8 @@ async function app(request: Request) {
   const { pathname } = new URL(request.url);
   if (pathname.startsWith("/api/billing/")) return billing.handler(request);
   if (pathname === "/checkout" && request.method === "POST") {
-    const { customerId, priceId } = await request.json();
-${createSession("    ", "customerId", "priceId")}
+    const { customerId, priceId, attemptId } = await request.json();
+${createSession("    ", "customerId", "priceId", "attemptId")}
     return Response.json({ url: session.url });
   }
   return new Response("Not found", { status: 404 });
@@ -341,8 +346,8 @@ Bun.serve({
     "/api/billing/*": billing.handler,
     "/checkout": {
       POST: async (request) => {
-        const { customerId, priceId } = await request.json();
-${createSession("        ", "customerId", "priceId")}
+        const { customerId, priceId, attemptId } = await request.json();
+${createSession("        ", "customerId", "priceId", "attemptId")}
         return Response.json({ url: session.url });
       },
     },

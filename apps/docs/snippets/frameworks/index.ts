@@ -7,7 +7,7 @@ const app = new Hono();
 app.all("/api/billing/*", (c) => billing.handler(c.req.raw));
 
 app.post("/checkout", async (c) => {
-	const { customerId, priceId } = await c.req.json();
+	const { customerId, priceId, attemptId } = await c.req.json();
 	const session = await billing.checkout.sessions.create(
 		{
 			mode: "SUBSCRIPTION",
@@ -16,7 +16,7 @@ app.post("/checkout", async (c) => {
 			success_url: "/welcome",
 			cancel_url: "/pricing",
 		},
-		{ idempotencyKey: `checkout-${customerId}-${priceId}` },
+		{ idempotencyKey: `checkout-${customerId}-${priceId}-${attemptId}` },
 	);
 	return c.json({ url: session.url });
 });

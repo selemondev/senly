@@ -42,7 +42,7 @@ const checkout = await billing.checkout.sessions.create(
 		success_url: "/welcome",
 		cancel_url: "/pricing",
 	},
-	{ idempotencyKey: `checkout-${customerId}-${priceId}` },
+	{ idempotencyKey: `checkout-${customerId}-${priceId}-${attemptId}` },
 );
 
 // Read a customer's subscriptions to gate features.
