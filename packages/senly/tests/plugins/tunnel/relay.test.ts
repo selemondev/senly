@@ -593,6 +593,48 @@ describe("source IP check", () => {
 	});
 });
 
+describe("test-clock paths", () => {
+	it("forwards an allowed checkout path and refuses every test-clock path with a 404", async () => {
+		const relayWorker = await worker();
+		const app = await origin(respond(200, "page"));
+		await connect(relayWorker, app);
+
+		const allowed = await relayWorker.request("/checkout/abc");
+		expect(allowed.status).toBe(200);
+		expect(app.requests).toHaveLength(1);
+
+		const refused = [
+			["/test_clocks", "POST"],
+			["/test_clocks", "GET"],
+			["/test_clocks/", "GET"],
+			["/test_clocks/clk_1", "DELETE"],
+			["/test_clocks/clk_1/advance", "POST"],
+			["/test_clocks/clk_1/paybill", "POST"],
+			["/api/v1/test_clocks", "POST"],
+			["/api/v1/test_clocks/clk_1/outcomes", "GET"],
+			["/api//test_clocks", "GET"],
+			["/api/Test_Clocks", "GET"],
+			["/api/test%5Fclocks", "GET"],
+		] as const;
+		for (const [path, method] of refused) {
+			const response = await relayWorker.request(path, { method });
+			expect(response.status, `${method} ${path}`).toBe(404);
+		}
+		expect(app.requests).toHaveLength(1);
+	});
+
+	it("still forwards a path that only contains the text test_clocks inside a longer segment", async () => {
+		const relayWorker = await worker();
+		const app = await origin(respond(200, "page"));
+		await connect(relayWorker, app);
+
+		const response = await relayWorker.request("/my_test_clocks_page");
+
+		expect(response.status).toBe(200);
+		expect(app.requests).toHaveLength(1);
+	});
+});
+
 describe("signature check", () => {
 	it("refuses a relay connection signed with another key", async () => {
 		const relayWorker = await worker();

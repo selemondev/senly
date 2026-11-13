@@ -65,6 +65,17 @@ declare const WebSocketRequestResponsePair: new (
 ) => unknown;
 declare const FixedLengthStream: new (length: number) => TransformStream;
 
+const isTestClockPath = (pathname: string): boolean =>
+	pathname.split("/").some((segment) => {
+		let decoded = segment;
+		try {
+			decoded = decodeURIComponent(segment);
+		} catch {
+			return false;
+		}
+		return decoded.toLowerCase() === "test_clocks";
+	});
+
 const NO_BODY_STATUS = new Set([101, 204, 205, 304]);
 
 const closeQuietly = (
@@ -156,6 +167,9 @@ export class SenlyRelay {
 	async fetch(request: Request): Promise<Response> {
 		const url = new URL(request.url);
 		if (url.pathname === RELAY_PATH) return this.accept(request);
+		if (isTestClockPath(url.pathname)) {
+			return new Response("Not found.", { status: 404 });
+		}
 
 		const ip = request.headers.get("cf-connecting-ip");
 		const kind = callbackKind(
