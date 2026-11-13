@@ -71,13 +71,23 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 
 			it("findMany with an empty not-in-list returns every row", async () => {
 				const adapter = adapterOf();
-				const all = await adapter.findMany({ model: "refunds" });
-				await expect(
-					adapter.findMany({
-						model: "refunds",
-						where: [{ field: "id", value: [], operator: "not_in" }],
-					}),
-				).resolves.toHaveLength(all.length);
+				const groups = [
+					await singleLeg(adapter, LedgerDirection.DEBIT),
+					await singleLeg(adapter, LedgerDirection.CREDIT),
+				];
+				const seeded = await adapter.findMany({
+					model: "ledger_entries",
+					where: [{ field: "entry_group_id", value: groups, operator: "in" }],
+				});
+				expect(seeded).toHaveLength(2);
+				const rows = await adapter.findMany({
+					model: "ledger_entries",
+					where: [
+						{ field: "entry_group_id", value: groups, operator: "in" },
+						{ field: "id", value: [], operator: "not_in" },
+					],
+				});
+				expect(rows).toHaveLength(2);
 			});
 
 			it("ledger reconciliation names every entry group that has a single leg", async () => {
