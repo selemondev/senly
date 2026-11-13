@@ -233,6 +233,13 @@ const checkoutSessionErrorResponse = (
 
 class PaymentAttemptSuperseded extends Error {}
 
+const changedPromotionCodeRefusal = () =>
+	new ApiError(
+		"The checkout session's promotion code changed while the payment was starting; read the session again and pay.",
+		"CHECKOUT_SESSION_CHANGED",
+		409,
+	);
+
 const refuseChangedPromotionCode = (
 	read: Pick<CheckoutSessionResponse, "discount_id" | "payment_intent_id">,
 	current: Pick<CheckoutSessionResponse, "discount_id" | "payment_intent_id">,
@@ -241,11 +248,7 @@ const refuseChangedPromotionCode = (
 		current.payment_intent_id === read.payment_intent_id &&
 		current.discount_id !== read.discount_id
 	) {
-		throw new ApiError(
-			"The checkout session's promotion code changed while the payment was starting; read the session again and pay.",
-			"CHECKOUT_SESSION_CHANGED",
-			409,
-		);
+		throw changedPromotionCodeRefusal();
 	}
 };
 
@@ -1350,6 +1353,12 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 							const current = await internalAdapter.findCheckoutSessionById(
 								session.id,
 							);
+							if (
+								current?.status === CheckoutSessionStatus.OPEN &&
+								current.discount_id !== session.discount_id
+							) {
+								throw changedPromotionCodeRefusal();
+							}
 							throw closedSessionRefusal(current);
 						}
 						return ctx.json(
@@ -1439,6 +1448,9 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 								);
 								if (current?.status !== CheckoutSessionStatus.OPEN) {
 									throw closedSessionRefusal(current);
+								}
+								if (current.discount_id !== session.discount_id) {
+									throw changedPromotionCodeRefusal();
 								}
 								return pendingResponse();
 							}

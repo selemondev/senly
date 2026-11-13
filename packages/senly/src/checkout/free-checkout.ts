@@ -51,6 +51,8 @@ export const completeCheckoutWithoutPayment = async (
 				const done = await internalAdapter.completeOpenCheckoutSession(
 					stripPrefix(session.id),
 					nowUnix(),
+					undefined,
+					session.discount_id,
 				);
 				if (!done) return null;
 				if (done.discount_id && input.discountAmount > 0) {

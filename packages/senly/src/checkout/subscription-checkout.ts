@@ -181,6 +181,10 @@ export const startCheckoutSubscription = async (
 			{ field: "id", value: stripPrefix(session.id) },
 			{ field: "status", value: CheckoutSessionStatus.OPEN },
 			{ field: "subscription_id", value: null },
+			{
+				field: "discount_id",
+				value: session.discount_id ? stripPrefix(session.discount_id) : null,
+			},
 		],
 		{ subscription_id: stripPrefix(created.id) },
 	);
