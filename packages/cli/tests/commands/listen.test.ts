@@ -488,6 +488,59 @@ describe("listen", () => {
 		expect(err()).not.toContain("UNEXPECTED");
 	});
 
+	it("prints replayed, queued, refused and expired callbacks and pages that arrived while the app was down", async () => {
+		app = await streamingApp([
+			frame("tunnel.callback_queued", {
+				id: "evt_1",
+				at: "2026-11-13T09:15:02.000Z",
+				path: "/api/senly/payment_intents/callback",
+			}),
+			frame("tunnel.callback_replayed", {
+				id: "evt_2",
+				at: "2026-11-13T09:16:30.000Z",
+				arrivedAt: "2026-11-13T09:15:02.000Z",
+				path: "/api/senly/payment_intents/callback",
+			}),
+			frame("tunnel.callback_refused", {
+				id: "evt_3",
+				at: "2026-11-13T09:17:00.000Z",
+				ip: "203.0.113.5",
+				path: "/api/senly/providers/daraja/c2b/confirmation",
+			}),
+			frame("tunnel.callback_expired", {
+				id: "evt_4",
+				at: "2026-11-13T09:18:00.000Z",
+				path: "/api/senly/payment_intents/callback",
+			}),
+			frame("tunnel.callback_dropped", {
+				id: "evt_7",
+				at: "2026-11-13T09:18:30.000Z",
+				path: "/api/senly/payment_intents/callback",
+			}),
+			frame("tunnel.page_while_down", {
+				id: "evt_5",
+				at: "2026-11-13T09:19:00.000Z",
+				method: "GET",
+				path: "/pay/abc",
+			}),
+			frame("payment.done", { id: "evt_6", at: "2026-11-13T09:20:00.000Z" }),
+		]);
+
+		const exit = run("--url", app.url);
+		await vi.waitFor(() => expect(out()).toContain("payment.done"));
+		process.emit("SIGINT");
+
+		expect(await exit).toBe(0);
+		for (const line of [
+			`${clock("2026-11-13T09:15:02.000Z")}  Callback queued      /api/senly/payment_intents/callback · waiting for the app to start`,
+			`${clock("2026-11-13T09:16:30.000Z")}  Callback replayed    /api/senly/payment_intents/callback · first arrived ${clock("2026-11-13T09:15:02.000Z")}`,
+			`${clock("2026-11-13T09:17:00.000Z")}  Callback refused     from 203.0.113.5 · /api/senly/providers/daraja/c2b/confirmation · not a Safaricom IP`,
+			`${clock("2026-11-13T09:18:00.000Z")}  Callback expired     /api/senly/payment_intents/callback · dropped after 7 days in the queue`,
+			`${clock("2026-11-13T09:18:30.000Z")}  Callback dropped     /api/senly/payment_intents/callback · dropped because the queue was full`,
+			`${clock("2026-11-13T09:19:00.000Z")}  Page while down      GET /pay/abc · the app was not running`,
+		])
+			expect(out()).toContain(line);
+	});
 	it("prints one JSON document per event with --json", async () => {
 		app = await streamingApp([
 			frame("payment.cancelled", {

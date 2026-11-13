@@ -1,6 +1,7 @@
 import { relative } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
+import { checkTunnelPermission } from "@senly/core/plugins";
 import {
 	checkWebhookEndpointSecrets,
 	findWebhookSecretProblem,
@@ -49,6 +50,7 @@ export interface Check {
 
 export interface DoctorDeps {
 	openDatabase?: typeof openDatabase;
+	checkTunnelPermission?: typeof checkTunnelPermission;
 }
 
 const ROUTE_PROBE = "/reference";
@@ -302,19 +304,69 @@ const checkProviders = (env: Env): Check => {
 	return pass("providers", "Provider keys are set");
 };
 
-const checkTunnel = (env: Env, config: LoadedConfig): Check => {
+const checkTunnel = async (
+	env: Env,
+	config: LoadedConfig,
+	deps: DoctorDeps,
+): Promise<Check> => {
 	const enabled = config.instance.options.plugins?.some(
 		(plugin) => plugin.id === "tunnel",
 	);
 	if (!enabled) return pass("tunnel", "Tunnel plugin isn't enabled");
 	const absent = TUNNEL_KEYS.filter((key) => !env[key]?.trim());
-	if (absent.length === 0) return pass("tunnel", "Tunnel keys are set");
-	return {
-		id: "tunnel",
-		status: "fail",
-		message: `Missing ${absent.join(", ")}`,
-		fix: `set ${absent.join(", ")} in .env`,
-	};
+	if (absent.length > 0) {
+		return {
+			id: "tunnel",
+			status: "fail",
+			message: `Missing ${absent.join(", ")}`,
+			fix: `set ${absent.join(", ")} in .env`,
+		};
+	}
+
+	const permission = await (
+		deps.checkTunnelPermission ?? checkTunnelPermission
+	)({
+		accountId: (env.SENLY_TUNNEL_CLOUDFLARE_ACCOUNT_ID ?? "").trim(),
+		apiToken: (env.SENLY_TUNNEL_CLOUDFLARE_TOKEN ?? "").trim(),
+	});
+	if (permission.status === "missing") {
+		const names = permission.permissions
+			.map((name) => `"${name}"`)
+			.join(" and ");
+		return {
+			id: "tunnel",
+			status: "fail",
+			message: `The Cloudflare token lacks the ${names} permission`,
+			fix: `add ${names} to SENLY_TUNNEL_CLOUDFLARE_TOKEN in the Cloudflare dashboard, then rerun ${rerun()}`,
+		};
+	}
+	if (permission.status === "unknown") {
+		if (permission.httpStatus === 400) {
+			return {
+				id: "tunnel",
+				status: "fail",
+				message:
+					"Cloudflare answered with status 400. The token or the account ID is wrong",
+				fix:
+					"check SENLY_TUNNEL_CLOUDFLARE_TOKEN and SENLY_TUNNEL_CLOUDFLARE_ACCOUNT_ID in .env, then rerun " +
+					rerun(),
+			};
+		}
+		const unreachable =
+			permission.httpStatus === 0 || permission.httpStatus >= 500;
+		return {
+			id: "tunnel",
+			status: "warn",
+			message: `Tunnel keys are set, but the Cloudflare permissions were not tested: ${permission.message}`,
+			fix: unreachable
+				? `rerun ${rerun()} when Cloudflare is reachable`
+				: `rerun ${rerun()}. If this repeats, check SENLY_TUNNEL_CLOUDFLARE_TOKEN and SENLY_TUNNEL_CLOUDFLARE_ACCOUNT_ID in .env`,
+		};
+	}
+	return pass(
+		"tunnel",
+		"Tunnel keys are set and the token can edit Workers scripts and read tunnels",
+	);
 };
 
 const checkRedis = (env: Env, client: RedisId): Check => {
@@ -553,7 +605,7 @@ export const runChecks = async (opts: {
 		schema,
 		endpointSecrets,
 		checkProviders(env),
-		checkTunnel(env, config),
+		await checkTunnel(env, config, opts.deps ?? {}),
 		await checkRoute(config),
 	);
 	return checks;
