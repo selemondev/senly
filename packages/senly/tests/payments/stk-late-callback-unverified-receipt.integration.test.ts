@@ -90,6 +90,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			});
 			await raw.connect();
 			vi.stubEnv("DARAJA_CALLBACK_TOKEN_SECRET", "");
+			vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "600000");
 			// SAFETY: the callback route and payment worker read only these context fields.
 			context = {
 				options: {
@@ -458,6 +459,35 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 
 			expect(await findHolder()).not.toBeNull();
 		});
+
+		test.each([
+			{
+				name: "another shortcode",
+				party: "174379 - OTHER SHOP",
+				matched: false,
+			},
+			{ name: "no shortcode", party: " - OTHER SHOP", matched: false },
+			{
+				name: "the configured shortcode",
+				party: "600000 - SHOP",
+				matched: true,
+			},
+		])(
+			"a Transaction Status Result crediting $name is confirmed: $matched",
+			async ({ party, matched }) => {
+				const { intentId, checkout, merchant } =
+					await onTimeSuccessCallback("TKCREDIT01");
+				const outcome = await deliverStatusResult("oc_1", {
+					...completedResult("TKCREDIT01"),
+					CreditPartyName: party,
+				});
+				await runQueued(checkout, merchant);
+				const after = await kit.internalAdapter.findPaymentIntentById(intentId);
+
+				expect(outcome.matched).toBe(matched);
+				expect(stkReceiptNumber(after!)).toBe(matched ? "TKCREDIT01" : null);
+			},
+		);
 
 		test.each([
 			{ name: "no DebitPartyName", change: { DebitPartyName: undefined } },
