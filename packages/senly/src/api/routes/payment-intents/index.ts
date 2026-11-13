@@ -2649,6 +2649,7 @@ export const receiveDarajaCallback = () =>
 					const tokenIntentId = verifyCallbackToken(
 						callbackToken,
 						callbackTokenSecret,
+						realClock.now(),
 					);
 					const attestedIntent =
 						!boundIntent && tokenIntentId && checkoutRequestId
@@ -2669,6 +2670,7 @@ export const receiveDarajaCallback = () =>
 							callbackToken,
 							callbackTokenSecret,
 							expectedIntent?.id ?? null,
+							realClock.now(),
 						)
 					) {
 						throw new ApiError(

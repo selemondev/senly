@@ -17,7 +17,10 @@ import { initiateProviderPayment } from "@/core/payments/initiate-provider-payme
 import { initiationAttempt } from "@/core/payments/initiation-attempt";
 import { ProviderRegistry } from "@/core/payments/provider-registry";
 import { createDarajaProvider } from "@/core/payments/providers/daraja-provider";
-import { signCallbackToken } from "@/core/providers/daraja/callback-token";
+import {
+	CALLBACK_TOKEN_TTL_SECONDS,
+	signCallbackToken,
+} from "@/core/providers/daraja/callback-token";
 import { createDarajaClient } from "@/core/providers/daraja/client";
 import { processStkCallback } from "@/core/providers/daraja/process";
 import { createQueues } from "@/core/queue/queues/queue.config";
@@ -488,19 +491,29 @@ describe.skipIf(skip !== null)(
 				signCallbackToken(
 					"01a1b1c8-0000-7000-8000-000000000000",
 					"token-secret",
+					new Date(),
+				),
+			);
+			const expired = await deliver(
+				signCallbackToken(
+					intentId,
+					"token-secret",
+					new Date(Date.now() - (CALLBACK_TOKEN_TTL_SECONDS + 60) * 1000),
 				),
 			);
 			const genuine = await deliver(
-				signCallbackToken(intentId, "token-secret"),
+				signCallbackToken(intentId, "token-secret", new Date()),
 			);
 			vi.unstubAllEnvs();
 
 			expect({
 				forged,
+				expired,
 				genuine,
 				queued: await queuedCallbackIntents(),
 			}).toEqual({
 				forged: "Invalid or missing callback token",
+				expired: "Invalid or missing callback token",
 				genuine: "accepted",
 				queued: [stripPrefix(intentId)],
 			});

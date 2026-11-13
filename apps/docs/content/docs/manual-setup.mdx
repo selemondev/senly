@@ -223,6 +223,8 @@ Bun.serve({
 billing.handler(request, { remoteAddress: "203.0.113.7" });
 ```
 
+A proxy must overwrite the header named in `trustedIpHeaders` on every request. A header other than `x-forwarded-for` is read as written, so a server reachable without the proxy lets any caller choose its own client IP, including a Safaricom address for [M-PESA callbacks](/docs/mpesa-callbacks#source-ip-and-callback-token).
+
 The second argument takes the Bun server, the `{ incoming }` object that `@hono/node-server` passes, or `{ remoteAddress }`. Next.js route handlers expose no connection, so they use `trustedIpHeaders`.
 
 ## Paybill payments

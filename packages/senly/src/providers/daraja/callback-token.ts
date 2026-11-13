@@ -1,32 +1,45 @@
-import { Buffer } from "node:buffer";
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHmac } from "node:crypto";
+
+import { constantTimeEqual } from "@/core/security/constant-time";
 
 const SEPARATOR = ".";
 
-const sign = (intentId: string, secret: string): string =>
-	createHmac("sha256", secret).update(intentId).digest("hex");
+export const CALLBACK_TOKEN_TTL_SECONDS = 24 * 60 * 60;
 
-export const signCallbackToken = (intentId: string, secret: string): string =>
-	`${intentId}${SEPARATOR}${sign(intentId, secret)}`;
+const sign = (payload: string, secret: string): string =>
+	createHmac("sha256", secret).update(payload).digest("hex");
+
+const toUnixSeconds = (at: Date): number => Math.floor(at.getTime() / 1000);
+
+export const signCallbackToken = (
+	intentId: string,
+	secret: string,
+	now: Date,
+): string => {
+	const payload = `${intentId}${SEPARATOR}${toUnixSeconds(now) + CALLBACK_TOKEN_TTL_SECONDS}`;
+	return `${payload}${SEPARATOR}${sign(payload, secret)}`;
+};
 
 export const verifyCallbackToken = (
 	token: string | undefined | null,
 	secret: string,
+	now: Date,
 ): string | null => {
 	if (!token || !secret) return null;
-	const separatorIndex = token.lastIndexOf(SEPARATOR);
-	if (separatorIndex <= 0) return null;
+	const signatureIndex = token.lastIndexOf(SEPARATOR);
+	if (signatureIndex <= 0) return null;
+	const payload = token.slice(0, signatureIndex);
+	const provided = token.slice(signatureIndex + 1);
 
-	const intentId = token.slice(0, separatorIndex);
-	const provided = token.slice(separatorIndex + 1);
-	const expected = sign(intentId, secret);
+	const expiryIndex = payload.lastIndexOf(SEPARATOR);
+	if (expiryIndex <= 0) return null;
+	const intentId = payload.slice(0, expiryIndex);
+	const expiresAt = payload.slice(expiryIndex + 1);
+	if (!/^\d+$/.test(expiresAt)) return null;
 
-	if (provided.length !== expected.length) return null;
-	const matches = timingSafeEqual(
-		Buffer.from(provided, "utf8"),
-		Buffer.from(expected, "utf8"),
-	);
-	return matches ? intentId : null;
+	const expected = sign(payload, secret);
+	if (!constantTimeEqual(provided, expected)) return null;
+	return Number(expiresAt) > toUnixSeconds(now) ? intentId : null;
 };
 
 // Off by default: only a live callback proves Daraja preserves the `?t=` query param.
@@ -63,10 +76,11 @@ export const checkStkCallbackToken = (
 	token: string | undefined | null,
 	secret: string,
 	expectedIntentId: string | null | undefined,
+	now: Date,
 ): "missing_or_invalid_token" | "intent_mismatch" | null => {
 	if (!secret) return null;
 	if (!isStkCallbackBody(body)) return null;
-	const attestedIntentId = verifyCallbackToken(token, secret);
+	const attestedIntentId = verifyCallbackToken(token, secret, now);
 	if (!attestedIntentId) return "missing_or_invalid_token";
 	if (!expectedIntentId || attestedIntentId !== expectedIntentId) {
 		return "intent_mismatch";

@@ -89,6 +89,16 @@ Common `outcome_code` values:
 - A request refused for its source IP or callback token is stored with outcome `refused` and no body.
 - A request answered `429` by the callback failure lockout is not stored.
 
+## Source IP and callback token
+
+The STK and C2B callback routes accept only Safaricom source IPs. The source IP is the first usable value from `trustedIpHeaders`, then the connection's remote address when `trustSocketAddress` is `true`. The [Client IP](/docs/manual-setup#client-ip) section lists both options.
+
+A header other than `x-forwarded-for` is read as written, so only a proxy that overwrites that header on every request can set it. A server reachable without the proxy lets any caller send `cf-connecting-ip: 196.201.214.200` and pass the Safaricom check. `x-forwarded-for` is read from its last entry, the address the nearest proxy appended.
+
+`DARAJA_CALLBACK_TOKEN_SECRET` adds a second check for STK callbacks. With the variable set, each STK prompt carries a token in the callback URL's `t` query parameter, and an STK callback without a valid token for its payment intent is refused with `DARAJA_CALLBACK_TOKEN_INVALID`. The variable is unset by default, and the token check is off.
+
+A token expires 24 hours after it is issued, and an expired token is refused like a missing one. Tokens issued before expiry existed carry no expiry and are refused.
+
 ## Retention
 
 Rows are kept for 90 days by default. `retention.callbackLogDays` changes the window; the minimum is 1 day. An hourly job deletes rows older than the window.
