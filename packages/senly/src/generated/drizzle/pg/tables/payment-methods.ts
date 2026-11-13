@@ -16,7 +16,6 @@ import {
 } from "drizzle-orm/pg-core";
 import { uuidv7 } from "uuidv7";
 
-import { providerType } from "../enums";
 import { customerSchema } from "./customers";
 
 export const paymentMethodSchema: any = pgTable(
@@ -27,7 +26,7 @@ export const paymentMethodSchema: any = pgTable(
 			.notNull()
 			.$defaultFn(() => uuidv7()),
 		customerId: uuid("customer_id"),
-		paymentProvider: providerType("payment_provider")
+		paymentProvider: varchar("payment_provider", { length: 32 })
 			.notNull()
 			.default("DARAJA"),
 		phoneNumber: varchar("phone_number", { length: 20 }).notNull(),

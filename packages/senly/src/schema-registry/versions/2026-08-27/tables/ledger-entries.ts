@@ -13,21 +13,7 @@ export const ledgerEntrySchema = defineTable(
 	{
 		id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
 		entryGroupId: column.uuid("entry_group_id").notNull(),
-		account: column
-			.enum(
-				"account",
-				[
-					"MPESA_CLEARING",
-					"CUSTOMER_RECEIVABLE",
-					"REVENUE",
-					"REFUNDS_PAYABLE",
-					"CREDITS_LIABILITY",
-					"VAT_PAYABLE",
-					"CUSTOMER_BALANCE",
-				] as const,
-				{ enumName: "ledger_account" },
-			)
-			.notNull(),
+		account: column.string("account", { length: 64 }).notNull(),
 		direction: column
 			.enum("direction", ["DEBIT", "CREDIT"] as const, {
 				enumName: "ledger_direction",
@@ -60,7 +46,7 @@ export const ledgerEntrySchema = defineTable(
 			"ledger_entries_source_clearing_idx",
 		)
 			.on(table.sourceType, table.sourceId)
-			.when(table.account.eq("MPESA_CLEARING")),
+			.when(table.account.matches("_CLEARING$")),
 		ledgerEntriesAmountCheck: positive(
 			"ledger_entries_amount_check",
 			table.amount,

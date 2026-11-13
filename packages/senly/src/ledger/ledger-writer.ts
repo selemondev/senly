@@ -1,4 +1,3 @@
-import type { LedgerAccount } from "@senly/shared";
 import { Currency, LedgerDirection } from "@senly/shared";
 import { uuidv7 } from "uuidv7";
 
@@ -13,7 +12,7 @@ import {
 } from "./ledger-error";
 
 export interface LedgerLeg {
-	account: LedgerAccount;
+	account: string;
 	direction: LedgerDirection;
 	amount: number;
 	currency?: Currency;

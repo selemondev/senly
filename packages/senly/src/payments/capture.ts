@@ -10,7 +10,7 @@ import {
 import type { InternalAdapter, PaymentContext } from "@/core/types/context";
 import type { DBAdapter } from "@/core/types/db/adapter";
 
-import { quantizeToShillingMinorUnits } from "./money-scale";
+import { providerProfile, quantizeForProvider } from "./provider-profile";
 
 const resolveCaptureTaxPortion = async (
 	paymentIntent: { id: string; amount: number; invoice_id?: string | null },
@@ -85,10 +85,19 @@ const resolveCaptureTaxPortion = async (
 export const postPaymentCapture = async (
 	adapter: DBAdapter,
 	internalAdapter: InternalAdapter,
-	context: Pick<PaymentContext, "options" | "logger">,
-	paymentIntent: { id: string; amount: number; invoice_id?: string | null },
+	context: Pick<PaymentContext, "options" | "logger" | "paymentRegistry">,
+	paymentIntent: {
+		id: string;
+		amount: number;
+		provider: string;
+		invoice_id?: string | null;
+	},
 	sourceId: string,
 ) => {
+	const profile = providerProfile(
+		context.paymentRegistry,
+		paymentIntent.provider,
+	);
 	const tax = await resolveCaptureTaxPortion(
 		paymentIntent,
 		internalAdapter,
@@ -101,9 +110,10 @@ export const postPaymentCapture = async (
 			amount: paymentIntent.amount,
 			tax,
 			settlementExcess:
-				quantizeToShillingMinorUnits(paymentIntent.amount) -
+				quantizeForProvider(profile, paymentIntent.amount) -
 				paymentIntent.amount,
 			sourceId,
+			clearingAccount: profile.clearingAccount,
 		}),
 	);
 };

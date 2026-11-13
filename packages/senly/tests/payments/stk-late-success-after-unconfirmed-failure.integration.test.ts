@@ -18,6 +18,7 @@ import {
 import type { SenlyOptions } from "@/core/types/init";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -99,6 +100,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				kit.internalAdapter,
 				queues,
 				{
+					paymentRegistry: createTestPaymentRegistry(),
 					before: new Date(Date.now() - 5 * 60_000),
 					limit: 100,
 				},

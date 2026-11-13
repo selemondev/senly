@@ -29,17 +29,7 @@ const filterParameters = [
 		name: "account",
 		in: "query",
 		required: false,
-		schema: {
-			type: "string",
-			enum: [
-				"MPESA_CLEARING",
-				"CUSTOMER_RECEIVABLE",
-				"REVENUE",
-				"REFUNDS_PAYABLE",
-				"CREDITS_LIABILITY",
-				"VAT_PAYABLE",
-			],
-		},
+		schema: { type: "string", minLength: 1, maxLength: 64 },
 		description: "Only entries posted to this ledger account.",
 	},
 	{

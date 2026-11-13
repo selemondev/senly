@@ -60,8 +60,6 @@ export const usageAggregationType = pgEnum("usage_aggregation_type", [
 	"AVG",
 ]);
 
-export const providerType = pgEnum("provider_type", ["DARAJA"]);
-
 export const discountType = pgEnum("discount_type", [
 	"PERCENTAGE",
 	"FIXED_AMOUNT",
@@ -211,16 +209,6 @@ export const refundStatus = pgEnum("refund_status", [
 	"SUCCEEDED",
 	"FAILED",
 	"CANCELED",
-]);
-
-export const ledgerAccount = pgEnum("ledger_account", [
-	"MPESA_CLEARING",
-	"CUSTOMER_RECEIVABLE",
-	"REVENUE",
-	"REFUNDS_PAYABLE",
-	"CREDITS_LIABILITY",
-	"VAT_PAYABLE",
-	"CUSTOMER_BALANCE",
 ]);
 
 export const ledgerDirection = pgEnum("ledger_direction", ["DEBIT", "CREDIT"]);

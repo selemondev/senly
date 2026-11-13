@@ -682,6 +682,7 @@ export const reclaimReturnedRefundBalance = async (
 		refundId: string;
 		paymentIntentId: string;
 		amount: number;
+		clearingAccount?: string;
 	},
 	writer: CustomerBalanceWriter,
 ): Promise<{ reclaimed: number; event: EventResponse | null }> =>
@@ -707,7 +708,12 @@ export const reclaimReturnedRefundBalance = async (
 				adapter,
 				customer,
 				{ ...movement, amount: -reclaimed },
-				(sourceId) => refundReclaimedPosting({ amount: reclaimed, sourceId }),
+				(sourceId) =>
+					refundReclaimedPosting({
+						amount: reclaimed,
+						sourceId,
+						clearingAccount: input.clearingAccount,
+					}),
 				writer,
 			);
 			return { reclaimed, event };

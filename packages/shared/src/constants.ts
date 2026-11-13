@@ -23,8 +23,13 @@ export const PaymentProviders = {
 	DARAJA: "DARAJA",
 } as const;
 
-export type PaymentProvider =
-	(typeof PaymentProviders)[keyof typeof PaymentProviders];
+export const PROVIDER_ID_PATTERN = /^[A-Z][A-Z0-9_]{1,31}$/;
+
+export const isProviderId = (value: unknown): value is PaymentProvider =>
+	typeof value === "string" && PROVIDER_ID_PATTERN.test(value);
+
+/** A provider ID: the built-in `DARAJA` or the ID of a provider that a plugin registers. */
+export type PaymentProvider = string;
 
 export const DEFAULT_PAYMENT_PROVIDER = PaymentProviders.DARAJA;
 

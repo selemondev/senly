@@ -18,12 +18,7 @@ import {
 } from "drizzle-orm/pg-core";
 import { uuidv7 } from "uuidv7";
 
-import {
-	currencyType,
-	providerType,
-	transactionStatus,
-	transactionType,
-} from "../enums";
+import { currencyType, transactionStatus, transactionType } from "../enums";
 import { customerSchema } from "./customers";
 import { paymentIntentSchema } from "./invoices__payment-intents";
 
@@ -40,7 +35,7 @@ export const transactionSchema: any = pgTable(
 		currency: currencyType("currency").notNull().default("KES"),
 		type: transactionType("type").notNull().default("PAYMENT"),
 		status: transactionStatus("status").notNull().default("PENDING"),
-		paymentProvider: providerType("payment_provider")
+		paymentProvider: varchar("payment_provider", { length: 32 })
 			.notNull()
 			.default("DARAJA"),
 		providerReference: varchar("provider_reference", { length: 255 }).notNull(),

@@ -12,13 +12,16 @@ import {
 	selectStaleRefunds,
 	sweepIntent,
 } from "@/core/payments/status-sweeper";
+import { testProviderBase } from "@/test-support/provider-fixtures";
 
 const NOW = 1_000_000_000_000;
 
 const providerWithStatus = (
 	status: TransactionStatus | null,
 ): PaymentProvider => ({
-	id: "DARAJA" as PaymentProvider["id"],
+	...testProviderBase("DARAJA"),
+	displayName: "M-PESA",
+	accountId: "default",
 	capabilities: () => [],
 	supports: () => true,
 	initiate: async () => {},

@@ -16,6 +16,7 @@ import type {
 import { initGetFieldName } from "@/core/types/db/get-field-name";
 import type { SenlyOptions } from "@/core/types/init";
 
+import { LIKE_ESCAPE_CHARACTER, likeLiteral } from "../like-literal";
 import { createSavepointRunner } from "../savepoint";
 
 const json = <T>(value: T): RawBuilder<T> => {
@@ -64,7 +65,7 @@ const buildExpression = (
 		case "starts_with":
 			return eb(qualifiedField, "like", `${value}%`);
 		case "ends_with":
-			return eb(qualifiedField, "like", `%${value}`);
+			return sql<boolean>`${sql.ref(qualifiedField)} like ${`%${likeLiteral(value)}`} escape ${LIKE_ESCAPE_CHARACTER}`;
 		case "eq":
 			return value === null
 				? eb(qualifiedField, "is", null)

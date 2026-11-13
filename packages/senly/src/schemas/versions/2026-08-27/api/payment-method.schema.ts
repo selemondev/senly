@@ -2,16 +2,14 @@ import {
 	KENYAN_PHONE_MESSAGE,
 	KENYAN_PHONE_PATTERN,
 	PaymentProviders,
-	Providers,
 } from "@senly/shared";
 import * as z from "zod";
 
 import { metadataSchema } from "@/core/utils/metadata";
+import { providerIdSchema } from "@/core/utils/provider-id";
 import { publicIdSchema } from "@/core/utils/public-id";
 
-const PaymentProviderSchema = z.enum(
-	Object.values(Providers) as [string, ...string[]],
-);
+const PaymentProviderSchema = providerIdSchema;
 const CustomerIdSchema = publicIdSchema("cus");
 const PaymentMethodIdSchema = publicIdSchema("pm");
 const PhoneNumberSchema = z

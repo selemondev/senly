@@ -38,6 +38,7 @@ import { createAdapterFactory } from "@/core/types/db/adapter-factory.interface"
 import type { SenlyOptions } from "@/core/types/init";
 
 import type { SchemaIR } from "../../runtime/drizzle-ir";
+import { LIKE_ESCAPE_CHARACTER, likeLiteral } from "../like-literal";
 import { createSavepointRunner } from "../savepoint";
 
 export type DB = DatabaseConnection;
@@ -297,7 +298,9 @@ export const drizzleAdapter = (
 					}
 					if (w.operator === "contains") return like(column, `%${w.value}%`);
 					if (w.operator === "starts_with") return like(column, `${w.value}%`);
-					if (w.operator === "ends_with") return like(column, `%${w.value}`);
+					if (w.operator === "ends_with") {
+						return sql`${column} like ${`%${likeLiteral(w.value)}`} escape ${LIKE_ESCAPE_CHARACTER}`;
+					}
 					if (w.operator === "lt") return lt(column, w.value);
 					if (w.operator === "lte") return lte(column, w.value);
 					if (w.operator === "gt") return gt(column, w.value);

@@ -26,11 +26,7 @@ export const agentQuoteSchema = defineTable(
 			.default("KES")
 			.notNull(),
 		provider: column
-			.enum(
-				"provider",
-				Object.values(PaymentProviders) as [string, ...string[]],
-				{ enumName: "provider_type" },
-			)
+			.string("provider", { length: 32 })
 			.default(PaymentProviders.DARAJA)
 			.notNull(),
 		status: column

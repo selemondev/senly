@@ -16,7 +16,6 @@ import {
 	PaymentIntentStatus,
 	PaymentProviders,
 	Price,
-	Providers,
 	SubscriptionScheduleStatus,
 	SubscriptionStatus,
 	Transaction,
@@ -30,6 +29,7 @@ import z from "zod";
 import { realClock } from "@/core/context/clock";
 import { PARTIAL_PAYMENTS_SETTINGS } from "@/core/invoices/partial-payments";
 import type { SenlyDBSchema } from "@/core/types/db/db.interface";
+import { providerIdSchema } from "@/core/utils/provider-id";
 
 import { mergeCanonicalTableMetadata } from "./canonical-table-metadata";
 
@@ -166,8 +166,8 @@ const getLegacyTables = (): SenlyDBSchema => {
 					fieldName: "allowed_providers",
 					defaultValue: [PaymentProviders.DARAJA],
 					validator: {
-						input: z.array(z.enum(PaymentProviders)).min(1).optional(),
-						output: z.array(z.enum(PaymentProviders)),
+						input: z.array(providerIdSchema).min(1).optional(),
+						output: z.array(providerIdSchema),
 					},
 				},
 				requiredApprovals: {
@@ -301,8 +301,8 @@ const getLegacyTables = (): SenlyDBSchema => {
 					fieldName: "provider",
 					defaultValue: PaymentProviders.DARAJA,
 					validator: {
-						input: z.enum(Providers).optional(),
-						output: z.enum(Providers),
+						input: providerIdSchema.optional(),
+						output: providerIdSchema,
 					},
 				},
 				status: {
@@ -483,8 +483,8 @@ const getLegacyTables = (): SenlyDBSchema => {
 					fieldName: "provider",
 					defaultValue: PaymentProviders.DARAJA,
 					validator: {
-						input: z.enum(Providers).optional(),
-						output: z.enum(Providers),
+						input: providerIdSchema.optional(),
+						output: providerIdSchema,
 					},
 				},
 				status: {
@@ -920,8 +920,8 @@ const getLegacyTables = (): SenlyDBSchema => {
 					sortable: true,
 					defaultValue: PaymentProviders.DARAJA,
 					validator: {
-						input: z.enum(Providers).optional(),
-						output: z.enum(Providers),
+						input: providerIdSchema.optional(),
+						output: providerIdSchema,
 					},
 				},
 
@@ -4878,8 +4878,8 @@ const getLegacyTables = (): SenlyDBSchema => {
 					defaultValue: PaymentProviders.DARAJA,
 					sortable: true,
 					validator: {
-						input: z.enum(Providers).optional(),
-						output: z.enum(Providers),
+						input: providerIdSchema.optional(),
+						output: providerIdSchema,
 					},
 				},
 
@@ -5157,8 +5157,8 @@ const getLegacyTables = (): SenlyDBSchema => {
 					defaultValue: PaymentProviders.DARAJA,
 					sortable: true,
 					validator: {
-						input: z.enum(Providers).optional(),
-						output: z.enum(Providers),
+						input: providerIdSchema.optional(),
+						output: providerIdSchema,
 					},
 				},
 
@@ -5300,8 +5300,8 @@ const getLegacyTables = (): SenlyDBSchema => {
 					defaultValue: PaymentProviders.DARAJA,
 					sortable: true,
 					validator: {
-						input: z.enum(Providers).optional(),
-						output: z.enum(Providers),
+						input: providerIdSchema.optional(),
+						output: providerIdSchema,
 					},
 				},
 

@@ -129,6 +129,32 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			await insertLeg({ ...clearing, account: "REVENUE" });
 		});
 
+		it("an account whose name only ends in CLEARING is not a clearing account", async () => {
+			const lookalike = {
+				account: "FAKEPAYXCLEARING",
+				source_type: "payment_intent",
+				source_id: `pi_${uuidv7()}`,
+			};
+			await insertLeg(lookalike);
+			await insertLeg(lookalike);
+		});
+
+		it("one clearing leg per source for a provider's own clearing account", async () => {
+			const sourceId = `pi_${uuidv7()}`;
+			const clearing = {
+				account: "FAKEPAY_CLEARING",
+				source_type: "payment_intent",
+				source_id: sourceId,
+			};
+			const racing = await Promise.allSettled(
+				Array.from({ length: 10 }, () => insertLeg(clearing)),
+			);
+			expect(
+				racing.filter((result) => result.status === "fulfilled"),
+			).toHaveLength(1);
+			await insertLeg({ ...clearing, account: "REVENUE" });
+		});
+
 		it("posted ledger legs and succeeded refunds cannot be changed or deleted", async () => {
 			const legId = uuidv7();
 			await insertLeg({
