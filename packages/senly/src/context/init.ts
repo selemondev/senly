@@ -23,6 +23,7 @@ import {
 	createSimulatedDarajaClient,
 	deliverToSenly,
 } from "../providers/daraja/simulator";
+import { loadBullmq } from "../queue/bullmq";
 import { createQueues } from "../queue/queues/queue.config";
 import { registerScheduledJobs } from "../queue/scheduler";
 import { createWorkers, shutdownWorkers } from "../queue/workers/worker.config";
@@ -92,6 +93,8 @@ const startSenly = async <Options extends SenlyOptions>(
 	running: RunningSenly,
 ): Promise<PaymentContext<Options>> => {
 	running.own(flushRuntimeLogs);
+	await loadBullmq();
+	await options.storage?.preload?.();
 	resetRedis();
 	const redisConnection = initializeRedis(options.redis);
 

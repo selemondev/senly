@@ -1,12 +1,6 @@
 import { Readable } from "node:stream";
 
-import {
-	DeleteObjectCommand,
-	GetObjectCommand,
-	PutObjectCommand,
-	S3Client,
-} from "@aws-sdk/client-s3";
-import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
+import type { S3Client } from "@aws-sdk/client-s3";
 
 import type {
 	StorageAdapter,
@@ -14,7 +8,30 @@ import type {
 	StorageSignedUrlOptions,
 } from "@/core/types/storage";
 
+import { importOptionalPackage } from "../utils/optional-package";
+
 const DEFAULT_EXPIRES_SECONDS = 300;
+
+const PURPOSE = "S3 storage";
+
+const loadS3 = () =>
+	importOptionalPackage(
+		"@aws-sdk/client-s3",
+		PURPOSE,
+		() => import("@aws-sdk/client-s3"),
+	);
+
+const loadPresigner = () =>
+	importOptionalPackage(
+		"@aws-sdk/s3-request-presigner",
+		PURPOSE,
+		() => import("@aws-sdk/s3-request-presigner"),
+	);
+
+/** STRUCTURAL: an `S3Client` from `@aws-sdk/client-s3`, typed by shape so the SDK stays an optional package in declarations. */
+export interface S3ClientLike {
+	send: (...args: never[]) => unknown;
+}
 
 export interface S3StorageConfig {
 	bucket: string;
@@ -30,7 +47,7 @@ export interface S3StorageConfig {
 		sessionToken?: string;
 	};
 	keyPrefix?: string;
-	client?: S3Client;
+	client?: S3ClientLike;
 }
 
 /** Storage adapter for S3 and S3-compatible buckets, serving downloads through presigned GET URLs. */
@@ -38,21 +55,35 @@ export const s3StorageAdapter = (config: S3StorageConfig): StorageAdapter => {
 	if (!config.bucket) {
 		throw new Error("s3StorageAdapter: `bucket` is required");
 	}
-	const client =
-		config.client ??
-		new S3Client({
+
+	// Trade-off: the SDK loads on first use so apps that never touch storage need no AWS packages.
+	// SAFETY: the caller passes an `S3Client`, which `S3ClientLike` describes.
+	let client = config.client as S3Client | undefined;
+	const getClient = async (): Promise<S3Client> => {
+		if (client) return client;
+		const { S3Client: Client } = await loadS3();
+		client = new Client({
 			region: config.region,
 			endpoint: config.endpoint,
 			forcePathStyle: config.forcePathStyle,
 			credentials: config.credentials,
 		});
+		return client;
+	};
 
 	const prefix = config.keyPrefix ?? "";
 	const fullKey = (key: string): string => `${prefix}${key}`;
 
 	return {
+		async preload(): Promise<void> {
+			await Promise.all([loadS3(), loadPresigner()]);
+		},
+
 		async put(input: StoragePutInput): Promise<void> {
-			await client.send(
+			const { PutObjectCommand } = await loadS3();
+			await (
+				await getClient()
+			).send(
 				new PutObjectCommand({
 					Bucket: config.bucket,
 					Key: fullKey(input.key),
@@ -70,6 +101,8 @@ export const s3StorageAdapter = (config: S3StorageConfig): StorageAdapter => {
 			key: string,
 			options?: StorageSignedUrlOptions,
 		): Promise<string> {
+			const { GetObjectCommand } = await loadS3();
+			const { getSignedUrl } = await loadPresigner();
 			const command = new GetObjectCommand({
 				Bucket: config.bucket,
 				Key: fullKey(key),
@@ -77,13 +110,16 @@ export const s3StorageAdapter = (config: S3StorageConfig): StorageAdapter => {
 					? `attachment; filename="${options.downloadFilename.replace(/"/g, "")}"`
 					: undefined,
 			});
-			return getSignedUrl(client, command, {
+			return getSignedUrl(await getClient(), command, {
 				expiresIn: options?.expiresInSeconds ?? DEFAULT_EXPIRES_SECONDS,
 			});
 		},
 
 		async delete(key: string): Promise<void> {
-			await client.send(
+			const { DeleteObjectCommand } = await loadS3();
+			await (
+				await getClient()
+			).send(
 				new DeleteObjectCommand({
 					Bucket: config.bucket,
 					Key: fullKey(key),

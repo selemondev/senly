@@ -48,7 +48,6 @@ import {
 	TransactionStatus,
 } from "@senly/shared";
 import type { Job } from "bullmq";
-import { DelayedError, UnrecoverableError } from "bullmq";
 import * as z from "zod";
 
 import {
@@ -319,6 +318,7 @@ import { getCurrentUnixTimestamp } from "@/core/utils/time";
 import type { ApiVersion } from "@/core/utils/version";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 
+import { delayedError, unrecoverableError } from "../bullmq";
 import {
 	enqueueEmail,
 	enqueueInvoiceAutoCharge,
@@ -723,7 +723,7 @@ const resolveRowDarajaClient = (
 		return darajaClientFor(testClockId);
 	} catch (error) {
 		if (!(error instanceof TestClocksDisabledError)) throw error;
-		throw Object.assign(new UnrecoverableError(error.message), {
+		throw Object.assign(unrecoverableError(error.message), {
 			errorCode: error.errorCode,
 		});
 	}
@@ -899,7 +899,7 @@ const pushStk = async (
 		}
 
 		if (isFinalProviderRefusal(err)) {
-			throw Object.assign(new UnrecoverableError(err.message), { cause: err });
+			throw Object.assign(unrecoverableError(err.message), { cause: err });
 		}
 		throw err;
 	}
@@ -4791,7 +4791,7 @@ const autoChargeInvoice = async (
 		}
 		if (windowAt.getTime() > at.getTime()) {
 			await job.moveToDelayed(windowAt.getTime(), token);
-			throw new DelayedError();
+			throw delayedError();
 		}
 	}
 
@@ -6716,7 +6716,7 @@ const retrySubscriptionPayment = async (
 		}
 		if (subscription.test_clock_id) return;
 		await job.moveToDelayed(windowAt.getTime(), token);
-		throw new DelayedError();
+		throw delayedError();
 	}
 
 	await internalAdapter.updateInvoicePaymentAttempt(data.invoice_id, {
@@ -7075,7 +7075,7 @@ const cancelSubscriptionJob = async (
 				error: getErrorMeta(refusal),
 			}),
 		});
-		throw new UnrecoverableError(refusal.message);
+		throw unrecoverableError(refusal.message);
 	}
 
 	await runWorkerResourceTransitionEffects({

@@ -1,5 +1,6 @@
 import type { SchemaInput } from "@senly/schema/engine";
 
+import { importOptionalPackage } from "../../utils/optional-package";
 import type { DatabaseRuntime } from "./database-runtime";
 import type { SchemaIR } from "./drizzle-ir";
 import { createDrizzleRuntime } from "./drizzle-runtime";
@@ -20,7 +21,11 @@ export const createMySqlRuntime = async (
 	pool: MySqlPool,
 	options: MySqlRuntimeOptions = {},
 ): Promise<DatabaseRuntime> => {
-	const { drizzle } = await import("drizzle-orm/mysql2");
+	const { drizzle } = await importOptionalPackage(
+		"mysql2",
+		"The MySQL database runtime",
+		() => import("drizzle-orm/mysql2"),
+	);
 	const db = drizzle({ client: pool as never });
 	return createDrizzleRuntime(db, {
 		provider: "mysql",

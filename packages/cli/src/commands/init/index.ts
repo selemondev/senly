@@ -46,6 +46,7 @@ import {
 	planInit,
 	readDependencies,
 	renderTree,
+	RUNTIME_ONLY_PACKAGES,
 } from "./plan";
 import { isValidAppName, needsScaffold, scaffoldApp } from "./scaffold";
 import type { ScaffoldFramework } from "./scaffold-commands";
@@ -758,6 +759,7 @@ export const createInit = ({
 						plan.billing === "" ? cwd : dirname(resolve(cwd, plan.billing));
 					const missing: string[] = [];
 					for (const name of plan.install.packages) {
+						if (RUNTIME_ONLY_PACKAGES.includes(name)) continue;
 						if (!(await resolvable(from, name))) missing.push(name);
 					}
 					if (missing.length > 0) {
