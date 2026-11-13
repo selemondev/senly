@@ -703,7 +703,7 @@ const customerStateGrantSchema = z.object({
 		z.object({
 			kind: z.literal("subscription"),
 			subscriptionId: z.string(),
-			status: z.enum(["ACTIVE", "TRIALING", "PAST_DUE", "PAUSED"]),
+			status: z.enum(["ACTIVE", "TRIALING", "PAST_DUE"]),
 			currentPeriodEnd: z.string(),
 			cancelAtPeriodEnd: z.boolean(),
 		}),

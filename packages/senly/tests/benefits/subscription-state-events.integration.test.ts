@@ -24,6 +24,7 @@ import {
 } from "vitest";
 
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
+import { setEntitlementOverride } from "@/core/api/routes/subscriptions/entitlement-overrides";
 import {
 	cancelSubscription,
 	createSubscription,
@@ -48,6 +49,7 @@ import {
 	meterCreateSchema,
 	priceCreateSchema,
 	productCreateRequestSchema,
+	usageAlertCreateSchema,
 } from "@/core/schemas";
 import { resolveDunningConfig } from "@/core/subscriptions/retry-policy";
 import type { PaymentContext } from "@/core/types/context";
@@ -900,6 +902,321 @@ describe.skipIf(skip !== null)(
 
 				expect(await deadlocks()).toBe(deadlocksBefore);
 			}, 120_000);
+		});
+
+		describe("paused subscriptions", () => {
+			const seedMeteredBenefitSubscription = async () => {
+				seq += 1;
+				const key = `${Date.now()}_${seq}`;
+				const meter = await kit.internalAdapter.createMeter(
+					meterCreateSchema.parse({
+						name: `Pause calls ${key}`,
+						slug: `pause_calls_${key}`,
+						event_name: `pause.calls.${key}`,
+						aggregation: UsageAggregation.SUM,
+						aggregation_property: "quantity",
+						active: true,
+					}),
+				);
+				const product = await kit.internalAdapter.createProduct(
+					productCreateRequestSchema.parse({
+						name: `Pause plan ${key}`,
+						type: Product.SERVICE,
+					}),
+				);
+				const price = await kit.internalAdapter.createPrice(
+					priceCreateSchema.parse({
+						product_id: product.id,
+						meter_id: meter.id,
+						unit_amount: 100,
+						currency: Currency.KES,
+						type: Price.METERED,
+						pricing_model: Model.PER_UNIT,
+						usage_aggregation: UsageAggregation.SUM,
+						billing_interval: "MONTH",
+						billing_interval_count: 1,
+					}),
+				);
+				const customer = await kit.internalAdapter.createCustomer({
+					email: `pause-benefits-${key}@example.com`,
+					first_name: "Wambui",
+					phone_number: `+2547${String(seq).padStart(8, "0")}`,
+				});
+				const subscription = await kit.internalAdapter.createSubscription({
+					customer_id: customer.id,
+					items: [{ price_id: price.id, quantity: 1 }],
+					collection_method: CollectionMethod.SEND_INVOICE,
+					days_until_due: 7,
+					cancel_at_period_end: false,
+				});
+				const periodStart = new Date(Date.now() - 10 * DAY_MS);
+				periodStart.setUTCMilliseconds(0);
+				await kit.pool.query(
+					`update subscriptions
+					   set status = 'ACTIVE', current_period_start = $2, current_period_end = $3
+					 where id = $1`,
+					[
+						stripPrefix(subscription.id),
+						periodStart,
+						new Date(Date.now() + 20 * DAY_MS),
+					],
+				);
+				const benefit = await kit.internalAdapter.createBenefit({
+					type: BenefitType.CUSTOM,
+					name: `Pause benefit ${key}`,
+					slug: `pause-benefit-${key}`,
+					properties: {},
+				});
+				await kit.internalAdapter.attachProductBenefit(product.id, benefit.id);
+				await grantBenefitsForPurchase(context, {
+					customerId: customer.id,
+					productIds: [product.id],
+					subscriptionId: subscription.id,
+				});
+				const alert = await kit.internalAdapter.createUsageAlert(
+					usageAlertCreateSchema.parse({
+						customer_id: customer.id,
+						meter_id: meter.id,
+						limit: 100,
+						stop_at_limit: true,
+					}),
+				);
+				return {
+					customer,
+					subscription,
+					alert,
+					periodStartUnix: Math.floor(periodStart.getTime() / 1000),
+				};
+			};
+
+			const grantedCount = async (customerId: string, subscriptionId: string) =>
+				(
+					await kit.internalAdapter.findGrantedBenefitGrantsForScope(
+						customerId,
+						subscriptionId,
+					)
+				).length;
+
+			const alertPeriodStart = async (customerId: string, alertId: string) =>
+				(await kit.internalAdapter.findUsageLimits(customerId)).find(
+					(limit) => limit.usage_alert_id === alertId,
+				)?.period_start;
+
+			test("pausing revokes benefit grants and detaches usage alerts, resuming grants again", async () => {
+				const { customer, subscription, alert, periodStartUnix } =
+					await seedMeteredBenefitSubscription();
+				expect(await grantedCount(customer.id, subscription.id)).toBe(1);
+				expect(await alertPeriodStart(customer.id, alert.id)).toBe(
+					periodStartUnix,
+				);
+
+				const paused = await invoke(pauseSubscription(rateLimiters), {
+					method: "POST",
+					params: { id: subscription.id },
+					body: { pause_behavior: "KEEP_AS_DRAFT" },
+				});
+
+				expect(paused.status).toBe(200);
+				expect(await grantedCount(customer.id, subscription.id)).toBe(0);
+				expect(await alertPeriodStart(customer.id, alert.id)).not.toBe(
+					periodStartUnix,
+				);
+
+				const resumed = await invoke(resumeSubscription(rateLimiters), {
+					method: "POST",
+					params: { id: subscription.id },
+					body: { proration_behavior: "NONE" },
+				});
+
+				expect(resumed.status).toBe(200);
+				expect(await grantedCount(customer.id, subscription.id)).toBe(1);
+				expect(await alertPeriodStart(customer.id, alert.id)).toBe(
+					periodStartUnix,
+				);
+			});
+
+			test("a scheduled pause and resume revoke and grant again", async () => {
+				const { customer, subscription } =
+					await seedMeteredBenefitSubscription();
+
+				await handleSubscriptionPause(
+					context,
+					job("pause-benefits", {
+						type: "pause",
+						data: { subscription_id: subscription.id },
+					} as SubscriptionJobData),
+					kit.internalAdapter,
+					kit.adapter,
+					DEFAULT_VERSION,
+				);
+				expect(await grantedCount(customer.id, subscription.id)).toBe(0);
+
+				await kit.pool.query(
+					"update subscriptions set resumes_at = $2 where id = $1",
+					[stripPrefix(subscription.id), new Date(Date.now() - 1000)],
+				);
+				await handleSubscriptionResume(
+					context,
+					job("resume-benefits", {
+						type: "resume",
+						data: { subscription_id: subscription.id },
+					} as SubscriptionJobData),
+					kit.internalAdapter,
+					queues,
+					kit.adapter,
+					DEFAULT_VERSION,
+				);
+				expect(await grantedCount(customer.id, subscription.id)).toBe(1);
+			});
+
+			test("an entitlement override on a paused subscription is refused", async () => {
+				const { subscription } = await seedMeteredBenefitSubscription();
+				await invoke(pauseSubscription(rateLimiters), {
+					method: "POST",
+					params: { id: subscription.id },
+					body: { pause_behavior: "KEEP_AS_DRAFT" },
+				});
+
+				await expect(
+					invoke(setEntitlementOverride(rateLimiters), {
+						method: "PUT",
+						params: { id: subscription.id },
+						body: { key: "seats", limit: 5 },
+					}),
+				).rejects.toMatchObject({
+					cause: {
+						errorCode: "ENTITLEMENT_OVERRIDE_SUBSCRIPTION_NOT_LIVE",
+						statusCode: 409,
+					},
+				});
+			});
+
+			const seedCreditsSubscriptionWithEndedPeriod = async () => {
+				seq += 1;
+				const key = `${Date.now()}_${seq}`;
+				const externalId = `ext-pause-${key}`;
+				const meter = await kit.internalAdapter.createMeter(
+					meterCreateSchema.parse({
+						name: `Pause credit calls ${key}`,
+						slug: `pause_credit_calls_${key}`,
+						event_name: `pause.credit.calls.${key}`,
+						aggregation: UsageAggregation.SUM,
+						aggregation_property: "quantity",
+						active: true,
+					}),
+				);
+				const product = await kit.internalAdapter.createProduct(
+					productCreateRequestSchema.parse({
+						name: `Pause credit plan ${key}`,
+						type: Product.SERVICE,
+					}),
+				);
+				const price = await kit.internalAdapter.createPrice(
+					priceCreateSchema.parse({
+						product_id: product.id,
+						meter_id: meter.id,
+						unit_amount: 100,
+						currency: Currency.KES,
+						type: Price.METERED,
+						pricing_model: Model.PER_UNIT,
+						usage_aggregation: UsageAggregation.SUM,
+						billing_interval: "MONTH",
+						billing_interval_count: 1,
+					}),
+				);
+				const customer = await kit.internalAdapter.createCustomer({
+					email: `pause-credits-${key}@example.com`,
+					first_name: "Wambui",
+					phone_number: `+2547${String(seq).padStart(8, "0")}`,
+					external_id: externalId,
+				});
+				const subscription = await kit.internalAdapter.createSubscription({
+					customer_id: customer.id,
+					items: [{ price_id: price.id, quantity: 1 }],
+					collection_method: CollectionMethod.SEND_INVOICE,
+					days_until_due: 7,
+					cancel_at_period_end: false,
+				});
+				await kit.pool.query(
+					`update subscriptions
+					   set status = 'ACTIVE', current_period_start = $2, current_period_end = $3
+					 where id = $1`,
+					[
+						stripPrefix(subscription.id),
+						new Date(Date.now() - 40 * DAY_MS),
+						new Date(Date.now() - 10 * DAY_MS),
+					],
+				);
+				await kit.internalAdapter.createUsageEvent({
+					external_customer_id: externalId,
+					event_name: meter.event_name,
+					properties: { quantity: 7 },
+					idempotency_key: `usage-${key}`,
+					timestamp: new Date(Date.now() - 20 * DAY_MS),
+				});
+				const benefit = await kit.internalAdapter.createBenefit({
+					type: BenefitType.CREDITS,
+					name: `Pause credits ${key}`,
+					slug: `pause-credits-${key}`,
+					properties: { meter_slug: meter.slug, units: 100 },
+				});
+				await kit.internalAdapter.attachProductBenefit(product.id, benefit.id);
+				await grantBenefitsForPurchase(context, {
+					customerId: customer.id,
+					productIds: [product.id],
+					subscriptionId: subscription.id,
+				});
+				return { customer, subscription };
+			};
+
+			const consumedUnits = async (customerId: string) => {
+				const { rows } = await kit.pool.query<{ amount: number }>(
+					"select amount from customer_meter_credit_consumptions where customer_id = $1",
+					[stripPrefix(customerId)],
+				);
+				return rows.map((row) => Number(row.amount));
+			};
+
+			test("a paused subscription keeps its credits so the renewal invoice at resume spends them", async () => {
+				const { customer, subscription } =
+					await seedCreditsSubscriptionWithEndedPeriod();
+				expect(await grantedCount(customer.id, subscription.id)).toBe(1);
+
+				await invoke(pauseSubscription(rateLimiters), {
+					method: "POST",
+					params: { id: subscription.id },
+					body: { pause_behavior: "KEEP_AS_DRAFT" },
+				});
+				expect(await grantedCount(customer.id, subscription.id)).toBe(1);
+
+				const resumed = await invoke(resumeSubscription(rateLimiters), {
+					method: "POST",
+					params: { id: subscription.id },
+					body: { proration_behavior: "NONE" },
+				});
+
+				expect(resumed.status).toBe(200);
+				expect(await consumedUnits(customer.id)).toEqual([7]);
+			});
+
+			test("a paused subscription keeps its credits so the final invoice at cancel spends them", async () => {
+				const { customer, subscription } =
+					await seedCreditsSubscriptionWithEndedPeriod();
+				await invoke(pauseSubscription(rateLimiters), {
+					method: "POST",
+					params: { id: subscription.id },
+					body: { pause_behavior: "KEEP_AS_DRAFT" },
+				});
+
+				const canceled = await invoke(cancelSubscription(rateLimiters), {
+					method: "POST",
+					params: { id: subscription.id },
+					body: { cancel_at_period_end: false, prorate: false },
+				});
+
+				expect(canceled.status).toBe(200);
+				expect(await consumedUnits(customer.id)).toEqual([7]);
+			});
 		});
 
 		describe("fulfillment sweep", () => {

@@ -104,7 +104,7 @@ const requireSubscription = async (
 
 const notLive = (subscriptionId: string, status: string) =>
 	new ApiError(
-		`Subscription '${subscriptionId}' is '${status}', and only ACTIVE, TRIALING, PAST_DUE or PAUSED subscriptions take limit overrides`,
+		`Subscription '${subscriptionId}' is '${status}', and only ACTIVE, TRIALING or PAST_DUE subscriptions take limit overrides`,
 		"ENTITLEMENT_OVERRIDE_SUBSCRIPTION_NOT_LIVE",
 		409,
 		{ status },
