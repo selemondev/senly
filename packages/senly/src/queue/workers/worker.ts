@@ -3759,6 +3759,7 @@ const handleRefundResultDurable = async (
 };
 
 const recordRemainderAsExternalReversal = async (
+	context: PaymentContext,
 	internalAdapter: InternalAdapter,
 	adapter: DBAdapter,
 	paymentIntentId: string,
@@ -3777,6 +3778,18 @@ const recordRemainderAsExternalReversal = async (
 		(transaction) => transaction.type === Transaction.PAYMENT,
 	)?.provider_reference;
 	if (!receipt) return [];
+	if (await internalAdapter.findRefundByProviderReference(receipt)) {
+		context.logger.warn(
+			"Daraja reversal already recorded for the payment receipt; left the remaining amount unrecorded",
+			{
+				code: "DARAJA_REVERSAL_NOT_RECORDED",
+				reason: "recorded_partially",
+				unrecordedAmount: remainder,
+				paymentIntentId: intent.id,
+			},
+		);
+		return [];
+	}
 	return (
 		await recordExternalReversal(
 			internalAdapter,
@@ -4283,6 +4296,7 @@ const applyRefundResult = async (
 					);
 					if (data.result_code === DARAJA_REVERSAL_ALREADY_REVERSED) {
 						externalReversalEvents = await recordRemainderAsExternalReversal(
+							context,
 							internalAdapter,
 							adapter,
 							refund.payment_intent_id,
