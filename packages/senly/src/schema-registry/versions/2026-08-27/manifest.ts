@@ -62,6 +62,7 @@ export default defineTableVersionManifest({
 		"invoice_number_sequences",
 		"entitlement_overrides",
 		"customer_portal_sessions",
+		"benefit_portal_sessions",
 		"usage_alerts",
 		"payment_links",
 		"credit_notes",

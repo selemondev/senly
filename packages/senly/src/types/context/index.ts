@@ -49,6 +49,7 @@ import type {
 	CustomerBalanceWriter,
 	InvoiceFinalizationBalance,
 } from "@/core/customer-balance";
+import type { BenefitPortalSessionMethods } from "@/core/db/adapters/internal/benefit-portal-sessions";
 import type { CustomerPortalSessionMethods } from "@/core/db/adapters/internal/customer-portal-sessions";
 import type { AsyncLocalStorage } from "@/core/hooks";
 import type { PartialPaymentsSetting } from "@/core/invoices/partial-payments";
@@ -493,9 +494,8 @@ export type UsageWriteOptions = {
 	onUsageAlertsMeasured?: (evaluations: UsageAlertEvaluation[]) => void;
 };
 
-export interface InternalAdapter<
-	_Options extends SenlyOptions = SenlyOptions,
-> extends CustomerPortalSessionMethods {
+export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
+	extends CustomerPortalSessionMethods, BenefitPortalSessionMethods {
 	createAgentIdentity(
 		identity: AgentIdentityCreateRequest,
 	): Promise<AgentIdentityRecord>;

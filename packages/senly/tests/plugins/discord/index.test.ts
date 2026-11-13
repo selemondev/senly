@@ -11,6 +11,13 @@ import { createStagedTransaction } from "@/test-support/staged-transaction";
 
 const SECRET = "instance-secret-with-plenty-of-entropy-0123456789";
 const CUSTOMER_ID = "cus_01923f3a7c2e70008000000000000001";
+const PORTAL_SESSION_ID = "bps_01923f3a-7c2e-7000-8000-000000000001";
+const PORTAL_EXPIRES_AT = 4_102_444_800;
+const portalTokenFor = (customerSecret: string) =>
+	signBenefitPortalToken(
+		{ sessionId: PORTAL_SESSION_ID, expiresAt: PORTAL_EXPIRES_AT },
+		customerSecret,
+	);
 const BENEFIT_ID = "ben_discord_0001";
 const GRANT_ID = "bgr_discord_0001";
 const FULFILLMENT_ID = "bfl_discord_0001";
@@ -95,6 +102,17 @@ const buildCtx = (
 	let stateVersion = 0;
 
 	const internalAdapter = {
+		findBenefitPortalSessionById: async (id: string) =>
+			id === PORTAL_SESSION_ID
+				? {
+						id,
+						customer_id: CUSTOMER_ID,
+						expires_at: PORTAL_EXPIRES_AT,
+						revoked_at: null,
+					}
+				: null,
+		findCustomerById: async (id: string) =>
+			id === CUSTOMER_ID ? { id, deleted_at: null } : null,
 		updateBenefitFulfillmentStatusIfCurrent: async (
 			id: string,
 			currentStatuses: string[],
@@ -208,7 +226,7 @@ describe("discord oauthCallback", () => {
 			client,
 		});
 
-		const portalToken = signBenefitPortalToken(CUSTOMER_ID, SECRET);
+		const portalToken = portalTokenFor(SECRET);
 		const { state, headers } = startFlow(
 			{
 				portalToken,
@@ -286,7 +304,7 @@ describe("discord oauthCallback", () => {
 			botToken: "bot-token",
 			client,
 		});
-		const portalToken = signBenefitPortalToken(CUSTOMER_ID, SECRET);
+		const portalToken = portalTokenFor(SECRET);
 		const { state, headers } = startFlow(
 			{
 				portalToken,
@@ -337,7 +355,7 @@ describe("discord oauthCallback", () => {
 			botToken: "bot-token",
 			client,
 		});
-		const portalToken = signBenefitPortalToken(CUSTOMER_ID, SECRET);
+		const portalToken = portalTokenFor(SECRET);
 		const { state, headers } = startFlow(
 			{
 				portalToken,
@@ -371,7 +389,7 @@ describe("discord oauthCallback", () => {
 			botToken: "bot-token",
 			client,
 		});
-		const portalToken = signBenefitPortalToken(CUSTOMER_ID, SECRET);
+		const portalToken = portalTokenFor(SECRET);
 		const { state, headers } = startFlow(
 			{
 				portalToken,
@@ -439,7 +457,7 @@ describe("Discord OAuth browser binding", () => {
 		});
 		const endpointTree = plugin.endpoints?.(ctx);
 		if (!endpointTree) throw new Error("missing Discord endpoints");
-		const portalToken = signBenefitPortalToken(CUSTOMER_ID, SECRET);
+		const portalToken = portalTokenFor(SECRET);
 		const callback = (
 			state: string,
 			headers?: Headers,

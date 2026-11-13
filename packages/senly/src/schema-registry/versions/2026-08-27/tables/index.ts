@@ -8,6 +8,7 @@ import { benefitFileSchema } from "./benefit-files";
 import { benefitFulfillmentSchema } from "./benefit-fulfillments";
 import { benefitGrantSchema } from "./benefit-grants";
 import { benefitOauthLinkSchema } from "./benefit-oauth-links";
+import { benefitPortalSessionSchema } from "./benefit-portal-sessions";
 import { benefitSchema } from "./benefits";
 import { checkoutSessionLineItemSchema } from "./checkout-session-line-items";
 import { checkoutSessionSchema } from "./checkout-sessions";
@@ -71,6 +72,7 @@ export { benefitFileSchema } from "./benefit-files";
 export { benefitFulfillmentSchema } from "./benefit-fulfillments";
 export { benefitGrantSchema } from "./benefit-grants";
 export { benefitOauthLinkSchema } from "./benefit-oauth-links";
+export { benefitPortalSessionSchema } from "./benefit-portal-sessions";
 export { benefitSchema } from "./benefits";
 export { checkoutSessionLineItemSchema } from "./checkout-session-line-items";
 export { checkoutSessionSchema } from "./checkout-sessions";
@@ -187,4 +189,5 @@ export const tables_2026_08_27 = {
 	usageAlertSchema: usageAlertSchema,
 	paymentLinkSchema: paymentLinkSchema,
 	creditNoteSchema: creditNoteSchema,
+	benefitPortalSessionSchema: benefitPortalSessionSchema,
 } as const;
