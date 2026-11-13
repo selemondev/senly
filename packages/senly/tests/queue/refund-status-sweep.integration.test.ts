@@ -20,7 +20,6 @@ import {
 
 import type { ProviderCircuitBreakers } from "@/core/circuit-breaker";
 import { stripPrefix } from "@/core/db/utils";
-import { paymentRegistry } from "@/core/payments/registry";
 import { DarajaProviderError } from "@/core/providers/daraja/client";
 import type { DarajaClient } from "@/core/providers/daraja/types";
 import { createQueues } from "@/core/queue/queues/queue.config";
@@ -29,6 +28,7 @@ import type { WorkerInstances } from "@/core/queue/workers/worker.config";
 import { createWorkers } from "@/core/queue/workers/worker.config";
 import type { PaymentContext } from "@/core/types/context";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -44,6 +44,8 @@ const logger = {
 	warn: () => {},
 	error: () => {},
 };
+
+const paymentRegistry = createTestPaymentRegistry();
 
 describe.skipIf(skip !== null)(
 	"refund status sweep (real BullMQ + Postgres)",
@@ -61,7 +63,11 @@ describe.skipIf(skip !== null)(
 			const prefix = `test-refund-sweep-${Math.trunc(process.hrtime()[1]).toString(36)}`;
 			queues = createQueues({ connection: redis.connection, prefix });
 			workers = createWorkers({
-				context: { logger, options: {} } as unknown as PaymentContext,
+				context: {
+					logger,
+					options: {},
+					paymentRegistry,
+				} as unknown as PaymentContext,
 				connection: redis.connection,
 				prefix,
 				adapter: database.adapter,
@@ -249,6 +255,7 @@ describe.skipIf(skip !== null)(
 						logger,
 						options: {},
 						internalQueues: queues,
+						paymentRegistry,
 					} as unknown as PaymentContext,
 					database.internalAdapter,
 					database.adapter,

@@ -9,7 +9,6 @@ import { createEndpointTree } from "../api";
 import { toPaymentEndpoints } from "../api/payment-endpoints";
 import { createProviderCircuitBreakers } from "../circuit-breaker";
 import { createDarajaProvider } from "../payments/providers/daraja-provider";
-import { paymentRegistry } from "../payments/registry";
 import { resolveSenlyPlugins } from "../plugins/runtime";
 import { trackTunnelURL } from "../plugins/tunnel/tunnel-url";
 import type { SenlyWrappedEndpointTree } from "../plugins/types";
@@ -184,7 +183,7 @@ const startSenly = async <Options extends SenlyOptions>(
 		tracing,
 		stk: options.daraja,
 	});
-	paymentRegistry.register(createDarajaProvider(darajaClient));
+	ctx.paymentRegistry.register(createDarajaProvider(darajaClient));
 	const deliverSimulated = deliverToSenly(runtimeCtx);
 	const darajaClientFor = (testClockId: string | null) => {
 		if (!testClockId) return darajaClient;

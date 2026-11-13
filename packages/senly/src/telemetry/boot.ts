@@ -7,12 +7,13 @@ import {
 } from "@senly/telemetry";
 
 import { version } from "../../package.json" with { type: "json" };
-import { paymentRegistry } from "../payments/registry";
+import type { ProviderRegistry } from "../payments/provider-registry";
 import type { SenlyOptions } from "../types/init";
 
 type BootContext = {
 	adapter: { id: string; options?: unknown };
 	version: string;
+	paymentRegistry: ProviderRegistry;
 };
 
 const SLUG = /^[a-z0-9-]{1,40}$/;
@@ -119,7 +120,7 @@ export const coreBootProperties = (
 	...describeDatabase(options.database, context.adapter),
 	redis: redisKind(options.redis.getRawClient()),
 	apiVersion: context.version,
-	providers: paymentRegistry
+	providers: context.paymentRegistry
 		.list()
 		.map((provider) => String(provider.id).toLowerCase())
 		.filter((id) => SLUG.test(id)),

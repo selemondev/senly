@@ -203,6 +203,7 @@ import type { ResolvedDunningConfig } from "@/core/subscriptions/retry-policy";
 import type { Tracing } from "@/core/tracing";
 import type { Metadata } from "@/core/utils/metadata";
 
+import type { ProviderRegistry } from "../../payments/provider-registry";
 import type { DBAdapter, DBTransactionAdapter } from "../db/adapter";
 import type { SenlyDBSchema } from "../db/db.interface";
 import type { DbSubscriptionItem, DbWebhookDelivery } from "../db/schema/db";
@@ -2412,6 +2413,7 @@ export type PaymentContext<Options extends SenlyOptions = SenlyOptions> =
 		tables: SenlyDBSchema;
 		logger: PublicLogger;
 		internalQueues?: InternalQueues;
+		paymentRegistry: ProviderRegistry;
 		/** Storage for FILE_DOWNLOADS benefit files. */
 		storage?: StorageAdapter;
 		runtimeEvents: SenlyRuntimeEvents;

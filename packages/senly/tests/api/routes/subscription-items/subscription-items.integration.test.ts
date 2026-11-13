@@ -29,7 +29,6 @@ import {
 	updateSubscriptionItem,
 } from "@/core/api/routes/subscription-items/index";
 import { stripPrefix } from "@/core/db/utils";
-import { paymentRegistry } from "@/core/payments/registry";
 import {
 	priceCreateSchema,
 	productCreateRequestSchema,
@@ -39,11 +38,14 @@ import {
 import type { PaymentContext } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
+import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
 	integrationUnavailableReason,
 } from "@/test-support/pg-harness";
+
+const paymentRegistry = createTestPaymentRegistry();
 
 const skip = integrationUnavailableReason();
 const passthrough = createPaymentMiddleware(async () => ({}));
@@ -96,6 +98,7 @@ describe.skipIf(skip !== null)("subscription items (real PostgreSQL)", () => {
 				warn: () => {},
 				error: () => {},
 			},
+			paymentRegistry,
 		} as unknown as PaymentContext;
 	}, 120_000);
 

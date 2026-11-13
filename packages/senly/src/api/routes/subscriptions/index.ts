@@ -567,9 +567,12 @@ const chargeProrationInvoice = async (
 	if (!result) return;
 
 	try {
-		await initiateProviderPayment(requireSubscriptionQueues(ctx), result, {
-			delayMs,
-		});
+		await initiateProviderPayment(
+			ctx.context.paymentRegistry,
+			requireSubscriptionQueues(ctx),
+			result,
+			{ delayMs },
+		);
 	} catch (error) {
 		await recoverSubscriptionPaymentIntentInitiationFailure(
 			ctx,

@@ -1879,7 +1879,11 @@ export const confirmPaymentIntent = (rateLimiter: RateLimiters) =>
 						lockToken,
 					});
 					acquiredIdempotencyLockToken = lockToken;
-					await initiateProviderPayment(requirePaymentQueues(ctx), result);
+					await initiateProviderPayment(
+						ctx.context.paymentRegistry,
+						requirePaymentQueues(ctx),
+						result,
+					);
 				} catch (error) {
 					const reverted = await revertUnsentConfirmation(ctx, existing);
 					await runPostCommitEffects(ctx, {

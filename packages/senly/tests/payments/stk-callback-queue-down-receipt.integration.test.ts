@@ -26,7 +26,6 @@ import { receiveDarajaCallback } from "@/core/api/routes/payment-intents/index";
 import { createRefund, processRefund } from "@/core/api/routes/refunds/index";
 import { createProviderCircuitBreakers } from "@/core/circuit-breaker";
 import { stripPrefix } from "@/core/db/utils";
-import { paymentRegistry } from "@/core/payments/registry";
 import { stkReceiptNumber } from "@/core/payments/stk-receipt";
 import { processTransactionStatusResult } from "@/core/providers/daraja/process";
 import { formatDarajaTimestamp } from "@/core/providers/daraja/time";
@@ -41,6 +40,7 @@ import type { InternalQueues } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 import type { DirectEndpoint } from "@/test-support/direct-endpoint";
+import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -48,6 +48,8 @@ import {
 } from "@/test-support/pg-harness";
 import type { TestRedis } from "@/test-support/redis-harness";
 import { createTestRedis } from "@/test-support/redis-harness";
+
+const paymentRegistry = createTestPaymentRegistry();
 
 const SAFARICOM_IP = "196.201.214.200";
 const PHONE = "254722000111";
@@ -144,6 +146,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 					warn: () => {},
 					error: () => {},
 				},
+				paymentRegistry,
 			} as unknown as PaymentContext;
 		}, 180_000);
 

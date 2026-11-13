@@ -195,7 +195,8 @@ import {
 	reversalSendState,
 	sumRefundAmountHeld,
 } from "@/core/payments/refund-reversal-claim";
-import { ProviderCapability, paymentRegistry } from "@/core/payments/registry";
+import { ProviderCapability } from "@/core/payments/registry";
+import type { ProviderRegistry } from "@/core/payments/registry";
 import { sweepIntent } from "@/core/payments/status-sweeper";
 import {
 	resolveReversalTransactionId,
@@ -2914,6 +2915,7 @@ export const handlePaymentStatusPoll = async (
 	internalAdapter: InternalAdapter,
 	queues: InternalQueues,
 	options: {
+		paymentRegistry: ProviderRegistry;
 		staleBefore: Date;
 		limit: number;
 		onError: (paymentIntentId: string, error: Error) => void;
@@ -2928,7 +2930,7 @@ export const handlePaymentStatusPoll = async (
 	let errored = 0;
 	const checked: string[] = [];
 	for (const intent of candidates) {
-		if (!paymentRegistry.has(intent.provider)) continue;
+		if (!options.paymentRegistry.has(intent.provider)) continue;
 		checked.push(intent.id);
 		const enqueueResult = (
 			state: NormalizedTransactionState,
@@ -2948,7 +2950,7 @@ export const handlePaymentStatusPoll = async (
 			});
 		try {
 			const outcome = await sweepIntent(intent, {
-				provider: paymentRegistry.resolve(intent.provider),
+				provider: options.paymentRegistry.resolve(intent.provider),
 				onConfirmed: ({ state }) =>
 					enqueueResult(
 						state,
@@ -3322,7 +3324,7 @@ const reverseRefund = async (
 	try {
 		const provider = clockedClient
 			? createDarajaProvider(clockedClient)
-			: paymentRegistry.assertSupports(
+			: context.paymentRegistry.assertSupports(
 					refund.provider,
 					ProviderCapability.REVERSE,
 				);
@@ -5108,7 +5110,11 @@ const autoChargeInvoice = async (
 	);
 
 	try {
-		await initiateProviderPayment(queues, confirmedPaymentIntent);
+		await initiateProviderPayment(
+			context.paymentRegistry,
+			queues,
+			confirmedPaymentIntent,
+		);
 	} catch (error) {
 		await recoverWorkerPaymentIntentInitiationFailure(
 			adapter,

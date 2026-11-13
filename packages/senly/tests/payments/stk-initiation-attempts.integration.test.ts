@@ -15,7 +15,10 @@ import { createInternalAdapter } from "@/core/db/adapters/internal-adapter";
 import { stripPrefix } from "@/core/db/utils";
 import { initiateProviderPayment } from "@/core/payments/initiate-provider-payment";
 import { initiationAttempt } from "@/core/payments/initiation-attempt";
+import { ProviderRegistry } from "@/core/payments/provider-registry";
+import { createDarajaProvider } from "@/core/payments/providers/daraja-provider";
 import { signCallbackToken } from "@/core/providers/daraja/callback-token";
+import { createDarajaClient } from "@/core/providers/daraja/client";
 import { processStkCallback } from "@/core/providers/daraja/process";
 import { createQueues } from "@/core/queue/queues/queue.config";
 import {
@@ -33,6 +36,10 @@ import {
 } from "@/test-support/pg-harness";
 import type { TestRedis } from "@/test-support/redis-harness";
 import { createTestRedis } from "@/test-support/redis-harness";
+
+const paymentRegistry = new ProviderRegistry().register(
+	createDarajaProvider(createDarajaClient()),
+);
 
 const skip = integrationUnavailableReason();
 
@@ -86,7 +93,7 @@ describe.skipIf(skip !== null)(
 			const confirmed =
 				await kit.internalAdapter.confirmPaymentIntent(intentId);
 			expect(confirmed?.status).toBe(PaymentIntentStatus.PROCESSING);
-			await initiateProviderPayment(queues, confirmed!);
+			await initiateProviderPayment(paymentRegistry, queues, confirmed!);
 			return confirmed!;
 		};
 
@@ -145,7 +152,7 @@ describe.skipIf(skip !== null)(
 		test("enqueueing one confirm attempt twice queues one STK push", async () => {
 			const intent = await seedIntent();
 			const confirmed = await confirmAndInitiate(intent.id);
-			await initiateProviderPayment(queues, confirmed);
+			await initiateProviderPayment(paymentRegistry, queues, confirmed);
 
 			expect(await pendingInitiations()).toHaveLength(1);
 		});

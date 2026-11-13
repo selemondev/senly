@@ -28,16 +28,18 @@ import {
 } from "@/core/api/routes/invoices/index";
 import { getCurrentDBAdapterAsyncLocalStorage } from "@/core/context/transaction";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
-import { paymentRegistry } from "@/core/payments/registry";
 import type { PaymentContext } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
 	integrationUnavailableReason,
 } from "@/test-support/pg-harness";
+
+const paymentRegistry = createTestPaymentRegistry();
 
 const skip = integrationUnavailableReason();
 const passthrough = createPaymentMiddleware(async () => ({}));
@@ -92,6 +94,7 @@ describe.skipIf(skip !== null)(
 					warn: () => {},
 					error: () => {},
 				},
+				paymentRegistry,
 			} as unknown as PaymentContext;
 			vi.spyOn(paymentRegistry, "assertSupports").mockReturnValue({
 				initiate: async (_deps: unknown, intent: { id: string }) => {

@@ -16,17 +16,19 @@ import { createPostgresRuntime } from "@/core/db/runtime";
 import { senlySchema } from "@/core/db/schema";
 import { stripPrefix } from "@/core/db/utils";
 import type { NormalizedTransactionState } from "@/core/payments/provider-registry";
-import { paymentRegistry } from "@/core/payments/registry";
 import { handlePaymentStatusPoll } from "@/core/queue/workers/worker";
 import type { InternalAdapter } from "@/core/types/context";
 import type { DBAdapter } from "@/core/types/db/adapter";
 import type { SenlyOptions } from "@/core/types/init";
 import type { InternalQueues } from "@/core/types/queues.interface";
+import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
 	integrationUnavailableReason,
 } from "@/test-support/pg-harness";
+
+const paymentRegistry = createTestPaymentRegistry();
 
 const pending = (reference: string): NormalizedTransactionState => ({
 	status: null,
@@ -150,6 +152,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				// SAFETY: a pending answer enqueues nothing, so the queues are never read.
 				{} as InternalQueues,
 				{
+					paymentRegistry,
 					staleBefore: new Date(Date.now() - 5 * 60_000),
 					limit,
 					onError: () => {},

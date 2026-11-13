@@ -11,6 +11,7 @@ import { lineTaxCalculator } from "@/core/ledger/tax-allocation";
 import { queuePluginLifecycleHookForEvent } from "@/core/plugins/lifecycle";
 
 import { RATE_LIMIT_CATEGORIES } from "../api/middlewares/rate-limit";
+import { ProviderRegistry } from "../payments/provider-registry";
 import { createRuntimeEvents } from "../runtime/events";
 import { logStartupWarning } from "../runtime/instance";
 import { createServiceAppLogger } from "../runtime/logging";
@@ -238,6 +239,7 @@ export const createPaymentContext = async <Options extends SenlyOptions>(
 	);
 
 	const ctx: PaymentContext<Options> = {
+		paymentRegistry: new ProviderRegistry(),
 		appName: options.appName || "Senly",
 		baseURL: baseURL || "",
 		tunnelURL: "",

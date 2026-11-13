@@ -149,7 +149,7 @@ describe(
 				baseURL: "https://acme.test/api/billing",
 				initiator: { name: "testapi", credential: "pre-computed-credential" },
 			});
-			registry.paymentRegistry.register(
+			const paymentRegistry = new registry.ProviderRegistry().register(
 				provider.createDarajaProvider(darajaClient),
 			);
 			const refundUpdates: Array<Record<string, unknown>> = [];
@@ -186,7 +186,7 @@ describe(
 			const outcome = worker
 				.handleRefundInitiation(
 					{ refund_id: "ref_1" } as never,
-					{} as never,
+					{ paymentRegistry } as never,
 					adapter as never,
 					db as never,
 					"2026-08-27" as never,
