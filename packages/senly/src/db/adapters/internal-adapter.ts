@@ -16001,6 +16001,7 @@ export const createInternalAdapter = (
 			sessionId: string,
 			completedAt: number,
 			metadata,
+			expectedDiscountId,
 		) => {
 			const result = await update(
 				"checkout_sessions",
@@ -16011,6 +16012,16 @@ export const createInternalAdapter = (
 						value: COMPLETABLE_CHECKOUT_SESSION_STATUSES,
 						operator: "in",
 					},
+					...(expectedDiscountId === undefined
+						? []
+						: [
+								{
+									field: "discount_id",
+									value: expectedDiscountId
+										? stripPrefix(expectedDiscountId)
+										: null,
+								},
+							]),
 				],
 				{
 					status: CheckoutSessionStatus.COMPLETE,
