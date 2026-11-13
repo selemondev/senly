@@ -129,9 +129,9 @@ export type SenlyOptions = {
 	/** Lead times for trial-ending and renewal reminders. */
 	subscriptions?:
 		| {
-				/** Days before a trial ends to send `subscription.trial_will_end` and the trial-ending email; defaults to 3. */
+				/** Days before a trial ends to send `subscription.trial_will_end` and the trial-ending email; 0.5 to 30, fractions of a day count (0.5 is 12 hours); defaults to 3. */
 				trialWillEndDays?: number;
-				/** Days before an automatic renewal to send `invoice.upcoming` and its email; `false` turns it off; defaults to 3. */
+				/** Days before an automatic renewal to send `invoice.upcoming` and its email; 0.5 to 30, fractions of a day count; `false` turns it off; defaults to 3. */
 				upcomingRenewalDays?: number | false;
 		  }
 		| undefined;

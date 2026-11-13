@@ -382,6 +382,19 @@ export class InvalidDunningConfigError extends ApiError {
 	}
 }
 
+/** Thrown at startup when a `subscriptions` reminder lead in createSenly is outside its allowed range. */
+export class InvalidReminderLeadConfigError extends ApiError {
+	constructor(input: { field: string; allowed: string }) {
+		super(
+			`subscriptions.${input.field} is out of range. Set it to ${input.allowed}, or remove it to use the default.`,
+			"INVALID_REMINDER_LEAD_CONFIG",
+			500 as Status,
+			{ field: input.field, allowed: input.allowed },
+		);
+		initializeError(this, "InvalidReminderLeadConfigError");
+	}
+}
+
 /** Thrown at startup when the instance webhook secret does not decode to 24 to 64 bytes. */
 export class InvalidInstanceWebhookSecretError extends ApiError {
 	constructor(input: {

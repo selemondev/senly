@@ -27,6 +27,7 @@ import { logStartupWarning } from "../runtime/instance";
 import { createServiceAppLogger, initRuntimeLogging } from "../runtime/logging";
 import { devApiAccess } from "../security/instance-key";
 import { resolveFinalizationGraceMs } from "../subscriptions/finalization-grace";
+import { validateReminderLeadDays } from "../subscriptions/reminders";
 import { resolveDunningConfig } from "../subscriptions/retry-policy";
 import { canonicalTimeZone } from "../subscriptions/zoned-time";
 import { waitForTestClockAdvance } from "../test-clocks/wait";
@@ -278,6 +279,7 @@ export const initSenly = <Options extends SenlyOptions>(
 		);
 	}
 
+	validateReminderLeadDays(options.subscriptions);
 	resolveDunningConfig(options.dunning);
 	resolveFinalizationGraceMs(options.metering);
 	resolveRetentionOptions(options.retention);

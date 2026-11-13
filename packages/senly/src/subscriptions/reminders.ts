@@ -1,3 +1,4 @@
+import { InvalidReminderLeadConfigError } from "@senly/errors";
 import {
 	CollectionMethod,
 	SubscriptionStatus,
@@ -21,6 +22,39 @@ export interface ReminderLeadDays {
 export const DEFAULT_REMINDER_LEAD_DAYS: ReminderLeadDays = {
 	trialWillEndDays: 3,
 	upcomingRenewalDays: 3,
+};
+
+const MIN_LEAD_DAYS = 0.5;
+const MAX_LEAD_DAYS = 30;
+
+const validLead = (value: unknown): boolean =>
+	typeof value === "number" &&
+	Number.isFinite(value) &&
+	value >= MIN_LEAD_DAYS &&
+	value <= MAX_LEAD_DAYS;
+
+export const validateReminderLeadDays = (
+	input: SenlyOptions["subscriptions"],
+): void => {
+	if (
+		input?.trialWillEndDays !== undefined &&
+		!validLead(input.trialWillEndDays)
+	) {
+		throw new InvalidReminderLeadConfigError({
+			field: "trialWillEndDays",
+			allowed: "a number of days from 0.5 to 30",
+		});
+	}
+	if (
+		input?.upcomingRenewalDays !== undefined &&
+		input.upcomingRenewalDays !== false &&
+		!validLead(input.upcomingRenewalDays)
+	) {
+		throw new InvalidReminderLeadConfigError({
+			field: "upcomingRenewalDays",
+			allowed: "a number of days from 0.5 to 30, or false to turn it off",
+		});
+	}
 };
 
 export const resolveReminderLeadDays = (
