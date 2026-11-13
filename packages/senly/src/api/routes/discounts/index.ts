@@ -185,7 +185,7 @@ export const createDiscount = (rateLimiter: RateLimiters) =>
 											minimum: 0,
 											maximum: 2147483647,
 											description:
-												"Maximum discount amount (in smallest currency unit). Useful for capping percentage discounts.",
+												"Maximum discount amount (in smallest currency unit). 0 means no limit. Useful for capping percentage discounts.",
 										},
 										max_uses: {
 											type: "integer",
@@ -248,7 +248,7 @@ export const createDiscount = (rateLimiter: RateLimiters) =>
 											type: "boolean",
 											default: false,
 											description:
-												"If true, only customers with no prior purchases can use this discount.",
+												"If true, only customers with no successful payment and no paid invoice above 0 can use this discount.",
 										},
 										product_ids: {
 											type: "array",
