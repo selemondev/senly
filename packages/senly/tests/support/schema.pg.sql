@@ -124,6 +124,7 @@ create table "customers" (
   "created_at" timestamp(6) with time zone not null default statement_timestamp(),
   "updated_at" timestamp(6) with time zone not null default statement_timestamp(),
   "time_zone" varchar(64) collate pg_catalog.ucs_basic,
+  "account_reference" varchar(20) collate pg_catalog.ucs_basic,
   constraint "customers_balance_check" check ("balance" >= 0),
   constraint "senly_domain_4327a31b" check ("deleted_at" is null or (isfinite("deleted_at") and "deleted_at" >= '1000-01-01 00:00:00.000000+00' and "deleted_at" <= '9999-12-31 23:59:59.499999+00')),
   constraint "senly_domain_6ed987a8" check ("created_at" is null or (isfinite("created_at") and "created_at" >= '1000-01-01 00:00:00.000000+00' and "created_at" <= '9999-12-31 23:59:59.499999+00')),
@@ -139,6 +140,8 @@ create index "customers_test_clock_idx" on "customers" ("test_clock_id");
 create unique index "customer_phone_number_idx" on "customers" ("phone_number") where ("phone_number" is not null) AND ("deleted" = false);
 
 create unique index "customer_external_id_idx" on "customers" ("external_id") where ("external_id" is not null) AND ("deleted" = false);
+
+create unique index "customer_account_reference_idx" on "customers" ("account_reference") where "account_reference" is not null;
 
 create table "customer_balance_transactions" (
   "id" uuid not null primary key,

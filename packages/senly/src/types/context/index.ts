@@ -572,6 +572,9 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 	findCustomerByExternalId(
 		external_id: string,
 	): Promise<CustomerResponse | null>;
+	findCustomerByAccountReference(
+		account_reference: string,
+	): Promise<CustomerResponse | null>;
 	lockCustomer(customer_id: string): Promise<void>;
 	/** Increments the customer's state version and returns it; throws CUSTOMER_NOT_FOUND. */
 	bumpCustomerStateVersion(customer_id: string): Promise<number>;
