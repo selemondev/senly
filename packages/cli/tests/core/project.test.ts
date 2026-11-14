@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
 	detectPackageManager,
 	detectProject,
+	readEnvFiles,
 	runCommand,
 } from "../../src/core/project";
 
@@ -160,5 +161,32 @@ describe("runCommand", () => {
 			"@senly/cli",
 			"init",
 		]);
+	});
+});
+
+describe("readEnvFiles", () => {
+	it("lets each later file override the earlier ones in the documented order", async () => {
+		const cwd = await fixture({
+			".env": "A=env\nB=env\nC=env\nD=env\nONLY_ENV=1",
+			".env.local": "B=local\nC=local\nD=local",
+			".env.development": "C=development\nD=development",
+			".env.development.local": "D=development-local\nONLY_DEV_LOCAL=1",
+		});
+		expect(await readEnvFiles(cwd)).toEqual({
+			A: "env",
+			B: "local",
+			C: "development",
+			D: "development-local",
+			ONLY_ENV: "1",
+			ONLY_DEV_LOCAL: "1",
+		});
+	});
+
+	it("skips missing files and ignores files outside the four names", async () => {
+		const cwd = await fixture({
+			".env.development.local": "KEY=dev-local",
+			".env.production": "KEY=production",
+		});
+		expect(await readEnvFiles(cwd)).toEqual({ KEY: "dev-local" });
 	});
 });
