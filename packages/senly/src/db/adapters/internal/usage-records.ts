@@ -123,7 +123,8 @@ export const createUsageRecordsMethods = (
 					idempotency_key: record.idempotency_key,
 					metadata: record.metadata ?? {},
 				});
-				options?.onUsageAlertsMeasured?.(await checkUsageCaps());
+				const evaluations = await checkUsageCaps();
+				options?.onUsageAlertsMeasured?.(evaluations);
 				return usageRecordResponse(result);
 			}),
 
