@@ -31,6 +31,10 @@ import type {
 	DbCreditNoteInsert,
 	DbEmailDelivery,
 	DbEmailDeliveryInsert,
+	DbLimitUsageChange,
+	DbLimitUsageChangeInsert,
+	DbLimitUsageCounter,
+	DbLimitUsageCounterInsert,
 	DbCustomer,
 	DbCustomerBalanceTransaction,
 	DbCustomerBalanceTransactionInsert,
@@ -275,6 +279,16 @@ export type ModelMap = {
 		select: DbEmailDelivery;
 		insert: DbEmailDeliveryInsert;
 		update: DefaultUpdate<DbEmailDeliveryInsert>;
+	};
+	limit_usage_counters: {
+		select: DbLimitUsageCounter;
+		insert: DbLimitUsageCounterInsert;
+		update: DefaultUpdate<DbLimitUsageCounterInsert>;
+	};
+	limit_usage_changes: {
+		select: DbLimitUsageChange;
+		insert: DbLimitUsageChangeInsert;
+		update: DefaultUpdate<DbLimitUsageChangeInsert>;
 	};
 	invoice_number_sequences: {
 		select: DbInvoiceNumberSequence;

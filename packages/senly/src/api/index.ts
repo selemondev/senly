@@ -134,6 +134,7 @@ import {
 	retrieveCustomerStateByExternalId,
 	updateCustomer,
 } from "./routes/customers";
+import { changeLimitUsage } from "./routes/customers/limit-usage";
 import {
 	createDiscountCodes,
 	listDiscountCodes,
@@ -523,6 +524,7 @@ export const createEndpointTree = (rateLimiters: RateLimiters) => {
 			list: listCustomers(rateLimiters),
 			state: retrieveCustomerState(rateLimiters),
 			stateByExternalId: retrieveCustomerStateByExternalId(rateLimiters),
+			limitUsage: { change: changeLimitUsage(rateLimiters) },
 			balanceTransactions: {
 				list: listCustomerBalanceTransactions(rateLimiters),
 				create: createCustomerBalanceTransaction(rateLimiters),

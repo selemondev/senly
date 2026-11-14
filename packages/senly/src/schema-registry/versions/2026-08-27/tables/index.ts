@@ -39,6 +39,8 @@ import { ledgerEntrySchema } from "./ledger-entries";
 import { ledgerFindingSchema } from "./ledger-findings";
 import { licenseKeyActivationSchema } from "./license-key-activations";
 import { licenseKeySchema } from "./license-keys";
+import { limitUsageChangeSchema } from "./limit-usage-changes";
+import { limitUsageCounterSchema } from "./limit-usage-counters";
 import { meterUsageRollupSchema } from "./meter-usage-rollups";
 import { meterSchema } from "./meters";
 import { paymentIntentSchema } from "./payment-intents";
@@ -106,6 +108,8 @@ export { ledgerEntrySchema } from "./ledger-entries";
 export { ledgerFindingSchema } from "./ledger-findings";
 export { licenseKeyActivationSchema } from "./license-key-activations";
 export { licenseKeySchema } from "./license-keys";
+export { limitUsageChangeSchema } from "./limit-usage-changes";
+export { limitUsageCounterSchema } from "./limit-usage-counters";
 export { meterSchema } from "./meters";
 export { meterUsageRollupSchema } from "./meter-usage-rollups";
 export { paymentIntentSchema } from "./payment-intents";
@@ -199,4 +203,6 @@ export const tables_2026_08_27 = {
 	creditNoteSchema: creditNoteSchema,
 	emailDeliverySchema: emailDeliverySchema,
 	benefitPortalSessionSchema: benefitPortalSessionSchema,
+	limitUsageCounterSchema: limitUsageCounterSchema,
+	limitUsageChangeSchema: limitUsageChangeSchema,
 } as const;

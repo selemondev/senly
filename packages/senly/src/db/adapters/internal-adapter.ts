@@ -371,6 +371,7 @@ import { createGuestCustomerMethods } from "./internal/guest-customers";
 import { createInvoiceExternalReferenceMethods } from "./internal/invoice-external-references";
 import { createLedgerFindingMethods } from "./internal/ledger-findings";
 import { createLicenseKeyVault } from "./internal/license-keys";
+import { createLimitUsageMethods } from "./internal/limit-usage";
 import { createLiveMeterCredits } from "./internal/live-meter-credits";
 import { createCursorPager, createKeysetPager } from "./internal/pagination";
 import { createSubscriptionScheduleMethods } from "./internal/subscription-schedules";
@@ -14204,6 +14205,7 @@ export const createInternalAdapter = (
 		}),
 		...createGuestCustomerMethods({ update, count }),
 		...createBenefitPortalSessionMethods({ create, findOne, update }),
+		...createLimitUsageMethods({ create, findOne, findMany, update }),
 		...usageAlerts.methods,
 		...createLedgerFindingMethods({
 			ops: { create, findAll, findMany, findOne, update },

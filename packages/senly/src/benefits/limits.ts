@@ -17,15 +17,23 @@ export type LimitOverride = {
 export const mergeLimits = (
 	grants: readonly LimitGrant[],
 	overrides: readonly LimitOverride[],
+	counts: ReadonlyMap<string, number>,
 ): CustomerStateLimit[] => {
 	const overridden = new Set(
 		overrides.map((entry) => `${entry.subscription_id}\u0000${entry.key}`),
 	);
 	const merged = new Map<string, CustomerStateLimit>();
-	const offer = (candidate: CustomerStateLimit) => {
+	const offer = (
+		candidate: Pick<CustomerStateLimit, "key" | "limit" | "source">,
+	) => {
 		const current = merged.get(candidate.key);
 		if (!current || candidate.limit > current.limit) {
-			merged.set(candidate.key, candidate);
+			const used = counts.get(candidate.key) ?? 0;
+			merged.set(candidate.key, {
+				...candidate,
+				used,
+				remaining: candidate.limit - used,
+			});
 		}
 	};
 

@@ -78,6 +78,11 @@ export const buildCustomerState = async (
 	const overrides = await internalAdapter.findEntitlementOverridesByCustomer(
 		customer.id,
 	);
+	const counts = new Map(
+		(await internalAdapter.findLimitUsageByCustomer(customer.id)).map(
+			(entry) => [entry.key, entry.used],
+		),
+	);
 	const benefits = await internalAdapter.findBenefitsByIds([
 		...new Set(granted.map((grant) => grant.benefit_id)),
 	]);
@@ -338,6 +343,7 @@ export const buildCustomerState = async (
 		limits: mergeLimits(
 			limitGrants.filter((entry) => entry.key !== ""),
 			liveOverrides,
+			counts,
 		),
 		usage_limits: await runWithClock(clock, () =>
 			internalAdapter.findUsageLimits(customer.id),

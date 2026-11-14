@@ -305,6 +305,8 @@ const customerStateExample = {
 		{
 			key: "seats",
 			limit: 10,
+			used: 4,
+			remaining: 6,
 			source: {
 				kind: "benefit",
 				benefit_id: "ben_01923f3a-7c2e-7000-8000-000000000011",
@@ -326,7 +328,7 @@ const customerStateExample = {
 };
 
 const customerStateDescription =
-	"Returns the benefits a customer holds through live grants, with the source of each grant. `allowed` from `check` and `checkFlag` means the customer holds a live grant. `limits` lists one enforced limit per key, from LIMIT benefits and entitlement overrides; `limit(state, key)` returns it. `usage_limits` lists each usage alert limit with the period's usage; `checkUsage` returns `allowed: false` while a limit blocks the meter. The server decides access with a fresh `state()`. On `customer.state_changed` or `benefit.updated`, apps refetch the state and keep it when its `version` is higher than the one held.";
+	"Returns the benefits a customer holds through live grants, with the source of each grant. `allowed` from `check` and `checkFlag` means the customer holds a live grant. `limits` lists one enforced limit per key, from LIMIT benefits and entitlement overrides, with the `used` count kept through POST /customers/:id/limit_usage and `remaining` (limit minus used, negative when used passes the limit); `limit(state, key)` returns it. `usage_limits` lists each usage alert limit with the period's usage; `checkUsage` returns `allowed: false` while a limit blocks the meter. The server decides access with a fresh `state()`. On `customer.state_changed` or `benefit.updated`, apps refetch the state and keep it when its `version` is higher than the one held.";
 
 const customerStateResponses = {
 	"200": {

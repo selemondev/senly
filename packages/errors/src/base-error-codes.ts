@@ -88,6 +88,8 @@ export const SENLY_BASE_ERROR_CODES = defineErrorCodes({
 		"Limit overrides apply only to ACTIVE, TRIALING or PAST_DUE subscriptions",
 	ENTITLEMENT_OVERRIDE_NOT_FOUND:
 		"The subscription has no override for this key",
+	LIMIT_USAGE_OUT_OF_RANGE:
+		"The add would take the count below 0 or above 2147483647",
 	METER_ALREADY_SUBSCRIBED:
 		"The customer already has a live subscription that bills this meter",
 	METER_INACTIVE: "The price bills a meter that is inactive",
