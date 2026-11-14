@@ -63,6 +63,10 @@ export const subscriptionScheduleCreateSchema = z.object({
 	metadata: metadataSchema.optional(),
 });
 
+export const subscriptionScheduleUpdateSchema = z.object({
+	phases: subscriptionSchedulePhasesSchema,
+});
+
 export const subscriptionScheduleRetrieveSchema = z.object({
 	id: SubscriptionScheduleIdSchema,
 });
@@ -127,6 +131,9 @@ export type SubscriptionSchedulePhaseRequest = z.infer<
 >;
 export type SubscriptionScheduleCreateRequest = z.infer<
 	typeof subscriptionScheduleCreateSchema
+>;
+export type SubscriptionScheduleUpdateRequest = z.infer<
+	typeof subscriptionScheduleUpdateSchema
 >;
 export type SubscriptionScheduleRetrieveRequest = z.infer<
 	typeof subscriptionScheduleRetrieveSchema

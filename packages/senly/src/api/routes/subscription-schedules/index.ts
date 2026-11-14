@@ -3,6 +3,7 @@ import {
 	AuditAction,
 	AuditActor,
 	EventsEnum,
+	SubscriptionScheduleStatus,
 	SubscriptionStatus,
 } from "@senly/shared";
 
@@ -39,14 +40,19 @@ import type {
 	SubscriptionScheduleListRequest,
 	SubscriptionScheduleResponse,
 	SubscriptionSchedulePhaseRequest,
+	SubscriptionScheduleUpdateRequest,
 } from "@/core/schemas";
 import {
 	SUBSCRIPTION_SCHEDULE_MAX_PHASES,
 	subscriptionScheduleCreateSchema,
 	subscriptionScheduleListSchema,
 	subscriptionScheduleRetrieveSchema,
+	subscriptionScheduleUpdateSchema,
 } from "@/core/schemas";
-import { subscriptionScheduleEvent } from "@/core/subscriptions/schedule-events";
+import {
+	subscriptionScheduleEditedEvent,
+	subscriptionScheduleEvent,
+} from "@/core/subscriptions/schedule-events";
 import { schedulePriceProblem } from "@/core/subscriptions/schedule-phases";
 import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
 import type { PaymentContext } from "@/core/types/context";
@@ -151,17 +157,7 @@ const pendingScheduleExists = (subscriptionId: string) =>
 		409,
 	);
 
-/** Schedules item changes on an ACTIVE or TRIALING subscription, starting at its current period end. */
-export const scheduleSubscriptionPhases = async (
-	ctx: ScheduleRouteContext,
-	subscription: SubscriptionResponse,
-	input: {
-		phases: SubscriptionSchedulePhaseRequest[];
-		metadata?: Metadata;
-		route: string;
-		startedAt: number;
-	},
-): Promise<SubscriptionScheduleResponse> => {
+const requireSchedulableSubscription = (subscription: SubscriptionResponse) => {
 	if (
 		subscription.status !== SubscriptionStatus.ACTIVE &&
 		subscription.status !== SubscriptionStatus.TRIALING
@@ -172,15 +168,16 @@ export const scheduleSubscriptionPhases = async (
 			400,
 		);
 	}
+};
 
-	const { internalAdapter } = ctx.context;
-	if (await internalAdapter.findPendingSubscriptionSchedule(subscription.id)) {
-		throw pendingScheduleExists(subscription.id);
-	}
-
+const refuseUnschedulablePrices = async (
+	internalAdapter: PaymentContext["internalAdapter"],
+	subscription: SubscriptionResponse,
+	phases: SubscriptionSchedulePhaseRequest[],
+) => {
 	const priceIds = [
 		...new Set(
-			input.phases.flatMap((phase) => phase.items.map((item) => item.price_id)),
+			phases.flatMap((phase) => phase.items.map((item) => item.price_id)),
 		),
 	];
 	const prices = await Promise.all(
@@ -203,6 +200,27 @@ export const scheduleSubscriptionPhases = async (
 			await refuseUnsellablePrice(internalAdapter, price_id, price);
 		}
 	}
+};
+
+/** Schedules item changes on an ACTIVE or TRIALING subscription, starting at its current period end. */
+export const scheduleSubscriptionPhases = async (
+	ctx: ScheduleRouteContext,
+	subscription: SubscriptionResponse,
+	input: {
+		phases: SubscriptionSchedulePhaseRequest[];
+		metadata?: Metadata;
+		route: string;
+		startedAt: number;
+	},
+): Promise<SubscriptionScheduleResponse> => {
+	requireSchedulableSubscription(subscription);
+
+	const { internalAdapter } = ctx.context;
+	if (await internalAdapter.findPendingSubscriptionSchedule(subscription.id)) {
+		throw pendingScheduleExists(subscription.id);
+	}
+
+	await refuseUnschedulablePrices(internalAdapter, subscription, input.phases);
 
 	return runWithClock(
 		await resolveRowClock(internalAdapter, subscription.test_clock_id),
@@ -785,6 +803,232 @@ export const cancelSubscriptionSchedule = (rateLimiter: RateLimiters) =>
 					startedAt,
 					error,
 					resourceId: id,
+				});
+				throw error;
+			}
+		},
+	);
+
+export const updateSubscriptionSchedule = (rateLimiter: RateLimiters) =>
+	createPaymentEndpoint(
+		"/subscription_schedules/:id",
+		{
+			method: "PUT",
+			operationId: "updateSubscriptionSchedule",
+			use: [versionMiddleware, requestIdMiddleware, rateLimiter.update],
+			params: subscriptionScheduleRetrieveSchema,
+			body: subscriptionScheduleUpdateSchema,
+			metadata: {
+				$Infer: { body: {} as SubscriptionScheduleUpdateRequest },
+				openapi: openapi({
+					summary: "Update a subscription schedule",
+					tags: ["Subscription Schedules"],
+					description:
+						"Replace the phases of a PENDING schedule that have not applied yet. The schedule keeps its id and its events, phases already applied stay as they are, and the first replaced phase starts where the first unapplied phase started. Send the full list of phases to apply; a schedule in any other status returns SUBSCRIPTION_SCHEDULE_NOT_PENDING.",
+					requestBody: {
+						content: {
+							"application/json": {
+								schema: {
+									type: "object",
+									required: ["phases"],
+									properties: {
+										phases: {
+											type: "array",
+											minItems: 1,
+											maxItems: SUBSCRIPTION_SCHEDULE_MAX_PHASES,
+											items: {
+												type: "object",
+												required: ["items"],
+												properties: {
+													items: phaseItemsOpenApi,
+													iterations: {
+														type: "integer",
+														minimum: 1,
+														description:
+															"Billing periods the phase lasts. Required on every phase except the last; the last phase runs until the subscription changes again.",
+													},
+												},
+											},
+										},
+									},
+								},
+								example: {
+									phases: [
+										{
+											items: [
+												{
+													price_id:
+														"price_01923f3a-7c2e-7000-8000-000000000020",
+													quantity: 5,
+												},
+											],
+										},
+									],
+								},
+							},
+						},
+					},
+					responses: {
+						"200": {
+							description: "Subscription schedule updated",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: { $ref: "#/components/schemas/SubscriptionSchedule" },
+									example: scheduleExample,
+								},
+							},
+						},
+						"400": {
+							description: "Invalid request",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"VALIDATION_ERROR",
+										"SUBSCRIPTION_NOT_ACTIVE",
+										"PRICE_NOT_ACTIVE",
+										"PRODUCT_NOT_ACTIVE",
+										"PRICE_NOT_RECURRING",
+										"PRICE_BILLING_INTERVAL_MISMATCH",
+									]),
+								},
+							},
+						},
+						"404": {
+							description: "Resource not found",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"SUBSCRIPTION_SCHEDULE_NOT_FOUND",
+										"SUBSCRIPTION_NOT_FOUND",
+										"PRICE_NOT_FOUND",
+									]),
+								},
+							},
+						},
+						"409": {
+							description: "The schedule is not PENDING",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"SUBSCRIPTION_SCHEDULE_NOT_PENDING",
+									]),
+								},
+							},
+						},
+						"429": rateLimitResponse,
+						"500": internalErrorResponse,
+						"503": serviceUnavailableResponse,
+					},
+				}),
+			},
+		},
+		async (ctx) => {
+			const startedAt = realClock.now().getTime();
+			const route = "/subscription_schedules/:id";
+			const { id } = ctx.params;
+			const { phases } = ctx.body;
+			const { internalAdapter } = ctx.context;
+			const notPending = (status: string) =>
+				new ApiError(
+					`Subscription schedule '${id}' is '${status}' and its phases cannot be edited`,
+					"SUBSCRIPTION_SCHEDULE_NOT_PENDING",
+					409,
+				);
+			try {
+				const existing = await internalAdapter.findSubscriptionScheduleById(id);
+				if (!existing) throw scheduleNotFound(id);
+				if (existing.status !== SubscriptionScheduleStatus.PENDING) {
+					throw notPending(existing.status);
+				}
+				const subscription = await internalAdapter.findSubscriptionById(
+					existing.subscription_id,
+				);
+				if (!subscription) {
+					throw new ApiError(
+						`No subscription found with id: '${existing.subscription_id}'`,
+						"SUBSCRIPTION_NOT_FOUND",
+						404,
+					);
+				}
+				requireSchedulableSubscription(subscription);
+				await refuseUnschedulablePrices(internalAdapter, subscription, phases);
+				return await runWithClock(
+					await resolveRowClock(internalAdapter, subscription.test_clock_id),
+					async () => {
+						const { result, event } = await atomicStateChange(
+							ctx.context.adapter,
+							internalAdapter,
+							{
+								execute: async () => {
+									const edited =
+										await internalAdapter.updateSubscriptionSchedulePhases(
+											id,
+											phases.map((phase) => ({
+												iterations: phase.iterations ?? null,
+												items: phase.items,
+											})),
+										);
+									if (!edited) {
+										throw notPending(
+											(await internalAdapter.findSubscriptionScheduleById(id))
+												?.status ?? existing.status,
+										);
+									}
+									return edited;
+								},
+								event: ({ schedule, previous }) =>
+									subscriptionScheduleEditedEvent(schedule, previous, {
+										apiVersion: ctx.context.version,
+										requestId: ctx.context.requestId,
+									}),
+								afterEvent: async ({ result, event }) => {
+									await internalAdapter.createAuditLog({
+										action: AuditAction.UPDATE,
+										actor_type: AuditActor.API,
+										object_type: "subscription_schedule",
+										object_id: result.schedule.id,
+										changes: {
+											before: result.previous,
+											after: result.schedule,
+										},
+										...auditContext(ctx, event.api_version),
+									});
+								},
+							},
+						);
+
+						await runPostCommitEffects(ctx, {
+							event,
+							scope: "subscription_schedule.update",
+							task: async () => {
+								emitEvent(ctx.context, {
+									type: "subscription_schedule.updated",
+									data: buildEventData({
+										domain: "subscription_schedule",
+										action: "updated",
+										resource: result.schedule,
+										request: requestMeta(ctx, route, startedAt, 200),
+										apiEvent: apiEventMeta(event),
+									}),
+								});
+							},
+						});
+
+						return ctx.json(result.schedule);
+					},
+				);
+			} catch (error) {
+				emitSubscriptionScheduleFailure(ctx, {
+					action: "update_failed",
+					route,
+					startedAt,
+					error,
+					resourceId: id,
+					input: ctx.body,
 				});
 				throw error;
 			}

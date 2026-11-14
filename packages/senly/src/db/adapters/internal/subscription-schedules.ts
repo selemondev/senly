@@ -14,6 +14,7 @@ import {
 } from "@/core/subscriptions/schedule-phases";
 import type {
 	InternalAdapter,
+	SubscriptionSchedulePhasePlan,
 	SubscriptionScheduleTransition,
 } from "@/core/types/context";
 import type { Where } from "@/core/types/db/adapter";
@@ -40,12 +41,17 @@ const CANCELABLE_SCHEDULE_STATUSES = subscriptionScheduleLifecycle.sources({
 	type: "CANCEL",
 });
 
+const EDITABLE_SCHEDULE_STATUSES = subscriptionScheduleLifecycle.sources({
+	type: "EDIT",
+});
+
 type SubscriptionScheduleMethodKeys =
 	| "createSubscriptionSchedule"
 	| "findSubscriptionScheduleById"
 	| "findPendingSubscriptionSchedule"
 	| "listSubscriptionSchedules"
 	| "cancelSubscriptionSchedule"
+	| "updateSubscriptionSchedulePhases"
 	| "applyDueSubscriptionSchedule";
 
 export interface SubscriptionScheduleMethodDeps {
@@ -186,6 +192,45 @@ export const createSubscriptionScheduleMethods = (
 		usageItems: null,
 	});
 
+	const planPhases = async (
+		subscriptionId: string,
+		firstStart: Date,
+		anchor: Date,
+		zone: string,
+		plans: SubscriptionSchedulePhasePlan[],
+	): Promise<StoredSchedulePhase[]> => {
+		const [firstItem] = await findMany(
+			"subscription_items",
+			[{ field: "subscription_id", value: subscriptionId }],
+			{ sortBy: { field: "created_at", direction: "asc" }, limit: 1 },
+		);
+		const cadence = firstItem
+			? await findOne("prices", [{ field: "id", value: firstItem.price_id }])
+			: null;
+		if (!cadence) {
+			throw new Error(`Subscription ${subscriptionId} has no priced items`);
+		}
+		const starts = schedulePhaseStarts(
+			firstStart,
+			anchor,
+			{
+				billing_interval: cadence.billing_interval,
+				billing_interval_count: cadence.billing_interval_count,
+			},
+			plans.map((plan) => plan.iterations),
+			zone,
+		);
+		return plans.map((plan, index) => ({
+			start_at: Math.floor(starts[index]!.getTime() / 1000),
+			iterations: plan.iterations,
+			items: plan.items.map((item) => ({
+				price_id: stripPrefix(item.price_id),
+				quantity: item.quantity,
+			})),
+			applied_at: null,
+		}));
+	};
+
 	return {
 		createSubscriptionSchedule: async (schedule) => {
 			await lockSubscription(schedule.subscription_id);
@@ -195,39 +240,12 @@ export const createSubscriptionScheduleMethods = (
 			if (!subscription) {
 				throw new Error(`Subscription ${schedule.subscription_id} not found`);
 			}
-			const [firstItem] = await findMany(
-				"subscription_items",
-				[{ field: "subscription_id", value: schedule.subscription_id }],
-				{ sortBy: { field: "created_at", direction: "asc" }, limit: 1 },
-			);
-			const cadence = firstItem
-				? await findOne("prices", [{ field: "id", value: firstItem.price_id }])
-				: null;
-			if (!cadence) {
-				throw new Error(
-					`Subscription ${schedule.subscription_id} has no priced items`,
-				);
-			}
-			const starts = schedulePhaseStarts(
+			const phases = await planPhases(
+				schedule.subscription_id,
 				subscription.current_period_end,
 				subscription.billing_cycle_anchor ?? subscription.current_period_end,
-				{
-					billing_interval: cadence.billing_interval,
-					billing_interval_count: cadence.billing_interval_count,
-				},
-				schedule.phases.map((phase) => phase.iterations),
 				subscription.billing_time_zone,
-			);
-			const phases: StoredSchedulePhase[] = schedule.phases.map(
-				(phase, index) => ({
-					start_at: Math.floor(starts[index]!.getTime() / 1000),
-					iterations: phase.iterations,
-					items: phase.items.map((item) => ({
-						price_id: stripPrefix(item.price_id),
-						quantity: item.quantity,
-					})),
-					applied_at: null,
-				}),
+				schedule.phases,
 			);
 			const row = await create("subscription_schedules", {
 				subscription_id: schedule.subscription_id,
@@ -235,7 +253,7 @@ export const createSubscriptionScheduleMethods = (
 				status: SubscriptionScheduleStatus.PENDING,
 				phases,
 				applied_phases: 0,
-				next_phase_at: starts[0]!,
+				next_phase_at: new Date(phases[0]!.start_at * 1000),
 				metadata: schedule.metadata ?? {},
 				...createTimestampPair(),
 			});
@@ -306,6 +324,61 @@ export const createSubscriptionScheduleMethods = (
 				},
 			);
 			return row ? subscriptionScheduleResponse(row) : null;
+		},
+
+		updateSubscriptionSchedulePhases: async (scheduleId, plans) => {
+			const found = await findOne("subscription_schedules", [
+				{ field: "id", value: scheduleId },
+			]);
+			if (!found) return null;
+			await lockSubscription(found.subscription_id);
+			const row = await findOne("subscription_schedules", [
+				{ field: "id", value: scheduleId },
+				{
+					field: "status",
+					value: EDITABLE_SCHEDULE_STATUSES,
+					operator: "in",
+				},
+			]);
+			if (!row?.next_phase_at) return null;
+			const subscription = await findOne("subscriptions", [
+				{ field: "id", value: row.subscription_id },
+			]);
+			if (!subscription) {
+				throw new Error(`Subscription ${row.subscription_id} not found`);
+			}
+			const replaced = await planPhases(
+				row.subscription_id,
+				row.next_phase_at,
+				subscription.billing_cycle_anchor ?? subscription.current_period_end,
+				subscription.billing_time_zone,
+				plans,
+			);
+			const edited = await update(
+				"subscription_schedules",
+				[
+					{ field: "id", value: row.id },
+					{
+						field: "status",
+						value: EDITABLE_SCHEDULE_STATUSES,
+						operator: "in",
+					},
+					{ field: "applied_phases", value: row.applied_phases },
+				],
+				{
+					phases: [
+						...readPhases(row).slice(0, row.applied_phases),
+						...replaced,
+					],
+					next_phase_at: new Date(replaced[0]!.start_at * 1000),
+				},
+			);
+			return edited
+				? {
+						previous: subscriptionScheduleResponse(row),
+						schedule: subscriptionScheduleResponse(edited),
+					}
+				: null;
 		},
 
 		applyDueSubscriptionSchedule: async (subscriptionId, boundary) => {

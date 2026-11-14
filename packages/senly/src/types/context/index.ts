@@ -1968,6 +1968,13 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 	cancelSubscriptionSchedule(
 		schedule_id: string,
 	): Promise<SubscriptionScheduleResponse | null>;
+	updateSubscriptionSchedulePhases(
+		schedule_id: string,
+		phases: SubscriptionSchedulePhasePlan[],
+	): Promise<{
+		schedule: SubscriptionScheduleResponse;
+		previous: SubscriptionScheduleResponse;
+	} | null>;
 	applyDueSubscriptionSchedule(
 		subscription_id: string,
 		boundary: Date,

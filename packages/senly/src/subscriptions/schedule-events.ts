@@ -63,6 +63,24 @@ export const subscriptionScheduleEvent = (
 	),
 });
 
+/** Trade-off: an edit leaves status and applied phases unchanged, so its key is built from the request id instead of the applied-phase count that keys a phase application. */
+export const subscriptionScheduleEditedEvent = (
+	schedule: SubscriptionScheduleResponse,
+	previous: SubscriptionScheduleResponse,
+	meta: EventMeta,
+): CreateEventInput => ({
+	...subscriptionScheduleEvent(
+		EventsEnum.SUBSCRIPTION_SCHEDULE_UPDATED,
+		schedule,
+		meta,
+		previous,
+	),
+	idempotency_key: generateEventIdempotencyKey(
+		EventsEnum.SUBSCRIPTION_SCHEDULE_UPDATED,
+		`${schedule.id}:edit:${meta.requestId ?? schedule.updated_at}`,
+	),
+});
+
 /** Cancels the subscription's pending schedule and records its event; call inside the transaction that ends the subscription. */
 export const cancelPendingSubscriptionSchedule = async (
 	internalAdapter: InternalAdapter,

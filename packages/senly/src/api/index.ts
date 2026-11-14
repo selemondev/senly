@@ -300,6 +300,7 @@ import {
 	createSubscriptionSchedule,
 	listSubscriptionSchedules,
 	retrieveSubscriptionSchedule,
+	updateSubscriptionSchedule,
 } from "./routes/subscription-schedules";
 import {
 	assignSubscriptionSeat,
@@ -674,6 +675,7 @@ export const createEndpointTree = (rateLimiters: RateLimiters) => {
 			create: createSubscriptionSchedule(rateLimiters),
 			retrieve: retrieveSubscriptionSchedule(rateLimiters),
 			list: listSubscriptionSchedules(rateLimiters),
+			update: updateSubscriptionSchedule(rateLimiters),
 			cancel: cancelSubscriptionSchedule(rateLimiters),
 		},
 		prices: {

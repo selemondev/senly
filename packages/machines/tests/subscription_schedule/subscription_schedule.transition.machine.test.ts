@@ -23,8 +23,29 @@ describe("subscriptionScheduleLifecycle", () => {
 		).toBe(SubscriptionScheduleStatus.COMPLETED);
 	});
 
-	it("fails and cancels only a PENDING schedule", () => {
-		for (const event of [{ type: "FAIL" }, { type: "CANCEL" }] as const) {
+	it("keeps a PENDING schedule PENDING after an edit", () => {
+		expect(
+			transitionSubscriptionSchedule(SubscriptionScheduleStatus.PENDING, {
+				type: "EDIT",
+			}),
+		).toBe(SubscriptionScheduleStatus.PENDING);
+		for (const status of [
+			SubscriptionScheduleStatus.COMPLETED,
+			SubscriptionScheduleStatus.FAILED,
+			SubscriptionScheduleStatus.CANCELED,
+		]) {
+			expect(canTransitionSubscriptionSchedule(status, { type: "EDIT" })).toBe(
+				false,
+			);
+		}
+	});
+
+	it("edits, fails and cancels only a PENDING schedule", () => {
+		for (const event of [
+			{ type: "EDIT" },
+			{ type: "FAIL" },
+			{ type: "CANCEL" },
+		] as const) {
 			expect(subscriptionScheduleLifecycle.sources(event)).toEqual([
 				SubscriptionScheduleStatus.PENDING,
 			]);
