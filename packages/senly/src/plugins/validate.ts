@@ -10,6 +10,7 @@ const CORE_NAMESPACE_KEYS = new Set([
 	"checkout",
 	"products",
 	"benefits",
+	"benefitGrants",
 	"benefitsPortal",
 	"licenseKeys",
 	"discounts",
