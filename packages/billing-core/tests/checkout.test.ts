@@ -93,13 +93,32 @@ describe("validateCheckoutFields", () => {
 		).toEqual(NO_CHECKOUT_FIELD_ERRORS);
 	});
 
-	it("keeps the general phone rule for other networks", () => {
+	it("holds Airtel Money numbers to the Kenyan rule with the invalid message", () => {
 		expect(
 			validateCheckoutFields(
 				{ ...validValues, phoneNumber: "+15551234567" },
 				messages,
 				"mobile-money",
 				"airtel-money",
+			).phone,
+		).toBe("phone invalid");
+		expect(
+			validateCheckoutFields(
+				validValues,
+				messages,
+				"mobile-money",
+				"airtel-money",
+			).phone,
+		).toBeNull();
+	});
+
+	it("keeps the general phone rule for other networks", () => {
+		expect(
+			validateCheckoutFields(
+				{ ...validValues, phoneNumber: "+15551234567" },
+				messages,
+				"mobile-money",
+				"t-kash",
 			).phone,
 		).toBeNull();
 	});
