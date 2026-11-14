@@ -6,25 +6,39 @@ import { publicIdSchema } from "@/core/utils/public-id";
 const LedgerEntryIdSchema = publicIdSchema("le");
 const TransactionIdSchema = publicIdSchema("txn");
 const TimestampSchema = z.coerce.number().int().nonnegative();
+const SourceTypeSchema = z.string().min(1).max(50);
+const SourceIdSchema = z.string().min(1).max(255);
+const sourceIdNeedsType = {
+	message:
+		"source_id needs source_type. Send source_type, such as payment_intent or refund, with source_id.",
+	path: ["source_id"],
+};
 
 export const ledgerEntryListRequestSchema = z
 	.object({
 		account: z.enum(LedgerAccount).optional(),
 		created_gte: TimestampSchema.optional(),
 		created_lt: TimestampSchema.optional(),
+		source_type: SourceTypeSchema.optional(),
+		source_id: SourceIdSchema.optional(),
 		limit: z.coerce.number().int().positive().max(100).default(10),
 		starting_after: LedgerEntryIdSchema.optional(),
 		ending_before: LedgerEntryIdSchema.optional(),
 	})
 	.refine((data) => !(data.starting_after && data.ending_before), {
 		message: "starting_after and ending_before are mutually exclusive",
-	});
+	})
+	.refine((data) => !(data.source_id && !data.source_type), sourceIdNeedsType);
 
-export const ledgerEntryExportRequestSchema = z.object({
-	account: z.enum(LedgerAccount).optional(),
-	created_gte: TimestampSchema.optional(),
-	created_lt: TimestampSchema.optional(),
-});
+export const ledgerEntryExportRequestSchema = z
+	.object({
+		account: z.enum(LedgerAccount).optional(),
+		created_gte: TimestampSchema.optional(),
+		created_lt: TimestampSchema.optional(),
+		source_type: SourceTypeSchema.optional(),
+		source_id: SourceIdSchema.optional(),
+	})
+	.refine((data) => !(data.source_id && !data.source_type), sourceIdNeedsType);
 
 export const ledgerEntryResponseSchema = z.object({
 	id: LedgerEntryIdSchema,
