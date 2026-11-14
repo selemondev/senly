@@ -274,6 +274,15 @@ export enum EventsEnum {
 	REFUND_CANCELED = "refund.canceled",
 	REFUND_REVIEW_REQUIRED = "refund.review_required",
 
+	PAYOUT_CREATED = "payout.created",
+	PAYOUT_PROCESSING = "payout.processing",
+	PAYOUT_SUCCEEDED = "payout.succeeded",
+	PAYOUT_FAILED = "payout.failed",
+	PAYOUT_CANCELED = "payout.canceled",
+	PAYOUT_REVIEW_REQUIRED = "payout.review_required",
+
+	ACCOUNT_BALANCE_UPDATED = "account_balance.updated",
+
 	CREDIT_NOTE_CREATED = "credit_note.created",
 	CREDIT_NOTE_VOIDED = "credit_note.voided",
 
@@ -440,6 +449,14 @@ export enum RefundStatus {
 	CANCELED = "CANCELED",
 }
 
+export enum PayoutStatus {
+	PENDING = "PENDING",
+	PROCESSING = "PROCESSING",
+	SUCCEEDED = "SUCCEEDED",
+	FAILED = "FAILED",
+	CANCELED = "CANCELED",
+}
+
 export enum LedgerAccount {
 	MPESA_CLEARING = "MPESA_CLEARING",
 	CUSTOMER_RECEIVABLE = "CUSTOMER_RECEIVABLE",
@@ -450,6 +467,9 @@ export enum LedgerAccount {
 	/** VAT collected on behalf of KRA. */
 	VAT_PAYABLE = "VAT_PAYABLE",
 	CUSTOMER_BALANCE = "CUSTOMER_BALANCE",
+	MPESA_B2C_UTILITY = "MPESA_B2C_UTILITY",
+	PAYOUTS_PAYABLE = "PAYOUTS_PAYABLE",
+	MPESA_FEES = "MPESA_FEES",
 }
 
 export enum CustomerBalanceTransactionType {

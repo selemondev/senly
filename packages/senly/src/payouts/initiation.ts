@@ -1,0 +1,362 @@
+import { ApiError, createPayoutError, paymentErrorFor } from "@senly/errors";
+import type { PaymentError } from "@senly/errors/types";
+import type { PayoutSendEvent } from "@senly/machines/payout_send/payout_send.machine";
+import { payoutSendLifecycle } from "@senly/machines/payout_send/payout_send.transition.machine";
+import { EventsEnum, PayoutStatus } from "@senly/shared";
+
+import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
+import { atomicStateChange } from "@/core/atom/atomic-state-change";
+import {
+	isBreakerRefusal,
+	type ProviderCircuitBreakers,
+} from "@/core/circuit-breaker";
+import { now, realClock } from "@/core/context/clock";
+import { paymentErrorFromCause } from "@/core/payments/payment-error";
+import {
+	classifyProviderInitiationFailure,
+	isFinalProviderRefusal,
+	outcomeUnknownMetadata,
+} from "@/core/providers/daraja/initiation-outcome";
+import { issueB2CPayment } from "@/core/providers/daraja/issued-requests";
+import type {
+	B2CPaymentResponse,
+	DarajaClient,
+} from "@/core/providers/daraja/types";
+import { enqueuePayoutStatusCheck } from "@/core/queue/queues/jobs";
+import {
+	fireDaraja,
+	holdOnUnreadableSendState,
+	resolveRowDarajaClient,
+	runOnRowClock,
+	runWorkerPostCommitEffects,
+} from "@/core/queue/workers/worker";
+import type {
+	InternalAdapter,
+	PaymentContext,
+	PayoutRecord,
+} from "@/core/types/context";
+import type { DBAdapter } from "@/core/types/db/adapter";
+import type { PayoutInitiationJobData } from "@/core/types/queues.interface";
+
+import { emitPayoutLifecycle } from "./lifecycle";
+import {
+	changePayoutUnderLock,
+	claimPayoutRequest,
+	FAILABLE_PAYOUT_STATUSES,
+	holdPayoutSendState,
+	PAYOUT_REQUESTED_AT,
+	payoutSendState,
+} from "./send-state";
+
+const B2C_ORIGINATOR_ALREADY_USED = "500.002.1001";
+
+const DEFAULT_REMARKS = "Payout";
+
+type InitiationOutcome = "retry_unsent" | "unknown" | "rejected";
+
+const classifyPayoutInitiation = (cause: unknown): InitiationOutcome => {
+	if (isBreakerRefusal(cause)) return "retry_unsent";
+	if (
+		cause instanceof ApiError &&
+		cause.context?.provider_code === B2C_ORIGINATOR_ALREADY_USED
+	) {
+		return "unknown";
+	}
+	if (
+		classifyProviderInitiationFailure(cause).kind ===
+		"ambiguous_transport_failure"
+	) {
+		return "unknown";
+	}
+	if (!(cause instanceof ApiError)) return "retry_unsent";
+	const providerCode = cause.context?.provider_code;
+	return isFinalProviderRefusal(cause) || typeof providerCode === "string"
+		? "rejected"
+		: "retry_unsent";
+};
+
+const payoutErrorFromCause = (
+	provider: PayoutRecord["provider"],
+	cause: unknown,
+	at: Date,
+): PaymentError => {
+	if (cause instanceof ApiError) {
+		const providerCode = cause.context?.provider_code;
+		if (
+			typeof providerCode === "string" &&
+			cause.errorCode.startsWith("payout_")
+		) {
+			return createPayoutError(provider, providerCode, at);
+		}
+	}
+	return paymentErrorFromCause(provider, cause, at, "payout_initiation_failed");
+};
+
+export const markPayoutInitiationFailed = async (
+	context: PaymentContext,
+	internalAdapter: InternalAdapter,
+	adapter: DBAdapter,
+	apiVersion: string,
+	payout: { id: string; customer_id: string },
+	lastError: PaymentError,
+	event: PayoutSendEvent,
+) => {
+	const change = await atomicStateChange(adapter, internalAdapter, {
+		requireTransaction: true,
+		execute: async () => {
+			await internalAdapter.lockCustomer(payout.customer_id);
+			const current = await internalAdapter.lockPayout(payout.id);
+			if (
+				!current ||
+				!payoutSendLifecycle.can(payoutSendState(current), event)
+			) {
+				return null;
+			}
+			return internalAdapter.updatePayoutStatusIfCurrent(
+				payout.id,
+				FAILABLE_PAYOUT_STATUSES,
+				{
+					status: PayoutStatus.FAILED,
+					failed_at: now(),
+					last_error: lastError,
+					provider_metadata: {
+						...(current.provider_metadata as Record<string, unknown>),
+						[PAYOUT_REQUESTED_AT]: undefined,
+					},
+				},
+			);
+		},
+		event: (failed) =>
+			failed
+				? {
+						type: EventsEnum.PAYOUT_FAILED,
+						data: { payout: failed, error: lastError },
+						object_type: "payout",
+						object_id: payout.id,
+						api_version: apiVersion,
+						request_id: `payout:${payout.id}`,
+						idempotency_key: generateEventIdempotencyKey(
+							EventsEnum.PAYOUT_FAILED,
+							payout.id,
+						),
+					}
+				: null,
+	});
+	if (!change.result) return;
+	await emitPayoutLifecycle(
+		context,
+		internalAdapter,
+		{ result: change.result, event: change.event },
+		{
+			scope: "payout.failed",
+			runtimeType: "payout.failed",
+			action: "failed",
+			objectId: payout.id,
+			outcome: "failed",
+			error: {
+				name: "ProviderError",
+				message: lastError.message,
+				code: lastError.code,
+				statusCode: 402,
+			},
+		},
+	);
+};
+
+const sendPayout = async (
+	context: PaymentContext,
+	internalAdapter: InternalAdapter,
+	adapter: DBAdapter,
+	apiVersion: string,
+	breakers: ProviderCircuitBreakers,
+	darajaClientFor: (testClockId: string | null) => DarajaClient,
+	payout: PayoutRecord,
+) => {
+	if (
+		payout.status !== PayoutStatus.PROCESSING ||
+		payoutSendState(payout) !== "unsent"
+	) {
+		return;
+	}
+	const client = resolveRowDarajaClient(darajaClientFor, payout.test_clock_id);
+	const claimed = await claimPayoutRequest(adapter, internalAdapter, payout.id);
+	if (!claimed) return;
+
+	const release = (lastError?: PaymentError) =>
+		changePayoutUnderLock(
+			adapter,
+			internalAdapter,
+			payout.id,
+			{ type: "RELEASE" },
+			(current) => ({
+				...(lastError ? { last_error: lastError } : {}),
+				provider_metadata: {
+					...(current.provider_metadata as Record<string, unknown>),
+					[PAYOUT_REQUESTED_AT]: undefined,
+				},
+			}),
+		);
+
+	let ack: B2CPaymentResponse;
+	try {
+		ack = await fireDaraja(breakers, payout.test_clock_id, () =>
+			issueB2CPayment(client, context.options.redis, {
+				originator_conversation_id: payout.originator_conversation_id,
+				phone_number: payout.phone_number,
+				amount: payout.amount,
+				command_id: "BusinessPayment",
+				remarks: payout.description ?? DEFAULT_REMARKS,
+			}),
+		);
+	} catch (cause) {
+		const outcome = classifyPayoutInitiation(cause);
+		if (outcome === "unknown") {
+			await changePayoutUnderLock(
+				adapter,
+				internalAdapter,
+				payout.id,
+				{ type: "OUTCOME_UNKNOWN" },
+				(current) => ({
+					last_error: paymentErrorFor(
+						"payout_outcome_unknown",
+						realClock.now(),
+						null,
+						payout.provider,
+					),
+					provider_metadata: {
+						...(current.provider_metadata as Record<string, unknown>),
+						...outcomeUnknownMetadata,
+					},
+				}),
+			);
+			const queues = context.internalQueues;
+			if (queues) {
+				await runWorkerPostCommitEffects(
+					context,
+					null,
+					"payout.status_check",
+					() => enqueuePayoutStatusCheck(queues, { payout_id: payout.id }),
+				);
+			}
+			return;
+		}
+		if (outcome === "rejected") {
+			await markPayoutInitiationFailed(
+				context,
+				internalAdapter,
+				adapter,
+				apiVersion,
+				payout,
+				payoutErrorFromCause(payout.provider, cause, realClock.now()),
+				{ type: "REJECT" },
+			);
+			return;
+		}
+		await release(
+			isBreakerRefusal(cause)
+				? undefined
+				: payoutErrorFromCause(payout.provider, cause, realClock.now()),
+		);
+		throw cause;
+	}
+
+	const acknowledged = await changePayoutUnderLock(
+		adapter,
+		internalAdapter,
+		payout.id,
+		{ type: "ACK" },
+		(current) => ({
+			conversation_id: ack.ConversationID,
+			last_error: null,
+			provider_metadata: {
+				...(current.provider_metadata as Record<string, unknown>),
+				payout_ack: {
+					response_code: ack.ResponseCode,
+					response_description: ack.ResponseDescription,
+				},
+			},
+		}),
+	);
+	if (!acknowledged) {
+		const settled = await internalAdapter.findPayoutById(payout.id);
+		if (
+			settled &&
+			!settled.conversation_id &&
+			settled.status !== PayoutStatus.SUCCEEDED
+		) {
+			await internalAdapter.updatePayout(payout.id, {
+				conversation_id: ack.ConversationID,
+			});
+		}
+	}
+};
+
+export const handlePayoutInitiation = async (
+	data: PayoutInitiationJobData,
+	context: PaymentContext,
+	internalAdapter: InternalAdapter,
+	adapter: DBAdapter,
+	apiVersion: string,
+	breakers: ProviderCircuitBreakers,
+	darajaClientFor: (testClockId: string | null) => DarajaClient,
+) => {
+	const payout = await internalAdapter.findPayoutById(data.payout_id);
+	if (!payout) {
+		throw new Error(`Payout ${data.payout_id} not found`);
+	}
+	return holdOnUnreadableSendState(
+		() =>
+			runOnRowClock(internalAdapter, payout.test_clock_id, () =>
+				sendPayout(
+					context,
+					internalAdapter,
+					adapter,
+					apiVersion,
+					breakers,
+					darajaClientFor,
+					payout,
+				),
+			),
+		() => holdPayoutSendState(context, internalAdapter, adapter, payout.id),
+	);
+};
+
+export const markPayoutInitiationExhausted = async (
+	context: PaymentContext,
+	internalAdapter: InternalAdapter,
+	adapter: DBAdapter,
+	apiVersion: string,
+	payoutId: string,
+	cause: unknown,
+) => {
+	const marked = await changePayoutUnderLock(
+		adapter,
+		internalAdapter,
+		payoutId,
+		{ type: "OUTCOME_UNKNOWN" },
+		(current) => ({
+			last_error: paymentErrorFor(
+				"payout_outcome_unknown",
+				realClock.now(),
+				null,
+				current.provider,
+			),
+			provider_metadata: {
+				...(current.provider_metadata as Record<string, unknown>),
+				...outcomeUnknownMetadata,
+			},
+		}),
+	);
+	if (marked) return;
+	const payout = await internalAdapter.findPayoutById(payoutId);
+	if (!payout) return;
+	await markPayoutInitiationFailed(
+		context,
+		internalAdapter,
+		adapter,
+		apiVersion,
+		payout,
+		payoutErrorFromCause(payout.provider, cause, realClock.now()),
+		{ type: "FAIL_UNSENT" },
+	);
+};

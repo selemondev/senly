@@ -56,6 +56,9 @@ export const ledgerEntrySchema: any = pgTable(
 		uniqueIndex("ledger_entries_source_clearing_idx")
 			.on(table.sourceType, table.sourceId)
 			.where(sql.raw("\"account\" = 'MPESA_CLEARING'")),
+		uniqueIndex("ledger_entries_source_b2c_utility_idx")
+			.on(table.sourceType, table.sourceId)
+			.where(sql.raw("\"account\" = 'MPESA_B2C_UTILITY'")),
 		check("ledger_entries_amount_check", sql.raw('"amount" > 0')),
 	],
 );

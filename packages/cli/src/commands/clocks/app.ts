@@ -30,7 +30,7 @@ export interface TestClock {
 	status: TestClockStatus;
 	advance_target: number | null;
 	failure: ClockFailure | null;
-	outcome_queue: { kind: "payment" | "refund"; outcome: string }[];
+	outcome_queue: { kind: "payment" | "refund" | "payout"; outcome: string }[];
 	created_at: number;
 	updated_at: number;
 }
@@ -45,7 +45,7 @@ export const clockSchema = t.object({
 	failure: t.nullable(t.any("Why the last advance stopped")),
 	outcome_queue: t.array(
 		t.object({
-			kind: t.enum(["payment", "refund"]),
+			kind: t.enum(["payment", "refund", "payout"]),
 			outcome: t.string(),
 		}),
 		"Queued M-PESA outcomes, in order",

@@ -186,6 +186,21 @@ export const registerScheduledJobs = async (
 		},
 	);
 
+	await queues.payment.upsertJobScheduler(
+		"payout-status-sweep",
+		{
+			every: 5 * 60_000,
+		},
+		{
+			name: "sweep-stale-payouts",
+			data: { type: "payout_status_sweep" },
+			opts: {
+				removeOnComplete: true,
+				removeOnFail: { count: 100 },
+			},
+		},
+	);
+
 	if (isDarajaPullConfigured()) {
 		await queues.payment.upsertJobScheduler(
 			"pull-recovery-sweep",

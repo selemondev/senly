@@ -47,6 +47,7 @@ import { paymentIntentSchema } from "./payment-intents";
 import { paymentLinkSchema } from "./payment-links";
 import { paymentMethodSchema } from "./payment-methods";
 import { paymentReceiptSchema } from "./payment-receipts";
+import { payoutSchema } from "./payouts";
 import { pluginHookDeliverySchema } from "./plugin-hook-deliveries";
 import { priceTierSchema } from "./price-tiers";
 import { priceSchema } from "./prices";
@@ -117,6 +118,7 @@ export { meterUsageRollupSchema } from "./meter-usage-rollups";
 export { paymentIntentSchema } from "./payment-intents";
 export { paymentMethodSchema } from "./payment-methods";
 export { paymentReceiptSchema } from "./payment-receipts";
+export { payoutSchema } from "./payouts";
 export { pluginHookDeliverySchema } from "./plugin-hook-deliveries";
 export { priceTierSchema } from "./price-tiers";
 export { priceSchema } from "./prices";
@@ -181,6 +183,7 @@ export const tables_2026_08_27 = {
 	subscriptionScheduleSchema: subscriptionScheduleSchema,
 	refundSchema: refundSchema,
 	revenueRecognitionSliceSchema: revenueRecognitionSliceSchema,
+	payoutSchema: payoutSchema,
 	ledgerEntrySchema: ledgerEntrySchema,
 	ledgerFindingSchema: ledgerFindingSchema,
 	benefitSchema: benefitSchema,

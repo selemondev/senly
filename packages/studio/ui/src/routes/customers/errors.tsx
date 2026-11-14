@@ -18,6 +18,7 @@ import { initialInvoicesSearch } from "../invoices/search";
 import { initialMetersSearch } from "../meters/search";
 import { initialPaymentIntentsSearch } from "../payment-intents/search";
 import { initialPaymentMethodsSearch } from "../payment-methods/search";
+import { initialPayoutsSearch } from "../payouts/search";
 import { initialPricesSearch } from "../prices/search";
 import { initialProductsSearch } from "../products/search";
 import { initialReceiptsSearch } from "../receipts/search";
@@ -203,6 +204,16 @@ const backToList = (code: DomainErrorCode | null): ReactNode => {
 					className={LINK_CLASS}
 				>
 					Back to credit notes
+				</Link>
+			);
+		case "unknown_payout":
+			return (
+				<Link
+					to="/payouts"
+					search={initialPayoutsSearch}
+					className={LINK_CLASS}
+				>
+					Back to payouts
 				</Link>
 			);
 		default:

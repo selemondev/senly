@@ -87,7 +87,7 @@ document, and `--help --json`, which prints its arguments, options and result.
   Examples: `npx @senly/cli clocks inspect clock_1`, `npx @senly/cli clocks inspect clock_1 --wait --timeout 2m`.
 - `npx @senly/cli clocks advance <clock>`: Advance a test clock. Options: `--next-event`, `--timeout <DURATION>`, `--to <TIME>`, `--url <URL>`, `--wait`.
   Examples: `npx @senly/cli clocks advance clock_1 --to 30d`, `npx @senly/cli clocks advance clock_1 --to 2030-02-15 --wait --timeout 1m`.
-- `npx @senly/cli clocks outcomes add <clock> <outcomes>`: Queue outcomes for the next payments or refunds. Options: `--kind <NAME>`, `--url <URL>`.
+- `npx @senly/cli clocks outcomes add <clock> <outcomes>`: Queue outcomes for the next payments, refunds or payouts. Options: `--kind <NAME>`, `--url <URL>`.
   Examples: `npx @senly/cli clocks outcomes add clock_1 insufficient_funds,success`, `npx @senly/cli clocks outcomes add clock_1 success --kind refund`.
 - `npx @senly/cli clocks pay <clock>`: Simulate an M-PESA payment on a test clock. Options: `--account <VALUE>`, `--amount <AMOUNT>`, `--phone <PHONE>`, `--url <URL>`.
   Examples: `npx @senly/cli clocks pay clock_1 --account INV-0001 --amount 2500 --phone 0708000001`.

@@ -24,6 +24,8 @@ export { PaymentIntentsListPage } from "./routes/payment-intents/list";
 export { PaymentLinksListPage } from "./routes/payment-links/list";
 export { PaymentMethodDetailPage } from "./routes/payment-methods/detail";
 export { PaymentMethodsListPage } from "./routes/payment-methods/list";
+export { PayoutDetailPage } from "./routes/payouts/detail";
+export { PayoutsListPage } from "./routes/payouts/list";
 export { PriceDetailPage } from "./routes/prices/detail";
 export { PricesListPage } from "./routes/prices/list";
 export { PromotionCodesListPage } from "./routes/promotion-codes/list";

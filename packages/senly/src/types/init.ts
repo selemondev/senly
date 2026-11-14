@@ -133,6 +133,26 @@ export type SenlyOptions = {
 		  }
 		| undefined;
 
+	/** M-PESA B2C payouts: the charge Senly books per payout, size limits and an authorization check. */
+	payouts?:
+		| {
+				/** M-PESA's charge in minor units for a payout of `amount`, booked to the MPESA_FEES ledger account when the payout succeeds; a whole number of 0 or more. @default no fee is booked */
+				fee?: (amount: number) => number;
+				/** Largest single payout in minor units; a larger request fails with PAYOUT_AMOUNT_ABOVE_LIMIT. @default no limit */
+				maxAmount?: number;
+				/** Largest total of payouts created in a rolling 24 hours, in minor units; a request over it fails with PAYOUT_DAILY_LIMIT_EXCEEDED. @default no limit */
+				dailyLimit?: number;
+				/** Runs before a payout is created, processed or canceled; a falsy result fails the request with PAYOUT_NOT_AUTHORIZED. */
+				authorize?: (request: {
+					action: "create" | "process" | "cancel";
+					customerId: string;
+					amount: number;
+					payoutId?: string;
+					actor: { type: string; id: string | null };
+				}) => boolean | Promise<boolean>;
+		  }
+		| undefined;
+
 	/** How STK push prompts collect payment. @default { transactionType: "paybill" } */
 	daraja?: DarajaOptions | undefined;
 

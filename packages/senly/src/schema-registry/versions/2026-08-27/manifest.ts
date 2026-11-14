@@ -42,6 +42,7 @@ export default defineTableVersionManifest({
 		"audit_logs",
 		"subscription_schedules",
 		"refunds",
+		"payouts",
 		"ledger_entries",
 		"ledger_findings",
 		"revenue_recognition_slices",

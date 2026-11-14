@@ -793,6 +793,111 @@ export const DARAJA_ERROR_REGISTRY = {
 		url: "https://senly.app/docs/errors/payout-recipient-rejected",
 	},
 
+	payout_initiation_failed: {
+		code: "payout_initiation_failed",
+		type: ERROR_TYPE.API,
+		statusCode: 503,
+		message: "Senly could not send the payout request to M-PESA.",
+		action:
+			"Check the server logs for this payout, then create a new payout for the recipient.",
+		agent: {
+			retry: "new_payment",
+			needs_customer: false,
+			instruction:
+				"Create a new payout with a new Idempotency-Key after checking that GET /payouts/:id is FAILED.",
+		},
+		customerMessage: GENERIC_CUSTOMER_PAYOUT_MESSAGE,
+		url: "https://senly.app/docs/errors/payout-initiation-failed",
+	},
+
+	payout_outcome_unknown: {
+		code: "payout_outcome_unknown",
+		type: ERROR_TYPE.PROVIDER,
+		statusCode: 502,
+		message: "M-PESA did not confirm whether it received the payout request.",
+		action:
+			"Wait for the Transaction Status check that Senly runs on the payout; check the M-PESA portal before paying the recipient again.",
+		agent: {
+			retry: "none",
+			needs_customer: false,
+			instruction:
+				"Check GET /payouts/:id until it reaches a final state; never create another payout for the same recipient and amount while it is PROCESSING.",
+		},
+		customerMessage: GENERIC_CUSTOMER_PAYOUT_MESSAGE,
+		url: "https://senly.app/docs/errors/payout-outcome-unknown",
+	},
+
+	payout_result_unapplied: {
+		code: "payout_result_unapplied",
+		type: ERROR_TYPE.API,
+		statusCode: 500,
+		message:
+			"M-PESA reported the payout result, but Senly did not apply it to the payout.",
+		action:
+			"Read the payment worker log for the payout id and fix the failure; the next payout status sweep requests the result again.",
+		agent: {
+			retry: "none",
+			needs_customer: false,
+			instruction:
+				"Do not create another payout for the same recipient and amount; check GET /payouts/:id until it reaches a final state, and report the payout id to an operator if it stays PROCESSING.",
+		},
+		customerMessage: GENERIC_CUSTOMER_PAYOUT_MESSAGE,
+		url: "https://senly.app/docs/errors/payout-result-unapplied",
+	},
+
+	payout_late_success: {
+		code: "payout_late_success",
+		type: ERROR_TYPE.PROVIDER,
+		statusCode: 502,
+		message: "M-PESA reported this payout paid after the payout was canceled.",
+		action:
+			"Find the payment in the M-PESA business portal; the ledger records the money that left the B2C account.",
+		agent: {
+			retry: "none",
+			needs_customer: false,
+			instruction:
+				"Do not create another payout for the same recipient and amount; report the payout id to an operator, who checks the M-PESA business portal.",
+		},
+		customerMessage: GENERIC_CUSTOMER_PAYOUT_MESSAGE,
+		url: "https://senly.app/docs/errors/payout-late-success",
+	},
+
+	payout_amount_mismatch: {
+		code: "payout_amount_mismatch",
+		type: ERROR_TYPE.PROVIDER,
+		statusCode: 502,
+		message:
+			"M-PESA reported a paid amount that differs from the amount of the payout.",
+		action:
+			"Compare the payment in the M-PESA business portal with the payout amount and record the difference; the payout stays PROCESSING.",
+		agent: {
+			retry: "none",
+			needs_customer: false,
+			instruction:
+				"Do not create another payout for the same recipient and amount; report the payout id to an operator, who checks the M-PESA business portal.",
+		},
+		customerMessage: GENERIC_CUSTOMER_PAYOUT_MESSAGE,
+		url: "https://senly.app/docs/errors/payout-amount-mismatch",
+	},
+
+	payout_no_response: {
+		code: "payout_no_response",
+		type: ERROR_TYPE.PROVIDER,
+		statusCode: 502,
+		message:
+			"The simulated payout got no response, and its test clock was deleted.",
+		action:
+			"Create the payout again on a clock with a success outcome queued to test a payout that settles.",
+		agent: {
+			retry: "none",
+			needs_customer: false,
+			instruction:
+				"Do not retry; this payout belonged to a deleted test clock.",
+		},
+		customerMessage: GENERIC_CUSTOMER_PAYOUT_MESSAGE,
+		url: "https://senly.app/docs/errors/payout-no-response",
+	},
+
 	account_balance_initiator_rejected: {
 		code: "account_balance_initiator_rejected",
 		type: ERROR_TYPE.AUTHENTICATION,

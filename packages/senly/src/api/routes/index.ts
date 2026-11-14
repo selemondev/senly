@@ -11,6 +11,7 @@ export * from "./pay";
 export * from "./payment-intents";
 export * from "./payment-methods";
 export * from "./price-tiers";
+export * from "./payouts";
 export * from "./prices";
 export * from "./products";
 export * from "./provider-callbacks";

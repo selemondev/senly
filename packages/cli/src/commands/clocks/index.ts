@@ -22,7 +22,7 @@ export default defineCommand({
 			load: () => import("./advance").then((m) => m.default),
 		},
 		outcomes: {
-			summary: "Queue M-PESA payment outcomes",
+			summary: "Queue M-PESA payment, refund and payout outcomes",
 			load: () => import("./outcomes").then((m) => m.default),
 		},
 		pay: {

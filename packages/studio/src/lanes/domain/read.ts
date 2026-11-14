@@ -33,6 +33,7 @@ import {
 	packageDimensionsSchema,
 	paymentIntentIdSchema,
 	paymentMethodIdSchema,
+	payoutIdSchema,
 	priceIdSchema,
 	productIdSchema,
 	providerCallbackIdSchema,
@@ -134,6 +135,12 @@ import type {
 	PaymentLinkList,
 	PaymentLinkListQuery,
 	PaymentLinkSummary,
+	PayoutDetail,
+	PayoutList,
+	PayoutListQuery,
+	PayoutNotice,
+	PayoutStatus,
+	PayoutSummary,
 	PriceDetail,
 	PriceFull,
 	PriceList,
@@ -199,7 +206,7 @@ export type CountableModel =
 
 export type DomainWhere = {
 	field: string;
-	value: string | boolean | Date | string[] | null;
+	value: string | number | boolean | Date | string[] | null;
 	operator?: "eq" | "ne" | "gte" | "gt" | "lt" | "contains" | "in" | undefined;
 	connector?: "AND" | "OR" | undefined;
 };
@@ -639,6 +646,30 @@ export type LedgerFindingRow = {
 	resolved_at: Date | null;
 };
 
+export type PayoutRow = {
+	id: string;
+	customer_id: string;
+	amount: number;
+	currency: string;
+	status: PayoutStatus;
+	phone_number: string;
+	receiver_party_public_name: string | null;
+	originator_conversation_id: string;
+	conversation_id: string | null;
+	provider_reference: string | null;
+	fee: number | null;
+	provider_metadata: unknown;
+	last_error: unknown;
+	description: string | null;
+	metadata: unknown;
+	succeeded_at: Date | null;
+	failed_at: Date | null;
+	canceled_at: Date | null;
+	test_clock_id: string | null;
+	created_at: Date;
+	updated_at: Date;
+};
+
 export type PaymentReceiptRow = {
 	id: string;
 	payment_provider: string;
@@ -932,6 +963,12 @@ export type DomainContext = {
 			sortBy?: { field: string; direction: "asc" | "desc" };
 		}): Promise<Array<Partial<LedgerFindingRow>>>;
 		findMany(data: {
+			model: "payouts";
+			where?: DomainWhere[];
+			limit?: number;
+			sortBy?: { field: string; direction: "asc" | "desc" };
+		}): Promise<Array<Partial<PayoutRow>>>;
+		findMany(data: {
 			model: "payment_receipts";
 			where?: DomainWhere[];
 			limit?: number;
@@ -1057,6 +1094,12 @@ export type DomainContext = {
 			limit?: number;
 			sortBy?: { field: string; direction: "asc" | "desc" };
 		}): Promise<Array<Partial<{ id: string; name: string }>>>;
+		findMany(data: {
+			model: "email_deliveries";
+			where?: DomainWhere[];
+			limit?: number;
+			sortBy?: { field: string; direction: "asc" | "desc" };
+		}): Promise<Array<Partial<HeldEmailRow>>>;
 	};
 	internalAdapter: {
 		findCustomerById(customerId: string): Promise<SdkCustomer | null>;
@@ -5325,6 +5368,142 @@ export const readCreditNoteDetail = async (
 						amount: Number(refund.amount),
 						currency: refund.currency,
 					},
+	};
+};
+
+const PAYOUT_ID_PREFIX = "po_";
+const CLOCK_ID_PREFIX = "clock_";
+
+const storedPayoutMetadataSchema = z.object({
+	initiation_outcome: z.string().optional().catch(undefined),
+	reconciliation: z
+		.object({
+			pending: z.boolean().optional().catch(undefined),
+			reason: z.string().optional().catch(undefined),
+		})
+		.optional()
+		.catch(undefined),
+});
+
+export const payoutNoticesOf = (providerMetadata: unknown): PayoutNotice[] => {
+	const parsed = storedPayoutMetadataSchema.safeParse(providerMetadata);
+	if (!parsed.success) return [];
+	const notices: PayoutNotice[] = [];
+	if (parsed.data.reconciliation?.pending === true) {
+		notices.push({
+			kind: "reconciliation_pending",
+			reason: parsed.data.reconciliation.reason ?? null,
+		});
+	}
+	if (parsed.data.initiation_outcome === "unknown") {
+		notices.push({ kind: "outcome_unknown", reason: null });
+	}
+	return notices;
+};
+
+export const toPayoutSummary = (
+	row: PayoutRow,
+	customerName: string | null,
+): PayoutSummary => ({
+	id: `${PAYOUT_ID_PREFIX}${row.id}`,
+	customerId: `${CUSTOMER_ID_PREFIX}${row.customer_id}`,
+	customerName,
+	amount: Number(row.amount),
+	currency: row.currency,
+	status: row.status,
+	phoneNumber: row.phone_number,
+	receiverName: row.receiver_party_public_name,
+	providerReference: row.provider_reference,
+	description: row.description,
+	needsReconciliation: payoutNoticesOf(row.provider_metadata).length > 0,
+	createdAt: isoFromUnix(unixFromDate(row.created_at)),
+});
+
+const dateOrNull = (date: Date | null): string | null =>
+	date === null ? null : isoFromUnix(unixFromDate(date));
+
+export const readPayouts = async (
+	ctx: DomainContext,
+	query: PayoutListQuery,
+): Promise<PayoutList> => {
+	const { direction, bound } = cursorWindow(query, PAYOUT_ID_PREFIX);
+	const where: DomainWhere[] = [];
+	if (query.customer !== undefined) {
+		where.push({
+			field: "customer_id",
+			value: query.customer.slice(CUSTOMER_ID_PREFIX.length),
+		});
+	}
+	if (query.status !== undefined) {
+		where.push({ field: "status", value: query.status });
+	}
+	if (bound !== null) where.push(pastBound(direction, bound));
+	const rows = (await ctx.adapter.findMany({
+		model: "payouts",
+		where,
+		limit: query.limit + 1,
+		sortBy: { field: "id", direction },
+	})) as PayoutRow[];
+	const cut = cursorPage(rows, query.limit, direction);
+	const names = await readCustomerNames(
+		ctx,
+		cut.rows.map((row) => `${CUSTOMER_ID_PREFIX}${row.customer_id}`),
+	);
+	return {
+		data: cut.rows.map((row) =>
+			toPayoutSummary(
+				row,
+				names.get(`${CUSTOMER_ID_PREFIX}${row.customer_id}`) ?? null,
+			),
+		),
+		hasMore: cut.hasMore,
+	};
+};
+
+export const readPayoutDetail = async (
+	ctx: DomainContext,
+	payoutId: string,
+): Promise<PayoutDetail> => {
+	if (!payoutIdSchema.safeParse(payoutId).success) {
+		throw new StudioDomainError(
+			"unknown_payout",
+			`"${payoutId}" is not a payout id.`,
+		);
+	}
+	const [found] = await ctx.adapter.findMany({
+		model: "payouts",
+		where: [{ field: "id", value: payoutId.slice(PAYOUT_ID_PREFIX.length) }],
+		limit: 1,
+	});
+	if (found === undefined) {
+		throw new StudioDomainError(
+			"unknown_payout",
+			`no payout "${payoutId}" on this instance.`,
+		);
+	}
+	const row = found as PayoutRow;
+	const customerId = `${CUSTOMER_ID_PREFIX}${row.customer_id}`;
+	const names = await readCustomerNames(ctx, [customerId]);
+	const failure = paymentErrorOf(row.last_error);
+	return {
+		payout: {
+			...toPayoutSummary(row, names.get(customerId) ?? null),
+			originatorConversationId: row.originator_conversation_id,
+			conversationId: row.conversation_id,
+			fee: row.fee === null ? null : Number(row.fee),
+			error: failure === null ? null : { ...failure, customerMessage: null },
+			notices: payoutNoticesOf(row.provider_metadata),
+			testClockId:
+				row.test_clock_id === null
+					? null
+					: `${CLOCK_ID_PREFIX}${row.test_clock_id}`,
+			providerMetadata: row.provider_metadata ?? null,
+			metadata: row.metadata ?? null,
+			succeededAt: dateOrNull(row.succeeded_at),
+			failedAt: dateOrNull(row.failed_at),
+			canceledAt: dateOrNull(row.canceled_at),
+			updatedAt: isoFromUnix(unixFromDate(row.updated_at)),
+		},
 	};
 };
 

@@ -557,6 +557,8 @@ describe("B2C Results on the shared callback route", () => {
 			},
 		};
 		const internalAdapter = {
+			findPayoutByOriginatorConversationId: vi.fn(async () => null),
+			createEvent: vi.fn(async () => ({ id: "evt_1" })),
 			findRefundByProviderReference: vi.fn(async () => null),
 			findRefundById: vi.fn(async () => null),
 			findTransactionByProviderReference: vi.fn(async () => null),

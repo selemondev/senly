@@ -367,6 +367,27 @@ export const SENLY_BASE_ERROR_CODES = defineErrorCodes({
 		"A refund is already in flight for this payment intent",
 	REFUND_NOT_FOUND: "Refund not found",
 	REFUND_ALREADY_PROCESSING: "Refund can no longer be processed",
+	PAYOUT_NOT_FOUND: "Payout not found",
+	PAYOUT_ALREADY_PROCESSING: "Payout can no longer be processed or canceled",
+	PAYOUT_ALREADY_SUCCEEDED: "Payout has already succeeded",
+	PAYOUT_ALREADY_FAILED: "Payout has already failed",
+	PAYOUT_ALREADY_CANCELED: "Payout has been canceled",
+	PAYOUT_NOT_PROCESSING: "Payout is not being processed",
+	PAYOUT_RECIPIENT_MISSING:
+		"The customer has no phone number to receive the payout",
+	PAYOUT_AMOUNT_NOT_WHOLE_SHILLINGS:
+		"M-PESA pays whole shillings only: the payout amount must be a multiple of 100",
+	PAYOUT_INITIATOR_NOT_CONFIGURED:
+		"Payouts need a Daraja B2C initiator name and a security credential (DARAJA_B2C_* or the primary DARAJA_* variables); neither is configured",
+	PAYOUT_MPESA_BALANCE_INSUFFICIENT:
+		"The M-PESA B2C account held less than the payout amount at the last read",
+	PAYOUT_NOT_AUTHORIZED: "The payout authorization check refused this request",
+	PAYOUT_AMOUNT_ABOVE_LIMIT:
+		"The payout amount is above the largest single payout the merchant allows",
+	PAYOUT_DAILY_LIMIT_EXCEEDED:
+		"The payout would take the payouts created in the last 24 hours above the daily limit",
+	ACCOUNT_BALANCE_INITIATOR_NOT_CONFIGURED:
+		"Account Balance queries need a Daraja initiator name and a security credential; neither is configured",
 	PRICE_NOT_RECURRING:
 		"Price has no recurring billing cadence. Subscription items require recurring or metered prices.",
 	SUBSCRIPTION_ITEM_HAS_USAGE:

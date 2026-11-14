@@ -32,6 +32,8 @@ import {
 	paymentMethodCreateInputSchema,
 	paymentMethodIdSchema,
 	paymentMethodUpdateInputSchema,
+	payoutCreateInputSchema,
+	payoutIdSchema,
 	priceCreateInputSchema,
 	priceUpdateInputSchema,
 	productCreateInputSchema,
@@ -53,6 +55,8 @@ import {
 	webhookEndpointRotateSecretInputSchema,
 } from "./contract";
 import type {
+	AccountBalanceRequested,
+	AccountBalanceSnapshot,
 	BenefitDeleted,
 	BenefitDetail,
 	CheckoutSessionSummary,
@@ -79,6 +83,7 @@ import type {
 	MeterUsageQuery,
 	PaymentMethodDeleted,
 	PaymentMethodDetail,
+	PayoutDetail,
 	PriceArchived,
 	PriceCreateResult,
 	PriceSummary,
@@ -112,6 +117,7 @@ import {
 	toMeterDomainError,
 	toPaymentIntentReconciliationDomainError,
 	toPaymentMethodDomainError,
+	toPayoutDomainError,
 	toReceiptDomainError,
 	toSubscriptionDomainError,
 	toTestClockDeleteDomainError,
@@ -171,6 +177,13 @@ export type DomainWriteCallables = {
 		create: DomainWriteCallable;
 		void: DomainWriteCallable;
 	};
+	payouts?: {
+		create: DomainWriteCallable;
+		process: DomainWriteCallable;
+		cancel: DomainWriteCallable;
+	};
+	accountBalance?: DomainWriteCallable;
+	latestAccountBalance?: DomainWriteCallable;
 	webhooks?: {
 		update: DomainWriteCallable;
 		rotateSecret?: DomainWriteCallable;
@@ -827,6 +840,167 @@ export const voidCreditNote = async (
 		creditNotes.void({ params: { id: creditNoteId } }),
 	);
 	return detailOf(id);
+};
+
+export type PayoutDetailOf = (payoutId: string) => Promise<PayoutDetail>;
+
+const payoutsOf = (
+	api: DomainWriteCallables,
+): NonNullable<DomainWriteCallables["payouts"]> => {
+	if (api.payouts === undefined) {
+		throw new StudioDomainError(
+			"invalid_input",
+			"This app's @senly/core is too old to create, process or cancel payouts. Upgrade @senly/core.",
+		);
+	}
+	return api.payouts;
+};
+
+const payoutIdFrom = async (call: () => Promise<unknown>): Promise<string> => {
+	let answer: unknown;
+	try {
+		answer = await call();
+	} catch (error) {
+		throw toPayoutDomainError(error);
+	}
+	if (!hasId(answer) || !payoutIdSchema.safeParse(answer.id).success) {
+		throw new StudioDomainError(
+			"write_failed",
+			"the instance answered a payout write with something that is not a payout.",
+		);
+	}
+	return answer.id;
+};
+
+const payoutIdOrThrow = (payoutId: string): void => {
+	if (!payoutIdSchema.safeParse(payoutId).success) {
+		throw new StudioDomainError(
+			"unknown_payout",
+			`"${payoutId}" is not a payout id.`,
+		);
+	}
+};
+
+export const createPayout = async (
+	api: DomainWriteCallables,
+	input: unknown,
+	detailOf: PayoutDetailOf,
+): Promise<PayoutDetail> => {
+	const parsed = payoutCreateInputSchema.safeParse(input);
+	if (!parsed.success) throw invalidInput(parsed.error);
+	const { customerId, amount, description, idempotencyKey } = parsed.data;
+	const payouts = payoutsOf(api);
+	const id = await payoutIdFrom(() =>
+		payouts.create({
+			body: {
+				customer_id: customerId,
+				amount,
+				...(description === undefined ? {} : { description }),
+			},
+			headers: { "idempotency-key": idempotencyKey },
+		}),
+	);
+	return detailOf(id);
+};
+
+export const processPayout = async (
+	api: DomainWriteCallables,
+	payoutId: string,
+	detailOf: PayoutDetailOf,
+): Promise<PayoutDetail> => {
+	payoutIdOrThrow(payoutId);
+	const payouts = payoutsOf(api);
+	const id = await payoutIdFrom(() =>
+		payouts.process({ params: { id: payoutId } }),
+	);
+	return detailOf(id);
+};
+
+export const cancelPayout = async (
+	api: DomainWriteCallables,
+	payoutId: string,
+	detailOf: PayoutDetailOf,
+): Promise<PayoutDetail> => {
+	payoutIdOrThrow(payoutId);
+	const payouts = payoutsOf(api);
+	const id = await payoutIdFrom(() =>
+		payouts.cancel({ params: { id: payoutId }, body: {} }),
+	);
+	return detailOf(id);
+};
+
+const sdkLatestAccountBalanceSchema = z.object({
+	read_at: z.number().int().nullable(),
+	completed_at: z.number().int().nullable(),
+	accounts: z.array(
+		z.object({
+			name: z.string(),
+			currency: z.string(),
+			available: z.number().int(),
+		}),
+	),
+});
+
+const sdkAccountBalanceRequestSchema = z.object({
+	requested_at: z.number().int(),
+});
+
+const accountBalanceCallable = (
+	api: DomainWriteCallables,
+	name: "accountBalance" | "latestAccountBalance",
+): DomainWriteCallable => {
+	const callable = api[name];
+	if (callable === undefined) {
+		throw new StudioDomainError(
+			"invalid_input",
+			"This app's @senly/core is too old to read the M-PESA B2C balance. Upgrade @senly/core.",
+		);
+	}
+	return callable;
+};
+
+export const readAccountBalance = async (
+	api: DomainWriteCallables,
+): Promise<AccountBalanceSnapshot> => {
+	const latest = accountBalanceCallable(api, "latestAccountBalance");
+	let raw: unknown;
+	try {
+		raw = await latest({ query: { app: "b2c" } });
+	} catch (error) {
+		throw toPayoutDomainError(error);
+	}
+	const answer = sdkLatestAccountBalanceSchema.safeParse(raw);
+	if (!answer.success) {
+		throw new StudioDomainError(
+			"write_failed",
+			"the instance answered a balance read with something that is not an account balance.",
+		);
+	}
+	return {
+		readAt: isoFromUnixOrNull(answer.data.read_at),
+		completedAt: isoFromUnixOrNull(answer.data.completed_at),
+		accounts: answer.data.accounts,
+	};
+};
+
+export const requestAccountBalance = async (
+	api: DomainWriteCallables,
+): Promise<AccountBalanceRequested> => {
+	const request = accountBalanceCallable(api, "accountBalance");
+	let raw: unknown;
+	try {
+		raw = await request({ body: { app: "b2c" } });
+	} catch (error) {
+		throw toPayoutDomainError(error);
+	}
+	const answer = sdkAccountBalanceRequestSchema.safeParse(raw);
+	if (!answer.success) {
+		throw new StudioDomainError(
+			"write_failed",
+			"the instance answered a balance request with something that is not a balance request.",
+		);
+	}
+	return { requestedAt: isoFromUnix(answer.data.requested_at) };
 };
 
 export const creditReceipt = async (

@@ -23,6 +23,7 @@ export type DbSubscriptionSeat = InferSelectModel<
 	typeof schema.subscriptionSeatSchema
 >;
 export type DbRefund = InferSelectModel<typeof schema.refundSchema>;
+export type DbPayout = InferSelectModel<typeof schema.payoutSchema>;
 export type DbTestClock = {
 	id: string;
 	name: string;
@@ -261,6 +262,7 @@ export type DbSubscriptionSeatInsert = InferInsertModel<
 	typeof schema.subscriptionSeatSchema
 >;
 export type DbRefundInsert = InferInsertModel<typeof schema.refundSchema>;
+export type DbPayoutInsert = InferInsertModel<typeof schema.payoutSchema>;
 export type DbPaymentLink = InferSelectModel<typeof schema.paymentLinkSchema>;
 export type DbPaymentLinkInsert = InferInsertModel<
 	typeof schema.paymentLinkSchema

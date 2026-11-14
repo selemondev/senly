@@ -16,6 +16,8 @@ import {
 	requeueStoredReversalResult,
 } from "@/core/payments/refund-reversal-claim";
 import { reconcileStaleRefund } from "@/core/payments/status-sweeper";
+import { isPayoutStatusCheckDue } from "@/core/payouts/send-state";
+import { handlePayoutStatusCheck } from "@/core/payouts/status";
 import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
 import { issueTransactionStatusQuery } from "@/core/providers/daraja/status-query";
 import { handleSubscriptionReminder } from "@/core/queue/workers/subscription-reminders";
@@ -86,6 +88,8 @@ export const eventRowId = (event: TestClockDueEvent): string => {
 		case "refund_recheck":
 		case "refund_status_check":
 			return event.refund_id;
+		case "payout_status_check":
+			return event.payout_id;
 	}
 };
 
@@ -323,6 +327,18 @@ const runDueEvent = async (
 						),
 					logger: context.logger,
 				},
+			);
+			return;
+		}
+		case "payout_status_check": {
+			const payout = await internalAdapter.findPayoutById(event.payout_id);
+			if (!payout || !isPayoutStatusCheckDue(payout)) return;
+			await handlePayoutStatusCheck(
+				{ payout_id: payout.id },
+				context,
+				internalAdapter,
+				adapter,
+				deps.darajaClientFor ?? (() => deps.darajaClient),
 			);
 			return;
 		}

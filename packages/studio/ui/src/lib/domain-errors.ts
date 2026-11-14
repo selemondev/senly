@@ -95,6 +95,46 @@ const LANE_COPY: Record<DomainErrorCode, LaneCopy> = {
 		title: "Refunds go back in whole shillings",
 		body: "Enter an amount in whole shillings, or the full amount left to refund.",
 	},
+	unknown_payout: {
+		title: "No such payout",
+		body: "This instance has no payout with that id; it may belong to another environment. Check the id, or find the payout in the list.",
+	},
+	payout_already_processing: {
+		title: "This payout is already being processed",
+		body: "M-PESA already holds the request, so the payout can be neither processed again nor canceled. The payout has been reloaded with its current status.",
+	},
+	payout_status_changed: {
+		title: "The payout's status changed",
+		body: "Its status moved before this action reached the instance, so it no longer applies. The payout has been reloaded with the actions it allows now.",
+	},
+	payout_recipient_missing: {
+		title: "The customer has no phone number",
+		body: "A payout goes to the customer's phone number. Add a phone number to the customer, then create the payout again.",
+	},
+	payout_amount_not_whole: {
+		title: "Payouts go out in whole shillings",
+		body: "Enter an amount in whole shillings, like 1,500.",
+	},
+	payout_initiator_not_configured: {
+		title: "B2C payouts are not set up",
+		body: "Set the Daraja B2C initiator name and security credential (the DARAJA_B2C_* variables, or the primary DARAJA_* variables) in the app, then try again.",
+	},
+	payout_balance_insufficient: {
+		title: "The B2C balance is too low",
+		body: "M-PESA held less than the payout amount at the last balance read. Top up the B2C account, refresh the balance, then process the payout again.",
+	},
+	payout_not_authorized: {
+		title: "The payout was refused",
+		body: "The app's payout authorization check refused this request. Review that check in createSenly, then try again.",
+	},
+	payout_amount_above_limit: {
+		title: "The payout is above the single-payout limit",
+		body: "The app's payouts.maxAmount option caps the amount of one payout. Enter a smaller amount, or raise the cap in createSenly.",
+	},
+	payout_daily_limit_exceeded: {
+		title: "The daily payout limit is reached",
+		body: "The payouts created in the last 24 hours plus this one are above the payouts.dailyLimit option. Wait for earlier payouts to leave the 24-hour window, or raise the limit in createSenly.",
+	},
 	unknown_subscription: {
 		title: "No such subscription",
 		body: "This instance has no subscription with that id; it may belong to another environment. Check the id, or find the subscription in the list.",
@@ -323,6 +363,14 @@ const STALE_CREDIT_NOTE_CODES: Partial<Record<DomainErrorCode, true>> = {
 export const isStaleCreditNoteWrite = (error: Error): boolean =>
 	error instanceof DomainLaneError &&
 	STALE_CREDIT_NOTE_CODES[error.code] === true;
+
+const STALE_PAYOUT_CODES: Partial<Record<DomainErrorCode, true>> = {
+	payout_already_processing: true,
+	payout_status_changed: true,
+};
+
+export const isStalePayoutWrite = (error: Error): boolean =>
+	error instanceof DomainLaneError && STALE_PAYOUT_CODES[error.code] === true;
 
 const STALE_SUBSCRIPTION_CODES: Partial<Record<DomainErrorCode, true>> = {
 	payment_in_progress: true,

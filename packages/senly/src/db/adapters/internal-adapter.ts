@@ -49,6 +49,7 @@ import {
 	Model,
 	PaymentIntentStatus,
 	PaymentProviders,
+	PayoutStatus,
 	PluginHookDeliveryStatus,
 	ProviderCallbackKind,
 	ProviderCallbackOutcome,
@@ -149,6 +150,10 @@ import {
 	isReversalRecheckDue,
 	REFUND_STATUS_STALE_AFTER_MS,
 } from "@/core/payments/refund-reversal-claim";
+import {
+	isPayoutStatusCheckDue,
+	PAYOUT_STATUS_STALE_AFTER_MS,
+} from "@/core/payouts/send-state";
 import {
 	availablePriceWhere,
 	priceAvailability,
@@ -301,6 +306,7 @@ import type {
 	AdapterList,
 	CheckoutSessionLineAmount,
 	InternalAdapter,
+	PayoutRecord,
 	PluginHookDeliveryRecord,
 	TestClockDueEvent,
 	TestClockFailure,
@@ -401,6 +407,7 @@ import { createLicenseKeyVault } from "./internal/license-keys";
 import { createLimitUsageMethods } from "./internal/limit-usage";
 import { createLiveMeterCredits } from "./internal/live-meter-credits";
 import { createCursorPager, createKeysetPager } from "./internal/pagination";
+import { createPayoutMethods, payoutResponse } from "./internal/payouts";
 import { createSubscriptionScheduleMethods } from "./internal/subscription-schedules";
 import { createTransactionMethods } from "./internal/transactions";
 import { createUsageAlertMethods } from "./internal/usage-alerts";
@@ -572,6 +579,35 @@ type EventDataMap = {
 			reason: string;
 			refund_amount: number;
 			refundable_amount: number;
+		};
+	};
+
+	[EventsEnum.PAYOUT_CREATED]: { payout: PayoutRecord };
+	[EventsEnum.PAYOUT_PROCESSING]: {
+		payout: PayoutRecord;
+		previous_attributes: UnknownRecord;
+	};
+	[EventsEnum.PAYOUT_SUCCEEDED]: { payout: PayoutRecord };
+	[EventsEnum.PAYOUT_FAILED]: {
+		payout: PayoutRecord;
+		error: PaymentError;
+	};
+	[EventsEnum.PAYOUT_CANCELED]: { payout: PayoutRecord };
+	[EventsEnum.PAYOUT_REVIEW_REQUIRED]: {
+		payout: PayoutRecord;
+		review: {
+			reason: string;
+			payout_amount: number;
+			paid_amount: number | null;
+		};
+	};
+	[EventsEnum.ACCOUNT_BALANCE_UPDATED]: {
+		account_balance: {
+			object: "account_balance";
+			app: "primary" | "b2c";
+			read_at: number;
+			completed_at: number | null;
+			accounts: Array<{ name: string; currency: string; available: number }>;
 		};
 	};
 
@@ -2649,6 +2685,7 @@ const TEST_CLOCK_EVENT_ORDER: readonly TestClockDueEvent["type"][] = [
 	"payment_status_check",
 	"refund_recheck",
 	"refund_status_check",
+	"payout_status_check",
 ];
 
 const earliestDue = <R extends { id: string; at: Date | null }>(
@@ -14466,6 +14503,19 @@ export const createInternalAdapter = (
 		...createLedgerFindingMethods({
 			ops: { create, findAll, findMany, findOne, update },
 		}),
+		...createPayoutMethods({
+			ops: {
+				create,
+				findOne,
+				findMany,
+				update,
+				updateMany,
+				sumBy: getAdapterOperations(adapter).sumBy,
+			},
+			customerTestClockId,
+			createTimestampPair,
+			now: () => realClock.now(),
+		}),
 
 		...createTransactionMethods({
 			ops: { create, findOne, findMany, update },
@@ -17570,6 +17620,34 @@ export const createInternalAdapter = (
 						refund_id: recheck.row.id,
 					});
 				}
+			}
+
+			const processingPayouts = (
+				await findMany("payouts", [
+					onClock,
+					{ field: "status", value: PayoutStatus.PROCESSING },
+				])
+			).map(payoutResponse);
+			const payoutCheck = earliestDue(
+				processingPayouts.flatMap((payout) => {
+					const pushedAt = isPayoutStatusCheckDue(payout)
+						? simulated[payout.originator_conversation_id]?.pushed_at
+						: undefined;
+					if (pushedAt === undefined) return [];
+					const id = stripPrefix(payout.id);
+					const at = new Date(pushedAt * 1000 + PAYOUT_STATUS_STALE_AFTER_MS);
+					return isSkipped("payout_status_check", id, at)
+						? []
+						: [{ row: payout, id, at }];
+				}),
+				notAfter,
+			);
+			if (payoutCheck) {
+				candidates.push({
+					type: "payout_status_check",
+					at: payoutCheck.at,
+					payout_id: payoutCheck.row.id,
+				});
 			}
 
 			candidates.sort(

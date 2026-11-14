@@ -465,7 +465,7 @@ export const deleteTestClock = (r: RateLimiters) =>
 					summary: "Delete a test clock",
 					tags: ["Test Clocks"],
 					description:
-						"Delete a test clock and its customers. The deletion cancels the clock's subscriptions, voids its DRAFT and OPEN invoices, and cancels its unsent payment intents and PENDING refunds, with one event for each. A clock can't be deleted while it is advancing (409 TEST_CLOCK_ADVANCING), or while it has a PROCESSING or REQUIRES_ACTION payment intent, a PROCESSING refund, or a partly paid DRAFT or OPEN invoice (409 PAYMENT_IN_PROGRESS). An ADVANCING clock that has not changed for 60 seconds and has no advance job queued turns FAILED with cause TEST_CLOCK_ADVANCE_LOST, and the delete goes ahead.",
+						"Delete a test clock and its customers. The deletion cancels the clock's subscriptions, voids its DRAFT and OPEN invoices, and cancels its unsent payment intents, PENDING refunds and PENDING payouts, with one event for each. A clock can't be deleted while it is advancing (409 TEST_CLOCK_ADVANCING), or while it has a PROCESSING or REQUIRES_ACTION payment intent, a PROCESSING refund or payout, or a partly paid DRAFT or OPEN invoice (409 PAYMENT_IN_PROGRESS). An ADVANCING clock that has not changed for 60 seconds and has no advance job queued turns FAILED with cause TEST_CLOCK_ADVANCE_LOST, and the delete goes ahead.",
 					responses: {
 						...responses("Test clock deleted"),
 						"400": {
@@ -803,7 +803,7 @@ export const queueTestClockOutcomes = (r: RateLimiters) =>
 					summary: "Queue payment outcomes",
 					tags: ["Test Clocks"],
 					description:
-						"Queue simulated outcomes for the next payments or refunds on the clock, in order. They override the customer's test phone number.",
+						"Queue simulated outcomes for the next payments, refunds or payouts on the clock, in order. They override the customer's test phone number.",
 					responses: {
 						...responses("Outcomes queued"),
 						"400": {

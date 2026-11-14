@@ -22,6 +22,9 @@ import type {
 	PaymentJobData,
 	PaymentStatusCheckJobData,
 	RefundInitiationJobData,
+	PayoutInitiationJobData,
+	PayoutResultJobData,
+	PayoutStatusCheckJobData,
 	RefundResultJobData,
 	RefundReversalStatusCheckJobData,
 	StkReceiptVerificationJobData,
@@ -221,6 +224,66 @@ export const enqueueRefundReversalStatusCheck = async (
 		deduplication: {
 			id: `refund-tsq-${data.refund_id}`,
 			ttl: REFUND_REVERSAL_STATUS_CHECK_THROTTLE_MS,
+		},
+	});
+};
+
+export const payoutInitiationJobId = (payoutId: string) =>
+	`payout-init-${payoutId}`;
+
+export const enqueuePayoutInitiation = async (
+	queues: InternalQueues,
+	data: PayoutInitiationJobData,
+	opts?: JobsOptions,
+) => {
+	const jobData: PaymentJobData = { type: "payout_initiation", data };
+	return queues.payment.add(`payout:initiate:${data.provider}`, jobData, {
+		jobId: payoutInitiationJobId(data.payout_id),
+		...opts,
+	});
+};
+
+export const requeuePayoutInitiation = async (
+	queues: InternalQueues,
+	data: PayoutInitiationJobData,
+) => {
+	const jobId = payoutInitiationJobId(data.payout_id);
+	await releaseJobId(queues.payment, jobId, { replaceDelayed: false });
+	return enqueuePayoutInitiation(queues, data, { jobId });
+};
+
+export const payoutStatusResultJobId = (
+	providerEventId: string,
+	queryOriginatorConversationId: string,
+) =>
+	`payout-result-${hashProviderPayload({
+		provider_event_id: providerEventId,
+		originator_conversation_id: queryOriginatorConversationId,
+	})}`;
+
+export const enqueuePayoutResult = async (
+	queues: InternalQueues,
+	data: PayoutResultJobData,
+	opts?: JobsOptions,
+) => {
+	const jobData: PaymentJobData = { type: "payout_result", data };
+	return queues.payment.add(`payout:result:${data.provider}`, jobData, {
+		priority: 1,
+		...queuedOnce(`payout-result-${data.provider_event_id}`, opts),
+	});
+};
+
+const PAYOUT_STATUS_CHECK_THROTTLE_MS = 5 * 60_000;
+
+export const enqueuePayoutStatusCheck = async (
+	queues: InternalQueues,
+	data: PayoutStatusCheckJobData,
+) => {
+	const jobData: PaymentJobData = { type: "payout_status_check", data };
+	return queues.payment.add("payout:status_check", jobData, {
+		deduplication: {
+			id: `payout-tsq-${data.payout_id}`,
+			ttl: PAYOUT_STATUS_CHECK_THROTTLE_MS,
 		},
 	});
 };

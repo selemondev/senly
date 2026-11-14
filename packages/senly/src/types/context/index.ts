@@ -21,6 +21,7 @@ import type {
 	LicenseKeyStatus,
 	Model,
 	PaymentIntentStatus,
+	PayoutStatus,
 	PluginHookDeliveryStatus,
 	Price as PriceType,
 	ProviderCallbackKind,
@@ -163,6 +164,8 @@ import type {
 	ProductBenefitListResponse,
 	ProductBenefitResponse,
 	ProductCreateRequest,
+	PayoutListResponse,
+	PayoutResponse as PublicPayoutResponse,
 	ProductDeleteResponse,
 	ProductListResponse,
 	ProductResponse,
@@ -256,6 +259,7 @@ type SubscriptionResponse = PublicSubscriptionResponse & TestClockRef;
 type InvoiceResponse = PublicInvoiceResponse & TestClockRef;
 type PaymentIntentResponse = PublicPaymentIntentResponse & TestClockRef;
 type RefundResponse = PublicRefundResponse & TestClockRef;
+export type PayoutRecord = PublicPayoutResponse & TestClockRef;
 type CheckoutSessionResponse = PublicCheckoutSessionResponse & TestClockRef;
 
 export type TestClockOutcomeKind = "payment" | "refund" | "payout";
@@ -329,7 +333,8 @@ export type TestClockDueEvent =
 	| { type: "checkout_expiry"; at: Date; checkout_session_id: string }
 	| { type: "payment_status_check"; at: Date; payment_intent_id: string }
 	| { type: "refund_recheck"; at: Date; refund_id: string }
-	| { type: "refund_status_check"; at: Date; refund_id: string };
+	| { type: "refund_status_check"; at: Date; refund_id: string }
+	| { type: "payout_status_check"; at: Date; payout_id: string };
 
 export interface PaymentReceiptRecord {
 	id: string;
@@ -1310,6 +1315,69 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 			created_lte?: Date;
 		},
 	): Promise<AdapterList<RefundListResponse>>;
+
+	createPayout(payout: {
+		customer_id: string;
+		amount: number;
+		currency: Currency.KES;
+		phone_number: string;
+		originator_conversation_id: string;
+		description?: string;
+		idempotency_key?: string;
+		metadata?: Metadata;
+	}): Promise<PayoutRecord>;
+	findPayoutById(payout_id: string): Promise<PayoutRecord | null>;
+	findPayoutByIdempotencyKey(key: string): Promise<PayoutRecord | null>;
+	findPayoutByOriginatorConversationId(
+		originator_conversation_id: string,
+	): Promise<PayoutRecord | null>;
+	lockPayout(payout_id: string): Promise<PayoutRecord | null>;
+	findStaleProcessingPayouts(
+		before: Date,
+		limit: number,
+	): Promise<PayoutRecord[]>;
+	touchProcessingPayouts(payout_ids: string[]): Promise<number>;
+	updatePayout(
+		payout_id: string,
+		data: {
+			conversation_id?: string | null;
+			receiver_party_public_name?: string | null;
+			provider_reference?: string | null;
+			provider_metadata?: Record<string, unknown>;
+			last_error?: PaymentError | null;
+			metadata?: Metadata;
+		},
+	): Promise<PayoutRecord>;
+	updatePayoutStatusIfCurrent(
+		payout_id: string,
+		current_statuses: PayoutStatus[],
+		data: {
+			status: PayoutStatus;
+			conversation_id?: string | null;
+			receiver_party_public_name?: string | null;
+			provider_reference?: string | null;
+			provider_metadata?: Record<string, unknown>;
+			last_error?: PaymentError | null;
+			fee?: number | null;
+			succeeded_at?: Date | null;
+			failed_at?: Date | null;
+			canceled_at?: Date | null;
+		},
+	): Promise<PayoutRecord | null>;
+	listPayouts(
+		limit?: number,
+		starting_after?: string,
+		ending_before?: string,
+		where?: {
+			customer_id?: string;
+			status?: PayoutStatus;
+			created_gt?: Date;
+			created_gte?: Date;
+			created_lt?: Date;
+			created_lte?: Date;
+		},
+	): Promise<AdapterList<PayoutListResponse>>;
+	sumPayoutAmountSince(since: Date, statuses: PayoutStatus[]): Promise<number>;
 
 	createBenefit(benefit: {
 		type: BenefitResponse["type"];

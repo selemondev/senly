@@ -174,7 +174,9 @@ export const serviceUnavailableResponse: SenlyOpenAPIResponse = {
 	},
 };
 
-export const lastErrorOpenApi = (resource: "payment" | "refund") => ({
+export const lastErrorOpenApi = (
+	resource: "payment" | "refund" | "payout",
+) => ({
 	type: "object" as const,
 	nullable: true,
 	description: `The most recent error on the ${resource}, or null`,

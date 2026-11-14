@@ -18,6 +18,8 @@ import type {
 	SchemaSnapshot,
 } from "../../../src/lanes/database/contract";
 import type {
+	AccountBalanceRequested,
+	AccountBalanceSnapshot,
 	BenefitCreateInput,
 	BenefitDeleted,
 	BenefitDetail,
@@ -94,6 +96,10 @@ import type {
 	PaymentMethodList,
 	PaymentMethodListQueryInput,
 	PaymentMethodUpdateInput,
+	PayoutCreateInput,
+	PayoutDetail,
+	PayoutList,
+	PayoutListQueryInput,
 	PriceArchived,
 	PriceCreateInputDraft,
 	PriceCreateResult,
@@ -178,6 +184,7 @@ import {
 	isStaleCreditNoteWrite,
 	isStaleInvoiceWrite,
 	isStalePaymentMethodWrite,
+	isStalePayoutWrite,
 	isStaleReceiptCredit,
 	isStaleReconciliationCredit,
 	isStaleSubscriptionWrite,
@@ -422,6 +429,23 @@ export const studioQueryKeys = {
 			clientId,
 			"creditNote",
 			id,
+		],
+		payouts: (clientId: string, query: PayoutListQueryInput): unknown[] => [
+			"domain",
+			clientId,
+			"payouts",
+			query,
+		],
+		payout: (clientId: string, id: string): unknown[] => [
+			"domain",
+			clientId,
+			"payout",
+			id,
+		],
+		payoutBalance: (clientId: string): unknown[] => [
+			"domain",
+			clientId,
+			"payout-balance",
 		],
 		subscriptions: (
 			clientId: string,
@@ -1611,6 +1635,94 @@ export const useVoidCreditNote = (
 		"toast",
 		() => client.voidCreditNote(id),
 		isStaleCreditNoteWrite,
+	);
+
+const PAYOUT_POLL_MS = 3_000;
+
+export const usePayoutList = (
+	client: DomainClient,
+	query: PayoutListQueryInput,
+): UseQueryResult<PayoutList, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.payouts(client.id, query),
+		queryFn: ({ signal }) => client.listPayouts(query, signal),
+		placeholderData: keepPreviousData,
+		staleTime: 5_000,
+		retry: retryTransportOnly,
+		refetchInterval: (current) =>
+			current.state.data?.data.some(
+				(payout) =>
+					payout.status === "PROCESSING" && !payout.needsReconciliation,
+			)
+				? PAYOUT_POLL_MS
+				: false,
+	});
+
+export const usePayout = (
+	client: DomainClient,
+	id: string,
+): UseQueryResult<PayoutDetail, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.payout(client.id, id),
+		queryFn: ({ signal }) => client.getPayout(id, signal),
+		staleTime: 5_000,
+		retry: retryTransportOnly,
+		refetchInterval: (current) => {
+			const payout = current.state.data?.payout;
+			return payout?.status === "PROCESSING" && payout.notices.length === 0
+				? PAYOUT_POLL_MS
+				: false;
+		},
+	});
+
+export const usePayoutBalance = (
+	client: DomainClient,
+	pollMs: number | false,
+): UseQueryResult<AccountBalanceSnapshot, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.payoutBalance(client.id),
+		queryFn: ({ signal }) => client.getAccountBalance(signal),
+		staleTime: 5_000,
+		refetchInterval: pollMs,
+		retry: retryTransportOnly,
+	});
+
+export const useRequestPayoutBalance = (
+	client: DomainClient,
+): UseMutationResult<AccountBalanceRequested, Error, void> =>
+	useDomainWrite(client, "toast", () => client.requestAccountBalance());
+
+export const useCreatePayout = (
+	client: DomainClient,
+	surface: MutationSurface,
+): UseMutationResult<PayoutDetail, Error, PayoutCreateInput> =>
+	useDomainWrite(
+		client,
+		surface,
+		(input: PayoutCreateInput) => client.createPayout(input),
+		isStalePayoutWrite,
+	);
+
+export const useProcessPayout = (
+	client: DomainClient,
+	id: string,
+): UseMutationResult<PayoutDetail, Error, void> =>
+	useDomainWrite(
+		client,
+		"toast",
+		() => client.processPayout(id),
+		isStalePayoutWrite,
+	);
+
+export const useCancelPayout = (
+	client: DomainClient,
+	id: string,
+): UseMutationResult<PayoutDetail, Error, void> =>
+	useDomainWrite(
+		client,
+		"toast",
+		() => client.cancelPayout(id),
+		isStalePayoutWrite,
 	);
 
 export const useSubscriptionList = (

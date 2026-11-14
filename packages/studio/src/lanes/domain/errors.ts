@@ -33,6 +33,16 @@ export const DOMAIN_ERROR_STATUS: Record<DomainErrorCode, number> = {
 	credit_note_amount_exceeded: 409,
 	credit_note_refund_unavailable: 409,
 	credit_note_refund_not_whole: 400,
+	unknown_payout: 404,
+	payout_already_processing: 409,
+	payout_status_changed: 409,
+	payout_recipient_missing: 400,
+	payout_amount_not_whole: 400,
+	payout_initiator_not_configured: 409,
+	payout_balance_insufficient: 409,
+	payout_not_authorized: 403,
+	payout_amount_above_limit: 400,
+	payout_daily_limit_exceeded: 409,
 	unknown_subscription: 404,
 	unknown_checkout_session: 404,
 	unknown_meter: 404,
@@ -345,6 +355,27 @@ export const CREDIT_NOTE_ERROR_CODES: Readonly<
 
 export const toCreditNoteDomainError = (cause: unknown): StudioDomainError =>
 	recodeBySdkCode(cause, CREDIT_NOTE_ERROR_CODES);
+
+export const PAYOUT_ERROR_CODES: Readonly<Record<string, DomainErrorCode>> = {
+	PAYOUT_NOT_FOUND: "unknown_payout",
+	PAYOUT_ALREADY_PROCESSING: "payout_already_processing",
+	PAYOUT_ALREADY_SUCCEEDED: "payout_status_changed",
+	PAYOUT_ALREADY_FAILED: "payout_status_changed",
+	PAYOUT_ALREADY_CANCELED: "payout_status_changed",
+	PAYOUT_NOT_PROCESSING: "payout_status_changed",
+	PAYOUT_RECIPIENT_MISSING: "payout_recipient_missing",
+	PAYOUT_AMOUNT_NOT_WHOLE_SHILLINGS: "payout_amount_not_whole",
+	PAYOUT_INITIATOR_NOT_CONFIGURED: "payout_initiator_not_configured",
+	ACCOUNT_BALANCE_INITIATOR_NOT_CONFIGURED: "payout_initiator_not_configured",
+	PAYOUT_MPESA_BALANCE_INSUFFICIENT: "payout_balance_insufficient",
+	PAYOUT_NOT_AUTHORIZED: "payout_not_authorized",
+	PAYOUT_AMOUNT_ABOVE_LIMIT: "payout_amount_above_limit",
+	PAYOUT_DAILY_LIMIT_EXCEEDED: "payout_daily_limit_exceeded",
+	CUSTOMER_NOT_FOUND: "unknown_customer",
+};
+
+export const toPayoutDomainError = (cause: unknown): StudioDomainError =>
+	recodeBySdkCode(cause, PAYOUT_ERROR_CODES);
 
 export const CHECKOUT_SESSION_ERROR_CODES: Readonly<
 	Record<string, DomainErrorCode>

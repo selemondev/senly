@@ -25,6 +25,9 @@ export const ledgerEntrySchema = defineTable(
 					"CREDITS_LIABILITY",
 					"VAT_PAYABLE",
 					"CUSTOMER_BALANCE",
+					"MPESA_B2C_UTILITY",
+					"PAYOUTS_PAYABLE",
+					"MPESA_FEES",
 				] as const,
 				{ enumName: "ledger_account" },
 			)
@@ -62,6 +65,11 @@ export const ledgerEntrySchema = defineTable(
 		)
 			.on(table.sourceType, table.sourceId)
 			.when(table.account.eq("MPESA_CLEARING")),
+		ledgerEntriesSourceB2cUtilityIdxUnique: unique(
+			"ledger_entries_source_b2c_utility_idx",
+		)
+			.on(table.sourceType, table.sourceId)
+			.when(table.account.eq("MPESA_B2C_UTILITY")),
 		ledgerEntriesAmountCheck: positive(
 			"ledger_entries_amount_check",
 			table.amount,

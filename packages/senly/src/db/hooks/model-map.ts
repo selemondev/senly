@@ -97,6 +97,8 @@ import type {
 	DbPaymentMethodInsert,
 	DbPaymentReceipt,
 	DbPaymentReceiptInsert,
+	DbPayout,
+	DbPayoutInsert,
 	DbPrice,
 	DbPriceInsert,
 	DbPriceTier,
@@ -353,6 +355,11 @@ export type ModelMap = {
 		select: DbRefund;
 		insert: DbRefundInsert;
 		update: DefaultUpdate<DbRefundInsert>;
+	};
+	payouts: {
+		select: DbPayout;
+		insert: DbPayoutInsert;
+		update: DefaultUpdate<DbPayoutInsert>;
 	};
 	benefits: {
 		select: DbBenefit;
