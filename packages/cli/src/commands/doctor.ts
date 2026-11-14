@@ -1,5 +1,7 @@
-import { relative } from "node:path";
+import { createRequire } from "node:module";
+import { join, relative } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { pathToFileURL } from "node:url";
 
 import { checkTunnelPermission } from "@senly/core/plugins";
 import {
@@ -50,14 +52,30 @@ export interface Check {
 	fix?: string;
 }
 
+export type Fetcher = (input: string, init?: RequestInit) => Promise<Response>;
+
+export interface RedisPingInput {
+	url: string;
+	cwd: string;
+	timeoutMs: number;
+}
+
 export interface DoctorDeps {
 	openDatabase?: typeof openDatabase;
 	checkTunnelPermission?: typeof checkTunnelPermission;
+	pingRedis?: (input: RedisPingInput) => Promise<void>;
+	fetch?: Fetcher;
 }
 
 const ROUTE_PROBE = "/reference";
 const ROUTE_TIMEOUT_MS = 2000;
 const DATABASE_TIMEOUT_MS = 5000;
+const REDIS_TIMEOUT_MS = 5000;
+const DARAJA_TIMEOUT_MS = 5000;
+const DARAJA_HOSTS = {
+	sandbox: "https://sandbox.safaricom.co.ke",
+	production: "https://api.safaricom.co.ke",
+} as const;
 const MIN_NODE_MAJOR = 24;
 const rerun = (): string => cli("doctor");
 
@@ -318,7 +336,7 @@ const checkSharedEndpoints = async (database: Database): Promise<Check> => {
 	};
 };
 
-const checkProviders = (env: Env): Check => {
+const checkProviderKeys = (env: Env): Check => {
 	const absent = PROVIDER_KEYS.filter((key) => !env[key]?.trim());
 	if (absent.length > 0) {
 		return {
@@ -345,6 +363,102 @@ const checkProviders = (env: Env): Check => {
 		};
 	}
 	return pass("providers", "Provider keys are set");
+};
+
+type DarajaEnvironment = keyof typeof DARAJA_HOSTS;
+
+const darajaEnvironments = (env: Env): DarajaEnvironment[] => {
+	const nodeEnv = env.NODE_ENV?.trim();
+	if (nodeEnv === undefined || nodeEnv === "") return ["sandbox", "production"];
+	return nodeEnv === "development" || nodeEnv === "dev" || nodeEnv === "test"
+		? ["sandbox"]
+		: ["production"];
+};
+
+type TokenProbe =
+	| { kind: "accepted" }
+	| { kind: "rejected"; status: number }
+	| { kind: "unreachable"; reason: string };
+
+const probeDarajaToken = async (
+	host: string,
+	credentials: string,
+	doFetch: Fetcher,
+): Promise<TokenProbe> => {
+	let response: Response;
+	try {
+		response = await doFetch(
+			`${host}/oauth/v1/generate?grant_type=client_credentials`,
+			{
+				headers: { Authorization: `Basic ${credentials}` },
+				signal: AbortSignal.timeout(DARAJA_TIMEOUT_MS),
+			},
+		);
+	} catch (error) {
+		const timedOut = error instanceof Error && error.name === "TimeoutError";
+		return {
+			kind: "unreachable",
+			reason: timedOut
+				? `no answer within ${DARAJA_TIMEOUT_MS / 1000}s`
+				: describeError(error),
+		};
+	}
+	let body: { access_token?: unknown } | null = null;
+	try {
+		if (response.ok) body = await response.json();
+		else await response.body?.cancel();
+	} catch {
+		body = null;
+	}
+	if (response.status === 400 || response.status === 401)
+		return { kind: "rejected", status: response.status };
+	if (
+		response.ok &&
+		typeof body?.access_token === "string" &&
+		body.access_token !== ""
+	)
+		return { kind: "accepted" };
+	return {
+		kind: "unreachable",
+		reason: response.ok
+			? "the answer held no access token"
+			: `status ${response.status}`,
+	};
+};
+
+const checkProviders = async (env: Env, deps: DoctorDeps): Promise<Check> => {
+	const keys = checkProviderKeys(env);
+	if (keys.status === "fail") return keys;
+	const credentials = Buffer.from(
+		`${env.DARAJA_CONSUMER_KEY?.trim()}:${env.DARAJA_CONSUMER_SECRET?.trim()}`,
+	).toString("base64");
+	const doFetch = deps.fetch ?? fetch;
+	const environments = darajaEnvironments(env);
+	const rejections: string[] = [];
+	let unreachable: string | null = null;
+	for (const environment of environments) {
+		const host = DARAJA_HOSTS[environment];
+		const probe = await probeDarajaToken(host, credentials, doFetch);
+		if (probe.kind === "accepted")
+			return pass("providers", `Daraja ${environment} issued an access token`);
+		if (probe.kind === "rejected")
+			rejections.push(`${new URL(host).host} answered ${probe.status}`);
+		else unreachable = `${new URL(host).host}: ${probe.reason}`;
+	}
+	if (rejections.length === environments.length) {
+		return {
+			id: "providers",
+			status: "fail",
+			message: `Daraja rejected the consumer key and secret (${rejections.join(", ")})`,
+			fix: `copy DARAJA_CONSUMER_KEY and DARAJA_CONSUMER_SECRET from the Daraja app into .env, then rerun ${rerun()}`,
+		};
+	}
+	return {
+		id: "providers",
+		status: "warn",
+		message: `Provider keys are set, but Daraja wasn't asked for a token (${unreachable ?? rejections.join(", ")})`,
+		fix: `rerun ${rerun()} when Daraja is reachable`,
+	};
 };
 
 const checkTunnel = async (
@@ -412,7 +526,7 @@ const checkTunnel = async (
 	);
 };
 
-const checkRedis = (env: Env, client: RedisId): Check => {
+const checkRedisKeys = (env: Env, client: RedisId): Check => {
 	const name = REDIS_LABELS[client];
 	const absent = REDIS_KEYS[client].filter((key) => !env[key]?.trim());
 	if (absent.length === 0) return pass("redis", `${name} keys are set`);
@@ -422,6 +536,103 @@ const checkRedis = (env: Env, client: RedisId): Check => {
 		message: `Missing ${absent.join(", ")} for ${name}`,
 		fix: `set ${absent.join(", ")} in .env`,
 	};
+};
+
+interface RedisConnection {
+	connect(): Promise<void>;
+	ping(): Promise<string>;
+	disconnect(): void;
+	on(event: "error", listener: (error: Error) => void): unknown;
+}
+
+type RedisConstructor = new (
+	url: string,
+	options: Record<string, unknown>,
+) => RedisConnection;
+
+const pingWithIoredis = async ({
+	url,
+	cwd,
+	timeoutMs,
+}: RedisPingInput): Promise<void> => {
+	let entry: string;
+	try {
+		entry = createRequire(join(cwd, "package.json")).resolve("ioredis");
+	} catch {
+		throw new Error("ioredis isn't installed in this project");
+	}
+	const loaded = await import(pathToFileURL(entry).href);
+	// SAFETY: ioredis exports its client class as the default export of both builds.
+	const Redis = (loaded.default?.default ?? loaded.default) as RedisConstructor;
+	const client = new Redis(url, {
+		lazyConnect: true,
+		connectTimeout: timeoutMs,
+		maxRetriesPerRequest: 0,
+		enableOfflineQueue: false,
+		retryStrategy: () => null,
+	});
+	let refusal: Error | undefined;
+	client.on("error", (error) => {
+		refusal = error;
+	});
+	try {
+		await within(
+			(async () => {
+				await client.connect();
+				await client.ping();
+			})(),
+			timeoutMs,
+			`No answer within ${timeoutMs / 1000}s`,
+		);
+	} catch (error) {
+		throw refusal ?? error;
+	} finally {
+		client.disconnect();
+	}
+};
+
+const pingUpstash = async (env: Env, doFetch: Fetcher): Promise<void> => {
+	const response = await doFetch((env.UPSTASH_REDIS_REST_URL ?? "").trim(), {
+		method: "POST",
+		headers: {
+			Authorization: `Bearer ${(env.UPSTASH_REDIS_REST_TOKEN ?? "").trim()}`,
+		},
+		body: JSON.stringify(["PING"]),
+		signal: AbortSignal.timeout(REDIS_TIMEOUT_MS),
+	});
+	await response.body?.cancel();
+	if (!response.ok) throw new Error(`Upstash answered ${response.status}`);
+};
+
+const checkRedis = async (
+	env: Env,
+	client: RedisId,
+	cwd: string,
+	deps: DoctorDeps,
+): Promise<Check> => {
+	const keys = checkRedisKeys(env, client);
+	if (keys.status === "fail") return keys;
+	try {
+		if (client === "upstash") await pingUpstash(env, deps.fetch ?? fetch);
+		else
+			await (deps.pingRedis ?? pingWithIoredis)({
+				url: (env.REDIS_URL ?? "").trim(),
+				cwd,
+				timeoutMs: REDIS_TIMEOUT_MS,
+			});
+	} catch (error) {
+		const timedOut = error instanceof Error && error.name === "TimeoutError";
+		return {
+			id: "redis",
+			status: "fail",
+			message: `Couldn't reach ${REDIS_LABELS[client]}: ${timedOut ? `no answer within ${REDIS_TIMEOUT_MS / 1000}s` : describeError(error)}`,
+			fix:
+				client === "upstash"
+					? `check UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN in .env, then rerun ${rerun()}`
+					: `start Redis or fix REDIS_URL in .env, then rerun ${rerun()}`,
+		};
+	}
+	return pass("redis", `${REDIS_LABELS[client]} answered a PING`);
 };
 
 const checkDatabase = async (
@@ -622,7 +833,12 @@ export const runChecks = async (opts: {
 	if (packageManager !== null) noteRun({ packageManager });
 	const detectedRedis = detectRedis(dependencies);
 	if (detectedRedis !== null) noteRun({ redis: detectedRedis });
-	const redis = checkRedis(env, detectedRedis ?? "ioredis");
+	const redis = await checkRedis(
+		env,
+		detectedRedis ?? "ioredis",
+		opts.cwd,
+		opts.deps ?? {},
+	);
 
 	if (config === null) {
 		const fix = `fix the config check, then rerun ${rerun()}`;
@@ -632,7 +848,7 @@ export const runChecks = async (opts: {
 			skipped("schema", "the config didn't load", fix),
 			skipped("endpointSecrets", "the config didn't load", fix),
 			skipped("sharedEndpoints", "the config didn't load", fix),
-			checkProviders(env),
+			await checkProviders(env, opts.deps ?? {}),
 			skipped("tunnel", "the config didn't load", fix),
 			skipped("route", "the config didn't load", fix),
 		);
@@ -653,7 +869,7 @@ export const runChecks = async (opts: {
 		schema,
 		endpointSecrets,
 		sharedEndpoints,
-		checkProviders(env),
+		await checkProviders(env, opts.deps ?? {}),
 		await checkTunnel(env, config, opts.deps ?? {}),
 		await checkRoute(config),
 	);
