@@ -12,6 +12,9 @@ import type { EmailAdapter } from "../src/index.js";
 import { mailerSendAdapter } from "../src/mailersend-adapter/index.js";
 import { nodemailerAdapter } from "../src/nodemailer-adapter/index.js";
 import { postmarkAdapter } from "../src/postmark-adapter/index.js";
+import { resendAdapter } from "../src/resend-adapter/index.js";
+import { sendgridAdapter } from "../src/sendgrid-adapter/index.js";
+import type { SendGridClient } from "../src/sendgrid-adapter/index.js";
 
 interface Captured {
 	method: string;
@@ -394,11 +397,17 @@ interface FakeSmtp {
 	port: number;
 	sessions: SmtpSession[];
 	rejectRecipients: boolean;
+	recipientReply: string;
 }
 
 const startSmtp = async (): Promise<FakeSmtp> => {
 	const sessions: SmtpSession[] = [];
-	const state: FakeSmtp = { port: 0, sessions, rejectRecipients: false };
+	const state: FakeSmtp = {
+		port: 0,
+		sessions,
+		rejectRecipients: false,
+		recipientReply: "550 5.1.1 mailbox unavailable",
+	};
 	const sockets = new Set<Socket>();
 	const server: TcpServer = createTcpServer((socket) => {
 		sockets.add(socket);
@@ -443,7 +452,7 @@ const startSmtp = async (): Promise<FakeSmtp> => {
 					socket.write("250 2.1.0 ok\r\n");
 				} else if (upper.startsWith("RCPT TO:")) {
 					if (state.rejectRecipients) {
-						socket.write("550 5.1.1 mailbox unavailable\r\n");
+						socket.write(`${state.recipientReply}\r\n`);
 					} else {
 						session.recipients.push(line.slice("RCPT TO:".length).trim());
 						socket.write("250 2.1.5 ok\r\n");
@@ -529,5 +538,162 @@ describe("Nodemailer adapter against a fake SMTP server", () => {
 
 		expect(error).toMatchObject({ provider: "nodemailer" });
 		expect(error.message).toContain("mailbox unavailable");
+	});
+});
+
+describe("retry flag of every adapter", () => {
+	const failureStatuses = [
+		{ label: "a client error", status: 422, retryable: false },
+		{ label: "a rate limit", status: 429, retryable: true },
+		{ label: "a server error", status: 503, retryable: true },
+	] as const;
+
+	describe.each(failureStatuses)(
+		"on $label ($status)",
+		({ status, retryable }) => {
+			it("flags Postmark", async () => {
+				const fake = await provider();
+				redirectFetchTo(fake);
+				fake.respondWith({
+					status,
+					body: { ErrorCode: 300, Message: "Postmark refused" },
+				});
+
+				const error = await rejection(
+					postmarkAdapter({ ...baseOptions, serverToken: "pm-token" }),
+				);
+
+				expect(error).toMatchObject({ provider: "postmark", retryable });
+			});
+
+			it("flags MailerSend", async () => {
+				const fake = await provider();
+				redirectFetchTo(fake);
+				fake.respondWith({ status, body: { message: "MailerSend refused" } });
+
+				const error = await rejection(
+					mailerSendAdapter({ ...baseOptions, apiKey: "ms-key" }),
+				);
+
+				expect(error).toMatchObject({ provider: "mailersend", retryable });
+			});
+
+			it("flags Inbound", async () => {
+				const fake = await provider();
+				fake.respondWith({ status, body: { error: "Inbound refused" } });
+
+				const error = await rejection(
+					inboundAdapter({
+						...baseOptions,
+						apiKey: "in-key",
+						clientOptions: { baseURL: fake.url, maxRetries: 0 },
+					}),
+				);
+
+				expect(error).toMatchObject({ provider: "inbound", retryable });
+			});
+
+			it("flags AWS SES", async () => {
+				const fake = await provider();
+				setEnv("AWS_ENDPOINT_URL_SESV2", fake.url);
+				setEnv("AWS_MAX_ATTEMPTS", "1");
+				fake.respondWith({
+					status,
+					headers: { "x-amzn-errortype": "SesRefused" },
+					body: { message: "SES refused" },
+				});
+
+				const error = await rejection(
+					awsSesAdapter({
+						...baseOptions,
+						region: "us-east-1",
+						credentials: { accessKeyId: "AKIATEST", secretAccessKey: "secret" },
+					}),
+				);
+
+				expect(error).toMatchObject({ provider: "aws-ses", retryable });
+			});
+
+			it("flags SendGrid", async () => {
+				const client: SendGridClient = {
+					setApiKey: () => undefined,
+					send: () =>
+						Promise.reject(
+							Object.assign(new Error("SendGrid refused"), {
+								code: status,
+							}),
+						),
+				};
+
+				const error = await rejection(
+					sendgridAdapter({ ...baseOptions, apiKey: "SG.key", client }),
+				);
+
+				expect(error).toMatchObject({ provider: "sendgrid", retryable });
+			});
+
+			it("flags Resend", async () => {
+				const client = {
+					emails: {
+						send: () =>
+							Promise.resolve({
+								data: null,
+								error: {
+									name: "validation_error" as const,
+									message: "Resend refused",
+									statusCode: status,
+								},
+								headers: null,
+							}),
+					},
+				};
+
+				const error = await rejection(
+					resendAdapter({ ...baseOptions, apiKey: "re_key", client }),
+				);
+
+				expect(error).toMatchObject({ provider: "resend", retryable });
+			});
+		},
+	);
+
+	describe("Nodemailer", () => {
+		const smtpAdapter = (port: number) =>
+			nodemailerAdapter({
+				...baseOptions,
+				host: "127.0.0.1",
+				port,
+				auth: { user: "smtp-user", pass: "smtp-pass" },
+			});
+
+		it("flags a 550 mailbox refusal as permanent", async () => {
+			const smtp = await startSmtp();
+			smtp.rejectRecipients = true;
+			smtp.recipientReply = "550 5.1.1 mailbox unavailable";
+
+			const error = await rejection(smtpAdapter(smtp.port));
+
+			expect(error.retryable).toBe(false);
+		});
+
+		it("flags a 450 temporary refusal as retryable", async () => {
+			const smtp = await startSmtp();
+			smtp.rejectRecipients = true;
+			smtp.recipientReply = "450 4.2.1 mailbox busy";
+
+			const error = await rejection(smtpAdapter(smtp.port));
+
+			expect(error.retryable).toBe(true);
+		});
+
+		it("flags a refused connection as retryable", async () => {
+			const smtp = await startSmtp();
+			const refusedPort = smtp.port;
+			await Promise.all(cleanups.splice(0).map((cleanup) => cleanup()));
+
+			const error = await rejection(smtpAdapter(refusedPort));
+
+			expect(error.retryable).toBe(true);
+		});
 	});
 });

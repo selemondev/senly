@@ -1,3 +1,10 @@
+import { awsSesAdapter } from "@senly/email/aws-ses-adapter";
+import { inboundAdapter } from "@senly/email/inbound-adapter";
+import { mailerSendAdapter } from "@senly/email/mailersend-adapter";
+import { nodemailerAdapter } from "@senly/email/nodemailer-adapter";
+import { postmarkAdapter } from "@senly/email/postmark-adapter";
+import { resendAdapter } from "@senly/email/resend-adapter";
+import { sendgridAdapter } from "@senly/email/sendgrid-adapter";
 import type { TelemetryClient, TelemetryClientOptions } from "@senly/telemetry";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -141,6 +148,54 @@ describe("coreBootProperties", () => {
 		);
 		expect(properties.features.email).toBe("custom");
 	});
+
+	const from = "Billing <billing@example.test>";
+	it.each([
+		["aws-ses", () => awsSesAdapter({ from, region: "us-east-1" })],
+		["inbound", () => inboundAdapter({ from, apiKey: "inbound_test" })],
+		["mailersend", () => mailerSendAdapter({ from, apiKey: "ms_test" })],
+		[
+			"nodemailer",
+			() =>
+				nodemailerAdapter({
+					from,
+					host: "smtp.example.test",
+					port: 587,
+					auth: { user: "user", pass: "password" },
+				}),
+		],
+		["postmark", () => postmarkAdapter({ from, serverToken: "pm_test" })],
+		["resend", () => resendAdapter({ from, apiKey: "re_test" })],
+		[
+			"sendgrid",
+			() =>
+				sendgridAdapter({
+					from,
+					apiKey: `SG.${"a".repeat(22)}.${"b".repeat(43)}`,
+				}),
+		],
+	])(
+		"reports the %s adapter built from its factory by name",
+		async (name, build) => {
+			const { recordCoreBoot } = await loadBoot();
+			const telemetry = fakeTelemetry();
+
+			await recordCoreBoot(
+				options({ email: build() }),
+				context(),
+				telemetry.create,
+			);
+
+			expect(telemetry.recorded).toEqual([
+				{
+					event: "core.boot",
+					properties: expect.objectContaining({
+						features: expect.objectContaining({ email: name }),
+					}),
+				},
+			]);
+		},
+	);
 
 	it.each([
 		[
