@@ -147,7 +147,7 @@ export const createInvoicesMethods = (
 
 		findInvoiceByNumber: async (number) => {
 			const result = await findOne("invoices", [
-				{ field: "number", value: number },
+				{ field: "number", value: number.trim().toUpperCase() },
 			]);
 			if (!result) return null;
 			return buildInvoiceResponseWithLines(result, findMany);
