@@ -90,9 +90,9 @@ export default defineCommand({
 		},
 	},
 	examples: [
-		"generate",
-		"generate --name add_invoices --yes",
-		"generate --output senly/migrations/init.sql --yes",
+		"npx @senly/cli generate",
+		"npx @senly/cli generate --name add_invoices --yes",
+		"npx @senly/cli generate --output senly/migrations/init.sql --yes",
 	],
 	notes: [
 		"Prints the migration file path on stdout. Replacing an existing file asks first; any other mode needs --yes.",

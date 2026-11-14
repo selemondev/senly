@@ -153,10 +153,10 @@ export default defineCommand({
 		},
 	},
 	examples: [
-		"studio",
-		"studio --read-only",
-		"studio --port 4985 --no-open",
-		"studio --config src/billing.ts",
+		"npx @senly/cli studio",
+		"npx @senly/cli studio --read-only",
+		"npx @senly/cli studio --port 4985 --no-open",
+		"npx @senly/cli studio --config src/billing.ts",
 	],
 	notes: [
 		"Studio runs until it is stopped with Ctrl-C. Its output goes to stderr.",

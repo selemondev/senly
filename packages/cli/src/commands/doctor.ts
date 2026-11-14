@@ -1044,7 +1044,7 @@ export default defineCommand({
 	name: "doctor",
 	summary: "Check the Senly setup",
 	group: "Set up",
-	examples: ["doctor", "doctor --json"],
+	examples: ["npx @senly/cli doctor", "npx @senly/cli doctor --json"],
 	context: ["billing-file", "database", "project"],
 	runtimeRow: false,
 	result: t.object({

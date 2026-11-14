@@ -63,9 +63,14 @@ export const main = defineCommand({
 			load: () => import("./commands/telemetry").then((m) => m.default),
 		},
 		help: {
-			summary: "Show help for a command",
+			summary: "Show help for a command, list every command or search them",
 			group: "Settings",
 			load: () => import("./commands/help").then((m) => m.default),
+		},
+		completion: {
+			summary: "Print shell completion for bash, zsh or fish",
+			group: "Settings",
+			load: () => import("./commands/completion").then((m) => m.default),
 		},
 	},
 });
