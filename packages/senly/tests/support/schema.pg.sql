@@ -1400,6 +1400,7 @@ create table "license_keys" (
   "customer_id" uuid not null,
   "key" varchar(255) collate pg_catalog.ucs_basic not null,
   "display_key" varchar(64) collate pg_catalog.ucs_basic not null,
+  "key_sealed" text collate pg_catalog.ucs_basic,
   "status" "license_key_status" not null default 'GRANTED',
   "limit_activations" integer,
   "usage" integer not null default 0,

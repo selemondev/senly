@@ -16,6 +16,7 @@ export const licenseKeySchema = defineTable(
 		customerId: column.uuid("customer_id").notNull(),
 		key: column.string("key", { length: 255 }).notNull(),
 		displayKey: column.string("display_key", { length: 64 }).notNull(),
+		keySealed: column.text("key_sealed"),
 		status: column
 			.enum("status", ["GRANTED", "REVOKED", "DISABLED"] as const, {
 				enumName: "license_key_status",

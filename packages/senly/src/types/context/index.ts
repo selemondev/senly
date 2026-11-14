@@ -1456,6 +1456,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		license_key_id: string,
 	): Promise<LicenseKeyResponse | null>;
 	findLicenseKeyByKey(key: string): Promise<LicenseKeyResponse | null>;
+	sealLegacyLicenseKeys(): Promise<number>;
 	lockLicenseKey(license_key_id: string): Promise<LicenseKeyResponse | null>;
 	findLicenseKeysByGrant(
 		benefit_grant_id: string,

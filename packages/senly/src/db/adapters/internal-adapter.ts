@@ -363,6 +363,7 @@ import { createCustomerPortalSessionMethods } from "./internal/customer-portal-s
 import { createEntitlementOverrideMethods } from "./internal/entitlement-overrides";
 import { createGuestCustomerMethods } from "./internal/guest-customers";
 import { createInvoiceExternalReferenceMethods } from "./internal/invoice-external-references";
+import { createLicenseKeyVault } from "./internal/license-keys";
 import { createLiveMeterCredits } from "./internal/live-meter-credits";
 import { createCursorPager, createKeysetPager } from "./internal/pagination";
 import { createSubscriptionScheduleMethods } from "./internal/subscription-schedules";
@@ -1702,12 +1703,15 @@ const benefitOauthLinkResponse = (
 	updated_at: toUnix(result.updated_at),
 });
 
-const licenseKeyResponse = (result: DbLicenseKey): LicenseKeyResponse => ({
+const licenseKeyResponse = (
+	result: DbLicenseKey,
+	key: string,
+): LicenseKeyResponse => ({
 	id: addPrefix("license_keys", result.id),
 	object: "license_key" as const,
 	benefit_grant_id: addPrefix("benefit_grants", result.benefit_grant_id),
 	customer_id: addPrefix("customers", result.customer_id),
-	key: result.key,
+	key,
 	display_key: result.display_key,
 	status: result.status,
 	limit_activations: result.limit_activations,
@@ -2615,6 +2619,7 @@ export const createInternalAdapter = (
 		defaultBillingTimeZone?: string;
 		finalizationGraceMs?: number;
 		calculateLineTax?: LineTaxCalculator | undefined;
+		licenseKeySecret?: string | undefined;
 	} = {},
 ): InternalAdapter => {
 	const defaultBillingTimeZone = resolveBillingTimeZone({
@@ -2635,6 +2640,11 @@ export const createInternalAdapter = (
 		increment,
 	} = getAdapterOperations(adapter);
 	const cursorPage = createCursorPager({ findMany, findOne });
+	const licenseKeys = createLicenseKeyVault({
+		ops: { findOne, findMany, update },
+		secret: options.licenseKeySecret,
+		respond: licenseKeyResponse,
+	});
 	const keysetPage = createKeysetPager({ findMany, findOne });
 	const rollupOps = { create, findMany, update, removeMany };
 	const billingThresholds = createBillingThresholds({ findMany, findOne });
@@ -13069,7 +13079,7 @@ export const createInternalAdapter = (
 			const result = await create("license_keys", {
 				benefit_grant_id: input.benefit_grant_id,
 				customer_id: input.customer_id,
-				key: input.key,
+				...licenseKeys.storedFields(input.key),
 				display_key: input.display_key,
 				status: "GRANTED",
 				limit_activations: input.limit_activations ?? null,
@@ -13079,22 +13089,19 @@ export const createInternalAdapter = (
 				metadata: input.metadata ?? null,
 				...timestamps,
 			});
-			return licenseKeyResponse(result);
+			return licenseKeys.toResponse(result);
 		},
 
 		findLicenseKeyById: async (licenseKeyId) => {
 			const result = await findOne("license_keys", [
 				{ field: "id", value: licenseKeyId },
 			]);
-			return result ? licenseKeyResponse(result) : null;
+			return result ? licenseKeys.toResponse(result) : null;
 		},
 
-		findLicenseKeyByKey: async (key) => {
-			const result = await findOne("license_keys", [
-				{ field: "key", value: key },
-			]);
-			return result ? licenseKeyResponse(result) : null;
-		},
+		findLicenseKeyByKey: (key) => licenseKeys.findByKey(key),
+
+		sealLegacyLicenseKeys: () => licenseKeys.sealLegacyKeys(),
 
 		lockLicenseKey: async (licenseKeyId) => {
 			const result = await update(
@@ -13102,14 +13109,14 @@ export const createInternalAdapter = (
 				[{ field: "id", value: licenseKeyId }],
 				{ updated_at: realClock.now() },
 			);
-			return result ? licenseKeyResponse(result) : null;
+			return result ? licenseKeys.toResponse(result) : null;
 		},
 
 		findLicenseKeysByGrant: async (benefitGrantId) => {
 			const results = await findMany("license_keys", [
 				{ field: "benefit_grant_id", value: benefitGrantId },
 			]);
-			return results.map(licenseKeyResponse);
+			return results.map(licenseKeys.toResponse);
 		},
 
 		findLicenseKeysByGrants: async (grantIds) => {
@@ -13117,7 +13124,7 @@ export const createInternalAdapter = (
 			const results = await findMany("license_keys", [
 				{ field: "benefit_grant_id", value: grantIds, operator: "in" },
 			]);
-			return results.map(licenseKeyResponse);
+			return results.map(licenseKeys.toResponse);
 		},
 
 		updateLicenseKeyStatusIfCurrent: async (
@@ -13133,7 +13140,7 @@ export const createInternalAdapter = (
 				],
 				{ status },
 			);
-			return result ? licenseKeyResponse(result) : null;
+			return result ? licenseKeys.toResponse(result) : null;
 		},
 
 		revokeLicenseKeyForGrant: async (licenseKeyId) => {
@@ -13149,7 +13156,7 @@ export const createInternalAdapter = (
 				],
 				{ status: LicenseKeyStatus.REVOKED, revoked_by_grant: true },
 			);
-			return result ? licenseKeyResponse(result) : null;
+			return result ? licenseKeys.toResponse(result) : null;
 		},
 
 		reactivateLicenseKeyRevokedByGrant: async (licenseKeyId) => {
@@ -13166,7 +13173,7 @@ export const createInternalAdapter = (
 				],
 				{ status: LicenseKeyStatus.GRANTED, revoked_by_grant: false },
 			);
-			return result ? licenseKeyResponse(result) : null;
+			return result ? licenseKeys.toResponse(result) : null;
 		},
 
 		updateLicenseKey: async (licenseKeyId, input) => {
@@ -13181,14 +13188,14 @@ export const createInternalAdapter = (
 				const existing = await findOne("license_keys", [
 					{ field: "id", value: licenseKeyId },
 				]);
-				return existing ? licenseKeyResponse(existing) : null;
+				return existing ? licenseKeys.toResponse(existing) : null;
 			}
 			const result = await update(
 				"license_keys",
 				[{ field: "id", value: licenseKeyId }],
 				data,
 			);
-			return result ? licenseKeyResponse(result) : null;
+			return result ? licenseKeys.toResponse(result) : null;
 		},
 
 		incrementLicenseKeyUsage: async (licenseKeyId, amount) => {
@@ -13210,7 +13217,7 @@ export const createInternalAdapter = (
 				],
 				{ usage: current.usage + amount },
 			);
-			return result ? licenseKeyResponse(result) : null;
+			return result ? licenseKeys.toResponse(result) : null;
 		},
 
 		recordLicenseKeyValidation: async (licenseKeyId) => {
@@ -13226,7 +13233,7 @@ export const createInternalAdapter = (
 					last_validated_at: realClock.now(),
 				},
 			);
-			return result ? licenseKeyResponse(result) : null;
+			return result ? licenseKeys.toResponse(result) : null;
 		},
 
 		findLicenseKeyActivationByLabel: async (licenseKeyId, label) => {
@@ -13308,7 +13315,7 @@ export const createInternalAdapter = (
 
 			return {
 				object: "list" as const,
-				data: results.map(licenseKeyResponse),
+				data: results.map(licenseKeys.toResponse),
 				has_more: hasMore,
 			} satisfies AdapterList<LicenseKeyListResponse>;
 		},
