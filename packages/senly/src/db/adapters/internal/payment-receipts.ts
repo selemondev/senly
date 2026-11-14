@@ -14,6 +14,10 @@ type PaymentReceiptsMethodKeys =
 	| "findPaymentReceiptsByReference"
 	| "claimPaymentReceipt";
 
+const referenceCases = (reference: string) => [
+	...new Set([reference, reference.toLowerCase(), reference.toUpperCase()]),
+];
+
 export const createPaymentReceiptsMethods = (
 	ctx: AdapterContext,
 ): Pick<InternalAdapter, PaymentReceiptsMethodKeys> => {
@@ -110,7 +114,11 @@ export const createPaymentReceiptsMethods = (
 				"payment_receipts",
 				[
 					{ field: "payment_provider", value: query.provider },
-					{ field: "payment_reference", value: query.payment_reference },
+					{
+						field: "payment_reference",
+						value: referenceCases(query.payment_reference),
+						operator: "in",
+					},
 					{ field: "amount", value: query.amount },
 					{ field: "payment_intent_id", value: null },
 					{ field: "matched_invoice_id", value: null },
@@ -135,7 +143,11 @@ export const createPaymentReceiptsMethods = (
 				"payment_receipts",
 				[
 					{ field: "payment_provider", value: query.provider },
-					{ field: "payment_reference", value: query.payment_reference },
+					{
+						field: "payment_reference",
+						value: referenceCases(query.payment_reference),
+						operator: "in",
+					},
 					{ field: "amount", value: query.amount },
 					{
 						field: "provider_recorded_at",

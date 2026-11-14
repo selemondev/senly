@@ -321,6 +321,67 @@ describe.skipIf(skip !== null)(
 			});
 		});
 
+		test("a paybill record whose account number was typed in upper case claims the STK payment", async () => {
+			const customer = await seedCustomer();
+			const invoiceId = await seedOpenInvoice(customer.id, 2_600);
+			const stk = await seedStkIntent(customer, invoiceId, 2_600);
+			const intent = await settleByStatusQuery(stk);
+
+			await outcomeOf(
+				recoverPulledC2BTransaction({ context } as never, {
+					transaction_id: "QKUPPER001",
+					trx_date: "",
+					transaction_at: Date.now(),
+					msisdn: customer.phone_number!.replace("+", ""),
+					transaction_type: "Pay Bill",
+					bill_ref_number: stkAccountReference(intent).toUpperCase(),
+					amount: 2_600,
+				}),
+			);
+
+			const { rows } = await kit.pool.query<{
+				payment_intent_id: string | null;
+			}>(
+				"select payment_intent_id from payment_receipts where provider_transaction_id = 'QKUPPER001'",
+			);
+			expect({
+				receipts: rows.map((row) => row.payment_intent_id),
+				receiptOnIntent: stkReceiptNumber(
+					(await kit.internalAdapter.findPaymentIntentById(stk.id))!,
+				),
+			}).toEqual({ receipts: [stk.id], receiptOnIntent: "QKUPPER001" });
+		});
+
+		test("a refund of an STK payment finds the paybill receipt whose account number was typed in upper case", async () => {
+			const customer = await seedCustomer();
+			const invoiceId = await seedOpenInvoice(customer.id, 2_600);
+			const stk = await seedStkIntent(customer, invoiceId, 2_600);
+			const intent = await settleByStatusQuery(stk);
+			const msisdn = customer.phone_number!.replace("+", "");
+			await kit.internalAdapter.createPaymentReceipt({
+				provider: PaymentProviders.DARAJA,
+				provider_transaction_id: "QKUPPER002",
+				payment_reference: stkAccountReference(intent).toUpperCase(),
+				amount: 2_600,
+				provider_transaction_time: "",
+				provider_recorded_at: Math.floor(Date.now() / 1000),
+				receiver_account_id: "600000",
+				payer_phone_number: msisdn,
+				normalized_payer_phone_number: msisdn,
+				payer_phone_number_is_masked: false,
+				raw_payload: {},
+			} as never);
+
+			expect(
+				await resolveReversalTransactionId(
+					context,
+					kit.adapter,
+					intent as never,
+					{ apiVersion: DEFAULT_VERSION },
+				),
+			).toBe("QKUPPER002");
+		});
+
 		test.each([
 			{
 				case: "visible digits that fit the intent phone",
