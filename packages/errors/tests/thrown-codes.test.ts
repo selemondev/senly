@@ -105,9 +105,11 @@ describe("thrown error codes", () => {
 	});
 
 	it("lists every thrown literal code in SENLY_BASE_ERROR_CODES", () => {
-		const missing = [...thrownLiteralCodes()]
-			.filter(([code]) => !(code in SENLY_BASE_ERROR_CODES))
-			.map(([code, file]) => `${code} (${file.slice(packagesDir.length + 1)})`);
+		const missing = [...thrownLiteralCodes()].flatMap(([code, file]) =>
+			code in SENLY_BASE_ERROR_CODES
+				? []
+				: [`${code} (${file.slice(packagesDir.length + 1)})`],
+		);
 		expect(missing).toEqual([]);
 	});
 
