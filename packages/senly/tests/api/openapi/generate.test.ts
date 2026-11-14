@@ -828,6 +828,7 @@ describe("buildOpenApiDocument", () => {
 		).toEqual([
 			"BENEFIT_INVALID_PROPERTIES",
 			"DISCOUNT_NOT_APPLICABLE",
+			"DISCOUNT_STACK_LIMIT_EXCEEDED",
 			"IDEMPOTENCY_KEY_REUSE",
 			"INVOICE_PAYMENT_AMOUNT_INVALID",
 		]);
@@ -837,7 +838,10 @@ describe("buildOpenApiDocument", () => {
 		const missing: string[] = [];
 
 		for (const endpoint of routerEndpoints()) {
-			if (!endpoint.options.metadata?.senly?.bodySchemaName) {
+			if (
+				endpoint.options.metadata?.hideFromReference === true ||
+				!endpoint.options.metadata?.senly?.bodySchemaName
+			) {
 				continue;
 			}
 			const operationId = endpoint.options.operationId;
