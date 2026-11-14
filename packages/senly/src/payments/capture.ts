@@ -1,6 +1,7 @@
 import { readCheckoutChargeSnapshot } from "@/core/checkout/charge-snapshot";
 import { stripPrefix } from "@/core/db/utils";
 import { invoicePaymentTax } from "@/core/invoices/invoice-vat";
+import { SETTLEABLE_INVOICE_STATUSES } from "@/core/invoices/settle-invoice";
 import {
 	captureTaxPortion,
 	getVatBasis,
@@ -95,8 +96,22 @@ export const postPaymentCapture = async (
 	paymentIntent: { id: string; amount: number; invoice_id?: string | null },
 	sourceId: string,
 ) => {
+	let applied: number | undefined;
+	if (paymentIntent.invoice_id) {
+		await internalAdapter.lockInvoiceWithOwners(paymentIntent.invoice_id);
+		const invoice = await internalAdapter.findInvoiceById(
+			paymentIntent.invoice_id,
+		);
+		if (invoice) {
+			applied = SETTLEABLE_INVOICE_STATUSES.some(
+				(status) => status === invoice.status,
+			)
+				? Math.min(paymentIntent.amount, invoice.amount_due)
+				: 0;
+		}
+	}
 	const tax = await resolveCaptureTaxPortion(
-		paymentIntent,
+		{ ...paymentIntent, amount: applied ?? paymentIntent.amount },
 		internalAdapter,
 		adapter,
 		context,
@@ -106,6 +121,7 @@ export const postPaymentCapture = async (
 		paymentCapturedPosting({
 			amount: paymentIntent.amount,
 			tax,
+			applied,
 			settlementExcess:
 				quantizeToShillingMinorUnits(paymentIntent.amount) -
 				paymentIntent.amount,

@@ -181,6 +181,8 @@ const checkSourcePostings = async (
 					field: "account",
 					value: [
 						LedgerAccount.REVENUE,
+						LedgerAccount.DEFERRED_REVENUE,
+						LedgerAccount.REFUNDS_PAYABLE,
 						LedgerAccount.VAT_PAYABLE,
 						LedgerAccount.CUSTOMER_BALANCE,
 					],
@@ -371,6 +373,53 @@ const checkPaymentPostings = async (
 	return violations;
 };
 
+const checkDeferredRevenue = async (
+	adapter: DBAdapter | DBTransactionAdapter,
+): Promise<Violation[]> => {
+	const { sumEach } = getAdapterOperations(adapter);
+	const deferredLeg = (direction: LedgerDirection) => ({
+		model: "ledger_entries" as const,
+		field: "amount",
+		where: [
+			{ field: "account", value: LedgerAccount.DEFERRED_REVENUE },
+			{ field: "direction", value: direction },
+		],
+	});
+	const deferred = await readBetweenEqualReads(
+		async () => {
+			const [scheduled = 0] = await sumEach([
+				{
+					model: "revenue_recognition_slices",
+					field: "amount",
+					where: [{ field: "recognized_at", value: null }],
+				},
+			]);
+			return Number(scheduled);
+		},
+		async () => {
+			const [credited = 0, debited = 0] = await sumEach([
+				deferredLeg(LedgerDirection.CREDIT),
+				deferredLeg(LedgerDirection.DEBIT),
+			]);
+			return Number(credited) - Number(debited);
+		},
+	);
+	if (!deferred) return [unstableReads("I14_DEFERRED_REVENUE_SCHEDULED")];
+	if (deferred.operational === deferred.posted) return [];
+	return [
+		{
+			invariant: "I14_DEFERRED_REVENUE_SCHEDULED",
+			severity: "CRITICAL",
+			detail:
+				"the DEFERRED_REVENUE ledger account disagrees with the revenue still scheduled for recognition",
+			evidence: {
+				scheduledForRecognition: deferred.operational,
+				deferredRevenuePosted: deferred.posted,
+			},
+		},
+	];
+};
+
 export const checkLedgerConservation = async (
 	adapter: DBAdapter | DBTransactionAdapter,
 ): Promise<Violation[]> => {
@@ -389,5 +438,6 @@ export const checkLedgerConservation = async (
 		...(await checkSourcePostings(adapter)),
 		...(await checkPaymentPostings(adapter)),
 		...(await checkCustomerBalancePostings(adapter)),
+		...(await checkDeferredRevenue(adapter)),
 	];
 };

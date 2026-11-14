@@ -121,6 +121,9 @@ export type DbLedgerEntry = InferSelectModel<typeof schema.ledgerEntrySchema>;
 export type DbLedgerFinding = InferSelectModel<
 	typeof schema.ledgerFindingSchema
 >;
+export type DbRevenueRecognitionSlice = InferSelectModel<
+	typeof schema.revenueRecognitionSliceSchema
+>;
 export type DbPaymentReceipt = InferSelectModel<
 	typeof schema.paymentReceiptSchema
 >;
@@ -370,6 +373,9 @@ export type DbLedgerEntryInsert = InferInsertModel<
 >;
 export type DbLedgerFindingInsert = InferInsertModel<
 	typeof schema.ledgerFindingSchema
+>;
+export type DbRevenueRecognitionSliceInsert = InferInsertModel<
+	typeof schema.revenueRecognitionSliceSchema
 >;
 export type DbPaymentReceiptInsert = InferInsertModel<
 	typeof schema.paymentReceiptSchema

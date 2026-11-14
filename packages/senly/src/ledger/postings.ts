@@ -7,12 +7,19 @@ interface CapturedPostingInput {
 	amount: number;
 	tax?: number;
 	settlementExcess?: number;
+	applied?: number;
 	sourceId: string;
 	transactionId?: string;
 }
 
-interface RefundPostingInput extends CapturedPostingInput {
+interface RefundPostingInput {
+	amount: number;
+	tax?: number;
+	settlementExcess?: number;
 	fromBalance?: number;
+	fromUnapplied?: number;
+	sourceId: string;
+	transactionId?: string;
 }
 
 interface BalanceFundedPostingInput {
@@ -34,6 +41,10 @@ interface TaxedBalancePostingInput {
 }
 
 const CUSTOMER_BALANCE_SOURCE = "customer_balance_transaction";
+const INVOICE_SOURCE = "invoice";
+const INVOICE_VOID_SOURCE = "invoice_void";
+const REVENUE_RECOGNITION_SOURCE = "revenue_recognition";
+const CREDIT_NOTE_SOURCE = "credit_note";
 
 const assertTaxWithinGross = (
 	amount: number,
@@ -70,18 +81,22 @@ export const paymentCapturedPosting = ({
 	amount,
 	tax = 0,
 	settlementExcess = 0,
+	applied,
 	sourceId,
 	transactionId,
 }: CapturedPostingInput): LedgerGroup => {
-	assertTaxWithinGross(amount, tax, {
-		sourceType: "payment_intent",
-		sourceId,
-	});
-	assertSettlementExcess(settlementExcess, {
-		sourceType: "payment_intent",
-		sourceId,
-	});
-	const net = amount - tax;
+	const context = { sourceType: "payment_intent", sourceId };
+	const appliedAmount = applied ?? amount;
+	if (appliedAmount > amount) {
+		throw new LedgerGroupInvalidError(
+			"The amount applied to an invoice cannot exceed the payment amount.",
+			context,
+		);
+	}
+	assertTaxWithinGross(appliedAmount, tax, context);
+	assertSettlementExcess(settlementExcess, context);
+	const net = appliedAmount - tax;
+	const unapplied = amount - appliedAmount;
 	const grossReceived = amount + settlementExcess;
 	const legs: LedgerGroup["legs"] = [
 		{
@@ -92,9 +107,19 @@ export const paymentCapturedPosting = ({
 	];
 	if (net > 0) {
 		legs.push({
-			account: LedgerAccount.REVENUE,
+			account:
+				applied === undefined
+					? LedgerAccount.REVENUE
+					: LedgerAccount.CUSTOMER_RECEIVABLE,
 			direction: LedgerDirection.CREDIT,
 			amount: net,
+		});
+	}
+	if (unapplied > 0) {
+		legs.push({
+			account: LedgerAccount.REFUNDS_PAYABLE,
+			direction: LedgerDirection.CREDIT,
+			amount: unapplied,
 		});
 	}
 	if (tax > 0) {
@@ -137,6 +162,7 @@ export const refundSettledPosting = ({
 	tax = 0,
 	settlementExcess = 0,
 	fromBalance = 0,
+	fromUnapplied = 0,
 	sourceId,
 	transactionId,
 }: RefundPostingInput): LedgerGroup => {
@@ -151,15 +177,32 @@ export const refundSettledPosting = ({
 			context,
 		);
 	}
-	assertTaxWithinGross(amount - fromBalance, tax, context);
+	if (
+		!Number.isInteger(fromUnapplied) ||
+		fromUnapplied < 0 ||
+		fromUnapplied > amount - fromBalance
+	) {
+		throw new LedgerGroupInvalidError(
+			"Refund unapplied portion must be an integer between 0 and the refund amount left after the balance portion.",
+			context,
+		);
+	}
+	assertTaxWithinGross(amount - fromBalance - fromUnapplied, tax, context);
 	assertSettlementExcess(settlementExcess, context);
-	const net = amount - fromBalance - tax;
+	const net = amount - fromBalance - fromUnapplied - tax;
 	const legs: LedgerGroup["legs"] = [];
 	if (fromBalance > 0) {
 		legs.push({
 			account: LedgerAccount.CUSTOMER_BALANCE,
 			direction: LedgerDirection.DEBIT,
 			amount: fromBalance,
+		});
+	}
+	if (fromUnapplied > 0) {
+		legs.push({
+			account: LedgerAccount.REFUNDS_PAYABLE,
+			direction: LedgerDirection.DEBIT,
+			amount: fromUnapplied,
 		});
 	}
 	if (net > 0) {
@@ -238,11 +281,12 @@ const revenueAndTaxLegs = (
 	amount: number,
 	tax: number,
 	direction: LedgerDirection,
+	netAccount: LedgerAccount,
 ): LedgerGroup["legs"] => {
 	const legs: LedgerGroup["legs"] = [];
 	if (amount - tax > 0) {
 		legs.push({
-			account: LedgerAccount.REVENUE,
+			account: netAccount,
 			direction,
 			amount: amount - tax,
 		});
@@ -257,6 +301,7 @@ const taxedBalancePosting = (
 	{ amount, tax, sourceId }: TaxedBalancePostingInput,
 	balanceDirection: LedgerDirection,
 	description: string,
+	netAccount: LedgerAccount = LedgerAccount.REVENUE,
 ): LedgerGroup => {
 	const context = { sourceType: CUSTOMER_BALANCE_SOURCE, sourceId };
 	assertPositiveAmount(amount, context);
@@ -272,6 +317,7 @@ const taxedBalancePosting = (
 		balanceDirection === LedgerDirection.CREDIT
 			? LedgerDirection.DEBIT
 			: LedgerDirection.CREDIT,
+		netAccount,
 	);
 	return {
 		sourceType: CUSTOMER_BALANCE_SOURCE,
@@ -330,6 +376,7 @@ export const balanceAppliedPosting = (
 		input,
 		LedgerDirection.DEBIT,
 		"Customer balance applied to invoice",
+		LedgerAccount.CUSTOMER_RECEIVABLE,
 	);
 
 export const balanceReturnedPosting = (
@@ -406,3 +453,151 @@ export const refundReclaimedPosting = ({
 		],
 	};
 };
+
+interface InvoiceFinalizedPostingInput {
+	receivable: number;
+	revenue: number;
+	deferred: number;
+	sourceId: string;
+}
+
+interface InvoiceAmountPostingInput {
+	amount: number;
+	sourceId: string;
+}
+
+export const invoiceFinalizedPosting = ({
+	receivable,
+	revenue,
+	deferred,
+	sourceId,
+}: InvoiceFinalizedPostingInput): LedgerGroup => {
+	const context = { sourceType: INVOICE_SOURCE, sourceId };
+	assertPositiveAmount(receivable, context);
+	if (
+		!Number.isInteger(revenue) ||
+		!Number.isInteger(deferred) ||
+		revenue < 0 ||
+		deferred < 0 ||
+		revenue + deferred !== receivable
+	) {
+		throw new LedgerGroupInvalidError(
+			"Invoice revenue and deferred revenue must be non-negative integers that add up to the receivable.",
+			context,
+		);
+	}
+	const legs: LedgerGroup["legs"] = [
+		{
+			account: LedgerAccount.CUSTOMER_RECEIVABLE,
+			direction: LedgerDirection.DEBIT,
+			amount: receivable,
+		},
+	];
+	if (revenue > 0) {
+		legs.push({
+			account: LedgerAccount.REVENUE,
+			direction: LedgerDirection.CREDIT,
+			amount: revenue,
+		});
+	}
+	if (deferred > 0) {
+		legs.push({
+			account: LedgerAccount.DEFERRED_REVENUE,
+			direction: LedgerDirection.CREDIT,
+			amount: deferred,
+		});
+	}
+	return {
+		sourceType: INVOICE_SOURCE,
+		sourceId,
+		description: "Invoice finalized",
+		legs,
+	};
+};
+
+export const revenueRecognizedPosting = ({
+	amount,
+	sourceId,
+}: InvoiceAmountPostingInput): LedgerGroup => {
+	assertPositiveAmount(amount, {
+		sourceType: REVENUE_RECOGNITION_SOURCE,
+		sourceId,
+	});
+	return {
+		sourceType: REVENUE_RECOGNITION_SOURCE,
+		sourceId,
+		description: "Deferred revenue recognized",
+		legs: [
+			{
+				account: LedgerAccount.DEFERRED_REVENUE,
+				direction: LedgerDirection.DEBIT,
+				amount,
+			},
+			{
+				account: LedgerAccount.REVENUE,
+				direction: LedgerDirection.CREDIT,
+				amount,
+			},
+		],
+	};
+};
+
+const receivableAgainstRevenuePosting = (
+	{ amount, sourceId }: InvoiceAmountPostingInput,
+	sourceType: string,
+	description: string,
+	receivableDirection: LedgerDirection,
+): LedgerGroup => {
+	assertPositiveAmount(amount, { sourceType, sourceId });
+	const revenueDirection =
+		receivableDirection === LedgerDirection.CREDIT
+			? LedgerDirection.DEBIT
+			: LedgerDirection.CREDIT;
+	return {
+		sourceType,
+		sourceId,
+		description,
+		legs: [
+			{
+				account: LedgerAccount.REVENUE,
+				direction: revenueDirection,
+				amount,
+			},
+			{
+				account: LedgerAccount.CUSTOMER_RECEIVABLE,
+				direction: receivableDirection,
+				amount,
+			},
+		],
+	};
+};
+
+export const invoiceVoidedPosting = (
+	input: InvoiceAmountPostingInput,
+): LedgerGroup =>
+	receivableAgainstRevenuePosting(
+		input,
+		INVOICE_VOID_SOURCE,
+		"Unpaid invoice amount reversed on void",
+		LedgerDirection.CREDIT,
+	);
+
+export const creditNoteReducedPosting = (
+	input: InvoiceAmountPostingInput,
+): LedgerGroup =>
+	receivableAgainstRevenuePosting(
+		input,
+		CREDIT_NOTE_SOURCE,
+		"Credit note reduced the amount due",
+		LedgerDirection.CREDIT,
+	);
+
+export const creditNoteReductionVoidedPosting = (
+	input: InvoiceAmountPostingInput,
+): LedgerGroup =>
+	receivableAgainstRevenuePosting(
+		input,
+		CREDIT_NOTE_SOURCE,
+		"Voided credit note restored the amount due",
+		LedgerDirection.DEBIT,
+	);

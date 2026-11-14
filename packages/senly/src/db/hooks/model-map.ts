@@ -111,6 +111,8 @@ import type {
 	DbProviderEventRecordInsert,
 	DbRefund,
 	DbRefundInsert,
+	DbRevenueRecognitionSlice,
+	DbRevenueRecognitionSliceInsert,
 	DbSessionEvent,
 	DbSessionEventInsert,
 	DbSubscription,
@@ -456,6 +458,11 @@ export type ModelMap = {
 		select: DbLedgerFinding;
 		insert: DbLedgerFindingInsert;
 		update: DefaultUpdate<DbLedgerFindingInsert>;
+	};
+	revenue_recognition_slices: {
+		select: DbRevenueRecognitionSlice;
+		insert: DbRevenueRecognitionSliceInsert;
+		update: DefaultUpdate<DbRevenueRecognitionSliceInsert>;
 	};
 	payment_receipts: {
 		select: DbPaymentReceipt;

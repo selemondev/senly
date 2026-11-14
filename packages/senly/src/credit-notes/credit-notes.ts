@@ -30,6 +30,10 @@ import {
 	CREDIT_NOTE_NUMBER_PREFIX,
 	createInvoiceNumberAllocator,
 } from "@/core/invoices/invoice-number";
+import {
+	postCreditNoteReduction,
+	postCreditNoteReductionVoided,
+} from "@/core/ledger/accrual";
 import { isWholeShillingAmount } from "@/core/payments/money-scale";
 import {
 	holdsRefundableAmount,
@@ -548,6 +552,12 @@ export const createCreditNote = async (
 						request.invoice_id,
 					);
 				}
+				await postCreditNoteReduction(adapter, {
+					id: row.id,
+					invoice_id: invoiceId,
+					amount: amounts.amount,
+					tax: amounts.tax,
+				});
 			} else if (request.outcome === CreditNoteOutcome.CUSTOMER_BALANCE) {
 				const movement = await creditBalance(
 					internalAdapter,
@@ -736,6 +746,11 @@ export const voidCreditNote = async (
 				if (!restored) {
 					throw notVoidable(existing, "its invoice changed during the void.");
 				}
+				await postCreditNoteReductionVoided(adapter, {
+					id: existing.id,
+					amount: existing.amount,
+					tax: existing.tax,
+				});
 			} else {
 				const movement = await debitBalance(
 					internalAdapter,

@@ -71,7 +71,7 @@ create type "refund_reason" as enum ('REQUESTED_BY_CUSTOMER', 'DUPLICATE', 'FRAU
 
 create type "refund_status" as enum ('PENDING', 'PROCESSING', 'SUCCEEDED', 'FAILED', 'CANCELED');
 
-create type "ledger_account" as enum ('MPESA_CLEARING', 'CUSTOMER_RECEIVABLE', 'REVENUE', 'REFUNDS_PAYABLE', 'CREDITS_LIABILITY', 'VAT_PAYABLE', 'CUSTOMER_BALANCE');
+create type "ledger_account" as enum ('MPESA_CLEARING', 'CUSTOMER_RECEIVABLE', 'REVENUE', 'DEFERRED_REVENUE', 'REFUNDS_PAYABLE', 'CREDITS_LIABILITY', 'VAT_PAYABLE', 'CUSTOMER_BALANCE');
 
 create type "ledger_direction" as enum ('DEBIT', 'CREDIT');
 
@@ -1387,6 +1387,26 @@ create index "ledger_findings_resolved_at_idx" on "ledger_findings" ("resolved_a
 
 create unique index "ledger_findings_finding_key_idx" on "ledger_findings" ("finding_key");
 
+create table "revenue_recognition_slices" (
+  "id" uuid not null primary key,
+  "invoice_id" uuid not null,
+  "subscription_id" uuid,
+  "recognize_at" timestamp(6) with time zone not null,
+  "amount" bigint not null,
+  "recognized_at" timestamp(6) with time zone,
+  "created_at" timestamp(6) with time zone not null default statement_timestamp(),
+  constraint "revenue_recognition_slices_amount_check" check ("amount" >= 0),
+  constraint "senly_domain_7a1c3e52" check ("recognize_at" is null or (isfinite("recognize_at") and "recognize_at" >= '1000-01-01 00:00:00.000000+00' and "recognize_at" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "senly_domain_2b94d1f0" check ("recognized_at" is null or (isfinite("recognized_at") and "recognized_at" >= '1000-01-01 00:00:00.000000+00' and "recognized_at" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "senly_domain_e0b6a713" check ("created_at" is null or (isfinite("created_at") and "created_at" >= '1000-01-01 00:00:00.000000+00' and "created_at" <= '9999-12-31 23:59:59.499999+00'))
+);
+
+create index "revenue_recognition_slices_due_idx" on "revenue_recognition_slices" ("recognized_at", "recognize_at");
+
+create index "revenue_recognition_slices_invoice_idx" on "revenue_recognition_slices" ("invoice_id");
+
+create index "revenue_recognition_slices_subscription_idx" on "revenue_recognition_slices" ("subscription_id");
+
 create table "benefits" (
   "id" uuid not null primary key,
   "type" "benefit_type" not null,
@@ -2058,6 +2078,8 @@ alter table "refunds" add constraint "refunds_customer_id_customers_id_fk_2" for
 alter table "refunds" add constraint "refunds_test_clock_id_test_clocks_id_fk_0" foreign key ("test_clock_id") references "test_clocks" ("id") on delete restrict;
 
 alter table "ledger_entries" add constraint "ledger_entries_transaction_id_transactions_id_fk_0" foreign key ("transaction_id") references "transactions" ("id") on delete restrict;
+
+alter table "revenue_recognition_slices" add constraint "revenue_recognition_slices_invoice_id_invoices_id_fk_0" foreign key ("invoice_id") references "invoices" ("id") on delete restrict;
 
 alter table "product_benefits" add constraint "product_benefits_product_id_products_id_fk_0" foreign key ("product_id") references "products" ("id") on delete cascade;
 

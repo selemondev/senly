@@ -19,12 +19,7 @@ import {
 	lockCustomer,
 } from "@/core/customer-balance";
 import { stripPrefix } from "@/core/db/utils";
-import { postLedgerGroup, refundSettledPosting } from "@/core/ledger";
-import { findPaymentTransactionId } from "@/core/payments/payment-transaction";
-import {
-	resolveRefundTaxPortion,
-	resolveReturnedSettlementExcess,
-} from "@/core/payments/refund-ledger";
+import { postSettledRefund } from "@/core/payments/refund-ledger";
 import { sumRefundAmountHeld } from "@/core/payments/refund-reversal-claim";
 import type {
 	EventResponse,
@@ -227,29 +222,7 @@ export const recordExternalReversal = async (
 						)
 					: null;
 
-			const tax = await resolveRefundTaxPortion(
-				refund,
-				internalAdapter,
-				adapter,
-			);
-			const settlementExcess = await resolveReturnedSettlementExcess(
-				refund,
-				internalAdapter,
-			);
-			await postLedgerGroup(
-				adapter,
-				refundSettledPosting({
-					amount,
-					tax,
-					settlementExcess,
-					fromBalance,
-					sourceId: refund.id,
-					transactionId: await findPaymentTransactionId(
-						internalAdapter,
-						intent.id,
-					),
-				}),
-			);
+			await postSettledRefund(adapter, internalAdapter, refund, fromBalance);
 
 			const requestId = writer.requestId ?? undefined;
 			const createdEvent = await internalAdapter.createEvent({

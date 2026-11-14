@@ -114,6 +114,7 @@ import {
 	createInvoiceNumberAllocator,
 } from "@/core/invoices/invoice-number";
 import type { PartialPaymentsSetting } from "@/core/invoices/partial-payments";
+import { postInvoiceFinalized, postInvoiceVoided } from "@/core/ledger/accrual";
 import {
 	calculateLineTax,
 	type LineTax,
@@ -11293,6 +11294,11 @@ export const createInternalAdapter = (
 						result =
 							(await roundInvoiceDownToWholeShilling(invoiceId)) ?? result;
 					}
+					await postInvoiceFinalized(
+						adapter,
+						{ id: result.id, subscription_id: result.subscription_id ?? null },
+						finalizedAt,
+					);
 					if (result.amount_due > 0) {
 						return buildInvoiceResponseWithLines(result, findMany);
 					}
@@ -11392,6 +11398,7 @@ export const createInternalAdapter = (
 						},
 					);
 					if (!result) return null;
+					await postInvoiceVoided(adapter, result.id);
 					const voidedLines = await findAll("invoice_line_items", [
 						{ field: "invoice_id", value: result.id },
 					]);

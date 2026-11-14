@@ -55,6 +55,7 @@ import { productSchema } from "./products";
 import { providerCallbackSchema } from "./provider-callbacks";
 import { providerEventRecordSchema } from "./provider-event-records";
 import { refundSchema } from "./refunds";
+import { revenueRecognitionSliceSchema } from "./revenue-recognition-slices";
 import { sessionEventSchema } from "./session-events";
 import { subscriptionItemSchema } from "./subscription-items";
 import { subscriptionScheduleSchema } from "./subscription-schedules";
@@ -124,6 +125,7 @@ export { productSchema } from "./products";
 export { providerCallbackSchema } from "./provider-callbacks";
 export { providerEventRecordSchema } from "./provider-event-records";
 export { refundSchema } from "./refunds";
+export { revenueRecognitionSliceSchema } from "./revenue-recognition-slices";
 export { sessionEventSchema } from "./session-events";
 export { subscriptionItemSchema } from "./subscription-items";
 export { subscriptionScheduleSchema } from "./subscription-schedules";
@@ -178,6 +180,7 @@ export const tables_2026_08_27 = {
 	auditLogSchema: auditLogSchema,
 	subscriptionScheduleSchema: subscriptionScheduleSchema,
 	refundSchema: refundSchema,
+	revenueRecognitionSliceSchema: revenueRecognitionSliceSchema,
 	ledgerEntrySchema: ledgerEntrySchema,
 	ledgerFindingSchema: ledgerFindingSchema,
 	benefitSchema: benefitSchema,

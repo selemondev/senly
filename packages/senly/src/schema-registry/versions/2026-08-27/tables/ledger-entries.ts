@@ -20,6 +20,7 @@ export const ledgerEntrySchema = defineTable(
 					"MPESA_CLEARING",
 					"CUSTOMER_RECEIVABLE",
 					"REVENUE",
+					"DEFERRED_REVENUE",
 					"REFUNDS_PAYABLE",
 					"CREDITS_LIABILITY",
 					"VAT_PAYABLE",

@@ -61,6 +61,7 @@ export const LEDGER_ACCOUNT_LABELS: Record<string, string> = {
 	MPESA_CLEARING: "M-Pesa clearing",
 	CUSTOMER_RECEIVABLE: "Customer receivable",
 	REVENUE: "Revenue",
+	DEFERRED_REVENUE: "Deferred revenue",
 	REFUNDS_PAYABLE: "Refunds payable",
 	CREDITS_LIABILITY: "Credits liability",
 	VAT_PAYABLE: "VAT payable",
@@ -73,6 +74,9 @@ export const LEDGER_SOURCE_LABELS: Record<string, string> = {
 	payment_intent: "Payment intent",
 	refund: "Refund",
 	customer_balance_transaction: "Balance transaction",
+	invoice: "Invoice",
+	revenue_recognition: "Revenue recognition",
+	credit_note: "Credit note",
 };
 export const ledgerSourceLabel = (source: string): string =>
 	LEDGER_SOURCE_LABELS[source.toLowerCase()] ?? sentenceCase(source);
