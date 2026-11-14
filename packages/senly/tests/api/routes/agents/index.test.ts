@@ -922,6 +922,29 @@ describe.skipIf(skip !== null)("agent purchase flow (real PostgreSQL)", () => {
 		expect(duplicateApprovals.data).toHaveLength(1);
 	}, 30_000);
 
+	test("counts one approver once across case and padding differences", async () => {
+		await kit.reset();
+		const { order } = await createPendingOrder({ requiredApprovals: 2 });
+		const responses = await Promise.all(
+			["alice", "Alice", "  ALICE "].map((approvedById) =>
+				invoke(approveAgentOrder(rateLimiters), context, {
+					params: { id: order.id },
+					body: { approved_by_type: "human", approved_by_id: approvedById },
+				}),
+			),
+		);
+		expect(responses.every((response) => response.status === 200)).toBe(true);
+		const pending = await kit.internalAdapter.findAgentOrderById(order.id);
+		expect(pending?.status).toBe(AgentOrderStatus.REQUIRES_APPROVAL);
+		expect(pending?.approval_count).toBe(1);
+		const approvals = await kit.internalAdapter.listAgentOrderApprovals(
+			order.id,
+		);
+		expect(approvals.data.map((approval) => approval.approved_by_id)).toEqual([
+			"alice",
+		]);
+	}, 30_000);
+
 	test("records rejection without creating a payment", async () => {
 		await kit.reset();
 		const { order, paymentMethod } = await createPendingOrder();
