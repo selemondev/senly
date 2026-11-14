@@ -12,6 +12,7 @@ import {
 	buildChurnReport,
 	buildMrrReport,
 	buildRevenueReport,
+	buildUsageRevenueReport,
 } from "@/core/reports/build";
 import { REPORT_CSV_COLUMNS, reportCsv } from "@/core/reports/csv";
 import type { ReportRequest } from "@/core/schemas";
@@ -60,7 +61,8 @@ const reportEndpoint =
 		build:
 			| typeof buildMrrReport
 			| typeof buildChurnReport
-			| typeof buildRevenueReport;
+			| typeof buildRevenueReport
+			| typeof buildUsageRevenueReport;
 	}) =>
 	(rateLimiter: RateLimiters) =>
 		createPaymentEndpoint(
@@ -251,4 +253,14 @@ export const exportRevenueReport = reportExportEndpoint({
 	filename: "revenue-report.csv",
 	columns: REPORT_CSV_COLUMNS.revenue,
 	build: buildRevenueReport,
+});
+
+export const retrieveUsageRevenueReport = reportEndpoint({
+	path: "/reports/usage-revenue",
+	operationId: "retrieveUsageRevenueReport",
+	summary: "Retrieve the usage revenue report",
+	description:
+		"For each period and meter, the units and the amount billed on the usage lines of invoices finalized in the period, after credits. Threshold invoices and renewal invoices both count; void and draft invoices do not. Amounts are KES minor units before discounts and tax.",
+	component: "UsageRevenueReport",
+	build: buildUsageRevenueReport,
 });
