@@ -1196,6 +1196,101 @@ describe.skipIf(skip !== null)("agent purchase flow (real PostgreSQL)", () => {
 		expect(acceptedError.errorCode).toBe("AGENT_QUOTE_NOT_OPEN");
 	}, 30_000);
 
+	test("answers a repeated create call with the first response and one row", async () => {
+		await kit.reset();
+		const pending = await createPendingOrder();
+		const count = async (table: string) =>
+			Number(
+				(await kit.pool.query(`select count(*) as total from ${table}`)).rows[0]
+					.total,
+			);
+		const send = async (
+			endpoint: unknown,
+			key: string,
+			body: Record<string, unknown>,
+		) =>
+			await (
+				await invoke(endpoint, context, {
+					body,
+					headers: { "Idempotency-Key": key },
+				})
+			).json();
+
+		const identityBody = { name: "Retry agent" };
+		const firstIdentity = await send(
+			createAgentIdentity(rateLimiters),
+			"identity-key-1",
+			identityBody,
+		);
+		const identities = await count("agent_identities");
+		const secondIdentity = await send(
+			createAgentIdentity(rateLimiters),
+			"identity-key-1",
+			identityBody,
+		);
+		expect(secondIdentity).toEqual(firstIdentity);
+		expect(await count("agent_identities")).toBe(identities);
+
+		const policyBody = {
+			agent_identity_id: pending.identity.id,
+			name: "Retry policy",
+			max_amount: 1_000,
+		};
+		const firstPolicy = await send(
+			createAgentAuthorizationPolicy(rateLimiters),
+			"policy-key-1",
+			policyBody,
+		);
+		const policies = await count("agent_authorization_policies");
+		const secondPolicy = await send(
+			createAgentAuthorizationPolicy(rateLimiters),
+			"policy-key-1",
+			policyBody,
+		);
+		expect(secondPolicy).toEqual(firstPolicy);
+		expect(await count("agent_authorization_policies")).toBe(policies);
+
+		const quoteBody = {
+			agent_identity_id: pending.identity.id,
+			customer_id: pending.customer.id,
+			authorization_policy_id: pending.policy.id,
+			line_items: pending.quote.line_items.map((item) => ({
+				price_id: item.price_id,
+				quantity: item.quantity,
+			})),
+		};
+		const firstQuote = await send(
+			createAgentQuote(rateLimiters),
+			"quote-key-1",
+			quoteBody,
+		);
+		const quotes = await count("agent_quotes");
+		const secondQuote = await send(
+			createAgentQuote(rateLimiters),
+			"quote-key-1",
+			quoteBody,
+		);
+		expect(secondQuote).toEqual(firstQuote);
+		expect(await count("agent_quotes")).toBe(quotes);
+
+		const reuse = await expectApiError(() =>
+			send(createAgentIdentity(rateLimiters), "identity-key-1", {
+				name: "Another agent",
+			}),
+		);
+		expect(reuse.errorCode).toBe("IDEMPOTENCY_KEY_REUSE");
+
+		const withoutKey = await Promise.all(
+			[1, 2].map(() =>
+				invoke(createAgentIdentity(rateLimiters), context, {
+					body: { name: "Keyless agent" },
+				}),
+			),
+		);
+		expect(withoutKey.every((response) => response.status === 201)).toBe(true);
+		expect(await count("agent_identities")).toBe(identities + 2);
+	}, 30_000);
+
 	test("rechecks approval deadlines at locked commit points", async () => {
 		await kit.reset();
 		const approvalCase = await createPendingOrder();
