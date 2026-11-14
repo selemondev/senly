@@ -101,28 +101,32 @@ async function ingest(request: Request, db: D1Database): Promise<Response> {
 
 	const receivedAt = new Date().toISOString();
 	const insert = db.prepare(INSERT_EVENT);
-	await db.batch(
-		parsed.data.events.map((event) =>
-			insert.bind(
-				receivedAt,
-				event.timestamp,
-				event.event,
-				event.schemaVersion,
-				event.anonymousId,
-				event.projectId,
-				event.sessionId,
-				event.packageName,
-				event.senlyVersion,
-				event.environment.os,
-				event.environment.arch,
-				event.environment.runtime,
-				event.environment.runtimeVersion,
-				event.environment.ci ? 1 : 0,
-				event.environment.nodeEnv,
-				JSON.stringify(event.properties),
+	try {
+		await db.batch(
+			parsed.data.events.map((event) =>
+				insert.bind(
+					receivedAt,
+					event.timestamp,
+					event.event,
+					event.schemaVersion,
+					event.anonymousId,
+					event.projectId,
+					event.sessionId,
+					event.packageName,
+					event.senlyVersion,
+					event.environment.os,
+					event.environment.arch,
+					event.environment.runtime,
+					event.environment.runtimeVersion,
+					event.environment.ci ? 1 : 0,
+					event.environment.nodeEnv,
+					JSON.stringify(event.properties),
+				),
 			),
-		),
-	);
+		);
+	} catch {
+		return Response.json({ error: "storage_unavailable" }, { status: 503 });
+	}
 
 	return new Response(null, { status: 202 });
 }
