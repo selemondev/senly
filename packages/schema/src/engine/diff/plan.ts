@@ -298,6 +298,49 @@ const renameTableSQL = (dialect: Dialect, from: string, to: string): string =>
 		? `ALTER TABLE ${quoteLive(dialect, from)} RENAME TO ${quoteIdentifier(dialect, to)}`
 		: `RENAME TABLE ${quoteLive(dialect, from)} TO ${quoteIdentifier(dialect, to)}`;
 
+const CHECK_NOISE = new Set([
+	"in",
+	"any",
+	"all",
+	"array",
+	"not",
+	"like",
+	"ilike",
+]);
+
+// Catalogs respell a CHECK (casts, ANY(ARRAY[...]) for IN, charset prefixes, quoting), so only the literals, numbers and
+// names it mentions are compared; a changed operator alone is not detected, which keeps unchanged checks from replanning.
+const checkTokens = (expression: string): Set<string> => {
+	const stripped = expression
+		.replaceAll(/\\(.)/gs, "$1")
+		.replaceAll(/\b_[a-z0-9]+(?=')/gi, "")
+		.replaceAll(
+			/::\s*[a-z_]+(?:\s+varying|\s+with(?:out)?\s+time\s+zone)?(?:\(\d+(?:,\s*\d+)?\))?(?:\[\])?/gi,
+			"",
+		);
+	const tokens = new Set<string>();
+	for (const [, quoted, word] of stripped.matchAll(
+		/'((?:[^']|'')*)'|([a-z_][a-z0-9_]*|\d+(?:\.\d+)?)/gi,
+	)) {
+		if (quoted !== undefined) tokens.add(`'${quoted.replaceAll("''", "'")}`);
+		else if (word !== undefined && !CHECK_NOISE.has(word.toLowerCase())) {
+			tokens.add(word.toLowerCase());
+		}
+	}
+	return tokens;
+};
+
+const sameCheckExpression = (sql: string, definition: string): boolean => {
+	const expected = checkTokens(
+		sql.replace(/^constraint\s+\S+\s+check\s*/i, ""),
+	);
+	const live = checkTokens(definition.replace(/^check\s*/i, ""));
+	return (
+		expected.size === live.size &&
+		[...expected].every((token) => live.has(token))
+	);
+};
+
 const ownerLabel = (key: string): string =>
 	key === "app" ? "the application" : `plugin "${key.slice("plugin:".length)}"`;
 
@@ -799,7 +842,41 @@ const planDiff = (input: DiffSchemaInput): MigrationPlan => {
 			}
 			statements.push(planned("add-column")(column.sql));
 		}
+		const authoredChecks = new Set(
+			table.checks.map((check) => truncateIdentifier(check.name)),
+		);
+		const dropCheck = (checkName: string): PlannedStatement =>
+			planned("drop")(
+				dialect === "postgres"
+					? `alter table ${quotedTable} drop constraint ${quoteLive(dialect, checkName)};`
+					: `alter table ${quotedTable} drop check ${quoteLive(dialect, checkName)};`,
+			);
+		const renderedChecks = new Set(rendered.checks.map((check) => check.name));
+		const managed = ownerKey(table.owner) !== null;
+		for (const constraint of live.constraints) {
+			if (
+				constraint.kind !== "check" ||
+				renderedChecks.has(constraint.name) ||
+				!managed
+			) {
+				continue;
+			}
+			statements.push(dropCheck(constraint.name));
+		}
 		for (const check of rendered.checks) {
+			const current = live.constraints.find(
+				(entry) => entry.kind === "check" && entry.name === check.name,
+			);
+			if (
+				current?.definition != null &&
+				authoredChecks.has(check.name) &&
+				!staleChecks.has(check.name) &&
+				ready(check.sql) &&
+				!sameCheckExpression(check.sql, current.definition)
+			) {
+				staleChecks.add(check.name);
+				statements.push(dropCheck(check.name));
+			}
 			const present =
 				liveConstraints.has(check.name) && !staleChecks.has(check.name);
 			if (present || !ready(check.sql)) continue;
