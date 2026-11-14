@@ -5,9 +5,20 @@ import { TestClockStatus } from "@senly/shared";
 import type { DevApp } from "../../core/dev-app";
 import { CLI_ERROR_AGENT } from "../../core/error-agents";
 import { CliError } from "../../core/errors";
+import { plain } from "../../core/redact";
 import { cli } from "../../core/runner";
 import { clockPath, clockRequest, type TestClock } from "./app";
 import { clockError, iso } from "./errors";
+
+export const formatDuration = (ms: number): string => {
+	if (ms < 1000) return `${Math.round(ms)}ms`;
+	if (ms < 60_000) return `${(ms / 1000).toFixed(1).replace(/\.0$/, "")}s`;
+	const total = Math.round(ms / 1000);
+	const seconds = total % 60;
+	return seconds === 0
+		? `${Math.floor(total / 60)}m`
+		: `${Math.floor(total / 60)}m ${seconds}s`;
+};
 
 export const waitForClock = async (input: {
 	app: DevApp;
@@ -25,10 +36,19 @@ export const waitForClock = async (input: {
 		const left = deadline - Date.now();
 		if (left <= 0) {
 			throw new CliError({
-				code: "TEST_CLOCK_WAIT_TIMEOUT",
-				message: `${id} is still advancing after ${timeoutMs / 1000}s`,
-				why: "The advance runs as a job on the Senly worker, and the clock didn't reach READY or FAILED in time. This usually means no worker is processing the test-clock-advance queue.",
-				fix: `check that a Senly worker processing the test-clock-advance queue is running, then watch the clock with ${cli("clock", "list")}`,
+				reason: "timeout",
+				message: `Can't confirm whether test clock ${id} finished advancing. It was still advancing after ${formatDuration(timeoutMs)}.`,
+				rows: [
+					[
+						"Likely cause",
+						"no Senly worker is processing the test-clock-advance queue",
+					],
+				],
+				fix: {
+					text: "Check the test clock with:",
+					command: cli("clock", "list"),
+				},
+				data: { clock: id, timeoutMs },
 			});
 		}
 		await sleep(Math.min(intervalMs, left));
@@ -45,11 +65,15 @@ export const waitForClock = async (input: {
 		throw (
 			clockError(failure, resume) ??
 			new CliError({
-				code: failure.code,
-				message: failure.message,
-				why: `The clock stopped at ${iso(current.frozen_time)}.`,
-				fix: `fix the cause, then run ${resume} to resume`,
-				agent: CLI_ERROR_AGENT.TEST_CLOCK_ADVANCE_FAILED,
+				reason: "test_clock_advance_failed",
+				message: `Failed to advance test clock ${id}. It stopped at an event that failed.`,
+				rows: [
+					["Stopped at", iso(current.frozen_time)],
+					["Cause", plain(failure.message)],
+				],
+				fix: { text: "Fix the cause, then resume with:", command: resume },
+				data: { clock: id, stoppedAt: iso(current.frozen_time) },
+				agent: CLI_ERROR_AGENT.test_clock_advance_failed,
 			})
 		);
 	}

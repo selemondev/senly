@@ -1,65 +1,82 @@
-import { defineCommand } from "citty";
-
-import { withSpinner } from "../../core/dev-app";
-import { CliError, EXIT } from "../../core/errors";
-import { createOutput } from "../../core/output";
+import { CliError, nextStep } from "../../core/errors";
 import { cli } from "../../core/runner";
+import { defineCommand } from "../../framework/command";
+import { t } from "../../framework/schema";
 import {
-	clockArgs,
+	clockOptions,
 	clockRequest,
+	clockRows,
+	clockSchema,
 	connect,
 	parseIsoDate,
-	showClock,
 	type TestClock,
+	working,
 } from "./app";
 
 export default defineCommand({
-	meta: { name: "create", description: "Create a test clock" },
-	args: {
-		...clockArgs,
+	name: "create",
+	summary: "Create a test clock",
+	options: {
+		...clockOptions,
 		name: {
 			type: "string",
-			description: "A label for the clock",
-			valueHint: "name",
+			hint: "<NAME>",
 			default: "Test clock",
+			summary: "Set the label of the test clock",
 		},
 		time: {
 			type: "string",
-			description: "The clock's starting time as an ISO date (default: now)",
-			valueHint: "date",
+			hint: "<TIME>",
+			summary: "Set the starting time as an ISO date; defaults to now",
 		},
 	},
-	run: async ({ args }) => {
-		const output = createOutput({ json: args.json });
+	examples: [
+		"npx @senly/cli clock create",
+		"npx @senly/cli clock create --name Renewals --time 2030-01-31",
+	],
+	context: ["billing-file", "app"],
+	result: t.object({
+		clock: clockSchema,
+		outcome: t.enum(["created"]),
+	}),
+	run: async (ctx) => {
+		const { options, output } = ctx;
 		const frozenTime =
-			args.time === undefined
+			options.time === undefined
 				? Math.floor(Date.now() / 1000)
-				: parseIsoDate(args.time);
+				: parseIsoDate(options.time);
 		if (frozenTime === null) {
 			throw new CliError({
-				code: "INVALID_TIME",
-				message: `Can't read the time ${args.time}`,
-				why: "--time takes an ISO date, like 2030-01-31 or 2030-01-31T09:00:00Z.",
-				fix: cli("clock", "create", "--time", "2030-01-31"),
-				exit: EXIT.usage,
+				reason: "invalid_time",
+				message: `Can't read the time ${options.time}.`,
+				rows: [
+					["Expected", "an ISO date like 2030-01-31 or 2030-01-31T09:00:00Z"],
+				],
+				fix: {
+					text: "Create a test clock at a date with:",
+					command: cli("clock", "create", "--time", "2030-01-31"),
+				},
+				data: { option: "time", value: options.time },
 			});
 		}
-		output.intro("Create a test clock");
-		const app = await connect(args, cli("clock", "create"));
-		const clock = await withSpinner(
-			output,
-			"Creating the clock",
-			() =>
-				clockRequest<TestClock>(app, "/test_clocks", {
-					method: "POST",
-					body: { name: args.name, frozen_time: frozenTime },
-				}),
-			(created) => `Created ${created.id}`,
+		const app = await connect(ctx, cli("clock", "create"));
+		const clock = await working(output, "Creating the test clock…", () =>
+			clockRequest<TestClock>(app, "/test_clocks", {
+				method: "POST",
+				body: { name: options.name, frozen_time: frozenTime },
+			}),
 		);
-		showClock(output, clock);
-		output.outro(
-			`Create customers with test_clock_id ${clock.id}, then run ${cli("clock", "advance", clock.id, "--to", "30d")}`,
-		);
-		output.result(clock);
+		output.receipt("Created", clock.id);
+		output.rows(clockRows(clock));
+		return {
+			json: { clock, outcome: "created" },
+			text: clock.id,
+			next: [
+				nextStep(
+					`Create customers with test_clock_id ${clock.id}, then advance the test clock`,
+					cli("clock", "advance", clock.id, "--to", "30d"),
+				),
+			],
+		};
 	},
 });

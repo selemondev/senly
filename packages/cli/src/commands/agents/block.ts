@@ -44,10 +44,14 @@ const findSkill = (pm: PackageManager): string => {
 		const parent = dirname(dir);
 		if (parent === dir) {
 			throw new CliError({
-				code: "SKILL_MISSING",
-				message: "The Senly skill file is missing from @senly/cli",
-				why: `${SKILL_PATH} wasn't found next to the installed package.`,
-				fix: runCommand(pm, "@senly/cli@latest", ["agents"]).join(" "),
+				reason: "skill_missing",
+				message:
+					"Can't read the Senly skill file. It's missing from @senly/cli.",
+				rows: [["Expected", SKILL_PATH]],
+				fix: {
+					text: "Reinstall the package, then run:",
+					command: runCommand(pm, "@senly/cli@latest", ["agents"]).join(" "),
+				},
 			});
 		}
 		dir = parent;
@@ -86,10 +90,12 @@ export const upsertBlock = (
 	const end = existing.indexOf(SENLY_END, start);
 	if (end === -1) {
 		throw new CliError({
-			code: "BROKEN_MARKERS",
-			message: `${path} has a Senly start marker without an end marker`,
+			reason: "broken_markers",
+			message: `Can't update ${path}. It has a Senly start marker without an end marker.`,
 			why: `The Senly block is everything between ${SENLY_START} and ${SENLY_END}.`,
-			fix: `Add ${SENLY_END} after the Senly block in ${path}, or delete the ${SENLY_START} line`,
+			fix: {
+				text: `Add ${SENLY_END} after the Senly block in ${path}, or delete the ${SENLY_START} line.`,
+			},
 		});
 	}
 	return `${existing.slice(0, start)}${region}${existing.slice(end + SENLY_END.length)}`;

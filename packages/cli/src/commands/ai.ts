@@ -1,18 +1,18 @@
+import { spawn } from "node:child_process";
 import { constants } from "node:fs";
 import { access, readFile, stat } from "node:fs/promises";
-import { delimiter, dirname, join, relative, resolve, sep } from "node:path";
-
-import { isCancel, select } from "@clack/prompts";
-import { defineCommand } from "citty";
+import { delimiter, dirname, join, relative, sep } from "node:path";
 
 import { discoverConfig, type LoadedConfig } from "../core/config";
-import { CliError, EXIT } from "../core/errors";
-import { run } from "../core/exec";
-import { sharedArgs } from "../core/flags";
-import { createOutput, type Output } from "../core/output";
+import { canceled, CliError } from "../core/errors";
+import { run, type RunResult } from "../core/exec";
+import type { Output } from "../core/output";
 import { detectProject, exists, type PackageManager } from "../core/project";
+import { plain } from "../core/redact";
 import { cli, quote } from "../core/runner";
 import { noteRun } from "../core/telemetry";
+import { defineCommand } from "../framework/command";
+import { t } from "../framework/schema";
 import { senlyBlock, senlySkill } from "./agents/block";
 import {
 	AGENT_LABELS,
@@ -21,7 +21,7 @@ import {
 	isAgentId,
 	readSavedAgents,
 } from "./agents/targets";
-import { renderChecks, runChecks } from "./doctor";
+import { runChecks } from "./doctor";
 
 type HeadlessAgent = Exclude<AgentId, "windsurf">;
 
@@ -143,20 +143,27 @@ export const ensureInstalled = async (
 ): Promise<InstalledAgent> => {
 	if (!isHeadless(agent)) {
 		throw new CliError({
-			code: "AGENT_NO_CLI",
-			message: `${AGENT_LABELS[agent]} can't run from the terminal`,
-			why: `${AGENT_LABELS[agent]} runs its agent inside the editor only. Paste the task there, or pick an agent with a command line.`,
-			fix: rerunWith(task, "claude"),
+			reason: "agent_no_cli",
+			message: `Can't run ${AGENT_LABELS[agent]} from the terminal. It runs its agent inside the editor only.`,
+			why: "Paste the task there, or pick an agent with a command line.",
+			fix: {
+				text: "Hand the task to an agent with a command line:",
+				command: rerunWith(task, "claude"),
+			},
 		});
 	}
 	const bin = BINARIES[agent];
 	const path = await findOnPath(bin, env);
 	if (path !== null) return { agent, path };
 	throw new CliError({
-		code: "AGENT_NOT_INSTALLED",
-		message: `${AGENT_LABELS[agent]} isn't installed`,
-		why: `Couldn't find ${bin} on the PATH.`,
-		fix: INSTALL[agent],
+		reason: "agent_not_installed",
+		message: `Can't run ${AGENT_LABELS[agent]}. It isn't installed.`,
+		rows: [["Looked for", `${bin} on the PATH`]],
+		fix: {
+			text: `Install ${AGENT_LABELS[agent]}, then run:`,
+			command: INSTALL[agent],
+		},
+		data: { agent },
 	});
 };
 
@@ -189,10 +196,14 @@ export const agentLaunch = (
 	const args = STDIN_ARGS[agent];
 	if (args === null) {
 		throw new CliError({
-			code: "AGENT_SHIM_UNSUPPORTED",
-			message: `${AGENT_LABELS[agent]} can't be started safely from here on Windows`,
-			why: `${path} is a script Windows only runs through cmd.exe, which would mangle the prompt, and ${BINARIES[agent]} can't read it from stdin. Run this from WSL, or hand the task to another agent.`,
-			fix: rerunWith(task, "claude", platform),
+			reason: "agent_shim_unsupported",
+			message: `Can't start ${AGENT_LABELS[agent]} from here. It's a script Windows only runs through cmd.exe.`,
+			why: `cmd.exe would mangle the prompt, and ${BINARIES[agent]} can't read it from stdin. Run this from WSL, or hand the task to another agent.`,
+			rows: [["Script", path]],
+			fix: {
+				text: "Hand the task to another agent:",
+				command: rerunWith(task, "claude", platform),
+			},
 		});
 	}
 	return { cmd: `"${path}"`, args, shell: true, input: prompt };
@@ -209,11 +220,14 @@ export const pickAgent = async (opts: {
 		const flag = opts.flag.trim();
 		if (isAgentId(flag)) return flag;
 		throw new CliError({
-			code: "UNKNOWN_AGENT",
-			message: `Unknown agent: ${flag}`,
-			why: `--agent takes one of: ${HEADLESS_AGENTS.join(", ")}.`,
-			fix: rerunWith(opts.task, "claude"),
-			exit: EXIT.usage,
+			reason: "unknown_agent",
+			message: `Can't select agent ${plain(flag)}. It isn't a known agent.`,
+			rows: [["Agents", HEADLESS_AGENTS.join(", ")]],
+			fix: {
+				text: "Pick one of them, then run:",
+				command: rerunWith(opts.task, "claude"),
+			},
+			data: { agent: flag },
 		});
 	}
 	const candidates = opts.saved.filter(isHeadless);
@@ -224,11 +238,13 @@ export const pickAgent = async (opts: {
 	const first = candidates[0] ?? opts.saved[0];
 	if (first !== undefined) return first;
 	throw new CliError({
-		code: "NO_AGENT",
-		message: "No coding agent selected",
+		reason: "missing_agent",
+		message: "Can't run the task. No coding agent is selected.",
 		why: "senly.json has no agents and --agent wasn't passed.",
-		fix: rerunWith(opts.task, "claude"),
-		exit: EXIT.usage,
+		fix: {
+			text: "Pass an agent, then run:",
+			command: rerunWith(opts.task, "claude"),
+		},
 	});
 };
 
@@ -244,9 +260,12 @@ export const summarizeConfig = (
 	cwd: string,
 ): string => {
 	if (loaded instanceof CliError) {
-		return loaded.code === "CONFIG_NOT_FOUND"
+		return loaded.reason === "config_not_found"
 			? "Billing file: not found"
-			: `Billing file: fails to load (${loaded.message}: ${loaded.why})`;
+			: `Billing file: fails to load (${[
+					loaded.message,
+					...loaded.rows.map(([label, value]) => `${label}: ${value}`),
+				].join(" ")})`;
 	}
 	const plugins = loaded.instance.options.plugins ?? [];
 	return [
@@ -320,14 +339,50 @@ const isGitRepo = async (cwd: string): Promise<boolean> => {
 	}
 };
 
-const pickInteractively = async (
-	agents: readonly AgentId[],
-): Promise<AgentId | null> => {
-	const picked = await select<AgentId>({
-		message: "Which agent should do this?",
-		options: agents.map((id) => ({ value: id, label: AGENT_LABELS[id] })),
+const forwarded = (
+	cmd: string,
+	args: string[],
+	opts: { cwd: string; shell?: boolean; input?: string; stdin: boolean },
+): Promise<RunResult> => {
+	const { promise, resolve, reject } = Promise.withResolvers<RunResult>();
+	const child = spawn(cmd, args, {
+		cwd: opts.cwd,
+		env: process.env,
+		stdio: [
+			opts.input !== undefined ? "pipe" : opts.stdin ? "inherit" : "ignore",
+			"pipe",
+			"pipe",
+		],
+		shell: opts.shell ?? process.platform === "win32",
 	});
-	return isCancel(picked) ? null : picked;
+	if (opts.input !== undefined) {
+		child.stdin?.on("error", () => {});
+		child.stdin?.end(opts.input);
+	}
+	let stdout = "";
+	let stderr = "";
+	child.stdout?.setEncoding("utf8").on("data", (chunk: string) => {
+		stdout += chunk;
+		process.stderr.write(chunk);
+	});
+	child.stderr?.setEncoding("utf8").on("data", (chunk: string) => {
+		stderr += chunk;
+		process.stderr.write(chunk);
+	});
+	child.on("error", (error: NodeJS.ErrnoException) => {
+		reject(
+			error.code === "ENOENT"
+				? new CliError({
+						reason: "command_not_found",
+						message: `Couldn't find ${cmd} on the PATH.`,
+						fix: { text: `Install ${cmd}, then run the command again.` },
+						data: { command: cmd },
+					})
+				: error,
+		);
+	});
+	child.on("close", (code) => resolve({ code: code ?? 1, stdout, stderr }));
+	return promise;
 };
 
 const showChanges = async (
@@ -336,88 +391,109 @@ const showChanges = async (
 ): Promise<string | null> => {
 	if (!(await isGitRepo(cwd))) return null;
 	const diffStat = await run("git", ["--no-pager", "diff", "--stat"], { cwd });
-	const summary = diffStat.stdout.trimEnd();
+	const summary = plain(diffStat.stdout.trimEnd());
 	if (summary === "") {
-		output.step("Changes");
-		output.info("No changes to tracked files.");
+		output.progress("No changes to tracked files.");
 		return summary;
 	}
 	output.note(summary, "Changes");
-	if (!output.json) {
-		await run("git", ["--no-pager", "diff"], { cwd, inherit: true });
-	}
+	const diff = await run("git", ["--no-pager", "diff"], { cwd });
+	output.info(plain(diff.stdout.trimEnd()));
 	return summary;
 };
 
 export default defineCommand({
-	meta: {
-		name: "ai",
-		description: "Hand a billing task to a coding agent, with Senly context",
-	},
+	name: "ai",
+	summary: "Hand a billing task to a coding agent",
+	group: "Coding agents",
 	args: {
-		...sharedArgs,
 		task: {
-			type: "positional",
-			description: "What the agent should do, in plain words",
+			summary: "What the agent should do, in plain words",
 			required: true,
 		},
+	},
+	options: {
 		agent: {
 			type: "string",
-			description: `Agent to run (${HEADLESS_AGENTS.join(", ")}). Defaults to the one in senly.json`,
-			valueHint: "id",
+			hint: "<NAME>",
+			summary: `Run this agent (${HEADLESS_AGENTS.join(", ")}); defaults to the one in senly.json`,
 		},
 	},
-	run: async ({ args }) => {
-		const output = createOutput({ json: args.json });
-		const cwd = resolve(args.cwd ?? process.cwd());
+	examples: [
+		'npx @senly/cli ai "add a Pro plan at $20 a month"',
+		'npx @senly/cli ai "add a yearly plan" --agent claude',
+	],
+	notes: [
+		"The agent receives the task, the billing file summary, the Senly rules and the Senly skill.",
+		"The agent's output goes to stderr. Doctor and type checks run after it finishes.",
+	],
+	context: ["billing-file", "project"],
+	result: t.object({
+		task: t.object({
+			agent: t.enum(HEADLESS_AGENTS),
+			exitCode: t.integer("Exit code of the agent"),
+			changes: t.nullable(
+				t.string("git diff --stat, null outside a git repository"),
+			),
+			checks: t.array(
+				t.object({
+					id: t.string(),
+					status: t.enum(["pass", "warn", "fail"]),
+					message: t.string(),
+				}),
+			),
+			typeCheck: t.nullable(t.boolean("Whether the type check passed")),
+			output: t.string("Text the agent printed on stdout"),
+		}),
+		outcome: t.enum(["completed"]),
+	}),
+	run: async ({ args, options, cwd, output, mode, prompts }) => {
 		const task = args.task.trim();
 		if (task === "") {
 			throw new CliError({
-				code: "NO_TASK",
-				message: "No task given",
-				why: "ai needs a task to hand to the agent.",
-				fix: cli("ai", quote("add a Pro plan at $20 a month")),
-				exit: EXIT.usage,
+				reason: "missing_task",
+				message: "Can't run the agent. No task is given.",
+				fix: {
+					text: "Pass the task, then run:",
+					command: cli("ai", quote("add a Pro plan at $20 a month")),
+				},
 			});
 		}
-		output.intro("Hand a task to a coding agent");
-		const interactive =
-			!args.json &&
-			!args.yes &&
-			process.stdin.isTTY === true &&
-			process.stdout.isTTY === true;
 
 		const picked = await pickAgent({
-			flag: args.agent,
+			flag: options.agent,
 			saved: await readSavedAgents(cwd),
-			interactive,
+			interactive: mode.interactive,
 			task,
-			select: pickInteractively,
+			select: (agents) =>
+				prompts.select<AgentId>({
+					option: "--agent",
+					hint: "<NAME>",
+					rerun: cli("ai", quote(task)),
+					message: "Which agent should do this?",
+					options: agents.map((id) => ({ value: id, label: AGENT_LABELS[id] })),
+				}),
 		});
-		if (picked === null) {
-			noteRun({ outcome: "cancelled" });
-			output.outro("Nothing run.");
-			return;
-		}
+		if (picked === null) throw canceled("No agent was run.");
 		noteRun({ agents: [picked] });
 		const installed = await ensureInstalled(picked, process.env, task);
 		const { agent } = installed;
 
 		let loaded: LoadedConfig | CliError;
 		try {
-			loaded = await discoverConfig({ cwd, config: args.config });
+			loaded = await discoverConfig({ cwd, config: options.config });
 		} catch (error) {
 			if (
 				!(error instanceof CliError) ||
-				(error.code !== "CONFIG_NOT_FOUND" &&
-					error.code !== "CONFIG_LOAD_FAILED")
+				(error.reason !== "config_not_found" &&
+					error.reason !== "invalid_config")
 			) {
 				throw error;
 			}
 			loaded = error;
 		}
 		const { packageManager } = await detectProject(cwd);
-		const billingPath = await billingPathFor(loaded, cwd, args.config);
+		const billingPath = await billingPathFor(loaded, cwd, options.config);
 		const prompt = buildPrompt({
 			task,
 			config: summarizeConfig(loaded, cwd),
@@ -426,28 +502,37 @@ export default defineCommand({
 		});
 		const launch = agentLaunch(installed, prompt, process.platform, task);
 
-		output.step(`${AGENT_LABELS[agent]} is working`);
-		const agentRun = await run(launch.cmd, launch.args, {
+		output.progress(`${AGENT_LABELS[agent]} is working…`);
+		const agentRun = await forwarded(launch.cmd, launch.args, {
 			cwd,
-			inherit: !args.json,
+			stdin: mode.stdin.tty,
 			shell: launch.shell,
 			input: launch.input,
 		});
 
 		const changes = await showChanges(cwd, output);
 
-		output.step("Checks");
-		const checks = await runChecks({ cwd, config: args.config });
-		if (!output.json) renderChecks(checks, output);
+		output.progress("Running the checks…");
+		const checks = await runChecks({ cwd, config: options.config });
+		for (const check of checks) {
+			output.rows(
+				[[check.id, plain(check.message)]],
+				check.status === "pass"
+					? "ok"
+					: check.status === "warn"
+						? "warn"
+						: "error",
+			);
+		}
 		const doctorOk = !checks.some((check) => check.status === "fail");
 
 		const typeCheck = await typeCheckCommand(cwd, packageManager);
 		let typesOk: boolean | null = null;
 		if (typeCheck !== null) {
-			output.step("Type check");
-			const result = await run(typeCheck.cmd, typeCheck.args, {
+			output.progress("Running the type check…");
+			const result = await forwarded(typeCheck.cmd, typeCheck.args, {
 				cwd,
-				inherit: !args.json,
+				stdin: false,
 			});
 			typesOk = result.code === 0;
 			if (typesOk) output.success("Types check");
@@ -455,11 +540,10 @@ export default defineCommand({
 		}
 
 		const agentOk = agentRun.code === 0;
-		output.step("Summary");
 		if (agentOk) output.success(`${AGENT_LABELS[agent]} finished`);
 		else
 			output.warn(`${AGENT_LABELS[agent]} exited with code ${agentRun.code}`);
-		output.info(
+		output.progress(
 			changes === null
 				? "Not a git repository, so changes aren't listed."
 				: changes === ""
@@ -468,43 +552,61 @@ export default defineCommand({
 		);
 		if (doctorOk) output.success("Doctor checks pass");
 		else output.warn("Doctor found problems");
-		if (typesOk === null) output.info("No type check found.");
+		if (typesOk === null) output.progress("No type check found.");
 
 		if (!agentOk) {
 			throw new CliError({
-				code: "AGENT_FAILED",
-				message: `${AGENT_LABELS[agent]} exited with code ${agentRun.code}`,
-				why:
-					agentRun.stderr.trim().split("\n").at(-1) ||
-					"The agent stopped before finishing the task.",
-				fix: rerunWith(task, agent),
+				reason: "agent_failed",
+				message: `Failed to run ${AGENT_LABELS[agent]}. It exited with code ${agentRun.code}.`,
+				rows: [
+					[
+						"Cause",
+						plain(
+							agentRun.stderr.trim().split("\n").at(-1) ||
+								"The agent stopped before finishing the task.",
+						),
+					],
+				],
+				fix: { text: "Run it again:", command: rerunWith(task, agent) },
+				data: { agent, exitCode: agentRun.code },
 			});
 		}
 		if (!doctorOk || typesOk === false) {
 			throw new CliError({
-				code: "CHECKS_FAILED",
-				message: "The agent finished, but checks fail",
-				why: [
-					doctorOk ? null : "Doctor found problems.",
-					typesOk === false ? "The type check failed." : null,
-				]
-					.filter(Boolean)
-					.join(" "),
-				fix:
-					doctorOk && typeCheck !== null
-						? [typeCheck.cmd, ...typeCheck.args].join(" ")
-						: cli("doctor"),
+				reason: "checks_failed",
+				message: `Checks fail after ${AGENT_LABELS[agent]} finished.`,
+				rows: [
+					["Doctor", doctorOk ? "passes" : "found problems"],
+					["Type check", typesOk === false ? "failed" : "passes"],
+				],
+				fix: {
+					text: "Run the failing check:",
+					command:
+						doctorOk && typeCheck !== null
+							? [typeCheck.cmd, ...typeCheck.args].join(" ")
+							: cli("doctor"),
+				},
+				data: { agent, doctor: doctorOk, typeCheck: typesOk },
 			});
 		}
 
-		output.outro(`${AGENT_LABELS[agent]} finished and the checks pass`);
-		output.result({
-			agent,
-			exitCode: agentRun.code,
-			changes,
-			checks,
-			typeCheck: typesOk,
-			output: agentRun.stdout,
-		});
+		output.success(`${AGENT_LABELS[agent]} finished and the checks pass`);
+		return {
+			json: {
+				task: {
+					agent,
+					exitCode: agentRun.code,
+					changes,
+					checks: checks.map((check) => ({
+						id: check.id,
+						status: check.status,
+						message: plain(check.message),
+					})),
+					typeCheck: typesOk,
+					output: plain(agentRun.stdout),
+				},
+				outcome: "completed",
+			},
+		};
 	},
 });

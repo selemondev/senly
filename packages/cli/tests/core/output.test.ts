@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { CLI_ERROR_AGENT } from "../../src/core/error-agents";
-import { CliError, EXIT } from "../../src/core/errors";
+import { CliError } from "../../src/core/errors";
+import { detectMode, type ModeInput } from "../../src/core/mode";
 import { createOutput } from "../../src/core/output";
 
 let stdout: string[];
@@ -24,251 +24,227 @@ afterEach(() => {
 	vi.restoreAllMocks();
 });
 
-const error = new CliError({
-	code: "CONFIG_NOT_FOUND",
-	message: "No billing config found",
-	why: "Looked for src/billing.ts.",
-	fix: "npx @senly/cli init",
-	exit: 2,
-});
+const outputFor = (
+	input: Partial<ModeInput> & { out?: boolean; err?: boolean } = {},
+) => {
+	const { out = false, err = false, ...rest } = input;
+	return createOutput(
+		detectMode({
+			json: false,
+			nonInteractive: false,
+			color: true,
+			debug: false,
+			env: { TERM: "xterm-256color" },
+			stdin: { isTTY: out && err },
+			stdout: { isTTY: out, columns: 80 },
+			stderr: { isTTY: err, columns: 80 },
+			...rest,
+		}),
+	);
+};
+
+const text = (chunks: string[]): string => chunks.join("");
 
 describe("createOutput json", () => {
-	it("writes exactly one result line to stdout", () => {
-		createOutput({ json: true }).result({ a: 1 });
-		expect(stdout.join("")).toBe('{"ok":true,"data":{"a":1}}\n');
+	it("writes exactly one document line to stdout when piped", () => {
+		outputFor({ json: true }).document({
+			clock: { id: "clock_1" },
+			outcome: "created",
+		});
+		expect(text(stdout)).toBe(
+			'{"clock":{"id":"clock_1"},"outcome":"created"}\n',
+		);
 		expect(stderr).toEqual([]);
 	});
 
-	it("keeps progress lines out of stdout", () => {
-		const output = createOutput({ json: true });
-		output.step("Checking");
-		output.info("info");
-		output.success("done");
-		output.diff("a.ts", null, "x\n");
-		output.table([["a", "b"]]);
-		expect(stdout).toEqual([]);
+	it("indents the document by two spaces on a terminal", () => {
+		outputFor({ json: true, out: true }).document({ a: 1 });
+		expect(text(stdout)).toBe('{\n  "a": 1\n}\n');
 	});
 
-	it("drops intro, outro, note, error and spinner lines", () => {
-		const output = createOutput({ json: true });
-		output.intro("Senly");
-		output.note("npx @senly/cli migrate", "Next steps");
-		output.error("Database unreachable");
+	it("keeps progress, receipts, notes and tables off both streams", () => {
+		const output = outputFor({ json: true });
+		output.progress("Checking");
+		output.info("info");
+		output.success("done");
+		output.receipt("Created", "clock_1");
+		output.rows([["Name", "x"]]);
+		output.note("body", "title");
+		output.command("npx @senly/cli migrate", "Run:");
+		output.blank();
+		output.diff("a.ts", null, "x\n");
+		output.table(["a"], [["b"]]);
 		const spin = output.spinner();
 		spin.start("Waiting");
 		spin.message("Still waiting");
 		spin.stop("Done");
-		spin.error("Failed");
-		output.outro("All set");
 		expect(stdout).toEqual([]);
 		expect(stderr).toEqual([]);
 	});
 
-	it("renders the error as json", () => {
-		createOutput({ json: true }).printError(error);
-		expect(JSON.parse(stdout.join(""))).toEqual({
-			ok: false,
-			error: {
-				code: "CONFIG_NOT_FOUND",
-				message: "No billing config found",
-				why: "Looked for src/billing.ts.",
-				fix: "npx @senly/cli init",
-				agent: CLI_ERROR_AGENT.CONFIG_NOT_FOUND,
-			},
+	it("still reports warnings and errors on stderr", () => {
+		const output = outputFor({ json: true });
+		output.warn("Careful");
+		output.error("Broken");
+		expect(text(stderr)).toContain("Careful");
+		expect(text(stderr)).toContain("Broken");
+		expect(stdout).toEqual([]);
+	});
+
+	it("writes an error as one json line on stderr and leaves stdout empty", () => {
+		outputFor({ json: true }).fail(
+			new CliError({
+				reason: "config_not_found",
+				message: "Couldn't find a billing file.",
+				data: { cwd: "/app" },
+			}),
+		);
+		expect(stdout).toEqual([]);
+		expect(text(stderr).trimEnd().split("\n")).toHaveLength(1);
+		expect(JSON.parse(text(stderr))).toMatchObject({
+			status: "error",
+			reason: "config_not_found",
+			message: "Couldn't find a billing file.",
+			next: [],
+			data: { cwd: "/app" },
 		});
 	});
 });
 
-const lines = (chunks: string[]): string[] =>
-	chunks
-		.join("")
-		.split("\n")
-		.map((line) => line.replace(/^\S {2}/u, ""))
-		.filter((line) => line.length > 1);
-
 describe("createOutput human", () => {
-	it("renders errors as three lines on stderr", () => {
-		createOutput({ json: false, color: false }).printError(error);
-		expect(lines(stderr)).toEqual([
-			"No billing config found",
-			"Looked for src/billing.ts.",
-			"fix: npx @senly/cli init",
-		]);
-		expect(stdout).toEqual([]);
-	});
-
-	it("prints a string result and ignores structured data", () => {
-		const output = createOutput({ json: false, color: false });
-		output.result({ a: 1 });
-		output.result("npx @senly/cli migrate");
-		expect(stdout.join("")).toBe("npx @senly/cli migrate\n");
-	});
-
-	it("prints step, info, warn, success and a padded table", () => {
-		const output = createOutput({ json: false, color: false });
-		output.step("Detecting");
-		output.info("Next.js");
+	it("puts the result on stdout and everything else on stderr", () => {
+		const output = outputFor();
+		output.print("clock_1");
+		output.table(["id", "name"], [["clock_1", "Test clock"]]);
+		output.progress("Reading the database…");
+		output.success("Ran 8 checks");
 		output.warn("No secret");
-		output.success("Done");
-		output.table([
-			["name", "status"],
-			["database", "ok"],
-		]);
-		expect(lines(stdout)).toEqual([
-			"Detecting",
-			"Next.js",
-			"Done",
-			"name      status",
-			"database  ok",
-		]);
-		expect(lines(stderr)).toEqual(["No secret"]);
-		expect(stdout.join("")).not.toContain("\u001b");
+		output.error("Database unreachable");
+		expect(text(stdout)).toBe("clock_1\nid\tname\nclock_1\tTest clock\n");
+		expect(text(stderr)).toContain("Reading the database…");
+		expect(text(stderr)).toContain("✓ Ran 8 checks");
+		expect(text(stderr)).toContain("! No secret");
+		expect(text(stderr)).toContain("✗ Database unreachable");
 	});
 
-	it("prints a file diff", () => {
-		createOutput({ json: false, color: false }).diff(
-			"a.ts",
-			"one\n",
-			"one\ntwo\n",
+	it("pads table columns on a terminal and uses tabs when piped, keeping the header", () => {
+		outputFor({ out: true }).table(["name", "status"], [["database", "ok"]]);
+		expect(text(stdout)).toBe("name      status\ndatabase  ok\n");
+		stdout.length = 0;
+		outputFor().table(["name", "status"], [["database", "ok"]]);
+		expect(text(stdout)).toBe("name\tstatus\ndatabase\tok\n");
+	});
+
+	it("prints label and value rows with the label in 16 columns", () => {
+		const output = outputFor();
+		output.rows([["Billing file", "src/billing.ts"]], "ok");
+		output.rows([["Runtime", "node"]]);
+		output.receipt("Deleted", "acme-renewals");
+		expect(text(stderr)).toBe(
+			[
+				"✓ Billing file    src/billing.ts",
+				"  Runtime         node",
+				"✓ Deleted         acme-renewals",
+				"",
+			].join("\n"),
 		);
-		expect(lines(stdout)).toEqual(["a.ts", "  one", "+ two"]);
+	});
+
+	it("prints a command on its own line indented four spaces with no $", () => {
+		outputFor().command("npx @senly/cli migrate", "Apply the changes:");
+		expect(text(stderr)).toBe(
+			"Apply the changes:\n    npx @senly/cli migrate\n",
+		);
+	});
+
+	it("prints a file diff on stderr", () => {
+		outputFor().diff("a.ts", "one\n", "one\ntwo\n");
+		expect(stdout).toEqual([]);
+		const printed = text(stderr);
+		expect(printed).toContain("a.ts");
+		expect(printed).toContain("+ two");
+	});
+
+	it("prints the debug line only with --debug", () => {
+		outputFor().debug("hidden");
+		expect(stderr).toEqual([]);
+		outputFor({ debug: true }).debug("shown whsec_abc123");
+		expect(text(stderr)).toContain("shown whsec_…");
+	});
+
+	it("uses plain glyphs when TERM is dumb", () => {
+		const output = outputFor({ env: { TERM: "dumb" } });
+		output.success("Done");
+		output.error("Failed");
+		expect(text(stderr)).toBe("+ Done\nx Failed\n");
 	});
 });
 
-describe("createOutput human framing", () => {
-	it("prints intro, note and outro to stdout without escapes when colour is off", () => {
-		const output = createOutput({ json: false, color: false });
-		output.intro("Senly agents");
-		output.note("npx @senly/cli migrate", "Next steps");
-		output.outro("All set");
-		const text = stdout.join("");
-		expect(text).toContain("Senly agents");
-		expect(text).toContain("Next steps");
-		expect(text).toContain("npx @senly/cli migrate");
-		expect(text).toContain("All set");
-		expect(text).not.toContain("\u001b");
-		expect(stderr).toEqual([]);
-	});
-
-	it("prints a non-exiting error line on stderr", () => {
-		createOutput({ json: false, color: false }).error("Database unreachable");
-		expect(stderr.join("")).toContain("Database unreachable");
-		expect(stdout).toEqual([]);
-	});
-
-	it("prints a spinner as plain lines when it can't animate", () => {
-		const spin = createOutput({ json: false, color: false }).spinner();
+describe("createOutput spinner", () => {
+	it("prints one plain line per phase without a terminal", () => {
+		const spin = outputFor().spinner();
 		spin.start("Waiting for claude");
 		spin.message("Still waiting");
 		spin.stop("claude is ready");
 		spin.error("claude exited");
-		const text = stdout.join("");
-		expect(text).toContain("Waiting for claude");
-		expect(text).not.toContain("Still waiting");
-		expect(text).toContain("claude is ready");
-		expect(text).not.toContain("\u001b");
-		expect(stderr.join("")).toContain("claude exited");
+		const printed = text(stderr);
+		expect(printed).toContain("Waiting for claude\n");
+		expect(printed).toContain("Still waiting\n");
+		expect(printed).toContain("✓ claude is ready");
+		expect(printed).toContain("✗ claude exited");
+		expect(printed).not.toContain("\u001b");
+		expect(stdout).toEqual([]);
+	});
+
+	it("animates on stderr only when stderr is a color terminal outside CI", () => {
+		const spin = outputFor({ out: true, err: true }).spinner();
+		spin.start("Checking the setup");
+		expect(text(stderr)).toContain("\u001b[?25l");
+		spin.stop("Ran 8 checks");
+		expect(text(stderr)).toContain("\u001b[?25h");
+		expect(stdout).toEqual([]);
+	});
+
+	it("does not animate in CI", () => {
+		const spin = outputFor({
+			out: true,
+			err: true,
+			env: { TERM: "xterm", CI: "1" },
+		}).spinner();
+		spin.start("Checking the setup");
+		spin.stop("Ran 8 checks");
+		expect(text(stderr)).not.toContain("\u001b[?25l");
+		expect(text(stderr)).toContain("Checking the setup");
 	});
 
 	it("clears a spinner without printing a closing line", () => {
-		const spin = createOutput({ json: false, color: false }).spinner();
+		const spin = outputFor().spinner();
 		spin.start("Checking the tunnel");
 		spin.clear();
-		const printed = stdout.join("") + stderr.join("");
-		expect(printed.split("Checking the tunnel").length - 1).toBe(1);
-	});
-
-	it("doesn't animate on a terminal that reports 0 columns", () => {
-		const props = [
-			[process.stdout, "isTTY", true],
-			[process.stdin, "isTTY", true],
-			[process.stdout, "columns", 0],
-		] as const;
-		const saved = props.map(([stream, key]) =>
-			Object.getOwnPropertyDescriptor(stream, key),
-		);
-		for (const [stream, key, value] of props)
-			Object.defineProperty(stream, key, { configurable: true, value });
-		try {
-			const spin = createOutput({ json: false, color: true }).spinner();
-			spin.start("Checking the setup");
-			expect(stdout.join("")).toContain("Checking the setup");
-			spin.stop("Ran 8 checks");
-			expect(stdout.join("")).not.toContain("\u001b[?25l");
-		} finally {
-			props.forEach(([stream, key], index) => {
-				const descriptor = saved[index];
-				if (descriptor) Object.defineProperty(stream, key, descriptor);
-				else Reflect.deleteProperty(stream, key);
-			});
-		}
+		expect(text(stderr).split("Checking the tunnel").length - 1).toBe(1);
 	});
 });
 
-describe("createOutput colour detection", () => {
-	const streams = [process.stdout, process.stderr];
-	let saved: (PropertyDescriptor | undefined)[] = [];
-
-	const setTTY = (stdoutTTY: boolean, stderrTTY: boolean): void => {
-		Object.defineProperty(process.stdout, "isTTY", {
-			configurable: true,
-			value: stdoutTTY,
-		});
-		Object.defineProperty(process.stderr, "isTTY", {
-			configurable: true,
-			value: stderrTTY,
-		});
-	};
-
-	beforeEach(() => {
-		saved = streams.map((stream) =>
-			Object.getOwnPropertyDescriptor(stream, "isTTY"),
-		);
-		vi.stubEnv("NO_COLOR", undefined);
-		vi.stubEnv("FORCE_COLOR", undefined);
-		vi.stubEnv("TERM", "xterm-256color");
-	});
-
-	afterEach(() => {
-		streams.forEach((stream, index) => {
-			const descriptor = saved[index];
-			if (descriptor) Object.defineProperty(stream, "isTTY", descriptor);
-			else Reflect.deleteProperty(stream, "isTTY");
-		});
-		vi.unstubAllEnvs();
-	});
-
-	it("colours stderr when only stderr is a terminal", () => {
-		setTTY(false, true);
-		const output = createOutput({ json: false });
-		output.success("Done");
+describe("createOutput color", () => {
+	it("colors stderr only when stderr is a terminal", () => {
+		const output = outputFor({ err: true });
 		output.warn("Careful");
-		expect(stdout.join("")).toContain("Done");
-		expect(stdout.join("")).not.toContain("\u001b");
-		expect(stderr.join("")).toContain("\u001b[33m");
+		output.print("plain");
+		expect(text(stderr)).toContain("\u001b[33m");
+		expect(text(stdout)).not.toContain("\u001b");
 	});
 
-	it("colours stdout when only stdout is a terminal", () => {
-		setTTY(true, false);
-		const output = createOutput({ json: false });
-		output.success("Done");
-		output.warn("Careful");
-		expect(stdout.join("")).toContain("\u001b[32m");
-		expect(stderr.join("")).toContain("Careful");
-		expect(stderr.join("")).not.toContain("\u001b");
+	it("honors --no-color, NO_COLOR and FORCE_COLOR", () => {
+		outputFor({ err: true, color: false }).warn("a");
+		outputFor({ err: true, env: { TERM: "xterm", NO_COLOR: "1" } }).warn("b");
+		expect(text(stderr)).not.toContain("\u001b");
+		stderr.length = 0;
+		outputFor({ env: { TERM: "xterm", FORCE_COLOR: "1" } }).warn("c");
+		expect(text(stderr)).toContain("\u001b[33m");
 	});
-});
 
-describe("CliError", () => {
-	it("defaults to the failure exit code", () => {
-		const plain = new CliError({
-			code: "UNEXPECTED",
-			message: "m",
-			why: "w",
-			fix: "f",
-		});
-		expect(plain.exit).toBe(EXIT.failure);
-		expect(plain.message).toBe("m");
-		expect(EXIT).toEqual({ ok: 0, failure: 1, usage: 2, refused: 3 });
+	it("strips escape sequences from text written while color is off", () => {
+		outputFor().progress("\u001b[31mred\u001b[39m");
+		expect(text(stderr)).toBe("red\n");
 	});
 });

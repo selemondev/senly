@@ -1,10 +1,9 @@
 import type { CliCommandProperties } from "@senly/telemetry";
-import { defineCommand } from "citty";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { CliError } from "../../src/core/errors";
-import { sharedArgs } from "../../src/core/flags";
+import { canceled, CliError } from "../../src/core/errors";
 import { type CliTelemetry, noteRun } from "../../src/core/telemetry";
+import { type Command, defineCommand } from "../../src/framework/command";
 import { runCli } from "../../src/main";
 import { useNpxRunner } from "../npx-runner";
 
@@ -64,94 +63,144 @@ const fakeTelemetry = (
 	return fake;
 };
 
-const root = defineCommand({
-	meta: { name: "npx @senly/cli", description: "root" },
-	subCommands: {
-		greet: defineCommand({
-			meta: { name: "greet", description: "Prints a line" },
-			args: {
-				...sharedArgs,
-				"package-manager": { type: "string", alias: "p" },
-				name: { type: "positional", required: false },
-			},
-			run: () => {
-				process.stdout.write("hello\n");
-			},
-		}),
-		clock: defineCommand({
-			meta: { name: "clock", description: "Clocks" },
-			subCommands: {
-				advance: defineCommand({
-					meta: { name: "advance", description: "Advances" },
-					args: { ...sharedArgs },
-					run: () => {},
-				}),
-			},
-		}),
-		refuse: defineCommand({
-			meta: { name: "refuse", description: "Refuses" },
-			args: { ...sharedArgs },
-			run: () => {
-				throw new CliError({
-					code: "UNSAFE",
-					message: "m",
-					why: "w",
-					fix: "f",
-					exit: 3,
-					agent: { retry: "none", needs_customer: false, instruction: "Stop." },
-				});
-			},
-		}),
-		abort: defineCommand({
-			meta: { name: "abort", description: "User aborts a prompt" },
-			run: () => {
-				throw new CliError({
-					code: "CANCELLED",
-					message: "Setup cancelled",
-					why: "w",
-					fix: "f",
-					exit: 3,
-				});
-			},
-		}),
-		decline: defineCommand({
-			meta: { name: "decline", description: "User answers no" },
-			run: () => {
-				noteRun({ outcome: "cancelled" });
-			},
-		}),
-		checks: defineCommand({
-			meta: { name: "checks", description: "Reports a failed check" },
-			run: () => {
-				noteRun({ outcome: "failure", database: "mysql", redis: "upstash" });
-			},
-		}),
-		interrupted: defineCommand({
-			meta: { name: "interrupted", description: "Stopped with Ctrl+C" },
-			run: () => {
-				noteRun({ interrupted: true });
-			},
-		}),
-		crash: defineCommand({
-			meta: { name: "crash", description: "Throws" },
-			run: () => {
-				throw new Error("secret at /home/me/app");
-			},
-		}),
-		telemetry: defineCommand({
-			meta: { name: "telemetry", description: "Telemetry settings" },
-			args: { ...sharedArgs },
-			run: () => {},
-		}),
+const entry = (summary: string, command: Command) => ({
+	summary,
+	load: async () => command,
+});
+
+const greet = defineCommand({
+	name: "greet",
+	summary: "Prints a line",
+	args: { name: { summary: "Who to greet" } },
+	options: {
+		"package-manager": {
+			type: "string",
+			short: "p",
+			hint: "<NAME>",
+			summary: "Pick a package manager",
+		},
+		yes: { type: "boolean", negatable: true, summary: "Skip questions" },
+	},
+	run: async () => {
+		process.stdout.write("hello\n");
 	},
 });
+
+const root = defineCommand({
+	name: "npx @senly/cli",
+	summary: "root",
+	commands: {
+		greet: entry("Prints a line", greet),
+		clock: entry(
+			"Clocks",
+			defineCommand({
+				name: "clock",
+				summary: "Clocks",
+				commands: {
+					advance: entry(
+						"Advances",
+						defineCommand({
+							name: "advance",
+							summary: "Advances",
+							run: async () => {},
+						}),
+					),
+				},
+			}),
+		),
+		refuse: entry(
+			"Refuses",
+			defineCommand({
+				name: "refuse",
+				summary: "Refuses",
+				run: async () => {
+					throw new CliError({
+						reason: "production_app",
+						message: "m",
+						why: "w",
+						fix: { text: "Run:", command: "f" },
+					});
+				},
+			}),
+		),
+		abort: entry(
+			"User aborts a prompt",
+			defineCommand({
+				name: "abort",
+				summary: "User aborts a prompt",
+				run: async () => {
+					throw canceled();
+				},
+			}),
+		),
+		decline: entry(
+			"User answers no",
+			defineCommand({
+				name: "decline",
+				summary: "User answers no",
+				run: async () => {
+					noteRun({ outcome: "cancelled" });
+				},
+			}),
+		),
+		checks: entry(
+			"Reports a failed check",
+			defineCommand({
+				name: "checks",
+				summary: "Reports a failed check",
+				run: async () => {
+					noteRun({ outcome: "failure", database: "mysql", redis: "upstash" });
+				},
+			}),
+		),
+		interrupted: entry(
+			"Stopped with Ctrl+C",
+			defineCommand({
+				name: "interrupted",
+				summary: "Stopped with Ctrl+C",
+				run: async () => {
+					noteRun({ interrupted: true });
+				},
+			}),
+		),
+		crash: entry(
+			"Throws",
+			defineCommand({
+				name: "crash",
+				summary: "Throws",
+				run: async () => {
+					throw new Error("secret at /home/me/app");
+				},
+			}),
+		),
+		telemetry: entry(
+			"Telemetry settings",
+			defineCommand({
+				name: "telemetry",
+				summary: "Telemetry settings",
+				run: async () => {},
+			}),
+		),
+	},
+});
+
+const terminal = {
+	stdin: { isTTY: true },
+	stdout: { isTTY: true, columns: 80 },
+	stderr: { isTTY: true, columns: 80 },
+	env: {},
+};
 
 const exitOf = async (
 	rawArgs: string[],
 	telemetry: CliTelemetry,
+	interactive = false,
 ): Promise<number | "none"> => {
 	try {
-		await runCli(root, rawArgs, { telemetry });
+		await runCli(root, rawArgs, {
+			telemetry,
+			mode: interactive ? terminal : { env: {} },
+		});
 		return "none";
 	} catch (thrown) {
 		if (thrown instanceof ExitCalled) return thrown.code;
@@ -216,15 +265,15 @@ describe("cli.command telemetry", () => {
 
 	it("sends after a failure's error document and exits with its code", async () => {
 		const telemetry = fakeTelemetry();
-		expect(await exitOf(["refuse", "--json"], telemetry)).toBe(3);
+		expect(await exitOf(["refuse", "--json"], telemetry)).toBe(1);
 		expect(events.map((event) => event.split(":")[0])).toEqual([
-			"stdout",
 			"send",
 			"exit",
 		]);
+		expect(JSON.parse(stderr.join("").trim()).reason).toBe("production_app");
 		expect(telemetry.sent[0]?.properties).toMatchObject({
 			outcome: "failure",
-			errorCode: "UNSAFE",
+			errorCode: "PRODUCTION_APP",
 		});
 	});
 
@@ -233,7 +282,7 @@ describe("cli.command telemetry", () => {
 		expect(await exitOf(["crash"], telemetry)).toBe(1);
 		expect(telemetry.sent[0]?.properties).toMatchObject({
 			outcome: "failure",
-			errorCode: "UNEXPECTED",
+			errorCode: "INTERNAL_ERROR",
 		});
 		expect(JSON.stringify(telemetry.sent)).not.toContain("secret");
 	});
@@ -243,7 +292,7 @@ describe("cli.command telemetry", () => {
 		await exitOf(["abort"], telemetry);
 		expect(telemetry.sent[0]?.properties).toMatchObject({
 			outcome: "cancelled",
-			errorCode: "CANCELLED",
+			errorCode: "CANCELED",
 		});
 	});
 
@@ -294,9 +343,9 @@ describe("cli.command telemetry", () => {
 		const telemetry = fakeTelemetry();
 		expect(await exitOf(["greet", "--json", "--token=abc"], telemetry)).toBe(2);
 		expect(telemetry.sent[0]?.properties).toMatchObject({
-			flags: ["json"],
+			flags: [],
 			outcome: "failure",
-			errorCode: "UNKNOWN_FLAG",
+			errorCode: "UNKNOWN_OPTION",
 		});
 	});
 });
@@ -306,7 +355,7 @@ describe("first-run notice", () => {
 
 	it("prints once on stderr, then marks it shown", async () => {
 		const telemetry = fakeTelemetry({ notice: true });
-		await exitOf(["greet"], telemetry);
+		await exitOf(["greet"], telemetry, true);
 		expect(notice()).toContain(
 			"Senly collects anonymous usage data: commands, flags, package manager, framework, database and runtime.",
 		);
@@ -321,7 +370,7 @@ describe("first-run notice", () => {
 		expect(telemetry.sent).toEqual([]);
 
 		stderr = [];
-		await exitOf(["greet"], telemetry);
+		await exitOf(["greet"], telemetry, true);
 		expect(notice()).toBe("");
 		expect(telemetry.marked).toBe(1);
 		expect(telemetry.sent).toHaveLength(1);

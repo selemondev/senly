@@ -1,21 +1,10 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join, relative, resolve, sep } from "node:path";
 
-import {
-	confirm,
-	isCancel,
-	multiselect,
-	password,
-	select,
-	text,
-} from "@clack/prompts";
-import { defineCommand } from "citty";
-
 import { CANDIDATES } from "../../core/config";
-import { CliError, EXIT } from "../../core/errors";
+import type { Reason } from "../../core/error-agents";
+import { CliError, type NextStep, nextStep, type Row } from "../../core/errors";
 import { run } from "../../core/exec";
-import { sharedArgs } from "../../core/flags";
-import { createOutput } from "../../core/output";
 import {
 	detectPackageManager,
 	detectProject,
@@ -26,8 +15,11 @@ import {
 	type PackageManager,
 	runCommand,
 } from "../../core/project";
+import { plain } from "../../core/redact";
 import { invokingRunner, quote } from "../../core/runner";
 import { noteRun } from "../../core/telemetry";
+import { defineCommand, type Warning } from "../../framework/command";
+import { t } from "../../framework/schema";
 import {
 	AGENT_IDS,
 	AGENT_LABELS,
@@ -82,54 +74,10 @@ const FRAMEWORK_OPTIONS = Object.entries(FRAMEWORK_LABELS).flatMap(
 
 const DEFAULT_APP_NAME = "my-app";
 
-const answer = <T>(
-	value: T,
-	rerun: string,
-	why = "Nothing was written.",
-): Exclude<T, symbol> => {
-	if (isCancel(value)) {
-		throw new CliError({
-			code: "CANCELLED",
-			message: "Setup cancelled",
-			why,
-			fix: rerun,
-			exit: EXIT.refused,
-		});
-	}
-	// SAFETY: the cancel symbol is the only symbol a clack prompt resolves to, and isCancel ruled it out.
-	return value as Exclude<T, symbol>;
-};
-
 const SKIPPED = "skipped";
 
-const optionalText = async (
-	ask: InitPrompts["text"],
-	message: string,
-): Promise<string | symbol> => {
-	const value = await ask({ message, defaultValue: SKIPPED });
-	return value === SKIPPED ? "" : value;
-};
-
-export interface InitPrompts {
-	confirm: typeof confirm;
-	multiselect: typeof multiselect;
-	password: typeof password;
-	select: typeof select;
-	text: typeof text;
-}
-
-const CLACK_PROMPTS: InitPrompts = {
-	confirm,
-	multiselect,
-	password,
-	select,
-	text,
-};
-
-export interface InitDeps {
-	prompts: InitPrompts;
-	scaffoldApp: typeof scaffoldApp;
-}
+const count = (n: number, one: string, many = `${one}s`): string =>
+	`${n} ${n === 1 ? one : many}`;
 
 interface Scaffolded {
 	framework: FrameworkId;
@@ -166,847 +114,974 @@ interface Migrated {
 	next: string[];
 }
 
-export const createInit = ({
-	prompts = CLACK_PROMPTS,
-	scaffoldApp: scaffold = scaffoldApp,
-}: Partial<InitDeps> = {}) =>
-	defineCommand({
-		meta: {
-			name: "init",
-			description:
-				"Add Senly billing to this app: billing file, route, env and packages",
-		},
-		args: {
-			...sharedArgs,
-			framework: {
-				type: "string",
-				description: `Framework to set up (${Object.keys(TEMPLATES).join(", ")})`,
-				valueHint: "id",
-			},
-			database: {
-				type: "string",
-				description: `Database the billing file connects to (${DATABASE_IDS.join(", ")})`,
-				valueHint: "id",
-			},
-			redis: {
-				type: "string",
-				description: `Redis client the billing file uses (${REDIS_IDS.join(", ")})`,
-				valueHint: "id",
-			},
-			agents: {
-				type: "string",
-				description: `Coding agents to teach Senly, comma-separated (${AGENT_IDS.join(", ")})`,
-				valueHint: "ids",
-			},
-			"package-manager": {
-				type: "string",
-				description: `Package manager to install with (${PACKAGE_MANAGERS.join(", ")})`,
-				valueHint: "name",
-			},
-			name: {
-				type: "string",
-				description: `Folder and package name for a new app, when there's no package.json yet (default ${DEFAULT_APP_NAME})`,
-				valueHint: "name",
-			},
-			tunnel: {
-				type: "boolean",
-				description:
-					"Add the dev tunnel so payment callbacks reach this machine",
-				default: false,
-			},
-			install: {
-				type: "boolean",
-				description:
-					"Install the Senly packages with the project's package manager",
-				negativeDescription:
-					"Write the files only and print the install command",
-				default: true,
-			},
-			migrate: {
-				type: "boolean",
-				description: "Create the billing tables when DATABASE_URL is set",
-				negativeDescription:
-					"Leave the database alone and print the migrate command",
-				default: true,
-			},
-		},
-		run: async ({ args }) => {
-			const output = createOutput({ json: args.json });
-			const base = resolve(args.cwd ?? process.cwd());
-			const interactive =
-				!args.json &&
-				!args.yes &&
-				process.stdin.isTTY === true &&
-				process.stdout.isTTY === true;
-			output.intro("Set up Senly billing");
-			const basePm = await detectPackageManager(base);
-			let packageManager: PackageManager = basePm ?? invokingRunner() ?? "npm";
-			const cli = (argv: string[]) =>
-				runCommand(packageManager, "@senly/cli", argv).join(" ");
+const options = {
+	framework: {
+		type: "string",
+		hint: "<FRAMEWORK>",
+		summary: "Set the framework",
+	},
+	database: {
+		type: "string",
+		hint: "<DATABASE>",
+		summary: "Set the database the billing file connects to",
+	},
+	redis: {
+		type: "string",
+		hint: "<REDIS>",
+		summary: "Set the Redis client the billing file uses",
+	},
+	agents: {
+		type: "string",
+		hint: "<AGENT>",
+		summary: "Set the coding agents to teach Senly, comma-separated",
+	},
+	"package-manager": {
+		type: "string",
+		hint: "<NAME>",
+		summary: "Set the package manager to install with",
+	},
+	name: {
+		type: "string",
+		hint: "<NAME>",
+		summary: `Name the new app's folder and package (default ${DEFAULT_APP_NAME})`,
+	},
+	tunnel: {
+		type: "boolean",
+		summary: "Add the dev tunnel for payment callbacks",
+	},
+	install: {
+		type: "boolean",
+		default: true,
+		negatable: true,
+		summary: "Install the Senly packages",
+	},
+	migrate: {
+		type: "boolean",
+		default: true,
+		negatable: true,
+		summary: "Create the billing tables when DATABASE_URL is set",
+	},
+	yes: {
+		type: "boolean",
+		short: "y",
+		summary: "Confirm writing files without asking",
+	},
+} as const;
 
-			const flaggedPm = args["package-manager"];
-			if (flaggedPm !== undefined && !isPackageManager(flaggedPm)) {
-				throw new CliError({
-					code: "UNKNOWN_PACKAGE_MANAGER",
-					message: `Unknown package manager: ${flaggedPm}`,
-					why: `--package-manager takes one of: ${PACKAGE_MANAGERS.join(", ")}.`,
-					fix: cli(["init", "--package-manager", packageManager]),
-					exit: EXIT.usage,
-				});
-			}
-			if (flaggedPm !== undefined) packageManager = flaggedPm;
-			if (args.framework !== undefined && !isFramework(args.framework)) {
-				throw new CliError({
-					code: "UNKNOWN_FRAMEWORK",
-					message: `Unknown framework: ${args.framework}`,
-					why: `--framework takes one of: ${Object.keys(TEMPLATES).join(", ")}.`,
-					fix: cli(["init", "--framework", "next"]),
-					exit: EXIT.usage,
-				});
-			}
-			if (args.database !== undefined && !isDatabaseId(args.database)) {
-				throw new CliError({
-					code: "UNKNOWN_DATABASE",
-					message: `Unknown database: ${args.database}`,
-					why: `--database takes one of: ${DATABASE_IDS.join(", ")}.`,
-					fix: cli(["init", "--database", "postgres"]),
-					exit: EXIT.usage,
-				});
-			}
-			if (args.redis !== undefined && !isRedisId(args.redis)) {
-				throw new CliError({
-					code: "UNKNOWN_REDIS",
-					message: `Unknown Redis client: ${args.redis}`,
-					why: `--redis takes one of: ${REDIS_IDS.join(", ")}.`,
-					fix: cli(["init", "--redis", "ioredis"]),
-					exit: EXIT.usage,
-				});
-			}
-			if (args.name !== undefined && !isValidAppName(args.name)) {
-				throw new CliError({
-					code: "INVALID_APP_NAME",
-					message: `Invalid app name: ${args.name}`,
-					why: "--name becomes the new app's folder and package name, so it has to be a valid npm package name.",
-					fix: cli(["init", "--name", DEFAULT_APP_NAME]),
-					exit: EXIT.usage,
-				});
-			}
-			const flaggedAgents =
-				args.agents === undefined
-					? undefined
-					: parseAgentList(args.agents, {
-							allowEmpty: true,
-							fix: cli(["init", "--agents", "claude,codex"]),
-						});
+const SCAFFOLDED_SCHEMA = t.object({
+	framework: t.string("Framework the new app uses"),
+	name: t.string("Folder and package name"),
+	dir: t.string("Absolute path of the new app"),
+});
 
-			const chosen: Choices = {
-				packageManager: flaggedPm ?? basePm ?? undefined,
-				framework:
-					args.framework !== undefined && isFramework(args.framework)
-						? args.framework
-						: undefined,
-				name: args.name,
-				database:
-					args.database !== undefined && isDatabaseId(args.database)
-						? args.database
-						: undefined,
-				redis:
-					args.redis !== undefined && isRedisId(args.redis)
-						? args.redis
-						: undefined,
-				agents: flaggedAgents,
-				tunnel: args.tunnel,
-			};
-			let scaffolded: Scaffolded | null = null;
-			let enter: string | null = null;
-			const initLine = (
-				over: { framework?: FrameworkId; name?: string | null } = {},
-			): string => {
-				const framework = over.framework ?? chosen.framework;
-				const name = over.name === undefined ? chosen.name : over.name;
-				return cli([
-					"init",
-					...(framework === undefined ? [] : ["--framework", framework]),
-					...(name === undefined || name === null ? [] : ["--name", name]),
-					...(chosen.packageManager === undefined
-						? []
-						: ["--package-manager", chosen.packageManager]),
-					...(chosen.agents === undefined
-						? []
-						: [
-								"--agents",
-								chosen.agents.length === 0 ? '""' : chosen.agents.join(","),
-							]),
-					...(chosen.database === undefined
-						? []
-						: ["--database", chosen.database]),
-					...(chosen.redis === undefined ? [] : ["--redis", chosen.redis]),
-					...(args.install ? [] : ["--no-install"]),
-					...(args.migrate ? [] : ["--no-migrate"]),
-					...(chosen.tunnel ? ["--tunnel"] : []),
-				]);
-			};
-			const rerun = (): string =>
-				enter === null ? initLine() : `${enter} && ${initLine({ name: null })}`;
-			const askPackageManager = async (): Promise<PackageManager> =>
-				answer(
-					await prompts.select<PackageManager>({
-						message: "Package manager",
-						options: PACKAGE_MANAGERS.map((value) => ({ value, label: value })),
-						initialValue: packageManager,
-					}),
-					rerun(),
-				);
+export default defineCommand({
+	name: "init",
+	summary: "Set up Senly in an app",
+	group: "Set up",
+	options,
+	examples: [
+		"npx @senly/cli init",
+		"npx @senly/cli init --framework next --yes",
+		"npx @senly/cli init --database mysql --redis upstash --no-install --yes",
+	],
+	notes: [
+		`Frameworks: ${Object.keys(TEMPLATES).join(", ")}.`,
+		`Databases: ${DATABASE_IDS.join(", ")}. Redis clients: ${REDIS_IDS.join(", ")}.`,
+		`Package managers: ${PACKAGE_MANAGERS.join(", ")}. Coding agents: ${AGENT_IDS.join(", ")}.`,
+		"A folder without package.json gets a new app first; --framework picks which.",
+	],
+	context: ["project"],
+	result: t.object({
+		framework: t.string("Framework the billing route is mounted in"),
+		database: t.string("Database dialect the billing file uses"),
+		redis: t.string("Redis client the billing file uses"),
+		billing: t.string("Billing file path, relative to the app"),
+		scaffolded: t.nullable(SCAFFOLDED_SCHEMA),
+		files: t.array(t.string(), "Files created or updated"),
+		manual: t.array(t.string(), "Files that need a hand edit"),
+		env: t.object({
+			added: t.array(t.string(), "Keys added to the env file"),
+			empty: t.array(t.string(), "Keys that still need a value"),
+		}),
+		install: t.nullable(
+			t.object({
+				command: t.string("Install command"),
+				ran: t.boolean("Whether the install ran"),
+			}),
+		),
+		agents: t.array(t.string(), "Coding agent files written"),
+		migration: t.nullable(
+			t.object({
+				ran: t.boolean("Whether changes were applied"),
+				statements: t.integer("Changes applied"),
+				upToDate: t.boolean("Whether the database already matched"),
+			}),
+		),
+		outcome: t.enum(["created", "unchanged"]),
+	}),
+	run: async ({ options: opts, cwd: base, output, mode, prompts }) => {
+		const ask = mode.interactive && !opts.yes;
+		let asked = 0;
+		const track = async <T>(pending: Promise<T>): Promise<T> => {
+			const value = await pending;
+			asked += 1;
+			return value;
+		};
+		output.progress("Reading the project…");
+		const basePm = await detectPackageManager(base);
+		let packageManager: PackageManager = basePm ?? invokingRunner() ?? "npm";
+		const cli = (argv: string[]) =>
+			runCommand(packageManager, "@senly/cli", argv).join(" ");
 
-			if (await needsScaffold(base)) {
-				let framework: ScaffoldFramework;
-				if (chosen.framework === "remix") {
-					throw new CliError({
-						code: "FRAMEWORK_NOT_SCAFFOLDED",
-						message: "init doesn't create new Remix apps",
-						why: "New Remix projects start on React Router, which init can create.",
-						fix: initLine({
+		const flagged = opts["package-manager"];
+		const flaggedPm =
+			flagged !== undefined && isPackageManager(flagged) ? flagged : undefined;
+		if (flaggedPm !== undefined) packageManager = flaggedPm;
+		const invalid: CliError[] = [];
+		const unknown = (
+			reason: Reason,
+			option: string,
+			label: string,
+			value: string,
+			accepted: readonly string[],
+			example: string,
+		): void => {
+			invalid.push(
+				new CliError({
+					reason,
+					message: `Can't set up Senly. Unknown ${label} ${plain(value)}.`,
+					rows: [
+						["Option", `--${option}`],
+						["Accepted", accepted.join(", ")],
+					],
+					fix: { text: "Run:", command: cli(["init", `--${option}`, example]) },
+					data: { option: `--${option}`, value: plain(value) },
+				}),
+			);
+		};
+		if (flagged !== undefined && flaggedPm === undefined) {
+			unknown(
+				"unknown_package_manager",
+				"package-manager",
+				"package manager",
+				flagged,
+				PACKAGE_MANAGERS,
+				packageManager,
+			);
+		}
+		if (opts.framework !== undefined && !isFramework(opts.framework)) {
+			unknown(
+				"unknown_framework",
+				"framework",
+				"framework",
+				opts.framework,
+				Object.keys(TEMPLATES),
+				"next",
+			);
+		}
+		if (opts.database !== undefined && !isDatabaseId(opts.database)) {
+			unknown(
+				"unknown_dialect",
+				"database",
+				"database",
+				opts.database,
+				DATABASE_IDS,
+				"postgres",
+			);
+		}
+		if (opts.redis !== undefined && !isRedisId(opts.redis)) {
+			unknown(
+				"unknown_redis",
+				"redis",
+				"Redis client",
+				opts.redis,
+				REDIS_IDS,
+				"ioredis",
+			);
+		}
+		if (opts.name !== undefined && !isValidAppName(opts.name)) {
+			invalid.push(
+				new CliError({
+					reason: "invalid_app_name",
+					message: `Can't set up Senly. ${plain(opts.name)} isn't a valid app name.`,
+					rows: [
+						["Option", "--name"],
+						["Rule", "A valid npm package name, like my-app"],
+					],
+					fix: {
+						text: "Run:",
+						command: cli(["init", "--name", DEFAULT_APP_NAME]),
+					},
+					data: { option: "--name", value: plain(opts.name) },
+				}),
+			);
+		}
+		let flaggedAgents: AgentId[] | undefined;
+		if (opts.agents !== undefined) {
+			try {
+				flaggedAgents = parseAgentList(opts.agents, {
+					allowEmpty: true,
+					fix: cli(["init", "--agents", "claude,codex"]),
+				});
+			} catch (error) {
+				if (!(error instanceof CliError)) throw error;
+				invalid.push(error);
+			}
+		}
+		const [firstInvalid] = invalid;
+		if (firstInvalid !== undefined) {
+			if (invalid.length === 1) throw firstInvalid;
+			const rows: Row[] = invalid.map((error) => ["Invalid", error.message]);
+			throw new CliError({
+				reason: "invalid_arguments",
+				message: `Can't set up Senly. ${count(invalid.length, "option has", "options have")} an invalid value.`,
+				rows,
+				fix: firstInvalid.fix,
+				data: { options: invalid.map((error) => error.data.option ?? null) },
+			});
+		}
+
+		const chosen: Choices = {
+			packageManager: flaggedPm ?? basePm ?? undefined,
+			framework:
+				opts.framework !== undefined && isFramework(opts.framework)
+					? opts.framework
+					: undefined,
+			name: opts.name,
+			database:
+				opts.database !== undefined && isDatabaseId(opts.database)
+					? opts.database
+					: undefined,
+			redis:
+				opts.redis !== undefined && isRedisId(opts.redis)
+					? opts.redis
+					: undefined,
+			agents: flaggedAgents,
+			tunnel: opts.tunnel,
+		};
+		let scaffolded: Scaffolded | null = null;
+		let enter: string | null = null;
+		const initLine = (
+			over: { framework?: FrameworkId; name?: string | null } = {},
+		): string => {
+			const framework = over.framework ?? chosen.framework;
+			const name = over.name === undefined ? chosen.name : over.name;
+			return cli([
+				"init",
+				...(framework === undefined ? [] : ["--framework", framework]),
+				...(name === undefined || name === null ? [] : ["--name", name]),
+				...(chosen.packageManager === undefined
+					? []
+					: ["--package-manager", chosen.packageManager]),
+				...(chosen.agents === undefined
+					? []
+					: [
+							"--agents",
+							chosen.agents.length === 0 ? '""' : chosen.agents.join(","),
+						]),
+				...(chosen.database === undefined
+					? []
+					: ["--database", chosen.database]),
+				...(chosen.redis === undefined ? [] : ["--redis", chosen.redis]),
+				...(opts.install ? [] : ["--no-install"]),
+				...(opts.migrate ? [] : ["--no-migrate"]),
+				...(chosen.tunnel ? ["--tunnel"] : []),
+				...(opts.config === undefined ? [] : ["--config", quote(opts.config)]),
+			]);
+		};
+		const rerun = (): string =>
+			enter === null ? initLine() : `${enter} && ${initLine({ name: null })}`;
+		const askPackageManager = async (): Promise<PackageManager> =>
+			track(
+				prompts.select<PackageManager>({
+					option: "--package-manager",
+					message: "Package manager",
+					options: PACKAGE_MANAGERS.map((value) => ({ value, label: value })),
+					initialValue: packageManager,
+				}),
+			);
+
+		if (await needsScaffold(base)) {
+			let framework: ScaffoldFramework;
+			if (chosen.framework === "remix") {
+				throw new CliError({
+					reason: "framework_not_scaffolded",
+					message:
+						"Can't create a Remix app. New Remix projects start on React Router.",
+					rows: [["Option", "--framework remix"]],
+					fix: {
+						text: "Create a React Router app instead:",
+						command: initLine({
 							framework: "react-router",
 							name: chosen.name ?? DEFAULT_APP_NAME,
 						}),
-						exit: EXIT.usage,
-					});
-				}
-				if (chosen.framework !== undefined) {
-					framework = chosen.framework;
-				} else if (interactive) {
-					framework = answer(
-						await prompts.select<ScaffoldFramework>({
-							message: "Framework for the new app",
-							options: FRAMEWORK_OPTIONS.flatMap((option) =>
-								option.value === "remix"
-									? []
-									: [{ value: option.value, label: option.label }],
-							),
-							maxItems: 7,
-						}),
-						rerun(),
-					);
-				} else {
-					throw new CliError({
-						code: "FRAMEWORK_REQUIRED",
-						message: "There's no app here to set up",
-						why: `${base} has no package.json, so init creates a new app first, and it needs --framework for that.`,
-						fix: `${initLine({ framework: "hono", name: chosen.name ?? DEFAULT_APP_NAME })} --yes`,
-						exit: EXIT.usage,
-					});
-				}
-				chosen.framework = framework;
-				const name =
-					chosen.name ??
-					(interactive
-						? answer(
-								await prompts.text({
-									message: "Project name",
-									placeholder: DEFAULT_APP_NAME,
-									defaultValue: DEFAULT_APP_NAME,
-									validate: (value) =>
-										isValidAppName(value || DEFAULT_APP_NAME)
-											? undefined
-											: "Use a valid npm package name, like my-app.",
-								}),
-								rerun(),
-							)
-						: DEFAULT_APP_NAME);
-				chosen.name = name;
-				if (flaggedPm === undefined && basePm === null && interactive) {
-					packageManager = await askPackageManager();
-				}
-				chosen.packageManager = packageManager;
-				if (!args.yes && !interactive) {
-					throw new CliError({
-						code: "CONFIRM_REQUIRED",
-						message: "Not creating an app without confirmation",
-						why: "There's no terminal to ask in and --yes wasn't passed.",
-						fix: `${rerun()} --yes`,
-						exit: EXIT.refused,
-					});
-				}
-				const dir = await scaffold({
-					cwd: base,
-					name,
-					framework,
-					packageManager,
-					output,
-					skipInstall: !args.install,
-					fixes: {
-						retry: (retryName) => initLine({ name: retryName }),
-						inside: initLine({ name: null }),
 					},
+					data: { option: "--framework", value: "remix" },
 				});
-				scaffolded = { framework, name, dir };
-				enter = `cd ${quote(relative(process.cwd(), dir) || ".")}`;
 			}
-
-			const cwd = scaffolded?.dir ?? base;
-			const project = await detectProject(cwd);
-			const detectedPm =
-				scaffolded === null ? basePm : await detectPackageManager(cwd);
-			if (flaggedPm === undefined)
-				packageManager = detectedPm ?? packageManager;
-
-			const dependencies = await readDependencies(cwd);
-			const detected = {
-				database: detectDatabase({
-					dependencies,
-					databaseUrl: project.env.DATABASE_URL,
-				}),
-				redis: detectRedis(dependencies),
-				agents: detectAgents(cwd),
-			};
-			const fromFlag = (value: string, flag: string): string =>
-				`${value} (from --${flag})`;
-			const found: [string, string][] = [
-				[
-					"Framework",
-					args.framework !== undefined && isFramework(args.framework)
-						? fromFlag(FRAMEWORK_LABELS[args.framework], "framework")
-						: project.framework === null
-							? NOT_DETECTED
-							: FRAMEWORK_LABELS[project.framework],
-				],
-				[
-					"Package manager",
-					flaggedPm === undefined
-						? (detectedPm ?? NOT_DETECTED)
-						: fromFlag(flaggedPm, "package-manager"),
-				],
-				["Language", project.typescript ? "TypeScript" : "JavaScript"],
-				[
-					"Database",
-					chosen.database !== undefined
-						? fromFlag(DATABASE_LABELS[chosen.database], "database")
-						: detected.database === null
-							? NOT_DETECTED
-							: DATABASE_LABELS[detected.database],
-				],
-				[
-					"Redis client",
-					chosen.redis !== undefined
-						? fromFlag(REDIS_LABELS[chosen.redis], "redis")
-						: detected.redis === null
-							? NOT_DETECTED
-							: REDIS_LABELS[detected.redis],
-				],
-				[
-					"Agent files",
-					flaggedAgents !== undefined
-						? fromFlag(
-								flaggedAgents.length === 0
-									? "none"
-									: flaggedAgents.map((id) => AGENT_LABELS[id]).join(", "),
-								"agents",
-							)
-						: detected.agents.length === 0
-							? NOT_DETECTED
-							: detected.agents.map((id) => AGENT_LABELS[id]).join(", "),
-				],
-			];
-			output.note(
-				found
-					.map(([label, value]) => `${label.padEnd(15)}  ${value}`)
-					.join("\n"),
-				"Detected",
-			);
-
-			if (
-				scaffolded === null &&
-				flaggedPm === undefined &&
-				detectedPm === null &&
-				interactive
-			) {
-				packageManager = await askPackageManager();
-			}
-			project.packageManager = packageManager;
-			chosen.packageManager = packageManager;
-
-			let framework: FrameworkId;
-			if (scaffolded !== null) {
-				framework = project.framework ?? scaffolded.framework;
-			} else if (chosen.framework !== undefined) {
+			if (chosen.framework !== undefined) {
 				framework = chosen.framework;
-			} else if (project.framework !== null) {
-				framework = project.framework;
-			} else if (interactive) {
-				framework = answer(
-					await prompts.select<FrameworkId>({
-						message: "Which framework does this app use?",
-						options: FRAMEWORK_OPTIONS,
-						initialValue: packageManager === "bun" ? "bun" : "node",
+			} else if (mode.interactive) {
+				framework = await track(
+					prompts.select<ScaffoldFramework>({
+						option: "--framework",
+						message: "Framework for the new app",
+						options: FRAMEWORK_OPTIONS.flatMap((option) =>
+							option.value === "remix"
+								? []
+								: [{ value: option.value, label: option.label }],
+						),
 						maxItems: 7,
 					}),
-					rerun(),
 				);
 			} else {
 				throw new CliError({
-					code: "FRAMEWORK_UNKNOWN",
-					message: "Couldn't tell which framework this app uses",
-					why: "None of the supported frameworks is in package.json.",
-					fix: cli(["init", "--framework", "hono", "--yes"]),
-					exit: EXIT.usage,
+					reason: "missing_framework",
+					message:
+						"Can't create a new app without --framework in non-interactive mode.",
+					rows: [
+						["Folder", base],
+						[
+							"Cause",
+							"The folder has no package.json, so init creates an app first.",
+						],
+					],
+					fix: {
+						text: "Pass --framework, then run:",
+						command: `${initLine({ framework: "hono", name: chosen.name ?? DEFAULT_APP_NAME })} --yes`,
+					},
+					data: { option: "--framework" },
 				});
 			}
 			chosen.framework = framework;
-			noteRun({ framework, packageManager });
-			const answers: EnvAnswers = {};
-
-			let database: DatabaseId;
-			if (args.database !== undefined && isDatabaseId(args.database)) {
-				database = args.database;
-			} else if (detected.database !== null) {
-				database = detected.database;
-			} else if (interactive) {
-				database = answer(
-					await prompts.select<DatabaseId>({
-						message: "Which database does this app use?",
-						options: DATABASE_IDS.map((value) => ({
-							value,
-							label: DATABASE_LABELS[value],
-						})),
-						initialValue: "postgres",
-					}),
-					rerun(),
-				);
-			} else {
-				database = "postgres";
+			const name =
+				chosen.name ??
+				(ask
+					? await track(
+							prompts.text({
+								option: "--name",
+								message: "Project name",
+								placeholder: DEFAULT_APP_NAME,
+								defaultValue: DEFAULT_APP_NAME,
+								validate: (value) =>
+									isValidAppName(value || DEFAULT_APP_NAME)
+										? undefined
+										: "Use a valid npm package name, like my-app.",
+							}),
+						)
+					: DEFAULT_APP_NAME);
+			chosen.name = name;
+			if (flaggedPm === undefined && basePm === null && ask) {
+				packageManager = await askPackageManager();
 			}
-			chosen.database = database;
-			noteRun({ database });
-			if (interactive && !("DATABASE_URL" in project.env)) {
-				answers.databaseUrl = answer(
-					await prompts.password({
-						message: `Database URL (e.g. ${databaseUrlPlaceholder(database)}; leave empty to set it later)`,
-						mask: "•",
-					}),
-					rerun(),
-				);
+			chosen.packageManager = packageManager;
+			if (!opts.yes && !mode.interactive) {
+				throw new CliError({
+					reason: "confirmation_required",
+					message: "Can't create an app without --yes in non-interactive mode.",
+					rows: [
+						["Folder", join(base, name)],
+						["Framework", FRAMEWORK_LABELS[framework]],
+					],
+					fix: { text: "Pass --yes, then run:", command: `${rerun()} --yes` },
+					data: {
+						option: "--yes",
+						effects: { create: { framework, name, dir: join(base, name) } },
+					},
+				});
 			}
-
-			let redis: RedisId;
-			if (args.redis !== undefined && isRedisId(args.redis)) {
-				redis = args.redis;
-			} else if (detected.redis !== null) {
-				redis = detected.redis;
-			} else if (interactive) {
-				redis = answer(
-					await prompts.select<RedisId>({
-						message: "Which Redis client should billing use?",
-						options: REDIS_IDS.map((value) => ({
-							value,
-							label: REDIS_LABELS[value],
-						})),
-						initialValue: "ioredis",
-					}),
-					rerun(),
-				);
-			} else {
-				redis = "ioredis";
-			}
-			chosen.redis = redis;
-			noteRun({ redis });
-
-			const config =
-				args.config === undefined
-					? undefined
-					: relative(cwd, resolve(cwd, args.config)).split(sep).join("/");
-			const { existing } = await inspectBilling({
-				project,
+			const dir = await scaffoldApp({
+				cwd: base,
+				name,
 				framework,
-				basePath: BASE_PATH,
-				tunnel: false,
-				database,
-				redis,
-				config,
+				packageManager,
+				output,
+				skipInstall: !opts.install,
+				fixes: {
+					retry: (retryName) => initLine({ name: retryName }),
+					inside: initLine({ name: null }),
+				},
 			});
-			let tunnel =
-				args.tunnel || (existing?.source.includes("cloudflare(") ?? false);
-			if (interactive) {
-				if (!("DARAJA_CONSUMER_KEY" in project.env)) {
-					answers.consumerKey = answer(
-						await optionalText(
-							prompts.text,
-							"Payment provider sandbox consumer key (leave empty to skip)",
-						),
-						rerun(),
-					);
-				}
-				if (answers.consumerKey && !("DARAJA_CONSUMER_SECRET" in project.env)) {
-					answers.consumerSecret = answer(
-						await prompts.password({
-							message: "Sandbox consumer secret (leave empty to skip)",
-							mask: "•",
-						}),
-						rerun(),
-					);
-				}
-				if (!tunnel) {
-					tunnel = answer(
-						await prompts.confirm({
-							message:
-								"Add the dev tunnel? It gives payment callbacks a public URL to this machine.",
-							initialValue: false,
-						}),
-						rerun(),
-					);
-				}
-			}
-			chosen.tunnel = tunnel;
+			output.receipt("Created", name);
+			scaffolded = { framework, name, dir };
+			enter = `cd ${quote(relative(process.cwd(), dir) || ".")}`;
+		}
 
-			let agents: AgentId[];
-			if (flaggedAgents !== undefined) {
-				agents = flaggedAgents;
-			} else {
-				const defaults = await defaultAgentSelection(cwd);
-				if (interactive) {
-					const picked = answer(
-						await prompts.multiselect<AgentId>({
-							message: "Coding agents",
-							options: AGENT_IDS.map((value) => ({
-								value,
-								label: AGENT_LABELS[value],
-							})),
-							initialValues: defaults,
-							required: false,
-						}),
-						rerun(),
-					);
-					agents = [
-						...defaults.filter((id) => picked.includes(id)),
-						...picked.filter((id) => !defaults.includes(id)),
-					];
-				} else {
-					agents = defaults;
-				}
-			}
-			chosen.agents = agents;
-			noteRun({ agents });
+		const cwd = scaffolded?.dir ?? base;
+		const project = await detectProject(cwd);
+		const detectedPm =
+			scaffolded === null ? basePm : await detectPackageManager(cwd);
+		if (flaggedPm === undefined) packageManager = detectedPm ?? packageManager;
 
-			const plan = await planInit({
-				project,
-				framework,
-				basePath: BASE_PATH,
-				tunnel,
-				database,
-				redis,
-				answers,
-				agents,
-				config,
-			});
-			const writes = plan.files.filter(
-				(file) => file.status === "create" || file.status === "update",
+		const dependencies = await readDependencies(cwd);
+		const detected = {
+			database: detectDatabase({
+				dependencies,
+				databaseUrl: project.env.DATABASE_URL,
+			}),
+			redis: detectRedis(dependencies),
+			agents: detectAgents(cwd),
+		};
+		const fromFlag = (value: string, flag: string): string =>
+			`${value} (from --${flag})`;
+		const found: Row[] = [
+			[
+				"Framework",
+				opts.framework !== undefined && isFramework(opts.framework)
+					? fromFlag(FRAMEWORK_LABELS[opts.framework], "framework")
+					: project.framework === null
+						? NOT_DETECTED
+						: FRAMEWORK_LABELS[project.framework],
+			],
+			[
+				"Package manager",
+				flaggedPm === undefined
+					? (detectedPm ?? NOT_DETECTED)
+					: fromFlag(flaggedPm, "package-manager"),
+			],
+			["Language", project.typescript ? "TypeScript" : "JavaScript"],
+			[
+				"Database",
+				chosen.database !== undefined
+					? fromFlag(DATABASE_LABELS[chosen.database], "database")
+					: detected.database === null
+						? NOT_DETECTED
+						: DATABASE_LABELS[detected.database],
+			],
+			[
+				"Redis client",
+				chosen.redis !== undefined
+					? fromFlag(REDIS_LABELS[chosen.redis], "redis")
+					: detected.redis === null
+						? NOT_DETECTED
+						: REDIS_LABELS[detected.redis],
+			],
+			[
+				"Agent files",
+				flaggedAgents !== undefined
+					? fromFlag(
+							flaggedAgents.length === 0
+								? "none"
+								: flaggedAgents.map((id) => AGENT_LABELS[id]).join(", "),
+							"agents",
+						)
+					: detected.agents.length === 0
+						? NOT_DETECTED
+						: detected.agents.map((id) => AGENT_LABELS[id]).join(", "),
+			],
+		];
+		output.rows(found);
+
+		if (
+			scaffolded === null &&
+			flaggedPm === undefined &&
+			detectedPm === null &&
+			ask
+		) {
+			packageManager = await askPackageManager();
+		}
+		project.packageManager = packageManager;
+		chosen.packageManager = packageManager;
+
+		let framework: FrameworkId;
+		if (scaffolded !== null) {
+			framework = project.framework ?? scaffolded.framework;
+		} else if (chosen.framework !== undefined) {
+			framework = chosen.framework;
+		} else if (project.framework !== null) {
+			framework = project.framework;
+		} else if (mode.interactive) {
+			framework = await track(
+				prompts.select<FrameworkId>({
+					option: "--framework",
+					message: "Which framework does this app use?",
+					options: FRAMEWORK_OPTIONS,
+					initialValue: packageManager === "bun" ? "bun" : "node",
+					maxItems: 7,
+				}),
 			);
-			const manual = plan.files.filter((file) => file.status === "manual");
-			const envChanged = plan.env.added.length > 0;
-			const install = args.install ? plan.install.packages : [];
-			const command = plan.install.command;
-			const installReport =
-				command.length === 0
-					? null
-					: { command: command.join(" "), ran: install.length > 0 };
-			const skippedInstall =
-				!args.install && command.length > 0 ? command.join(" ") : null;
-			let discovered: string | undefined;
-			for (const candidate of CANDIDATES) {
-				if (
-					writes.some((file) => file.path === candidate) ||
-					(await exists(join(cwd, candidate), "file"))
-				) {
-					discovered = candidate;
-					break;
+		} else {
+			throw new CliError({
+				reason: "missing_framework",
+				message:
+					"Can't set up Senly without --framework in non-interactive mode.",
+				rows: [
+					["Folder", cwd],
+					["Cause", "None of the supported frameworks is in package.json."],
+				],
+				fix: {
+					text: "Pass --framework, then run:",
+					command: cli(["init", "--framework", "hono", "--yes"]),
+				},
+				data: { option: "--framework" },
+			});
+		}
+		chosen.framework = framework;
+		noteRun({ framework, packageManager });
+		const answers: EnvAnswers = {};
+
+		let database: DatabaseId;
+		if (opts.database !== undefined && isDatabaseId(opts.database)) {
+			database = opts.database;
+		} else if (detected.database !== null) {
+			database = detected.database;
+		} else if (ask) {
+			database = await track(
+				prompts.select<DatabaseId>({
+					option: "--database",
+					message: "Which database does this app use?",
+					options: DATABASE_IDS.map((value) => ({
+						value,
+						label: DATABASE_LABELS[value],
+					})),
+					initialValue: "postgres",
+				}),
+			);
+		} else {
+			database = "postgres";
+		}
+		chosen.database = database;
+		noteRun({ database });
+		if (ask && !("DATABASE_URL" in project.env)) {
+			answers.databaseUrl = await track(
+				prompts.password({
+					option: "DATABASE_URL",
+					message: `Database URL (e.g. ${databaseUrlPlaceholder(database)}; leave empty to set it later)`,
+				}),
+			);
+		}
+
+		let redis: RedisId;
+		if (opts.redis !== undefined && isRedisId(opts.redis)) {
+			redis = opts.redis;
+		} else if (detected.redis !== null) {
+			redis = detected.redis;
+		} else if (ask) {
+			redis = await track(
+				prompts.select<RedisId>({
+					option: "--redis",
+					message: "Which Redis client should billing use?",
+					options: REDIS_IDS.map((value) => ({
+						value,
+						label: REDIS_LABELS[value],
+					})),
+					initialValue: "ioredis",
+				}),
+			);
+		} else {
+			redis = "ioredis";
+		}
+		chosen.redis = redis;
+		noteRun({ redis });
+
+		const config =
+			opts.config === undefined
+				? undefined
+				: relative(cwd, resolve(cwd, opts.config)).split(sep).join("/");
+		const { existing } = await inspectBilling({
+			project,
+			framework,
+			basePath: BASE_PATH,
+			tunnel: false,
+			database,
+			redis,
+			config,
+		});
+		let tunnel =
+			opts.tunnel || (existing?.source.includes("cloudflare(") ?? false);
+		if (ask) {
+			if (!("DARAJA_CONSUMER_KEY" in project.env)) {
+				const key = await track(
+					prompts.text({
+						option: "DARAJA_CONSUMER_KEY",
+						message:
+							"Payment provider sandbox consumer key (leave empty to skip)",
+						defaultValue: SKIPPED,
+					}),
+				);
+				answers.consumerKey = key === SKIPPED ? "" : key;
+			}
+			if (answers.consumerKey && !("DARAJA_CONSUMER_SECRET" in project.env)) {
+				answers.consumerSecret = await track(
+					prompts.password({
+						option: "DARAJA_CONSUMER_SECRET",
+						message: "Sandbox consumer secret (leave empty to skip)",
+					}),
+				);
+			}
+			if (!tunnel) {
+				tunnel = await track(
+					prompts.confirm({
+						option: "--tunnel",
+						message:
+							"Add the dev tunnel? It gives payment callbacks a public URL to this machine.",
+						initialValue: false,
+					}),
+				);
+			}
+		}
+		chosen.tunnel = tunnel;
+
+		let agents: AgentId[];
+		if (flaggedAgents !== undefined) {
+			agents = flaggedAgents;
+		} else {
+			const defaults = await defaultAgentSelection(cwd);
+			if (ask) {
+				const picked = await track(
+					prompts.multiselect<AgentId>({
+						option: "--agents",
+						message: "Coding agents",
+						options: AGENT_IDS.map((value) => ({
+							value,
+							label: AGENT_LABELS[value],
+						})),
+						initialValues: defaults,
+						required: false,
+					}),
+				);
+				agents = [
+					...defaults.filter((id) => picked.includes(id)),
+					...picked.filter((id) => !defaults.includes(id)),
+				];
+			} else {
+				agents = defaults;
+			}
+		}
+		chosen.agents = agents;
+		noteRun({ agents });
+
+		const plan = await planInit({
+			project,
+			framework,
+			basePath: BASE_PATH,
+			tunnel,
+			database,
+			redis,
+			answers,
+			agents,
+			config,
+		});
+		const writes = plan.files.filter(
+			(file) => file.status === "create" || file.status === "update",
+		);
+		const manual = plan.files.filter((file) => file.status === "manual");
+		const envChanged = plan.env.added.length > 0;
+		const install = opts.install ? plan.install.packages : [];
+		const command = plan.install.command;
+		const installReport =
+			command.length === 0
+				? null
+				: { command: command.join(" "), ran: install.length > 0 };
+		const skippedInstall =
+			!opts.install && command.length > 0 ? command.join(" ") : null;
+		let discovered: string | undefined;
+		for (const candidate of CANDIDATES) {
+			if (
+				writes.some((file) => file.path === candidate) ||
+				(await exists(join(cwd, candidate), "file"))
+			) {
+				discovered = candidate;
+				break;
+			}
+		}
+		const migrateConfig = config === discovered ? undefined : config;
+		const migrateStep = cli([
+			"migrate",
+			...(migrateConfig === undefined
+				? []
+				: ["--config", quote(migrateConfig)]),
+		]);
+		const agentsStep = cli(["agents"]);
+		const databaseUrl = project.env.DATABASE_URL || answers.databaseUrl || "";
+
+		const warnings: Warning[] = [];
+		const showManual = (): void => {
+			for (const file of manual) {
+				warnings.push({
+					reason: "manual_edit_needed",
+					message: `${file.path} exists, so add billing to it by hand.`,
+				});
+				output.note(file.manual, file.path);
+			}
+		};
+		const remind = (): void => {
+			if (plan.env.empty.length > 0) {
+				warnings.push({
+					reason: "env_incomplete",
+					message: `Fill in ${plan.env.empty.join(", ")} in ${plan.env.path} before starting the app.`,
+				});
+			}
+		};
+
+		const migrate = async (): Promise<Migrated> => {
+			const skipped: Migrated = { report: null, next: [] };
+			if (!opts.migrate || databaseUrl === "") return skipped;
+			if (!opts.install) {
+				const from =
+					plan.billing === "" ? cwd : dirname(resolve(cwd, plan.billing));
+				const missing: string[] = [];
+				for (const name of plan.install.packages) {
+					if (RUNTIME_ONLY_PACKAGES.includes(name)) continue;
+					if (!(await resolvable(from, name))) missing.push(name);
+				}
+				if (missing.length > 0) {
+					output.info(
+						`Skipped the migration until ${missing.join(", ")} ${missing.length === 1 ? "is" : "are"} installed.`,
+					);
+					return skipped;
 				}
 			}
-			const migrateConfig = config === discovered ? undefined : config;
-			const migrateStep = cli([
-				"migrate",
-				...(migrateConfig === undefined
-					? []
-					: [
-							"--config",
-							/^[\w@%+=:,./-]+$/.test(migrateConfig)
-								? migrateConfig
-								: `'${migrateConfig}'`,
-						]),
-			]);
-			const agentsStep = cli(["agents"]);
-			const databaseUrl = project.env.DATABASE_URL || answers.databaseUrl || "";
-
-			const showManual = (): void => {
-				for (const file of manual) {
-					output.warn(`${file.path} exists, so add billing to it by hand.`);
-					output.note(file.manual, file.path);
-				}
-			};
-			const remind = (): void => {
-				if (plan.env.empty.length > 0) {
-					output.warn(
-						`Fill in ${plan.env.empty.join(", ")} in ${plan.env.path} before starting the app.`,
-					);
-				}
-				if (skippedInstall !== null)
-					output.info(`Install the Senly packages: ${skippedInstall}`);
-			};
-
-			const migrate = async (): Promise<Migrated> => {
-				const skipped: Migrated = { report: null, next: [] };
-				if (!args.migrate || databaseUrl === "") return skipped;
-				if (!args.install) {
-					const from =
-						plan.billing === "" ? cwd : dirname(resolve(cwd, plan.billing));
-					const missing: string[] = [];
-					for (const name of plan.install.packages) {
-						if (RUNTIME_ONLY_PACKAGES.includes(name)) continue;
-						if (!(await resolvable(from, name))) missing.push(name);
-					}
-					if (missing.length > 0) {
-						output.info(
-							`Skipped the migration until ${missing.join(", ")} ${missing.length === 1 ? "is" : "are"} installed.`,
-						);
-						return skipped;
-					}
-				}
-				if (!args.yes) {
-					if (!interactive) return skipped;
-					const ok = answer(
-						await prompts.confirm({
-							message: "Run the database migration now?",
-							initialValue: true,
-						}),
-						migrateStep,
-						"The database wasn't changed.",
-					);
-					if (!ok) return skipped;
-				}
-				try {
-					return await withMigrationPlan(
-						"migrate",
-						{
-							json: args.json,
-							yes: true,
-							cwd: scaffolded === null ? args.cwd : cwd,
-							config: migrateConfig,
-							"accept-data-loss": false,
-						},
-						output,
-						[],
-						async (context) => {
-							const {
-								database: db,
-								query: locked,
-								plan: migration,
-								rerun: again,
-							} = context;
-							if (migration.upToDate) {
-								output.info("The database is up to date.");
-								return {
-									report: { ran: false, statements: 0, upToDate: true },
-									next: context.next,
-								};
-							}
-							summarizePlan(output, migration);
-							const count = countChanges(migration);
-							const changes = `${count} ${count === 1 ? "change" : "changes"}`;
-							const applying = output.spinner();
-							applying.start(`Applying ${changes}`);
-							await applyPlan(
-								db.dialect,
-								locked,
-								migration.session,
-								migration.statements,
-								again(),
-							).catch((error: unknown) => {
-								applying.error("Migration stopped");
-								throw error;
-							});
-							applying.stop(`${changes} applied`);
+			if (!opts.yes) {
+				if (!mode.interactive) return skipped;
+				const ok = await track(
+					prompts.confirm({
+						option: "--yes",
+						message: "Run the database migration now?",
+						initialValue: true,
+					}),
+				);
+				if (!ok) return skipped;
+			}
+			try {
+				return await withMigrationPlan(
+					"migrate",
+					{ cwd, config: migrateConfig, output, acceptDataLoss: false },
+					[],
+					async (context) => {
+						const {
+							database: db,
+							query: locked,
+							plan: migration,
+							rerun: again,
+						} = context;
+						if (migration.upToDate) {
+							output.info("The database is up to date.");
 							return {
-								report: { ran: true, statements: count, upToDate: false },
+								report: { ran: false, statements: 0, upToDate: true },
 								next: context.next,
 							};
-						},
-					);
-				} catch (error) {
-					if (
-						error instanceof CliError &&
-						(error.code === "CONFIG_LOAD_FAILED" ||
-							error.code === "CONFIG_NOT_FOUND")
-					) {
-						output.info(
-							`The migration didn't run: ${error.message}. ${error.why}`,
-						);
-						return skipped;
-					}
-					throw error;
-				}
-			};
-			const nextSteps = (migrated: Migrated): string[] => [
-				...(enter === null ? [] : [enter]),
-				...(migrated.report === null ? [migrateStep] : []),
-				...(agents.length === 0 ? [agentsStep] : []),
-				...migrated.next,
-			];
-
-			if (writes.length === 0 && !envChanged && install.length === 0) {
-				showManual();
-				remind();
-				const migrated = await migrate();
-				output.outro(
-					manual.length === 0 ? "Already set up" : "Nothing else to change",
+						}
+						summarizePlan(output, migration);
+						const changes = count(countChanges(migration), "change");
+						const applying = output.spinner();
+						applying.start(`Applying ${changes}…`);
+						await applyPlan(
+							db.dialect,
+							locked,
+							migration.session,
+							migration.statements,
+							again(),
+						).catch((error: unknown) => {
+							applying.clear();
+							throw error;
+						});
+						applying.stop(`Applied ${changes}`);
+						return {
+							report: {
+								ran: true,
+								statements: countChanges(migration),
+								upToDate: false,
+							},
+							next: context.next,
+						};
+					},
 				);
-				output.result({
-					framework,
-					scaffolded,
-					database,
-					redis,
-					billing: plan.billing,
-					written: [],
-					manual: manual.map((file) => file.path),
-					env: { added: [], empty: plan.env.empty },
-					install: installReport,
-					agents: [],
-					migrate: migrated.report,
-					next: nextSteps(migrated),
-				});
-				return;
-			}
-
-			output.note(
-				renderTree([
-					...plan.files.map((file) => ({
-						path: file.path,
-						label: STATUS_LABELS[file.status],
-					})),
-					...(envChanged
-						? [
-								{
-									path: plan.env.path,
-									label: `${plan.env.before === null ? "new" : "edit"}: ${plan.env.added.length} keys`,
-								},
-							]
-						: []),
-				]),
-				"Plan",
-			);
-			for (const file of writes)
-				output.diff(file.path, file.before, file.after);
-			if (envChanged) {
-				output.diff(
-					plan.env.path,
-					plan.env.before === null ? null : maskEnv(plan.env.before),
-					maskEnv(plan.env.after),
-				);
-			}
-			if (install.length > 0)
-				output.info(`Then run: ${plan.install.command.join(" ")}`);
-
-			if (!args.yes) {
-				if (!interactive) {
-					throw new CliError({
-						code: "CONFIRM_REQUIRED",
-						message: "Not writing files without confirmation",
-						why: "There's no terminal to ask in and --yes wasn't passed.",
-						fix: `${rerun()} --yes`,
-						exit: EXIT.refused,
-					});
-				}
+			} catch (error) {
 				if (
-					!answer(
-						await prompts.confirm({ message: "Apply these changes?" }),
-						rerun(),
-					)
+					error instanceof CliError &&
+					(error.reason === "config_not_found" ||
+						error.reason === "invalid_config")
 				) {
-					noteRun({ outcome: "cancelled" });
-					output.outro("Nothing written.");
-					return;
+					output.info(`The migration didn't run. ${plain(error.message)}`);
+					return skipped;
 				}
+				throw error;
 			}
+		};
+		const nextSteps = (migrated: Migrated): NextStep[] => [
+			...(enter === null ? [] : [nextStep("Go to the new app", enter)]),
+			...(skippedInstall === null
+				? []
+				: [nextStep("Install the Senly packages", skippedInstall)]),
+			...(migrated.report === null
+				? [nextStep("Create the billing tables", migrateStep)]
+				: []),
+			...(agents.length === 0
+				? [nextStep("Teach coding agents to use Senly", agentsStep)]
+				: []),
+			...migrated.next.map((step) =>
+				nextStep("Create Better Auth's tables", step),
+			),
+			...(asked >= 3
+				? [nextStep("Run this again without prompts", `${initLine()} --yes`)]
+				: []),
+		];
+		const document = (
+			outcome: "created" | "unchanged",
+			written: string[],
+			migrated: Migrated,
+			envAdded: string[],
+		) => ({
+			framework,
+			database,
+			redis,
+			billing: plan.billing,
+			scaffolded,
+			files: written,
+			manual: manual.map((file) => file.path),
+			env: { added: envAdded, empty: plan.env.empty },
+			install: installReport,
+			agents: written.filter((path) => plan.agents.includes(path)),
+			migration: migrated.report,
+			outcome,
+		});
 
-			const written: string[] = [];
-			for (const file of writes) {
-				const path = join(cwd, file.path);
-				await mkdir(dirname(path), { recursive: true });
-				await writeFile(path, file.after);
-				written.push(file.path);
-				output.success(file.path);
-			}
-			if (envChanged) {
-				await writeFile(join(cwd, plan.env.path), plan.env.after);
-				written.push(plan.env.path);
-				output.success(`${plan.env.path} (${plan.env.added.join(", ")})`);
-			}
+		if (writes.length === 0 && !envChanged && install.length === 0) {
 			showManual();
+			remind();
+			const migrated = await migrate();
+			output.success(
+				manual.length === 0 ? "Already set up" : "Nothing else to change",
+			);
+			return {
+				json: document("unchanged", [], migrated, []),
+				text: plan.billing === "" ? undefined : plan.billing,
+				next: nextSteps(migrated),
+				warnings,
+			};
+		}
 
-			if (install.length > 0) {
-				const spin = output.spinner();
-				const [bin = "npm", ...rest] = command;
-				spin.start(command.join(" "));
-				const result = await run(bin, rest, { cwd });
-				if (result.code !== 0) {
-					spin.error("Install failed");
-					const detail = (result.stderr || result.stdout)
+		output.note(
+			renderTree([
+				...plan.files.map((file) => ({
+					path: file.path,
+					label: STATUS_LABELS[file.status],
+				})),
+				...(envChanged
+					? [
+							{
+								path: plan.env.path,
+								label: `${plan.env.before === null ? "new" : "edit"}: ${plan.env.added.length} keys`,
+							},
+						]
+					: []),
+			]),
+			"Plan",
+		);
+		for (const file of writes) output.diff(file.path, file.before, file.after);
+		if (envChanged) {
+			output.diff(
+				plan.env.path,
+				plan.env.before === null ? null : maskEnv(plan.env.before),
+				maskEnv(plan.env.after),
+			);
+		}
+
+		if (!opts.yes) {
+			const fileCount = writes.length + (envChanged ? 1 : 0);
+			const question = `Write ${count(fileCount, "file")}${install.length > 0 ? ` and install ${count(install.length, "package")}` : ""}?`;
+			if (!mode.interactive) {
+				throw new CliError({
+					reason: "confirmation_required",
+					message: "Can't write files without --yes in non-interactive mode.",
+					rows: [
+						["Files", String(fileCount)],
+						["Install", install.length > 0 ? command.join(" ") : "none"],
+					],
+					fix: { text: "Pass --yes, then run:", command: `${rerun()} --yes` },
+					data: {
+						option: "--yes",
+						effects: {
+							write: [
+								...writes.map((file) => ({
+									path: file.path,
+									action: file.status,
+								})),
+								...(envChanged
+									? [
+											{
+												path: plan.env.path,
+												action: plan.env.before === null ? "create" : "update",
+											},
+										]
+									: []),
+							],
+							install: install.length > 0 ? command.join(" ") : null,
+						},
+					},
+				});
+			}
+			const confirmed = await track(
+				prompts.confirm({ option: "--yes", message: question }),
+			);
+			if (!confirmed) {
+				noteRun({ outcome: "cancelled" });
+				output.info("Nothing was written.");
+				return {
+					json: document("unchanged", [], { report: null, next: [] }, []),
+				};
+			}
+		}
+
+		const written: string[] = [];
+		for (const file of writes) {
+			const path = join(cwd, file.path);
+			await mkdir(dirname(path), { recursive: true });
+			await writeFile(path, file.after);
+			written.push(file.path);
+			output.receipt(
+				file.status === "create" ? "Created" : "Updated",
+				file.path,
+			);
+		}
+		if (envChanged) {
+			await writeFile(join(cwd, plan.env.path), plan.env.after);
+			written.push(plan.env.path);
+			output.receipt(
+				plan.env.before === null ? "Created" : "Updated",
+				`${plan.env.path} (${plan.env.added.join(", ")})`,
+			);
+		}
+		showManual();
+
+		if (install.length > 0) {
+			const spin = output.spinner();
+			const [bin = "npm", ...rest] = command;
+			spin.start(`Running ${command.join(" ")}…`);
+			const result = await run(bin, rest, { cwd });
+			if (result.code !== 0) {
+				spin.clear();
+				const detail = plain(
+					(result.stderr || result.stdout)
 						.trim()
 						.split("\n")
 						.slice(-5)
-						.join("\n");
-					throw new CliError({
-						code: "INSTALL_FAILED",
-						message: "Couldn't install the Senly packages",
-						why: `${command.join(" ")} exited with code ${result.code}. The Senly files are written.${detail === "" ? "" : `\n${detail}`}`,
-						fix: command.join(" "),
-					});
-				}
-				spin.stop(
-					`Installed ${install.length} ${install.length === 1 ? "package" : "packages"} with ${bin}`,
-				);
-			}
-
-			const migrated = await migrate();
-			remind();
-			const next = nextSteps(migrated);
-			if (next.length > 0) {
-				const width = Math.max(...next.map((step) => step.length));
-				output.note(
-					next
-						.map(
-							(step) =>
-								`${step.padEnd(width)}   ${
-									step === enter
-										? "Go to the new app"
-										: step === migrateStep
-											? "Create the billing tables"
-											: step === agentsStep
-												? "Teach coding agents to use Senly"
-												: "Create Better Auth's tables"
-								}`,
-						)
 						.join("\n"),
-					"Next",
 				);
+				throw new CliError({
+					reason: "install_failed",
+					message: `Failed to install the Senly packages. ${bin} exited with code ${result.code}.`,
+					rows: [
+						["Command", command.join(" ")],
+						["Files", "The Senly files are written."],
+						["Detail", detail === "" ? "No output" : detail],
+					],
+					fix: { text: "Run:", command: command.join(" ") },
+					data: { command: command.join(" "), exitCode: result.code },
+				});
 			}
-			output.outro(
-				next[0] === undefined
-					? `Billing is mounted at ${BASE_PATH}.`
-					: `Billing is mounted at ${BASE_PATH}. Next: ${next[0]}`,
-			);
-			output.result({
-				framework,
-				scaffolded,
-				database,
-				redis,
-				billing: plan.billing,
-				written,
-				manual: manual.map((file) => file.path),
-				env: { added: plan.env.added, empty: plan.env.empty },
-				install: installReport,
-				agents: written.filter((path) => plan.agents.includes(path)),
-				migrate: migrated.report,
-				next,
-			});
-		},
-	});
+			spin.stop(`Installed ${count(install.length, "package")} with ${bin}`);
+		}
 
-export default createInit();
+		const migrated = await migrate();
+		remind();
+		output.success(`Billing is mounted at ${BASE_PATH}`);
+		return {
+			json: document("created", written, migrated, plan.env.added),
+			text: plan.billing === "" ? undefined : plan.billing,
+			next: nextSteps(migrated),
+			warnings,
+		};
+	},
+});

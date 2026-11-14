@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -10,17 +10,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderMigrationSQL } from "../../src/commands/generate";
 import { applyPlan } from "../../src/commands/migrate";
 import { CliError } from "../../src/core/errors";
-import { main, runCli } from "../../src/main";
 import { schema } from "../fixtures/migrate-app/schema";
 import { useNpxRunner } from "../npx-runner";
+import { type CliRun, fakePrompts, runMain } from "../support/cli";
 
 useNpxRunner();
-
-class ExitCalled extends Error {
-	constructor(readonly code: number) {
-		super(`process.exit(${code})`);
-	}
-}
 
 const BILLING = fileURLToPath(
 	new URL("../fixtures/migrate-app/billing.ts", import.meta.url),
@@ -28,49 +22,43 @@ const BILLING = fileURLToPath(
 
 let cwd: string;
 let data: string;
-let stdout: string[];
+let last: CliRun;
 
 beforeEach(async () => {
 	cwd = await mkdtemp(join(tmpdir(), "senly-migrate-"));
 	data = await mkdtemp(join(tmpdir(), "senly-migrate-db-"));
 	vi.stubEnv("SENLY_FIXTURE_DATA_DIR", data);
 	vi.stubEnv("SENLY_FIXTURE_BETTER_AUTH", "");
-	vi.spyOn(process.stdout, "write").mockImplementation((chunk) => {
-		stdout.push(String(chunk));
-		return true;
-	});
-	vi.spyOn(process.stderr, "write").mockImplementation(() => true);
-	vi.spyOn(process, "exit").mockImplementation((code) => {
-		throw new ExitCalled(Number(code));
-	});
 });
 
 afterEach(async () => {
-	vi.restoreAllMocks();
 	vi.unstubAllEnvs();
 	await rm(cwd, { recursive: true, force: true });
 	await rm(data, { recursive: true, force: true });
 });
 
-const run = async (...args: string[]): Promise<number> => {
-	stdout = [];
-	try {
-		await runCli(main, [...args, "--cwd", cwd, "--config", BILLING]);
-	} catch (error) {
-		if (error instanceof ExitCalled) return error.code;
-		throw error;
-	}
-	return -1;
+const run = async (
+	args: string[],
+	options?: Parameters<typeof runMain>[1],
+): Promise<number> => {
+	last = await runMain([...args, "--cwd", cwd, "--config", BILLING], options);
+	return last.code;
 };
 
-interface Document {
-	ok: boolean;
-	data?: Record<string, unknown>;
-	error?: { code: string; message: string; why: string; fix: string };
+interface ErrorDocument {
+	status: string;
+	reason: string;
+	message: string;
+	next: { command: string; argv: string[]; when: string }[];
+	data: Record<string, unknown>;
 }
 
-const json = (): Document => JSON.parse(stdout.join(""));
-const data$ = (): Record<string, unknown> => json().data ?? {};
+const stdoutJson = (): Record<string, any> => JSON.parse(last.stdout);
+const migration = (): Record<string, any> => stdoutJson().migration;
+const failure = (): ErrorDocument => {
+	const lines = last.stderr.trim().split("\n");
+	return JSON.parse(lines.at(-1) ?? "");
+};
 
 const withDb = async <T>(fn: (db: PGlite) => Promise<T>): Promise<T> => {
 	const db = new PGlite(data);
@@ -92,43 +80,55 @@ const tables = (): Promise<string[]> =>
 
 describe("migrate", () => {
 	it("creates the tables with --yes, then reports up to date", async () => {
-		expect(await run("migrate", "--yes", "--json")).toBe(0);
-		const first = data$();
-		expect(first.upToDate).toBe(false);
-		expect(first.applied).toBeGreaterThan(0);
+		expect(await run(["migrate", "--yes", "--json"])).toBe(0);
+		expect(stdoutJson().outcome).toBe("applied");
+		expect(migration().upToDate).toBe(false);
+		expect(migration().applied).toBeGreaterThan(0);
 		expect(await tables()).toEqual(
 			expect.arrayContaining(["customers", "ledger_entries"]),
 		);
 
-		expect(await run("migrate", "--yes")).toBe(0);
-		expect(stdout.join("")).toContain("Already up to date");
-		expect(await run("migrate", "--json")).toBe(0);
-		expect(data$()).toMatchObject({ upToDate: true, applied: 0 });
+		expect(await run(["migrate", "--yes"])).toBe(0);
+		expect(last.stdout).toBe("");
+		expect(last.stderr).toContain("Database is up to date");
+		expect(await run(["migrate", "--json"])).toBe(0);
+		expect(stdoutJson().outcome).toBe("unchanged");
+		expect(migration()).toMatchObject({ upToDate: true, applied: 0 });
+	}, 60_000);
+
+	it("keeps stdout empty and writes the receipt and plan to stderr", async () => {
+		expect(await run(["migrate", "--yes"])).toBe(0);
+		expect(last.stdout).toBe("");
+		expect(last.stderr).toMatch(/Applied\s+\d+ changes?/);
+		expect(last.stderr).not.toMatch(/successfully|please|!\s*$/im);
 	}, 60_000);
 
 	it("prints the plan grouped by table and changes nothing with --dry-run", async () => {
-		expect(await run("migrate", "--dry-run")).toBe(0);
-		const text = stdout.join("");
+		expect(await run(["migrate", "--dry-run"])).toBe(0);
+		expect(last.stdout).toBe("");
+		const text = last.stderr;
 		expect(text).toMatch(/changes across 2 tables/);
 		expect(text).toContain('create table "customers"');
 		expect(text).toContain("Record Senly's tables in senly_tables");
-		expect(text).toContain("Dry run: nothing was changed.");
+		expect(text).toContain("Dry run. Nothing was changed.");
 		expect(await tables()).toEqual([]);
 		expect(await readdir(cwd)).toEqual([]);
+		expect(await run(["migrate", "--dry-run", "--json"])).toBe(0);
+		expect(stdoutJson().outcome).toBe("planned");
 	}, 60_000);
 
 	it("records Senly's tables as one change in a database migrated before the record existed", async () => {
-		expect(await run("migrate", "--yes")).toBe(0);
+		expect(await run(["migrate", "--yes"])).toBe(0);
 		await withDb((db) => db.exec(`drop table "senly_tables";`));
 
-		expect(await run("migrate", "--dry-run")).toBe(0);
-		const text = stdout.join("");
+		expect(await run(["migrate", "--dry-run"])).toBe(0);
+		const text = last.stderr;
 		expect(text).toMatch(/\b1 change\b(?! across)/);
 		expect(text).toContain("Record Senly's tables in senly_tables");
 		expect(text).not.toContain('create table "customers"');
 
-		expect(await run("migrate", "--yes", "--json")).toBe(0);
-		expect(data$()).toMatchObject({ upToDate: false, applied: 1 });
+		expect(await run(["migrate", "--yes", "--json"])).toBe(0);
+		expect(migration()).toMatchObject({ upToDate: false, applied: 1 });
 		const owners = await withDb(
 			async (db) =>
 				(
@@ -141,39 +141,84 @@ describe("migrate", () => {
 			{ table_name: "customers", owner: "app" },
 			{ table_name: "ledger_entries", owner: "app" },
 		]);
-		expect(await run("migrate", "--json")).toBe(0);
-		expect(data$().upToDate).toBe(true);
+		expect(await run(["migrate", "--json"])).toBe(0);
+		expect(migration().upToDate).toBe(true);
 	}, 60_000);
 
 	it("refuses without --yes when there's no terminal to ask in", async () => {
-		expect(await run("migrate", "--json")).toBe(3);
-		expect(json()).toMatchObject({
-			ok: false,
-			error: { code: "CONFIRM_REQUIRED" },
+		expect(await run(["migrate", "--json"])).toBe(2);
+		expect(last.stdout).toBe("");
+		const document = failure();
+		expect(document).toMatchObject({
+			status: "action_required",
+			reason: "confirmation_required",
 		});
-		expect(json().error?.fix).toMatch(/^npx @senly\/cli migrate .*--yes$/);
+		expect(document.data.option).toBe("--yes");
+		expect(document.data.effects).toEqual(
+			expect.arrayContaining([
+				expect.stringContaining('create table "customers"'),
+			]),
+		);
+		expect(document.next[0]?.command).toMatch(
+			/^npx @senly\/cli migrate .*--yes$/,
+		);
 		expect(await tables()).toEqual([]);
 	}, 60_000);
 
-	it("keeps exit 3 when closing the database fails afterwards", async () => {
-		vi.stubEnv("SENLY_FIXTURE_CLOSE_FAILS", "1");
-		expect(await run("migrate", "--json")).toBe(3);
-		expect(json().error?.code).toBe("CONFIRM_REQUIRED");
+	it("names --yes when --non-interactive and in CI", async () => {
+		expect(await run(["migrate", "--non-interactive"])).toBe(2);
+		expect(last.stdout).toBe("");
+		expect(last.stderr).toContain("--yes");
+		expect(await run(["migrate"], { env: { CI: "1" } })).toBe(2);
+		expect(last.stderr).toContain("--yes");
+		expect(await tables()).toEqual([]);
 	}, 60_000);
 
-	it("holds back data loss with exit 3 until --accept-data-loss", async () => {
-		expect(await run("migrate", "--yes")).toBe(0);
+	it("asks on a terminal and applies on yes", async () => {
+		const { prompts, asked } = fakePrompts([true]);
+		expect(await run(["migrate"], { terminal: true, prompts })).toBe(0);
+		expect(asked).toHaveLength(1);
+		expect(asked[0]?.kind).toBe("confirm");
+		expect(await tables()).toContain("customers");
+	}, 60_000);
+
+	it("exits 130 and changes nothing when the answer is no", async () => {
+		const { prompts } = fakePrompts([false]);
+		expect(await run(["migrate"], { terminal: true, prompts })).toBe(130);
+		expect(last.stdout).toBe("");
+		expect(await tables()).toEqual([]);
+	}, 60_000);
+
+	it("keeps exit 2 when closing the database fails afterwards", async () => {
+		vi.stubEnv("SENLY_FIXTURE_CLOSE_FAILS", "1");
+		expect(await run(["migrate", "--json"])).toBe(2);
+		expect(failure().reason).toBe("confirmation_required");
+	}, 60_000);
+
+	it("rejects an unknown option with exit 2", async () => {
+		expect(await run(["migrate", "--yess"])).toBe(2);
+		expect(last.stdout).toBe("");
+		expect(last.stderr).toContain("Unknown option");
+		expect(last.stderr.match(/--yes\b/g)?.length ?? 0).toBeLessThanOrEqual(2);
+	}, 60_000);
+
+	it("holds back data loss with exit 2 until --accept-data-loss", async () => {
+		expect(await run(["migrate", "--yes"])).toBe(0);
 		await withDb((db) =>
 			db.exec(`alter table "customers" add column "nickname" text;`),
 		);
 
-		expect(await run("migrate", "--yes", "--json")).toBe(3);
-		const { error } = json();
-		expect(error?.code).toBe("DATA_LOSS_REFUSED");
-		expect(error?.why).toContain("customers.nickname");
-		expect(error?.fix).toMatch(/--accept-data-loss$/);
+		expect(await run(["migrate", "--yes", "--json"])).toBe(2);
+		expect(last.stdout).toBe("");
+		const document = failure();
+		expect(document.reason).toBe("confirmation_required");
+		expect(JSON.stringify(document.data.refusals)).toContain("nickname");
+		expect(document.next[0]?.command).toMatch(/--accept-data-loss$/);
 
-		expect(await run("migrate", "--yes", "--accept-data-loss")).toBe(0);
+		expect(await run(["migrate", "--yes"])).toBe(2);
+		expect(last.stderr).toContain("customers.nickname");
+
+		expect(await run(["migrate", "--yes", "--accept-data-loss"])).toBe(0);
 		const columns = await withDb(
 			async (db) =>
 				(
@@ -186,16 +231,15 @@ describe("migrate", () => {
 	}, 60_000);
 
 	it("adds an enum label before the statements that use it", async () => {
-		expect(await run("migrate", "--yes")).toBe(0);
+		expect(await run(["migrate", "--yes"])).toBe(0);
 		await withDb((db) =>
 			db.exec(
 				`alter table "customers" drop column "status"; drop type "customer_status"; create type "customer_status" as enum ('active');`,
 			),
 		);
 
-		expect(await run("migrate", "--yes", "--json")).toBe(0);
-		const statements = data$().statements;
-		expect(JSON.stringify(statements)).toMatch(/add value/i);
+		expect(await run(["migrate", "--yes", "--json"])).toBe(0);
+		expect(JSON.stringify(migration().statements)).toMatch(/add value/i);
 		const labels = await withDb(
 			async (db) =>
 				(
@@ -205,64 +249,66 @@ describe("migrate", () => {
 				).rows,
 		);
 		expect(labels.map((row) => row.enumlabel)).toEqual(["active", "archived"]);
-		expect(await run("migrate", "--json")).toBe(0);
-		expect(data$().upToDate).toBe(true);
+		expect(await run(["migrate", "--json"])).toBe(0);
+		expect(migration().upToDate).toBe(true);
 	}, 60_000);
 
 	it("doesn't offer --accept-data-loss for a change it can't make even then", async () => {
-		expect(await run("migrate", "--yes")).toBe(0);
+		expect(await run(["migrate", "--yes"])).toBe(0);
 		await withDb((db) =>
 			db.exec(`alter table "customers" drop column "email";`),
 		);
 
 		for (const flags of [[], ["--accept-data-loss"]]) {
-			expect(await run("migrate", "--yes", "--json", ...flags)).toBe(3);
-			const { error } = json();
-			expect(error?.code).toBe("MIGRATION_BLOCKED");
-			expect(error?.why).toContain("email");
-			expect(error?.fix).toMatch(/^make the change above/);
+			expect(await run(["migrate", "--yes", "--json", ...flags])).toBe(1);
+			const document = failure();
+			expect(document.reason).toBe("migration_blocked");
+			expect(JSON.stringify(document.data.refusals)).toContain("email");
+			expect(document.next).toHaveLength(1);
 		}
 	}, 60_000);
 
 	it("blocks an index whose name another table holds, naming both", async () => {
-		expect(await run("migrate", "--yes")).toBe(0);
+		expect(await run(["migrate", "--yes"])).toBe(0);
 		await withDb((db) =>
 			db.exec(
 				`drop index "ledger_entries_customer_idx"; create table "legacy_entries" ("customer_id" uuid); create index "ledger_entries_customer_idx" on "legacy_entries" ("customer_id");`,
 			),
 		);
+		const reason = `The index "ledger_entries_customer_idx" cannot be created: "ledger_entries_customer_idx" already names an index on "legacy_entries", and PostgreSQL table and index names are unique per schema. Rename the index in the schema, or rename or drop the one in the database.`;
 
 		for (const flags of [[], ["--accept-data-loss"]]) {
-			expect(await run("migrate", "--yes", "--json", ...flags)).toBe(3);
-			const { error } = json();
-			expect(error?.code).toBe("MIGRATION_BLOCKED");
-			expect(error?.why).toBe(
-				`ledger_entries: The index "ledger_entries_customer_idx" cannot be created: "ledger_entries_customer_idx" already names an index on "legacy_entries", and PostgreSQL table and index names are unique per schema. Rename the index in the schema, or rename or drop the one in the database.`,
-			);
+			expect(await run(["migrate", "--yes", "--json", ...flags])).toBe(1);
+			const document = failure();
+			expect(document.reason).toBe("migration_blocked");
+			expect(document.data.refusals).toEqual([
+				{ table: "ledger_entries", column: null, reason },
+			]);
 		}
-		expect(await run("migrate", "--yes")).toBe(3);
-		expect(stdout.join("")).toContain(
-			`ledger_entries: The index "ledger_entries_customer_idx" cannot be created`,
-		);
+		expect(await run(["migrate", "--yes"])).toBe(1);
+		expect(last.stdout).toBe("");
+		expect(last.stderr).toContain(reason);
 	}, 60_000);
 
 	it("blocks a table that looks like a rename of one the schema no longer has, even with --accept-data-loss", async () => {
-		expect(await run("migrate", "--yes")).toBe(0);
+		expect(await run(["migrate", "--yes"])).toBe(0);
 		await withDb((db) =>
 			db.exec(
 				`alter table "customers" rename to "clients"; alter index "customers_pkey" rename to "clients_pkey"; alter index "customers_email_unique" rename to "clients_email_unique";`,
 			),
 		);
-		const why = `customers: "clients" in the database has the same columns as "customers", which this migration would create empty, so this looks like a rename. Rename the table by hand with ALTER TABLE "clients" RENAME TO "customers"; or, if nothing uses "clients", drop it by hand.`;
+		const reason = `"clients" in the database has the same columns as "customers", which this migration would create empty, so this looks like a rename. Rename the table by hand with ALTER TABLE "clients" RENAME TO "customers"; or, if nothing uses "clients", drop it by hand.`;
 
 		for (const flags of [[], ["--accept-data-loss"]]) {
-			expect(await run("migrate", "--yes", "--json", ...flags)).toBe(3);
-			const { error } = json();
-			expect(error?.code).toBe("MIGRATION_BLOCKED");
-			expect(error?.why).toBe(why);
+			expect(await run(["migrate", "--yes", "--json", ...flags])).toBe(1);
+			const document = failure();
+			expect(document.reason).toBe("migration_blocked");
+			expect(document.data.refusals).toEqual([
+				{ table: "customers", column: null, reason },
+			]);
 		}
-		expect(await run("migrate", "--yes")).toBe(3);
-		expect(stdout.join("")).toContain(why);
+		expect(await run(["migrate", "--yes"])).toBe(1);
+		expect(last.stderr).toContain(reason);
 		expect(await tables()).toEqual([
 			"clients",
 			"ledger_entries",
@@ -271,11 +317,14 @@ describe("migrate", () => {
 	}, 60_000);
 
 	describe("--rename", () => {
-		const renameByHand = (): Promise<void> =>
-			withDb((db) => db.exec(`alter table "customers" rename to "clients";`));
+		const renameByHand = async (): Promise<void> => {
+			await withDb((db) =>
+				db.exec(`alter table "customers" rename to "clients";`),
+			);
+		};
 
 		it("applies the rename before the registry update and keeps the rows", async () => {
-			expect(await run("migrate", "--yes")).toBe(0);
+			expect(await run(["migrate", "--yes"])).toBe(0);
 			await withDb((db) =>
 				db.exec(
 					`insert into "customers" ("id", "email") values ('00000000-0000-4000-8000-000000000001', 'a@example.com');`,
@@ -284,22 +333,22 @@ describe("migrate", () => {
 			await renameByHand();
 
 			expect(
-				await run(
+				await run([
 					"migrate",
 					"--dry-run",
 					"--json",
 					"--rename",
 					"clients=customers",
-				),
+				]),
 			).toBe(0);
-			const planned = data$().statements as { sql: string; kind: string }[];
+			const planned = migration().statements as { sql: string; kind: string }[];
 			expect(planned[0]).toMatchObject({
 				sql: `ALTER TABLE "clients" RENAME TO "customers";`,
 				kind: "alter",
 			});
 
 			expect(
-				await run("migrate", "--yes", "--rename", "clients=customers"),
+				await run(["migrate", "--yes", "--rename", "clients=customers"]),
 			).toBe(0);
 			expect(await tables()).toEqual([
 				"customers",
@@ -319,24 +368,27 @@ describe("migrate", () => {
 				{ table_name: "customers" },
 				{ table_name: "ledger_entries" },
 			]);
-			expect(await run("migrate", "--json")).toBe(0);
-			expect(data$().upToDate).toBe(true);
+			expect(await run(["migrate", "--json"])).toBe(0);
+			expect(migration().upToDate).toBe(true);
 		}, 60_000);
 
 		it("puts the rename in a generated migration file", async () => {
-			expect(await run("migrate", "--yes")).toBe(0);
+			expect(await run(["migrate", "--yes"])).toBe(0);
 			await renameByHand();
 
 			expect(
-				await run(
+				await run([
 					"generate",
 					"--yes",
 					"--json",
 					"--rename",
 					"clients=customers",
-				),
+				]),
 			).toBe(0);
-			const content = await readFile(join(cwd, String(data$().file)), "utf8");
+			const content = await readFile(
+				join(cwd, String(migration().path)),
+				"utf8",
+			);
 			expect(content).toContain(`ALTER TABLE "clients" RENAME TO "customers";`);
 			expect(await tables()).toEqual([
 				"clients",
@@ -346,26 +398,25 @@ describe("migrate", () => {
 		}, 60_000);
 
 		it("rejects a pair that matches no refused rename and names it", async () => {
-			expect(await run("migrate", "--yes")).toBe(0);
+			expect(await run(["migrate", "--yes"])).toBe(0);
 			await renameByHand();
 
 			expect(
-				await run(
+				await run([
 					"migrate",
 					"--yes",
 					"--json",
 					"--rename",
 					"ledger_entries=customers",
-				),
-			).toBe(3);
-			const { error } = json();
-			expect(error?.code).toBe("RENAME_NOT_MATCHED");
-			expect(error?.message).toBe(
-				"--rename ledger_entries=customers matches no table to rename",
-			);
-			expect(error?.why).toContain(
-				`The rename of "ledger_entries" to "customers" matches no table this migration refuses to rename`,
-			);
+				]),
+			).toBe(2);
+			const document = failure();
+			expect(document.reason).toBe("rename_not_matched");
+			expect(document.message).toContain("ledger_entries");
+			expect(document.data).toEqual({
+				from: "ledger_entries",
+				to: "customers",
+			});
 			expect(await tables()).toEqual([
 				"clients",
 				"ledger_entries",
@@ -375,23 +426,25 @@ describe("migrate", () => {
 
 		it("rejects a value that is not old=new with exit 2", async () => {
 			expect(
-				await run("migrate", "--yes", "--json", "--rename", "clients"),
+				await run(["migrate", "--yes", "--json", "--rename", "clients"]),
 			).toBe(2);
-			expect(json().error?.code).toBe("INVALID_RENAME");
+			expect(failure().reason).toBe("invalid_rename");
 			expect(await tables()).toEqual([]);
 		}, 60_000);
 	});
 
 	it("blocks a table the schema renamed from one Senly recorded, even with a column change", async () => {
-		expect(await run("migrate", "--yes")).toBe(0);
+		expect(await run(["migrate", "--yes"])).toBe(0);
 		vi.stubEnv("SENLY_FIXTURE_RENAMED", "1");
-		const why = `clients: "customers" in the database belongs to the application, which no longer declares it and would get "clients" created empty, so this looks like a rename. Rename the table by hand with ALTER TABLE "customers" RENAME TO "clients"; or, if nothing uses "customers", drop it by hand.`;
+		const reason = `"customers" in the database belongs to the application, which no longer declares it and would get "clients" created empty, so this looks like a rename. Rename the table by hand with ALTER TABLE "customers" RENAME TO "clients"; or, if nothing uses "customers", drop it by hand.`;
 
 		for (const flags of [[], ["--accept-data-loss"]]) {
-			expect(await run("migrate", "--yes", "--json", ...flags)).toBe(3);
-			const { error } = json();
-			expect(error?.code).toBe("MIGRATION_BLOCKED");
-			expect(error?.why).toBe(why);
+			expect(await run(["migrate", "--yes", "--json", ...flags])).toBe(1);
+			const document = failure();
+			expect(document.reason).toBe("migration_blocked");
+			expect(document.data.refusals).toEqual([
+				{ table: "clients", column: null, reason },
+			]);
 		}
 		expect(await tables()).toEqual([
 			"customers",
@@ -402,12 +455,18 @@ describe("migrate", () => {
 
 	it("prints Better Auth's own migrate command when the plugin is configured", async () => {
 		vi.stubEnv("SENLY_FIXTURE_BETTER_AUTH", "1");
-		expect(await run("migrate", "--dry-run")).toBe(0);
-		const text = stdout.join("");
-		expect(text).toContain("Better Auth manages its own tables");
-		expect(text).toContain("npx auth@latest migrate");
-		expect(await run("migrate", "--dry-run", "--json")).toBe(0);
-		expect(data$().next).toEqual(["npx auth@latest migrate"]);
+		await writeFile(join(cwd, "package-lock.json"), "{}");
+		expect(await run(["migrate", "--dry-run"])).toBe(0);
+		expect(last.stdout).toBe("");
+		expect(last.stderr).toContain("Better Auth manages its own tables");
+		expect(last.stderr).toContain("npx auth@latest migrate");
+		expect(await run(["migrate", "--dry-run", "--json"])).toBe(0);
+		expect(stdoutJson().next).toEqual([
+			expect.objectContaining({
+				command: "npx auth@latest migrate",
+				argv: ["npx", "auth@latest", "migrate"],
+			}),
+		]);
 	}, 60_000);
 });
 
@@ -424,11 +483,11 @@ describe("generate", () => {
 			}),
 		);
 
-		expect(await run("generate", "--yes", "--json")).toBe(0);
-		const result = data$();
-		const file = String(result.file);
+		expect(await run(["generate", "--yes", "--json"])).toBe(0);
+		const file = String(migration().path);
+		expect(stdoutJson().outcome).toBe("created");
 		expect(file).toMatch(/^senly\/migrations\/\d{14}_create_tables\.sql$/);
-		expect(result.statements).toEqual(plan.statements);
+		expect(migration().statements).toEqual(plan.statements);
 		expect(await readdir(join(cwd, "senly/migrations"))).toHaveLength(1);
 		expect(await readFile(join(cwd, file), "utf8")).toBe(
 			renderMigrationSQL(plan, "postgres"),
@@ -436,9 +495,25 @@ describe("generate", () => {
 		expect(await tables()).toEqual([]);
 	}, 60_000);
 
+	it("prints only the file path on stdout", async () => {
+		expect(await run(["generate", "--yes"])).toBe(0);
+		expect(last.stdout).toMatch(
+			/^senly\/migrations\/\d{14}_create_tables\.sql\n$/,
+		);
+		expect(last.stderr).toMatch(/Created\s+senly\/migrations\//);
+	}, 60_000);
+
+	it("refuses without --yes when there's no terminal to ask in", async () => {
+		expect(await run(["generate", "--json"])).toBe(2);
+		expect(last.stdout).toBe("");
+		expect(failure().reason).toBe("confirmation_required");
+		expect(failure().data.option).toBe("--yes");
+		expect(await readdir(cwd)).toEqual([]);
+	}, 60_000);
+
 	it("honours --out and --name", async () => {
 		expect(
-			await run(
+			await run([
 				"generate",
 				"--yes",
 				"--json",
@@ -446,33 +521,37 @@ describe("generate", () => {
 				"db/sql",
 				"--name",
 				"First Run",
-			),
+			]),
 		).toBe(0);
-		expect(data$().file).toMatch(/^db\/sql\/\d{14}_first_run\.sql$/);
-		expect(await run("generate", "--yes", "--json", "--out", "exact.sql")).toBe(
-			0,
-		);
-		expect(data$().file).toBe("exact.sql");
+		expect(migration().path).toMatch(/^db\/sql\/\d{14}_first_run\.sql$/);
+		expect(
+			await run(["generate", "--yes", "--json", "--out", "exact.sql"]),
+		).toBe(0);
+		expect(migration().path).toBe("exact.sql");
 	}, 60_000);
 
 	it("writes no file when the database is up to date", async () => {
-		expect(await run("migrate", "--yes")).toBe(0);
-		expect(await run("generate", "--yes", "--json")).toBe(0);
-		expect(data$()).toEqual({ file: null, statements: [], existing: false });
+		expect(await run(["migrate", "--yes"])).toBe(0);
+		expect(await run(["generate", "--yes", "--json"])).toBe(0);
+		expect(stdoutJson()).toEqual({
+			migration: { path: null, statements: [] },
+			outcome: "unchanged",
+		});
 		expect(await readdir(cwd)).toEqual([]);
 	}, 60_000);
 
 	it("points at the file it already wrote instead of writing the same plan twice", async () => {
-		expect(await run("generate", "--yes", "--json")).toBe(0);
-		const first = String(data$().file);
-		expect(data$().existing).toBe(false);
+		expect(await run(["generate", "--yes", "--json"])).toBe(0);
+		const first = String(migration().path);
 
-		expect(await run("generate", "--yes", "--json")).toBe(0);
-		expect(data$()).toMatchObject({ file: first, existing: true });
+		expect(await run(["generate", "--yes", "--json"])).toBe(0);
+		expect(stdoutJson().outcome).toBe("unchanged");
+		expect(migration().path).toBe(first);
 		expect(await readdir(join(cwd, "senly/migrations"))).toHaveLength(1);
 
-		expect(await run("generate", "--yes")).toBe(0);
-		expect(stdout.join("")).toContain(`Already generated: ${first}`);
+		expect(await run(["generate", "--yes"])).toBe(0);
+		expect(last.stdout).toBe(`${first}\n`);
+		expect(last.stderr).toContain(`Already written`);
 	}, 60_000);
 });
 
@@ -553,7 +632,7 @@ describe("applyPlan", () => {
 	};
 
 	it.each(["set timezone = 'UTC';", "begin", "commit"])(
-		"reports a failing %s as MIGRATION_FAILED",
+		"reports a failing %s as migration_failed",
 		async (failing) => {
 			const log: string[] = [];
 			const error = await capture(
@@ -565,12 +644,13 @@ describe("applyPlan", () => {
 					"npx @senly/cli migrate",
 				),
 			);
-			expect(error.code).toBe("MIGRATION_FAILED");
-			expect(error.why).toContain(`${failing} broke`);
-			expect(error.why).toContain("Nothing was changed");
-			expect(error.fix).toBe(
-				"fix the error above, then run npx @senly/cli migrate",
-			);
+			expect(error.reason).toBe("migration_failed");
+			expect(error.rows).toContainEqual(["Cause", `${failing} broke`]);
+			expect(error.rows).toContainEqual(["State", "Nothing was changed."]);
+			expect(error.fix).toEqual({
+				text: "Fix the error above, then run:",
+				command: "npx @senly/cli migrate",
+			});
 			if (failing === "commit") expect(log.at(-1)).toBe("rollback");
 		},
 	);
@@ -586,7 +666,10 @@ describe("applyPlan", () => {
 				"npx @senly/cli migrate",
 			),
 		);
-		expect(error.code).toBe("MIGRATION_FAILED");
-		expect(error.why).toContain("1 of 2 changes are in place");
+		expect(error.reason).toBe("migration_failed");
+		expect(error.rows).toContainEqual([
+			"State",
+			expect.stringContaining("1 of 2 changes are in place"),
+		]);
 	});
 });

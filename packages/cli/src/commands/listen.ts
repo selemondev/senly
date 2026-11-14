@@ -1,8 +1,6 @@
-import { resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { findWebhookSecretProblem } from "@senly/webhooks";
-import { defineCommand } from "citty";
 
 import { discoverConfig } from "../core/config";
 import {
@@ -17,17 +15,17 @@ import {
 	shorten,
 	withSpinner,
 } from "../core/dev-app";
-import { CliError, EXIT } from "../core/errors";
-import { sharedArgs } from "../core/flags";
-import { createOutput } from "../core/output";
+import { canceled, CliError } from "../core/errors";
+import { plain } from "../core/redact";
 import { cli, quote } from "../core/runner";
 import { createSseParser } from "../core/sse";
 import { noteRun } from "../core/telemetry";
+import { defineCommand } from "../framework/command";
+import { t } from "../framework/schema";
 import { forwardEvents } from "./listen-forward";
 
 type Fields = Record<string, unknown>;
 
-/** Pause and attempt limit for reconnecting a dropped event stream. */
 export const reconnect = { delayMs: 1000, attempts: 10 };
 
 const LABEL_WIDTH = 19;
@@ -222,18 +220,25 @@ const formatEvent = (event: string, fields: Fields): string => {
 const rejectStatus = (app: DevApp, response: Response): void => {
 	if (response.status === 401) {
 		throw new CliError({
-			code: "SECRET_REJECTED",
-			message: "The app rejected the instance secret",
-			why: "SENLY_WEBHOOK_SECRET here doesn't match the secret the app runs with.",
-			fix: `set SENLY_WEBHOOK_SECRET in .env to the app's secret, then run ${app.rerun}`,
+			reason: "secret_rejected",
+			message:
+				"Can't open the event stream. The app rejected the instance secret.",
+			rows: [
+				["Needs", "SENLY_WEBHOOK_SECRET in .env to match the app's secret"],
+			],
+			fix: { text: "Set the secret in .env, then run:", command: app.rerun },
 		});
 	}
 	if (response.status === 404) {
 		throw new CliError({
-			code: "EVENTS_UNAVAILABLE",
-			message: "The app isn't streaming payment events",
-			why: "The event stream only runs when the app's NODE_ENV is development.",
-			fix: `restart the dev server with NODE_ENV=development, then run ${app.rerun}`,
+			reason: "events_unavailable",
+			message:
+				"Can't open the event stream. The app isn't streaming payment events.",
+			rows: [["Needs", "NODE_ENV=development on the app"]],
+			fix: {
+				text: "Restart the dev server with NODE_ENV=development, then run:",
+				command: app.rerun,
+			},
 		});
 	}
 };
@@ -247,118 +252,160 @@ const forwardTarget = (raw: string, rerun: string): string => {
 	}
 	if (url?.protocol !== "http:" && url?.protocol !== "https:") {
 		throw new CliError({
-			code: "INVALID_FORWARD_URL",
-			message: `Can't forward events to ${raw}`,
-			why: "--forward-to takes an http or https URL, such as the app's webhook route.",
-			fix: `${rerun} --forward-to http://localhost:3000/webhooks`,
-			exit: EXIT.usage,
+			reason: "invalid_url",
+			message: `Can't forward events to ${plain(raw)}. It isn't an http or https URL.`,
+			rows: [
+				[
+					"Expected",
+					"an http or https URL, such as http://localhost:3000/webhooks",
+				],
+			],
+			fix: {
+				text: "Run:",
+				command: `${rerun} --forward-to http://localhost:3000/webhooks`,
+			},
+			data: { url: plain(raw) },
 		});
 	}
 	return raw;
 };
 
+const watchInterrupt = () => {
+	const controller = new AbortController();
+	const stop = (): void => {
+		noteRun({ interrupted: true });
+		controller.abort();
+	};
+	process.once("SIGINT", stop);
+	return {
+		signal: controller.signal,
+		release: () => {
+			process.off("SIGINT", stop);
+		},
+	};
+};
+
 export default defineCommand({
-	meta: {
-		name: "listen",
-		description:
-			"Stream the local app's payment events, or forward its events to a local URL",
-	},
-	args: {
-		...sharedArgs,
+	name: "listen",
+	summary: "Forward webhook events to the app",
+	options: {
 		url: {
 			type: "string",
-			description: "URL of the running app (default: baseURL from the config)",
-			valueHint: "url",
+			hint: "<URL>",
+			summary: "Use this app URL instead of baseURL from the billing file",
 		},
 		"forward-to": {
 			type: "string",
-			description:
-				"Send each new event to this URL, signed like a webhook delivery",
-			valueHint: "url",
+			hint: "<URL>",
+			summary: "Send each new event to this URL, signed like a delivery",
 		},
 		secret: {
 			type: "string",
-			description:
-				"Secret that signs forwarded events, such as a webhook endpoint's whsec_ secret (default: SENLY_WEBHOOK_SECRET)",
-			valueHint: "whsec_...",
+			hint: "<VALUE>",
+			summary: "Sign forwarded events with this whsec_ secret",
 		},
 	},
-	run: async ({ args }) => {
-		const output = createOutput({ json: args.json });
-		const forwardTo = args["forward-to"];
+	examples: [
+		"npx @senly/cli listen",
+		"npx @senly/cli listen --forward-to http://localhost:3000/webhooks",
+		"npx @senly/cli listen --json --url http://localhost:3000",
+	],
+	notes: [
+		"Prints one line per event on stderr; with --json, one JSON object per line on stdout.",
+		"Runs until Ctrl+C, then exits 130.",
+	],
+	context: ["billing-file", "app"],
+	result: t.object({
+		event: t.string("Event type, listening, forwarded or forward_failed"),
+		id: t.optional(t.string("Event id")),
+		at: t.optional(t.string("Event time")),
+		type: t.optional(t.string("Forwarded event type")),
+		status: t.optional(t.integer("HTTP status of the forward target")),
+		latencyMs: t.optional(t.number("Time the target took")),
+		error: t.optional(t.any("Failure of the forward or of the payment")),
+		callbackUrl: t.optional(t.string("Public callback URL")),
+		forwardTo: t.optional(t.string("Forward target URL")),
+	}),
+	run: async ({ options, cwd, output }) => {
+		const forwardTo = options["forward-to"];
 		if (forwardTo !== undefined) {
 			const target = forwardTarget(forwardTo, cli("listen"));
-			output.intro("Forward events");
-			const loaded = await discoverConfig({
-				cwd: resolve(args.cwd ?? process.cwd()),
-				config: args.config,
-			});
+			const loaded = await discoverConfig({ cwd, config: options.config });
 			const app = resolveDevApp(loaded, {
-				url: args.url,
+				url: options.url,
 				rerun: `${cli("listen")} --forward-to ${quote(forwardTo)}`,
 			});
-			const secret = args.secret ?? app.secret;
+			const secret = options.secret ?? app.secret;
 			if (secret === undefined) {
 				throw new CliError({
-					code: "SECRET_MISSING",
-					message: "No signing secret found",
-					why: "Forwarded events are signed with --secret, or with SENLY_WEBHOOK_SECRET, the app's instance secret.",
-					fix: `add SENLY_WEBHOOK_SECRET to .env, or run ${app.rerun} --secret whsec_...`,
+					reason: "missing_secret",
+					message: "Can't sign forwarded events. No signing secret found.",
+					rows: [["Looked in", "--secret, SENLY_WEBHOOK_SECRET"]],
+					fix: {
+						text: "Pass the secret:",
+						command: `${app.rerun} --secret whsec_...`,
+					},
 				});
 			}
 			const problem = findWebhookSecretProblem(secret);
 			if (problem !== undefined) {
-				const source =
-					args.secret === undefined ? "The app's instance secret" : "--secret";
+				const own = options.secret !== undefined;
 				throw new CliError({
-					code: "SECRET_INVALID",
-					message: "The signing secret isn't valid",
-					why: `${source} ${problem}, so it can't sign forwarded events.`,
-					fix:
-						args.secret === undefined
-							? `set SENLY_WEBHOOK_SECRET in .env to the app's whsec_ secret, then run ${app.rerun}`
-							: `${app.rerun} --secret whsec_...`,
+					reason: "invalid_secret",
+					message:
+						"Can't sign forwarded events. The signing secret isn't valid.",
+					rows: [
+						[
+							"Cause",
+							`${own ? "--secret" : "The app's instance secret"} ${problem}`,
+						],
+					],
+					fix: own
+						? {
+								text: "Pass a valid secret:",
+								command: `${app.rerun} --secret whsec_...`,
+							}
+						: {
+								text: "Set SENLY_WEBHOOK_SECRET in .env to the app's whsec_ secret, then run:",
+								command: app.rerun,
+							},
 				});
 			}
-			const controller = new AbortController();
-			const stop = (): void => {
-				noteRun({ interrupted: true });
-				controller.abort();
-			};
-			process.once("SIGINT", stop);
+			const interrupt = watchInterrupt();
 			try {
 				await forwardEvents({
 					app,
 					output,
 					target,
 					secret,
-					signal: controller.signal,
+					signal: interrupt.signal,
 					reconnect,
 				});
 			} finally {
-				process.off("SIGINT", stop);
+				interrupt.release();
 			}
-			output.outro("Stopped forwarding.");
-			return;
+			throw canceled("Stopped forwarding.");
 		}
-		output.intro("Payment events");
-		const loaded = await discoverConfig({
-			cwd: resolve(args.cwd ?? process.cwd()),
-			config: args.config,
+		const loaded = await discoverConfig({ cwd, config: options.config });
+		const app = resolveDevApp(loaded, {
+			url: options.url,
+			rerun: cli("listen"),
 		});
-		const app = resolveDevApp(loaded, { url: args.url, rerun: cli("listen") });
 		const tunnel = await withSpinner(
 			output,
 			"Checking the tunnel",
-			() => requireConnectedTunnel(app, EXIT.failure),
+			() => requireConnectedTunnel(app),
 			() => "Tunnel connected",
 		);
 		if (app.secret === undefined) {
 			throw new CliError({
-				code: "SECRET_MISSING",
-				message: "No instance secret found",
-				why: "The event stream needs SENLY_WEBHOOK_SECRET, the same secret the app runs with.",
-				fix: `add SENLY_WEBHOOK_SECRET to .env, then run ${app.rerun}`,
+				reason: "missing_secret",
+				message: "Can't stream payment events. No instance secret found.",
+				rows: [["Looked in", "SENLY_WEBHOOK_SECRET, in .env"]],
+				fix: {
+					text: "Add SENLY_WEBHOOK_SECRET to .env, then run:",
+					command: app.rerun,
+				},
 			});
 		}
 
@@ -367,13 +414,8 @@ export default defineCommand({
 			`${tunnel.url.replace(/\/+$/, "")}${new URL(app.apiURL).pathname.replace(/\/+$/, "")}/`,
 		).toString();
 		output.note(callbackUrl, "Callback URL");
-		const controller = new AbortController();
-		const { signal } = controller;
-		const stop = (): void => {
-			noteRun({ interrupted: true });
-			controller.abort();
-		};
-		process.once("SIGINT", stop);
+		const interrupt = watchInterrupt();
+		const { signal } = interrupt;
 
 		let lastEventId: string | undefined;
 		let dropped = false;
@@ -407,10 +449,10 @@ export default defineCommand({
 				) {
 					const body = await readJson(response);
 					throw new CliError({
-						code: "EVENTS_FAILED",
-						message: "Couldn't open the event stream",
-						why: apiErrorMessage(response, body),
-						fix: cli("doctor"),
+						reason: "events_failed",
+						message: "Couldn't open the event stream.",
+						rows: [["App said", plain(apiErrorMessage(response, body))]],
+						fix: { text: "Check the setup with:", command: cli("doctor") },
 						agent: apiErrorAgent(body),
 					});
 				}
@@ -419,7 +461,8 @@ export default defineCommand({
 					if (!listening) {
 						listening = true;
 						output.info("Listening for payments. Press Ctrl+C to stop.");
-						if (output.json) output.result({ event: "listening", callbackUrl });
+						if (output.json)
+							output.print(JSON.stringify({ event: "listening", callbackUrl }));
 					}
 					const parser = createSseParser();
 					const decoder = new TextDecoder();
@@ -440,8 +483,10 @@ export default defineCommand({
 								if (message.id !== undefined) lastEventId = message.id;
 								const fields = parseFields(message.data);
 								if (output.json)
-									output.result({ event: message.event, ...fields });
-								else output.info(formatEvent(message.event, fields));
+									output.print(
+										JSON.stringify({ event: message.event, ...fields }),
+									);
+								else output.info(plain(formatEvent(message.event, fields)));
 							}
 						}
 					} catch {
@@ -457,18 +502,20 @@ export default defineCommand({
 				if (reconnecting && !delivered) failures += 1;
 				if (failures >= reconnect.attempts) {
 					throw new CliError({
-						code: "STREAM_CLOSED",
-						message: "Lost the connection to the app",
-						why: `The event stream stayed closed through ${reconnect.attempts} reconnect attempts.`,
-						fix: `start the dev server, then run ${app.rerun}`,
+						reason: "stream_closed",
+						message: `Lost the connection to the app. The event stream stayed closed through ${reconnect.attempts} reconnect attempts.`,
+						fix: {
+							text: "Start the dev server, then run:",
+							command: app.rerun,
+						},
 					});
 				}
 				await sleep(reconnect.delayMs, undefined, { signal }).catch(() => {});
 			}
 		} finally {
-			process.off("SIGINT", stop);
+			interrupt.release();
 		}
 
-		output.outro("Stopped listening.");
+		throw canceled("Stopped listening.");
 	},
 });

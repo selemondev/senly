@@ -1,37 +1,46 @@
 import { once } from "node:events";
-import type { Writable } from "node:stream";
+import { setInterval } from "node:timers";
 import { stripVTControlCharacters } from "node:util";
 
-import * as clack from "@clack/prompts";
-
-import { type Palette, palette, supportsColor } from "./color";
 import { renderFileDiff } from "./diff";
-import { type CliError, renderError } from "./errors";
+import { type CliError, renderError, type Row } from "./errors";
+import type { Mode } from "./mode";
+import { plain } from "./redact";
 
 export interface Spinner {
-	start(message: string): void;
-	message(message: string): void;
-	stop(message: string): void;
-	error(message: string): void;
+	start(text: string): void;
+	message(text: string): void;
+	stop(text: string): void;
+	error(text: string): void;
 	clear(): void;
 }
 
+export type Tone = "ok" | "warn" | "error";
+
 export interface Output {
+	mode: Mode;
 	json: boolean;
-	intro(title: string): void;
-	outro(text: string): void;
-	note(body: string, title?: string): void;
-	spinner(): Spinner;
-	step(title: string): void;
-	info(text: string): void;
+	progress(text: string): void;
+	success(text: string): void;
 	warn(text: string): void;
 	error(text: string): void;
-	success(text: string): void;
-	table(rows: string[][]): void;
+	info(text: string): void;
+	blank(): void;
+	rows(rows: Row[], tone?: Tone): void;
+	receipt(verb: string, target: string): void;
+	note(body: string, title?: string): void;
+	command(text: string, label?: string): void;
 	diff(path: string, before: string | null, after: string): void;
-	result(data: unknown): void;
-	printError(error: CliError): void;
+	spinner(): Spinner;
+	print(text: string): void;
+	table(header: string[], rows: string[][]): void;
+	document(data: unknown): void;
+	fail(error: CliError): void;
+	debug(text: string): void;
 }
+
+const LABEL_WIDTH = 16;
+const FRAMES = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 
 const backedUp = new Set<NodeJS.WriteStream>();
 
@@ -41,45 +50,23 @@ const write = (stream: NodeJS.WriteStream, text: string): void => {
 	stream.once("drain", () => backedUp.delete(stream));
 };
 
-const sink = (stream: NodeJS.WriteStream, color: boolean): Writable =>
-	// SAFETY: clack's log, intro, outro and note only call `write` and read `columns`.
-	({
-		write: (chunk: string | Uint8Array) => {
-			const text = String(chunk);
-			write(stream, color ? text : stripVTControlCharacters(text));
-			return true;
-		},
-		get columns() {
-			return stream.columns || undefined;
-		},
-	}) as unknown as Writable;
-
-const log = (
-	target: Writable,
-	p: Palette,
-	symbol: string,
-	text: string,
-	spacing: number,
-): void =>
-	clack.log.message(text, {
-		output: target,
-		symbol,
-		secondarySymbol: p.gray(clack.S_BAR),
-		spacing,
-	});
-
 export const flushOutput = async (): Promise<void> => {
 	await Promise.all([...backedUp].map((stream) => once(stream, "drain")));
 };
 
-const renderTable = (rows: string[][]): string => {
+const renderTable = (
+	header: string[],
+	rows: string[][],
+	tty: boolean,
+): string => {
+	if (!tty) return [header, ...rows].map((row) => row.join("\t")).join("\n");
 	const widths: number[] = [];
-	for (const row of rows) {
+	for (const row of [header, ...rows]) {
 		row.forEach((cell, index) => {
 			widths[index] = Math.max(widths[index] ?? 0, cell.length);
 		});
 	}
-	return rows
+	return [header, ...rows]
 		.map((row) =>
 			row
 				.map((cell, index) =>
@@ -90,88 +77,126 @@ const renderTable = (rows: string[][]): string => {
 		.join("\n");
 };
 
-export const createOutput = (opts: {
-	json: boolean;
-	color?: boolean;
-}): Output => {
-	const { json } = opts;
-	const color = !json && (opts.color ?? supportsColor(process.stdout));
-	const errorColor = !json && (opts.color ?? supportsColor(process.stderr));
-	const c = palette(color);
-	const e = palette(errorColor);
-	const out = sink(process.stdout, color);
-	const err = sink(process.stderr, errorColor);
-	const bar = c.gray(clack.S_BAR);
-	const stepLine = (title: string): void =>
-		log(out, c, c.green(clack.S_STEP_SUBMIT), title, 1);
-	const successLine = (text: string): void =>
-		log(out, c, c.green(clack.S_SUCCESS), text, 1);
-	const errorLine = (text: string): void =>
-		log(err, e, e.red(clack.S_ERROR), text, 1);
-	const warn = (text: string): void =>
-		log(err, e, e.yellow(clack.S_WARN), text, 1);
+export const createOutput = (mode: Mode): Output => {
+	const { json, err, glyphs } = mode;
+	const out = (text: string): void => write(process.stdout, text);
+	const emit = (text: string): void =>
+		write(
+			process.stderr,
+			mode.stderr.color ? text : stripVTControlCharacters(text),
+		);
+	const line = (text: string): void => emit(`${text}\n`);
+	const glyphLine = (glyph: string, text: string): void => {
+		const [first = "", ...rest] = text.split("\n");
+		line(`${glyph} ${first}`);
+		for (const more of rest) line(`  ${more}`);
+	};
+	const quiet = json;
+	const tones = {
+		ok: (): string => err.green(glyphs.ok),
+		warn: (): string => err.yellow(glyphs.warn),
+		error: (): string => err.red(glyphs.error),
+	};
+	const rowLine = (label: string, value: string, glyph: string): void =>
+		line(`${glyph} ${label.padEnd(LABEL_WIDTH)}${value}`.trimEnd());
 
-	if (json) {
-		const drop = (): void => {};
-		return {
-			json,
-			intro: drop,
-			outro: drop,
-			note: drop,
-			spinner: () => ({
-				start: drop,
-				message: drop,
-				stop: drop,
-				error: drop,
-				clear: drop,
-			}),
-			step: drop,
-			info: drop,
-			warn,
-			error: drop,
-			success: drop,
-			table: drop,
-			diff: drop,
-			result: (data) =>
-				write(process.stdout, `${JSON.stringify({ ok: true, data })}\n`),
-			printError: (error) =>
-				write(process.stdout, renderError(error, { json })),
+	const spinner = (): Spinner => {
+		const animate = mode.stderr.tty && mode.stderr.color && !mode.ci && !quiet;
+		let timer: ReturnType<typeof setInterval> | undefined;
+		let frame = 0;
+		let text = "";
+		const draw = (): void => {
+			emit(
+				`\r\u001B[2K${err.cyan(FRAMES[frame++ % FRAMES.length] ?? "")} ${text}`,
+			);
 		};
-	}
+		const halt = (): void => {
+			if (timer === undefined) return;
+			clearInterval(timer);
+			timer = undefined;
+			emit("\r\u001B[2K\u001B[?25h");
+		};
+		return {
+			start: (label) => {
+				text = label;
+				if (quiet) return;
+				if (!animate) {
+					line(label);
+					return;
+				}
+				emit("\u001B[?25l");
+				draw();
+				timer = setInterval(draw, 80);
+				timer.unref();
+			},
+			message: (label) => {
+				text = label;
+				if (!quiet && !animate) line(label);
+			},
+			stop: (label) => {
+				halt();
+				if (!quiet) glyphLine(tones.ok(), label);
+			},
+			error: (label) => {
+				halt();
+				glyphLine(tones.error(), label);
+			},
+			clear: halt,
+		};
+	};
 
 	return {
+		mode,
 		json,
-		intro: (title) => clack.intro(title, { output: out }),
-		outro: (text) => clack.outro(text, { output: out }),
-		note: (body, title) => clack.note(body, title, { output: out }),
-		spinner: () => {
-			if (
-				color &&
-				process.stdout.isTTY &&
-				process.stdin.isTTY &&
-				process.stdout.columns
-			)
-				return clack.spinner({ output: process.stdout });
-			return {
-				start: stepLine,
-				message: () => {},
-				stop: successLine,
-				error: errorLine,
-				clear: () => {},
-			};
+		progress: (text) => {
+			if (!quiet) line(text);
 		},
-		step: stepLine,
-		info: (text) => log(out, c, bar, text, 0),
-		warn,
-		error: errorLine,
-		success: successLine,
-		table: (rows) => log(out, c, bar, renderTable(rows), 0),
-		diff: (path, before, after) =>
-			log(out, c, bar, renderFileDiff(before, after, path, { color }), 1),
-		result: (data) => {
-			if (typeof data === "string") write(process.stdout, `${data}\n`);
+		success: (text) => {
+			if (!quiet) glyphLine(tones.ok(), text);
 		},
-		printError: (error) =>
-			errorLine(renderError(error, { json, color: errorColor })),
+		warn: (text) => glyphLine(tones.warn(), text),
+		error: (text) => glyphLine(tones.error(), text),
+		info: (text) => {
+			if (!quiet) for (const row of text.split("\n")) line(`  ${row}`);
+		},
+		blank: () => {
+			if (!quiet) line("");
+		},
+		rows: (rows, tone) => {
+			if (quiet) return;
+			const glyph = tone === undefined ? " " : tones[tone]();
+			for (const [label, value] of rows) rowLine(label, value, glyph);
+		},
+		receipt: (verb, target) => {
+			if (!quiet) rowLine(verb, target, tones.ok());
+		},
+		note: (body, title) => {
+			if (quiet) return;
+			if (title !== undefined) line(err.bold(title));
+			for (const row of body.split("\n")) line(`  ${row}`);
+		},
+		command: (text, label) => {
+			if (quiet) return;
+			if (label !== undefined) line(label);
+			line(`    ${err.cyan(text)}`);
+		},
+		diff: (path, before, after) => {
+			if (quiet) return;
+			const text = renderFileDiff(before, after, path, {
+				color: mode.stderr.color,
+			});
+			for (const row of text.split("\n")) line(`  ${row}`);
+		},
+		spinner,
+		print: (text) => out(`${text}\n`),
+		table: (header, rows) => {
+			if (!quiet) out(`${renderTable(header, rows, mode.stdout.tty)}\n`);
+		},
+		debug: (text) => {
+			if (mode.debug) line(err.dim(plain(text)));
+		},
+		document: (data) =>
+			out(`${JSON.stringify(data, null, mode.stdout.tty ? 2 : undefined)}\n`),
+		fail: (error) => emit(renderError(error, mode)),
 	};
 };

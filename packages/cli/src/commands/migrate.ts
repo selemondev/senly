@@ -1,13 +1,15 @@
 import type { PlannedStatement, QueryFn } from "@senly/schema/engine";
-import { defineCommand } from "citty";
 
-import { CliError } from "../core/errors";
-import { sharedArgs } from "../core/flags";
-import { createOutput } from "../core/output";
+import { CliError, nextStep } from "../core/errors";
+import { plain } from "../core/redact";
+import { defineCommand } from "../framework/command";
+import { t } from "../framework/schema";
 import type { SqlDialect } from "./database";
 import {
+	changeCount,
 	confirmChange,
 	countChanges,
+	effectsOf,
 	renderPlan,
 	withMigrationPlan,
 } from "./migration";
@@ -40,18 +42,26 @@ export const applyPlan = async (
 			if (inTransaction) {
 				await query("rollback").catch(() => undefined);
 			}
-			const cause = error instanceof Error ? error.message : String(error);
+			const cause = plain(
+				error instanceof Error ? error.message : String(error),
+			);
 			const resume = `${saved} of ${statements.length} changes are in place; running migrate again continues from there.`;
 			throw new CliError({
-				code: "MIGRATION_FAILED",
-				message: `Couldn't update ${table || "the database"}`,
-				why:
-					saved === 0
-						? `${cause}. Nothing was changed.`
-						: postgres
-							? `${cause}. ${resume}`
-							: `${cause}. MySQL saves each change as it runs, so ${resume}`,
-				fix: `fix the error above, then run ${rerun}`,
+				reason: "migration_failed",
+				message: `Failed to update ${table || "the database"}.`,
+				rows: [
+					["Cause", cause],
+					[
+						"State",
+						saved === 0
+							? "Nothing was changed."
+							: postgres
+								? resume
+								: `MySQL saves each change as it runs, so ${resume}`,
+					],
+				],
+				fix: { text: "Fix the error above, then run:", command: rerun },
+				data: { applied: saved, total: statements.length },
 			});
 		}
 	};
@@ -69,75 +79,98 @@ export const applyPlan = async (
 };
 
 export default defineCommand({
-	meta: {
-		name: "migrate",
-		description: "Update the database to match the billing schema",
-	},
-	args: {
-		...sharedArgs,
+	name: "migrate",
+	summary: "Apply billing file changes to the database",
+	group: "Database",
+	options: {
+		yes: {
+			type: "boolean",
+			short: "y",
+			summary: "Apply the changes without asking",
+		},
 		"dry-run": {
 			type: "boolean",
-			description: "Show the changes without making them",
-			default: false,
+			summary: "Show the changes without making them",
 		},
 		"accept-data-loss": {
 			type: "boolean",
-			description: "Allow changes that delete or rewrite existing data",
-			default: false,
+			summary: "Allow changes that delete or rewrite existing data",
 		},
 		rename: {
 			type: "string",
-			description:
-				"Rename a table instead of refusing it, written old=new; repeat for more",
-			valueHint: "old=new",
+			hint: "<VALUE>",
+			summary: "Rename tables instead of refusing, written old=new,old2=new2",
 		},
 	},
-	run: async ({ args }) => {
-		const output = createOutput({ json: args.json });
-		output.intro("Migrate the database");
-		const passthrough = args["accept-data-loss"] ? ["--accept-data-loss"] : [];
-		await withMigrationPlan(
+	examples: [
+		"migrate",
+		"migrate --dry-run",
+		"migrate --yes --accept-data-loss",
+	],
+	notes: [
+		"Without --yes, a terminal asks before applying; any other mode fails with exit 2 and lists the changes.",
+	],
+	context: ["billing-file", "database"],
+	result: t.object({
+		migration: t.object({
+			upToDate: t.boolean(),
+			dryRun: t.boolean(),
+			applied: t.integer("Changes applied"),
+			statements: t.array(t.any(), "Planned SQL statements"),
+		}),
+		outcome: t.enum(["applied", "unchanged", "planned"]),
+	}),
+	run: async ({ options, cwd, output, prompts }) => {
+		const passthrough = options["accept-data-loss"]
+			? ["--accept-data-loss"]
+			: [];
+		return withMigrationPlan(
 			"migrate",
-			args,
-			output,
+			{
+				cwd,
+				config: options.config,
+				output,
+				acceptDataLoss: options["accept-data-loss"],
+				rename: options.rename,
+			},
 			passthrough,
 			async ({ database, query, plan, next, rerun }) => {
-				const dryRun = args["dry-run"];
-				const summary = (applied: number) => ({
+				const dryRun = options["dry-run"];
+				const document = (applied: number) => ({
 					upToDate: plan.upToDate,
 					dryRun,
 					applied,
 					statements: plan.statements,
-					next,
 				});
+				const steps = next.map((command) =>
+					nextStep("Run the Better Auth migration", command),
+				);
 				if (plan.upToDate) {
-					output.result(summary(0));
-					output.outro("Already up to date");
-					return;
+					output.success("Database is up to date");
+					return {
+						json: { migration: document(0), outcome: "unchanged" },
+						next: steps,
+					};
 				}
 
 				renderPlan(output, plan);
 				if (dryRun) {
-					output.result(summary(0));
-					output.outro("Dry run: nothing was changed.");
-					return;
+					output.progress("Dry run. Nothing was changed.");
+					return {
+						json: { migration: document(0), outcome: "planned" },
+						next: steps,
+					};
 				}
-				const count = countChanges(plan);
-				const ok = await confirmChange(
-					output,
-					args,
-					`Apply ${count} ${count === 1 ? "change" : "changes"}?`,
+				const changes = changeCount(plan);
+				await confirmChange(
+					{ output, prompts, yes: options.yes },
+					`Apply ${changes}?`,
 					rerun("--yes"),
+					effectsOf(plan),
 				);
-				if (!ok) {
-					output.result(summary(0));
-					return;
-				}
 
 				const applying = output.spinner();
-				applying.start(
-					`Applying ${count} ${count === 1 ? "change" : "changes"}`,
-				);
+				applying.start(`Applying ${changes}…`);
 				await applyPlan(
 					database.dialect,
 					query,
@@ -148,9 +181,15 @@ export default defineCommand({
 					applying.error("Migration stopped");
 					throw error;
 				});
-				applying.stop(`${count} ${count === 1 ? "change" : "changes"} applied`);
-				output.result(summary(count));
-				output.outro("Database updated");
+				applying.clear();
+				output.receipt("Applied", changes);
+				return {
+					json: {
+						migration: document(countChanges(plan)),
+						outcome: "applied",
+					},
+					next: steps,
+				};
 			},
 		);
 	},

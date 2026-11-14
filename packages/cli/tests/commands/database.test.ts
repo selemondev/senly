@@ -148,15 +148,16 @@ describe("openDatabase", () => {
 			const error = await captureError(
 				openDatabase(database, "src/billing.ts"),
 			);
-			expect(error.code).toBe("DATABASE_UNSUPPORTED");
-			expect(error.fix).toContain("src/billing.ts");
-			expect(error.fix).toContain("a pg Pool, a mysql2 pool, or Kysely");
+			expect(error.reason).toBe("database_unsupported");
+			expect(error.fix?.text).toContain("src/billing.ts");
+			expect(error.fix?.text).toContain("a pg Pool, a mysql2 pool, or Kysely");
 		}
 	});
 
 	it("says when there's no database at all", async () => {
 		const error = await captureError(openDatabase(undefined, "src/billing.ts"));
-		expect(error.code).toBe("DATABASE_MISSING");
-		expect(error.fix).toContain("edit src/billing.ts");
+		expect(error.reason).toBe("database_missing");
+		expect(error.fix?.text).toContain("src/billing.ts");
+		expect(error.exit).toBe(1);
 	});
 });

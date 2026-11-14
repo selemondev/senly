@@ -29,12 +29,17 @@ const toRows = (result: unknown): Record<string, unknown>[] =>
 		? result.filter(isObject).map((row) => ({ ...row }))
 		: [];
 
+const EXAMPLE =
+	"database: new Pool({ connectionString: process.env.DATABASE_URL })";
+
 const unsupported = (source: string, why: string): CliError =>
 	new CliError({
-		code: "DATABASE_UNSUPPORTED",
-		message: "The CLI can't use this database connection",
+		reason: "database_unsupported",
+		message: "Can't use this database connection.",
 		why: `${why} The CLI reads ${SUPPORTED}.`,
-		fix: `edit ${source} so database is ${SUPPORTED}, e.g. database: new Pool({ connectionString: process.env.DATABASE_URL })`,
+		rows: [["Example", EXAMPLE]],
+		fix: { text: `Edit ${source} so database is ${SUPPORTED}.` },
+		data: { source },
 	});
 
 const fromPgPool = (pool: unknown): Database => {
@@ -166,10 +171,12 @@ export const openDatabase = async (
 ): Promise<Database> => {
 	if (database === undefined || database === null) {
 		throw new CliError({
-			code: "DATABASE_MISSING",
-			message: "No database configured",
-			why: `createSenly in ${source} has no database option, so there's nothing to read or change.`,
-			fix: `edit ${source} to add database: new Pool({ connectionString: process.env.DATABASE_URL }) to createSenly`,
+			reason: "database_missing",
+			message: "Can't read the database. None is configured.",
+			why: `createSenly in ${source} has no database option.`,
+			rows: [["Example", EXAMPLE]],
+			fix: { text: `Add the database option to createSenly in ${source}.` },
+			data: { source },
 		});
 	}
 	if (!isObject(database)) {

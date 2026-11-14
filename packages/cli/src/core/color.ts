@@ -10,6 +10,7 @@ export interface Palette {
 	green: Paint;
 	yellow: Paint;
 	cyan: Paint;
+	magenta: Paint;
 }
 
 type Format = Parameters<typeof styleText>[0];
@@ -29,6 +30,7 @@ const colored: Palette = {
 	green: style("green"),
 	yellow: style("yellow"),
 	cyan: style("cyan"),
+	magenta: style("magenta"),
 };
 
 const uncolored: Palette = {
@@ -39,14 +41,8 @@ const uncolored: Palette = {
 	green: plain,
 	yellow: plain,
 	cyan: plain,
+	magenta: plain,
 };
 
 export const palette = (enabled: boolean): Palette =>
 	enabled ? colored : uncolored;
-
-export const supportsColor = (stream: { isTTY?: boolean }): boolean => {
-	if (process.env.NO_COLOR) return false;
-	const force = process.env.FORCE_COLOR;
-	if (force !== undefined) return force !== "0" && force !== "false";
-	return stream.isTTY === true && process.env.TERM !== "dumb";
-};

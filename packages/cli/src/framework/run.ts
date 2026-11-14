@@ -1,0 +1,227 @@
+import { resolve } from "node:path";
+
+import pkg from "../../package.json" with { type: "json" };
+import { type CliError, EXIT, toCliError } from "../core/errors";
+import { detectMode, type ModeInput } from "../core/mode";
+import { createOutput, flushOutput, type Output } from "../core/output";
+import { createPrompts, type Prompts } from "../core/prompt";
+import {
+	type CliTelemetry,
+	defaultTelemetry,
+	takeRunNote,
+	telemetryNotice,
+} from "../core/telemetry";
+import type {
+	ArgsDef,
+	Command,
+	CommandResult,
+	Context,
+	OptionsDef,
+} from "./command";
+import { renderHelp } from "./help";
+import { parseCommand, resolveCommand, unknownCommand } from "./parse";
+
+const SLUG = /^[a-z0-9-]{1,40}$/;
+const ERROR_CODE = /^[A-Z0-9_]{1,64}$/;
+const MAX_DURATION_MS = 86_400_000;
+
+const finish = async (code: number): Promise<void> => {
+	await flushOutput();
+	process.exit(code);
+};
+
+interface Scan {
+	help: boolean;
+	version: boolean;
+	json: boolean;
+	nonInteractive: boolean;
+	color: boolean;
+	debug: boolean;
+}
+
+const scan = (argv: string[]): Scan => {
+	const found: Scan = {
+		help: false,
+		version: false,
+		json: false,
+		nonInteractive: false,
+		color: true,
+		debug: false,
+	};
+	for (const token of argv) {
+		if (token === "--") break;
+		if (token === "--help" || token === "-h") found.help = true;
+		else if (token === "--version" || token === "-v") found.version = true;
+		else if (token === "--json") found.json = true;
+		else if (token === "--non-interactive") found.nonInteractive = true;
+		else if (token === "--no-color") found.color = false;
+		else if (token === "--debug" || token === "-d") found.debug = true;
+	}
+	return found;
+};
+
+const blockWrites = (): void => {
+	for (const stream of [process.stdout, process.stderr]) {
+		const handle = "_handle" in stream ? stream._handle : undefined;
+		if (
+			typeof handle === "object" &&
+			handle !== null &&
+			"setBlocking" in handle &&
+			typeof handle.setBlocking === "function"
+		) {
+			handle.setBlocking(true);
+		}
+	}
+};
+
+const emit = (output: Output, result: CommandResult): void => {
+	const { mode } = output;
+	const warnings = result.warnings ?? [];
+	if (mode.json) {
+		output.document({
+			...result.json,
+			...(warnings.length > 0 ? { warnings } : {}),
+			...(result.next === undefined || result.next.length === 0
+				? {}
+				: { next: result.next }),
+		});
+		for (const warning of warnings) output.warn(warning.message);
+		return;
+	}
+	for (const warning of warnings) output.warn(warning.message);
+	if (result.text !== undefined) output.print(result.text);
+	for (const step of result.next ?? []) {
+		output.command(step.command, `${step.when}:`);
+	}
+};
+
+export interface RunOptions {
+	telemetry?: CliTelemetry;
+	prompts?: Prompts;
+	mode?: Pick<ModeInput, "env" | "stdin" | "stdout" | "stderr" | "stdinInput">;
+}
+
+export const runCli = async (
+	root: Command,
+	argv: string[],
+	{ telemetry = defaultTelemetry, prompts, mode: terminal }: RunOptions = {},
+): Promise<void> => {
+	const startedAt = performance.now();
+	blockWrites();
+	const globals = scan(argv);
+	const mode = detectMode({
+		json: globals.json,
+		nonInteractive: globals.nonInteractive,
+		color: globals.color,
+		debug: globals.debug,
+		...terminal,
+	});
+	const output = createOutput(mode);
+	takeRunNote();
+	let ran: { path: string[]; flags: string[]; cwd?: string } | undefined;
+	let failure: CliError | undefined;
+	let result: CommandResult | undefined;
+	let noticeShown = false;
+	try {
+		const resolved = await resolveCommand(root, argv);
+		const { cmd, path } = resolved;
+		if (resolved.unknown !== undefined) {
+			throw unknownCommand(path, resolved.unknown, cmd);
+		}
+		if (globals.version && !globals.help) {
+			if (mode.json) output.document({ version: pkg.version });
+			else output.print(pkg.version);
+			return finish(0);
+		}
+		if (globals.help || cmd.run === undefined) {
+			output.print(renderHelp(cmd, [...path], mode.out).trimEnd());
+			return finish(0);
+		}
+		if (path.length > 0) ran = { path, flags: [] };
+		const parsed = parseCommand(cmd, path, resolved.rest);
+		if (ran !== undefined) {
+			ran = { ...ran, flags: parsed.flags };
+		}
+		const values = parsed.options;
+		const cwd = resolve(
+			typeof values.cwd === "string" ? values.cwd : process.cwd(),
+		);
+		if (ran !== undefined)
+			ran.cwd = typeof values.cwd === "string" ? cwd : undefined;
+		if (
+			!mode.json &&
+			path[0] !== "telemetry" &&
+			(await telemetry.shouldShowNotice())
+		) {
+			for (const line of telemetryNotice(mode.interactive).split("\n")) {
+				output.progress(line);
+			}
+			output.blank();
+			await telemetry.markNoticeShown();
+			noticeShown = true;
+		}
+		const context: Context<OptionsDef, ArgsDef> = {
+			// SAFETY: parseCommand builds options and args from this command's own definitions, so they match the command's declared types.
+			options: values as Context<OptionsDef, ArgsDef>["options"],
+			args: parsed.args as Context<OptionsDef, ArgsDef>["args"],
+			path,
+			argv,
+			cwd,
+			root,
+			output,
+			mode,
+			prompts: prompts ?? createPrompts(mode),
+		};
+		result = (await cmd.run(context)) ?? undefined;
+		if (result !== undefined) emit(output, result);
+	} catch (error) {
+		failure = toCliError(error);
+		if (mode.debug && error instanceof Error && error.stack !== undefined) {
+			output.debug(error.stack);
+		}
+		output.fail(failure);
+	}
+	await flushOutput();
+	const note = takeRunNote();
+	if (
+		ran !== undefined &&
+		!noticeShown &&
+		note.interrupted !== true &&
+		!(await telemetry.shouldShowNotice())
+	) {
+		await telemetry.send(
+			{
+				command: ran.path[0] ?? "",
+				subcommand: ran.path[1] ?? null,
+				flags: ran.flags.filter((name) => SLUG.test(name)),
+				framework: note.framework ?? null,
+				database: note.database ?? null,
+				redis: note.redis ?? null,
+				packageManager: note.packageManager ?? null,
+				agents: note.agents ?? [],
+				outcome:
+					failure === undefined
+						? (note.outcome ?? "success")
+						: failure.reason === "canceled"
+							? "cancelled"
+							: "failure",
+				errorCode:
+					failure === undefined
+						? null
+						: ERROR_CODE.test(failure.reason.toUpperCase())
+							? failure.reason.toUpperCase()
+							: "INTERNAL_ERROR",
+				durationMs: Math.min(
+					Math.round(performance.now() - startedAt),
+					MAX_DURATION_MS,
+				),
+			},
+			ran.cwd,
+		);
+	}
+	return finish(
+		failure?.exit ??
+			result?.exit ??
+			(note.outcome === "failure" ? EXIT.failure : EXIT.ok),
+	);
+};

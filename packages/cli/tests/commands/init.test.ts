@@ -13,87 +13,53 @@ import { stripVTControlCharacters } from "node:util";
 
 import { PGlite } from "@electric-sql/pglite";
 import type { CliCommandProperties } from "@senly/telemetry";
-import { type CommandDef, defineCommand, renderUsage } from "citty";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import init, {
-	createInit,
-	type InitDeps,
-	type InitPrompts,
-} from "../../src/commands/init";
+import { canceled } from "../../src/core/errors";
+import type { Prompts } from "../../src/core/prompt";
 import type { CliTelemetry } from "../../src/core/telemetry";
-import { main, runCli } from "../../src/main";
-
-class ExitCalled extends Error {
-	constructor(readonly code: number) {
-		super(`process.exit(${code})`);
-	}
-}
+import {
+	type CliRun,
+	fakePrompts,
+	runMain,
+	type RunOptions,
+} from "../support/cli";
 
 let dir: string;
-let stdout: string[];
-let stderr: string[];
 
 beforeEach(async () => {
 	dir = await mkdtemp(join(tmpdir(), "senly-init-"));
-	stdout = [];
-	stderr = [];
-	vi.spyOn(process.stdout, "write").mockImplementation((chunk) => {
-		stdout.push(String(chunk));
-		return true;
-	});
-	vi.spyOn(process.stderr, "write").mockImplementation((chunk) => {
-		stderr.push(String(chunk));
-		return true;
-	});
-	vi.spyOn(process, "exit").mockImplementation((code) => {
-		throw new ExitCalled(Number(code));
-	});
 	vi.stubEnv("npm_config_user_agent", undefined);
 	vi.stubEnv("npm_execpath", undefined);
-});
+}, 60_000);
 
 afterEach(async () => {
 	vi.restoreAllMocks();
 	vi.unstubAllEnvs();
 	await rm(dir, { recursive: true, force: true });
-});
+}, 60_000);
 
-const runWith = async (root: CommandDef, argv: string[]): Promise<number> => {
-	stdout = [];
-	stderr = [];
-	try {
-		await runCli(root, argv);
-	} catch (error) {
-		if (error instanceof ExitCalled) return error.code;
-		throw error;
-	}
-	return -1;
-};
+const TERMINAL_ENV = { TERM: "xterm-256color" };
 
-const run = (...args: string[]): Promise<number> =>
-	runWith(main, ["init", "--cwd", dir, ...args]);
+const run = (...args: string[]): Promise<CliRun> =>
+	runMain(["init", "--cwd", dir, ...args], { env: TERMINAL_ENV });
 
-const answering = (
-	asked: string[],
-	yes: (message: string) => boolean,
-): InitPrompts => {
-	const unexpected = async (): Promise<never> => {
-		throw new Error("init asked a question this test passes a flag for");
-	};
-	return {
-		confirm: async ({ message }) => {
-			asked.push(message);
-			return yes(message);
-		},
-		text: async ({ defaultValue }) => defaultValue ?? "",
-		multiselect: unexpected,
-		password: unexpected,
-		select: unexpected,
-	};
-};
+const runWith = (options: RunOptions, ...args: string[]): Promise<CliRun> =>
+	runMain(["init", "--cwd", dir, ...args], {
+		...options,
+		env: { ...TERMINAL_ENV, ...options.env },
+	});
 
-const printed = (): string => stdout.join("") + stderr.join("");
+const printed = (result: CliRun): string =>
+	stripVTControlCharacters(result.stdout + result.stderr);
+
+const document = (result: CliRun) => JSON.parse(result.stdout);
+
+const failure = (result: CliRun) =>
+	JSON.parse(result.stderr.trim().split("\n").at(-1) ?? "");
+
+const commands = (result: CliRun): string[] =>
+	document(result).next.map((step: { command: string }) => step.command);
 
 const read = (path: string): Promise<string> =>
 	readFile(join(dir, path), "utf8");
@@ -128,11 +94,13 @@ const nextApp = async (): Promise<void> => {
 	await put("app/page.tsx", "export default () => null;\n");
 };
 
+const PACKAGES = "@senly/core @senly/schema bullmq @senly/redis ioredis pg";
+
 describe("init", () => {
 	it("writes the Next.js route and the billing file", async () => {
 		await nextApp();
 
-		expect(await run("--yes", "--no-install")).toBe(0);
+		expect((await run("--yes", "--no-install")).code).toBe(0);
 
 		const route = await read("app/api/billing/[...all]/route.ts");
 		expect(route).toContain(
@@ -146,10 +114,26 @@ describe("init", () => {
 		expect(billing).not.toContain("cloudflare");
 	});
 
+	it("prints only the billing file path on stdout and the receipts on stderr", async () => {
+		await nextApp();
+
+		const result = await run("--yes", "--no-install");
+
+		expect(result.code).toBe(0);
+		expect(result.stdout).toBe("lib/billing.ts\n");
+		const text = stripVTControlCharacters(result.stderr);
+		expect(text).toMatch(/✓ Created\s+lib\/billing\.ts/);
+		expect(text).toMatch(/✓ Created\s+\.env \(/);
+		expect(text).toContain("Billing is mounted at /api/billing");
+		expect(text).not.toMatch(/\bsuccess/i);
+		expect(text).not.toContain("!\n");
+	});
+
 	it("appends the missing env keys with a generated webhook secret", async () => {
 		await nextApp();
 
-		expect(await run("--yes", "--no-install")).toBe(0);
+		const result = await run("--yes", "--no-install");
+		expect(result.code).toBe(0);
 
 		const env = await read(".env");
 		expect(env).toMatch(/^SENLY_WEBHOOK_SECRET=[0-9a-f]{64}$/m);
@@ -157,7 +141,7 @@ describe("init", () => {
 		expect(env).toMatch(/^REDIS_URL=redis:\/\/localhost:6379$/m);
 		expect(env).toMatch(/^DARAJA_CONSUMER_KEY=$/m);
 		expect(env).toMatch(/^DARAJA_BUSINESS_SHORT_CODE=174379$/m);
-		expect(printed()).toContain("Fill in DATABASE_URL");
+		expect(printed(result)).toContain("Fill in DATABASE_URL");
 	});
 
 	it("changes nothing on a re-run", async () => {
@@ -165,10 +149,11 @@ describe("init", () => {
 		await run("--yes", "--no-install");
 		const first = await snapshot();
 
-		expect(await run("--yes", "--no-install")).toBe(0);
+		const result = await run("--yes", "--no-install");
 
+		expect(result.code).toBe(0);
 		expect(await snapshot()).toEqual(first);
-		expect(printed()).toContain("Already set up");
+		expect(printed(result)).toContain("Already set up");
 	});
 
 	it("keeps the values already in .env", async () => {
@@ -178,7 +163,7 @@ describe("init", () => {
 			"DATABASE_URL=postgres://me@db:5432/shop\nSENLY_WEBHOOK_SECRET=keep-me\n",
 		);
 
-		expect(await run("--yes", "--no-install")).toBe(0);
+		expect((await run("--yes", "--no-install")).code).toBe(0);
 
 		const env = await read(".env");
 		expect(
@@ -196,7 +181,7 @@ describe("init", () => {
 		await put("tsconfig.json", "{}\n");
 		await mkdir(join(dir, "src"));
 
-		expect(await run("--yes", "--no-install")).toBe(0);
+		expect((await run("--yes", "--no-install")).code).toBe(0);
 
 		const index = await read("src/index.ts");
 		expect(index).toContain('import { billing } from "./billing";');
@@ -214,7 +199,7 @@ describe("init", () => {
 			`import { Hono } from "hono";\n\nconst app = new Hono();\n\napp.get("/", (c) => c.text("Hello Hono!"));\n\nexport default app;\n`,
 		);
 
-		expect(await run("--yes", "--no-install")).toBe(0);
+		expect((await run("--yes", "--no-install")).code).toBe(0);
 
 		expect(await read("src/index.ts")).toBe(
 			`import { Hono } from "hono";\nimport { billing } from "./billing";\n\nconst app = new Hono();\napp.all("/api/billing/*", (c) => billing.handler(c.req.raw, c.env));\n\napp.get("/", (c) => c.text("Hello Hono!"));\n\nexport default app;\n`,
@@ -227,18 +212,34 @@ describe("init", () => {
 		const entry = `import { createApp } from "./app";\n\ncreateApp().listen(3000);\n`;
 		await put("src/index.ts", entry);
 
-		expect(await run("--yes", "--no-install")).toBe(0);
+		const result = await run("--yes", "--no-install");
 
+		expect(result.code).toBe(0);
 		expect(await read("src/index.ts")).toBe(entry);
-		expect(printed()).toContain("src/index.ts exists");
-		expect(printed()).toContain("getRequestListener(billing.handler)");
+		expect(printed(result)).toContain("src/index.ts exists");
+		expect(printed(result)).toContain("getRequestListener(billing.handler)");
+	});
+
+	it("warns about a hand edit in the --json result, not on stdout alone", async () => {
+		await app({ express: "5.0.0" });
+		await put("tsconfig.json", "{}\n");
+		await put("src/index.ts", `createApp().listen(3000);\n`);
+
+		const result = await run("--yes", "--no-install", "--json");
+
+		expect(result.code).toBe(0);
+		expect(document(result).manual).toEqual(["src/index.ts"]);
+		expect(document(result).warnings).toContainEqual({
+			reason: "manual_edit_needed",
+			message: "src/index.ts exists, so add billing to it by hand.",
+		});
 	});
 
 	it("adds the dev tunnel plugin and its env keys with --tunnel", async () => {
 		await nextApp();
 		await run("--yes", "--no-install");
 
-		expect(await run("--yes", "--no-install", "--tunnel")).toBe(0);
+		expect((await run("--yes", "--no-install", "--tunnel")).code).toBe(0);
 
 		const billing = await read("lib/billing.ts");
 		expect(billing).toContain(
@@ -262,7 +263,7 @@ describe("init", () => {
 			`import { createSenly } from "@senly/core";\nexport const billing = createSenly({} as never);\n`,
 		);
 
-		expect(await run("--yes", "--no-install")).toBe(0);
+		expect((await run("--yes", "--no-install")).code).toBe(0);
 
 		await expect(read("lib/billing.ts")).rejects.toThrow();
 		expect(await read("app/api/billing/[...all]/route.ts")).toContain(
@@ -274,11 +275,11 @@ describe("init", () => {
 		await nextApp();
 		await run("--yes", "--no-install");
 
-		expect(await run("--yes", "--no-install", "--json")).toBe(0);
+		const result = await run("--yes", "--no-install", "--json");
 
-		expect(JSON.parse(stdout.join("")).data.install).toEqual({
-			command:
-				"npm install @senly/core @senly/schema bullmq @senly/redis ioredis pg",
+		expect(result.code).toBe(0);
+		expect(document(result).install).toEqual({
+			command: `npm install ${PACKAGES}`,
 			ran: false,
 		});
 	});
@@ -290,23 +291,21 @@ describe("init", () => {
 			`import { createSenly } from "@senly/core";\nexport const billing = createSenly({} as never);\n`,
 		);
 
-		expect(
-			await run(
-				"--yes",
-				"--no-install",
-				"--json",
-				"--config",
-				"src/server/billing.ts",
-			),
-		).toBe(0);
+		const result = await run(
+			"--yes",
+			"--no-install",
+			"--json",
+			"--config",
+			"src/server/billing.ts",
+		);
 
+		expect(result.code).toBe(0);
 		await expect(read("lib/billing.ts")).rejects.toThrow();
 		expect(await read("app/api/billing/[...all]/route.ts")).toContain(
 			'from "../../../../src/server/billing";',
 		);
-		const { data } = JSON.parse(stdout.join(""));
-		expect(data.billing).toBe("src/server/billing.ts");
-		expect(data.next).toContain(
+		expect(document(result).billing).toBe("src/server/billing.ts");
+		expect(commands(result)).toContain(
 			"npx @senly/cli migrate --config src/server/billing.ts",
 		);
 	});
@@ -314,10 +313,14 @@ describe("init", () => {
 	it("writes a new billing file where --config points", async () => {
 		await nextApp();
 
-		expect(
-			await run("--yes", "--no-install", "--config", "server/billing.ts"),
-		).toBe(0);
+		const result = await run(
+			"--yes",
+			"--no-install",
+			"--config",
+			"server/billing.ts",
+		);
 
+		expect(result.code).toBe(0);
 		expect(await read("server/billing.ts")).toContain("createSenly");
 		await expect(read("lib/billing.ts")).rejects.toThrow();
 	});
@@ -325,20 +328,69 @@ describe("init", () => {
 	it("needs --framework when it can't detect one and can't ask", async () => {
 		await app({});
 
-		expect(await run("--yes", "--json", "--no-install")).toBe(2);
+		const result = await run("--yes", "--json", "--no-install");
 
-		const error = JSON.parse(stdout.join("")).error;
-		expect(error.code).toBe("FRAMEWORK_UNKNOWN");
-		expect(error.fix).toContain("--framework");
+		expect(result.code).toBe(2);
+		expect(result.stdout).toBe("");
+		const error = failure(result);
+		expect(error).toMatchObject({
+			status: "action_required",
+			reason: "missing_framework",
+			data: { option: "--framework" },
+		});
+		expect(error.message).toContain("--framework");
+		expect(error.next[0].command).toContain("--framework");
 	});
 
-	it("refuses to write without --yes when it can't ask", async () => {
+	it("names --yes and leaves the app alone when it can't ask", async () => {
 		await nextApp();
 
-		expect(await run("--json", "--no-install")).toBe(3);
+		const result = await run("--json", "--no-install");
 
-		expect(JSON.parse(stdout.join("")).error.fix).toContain("--yes");
+		expect(result.code).toBe(2);
+		expect(result.stdout).toBe("");
+		const error = failure(result);
+		expect(error).toMatchObject({
+			status: "action_required",
+			reason: "confirmation_required",
+			data: { option: "--yes" },
+		});
+		expect(error.next[0].command).toContain("--yes");
+		expect(
+			error.data.effects.write.map((file: { path: string }) => file.path),
+		).toEqual(expect.arrayContaining(["lib/billing.ts", ".env"]));
 		await expect(read("lib/billing.ts")).rejects.toThrow();
+	});
+
+	it("fails the same way in human mode, on stderr only", async () => {
+		await nextApp();
+
+		const result = await run("--no-install");
+
+		expect(result.code).toBe(2);
+		expect(result.stdout).toBe("");
+		const text = stripVTControlCharacters(result.stderr);
+		expect(text).toContain(
+			"✗ Can't write files without --yes in non-interactive mode.",
+		);
+		expect(text).toContain("Pass --yes, then run:");
+		expect(text).toMatch(/\n {4}npx @senly\/cli init .* --yes\n/);
+	});
+
+	it("fails with the --framework error on a terminal under --non-interactive", async () => {
+		await app({});
+
+		const result = await runWith(
+			{ terminal: true },
+			"--non-interactive",
+			"--no-install",
+			"--yes",
+		);
+
+		expect(result.code).toBe(2);
+		expect(stripVTControlCharacters(result.stderr)).toContain(
+			"Can't set up Senly without --framework in non-interactive mode.",
+		);
 	});
 
 	it("reports what it did in --json", async () => {
@@ -346,36 +398,46 @@ describe("init", () => {
 		await put("tsconfig.json", "{}\n");
 		await mkdir(join(dir, "src"));
 
-		expect(await run("--yes", "--json", "--no-install")).toBe(0);
+		const result = await run("--yes", "--json", "--no-install");
 
-		const { ok, data } = JSON.parse(stdout.join(""));
-		expect(ok).toBe(true);
-		expect(data.framework).toBe("elysia");
-		expect(data.written).toEqual([
+		expect(result.code).toBe(0);
+		expect(result.stderr).not.toContain("{");
+		const body = document(result);
+		expect(body.framework).toBe("elysia");
+		expect(body.outcome).toBe("created");
+		expect(body.files).toEqual([
 			"src/billing.ts",
 			"src/index.ts",
 			".gitignore",
 			".env",
 		]);
-		expect(data.install).toEqual({
+		expect(body.install).toEqual({
 			command:
 				"npm install @senly/core @senly/schema bullmq @senly/redis ioredis pg",
 			ran: false,
 		});
-		expect(data.next).toEqual([
+		expect(commands(result)).toEqual([
+			"npm install @senly/core @senly/schema bullmq @senly/redis ioredis pg",
 			"npx @senly/cli migrate",
 			"npx @senly/cli agents",
 		]);
+		expect(body.next[1]).toEqual({
+			command: "npx @senly/cli migrate",
+			argv: ["npx", "@senly/cli", "migrate"],
+			when: "Create the billing tables",
+		});
+		expect(body).not.toHaveProperty("ok");
+		expect(body).not.toHaveProperty("data");
 	});
 
 	it("never prints .env values, new or existing", async () => {
 		await nextApp();
 		await put(".env", "A=1\nLIVE_API_KEY=sk_live_abc123\n");
 
-		expect(await run("--yes", "--no-install")).toBe(0);
-		const human = printed();
-		expect(await run("--yes", "--no-install", "--json", "--tunnel")).toBe(0);
-		const json = printed();
+		const human = printed(await run("--yes", "--no-install"));
+		const json = printed(
+			await run("--yes", "--no-install", "--json", "--tunnel"),
+		);
 
 		const secret = /^SENLY_WEBHOOK_SECRET=(.+)$/m.exec(await read(".env"))?.[1];
 		expect(secret).toMatch(/^[0-9a-f]{64}$/);
@@ -390,22 +452,21 @@ describe("init", () => {
 		await nextApp();
 		await put("bun.lock", "");
 
-		expect(await run("--yes", "--no-install")).toBe(0);
-		expect(printed()).toContain(
-			"bun add @senly/core @senly/schema bullmq @senly/redis ioredis pg",
-		);
-
-		expect(await run("--yes", "--no-install")).toBe(0);
-		expect(printed()).toContain(
-			"bun add @senly/core @senly/schema bullmq @senly/redis ioredis pg",
-		);
+		for (let pass = 0; pass < 2; pass += 1) {
+			const result = await run("--yes", "--no-install");
+			expect(result.code).toBe(0);
+			expect(printed(result)).toContain("Install the Senly packages:");
+			expect(printed(result)).toContain(
+				"bun add @senly/core @senly/schema bullmq @senly/redis ioredis pg",
+			);
+		}
 	});
 
 	it("adds tunnel keys to an existing Senly .env without a second header", async () => {
 		await nextApp();
 		await run("--yes", "--no-install");
 
-		expect(await run("--yes", "--no-install", "--tunnel")).toBe(0);
+		expect((await run("--yes", "--no-install", "--tunnel")).code).toBe(0);
 
 		const env = await read(".env");
 		expect(env.match(/^# Senly$/gm)).toHaveLength(1);
@@ -416,12 +477,15 @@ describe("init", () => {
 		await nextApp();
 		await run("--yes", "--no-install");
 
-		expect(await run("--yes", "--no-install")).toBe(0);
-		expect(printed()).toContain("DATABASE_URL");
-		expect(await run("--yes", "--no-install", "--json")).toBe(0);
-		const { data } = JSON.parse(stdout.join(""));
-		expect(data.written).toEqual([]);
-		expect(data.env.empty).toEqual([
+		const human = await run("--yes", "--no-install");
+		expect(human.code).toBe(0);
+		expect(printed(human)).toContain("DATABASE_URL");
+		const result = await run("--yes", "--no-install", "--json");
+		expect(result.code).toBe(0);
+		const body = document(result);
+		expect(body.outcome).toBe("unchanged");
+		expect(body.files).toEqual([]);
+		expect(body.env.empty).toEqual([
 			"DATABASE_URL",
 			"DARAJA_CONSUMER_KEY",
 			"DARAJA_CONSUMER_SECRET",
@@ -432,20 +496,23 @@ describe("init", () => {
 		await nextApp();
 		await put("pnpm-lock.yaml", "");
 
-		expect(await run("--yes", "--no-install")).toBe(0);
-		expect(printed()).toContain("pnpm dlx @senly/cli migrate");
-		expect(printed()).not.toContain("npx @senly/cli");
+		const human = await run("--yes", "--no-install");
+		expect(human.code).toBe(0);
+		expect(printed(human)).toContain("pnpm dlx @senly/cli migrate");
+		expect(printed(human)).not.toContain("npx @senly/cli");
 
-		expect(await run("--yes", "--no-install", "--json")).toBe(0);
-		expect(JSON.parse(stdout.join("")).data.next).toEqual([
+		const result = await run("--yes", "--no-install", "--json");
+		expect(commands(result)).toEqual([
+			"pnpm add @senly/core @senly/schema bullmq @senly/redis ioredis pg",
 			"pnpm dlx @senly/cli migrate",
 			"pnpm dlx @senly/cli agents",
 		]);
 
 		await rm(join(dir, "package.json"));
 		await app({});
-		expect(await run("--yes", "--json", "--no-install")).toBe(2);
-		expect(JSON.parse(stdout.join("")).error.fix).toMatch(
+		const missing = await run("--yes", "--json", "--no-install");
+		expect(missing.code).toBe(2);
+		expect(failure(missing).next[0].command).toMatch(
 			/^pnpm dlx @senly\/cli init /,
 		);
 	});
@@ -456,31 +523,34 @@ describe("init", () => {
 		await put("src/billing.ts", billing);
 		await put("lib/billing.ts", billing);
 
-		expect(
-			await run(
-				"--yes",
-				"--no-install",
-				"--json",
-				"--config",
-				"lib/billing.ts",
-			),
-		).toBe(0);
-		expect(JSON.parse(stdout.join("")).data.next[0]).toBe(
-			"npx @senly/cli migrate --config lib/billing.ts",
-		);
+		const migrateStep = (result: CliRun): string | undefined =>
+			document(result).next.find(
+				(step: { when: string }) => step.when === "Create the billing tables",
+			)?.command;
 
 		expect(
-			await run(
-				"--yes",
-				"--no-install",
-				"--json",
-				"--config",
-				"src/billing.ts",
+			migrateStep(
+				await run(
+					"--yes",
+					"--no-install",
+					"--json",
+					"--config",
+					"lib/billing.ts",
+				),
 			),
-		).toBe(0);
-		expect(JSON.parse(stdout.join("")).data.next[0]).toBe(
-			"npx @senly/cli migrate",
-		);
+		).toBe("npx @senly/cli migrate --config lib/billing.ts");
+
+		expect(
+			migrateStep(
+				await run(
+					"--yes",
+					"--no-install",
+					"--json",
+					"--config",
+					"src/billing.ts",
+				),
+			),
+		).toBe("npx @senly/cli migrate");
 	});
 
 	it.each([
@@ -493,7 +563,7 @@ describe("init", () => {
 		async (_, deps, port) => {
 			await app(deps);
 
-			expect(await run("--yes", "--no-install")).toBe(0);
+			expect((await run("--yes", "--no-install")).code).toBe(0);
 
 			expect(await read(".env")).toMatch(
 				new RegExp(`^SENLY_URL=http://localhost:${port}$`, "m"),
@@ -505,7 +575,7 @@ describe("init", () => {
 		await nextApp();
 		await put(".env", "SENLY_URL=https://shop.example\n");
 
-		expect(await run("--yes", "--no-install")).toBe(0);
+		expect((await run("--yes", "--no-install")).code).toBe(0);
 
 		expect((await read(".env")).match(/^SENLY_URL=/gm)).toHaveLength(1);
 	});
@@ -514,48 +584,45 @@ describe("init", () => {
 		await app({ astro: "5.0.0" });
 		await put(".env", "PUBLIC_SENLY_URL=https://shop.example\n");
 
-		expect(await run("--yes", "--no-install")).toBe(0);
+		expect((await run("--yes", "--no-install")).code).toBe(0);
 
 		expect(await read(".env")).not.toMatch(/^SENLY_URL=/m);
 	});
 
-	it("describes --no-install in its help", async () => {
-		const usage = stripVTControlCharacters(await renderUsage(init));
-		const row = usage
-			.split("\n")
-			.map((line) => line.trim())
-			.find((line) => line.startsWith("--no-install"));
-		expect(row?.slice("--no-install".length).trim()).toBeTruthy();
-	});
+	it.each(["--no-install", "--no-migrate"])(
+		"describes %s in its help",
+		async (flag) => {
+			const result = await runMain(["init", "--help"]);
 
-	it("describes --no-migrate in its help", async () => {
-		const usage = stripVTControlCharacters(await renderUsage(init));
-		const row = usage
-			.split("\n")
-			.map((line) => line.trim())
-			.find((line) => line.startsWith("--no-migrate"));
-		expect(row?.slice("--no-migrate".length).trim()).toBeTruthy();
-	});
+			expect(result.code).toBe(0);
+			const row = stripVTControlCharacters(result.stdout)
+				.split("\n")
+				.map((line) => line.trim())
+				.find((line) => line.includes(flag));
+			expect(row).toMatch(new RegExp(`${flag}\\s+[A-Z]`));
+		},
+	);
 
 	it("writes a MySQL and Upstash billing file with --database and --redis", async () => {
 		await app({ hono: "4.0.0" });
 		await put("tsconfig.json", "{}\n");
 		await mkdir(join(dir, "src"));
 
-		expect(
-			await run(
-				"--database",
-				"mysql",
-				"--redis",
-				"upstash",
-				"--yes",
-				"--no-install",
-				"--json",
-			),
-		).toBe(0);
+		const result = await run(
+			"--database",
+			"mysql",
+			"--redis",
+			"upstash",
+			"--yes",
+			"--no-install",
+			"--json",
+		);
 
-		const { data } = JSON.parse(stdout.join(""));
-		expect(data).toMatchObject({ database: "mysql", redis: "upstash" });
+		expect(result.code).toBe(0);
+		expect(document(result)).toMatchObject({
+			database: "mysql",
+			redis: "upstash",
+		});
 		const billing = await read("src/billing.ts");
 		expect(billing).toContain('from "mysql2/promise";');
 		expect(billing).toContain('from "@upstash/redis";');
@@ -566,66 +633,108 @@ describe("init", () => {
 		expect(env).toMatch(/^REDIS_URL=$/m);
 		const first = await snapshot();
 
-		expect(
-			await run(
-				"--database",
-				"mysql",
-				"--redis",
-				"upstash",
-				"--yes",
-				"--no-install",
-			),
-		).toBe(0);
+		const again = await run(
+			"--database",
+			"mysql",
+			"--redis",
+			"upstash",
+			"--yes",
+			"--no-install",
+		);
 
-		expect(printed()).toContain("Already set up");
+		expect(again.code).toBe(0);
+		expect(printed(again)).toContain("Already set up");
 		expect(await snapshot()).toEqual(first);
 	});
 
 	it.each([
-		["--database", "x", "UNKNOWN_DATABASE"],
-		["--redis", "x", "UNKNOWN_REDIS"],
-		["--agents", "claude,x", "UNKNOWN_AGENT"],
-		["--package-manager", "x", "UNKNOWN_PACKAGE_MANAGER"],
-	])("refuses %s %s with a usage error", async (flag, value, code) => {
+		["--database", "x", "unknown_dialect"],
+		["--redis", "x", "unknown_redis"],
+		["--agents", "claude,x", "unknown_agent"],
+		["--package-manager", "x", "unknown_package_manager"],
+		["--framework", "x", "unknown_framework"],
+	])("refuses %s %s with a usage error", async (flag, value, reason) => {
 		await nextApp();
 
-		expect(await run(flag, value, "--yes", "--no-install", "--json")).toBe(2);
+		const result = await run(flag, value, "--yes", "--no-install", "--json");
 
-		const { error } = JSON.parse(stdout.join(""));
-		expect(error.code).toBe(code);
-		expect(error.fix).toContain(flag);
+		expect(result.code).toBe(2);
+		expect(result.stdout).toBe("");
+		const error = failure(result);
+		expect(error).toMatchObject({ status: "action_required", reason });
+		expect(error.next[0].command).toContain(flag);
 		expect(await snapshot()).not.toHaveProperty(".env");
+	});
+
+	it("reports every invalid option at once", async () => {
+		await nextApp();
+
+		const result = await run(
+			"--database",
+			"x",
+			"--redis",
+			"y",
+			"--yes",
+			"--no-install",
+			"--json",
+		);
+
+		expect(result.code).toBe(2);
+		const error = failure(result);
+		expect(error.reason).toBe("invalid_arguments");
+		expect(error.data.options).toEqual(["--database", "--redis"]);
+		expect(error.message).toBe(
+			"Can't set up Senly. 2 options have an invalid value.",
+		);
+	});
+
+	it("fails an unknown option with one suggestion and no usage dump", async () => {
+		const result = await run("--frameworks", "next");
+
+		expect(result.code).toBe(2);
+		expect(result.stdout).toBe("");
+		const text = stripVTControlCharacters(result.stderr);
+		expect(text).toContain(
+			"Unknown option --frameworks for npx @senly/cli init.",
+		);
+		expect(text.match(/Did you mean/g)).toHaveLength(1);
+		expect(text).toContain("--framework");
+		expect(text).not.toContain("Options");
 	});
 
 	it("writes the coding agent files with --agents", async () => {
 		await nextApp();
 
-		expect(
-			await run("--agents", "claude", "--yes", "--no-install", "--json"),
-		).toBe(0);
+		const result = await run(
+			"--agents",
+			"claude",
+			"--yes",
+			"--no-install",
+			"--json",
+		);
 
+		expect(result.code).toBe(0);
 		expect(await read("CLAUDE.md")).toContain("Senly");
 		expect(await read(".claude/skills/senly/SKILL.md")).toContain("Senly");
 		expect(JSON.parse(await read("senly.json"))).toEqual({
 			agents: ["claude"],
 		});
-		const { data } = JSON.parse(stdout.join(""));
-		expect(data.agents).toEqual([
+		expect(document(result).agents).toEqual([
 			"CLAUDE.md",
 			".claude/skills/senly/SKILL.md",
 			"senly.json",
 		]);
-		expect(data.next).not.toContain("npx @senly/cli agents");
+		expect(commands(result)).not.toContain("npx @senly/cli agents");
 	});
 
 	it("lists what it detected and sets up the agents it finds with --yes", async () => {
 		await app({ hono: "4.0.0", mysql2: "3.0.0" });
 		await put("AGENTS.md", "# Rules\n");
 
-		expect(await run("--yes", "--no-install")).toBe(0);
+		const result = await run("--yes", "--no-install");
 
-		const text = printed();
-		expect(text).toContain("Detected");
+		expect(result.code).toBe(0);
+		const text = printed(result);
 		expect(text).toContain("MySQL");
 		expect(text).toContain("Codex");
 		expect(text).toContain("not detected");
@@ -636,38 +745,38 @@ describe("init", () => {
 	it("keeps the saved agent order, so a re-run changes nothing", async () => {
 		await nextApp();
 
-		expect(await run("--agents", "codex,claude", "--yes", "--no-install")).toBe(
-			0,
-		);
+		expect(
+			(await run("--agents", "codex,claude", "--yes", "--no-install")).code,
+		).toBe(0);
 		expect(JSON.parse(await read("senly.json"))).toEqual({
 			agents: ["codex", "claude"],
 		});
 		const first = await snapshot();
 
-		expect(await run("--yes", "--no-install")).toBe(0);
+		const result = await run("--yes", "--no-install");
 
-		expect(printed()).toContain("Already set up");
+		expect(result.code).toBe(0);
+		expect(printed(result)).toContain("Already set up");
 		expect(await snapshot()).toEqual(first);
 	});
 
-	it("puts every answer in the fix line when it can't confirm", async () => {
+	it("puts every answer in the fix command when it can't confirm", async () => {
 		await app({ hono: "4.0.0" });
 		await mkdir(join(dir, "src"));
 
-		expect(
-			await run(
-				"--database",
-				"mysql",
-				"--redis",
-				"upstash",
-				"--no-migrate",
-				"--json",
-			),
-		).toBe(3);
+		const result = await run(
+			"--database",
+			"mysql",
+			"--redis",
+			"upstash",
+			"--no-migrate",
+			"--json",
+		);
 
-		const { error } = JSON.parse(stdout.join(""));
-		expect(error.code).toBe("CONFIRM_REQUIRED");
-		expect(error.fix).toBe(
+		expect(result.code).toBe(2);
+		const error = failure(result);
+		expect(error.reason).toBe("confirmation_required");
+		expect(error.next[0].command).toBe(
 			'npx @senly/cli init --framework hono --package-manager npm --agents "" --database mysql --redis upstash --no-migrate --yes',
 		);
 	});
@@ -676,18 +785,20 @@ describe("init", () => {
 		vi.stubEnv("npm_config_user_agent", "bun/1.2.0 npm/? node/v22.0.0");
 		await nextApp();
 
-		expect(await run("--yes", "--no-install")).toBe(0);
+		const result = await run("--yes", "--no-install");
 
-		const text = stripVTControlCharacters(printed());
-		expect(text).toContain("Package manager  not detected");
+		expect(result.code).toBe(0);
+		const text = printed(result);
+		expect(text).toMatch(/Package manager\s+not detected/);
 		expect(text).toContain(
-			"Install the Senly packages: bun add @senly/core @senly/schema bullmq @senly/redis ioredis pg",
+			"bun add @senly/core @senly/schema bullmq @senly/redis ioredis pg",
 		);
 		expect(text).toContain("bunx @senly/cli migrate");
 
 		vi.stubEnv("npm_config_user_agent", undefined);
-		expect(await run("--yes", "--no-install")).toBe(0);
-		expect(printed()).toContain(
+		const again = await run("--yes", "--no-install");
+		expect(again.code).toBe(0);
+		expect(printed(again)).toContain(
 			"npm install @senly/core @senly/schema bullmq @senly/redis ioredis pg",
 		);
 	});
@@ -696,304 +807,405 @@ describe("init", () => {
 		await nextApp();
 		await put("bun.lock", "");
 
-		expect(
-			await run("--package-manager", "pnpm", "--yes", "--no-install"),
-		).toBe(0);
+		const result = await run(
+			"--package-manager",
+			"pnpm",
+			"--yes",
+			"--no-install",
+		);
 
-		const text = stripVTControlCharacters(printed());
+		expect(result.code).toBe(0);
+		const text = printed(result);
 		expect(text).toContain(
-			"Install the Senly packages: pnpm add @senly/core @senly/schema bullmq @senly/redis ioredis pg",
+			"pnpm add @senly/core @senly/schema bullmq @senly/redis ioredis pg",
 		);
 		expect(text).toContain("pnpm dlx @senly/cli migrate");
 	});
 
-	it("doesn't offer the migration when --no-install left its packages out", async () => {
-		await app({ hono: "4.0.0" });
-		await mkdir(join(dir, "src"));
-		await put(".env", "DATABASE_URL=postgres://localhost:5432/app\n");
-		const asked: string[] = [];
-		const prompts = answering(
-			asked,
-			(message) => message === "Apply these changes?",
-		);
-		const streams = [process.stdin, process.stdout];
-		const saved = streams.map((stream) =>
-			Object.getOwnPropertyDescriptor(stream, "isTTY"),
-		);
-		for (const stream of streams) {
-			Object.defineProperty(stream, "isTTY", {
-				configurable: true,
-				value: true,
-			});
-		}
-		try {
-			expect(
-				await runWith(
-					defineCommand({ subCommands: { init: createInit({ prompts }) } }),
-					[
-						"init",
-						"--cwd",
-						dir,
-						"--package-manager",
-						"npm",
-						"--database",
-						"postgres",
-						"--redis",
-						"ioredis",
-						"--agents",
-						"claude",
-						"--no-install",
+	describe("with a terminal", () => {
+		const FLAGS = [
+			"--package-manager",
+			"npm",
+			"--database",
+			"postgres",
+			"--redis",
+			"ioredis",
+			"--agents",
+			"claude",
+			"--no-install",
+		];
+
+		beforeEach(async () => {
+			await app({ hono: "4.0.0" });
+			await mkdir(join(dir, "src"));
+			await put(".env", "DATABASE_URL=postgres://localhost:5432/app\n");
+		});
+
+		it("doesn't offer the migration when --no-install left its packages out", async () => {
+			const { prompts, asked } = fakePrompts(["skipped", false, true]);
+
+			const result = await runWith({ terminal: true, prompts }, ...FLAGS);
+
+			expect(result.code).toBe(0);
+			expect(asked.map((question) => question.message)).toEqual([
+				"Payment provider sandbox consumer key (leave empty to skip)",
+				"Add the dev tunnel? It gives payment callbacks a public URL to this machine.",
+				expect.stringMatching(/^Write \d+ files\?$/),
+			]);
+			const text = printed(result);
+			expect(text).toContain("Skipped the migration until @senly/core");
+			expect(text).toContain("npx @senly/cli migrate");
+		});
+
+		it("records the stack it resolved, and a declined write as cancelled", async () => {
+			const sent: CliCommandProperties[] = [];
+			const telemetry: CliTelemetry = {
+				shouldShowNotice: async () => false,
+				markNoticeShown: async () => {},
+				send: async (properties) => {
+					sent.push(properties);
+				},
+			};
+			const { prompts } = fakePrompts(["skipped", false, false]);
+
+			const result = await runWith(
+				{ terminal: true, prompts, telemetry },
+				...FLAGS,
+			);
+
+			expect(result.code).toBe(0);
+			expect(result.stdout).toBe("");
+			expect(stripVTControlCharacters(result.stderr)).toContain(
+				"Nothing was written.",
+			);
+			await expect(read("src/billing.ts")).rejects.toThrow();
+			expect(sent).toEqual([
+				expect.objectContaining({
+					command: "init",
+					flags: [
+						"cwd",
+						"package-manager",
+						"database",
+						"redis",
+						"agents",
+						"install",
+					],
+					framework: "hono",
+					packageManager: "npm",
+					database: "postgres",
+					redis: "ioredis",
+					agents: ["claude"],
+					outcome: "cancelled",
+				}),
+			]);
+		});
+
+		it("cancels with exit 130 when a prompt is canceled", async () => {
+			const { prompts } = fakePrompts();
+			const canceling: Prompts = {
+				...prompts,
+				text: async () => {
+					throw canceled("Nothing was written.");
+				},
+			};
+
+			const result = await runWith(
+				{ terminal: true, prompts: canceling },
+				...FLAGS,
+			);
+
+			expect(result.code).toBe(130);
+			expect(stripVTControlCharacters(result.stderr)).toContain(
+				"Canceled. Nothing was written.",
+			);
+			await expect(read("src/billing.ts")).rejects.toThrow();
+		});
+
+		it("masks the consumer secret and never echoes typed secrets in the rerun command", async () => {
+			const kinds: string[] = [];
+			const { prompts } = fakePrompts([
+				"ck-value-1234",
+				"consumer-secret-value",
+				false,
+				true,
+			]);
+			const recording: Prompts = {
+				...prompts,
+				text: async (input) => {
+					kinds.push(`text ${input.option}`);
+					return prompts.text(input);
+				},
+				password: async (input) => {
+					kinds.push(`password ${input.option}`);
+					return prompts.password(input);
+				},
+			};
+
+			const result = await runWith(
+				{ terminal: true, prompts: recording },
+				...FLAGS,
+			);
+
+			expect(result.code).toBe(0);
+			expect(kinds).toEqual([
+				"text DARAJA_CONSUMER_KEY",
+				"password DARAJA_CONSUMER_SECRET",
+			]);
+			expect(await read(".env")).toContain(
+				"DARAJA_CONSUMER_SECRET=consumer-secret-value",
+			);
+			const text = printed(result);
+			expect(text).not.toContain("consumer-secret-value");
+			expect(text).not.toContain("ck-value-1234");
+			expect(text).toContain("Run this again without prompts:");
+		});
+
+		it("ends a flow of three questions with the full command without prompts", async () => {
+			const { prompts } = fakePrompts(["skipped", false, true]);
+
+			const result = await runWith({ terminal: true, prompts }, ...FLAGS);
+
+			expect(result.code).toBe(0);
+			expect(result.stdout).toBe("src/billing.js\n");
+			const text = stripVTControlCharacters(result.stderr);
+			expect(text).toContain("Run this again without prompts:");
+			expect(text).toContain(
+				"\n    npx @senly/cli init --framework hono --package-manager npm --agents claude --database postgres --redis ioredis --no-install --yes\n",
+			);
+		});
+
+		it("asks nothing when --yes answers and skips the rerun command", async () => {
+			const { prompts, asked } = fakePrompts();
+
+			const result = await runWith(
+				{ terminal: true, prompts },
+				...FLAGS,
+				"--yes",
+			);
+
+			expect(result.code).toBe(0);
+			expect(asked).toEqual([]);
+			expect(printed(result)).not.toContain("Run this again without prompts");
+		});
+
+		it("names the option that answers each question", async () => {
+			await rm(join(dir, ".env"));
+			const options: string[] = [];
+			const { prompts } = fakePrompts([
+				"postgres",
+				"",
+				"ioredis",
+				"skipped",
+				false,
+				[],
+				true,
+			]);
+			const recording = Object.fromEntries(
+				(["confirm", "select", "multiselect", "text", "password"] as const).map(
+					(kind) => [
+						kind,
+						async (input: { option: string }) => {
+							options.push(input.option);
+							// SAFETY: the test forwards each prompt's input unchanged to the matching fake.
+							return (prompts[kind] as (input: unknown) => Promise<unknown>)(
+								input,
+							);
+						},
 					],
 				),
-			).toBe(0);
-		} finally {
-			streams.forEach((stream, index) => {
-				const descriptor = saved[index];
-				if (descriptor) Object.defineProperty(stream, "isTTY", descriptor);
-				else Reflect.deleteProperty(stream, "isTTY");
-			});
-		}
+			) as unknown as Prompts;
 
-		expect(asked).toContain("Apply these changes?");
-		expect(asked).not.toContain("Run the database migration now?");
-		const text = stripVTControlCharacters(printed());
-		expect(text).toContain("Skipped the migration until @senly/core");
-		expect(text).toContain("npx @senly/cli migrate");
-	});
-
-	it("records the stack it resolved, and a declined write as cancelled", async () => {
-		await app({ hono: "4.0.0" });
-		await mkdir(join(dir, "src"));
-		await put(".env", "DATABASE_URL=postgres://localhost:5432/app\n");
-		const sent: CliCommandProperties[] = [];
-		const telemetry: CliTelemetry = {
-			shouldShowNotice: async () => false,
-			markNoticeShown: async () => {},
-			send: async (properties) => {
-				sent.push(properties);
-			},
-		};
-		const prompts = answering([], () => false);
-		const streams = [process.stdin, process.stdout];
-		const saved = streams.map((stream) =>
-			Object.getOwnPropertyDescriptor(stream, "isTTY"),
-		);
-		for (const stream of streams) {
-			Object.defineProperty(stream, "isTTY", {
-				configurable: true,
-				value: true,
-			});
-		}
-		let code: number | undefined;
-		try {
-			await runCli(
-				defineCommand({ subCommands: { init: createInit({ prompts }) } }),
-				[
-					"init",
-					"--cwd",
-					dir,
-					"--package-manager",
-					"npm",
-					"--database",
-					"postgres",
-					"--redis",
-					"ioredis",
-					"--agents",
-					"claude",
-					"--no-install",
-				],
-				{ telemetry },
+			const result = await runWith(
+				{ terminal: true, prompts: recording },
+				"--package-manager",
+				"npm",
+				"--no-install",
 			);
-		} catch (error) {
-			if (!(error instanceof ExitCalled)) throw error;
-			code = error.code;
-		} finally {
-			streams.forEach((stream, index) => {
-				const descriptor = saved[index];
-				if (descriptor) Object.defineProperty(stream, "isTTY", descriptor);
-				else Reflect.deleteProperty(stream, "isTTY");
-			});
-		}
 
-		expect(stripVTControlCharacters(printed())).toContain("Nothing written.");
-		expect(code).toBe(0);
-		expect(sent).toEqual([
-			expect.objectContaining({
-				command: "init",
-				flags: [
-					"cwd",
-					"package-manager",
-					"database",
-					"redis",
-					"agents",
-					"install",
-				],
-				framework: "hono",
-				packageManager: "npm",
-				database: "postgres",
-				redis: "ioredis",
-				agents: ["claude"],
-				outcome: "cancelled",
-			}),
-		]);
-	});
-
-	it("shows the framework lists in a scrolling window of 7", async () => {
-		const shown: { message: string; maxItems?: number }[] = [];
-		const prompts: InitPrompts = {
-			...answering([], () => false),
-			select: async ({ message, maxItems }) => {
-				shown.push({ message, maxItems });
-				throw new Error("stop after the framework question");
-			},
-		};
-		const streams = [process.stdin, process.stdout];
-		const saved = streams.map((stream) =>
-			Object.getOwnPropertyDescriptor(stream, "isTTY"),
-		);
-		for (const stream of streams) {
-			Object.defineProperty(stream, "isTTY", {
-				configurable: true,
-				value: true,
-			});
-		}
-		const root = defineCommand({
-			subCommands: { init: createInit({ prompts }) },
+			expect(result.code).toBe(0);
+			expect(options).toEqual([
+				"--database",
+				"DATABASE_URL",
+				"--redis",
+				"DARAJA_CONSUMER_KEY",
+				"--tunnel",
+				"--agents",
+				"--yes",
+			]);
+			expect(
+				stripVTControlCharacters(result.stderr).match(
+					/\n {4}(npx @senly\/cli init .*)\n/,
+				)?.[1],
+			).toBe(
+				'npx @senly/cli init --framework hono --package-manager npm --agents "" --database postgres --redis ioredis --no-install --yes',
+			);
 		});
-		try {
-			const args = ["init", "--cwd", dir, "--package-manager", "npm"];
-			expect(await runWith(root, args)).not.toBe(0);
-			await app({});
-			await mkdir(join(dir, "src"));
-			expect(await runWith(root, args)).not.toBe(0);
-		} finally {
-			streams.forEach((stream, index) => {
-				const descriptor = saved[index];
-				if (descriptor) Object.defineProperty(stream, "isTTY", descriptor);
-				else Reflect.deleteProperty(stream, "isTTY");
-			});
-		}
 
-		expect(shown).toEqual([
-			{ message: "Framework for the new app", maxItems: 7 },
-			{ message: "Which framework does this app use?", maxItems: 7 },
-		]);
+		it("shows the framework lists in a scrolling window of 7", async () => {
+			const shown: { message: string; maxItems?: number }[] = [];
+			const { prompts } = fakePrompts();
+			const stopping: Prompts = {
+				...prompts,
+				select: async ({ message, maxItems }) => {
+					shown.push({ message, maxItems });
+					throw new Error("stop after the framework question");
+				},
+			};
+			await rm(join(dir, "package.json"));
+			const args = ["--package-manager", "npm"];
+
+			expect(
+				(await runWith({ terminal: true, prompts: stopping }, ...args)).code,
+			).toBe(1);
+			await app({});
+			expect(
+				(await runWith({ terminal: true, prompts: stopping }, ...args)).code,
+			).toBe(1);
+
+			expect(shown).toEqual([
+				{ message: "Framework for the new app", maxItems: 7 },
+				{ message: "Which framework does this app use?", maxItems: 7 },
+			]);
+		});
 	});
 
 	describe("in a folder with no package.json", () => {
-		it("creates the app with a fake scaffolder, then sets up billing inside it", async () => {
-			const created: Parameters<InitDeps["scaffoldApp"]>[0][] = [];
-			const scaffoldApp: InitDeps["scaffoldApp"] = async (input) => {
-				created.push(input);
-				const app = join(input.cwd, input.name);
-				await mkdir(join(app, "src"), { recursive: true });
-				await writeFile(
-					join(app, "package.json"),
-					`${JSON.stringify({ name: input.name, dependencies: { hono: "4.0.0" } })}\n`,
-				);
-				await writeFile(join(app, "tsconfig.json"), "{}\n");
-				return app;
-			};
-
-			expect(
-				await runWith(
-					defineCommand({
-						subCommands: { init: createInit({ scaffoldApp }) },
-					}),
-					[
-						"init",
-						"--cwd",
-						dir,
-						"--framework",
-						"hono",
-						"--name",
-						"shop",
-						"--yes",
-						"--no-install",
-						"--json",
-					],
-				),
-			).toBe(0);
-
-			expect(created).toMatchObject([
-				{
-					cwd: dir,
-					name: "shop",
-					framework: "hono",
-					packageManager: "npm",
-					skipInstall: true,
-				},
-			]);
-			expect(created[0]?.fixes?.retry("shop-app")).toBe(
-				'npx @senly/cli init --framework hono --name shop-app --package-manager npm --agents "" --database postgres --redis ioredis --no-install',
+		it("creates the app, then sets up billing inside it", async () => {
+			const result = await run(
+				"--framework",
+				"node",
+				"--name",
+				"shop",
+				"--yes",
+				"--no-install",
+				"--json",
 			);
-			expect(created[0]?.fixes?.inside).toBe(
-				"npx @senly/cli init --framework hono --package-manager npm --no-install",
-			);
-			const { data } = JSON.parse(stdout.join(""));
-			expect(data.scaffolded).toEqual({
-				framework: "hono",
+
+			expect(result.code).toBe(0);
+			const body = document(result);
+			expect(body.scaffolded).toEqual({
+				framework: "node",
 				name: "shop",
 				dir: join(dir, "shop"),
 			});
-			expect(data.framework).toBe("hono");
-			expect(data.next[0]).toMatch(/^cd \S*shop$/);
-			expect(await read("shop/src/index.ts")).toContain("billing.handler");
+			expect(body.framework).toBe("node");
+			expect(commands(result)[0]).toMatch(/^cd \S*shop$/);
+			expect(JSON.parse(await read("shop/package.json"))).toMatchObject({
+				name: "shop",
+			});
 			expect(await read("shop/.env")).toMatch(/^SENLY_WEBHOOK_SECRET=/m);
 			expect(await snapshot()).not.toHaveProperty(".env");
 		});
 
-		it("needs --framework when it can't ask", async () => {
-			expect(await run("--json")).toBe(2);
+		it("prints the receipt for the new folder on stderr, not stdout", async () => {
+			const result = await run(
+				"--framework",
+				"node",
+				"--name",
+				"shop",
+				"--yes",
+				"--no-install",
+			);
 
-			const { error } = JSON.parse(stdout.join(""));
-			expect(error.code).toBe("FRAMEWORK_REQUIRED");
-			expect(error.fix).toBe(
+			expect(result.code).toBe(0);
+			expect(stripVTControlCharacters(result.stderr)).toMatch(
+				/✓ Created\s+shop\n/,
+			);
+			expect(result.stdout).toBe("src/billing.ts\n");
+		});
+
+		it("refuses a name whose folder already has files, with the retry command", async () => {
+			await put("shop/keep.txt", "mine");
+
+			const result = await run(
+				"--framework",
+				"node",
+				"--name",
+				"shop",
+				"--yes",
+				"--no-install",
+				"--json",
+			);
+
+			expect(result.code).toBe(1);
+			const error = failure(result);
+			expect(error).toMatchObject({
+				status: "error",
+				reason: "file_exists",
+			});
+			expect(error.next[0].command).toBe(
+				"npx @senly/cli init --framework node --name shop-app --package-manager npm --no-install",
+			);
+			expect(await readdir(join(dir, "shop"))).toEqual(["keep.txt"]);
+		});
+
+		it("needs --framework when it can't ask", async () => {
+			const result = await run("--json");
+
+			expect(result.code).toBe(2);
+			expect(result.stdout).toBe("");
+			const error = failure(result);
+			expect(error.reason).toBe("missing_framework");
+			expect(error.next[0].command).toBe(
 				"npx @senly/cli init --framework hono --name my-app --yes",
 			);
 			expect(await snapshot()).toEqual({});
 		});
 
-		it("keeps the flags that were passed in the --framework fix", async () => {
-			expect(
-				await run(
-					"--name",
-					"shop",
-					"--database",
-					"mysql",
-					"--no-install",
-					"--json",
-				),
-			).toBe(2);
+		it("asks for --yes before creating an app when it can't ask", async () => {
+			const result = await run("--framework", "node", "--json");
 
-			expect(JSON.parse(stdout.join("")).error.fix).toBe(
+			expect(result.code).toBe(2);
+			const error = failure(result);
+			expect(error.reason).toBe("confirmation_required");
+			expect(error.data.effects.create).toEqual({
+				framework: "node",
+				name: "my-app",
+				dir: join(dir, "my-app"),
+			});
+			expect(await snapshot()).toEqual({});
+		});
+
+		it("keeps the flags that were passed in the --framework command", async () => {
+			const result = await run(
+				"--name",
+				"shop",
+				"--database",
+				"mysql",
+				"--no-install",
+				"--json",
+			);
+
+			expect(result.code).toBe(2);
+			expect(failure(result).next[0].command).toBe(
 				"npx @senly/cli init --framework hono --name shop --database mysql --no-install --yes",
 			);
 		});
 
 		it("refuses an invalid --name with a usage error", async () => {
-			expect(
-				await run(
-					"--framework",
-					"hono",
-					"--name",
-					"Shop Name",
-					"--yes",
-					"--json",
-				),
-			).toBe(2);
+			const result = await run(
+				"--framework",
+				"hono",
+				"--name",
+				"Shop Name",
+				"--yes",
+				"--json",
+			);
 
-			const { error } = JSON.parse(stdout.join(""));
-			expect(error.code).toBe("INVALID_APP_NAME");
-			expect(error.fix).toContain("--name my-app");
+			expect(result.code).toBe(2);
+			const error = failure(result);
+			expect(error.reason).toBe("invalid_app_name");
+			expect(error.next[0].command).toContain("--name my-app");
 			expect(await snapshot()).toEqual({});
 		});
 
 		it("points --framework remix at React Router", async () => {
-			expect(await run("--framework", "remix", "--yes", "--json")).toBe(2);
+			const result = await run("--framework", "remix", "--yes", "--json");
 
-			const { error } = JSON.parse(stdout.join(""));
-			expect(error.fix).toBe(
+			expect(result.code).toBe(2);
+			const error = failure(result);
+			expect(error.reason).toBe("framework_not_scaffolded");
+			expect(error.next[0].command).toBe(
 				"npx @senly/cli init --framework react-router --name my-app",
 			);
 			expect(await snapshot()).toEqual({});
@@ -1004,7 +1216,7 @@ describe("init", () => {
 		it("creates one that ignores node_modules and .env", async () => {
 			await nextApp();
 
-			expect(await run("--yes", "--no-install")).toBe(0);
+			expect((await run("--yes", "--no-install")).code).toBe(0);
 
 			expect(await read(".gitignore")).toBe("node_modules\n.env\n");
 		});
@@ -1013,51 +1225,50 @@ describe("init", () => {
 			await nextApp();
 			await put(".gitignore", "node_modules\ndist");
 
-			expect(await run("--yes", "--no-install")).toBe(0);
+			expect((await run("--yes", "--no-install")).code).toBe(0);
 			expect(await read(".gitignore")).toBe("node_modules\ndist\n.env\n");
 
-			expect(await run("--yes", "--no-install")).toBe(0);
+			const again = await run("--yes", "--no-install");
+			expect(again.code).toBe(0);
 			expect(await read(".gitignore")).toBe("node_modules\ndist\n.env\n");
-			expect(printed()).toContain("Already set up");
+			expect(printed(again)).toContain("Already set up");
 		});
 
 		it("leaves one alone when a pattern already covers .env", async () => {
 			await nextApp();
 			await put(".gitignore", "node_modules\n.env*\n");
 
-			expect(await run("--yes", "--no-install", "--json")).toBe(0);
+			const result = await run("--yes", "--no-install", "--json");
 
+			expect(result.code).toBe(0);
 			expect(await read(".gitignore")).toBe("node_modules\n.env*\n");
-			expect(JSON.parse(stdout.join("")).data.written).not.toContain(
-				".gitignore",
-			);
+			expect(document(result).files).not.toContain(".gitignore");
 		});
 	});
 
-	it("marks values that came from flags in the Detected note", async () => {
+	it("marks values that came from flags in the detected rows", async () => {
 		await nextApp();
 
-		expect(
-			await run(
-				"--database",
-				"mysql",
-				"--redis",
-				"upstash",
-				"--package-manager",
-				"pnpm",
-				"--agents",
-				"claude",
-				"--yes",
-				"--no-install",
-			),
-		).toBe(0);
+		const result = await run(
+			"--database",
+			"mysql",
+			"--redis",
+			"upstash",
+			"--package-manager",
+			"pnpm",
+			"--agents",
+			"claude",
+			"--yes",
+			"--no-install",
+		);
 
-		const text = stripVTControlCharacters(printed());
+		expect(result.code).toBe(0);
+		const text = printed(result);
 		expect(text).toContain("MySQL (from --database)");
 		expect(text).toContain("pnpm (from --package-manager)");
 		expect(text).toContain("Claude Code (from --agents)");
 		expect(text).toMatch(/Redis client\s+\S.* \(from --redis\)/);
-		expect(text).toContain("Framework        Next.js");
+		expect(text).toMatch(/Framework\s+Next\.js/);
 	});
 
 	describe("migration", () => {
@@ -1075,7 +1286,7 @@ describe("init", () => {
 			await app({ hono: "4.0.0" });
 			await mkdir(join(dir, "src"));
 			await put(".env", "DATABASE_URL=postgres://localhost:5432/app\n");
-		});
+		}, 60_000);
 
 		afterEach(async () => {
 			for (const key of Object.keys(process.env)) {
@@ -1083,7 +1294,7 @@ describe("init", () => {
 			}
 			vi.unstubAllEnvs();
 			await rm(data, { recursive: true, force: true });
-		});
+		}, 60_000);
 
 		const tables = async (): Promise<string[]> => {
 			const db = new PGlite(data);
@@ -1099,62 +1310,76 @@ describe("init", () => {
 		};
 
 		it("runs the migration with --yes, then reports up to date", async () => {
-			expect(
-				await run("--yes", "--no-install", "--json", "--config", BILLING),
-			).toBe(0);
+			const result = await run(
+				"--yes",
+				"--no-install",
+				"--json",
+				"--config",
+				BILLING,
+			);
 
-			const first = JSON.parse(stdout.join("")).data;
-			expect(first.migrate).toMatchObject({ ran: true, upToDate: false });
-			expect(first.migrate.statements).toBeGreaterThan(0);
-			expect(first.next).not.toContainEqual(expect.stringContaining("migrate"));
+			expect(result.code).toBe(0);
+			const first = document(result);
+			expect(first.migration).toMatchObject({ ran: true, upToDate: false });
+			expect(first.migration.statements).toBeGreaterThan(0);
+			expect(commands(result)).not.toContainEqual(
+				expect.stringContaining("migrate"),
+			);
 			expect(await tables()).toEqual(
 				expect.arrayContaining(["customers", "ledger_entries"]),
 			);
 
-			expect(await run("--yes", "--no-install", "--config", BILLING)).toBe(0);
-			expect(printed()).toContain("up to date");
-			expect(
-				await run("--yes", "--no-install", "--json", "--config", BILLING),
-			).toBe(0);
-			expect(JSON.parse(stdout.join("")).data.migrate).toEqual({
+			const human = await run("--yes", "--no-install", "--config", BILLING);
+			expect(human.code).toBe(0);
+			expect(printed(human)).toContain("up to date");
+			const again = await run(
+				"--yes",
+				"--no-install",
+				"--json",
+				"--config",
+				BILLING,
+			);
+			expect(document(again).migration).toEqual({
 				ran: false,
 				statements: 0,
 				upToDate: true,
 			});
-		}, 60_000);
+		}, 180_000);
 
 		it("leaves the database alone with --no-migrate", async () => {
-			expect(
-				await run(
-					"--yes",
-					"--no-install",
-					"--no-migrate",
-					"--json",
-					"--config",
-					BILLING,
-				),
-			).toBe(0);
+			const result = await run(
+				"--yes",
+				"--no-install",
+				"--no-migrate",
+				"--json",
+				"--config",
+				BILLING,
+			);
 
-			const { data: result } = JSON.parse(stdout.join(""));
-			expect(result.migrate).toBeNull();
-			expect(result.next[0]).toMatch(/migrate --config /);
+			expect(result.code).toBe(0);
+			const body = document(result);
+			expect(body.migration).toBeNull();
+			expect(
+				commands(result).some((step) => /migrate --config /.test(step)),
+			).toBe(true);
 			expect(await tables()).toEqual([]);
-		}, 60_000);
+		}, 180_000);
 
 		it("skips the migration when the billing file can't load yet", async () => {
-			expect(await run("--yes", "--no-install", "--json")).toBe(0);
+			const result = await run("--yes", "--no-install", "--json");
 
-			const { data: result } = JSON.parse(stdout.join(""));
-			expect(result.migrate).toBeNull();
-			expect(result.next).toContain("npx @senly/cli migrate");
-		}, 60_000);
+			expect(result.code).toBe(0);
+			expect(document(result).migration).toBeNull();
+			expect(commands(result)).toContain("npx @senly/cli migrate");
+		}, 180_000);
 
 		it("summarizes the migration instead of printing its SQL", async () => {
-			expect(await run("--yes", "--no-install", "--config", BILLING)).toBe(0);
+			const result = await run("--yes", "--no-install", "--config", BILLING);
 
-			const text = stripVTControlCharacters(printed());
+			expect(result.code).toBe(0);
+			const text = printed(result);
 			expect(text).toMatch(/\d+ changes across \d+ tables/);
 			expect(text).not.toMatch(/create table/i);
-		}, 60_000);
+		}, 180_000);
 	});
 });

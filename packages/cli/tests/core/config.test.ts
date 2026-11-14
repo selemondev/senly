@@ -110,51 +110,35 @@ describe("discoverConfig", () => {
 		}
 	});
 
-	it("throws CONFIG_NOT_FOUND with the init command as the fix", async () => {
+	it("throws config_not_found with the init command as the fix", async () => {
 		const cwd = await fixture({ "package.json": "{}" });
 		const error = await captureError(discoverConfig({ cwd }));
-		expect(error.code).toBe("CONFIG_NOT_FOUND");
-		expect(error.fix).toBe("npx @senly/cli init");
+		expect(error.reason).toBe("config_not_found");
+		expect(error.fix?.command).toBe("npx @senly/cli init");
+		expect(error.fix?.text?.endsWith(":")).toBe(true);
 		expect(error.exit).toBe(1);
 	});
 
-	it("throws CONFIG_NOT_FOUND for a missing --config path", async () => {
+	it("throws config_not_found for a missing --config path", async () => {
 		const cwd = await fixture({ "package.json": "{}" });
 		const error = await captureError(
 			discoverConfig({ cwd, config: "nope.ts" }),
 		);
-		expect(error.code).toBe("CONFIG_NOT_FOUND");
-		expect(error.fix).toBe("npx @senly/cli init");
-		expect(error.why).toContain("--config");
+		expect(error.reason).toBe("config_not_found");
+		expect(error.fix?.command).toBe("npx @senly/cli init");
+		expect(error.message).toContain("nope.ts");
 	});
 
-	describe("CONFIG_LOAD_FAILED", () => {
-		const argv = process.argv;
-
-		beforeEach(() => {
-			process.argv = [
-				"node",
-				"/bin/senly",
-				"migrate",
-				"--config",
-				"my billing.ts",
-			];
-		});
-
-		afterEach(() => {
-			process.argv = argv;
-		});
-
-		it("asks for an edit, then the same command, when the file throws", async () => {
+	describe("invalid_config", () => {
+		it("names the file and the cause when it throws", async () => {
 			const broken = await fixture({
 				"src/billing.ts": `throw new Error("boom");\n`,
 			});
 			const thrown = await captureError(discoverConfig({ cwd: broken }));
-			expect(thrown.code).toBe("CONFIG_LOAD_FAILED");
+			expect(thrown.reason).toBe("invalid_config");
+			expect(thrown.message).toBe("Couldn't load src/billing.ts.");
 			expect(thrown.why).toContain("boom");
-			expect(thrown.fix).toBe(
-				"edit src/billing.ts, then rerun npx @senly/cli migrate --config 'my billing.ts'",
-			);
+			expect(thrown.exit).toBe(1);
 		});
 
 		it("names the export to add when there is no instance", async () => {
@@ -162,10 +146,11 @@ describe("discoverConfig", () => {
 				"src/billing.ts": `export const other = 1;\n`,
 			});
 			const error = await captureError(discoverConfig({ cwd: empty }));
-			expect(error.code).toBe("CONFIG_LOAD_FAILED");
-			expect(error.fix).toBe(
-				"edit src/billing.ts to add `export const billing = createSenly({ ... })`, then rerun npx @senly/cli migrate --config 'my billing.ts'",
+			expect(error.reason).toBe("invalid_config");
+			expect(error.message).toBe(
+				"src/billing.ts doesn't export a Senly instance.",
 			);
+			expect(error.rows[0]?.[1]).toContain("createSenly");
 		});
 	});
 });

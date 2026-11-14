@@ -1,10 +1,15 @@
-import { defineCommand } from "citty";
-
-import { withSpinner } from "../../core/dev-app";
-import { CliError, EXIT } from "../../core/errors";
-import { createOutput } from "../../core/output";
+import { CliError, nextStep } from "../../core/errors";
 import { cli } from "../../core/runner";
-import { clockArgs, clockRequest, connect, type TestClock } from "./app";
+import { defineCommand } from "../../framework/command";
+import { t } from "../../framework/schema";
+import {
+	clockOptions,
+	clockRequest,
+	clockSchema,
+	connect,
+	type TestClock,
+	working,
+} from "./app";
 import { iso } from "./errors";
 
 interface ClockList {
@@ -14,58 +19,63 @@ interface ClockList {
 }
 
 export default defineCommand({
-	meta: { name: "list", description: "List test clocks" },
-	args: {
-		...clockArgs,
+	name: "list",
+	summary: "List test clocks",
+	options: {
+		...clockOptions,
 		limit: {
 			type: "string",
-			description: "How many clocks to show, 1 to 100",
-			valueHint: "n",
+			hint: "<NUMBER>",
 			default: "20",
+			summary: "Set how many test clocks to show, 1 to 100",
 		},
 	},
-	run: async ({ args }) => {
-		const output = createOutput({ json: args.json });
-		const limit = Number(args.limit);
+	examples: [
+		"npx @senly/cli clock list",
+		"npx @senly/cli clock list --limit 5 --json",
+	],
+	context: ["billing-file", "app"],
+	result: t.object({ clocks: t.array(clockSchema) }),
+	run: async (ctx) => {
+		const { options, output } = ctx;
+		const limit = Number(options.limit);
 		if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
 			throw new CliError({
-				code: "INVALID_LIMIT",
-				message: `Can't use --limit ${args.limit}`,
-				why: "--limit takes a whole number from 1 to 100.",
-				fix: cli("clock", "list", "--limit", "20"),
-				exit: EXIT.usage,
+				reason: "invalid_limit",
+				message: `Can't use --limit ${options.limit}.`,
+				rows: [["Expected", "a whole number from 1 to 100"]],
+				fix: {
+					text: "List 20 test clocks with:",
+					command: cli("clock", "list", "--limit", "20"),
+				},
+				data: { option: "limit", value: options.limit },
 			});
 		}
-		output.intro("Test clocks");
-		const app = await connect(args, cli("clock", "list"));
-		const list = await withSpinner(
-			output,
-			"Loading clocks",
-			() =>
-				clockRequest<ClockList>(app, `/test_clocks?limit=${limit}`, {
-					method: "GET",
-				}),
-			(loaded) =>
-				loaded.data.length === 1 ? "1 clock" : `${loaded.data.length} clocks`,
+		const app = await connect(ctx, cli("clock", "list"));
+		const list = await working(output, "Reading the test clocks…", () =>
+			clockRequest<ClockList>(app, `/test_clocks?limit=${limit}`, {
+				method: "GET",
+			}),
 		);
-		if (list.data.length > 0) {
-			output.table([
-				["id", "name", "time", "status"],
-				...list.data.map((clock) => [
-					clock.id,
-					clock.name,
-					iso(clock.frozen_time),
-					clock.status,
-				]),
-			]);
+		if (list.data.length === 0) {
+			output.progress("No test clocks.");
+			return {
+				json: { clocks: [] },
+				next: [nextStep("Create a test clock", cli("clock", "create"))],
+			};
 		}
-		output.outro(
-			list.data.length === 0
-				? `No test clocks. Create one with ${cli("clock", "create")}`
-				: list.has_more
-					? `Showing the first ${limit}`
-					: "That's all of them",
+		output.table(
+			["id", "name", "time", "status"],
+			list.data.map((clock) => [
+				clock.id,
+				clock.name,
+				iso(clock.frozen_time),
+				clock.status,
+			]),
 		);
-		output.result(list);
+		if (list.has_more) {
+			output.progress(`Showing the first ${limit} test clocks.`);
+		}
+		return { json: { clocks: list.data } };
 	},
 });

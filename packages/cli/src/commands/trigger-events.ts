@@ -11,7 +11,9 @@ import {
 } from "../core/dev-app";
 import { CliError } from "../core/errors";
 import type { Output } from "../core/output";
+import { plain } from "../core/redact";
 import { cli, quote } from "../core/runner";
+import type { CommandResult } from "../framework/command";
 import { clockPath, clockRequest, type TestClock } from "./clock/app";
 import { iso } from "./clock/errors";
 import { waitForClock } from "./clock/wait";
@@ -41,6 +43,14 @@ interface EventSummary {
 	object_id: string | null;
 }
 
+const waited = (): string => {
+	const seconds = triggerWait.timeoutMs / 1000;
+	const minutes = Math.floor(seconds / 60);
+	const rest = seconds % 60;
+	if (minutes === 0) return `${seconds}s`;
+	return rest === 0 ? `${minutes}m` : `${minutes}m ${rest}s`;
+};
+
 interface Run {
 	app: DevApp;
 	output: Output;
@@ -63,10 +73,10 @@ export const request = async <T>(
 	const body = await readJson(response);
 	if (!response.ok) {
 		throw new CliError({
-			code: "API_FAILED",
-			message: failure,
-			why: apiErrorMessage(response, body),
-			fix: cli("doctor"),
+			reason: "api_error",
+			message: `${failure}.`,
+			rows: [["App said", plain(apiErrorMessage(response, body))]],
+			fix: { text: "Check the setup with:", command: cli("doctor") },
 			agent: apiErrorAgent(body),
 		});
 	}
@@ -257,17 +267,20 @@ const succeededPayment = async (run: Run): Promise<Created> => {
 				if (current.status === "SUCCEEDED") return;
 				if (current.status === "FAILED" || current.status === "CANCELED")
 					throw new CliError({
-						code: "API_FAILED",
-						message: `The test payment ${intent.id} ended ${current.status}`,
-						why: "The refund needs a payment that succeeded.",
-						fix: cli("doctor"),
+						reason: "api_error",
+						message: `Can't refund test payment ${intent.id}. It ended ${current.status}.`,
+						rows: [["Needs", "a payment that succeeded"]],
+						fix: { text: "Check the setup with:", command: cli("doctor") },
 					});
 				if (Date.now() >= deadline)
 					throw new CliError({
-						code: "EVENT_TIMEOUT",
-						message: `The test payment ${intent.id} didn't succeed`,
-						why: `It stayed ${current.status} for ${triggerWait.timeoutMs / 1000} seconds. Payments run on the app's Senly worker.`,
-						fix: cli("doctor"),
+						reason: "timeout",
+						message: `Failed to see test payment ${intent.id} succeed. It stayed ${current.status}.`,
+						rows: [
+							["Waited", waited()],
+							["Needs", "the app's Senly worker running"],
+						],
+						fix: { text: "Check the setup with:", command: cli("doctor") },
 					});
 				await sleep(triggerWait.intervalMs);
 			}
@@ -425,10 +438,13 @@ const waitForEvent = async (
 		if (found !== undefined) return found;
 		if (Date.now() >= deadline) {
 			throw new CliError({
-				code: "EVENT_TIMEOUT",
-				message: `No ${type} event arrived`,
-				why: `The app recorded no ${type} event within ${triggerWait.timeoutMs / 1000} seconds. Payments, renewals and refunds run on the app's Senly worker.`,
-				fix: cli("doctor"),
+				reason: "timeout",
+				message: `Failed to see ${type}. No event arrived.`,
+				rows: [
+					["Waited", waited()],
+					["Needs", "the app's Senly worker running"],
+				],
+				fix: { text: "Check the setup with:", command: cli("doctor") },
 			});
 		}
 		await sleep(triggerWait.intervalMs);
@@ -440,7 +456,7 @@ export const triggerApiEvent = async (input: {
 	output: Output;
 	event: ApiTriggerEvent;
 	url: string | undefined;
-}): Promise<void> => {
+}): Promise<CommandResult> => {
 	const { app, output, event, url } = input;
 	const after = await latestEventId(app);
 	const run: Run = { app, output, event, url, testClockId: null };
@@ -451,12 +467,18 @@ export const triggerApiEvent = async (input: {
 		() => waitForEvent(app, event, after),
 		(summary) => `The app recorded ${event} ${summary.id}`,
 	);
-	output.outro(`Triggered ${event}`);
-	output.result({
-		event,
-		eventId: found.id,
-		objectType: found.object_type ?? null,
-		objectId: found.object_id ?? null,
-		testClockId: run.testClockId,
-	});
+	output.receipt("Triggered", event);
+	return {
+		json: {
+			event: {
+				type: event,
+				id: found.id,
+				objectType: found.object_type ?? null,
+				objectId: found.object_id ?? null,
+				testClockId: run.testClockId,
+			},
+			outcome: "accepted",
+		},
+		text: found.id,
+	};
 };

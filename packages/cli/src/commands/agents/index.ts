@@ -1,14 +1,11 @@
 import { mkdir, writeFile } from "node:fs/promises";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join } from "node:path";
 
-import { confirm, isCancel, multiselect } from "@clack/prompts";
-import { defineCommand } from "citty";
-
-import { CliError, EXIT } from "../../core/errors";
-import { sharedArgs } from "../../core/flags";
-import { createOutput } from "../../core/output";
+import { canceled, CliError, nextStep } from "../../core/errors";
 import { detectProject, runCommand } from "../../core/project";
 import { noteRun } from "../../core/telemetry";
+import { defineCommand } from "../../framework/command";
+import { t } from "../../framework/schema";
 import { HEADLESS_AGENTS } from "../ai";
 import {
 	AGENT_IDS,
@@ -21,41 +18,53 @@ import {
 } from "./targets";
 
 export default defineCommand({
-	meta: {
-		name: "agents",
-		description: "Teach coding agents how to use Senly in this project",
-	},
-	args: {
-		...sharedArgs,
+	name: "agents",
+	summary: "Teach coding agents to use Senly in this project",
+	group: "Coding agents",
+	options: {
 		agent: {
 			type: "string",
-			description: `Agents to set up, comma-separated (${AGENT_IDS.join(", ")})`,
-			valueHint: "ids",
+			hint: "<NAME>",
+			summary: `Set up these agents, comma-separated (${AGENT_IDS.join(", ")})`,
+		},
+		yes: {
+			type: "boolean",
+			short: "y",
+			summary: "Write the files without asking",
 		},
 	},
-	run: async ({ args }) => {
-		const output = createOutput({ json: args.json });
-		output.intro("Senly for coding agents");
-		const cwd = resolve(args.cwd ?? process.cwd());
+	examples: [
+		"npx @senly/cli agents",
+		"npx @senly/cli agents --agent claude,codex --yes",
+	],
+	notes: [
+		"Without --agent, the agents saved in senly.json or found in the project are used.",
+		"Existing text outside the Senly markers is kept.",
+	],
+	context: ["project"],
+	result: t.object({
+		agents: t.array(t.enum(AGENT_IDS)),
+		files: t.array(t.string("Paths written, relative to the project")),
+		outcome: t.enum(["created", "updated", "unchanged"]),
+	}),
+	run: async ({ options, cwd, output, mode, prompts }) => {
 		const { packageManager } = await detectProject(cwd);
 		const cli = (argv: string[]) =>
 			runCommand(packageManager, "@senly/cli", argv).join(" ");
-		const interactive =
-			!args.json &&
-			!args.yes &&
-			process.stdin.isTTY === true &&
-			process.stdout.isTTY === true;
+		const ask = mode.interactive && !options.yes;
 
 		let agents: AgentId[];
-		if (args.agent !== undefined) {
-			agents = parseAgentList(args.agent, {
+		if (options.agent !== undefined) {
+			agents = parseAgentList(options.agent, {
 				allowEmpty: false,
 				fix: cli(["agents", "--agent", "claude,codex"]),
 			});
 		} else {
 			const defaults = await defaultAgentSelection(cwd);
-			if (interactive) {
-				const picked = await multiselect<AgentId>({
+			if (ask) {
+				agents = await prompts.multiselect<AgentId>({
+					option: "--agent",
+					hint: "claude,codex",
 					message: "Coding agents",
 					options: AGENT_IDS.map((id) => ({
 						value: id,
@@ -64,79 +73,75 @@ export default defineCommand({
 					initialValues: defaults,
 					required: true,
 				});
-				if (isCancel(picked)) {
-					noteRun({ outcome: "cancelled" });
-					output.outro("Nothing written.");
-					return;
-				}
-				agents = picked;
 			} else if (defaults.length > 0) {
 				agents = defaults;
 			} else {
 				throw new CliError({
-					code: "NO_AGENT",
-					message: "No coding agent selected",
+					reason: "missing_agent",
+					message: "Can't set up agents. No coding agent is selected.",
 					why: "senly.json has no agents and none were found in this project.",
-					fix: cli(["agents", "--agent", "claude,codex", "--yes"]),
-					exit: EXIT.usage,
+					fix: {
+						text: "Pass the agents, then run:",
+						command: cli(["agents", "--agent", "claude,codex", "--yes"]),
+					},
 				});
 			}
 		}
 		noteRun({ agents });
 
+		output.progress("Reading the agent files…");
 		const changes = (
 			await planAgentFiles(
 				cwd,
 				agents,
 				packageManager,
-				await findBillingPath(cwd, args.config),
+				await findBillingPath(cwd, options.config),
 			)
 		).filter((change) => change.before !== change.after);
 		if (changes.length === 0) {
-			output.outro("Already set up");
-			output.result({ agents, written: [] });
-			return;
+			output.success("Agent files are up to date.");
+			return { json: { agents, files: [], outcome: "unchanged" } };
 		}
 
-		output.step("Files");
 		for (const change of changes)
 			output.diff(change.path, change.before, change.after);
 
-		if (!args.yes) {
-			if (!interactive) {
-				throw new CliError({
-					code: "CONFIRM_REQUIRED",
-					message: "Not writing agent files without confirmation",
-					why: "There's no terminal to ask in and --yes wasn't passed.",
-					fix: cli(["agents", "--agent", agents.join(","), "--yes"]),
-					exit: EXIT.refused,
-				});
-			}
-			const ok = await confirm({
+		if (!options.yes) {
+			const ok = await prompts.confirm({
+				option: "--yes",
+				rerun: cli(["agents", "--agent", agents.join(",")]),
 				message: `Write ${changes.length} ${changes.length === 1 ? "file" : "files"}?`,
 			});
-			if (isCancel(ok) || !ok) {
-				noteRun({ outcome: "cancelled" });
-				output.outro("Nothing written.");
-				return;
-			}
+			if (!ok) throw canceled("No files were written.");
 		}
 
 		for (const change of changes) {
 			const path = join(cwd, change.path);
 			await mkdir(dirname(path), { recursive: true });
 			await writeFile(path, change.after);
-			output.success(change.path);
-		}
-		if (HEADLESS_AGENTS.some((agent) => agents.includes(agent))) {
-			output.note(
-				cli(["ai", '"add a yearly plan"']),
-				"Hand the agent a billing task",
+			output.receipt(
+				change.before === null ? "Created" : "Updated",
+				change.path,
 			);
 		}
-		output.outro(
-			`${agents.map((id) => AGENT_LABELS[id]).join(", ")} now ${agents.length === 1 ? "follows" : "follow"} the Senly rules.`,
-		);
-		output.result({ agents, written: changes.map((change) => change.path) });
+		const files = changes.map((change) => change.path);
+		return {
+			json: {
+				agents,
+				files,
+				outcome: changes.some((change) => change.before !== null)
+					? "updated"
+					: "created",
+			},
+			text: files.join("\n"),
+			next: HEADLESS_AGENTS.some((agent) => agents.includes(agent))
+				? [
+						nextStep(
+							"Hand the agent a billing task",
+							cli(["ai", '"add a yearly plan"']),
+						),
+					]
+				: [],
+		};
 	},
 });

@@ -15,12 +15,13 @@ import {
 	isValidAppName,
 	needsScaffold,
 	scaffoldApp,
+	type ScaffoldRun,
 } from "../../src/commands/init/scaffold";
 import type { ScaffoldFramework } from "../../src/commands/init/scaffold-commands";
 import { TEMPLATES } from "../../src/commands/init/templates";
 import type { TemplateContext } from "../../src/commands/init/templates/types";
-import { CliError, EXIT } from "../../src/core/errors";
-import type { run } from "../../src/core/exec";
+import { CliError } from "../../src/core/errors";
+import { detectMode } from "../../src/core/mode";
 import { createOutput } from "../../src/core/output";
 
 const templateContext: TemplateContext = {
@@ -47,9 +48,19 @@ afterEach(async () => {
 });
 
 const output = () => ({
-	...createOutput({ json: true }),
-	json: false,
-	info: (text: string) => {
+	...createOutput(
+		detectMode({
+			json: false,
+			nonInteractive: true,
+			color: false,
+			debug: false,
+			env: {},
+			stdin: {},
+			stdout: {},
+			stderr: {},
+		}),
+	),
+	progress: (text: string) => {
 		infos.push(text);
 	},
 });
@@ -57,7 +68,7 @@ const output = () => ({
 const scaffold = (
 	framework: ScaffoldFramework,
 	name = "my-app",
-	runner?: typeof run,
+	runner?: ScaffoldRun,
 ) =>
 	scaffoldApp(
 		{ cwd: dir, name, framework, packageManager: "npm", output: output() },
@@ -212,13 +223,14 @@ describe("scaffoldApp refusals", () => {
 		await mkdir(join(dir, "my-app"));
 		await writeFile(join(dir, "my-app", "keep.txt"), "mine");
 		const error = await failure(scaffold("node"));
-		expect(error.code).toBe("SCAFFOLD_TARGET_EXISTS");
-		expect(error.exit).toBe(EXIT.usage);
-		expect(error.fix).toContain("--name");
+		expect(error.reason).toBe("file_exists");
+		expect(error.exit).toBe(1);
+		expect(error.message).toBe("Can't create my-app. The folder isn't empty.");
+		expect(error.fix?.command).toContain("--name");
 		expect(await readdir(join(dir, "my-app"))).toEqual(["keep.txt"]);
 	});
 
-	it("uses the caller's fix lines", async () => {
+	it("uses the caller's fix commands", async () => {
 		await mkdir(join(dir, "my-app"));
 		await writeFile(join(dir, "my-app", "keep.txt"), "mine");
 		const fixes = {
@@ -235,7 +247,7 @@ describe("scaffoldApp refusals", () => {
 				fixes,
 			}),
 		);
-		expect(error.fix).toBe("senly init --yes --name my-app-app");
+		expect(error.fix?.command).toBe("senly init --yes --name my-app-app");
 
 		const failed = await failure(
 			scaffoldApp(
@@ -250,13 +262,14 @@ describe("scaffoldApp refusals", () => {
 				{ run: async () => ({ code: 1, stdout: "", stderr: "" }) },
 			),
 		);
-		expect(failed.fix).toMatch(/then run senly init --yes inside fresh$/);
+		expect(failed.fix?.command).toBe("senly init --yes");
+		expect(failed.fix?.text).toMatch(/inside fresh:$/);
 	});
 
 	it("refuses a file in the way", async () => {
 		await writeFile(join(dir, "my-app"), "file");
 		const error = await failure(scaffold("node"));
-		expect(error.code).toBe("SCAFFOLD_TARGET_EXISTS");
+		expect(error.reason).toBe("file_exists");
 	});
 });
 
@@ -266,10 +279,10 @@ describe("scaffoldApp create", () => {
 			cmd: string;
 			args: string[];
 			cwd: string;
-			inherit?: boolean;
+			interactive: boolean;
 		}[] = [];
-		const runner: typeof run = async (cmd, args, opts) => {
-			calls.push({ cmd, args, cwd: opts.cwd, inherit: opts.inherit });
+		const runner: ScaffoldRun = async (cmd, args, opts) => {
+			calls.push({ cmd, args, ...opts });
 			await mkdir(join(opts.cwd, "my-app"));
 			await writeFile(join(opts.cwd, "my-app", "package.json"), "{}");
 			return { code: 0, stdout: "", stderr: "" };
@@ -278,7 +291,7 @@ describe("scaffoldApp create", () => {
 		expect(app).toBe(join(dir, "my-app"));
 		expect(calls).toHaveLength(1);
 		expect(calls[0]?.cwd).toBe(dir);
-		expect(calls[0]?.inherit).toBe(true);
+		expect(calls[0]?.interactive).toBe(false);
 		expect([calls[0]?.cmd, ...(calls[0]?.args ?? [])]).toContain("my-app");
 		expect(infos).toHaveLength(1);
 		expect(infos[0]).toContain(calls[0]?.cmd);
@@ -286,25 +299,54 @@ describe("scaffoldApp create", () => {
 	});
 
 	it("fails with the command to run by hand when it exits non-zero", async () => {
-		const runner: typeof run = async () => ({
+		const runner: ScaffoldRun = async () => ({
 			code: 1,
 			stdout: "",
 			stderr: "boom",
 		});
 		const error = await failure(scaffold("next", "my-app", runner));
-		expect(error.code).toBe("SCAFFOLD_FAILED");
-		expect(error.why).toContain("boom");
-		expect(error.fix).toContain(infos[0]?.replace(/^Running /, ""));
+		expect(error.reason).toBe("scaffold_failed");
+		expect(error.exit).toBe(1);
+		expect(error.message).toBe(
+			"Failed to create my-app. npx exited with code 1.",
+		);
+		expect(error.rows).toContainEqual(["Detail", "boom"]);
+		const command = error.rows.find(([label]) => label === "Command")?.[1];
+		expect(command).toContain("create-next-app");
+		expect(infos[0]).toContain(command);
+		expect(error.fix?.command).toContain("init");
+	});
+
+	it("keeps app text out of the error rows", async () => {
+		const runner: ScaffoldRun = async () => ({
+			code: 1,
+			stdout: "",
+			stderr: "\u001B[31mfailed\u001B[0m DATABASE_URL=postgres://u:secret@h/db",
+		});
+		const error = await failure(scaffold("next", "my-app", runner));
+		const detail = error.rows.find(([label]) => label === "Detail")?.[1] ?? "";
+		expect(detail).not.toContain("secret");
+		expect(detail).not.toContain("\u001B");
 	});
 
 	it("fails when the command leaves no package.json in the folder", async () => {
-		const runner: typeof run = async () => ({
+		const runner: ScaffoldRun = async () => ({
 			code: 0,
 			stdout: "",
 			stderr: "",
 		});
 		const error = await failure(scaffold("next", "my-app", runner));
-		expect(error.code).toBe("SCAFFOLD_MISSING");
-		expect(error.fix).toContain("init");
+		expect(error.reason).toBe("scaffold_missing");
+		expect(error.fix?.command).toContain("init");
+	});
+
+	it("keeps the create command's output off stdout when there is no terminal", async () => {
+		const calls: boolean[] = [];
+		const runner: ScaffoldRun = async (_cmd, _args, opts) => {
+			calls.push(opts.interactive);
+			return { code: 1, stdout: "child stdout", stderr: "" };
+		};
+		await failure(scaffold("next", "my-app", runner));
+		expect(calls).toEqual([false]);
 	});
 });

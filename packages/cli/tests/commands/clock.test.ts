@@ -1,9 +1,13 @@
 import { tunnelEventsToken } from "@senly/core/security";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { formatDuration } from "../../src/commands/clock/wait";
 import { CLI_ERROR_AGENT } from "../../src/core/error-agents";
-import { main, runCli } from "../../src/main";
+import { splitCommand } from "../../src/core/errors";
+import { parseCommand, resolveCommand } from "../../src/framework/parse";
+import { main } from "../../src/main";
 import { useNpxRunner } from "../npx-runner";
+import { type CliRun, runMain } from "../support/cli";
 import {
 	type DevApp,
 	type JsonValue,
@@ -15,56 +19,42 @@ import {
 
 useNpxRunner();
 
-class ExitCalled extends Error {
-	constructor(readonly code: number) {
-		super(`process.exit(${code})`);
-	}
-}
-
-let stdout: string[];
-let stderr: string[];
 let project: TestProject;
 let app: DevApp | undefined;
 const savedNodeEnv = process.env.NODE_ENV;
 
 beforeEach(async () => {
-	stdout = [];
-	stderr = [];
 	process.env.NODE_ENV = "development";
 	project = await makeProject({ basePath: "/api/billing", secret: "s3cret" });
-	vi.spyOn(process.stdout, "write").mockImplementation((chunk) => {
-		stdout.push(String(chunk));
-		return true;
-	});
-	vi.spyOn(process.stderr, "write").mockImplementation((chunk) => {
-		stderr.push(String(chunk));
-		return true;
-	});
-	vi.spyOn(process, "exit").mockImplementation((code) => {
-		throw new ExitCalled(Number(code));
-	});
 });
 
 afterEach(async () => {
-	vi.restoreAllMocks();
 	await app?.close();
 	app = undefined;
 	await project.cleanup();
 	process.env.NODE_ENV = savedNodeEnv;
 });
 
-const run = async (...args: string[]): Promise<number> => {
-	try {
-		await runCli(main, ["clock", ...args, "--cwd", project.dir]);
-	} catch (error) {
-		if (error instanceof ExitCalled) return error.code;
-		throw error;
-	}
-	return -1;
-};
+const run = (...args: string[]): Promise<CliRun> =>
+	runMain(["clock", ...args, "--cwd", project.dir]);
 
-const jsonOut = (): unknown => JSON.parse(stdout.join(""));
-const err = (): string => stderr.join("");
+const stdoutJson = (result: CliRun): Record<string, unknown> =>
+	JSON.parse(result.stdout);
+
+interface ErrorDocument {
+	status: string;
+	reason: string;
+	message: string;
+	next: { command: string; argv: string[]; when: string }[];
+	data: Record<string, unknown>;
+	agent: unknown;
+	retryable: boolean;
+}
+
+const stderrJson = (result: CliRun): ErrorDocument => {
+	expect(result.stderr.trim().split("\n")).toHaveLength(1);
+	return JSON.parse(result.stderr);
+};
 
 const FROZEN = Date.UTC(2030, 0, 31) / 1000;
 const DAY = 86_400;
@@ -111,6 +101,64 @@ const clockApp = (
 const routes = (target: DevApp): string[] =>
 	target.requests.map((request) => `${request.method} ${request.path}`);
 
+describe("clock group", () => {
+	it("prints its help with every subcommand and exits 0", async () => {
+		const result = await runMain(["clock"]);
+
+		expect(result.code).toBe(0);
+		expect(result.stderr).toBe("");
+		expect(result.stdout).toContain(
+			"Move test clock time forward and simulate M-PESA outcomes",
+		);
+		for (const name of [
+			"create",
+			"list",
+			"advance",
+			"outcomes",
+			"paybill",
+			"delete",
+		]) {
+			expect(result.stdout).toMatch(new RegExp(`^\\s+${name}\\s`, "m"));
+		}
+	});
+
+	it("prints the same help for clock --help and help clock", async () => {
+		const flag = await runMain(["clock", "--help"]);
+		const word = await runMain(["help", "clock"]);
+
+		expect(flag.code).toBe(0);
+		expect(word.code).toBe(0);
+		expect(flag.stdout).toBe(word.stdout);
+	});
+
+	it.each(["create", "list", "advance", "outcomes", "paybill", "delete"])(
+		"parses every example of clock %s against its options",
+		async (name) => {
+			const { cmd } = await resolveCommand(main, ["clock", name]);
+
+			expect(cmd.examples?.length).toBeGreaterThanOrEqual(1);
+			for (const example of cmd.examples ?? []) {
+				const argv = splitCommand(example).slice(2);
+				const resolved = await resolveCommand(main, argv);
+				expect(resolved.unknown).toBeUndefined();
+				expect(() =>
+					parseCommand(resolved.cmd, resolved.path, resolved.rest),
+				).not.toThrow();
+			}
+		},
+	);
+
+	it("uses the summary the root help lists for each subcommand", async () => {
+		const { cmd } = await resolveCommand(main, ["clock"]);
+
+		for (const [name, entry] of Object.entries(cmd.commands ?? {})) {
+			const loaded = await entry.load();
+			expect(loaded.name).toBe(name);
+			expect(loaded.summary).toBe(entry.summary);
+		}
+	});
+});
+
 describe("clock create", () => {
 	it("creates a clock at the given time and prints it as JSON", async () => {
 		app = await clockApp((route) =>
@@ -119,19 +167,24 @@ describe("clock create", () => {
 				: [404, apiError(404, "NOT_FOUND", route, {})],
 		);
 
-		expect(
-			await run(
-				"create",
-				"--name",
-				"Renewals",
-				"--time",
-				"2030-01-31",
-				"--url",
-				app.url,
-				"--json",
-			),
-		).toBe(0);
-		expect(jsonOut()).toMatchObject({ ok: true, data: { id: "clock_1" } });
+		const result = await run(
+			"create",
+			"--name",
+			"Renewals",
+			"--time",
+			"2030-01-31",
+			"--url",
+			app.url,
+			"--json",
+		);
+
+		expect(result.code).toBe(0);
+		expect(stdoutJson(result)).toMatchObject({
+			clock: { id: "clock_1" },
+			outcome: "created",
+			next: [{ command: expect.stringContaining("clock advance clock_1") }],
+		});
+		expect(result.stderr).toBe("");
 		expect(app.requests[0]?.body).toEqual({
 			name: "Renewals",
 			frozen_time: FROZEN,
@@ -141,7 +194,23 @@ describe("clock create", () => {
 		);
 	});
 
-	it("exits 3 with the createSenly fix and the app's agent block when test clocks are off", async () => {
+	it("prints only the bare clock id on stdout and the receipt on stderr", async () => {
+		app = await clockApp(() => [201, clock()]);
+
+		const result = await run("create", "--url", app.url);
+
+		expect(result.code).toBe(0);
+		expect(result.stdout).toBe("clock_1\n");
+		expect(result.stderr).toContain("Created");
+		expect(result.stderr).toContain("clock_1");
+		expect(result.stderr).toContain("Creating the test clock…");
+		expect(result.stderr).toContain(
+			"npx @senly/cli clock advance clock_1 --to 30d",
+		);
+		expect(result.stderr).toContain("test_clock_id clock_1");
+	});
+
+	it("exits 1 with the createSenly fix and the app's agent block when test clocks are off", async () => {
 		const agent = {
 			retry: "none",
 			needs_customer: false,
@@ -159,18 +228,25 @@ describe("clock create", () => {
 			),
 		]);
 
-		expect(await run("create", "--url", app.url, "--json")).toBe(3);
-		expect(jsonOut()).toEqual({
-			ok: false,
-			error: {
-				code: "TEST_CLOCKS_DISABLED",
-				message:
-					"Test clocks are turned off. Set `testClocks: true` in `createSenly` to use them.",
-				why: "testClocks is not set in createSenly.",
-				fix: "Add testClocks: true to createSenly, then restart the app with NODE_ENV=development.",
-				agent,
-			},
+		const result = await run("create", "--url", app.url, "--json");
+
+		expect(result.code).toBe(1);
+		expect(result.stdout).toBe("");
+		const doc = stderrJson(result);
+		expect(doc).toMatchObject({
+			status: "error",
+			reason: "test_clocks_disabled",
+			message: "Can't use test clocks. The app has them turned off.",
+			data: {},
+			agent,
 		});
+		expect(doc.next).toEqual([
+			{
+				command: `npx @senly/cli clock create --url ${app.url}`,
+				argv: ["npx", "@senly/cli", "clock", "create", "--url", app.url],
+				when: "Add it, restart the app with NODE_ENV=development, then run:",
+			},
+		]);
 	});
 
 	it.each(["production", "test", "staging", "unset"])(
@@ -180,15 +256,68 @@ describe("clock create", () => {
 			if (nodeEnv === "unset") delete process.env.NODE_ENV;
 			else process.env.NODE_ENV = nodeEnv;
 
-			expect(await run("create", "--url", app.url)).toBe(3);
-			expect(err()).toContain("clock only runs in development");
+			const result = await run("create", "--url", app.url);
+
+			expect(result.code).toBe(1);
+			expect(result.stdout).toBe("");
+			expect(result.stderr).toContain(
+				"Can't use test clocks. They run only when NODE_ENV is development.",
+			);
+			expect(result.stderr).toMatch(new RegExp(`NODE_ENV\\s+${nodeEnv}`));
+			expect(result.stderr).toContain(
+				`NODE_ENV=development npx @senly/cli clock create --url ${app.url}`,
+			);
 			expect(app.requests).toEqual([]);
 		},
 	);
+
+	it("reports production_app in the JSON error", async () => {
+		process.env.NODE_ENV = "production";
+		app = await clockApp(() => [201, clock()]);
+
+		const result = await run("create", "--url", app.url, "--json");
+
+		expect(result.code).toBe(1);
+		expect(result.stdout).toBe("");
+		expect(stderrJson(result)).toMatchObject({
+			status: "error",
+			reason: "production_app",
+			data: { nodeEnv: "production" },
+		});
+	});
+
+	it("rejects a --time it can't read with exit 2 before calling the app", async () => {
+		app = await clockApp(() => [201, clock()]);
+
+		const result = await run("create", "--time", "soon", "--url", app.url);
+
+		expect(result.code).toBe(2);
+		expect(result.stdout).toBe("");
+		expect(result.stderr).toContain("Can't read the time soon.");
+		expect(result.stderr).toContain(
+			"npx @senly/cli clock create --time 2030-01-31",
+		);
+		expect(app.requests).toEqual([]);
+	});
+
+	it("fails an unknown option with exit 2 and one suggestion", async () => {
+		app = await clockApp(() => [201, clock()]);
+
+		const result = await run("create", "--nme", "x", "--url", app.url);
+
+		expect(result.code).toBe(2);
+		expect(result.stdout).toBe("");
+		expect(result.stderr).toContain(
+			"Unknown option --nme for npx @senly/cli clock create.",
+		);
+		expect(result.stderr.match(/Did you mean/g)).toHaveLength(1);
+		expect(result.stderr).toContain("--name");
+		expect(app.requests).toEqual([]);
+	});
 });
 
 describe("clock advance", () => {
-	it("sends frozen_time + 30 days for --to 30d", async () => {
+	it("sends frozen_time + 30 days for --to 30d and reports it as accepted", async () => {
 		app = await clockApp((route) => {
 			if (route === "GET /api/billing/test_clocks/clock_1")
 				return [200, clock()];
@@ -197,22 +326,40 @@ describe("clock advance", () => {
 			return [404, apiError(404, "NOT_FOUND", route, {})];
 		});
 
-		expect(
-			await run(
-				"advance",
-				"clock_1",
-				"--to",
-				"30d",
-				"--url",
-				app.url,
-				"--json",
-			),
-		).toBe(0);
+		const result = await run(
+			"advance",
+			"clock_1",
+			"--to",
+			"30d",
+			"--url",
+			app.url,
+			"--json",
+		);
+
+		expect(result.code).toBe(0);
 		expect(app.requests[1]?.body).toEqual({ to: FROZEN + 30 * DAY });
-		expect(jsonOut()).toMatchObject({
-			ok: true,
-			data: { status: "ADVANCING" },
+		expect(stdoutJson(result)).toMatchObject({
+			clock: { status: "ADVANCING" },
+			outcome: "accepted",
 		});
+	});
+
+	it("prints the clock id on stdout and points at clock list when the advance is only accepted", async () => {
+		app = await clockApp(() => [200, clock({ status: "ADVANCING" })]);
+
+		const result = await run(
+			"advance",
+			"clock_1",
+			"--to",
+			"2030-02-15",
+			"--url",
+			app.url,
+		);
+
+		expect(result.code).toBe(0);
+		expect(result.stdout).toBe("clock_1\n");
+		expect(result.stderr).toContain("Accepted");
+		expect(result.stderr).toContain("npx @senly/cli clock list");
 	});
 
 	it("keeps the day of the month for --to 1m, clamped to the month's end", async () => {
@@ -222,11 +369,19 @@ describe("clock advance", () => {
 				: [200, clock({ status: "ADVANCING" })],
 		);
 
-		expect(
-			await run("advance", "clock_1", "--to", "1m", "--url", app.url, "--json"),
-		).toBe(0);
+		const result = await run(
+			"advance",
+			"clock_1",
+			"--to",
+			"1m",
+			"--url",
+			app.url,
+			"--json",
+		);
+
+		expect(result.code).toBe(0);
 		expect(app.requests[1]?.body).toEqual({ to: Date.UTC(2030, 1, 28) / 1000 });
-	});
+	}, 60_000);
 
 	it("adds --to 1m on the billing zone's calendar", async () => {
 		const lateEvening = Date.UTC(2030, 0, 30, 21, 30) / 1000;
@@ -236,28 +391,36 @@ describe("clock advance", () => {
 				: [200, clock({ status: "ADVANCING" })],
 		);
 
-		expect(
-			await run("advance", "clock_1", "--to", "1m", "--url", app.url, "--json"),
-		).toBe(0);
+		const result = await run(
+			"advance",
+			"clock_1",
+			"--to",
+			"1m",
+			"--url",
+			app.url,
+			"--json",
+		);
+
+		expect(result.code).toBe(0);
 		expect(app.requests[1]?.body).toEqual({
 			to: Date.UTC(2030, 1, 27, 21, 30) / 1000,
 		});
-	});
+	}, 60_000);
 
 	it("sends an ISO --to without reading the clock first", async () => {
 		app = await clockApp(() => [200, clock({ status: "ADVANCING" })]);
 
-		expect(
-			await run(
-				"advance",
-				"clock_1",
-				"--to",
-				"2030-02-15T12:00:00Z",
-				"--url",
-				app.url,
-				"--json",
-			),
-		).toBe(0);
+		const result = await run(
+			"advance",
+			"clock_1",
+			"--to",
+			"2030-02-15T12:00:00Z",
+			"--url",
+			app.url,
+			"--json",
+		);
+
+		expect(result.code).toBe(0);
 		expect(routes(app)).toEqual([
 			"POST /api/billing/test_clocks/clock_1/advance",
 		]);
@@ -269,28 +432,31 @@ describe("clock advance", () => {
 	it("rejects a --to it can't read as a usage error, before calling the app", async () => {
 		app = await clockApp(() => [200, clock()]);
 
-		expect(
-			await run(
-				"advance",
-				"clock_1",
-				"--to",
-				"30x",
-				"--url",
-				app.url,
-				"--json",
-			),
-		).toBe(2);
-		expect(jsonOut()).toMatchObject({
-			ok: false,
-			error: {
-				code: "INVALID_TIME",
-				fix: "npx @senly/cli clock advance <id> --to 30d",
-			},
+		const result = await run(
+			"advance",
+			"clock_1",
+			"--to",
+			"30x",
+			"--url",
+			app.url,
+			"--json",
+		);
+
+		expect(result.code).toBe(2);
+		expect(result.stdout).toBe("");
+		const doc = stderrJson(result);
+		expect(doc).toMatchObject({
+			status: "action_required",
+			reason: "invalid_time",
+			data: { option: "to", value: "30x" },
 		});
+		expect(doc.next[0]?.command).toBe(
+			"npx @senly/cli clock advance clock_1 --to 30d",
+		);
 		expect(app.requests).toEqual([]);
 	});
 
-	it("exits 2 with a fix that advances to the latest allowed time when the advance is too far", async () => {
+	it("exits 1 with a fix that advances to the latest allowed time when the advance is too far", async () => {
 		const latest = FROZEN + 62 * DAY;
 		app = await clockApp(() => [
 			400,
@@ -307,32 +473,124 @@ describe("clock advance", () => {
 			),
 		]);
 
-		expect(
-			await run(
-				"advance",
-				"clock_1",
-				"--to",
-				"2031-01-31",
-				"--url",
-				app.url,
-				"--json",
-			),
-		).toBe(2);
+		const result = await run(
+			"advance",
+			"clock_1",
+			"--to",
+			"2031-01-31",
+			"--url",
+			app.url,
+			"--json",
+		);
+
+		expect(result.code).toBe(1);
+		expect(result.stdout).toBe("");
 		const latestIso = new Date(latest * 1000).toISOString();
-		expect(jsonOut()).toEqual({
-			ok: false,
-			error: {
-				code: "TEST_CLOCK_ADVANCE_TOO_FAR",
-				message:
-					"This advance covers more than two billing periods. Advance to the latest allowed time, then advance again.",
-				why: `The latest allowed time is ${latestIso}.`,
-				fix: `npx @senly/cli clock advance clock_1 --to ${latestIso}`,
-				agent: CLI_ERROR_AGENT.TEST_CLOCK_ADVANCE_TOO_FAR,
+		const doc = stderrJson(result);
+		expect(doc).toMatchObject({
+			status: "error",
+			reason: "test_clock_advance_too_far",
+			message:
+				"Can't advance test clock clock_1. The time is more than two billing periods ahead.",
+			data: { clock: "clock_1", latestAllowed: latestIso },
+			agent: CLI_ERROR_AGENT.test_clock_advance_too_far,
+		});
+		expect(doc.next[0]?.command).toBe(
+			`npx @senly/cli clock advance clock_1 --to ${latestIso}`,
+		);
+	});
+
+	it("shows the requested and latest allowed times in the human error", async () => {
+		const latest = FROZEN + 62 * DAY;
+		app = await clockApp(() => [
+			400,
+			apiError(400, "TEST_CLOCK_ADVANCE_TOO_FAR", "Too far.", {
+				test_clock_id: "clock_1",
+				requested_to: FROZEN + 365 * DAY,
+				latest_allowed_to: latest,
+			}),
+		]);
+
+		const result = await run(
+			"advance",
+			"clock_1",
+			"--to",
+			"2031-01-31",
+			"--url",
+			app.url,
+		);
+
+		expect(result.code).toBe(1);
+		expect(result.stdout).toBe("");
+		expect(result.stderr).toMatch(/Latest allowed\s+2030-04-03T00:00:00\.000Z/);
+		expect(result.stderr).toContain("Advance to the latest allowed time with:");
+		expect(result.stderr).toMatch(
+			/\n\n[^\n]*Advance to the latest allowed time with:\n {4}\S*npx @senly\/cli clock advance clock_1 --to 2030-04-03T00:00:00\.000Z/,
+		);
+	});
+
+	it("maps a backwards advance to test_clock_time_backwards", async () => {
+		app = await clockApp(() => [
+			400,
+			apiError(400, "TEST_CLOCK_TIME_BACKWARDS", "Backwards.", {
+				test_clock_id: "clock_1",
+				frozen_time: FROZEN,
+				requested_to: FROZEN - DAY,
+			}),
+		]);
+
+		const result = await run(
+			"advance",
+			"clock_1",
+			"--to",
+			"2030-01-30",
+			"--url",
+			app.url,
+			"--json",
+		);
+
+		expect(result.code).toBe(1);
+		expect(stderrJson(result)).toMatchObject({
+			reason: "test_clock_time_backwards",
+			data: {
+				time: new Date(FROZEN * 1000).toISOString(),
+				requested: new Date((FROZEN - DAY) * 1000).toISOString(),
 			},
 		});
 	});
 
-	it("with --wait, returns the READY clock", async () => {
+	it("maps an advancing clock to test_clock_advancing with the same command as the fix", async () => {
+		const target = FROZEN + 3 * DAY;
+		app = await clockApp(() => [
+			409,
+			apiError(409, "TEST_CLOCK_ADVANCING", "Advancing.", {
+				test_clock_id: "clock_1",
+				advance_target: target,
+			}),
+		]);
+
+		const result = await run(
+			"advance",
+			"clock_1",
+			"--to",
+			"2030-02-07",
+			"--url",
+			app.url,
+			"--json",
+		);
+
+		expect(result.code).toBe(1);
+		const doc = stderrJson(result);
+		expect(doc).toMatchObject({
+			reason: "test_clock_advancing",
+			retryable: true,
+		});
+		expect(doc.next[0]?.command).toBe(
+			`npx @senly/cli clock advance clock_1 --to 2030-02-07 --url ${app.url}`,
+		);
+	});
+
+	it("with --wait, returns the READY clock as advanced", async () => {
 		const to = FROZEN + 7 * DAY;
 		app = await clockApp((route) =>
 			route === "POST /api/billing/test_clocks/clock_1/advance"
@@ -340,26 +598,50 @@ describe("clock advance", () => {
 				: [200, clock({ frozen_time: to })],
 		);
 
-		expect(
-			await run(
-				"advance",
-				"clock_1",
-				"--to",
-				"2030-02-07",
-				"--wait",
-				"--url",
-				app.url,
-				"--json",
-			),
-		).toBe(0);
+		const result = await run(
+			"advance",
+			"clock_1",
+			"--to",
+			"2030-02-07",
+			"--wait",
+			"--url",
+			app.url,
+			"--json",
+		);
+
+		expect(result.code).toBe(0);
 		expect(routes(app)).toEqual([
 			"POST /api/billing/test_clocks/clock_1/advance",
 			"GET /api/billing/test_clocks/clock_1",
 		]);
-		expect(jsonOut()).toMatchObject({
-			ok: true,
-			data: { status: "READY", frozen_time: to },
+		expect(stdoutJson(result)).toMatchObject({
+			clock: { status: "READY", frozen_time: to },
+			outcome: "advanced",
 		});
+	});
+
+	it("with --wait, prints the Advanced receipt on stderr and the id on stdout", async () => {
+		const to = FROZEN + 7 * DAY;
+		app = await clockApp((route) =>
+			route === "POST /api/billing/test_clocks/clock_1/advance"
+				? [200, clock({ status: "ADVANCING", advance_target: to })]
+				: [200, clock({ frozen_time: to })],
+		);
+
+		const result = await run(
+			"advance",
+			"clock_1",
+			"--to",
+			"2030-02-07",
+			"--wait",
+			"--url",
+			app.url,
+		);
+
+		expect(result.code).toBe(0);
+		expect(result.stdout).toBe("clock_1\n");
+		expect(result.stderr).toMatch(/Advanced\s+clock_1/);
+		expect(result.stderr).not.toContain("npx @senly/cli clock list");
 	});
 
 	it("with --wait, exits 1 with the clock's failure and a fix that resumes to the same time", async () => {
@@ -387,89 +669,168 @@ describe("clock advance", () => {
 					],
 		);
 
-		expect(
-			await run(
-				"advance",
-				"clock_1",
-				"--to",
-				"2030-02-07",
-				"--wait",
-				"--url",
-				app.url,
-				"--json",
-			),
-		).toBe(1);
-		expect(jsonOut()).toMatchObject({
-			ok: false,
-			error: {
-				code: "TEST_CLOCK_ADVANCE_FAILED",
-				why: `It stopped at subscription_renewal sub_1 (${new Date(failedAt * 1000).toISOString()}): Plan is gone.`,
-				agent: CLI_ERROR_AGENT.TEST_CLOCK_ADVANCE_FAILED,
-			},
-		});
-		expect(JSON.stringify(jsonOut())).toContain(
-			"npx @senly/cli clock advance clock_1 --to 2030-02-07T00:00:00.000Z --wait",
+		const result = await run(
+			"advance",
+			"clock_1",
+			"--to",
+			"2030-02-07",
+			"--wait",
+			"--url",
+			app.url,
+			"--json",
 		);
+
+		expect(result.code).toBe(1);
+		expect(result.stdout).toBe("");
+		const doc = stderrJson(result);
+		expect(doc).toMatchObject({
+			status: "error",
+			reason: "test_clock_advance_failed",
+			message:
+				"Failed to advance test clock clock_1. It stopped at subscription_renewal sub_1.",
+			data: { stoppedAt: new Date(failedAt * 1000).toISOString() },
+			agent: CLI_ERROR_AGENT.test_clock_advance_failed,
+		});
+		expect(doc.next[0]?.command).toBe(
+			`npx @senly/cli clock advance clock_1 --to 2030-02-07T00:00:00.000Z --wait --url ${app.url}`,
+		);
+	});
+
+	it("shows the failure cause in a labeled row", async () => {
+		app = await clockApp((route) =>
+			route === "POST /api/billing/test_clocks/clock_1/advance"
+				? [200, clock({ status: "ADVANCING" })]
+				: [
+						200,
+						clock({
+							status: "FAILED",
+							failure: {
+								code: "TEST_CLOCK_ADVANCE_FAILED",
+								message: "Failed.",
+								context: {
+									test_clock_id: "clock_1",
+									failed_at: FROZEN,
+									event: { type: "subscription_renewal", id: "sub_1" },
+									cause: {
+										code: "X",
+										message: "Plan is gone.\u001B[31m red",
+									},
+								},
+							},
+						}),
+					],
+		);
+
+		const result = await run(
+			"advance",
+			"clock_1",
+			"--to",
+			"2030-02-07",
+			"--wait",
+			"--url",
+			app.url,
+		);
+
+		expect(result.code).toBe(1);
+		expect(result.stdout).toBe("");
+		expect(result.stderr).toMatch(/Cause\s+Plan is gone\. red/);
+		expect(result.stderr).not.toContain("\u001B[31m red");
 	});
 
 	it("with --wait, exits 1 after --timeout when the clock stays ADVANCING", async () => {
 		app = await clockApp(() => [200, clock({ status: "ADVANCING" })]);
 
-		expect(
-			await run(
-				"advance",
-				"clock_1",
-				"--to",
-				"2030-02-07",
-				"--wait",
-				"--timeout",
-				"0.2",
-				"--url",
-				app.url,
-				"--json",
-			),
-		).toBe(1);
-		expect(jsonOut()).toMatchObject({
-			ok: false,
-			error: {
-				code: "TEST_CLOCK_WAIT_TIMEOUT",
-				message: "clock_1 is still advancing after 0.2s",
-				why: expect.stringContaining(
-					"no worker is processing the test-clock-advance queue",
-				),
-				fix: expect.stringContaining(
-					"check that a Senly worker processing the test-clock-advance queue is running",
-				),
-			},
+		const result = await run(
+			"advance",
+			"clock_1",
+			"--to",
+			"2030-02-07",
+			"--wait",
+			"--timeout",
+			"0.2",
+			"--url",
+			app.url,
+			"--json",
+		);
+
+		expect(result.code).toBe(1);
+		expect(result.stdout).toBe("");
+		const doc = stderrJson(result);
+		expect(doc).toMatchObject({
+			status: "error",
+			reason: "timeout",
+			message:
+				"Can't confirm whether test clock clock_1 finished advancing. It was still advancing after 200ms.",
+			data: { clock: "clock_1", timeoutMs: 200 },
 		});
+		expect(doc.next[0]?.command).toBe("npx @senly/cli clock list");
 	});
 
 	it("rejects a --timeout that isn't a number of seconds above 0, before calling the app", async () => {
 		app = await clockApp(() => [200, clock()]);
 
-		expect(
-			await run(
-				"advance",
-				"clock_1",
-				"--to",
-				"30d",
-				"--wait",
-				"--timeout",
-				"0",
-				"--url",
-				app.url,
-				"--json",
-			),
-		).toBe(2);
-		expect(jsonOut()).toMatchObject({
-			ok: false,
-			error: { code: "INVALID_TIMEOUT" },
+		const result = await run(
+			"advance",
+			"clock_1",
+			"--to",
+			"30d",
+			"--wait",
+			"--timeout",
+			"0",
+			"--url",
+			app.url,
+			"--json",
+		);
+
+		expect(result.code).toBe(2);
+		expect(result.stdout).toBe("");
+		expect(stderrJson(result)).toMatchObject({
+			status: "action_required",
+			reason: "invalid_duration",
 		});
 		expect(app.requests).toEqual([]);
 	});
+
+	it("reports an invalid --to and an invalid --timeout together", async () => {
+		app = await clockApp(() => [200, clock()]);
+
+		const result = await run(
+			"advance",
+			"clock_1",
+			"--to",
+			"30x",
+			"--timeout",
+			"soon",
+			"--url",
+			app.url,
+		);
+
+		expect(result.code).toBe(2);
+		expect(result.stderr).toContain("2 options are invalid");
+		expect(result.stderr).toMatch(/--to\s+30x isn't/);
+		expect(result.stderr).toMatch(/--timeout\s+soon isn't/);
+		expect(app.requests).toEqual([]);
+	});
+
+	it("fails a missing --to with exit 2 naming the option", async () => {
+		const result = await run("advance", "clock_1");
+
+		expect(result.code).toBe(2);
+		expect(result.stdout).toBe("");
+		expect(result.stderr).toContain(
+			"Missing --to for npx @senly/cli clock advance.",
+		);
+	});
+
+	it("fails a missing clock id with exit 2 naming the argument", async () => {
+		const result = await run("advance", "--to", "30d");
+
+		expect(result.code).toBe(2);
+		expect(result.stderr).toContain("Missing <clock>");
+	});
 });
 
-describe("clock outcomes, paybill, list and delete", () => {
+describe("clock outcomes", () => {
 	it("queues comma-separated outcomes of one kind", async () => {
 		app = await clockApp(() => [
 			200,
@@ -481,18 +842,18 @@ describe("clock outcomes, paybill, list and delete", () => {
 			}),
 		]);
 
-		expect(
-			await run(
-				"outcomes",
-				"clock_1",
-				"insufficient_funds,success",
-				"--kind",
-				"refund",
-				"--url",
-				app.url,
-				"--json",
-			),
-		).toBe(0);
+		const result = await run(
+			"outcomes",
+			"clock_1",
+			"insufficient_funds,success",
+			"--kind",
+			"refund",
+			"--url",
+			app.url,
+			"--json",
+		);
+
+		expect(result.code).toBe(0);
 		expect(routes(app)).toEqual([
 			"POST /api/billing/test_clocks/clock_1/outcomes",
 		]);
@@ -502,9 +863,56 @@ describe("clock outcomes, paybill, list and delete", () => {
 				{ kind: "refund", outcome: "success" },
 			],
 		});
+		expect(stdoutJson(result)).toMatchObject({
+			clock: { id: "clock_1" },
+			outcome: "queued",
+		});
 	});
 
-	it("maps an unknown outcome to a usage error listing the allowed ones", async () => {
+	it("prints the clock id on stdout and the queue on stderr", async () => {
+		app = await clockApp(() => [
+			200,
+			clock({ outcome_queue: [{ kind: "payment", outcome: "success" }] }),
+		]);
+
+		const result = await run(
+			"outcomes",
+			"clock_1",
+			"success",
+			"--url",
+			app.url,
+		);
+
+		expect(result.code).toBe(0);
+		expect(result.stdout).toBe("clock_1\n");
+		expect(result.stderr).toMatch(/Queued\s+1 payment outcome\n/);
+		expect(result.stderr).toMatch(/Queue\s+payment success/);
+	});
+
+	it("rejects an unknown --kind with exit 2 before calling the app", async () => {
+		app = await clockApp(() => [200, clock()]);
+
+		const result = await run(
+			"outcomes",
+			"clock_1",
+			"success",
+			"--kind",
+			"chargeback",
+			"--url",
+			app.url,
+			"--json",
+		);
+
+		expect(result.code).toBe(2);
+		expect(result.stdout).toBe("");
+		expect(stderrJson(result)).toMatchObject({
+			status: "action_required",
+			reason: "invalid_kind",
+		});
+		expect(app.requests).toEqual([]);
+	});
+
+	it("maps an unknown outcome to invalid_test_clock_outcome listing the allowed ones", async () => {
 		app = await clockApp(() => [
 			400,
 			apiError(
@@ -524,17 +932,36 @@ describe("clock outcomes, paybill, list and delete", () => {
 			),
 		]);
 
-		expect(
-			await run("outcomes", "clock_1", "maybe", "--url", app.url, "--json"),
-		).toBe(2);
-		expect(jsonOut()).toMatchObject({
-			ok: false,
-			error: {
-				code: "INVALID_TEST_CLOCK_OUTCOME",
-				why: "maybe isn't one of: success, insufficient_funds, no_response, cancelled, wrong_pin.",
-				fix: "npx @senly/cli clock outcomes clock_1 success",
+		const result = await run(
+			"outcomes",
+			"clock_1",
+			"maybe",
+			"--url",
+			app.url,
+			"--json",
+		);
+
+		expect(result.code).toBe(2);
+		expect(result.stdout).toBe("");
+		const doc = stderrJson(result);
+		expect(doc).toMatchObject({
+			status: "action_required",
+			reason: "invalid_test_clock_outcome",
+			message: "Can't queue the payment outcome maybe.",
+			data: {
+				outcome: "maybe",
+				allowed: [
+					"success",
+					"insufficient_funds",
+					"no_response",
+					"cancelled",
+					"wrong_pin",
+				],
 			},
 		});
+		expect(doc.next[0]?.command).toBe(
+			"npx @senly/cli clock outcomes clock_1 success",
+		);
 	});
 
 	it("keeps --kind refund in the fix for an unknown refund outcome", async () => {
@@ -548,84 +975,274 @@ describe("clock outcomes, paybill, list and delete", () => {
 			),
 		]);
 
-		expect(
-			await run(
-				"outcomes",
-				"clock_1",
-				"maybe",
-				"--kind",
-				"refund",
-				"--url",
-				app.url,
-				"--json",
-			),
-		).toBe(2);
-		expect(jsonOut()).toMatchObject({
-			ok: false,
-			error: {
-				code: "INVALID_TEST_CLOCK_OUTCOME",
-				fix: "npx @senly/cli clock outcomes clock_1 success --kind refund",
-			},
-		});
+		const result = await run(
+			"outcomes",
+			"clock_1",
+			"maybe",
+			"--kind",
+			"refund",
+			"--url",
+			app.url,
+			"--json",
+		);
+
+		expect(result.code).toBe(2);
+		expect(stderrJson(result).next[0]?.command).toBe(
+			"npx @senly/cli clock outcomes clock_1 success --kind refund",
+		);
 	});
+});
+
+describe("clock paybill", () => {
+	const paid = {
+		trans_id: "SIM123",
+		accepted: true,
+		result_code: "0",
+		matched: true,
+		invoice_id: "in_1",
+	};
+	const args = [
+		"paybill",
+		"clock_1",
+		"--account",
+		"INV-0001",
+		"--amount",
+		"2500",
+		"--phone",
+		"254708000001",
+	];
 
 	it("sends a paybill payment with a numeric amount", async () => {
-		app = await clockApp(() => [
-			200,
-			{
-				trans_id: "SIM123",
-				accepted: true,
-				result_code: "0",
-				matched: true,
-				invoice_id: "in_1",
-			},
-		]);
+		app = await clockApp(() => [200, paid]);
 
-		expect(
-			await run(
-				"paybill",
-				"clock_1",
-				"--account",
-				"INV-0001",
-				"--amount",
-				"2500",
-				"--phone",
-				"254708000001",
-				"--url",
-				app.url,
-				"--json",
-			),
-		).toBe(0);
+		const result = await run(...args, "--url", app.url, "--json");
+
+		expect(result.code).toBe(0);
 		expect(app.requests[0]?.body).toEqual({
 			account: "INV-0001",
 			amount: 2500,
 			phone: "254708000001",
 		});
-		expect(jsonOut()).toEqual({
-			ok: true,
-			data: {
-				trans_id: "SIM123",
-				accepted: true,
-				result_code: "0",
-				matched: true,
-				invoice_id: "in_1",
-			},
+		expect(stdoutJson(result)).toEqual({ payment: paid, outcome: "accepted" });
+		expect(result.stderr).toBe("");
+	});
+
+	it("prints the transaction id on stdout and the matched invoice on stderr", async () => {
+		app = await clockApp(() => [200, paid]);
+
+		const result = await run(...args, "--url", app.url);
+
+		expect(result.code).toBe(0);
+		expect(result.stdout).toBe("SIM123\n");
+		expect(result.stderr).toMatch(/Sent\s+SIM123/);
+		expect(result.stderr).toMatch(/Invoice\s+in_1/);
+	});
+
+	it("warns on stderr and reports rejected when validation rejects the payment", async () => {
+		const rejected = { ...paid, accepted: false, result_code: "C2B00012" };
+		app = await clockApp(() => [200, rejected]);
+
+		const human = await run(...args, "--url", app.url);
+		const asJson = await run(...args, "--url", app.url, "--json");
+
+		expect(human.code).toBe(0);
+		expect(human.stdout).toBe("SIM123\n");
+		expect(human.stderr).toContain(
+			"Validation rejected the payment with result code C2B00012. No confirmation was sent.",
+		);
+		expect(stdoutJson(asJson)).toMatchObject({
+			payment: rejected,
+			outcome: "rejected",
+			warnings: [{ reason: "payment_rejected" }],
 		});
 	});
 
-	it("lists clocks with the limit", async () => {
+	it("rejects an --amount that isn't a whole number above 0 before calling the app", async () => {
+		app = await clockApp(() => [200, paid]);
+
+		const result = await run(
+			"paybill",
+			"clock_1",
+			"--account",
+			"INV-0001",
+			"--amount",
+			"12.5",
+			"--phone",
+			"254708000001",
+			"--url",
+			app.url,
+			"--json",
+		);
+
+		expect(result.code).toBe(2);
+		expect(result.stdout).toBe("");
+		expect(stderrJson(result)).toMatchObject({
+			status: "action_required",
+			reason: "invalid_amount",
+		});
+		expect(app.requests).toEqual([]);
+	});
+
+	it("maps an account from another clock to test_clock_account_not_on_clock", async () => {
+		app = await clockApp(() => [
+			409,
+			apiError(409, "TEST_CLOCK_ACCOUNT_NOT_ON_CLOCK", "Not on clock.", {
+				test_clock_id: "clock_1",
+				account: "INV-0001",
+				customer_id: "cus_9",
+			}),
+		]);
+
+		const result = await run(...args, "--url", app.url, "--json");
+
+		expect(result.code).toBe(1);
+		expect(stderrJson(result)).toMatchObject({
+			reason: "test_clock_account_not_on_clock",
+			message: "Can't pay account INV-0001 on test clock clock_1.",
+			data: { account: "INV-0001", customer: "cus_9" },
+		});
+	});
+
+	it("names every missing option at once with exit 2", async () => {
+		const result = await run("paybill", "clock_1");
+
+		expect(result.code).toBe(2);
+		expect(result.stderr).toContain("Missing --account, --amount, --phone");
+	});
+});
+
+describe("clock list", () => {
+	it("lists clocks with the limit as the array under clocks", async () => {
 		app = await clockApp(() => [
 			200,
 			{ object: "list", data: [clock()], has_more: false },
 		]);
 
-		expect(await run("list", "--limit", "5", "--url", app.url, "--json")).toBe(
-			0,
+		const result = await run(
+			"list",
+			"--limit",
+			"5",
+			"--url",
+			app.url,
+			"--json",
 		);
+
+		expect(result.code).toBe(0);
 		expect(routes(app)).toEqual(["GET /api/billing/test_clocks?limit=5"]);
+		expect(stdoutJson(result)).toEqual({ clocks: [clock()] });
+		expect(result.stderr).toBe("");
 	});
 
-	it("deletes with DELETE and maps a missing clock to exit 1", async () => {
+	it("prints a header and one tab-separated row per clock on a pipe", async () => {
+		app = await clockApp(() => [
+			200,
+			{
+				object: "list",
+				data: [clock(), clock({ id: "clock_2", name: "Renewals" })],
+				has_more: true,
+			},
+		]);
+
+		const result = await run("list", "--limit", "2", "--url", app.url);
+
+		expect(result.code).toBe(0);
+		expect(result.stdout).toBe(
+			[
+				"id\tname\ttime\tstatus",
+				"clock_1\tTest clock\t2030-01-31T00:00:00.000Z\tREADY",
+				"clock_2\tRenewals\t2030-01-31T00:00:00.000Z\tREADY",
+				"",
+			].join("\n"),
+		);
+		expect(result.stderr).toContain("Showing the first 2 test clocks.");
+	});
+
+	it("exits 0 with No test clocks. and the create command when there are none", async () => {
+		app = await clockApp(() => [
+			200,
+			{ object: "list", data: [], has_more: false },
+		]);
+
+		const human = await run("list", "--url", app.url);
+		const asJson = await run("list", "--url", app.url, "--json");
+
+		expect(human.code).toBe(0);
+		expect(human.stdout).toBe("");
+		expect(human.stderr).toContain("No test clocks.");
+		expect(human.stderr).toContain("npx @senly/cli clock create");
+		expect(asJson.code).toBe(0);
+		expect(stdoutJson(asJson)).toMatchObject({
+			clocks: [],
+			next: [{ command: "npx @senly/cli clock create" }],
+		});
+	});
+
+	it("rejects a --limit outside 1 to 100 with exit 2 before calling the app", async () => {
+		app = await clockApp(() => [
+			200,
+			{ object: "list", data: [], has_more: false },
+		]);
+
+		const result = await run(
+			"list",
+			"--limit",
+			"101",
+			"--url",
+			app.url,
+			"--json",
+		);
+
+		expect(result.code).toBe(2);
+		expect(result.stdout).toBe("");
+		expect(stderrJson(result)).toMatchObject({
+			status: "action_required",
+			reason: "invalid_limit",
+		});
+		expect(app.requests).toEqual([]);
+	});
+
+	it("exits 1 with app_unreachable and leaves stdout empty when the app is down", async () => {
+		app = await clockApp(() => [200, clock()]);
+		const { url } = app;
+		await app.close();
+		app = undefined;
+
+		const result = await run("list", "--url", url, "--json");
+
+		expect(result.code).toBe(1);
+		expect(result.stdout).toBe("");
+		expect(stderrJson(result)).toMatchObject({
+			status: "error",
+			reason: "app_unreachable",
+		});
+	});
+});
+
+describe("clock delete", () => {
+	it("deletes with DELETE without asking and prints the clock id", async () => {
+		app = await clockApp(() => [
+			200,
+			{ id: "clock_1", object: "test_clock", deleted: true },
+		]);
+
+		const human = await run("delete", "clock_1", "--url", app.url);
+		const asJson = await run("delete", "clock_1", "--url", app.url, "--json");
+
+		expect(human.code).toBe(0);
+		expect(human.stdout).toBe("clock_1\n");
+		expect(human.stderr).toMatch(/Deleted\s+clock_1/);
+		expect(asJson.code).toBe(0);
+		expect(stdoutJson(asJson)).toEqual({
+			clock: { id: "clock_1", object: "test_clock", deleted: true },
+			outcome: "deleted",
+		});
+		expect(routes(app)).toEqual([
+			"DELETE /api/billing/test_clocks/clock_1",
+			"DELETE /api/billing/test_clocks/clock_1",
+		]);
+	});
+
+	it("maps a missing clock to test_clock_not_found with exit 1", async () => {
 		app = await clockApp(() => [
 			404,
 			apiError(
@@ -636,17 +1253,27 @@ describe("clock outcomes, paybill, list and delete", () => {
 			),
 		]);
 
-		expect(await run("delete", "clock_gone", "--url", app.url, "--json")).toBe(
-			1,
+		const result = await run(
+			"delete",
+			"clock_gone",
+			"--url",
+			app.url,
+			"--json",
 		);
+
+		expect(result.code).toBe(1);
+		expect(result.stdout).toBe("");
 		expect(routes(app)).toEqual(["DELETE /api/billing/test_clocks/clock_gone"]);
-		expect(jsonOut()).toMatchObject({
-			ok: false,
-			error: { code: "TEST_CLOCK_NOT_FOUND", fix: "npx @senly/cli clock list" },
+		const doc = stderrJson(result);
+		expect(doc).toMatchObject({
+			status: "error",
+			reason: "test_clock_not_found",
+			message: "Couldn't find test clock clock_gone.",
 		});
+		expect(doc.next[0]?.command).toBe("npx @senly/cli clock list");
 	});
 
-	it("maps a malformed clock id the API rejects to the missing-clock message", async () => {
+	it("maps a malformed clock id the API rejects to the missing-clock error", async () => {
 		app = await clockApp(() => [
 			400,
 			{
@@ -668,17 +1295,58 @@ describe("clock outcomes, paybill, list and delete", () => {
 			},
 		]);
 
-		expect(await run("delete", "clock_gone", "--url", app.url, "--json")).toBe(
-			1,
+		const result = await run(
+			"delete",
+			"clock_gone",
+			"--url",
+			app.url,
+			"--json",
 		);
-		expect(jsonOut()).toMatchObject({
-			ok: false,
-			error: {
-				code: "VALIDATION_ERROR",
-				agent: CLI_ERROR_AGENT.TEST_CLOCK_NOT_FOUND,
-				why: "There is no test clock clock_gone, or it was deleted.",
-				fix: "npx @senly/cli clock list",
-			},
+
+		expect(result.code).toBe(1);
+		const doc = stderrJson(result);
+		expect(doc).toMatchObject({
+			reason: "test_clock_not_found",
+			message: "Couldn't find test clock clock_gone.",
+			agent: CLI_ERROR_AGENT.test_clock_not_found,
 		});
+		expect(doc.next[0]?.command).toBe("npx @senly/cli clock list");
+	});
+
+	it("reports an unrecognized API failure as api_error with the app's message in a row", async () => {
+		app = await clockApp(() => [
+			500,
+			{
+				error: {
+					code: "BOOM",
+					message: "Database down at postgres://u:pw@h/db",
+				},
+			},
+		]);
+
+		const result = await run("delete", "clock_1", "--url", app.url);
+
+		expect(result.code).toBe(1);
+		expect(result.stdout).toBe("");
+		expect(result.stderr).toContain(
+			"Failed to complete the test clock request.",
+		);
+		expect(result.stderr).toMatch(
+			/App said\s+Database down at postgres:\/\/u@h\/db/,
+		);
+		expect(result.stderr).not.toContain("pw@");
+	});
+});
+
+describe("formatDuration", () => {
+	it.each([
+		[42, "42ms"],
+		[200, "200ms"],
+		[3400, "3.4s"],
+		[5000, "5s"],
+		[120_000, "2m"],
+		[130_000, "2m 10s"],
+	])("formats %dms as %s", (ms, text) => {
+		expect(formatDuration(ms)).toBe(text);
 	});
 });

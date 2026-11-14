@@ -62,7 +62,7 @@ const overlap = async (database: Database): Promise<void> => {
 		(error: unknown) => error,
 	);
 	expect(second).toBeInstanceOf(CliError);
-	expect((second as CliError).code).toBe("MIGRATION_RUNNING");
+	expect((second as CliError).reason).toBe("migration_running");
 	expect(await tableCount(database)).toBe(0);
 
 	gate.resolve();

@@ -2,11 +2,11 @@ import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join, relative, resolve } from "node:path";
 
 import type { MigrationPlan } from "@senly/schema/engine";
-import { defineCommand } from "citty";
 
-import { sharedArgs } from "../core/flags";
-import { createOutput } from "../core/output";
+import { nextStep } from "../core/errors";
 import { cli } from "../core/runner";
+import { defineCommand } from "../framework/command";
+import { t } from "../framework/schema";
 import type { SqlDialect } from "./database";
 import { confirmChange, withMigrationPlan } from "./migration";
 
@@ -62,60 +62,83 @@ const slugFor = (plan: MigrationPlan, name: string | undefined): string => {
 };
 
 export default defineCommand({
-	meta: {
-		name: "generate",
-		description:
-			"Write the SQL that updates the database to a migration file, without running it",
-	},
-	args: {
-		...sharedArgs,
+	name: "generate",
+	summary: "Write billing file changes to a migration file",
+	group: "Database",
+	options: {
 		out: {
 			type: "string",
-			description: `Folder for the migration, or a .sql file path (default: ${DEFAULT_DIR})`,
-			valueHint: "path",
+			hint: "<PATH>",
+			summary: `Set the migration folder or .sql file (default ${DEFAULT_DIR})`,
 		},
 		name: {
 			type: "string",
-			description: "Name for the file, e.g. add_invoices",
-			valueHint: "name",
+			hint: "<NAME>",
+			summary: "Set the file name, such as add_invoices",
+		},
+		yes: {
+			type: "boolean",
+			short: "y",
+			summary: "Write the file without asking",
 		},
 		"accept-data-loss": {
 			type: "boolean",
-			description: "Include changes that delete or rewrite existing data",
-			default: false,
+			summary: "Include changes that delete or rewrite existing data",
 		},
 		rename: {
 			type: "string",
-			description:
-				"Rename a table instead of refusing it, written old=new; repeat for more",
-			valueHint: "old=new",
+			hint: "<VALUE>",
+			summary: "Rename tables instead of refusing, written old=new,old2=new2",
 		},
 	},
-	run: async ({ args }) => {
-		const output = createOutput({ json: args.json });
-		output.intro("Generate a migration");
+	examples: [
+		"generate",
+		"generate --name add_invoices --yes",
+		"generate --out senly/migrations/init.sql --yes",
+	],
+	notes: [
+		"Prints the migration file path on stdout. Without --yes, a terminal asks before writing; any other mode fails with exit 2.",
+	],
+	context: ["billing-file", "database"],
+	result: t.object({
+		migration: t.object({
+			path: t.nullable(t.string("Migration file path")),
+			statements: t.array(t.any(), "Planned SQL statements"),
+		}),
+		outcome: t.enum(["created", "unchanged"]),
+	}),
+	run: async ({ options, cwd, output, prompts }) => {
 		const passthrough = [
-			...(args.out === undefined ? [] : ["--out", args.out]),
-			...(args.name === undefined ? [] : ["--name", args.name]),
-			...(args["accept-data-loss"] ? ["--accept-data-loss"] : []),
+			...(options.out === undefined ? [] : ["--out", options.out]),
+			...(options.name === undefined ? [] : ["--name", options.name]),
+			...(options["accept-data-loss"] ? ["--accept-data-loss"] : []),
 		];
-		await withMigrationPlan(
+		return withMigrationPlan(
 			"generate",
-			args,
-			output,
+			{
+				cwd,
+				config: options.config,
+				output,
+				acceptDataLoss: options["accept-data-loss"],
+				rename: options.rename,
+			},
 			passthrough,
-			async ({ cwd, database, plan, rerun }) => {
+			async ({ database, plan, rerun }) => {
 				if (plan.upToDate) {
-					output.result({ file: null, statements: [], existing: false });
-					output.outro("Already up to date");
-					return;
+					output.success("Database is up to date");
+					return {
+						json: {
+							migration: { path: null, statements: [] },
+							outcome: "unchanged",
+						},
+					};
 				}
 
-				const out = resolve(cwd, args.out ?? DEFAULT_DIR);
+				const out = resolve(cwd, options.out ?? DEFAULT_DIR);
 				const stamp = new Date().toISOString().replace(/\D/g, "").slice(0, 14);
 				const path = out.endsWith(".sql")
 					? out
-					: join(out, `${stamp}_${slugFor(plan, args.name)}.sql`);
+					: join(out, `${stamp}_${slugFor(plan, options.name)}.sql`);
 				const file = relative(cwd, path) || path;
 				const content = renderMigrationSQL(plan, database.dialect);
 				const before = await readFile(path, "utf8").catch(() => null);
@@ -131,40 +154,35 @@ export default defineCommand({
 					if ((await readFile(candidate, "utf8").catch(() => null)) !== content)
 						continue;
 					const existing = relative(cwd, candidate) || candidate;
-					output.result({
-						file: existing,
-						statements: plan.statements,
-						existing: true,
-					});
-					output.outro(`Already generated: ${existing}`);
-					return;
+					output.rows([["Already written", existing]], "ok");
+					return {
+						json: {
+							migration: { path: existing, statements: plan.statements },
+							outcome: "unchanged",
+						},
+						text: existing,
+					};
 				}
 
-				output.step("Migration file");
 				output.diff(file, before, content);
-				const ok = await confirmChange(
-					output,
-					args,
+				await confirmChange(
+					{ output, prompts, yes: options.yes },
 					`Write ${file}?`,
 					rerun("--yes"),
+					[file],
 				);
-				if (!ok) {
-					output.result({
-						file: null,
-						statements: plan.statements,
-						existing: false,
-					});
-					return;
-				}
 
 				await mkdir(dirname(path), { recursive: true });
 				await writeFile(path, content);
-				output.note(
-					`Apply it with the project's migration tool, or run\n${cli("migrate")} to apply the same changes.`,
-					"Next",
-				);
-				output.result({ file, statements: plan.statements, existing: false });
-				output.outro(`Migration written to ${file}`);
+				output.receipt("Created", file);
+				return {
+					json: {
+						migration: { path: file, statements: plan.statements },
+						outcome: "created",
+					},
+					text: file,
+					next: [nextStep("Apply the same changes", cli("migrate"))],
+				};
 			},
 		);
 	},

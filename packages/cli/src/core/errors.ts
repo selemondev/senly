@@ -1,61 +1,257 @@
 import type { AgentGuidance } from "@senly/core/errors";
 
-import { palette } from "./color";
-import { CLI_ERROR_AGENT, type CliErrorCode } from "./error-agents";
+import { CLI_ERROR_AGENT, type Reason } from "./error-agents";
+import type { Mode } from "./mode";
 import { cli } from "./runner";
 
-export const EXIT = { ok: 0, failure: 1, usage: 2, refused: 3 } as const;
+export const EXIT = { ok: 0, failure: 1, usage: 2, canceled: 130 } as const;
 
-type ErrorExit = 1 | 2 | 3;
+export type ErrorClass =
+	| "usage"
+	| "missing"
+	| "notFound"
+	| "conflict"
+	| "policy"
+	| "network"
+	| "platform"
+	| "unknown"
+	| "config"
+	| "checks"
+	| "bug"
+	| "canceled";
 
-type CliErrorInput = {
+export const CLASS_EXIT = {
+	usage: EXIT.usage,
+	missing: EXIT.usage,
+	notFound: EXIT.failure,
+	conflict: EXIT.failure,
+	policy: EXIT.failure,
+	network: EXIT.failure,
+	platform: EXIT.failure,
+	unknown: EXIT.failure,
+	config: EXIT.failure,
+	checks: EXIT.failure,
+	bug: EXIT.failure,
+	canceled: EXIT.canceled,
+} as const satisfies Record<ErrorClass, number>;
+
+export const REASON_CLASS = {
+	unknown_option: "usage",
+	unknown_command: "usage",
+	invalid_arguments: "usage",
+	invalid_url: "usage",
+	invalid_time: "usage",
+	invalid_phone: "usage",
+	invalid_amount: "usage",
+	invalid_limit: "usage",
+	invalid_duration: "usage",
+	invalid_kind: "usage",
+	invalid_secret: "usage",
+	invalid_app_name: "usage",
+	unknown_event: "usage",
+	unknown_agent: "usage",
+	unknown_framework: "usage",
+	unknown_dialect: "usage",
+	unknown_redis: "usage",
+	unknown_package_manager: "usage",
+	framework_not_scaffolded: "usage",
+	invalid_test_clock_outcome: "usage",
+	confirmation_required: "missing",
+	missing_framework: "missing",
+	missing_phone: "missing",
+	missing_task: "missing",
+	missing_timeout: "missing",
+	missing_agent: "missing",
+	missing_url: "missing",
+	missing_secret: "missing",
+	missing_input: "missing",
+	app_secret_missing: "missing",
+	config_not_found: "notFound",
+	test_clock_not_found: "notFound",
+	runtime_not_found: "notFound",
+	command_not_found: "notFound",
+	agent_not_installed: "notFound",
+	skill_missing: "notFound",
+	migration_blocked: "conflict",
+	migration_running: "conflict",
+	invalid_rename: "usage",
+	rename_not_matched: "usage",
+	file_exists: "conflict",
+	test_clock_advancing: "conflict",
+	test_clock_time_backwards: "conflict",
+	test_clock_advance_too_far: "conflict",
+	test_clock_customer_immutable: "conflict",
+	test_clock_account_not_on_clock: "conflict",
+	effects_changed: "conflict",
+	tunnel_connecting: "conflict",
+	broken_markers: "conflict",
+	app_not_local: "policy",
+	production_app: "policy",
+	test_clocks_disabled: "policy",
+	test_clock_customer_limit: "policy",
+	tunnel_disabled: "policy",
+	secret_rejected: "policy",
+	events_unavailable: "policy",
+	agent_no_cli: "policy",
+	agent_shim_unsupported: "policy",
+	app_unreachable: "network",
+	database_unreachable: "network",
+	network_error: "network",
+	stream_closed: "network",
+	api_error: "platform",
+	install_failed: "platform",
+	migration_failed: "platform",
+	spawn_failed: "platform",
+	version_mismatch: "platform",
+	events_failed: "platform",
+	tunnel_error: "platform",
+	tunnel_status_unknown: "platform",
+	agent_failed: "platform",
+	settings_not_saved: "platform",
+	scaffold_failed: "platform",
+	scaffold_missing: "platform",
+	test_clock_advance_failed: "platform",
+	timeout: "unknown",
+	unknown_outcome: "unknown",
+	invalid_config: "config",
+	database_unsupported: "config",
+	database_missing: "config",
+	checks_failed: "checks",
+	internal_error: "bug",
+	canceled: "canceled",
+} as const satisfies Record<Reason, ErrorClass>;
+
+export interface Fix {
+	text?: string;
+	command?: string;
+}
+
+export type Row = [label: string, value: string];
+
+export interface CliErrorInput {
+	reason: Reason;
 	message: string;
-	why: string;
-	fix: string;
-	exit?: ErrorExit;
-} & (
-	| { code: CliErrorCode; agent?: AgentGuidance | undefined }
-	| { code: string; agent: AgentGuidance }
-);
+	why?: string;
+	rows?: Row[];
+	fix?: Fix;
+	data?: Record<string, unknown>;
+	agent?: AgentGuidance | undefined;
+}
 
 export class CliError extends Error {
-	readonly code: string;
-	readonly why: string;
-	readonly fix: string;
-	readonly exit: ErrorExit;
+	readonly reason: Reason;
+	readonly why: string | undefined;
+	readonly rows: Row[];
+	readonly fix: Fix | undefined;
+	readonly data: Record<string, unknown>;
 	readonly agent: AgentGuidance;
+	readonly class: ErrorClass;
+	readonly exit: number;
 
 	constructor(input: CliErrorInput) {
 		super(input.message);
 		this.name = "CliError";
-		this.code = input.code;
+		this.reason = input.reason;
 		this.why = input.why;
+		this.rows = input.rows ?? [];
 		this.fix = input.fix;
-		this.exit = input.exit ?? EXIT.failure;
-		// SAFETY: CliErrorInput only leaves agent out when code is a CliErrorCode.
-		this.agent = input.agent ?? CLI_ERROR_AGENT[input.code as CliErrorCode];
+		this.data = input.data ?? {};
+		this.agent = input.agent ?? CLI_ERROR_AGENT[input.reason];
+		this.class = REASON_CLASS[input.reason];
+		this.exit = CLASS_EXIT[this.class];
 	}
 }
 
-export const renderError = (
-	error: CliError,
-	opts: { json: boolean; color?: boolean },
-): string => {
-	if (opts.json) {
-		const { code, message, why, fix, agent } = error;
-		return `${JSON.stringify({ ok: false, error: { code, message, why, fix, agent } })}\n`;
-	}
-	const c = palette(opts.color ?? false);
-	return `${c.red(error.message)}\n${error.why}\n${c.dim("fix:")} ${error.fix}`;
-};
-
 export const toCliError = (error: unknown): CliError => {
 	if (error instanceof CliError) return error;
-	const why = error instanceof Error ? error.message : String(error);
 	return new CliError({
-		code: "UNEXPECTED",
-		message: "The command failed (UNEXPECTED)",
-		why,
-		fix: cli("doctor"),
+		reason: "internal_error",
+		message: `Unexpected error in ${cli()}.`,
+		why: error instanceof Error ? error.message : String(error),
+		fix: { text: "Check the setup with:", command: cli("doctor") },
 	});
+};
+
+export const canceled = (nothing = "Nothing was changed."): CliError =>
+	new CliError({ reason: "canceled", message: `Canceled. ${nothing}` });
+
+export interface NextStep {
+	command: string;
+	argv: string[];
+	when: string;
+}
+
+export const nextStep = (when: string, command: string): NextStep => ({
+	command,
+	argv: splitCommand(command),
+	when,
+});
+
+export const errorDocument = (error: CliError): Record<string, unknown> => {
+	const { agent, fix } = error;
+	return {
+		status:
+			error.class === "usage" || error.class === "missing"
+				? "action_required"
+				: "error",
+		reason: error.reason,
+		message: error.message,
+		next:
+			fix?.command === undefined
+				? []
+				: [
+						{
+							command: fix.command,
+							argv: splitCommand(fix.command),
+							when: fix.text ?? "to continue",
+						},
+					],
+		data: error.data,
+		...(agent.needs_customer ? { userActionRequired: true } : {}),
+		retryable: agent.retry !== "none",
+		...(agent.wait_seconds === undefined
+			? {}
+			: { retryAfter: agent.wait_seconds }),
+		agent,
+	};
+};
+
+export const splitCommand = (command: string): string[] => {
+	const words: string[] = [];
+	let current = "";
+	let quote: string | null = null;
+	let started = false;
+	for (const char of command) {
+		if (quote !== null) {
+			if (char === quote) quote = null;
+			else current += char;
+		} else if (char === "'" || char === '"') {
+			quote = char;
+			started = true;
+		} else if (char === " ") {
+			if (started || current !== "") words.push(current);
+			current = "";
+			started = false;
+		} else current += char;
+	}
+	if (started || current !== "") words.push(current);
+	return words;
+};
+
+export const renderError = (error: CliError, mode: Mode): string => {
+	if (mode.json) return `${JSON.stringify(errorDocument(error))}\n`;
+	const { err } = mode;
+	const lines = [`${err.red(mode.glyphs.error)} ${error.message}`];
+	const indent = "  ";
+	if (error.why !== undefined)
+		for (const line of error.why.split("\n")) lines.push(`${indent}${line}`);
+	for (const [label, value] of error.rows)
+		lines.push(`${indent}${label.padEnd(16)}${value}`.trimEnd());
+	const { fix } = error;
+	if (fix !== undefined) {
+		lines.push("");
+		if (fix.text !== undefined) lines.push(fix.text);
+		if (fix.command !== undefined) lines.push(`    ${err.cyan(fix.command)}`);
+	}
+	return `${lines.join("\n")}\n`;
 };
