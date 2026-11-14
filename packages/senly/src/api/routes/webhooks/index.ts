@@ -23,7 +23,7 @@ import {
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { realClock } from "@/core/context/clock";
-import { addPrefix, toUnix } from "@/core/db/utils";
+import { addPrefix, stripPrefix, toUnix } from "@/core/db/utils";
 import {
 	claimIdempotencyRecord,
 	completeIdempotencyRecord,
@@ -32,6 +32,10 @@ import {
 	readIdempotencyKey,
 	settleIdempotencyFailure,
 } from "@/core/idempotency";
+import {
+	enqueueWebhookDelivery,
+	webhookDeliveryJobData,
+} from "@/core/queue/queues/jobs";
 import type {
 	WebhookEndpointCreateRequest,
 	WebhookEndpointListRequest,
@@ -1600,5 +1604,99 @@ export const listWebhookEndpoints = (rateLimiter: RateLimiters) =>
 			);
 
 			return ctx.json(result, { status: 200 });
+		},
+	);
+
+export const sendWebhookEndpointTest = (rateLimiter: RateLimiters) =>
+	createPaymentEndpoint(
+		"/webhook-endpoints/:id/test",
+		{
+			method: "POST",
+			operationId: "sendWebhookEndpointTest",
+			use: [versionMiddleware, requestIdMiddleware, rateLimiter.update],
+			params: webhookEndpointRetrieveRequestSchema,
+			metadata: {
+				openapi: openapi({
+					summary: "Send a test event to a webhook endpoint",
+					tags: ["Webhooks"],
+					description:
+						"Send one signed webhook_endpoint.test event to the webhook endpoint and return the delivery. " +
+						"The delivery shows in the delivery log with trigger MANUAL, and a failed test delivery does not count toward disabling the endpoint. " +
+						"A disabled endpoint is refused with WEBHOOK_ENDPOINT_DISABLED.",
+					responses: {
+						"200": {
+							description: "Test delivery queued",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: { $ref: "#/components/schemas/WebhookDelivery" },
+								},
+							},
+						},
+						"400": {
+							description: "Invalid path parameter",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema(
+										"invalid_request_error",
+										["VALIDATION_ERROR"],
+										{ includeParam: true },
+									),
+								},
+							},
+						},
+						"403": originForbiddenResponse,
+						"404": {
+							description: "Webhook endpoint not found",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"WEBHOOK_ENDPOINT_NOT_FOUND",
+									]),
+								},
+							},
+						},
+						"409": {
+							description: "Webhook endpoint is disabled",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"WEBHOOK_ENDPOINT_DISABLED",
+									]),
+								},
+							},
+						},
+						"429": rateLimitResponse,
+						"500": internalErrorResponse,
+						"503": serviceUnavailableResponse,
+					},
+				}),
+			},
+		},
+		async (ctx) => {
+			const endpoint =
+				await ctx.context.internalAdapter.findWebhookEndpointById(
+					stripPrefix(ctx.params.id),
+				);
+			if (!endpoint) throw webhookEndpointNotFound(ctx.params.id);
+			if (!endpoint.is_active)
+				throw new ApiError(
+					`Webhook endpoint ${endpoint.id} is disabled; enable it before sending a test event`,
+					"WEBHOOK_ENDPOINT_DISABLED",
+					409,
+				);
+			const delivery =
+				await ctx.context.internalAdapter.createWebhookTestDelivery(endpoint, {
+					api_version: ctx.context.version,
+					request_id: ctx.context.requestId,
+				});
+			const queues = ctx.context.internalQueues;
+			if (queues) {
+				await enqueueWebhookDelivery(queues, webhookDeliveryJobData(delivery));
+			}
+			return ctx.json(delivery, { status: 200 });
 		},
 	);

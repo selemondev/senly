@@ -14,6 +14,7 @@ import {
 	PaymentIntentStatus,
 	ProviderCallbackOutcome,
 	WebHookStatus,
+	WebHookTrigger,
 	WebhookEndpointDisabledReason,
 } from "@senly/shared";
 import { webhookDeliveryHeaders } from "@senly/webhooks";
@@ -738,7 +739,10 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 					},
 				);
 				breakers.webhook.evict(endpoint.id);
-			} else if (failure.countsAsEndpointFailure) {
+			} else if (
+				failure.countsAsEndpointFailure &&
+				delivery.trigger !== WebHookTrigger.MANUAL
+			) {
 				const failedAt = realClock.now();
 				const failing = await internalAdapter.recordWebhookEndpointFailure(
 					endpoint.id,

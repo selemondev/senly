@@ -767,6 +767,10 @@ type EventDataMap = {
 		last_status_code: number | null;
 	};
 
+	[EventsEnum.WEBHOOK_ENDPOINT_TEST]: {
+		webhook_endpoint: WebhookEndpointResponse;
+	};
+
 	[EventsEnum.WEBHOOK_DELIVERY_CREATED]: {
 		webhook_delivery: WebhookDeliveryResponse;
 	};
@@ -15496,6 +15500,37 @@ export const createInternalAdapter = (
 				...timestamps,
 			});
 			return webhookDeliveryResponse(result);
+		},
+
+		createWebhookTestDelivery: async (endpoint, input) => {
+			const event = await create("events", {
+				type: EventsEnum.WEBHOOK_ENDPOINT_TEST,
+				data: { webhook_endpoint: endpoint },
+				object_type: "webhook_endpoint",
+				object_id: stripPrefix(endpoint.id),
+				api_version: input.api_version,
+				idempotency_key: uuidv7(),
+				request_id: input.request_id,
+				delivery_count: 0,
+				successful_deliveries: 0,
+				failed_deliveries: 0,
+				created_at: realClock.now(),
+			});
+			const response = eventResponse(event) as EventResponse<
+				typeof EventsEnum.WEBHOOK_ENDPOINT_TEST
+			>;
+			const delivery = await create("webhook_deliveries", {
+				endpoint_id: stripPrefix(endpoint.id),
+				event_id: event.id,
+				url: endpoint.url,
+				payload: webhookEventPayload(
+					response,
+					endpoint.event_shape ?? WebhookEventShape.SNAPSHOT,
+				),
+				trigger: WebHookTrigger.MANUAL,
+				...createTimestampPair(),
+			});
+			return webhookDeliveryResponse(delivery);
 		},
 
 		findWebhookDeliveryById: async (deliveryId) => {

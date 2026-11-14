@@ -259,6 +259,7 @@ export enum EventsEnum {
 	WEBHOOK_ENDPOINT_UPDATED = "webhook_endpoint.updated",
 	WEBHOOK_ENDPOINT_DELETED = "webhook_endpoint.deleted",
 	WEBHOOK_ENDPOINT_DISABLED = "webhook_endpoint.disabled",
+	WEBHOOK_ENDPOINT_TEST = "webhook_endpoint.test",
 	WEBHOOK_DELIVERY_CREATED = "webhook_delivery.created",
 	WEBHOOK_DELIVERY_UPDATED = "webhook_delivery.updated",
 
