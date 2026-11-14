@@ -1,0 +1,249 @@
+import { Currency, PaymentIntentStatus, PaymentProviders } from "@senly/shared";
+import {
+	afterAll,
+	beforeAll,
+	beforeEach,
+	describe,
+	expect,
+	test,
+} from "vitest";
+
+import { stripPrefix } from "@/core/db/utils";
+import { processStkCallback } from "@/core/providers/daraja/process";
+import type { InternalQueues } from "@/core/types/queues.interface";
+import { DEFAULT_VERSION } from "@/core/utils/version";
+import type { TestDatabase } from "@/test-support/pg-harness";
+import {
+	createTestDatabase,
+	integrationUnavailableReason,
+} from "@/test-support/pg-harness";
+
+const skip = integrationUnavailableReason();
+
+const HOUR = 60 * 60_000;
+const PHONE = "+254712345678";
+
+const UNRECORDED_PROMPT = JSON.stringify({
+	initiation_attempt: "attempt_1",
+	initiation_sent_attempt: "attempt_1",
+	initiation_outcome: "unknown",
+});
+
+const stkSuccess = (checkoutRequestId: string, phone = 254712345678) => ({
+	Body: {
+		stkCallback: {
+			MerchantRequestID: `mr_${checkoutRequestId}`,
+			CheckoutRequestID: checkoutRequestId,
+			ResultCode: 0,
+			ResultDesc: "The service request is processed successfully.",
+			CallbackMetadata: {
+				Item: [
+					{ Name: "Amount", Value: 100 },
+					{ Name: "MpesaReceiptNumber", Value: "TJK1234ABC" },
+					{ Name: "TransactionDate", Value: 20261105120000 },
+					{ Name: "PhoneNumber", Value: phone },
+				],
+			},
+		},
+	},
+});
+
+describe.skipIf(skip !== null)(
+	"a successful STK callback for a prompt Senly never recorded (real PostgreSQL)",
+	{ timeout: 120_000 },
+	() => {
+		let kit: TestDatabase;
+		let customerId: string;
+		const queued: Array<{ type: string; data: Record<string, unknown> }> = [];
+
+		beforeAll(async () => {
+			kit = await createTestDatabase();
+		}, 120_000);
+
+		afterAll(async () => {
+			await kit?.teardown();
+		});
+
+		beforeEach(async () => {
+			await kit.reset();
+			queued.length = 0;
+			customerId = (
+				await kit.internalAdapter.createCustomer({
+					email: `stk-unrecorded-${Date.now()}@example.com`,
+					first_name: "Wanjiru",
+				})
+			).id;
+		});
+
+		const seedIntent = async (options: {
+			status: PaymentIntentStatus;
+			createdHoursAgo: number;
+			amount?: number;
+			phone?: string;
+		}) => {
+			const intent = await kit.internalAdapter.createPaymentIntent({
+				amount: options.amount ?? 10_000,
+				currency: Currency.KES,
+				phone_number: options.phone ?? PHONE,
+				customer_id: customerId,
+				provider: PaymentProviders.DARAJA,
+			});
+			await kit.pool.query(
+				`update payment_intents
+				    set status = $2,
+				        provider_metadata = $3::jsonb,
+				        created_at = now() - make_interval(secs => $4),
+				        updated_at = now() - make_interval(secs => $4),
+				        completed_at = case when $5::text = 'SUCCEEDED' then now() end,
+				        canceled_at = case when $5::text = 'CANCELED' then now() end
+				  where id = $1`,
+				[
+					stripPrefix(intent.id),
+					options.status,
+					UNRECORDED_PROMPT,
+					(options.createdHoursAgo * HOUR) / 1000,
+					options.status,
+				],
+			);
+			return intent.id;
+		};
+
+		// SAFETY: processStkCallback reads only internalAdapter, internalQueues.payment.add and options.version.
+		const callbackContext = () => ({
+			internalAdapter: kit.internalAdapter,
+			internalQueues: {
+				payment: {
+					add: async (
+						_name: string,
+						job: { type: string; data: Record<string, unknown> },
+					) => {
+						queued.push(job);
+						return {};
+					},
+				},
+			} as unknown as InternalQueues,
+			options: { version: DEFAULT_VERSION },
+		});
+
+		const settle = async (checkoutRequestId: string) => {
+			const result = await processStkCallback(
+				callbackContext() as never, // SAFETY: see callbackContext.
+
+				stkSuccess(checkoutRequestId),
+			);
+			return {
+				matched: result.matched,
+				paymentIntentId: result.payment_intent_id,
+				rejection: result.rejection,
+				queued: queued.length,
+			};
+		};
+
+		test("lists a PROCESSING payment of any age and a FAILED payment created within the last 24 hours", async () => {
+			const processingOld = await seedIntent({
+				status: PaymentIntentStatus.PROCESSING,
+				createdHoursAgo: 72,
+			});
+			const failedRecent = await seedIntent({
+				status: PaymentIntentStatus.FAILED,
+				createdHoursAgo: 23,
+			});
+			await seedIntent({
+				status: PaymentIntentStatus.FAILED,
+				createdHoursAgo: 25,
+			});
+			await seedIntent({
+				status: PaymentIntentStatus.SUCCEEDED,
+				createdHoursAgo: 1,
+			});
+			await seedIntent({
+				status: PaymentIntentStatus.CANCELED,
+				createdHoursAgo: 1,
+			});
+
+			const found =
+				await kit.internalAdapter.findPaymentIntentsAwaitingStkResult(
+					new Date(Date.now() - 24 * HOUR),
+					100,
+				);
+
+			expect(found.map((intent) => intent.id).sort()).toEqual(
+				[processingOld, failedRecent].sort(),
+			);
+		});
+
+		test("matches a FAILED payment created 23 hours ago and refuses one created 25 hours ago", async () => {
+			const recent = await seedIntent({
+				status: PaymentIntentStatus.FAILED,
+				createdHoursAgo: 23,
+			});
+			expect(await settle("ws_CO_WITHIN")).toEqual({
+				matched: true,
+				paymentIntentId: recent,
+				rejection: undefined,
+				queued: 1,
+			});
+
+			await kit.reset();
+			queued.length = 0;
+			customerId = (
+				await kit.internalAdapter.createCustomer({
+					email: `stk-unrecorded-late-${Date.now()}@example.com`,
+					first_name: "Wanjiru",
+				})
+			).id;
+			await seedIntent({
+				status: PaymentIntentStatus.FAILED,
+				createdHoursAgo: 25,
+			});
+			expect(await settle("ws_CO_OUTSIDE")).toEqual({
+				matched: false,
+				paymentIntentId: undefined,
+				rejection: "unknown_checkout_request",
+				queued: 0,
+			});
+		});
+
+		test("matches nothing when a PROCESSING and a FAILED payment share the phone and amount", async () => {
+			await seedIntent({
+				status: PaymentIntentStatus.PROCESSING,
+				createdHoursAgo: 1,
+			});
+			await seedIntent({
+				status: PaymentIntentStatus.FAILED,
+				createdHoursAgo: 2,
+			});
+
+			expect(await settle("ws_CO_TWO")).toEqual({
+				matched: false,
+				paymentIntentId: undefined,
+				rejection: "unknown_checkout_request",
+				queued: 0,
+			});
+		});
+
+		test("matches the one payment with the same phone and amount among payments that differ in either", async () => {
+			await seedIntent({
+				status: PaymentIntentStatus.PROCESSING,
+				createdHoursAgo: 1,
+				amount: 20_000,
+			});
+			await seedIntent({
+				status: PaymentIntentStatus.PROCESSING,
+				createdHoursAgo: 1,
+				phone: "+254700000001",
+			});
+			const only = await seedIntent({
+				status: PaymentIntentStatus.PROCESSING,
+				createdHoursAgo: 1,
+			});
+
+			expect(await settle("ws_CO_ONE")).toEqual({
+				matched: true,
+				paymentIntentId: only,
+				rejection: undefined,
+				queued: 1,
+			});
+		});
+	},
+);
