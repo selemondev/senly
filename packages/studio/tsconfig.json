@@ -1,43 +1,8 @@
 {
   "extends": "../../tsconfig.base.json",
   // package.json is listed because src/version.ts imports it as JSON.
-  "include": ["./src", "./tests", "./package.json"],
-  // The database and domain lane integration tests drive the shared Postgres
-  // harness in packages/senly/tests/support, whose files sit outside this
-  // package's rootDir — a combination a composite project rejects (TS6059).
-  // They are kept out of THIS program only; `tsconfig.tests.json` is a
-  // non-composite, check-only program that does cover them, and `check-types`
-  // runs both.
-  "exclude": [
-    "**/dist/**",
-    "**/node_modules/**",
-    "./tests/database-lane.test.ts",
-    "./tests/domain-lane.test.ts",
-    "./tests/domain-reads-phase3.test.ts",
-    "./tests/domain-reads-receipts.test.ts",
-    "./tests/domain-reads-payment-methods.test.ts",
-    "./tests/domain-reads-benefits.test.ts",
-    "./tests/domain-reads-catalog.test.ts",
-    "./tests/domain-reads-invoices.test.ts",
-    "./tests/domain-reads-subscriptions.test.ts",
-    "./tests/domain-routes-phase3.test.ts",
-    "./tests/domain-writes-catalog.test.ts",
-    "./tests/domain-writes-checkout.test.ts",
-    "./tests/domain-writes-invoices.test.ts",
-    "./tests/domain-writes-subscriptions.test.ts",
-    "./tests/domain-writes-usage.test.ts",
-    "./tests/domain-writes-payment-methods.test.ts",
-    "./tests/domain-writes-benefits.test.ts",
-    "./tests/domain-customer-state.test.ts",
-    "./tests/jobs-lane-redis.test.ts",
-    "./tests/fixture-checkout-sessions.test.ts",
-    "./tests/fixture-event-deliveries.test.ts",
-    "./tests/fixture-invoice-lines.test.ts",
-    "./tests/fixture-subscription-items.test.ts",
-    "./tests/fixture-usage.test.ts",
-    "./tests/jobs-analytics-redis.test.ts",
-    "./tests/jobs-writes.test.ts"
-  ],
+  "include": ["./src", "./package.json"],
+  "exclude": ["**/dist/**", "**/node_modules/**"],
   "compilerOptions": {
     "paths": {
       "@/core/*": ["../senly/src/*"],
