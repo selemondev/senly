@@ -51,6 +51,11 @@ export const main = defineCommand({
 			group: "Coding agents",
 			load: () => import("./commands/ai").then((m) => m.default),
 		},
+		paybill: {
+			summary: "Set up paybill payments",
+			group: "Set up",
+			load: () => import("./commands/paybill").then((m) => m.default),
+		},
 		telemetry: {
 			summary: "Show, turn on or turn off usage telemetry",
 			group: "Settings",
