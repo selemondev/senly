@@ -170,6 +170,7 @@ export const runCli = async (
 			return finish(0);
 		}
 		if (globals.help || cmd.run === undefined) {
+			if (!globals.help) parseCommand(cmd, path, resolved.rest);
 			if (mode.json) output.document({ ...describeCommand(cmd, [...path]) });
 			else
 				output.print(

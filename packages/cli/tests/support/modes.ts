@@ -3,6 +3,7 @@ import { vi } from "vitest";
 import { canceled } from "../../src/core/errors";
 import { detectMode } from "../../src/core/mode";
 import { createPrompts, type Prompts } from "../../src/core/prompt";
+import type { Command } from "../../src/framework/command";
 import { main, runCli } from "../../src/main";
 import { AMBIENT_ENV, silentTelemetry } from "./cli";
 
@@ -79,6 +80,7 @@ export interface RunInModeOptions {
 	columns?: number;
 	flags?: string[];
 	tty?: Partial<ModeCase["tty"]>;
+	root?: Command;
 }
 
 class ExitCalled extends Error {
@@ -163,7 +165,7 @@ export const runInMode = async (
 	});
 	let code = -1;
 	try {
-		await runCli(main, args, {
+		await runCli(options.root ?? main, args, {
 			telemetry: silentTelemetry,
 			prompts: recordingPrompts(
 				detected,
