@@ -24,6 +24,7 @@ const READY_POLL_MS = 500;
 export interface TestDatabase {
 	connectionString: string;
 	pool: Pool;
+	stockPool: () => Pool;
 	adapter: DBAdapter<SenlyOptions>;
 	internalAdapter: InternalAdapter;
 	reset: () => Promise<void>;
@@ -189,7 +190,17 @@ export const createTestDatabase = async (): Promise<TestDatabase> => {
 			}
 		};
 
+		const stockPools: Pool[] = [];
+		const stockPool = () => {
+			const created = new Pool({ connectionString, max: 10 });
+			stockPools.push(created);
+			return created;
+		};
+
 		const teardown = async () => {
+			await Promise.all(
+				stockPools.map((created) => created.end().catch(() => {})),
+			);
 			await pool.end().catch(() => {});
 			removeContainer();
 		};
@@ -197,6 +208,7 @@ export const createTestDatabase = async (): Promise<TestDatabase> => {
 		return {
 			connectionString,
 			pool,
+			stockPool,
 			adapter,
 			internalAdapter,
 			reset,

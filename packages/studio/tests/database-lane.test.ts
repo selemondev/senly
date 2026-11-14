@@ -112,7 +112,7 @@ describe.skipIf(skip !== null)("studio database lane (real PostgreSQL)", () => {
 		);
 
 		lane = createDatabaseLane({
-			database: kit.pool,
+			database: kit.stockPool(),
 			schemaIR: SENLY_SCHEMA,
 			readOnly: true,
 		});
@@ -399,7 +399,7 @@ describe.skipIf(skip !== null)("studio database lane (real PostgreSQL)", () => {
 	});
 
 	it("cannot write: the transaction is read only at the server", async () => {
-		const executor = resolveSqlExecutor(kit.pool);
+		const executor = resolveSqlExecutor(kit.stockPool());
 		const error = await rejection(() =>
 			executor.query(
 				"insert into app_notes (title, score) values ('injected', 1)",
@@ -419,7 +419,7 @@ describe.skipIf(skip !== null)("studio database lane (real PostgreSQL)", () => {
 	});
 
 	it("maps a cancelled statement to the timeout code", async () => {
-		const executor = resolveSqlExecutor(kit.pool, 50);
+		const executor = resolveSqlExecutor(kit.stockPool(), 50);
 		const error = await rejection(() =>
 			executor.query("select pg_sleep(1)", []),
 		);
@@ -861,7 +861,7 @@ describe.skipIf(skip !== null)("studio sql console (real PostgreSQL)", () => {
 		await kit.pool.query(
 			"insert into console_notes (title) select 'n' || g from generate_series(1, 20) g",
 		);
-		executor = resolveSqlExecutor(kit.pool);
+		executor = resolveSqlExecutor(kit.stockPool());
 	}, 180_000);
 
 	afterAll(async () => {
@@ -1049,7 +1049,10 @@ describe.skipIf(skip !== null)("studio sql console (real PostgreSQL)", () => {
 	});
 
 	it("routes a cancel to the run that owns the id, and to nothing else", async () => {
-		const lane = createDatabaseLane({ database: kit.pool, readOnly: true });
+		const lane = createDatabaseLane({
+			database: kit.stockPool(),
+			readOnly: true,
+		});
 		try {
 			expect(await lane.cancel("run-nobody01")).toEqual({ cancelled: false });
 
@@ -1254,7 +1257,7 @@ describe.skipIf(skip !== null)(
 			await kit.pool.query(
 				"create unique index dml_notes_title_idx on dml_notes (title)",
 			);
-			executor = resolveSqlExecutor(kit.pool);
+			executor = resolveSqlExecutor(kit.stockPool());
 		}, 180_000);
 
 		afterAll(async () => {
@@ -1422,7 +1425,10 @@ describe.skipIf(skip !== null)(
 
 		it("refuses a confirmation after the served schema moved, and spends the token", async () => {
 			await seed();
-			const lane = createDatabaseLane({ database: kit.pool, readOnly: false });
+			const lane = createDatabaseLane({
+				database: kit.stockPool(),
+				readOnly: false,
+			});
 			try {
 				await lane.schema();
 				const sql = "update dml_notes set title = 'alpha-drifted' where id = 1";
