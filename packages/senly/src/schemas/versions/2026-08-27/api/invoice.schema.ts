@@ -90,7 +90,7 @@ export const invoiceFinalizeRequestSchema = z.object({
 
 export const invoicePayRequestSchema = z.object({
 	payment_method_id: PaymentMethodIdSchema.optional(),
-	amount: z.number().int().positive().optional(),
+	amount: z.number().optional(),
 });
 
 export const invoiceListRequestSchema = z

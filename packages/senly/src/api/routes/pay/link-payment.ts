@@ -77,7 +77,10 @@ export const isPromptInFlight = (
 		"status" | "provider_metadata" | "provider_transaction_id" | "last_error"
 	>,
 	nowMs: number,
-) => isPaymentAttemptOpen(intent, nowMs) && !isUnsentPaymentIntent(intent);
+) =>
+	intent.status !== PaymentIntentStatus.SUCCEEDED &&
+	isPaymentAttemptOpen(intent, nowMs) &&
+	!isUnsentPaymentIntent(intent);
 
 export const supersedeEndedPrompt = async (
 	ctx: PayRouteContext,
