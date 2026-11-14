@@ -3,13 +3,19 @@ import { EventsEnum } from "@senly/shared";
 import { env, isDevelopment } from "@senly/std-env";
 import defu from "defu";
 
-import { queueAfterTransactionHook } from "@/core/context/transaction";
+import {
+	queueAfterTransactionHook,
+	runWithTransaction,
+} from "@/core/context/transaction";
 import { createInternalAdapter } from "@/core/db/adapters/internal-adapter";
 import { getTables } from "@/core/db/get-tables";
 import { resolveDiscountStacking } from "@/core/discounts/stack";
 import { enqueueInvoicePaidEmail } from "@/core/invoices/paid-email";
 import { lineTaxCalculator } from "@/core/ledger/tax-allocation";
-import { queuePluginLifecycleHookForEvent } from "@/core/plugins/lifecycle";
+import {
+	pluginsHandleEvent,
+	queuePluginLifecycleHookForEvent,
+} from "@/core/plugins/lifecycle";
 import { isDarajaTransactionStatusConfigured } from "@/core/providers/daraja/utils";
 
 import { RATE_LIMIT_CATEGORIES } from "../api/middlewares/rate-limit";
@@ -279,25 +285,34 @@ export const createPaymentContext = async <Options extends SenlyOptions>(
 			...rawInternalAdapter,
 			createEvent: (async (event) => {
 				assertKnownEventType(ctx.pluginEvents, event.type, "type");
-				const created = await rawInternalAdapter.createEvent(event as never);
-				await queuePluginLifecycleHookForEvent(
-					ctx.plugins,
-					rawInternalAdapter,
-					created,
-				);
-				const paidInvoiceId =
-					created.type === EventsEnum.INVOICE_PAID ? created.object_id : null;
-				if (paidInvoiceId) {
-					await queueAfterTransactionHook(() =>
-						enqueueInvoicePaidEmail(ctx, paidInvoiceId).catch((error) => {
-							ctx.logger.warn("Could not queue the invoice paid email", {
-								invoice: { invoiceId: paidInvoiceId },
-								error,
-							});
-						}),
+				const write = async () => {
+					const created = await rawInternalAdapter.createEvent(event as never);
+					await queuePluginLifecycleHookForEvent(
+						ctx.plugins,
+						rawInternalAdapter,
+						created,
 					);
-				}
-				return created;
+					const paidInvoiceId =
+						created.type === EventsEnum.INVOICE_PAID ? created.object_id : null;
+					if (paidInvoiceId) {
+						await queueAfterTransactionHook(() =>
+							enqueueInvoicePaidEmail(ctx, paidInvoiceId).catch((error) => {
+								ctx.logger.warn("Could not queue the invoice paid email", {
+									invoice: { invoiceId: paidInvoiceId },
+									error,
+								});
+							}),
+						);
+					}
+					return created;
+				};
+				const hooked = pluginsHandleEvent(ctx.plugins, {
+					type: event.type,
+					object_id: event.object_id ?? null,
+				});
+				return hooked
+					? runWithTransaction(adapter as unknown as DBAdapter, write)
+					: write();
 			}) as typeof rawInternalAdapter.createEvent,
 			createWebhookEndpoint: (async (endpoint) => {
 				assertWebhookEventTypes(ctx.pluginEvents, endpoint.enabled_events);

@@ -47,6 +47,7 @@ import { paymentIntentSchema } from "./payment-intents";
 import { paymentLinkSchema } from "./payment-links";
 import { paymentMethodSchema } from "./payment-methods";
 import { paymentReceiptSchema } from "./payment-receipts";
+import { pluginHookDeliverySchema } from "./plugin-hook-deliveries";
 import { priceTierSchema } from "./price-tiers";
 import { priceSchema } from "./prices";
 import { productBenefitSchema } from "./product-benefits";
@@ -115,6 +116,7 @@ export { meterUsageRollupSchema } from "./meter-usage-rollups";
 export { paymentIntentSchema } from "./payment-intents";
 export { paymentMethodSchema } from "./payment-methods";
 export { paymentReceiptSchema } from "./payment-receipts";
+export { pluginHookDeliverySchema } from "./plugin-hook-deliveries";
 export { priceTierSchema } from "./price-tiers";
 export { priceSchema } from "./prices";
 export { productBenefitSchema } from "./product-benefits";
@@ -202,6 +204,7 @@ export const tables_2026_08_27 = {
 	paymentLinkSchema: paymentLinkSchema,
 	creditNoteSchema: creditNoteSchema,
 	emailDeliverySchema: emailDeliverySchema,
+	pluginHookDeliverySchema: pluginHookDeliverySchema,
 	benefitPortalSessionSchema: benefitPortalSessionSchema,
 	limitUsageCounterSchema: limitUsageCounterSchema,
 	limitUsageChangeSchema: limitUsageChangeSchema,

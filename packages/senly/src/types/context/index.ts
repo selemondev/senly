@@ -21,6 +21,7 @@ import type {
 	LicenseKeyStatus,
 	Model,
 	PaymentIntentStatus,
+	PluginHookDeliveryStatus,
 	Price as PriceType,
 	ProviderCallbackKind,
 	ProviderCallbackOutcome,
@@ -513,6 +514,14 @@ export type UsageAlertEvaluation = {
 
 export type UsageWriteOptions = {
 	onUsageAlertsMeasured?: (evaluations: UsageAlertEvaluation[]) => void;
+};
+
+export type PluginHookDeliveryRecord = {
+	id: string;
+	event_id: string;
+	plugin_id: string;
+	hook: string;
+	claimed_at: Date | null;
 };
 
 export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
@@ -2397,6 +2406,26 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		data: EmailDeliveryResponse[];
 		has_more: boolean;
 	}>;
+	createPluginHookDeliveries(
+		eventId: string,
+		entries: readonly { plugin_id: string; hook: string }[],
+	): Promise<PluginHookDeliveryRecord[]>;
+	claimPluginHookDelivery(
+		delivery: Pick<PluginHookDeliveryRecord, "id" | "claimed_at">,
+	): Promise<boolean>;
+	settlePluginHookDelivery(
+		id: string,
+		outcome: {
+			status:
+				| PluginHookDeliveryStatus.COMPLETED
+				| PluginHookDeliveryStatus.FAILED;
+			error: string | null;
+		},
+	): Promise<void>;
+	listPendingPluginHookDeliveries(page: {
+		after?: string;
+		limit: number;
+	}): Promise<PluginHookDeliveryRecord[]>;
 	createProviderCallback(
 		input: ProviderCallbackInsert,
 	): Promise<{ id: string }>;

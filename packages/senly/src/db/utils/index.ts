@@ -56,6 +56,7 @@ export const PREFIXES = {
 	payment_receipts: "rcpt",
 	provider_callbacks: "pcb",
 	email_deliveries: "emd",
+	plugin_hook_deliveries: "phd",
 	entitlement_overrides: "eov",
 	payment_links: "plink",
 } as const;

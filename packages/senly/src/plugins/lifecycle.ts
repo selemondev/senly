@@ -1,12 +1,24 @@
 import { createLogContext } from "@senly/logger";
-import { EventsEnum, PaymentIntentStatus } from "@senly/shared";
+import {
+	EventsEnum,
+	PaymentIntentStatus,
+	PluginHookDeliveryStatus,
+} from "@senly/shared";
 
 import { queueAfterTransactionHook } from "@/core/context";
+import { realClock } from "@/core/context/clock";
 import type { EventResponse, InvoiceResponse } from "@/core/schemas";
-import type { InternalAdapter } from "@/core/types/context";
+import type {
+	InternalAdapter,
+	PluginHookDeliveryRecord,
+} from "@/core/types/context";
 
 import type { ResolvedSenlyPlugin } from "./link";
-import { dispatchPluginLifecycleHook } from "./run";
+import {
+	DEFAULT_PLUGIN_HOOK_TIMEOUT_MS,
+	dispatchPluginLifecycleHook,
+	runPluginLifecycleHook,
+} from "./run";
 import type { SenlyAnyPlugin } from "./types";
 
 type HookName = keyof NonNullable<SenlyAnyPlugin["hooks"]>;
@@ -136,60 +148,260 @@ const lifecycleNotificationForEvent = (
 	}
 };
 
-const deliverLifecycleNotification = async (
+type LifecycleEvent = Pick<EventResponse, "type" | "object_id"> &
+	Partial<Pick<EventResponse, "data">>;
+
+export type PluginHookDeliveryStore = Pick<
+	InternalAdapter,
+	| "createPluginHookDeliveries"
+	| "claimPluginHookDelivery"
+	| "settlePluginHookDelivery"
+	| "listPendingPluginHookDeliveries"
+	| "findEventById"
+>;
+
+type LifecycleStore = LifecycleRecordReader & PluginHookDeliveryStore;
+
+const REPLAY_PAGE_SIZE = 100;
+const LEASE_MARGIN_MS = 30_000;
+
+const hookedPlugins = (
 	plugins: readonly ResolvedSenlyPlugin[] | undefined,
-	records: LifecycleRecordReader,
+	name: HookName,
+): ResolvedSenlyPlugin[] =>
+	(plugins ?? []).filter((entry) => entry.plugin.hooks?.[name]);
+
+export const pluginsHandleEvent = (
+	plugins: readonly ResolvedSenlyPlugin[] | undefined,
+	event: LifecycleEvent,
+): boolean => {
+	const notification = lifecycleNotificationForEvent(event);
+	return (
+		notification !== null &&
+		hookedPlugins(plugins, notification.name).length > 0
+	);
+};
+
+const logFailure = (
+	action: string,
+	error: unknown,
+	details: Record<string, unknown>,
+) => {
+	createLogContext({ domain: "plugin", action, outcome: "failed" }).error(
+		error instanceof Error ? error : String(error),
+		details,
+	);
+};
+
+const settle = async (
+	store: PluginHookDeliveryStore,
+	delivery: PluginHookDeliveryRecord,
+	outcome: Parameters<PluginHookDeliveryStore["settlePluginHookDelivery"]>[1],
+): Promise<void> => {
+	try {
+		await store.settlePluginHookDelivery(delivery.id, outcome);
+	} catch (error) {
+		logFailure("lifecycle.settle", error, {
+			hook: delivery.hook,
+			plugin_id: delivery.plugin_id,
+			event_id: delivery.event_id,
+		});
+	}
+};
+
+const failure = (error: string) => ({
+	status: PluginHookDeliveryStatus.FAILED as const,
+	error,
+});
+
+const deliverRecorded = async (
+	plugins: readonly ResolvedSenlyPlugin[] | undefined,
+	store: LifecycleStore,
 	notification: LifecycleNotification,
+	deliveries: readonly PluginHookDeliveryRecord[],
 	objectId: string | null | undefined,
 ): Promise<void> => {
-	let payload: HookEvent<typeof notification.name> | null;
-	try {
-		payload = await notification.load(records);
-	} catch (error) {
-		createLogContext({
-			domain: "plugin",
-			action: "lifecycle.load",
-			outcome: "failed",
-		}).error(error instanceof Error ? error : String(error), {
-			hook: notification.name,
-			object_id: objectId,
-		});
-		return;
+	let payload: HookEvent<typeof notification.name> | null | undefined;
+	for (const delivery of deliveries) {
+		const entry = plugins?.find(
+			(candidate) => candidate.id === delivery.plugin_id,
+		);
+		if (!entry?.plugin.hooks?.[notification.name]) {
+			await settle(
+				store,
+				delivery,
+				failure(
+					`Plugin '${delivery.plugin_id}' no longer registers '${delivery.hook}'.`,
+				),
+			);
+			continue;
+		}
+		if (!(await store.claimPluginHookDelivery(delivery))) continue;
+		if (payload === undefined) {
+			try {
+				payload = await notification.load(store);
+			} catch (error) {
+				logFailure("lifecycle.load", error, {
+					hook: notification.name,
+					object_id: objectId,
+				});
+				return;
+			}
+		}
+		if (!payload) {
+			await settle(
+				store,
+				delivery,
+				failure("The record for this hook no longer exists."),
+			);
+			continue;
+		}
+		const outcome = await runPluginLifecycleHook(
+			entry,
+			notification.name,
+			// SAFETY: `load` and `name` come from the same notification, so the payload fits this hook.
+			payload as never,
+		);
+		await settle(
+			store,
+			delivery,
+			outcome.status === "completed"
+				? { status: PluginHookDeliveryStatus.COMPLETED, error: null }
+				: failure(outcome.error),
+		);
 	}
-	if (!payload) return;
-	await dispatchPluginLifecycleHook(
-		plugins,
-		notification.name,
-		// SAFETY: `load` and `name` come from the same notification, so the payload fits this hook.
-		payload as never,
-	);
 };
 
 let deliveryChain: Promise<void> = Promise.resolve();
 
+// One chain per process keeps hooks in commit order; a slow hook delays later ones until pluginHookTimeoutMs passes.
+const enqueueDelivery = (deliver: () => Promise<void>): Promise<void> => {
+	const guarded = async () => {
+		try {
+			await deliver();
+		} catch (error) {
+			logFailure("lifecycle.deliver", error, {});
+		}
+	};
+	const run = deliveryChain.then(guarded, guarded);
+	deliveryChain = run;
+	return run;
+};
+
 export const queuePluginLifecycleHookForEvent = async (
 	plugins: readonly ResolvedSenlyPlugin[] | undefined,
-	records: LifecycleRecordReader,
-	event: Pick<EventResponse, "type" | "object_id"> &
-		Partial<Pick<EventResponse, "data">>,
+	store: LifecycleStore,
+	event: LifecycleEvent & Pick<EventResponse, "id">,
 ): Promise<void> => {
 	const notification = lifecycleNotificationForEvent(event);
 	if (!notification) return;
-	if (!plugins?.some((entry) => entry.plugin.hooks?.[notification.name])) {
-		return;
-	}
+	const hooked = hookedPlugins(plugins, notification.name);
+	if (hooked.length === 0) return;
 
-	// One chain per process keeps hooks in commit order; a slow hook delays later ones until pluginHookTimeoutMs passes.
+	const deliveries = await store.createPluginHookDeliveries(
+		event.id,
+		hooked.map((entry) => ({ plugin_id: entry.id, hook: notification.name })),
+	);
+
 	await queueAfterTransactionHook(async () => {
 		setImmediate(() => {
-			const deliver = () =>
-				deliverLifecycleNotification(
+			void enqueueDelivery(() =>
+				deliverRecorded(
 					plugins,
-					records,
+					store,
 					notification,
+					deliveries,
 					event.object_id,
-				);
-			deliveryChain = deliveryChain.then(deliver, deliver);
+				),
+			);
 		});
 	});
+};
+
+const hookLeaseMs = (
+	plugins: readonly ResolvedSenlyPlugin[] | undefined,
+): number =>
+	Math.max(
+		DEFAULT_PLUGIN_HOOK_TIMEOUT_MS,
+		...(plugins ?? []).map(
+			(entry) => entry.hookTimeoutMs ?? DEFAULT_PLUGIN_HOOK_TIMEOUT_MS,
+		),
+	) + LEASE_MARGIN_MS;
+
+const replayEvent = async (
+	plugins: readonly ResolvedSenlyPlugin[] | undefined,
+	store: LifecycleStore,
+	eventId: string,
+	deliveries: readonly PluginHookDeliveryRecord[],
+): Promise<void> => {
+	const event = await store.findEventById(eventId);
+	const notification = event ? lifecycleNotificationForEvent(event) : null;
+	if (!event || !notification) {
+		for (const delivery of deliveries) {
+			await settle(
+				store,
+				delivery,
+				failure("The event no longer maps to a plugin hook."),
+			);
+		}
+		return;
+	}
+	await enqueueDelivery(() =>
+		deliverRecorded(plugins, store, notification, deliveries, event.object_id),
+	);
+};
+
+export const replayPluginHookDeliveries = async (
+	plugins: readonly ResolvedSenlyPlugin[] | undefined,
+	store: LifecycleStore,
+): Promise<number> => {
+	const staleBefore = new Date(
+		realClock.now().getTime() - hookLeaseMs(plugins),
+	);
+	let replayed = 0;
+	let after: string | undefined;
+	for (;;) {
+		const page = await store.listPendingPluginHookDeliveries({
+			after,
+			limit: REPLAY_PAGE_SIZE,
+		});
+		const byEvent = new Map<string, PluginHookDeliveryRecord[]>();
+		for (const delivery of page) {
+			if (delivery.claimed_at && delivery.claimed_at >= staleBefore) continue;
+			byEvent.set(delivery.event_id, [
+				...(byEvent.get(delivery.event_id) ?? []),
+				delivery,
+			]);
+		}
+		for (const [eventId, deliveries] of byEvent) {
+			await replayEvent(plugins, store, eventId, deliveries);
+			replayed += deliveries.length;
+		}
+		const last = page.at(-1);
+		if (page.length < REPLAY_PAGE_SIZE || !last) return replayed;
+		after = last.id;
+	}
+};
+
+export const startPluginHookReplay = (
+	plugins: readonly ResolvedSenlyPlugin[] | undefined,
+	store: LifecycleStore,
+): (() => void) => {
+	if (
+		!plugins?.some((entry) => Object.keys(entry.plugin.hooks ?? {}).length > 0)
+	) {
+		return () => {};
+	}
+	const pass = async () => {
+		try {
+			await replayPluginHookDeliveries(plugins, store);
+		} catch (error) {
+			logFailure("lifecycle.replay", error, {});
+		}
+	};
+	void pass();
+	// A hook claimed just before a crash stays leased for one timeout window, so a second pass picks it up.
+	const timer = setTimeout(() => void pass(), hookLeaseMs(plugins));
+	timer.unref();
+	return () => clearTimeout(timer);
 };

@@ -345,6 +345,12 @@ export enum EmailDeliveryStatus {
 	FAILED = "failed",
 }
 
+export enum PluginHookDeliveryStatus {
+	PENDING = "pending",
+	COMPLETED = "completed",
+	FAILED = "failed",
+}
+
 export enum CheckoutSessionMode {
 	PAYMENT = "PAYMENT",
 	SUBSCRIPTION = "SUBSCRIPTION",

@@ -49,6 +49,7 @@ import {
 	Model,
 	PaymentIntentStatus,
 	PaymentProviders,
+	PluginHookDeliveryStatus,
 	ProviderCallbackKind,
 	ProviderCallbackOutcome,
 	ProrationBehavior,
@@ -291,6 +292,7 @@ import type {
 	AdapterList,
 	CheckoutSessionLineAmount,
 	InternalAdapter,
+	PluginHookDeliveryRecord,
 	TestClockDueEvent,
 	TestClockFailure,
 	TestClockOutcome,
@@ -332,6 +334,7 @@ import type {
 	DbPaymentIntent,
 	DbPaymentMethod,
 	DbPaymentReceipt,
+	DbPluginHookDelivery,
 	DbPrice,
 	DbPriceInsert,
 	DbPriceTier,
@@ -2424,6 +2427,16 @@ const webhookEndpointResponse = (result: DbWebhookEndpoint) => ({
 	throttled_until: toUnix(result.throttled_until),
 	created_at: Math.floor(result.created_at.getTime() / 1000),
 	updated_at: toUnix(result.updated_at),
+});
+
+const pluginHookDeliveryRecord = (
+	result: DbPluginHookDelivery,
+): PluginHookDeliveryRecord => ({
+	id: result.id,
+	event_id: result.event_id,
+	plugin_id: result.plugin_id,
+	hook: result.hook,
+	claimed_at: result.claimed_at,
 });
 
 const webhookEndpointSigningState = (
@@ -15724,6 +15737,57 @@ export const createInternalAdapter = (
 				data: rows.map(emailDeliveryResponse),
 				has_more: hasMore,
 			};
+		},
+
+		createPluginHookDeliveries: async (eventId, entries) => {
+			const rows: PluginHookDeliveryRecord[] = [];
+			for (const entry of entries) {
+				const created = await create("plugin_hook_deliveries", {
+					event_id: stripPrefix(eventId),
+					plugin_id: entry.plugin_id,
+					hook: entry.hook,
+					status: PluginHookDeliveryStatus.PENDING,
+					...createTimestampPair(),
+				});
+				rows.push(pluginHookDeliveryRecord(created));
+			}
+			return rows;
+		},
+
+		claimPluginHookDelivery: async (delivery) => {
+			const stamp = realClock.now();
+			const claimed = await updateMany(
+				"plugin_hook_deliveries",
+				[
+					{ field: "id", value: delivery.id },
+					{ field: "status", value: PluginHookDeliveryStatus.PENDING },
+					{ field: "claimed_at", value: delivery.claimed_at },
+				],
+				{ claimed_at: stamp, updated_at: stamp },
+			);
+			return claimed > 0;
+		},
+
+		settlePluginHookDelivery: async (id, outcome) => {
+			const stamp = realClock.now();
+			await update("plugin_hook_deliveries", [{ field: "id", value: id }], {
+				status: outcome.status,
+				error: outcome.error,
+				completed_at: stamp,
+				updated_at: stamp,
+			});
+		},
+
+		listPendingPluginHookDeliveries: async ({ after, limit }) => {
+			const rows = await findMany(
+				"plugin_hook_deliveries",
+				[
+					{ field: "status", value: PluginHookDeliveryStatus.PENDING },
+					...afterSweepCursor(after),
+				],
+				{ limit, sortBy: { field: "id", direction: "asc" } },
+			);
+			return rows.map(pluginHookDeliveryRecord);
 		},
 
 		createProviderCallback: async (input) => {
