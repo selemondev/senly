@@ -447,7 +447,7 @@ const claimStkC2BReceipt = async (
 const keepC2BPaymentUnmatched = async (
 	ctx: GenericEndpointContext,
 	result: C2BProcessResult,
-	invoice: InvoiceResponse,
+	invoice: InvoiceResponse | null,
 	existingReceipt: PaymentReceiptRecord | null,
 ): Promise<C2BConfirmationAtomicResult> => {
 	const duplicate = Boolean(
@@ -474,10 +474,11 @@ const keepC2BPaymentUnmatched = async (
 const creditC2BPaymentToBalance = async (
 	ctx: GenericEndpointContext,
 	result: C2BProcessResult,
-	invoice: InvoiceResponse,
+	target: { customerId: string; invoice: InvoiceResponse | null },
 	existingReceipt: PaymentReceiptRecord | null,
 	paymentPhoneNumber: string,
 ): Promise<C2BConfirmationAtomicResult> => {
+	const { invoice } = target;
 	if (
 		existingReceipt?.payment_intent_id ||
 		existingReceipt?.matched_invoice_id
@@ -499,8 +500,8 @@ const creditC2BPaymentToBalance = async (
 		ctx.context.adapter,
 		{
 			receiptId: receipt.id,
-			customerId: invoice.customer_id,
-			applyToInvoiceId: invoice.id,
+			customerId: target.customerId,
+			applyToInvoiceId: invoice?.id,
 			bestEffort: true,
 			phoneNumber: toKenyanPhoneNumber(paymentPhoneNumber) ?? undefined,
 		},
@@ -537,14 +538,6 @@ const confirmMatchedDarajaC2BPaymentOnce = async (
 		{
 			requireTransaction: true,
 			execute: async (): Promise<C2BConfirmationAtomicResult | null> => {
-				if (!result.invoice_id) {
-					throw new ApiError(
-						"Matched C2B confirmation is missing an invoice id.",
-						"C2B_CONFIRMATION_INVOICE_MISSING",
-						400,
-					);
-				}
-
 				const existingReceipt =
 					await ctx.context.internalAdapter.lockPaymentReceiptByProviderTransactionId(
 						PaymentProviders.DARAJA,
@@ -552,6 +545,28 @@ const confirmMatchedDarajaC2BPaymentOnce = async (
 					);
 				if (isConflictingC2BReceipt(existingReceipt)) {
 					return null;
+				}
+				if (!result.invoice_id) {
+					if (!result.customer_id) {
+						throw new ApiError(
+							"Matched C2B confirmation is missing an invoice id.",
+							"C2B_CONFIRMATION_INVOICE_MISSING",
+							400,
+						);
+					}
+					const topUpCustomer =
+						await ctx.context.internalAdapter.findCustomerById(
+							result.customer_id,
+						);
+					return topUpCustomer
+						? creditC2BPaymentToBalance(
+								ctx,
+								result,
+								{ customerId: topUpCustomer.id, invoice: null },
+								existingReceipt,
+								paymentPhoneNumber,
+							)
+						: keepC2BPaymentUnmatched(ctx, result, null, existingReceipt);
 				}
 				await ctx.context.internalAdapter.lockInvoiceWithOwners(
 					result.invoice_id,
@@ -589,7 +604,7 @@ const confirmMatchedDarajaC2BPaymentOnce = async (
 					return creditC2BPaymentToBalance(
 						ctx,
 						result,
-						invoice,
+						{ customerId: invoice.customer_id, invoice },
 						existingReceipt,
 						paymentPhoneNumber,
 					);
@@ -980,13 +995,15 @@ export const confirmMatchedDarajaC2BPayment = async (
 	result: C2BProcessResult,
 	paymentPhoneNumber: string,
 ) => {
-	const invoice = result.invoice_id
+	const clockOwner = result.invoice_id
 		? await ctx.context.internalAdapter.findInvoiceById(result.invoice_id)
-		: null;
+		: result.customer_id
+			? await ctx.context.internalAdapter.findCustomerById(result.customer_id)
+			: null;
 	return runWithClock(
 		await resolveRowClock(
 			ctx.context.internalAdapter,
-			invoice?.test_clock_id ?? null,
+			clockOwner?.test_clock_id ?? null,
 		),
 		() => settleMatchedDarajaC2BPayment(ctx, result, paymentPhoneNumber),
 	);
@@ -1120,10 +1137,14 @@ export const settleC2BConfirmationBody = async (
 		return "duplicate";
 	}
 
-	if (result.matched && result.invoice_id && !result.handled) {
-		const invoice = await ctx.context.internalAdapter.findInvoiceById(
-			result.invoice_id,
-		);
+	if (
+		result.matched &&
+		(result.invoice_id || result.customer_id) &&
+		!result.handled
+	) {
+		const invoice = result.invoice_id
+			? await ctx.context.internalAdapter.findInvoiceById(result.invoice_id)
+			: null;
 		const confirmation = await confirmMatchedDarajaC2BPayment(
 			{ ...ctx, body },
 			result,
@@ -1914,12 +1935,17 @@ export const receiveDarajaC2BConfirmation = () =>
 							},
 						);
 					}
-				} else if (result.matched && result.invoice_id) {
-					const invoice = await ctx.context.internalAdapter.findInvoiceById(
-						result.invoice_id,
-					);
+				} else if (
+					result.matched &&
+					(result.invoice_id || result.customer_id)
+				) {
+					const invoice = result.invoice_id
+						? await ctx.context.internalAdapter.findInvoiceById(
+								result.invoice_id,
+							)
+						: null;
 
-					if (!invoice) {
+					if (result.invoice_id && !invoice) {
 						throw new ApiError(
 							`No invoice found with id: '${result.invoice_id}'`,
 							"INVOICE_NOT_FOUND",
@@ -1927,11 +1953,13 @@ export const receiveDarajaC2BConfirmation = () =>
 						);
 					}
 
-					const paymentPhoneNumber = await resolveC2BPaymentPhoneNumber(
-						ctx.context.internalAdapter,
-						invoice,
-						result.callback,
-					);
+					const paymentPhoneNumber = invoice
+						? await resolveC2BPaymentPhoneNumber(
+								ctx.context.internalAdapter,
+								invoice,
+								result.callback,
+							)
+						: (result.callback.normalized_msisdn ?? result.callback.msisdn);
 
 					if (paymentPhoneNumber) {
 						const confirmation = await confirmMatchedDarajaC2BPayment(

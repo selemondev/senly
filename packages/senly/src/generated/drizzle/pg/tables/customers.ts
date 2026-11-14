@@ -56,6 +56,7 @@ export const customerSchema: any = pgTable(
 			.notNull()
 			.defaultNow(),
 		timeZone: varchar("time_zone", { length: 64 }),
+		accountReference: varchar("account_reference", { length: 20 }),
 	},
 	(table) => [
 		foreignKey({
@@ -67,6 +68,9 @@ export const customerSchema: any = pgTable(
 		uniqueIndex("customer_phone_number_idx")
 			.on(table.phoneNumber)
 			.where(sql.raw('("phone_number" IS NOT NULL) AND ("deleted" = false)')),
+		uniqueIndex("customer_account_reference_idx")
+			.on(table.accountReference)
+			.where(sql.raw('"account_reference" IS NOT NULL')),
 		index("customer_email_idx").on(table.email),
 		uniqueIndex("customer_external_id_idx")
 			.on(table.externalId)

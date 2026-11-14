@@ -100,6 +100,12 @@ const customerResponseSchema: BetterCallOpenAPISchema = {
 			description:
 				"The customer's IANA time zone, or null for the default zone",
 		},
+		account_reference: {
+			type: "string",
+			nullable: true,
+			description:
+				"Stable account number the customer types as the paybill account to top up the balance, such as ACC-7KQ4M2XD",
+		},
 		default_payment_method: {
 			type: "string",
 			nullable: true,
@@ -230,6 +236,7 @@ const customerExample = {
 	phone_number: "+254712345678",
 	external_id: "crm_8842",
 	time_zone: "Africa/Nairobi",
+	account_reference: "ACC-7KQ4M2XD",
 	default_payment_method: null,
 	test_clock_id: null,
 	balance: 5000,

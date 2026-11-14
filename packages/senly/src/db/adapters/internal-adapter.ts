@@ -86,6 +86,10 @@ import {
 	lockOpenInvoicesForBalance,
 	returnAppliedBalance,
 } from "@/core/customer-balance";
+import {
+	generateAccountReference,
+	normalizeAccountReference,
+} from "@/core/customer-balance/account-reference";
 import { resolveDiscountApplicability } from "@/core/discounts/applicability";
 import { discountAvailability } from "@/core/discounts/availability";
 import {
@@ -1185,6 +1189,7 @@ const customerResponse = (
 	phone_number: result.phone_number ?? null,
 	external_id: result.external_id ?? null,
 	time_zone: result.time_zone ?? null,
+	account_reference: result.account_reference ?? null,
 	default_payment_method: defaultPaymentMethodId
 		? addPrefix("payment_methods", defaultPaymentMethodId)
 		: null,
@@ -6363,6 +6368,8 @@ export const createInternalAdapter = (
 					phone_number: customer.phone_number,
 					external_id: customer.external_id ?? null,
 					time_zone: customer.time_zone ?? null,
+					// Trade-off: no retry on a collision, because 32^8 references make one a roughly one-in-a-trillion event per customer and a retry inside a failed Postgres transaction would need a savepoint.
+					account_reference: generateAccountReference(),
 					metadata: customer.metadata ?? {},
 					test_clock_id: testClockId,
 					...timestamps,
@@ -6408,6 +6415,18 @@ export const createInternalAdapter = (
 					{ field: "deleted", value: false },
 				]),
 			);
+		},
+
+		findCustomerByAccountReference: async (typed: string) => {
+			const reference = normalizeAccountReference(typed);
+			return reference === null
+				? null
+				: mapCustomerResponse(
+						await findOne("customers", [
+							{ field: "account_reference", value: reference },
+							{ field: "deleted", value: false },
+						]),
+					);
 		},
 
 		lockCustomer,

@@ -31,6 +31,7 @@ export const customerSchema = defineTable(
 			.notNull()
 			.runtimeOnUpdateNow(),
 		timeZone: column.string("time_zone", { length: 64 }),
+		accountReference: column.string("account_reference", { length: 20 }),
 	},
 	(table) => ({
 		customerFirstNameIdxIndex: index("customer_first_name_idx").on(
@@ -39,6 +40,9 @@ export const customerSchema = defineTable(
 		customerPhoneNumberIdxUnique: unique("customer_phone_number_idx")
 			.on(table.phoneNumber)
 			.when(and(table.phoneNumber.isNotNull(), table.deleted.eq(false))),
+		customerAccountReferenceIdxUnique: unique("customer_account_reference_idx")
+			.on(table.accountReference)
+			.when(table.accountReference.isNotNull()),
 		customerEmailIdxIndex: index("customer_email_idx").on(table.email),
 		customerExternalIdIdxUnique: unique("customer_external_id_idx")
 			.on(table.externalId)

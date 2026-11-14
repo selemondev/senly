@@ -45,6 +45,7 @@ describe("customer external identity contract", () => {
 			email: "customer@example.com",
 			external_id: "clerk_user_123",
 			time_zone: null,
+			account_reference: null,
 			default_payment_method: null,
 			balance: 0,
 			deleted: false,

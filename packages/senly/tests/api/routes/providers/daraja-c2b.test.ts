@@ -127,6 +127,10 @@ class FakeInternalAdapter {
 		return null;
 	}
 
+	async findCustomerByAccountReference() {
+		return null;
+	}
+
 	async updateInvoice(id: string, data: Record<string, unknown>) {
 		const invoice = this.invoices.get(id);
 		if (!invoice) throw new Error(`Invoice ${id} not found`);

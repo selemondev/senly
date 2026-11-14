@@ -89,6 +89,7 @@ export const customerResponseSchema = z.object({
 	email: z.string(),
 	external_id: z.string().nullable(),
 	time_zone: z.string().nullable(),
+	account_reference: z.string().nullable(),
 	default_payment_method: PaymentMethodIdSchema.nullable(),
 	test_clock_id: TestClockIdSchema.nullable(),
 	balance: z.number().int().nonnegative(),

@@ -32,6 +32,8 @@ import {
 } from "@/core/payments/initiation-attempt";
 import {
 	isWholeShillingAmount,
+	KES_MINOR_UNITS_PER_SHILLING,
+	MPESA_MAX_TRANSACTION_MINOR_UNITS,
 	minorUnitsToShillingText,
 	quantizeToShillingMinorUnits,
 } from "@/core/payments/money-scale";
@@ -281,6 +283,21 @@ const isPayableC2BAmount = (
 	isWholeShillingAmount(amount) &&
 	checkInvoicePaymentAmount(context.options, invoice, amount).ok;
 
+const isPayableTopUpAmount = (amount: number) =>
+	isWholeShillingAmount(amount) &&
+	amount >= KES_MINOR_UNITS_PER_SHILLING &&
+	amount <= MPESA_MAX_TRANSACTION_MINOR_UNITS;
+
+const findTopUpCustomer = async (
+	context: DarajaProcessingContext,
+	callback: ParsedC2BCallback,
+) =>
+	callback.bill_ref_number && isPayableTopUpAmount(callback.transaction_amount)
+		? await context.internalAdapter.findCustomerByAccountReference(
+				callback.bill_ref_number,
+			)
+		: null;
+
 const evaluateC2BValidation = async (
 	context: DarajaProcessingContext,
 	callback: ParsedC2BCallback,
@@ -312,12 +329,19 @@ const evaluateC2BValidation = async (
 	);
 
 	if (!invoice) {
+		const customer =
+			await context.internalAdapter.findCustomerByAccountReference(
+				callback.bill_ref_number,
+			);
 		return {
 			validation_enabled: true,
-			validation_response: buildC2BValidationResponse({
-				accepted: false,
-				result_code: "C2B00012",
-			}),
+			validation_response: buildC2BValidationResponse(
+				customer === null
+					? { accepted: false, result_code: "C2B00012" }
+					: isPayableTopUpAmount(callback.transaction_amount)
+						? { accepted: true }
+						: { accepted: false, result_code: "C2B00013" },
+			),
 		};
 	}
 
@@ -1473,6 +1497,22 @@ export const processC2BConfirmation = async (
 					invoice_id: invoice.id,
 				};
 			}
+
+			if (!invoice && !existingReceipt.payment_intent_id) {
+				const customer = await findTopUpCustomer(context, callback);
+				if (customer) {
+					return {
+						received: true as const,
+						callback,
+						handled: false,
+						matched: true,
+						duplicate: true,
+						receipt_id: existingReceipt.id,
+						receipt_unverified: receiptUnverified,
+						customer_id: customer.id,
+					};
+				}
+			}
 		}
 
 		return {
@@ -1495,12 +1535,14 @@ export const processC2BConfirmation = async (
 	);
 
 	if (!invoice) {
+		const customer = await findTopUpCustomer(context, callback);
 		return {
 			received: true as const,
 			callback,
 			handled: false,
-			matched: false,
+			matched: customer !== null,
 			duplicate: false,
+			customer_id: customer?.id,
 		};
 	}
 
