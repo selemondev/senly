@@ -58,7 +58,8 @@ await billing.meterEvents.create({
 
 ## Commands
 
-- `npx @senly/cli migrate` applies schema changes to the database. `--dry-run` prints the plan only.
+- `npx @senly/cli migrate` applies schema changes to the database. `--dry-run` prints the plan only. Commands that load the
+  billing file restart in the app's runtime (`--runtime`, `SENLY_RUNTIME`, `senly.json`, `bun.lock`, then Node).
 - `npx @senly/cli doctor` checks the config, env keys, database and the mounted route.
 - `npx @senly/cli listen` streams payment events from the running dev app. `--timeout 2m` stops it after two minutes, and CI runs need it.
 - `npx @senly/cli trigger payment.cancelled` runs a test payment and cancels it. `payment.succeeded` and

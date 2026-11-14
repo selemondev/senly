@@ -70,6 +70,7 @@ export const runMain = async (
 	});
 	const env: NodeJS.ProcessEnv = { ...process.env };
 	for (const name of AMBIENT) delete env[name];
+	env.SENLY_RUNTIME = process.versions.bun === undefined ? "node" : "bun";
 	for (const [name, value] of Object.entries(options.env ?? {})) {
 		if (value === undefined) delete env[name];
 		else env[name] = value;

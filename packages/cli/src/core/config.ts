@@ -1,4 +1,5 @@
 import { join, relative, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 
 import { BILLING_FILE_CANDIDATES } from "@senly/shared";
 import { createJiti } from "jiti";
@@ -79,17 +80,23 @@ export const discoverConfig = async (opts: {
 	}
 
 	const tsconfig = join(cwd, "tsconfig.json");
-	const jiti = createJiti(import.meta.url, {
-		interopDefault: true,
-		moduleCache: false,
-		tsconfigPaths: (await exists(tsconfig, "file")) ? tsconfig : false,
-	});
+	const load = async (file: string): Promise<Record<string, unknown>> => {
+		if (process.versions.bun !== undefined) {
+			return import(`${pathToFileURL(file).href}?senly=${performance.now()}`);
+		}
+		const jiti = createJiti(import.meta.url, {
+			interopDefault: true,
+			moduleCache: false,
+			tsconfigPaths: (await exists(tsconfig, "file")) ? tsconfig : false,
+		});
+		return jiti.import<Record<string, unknown>>(file);
+	};
 
 	const introspect = process.env.SENLY_INTROSPECT;
 	process.env.SENLY_INTROSPECT = "1";
 	let mod: Record<string, unknown>;
 	try {
-		mod = await jiti.import<Record<string, unknown>>(path);
+		mod = await load(path);
 	} catch (error) {
 		throw new CliError({
 			reason: "invalid_config",

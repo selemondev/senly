@@ -7,6 +7,8 @@ import {
 	GLOBAL_OPTIONS,
 	HELP_GROUPS,
 	type OptionDef,
+	RUNTIME_OPTION,
+	usesAppRuntime,
 } from "./command";
 
 export const DOCS_URL = "https://senly.app/docs/cli";
@@ -106,7 +108,10 @@ export const renderHelp = (
 		),
 	);
 
-	const options = Object.entries(cmd.options ?? {})
+	const options = Object.entries({
+		...(usesAppRuntime(cmd) ? { runtime: RUNTIME_OPTION } : {}),
+		...cmd.options,
+	})
 		.filter(([, def]) => def.hidden !== true)
 		.sort(([a], [b]) => a.localeCompare(b));
 	lines.push(

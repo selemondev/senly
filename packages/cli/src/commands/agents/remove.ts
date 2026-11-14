@@ -34,7 +34,7 @@ export default defineCommand({
 	notes: [
 		"Only the text between the Senly markers is removed. A file left empty is deleted.",
 	],
-	context: ["project"],
+	context: ["billing-file", "project"],
 	result: t.object({
 		agents: t.array(t.enum(AGENT_IDS)),
 		files: t.array(t.string("Paths changed, relative to the project")),

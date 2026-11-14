@@ -34,6 +34,7 @@ import {
 } from "../core/project";
 import { plain } from "../core/redact";
 import { cli } from "../core/runner";
+import type { ResolvedRuntime } from "../core/runtime";
 import { noteRun } from "../core/telemetry";
 import { defineCommand } from "../framework/command";
 import { t } from "../framework/schema";
@@ -177,11 +178,23 @@ const within = async <T>(
 };
 
 export const checkRuntime = (
-	versions: { node: string; bun?: string } = process.versions,
+	versions: { node: string; bun?: string; deno?: string } = process.versions,
+	runtime: ResolvedRuntime | null = null,
 ): Check => {
-	if (versions.bun !== undefined) return pass("runtime", `Bun ${versions.bun}`);
+	const from = runtime === null ? "" : ` (${runtime.source})`;
+	if (versions.bun !== undefined)
+		return pass("runtime", `Bun ${versions.bun}${from}`);
+	if (versions.deno !== undefined) {
+		return {
+			id: "runtime",
+			status: "fail",
+			message: `Deno ${versions.deno} isn't supported`,
+			fix: `run ${rerun()} --runtime node`,
+		};
+	}
 	const [major = 0] = versions.node.split(".").map(Number);
-	if (major >= MIN_NODE_MAJOR) return pass("runtime", `Node ${versions.node}`);
+	if (major >= MIN_NODE_MAJOR)
+		return pass("runtime", `Node ${versions.node}${from}`);
 	return {
 		id: "runtime",
 		status: "fail",
@@ -923,8 +936,11 @@ export const runChecks = async (opts: {
 	cwd: string;
 	config?: string;
 	deps?: DoctorDeps;
+	runtime?: ResolvedRuntime | null;
 }): Promise<Check[]> => {
-	const checks: Check[] = [checkRuntime()];
+	const checks: Check[] = [
+		checkRuntime(process.versions, opts.runtime ?? null),
+	];
 
 	let config: LoadedConfig | null = null;
 	try {
@@ -1030,6 +1046,7 @@ export default defineCommand({
 	group: "Set up",
 	examples: ["doctor", "doctor --json"],
 	context: ["billing-file", "database", "project"],
+	runtimeRow: false,
 	result: t.object({
 		checks: t.array(
 			t.object({
@@ -1041,9 +1058,9 @@ export default defineCommand({
 		),
 		outcome: t.enum(["passed", "warnings"]),
 	}),
-	run: async ({ options, cwd, output }) => {
+	run: async ({ options, cwd, output, runtime }) => {
 		output.progress("Checking the setup…");
-		const checks = await runChecks({ cwd, config: options.config });
+		const checks = await runChecks({ cwd, config: options.config, runtime });
 		const failed = checks.filter((check) => check.status === "fail").length;
 		const warned = checks.filter((check) => check.status === "warn").length;
 		if (!output.json) renderChecks(checks, output);
