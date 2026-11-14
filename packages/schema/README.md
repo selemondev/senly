@@ -384,12 +384,12 @@ export const plan = diffSchema({
 
 The plan has four fields:
 
-| Field | Content |
-| --- | --- |
+| Field        | Content                                                                                                                                                        |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `statements` | Ordered `{ sql, table, kind }` entries. Run them in order, one driver call each. `kind` is `create`, `add-column`, `add-index`, `alter`, `drop` or `registry`. |
-| `refusals` | Changes held back, each with `table`, an optional `column` and a `reason` sentence. |
-| `session` | Session settings the statements assume. Run them first on the same connection. Empty when nothing is planned. |
-| `upToDate` | `true` when there are no statements and no refusals. |
+| `refusals`   | Changes held back, each with `table`, an optional `column` and a `reason` sentence.                                                                            |
+| `session`    | Session settings the statements assume. Run them first on the same connection. Empty when nothing is planned.                                                  |
+| `upToDate`   | `true` when there are no statements and no refusals.                                                                                                           |
 
 ```ts
 if (plan.refusals.length > 0) {
@@ -407,18 +407,18 @@ for (const statement of plan.statements) await client.query(statement.sql);
 
 The planner refuses a change instead of planning it in these cases:
 
-| Refusal | Lifted by `acceptDataLoss: true` |
-| --- | --- |
-| A column in the database that the schema does not declare. Dropping it deletes its data. | Yes |
-| A column type change that can lose or reject values. | Yes |
-| A column that becomes `NOT NULL` while the database allows empty values. | Yes |
-| A default that the planner cannot match to the schema's default. | Yes |
-| An index that becomes a stricter unique key. | Yes |
-| A new required column without a default. | No |
-| A table that looks renamed: the old table is gone from the schema or has the same columns as the new one, so the new table would start empty. Rename it by hand. | No |
-| A name that another table holds: a table, index, constraint, foreign key or trigger name that a different table already uses. | No |
-| A foreign key to a table that the migration creates empty. | No |
-| Enum labels removed or reordered. | No |
+| Refusal                                                                                                                                                          | Lifted by `acceptDataLoss: true` |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------- |
+| A column in the database that the schema does not declare. Dropping it deletes its data.                                                                         | Yes                              |
+| A column type change that can lose or reject values.                                                                                                             | Yes                              |
+| A column that becomes `NOT NULL` while the database allows empty values.                                                                                         | Yes                              |
+| A default that the planner cannot match to the schema's default.                                                                                                 | Yes                              |
+| An index that becomes a stricter unique key.                                                                                                                     | Yes                              |
+| A new required column without a default.                                                                                                                         | No                               |
+| A table that looks renamed: the old table is gone from the schema or has the same columns as the new one, so the new table would start empty. Rename it by hand. | No                               |
+| A name that another table holds: a table, index, constraint, foreign key or trigger name that a different table already uses.                                    | No                               |
+| A foreign key to a table that the migration creates empty.                                                                                                       | No                               |
+| Enum labels removed or reordered.                                                                                                                                | No                               |
 
 `acceptDataLoss` lifts only the data loss refusals above. Every other refusal stays until the schema or the database changes. A column whose name starts with `senly_` is dropped without a refusal.
 
