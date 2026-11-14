@@ -424,6 +424,7 @@ export const customerListQuerySchema = z
 		startingAfter: customerIdSchema.optional(),
 		endingBefore: customerIdSchema.optional(),
 		search: z.string().trim().min(1).optional(),
+		hasBalance: z.boolean().optional(),
 	})
 	.refine(
 		(query) =>
@@ -446,6 +447,7 @@ export const encodeCustomerListQuery = (
 		params.set("ending_before", query.endingBefore);
 	}
 	if (query.search !== undefined) params.set("search", query.search);
+	if (query.hasBalance === true) params.set("has_balance", "true");
 	return params.toString();
 };
 
@@ -458,6 +460,7 @@ export const decodeCustomerListQuery = (
 		startingAfter: params.get("starting_after") ?? undefined,
 		endingBefore: params.get("ending_before") ?? undefined,
 		search: params.get("search") ?? undefined,
+		hasBalance: params.get("has_balance") === "true" ? true : undefined,
 	});
 };
 

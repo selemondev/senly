@@ -590,7 +590,11 @@ export type InvoiceFilter = {
 	status?: string;
 };
 
-export type CustomerFilter = { email?: string; phone_number?: string };
+export type CustomerFilter = {
+	email?: string;
+	phone_number?: string;
+	balance_gt?: number;
+};
 
 export type PriceFilter = {
 	product_id?: string;
@@ -1912,6 +1916,9 @@ const searchCustomers = async (
 	const matched: CustomerRow[] = [];
 	for (;;) {
 		const and: DomainWhere[] = [{ field: "deleted", value: false }];
+		if (query.hasBalance === true) {
+			and.push({ field: "balance", value: 0, operator: "gt" });
+		}
 		if (bound !== null) and.push(pastBound(direction, bound));
 
 		const page = await ctx.adapter.findMany({
@@ -1949,6 +1956,7 @@ export const readCustomers = async (
 		query.limit,
 		query.startingAfter,
 		query.endingBefore,
+		query.hasBalance === true ? { balance_gt: 0 } : undefined,
 	);
 
 	return {

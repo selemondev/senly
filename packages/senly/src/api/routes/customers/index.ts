@@ -1535,6 +1535,17 @@ export const listCustomers = (rateLimiter: RateLimiters) =>
 								description: "Filter by exact external identifier.",
 							},
 						},
+						{
+							name: "balance_gt",
+							in: "query",
+							required: false,
+							schema: {
+								type: "integer",
+								minimum: 0,
+								description:
+									"Return only customers whose balance in cents is above this amount. balance_gt=0 lists the customers who hold credit.",
+							},
+						},
 					],
 					responses: {
 						"200": {
@@ -1604,6 +1615,7 @@ export const listCustomers = (rateLimiter: RateLimiters) =>
 				email,
 				phone_number,
 				external_id,
+				balance_gt,
 			} = ctx.query;
 
 			try {
@@ -1615,6 +1627,7 @@ export const listCustomers = (rateLimiter: RateLimiters) =>
 						email,
 						phone_number,
 						external_id,
+						balance_gt,
 					},
 				);
 
@@ -1642,6 +1655,7 @@ export const listCustomers = (rateLimiter: RateLimiters) =>
 								email: email ?? null,
 								phone_number: phone_number ?? null,
 								external_id: external_id ?? null,
+								balance_gt: balance_gt ?? null,
 							},
 						},
 					}),
@@ -1661,6 +1675,7 @@ export const listCustomers = (rateLimiter: RateLimiters) =>
 						email: email ?? null,
 						phone_number: phone_number ?? null,
 						external_id: external_id ?? null,
+						balance_gt: balance_gt ?? null,
 					},
 				});
 				throw error;
