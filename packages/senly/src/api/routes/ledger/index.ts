@@ -13,13 +13,16 @@ import {
 	internalErrorResponse,
 	rateLimitResponse,
 } from "@/core/api/utils/openapi-responses";
+import { buildLedgerBalances } from "@/core/ledger/balances";
 import { ledgerEntriesCsv, listLedgerEntryPage } from "@/core/ledger/entries";
 import type {
+	LedgerBalanceRequest,
 	LedgerEntryExportRequest,
 	LedgerEntryListRequest,
 	LedgerFindingListRequest,
 } from "@/core/schemas";
 import {
+	ledgerBalanceRequestSchema,
 	ledgerEntryExportRequestSchema,
 	ledgerEntryListRequestSchema,
 	ledgerFindingListRequestSchema,
@@ -291,4 +294,72 @@ export const listLedgerFindings = (rateLimiter: RateLimiters) =>
 				{ status: 200 },
 			);
 		},
+	);
+
+export const retrieveLedgerBalances = (rateLimiter: RateLimiters) =>
+	createPaymentEndpoint(
+		"/ledger/balances",
+		{
+			method: "GET",
+			operationId: "retrieveLedgerBalances",
+			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
+			query: ledgerBalanceRequestSchema,
+			metadata: {
+				$Infer: { query: {} as LedgerBalanceRequest },
+				openapi: openapi({
+					summary: "Retrieve ledger balances",
+					description:
+						"The debit total, the credit total and the net amount of every ledger account for a range of entry creation times. net is credit minus debit. A range with no entries returns zero for every account. Amounts are KES minor units.",
+					tags: ["Ledger"],
+					parameters: [
+						{
+							name: "created_gte",
+							in: "query",
+							required: false,
+							schema: { type: "integer" },
+							description:
+								"Only entries created at or after this unix time. Defaults to the first entry.",
+						},
+						{
+							name: "created_lt",
+							in: "query",
+							required: false,
+							schema: { type: "integer" },
+							description:
+								"Only entries created before this unix time. Defaults to now.",
+						},
+					],
+					responses: {
+						"200": {
+							description: "Ledger balances retrieved",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: { $ref: "#/components/schemas/LedgerBalanceReport" },
+								},
+							},
+						},
+						"400": {
+							description: "created_gte is not earlier than created_lt",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema(
+										"invalid_request_error",
+										["VALIDATION_ERROR"],
+										{ includeParam: true },
+									),
+								},
+							},
+						},
+						"429": rateLimitResponse,
+						"500": internalErrorResponse,
+					},
+				}),
+			},
+		},
+		async (ctx) =>
+			ctx.json(await buildLedgerBalances(ctx.context.adapter, ctx.query), {
+				status: 200,
+			}),
 	);
