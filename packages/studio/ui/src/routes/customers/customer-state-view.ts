@@ -174,17 +174,25 @@ export type SourceView =
 			periodLabel: "Renews" | "Ends";
 			periodEnd: string;
 	  }
-	| { kind: "payment"; id: string };
+	| { kind: "payment"; id: string }
+	| { kind: "manual"; expiresAt: string | null };
 
-export const sourceView = (grant: CustomerStateGrant): SourceView =>
-	grant.source.kind === "subscription"
-		? {
+export const sourceView = (grant: CustomerStateGrant): SourceView => {
+	const { source } = grant;
+	switch (source.kind) {
+		case "subscription":
+			return {
 				kind: "subscription",
-				id: grant.source.subscriptionId,
-				periodLabel: grant.source.cancelAtPeriodEnd ? "Ends" : "Renews",
-				periodEnd: grant.source.currentPeriodEnd,
-			}
-		: { kind: "payment", id: grant.source.paymentIntentId };
+				id: source.subscriptionId,
+				periodLabel: source.cancelAtPeriodEnd ? "Ends" : "Renews",
+				periodEnd: source.currentPeriodEnd,
+			};
+		case "payment":
+			return { kind: "payment", id: source.paymentIntentId };
+		case "manual":
+			return { kind: "manual", expiresAt: source.expiresAt };
+	}
+};
 
 export const stateUnavailableNote = (error: Error): string | null =>
 	error instanceof DomainLaneError &&

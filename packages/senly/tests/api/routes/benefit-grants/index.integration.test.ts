@@ -4,9 +4,13 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
 import {
+	createBenefitGrant,
 	listBenefitGrants,
 	retrieveBenefitGrant,
+	revokeBenefitGrant,
 } from "@/core/api/routes/benefit-grants/index";
+import { buildCustomerState } from "@/core/benefits/customer-state";
+import { expireDueBenefitGrants } from "@/core/benefits/grant-service";
 import type {
 	BenefitGrantListResponse,
 	BenefitGrantResponse,
@@ -250,5 +254,126 @@ describe.skipIf(skip !== null)("benefit grant API (real PostgreSQL)", () => {
 			status: 404,
 			body: { code: "BENEFIT_GRANT_NOT_FOUND" },
 		});
+	});
+
+	const grantByHand = (body: Record<string, unknown>) =>
+		call<BenefitGrantResponse>(createBenefitGrant(rateLimiters), {
+			method: "POST",
+			body,
+		});
+
+	const revokeByHand = (id: string) =>
+		call<BenefitGrantResponse>(revokeBenefitGrant(rateLimiters), {
+			method: "POST",
+			params: { id },
+		});
+
+	const eventTypes = async (customerId: string) => {
+		const { rows } = await kit.pool.query<{ type: string }>(
+			"select type from events where data->>'customer_id' = $1 or data->'benefit_grant'->>'customer_id' = $1",
+			[customerId],
+		);
+		return rows.map((row) => row.type);
+	};
+
+	test("a manual grant shows in the customer state and sends the grant and state events", async () => {
+		const customer = await seedCustomer();
+		const benefit = await seedBenefit("Manual benefit");
+
+		const granted = await grantByHand({
+			benefit_id: benefit.id,
+			customer_id: customer.id,
+		});
+
+		expect(granted.status).toBe(201);
+		expect(granted.body).toMatchObject({
+			status: "GRANTED",
+			subscription_id: null,
+			expires_at: null,
+		});
+		const state = await buildCustomerState(kit.internalAdapter, customer.id);
+		const grants = JSON.stringify(state);
+		expect(grants).toContain('"kind":"manual"');
+		const types = await eventTypes(customer.id);
+		expect(types).toContain("benefit_grant.granted");
+		expect(types).toContain("customer.state_changed");
+	});
+
+	test("refuses a second manual grant of the same benefit with 409", async () => {
+		const customer = await seedCustomer();
+		const benefit = await seedBenefit("Twice benefit");
+		await grantByHand({ benefit_id: benefit.id, customer_id: customer.id });
+
+		const again = await grantByHand({
+			benefit_id: benefit.id,
+			customer_id: customer.id,
+		});
+
+		expect(again).toEqual({
+			status: 409,
+			body: { code: "BENEFIT_GRANT_ALREADY_GRANTED" },
+		});
+	});
+
+	test("refuses an end date in the past with BENEFIT_GRANT_EXPIRY_IN_PAST", async () => {
+		const customer = await seedCustomer();
+		const benefit = await seedBenefit("Past benefit");
+
+		const result = await grantByHand({
+			benefit_id: benefit.id,
+			customer_id: customer.id,
+			expires_at: Math.floor(Date.now() / 1000) - 60,
+		});
+
+		expect(result).toEqual({
+			status: 400,
+			body: { code: "BENEFIT_GRANT_EXPIRY_IN_PAST" },
+		});
+	});
+
+	test("a revoke removes the benefit from the state and sends benefit_grant.revoked", async () => {
+		const customer = await seedCustomer();
+		const benefit = await seedBenefit("Revoke benefit");
+		const granted = await grantByHand({
+			benefit_id: benefit.id,
+			customer_id: customer.id,
+		});
+
+		const revoked = await revokeByHand(granted.body.id);
+
+		expect(revoked.status).toBe(200);
+		expect(revoked.body.status).toBe("REVOKED");
+		const state = await buildCustomerState(kit.internalAdapter, customer.id);
+		expect(JSON.stringify(state)).not.toContain('"kind":"manual"');
+		expect(await eventTypes(customer.id)).toContain("benefit_grant.revoked");
+
+		expect(await revokeByHand(granted.body.id)).toEqual({
+			status: 409,
+			body: { code: "BENEFIT_GRANT_ALREADY_REVOKED" },
+		});
+	});
+
+	test("a grant with an end date revokes itself once the date passes", async () => {
+		const customer = await seedCustomer();
+		const benefit = await seedBenefit("Expiring benefit");
+		const granted = await grantByHand({
+			benefit_id: benefit.id,
+			customer_id: customer.id,
+			expires_at: Math.floor(Date.now() / 1000) + 3600,
+		});
+		expect(granted.body.expires_at).toEqual(expect.any(Number));
+
+		expect(await expireDueBenefitGrants(context, 50)).toBe(0);
+		await kit.pool.query(
+			"update benefit_grants set expires_at = now() - interval '1 minute' where benefit_id = $1",
+			[benefit.id.replace(/^[a-z]+_/, "")],
+		);
+		expect(await expireDueBenefitGrants(context, 50)).toBeGreaterThanOrEqual(1);
+
+		const after = await call<BenefitGrantResponse>(
+			retrieveBenefitGrant(rateLimiters),
+			{ params: { id: granted.body.id } },
+		);
+		expect(after.body.status).toBe("REVOKED");
 	});
 });

@@ -186,6 +186,13 @@ const SourceCell = ({ row }: { row: BenefitRow }): ReactElement => {
 						prefix={source.periodLabel}
 					/>
 				</>
+			) : source.kind === "manual" ? (
+				<>
+					<span>Granted by hand</span>
+					{source.expiresAt === null ? null : (
+						<TimeCell iso={source.expiresAt} format="date" prefix="Ends" />
+					)}
+				</>
 			) : (
 				<Link
 					to="/payment-intents/$id"

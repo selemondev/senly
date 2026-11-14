@@ -118,7 +118,7 @@ export const buildCustomerState = async (
 		} else if (grant.payment_intent_id) {
 			source = { kind: "payment", payment_intent_id: grant.payment_intent_id };
 		} else {
-			continue;
+			source = { kind: "manual", expires_at: grant.expires_at };
 		}
 		live.push({
 			grant,

@@ -1670,6 +1670,7 @@ const benefitGrantResponse = (
 	status: result.status,
 	granted_at: toUnix(result.granted_at),
 	revoked_at: toUnix(result.revoked_at),
+	expires_at: toUnix(result.expires_at),
 	properties: (result.properties ?? {}) as Record<string, unknown>,
 	error: result.error,
 	metadata: (result.metadata ?? null) as Metadata | null,
@@ -12938,6 +12939,18 @@ export const createInternalAdapter = (
 			);
 			return result ? benefitGrantResponse(result) : null;
 		},
+
+		findBenefitGrantsDueForExpiry: async (before, limit) =>
+			(
+				await findMany(
+					"benefit_grants",
+					[
+						{ field: "status", value: "GRANTED" },
+						{ field: "expires_at", value: before, operator: "lte" },
+					],
+					{ limit, sortBy: { field: "expires_at", direction: "asc" } },
+				)
+			).map(benefitGrantResponse),
 
 		findGrantedBenefitGrantsForScope: async (customerId, subscriptionId) => {
 			const results = await findMany("benefit_grants", [

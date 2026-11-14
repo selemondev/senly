@@ -1,4 +1,5 @@
 import {
+	and,
 	column,
 	defineTable,
 	foreignKey,
@@ -23,6 +24,7 @@ export const benefitGrantSchema = defineTable(
 			.notNull(),
 		grantedAt: column.timestamptz("granted_at"),
 		revokedAt: column.timestamptz("revoked_at"),
+		expiresAt: column.timestamptz("expires_at"),
 		properties: column.json("properties").default({}).notNull(),
 		error: column.text("error"),
 		metadata: column.json("metadata"),
@@ -43,6 +45,9 @@ export const benefitGrantSchema = defineTable(
 		benefitGrantsSubscriptionIdxIndex: index(
 			"benefit_grants_subscription_idx",
 		).on(table.subscriptionId),
+		benefitGrantsExpiresIdxIndex: index("benefit_grants_expires_idx").on(
+			table.expiresAt,
+		),
 		benefitGrantsSubscriptionScopedIdxUnique: unique(
 			"benefit_grants_subscription_scoped_idx",
 		)
@@ -53,6 +58,11 @@ export const benefitGrantSchema = defineTable(
 		)
 			.on(table.benefitId, table.customerId, table.paymentIntentId)
 			.when(table.subscriptionId.isNull()),
+		benefitGrantsManualScopedIdxUnique: unique(
+			"benefit_grants_manual_scoped_idx",
+		)
+			.on(table.benefitId, table.customerId)
+			.when(and(table.subscriptionId.isNull(), table.paymentIntentId.isNull())),
 		benefitGrantsGrantedAtCheck: requiredWhen(
 			"benefit_grants_granted_at_check",
 			{

@@ -385,6 +385,10 @@ const sdkCustomerStateGrantSchema = z.object({
 			kind: z.literal("payment"),
 			payment_intent_id: z.string(),
 		}),
+		z.object({
+			kind: z.literal("manual"),
+			expires_at: z.number().int().nullable(),
+		}),
 	]),
 });
 
@@ -515,21 +519,34 @@ const toCustomerStateLimit = (
 				},
 });
 
+const toCustomerStateSource = (
+	source: z.infer<typeof sdkCustomerStateGrantSchema>["source"],
+): CustomerStateGrant["source"] => {
+	switch (source.kind) {
+		case "subscription":
+			return {
+				kind: "subscription",
+				subscriptionId: source.subscription_id,
+				status: source.status,
+				currentPeriodEnd: isoFromUnix(source.current_period_end),
+				cancelAtPeriodEnd: source.cancel_at_period_end,
+			};
+		case "payment":
+			return { kind: "payment", paymentIntentId: source.payment_intent_id };
+		case "manual":
+			return {
+				kind: "manual",
+				expiresAt: isoFromUnixOrNull(source.expires_at),
+			};
+	}
+};
+
 const toCustomerStateGrant = (
 	grant: z.infer<typeof sdkCustomerStateGrantSchema>,
 ): CustomerStateGrant => ({
 	id: grant.id,
 	grantedAt: isoFromUnix(grant.granted_at),
-	source:
-		grant.source.kind === "subscription"
-			? {
-					kind: "subscription",
-					subscriptionId: grant.source.subscription_id,
-					status: grant.source.status,
-					currentPeriodEnd: isoFromUnix(grant.source.current_period_end),
-					cancelAtPeriodEnd: grant.source.cancel_at_period_end,
-				}
-			: { kind: "payment", paymentIntentId: grant.source.payment_intent_id },
+	source: toCustomerStateSource(grant.source),
 });
 
 const toCustomerStateBenefit = (

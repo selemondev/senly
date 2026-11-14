@@ -232,6 +232,7 @@ export type SubscriptionJobData =
 	| { type: "reminder_check" }
 	| { type: "benefit_fulfillment_sweep" }
 	| { type: "meter_credit_expiry_check" }
+	| { type: "benefit_grant_expiry_check" }
 	| { type: "meter_usage_rebuild"; data: MeterUsageRebuildJobData };
 
 export interface MeterUsageRebuildJobData {

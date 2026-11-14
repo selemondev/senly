@@ -111,6 +111,21 @@ export const registerScheduledJobs = async (
 		},
 	);
 
+	await queues.subscription.upsertJobScheduler(
+		"benefit-grant-expiry-sweep",
+		{
+			every: 60_000,
+		},
+		{
+			name: "expire-benefit-grants",
+			data: { type: "benefit_grant_expiry_check" },
+			opts: {
+				removeOnComplete: true,
+				removeOnFail: { count: 100 },
+			},
+		},
+	);
+
 	await queues.invoice.upsertJobScheduler(
 		"invoice-auto-finalize-check",
 		{
