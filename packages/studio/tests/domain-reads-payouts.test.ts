@@ -94,7 +94,7 @@ describe("readPayouts", () => {
 			amount: 150_000,
 			currency: "KES",
 			status: "SUCCEEDED",
-			phoneNumber: "254712345678",
+			phoneNumber: "+254712345678",
 			providerReference: "UK12ABC345",
 			createdAt: "2026-11-13T12:00:00.000Z",
 		});
