@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 
+import { runSignal } from "./abort";
 import { CliError } from "./errors";
 
 export interface RunResult {
@@ -41,6 +42,7 @@ export const run = (
 			env: opts.env ?? process.env,
 			stdio: runStdio(opts),
 			shell: opts.shell ?? process.platform === "win32",
+			signal: runSignal(),
 		});
 		if (opts.input !== undefined) {
 			child.stdin?.on("error", () => {});

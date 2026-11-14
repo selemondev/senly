@@ -6,7 +6,10 @@ import type { CliCommandProperties } from "@senly/telemetry";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { reconnect } from "../../src/commands/listen";
-import { forwardPoll } from "../../src/commands/listen-forward";
+import {
+	forwardPoll,
+	MISSED_EVENTS_WARNING,
+} from "../../src/commands/listen-forward";
 import { CLI_ERROR_AGENT } from "../../src/core/error-agents";
 import type { CliTelemetry } from "../../src/core/telemetry";
 import { main, runCli } from "../../src/main";
@@ -32,7 +35,7 @@ class ExitCalled extends Error {
 let project: TestProject;
 let app: DevApp | undefined;
 const savedSecret = process.env.SENLY_WEBHOOK_SECRET;
-const savedDelay = reconnect.delayMs;
+const savedReconnect = { ...reconnect };
 const savedPoll = forwardPoll.intervalMs;
 
 beforeEach(async () => {
@@ -42,7 +45,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
 	vi.restoreAllMocks();
-	reconnect.delayMs = savedDelay;
+	Object.assign(reconnect, savedReconnect);
 	forwardPoll.intervalMs = savedPoll;
 	vi.unstubAllEnvs();
 	await app?.close();
@@ -51,6 +54,11 @@ afterEach(async () => {
 	if (savedSecret === undefined) delete process.env.SENLY_WEBHOOK_SECRET;
 	else process.env.SENLY_WEBHOOK_SECRET = savedSecret;
 });
+
+const fastReconnect = (): void => {
+	reconnect.baseMs = 5;
+	reconnect.maxMs = 5;
+};
 
 const run = (...args: string[]) =>
 	runMain(["listen", "--cwd", project.dir, ...args]);
@@ -369,7 +377,7 @@ describe("listen", () => {
 	});
 
 	it("throws the rejected-secret error when a reconnect gets a 401", async () => {
-		reconnect.delayMs = 5;
+		fastReconnect();
 		let streams = 0;
 		app = await startDevApp((request, response) => {
 			if (request.path === "/api/billing/tunnel/status")
@@ -680,7 +688,7 @@ describe("listen", () => {
 	it.each(["ends", "breaks"])(
 		"reconnects with the last event id when the app %s the stream",
 		async (how) => {
-			reconnect.delayMs = 5;
+			fastReconnect();
 			let streams = 0;
 			app = await startDevApp((request, response) => {
 				if (request.path === "/api/billing/tunnel/status")
@@ -720,16 +728,14 @@ describe("listen", () => {
 				`Bearer ${tunnelEventsToken("s3cret")}`,
 			);
 			expect(running.err()).toContain("Prompt accepted");
-			expect(running.err()).toContain(
-				"Connection to the app dropped. Reconnecting.",
-			);
+			expect(running.err()).toContain(MISSED_EVENTS_WARNING);
 			expect(running.err()).toContain("Reconnected to the app.");
 			expect(running.err()).not.toContain("Unexpected error");
 		},
 	);
 
 	it("keeps reconnecting while each reconnect delivers events", async () => {
-		reconnect.delayMs = 5;
+		fastReconnect();
 		let count = 0;
 		app = await startDevApp((request, response) => {
 			if (request.path === "/api/billing/tunnel/status")
@@ -764,8 +770,9 @@ describe("listen", () => {
 		expect(eventsRequests(app)[19]?.headers["last-event-id"]).toBe("evt_11");
 	});
 
-	it("gives up after ten failed reconnects", async () => {
-		reconnect.delayMs = 5;
+	it("gives up when the stream stays closed for the give-up time", async () => {
+		fastReconnect();
+		reconnect.giveUpMs = 100;
 		let streams = 0;
 		app = await startDevApp((request, response) => {
 			if (request.path === "/api/billing/tunnel/status")
@@ -798,7 +805,7 @@ describe("listen", () => {
 			status: "error",
 			reason: "stream_closed",
 			message:
-				"Lost the connection to the app. The event stream stayed closed through 10 reconnect attempts.",
+				"Lost the connection to the app. The event stream stayed unreachable for 100ms.",
 			next: [
 				{
 					command: `npx @senly/cli listen --url ${app.url}`,
@@ -807,7 +814,86 @@ describe("listen", () => {
 			],
 		});
 		expect(document.agent).toEqual(CLI_ERROR_AGENT.stream_closed);
-		expect(eventsRequests(app)).toHaveLength(11);
+		expect(eventsRequests(app).length).toBeGreaterThan(2);
+	});
+
+	it("doubles the wait between reconnects up to the cap and warns once per outage", async () => {
+		reconnect.baseMs = 10;
+		reconnect.maxMs = 40;
+		reconnect.giveUpMs = 400;
+		const stamps: number[] = [];
+		let streams = 0;
+		app = await startDevApp((request, response) => {
+			if (request.path === "/api/billing/tunnel/status")
+				return json(response, 200, CONNECTED);
+			streams += 1;
+			stamps.push(Date.now());
+			if (streams === 1) {
+				response.writeHead(200, { "content-type": "text/event-stream" });
+				return response.end();
+			}
+			json(response, 503, {});
+		});
+
+		const result = await run("--url", app.url, "--json");
+
+		expect(result.code).toBe(1);
+		const gaps = stamps.slice(1).map((at, index) => at - (stamps[index] ?? 0));
+		expect(gaps.length).toBeGreaterThan(5);
+		expect(gaps[1]).toBeGreaterThanOrEqual(gaps[0] ?? 0);
+		expect(gaps[2]).toBeGreaterThanOrEqual(30);
+		expect(Math.max(...gaps.slice(3))).toBeLessThan(80);
+		expect(result.stderr.split(MISSED_EVENTS_WARNING)).toHaveLength(2);
+	});
+
+	it("needs --timeout in CI", async () => {
+		app = await streamingApp([]);
+
+		const result = await runMain(
+			["listen", "--cwd", project.dir, "--url", app.url, "--json"],
+			{ env: { CI: "1" } },
+		);
+
+		expect(result.code).toBe(2);
+		expect(errorDocument(result.stderr)).toMatchObject({
+			reason: "timeout_required",
+			message: "Can't listen in CI without --timeout.",
+			next: [{ command: `npx @senly/cli listen --timeout 2m` }],
+		});
+		expect(app.requests).toEqual([]);
+	});
+
+	it("stops by itself with exit 0 when --timeout passes", async () => {
+		app = await streamingApp([]);
+
+		const result = await runMain(
+			[
+				"listen",
+				"--cwd",
+				project.dir,
+				"--url",
+				app.url,
+				"--timeout",
+				"300ms",
+				"--json",
+			],
+			{ env: { CI: "1" } },
+		);
+
+		expect(result.code).toBe(0);
+		expect(
+			result.stdout
+				.trim()
+				.split("\n")
+				.map((line) => JSON.parse(line)),
+		).toEqual([
+			{
+				event: "listening",
+				callbackUrl:
+					"https://pay-dev.example.com/api/billing/payment_intents/callback",
+			},
+			{ event: "stopped", reason: "timeout", timeoutMs: 300 },
+		]);
 	});
 
 	it("builds the callback URL without a double slash when the base path is /", async () => {

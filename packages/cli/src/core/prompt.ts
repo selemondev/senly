@@ -1,5 +1,6 @@
 import * as clack from "@clack/prompts";
 
+import { cancelError } from "./abort";
 import type { Reason } from "./error-agents";
 import { canceled, CliError } from "./errors";
 import type { Mode } from "./mode";
@@ -68,13 +69,15 @@ const missing = (ask: Ask, message: string): CliError =>
 		data: { option: ask.option },
 	});
 
-export const createPrompts = (mode: Mode): Prompts => {
-	const streams = { input: process.stdin, output: process.stderr };
+export const createPrompts = (mode: Mode, signal?: AbortSignal): Prompts => {
+	const streams = { input: process.stdin, output: process.stderr, signal };
 	const guard = (ask: Ask, message: string): void => {
 		if (!mode.interactive) throw missing(ask, message);
 	};
 	const settle = <T>(value: T): Exclude<T, symbol> => {
-		if (clack.isCancel(value)) throw canceled();
+		if (clack.isCancel(value)) {
+			throw signal?.aborted === true ? cancelError(signal) : canceled();
+		}
 		// SAFETY: the cancel symbol is the only symbol a clack prompt resolves to, and isCancel ruled it out.
 		return value as Exclude<T, symbol>;
 	};

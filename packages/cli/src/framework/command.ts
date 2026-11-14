@@ -89,6 +89,7 @@ export interface Context<O extends OptionsDef, A extends ArgsDef> {
 	root: Command;
 	output: Output;
 	mode: Mode;
+	signal: AbortSignal;
 	prompts: Prompts;
 }
 

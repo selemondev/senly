@@ -5,7 +5,14 @@ import type { Mode } from "./mode";
 import { plain } from "./redact";
 import { cli } from "./runner";
 
-export const EXIT = { ok: 0, failure: 1, usage: 2, canceled: 130 } as const;
+export const EXIT = {
+	ok: 0,
+	failure: 1,
+	usage: 2,
+	hangup: 129,
+	canceled: 130,
+	terminated: 143,
+} as const;
 
 export type ErrorClass =
 	| "usage"
@@ -19,7 +26,9 @@ export type ErrorClass =
 	| "config"
 	| "checks"
 	| "bug"
-	| "canceled";
+	| "canceled"
+	| "terminated"
+	| "hangup";
 
 export const CLASS_EXIT = {
 	usage: EXIT.usage,
@@ -34,6 +43,8 @@ export const CLASS_EXIT = {
 	checks: EXIT.failure,
 	bug: EXIT.failure,
 	canceled: EXIT.canceled,
+	terminated: EXIT.terminated,
+	hangup: EXIT.hangup,
 } as const satisfies Record<ErrorClass, number>;
 
 export const REASON_CLASS = {
@@ -58,6 +69,7 @@ export const REASON_CLASS = {
 	framework_not_scaffolded: "usage",
 	invalid_test_clock_outcome: "usage",
 	confirmation_required: "missing",
+	timeout_required: "missing",
 	missing_framework: "missing",
 	missing_phone: "missing",
 	missing_task: "missing",
@@ -123,6 +135,8 @@ export const REASON_CLASS = {
 	checks_failed: "checks",
 	internal_error: "bug",
 	canceled: "canceled",
+	terminated: "terminated",
+	hangup: "hangup",
 } as const satisfies Record<Reason, ErrorClass>;
 
 export interface Fix {

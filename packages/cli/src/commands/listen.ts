@@ -2,6 +2,8 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 import { findWebhookSecretProblem } from "@senly/webhooks";
 
+import { reportCancel } from "../core/abort";
+import { requireMatchingCore } from "../core/app-version";
 import { discoverConfig } from "../core/config";
 import {
 	apiErrorAgent,
@@ -15,18 +17,28 @@ import {
 	shorten,
 	withSpinner,
 } from "../core/dev-app";
-import { canceled, CliError } from "../core/errors";
+import { formatDuration, parseTimeout } from "../core/duration";
+import { CliError } from "../core/errors";
 import { plain } from "../core/redact";
 import { cli, quote } from "../core/runner";
 import { createSseParser } from "../core/sse";
-import { noteRun } from "../core/telemetry";
-import { defineCommand } from "../framework/command";
+import { type CommandResult, defineCommand } from "../framework/command";
 import { t } from "../framework/schema";
-import { forwardEvents } from "./listen-forward";
+import {
+	backoffMs,
+	forwardEvents,
+	lostConnection,
+	MISSED_EVENTS_WARNING,
+	type ReconnectPolicy,
+} from "./listen-forward";
 
 type Fields = Record<string, unknown>;
 
-export const reconnect = { delayMs: 1000, attempts: 10 };
+export const reconnect: ReconnectPolicy = {
+	baseMs: 1000,
+	maxMs: 30_000,
+	giveUpMs: 300_000,
+};
 
 const LABEL_WIDTH = 19;
 
@@ -243,6 +255,29 @@ const rejectStatus = (app: DevApp, response: Response): void => {
 	}
 };
 
+const listenWindow = (
+	raw: string | undefined,
+	ci: boolean,
+	rerun: string,
+): number | undefined => {
+	if (raw === undefined) {
+		if (!ci) return undefined;
+		throw new CliError({
+			reason: "timeout_required",
+			message: "Can't listen in CI without --timeout.",
+			rows: [["Expected", "a duration such as 30s or 2m"]],
+			fix: {
+				text: "Listen for 2 minutes with:",
+				command: `${rerun} --timeout 2m`,
+			},
+		});
+	}
+	return parseTimeout(raw, {
+		text: "Listen for 2 minutes with:",
+		command: `${rerun} --timeout 2m`,
+	});
+};
+
 const forwardTarget = (raw: string, rerun: string): string => {
 	let url: URL | undefined;
 	try {
@@ -270,21 +305,6 @@ const forwardTarget = (raw: string, rerun: string): string => {
 	return raw;
 };
 
-const watchInterrupt = () => {
-	const controller = new AbortController();
-	const stop = (): void => {
-		noteRun({ interrupted: true });
-		controller.abort();
-	};
-	process.once("SIGINT", stop);
-	return {
-		signal: controller.signal,
-		release: () => {
-			process.off("SIGINT", stop);
-		},
-	};
-};
-
 export default defineCommand({
 	name: "listen",
 	summary: "Forward webhook events to the app",
@@ -304,6 +324,11 @@ export default defineCommand({
 			hint: "<VALUE>",
 			summary: "Sign forwarded events with this whsec_ secret",
 		},
+		timeout: {
+			type: "string",
+			hint: "<DURATION>",
+			summary: "Stop listening after this long, such as 30s or 2m",
+		},
 	},
 	examples: [
 		"npx @senly/cli listen",
@@ -312,7 +337,8 @@ export default defineCommand({
 	],
 	notes: [
 		"Prints one line per event on stderr; with --json, one JSON object per line on stdout.",
-		"Runs until Ctrl+C, then exits 130.",
+		"Runs until Ctrl+C, then exits 130, or until --timeout, then exits 0. In CI, --timeout is required.",
+		"Reconnects with a wait that doubles up to 30 seconds, warns once per outage that events can be missed, and fails after 5 minutes without a connection.",
 	],
 	context: ["billing-file", "app"],
 	result: t.object({
@@ -326,8 +352,23 @@ export default defineCommand({
 		callbackUrl: t.optional(t.string("Public callback URL")),
 		forwardTo: t.optional(t.string("Forward target URL")),
 	}),
-	run: async ({ options, cwd, output }) => {
+	run: async ({ options, cwd, output, mode, signal: runSignal }) => {
 		const forwardTo = options["forward-to"];
+		const rerunBase =
+			forwardTo === undefined
+				? cli("listen")
+				: `${cli("listen")} --forward-to ${quote(forwardTo)}`;
+		const window = listenWindow(options.timeout, mode.ci, rerunBase);
+		const signal =
+			window === undefined
+				? runSignal
+				: AbortSignal.any([runSignal, AbortSignal.timeout(window)]);
+		const stopped = (): CommandResult => {
+			output.info(`Stopped listening after ${formatDuration(window ?? 0)}.`);
+			return {
+				json: { event: "stopped", reason: "timeout", timeoutMs: window },
+			};
+		};
 		if (forwardTo !== undefined) {
 			const target = forwardTarget(forwardTo, cli("listen"));
 			const loaded = await discoverConfig({ cwd, config: options.config });
@@ -335,6 +376,7 @@ export default defineCommand({
 				url: options.url,
 				rerun: `${cli("listen")} --forward-to ${quote(forwardTo)}`,
 			});
+			await requireMatchingCore(cwd, app.rerun);
 			const secret = options.secret ?? app.secret;
 			if (secret === undefined) {
 				throw new CliError({
@@ -371,26 +413,23 @@ export default defineCommand({
 							},
 				});
 			}
-			const interrupt = watchInterrupt();
-			try {
-				await forwardEvents({
-					app,
-					output,
-					target,
-					secret,
-					signal: interrupt.signal,
-					reconnect,
-				});
-			} finally {
-				interrupt.release();
-			}
-			throw canceled("Stopped forwarding.");
+			reportCancel({ state: "Stopped forwarding." });
+			await forwardEvents({
+				app,
+				output,
+				target,
+				secret,
+				signal,
+				reconnect,
+			});
+			return stopped();
 		}
 		const loaded = await discoverConfig({ cwd, config: options.config });
 		const app = resolveDevApp(loaded, {
 			url: options.url,
 			rerun: cli("listen"),
 		});
+		await requireMatchingCore(cwd, app.rerun);
 		const tunnel = await withSpinner(
 			output,
 			"Checking the tunnel",
@@ -414,14 +453,14 @@ export default defineCommand({
 			`${tunnel.url.replace(/\/+$/, "")}${new URL(app.apiURL).pathname.replace(/\/+$/, "")}/`,
 		).toString();
 		output.note(callbackUrl, "Callback URL");
-		const interrupt = watchInterrupt();
-		const { signal } = interrupt;
+		reportCancel({ state: "Stopped listening." });
 
 		let lastEventId: string | undefined;
 		let dropped = false;
 		let failures = 0;
+		let downSince = 0;
 		let listening = false;
-		try {
+		{
 			while (!signal.aborted) {
 				const reconnecting = dropped;
 				let delivered = false;
@@ -497,25 +536,26 @@ export default defineCommand({
 
 				if (!dropped) {
 					dropped = true;
-					output.warn("Connection to the app dropped. Reconnecting.");
+					downSince = Date.now();
+					output.warn(MISSED_EVENTS_WARNING);
 				}
 				if (reconnecting && !delivered) failures += 1;
-				if (failures >= reconnect.attempts) {
+				if (Date.now() - downSince >= reconnect.giveUpMs) {
 					throw new CliError({
 						reason: "stream_closed",
-						message: `Lost the connection to the app. The event stream stayed closed through ${reconnect.attempts} reconnect attempts.`,
+						message: lostConnection(reconnect, "event stream"),
 						fix: {
 							text: "Start the dev server, then run:",
 							command: app.rerun,
 						},
 					});
 				}
-				await sleep(reconnect.delayMs, undefined, { signal }).catch(() => {});
+				await sleep(backoffMs(reconnect, failures), undefined, {
+					signal,
+				}).catch(() => {});
 			}
-		} finally {
-			interrupt.release();
 		}
 
-		throw canceled("Stopped listening.");
+		return stopped();
 	},
 });

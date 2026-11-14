@@ -12,6 +12,7 @@ import {
 	readJson,
 	shorten,
 } from "../core/dev-app";
+import { formatDuration } from "../core/duration";
 import { CliError } from "../core/errors";
 import type { Output } from "../core/output";
 import { plain } from "../core/redact";
@@ -201,13 +202,28 @@ const report = (output: Output, event: ApiEvent, delivery: Delivery): void => {
 	);
 };
 
+export interface ReconnectPolicy {
+	baseMs: number;
+	maxMs: number;
+	giveUpMs: number;
+}
+
+export const backoffMs = (policy: ReconnectPolicy, failures: number): number =>
+	Math.min(policy.baseMs * 2 ** failures, policy.maxMs);
+
+export const MISSED_EVENTS_WARNING =
+	"Connection to the app dropped. Events sent while it is down can be missed. Reconnecting.";
+
+export const lostConnection = (policy: ReconnectPolicy, what: string): string =>
+	`Lost the connection to the app. The ${what} stayed unreachable for ${formatDuration(policy.giveUpMs)}.`;
+
 export const forwardEvents = async (input: {
 	app: DevApp;
 	output: Output;
 	target: string;
 	secret: string;
 	signal: AbortSignal;
-	reconnect: { delayMs: number; attempts: number };
+	reconnect: ReconnectPolicy;
 }): Promise<void> => {
 	const { app, output, target, secret, signal, reconnect } = input;
 	let newest: EventPage;
@@ -227,6 +243,7 @@ export const forwardEvents = async (input: {
 		output.print(JSON.stringify({ event: "listening", forwardTo: target }));
 
 	let failures = 0;
+	let downSince = 0;
 	let after = cursor;
 	while (!signal.aborted) {
 		let page: EventPage;
@@ -242,18 +259,22 @@ export const forwardEvents = async (input: {
 			if (signal.aborted) return;
 			if (!(error instanceof CliError) || error.reason !== "app_unreachable")
 				throw error;
-			if (failures === 0)
-				output.warn("Connection to the app dropped. Reconnecting.");
+			if (failures === 0) {
+				downSince = Date.now();
+				output.warn(MISSED_EVENTS_WARNING);
+			}
 			failures += 1;
-			if (failures >= reconnect.attempts) {
+			if (Date.now() - downSince >= reconnect.giveUpMs) {
 				throw new CliError({
 					reason: "stream_closed",
-					message: `Lost the connection to the app. The event list stayed unreachable through ${reconnect.attempts} attempts.`,
+					message: lostConnection(reconnect, "event list"),
 					rows: error.rows,
 					fix: { text: "Start the dev server, then run:", command: app.rerun },
 				});
 			}
-			await sleep(reconnect.delayMs, undefined, { signal }).catch(() => {});
+			await sleep(backoffMs(reconnect, failures - 1), undefined, {
+				signal,
+			}).catch(() => {});
 			continue;
 		}
 		if (failures > 0) {

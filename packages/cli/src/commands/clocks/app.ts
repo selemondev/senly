@@ -2,6 +2,7 @@ import { relative } from "node:path";
 
 import { TestClockStatus } from "@senly/shared";
 
+import { requireMatchingCore } from "../../core/app-version";
 import { discoverConfig } from "../../core/config";
 import {
 	callApp,
@@ -11,7 +12,7 @@ import {
 } from "../../core/dev-app";
 import { CliError, type Row } from "../../core/errors";
 import type { Output } from "../../core/output";
-import { quote } from "../../core/runner";
+import { cli, quote } from "../../core/runner";
 import type { ArgsDef, OptionsDef } from "../../framework/command";
 import { t } from "../../framework/schema";
 import {
@@ -100,6 +101,7 @@ export const connect = async (
 		});
 	}
 	const app = resolveDevApp(loaded, { url: target.options.url, rerun });
+	await requireMatchingCore(target.cwd, app.rerun);
 	target.output.rows([
 		["Billing file", relative(target.cwd, loaded.path) || loaded.path],
 		["App", app.origin],
@@ -130,7 +132,24 @@ export const clockRequest = async <T>(
 	init: { method: "GET" | "POST" | "DELETE"; body?: object },
 	known: ClockErrorContext = {},
 ): Promise<T> => {
-	const response = await callApp(app, path, init);
+	const id = known.test_clock_id;
+	const response = await callApp(app, path, {
+		...init,
+		inFlight: {
+			state:
+				id === undefined
+					? "The request was sent, so the app may have changed a test clock."
+					: `The request was sent, so the app may have changed test clock ${id}.`,
+			fix: {
+				text: "Check with:",
+				command:
+					id === undefined
+						? cli("clocks", "list")
+						: cli("clocks", "inspect", id),
+			},
+			data: id === undefined ? {} : { clock: id },
+		},
+	});
 	const body = await readJson(response);
 	if (!response.ok) throw clockApiError(response, body, app.rerun, known);
 	// SAFETY: a 2xx from Senly's test clock routes carries the documented resource.

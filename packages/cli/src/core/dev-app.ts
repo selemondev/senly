@@ -2,6 +2,7 @@ import type { AgentGuidance } from "@senly/core/errors";
 import { tunnelEventsToken } from "@senly/core/security";
 import type { TunnelStatus } from "@senly/machines/tunnel/tunnel.machine";
 
+import { type CancelReport, reportCancel, withRunSignal } from "./abort";
 import type { LoadedConfig } from "./config";
 import { CliError } from "./errors";
 import type { Output } from "./output";
@@ -105,21 +106,39 @@ export const callApp = async (
 		body?: object;
 		headers?: Record<string, string>;
 		signal?: AbortSignal;
+		inFlight?: CancelReport;
 	} = {},
 ): Promise<Response> => {
+	const signal = withRunSignal(init.signal);
+	const method = init.method ?? "GET";
+	const inFlight = init.inFlight ?? {
+		state: `The ${method} ${path} request was sent, so the app may have applied it.`,
+	};
+	if (method !== "GET") reportCancel(inFlight);
 	const headers = new Headers(init.headers);
 	if (app.secret)
 		headers.set("authorization", `Bearer ${tunnelEventsToken(app.secret)}`);
 	if (init.body !== undefined) headers.set("content-type", "application/json");
 	try {
-		return await fetch(`${app.apiURL}${path}`, {
-			method: init.method ?? "GET",
+		const response = await fetch(`${app.apiURL}${path}`, {
+			method,
 			headers,
 			body: init.body === undefined ? undefined : JSON.stringify(init.body),
-			signal: init.signal,
+			signal,
 		});
+		if (method !== "GET") {
+			reportCancel(
+				response.ok
+					? {
+							...inFlight,
+							state: `The app applied the ${method} ${path} request.`,
+						}
+					: undefined,
+			);
+		}
+		return response;
 	} catch (error) {
-		if (init.signal?.aborted) throw error;
+		if (signal.aborted) throw error;
 		const cause =
 			error instanceof Error && error.cause !== undefined ? error.cause : error;
 		throw new CliError({
