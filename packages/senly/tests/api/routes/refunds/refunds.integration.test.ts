@@ -72,7 +72,10 @@ describe.skipIf(skip !== null)(
 			vi.stubEnv("DARAJA_SECURITY_CREDENTIAL", "credential");
 			kit = await createTestDatabase();
 			context = {
-				options: { version: "2026-08-27" },
+				options: {
+					version: "2026-08-27",
+					redis: { get: async () => null, set: async () => "OK" },
+				},
 				version: "2026-08-27",
 				appName: "test",
 				baseURL: "https://merchant.example.com",

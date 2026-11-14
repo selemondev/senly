@@ -18,7 +18,7 @@ import {
 	UsageAggregation,
 } from "@senly/shared";
 import { uuidv7 } from "uuidv7";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
 import { createRefund, processRefund } from "@/core/api/routes/refunds/index";
@@ -117,7 +117,10 @@ const failureCode = (reason: unknown): string => {
 };
 
 const bind = (runtime: DatabaseRuntime, queues: InternalQueues): Backend => {
-	const options = { version: DEFAULT_VERSION } as unknown as SenlyOptions;
+	const options = {
+		version: DEFAULT_VERSION,
+		redis: { get: async () => null, set: async () => "OK" },
+	} as unknown as SenlyOptions;
 	const adapter = drizzleAdapter(runtime)(options) as DBAdapter<SenlyOptions>;
 	const internal = createInternalAdapter(adapter);
 	const context = {
@@ -146,6 +149,8 @@ describeLive("billing flows behave the same on MySQL and PostgreSQL", () => {
 	const backends = {} as Record<DialectName, Backend>;
 
 	beforeAll(async () => {
+		vi.stubEnv("DARAJA_INITIATOR_NAME", "testapi");
+		vi.stubEnv("DARAJA_SECURITY_CREDENTIAL", "credential");
 		[pg, mysql, redis] = await Promise.all([
 			createTestDatabase(),
 			createMySQLHarness(),
@@ -178,6 +183,7 @@ describeLive("billing flows behave the same on MySQL and PostgreSQL", () => {
 	}, 240_000);
 
 	afterAll(async () => {
+		vi.unstubAllEnvs();
 		await Promise.allSettled(
 			queues.flatMap((set) => Object.values(set).map((queue) => queue.close())),
 		);
