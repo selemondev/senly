@@ -68,6 +68,7 @@ export {
 } from "./audit-log.schema";
 export {
 	type BenefitCreateRequest,
+	type BenefitGrantCreateRequest,
 	type BenefitGrantListRequest,
 	type BenefitGrantListResponse,
 	type BenefitGrantResponse,
@@ -77,6 +78,7 @@ export {
 	type BenefitTypeName,
 	type BenefitUpdateRequest,
 	benefitCreateSchema,
+	benefitGrantCreateSchema,
 	benefitGrantListResponseSchema,
 	benefitGrantListSchema,
 	benefitGrantResponseSchema,

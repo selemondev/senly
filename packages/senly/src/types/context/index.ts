@@ -1387,9 +1387,14 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 			status: BenefitGrantStatus;
 			granted_at?: Date | null;
 			revoked_at?: Date | null;
+			expires_at?: Date | null;
 			error?: string | null;
 		},
 	): Promise<BenefitGrantResponse | null>;
+	findBenefitGrantsDueForExpiry(
+		before: Date,
+		limit: number,
+	): Promise<BenefitGrantResponse[]>;
 	findGrantedBenefitGrantsForScope(
 		customer_id: string,
 		subscription_id: string,

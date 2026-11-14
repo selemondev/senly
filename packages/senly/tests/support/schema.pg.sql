@@ -1421,6 +1421,7 @@ create table "benefit_grants" (
   "status" "benefit_grant_status" not null default 'PENDING',
   "granted_at" timestamp(6) with time zone,
   "revoked_at" timestamp(6) with time zone,
+  "expires_at" timestamp(6) with time zone,
   "properties" jsonb not null default '{}'::jsonb,
   "error" text collate pg_catalog.ucs_basic,
   "metadata" jsonb,
@@ -1430,6 +1431,7 @@ create table "benefit_grants" (
   constraint "benefit_grants_revoked_at_check" check ((("status" = 'REVOKED') != true) OR (("revoked_at" is not null))),
   constraint "senly_domain_dbac7179" check ("granted_at" is null or (isfinite("granted_at") and "granted_at" >= '1000-01-01 00:00:00.000000+00' and "granted_at" <= '9999-12-31 23:59:59.499999+00')),
   constraint "senly_domain_66021e32" check ("revoked_at" is null or (isfinite("revoked_at") and "revoked_at" >= '1000-01-01 00:00:00.000000+00' and "revoked_at" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "senly_domain_a304b78c" check ("expires_at" is null or (isfinite("expires_at") and "expires_at" >= '1000-01-01 00:00:00.000000+00' and "expires_at" <= '9999-12-31 23:59:59.499999+00')),
   constraint "senly_domain_f8906178" check ("created_at" is null or (isfinite("created_at") and "created_at" >= '1000-01-01 00:00:00.000000+00' and "created_at" <= '9999-12-31 23:59:59.499999+00')),
   constraint "senly_domain_b22920c1" check ("updated_at" is null or (isfinite("updated_at") and "updated_at" >= '1000-01-01 00:00:00.000000+00' and "updated_at" <= '9999-12-31 23:59:59.499999+00'))
 );
@@ -1440,9 +1442,13 @@ create index "benefit_grants_benefit_idx" on "benefit_grants" ("benefit_id");
 
 create index "benefit_grants_subscription_idx" on "benefit_grants" ("subscription_id");
 
+create index "benefit_grants_expires_idx" on "benefit_grants" ("expires_at");
+
 create unique index "benefit_grants_subscription_scoped_idx" on "benefit_grants" ("benefit_id", "customer_id", "subscription_id") where "subscription_id" is not null;
 
 create unique index "benefit_grants_payment_scoped_idx" on "benefit_grants" ("benefit_id", "customer_id", "payment_intent_id") where "subscription_id" is null;
+
+create unique index "benefit_grants_manual_scoped_idx" on "benefit_grants" ("benefit_id", "customer_id") where ("subscription_id" is null) AND ("payment_intent_id" is null);
 
 create table "license_keys" (
   "id" uuid not null primary key,

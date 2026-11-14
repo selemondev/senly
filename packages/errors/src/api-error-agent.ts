@@ -1323,6 +1323,14 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		"Retry only failed grants.",
 		"/customers/:id/state",
 	),
+	BENEFIT_GRANT_NOT_GRANTED: settled(
+		"Revoke only granted grants; a pending or failed grant holds no access.",
+		"/benefit_grants/:id",
+	),
+	BENEFIT_GRANT_EXPIRY_IN_PAST: refusal(
+		"Send expires_at as a Unix time in seconds later than now, or leave it out for a grant with no end date.",
+		"Send the request again with a later expires_at.",
+	),
 	BENEFIT_GRANT_NOT_REVOKED: settled(
 		"Grant again only revoked grants.",
 		"/customers/:id/state",

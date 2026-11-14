@@ -15,7 +15,7 @@ import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-ide
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { runWithTransaction } from "@/core/context";
 import { now } from "@/core/context/clock";
-import { stripPrefix } from "@/core/db/utils";
+import { addPrefix, stripPrefix } from "@/core/db/utils";
 import { isUniqueConstraintViolation } from "@/core/idempotency";
 import { dispatchPluginLifecycleHook } from "@/core/plugins/runtime";
 import { enqueueEmail } from "@/core/queue/queues/jobs";
@@ -46,6 +46,7 @@ type GrantPurchaseInput = {
 	benefitIds?: string[];
 	subscriptionId?: string | null;
 	paymentIntentId?: string | null;
+	manual?: { expiresAt: Date | null };
 };
 
 type RevokeScopeInput = {
@@ -378,6 +379,7 @@ export const grantBenefitsForPurchase = async (
 								{
 									status: BenefitGrantStatus.GRANTED,
 									granted_at: now(),
+									expires_at: input.manual?.expiresAt ?? null,
 									error: null,
 								},
 							);
@@ -436,7 +438,7 @@ export const grantBenefitsForPurchase = async (
 		}
 	}
 
-	if (grantedSomethingNew) {
+	if (grantedSomethingNew && !input.manual) {
 		try {
 			await enqueueBenefitsReadyEmail(ctx, input.customerId);
 		} catch {
@@ -620,3 +622,117 @@ export const revokeBenefitsForRefundedPayment = async (
 		}
 		return revoked;
 	});
+
+export const grantBenefitManually = async (
+	ctx: GrantContext,
+	input: { benefitId: string; customerId: string; expiresAt: Date | null },
+): Promise<BenefitGrantResponse> => {
+	const benefit = await ctx.internalAdapter.findBenefitById(input.benefitId);
+	if (!benefit) {
+		throw new ApiError(
+			`Benefit ${addPrefix("benefits", input.benefitId)} not found`,
+			"BENEFIT_NOT_FOUND",
+			404,
+		);
+	}
+	const customer = await ctx.internalAdapter.findCustomerById(input.customerId);
+	if (!customer) {
+		throw new ApiError(
+			`Customer ${addPrefix("customers", input.customerId)} not found`,
+			"CUSTOMER_NOT_FOUND",
+			404,
+		);
+	}
+	if (input.expiresAt && input.expiresAt.getTime() <= now().getTime()) {
+		throw new ApiError(
+			"expires_at must be in the future",
+			"BENEFIT_GRANT_EXPIRY_IN_PAST",
+			400,
+		);
+	}
+
+	const existing = await ctx.internalAdapter.findBenefitGrantByScope(
+		benefit.id,
+		customer.id,
+		null,
+		null,
+	);
+	if (existing?.status === BenefitGrantStatus.GRANTED) {
+		throw new ApiError(
+			`Customer ${customer.id} already holds benefit ${benefit.id} by hand`,
+			"BENEFIT_GRANT_ALREADY_GRANTED",
+			409,
+		);
+	}
+
+	await grantBenefitsForPurchase(ctx, {
+		customerId: customer.id,
+		benefitIds: [benefit.id],
+		manual: { expiresAt: input.expiresAt },
+	});
+
+	const grant = await ctx.internalAdapter.findBenefitGrantByScope(
+		benefit.id,
+		customer.id,
+		null,
+		null,
+	);
+	if (!grant) {
+		throw new ApiError(
+			`Benefit ${benefit.id} could not be granted to customer ${customer.id}`,
+			"BENEFIT_GRANT_ALREADY_GRANTED",
+			409,
+		);
+	}
+	return grant;
+};
+
+export const revokeBenefitGrantManually = async (
+	ctx: GrantContext,
+	grantId: string,
+): Promise<BenefitGrantResponse> => {
+	const grant = await ctx.internalAdapter.findBenefitGrantById(grantId);
+	if (!grant) {
+		throw new ApiError(
+			`Benefit grant ${grantId} not found`,
+			"BENEFIT_GRANT_NOT_FOUND",
+			404,
+		);
+	}
+	if (grant.status === BenefitGrantStatus.REVOKED) {
+		throw new ApiError(
+			`Benefit grant ${grant.id} is already revoked`,
+			"BENEFIT_GRANT_ALREADY_REVOKED",
+			409,
+		);
+	}
+	if (grant.status !== BenefitGrantStatus.GRANTED) {
+		throw new ApiError(
+			`Benefit grant ${grant.id} is ${grant.status} and holds no access to revoke`,
+			"BENEFIT_GRANT_NOT_GRANTED",
+			409,
+		);
+	}
+	const revoked = await revokeGrant(ctx, grant);
+	if (!revoked) {
+		throw new ApiError(
+			`Benefit grant ${grant.id} is already revoked`,
+			"BENEFIT_GRANT_ALREADY_REVOKED",
+			409,
+		);
+	}
+	await announceRevokedGrant(ctx, revoked);
+	return revoked;
+};
+
+export const expireDueBenefitGrants = async (
+	ctx: GrantContext,
+	limit: number,
+): Promise<number> => {
+	const due = await ctx.internalAdapter.findBenefitGrantsDueForExpiry(
+		now(),
+		limit,
+	);
+	await revokeGrants(ctx, due);
+	return due.length;
+};

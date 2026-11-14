@@ -32,6 +32,10 @@ const customerStateGrantSchema = z.object({
 			kind: z.literal("payment"),
 			payment_intent_id: PaymentIntentIdSchema,
 		}),
+		z.object({
+			kind: z.literal("manual"),
+			expires_at: TimestampSchema.nullable(),
+		}),
 	]),
 });
 

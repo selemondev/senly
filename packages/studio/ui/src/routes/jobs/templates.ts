@@ -442,6 +442,12 @@ export const SUBSCRIPTION_TEMPLATES = [
 		data: { type: "meter_credit_expiry_check" },
 	},
 	{
+		id: "benefit_grant_expiry_check",
+		label: "Expire due benefit grants",
+		name: "expire-benefit-grants",
+		data: { type: "benefit_grant_expiry_check" },
+	},
+	{
 		id: "meter_usage_rebuild",
 		label: "Rebuild meter usage",
 		name: "meter:usage_rebuild",

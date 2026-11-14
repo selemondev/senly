@@ -44,7 +44,8 @@ export type CustomerStateGrant = {
 				current_period_end: number;
 				cancel_at_period_end: boolean;
 		  }
-		| { kind: "payment"; payment_intent_id: string };
+		| { kind: "payment"; payment_intent_id: string }
+		| { kind: "manual"; expires_at: number | null };
 };
 
 type Base = {

@@ -715,6 +715,10 @@ const customerStateGrantSchema = z.object({
 			kind: z.literal("payment"),
 			paymentIntentId: z.string(),
 		}),
+		z.object({
+			kind: z.literal("manual"),
+			expiresAt: z.string().nullable(),
+		}),
 	]),
 });
 export type CustomerStateGrant = z.infer<typeof customerStateGrantSchema>;

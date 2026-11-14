@@ -44,6 +44,11 @@ export const benefitGrantSchema: any = pgTable(
 			withTimezone: true,
 			mode: "date",
 		}),
+		expiresAt: timestamp("expires_at", {
+			precision: 6,
+			withTimezone: true,
+			mode: "date",
+		}),
 		properties: jsonb("properties").notNull().default({}),
 		error: text("error"),
 		metadata: jsonb("metadata"),
@@ -89,12 +94,20 @@ export const benefitGrantSchema: any = pgTable(
 		),
 		index("benefit_grants_benefit_idx").on(table.benefitId),
 		index("benefit_grants_subscription_idx").on(table.subscriptionId),
+		index("benefit_grants_expires_idx").on(table.expiresAt),
 		uniqueIndex("benefit_grants_subscription_scoped_idx")
 			.on(table.benefitId, table.customerId, table.subscriptionId)
 			.where(sql.raw('"subscription_id" IS NOT NULL')),
 		uniqueIndex("benefit_grants_payment_scoped_idx")
 			.on(table.benefitId, table.customerId, table.paymentIntentId)
 			.where(sql.raw('"subscription_id" IS NULL')),
+		uniqueIndex("benefit_grants_manual_scoped_idx")
+			.on(table.benefitId, table.customerId)
+			.where(
+				sql.raw(
+					'("subscription_id" IS NULL) AND ("payment_intent_id" IS NULL)',
+				),
+			),
 		check(
 			"benefit_grants_granted_at_check",
 			sql.raw(

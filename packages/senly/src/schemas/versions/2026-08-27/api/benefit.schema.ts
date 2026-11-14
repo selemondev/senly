@@ -297,6 +297,7 @@ export const benefitGrantResponseSchema = z.object({
 	status: BenefitGrantStatusSchema,
 	granted_at: TimestampSchema.nullable(),
 	revoked_at: TimestampSchema.nullable(),
+	expires_at: TimestampSchema.nullable(),
 	properties: z.record(z.string(), z.unknown()),
 	error: z.string().nullable(),
 	metadata: MetadataSchema.nullable(),
@@ -306,6 +307,16 @@ export const benefitGrantResponseSchema = z.object({
 
 export const benefitGrantRetrieveRequestSchema = z.object({
 	id: BenefitGrantIdSchema,
+});
+
+export const benefitGrantCreateSchema = z.object({
+	benefit_id: BenefitIdSchema,
+	customer_id: CustomerIdSchema,
+	expires_at: TimestampSchema.positive()
+		.describe(
+			"Unix time in seconds when the grant revokes itself. Omit it for a grant with no end date.",
+		)
+		.optional(),
 });
 
 export const benefitGrantListSchema = z
@@ -353,6 +364,9 @@ export type ProductBenefitAttachRequest = z.infer<
 export type BenefitResponse = z.infer<typeof benefitResponseSchema>;
 export type BenefitListResponse = z.infer<typeof benefitListResponseSchema>;
 export type BenefitGrantResponse = z.infer<typeof benefitGrantResponseSchema>;
+export type BenefitGrantCreateRequest = z.infer<
+	typeof benefitGrantCreateSchema
+>;
 export type BenefitGrantListRequest = z.infer<typeof benefitGrantListSchema>;
 export type BenefitGrantListResponse = z.infer<
 	typeof benefitGrantListResponseSchema

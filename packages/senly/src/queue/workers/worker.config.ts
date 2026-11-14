@@ -28,6 +28,7 @@ import {
 } from "@/core/api/routes/providers/daraja-c2b";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
+import { expireDueBenefitGrants } from "@/core/benefits/grant-service";
 import { sweepExpiredCheckoutSessions } from "@/core/checkout/expire-session";
 import {
 	DARAJA_BREAKER_RESET_MS,
@@ -964,6 +965,11 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 							deps.context,
 							internalAdapter,
 							adapter,
+							SCHEDULED_CHECK_BATCH_LIMIT,
+						);
+					case "benefit_grant_expiry_check":
+						return expireDueBenefitGrants(
+							deps.context,
 							SCHEDULED_CHECK_BATCH_LIMIT,
 						);
 					case "meter_usage_rebuild":
