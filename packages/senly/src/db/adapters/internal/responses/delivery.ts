@@ -1,10 +1,10 @@
-import type { EmailDeliveryStatus } from "@senly/shared";
-import {
+import type {
+	EmailDeliveryStatus,
 	ProviderCallbackKind,
 	ProviderCallbackOutcome,
 	WebhookEndpointDisabledReason,
-	WebhookEventShape,
 } from "@senly/shared";
+import { WebhookEventShape } from "@senly/shared";
 import * as z from "zod";
 
 import type {

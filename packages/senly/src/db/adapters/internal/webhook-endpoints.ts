@@ -1,4 +1,5 @@
-import { EventsEnum, WebhookEndpointDisabledReason } from "@senly/shared";
+import type { EventsEnum } from "@senly/shared";
+import { WebhookEndpointDisabledReason } from "@senly/shared";
 
 import { runWithTransaction } from "@/core/context";
 import { realClock } from "@/core/context/clock";

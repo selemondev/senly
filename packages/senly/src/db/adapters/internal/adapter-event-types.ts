@@ -1,5 +1,5 @@
 import type { PaymentError } from "@senly/errors/types";
-import { EventsEnum, WebhookEndpointDisabledReason } from "@senly/shared";
+import type { EventsEnum, WebhookEndpointDisabledReason } from "@senly/shared";
 
 import type {
 	CheckoutSessionResponse,

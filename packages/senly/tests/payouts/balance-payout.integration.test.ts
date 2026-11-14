@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { ApiError } from "@senly/errors";
+import type { ApiError } from "@senly/errors";
 import { LedgerAccount, PayoutStatus } from "@senly/shared";
 import {
 	afterAll,
