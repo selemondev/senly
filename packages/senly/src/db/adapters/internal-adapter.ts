@@ -29,6 +29,7 @@ import type {
 	CheckoutSessionMode,
 	Currency,
 	Discount,
+	EmailDeliveryStatus,
 	Price,
 	Product,
 	Providers,
@@ -153,6 +154,7 @@ import type {
 	CustomerCreate as PublicCustomerCreate,
 	CustomerDeleteResponse,
 	CustomerListResponse,
+	EmailDeliveryResponse,
 	EntitlementOverrideResponse,
 	CustomerResponse as PublicCustomerResponse,
 	CustomerUpdate,
@@ -301,6 +303,7 @@ import type {
 	DbCustomerMeterCreditRemainder,
 	DbDiscount,
 	DbDiscountRedemption,
+	DbEmailDelivery,
 	DbEvent,
 	DbIdempotencyRecord,
 	DbInvoice,
@@ -2426,6 +2429,21 @@ const webhookEndpointSigningState = (
 	failing_since: result.failing_since ?? null,
 	consecutive_failures: result.consecutive_failures ?? 0,
 	throttled_until: result.throttled_until ?? null,
+});
+
+const emailDeliveryResponse = (
+	result: DbEmailDelivery,
+): EmailDeliveryResponse => ({
+	id: addPrefix("email_deliveries", result.id),
+	object: "email_delivery" as const,
+	customer_id: addPrefix("customers", result.customer_id),
+	type: result.type,
+	recipient: result.recipient,
+	provider: result.provider,
+	provider_message_id: result.provider_message_id,
+	status: result.status as EmailDeliveryStatus,
+	error: result.error,
+	created_at: Math.floor(result.created_at.getTime() / 1000),
 });
 
 const webhookDeliveryResponse = (result: DbWebhookDelivery) => ({
@@ -15555,6 +15573,32 @@ export const createInternalAdapter = (
 				},
 			);
 			return results.map(webhookDeliveryResponse);
+		},
+
+		createEmailDelivery: async (input) => {
+			const result = await create("email_deliveries", {
+				...input,
+				created_at: createTimestampPair().created_at,
+			});
+			return emailDeliveryResponse(result);
+		},
+
+		listEmailDeliveries: async (limit, startingAfter, endingBefore, where) => {
+			const filters: Where[] = [];
+			if (where?.customer_id)
+				filters.push({ field: "customer_id", value: where.customer_id });
+			if (where?.type) filters.push({ field: "type", value: where.type });
+			if (where?.status) filters.push({ field: "status", value: where.status });
+			const { rows, hasMore } = await cursorPage("email_deliveries", filters, {
+				limit,
+				startingAfter,
+				endingBefore,
+			});
+			return {
+				object: "list" as const,
+				data: rows.map(emailDeliveryResponse),
+				has_more: hasMore,
+			};
 		},
 
 		createProviderCallback: async (input) => {

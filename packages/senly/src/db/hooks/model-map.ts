@@ -29,6 +29,8 @@ import type {
 	DbCheckoutSessionLineItemInsert,
 	DbCreditNote,
 	DbCreditNoteInsert,
+	DbEmailDelivery,
+	DbEmailDeliveryInsert,
 	DbCustomer,
 	DbCustomerBalanceTransaction,
 	DbCustomerBalanceTransactionInsert,
@@ -259,6 +261,11 @@ export type ModelMap = {
 		select: DbCreditNote;
 		insert: DbCreditNoteInsert;
 		update: DefaultUpdate<DbCreditNoteInsert>;
+	};
+	email_deliveries: {
+		select: DbEmailDelivery;
+		insert: DbEmailDeliveryInsert;
+		update: DefaultUpdate<DbEmailDeliveryInsert>;
 	};
 	invoice_number_sequences: {
 		select: DbInvoiceNumberSequence;

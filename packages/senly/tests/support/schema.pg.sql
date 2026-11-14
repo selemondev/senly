@@ -101,6 +101,8 @@ create type "credit_note_outcome" as enum ('REDUCE_AMOUNT_DUE', 'REFUND', 'CUSTO
 
 create type "credit_note_reason" as enum ('DUPLICATE', 'FRAUDULENT', 'ORDER_CHANGE', 'PRODUCT_UNSATISFACTORY', 'OTHER');
 
+create type "email_delivery_status" as enum ('sent', 'failed');
+
 create table "customers" (
   "id" uuid not null primary key,
   "payment_method_id" text collate pg_catalog.ucs_basic,
@@ -2102,3 +2104,20 @@ alter table "usage_alerts" add constraint "usage_alerts_meter_fk" foreign key ("
 alter table "usage_alerts" add constraint "usage_alerts_subscription_item_fk" foreign key ("subscription_item_id") references "subscription_items" ("id") on delete cascade;
 
 alter table "benefit_portal_sessions" add constraint "benefit_portal_sessions_customer_id_customers_id_fk_0" foreign key ("customer_id") references "customers" ("id") on delete restrict;
+
+create table "email_deliveries" (
+  "id" uuid not null primary key,
+  "customer_id" uuid not null,
+  "type" varchar(64) collate pg_catalog.ucs_basic not null,
+  "recipient" varchar(320) collate pg_catalog.ucs_basic not null,
+  "provider" varchar(64) collate pg_catalog.ucs_basic,
+  "provider_message_id" varchar(255) collate pg_catalog.ucs_basic,
+  "status" "email_delivery_status" not null,
+  "error" text collate pg_catalog.ucs_basic,
+  "created_at" timestamp(6) with time zone not null default statement_timestamp(),
+  constraint "senly_domain_0a381706" check ("created_at" is null or (isfinite("created_at") and "created_at" >= '1000-01-01 00:00:00.000000+00' and "created_at" <= '9999-12-31 23:59:59.499999+00'))
+);
+
+create index "email_deliveries_customer_idx" on "email_deliveries" ("customer_id", "created_at");
+
+alter table "email_deliveries" add constraint "email_deliveries_customer_fk" foreign key ("customer_id") references "customers" ("id") on delete restrict;

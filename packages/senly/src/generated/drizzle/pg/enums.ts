@@ -314,3 +314,8 @@ export const creditNoteReason = pgEnum("credit_note_reason", [
 	"PRODUCT_UNSATISFACTORY",
 	"OTHER",
 ]);
+
+export const emailDeliveryStatus = pgEnum("email_delivery_status", [
+	"sent",
+	"failed",
+]);

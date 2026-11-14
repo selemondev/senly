@@ -66,5 +66,6 @@ export default defineTableVersionManifest({
 		"usage_alerts",
 		"payment_links",
 		"credit_notes",
+		"email_deliveries",
 	],
 });

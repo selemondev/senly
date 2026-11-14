@@ -16,6 +16,7 @@ import type {
 	CheckoutSessionMode,
 	CheckoutSessionStatus,
 	Currency,
+	EmailDeliveryStatus,
 	InvoiceStatus,
 	LicenseKeyStatus,
 	Model,
@@ -110,6 +111,7 @@ import type {
 	DiscountRedemptionResponse,
 	DiscountResponse,
 	DiscountUpdateRequest,
+	EmailDeliveryResponse,
 	EntitlementOverrideResponse,
 	EventListResponse,
 	EventResponse,
@@ -2321,6 +2323,29 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		before: Date,
 		limit: number,
 	): Promise<WebhookDeliveryResponse[]>;
+	createEmailDelivery(input: {
+		customer_id: string;
+		type: string;
+		recipient: string;
+		provider: string | null;
+		provider_message_id: string | null;
+		status: EmailDeliveryStatus;
+		error: string | null;
+	}): Promise<EmailDeliveryResponse>;
+	listEmailDeliveries(
+		limit: number | undefined,
+		starting_after: string | undefined,
+		ending_before: string | undefined,
+		where?: {
+			customer_id?: string;
+			type?: string;
+			status?: EmailDeliveryStatus;
+		},
+	): Promise<{
+		object: "list";
+		data: EmailDeliveryResponse[];
+		has_more: boolean;
+	}>;
 	createProviderCallback(
 		input: ProviderCallbackInsert,
 	): Promise<{ id: string }>;

@@ -335,6 +335,11 @@ export enum ProviderCallbackOutcome {
 	INTERIM_RESULT = "interim_result",
 }
 
+export enum EmailDeliveryStatus {
+	SENT = "sent",
+	FAILED = "failed",
+}
+
 export enum CheckoutSessionMode {
 	PAYMENT = "PAYMENT",
 	SUBSCRIPTION = "SUBSCRIPTION",
