@@ -4,7 +4,7 @@ import { BILLING_FILE_CANDIDATES } from "@senly/shared";
 import { createJiti } from "jiti";
 
 import { CliError } from "./errors";
-import { exists, readEnvFiles } from "./project";
+import { exists, readEnvEntries } from "./project";
 import { cli } from "./runner";
 
 export interface LoadedConfig {
@@ -21,6 +21,7 @@ export interface LoadedConfig {
 	};
 	basePath: string;
 	baseURL: string | undefined;
+	envOrigins: Record<string, string>;
 }
 
 export const CANDIDATES = BILLING_FILE_CANDIDATES;
@@ -70,8 +71,11 @@ export const discoverConfig = async (opts: {
 	const path = await findConfig(cwd, opts.config);
 	const shown = relative(cwd, path) || path;
 
-	for (const [key, value] of Object.entries(await readEnvFiles(cwd))) {
-		process.env[key] ??= value;
+	const envOrigins: Record<string, string> = {};
+	for (const [key, entry] of Object.entries(await readEnvEntries(cwd))) {
+		if (process.env[key] !== undefined) continue;
+		process.env[key] = entry.value;
+		envOrigins[key] = entry.file;
 	}
 
 	const tsconfig = join(cwd, "tsconfig.json");
@@ -120,5 +124,6 @@ export const discoverConfig = async (opts: {
 		instance,
 		basePath: instance.options.basePath || DEFAULT_BASE_PATH,
 		baseURL: instance.options.baseURL || undefined,
+		envOrigins,
 	};
 };

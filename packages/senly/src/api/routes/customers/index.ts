@@ -1555,6 +1555,16 @@ export const listCustomers = (rateLimiter: RateLimiters) =>
 									"Return only customers whose balance in cents is above this amount. balance_gt=0 lists the customers who hold credit.",
 							},
 						},
+						{
+							name: "test_clock_id",
+							in: "query",
+							required: false,
+							schema: {
+								type: "string",
+								description:
+									"Return only the customers on this test clock, such as clock_01923f3a-7c2e-7000-8000-000000000004.",
+							},
+						},
 					],
 					responses: {
 						"200": {
@@ -1625,6 +1635,7 @@ export const listCustomers = (rateLimiter: RateLimiters) =>
 				phone_number,
 				external_id,
 				balance_gt,
+				test_clock_id,
 			} = ctx.query;
 
 			try {
@@ -1637,6 +1648,7 @@ export const listCustomers = (rateLimiter: RateLimiters) =>
 						phone_number,
 						external_id,
 						balance_gt,
+						test_clock_id,
 					},
 				);
 
@@ -1665,6 +1677,7 @@ export const listCustomers = (rateLimiter: RateLimiters) =>
 								phone_number: phone_number ?? null,
 								external_id: external_id ?? null,
 								balance_gt: balance_gt ?? null,
+								test_clock_id: test_clock_id ?? null,
 							},
 						},
 					}),
@@ -1685,6 +1698,7 @@ export const listCustomers = (rateLimiter: RateLimiters) =>
 						phone_number: phone_number ?? null,
 						external_id: external_id ?? null,
 						balance_gt: balance_gt ?? null,
+						test_clock_id: test_clock_id ?? null,
 					},
 				});
 				throw error;

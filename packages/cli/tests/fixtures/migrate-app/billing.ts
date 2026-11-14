@@ -9,6 +9,7 @@ export const billing = {
 	$schema: schema,
 	options: {
 		database: {
+			options: { connectionString: process.env.SENLY_FIXTURE_DATABASE_URL },
 			query,
 			connect: async () => ({ query, release: () => undefined }),
 			end: async () => {

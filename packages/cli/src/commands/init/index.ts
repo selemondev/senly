@@ -846,7 +846,7 @@ export default defineCommand({
 			try {
 				return await withMigrationPlan(
 					"migrate",
-					{ cwd, config: migrateConfig, output, acceptDataLoss: false },
+					{ cwd, config: migrateConfig, output, dataLoss: "hold" },
 					[],
 					async (context) => {
 						const {

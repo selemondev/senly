@@ -52,6 +52,7 @@ const ENV_KEYS = [
 	"REDIS_URL",
 	"UPSTASH_REDIS_REST_URL",
 	"UPSTASH_REDIS_REST_TOKEN",
+	"DATABASE_URL",
 ];
 
 const PROVIDER_ENV = {
@@ -334,6 +335,40 @@ describe("doctor", () => {
 		expect(checks.map((check) => [check.id, check.status])).toEqual(
 			IDS.map((id) => [id, "pass"]),
 		);
+	});
+
+	it("shows the database without its password, where it came from, and warns when it isn't local", async () => {
+		const url = "postgres://app:s3cret@db.example.com:5432/app";
+		await put(".env.local", `DATABASE_URL=${url}\n`);
+		await billing(`{ database: { options: { connectionString: "${url}" } } }`);
+
+		const checks = await runChecks({
+			cwd: dir,
+			deps: { openDatabase: async () => emptyPostgres() },
+		});
+
+		const check = byId(checks, "database");
+		expect(check.detail).toBe(
+			"postgres://app@db.example.com:5432/app from DATABASE_URL in .env.local",
+		);
+		expect(check.alert).toContain("db.example.com isn't a local database");
+		expect(JSON.stringify(checks)).not.toContain("s3cret");
+	});
+
+	it("raises no warning for a local database", async () => {
+		const url = "postgres://app:s3cret@localhost:5432/app";
+		await billing(`{ database: { options: { connectionString: "${url}" } } }`);
+
+		const checks = await runChecks({
+			cwd: dir,
+			deps: { openDatabase: async () => emptyPostgres() },
+		});
+
+		const check = byId(checks, "database");
+		expect(check.detail).toBe(
+			"postgres://app@localhost:5432/app from the billing file",
+		);
+		expect(check.alert).toBeUndefined();
 	});
 
 	it("fails when both the env secret and options.secret are set", async () => {

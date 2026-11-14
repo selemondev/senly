@@ -174,16 +174,34 @@ export const parseEnv = (text: string): Record<string, string> => {
 	return env;
 };
 
-export const readEnvFiles = async (
+export interface EnvEntry {
+	value: string;
+	file: string;
+}
+
+export const readEnvEntries = async (
 	cwd: string,
-): Promise<Record<string, string>> => {
-	const env: Record<string, string> = {};
+): Promise<Record<string, EnvEntry>> => {
+	const entries: Record<string, EnvEntry> = {};
 	for (const file of ENV_FILES) {
 		const text = await readText(join(cwd, file));
-		if (text !== null) Object.assign(env, parseEnv(text));
+		if (text === null) continue;
+		for (const [key, value] of Object.entries(parseEnv(text))) {
+			entries[key] = { value, file };
+		}
 	}
-	return env;
+	return entries;
 };
+
+export const readEnvFiles = async (
+	cwd: string,
+): Promise<Record<string, string>> =>
+	Object.fromEntries(
+		Object.entries(await readEnvEntries(cwd)).map(([key, entry]) => [
+			key,
+			entry.value,
+		]),
+	);
 
 export const detectProject = async (cwd: string): Promise<Project> => {
 	const root = resolve(cwd);

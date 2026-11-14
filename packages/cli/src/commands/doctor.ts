@@ -11,6 +11,11 @@ import {
 import { diffSchema, introspect, type LiveSchema } from "@senly/schema/engine";
 
 import { type LoadedConfig, discoverConfig } from "../core/config";
+import {
+	type DatabaseTarget,
+	describeTarget,
+	nonLocalWarning,
+} from "../core/database-target";
 import { resolveDevApp, TUNNEL_KEYS } from "../core/dev-app";
 import { CliError, toCliError } from "../core/errors";
 import type { Output } from "../core/output";
@@ -49,6 +54,8 @@ export interface Check {
 	id: CheckId;
 	status: CheckStatus;
 	message: string;
+	detail?: string;
+	alert?: string;
 	fix?: string;
 }
 
@@ -59,6 +66,17 @@ export interface RedisPingInput {
 	cwd: string;
 	timeoutMs: number;
 }
+
+const withTarget = (check: Check, target: DatabaseTarget): Check => {
+	const alert = nonLocalWarning(target, "doctor reads it.");
+	return {
+		...check,
+		...(target.url === null
+			? {}
+			: { detail: `${target.url} from ${target.source}` }),
+		...(alert === null ? {} : { alert }),
+	};
+};
 
 export interface DoctorDeps {
 	openDatabase?: typeof openDatabase;
@@ -665,6 +683,11 @@ const checkDatabase = async (
 		];
 	}
 	noteRun({ database: database.dialect });
+	const target = describeTarget(
+		config.instance.options.database,
+		database.dialect,
+		config.envOrigins,
+	);
 
 	let live: LiveSchema;
 	try {
@@ -678,19 +701,25 @@ const checkDatabase = async (
 	} catch (error) {
 		database.close().catch(() => {});
 		return [
-			{
-				id: "database",
-				status: "fail",
-				message: `Couldn't reach the database: ${describeError(error)}`,
-				fix: `start the database or fix its connection settings, then rerun ${rerun()}`,
-			},
+			withTarget(
+				{
+					id: "database",
+					status: "fail",
+					message: `Couldn't reach the database: ${describeError(error)}`,
+					fix: `start the database or fix its connection settings, then rerun ${rerun()}`,
+				},
+				target,
+			),
 			skipped("schema", "the database isn't connected", notConnected),
 			skipped("endpointSecrets", "the database isn't connected", notConnected),
 			skipped("sharedEndpoints", "the database isn't connected", notConnected),
 		];
 	}
 
-	const reached = pass("database", `Connected (${database.dialect})`);
+	const reached = withTarget(
+		pass("database", `Connected (${database.dialect})`),
+		target,
+	);
 	const schemaFix = `fix the schema check, then rerun ${rerun()}`;
 	const schemaBehind: [Check, Check] = [
 		skipped("endpointSecrets", "the schema isn't up to date", schemaFix),
@@ -881,17 +910,26 @@ const TONES = { pass: "ok", warn: "warn", fail: "error" } as const;
 export const renderChecks = (checks: Check[], output: Output): void => {
 	for (const check of checks) {
 		output.rows([[TITLES[check.id], check.message]], TONES[check.status]);
+		if (check.detail !== undefined) output.rows([["", check.detail]]);
+		if (check.alert !== undefined) output.warn(check.alert);
 		if (check.fix !== undefined) output.rows([["", `Fix: ${check.fix}`]]);
 	}
 };
 
 export const checkDocument = (
 	checks: Check[],
-): { name: CheckId; status: CheckStatus; message: string; fix?: string }[] =>
-	checks.map(({ id, status, message, fix }) => ({
+): {
+	name: CheckId;
+	status: CheckStatus;
+	message: string;
+	detail?: string;
+	fix?: string;
+}[] =>
+	checks.map(({ id, status, message, detail, fix }) => ({
 		name: id,
 		status,
 		message,
+		...(detail === undefined ? {} : { detail }),
 		...(fix === undefined ? {} : { fix }),
 	}));
 

@@ -98,7 +98,9 @@ export const createOutput = (mode: Mode): Output => {
 		error: (): string => err.red(glyphs.error),
 	};
 	const rowLine = (label: string, value: string, glyph: string): void =>
-		line(`${glyph} ${label.padEnd(LABEL_WIDTH)}${value}`.trimEnd());
+		line(
+			`${glyph} ${label.padEnd(Math.max(LABEL_WIDTH, label.length + 2))}${value}`.trimEnd(),
+		);
 
 	const spinner = (): Spinner => {
 		const animate = mode.stderr.tty && mode.stderr.color && !mode.ci && !quiet;

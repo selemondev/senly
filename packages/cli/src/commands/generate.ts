@@ -3,12 +3,13 @@ import { dirname, join, relative, resolve } from "node:path";
 
 import type { MigrationPlan } from "@senly/schema/engine";
 
+import { confirmDestructive } from "../core/confirm";
 import { nextStep } from "../core/errors";
 import { cli } from "../core/runner";
-import { defineCommand } from "../framework/command";
+import { defineCommand, type Warning } from "../framework/command";
 import { t } from "../framework/schema";
 import type { SqlDialect } from "./database";
-import { confirmChange, withMigrationPlan } from "./migration";
+import { damageHeadline, renderDamage, withMigrationPlan } from "./migration";
 
 const DEFAULT_DIR = "senly/migrations";
 
@@ -79,11 +80,7 @@ export default defineCommand({
 		yes: {
 			type: "boolean",
 			short: "y",
-			summary: "Write the file without asking",
-		},
-		"accept-data-loss": {
-			type: "boolean",
-			summary: "Include changes that delete or rewrite existing data",
+			summary: "Replace an existing migration file without asking",
 		},
 		rename: {
 			type: "string",
@@ -97,7 +94,8 @@ export default defineCommand({
 		"generate --out senly/migrations/init.sql --yes",
 	],
 	notes: [
-		"Prints the migration file path on stdout. Without --yes, a terminal asks before writing; any other mode fails with exit 2.",
+		"Prints the migration file path on stdout. Replacing an existing file asks first; any other mode needs --yes.",
+		"Changes that drop or rewrite data are written to the file with a warning that lists each table and column.",
 	],
 	context: ["billing-file", "database"],
 	result: t.object({
@@ -111,7 +109,6 @@ export default defineCommand({
 		const passthrough = [
 			...(options.out === undefined ? [] : ["--out", options.out]),
 			...(options.name === undefined ? [] : ["--name", options.name]),
-			...(options["accept-data-loss"] ? ["--accept-data-loss"] : []),
 		];
 		return withMigrationPlan(
 			"generate",
@@ -119,11 +116,11 @@ export default defineCommand({
 				cwd,
 				config: options.config,
 				output,
-				acceptDataLoss: options["accept-data-loss"],
+				dataLoss: "include",
 				rename: options.rename,
 			},
 			passthrough,
-			async ({ database, plan, rerun }) => {
+			async ({ database, plan, damage, rerun, warnings }) => {
 				if (plan.upToDate) {
 					output.success("Database is up to date");
 					return {
@@ -131,7 +128,17 @@ export default defineCommand({
 							migration: { path: null, statements: [] },
 							outcome: "unchanged",
 						},
+						warnings,
 					};
+				}
+				const notices: Warning[] = [...warnings];
+				if (damage.length > 0) {
+					if (output.json) {
+						notices.push({
+							reason: "data_loss",
+							message: damageHeadline(damage),
+						});
+					} else renderDamage(output, damage);
 				}
 
 				const out = resolve(cwd, options.out ?? DEFAULT_DIR);
@@ -161,16 +168,22 @@ export default defineCommand({
 							outcome: "unchanged",
 						},
 						text: existing,
+						warnings: notices,
 					};
 				}
 
 				output.diff(file, before, content);
-				await confirmChange(
-					{ output, prompts, yes: options.yes },
-					`Write ${file}?`,
-					rerun("--yes"),
-					[file],
-				);
+				if (before !== null) {
+					await confirmDestructive(
+						{ output, prompts, yes: options.yes },
+						{
+							action: `replace ${file}`,
+							question: `Replace ${file}?`,
+							rerun: rerun("--yes"),
+							effects: [file],
+						},
+					);
+				}
 
 				await mkdir(dirname(path), { recursive: true });
 				await writeFile(path, content);
@@ -182,6 +195,7 @@ export default defineCommand({
 					},
 					text: file,
 					next: [nextStep("Apply the same changes", cli("migrate"))],
+					warnings: notices,
 				};
 			},
 		);
