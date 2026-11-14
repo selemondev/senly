@@ -196,6 +196,11 @@ describe.skipIf(skip !== null)(
 		});
 
 		it("lists newest first, naming each customer from its own row", async () => {
+			await kit.unguardedQuery(
+				["invoices"],
+				`update invoices set customer_name = 'Stale snapshot' where id = $1`,
+				[rowId(invoice("send").id)],
+			);
 			const page = await list({});
 
 			expect(ids(page)).toEqual([
@@ -226,7 +231,7 @@ describe.skipIf(skip !== null)(
 				`select customer_name from invoices where id = $1`,
 				[rowId(invoice("send").id)],
 			);
-			expect(snapshot.rows).toEqual([{ customer_name: null }]);
+			expect(snapshot.rows).toEqual([{ customer_name: "Stale snapshot" }]);
 		});
 
 		it("filters on status, customer and subscription", async () => {
