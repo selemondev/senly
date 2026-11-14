@@ -106,7 +106,8 @@ describe("result and confirmation URLs in development", () => {
 		expect(body.ResultURL).toBe(
 			`${TUNNEL}/api/billing/payment_intents/callback`,
 		);
-		expect(body.QueueTimeoutURL).toBe(
+		expect(body).not.toHaveProperty("QueueTimeoutURL");
+		expect(body.QueueTimeOutURL).toBe(
 			`${TUNNEL}/api/billing/payment_intents/callback`,
 		);
 	});

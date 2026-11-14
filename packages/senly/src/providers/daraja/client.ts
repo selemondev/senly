@@ -463,7 +463,7 @@ export const createDarajaClient = (config?: {
 			PartyA: input.party_a ?? normalizeShortCode(),
 			IdentifierType: input.identifier_type ?? "4",
 			ResultURL: urls.result_url,
-			QueueTimeoutURL: urls.timeout_url,
+			QueueTimeOutURL: urls.timeout_url,
 			Remarks: input.remarks ?? "OK",
 			Occasion: input.occasion ?? "OK",
 		};
