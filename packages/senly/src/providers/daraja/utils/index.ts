@@ -144,7 +144,7 @@ export const resolvePublicBaseUrl = (baseUrl?: string, tunnelURL?: string) => {
 export const resolveCallbackUrl = (baseUrl?: string, tunnelURL?: string) => {
 	if (isDevelopment() && !tunnelURL) {
 		throw new Error(
-			"Unable to resolve Daraja callback URL. A callback base URL is required.",
+			"Unable to resolve Daraja callback URL: the development tunnel is not connected. Check the tunnel status at GET /tunnel/status.",
 		);
 	}
 

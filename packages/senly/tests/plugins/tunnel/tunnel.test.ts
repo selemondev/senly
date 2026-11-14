@@ -39,6 +39,7 @@ const makeCtx = (baseURL = "http://localhost:3000") => {
 		appName: "My App!",
 		baseURL,
 		version: "2026-08-27",
+		options: {},
 		runtimeEvents: createRuntimeEvents(),
 		logger: {
 			info: log("info"),
@@ -280,20 +281,34 @@ describe("tunnel plugin", () => {
 		});
 	});
 
-	it("reports the error with the cause when deploying the Worker fails", async () => {
+	it("starts with one warning and an error status with the cause when Cloudflare refuses the token", async () => {
 		provision.mockRejectedValue(new Error("Workers Scripts Write missing"));
-		const { ctx } = makeCtx();
+		const { ctx, logged } = makeCtx();
 		const plugin = tunnelPlugin();
 
-		const error = await Promise.resolve(plugin.init?.(ctx)).then(
-			() => null,
-			(caught: unknown) => caught,
-		);
+		await expect(plugin.init?.(ctx)).resolves.toBeUndefined();
 
-		expect(error).toBeInstanceOf(Error);
+		expect(
+			logged.filter((entry) => entry.level === "warn").map((e) => e.message),
+		).toEqual([expect.stringContaining("Workers Scripts Write missing")]);
+		expect(logged.some((entry) => entry.level === "error")).toBe(false);
 		expect(await readStatus(plugin)).toEqual({
 			state: "error",
 			message: "Workers Scripts Write missing",
+		});
+	});
+
+	it("starts with one warning and an error status when the network is down", async () => {
+		provision.mockRejectedValue(new TypeError("fetch failed"));
+		const { ctx, logged } = makeCtx();
+		const plugin = tunnelPlugin();
+
+		await expect(plugin.init?.(ctx)).resolves.toBeUndefined();
+
+		expect(logged.filter((entry) => entry.level === "warn")).toHaveLength(1);
+		expect(await readStatus(plugin)).toEqual({
+			state: "error",
+			message: "fetch failed",
 		});
 	});
 
@@ -311,13 +326,22 @@ describe("tunnel plugin", () => {
 		expect(runningRelays().get("senly-my-app")).not.toBe(first);
 	});
 
-	it("needs a valid local URL", async () => {
-		const { ctx } = makeCtx("not a url");
+	it("starts with one warning and an error status when the local URL is invalid", async () => {
+		const { ctx, logged } = makeCtx("not a url");
+		const plugin = tunnelPlugin();
 
-		await expect(tunnelPlugin().init?.(ctx)).rejects.toThrow(
+		await expect(plugin.init?.(ctx)).resolves.toBeUndefined();
+
+		expect(provision).not.toHaveBeenCalled();
+		const warnings = logged.filter((entry) => entry.level === "warn");
+		expect(warnings).toHaveLength(1);
+		expect(warnings[0]?.message).toContain(
 			"Tunnel plugin needs the app's local URL to forward requests to.",
 		);
-		expect(provision).not.toHaveBeenCalled();
+		expect(await readStatus(plugin)).toEqual({
+			state: "error",
+			message: expect.stringContaining("needs the app's local URL"),
+		});
 	});
 
 	it("does nothing outside development", async () => {

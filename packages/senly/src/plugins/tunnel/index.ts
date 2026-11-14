@@ -150,11 +150,11 @@ export const createTunnelPlugin = ({ provision }: TunnelPluginDependencies) => {
 			try {
 				await connect(ctx);
 			} catch (error) {
-				tunnel.send({
-					type: "FAILED",
-					message: error instanceof Error ? error.message : String(error),
-				});
-				throw error;
+				const message = error instanceof Error ? error.message : String(error);
+				tunnel.send({ type: "FAILED", message });
+				ctx.logger.warn(
+					`The development tunnel did not start, so Daraja callbacks cannot reach this app: ${message}`,
+				);
 			}
 		},
 	});
