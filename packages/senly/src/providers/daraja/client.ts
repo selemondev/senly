@@ -156,6 +156,7 @@ const URLS_ALREADY_REGISTERED_CODE = "urls_already_registered";
 const INTERNAL_SERVER_ERROR_CODE = "500.003.1001";
 const URLS_ALREADY_REGISTERED_MESSAGE = /urls are already registered/i;
 const CREDENTIAL_MESSAGE = /wrong credentials|merchant does not exist/i;
+const RATE_LIMITED_CODE = "429";
 
 const registryCodeFor = (
 	errorCode: string | undefined,
@@ -263,7 +264,10 @@ export const createDarajaClient = (config?: {
 						);
 					if (errorCode)
 						span.setAttribute("senly.daraja.error_code", errorCode);
-					const registryCode = registryCodeFor(errorCode, errorMessage);
+					const registryCode =
+						errorCode === undefined && response.error.status === 403
+							? RATE_LIMITED_CODE
+							: registryCodeFor(errorCode, errorMessage);
 					DarajaProviderError(
 						registryCode ?? response.error.status ?? "500.003.1001",
 						registryCode === errorCode ? response.error.status : undefined,
