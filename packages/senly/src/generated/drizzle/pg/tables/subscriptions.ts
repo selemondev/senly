@@ -165,6 +165,7 @@ export const subscriptionSchema: any = pgTable(
 			mode: "date",
 		}),
 		billingThresholdAmountGte: integer("billing_threshold_amount_gte"),
+		dunning: jsonb("dunning"),
 	},
 	(table) => [
 		foreignKey({

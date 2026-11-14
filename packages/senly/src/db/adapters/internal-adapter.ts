@@ -282,9 +282,13 @@ import {
 	type ReminderLeadDays,
 } from "@/core/subscriptions/reminders";
 import {
+	applyDunningOverride,
 	DEFAULT_DUNNING_CONFIG,
+	type DunningOverride,
 	dunningReminderLeadMs,
+	MAX_DUNNING_REMINDER_LEAD_HOURS,
 	maxDunningAttempts,
+	type ResolvedDunningConfig,
 	snapToWindow,
 } from "@/core/subscriptions/retry-policy";
 import {
@@ -1208,6 +1212,10 @@ const mapCustomerResponse = (customer: DbCustomer | null) =>
 		? customerResponse(customer, customer.payment_method_id ?? null)
 		: null;
 
+const storedDunning = (value: unknown): DunningOverride | null =>
+	// SAFETY: the API validates a dunning override with dunningOverrideSchema before it is stored.
+	(value ?? null) as DunningOverride | null;
+
 const productResponse = (
 	result: DbProduct,
 	defaultPrice: PriceResponse | null,
@@ -1220,6 +1228,7 @@ const productResponse = (
 	images: result.images,
 	active: result.active,
 	metadata: result.metadata as Metadata,
+	dunning: storedDunning(result.dunning),
 	marketing_features: result.marketing_features,
 	package_dimensions: result.package_dimensions,
 	shippable: result.shippable,
@@ -1365,6 +1374,7 @@ const subscriptionResponse = (
 			: null,
 		ended_at: toUnix(result.ended_at),
 		metadata: result.metadata as Metadata,
+		dunning: storedDunning(result.dunning),
 		paused_at: toUnix(result.paused_at),
 		resumes_at: toUnix(result.resumes_at),
 		created_at: Math.floor(result.created_at.getTime() / 1000),
@@ -2829,6 +2839,55 @@ export const createInternalAdapter = (
 				!invoice.subscription_id || !paused.has(invoice.subscription_id),
 		);
 	};
+
+	const subscriptionDunning = async (
+		subscriptionId: string,
+		ownDunning: unknown,
+	): Promise<DunningOverride | null> => {
+		if (ownDunning) return storedDunning(ownDunning);
+		const items = await findMany(
+			"subscription_items",
+			[{ field: "subscription_id", value: subscriptionId }],
+			{ sortBy: { field: "created_at", direction: "asc" } },
+		);
+		if (items.length === 0) return null;
+		const prices = await findMany("prices", [
+			{
+				field: "id",
+				value: items.map((item) => item.price_id),
+				operator: "in",
+			},
+		]);
+		const products = await findMany("products", [
+			{
+				field: "id",
+				value: prices.map((price) => price.product_id),
+				operator: "in",
+			},
+		]);
+		const productOf = new Map(
+			prices.map((price) => [price.id, price.product_id]),
+		);
+		for (const item of items) {
+			const product = products.find(
+				(candidate) => candidate.id === productOf.get(item.price_id),
+			);
+			if (product?.dunning) return storedDunning(product.dunning);
+		}
+		return null;
+	};
+
+	const anyDunningOverride = async (): Promise<boolean> =>
+		(
+			await Promise.all([
+				findOne("subscriptions", [
+					{ field: "dunning", value: null, operator: "ne" },
+				]),
+				findOne("products", [
+					{ field: "dunning", value: null, operator: "ne" },
+				]),
+			])
+		).some((row) => row !== null);
 
 	const adjustPendingProration = async (
 		subscriptionId: string,
@@ -6641,6 +6700,7 @@ export const createInternalAdapter = (
 					images: product.images ?? [],
 					active: product.active,
 					metadata: product.metadata ?? {},
+					dunning: product.dunning ?? null,
 					marketing_features: product.marketing_features ?? [],
 					package_dimensions: product.package_dimensions ?? null,
 					shippable: product.shippable ?? false,
@@ -6756,6 +6816,7 @@ export const createInternalAdapter = (
 				if (data.images !== undefined) patch.images = data.images;
 				if (data.active !== undefined) patch.active = data.active;
 				if (data.metadata !== undefined) patch.metadata = data.metadata;
+				if (data.dunning !== undefined) patch.dunning = data.dunning;
 				if (data.marketing_features !== undefined)
 					patch.marketing_features = data.marketing_features;
 				if (data.package_dimensions !== undefined)
@@ -8307,6 +8368,7 @@ export const createInternalAdapter = (
 							.missing_payment_method as TrialMissingPaymentMethod) ??
 						TrialMissingPaymentMethod.CREATE_INVOICE,
 					metadata: subscription.metadata ?? {},
+					dunning: subscription.dunning ?? null,
 					...subscriptionTimestamps,
 				});
 
@@ -8916,6 +8978,7 @@ export const createInternalAdapter = (
 								data.billing_thresholds?.amount_gte ?? null,
 						}),
 						...(data.metadata !== undefined && { metadata: data.metadata }),
+						...(data.dunning !== undefined && { dunning: data.dunning }),
 						...(trialEnd !== undefined && {
 							trial_end: trialEnd,
 							current_period_end: trialEnd,
@@ -10271,6 +10334,7 @@ export const createInternalAdapter = (
 
 		findSubscriptionsDueForDunning: async (limit) => {
 			const candidates = [];
+			const overridden = await anyDunningOverride();
 			for (let offset = 0; candidates.length < limit; offset += limit) {
 				const subscriptions = await findMany(
 					"subscriptions",
@@ -10301,6 +10365,9 @@ export const createInternalAdapter = (
 						invoice_id: addPrefix("invoices", invoice.id),
 						attempt_count: invoice.attempt_count,
 						next_payment_attempt: invoice.next_payment_attempt,
+						dunning: overridden
+							? await subscriptionDunning(subscription.id, subscription.dunning)
+							: null,
 					});
 				}
 				if (subscriptions.length < limit) break;
@@ -11582,8 +11649,22 @@ export const createInternalAdapter = (
 				dunning_reminded_attempt: invoice.dunning_reminded_attempt,
 				billing_time_zone:
 					subscription?.billing_time_zone ?? customer?.time_zone ?? null,
+				dunning: subscription
+					? await subscriptionDunning(subscription.id, subscription.dunning)
+					: null,
 			};
 		},
+
+		findSubscriptionDunning: async (subscriptionId: string) => {
+			const subscription = await findOne("subscriptions", [
+				{ field: "id", value: stripPrefix(subscriptionId) },
+			]);
+			return subscription
+				? subscriptionDunning(subscription.id, subscription.dunning)
+				: null;
+		},
+
+		hasDunningOverrides: anyDunningOverride,
 
 		ensureInvoicePaymentToken: async (invoiceId: string) => {
 			await update(
@@ -11601,16 +11682,23 @@ export const createInternalAdapter = (
 		},
 
 		findInvoicesDueForDunningReminder: async (
-			before: Date,
-			maxAttempts: number,
+			config: ResolvedDunningConfig,
 			limit: number,
 		) => {
 			const now = currentClock().now();
+			const overridden = await anyDunningOverride();
+			const before = new Date(
+				now.getTime() +
+					(overridden
+						? MAX_DUNNING_REMINDER_LEAD_HOURS * 60 * 60_000
+						: dunningReminderLeadMs(config)),
+			);
 			const due: {
 				subscription_id: string;
 				invoice_id: string;
 				attempt: number;
 				next_payment_attempt: Date;
+				remind_at: Date;
 			}[] = [];
 			for (let offset = 0; due.length < limit; offset += limit) {
 				const page = await findMany(
@@ -11624,7 +11712,15 @@ export const createInternalAdapter = (
 						{ field: "test_clock_id", value: null },
 						{ field: "subscription_id", value: null, operator: "ne" },
 						{ field: "amount_due", value: 0, operator: "gt" },
-						{ field: "attempt_count", value: maxAttempts, operator: "lt" },
+						...(overridden
+							? []
+							: [
+									{
+										field: "attempt_count",
+										value: maxDunningAttempts(config),
+										operator: "lt" as const,
+									},
+								]),
 						{ field: "next_payment_attempt", value: now, operator: "gt" },
 						{ field: "next_payment_attempt", value: before, operator: "lte" },
 					],
@@ -11641,7 +11737,7 @@ export const createInternalAdapter = (
 						),
 					),
 				];
-				const pastDue = new Set(
+				const pastDue = new Map(
 					subscriptionIds.length
 						? (
 								await findMany("subscriptions", [
@@ -11649,27 +11745,46 @@ export const createInternalAdapter = (
 									{ field: "status", value: SubscriptionStatus.PAST_DUE },
 									{ field: "test_clock_id", value: null },
 								])
-							).map((subscription) => subscription.id)
+							).map((subscription) => [subscription.id, subscription] as const)
 						: [],
 				);
 				for (const invoice of page) {
 					if (due.length >= limit) break;
+					const subscription = invoice.subscription_id
+						? pastDue.get(invoice.subscription_id)
+						: undefined;
 					if (
-						!invoice.subscription_id ||
+						!subscription ||
 						!invoice.next_payment_attempt ||
-						!pastDue.has(invoice.subscription_id) ||
 						invoice.dunning_reminded_attempt === invoice.attempt_count + 1
 					) {
 						continue;
 					}
+					const invoiceConfig = overridden
+						? applyDunningOverride(
+								config,
+								await subscriptionDunning(
+									subscription.id,
+									subscription.dunning,
+								),
+							)
+						: config;
+					const remindAt = new Date(
+						invoice.next_payment_attempt.getTime() -
+							dunningReminderLeadMs(invoiceConfig),
+					);
+					if (
+						remindAt.getTime() > now.getTime() ||
+						invoice.attempt_count >= maxDunningAttempts(invoiceConfig)
+					) {
+						continue;
+					}
 					due.push({
-						subscription_id: addPrefix(
-							"subscriptions",
-							invoice.subscription_id,
-						),
+						subscription_id: addPrefix("subscriptions", subscription.id),
 						invoice_id: addPrefix("invoices", invoice.id),
 						attempt: invoice.attempt_count + 1,
 						next_payment_attempt: invoice.next_payment_attempt,
+						remind_at: remindAt,
 					});
 				}
 				if (page.length < limit) break;
@@ -17122,7 +17237,26 @@ export const createInternalAdapter = (
 						attempt: retry.attempt_count + 1,
 					});
 				}
-				const reminderLeadMs = dunningReminderLeadMs(dunning);
+				const pastDueConfigs = new Map(
+					await Promise.all(
+						pastDue.map(
+							async (subscription) =>
+								[
+									subscription.id,
+									applyDunningOverride(
+										dunning,
+										await subscriptionDunning(
+											subscription.id,
+											subscription.dunning,
+										),
+									),
+								] as const,
+						),
+					),
+				);
+				const configOf = (subscriptionId: string | null) =>
+					(subscriptionId ? pastDueConfigs.get(subscriptionId) : undefined) ??
+					dunning;
 				const reminder = earliestDue(
 					(
 						await findMany("invoices", [
@@ -17137,22 +17271,23 @@ export const createInternalAdapter = (
 								value: CollectionMethod.CHARGE_AUTOMATICALLY,
 							},
 							{ field: "amount_due", value: 0, operator: "gt" },
-							{
-								field: "attempt_count",
-								value: maxDunningAttempts(dunning),
-								operator: "lt",
-							},
 							{ field: "next_payment_attempt", value: null, operator: "ne" },
 						])
 					)
 						.filter(
-							(row) => row.dunning_reminded_attempt !== row.attempt_count + 1,
+							(row) =>
+								row.attempt_count <
+									maxDunningAttempts(configOf(row.subscription_id)) &&
+								row.dunning_reminded_attempt !== row.attempt_count + 1,
 						)
 						.map((row) => ({
 							row,
 							id: row.id,
 							at: row.next_payment_attempt
-								? new Date(row.next_payment_attempt.getTime() - reminderLeadMs)
+								? new Date(
+										row.next_payment_attempt.getTime() -
+											dunningReminderLeadMs(configOf(row.subscription_id)),
+									)
 								: null,
 						}))
 						.filter(({ id, at }) => !isSkipped("dunning_reminder", id, at)),
@@ -17227,18 +17362,24 @@ export const createInternalAdapter = (
 						subscription?.billing_time_zone ?? customer?.time_zone,
 					defaultTimeZone: defaultBillingTimeZone,
 				});
+				const config = applyDunningOverride(
+					dunning,
+					subscription
+						? await subscriptionDunning(subscription.id, subscription.dunning)
+						: null,
+				);
 				const at = nextReminderCheckAt({
 					dueDate: Math.floor(dueDate.getTime() / 1000),
 					attemptCount: 0,
-					offsetsDays: dunning.invoiceReminders.offsetsDays,
+					offsetsDays: config.invoiceReminders.offsetsDays,
 					uncollectibleAfterDays:
-						dunning.invoiceReminders.uncollectibleAfterDays,
+						config.invoiceReminders.uncollectibleAfterDays,
 					snapStage: (stageAt) =>
 						Math.floor(
 							snapToWindow(new Date(stageAt * 1000), {
 								zone,
 								invoiceId: row.id,
-								config: dunning,
+								config,
 							}).getTime() / 1000,
 						),
 				});

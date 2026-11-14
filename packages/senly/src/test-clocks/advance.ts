@@ -32,7 +32,10 @@ import {
 } from "@/core/queue/workers/worker";
 import type { WorkerDependencies } from "@/core/queue/workers/worker.config";
 import { resolveReminderLeadDays } from "@/core/subscriptions/reminders";
-import { maxDunningAttempts } from "@/core/subscriptions/retry-policy";
+import {
+	applyDunningOverride,
+	maxDunningAttempts,
+} from "@/core/subscriptions/retry-policy";
 import type {
 	PaymentContext,
 	TestClockDueEvent,
@@ -170,7 +173,12 @@ const runDueEvent = async (
 			);
 			return;
 		case "dunning": {
-			const maxAttempts = maxDunningAttempts(context.dunning);
+			const maxAttempts = maxDunningAttempts(
+				applyDunningOverride(
+					context.dunning,
+					await internalAdapter.findSubscriptionDunning(event.subscription_id),
+				),
+			);
 			await handleSubscriptionDunning(
 				context,
 				subscriptionJob({

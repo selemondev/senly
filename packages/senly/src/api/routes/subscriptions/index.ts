@@ -28,6 +28,7 @@ import type {
 import { buildEventData, getErrorMeta } from "@/core/api/utils/event-schema";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import {
+	dunningOverrideOpenApi,
 	idempotencyKeyParameter,
 	openapi,
 	publicIdOpenApi,
@@ -133,6 +134,7 @@ import {
 	resumeSubscriptionInTransaction,
 	startRestartedPeriod,
 } from "@/core/subscriptions/resume";
+import { validateDunningOverride } from "@/core/subscriptions/retry-policy";
 import type { RecordedScheduleChange } from "@/core/subscriptions/schedule-events";
 import { cancelPendingSubscriptionSchedule } from "@/core/subscriptions/schedule-events";
 import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
@@ -679,6 +681,7 @@ const subscriptionExample = {
 	metadata: {
 		plan_tier: "growth",
 	},
+	dunning: { retryDelaysDays: [2, 5, 10, 20] },
 	created_at: 1756290000,
 	updated_at: null,
 	paused_at: null,
@@ -810,6 +813,7 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 												oneOf: [{ type: "string" }, { type: "number" }],
 											},
 										},
+										dunning: dunningOverrideOpenApi(),
 									},
 									required: ["customer_id", "items"],
 								},
@@ -855,6 +859,7 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 											"VALIDATION_ERROR",
 											"INVALID_JSON",
 											"BILLING_THRESHOLDS_NOT_SUPPORTED",
+											"INVALID_DUNNING_OVERRIDE",
 											"DISCOUNT_CUSTOMER_LIMIT_REACHED",
 											"DISCOUNT_EXPIRED",
 											"DISCOUNT_FIRST_TIME_CUSTOMER_ONLY",
@@ -949,6 +954,7 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 				days_until_due,
 				billing_thresholds,
 				metadata,
+				dunning,
 			} = ctx.body;
 			let idempotency: RouteIdempotency<SubscriptionResponse> | undefined;
 
@@ -965,6 +971,8 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 				if (replay) {
 					return ctx.json(replay.body, { status: replay.status ?? 201 });
 				}
+
+				if (dunning) validateDunningOverride(ctx.context.dunning, dunning);
 
 				const customer =
 					await ctx.context.internalAdapter.findCustomerById(customer_id);
@@ -1181,6 +1189,7 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 											days_until_due,
 											billing_thresholds,
 											metadata,
+											dunning,
 										});
 									await emitSubscriptionStateChanged(
 										ctx,
@@ -1437,6 +1446,8 @@ const changesSubscription = (
 				current.billing_thresholds?.amount_gte) ||
 		(data.metadata !== undefined &&
 			!isDeepStrictEqual(data.metadata, current.metadata)) ||
+		(data.dunning !== undefined &&
+			!isDeepStrictEqual(data.dunning, current.dunning)) ||
 		data.trial_end === "now" ||
 		(typeof data.trial_end === "number" &&
 			data.trial_end !== current.trial_end) ||
@@ -1564,6 +1575,7 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 												oneOf: [{ type: "string" }, { type: "number" }],
 											},
 										},
+										dunning: dunningOverrideOpenApi({ nullable: true }),
 									},
 								},
 								example: {
@@ -1607,6 +1619,7 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 											"VALIDATION_ERROR",
 											"INVALID_JSON",
 											"BILLING_THRESHOLDS_NOT_SUPPORTED",
+											"INVALID_DUNNING_OVERRIDE",
 											"DAYS_UNTIL_DUE_REQUIRED",
 											"DISCOUNT_CUSTOMER_LIMIT_REACHED",
 											"DISCOUNT_EXPIRED",
@@ -1696,9 +1709,12 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 				trial_settings,
 				apply_at,
 				metadata,
+				dunning,
 			} = ctx.body;
 
 			try {
+				if (dunning) validateDunningOverride(ctx.context.dunning, dunning);
+
 				const existing =
 					await ctx.context.internalAdapter.findSubscriptionById(id);
 
@@ -2034,6 +2050,9 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 						if (metadata !== undefined) {
 							previousAttributes.metadata = existing.metadata;
 						}
+						if (dunning !== undefined) {
+							previousAttributes.dunning = existing.dunning;
+						}
 
 						let finalizedInvoices: FinalizedInvoice[] = [];
 						let periodInvoice: InvoiceResponse | null = null;
@@ -2059,6 +2078,7 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 										trial_end,
 										trial_settings,
 										metadata,
+										dunning,
 									};
 									await ctx.context.internalAdapter.lockSubscription(id);
 									const current =

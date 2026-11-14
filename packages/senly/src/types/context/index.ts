@@ -210,7 +210,10 @@ import type {
 	WebhookEndpointUpdateRequest,
 } from "@/core/schemas";
 import type { ReminderLeadDays } from "@/core/subscriptions/reminders";
-import type { ResolvedDunningConfig } from "@/core/subscriptions/retry-policy";
+import type {
+	DunningOverride,
+	ResolvedDunningConfig,
+} from "@/core/subscriptions/retry-policy";
 import type { Tracing } from "@/core/tracing";
 import type { Metadata } from "@/core/utils/metadata";
 
@@ -1028,11 +1031,15 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		dunning_started_at: Date | null;
 		dunning_reminded_attempt: number | null;
 		billing_time_zone: string | null;
+		dunning: DunningOverride | null;
 	} | null>;
+	findSubscriptionDunning(
+		subscription_id: string,
+	): Promise<DunningOverride | null>;
 	ensureInvoicePaymentToken(invoice_id: string): Promise<string | null>;
+	hasDunningOverrides(): Promise<boolean>;
 	findInvoicesDueForDunningReminder(
-		before: Date,
-		max_attempts: number,
+		config: ResolvedDunningConfig,
 		limit: number,
 	): Promise<
 		{
@@ -1040,6 +1047,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 			invoice_id: string;
 			attempt: number;
 			next_payment_attempt: Date;
+			remind_at: Date;
 		}[]
 	>;
 
@@ -1832,6 +1840,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 			invoice_id: string;
 			attempt_count: number;
 			next_payment_attempt: Date | null;
+			dunning: DunningOverride | null;
 		}[]
 	>;
 	updateSubscriptionStatus(

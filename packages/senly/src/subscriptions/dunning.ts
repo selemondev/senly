@@ -36,6 +36,7 @@ import { buildInvoicePaymentUrl } from "@/core/utils/checkout-links";
 import { canApplySubscriptionEvent } from "./lifecycle";
 import type { ResolvedDunningConfig, RetryClass } from "./retry-policy";
 import {
+	applyDunningOverride,
 	classifyRetryCode,
 	dunningEndAt,
 	dunningEpisodeEnd,
@@ -62,6 +63,7 @@ export interface InvoicePaymentFailure {
 	nextAttemptAt: Date | null;
 	episodeEnd: Date;
 	zone: string;
+	config: ResolvedDunningConfig;
 }
 
 export type DunningPolicy = {
@@ -88,7 +90,11 @@ export const resolveInvoiceDunningState = async (
 	internalAdapter: InternalAdapter,
 	invoiceId: string,
 	policy: DunningPolicy,
-): Promise<{ zone: string; startedAt: Date | null }> => {
+): Promise<{
+	zone: string;
+	startedAt: Date | null;
+	config: ResolvedDunningConfig;
+}> => {
 	const state = await internalAdapter.findInvoiceDunningState(
 		stripPrefix(invoiceId),
 	);
@@ -98,6 +104,7 @@ export const resolveInvoiceDunningState = async (
 			defaultTimeZone: policy.defaultTimeZone,
 		}),
 		startedAt: state?.dunning_started_at ?? null,
+		config: applyDunningOverride(policy.config, state?.dunning),
 	};
 };
 
@@ -139,7 +146,12 @@ export const scheduleDunningFollowUps = async (
 	invoice: InvoiceResponse,
 ) => {
 	if (invoice.next_payment_attempt === null) return;
-	const maxAttempts = maxDunningAttempts(context.dunning);
+	const { config } = await resolveInvoiceDunningState(
+		context.internalAdapter,
+		invoice.id,
+		dunningPolicyOf(context),
+	);
+	const maxAttempts = maxDunningAttempts(config);
 	const attempt = invoice.attempt_count + 1;
 	const at = new Date(invoice.next_payment_attempt * 1000);
 	await scheduleDunningAttemptAt(
@@ -152,7 +164,7 @@ export const scheduleDunningFollowUps = async (
 		},
 		at,
 	);
-	const remindAt = at.getTime() - dunningReminderLeadMs(context.dunning);
+	const remindAt = at.getTime() - dunningReminderLeadMs(config);
 	if (attempt > maxAttempts || remindAt <= now().getTime()) return;
 	await scheduleDunningReminder(
 		queues,
@@ -239,13 +251,13 @@ const recordInvoiceChargeFailure = async (
 		failureKey: string;
 	},
 ): Promise<InvoicePaymentFailure> => {
-	const { config } = options.dunning;
 	const failedAt = now();
 	const state = await resolveInvoiceDunningState(
 		internalAdapter,
 		found.id,
 		options.dunning,
 	);
+	const { config } = state;
 	let invoice = found;
 	let pastDue: SubscriptionStatusChange | null = null;
 	let dunningSubscriptionId: string | null = null;
@@ -410,6 +422,7 @@ const recordInvoiceChargeFailure = async (
 		nextAttemptAt,
 		episodeEnd,
 		zone: state.zone,
+		config,
 	};
 };
 
@@ -464,13 +477,13 @@ export const recordInvoiceAutoChargeRefusal = async (
 	);
 	if (!found) return null;
 
-	const { config } = options.dunning;
 	const failedAt = now();
 	const state = await resolveInvoiceDunningState(
 		internalAdapter,
 		found.id,
 		options.dunning,
 	);
+	const { config } = state;
 	let invoice = found;
 	let pastDue: SubscriptionStatusChange | null = null;
 	let dunningSubscriptionId: string | null = null;
@@ -550,6 +563,7 @@ export const recordInvoiceAutoChargeRefusal = async (
 		nextAttemptAt: null,
 		episodeEnd,
 		zone: state.zone,
+		config,
 	};
 };
 
@@ -627,7 +641,7 @@ export const runInvoicePaymentFailureEffects = async (
 		failure.dunningSubscriptionId,
 		failure.invoice,
 	);
-	if (!context.dunning.emails.paymentFailed) return;
+	if (!failure.config.emails.paymentFailed) return;
 	const customer = await context.internalAdapter.findCustomerById(
 		failure.invoice.customer_id,
 	);
@@ -643,7 +657,7 @@ export const runInvoicePaymentFailureEffects = async (
 			amount_due: failure.invoice.amount_due,
 			payment_link: await invoicePaymentLink(context, failure.invoice.id),
 			attempt: failure.attempt,
-			max_attempts: maxDunningAttempts(context.dunning),
+			max_attempts: maxDunningAttempts(failure.config),
 			error_code: failure.error.code,
 			retry_class: failure.retryClass,
 			next_attempt_at: failure.nextAttemptAt

@@ -28,6 +28,7 @@ export const productSchema = defineTable(
 			.defaultNow()
 			.notNull()
 			.runtimeOnUpdateNow(),
+		dunning: column.json("dunning"),
 	},
 	(table) => ({
 		productNameUniqueIdxUnique: unique("product_name_unique_idx")

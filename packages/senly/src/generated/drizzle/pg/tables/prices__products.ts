@@ -71,6 +71,7 @@ export const productSchema: any = pgTable(
 		})
 			.notNull()
 			.defaultNow(),
+		dunning: jsonb("dunning"),
 	},
 	(table) => [
 		foreignKey({
