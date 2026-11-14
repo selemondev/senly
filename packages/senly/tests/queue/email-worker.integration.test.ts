@@ -1,5 +1,7 @@
 import { EmailDeliveryError } from "@senly/email";
 import type { EmailAdapter, SendParams } from "@senly/email";
+import { flushRuntimeLogs, initRuntimeLogger } from "@senly/logger";
+import type { LogDrainRecord } from "@senly/logger";
 import type { Job } from "bullmq";
 import {
 	afterAll,
@@ -55,6 +57,7 @@ describe.skipIf(redisUnavailableReason() !== null)(
 		let workers: WorkerInstances;
 		let send: (params: Readonly<SendParams>) => Promise<void>;
 		const sent: Readonly<SendParams>[] = [];
+		const logged: LogDrainRecord[] = [];
 
 		const emailAdapter: EmailAdapter = {
 			async send(params) {
@@ -84,6 +87,11 @@ describe.skipIf(redisUnavailableReason() !== null)(
 		};
 
 		beforeAll(async () => {
+			await initRuntimeLogger("email-worker-test", {
+				drain: (batch) => {
+					logged.push(...batch);
+				},
+			});
 			redis = await createTestRedis();
 			kit = await createTestDatabase();
 			const prefix = `test-email-${Math.trunc(process.hrtime()[1]).toString(36)}`;
@@ -128,6 +136,7 @@ describe.skipIf(redisUnavailableReason() !== null)(
 
 		beforeEach(() => {
 			sent.length = 0;
+			logged.length = 0;
 			send = async () => undefined;
 		});
 
@@ -157,6 +166,27 @@ describe.skipIf(redisUnavailableReason() !== null)(
 			const failed = await queues.email?.getJob(job?.id ?? "");
 			expect(failed?.attemptsMade).toBe(1);
 			expect(failed?.failedReason).toBe("Invalid recipient address");
+		});
+
+		test("leaves one failed job and one log line for a permanent error", async () => {
+			send = async () => {
+				throw new EmailDeliveryError("Sender address is not verified", {
+					provider: "test",
+					retryable: false,
+				});
+			};
+			const failedBefore = (await queues.email?.getFailedCount()) ?? 0;
+
+			const state = await settle(await enqueueEmail(queues, INVOICE_PAID));
+			await flushRuntimeLogs();
+
+			expect(state).toBe("failed");
+			expect(sent).toHaveLength(1);
+			expect(await queues.email?.getFailedCount()).toBe(failedBefore + 1);
+			const lines = logged.filter((record) =>
+				JSON.stringify(record.event).includes("Sender address is not verified"),
+			);
+			expect(lines).toHaveLength(1);
 		});
 
 		test("schedules a retry for a retryable delivery error", async () => {
