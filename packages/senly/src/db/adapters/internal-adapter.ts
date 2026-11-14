@@ -2476,6 +2476,12 @@ const emailDeliveryResponse = (
 	provider_message_id: result.provider_message_id,
 	status: result.status as EmailDeliveryStatus,
 	error: result.error,
+	test_clock_id: testClockRef(result.test_clock_id),
+	// SAFETY: data is written only by recordEmailDelivery, as the object payload of the held email job.
+	data: (result.data ?? null) as UnknownRecord | null,
+	clock_time: result.clock_time
+		? Math.floor(result.clock_time.getTime() / 1000)
+		: null,
 	created_at: Math.floor(result.created_at.getTime() / 1000),
 });
 
@@ -15786,6 +15792,8 @@ export const createInternalAdapter = (
 			const filters: Where[] = [];
 			if (where?.customer_id)
 				filters.push({ field: "customer_id", value: where.customer_id });
+			if (where?.test_clock_id)
+				filters.push({ field: "test_clock_id", value: where.test_clock_id });
 			if (where?.type) filters.push({ field: "type", value: where.type });
 			if (where?.status) filters.push({ field: "status", value: where.status });
 			const { rows, hasMore } = await cursorPage("email_deliveries", filters, {

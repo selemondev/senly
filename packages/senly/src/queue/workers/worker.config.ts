@@ -40,7 +40,10 @@ import { CREDIT_NOTE_REASON_LABEL } from "@/core/credit-notes/labels";
 import { getAdapterOperations } from "@/core/db/hooks";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
 import { applyEmailBrand } from "@/core/emails/brand";
-import { recordEmailDelivery } from "@/core/emails/delivery-log";
+import {
+	recordEmailDelivery,
+	recordHeldEmail,
+} from "@/core/emails/delivery-log";
 import {
 	EmailWriterOutputError,
 	writeEmailContent,
@@ -1679,17 +1682,24 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 						[{ field: "id", value: stripPrefix(customer_id) }],
 					);
 					if (customer?.test_clock_id) {
-						deps.context.logger.info(
-							"Skipping email to a test clock customer",
-							{
-								details: {
-									operation: "email",
-									emailType: type,
-									customerId: customer_id,
-									testClockId: addPrefix("test_clocks", customer.test_clock_id),
-								},
-							},
+						const testClockId = addPrefix(
+							"test_clocks",
+							customer.test_clock_id,
 						);
+						const clockTime =
+							job.data.clock_time ??
+							(await deps.internalAdapter.findTestClockById(testClockId))
+								?.frozen_time;
+						if (clockTime !== undefined) {
+							await recordHeldEmail(deps.internalAdapter, deps.context.logger, {
+								customerId: customer_id,
+								type,
+								recipient: to,
+								testClockId,
+								data,
+								clockTime: new Date(clockTime * 1000),
+							});
+						}
 						return null;
 					}
 					const recordFailure = (message: string) =>

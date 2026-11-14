@@ -36,6 +36,8 @@ export const DETAIL_RELATED_LIMIT = 10;
 
 export const TEST_CLOCK_TIMELINE_LIMIT = 50;
 
+export const TEST_CLOCK_HELD_EMAIL_LIMIT = 50;
+
 export const DELIVERIES_PAGE_DEFAULT = 25;
 
 export const domainErrorCodeSchema = z.enum([
@@ -3852,9 +3854,19 @@ export const decodeTestClockListQuery = (
 	});
 };
 
+export const heldEmailSummarySchema = z.object({
+	id: z.string(),
+	type: z.string(),
+	recipient: z.string(),
+	data: z.record(z.string(), z.unknown()),
+	clockTime: z.string(),
+});
+export type HeldEmailSummary = z.infer<typeof heldEmailSummarySchema>;
+
 export const testClockDetailSchema = z.object({
 	clock: testClockSummarySchema,
 	customers: z.array(customerSummarySchema),
+	heldEmails: z.array(heldEmailSummarySchema),
 	timeline: z.array(eventSummarySchema),
 });
 export type TestClockDetail = z.infer<typeof testClockDetailSchema>;

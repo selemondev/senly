@@ -6,11 +6,13 @@ import { publicIdSchema } from "@/core/utils/public-id";
 const EmailDeliveryStatusSchema = z.enum(EmailDeliveryStatus);
 const EmailDeliveryIdSchema = publicIdSchema("emd");
 const CustomerIdSchema = publicIdSchema("cus");
+const TestClockIdSchema = publicIdSchema("clock");
 const IntegerSchema = z.number().int();
 
 export const emailDeliveryListRequestSchema = z
 	.object({
 		customer_id: CustomerIdSchema.optional(),
+		test_clock_id: TestClockIdSchema.optional(),
 		type: z.string().min(1).max(64).optional(),
 		status: EmailDeliveryStatusSchema.optional(),
 		limit: z.coerce.number().int().positive().max(100).default(10),
@@ -31,6 +33,9 @@ export const emailDeliveryResponseSchema = z.object({
 	provider_message_id: z.string().nullable(),
 	status: EmailDeliveryStatusSchema,
 	error: z.string().nullable(),
+	test_clock_id: TestClockIdSchema.nullable(),
+	data: z.record(z.string(), z.unknown()).nullable(),
+	clock_time: IntegerSchema.nullable(),
 	created_at: IntegerSchema,
 });
 

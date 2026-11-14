@@ -2,8 +2,14 @@ import { getRouteApi, useNavigate } from "@tanstack/react-router";
 import { useRef, useState } from "react";
 import type { ReactElement } from "react";
 
-import { TEST_CLOCK_TIMELINE_LIMIT } from "../../../../src/lanes/domain/contract";
-import type { CustomerSummary } from "../../../../src/lanes/domain/contract";
+import {
+	TEST_CLOCK_HELD_EMAIL_LIMIT,
+	TEST_CLOCK_TIMELINE_LIMIT,
+} from "../../../../src/lanes/domain/contract";
+import type {
+	CustomerSummary,
+	HeldEmailSummary,
+} from "../../../../src/lanes/domain/contract";
 import { CustomerCell } from "../../components/customer-cell";
 import { DetailActions } from "../../components/detail-actions";
 import {
@@ -36,6 +42,39 @@ import { TestClockStatusBadge } from "./list";
 import { TestClockDeleteDialog } from "./write";
 
 const route = getRouteApi("/test-clocks/$id");
+
+const HELD_EMAIL_COLUMNS: ReadonlyArray<DomainColumn<HeldEmailSummary>> = [
+	{
+		id: "type",
+		header: "Email",
+		kind: "id",
+		priority: 1,
+		cell: (email) => email.type,
+	},
+	{
+		id: "recipient",
+		header: "Recipient",
+		kind: "text",
+		priority: 1,
+		cell: (email) => email.recipient,
+	},
+	{
+		id: "clockTime",
+		header: "Clock time",
+		kind: "datetime",
+		priority: 1,
+		cell: (email) => <TimeCell iso={email.clockTime} />,
+	},
+	{
+		id: "data",
+		header: "Data",
+		kind: "id",
+		priority: 2,
+		className: "test-clock-email__data",
+		cell: (email) => JSON.stringify(email.data),
+		title: (email) => JSON.stringify(email.data, null, 2),
+	},
+];
 
 const CUSTOMER_COLUMNS: ReadonlyArray<DomainColumn<CustomerSummary>> = [
 	{
@@ -103,7 +142,7 @@ export const TestClockDetailPage = (): ReactElement => {
 		return <DetailSkeleton back={back} cards={SKELETON} />;
 	}
 
-	const { clock, customers, timeline } = detail.data;
+	const { clock, customers, heldEmails, timeline } = detail.data;
 	const readOnly = handshake.readOnly;
 
 	return (
@@ -157,6 +196,14 @@ export const TestClockDetailPage = (): ReactElement => {
 				columns={CUSTOMER_COLUMNS}
 				rows={customers}
 				empty="No customers on this clock yet. Create a customer with this clock's id as its test_clock_id."
+			/>
+
+			<RelatedCard
+				title="Emails held back"
+				columns={HELD_EMAIL_COLUMNS}
+				rows={heldEmails}
+				limit={TEST_CLOCK_HELD_EMAIL_LIMIT}
+				empty="No emails held back yet. Customers on a test clock receive no emails; each one Senly would have sent is listed here with its clock time."
 			/>
 
 			<TimelineCard

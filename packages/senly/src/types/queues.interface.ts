@@ -241,7 +241,7 @@ export interface MeterUsageRebuildJobData {
 	mark_ready?: boolean;
 }
 
-export type EmailJobData =
+type EmailJobVariant =
 	| {
 			type: "invoice.finalized";
 			to: string;
@@ -394,6 +394,10 @@ export type EmailJobData =
 				blocked: boolean;
 			};
 	  };
+
+export type EmailJobData = EmailJobVariant & {
+	clock_time?: number;
+};
 
 export interface InternalQueues {
 	webhook: Queue;

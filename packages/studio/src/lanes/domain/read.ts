@@ -37,6 +37,7 @@ import {
 	productIdSchema,
 	providerCallbackIdSchema,
 	receiptIdSchema,
+	TEST_CLOCK_HELD_EMAIL_LIMIT,
 	TEST_CLOCK_TIMELINE_LIMIT,
 	transactionIdSchema,
 	usageAlertThresholdSchema,
@@ -6198,6 +6199,8 @@ const TEST_CLOCK_ID_PREFIX = "clock_";
 
 const TEST_CLOCK_CUSTOMER_LIMIT = 100;
 
+const HELD_EMAIL_ID_PREFIX = "emd_";
+
 const onClock = (testClockId: string): DomainWhere => ({
 	field: "test_clock_id",
 	value: testClockId.startsWith(TEST_CLOCK_ID_PREFIX)
@@ -6218,6 +6221,15 @@ type EventRow = {
 	data?: unknown;
 };
 
+type HeldEmailRow = {
+	id: string;
+	type: string;
+	recipient: string;
+	data: Record<string, unknown> | null;
+	clock_time: Date | null;
+	created_at: Date;
+};
+
 export const readTestClockCustomerCounts = (
 	ctx: DomainContext,
 	testClockIds: ReadonlyArray<string>,
@@ -6234,42 +6246,55 @@ export const readTestClockCustomerCounts = (
 export const readTestClockRecords = async (
 	ctx: DomainContext,
 	testClockId: string,
-): Promise<Pick<TestClockDetail, "customers" | "timeline">> => {
+): Promise<Pick<TestClockDetail, "customers" | "heldEmails" | "timeline">> => {
 	const clock = onClock(testClockId);
-	const [customers, subscriptions, invoices, intents, sessions, refunds] =
-		await Promise.all([
-			ctx.adapter.findMany({
-				model: "customers",
-				where: [clock, { field: "deleted", value: false }],
-				limit: TEST_CLOCK_CUSTOMER_LIMIT,
-				sortBy: { field: "created_at", direction: "desc" },
-			}),
-			ctx.adapter.findMany({
-				model: "subscriptions",
-				where: [clock],
-				limit: UNCAPPED,
-			}),
-			ctx.adapter.findMany({
-				model: "invoices",
-				where: [clock],
-				limit: UNCAPPED,
-			}),
-			ctx.adapter.findMany({
-				model: "payment_intents",
-				where: [clock],
-				limit: UNCAPPED,
-			}),
-			ctx.adapter.findMany({
-				model: "checkout_sessions",
-				where: [clock],
-				limit: UNCAPPED,
-			}),
-			ctx.adapter.findMany({
-				model: "refunds",
-				where: [clock],
-				limit: UNCAPPED,
-			}),
-		]);
+	const [
+		customers,
+		subscriptions,
+		invoices,
+		intents,
+		sessions,
+		refunds,
+		heldEmails,
+	] = await Promise.all([
+		ctx.adapter.findMany({
+			model: "customers",
+			where: [clock, { field: "deleted", value: false }],
+			limit: TEST_CLOCK_CUSTOMER_LIMIT,
+			sortBy: { field: "created_at", direction: "desc" },
+		}),
+		ctx.adapter.findMany({
+			model: "subscriptions",
+			where: [clock],
+			limit: UNCAPPED,
+		}),
+		ctx.adapter.findMany({
+			model: "invoices",
+			where: [clock],
+			limit: UNCAPPED,
+		}),
+		ctx.adapter.findMany({
+			model: "payment_intents",
+			where: [clock],
+			limit: UNCAPPED,
+		}),
+		ctx.adapter.findMany({
+			model: "checkout_sessions",
+			where: [clock],
+			limit: UNCAPPED,
+		}),
+		ctx.adapter.findMany({
+			model: "refunds",
+			where: [clock],
+			limit: UNCAPPED,
+		}),
+		ctx.adapter.findMany({
+			model: "email_deliveries",
+			where: [clock, { field: "status", value: "held" }],
+			limit: TEST_CLOCK_HELD_EMAIL_LIMIT,
+			sortBy: { field: "created_at", direction: "desc" },
+		}),
+	]);
 
 	const owned: Array<[string, ReadonlyArray<Partial<{ id: string }>>]> = [
 		[TEST_CLOCK_ID_PREFIX, [{ id: String(clock.value) }]],
@@ -6295,6 +6320,13 @@ export const readTestClockRecords = async (
 
 	return {
 		customers: (customers as CustomerRow[]).map(rowToCustomerSummary),
+		heldEmails: (heldEmails as HeldEmailRow[]).map((row) => ({
+			id: `${HELD_EMAIL_ID_PREFIX}${row.id}`,
+			type: row.type,
+			recipient: row.recipient,
+			data: row.data ?? {},
+			clockTime: (row.clock_time ?? row.created_at).toISOString(),
+		})),
 		timeline: (events as EventRow[]).map((row) => ({
 			id: `${EVENT_ID_PREFIX}${row.id}`,
 			type: row.type,

@@ -482,7 +482,13 @@ export const enqueueEmail = async (
 		return null;
 	}
 
-	return queues.email.add(`email:${data.type}`, data, {
+	const clock = currentClock();
+	const job: EmailJobData =
+		clock.testClockId === null
+			? data
+			: { ...data, clock_time: Math.floor(clock.now().getTime() / 1000) };
+
+	return queues.email.add(`email:${job.type}`, job, {
 		jobId: `email-${data.type}-${data.customer_id}-${randomUUID()}`,
 		...opts,
 	});

@@ -95,3 +95,10 @@
 .test-clock-failure .domain-fields {
 	margin-block-start: 12px;
 }
+
+.test-clock-email__data {
+	max-width: 32rem;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
