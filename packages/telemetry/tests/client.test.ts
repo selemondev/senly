@@ -234,6 +234,18 @@ describe("createTelemetry never throws or blocks", () => {
 		expect(fetchSpy).toHaveBeenCalledTimes(1);
 	});
 
+	it("makes no second request after a 429 answer, even across later flushes", async () => {
+		const fetchSpy = stubFetch(async () => new Response(null, { status: 429 }));
+		const stderr = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+		const client = await cli();
+		client.record("cli.command", command());
+		await expect(client.flush()).resolves.toBeUndefined();
+		await client.flush();
+		expect(fetchSpy).toHaveBeenCalledTimes(1);
+		expect(stderr).not.toHaveBeenCalled();
+		stderr.mockRestore();
+	});
+
 	it("resolves when fetch throws synchronously", async () => {
 		vi.stubGlobal(
 			"fetch",
