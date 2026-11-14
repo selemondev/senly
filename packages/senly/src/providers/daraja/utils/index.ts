@@ -254,5 +254,10 @@ const unmapIPv4 = (ip: string): string => {
 	return `${high >> 8}.${high & 255}.${low >> 8}.${low & 255}`;
 };
 
-export const isAllowedDarajaCallbackIp = (ip: string): boolean =>
-	DARAJA_CALLBACK_IPS.has(unmapIPv4(ip.trim()));
+export const isAllowedDarajaCallbackIp = (
+	ip: string,
+	extraIps: readonly string[] = [],
+): boolean => {
+	const address = unmapIPv4(ip.trim());
+	return DARAJA_CALLBACK_IPS.has(address) || extraIps.includes(address);
+};

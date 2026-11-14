@@ -17,7 +17,7 @@ export const DARAJA_CALLBACK_FAILURE_LIMIT = {
 export const DARAJA_CALLBACK_RATE_LIMITED = "DARAJA_CALLBACK_RATE_LIMITED";
 
 type FailureLimitContext = {
-	options: Pick<SenlyOptions, "redis" | "rateLimit">;
+	options: Pick<SenlyOptions, "redis" | "rateLimit" | "daraja">;
 	requestId?: string | null;
 };
 
@@ -29,7 +29,14 @@ const resolveSource = (
 	if (!request || isSimulatorRequest(request)) return null;
 	if (context.options.rateLimit?.enabled === false) return null;
 	if (!clientIp) return "unknown";
-	if (isAllowedDarajaCallbackIp(clientIp)) return null;
+	if (
+		isAllowedDarajaCallbackIp(
+			clientIp,
+			context.options.daraja?.callbackSourceIps,
+		)
+	) {
+		return null;
+	}
 	return toRateLimitClientId(clientIp) ?? "unknown";
 };
 

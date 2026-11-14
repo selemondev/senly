@@ -21,6 +21,7 @@ import { resolveStkPromptLimits } from "../payments/stk-prompt-limit";
 import { pluginIdToNamespace } from "../plugins/runtime";
 import { pluginSchemasToSchemaPlugins } from "../plugins/schema-bridge";
 import type { SenlyWrappedEndpoint } from "../plugins/types";
+import { resolveDarajaCallbackSourceIps } from "../providers/daraja/callback-source";
 import { isSimulatorRequest } from "../providers/daraja/simulator/deliver";
 import { createRateLimiters } from "../redis/rate-limit";
 import { resolveRetentionOptions } from "../retention";
@@ -283,6 +284,7 @@ export const initSenly = <Options extends SenlyOptions>(
 	validateReminderLeadDays(options.subscriptions);
 	resolveDunningConfig(options.dunning);
 	resolveStkPromptLimits(options.promptLimits);
+	resolveDarajaCallbackSourceIps(options.daraja);
 	resolveFinalizationGraceMs(options.metering);
 	resolveRetentionOptions(options.retention);
 

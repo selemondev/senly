@@ -107,6 +107,7 @@ import {
 	openCallbackLog,
 	PULLED_RECOVERY_OUTCOMES,
 } from "@/core/providers/daraja/callback-log";
+import { assertAllowedDarajaCallbackSource } from "@/core/providers/daraja/callback-source";
 import {
 	checkStkCallbackToken,
 	extractStkCheckoutRequestId,
@@ -119,7 +120,6 @@ import {
 	mayOwnUnrecordedStkPrompt,
 	processDarajaCallback,
 } from "@/core/providers/daraja/process";
-import { isAllowedDarajaCallbackIp } from "@/core/providers/daraja/utils";
 import type {
 	ExternalReversalCreateRequest,
 	PaymentIntentCancelRequest,
@@ -2759,13 +2759,7 @@ export const receiveDarajaCallback = () =>
 					);
 				}
 
-				if (!isAllowedDarajaCallbackIp(clientIp)) {
-					throw new ApiError(
-						`Forbidden callback source IP: ${clientIp}`,
-						"DARAJA_CALLBACK_SOURCE_IP_FORBIDDEN",
-						403,
-					);
-				}
+				assertAllowedDarajaCallbackSource(ctx.context, clientIp);
 
 				const callbackTokenSecret = getCallbackTokenSecret();
 				let attestedIntentId: string | undefined;

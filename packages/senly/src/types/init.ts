@@ -190,10 +190,11 @@ export type InvoiceSeller = {
 	phone?: string | undefined;
 };
 
-/** `paybill` sends CustomerPayBillOnline to the business short code; `till` sends CustomerBuyGoodsOnline to `tillNumber`. */
-export type DarajaOptions =
+/** `paybill` sends CustomerPayBillOnline to the business short code; `till` sends CustomerBuyGoodsOnline to `tillNumber`. `callbackSourceIps` adds IPv4 addresses, beyond the built-in Safaricom gateways, that may send callbacks; up to 50. */
+export type DarajaOptions = (
 	| { transactionType?: "paybill" | undefined }
-	| { transactionType: "till"; tillNumber: string };
+	| { transactionType: "till"; tillNumber: string }
+) & { callbackSourceIps?: readonly string[] | undefined };
 
 export type RateLimitOptions = {
 	enabled?: boolean | undefined;

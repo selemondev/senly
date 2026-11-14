@@ -33,6 +33,7 @@ import type {
 	ProviderCallbackInsert,
 	ProviderCallbackPatch,
 } from "@/core/types/context";
+import type { SenlyOptions } from "@/core/types/init";
 
 import type {
 	DarajaCallbackEnvelope,
@@ -51,6 +52,7 @@ export type CallbackLogContext = {
 		"createProviderCallback" | "updateProviderCallback"
 	>;
 	logger?: Pick<PaymentContext["logger"], "warn">;
+	options?: Pick<SenlyOptions, "daraja">;
 };
 
 type ReceiptLookupContext = {
@@ -305,7 +307,11 @@ export const openCallbackLog = async (
 	try {
 		const url = requestUrl(input.request);
 		const storeBody =
-			input.sourceIp !== null && isAllowedDarajaCallbackIp(input.sourceIp);
+			input.sourceIp !== null &&
+			isAllowedDarajaCallbackIp(
+				input.sourceIp,
+				context.options?.daraja?.callbackSourceIps,
+			);
 		const id = await insertCallbackRow(context, {
 			route: (url?.pathname ?? input.route).slice(0, 255),
 			kind: input.kind,
