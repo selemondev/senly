@@ -270,6 +270,118 @@ describe("migrate", () => {
 		]);
 	}, 60_000);
 
+	describe("--rename", () => {
+		const renameByHand = (): Promise<void> =>
+			withDb((db) => db.exec(`alter table "customers" rename to "clients";`));
+
+		it("applies the rename before the registry update and keeps the rows", async () => {
+			expect(await run("migrate", "--yes")).toBe(0);
+			await withDb((db) =>
+				db.exec(
+					`insert into "customers" ("id", "email") values ('00000000-0000-4000-8000-000000000001', 'a@example.com');`,
+				),
+			);
+			await renameByHand();
+
+			expect(
+				await run(
+					"migrate",
+					"--dry-run",
+					"--json",
+					"--rename",
+					"clients=customers",
+				),
+			).toBe(0);
+			const planned = data$().statements as { sql: string; kind: string }[];
+			expect(planned[0]).toMatchObject({
+				sql: `ALTER TABLE "clients" RENAME TO "customers";`,
+				kind: "alter",
+			});
+
+			expect(
+				await run("migrate", "--yes", "--rename", "clients=customers"),
+			).toBe(0);
+			expect(await tables()).toEqual([
+				"customers",
+				"ledger_entries",
+				"senly_tables",
+			]);
+			const rows = await withDb(
+				async (db) => (await db.query(`select "email" from "customers"`)).rows,
+			);
+			expect(rows).toEqual([{ email: "a@example.com" }]);
+			const registry = await withDb(
+				async (db) =>
+					(await db.query(`select "table_name" from "senly_tables" order by 1`))
+						.rows,
+			);
+			expect(registry).toEqual([
+				{ table_name: "customers" },
+				{ table_name: "ledger_entries" },
+			]);
+			expect(await run("migrate", "--json")).toBe(0);
+			expect(data$().upToDate).toBe(true);
+		}, 60_000);
+
+		it("puts the rename in a generated migration file", async () => {
+			expect(await run("migrate", "--yes")).toBe(0);
+			await renameByHand();
+
+			expect(
+				await run(
+					"generate",
+					"--yes",
+					"--json",
+					"--rename",
+					"clients=customers",
+				),
+			).toBe(0);
+			const content = await readFile(join(cwd, String(data$().file)), "utf8");
+			expect(content).toContain(`ALTER TABLE "clients" RENAME TO "customers";`);
+			expect(await tables()).toEqual([
+				"clients",
+				"ledger_entries",
+				"senly_tables",
+			]);
+		}, 60_000);
+
+		it("rejects a pair that matches no refused rename and names it", async () => {
+			expect(await run("migrate", "--yes")).toBe(0);
+			await renameByHand();
+
+			expect(
+				await run(
+					"migrate",
+					"--yes",
+					"--json",
+					"--rename",
+					"ledger_entries=customers",
+				),
+			).toBe(3);
+			const { error } = json();
+			expect(error?.code).toBe("RENAME_NOT_MATCHED");
+			expect(error?.message).toBe(
+				"--rename ledger_entries=customers matches no table to rename",
+			);
+			expect(error?.why).toContain(
+				`The rename of "ledger_entries" to "customers" matches no table this migration refuses to rename`,
+			);
+			expect(await tables()).toEqual([
+				"clients",
+				"ledger_entries",
+				"senly_tables",
+			]);
+		}, 60_000);
+
+		it("rejects a value that is not old=new with exit 2", async () => {
+			expect(
+				await run("migrate", "--yes", "--json", "--rename", "clients"),
+			).toBe(2);
+			expect(json().error?.code).toBe("INVALID_RENAME");
+			expect(await tables()).toEqual([]);
+		}, 60_000);
+	});
+
 	it("blocks a table the schema renamed from one Senly recorded, even with a column change", async () => {
 		expect(await run("migrate", "--yes")).toBe(0);
 		vi.stubEnv("SENLY_FIXTURE_RENAMED", "1");

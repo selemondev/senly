@@ -4,7 +4,7 @@ import { column } from "@/builder/column";
 import { foreignKey, index, unique } from "@/builder/constraints";
 import { defineTable } from "@/builder/table";
 import { buildSchema } from "@/engine/compiler";
-import { diffSchema } from "@/engine/diff/plan";
+import { diffSchema, RenameError } from "@/engine/diff/plan";
 import type { MigrationPlan, PlannedStatement } from "@/engine/diff/plan";
 import { generateSQL, renderTableSQL } from "@/engine/generators/sql";
 import type {
@@ -547,6 +547,97 @@ describe("diffSchema", () => {
 				dialect: "postgres",
 			});
 			expect(plan.upToDate).toBe(true);
+		});
+	});
+
+	describe("renamed tables", () => {
+		const legacy = (
+			dialect: "postgres" | "mysql",
+		): { live: LiveSchema; statement: string } => {
+			const table = {
+				...(dialect === "mysql" ? mysqlAccounts() : postgresAccounts()),
+				name: "legacy_accounts",
+			};
+			return dialect === "mysql"
+				? {
+						live: mysql(table),
+						statement: "RENAME TABLE `legacy_accounts` TO `accounts`;",
+					}
+				: {
+						live: postgres(table),
+						statement: 'ALTER TABLE "legacy_accounts" RENAME TO "accounts";',
+					};
+		};
+
+		it.each(["postgres", "mysql"] as const)(
+			"plans the %s rename first and moves the registry row last",
+			(dialect) => {
+				const { live, statement } = legacy(dialect);
+				const withoutPair = diffSchema({ schema, live, dialect });
+				expect(withoutPair.refusals[0]?.reason).toContain(
+					"this looks like a rename",
+				);
+
+				const plan = diffSchema({
+					schema,
+					live,
+					dialect,
+					renames: [{ from: "legacy_accounts", to: "accounts" }],
+				});
+				expect(plan.refusals).toEqual([]);
+				expect(plan.upToDate).toBe(false);
+				expect(ddl(plan)).toEqual([
+					{ sql: statement, table: "accounts", kind: "alter" },
+				]);
+				expect(plan.statements[0]?.sql).toBe(statement);
+				expect(plan.statements.slice(1, -1)).toEqual(
+					registrySQL(dialect, schema.tables).map((sql) => ({
+						sql,
+						table: "senly_tables",
+						kind: "registry",
+					})),
+				);
+				expect(plan.statements.at(-1)?.sql).toBe(
+					dialect === "mysql"
+						? "delete from `senly_tables` where `table_name` = 'legacy_accounts';"
+						: `delete from "senly_tables" where "table_name" = 'legacy_accounts';`,
+				);
+				expect(plan.session.length).toBeGreaterThan(0);
+			},
+		);
+
+		it.each(["postgres", "mysql"] as const)(
+			"rejects a %s pair that matches no refused rename and names it",
+			(dialect) => {
+				const { live } = legacy(dialect);
+				const attempt = (from: string, to: string) => () =>
+					diffSchema({ schema, live, dialect, renames: [{ from, to }] });
+				expect(attempt("legacy_accounts", "ghost")).toThrow(
+					new RenameError(
+						"legacy_accounts",
+						"ghost",
+						'the schema declares no table "ghost"',
+					),
+				);
+				expect(attempt("ghost", "accounts")).toThrow(
+					'The rename of "ghost" to "accounts" matches no table this migration refuses to rename: the database has no table "ghost".',
+				);
+			},
+		);
+
+		it("rejects a table the live database does not look like a rename of", () => {
+			const live = postgres(bare("legacy_accounts", [col("id", "bigint")]));
+			live.owners = {};
+			expect(() =>
+				diffSchema({
+					schema,
+					live,
+					dialect: "postgres",
+					renames: [{ from: "legacy_accounts", to: "accounts" }],
+				}),
+			).toThrow(
+				'"legacy_accounts" and "accounts" have different columns and Senly never recorded "legacy_accounts"',
+			);
 		});
 	});
 

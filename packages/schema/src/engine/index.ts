@@ -14,7 +14,7 @@ export type {
 	MigrationRefusal,
 	PlannedStatement,
 } from "./diff/plan.js";
-export { diffSchema } from "./diff/plan.js";
+export { diffSchema, RenameError } from "./diff/plan.js";
 export { SchemaError, throwOnErrors } from "./errors/schema-error.js";
 export { requiredSessionSQL } from "./generators/literals.js";
 export type {

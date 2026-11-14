@@ -9,6 +9,7 @@ import {
 	type PlannedStatement,
 	type QueryFn,
 	REGISTRY_TABLE,
+	RenameError,
 } from "@senly/schema/engine";
 
 import { discoverConfig, type LoadedConfig } from "../core/config";
@@ -26,7 +27,35 @@ export interface MigrationArgs {
 	cwd?: string | undefined;
 	config?: string | undefined;
 	"accept-data-loss": boolean;
+	rename?: string | string[] | undefined;
 }
+
+export interface TableRename {
+	from: string;
+	to: string;
+}
+
+export const parseRenames = (
+	value: string | string[] | undefined,
+): TableRename[] =>
+	(value === undefined ? [] : [value].flat()).map((pair) => {
+		const at = pair.indexOf("=");
+		const from = pair.slice(0, at).trim();
+		const to = pair.slice(at + 1).trim();
+		if (at === -1 || from === "" || to === "") {
+			throw new CliError({
+				code: "INVALID_RENAME",
+				message: `Can't read --rename ${pair}`,
+				why: "A rename is written as old=new, with the old table name on the left and the new one on the right.",
+				fix: "run the command again with --rename old_table=new_table",
+				exit: EXIT.usage,
+			});
+		}
+		return { from, to };
+	});
+
+export const renameFlags = (renames: readonly TableRename[]): string[] =>
+	renames.map((rename) => `--rename=${rename.from}=${rename.to}`);
 
 export interface MigrationContext {
 	cwd: string;
@@ -143,12 +172,13 @@ export const withMigrationPlan = async <T>(
 	fn: (context: MigrationContext) => Promise<T>,
 ): Promise<T> => {
 	const cwd = resolve(args.cwd ?? process.cwd());
+	const renames = parseRenames(args.rename);
 	const rerun = (...extra: string[]): string =>
 		cli(
 			command,
 			...(args.cwd === undefined ? [] : ["--cwd", quote(args.cwd)]),
 			...(args.config === undefined ? [] : ["--config", quote(args.config)]),
-			...passthrough.map((arg) => quote(arg)),
+			...[...passthrough, ...renameFlags(renames)].map((arg) => quote(arg)),
 			...extra,
 		);
 
@@ -197,9 +227,23 @@ export const withMigrationPlan = async <T>(
 				live,
 				dialect: database.dialect,
 				acceptDataLoss,
+				renames,
 			});
 		const acceptDataLoss = args["accept-data-loss"];
-		const planned = diff(acceptDataLoss);
+		const planned = (() => {
+			try {
+				return diff(acceptDataLoss);
+			} catch (error) {
+				if (!(error instanceof RenameError)) throw error;
+				throw new CliError({
+					code: "RENAME_NOT_MATCHED",
+					message: `--rename ${error.from}=${error.to} matches no table to rename`,
+					why: `${error.message} Nothing was changed.`,
+					fix: `check the table names against the plan, then run ${rerun()}`,
+					exit: EXIT.refused,
+				});
+			}
+		})();
 		if (planned.refusals.length > 0) {
 			const acceptable = !acceptDataLoss && diff(true).refusals.length === 0;
 			throw refuse(output, planned.refusals, acceptable, shown, rerun);
