@@ -85,6 +85,12 @@ export default defineCommand({
 			description: "Allow changes that delete or rewrite existing data",
 			default: false,
 		},
+		rename: {
+			type: "string",
+			description:
+				"Rename a table instead of refusing it, written old=new; repeat for more",
+			valueHint: "old=new",
+		},
 	},
 	run: async ({ args }) => {
 		const output = createOutput({ json: args.json });

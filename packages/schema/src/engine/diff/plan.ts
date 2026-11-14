@@ -69,6 +69,23 @@ export interface DiffSchemaInput {
 	live: LiveSchema;
 	dialect: Dialect;
 	acceptDataLoss?: boolean;
+	/** Tables to rename in the database. Each pair must name a rename the plan would otherwise refuse. */
+	renames?: ReadonlyArray<{ from: string; to: string }>;
+}
+
+/** A rename pair that matches none of the renames a plan refuses. */
+export class RenameError extends Error {
+	readonly from: string;
+	readonly to: string;
+
+	constructor(from: string, to: string, reason: string) {
+		super(
+			`The rename of "${from}" to "${to}" matches no table this migration refuses to rename: ${reason}.`,
+		);
+		this.name = "RenameError";
+		this.from = from;
+		this.to = to;
+	}
 }
 
 /** Quotes a catalog name, which need not follow the schema's identifier rules. */
@@ -276,8 +293,130 @@ const SHARED_NAMES: Record<Dialect, Partial<Record<ObjectKind, string>>> = {
 	},
 };
 
+const renameTableSQL = (dialect: Dialect, from: string, to: string): string =>
+	dialect === "postgres"
+		? `ALTER TABLE ${quoteLive(dialect, from)} RENAME TO ${quoteIdentifier(dialect, to)}`
+		: `RENAME TABLE ${quoteLive(dialect, from)} TO ${quoteIdentifier(dialect, to)}`;
+
+const ownerLabel = (key: string): string =>
+	key === "app" ? "the application" : `plugin "${key.slice("plugin:".length)}"`;
+
+/** Why a pair is not a rename the plan refuses; null when it is one. */
+const renameMismatch = (input: {
+	dialect: Dialect;
+	from: string;
+	to: string;
+	table: TableIR | undefined;
+	old: LiveTable | undefined;
+	declared: ReadonlySet<string>;
+	live: ReadonlySet<string>;
+	owners: Record<string, string> | undefined;
+}): string | null => {
+	const { dialect, from, to, table, old, owners } = input;
+	if (table === undefined) return `the schema declares no table "${to}"`;
+	if (old === undefined) return `the database has no table "${from}"`;
+	if (input.declared.has(from)) return `the schema still declares "${from}"`;
+	if (input.live.has(to)) return `the database already has a table "${to}"`;
+	const recorded = owners?.[from];
+	if (recorded !== undefined) {
+		return recorded === ownerKey(table.owner)
+			? null
+			: `Senly recorded "${from}" as belonging to ${ownerLabel(recorded)}, which does not own "${to}"`;
+	}
+	return sameColumns(dialect, table, old)
+		? null
+		: `"${from}" and "${to}" have different columns and Senly never recorded "${from}"`;
+};
+
 /** Plans the DDL that brings `live` to the compiled schema; destructive changes become refusals unless accepted. */
 export const diffSchema = (input: DiffSchemaInput): MigrationPlan => {
+	const renames = input.renames ?? [];
+	if (renames.length === 0) return planDiff(input);
+
+	const { dialect } = input;
+	// SAFETY: toSchemaIR validates whatever it is handed and throws a SchemaError on anything that is not a schema.
+	const schema = toSchemaIR(input.schema as SchemaInput);
+	const tables = new Map(
+		schema.tables.map((table) => [truncateIdentifier(table.name), table]),
+	);
+	const liveTables = new Map(
+		input.live.tables.map((table) => [table.name, table]),
+	);
+	const declared = new Set(tables.keys());
+	const live = new Set(liveTables.keys());
+	const owners = input.live.owners;
+
+	const renamed = new Map<string, string>();
+	for (const { from, to } of renames) {
+		const reason =
+			renamed.has(from) || [...renamed.values()].includes(to)
+				? "another rename in this migration already names one of them"
+				: renameMismatch({
+						dialect,
+						from,
+						to,
+						table: tables.get(to),
+						old: liveTables.get(from),
+						declared,
+						live,
+						owners,
+					});
+		if (reason !== null) throw new RenameError(from, to, reason);
+		renamed.set(from, to);
+	}
+
+	const afterRename: LiveSchema = {
+		...input.live,
+		tables: input.live.tables.map((table) => ({
+			...table,
+			name: renamed.get(table.name) ?? table.name,
+			constraints: table.constraints.map((constraint) => {
+				const target = constraint.foreignKey?.referencedTable;
+				const moved = target === undefined ? undefined : renamed.get(target);
+				return constraint.foreignKey === null || moved === undefined
+					? constraint
+					: {
+							...constraint,
+							foreignKey: { ...constraint.foreignKey, referencedTable: moved },
+						};
+			}),
+		})),
+	};
+	if (owners !== undefined) {
+		afterRename.owners = Object.fromEntries(
+			Object.entries(owners).filter(([name]) => !renamed.has(name)),
+		);
+	}
+
+	const plan = planDiff({ ...input, live: afterRename, renames: undefined });
+	const renameStatements = [...renamed].map(([from, to]): PlannedStatement => ({
+		sql: `${renameTableSQL(dialect, from, to)};`,
+		table: to,
+		kind: "alter",
+	}));
+	const registry = quoteIdentifier(dialect, REGISTRY_TABLE);
+	const name = quoteIdentifier(dialect, "table_name");
+	const forgotten = [...renamed.keys()].flatMap((from): PlannedStatement[] =>
+		owners?.[from] === undefined
+			? []
+			: [
+					{
+						sql: `delete from ${registry} where ${name} = ${stringLiteral(dialect, from)};`,
+						table: REGISTRY_TABLE,
+						kind: "registry",
+					},
+				],
+	);
+	return {
+		...plan,
+		statements: [...renameStatements, ...plan.statements, ...forgotten],
+		session:
+			plan.session.length > 0 ? plan.session : requiredSessionSQL(dialect),
+		upToDate: false,
+	};
+};
+
+const planDiff = (input: DiffSchemaInput): MigrationPlan => {
 	const { dialect, acceptDataLoss = false } = input;
 	// SAFETY: toSchemaIR validates whatever it is handed and throws a SchemaError on anything that is not a schema.
 	const schema = toSchemaIR(input.schema as SchemaInput);
@@ -407,13 +546,7 @@ export const diffSchema = (input: DiffSchemaInput): MigrationPlan => {
 		(table) => !declared.has(table.name),
 	);
 	const renameSQL = (from: string, to: string): string =>
-		dialect === "postgres"
-			? `ALTER TABLE ${quoteLive(dialect, from)} RENAME TO ${quoteIdentifier(dialect, to)}`
-			: `RENAME TABLE ${quoteLive(dialect, from)} TO ${quoteIdentifier(dialect, to)}`;
-	const ownerName = (key: string): string =>
-		key === "app"
-			? "the application"
-			: `plugin "${key.slice("plugin:".length)}"`;
+		renameTableSQL(dialect, from, to);
 	const renamesOf = (table: TableIR, name: string): MigrationRefusal[] => {
 		const key = ownerKey(table.owner);
 		return undeclared.flatMap((old): MigrationRefusal[] => {
@@ -423,7 +556,7 @@ export const diffSchema = (input: DiffSchemaInput): MigrationPlan => {
 					? [
 							{
 								table: name,
-								reason: `"${old.name}" in the database belongs to ${ownerName(recorded)}, which no longer declares it and would get "${name}" created empty, so this looks like a rename. Rename the table by hand with ${renameSQL(old.name, name)}; or, if nothing uses "${old.name}", drop it by hand.`,
+								reason: `"${old.name}" in the database belongs to ${ownerLabel(recorded)}, which no longer declares it and would get "${name}" created empty, so this looks like a rename. Rename the table by hand with ${renameSQL(old.name, name)}; or, if nothing uses "${old.name}", drop it by hand.`,
 							},
 						]
 					: [];

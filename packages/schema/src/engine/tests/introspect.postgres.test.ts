@@ -13,7 +13,7 @@ import { and, not, or } from "@/builder/expressions";
 import { definePlugin } from "@/builder/plugin";
 import { defineTable } from "@/builder/table";
 import { buildSchema } from "@/engine/compiler";
-import { diffSchema } from "@/engine/diff/plan";
+import { diffSchema, RenameError } from "@/engine/diff/plan";
 import type { MigrationPlan, PlannedStatement } from "@/engine/diff/plan";
 import { generateSQL } from "@/engine/generators/sql";
 import { generateTriggers } from "@/engine/generators/triggers";
@@ -107,12 +107,14 @@ afterAll(async () => {
 const plan = async (
 	acceptDataLoss?: boolean,
 	target: unknown = schema,
+	renames?: ReadonlyArray<{ from: string; to: string }>,
 ): Promise<MigrationPlan> =>
 	diffSchema({
 		schema: target,
 		live: await introspect({ dialect: "postgres", query }),
 		dialect: "postgres",
 		acceptDataLoss,
+		renames,
 	});
 
 const apply = async (migration: MigrationPlan): Promise<void> => {
@@ -969,6 +971,83 @@ describe(
 				]);
 				expect(await keyTarget()).toEqual([{ target: "customers" }]);
 				expect(await subscriptionRows()).toEqual([{ customer_id: customerId }]);
+			});
+
+			it("applies a rename pair first, keeps the rows, and moves the registry row", async () => {
+				await seed();
+				const renamed = renamedTo("customers_email_unique");
+				const migration = await plan(false, renamed, [
+					{ from: "customers", to: "accounts" },
+				]);
+
+				expect(migration.refusals).toEqual([]);
+				expect(migration.statements[0]).toEqual({
+					sql: `ALTER TABLE "customers" RENAME TO "accounts";`,
+					table: "accounts",
+					kind: "alter",
+				});
+				expect(migration.statements.at(-1)).toEqual({
+					sql: `delete from "senly_tables" where "table_name" = 'customers';`,
+					table: "senly_tables",
+					kind: "registry",
+				});
+
+				await apply(migration);
+				expect(await tableNames()).toEqual([
+					"accounts",
+					"invoices",
+					"ledger_entries",
+					"subscriptions",
+				]);
+				expect(await keyTarget()).toEqual([{ target: "accounts" }]);
+				expect(await subscriptionRows()).toEqual([{ customer_id: customerId }]);
+				expect(await registryRows()).toEqual([
+					{ table_name: "accounts", owner: "app" },
+					{ table_name: "invoices", owner: "app" },
+					{ table_name: "ledger_entries", owner: "app" },
+					{ table_name: "subscriptions", owner: "app" },
+				]);
+				expect((await plan(false, renamed)).upToDate).toBe(true);
+			});
+
+			it("rejects a rename pair that matches no refused rename, naming the pair", async () => {
+				await seed();
+				const renamed = renamedTo("customers_email_unique");
+				const reject = async (from: string, to: string, reason: string) => {
+					const error = await plan(false, renamed, [{ from, to }]).catch(
+						(failure: unknown) => failure,
+					);
+					expect(error).toBeInstanceOf(RenameError);
+					expect((error as RenameError).message).toBe(
+						`The rename of "${from}" to "${to}" matches no table this migration refuses to rename: ${reason}.`,
+					);
+				};
+
+				await reject(
+					"ledger_entries",
+					"accounts",
+					`the schema still declares "ledger_entries"`,
+				);
+				await reject(
+					"missing",
+					"accounts",
+					`the database has no table "missing"`,
+				);
+				await reject(
+					"customers",
+					"elsewhere",
+					`the schema declares no table "elsewhere"`,
+				);
+				await reject(
+					"customers",
+					"subscriptions",
+					`the database already has a table "subscriptions"`,
+				);
+				expect(await tableNames()).toEqual([
+					"customers",
+					"ledger_entries",
+					"subscriptions",
+				]);
 			});
 
 			it("refuses each new table, naming every table its owner no longer declares", async () => {

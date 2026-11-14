@@ -115,6 +115,12 @@ export const CLI_ERROR_AGENT = {
 	MIGRATION_RUNNING: none(
 		"Wait until the other migrate run finishes, then run the command again.",
 	),
+	INVALID_RENAME: none(
+		"Run the command again with each --rename written as old=new, naming the old table and the new table.",
+	),
+	RENAME_NOT_MATCHED: none(
+		"Run the command again with --rename pairs that name a table the database has and the schema no longer declares, and a table the schema declares and the database lacks.",
+	),
 	CONFIRM_REQUIRED: none("Run the same command again with --yes."),
 	DATA_LOSS_REFUSED: none(
 		"Undo the billing file change that drops the tables or columns named in why, then run the command again; add --accept-data-loss only when the task is to delete that data.",

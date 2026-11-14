@@ -117,12 +117,14 @@ const query: QueryFn = async (sql, params) => {
 const plan = async (
 	target: unknown = schema,
 	acceptDataLoss = false,
+	renames?: ReadonlyArray<{ from: string; to: string }>,
 ): Promise<MigrationPlan> =>
 	diffSchema({
 		schema: target,
 		live: await introspect({ dialect: "mysql", query }),
 		dialect: "mysql",
 		acceptDataLoss,
+		renames,
 	});
 
 const apply = async (migration: MigrationPlan): Promise<void> => {
@@ -530,6 +532,39 @@ describe.skipIf(skip !== undefined)(
 				]);
 				expect(accepted.statements).toEqual([]);
 				expect(await keyTarget()).toEqual([{ target: "owners" }]);
+			});
+
+			it("applies a rename pair, keeps the rows, and moves the registry row", async () => {
+				await seed();
+				const renamed = schemaWith({
+					onDelete: "cascade",
+					emailKey: "email",
+					owners: "accounts",
+				});
+				const migration = await plan(renamed, false, [
+					{ from: "owners", to: "accounts" },
+				]);
+
+				expect(migration.refusals).toEqual([]);
+				expect(migration.statements[0]?.sql).toBe(
+					"RENAME TABLE `owners` TO `accounts`;",
+				);
+				await apply(migration);
+				expect(await tableNames()).toEqual([
+					"accounts",
+					"ledger_entries",
+					"pets",
+					"senly_truncate_bee8947f",
+				]);
+				expect(await keyTarget()).toEqual([{ target: "accounts" }]);
+				expect(
+					(
+						await mysql.connection.query("select count(*) as n from `accounts`")
+					)[0],
+				).toEqual([{ n: 1 }]);
+				const recorded = (await registryRows()) as { table_name: string }[];
+				expect(recorded.map((row) => row.table_name)).toContain("accounts");
+				expect(recorded.map((row) => row.table_name)).not.toContain("owners");
 			});
 
 			it("refuses a new table that looks like a rename of one the schema no longer has, and creates nothing for it", async () => {
