@@ -346,6 +346,8 @@ export type EmailJobData =
 				subscription_id: string;
 				trial_end: number;
 				cancels_at_end?: boolean;
+				amount_due?: number;
+				charges_automatically?: boolean;
 				time_zone: string;
 			};
 	  }

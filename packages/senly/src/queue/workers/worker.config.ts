@@ -2173,9 +2173,19 @@ export const buildEmailContent = (
 				{ type: "subscription.trial_ending" }
 			>["data"];
 			const endsOn = formatDueDate(payload.trial_end, payload.time_zone);
+			const amountDue = payload.amount_due;
+			const firstPayment = (() => {
+				if (amountDue === undefined)
+					return "The first payment is due that day.";
+				if (amountDue <= 0) return "No payment is due that day.";
+				const amount = formatKesMinorUnits(amountDue);
+				return payload.charges_automatically
+					? `An M-PESA prompt for ${amount} arrives that day.`
+					: `The first payment of ${amount} is due that day.`;
+			})();
 			const line = payload.cancels_at_end
 				? `The trial ends on ${endsOn}. The subscription ends that day.`
-				: `The trial ends on ${endsOn}. The first payment is due that day.`;
+				: `The trial ends on ${endsOn}. ${firstPayment}`;
 			return {
 				subject: `Trial ends on ${endsOn}`,
 				html: `<p>${line}</p>`,
