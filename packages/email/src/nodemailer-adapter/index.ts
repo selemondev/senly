@@ -48,6 +48,7 @@ export const nodemailerAdapter = (
 
 	return {
 		provider: "nodemailer",
+		brand: options.brand,
 		async send(message): Promise<SendResult> {
 			try {
 				const params = normalizeSendParams("Nodemailer", message);

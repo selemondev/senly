@@ -27,6 +27,7 @@ export const postmarkAdapter = (
 
 	return {
 		provider: "postmark",
+		brand: options.brand,
 		async send(message): Promise<SendResult> {
 			try {
 				const params = normalizeSendParams("Postmark", message);

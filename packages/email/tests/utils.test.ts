@@ -31,6 +31,27 @@ describe("email adapter utilities", () => {
 		});
 	});
 
+	it("accepts a brand with an https logo and rejects other logo addresses", () => {
+		expect(() =>
+			validateEmailAdapterOptions("Test", {
+				from: "billing@example.test",
+				brand: { name: "Acme", logoUrl: "https://acme.test/logo.png" },
+			}),
+		).not.toThrow();
+		expect(() =>
+			validateEmailAdapterOptions("Test", {
+				from: "billing@example.test",
+				brand: { name: "Acme", logoUrl: "http://acme.test/logo.png" },
+			}),
+		).toThrow("brand.logoUrl");
+		expect(() =>
+			validateEmailAdapterOptions("Test", {
+				from: "billing@example.test",
+				brand: { name: " " },
+			}),
+		).toThrow("brand.name");
+	});
+
 	it("rejects missing sender, recipients, and content", () => {
 		expect(() =>
 			validateEmailAdapterOptions("Test", { from: "", brand: undefined }),

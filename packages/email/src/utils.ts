@@ -28,12 +28,24 @@ export const validateEmailAdapterOptions: (
 	if (options.replyTo !== undefined) {
 		validateEmailField(provider, "replyTo", options.replyTo);
 	}
+	if (options.brand !== undefined) {
+		validateEmailField(provider, "brand.name", options.brand.name);
+	}
 	if (options.brand?.supportEmail !== undefined) {
 		validateEmailField(
 			provider,
 			"brand.supportEmail",
 			options.brand.supportEmail,
 		);
+	}
+	if (options.brand?.logoUrl !== undefined) {
+		validateEmailField(provider, "brand.logoUrl", options.brand.logoUrl);
+		const logoUrl = options.brand.logoUrl.trim();
+		if (!URL.canParse(logoUrl) || new URL(logoUrl).protocol !== "https:") {
+			throw new SenlyError(
+				`${provider} email adapter requires brand.logoUrl to be an absolute https address`,
+			);
+		}
 	}
 };
 
