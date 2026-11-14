@@ -1325,6 +1325,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		description?: string;
 		idempotency_key?: string;
 		metadata?: Metadata;
+		from_balance?: boolean;
 	}): Promise<PayoutRecord>;
 	findPayoutById(payout_id: string): Promise<PayoutRecord | null>;
 	findPayoutByIdempotencyKey(key: string): Promise<PayoutRecord | null>;

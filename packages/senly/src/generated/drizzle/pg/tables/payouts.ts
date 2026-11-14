@@ -4,6 +4,7 @@
 
 import { sql } from "drizzle-orm";
 import {
+	boolean,
 	check,
 	foreignKey,
 	index,
@@ -31,6 +32,7 @@ export const payoutSchema: any = pgTable(
 			.$defaultFn(() => uuidv7()),
 		customerId: uuid("customer_id").notNull(),
 		amount: integer("amount").notNull(),
+		fromBalance: boolean("from_balance").notNull().default(false),
 		currency: currencyType("currency").notNull().default("KES"),
 		status: payoutStatus("status").notNull().default("PENDING"),
 		paymentProvider: providerType("payment_provider")

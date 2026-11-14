@@ -608,25 +608,45 @@ export const PAYOUT_FEE_SOURCE = "payout_fee";
 
 export const payoutSettledPosting = ({
 	amount,
+	fromBalance = 0,
 	sourceId,
-}: GrantPostingInput): LedgerGroup => {
+}: GrantPostingInput & { fromBalance?: number }): LedgerGroup => {
 	assertPositiveAmount(amount, { sourceType: PAYOUT_SOURCE, sourceId });
+	if (
+		!Number.isInteger(fromBalance) ||
+		fromBalance < 0 ||
+		fromBalance > amount
+	) {
+		throw new LedgerGroupInvalidError(
+			"Payout balance portion must be an integer between 0 and the payout amount.",
+			{ sourceType: PAYOUT_SOURCE, sourceId },
+		);
+	}
+	const legs: LedgerGroup["legs"] = [];
+	if (fromBalance > 0) {
+		legs.push({
+			account: LedgerAccount.CUSTOMER_BALANCE,
+			direction: LedgerDirection.DEBIT,
+			amount: fromBalance,
+		});
+	}
+	if (amount - fromBalance > 0) {
+		legs.push({
+			account: LedgerAccount.PAYOUTS_PAYABLE,
+			direction: LedgerDirection.DEBIT,
+			amount: amount - fromBalance,
+		});
+	}
+	legs.push({
+		account: LedgerAccount.MPESA_B2C_UTILITY,
+		direction: LedgerDirection.CREDIT,
+		amount,
+	});
 	return {
 		sourceType: PAYOUT_SOURCE,
 		sourceId,
 		description: "M-PESA B2C payout sent to the customer",
-		legs: [
-			{
-				account: LedgerAccount.PAYOUTS_PAYABLE,
-				direction: LedgerDirection.DEBIT,
-				amount,
-			},
-			{
-				account: LedgerAccount.MPESA_B2C_UTILITY,
-				direction: LedgerDirection.CREDIT,
-				amount,
-			},
-		],
+		legs,
 	};
 };
 

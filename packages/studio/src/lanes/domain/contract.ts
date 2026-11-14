@@ -979,6 +979,9 @@ export const customerBalanceTransactionTypeSchema = z.enum([
 	"REFUND",
 	"REFUND_RETURNED",
 	"REFUND_RECLAIMED",
+	"PAYOUT",
+	"PAYOUT_RETURNED",
+	"PAYOUT_RECLAIMED",
 	"ADJUSTMENT",
 	"CREDIT_NOTE",
 	"CREDIT_NOTE_VOID",
@@ -3074,6 +3077,7 @@ export const payoutSummarySchema = z.object({
 	providerReference: z.string().nullable(),
 	description: z.string().nullable(),
 	needsReconciliation: z.boolean().default(false),
+	fromBalance: z.boolean().default(false),
 	createdAt: z.string(),
 });
 export type PayoutSummary = z.infer<typeof payoutSummarySchema>;
@@ -3165,6 +3169,7 @@ export const decodePayoutListQuery = (
 export const payoutCreateInputSchema = z.object({
 	customerId: customerIdSchema,
 	amount: z.number().int().positive().max(PAYOUT_AMOUNT_MAX),
+	fromBalance: z.boolean().optional(),
 	description: z
 		.string()
 		.trim()

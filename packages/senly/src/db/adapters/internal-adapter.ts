@@ -6654,14 +6654,35 @@ export const createInternalAdapter = (
 						],
 					);
 					const heldByRefunds = held?.sum ?? 0;
-					if (balance > 0 || heldByRefunds > 0) {
+					const [heldPayouts] = await getAdapterOperations(adapter).sumBy(
+						"payouts",
+						"customer_id",
+						"amount",
+						[
+							{ field: "customer_id", value: customerId },
+							{ field: "from_balance", value: true },
+							{
+								field: "status",
+								value: [PayoutStatus.PENDING, PayoutStatus.PROCESSING],
+								operator: "in",
+							},
+						],
+					);
+					const heldByPayouts = heldPayouts?.sum ?? 0;
+					if (balance > 0 || heldByRefunds > 0 || heldByPayouts > 0) {
 						throw new ApiError(
 							balance > 0
-								? `Customer '${addPrefix("customers", customerId)}' holds a balance of ${balance}; refund or debit it before deleting the customer.`
-								: `Customer '${addPrefix("customers", customerId)}' has ${heldByRefunds} of balance in refunds that have not succeeded; wait for them to succeed or cancel them before deleting the customer.`,
+								? `Customer '${addPrefix("customers", customerId)}' holds a balance of ${balance}; refund, pay out or debit it before deleting the customer.`
+								: heldByRefunds > 0
+									? `Customer '${addPrefix("customers", customerId)}' has ${heldByRefunds} of balance in refunds that have not succeeded; wait for them to succeed or cancel them before deleting the customer.`
+									: `Customer '${addPrefix("customers", customerId)}' has ${heldByPayouts} of balance in payouts that have not finished; wait for them to finish or cancel them before deleting the customer.`,
 							"CUSTOMER_HAS_BALANCE",
 							409,
-							{ balance, in_flight_refunds: heldByRefunds },
+							{
+								balance,
+								in_flight_refunds: heldByRefunds,
+								in_flight_payouts: heldByPayouts,
+							},
 						);
 					}
 					// Soft-delete keeps restrict-FK financial rows intact; the partial uniques are `WHERE deleted = false`, so phone, email and external_id free up.

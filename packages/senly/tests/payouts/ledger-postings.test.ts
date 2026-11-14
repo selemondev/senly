@@ -54,6 +54,69 @@ describe("payoutSettledPosting", () => {
 			);
 		},
 	);
+
+	it("debits CUSTOMER_BALANCE for the portion paid from the balance", () => {
+		const group = payoutSettledPosting({
+			amount: 100_000,
+			fromBalance: 100_000,
+			sourceId: "po_4",
+		});
+
+		expect(group.legs).toEqual([
+			{
+				account: LedgerAccount.CUSTOMER_BALANCE,
+				direction: LedgerDirection.DEBIT,
+				amount: 100_000,
+			},
+			{
+				account: LedgerAccount.MPESA_B2C_UTILITY,
+				direction: LedgerDirection.CREDIT,
+				amount: 100_000,
+			},
+		]);
+	});
+
+	it("splits the debit between CUSTOMER_BALANCE and PAYOUTS_PAYABLE when the balance covered only part", () => {
+		const group = payoutSettledPosting({
+			amount: 100_000,
+			fromBalance: 40_000,
+			sourceId: "po_5",
+		});
+
+		expect(group.legs).toEqual([
+			{
+				account: LedgerAccount.CUSTOMER_BALANCE,
+				direction: LedgerDirection.DEBIT,
+				amount: 40_000,
+			},
+			{
+				account: LedgerAccount.PAYOUTS_PAYABLE,
+				direction: LedgerDirection.DEBIT,
+				amount: 60_000,
+			},
+			{
+				account: LedgerAccount.MPESA_B2C_UTILITY,
+				direction: LedgerDirection.CREDIT,
+				amount: 100_000,
+			},
+		]);
+		expect(total(group, LedgerDirection.DEBIT)).toBe(
+			total(group, LedgerDirection.CREDIT),
+		);
+	});
+
+	it.each([-1, 100_001, 0.5])(
+		"rejects a balance portion of %s",
+		(fromBalance) => {
+			expect(() =>
+				payoutSettledPosting({
+					amount: 100_000,
+					fromBalance,
+					sourceId: "po_6",
+				}),
+			).toThrow(LedgerGroupInvalidError);
+		},
+	);
 });
 
 describe("payoutFeePosting", () => {

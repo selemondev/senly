@@ -29,6 +29,7 @@ export const customerBalanceTransactionResponseSchema = z.object({
 	payment_receipt_id: publicIdSchema("rcpt").nullable(),
 	payment_intent_id: publicIdSchema("pi").nullable(),
 	refund_id: publicIdSchema("ref").nullable(),
+	payout_id: publicIdSchema("po").nullable(),
 	created_at: TimestampSchema,
 });
 

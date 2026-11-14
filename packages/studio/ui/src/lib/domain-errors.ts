@@ -165,7 +165,7 @@ const LANE_COPY: Record<DomainErrorCode, LaneCopy> = {
 	},
 	customer_balance_insufficient: {
 		title: "The balance is too low",
-		body: "The debit is larger than the customer's balance. The balance has been reloaded.",
+		body: "The amount is larger than the customer's balance.",
 	},
 	balance_write_in_progress: {
 		title: "This change is still being saved",

@@ -85,6 +85,7 @@ export interface CreditBalanceInput {
 		| "PAYMENT_RECEIPT"
 		| "ADJUSTMENT"
 		| "REFUND_RETURNED"
+		| "PAYOUT_RETURNED"
 		| "CREDIT_NOTE";
 	amount: number;
 	tax?: number;
@@ -94,6 +95,7 @@ export interface CreditBalanceInput {
 	paymentIntentId?: string;
 	transactionId?: string;
 	refundId?: string;
+	payoutId?: string;
 	idempotencyKey?: string;
 	description?: string;
 	metadata?: Metadata;
@@ -101,11 +103,12 @@ export interface CreditBalanceInput {
 
 export interface DebitBalanceInput {
 	customerId: string;
-	type: "ADJUSTMENT" | "REFUND" | "CREDIT_NOTE_VOID";
+	type: "ADJUSTMENT" | "REFUND" | "PAYOUT" | "CREDIT_NOTE_VOID";
 	amount: number;
 	tax?: number;
 	invoiceId?: string;
 	refundId?: string;
+	payoutId?: string;
 	paymentIntentId?: string;
 	idempotencyKey?: string;
 	description?: string;
@@ -150,7 +153,8 @@ type MovementType =
 	| DebitBalanceInput["type"]
 	| "INVOICE_APPLIED"
 	| "INVOICE_VOID_RETURNED"
-	| "REFUND_RECLAIMED";
+	| "REFUND_RECLAIMED"
+	| "PAYOUT_RECLAIMED";
 
 interface MovementInsert {
 	type: MovementType;
@@ -160,6 +164,7 @@ interface MovementInsert {
 	paymentReceiptId?: string;
 	paymentIntentId?: string;
 	refundId?: string;
+	payoutId?: string;
 	idempotencyKey?: string;
 	description?: string | null;
 	metadata?: Metadata;
@@ -187,6 +192,7 @@ export const customerBalanceTransactionResponse = (
 	payment_receipt_id: prefixed("payment_receipts", row.payment_receipt_id),
 	payment_intent_id: prefixed("payment_intents", row.payment_intent_id),
 	refund_id: prefixed("refunds", row.refund_id),
+	payout_id: prefixed("payouts", row.payout_id),
 	created_at: Math.floor(row.created_at.getTime() / 1000),
 });
 
@@ -378,6 +384,11 @@ const uniqueMovementFilter = (
 		case "REFUND_RECLAIMED":
 			byType("refund_id", movement.refundId);
 			break;
+		case "PAYOUT":
+		case "PAYOUT_RETURNED":
+		case "PAYOUT_RECLAIMED":
+			byType("payout_id", movement.payoutId);
+			break;
 		default:
 			break;
 	}
@@ -423,6 +434,7 @@ const insertMovement = async (
 				payment_receipt_id: movement.paymentReceiptId ?? null,
 				payment_intent_id: movement.paymentIntentId ?? null,
 				refund_id: movement.refundId ?? null,
+				payout_id: movement.payoutId ?? null,
 				created_at: now(),
 			}),
 		);
@@ -523,6 +535,7 @@ const creditPosting = (
 			return (sourceId) =>
 				creditsGrantedPosting({ amount: input.amount, sourceId });
 		case "REFUND_RETURNED":
+		case "PAYOUT_RETURNED":
 			return null;
 		case "CREDIT_NOTE":
 			return (sourceId) =>
@@ -585,6 +598,10 @@ export const creditBalance = async (
 					input.type === "REFUND_RETURNED"
 						? requireReference(input.refundId, "refundId", input.type)
 						: input.refundId && stripPrefix(input.refundId),
+				payoutId:
+					input.type === "PAYOUT_RETURNED"
+						? requireReference(input.payoutId, "payoutId", input.type)
+						: input.payoutId && stripPrefix(input.payoutId),
 				idempotencyKey: input.idempotencyKey,
 				description: input.description,
 				metadata: input.metadata,
@@ -643,6 +660,10 @@ export const debitBalance = async (
 					input.type === "REFUND"
 						? requireReference(input.refundId, "refundId", input.type)
 						: input.refundId && stripPrefix(input.refundId),
+				payoutId:
+					input.type === "PAYOUT"
+						? requireReference(input.payoutId, "payoutId", input.type)
+						: input.payoutId && stripPrefix(input.payoutId),
 				idempotencyKey: input.idempotencyKey,
 				description: input.description,
 				metadata: input.metadata,
@@ -723,6 +744,41 @@ export const reclaimReturnedRefundBalance = async (
 				customer,
 				{ ...movement, amount: -reclaimed },
 				(sourceId) => refundReclaimedPosting({ amount: reclaimed, sourceId }),
+				writer,
+			);
+			return { reclaimed, event };
+		},
+		{ requireTransaction: true },
+	);
+
+export const reclaimReturnedPayoutBalance = async (
+	internalAdapter: InternalAdapter,
+	adapter: DBAdapter,
+	input: { customerId: string; payoutId: string; amount: number },
+	writer: CustomerBalanceWriter,
+): Promise<{ reclaimed: number; event: EventResponse | null }> =>
+	runWithTransaction(
+		adapter,
+		async () => {
+			const ops = getAdapterOperations(adapter);
+			const customer = await lockCustomer(adapter, input.customerId);
+			const movement: MovementInsert = {
+				type: "PAYOUT_RECLAIMED",
+				amount: 0,
+				payoutId: stripPrefix(input.payoutId),
+				description: `Reclaimed: payout ${addPrefix("payouts", stripPrefix(input.payoutId))} paid by M-PESA after its amount returned to the balance`,
+			};
+			const existing = await findExistingMovement(ops, customer.id, movement);
+			if (existing) return { reclaimed: -existing.amount, event: null };
+			const reclaimed = Math.min(input.amount, Number(customer.balance));
+			if (reclaimed <= 0) return { reclaimed: 0, event: null };
+			assertMovementAmount(reclaimed);
+			const { event } = await recordMovement(
+				internalAdapter,
+				adapter,
+				customer,
+				{ ...movement, amount: -reclaimed },
+				null,
 				writer,
 			);
 			return { reclaimed, event };

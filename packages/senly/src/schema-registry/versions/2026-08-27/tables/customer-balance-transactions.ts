@@ -30,6 +30,9 @@ export const customerBalanceTransactionSchema = defineTable(
 					"ADJUSTMENT",
 					"CREDIT_NOTE",
 					"CREDIT_NOTE_VOID",
+					"PAYOUT",
+					"PAYOUT_RETURNED",
+					"PAYOUT_RECLAIMED",
 				] as const,
 				{ enumName: "customer_balance_transaction_type" },
 			)
@@ -46,6 +49,7 @@ export const customerBalanceTransactionSchema = defineTable(
 		paymentReceiptId: column.uuid("payment_receipt_id"),
 		paymentIntentId: column.uuid("payment_intent_id"),
 		refundId: column.uuid("refund_id"),
+		payoutId: column.uuid("payout_id"),
 		createdAt: column.timestamptz("created_at").defaultNow().notNull(),
 	},
 	(table) => ({
@@ -68,6 +72,15 @@ export const customerBalanceTransactionSchema = defineTable(
 		cbtRefundReclaimedIdx: unique("cbt_refund_reclaimed_idx")
 			.on(table.refundId)
 			.when(table.type.eq("REFUND_RECLAIMED")),
+		cbtPayoutIdx: unique("cbt_payout_idx")
+			.on(table.payoutId)
+			.when(table.type.eq("PAYOUT")),
+		cbtPayoutReturnedIdx: unique("cbt_payout_returned_idx")
+			.on(table.payoutId)
+			.when(table.type.eq("PAYOUT_RETURNED")),
+		cbtPayoutReclaimedIdx: unique("cbt_payout_reclaimed_idx")
+			.on(table.payoutId)
+			.when(table.type.eq("PAYOUT_RECLAIMED")),
 		cbtIdempotencyIdx: unique("cbt_idempotency_idx")
 			.on(table.customerId, table.idempotencyKey)
 			.when(table.idempotencyKey.isNotNull()),
@@ -114,6 +127,12 @@ export const customerBalanceTransactionSchema = defineTable(
 		)
 			.columns(table.refundId)
 			.references((schema) => schema.refundSchema!.id!)
+			.onDelete("restrict"),
+		customerBalanceTransactionsPayoutFk: foreignKey(
+			"customer_balance_transactions_payout_fk",
+		)
+			.columns(table.payoutId)
+			.references((schema) => schema.payoutSchema!.id!)
 			.onDelete("restrict"),
 		customerBalanceTransactionsImmutable: immutable(),
 	}),

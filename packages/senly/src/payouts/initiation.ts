@@ -11,6 +11,7 @@ import {
 	type ProviderCircuitBreakers,
 } from "@/core/circuit-breaker";
 import { now, realClock } from "@/core/context/clock";
+import { runCustomerBalanceEffects } from "@/core/customer-balance";
 import { paymentErrorFromCause } from "@/core/payments/payment-error";
 import {
 	classifyProviderInitiationFailure,
@@ -30,6 +31,7 @@ import {
 	runOnRowClock,
 	runWorkerPostCommitEffects,
 } from "@/core/queue/workers/worker";
+import type { EventResponse } from "@/core/schemas";
 import type {
 	InternalAdapter,
 	PaymentContext,
@@ -39,6 +41,7 @@ import type { DBAdapter } from "@/core/types/db/adapter";
 import type { PayoutInitiationJobData } from "@/core/types/queues.interface";
 
 import { emitPayoutLifecycle } from "./lifecycle";
+import { returnPayoutBalance } from "./payout-balance";
 import {
 	changePayoutUnderLock,
 	claimPayoutRequest,
@@ -101,9 +104,11 @@ export const markPayoutInitiationFailed = async (
 	lastError: PaymentError,
 	event: PayoutSendEvent,
 ) => {
+	let balanceEvent: EventResponse | null = null;
 	const change = await atomicStateChange(adapter, internalAdapter, {
 		requireTransaction: true,
 		execute: async () => {
+			balanceEvent = null;
 			await internalAdapter.lockCustomer(payout.customer_id);
 			const current = await internalAdapter.lockPayout(payout.id);
 			if (
@@ -112,7 +117,7 @@ export const markPayoutInitiationFailed = async (
 			) {
 				return null;
 			}
-			return internalAdapter.updatePayoutStatusIfCurrent(
+			const failed = await internalAdapter.updatePayoutStatusIfCurrent(
 				payout.id,
 				FAILABLE_PAYOUT_STATUSES,
 				{
@@ -125,6 +130,15 @@ export const markPayoutInitiationFailed = async (
 					},
 				},
 			);
+			if (failed) {
+				balanceEvent = await returnPayoutBalance(
+					internalAdapter,
+					adapter,
+					failed,
+					{ apiVersion, requestId: `payout:${payout.id}` },
+				);
+			}
+			return failed;
 		},
 		event: (failed) =>
 			failed
@@ -142,6 +156,7 @@ export const markPayoutInitiationFailed = async (
 					}
 				: null,
 	});
+	await runCustomerBalanceEffects(context, { event: balanceEvent });
 	if (!change.result) return;
 	await emitPayoutLifecycle(
 		context,

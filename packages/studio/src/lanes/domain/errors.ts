@@ -371,6 +371,7 @@ export const PAYOUT_ERROR_CODES: Readonly<Record<string, DomainErrorCode>> = {
 	PAYOUT_NOT_AUTHORIZED: "payout_not_authorized",
 	PAYOUT_AMOUNT_ABOVE_LIMIT: "payout_amount_above_limit",
 	PAYOUT_DAILY_LIMIT_EXCEEDED: "payout_daily_limit_exceeded",
+	CUSTOMER_BALANCE_INSUFFICIENT: "customer_balance_insufficient",
 	CUSTOMER_NOT_FOUND: "unknown_customer",
 };
 

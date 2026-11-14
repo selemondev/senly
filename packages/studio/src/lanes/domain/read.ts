@@ -650,6 +650,7 @@ export type PayoutRow = {
 	id: string;
 	customer_id: string;
 	amount: number;
+	from_balance: boolean;
 	currency: string;
 	status: PayoutStatus;
 	phone_number: string;
@@ -5415,6 +5416,7 @@ export const toPayoutSummary = (
 	receiverName: row.receiver_party_public_name,
 	providerReference: row.provider_reference,
 	description: row.description,
+	fromBalance: row.from_balance,
 	needsReconciliation: payoutNoticesOf(row.provider_metadata).length > 0,
 	createdAt: isoFromUnix(unixFromDate(row.created_at)),
 });

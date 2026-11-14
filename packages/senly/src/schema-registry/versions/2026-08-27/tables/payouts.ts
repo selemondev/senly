@@ -16,6 +16,7 @@ export const payoutSchema = defineTable(
 		id: column.uuid("id").runtimeDefaultUuidV7().primaryKey(),
 		customerId: column.uuid("customer_id").notNull(),
 		amount: column.integer("amount").notNull(),
+		fromBalance: column.boolean("from_balance").default(false).notNull(),
 		currency: column
 			.enum("currency", ["KES"] as const, { enumName: "currency_type" })
 			.default("KES")

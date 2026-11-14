@@ -30,6 +30,7 @@ import {
 	SheetHeader,
 	SheetTitle,
 } from "@senly/ui/sheet";
+import { Switch } from "@senly/ui/switch";
 import { Textarea } from "@senly/ui/textarea";
 import { toast } from "@senly/ui/toast";
 import { useId, useRef, useState } from "react";
@@ -177,6 +178,16 @@ export const PayoutSheet = ({
 								{errors.amount}
 							</FieldError>
 						</Field>
+						<label className="price-sheet__check">
+							<Switch
+								checked={values.fromBalance}
+								disabled={pending}
+								onCheckedChange={(fromBalance: boolean) =>
+									update({ fromBalance })
+								}
+							/>
+							Pay out the customer's balance
+						</label>
 						<Field
 							name="description"
 							invalid={errors.description !== undefined}
@@ -229,7 +240,8 @@ export const PayoutSheet = ({
 type PayoutTarget = Pick<
 	PayoutSummary,
 	"id" | "amount" | "currency" | "phoneNumber" | "status"
->;
+> &
+	Partial<Pick<PayoutSummary, "fromBalance">>;
 
 export const PayoutProcessDialog = ({
 	payout,
@@ -318,7 +330,9 @@ export const PayoutCancelDialog = ({
 					<AlertDialogDescription>
 						{payout.status === "FAILED"
 							? "The payout failed and closes for good. Create a new payout to pay the customer."
-							: `${amount} is not sent to ${payout.phoneNumber}. Canceling is final.`}
+							: payout.fromBalance === true
+								? `${amount} is not sent to ${payout.phoneNumber} and returns to the customer's balance. Canceling is final.`
+								: `${amount} is not sent to ${payout.phoneNumber}. Canceling is final.`}
 					</AlertDialogDescription>
 				</AlertDialogHeader>
 				<AlertDialogFooter>

@@ -11,12 +11,14 @@ import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-ide
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { runWithTransaction } from "@/core/context";
 import { now, realClock } from "@/core/context/clock";
+import { runCustomerBalanceEffects } from "@/core/customer-balance";
 import { isUniqueConstraintViolation } from "@/core/idempotency";
 import { recordCallbackOutcome } from "@/core/providers/daraja/callback-log";
 import {
 	runOnRowClock,
 	storedProviderPayload,
 } from "@/core/queue/workers/worker";
+import type { EventResponse } from "@/core/schemas";
 import type {
 	InternalAdapter,
 	PaymentContext,
@@ -26,6 +28,11 @@ import type { DBAdapter } from "@/core/types/db/adapter";
 import type { PayoutResultJobData } from "@/core/types/queues.interface";
 
 import { emitPayoutLifecycle } from "./lifecycle";
+import {
+	heldPayoutBalance,
+	reclaimPayoutBalance,
+	returnPayoutBalance,
+} from "./payout-balance";
 import { postSettledPayout } from "./payout-ledger";
 import {
 	FAILABLE_PAYOUT_STATUSES,
@@ -93,12 +100,14 @@ const applyPayoutResult = async (
 		},
 	);
 
+	let balanceEvent: EventResponse | null = null;
 	const change = await (async () => {
 		try {
 			return await atomicStateChange(adapter, internalAdapter, {
 				requireTransaction: true,
 				execute: async (): Promise<PayoutChange> => {
 					await internalAdapter.lockCustomer(payout.customer_id);
+					balanceEvent = null;
 					const providerEvent = await internalAdapter.createProviderEventRecord(
 						{
 							provider: data.provider,
@@ -155,6 +164,20 @@ const applyPayoutResult = async (
 
 					const settleAsPaid = async (status: PayoutStatus) => {
 						const fee = feeFor(context, current.amount);
+						const held = await heldPayoutBalance(adapter, current);
+						const reclaim =
+							held === 0 && current.from_balance
+								? await reclaimPayoutBalance(
+										internalAdapter,
+										adapter,
+										current,
+										{
+											apiVersion,
+											requestId: `cb:${data.provider_event_id}`,
+										},
+									)
+								: null;
+						const fromBalance = held > 0 ? held : (reclaim?.reclaimed ?? 0);
 						const paid = await internalAdapter.updatePayoutStatusIfCurrent(
 							current.id,
 							[current.status],
@@ -186,6 +209,13 @@ const applyPayoutResult = async (
 												},
 											}
 										: {}),
+									...(reclaim
+										? {
+												balance_reclaimed: reclaim.reclaimed,
+												balance_reclaim_shortfall:
+													current.amount - reclaim.reclaimed,
+											}
+										: {}),
 								},
 								...(status === PayoutStatus.CANCELED
 									? {
@@ -200,7 +230,8 @@ const applyPayoutResult = async (
 							},
 						);
 						if (!paid) return ignored();
-						await postSettledPayout(adapter, paid);
+						balanceEvent = reclaim?.event ?? null;
+						await postSettledPayout(adapter, paid, fromBalance);
 						return finish(
 							paid,
 							status === PayoutStatus.CANCELED
@@ -251,9 +282,14 @@ const applyPayoutResult = async (
 							provider_metadata: { ...metadata, ...resultFields(data) },
 						},
 					);
-					return failed
-						? finish(failed, { kind: "failed", error: lastError })
-						: ignored();
+					if (!failed) return ignored();
+					balanceEvent = await returnPayoutBalance(
+						internalAdapter,
+						adapter,
+						failed,
+						{ apiVersion, requestId: `cb:${data.provider_event_id}` },
+					);
+					return finish(failed, { kind: "failed", error: lastError });
 				},
 				event: (result) => {
 					if (!result.payout) return null;
@@ -320,11 +356,13 @@ const applyPayoutResult = async (
 			});
 		} catch (error) {
 			if (isUniqueConstraintViolation(error)) {
+				balanceEvent = null;
 				return { result: NOT_APPLIED, event: null };
 			}
 			throw error;
 		}
 	})();
+	await runCustomerBalanceEffects(context, { event: balanceEvent });
 
 	const { outcome } = change.result;
 	if (!change.result.payout || outcome.kind === "ignored") {
