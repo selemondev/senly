@@ -38,13 +38,21 @@ const row = (tail: number, patch: Partial<PayoutRow> = {}): PayoutRow => ({
 	...patch,
 });
 
-const contextOver = (rows: PayoutRow[]) => {
+const contextOver = (
+	rows: PayoutRow[],
+	customers: Array<{
+		id: string;
+		first_name: string | null;
+		last_name: string | null;
+	}> = [],
+) => {
 	const calls: unknown[] = [];
 	const customerReads: string[][] = [];
 	const ctx = {
 		adapter: {
 			findMany: async (data: unknown) => {
 				calls.push(data);
+				if ((data as { model: string }).model === "customers") return customers;
 				const { limit, sortBy } = data as {
 					limit: number;
 					sortBy?: { direction: "asc" | "desc" };
@@ -102,12 +110,11 @@ describe("readPayouts", () => {
 		expect(customerReads).toEqual([[CUSTOMER_UUID]]);
 	});
 
-	it("filters by customer and status and starts after the cursor", async () => {
+	it("filters by status and starts after the cursor", async () => {
 		const { ctx, calls } = contextOver([row(1), row(2), row(3)]);
 
 		await readPayouts(ctx, {
 			limit: 2,
-			customer: CUSTOMER_ID,
 			status: "FAILED",
 			startingAfter: `po_${uuid(3)}`,
 		});
@@ -117,11 +124,60 @@ describe("readPayouts", () => {
 			limit: 3,
 			sortBy: { field: "id", direction: "desc" },
 			where: [
-				{ field: "customer_id", value: CUSTOMER_UUID },
 				{ field: "status", value: "FAILED" },
 				{ field: "id", value: uuid(3), operator: "lt" },
 			],
 		});
+	});
+
+	it.each([
+		"0712345678",
+		"254712345678",
+		"+254712345678",
+		"0712 345 678",
+		"0712",
+	])("matches the recipient phone however %s is written", async (term) => {
+		const { ctx, calls } = contextOver([row(1)]);
+
+		await readPayouts(ctx, { limit: 25, search: term });
+
+		const where = (calls[0] as { where: Array<{ value: string }> }).where;
+		expect(calls).toHaveLength(1);
+		expect(where).toEqual([
+			{
+				field: "phone_number",
+				value: term === "0712" ? "712" : "712345678",
+				operator: "contains",
+			},
+		]);
+	});
+
+	it("matches customers by every word of a name and lists their payouts", async () => {
+		const ada = "40010000-0000-4000-8000-000000000004";
+		const adam = "40010000-0000-4000-8000-000000000005";
+		const { ctx, calls } = contextOver(
+			[row(1)],
+			[
+				{ id: ada, first_name: "Ada", last_name: "Lovelace" },
+				{ id: adam, first_name: "Adam", last_name: "Smith" },
+			],
+		);
+
+		await readPayouts(ctx, { limit: 25, search: "ada love" });
+
+		expect(calls[1]).toMatchObject({
+			model: "payouts",
+			where: [{ field: "customer_id", value: [ada], operator: "in" }],
+		});
+	});
+
+	it("returns an empty page without reading payouts when no customer has the name", async () => {
+		const { ctx, calls } = contextOver([row(1)], []);
+
+		const list = await readPayouts(ctx, { limit: 25, search: "nobody" });
+
+		expect(list).toEqual({ data: [], hasMore: false });
+		expect(calls).toHaveLength(1);
 	});
 
 	it("flags a payout whose M-PESA result needs reconciliation", async () => {

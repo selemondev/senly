@@ -13,7 +13,6 @@ import {
 } from "../src/routes/payouts/search";
 
 const PAYOUT = "po_00000000-0000-4000-8000-000000000001";
-const CUSTOMER = "cus_40010000-0000-4000-8000-000000000004";
 
 describe("payoutsSearchSchema", () => {
 	it("heals a hand-edited url to the first unfiltered page", () => {
@@ -21,26 +20,26 @@ describe("payoutsSearchSchema", () => {
 			payoutsSearchSchema.parse({
 				limit: "7",
 				status: "SENT",
-				customer: "ada",
+				q: 5,
 				starting_after: "",
 				page: "1",
 			}),
 		).toEqual(initialPayoutsSearch);
 	});
 
-	it("keeps the status, customer and page a shared link carries", () => {
+	it("keeps the status, search term and page a shared link carries", () => {
 		expect(
 			payoutsSearchSchema.parse({
 				limit: "50",
 				status: "FAILED",
-				customer: CUSTOMER,
+				q: "0712",
 				starting_after: PAYOUT,
 				page: "3",
 			}),
 		).toEqual({
 			limit: 50,
 			status: "FAILED",
-			customer: CUSTOMER,
+			q: "0712",
 			starting_after: PAYOUT,
 			page: 3,
 		});
@@ -71,18 +70,18 @@ describe("payoutQueryFromSearch", () => {
 		});
 	});
 
-	it("carries status, customer and the backward cursor", () => {
+	it("carries status, the trimmed search term and the backward cursor", () => {
 		expect(
 			payoutQueryFromSearch({
 				limit: 100,
 				status: "PENDING",
-				customer: CUSTOMER,
+				q: "  Ada  ",
 				ending_before: PAYOUT,
 			}),
 		).toEqual({
 			limit: 100,
 			status: "PENDING",
-			customer: CUSTOMER,
+			search: "Ada",
 			startingAfter: undefined,
 			endingBefore: PAYOUT,
 		});
@@ -94,7 +93,7 @@ describe("payout list query wire format", () => {
 		const query = {
 			limit: 50,
 			startingAfter: PAYOUT,
-			customer: CUSTOMER,
+			search: "+254712345678",
 			status: "SUCCEEDED" as const,
 		};
 

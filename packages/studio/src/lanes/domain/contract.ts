@@ -3136,7 +3136,7 @@ export const payoutListQuerySchema = z
 			.default(DOMAIN_LIST_LIMIT_DEFAULT),
 		startingAfter: payoutIdSchema.optional(),
 		endingBefore: payoutIdSchema.optional(),
-		customer: customerIdSchema.optional(),
+		search: z.string().trim().min(1).max(100).optional(),
 		status: payoutStatusSchema.optional(),
 	})
 	.refine(
@@ -3156,7 +3156,7 @@ export const encodePayoutListQuery = (query: PayoutListQueryInput): string => {
 	if (query.endingBefore !== undefined) {
 		params.set("ending_before", query.endingBefore);
 	}
-	if (query.customer !== undefined) params.set("customer", query.customer);
+	if (query.search !== undefined) params.set("search", query.search);
 	if (query.status !== undefined) params.set("status", query.status);
 	return params.toString();
 };
@@ -3169,7 +3169,7 @@ export const decodePayoutListQuery = (
 		limit: limit === null ? undefined : Number(limit),
 		startingAfter: params.get("starting_after") ?? undefined,
 		endingBefore: params.get("ending_before") ?? undefined,
-		customer: params.get("customer") ?? undefined,
+		search: params.get("search") ?? undefined,
 		status: params.get("status") ?? undefined,
 	});
 };
