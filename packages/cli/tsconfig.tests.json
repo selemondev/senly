@@ -7,6 +7,11 @@
     "emitDeclarationOnly": false,
     "incremental": false,
     "noEmit": true,
+    "rootDir": "../..",
+    "paths": {
+      "@/core/*": ["../senly/src/*"],
+      "@/test-support/*": ["../senly/tests/support/*"]
+    },
     "types": ["node", "bun"]
   }
 }
