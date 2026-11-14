@@ -44,6 +44,7 @@ export const completeCheckoutWithoutPayment = async (
 					const claimed = await claimCheckoutDiscount(adapter, {
 						discount_id: session.discount_id,
 						customer_id: session.customer_id,
+						discount_code_id: session.discount_code_id,
 					});
 					if (!claimed) {
 						throw new ApiError(
@@ -66,6 +67,7 @@ export const completeCheckoutWithoutPayment = async (
 						customer_id: done.customer_id,
 						subscription_id: null,
 						discount_amount: input.discountAmount,
+						discount_code_id: session.discount_code_id,
 					});
 				}
 				return done;

@@ -114,6 +114,7 @@ export const CheckoutSessionResponseSchema = z.object({
 	subscription_id: SubscriptionIdSchema.nullable(),
 	payment_link_id: PaymentLinkIdSchema.nullable(),
 	discount_id: DiscountIdSchema.nullable(),
+	discount_code_id: publicIdSchema("dc").nullable(),
 	allow_promotion_codes: z.boolean(),
 	trial_period_days: z.number().int().nullable(),
 	test_clock_id: TestClockIdSchema.nullable(),
@@ -160,6 +161,7 @@ export const CheckoutSessionPublicResponseSchema =
 		test_clock_id: true,
 		metadata: true,
 		discount_id: true,
+		discount_code_id: true,
 		payment_link_id: true,
 		line_items: true,
 	}).extend({

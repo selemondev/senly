@@ -38,6 +38,7 @@ export const checkoutSessionSchema = defineTable(
 		subscriptionId: column.uuid("subscription_id"),
 		paymentLinkId: column.uuid("payment_link_id"),
 		discountId: column.uuid("discount_id"),
+		discountCodeId: column.uuid("discount_code_id"),
 		allowPromotionCodes: column
 			.boolean("allow_promotion_codes")
 			.default(false)
@@ -124,6 +125,12 @@ export const checkoutSessionSchema = defineTable(
 			.columns(table.discountId)
 			.references((schema) => schema.discountSchema!.id!)
 			.onDelete("restrict"),
+		checkoutSessionsDiscountCodeFk: foreignKey(
+			"checkout_sessions_discount_code_fk",
+		)
+			.columns(table.discountCodeId)
+			.references((schema) => schema.discountCodeSchema!.id!)
+			.onDelete("set_null"),
 		checkoutSessionsTestClockIdxIndex: index(
 			"checkout_sessions_test_clock_idx",
 		).on(table.testClockId),

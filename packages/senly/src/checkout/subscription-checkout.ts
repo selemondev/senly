@@ -91,6 +91,7 @@ export const startCheckoutSubscription = async (
 		!(await claimCheckoutDiscount(adapter, {
 			discount_id: session.discount_id,
 			customer_id: session.customer_id,
+			discount_code_id: session.discount_code_id,
 		}))
 	) {
 		throw new ApiError(
@@ -174,6 +175,18 @@ export const startCheckoutSubscription = async (
 		changes: { after: created },
 		...audit,
 	});
+
+	if (session.discount_id && session.discount_code_id) {
+		await ops.update(
+			"discount_redemptions",
+			[
+				{ field: "subscription_id", value: stripPrefix(created.id) },
+				{ field: "discount_id", value: stripPrefix(session.discount_id) },
+				{ field: "discount_code_id", value: null },
+			],
+			{ discount_code_id: stripPrefix(session.discount_code_id) },
+		);
+	}
 
 	const linked = await ops.update(
 		"checkout_sessions",

@@ -2372,9 +2372,26 @@ export const applyCheckoutSessionDiscountByPublicToken = (
 						enabled: ctx.context.options.rateLimit?.enabled !== false,
 						requestId: ctx.context.requestId,
 					});
-					const discount = await internalAdapter.findDiscountByCode(
+					let discount = await internalAdapter.findDiscountByCode(
 						ctx.body.code,
 					);
+					let discountCodeId: string | null = null;
+					if (!discount) {
+						const codeRow = await internalAdapter.findDiscountCodeByCode(
+							ctx.body.code,
+						);
+						if (
+							codeRow &&
+							codeRow.times_used < codeRow.max_uses &&
+							(codeRow.customer_id === null ||
+								codeRow.customer_id === session.customer_id)
+						) {
+							discount = await internalAdapter.findDiscountById(
+								codeRow.discount_id,
+							);
+							discountCodeId = codeRow.id;
+						}
+					}
 					const lines = await internalAdapter.priceCheckoutSessionLineItems(
 						session.id,
 					);
@@ -2415,7 +2432,12 @@ export const applyCheckoutSessionDiscountByPublicToken = (
 										},
 										{ field: "subscription_id", value: null },
 									],
-									{ discount_id: stripPrefix(discount.id) },
+									{
+										discount_id: stripPrefix(discount.id),
+										discount_code_id: discountCodeId
+											? stripPrefix(discountCodeId)
+											: null,
+									},
 								);
 								const next = changed
 									? await internalAdapter.findCheckoutSessionById(session.id)

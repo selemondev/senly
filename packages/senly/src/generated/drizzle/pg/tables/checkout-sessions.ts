@@ -20,6 +20,7 @@ import { uuidv7 } from "uuidv7";
 
 import { checkoutSession, checkoutSessionStatus } from "../enums";
 import { customerSchema } from "./customers";
+import { discountCodeSchema } from "./discount-codes";
 import { discountSchema } from "./discounts";
 import { paymentIntentSchema } from "./invoices__payment-intents";
 import { paymentLinkSchema } from "./payment-links";
@@ -47,6 +48,7 @@ export const checkoutSessionSchema: any = pgTable(
 		subscriptionId: uuid("subscription_id"),
 		paymentLinkId: uuid("payment_link_id"),
 		discountId: uuid("discount_id"),
+		discountCodeId: uuid("discount_code_id"),
 		allowPromotionCodes: boolean("allow_promotion_codes")
 			.notNull()
 			.default(false),
@@ -105,6 +107,11 @@ export const checkoutSessionSchema: any = pgTable(
 			foreignColumns: [discountSchema.id],
 			name: "checkout_sessions_discount_id_discounts_id_fk_4",
 		}).onDelete("restrict"),
+		foreignKey({
+			columns: [table.discountCodeId],
+			foreignColumns: [discountCodeSchema.id],
+			name: "checkout_sessions_discount_code_fk",
+		}).onDelete("set null"),
 		foreignKey({
 			columns: [table.testClockId],
 			foreignColumns: [testClockSchema.id],

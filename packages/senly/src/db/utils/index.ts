@@ -31,6 +31,7 @@ export const PREFIXES = {
 	ledger_entries: "le",
 	ledger_findings: "lfd",
 	discounts: "di",
+	discount_codes: "dc",
 	discount_redemptions: "dr",
 	checkout_sessions: "cs",
 	usage_records: "mbur",

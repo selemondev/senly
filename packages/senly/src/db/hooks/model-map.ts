@@ -59,6 +59,8 @@ import type {
 	DbDiscountPriceInsert,
 	DbDiscountProduct,
 	DbDiscountProductInsert,
+	DbDiscountCode,
+	DbDiscountCodeInsert,
 	DbDiscountRedemption,
 	DbDiscountRedemptionInsert,
 	DbEvent,
@@ -218,6 +220,11 @@ export type ModelMap = {
 		select: DbDiscountCustomer;
 		insert: DbDiscountCustomerInsert;
 		update: DefaultUpdate<DbDiscountCustomerInsert>;
+	};
+	discount_codes: {
+		select: DbDiscountCode;
+		insert: DbDiscountCodeInsert;
+		update: DefaultUpdate<DbDiscountCodeInsert>;
 	};
 	discount_redemptions: {
 		select: DbDiscountRedemption;

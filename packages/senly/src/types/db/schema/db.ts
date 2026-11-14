@@ -163,6 +163,7 @@ export type DbProviderCallback = {
 	updated_at: Date;
 };
 export type DbDiscount = InferSelectModel<typeof schema.discountSchema>;
+export type DbDiscountCode = InferSelectModel<typeof schema.discountCodeSchema>;
 export type DbDiscountRedemption = InferSelectModel<
 	typeof schema.discountRedemptionSchema
 >;
@@ -414,6 +415,9 @@ export type DbProviderCallbackInsert = Omit<
 		>
 	>;
 export type DbDiscountInsert = InferInsertModel<typeof schema.discountSchema>;
+export type DbDiscountCodeInsert = InferInsertModel<
+	typeof schema.discountCodeSchema
+>;
 export type DbDiscountRedemptionInsert = InferInsertModel<
 	typeof schema.discountRedemptionSchema
 >;

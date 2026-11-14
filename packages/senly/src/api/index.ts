@@ -131,6 +131,11 @@ import {
 	updateCustomer,
 } from "./routes/customers";
 import {
+	createDiscountCodes,
+	listDiscountCodes,
+	listDiscountRedemptions,
+} from "./routes/discount-codes";
+import {
 	createDiscount,
 	deleteDiscount,
 	listDiscounts,
@@ -607,6 +612,9 @@ export const createEndpointTree = (rateLimiters: RateLimiters) => {
 			update: updateDiscount(rateLimiters),
 			delete: deleteDiscount(rateLimiters),
 			list: listDiscounts(rateLimiters),
+			createCodes: createDiscountCodes(rateLimiters),
+			listCodes: listDiscountCodes(rateLimiters),
+			listRedemptions: listDiscountRedemptions(rateLimiters),
 		},
 		subscriptions: {
 			create: createSubscription(rateLimiters),

@@ -12,6 +12,7 @@ export type BaseModelNames =
 	| "discount_products"
 	| "discount_prices"
 	| "discount_customers"
+	| "discount_codes"
 	| "discount_redemptions"
 	| "subscription"
 	| "subscription_items"

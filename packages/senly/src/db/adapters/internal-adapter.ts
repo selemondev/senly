@@ -364,6 +364,7 @@ import {
 	NO_METERED_COVERAGE,
 } from "./internal/billing-thresholds";
 import { createCustomerPortalSessionMethods } from "./internal/customer-portal-sessions";
+import { createDiscountCodeMethods } from "./internal/discount-codes";
 import { createEntitlementOverrideMethods } from "./internal/entitlement-overrides";
 import { createGuestCustomerMethods } from "./internal/guest-customers";
 import { createInvoiceExternalReferenceMethods } from "./internal/invoice-external-references";
@@ -2277,6 +2278,9 @@ const discountRedemptionResponse = (result: DbDiscountRedemption) => ({
 	subscription_id: result.subscription_id
 		? addPrefix("subscriptions", result.subscription_id)
 		: null,
+	discount_code_id: result.discount_code_id
+		? addPrefix("discount_codes", result.discount_code_id)
+		: null,
 	discount_amount: result.discount_amount,
 	created_at: Math.floor(result.created_at.getTime() / 1000),
 });
@@ -2332,6 +2336,9 @@ const checkoutSessionResponse = (
 			: null,
 		discount_id: result.discount_id
 			? addPrefix("discounts", result.discount_id)
+			: null,
+		discount_code_id: result.discount_code_id
+			? addPrefix("discount_codes", result.discount_code_id)
 			: null,
 		allow_promotion_codes: result.allow_promotion_codes,
 		trial_period_days: result.trial_period_days,
@@ -7947,9 +7954,15 @@ export const createInternalAdapter = (
 				customer_id?: string;
 				invoice_id?: string;
 				subscription_id?: string;
+				discount_code_id?: string;
 			},
 		): Promise<AdapterList<DiscountRedemptionListResponse>> => {
 			const filters: Where[] = [];
+			if (where?.discount_code_id)
+				filters.push({
+					field: "discount_code_id",
+					value: where.discount_code_id,
+				});
 			if (where?.discount_id)
 				filters.push({ field: "discount_id", value: where.discount_id });
 			if (where?.customer_id)
@@ -14148,6 +14161,13 @@ export const createInternalAdapter = (
 			}),
 
 		...createCustomerPortalSessionMethods({ create, findOne, update }),
+		...createDiscountCodeMethods({
+			create,
+			findOne,
+			findMany,
+			count,
+			transaction: async (fn) => await runWithTransaction(adapter, fn),
+		}),
 		...createGuestCustomerMethods({ update, count }),
 		...createBenefitPortalSessionMethods({ create, findOne, update }),
 		...usageAlerts.methods,
