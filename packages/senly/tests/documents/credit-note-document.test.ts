@@ -46,6 +46,7 @@ describe("credit note document", () => {
 			seller: { name: "Acme" },
 			creditNote: creditNote(),
 			invoice,
+			timeZone: "Africa/Nairobi",
 		};
 
 		expect(layoutCreditNoteDocument(input).title).toBe("Credit note CN-000001");
@@ -66,6 +67,7 @@ describe("credit note document", () => {
 			audience: "merchant" as const,
 			seller: { name: "Acme" },
 			invoice,
+			timeZone: "Africa/Nairobi",
 		};
 
 		expect(
@@ -93,6 +95,7 @@ describe("credit note document", () => {
 			seller: { name: "Acme" },
 			creditNote: creditNote(),
 			invoice,
+			timeZone: "Africa/Nairobi",
 		};
 
 		expect(texts({ ...base, audience: "merchant" })).toContain(
@@ -109,6 +112,7 @@ describe("credit note document", () => {
 			seller: { name: "Acme" },
 			creditNote: creditNote({ memo: "Refund for the November plan" }),
 			invoice,
+			timeZone: "Africa/Nairobi",
 		});
 
 		expect(new TextDecoder().decode(pdf.slice(0, 5))).toBe("%PDF-");

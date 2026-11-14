@@ -18,6 +18,7 @@ import {
 } from "@/core/documents/invoice-document";
 import type { CreditNoteResponse, InvoiceResponse } from "@/core/schemas";
 import { invoiceRetrieveRequestSchema } from "@/core/schemas";
+import { resolveBillingTimeZone } from "@/core/subscriptions/zoned-time";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
 
@@ -59,6 +60,25 @@ export const documentErrorResponse = (
 	},
 });
 
+const documentTimeZoneFor = async (
+	context: PaymentContext,
+	invoice: InvoiceResponse,
+): Promise<string> => {
+	const subscription = invoice.subscription_id
+		? await context.internalAdapter.findSubscriptionById(
+				invoice.subscription_id,
+			)
+		: null;
+	if (subscription) return subscription.billing_time_zone;
+	const customer = await context.internalAdapter.findCustomerById(
+		invoice.customer_id,
+	);
+	return resolveBillingTimeZone({
+		customerTimeZone: customer?.time_zone,
+		defaultTimeZone: context.options.billingTimeZone,
+	});
+};
+
 export const renderDocumentFor = async (
 	context: PaymentContext,
 	invoice: InvoiceResponse,
@@ -71,6 +91,7 @@ export const renderDocumentFor = async (
 		payments: invoiceDocumentPayments(
 			await context.internalAdapter.findPaymentIntentsByInvoice(invoice.id),
 		),
+		timeZone: await documentTimeZoneFor(context, invoice),
 	});
 
 export const renderCreditNoteFor = async (
@@ -93,6 +114,7 @@ export const renderCreditNoteFor = async (
 		seller: context.options.invoices?.seller ?? { name: context.appName },
 		creditNote,
 		invoice,
+		timeZone: await documentTimeZoneFor(context, invoice),
 	});
 };
 

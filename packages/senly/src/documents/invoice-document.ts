@@ -45,6 +45,7 @@ export type InvoiceDocumentInput = {
 	seller: InvoiceSeller;
 	invoice: InvoiceResponse;
 	payments: readonly InvoiceDocumentPayment[];
+	timeZone: string;
 };
 
 const STATUS_LABEL: Record<InvoiceResponse["status"], string> = {
@@ -58,7 +59,7 @@ const STATUS_LABEL: Record<InvoiceResponse["status"], string> = {
 export const layoutInvoiceDocument = (
 	input: InvoiceDocumentInput,
 ): PdfDocument => {
-	const { invoice, seller, kind } = input;
+	const { invoice, seller, kind, timeZone } = input;
 	const number = finalizedInvoiceNumber(invoice);
 	const heading = kind === "receipt" ? "Receipt" : "Invoice";
 	const title = `${heading} ${number}`;
@@ -125,12 +126,16 @@ export const layoutInvoiceDocument = (
 	y = headerTop - 32;
 	const meta: [string, string][] = [
 		["Invoice number", number],
-		["Date of issue", date(invoice.finalized_at ?? invoice.created_at)],
+		[
+			"Date of issue",
+			date(invoice.finalized_at ?? invoice.created_at, timeZone),
+		],
 	];
 	if (kind === "invoice" && invoice.due_date !== null) {
-		meta.push(["Due date", date(invoice.due_date)]);
+		meta.push(["Due date", date(invoice.due_date, timeZone)]);
 	}
-	if (invoice.paid_at !== null) meta.push(["Date paid", date(invoice.paid_at)]);
+	if (invoice.paid_at !== null)
+		meta.push(["Date paid", date(invoice.paid_at, timeZone)]);
 	if (kind === "invoice" && invoice.status !== "OPEN") {
 		meta.push(["Status", STATUS_LABEL[invoice.status] ?? invoice.status]);
 	}
@@ -161,7 +166,7 @@ export const layoutInvoiceDocument = (
 	y -= 14;
 	if (kind === "receipt") {
 		text(
-			`${money(invoice.amount_paid)} paid${invoice.paid_at === null ? "" : ` on ${date(invoice.paid_at)}`}`,
+			`${money(invoice.amount_paid)} paid${invoice.paid_at === null ? "" : ` on ${date(invoice.paid_at, timeZone)}`}`,
 			LEFT,
 			13,
 			"bold",
@@ -169,7 +174,7 @@ export const layoutInvoiceDocument = (
 		y -= 28;
 	} else if (invoice.status === "OPEN" || invoice.status === "UNCOLLECTIBLE") {
 		text(
-			`${money(invoice.amount_due)} due${invoice.due_date === null ? "" : ` ${date(invoice.due_date)}`}`,
+			`${money(invoice.amount_due)} due${invoice.due_date === null ? "" : ` ${date(invoice.due_date, timeZone)}`}`,
 			LEFT,
 			13,
 			"bold",
@@ -182,7 +187,7 @@ export const layoutInvoiceDocument = (
 		const rows = wrap(line.description, DESCRIPTION_WIDTH, BODY, "regular");
 		const period =
 			line.period.start !== null && line.period.end !== null
-				? `${date(line.period.start)} \u2013 ${date(line.period.end)}`
+				? `${date(line.period.start, timeZone)} \u2013 ${date(line.period.end, timeZone)}`
 				: null;
 		ensure(rows.length * ROW + (period ? 12 : 0), true);
 		right(String(line.quantity), QTY_RIGHT);
@@ -245,7 +250,8 @@ export const layoutInvoiceDocument = (
 				payment.receiptNumber ? `M-PESA ${payment.receiptNumber}` : "M-PESA",
 				LEFT,
 			);
-			if (payment.paidAt !== null) text(date(payment.paidAt), TOTALS_LEFT);
+			if (payment.paidAt !== null)
+				text(date(payment.paidAt, timeZone), TOTALS_LEFT);
 			right(money(payment.amount), RIGHT);
 			y -= ROW;
 		}

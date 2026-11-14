@@ -22,18 +22,29 @@ const amountFormat = new Intl.NumberFormat("en-KE", {
 	maximumFractionDigits: 2,
 });
 
-const dateFormat = new Intl.DateTimeFormat("en-KE", {
-	day: "numeric",
-	month: "short",
-	year: "numeric",
-	timeZone: "Africa/Nairobi",
-});
+const dateFormats = new Map<string, Intl.DateTimeFormat>();
+
+const dateFormatFor = (timeZone: string): Intl.DateTimeFormat => {
+	let format = dateFormats.get(timeZone);
+	if (!format) {
+		format = new Intl.DateTimeFormat("en-KE", {
+			day: "numeric",
+			month: "short",
+			year: "numeric",
+			timeZone,
+		});
+		dateFormats.set(timeZone, format);
+	}
+	return format;
+};
 
 export const money = (minorUnits: number): string =>
 	`${minorUnits < 0 ? "-" : ""}KES ${amountFormat.format(Math.abs(minorUnits) / MINOR_UNITS_PER_SHILLING)}`;
 
-export const date = (unixSeconds: number): string =>
-	dateFormat.format(new Date(unixSeconds * MILLISECONDS_PER_SECOND));
+export const date = (unixSeconds: number, timeZone: string): string =>
+	dateFormatFor(timeZone).format(
+		new Date(unixSeconds * MILLISECONDS_PER_SECOND),
+	);
 
 export const wrap = (
 	text: string,
