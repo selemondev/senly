@@ -19,6 +19,7 @@ export const usageRecordSchema = defineTable(
 		idempotencyKey: column.string("idempotency_key", { length: 255 }).notNull(),
 		metadata: column.json("metadata"),
 		createdAt: column.timestamptz("created_at").defaultNow().notNull(),
+		canceledAt: column.timestamptz("canceled_at"),
 	},
 	(table) => ({
 		usageRecordsSubscriptionIdxIndex: index(

@@ -47,7 +47,10 @@ import type {
 	UsageAlertEvaluation,
 } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
-import { fireUsageAlerts } from "@/core/usage-alerts/fire";
+import {
+	fireUsageAlerts,
+	reportUsageCapRelease,
+} from "@/core/usage-alerts/fire";
 import { getAuditIpAddress } from "@/core/utils/request-ip";
 import { getCurrentUnixTimestamp } from "@/core/utils/time";
 
@@ -172,6 +175,11 @@ const usageRecordResponseOpenApiSchema: BetterCallOpenAPISchema = {
 			type: "integer",
 			description: "Unix timestamp",
 		},
+		canceled_at: {
+			type: "integer",
+			nullable: true,
+			description: "Unix timestamp",
+		},
 	},
 	required: [
 		"id",
@@ -182,6 +190,7 @@ const usageRecordResponseOpenApiSchema: BetterCallOpenAPISchema = {
 		"recorded_at",
 		"metadata",
 		"created_at",
+		"canceled_at",
 	],
 };
 export const createUsageRecord = (rateLimiter: RateLimiters) =>
@@ -203,7 +212,7 @@ export const createUsageRecord = (rateLimiter: RateLimiters) =>
 						"Report usage for a metered subscription item. Usage records are append-only. " +
 						"At renewal, the period's records are aggregated with the price's usage_aggregation " +
 						"and billed through its tiers as a usage line, separate from the item's licensed quantity. " +
-						"Once created, a usage record cannot be updated or deleted through the API. " +
+						"A usage record cannot be updated; POST /usage_records/:id/cancel cancels one within 24 hours. " +
 						"The subscription item must belong to a price with a usage-based pricing model " +
 						"(TIERED or VOLUME with usage_aggregation set). " +
 						"Prices of type METERED bill from meter events and refuse usage records. " +
@@ -601,7 +610,7 @@ export const retrieveUsageRecord = (rateLimiter: RateLimiters) =>
 					summary: "Retrieve a usage record",
 					tags: ["Usage Records"],
 					description:
-						"Retrieve a usage record by its ID. Usage records are append-only and immutable once created.",
+						"Retrieve a usage record by its ID. A canceled record carries canceled_at in Unix seconds.",
 					responses: {
 						"200": {
 							description: "Usage record retrieved successfully",
@@ -683,6 +692,145 @@ export const retrieveUsageRecord = (rateLimiter: RateLimiters) =>
 			}
 		},
 	);
+export const cancelUsageRecord = (rateLimiter: RateLimiters) =>
+	createPaymentEndpoint(
+		"/usage_records/:id/cancel",
+		{
+			method: "POST",
+			operationId: "cancelUsageRecord",
+			use: [versionMiddleware, requestIdMiddleware, rateLimiter.update],
+			params: usageRecordRetrieveSchema,
+			metadata: {
+				openapi: openapi({
+					summary: "Cancel a usage record",
+					tags: ["Usage Records"],
+					description:
+						"Cancel a usage record within 24 hours of recording it, while its billing period is not invoiced. " +
+						"A canceled record leaves invoices, usage limits and the usage record list, and keeps canceled_at. " +
+						"Canceling a canceled record returns it unchanged. A record created more than 24 hours ago is " +
+						"refused (409 USAGE_RECORD_CANCEL_WINDOW_CLOSED), and one dated in an invoiced billing period is " +
+						"refused (409 USAGE_RECORD_PERIOD_INVOICED).",
+					responses: {
+						"200": {
+							description: "Usage record canceled",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: usageRecordResponseOpenApiSchema,
+								},
+							},
+						},
+						"400": {
+							description: "Invalid path parameter",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema(
+										"invalid_request_error",
+										["VALIDATION_ERROR"],
+										{ includeParam: true },
+									),
+								},
+							},
+						},
+						"403": originForbiddenResponse,
+						"404": {
+							description: "Usage record not found",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"USAGE_RECORD_NOT_FOUND",
+									]),
+								},
+							},
+						},
+						"409": {
+							description:
+								"The record was created more than 24 hours ago, or its billing period is invoiced",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"USAGE_RECORD_CANCEL_WINDOW_CLOSED",
+										"USAGE_RECORD_PERIOD_INVOICED",
+									]),
+								},
+							},
+						},
+						"429": rateLimitResponse,
+						"500": internalErrorResponse,
+						"503": serviceUnavailableResponse,
+					},
+				}),
+			},
+		},
+		async (ctx) => {
+			const startedAt = realClock.now().getTime();
+			const route = "/usage_records/:id/cancel";
+			const { id } = ctx.params;
+			const { internalAdapter } = ctx.context;
+
+			try {
+				const existing = await internalAdapter.findUsageRecordById(id);
+				if (!existing) {
+					throw new ApiError(
+						`Usage record ${id} not found`,
+						"USAGE_RECORD_NOT_FOUND",
+						404,
+					);
+				}
+				const subscription = await internalAdapter.findSubscriptionById(
+					existing.subscription_id,
+				);
+				const clock = await resolveRowClock(
+					internalAdapter,
+					subscription?.test_clock_id ?? null,
+				);
+				const canceled = await runWithClock(clock, () =>
+					internalAdapter.cancelUsageRecord(id),
+				);
+				if (!canceled) {
+					throw new ApiError(
+						`Usage record ${id} not found`,
+						"USAGE_RECORD_NOT_FOUND",
+						404,
+					);
+				}
+				if (subscription && !existing.canceled_at) {
+					await runWithClock(clock, () =>
+						reportUsageCapRelease(ctx, {
+							customer_id: subscription.customer_id,
+							subscription_item_id: canceled.subscription_item_id,
+						}),
+					);
+					emitEvent(ctx.context, {
+						type: "usage_record.canceled",
+						data: buildEventData({
+							domain: "usage_record",
+							action: "canceled",
+							resource: canceled,
+							request: getUsageRecordRequestMeta(ctx, route, startedAt, 200),
+							related: {
+								subscriptionId: subscription.id,
+								subscriptionItemId: canceled.subscription_item_id,
+							},
+						}),
+					});
+				}
+				return ctx.json(canceled, { status: 200 });
+			} catch (error) {
+				emitUsageRecordFailure(ctx, {
+					type: "usage_record.cancel_failed",
+					route,
+					startedAt,
+					error,
+					usageRecordId: id,
+				});
+				throw error;
+			}
+		},
+	);
 export const listUsageRecords = (rateLimiter: RateLimiters) =>
 	createPaymentEndpoint(
 		"/usage_records",
@@ -701,7 +849,7 @@ export const listUsageRecords = (rateLimiter: RateLimiters) =>
 					description:
 						"List usage records with optional filtering by subscription, subscription item, " +
 						"and time range. Results are sorted by recorded_at descending. " +
-						"Usage records are append-only and cannot be updated or deleted once created. " +
+						"Canceled records are not listed. " +
 						"Use recorded_at_gte and recorded_at_lte to query a specific billing period.",
 					parameters: [
 						{

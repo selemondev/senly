@@ -2772,6 +2772,15 @@ const getLegacyTables = (): SenlyDBSchema => {
 					defaultValue: () => realClock.now(),
 					validator: { output: z.date() },
 				},
+
+				canceledAt: {
+					type: "date",
+					fieldName: "canceled_at",
+					required: false,
+					input: false,
+					returned: true,
+					validator: { output: z.date().optional() },
+				},
 			},
 
 			constraints: {

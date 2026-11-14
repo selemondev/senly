@@ -342,6 +342,14 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		"Leave this event in place; correct its billed usage with a refund through POST /refunds or with meter credits for the customer.",
 		"Do not retry; the billing period of this event on the subscription named in context.subscription_id is already invoiced.",
 	),
+	USAGE_RECORD_CANCEL_WINDOW_CLOSED: refusal(
+		"Leave this record in place; correct its billed usage with a refund through POST /refunds after it is billed, or record the corrected reading as a new usage record.",
+		"Do not retry; a usage record can be canceled only within 24 hours of being recorded (context.created_at).",
+	),
+	USAGE_RECORD_PERIOD_INVOICED: refusal(
+		"Leave this record in place; correct its billed usage with a refund through POST /refunds.",
+		"Do not retry; the billing period of this record on the subscription named in context.subscription_id is already invoiced.",
+	),
 	USAGE_LIMIT_REACHED: refusal(
 		"Gate the metered feature while GET /customers/:id/state lists the meter as blocked in usage_limits; raise the usage alert's limit or delete the alert to accept more usage this period.",
 		"Do not resend this usage; it stays refused until the usage alert's limit rises, the alert is deleted, or the next period starts.",

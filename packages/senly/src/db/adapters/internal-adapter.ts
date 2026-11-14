@@ -2218,6 +2218,7 @@ const usageRecordResponse = (result: DbUsageRecord) => ({
 	idempotency_key: result.idempotency_key,
 	metadata: result.metadata as Metadata,
 	created_at: Math.floor(result.created_at.getTime() / 1000),
+	canceled_at: toUnix(result.canceled_at ?? null),
 });
 
 const discountResponse = (result: Discount_Response) => ({
@@ -3415,13 +3416,17 @@ export const createInternalAdapter = (
 	): Promise<DbUsageRecord[]> => {
 		const records: DbUsageRecord[] = [];
 		const pageSize = 1000;
+		const notCanceled: Where[] = [
+			...filters,
+			{ field: "canceled_at", value: null },
+		];
 		let lastId: string | undefined;
 		for (;;) {
 			const page = await findMany(
 				"usage_records",
 				lastId
-					? [...filters, { field: "id", value: lastId, operator: "gt" }]
-					: filters,
+					? [...notCanceled, { field: "id", value: lastId, operator: "gt" }]
+					: notCanceled,
 				{ limit: pageSize, sortBy: { field: "id", direction: "asc" } },
 			);
 			records.push(...page);
@@ -14725,6 +14730,69 @@ export const createInternalAdapter = (
 			return usageRecordResponse(result);
 		},
 
+		cancelUsageRecord: async (recordId: string) => {
+			const record = await findOne("usage_records", [
+				{ field: "id", value: recordId },
+			]);
+			if (!record) return null;
+			if (record.canceled_at) return usageRecordResponse(record);
+			const usageRecordId = addPrefix("usage_records", record.id);
+			if (
+				realClock.now().getTime() - record.created_at.getTime() >
+				MS_PER_DAY
+			) {
+				throw new ApiError(
+					`Usage record ${usageRecordId} was recorded more than 24 hours ago and can no longer be canceled`,
+					"USAGE_RECORD_CANCEL_WINDOW_CLOSED",
+					409,
+					{
+						usage_record_id: usageRecordId,
+						created_at: toUnix(record.created_at),
+					},
+				);
+			}
+			return runWithTransaction(
+				adapter,
+				async () => {
+					const [subscription] = await findMany(
+						"subscriptions",
+						[{ field: "id", value: record.subscription_id }],
+						{ limit: 1, lock: "share" },
+					);
+					if (
+						subscription &&
+						record.recorded_at < openUsageBoundary(subscription)
+					) {
+						const subscriptionId = addPrefix("subscriptions", subscription.id);
+						throw new ApiError(
+							`Usage record ${usageRecordId} falls in a billing period of subscription ${subscriptionId} that is already invoiced`,
+							"USAGE_RECORD_PERIOD_INVOICED",
+							409,
+							{
+								usage_record_id: usageRecordId,
+								subscription_id: subscriptionId,
+							},
+						);
+					}
+					const canceled = await update(
+						"usage_records",
+						[
+							{ field: "id", value: record.id },
+							{ field: "canceled_at", value: null },
+						],
+						{ canceled_at: now() },
+					);
+					const current =
+						canceled ??
+						(await findOne("usage_records", [
+							{ field: "id", value: record.id },
+						]));
+					return current ? usageRecordResponse(current) : null;
+				},
+				{ requireTransaction: true },
+			);
+		},
+
 		listUsageRecords: async (
 			limit: number | undefined,
 			startingAfter: string | undefined,
@@ -14738,7 +14806,7 @@ export const createInternalAdapter = (
 				  }
 				| undefined,
 		) => {
-			const filters: Where[] = [];
+			const filters: Where[] = [{ field: "canceled_at", value: null }];
 
 			if (where?.subscription_id)
 				filters.push({
@@ -14782,6 +14850,7 @@ export const createInternalAdapter = (
 		) => {
 			const filters: Where[] = [
 				{ field: "subscription_item_id", value: subscriptionItemId },
+				{ field: "canceled_at", value: null },
 			];
 			if (startDate)
 				filters.push({
@@ -14803,6 +14872,7 @@ export const createInternalAdapter = (
 		) => {
 			const records = await findAll("usage_records", [
 				{ field: "subscription_item_id", value: subscriptionItemId },
+				{ field: "canceled_at", value: null },
 				{ field: "recorded_at", value: startDate, operator: "gte" },
 				{ field: "recorded_at", value: endDate, operator: "lte" },
 			]);
