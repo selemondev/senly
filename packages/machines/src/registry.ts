@@ -8,6 +8,7 @@ import { creditNoteLifecycle } from "./credit_note/credit_note.transition.machin
 import { invoiceLifecycle } from "./invoice/invoice.transition.machine";
 import { licenseKeyLifecycle } from "./license_key/license_key.transition.machine";
 import { paymentIntentLifecycle } from "./payment_intent/payment_intent.transition.machine";
+import { payoutLifecycle } from "./payout/payout.transition.machine";
 import { providerCallbackOutcomeLifecycle } from "./provider_callback_outcome/provider_callback_outcome.transition.machine";
 import { refundLifecycle } from "./refund/refund.transition.machine";
 import { seatLifecycle } from "./seat/seat.transition.machine";
@@ -22,6 +23,7 @@ export const lifecycles = {
 	payment_intent: paymentIntentLifecycle,
 	transaction: transactionLifecycle,
 	refund: refundLifecycle,
+	payout: payoutLifecycle,
 	provider_callback_outcome: providerCallbackOutcomeLifecycle,
 	invoice: invoiceLifecycle,
 	credit_note: creditNoteLifecycle,
