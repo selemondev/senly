@@ -167,6 +167,7 @@ import {
 	exportLedgerEntries,
 	listLedgerEntries,
 	listLedgerFindings,
+	retrieveLedgerBalances,
 } from "./routes/ledger";
 import {
 	deactivateLicenseKeyActivation,
@@ -776,6 +777,9 @@ export const createEndpointTree = (rateLimiters: RateLimiters) => {
 		ledgerEntries: {
 			list: listLedgerEntries(rateLimiters),
 			export: exportLedgerEntries(rateLimiters),
+		},
+		ledgerBalances: {
+			retrieve: retrieveLedgerBalances(rateLimiters),
 		},
 		ledgerFindings: {
 			list: listLedgerFindings(rateLimiters),
