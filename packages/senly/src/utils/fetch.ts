@@ -2,10 +2,12 @@ import { createFetch } from "@better-fetch/fetch";
 import * as z from "zod";
 
 import { realClock } from "@/core/context/clock";
+import type { DarajaApp } from "@/core/providers/daraja/apps";
 
 type FetchClient = ReturnType<typeof createFetch>;
 
 let _baseFetch: FetchClient | null = null;
+let _b2cFetch: FetchClient | null = null;
 let _tokenFetch: FetchClient | null = null;
 
 const TOKEN_REJECTED_CODES: ReadonlySet<string> = new Set([
@@ -46,19 +48,22 @@ const tokenBefore = async (
 
 const BEARER = /^Bearer (.+)$/;
 
-export const initFetch = (config: {
+type FetchConfig = {
 	baseURL: string;
-	getToken: () => Promise<string>;
+	getToken: (app?: DarajaApp) => Promise<string>;
 	invalidateToken: (rejected: string) => Promise<void>;
-}) => {
-	_baseFetch = createFetch({
+};
+
+const createAppFetch = (config: FetchConfig, app: DarajaApp): FetchClient => {
+	const getToken = () => config.getToken(app);
+	return createFetch({
 		baseURL: config.baseURL,
 		headers: {
 			"Content-Type": "application/json",
 		},
 		auth: {
 			type: "Bearer",
-			token: config.getToken,
+			token: getToken,
 		},
 		onResponse: async ({ response, request }) => {
 			if (!(await tokenRejected(response))) return;
@@ -68,13 +73,18 @@ export const initFetch = (config: {
 			await config.invalidateToken(rejected);
 			const deadline = callDeadlineSchema.safeParse(request);
 			const token = deadline.success
-				? await tokenBefore(config.getToken, deadline.data.callDeadline)
-				: await config.getToken();
+				? await tokenBefore(getToken, deadline.data.callDeadline)
+				: await getToken();
 			if (token === null) return;
 			headers.set("Authorization", `Bearer ${token}`);
 			return fetch(request.url, { ...request, headers });
 		},
 	});
+};
+
+export const initFetch = (config: FetchConfig) => {
+	_baseFetch = createAppFetch(config, "primary");
+	_b2cFetch = createAppFetch(config, "b2c");
 	_tokenFetch = createFetch({ baseURL: config.baseURL });
 };
 
@@ -93,5 +103,7 @@ const lazyClient = (
 };
 
 export const $fetch = lazyClient("$fetch", () => _baseFetch);
+
+export const $b2cFetch = lazyClient("$b2cFetch", () => _b2cFetch);
 
 export const $tokenFetch = lazyClient("$tokenFetch", () => _tokenFetch);

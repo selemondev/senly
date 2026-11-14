@@ -1,4 +1,9 @@
-import { ApiError, createProviderError, SenlyError } from "@senly/errors";
+import {
+	ApiError,
+	createPayoutError,
+	createProviderError,
+	SenlyError,
+} from "@senly/errors";
 import { PaymentProviders } from "@senly/shared";
 import { ENV } from "@senly/std-env";
 import type { Status } from "better-call";
@@ -9,14 +14,24 @@ import { realClock } from "@/core/context/clock";
 import { minorUnitsToWholeShillings } from "@/core/payments/money-scale";
 import { noopTracing, SPAN_KIND, type Tracing } from "@/core/tracing";
 import type { DarajaOptions } from "@/core/types/init";
-import { $fetch as defaultFetch } from "@/core/utils/fetch";
+import {
+	$b2cFetch as defaultB2CFetch,
+	$fetch as defaultFetch,
+} from "@/core/utils/fetch";
 
 import {
+	type DarajaApp,
+	darajaAppShortCode,
+	darajaInitiatorName,
+} from "./apps";
+import {
+	b2cPaymentRequestSchema,
 	buildC2BValidationResponse,
 	c2bAckResponseSchema,
 	c2bRegisterUrlsRequestSchema,
 	c2bSimulateRequestSchema,
 	conversationAckResponseSchema,
+	parseB2CResult,
 	parseC2BCallbackBody,
 	parsePullTransactionsResponse,
 	parseStkCallbackBody,
@@ -39,6 +54,8 @@ import {
 import { resolveSecurityCredential } from "./security-credential";
 import { formatDarajaTimestamp } from "./time";
 import type {
+	B2CPaymentRequest,
+	B2CPaymentResponse,
 	C2BRegisterUrlsRequest,
 	C2BRegisterUrlsResponse,
 	C2BSimulateRequest,
@@ -83,6 +100,22 @@ export const DarajaProviderError = (
 			provider_code: error.provider_code,
 		},
 	);
+};
+
+const B2C_APP: DarajaApp = "b2c";
+
+const refuseB2CPayment = (resultCode: string): never => {
+	const refusal = createPayoutError(
+		PaymentProviders.DARAJA,
+		resultCode,
+		realClock.now(),
+	);
+	throw new ApiError(refusal.message, refusal.code, 502, {
+		type: refusal.type,
+		action: refusal.action,
+		url: refusal.url,
+		provider_code: refusal.provider_code,
+	});
 };
 
 const darajaErrorBodySchema = z.object({
@@ -171,7 +204,8 @@ export const createDarajaClient = (config?: {
 	tracing?: Tracing;
 	stk?: DarajaOptions;
 }) => {
-	const $fetch = config?.fetch ?? defaultFetch;
+	const fetchFor = (app: DarajaApp) =>
+		config?.fetch ?? (app === B2C_APP ? defaultB2CFetch : defaultFetch);
 	const tracing = config?.tracing ?? noopTracing;
 	const target = stkTarget(config?.stk);
 	const baseURL = () => config?.getBaseURL?.() ?? config?.baseURL;
@@ -179,6 +213,7 @@ export const createDarajaClient = (config?: {
 		path: string,
 		payload: unknown,
 		schema: Schema,
+		app: DarajaApp = "primary",
 	): Promise<z.output<Schema>> =>
 		tracing.run(
 			`Daraja POST ${path}`,
@@ -189,7 +224,7 @@ export const createDarajaClient = (config?: {
 			async (span) => {
 				const callDeadline =
 					realClock.now().getTime() + DARAJA_CALL_TIMEOUT_MS - 2_000;
-				const response = await $fetch(path, {
+				const response = await fetchFor(app)(path, {
 					method: "POST",
 					body: JSON.stringify(payload),
 					onRequest: (context) => ({
@@ -465,6 +500,50 @@ export const createDarajaClient = (config?: {
 		);
 	};
 
+	const b2cPayment = async (
+		request: B2CPaymentRequest,
+	): Promise<B2CPaymentResponse> => {
+		const payload = beforeSend(() => {
+			const input = b2cPaymentRequestSchema.parse(request);
+			const urls = resolveReversalUrls(
+				resolvePublicBaseUrl(baseURL(), config?.getTunnelURL?.()),
+				{ result_url: input.result_url, timeout_url: input.timeout_url },
+			);
+			const built = {
+				OriginatorConversationID: input.originator_conversation_id,
+				InitiatorName: config?.initiator?.name ?? darajaInitiatorName(B2C_APP),
+				SecurityCredential: resolveSecurityCredential(
+					config?.initiator?.credential,
+					B2C_APP,
+				),
+				CommandID: input.command_id,
+				Amount: minorUnitsToWholeShillings(input.amount),
+				PartyA: normalizeShortCode(darajaAppShortCode(B2C_APP)),
+				PartyB: normalizePhoneNumber(input.phone_number),
+				Remarks: input.remarks,
+				QueueTimeOutURL: urls.timeout_url,
+				ResultURL: urls.result_url,
+				...(input.occasion ? { Occasion: input.occasion } : {}),
+			};
+
+			if (!built.InitiatorName || !built.SecurityCredential) {
+				throw new Error(
+					"Daraja B2C requires an initiator name and a security credential.",
+				);
+			}
+			return built;
+		});
+
+		const ack = await post(
+			"/mpesa/b2c/v3/paymentrequest",
+			payload,
+			conversationAckResponseSchema,
+			B2C_APP,
+		);
+		if (ack.ResponseCode !== "0") refuseB2CPayment(ack.ResponseCode);
+		return ack;
+	};
+
 	return {
 		stkPush,
 		stkQuery,
@@ -474,11 +553,13 @@ export const createDarajaClient = (config?: {
 		pullTransactions,
 		transactionStatusQuery,
 		reversalRequest,
+		b2cPayment,
 		parsePullTransactions: parsePullTransactionsResponse,
 		parseCallback: parseStkCallbackBody,
 		parseC2BCallback: parseC2BCallbackBody,
 		buildC2BValidationResponse,
 		parseTransactionStatusResult: parseTransactionStatusResultBody,
+		parseB2CResult,
 		normalizePhoneNumber,
 	};
 };

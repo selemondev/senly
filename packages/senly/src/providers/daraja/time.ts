@@ -42,3 +42,15 @@ export const parseDarajaDateTime = (value: string): number | null => {
 	const parts = trimmed.match(SPACED) ?? trimmed.match(COMPACT);
 	return parts === null ? null : nairobiToEpochMs(parts);
 };
+
+const DOTTED = /^(\d{2})\.(\d{2})\.(\d{4})\s+(\d{2}):(\d{2}):(\d{2})$/;
+
+export const parseDarajaDottedDateTime = (value: string): number | null => {
+	const parts = value.trim().match(DOTTED);
+	if (parts === null) return null;
+	const [, day, month, year, hours, minutes, seconds] = parts;
+	const compact = `${year}${month}${day}${hours}${minutes}${seconds}`.match(
+		COMPACT,
+	);
+	return compact === null ? null : nairobiToEpochMs(compact);
+};

@@ -121,6 +121,8 @@ export type DbProviderCallback = {
 		| "transaction_status"
 		| "transaction_status_timeout"
 		| "reversal"
+		| "b2c_result"
+		| "account_balance_result"
 		| "c2b_validation"
 		| "c2b_confirmation"
 		| "pull"

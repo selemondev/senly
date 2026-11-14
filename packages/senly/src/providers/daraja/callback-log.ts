@@ -608,6 +608,36 @@ export const darajaCallbackOutcome = (
 				provider_reference: typeof originator === "string" ? originator : null,
 			};
 		}
+		case "b2c_result": {
+			const fields = {
+				kind: ProviderCallbackKind.B2C_RESULT,
+				result_code: result.result.result_code,
+				provider_reference: result.result.originator_conversation_id,
+				receipt_number: result.result.transaction_receipt,
+				amount: result.result.amount,
+			};
+			if (result.rejection) {
+				return {
+					...fields,
+					outcome: ProviderCallbackOutcome.UNMATCHED,
+					outcome_code: result.rejection,
+				};
+			}
+			return result.interim
+				? {
+						...fields,
+						outcome: ProviderCallbackOutcome.INTERIM_RESULT,
+						outcome_code: `result_type_${result.result.result_type}`,
+					}
+				: { ...fields, outcome: ProviderCallbackOutcome.PROCESSED };
+		}
+		case "b2c_timeout":
+			return {
+				kind: ProviderCallbackKind.B2C_RESULT,
+				outcome: ProviderCallbackOutcome.PROCESSED,
+				outcome_code: "timeout",
+				provider_reference: result.originator_conversation_id,
+			};
 		case "interim_result":
 			return {
 				kind: result.refund_id

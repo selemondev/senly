@@ -14,6 +14,12 @@ export const environmentSchema = z.object({
 	DARAJA_INITIATOR_NAME: requiredSecret.optional(),
 	DARAJA_SECURITY_CREDENTIAL: requiredSecret.optional(),
 	DARAJA_INITIATOR_PASSWORD: requiredSecret.optional(),
+	DARAJA_B2C_CONSUMER_KEY: requiredSecret.optional(),
+	DARAJA_B2C_CONSUMER_SECRET: requiredSecret.optional(),
+	DARAJA_B2C_SHORT_CODE: requiredSecret.optional(),
+	DARAJA_B2C_INITIATOR_NAME: requiredSecret.optional(),
+	DARAJA_B2C_SECURITY_CREDENTIAL: requiredSecret.optional(),
+	DARAJA_B2C_INITIATOR_PASSWORD: requiredSecret.optional(),
 	RESEND_API_KEY: requiredSecret.optional(),
 	SENLY_URL: requiredSecret.optional(),
 });
@@ -58,6 +64,33 @@ export const validateEnvironment = (
 			message: hasInitiator
 				? "requires a security credential: set DARAJA_SECURITY_CREDENTIAL (pre-encrypted) or DARAJA_INITIATOR_PASSWORD (encrypted at call time) for refunds/reversals/transaction status/account balance"
 				: "must be set together with the money-out security credential (both are required for refunds/reversals/transaction status/account balance)",
+		});
+	}
+
+	const hasB2CKey = Boolean(source.DARAJA_B2C_CONSUMER_KEY?.trim());
+	const hasB2CSecret = Boolean(source.DARAJA_B2C_CONSUMER_SECRET?.trim());
+	if (hasB2CKey !== hasB2CSecret) {
+		issues.push({
+			variable: hasB2CKey
+				? "DARAJA_B2C_CONSUMER_SECRET"
+				: "DARAJA_B2C_CONSUMER_KEY",
+			message:
+				"must be set together with the other consumer credential of the second Daraja app that sends B2C payouts",
+		});
+	}
+
+	const hasB2CInitiator = Boolean(source.DARAJA_B2C_INITIATOR_NAME?.trim());
+	const hasB2CCredential =
+		Boolean(source.DARAJA_B2C_SECURITY_CREDENTIAL?.trim()) ||
+		Boolean(source.DARAJA_B2C_INITIATOR_PASSWORD?.trim());
+	if (hasB2CInitiator !== hasB2CCredential) {
+		issues.push({
+			variable: hasB2CInitiator
+				? "DARAJA_B2C_SECURITY_CREDENTIAL"
+				: "DARAJA_B2C_INITIATOR_NAME",
+			message: hasB2CInitiator
+				? "requires a security credential: set DARAJA_B2C_SECURITY_CREDENTIAL (pre-encrypted) or DARAJA_B2C_INITIATOR_PASSWORD (encrypted at call time) for B2C payouts"
+				: "must be set together with the B2C security credential (both are required for B2C payouts)",
 		});
 	}
 

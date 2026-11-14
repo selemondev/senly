@@ -249,8 +249,10 @@ type PaymentIntentResponse = PublicPaymentIntentResponse & TestClockRef;
 type RefundResponse = PublicRefundResponse & TestClockRef;
 type CheckoutSessionResponse = PublicCheckoutSessionResponse & TestClockRef;
 
+export type TestClockOutcomeKind = "payment" | "refund" | "payout";
+
 export type TestClockOutcome = {
-	kind: "payment" | "refund";
+	kind: TestClockOutcomeKind;
 	outcome: TestClockOutcomeName;
 };
 export type TestClockFailure = {
@@ -2441,7 +2443,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 	/** Removes and returns the first queued outcome of `kind`; each entry goes to exactly one caller. */
 	takeTestClockOutcome(
 		id: string,
-		kind: "payment" | "refund",
+		kind: TestClockOutcomeKind,
 	): Promise<TestClockOutcomeName | null>;
 	/** `pushedAt` is the clock time of the STK push. */
 	recordSimulatedResult(

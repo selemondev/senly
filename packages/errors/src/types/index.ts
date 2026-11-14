@@ -82,6 +82,7 @@ export type ProviderAdapter = {
 	id: ProviderId;
 	mapErrorCode: (code: ProviderErrorCode) => CanonicalDarajaErrorCode;
 	mapReversalErrorCode: (code: ProviderErrorCode) => CanonicalDarajaErrorCode;
+	mapPayoutErrorCode: (code: ProviderErrorCode) => CanonicalDarajaErrorCode;
 };
 export type AgentRetry = "same_request" | "new_payment" | "after_wait" | "none";
 

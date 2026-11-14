@@ -10,7 +10,7 @@ import { publicIdSchema } from "@/core/utils/public-id";
 export const TestClockIdSchema = publicIdSchema("clock");
 const TimestampSchema = z.number().int().positive();
 const TestClockStatusSchema = z.enum(TestClockStatus);
-const OutcomeKindSchema = z.enum(["payment", "refund"]);
+const OutcomeKindSchema = z.enum(["payment", "refund", "payout"]);
 
 export const testClockCreateSchema = z.object({
 	name: z.string().min(1).max(100),

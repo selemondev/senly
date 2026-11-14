@@ -1,8 +1,7 @@
 import { Buffer } from "node:buffer";
 import { constants, publicEncrypt } from "node:crypto";
 
-import { ENV } from "@senly/std-env";
-
+import { type DarajaApp, darajaCredentialSources } from "./apps";
 import type { MpesaEnvironment } from "./certificates";
 import { getMpesaCertificate } from "./certificates";
 
@@ -35,13 +34,13 @@ export const generateSecurityCredential = (
 
 export const resolveSecurityCredential = (
 	explicit?: string,
+	app: DarajaApp = "primary",
 ): string | undefined => {
-	const preComputed =
-		explicit?.trim() || ENV.DARAJA_SECURITY_CREDENTIAL?.trim();
+	const sources = darajaCredentialSources(app);
+	const preComputed = explicit?.trim() || sources.securityCredential;
 	if (preComputed) return preComputed;
 
-	const initiatorPassword = ENV.DARAJA_INITIATOR_PASSWORD?.trim();
-	if (initiatorPassword) return generateSecurityCredential(initiatorPassword);
+	if (sources.password) return generateSecurityCredential(sources.password);
 
 	return undefined;
 };

@@ -2843,6 +2843,42 @@ export const receiveDarajaCallback = () =>
 					providerCallbackId: callbackLog.id ?? undefined,
 				});
 				let callbackOutcome = darajaCallbackOutcome(result);
+				if (result.kind === "b2c_result" && result.matched && !result.interim) {
+					emitEvent(ctx.context, {
+						type: "daraja.b2c.result",
+						data: buildEventData({
+							domain: PaymentProviders.DARAJA.toLowerCase(),
+							action: "b2c.result",
+							outcome: result.result.success ? "succeeded" : "failed",
+							resource: { provider: PaymentProviders.DARAJA },
+							request: {
+								requestId: ctx.context.requestId ?? null,
+								method: ctx.request?.method ?? null,
+								route: "/payment_intents/callback",
+								statusCode: 200,
+								durationMs: getDurationMs(startedAt),
+								userAgent: ctx.request?.headers.get("user-agent") ?? null,
+							},
+							related: { clientIp },
+							details: {
+								originator_conversation_id:
+									result.result.originator_conversation_id,
+								conversation_id: result.result.conversation_id,
+								result_code: result.result.result_code,
+								result_desc: result.result.result_desc,
+								transaction_receipt: result.result.transaction_receipt ?? null,
+								amount: result.result.amount ?? null,
+								utility_account_funds:
+									result.result.utility_account_funds ?? null,
+								working_account_funds:
+									result.result.working_account_funds ?? null,
+								charges_paid_account_funds:
+									result.result.charges_paid_account_funds ?? null,
+								completed_at: result.result.completed_at ?? null,
+							},
+						}),
+					});
+				}
 				if (
 					result.kind === "stk" &&
 					result.matched &&

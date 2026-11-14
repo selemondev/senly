@@ -108,6 +108,19 @@ export const createRefundError = (
 		provider,
 	);
 
+/** The registry's error for a raw B2C result code; unmapped codes become `unknown_error`. */
+export const createPayoutError = (
+	provider: ProviderId,
+	providerCode: ProviderErrorCode,
+	at: Date,
+): PaymentError =>
+	paymentErrorFor(
+		getProviderAdapter(provider).mapPayoutErrorCode(providerCode),
+		at,
+		providerCode,
+		provider,
+	);
+
 /** The buyer-facing sentence for a payment error code, or a generic sentence for anything unmapped. */
 export const customerPaymentMessage = (
 	code: string | null,

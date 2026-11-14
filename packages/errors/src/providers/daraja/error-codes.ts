@@ -40,6 +40,7 @@ export const DARAJA_ERROR_CODES: ReadonlyMap<string, CanonicalDarajaErrorCode> =
 		["100000004", "internal_server_error"],
 		["00.002.1001", "provider_unavailable"],
 		["15", "duplicate_transaction"],
+		["500.002.1001", "duplicate_transaction"],
 		["8", "merchant_balance_limit_exceeded"],
 		["1025", "invalid_request_payload"],
 		["2028", "invalid_request_payload"],
@@ -72,11 +73,34 @@ export const DARAJA_REVERSAL_ERROR_CODES: ReadonlyMap<
 	["R000002", "reversal_missing_transaction"],
 ]);
 
+export const DARAJA_B2C_ERROR_CODES: ReadonlyMap<
+	string,
+	CanonicalDarajaErrorCode
+> = new Map<string, CanonicalDarajaErrorCode>([
+	["1", "payout_insufficient_balance"],
+	["2", "payout_amount_rejected"],
+	["3", "payout_amount_rejected"],
+	["4", "payout_limit_exceeded"],
+	["8", "payout_limit_exceeded"],
+	["11", "payout_not_accepted"],
+	["21", "payout_initiator_rejected"],
+	["2001", "payout_initiator_rejected"],
+	["2006", "payout_not_accepted"],
+	["2028", "payout_not_accepted"],
+	["2040", "payout_recipient_rejected"],
+	["8006", "payout_credential_locked"],
+	["SFC_IC0003", "payout_initiator_rejected"],
+	["500.002.1001", "duplicate_transaction"],
+]);
+
 export const DARAJA_ERROR_ADAPTER: ProviderAdapter = {
 	id: PaymentProviders.DARAJA,
 	mapErrorCode: (code) =>
 		DARAJA_ERROR_CODES.get(normalizeProviderErrorCode(code)) ?? "unknown_error",
 	mapReversalErrorCode: (code) =>
 		DARAJA_REVERSAL_ERROR_CODES.get(normalizeProviderErrorCode(code)) ??
+		"unknown_error",
+	mapPayoutErrorCode: (code) =>
+		DARAJA_B2C_ERROR_CODES.get(normalizeProviderErrorCode(code)) ??
 		"unknown_error",
 };
