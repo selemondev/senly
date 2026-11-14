@@ -8,7 +8,10 @@ export default defineCommand({
 	args: {
 		command: { summary: "Command to describe", variadic: true },
 	},
-	examples: ["npx @senly/cli help migrate", "npx @senly/cli help clock create"],
+	examples: [
+		"npx @senly/cli help migrate",
+		"npx @senly/cli help clocks create",
+	],
 	run: async ({ args, root, output, mode }) => {
 		const resolved = await resolveCommand(root, args.command);
 		if (resolved.unknown !== undefined) {

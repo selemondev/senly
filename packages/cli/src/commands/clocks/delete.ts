@@ -39,8 +39,8 @@ export default defineCommand({
 		},
 	},
 	examples: [
-		"npx @senly/cli clock delete clock_1",
-		"npx @senly/cli clock delete clock_1 --yes",
+		"npx @senly/cli clocks delete clock_1",
+		"npx @senly/cli clocks delete clock_1 --yes",
 	],
 	notes: [
 		"A terminal shows the test clock and its customer count, then asks. Any other mode needs --yes.",
@@ -56,7 +56,7 @@ export default defineCommand({
 	}),
 	run: async (ctx) => {
 		const { args, options, output, prompts } = ctx;
-		const app = await connect(ctx, cli("clock", "delete", args.clock));
+		const app = await connect(ctx, cli("clocks", "delete", args.clock));
 		const known = { test_clock_id: args.clock };
 		const clock = await working(
 			output,
@@ -89,7 +89,7 @@ export default defineCommand({
 				action: `delete test clock ${clock.name || clock.id}`,
 				question: `Delete test clock ${clock.name || clock.id} and ${customers(count)}?`,
 				rerun: cli(
-					"clock",
+					"clocks",
 					"delete",
 					args.clock,
 					...(options.url === undefined ? [] : ["--url", quote(options.url)]),

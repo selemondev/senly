@@ -603,13 +603,13 @@ describe("init", () => {
 		},
 	);
 
-	it("writes a MySQL and Upstash billing file with --database and --redis", async () => {
+	it("writes a MySQL and Upstash billing file with --dialect and --redis", async () => {
 		await app({ hono: "4.0.0" });
 		await put("tsconfig.json", "{}\n");
 		await mkdir(join(dir, "src"));
 
 		const result = await run(
-			"--database",
+			"--dialect",
 			"mysql",
 			"--redis",
 			"upstash",
@@ -634,7 +634,7 @@ describe("init", () => {
 		const first = await snapshot();
 
 		const again = await run(
-			"--database",
+			"--dialect",
 			"mysql",
 			"--redis",
 			"upstash",
@@ -648,9 +648,9 @@ describe("init", () => {
 	});
 
 	it.each([
-		["--database", "x", "unknown_dialect"],
+		["--dialect", "x", "unknown_dialect"],
 		["--redis", "x", "unknown_redis"],
-		["--agents", "claude,x", "unknown_agent"],
+		["--agent", "claude,x", "unknown_agent"],
 		["--package-manager", "x", "unknown_package_manager"],
 		["--framework", "x", "unknown_framework"],
 	])("refuses %s %s with a usage error", async (flag, value, reason) => {
@@ -670,7 +670,7 @@ describe("init", () => {
 		await nextApp();
 
 		const result = await run(
-			"--database",
+			"--dialect",
 			"x",
 			"--redis",
 			"y",
@@ -682,7 +682,7 @@ describe("init", () => {
 		expect(result.code).toBe(2);
 		const error = failure(result);
 		expect(error.reason).toBe("invalid_arguments");
-		expect(error.data.options).toEqual(["--database", "--redis"]);
+		expect(error.data.options).toEqual(["--dialect", "--redis"]);
 		expect(error.message).toBe(
 			"Can't set up Senly. 2 options have an invalid value.",
 		);
@@ -702,11 +702,11 @@ describe("init", () => {
 		expect(text).not.toContain("Options");
 	});
 
-	it("writes the coding agent files with --agents", async () => {
+	it("writes the coding agent files with --agent", async () => {
 		await nextApp();
 
 		const result = await run(
-			"--agents",
+			"--agent",
 			"claude",
 			"--yes",
 			"--no-install",
@@ -746,7 +746,7 @@ describe("init", () => {
 		await nextApp();
 
 		expect(
-			(await run("--agents", "codex,claude", "--yes", "--no-install")).code,
+			(await run("--agent", "codex,claude", "--yes", "--no-install")).code,
 		).toBe(0);
 		expect(JSON.parse(await read("senly.json"))).toEqual({
 			agents: ["codex", "claude"],
@@ -765,7 +765,7 @@ describe("init", () => {
 		await mkdir(join(dir, "src"));
 
 		const result = await run(
-			"--database",
+			"--dialect",
 			"mysql",
 			"--redis",
 			"upstash",
@@ -777,7 +777,7 @@ describe("init", () => {
 		const error = failure(result);
 		expect(error.reason).toBe("confirmation_required");
 		expect(error.next[0].command).toBe(
-			'npx @senly/cli init --framework hono --package-manager npm --agents "" --database mysql --redis upstash --no-migrate --yes',
+			'npx @senly/cli init --framework hono --package-manager npm --agent "" --dialect mysql --redis upstash --no-migrate --yes',
 		);
 	});
 
@@ -826,11 +826,11 @@ describe("init", () => {
 		const FLAGS = [
 			"--package-manager",
 			"npm",
-			"--database",
+			"--dialect",
 			"postgres",
 			"--redis",
 			"ioredis",
-			"--agents",
+			"--agent",
 			"claude",
 			"--no-install",
 		];
@@ -885,9 +885,9 @@ describe("init", () => {
 					flags: [
 						"cwd",
 						"package-manager",
-						"database",
+						"dialect",
 						"redis",
-						"agents",
+						"agent",
 						"install",
 					],
 					framework: "hono",
@@ -970,7 +970,7 @@ describe("init", () => {
 			const text = stripVTControlCharacters(result.stderr);
 			expect(text).toContain("Run this again without prompts:");
 			expect(text).toContain(
-				"\n    npx @senly/cli init --framework hono --package-manager npm --agents claude --database postgres --redis ioredis --no-install --yes\n",
+				"\n    npx @senly/cli init --framework hono --package-manager npm --agent claude --dialect postgres --redis ioredis --no-install --yes\n",
 			);
 		});
 
@@ -1024,12 +1024,12 @@ describe("init", () => {
 
 			expect(result.code).toBe(0);
 			expect(options).toEqual([
-				"--database",
+				"--dialect",
 				"DATABASE_URL",
 				"--redis",
 				"DARAJA_CONSUMER_KEY",
 				"--tunnel",
-				"--agents",
+				"--agent",
 				"--yes",
 			]);
 			expect(
@@ -1037,7 +1037,7 @@ describe("init", () => {
 					/\n {4}(npx @senly\/cli init .*)\n/,
 				)?.[1],
 			).toBe(
-				'npx @senly/cli init --framework hono --package-manager npm --agents "" --database postgres --redis ioredis --no-install --yes',
+				'npx @senly/cli init --framework hono --package-manager npm --agent "" --dialect postgres --redis ioredis --no-install --yes',
 			);
 		});
 
@@ -1170,7 +1170,7 @@ describe("init", () => {
 			const result = await run(
 				"--name",
 				"shop",
-				"--database",
+				"--dialect",
 				"mysql",
 				"--no-install",
 				"--json",
@@ -1178,7 +1178,7 @@ describe("init", () => {
 
 			expect(result.code).toBe(2);
 			expect(failure(result).next[0].command).toBe(
-				"npx @senly/cli init --framework hono --name shop --database mysql --no-install --yes",
+				"npx @senly/cli init --framework hono --name shop --dialect mysql --no-install --yes",
 			);
 		});
 
@@ -1274,13 +1274,13 @@ describe("init", () => {
 		await nextApp();
 
 		const result = await run(
-			"--database",
+			"--dialect",
 			"mysql",
 			"--redis",
 			"upstash",
 			"--package-manager",
 			"pnpm",
-			"--agents",
+			"--agent",
 			"claude",
 			"--yes",
 			"--no-install",
@@ -1288,9 +1288,9 @@ describe("init", () => {
 
 		expect(result.code).toBe(0);
 		const text = printed(result);
-		expect(text).toContain("MySQL (from --database)");
+		expect(text).toContain("MySQL (from --dialect)");
 		expect(text).toContain("pnpm (from --package-manager)");
-		expect(text).toContain("Claude Code (from --agents)");
+		expect(text).toContain("Claude Code (from --agent)");
 		expect(text).toMatch(/Redis client\s+\S.* \(from --redis\)/);
 		expect(text).toMatch(/Framework\s+Next\.js/);
 	});

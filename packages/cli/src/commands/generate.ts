@@ -67,8 +67,9 @@ export default defineCommand({
 	summary: "Write billing file changes to a migration file",
 	group: "Database",
 	options: {
-		out: {
+		output: {
 			type: "string",
+			short: "o",
 			hint: "<PATH>",
 			summary: `Set the migration folder or .sql file (default ${DEFAULT_DIR})`,
 		},
@@ -91,7 +92,7 @@ export default defineCommand({
 	examples: [
 		"generate",
 		"generate --name add_invoices --yes",
-		"generate --out senly/migrations/init.sql --yes",
+		"generate --output senly/migrations/init.sql --yes",
 	],
 	notes: [
 		"Prints the migration file path on stdout. Replacing an existing file asks first; any other mode needs --yes.",
@@ -107,7 +108,7 @@ export default defineCommand({
 	}),
 	run: async ({ options, cwd, output, prompts }) => {
 		const passthrough = [
-			...(options.out === undefined ? [] : ["--out", options.out]),
+			...(options.output === undefined ? [] : ["--output", options.output]),
 			...(options.name === undefined ? [] : ["--name", options.name]),
 		];
 		return withMigrationPlan(
@@ -141,7 +142,7 @@ export default defineCommand({
 					} else renderDamage(output, damage);
 				}
 
-				const out = resolve(cwd, options.out ?? DEFAULT_DIR);
+				const out = resolve(cwd, options.output ?? DEFAULT_DIR);
 				const stamp = new Date().toISOString().replace(/\D/g, "").slice(0, 14);
 				const path = out.endsWith(".sql")
 					? out

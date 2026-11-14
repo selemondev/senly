@@ -1,7 +1,5 @@
 import { randomUUID } from "node:crypto";
 
-import { toKenyanPhoneNumber } from "@senly/shared";
-
 import { discoverConfig } from "../core/config";
 import {
 	type DevApp,
@@ -11,6 +9,7 @@ import {
 	withSpinner,
 } from "../core/dev-app";
 import { CliError } from "../core/errors";
+import { parsePhone } from "../core/phone";
 import { cli } from "../core/runner";
 import { defineCommand } from "../framework/command";
 import { t } from "../framework/schema";
@@ -231,17 +230,7 @@ export default defineCommand({
 					fix: { text: "Run:", command: `${rerun} --phone 07XXXXXXXX` },
 				});
 			}
-			const normalized = toKenyanPhoneNumber(options.phone);
-			if (normalized === null) {
-				throw new CliError({
-					reason: "invalid_phone",
-					message: `Can't read the phone number ${options.phone}.`,
-					rows: [["Expected", "07XXXXXXXX or +2547XXXXXXXX"]],
-					fix: { text: "Run:", command: `${rerun} --phone 07XXXXXXXX` },
-					data: { phone: options.phone },
-				});
-			}
-			phone = normalized;
+			phone = parsePhone(options.phone, `${rerun} --phone 07XXXXXXXX`);
 		}
 
 		const loaded = await discoverConfig({ cwd, config: options.config });

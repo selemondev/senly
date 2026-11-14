@@ -3,6 +3,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { TestClockStatus } from "@senly/shared";
 
 import type { DevApp } from "../../core/dev-app";
+import { DURATION_FORMS, parseDuration } from "../../core/duration";
 import { CLI_ERROR_AGENT } from "../../core/error-agents";
 import { CliError } from "../../core/errors";
 import { plain } from "../../core/redact";
@@ -46,7 +47,7 @@ export const waitForClock = async (input: {
 				],
 				fix: {
 					text: "Check the test clock with:",
-					command: cli("clock", "list"),
+					command: cli("clocks", "inspect", id),
 				},
 				data: { clock: id, timeoutMs },
 			});
@@ -78,4 +79,16 @@ export const waitForClock = async (input: {
 		);
 	}
 	return current;
+};
+
+export const parseTimeout = (raw: string, fix: string): number => {
+	const ms = parseDuration(raw);
+	if (ms !== null) return ms;
+	throw new CliError({
+		reason: "invalid_duration",
+		message: `Can't use --timeout ${raw}.`,
+		rows: [["Expected", DURATION_FORMS]],
+		fix: { text: "Wait up to 2 minutes with:", command: fix },
+		data: { option: "timeout", value: raw },
+	});
 };

@@ -41,20 +41,16 @@ export const main = defineCommand({
 			group: "Test payments",
 			load: () => import("./commands/trigger").then((m) => m.default),
 		},
-		clock: {
+		clocks: {
 			summary: "Move test clock time forward and simulate M-PESA outcomes",
 			group: "Test payments",
-			load: () => import("./commands/clock").then((m) => m.default),
+			aliases: ["clock"],
+			load: () => import("./commands/clocks").then((m) => m.default),
 		},
 		agents: {
-			summary: "Teach coding agents to use Senly in this project",
+			summary: "Teach coding agents to use Senly and hand them billing tasks",
 			group: "Coding agents",
 			load: () => import("./commands/agents").then((m) => m.default),
-		},
-		ai: {
-			summary: "Hand a billing task to a coding agent",
-			group: "Coding agents",
-			load: () => import("./commands/ai").then((m) => m.default),
 		},
 		paybill: {
 			summary: "Set up paybill payments",

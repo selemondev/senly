@@ -6,7 +6,13 @@ import { CANDIDATES } from "../../core/config";
 import { CliError } from "../../core/errors";
 import { exists, type PackageManager } from "../../core/project";
 import { plain } from "../../core/redact";
-import { senlyBlock, senlySkill, upsertBlock } from "./block";
+import {
+	hasBlock,
+	removeBlock,
+	senlyBlock,
+	senlySkill,
+	upsertBlock,
+} from "./block";
 
 export const AGENT_IDS = [
 	"claude",
@@ -210,5 +216,65 @@ export const planAgentFiles = async (
 		before: selection.text,
 		after: `${JSON.stringify({ ...selection.data, agents }, null, 2)}\n`,
 	});
+	return changes;
+};
+
+export interface AgentState {
+	id: AgentId;
+	installed: boolean;
+	files: string[];
+}
+
+export const agentStates = async (cwd: string): Promise<AgentState[]> => {
+	const states: AgentState[] = [];
+	for (const id of AGENT_IDS) {
+		const files: string[] = [];
+		for (const target of TARGETS[id]) {
+			const text = await readIfExists(join(cwd, target.path));
+			if (text === null) continue;
+			if (target.kind === "skill" || hasBlock(text)) files.push(target.path);
+		}
+		states.push({ id, installed: files.length > 0, files });
+	}
+	return states;
+};
+
+export interface RemoveChange {
+	path: string;
+	before: string;
+	after: string | null;
+}
+
+export const planAgentRemoval = async (
+	cwd: string,
+	agents: readonly AgentId[],
+): Promise<RemoveChange[]> => {
+	const changes: RemoveChange[] = [];
+	for (const target of agents.flatMap((agent) => TARGETS[agent])) {
+		const before = await readIfExists(join(cwd, target.path));
+		if (before === null) continue;
+		if (target.kind === "skill") {
+			changes.push({ path: target.path, before, after: null });
+			continue;
+		}
+		const after = removeBlock(before);
+		if (after !== null) {
+			changes.push({
+				path: target.path,
+				before,
+				after: after === "" ? null : after,
+			});
+		}
+	}
+	const selection = await readSelection(cwd);
+	const saved = await readSavedAgents(cwd);
+	const kept = saved.filter((agent) => !agents.includes(agent));
+	if (selection.text !== null && kept.length !== saved.length) {
+		changes.push({
+			path: SELECTION_FILE,
+			before: selection.text,
+			after: `${JSON.stringify({ ...selection.data, agents: kept }, null, 2)}\n`,
+		});
+	}
 	return changes;
 };
