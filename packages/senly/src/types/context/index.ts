@@ -90,6 +90,7 @@ import type {
 	BenefitFulfillmentProvider,
 	BenefitFulfillmentResponse,
 	BenefitGrantResponse,
+	BenefitGrantListResponse,
 	BenefitListResponse,
 	BenefitOauthLinkResponse,
 	BenefitOauthProvider,
@@ -1349,6 +1350,17 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 	shareLockLiveBenefit(benefit_id: string): Promise<boolean>;
 
 	findBenefitGrantById(grant_id: string): Promise<BenefitGrantResponse | null>;
+	listBenefitGrants(
+		limit?: number,
+		starting_after?: string,
+		ending_before?: string,
+		where?: {
+			benefit_id?: string;
+			customer_id?: string;
+			subscription_id?: string;
+			status?: BenefitGrantStatus;
+		},
+	): Promise<AdapterList<BenefitGrantListResponse>>;
 	findBenefitGrantByScope(
 		benefit_id: string,
 		customer_id: string,

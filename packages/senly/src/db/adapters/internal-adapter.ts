@@ -145,6 +145,7 @@ import type {
 	BenefitFileResponse,
 	BenefitFulfillmentResponse,
 	BenefitGrantResponse,
+	BenefitGrantListResponse,
 	BenefitListResponse,
 	BenefitOauthLinkResponse,
 	BenefitResponse,
@@ -12847,6 +12848,35 @@ export const createInternalAdapter = (
 				{ field: "id", value: grantId },
 			]);
 			return result ? benefitGrantResponse(result) : null;
+		},
+
+		listBenefitGrants: async (limit, starting_after, ending_before, where) => {
+			const filters: Where[] = [];
+			if (where?.benefit_id)
+				filters.push({ field: "benefit_id", value: where.benefit_id });
+			if (where?.customer_id)
+				filters.push({ field: "customer_id", value: where.customer_id });
+			if (where?.subscription_id)
+				filters.push({
+					field: "subscription_id",
+					value: where.subscription_id,
+				});
+			if (where?.status) filters.push({ field: "status", value: where.status });
+			const { rows: results, hasMore } = await cursorPage(
+				"benefit_grants",
+				filters,
+				{
+					limit,
+					startingAfter: starting_after,
+					endingBefore: ending_before,
+				},
+			);
+
+			return {
+				object: "list" as const,
+				data: results.map(benefitGrantResponse),
+				has_more: hasMore,
+			} satisfies AdapterList<BenefitGrantListResponse>;
 		},
 
 		findBenefitGrantByScope: async (

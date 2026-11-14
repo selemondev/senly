@@ -304,6 +304,31 @@ export const benefitGrantResponseSchema = z.object({
 	updated_at: TimestampSchema.nullable(),
 });
 
+export const benefitGrantRetrieveRequestSchema = z.object({
+	id: BenefitGrantIdSchema,
+});
+
+export const benefitGrantListSchema = z
+	.object({
+		benefit_id: BenefitIdSchema.optional(),
+		customer_id: CustomerIdSchema.optional(),
+		subscription_id: SubscriptionIdSchema.optional(),
+		status: BenefitGrantStatusSchema.optional(),
+		limit: z.coerce.number().int().positive().max(100).default(10),
+		starting_after: BenefitGrantIdSchema.optional(),
+		ending_before: BenefitGrantIdSchema.optional(),
+	})
+	.refine((data) => !(data.starting_after && data.ending_before), {
+		message: "starting_after and ending_before are mutually exclusive",
+	});
+
+export const benefitGrantListResponseSchema = z.object({
+	object: z.literal("list"),
+	data: z.array(benefitGrantResponseSchema),
+	has_more: z.boolean(),
+	url: z.string(),
+});
+
 export const productBenefitResponseSchema = z.object({
 	object: z.literal("product_benefit"),
 	product_id: ProductIdSchema,
@@ -328,6 +353,10 @@ export type ProductBenefitAttachRequest = z.infer<
 export type BenefitResponse = z.infer<typeof benefitResponseSchema>;
 export type BenefitListResponse = z.infer<typeof benefitListResponseSchema>;
 export type BenefitGrantResponse = z.infer<typeof benefitGrantResponseSchema>;
+export type BenefitGrantListRequest = z.infer<typeof benefitGrantListSchema>;
+export type BenefitGrantListResponse = z.infer<
+	typeof benefitGrantListResponseSchema
+>;
 export type ProductBenefitResponse = z.infer<
 	typeof productBenefitResponseSchema
 >;

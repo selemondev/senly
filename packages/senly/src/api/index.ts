@@ -67,6 +67,10 @@ import {
 	updateAgentIdentity,
 } from "./routes/agents";
 import {
+	listBenefitGrants,
+	retrieveBenefitGrant,
+} from "./routes/benefit-grants";
+import {
 	attachProductBenefit,
 	createBenefit,
 	deleteBenefit,
@@ -569,6 +573,10 @@ export const createEndpointTree = (rateLimiters: RateLimiters) => {
 				list: listBenefitFiles(rateLimiters),
 				delete: deleteBenefitFile(rateLimiters),
 			},
+		},
+		benefitGrants: {
+			list: listBenefitGrants(rateLimiters),
+			retrieve: retrieveBenefitGrant(rateLimiters),
 		},
 		benefitsPortal: {
 			retrieve: retrieveBenefitPortal(rateLimiters),

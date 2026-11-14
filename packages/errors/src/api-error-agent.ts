@@ -1298,6 +1298,7 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		"Leave type out of the update; create a new benefit with POST /benefits for a different type.",
 		"Send the update again without type.",
 	),
+	BENEFIT_GRANT_NOT_FOUND: notFound("benefit grants", "/benefit_grants"),
 	BENEFIT_GRANT_INVALID_PROPERTIES: refusal(
 		"Set meter_slug and units in the credits benefit's properties with PUT /benefits/:id.",
 		"Do not retry; report the benefit named in the message to the app's engineers.",
