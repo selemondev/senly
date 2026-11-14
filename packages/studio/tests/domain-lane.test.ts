@@ -1022,7 +1022,6 @@ describe("domain lane writes without an instance", () => {
 			`DELETE ${DOMAIN_LANE_BASE}/customers/:id customers.delete`,
 			`GET ${DOMAIN_LANE_BASE}/payment-intents payment_intents.list`,
 			`GET ${DOMAIN_LANE_BASE}/payment-intents/:id payment_intents.get`,
-			`POST ${DOMAIN_LANE_BASE}/payment-intents/:id/credit_balance payment_intents.credit_balance`,
 			`GET ${DOMAIN_LANE_BASE}/transactions transactions.list`,
 			`GET ${DOMAIN_LANE_BASE}/transactions/:id transactions.get`,
 			`GET ${DOMAIN_LANE_BASE}/receipts receipts.list`,

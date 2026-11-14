@@ -1455,8 +1455,7 @@ export const toPaymentIntentSummary = (
 	receiptNumber: receiptNumberOf(intent.provider_metadata),
 	failureCode: failureCodeOf(intent.last_error),
 	failureMessage: failureMessageOf(intent.last_error),
-	needsReconciliation:
-		reconciliationOf(intent.provider_metadata)?.creditedAt === null,
+	needsReconciliation: reconciliationOf(intent.provider_metadata) !== null,
 	description: intent.description,
 	createdAt: isoFromUnix(intent.created_at),
 });

@@ -245,7 +245,6 @@ import {
 	createCustomer,
 	createCreditNote,
 	createCustomerBalanceTransaction,
-	creditPaymentIntentBalance,
 	creditReceipt,
 	voidCreditNote,
 	createPayout,
@@ -381,7 +380,6 @@ export type DomainLane = {
 	): Promise<LedgerFindingList>;
 	getLedgerFinding(findingId: string): Promise<LedgerFindingDetail>;
 	creditReceipt(receiptId: string, input: unknown): Promise<ReceiptDetail>;
-	creditPaymentIntentBalance(intentId: string): Promise<PaymentIntentDetail>;
 	listPaymentMethods(
 		query: PaymentMethodListQueryInput,
 	): Promise<PaymentMethodList>;
@@ -774,10 +772,6 @@ export const createDomainLane = (input: {
 		creditReceipt: async (receiptId, payload) =>
 			creditReceipt(callables(), receiptId, payload, (id) =>
 				run((ctx) => readReceiptDetail(ctx, id)),
-			),
-		creditPaymentIntentBalance: async (intentId) =>
-			creditPaymentIntentBalance(callables(), intentId, (id) =>
-				run((ctx) => readPaymentIntentDetail(ctx, id)),
 			),
 		listPaymentMethods: (query) => {
 			const parsed = paymentMethodListQuerySchema.safeParse(query);
@@ -1219,7 +1213,6 @@ const CUSTOMER_BALANCE_TRANSACTIONS_PATH = `${CUSTOMER_DETAIL_PATH}/${BALANCE_TR
 
 const PAYMENT_INTENTS_PATH = `${DOMAIN_LANE_BASE}/payment-intents`;
 const PAYMENT_INTENT_DETAIL_PATH = `${PAYMENT_INTENTS_PATH}/${ID_SEGMENT}`;
-const PAYMENT_INTENT_CREDIT_BALANCE_PATH = `${PAYMENT_INTENT_DETAIL_PATH}/credit_balance`;
 const TRANSACTIONS_PATH = `${DOMAIN_LANE_BASE}/transactions`;
 const TRANSACTION_DETAIL_PATH = `${TRANSACTIONS_PATH}/${ID_SEGMENT}`;
 const RECEIPTS_PATH = `${DOMAIN_LANE_BASE}/receipts`;
@@ -1491,19 +1484,6 @@ export const domainRoutes = (lane: DomainLane): DomainRoute[] => [
 		handle: (url) =>
 			byId(PAYMENT_INTENTS_PATH, url, "payment intent", (id) =>
 				lane.getPaymentIntent(id),
-			),
-	},
-	{
-		method: "POST",
-		op: "payment_intents.credit_balance",
-		path: PAYMENT_INTENT_CREDIT_BALANCE_PATH,
-		handle: (url) =>
-			byId(
-				PAYMENT_INTENTS_PATH,
-				url,
-				"payment intent",
-				(id) => lane.creditPaymentIntentBalance(id),
-				"credit_balance",
 			),
 	},
 	{

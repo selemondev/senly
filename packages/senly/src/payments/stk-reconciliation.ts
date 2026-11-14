@@ -1,7 +1,6 @@
 import { ApiError } from "@senly/errors";
 import * as z from "zod";
 
-import { runWithTransaction } from "@/core/context";
 import { now, nowUnix } from "@/core/context/clock";
 import {
 	type CustomerBalanceMovement,
@@ -41,19 +40,61 @@ export const stkReconciliation = (
 	providerMetadataSchema.safeParse(intent.provider_metadata).data
 		?.reconciliation ?? null;
 
+export type StkReconciliationOutcome = {
+	event: StkReconciliationEventData;
+	movement: CustomerBalanceMovement | null;
+};
+
 export const flagStkReconciliation = async (
 	internalAdapter: InternalAdapter,
-	intent: Pick<PaymentIntentResponse, "id" | "provider_metadata">,
-	receipt: { receiptNumber: string; holderPaymentIntentId: string },
-): Promise<StkReconciliationEventData | null> => {
-	const current = stkReconciliation(intent);
-	if (current?.credited_at !== undefined) return null;
+	adapter: DBAdapter,
+	intent: Pick<
+		PaymentIntentResponse,
+		"id" | "customer_id" | "amount" | "provider_metadata"
+	>,
+	receipt: {
+		receiptNumber: string;
+		holderPaymentIntentId: string;
+		sameMoney: boolean;
+	},
+	writer: { apiVersion: string; requestId?: string | null },
+): Promise<StkReconciliationOutcome | null> => {
+	if (stkReconciliation(intent)) return null;
 	const holder = addPrefix("payment_intents", receipt.holderPaymentIntentId);
+	const movement = receipt.sameMoney
+		? null
+		: await creditBalance(
+				internalAdapter,
+				adapter,
+				{
+					customerId: intent.customer_id,
+					type: "ADJUSTMENT",
+					fundedByMpesa: true,
+					amount: quantizeToShillingMinorUnits(intent.amount),
+					paymentIntentId: intent.id,
+					idempotencyKey: `stk_reconciliation:${stripPrefix(intent.id)}`,
+					description: `M-PESA prompt payment that repeated paybill receipt ${receipt.receiptNumber}`,
+				},
+				writer,
+			).catch((error: unknown) => {
+				if (
+					error instanceof ApiError &&
+					error.errorCode === "CUSTOMER_NOT_FOUND"
+				) {
+					return null;
+				}
+				throw error;
+			});
+	const flaggedAt = nowUnix();
 	const reconciliation: StkReconciliation = {
 		receipt_number: receipt.receiptNumber,
 		holder_payment_intent_id: holder,
-		flagged_at: current?.flagged_at ?? nowUnix(),
+		flagged_at: flaggedAt,
 	};
+	if (movement) {
+		reconciliation.credited_at = flaggedAt;
+		reconciliation.balance_transaction_id = movement.transaction.id;
+	}
 	await internalAdapter.updatePaymentIntent(intent.id, {
 		provider_metadata: {
 			...providerMetadataSchema.parse(intent.provider_metadata ?? {}),
@@ -62,73 +103,11 @@ export const flagStkReconciliation = async (
 		reconciliation_required_at: now(),
 	});
 	return {
-		payment_intent_id: addPrefix("payment_intents", intent.id),
-		receipt_number: receipt.receiptNumber,
-		holder_payment_intent_id: holder,
+		event: {
+			payment_intent_id: addPrefix("payment_intents", intent.id),
+			receipt_number: receipt.receiptNumber,
+			holder_payment_intent_id: holder,
+		},
+		movement,
 	};
 };
-
-export type ReconciledPaymentIntentCredit = {
-	paymentIntent: PaymentIntentResponse;
-	movement: CustomerBalanceMovement | null;
-};
-
-export const creditReconciledPaymentIntent = async (
-	internalAdapter: InternalAdapter,
-	adapter: DBAdapter,
-	intentId: string,
-	writer: { apiVersion: string; requestId?: string | null },
-): Promise<ReconciledPaymentIntentCredit> =>
-	runWithTransaction(
-		adapter,
-		async () => {
-			const intent = await internalAdapter.findPaymentIntentById(intentId);
-			if (!intent) {
-				throw new ApiError(
-					`Payment intent ${intentId} not found`,
-					"PAYMENT_INTENT_NOT_FOUND",
-					404,
-				);
-			}
-			const reconciliation = stkReconciliation(intent);
-			if (!reconciliation) {
-				throw new ApiError(
-					`Payment intent ${intentId} has no unreconciled M-PESA payment`,
-					"PAYMENT_INTENT_RECONCILIATION_NOT_REQUIRED",
-					409,
-				);
-			}
-			if (reconciliation.credited_at !== undefined) {
-				return { paymentIntent: intent, movement: null };
-			}
-			const movement = await creditBalance(
-				internalAdapter,
-				adapter,
-				{
-					customerId: intent.customer_id,
-					type: "ADJUSTMENT",
-					amount: quantizeToShillingMinorUnits(intent.amount),
-					paymentIntentId: intent.id,
-					idempotencyKey: `stk_reconciliation:${stripPrefix(intent.id)}`,
-					description: `M-PESA prompt payment that repeated paybill receipt ${reconciliation.receipt_number}`,
-				},
-				writer,
-			);
-			const paymentIntent = await internalAdapter.updatePaymentIntent(
-				intent.id,
-				{
-					provider_metadata: {
-						...providerMetadataSchema.parse(intent.provider_metadata ?? {}),
-						reconciliation: {
-							...reconciliation,
-							credited_at: nowUnix(),
-							balance_transaction_id: movement.transaction.id,
-						},
-					},
-					reconciliation_required_at: null,
-				},
-			);
-			return { paymentIntent, movement };
-		},
-		{ requireTransaction: true },
-	);

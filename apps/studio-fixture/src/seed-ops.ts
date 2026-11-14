@@ -59,6 +59,9 @@ const PROVIDER_CALLBACK = 161;
 const CREDIT_NOTE = 162;
 const CREDIT_NOTE_LEDGER_GROUP = 163;
 const CREDIT_NOTE_LEDGER = 164;
+const RECONCILED_BALANCE_TRANSACTION = 165;
+const RECONCILED_LEDGER_GROUP = 166;
+const RECONCILED_LEDGER = 167;
 
 let ctx: ExtraSeedContext;
 
@@ -1473,46 +1476,124 @@ const seedStackedDiscounts = async () => {
 };
 
 const seedReconciledIntents = async () => {
-	const holders = await query<{
-		id: string;
-		receipt: string | null;
-	}>(
+	const holders = await query<{ id: string; receipt: string | null }>(
 		`select pi.id, t.provider_metadata ->> 'receiptNumber' as receipt
 		from payment_intents pi
 		join transactions t on t.payment_intent_id = pi.id
 		where pi.status = 'SUCCEEDED' and t.provider_metadata ->> 'receiptNumber' is not null
 		order by pi.created_at, pi.id limit 12`,
 	);
-	const flagged = await query<{
+	const candidates = await query<{
 		id: string;
+		customer_id: string;
+		amount: string;
 		provider_metadata: Record<string, unknown> | null;
 		created_at: Date;
 	}>(
-		`select id, provider_metadata, created_at from payment_intents
-		where status in ('FAILED', 'CANCELED') and reconciliation_required_at is null
+		`select id, customer_id, amount, provider_metadata, created_at from payment_intents
+		where status in ('FAILED', 'CANCELED') and invoice_id is null and subscription_id is null
 		order by created_at, id`,
 	);
-	const targets = [1, 2, 4].map((index) => pick(flagged, index, "intent"));
+	const deletedCustomer = pick(
+		await query<{ id: string }>(
+			`select id from customers where deleted order by created_at, id`,
+		),
+		0,
+		"deleted customer",
+	);
+	const targets = [
+		{ intent: pick(candidates, 0, "unpaid intent"), credited: true },
+		{ intent: pick(candidates, 1, "unpaid intent"), credited: true },
+		{ intent: pick(candidates, 2, "unpaid intent"), credited: false },
+		{ intent: pick(candidates, 3, "unpaid intent"), credited: false },
+	];
+	targets[3].intent.customer_id = deletedCustomer.id;
+	const posts: LedgerPost[] = [];
 	for (let n = 0; n < targets.length; n += 1) {
-		const target = targets[n];
+		const { intent, credited } = targets[n];
 		const holder = pick(holders, n * 3 + 1, "paid intent");
-		const flaggedAt = toMs(target.created_at) + 3 * HOUR_MS;
+		const flaggedAt = toMs(intent.created_at) + 3 * HOUR_MS;
+		const amount = Number(intent.amount);
+		const reconciliation: Record<string, unknown> = {
+			receipt_number: holder.receipt,
+			holder_payment_intent_id: `pi_${holder.id}`,
+			flagged_at: unix(flaggedAt),
+		};
+		if (credited) {
+			const [{ balance }] = await query<{ balance: string }>(
+				`select balance from customers where id = $1`,
+				[intent.customer_id],
+			);
+			const transactionId = ctx.mintId(
+				RECONCILED_BALANCE_TRANSACTION,
+				n,
+				flaggedAt,
+			);
+			await ctx.insertRows(
+				"customer_balance_transactions",
+				[
+					"id",
+					"customer_id",
+					"amount",
+					"ending_balance",
+					"type",
+					"currency",
+					"description",
+					"metadata",
+					"idempotency_key",
+					"payment_intent_id",
+					"created_at",
+				],
+				[
+					[
+						transactionId,
+						intent.customer_id,
+						amount,
+						Number(balance) + amount,
+						"ADJUSTMENT",
+						"KES",
+						`M-PESA prompt payment that repeated paybill receipt ${holder.receipt}`,
+						JSON.stringify({}),
+						`stk_reconciliation:${intent.id}`,
+						intent.id,
+						iso(flaggedAt),
+					],
+				],
+			);
+			await ctx.pool.query(
+				`update customers set balance = balance + $2 where id = $1`,
+				[intent.customer_id, amount],
+			);
+			posts.push({
+				family: RECONCILED_LEDGER,
+				groupFamily: RECONCILED_LEDGER_GROUP,
+				groupIndex: n,
+				at: flaggedAt,
+				sourceType: "customer_balance_transaction",
+				sourceId: transactionId,
+				description: "M-PESA prompt payment credited to customer balance",
+				legs: [
+					{ account: "MPESA_CLEARING", direction: "DEBIT", amount },
+					{ account: "CUSTOMER_BALANCE", direction: "CREDIT", amount },
+				],
+			});
+			reconciliation.credited_at = unix(flaggedAt);
+			reconciliation.balance_transaction_id = `cbt_${transactionId}`;
+		}
 		await ctx.pool.query(
-			`update payment_intents set provider_metadata = $2, reconciliation_required_at = $3 where id = $1`,
+			`update payment_intents
+			set status = 'PROCESSING', customer_id = $4, last_error = null, canceled_at = null,
+				provider_metadata = $2, reconciliation_required_at = $3
+			where id = $1`,
 			[
-				target.id,
-				JSON.stringify({
-					...target.provider_metadata,
-					reconciliation: {
-						receipt_number: holder.receipt,
-						holder_payment_intent_id: `pi_${holder.id}`,
-						flagged_at: unix(flaggedAt),
-					},
-				}),
+				intent.id,
+				JSON.stringify({ ...intent.provider_metadata, reconciliation }),
 				iso(flaggedAt),
+				intent.customer_id,
 			],
 		);
 	}
+	await insertLedger(ledgerRowsFor(posts));
 };
 
 const seedWebhookSecrets = async () => {

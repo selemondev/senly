@@ -1843,10 +1843,18 @@ const settlePaymentCallback = async (
 								: null;
 							const reconciliation = await flagStkReconciliation(
 								internalAdapter,
+								adapter,
 								paymentIntent,
 								{
 									receiptNumber: paybillReceipt.provider_transaction_id,
 									holderPaymentIntentId: receiptHolder,
+									sameMoney:
+										data.provider_receipt_number ===
+										paybillReceipt.provider_transaction_id,
+								},
+								{
+									apiVersion,
+									requestId: `cb:${data.provider_transaction_id}`,
 								},
 							);
 							return {
@@ -1931,7 +1939,7 @@ const settlePaymentCallback = async (
 							: result.reconciliation
 								? {
 										type: EventsEnum.PAYMENT_INTENT_REQUIRES_RECONCILIATION,
-										data: result.reconciliation,
+										data: result.reconciliation.event,
 										object_type: "payment_intent",
 										object_id: data.payment_intent_id,
 										api_version: apiVersion,
@@ -1987,7 +1995,8 @@ const settlePaymentCallback = async (
 			}
 		})();
 
-		const { receiptHolder, balanceApplication } = paymentIntentSucceeded.result;
+		const { receiptHolder, balanceApplication, reconciliation } =
+			paymentIntentSucceeded.result;
 		if (receiptHolder) {
 			context.logger.error(
 				new Error(
@@ -2006,6 +2015,11 @@ const settlePaymentCallback = async (
 			await runCustomerBalanceEffects(context, {
 				events: balanceApplication.events,
 				applications: [balanceApplication],
+			});
+		}
+		if (reconciliation?.movement) {
+			await runCustomerBalanceEffects(context, {
+				event: reconciliation.movement.event,
 			});
 		}
 		const newlySucceededPaymentIntent =

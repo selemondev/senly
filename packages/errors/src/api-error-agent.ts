@@ -697,10 +697,6 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		"Wait for the M-PESA prompt to be answered; GET /payment_intents/:id shows the outcome.",
 		"Check GET /payment_intents/:id until it reaches a final state; never charge again while REQUIRES_ACTION.",
 	),
-	PAYMENT_INTENT_RECONCILIATION_NOT_REQUIRED: refusal(
-		"Leave the payment intent as it is; no M-PESA payment on it waits for a credit.",
-		"Do not retry; GET /payment_intents/:id shows no reconciliation to resolve.",
-	),
 	PAYMENT_INTENT_ALREADY_SUCCEEDED: refusal(
 		"Show the payment as succeeded; refund it with POST /refunds if money must go back.",
 		"Do not retry; the payment intent already succeeded.",

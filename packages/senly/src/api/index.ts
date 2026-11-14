@@ -216,7 +216,6 @@ import {
 	confirmPaymentIntent,
 	createExternalReversal,
 	createPaymentIntent,
-	creditPaymentIntentBalance,
 	listPaymentIntents,
 	receiveDarajaCallback,
 	retrievePaymentIntent,
@@ -751,7 +750,6 @@ export const createEndpointTree = (rateLimiters: RateLimiters) => {
 			list: listPaymentIntents(rateLimiters),
 			confirm: confirmPaymentIntent(rateLimiters),
 			cancel: cancelPaymentIntent(rateLimiters),
-			creditBalance: creditPaymentIntentBalance(rateLimiters),
 			callback: receiveDarajaCallback(),
 			externalReversals: {
 				create: createExternalReversal(rateLimiters),
