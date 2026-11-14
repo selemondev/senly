@@ -1,6 +1,9 @@
 export interface EmailBrand {
+	/** Name shown in the header of every customer email. */
 	name: string;
+	/** Absolute https address of a logo image shown above the name. */
 	logoUrl?: string;
+	/** Reply-to address of every customer email. */
 	supportEmail?: string;
 }
 
@@ -30,6 +33,8 @@ export interface SendResult {
 export interface EmailAdapter<TResult = SendResult> {
 	/** Provider name reported in telemetry; built-in adapters set it, custom adapters may omit it. */
 	provider?: string;
+	/** Brand whose name and logo head every customer email; built-in adapters expose their `brand` option. */
+	brand?: EmailBrand;
 	send(params: Readonly<SendParams>): Promise<TResult>;
 }
 

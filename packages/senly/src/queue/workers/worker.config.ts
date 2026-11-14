@@ -36,6 +36,7 @@ import {
 import { now, realClock } from "@/core/context/clock";
 import { getAdapterOperations } from "@/core/db/hooks";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
+import { applyEmailBrand } from "@/core/emails/brand";
 import { purgeExpiredIdempotencyRecords } from "@/core/idempotency";
 import { checkLedgerConservation } from "@/core/ledger/ledger-reconciliation";
 import {
@@ -1674,10 +1675,9 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 						);
 						return null;
 					}
-					const { subject, html, text } = buildEmailContent(
-						type,
-						data,
-						await dueDateTimeZone(job.data),
+					const { subject, html, text } = applyEmailBrand(
+						buildEmailContent(type, data, await dueDateTimeZone(job.data)),
+						emailAdapter.brand,
 					);
 
 					return sendEmailOnce(

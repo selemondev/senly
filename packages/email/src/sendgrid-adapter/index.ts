@@ -36,6 +36,7 @@ export const sendgridAdapter = (
 
 	return {
 		provider: "sendgrid",
+		brand: options.brand,
 		async send(message): Promise<SendResult> {
 			try {
 				const params = normalizeSendParams("SendGrid", message);

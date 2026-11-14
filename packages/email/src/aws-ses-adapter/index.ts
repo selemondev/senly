@@ -59,6 +59,7 @@ export const awsSesAdapter = (options: AwsSesAdapterOptions): EmailAdapter => {
 
 	return {
 		provider: "aws-ses",
+		brand: options.brand,
 		async send(message): Promise<SendResult> {
 			try {
 				const params = normalizeSendParams("AWS SES", message);
