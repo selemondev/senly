@@ -44,6 +44,30 @@ const bootConnector = async (
 };
 
 describe("studio connector", () => {
+	it("listens on the requested host", async () => {
+		const token = generatePairingToken();
+		const server = await startStudioConnector({
+			port: 0,
+			host: "0.0.0.0",
+			token,
+			handshake: buildHandshake({
+				connectorVersion: "0.0.0",
+				apiVersion: "2026-08-27",
+				appName: "connector-host-test",
+				nodeEnv: "development",
+				readOnly: false,
+				testClocks: false,
+				billingTimeZone: "Africa/Nairobi",
+			}),
+			shellRoot: join(tmpdir(), "senly-studio-absent-ui-bundle"),
+		});
+		servers.push(server.stop);
+		const response = await fetch(`${server.url}/api/studio/handshake`, {
+			headers: { "x-studio-token": token },
+		});
+		expect(response.status).toBe(200);
+	});
+
 	it("serves the shell page with an environment banner", async () => {
 		const { url } = await bootConnector();
 		const page = await (await fetch(url)).text();

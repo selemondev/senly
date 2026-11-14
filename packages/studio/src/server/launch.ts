@@ -12,7 +12,11 @@ import {
 } from "./lanes";
 import type { StudioInstance } from "./lanes";
 import { studioCommand } from "./runner";
-import { generatePairingToken } from "./security";
+import {
+	DEFAULT_STUDIO_HOST,
+	bareHost,
+	generatePairingToken,
+} from "./security";
 import {
 	recordStudioLaunch,
 	type StudioLaunchRecord,
@@ -65,7 +69,10 @@ export const parseStudioFlags = (
 		} else if (arg === "--instance") {
 			instanceFlagPath = next();
 		} else if (arg === "--host") {
-			flags.host = next();
+			const host = bareHost(next());
+			if (host.length === 0)
+				throw new StudioFlagError(`--host requires a host. ${usage}`);
+			flags.host = host;
 		} else if (arg === "--no-open") {
 			flags.open = false;
 		} else if (arg === "--read-only") {
@@ -105,7 +112,7 @@ export const launchStudio = async (input: {
 	flags: StudioFlags;
 	cwd: string;
 	env: NodeJS.ProcessEnv;
-	pickPort(preferred?: number): Promise<number>;
+	pickPort(preferred?: number, host?: string): Promise<number>;
 	openBrowser(url: string): Promise<void>;
 	recordLaunch?(record: StudioLaunchRecord): Promise<void>;
 }): Promise<StudioSession> => {
@@ -117,7 +124,8 @@ export const launchStudio = async (input: {
 	});
 
 	const instance: StudioInstance = resolved.instance;
-	const port = await input.pickPort(input.flags.port);
+	const host = input.flags.host ?? DEFAULT_STUDIO_HOST;
+	const port = await input.pickPort(input.flags.port, host);
 	const token = generatePairingToken();
 	const apiVersion = resolveApiVersion(instance);
 	const environment = resolveEnvironment(input.env.NODE_ENV);
@@ -146,6 +154,7 @@ export const launchStudio = async (input: {
 
 	const server = await startStudioConnector({
 		port,
+		host,
 		token,
 		handshake,
 		...lanes,

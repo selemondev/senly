@@ -1,6 +1,7 @@
 import { launchStudio, parseStudioFlags, studioUsage } from "./server/launch";
 import { createBrowserOpener } from "./server/opener";
 import { pickFreePort } from "./server/ports";
+import { isLoopbackHost } from "./server/security";
 
 export const main = async (args: string[]): Promise<number> => {
 	try {
@@ -9,13 +10,9 @@ export const main = async (args: string[]): Promise<number> => {
 			console.log(studioUsage(process.env));
 			return 0;
 		}
-		if (
-			flags.host !== undefined &&
-			flags.host !== "127.0.0.1" &&
-			flags.host !== "localhost"
-		) {
+		if (flags.host !== undefined && !isLoopbackHost(flags.host)) {
 			console.warn(
-				"warning: --host is accepted but ignored in Phase 1; the connector binds 127.0.0.1.",
+				`warning: Studio listens on ${flags.host}, so other machines on the network can reach it. The pairing token is the only access control.`,
 			);
 		}
 

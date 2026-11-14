@@ -41,8 +41,11 @@ export class ConnectorError extends Error {
 export const connectorBaseUrl = (port: number): string =>
 	import.meta.env.DEV ? "/connector" : connectorTarget(port);
 
-export const connectorTarget = (port: number): string =>
-	`http://127.0.0.1:${port}`;
+export const connectorTarget = (port: number): string => {
+	const servedOverHttp =
+		typeof location !== "undefined" && location.protocol === "http:";
+	return `http://${servedOverHttp ? location.hostname : "127.0.0.1"}:${port}`;
+};
 
 export const readConnectorBody = async <T>(
 	response: Response,
