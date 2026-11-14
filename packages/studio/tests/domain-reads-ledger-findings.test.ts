@@ -2,7 +2,10 @@ import { describe, expect, it } from "vitest";
 
 import type { DomainContext } from "../src/lanes/domain";
 import type { LedgerFindingRow } from "../src/lanes/domain/read";
-import { readLedgerFindings } from "../src/lanes/domain/read";
+import {
+	readLedgerFindingDetail,
+	readLedgerFindings,
+} from "../src/lanes/domain/read";
 
 const uuid = (tail: number): string =>
 	`00000000-0000-4000-8000-${String(tail).padStart(12, "0")}`;
@@ -82,5 +85,63 @@ describe("readLedgerFindings", () => {
 		const list = await readLedgerFindings(ctx, { limit: 25 });
 
 		expect(list.data[0]?.evidence).toEqual({});
+	});
+});
+
+describe("readLedgerFindingDetail", () => {
+	const detailContext = (rows: LedgerFindingRow[]) => {
+		const calls: unknown[] = [];
+		const ctx = {
+			adapter: {
+				findMany: async (data: unknown) => {
+					calls.push(data);
+					const { where } = data as {
+						where: Array<{ field: string; value: string }>;
+					};
+					return rows.filter((found) => found.id === where[0]?.value);
+				},
+			},
+		} as unknown as DomainContext;
+		return { ctx, calls };
+	};
+
+	it("returns the finding with its full text, evidence and resolved time", async () => {
+		const resolved = {
+			...row(4, { paymentIntentId: "pi_1", refunded: 9000, captured: 5000 }),
+			resolved_at: new Date("2026-11-13T13:00:00.000Z"),
+		};
+		const { ctx, calls } = detailContext([resolved]);
+
+		const detail = await readLedgerFindingDetail(ctx, `lfd_${uuid(4)}`);
+
+		expect(detail.finding).toMatchObject({
+			id: `lfd_${uuid(4)}`,
+			detail: "a payment was refunded more than it captured",
+			evidence: { paymentIntentId: "pi_1", refunded: 9000, captured: 5000 },
+			resolvedAt: "2026-11-13T13:00:00.000Z",
+		});
+		expect(calls[0]).toMatchObject({
+			model: "ledger_findings",
+			where: [{ field: "id", value: uuid(4) }],
+		});
+	});
+
+	it("reports no resolved time for an open finding", async () => {
+		const { ctx } = detailContext([row(5, {})]);
+
+		const detail = await readLedgerFindingDetail(ctx, `lfd_${uuid(5)}`);
+
+		expect(detail.finding.resolvedAt).toBeNull();
+	});
+
+	it("rejects an id that is not a finding id and an id with no row", async () => {
+		const { ctx } = detailContext([]);
+
+		await expect(readLedgerFindingDetail(ctx, "pay_123")).rejects.toMatchObject(
+			{ code: "unknown_ledger_finding" },
+		);
+		await expect(
+			readLedgerFindingDetail(ctx, `lfd_${uuid(9)}`),
+		).rejects.toMatchObject({ code: "unknown_ledger_finding" });
 	});
 });

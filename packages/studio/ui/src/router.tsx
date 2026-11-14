@@ -538,6 +538,15 @@ const ledgerFindingsListRoute = createRoute({
 	),
 });
 
+const ledgerFindingDetailRoute = createRoute({
+	getParentRoute: () => ledgerFindingsRoute,
+	path: "$id",
+	component: lazyRoute(
+		() => import("./router-domain.lazy"),
+		"LedgerFindingDetailPage",
+	),
+});
+
 const paymentMethodsRoute = createRoute({
 	getParentRoute: () => rootRoute,
 	path: "/payment-methods",
@@ -739,7 +748,10 @@ const routeTree = rootRoute.addChildren([
 	]),
 	receiptsRoute.addChildren([receiptsListRoute, receiptDetailRoute]),
 	callbacksRoute.addChildren([callbacksListRoute, callbackDetailRoute]),
-	ledgerFindingsRoute.addChildren([ledgerFindingsListRoute]),
+	ledgerFindingsRoute.addChildren([
+		ledgerFindingsListRoute,
+		ledgerFindingDetailRoute,
+	]),
 	paymentMethodsRoute.addChildren([
 		paymentMethodsListRoute,
 		paymentMethodDetailRoute,

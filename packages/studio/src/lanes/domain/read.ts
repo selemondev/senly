@@ -26,6 +26,7 @@ import {
 	DOMAIN_LIST_LIMIT_MAX,
 	eventIdSchema,
 	invoiceIdSchema,
+	ledgerFindingIdSchema,
 	meterIdSchema,
 	subscriptionIdSchema,
 	subscriptionStatusSchema,
@@ -111,6 +112,7 @@ import type {
 	InvoiceStatus,
 	InvoiceSummary,
 	LedgerEntry,
+	LedgerFindingDetail,
 	LedgerFindingList,
 	LedgerFindingListQuery,
 	LedgerFindingSeverity,
@@ -2847,6 +2849,44 @@ export const readLedgerFindings = async (
 	return {
 		data: cut.rows.map(toLedgerFindingSummary),
 		hasMore: cut.hasMore,
+	};
+};
+
+export const readLedgerFindingDetail = async (
+	ctx: DomainContext,
+	findingId: string,
+): Promise<LedgerFindingDetail> => {
+	if (!ledgerFindingIdSchema.safeParse(findingId).success) {
+		throw new StudioDomainError(
+			"unknown_ledger_finding",
+			`"${findingId}" is not a ledger finding id.`,
+		);
+	}
+	const [found] = await ctx.adapter.findMany({
+		model: "ledger_findings",
+		where: [
+			{
+				field: "id",
+				value: findingId.slice(LEDGER_FINDING_ID_PREFIX.length),
+			},
+		],
+		limit: 1,
+	});
+	if (found === undefined) {
+		throw new StudioDomainError(
+			"unknown_ledger_finding",
+			`no ledger finding "${findingId}" on this instance.`,
+		);
+	}
+	const row = found as LedgerFindingRow;
+	return {
+		finding: {
+			...toLedgerFindingSummary(row),
+			resolvedAt:
+				row.resolved_at === null
+					? null
+					: isoFromUnix(unixFromDate(row.resolved_at)),
+		},
 	};
 };
 

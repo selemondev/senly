@@ -15,6 +15,7 @@ import { initialCreditNotesSearch } from "../credit-notes/search";
 import { initialDiscountsSearch } from "../discounts/search";
 import { initialEventsSearch } from "../events/search";
 import { initialInvoicesSearch } from "../invoices/search";
+import { initialLedgerFindingsSearch } from "../ledger-findings/search";
 import { initialMetersSearch } from "../meters/search";
 import { initialPaymentIntentsSearch } from "../payment-intents/search";
 import { initialPaymentMethodsSearch } from "../payment-methods/search";
@@ -79,6 +80,16 @@ const backToList = (code: DomainErrorCode | null): ReactNode => {
 					className={LINK_CLASS}
 				>
 					Back to callbacks
+				</Link>
+			);
+		case "unknown_ledger_finding":
+			return (
+				<Link
+					to="/ledger-findings"
+					search={initialLedgerFindingsSearch}
+					className={LINK_CLASS}
+				>
+					Back to ledger findings
 				</Link>
 			);
 		case "unknown_payment_method":

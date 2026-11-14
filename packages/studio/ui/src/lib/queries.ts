@@ -115,6 +115,7 @@ import type {
 	ProductListQueryInput,
 	ProductSummary,
 	ProductUpdateInput,
+	LedgerFindingDetail,
 	LedgerFindingList,
 	LedgerFindingListQueryInput,
 	ProviderCallbackDetail,
@@ -291,6 +292,12 @@ export const studioQueryKeys = {
 			clientId: string,
 			query: LedgerFindingListQueryInput,
 		): unknown[] => ["domain", clientId, "ledger-findings", query],
+		ledgerFinding: (clientId: string, id: string): unknown[] => [
+			"domain",
+			clientId,
+			"ledger-finding",
+			id,
+		],
 		paymentMethods: (
 			clientId: string,
 			query: PaymentMethodListQueryInput,
@@ -861,6 +868,17 @@ export const useLedgerFindingList = (
 		queryKey: studioQueryKeys.domain.ledgerFindings(client.id, query),
 		queryFn: ({ signal }) => client.listLedgerFindings(query, signal),
 		placeholderData: keepPreviousData,
+		staleTime: 5_000,
+		retry: retryTransportOnly,
+	});
+
+export const useLedgerFinding = (
+	client: DomainClient,
+	id: string,
+): UseQueryResult<LedgerFindingDetail, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.ledgerFinding(client.id, id),
+		queryFn: ({ signal }) => client.getLedgerFinding(id, signal),
 		staleTime: 5_000,
 		retry: retryTransportOnly,
 	});
