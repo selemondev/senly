@@ -41,6 +41,10 @@ export const SENLY_BASE_ERROR_CODES = defineErrorCodes({
 		"Meter event was recorded more than 24 hours ago and can no longer be canceled",
 	METER_EVENT_PERIOD_INVOICED:
 		"Meter event falls in a billing period that is already invoiced",
+	USAGE_RECORD_CANCEL_WINDOW_CLOSED:
+		"Usage record was recorded more than 24 hours ago and can no longer be canceled",
+	USAGE_RECORD_PERIOD_INVOICED:
+		"Usage record falls in a billing period that is already invoiced",
 	CUSTOMER_NOT_FOUND: "Customer not found",
 	CUSTOMER_HAS_BALANCE: "Customer has a balance above 0 and cannot be deleted",
 	CUSTOMER_BALANCE_INSUFFICIENT: "Debit is larger than the customer's balance",

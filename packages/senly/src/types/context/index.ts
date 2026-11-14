@@ -2198,6 +2198,8 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 	findUsageRecordByIdempotencyKey(
 		key: string,
 	): Promise<UsageRecordResponse | null>;
+	/** Null when no such record exists; a record canceled before is returned unchanged. */
+	cancelUsageRecord(record_id: string): Promise<UsageRecordResponse | null>;
 	listUsageRecords(
 		limit?: number,
 		starting_after?: string,

@@ -517,9 +517,11 @@ create table "usage_records" (
   "idempotency_key" varchar(255) collate pg_catalog.ucs_basic not null,
   "metadata" jsonb,
   "created_at" timestamp(6) with time zone not null default statement_timestamp(),
+  "canceled_at" timestamp(6) with time zone,
   constraint "usage_records_quantity_check" check ("quantity" >= 0),
   constraint "senly_domain_0dc87367" check ("recorded_at" is null or (isfinite("recorded_at") and "recorded_at" >= '1000-01-01 00:00:00.000000+00' and "recorded_at" <= '9999-12-31 23:59:59.499999+00')),
-  constraint "senly_domain_0bdbf979" check ("created_at" is null or (isfinite("created_at") and "created_at" >= '1000-01-01 00:00:00.000000+00' and "created_at" <= '9999-12-31 23:59:59.499999+00'))
+  constraint "senly_domain_0bdbf979" check ("created_at" is null or (isfinite("created_at") and "created_at" >= '1000-01-01 00:00:00.000000+00' and "created_at" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "senly_domain_0ebd9dc2" check ("canceled_at" is null or (isfinite("canceled_at") and "canceled_at" >= '1000-01-01 00:00:00.000000+00' and "canceled_at" <= '9999-12-31 23:59:59.499999+00'))
 );
 
 create index "usage_records_subscription_idx" on "usage_records" ("subscription_id", "recorded_at");

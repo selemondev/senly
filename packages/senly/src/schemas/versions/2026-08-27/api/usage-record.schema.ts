@@ -49,6 +49,7 @@ export const usageRecordResponseSchema = z.object({
 	idempotency_key: z.string(),
 	metadata: MetadataSchema.default({}),
 	created_at: TimestampSchema,
+	canceled_at: TimestampSchema.nullable(),
 });
 
 export const usageRecordListResponseSchema = z.object({
