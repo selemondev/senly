@@ -85,7 +85,7 @@ const MAPPINGS: Record<
 	}),
 	test_clock_not_found: (c) => ({
 		message: `Couldn't find test clock ${id(c)}.`,
-		fix: { text: "List the test clocks with:", command: cli("clock", "list") },
+		fix: { text: "List the test clocks with:", command: cli("clocks", "list") },
 		data: { clock: id(c) },
 	}),
 	test_clock_time_backwards: (c) => ({
@@ -96,7 +96,7 @@ const MAPPINGS: Record<
 		],
 		fix: {
 			text: "Advance by one day with:",
-			command: cli("clock", "advance", id(c), "--to", "1d"),
+			command: cli("clocks", "advance", id(c), "--to", "1d"),
 		},
 		data: {
 			clock: id(c),
@@ -108,7 +108,7 @@ const MAPPINGS: Record<
 		message: `Can't change test clock ${id(c)}. It is advancing.`,
 		rows: [
 			["Advancing to", iso(c.advance_target)],
-			["Check with", cli("clock", "list")],
+			["Check with", cli("clocks", "list")],
 		],
 		fix: { text: "When the test clock is ready, run:", command: rerun },
 		data: { clock: id(c), advancingTo: iso(c.advance_target) },
@@ -121,7 +121,13 @@ const MAPPINGS: Record<
 		],
 		fix: {
 			text: "Advance to the latest allowed time with:",
-			command: cli("clock", "advance", id(c), "--to", iso(c.latest_allowed_to)),
+			command: cli(
+				"clocks",
+				"advance",
+				id(c),
+				"--to",
+				iso(c.latest_allowed_to),
+			),
 		},
 		data: {
 			clock: id(c),
@@ -137,7 +143,7 @@ const MAPPINGS: Record<
 		],
 		fix: {
 			text: "Advance by 30 days with:",
-			command: cli("clock", "advance", id(c), "--to", "30d"),
+			command: cli("clocks", "advance", id(c), "--to", "30d"),
 		},
 		data: {
 			clock: id(c),
@@ -149,7 +155,7 @@ const MAPPINGS: Record<
 		message: `Can't add a customer to test clock ${id(c)}. It holds ${c.limit ?? 100} customers.`,
 		fix: {
 			text: "Create another test clock with:",
-			command: cli("clock", "create"),
+			command: cli("clocks", "create"),
 		},
 		data: { clock: id(c), limit: c.limit ?? 100 },
 	}),
@@ -169,8 +175,9 @@ const MAPPINGS: Record<
 			fix: {
 				text: "Queue an allowed outcome with:",
 				command: cli(
-					"clock",
+					"clocks",
 					"outcomes",
+					"add",
 					id(c),
 					allowed[0] ?? "success",
 					...(c.kind === "refund" ? ["--kind", "refund"] : []),

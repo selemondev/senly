@@ -120,17 +120,17 @@ const options = {
 		hint: "<FRAMEWORK>",
 		summary: "Set the framework",
 	},
-	database: {
+	dialect: {
 		type: "string",
-		hint: "<DATABASE>",
-		summary: "Set the database the billing file connects to",
+		hint: "<DIALECT>",
+		summary: "Set the dialect of the database the billing file connects to",
 	},
 	redis: {
 		type: "string",
 		hint: "<REDIS>",
 		summary: "Set the Redis client the billing file uses",
 	},
-	agents: {
+	agent: {
 		type: "string",
 		hint: "<AGENT>",
 		summary: "Set the coding agents to teach Senly, comma-separated",
@@ -182,7 +182,7 @@ export default defineCommand({
 	examples: [
 		"npx @senly/cli init",
 		"npx @senly/cli init --framework next --yes",
-		"npx @senly/cli init --database mysql --redis upstash --no-install --yes",
+		"npx @senly/cli init --dialect mysql --redis upstash --no-install --yes",
 	],
 	notes: [
 		`Frameworks: ${Object.keys(TEMPLATES).join(", ")}.`,
@@ -279,12 +279,12 @@ export default defineCommand({
 				"next",
 			);
 		}
-		if (opts.database !== undefined && !isDatabaseId(opts.database)) {
+		if (opts.dialect !== undefined && !isDatabaseId(opts.dialect)) {
 			unknown(
 				"unknown_dialect",
-				"database",
-				"database",
-				opts.database,
+				"dialect",
+				"dialect",
+				opts.dialect,
 				DATABASE_IDS,
 				"postgres",
 			);
@@ -317,11 +317,11 @@ export default defineCommand({
 			);
 		}
 		let flaggedAgents: AgentId[] | undefined;
-		if (opts.agents !== undefined) {
+		if (opts.agent !== undefined) {
 			try {
-				flaggedAgents = parseAgentList(opts.agents, {
+				flaggedAgents = parseAgentList(opts.agent, {
 					allowEmpty: true,
-					fix: cli(["init", "--agents", "claude,codex"]),
+					fix: cli(["init", "--agent", "claude,codex"]),
 				});
 			} catch (error) {
 				if (!(error instanceof CliError)) throw error;
@@ -349,8 +349,8 @@ export default defineCommand({
 					: undefined,
 			name: opts.name,
 			database:
-				opts.database !== undefined && isDatabaseId(opts.database)
-					? opts.database
+				opts.dialect !== undefined && isDatabaseId(opts.dialect)
+					? opts.dialect
 					: undefined,
 			redis:
 				opts.redis !== undefined && isRedisId(opts.redis)
@@ -376,12 +376,12 @@ export default defineCommand({
 				...(chosen.agents === undefined
 					? []
 					: [
-							"--agents",
+							"--agent",
 							chosen.agents.length === 0 ? '""' : chosen.agents.join(","),
 						]),
 				...(chosen.database === undefined
 					? []
-					: ["--database", chosen.database]),
+					: ["--dialect", chosen.database]),
 				...(chosen.redis === undefined ? [] : ["--redis", chosen.redis]),
 				...(opts.install ? [] : ["--no-install"]),
 				...(opts.migrate ? [] : ["--no-migrate"]),
@@ -543,7 +543,7 @@ export default defineCommand({
 			[
 				"Database",
 				chosen.database !== undefined
-					? fromFlag(DATABASE_LABELS[chosen.database], "database")
+					? fromFlag(DATABASE_LABELS[chosen.database], "dialect")
 					: detected.database === null
 						? NOT_DETECTED
 						: DATABASE_LABELS[detected.database],
@@ -563,7 +563,7 @@ export default defineCommand({
 							flaggedAgents.length === 0
 								? "none"
 								: flaggedAgents.map((id) => AGENT_LABELS[id]).join(", "),
-							"agents",
+							"agent",
 						)
 					: detected.agents.length === 0
 						? NOT_DETECTED
@@ -621,14 +621,14 @@ export default defineCommand({
 		const answers: EnvAnswers = {};
 
 		let database: DatabaseId;
-		if (opts.database !== undefined && isDatabaseId(opts.database)) {
-			database = opts.database;
+		if (opts.dialect !== undefined && isDatabaseId(opts.dialect)) {
+			database = opts.dialect;
 		} else if (detected.database !== null) {
 			database = detected.database;
 		} else if (ask) {
 			database = await track(
 				prompts.select<DatabaseId>({
-					option: "--database",
+					option: "--dialect",
 					message: "Which database does this app use?",
 					options: DATABASE_IDS.map((value) => ({
 						value,
@@ -730,7 +730,7 @@ export default defineCommand({
 			if (ask) {
 				const picked = await track(
 					prompts.multiselect<AgentId>({
-						option: "--agents",
+						option: "--agent",
 						message: "Coding agents",
 						options: AGENT_IDS.map((value) => ({
 							value,

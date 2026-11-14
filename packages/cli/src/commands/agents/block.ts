@@ -100,3 +100,19 @@ export const upsertBlock = (
 	}
 	return `${existing.slice(0, start)}${region}${existing.slice(end + SENLY_END.length)}`;
 };
+
+export const hasBlock = (text: string): boolean => text.includes(SENLY_START);
+
+const FRONTMATTER_ONLY = /^---\n[\s\S]*?\n---\s*$/;
+
+export const removeBlock = (existing: string): string | null => {
+	const start = existing.indexOf(SENLY_START);
+	if (start === -1) return null;
+	const end = existing.indexOf(SENLY_END, start);
+	if (end === -1) return null;
+	const before = existing.slice(0, start).trimEnd();
+	const after = existing.slice(end + SENLY_END.length).trimStart();
+	const rest = [before, after].filter((part) => part !== "").join("\n\n");
+	if (rest === "" || FRONTMATTER_ONLY.test(rest)) return "";
+	return `${rest}\n`;
+};

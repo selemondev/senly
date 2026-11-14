@@ -681,7 +681,7 @@ describe("generate", () => {
 		expect(await readdir(join(cwd, "senly/migrations"))).toHaveLength(1);
 
 		await writeFile(join(cwd, "exact.sql"), "-- old\n");
-		expect(await run(["generate", "--out", "exact.sql", "--json"])).toBe(2);
+		expect(await run(["generate", "--output", "exact.sql", "--json"])).toBe(2);
 		expect(last.stdout).toBe("");
 		expect(failure().reason).toBe("confirmation_required");
 		expect(failure().data.option).toBe("--yes");
@@ -689,7 +689,7 @@ describe("generate", () => {
 
 		const { prompts, asked } = fakePrompts([false]);
 		expect(
-			await run(["generate", "--out", "exact.sql"], {
+			await run(["generate", "--output", "exact.sql"], {
 				terminal: true,
 				prompts,
 			}),
@@ -698,20 +698,20 @@ describe("generate", () => {
 		expect(await readFile(join(cwd, "exact.sql"), "utf8")).toBe("-- old\n");
 
 		expect(
-			await run(["generate", "--out", "exact.sql", "--yes", "--json"]),
+			await run(["generate", "--output", "exact.sql", "--yes", "--json"]),
 		).toBe(0);
 		expect(await readFile(join(cwd, "exact.sql"), "utf8")).toContain(
 			"create table",
 		);
 	}, 60_000);
 
-	it("honours --out and --name", async () => {
+	it("honours --output and --name", async () => {
 		expect(
 			await run([
 				"generate",
 				"--yes",
 				"--json",
-				"--out",
+				"--output",
 				"db/sql",
 				"--name",
 				"First Run",
@@ -719,7 +719,7 @@ describe("generate", () => {
 		).toBe(0);
 		expect(migration().path).toMatch(/^db\/sql\/\d{14}_first_run\.sql$/);
 		expect(
-			await run(["generate", "--yes", "--json", "--out", "exact.sql"]),
+			await run(["generate", "--yes", "--json", "--output", "exact.sql"]),
 		).toBe(0);
 		expect(migration().path).toBe("exact.sql");
 	}, 60_000);

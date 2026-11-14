@@ -1,7 +1,7 @@
 import { tunnelEventsToken } from "@senly/core/security";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { formatDuration } from "../../src/commands/clock/wait";
+import { formatDuration } from "../../src/commands/clocks/wait";
 import { CLI_ERROR_AGENT } from "../../src/core/error-agents";
 import { splitCommand } from "../../src/core/errors";
 import { parseCommand, resolveCommand } from "../../src/framework/parse";
@@ -36,7 +36,7 @@ afterEach(async () => {
 });
 
 const run = (...args: string[]): Promise<CliRun> =>
-	runMain(["clock", ...args, "--cwd", project.dir]);
+	runMain(["clocks", ...args, "--cwd", project.dir]);
 
 const stdoutJson = (result: CliRun): Record<string, unknown> =>
 	JSON.parse(result.stdout);
@@ -101,9 +101,9 @@ const clockApp = (
 const routes = (target: DevApp): string[] =>
 	target.requests.map((request) => `${request.method} ${request.path}`);
 
-describe("clock group", () => {
+describe("clocks group", () => {
 	it("prints its help with every subcommand and exits 0", async () => {
-		const result = await runMain(["clock"]);
+		const result = await runMain(["clocks"]);
 
 		expect(result.code).toBe(0);
 		expect(result.stderr).toBe("");
@@ -113,28 +113,37 @@ describe("clock group", () => {
 		for (const name of [
 			"create",
 			"list",
+			"inspect",
 			"advance",
 			"outcomes",
-			"paybill",
+			"pay",
 			"delete",
 		]) {
 			expect(result.stdout).toMatch(new RegExp(`^\\s+${name}\\s`, "m"));
 		}
 	});
 
-	it("prints the same help for clock --help and help clock", async () => {
-		const flag = await runMain(["clock", "--help"]);
-		const word = await runMain(["help", "clock"]);
+	it("prints the same help for clocks --help and help clocks", async () => {
+		const flag = await runMain(["clocks", "--help"]);
+		const word = await runMain(["help", "clocks"]);
 
 		expect(flag.code).toBe(0);
 		expect(word.code).toBe(0);
 		expect(flag.stdout).toBe(word.stdout);
 	});
 
-	it.each(["create", "list", "advance", "outcomes", "paybill", "delete"])(
-		"parses every example of clock %s against its options",
-		async (name) => {
-			const { cmd } = await resolveCommand(main, ["clock", name]);
+	it.each([
+		["create"],
+		["list"],
+		["inspect"],
+		["advance"],
+		["outcomes", "add"],
+		["pay"],
+		["delete"],
+	])(
+		"parses every example of clocks %s against its options",
+		async (...names) => {
+			const { cmd } = await resolveCommand(main, ["clocks", ...names]);
 
 			expect(cmd.examples?.length).toBeGreaterThanOrEqual(1);
 			for (const example of cmd.examples ?? []) {
@@ -149,7 +158,7 @@ describe("clock group", () => {
 	);
 
 	it("uses the summary the root help lists for each subcommand", async () => {
-		const { cmd } = await resolveCommand(main, ["clock"]);
+		const { cmd } = await resolveCommand(main, ["clocks"]);
 
 		for (const [name, entry] of Object.entries(cmd.commands ?? {})) {
 			const loaded = await entry.load();
@@ -159,7 +168,7 @@ describe("clock group", () => {
 	});
 });
 
-describe("clock create", () => {
+describe("clocks create", () => {
 	it("creates a clock at the given time and prints it as JSON", async () => {
 		app = await clockApp((route) =>
 			route === "POST /api/billing/test_clocks"
@@ -182,7 +191,7 @@ describe("clock create", () => {
 		expect(stdoutJson(result)).toMatchObject({
 			clock: { id: "clock_1" },
 			outcome: "created",
-			next: [{ command: expect.stringContaining("clock advance clock_1") }],
+			next: [{ command: expect.stringContaining("clocks advance clock_1") }],
 		});
 		expect(result.stderr).toBe("");
 		expect(app.requests[0]?.body).toEqual({
@@ -205,7 +214,7 @@ describe("clock create", () => {
 		expect(result.stderr).toContain("clock_1");
 		expect(result.stderr).toContain("Creating the test clock…");
 		expect(result.stderr).toContain(
-			"npx @senly/cli clock advance clock_1 --to 30d",
+			"npx @senly/cli clocks advance clock_1 --to 30d",
 		);
 		expect(result.stderr).toContain("test_clock_id clock_1");
 	});
@@ -242,8 +251,8 @@ describe("clock create", () => {
 		});
 		expect(doc.next).toEqual([
 			{
-				command: `npx @senly/cli clock create --url ${app.url}`,
-				argv: ["npx", "@senly/cli", "clock", "create", "--url", app.url],
+				command: `npx @senly/cli clocks create --url ${app.url}`,
+				argv: ["npx", "@senly/cli", "clocks", "create", "--url", app.url],
 				when: "Add it, restart the app with NODE_ENV=development, then run:",
 			},
 		]);
@@ -265,7 +274,7 @@ describe("clock create", () => {
 			);
 			expect(result.stderr).toMatch(new RegExp(`NODE_ENV\\s+${nodeEnv}`));
 			expect(result.stderr).toContain(
-				`NODE_ENV=development npx @senly/cli clock create --url ${app.url}`,
+				`NODE_ENV=development npx @senly/cli clocks create --url ${app.url}`,
 			);
 			expect(app.requests).toEqual([]);
 		},
@@ -295,7 +304,7 @@ describe("clock create", () => {
 		expect(result.stdout).toBe("");
 		expect(result.stderr).toContain("Can't read the time soon.");
 		expect(result.stderr).toContain(
-			"npx @senly/cli clock create --time 2030-01-31",
+			"npx @senly/cli clocks create --time 2030-01-31",
 		);
 		expect(app.requests).toEqual([]);
 	});
@@ -308,7 +317,7 @@ describe("clock create", () => {
 		expect(result.code).toBe(2);
 		expect(result.stdout).toBe("");
 		expect(result.stderr).toContain(
-			"Unknown option --nme for npx @senly/cli clock create.",
+			"Unknown option --nme for npx @senly/cli clocks create.",
 		);
 		expect(result.stderr.match(/Did you mean/g)).toHaveLength(1);
 		expect(result.stderr).toContain("--name");
@@ -316,7 +325,7 @@ describe("clock create", () => {
 	});
 });
 
-describe("clock advance", () => {
+describe("clocks advance", () => {
 	it("sends frozen_time + 30 days for --to 30d and reports it as accepted", async () => {
 		app = await clockApp((route) => {
 			if (route === "GET /api/billing/test_clocks/clock_1")
@@ -344,7 +353,7 @@ describe("clock advance", () => {
 		});
 	});
 
-	it("prints the clock id on stdout and points at clock list when the advance is only accepted", async () => {
+	it("prints the clock id on stdout and points at clocks inspect when the advance is only accepted", async () => {
 		app = await clockApp(() => [200, clock({ status: "ADVANCING" })]);
 
 		const result = await run(
@@ -359,7 +368,7 @@ describe("clock advance", () => {
 		expect(result.code).toBe(0);
 		expect(result.stdout).toBe("clock_1\n");
 		expect(result.stderr).toContain("Accepted");
-		expect(result.stderr).toContain("npx @senly/cli clock list");
+		expect(result.stderr).toContain("npx @senly/cli clocks inspect clock_1");
 	});
 
 	it("keeps the day of the month for --to 1m, clamped to the month's end", async () => {
@@ -451,7 +460,7 @@ describe("clock advance", () => {
 			data: { option: "to", value: "30x" },
 		});
 		expect(doc.next[0]?.command).toBe(
-			"npx @senly/cli clock advance clock_1 --to 30d",
+			"npx @senly/cli clocks advance clock_1 --to 30d",
 		);
 		expect(app.requests).toEqual([]);
 	});
@@ -541,7 +550,7 @@ describe("clock advance", () => {
 			agent: CLI_ERROR_AGENT.test_clock_advance_too_far,
 		});
 		expect(doc.next[0]?.command).toBe(
-			`npx @senly/cli clock advance clock_1 --to ${latestIso}`,
+			`npx @senly/cli clocks advance clock_1 --to ${latestIso}`,
 		);
 	});
 
@@ -570,7 +579,7 @@ describe("clock advance", () => {
 		expect(result.stderr).toMatch(/Latest allowed\s+2030-04-03T00:00:00\.000Z/);
 		expect(result.stderr).toContain("Advance to the latest allowed time with:");
 		expect(result.stderr).toMatch(
-			/\n\n[^\n]*Advance to the latest allowed time with:\n {4}\S*npx @senly\/cli clock advance clock_1 --to 2030-04-03T00:00:00\.000Z/,
+			/\n\n[^\n]*Advance to the latest allowed time with:\n {4}\S*npx @senly\/cli clocks advance clock_1 --to 2030-04-03T00:00:00\.000Z/,
 		);
 	});
 
@@ -631,7 +640,7 @@ describe("clock advance", () => {
 			retryable: true,
 		});
 		expect(doc.next[0]?.command).toBe(
-			`npx @senly/cli clock advance clock_1 --to 2030-02-07 --url ${app.url}`,
+			`npx @senly/cli clocks advance clock_1 --to 2030-02-07 --url ${app.url}`,
 		);
 	});
 
@@ -686,7 +695,9 @@ describe("clock advance", () => {
 		expect(result.code).toBe(0);
 		expect(result.stdout).toBe("clock_1\n");
 		expect(result.stderr).toMatch(/Advanced\s+clock_1/);
-		expect(result.stderr).not.toContain("npx @senly/cli clock list");
+		expect(result.stderr).not.toContain(
+			"npx @senly/cli clocks inspect clock_1",
+		);
 	});
 
 	it("with --wait, exits 1 with the clock's failure and a fix that resumes to the same time", async () => {
@@ -737,7 +748,7 @@ describe("clock advance", () => {
 			agent: CLI_ERROR_AGENT.test_clock_advance_failed,
 		});
 		expect(doc.next[0]?.command).toBe(
-			`npx @senly/cli clock advance clock_1 --to 2030-02-07T00:00:00.000Z --wait --url ${app.url}`,
+			`npx @senly/cli clocks advance clock_1 --to 2030-02-07T00:00:00.000Z --wait --url ${app.url}`,
 		);
 	});
 
@@ -792,7 +803,7 @@ describe("clock advance", () => {
 			"2030-02-07",
 			"--wait",
 			"--timeout",
-			"0.2",
+			"200ms",
 			"--url",
 			app.url,
 			"--json",
@@ -808,10 +819,10 @@ describe("clock advance", () => {
 				"Can't confirm whether test clock clock_1 finished advancing. It was still advancing after 200ms.",
 			data: { clock: "clock_1", timeoutMs: 200 },
 		});
-		expect(doc.next[0]?.command).toBe("npx @senly/cli clock list");
+		expect(doc.next[0]?.command).toBe("npx @senly/cli clocks inspect clock_1");
 	});
 
-	it("rejects a --timeout that isn't a number of seconds above 0, before calling the app", async () => {
+	it("rejects a --timeout that isn't a duration above 0, before calling the app", async () => {
 		app = await clockApp(() => [200, clock()]);
 
 		const result = await run(
@@ -873,7 +884,7 @@ describe("clock advance", () => {
 	});
 });
 
-describe("clock outcomes", () => {
+describe("clocks outcomes add", () => {
 	it("queues comma-separated outcomes of one kind", async () => {
 		app = await clockApp(() => [
 			200,
@@ -887,6 +898,7 @@ describe("clock outcomes", () => {
 
 		const result = await run(
 			"outcomes",
+			"add",
 			"clock_1",
 			"insufficient_funds,success",
 			"--kind",
@@ -920,6 +932,7 @@ describe("clock outcomes", () => {
 
 		const result = await run(
 			"outcomes",
+			"add",
 			"clock_1",
 			"success",
 			"--url",
@@ -937,6 +950,7 @@ describe("clock outcomes", () => {
 
 		const result = await run(
 			"outcomes",
+			"add",
 			"clock_1",
 			"success",
 			"--kind",
@@ -977,6 +991,7 @@ describe("clock outcomes", () => {
 
 		const result = await run(
 			"outcomes",
+			"add",
 			"clock_1",
 			"maybe",
 			"--url",
@@ -1003,7 +1018,7 @@ describe("clock outcomes", () => {
 			},
 		});
 		expect(doc.next[0]?.command).toBe(
-			"npx @senly/cli clock outcomes clock_1 success",
+			"npx @senly/cli clocks outcomes add clock_1 success",
 		);
 	});
 
@@ -1020,6 +1035,7 @@ describe("clock outcomes", () => {
 
 		const result = await run(
 			"outcomes",
+			"add",
 			"clock_1",
 			"maybe",
 			"--kind",
@@ -1031,12 +1047,12 @@ describe("clock outcomes", () => {
 
 		expect(result.code).toBe(2);
 		expect(stderrJson(result).next[0]?.command).toBe(
-			"npx @senly/cli clock outcomes clock_1 success --kind refund",
+			"npx @senly/cli clocks outcomes add clock_1 success --kind refund",
 		);
 	});
 });
 
-describe("clock paybill", () => {
+describe("clocks pay", () => {
 	const paid = {
 		trans_id: "SIM123",
 		accepted: true,
@@ -1045,7 +1061,7 @@ describe("clock paybill", () => {
 		invoice_id: "in_1",
 	};
 	const args = [
-		"paybill",
+		"pay",
 		"clock_1",
 		"--account",
 		"INV-0001",
@@ -1064,7 +1080,7 @@ describe("clock paybill", () => {
 		expect(app.requests[0]?.body).toEqual({
 			account: "INV-0001",
 			amount: 2500,
-			phone: "254708000001",
+			phone: "+254708000001",
 		});
 		expect(stdoutJson(result)).toEqual({ payment: paid, outcome: "accepted" });
 		expect(result.stderr).toBe("");
@@ -1104,7 +1120,7 @@ describe("clock paybill", () => {
 		app = await clockApp(() => [200, paid]);
 
 		const result = await run(
-			"paybill",
+			"pay",
 			"clock_1",
 			"--account",
 			"INV-0001",
@@ -1147,14 +1163,14 @@ describe("clock paybill", () => {
 	});
 
 	it("names every missing option at once with exit 2", async () => {
-		const result = await run("paybill", "clock_1");
+		const result = await run("pay", "clock_1");
 
 		expect(result.code).toBe(2);
 		expect(result.stderr).toContain("Missing --account, --amount, --phone");
 	});
 });
 
-describe("clock list", () => {
+describe("clocks list", () => {
 	it("lists clocks with the limit as the array under clocks", async () => {
 		app = await clockApp(() => [
 			200,
@@ -1212,11 +1228,11 @@ describe("clock list", () => {
 		expect(human.code).toBe(0);
 		expect(human.stdout).toBe("");
 		expect(human.stderr).toContain("No test clocks.");
-		expect(human.stderr).toContain("npx @senly/cli clock create");
+		expect(human.stderr).toContain("npx @senly/cli clocks create");
 		expect(asJson.code).toBe(0);
 		expect(stdoutJson(asJson)).toMatchObject({
 			clocks: [],
-			next: [{ command: "npx @senly/cli clock create" }],
+			next: [{ command: "npx @senly/cli clocks create" }],
 		});
 	});
 
@@ -1261,7 +1277,7 @@ describe("clock list", () => {
 	});
 });
 
-describe("clock delete", () => {
+describe("clocks delete", () => {
 	const deletable = (customers: number) =>
 		clockApp((route) => {
 			if (route.startsWith("GET /api/billing/test_clocks/")) {
@@ -1335,7 +1351,7 @@ describe("clock delete", () => {
 			},
 		});
 		expect(doc.next[0]?.command).toMatch(
-			/clock delete clock_1 --url \S+ --yes$/,
+			/clocks delete clock_1 --url \S+ --yes$/,
 		);
 		expect(routes(app).some((route) => route.startsWith("DELETE"))).toBe(false);
 
@@ -1352,7 +1368,7 @@ describe("clock delete", () => {
 		const { prompts, asked } = fakePrompts([true]);
 
 		const result = await runMain(
-			["clock", "delete", "clock_1", "--url", app.url, "--cwd", project.dir],
+			["clocks", "delete", "clock_1", "--url", app.url, "--cwd", project.dir],
 			{ terminal: true, prompts },
 		);
 
@@ -1373,7 +1389,7 @@ describe("clock delete", () => {
 		const { prompts } = fakePrompts([false]);
 
 		const result = await runMain(
-			["clock", "delete", "clock_1", "--url", app.url, "--cwd", project.dir],
+			["clocks", "delete", "clock_1", "--url", app.url, "--cwd", project.dir],
 			{ terminal: true, prompts },
 		);
 
@@ -1410,7 +1426,7 @@ describe("clock delete", () => {
 			reason: "test_clock_not_found",
 			message: "Couldn't find test clock clock_gone.",
 		});
-		expect(doc.next[0]?.command).toBe("npx @senly/cli clock list");
+		expect(doc.next[0]?.command).toBe("npx @senly/cli clocks list");
 	});
 
 	it("maps a malformed clock id the API rejects to the missing-clock error", async () => {
@@ -1450,7 +1466,7 @@ describe("clock delete", () => {
 			message: "Couldn't find test clock clock_gone.",
 			agent: CLI_ERROR_AGENT.test_clock_not_found,
 		});
-		expect(doc.next[0]?.command).toBe("npx @senly/cli clock list");
+		expect(doc.next[0]?.command).toBe("npx @senly/cli clocks list");
 	});
 
 	it("reports an unrecognized API failure as api_error with the app's message in a row", async () => {

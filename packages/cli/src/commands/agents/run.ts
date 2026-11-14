@@ -3,25 +3,25 @@ import { constants } from "node:fs";
 import { access, readFile, stat } from "node:fs/promises";
 import { delimiter, dirname, join, relative, sep } from "node:path";
 
-import { discoverConfig, type LoadedConfig } from "../core/config";
-import { canceled, CliError } from "../core/errors";
-import { run, type RunResult } from "../core/exec";
-import type { Output } from "../core/output";
-import { detectProject, exists, type PackageManager } from "../core/project";
-import { plain } from "../core/redact";
-import { cli, quote } from "../core/runner";
-import { noteRun } from "../core/telemetry";
-import { defineCommand } from "../framework/command";
-import { t } from "../framework/schema";
-import { senlyBlock, senlySkill } from "./agents/block";
+import { discoverConfig, type LoadedConfig } from "../../core/config";
+import { canceled, CliError } from "../../core/errors";
+import { run, type RunResult } from "../../core/exec";
+import type { Output } from "../../core/output";
+import { detectProject, exists, type PackageManager } from "../../core/project";
+import { plain } from "../../core/redact";
+import { cli, quote } from "../../core/runner";
+import { noteRun } from "../../core/telemetry";
+import { defineCommand } from "../../framework/command";
+import { t } from "../../framework/schema";
+import { runChecks } from "../doctor";
+import { senlyBlock, senlySkill } from "./block";
 import {
 	AGENT_LABELS,
 	type AgentId,
 	findBillingPath,
 	isAgentId,
 	readSavedAgents,
-} from "./agents/targets";
-import { runChecks } from "./doctor";
+} from "./targets";
 
 type HeadlessAgent = Exclude<AgentId, "windsurf">;
 
@@ -101,7 +101,8 @@ const rerunWith = (
 	task: string | undefined,
 	agent: HeadlessAgent,
 	platform: NodeJS.Platform = process.platform,
-): string => cli("ai", quote(task ?? "<task>", platform), "--agent", agent);
+): string =>
+	cli("agents", "run", quote(task ?? "<task>", platform), "--agent", agent);
 
 const isExecutable = async (path: string): Promise<boolean> => {
 	try {
@@ -403,9 +404,8 @@ const showChanges = async (
 };
 
 export default defineCommand({
-	name: "ai",
+	name: "run",
 	summary: "Hand a billing task to a coding agent",
-	group: "Coding agents",
 	args: {
 		task: {
 			summary: "What the agent should do, in plain words",
@@ -420,8 +420,8 @@ export default defineCommand({
 		},
 	},
 	examples: [
-		'npx @senly/cli ai "add a Pro plan at $20 a month"',
-		'npx @senly/cli ai "add a yearly plan" --agent claude',
+		'npx @senly/cli agents run "add a Pro plan at $20 a month"',
+		'npx @senly/cli agents run "add a yearly plan" --agent claude',
 	],
 	notes: [
 		"The agent receives the task, the billing file summary, the Senly rules and the Senly skill.",
@@ -455,7 +455,7 @@ export default defineCommand({
 				message: "Can't run the agent. No task is given.",
 				fix: {
 					text: "Pass the task, then run:",
-					command: cli("ai", quote("add a Pro plan at $20 a month")),
+					command: cli("agents", "run", quote("add a Pro plan at $20 a month")),
 				},
 			});
 		}
@@ -469,7 +469,7 @@ export default defineCommand({
 				prompts.select<AgentId>({
 					option: "--agent",
 					hint: "<NAME>",
-					rerun: cli("ai", quote(task)),
+					rerun: cli("agents", "run", quote(task)),
 					message: "Which agent should do this?",
 					options: agents.map((id) => ({ value: id, label: AGENT_LABELS[id] })),
 				}),

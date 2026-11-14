@@ -1,4 +1,5 @@
 import { CliError } from "../../core/errors";
+import { parsePhone } from "../../core/phone";
 import { cli } from "../../core/runner";
 import { defineCommand } from "../../framework/command";
 import { t } from "../../framework/schema";
@@ -20,8 +21,8 @@ interface PaybillResult {
 }
 
 export default defineCommand({
-	name: "paybill",
-	summary: "Pay the open bill of a test clock customer",
+	name: "pay",
+	summary: "Simulate an M-PESA payment on a test clock",
 	args: clockArg,
 	options: {
 		...clockOptions,
@@ -42,11 +43,11 @@ export default defineCommand({
 			type: "string",
 			hint: "<PHONE>",
 			required: true,
-			summary: "Set the paying phone number",
+			summary: "Set the paying phone: 07..., 2547... or +2547...",
 		},
 	},
 	examples: [
-		"npx @senly/cli clock paybill clock_1 --account INV-0001 --amount 2500 --phone 254708000001",
+		"npx @senly/cli clocks pay clock_1 --account INV-0001 --amount 2500 --phone 0708000001",
 	],
 	context: ["billing-file", "app"],
 	result: t.object({
@@ -61,17 +62,23 @@ export default defineCommand({
 	}),
 	run: async (ctx) => {
 		const { args, options, output } = ctx;
-		const rerun = cli(
-			"clock",
-			"paybill",
-			args.clock,
-			"--account",
-			options.account,
-			"--amount",
-			options.amount,
-			"--phone",
+		const payWith = (amount: string, phone: string): string =>
+			cli(
+				"clocks",
+				"pay",
+				args.clock,
+				"--account",
+				options.account,
+				"--amount",
+				amount,
+				"--phone",
+				phone,
+			);
+		const phone = parsePhone(
 			options.phone,
+			payWith(options.amount, "07XXXXXXXX"),
 		);
+		const rerun = payWith(options.amount, phone);
 		const amount = Number(options.amount);
 		if (!Number.isSafeInteger(amount) || amount < 1) {
 			throw new CliError({
@@ -80,20 +87,7 @@ export default defineCommand({
 				rows: [
 					["Expected", "a whole number above 0, in the currency's minor unit"],
 				],
-				fix: {
-					text: "Pay 100 with:",
-					command: cli(
-						"clock",
-						"paybill",
-						args.clock,
-						"--account",
-						options.account,
-						"--amount",
-						"100",
-						"--phone",
-						options.phone,
-					),
-				},
+				fix: { text: "Pay 100 with:", command: payWith("100", phone) },
 				data: { option: "amount", value: options.amount },
 			});
 		}
@@ -110,7 +104,7 @@ export default defineCommand({
 						body: {
 							account: options.account,
 							amount,
-							phone: options.phone,
+							phone,
 						},
 					},
 					{ test_clock_id: args.clock },

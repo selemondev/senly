@@ -74,7 +74,7 @@ export const CLI_ERROR_AGENT = {
 		"Run the command from WSL, or run it again with another --agent.",
 	),
 	unknown_agent: none(
-		"Run the command again with --agent, or --agents for init, set only to agent ids listed in why.",
+		"Run the command again with --agent set only to agent ids listed in why.",
 	),
 	missing_agent: none(
 		"Run the command again with --agent naming a coding agent, as shown in fix.",
@@ -139,7 +139,7 @@ export const CLI_ERROR_AGENT = {
 		"Run the command again with --phone set to an M-Pesa number in the form 07XXXXXXXX, or run trigger payment.cancelled, which needs no phone.",
 	),
 	invalid_phone: none(
-		"Run the command again with --phone in the form 07XXXXXXXX or +2547XXXXXXXX.",
+		"Run the command again with --phone in the form 07XXXXXXXX, 2547XXXXXXXX or +2547XXXXXXXX.",
 	),
 	app_secret_missing: none(
 		"Set SENLY_WEBHOOK_SECRET in .env to the secret the app runs with, start the app with NODE_ENV=development, then run the command again.",
@@ -175,14 +175,14 @@ export const CLI_ERROR_AGENT = {
 		"Set testClocks: true in createSenly, restart the app with NODE_ENV=development, then run the command again.",
 	),
 	test_clock_not_found: none(
-		"Run clock list to find the clock id, then run the command again with it.",
+		"Run clocks list to find the clock id, then run the command again with it.",
 	),
 	test_clock_time_backwards: none(
 		"Run the command again with a time after the clock's current time.",
 	),
 	test_clock_advancing: wait(
 		5,
-		"Wait 5 seconds, then run the same command again once clock list shows the clock READY.",
+		"Wait 5 seconds, then run the same command again once clocks list shows the clock READY.",
 	),
 	test_clock_advance_too_far: none(
 		"Run the command in fix to advance to the latest allowed time, then advance again.",
@@ -191,7 +191,7 @@ export const CLI_ERROR_AGENT = {
 		"Create a subscription on the clock, or run the command in fix to advance by time.",
 	),
 	test_clock_customer_limit: none(
-		"Run clock create, then create the next customers with test_clock_id set to the new clock's id.",
+		"Run clocks create, then create the next customers with test_clock_id set to the new clock's id.",
 	),
 	test_clock_customer_immutable: none(
 		"Create a new customer on this test clock instead of moving the existing one.",
@@ -210,7 +210,7 @@ export const CLI_ERROR_AGENT = {
 		"Run the command again with --framework set to one listed in why.",
 	),
 	unknown_dialect: none(
-		"Run the command again with --database set to one listed in why.",
+		"Run the command again with --dialect set to one listed in why.",
 	),
 	unknown_redis: none(
 		"Run the command again with --redis set to one listed in why.",

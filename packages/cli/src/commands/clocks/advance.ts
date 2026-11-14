@@ -1,5 +1,6 @@
 import { TestClockStatus } from "@senly/shared";
 
+import { DURATION_FORMS, parseDuration } from "../../core/duration";
 import { CliError, nextStep } from "../../core/errors";
 import { cli, quote } from "../../core/runner";
 import { defineCommand } from "../../framework/command";
@@ -17,7 +18,7 @@ import {
 	working,
 } from "./app";
 import { iso } from "./errors";
-import { formatDuration, waitForClock } from "./wait";
+import { formatDuration, parseTimeout, waitForClock } from "./wait";
 
 const POLL_MS = 1000;
 
@@ -28,7 +29,6 @@ const RELATIVE = /^([1-9]\d*)([hdwm])$/;
 
 const TO_EXPECTED =
 	"an ISO date like 2030-01-31, or a time from the clock's: 12h, 30d, 2w, 1m";
-const TIMEOUT_EXPECTED = "a number of seconds above 0";
 
 type Target =
 	| { kind: "absolute"; to: number }
@@ -72,13 +72,13 @@ export default defineCommand({
 		timeout: {
 			type: "string",
 			hint: "<DURATION>",
-			default: "120",
-			summary: "Set the seconds --wait waits before giving up",
+			default: "2m",
+			summary: "Set how long --wait waits before giving up, such as 30s or 2m",
 		},
 	},
 	examples: [
-		"npx @senly/cli clock advance clock_1 --to 30d",
-		"npx @senly/cli clock advance clock_1 --to 2030-02-15 --wait --timeout 60",
+		"npx @senly/cli clocks advance clock_1 --to 30d",
+		"npx @senly/cli clocks advance clock_1 --to 2030-02-15 --wait --timeout 1m",
 	],
 	notes: [
 		"Without --wait the advance is reported as accepted and the command exits 0.",
@@ -101,7 +101,7 @@ export default defineCommand({
 				],
 				fix: {
 					text: "Advance to the next billing event with:",
-					command: cli("clock", "advance", args.clock, "--next-event"),
+					command: cli("clocks", "advance", args.clock, "--next-event"),
 				},
 				data: { options: ["to", "next-event"] },
 			});
@@ -110,27 +110,26 @@ export default defineCommand({
 			? ["--next-event"]
 			: ["--to", options.to ?? ""];
 		const target = options.to === undefined ? null : parseTarget(options.to);
-		const timeout = Number(options.timeout);
-		const timeoutValid = Number.isFinite(timeout) && timeout > 0;
-		if (options.to !== undefined && target === null && !timeoutValid) {
+		const timeoutMs = parseDuration(options.timeout);
+		if (options.to !== undefined && target === null && timeoutMs === null) {
 			throw new CliError({
 				reason: "invalid_arguments",
 				message: `Can't advance test clock ${args.clock}. 2 options are invalid.`,
 				rows: [
 					["--to", `${options.to} isn't ${TO_EXPECTED}`],
-					["--timeout", `${options.timeout} isn't ${TIMEOUT_EXPECTED}`],
+					["--timeout", `${options.timeout} isn't ${DURATION_FORMS}`],
 				],
 				fix: {
 					text: "Advance by 30 days and wait up to 2 minutes with:",
 					command: cli(
-						"clock",
+						"clocks",
 						"advance",
 						args.clock,
 						"--to",
 						"30d",
 						"--wait",
 						"--timeout",
-						"120",
+						"2m",
 					),
 				},
 				data: { options: ["to", "timeout"] },
@@ -143,32 +142,24 @@ export default defineCommand({
 				rows: [["Expected", TO_EXPECTED]],
 				fix: {
 					text: "Advance by 30 days with:",
-					command: cli("clock", "advance", args.clock, "--to", "30d"),
+					command: cli("clocks", "advance", args.clock, "--to", "30d"),
 				},
 				data: { option: "to", value: options.to },
 			});
 		}
-		if (!timeoutValid) {
-			throw new CliError({
-				reason: "invalid_duration",
-				message: `Can't use --timeout ${options.timeout}.`,
-				rows: [["Expected", TIMEOUT_EXPECTED]],
-				fix: {
-					text: "Wait up to 2 minutes with:",
-					command: cli(
-						"clock",
-						"advance",
-						args.clock,
-						...timeFlags,
-						"--wait",
-						"--timeout",
-						"120",
-					),
-				},
-				data: { option: "timeout", value: options.timeout },
-			});
-		}
-		const typed = cli("clock", "advance", args.clock, ...timeFlags);
+		const waitMs = parseTimeout(
+			options.timeout,
+			cli(
+				"clocks",
+				"advance",
+				args.clock,
+				...timeFlags,
+				"--wait",
+				"--timeout",
+				"2m",
+			),
+		);
+		const typed = cli("clocks", "advance", args.clock, ...timeFlags);
 		const app = await connect(ctx, options.wait ? `${typed} --wait` : typed);
 
 		let to: number | null = null;
@@ -212,7 +203,7 @@ export default defineCommand({
 		if (options.wait) {
 			const resume = [
 				cli(
-					"clock",
+					"clocks",
 					"advance",
 					args.clock,
 					...(to === null ? ["--next-event"] : ["--to", iso(to)]),
@@ -222,12 +213,12 @@ export default defineCommand({
 			].join(" ");
 			clock = await working(
 				output,
-				`Waiting up to ${formatDuration(timeout * 1000)} for the billing that falls due…`,
+				`Waiting up to ${formatDuration(waitMs)} for the billing that falls due…`,
 				() =>
 					waitForClock({
 						app,
 						id: args.clock,
-						timeoutMs: timeout * 1000,
+						timeoutMs: waitMs,
 						intervalMs: POLL_MS,
 						resume,
 					}),
@@ -242,7 +233,12 @@ export default defineCommand({
 			text: clock.id,
 			next: advanced
 				? []
-				: [nextStep("Check the test clock", cli("clock", "list"))],
+				: [
+						nextStep(
+							"Check the test clock",
+							cli("clocks", "inspect", clock.id),
+						),
+					],
 		};
 	},
 });

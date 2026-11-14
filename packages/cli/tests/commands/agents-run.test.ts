@@ -13,7 +13,7 @@ import {
 	pickAgent,
 	summarizeConfig,
 	typeCheckCommand,
-} from "../../src/commands/ai";
+} from "../../src/commands/agents/run";
 import type { LoadedConfig } from "../../src/core/config";
 import { CliError } from "../../src/core/errors";
 import { useNpxRunner } from "../npx-runner";
@@ -139,7 +139,7 @@ describe("agentLaunch", () => {
 				why: expect.stringContaining("WSL"),
 				fix: {
 					text: "Hand the task to another agent:",
-					command: `npx @senly/cli ai "add a plan" --agent claude`,
+					command: `npx @senly/cli agents run "add a plan" --agent claude`,
 				},
 			}),
 		);
@@ -190,7 +190,7 @@ describe("ensureInstalled", () => {
 		expect(error.reason).toBe("agent_no_cli");
 		expect(error.exit).toBe(1);
 		expect(error.fix?.command).toBe(
-			`npx @senly/cli ai '<task>' --agent claude`,
+			`npx @senly/cli agents run '<task>' --agent claude`,
 		);
 	});
 
@@ -199,7 +199,7 @@ describe("ensureInstalled", () => {
 			ensureInstalled("windsurf", { PATH: await tempDir() }, "add a plan"),
 		);
 		expect(error.fix?.command).toBe(
-			`npx @senly/cli ai 'add a plan' --agent claude`,
+			`npx @senly/cli agents run 'add a plan' --agent claude`,
 		);
 	});
 });
@@ -294,7 +294,7 @@ describe("pickAgent", () => {
 		expect(error.exit).toBe(2);
 		expect(error.fix).toEqual({
 			text: "Pass an agent, then run:",
-			command: `npx @senly/cli ai 'add a plan' --agent claude`,
+			command: `npx @senly/cli agents run 'add a plan' --agent claude`,
 		});
 	});
 });
@@ -450,7 +450,7 @@ describe("typeCheckCommand", () => {
 	});
 });
 
-describe("senly ai", () => {
+describe("agents run", () => {
 	const FAKE = (script: string) => `#!/bin/sh\n${script}\n`;
 
 	const withAgent = async (script: string): Promise<string> => {
@@ -470,7 +470,8 @@ describe("senly ai", () => {
 		await withAgent('echo "agent says hi"; echo "agent broke" >&2; exit 3');
 		const cwd = await tempDir();
 		const result = await runMain([
-			"ai",
+			"agents",
+			"run",
 			"add a plan",
 			"--agent",
 			"claude",
@@ -490,7 +491,8 @@ describe("senly ai", () => {
 		await withAgent("exit 2");
 		const cwd = await tempDir();
 		const result = await runMain([
-			"ai",
+			"agents",
+			"run",
 			"add a plan",
 			"--agent",
 			"claude",
@@ -506,14 +508,17 @@ describe("senly ai", () => {
 			reason: "agent_failed",
 			data: { agent: "claude", exitCode: 2 },
 		});
-		expect(error.next[0].command).toContain("ai 'add a plan' --agent claude");
+		expect(error.next[0].command).toContain(
+			"agents run 'add a plan' --agent claude",
+		);
 	});
 
 	it("fails checks after a clean agent run and keeps the agent's text off stdout", async () => {
 		await withAgent('echo "done"');
 		const cwd = await tempDir();
 		const result = await runMain([
-			"ai",
+			"agents",
+			"run",
 			"add a plan",
 			"--agent",
 			"claude",
@@ -529,7 +534,8 @@ describe("senly ai", () => {
 	it("names the missing agent binary as agent_not_installed", async () => {
 		vi.stubEnv("PATH", await tempDir());
 		const result = await runMain([
-			"ai",
+			"agents",
+			"run",
 			"add a plan",
 			"--agent",
 			"claude",
@@ -546,7 +552,14 @@ describe("senly ai", () => {
 
 	it("fails a non-interactive run with no saved agent as missing_agent", async () => {
 		const cwd = await tempDir();
-		const result = await runMain(["ai", "add a plan", "--cwd", cwd, "--json"]);
+		const result = await runMain([
+			"agents",
+			"run",
+			"add a plan",
+			"--cwd",
+			cwd,
+			"--json",
+		]);
 		expect(result.code).toBe(2);
 		expect(result.stdout).toBe("");
 		expect(JSON.parse(result.stderr.trim())).toMatchObject({
@@ -563,7 +576,7 @@ describe("senly ai", () => {
 			'{ "agents": ["claude", "codex"] }',
 		);
 		const { prompts, asked } = fakePrompts(["claude"]);
-		await runMain(["ai", "add a plan", "--cwd", cwd], {
+		await runMain(["agents", "run", "add a plan", "--cwd", cwd], {
 			terminal: true,
 			prompts,
 		});
@@ -573,13 +586,19 @@ describe("senly ai", () => {
 	});
 
 	it("exits 2 without a task", async () => {
-		const result = await runMain(["ai"]);
+		const result = await runMain(["agents", "run"]);
 		expect(result.code).toBe(2);
 		expect(result.stdout).toBe("");
 	});
 
 	it("rejects an unknown option with exit 2 and no stdout", async () => {
-		const result = await runMain(["ai", "add a plan", "--agnet", "claude"]);
+		const result = await runMain([
+			"agents",
+			"run",
+			"add a plan",
+			"--agnet",
+			"claude",
+		]);
 		expect(result.code).toBe(2);
 		expect(result.stdout).toBe("");
 		expect(result.stderr).toContain("--agnet");

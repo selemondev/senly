@@ -1,7 +1,7 @@
-import { CliError } from "../../core/errors";
-import { cli } from "../../core/runner";
-import { defineCommand } from "../../framework/command";
-import { t } from "../../framework/schema";
+import { CliError } from "../../../core/errors";
+import { cli } from "../../../core/runner";
+import { defineCommand } from "../../../framework/command";
+import { t } from "../../../framework/schema";
 import {
 	clockArg,
 	clockOptions,
@@ -11,7 +11,7 @@ import {
 	connect,
 	type TestClock,
 	working,
-} from "./app";
+} from "../app";
 
 const KINDS = ["payment", "refund"] as const;
 type Kind = (typeof KINDS)[number];
@@ -20,8 +20,8 @@ const isKind = (value: string): value is Kind =>
 	KINDS.some((kind) => kind === value);
 
 export default defineCommand({
-	name: "outcomes",
-	summary: "Queue M-PESA payment outcomes",
+	name: "add",
+	summary: "Queue outcomes for the next payments or refunds",
 	args: {
 		...clockArg,
 		outcomes: {
@@ -40,8 +40,8 @@ export default defineCommand({
 		},
 	},
 	examples: [
-		"npx @senly/cli clock outcomes clock_1 insufficient_funds,success",
-		"npx @senly/cli clock outcomes clock_1 success --kind refund",
+		"npx @senly/cli clocks outcomes add clock_1 insufficient_funds,success",
+		"npx @senly/cli clocks outcomes add clock_1 success --kind refund",
 	],
 	notes: [
 		"The next simulated payments or refunds on the test clock take these outcomes in order.",
@@ -62,8 +62,9 @@ export default defineCommand({
 				fix: {
 					text: "Queue refund outcomes with:",
 					command: cli(
-						"clock",
+						"clocks",
 						"outcomes",
+						"add",
 						args.clock,
 						args.outcomes,
 						"--kind",
@@ -78,7 +79,7 @@ export default defineCommand({
 			.map((outcome) => outcome.trim())
 			.filter(Boolean)
 			.map((outcome) => ({ kind, outcome }));
-		const rerun = cli("clock", "outcomes", args.clock, args.outcomes);
+		const rerun = cli("clocks", "outcomes", "add", args.clock, args.outcomes);
 		const app = await connect(
 			ctx,
 			kind === "payment" ? rerun : `${rerun} --kind ${kind}`,

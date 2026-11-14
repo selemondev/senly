@@ -46,7 +46,7 @@ function run(...input: [string[], RunOptions] | string[]): Promise<CliRun> {
 	const [args, options] = Array.isArray(first)
 		? [first, second as RunOptions]
 		: [input as string[], {}];
-	return runMain(["agents", "--cwd", dir, ...args], options);
+	return runMain(["agents", "add", "--cwd", dir, ...args], options);
 }
 
 const read = (path: string): Promise<string> =>
@@ -107,7 +107,9 @@ describe("agents", () => {
 		);
 		expect(result.stderr).toContain("Created");
 		expect(result.stderr).toContain("CLAUDE.md");
-		expect(result.stderr).toContain('npx @senly/cli ai "add a yearly plan"');
+		expect(result.stderr).toContain(
+			'npx @senly/cli agents run "add a yearly plan"',
+		);
 	});
 
 	it("skips the ai suggestion when no chosen agent can run headless", async () => {
@@ -244,7 +246,7 @@ describe("agents", () => {
 		const result = await run("--agent", "vim", "--yes", "--json");
 		expect(result.code).toBe(2);
 		expect(JSON.parse(result.stderr.trim()).next[0].command).toMatch(
-			/^bunx @senly\/cli agents --agent /,
+			/^bunx @senly\/cli agents add --agent /,
 		);
 	});
 

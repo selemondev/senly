@@ -25,14 +25,15 @@ export default defineCommand({
 		...clockOptions,
 		limit: {
 			type: "string",
+			short: "n",
 			hint: "<NUMBER>",
 			default: "20",
 			summary: "Set how many test clocks to show, 1 to 100",
 		},
 	},
 	examples: [
-		"npx @senly/cli clock list",
-		"npx @senly/cli clock list --limit 5 --json",
+		"npx @senly/cli clocks list",
+		"npx @senly/cli clocks list -n 5 --json",
 	],
 	context: ["billing-file", "app"],
 	result: t.object({ clocks: t.array(clockSchema) }),
@@ -46,12 +47,12 @@ export default defineCommand({
 				rows: [["Expected", "a whole number from 1 to 100"]],
 				fix: {
 					text: "List 20 test clocks with:",
-					command: cli("clock", "list", "--limit", "20"),
+					command: cli("clocks", "list", "--limit", "20"),
 				},
 				data: { option: "limit", value: options.limit },
 			});
 		}
-		const app = await connect(ctx, cli("clock", "list"));
+		const app = await connect(ctx, cli("clocks", "list"));
 		const list = await working(output, "Reading the test clocks…", () =>
 			clockRequest<ClockList>(app, `/test_clocks?limit=${limit}`, {
 				method: "GET",
@@ -61,7 +62,7 @@ export default defineCommand({
 			output.progress("No test clocks.");
 			return {
 				json: { clocks: [] },
-				next: [nextStep("Create a test clock", cli("clock", "create"))],
+				next: [nextStep("Create a test clock", cli("clocks", "create"))],
 			};
 		}
 		output.table(

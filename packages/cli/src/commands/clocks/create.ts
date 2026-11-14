@@ -31,8 +31,8 @@ export default defineCommand({
 		},
 	},
 	examples: [
-		"npx @senly/cli clock create",
-		"npx @senly/cli clock create --name Renewals --time 2030-01-31",
+		"npx @senly/cli clocks create",
+		"npx @senly/cli clocks create --name Renewals --time 2030-01-31",
 	],
 	context: ["billing-file", "app"],
 	result: t.object({
@@ -54,12 +54,12 @@ export default defineCommand({
 				],
 				fix: {
 					text: "Create a test clock at a date with:",
-					command: cli("clock", "create", "--time", "2030-01-31"),
+					command: cli("clocks", "create", "--time", "2030-01-31"),
 				},
 				data: { option: "time", value: options.time },
 			});
 		}
-		const app = await connect(ctx, cli("clock", "create"));
+		const app = await connect(ctx, cli("clocks", "create"));
 		const clock = await working(output, "Creating the test clock…", () =>
 			clockRequest<TestClock>(app, "/test_clocks", {
 				method: "POST",
@@ -74,7 +74,7 @@ export default defineCommand({
 			next: [
 				nextStep(
 					`Create customers with test_clock_id ${clock.id}, then advance the test clock`,
-					cli("clock", "advance", clock.id, "--to", "30d"),
+					cli("clocks", "advance", clock.id, "--to", "30d"),
 				),
 			],
 		};

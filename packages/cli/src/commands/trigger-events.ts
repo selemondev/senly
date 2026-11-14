@@ -14,9 +14,9 @@ import type { Output } from "../core/output";
 import { plain } from "../core/redact";
 import { cli, quote } from "../core/runner";
 import type { CommandResult } from "../framework/command";
-import { clockPath, clockRequest, type TestClock } from "./clock/app";
-import { iso } from "./clock/errors";
-import { waitForClock } from "./clock/wait";
+import { clockPath, clockRequest, type TestClock } from "./clocks/app";
+import { iso } from "./clocks/errors";
+import { waitForClock } from "./clocks/wait";
 
 export const triggerWait = { timeoutMs: 60_000, intervalMs: 1000 };
 
@@ -241,7 +241,7 @@ const renew = async (run: Run, phone: string): Promise<void> => {
 				timeoutMs: triggerWait.timeoutMs,
 				intervalMs: triggerWait.intervalMs,
 				resume: [
-					cli("clock", "advance", clock.id, "--to", iso(to), "--wait"),
+					cli("clocks", "advance", clock.id, "--to", iso(to), "--wait"),
 					...(run.url === undefined ? [] : ["--url", quote(run.url)]),
 				].join(" "),
 			});
