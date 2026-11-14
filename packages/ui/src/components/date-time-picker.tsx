@@ -40,16 +40,32 @@ type Parts = {
 
 const VALUE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}))?/;
 
+function daysInMonth(year: number, month: number) {
+	if (month === 2) {
+		const leap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+		return leap ? 29 : 28;
+	}
+	return [4, 6, 9, 11].includes(month) ? 30 : 31;
+}
+
 function parse(value: string | undefined): Parts | undefined {
 	const match = value ? VALUE_PATTERN.exec(value) : null;
 	if (!match) return undefined;
-	return {
+	const parts = {
 		year: Number(match[1]),
 		month: Number(match[2]),
 		day: Number(match[3]),
 		hour: Number(match[4] ?? 0),
 		minute: Number(match[5] ?? 0),
 	};
+	const valid =
+		parts.month >= 1 &&
+		parts.month <= 12 &&
+		parts.day >= 1 &&
+		parts.day <= daysInMonth(parts.year, parts.month) &&
+		parts.hour <= 23 &&
+		parts.minute <= 59;
+	return valid ? parts : undefined;
 }
 
 function pad(value: number) {
@@ -57,10 +73,23 @@ function pad(value: number) {
 }
 
 function format(parts: Parts, mode: DateTimePickerMode) {
-	const date = `${parts.year}-${pad(parts.month)}-${pad(parts.day)}`;
+	const date = `${String(parts.year).padStart(4, "0")}-${pad(parts.month)}-${pad(parts.day)}`;
 	return mode === "date"
 		? date
 		: `${date}T${pad(parts.hour)}:${pad(parts.minute)}`;
+}
+
+function bound(
+	value: string | undefined,
+	mode: DateTimePickerMode,
+	edge: "min" | "max",
+) {
+	const parts = parse(value);
+	if (!parts) return undefined;
+	const dateOnly = !/T\d{2}:\d{2}/.test(value ?? "");
+	if (mode === "datetime" && dateOnly && edge === "max")
+		return format({ ...parts, hour: 23, minute: 59 }, mode);
+	return format(parts, mode);
 }
 
 function partsOf(date: Date): Parts {
@@ -189,8 +218,10 @@ function DateTimePicker({
 	const commit = useCallback(
 		(next: Parts) => {
 			let result = format(next, mode);
-			if (min && result < min) result = min;
-			if (max && result > max) result = max;
+			const lowest = bound(min, mode, "min");
+			const highest = bound(max, mode, "max");
+			if (lowest && result < lowest) result = lowest;
+			if (highest && result > highest) result = highest;
 			onValueChange(result);
 		},
 		[mode, min, max, onValueChange],
