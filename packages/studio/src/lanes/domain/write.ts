@@ -456,7 +456,12 @@ const sdkCustomerStateSchema = z.object({
 				fulfillments: z.array(
 					z.object({
 						grant_id: z.string(),
-						status: z.enum(["PENDING", "DELIVERED", "FAILED"]),
+						status: z.enum([
+							"PENDING",
+							"DELIVERED",
+							"FAILED",
+							"REVOCATION_REQUIRED",
+						]),
 						linked: z.boolean(),
 					}),
 				),

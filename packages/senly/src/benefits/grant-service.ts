@@ -13,6 +13,7 @@ import {
 import { emitEvent } from "@/core/api/utils/emit-events";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
+import { emitBenefitFulfillmentEvent } from "@/core/benefits/fulfillment-events";
 import { runWithTransaction } from "@/core/context";
 import { now } from "@/core/context/clock";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
@@ -70,6 +71,9 @@ const FAILABLE_GRANT_STATUSES = benefitGrantLifecycle.sources({
 const REDELIVERABLE_FULFILLMENT_STATUSES = benefitFulfillmentLifecycle.sources({
 	type: "REDELIVER",
 });
+
+const MANUAL_REVOCATION_FULFILLMENT_STATUSES =
+	benefitFulfillmentLifecycle.sources({ type: "REQUIRE_MANUAL_REVOCATION" });
 
 const purchaseStillEntitles = async (
 	ctx: GrantContext,
@@ -479,6 +483,23 @@ const revokeGrant = async (
 					await ctx.internalAdapter.findBenefitFulfillmentsByGrant(revoked.id);
 				for (const fulfillment of fulfillments) {
 					if (fulfillment.status !== BenefitFulfillmentStatus.DELIVERED) {
+						continue;
+					}
+					if (fulfillment.provider === "SLACK_CONNECT") {
+						const flagged =
+							await ctx.internalAdapter.updateBenefitFulfillmentStatusIfCurrent(
+								fulfillment.id,
+								MANUAL_REVOCATION_FULFILLMENT_STATUSES,
+								{ status: BenefitFulfillmentStatus.REVOCATION_REQUIRED },
+							);
+						if (flagged) {
+							await emitBenefitFulfillmentEvent(
+								ctx,
+								flagged,
+								"manual_revocation_required",
+								{ benefit_grant: revoked },
+							);
+						}
 						continue;
 					}
 					await ctx.internalAdapter.updateBenefitFulfillmentStatusIfCurrent(

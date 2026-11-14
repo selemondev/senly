@@ -85,7 +85,7 @@ create type "seat_status" as enum ('ASSIGNED', 'REVOKED');
 
 create type "benefit_fulfillment_provider" as enum ('DISCORD', 'GITHUB_REPOSITORY', 'SLACK_CONNECT');
 
-create type "benefit_fulfillment_status" as enum ('PENDING', 'DELIVERED', 'FAILED');
+create type "benefit_fulfillment_status" as enum ('PENDING', 'DELIVERED', 'FAILED', 'REVOCATION_REQUIRED');
 
 create type "benefit_oauth_provider" as enum ('DISCORD', 'GITHUB_REPOSITORY');
 

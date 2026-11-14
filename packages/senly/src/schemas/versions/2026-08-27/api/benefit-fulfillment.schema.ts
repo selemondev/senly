@@ -21,6 +21,7 @@ const BenefitFulfillmentStatusSchema = z.enum([
 	"PENDING",
 	"DELIVERED",
 	"FAILED",
+	"REVOCATION_REQUIRED",
 ]);
 const BenefitOauthProviderSchema = z.enum(["DISCORD", "GITHUB_REPOSITORY"]);
 

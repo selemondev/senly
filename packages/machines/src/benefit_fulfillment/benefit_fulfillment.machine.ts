@@ -39,9 +39,23 @@ export const benefitFulfillmentMachine = setup({
 					target: BenefitFulfillmentStatus.PENDING,
 					description: "its benefit grant is revoked",
 				},
+				REQUIRE_MANUAL_REVOCATION: {
+					target: BenefitFulfillmentStatus.REVOCATION_REQUIRED,
+					description:
+						"its benefit grant is revoked and the provider cannot remove the access",
+				},
 				RESEND: {
 					target: BenefitFulfillmentStatus.DELIVERED,
 					description: "an expired GitHub invitation is sent again",
+				},
+			},
+		},
+		[BenefitFulfillmentStatus.REVOCATION_REQUIRED]: {
+			on: {
+				DELIVER_SUCCEEDED: {
+					target: BenefitFulfillmentStatus.DELIVERED,
+					description:
+						"its benefit grant is granted again and the access is delivered",
 				},
 			},
 		},
@@ -79,4 +93,5 @@ export type BenefitFulfillmentEvent =
 	| { type: "GIVE_UP" }
 	| { type: "RESEND" }
 	| { type: "RETRY" }
-	| { type: "REDELIVER" };
+	| { type: "REDELIVER" }
+	| { type: "REQUIRE_MANUAL_REVOCATION" };

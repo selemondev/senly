@@ -40,12 +40,16 @@ export const RETRIABLE_FAILED_FULFILLMENT_STATUSES: BenefitFulfillmentStatus[] =
 const EVENT_TYPE_BY_KIND = {
 	delivered: EventsEnum.BENEFIT_FULFILLMENT_DELIVERED,
 	failed: EventsEnum.BENEFIT_FULFILLMENT_FAILED,
+	manual_revocation_required:
+		EventsEnum.BENEFIT_GRANT_MANUAL_REVOCATION_REQUIRED,
 } as const;
+
+export type FulfillmentEventKind = keyof typeof EVENT_TYPE_BY_KIND;
 
 export const emitBenefitFulfillmentEvent = async (
 	ctx: FulfillmentEventContext,
 	fulfillment: BenefitFulfillmentResponse,
-	kind: "delivered" | "failed",
+	kind: FulfillmentEventKind,
 	extra?: Record<string, unknown>,
 ): Promise<void> => {
 	const type = EVENT_TYPE_BY_KIND[kind];
@@ -79,7 +83,7 @@ interface FulfillmentTransitionInput {
 	patch: Parameters<
 		InternalAdapter["updateBenefitFulfillmentStatusIfCurrent"]
 	>[2];
-	event?: { kind: "delivered" | "failed"; extra?: Record<string, unknown> };
+	event?: { kind: FulfillmentEventKind; extra?: Record<string, unknown> };
 }
 
 export const recordFulfillmentTransition = async (

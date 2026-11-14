@@ -1,4 +1,5 @@
 import {
+	BenefitFulfillmentStatus,
 	BenefitGrantStatus,
 	BenefitType,
 	CollectionMethod,
@@ -503,6 +504,78 @@ describe.skipIf(skip !== null)(
 			expect(await grantStatuses(first.id)).toEqual([
 				BenefitGrantStatus.GRANTED,
 			]);
+		}, 30_000);
+
+		const revokeDeliveredFulfillment = async (
+			type: BenefitType,
+			provider: "SLACK_CONNECT" | "DISCORD",
+		) => {
+			seq += 1;
+			const customer = await seedCustomer();
+			const benefit = await kit.internalAdapter.createBenefit({
+				type,
+				name: `Delivered ${seq}`,
+				slug: `delivered-${Date.now()}-${seq}`,
+				properties: {},
+			});
+			const subscription = await seedSubscription(customer.id, [benefit.id]);
+			await grantBenefitsForPurchase(context, {
+				customerId: customer.id,
+				benefitIds: [benefit.id],
+				subscriptionId: subscription.id,
+			});
+			const { rows } = await kit.pool.query<{ id: string }>(
+				"select id from benefit_grants where customer_id = $1",
+				[stripPrefix(customer.id)],
+			);
+			const grantId = addPrefix("benefit_grants", rows[0]?.id ?? "");
+			const fulfillment = await kit.internalAdapter.createBenefitFulfillment({
+				benefit_grant_id: grantId,
+				provider,
+				status: BenefitFulfillmentStatus.DELIVERED,
+			});
+
+			await revokeBenefitsForScope(context, {
+				customerId: customer.id,
+				subscriptionId: subscription.id,
+			});
+
+			const after =
+				await kit.internalAdapter.findBenefitFulfillmentsByGrant(grantId);
+			const events = await kit.pool.query<{ type: string }>(
+				"select type from events where type = $1 and object_id in ($2, $3)",
+				[
+					EventsEnum.BENEFIT_GRANT_MANUAL_REVOCATION_REQUIRED,
+					fulfillment.id,
+					stripPrefix(fulfillment.id),
+				],
+			);
+			return {
+				status: after[0]?.status,
+				events: events.rows.map((row) => row.type),
+			};
+		};
+
+		test("a revoked Slack Connect grant flags its fulfillment for removal by hand", async () => {
+			const result = await revokeDeliveredFulfillment(
+				BenefitType.SLACK_CONNECT,
+				"SLACK_CONNECT",
+			);
+
+			expect(result.status).toBe(BenefitFulfillmentStatus.REVOCATION_REQUIRED);
+			expect(result.events).toEqual([
+				EventsEnum.BENEFIT_GRANT_MANUAL_REVOCATION_REQUIRED,
+			]);
+		}, 30_000);
+
+		test("a revoked Discord grant returns its fulfillment to PENDING without that event", async () => {
+			const result = await revokeDeliveredFulfillment(
+				BenefitType.DISCORD,
+				"DISCORD",
+			);
+
+			expect(result.status).toBe(BenefitFulfillmentStatus.PENDING);
+			expect(result.events).toEqual([]);
 		}, 30_000);
 	},
 );

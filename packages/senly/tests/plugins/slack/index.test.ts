@@ -214,7 +214,11 @@ describe("slack deliver job", () => {
 
 		const delivered = updates.find((u) => u.patch.status === "DELIVERED");
 		expect(delivered).toBeDefined();
-		expect(delivered?.currentStatuses).toEqual(["PENDING", "FAILED"]);
+		expect([...(delivered?.currentStatuses ?? [])].sort()).toEqual([
+			"FAILED",
+			"PENDING",
+			"REVOCATION_REQUIRED",
+		]);
 		expect(delivered?.patch.external_ref).toBe(INVITE_ID);
 
 		const deliveredEvent = events.find(
@@ -512,26 +516,5 @@ describe("slack deliver job transactions", () => {
 
 		expect(commits).toEqual([]);
 		expect(updates).toEqual([]);
-	});
-});
-
-describe("slack revoke job", () => {
-	it("never throws (Slack Connect invites are not API-revocable)", async () => {
-		const { client } = makeFakeClient();
-		const { ctx } = buildCtx();
-
-		const plugin = slack({ botToken: "xoxb", client });
-		const jobs = plugin.jobs?.() as any;
-
-		await expect(
-			jobs.revoke.handler(
-				{
-					benefitGrantId: GRANT_ID,
-					benefitId: BENEFIT_ID,
-					customerId: CUSTOMER_ID,
-				},
-				ctx,
-			),
-		).resolves.toBeUndefined();
 	});
 });
