@@ -66,7 +66,7 @@ await billing.meterEvents.create({
   `payment.failed` also need `--phone 07XXXXXXXX`, the phone that gets the payment prompt.
 - `npx @senly/cli clocks create` makes a test clock. `clocks advance <clock>` moves its time, `clocks inspect <clock> --wait`
   waits until it is ready, and `clocks pay <clock>` simulates an M-PESA payment. `clocks outcomes add <clock> success,wrong_pin`
-  queues the next payment outcomes.
+  queues the next payment outcomes. `--kind refund` or `--kind payout` queues them for the next refund or payout instead.
 - `npx @senly/cli agents add` writes the Senly skill for coding agents, `agents list` shows which are set up, `agents remove`
   deletes the files, and `agents run "<task>"` hands a billing task to a coding agent.
 - `npx @senly/cli telemetry status` shows whether anonymous usage telemetry is on. `telemetry disable` turns it

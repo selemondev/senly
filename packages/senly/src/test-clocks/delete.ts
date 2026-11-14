@@ -10,6 +10,7 @@ import {
 	CheckoutSessionStatus,
 	EventsEnum,
 	PaymentIntentStatus,
+	PayoutStatus,
 	RefundStatus,
 	SubscriptionStatus,
 } from "@senly/shared";
@@ -40,6 +41,10 @@ import {
 	isReconciliationPending,
 	REVERSAL_FAILURE_CONFIRMED_AT,
 } from "@/core/payments/refund-reversal-claim";
+import {
+	FAILABLE_PAYOUT_STATUSES,
+	isPayoutReconciliationPending,
+} from "@/core/payouts/send-state";
 import type {
 	CheckoutSessionResponse,
 	EventResponse,
@@ -49,6 +54,7 @@ import type {
 import { SUBSCRIPTION_CANCEL_SOURCES } from "@/core/subscriptions/lifecycle";
 import type {
 	PaymentContext,
+	PayoutRecord,
 	TestClockRef,
 	TestClockResponse,
 } from "@/core/types/context";
@@ -59,6 +65,10 @@ const CANCELLATION_REASON = "test_clock_deleted";
 const FAILABLE_REFUND_STATUSES = refundLifecycle.sources({
 	type: "REFUND_FAILED",
 });
+
+const CANCELABLE_TEST_CLOCK_PAYOUT_STATUSES: PayoutStatus[] = [
+	PayoutStatus.PENDING,
+];
 
 export const CANCELABLE_TEST_CLOCK_REFUND_STATUSES: RefundStatus[] = [
 	RefundStatus.PENDING,
@@ -76,12 +86,20 @@ type CanceledRefund = {
 	event: EventResponse;
 };
 
+type CanceledPayout = {
+	payout: PayoutRecord;
+	previousStatus: PayoutStatus;
+	event: EventResponse;
+};
+
 export type TestClockDeletion = {
 	subscriptions: CanceledSubscription[];
 	invoices: VoidedInvoice[];
 	paymentIntents: CanceledInvoicePaymentIntent[];
 	refunds: CanceledRefund[];
 	failedRefunds: (CanceledRefund & { lastError: PaymentError })[];
+	payouts: CanceledPayout[];
+	failedPayouts: (CanceledPayout & { lastError: PaymentError })[];
 	checkoutSessions: {
 		session: CheckoutSessionResponse;
 		event: EventResponse;
@@ -94,7 +112,7 @@ const moneyInFlight = (
 	object: { type: string; id: string },
 ) =>
 	new ApiError(
-		`Test clock '${testClockId}' has money in flight on ${object.type} '${object.id}'. Advance the clock until the payment or refund settles, or pay the invoice, then delete the clock again.`,
+		`Test clock '${testClockId}' has money in flight on ${object.type} '${object.id}'. Advance the clock until the payment, refund or payout settles, or pay the invoice, then delete the clock again.`,
 		"PAYMENT_IN_PROGRESS",
 		409,
 		{
@@ -158,6 +176,8 @@ export const deleteTestClockInTransaction = async (
 		paymentIntents: [],
 		refunds: [],
 		failedRefunds: [],
+		payouts: [],
+		failedPayouts: [],
 		checkoutSessions: [],
 		balanceEvents: [],
 	};
@@ -198,6 +218,28 @@ export const deleteTestClockInTransaction = async (
 		throw moneyInFlight(clock.id, {
 			type: "refund",
 			id: addPrefix("refunds", row.id),
+		});
+	}
+	const unansweredPayouts = new Map<string, string>();
+	for (const row of await findMany("payouts", [
+		onClock,
+		{ field: "status", value: PayoutStatus.PROCESSING },
+	])) {
+		if (
+			isPayoutReconciliationPending({
+				provider_metadata: row.provider_metadata,
+			}) &&
+			(await internalAdapter.findSimulatedResult(
+				clock.id,
+				row.originator_conversation_id,
+			)) === "no_response"
+		) {
+			unansweredPayouts.set(row.id, row.originator_conversation_id);
+			continue;
+		}
+		throw moneyInFlight(clock.id, {
+			type: "payout",
+			id: addPrefix("payouts", row.id),
 		});
 	}
 	await eachById(
@@ -559,6 +601,124 @@ export const deleteTestClockInTransaction = async (
 		},
 	);
 
+	const failUnansweredPayout = async (current: PayoutRecord) => {
+		const reference = unansweredPayouts.get(stripPrefix(current.id));
+		if (
+			!reference ||
+			current.originator_conversation_id !== reference ||
+			!isPayoutReconciliationPending(current)
+		) {
+			throw moneyInFlight(clock.id, { type: "payout", id: current.id });
+		}
+		const lastError = paymentErrorFor(
+			"payout_no_response",
+			now(),
+			null,
+			current.provider,
+		);
+		const payout = await internalAdapter.updatePayoutStatusIfCurrent(
+			current.id,
+			FAILABLE_PAYOUT_STATUSES,
+			{ status: PayoutStatus.FAILED, failed_at: now(), last_error: lastError },
+		);
+		if (!payout) {
+			throw moneyInFlight(clock.id, { type: "payout", id: current.id });
+		}
+		const event = await internalAdapter.createEvent({
+			type: EventsEnum.PAYOUT_FAILED,
+			data: { payout, error: lastError },
+			object_type: "payout",
+			object_id: current.id,
+			api_version: writer.apiVersion,
+			request_id: writer.requestId ?? undefined,
+			idempotency_key: generateEventIdempotencyKey(
+				EventsEnum.PAYOUT_FAILED,
+				`${current.id}:failed`,
+			),
+		});
+		await internalAdapter.createAuditLog({
+			action: AuditAction.UPDATE,
+			object_type: "payout",
+			object_id: current.id,
+			changes: {
+				before: { status: PayoutStatus.PROCESSING },
+				after: { status: PayoutStatus.FAILED, last_error: lastError },
+			},
+			api_version: writer.apiVersion,
+			...writer.audit,
+		});
+		deletion.failedPayouts.push({
+			payout,
+			previousStatus: PayoutStatus.PROCESSING,
+			event,
+			lastError,
+		});
+	};
+
+	await eachById(
+		(after) =>
+			findMany(
+				"payouts",
+				[
+					onClock,
+					{
+						field: "status",
+						value: [PayoutStatus.PENDING, PayoutStatus.PROCESSING],
+						operator: "in",
+					},
+					...afterId(after),
+				],
+				page,
+			),
+		async (row) => {
+			const current = await internalAdapter.lockPayout(row.id);
+			if (current?.status === PayoutStatus.PROCESSING) {
+				await failUnansweredPayout(current);
+				return;
+			}
+			if (current?.status !== PayoutStatus.PENDING) return;
+			const payout = await internalAdapter.updatePayoutStatusIfCurrent(
+				current.id,
+				CANCELABLE_TEST_CLOCK_PAYOUT_STATUSES,
+				{ status: PayoutStatus.CANCELED, canceled_at: now() },
+			);
+			if (!payout) {
+				throw moneyInFlight(clock.id, { type: "payout", id: current.id });
+			}
+			const event = await internalAdapter.createEvent({
+				type: EventsEnum.PAYOUT_CANCELED,
+				data: { payout },
+				object_type: "payout",
+				object_id: row.id,
+				api_version: writer.apiVersion,
+				request_id: writer.requestId ?? undefined,
+				idempotency_key: generateEventIdempotencyKey(
+					EventsEnum.PAYOUT_CANCELED,
+					row.id,
+				),
+			});
+			await internalAdapter.createAuditLog({
+				action: AuditAction.CANCEL,
+				object_type: "payout",
+				object_id: row.id,
+				changes: {
+					before: { status: PayoutStatus.PENDING },
+					after: {
+						status: PayoutStatus.CANCELED,
+						cancellation_reason: CANCELLATION_REASON,
+					},
+				},
+				api_version: writer.apiVersion,
+				...writer.audit,
+			});
+			deletion.payouts.push({
+				payout,
+				previousStatus: PayoutStatus.PENDING,
+				event,
+			});
+		},
+	);
+
 	return deletion;
 };
 
@@ -655,6 +815,63 @@ export const runTestClockDeletionEffects = async (
 								message: lastError.message,
 								code: lastError.code,
 								statusCode: 402,
+							},
+							details: { previousStatus },
+						}),
+					});
+				},
+			},
+		);
+	}
+	for (const { payout, previousStatus, event } of deletion.payouts) {
+		await runPostCommitEffects(
+			{ context },
+			{
+				event,
+				scope: "payout.cancel",
+				task: async () => {
+					emitEvent(context, {
+						type: "payout.canceled",
+						data: buildEventData({
+							domain: "payout",
+							action: "canceled",
+							resource: payout,
+							apiEvent: getApiEventMeta(event),
+							details: {
+								previousStatus,
+								cancellation_reason: CANCELLATION_REASON,
+							},
+						}),
+					});
+				},
+			},
+		);
+	}
+	for (const {
+		payout,
+		previousStatus,
+		event,
+		lastError,
+	} of deletion.failedPayouts) {
+		await runPostCommitEffects(
+			{ context },
+			{
+				event,
+				scope: "payout.failed",
+				task: async () => {
+					emitEvent(context, {
+						type: "payout.failed",
+						data: buildEventData({
+							domain: "payout",
+							action: "failed",
+							outcome: "failed",
+							resource: payout,
+							apiEvent: getApiEventMeta(event),
+							error: {
+								name: "ProviderError",
+								message: lastError.message,
+								code: lastError.code,
+								statusCode: 502,
 							},
 							details: { previousStatus },
 						}),

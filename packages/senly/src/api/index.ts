@@ -245,6 +245,15 @@ import {
 	retrievePaymentReceipt,
 } from "./routes/payment-receipts";
 import {
+	cancelPayout,
+	createPayout,
+	listPayouts,
+	processPayout,
+	requestAccountBalance,
+	retrieveLatestAccountBalance,
+	retrievePayout,
+} from "./routes/payouts";
+import {
 	createPriceTiers,
 	deletePriceTiers,
 	listPriceTiers,
@@ -760,6 +769,15 @@ export const createEndpointTree = (rateLimiters: RateLimiters) => {
 			process: processRefund(rateLimiters),
 			cancel: cancelRefund(rateLimiters),
 		},
+		payouts: {
+			create: createPayout(rateLimiters),
+			retrieve: retrievePayout(rateLimiters),
+			list: listPayouts(rateLimiters),
+			process: processPayout(rateLimiters),
+			cancel: cancelPayout(rateLimiters),
+		},
+		accountBalance: requestAccountBalance(rateLimiters),
+		latestAccountBalance: retrieveLatestAccountBalance(rateLimiters),
 		providers: {
 			daraja: {
 				c2b: {

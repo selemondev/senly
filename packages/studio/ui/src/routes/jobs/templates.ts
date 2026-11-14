@@ -17,6 +17,7 @@ const INITIATION_ATTEMPT =
 const INVOICE = "in_01a13161-78c0-70ee-9531-985d5d9dc9f8";
 const SUBSCRIPTION = "sub_01a134af-ebf7-7160-8999-50d836f675cc";
 const REFUND = "ref_01a13418-ccba-73d8-91e2-0b8f6b0d549b";
+const PAYOUT = "po_01a13a52-6f0e-7c4b-9d21-3b8e5c7f1a90";
 const METER = "mtr_01a13620-5d1e-7a4b-8c3f-2e9b7d6a4c10";
 const ENDPOINT = "we_01a13526-be16-7393-b28c-105d1fb17c23";
 const DELIVERY = "whd_01a135ac-3719-7f2a-953f-48f1a09f76b5";
@@ -224,6 +225,50 @@ export const PAYMENT_TEMPLATES = [
 		data: { type: "refund_status_sweep" },
 	},
 	{
+		id: "payout_initiation",
+		label: "Start payout",
+		name: `payout:initiate:${DARAJA}`,
+		data: {
+			type: "payout_initiation",
+			data: {
+				payout_id: PAYOUT,
+				provider: DARAJA,
+				provider_account_id: PROVIDER_ACCOUNT,
+			},
+		},
+	},
+	{
+		id: "payout_result",
+		label: "Process payout result",
+		name: `payout:result:${DARAJA}`,
+		data: {
+			type: "payout_result",
+			data: {
+				payout_id: PAYOUT,
+				provider: DARAJA,
+				provider_account_id: PROVIDER_ACCOUNT,
+				provider_event_id: `${DARAJA}:AG_20261013_00004a2b1c3d4e5f6a7c`,
+				provider_event_payload_hash: PAYLOAD_HASH,
+				source: "result",
+				result_code: 0,
+				result_description: "The service request is processed successfully.",
+				provider_transaction_id: "TJD4K9M3RZ",
+			},
+		},
+	},
+	{
+		id: "payout_status_check",
+		label: "Check payout status",
+		name: "payout:status_check",
+		data: { type: "payout_status_check", data: { payout_id: PAYOUT } },
+	},
+	{
+		id: "payout_status_sweep",
+		label: "Sweep stale payouts",
+		name: "sweep-stale-payouts",
+		data: { type: "payout_status_sweep" },
+	},
+	{
 		id: "pull_recovery_sweep",
 		label: "Sweep pulled transactions",
 		name: "sweep-pulled-transactions",
@@ -234,6 +279,12 @@ export const PAYMENT_TEMPLATES = [
 		label: "Check ledger conservation",
 		name: "check-ledger-conservation",
 		data: { type: "ledger_conservation_check" },
+	},
+	{
+		id: "revenue_recognition_sweep",
+		label: "Recognize due revenue",
+		name: "sweep-due-revenue-recognition",
+		data: { type: "revenue_recognition_sweep" },
 	},
 	{
 		id: "checkout_session_expiry_sweep",

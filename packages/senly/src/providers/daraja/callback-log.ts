@@ -580,7 +580,7 @@ export const darajaCallbackOutcome = (
 			if (result.duplicate) {
 				return { ...fields, outcome: ProviderCallbackOutcome.DUPLICATE };
 			}
-			if (result.refund_result_queued) {
+			if (result.refund_result_queued || result.payout_result_queued) {
 				return { ...fields, outcome: ProviderCallbackOutcome.RECEIVED };
 			}
 			return {

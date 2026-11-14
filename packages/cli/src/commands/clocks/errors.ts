@@ -169,8 +169,9 @@ const MAPPINGS: Record<
 	}),
 	invalid_test_clock_outcome: (c) => {
 		const allowed = (c.allowed ?? []).map((item) => plain(item));
+		const kind = text(c.kind, "payment");
 		return {
-			message: `Can't queue the ${text(c.kind, "payment")} outcome ${text(c.outcome)}.`,
+			message: `Can't queue the ${kind} outcome ${text(c.outcome)}.`,
 			rows: [["Allowed", allowed.join(", ")]],
 			fix: {
 				text: "Queue an allowed outcome with:",
@@ -180,13 +181,13 @@ const MAPPINGS: Record<
 					"add",
 					id(c),
 					allowed[0] ?? "success",
-					...(c.kind === "refund" ? ["--kind", "refund"] : []),
+					...(kind === "payment" ? [] : ["--kind", kind]),
 				),
 			},
 			data: {
 				outcome: text(c.outcome),
 				allowed,
-				kind: text(c.kind, "payment"),
+				kind,
 			},
 		};
 	},

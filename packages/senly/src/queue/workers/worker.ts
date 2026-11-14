@@ -481,7 +481,7 @@ export const enqueueProviderPaymentResult = async (
 	});
 };
 
-const storedProviderPayload = async (
+export const storedProviderPayload = async (
 	internalAdapter: Pick<InternalAdapter, "findProviderCallbackById">,
 	providerCallbackId: string | undefined,
 	summary: Record<string, unknown>,
@@ -521,7 +521,7 @@ const recoverWorkerPaymentIntentInitiationFailure = async (
 	);
 };
 
-const runWorkerPostCommitEffects = async (
+export const runWorkerPostCommitEffects = async (
 	context: PaymentContext,
 	event?: { id: string } | null,
 	scope?: string,
@@ -536,7 +536,7 @@ const runWorkerPostCommitEffects = async (
 		},
 	);
 };
-const getWorkerApiEventMeta = (
+export const getWorkerApiEventMeta = (
 	event?: {
 		id: string;
 		type: string;
@@ -555,7 +555,7 @@ const getWorkerApiEventMeta = (
 			}
 		: null;
 
-const getWorkerAuditMetadata = (requestId?: string | null) =>
+export const getWorkerAuditMetadata = (requestId?: string | null) =>
 	requestId ? { metadata: { request_id: requestId } } : {};
 
 export const runWorkerResourceTransitionEffects = async (options: {
@@ -713,14 +713,14 @@ const isAutoChargeWithheld = async (
 	);
 };
 
-const runOnRowClock = async <T>(
+export const runOnRowClock = async <T>(
 	internalAdapter: InternalAdapter,
 	testClockId: string | null,
 	fn: () => Promise<T>,
 ): Promise<T> =>
 	runWithClock(await resolveRowClock(internalAdapter, testClockId), fn);
 
-const resolveRowDarajaClient = (
+export const resolveRowDarajaClient = (
 	darajaClientFor: (testClockId: string | null) => DarajaClient,
 	testClockId: string | null,
 ): DarajaClient => {
@@ -734,7 +734,7 @@ const resolveRowDarajaClient = (
 	}
 };
 
-const fireDaraja = <T>(
+export const fireDaraja = <T>(
 	breakers: ProviderCircuitBreakers,
 	testClockId: string | null,
 	call: () => Promise<T>,
@@ -742,7 +742,7 @@ const fireDaraja = <T>(
 	// SAFETY: the breaker's action returns `call()` unchanged, so `fire` resolves to its T.
 	testClockId ? call() : (breakers.darajaFn.fire(call) as Promise<T>);
 
-const holdOnUnreadableSendState = async (
+export const holdOnUnreadableSendState = async (
 	run: () => Promise<unknown>,
 	hold: () => Promise<unknown>,
 ) => {

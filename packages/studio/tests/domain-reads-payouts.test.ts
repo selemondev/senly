@@ -1,0 +1,245 @@
+import { describe, expect, it } from "vitest";
+
+import type { DomainContext } from "../src/lanes/domain";
+import { readPayoutDetail, readPayouts } from "../src/lanes/domain/read";
+import type { PayoutRow } from "../src/lanes/domain/read";
+import { payoutNoticesOf } from "../src/lanes/domain/read";
+import { rejection } from "./support/rejection";
+
+const uuid = (tail: number): string =>
+	`00000000-0000-4000-8000-${String(tail).padStart(12, "0")}`;
+
+const CUSTOMER_UUID = uuid(900);
+const CUSTOMER_ID = `cus_${CUSTOMER_UUID}`;
+
+const row = (tail: number, patch: Partial<PayoutRow> = {}): PayoutRow => ({
+	id: uuid(tail),
+	customer_id: CUSTOMER_UUID,
+	amount: 150_000,
+	currency: "KES",
+	status: "PENDING",
+	phone_number: "254712345678",
+	receiver_party_public_name: null,
+	originator_conversation_id: `orig-${tail}`,
+	conversation_id: null,
+	provider_reference: null,
+	fee: null,
+	provider_metadata: null,
+	last_error: null,
+	description: null,
+	metadata: {},
+	succeeded_at: null,
+	failed_at: null,
+	canceled_at: null,
+	test_clock_id: null,
+	created_at: new Date("2026-11-13T12:00:00.000Z"),
+	updated_at: new Date("2026-11-13T12:05:00.000Z"),
+	...patch,
+});
+
+const contextOver = (rows: PayoutRow[]) => {
+	const calls: unknown[] = [];
+	const customerReads: string[][] = [];
+	const ctx = {
+		adapter: {
+			findMany: async (data: unknown) => {
+				calls.push(data);
+				const { limit, sortBy } = data as {
+					limit: number;
+					sortBy?: { direction: "asc" | "desc" };
+				};
+				const ordered = [...rows].sort((a, b) =>
+					sortBy?.direction === "asc"
+						? a.id.localeCompare(b.id)
+						: b.id.localeCompare(a.id),
+				);
+				return ordered.slice(0, limit);
+			},
+		},
+		internalAdapter: {
+			findCustomersByIds: async (ids: string[]) => {
+				customerReads.push(ids);
+				return [
+					{
+						id: CUSTOMER_ID,
+						first_name: "Ada",
+						last_name: "Lovelace",
+						email: null,
+						phone_number: "254712345678",
+					},
+				];
+			},
+		},
+	} as unknown as DomainContext;
+	return { ctx, calls, customerReads };
+};
+
+describe("readPayouts", () => {
+	it("lists payouts newest first with prefixed ids and the customer's name", async () => {
+		const { ctx, customerReads } = contextOver([
+			row(1),
+			row(2, { status: "SUCCEEDED", provider_reference: "UK12ABC345" }),
+		]);
+
+		const list = await readPayouts(ctx, { limit: 25 });
+
+		expect(list.data.map((payout) => payout.id)).toEqual([
+			`po_${uuid(2)}`,
+			`po_${uuid(1)}`,
+		]);
+		expect(list.data[0]).toMatchObject({
+			customerId: CUSTOMER_ID,
+			customerName: "Ada Lovelace",
+			amount: 150_000,
+			currency: "KES",
+			status: "SUCCEEDED",
+			phoneNumber: "254712345678",
+			providerReference: "UK12ABC345",
+			createdAt: "2026-11-13T12:00:00.000Z",
+		});
+		expect(list.hasMore).toBe(false);
+		expect(customerReads).toEqual([[CUSTOMER_UUID]]);
+	});
+
+	it("filters by customer and status and starts after the cursor", async () => {
+		const { ctx, calls } = contextOver([row(1), row(2), row(3)]);
+
+		await readPayouts(ctx, {
+			limit: 2,
+			customer: CUSTOMER_ID,
+			status: "FAILED",
+			startingAfter: `po_${uuid(3)}`,
+		});
+
+		expect(calls[0]).toMatchObject({
+			model: "payouts",
+			limit: 3,
+			sortBy: { field: "id", direction: "desc" },
+			where: [
+				{ field: "customer_id", value: CUSTOMER_UUID },
+				{ field: "status", value: "FAILED" },
+				{ field: "id", value: uuid(3), operator: "lt" },
+			],
+		});
+	});
+
+	it("flags a payout whose M-PESA result needs reconciliation", async () => {
+		const { ctx } = contextOver([
+			row(1),
+			row(2, { provider_metadata: { reconciliation: { pending: true } } }),
+		]);
+
+		const list = await readPayouts(ctx, { limit: 25 });
+
+		expect(list.data.map((payout) => payout.needsReconciliation)).toEqual([
+			true,
+			false,
+		]);
+	});
+
+	it("reports another page when more payouts exist than the limit", async () => {
+		const { ctx } = contextOver([row(1), row(2), row(3)]);
+
+		const list = await readPayouts(ctx, { limit: 2 });
+
+		expect(list.data).toHaveLength(2);
+		expect(list.hasMore).toBe(true);
+	});
+});
+
+describe("readPayoutDetail", () => {
+	it("maps the failure reason, notices, fee and every timeline time", async () => {
+		const { ctx } = contextOver([
+			row(5, {
+				status: "FAILED",
+				fee: 2_500,
+				conversation_id: "AG_2026",
+				receiver_party_public_name: "254712345678 - ADA LOVELACE",
+				last_error: {
+					code: "PAYOUT_INSUFFICIENT_FUNDS",
+					message: "The B2C account has too little money",
+					action: "Top up the B2C account",
+					timestamp: "2026-11-13T12:03:00.000Z",
+				},
+				provider_metadata: {
+					reconciliation: { pending: true, reason: "result_not_received" },
+				},
+				failed_at: new Date("2026-11-13T12:03:00.000Z"),
+				test_clock_id: uuid(77),
+			}),
+		]);
+
+		const { payout } = await readPayoutDetail(ctx, `po_${uuid(5)}`);
+
+		expect(payout).toMatchObject({
+			id: `po_${uuid(5)}`,
+			status: "FAILED",
+			fee: 2_500,
+			conversationId: "AG_2026",
+			receiverName: "254712345678 - ADA LOVELACE",
+			failedAt: "2026-11-13T12:03:00.000Z",
+			succeededAt: null,
+			canceledAt: null,
+			testClockId: `clock_${uuid(77)}`,
+			updatedAt: "2026-11-13T12:05:00.000Z",
+			notices: [
+				{ kind: "reconciliation_pending", reason: "result_not_received" },
+			],
+		});
+		expect(payout.error).toMatchObject({
+			code: "PAYOUT_INSUFFICIENT_FUNDS",
+			message: "The B2C account has too little money",
+			action: "Top up the B2C account",
+		});
+		expect(payout.error?.customerMessage).toBe(null);
+	});
+
+	it("rejects an id that is not a payout id without reading", async () => {
+		const { ctx, calls } = contextOver([]);
+
+		const error = await rejection(() => readPayoutDetail(ctx, "cn_nope"));
+
+		expect(error.code).toBe("unknown_payout");
+		expect(calls).toEqual([]);
+	});
+
+	it("rejects a payout this instance does not hold", async () => {
+		const { ctx } = contextOver([]);
+
+		const error = await rejection(() =>
+			readPayoutDetail(ctx, `po_${uuid(404)}`),
+		);
+
+		expect(error.code).toBe("unknown_payout");
+	});
+});
+
+describe("payoutNoticesOf", () => {
+	it("flags pending reconciliation with its reason", () => {
+		expect(
+			payoutNoticesOf({ reconciliation: { pending: true, reason: "late" } }),
+		).toEqual([{ kind: "reconciliation_pending", reason: "late" }]);
+	});
+
+	it("flags an unknown initiation outcome", () => {
+		expect(payoutNoticesOf({ initiation_outcome: "unknown" })).toEqual([
+			{ kind: "outcome_unknown", reason: null },
+		]);
+	});
+
+	it("shows both notices when both are set", () => {
+		expect(
+			payoutNoticesOf({
+				initiation_outcome: "unknown",
+				reconciliation: { pending: true },
+			}).map((notice) => notice.kind),
+		).toEqual(["reconciliation_pending", "outcome_unknown"]);
+	});
+
+	it("shows nothing for a settled reconciliation, a known outcome or non-object metadata", () => {
+		expect(payoutNoticesOf({ reconciliation: { pending: false } })).toEqual([]);
+		expect(payoutNoticesOf({ initiation_outcome: "accepted" })).toEqual([]);
+		expect(payoutNoticesOf(null)).toEqual([]);
+		expect(payoutNoticesOf("text")).toEqual([]);
+	});
+});

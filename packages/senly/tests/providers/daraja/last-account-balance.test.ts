@@ -296,7 +296,7 @@ describe("recording from the shared callback route", () => {
 			app,
 		});
 		const context = {
-			internalAdapter: {},
+			internalAdapter: { createEvent: async () => ({ id: "evt_1" }) },
 			options: { redis },
 		} as never;
 		return { context, redis };

@@ -83,6 +83,18 @@ import {
 	selectStaleRefunds,
 } from "@/core/payments/status-sweeper";
 import {
+	handlePayoutInitiation,
+	markPayoutInitiationExhausted,
+} from "@/core/payouts/initiation";
+import {
+	handlePayoutResult,
+	markPayoutResultExhausted,
+} from "@/core/payouts/result";
+import {
+	handlePayoutStatusCheck,
+	sweepStalePayouts,
+} from "@/core/payouts/status";
+import {
 	recordCallbackOutcome,
 	recordPulledTransaction,
 } from "@/core/providers/daraja/callback-log";
@@ -1157,6 +1169,57 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 							deps.context,
 							darajaClientFor,
 						);
+					case "payout_initiation":
+						return handlePayoutInitiation(
+							job.data.data,
+							deps.context,
+							internalAdapter,
+							adapter,
+							apiVersion,
+							breakers,
+							darajaClientFor,
+						).catch(
+							delayWhileBreakerOpen(job, token, REVERSAL_BREAKER_WAIT_CAP_MS),
+						);
+					case "payout_result":
+						return handlePayoutResult(
+							job.data.data,
+							deps.context,
+							internalAdapter,
+							adapter,
+							apiVersion,
+						);
+					case "payout_status_check":
+						return handlePayoutStatusCheck(
+							job.data.data,
+							deps.context,
+							internalAdapter,
+							adapter,
+							darajaClientFor,
+						);
+					case "payout_status_sweep":
+						return sweepStalePayouts(
+							deps.context,
+							internalAdapter,
+							adapter,
+							queues,
+							darajaClientFor,
+							{
+								limit: SCHEDULED_CHECK_BATCH_LIMIT,
+								onError: (payoutId, error) => {
+									createWorkerLog({
+										queue: {
+											queueName: "payment",
+											jobId: job.id ? String(job.id) : null,
+											workerName: "payment-worker",
+										},
+										outcome: "degraded",
+									}).error(error, {
+										idempotency: { scope: "payout.sweep", key: payoutId },
+									});
+								},
+							},
+						);
 					case "status_check":
 						return handlePaymentStatusCheck(
 							job.data.data,
@@ -1519,6 +1582,8 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 			job.data.type !== "payment_initiation" &&
 			job.data.type !== "refund_initiation" &&
 			job.data.type !== "refund_result" &&
+			job.data.type !== "payout_initiation" &&
+			job.data.type !== "payout_result" &&
 			job.data.type !== "callback" &&
 			job.data.type !== "c2b_confirmation_verification" &&
 			job.data.type !== "c2b_transaction_status_verification"
@@ -1567,6 +1632,36 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 					outcome_code: "reversal_result_unapplied",
 					refund_id: job.data.data.refund_id,
 				},
+			);
+			return;
+		}
+
+		if (job.data.type === "payout_result") {
+			await markPayoutResultExhausted(
+				internalAdapter,
+				adapter,
+				job.data.data.payout_id,
+				job.data.data.provider_event_id,
+			);
+			await recordCallbackOutcome(
+				deps.context,
+				job.data.data.provider_callback_id,
+				{
+					outcome: ProviderCallbackOutcome.FAILED,
+					outcome_code: "payout_result_unapplied",
+				},
+			);
+			return;
+		}
+
+		if (job.data.type === "payout_initiation") {
+			await markPayoutInitiationExhausted(
+				deps.context,
+				internalAdapter,
+				adapter,
+				apiVersion,
+				job.data.data.payout_id,
+				err,
 			);
 			return;
 		}

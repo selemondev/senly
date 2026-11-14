@@ -65,6 +65,16 @@ export const domainErrorCodeSchema = z.enum([
 	"credit_note_amount_exceeded",
 	"credit_note_refund_unavailable",
 	"credit_note_refund_not_whole",
+	"unknown_payout",
+	"payout_already_processing",
+	"payout_status_changed",
+	"payout_recipient_missing",
+	"payout_amount_not_whole",
+	"payout_initiator_not_configured",
+	"payout_balance_insufficient",
+	"payout_not_authorized",
+	"payout_amount_above_limit",
+	"payout_daily_limit_exceeded",
 	"unknown_subscription",
 	"subscription_status_changed",
 	"subscription_already_canceled",
@@ -3031,6 +3041,162 @@ export const creditNoteCreateInputSchema = z
 	);
 export type CreditNoteCreateInput = z.input<typeof creditNoteCreateInputSchema>;
 
+export const payoutIdSchema = z
+	.string()
+	.regex(
+		/^po_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
+		"Expected a payout id of the form po_<uuid>",
+	);
+
+export const payoutStatusSchema = z.enum([
+	"PENDING",
+	"PROCESSING",
+	"SUCCEEDED",
+	"FAILED",
+	"CANCELED",
+]);
+export type PayoutStatus = z.infer<typeof payoutStatusSchema>;
+
+export const PAYOUT_DESCRIPTION_MIN = 2;
+export const PAYOUT_DESCRIPTION_MAX = 100;
+export const PAYOUT_AMOUNT_MAX = 2_147_483_647;
+export const PAYOUT_FLOAT_ACCOUNT = "Utility Account";
+
+export const payoutSummarySchema = z.object({
+	id: z.string(),
+	customerId: z.string(),
+	customerName: z.string().nullable(),
+	amount: z.number().int(),
+	currency: z.string(),
+	status: payoutStatusSchema,
+	phoneNumber: z.string(),
+	receiverName: z.string().nullable(),
+	providerReference: z.string().nullable(),
+	description: z.string().nullable(),
+	needsReconciliation: z.boolean().default(false),
+	createdAt: z.string(),
+});
+export type PayoutSummary = z.infer<typeof payoutSummarySchema>;
+
+export const payoutListSchema = z.object({
+	data: z.array(payoutSummarySchema),
+	hasMore: z.boolean(),
+});
+export type PayoutList = z.infer<typeof payoutListSchema>;
+
+export const payoutNoticeKindSchema = z.enum([
+	"reconciliation_pending",
+	"outcome_unknown",
+]);
+export type PayoutNoticeKind = z.infer<typeof payoutNoticeKindSchema>;
+
+export const payoutNoticeSchema = z.object({
+	kind: payoutNoticeKindSchema,
+	reason: z.string().nullable(),
+});
+export type PayoutNotice = z.infer<typeof payoutNoticeSchema>;
+
+export const payoutDetailSchema = z.object({
+	payout: payoutSummarySchema.extend({
+		originatorConversationId: z.string(),
+		conversationId: z.string().nullable(),
+		fee: z.number().int().nullable(),
+		error: paymentErrorSchema.nullable(),
+		notices: z.array(payoutNoticeSchema),
+		testClockId: z.string().nullable(),
+		providerMetadata: z.unknown(),
+		metadata: z.unknown(),
+		succeededAt: z.string().nullable(),
+		failedAt: z.string().nullable(),
+		canceledAt: z.string().nullable(),
+		updatedAt: z.string(),
+	}),
+});
+export type PayoutDetail = z.infer<typeof payoutDetailSchema>;
+
+export const payoutListQuerySchema = z
+	.object({
+		limit: z
+			.number()
+			.int()
+			.min(1)
+			.max(DOMAIN_LIST_LIMIT_MAX)
+			.default(DOMAIN_LIST_LIMIT_DEFAULT),
+		startingAfter: payoutIdSchema.optional(),
+		endingBefore: payoutIdSchema.optional(),
+		customer: customerIdSchema.optional(),
+		status: payoutStatusSchema.optional(),
+	})
+	.refine(
+		(query) =>
+			query.startingAfter === undefined || query.endingBefore === undefined,
+		{ message: "startingAfter and endingBefore are mutually exclusive" },
+	);
+export type PayoutListQuery = z.infer<typeof payoutListQuerySchema>;
+export type PayoutListQueryInput = z.input<typeof payoutListQuerySchema>;
+
+export const encodePayoutListQuery = (query: PayoutListQueryInput): string => {
+	const params = new URLSearchParams();
+	if (query.limit !== undefined) params.set("limit", String(query.limit));
+	if (query.startingAfter !== undefined) {
+		params.set("starting_after", query.startingAfter);
+	}
+	if (query.endingBefore !== undefined) {
+		params.set("ending_before", query.endingBefore);
+	}
+	if (query.customer !== undefined) params.set("customer", query.customer);
+	if (query.status !== undefined) params.set("status", query.status);
+	return params.toString();
+};
+
+export const decodePayoutListQuery = (
+	params: URLSearchParams,
+): z.ZodSafeParseResult<PayoutListQuery> => {
+	const limit = params.get("limit");
+	return payoutListQuerySchema.safeParse({
+		limit: limit === null ? undefined : Number(limit),
+		startingAfter: params.get("starting_after") ?? undefined,
+		endingBefore: params.get("ending_before") ?? undefined,
+		customer: params.get("customer") ?? undefined,
+		status: params.get("status") ?? undefined,
+	});
+};
+
+export const payoutCreateInputSchema = z.object({
+	customerId: customerIdSchema,
+	amount: z.number().int().positive().max(PAYOUT_AMOUNT_MAX),
+	description: z
+		.string()
+		.trim()
+		.min(PAYOUT_DESCRIPTION_MIN)
+		.max(PAYOUT_DESCRIPTION_MAX)
+		.optional(),
+	idempotencyKey: z.string().trim().min(1).max(255),
+});
+export type PayoutCreateInput = z.input<typeof payoutCreateInputSchema>;
+
+export const accountBalanceSnapshotSchema = z.object({
+	readAt: z.string().nullable(),
+	completedAt: z.string().nullable(),
+	accounts: z.array(
+		z.object({
+			name: z.string(),
+			currency: z.string(),
+			available: z.number().int(),
+		}),
+	),
+});
+export type AccountBalanceSnapshot = z.infer<
+	typeof accountBalanceSnapshotSchema
+>;
+
+export const accountBalanceRequestedSchema = z.object({
+	requestedAt: z.string(),
+});
+export type AccountBalanceRequested = z.infer<
+	typeof accountBalanceRequestedSchema
+>;
+
 export const invoiceCreateInputSchema = invoiceCreateRequestSchema;
 export type InvoiceCreateInput = z.infer<typeof invoiceCreateInputSchema>;
 export type InvoiceCreateInputDraft = z.input<typeof invoiceCreateInputSchema>;
@@ -3982,6 +4148,13 @@ export const domainOpSchema = z.enum([
 	"credit_notes.retrieve",
 	"credit_notes.create",
 	"credit_notes.void",
+	"payouts.balance",
+	"payouts.request_balance",
+	"payouts.list",
+	"payouts.retrieve",
+	"payouts.create",
+	"payouts.process",
+	"payouts.cancel",
 	"subscriptions.list",
 	"subscriptions.get",
 	"subscriptions.cancel",

@@ -15,6 +15,8 @@ import {
 } from "@/core/invariants";
 import type { DBAdapter, DBTransactionAdapter } from "@/core/types/db/adapter";
 
+import { PAYOUT_FEE_SOURCE, PAYOUT_SOURCE } from "./postings";
+
 const findSuspectGroups = async (
 	adapter: DBAdapter | DBTransactionAdapter,
 ): Promise<Set<string>> => {
@@ -420,6 +422,86 @@ const checkDeferredRevenue = async (
 	];
 };
 
+const sumPaidPayouts = async (
+	adapter: DBAdapter | DBTransactionAdapter,
+	field: "amount" | "fee",
+) => {
+	const groups = await getAdapterOperations(adapter).sumBy(
+		"payouts",
+		"currency",
+		field,
+		[
+			{
+				field: field === "fee" ? "fee" : "succeeded_at",
+				value: null,
+				operator: "ne",
+			},
+		],
+	);
+	return groups.reduce((total, group) => total + Number(group.sum), 0);
+};
+
+const checkPayoutPostings = async (
+	adapter: DBAdapter | DBTransactionAdapter,
+): Promise<Violation[]> => {
+	const violations: Violation[] = [];
+	const payouts = await readBetweenEqualReads(
+		() => sumPaidPayouts(adapter, "amount"),
+		() =>
+			sumLedger(adapter, [
+				{ field: "sourceType", value: PAYOUT_SOURCE },
+				{ field: "direction", value: LedgerDirection.DEBIT },
+				{
+					field: "account",
+					value: [
+						LedgerAccount.PAYOUTS_PAYABLE,
+						LedgerAccount.CUSTOMER_BALANCE,
+					],
+					operator: "in",
+				},
+			]),
+	);
+	if (!payouts) {
+		violations.push(unstableReads("I15_PAYOUTS_POSTED"));
+	} else if (payouts.operational !== payouts.posted) {
+		violations.push({
+			invariant: "I15_PAYOUTS_POSTED",
+			severity: "CRITICAL",
+			detail:
+				"paid payouts and payout postings disagree: a payout is posted twice, posted without being paid, or paid without a posting",
+			evidence: {
+				paidOperational: payouts.operational,
+				paidPosted: payouts.posted,
+			},
+		});
+	}
+
+	const fees = await readBetweenEqualReads(
+		() => sumPaidPayouts(adapter, "fee"),
+		() =>
+			sumLedger(adapter, [
+				{ field: "sourceType", value: PAYOUT_FEE_SOURCE },
+				{ field: "direction", value: LedgerDirection.DEBIT },
+				{ field: "account", value: LedgerAccount.MPESA_FEES },
+			]),
+	);
+	if (!fees) {
+		violations.push(unstableReads("I16_PAYOUT_FEES_POSTED"));
+	} else if (fees.operational !== fees.posted) {
+		violations.push({
+			invariant: "I16_PAYOUT_FEES_POSTED",
+			severity: "CRITICAL",
+			detail:
+				"payout fees and fee postings disagree: a fee is posted twice, posted without a payout, or recorded without a posting",
+			evidence: {
+				feesOperational: fees.operational,
+				feesPosted: fees.posted,
+			},
+		});
+	}
+	return violations;
+};
+
 export const checkLedgerConservation = async (
 	adapter: DBAdapter | DBTransactionAdapter,
 ): Promise<Violation[]> => {
@@ -439,5 +521,6 @@ export const checkLedgerConservation = async (
 		...(await checkPaymentPostings(adapter)),
 		...(await checkCustomerBalancePostings(adapter)),
 		...(await checkDeferredRevenue(adapter)),
+		...(await checkPayoutPostings(adapter)),
 	];
 };

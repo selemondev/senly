@@ -42,9 +42,13 @@ import {
 	providerCallbackIdField,
 	transactionStatusResultFields,
 } from "@/core/payments/provider-metadata";
+import { publishAccountBalanceUpdated } from "@/core/payouts/account-balance-event";
 import {
 	enqueuePaymentCallback,
+	enqueuePayoutResult,
+	enqueuePayoutStatusCheck,
 	enqueueRefundResult,
+	payoutStatusResultJobId,
 	refundStatusResultJobId,
 } from "@/core/queue/queues/jobs";
 import type {
@@ -86,7 +90,10 @@ import {
 	DARAJA_PROVIDER_ACCOUNT_ID,
 } from "./idempotency";
 import { findIssuedRequest, type IssuedRequest } from "./issued-requests";
-import { recordLastAccountBalance } from "./last-account-balance";
+import {
+	recordB2CAccountFunds,
+	recordLastAccountBalance,
+} from "./last-account-balance";
 import { findReversalRequest } from "./reversal-requests";
 import {
 	c2bConflictEvidence,
@@ -147,6 +154,8 @@ export type ProcessDarajaCallbackResult =
 			c2b_payer_msisdn?: string;
 			refund_id?: string;
 			refund_result_queued?: boolean;
+			payout_id?: string;
+			payout_result_queued?: boolean;
 			provider_event_record_id?: string;
 			result: ParsedTransactionStatusResult;
 			rejection?: TransactionStatusResultRejection;
@@ -156,6 +165,7 @@ export type ProcessDarajaCallbackResult =
 			received: true;
 			matched: boolean;
 			interim: boolean;
+			payout_id?: string;
 			result: ParsedB2CResult;
 			rejection?: "conversation_mismatch";
 	  }
@@ -163,6 +173,7 @@ export type ProcessDarajaCallbackResult =
 			kind: "b2c_timeout";
 			received: true;
 			matched: true;
+			payout_id?: string;
 			originator_conversation_id: string;
 	  }
 	| {
@@ -1065,6 +1076,70 @@ export const processTransactionStatusResult = async (
 		};
 	}
 
+	const queriedPayout = issuedQuery.original_conversation_id
+		? await context.internalAdapter.findPayoutByOriginatorConversationId(
+				issuedQuery.original_conversation_id,
+			)
+		: null;
+	if (queriedPayout) {
+		const payoutResultCode = payoutResultCodeFromStatus(
+			result.transaction_status,
+			result.result_code,
+		);
+		const payoutResultQueued = Boolean(
+			result.result_code === 0 &&
+			context.internalQueues &&
+			payoutResultCode !== null,
+		);
+		if (payoutResultQueued && context.internalQueues) {
+			const rawResult = {
+				...result,
+				callback: body as Record<string, unknown>,
+			};
+			const providerEventId = hashProviderPayload({
+				provider: PaymentProviders.DARAJA,
+				kind: "payout.status",
+				original_conversation_id: issuedQuery.original_conversation_id,
+				transaction_status: result.transaction_status,
+			});
+			const queuedResult = await enqueuePayoutResult(
+				context.internalQueues,
+				{
+					payout_id: queriedPayout.id,
+					provider: PaymentProviders.DARAJA,
+					provider_account_id: DARAJA_PROVIDER_ACCOUNT_ID,
+					provider_event_id: providerEventId,
+					provider_event_payload_hash: hashProviderPayload(rawResult),
+					source: "status",
+					result_code: payoutResultCode ?? result.result_code,
+					result_description: result.result_desc,
+					provider_transaction_id: result.receipt_no ?? result.transaction_id,
+					paid_amount: result.amount,
+					...providerCallbackIdField(options?.providerCallbackId),
+				},
+				{
+					jobId: payoutStatusResultJobId(
+						providerEventId,
+						result.originator_conversation_id,
+					),
+				},
+			);
+			await recordRepeatedDelivery(
+				context,
+				context.internalQueues.payment,
+				queuedResult.id,
+				options?.providerCallbackId,
+			);
+		}
+		return {
+			received: true as const,
+			matched: true,
+			payout_id: queriedPayout.id,
+			payout_result_queued: payoutResultQueued,
+			result,
+		};
+	}
+
 	const queriedRefund = issuedQuery.original_conversation_id
 		? await context.internalAdapter.findRefundByProviderReference(
 				issuedQuery.original_conversation_id,
@@ -1627,11 +1702,24 @@ const refuseConversationMismatch = (
 		},
 	);
 
-const processB2CResult = (
-	context: Pick<PaymentContext, "logger">,
+const payoutResultCodeFromStatus = (
+	transactionStatus: string | undefined,
+	resultCode: number | string,
+): number | string | null => {
+	const mapped = mapDarajaTransactionStatus(transactionStatus);
+	if (mapped === TransactionStatus.COMPLETED) return 0;
+	if (mapped === TransactionStatus.FAILED) {
+		return transactionStatus ?? resultCode;
+	}
+	return null;
+};
+
+const processB2CResult = async (
+	context: PaymentContext & { requestId?: string },
 	issued: IssuedRequest,
 	body: unknown,
-): ProcessDarajaCallbackResult => {
+	options?: Pick<DarajaCallbackOptions, "providerCallbackId">,
+): Promise<ProcessDarajaCallbackResult> => {
 	const result = parseB2CResult(body);
 	if (
 		issued.conversation_id &&
@@ -1652,17 +1740,77 @@ const processB2CResult = (
 		};
 	}
 
+	const interim = result.result_type !== 0;
+	if (interim) {
+		return {
+			kind: "b2c_result",
+			received: true,
+			matched: true,
+			interim,
+			result,
+		};
+	}
+
+	const floatRecorded = await recordB2CAccountFunds(
+		context.options.redis,
+		result,
+	);
+	if (floatRecorded) {
+		await publishAccountBalanceUpdated(context, floatRecorded);
+	}
+
+	const payout =
+		await context.internalAdapter.findPayoutByOriginatorConversationId(
+			result.originator_conversation_id,
+		);
+	if (payout && context.internalQueues) {
+		const providerEventId = hashProviderPayload({
+			provider: PaymentProviders.DARAJA,
+			kind: "payout.result",
+			originator_conversation_id: result.originator_conversation_id,
+			result_code: result.result_code,
+		});
+		const queued = await enqueuePayoutResult(context.internalQueues, {
+			payout_id: payout.id,
+			provider: PaymentProviders.DARAJA,
+			provider_account_id: DARAJA_PROVIDER_ACCOUNT_ID,
+			provider_event_id: providerEventId,
+			provider_event_payload_hash: hashProviderPayload({
+				...result,
+				callback: body as Record<string, unknown>,
+			}),
+			source: "result",
+			result_code: result.result_code,
+			result_description: result.result_desc,
+			provider_transaction_id: result.transaction_receipt,
+			paid_amount: result.amount,
+			receiver_party_public_name: result.receiver_party_public_name,
+			utility_account_funds: result.utility_account_funds,
+			working_account_funds: result.working_account_funds,
+			charges_paid_account_funds: result.charges_paid_account_funds,
+			completed_at: result.completed_at,
+			...providerCallbackIdField(options?.providerCallbackId),
+		});
+		await recordRepeatedDelivery(
+			context,
+			context.internalQueues.payment,
+			queued.id,
+			options?.providerCallbackId,
+		);
+	}
+
 	return {
 		kind: "b2c_result",
 		received: true,
 		matched: true,
-		interim: result.result_type !== 0,
+		interim,
+		...(payout ? { payout_id: payout.id } : {}),
 		result,
 	};
 };
 
 const processAccountBalanceResult = async (
-	context: Pick<PaymentContext, "logger" | "options">,
+	context: PaymentContext & { requestId?: string },
 	issued: IssuedRequest,
 	body: unknown,
 ): Promise<ProcessDarajaCallbackResult> => {
@@ -1690,7 +1838,12 @@ const processAccountBalanceResult = async (
 
 	const interim = result.result_type !== 0;
 	if (result.success && !interim) {
-		await recordLastAccountBalance(context.options.redis, app, result);
+		const recorded = await recordLastAccountBalance(
+			context.options.redis,
+			app,
+			result,
+		);
+		await publishAccountBalanceUpdated(context, recorded);
 	}
 	return {
 		kind: "account_balance_result",
@@ -1703,14 +1856,15 @@ const processAccountBalanceResult = async (
 };
 
 const processIssuedResult = async (
-	context: Pick<PaymentContext, "options" | "logger">,
+	context: PaymentContext & { requestId?: string },
 	body: unknown,
+	options?: Pick<DarajaCallbackOptions, "providerCallbackId">,
 ): Promise<ProcessDarajaCallbackResult | null> => {
 	const { originator_conversation_id } = parseTransactionStatusResultBody(body);
 	const issued = await issuedRequestFor(context, originator_conversation_id);
 	switch (issued?.kind) {
 		case "b2c":
-			return processB2CResult(context, issued, body);
+			return processB2CResult(context, issued, body, options);
 		case "account_balance":
 			return processAccountBalanceResult(context, issued, body);
 		default:
@@ -1728,7 +1882,10 @@ const timeoutBodySchema = z.object({
 });
 
 const processIssuedTimeout = async (
-	context: Pick<PaymentContext, "options">,
+	context: Pick<
+		PaymentContext,
+		"options" | "internalAdapter" | "internalQueues"
+	>,
 	body: unknown,
 ): Promise<ProcessDarajaCallbackResult | null> => {
 	const parsed = timeoutBodySchema.safeParse(body);
@@ -1738,13 +1895,24 @@ const processIssuedTimeout = async (
 	if (!originatorConversationId) return null;
 	const issued = await issuedRequestFor(context, originatorConversationId);
 	switch (issued?.kind) {
-		case "b2c":
+		case "b2c": {
+			const payout =
+				await context.internalAdapter.findPayoutByOriginatorConversationId(
+					originatorConversationId,
+				);
+			if (payout && context.internalQueues) {
+				await enqueuePayoutStatusCheck(context.internalQueues, {
+					payout_id: payout.id,
+				});
+			}
 			return {
 				kind: "b2c_timeout",
 				received: true,
 				matched: true,
+				...(payout ? { payout_id: payout.id } : {}),
 				originator_conversation_id: originatorConversationId,
 			};
+		}
 		case "account_balance":
 			return {
 				kind: "account_balance_timeout",
@@ -1773,7 +1941,7 @@ export const processDarajaCallback = async (
 			};
 		}
 		case "result": {
-			const issued = await processIssuedResult(context, body);
+			const issued = await processIssuedResult(context, body, options);
 			if (issued) return issued;
 
 			const parsed = parseTransactionStatusResultBody(body);

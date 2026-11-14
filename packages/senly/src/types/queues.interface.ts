@@ -83,6 +83,35 @@ export interface RefundReversalStatusCheckJobData {
 	refund_id: string;
 }
 
+export interface PayoutInitiationJobData {
+	payout_id: string;
+	provider: PaymentProvider;
+	provider_account_id: string;
+}
+
+export interface PayoutResultJobData {
+	payout_id: string;
+	provider: PaymentProvider;
+	provider_account_id: string;
+	provider_event_id: string;
+	provider_event_payload_hash: string;
+	source: "result" | "status";
+	result_code: number | string;
+	result_description: string;
+	provider_transaction_id?: string;
+	paid_amount?: number;
+	receiver_party_public_name?: string;
+	utility_account_funds?: number;
+	working_account_funds?: number;
+	charges_paid_account_funds?: number;
+	completed_at?: number;
+	provider_callback_id?: string;
+}
+
+export interface PayoutStatusCheckJobData {
+	payout_id: string;
+}
+
 export interface C2BConfirmationVerificationJobData {
 	transaction_id: string;
 	transaction_time: string;
@@ -111,6 +140,7 @@ export type PaymentJobData =
 	| { type: "status_check"; data: PaymentStatusCheckJobData }
 	| { type: "status_poll" }
 	| { type: "refund_status_sweep" }
+	| { type: "payout_status_sweep" }
 	| { type: "pull_recovery_sweep" }
 	| { type: "ledger_conservation_check" }
 	| { type: "revenue_recognition_sweep" }
@@ -120,6 +150,9 @@ export type PaymentJobData =
 	| { type: "retention_purge" }
 	| { type: "refund_initiation"; data: RefundInitiationJobData }
 	| { type: "refund_result"; data: RefundResultJobData }
+	| { type: "payout_initiation"; data: PayoutInitiationJobData }
+	| { type: "payout_result"; data: PayoutResultJobData }
+	| { type: "payout_status_check"; data: PayoutStatusCheckJobData }
 	| {
 			type: "refund_reversal_status_check";
 			data: RefundReversalStatusCheckJobData;

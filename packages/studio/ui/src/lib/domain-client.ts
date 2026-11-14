@@ -1,6 +1,8 @@
 import type * as z from "zod";
 
 import {
+	accountBalanceRequestedSchema,
+	accountBalanceSnapshotSchema,
 	benefitDeletedSchema,
 	benefitDetailSchema,
 	benefitGrantDetailSchema,
@@ -44,6 +46,7 @@ import {
 	encodePaymentIntentListQuery,
 	encodePaymentLinkListQuery,
 	encodePaymentMethodListQuery,
+	encodePayoutListQuery,
 	encodePriceListQuery,
 	encodeProductListQuery,
 	encodeLedgerFindingListQuery,
@@ -72,6 +75,8 @@ import {
 	paymentMethodDeletedSchema,
 	paymentMethodDetailSchema,
 	paymentMethodListSchema,
+	payoutDetailSchema,
+	payoutListSchema,
 	priceArchivedSchema,
 	priceCreateResultSchema,
 	priceDetailSchema,
@@ -106,6 +111,8 @@ import {
 	webhookEndpointSecretSchema,
 } from "../../../src/lanes/domain/contract";
 import type {
+	AccountBalanceRequested,
+	AccountBalanceSnapshot,
 	BenefitCreateInput,
 	BenefitDeleted,
 	BenefitDetail,
@@ -184,6 +191,10 @@ import type {
 	PaymentMethodList,
 	PaymentMethodListQueryInput,
 	PaymentMethodUpdateInput,
+	PayoutCreateInput,
+	PayoutDetail,
+	PayoutList,
+	PayoutListQueryInput,
 	PriceArchived,
 	PriceCreateInputDraft,
 	PriceCreateResult,
@@ -538,6 +549,19 @@ export type DomainClient = {
 		signal?: AbortSignal,
 	): Promise<CreditNoteDetail>;
 	voidCreditNote(id: string, signal?: AbortSignal): Promise<CreditNoteDetail>;
+	listPayouts(
+		query: PayoutListQueryInput,
+		signal?: AbortSignal,
+	): Promise<PayoutList>;
+	getPayout(id: string, signal?: AbortSignal): Promise<PayoutDetail>;
+	createPayout(
+		input: PayoutCreateInput,
+		signal?: AbortSignal,
+	): Promise<PayoutDetail>;
+	processPayout(id: string, signal?: AbortSignal): Promise<PayoutDetail>;
+	cancelPayout(id: string, signal?: AbortSignal): Promise<PayoutDetail>;
+	getAccountBalance(signal?: AbortSignal): Promise<AccountBalanceSnapshot>;
+	requestAccountBalance(signal?: AbortSignal): Promise<AccountBalanceRequested>;
 	listSubscriptions(
 		query: SubscriptionListQueryInput,
 		signal?: AbortSignal,
@@ -747,6 +771,8 @@ export const createDomainClient = (
 		`${DOMAIN_LANE_BASE}/test-clocks/${encodeURIComponent(id)}`;
 	const paymentMethodPath = (id: string): string =>
 		`${DOMAIN_LANE_BASE}/payment-methods/${encodeURIComponent(id)}`;
+	const payoutPath = (id: string): string =>
+		`${DOMAIN_LANE_BASE}/payouts/${encodeURIComponent(id)}`;
 	const benefitPath = (id: string): string =>
 		`${DOMAIN_LANE_BASE}/benefits/${encodeURIComponent(id)}`;
 
@@ -1275,6 +1301,42 @@ export const createDomainClient = (
 			request(`${creditNotePath(id)}/void`, creditNoteDetailSchema, signal, {
 				method: "POST",
 			}),
+		listPayouts: (query, signal) => {
+			const encoded = encodePayoutListQuery(query);
+			return request(
+				`${DOMAIN_LANE_BASE}/payouts${encoded === "" ? "" : `?${encoded}`}`,
+				payoutListSchema,
+				signal,
+			);
+		},
+		getPayout: (id, signal) =>
+			request(payoutPath(id), payoutDetailSchema, signal),
+		createPayout: (input, signal) =>
+			request(`${DOMAIN_LANE_BASE}/payouts`, payoutDetailSchema, signal, {
+				method: "POST",
+				body: input,
+			}),
+		processPayout: (id, signal) =>
+			request(`${payoutPath(id)}/process`, payoutDetailSchema, signal, {
+				method: "POST",
+			}),
+		cancelPayout: (id, signal) =>
+			request(`${payoutPath(id)}/cancel`, payoutDetailSchema, signal, {
+				method: "POST",
+			}),
+		getAccountBalance: (signal) =>
+			request(
+				`${DOMAIN_LANE_BASE}/payouts/balance`,
+				accountBalanceSnapshotSchema,
+				signal,
+			),
+		requestAccountBalance: (signal) =>
+			request(
+				`${DOMAIN_LANE_BASE}/payouts/balance`,
+				accountBalanceRequestedSchema,
+				signal,
+				{ method: "POST" },
+			),
 		listSubscriptions: (query, signal) => {
 			const encoded = encodeSubscriptionListQuery(query);
 			return request(

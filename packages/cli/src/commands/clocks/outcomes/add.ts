@@ -13,7 +13,7 @@ import {
 	working,
 } from "../app";
 
-const KINDS = ["payment", "refund"] as const;
+const KINDS = ["payment", "refund", "payout"] as const;
 type Kind = (typeof KINDS)[number];
 
 const isKind = (value: string): value is Kind =>
@@ -21,7 +21,7 @@ const isKind = (value: string): value is Kind =>
 
 export default defineCommand({
 	name: "add",
-	summary: "Queue outcomes for the next payments or refunds",
+	summary: "Queue outcomes for the next payments, refunds or payouts",
 	args: {
 		...clockArg,
 		outcomes: {
@@ -36,15 +36,16 @@ export default defineCommand({
 			type: "string",
 			hint: "<NAME>",
 			default: "payment",
-			summary: "Set what the outcomes apply to: payment or refund",
+			summary: "Set what the outcomes apply to: payment, refund or payout",
 		},
 	},
 	examples: [
 		"npx @senly/cli clocks outcomes add clock_1 insufficient_funds,success",
 		"npx @senly/cli clocks outcomes add clock_1 success --kind refund",
+		"npx @senly/cli clocks outcomes add clock_1 insufficient_funds --kind payout",
 	],
 	notes: [
-		"The next simulated payments or refunds on the test clock take these outcomes in order.",
+		"The next simulated payments, refunds or payouts on the test clock take these outcomes in order.",
 	],
 	context: ["billing-file", "app"],
 	result: t.object({
@@ -58,7 +59,7 @@ export default defineCommand({
 			throw new CliError({
 				reason: "invalid_kind",
 				message: `Can't use --kind ${kind}.`,
-				rows: [["Expected", KINDS.join(" or ")]],
+				rows: [["Expected", "payment, refund or payout"]],
 				fix: {
 					text: "Queue refund outcomes with:",
 					command: cli(

@@ -21,6 +21,7 @@ import {
 	decodePaymentIntentListQuery,
 	decodePaymentLinkListQuery,
 	decodePaymentMethodListQuery,
+	decodePayoutListQuery,
 	decodePriceListQuery,
 	decodeProductListQuery,
 	decodeLedgerFindingListQuery,
@@ -40,6 +41,7 @@ import {
 	paymentIntentListQuerySchema,
 	paymentLinkListQuerySchema,
 	paymentMethodListQuerySchema,
+	payoutListQuerySchema,
 	priceIdSchema,
 	priceListQuerySchema,
 	priceUpdateInputSchema,
@@ -58,6 +60,8 @@ import {
 	subscriptionListQuerySchema,
 } from "./contract";
 import type {
+	AccountBalanceRequested,
+	AccountBalanceSnapshot,
 	BenefitDeleted,
 	BenefitDetail,
 	BenefitGrantDetail,
@@ -116,6 +120,9 @@ import type {
 	PaymentMethodDetail,
 	PaymentMethodList,
 	PaymentMethodListQueryInput,
+	PayoutDetail,
+	PayoutList,
+	PayoutListQueryInput,
 	PriceArchived,
 	PriceCreateResult,
 	PriceDetail,
@@ -197,6 +204,8 @@ import {
 	readPaymentLinks,
 	readPaymentMethodDetail,
 	readPaymentMethods,
+	readPayoutDetail,
+	readPayouts,
 	readPriceDetail,
 	readPrices,
 	readProductDetail,
@@ -237,6 +246,11 @@ import {
 	creditPaymentIntentBalance,
 	creditReceipt,
 	voidCreditNote,
+	createPayout,
+	processPayout,
+	cancelPayout,
+	readAccountBalance,
+	requestAccountBalance,
 	customerState,
 	createInvoice,
 	createPaymentMethod,
@@ -459,6 +473,13 @@ export type DomainLane = {
 	getCreditNote(creditNoteId: string): Promise<CreditNoteDetail>;
 	createCreditNote(input: unknown): Promise<CreditNoteDetail>;
 	voidCreditNote(creditNoteId: string): Promise<CreditNoteDetail>;
+	listPayouts(query: PayoutListQueryInput): Promise<PayoutList>;
+	getPayout(payoutId: string): Promise<PayoutDetail>;
+	createPayout(input: unknown): Promise<PayoutDetail>;
+	processPayout(payoutId: string): Promise<PayoutDetail>;
+	cancelPayout(payoutId: string): Promise<PayoutDetail>;
+	getAccountBalance(): Promise<AccountBalanceSnapshot>;
+	requestAccountBalance(): Promise<AccountBalanceRequested>;
 	listSubscriptions(
 		query: SubscriptionListQueryInput,
 	): Promise<SubscriptionList>;
@@ -987,6 +1008,30 @@ export const createDomainLane = (input: {
 			voidCreditNote(callables(), creditNoteId, (id) =>
 				run((ctx) => readCreditNoteDetail(ctx, id)),
 			),
+		listPayouts: (query) => {
+			const parsed = payoutListQuerySchema.safeParse(query);
+			if (!parsed.success) {
+				return Promise.reject(
+					invalidQuery(parsed.error, "the payout query could not be parsed."),
+				);
+			}
+			return run((ctx) => readPayouts(ctx, parsed.data));
+		},
+		getPayout: (payoutId) => run((ctx) => readPayoutDetail(ctx, payoutId)),
+		createPayout: async (payload) =>
+			createPayout(callables(), payload, (id) =>
+				run((ctx) => readPayoutDetail(ctx, id)),
+			),
+		processPayout: async (payoutId) =>
+			processPayout(callables(), payoutId, (id) =>
+				run((ctx) => readPayoutDetail(ctx, id)),
+			),
+		cancelPayout: async (payoutId) =>
+			cancelPayout(callables(), payoutId, (id) =>
+				run((ctx) => readPayoutDetail(ctx, id)),
+			),
+		getAccountBalance: async () => readAccountBalance(callables()),
+		requestAccountBalance: async () => requestAccountBalance(callables()),
 		listSubscriptions: (query) => {
 			const parsed = subscriptionListQuerySchema.safeParse(query);
 			if (!parsed.success) {
@@ -1224,6 +1269,11 @@ const INVOICE_LINE_DETAIL_PATH = `${INVOICE_LINES_PATH}/${ID_SEGMENT}`;
 const CREDIT_NOTES_PATH = `${DOMAIN_LANE_BASE}/credit-notes`;
 const CREDIT_NOTE_DETAIL_PATH = `${CREDIT_NOTES_PATH}/${ID_SEGMENT}`;
 const CREDIT_NOTE_VOID_PATH = `${CREDIT_NOTE_DETAIL_PATH}/void`;
+const PAYOUTS_PATH = `${DOMAIN_LANE_BASE}/payouts`;
+const PAYOUTS_BALANCE_PATH = `${PAYOUTS_PATH}/balance`;
+const PAYOUT_DETAIL_PATH = `${PAYOUTS_PATH}/${ID_SEGMENT}`;
+const PAYOUT_PROCESS_PATH = `${PAYOUT_DETAIL_PATH}/process`;
+const PAYOUT_CANCEL_PATH = `${PAYOUT_DETAIL_PATH}/cancel`;
 const SUBSCRIPTIONS_PATH = `${DOMAIN_LANE_BASE}/subscriptions`;
 const SUBSCRIPTION_DETAIL_PATH = `${SUBSCRIPTIONS_PATH}/${ID_SEGMENT}`;
 const CHECKOUT_SESSIONS_PATH = `${DOMAIN_LANE_BASE}/checkout-sessions`;
@@ -2196,6 +2246,69 @@ export const domainRoutes = (lane: DomainLane): DomainRoute[] => [
 				"credit note",
 				(id) => lane.voidCreditNote(id),
 				"void",
+			),
+	},
+	{
+		method: "GET",
+		op: "payouts.balance",
+		path: PAYOUTS_BALANCE_PATH,
+		handle: () => answer(() => lane.getAccountBalance()),
+	},
+	{
+		method: "POST",
+		op: "payouts.request_balance",
+		path: PAYOUTS_BALANCE_PATH,
+		handle: () => answer(() => lane.requestAccountBalance(), 202),
+	},
+	{
+		method: "GET",
+		op: "payouts.list",
+		path: PAYOUTS_PATH,
+		handle: (url) =>
+			listing(
+				decodePayoutListQuery,
+				url,
+				"the payout query could not be parsed.",
+				(query) => lane.listPayouts(query),
+			),
+	},
+	{
+		method: "GET",
+		op: "payouts.retrieve",
+		path: PAYOUT_DETAIL_PATH,
+		handle: (url) =>
+			byId(PAYOUTS_PATH, url, "payout", (id) => lane.getPayout(id)),
+	},
+	{
+		method: "POST",
+		op: "payouts.create",
+		path: PAYOUTS_PATH,
+		handle: (_url, body) => answer(() => lane.createPayout(body), 201),
+	},
+	{
+		method: "POST",
+		op: "payouts.process",
+		path: PAYOUT_PROCESS_PATH,
+		handle: (url) =>
+			byId(
+				PAYOUTS_PATH,
+				url,
+				"payout",
+				(id) => lane.processPayout(id),
+				"process",
+			),
+	},
+	{
+		method: "POST",
+		op: "payouts.cancel",
+		path: PAYOUT_CANCEL_PATH,
+		handle: (url) =>
+			byId(
+				PAYOUTS_PATH,
+				url,
+				"payout",
+				(id) => lane.cancelPayout(id),
+				"cancel",
 			),
 	},
 	{

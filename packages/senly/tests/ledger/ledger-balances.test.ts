@@ -96,7 +96,7 @@ describe("buildLedgerBalances", () => {
 		});
 	});
 
-	it("lists all eight accounts", async () => {
+	it("lists all eleven accounts", async () => {
 		const report = await buildLedgerBalances(adapterOver(rows), JANUARY);
 
 		expect(report.data.map((entry) => entry.account)).toEqual([
@@ -108,6 +108,9 @@ describe("buildLedgerBalances", () => {
 			"CREDITS_LIABILITY",
 			"VAT_PAYABLE",
 			"CUSTOMER_BALANCE",
+			"MPESA_B2C_UTILITY",
+			"PAYOUTS_PAYABLE",
+			"MPESA_FEES",
 		]);
 	});
 
@@ -117,7 +120,7 @@ describe("buildLedgerBalances", () => {
 			created_lt: unix("2025-02-01T00:00:00Z"),
 		});
 
-		expect(report.data).toHaveLength(8);
+		expect(report.data).toHaveLength(11);
 		expect(
 			report.data.every(
 				(entry) => entry.debit === 0 && entry.credit === 0 && entry.net === 0,

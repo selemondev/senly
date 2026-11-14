@@ -1,0 +1,35 @@
+import * as z from "zod";
+
+import {
+	customerIdSchema,
+	DOMAIN_LIST_LIMIT_DEFAULT,
+	payoutStatusSchema,
+} from "../../../../src/lanes/domain/contract";
+import type { PayoutListQueryInput } from "../../../../src/lanes/domain/contract";
+import { cursorSearchFields, pageSizeField } from "../../lib/cursor-pager";
+
+export const payoutsSearchSchema = z.object({
+	limit: pageSizeField,
+	...cursorSearchFields,
+	status: payoutStatusSchema.optional().catch(undefined),
+	customer: customerIdSchema.optional().catch(undefined),
+});
+
+export type PayoutsSearch = z.infer<typeof payoutsSearchSchema>;
+
+export const initialPayoutsSearch: PayoutsSearch = {
+	limit: DOMAIN_LIST_LIMIT_DEFAULT,
+};
+
+export const payoutQueryFromSearch = (
+	search: PayoutsSearch,
+): PayoutListQueryInput => {
+	const query: PayoutListQueryInput = {
+		limit: search.limit,
+		startingAfter: search.starting_after,
+		endingBefore: search.ending_before,
+	};
+	if (search.status !== undefined) query.status = search.status;
+	if (search.customer !== undefined) query.customer = search.customer;
+	return query;
+};

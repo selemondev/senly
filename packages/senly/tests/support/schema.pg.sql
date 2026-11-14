@@ -71,7 +71,9 @@ create type "refund_reason" as enum ('REQUESTED_BY_CUSTOMER', 'DUPLICATE', 'FRAU
 
 create type "refund_status" as enum ('PENDING', 'PROCESSING', 'SUCCEEDED', 'FAILED', 'CANCELED');
 
-create type "ledger_account" as enum ('MPESA_CLEARING', 'CUSTOMER_RECEIVABLE', 'REVENUE', 'DEFERRED_REVENUE', 'REFUNDS_PAYABLE', 'CREDITS_LIABILITY', 'VAT_PAYABLE', 'CUSTOMER_BALANCE');
+create type "payout_status" as enum ('PENDING', 'PROCESSING', 'SUCCEEDED', 'FAILED', 'CANCELED');
+
+create type "ledger_account" as enum ('MPESA_CLEARING', 'CUSTOMER_RECEIVABLE', 'REVENUE', 'DEFERRED_REVENUE', 'REFUNDS_PAYABLE', 'CREDITS_LIABILITY', 'VAT_PAYABLE', 'CUSTOMER_BALANCE', 'MPESA_B2C_UTILITY', 'PAYOUTS_PAYABLE', 'MPESA_FEES');
 
 create type "ledger_direction" as enum ('DEBIT', 'CREDIT');
 
@@ -1342,6 +1344,54 @@ create unique index "refunds_external_reversal_reference_idx" on "refunds" ("pro
 
 create unique index "refunds_in_flight_idx" on "refunds" ("payment_intent_id") where "status" in ('PENDING', 'PROCESSING');
 
+create table "payouts" (
+  "id" uuid not null primary key,
+  "customer_id" uuid not null,
+  "amount" integer not null,
+  "currency" "currency_type" not null default 'KES',
+  "status" "payout_status" not null default 'PENDING',
+  "payment_provider" "provider_type" not null default 'DARAJA',
+  "phone_number" varchar(20) collate pg_catalog.ucs_basic not null,
+  "receiver_party_public_name" varchar(255) collate pg_catalog.ucs_basic,
+  "originator_conversation_id" varchar(100) collate pg_catalog.ucs_basic not null,
+  "conversation_id" varchar(100) collate pg_catalog.ucs_basic,
+  "provider_reference" varchar(255) collate pg_catalog.ucs_basic,
+  "fee" integer,
+  "provider_metadata" jsonb,
+  "idempotency_key" varchar(255) collate pg_catalog.ucs_basic,
+  "last_error" jsonb,
+  "description" text collate pg_catalog.ucs_basic,
+  "metadata" jsonb,
+  "succeeded_at" timestamp(6) with time zone,
+  "failed_at" timestamp(6) with time zone,
+  "canceled_at" timestamp(6) with time zone,
+  "test_clock_id" uuid,
+  "created_at" timestamp(6) with time zone not null default statement_timestamp(),
+  "updated_at" timestamp(6) with time zone not null default statement_timestamp(),
+  constraint "payouts_amount_check" check ("amount" > 0),
+  constraint "payouts_fee_check" check (("fee" is null) OR ("fee" >= 0)),
+  constraint "payouts_succeeded_at_check" check ((("status" = 'SUCCEEDED') != true) OR (("succeeded_at" is not null))),
+  constraint "payouts_failed_at_check" check ((("status" = 'FAILED') != true) OR (("failed_at" is not null))),
+  constraint "payouts_canceled_at_check" check ((("status" = 'CANCELED') != true) OR (("canceled_at" is not null))),
+  constraint "senly_domain_3430bec9" check ("succeeded_at" is null or (isfinite("succeeded_at") and "succeeded_at" >= '1000-01-01 00:00:00.000000+00' and "succeeded_at" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "senly_domain_15701d3d" check ("failed_at" is null or (isfinite("failed_at") and "failed_at" >= '1000-01-01 00:00:00.000000+00' and "failed_at" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "senly_domain_34c988d7" check ("canceled_at" is null or (isfinite("canceled_at") and "canceled_at" >= '1000-01-01 00:00:00.000000+00' and "canceled_at" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "senly_domain_9bdfff0a" check ("created_at" is null or (isfinite("created_at") and "created_at" >= '1000-01-01 00:00:00.000000+00' and "created_at" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "senly_domain_3e651903" check ("updated_at" is null or (isfinite("updated_at") and "updated_at" >= '1000-01-01 00:00:00.000000+00' and "updated_at" <= '9999-12-31 23:59:59.499999+00'))
+);
+
+create index "payouts_customer_idx" on "payouts" ("customer_id", "created_at");
+
+create index "payouts_status_idx" on "payouts" ("status", "created_at");
+
+create index "payouts_test_clock_idx" on "payouts" ("test_clock_id");
+
+create unique index "payouts_idempotency_key_idx" on "payouts" ("idempotency_key") where "idempotency_key" is not null;
+
+create unique index "payouts_originator_conversation_idx" on "payouts" ("originator_conversation_id");
+
+create unique index "payouts_provider_reference_idx" on "payouts" ("provider_reference") where "provider_reference" is not null;
+
 create table "ledger_entries" (
   "id" uuid not null primary key,
   "entry_group_id" uuid not null,
@@ -1365,6 +1415,8 @@ create index "ledger_entries_account_idx" on "ledger_entries" ("account", "creat
 create index "ledger_entries_source_idx" on "ledger_entries" ("source_type", "source_id");
 
 create unique index "ledger_entries_source_clearing_idx" on "ledger_entries" ("source_type", "source_id") where "account" = 'MPESA_CLEARING';
+
+create unique index "ledger_entries_source_b2c_utility_idx" on "ledger_entries" ("source_type", "source_id") where "account" = 'MPESA_B2C_UTILITY';
 
 create table "ledger_findings" (
   "id" uuid not null primary key,
@@ -2078,6 +2130,10 @@ alter table "refunds" add constraint "refunds_transaction_id_transactions_id_fk_
 alter table "refunds" add constraint "refunds_customer_id_customers_id_fk_2" foreign key ("customer_id") references "customers" ("id") on delete restrict;
 
 alter table "refunds" add constraint "refunds_test_clock_id_test_clocks_id_fk_0" foreign key ("test_clock_id") references "test_clocks" ("id") on delete restrict;
+
+alter table "payouts" add constraint "payouts_customer_id_customers_id_fk_0" foreign key ("customer_id") references "customers" ("id") on delete restrict;
+
+alter table "payouts" add constraint "payouts_test_clock_id_test_clocks_id_fk_0" foreign key ("test_clock_id") references "test_clocks" ("id") on delete restrict;
 
 alter table "ledger_entries" add constraint "ledger_entries_transaction_id_transactions_id_fk_0" foreign key ("transaction_id") references "transactions" ("id") on delete restrict;
 

@@ -7,6 +7,7 @@ import type {
 } from "react";
 
 import { BadgePercentIcon } from "../icons/badge-percent";
+import { BanknoteArrowUpIcon } from "../icons/banknote-arrow-up";
 import { BookTextIcon } from "../icons/book-text";
 import { BoxIcon } from "../icons/box";
 import { CartIcon } from "../icons/cart";
@@ -158,6 +159,13 @@ export const NAV_GROUPS: NavGroup[] = [
 				icon: FileMinusIcon,
 				to: "/credit-notes",
 				goKey: "X",
+			},
+			{
+				id: "payouts",
+				label: "Payouts",
+				icon: BanknoteArrowUpIcon,
+				to: "/payouts",
+				goKey: "Z",
 			},
 			{
 				id: "checkout",

@@ -601,3 +601,55 @@ export const creditNoteReductionVoidedPosting = (
 		"Voided credit note restored the amount due",
 		LedgerDirection.DEBIT,
 	);
+
+export const PAYOUT_SOURCE = "payout";
+
+export const PAYOUT_FEE_SOURCE = "payout_fee";
+
+export const payoutSettledPosting = ({
+	amount,
+	sourceId,
+}: GrantPostingInput): LedgerGroup => {
+	assertPositiveAmount(amount, { sourceType: PAYOUT_SOURCE, sourceId });
+	return {
+		sourceType: PAYOUT_SOURCE,
+		sourceId,
+		description: "M-PESA B2C payout sent to the customer",
+		legs: [
+			{
+				account: LedgerAccount.PAYOUTS_PAYABLE,
+				direction: LedgerDirection.DEBIT,
+				amount,
+			},
+			{
+				account: LedgerAccount.MPESA_B2C_UTILITY,
+				direction: LedgerDirection.CREDIT,
+				amount,
+			},
+		],
+	};
+};
+
+export const payoutFeePosting = ({
+	amount,
+	sourceId,
+}: GrantPostingInput): LedgerGroup => {
+	assertPositiveAmount(amount, { sourceType: PAYOUT_FEE_SOURCE, sourceId });
+	return {
+		sourceType: PAYOUT_FEE_SOURCE,
+		sourceId,
+		description: "M-PESA B2C charge for a payout",
+		legs: [
+			{
+				account: LedgerAccount.MPESA_FEES,
+				direction: LedgerDirection.DEBIT,
+				amount,
+			},
+			{
+				account: LedgerAccount.MPESA_B2C_UTILITY,
+				direction: LedgerDirection.CREDIT,
+				amount,
+			},
+		],
+	};
+};

@@ -52,6 +52,7 @@ export type MonotonicObjectType =
 	| "payment_intent"
 	| "invoice"
 	| "refund"
+	| "payout"
 	| "checkout_session"
 	| "subscription";
 
@@ -93,6 +94,7 @@ export const TERMINAL_STATES: Readonly<
 	payment_intent: new Set(["SUCCEEDED"]),
 	invoice: new Set(["PAID", "VOID", "UNCOLLECTIBLE"]),
 	refund: new Set(["SUCCEEDED", "CANCELED"]),
+	payout: new Set(["SUCCEEDED", "CANCELED"]),
 	checkout_session: new Set(["COMPLETE", "EXPIRED"]),
 	subscription: new Set(["INCOMPLETE_EXPIRED", "CANCELED"]),
 };

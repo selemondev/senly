@@ -1,7 +1,7 @@
 import { ApiError } from "@senly/errors";
 import type * as z from "zod";
 
-export type SendStateSubject = "payment_intent" | "refund";
+export type SendStateSubject = "payment_intent" | "refund" | "payout";
 
 export class SendStateUnreadableError extends ApiError {
 	readonly subject: SendStateSubject;

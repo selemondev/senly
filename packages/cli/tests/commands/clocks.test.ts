@@ -924,6 +924,39 @@ describe("clocks outcomes add", () => {
 		});
 	});
 
+	it("queues payout outcomes with --kind payout", async () => {
+		app = await clockApp(() => [
+			200,
+			clock({
+				outcome_queue: [
+					{ kind: "payout", outcome: "wrong_pin" },
+					{ kind: "payout", outcome: "success" },
+				],
+			}),
+		]);
+
+		const result = await run(
+			"outcomes",
+			"add",
+			"clock_1",
+			"wrong_pin,success",
+			"--kind",
+			"payout",
+			"--url",
+			app.url,
+		);
+
+		expect(result.code).toBe(0);
+		expect(app.requests[0]?.body).toEqual({
+			outcomes: [
+				{ kind: "payout", outcome: "wrong_pin" },
+				{ kind: "payout", outcome: "success" },
+			],
+		});
+		expect(result.stderr).toMatch(/Queued\s+2 payout outcomes\n/);
+		expect(result.stderr).toMatch(/Queue\s+payout wrong_pin, payout success/);
+	});
+
 	it("prints the clock id on stdout and the queue on stderr", async () => {
 		app = await clockApp(() => [
 			200,
@@ -1048,6 +1081,39 @@ describe("clocks outcomes add", () => {
 		expect(result.code).toBe(2);
 		expect(stderrJson(result).next[0]?.command).toBe(
 			"npx @senly/cli clocks outcomes add clock_1 success --kind refund",
+		);
+	});
+
+	it("keeps --kind payout in the fix for an unknown payout outcome", async () => {
+		app = await clockApp(() => [
+			400,
+			apiError(
+				400,
+				"INVALID_TEST_CLOCK_OUTCOME",
+				"Unknown payment outcome. Use one of the allowed outcomes.",
+				{ outcome: "maybe", allowed: ["success", "insufficient_funds"] },
+			),
+		]);
+
+		const result = await run(
+			"outcomes",
+			"add",
+			"clock_1",
+			"maybe",
+			"--kind",
+			"payout",
+			"--url",
+			app.url,
+			"--json",
+		);
+
+		expect(result.code).toBe(2);
+		expect(stderrJson(result)).toMatchObject({
+			message: "Can't queue the payout outcome maybe.",
+			data: { kind: "payout" },
+		});
+		expect(stderrJson(result).next[0]?.command).toBe(
+			"npx @senly/cli clocks outcomes add clock_1 success --kind payout",
 		);
 	});
 });

@@ -50,6 +50,7 @@ const setup = () => {
 		},
 	};
 	const internalAdapter = {
+		findPayoutByOriginatorConversationId: vi.fn(async () => null),
 		findRefundByProviderReference: vi.fn(async (reference: string) =>
 			reference === REFUND.provider_reference ? REFUND : null,
 		),

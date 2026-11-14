@@ -29,6 +29,7 @@ import { metersSearchSchema } from "./routes/meters/search";
 import { paymentIntentsSearchSchema } from "./routes/payment-intents/search";
 import { paymentLinksSearchSchema } from "./routes/payment-links/search";
 import { paymentMethodsSearchSchema } from "./routes/payment-methods/search";
+import { payoutsSearchSchema } from "./routes/payouts/search";
 import { pricesSearchSchema } from "./routes/prices/search";
 import { productsSearchSchema } from "./routes/products/search";
 import { promotionCodesSearchSchema } from "./routes/promotion-codes/search";
@@ -244,6 +245,28 @@ const creditNoteDetailRoute = createRoute({
 	component: lazyRoute(
 		() => import("./router-domain.lazy"),
 		"CreditNoteDetailPage",
+	),
+});
+
+const payoutsRoute = createRoute({
+	getParentRoute: () => rootRoute,
+	path: "/payouts",
+});
+
+const payoutsListRoute = createRoute({
+	getParentRoute: () => payoutsRoute,
+	path: "/",
+	validateSearch: (input: Record<string, unknown>) =>
+		payoutsSearchSchema.parse(input),
+	component: lazyRoute(() => import("./router-domain.lazy"), "PayoutsListPage"),
+});
+
+const payoutDetailRoute = createRoute({
+	getParentRoute: () => payoutsRoute,
+	path: "$id",
+	component: lazyRoute(
+		() => import("./router-domain.lazy"),
+		"PayoutDetailPage",
 	),
 });
 
@@ -688,6 +711,7 @@ const routeTree = rootRoute.addChildren([
 	discountsRoute.addChildren([discountsListRoute, discountDetailRoute]),
 	invoicesRoute.addChildren([invoicesListRoute, invoiceDetailRoute]),
 	creditNotesRoute.addChildren([creditNotesListRoute, creditNoteDetailRoute]),
+	payoutsRoute.addChildren([payoutsListRoute, payoutDetailRoute]),
 	subscriptionsRoute.addChildren([
 		subscriptionsListRoute,
 		subscriptionDetailRoute,
