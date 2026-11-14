@@ -471,7 +471,7 @@ describe.skipIf(skip !== null)(
 			await kit.internalAdapter.linkCheckoutSessionPaymentIntent(
 				sessionId,
 				null,
-				null,
+				[],
 				first,
 				{ payment_intent_id: first, net_amount: 0, tax_amount: 0 },
 			);
@@ -483,7 +483,7 @@ describe.skipIf(skip !== null)(
 				await kit.internalAdapter.linkCheckoutSessionPaymentIntent(
 					sessionId,
 					first,
-					null,
+					[],
 					second,
 					{ payment_intent_id: second, net_amount: 0, tax_amount: 0 },
 				),
@@ -567,7 +567,7 @@ describe.skipIf(skip !== null)(
 			const linked = await kit.internalAdapter.linkCheckoutSessionPaymentIntent(
 				stripPrefix(session.id),
 				null,
-				session.discount_id,
+				session.discount_id ? [session.discount_id] : [],
 				intent.id,
 				{ payment_intent_id: intent.id, net_amount: 0, tax_amount: 0 },
 			);

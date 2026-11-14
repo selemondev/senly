@@ -1,10 +1,7 @@
 import { ApiError } from "@senly/errors";
 
 import { now, realClock } from "@/core/context/clock";
-import {
-	calculateDiscountAmount,
-	priceInvoiceLines,
-} from "@/core/db/adapters/internal-adapter";
+import { priceInvoiceLines } from "@/core/db/adapters/internal-adapter";
 import { getAdapterOperations } from "@/core/db/hooks";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
 import { resolveDiscountApplicability } from "@/core/discounts/applicability";
@@ -13,8 +10,14 @@ import {
 	discountAvailability,
 	discountResponseAvailability,
 } from "@/core/discounts/availability";
+import {
+	type DiscountStackingConfig,
+	type DiscountStackingMode,
+	refuseDiscountsPastLimit,
+	stackDiscounts,
+} from "@/core/discounts/stack";
 import type { LineTaxCalculator } from "@/core/ledger/tax-allocation";
-import type { DiscountResponse } from "@/core/schemas";
+import type { CheckoutSessionResponse, DiscountResponse } from "@/core/schemas";
 import type {
 	CheckoutSessionLineAmount,
 	InternalAdapter,
@@ -25,6 +28,17 @@ export type DiscountedCheckoutLine = CheckoutSessionLineAmount & {
 	discount_amount: number;
 };
 
+export type AppliedCheckoutDiscount = {
+	discount_id: string;
+	discount_code_id: string | null;
+	amount: number;
+};
+
+export type CheckoutDiscountInput = {
+	discount: DiscountResponse;
+	discount_code_id: string | null;
+};
+
 export type CheckoutTotals = {
 	lines: DiscountedCheckoutLine[];
 	subtotal: number;
@@ -32,23 +46,33 @@ export type CheckoutTotals = {
 	net: number;
 	tax: number;
 	total: number;
+	discounts: AppliedCheckoutDiscount[];
+};
+
+type EligibleCheckoutDiscount = CheckoutDiscountInput & {
+	eligible: readonly boolean[];
 };
 
 export const priceCheckoutLines = (
 	lines: readonly CheckoutSessionLineAmount[],
-	discount: DiscountResponse | null,
-	eligible: readonly boolean[] = lines.map(() => true),
+	discounts: readonly EligibleCheckoutDiscount[],
 	options: {
 		lineTax?: LineTaxCalculator;
 		customerId: string;
+		stacking: DiscountStackingMode;
 	},
 ): CheckoutTotals => {
-	const base = lines.reduce(
-		(sum, line, index) =>
-			eligible[index] && line.price_amount > 0 ? sum + line.price_amount : sum,
-		0,
+	const stack = stackDiscounts(
+		lines.map((line) => ({ amount: line.price_amount, discountable: true })),
+		discounts.map((entry) => ({
+			discount: entry.discount,
+			eligible: entry.eligible,
+		})),
+		options.stacking,
 	);
-	const applied = discount ? calculateDiscountAmount(discount, base) : 0;
+	const codeIds = new Map(
+		discounts.map((entry) => [entry.discount, entry.discount_code_id]),
+	);
 	const invoiceLineTax = options.lineTax
 		? {
 				calculator: options.lineTax,
@@ -59,7 +83,8 @@ export const priceCheckoutLines = (
 		lines.map((line, index) => ({
 			amount: line.price_amount,
 			taxRate: line.tax_rate,
-			discountable: eligible[index] ?? false,
+			discountable: true,
+			lineDiscount: stack.lineDiscounts[index] ?? 0,
 			...(invoiceLineTax && {
 				taxSubject: {
 					productId: addPrefix("products", stripPrefix(line.product_id)),
@@ -68,7 +93,7 @@ export const priceCheckoutLines = (
 				},
 			}),
 		})),
-		applied,
+		0,
 		invoiceLineTax,
 	);
 	return {
@@ -83,6 +108,11 @@ export const priceCheckoutLines = (
 		net: pricing.subtotal - pricing.discount,
 		tax: pricing.tax,
 		total: pricing.total,
+		discounts: stack.applied.map((entry) => ({
+			discount_id: entry.discount.id,
+			discount_code_id: codeIds.get(entry.discount) ?? null,
+			amount: entry.amount,
+		})),
 	};
 };
 
@@ -96,70 +126,75 @@ const notApplicable = (
 		...extra,
 	});
 
-export const resolveCheckoutDiscount = async (
+export const resolveCheckoutDiscounts = async (
 	adapter: DBAdapter | DBTransactionAdapter,
 	internalAdapter: InternalAdapter,
 	input: {
-		discount: DiscountResponse;
+		discounts: readonly CheckoutDiscountInput[];
 		customer_id: string;
 		lines: readonly CheckoutSessionLineAmount[];
 		lineTax?: LineTaxCalculator;
+		stacking: DiscountStackingConfig;
 	},
 ): Promise<CheckoutTotals> => {
-	const { discount } = input;
-	if (discountResponseAvailability(discount, now()) === "inactive") {
-		throw notApplicable(
-			`Discount '${discount.code}' is not active`,
-			"DISCOUNT_INACTIVE",
-		);
-	}
-	try {
-		await assertDiscountAttachable(
-			internalAdapter,
-			discount,
-			input.customer_id,
-		);
-	} catch (error) {
-		if (error instanceof ApiError) {
-			throw notApplicable(error.message, error.errorCode);
+	refuseDiscountsPastLimit(
+		input.discounts.map((entry) => entry.discount.id),
+		input.stacking,
+		"discounts",
+	);
+	const eligibleDiscounts: EligibleCheckoutDiscount[] = [];
+	for (const entry of input.discounts) {
+		const { discount } = entry;
+		if (discountResponseAvailability(discount, now()) === "inactive") {
+			throw notApplicable(
+				`Discount '${discount.code}' is not active`,
+				"DISCOUNT_INACTIVE",
+			);
 		}
-		throw error;
-	}
-	const applicability = await resolveDiscountApplicability(adapter, {
-		discount_id: discount.id,
-		customer_id: input.customer_id,
-		items: input.lines.map((line) => ({
-			price_id: line.price_id,
-			product_id: line.product_id,
-		})),
-	});
-	if (!applicability.applicable) {
-		throw notApplicable(applicability.message, applicability.code);
-	}
-	const totals = priceCheckoutLines(
-		input.lines,
-		discount,
-		applicability.eligible,
-		{
-			lineTax: input.lineTax,
-			customerId: input.customer_id,
-		},
-	);
-	const eligibleBase = input.lines.reduce(
-		(sum, line, index) =>
-			applicability.eligible[index] && line.price_amount > 0
-				? sum + line.price_amount
-				: sum,
-		0,
-	);
-	if (eligibleBase < discount.minimum_amount) {
-		throw notApplicable(
-			`Discount '${discount.code}' needs a subtotal of at least ${discount.minimum_amount}`,
-			"DISCOUNT_MINIMUM_NOT_MET",
-			{ minimum_amount: discount.minimum_amount },
+		try {
+			await assertDiscountAttachable(
+				internalAdapter,
+				discount,
+				input.customer_id,
+			);
+		} catch (error) {
+			if (error instanceof ApiError) {
+				throw notApplicable(error.message, error.errorCode);
+			}
+			throw error;
+		}
+		const applicability = await resolveDiscountApplicability(adapter, {
+			discount_id: discount.id,
+			customer_id: input.customer_id,
+			items: input.lines.map((line) => ({
+				price_id: line.price_id,
+				product_id: line.product_id,
+			})),
+		});
+		if (!applicability.applicable) {
+			throw notApplicable(applicability.message, applicability.code);
+		}
+		const eligibleBase = input.lines.reduce(
+			(sum, line, index) =>
+				applicability.eligible[index] && line.price_amount > 0
+					? sum + line.price_amount
+					: sum,
+			0,
 		);
+		if (eligibleBase < discount.minimum_amount) {
+			throw notApplicable(
+				`Discount '${discount.code}' needs a subtotal of at least ${discount.minimum_amount}`,
+				"DISCOUNT_MINIMUM_NOT_MET",
+				{ minimum_amount: discount.minimum_amount },
+			);
+		}
+		eligibleDiscounts.push({ ...entry, eligible: applicability.eligible });
 	}
-	return totals;
+	return priceCheckoutLines(input.lines, eligibleDiscounts, {
+		lineTax: input.lineTax,
+		customerId: input.customer_id,
+		stacking: input.stacking.stacking,
+	});
 };
 
 export const claimCheckoutDiscount = async (
@@ -248,4 +283,18 @@ export const recordCheckoutDiscountRedemption = async (
 			? stripPrefix(input.discount_code_id)
 			: null,
 	});
+};
+
+export const findSessionDiscounts = async (
+	internalAdapter: Pick<InternalAdapter, "findDiscountById">,
+	session: Pick<CheckoutSessionResponse, "discounts">,
+): Promise<CheckoutDiscountInput[]> => {
+	const found: CheckoutDiscountInput[] = [];
+	for (const entry of session.discounts) {
+		const discount = await internalAdapter.findDiscountById(entry.discount_id);
+		if (discount) {
+			found.push({ discount, discount_code_id: entry.discount_code_id });
+		}
+	}
+	return found;
 };

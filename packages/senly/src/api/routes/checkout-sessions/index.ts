@@ -55,8 +55,10 @@ import {
 import { completeCheckoutWithoutPayment } from "@/core/checkout/free-checkout";
 import { consumePromotionCodeAttempt } from "@/core/checkout/promotion-code-attempts";
 import {
+	type CheckoutDiscountInput,
+	findSessionDiscounts,
 	priceCheckoutLines,
-	resolveCheckoutDiscount,
+	resolveCheckoutDiscounts,
 } from "@/core/checkout/session-discount";
 import {
 	CheckoutSubscriptionSuperseded,
@@ -70,6 +72,12 @@ import { now, nowUnix, runWithClock } from "@/core/context/clock";
 import { getAdapterOperations } from "@/core/db/hooks";
 import { stripPrefix } from "@/core/db/utils";
 import { resolveDiscountApplicability } from "@/core/discounts/applicability";
+import {
+	refuseDiscountsPastLimit,
+	resolveDiscountStacking,
+} from "@/core/discounts/stack";
+import { MAX_STACKED_DISCOUNTS_LIMIT } from "@/core/discounts/stack-limit";
+import { additionalSessionDiscountsColumn } from "@/core/discounts/stored-stack";
 import {
 	claimIdempotencyRecord,
 	completeIdempotencyRecord,
@@ -239,13 +247,17 @@ const changedPromotionCodeRefusal = () =>
 		409,
 	);
 
+const discountStackKey = (
+	session: Pick<CheckoutSessionResponse, "discounts">,
+) => session.discounts.map((entry) => entry.discount_id).join(",");
+
 const refuseChangedPromotionCode = (
-	read: Pick<CheckoutSessionResponse, "discount_id" | "payment_intent_id">,
-	current: Pick<CheckoutSessionResponse, "discount_id" | "payment_intent_id">,
+	read: Pick<CheckoutSessionResponse, "discounts" | "payment_intent_id">,
+	current: Pick<CheckoutSessionResponse, "discounts" | "payment_intent_id">,
 ) => {
 	if (
 		current.payment_intent_id === read.payment_intent_id &&
-		current.discount_id !== read.discount_id
+		discountStackKey(current) !== discountStackKey(read)
 	) {
 		throw changedPromotionCodeRefusal();
 	}
@@ -329,7 +341,7 @@ const priceSession = async (
 		id: string;
 		mode: string;
 		customer_id: string;
-		discount_id: string | null;
+		discounts: CheckoutSessionResponse["discounts"];
 		trial_period_days: number | null;
 		line_items: readonly { price_id: string }[];
 	},
@@ -339,32 +351,31 @@ const priceSession = async (
 		session,
 		await context.internalAdapter.priceCheckoutSessionLineItems(session.id),
 	);
-	const discount = session.discount_id
-		? await context.internalAdapter.findDiscountById(session.discount_id)
-		: null;
-	if (!discount) {
-		return {
-			discount: null,
-			totals: priceCheckoutLines(lines, null, undefined, {
-				lineTax: lineTaxCalculator(context.options),
-				customerId: session.customer_id,
-			}),
-		};
+	const sessionDiscounts = await findSessionDiscounts(
+		context.internalAdapter,
+		session,
+	);
+	const eligibleDiscounts: Array<
+		CheckoutDiscountInput & { eligible: boolean[] }
+	> = [];
+	for (const entry of sessionDiscounts) {
+		const applicability = await resolveDiscountApplicability(context.adapter, {
+			discount_id: entry.discount.id,
+			customer_id: session.customer_id,
+			items: lines.map((line) => ({
+				price_id: line.price_id,
+				product_id: line.product_id,
+			})),
+			include_deleted: true,
+		});
+		eligibleDiscounts.push({ ...entry, eligible: applicability.eligible });
 	}
-	const applicability = await resolveDiscountApplicability(context.adapter, {
-		discount_id: discount.id,
-		customer_id: session.customer_id,
-		items: lines.map((line) => ({
-			price_id: line.price_id,
-			product_id: line.product_id,
-		})),
-		include_deleted: true,
-	});
 	return {
-		discount,
-		totals: priceCheckoutLines(lines, discount, applicability.eligible, {
+		discounts: sessionDiscounts.map((entry) => entry.discount),
+		totals: priceCheckoutLines(lines, eligibleDiscounts, {
 			lineTax: lineTaxCalculator(context.options),
 			customerId: session.customer_id,
+			stacking: resolveDiscountStacking(context.options).stacking,
 		}),
 	};
 };
@@ -373,7 +384,7 @@ const buildPublicSession = async (
 	context: Pick<PaymentContext, "adapter" | "internalAdapter" | "options">,
 	session: CheckoutSessionResponse,
 ): Promise<CheckoutSessionPublicResponse> => {
-	const { totals, discount } = await priceSession(context, session);
+	const { totals, discounts } = await priceSession(context, session);
 	const currencies = new Set(totals.lines.map((line) => line.currency));
 	const currency =
 		currencies.size === 1 ? (totals.lines[0]?.currency ?? null) : null;
@@ -411,12 +422,26 @@ const buildPublicSession = async (
 		amount_discount: totals.discount,
 		amount_tax: totals.tax,
 		amount_total: totals.total,
-		discount: discount
+		discounts: totals.discounts.flatMap((applied) => {
+			const found = discounts.find((entry) => entry.id === applied.discount_id);
+			return found
+				? [
+						{
+							code: found.code,
+							name: found.name,
+							type: found.type,
+							value: found.value,
+							amount: applied.amount,
+						},
+					]
+				: [];
+		}),
+		discount: discounts[0]
 			? {
-					code: discount.code,
-					name: discount.name,
-					type: discount.type,
-					value: discount.value,
+					code: discounts[0].code,
+					name: discounts[0].name,
+					type: discounts[0].type,
+					value: discounts[0].value,
 				}
 			: null,
 		expires_at: session.expires_at,
@@ -575,7 +600,7 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 										},
 										discounts: {
 											type: "array",
-											maxItems: 1,
+											maxItems: MAX_STACKED_DISCOUNTS_LIMIT,
 											items: {
 												type: "object",
 												properties: {
@@ -586,7 +611,7 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 												required: ["discount_id"],
 											},
 											description:
-												"One discount applied to the session from the start.",
+												"Discounts applied to the session from the start, in the order they apply. The instance option discounts.maxStacked sets how many are accepted (default 1) and discounts.stacking sets whether they add together or only the largest applies.",
 										},
 									},
 									required: ["mode", "success_url", "cancel_url", "line_items"],
@@ -685,12 +710,14 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 						},
 						"415": unsupportedMediaTypeResponse,
 						"422": {
-							description: "Idempotency key reused with a different request",
+							description:
+								"Idempotency key reused with a different request, or more discounts than discounts.maxStacked allows",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
 									schema: errorSchema("invalid_request_error", [
 										"IDEMPOTENCY_KEY_REUSE",
+										"DISCOUNT_STACK_LIMIT_EXCEEDED",
 									]),
 								},
 							},
@@ -781,8 +808,15 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 				);
 			}
 
-			const presetDiscountId = discounts?.[0]?.discount_id ?? null;
-			if (presetDiscountId) {
+			const presetDiscountIds = (discounts ?? []).map(
+				(entry) => entry.discount_id,
+			);
+			refuseDiscountsPastLimit(
+				presetDiscountIds,
+				resolveDiscountStacking(ctx.context.options),
+				"discounts",
+			);
+			for (const presetDiscountId of presetDiscountIds) {
 				const discount =
 					await ctx.context.internalAdapter.findDiscountById(presetDiscountId);
 				if (!discount) {
@@ -943,7 +977,8 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 							allow_promotion_codes: allow_promotion_codes ?? false,
 							trial_period_days: trial_period_days ?? null,
 							expires_in_minutes: expires_in_minutes ?? null,
-							discount_id: presetDiscountId,
+							discount_id: presetDiscountIds[0] ?? null,
+							additional_discount_ids: presetDiscountIds.slice(1),
 							payment_link_id: null,
 							metadata: metadata ?? {},
 						},
@@ -1309,28 +1344,34 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 						session,
 						pricedLines,
 					);
-					const sessionDiscount = session.discount_id
-						? await internalAdapter.findDiscountById(session.discount_id)
-						: null;
+					const sessionDiscounts = await findSessionDiscounts(
+						internalAdapter,
+						session,
+					);
+					const stacking = resolveDiscountStacking(ctx.context.options);
 					const {
 						net: netAmount,
 						tax: taxAmount,
 						total: amount,
 						discount: discountAmount,
-					} = sessionDiscount && lines.some((line) => line.amount > 0)
-						? await resolveCheckoutDiscount(
+						discounts: appliedDiscounts,
+					} = sessionDiscounts.length > 0 &&
+					lines.some((line) => line.amount > 0)
+						? await resolveCheckoutDiscounts(
 								ctx.context.adapter,
 								internalAdapter,
 								{
-									discount: sessionDiscount,
+									discounts: sessionDiscounts,
 									customer_id: session.customer_id,
 									lines,
 									lineTax: lineTaxCalculator(ctx.context.options),
+									stacking,
 								},
 							)
-						: priceCheckoutLines(lines, null, undefined, {
+						: priceCheckoutLines(lines, [], {
 								lineTax: lineTaxCalculator(ctx.context.options),
 								customerId: session.customer_id,
+								stacking: stacking.stacking,
 							});
 					if (!subscriptionMode && amount <= 0) {
 						if (discountAmount <= 0) {
@@ -1343,7 +1384,7 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 						const completed = await completeCheckoutWithoutPayment(
 							ctx,
 							session,
-							{ discountAmount },
+							{ discounts: appliedDiscounts },
 						);
 						if (!completed) {
 							const current = await internalAdapter.findCheckoutSessionById(
@@ -1351,7 +1392,7 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 							);
 							if (
 								current?.status === CheckoutSessionStatus.OPEN &&
-								current.discount_id !== session.discount_id
+								discountStackKey(current) !== discountStackKey(session)
 							) {
 								throw changedPromotionCodeRefusal();
 							}
@@ -1445,7 +1486,7 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 								if (current?.status !== CheckoutSessionStatus.OPEN) {
 									throw closedSessionRefusal(current);
 								}
-								if (current.discount_id !== session.discount_id) {
+								if (discountStackKey(current) !== discountStackKey(session)) {
 									throw changedPromotionCodeRefusal();
 								}
 								return pendingResponse();
@@ -1524,14 +1565,13 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 											await internalAdapter.linkCheckoutSessionPaymentIntent(
 												session.id,
 												session.payment_intent_id,
-												session.discount_id,
+												session.discounts.map((entry) => entry.discount_id),
 												paymentIntent.id,
 												{
 													payment_intent_id: paymentIntent.id,
 													net_amount: invoice.amount_due - chargedTax,
 													tax_amount: chargedTax,
 													discount_amount: invoice.discount,
-													discount_id: session.discount_id,
 												},
 											);
 										if (!linked) throw new PaymentAttemptSuperseded();
@@ -1649,14 +1689,14 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 											await internalAdapter.linkCheckoutSessionPaymentIntent(
 												session.id,
 												session.payment_intent_id,
-												session.discount_id,
+												session.discounts.map((entry) => entry.discount_id),
 												paymentIntent.id,
 												{
 													payment_intent_id: paymentIntent.id,
 													net_amount: netAmount,
 													tax_amount: taxAmount,
 													discount_amount: discountAmount,
-													discount_id: session.discount_id,
+													discounts: appliedDiscounts,
 												},
 											);
 										if (!linked) throw new PaymentAttemptSuperseded();
@@ -2254,7 +2294,7 @@ export const applyCheckoutSessionDiscountByPublicToken = (
 					summary: "Apply a promotion code by token",
 					tags: ["Checkout Sessions"],
 					description:
-						"Apply a promotion code to an open checkout session that allows promotion codes. The code is a discount code; its dates, redemption limits, minimum amount and customer, product and price restrictions apply. A new code replaces the one applied before it. The response is the public session with amount_discount and the new amount_total.",
+						"Apply a promotion code to an open checkout session that allows promotion codes. The code is a discount code; its dates, redemption limits, minimum amount and customer, product and price restrictions apply. With discounts.maxStacked above 1 the code joins the codes already applied and a code past the limit is refused with 422 DISCOUNT_STACK_LIMIT_EXCEEDED; otherwise a new code replaces the one applied before it. The response is the public session with amount_discount and the new amount_total.",
 					parameters: [
 						{
 							name: "token",
@@ -2319,7 +2359,7 @@ export const applyCheckoutSessionDiscountByPublicToken = (
 						"415": unsupportedMediaTypeResponse,
 						"422": checkoutSessionErrorResponse(
 							"The promotion code does not exist or cannot be used on this session; the response does not say which",
-							["DISCOUNT_NOT_APPLICABLE"],
+							["DISCOUNT_NOT_APPLICABLE", "DISCOUNT_STACK_LIMIT_EXCEEDED"],
 						),
 						"429": rateLimitResponse,
 						"500": transactionalInternalErrorResponse,
@@ -2396,11 +2436,27 @@ export const applyCheckoutSessionDiscountByPublicToken = (
 						session.id,
 					);
 					if (!discount) throw promotionCodeRefusal();
+					const stacking = resolveDiscountStacking(ctx.context.options);
+					const keptDiscounts =
+						stacking.maxStacked > 1
+							? (await findSessionDiscounts(internalAdapter, session)).filter(
+									(entry) => entry.discount.id !== discount.id,
+								)
+							: [];
+					const nextDiscounts = [
+						...keptDiscounts,
+						{ discount, discount_code_id: discountCodeId },
+					];
 					try {
-						await resolveCheckoutDiscount(
+						await resolveCheckoutDiscounts(
 							ctx.context.adapter,
 							internalAdapter,
-							{ discount, customer_id: session.customer_id, lines },
+							{
+								discounts: nextDiscounts,
+								customer_id: session.customer_id,
+								lines,
+								stacking,
+							},
 						);
 					} catch (error) {
 						if (
@@ -2433,10 +2489,16 @@ export const applyCheckoutSessionDiscountByPublicToken = (
 										{ field: "subscription_id", value: null },
 									],
 									{
-										discount_id: stripPrefix(discount.id),
-										discount_code_id: discountCodeId
-											? stripPrefix(discountCodeId)
+										discount_id: stripPrefix(nextDiscounts[0]!.discount.id),
+										discount_code_id: nextDiscounts[0]!.discount_code_id
+											? stripPrefix(nextDiscounts[0]!.discount_code_id)
 											: null,
+										additional_discounts: additionalSessionDiscountsColumn(
+											nextDiscounts.slice(1).map((entry) => ({
+												discount_id: entry.discount.id,
+												discount_code_id: entry.discount_code_id,
+											})),
+										),
 									},
 								);
 								const next = changed
@@ -2455,7 +2517,10 @@ export const applyCheckoutSessionDiscountByPublicToken = (
 								type: EventsEnum.CHECKOUT_SESSION_UPDATED,
 								data: {
 									checkout_session: next,
-									previous_attributes: { discount_id: session.discount_id },
+									previous_attributes: {
+										discount_id: session.discount_id,
+										discounts: session.discounts,
+									},
 								},
 								object_type: "checkout_session",
 								object_id: next.id,
@@ -2473,8 +2538,14 @@ export const applyCheckoutSessionDiscountByPublicToken = (
 									object_type: "checkout_session",
 									object_id: next.id,
 									changes: {
-										before: { discount_id: session.discount_id },
-										after: { discount_id: next.discount_id },
+										before: {
+											discount_id: session.discount_id,
+											discounts: session.discounts,
+										},
+										after: {
+											discount_id: next.discount_id,
+											discounts: next.discounts,
+										},
 									},
 									api_version: event.api_version,
 									metadata: { request_id: ctx.context.requestId },

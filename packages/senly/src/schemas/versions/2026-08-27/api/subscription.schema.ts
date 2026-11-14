@@ -7,6 +7,7 @@ import {
 } from "@senly/shared";
 import * as z from "zod";
 
+import { MAX_STACKED_DISCOUNTS_LIMIT } from "@/core/discounts/stack-limit";
 import { metadataSchema } from "@/core/utils/metadata";
 import { publicIdSchema } from "@/core/utils/public-id";
 
@@ -37,6 +38,9 @@ const PriceIdSchema = publicIdSchema("price");
 const CustomerIdSchema = publicIdSchema("cus");
 const PaymentMethodIdSchema = publicIdSchema("pm");
 const DiscountIdSchema = publicIdSchema("di");
+const DiscountListSchema = z
+	.array(z.object({ discount_id: DiscountIdSchema }))
+	.max(MAX_STACKED_DISCOUNTS_LIMIT);
 const SubscriptionIdSchema = publicIdSchema("sub");
 const SubscriptionItemIdSchema = publicIdSchema("si");
 const MeterIdSchema = publicIdSchema("mtr");
@@ -58,6 +62,7 @@ export const subscriptionCreateRequestSchema = z
 		items: z.array(subscriptionItemRequestSchema).min(1),
 		payment_method_id: PaymentMethodIdSchema.optional(),
 		discount_id: DiscountIdSchema.optional(),
+		discounts: DiscountListSchema.optional(),
 		trial_period_days: z.number().int().min(0).max(MAX_TRIAL_DAYS).optional(),
 		trial_end: TimestampSchema.optional(),
 		trial_settings: TrialSettingsSchema.optional(),
@@ -84,6 +89,13 @@ export const subscriptionCreateRequestSchema = z
 			message: "trial_end and trial_period_days cannot be sent together",
 			path: ["trial_end"],
 		},
+	)
+	.refine(
+		(data) => data.discount_id === undefined || data.discounts === undefined,
+		{
+			message: "discount_id and discounts cannot be sent together",
+			path: ["discounts"],
+		},
 	);
 
 export const subscriptionRetrieveRequestSchema = z.object({
@@ -97,6 +109,7 @@ export const subscriptionUpdateRequestSchema = z
 		items: z.array(subscriptionItemRequestSchema).min(1).optional(),
 		payment_method_id: PaymentMethodIdSchema.optional(),
 		discount_id: DiscountIdSchema.nullable().optional(),
+		discounts: DiscountListSchema.optional(),
 		cancel_at_period_end: z.boolean().optional(),
 		collection_method: CollectionMethodSchema.optional(),
 		days_until_due: z.number().int().positive().optional(),
@@ -121,6 +134,13 @@ export const subscriptionUpdateRequestSchema = z
 				"At least one field must be provided (excluding proration_behavior and apply_at)",
 		},
 	)
+	.refine(
+		(data) => data.discount_id === undefined || data.discounts === undefined,
+		{
+			message: "discount_id and discounts cannot be sent together",
+			path: ["discounts"],
+		},
+	)
 	.superRefine((data, issue) => {
 		if (data.apply_at !== "period_end") return;
 		if (data.items === undefined) {
@@ -143,6 +163,7 @@ export const subscriptionUpdateRequestSchema = z
 		for (const field of [
 			"payment_method_id",
 			"discount_id",
+			"discounts",
 			"cancel_at_period_end",
 			"collection_method",
 			"days_until_due",
@@ -225,6 +246,11 @@ export const subscriptionResponseSchema = z.object({
 	customer_id: CustomerIdSchema,
 	payment_method_id: PaymentMethodIdSchema.nullable(),
 	discount_id: DiscountIdSchema.nullable(),
+	discounts: z
+		.array(z.object({ discount_id: DiscountIdSchema }))
+		.describe(
+			"Every discount on the subscription, in the order they apply. The first entry is discount_id.",
+		),
 	status: SubscriptionStatusSchema,
 	items: z.array(subscriptionItemResponseSchema),
 	current_period_start: TimestampSchema,

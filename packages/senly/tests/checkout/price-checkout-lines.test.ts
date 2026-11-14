@@ -1,12 +1,33 @@
 import { Discount, DiscountDuration } from "@senly/shared";
 import { describe, expect, test } from "vitest";
 
-import { priceCheckoutLines } from "@/core/checkout/session-discount";
+import { priceCheckoutLines as priceStacked } from "@/core/checkout/session-discount";
 import type { LineTaxCalculator } from "@/core/ledger/tax-allocation";
 import type { DiscountResponse } from "@/core/schemas";
 import type { CheckoutSessionLineAmount } from "@/core/types/context";
 
 const CUSTOMER = { customerId: "cus_01923f3a-7c2e-7000-8000-000000000001" };
+
+const priceCheckoutLines = (
+	lines: CheckoutSessionLineAmount[],
+	discount: DiscountResponse | null,
+	eligible: boolean[] | undefined,
+	options: Omit<Parameters<typeof priceStacked>[2], "stacking">,
+	stacking: "add" | "largest" = "add",
+) =>
+	priceStacked(
+		lines,
+		discount
+			? [
+					{
+						discount,
+						discount_code_id: null,
+						eligible: eligible ?? lines.map(() => true),
+					},
+				]
+			: [],
+		{ ...options, stacking },
+	);
 
 const line = (
 	amount: number,
@@ -75,6 +96,7 @@ describe("priceCheckoutLines", () => {
 			net: 0,
 			tax: 0,
 			total: 0,
+			discounts: [],
 		});
 	});
 

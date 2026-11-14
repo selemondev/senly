@@ -39,6 +39,10 @@ export const checkoutSessionSchema = defineTable(
 		paymentLinkId: column.uuid("payment_link_id"),
 		discountId: column.uuid("discount_id"),
 		discountCodeId: column.uuid("discount_code_id"),
+		additionalDiscounts: column
+			.json("additional_discounts")
+			.default([])
+			.notNull(),
 		allowPromotionCodes: column
 			.boolean("allow_promotion_codes")
 			.default(false)

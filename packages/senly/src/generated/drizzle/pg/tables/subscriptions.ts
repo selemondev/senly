@@ -38,6 +38,9 @@ export const subscriptionSchema: any = pgTable(
 		customerId: uuid("customer_id").notNull(),
 		paymentMethodId: uuid("payment_method_id"),
 		discountId: uuid("discount_id"),
+		additionalDiscountIds: jsonb("additional_discount_ids")
+			.notNull()
+			.default([]),
 		status: subscriptionStatusType("status").notNull().default("INCOMPLETE"),
 		currentPeriodStart: timestamp("current_period_start", {
 			precision: 6,

@@ -19,6 +19,7 @@ import { claimCheckoutDiscount } from "@/core/checkout/session-discount";
 import { now } from "@/core/context/clock";
 import { getAdapterOperations } from "@/core/db/hooks";
 import { stripPrefix } from "@/core/db/utils";
+import { sameDiscountStack } from "@/core/discounts/stored-stack";
 import {
 	type FinalizedInvoice,
 	finalizeSubscriptionDraftsInTransaction,
@@ -86,20 +87,23 @@ export const startCheckoutSubscription = async (
 	const events: EventResponse[] = [];
 
 	await internalAdapter.lockCustomer(stripPrefix(session.customer_id));
-	if (
-		session.discount_id &&
-		!(await claimCheckoutDiscount(adapter, {
-			discount_id: session.discount_id,
-			customer_id: session.customer_id,
-			discount_code_id: session.discount_code_id,
-		}))
-	) {
-		throw new ApiError(
-			"The promotion code on this checkout session reached its redemption limit or is no longer valid.",
-			"DISCOUNT_NOT_APPLICABLE",
-			422,
-			{ reason: "DISCOUNT_MAX_USES_REACHED" },
-		);
+	for (const entry of [...session.discounts].sort((a, b) =>
+		stripPrefix(a.discount_id).localeCompare(stripPrefix(b.discount_id)),
+	)) {
+		if (
+			!(await claimCheckoutDiscount(adapter, {
+				discount_id: entry.discount_id,
+				customer_id: session.customer_id,
+				discount_code_id: entry.discount_code_id,
+			}))
+		) {
+			throw new ApiError(
+				"A promotion code on this checkout session reached its redemption limit or is no longer valid.",
+				"DISCOUNT_NOT_APPLICABLE",
+				422,
+				{ reason: "DISCOUNT_MAX_USES_REACHED" },
+			);
+		}
 	}
 
 	let paymentMethod = await internalAdapter.findPaymentMethodByCustomerPhone(
@@ -145,7 +149,9 @@ export const startCheckoutSubscription = async (
 				quantity: item.quantity,
 			})),
 			payment_method_id: paymentMethod.id,
-			discount_id: session.discount_id ?? undefined,
+			discounts: session.discounts.map((entry) => ({
+				discount_id: entry.discount_id,
+			})),
 			trial_period_days: session.trial_period_days ?? undefined,
 			cancel_at_period_end: false,
 			collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
@@ -176,15 +182,16 @@ export const startCheckoutSubscription = async (
 		...audit,
 	});
 
-	if (session.discount_id && session.discount_code_id) {
+	for (const entry of session.discounts) {
+		if (!entry.discount_code_id) continue;
 		await ops.update(
 			"discount_redemptions",
 			[
 				{ field: "subscription_id", value: stripPrefix(created.id) },
-				{ field: "discount_id", value: stripPrefix(session.discount_id) },
+				{ field: "discount_id", value: stripPrefix(entry.discount_id) },
 				{ field: "discount_code_id", value: null },
 			],
-			{ discount_code_id: stripPrefix(session.discount_code_id) },
+			{ discount_code_id: stripPrefix(entry.discount_code_id) },
 		);
 	}
 
@@ -201,7 +208,15 @@ export const startCheckoutSubscription = async (
 		],
 		{ subscription_id: stripPrefix(created.id) },
 	);
-	if (!linked) throw new CheckoutSubscriptionSuperseded();
+	if (
+		!linked ||
+		!sameDiscountStack(
+			linked,
+			session.discounts.map((entry) => entry.discount_id),
+		)
+	) {
+		throw new CheckoutSubscriptionSuperseded();
+	}
 
 	const [firstDraft] = (
 		await internalAdapter.findPendingSubscriptionInvoices(

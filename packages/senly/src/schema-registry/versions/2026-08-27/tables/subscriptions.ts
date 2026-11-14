@@ -16,6 +16,10 @@ export const subscriptionSchema = defineTable(
 		customerId: column.uuid("customer_id").notNull(),
 		paymentMethodId: column.uuid("payment_method_id"),
 		discountId: column.uuid("discount_id"),
+		additionalDiscountIds: column
+			.json("additional_discount_ids")
+			.default([])
+			.notNull(),
 		status: column
 			.enum(
 				"status",

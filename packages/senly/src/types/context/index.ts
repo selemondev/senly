@@ -660,6 +660,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 			customer_email: string;
 			agent_order_id?: string;
 			discount_id?: string | null;
+			additional_discount_ids?: string[];
 			payment_link_id?: string | null;
 		},
 	): Promise<CheckoutSessionResponse>;
@@ -690,7 +691,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 	linkCheckoutSessionPaymentIntent(
 		session_id: string,
 		expected_payment_intent_id: string | null,
-		expected_discount_id: string | null,
+		expected_discount_ids: readonly string[],
 		payment_intent_id: string,
 		charge_snapshot: CheckoutChargeSnapshot,
 	): Promise<CheckoutSessionResponse | null>;
@@ -703,7 +704,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 	completeOpenCheckoutSession(
 		session_id: string,
 		completed_at: number,
-		expected_discount_id?: string | null,
+		expected_discount_ids?: readonly string[],
 	): Promise<CheckoutSessionResponse | null>;
 	listCheckoutSessions(
 		limit?: number,
