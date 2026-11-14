@@ -1114,6 +1114,74 @@ describe.skipIf(skip !== null)("agent purchase flow (real PostgreSQL)", () => {
 		expect(second.order.checkout_session_id).toBe(second.checkout_session.id);
 	}, 30_000);
 
+	test("turns a recurring quote into a subscription order with its first invoice", async () => {
+		await kit.reset();
+		const pending = await createPendingOrder();
+		const product = await kit.internalAdapter.createProduct(
+			productCreateRequestSchema.parse({
+				name: `Plan ${crypto.randomUUID()}`,
+				type: Product.SERVICE,
+			}),
+		);
+		const price = await kit.internalAdapter.createPrice(
+			priceCreateSchema.parse({
+				product_id: product.id,
+				unit_amount: 500,
+				currency: Currency.KES,
+				type: Price.RECURRING,
+				billing_interval: "MONTH",
+				billing_interval_count: 1,
+			}),
+		);
+		const quote = agentQuoteResponseSchema.parse(
+			await (
+				await invoke(createAgentQuote(rateLimiters), context, {
+					body: {
+						agent_identity_id: pending.identity.id,
+						customer_id: pending.customer.id,
+						authorization_policy_id: pending.policy.id,
+						line_items: [{ price_id: price.id, quantity: 1 }],
+					},
+				})
+			).json(),
+		);
+		expect(quote.mode).toBe("SUBSCRIPTION");
+		const order = agentOrderResponseSchema.parse(
+			await (
+				await invoke(createAgentOrder(rateLimiters), context, {
+					body: { quote_id: quote.id },
+				})
+			).json(),
+		);
+		expect(order.mode).toBe("SUBSCRIPTION");
+		await invoke(approveAgentOrder(rateLimiters), context, {
+			params: { id: order.id },
+			body: { approved_by_type: "human", approved_by_id: "operator-1" },
+		});
+		const checkout = checkoutResultSchema.parse(
+			await (
+				await invoke(createAgentOrderCheckoutSession(rateLimiters), context, {
+					params: { id: order.id },
+					body: {
+						payment_method_id: pending.paymentMethod.id,
+						success_url: "/success",
+						cancel_url: "/cancel",
+					},
+				})
+			).json(),
+		);
+		expect(checkout.order.status).toBe(AgentOrderStatus.CHECKOUT_CREATED);
+		expect(checkout.order.invoice_id).not.toBeNull();
+		const session = await kit.internalAdapter.findCheckoutSessionById(
+			stripPrefix(checkout.checkout_session.id),
+		);
+		expect(session?.subscription_id).not.toBeNull();
+		const invoice = await kit.internalAdapter.findInvoiceById(
+			stripPrefix(checkout.order.invoice_id ?? ""),
+		);
+		expect(invoice?.amount_due).toBe(order.total_amount);
+	}, 30_000);
+
 	test("cancels an order with an open checkout session and refuses further checkout", async () => {
 		await kit.reset();
 		const pending = await createPendingOrder();

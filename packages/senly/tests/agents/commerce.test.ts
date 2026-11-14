@@ -131,6 +131,83 @@ describe("agent authorization policy", () => {
 		throw new Error("Expected inactive product rejection");
 	});
 
+	describe("recurring prices", () => {
+		const recurringPrice = (id: string, overrides = {}) => ({
+			id,
+			product_id: "prod_01923f3a-7c2e-7000-8000-000000000009",
+			type: "RECURRING",
+			active: true,
+			archived_at: null,
+			unit_amount: 1_500,
+			currency: Currency.KES,
+			billing_interval: "MONTH",
+			billing_interval_count: 1,
+			trial_period_days: null,
+			...overrides,
+		});
+		const contextFor = (prices: Record<string, Record<string, unknown>>) =>
+			({
+				options: {},
+				adapter: {
+					findOne: async () => ({
+						id: "prod_01923f3a-7c2e-7000-8000-000000000009",
+						active: true,
+						type: "SERVICE",
+						name: "Pro plan",
+						tax: 0,
+					}),
+				},
+				internalAdapter: {
+					findPriceById: async (id: string) => prices[id],
+				},
+			}) as unknown as PaymentContext;
+		const refusal = async (
+			context: PaymentContext,
+			lineItems: Array<{ price_id: string; quantity: number }>,
+		) => {
+			try {
+				await buildAgentQuoteSnapshot(context, lineItems);
+			} catch (error) {
+				return error instanceof ApiError ? error.errorCode : undefined;
+			}
+			return undefined;
+		};
+
+		test("quotes recurring prices as a subscription", async () => {
+			const snapshot = await buildAgentQuoteSnapshot(
+				contextFor({ monthly: recurringPrice("monthly") }),
+				[{ price_id: "monthly", quantity: 2 }],
+			);
+			expect(snapshot.mode).toBe("SUBSCRIPTION");
+			expect(snapshot.currency).toBe(Currency.KES);
+			expect(snapshot.totalAmount).toBe(3_000);
+		});
+
+		test("refuses a trial, mixed intervals and a repeated price", async () => {
+			const prices = {
+				monthly: recurringPrice("monthly"),
+				yearly: recurringPrice("yearly", { billing_interval: "YEAR" }),
+				trial: recurringPrice("trial", { trial_period_days: 7 }),
+			};
+			const context = contextFor(prices);
+			expect(await refusal(context, [{ price_id: "trial", quantity: 1 }])).toBe(
+				"AGENT_COMMERCE_TRIAL_NOT_SUPPORTED",
+			);
+			expect(
+				await refusal(context, [
+					{ price_id: "monthly", quantity: 1 },
+					{ price_id: "yearly", quantity: 1 },
+				]),
+			).toBe("PRICE_BILLING_INTERVAL_MISMATCH");
+			expect(
+				await refusal(context, [
+					{ price_id: "monthly", quantity: 1 },
+					{ price_id: "monthly", quantity: 1 },
+				]),
+			).toBe("SUBSCRIPTION_ITEM_DUPLICATE_PRICE");
+		});
+	});
+
 	test("requires a policy and always requires human approval", () => {
 		expect(
 			errorCode(() =>
@@ -295,7 +372,18 @@ describe("agent authorization policy", () => {
 			status: AgentOrderStatus.CHECKOUT_CREATED,
 			checkout_session_id: "cs_2",
 			payment_intent_id: "pi_2",
+			invoice_id: null,
 		});
+		expect(
+			getCheckoutCreatedAgentOrderUpdate(
+				{ ...approved, status: AgentOrderStatus.APPROVED },
+				{
+					checkout_session_id: "cs_3",
+					payment_intent_id: "pi_3",
+					invoice_id: "in_3",
+				},
+			).invoice_id,
+		).toBe("in_3");
 		expect(canCreateAgentCheckoutSession(AgentOrderStatus.EXPIRED)).toBe(false);
 		expect(
 			agentOrderApprovalWindowElapsed({ approval_expires_at: 100 }, 100),

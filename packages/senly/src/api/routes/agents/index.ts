@@ -8,6 +8,7 @@ import {
 	AuditAction,
 	AuditActor,
 	CheckoutSessionStatus,
+	CheckoutSessionMode,
 	DEFAULT_PAYMENT_PROVIDER,
 	EventsEnum,
 	PaymentIntentStatus,
@@ -67,7 +68,14 @@ import { getDurationMs } from "@/core/api/utils/request-timing";
 import { claimRouteIdempotencyKey } from "@/core/api/utils/route-idempotency";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { expireOpenCheckoutSession } from "@/core/checkout/expire-session";
+import type { CheckoutSubscriptionStart } from "@/core/checkout/subscription-checkout";
+import {
+	findCheckoutSubscriptionInvoiceDue,
+	runCheckoutSubscriptionEffects,
+	startCheckoutSubscription,
+} from "@/core/checkout/subscription-checkout";
 import { nowUnix, realClock, runWithClock } from "@/core/context/clock";
+import { getAdapterOperations } from "@/core/db/hooks";
 import { stripPrefix } from "@/core/db/utils";
 import { readIdempotencyKey, violatesConstraint } from "@/core/idempotency";
 import { refuseAmountNotWholeShillings } from "@/core/payments/money-scale";
@@ -1121,7 +1129,8 @@ export const createAgentQuote = (rateLimiter: RateLimiters) =>
 											"AGENT_AUTHORIZATION_POLICY_MISMATCH",
 											"AGENT_AUTHORIZATION_POLICY_REQUIRED",
 											"AGENT_COMMERCE_CURRENCY_NOT_SUPPORTED",
-											"AGENT_COMMERCE_MODE_NOT_SUPPORTED",
+											"AGENT_COMMERCE_TRIAL_NOT_SUPPORTED",
+											"PRICE_BILLING_INTERVAL_MISMATCH",
 											"AGENT_POLICY_PROVIDER_NOT_ALLOWED",
 											"CURRENCY_MISMATCH",
 											"PRICE_NOT_ACTIVE",
@@ -1172,6 +1181,7 @@ export const createAgentQuote = (rateLimiter: RateLimiters) =>
 									schema: errorSchema("invalid_request_error", [
 										"AGENT_AUTHORIZATION_POLICY_INACTIVE",
 										"AGENT_IDENTITY_NOT_ACTIVE",
+										"SUBSCRIPTION_ITEM_DUPLICATE_PRICE",
 										...IDEMPOTENCY_CONFLICT_CODES,
 									]),
 								},
@@ -3338,6 +3348,9 @@ export const createAgentOrderCheckoutSession = (rateLimiter: RateLimiters) =>
 					const customerId = stripPrefix(order.customer_id);
 
 					try {
+						const subscriptionStarted: {
+							start: CheckoutSubscriptionStart | null;
+						} = { start: null };
 						const {
 							result: { session, updatedOrder, created, repairedOrderBefore },
 							event,
@@ -3359,6 +3372,7 @@ export const createAgentOrderCheckoutSession = (rateLimiter: RateLimiters) =>
 							repairedOrderBefore: typeof order | null;
 						}>(ctx.context.adapter, ctx.context.internalAdapter, {
 							execute: async () => {
+								subscriptionStarted.start = null;
 								const existingSession =
 									await ctx.context.internalAdapter.findCheckoutSessionByAgentOrderId(
 										stripPrefix(order.id),
@@ -3557,6 +3571,37 @@ export const createAgentOrderCheckoutSession = (rateLimiter: RateLimiters) =>
 										checkout: ctx.body.checkout,
 									});
 
+								let subscriptionInvoiceId: string | null = null;
+								if (order.mode === CheckoutSessionMode.SUBSCRIPTION) {
+									const start = await startCheckoutSubscription(
+										ctx.context.adapter,
+										ctx.context.internalAdapter,
+										session,
+										{
+											phoneNumber: paymentMethod.phone_number,
+											writer: {
+												apiVersion: ctx.context.version,
+												requestId:
+													ctx.context.requestId ?? `agent_order:${order.id}`,
+												actor: AuditActor.API,
+											},
+										},
+									);
+									subscriptionStarted.start = start;
+									const invoice = await findCheckoutSubscriptionInvoiceDue(
+										ctx.context.internalAdapter,
+										start.subscription.id,
+									);
+									if (!invoice || invoice.amount_due !== order.total_amount) {
+										throw new ApiError(
+											`The live prices of agent order ${order.id} no longer add up to its approved total`,
+											"AGENT_ORDER_TOTAL_CHANGED",
+											409,
+										);
+									}
+									subscriptionInvoiceId = stripPrefix(invoice.id);
+								}
+
 								const paymentIntent =
 									await ctx.context.internalAdapter.createPaymentIntent({
 										amount: order.total_amount,
@@ -3571,6 +3616,19 @@ export const createAgentOrderCheckoutSession = (rateLimiter: RateLimiters) =>
 											agent_identity_id: order.agent_identity_id,
 										},
 									});
+
+								if (subscriptionInvoiceId && subscriptionStarted.start) {
+									await getAdapterOperations(ctx.context.adapter).update(
+										"payment_intents",
+										[{ field: "id", value: stripPrefix(paymentIntent.id) }],
+										{
+											invoice_id: subscriptionInvoiceId,
+											subscription_id: stripPrefix(
+												subscriptionStarted.start.subscription.id,
+											),
+										},
+									);
+								}
 
 								const linkedSession =
 									await ctx.context.internalAdapter.updateCheckoutSession(
@@ -3588,6 +3646,7 @@ export const createAgentOrderCheckoutSession = (rateLimiter: RateLimiters) =>
 										getCheckoutCreatedAgentOrderUpdate(lockedCheckoutOrder, {
 											checkout_session_id: stripPrefix(linkedSession.id),
 											payment_intent_id: stripPrefix(paymentIntent.id),
+											invoice_id: subscriptionInvoiceId,
 										}),
 										lockedCheckoutOrder.status === AgentOrderStatus.APPROVED
 											? { approval_expires_after: checkoutTransitionAt }
@@ -3716,6 +3775,12 @@ export const createAgentOrderCheckoutSession = (rateLimiter: RateLimiters) =>
 						let finalOrder = updatedOrder;
 
 						if (created) {
+							if (subscriptionStarted.start) {
+								await runCheckoutSubscriptionEffects(
+									ctx.context,
+									subscriptionStarted.start,
+								);
+							}
 							await runPostCommitEffects(ctx, {
 								event,
 								scope: "agent.order.checkout_session",

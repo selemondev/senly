@@ -67,10 +67,6 @@ export const agentQuoteSchema = defineTable(
 		agentQuotesCustomerIdxIndex: index("agent_quotes_customer_idx").on(
 			table.customerId,
 		),
-		agentQuotesPaymentModeCheck: check(
-			"agent_quotes_payment_mode_check",
-			table.mode.eq("PAYMENT"),
-		),
 		agentQuotesApprovalRequiredCheck: check(
 			"agent_quotes_approval_required_check",
 			table.approvalRequired.eq(true),

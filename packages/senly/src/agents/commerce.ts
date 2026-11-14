@@ -31,6 +31,8 @@ export const buildAgentQuoteSnapshot = async (
 }> => {
 	const snapshots: AgentLineItemSnapshot[] = [];
 	const taxRates: number[] = [];
+	const cadences = new Set<string>();
+	const recurringPriceIds = new Set<string>();
 	const { findOne } = getAdapterOperations(context.adapter);
 
 	for (const lineItem of lineItems) {
@@ -83,6 +85,28 @@ export const buildAgentQuoteSnapshot = async (
 			);
 		}
 
+		if (price.type !== Price.ONE_TIME) {
+			if (price.trial_period_days) {
+				throw new ApiError(
+					`Price ${lineItem.price_id} has a trial period, which an agent quote cannot start`,
+					"AGENT_COMMERCE_TRIAL_NOT_SUPPORTED",
+					400,
+				);
+			}
+			if (recurringPriceIds.has(price.id)) {
+				throw new ApiError(
+					`Price ${lineItem.price_id} appears more than once; set its quantity instead`,
+					"SUBSCRIPTION_ITEM_DUPLICATE_PRICE",
+					409,
+					{ param: "line_items", price_id: lineItem.price_id },
+				);
+			}
+			recurringPriceIds.add(price.id);
+			cadences.add(
+				`${price.billing_interval}:${price.billing_interval_count ?? 1}`,
+			);
+		}
+
 		const line = calculateLineTax(
 			{
 				amount: price.unit_amount * lineItem.quantity,
@@ -131,6 +155,15 @@ export const buildAgentQuoteSnapshot = async (
 		);
 	}
 
+	if (cadences.size > 1) {
+		throw new ApiError(
+			"Every recurring price in an agent quote needs the same billing interval",
+			"PRICE_BILLING_INTERVAL_MISMATCH",
+			400,
+			{ param: "line_items" },
+		);
+	}
+
 	const currencies = new Set(snapshots.map((lineItem) => lineItem.currency));
 	if (currencies.size > 1) {
 		throw new ApiError(
@@ -144,15 +177,6 @@ export const buildAgentQuoteSnapshot = async (
 		snapshots[0]?.price_type === Price.ONE_TIME
 			? CheckoutSessionMode.PAYMENT
 			: CheckoutSessionMode.SUBSCRIPTION;
-
-	// One-time payments only, so approval, checkout and settlement stay on one path.
-	if (mode !== CheckoutSessionMode.PAYMENT) {
-		throw new ApiError(
-			"Agent commerce currently supports one-time payment orders only",
-			"AGENT_COMMERCE_MODE_NOT_SUPPORTED",
-			400,
-		);
-	}
 
 	return {
 		mode,
