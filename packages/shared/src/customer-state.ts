@@ -13,6 +13,8 @@ export type CustomerState = {
 export type CustomerStateLimit = {
 	key: string;
 	limit: number;
+	used: number;
+	remaining: number;
 	source:
 		| { kind: "benefit"; benefit_id: string }
 		| { kind: "override"; subscription_id: string; override_id: string };
@@ -114,7 +116,13 @@ export type BrowserCustomerState = {
 		current_period_end?: number;
 		cancel_at_period_end?: boolean;
 	}[];
-	limits: { key: string; limit: number; overridden: boolean }[];
+	limits: {
+		key: string;
+		limit: number;
+		used: number;
+		remaining: number;
+		overridden: boolean;
+	}[];
 	usage_limits: {
 		meter_slug: string | null;
 		limit: number;
@@ -145,15 +153,25 @@ export function checkFlag(
 	return { allowed: benefits.length > 0, benefits };
 }
 
-/** Returns the customer's merged limit for `key`, or `limit: 0` with `source: null` when the customer holds none. */
+/** Returns the customer's merged limit for `key` with `used` and `remaining`; `remaining` is negative when `used` passes the limit, and all three are 0 with `source: null` when the customer holds none. */
 export function limit(
 	state: CustomerState,
 	key: string,
-): { limit: number; source: CustomerStateLimit["source"] | null } {
+): {
+	limit: number;
+	used: number;
+	remaining: number;
+	source: CustomerStateLimit["source"] | null;
+} {
 	const entry = state.limits.find((candidate) => candidate.key === key);
 	return entry
-		? { limit: entry.limit, source: entry.source }
-		: { limit: 0, source: null };
+		? {
+				limit: entry.limit,
+				used: entry.used,
+				remaining: entry.remaining,
+				source: entry.source,
+			}
+		: { limit: 0, used: 0, remaining: 0, source: null };
 }
 
 /** Finds the usage limits on the meter `meterSlug`; `allowed` is false when one of them blocks the meter. */
@@ -177,6 +195,8 @@ export function toBrowserState(state: CustomerState): BrowserCustomerState {
 		limits: state.limits.map((entry) => ({
 			key: entry.key,
 			limit: entry.limit,
+			used: entry.used,
+			remaining: entry.remaining,
 			overridden: entry.source.kind === "override",
 		})),
 		usage_limits: state.usage_limits.map((entry) => ({

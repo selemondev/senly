@@ -244,6 +244,13 @@ export {
 	MAX_ENTITLEMENT_LIMIT,
 } from "./entitlement-override.schema";
 export {
+	type LimitUsageChangeRequest,
+	type LimitUsageResponse,
+	limitUsageChangeRequestSchema,
+	limitUsageParamsSchema,
+	limitUsageResponseSchema,
+} from "./limit-usage.schema";
+export {
 	type DiscountCreateRequest,
 	type DiscountDeleteRequest,
 	type DiscountDeleteResponse,

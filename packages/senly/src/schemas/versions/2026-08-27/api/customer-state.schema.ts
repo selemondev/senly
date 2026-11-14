@@ -109,6 +109,8 @@ const customerStateBenefitSchema = z.discriminatedUnion("type", [
 const customerStateLimitSchema = z.object({
 	key: z.string(),
 	limit: z.number().int(),
+	used: z.number().int().min(0),
+	remaining: z.number().int(),
 	source: z.discriminatedUnion("kind", [
 		z.object({ kind: z.literal("benefit"), benefit_id: BenefitIdSchema }),
 		z.object({

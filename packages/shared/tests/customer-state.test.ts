@@ -5,6 +5,7 @@ import {
 	type CustomerStateBenefit,
 	check,
 	checkFlag,
+	limit,
 	toBrowserState,
 } from "../src/index.js";
 
@@ -240,6 +241,61 @@ describe("toBrowserState", () => {
 				type: "DISCORD",
 				delivery: [{ status: "PENDING", linked: false }],
 			},
+		]);
+	});
+});
+
+describe("limit", () => {
+	const withLimits: CustomerState = {
+		...state,
+		limits: [
+			{
+				key: "seats",
+				limit: 5,
+				used: 3,
+				remaining: 2,
+				source: { kind: "benefit", benefit_id: "ben_1" },
+			},
+			{
+				key: "projects",
+				limit: 2,
+				used: 4,
+				remaining: -2,
+				source: {
+					kind: "override",
+					subscription_id: "sub_1",
+					override_id: "eov_1",
+				},
+			},
+		],
+	};
+
+	it("returns used and remaining next to the limit", () => {
+		expect(limit(withLimits, "seats")).toEqual({
+			limit: 5,
+			used: 3,
+			remaining: 2,
+			source: { kind: "benefit", benefit_id: "ben_1" },
+		});
+	});
+
+	it("keeps a negative remaining when used passes the limit", () => {
+		expect(limit(withLimits, "projects").remaining).toBe(-2);
+	});
+
+	it("returns zeros and no source for a key without a limit", () => {
+		expect(limit(withLimits, "storage")).toEqual({
+			limit: 0,
+			used: 0,
+			remaining: 0,
+			source: null,
+		});
+	});
+
+	it("carries used and remaining into the browser state", () => {
+		expect(toBrowserState(withLimits).limits).toEqual([
+			{ key: "seats", limit: 5, used: 3, remaining: 2, overridden: false },
+			{ key: "projects", limit: 2, used: 4, remaining: -2, overridden: true },
 		]);
 	});
 });

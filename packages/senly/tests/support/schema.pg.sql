@@ -103,6 +103,8 @@ create type "credit_note_reason" as enum ('DUPLICATE', 'FRAUDULENT', 'ORDER_CHAN
 
 create type "email_delivery_status" as enum ('sent', 'failed');
 
+create type "limit_usage_operation" as enum ('add', 'set');
+
 create table "customers" (
   "id" uuid not null primary key,
   "payment_method_id" text collate pg_catalog.ucs_basic,
@@ -2169,3 +2171,36 @@ create table "email_deliveries" (
 create index "email_deliveries_customer_idx" on "email_deliveries" ("customer_id", "created_at");
 
 alter table "email_deliveries" add constraint "email_deliveries_customer_fk" foreign key ("customer_id") references "customers" ("id") on delete restrict;
+
+create table "limit_usage_counters" (
+  "id" uuid not null primary key,
+  "customer_id" uuid not null,
+  "counter_key" varchar(255) collate pg_catalog.ucs_basic not null,
+  "used" integer not null,
+  "created_at" timestamp(6) with time zone not null default statement_timestamp(),
+  "updated_at" timestamp(6) with time zone not null default statement_timestamp(),
+  constraint "limit_usage_counters_used_check" check ("used" >= 0),
+  constraint "senly_domain_6b991356" check ("created_at" is null or (isfinite("created_at") and "created_at" >= '1000-01-01 00:00:00.000000+00' and "created_at" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "senly_domain_85fceaa7" check ("updated_at" is null or (isfinite("updated_at") and "updated_at" >= '1000-01-01 00:00:00.000000+00' and "updated_at" <= '9999-12-31 23:59:59.499999+00'))
+);
+
+create unique index "limit_usage_counters_customer_key_idx" on "limit_usage_counters" ("customer_id", "counter_key");
+
+create table "limit_usage_changes" (
+  "id" uuid not null primary key,
+  "customer_id" uuid not null,
+  "counter_key" varchar(255) collate pg_catalog.ucs_basic not null,
+  "idempotency_key" varchar(255) collate pg_catalog.ucs_basic not null,
+  "operation" "limit_usage_operation" not null,
+  "amount" integer not null,
+  "used_after" integer not null,
+  "created_at" timestamp(6) with time zone not null default statement_timestamp(),
+  constraint "limit_usage_changes_used_after_check" check ("used_after" >= 0),
+  constraint "senly_domain_aaab18d0" check ("created_at" is null or (isfinite("created_at") and "created_at" >= '1000-01-01 00:00:00.000000+00' and "created_at" <= '9999-12-31 23:59:59.499999+00'))
+);
+
+create unique index "limit_usage_changes_customer_idempotency_idx" on "limit_usage_changes" ("customer_id", "idempotency_key");
+
+alter table "limit_usage_counters" add constraint "limit_usage_counters_customer_id_fk" foreign key ("customer_id") references "customers" ("id") on delete restrict;
+
+alter table "limit_usage_changes" add constraint "limit_usage_changes_customer_id_fk" foreign key ("customer_id") references "customers" ("id") on delete restrict;

@@ -321,3 +321,8 @@ export const emailDeliveryStatus = pgEnum("email_delivery_status", [
 	"sent",
 	"failed",
 ]);
+
+export const limitUsageOperation = pgEnum("limit_usage_operation", [
+	"add",
+	"set",
+]);

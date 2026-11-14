@@ -1548,6 +1548,10 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		"Use a key from GET /subscriptions/:id/entitlement_overrides.",
 		"Do not retry; GET /subscriptions/:id/entitlement_overrides lists the keys that have an override.",
 	),
+	LIMIT_USAGE_OUT_OF_RANGE: refusal(
+		"Send an add that keeps the count between 0 and 2147483647, or set the count to a value in that range.",
+		"Do not repeat the request as sent; read context.used for the current count, then send an add or a set that lands between 0 and 2147483647.",
+	),
 	BILLING_THRESHOLDS_NOT_SUPPORTED: refusal(
 		"Leave out billing_thresholds for VOLUME prices and for prices on a meter with MIN, AVG, LAST_DURING_PERIOD or LAST_EVER aggregation.",
 		"Do not repeat the request as sent; remove billing_thresholds, or use a PER_UNIT, PACKAGE, FLAT or TIERED price on a COUNT, SUM, MAX or UNIQUE_COUNT meter, then send it again.",
