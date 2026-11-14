@@ -23,6 +23,7 @@ describe("invoice item response contract", () => {
 			object: "invoice_item",
 			invoice_id: `in_${UUID}`,
 			price_id: `price_${UUID}`,
+			discount_id: null,
 			description: "Seats",
 			quantity: 2,
 			unit_amount: 500,
