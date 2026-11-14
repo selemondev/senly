@@ -1,4 +1,4 @@
-import { Currency, EventsEnum } from "@senly/shared";
+import { CollectionMethod, Currency, EventsEnum } from "@senly/shared";
 import type { Job } from "bullmq";
 
 import { emitEvent } from "@/core/api/utils/emit-events";
@@ -88,12 +88,9 @@ export const handleSubscriptionReminder = async (
 				return;
 			}
 
-			const amountDue =
-				kind === "renewal"
-					? await internalAdapter.estimateSubscriptionRenewalAmount(
-							subscription.id,
-						)
-					: 0;
+			const amountDue = await internalAdapter.estimateSubscriptionRenewalAmount(
+				subscription.id,
+			);
 			const customer = await internalAdapter.findCustomerById(
 				subscription.customer_id,
 			);
@@ -125,6 +122,9 @@ export const handleSubscriptionReminder = async (
 										? {
 												subscription: reminded,
 												cancels_at_trial_end: cancelsAtEnd,
+												amount_due: amountDue,
+												currency: Currency.KES,
+												renews_at: periodEndUnix,
 											}
 										: {
 												subscription: reminded,
@@ -173,6 +173,8 @@ export const handleSubscriptionReminder = async (
 										? {
 												trial_end: periodEndUnix,
 												cancels_at_trial_end: cancelsAtEnd,
+												amount_due: amountDue,
+												renews_at: periodEndUnix,
 											}
 										: { renews_at: periodEndUnix, amount_due: amountDue },
 							}),
@@ -193,6 +195,10 @@ export const handleSubscriptionReminder = async (
 								subscription_id: reminded.id,
 								trial_end: periodEndUnix,
 								cancels_at_end: cancelsAtEnd,
+								amount_due: amountDue,
+								charges_automatically:
+									reminded.collection_method ===
+									CollectionMethod.CHARGE_AUTOMATICALLY,
 								time_zone: reminded.billing_time_zone,
 							},
 						}
