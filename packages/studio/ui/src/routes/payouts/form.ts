@@ -9,6 +9,7 @@ import { toMinorUnits } from "../prices/price-form";
 export type PayoutFormValues = {
 	customerId: string | null;
 	amount: string;
+	fromBalance: boolean;
 	description: string;
 };
 
@@ -24,14 +25,19 @@ export const emptyPayoutForm = (): PayoutFormValues => ({
 	customerId: null,
 	amount: "",
 	description: "",
+	fromBalance: false,
 });
 
 export const payoutFormDirty = (values: PayoutFormValues): boolean =>
 	values.customerId !== null ||
 	values.amount.trim() !== "" ||
+	values.fromBalance ||
 	values.description.trim() !== "";
 
-const ERROR_FIELD: Record<keyof PayoutFormValues, keyof PayoutFormErrors> = {
+const ERROR_FIELD: Record<
+	Exclude<keyof PayoutFormValues, "fromBalance">,
+	keyof PayoutFormErrors
+> = {
 	customerId: "customer",
 	amount: "amount",
 	description: "description",
@@ -93,11 +99,17 @@ export const validatePayout = (
 	) {
 		return { state: "invalid", errors };
 	}
+	const balance = values.fromBalance ? { fromBalance: true } : {};
 	return {
 		state: "ready",
 		input:
 			description === ""
-				? { customerId: values.customerId, amount: minor }
-				: { customerId: values.customerId, amount: minor, description },
+				? { customerId: values.customerId, amount: minor, ...balance }
+				: {
+						customerId: values.customerId,
+						amount: minor,
+						...balance,
+						description,
+					},
 	};
 };

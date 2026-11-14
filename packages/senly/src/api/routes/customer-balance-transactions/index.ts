@@ -159,6 +159,9 @@ const customerBalanceTransactionOpenApiSchema: BetterCallOpenAPISchema = {
 				"REFUND",
 				"REFUND_RETURNED",
 				"REFUND_RECLAIMED",
+				"PAYOUT",
+				"PAYOUT_RETURNED",
+				"PAYOUT_RECLAIMED",
 				"ADJUSTMENT",
 			],
 		},
@@ -196,6 +199,10 @@ const customerBalanceTransactionOpenApiSchema: BetterCallOpenAPISchema = {
 			type: "string",
 			nullable: true,
 		},
+		payout_id: {
+			type: "string",
+			nullable: true,
+		},
 		created_at: {
 			type: "integer",
 			description: "Unix timestamp",
@@ -216,6 +223,7 @@ const customerBalanceTransactionOpenApiSchema: BetterCallOpenAPISchema = {
 		"payment_receipt_id",
 		"payment_intent_id",
 		"refund_id",
+		"payout_id",
 		"created_at",
 	],
 };
@@ -235,6 +243,7 @@ const customerBalanceTransactionExample = {
 	payment_receipt_id: null,
 	payment_intent_id: null,
 	refund_id: null,
+	payout_id: null,
 	created_at: 1756290000,
 };
 

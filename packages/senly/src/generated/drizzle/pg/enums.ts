@@ -16,6 +16,9 @@ export const customerBalanceTransactionType = pgEnum(
 		"ADJUSTMENT",
 		"CREDIT_NOTE",
 		"CREDIT_NOTE_VOID",
+		"PAYOUT",
+		"PAYOUT_RETURNED",
+		"PAYOUT_RECLAIMED",
 	],
 );
 

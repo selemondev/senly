@@ -203,6 +203,11 @@ export const PayoutDetailPage = (): ReactElement => {
 						hideWhenNull
 					/>
 					<Field
+						label="Funded from"
+						value={payout.fromBalance ? "Customer balance" : null}
+						hideWhenNull
+					/>
+					<Field
 						label="Receipt"
 						mono
 						value={payout.providerReference}

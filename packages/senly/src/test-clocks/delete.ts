@@ -41,6 +41,7 @@ import {
 	isReconciliationPending,
 	REVERSAL_FAILURE_CONFIRMED_AT,
 } from "@/core/payments/refund-reversal-claim";
+import { returnPayoutBalance } from "@/core/payouts/payout-balance";
 import {
 	FAILABLE_PAYOUT_STATUSES,
 	isPayoutReconciliationPending,
@@ -624,6 +625,13 @@ export const deleteTestClockInTransaction = async (
 		if (!payout) {
 			throw moneyInFlight(clock.id, { type: "payout", id: current.id });
 		}
+		const returned = await returnPayoutBalance(
+			internalAdapter,
+			context.adapter,
+			payout,
+			writer,
+		);
+		if (returned) deletion.balanceEvents.push(returned);
 		const event = await internalAdapter.createEvent({
 			type: EventsEnum.PAYOUT_FAILED,
 			data: { payout, error: lastError },
@@ -671,6 +679,9 @@ export const deleteTestClockInTransaction = async (
 				page,
 			),
 		async (row) => {
+			if (row.from_balance) {
+				await internalAdapter.lockCustomer(row.customer_id);
+			}
 			const current = await internalAdapter.lockPayout(row.id);
 			if (current?.status === PayoutStatus.PROCESSING) {
 				await failUnansweredPayout(current);
@@ -685,6 +696,13 @@ export const deleteTestClockInTransaction = async (
 			if (!payout) {
 				throw moneyInFlight(clock.id, { type: "payout", id: current.id });
 			}
+			const returned = await returnPayoutBalance(
+				internalAdapter,
+				context.adapter,
+				payout,
+				writer,
+			);
+			if (returned) deletion.balanceEvents.push(returned);
 			const event = await internalAdapter.createEvent({
 				type: EventsEnum.PAYOUT_CANCELED,
 				data: { payout },

@@ -26,6 +26,7 @@ const DarajaAppSchema = z.enum(["primary", "b2c"]);
 export const payoutCreateRequestSchema = z.object({
 	customer_id: CustomerIdSchema,
 	amount: z.number().int().positive().max(2_147_483_647),
+	from_balance: z.boolean().optional(),
 	description: z.string().trim().min(2).max(100).optional(),
 	metadata: MetadataSchema.optional(),
 });
@@ -64,6 +65,7 @@ export const payoutResponseSchema = z.object({
 	currency: CurrencySchema,
 	status: PayoutStatusSchema,
 	provider: PaymentProviderSchema,
+	from_balance: z.boolean(),
 	phone_number: z.string(),
 	receiver_party_public_name: z.string().nullable(),
 	originator_conversation_id: z.string(),

@@ -36,7 +36,11 @@ import {
 } from "@/core/api/utils/route-idempotency";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { now, nowUnix, realClock, runWithClock } from "@/core/context/clock";
-import { lockCustomer } from "@/core/customer-balance";
+import {
+	debitBalance,
+	lockCustomer,
+	runCustomerBalanceEffects,
+} from "@/core/customer-balance";
 import { stripPrefix } from "@/core/db/utils";
 import { violatesConstraint } from "@/core/idempotency";
 import {
@@ -45,6 +49,7 @@ import {
 } from "@/core/payments/money-scale";
 import { authorizePayoutAction } from "@/core/payouts/actor";
 import { isDarajaInitiatorConfigured } from "@/core/payouts/initiator";
+import { returnPayoutBalance } from "@/core/payouts/payout-balance";
 import { createDarajaClient } from "@/core/providers/daraja/client";
 import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
 import { issueAccountBalanceQuery } from "@/core/providers/daraja/issued-requests";
@@ -56,6 +61,7 @@ import { normalizePhoneNumber } from "@/core/providers/daraja/utils";
 import { enqueuePayoutInitiation } from "@/core/queue/queues/jobs";
 import type {
 	AccountBalanceRequestBody,
+	EventResponse,
 	LatestAccountBalanceRequest,
 	PayoutCancelRequest,
 	PayoutCreateRequest,
@@ -174,6 +180,11 @@ export const payoutResponseOpenApiSchema = {
 			type: "integer",
 			description: "Amount paid out, in KES minor units; a multiple of 100",
 		},
+		from_balance: {
+			type: "boolean",
+			description:
+				"Whether the payout pays out money the customer holds as balance",
+		},
 		currency: { type: "string", enum: ["KES"] },
 		status: {
 			type: "string",
@@ -241,7 +252,10 @@ export const createPayout = (rateLimiter: RateLimiters) =>
 						"Idempotency-Key header. The payout starts in PENDING status and is sent " +
 						"through POST /payouts/:id/process. M-PESA pays whole shillings only, so " +
 						"the amount must be a multiple of 100. The recipient is the phone number " +
-						"on the customer record. A failed payout is never retried: create a new one.",
+						"on the customer record. A payout with from_balance debits the customer balance " +
+						"when created and returns 409 CUSTOMER_BALANCE_INSUFFICIENT when the balance is below " +
+						"the amount; a failed or canceled payout returns the amount to the balance. " +
+						"A failed payout is never retried: create a new one.",
 					parameters: [idempotencyKeyParameter(true)],
 					responses: {
 						"201": {
@@ -287,7 +301,7 @@ export const createPayout = (rateLimiter: RateLimiters) =>
 						},
 						"409": {
 							description:
-								"The payout would take the payouts of the last 24 hours above the daily limit, or a request with this Idempotency-Key is in progress, expired or lost its lock",
+								"The payout would take the payouts of the last 24 hours above the daily limit, the customer balance is below the amount of a from_balance payout, or a request with this Idempotency-Key is in progress, expired or lost its lock",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
@@ -296,6 +310,7 @@ export const createPayout = (rateLimiter: RateLimiters) =>
 										"IDEMPOTENCY_OWNERSHIP_LOST",
 										"IDEMPOTENCY_RECORD_EXPIRED",
 										"PAYOUT_DAILY_LIMIT_EXCEEDED",
+										"CUSTOMER_BALANCE_INSUFFICIENT",
 									]),
 								},
 							},
@@ -322,10 +337,12 @@ export const createPayout = (rateLimiter: RateLimiters) =>
 		async (ctx) => {
 			const startedAt = realClock.now().getTime();
 			const { customer_id, amount, description, metadata } = ctx.body;
+			const fromBalance = ctx.body.from_balance ?? false;
 			const idempotencyScope = `payout.create:${customer_id}`;
 			const idempotencyRequest = {
 				customer_id,
 				amount,
+				from_balance: fromBalance,
 				description: description ?? null,
 				metadata: metadata ?? null,
 			};
@@ -396,6 +413,7 @@ export const createPayout = (rateLimiter: RateLimiters) =>
 						customer.test_clock_id ?? null,
 					),
 					async () => {
+						let balanceEvent: EventResponse | null = null;
 						const { result, event } = await atomicStateChange(
 							ctx.context.adapter,
 							ctx.context.internalAdapter,
@@ -422,16 +440,37 @@ export const createPayout = (rateLimiter: RateLimiters) =>
 											);
 										}
 									}
-									return ctx.context.internalAdapter.createPayout({
-										customer_id: customer.id,
-										amount,
-										currency: Currency.KES,
-										phone_number: phoneNumber,
-										originator_conversation_id: crypto.randomUUID(),
-										description,
-										idempotency_key: idempotencyKey,
-										metadata,
-									});
+									const payout = await ctx.context.internalAdapter.createPayout(
+										{
+											customer_id: customer.id,
+											amount,
+											currency: Currency.KES,
+											phone_number: phoneNumber,
+											originator_conversation_id: crypto.randomUUID(),
+											description,
+											idempotency_key: idempotencyKey,
+											metadata,
+											from_balance: fromBalance,
+										},
+									);
+									if (fromBalance) {
+										const debit = await debitBalance(
+											ctx.context.internalAdapter,
+											ctx.context.adapter,
+											{
+												customerId: customer.id,
+												type: "PAYOUT",
+												amount,
+												payoutId: payout.id,
+											},
+											{
+												apiVersion: ctx.context.version,
+												requestId: ctx.context.requestId,
+											},
+										);
+										balanceEvent = debit.event;
+									}
+									return payout;
 								},
 								event: (payout) => ({
 									type: EventsEnum.PAYOUT_CREATED,
@@ -463,6 +502,9 @@ export const createPayout = (rateLimiter: RateLimiters) =>
 							event,
 							scope: "payout.create",
 							task: async () => {
+								await runCustomerBalanceEffects(ctx.context, {
+									event: balanceEvent,
+								});
 								emitEvent(ctx.context, {
 									type: "payout.created",
 									data: buildEventData({
@@ -495,6 +537,7 @@ export const createPayout = (rateLimiter: RateLimiters) =>
 						existing !== null &&
 						stripPrefix(existing.customer_id) === stripPrefix(customer_id) &&
 						existing.amount === amount &&
+						existing.from_balance === fromBalance &&
 						existing.description === (description ?? null);
 					if (sameRequest) {
 						await idempotency.complete(existing, 201);
@@ -747,7 +790,7 @@ export const cancelPayout = (rateLimiter: RateLimiters) =>
 					summary: "Cancel a payout",
 					tags: ["Payouts"],
 					description:
-						"Cancel a PENDING or FAILED payout. A PROCESSING payout cannot be canceled. The optional cancellation_reason is stored in provider_metadata.",
+						"Cancel a PENDING or FAILED payout. A PROCESSING payout cannot be canceled. The optional cancellation_reason is stored in provider_metadata. Canceling a PENDING payout with from_balance returns its amount to the customer balance.",
 					responses: {
 						"200": {
 							description: "Payout canceled",
@@ -818,12 +861,16 @@ export const cancelPayout = (rateLimiter: RateLimiters) =>
 					existing.test_clock_id,
 				),
 				async () => {
+					let returnedBalanceEvent: EventResponse | null = null;
 					const { result, event } = await atomicStateChange(
 						ctx.context.adapter,
 						ctx.context.internalAdapter,
 						{
 							requireTransaction: true,
 							execute: async () => {
+								if (existing.from_balance) {
+									await lockCustomer(ctx.context.adapter, existing.customer_id);
+								}
 								const locked = await ctx.context.internalAdapter.lockPayout(id);
 								if (!locked) throw payoutNotFound(id);
 								transitionPayout(locked.status as PayoutStatus, {
@@ -853,6 +900,15 @@ export const cancelPayout = (rateLimiter: RateLimiters) =>
 										409,
 									);
 								}
+								returnedBalanceEvent = await returnPayoutBalance(
+									ctx.context.internalAdapter,
+									ctx.context.adapter,
+									canceled,
+									{
+										apiVersion: ctx.context.version,
+										requestId: ctx.context.requestId,
+									},
+								);
 								return { payout: canceled, previousStatus: locked.status };
 							},
 							event: ({ payout }) => ({
@@ -890,6 +946,9 @@ export const cancelPayout = (rateLimiter: RateLimiters) =>
 						event,
 						scope: "payout.cancel",
 						task: async () => {
+							await runCustomerBalanceEffects(ctx.context, {
+								event: returnedBalanceEvent,
+							});
 							emitEvent(ctx.context, {
 								type: "payout.canceled",
 								data: buildEventData({

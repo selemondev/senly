@@ -31,6 +31,21 @@ describe("validatePayout", () => {
 		});
 	});
 
+	it("sends fromBalance only when the switch is on", () => {
+		expect(
+			validatePayout(form({ amount: "1,500", fromBalance: true })),
+		).toEqual({
+			state: "ready",
+			input: { customerId: CUSTOMER, amount: 150_000, fromBalance: true },
+		});
+		expect(
+			validatePayout(form({ amount: "1,500", fromBalance: false })),
+		).toEqual({
+			state: "ready",
+			input: { customerId: CUSTOMER, amount: 150_000 },
+		});
+	});
+
 	it("accepts a trailing .00 and trims the description", () => {
 		expect(
 			validatePayout(form({ amount: "250.00", description: "  Refund  " })),
@@ -94,6 +109,9 @@ describe("payoutFormDirty", () => {
 		expect(
 			payoutFormDirty(form({ customerId: null, description: "Refund" })),
 		).toBe(true);
+		expect(payoutFormDirty(form({ customerId: null, fromBalance: true }))).toBe(
+			true,
+		);
 	});
 });
 

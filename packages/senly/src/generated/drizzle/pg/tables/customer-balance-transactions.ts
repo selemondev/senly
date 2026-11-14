@@ -25,6 +25,7 @@ import {
 	paymentIntentSchema,
 } from "./invoices__payment-intents";
 import { paymentReceiptSchema } from "./payment-receipts";
+import { payoutSchema } from "./payouts";
 import { refundSchema } from "./refunds";
 import { subscriptionSchema } from "./subscriptions";
 
@@ -48,6 +49,7 @@ export const customerBalanceTransactionSchema: any = pgTable(
 		paymentReceiptId: uuid("payment_receipt_id"),
 		paymentIntentId: uuid("payment_intent_id"),
 		refundId: uuid("refund_id"),
+		payoutId: uuid("payout_id"),
 		createdAt: timestamp("created_at", {
 			precision: 6,
 			withTimezone: true,
@@ -87,6 +89,11 @@ export const customerBalanceTransactionSchema: any = pgTable(
 			foreignColumns: [refundSchema.id],
 			name: "customer_balance_transactions_refund_fk",
 		}).onDelete("restrict"),
+		foreignKey({
+			columns: [table.payoutId],
+			foreignColumns: [payoutSchema.id],
+			name: "customer_balance_transactions_payout_fk",
+		}).onDelete("restrict"),
 		index("customer_balance_transactions_customer_idx").on(
 			table.customerId,
 			table.createdAt,
@@ -108,6 +115,15 @@ export const customerBalanceTransactionSchema: any = pgTable(
 		uniqueIndex("cbt_refund_reclaimed_idx")
 			.on(table.refundId)
 			.where(sql.raw("\"type\" = 'REFUND_RECLAIMED'")),
+		uniqueIndex("cbt_payout_idx")
+			.on(table.payoutId)
+			.where(sql.raw("\"type\" = 'PAYOUT'")),
+		uniqueIndex("cbt_payout_returned_idx")
+			.on(table.payoutId)
+			.where(sql.raw("\"type\" = 'PAYOUT_RETURNED'")),
+		uniqueIndex("cbt_payout_reclaimed_idx")
+			.on(table.payoutId)
+			.where(sql.raw("\"type\" = 'PAYOUT_RECLAIMED'")),
 		uniqueIndex("cbt_idempotency_idx")
 			.on(table.customerId, table.idempotencyKey)
 			.where(sql.raw('"idempotency_key" IS NOT NULL')),

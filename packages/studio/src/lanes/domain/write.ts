@@ -888,13 +888,15 @@ export const createPayout = async (
 ): Promise<PayoutDetail> => {
 	const parsed = payoutCreateInputSchema.safeParse(input);
 	if (!parsed.success) throw invalidInput(parsed.error);
-	const { customerId, amount, description, idempotencyKey } = parsed.data;
+	const { customerId, amount, description, fromBalance, idempotencyKey } =
+		parsed.data;
 	const payouts = payoutsOf(api);
 	const id = await payoutIdFrom(() =>
 		payouts.create({
 			body: {
 				customer_id: customerId,
 				amount,
+				...(fromBalance === true ? { from_balance: true } : {}),
 				...(description === undefined ? {} : { description }),
 			},
 			headers: { "idempotency-key": idempotencyKey },

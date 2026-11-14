@@ -6,7 +6,7 @@ set timezone = 'UTC';
 
 set datestyle = 'ISO, YMD';
 
-create type "customer_balance_transaction_type" as enum ('PRORATION_CREDIT', 'PAYMENT_RECEIPT', 'INVOICE_APPLIED', 'INVOICE_VOID_RETURNED', 'REFUND', 'REFUND_RETURNED', 'REFUND_RECLAIMED', 'ADJUSTMENT', 'CREDIT_NOTE', 'CREDIT_NOTE_VOID');
+create type "customer_balance_transaction_type" as enum ('PRORATION_CREDIT', 'PAYMENT_RECEIPT', 'INVOICE_APPLIED', 'INVOICE_VOID_RETURNED', 'REFUND', 'REFUND_RETURNED', 'REFUND_RECLAIMED', 'ADJUSTMENT', 'CREDIT_NOTE', 'CREDIT_NOTE_VOID', 'PAYOUT', 'PAYOUT_RETURNED', 'PAYOUT_RECLAIMED');
 
 create type "currency_type" as enum ('KES');
 
@@ -160,6 +160,7 @@ create table "customer_balance_transactions" (
   "payment_receipt_id" uuid,
   "payment_intent_id" uuid,
   "refund_id" uuid,
+  "payout_id" uuid,
   "created_at" timestamp(6) with time zone not null default statement_timestamp(),
   constraint "customer_balance_transactions_amount_check" check ("amount" != 0),
   constraint "customer_balance_transactions_ending_balance_check" check ("ending_balance" >= 0),
@@ -179,6 +180,12 @@ create unique index "cbt_refund_idx" on "customer_balance_transactions" ("refund
 create unique index "cbt_refund_returned_idx" on "customer_balance_transactions" ("refund_id") where "type" = 'REFUND_RETURNED';
 
 create unique index "cbt_refund_reclaimed_idx" on "customer_balance_transactions" ("refund_id") where "type" = 'REFUND_RECLAIMED';
+
+create unique index "cbt_payout_idx" on "customer_balance_transactions" ("payout_id") where "type" = 'PAYOUT';
+
+create unique index "cbt_payout_returned_idx" on "customer_balance_transactions" ("payout_id") where "type" = 'PAYOUT_RETURNED';
+
+create unique index "cbt_payout_reclaimed_idx" on "customer_balance_transactions" ("payout_id") where "type" = 'PAYOUT_RECLAIMED';
 
 create unique index "cbt_idempotency_idx" on "customer_balance_transactions" ("customer_id", "idempotency_key") where "idempotency_key" is not null;
 
@@ -1348,6 +1355,7 @@ create table "payouts" (
   "id" uuid not null primary key,
   "customer_id" uuid not null,
   "amount" integer not null,
+  "from_balance" boolean not null default false,
   "currency" "currency_type" not null default 'KES',
   "status" "payout_status" not null default 'PENDING',
   "payment_provider" "provider_type" not null default 'DARAJA',
@@ -1954,6 +1962,8 @@ alter table "customer_balance_transactions" add constraint "customer_balance_tra
 alter table "customer_balance_transactions" add constraint "customer_balance_transactions_payment_intent_fk" foreign key ("payment_intent_id") references "payment_intents" ("id") on delete restrict;
 
 alter table "customer_balance_transactions" add constraint "customer_balance_transactions_refund_fk" foreign key ("refund_id") references "refunds" ("id") on delete restrict;
+
+alter table "customer_balance_transactions" add constraint "customer_balance_transactions_payout_fk" foreign key ("payout_id") references "payouts" ("id") on delete restrict;
 
 alter table "credit_notes" add constraint "credit_notes_invoice_fk" foreign key ("invoice_id") references "invoices" ("id") on delete restrict;
 

@@ -2,6 +2,7 @@ import {
 	LedgerAccount,
 	LedgerDirection,
 	PaymentIntentStatus,
+	PayoutStatus,
 	RefundStatus,
 } from "@senly/shared";
 
@@ -220,39 +221,57 @@ const checkCustomerBalancePostings = async (
 			{ field: "direction", value: direction },
 		],
 	});
-	const [balances = 0, reserved = 0, credited = 0, debited = 0] =
-		await getAdapterOperations(adapter).sumEach([
-			{ model: "customers", field: "balance" },
-			{
-				model: "refunds",
-				field: "amount",
-				where: [
-					{ field: "from_balance", value: true },
-					{
-						field: "status",
-						value: [
-							RefundStatus.PENDING,
-							RefundStatus.PROCESSING,
-							RefundStatus.FAILED,
-						],
-						operator: "in",
-					},
-				],
-			},
-			customerBalanceLeg(LedgerDirection.CREDIT),
-			customerBalanceLeg(LedgerDirection.DEBIT),
-		]);
+	const [
+		balances = 0,
+		reserved = 0,
+		reservedByPayouts = 0,
+		credited = 0,
+		debited = 0,
+	] = await getAdapterOperations(adapter).sumEach([
+		{ model: "customers", field: "balance" },
+		{
+			model: "refunds",
+			field: "amount",
+			where: [
+				{ field: "from_balance", value: true },
+				{
+					field: "status",
+					value: [
+						RefundStatus.PENDING,
+						RefundStatus.PROCESSING,
+						RefundStatus.FAILED,
+					],
+					operator: "in",
+				},
+			],
+		},
+		{
+			model: "payouts",
+			field: "amount",
+			where: [
+				{ field: "from_balance", value: true },
+				{
+					field: "status",
+					value: [PayoutStatus.PENDING, PayoutStatus.PROCESSING],
+					operator: "in",
+				},
+			],
+		},
+		customerBalanceLeg(LedgerDirection.CREDIT),
+		customerBalanceLeg(LedgerDirection.DEBIT),
+	]);
 	const posted = credited - debited;
-	if (balances + reserved === posted) return [];
+	if (balances + reserved + reservedByPayouts === posted) return [];
 	return [
 		{
 			invariant: "I13_CUSTOMER_BALANCE_POSTED",
 			severity: "CRITICAL",
 			detail:
-				"customer balances plus in-flight refunds from balance disagree with the CUSTOMER_BALANCE ledger account",
+				"customer balances plus in-flight refunds and payouts from balance disagree with the CUSTOMER_BALANCE ledger account",
 			evidence: {
 				customerBalances: balances,
 				inFlightBalanceRefunds: reserved,
+				inFlightBalancePayouts: reservedByPayouts,
 				customerBalancePosted: posted,
 			},
 		},
