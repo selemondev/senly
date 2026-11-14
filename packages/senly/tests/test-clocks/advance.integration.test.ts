@@ -38,6 +38,7 @@ import {
 	runTestClockAdvance,
 	type TestClockAdvanceDeps,
 } from "@/core/test-clocks";
+import { TEST_CLOCK_CUSTOMER_LIMIT } from "@/core/test-clocks/limits";
 import type { PaymentContext, TestClockResponse } from "@/core/types/context";
 import type { SenlyOptions } from "@/core/types/init";
 import type { Payment } from "@/core/types/payment";
@@ -62,6 +63,7 @@ const FEB_3 = new Date("2030-02-03T00:00:00Z");
 const MAR_1 = new Date("2030-03-01T00:00:00Z");
 const JAN_11 = new Date("2030-01-11T00:00:00Z");
 const DAY_MS = 24 * 60 * 60 * 1000;
+const ADVANCE_DEFAULT_WAIT_MS = 120_000;
 
 const ENV_OVERRIDES: Record<string, string | undefined> = {
 	NODE_ENV: "development",
@@ -383,6 +385,42 @@ describe.skipIf(unavailable !== null)(
 				]);
 			}
 		}, 180_000);
+
+		it("advances a full clock of 100 monthly customers two months inside the 120 s default wait", async () => {
+			const { clock, priceId } = await seedClock();
+			const subscriptions: { id: string }[] = [];
+			for (let i = 0; i < TEST_CLOCK_CUSTOMER_LIMIT; i += 1) {
+				subscriptions.push(await subscribe(clock, priceId));
+			}
+
+			const startedAt = performance.now();
+			const settled = await senly.testClocks.advanceAndWait(clock.id, {
+				to: MAR_1.getTime() / 1000,
+			});
+			const elapsedMs = performance.now() - startedAt;
+
+			expect(settled).toMatchObject({
+				status: "READY",
+				frozen_time: MAR_1.getTime() / 1000,
+				failure: null,
+			});
+			expect(elapsedMs).toBeLessThan(ADVANCE_DEFAULT_WAIT_MS);
+			const { rows } = await database.pool.query<{
+				status: string;
+				count: string;
+			}>(
+				`select status, count(*)::text as count from invoices
+				  where subscription_id = any($1) and period_start >= $2
+				  group by status`,
+				[subscriptions.map(({ id }) => stripPrefix(id)), FEB_1],
+			);
+			expect(rows).toEqual([
+				{
+					status: InvoiceStatus.PAID,
+					count: String(2 * TEST_CLOCK_CUSTOMER_LIMIT),
+				},
+			]);
+		}, 360_000);
 
 		it("settles FAILED on an error outside any event, then resumes without billing twice", async () => {
 			const { clock, priceId } = await seedClock();
