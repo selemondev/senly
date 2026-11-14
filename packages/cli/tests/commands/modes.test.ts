@@ -412,8 +412,14 @@ describe.each(CASES)("$name", (prompt) => {
 });
 
 const ESCAPE = String.fromCharCode(27);
-const NON_INTERACTIVE = MODES.find((mode) => mode.name === "--non-interactive");
-const TERMINAL = MODES[0];
+const modeNamed = (name: string): ModeCase => {
+	const mode = MODES.find((candidate) => candidate.name === name);
+	if (mode === undefined) throw new Error(`No mode named ${name}`);
+	return mode;
+};
+
+const NON_INTERACTIVE = modeNamed("--non-interactive");
+const TERMINAL = modeNamed("a terminal");
 
 const COMMAND_LINE = /^\s*(?:npx|pnpm|yarn|bunx)\s/;
 
@@ -444,7 +450,7 @@ describe("display", () => {
 		it("keeps a refusal within the width", async () => {
 			const dir = await temp("width");
 			cleanups.push(() => rm(dir, { recursive: true, force: true }));
-			const run = await runInMode(["init", "--cwd", dir], NON_INTERACTIVE!, {
+			const run = await runInMode(["init", "--cwd", dir], NON_INTERACTIVE, {
 				columns,
 			});
 
@@ -460,7 +466,7 @@ describe("display", () => {
 		): Promise<ModeRun> => {
 			const dir = await temp("colour");
 			cleanups.push(() => rm(dir, { recursive: true, force: true }));
-			return runInMode(["init", "--cwd", dir], NON_INTERACTIVE!, {
+			return runInMode(["init", "--cwd", dir], NON_INTERACTIVE, {
 				flags,
 				env,
 			});

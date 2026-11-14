@@ -1,0 +1,134 @@
+import { describe, expect, it } from "vitest";
+
+import {
+	type Commit,
+	checkRelease,
+	fromMerge,
+	guideProblems,
+	isBreaking,
+} from "./check-breaking-changes.ts";
+
+const commit = (subject: string, body = ""): Commit => ({
+	sha: "0123456789abcdef",
+	subject,
+	body,
+});
+
+const GUIDE = [
+	"# Upgrading to 2.0.0",
+	"",
+	"## Checkout price field",
+	"",
+	"Before",
+	"",
+	"```ts",
+	"checkout({ priceId });",
+	"```",
+	"",
+	"After",
+	"",
+	"```ts",
+	"checkout({ price });",
+	"```",
+	"",
+].join("\n");
+
+describe("isBreaking", () => {
+	it.each([
+		["feat!: rename priceId", ""],
+		["fix(cli)!: drop --plan", ""],
+		["feat: rename priceId", "BREAKING CHANGE: priceId is now price"],
+		["feat: rename priceId", "Why.\n\nBREAKING-CHANGE: priceId is now price"],
+	])("flags %s", (subject, body) => {
+		expect(isBreaking(commit(subject, body))).toBe(true);
+	});
+
+	it.each([
+		["feat: add price", ""],
+		["fix: handle a breaking! word", ""],
+		["feat: x", "mentions BREAKING CHANGE: inside a sentence"],
+	])("passes %s", (subject, body) => {
+		expect(isBreaking(commit(subject, body))).toBe(false);
+	});
+});
+
+describe("checkRelease", () => {
+	it("passes a release with no breaking commit and no guide", () => {
+		expect(
+			checkRelease({
+				version: "1.1.0",
+				commits: [commit("feat: add")],
+				guide: null,
+			}),
+		).toEqual([]);
+	});
+
+	it("refuses a breaking commit without a guide and names the commit", () => {
+		const problems = checkRelease({
+			version: "2.0.0",
+			commits: [commit("feat!: rename priceId")],
+			guide: null,
+		});
+
+		expect(problems.join("\n")).toContain(
+			"no migration guide at packages/cli/upgrades/2.0.0.md",
+		);
+		expect(problems.join("\n")).toContain("012345678 feat!: rename priceId");
+	});
+
+	it("passes when the guide lists the change with before and after code", () => {
+		expect(
+			checkRelease({
+				version: "2.0.0",
+				commits: [commit("feat!: rename priceId")],
+				guide: GUIDE,
+			}),
+		).toEqual([]);
+	});
+
+	it("refuses a guide with fewer changes than breaking commits", () => {
+		const problems = checkRelease({
+			version: "2.0.0",
+			commits: [commit("feat!: a"), commit("fix!: b")],
+			guide: GUIDE,
+		});
+
+		expect(problems).toEqual([
+			'packages/cli/upgrades/2.0.0.md lists 1 changes under "## " headings; the release has 2 breaking commits',
+		]);
+	});
+});
+
+describe("guideProblems", () => {
+	it("asks for both code blocks and both labels in each change", () => {
+		const problems = guideProblems(
+			"## Checkout price field\n\nRename it.\n",
+			1,
+		);
+
+		expect(problems).toEqual([
+			'"Checkout price field" needs a Before and an After code block',
+			'"Checkout price field" needs a line starting Before and a line starting After',
+		]);
+	});
+});
+
+describe("fromMerge", () => {
+	it("reads the pull request title from a merge commit body", () => {
+		const merged = fromMerge(
+			commit(
+				"Merge pull request #161 from a/b",
+				"feat(ui)!: add toasts\n\nMore.",
+			),
+		);
+
+		expect(merged.subject).toBe("feat(ui)!: add toasts");
+		expect(isBreaking(merged)).toBe(true);
+	});
+
+	it("leaves other commits as they are", () => {
+		const plain = commit("feat: add", "body");
+
+		expect(fromMerge(plain)).toBe(plain);
+	});
+});

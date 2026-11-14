@@ -67,6 +67,8 @@ document, and `--help --json`, which prints its arguments, options and result.
   Examples: `npx @senly/cli init --framework next --yes`, `npx @senly/cli init --dialect mysql --redis upstash --no-install --yes`.
 - `npx @senly/cli doctor`: Check the Senly setup.
   Examples: `npx @senly/cli doctor --json`.
+- `npx @senly/cli upgrade`: Rewrite app code for the changes between two Senly versions. Options: `--dry-run`, `--from <VERSION>`, `--to <VERSION>`, `-y, --yes`.
+  Examples: `npx @senly/cli upgrade --dry-run`, `npx @senly/cli upgrade --from 1.2.0 --yes`.
 - `npx @senly/cli studio`: Open Studio on the billing file. Options: `--open`, `--port <NUMBER>`, `--read-only`.
   Examples: `npx @senly/cli studio --read-only`, `npx @senly/cli studio --port 4985 --no-open`, `npx @senly/cli studio --config src/billing.ts`.
 - `npx @senly/cli migrate`: Apply billing file changes to the database. Options: `--database <DATABASE>`, `--dry-run`, `--effects-digest <DIGEST>`, `--rename <VALUE>`, `-y, --yes`.

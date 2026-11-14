@@ -16,6 +16,11 @@ export const main = defineCommand({
 			group: "Set up",
 			load: () => import("./commands/doctor").then((m) => m.default),
 		},
+		upgrade: {
+			summary: "Rewrite app code for the changes between two Senly versions",
+			group: "Set up",
+			load: () => import("./commands/upgrade").then((m) => m.default),
+		},
 		studio: {
 			summary: "Open Studio on the billing file",
 			group: "Set up",

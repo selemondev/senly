@@ -475,6 +475,171 @@
     },
     {
       "path": [
+        "upgrade"
+      ],
+      "summary": "Rewrite app code for the changes between two Senly versions",
+      "group": "Set up",
+      "aliases": [],
+      "usage": "upgrade [options]",
+      "arguments": [],
+      "options": [
+        {
+          "name": "dry-run",
+          "short": null,
+          "type": "boolean",
+          "hint": null,
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Show the rewrites without making them"
+        },
+        {
+          "name": "from",
+          "short": null,
+          "type": "string",
+          "hint": "<VERSION>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Set the version the app code is written for"
+        },
+        {
+          "name": "to",
+          "short": null,
+          "type": "string",
+          "hint": "<VERSION>",
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Set the version to upgrade to (default 0.0.0)"
+        },
+        {
+          "name": "yes",
+          "short": "y",
+          "type": "boolean",
+          "hint": null,
+          "default": null,
+          "negatable": false,
+          "negated": false,
+          "required": false,
+          "summary": "Rewrite the files without asking"
+        }
+      ],
+      "commands": [],
+      "examples": [
+        "npx @senly/cli upgrade",
+        "npx @senly/cli upgrade --dry-run",
+        "npx @senly/cli upgrade --from 1.2.0 --yes"
+      ],
+      "notes": [
+        "Run it before installing the new version: it reads the installed @senly/core as the version the code is written for, and the CLI's own version as the version to reach.",
+        "Each breaking change has a migration guide. The codemods rewrite only the changes a program can make safely; the guide lists the rest.",
+        "Rewriting files asks first on a terminal; any other mode needs --yes."
+      ],
+      "result": {
+        "type": "object",
+        "properties": {
+          "upgrade": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "string",
+                "description": "Version the code is written for"
+              },
+              "to": {
+                "type": "string",
+                "description": "Version upgraded to"
+              },
+              "dryRun": {
+                "type": "boolean"
+              },
+              "releases": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "version": {
+                      "type": "string",
+                      "description": "Release with breaking changes"
+                    },
+                    "guide": {
+                      "type": "string",
+                      "description": "Migration guide URL"
+                    },
+                    "codemods": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "description": "Codemod ID"
+                      },
+                      "description": "Codemods in the release"
+                    }
+                  },
+                  "required": [
+                    "version",
+                    "guide",
+                    "codemods"
+                  ],
+                  "additionalProperties": false
+                },
+                "description": "Releases between the two versions"
+              },
+              "files": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "path": {
+                      "type": "string",
+                      "description": "File path"
+                    },
+                    "codemods": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "description": "Codemod ID"
+                      },
+                      "description": "Codemods that changed it"
+                    }
+                  },
+                  "required": [
+                    "path",
+                    "codemods"
+                  ],
+                  "additionalProperties": false
+                },
+                "description": "Files rewritten or to rewrite"
+              }
+            },
+            "required": [
+              "from",
+              "to",
+              "dryRun",
+              "releases",
+              "files"
+            ],
+            "additionalProperties": false
+          },
+          "outcome": {
+            "enum": [
+              "upgraded",
+              "unchanged",
+              "planned"
+            ]
+          }
+        },
+        "required": [
+          "upgrade",
+          "outcome"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "path": [
         "studio"
       ],
       "summary": "Open Studio on the billing file",
