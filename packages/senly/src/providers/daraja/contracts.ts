@@ -5,12 +5,15 @@ import {
 	shillingsToMinorUnits,
 } from "@/core/payments/money-scale";
 
+import { DARAJA_APPS } from "./apps";
 import {
 	parseDarajaDateTime,
 	parseDarajaDottedDateTime,
 	parseDarajaTimestamp,
 } from "./time";
 import type {
+	AccountBalanceAccount,
+	AccountBalanceRequest,
 	B2CPaymentRequest,
 	C2BCallbackBody,
 	C2BRegisterUrlsRequest,
@@ -18,6 +21,7 @@ import type {
 	C2BSimulateRequest,
 	C2BSimulateResponse,
 	C2BValidationResponseBody,
+	ParsedAccountBalanceResult,
 	ParsedB2CResult,
 	ParsedC2BCallback,
 	ParsedPullTransactions,
@@ -230,6 +234,13 @@ export const b2cPaymentRequestSchema = z.object({
 	result_url: optionalTrimmedString(),
 	timeout_url: optionalTrimmedString(),
 }) satisfies z.ZodType<B2CPaymentRequest>;
+
+export const accountBalanceRequestSchema = z.object({
+	app: z.enum(DARAJA_APPS).optional(),
+	remarks: z.string().trim().min(2).max(100).optional(),
+	result_url: optionalTrimmedString(),
+	timeout_url: optionalTrimmedString(),
+}) satisfies z.ZodType<AccountBalanceRequest>;
 
 const resultTypeSchema = z.union([
 	z.number().int(),
@@ -467,6 +478,58 @@ export const parseB2CResult = (body: unknown): ParsedB2CResult => {
 		working_account_funds: signedMinorUnits(
 			parameters.B2CWorkingAccountAvailableFunds,
 		),
+		result_parameters: parameters,
+	};
+};
+
+const ACCOUNT_BALANCE_FIELD_COUNT = 6;
+
+const parseAccountBalanceAccount = (
+	segment: string,
+): AccountBalanceAccount | undefined => {
+	const fields = segment.split("|").map((field) => field.trim());
+	if (fields.length !== ACCOUNT_BALANCE_FIELD_COUNT) return undefined;
+	const [name, currency, current, available, reserved, uncleared] = fields;
+	const amounts = [current, available, reserved, uncleared].map(
+		signedMinorUnits,
+	);
+	if (!name || !currency || amounts.some((amount) => amount === undefined)) {
+		return undefined;
+	}
+	const [currentUnits, availableUnits, reservedUnits, unclearedUnits] =
+		amounts as [number, number, number, number];
+	return {
+		name,
+		currency,
+		current: currentUnits,
+		available: availableUnits,
+		reserved: reservedUnits,
+		uncleared: unclearedUnits,
+	};
+};
+
+export const parseAccountBalanceResult = (
+	body: unknown,
+): ParsedAccountBalanceResult => {
+	const status = parseTransactionStatusResultBody(body);
+	const parameters = status.result_parameters;
+	const completedAt = parameters.BOCompletedTime
+		? parseDarajaDateTime(parameters.BOCompletedTime)
+		: null;
+
+	return {
+		conversation_id: status.conversation_id,
+		originator_conversation_id: status.originator_conversation_id,
+		result_code: status.result_code,
+		result_desc: status.result_desc,
+		result_type: status.result_type,
+		success: isSuccessfulResultCode(status.result_code),
+		transaction_id: status.transaction_id,
+		accounts: (parameters.AccountBalance ?? "")
+			.split("&")
+			.map(parseAccountBalanceAccount)
+			.filter((account) => account !== undefined),
+		completed_at: completedAt ?? undefined,
 		result_parameters: parameters,
 	};
 };

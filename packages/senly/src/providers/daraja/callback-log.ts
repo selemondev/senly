@@ -644,6 +644,34 @@ export const darajaCallbackOutcome = (
 				outcome_code: "timeout",
 				provider_reference: result.originator_conversation_id,
 			};
+		case "account_balance_result": {
+			const fields = {
+				kind: ProviderCallbackKind.ACCOUNT_BALANCE_RESULT,
+				result_code: result.result.result_code,
+				provider_reference: result.result.originator_conversation_id,
+			};
+			if (result.rejection) {
+				return {
+					...fields,
+					outcome: ProviderCallbackOutcome.UNMATCHED,
+					outcome_code: result.rejection,
+				};
+			}
+			return result.interim
+				? {
+						...fields,
+						outcome: ProviderCallbackOutcome.INTERIM_RESULT,
+						outcome_code: `result_type_${result.result.result_type}`,
+					}
+				: { ...fields, outcome: ProviderCallbackOutcome.PROCESSED };
+		}
+		case "account_balance_timeout":
+			return {
+				kind: ProviderCallbackKind.ACCOUNT_BALANCE_RESULT,
+				outcome: ProviderCallbackOutcome.PROCESSED,
+				outcome_code: "timeout",
+				provider_reference: result.originator_conversation_id,
+			};
 		case "interim_result":
 			return {
 				kind: result.refund_id

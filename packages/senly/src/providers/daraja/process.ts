@@ -64,6 +64,7 @@ import {
 	hashProviderPayload,
 	serializeProviderPayload,
 } from "../provider-events";
+import type { DarajaApp } from "./apps";
 import {
 	recordRepeatedDelivery,
 	recordStkCallbackCandidate,
@@ -71,6 +72,7 @@ import {
 } from "./callback-log";
 import {
 	buildC2BValidationResponse,
+	parseAccountBalanceResult,
 	parseB2CResult,
 	parseC2BCallbackBody,
 	parseStkCallbackBody,
@@ -81,7 +83,7 @@ import {
 	buildDarajaStkEventFingerprint,
 	DARAJA_PROVIDER_ACCOUNT_ID,
 } from "./idempotency";
-import { findIssuedRequest } from "./issued-requests";
+import { findIssuedRequest, type IssuedRequest } from "./issued-requests";
 import { findReversalRequest } from "./reversal-requests";
 import {
 	c2bConflictEvidence,
@@ -100,6 +102,7 @@ import {
 import { formatDarajaTimestamp, parseDarajaDateTime } from "./time";
 import type {
 	C2BCallbackBody,
+	ParsedAccountBalanceResult,
 	ParsedB2CResult,
 	ParsedC2BCallback,
 	ParsedPullTransaction,
@@ -157,6 +160,22 @@ export type ProcessDarajaCallbackResult =
 			kind: "b2c_timeout";
 			received: true;
 			matched: true;
+			originator_conversation_id: string;
+	  }
+	| {
+			kind: "account_balance_result";
+			received: true;
+			matched: boolean;
+			interim: boolean;
+			app: DarajaApp;
+			result: ParsedAccountBalanceResult;
+			rejection?: "conversation_mismatch";
+	  }
+	| {
+			kind: "account_balance_timeout";
+			received: true;
+			matched: true;
+			app: DarajaApp;
 			originator_conversation_id: string;
 	  }
 	| {
@@ -1542,41 +1561,43 @@ const processInterimResult = async (
 	};
 };
 
-const issuedB2CRequest = async (
+const issuedRequestFor = async (
 	context: Pick<PaymentContext, "options">,
 	originatorConversationId: string,
-) => {
-	if (!originatorConversationId) return null;
-	const issued = await findIssuedRequest(
-		context.options.redis,
-		originatorConversationId,
-	);
-	return issued?.kind === "b2c" ? issued : null;
-};
+) =>
+	originatorConversationId
+		? findIssuedRequest(context.options.redis, originatorConversationId)
+		: null;
 
-export const processB2CResult = async (
-	context: Pick<PaymentContext, "options" | "logger">,
+const refuseConversationMismatch = (
+	context: Pick<PaymentContext, "logger">,
+	label: string,
+	originatorConversationId: string,
+) =>
+	context.logger?.warn(
+		`Ignoring Daraja ${label} Result: ConversationID does not match the request`,
+		{
+			provider: {
+				provider: PaymentProviders.DARAJA,
+				providerTransactionId: originatorConversationId,
+			},
+		},
+	);
+
+const processB2CResult = (
+	context: Pick<PaymentContext, "logger">,
+	issued: IssuedRequest,
 	body: unknown,
-): Promise<ProcessDarajaCallbackResult | null> => {
+): ProcessDarajaCallbackResult => {
 	const result = parseB2CResult(body);
-	const issued = await issuedB2CRequest(
-		context,
-		result.originator_conversation_id,
-	);
-	if (!issued) return null;
-
 	if (
 		issued.conversation_id &&
 		issued.conversation_id !== result.conversation_id
 	) {
-		context.logger?.warn(
-			"Ignoring Daraja B2C Result: ConversationID does not match the B2C request",
-			{
-				provider: {
-					provider: PaymentProviders.DARAJA,
-					providerTransactionId: result.originator_conversation_id,
-				},
-			},
+		refuseConversationMismatch(
+			context,
+			"B2C",
+			result.originator_conversation_id,
 		);
 		return {
 			kind: "b2c_result",
@@ -1597,6 +1618,59 @@ export const processB2CResult = async (
 	};
 };
 
+const processAccountBalanceResult = (
+	context: Pick<PaymentContext, "logger">,
+	issued: IssuedRequest,
+	body: unknown,
+): ProcessDarajaCallbackResult => {
+	const result = parseAccountBalanceResult(body);
+	const app = issued.app ?? "primary";
+	if (
+		issued.conversation_id &&
+		issued.conversation_id !== result.conversation_id
+	) {
+		refuseConversationMismatch(
+			context,
+			"Account Balance",
+			result.originator_conversation_id,
+		);
+		return {
+			kind: "account_balance_result",
+			received: true,
+			matched: false,
+			interim: false,
+			app,
+			result,
+			rejection: "conversation_mismatch",
+		};
+	}
+
+	return {
+		kind: "account_balance_result",
+		received: true,
+		matched: true,
+		interim: result.result_type !== 0,
+		app,
+		result,
+	};
+};
+
+const processIssuedResult = async (
+	context: Pick<PaymentContext, "options" | "logger">,
+	body: unknown,
+): Promise<ProcessDarajaCallbackResult | null> => {
+	const { originator_conversation_id } = parseTransactionStatusResultBody(body);
+	const issued = await issuedRequestFor(context, originator_conversation_id);
+	switch (issued?.kind) {
+		case "b2c":
+			return processB2CResult(context, issued, body);
+		case "account_balance":
+			return processAccountBalanceResult(context, issued, body);
+		default:
+			return null;
+	}
+};
+
 const timeoutBodySchema = z.object({
 	OriginatorConversationID: z.string().trim().min(1).optional(),
 	Result: z
@@ -1606,7 +1680,7 @@ const timeoutBodySchema = z.object({
 		.optional(),
 });
 
-const processB2CTimeout = async (
+const processIssuedTimeout = async (
 	context: Pick<PaymentContext, "options">,
 	body: unknown,
 ): Promise<ProcessDarajaCallbackResult | null> => {
@@ -1615,13 +1689,26 @@ const processB2CTimeout = async (
 		parsed.data?.OriginatorConversationID ??
 		parsed.data?.Result?.OriginatorConversationID;
 	if (!originatorConversationId) return null;
-	if (!(await issuedB2CRequest(context, originatorConversationId))) return null;
-	return {
-		kind: "b2c_timeout",
-		received: true,
-		matched: true,
-		originator_conversation_id: originatorConversationId,
-	};
+	const issued = await issuedRequestFor(context, originatorConversationId);
+	switch (issued?.kind) {
+		case "b2c":
+			return {
+				kind: "b2c_timeout",
+				received: true,
+				matched: true,
+				originator_conversation_id: originatorConversationId,
+			};
+		case "account_balance":
+			return {
+				kind: "account_balance_timeout",
+				received: true,
+				matched: true,
+				app: issued.app ?? "primary",
+				originator_conversation_id: originatorConversationId,
+			};
+		default:
+			return null;
+	}
 };
 
 // STRUCTURAL: the router peeks at the raw body's envelope key to choose a decoder.
@@ -1639,8 +1726,8 @@ export const processDarajaCallback = async (
 			};
 		}
 		case "result": {
-			const b2c = await processB2CResult(context, body);
-			if (b2c) return b2c;
+			const issued = await processIssuedResult(context, body);
+			if (issued) return issued;
 
 			const parsed = parseTransactionStatusResultBody(body);
 			if (parsed.result_type !== 0) {
@@ -1673,8 +1760,8 @@ export const processDarajaCallback = async (
 			};
 		}
 		case "unknown": {
-			const b2cTimeout = await processB2CTimeout(context, body);
-			if (b2cTimeout) return b2cTimeout;
+			const issuedTimeout = await processIssuedTimeout(context, body);
+			if (issuedTimeout) return issuedTimeout;
 			return {
 				kind: "transaction_status_timeout",
 				received: true,

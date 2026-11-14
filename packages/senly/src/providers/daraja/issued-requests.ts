@@ -2,7 +2,10 @@ import * as z from "zod";
 
 import type { RedisClient } from "@/core/types/redis";
 
+import { DARAJA_APPS } from "./apps";
 import type {
+	AccountBalanceRequest,
+	AccountBalanceResponse,
 	B2CPaymentRequest,
 	B2CPaymentResponse,
 	DarajaClient,
@@ -11,8 +14,9 @@ import type {
 const ISSUED_REQUEST_TTL_MS = 90 * 24 * 60 * 60_000;
 
 const issuedRequestSchema = z.object({
-	kind: z.enum(["b2c"]),
+	kind: z.enum(["b2c", "account_balance"]),
 	conversation_id: z.string().min(1).optional(),
+	app: z.enum(DARAJA_APPS).optional(),
 });
 
 export type IssuedRequest = z.infer<typeof issuedRequestSchema>;
@@ -45,6 +49,24 @@ export const issueB2CPayment = async (
 	await redis.set<IssuedRequest>(
 		issuedRequestKey(request.originator_conversation_id),
 		{ kind: "b2c", conversation_id: ack.ConversationID },
+		ISSUED_REQUEST_TTL_MS,
+	);
+	return ack;
+};
+
+export const issueAccountBalanceQuery = async (
+	client: Pick<DarajaClient, "accountBalance">,
+	redis: Pick<RedisClient, "set">,
+	request: AccountBalanceRequest = {},
+): Promise<AccountBalanceResponse> => {
+	const ack = await client.accountBalance(request);
+	await redis.set<IssuedRequest>(
+		issuedRequestKey(ack.OriginatorConversationID),
+		{
+			kind: "account_balance",
+			conversation_id: ack.ConversationID,
+			app: request.app ?? "primary",
+		},
 		ISSUED_REQUEST_TTL_MS,
 	);
 	return ack;
