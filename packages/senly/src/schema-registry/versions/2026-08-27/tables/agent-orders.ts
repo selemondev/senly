@@ -103,10 +103,6 @@ export const agentOrderSchema = defineTable(
 		agentOrdersCheckoutSessionIdxIndex: index(
 			"agent_orders_checkout_session_idx",
 		).on(table.checkoutSessionId),
-		agentOrdersPaymentModeCheck: check(
-			"agent_orders_payment_mode_check",
-			table.mode.eq("PAYMENT"),
-		),
 		agentOrdersApprovalRequiredCheck: check(
 			"agent_orders_approval_required_check",
 			table.approvalRequired.eq(true),

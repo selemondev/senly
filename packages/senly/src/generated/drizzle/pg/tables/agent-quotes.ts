@@ -91,7 +91,6 @@ export const agentQuoteSchema: any = pgTable(
 		),
 		index("agent_quotes_status_idx").on(table.status, table.expiresAt),
 		index("agent_quotes_customer_idx").on(table.customerId),
-		check("agent_quotes_payment_mode_check", sql.raw("\"mode\" = 'PAYMENT'")),
 		check(
 			"agent_quotes_approval_required_check",
 			sql.raw('"approval_required" = true'),

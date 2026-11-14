@@ -158,6 +158,7 @@ export const getCheckoutCreatedAgentOrderUpdate = (
 	input: {
 		checkout_session_id: string;
 		payment_intent_id: string;
+		invoice_id?: string | null;
 	},
 ): AgentOrderUpdateInput => {
 	assertAgentOrderTransition(
@@ -171,6 +172,7 @@ export const getCheckoutCreatedAgentOrderUpdate = (
 		status: AgentOrderStatus.CHECKOUT_CREATED,
 		checkout_session_id: input.checkout_session_id,
 		payment_intent_id: input.payment_intent_id,
+		invoice_id: input.invoice_id ?? null,
 	};
 };
 

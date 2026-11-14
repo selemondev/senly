@@ -1434,9 +1434,9 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		"Quote KES prices only.",
 		"Do not retry; quote KES prices only.",
 	),
-	AGENT_COMMERCE_MODE_NOT_SUPPORTED: refusal(
-		"Quote one-time prices only; start subscriptions with POST /subscriptions.",
-		"Do not retry; quote one-time prices only.",
+	AGENT_COMMERCE_TRIAL_NOT_SUPPORTED: refusal(
+		"Quote recurring prices without a trial period; a trial starts a subscription with POST /subscriptions.",
+		"Do not retry; quote recurring prices that have no trial period.",
 	),
 	AGENT_QUOTE_NOT_FOUND: notFound("agent quotes", "/agents/quotes"),
 	AGENT_QUOTE_EXPIRED: refusal(
@@ -1471,6 +1471,10 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 	AGENT_ORDER_NOT_APPROVED: refusal(
 		"Approve the order with POST /agents/orders/:id/approve before creating its checkout session.",
 		"Do not retry until GET /agents/orders/:id shows status APPROVED.",
+	),
+	AGENT_ORDER_TOTAL_CHANGED: refusal(
+		"Create a new quote and order; the live prices of the order's items no longer add up to the approved total.",
+		"Do not retry; create a new quote with POST /agents/quotes and a new order with POST /agents/orders.",
 	),
 	AGENT_ORDER_PAYMENT_METHOD_REQUIRED: refusal(
 		"Send payment_method_id with POST /agents/orders/:id/checkout_session.",

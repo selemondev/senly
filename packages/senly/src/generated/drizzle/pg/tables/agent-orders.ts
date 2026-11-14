@@ -138,7 +138,6 @@ export const agentOrderSchema: any = pgTable(
 		index("agent_orders_customer_idx").on(table.customerId),
 		index("agent_orders_checkout_session_idx").on(table.checkoutSessionId),
 		uniqueIndex("agent_orders_quote_idx").on(table.quoteId),
-		check("agent_orders_payment_mode_check", sql.raw("\"mode\" = 'PAYMENT'")),
 		check(
 			"agent_orders_approval_required_check",
 			sql.raw('"approval_required" = true'),
