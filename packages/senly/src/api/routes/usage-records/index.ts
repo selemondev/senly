@@ -224,10 +224,10 @@ export const createUsageRecord = (rateLimiter: RateLimiters) =>
 										}),
 										quantity: {
 											type: "integer",
-											minimum: 1,
+											minimum: 0,
 											maximum: 2147483647,
 											description:
-												"The usage quantity to record, from 1 to 2147483647.",
+												"The usage quantity to record, from 0 to 2147483647. A quantity of 0 records a reading that fell to zero.",
 										},
 										recorded_at: {
 											type: "integer",
