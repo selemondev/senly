@@ -41,7 +41,12 @@ export const webhookDeliveryResponseSchema = z.object({
 	payload: z.record(z.string(), z.unknown()),
 	headers: z.record(z.string(), z.string()).nullable(),
 	status_code: IntegerSchema.nullable(),
-	response_body: z.string().nullable(),
+	response_body: z
+		.string()
+		.nullable()
+		.describe(
+			"The first 4,096 characters of the receiver's answer, or null when the answer is empty or none arrived.",
+		),
 	payload_redacted_at: TimestampSchema.nullable(),
 	response_time_ms: IntegerSchema.nullable(),
 	error: z.string().nullable(),

@@ -27,7 +27,7 @@ export const LATEST_VERSION: ApiVersion = VERSION_ORDER.at(-1)!;
 export const DEFAULT_VERSION: ApiVersion = LATEST_VERSION;
 
 export const isValidVersion = (version: string): version is ApiVersion =>
-	version in API_VERSIONS;
+	Object.hasOwn(API_VERSIONS, version);
 
 export const isDeprecated = (version: ApiVersion): boolean =>
 	API_VERSIONS[version].deprecated;

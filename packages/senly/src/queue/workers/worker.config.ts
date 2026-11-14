@@ -193,6 +193,7 @@ import {
 import {
 	parseRetryAfter,
 	postWebhook,
+	storedWebhookResponseBody,
 	validateWebhookDestination,
 	webhookFailureMessage,
 	webhookThrottleMessage,
@@ -618,8 +619,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 
 			const responseTime = realClock.now().getTime() - start;
 			const rawResponseBody = await response.text().catch(() => "");
-			responseBody =
-				rawResponseBody === "" ? null : rawResponseBody.slice(0, 4096);
+			responseBody = storedWebhookResponseBody(rawResponseBody);
 			const responseSummary =
 				rawResponseBody === "" ? "No body" : rawResponseBody.slice(0, 512);
 

@@ -90,6 +90,50 @@ describe("webhook endpoint request validation", () => {
 		expect(plugin.status).toBe(404);
 	});
 
+	test.each(["not-a-version", "2026-08-28", "", "constructor", "toString"])(
+		"refuses the unknown api_version %j on create with INVALID_API_VERSION",
+		async (apiVersion) => {
+			const { status, body } = await send("POST", "/webhook-endpoints", {
+				url: "https://hooks.example.com/senly",
+				enabled_events: ["payment_intent.succeeded"],
+				api_version: apiVersion,
+			});
+
+			expect(status).toBe(400);
+			expect(body.error).toMatchObject({
+				code: "INVALID_API_VERSION",
+				param: "api_version",
+				location: "body",
+			});
+		},
+	);
+
+	test.each(["not-a-version", "2026-08-28", "", "constructor", "toString"])(
+		"refuses the unknown api_version %j on update before looking up the endpoint",
+		async (apiVersion) => {
+			const { status, body } = await send(
+				"PUT",
+				`/webhook-endpoints/we_${UUID}`,
+				{ api_version: apiVersion },
+			);
+
+			expect(status).toBe(400);
+			expect(body.error).toMatchObject({
+				code: "INVALID_API_VERSION",
+				param: "api_version",
+				location: "body",
+			});
+		},
+	);
+
+	test("lets a shipped api_version on update through to the endpoint lookup", async () => {
+		const { status } = await send("PUT", `/webhook-endpoints/we_${UUID}`, {
+			api_version: VERSION,
+		});
+
+		expect(status).toBe(404);
+	});
+
 	test.each([
 		["https://localhost/x", "localhost"],
 		["https://127.0.0.1/x", "127.0.0.1"],
