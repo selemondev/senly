@@ -11023,9 +11023,20 @@ export const createInternalAdapter = (
 				invoice.collection_method === CollectionMethod.SEND_INVOICE
 					? addDaysToDate(now(), days_until_due ?? DEFAULT_DUE_DAYS)
 					: undefined;
+			const customer = await findOne("customers", [
+				{ field: "id", value: invoice.customer_id },
+			]);
 			const result = await create("invoices", {
 				...rest,
-				test_clock_id: await customerTestClockId(invoice.customer_id),
+				test_clock_id: customer?.test_clock_id ?? null,
+				...(customer
+					? {
+							customer_name:
+								`${customer.first_name} ${customer.last_name ?? ""}`.trim(),
+							customer_email: customer.email,
+							customer_phone: customer.phone_number,
+						}
+					: {}),
 				collection_method: invoice.collection_method as CollectionMethod,
 				metadata: invoice.metadata ?? {},
 				...(dueDate ? { due_date: dueDate } : {}),
