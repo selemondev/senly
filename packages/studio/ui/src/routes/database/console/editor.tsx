@@ -7,7 +7,6 @@ import {
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import {
 	keywordCompletionSource,
-	PostgreSQL,
 	schemaCompletionSource,
 } from "@codemirror/lang-sql";
 import {
@@ -30,16 +29,19 @@ import {
 } from "@codemirror/view";
 import { useEffect, useMemo, useRef } from "react";
 import type { ReactElement } from "react";
-import { formatDialect, postgresql } from "sql-formatter";
+import { formatDialect, mysql, postgresql } from "sql-formatter";
 
-import type { SchemaSnapshot } from "../../../../../src/lanes/database/contract";
+import type {
+	DatabaseDialect,
+	SchemaSnapshot,
+} from "../../../../../src/lanes/database/contract";
 import {
 	columnsBySource,
 	defaultSchemaOf,
 	inScopeColumnSource,
 	runTarget,
 	SQL_TAG_STYLES,
-	sqlLanguage,
+	sqlDialectOf,
 	sqlNamespace,
 	statementAt,
 } from "./editor-language";
@@ -102,13 +104,16 @@ const chrome = EditorView.theme({
 	},
 });
 
-const formatDocument = (view: EditorView): boolean => {
+const formatDocument = (
+	view: EditorView,
+	dialect: DatabaseDialect,
+): boolean => {
 	const current = view.state.doc.toString();
 	if (current.trim() === "") return true;
 	let formatted = current;
 	try {
 		formatted = formatDialect(current, {
-			dialect: postgresql,
+			dialect: dialect === "mysql" ? mysql : postgresql,
 			keywordCase: "upper",
 			useTabs: true,
 			expressionWidth: 72,
@@ -133,6 +138,9 @@ export const SqlEditor = ({
 	onChange,
 	onRun,
 }: SqlEditorProps): ReactElement => {
+	const dialect = schema?.dialect ?? "postgres";
+	const sqlDialect = sqlDialectOf(dialect);
+	const sqlLanguage = sqlDialect.language;
 	const host = useRef<HTMLDivElement>(null);
 	const view = useRef<EditorView | null>(null);
 	const initial = useRef(value);
@@ -152,7 +160,7 @@ export const SqlEditor = ({
 		return [
 			sqlLanguage.data.of({
 				autocomplete: schemaCompletionSource({
-					dialect: PostgreSQL,
+					dialect: sqlDialect,
 					schema: sqlNamespace(schema),
 					defaultSchema,
 				}),
@@ -164,7 +172,7 @@ export const SqlEditor = ({
 				),
 			}),
 		];
-	}, [schema]);
+	}, [schema, sqlDialect, sqlLanguage]);
 
 	useEffect(() => {
 		const parent = host.current;
@@ -189,7 +197,7 @@ export const SqlEditor = ({
 					EditorView.lineWrapping,
 					sqlLanguage,
 					sqlLanguage.data.of({
-						autocomplete: keywordCompletionSource(PostgreSQL, true),
+						autocomplete: keywordCompletionSource(sqlDialect, true),
 					}),
 					completionSlot.of([]),
 					editable.of([]),
@@ -224,7 +232,7 @@ export const SqlEditor = ({
 								key: "Mod-Shift-f",
 								preventDefault: true,
 								stopPropagation: true,
-								run: formatDocument,
+								run: (target) => formatDocument(target, dialect),
 							},
 						]),
 					),

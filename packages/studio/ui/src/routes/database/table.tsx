@@ -1,7 +1,7 @@
 import { Button } from "@senly/ui/button";
 import { Skeleton } from "@senly/ui/skeleton";
 import { getRouteApi } from "@tanstack/react-router";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { ReactElement } from "react";
 
 import type {
@@ -60,7 +60,24 @@ export const DatabaseTablePage = (): ReactElement => {
 		() => rowsQueryFromSearch(table, search),
 		[table, search],
 	);
-	const rows = useTableRows(client, query);
+	const resolvedSchema = useMemo(() => {
+		const tables = snapshot.data?.tables;
+		if (tables === undefined) return null;
+		const inSchema = tables.some(
+			(candidate) =>
+				candidate.name === table && candidate.schema === search.schema,
+		);
+		if (inSchema) return search.schema;
+		return (
+			tables.find((candidate) => candidate.name === table)?.schema ??
+			search.schema
+		);
+	}, [snapshot.data, table, search.schema]);
+	const rows = useTableRows(
+		client,
+		query,
+		resolvedSchema !== null && resolvedSchema === search.schema,
+	);
 
 	const countKey = `${query.schema}.${query.table}|${query.filters.map(encodeFilter).join("&")}`;
 	const [countFor, setCountFor] = useState<string | null>(null);
@@ -82,6 +99,15 @@ export const DatabaseTablePage = (): ReactElement => {
 	const setSearch = (patch: Partial<TableSearch>): void => {
 		void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
 	};
+
+	useEffect(() => {
+		if (resolvedSchema !== null && resolvedSchema !== search.schema) {
+			void navigate({
+				search: (prev) => ({ ...prev, schema: resolvedSchema }),
+				replace: true,
+			});
+		}
+	}, [resolvedSchema, search.schema, navigate]);
 
 	const fresh =
 		rows.data !== undefined &&

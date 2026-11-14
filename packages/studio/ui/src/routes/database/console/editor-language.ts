@@ -1,15 +1,19 @@
 import type { Completion, CompletionSource } from "@codemirror/autocomplete";
-import { PostgreSQL } from "@codemirror/lang-sql";
-import type { SQLNamespace } from "@codemirror/lang-sql";
+import { MySQL, PostgreSQL } from "@codemirror/lang-sql";
+import type { SQLDialect, SQLNamespace } from "@codemirror/lang-sql";
 import { ensureSyntaxTree, syntaxTree } from "@codemirror/language";
 import type { TagStyle } from "@codemirror/language";
 import type { EditorState } from "@codemirror/state";
 import type { SyntaxNode, Tree } from "@lezer/common";
 import { tags } from "@lezer/highlight";
 
-import type { SchemaSnapshot } from "../../../../../src/lanes/database/contract";
+import type {
+	DatabaseDialect,
+	SchemaSnapshot,
+} from "../../../../../src/lanes/database/contract";
 
-export const sqlLanguage = PostgreSQL.language;
+export const sqlDialectOf = (dialect: DatabaseDialect): SQLDialect =>
+	dialect === "mysql" ? MySQL : PostgreSQL;
 
 export const SQL_TAG_STYLES: readonly TagStyle[] = [
 	{ tag: tags.keyword, class: "senly-code__keyword" },

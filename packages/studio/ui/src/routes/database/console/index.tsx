@@ -304,6 +304,7 @@ export const SqlConsolePage = (): ReactElement => {
 					}
 				>
 					<SqlEditor
+						key={snapshot.data?.dialect ?? "postgres"}
 						value={sql}
 						schema={snapshot.data ?? null}
 						disabled={running}

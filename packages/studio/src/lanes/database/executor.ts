@@ -1,7 +1,10 @@
+import type { DatabaseDialect } from "./contract";
 import { sqlStateOf, StudioDatabaseError, toDatabaseError } from "./errors";
+import { mysqlExecutor } from "./mysql-executor";
+import type { MysqlPool } from "./mysql-executor";
 
 export type SqlExecutor = {
-	dialect: "postgres";
+	dialect: DatabaseDialect;
 	query<T>(text: string, params: readonly unknown[]): Promise<{ rows: T[] }>;
 	session<T>(run: (statement: SqlStatement) => Promise<T>): Promise<T>;
 	close?(): Promise<void>;
@@ -16,7 +19,7 @@ export type SqlStatementResult = {
 export type SqlStatement = (
 	text: string,
 	params: readonly unknown[],
-	options?: { simple?: boolean },
+	options?: { simple?: boolean; maxRows?: number | undefined },
 ) => Promise<SqlStatementResult>;
 
 export const STATEMENT_TIMEOUT_MS = 5000;
@@ -348,6 +351,11 @@ const dialectExecutor = (
 	};
 };
 
+const mysqlPoolOf = (candidate: DriverCandidate): MysqlPool =>
+	typeof candidate.promise === "function"
+		? (candidate.promise() as MysqlPool)
+		: (candidate as MysqlPool);
+
 const describe = (database: unknown): string => {
 	if (database === null) return "null";
 	if (database === undefined) return "undefined";
@@ -379,15 +387,12 @@ export const resolveSqlExecutor = (
 		if (isDialect(candidate)) return dialectExecutor(candidate, timeoutMs);
 		if (isPgPool(candidate)) return poolExecutor(candidate, timeoutMs);
 		if (typeof candidate.getConnection === "function") {
-			throw new StudioDatabaseError(
-				"unsupported_dialect",
-				"`senly.options.database` is a mysql2 pool; the database explorer reads postgres only. Everything else in Studio still works.",
-			);
+			return mysqlExecutor(mysqlPoolOf(candidate), timeoutMs);
 		}
 	}
 
 	throw new StudioDatabaseError(
 		"unsupported_dialect",
-		`Studio could not recognize \`senly.options.database\` (${describe(database)}). The database explorer reads a \`pg\` Pool, a Kysely instance (\`{ db }\`), or a Kysely dialect.`,
+		`Studio could not recognize \`senly.options.database\` (${describe(database)}). The database explorer reads a \`pg\` Pool, a \`mysql2\` pool, a Kysely instance (\`{ db }\`), or a Kysely dialect.`,
 	);
 };

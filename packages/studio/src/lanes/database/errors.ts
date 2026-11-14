@@ -47,6 +47,11 @@ export const DATABASE_ERROR_STATUS: Record<DatabaseErrorCode, number> = {
 
 const QUERY_CANCELED = "57014";
 
+const MYSQL_TIMEOUT_CODES: ReadonlySet<string> = new Set([
+	"ER_QUERY_TIMEOUT",
+	"ER_QUERY_INTERRUPTED",
+]);
+
 export const sqlStateOf = (cause: unknown): string | null =>
 	cause instanceof Object && "code" in cause && typeof cause.code === "string"
 		? cause.code
@@ -56,7 +61,10 @@ export const toDatabaseError = (cause: unknown): StudioDatabaseError => {
 	if (cause instanceof StudioDatabaseError) return cause;
 
 	const sqlState = sqlStateOf(cause);
-	if (sqlState === QUERY_CANCELED) {
+	if (
+		sqlState === QUERY_CANCELED ||
+		(sqlState !== null && MYSQL_TIMEOUT_CODES.has(sqlState))
+	) {
 		return new StudioDatabaseError(
 			"timeout",
 			"the database cancelled the statement: it ran past the lane's timeout. Narrow the filters or page with a smaller limit.",

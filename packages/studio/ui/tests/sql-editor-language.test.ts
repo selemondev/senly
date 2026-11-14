@@ -17,10 +17,12 @@ import {
 	inScopeColumnSource,
 	runTarget,
 	SQL_TAG_STYLES,
-	sqlLanguage,
+	sqlDialectOf,
 	sqlNamespace,
 	statementAt,
 } from "../src/routes/database/console/editor-language";
+
+const sqlLanguage = sqlDialectOf("postgres").language;
 
 const column = (name: string, dataType: string) => ({
 	name,
