@@ -301,6 +301,7 @@ describe.skipIf(skip !== null)(
 					description: "the active one",
 					active: true,
 					deleted: false,
+					secretSealed: null,
 					createdAt: at(4 * HOUR),
 				},
 				{
@@ -309,6 +310,7 @@ describe.skipIf(skip !== null)(
 					description: "the paused one",
 					active: false,
 					deleted: false,
+					secretSealed: "sealed-for-test",
 					createdAt: at(4 * HOUR + MINUTE),
 				},
 				{
@@ -317,14 +319,15 @@ describe.skipIf(skip !== null)(
 					description: "the deleted one",
 					active: true,
 					deleted: true,
+					secretSealed: null,
 					createdAt: at(4 * HOUR + 2 * MINUTE),
 				},
 			]) {
 				await kit.pool.query(
 					`insert into webhook_endpoints
 					 (id, url, description, enabled_events, is_active, api_version,
-					  deleted, deleted_at, created_at, updated_at)
-					 values ($1, $2, $3, $4::jsonb, $5, '2026-08-27', $6, $7, $8, $8)`,
+					  deleted, deleted_at, secret_sealed, created_at, updated_at)
+					 values ($1, $2, $3, $4::jsonb, $5, '2026-08-27', $6, $7, $9, $8, $8)`,
 					[
 						endpoint.id,
 						endpoint.url,
@@ -334,6 +337,7 @@ describe.skipIf(skip !== null)(
 						endpoint.deleted,
 						endpoint.deleted ? at(5 * HOUR) : null,
 						endpoint.createdAt,
+						endpoint.secretSealed,
 					],
 				);
 			}
@@ -662,6 +666,21 @@ describe.skipIf(skip !== null)(
 
 			expect(newer.data.map((row) => row.id)).toEqual([`evt_${EVT_FAILED}`]);
 			expect(newer.hasMore).toBe(true);
+		});
+
+		it("marks an endpoint that signs with the instance secret as shared", async () => {
+			const page = await readWebhookEndpoints(
+				ctx,
+				webhookEndpointListQuerySchema.parse({}),
+				at(2 * HOUR),
+			);
+
+			expect(
+				page.data.find((row) => row.id === `we_${WE_ACTIVE}`)?.sharedSecret,
+			).toBe(true);
+			expect(
+				page.data.find((row) => row.id === `we_${WE_INACTIVE}`)?.sharedSecret,
+			).toBe(false);
 		});
 
 		it("filters the endpoint list by active, excluding inactive rows", async () => {

@@ -20,6 +20,7 @@ import {
 	DomainListTable,
 } from "../../components/domain-list-table";
 import { DomainPager } from "../../components/domain-pager";
+import { StatusBadge } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
 import {
@@ -74,6 +75,23 @@ const ENDPOINT_COLUMNS: ReadonlyArray<DomainColumn<WebhookEndpointListRow>> = [
 		kind: "status",
 		priority: 1,
 		cell: (endpoint) => <EndpointStatusBadge endpoint={endpoint} form="list" />,
+	},
+	{
+		id: "signingSecret",
+		header: "Signing secret",
+		kind: "status",
+		priority: 2,
+		cell: (endpoint) =>
+			endpoint.sharedSecret ? (
+				<StatusBadge
+					tone="warning"
+					title="Signs with SENLY_WEBHOOK_SECRET. Rotate the secret to give the endpoint its own."
+				>
+					Instance secret
+				</StatusBadge>
+			) : (
+				<span className="domain-cell--muted">Own secret</span>
+			),
 	},
 	{
 		id: "description",
