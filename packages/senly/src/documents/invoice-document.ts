@@ -7,9 +7,25 @@ import type { InvoiceResponse, PaymentIntentResponse } from "@/core/schemas";
 import type { InvoiceSeller } from "@/core/types/init";
 
 import {
+	BODY,
+	BOTTOM,
+	DESCRIPTION_WIDTH,
+	date,
+	LEFT,
+	META_LEFT,
+	money,
+	PAGE_NUMBER_Y,
+	QTY_RIGHT,
+	RIGHT,
+	ROW,
+	SMALL,
+	TOP,
+	TOTALS_LEFT,
+	UNIT_RIGHT,
+	wrap,
+} from "./document-layout";
+import {
 	buildPdf,
-	PAGE_HEIGHT,
-	PAGE_WIDTH,
 	type PdfDocument,
 	type PdfFont,
 	type PdfOperation,
@@ -31,69 +47,12 @@ export type InvoiceDocumentInput = {
 	payments: readonly InvoiceDocumentPayment[];
 };
 
-const LEFT = 50;
-const RIGHT = PAGE_WIDTH - 50;
-const TOP = PAGE_HEIGHT - 52;
-const BOTTOM = 70;
-const PAGE_NUMBER_Y = 36;
-const QTY_RIGHT = 370;
-const UNIT_RIGHT = 455;
-const DESCRIPTION_WIDTH = 270;
-const META_LEFT = 340;
-const TOTALS_LEFT = 320;
-const BODY = 9.5;
-const SMALL = 8.5;
-const ROW = 14;
-
-const MILLISECONDS_PER_SECOND = 1000;
-const MINOR_UNITS_PER_SHILLING = 100;
-
-const amountFormat = new Intl.NumberFormat("en-KE", {
-	minimumFractionDigits: 2,
-	maximumFractionDigits: 2,
-});
-
-const dateFormat = new Intl.DateTimeFormat("en-KE", {
-	day: "numeric",
-	month: "short",
-	year: "numeric",
-	timeZone: "Africa/Nairobi",
-});
-
-const money = (minorUnits: number): string =>
-	`${minorUnits < 0 ? "-" : ""}KES ${amountFormat.format(Math.abs(minorUnits) / MINOR_UNITS_PER_SHILLING)}`;
-
-const date = (unixSeconds: number): string =>
-	dateFormat.format(new Date(unixSeconds * MILLISECONDS_PER_SECOND));
-
 const STATUS_LABEL: Record<InvoiceResponse["status"], string> = {
 	DRAFT: "Draft",
 	OPEN: "Open",
 	PAID: "Paid",
 	VOID: "Void",
 	UNCOLLECTIBLE: "Uncollectible",
-};
-
-const wrap = (text: string, width: number, size: number, font: PdfFont) => {
-	const rows: string[] = [];
-	let row = "";
-	for (const word of text.split(/\s+/).filter(Boolean)) {
-		const candidate = row ? `${row} ${word}` : word;
-		if (textWidth(candidate, size, font) <= width) {
-			row = candidate;
-			continue;
-		}
-		if (row) rows.push(row);
-		row = word;
-		while (textWidth(row, size, font) > width) {
-			let cut = row.length - 1;
-			while (cut > 1 && textWidth(row.slice(0, cut), size, font) > width) cut--;
-			rows.push(row.slice(0, cut));
-			row = row.slice(cut);
-		}
-	}
-	if (row) rows.push(row);
-	return rows.length ? rows : [""];
 };
 
 export const layoutInvoiceDocument = (

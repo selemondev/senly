@@ -1,3 +1,5 @@
+import { CreditNoteReason } from "@senly/shared";
+
 export type JobTemplate = {
 	readonly id: string;
 	readonly label: string;
@@ -601,6 +603,25 @@ export const EMAIL_TEMPLATES = [
 				subscription_id: SUBSCRIPTION,
 				trial_end: 1792886400,
 				time_zone: "Africa/Nairobi",
+			},
+		},
+	},
+	{
+		id: "credit_note.issued",
+		label: "Credit note email",
+		name: "email:credit_note.issued",
+		data: {
+			type: "credit_note.issued",
+			to: EMAIL,
+			customer_id: CUSTOMER,
+			data: {
+				credit_note_id: "cn_01a13161-78c0-70ee-9531-985d5d9dc9f8",
+				credit_note_number: "CN-000001",
+				invoice_number: "INV-000042",
+				amount: 58000,
+				reason: CreditNoteReason.PRODUCT_UNSATISFACTORY,
+				pdf_link:
+					"https://pay.example.com/pay/tok_01a13161/credit_notes/cn_01a13161-78c0-70ee-9531-985d5d9dc9f8/pdf",
 			},
 		},
 	},

@@ -30,6 +30,7 @@ const PUBLIC_ROUTES = [
 	"GET /github/connect",
 	"GET /github/oauth/callback",
 	"GET /pay/:token",
+	"GET /pay/:token/credit_notes/:id/pdf",
 	"GET /pay/:token/receipt.pdf",
 	"GET /pay/:token/status",
 	"GET /payment_links/public/:token",

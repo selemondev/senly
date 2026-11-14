@@ -35,6 +35,7 @@ import {
 	type ProviderCircuitBreakers,
 } from "@/core/circuit-breaker";
 import { now, realClock } from "@/core/context/clock";
+import { CREDIT_NOTE_REASON_LABEL } from "@/core/credit-notes/labels";
 import { getAdapterOperations } from "@/core/db/hooks";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
 import { applyEmailBrand } from "@/core/emails/brand";
@@ -2042,6 +2043,29 @@ export const buildEmailContent = (
 				subject: `Payment received — Invoice #${payload.invoice_number}`,
 				html: `<p>${paidLine}</p><p><a href="${payload.receipt_link}">Download the receipt</a></p>`,
 				text: `${paidLine}\nReceipt: ${payload.receipt_link}`,
+			};
+		}
+		case "credit_note.issued": {
+			const payload = data as Extract<
+				EmailJobData,
+				{ type: "credit_note.issued" }
+			>["data"];
+			const amount = formatKesMinorUnits(payload.amount);
+			const reason = CREDIT_NOTE_REASON_LABEL[payload.reason];
+			const line = `Credit note ${payload.credit_note_number} credits ${amount} against invoice #${payload.invoice_number}.`;
+			const reasonLine = `Reason: ${reason}.`;
+			const subject = `Credit note ${payload.credit_note_number} for ${amount}`;
+			if (!payload.pdf_link) {
+				return {
+					subject,
+					html: `<p>${line}</p><p>${reasonLine}</p>`,
+					text: `${line}\n${reasonLine}`,
+				};
+			}
+			return {
+				subject,
+				html: `<p>${line}</p><p>${reasonLine}</p><p><a href="${payload.pdf_link}">Download the credit note</a></p>`,
+				text: `${line}\n${reasonLine}\nCredit note: ${payload.pdf_link}`,
 			};
 		}
 		case "invoice.payment_failed": {

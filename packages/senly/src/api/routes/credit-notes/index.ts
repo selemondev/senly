@@ -32,6 +32,7 @@ import {
 	listCreditNotes as readCreditNotes,
 	voidCreditNote as voidCreditNoteRecord,
 } from "@/core/credit-notes/credit-notes";
+import { enqueueCreditNoteEmail } from "@/core/credit-notes/email";
 import {
 	claimIdempotencyRecord,
 	completeIdempotencyRecord,
@@ -56,6 +57,12 @@ import type { RateLimiters } from "@/core/types/redis";
 import { getAuditIpAddress } from "@/core/utils/request-ip";
 
 import { createPaymentEndpoint } from "../..";
+import {
+	documentErrorResponse,
+	pdfOpenApiResponse,
+	pdfResponse,
+	renderCreditNoteFor,
+} from "../invoices/documents";
 
 type CreditNoteRouteContext = {
 	context: PaymentContext & { requestId?: string };
@@ -103,6 +110,18 @@ const deliverChange = async (
 		await runPostCommitEffects(ctx, { event, scope: event.type });
 	}
 	await runSubscriptionRestoredEffects(ctx.context, change.restored);
+	if (action === "created") {
+		await enqueueCreditNoteEmail(
+			ctx.context,
+			change.creditNote,
+			change.invoice,
+		).catch((error) => {
+			ctx.context.logger.warn("Could not queue the credit note email", {
+				invoice: { invoiceId: change.invoice.id },
+				error,
+			});
+		});
+	}
 	emitEvent(ctx.context, {
 		type: `credit_note.${action}`,
 		data: buildEventData({
@@ -481,6 +500,51 @@ export const listCreditNotes = (rateLimiter: RateLimiters) =>
 					endingBefore: ending_before,
 				}),
 				{ status: 200 },
+			);
+		},
+	);
+
+export const retrieveCreditNotePdf = (rateLimiter: RateLimiters) =>
+	createPaymentEndpoint(
+		"/credit_notes/:id/pdf",
+		{
+			method: "GET",
+			operationId: "retrieveCreditNotePdf",
+			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
+			params: creditNoteRetrieveRequestSchema,
+			metadata: {
+				$Infer: { body: {} },
+				openapi: openapi({
+					summary: "Download a credit note PDF",
+					tags: ["Credit Notes"],
+					description:
+						"Returns a credit note as an A4 PDF named after its number, with the seller details from `invoices.seller`, the customer, the credited lines, VAT and the outcome.",
+					responses: {
+						"200": pdfOpenApiResponse("The credit note as a PDF"),
+						"404": documentErrorResponse(
+							"No credit note has this ID",
+							"CREDIT_NOTE_NOT_FOUND",
+						),
+						"429": rateLimitResponse,
+						"500": internalErrorResponse,
+						"503": serviceUnavailableResponse,
+					},
+				}),
+			},
+		},
+		async (ctx) => {
+			const { id } = ctx.params;
+			const creditNote = await findCreditNote(ctx.context.adapter, id);
+			if (!creditNote) {
+				throw new ApiError(
+					`No credit note found with id: '${id}'`,
+					"CREDIT_NOTE_NOT_FOUND",
+					404,
+				);
+			}
+			return pdfResponse(
+				await renderCreditNoteFor(ctx.context, creditNote, "merchant"),
+				`${creditNote.number}.pdf`,
 			);
 		},
 	);

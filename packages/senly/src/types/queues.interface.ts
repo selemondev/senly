@@ -1,4 +1,4 @@
-import type { PaymentProvider } from "@senly/shared";
+import type { CreditNoteReason, PaymentProvider } from "@senly/shared";
 import type { ConnectionOptions, Queue } from "bullmq";
 
 import type { ProtectedC2BConfirmation } from "../providers/daraja/status-query";
@@ -276,6 +276,19 @@ export type EmailJobData =
 				invoice_number: string;
 				amount_paid: number;
 				receipt_link: string | null;
+			};
+	  }
+	| {
+			type: "credit_note.issued";
+			to: string;
+			customer_id: string;
+			data: {
+				credit_note_id: string;
+				credit_note_number: string;
+				invoice_number: string;
+				amount: number;
+				reason: CreditNoteReason;
+				pdf_link: string | null;
 			};
 	  }
 	| {
