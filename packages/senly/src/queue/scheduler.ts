@@ -353,10 +353,12 @@ export const removeScheduledJobs = async (
 	await queues.subscription.removeJobScheduler("meter-credit-expiry-sweep");
 	await queues.subscription.removeJobScheduler("dunning-retry-check");
 	await queues.subscription.removeJobScheduler("benefit-fulfillment-sweep");
+	await queues.subscription.removeJobScheduler("benefit-grant-expiry-sweep");
 	await queues.invoice.removeJobScheduler("invoice-auto-finalize-check");
 	await queues.invoice.removeJobScheduler("invoice-dunning-sweep");
 	await queues.payment.removeJobScheduler("payment-status-poll");
 	await queues.payment.removeJobScheduler("refund-status-sweep");
+	await queues.payment.removeJobScheduler("payout-status-sweep");
 	await queues.payment.removeJobScheduler("pull-recovery-sweep");
 	await queues.payment.removeJobScheduler("ledger-conservation-check");
 	await queues.payment.removeJobScheduler("revenue-recognition-sweep");
