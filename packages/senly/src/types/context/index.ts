@@ -51,6 +51,7 @@ import type {
 } from "@/core/customer-balance";
 import type { BenefitPortalSessionMethods } from "@/core/db/adapters/internal/benefit-portal-sessions";
 import type { CustomerPortalSessionMethods } from "@/core/db/adapters/internal/customer-portal-sessions";
+import type { GuestCustomerMethods } from "@/core/db/adapters/internal/guest-customers";
 import type { AsyncLocalStorage } from "@/core/hooks";
 import type { PartialPaymentsSetting } from "@/core/invoices/partial-payments";
 import type { MeterRollupRebuild } from "@/core/metering/rollups";
@@ -496,7 +497,10 @@ export type UsageWriteOptions = {
 };
 
 export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
-	extends CustomerPortalSessionMethods, BenefitPortalSessionMethods {
+	extends
+		CustomerPortalSessionMethods,
+		BenefitPortalSessionMethods,
+		GuestCustomerMethods {
 	createAgentIdentity(
 		identity: AgentIdentityCreateRequest,
 	): Promise<AgentIdentityRecord>;

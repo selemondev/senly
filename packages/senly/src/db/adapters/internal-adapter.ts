@@ -360,6 +360,7 @@ import {
 } from "./internal/billing-thresholds";
 import { createCustomerPortalSessionMethods } from "./internal/customer-portal-sessions";
 import { createEntitlementOverrideMethods } from "./internal/entitlement-overrides";
+import { createGuestCustomerMethods } from "./internal/guest-customers";
 import { createInvoiceExternalReferenceMethods } from "./internal/invoice-external-references";
 import { createLiveMeterCredits } from "./internal/live-meter-credits";
 import { createCursorPager, createKeysetPager } from "./internal/pagination";
@@ -14048,6 +14049,7 @@ export const createInternalAdapter = (
 			}),
 
 		...createCustomerPortalSessionMethods({ create, findOne, update }),
+		...createGuestCustomerMethods({ update, count }),
 		...createBenefitPortalSessionMethods({ create, findOne, update }),
 		...usageAlerts.methods,
 
