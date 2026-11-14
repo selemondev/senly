@@ -17,6 +17,7 @@ import { REQUEST_ID_HEADER, requestIdFor } from "../api/middlewares/request-id";
 import { runWithAdapter } from "../context";
 import { realClock } from "../context/clock";
 import type { ApiErrorEnvelope } from "../errors";
+import { resolveStkPromptLimits } from "../payments/stk-prompt-limit";
 import { pluginIdToNamespace } from "../plugins/runtime";
 import { pluginSchemasToSchemaPlugins } from "../plugins/schema-bridge";
 import type { SenlyWrappedEndpoint } from "../plugins/types";
@@ -281,6 +282,7 @@ export const initSenly = <Options extends SenlyOptions>(
 
 	validateReminderLeadDays(options.subscriptions);
 	resolveDunningConfig(options.dunning);
+	resolveStkPromptLimits(options.promptLimits);
 	resolveFinalizationGraceMs(options.metering);
 	resolveRetentionOptions(options.retention);
 

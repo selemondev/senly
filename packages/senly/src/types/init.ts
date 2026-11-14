@@ -140,6 +140,15 @@ export type SenlyOptions = {
 		  }
 		| undefined;
 
+	/** How many M-PESA prompts one payment link and one phone number receive in a window; 1 to 20 per link and 1 to 10 per phone, 10 to 1440 whole minutes; defaults to 5, 3 and 60. */
+	promptLimits?:
+		| {
+				perPaymentLink?: number;
+				perPhone?: number;
+				windowMinutes?: number;
+		  }
+		| undefined;
+
 	/** M-PESA retry schedule, prompt hours and emails for failed subscription payments. */
 	dunning?:
 		| {

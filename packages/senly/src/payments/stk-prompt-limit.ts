@@ -1,6 +1,10 @@
 import { createHmac } from "node:crypto";
 
-import { ApiError, paymentPromptLimitGuidance } from "@senly/errors";
+import {
+	ApiError,
+	paymentPromptLimitGuidance,
+	SenlyError,
+} from "@senly/errors";
 import type { PublicLogger } from "@senly/logger";
 import { toKenyanPhoneNumber } from "@senly/shared";
 
@@ -13,10 +17,72 @@ export const STK_PROMPT_LIMITS = {
 	perPhone: { maxPrompts: 3, windowSeconds: 3600 },
 } as const;
 
+export const STK_PROMPT_LIMIT_CEILINGS = {
+	perPaymentLink: 20,
+	perPhone: 10,
+	minWindowMinutes: 10,
+	maxWindowMinutes: 1440,
+} as const;
+
 export const PAYMENT_PROMPT_LIMIT_EXCEEDED = "PAYMENT_PROMPT_LIMIT_EXCEEDED";
 
+type ResolvedStkPromptLimits = {
+	perPaymentLink: { maxPrompts: number; windowSeconds: number };
+	perPhone: { maxPrompts: number; windowSeconds: number };
+};
+
+const checkCount = (
+	name: string,
+	value: number,
+	ceiling: number,
+	fallback: number,
+): void => {
+	if (!Number.isInteger(value) || value < 1 || value > ceiling) {
+		throw new SenlyError(
+			`promptLimits.${name} is ${value}. Set it to a whole number from 1 to ${ceiling}, or remove it to use ${fallback}.`,
+		);
+	}
+};
+
+export const resolveStkPromptLimits = (
+	promptLimits: SenlyOptions["promptLimits"],
+): ResolvedStkPromptLimits => {
+	const defaults = STK_PROMPT_LIMITS;
+	const perPaymentLink =
+		promptLimits?.perPaymentLink ?? defaults.perPaymentLink.maxPrompts;
+	const perPhone = promptLimits?.perPhone ?? defaults.perPhone.maxPrompts;
+	const windowMinutes =
+		promptLimits?.windowMinutes ?? defaults.perPhone.windowSeconds / 60;
+	checkCount(
+		"perPaymentLink",
+		perPaymentLink,
+		STK_PROMPT_LIMIT_CEILINGS.perPaymentLink,
+		defaults.perPaymentLink.maxPrompts,
+	);
+	checkCount(
+		"perPhone",
+		perPhone,
+		STK_PROMPT_LIMIT_CEILINGS.perPhone,
+		defaults.perPhone.maxPrompts,
+	);
+	if (
+		!Number.isInteger(windowMinutes) ||
+		windowMinutes < STK_PROMPT_LIMIT_CEILINGS.minWindowMinutes ||
+		windowMinutes > STK_PROMPT_LIMIT_CEILINGS.maxWindowMinutes
+	) {
+		throw new SenlyError(
+			`promptLimits.windowMinutes is ${windowMinutes}. Set it to whole minutes from ${STK_PROMPT_LIMIT_CEILINGS.minWindowMinutes} to ${STK_PROMPT_LIMIT_CEILINGS.maxWindowMinutes}, or remove it to use ${STK_PROMPT_LIMITS.perPhone.windowSeconds / 60}.`,
+		);
+	}
+	const windowSeconds = windowMinutes * 60;
+	return {
+		perPaymentLink: { maxPrompts: perPaymentLink, windowSeconds },
+		perPhone: { maxPrompts: perPhone, windowSeconds },
+	};
+};
+
 type PromptLimitContext = {
-	options: Pick<SenlyOptions, "redis">;
+	options: Pick<SenlyOptions, "redis" | "promptLimits">;
 	secret: string;
 	logger: PublicLogger;
 	requestId?: string;
@@ -39,16 +105,17 @@ export const consumeStkPromptAllowance = async (
 	)
 		.update(toKenyanPhoneNumber(phoneNumber) ?? phoneNumber)
 		.digest("hex");
+	const configured = resolveStkPromptLimits(context.options.promptLimits);
 	const limits = [
 		{
 			name: "payment link",
 			key: `stk_prompts:link:${paymentLinkId}`,
-			...STK_PROMPT_LIMITS.perPaymentLink,
+			...configured.perPaymentLink,
 		},
 		{
 			name: "phone",
 			key: `stk_prompts:phone:${phoneKey}`,
-			...STK_PROMPT_LIMITS.perPhone,
+			...configured.perPhone,
 		},
 	];
 	const outcomes = await context.options.redis
