@@ -2391,6 +2391,9 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		provider_message_id: string | null;
 		status: EmailDeliveryStatus;
 		error: string | null;
+		test_clock_id: string | null;
+		data: Record<string, unknown> | null;
+		clock_time: Date | null;
 	}): Promise<EmailDeliveryResponse>;
 	listEmailDeliveries(
 		limit: number | undefined,
@@ -2398,6 +2401,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		ending_before: string | undefined,
 		where?: {
 			customer_id?: string;
+			test_clock_id?: string;
 			type?: string;
 			status?: EmailDeliveryStatus;
 		},

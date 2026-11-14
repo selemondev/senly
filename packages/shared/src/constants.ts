@@ -344,6 +344,7 @@ export enum ProviderCallbackOutcome {
 export enum EmailDeliveryStatus {
 	SENT = "sent",
 	FAILED = "failed",
+	HELD = "held",
 }
 
 export enum PluginHookDeliveryStatus {

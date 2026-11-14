@@ -28,6 +28,7 @@ const CLOCK_ID = `clock_${CLOCK_UUID}`;
 const CUSTOMER_UUID = "0199a0a0-0000-7000-8000-000000000071";
 const INVOICE_UUID = "0199a0a0-0000-7000-8000-000000000072";
 const EVENT_UUID = "0199a0a0-0000-7000-8000-000000000073";
+const HELD_EMAIL_UUID = "0199a0a0-0000-7000-8000-000000000074";
 
 const FROZEN = 1_767_225_600;
 const TARGET = 1_769_904_000;
@@ -386,6 +387,17 @@ describe("test clock reads through the lane", () => {
 						];
 					case "invoices":
 						return [{ id: INVOICE_UUID }];
+					case "email_deliveries":
+						return [
+							{
+								id: HELD_EMAIL_UUID,
+								type: "subscription.trial_ending",
+								recipient: "ada@example.com",
+								data: { subscription_id: "sub_1" },
+								clock_time: new Date("2026-09-03T09:00:00Z"),
+								created_at: new Date("2026-09-10T00:00:00Z"),
+							},
+						];
 					case "events":
 						return [
 							{
@@ -436,6 +448,21 @@ describe("test clock reads through the lane", () => {
 		expect(detail.clock).toEqual(CLOCK_SUMMARY);
 		expect(detail.customers.map((customer) => customer.id)).toEqual([
 			`cus_${CUSTOMER_UUID}`,
+		]);
+		expect(detail.heldEmails).toEqual([
+			{
+				id: `emd_${HELD_EMAIL_UUID}`,
+				type: "subscription.trial_ending",
+				recipient: "ada@example.com",
+				data: { subscription_id: "sub_1" },
+				clockTime: "2026-09-03T09:00:00.000Z",
+			},
+		]);
+		expect(
+			findMany.find((call) => call.model === "email_deliveries")?.where,
+		).toEqual([
+			{ field: "test_clock_id", value: CLOCK_UUID },
+			{ field: "status", value: "held" },
 		]);
 		expect(detail.timeline).toEqual([
 			{

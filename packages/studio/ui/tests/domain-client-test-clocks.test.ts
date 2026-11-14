@@ -73,7 +73,12 @@ describe("domain client test clocks", () => {
 	});
 
 	it("reads a clock with its customers and timeline", async () => {
-		const detail = { clock: CLOCK, customers: [], timeline: [] };
+		const detail = {
+			clock: CLOCK,
+			customers: [],
+			heldEmails: [],
+			timeline: [],
+		};
 		const calls = stubFetch(answer(detail));
 		const client = createDomainClient(CONNECTOR, PAIRING);
 

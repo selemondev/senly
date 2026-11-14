@@ -36,7 +36,7 @@ export const listEmailDeliveries = (rateLimiter: RateLimiters) =>
 					summary: "List email deliveries",
 					tags: ["Email Deliveries"],
 					description:
-						"List the customer emails that Senly sent or failed to send, newest first, with optional filters by customer, email type and status.",
+						"List the customer emails that Senly sent, failed to send or held back for a test clock, newest first, with optional filters by customer, test clock, email type and status. A held email carries its data and the clock time at which it would have been sent.",
 					parameters: [
 						{
 							name: "customer_id",
@@ -44,6 +44,13 @@ export const listEmailDeliveries = (rateLimiter: RateLimiters) =>
 							required: false,
 							schema: publicIdOpenApi("cus"),
 							description: "Filter by customer",
+						},
+						{
+							name: "test_clock_id",
+							in: "query",
+							required: false,
+							schema: publicIdOpenApi("clock"),
+							description: "Filter by test clock",
 						},
 						{
 							name: "type",
@@ -126,6 +133,7 @@ export const listEmailDeliveries = (rateLimiter: RateLimiters) =>
 				starting_after,
 				ending_before,
 				customer_id,
+				test_clock_id,
 				type,
 				status,
 			} = ctx.query;
@@ -135,6 +143,7 @@ export const listEmailDeliveries = (rateLimiter: RateLimiters) =>
 				ending_before && stripPrefix(ending_before),
 				{
 					customer_id: customer_id && stripPrefix(customer_id),
+					test_clock_id: test_clock_id && stripPrefix(test_clock_id),
 					type,
 					status,
 				},
