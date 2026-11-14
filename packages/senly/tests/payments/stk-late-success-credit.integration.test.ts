@@ -1,0 +1,237 @@
+import { randomUUID } from "node:crypto";
+
+import { Currency, PaymentIntentStatus, PaymentProviders } from "@senly/shared";
+import {
+	afterAll,
+	beforeAll,
+	beforeEach,
+	describe,
+	expect,
+	test,
+	vi,
+} from "vitest";
+
+import { recoverPulledC2BTransaction } from "@/core/api/routes/providers/daraja-c2b";
+import { stripPrefix } from "@/core/db/utils";
+import { checkLedgerConservation } from "@/core/ledger/ledger-reconciliation";
+import { creditPaymentReceipt } from "@/core/payments/credit-payment-receipt";
+import { stkReconciliation } from "@/core/payments/stk-reconciliation";
+import { handlePaymentCallbackDurable } from "@/core/queue/workers/worker";
+import type { PaymentContext } from "@/core/types/context";
+import type { PaymentCallbackJobData } from "@/core/types/queues.interface";
+import { DEFAULT_VERSION } from "@/core/utils/version";
+import type { TestDatabase } from "@/test-support/pg-harness";
+import {
+	createTestDatabase,
+	integrationUnavailableReason,
+} from "@/test-support/pg-harness";
+
+const skip = integrationUnavailableReason();
+const RECEIPT = "QKLATE0001";
+const AMOUNT_KES = 500;
+const PHONE = "254712345678";
+
+describe.skipIf(skip !== null)(
+	"a late STK success whose receipt number is already recorded (real PostgreSQL)",
+	{ timeout: 60_000 },
+	() => {
+		let kit: TestDatabase;
+		let context: PaymentContext;
+
+		beforeAll(async () => {
+			kit = await createTestDatabase();
+			vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "600000");
+			context = {
+				options: { version: DEFAULT_VERSION },
+				version: DEFAULT_VERSION,
+				appName: "test",
+				secret: "stk-late-success-secret-0123456789abcdef",
+				baseURL: "https://merchant.example.com",
+				tunnelURL: "",
+				adapter: kit.adapter,
+				internalAdapter: kit.internalAdapter,
+				runtimeEvents: { emit: <T>(value: T) => value },
+				plugins: [],
+				pluginEvents: {},
+				requestId: "req_stk_late_success",
+				logger: {
+					debug: () => {},
+					info: () => {},
+					warn: () => {},
+					error: () => {},
+				},
+			} as unknown as PaymentContext;
+		}, 120_000);
+
+		afterAll(async () => {
+			vi.unstubAllEnvs();
+			await kit?.teardown();
+		});
+
+		beforeEach(async () => {
+			await kit.reset();
+		}, 60_000);
+
+		const seedLateStk = async () => {
+			const customer = await kit.internalAdapter.createCustomer({
+				email: `late-success-${randomUUID()}@example.com`,
+				first_name: "Akinyi",
+				phone_number: `+${PHONE}`,
+			});
+			await recoverPulledC2BTransaction({ context } as never, {
+				transaction_id: RECEIPT,
+				trx_date: "",
+				transaction_at: Date.now() - 60_000,
+				msisdn: PHONE,
+				transaction_type: "Pay Bill",
+				bill_ref_number: "NOMATCH",
+				amount: AMOUNT_KES * 100,
+			});
+			const { rows } = await kit.pool.query<{ id: string }>(
+				"select id from payment_receipts where provider_transaction_id = $1",
+				[RECEIPT],
+			);
+			const credit = await creditPaymentReceipt(
+				kit.internalAdapter,
+				kit.adapter,
+				{ receiptId: rows[0]!.id, customerId: customer.id },
+				{ apiVersion: DEFAULT_VERSION, requestId: "req_credit" },
+			);
+			const intent = await kit.internalAdapter.createPaymentIntent({
+				amount: AMOUNT_KES * 100,
+				currency: Currency.KES,
+				phone_number: `+${PHONE}`,
+				customer_id: customer.id,
+				provider: PaymentProviders.DARAJA,
+			});
+			const intentId = stripPrefix(intent.id);
+			await kit.pool.query(
+				"update payment_intents set status = 'PROCESSING', provider_transaction_id = $2 where id = $1",
+				[intentId, `ws_CO_${intentId}`],
+			);
+			return {
+				customerId: stripPrefix(customer.id),
+				intentId,
+				holderId: credit.paymentIntent.id,
+			};
+		};
+
+		const lateSuccess = (
+			intentId: string,
+			eventId = `EVT_${intentId}`,
+		): PaymentCallbackJobData => ({
+			provider: PaymentProviders.DARAJA,
+			provider_account_id: "600000",
+			payment_intent_id: intentId,
+			provider_transaction_id: `ws_CO_${intentId}`,
+			provider_event_id: eventId,
+			provider_event_payload_hash: `hash_${eventId}`,
+			provider_receipt_number: RECEIPT,
+			result_code: 0,
+			result_description: "The service request is processed successfully.",
+			amount: AMOUNT_KES * 100,
+		});
+
+		const callback = (data: PaymentCallbackJobData) =>
+			handlePaymentCallbackDurable(
+				data,
+				context,
+				kit.internalAdapter,
+				kit.adapter,
+				DEFAULT_VERSION,
+			);
+
+		const adjustmentsFor = async (intentId: string) =>
+			(
+				await kit.pool.query<{ id: string; amount: number; type: string }>(
+					"select id, amount, type from customer_balance_transactions where payment_intent_id = $1 and type = 'ADJUSTMENT'",
+					[intentId],
+				)
+			).rows;
+
+		const balanceOf = async (customerId: string) =>
+			Number(
+				(
+					await kit.pool.query<{ balance: string }>(
+						"select balance from customers where id = $1",
+						[customerId],
+					)
+				).rows[0]?.balance,
+			);
+
+		const eventsOf = async (type: string, intentId: string) =>
+			(
+				await kit.pool.query<{ data: Record<string, unknown> }>(
+					"select data from events where type = $1 and object_id = $2",
+					[type, intentId],
+				)
+			).rows;
+
+		test("credits the amount to the customer's balance and sends the reconciliation event", async () => {
+			const { customerId, intentId, holderId } = await seedLateStk();
+			const balanceBefore = await balanceOf(customerId);
+
+			await callback(lateSuccess(intentId));
+
+			const intent = await kit.internalAdapter.findPaymentIntentById(intentId);
+			expect(intent?.status).toBe(PaymentIntentStatus.PROCESSING);
+			const adjustments = await adjustmentsFor(intentId);
+			expect(adjustments).toHaveLength(1);
+			expect(adjustments[0]?.amount).toBe(AMOUNT_KES * 100);
+			expect(await balanceOf(customerId)).toBe(
+				balanceBefore + AMOUNT_KES * 100,
+			);
+			const reconciliation = stkReconciliation(intent!);
+			expect(reconciliation).toMatchObject({
+				receipt_number: RECEIPT,
+				holder_payment_intent_id: holderId,
+				balance_transaction_id: `cbt_${adjustments[0]?.id}`,
+			});
+			expect(reconciliation?.credited_at).toBeTypeOf("number");
+			const events = await eventsOf(
+				"payment_intent.requires_reconciliation",
+				intentId,
+			);
+			expect(events).toHaveLength(1);
+			expect(events[0]?.data).toEqual({
+				payment_intent_id: intent?.id,
+				receipt_number: RECEIPT,
+				holder_payment_intent_id: holderId,
+			});
+			expect(await checkLedgerConservation(kit.adapter)).toEqual([]);
+		});
+
+		test("a replayed callback credits and announces nothing twice", async () => {
+			const { customerId, intentId } = await seedLateStk();
+			await callback(lateSuccess(intentId));
+			const balanceAfterFirst = await balanceOf(customerId);
+
+			await callback(lateSuccess(intentId, `EVT_replay_${intentId}`));
+			await callback(lateSuccess(intentId));
+
+			expect(await adjustmentsFor(intentId)).toHaveLength(1);
+			expect(await balanceOf(customerId)).toBe(balanceAfterFirst);
+			expect(
+				await eventsOf("payment_intent.requires_reconciliation", intentId),
+			).toHaveLength(1);
+			expect(await checkLedgerConservation(kit.adapter)).toEqual([]);
+		});
+
+		test("sends no event when the credit cannot be written", async () => {
+			const { customerId, intentId } = await seedLateStk();
+			await kit.pool.query(
+				"update customers set deleted = true where id = $1",
+				[customerId],
+			);
+
+			await expect(callback(lateSuccess(intentId))).rejects.toThrow();
+
+			const intent = await kit.internalAdapter.findPaymentIntentById(intentId);
+			expect(stkReconciliation(intent!)).toBeNull();
+			expect(await adjustmentsFor(intentId)).toEqual([]);
+			expect(
+				await eventsOf("payment_intent.requires_reconciliation", intentId),
+			).toEqual([]);
+		});
+	},
+);

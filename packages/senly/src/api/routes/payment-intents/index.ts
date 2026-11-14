@@ -88,7 +88,6 @@ import {
 } from "@/core/payments/progress-events";
 import { PaymentPromptEnqueueError } from "@/core/payments/prompt-enqueue-error";
 import { consumeStkPromptAllowance } from "@/core/payments/stk-prompt-limit";
-import { creditReconciledPaymentIntent } from "@/core/payments/stk-reconciliation";
 import {
 	assertDarajaCallbackSourceNotBlocked,
 	isRejectedDarajaCallback,
@@ -134,7 +133,6 @@ import {
 	paymentIntentCancelRequestSchema,
 	paymentIntentConfirmRequestSchema,
 	paymentIntentCreateRequestSchema,
-	paymentIntentCreditBalanceRequestSchema,
 	paymentIntentListRequestSchema,
 	paymentIntentRetrieveRequestSchema,
 	paymentIntentUpdateRequestSchema,
@@ -2203,135 +2201,6 @@ export const cancelPaymentIntent = (rateLimiter: RateLimiters) =>
 					input: {
 						cancellation_reason: cancellation_reason ?? null,
 					},
-				});
-				throw error;
-			}
-		},
-	);
-
-export const creditPaymentIntentBalance = (rateLimiter: RateLimiters) =>
-	createPaymentEndpoint(
-		"/payment_intents/:id/credit_balance",
-		{
-			method: "POST",
-			operationId: "creditPaymentIntentBalance",
-			use: [versionMiddleware, requestIdMiddleware, rateLimiter.create],
-			params: paymentIntentRetrieveRequestSchema,
-			body: paymentIntentCreditBalanceRequestSchema,
-			metadata: {
-				openapi: openapi({
-					summary:
-						"Credit a reconciled payment intent to the customer's balance",
-					tags: ["Payment Intents"],
-					description:
-						"Credit the amount of a payment intent that received payment_intent.requires_reconciliation to its customer's balance. The M-PESA prompt succeeded after the same receipt number was already recorded, so Senly captured nothing and the customer paid twice. Sending the request again returns the payment intent and credits nothing twice.",
-					responses: {
-						"200": {
-							description: "Amount credited to the customer's balance",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: paymentIntentResponseOpenApiSchema,
-									example: paymentIntentExample,
-								},
-							},
-						},
-						"403": originForbiddenResponse,
-						"404": {
-							description: "Payment intent or customer not found",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"PAYMENT_INTENT_NOT_FOUND",
-										"CUSTOMER_NOT_FOUND",
-									]),
-								},
-							},
-						},
-						"409": {
-							description:
-								"The payment intent has no unreconciled M-PESA payment",
-							headers: { ...commonHeaders },
-							content: {
-								"application/json": {
-									schema: errorSchema("invalid_request_error", [
-										"PAYMENT_INTENT_RECONCILIATION_NOT_REQUIRED",
-									]),
-								},
-							},
-						},
-						"415": unsupportedMediaTypeResponse,
-						"429": rateLimitResponse,
-						"500": transactionalInternalErrorResponse,
-						"503": serviceUnavailableResponse,
-					},
-				}),
-			},
-		},
-		async (ctx) => {
-			const startedAt = realClock.now().getTime();
-			const { id } = ctx.params;
-			try {
-				const existing =
-					await ctx.context.internalAdapter.findPaymentIntentById(id);
-				if (!existing) {
-					throw new ApiError(
-						`Payment intent ${id} not found`,
-						"PAYMENT_INTENT_NOT_FOUND",
-						404,
-					);
-				}
-				return await runWithClock(
-					await resolveRowClock(
-						ctx.context.internalAdapter,
-						existing.test_clock_id,
-					),
-					async () => {
-						const credit = await creditReconciledPaymentIntent(
-							ctx.context.internalAdapter,
-							ctx.context.adapter,
-							id,
-							{
-								apiVersion: ctx.context.version,
-								requestId: ctx.context.requestId,
-							},
-						);
-						if (credit.movement?.created) {
-							await ctx.context.internalAdapter.createAuditLog({
-								action: AuditAction.UPDATE,
-								actor_type: AuditActor.API,
-								object_type: "payment_intent",
-								object_id: credit.paymentIntent.id,
-								changes: {
-									before: { reconciliation: "required" },
-									after: {
-										reconciliation: "credited",
-										balance_transaction_id: credit.movement.transaction.id,
-									},
-								},
-								...getPaymentIntentAuditContext(ctx, ctx.context.version),
-							});
-						}
-						await runPostCommitEffects(ctx, {
-							event: null,
-							scope: "payment_intent.credit_balance",
-							task: async () => {
-								await runCustomerBalanceEffects(ctx.context, {
-									event: credit.movement?.event ?? null,
-								});
-							},
-						});
-						return ctx.json(credit.paymentIntent, { status: 200 });
-					},
-				);
-			} catch (error) {
-				emitPaymentIntentFailure(ctx, {
-					type: "payment_intent.credit_balance_failed",
-					route: "/payment_intents/:id/credit_balance",
-					startedAt,
-					error,
-					paymentIntentId: id,
 				});
 				throw error;
 			}

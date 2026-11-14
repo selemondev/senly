@@ -88,7 +88,6 @@ export const domainErrorCodeSchema = z.enum([
 	"receipt_already_applied",
 	"receipt_unverified",
 	"receipt_conflicting",
-	"reconciliation_not_required",
 	"unknown_checkout_session",
 	"checkout_session_not_open",
 	"checkout_create_in_progress",

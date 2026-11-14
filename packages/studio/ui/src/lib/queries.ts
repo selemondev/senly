@@ -187,7 +187,6 @@ import {
 	isStalePaymentMethodWrite,
 	isStalePayoutWrite,
 	isStaleReceiptCredit,
-	isStaleReconciliationCredit,
 	isStaleSubscriptionWrite,
 } from "./domain-errors";
 import { download } from "./download";
@@ -754,18 +753,6 @@ export const useCreditReceipt = (
 		surface,
 		(input: ReceiptCreditInput) => client.creditReceipt(id, input),
 		isStaleReceiptCredit,
-	);
-
-export const useCreditPaymentIntentBalance = (
-	client: DomainClient,
-	id: string,
-	surface: MutationSurface,
-): UseMutationResult<PaymentIntentDetail, Error, void> =>
-	useDomainWrite(
-		client,
-		surface,
-		() => client.creditPaymentIntentBalance(id),
-		isStaleReconciliationCredit,
 	);
 
 export const usePaymentIntentList = (

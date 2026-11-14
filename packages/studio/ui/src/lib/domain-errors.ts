@@ -199,10 +199,6 @@ const LANE_COPY: Record<DomainErrorCode, LaneCopy> = {
 		title: "Safaricom sent conflicting confirmations",
 		body: "The confirmations for this payment disagree on account, amount or payer. Check the transaction with Safaricom and record the payment by hand.",
 	},
-	reconciliation_not_required: {
-		title: "Nothing waits for reconciliation",
-		body: "The payment intent has no M-PESA payment left to credit. The payment intent has been reloaded.",
-	},
 	unknown_checkout_session: {
 		title: "No such checkout session",
 		body: "This instance has no checkout session with that id; it may belong to another environment. Check the id, or find the session in the list.",
@@ -422,14 +418,6 @@ const STALE_RECEIPT_CREDIT_CODES: Partial<Record<DomainErrorCode, true>> = {
 export const isStaleReceiptCredit = (error: Error): boolean =>
 	error instanceof DomainLaneError &&
 	STALE_RECEIPT_CREDIT_CODES[error.code] === true;
-
-const STALE_RECONCILIATION_CODES: Partial<Record<DomainErrorCode, true>> = {
-	reconciliation_not_required: true,
-};
-
-export const isStaleReconciliationCredit = (error: Error): boolean =>
-	error instanceof DomainLaneError &&
-	STALE_RECONCILIATION_CODES[error.code] === true;
 
 const STALE_BENEFIT_CODES: Partial<Record<DomainErrorCode, true>> = {
 	unknown_benefit: true,

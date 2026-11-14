@@ -79,8 +79,6 @@ export const paymentIntentCancelRequestSchema = z.object({
 	cancellation_reason: z.string().optional(),
 });
 
-export const paymentIntentCreditBalanceRequestSchema = z.object({}).optional();
-
 export const paymentIntentListRequestSchema = z
 	.object({
 		customer_id: CustomerIdSchema.optional(),
