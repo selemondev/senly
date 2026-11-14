@@ -336,6 +336,7 @@ import {
 } from "./routes/usage-records";
 import {
 	listWebhookDeliveries,
+	replayFailedWebhookDeliveries,
 	replayWebhookDelivery,
 	retrieveWebhookDelivery,
 } from "./routes/webhook-deliveries";
@@ -758,6 +759,7 @@ export const createEndpointTree = (rateLimiters: RateLimiters) => {
 			retrieveSecret: retrieveWebhookEndpointSecret(rateLimiters),
 			rotateSecret: rotateWebhookEndpointSecret(rateLimiters),
 			test: sendWebhookEndpointTest(rateLimiters),
+			replayFailed: replayFailedWebhookDeliveries(rateLimiters),
 		},
 		webhookDeliveries: {
 			retrieve: retrieveWebhookDelivery(rateLimiters),
