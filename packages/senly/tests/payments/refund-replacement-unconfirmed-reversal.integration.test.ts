@@ -88,10 +88,15 @@ describe.skipIf(skip !== null)(
 		const jobs: Array<{ data: { type: string; data: never } }> = [];
 
 		beforeAll(async () => {
+			vi.stubEnv("DARAJA_INITIATOR_NAME", "testapi");
+			vi.stubEnv("DARAJA_SECURITY_CREDENTIAL", "credential");
 			kit = await createTestDatabase();
 			// SAFETY: the refund routes and workers read only these context fields.
 			context = {
-				options: { version: VERSION },
+				options: {
+					version: VERSION,
+					redis: { get: async () => null, set: async () => "OK" },
+				},
 				version: VERSION,
 				appName: "test",
 				baseURL: "https://merchant.example.com",
@@ -121,6 +126,7 @@ describe.skipIf(skip !== null)(
 		}, 180_000);
 
 		afterAll(async () => {
+			vi.unstubAllEnvs();
 			await kit?.teardown();
 		});
 

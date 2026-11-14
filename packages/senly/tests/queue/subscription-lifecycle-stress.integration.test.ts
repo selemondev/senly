@@ -24,6 +24,7 @@ import {
 	priceCreateSchema,
 	productCreateRequestSchema,
 } from "@/core/schemas";
+import { TEST_CLOCK_CUSTOMER_LIMIT } from "@/core/test-clocks/limits";
 import type { TestClockResponse } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
@@ -467,44 +468,63 @@ describe.skipIf(skip !== null)(
 			);
 
 		test("1,000 subscriptions due at once renew exactly once under concurrent workers and duplicate sweeps", async () => {
-			const clock = await app.clock("1,000 renewals");
+			const clocks: TestClockResponse[] = [await app.clock("1,000 renewals 1")];
+			for (
+				let index = 2;
+				index <= 1_000 / TEST_CLOCK_CUSTOMER_LIMIT;
+				index += 1
+			) {
+				clocks.push(
+					await app.clock(`1,000 renewals ${index}`, clockTime(clocks[0]!)),
+				);
+			}
 			const price = await seedPrice(12_345, 16);
 			const ids: string[] = [];
-			for (let batch = 0; batch < 20; batch += 1) {
-				const created = await Promise.all(
-					Array.from({ length: 50 }, async () => {
-						const { customer } = await seedCustomer(clock.id);
-						const subscription = await onClock(clock, () =>
-							app.context.internalAdapter.createSubscription({
-								customer_id: stripPrefix(customer.id),
-								items: [{ price_id: stripPrefix(price.id), quantity: 2 }],
-								collection_method: CollectionMethod.SEND_INVOICE,
-								days_until_due: 7,
-								cancel_at_period_end: false,
-							}),
-						);
-						return stripPrefix(subscription.id);
-					}),
-				);
-				ids.push(...created);
+			for (const clock of clocks) {
+				for (let batch = 0; batch < 2; batch += 1) {
+					const created = await Promise.all(
+						Array.from({ length: TEST_CLOCK_CUSTOMER_LIMIT / 2 }, async () => {
+							const { customer } = await seedCustomer(clock.id);
+							const subscription = await onClock(clock, () =>
+								app.context.internalAdapter.createSubscription({
+									customer_id: stripPrefix(customer.id),
+									items: [{ price_id: stripPrefix(price.id), quantity: 2 }],
+									collection_method: CollectionMethod.SEND_INVOICE,
+									days_until_due: 7,
+									cancel_at_period_end: false,
+								}),
+							);
+							return stripPrefix(subscription.id);
+						}),
+					);
+					ids.push(...created);
+				}
 			}
+			expect(ids).toHaveLength(1_000);
 			await app.database.pool.query(
 				"update invoices set status = 'PAID', amount_paid = total, amount_due = 0 where subscription_id = any($1::uuid[])",
 				[ids],
 			);
+			const clockIds = clocks.map((clock) => stripPrefix(clock.id));
 			const { rows: periods } = await app.database.pool.query<{
 				current_period_end: Date;
 			}>(
-				"select distinct current_period_end from subscriptions where test_clock_id = $1",
-				[stripPrefix(clock.id)],
+				"select distinct current_period_end from subscriptions where test_clock_id = any($1::uuid[])",
+				[clockIds],
 			);
 			expect(periods).toHaveLength(1);
 			const periodEnd = periods[0]!.current_period_end;
 
-			await advance(clock, new Date(periodEnd.getTime() - 1000));
+			await Promise.all(
+				clocks.map((clock) =>
+					advance(clock, new Date(periodEnd.getTime() - 1000)),
+				),
+			);
 			const swept = ids.slice(0, 100);
 			await Promise.all([
-				advance(clock, new Date(periodEnd.getTime() + 1000), 200_000),
+				...clocks.map((clock) =>
+					advance(clock, new Date(periodEnd.getTime() + 1000), 200_000),
+				),
 				redeliverRenewals(swept, periodEnd, "sweep-a"),
 				redeliverRenewals(swept, periodEnd, "sweep-b"),
 			]);
@@ -521,8 +541,8 @@ describe.skipIf(skip !== null)(
 				        (select count(*)::int from invoices i where i.subscription_id = s.id) as invoices,
 				        (select coalesce(sum(i.total), 0)::int from invoices i
 				          where i.subscription_id = s.id and i.period_start = s.current_period_start) as renewal_total
-				   from subscriptions s where s.test_clock_id = $1`,
-				[stripPrefix(clock.id)],
+				   from subscriptions s where s.test_clock_id = any($1::uuid[])`,
+				[clockIds],
 			);
 			expect(rows).toHaveLength(ids.length);
 			expect(
@@ -536,9 +556,9 @@ describe.skipIf(skip !== null)(
 			const { rows: due } = await app.database.pool.query<{ count: number }>(
 				`select count(*)::int as count from subscriptions s
 				   join test_clocks c on c.id = s.test_clock_id
-				  where s.test_clock_id = $1 and s.status = 'ACTIVE'
+				  where s.test_clock_id = any($1::uuid[]) and s.status = 'ACTIVE'
 				    and s.current_period_end <= c.frozen_time`,
-				[stripPrefix(clock.id)],
+				[clockIds],
 			);
 			expect(due[0]?.count).toBe(0);
 			expect(await app.ledgerViolations()).toEqual([]);

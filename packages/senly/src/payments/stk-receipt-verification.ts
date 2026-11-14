@@ -55,7 +55,7 @@ export const verifyStkReceipt = async (
 	}
 
 	const nextAt = STK_RECEIPT_QUERY_AT_MS[job.attempt + 1];
-	if (nextAt !== undefined) {
+	if (nextAt !== undefined && !intent.test_clock_id) {
 		try {
 			await enqueueStkReceiptVerification(
 				deps.queues,

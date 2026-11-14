@@ -517,7 +517,7 @@ export const replayFailedWebhookDeliveries = (rateLimiter: RateLimiters) =>
 						409,
 					);
 
-				let queued = 0;
+				const replayable: string[] = [];
 				let cursor: string | undefined;
 				for (;;) {
 					const page = await ctx.context.internalAdapter.listWebhookDeliveries(
@@ -530,22 +530,28 @@ export const replayFailedWebhookDeliveries = (rateLimiter: RateLimiters) =>
 						},
 					);
 					for (const delivery of page.data) {
-						if (delivery.payload_redacted_at !== null) continue;
-						try {
-							await queueWebhookDeliveryReplay(ctx.context, delivery.id);
-							queued += 1;
-						} catch (error) {
-							if (
-								!(error instanceof ApiError) ||
-								!SKIPPED_REPLAY_CODES.has(error.errorCode)
-							)
-								throw error;
+						if (delivery.payload_redacted_at === null) {
+							replayable.push(delivery.id);
 						}
-						await idempotency?.renew();
 					}
 					const last = page.data.at(-1);
 					if (!page.has_more || !last) break;
 					cursor = stripPrefix(last.id);
+				}
+
+				let queued = 0;
+				for (const deliveryId of replayable) {
+					try {
+						await queueWebhookDeliveryReplay(ctx.context, deliveryId);
+						queued += 1;
+					} catch (error) {
+						if (
+							!(error instanceof ApiError) ||
+							!SKIPPED_REPLAY_CODES.has(error.errorCode)
+						)
+							throw error;
+					}
+					await idempotency?.renew();
 				}
 
 				const response: WebhookDeliveryReplayResponse = {

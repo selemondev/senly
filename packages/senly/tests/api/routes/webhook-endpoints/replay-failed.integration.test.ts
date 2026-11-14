@@ -114,20 +114,27 @@ describe.skipIf(skip !== null)(
 			const ids = await seedFailed(endpoint, 250);
 			const [untouched] = await seedFailed(other, 1);
 
-			const result = await replayFailed(endpoint.id);
+			const queues = await app.senly.$queues;
+			if (!queues) throw new Error("The instance runs no queues");
+			await queues.webhook.pause();
+			try {
+				const result = await replayFailed(endpoint.id);
 
-			expect(result.status).toBe(200);
-			expect(result.json).toEqual({
-				object: "webhook_delivery_replay",
-				endpoint_id: endpoint.id,
-				queued: 250,
-			});
-			const rows = await Promise.all(ids.map(statusOf));
-			expect(rows.every((row) => row.status === WebHookStatus.PENDING)).toBe(
-				true,
-			);
-			expect(rows.every((row) => row.attempts === 0)).toBe(true);
-			expect((await statusOf(untouched!)).status).toBe(WebHookStatus.FAILED);
+				expect(result.status).toBe(200);
+				expect(result.json).toEqual({
+					object: "webhook_delivery_replay",
+					endpoint_id: endpoint.id,
+					queued: 250,
+				});
+				const rows = await Promise.all(ids.map(statusOf));
+				expect(rows.every((row) => row.status === WebHookStatus.PENDING)).toBe(
+					true,
+				);
+				expect(rows.every((row) => row.attempts === 0)).toBe(true);
+				expect((await statusOf(untouched!)).status).toBe(WebHookStatus.FAILED);
+			} finally {
+				await queues.webhook.resume();
+			}
 		});
 
 		test("a repeat with the same idempotency key queues nothing twice", async () => {

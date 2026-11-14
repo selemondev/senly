@@ -83,13 +83,15 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 
 		beforeAll(async () => {
 			postgres = await createTestDatabase();
+			await postgres.pool.query("drop schema public cascade");
+			await postgres.pool.query("create schema public");
 			mysql = await createMySQLHarness();
 		}, 360_000);
 
 		afterAll(async () => {
 			await postgres?.teardown();
 			await mysql?.teardown();
-		});
+		}, 60_000);
 
 		it("lets one of two overlapping runs apply on PostgreSQL and stops the other", async () => {
 			await overlap(await open("postgres"));

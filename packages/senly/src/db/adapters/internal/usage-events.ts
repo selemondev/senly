@@ -152,7 +152,8 @@ export const createUsageEventsMethods = (
 							timestamp: input.timestamp,
 						});
 						await applyEventToRollups(adapter, rollupOps, created);
-						options?.onUsageAlertsMeasured?.(await checkUsageCaps());
+						const evaluations = await checkUsageCaps();
+						options?.onUsageAlertsMeasured?.(evaluations);
 						return created;
 					},
 					{ nested: "savepoint", requireTransaction: true },

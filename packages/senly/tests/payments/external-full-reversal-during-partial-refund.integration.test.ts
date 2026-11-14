@@ -69,6 +69,8 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 		};
 
 		beforeAll(async () => {
+			vi.stubEnv("DARAJA_INITIATOR_NAME", "testapi");
+			vi.stubEnv("DARAJA_SECURITY_CREDENTIAL", "credential");
 			kit = await createTestDatabase();
 			// SAFETY: the refund routes, refund workers and callback processor read only these context fields.
 			context = {
@@ -103,6 +105,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 		}, 180_000);
 
 		afterAll(async () => {
+			vi.unstubAllEnvs();
 			await kit?.teardown();
 		});
 

@@ -2,7 +2,15 @@ import { isApiError } from "@senly/errors";
 import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
 import { Currency, PaymentIntentStatus, PaymentProviders } from "@senly/shared";
 import { Redis } from "ioredis";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import {
+	afterAll,
+	beforeAll,
+	beforeEach,
+	describe,
+	expect,
+	it,
+	vi,
+} from "vitest";
 
 import { createSenly } from "@/core/init";
 import { resetRedis } from "@/core/redis";
@@ -35,6 +43,8 @@ describeIntegration("instance in-process api surface", () => {
 	beforeAll(async () => {
 		process.env.SENLY_STUDIO = "1";
 		process.env.NODE_ENV = "development";
+		vi.stubEnv("DARAJA_INITIATOR_NAME", "testapi");
+		vi.stubEnv("DARAJA_SECURITY_CREDENTIAL", "credential");
 
 		database = await createTestDatabase();
 		redis = await createTestRedis();

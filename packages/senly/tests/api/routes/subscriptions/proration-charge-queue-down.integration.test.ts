@@ -23,6 +23,7 @@ import {
 import { SUBSCRIPTION_PRORATION_UPDATE_PURPOSE } from "@/core/subscriptions/proration";
 import type { PaymentContext } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
+import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -161,6 +162,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				adapter: kit.adapter,
 				internalAdapter: kit.internalAdapter,
 				internalQueues: queues,
+				paymentRegistry: createTestPaymentRegistry(),
 				runtimeEvents: { emit: <T>(value: T) => value },
 				requestId: "proration-queue-down-test",
 				plugins: [],
@@ -225,6 +227,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				adapter: kit.adapter,
 				internalAdapter: kit.internalAdapter,
 				internalQueues: claimedThenTimedOut,
+				paymentRegistry: createTestPaymentRegistry(),
 				runtimeEvents: { emit: <T>(value: T) => value },
 				requestId: "proration-claimed-prompt-test",
 				plugins: [],

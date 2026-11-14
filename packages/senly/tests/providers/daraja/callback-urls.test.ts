@@ -58,7 +58,7 @@ describe("resolveCallbackUrl", () => {
 	it("refuses to build a local callback URL without a tunnel in development", () => {
 		process.env.NODE_ENV = "development";
 		expect(() => resolveCallbackUrl(BASE, "")).toThrow(
-			/callback base URL is required/,
+			/the development tunnel is not connected/,
 		);
 	});
 });

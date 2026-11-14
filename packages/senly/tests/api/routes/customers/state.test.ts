@@ -102,6 +102,7 @@ const buildContext = (
 			findEntitlementOverridesByCustomer: async () => [],
 			findMeterCreditsByGrants: async () => [],
 			findUsageLimits: async () => [],
+			findLimitUsageByCustomer: async () => [],
 			...internalAdapter,
 		},
 		runtimeEvents: { emit: <T>(value: T) => value },

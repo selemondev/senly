@@ -68,7 +68,7 @@ export const scheduleDelivery = async (input: {
 	queues: InternalQueues;
 	deliver: SimulatorDeliver;
 	url: string;
-	body: SimulatorCallbackBody;
+	body: SimulatorCallbackBody | (() => Promise<SimulatorCallbackBody | null>);
 	ready?: () => Promise<boolean>;
 }): Promise<void> => {
 	const key = deliveriesKey(input.queues, input.testClockId);
@@ -86,7 +86,9 @@ export const scheduleDelivery = async (input: {
 				await sleep(READY_POLL_INTERVAL_MS);
 			}
 		}
-		await postToSenly(input.deliver, input.url, input.body);
+		const body =
+			typeof input.body === "function" ? await input.body() : input.body;
+		if (body) await postToSenly(input.deliver, input.url, body);
 	};
 	const delivery = run();
 	const clockKey = stripPrefix(input.testClockId);

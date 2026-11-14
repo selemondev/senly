@@ -1,6 +1,7 @@
 import type { TestClockOutcomeName } from "@senly/errors";
 
 import { now } from "@/core/context/clock";
+import { minorUnitsToShillings } from "@/core/payments/money-scale";
 import type { InternalAdapter } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import type { RedisClient } from "@/core/types/redis";
@@ -218,6 +219,38 @@ const reversal = async (
 	});
 };
 
+const stkReceiptResultBody = (input: {
+	originatorConversationId: string;
+	conversationId: string;
+	receipt: string;
+	amount: number;
+	phone: string;
+}): TransactionStatusResultBody => ({
+	Result: {
+		ResultType: 0,
+		ResultCode: 0,
+		ResultDesc: "The service request is processed successfully.",
+		OriginatorConversationID: input.originatorConversationId,
+		ConversationID: input.conversationId,
+		TransactionID: input.receipt,
+		ResultParameters: {
+			ResultParameter: [
+				{ Key: "ReceiptNo", Value: input.receipt },
+				{ Key: "TransactionStatus", Value: "Completed" },
+				{ Key: "Amount", Value: minorUnitsToShillings(input.amount) },
+				{
+					Key: "DebitPartyName",
+					Value: `${input.phone.replace(/^\+/, "")} - Test Customer`,
+				},
+				{
+					Key: "FinalisedTime",
+					Value: formatDarajaTimestamp(now().getTime() + CALLBACK_DELAY_MS),
+				},
+			],
+		},
+	},
+});
+
 const transactionStatus = async (
 	deps: SimulatorDeps,
 	payload: {
@@ -234,19 +267,44 @@ const transactionStatus = async (
 	const originatorConversationId = crypto.randomUUID();
 	const conversationId = `AG_${crypto.randomUUID()}`;
 
-	if (outcome && outcome !== "no_response") {
+	const stkReceiptBody = async () => {
+		const issued = await findIssuedTransactionStatusQuery(
+			deps.redis,
+			originatorConversationId,
+		);
+		const callback = issued?.stk_receipt?.callback;
+		if (!callback?.provider_receipt_number) return null;
+		const intent = await deps.internalAdapter.findPaymentIntentById(
+			callback.payment_intent_id,
+		);
+		if (!intent?.phone_number) return null;
+		return stkReceiptResultBody({
+			originatorConversationId,
+			conversationId,
+			receipt: callback.provider_receipt_number,
+			amount: intent.amount,
+			phone: intent.phone_number,
+		});
+	};
+	const body =
+		outcome === "no_response"
+			? null
+			: outcome
+				? resultBody({
+						originatorConversationId,
+						conversationId,
+						outcome,
+						transactionStatus: outcome === "success" ? "Completed" : "Declined",
+						queryAccepted: true,
+					})
+				: stkReceiptBody;
+	if (body) {
 		await scheduleDelivery({
 			testClockId: deps.testClockId,
 			queues: deps.queues,
 			deliver: deps.deliver,
 			url: payload.ResultURL,
-			body: resultBody({
-				originatorConversationId,
-				conversationId,
-				outcome,
-				transactionStatus: outcome === "success" ? "Completed" : "Declined",
-				queryAccepted: true,
-			}),
+			body,
 			ready: async () =>
 				(await findIssuedTransactionStatusQuery(
 					deps.redis,

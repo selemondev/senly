@@ -10,6 +10,7 @@ import {
 	serviceUnavailableResponse,
 } from "@/core/api/utils/openapi-responses";
 import { findCreditNote } from "@/core/credit-notes/credit-notes";
+import { creditNotePdfByTokenRequestSchema } from "@/core/schemas";
 import type { RateLimiters } from "@/core/types/redis";
 
 import { createPaymentEndpoint } from "../..";
@@ -27,6 +28,7 @@ export const retrieveCreditNotePdfByToken = (rateLimiter: RateLimiters) =>
 			method: "GET",
 			operationId: "retrieveCreditNotePdfByToken",
 			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
+			params: creditNotePdfByTokenRequestSchema,
 			metadata: {
 				public: true,
 				$Infer: { body: {} },
@@ -38,12 +40,6 @@ export const retrieveCreditNotePdfByToken = (rateLimiter: RateLimiters) =>
 					parameters: [
 						{
 							name: "token",
-							in: "path",
-							required: true,
-							schema: { type: "string" },
-						},
-						{
-							name: "id",
 							in: "path",
 							required: true,
 							schema: { type: "string" },
