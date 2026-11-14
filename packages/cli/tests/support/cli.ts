@@ -10,7 +10,7 @@ class ExitCalled extends Error {
 	}
 }
 
-const AMBIENT = [
+export const AMBIENT_ENV = [
 	"CI",
 	"NO_COLOR",
 	"FORCE_COLOR",
@@ -69,7 +69,7 @@ export const runMain = async (
 		throw new ExitCalled(Number(code));
 	});
 	const env: NodeJS.ProcessEnv = { ...process.env };
-	for (const name of AMBIENT) delete env[name];
+	for (const name of AMBIENT_ENV) delete env[name];
 	env.SENLY_RUNTIME = process.versions.bun === undefined ? "node" : "bun";
 	for (const [name, value] of Object.entries(options.env ?? {})) {
 		if (value === undefined) delete env[name];

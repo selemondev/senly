@@ -93,6 +93,13 @@ export default defineCommand({
 		if (mode.json) {
 			return { json: { ...describeCommand(resolved.cmd, resolved.path) } };
 		}
-		output.print(renderHelp(resolved.cmd, resolved.path, mode.out).trimEnd());
+		output.print(
+			renderHelp(
+				resolved.cmd,
+				resolved.path,
+				mode.out,
+				mode.stdout.tty ? mode.stdout.columns : Number.POSITIVE_INFINITY,
+			).trimEnd(),
+		);
 	},
 });

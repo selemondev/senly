@@ -168,7 +168,7 @@ export const damageHeadline = (damage: Damage[]): string =>
 	`${damage.length} ${damage.length === 1 ? "change drops or rewrites" : "changes drop or rewrite"} existing data`;
 
 export const renderDamage = (output: Output, damage: Damage[]): void => {
-	if (damage.length === 0) return;
+	if (damage.length === 0 || output.json) return;
 	output.warn(damageHeadline(damage));
 	output.rows(damageRows(damage));
 };

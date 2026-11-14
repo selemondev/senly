@@ -1,5 +1,6 @@
 import type { Palette } from "../core/color";
 import { cli } from "../core/runner";
+import { wrapLine, wrapText } from "../core/wrap";
 import {
 	type ArgsDef,
 	type Command,
@@ -38,11 +39,24 @@ const argLabel = (
 	return required === true ? `<${name}${dots}>` : `[${name}${dots}]`;
 };
 
-const table = (rows: [string, string][]): string[] => {
+const table = (rows: [string, string][], columns: number): string[] => {
 	const width = Math.max(0, ...rows.map(([label]) => label.length)) + GAP;
-	return rows.map(([label, text]) =>
-		`${INDENT}${label.padEnd(width)}${text}`.trimEnd(),
-	);
+	const room = columns - INDENT.length - width;
+	return rows.flatMap(([label, text]) => {
+		if (room < 20) {
+			return [
+				`${INDENT}${label}`,
+				...wrapText(text, columns - INDENT.length * 2).map(
+					(row) => `${INDENT}${INDENT}${row}`,
+				),
+			];
+		}
+		const [first = "", ...rest] = wrapLine(text, room);
+		return [
+			`${INDENT}${label.padEnd(width)}${first}`.trimEnd(),
+			...rest.map((row) => `${INDENT}${" ".repeat(width)}${row}`),
+		];
+	});
 };
 
 const usageLine = (path: string[], cmd: Command): string => {
@@ -73,12 +87,13 @@ export const renderHelp = (
 	cmd: Command,
 	path: string[],
 	c: Palette,
+	columns = Number.POSITIVE_INFINITY,
 ): string => {
 	const lines: string[] = [
-		cmd.summary,
+		...wrapText(cmd.summary, columns),
 		"",
 		c.magenta("Usage"),
-		`${INDENT}${usageLine(path, cmd)}`,
+		...wrapLine(`${INDENT}${usageLine(path, cmd)}`, columns, 4),
 	];
 
 	if (cmd.commands !== undefined) {
@@ -88,9 +103,9 @@ export const renderHelp = (
 					const rows = commandRows(cmd.commands ?? {}, group);
 					return rows.length === 0
 						? []
-						: ["", `${INDENT}${c.bold(group)}`, ...table(rows)];
+						: ["", `${INDENT}${c.bold(group)}`, ...table(rows, columns)];
 				})
-			: table(commandRows(cmd.commands, undefined));
+			: table(commandRows(cmd.commands, undefined), columns);
 		lines.push(...section(c, "Commands", grouped ? body.slice(1) : body));
 	}
 
@@ -104,6 +119,7 @@ export const renderHelp = (
 					argLabel(name, def.required, def.variadic),
 					def.summary,
 				]),
+				columns,
 			),
 		),
 	);
@@ -123,6 +139,7 @@ export const renderHelp = (
 					optionLabel(name, def),
 					describeOption(def),
 				]),
+				columns,
 			),
 		),
 	);
@@ -139,6 +156,7 @@ export const renderHelp = (
 					optionLabel(name, def),
 					describeOption(def),
 				]),
+				columns,
 			),
 		),
 	);
@@ -154,7 +172,9 @@ export const renderHelp = (
 		...section(
 			c,
 			"Notes",
-			(cmd.notes ?? []).map((note) => `${INDENT}${note}`),
+			(cmd.notes ?? []).flatMap((note) =>
+				wrapLine(`${INDENT}${note}`, columns),
+			),
 		),
 	);
 	lines.push(...section(c, "Learn more", [`${INDENT}${DOCS_URL}`]));
