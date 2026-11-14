@@ -2161,6 +2161,7 @@ const settlePaymentCallback = async (
 				checkoutSession.status === CheckoutSessionStatus.COMPLETE
 					? checkoutSession
 					: null;
+			let completedByThisCallback = false;
 			if (checkoutSession.status !== CheckoutSessionStatus.COMPLETE) {
 				const completedAt = getCurrentUnixTimestamp();
 				let discountRefusedEvent: EventResponse | null = null;
@@ -2395,6 +2396,7 @@ const settlePaymentCallback = async (
 					}
 				} else {
 					completedCheckoutSession = completedSession;
+					completedByThisCallback = true;
 					await runWorkerPostCommitEffects(
 						context,
 						checkoutSessionCompleted.event,
@@ -2529,12 +2531,21 @@ const settlePaymentCallback = async (
 			}
 
 			if (completedCheckoutSession?.mode === CheckoutSessionMode.PAYMENT) {
+				const replayedGrants = completedByThisCallback
+					? []
+					: await internalAdapter.findBenefitGrantsByPaymentIntent(
+							data.payment_intent_id,
+						);
 				await grantBenefitsForPurchase(context, {
 					customerId: completedCheckoutSession.customer_id,
-					productIds: await findProductIdsForLineItems(
-						internalAdapter,
-						completedCheckoutSession.line_items,
-					),
+					...(replayedGrants.length > 0
+						? { benefitIds: replayedGrants.map((grant) => grant.benefit_id) }
+						: {
+								productIds: await findProductIdsForLineItems(
+									internalAdapter,
+									completedCheckoutSession.line_items,
+								),
+							}),
 					paymentIntentId: data.payment_intent_id,
 				});
 			}
