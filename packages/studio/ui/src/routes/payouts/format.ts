@@ -36,7 +36,7 @@ export const payoutFloatOf = (
 
 const RECONCILIATION_REASON_COPY: Record<string, string> = {
 	payout_result_not_received:
-		"M-PESA has not reported the final result of this payout. The status changes once the result arrives.",
+		"M-PESA has not reported the final result of this payout.",
 	payout_succeeded_after_cancel:
 		"M-PESA paid this payout after it was canceled. Check the receipt in the M-PESA portal before paying this customer again.",
 	payout_amount_mismatch:
