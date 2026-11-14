@@ -2118,7 +2118,9 @@ const settlePaymentCallback = async (
 					{
 						execute: async () => {
 							const chargeSnapshot = readCheckoutChargeSnapshot(
-								checkoutSession.metadata,
+								await internalAdapter.findCheckoutSessionInternalMetadata(
+									stripPrefix(checkoutSession.id),
+								),
 								data.payment_intent_id,
 							);
 							const chargedDiscountAmount =

@@ -65,6 +65,7 @@ import { uuidv7 } from "uuidv7";
 import * as z from "zod";
 
 import { REVOCABLE_ON_BENEFIT_DELETE_GRANT_STATUSES } from "@/core/benefits/grant-statuses";
+import { withCheckoutChargeSnapshot } from "@/core/checkout/charge-snapshot";
 import { withSupersededPaymentIntent } from "@/core/checkout/superseded-payment-intents";
 import {
 	requireDatabaseTransaction,
@@ -346,7 +347,7 @@ import {
 	normalizeCheckoutBasePath,
 	normalizeCheckoutBaseUrl,
 } from "@/core/utils/checkout-links";
-import type { Metadata } from "@/core/utils/metadata";
+import { type Metadata, metadataSchema } from "@/core/utils/metadata";
 import { longestTrialPeriodDays } from "@/core/utils/trial";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 
@@ -2266,6 +2267,11 @@ const checkoutSessionLineItemResponse = (
 	quantity: result.quantity,
 	created_at: Math.floor(result.created_at.getTime() / 1000),
 });
+
+const internalMetadataOf = (session: DbCheckoutSession | null): Metadata => {
+	const parsed = metadataSchema.safeParse(session?.internal_metadata ?? {});
+	return parsed.success ? parsed.data : {};
+};
 
 const checkoutSessionResponse = (
 	result: DbCheckoutSession,
@@ -15852,6 +15858,12 @@ export const createInternalAdapter = (
 				await findCheckoutLineItems([result.id]),
 			);
 		},
+		findCheckoutSessionInternalMetadata: async (sessionId) => {
+			const result = await findOne("checkout_sessions", [
+				{ field: "id", value: sessionId },
+			]);
+			return internalMetadataOf(result);
+		},
 		findCheckoutSessionByPaymentIntentId: async (paymentIntentId) => {
 			const result = await findOne("checkout_sessions", [
 				{ field: "payment_intent_id", value: paymentIntentId },
@@ -15924,8 +15936,16 @@ export const createInternalAdapter = (
 			expectedPaymentIntentId,
 			expectedDiscountId,
 			paymentIntentId,
-			metadata,
+			chargeSnapshot,
 		) => {
+			const current = await findOne("checkout_sessions", [
+				{ field: "id", value: sessionId },
+			]);
+			if (!current) return null;
+			const internalMetadata = withCheckoutChargeSnapshot(
+				internalMetadataOf(current),
+				chargeSnapshot,
+			);
 			const result = await update(
 				"checkout_sessions",
 				[
@@ -15939,9 +15959,12 @@ export const createInternalAdapter = (
 				],
 				{
 					payment_intent_id: paymentIntentId,
-					metadata: expectedPaymentIntentId
-						? withSupersededPaymentIntent(metadata, expectedPaymentIntentId)
-						: metadata,
+					internal_metadata: expectedPaymentIntentId
+						? withSupersededPaymentIntent(
+								internalMetadata,
+								expectedPaymentIntentId,
+							)
+						: internalMetadata,
 				},
 			);
 			if (!result) return null;

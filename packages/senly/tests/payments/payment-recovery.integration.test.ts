@@ -473,7 +473,7 @@ describe.skipIf(skip !== null)(
 				null,
 				null,
 				first,
-				session.metadata,
+				{ payment_intent_id: first, net_amount: 0, tax_amount: 0 },
 			);
 			await kit.pool.query(
 				"update payment_intents set status = 'FAILED', provider_transaction_id = $2 where id = $1",
@@ -485,9 +485,13 @@ describe.skipIf(skip !== null)(
 					first,
 					null,
 					second,
-					session.metadata,
+					{ payment_intent_id: second, net_amount: 0, tax_amount: 0 },
 				),
 			).toBeTruthy();
+			expect(
+				(await kit.internalAdapter.findCheckoutSessionById(sessionId))
+					?.metadata,
+			).toEqual(session.metadata);
 			await kit.pool.query(
 				"update payment_intents set status = 'PROCESSING', provider_transaction_id = $2 where id = $1",
 				[second, `ws_CO_${second}`],
@@ -565,7 +569,7 @@ describe.skipIf(skip !== null)(
 				null,
 				session.discount_id,
 				intent.id,
-				session.metadata,
+				{ payment_intent_id: intent.id, net_amount: 0, tax_amount: 0 },
 			);
 			const current = await kit.internalAdapter.findCheckoutSessionById(
 				session.id,

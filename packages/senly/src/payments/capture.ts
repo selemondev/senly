@@ -47,7 +47,12 @@ const resolveCaptureTaxPortion = async (
 			});
 		}
 		const chargeSnapshot = checkoutSession
-			? readCheckoutChargeSnapshot(checkoutSession.metadata, paymentIntent.id)
+			? readCheckoutChargeSnapshot(
+					await internalAdapter.findCheckoutSessionInternalMetadata(
+						stripPrefix(checkoutSession.id),
+					),
+					paymentIntent.id,
+				)
 			: null;
 		if (chargeSnapshot) {
 			return captureTaxPortion({
