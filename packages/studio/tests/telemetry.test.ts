@@ -26,7 +26,7 @@ describe("studioLaunchProperties", () => {
 		});
 	});
 
-	it("reports a mysql2 pool as MySQL without SQL access", () => {
+	it("reports SQL access for a mysql2 pool", () => {
 		expect(
 			studioLaunchProperties({
 				database: { getConnection: async () => ({}) },
@@ -37,7 +37,7 @@ describe("studioLaunchProperties", () => {
 			readOnly: true,
 			devUi: false,
 			database: "mysql",
-			sqlAccess: false,
+			sqlAccess: true,
 		});
 	});
 
