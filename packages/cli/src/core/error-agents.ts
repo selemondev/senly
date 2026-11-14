@@ -29,6 +29,12 @@ export const CLI_ERROR_AGENT = {
 	config_not_found: none(
 		"Pass the billing file with --config, or run init to create one, then run the command again.",
 	),
+	paybill_url_invalid: none(
+		"Set baseURL in createSenly or SENLY_URL in .env to the deployed https address named in why, then run the command again.",
+	),
+	paybill_registration_failed: none(
+		"Correct the M-PESA error named in why, such as the DARAJA_* values in .env, then run the command again.",
+	),
 	invalid_config: none(
 		"Correct the error named in why in the billing file, then run the command again.",
 	),
