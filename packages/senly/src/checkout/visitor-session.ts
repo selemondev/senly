@@ -97,6 +97,7 @@ export const createCheckoutSessionRecord = async (
 		discount_id: string | null;
 		payment_link_id: string | null;
 		metadata: Metadata;
+		beforeCreate?: () => Promise<void>;
 	},
 	afterCreate?: (session: CheckoutSessionResponse) => Promise<void>,
 ): Promise<CheckoutSessionResponse> => {
@@ -108,6 +109,7 @@ export const createCheckoutSessionRecord = async (
 		{
 			requireTransaction: true,
 			execute: async () => {
+				await input.beforeCreate?.();
 				let customer: CustomerResponse;
 				if ("customer" in input.buyer) {
 					customer = input.buyer.customer;
@@ -197,6 +199,7 @@ export const createCheckoutSessionForVisitor = async (
 		payment_link_id: string;
 		test_clock_id: string | null;
 		metadata: Record<string, unknown> | null;
+		beforeCreate?: () => Promise<void>;
 	},
 ): Promise<CheckoutSessionResponse> => {
 	if (input.test_clock_id) {
@@ -230,5 +233,6 @@ const openVisitorSession = async (
 		discount_id: null,
 		payment_link_id: input.payment_link_id,
 		metadata: (input.metadata ?? {}) as Metadata,
+		beforeCreate: input.beforeCreate,
 	});
 };

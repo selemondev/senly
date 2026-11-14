@@ -24,6 +24,8 @@ export const paymentLinkSchema = defineTable(
 			.default(false)
 			.notNull(),
 		trialPeriodDays: column.integer("trial_period_days"),
+		purchaseLimit: column.integer("purchase_limit"),
+		endsAt: column.timestamptz("ends_at"),
 		metadata: column.json("metadata"),
 		testClockId: column.uuid("test_clock_id"),
 		createdAt: column.timestamptz("created_at").defaultNow().notNull(),

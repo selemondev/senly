@@ -1,5 +1,8 @@
+import { ApiError } from "@senly/errors";
+import { CheckoutSessionStatus } from "@senly/shared";
+
 import { createCheckoutSessionForVisitor } from "@/core/checkout/visitor-session";
-import { realClock } from "@/core/context/clock";
+import { nowUnix, realClock } from "@/core/context/clock";
 import { getAdapterOperations } from "@/core/db/hooks";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
 import type {
@@ -35,6 +38,8 @@ export const paymentLinkResponse = (
 	cancel_url: row.cancel_url,
 	allow_promotion_codes: row.allow_promotion_codes,
 	trial_period_days: row.trial_period_days ?? null,
+	purchase_limit: row.purchase_limit ?? null,
+	ends_at: row.ends_at ? Math.floor(row.ends_at.getTime() / 1000) : null,
 	test_clock_id: row.test_clock_id
 		? addPrefix("test_clocks", row.test_clock_id)
 		: null,
@@ -58,6 +63,8 @@ export const paymentLinkStore = (adapter: DBAdapter) => {
 			url: string;
 			allow_promotion_codes: boolean;
 			trial_period_days: number | null;
+			purchase_limit: number | null;
+			ends_at: Date | null;
 			test_clock_id: string | null;
 			metadata: Metadata;
 		}) => {
@@ -144,6 +151,40 @@ export const paymentLinkStore = (adapter: DBAdapter) => {
 	};
 };
 
+export const refuseWhenSoldOut = async (
+	adapter: DBAdapter,
+	link: DbPaymentLink,
+): Promise<void> => {
+	if (link.purchase_limit === null) return;
+	const { findMany, count } = getAdapterOperations(adapter);
+	await findMany("payment_links", [{ field: "id", value: link.id }], {
+		limit: 1,
+		lock: "update",
+	});
+	const owned = [{ field: "payment_link_id", value: link.id }];
+	const held =
+		(await count("checkout_sessions", [
+			...owned,
+			{ field: "status", value: CheckoutSessionStatus.COMPLETE },
+		])) +
+		(await count("checkout_sessions", [
+			...owned,
+			{ field: "status", value: CheckoutSessionStatus.OPEN },
+			{
+				field: "expires_at",
+				value: new Date(nowUnix() * 1000),
+				operator: "gt",
+			},
+		]));
+	if (held >= link.purchase_limit) {
+		throw new ApiError(
+			"This payment link reached its purchase limit and opens no new checkout sessions.",
+			"PAYMENT_LINK_SOLD_OUT",
+			409,
+		);
+	}
+};
+
 export const openPaymentLinkCheckoutSession = (
 	context: Parameters<typeof createCheckoutSessionForVisitor>[0],
 	link: DbPaymentLink,
@@ -166,6 +207,7 @@ export const openPaymentLinkCheckoutSession = (
 		allow_promotion_codes: link.allow_promotion_codes,
 		trial_period_days: link.trial_period_days ?? null,
 		payment_link_id: addPrefix("payment_links", link.id),
+		beforeCreate: () => refuseWhenSoldOut(context.context.adapter, link),
 		test_clock_id: link.test_clock_id,
 		// SAFETY: metadata is written only from a validated Metadata object.
 		metadata: (link.metadata ?? null) as Record<string, unknown> | null,

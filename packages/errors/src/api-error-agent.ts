@@ -1136,6 +1136,14 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		"Turn the link back on with POST /payment_links/:id and active true, or share an active link.",
 		"Do not retry this link; it is inactive and opens no new checkout sessions.",
 	),
+	PAYMENT_LINK_ENDED: refusal(
+		"Create a new payment link; this one is past its end date.",
+		"Do not retry this link; it is past its end date and opens no new checkout sessions.",
+	),
+	PAYMENT_LINK_SOLD_OUT: refusal(
+		"Create a new payment link; every place on this one is taken.",
+		"Do not retry this link; it reached its purchase limit and opens no new checkout sessions.",
+	),
 	PAYMENT_LINK_PRICE_MIX: refusal(
 		"Put one-time prices and recurring or metered prices in separate payment links.",
 		"Send the request again with only one-time prices, or only recurring and metered prices.",
