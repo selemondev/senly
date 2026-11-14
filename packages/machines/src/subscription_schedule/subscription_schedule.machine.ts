@@ -25,6 +25,10 @@ export const subscriptionScheduleMachine = setup({
 							"a phase before the last starts at a renewal, trial end or resume of the subscription",
 					},
 				],
+				EDIT: {
+					target: SubscriptionScheduleStatus.PENDING,
+					description: "its phases that have not applied yet are replaced",
+				},
 				FAIL: {
 					target: SubscriptionScheduleStatus.FAILED,
 					description:
@@ -51,5 +55,6 @@ export const subscriptionScheduleMachine = setup({
 
 export type SubscriptionScheduleEvent =
 	| { type: "APPLY_PHASE"; finalPhase: boolean }
+	| { type: "EDIT" }
 	| { type: "FAIL" }
 	| { type: "CANCEL" };

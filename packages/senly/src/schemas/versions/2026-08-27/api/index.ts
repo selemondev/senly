@@ -693,6 +693,7 @@ export {
 	type SubscriptionSchedulePhaseResponse,
 	type SubscriptionScheduleResponse,
 	type SubscriptionScheduleRetrieveRequest,
+	type SubscriptionScheduleUpdateRequest,
 	subscriptionScheduleCreateSchema,
 	subscriptionScheduleLastErrorSchema,
 	subscriptionScheduleListResponseSchema,
@@ -703,6 +704,7 @@ export {
 	subscriptionSchedulePhasesSchema,
 	subscriptionScheduleResponseSchema,
 	subscriptionScheduleRetrieveSchema,
+	subscriptionScheduleUpdateSchema,
 } from "./subscription-schedule.schema";
 export {
 	type SubscriptionSeatAssignRequest,
