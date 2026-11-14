@@ -15,7 +15,7 @@ import {
 	InvoiceList,
 	type InvoiceListProps,
 } from "../../src/components/usage";
-import { expectSameDom } from "./dom";
+import { expectSameAccessibleDom } from "./dom";
 
 const invoices = [
 	{
@@ -52,12 +52,12 @@ const invoiceDocument = {
 };
 
 const compareList = (props: ReactInvoiceListProps & InvoiceListProps) =>
-	expectSameDom(createElement(ReactInvoiceList, props), () =>
+	expectSameAccessibleDom(createElement(ReactInvoiceList, props), () =>
 		h(InvoiceList, props),
 	);
 
 const compareDetail = (props: ReactInvoiceDetailProps & InvoiceDetailProps) =>
-	expectSameDom(createElement(ReactInvoiceDetail, props), () =>
+	expectSameAccessibleDom(createElement(ReactInvoiceDetail, props), () =>
 		h(InvoiceDetail, props),
 	);
 

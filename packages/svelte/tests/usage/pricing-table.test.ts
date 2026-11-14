@@ -9,6 +9,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import PricingTable from "../../src/components/usage/PricingTable.svelte";
 import type { PricingTableProps } from "../../src/components/usage/PricingTable.svelte";
+import { expectNoAxeViolations } from "../a11y";
 import { domTree, renderReact, renderSvelte } from "./parity";
 import PricingTableFixture from "./pricing-table-fixture.svelte";
 
@@ -78,6 +79,7 @@ async function expectParity(
 			...reactOnly,
 		}),
 	);
+	await expectNoAxeViolations(react);
 	const svelte = await renderSvelte(PricingTable, {
 		...shared,
 		class: className,
@@ -85,6 +87,7 @@ async function expectParity(
 		...svelteOnly,
 	});
 	expect(treeOf(svelte)).toEqual(treeOf(react));
+	await expectNoAxeViolations(svelte);
 }
 
 describe("PricingTable parity", () => {

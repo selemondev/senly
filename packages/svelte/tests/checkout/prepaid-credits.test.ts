@@ -14,6 +14,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import PrepaidCredits from "../../src/components/checkout/PrepaidCredits.svelte";
 import type { PrepaidCreditsProps } from "../../src/components/checkout/types.js";
+import { expectNoAxeViolations } from "../a11y";
 import { renderReact, renderSvelte, serialise } from "./parity.js";
 
 const base = {
@@ -30,9 +31,11 @@ async function expectParity(
 		createElement(ReactPrepaidCredits, { ...shared, className: svelteClass }),
 	);
 	const reactTree = serialise(react);
+	await expectNoAxeViolations(react);
 	react.remove();
 	const svelte = await renderSvelte(PrepaidCredits, props);
 	expect(serialise(svelte)).toBe(reactTree);
+	await expectNoAxeViolations(svelte);
 }
 
 describe("PrepaidCredits parity with @senly/react", () => {

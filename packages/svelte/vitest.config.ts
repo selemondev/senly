@@ -16,5 +16,6 @@ export default defineProject({
 		environment: "happy-dom",
 		include: ["tests/**/*.test.ts"],
 		globals: true,
+		testTimeout: 30_000,
 	},
 });

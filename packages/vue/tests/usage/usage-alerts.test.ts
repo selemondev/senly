@@ -13,6 +13,7 @@ import {
 	type UsageAlertsProps,
 	type UsageAlertsValue,
 } from "../../src/components/usage";
+import { expectNoAxeViolations } from "../a11y";
 import { outline, renderReact, renderVue } from "./dom";
 
 const meters = [
@@ -39,8 +40,10 @@ function withoutSwitch(host: HTMLElement) {
 
 async function compare(props: ReactUsageAlertsProps & UsageAlertsProps) {
 	const react = await renderReact(createElement(ReactUsageAlerts, props));
+	await expectNoAxeViolations(react);
 	const { value: modelValue, ...rest } = props;
 	const vue = await renderVue(() => h(UsageAlerts, { ...rest, modelValue }));
+	await expectNoAxeViolations(vue);
 	const ignore = { "senly-usage-alerts__cap-label": ["id"] };
 	expect(outline(withoutSwitch(vue), { ignore })).toBe(
 		outline(withoutSwitch(react), { ignore }),

@@ -5,6 +5,8 @@ import { createRoot } from "react-dom/client";
 import { afterEach, expect } from "vitest";
 import { createApp, type VNode } from "vue";
 
+import { expectNoAxeViolations } from "../a11y";
+
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
 const cleanups: Array<() => void> = [];
@@ -41,6 +43,18 @@ export async function expectSameDom(
 	const reactHost = await renderReact(react);
 	const vueHost = await renderVue(vue);
 	expect(outline(vueHost, options)).toBe(outline(reactHost, options));
+}
+
+export async function expectSameAccessibleDom(
+	react: ReactElement,
+	vue: () => VNode,
+	options?: ParityOptions,
+) {
+	const reactHost = await renderReact(react);
+	await expectNoAxeViolations(reactHost);
+	const vueHost = await renderVue(vue);
+	expect(outline(vueHost, options)).toBe(outline(reactHost, options));
+	await expectNoAxeViolations(vueHost);
 }
 
 const ID_REFERENCES = [

@@ -15,6 +15,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import Checkout from "../../src/components/checkout/Checkout.svelte";
 import type { CheckoutProps } from "../../src/components/checkout/types.js";
+import { expectNoAxeViolations } from "../a11y";
 import BindFixture from "./bind-fixture.svelte";
 import { renderReact, renderSvelte, serialise } from "./parity.js";
 
@@ -35,9 +36,11 @@ async function expectParity(
 		createElement(ReactCheckout, { ...shared, className: svelteClass }),
 	);
 	const reactTree = serialise(react);
+	await expectNoAxeViolations(react);
 	react.remove();
 	const svelte = await renderSvelte(Checkout, props);
 	expect(serialise(svelte)).toBe(reactTree);
+	await expectNoAxeViolations(svelte);
 }
 
 describe("Checkout parity with @senly/react", () => {

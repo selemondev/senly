@@ -10,6 +10,7 @@ import UsageAlerts, {
 	type UsageAlertsProps,
 	type UsageAlertsValue,
 } from "../../src/components/usage/UsageAlerts.svelte";
+import { expectNoAxeViolations } from "../a11y";
 import { domTree, renderReact, renderSvelte } from "./parity";
 
 const meters: UsageMeter[] = [
@@ -57,6 +58,8 @@ function tree(host: HTMLElement) {
 async function expectParity(props: UsageAlertsProps) {
 	const { react, svelte } = await both(props);
 	expect(tree(svelte)).toEqual(tree(react));
+	await expectNoAxeViolations(react);
+	await expectNoAxeViolations(svelte);
 	return { react, svelte };
 }
 
