@@ -31,6 +31,7 @@ import {
 	type OptionsDef,
 	usesAppRuntime,
 } from "./command";
+import { describeCommand } from "./describe";
 import { renderHelp } from "./help";
 import { parseCommand, resolveCommand, unknownCommand } from "./parse";
 
@@ -166,7 +167,8 @@ export const runCli = async (
 			return finish(0);
 		}
 		if (globals.help || cmd.run === undefined) {
-			output.print(renderHelp(cmd, [...path], mode.out).trimEnd());
+			if (mode.json) output.document({ ...describeCommand(cmd, [...path]) });
+			else output.print(renderHelp(cmd, [...path], mode.out).trimEnd());
 			return finish(0);
 		}
 		if (path.length > 0) ran = { path, flags: [] };

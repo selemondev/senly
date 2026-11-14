@@ -250,6 +250,7 @@ export const CLI_ERROR_AGENT = {
 	unknown_command: none(
 		"Run the command in fix to list the available commands, then run the command again with a listed one.",
 	),
+	unknown_shell: none("Run the command again with bash, zsh or fish."),
 	unknown_runtime: none(
 		"Run the command again with --runtime set to node or bun.",
 	),

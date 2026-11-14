@@ -137,9 +137,9 @@ export default defineCommand({
 		},
 	},
 	examples: [
-		"migrate",
-		"migrate --dry-run",
-		"migrate --database app --yes --effects-digest 1a2b3c4d5e6f7a8b",
+		"npx @senly/cli migrate",
+		"npx @senly/cli migrate --dry-run",
+		"npx @senly/cli migrate --database app --yes --effects-digest 1a2b3c4d5e6f7a8b",
 	],
 	notes: [
 		"Changes that only add tables, columns or indexes run without a question.",
