@@ -120,6 +120,7 @@ describe.skipIf(skip !== null)(
 
 		beforeAll(async () => {
 			database = await createTestDatabase();
+			context.internalAdapter = database.internalAdapter;
 		}, 120_000);
 		afterAll(async () => {
 			await database?.teardown();
