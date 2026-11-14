@@ -12420,6 +12420,10 @@ export const createInternalAdapter = (
 						payment_intent_id?: string;
 						customer_id?: string;
 						status?: RefundStatus;
+						created_gt?: Date;
+						created_gte?: Date;
+						created_lt?: Date;
+						created_lte?: Date;
 				  }
 				| undefined,
 		) => {
@@ -12433,6 +12437,30 @@ export const createInternalAdapter = (
 			if (where?.customer_id)
 				filters.push({ field: "customer_id", value: where.customer_id });
 			if (where?.status) filters.push({ field: "status", value: where.status });
+			if (where?.created_gt)
+				filters.push({
+					field: "created_at",
+					value: where.created_gt,
+					operator: "gt",
+				});
+			if (where?.created_gte)
+				filters.push({
+					field: "created_at",
+					value: where.created_gte,
+					operator: "gte",
+				});
+			if (where?.created_lt)
+				filters.push({
+					field: "created_at",
+					value: where.created_lt,
+					operator: "lt",
+				});
+			if (where?.created_lte)
+				filters.push({
+					field: "created_at",
+					value: where.created_lte,
+					operator: "lte",
+				});
 			const { rows: results, hasMore } = await cursorPage("refunds", filters, {
 				limit,
 				startingAfter: starting_after,
