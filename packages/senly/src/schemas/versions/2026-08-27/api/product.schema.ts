@@ -14,6 +14,7 @@ import { metadataSchema } from "@/core/utils/metadata";
 import { publicIdSchema } from "@/core/utils/public-id";
 import { queryBooleanSchema } from "@/core/utils/query-boolean";
 
+import { dunningOverrideSchema } from "./dunning-override.schema";
 import { priceResponseSchema } from "./price.schema";
 
 const MetadataSchema = metadataSchema;
@@ -94,6 +95,7 @@ export const productCreateRequestSchema = z.object({
 	type: ProductTypeSchema.default(Product.SERVICE),
 	active: z.boolean().default(true),
 	metadata: MetadataSchema.optional(),
+	dunning: dunningOverrideSchema.optional(),
 	marketing_features: z.array(MarketingFeatureSchema).optional(),
 	package_dimensions: PackageDimensionsSchema.optional(),
 	shippable: z.boolean().optional(),
@@ -121,6 +123,7 @@ export const productUpdateRequestSchema = z
 		type: ProductTypeSchema.optional(),
 		active: z.boolean().optional(),
 		metadata: MetadataSchema.optional(),
+		dunning: dunningOverrideSchema.nullable().optional(),
 		marketing_features: z.array(MarketingFeatureSchema).optional(),
 		package_dimensions: PackageDimensionsSchema.nullable().optional(),
 		shippable: z.boolean().optional(),
@@ -159,6 +162,7 @@ export const productResponseSchema = z.object({
 	images: z.array(z.string()),
 	active: z.boolean(),
 	metadata: MetadataSchema,
+	dunning: dunningOverrideSchema.nullable(),
 	marketing_features: z.array(MarketingFeatureSchema).nullable(),
 	package_dimensions: PackageDimensionsResponseSchema.nullable(),
 	shippable: z.boolean(),

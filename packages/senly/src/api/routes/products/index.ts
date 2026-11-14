@@ -22,7 +22,11 @@ import type {
 } from "@/core/api/utils/event-schema";
 import { buildEventData, getErrorMeta } from "@/core/api/utils/event-schema";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
-import { openapi, publicIdOpenApi } from "@/core/api/utils/openapi";
+import {
+	dunningOverrideOpenApi,
+	openapi,
+	publicIdOpenApi,
+} from "@/core/api/utils/openapi";
 import {
 	errorSchema,
 	internalErrorResponse,
@@ -49,6 +53,7 @@ import {
 	productRetrieveRequestSchema,
 	productUpdateRequestSchema,
 } from "@/core/schemas";
+import { validateDunningOverride } from "@/core/subscriptions/retry-policy";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
 import { getAuditIpAddress } from "@/core/utils/request-ip";
@@ -208,6 +213,7 @@ export const createProduct = (rateLimiter: RateLimiters) =>
 											type: "object",
 											additionalProperties: { type: "string" },
 										},
+										dunning: dunningOverrideOpenApi(),
 										marketing_features: {
 											type: "array",
 											items: {
@@ -336,6 +342,7 @@ export const createProduct = (rateLimiter: RateLimiters) =>
 											"VALIDATION_ERROR",
 											"INVALID_JSON",
 											"USAGE_AGGREGATION_NEEDS_METER",
+											"INVALID_DUNNING_OVERRIDE",
 										],
 										{ includeParam: true },
 									),
@@ -368,6 +375,9 @@ export const createProduct = (rateLimiter: RateLimiters) =>
 			const route = "/products";
 
 			try {
+				if (ctx.body.dunning) {
+					validateDunningOverride(ctx.context.dunning, ctx.body.dunning);
+				}
 				const existingByName =
 					await ctx.context.internalAdapter.findProductByName(ctx.body.name);
 
@@ -592,6 +602,7 @@ export const updateProduct = (rateLimiter: RateLimiters) =>
 											type: "object",
 											additionalProperties: { type: "string" },
 										},
+										dunning: dunningOverrideOpenApi({ nullable: true }),
 										marketing_features: {
 											type: "array",
 											items: {
@@ -717,6 +728,7 @@ export const updateProduct = (rateLimiter: RateLimiters) =>
 											"VALIDATION_ERROR",
 											"INVALID_JSON",
 											"USAGE_AGGREGATION_NEEDS_METER",
+											"INVALID_DUNNING_OVERRIDE",
 										],
 										{ includeParam: true },
 									),
@@ -771,6 +783,10 @@ export const updateProduct = (rateLimiter: RateLimiters) =>
 					);
 				}
 
+				if (ctx.body.dunning) {
+					validateDunningOverride(ctx.context.dunning, ctx.body.dunning);
+				}
+
 				if (ctx.body.name && ctx.body.name !== existing.name) {
 					const existingByName =
 						await ctx.context.internalAdapter.findProductByName(ctx.body.name);
@@ -796,6 +812,8 @@ export const updateProduct = (rateLimiter: RateLimiters) =>
 					(body.active === undefined || body.active === existing.active) &&
 					(body.metadata === undefined ||
 						isDeepStrictEqual(body.metadata, existing.metadata)) &&
+					(body.dunning === undefined ||
+						isDeepStrictEqual(body.dunning, existing.dunning)) &&
 					(body.marketing_features === undefined ||
 						isDeepStrictEqual(
 							body.marketing_features,
@@ -845,6 +863,9 @@ export const updateProduct = (rateLimiter: RateLimiters) =>
 				}
 				if (ctx.body.url !== undefined) {
 					previousAttributes.url = existing.url;
+				}
+				if (ctx.body.dunning !== undefined) {
+					previousAttributes.dunning = existing.dunning;
 				}
 				if (ctx.body.default_price !== undefined) {
 					previousAttributes.default_price = existing.default_price;

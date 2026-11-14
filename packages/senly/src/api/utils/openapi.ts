@@ -70,3 +70,92 @@ export const idempotencyKeyParameter = (required: boolean) => ({
 		"Unique key for this request, at most 255 characters, such as a UUID. A retry with the same key and body within 24 hours returns the first response. The same key with a different body returns 422 IDEMPOTENCY_KEY_REUSE. A retry while the first request is still running returns 409 IDEMPOTENCY_IN_PROGRESS for up to 5 minutes.",
 	schema: { type: "string", maxLength: 255 },
 });
+
+export const dunningOverrideOpenApi = (
+	options: { nullable?: boolean } = {},
+) => ({
+	type: "object" as const,
+	additionalProperties: false,
+	description:
+		"Dunning schedule for this object. Fields left out inherit the instance dunning setting. A subscription override wins over its product override.",
+	properties: {
+		retryDelaysDays: {
+			type: "array" as const,
+			minItems: 1,
+			maxItems: 8,
+			items: { type: "integer" as const, minimum: 1, maximum: 30 },
+			description: "Days between payment retries, one entry per retry.",
+		},
+		retryHours: {
+			type: "object" as const,
+			required: ["start", "end"],
+			properties: {
+				start: { type: "integer" as const, minimum: 0, maximum: 24 },
+				end: { type: "integer" as const, minimum: 0, maximum: 24 },
+			},
+			description:
+				"Local hours in which a retry prompt is sent. end is after start.",
+		},
+		spreadMinutes: {
+			type: "integer" as const,
+			minimum: 0,
+			description:
+				"Minutes over which prompt times are spread, at most the length of retryHours in minutes.",
+		},
+		paydayWindow: {
+			oneOf: [
+				{
+					type: "object" as const,
+					required: ["fromDay", "toDay"],
+					properties: {
+						fromDay: { type: "integer" as const, minimum: 1, maximum: 31 },
+						toDay: { type: "integer" as const, minimum: 1, maximum: 31 },
+					},
+				},
+				{ type: "boolean" as const, enum: [false] },
+			],
+			description: "Days of the month preferred for retry prompts, or false.",
+		},
+		emails: {
+			type: "object" as const,
+			additionalProperties: false,
+			properties: {
+				paymentFailed: { type: "boolean" as const },
+				retryUpcoming: {
+					oneOf: [
+						{ type: "boolean" as const },
+						{
+							type: "object" as const,
+							required: ["leadHours"],
+							properties: {
+								leadHours: {
+									type: "integer" as const,
+									minimum: 1,
+									maximum: 168,
+								},
+							},
+						},
+					],
+				},
+				unpaid: { type: "boolean" as const },
+			},
+		},
+		invoiceReminders: {
+			type: "object" as const,
+			required: ["offsetsDays", "uncollectibleAfterDays"],
+			properties: {
+				offsetsDays: {
+					type: "array" as const,
+					minItems: 1,
+					maxItems: 10,
+					items: { type: "integer" as const, minimum: -30, maximum: 30 },
+				},
+				uncollectibleAfterDays: {
+					type: "integer" as const,
+					maximum: 90,
+				},
+			},
+		},
+	},
+	...options,
+});

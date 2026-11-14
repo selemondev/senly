@@ -44,6 +44,7 @@ import {
 	usageEventCreateSchema,
 	webhookEndpointCreateRequestSchema,
 } from "@/core/schemas";
+import { resolveDunningConfig } from "@/core/subscriptions/retry-policy";
 import type { InternalAdapter, PaymentContext } from "@/core/types/context";
 import type { DBAdapter } from "@/core/types/db/adapter";
 import type { SenlyOptions } from "@/core/types/init";
@@ -1143,10 +1144,13 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 					invoice_id: renewal.id,
 					attempt_count: 1,
 					next_payment_attempt: expect.any(Date),
+					dunning: null,
 				});
 				const reminders = await internal.findInvoicesDueForDunningReminder(
-					new Date(Date.now() + 3 * HOUR_MS),
-					4,
+					resolveDunningConfig({
+						retryDelaysDays: [1, 2, 3, 4],
+						emails: { retryUpcoming: { leadHours: 3 } },
+					}),
 					100,
 				);
 				expect(reminders).toContainEqual({
@@ -1154,11 +1158,14 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 					invoice_id: renewal.id,
 					attempt: 2,
 					next_payment_attempt: expect.any(Date),
+					remind_at: expect.any(Date),
 				});
 				expect(
 					await internal.findInvoicesDueForDunningReminder(
-						new Date(Date.now() + HOUR_MS),
-						4,
+						resolveDunningConfig({
+							retryDelaysDays: [1, 2, 3, 4],
+							emails: { retryUpcoming: { leadHours: 1 } },
+						}),
 						100,
 					),
 				).not.toContainEqual(

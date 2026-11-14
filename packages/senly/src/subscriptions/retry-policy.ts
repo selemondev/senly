@@ -1,4 +1,7 @@
-import { InvalidDunningConfigError } from "@senly/errors";
+import {
+	InvalidDunningConfigError,
+	InvalidDunningOverrideError,
+} from "@senly/errors";
 
 import { stripPrefix } from "@/core/db/utils";
 import type { SenlyOptions } from "@/core/types/init";
@@ -145,6 +148,10 @@ export const snapToWindow = (
 const LAST_PROMPT_MARGIN_MS = 15 * MS_PER_MINUTE;
 
 export const MAX_DUNNING_PROMPTS_PER_DAY = 3;
+
+export const MAX_DUNNING_REMINDER_LEAD_HOURS = 168;
+
+export const MAX_DUNNING_REMINDER_OFFSET_DAYS = 30;
 
 const localDayKey = (at: Date, zone: string): number => {
 	const parts = zonedParts(at, zone);
@@ -466,7 +473,7 @@ export const resolveDunningConfig = (
 		retryUpcoming !== false &&
 		(!Number.isInteger(retryUpcoming.leadHours) ||
 			retryUpcoming.leadHours < 1 ||
-			retryUpcoming.leadHours > 168)
+			retryUpcoming.leadHours > MAX_DUNNING_REMINDER_LEAD_HOURS)
 	) {
 		throw invalidConfig(
 			"emails.retryUpcoming.leadHours",
@@ -481,7 +488,10 @@ export const resolveDunningConfig = (
 		offsetsDays.length < 1 ||
 		offsetsDays.length > 10 ||
 		offsetsDays.some(
-			(days) => !Number.isInteger(days) || days < -30 || days > 30,
+			(days) =>
+				!Number.isInteger(days) ||
+				days < -MAX_DUNNING_REMINDER_OFFSET_DAYS ||
+				days > MAX_DUNNING_REMINDER_OFFSET_DAYS,
 		) ||
 		offsetsDays.some(
 			(days, index) => index > 0 && days <= offsetsDays[index - 1]!,
@@ -520,4 +530,72 @@ export const resolveDunningConfig = (
 		},
 		invoiceReminders: { offsetsDays, uncollectibleAfterDays },
 	};
+};
+
+export type DunningOverride = NonNullable<SenlyOptions["dunning"]>;
+
+const mergeDunningOverride = (
+	base: ResolvedDunningConfig,
+	override: DunningOverride,
+): ResolvedDunningConfig =>
+	resolveDunningConfig({
+		retryDelaysDays: [...(override.retryDelaysDays ?? base.retryDelaysDays)],
+		retryHours: override.retryHours ?? base.retryHours,
+		spreadMinutes: override.spreadMinutes ?? base.spreadMinutes,
+		paydayWindow:
+			override.paydayWindow === undefined
+				? base.paydayWindow
+				: override.paydayWindow,
+		emails: {
+			paymentFailed:
+				override.emails?.paymentFailed ?? base.emails.paymentFailed,
+			retryUpcoming:
+				override.emails?.retryUpcoming ?? base.emails.retryUpcoming,
+			unpaid: override.emails?.unpaid ?? base.emails.unpaid,
+		},
+		invoiceReminders: override.invoiceReminders
+			? {
+					offsetsDays: [...override.invoiceReminders.offsetsDays],
+					uncollectibleAfterDays:
+						override.invoiceReminders.uncollectibleAfterDays,
+				}
+			: {
+					offsetsDays: [...base.invoiceReminders.offsetsDays],
+					uncollectibleAfterDays: base.invoiceReminders.uncollectibleAfterDays,
+				},
+	});
+
+export const validateDunningOverride = (
+	base: ResolvedDunningConfig,
+	override: DunningOverride,
+): void => {
+	try {
+		mergeDunningOverride(base, override);
+	} catch (error) {
+		if (
+			error instanceof InvalidDunningConfigError &&
+			typeof error.context?.field === "string" &&
+			typeof error.context.allowed === "string"
+		) {
+			throw new InvalidDunningOverrideError({
+				field: error.context.field,
+				allowed: error.context.allowed,
+			});
+		}
+		throw error;
+	}
+};
+
+/** Trade-off: a stored override that no longer fits a changed instance setting falls back to the instance setting, because a throw would stall every retry of that subscription. */
+export const applyDunningOverride = (
+	base: ResolvedDunningConfig,
+	override: DunningOverride | null | undefined,
+): ResolvedDunningConfig => {
+	if (!override) return base;
+	try {
+		return mergeDunningOverride(base, override);
+	} catch (error) {
+		if (error instanceof InvalidDunningConfigError) return base;
+		throw error;
+	}
 };

@@ -11,6 +11,7 @@ import { MAX_STACKED_DISCOUNTS_LIMIT } from "@/core/discounts/stack-limit";
 import { metadataSchema } from "@/core/utils/metadata";
 import { publicIdSchema } from "@/core/utils/public-id";
 
+import { dunningOverrideSchema } from "./dunning-override.schema";
 import { billingThresholdsSchema, priceResponseSchema } from "./price.schema";
 import { subscriptionScheduleResponseSchema } from "./subscription-schedule.schema";
 
@@ -73,6 +74,7 @@ export const subscriptionCreateRequestSchema = z
 		days_until_due: z.number().int().positive().optional(),
 		billing_thresholds: billingThresholdsSchema.optional(),
 		metadata: MetadataSchema.optional(),
+		dunning: dunningOverrideSchema.optional(),
 	})
 	.refine(
 		(data) =>
@@ -119,6 +121,7 @@ export const subscriptionUpdateRequestSchema = z
 		trial_settings: TrialSettingsSchema.optional(),
 		apply_at: z.enum(SUBSCRIPTION_UPDATE_APPLY_AT).optional(),
 		metadata: MetadataSchema.optional(),
+		dunning: dunningOverrideSchema.nullable().optional(),
 	})
 	.refine(
 		(data) => {
@@ -168,6 +171,7 @@ export const subscriptionUpdateRequestSchema = z
 			"collection_method",
 			"days_until_due",
 			"metadata",
+			"dunning",
 			"trial_end",
 			"trial_settings",
 		] as const) {
@@ -269,6 +273,7 @@ export const subscriptionResponseSchema = z.object({
 	billing_thresholds: billingThresholdsSchema.nullable(),
 	test_clock_id: TestClockIdSchema.nullable(),
 	metadata: MetadataSchema.default({}),
+	dunning: dunningOverrideSchema.nullable(),
 	created_at: TimestampSchema,
 	updated_at: TimestampSchema.nullable(),
 	paused_at: TimestampSchema.nullable(),

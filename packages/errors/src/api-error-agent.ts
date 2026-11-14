@@ -258,6 +258,10 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		"Send an IANA time zone name such as Africa/Nairobi or Europe/London, or null to use the default zone.",
 		'Do not resend this value; send an IANA time zone name from Intl.supportedValuesOf("timeZone").',
 	),
+	INVALID_DUNNING_OVERRIDE: refusal(
+		"Send the dunning field named in param with a value in details.allowed, or leave it out to inherit the instance setting.",
+		"Do not resend this value; correct the dunning field named in param to a value in details.allowed, then send it again.",
+	),
 	INVALID_JSON: refusal(
 		"Send the request body as valid JSON with the Content-Type application/json.",
 		"Do not resend this body; send a valid JSON body instead.",

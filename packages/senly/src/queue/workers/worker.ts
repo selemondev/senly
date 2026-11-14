@@ -290,11 +290,12 @@ import {
 } from "@/core/subscriptions/resume";
 import type { ResolvedDunningConfig } from "@/core/subscriptions/retry-policy";
 import {
+	applyDunningOverride,
 	DEFAULT_DUNNING_CONFIG,
 	deferPastFullPromptDay,
 	dunningEndAt,
 	dunningEpisodeEnd,
-	dunningReminderLeadMs,
+	MAX_DUNNING_REMINDER_OFFSET_DAYS,
 	maxDunningAttempts,
 	planNextRetry,
 	snapToWindow,
@@ -4952,7 +4953,7 @@ const autoChargeInvoice = async (
 		const promptWindow = {
 			zone: state.zone,
 			invoiceId: stripPrefix(invoice.id),
-			config: context.dunning,
+			config: state.config,
 		};
 		const windowAt = invoice.test_clock_id
 			? at
@@ -4964,7 +4965,7 @@ const autoChargeInvoice = async (
 					),
 				});
 		const episodeEnd = state.startedAt
-			? dunningEpisodeEnd(state.startedAt, context.dunning)
+			? dunningEpisodeEnd(state.startedAt, state.config)
 			: null;
 		if (episodeEnd !== null && windowAt.getTime() >= episodeEnd.getTime()) {
 			const spent = await internalAdapter.updateInvoicePaymentAttempt(
@@ -4972,7 +4973,7 @@ const autoChargeInvoice = async (
 				{
 					attempt_count: Math.max(
 						invoice.attempt_count,
-						maxDunningAttempts(context.dunning),
+						maxDunningAttempts(state.config),
 					),
 					next_payment_attempt: Math.floor(
 						dunningEndAt(episodeEnd, at).getTime() / 1000,
@@ -5498,7 +5499,7 @@ export const runInvoiceDunningAction = async (
 	}
 	const dueDate = invoice.due_date;
 
-	const { zone } = await resolveInvoiceDunningState(
+	const { zone, config } = await resolveInvoiceDunningState(
 		internalAdapter,
 		invoice.id,
 		dunningPolicyOf(context),
@@ -5507,15 +5508,14 @@ export const runInvoiceDunningAction = async (
 		dueDate,
 		attemptCount: invoice.attempt_count,
 		now: Math.floor(now().getTime() / 1000),
-		offsetsDays: context.dunning.invoiceReminders.offsetsDays,
-		uncollectibleAfterDays:
-			context.dunning.invoiceReminders.uncollectibleAfterDays,
+		offsetsDays: config.invoiceReminders.offsetsDays,
+		uncollectibleAfterDays: config.invoiceReminders.uncollectibleAfterDays,
 		snapStage: (at) =>
 			Math.floor(
 				snapToWindow(new Date(at * 1000), {
 					zone,
 					invoiceId: stripPrefix(invoice.id),
-					config: context.dunning,
+					config,
 				}).getTime() / 1000,
 			),
 	});
@@ -5696,11 +5696,13 @@ export const handleInvoiceDunningSweep = async (
 	apiVersion: ApiVersion,
 ) => {
 	const nowMs = now().getTime();
-	const before = new Date(
-		nowMs +
-			dunningScanLeadDays(context.dunning.invoiceReminders.offsetsDays) *
-				MS_PER_DAY,
+	const scanLeadDays = Math.max(
+		dunningScanLeadDays(context.dunning.invoiceReminders.offsetsDays),
+		(await internalAdapter.hasDunningOverrides())
+			? MAX_DUNNING_REMINDER_OFFSET_DAYS
+			: 0,
 	);
+	const before = new Date(nowMs + scanLeadDays * MS_PER_DAY);
 
 	const batch = await internalAdapter.findInvoicesForDunning(
 		before,
@@ -6702,7 +6704,7 @@ const retrySubscriptionPayment = async (
 	);
 	const startedAt = now();
 	const episodeEnd = dunningState.startedAt
-		? dunningEpisodeEnd(dunningState.startedAt, context.dunning)
+		? dunningEpisodeEnd(dunningState.startedAt, dunningState.config)
 		: null;
 	if (
 		attempt > data.max_attempts ||
@@ -6817,7 +6819,7 @@ const retrySubscriptionPayment = async (
 			subscriptionId: data.subscription_id,
 		});
 
-		if (!context.dunning.emails.unpaid) return;
+		if (!dunningState.config.emails.unpaid) return;
 		const customer = await internalAdapter.findCustomerById(
 			subscription.customer_id,
 		);
@@ -6851,7 +6853,7 @@ const retrySubscriptionPayment = async (
 		firstFailureAt: dunningState.startedAt ?? startedAt,
 		zone: dunningState.zone,
 		invoiceId: stripPrefix(invoice.id),
-		config: context.dunning,
+		config: dunningState.config,
 	});
 	const fallbackAttemptAt = Math.floor(
 		(
@@ -6867,7 +6869,7 @@ const retrySubscriptionPayment = async (
 				next_payment_attempt: fallbackAttemptAt,
 			},
 		);
-		await settleCloseRetryReminder(internalAdapter, spent, context.dunning);
+		await settleCloseRetryReminder(internalAdapter, spent, dunningState.config);
 		await scheduleDunningFollowUps(
 			context,
 			queues,
@@ -6880,7 +6882,7 @@ const retrySubscriptionPayment = async (
 	const promptWindow = {
 		zone: dunningState.zone,
 		invoiceId: stripPrefix(invoice.id),
-		config: context.dunning,
+		config: dunningState.config,
 	};
 	const windowAt = deferPastFullPromptDay(
 		snapToWindow(startedAt, promptWindow),
@@ -6942,11 +6944,13 @@ export const enqueueDueSubscriptionDunning = async (
 	limit: number,
 	config: ResolvedDunningConfig = DEFAULT_DUNNING_CONFIG,
 ) => {
-	const maxAttempts = maxDunningAttempts(config);
 	const candidates =
 		await internalAdapter.findSubscriptionsDueForDunning(limit);
 	const nowMs = now().getTime();
 	for (const candidate of candidates) {
+		const maxAttempts = maxDunningAttempts(
+			applyDunningOverride(config, candidate.dunning),
+		);
 		await requeueSubscriptionDunning(
 			queues,
 			{
@@ -6958,10 +6962,8 @@ export const enqueueDueSubscriptionDunning = async (
 			Math.max(0, (candidate.next_payment_attempt?.getTime() ?? nowMs) - nowMs),
 		);
 	}
-	const leadMs = dunningReminderLeadMs(config);
 	const reminders = await internalAdapter.findInvoicesDueForDunningReminder(
-		new Date(nowMs + leadMs),
-		maxAttempts,
+		config,
 		limit,
 	);
 	for (const reminder of reminders) {
@@ -6972,7 +6974,7 @@ export const enqueueDueSubscriptionDunning = async (
 				invoice_id: reminder.invoice_id,
 				attempt: reminder.attempt,
 			},
-			new Date(reminder.next_payment_attempt.getTime() - leadMs),
+			reminder.remind_at,
 		);
 	}
 	return { due: candidates.length, enqueued: candidates.length };
@@ -7024,10 +7026,16 @@ const sendDunningReminder = async (
 
 	if (subscription.status !== SubscriptionStatus.PAST_DUE) return;
 
-	const maxAttempts = maxDunningAttempts(context.dunning);
 	const invoice = await internalAdapter.findInvoiceById(data.invoice_id);
+	if (invoice?.status !== InvoiceStatus.OPEN) return;
+	const dunningState = await resolveInvoiceDunningState(
+		internalAdapter,
+		invoice.id,
+		dunningPolicyOf(context),
+	);
+	const { config } = dunningState;
+	const maxAttempts = maxDunningAttempts(config);
 	if (
-		invoice?.status !== InvoiceStatus.OPEN ||
 		invoice.attempt_count + 1 !== data.attempt ||
 		data.attempt > maxAttempts ||
 		invoice.next_payment_attempt === null ||
@@ -7035,15 +7043,10 @@ const sendDunningReminder = async (
 	) {
 		return;
 	}
-	const { startedAt: dunningStartedAt } = await resolveInvoiceDunningState(
-		internalAdapter,
-		invoice.id,
-		dunningPolicyOf(context),
-	);
 	if (
-		dunningStartedAt &&
+		dunningState.startedAt &&
 		invoice.next_payment_attempt * 1000 >=
-			dunningEpisodeEnd(dunningStartedAt, context.dunning).getTime()
+			dunningEpisodeEnd(dunningState.startedAt, config).getTime()
 	) {
 		return;
 	}
@@ -7106,14 +7109,10 @@ const sendDunningReminder = async (
 		},
 	);
 
-	if (!context.dunning.emails.retryUpcoming) return;
+	if (!config.emails.retryUpcoming) return;
 	const customer = await internalAdapter.findCustomerById(reminded.customer_id);
 	if (!customer?.email) return;
-	const { zone } = await resolveInvoiceDunningState(
-		internalAdapter,
-		reminded.id,
-		dunningPolicyOf(context),
-	);
+	const { zone } = dunningState;
 	await enqueueEmail(
 		queues,
 		{
