@@ -204,8 +204,8 @@ const createAdvanceAndWait =
 		senlyContext: Promise<PaymentContext<Options>>,
 		advance: WrappedEndpoint,
 	): TestClockAdvanceAndWait =>
-	async (id, { to, timeoutMs = ADVANCE_DEFAULT_TIMEOUT_MS }) => {
-		await advance({ id, to });
+	async (id, { timeoutMs = ADVANCE_DEFAULT_TIMEOUT_MS, ...target }) => {
+		await advance({ id, ...target });
 		const ctx = await senlyContext;
 		// SAFETY: Options only narrows the caller's option types, which the wait never reads.
 		return waitForTestClockAdvance(

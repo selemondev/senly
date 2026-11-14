@@ -482,6 +482,26 @@ export class TestClockAdvanceTooFarError extends ApiError {
 	}
 }
 
+export class TestClockNoNextEventError extends ApiError {
+	constructor(input: {
+		testClockId: string;
+		frozenTime: number;
+		searchedTo: number;
+	}) {
+		super(
+			"No billing event is due on this test clock before the latest allowed advance time. Create or change a subscription, or advance to a time.",
+			"TEST_CLOCK_NO_NEXT_EVENT",
+			409 as Status,
+			{
+				test_clock_id: input.testClockId,
+				frozen_time: input.frozenTime,
+				searched_to: input.searchedTo,
+			},
+		);
+		initializeError(this, "TestClockNoNextEventError");
+	}
+}
+
 export class TestClockCustomerLimitError extends ApiError {
 	constructor(testClockId: string) {
 		super(

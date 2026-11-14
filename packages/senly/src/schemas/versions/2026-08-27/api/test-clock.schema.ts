@@ -31,9 +31,18 @@ export const testClockListSchema = z
 		message: "starting_after and ending_before are mutually exclusive",
 	});
 
-export const testClockAdvanceSchema = z.object({
-	to: TimestampSchema,
-});
+export const testClockAdvanceSchema = z
+	.object({
+		to: TimestampSchema.optional(),
+		next_event: z.literal(true).optional(),
+	})
+	.refine(
+		(body) => (body.to === undefined) !== (body.next_event === undefined),
+		{
+			message: "Send exactly one of to and next_event",
+			path: ["to"],
+		},
+	);
 
 export const testClockOutcomesSchema = z.object({
 	outcomes: z

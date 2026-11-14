@@ -12,6 +12,7 @@ export interface ClockErrorContext {
 	requested_to?: number;
 	advance_target?: number | null;
 	latest_allowed_to?: number;
+	searched_to?: number;
 	limit?: number | string;
 	customer_id?: string;
 	outcome?: string;
@@ -38,6 +39,7 @@ type ClockReason = Extract<
 	| "test_clock_time_backwards"
 	| "test_clock_advancing"
 	| "test_clock_advance_too_far"
+	| "test_clock_no_next_event"
 	| "test_clock_customer_limit"
 	| "test_clock_customer_immutable"
 	| "invalid_test_clock_outcome"
@@ -53,6 +55,7 @@ const CLOCK_REASONS: readonly ClockReason[] = [
 	"test_clock_time_backwards",
 	"test_clock_advancing",
 	"test_clock_advance_too_far",
+	"test_clock_no_next_event",
 	"test_clock_customer_limit",
 	"test_clock_customer_immutable",
 	"invalid_test_clock_outcome",
@@ -124,6 +127,22 @@ const MAPPINGS: Record<
 			clock: id(c),
 			requested: iso(c.requested_to),
 			latestAllowed: iso(c.latest_allowed_to),
+		},
+	}),
+	test_clock_no_next_event: (c) => ({
+		message: `Can't advance test clock ${id(c)} to its next billing event. None is due.`,
+		rows: [
+			["Clock time", iso(c.frozen_time)],
+			["Searched to", iso(c.searched_to)],
+		],
+		fix: {
+			text: "Advance by 30 days with:",
+			command: cli("clock", "advance", id(c), "--to", "30d"),
+		},
+		data: {
+			clock: id(c),
+			time: iso(c.frozen_time),
+			searchedTo: iso(c.searched_to),
 		},
 	}),
 	test_clock_customer_limit: (c) => ({

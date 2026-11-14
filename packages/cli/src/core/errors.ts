@@ -80,6 +80,7 @@ export const REASON_CLASS = {
 	test_clock_advancing: "conflict",
 	test_clock_time_backwards: "conflict",
 	test_clock_advance_too_far: "conflict",
+	test_clock_no_next_event: "conflict",
 	test_clock_customer_immutable: "conflict",
 	test_clock_account_not_on_clock: "conflict",
 	effects_changed: "conflict",

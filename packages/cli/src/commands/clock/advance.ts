@@ -54,9 +54,14 @@ export default defineCommand({
 		to: {
 			type: "string",
 			hint: "<TIME>",
-			required: true,
 			summary:
 				"Set the target time: an ISO date, or 12h, 30d, 2w, 1m from the clock",
+		},
+		"next-event": {
+			type: "boolean",
+			default: false,
+			summary:
+				"Advance to the next renewal, trial end or dunning retry, run it and stop",
 		},
 		wait: {
 			type: "boolean",
@@ -86,10 +91,28 @@ export default defineCommand({
 	}),
 	run: async (ctx) => {
 		const { args, options, output } = ctx;
-		const target = parseTarget(options.to);
+		if (options["next-event"] === (options.to !== undefined)) {
+			throw new CliError({
+				reason: "invalid_arguments",
+				message: `Can't advance test clock ${args.clock}. Send --to or --next-event, not both and not neither.`,
+				rows: [
+					["--to", options.to ?? "not set"],
+					["--next-event", options["next-event"] ? "set" : "not set"],
+				],
+				fix: {
+					text: "Advance to the next billing event with:",
+					command: cli("clock", "advance", args.clock, "--next-event"),
+				},
+				data: { options: ["to", "next-event"] },
+			});
+		}
+		const timeFlags = options["next-event"]
+			? ["--next-event"]
+			: ["--to", options.to ?? ""];
+		const target = options.to === undefined ? null : parseTarget(options.to);
 		const timeout = Number(options.timeout);
 		const timeoutValid = Number.isFinite(timeout) && timeout > 0;
-		if (target === null && !timeoutValid) {
+		if (options.to !== undefined && target === null && !timeoutValid) {
 			throw new CliError({
 				reason: "invalid_arguments",
 				message: `Can't advance test clock ${args.clock}. 2 options are invalid.`,
@@ -113,7 +136,7 @@ export default defineCommand({
 				data: { options: ["to", "timeout"] },
 			});
 		}
-		if (target === null) {
+		if (options.to !== undefined && target === null) {
 			throw new CliError({
 				reason: "invalid_time",
 				message: `Can't read the time ${options.to}.`,
@@ -136,8 +159,7 @@ export default defineCommand({
 						"clock",
 						"advance",
 						args.clock,
-						"--to",
-						options.to,
+						...timeFlags,
 						"--wait",
 						"--timeout",
 						"120",
@@ -146,13 +168,13 @@ export default defineCommand({
 				data: { option: "timeout", value: options.timeout },
 			});
 		}
-		const typed = cli("clock", "advance", args.clock, "--to", options.to);
+		const typed = cli("clock", "advance", args.clock, ...timeFlags);
 		const app = await connect(ctx, options.wait ? `${typed} --wait` : typed);
 
-		let to: number;
-		if (target.kind === "absolute") {
+		let to: number | null = null;
+		if (target?.kind === "absolute") {
 			to = target.to;
-		} else {
+		} else if (target) {
 			const current = await clockRequest<TestClock>(
 				app,
 				clockPath(args.clock),
@@ -174,21 +196,28 @@ export default defineCommand({
 			}
 		}
 
-		let clock = await working(
-			output,
-			`Advancing test clock ${args.clock} to ${iso(to)}…`,
-			() =>
-				clockRequest<TestClock>(
-					app,
-					clockPath(args.clock, "advance"),
-					{ method: "POST", body: { to } },
-					{ test_clock_id: args.clock },
-				),
+		const label =
+			to === null
+				? `Advancing test clock ${args.clock} to its next billing event…`
+				: `Advancing test clock ${args.clock} to ${iso(to)}…`;
+		let clock = await working(output, label, () =>
+			clockRequest<TestClock>(
+				app,
+				clockPath(args.clock, "advance"),
+				{ method: "POST", body: to === null ? { next_event: true } : { to } },
+				{ test_clock_id: args.clock },
+			),
 		);
 
 		if (options.wait) {
 			const resume = [
-				cli("clock", "advance", args.clock, "--to", iso(to), "--wait"),
+				cli(
+					"clock",
+					"advance",
+					args.clock,
+					...(to === null ? ["--next-event"] : ["--to", iso(to)]),
+					"--wait",
+				),
 				...(options.url === undefined ? [] : ["--url", quote(options.url)]),
 			].join(" ");
 			clock = await working(

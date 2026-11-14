@@ -187,6 +187,9 @@ export const CLI_ERROR_AGENT = {
 	test_clock_advance_too_far: none(
 		"Run the command in fix to advance to the latest allowed time, then advance again.",
 	),
+	test_clock_no_next_event: none(
+		"Create a subscription on the clock, or run the command in fix to advance by time.",
+	),
 	test_clock_customer_limit: none(
 		"Run clock create, then create the next customers with test_clock_id set to the new clock's id.",
 	),
