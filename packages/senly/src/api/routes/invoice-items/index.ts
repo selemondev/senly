@@ -66,6 +66,7 @@ const refuseUnsellableItemPrice = async (
 
 const TRACKED_ITEM_FIELDS = [
 	"price_id",
+	"discount_id",
 	"description",
 	"quantity",
 	"unit_amount",
@@ -111,6 +112,11 @@ const changesInvoiceItem = (
 	(data.description !== undefined && data.description !== item.description) ||
 	(data.quantity !== undefined && data.quantity !== item.quantity) ||
 	(data.unit_amount !== undefined && data.unit_amount !== item.unit_amount) ||
+	(data.discount_id !== undefined &&
+		(data.discount_id ? stripPrefix(data.discount_id).toLowerCase() : null) !==
+			(item.discount_id
+				? stripPrefix(item.discount_id).toLowerCase()
+				: null)) ||
 	(data.currency !== undefined && data.currency !== item.currency) ||
 	(data.invoice_period_start !== undefined &&
 		(data.invoice_period_start &&

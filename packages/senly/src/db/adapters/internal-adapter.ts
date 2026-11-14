@@ -1432,6 +1432,9 @@ const lineItemResponse = (result: DbInvoiceLineItem) => ({
 	price_id: result.price_id
 		? addPrefix("prices", result.price_id)
 		: result.price_id,
+	discount_id: result.discount_id
+		? addPrefix("discounts", result.discount_id)
+		: null,
 	description: result.description,
 	quantity: result.quantity,
 	unit_amount: result.unit_amount,
@@ -4888,6 +4891,34 @@ export const createInternalAdapter = (
 			throw bodyValidationError(LINE_TAX_LIMIT_MESSAGE);
 		}
 		return { tax };
+	};
+
+	const lineItemDiscount = async (
+		discountId: string,
+		amount: number,
+	): Promise<{ id: string; amount: number }> => {
+		const discount = await findOne("discounts", [
+			{ field: "id", value: stripPrefix(discountId) },
+			{ field: "deleted", value: false },
+		]);
+		if (!discount) {
+			throw new ApiError(
+				`Discount '${addPrefix("discounts", stripPrefix(discountId))}' not found`,
+				"DISCOUNT_NOT_FOUND",
+				404,
+			);
+		}
+		if (discountAvailability(discount, now()) !== "available") {
+			throw new ApiError(
+				`Discount '${addPrefix("discounts", discount.id)}' is not active`,
+				"DISCOUNT_NOT_ACTIVE",
+				400,
+			);
+		}
+		return {
+			id: discount.id,
+			amount: calculateDiscountAmount(discount, amount),
+		};
 	};
 
 	const retaxPricedLines = async (invoiceId: string): Promise<void> => {
@@ -11610,9 +11641,13 @@ export const createInternalAdapter = (
 				async () => {
 					const invoice = await lockDraftInvoice(item.invoice_id);
 					const amount = item.quantity * item.unit_amount;
+					const discounted = item.discount_id
+						? await lineItemDiscount(item.discount_id, amount)
+						: null;
+					const discountAmount = discounted?.amount ?? 0;
 					const taxed = await lineTaxAmount(
 						item.price_id,
-						amount,
+						amount - discountAmount,
 						invoice.customer_id,
 					);
 					const result = await create("invoice_line_items", {
@@ -11620,7 +11655,10 @@ export const createInternalAdapter = (
 						description: item.description,
 						quantity: item.quantity,
 						unit_amount: item.unit_amount,
-						amount: taxed.net ?? amount,
+						amount:
+							taxed.net !== undefined ? taxed.net + discountAmount : amount,
+						discount_id: discounted?.id ?? null,
+						discount_amount: discountAmount,
 						tax_amount: taxed.tax,
 						currency: item.currency,
 						price_id: item.price_id,
@@ -11714,10 +11752,25 @@ export const createInternalAdapter = (
 					if (!Number.isSafeInteger(taxBase)) {
 						throw bodyValidationError(LINE_AMOUNT_LIMIT_MESSAGE);
 					}
-					const taxed = retax
+					const discountId =
+						data.discount_id === undefined
+							? existing.discount_id
+							: data.discount_id && stripPrefix(data.discount_id);
+					const rediscount =
+						data.discount_id !== undefined ||
+						(amountChanged && existing.discount_id !== null);
+					const discounted =
+						rediscount && discountId
+							? await lineItemDiscount(discountId, taxBase)
+							: null;
+					const discountAmount = rediscount
+						? (discounted?.amount ?? 0)
+						: existing.discount_amount;
+					const retaxLine = retax || rediscount;
+					const taxed = retaxLine
 						? await lineTaxAmount(
 								priceId,
-								taxBase - existing.discount_amount,
+								taxBase - discountAmount,
 								invoice.customer_id,
 							)
 						: undefined;
@@ -11738,19 +11791,23 @@ export const createInternalAdapter = (
 								? undefined
 								: data.invoice_period_end,
 							metadata: data.metadata,
+							...(rediscount && {
+								discount_id: discounted?.id ?? null,
+								discount_amount: discountAmount,
+							}),
 							amount:
 								taxed?.net !== undefined
-									? taxed.net + existing.discount_amount
-									: amountChanged || (options.calculateLineTax && retax)
+									? taxed.net + discountAmount
+									: amountChanged || (options.calculateLineTax && retaxLine)
 										? taxBase
 										: undefined,
 							tax_amount: taxed?.tax,
 						},
 					);
 					if (!result) throw new Error(`Invoice line item ${itemId} not found`);
-					if (retax) await retaxPricedLines(invoice.id);
+					if (retaxLine) await retaxPricedLines(invoice.id);
 					await recalculateInvoiceTotals(invoice);
-					const line = retax
+					const line = retaxLine
 						? await findOne("invoice_line_items", [
 								{ field: "id", value: itemId },
 							])
