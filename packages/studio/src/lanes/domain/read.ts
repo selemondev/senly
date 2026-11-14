@@ -118,6 +118,7 @@ import type {
 	PaymentIntentDetail,
 	PaymentIntentList,
 	PaymentIntentListQuery,
+	PaymentIntentReconciliation,
 	PaymentIntentSummary,
 	PaymentMethodDetail,
 	PaymentMethodList,
@@ -1066,7 +1067,11 @@ export type DomainContext = {
 			limit?: number,
 			startingAfter?: string,
 			endingBefore?: string,
-			where?: { customer_id?: string; status?: string },
+			where?: {
+				customer_id?: string;
+				status?: string;
+				reconciliation?: boolean;
+			},
 		): Promise<SdkList<SdkPaymentIntentFull>>;
 		listInvoices(
 			limit?: number,
@@ -1337,6 +1342,32 @@ const failureCodeOf = (lastError: unknown): string | null => {
 	return parsed.success ? parsed.data.code : null;
 };
 
+const storedReconciliationSchema = z.object({
+	reconciliation: z.object({
+		receipt_number: z.string(),
+		holder_payment_intent_id: z.string(),
+		flagged_at: z.number(),
+		credited_at: z.number().optional(),
+		balance_transaction_id: z.string().optional(),
+	}),
+});
+
+const reconciliationOf = (
+	providerMetadata: unknown,
+): PaymentIntentReconciliation | null => {
+	const parsed = storedReconciliationSchema.safeParse(providerMetadata);
+	if (!parsed.success) return null;
+	const stored = parsed.data.reconciliation;
+	return {
+		receiptNumber: stored.receipt_number,
+		holderPaymentIntentId: stored.holder_payment_intent_id,
+		flaggedAt: isoFromUnix(stored.flagged_at),
+		creditedAt:
+			stored.credited_at === undefined ? null : isoFromUnix(stored.credited_at),
+		balanceTransactionId: stored.balance_transaction_id ?? null,
+	};
+};
+
 export const toPaymentIntentSummary = (
 	intent: SdkPaymentIntentFull,
 	customerName: string | null,
@@ -1352,6 +1383,8 @@ export const toPaymentIntentSummary = (
 	receiptNumber: receiptNumberOf(intent.provider_metadata),
 	failureCode: failureCodeOf(intent.last_error),
 	failureMessage: failureMessageOf(intent.last_error),
+	needsReconciliation:
+		reconciliationOf(intent.provider_metadata)?.creditedAt === null,
 	description: intent.description,
 	createdAt: isoFromUnix(intent.created_at),
 });
@@ -2180,9 +2213,14 @@ export const readPaymentIntents = async (
 	ctx: DomainContext,
 	query: PaymentIntentListQuery,
 ): Promise<PaymentIntentList> => {
-	const where: { customer_id?: string; status?: string } = {};
+	const where: {
+		customer_id?: string;
+		status?: string;
+		reconciliation?: boolean;
+	} = {};
 	if (query.customer !== undefined) where.customer_id = query.customer;
 	if (query.status !== undefined) where.status = query.status;
+	if (query.reconciliation === true) where.reconciliation = true;
 
 	const page = await ctx.internalAdapter.listPaymentIntents(
 		query.limit,
@@ -2267,6 +2305,7 @@ export const readPaymentIntentDetail = async (
 			...summary,
 			subscriptionId: intent.subscription_id,
 			invoiceId: intent.invoice_id,
+			reconciliation: reconciliationOf(intent.provider_metadata),
 			providerTransactionId: intent.provider_transaction_id,
 			providerMetadata: intent.provider_metadata,
 			idempotencyKey: intent.idempotency_key,

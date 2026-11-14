@@ -112,6 +112,8 @@ export const SENLY_BASE_ERROR_CODES = defineErrorCodes({
 	PAYMENT_INTENT_ALREADY_CANCELED: "Payment intent has already been canceled",
 	PAYMENT_INTENT_ALREADY_REQUIRES_ACTION:
 		"Payment intent already requires action",
+	PAYMENT_INTENT_RECONCILIATION_NOT_REQUIRED:
+		"Payment intent has no unreconciled M-PESA payment to credit",
 	INVALID_STATUS_TRANSITION:
 		"Invalid status transition for this payment intent",
 	PAYMENT_RECEIPT_NOT_FOUND: "Payment receipt not found",

@@ -212,6 +212,7 @@ import {
 	stkReceiptNumber,
 } from "@/core/payments/stk-receipt";
 import { verifyStkReceipt } from "@/core/payments/stk-receipt-verification";
+import { flagStkReconciliation } from "@/core/payments/stk-reconciliation";
 import { dispatchPluginLifecycleHook } from "@/core/plugins/runtime";
 import { recordCallbackOutcome } from "@/core/providers/daraja/callback-log";
 import {
@@ -1815,6 +1816,7 @@ const settlePaymentCallback = async (
 						// Trade-off: this reads the callback's unconfirmed receipt only to refuse a second capture; it stores and claims nothing.
 						const receiptHolder = paybillReceipt?.payment_intent_id ?? null;
 						if (
+							paybillReceipt &&
 							receiptHolder &&
 							stripPrefix(receiptHolder) !== stripPrefix(data.payment_intent_id)
 						) {
@@ -1839,12 +1841,21 @@ const settlePaymentCallback = async (
 										},
 									)
 								: null;
+							const reconciliation = await flagStkReconciliation(
+								internalAdapter,
+								paymentIntent,
+								{
+									receiptNumber: paybillReceipt.provider_transaction_id,
+									holderPaymentIntentId: receiptHolder,
+								},
+							);
 							return {
 								paymentIntent: null,
 								providerEvent,
 								invoicePayment: null,
 								receiptHolder,
 								balanceApplication,
+								reconciliation,
 							};
 						}
 
@@ -1900,6 +1911,7 @@ const settlePaymentCallback = async (
 							invoicePayment,
 							receiptHolder: null,
 							balanceApplication: null,
+							reconciliation: null,
 						};
 					},
 					event: (result) =>
@@ -1916,7 +1928,20 @@ const settlePaymentCallback = async (
 										data.payment_intent_id,
 									),
 								}
-							: null,
+							: result.reconciliation
+								? {
+										type: EventsEnum.PAYMENT_INTENT_REQUIRES_RECONCILIATION,
+										data: result.reconciliation,
+										object_type: "payment_intent",
+										object_id: data.payment_intent_id,
+										api_version: apiVersion,
+										request_id: `cb:${data.provider_transaction_id}`,
+										idempotency_key: generateEventIdempotencyKey(
+											EventsEnum.PAYMENT_INTENT_REQUIRES_RECONCILIATION,
+											data.payment_intent_id,
+										),
+									}
+								: null,
 					afterEvent: async ({ result, event }) => {
 						if (!result.paymentIntent) return;
 
@@ -1953,6 +1978,7 @@ const settlePaymentCallback = async (
 							invoicePayment: null,
 							receiptHolder: null,
 							balanceApplication: null,
+							reconciliation: null,
 						},
 						event: null,
 					};

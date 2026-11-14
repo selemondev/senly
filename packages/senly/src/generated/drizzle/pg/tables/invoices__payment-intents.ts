@@ -272,6 +272,11 @@ export const paymentIntentSchema: any = pgTable(
 			withTimezone: true,
 			mode: "date",
 		}),
+		reconciliationRequiredAt: timestamp("reconciliation_required_at", {
+			precision: 6,
+			withTimezone: true,
+			mode: "date",
+		}),
 		createdAt: timestamp("created_at", {
 			precision: 6,
 			withTimezone: true,

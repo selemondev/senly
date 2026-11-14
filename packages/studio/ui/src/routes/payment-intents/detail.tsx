@@ -37,7 +37,7 @@ import {
 } from "../../components/related-cards";
 import { StatusBadge } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
-import { physicalId } from "../../lib/detail-copy";
+import { physicalId, READ_ONLY_REASON } from "../../lib/detail-copy";
 import {
 	formatMoney,
 	PAYMENT_INTENT_STATUS_TONES,
@@ -49,6 +49,7 @@ import {
 	refundReviewLabel,
 } from "../../lib/domain-labels";
 import { usePaymentIntent } from "../../lib/queries";
+import { useConnection } from "../../shell/connection";
 import { CallbackOutcomeBadge } from "../callbacks/list";
 import {
 	CALLBACK_KIND_LABELS,
@@ -57,6 +58,7 @@ import {
 import { useDomainClient } from "../customers/client";
 import { initialEventsSearch } from "../events/search";
 import { mpesaFields, PAYMENT_INTENT_STATUS_LABELS } from "./format";
+import { ReconciliationCard } from "./reconciliation";
 import { initialPaymentIntentsSearch } from "./search";
 
 const route = getRouteApi("/payment-intents/$id");
@@ -177,6 +179,7 @@ export const PaymentIntentDetailPage = (): ReactElement => {
 	const { id } = route.useParams();
 	const client = useDomainClient();
 	const detail = usePaymentIntent(client, id);
+	const { handshake } = useConnection();
 	const heading = useRef<HTMLHeadingElement>(null);
 	const back = (
 		<DetailBackLink to="/payment-intents" search={initialPaymentIntentsSearch}>
@@ -368,6 +371,12 @@ export const PaymentIntentDetailPage = (): ReactElement => {
 					)}
 				</FieldGroup>
 			</Card>
+
+			<ReconciliationCard
+				key={intent.id}
+				intent={intent}
+				readOnly={handshake.readOnly ? READ_ONLY_REASON : null}
+			/>
 
 			<TransactionsCard transactions={transactions} record="payment intent" />
 

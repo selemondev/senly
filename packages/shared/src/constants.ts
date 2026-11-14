@@ -172,6 +172,7 @@ export enum EventsEnum {
 	PAYMENT_INTENT_SUCCEEDED = "payment_intent.succeeded",
 	PAYMENT_INTENT_FAILED = "payment_intent.failed",
 	PAYMENT_INTENT_CANCELED = "payment_intent.canceled",
+	PAYMENT_INTENT_REQUIRES_RECONCILIATION = "payment_intent.requires_reconciliation",
 
 	PAYMENT_RECEIPT_UNMATCHED = "payment_receipt.unmatched",
 	PAYMENT_RECEIPT_CREDITED = "payment_receipt.credited",

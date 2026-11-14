@@ -80,7 +80,9 @@ const INTENT_COLUMNS: ReadonlyArray<DomainColumn<PaymentIntentSummary>> = [
 		kind: "status",
 		priority: 1,
 		cell: (intent) => (
-			<StatusCell>
+			<StatusCell
+				note={intent.needsReconciliation ? "Needs reconciliation" : undefined}
+			>
 				<StatusBadge
 					tone={PAYMENT_INTENT_STATUS_TONES[intent.status]}
 					title={
@@ -178,12 +180,24 @@ export const PaymentIntentsListPage = (): ReactElement => {
 			value: PAYMENT_INTENT_STATUS_LABELS[search.status],
 		});
 	}
+	if (search.reconciliation === true) {
+		filters.push({
+			kind: "value",
+			label: "reconciliation",
+			value: "needed",
+		});
+	}
 	if (customerLabel !== null) {
 		filters.push({ kind: "value", label: "customer", value: customerLabel });
 	}
 	const filtered = emptyFilterCopy("payment intents", filters);
 	const clearFilters = (): void =>
-		setSearch({ status: undefined, customer: undefined, ...firstPage });
+		setSearch({
+			status: undefined,
+			customer: undefined,
+			reconciliation: undefined,
+			...firstPage,
+		});
 
 	return (
 		<div className="domain-list">
@@ -223,6 +237,19 @@ export const PaymentIntentsListPage = (): ReactElement => {
 								))}
 							</SelectContent>
 						</Select>
+						<Button
+							variant={search.reconciliation === true ? "secondary" : "outline"}
+							aria-pressed={search.reconciliation === true}
+							onClick={() =>
+								setSearch({
+									reconciliation:
+										search.reconciliation === true ? undefined : true,
+									...firstPage,
+								})
+							}
+						>
+							Needs reconciliation
+						</Button>
 						<Button
 							variant="ghost"
 							size="icon"

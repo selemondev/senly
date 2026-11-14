@@ -36,6 +36,7 @@ import {
 	priceUpdateInputSchema,
 	productCreateInputSchema,
 	productIdSchema,
+	paymentIntentIdSchema,
 	productUpdateInputSchema,
 	subscriptionCancelChangeInputSchema,
 	subscriptionCancelInputSchema,
@@ -58,6 +59,7 @@ import type {
 	CreditNoteDetail,
 	CustomerBalanceTransaction,
 	CustomerDeleted,
+	PaymentIntentDetail,
 	CustomerState,
 	CustomerStateBenefit,
 	CustomerStateGrant,
@@ -108,6 +110,7 @@ import {
 	toDomainError,
 	toInvoiceDomainError,
 	toMeterDomainError,
+	toPaymentIntentReconciliationDomainError,
 	toPaymentMethodDomainError,
 	toReceiptDomainError,
 	toSubscriptionDomainError,
@@ -157,6 +160,9 @@ export type DomainWriteCallables = {
 		balanceTransactions?: {
 			create: DomainWriteCallable;
 		};
+	};
+	paymentIntents?: {
+		creditBalance: DomainWriteCallable;
 	};
 	paymentReceipts?: {
 		credit: DomainWriteCallable;
@@ -835,6 +841,32 @@ export const creditReceipt = async (
 		throw toReceiptDomainError(error);
 	}
 	return detailOf(receiptId);
+};
+
+export const creditPaymentIntentBalance = async (
+	api: DomainWriteCallables,
+	intentId: string,
+	detailOf: (intentId: string) => Promise<PaymentIntentDetail>,
+): Promise<PaymentIntentDetail> => {
+	if (!paymentIntentIdSchema.safeParse(intentId).success) {
+		throw new StudioDomainError(
+			"unknown_payment_intent",
+			`"${intentId}" is not a payment intent id.`,
+		);
+	}
+	const credit = api.paymentIntents?.creditBalance;
+	if (credit === undefined) {
+		throw new StudioDomainError(
+			"invalid_input",
+			"This app's @senly/core is too old to credit a payment intent to the customer's balance. Upgrade @senly/core.",
+		);
+	}
+	try {
+		await credit({ params: { id: intentId } });
+	} catch (error) {
+		throw toPaymentIntentReconciliationDomainError(error);
+	}
+	return detailOf(intentId);
 };
 
 type SdkDelivery = {

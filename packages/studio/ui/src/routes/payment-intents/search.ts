@@ -12,6 +12,7 @@ export const paymentIntentsSearchSchema = z.object({
 	...cursorSearchFields,
 	status: paymentIntentStatusSchema.optional().catch(undefined),
 	customer: z.string().min(1).optional().catch(undefined),
+	reconciliation: z.literal(true).optional().catch(undefined),
 });
 
 export type PaymentIntentsSearch = z.infer<typeof paymentIntentsSearchSchema>;
@@ -30,5 +31,6 @@ export const paymentIntentQueryFromSearch = (
 	};
 	if (search.status !== undefined) query.status = search.status;
 	if (search.customer !== undefined) query.customer = search.customer;
+	if (search.reconciliation === true) query.reconciliation = true;
 	return query;
 };

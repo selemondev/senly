@@ -1102,6 +1102,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 			last_error?: PaymentError | null;
 			completed_at?: Date;
 			canceled_at?: Date;
+			reconciliation_required_at?: Date | null;
 		},
 	): Promise<PaymentIntentResponse>;
 	updatePaymentIntentIfUpdatable(
@@ -1126,6 +1127,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		where?: {
 			customer_id?: string;
 			status?: PaymentIntentStatus;
+			reconciliation?: boolean;
 		},
 	): Promise<AdapterList<PaymentIntentListResponse>>;
 	findPaymentIntentsByCustomer(
