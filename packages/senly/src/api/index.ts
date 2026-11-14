@@ -163,6 +163,7 @@ import {
 	voidInvoice,
 } from "./routes/invoices";
 import { retrieveInvoicePdf } from "./routes/invoices/documents";
+import { sendInvoice } from "./routes/invoices/send";
 import {
 	exportLedgerEntries,
 	listLedgerEntries,
@@ -677,6 +678,7 @@ export const createEndpointTree = (rateLimiters: RateLimiters) => {
 			update: updateInvoice(rateLimiters),
 			finalize: finalizeInvoice(rateLimiters),
 			pay: payInvoice(rateLimiters),
+			send: sendInvoice(rateLimiters),
 			void: voidInvoice(rateLimiters),
 			markUncollectible: markUncollectible(rateLimiters),
 			applyBalance: applyInvoiceBalance(rateLimiters),
