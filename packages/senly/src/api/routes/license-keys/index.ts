@@ -20,6 +20,11 @@ import {
 	serviceUnavailableResponse,
 	unsupportedMediaTypeResponse,
 } from "@/core/api/utils/openapi-responses";
+import {
+	generateLicenseKey,
+	LICENSE_KEY_SEGMENT_COUNT,
+	maskLicenseKey,
+} from "@/core/benefits/license-key";
 import { emitCustomerStateChanged } from "@/core/benefits/state-changed";
 import { runWithTransaction } from "@/core/context";
 import { nowUnix, runWithClock } from "@/core/context/clock";
@@ -350,6 +355,13 @@ const statusChangeEvents = {
 
 class UnchangedLicenseKey extends Error {}
 
+const licenseKeyPrefix = (key: string): string | undefined => {
+	const segments = key.split("-");
+	return segments.length > LICENSE_KEY_SEGMENT_COUNT
+		? segments.slice(0, -LICENSE_KEY_SEGMENT_COUNT).join("-")
+		: undefined;
+};
+
 export const updateLicenseKey = (rateLimiter: RateLimiters) =>
 	createPaymentEndpoint(
 		"/license_keys/:id",
@@ -553,6 +565,156 @@ export const updateLicenseKey = (rateLimiter: RateLimiters) =>
 				}
 				throw error;
 			}
+		},
+	);
+
+export const reissueLicenseKey = (rateLimiter: RateLimiters) =>
+	createPaymentEndpoint(
+		"/license_keys/:id/reissue",
+		{
+			method: "POST",
+			operationId: "reissueLicenseKey",
+			use: [versionMiddleware, requestIdMiddleware, rateLimiter.update],
+			params: licenseKeyRetrieveRequestSchema,
+			metadata: {
+				openapi: openapi({
+					summary: "Reissue a license key",
+					tags: ["License Keys"],
+					description:
+						"Revoke a license key and issue a new key on the same benefit " +
+						"grant with the same activation limit, usage limit, expiry and " +
+						"metadata. Returns the new key. Revoked keys cannot be reissued.",
+					responses: {
+						"201": {
+							description: "New license key issued",
+							headers: { ...commonHeaders },
+						},
+						"400": {
+							description: "Invalid path parameter",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema(
+										"invalid_request_error",
+										["VALIDATION_ERROR"],
+										{ includeParam: true },
+									),
+								},
+							},
+						},
+						"403": originForbiddenResponse,
+						"404": {
+							description: "License key not found",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"LICENSE_KEY_NOT_FOUND",
+									]),
+								},
+							},
+						},
+						"409": {
+							description: "License key revoked (immutable)",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"LICENSE_KEY_REVOKED_IMMUTABLE",
+									]),
+								},
+							},
+						},
+						"429": rateLimitResponse,
+						"500": internalErrorResponse,
+						"503": serviceUnavailableResponse,
+					},
+				}),
+			},
+		},
+		async (ctx) => {
+			const { id } = ctx.params;
+			const { internalAdapter } = ctx.context;
+
+			const found = await internalAdapter.findLicenseKeyById(id);
+			if (!found) {
+				throw new ApiError(
+					`License key ${id} not found`,
+					"LICENSE_KEY_NOT_FOUND",
+					404,
+				);
+			}
+
+			const issued = await runWithTransaction(ctx.context.adapter, async () => {
+				await emitCustomerStateChanged(ctx.context, found.customer_id);
+
+				const existing = await internalAdapter.lockLicenseKey(id);
+				if (!existing) {
+					throw new ApiError(
+						`License key ${id} not found`,
+						"LICENSE_KEY_NOT_FOUND",
+						404,
+					);
+				}
+				if (existing.status === LicenseKeyStatus.REVOKED) {
+					throw new ApiError(
+						`License key ${id} is revoked and can no longer be reissued`,
+						"LICENSE_KEY_REVOKED_IMMUTABLE",
+						409,
+					);
+				}
+
+				const from = existing.status as LicenseKeyStatus;
+				const to = licenseKeyLifecycle.transition(from, {
+					type: "REVOKE",
+				});
+				const revoked = await internalAdapter.updateLicenseKeyStatusIfCurrent(
+					id,
+					[from],
+					to,
+				);
+				if (!revoked) {
+					throw new ApiError(
+						`License key ${id} is revoked and can no longer be reissued`,
+						"LICENSE_KEY_REVOKED_IMMUTABLE",
+						409,
+					);
+				}
+
+				const key = generateLicenseKey(licenseKeyPrefix(existing.key));
+				const replacement = await internalAdapter.createLicenseKey({
+					benefit_grant_id: existing.benefit_grant_id,
+					customer_id: existing.customer_id,
+					key,
+					display_key: maskLicenseKey(key),
+					limit_activations: existing.limit_activations,
+					limit_usage: existing.limit_usage,
+					expires_at:
+						existing.expires_at === null
+							? null
+							: new Date(existing.expires_at * 1000),
+					metadata: existing.metadata,
+				});
+
+				const { key: _key, ...licenseKey } = revoked;
+				await internalAdapter.createEvent({
+					type: EventsEnum.LICENSE_KEY_UPDATED,
+					data: {
+						license_key: licenseKey,
+						previous_attributes: { status: existing.status },
+					},
+					object_type: "license_key",
+					object_id: revoked.id,
+					api_version: ctx.context.version,
+					request_id: ctx.context.requestId,
+					idempotency_key: generateEventIdempotencyKey(
+						EventsEnum.LICENSE_KEY_UPDATED,
+						revoked.id,
+					),
+				});
+				return replacement;
+			});
+			return ctx.json(issued, { status: 201 });
 		},
 	);
 

@@ -13129,6 +13129,7 @@ export const createInternalAdapter = (
 				display_key: input.display_key,
 				status: "GRANTED",
 				limit_activations: input.limit_activations ?? null,
+				limit_usage: input.limit_usage ?? null,
 				usage: 0,
 				validations: 0,
 				expires_at: input.expires_at ?? null,

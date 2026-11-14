@@ -1456,6 +1456,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		key: string;
 		display_key: string;
 		limit_activations?: number | null;
+		limit_usage?: number | null;
 		expires_at?: Date | null;
 		metadata?: Metadata | null;
 	}): Promise<LicenseKeyResponse>;
