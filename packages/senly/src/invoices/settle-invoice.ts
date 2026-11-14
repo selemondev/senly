@@ -481,7 +481,10 @@ export const refundPaymentForSupersededCheckoutSession = async (
 	const session = await internalAdapter.findCheckoutSessionById(sessionId);
 	if (
 		!session ||
-		!supersededCheckoutPaymentIntent(session.metadata, paymentIntent.id)
+		!supersededCheckoutPaymentIntent(
+			await internalAdapter.findCheckoutSessionInternalMetadata(sessionId),
+			paymentIntent.id,
+		)
 	) {
 		return;
 	}

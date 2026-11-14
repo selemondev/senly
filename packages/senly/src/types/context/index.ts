@@ -43,6 +43,7 @@ import type {
 } from "better-call";
 import type { ConnectionOptions } from "bullmq";
 
+import type { CheckoutChargeSnapshot } from "@/core/checkout/charge-snapshot";
 import type { Clock } from "@/core/context/clock";
 import type {
 	CustomerBalanceEffectsInput,
@@ -643,6 +644,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 	findCheckoutSessionById(
 		session_id: string,
 	): Promise<CheckoutSessionResponse | null>;
+	findCheckoutSessionInternalMetadata(session_id: string): Promise<Metadata>;
 	findCheckoutSessionByPaymentIntentId(
 		payment_intent_id: string,
 	): Promise<CheckoutSessionResponse | null>;
@@ -668,7 +670,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		expected_payment_intent_id: string | null,
 		expected_discount_id: string | null,
 		payment_intent_id: string,
-		metadata: Metadata,
+		charge_snapshot: CheckoutChargeSnapshot,
 	): Promise<CheckoutSessionResponse | null>;
 	priceCheckoutSessionLineItems(
 		session_id: string,

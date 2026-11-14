@@ -451,14 +451,14 @@ describeLive("billing flows behave the same on MySQL and PostgreSQL", () => {
 				null,
 				null,
 				intent.id,
-				{},
+				{ payment_intent_id: intent.id, net_amount: 0, tax_amount: 0 },
 			);
 			const current = await internal.linkCheckoutSessionPaymentIntent(
 				stripPrefix(session.id),
 				null,
 				discount.id,
 				intent.id,
-				{},
+				{ payment_intent_id: intent.id, net_amount: 0, tax_amount: 0 },
 			);
 
 			expect(stale).toBeNull();

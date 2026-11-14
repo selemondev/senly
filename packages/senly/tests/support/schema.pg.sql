@@ -897,6 +897,7 @@ create table "checkout_sessions" (
   "expires_at" timestamp(6) with time zone not null,
   "completed_at" timestamp(6) with time zone,
   "metadata" jsonb,
+  "internal_metadata" jsonb,
   "test_clock_id" uuid,
   "created_at" timestamp(6) with time zone not null default statement_timestamp(),
   "updated_at" timestamp(6) with time zone not null default statement_timestamp(),

@@ -62,6 +62,7 @@ export const checkoutSessionSchema: any = pgTable(
 			mode: "date",
 		}),
 		metadata: jsonb("metadata"),
+		internalMetadata: jsonb("internal_metadata"),
 		testClockId: uuid("test_clock_id"),
 		createdAt: timestamp("created_at", {
 			precision: 6,

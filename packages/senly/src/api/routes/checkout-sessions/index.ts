@@ -48,7 +48,6 @@ import {
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { replayedBody } from "@/core/api/utils/route-idempotency";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
-import { withCheckoutChargeSnapshot } from "@/core/checkout/charge-snapshot";
 import {
 	expireOpenCheckoutSession,
 	isCheckoutSessionOpen,
@@ -1517,13 +1516,13 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 												session.payment_intent_id,
 												session.discount_id,
 												paymentIntent.id,
-												withCheckoutChargeSnapshot(session.metadata, {
+												{
 													payment_intent_id: paymentIntent.id,
 													net_amount: invoice.amount_due - chargedTax,
 													tax_amount: chargedTax,
 													discount_amount: invoice.discount,
 													discount_id: session.discount_id,
-												}),
+												},
 											);
 										if (!linked) throw new PaymentAttemptSuperseded();
 										return {
@@ -1642,13 +1641,13 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 												session.payment_intent_id,
 												session.discount_id,
 												paymentIntent.id,
-												withCheckoutChargeSnapshot(session.metadata, {
+												{
 													payment_intent_id: paymentIntent.id,
 													net_amount: netAmount,
 													tax_amount: taxAmount,
 													discount_amount: discountAmount,
 													discount_id: session.discount_id,
-												}),
+												},
 											);
 										if (!linked) throw new PaymentAttemptSuperseded();
 

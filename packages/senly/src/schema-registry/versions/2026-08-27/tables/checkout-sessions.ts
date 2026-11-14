@@ -46,6 +46,7 @@ export const checkoutSessionSchema = defineTable(
 		expiresAt: column.timestamptz("expires_at").notNull(),
 		completedAt: column.timestamptz("completed_at"),
 		metadata: column.json("metadata"),
+		internalMetadata: column.json("internal_metadata"),
 		testClockId: column.uuid("test_clock_id"),
 		createdAt: column.timestamptz("created_at").defaultNow().notNull(),
 		updatedAt: column
