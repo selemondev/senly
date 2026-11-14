@@ -216,6 +216,14 @@ export {
 } from "./customer-balance-transaction.schema";
 export { customerStateSchema } from "./customer-state.schema";
 export {
+	type EmailDeliveryListRequest,
+	type EmailDeliveryListResponse,
+	type EmailDeliveryResponse,
+	emailDeliveryListRequestSchema,
+	emailDeliveryListResponseSchema,
+	emailDeliveryResponseSchema,
+} from "./email-delivery.schema";
+export {
 	type EntitlementOverrideDeletedResponse,
 	type EntitlementOverrideListResponse,
 	type EntitlementOverrideResponse,

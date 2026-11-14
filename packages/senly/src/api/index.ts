@@ -137,6 +137,7 @@ import {
 	retrieveDiscount,
 	updateDiscount,
 } from "./routes/discounts";
+import { listEmailDeliveries } from "./routes/email-deliveries";
 import { listEvents, retrieveEvent, streamEvents } from "./routes/events";
 import {
 	createInvoiceItem,
@@ -731,6 +732,9 @@ export const createEndpointTree = (rateLimiters: RateLimiters) => {
 			retrieve: retrieveWebhookDelivery(rateLimiters),
 			list: listWebhookDeliveries(rateLimiters),
 			replay: replayWebhookDelivery(rateLimiters),
+		},
+		emailDeliveries: {
+			list: listEmailDeliveries(rateLimiters),
 		},
 		providerCallbacks: {
 			retrieve: retrieveProviderCallback(rateLimiters),

@@ -36,7 +36,8 @@ import {
 import { now, realClock } from "@/core/context/clock";
 import { getAdapterOperations } from "@/core/db/hooks";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
-import { applyEmailBrand, type EmailContent } from "@/core/emails/brand";
+import { applyEmailBrand } from "@/core/emails/brand";
+import { recordEmailDelivery } from "@/core/emails/delivery-log";
 import {
 	EmailWriterOutputError,
 	writeEmailContent,
@@ -1679,48 +1680,62 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 						);
 						return null;
 					}
-					const timeZone = await dueDateTimeZone(job.data);
-					let written: EmailContent;
+					const recordFailure = (message: string) =>
+						recordEmailDelivery(deps.internalAdapter, deps.context.logger, {
+							customerId: customer_id,
+							type,
+							recipient: to,
+							provider: emailAdapter.provider,
+							outcome: { sent: false, error: message },
+						});
 					try {
-						written = await writeEmailContent(
-							deps.context.options.emailWriters,
-							job.data,
-							timeZone,
-							buildEmailContent(type, data, timeZone),
+						const timeZone = await dueDateTimeZone(job.data);
+						const { subject, html, text } = applyEmailBrand(
+							await writeEmailContent(
+								deps.context.options.emailWriters,
+								job.data,
+								timeZone,
+								buildEmailContent(type, data, timeZone),
+							),
+							emailAdapter.brand,
 						);
+						const result = await sendEmailOnce(
+							{
+								redis: deps.context.options.redis,
+								logger: deps.context.logger,
+								jobId: job.id,
+							},
+							() => emailAdapter.send({ to, subject, html, text }),
+						);
+						if (result) {
+							await recordEmailDelivery(
+								deps.internalAdapter,
+								deps.context.logger,
+								{
+									customerId: customer_id,
+									type,
+									recipient: to,
+									provider: result.provider,
+									outcome: { sent: true, providerMessageId: result.id },
+								},
+							);
+						}
+						return result;
 					} catch (error) {
-						if (error instanceof EmailWriterOutputError) {
-							throw unrecoverableError(error.message);
+						const message =
+							error instanceof Error ? error.message : String(error);
+						const permanent =
+							error instanceof EmailWriterOutputError ||
+							(error instanceof EmailDeliveryError && !error.retryable);
+						if (permanent) {
+							await recordFailure(message);
+							throw unrecoverableError(message);
+						}
+						if (job.attemptsMade + 1 >= (job.opts.attempts ?? 1)) {
+							await recordFailure(message);
 						}
 						throw error;
 					}
-					const { subject, html, text } = applyEmailBrand(
-						written,
-						emailAdapter.brand,
-					);
-
-					return sendEmailOnce(
-						{
-							redis: deps.context.options.redis,
-							logger: deps.context.logger,
-							jobId: job.id,
-						},
-						async () => {
-							try {
-								return await emailAdapter.send({
-									to,
-									subject,
-									html,
-									text,
-								});
-							} catch (error) {
-								if (error instanceof EmailDeliveryError && !error.retryable) {
-									throw unrecoverableError(error.message);
-								}
-								throw error;
-							}
-						},
-					);
 				}),
 				workerOpts(connection, "email"),
 			)
