@@ -118,6 +118,8 @@ export type SenlyOptions = {
 				partialPayments?: "allowed" | "disallowed";
 				/** Smallest partial payment in minor units; the final payment of a smaller remainder is always accepted. @default 100 */
 				minimumPartialPayment?: number;
+				/** Whether issuing a credit note emails the customer its amount, reason and a link to the PDF. @default true */
+				creditNoteEmail?: boolean;
 		  }
 		| undefined;
 

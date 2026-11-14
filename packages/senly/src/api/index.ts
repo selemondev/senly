@@ -103,6 +103,7 @@ import {
 	createCreditNote,
 	listCreditNotes,
 	retrieveCreditNote,
+	retrieveCreditNotePdf,
 	voidCreditNote,
 } from "./routes/credit-notes";
 import {
@@ -202,6 +203,7 @@ import {
 	retrievePaymentByToken,
 	retrievePaymentStatusByToken,
 } from "./routes/pay";
+import { retrieveCreditNotePdfByToken } from "./routes/pay/credit-note";
 import { retrieveReceiptPdfByToken } from "./routes/pay/receipt";
 import {
 	cancelPaymentIntent,
@@ -534,6 +536,7 @@ export const createEndpointTree = (rateLimiters: RateLimiters) => {
 		creditNotes: {
 			create: createCreditNote(rateLimiters),
 			retrieve: retrieveCreditNote(rateLimiters),
+			pdf: retrieveCreditNotePdf(rateLimiters),
 			list: listCreditNotes(rateLimiters),
 			void: voidCreditNote(rateLimiters),
 		},
@@ -707,6 +710,7 @@ export const createEndpointTree = (rateLimiters: RateLimiters) => {
 			retrieve: retrievePaymentByToken(rateLimiters),
 			status: retrievePaymentStatusByToken(rateLimiters),
 			receipt: retrieveReceiptPdfByToken(rateLimiters),
+			creditNotePdf: retrieveCreditNotePdfByToken(rateLimiters),
 			initiate: initiatePaymentByToken(rateLimiters),
 		},
 		paymentLinks: {

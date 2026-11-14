@@ -10,12 +10,13 @@ import {
 	rateLimitResponse,
 	serviceUnavailableResponse,
 } from "@/core/api/utils/openapi-responses";
+import { renderCreditNoteDocument } from "@/core/documents/credit-note-document";
 import {
 	type InvoiceDocumentKind,
 	invoiceDocumentPayments,
 	renderInvoiceDocument,
 } from "@/core/documents/invoice-document";
-import type { InvoiceResponse } from "@/core/schemas";
+import type { CreditNoteResponse, InvoiceResponse } from "@/core/schemas";
 import { invoiceRetrieveRequestSchema } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
@@ -71,6 +72,29 @@ export const renderDocumentFor = async (
 			await context.internalAdapter.findPaymentIntentsByInvoice(invoice.id),
 		),
 	});
+
+export const renderCreditNoteFor = async (
+	context: PaymentContext,
+	creditNote: CreditNoteResponse,
+	audience: "merchant" | "customer",
+): Promise<Uint8Array<ArrayBuffer>> => {
+	const invoice = await context.internalAdapter.findInvoiceById(
+		creditNote.invoice_id,
+	);
+	if (!invoice) {
+		throw new ApiError(
+			`No invoice found with id: '${creditNote.invoice_id}'`,
+			"INVOICE_NOT_FOUND",
+			404,
+		);
+	}
+	return renderCreditNoteDocument({
+		audience,
+		seller: context.options.invoices?.seller ?? { name: context.appName },
+		creditNote,
+		invoice,
+	});
+};
 
 export const retrieveInvoicePdf = (rateLimiter: RateLimiters) =>
 	createPaymentEndpoint(
