@@ -416,7 +416,7 @@ export const kyselyAdapter = (
 					return asModel(model, res ?? null);
 				},
 
-				async findMany({ model, where, limit, sortBy, offset, lock }) {
+				async findMany({ model, where, limit, sortBy, offset, lock, select }) {
 					let query = applyWhereToSelect(
 						db.selectFrom(model),
 						model,
@@ -441,7 +441,13 @@ export const kyselyAdapter = (
 					if (lock === "share") query = query.forShare();
 					if (lock === "update") query = query.forUpdate();
 
-					const res = await query.selectAll().execute();
+					const res = await (
+						select?.length
+							? query.select(
+									select.map((f) => getFieldName({ model, field: f })),
+								)
+							: query.selectAll()
+					).execute();
 					return asModel(model, res ?? []);
 				},
 

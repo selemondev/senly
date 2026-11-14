@@ -37,7 +37,10 @@ import {
 } from "./mrr";
 
 const MAX_REPORT_PERIODS = 366;
-const PAGE_SIZE = 500;
+const PAGE_SIZE = 5_000;
+const ID_CHUNK = 2_000;
+const BULK_LIMIT = 100_000;
+const LINE_SCAN_FACTOR = 4;
 const DAY_SECONDS = 86_400;
 const COUNTED_INVOICE_STATUSES = [
 	InvoiceStatus.OPEN,
@@ -100,10 +103,10 @@ const resolveRange = (
 	return { start, end, interval: query.interval, periods };
 };
 
-const chunks = <T>(values: readonly T[]): T[][] => {
+const chunks = <T>(values: readonly T[], size = ID_CHUNK): T[][] => {
 	const out: T[][] = [];
-	for (let index = 0; index < values.length; index += PAGE_SIZE) {
-		out.push(values.slice(index, index + PAGE_SIZE));
+	for (let index = 0; index < values.length; index += size) {
+		out.push(values.slice(index, index + size));
 	}
 	return out;
 };
@@ -115,7 +118,7 @@ type SubscriptionTimeline = {
 	customerId: string;
 	createdAt: number;
 	endedAt: number | null;
-	invoices: Array<{ periodStart: number; monthly: number }>;
+	invoices: Array<{ id: string; periodStart: number; monthly: number }>;
 	inactive: Array<{ from: number; to: number | null }>;
 };
 
@@ -156,6 +159,7 @@ const findAll = async <
 	ops: AdapterOperations,
 	model: M,
 	where: Where[],
+	select?: string[],
 ): Promise<Array<ModelMap[M]["select"]>> => {
 	const rows: Array<ModelMap[M]["select"]> = [];
 	for (let after: string | number | undefined; ;) {
@@ -164,13 +168,31 @@ const findAll = async <
 			after === undefined
 				? where
 				: [...where, { field: "id", value: after, operator: "gt" }],
-			{ limit: PAGE_SIZE, sortBy: { field: "id", direction: "asc" } },
+			{
+				limit: PAGE_SIZE,
+				sortBy: { field: "id", direction: "asc" },
+				...(select ? { select } : {}),
+			},
 		);
 		rows.push(...page);
 		const last = page.at(-1);
 		if (page.length < PAGE_SIZE || !last) return rows;
 		after = last.id;
 	}
+};
+
+const byId = (left: { id: string | number }, right: { id: string | number }) =>
+	left.id < right.id ? -1 : left.id > right.id ? 1 : 0;
+
+const findBulk = async <M extends "invoice_line_items" | "invoices">(
+	ops: AdapterOperations,
+	model: M,
+	where: Where[],
+	select: string[],
+): Promise<Array<ModelMap[M]["select"]>> => {
+	const rows = await ops.findMany(model, where, { limit: BULK_LIMIT, select });
+	if (rows.length < BULK_LIMIT) return rows;
+	return findAll(ops, model, where, select);
 };
 
 const loadInactiveIntervals = async (
@@ -216,20 +238,46 @@ const loadInactiveIntervals = async (
 
 type RecurringPrice = { interval: BillingInterval; count: number | null };
 
-const monthlyByInvoice = async (
-	ops: AdapterOperations,
-	invoiceIds: readonly string[],
-	prices: Map<string, RecurringPrice | null>,
-): Promise<Map<string, number>> => {
-	const lines: ModelMap["invoice_line_items"]["select"][] = [];
-	for (const ids of chunks(invoiceIds)) {
-		lines.push(
-			...(await findAll(ops, "invoice_line_items", [
-				{ field: "invoice_id", value: ids, operator: "in" },
-			])),
-		);
-	}
+const LINE_FIELDS = [
+	"id",
+	"invoice_id",
+	"price_id",
+	"amount",
+	"discount_amount",
+];
+const INVOICE_FIELDS = ["id", "subscription_id", "period_start"];
+const SUBSCRIPTION_FIELDS = [
+	"id",
+	"customer_id",
+	"status",
+	"created_at",
+	"ended_at",
+	"paused_at",
+	"updated_at",
+];
 
+type ReportLine = {
+	id: string | number;
+	invoice_id: string;
+	price_id: string | null;
+	amount: number;
+	discount_amount: number;
+};
+
+const toLine = (row: ModelMap["invoice_line_items"]["select"]): ReportLine => ({
+	id: row.id,
+	invoice_id: row.invoice_id,
+	price_id: row.price_id,
+	amount: row.amount,
+	discount_amount: row.discount_amount,
+});
+
+const addMonthly = async (
+	ops: AdapterOperations,
+	lines: ReportLine[],
+	prices: Map<string, RecurringPrice | null>,
+	monthly: Map<string, number>,
+): Promise<void> => {
 	const unknownPriceIds = [
 		...new Set(
 			lines.flatMap((line) =>
@@ -237,12 +285,12 @@ const monthlyByInvoice = async (
 			),
 		),
 	];
-	for (const ids of chunks(unknownPriceIds)) {
-		for (const id of ids) prices.set(id, null);
+	for (const priceIds of chunks(unknownPriceIds)) {
+		for (const id of priceIds) prices.set(id, null);
 		for (const price of await ops.findMany(
 			"prices",
-			[{ field: "id", value: ids, operator: "in" }],
-			{ limit: ids.length },
+			[{ field: "id", value: priceIds, operator: "in" }],
+			{ limit: priceIds.length },
 		)) {
 			if (price.type === Price.RECURRING && price.billing_interval) {
 				prices.set(price.id, {
@@ -253,8 +301,7 @@ const monthlyByInvoice = async (
 		}
 	}
 
-	const monthly = new Map<string, number>();
-	for (const line of lines) {
+	for (const line of lines.sort(byId)) {
 		const price = line.price_id ? prices.get(line.price_id) : undefined;
 		if (!price) continue;
 		monthly.set(
@@ -267,10 +314,70 @@ const monthlyByInvoice = async (
 				),
 		);
 	}
+};
+
+const monthlyByInvoice = async (
+	ops: AdapterOperations,
+	invoiceIds: readonly string[],
+	prices: Map<string, RecurringPrice | null>,
+): Promise<Map<string, number>> => {
+	const monthly = new Map<string, number>();
+	for (const ids of chunks(invoiceIds)) {
+		const lines = await findBulk(
+			ops,
+			"invoice_line_items",
+			[{ field: "invoice_id", value: ids, operator: "in" }],
+			LINE_FIELDS,
+		);
+		await addMonthly(ops, lines.map(toLine), prices, monthly);
+	}
 	return monthly;
 };
 
+const monthlyByLineScan = async (
+	ops: AdapterOperations,
+	invoiceIds: ReadonlySet<string>,
+	prices: Map<string, RecurringPrice | null>,
+): Promise<Map<string, number>> => {
+	const monthly = new Map<string, number>();
+	for (let after: string | number | undefined; ;) {
+		const page = await ops.findMany(
+			"invoice_line_items",
+			after === undefined
+				? []
+				: [{ field: "id", value: after, operator: "gt" }],
+			{
+				limit: PAGE_SIZE,
+				sortBy: { field: "id", direction: "asc" },
+				select: LINE_FIELDS,
+			},
+		);
+		await addMonthly(
+			ops,
+			page.flatMap((line) =>
+				invoiceIds.has(line.invoice_id) ? [toLine(line)] : [],
+			),
+			prices,
+			monthly,
+		);
+		const last = page.at(-1);
+		if (page.length < PAGE_SIZE || !last) return monthly;
+		after = last.id;
+	}
+};
+
+const monthlyForInvoices = async (
+	ops: AdapterOperations,
+	invoiceIds: readonly string[],
+	prices: Map<string, RecurringPrice | null>,
+): Promise<Map<string, number>> =>
+	(await ops.count("invoice_line_items")) <=
+	LINE_SCAN_FACTOR * invoiceIds.length
+		? monthlyByLineScan(ops, new Set(invoiceIds), prices)
+		: monthlyByInvoice(ops, invoiceIds, prices);
+
 type CountedInvoice = {
+	id: string;
 	subscriptionId: string;
 	periodStart: number;
 	monthly: number;
@@ -304,6 +411,7 @@ const latestInvoicesBefore = async (
 			const page = await ops.findMany("invoices", where, {
 				limit: PAGE_SIZE,
 				sortBy: { field: "period_start", direction: "desc" },
+				select: INVOICE_FIELDS,
 			});
 			const monthly = await monthlyByInvoice(
 				ops,
@@ -322,6 +430,7 @@ const latestInvoicesBefore = async (
 				}
 				unresolved.delete(invoice.subscription_id);
 				found.push({
+					id: invoice.id,
 					subscriptionId: invoice.subscription_id,
 					periodStart: toSeconds(invoice.period_start)!,
 					monthly: amount,
@@ -345,21 +454,38 @@ const loadSubscriptionTimelines = async (
 	range: Pick<ReportRange, "start" | "end">,
 ): Promise<SubscriptionTimeline[]> => {
 	const subscriptions = (
-		await findAll(ops, "subscriptions", [
-			{
-				field: "created_at",
-				value: new Date(range.end * 1000),
-				operator: "lte",
-			},
-		])
+		await findAll(
+			ops,
+			"subscriptions",
+			[
+				{
+					field: "created_at",
+					value: new Date(range.end * 1000),
+					operator: "lte",
+				},
+			],
+			SUBSCRIPTION_FIELDS,
+		)
 	).filter((row) => !NEVER_STARTED_STATUSES.has(row.status));
 	const subscriptionIds = subscriptions.map((row) => row.id);
 	const prices = new Map<string, RecurringPrice | null>();
 
-	const invoicesInRange: ModelMap["invoices"]["select"][] = [];
+	const counted = await latestInvoicesBefore(
+		ops,
+		subscriptionIds,
+		range.start,
+		prices,
+	);
+	const invoicesInRange: Array<{
+		id: string;
+		subscriptionId: string;
+		periodStart: number;
+	}> = [];
 	for (const ids of chunks(subscriptionIds)) {
-		invoicesInRange.push(
-			...(await findAll(ops, "invoices", [
+		const invoices = await findBulk(
+			ops,
+			"invoices",
+			[
 				{ field: "subscription_id", value: ids, operator: "in" },
 				{ field: "status", value: COUNTED_INVOICE_STATUSES, operator: "in" },
 				{
@@ -372,43 +498,36 @@ const loadSubscriptionTimelines = async (
 					value: new Date(range.end * 1000),
 					operator: "lte",
 				},
-			])),
+			],
+			INVOICE_FIELDS,
 		);
+		for (const invoice of invoices) {
+			if (!invoice.subscription_id || !invoice.period_start) continue;
+			invoicesInRange.push({
+				id: invoice.id,
+				subscriptionId: invoice.subscription_id,
+				periodStart: toSeconds(invoice.period_start)!,
+			});
+		}
 	}
-	const monthlyInRange = await monthlyByInvoice(
+	const monthly = await monthlyForInvoices(
 		ops,
-		invoicesInRange.map((row) => row.id),
-		prices,
-	);
-	const counted = await latestInvoicesBefore(
-		ops,
-		subscriptionIds,
-		range.start,
+		invoicesInRange.map((invoice) => invoice.id),
 		prices,
 	);
 	for (const invoice of invoicesInRange) {
-		const monthly = monthlyInRange.get(invoice.id);
-		if (
-			monthly === undefined ||
-			!invoice.subscription_id ||
-			!invoice.period_start
-		) {
-			continue;
-		}
-		counted.push({
-			subscriptionId: invoice.subscription_id,
-			periodStart: toSeconds(invoice.period_start)!,
-			monthly,
-		});
+		const amount = monthly.get(invoice.id);
+		if (amount === undefined) continue;
+		counted.push({ ...invoice, monthly: amount });
 	}
 
 	const invoicesBySubscription = new Map<
 		string,
 		SubscriptionTimeline["invoices"]
 	>();
-	for (const { subscriptionId, periodStart, monthly } of counted) {
+	for (const { id, subscriptionId, periodStart, monthly } of counted) {
 		const list = invoicesBySubscription.get(subscriptionId) ?? [];
-		list.push({ periodStart, monthly });
+		list.push({ id, periodStart, monthly });
 		invoicesBySubscription.set(subscriptionId, list);
 	}
 
@@ -436,7 +555,8 @@ const loadSubscriptionTimelines = async (
 			createdAt: toSeconds(row.created_at)!,
 			endedAt: toSeconds(row.ended_at),
 			invoices: (invoicesBySubscription.get(row.id) ?? []).sort(
-				(left, right) => left.periodStart - right.periodStart,
+				(left, right) =>
+					left.periodStart - right.periodStart || (left.id < right.id ? -1 : 1),
 			),
 			inactive,
 		};
@@ -487,17 +607,14 @@ const movementsByPeriod = async (
 		getAdapterOperations(adapter),
 		range,
 	);
-	const snapshots = [
-		range.start,
-		...range.periods.map((period) => period.end),
-	].map((at) => mrrByCustomerAt(timelines, at));
-	return {
-		range,
-		periods: range.periods.map((period, index) => ({
-			...period,
-			movements: mrrMovements(snapshots[index]!, snapshots[index + 1]!),
-		})),
-	};
+	let before = mrrByCustomerAt(timelines, range.start);
+	const periods: Array<ReportPeriod & { movements: MrrMovements }> = [];
+	for (const period of range.periods) {
+		const after = mrrByCustomerAt(timelines, period.end);
+		periods.push({ ...period, movements: mrrMovements(before, after) });
+		before = after;
+	}
+	return { range, periods };
 };
 
 export const buildMrrReport = async (

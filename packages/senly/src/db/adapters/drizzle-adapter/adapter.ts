@@ -381,12 +381,17 @@ export const drizzleAdapter = (
 						: null;
 				},
 
-				async findMany({ model, where, sortBy, limit, offset, lock }) {
+				async findMany({ model, where, sortBy, limit, offset, lock, select }) {
 					const schemaModel = getSchema(model);
 					const clause = convertWhereClause(where, model);
 					const sortFn = sortBy?.direction === "desc" ? desc : asc;
 
-					let builder = db.select().from(schemaModel);
+					const selected = select?.length
+						? select.map((field) => getColumnEntry(schemaModel, model, field))
+						: null;
+					let builder = selected
+						? db.select(Object.fromEntries(selected)).from(schemaModel)
+						: db.select().from(schemaModel);
 
 					if (typeof limit !== "undefined") builder = builder.limit(limit);
 					if (typeof offset !== "undefined") builder = builder.offset(offset);
@@ -401,6 +406,19 @@ export const drizzleAdapter = (
 					}
 
 					const rows = await applyWhere(builder, clause);
+					if (selected) {
+						const renamed = selected.filter(
+							([propertyName, column]) => column.name !== propertyName,
+						);
+						if (renamed.length > 0) {
+							for (const row of rows as DrizzleRow[]) {
+								for (const [propertyName, column] of renamed) {
+									row[column.name] = row[propertyName];
+								}
+							}
+						}
+						return asModel(rows);
+					}
 					return asModel(
 						rows.map((row: DrizzleRow) => toPhysicalRow(schemaModel, row)),
 					);

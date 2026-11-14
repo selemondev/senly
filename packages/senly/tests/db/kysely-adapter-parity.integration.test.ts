@@ -90,6 +90,23 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				expect(rows).toHaveLength(2);
 			});
 
+			it("findMany with select returns only the chosen fields with their usual types", async () => {
+				const adapter = adapterOf();
+				const group = await singleLeg(adapter, LedgerDirection.DEBIT);
+
+				const rows = await adapter.findMany({
+					model: "ledger_entries",
+					where: [{ field: "entry_group_id", value: group }],
+					select: ["id", "amount", "created_at"],
+				});
+
+				expect(rows).toHaveLength(1);
+				expect(rows[0]).toMatchObject({ amount: 500 });
+				expect(rows[0]).not.toHaveProperty("account");
+				expect(rows[0]).not.toHaveProperty("source_id");
+				expect(rows[0]!.created_at).toBeInstanceOf(Date);
+			});
+
 			it("ledger reconciliation names every entry group that has a single leg", async () => {
 				const adapter = adapterOf();
 				const debitOnly = await singleLeg(adapter, LedgerDirection.DEBIT);
