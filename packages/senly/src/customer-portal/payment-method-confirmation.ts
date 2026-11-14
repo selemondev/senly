@@ -1,0 +1,210 @@
+import {
+	AuditAction,
+	AuditActor,
+	Currency,
+	EventsEnum,
+	PaymentIntentStatus,
+	PaymentProviders,
+} from "@senly/shared";
+
+import {
+	isPaymentAttemptOpen,
+	requirePayQueues,
+	requirePaymentPhoneNumber,
+} from "@/core/api/routes/pay/link-payment";
+import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
+import { atomicStateChange } from "@/core/atom/atomic-state-change";
+import { now } from "@/core/context/clock";
+import { initiateProviderPaymentOrFail } from "@/core/payments/initiate-provider-payment";
+import { KES_MINOR_UNITS_PER_SHILLING } from "@/core/payments/money-scale";
+import { maskPhoneNumber } from "@/core/payments/progress-events";
+import { consumeStkPromptAllowance } from "@/core/payments/stk-prompt-limit";
+import type {
+	CustomerPortalPaymentMethod,
+	CustomerPortalPaymentMethodConfirmation,
+} from "@/core/schemas";
+
+import { commitDefaultChange } from "./actions";
+import type { PortalRouteContext, PortalSession } from "./session";
+
+export const PAYMENT_METHOD_CONFIRMATION_KIND = "payment_method_confirmation";
+const CONFIRMATION_AMOUNT = KES_MINOR_UNITS_PER_SHILLING;
+
+export type PortalAddPaymentMethodResult =
+	| { status: 201; body: CustomerPortalPaymentMethod }
+	| { status: 202; body: CustomerPortalPaymentMethodConfirmation };
+
+const confirmationBody = (
+	paymentIntentId: string,
+	phoneNumber: string,
+): CustomerPortalPaymentMethodConfirmation => ({
+	object: "payment_method_confirmation",
+	status: "pending",
+	phone_number: maskPhoneNumber(phoneNumber),
+	payment_intent_id: paymentIntentId,
+});
+
+const requestPhoneConfirmation = async (
+	ctx: PortalRouteContext,
+	portal: PortalSession,
+	phoneNumber: string,
+): Promise<CustomerPortalPaymentMethodConfirmation> => {
+	const queues = requirePayQueues(ctx);
+	const { internalAdapter } = ctx.context;
+	const customerId = portal.customer.id;
+
+	const inFlight = (
+		await internalAdapter.findPaymentIntentsByCustomer(
+			customerId,
+			PaymentIntentStatus.PROCESSING,
+		)
+	).find(
+		(intent) =>
+			intent.metadata?.kind === PAYMENT_METHOD_CONFIRMATION_KIND &&
+			intent.phone_number === phoneNumber &&
+			isPaymentAttemptOpen(intent, now().getTime()),
+	);
+	if (inFlight) return confirmationBody(inFlight.id, phoneNumber);
+
+	const requestId = ctx.context.requestId;
+	const { result } = await atomicStateChange(
+		ctx.context.adapter,
+		internalAdapter,
+		{
+			requireTransaction: true,
+			execute: async () => {
+				const created = await internalAdapter.createPaymentIntent({
+					amount: CONFIRMATION_AMOUNT,
+					currency: Currency.KES,
+					phone_number: phoneNumber,
+					customer_id: customerId,
+					provider: PaymentProviders.DARAJA,
+					description: `KES 1 to confirm the M-PESA number ${maskPhoneNumber(phoneNumber)}`,
+					metadata: {
+						kind: PAYMENT_METHOD_CONFIRMATION_KIND,
+						customer_portal_session_id: portal.sessionId,
+					},
+				});
+				const confirmed = await internalAdapter.confirmPaymentIntent(
+					created.id,
+				);
+				if (!confirmed) {
+					throw new Error(
+						`Payment intent ${created.id} left REQUIRES_CONFIRMATION before the portal confirmed it`,
+					);
+				}
+				return { created, confirmed };
+			},
+			event: ({ created }) => ({
+				type: EventsEnum.PAYMENT_INTENT_CREATED,
+				data: { payment_intent: created },
+				object_type: "payment_intent",
+				object_id: created.id,
+				api_version: ctx.context.version,
+				request_id: requestId,
+				idempotency_key: generateEventIdempotencyKey(
+					EventsEnum.PAYMENT_INTENT_CREATED,
+					created.id,
+				),
+			}),
+			afterEvent: async ({ result: { created, confirmed }, event }) => {
+				await internalAdapter.createAuditLog({
+					action: AuditAction.CREATE,
+					actor_type: AuditActor.API,
+					actor_id: portal.sessionId,
+					object_type: "payment_intent",
+					object_id: created.id,
+					changes: { after: created },
+					api_version: event.api_version,
+					metadata: {
+						request_id: requestId ?? null,
+						customer_id: customerId,
+						customer_portal_action: "payment_method.confirm",
+					},
+				});
+				await internalAdapter.createEvent({
+					type: EventsEnum.PAYMENT_INTENT_UPDATED,
+					data: {
+						payment_intent: confirmed,
+						previous_attributes: { status: created.status },
+					},
+					object_type: "payment_intent",
+					object_id: confirmed.id,
+					api_version: ctx.context.version,
+					request_id: requestId,
+					idempotency_key: generateEventIdempotencyKey(
+						EventsEnum.PAYMENT_INTENT_UPDATED,
+						`${confirmed.id}:confirmed`,
+					),
+				});
+			},
+		},
+	);
+
+	await initiateProviderPaymentOrFail(ctx.context, queues, result.confirmed, {
+		beforeEnqueue: () =>
+			consumeStkPromptAllowance(ctx.context, {
+				paymentLinkId: customerId,
+				phoneNumber,
+				testClockId: result.confirmed.test_clock_id ?? null,
+			}),
+	});
+
+	return confirmationBody(result.confirmed.id, phoneNumber);
+};
+
+export const addPortalPaymentMethod = async (
+	ctx: PortalRouteContext,
+	portal: PortalSession,
+	body: { phone_number?: string },
+): Promise<PortalAddPaymentMethodResult> => {
+	const phoneNumber = requirePaymentPhoneNumber(body);
+	const saved =
+		await ctx.context.internalAdapter.findPaymentMethodByCustomerPhone(
+			portal.customer.id,
+			phoneNumber,
+		);
+	if (saved) {
+		return {
+			status: 201,
+			body: await commitDefaultChange(ctx, portal, "", {
+				phoneNumber,
+				portalAction: "payment_method.create",
+			}),
+		};
+	}
+	return {
+		status: 202,
+		body: await requestPhoneConfirmation(ctx, portal, phoneNumber),
+	};
+};
+
+export const completePaymentMethodConfirmation = async (
+	ctx: PortalRouteContext,
+	paymentIntentId: string,
+): Promise<void> => {
+	const { internalAdapter } = ctx.context;
+	const intent = await internalAdapter.findPaymentIntentById(paymentIntentId);
+	if (
+		!intent ||
+		intent.status !== PaymentIntentStatus.SUCCEEDED ||
+		intent.metadata?.kind !== PAYMENT_METHOD_CONFIRMATION_KIND
+	) {
+		return;
+	}
+	const customer = await internalAdapter.findCustomerById(intent.customer_id);
+	if (!customer || customer.deleted_at !== null) return;
+	const sessionId = intent.metadata.customer_portal_session_id;
+	await commitDefaultChange(
+		ctx,
+		{
+			sessionId: typeof sessionId === "string" ? sessionId : intent.id,
+			customer,
+		},
+		"",
+		{
+			phoneNumber: intent.phone_number,
+			portalAction: "payment_method.confirm",
+		},
+	);
+};

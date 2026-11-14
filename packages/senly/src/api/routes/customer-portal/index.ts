@@ -16,7 +16,6 @@ import {
 	serviceUnavailableResponse,
 } from "@/core/api/utils/openapi-responses";
 import {
-	addPortalPaymentMethod,
 	cancelPortalSubscription,
 	listPortalInvoices,
 	listPortalPaymentMethods,
@@ -27,6 +26,7 @@ import {
 	resumePortalSubscription,
 	setPortalDefaultPaymentMethod,
 } from "@/core/customer-portal/actions";
+import { addPortalPaymentMethod } from "@/core/customer-portal/payment-method-confirmation";
 import {
 	createPortalSession,
 	requirePortalSession,
@@ -42,6 +42,7 @@ import {
 	customerPortalInvoicePayRequestSchema,
 	customerPortalInvoiceRequestSchema,
 	customerPortalPaymentAttemptResponseSchema,
+	customerPortalPaymentMethodConfirmationResponseSchema,
 	customerPortalPaymentMethodCreateRequestSchema,
 	customerPortalPaymentMethodRequestSchema,
 	customerPortalPaymentMethodResponseSchema,
@@ -530,28 +531,39 @@ export const createCustomerPortalPaymentMethod = (rateLimiter: RateLimiters) =>
 					summary: "Add an M-PESA number",
 					tags: [TAG],
 					description:
-						"Save an M-PESA number and make it the customer's default. Subscriptions charged automatically move to the new number. A number already saved becomes the default again.",
+						"Add an M-PESA number. A number already saved becomes the default again at once. A new number gets a KES 1 STK push that the phone owner approves. Subscriptions charged automatically keep their current number until the approval, then move to the new number, which becomes the default. GET /customer_portal/:token/payment_methods lists the number once approved.",
 					parameters: [tokenParameter],
 					responses: {
 						"201": {
-							description: "M-PESA number saved as the default",
+							description: "Saved M-PESA number made the default",
 							headers: { ...commonHeaders },
 							content: inline(customerPortalPaymentMethodResponseSchema),
+						},
+						"202": {
+							description: "KES 1 STK push sent to the new number",
+							headers: { ...commonHeaders },
+							content: inline(
+								customerPortalPaymentMethodConfirmationResponseSchema,
+							),
 						},
 						"400": errorResponse("The phone number is missing or invalid", [
 							"PHONE_NUMBER_REQUIRED",
 							"INVALID_PHONE_NUMBER",
 						]),
 						...tokenErrors,
+						"429": paymentPromptLimitResponse,
 					},
 				}),
 			},
 		},
 		async (ctx) => {
 			const portal = await requirePortalSession(ctx, ctx.params.token);
-			return ctx.json(await addPortalPaymentMethod(ctx, portal, ctx.body), {
-				status: 201,
-			});
+			const { status, body } = await addPortalPaymentMethod(
+				ctx,
+				portal,
+				ctx.body,
+			);
+			return ctx.json(body, { status });
 		},
 	);
 
