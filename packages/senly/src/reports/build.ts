@@ -42,6 +42,10 @@ const ID_CHUNK = 2_000;
 const BULK_LIMIT = 100_000;
 const LINE_SCAN_FACTOR = 4;
 const DAY_SECONDS = 86_400;
+const FIXED_PERIOD_SECONDS: Partial<Record<ReportInterval, number>> = {
+	day: DAY_SECONDS,
+	week: 7 * DAY_SECONDS,
+};
 const COUNTED_INVOICE_STATUSES = [
 	InvoiceStatus.OPEN,
 	InvoiceStatus.PAID,
@@ -692,37 +696,57 @@ export const buildChurnReport = async (
 	};
 };
 
-const ledgerSums = async (
+type PeriodSums = Array<Map<string, number>>;
+
+const sumsByPeriod = async (
 	ops: AdapterOperations,
-	period: ReportPeriod,
-	direction: LedgerDirection,
-): Promise<Partial<Record<LedgerAccount, number>>> => {
-	const rows = await ops.sumBy("ledger_entries", "account", "amount", [
-		{ field: "direction", value: direction },
-		{
-			field: "created_at",
-			value: new Date(period.start * 1000),
-			operator: "gte",
-		},
-		{ field: "created_at", value: new Date(period.end * 1000), operator: "lt" },
-	]);
-	return Object.fromEntries(rows.map(({ key, sum }) => [key, Number(sum)]));
+	range: ReportRange,
+	input: {
+		model: "ledger_entries" | "invoices";
+		groupBy: string;
+		field: string;
+		at: string;
+		where: Where[];
+	},
+): Promise<PeriodSums> => {
+	const sums: PeriodSums = range.periods.map(() => new Map());
+	const within = (start: number, end: number): Where[] => [
+		...input.where,
+		{ field: input.at, value: new Date(start * 1000), operator: "gte" },
+		{ field: input.at, value: new Date(end * 1000), operator: "lt" },
+	];
+	const width = FIXED_PERIOD_SECONDS[range.interval];
+	if (width === undefined) {
+		for (const [index, period] of range.periods.entries()) {
+			for (const { key, sum } of await ops.sumBy(
+				input.model,
+				input.groupBy,
+				input.field,
+				within(period.start, period.end),
+			)) {
+				sums[index]!.set(String(key), Number(sum));
+			}
+		}
+		return sums;
+	}
+	const rows = await ops.sumByBucket(
+		input.model,
+		input.groupBy,
+		input.field,
+		{ field: input.at, origin: range.start, width },
+		within(range.start, range.end),
+	);
+	for (const { key, bucket, sum } of rows) {
+		sums[bucket]?.set(String(key), Number(sum));
+	}
+	return sums;
 };
 
-const invoiceSum = async (
-	ops: AdapterOperations,
-	period: ReportPeriod,
-	field: "total" | "amount_due",
-	at: "finalized_at" | "marked_uncollectible_at",
-	where: Where[],
-): Promise<number> =>
-	(
-		await ops.sumBy("invoices", "currency", field, [
-			...where,
-			{ field: at, value: new Date(period.start * 1000), operator: "gte" },
-			{ field: at, value: new Date(period.end * 1000), operator: "lt" },
-		])
-	).reduce((total, row) => total + Number(row.sum), 0);
+const total = (sums: Map<string, number> | undefined): number => {
+	let result = 0;
+	for (const sum of sums?.values() ?? []) result += sum;
+	return result;
+};
 
 export const buildRevenueReport = async (
 	adapter: DBAdapter,
@@ -731,31 +755,49 @@ export const buildRevenueReport = async (
 ): Promise<RevenueReportResponse> => {
 	const range = resolveRange(query, nowSeconds);
 	const ops = getAdapterOperations(adapter);
-	const data: RevenueReportResponse["data"] = [];
-	for (const period of range.periods) {
-		const debits = await ledgerSums(ops, period, LedgerDirection.DEBIT);
-		const credits = await ledgerSums(ops, period, LedgerDirection.CREDIT);
-		const net = (account: LedgerAccount) =>
-			(credits[account] ?? 0) - (debits[account] ?? 0);
-		data.push({
-			period_start: period.start,
-			period_end: period.end,
-			payments_collected: debits[LedgerAccount.MPESA_CLEARING] ?? 0,
-			refunded: credits[LedgerAccount.MPESA_CLEARING] ?? 0,
-			net_revenue: net(LedgerAccount.REVENUE),
-			vat_collected: net(LedgerAccount.VAT_PAYABLE),
-			invoiced: await invoiceSum(ops, period, "total", "finalized_at", [
-				{ field: "status", value: InvoiceStatus.VOID, operator: "ne" },
-			]),
-			uncollectible: await invoiceSum(
-				ops,
-				period,
-				"amount_due",
-				"marked_uncollectible_at",
-				[],
-			),
+	const ledger = (direction: LedgerDirection) =>
+		sumsByPeriod(ops, range, {
+			model: "ledger_entries",
+			groupBy: "account",
+			field: "amount",
+			at: "created_at",
+			where: [{ field: "direction", value: direction }],
 		});
-	}
+	const debits = await ledger(LedgerDirection.DEBIT);
+	const credits = await ledger(LedgerDirection.CREDIT);
+	const invoiced = await sumsByPeriod(ops, range, {
+		model: "invoices",
+		groupBy: "currency",
+		field: "total",
+		at: "finalized_at",
+		where: [{ field: "status", value: InvoiceStatus.VOID, operator: "ne" }],
+	});
+	const uncollectible = await sumsByPeriod(ops, range, {
+		model: "invoices",
+		groupBy: "currency",
+		field: "amount_due",
+		at: "marked_uncollectible_at",
+		where: [],
+	});
+	const data: RevenueReportResponse["data"] = range.periods.map(
+		(period, index) => {
+			const debit = (account: LedgerAccount) =>
+				debits[index]?.get(account) ?? 0;
+			const credit = (account: LedgerAccount) =>
+				credits[index]?.get(account) ?? 0;
+			const net = (account: LedgerAccount) => credit(account) - debit(account);
+			return {
+				period_start: period.start,
+				period_end: period.end,
+				payments_collected: debit(LedgerAccount.MPESA_CLEARING),
+				refunded: credit(LedgerAccount.MPESA_CLEARING),
+				net_revenue: net(LedgerAccount.REVENUE),
+				vat_collected: net(LedgerAccount.VAT_PAYABLE),
+				invoiced: total(invoiced[index]),
+				uncollectible: total(uncollectible[index]),
+			};
+		},
+	);
 	return {
 		object: "revenue_report",
 		currency: "KES",

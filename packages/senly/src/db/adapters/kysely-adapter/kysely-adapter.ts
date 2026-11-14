@@ -536,6 +536,33 @@ export const kyselyAdapter = (
 					}));
 				},
 
+				async sumByBucket({ model, where, groupBy, field, bucket }) {
+					const groupByField = getFieldName({ model, field: groupBy });
+					const sumField = getFieldName({ model, field });
+					const bucketField = getFieldName({ model, field: bucket.field });
+					const index = sql<number>`floor((extract(epoch from ${sql.ref(bucketField)}) - ${sql.lit(bucket.origin)}) / ${sql.lit(bucket.width)})::bigint`;
+
+					const res = await applyWhereToSelect(
+						db.selectFrom(model),
+						model,
+						where,
+						getFieldName,
+					)
+						.select([
+							groupByField,
+							index.as("bucket"),
+							db.fn.sum(sumField).as("sum"),
+						])
+						.groupBy([groupByField, index])
+						.execute();
+
+					return res.map((r: Record<string, unknown>) => ({
+						key: r[groupByField] as string | number,
+						bucket: Number(r.bucket),
+						sum: r.sum as number | string | bigint | null,
+					}));
+				},
+
 				async sumEach({ sums }) {
 					if (sums.length === 0) return [];
 					const row = await db

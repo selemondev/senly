@@ -28,6 +28,8 @@ export type Where = {
 
 export type RequiredWhere = Required<Where>;
 
+export type SumBucket = { field: string; origin: number; width: number };
+
 export type KyselyDatabaseType = "postgres";
 
 export type DBTransactionAdapter<Options extends SenlyOptions = SenlyOptions> =
@@ -101,6 +103,14 @@ export type DBAdapter<Options extends SenlyOptions = SenlyOptions> = {
 		groupBy: string;
 		field: string;
 	}) => Promise<Array<{ key: string | number; sum: number }>>;
+
+	sumByBucket: <M extends ModelName>(data: {
+		model: M;
+		where?: Where[];
+		groupBy: string;
+		field: string;
+		bucket: SumBucket;
+	}) => Promise<Array<{ key: string | number; bucket: number; sum: number }>>;
 
 	/** `SUM(field)` of each entry, in entry order, read by one statement; `0` when no row matches. */
 	sumEach: (data: {

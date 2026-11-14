@@ -171,6 +171,21 @@ export const createAdapterFactory =
 				return groups.map(({ key, sum }) => ({ key, sum: sumToNumber(sum) }));
 			},
 
+			sumByBucket: async ({ model, where, groupBy, field, bucket }) => {
+				const groups = await adapterInstance.sumByBucket({
+					model,
+					where: where ? normalizeWhere(where) : undefined,
+					groupBy,
+					field,
+					bucket,
+				});
+				return groups.map((group) => ({
+					key: group.key,
+					bucket: group.bucket,
+					sum: sumToNumber(group.sum),
+				}));
+			},
+
 			sumEach: async ({ sums }) => {
 				const totals = await adapterInstance.sumEach({
 					sums: sums.map(({ model, field, where }) => ({
