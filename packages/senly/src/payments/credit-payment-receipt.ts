@@ -160,8 +160,9 @@ export const findStkPaymentIntentForReceipt = async (
 			});
 			const matched = receiptNumber
 				? receiptNumber === receipt.provider_transaction_id
-				: stkAccountReference({ id: String(candidate.id) }) ===
-						receipt.payment_reference &&
+				: stkAccountReference({
+						id: String(candidate.id),
+					}).toLowerCase() === receipt.payment_reference.toLowerCase() &&
 					(candidate.completed_at ?? candidate.updated_at) >= lookbackFrom &&
 					receiptPayerFitsIntentPhone(
 						receipt,
