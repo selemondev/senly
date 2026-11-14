@@ -18,6 +18,7 @@ const row = (tail: number, patch: Partial<PayoutRow> = {}): PayoutRow => ({
 	amount: 150_000,
 	currency: "KES",
 	status: "PENDING",
+	from_balance: false,
 	phone_number: "254712345678",
 	receiver_party_public_name: null,
 	originator_conversation_id: `orig-${tail}`,
