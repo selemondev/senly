@@ -62,6 +62,7 @@ export const CheckoutSessionCreateRequestSchema = z
 		checkout: CheckoutLinkConfigSchema.optional(),
 		trial_period_days: z.number().int().min(1).max(730).optional(),
 		allow_promotion_codes: z.boolean().optional(),
+		expires_in_minutes: z.number().int().min(5).max(10080).optional(),
 		discounts: z
 			.array(z.object({ discount_id: DiscountIdSchema }))
 			.max(1)

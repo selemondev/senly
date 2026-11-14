@@ -93,6 +93,7 @@ export const createCheckoutSessionRecord = async (
 		payment_method_id?: string;
 		allow_promotion_codes: boolean;
 		trial_period_days: number | null;
+		expires_in_minutes?: number | null;
 		discount_id: string | null;
 		payment_link_id: string | null;
 		metadata: Metadata;
@@ -127,6 +128,7 @@ export const createCheckoutSessionRecord = async (
 					checkout: input.checkout,
 					allow_promotion_codes: input.allow_promotion_codes,
 					trial_period_days: input.trial_period_days ?? undefined,
+					expires_in_minutes: input.expires_in_minutes ?? undefined,
 					discount_id: input.discount_id,
 					payment_link_id: input.payment_link_id,
 				});

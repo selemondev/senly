@@ -15813,6 +15813,7 @@ export const createInternalAdapter = (
 			payment_method_id?: string;
 			metadata?: Metadata;
 			trial_period_days?: number;
+			expires_in_minutes?: number;
 			allow_promotion_codes?: boolean;
 			discount_id?: string | null;
 			payment_link_id?: string | null;
@@ -15821,7 +15822,9 @@ export const createInternalAdapter = (
 				path?: string;
 			};
 		}) => {
-			const expires_at = addDaysToDate(now(), 1);
+			const expires_at = session.expires_in_minutes
+				? new Date(now().getTime() + session.expires_in_minutes * 60_000)
+				: addDaysToDate(now(), 1);
 			const publicToken = session.checkout
 				? generateCheckoutSessionPublicToken()
 				: null;

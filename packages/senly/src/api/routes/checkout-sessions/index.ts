@@ -566,6 +566,13 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 											description:
 												"Lets the buyer apply a promotion code with POST /checkout/sessions/public/{token}/discount. Defaults to false.",
 										},
+										expires_in_minutes: {
+											type: "integer",
+											minimum: 5,
+											maximum: 10080,
+											description:
+												"Minutes the session stays open, from 5 to 10,080. Defaults to 1,440 (1 day). The response's expires_at shows the end time.",
+										},
 										discounts: {
 											type: "array",
 											maxItems: 1,
@@ -709,6 +716,7 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 				checkout,
 				trial_period_days,
 				allow_promotion_codes,
+				expires_in_minutes,
 				discounts,
 			} = ctx.body;
 
@@ -738,6 +746,7 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 				checkout: checkout ?? null,
 				trial_period_days: trial_period_days ?? null,
 				allow_promotion_codes: allow_promotion_codes ?? false,
+				expires_in_minutes: expires_in_minutes ?? null,
 				discounts: discounts ?? null,
 			});
 
@@ -933,6 +942,7 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 							payment_method_id,
 							allow_promotion_codes: allow_promotion_codes ?? false,
 							trial_period_days: trial_period_days ?? null,
+							expires_in_minutes: expires_in_minutes ?? null,
 							discount_id: presetDiscountId,
 							payment_link_id: null,
 							metadata: metadata ?? {},
