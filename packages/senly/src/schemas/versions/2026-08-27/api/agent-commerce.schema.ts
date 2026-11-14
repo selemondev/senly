@@ -242,7 +242,7 @@ export const agentOrderCreateRequestSchema = z.object({
 
 export const agentOrderApproveRequestSchema = z.object({
 	approved_by_type: z.literal("human"),
-	approved_by_id: z.string().min(1).max(255),
+	approved_by_id: z.string().trim().toLowerCase().min(1).max(255),
 	metadata: MetadataSchema.optional(),
 });
 

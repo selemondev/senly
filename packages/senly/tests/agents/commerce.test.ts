@@ -166,6 +166,25 @@ describe("agent authorization policy", () => {
 		).toThrow();
 	});
 
+	test("reads approver ids trimmed and in lower case", () => {
+		const parse = (approved_by_id: string) =>
+			agentOrderApproveRequestSchema.parse({
+				approved_by_type: "human",
+				approved_by_id,
+			}).approved_by_id;
+
+		expect(parse("Alice")).toBe("alice");
+		expect(parse("  alice  ")).toBe("alice");
+		expect(parse("ALICE")).toBe(parse("alice"));
+		expect(() => parse("   ")).toThrow();
+		expect(() =>
+			agentOrderApproveRequestSchema.parse({
+				approved_by_type: "human",
+				approved_by_id: "a".repeat(256),
+			}),
+		).toThrow();
+	});
+
 	test("counts distinct attestations before approval and supports rejection or expiry", () => {
 		const order = {
 			status: AgentOrderStatus.REQUIRES_APPROVAL,
