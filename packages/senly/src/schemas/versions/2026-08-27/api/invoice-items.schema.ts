@@ -6,6 +6,7 @@ import { publicIdSchema } from "@/core/utils/public-id";
 
 const InvoiceIdSchema = publicIdSchema("in");
 const PriceIdSchema = publicIdSchema("price");
+const DiscountIdSchema = publicIdSchema("di");
 const InvoiceLineItemIdSchema = z
 	.string()
 	.regex(/^il_[1-9]\d*$/, "Expected a numeric invoice line-item ID");
@@ -66,6 +67,7 @@ export const invoiceItemCreateSchema = z
 		quantity: PositiveIntegerSchema.default(1),
 		unit_amount: NonNegativeIntegerSchema,
 		price_id: PriceIdSchema.optional(),
+		discount_id: DiscountIdSchema.optional(),
 		currency: CurrencySchema.default(Currency.KES),
 		invoice_period_start: z.coerce.date().optional(),
 		invoice_period_end: z.coerce.date().optional(),
@@ -79,6 +81,7 @@ export const invoiceItemCreateSchema = z
 export const invoiceItemUpdateSchema = z
 	.object({
 		price_id: PriceIdSchema.nullable().optional(),
+		discount_id: DiscountIdSchema.nullable().optional(),
 		description: z.string().min(1).optional(),
 		quantity: PositiveIntegerSchema.optional(),
 		unit_amount: NonNegativeIntegerSchema.optional(),
@@ -116,6 +119,7 @@ export const invoiceItemsResponseSchema = z.object({
 	object: z.literal("invoice_item"),
 	invoice_id: InvoiceIdSchema,
 	price_id: PriceIdSchema.nullable(),
+	discount_id: DiscountIdSchema.nullable(),
 	description: z.string(),
 	quantity: IntegerSchema,
 	unit_amount: IntegerSchema,
