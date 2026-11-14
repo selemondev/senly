@@ -719,7 +719,11 @@ describe("github deliver job", () => {
 
 		const delivered = updates.find((u) => u.patch.status === "DELIVERED");
 		expect(delivered).toBeDefined();
-		expect(delivered?.currentStatuses).toEqual(["PENDING", "FAILED"]);
+		expect(delivered?.currentStatuses).toEqual([
+			"PENDING",
+			"REVOCATION_REQUIRED",
+			"FAILED",
+		]);
 		expect(delivered?.patch.external_ref).toBe(GITHUB_LOGIN);
 
 		const deliveredEvent = events.find(
