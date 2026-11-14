@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import pkg from "../../package.json" with { type: "json" };
 import { beginRun, cancelError } from "../core/abort";
 import { type CliError, EXIT, toCliError } from "../core/errors";
-import { detectMode, type ModeInput } from "../core/mode";
+import { detectMode, type Mode, type ModeInput } from "../core/mode";
 import { createOutput, flushOutput, type Output } from "../core/output";
 import { createPrompts, type Prompts } from "../core/prompt";
 import {
@@ -31,6 +31,7 @@ import {
 	type OptionsDef,
 	usesAppRuntime,
 } from "./command";
+import { describeCommand } from "./describe";
 import { renderHelp } from "./help";
 import { parseCommand, resolveCommand, unknownCommand } from "./parse";
 
@@ -72,6 +73,9 @@ const scan = (argv: string[]): Scan => {
 	}
 	return found;
 };
+
+const helpColumns = (mode: Mode): number =>
+	mode.stdout.tty ? mode.stdout.columns : Number.POSITIVE_INFINITY;
 
 const blockWrites = (): void => {
 	for (const stream of [process.stdout, process.stderr]) {
@@ -166,7 +170,11 @@ export const runCli = async (
 			return finish(0);
 		}
 		if (globals.help || cmd.run === undefined) {
-			output.print(renderHelp(cmd, [...path], mode.out).trimEnd());
+			if (mode.json) output.document({ ...describeCommand(cmd, [...path]) });
+			else
+				output.print(
+					renderHelp(cmd, [...path], mode.out, helpColumns(mode)).trimEnd(),
+				);
 			return finish(0);
 		}
 		if (path.length > 0) ran = { path, flags: [] };

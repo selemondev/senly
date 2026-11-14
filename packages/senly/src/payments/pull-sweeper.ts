@@ -16,8 +16,11 @@ import type { C2BConfirmationVerificationJobData } from "@/core/types/queues.int
 
 export type PulledRecoveryOutcome = "recovered" | "duplicate" | "unmatched";
 
+export const PULL_MAX_PAGES = 1000;
+
 export interface PulledTransactionsSummary {
 	pages: number;
+	truncated: boolean;
 	transactions: number;
 	recovered: number;
 	duplicates: number;
@@ -44,14 +47,16 @@ export const sweepPulledTransactions = async (
 ): Promise<PulledTransactionsSummary> => {
 	const summary: PulledTransactionsSummary = {
 		pages: 0,
+		truncated: false,
 		transactions: 0,
 		recovered: 0,
 		duplicates: 0,
 		unmatched: 0,
 		errors: 0,
 	};
-	const maxPages = deps.maxPages ?? 20;
+	const maxPages = deps.maxPages ?? PULL_MAX_PAGES;
 	let offset = 0;
+	let exhausted = false;
 
 	for (let page = 0; page < maxPages; page++) {
 		const result = await deps.pullPage(offset);
@@ -64,6 +69,7 @@ export const sweepPulledTransactions = async (
 					{ responseCode: result.response_code, offset, ...summary },
 				);
 			}
+			exhausted = true;
 			break;
 		}
 
@@ -88,12 +94,14 @@ export const sweepPulledTransactions = async (
 		}
 
 		if (deps.pageSize != null && result.total_returned < deps.pageSize) {
+			exhausted = true;
 			break;
 		}
 		offset += result.total_returned;
 	}
 
-	if (summary.pages >= maxPages) {
+	if (!exhausted) {
+		summary.truncated = true;
 		deps.logger?.warn(
 			"Pull sweep: hit the max-pages bound; some transactions may not have been swept this run",
 			{ maxPages, ...summary },
@@ -183,7 +191,7 @@ export const verifyC2BConfirmation = async (
 	};
 	let pulled: ParsedPullTransaction | undefined;
 	try {
-		const maxPages = deps.maxPages ?? 20;
+		const maxPages = deps.maxPages ?? PULL_MAX_PAGES;
 		let offset = 0;
 		for (let page = 0; page < maxPages && !pulled; page++) {
 			const result = await deps.pullPage(window, offset);

@@ -165,6 +165,60 @@ describe("sweepPulledTransactions", () => {
 		});
 		expect(calls).toBe(3);
 		expect(summary.pages).toBe(3);
+		expect(summary.truncated).toBe(true);
+	});
+
+	it("recovers every row of a window spanning more than 20 pages", async () => {
+		const pageSize = 50;
+		const totalRows = pageSize * 45 + 7;
+		const rows = Array.from({ length: totalRows }, (_, i) => `R${i}`);
+		const offsets: number[] = [];
+		const recoveredIds = new Set<string>();
+		const summary = await sweepPulledTransactions({
+			pageSize,
+			pullPage: async (offset) => {
+				offsets.push(offset);
+				const slice = rows.slice(offset, offset + pageSize);
+				return slice.length === 0 ? page([], { empty: true }) : page(slice);
+			},
+			recover: async (t) => {
+				recoveredIds.add(t.transaction_id);
+				return "recovered";
+			},
+		});
+		expect(summary.pages).toBe(46);
+		expect(summary.transactions).toBe(totalRows);
+		expect(summary.recovered).toBe(totalRows);
+		expect(recoveredIds.size).toBe(totalRows);
+		expect(summary.truncated).toBe(false);
+		expect(offsets.at(-1)).toBe(pageSize * 45);
+	});
+
+	it("is not truncated when the feed ends exactly on the page bound", async () => {
+		const pages = [page(["a"]), page(["b"]), page([], { empty: true })];
+		const warnings: string[] = [];
+		const summary = await sweepPulledTransactions({
+			maxPages: 3,
+			pullPage: async () => pages.shift() ?? page([], { empty: true }),
+			recover: async () => "recovered",
+			logger: { warn: (message) => warnings.push(message) },
+		});
+		expect(summary.pages).toBe(3);
+		expect(summary.truncated).toBe(false);
+		expect(warnings).toEqual([]);
+	});
+
+	it("reports truncation and warns when rows remain past the page bound", async () => {
+		const warnings: string[] = [];
+		const summary = await sweepPulledTransactions({
+			maxPages: 2,
+			pullPage: async () => page(["x", "y"]),
+			recover: async () => "recovered",
+			logger: { warn: (message) => warnings.push(message) },
+		});
+		expect(summary.truncated).toBe(true);
+		expect(warnings).toHaveLength(1);
+		expect(warnings[0]).toContain("max-pages bound");
 	});
 });
 

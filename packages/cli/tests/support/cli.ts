@@ -2,6 +2,7 @@ import { vi } from "vitest";
 
 import type { Prompts } from "../../src/core/prompt";
 import type { CliTelemetry } from "../../src/core/telemetry";
+import type { Command } from "../../src/framework/command";
 import { main, runCli } from "../../src/main";
 
 class ExitCalled extends Error {
@@ -10,7 +11,7 @@ class ExitCalled extends Error {
 	}
 }
 
-const AMBIENT = [
+export const AMBIENT_ENV = [
 	"CI",
 	"NO_COLOR",
 	"FORCE_COLOR",
@@ -45,6 +46,7 @@ export interface RunOptions {
 	prompts?: Prompts;
 	telemetry?: CliTelemetry;
 	stdinInput?: boolean;
+	root?: Command;
 }
 
 export const runMain = async (
@@ -69,7 +71,7 @@ export const runMain = async (
 		throw new ExitCalled(Number(code));
 	});
 	const env: NodeJS.ProcessEnv = { ...process.env };
-	for (const name of AMBIENT) delete env[name];
+	for (const name of AMBIENT_ENV) delete env[name];
 	env.SENLY_RUNTIME = process.versions.bun === undefined ? "node" : "bun";
 	for (const [name, value] of Object.entries(options.env ?? {})) {
 		if (value === undefined) delete env[name];
@@ -78,7 +80,7 @@ export const runMain = async (
 	const terminal = options.terminal === true;
 	let code = -1;
 	try {
-		await runCli(main, argv, {
+		await runCli(options.root ?? main, argv, {
 			telemetry: options.telemetry ?? silentTelemetry,
 			prompts: options.prompts,
 			mode: {

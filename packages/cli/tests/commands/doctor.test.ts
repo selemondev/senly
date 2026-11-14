@@ -712,6 +712,31 @@ describe("doctor", () => {
 			]);
 		});
 
+		it("uses only the production host when NODE_ENV is unset", async () => {
+			darajaEnv();
+			delete process.env.NODE_ENV;
+			await billing(`{}`);
+			const urls: string[] = [];
+
+			try {
+				await runChecks({
+					cwd: dir,
+					deps: {
+						fetch: async (input) => {
+							urls.push(String(input));
+							return new Response("denied", { status: 400 });
+						},
+					},
+				});
+			} finally {
+				process.env.NODE_ENV = "test";
+			}
+
+			expect(urls).toEqual([
+				"https://api.safaricom.co.ke/oauth/v1/generate?grant_type=client_credentials",
+			]);
+		});
+
 		it("makes no network call for a missing provider key", async () => {
 			process.env.DARAJA_CONSUMER_KEY = "key";
 			await billing(`{}`);

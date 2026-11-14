@@ -17,6 +17,7 @@ import {
 	parseAgentList,
 	readSavedAgents,
 } from "../../src/commands/agents/targets";
+import { API_EVENTS } from "../../src/commands/trigger-events";
 import { CliError } from "../../src/core/errors";
 import {
 	type CliRun,
@@ -314,9 +315,9 @@ describe("agents", () => {
 
 	it("gives agents trigger commands that pass trigger's own checks", async () => {
 		const skill = await senlySkill("npm");
-		const triggers = [...skill.matchAll(/@senly\/cli trigger ([^`\n]*)/g)].map(
-			(match) => match[1] ?? "",
-		);
+		const triggers = [
+			...skill.matchAll(/@senly\/cli trigger ([^`\n]*)/g),
+		].flatMap((match) => (match[1]?.startsWith("<") ? [] : [match[1] ?? ""]));
 		expect(triggers.length).toBeGreaterThan(0);
 		for (const args of triggers) {
 			const [event] = args.split(" ");
@@ -324,8 +325,10 @@ describe("agents", () => {
 				"payment.succeeded",
 				"payment.failed",
 				"payment.cancelled",
+				...API_EVENTS,
 			]).toContain(event);
-			if (event !== "payment.cancelled") expect(args).toMatch(/--phone \S+/);
+			if (event === "payment.succeeded" || event === "payment.failed")
+				expect(args).toMatch(/--phone \S+/);
 		}
 	});
 });

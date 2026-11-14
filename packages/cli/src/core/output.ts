@@ -6,6 +6,7 @@ import { renderFileDiff } from "./diff";
 import { type CliError, renderError, type Row } from "./errors";
 import type { Mode } from "./mode";
 import { plain } from "./redact";
+import { wrapLine, wrapText } from "./wrap";
 
 export interface Spinner {
 	start(text: string): void;
@@ -85,9 +86,12 @@ export const createOutput = (mode: Mode): Output => {
 			process.stderr,
 			mode.stderr.color ? text : stripVTControlCharacters(text),
 		);
+	const width = mode.stderr.tty
+		? mode.stderr.columns
+		: Number.POSITIVE_INFINITY;
 	const line = (text: string): void => emit(`${text}\n`);
 	const glyphLine = (glyph: string, text: string): void => {
-		const [first = "", ...rest] = text.split("\n");
+		const [first = "", ...rest] = wrapText(text, width - 2);
 		line(`${glyph} ${first}`);
 		for (const more of rest) line(`  ${more}`);
 	};
@@ -97,10 +101,13 @@ export const createOutput = (mode: Mode): Output => {
 		warn: (): string => err.yellow(glyphs.warn),
 		error: (): string => err.red(glyphs.error),
 	};
-	const rowLine = (label: string, value: string, glyph: string): void =>
-		line(
-			`${glyph} ${label.padEnd(Math.max(LABEL_WIDTH, label.length + 2))}${value}`.trimEnd(),
-		);
+	const rowLine = (label: string, value: string, glyph: string): void => {
+		const padded = label.padEnd(Math.max(LABEL_WIDTH, label.length + 2));
+		const room = width - 2 - padded.length;
+		const [first = "", ...rest] = room >= 20 ? wrapLine(value, room) : [value];
+		line(`${glyph} ${padded}${first}`.trimEnd());
+		for (const more of rest) line(`  ${" ".repeat(padded.length)}${more}`);
+	};
 
 	const spinner = (): Spinner => {
 		const animate = mode.stderr.tty && mode.stderr.color && !mode.ci && !quiet;
@@ -108,8 +115,10 @@ export const createOutput = (mode: Mode): Output => {
 		let frame = 0;
 		let text = "";
 		const draw = (): void => {
+			const room = Math.max(1, width - 2);
+			const shown = text.length > room ? `${text.slice(0, room - 1)}…` : text;
 			emit(
-				`\r\u001B[2K${err.cyan(FRAMES[frame++ % FRAMES.length] ?? "")} ${text}`,
+				`\r\u001B[2K${err.cyan(FRAMES[frame++ % FRAMES.length] ?? "")} ${shown}`,
 			);
 		};
 		const halt = (): void => {
@@ -151,7 +160,7 @@ export const createOutput = (mode: Mode): Output => {
 		mode,
 		json,
 		progress: (text) => {
-			if (!quiet) line(text);
+			if (!quiet) for (const row of wrapText(text, width)) line(row);
 		},
 		success: (text) => {
 			if (!quiet) glyphLine(tones.ok(), text);
@@ -159,7 +168,7 @@ export const createOutput = (mode: Mode): Output => {
 		warn: (text) => glyphLine(tones.warn(), text),
 		error: (text) => glyphLine(tones.error(), text),
 		info: (text) => {
-			if (!quiet) for (const row of text.split("\n")) line(`  ${row}`);
+			if (!quiet) for (const row of wrapText(text, width - 2)) line(`  ${row}`);
 		},
 		blank: () => {
 			if (!quiet) line("");
@@ -175,7 +184,7 @@ export const createOutput = (mode: Mode): Output => {
 		note: (body, title) => {
 			if (quiet) return;
 			if (title !== undefined) line(err.bold(title));
-			for (const row of body.split("\n")) line(`  ${row}`);
+			for (const row of wrapText(body, width - 2)) line(`  ${row}`);
 		},
 		command: (text, label) => {
 			if (quiet) return;

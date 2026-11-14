@@ -38,6 +38,7 @@
     "lint": "oxlint .",
     "check-types": "tsc --noEmit --emitDeclarationOnly false --project tsconfig.json && tsc --noEmit --project tsconfig.tests.json",
     "test": "vitest run --config ../../vitest.config.ts tests",
+    "generate:skill": "bun scripts/generate-skill.ts",
     "pack:dry-run": "bun pm pack --dry-run",
     "prepack": "bun run build"
   },

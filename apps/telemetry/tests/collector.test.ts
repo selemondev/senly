@@ -255,6 +255,42 @@ describe("POST /v1/events", () => {
 		expect(logged).not.toContain("SecretAgent");
 	});
 
+	it("answers 503 with a JSON body and stores no row of a batch whose second write fails", async () => {
+		sqlite.exec(`CREATE TRIGGER fail_boot BEFORE INSERT ON events
+			WHEN NEW.event = 'core.boot'
+			BEGIN SELECT RAISE(ABORT, 'database is unavailable'); END`);
+
+		const response = await post(
+			JSON.stringify({ events: [cliEvent(), bootEvent()] }),
+		);
+
+		expect(response.status).toBe(503);
+		expect(response.headers.get("content-type")).toContain("application/json");
+		expect(await response.json()).toEqual({ error: "storage_unavailable" });
+		expect(rows()).toHaveLength(0);
+	});
+
+	it("accepts and stores a valid batch sent after a failed write", async () => {
+		sqlite.exec(`CREATE TRIGGER fail_boot BEFORE INSERT ON events
+			WHEN NEW.event = 'core.boot'
+			BEGIN SELECT RAISE(ABORT, 'database is unavailable'); END`);
+		const failed = await post(
+			JSON.stringify({ events: [cliEvent(), bootEvent()] }),
+		);
+		expect(failed.status).toBe(503);
+		sqlite.exec("DROP TRIGGER fail_boot");
+
+		const response = await post(
+			JSON.stringify({ events: [cliEvent(), bootEvent()] }),
+		);
+
+		expect(response.status).toBe(202);
+		expect(rows()).toHaveLength(2);
+		expect(
+			sqlite.prepare("SELECT event FROM events ORDER BY id").all(),
+		).toEqual([{ event: "cli.command" }, { event: "core.boot" }]);
+	});
+
 	it("answers 405 for other methods on the events route", async () => {
 		const response = await worker.fetch(
 			new Request("https://telemetry.senly.app/v1/events"),
