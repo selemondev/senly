@@ -95,7 +95,7 @@ export default defineCommand({
 			args,
 			output,
 			passthrough,
-			async ({ database, plan, next, rerun }) => {
+			async ({ database, query, plan, next, rerun }) => {
 				const dryRun = args["dry-run"];
 				const summary = (applied: number) => ({
 					upToDate: plan.upToDate,
@@ -132,20 +132,16 @@ export default defineCommand({
 				applying.start(
 					`Applying ${count} ${count === 1 ? "change" : "changes"}`,
 				);
-				await database
-					.withConnection((query) =>
-						applyPlan(
-							database.dialect,
-							query,
-							plan.session,
-							plan.statements,
-							rerun(),
-						),
-					)
-					.catch((error: unknown) => {
-						applying.error("Migration stopped");
-						throw error;
-					});
+				await applyPlan(
+					database.dialect,
+					query,
+					plan.session,
+					plan.statements,
+					rerun(),
+				).catch((error: unknown) => {
+					applying.error("Migration stopped");
+					throw error;
+				});
 				applying.stop(`${count} ${count === 1 ? "change" : "changes"} applied`);
 				output.result(summary(count));
 				output.outro("Database updated");

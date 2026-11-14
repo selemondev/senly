@@ -7,6 +7,7 @@ import {
 	type MigrationPlan,
 	type MigrationRefusal,
 	type PlannedStatement,
+	type QueryFn,
 	REGISTRY_TABLE,
 } from "@senly/schema/engine";
 
@@ -17,6 +18,7 @@ import { detectProject, runCommand } from "../core/project";
 import { cli, quote } from "../core/runner";
 import { noteRun } from "../core/telemetry";
 import { type Database, openDatabase } from "./database";
+import { withMigrationLock } from "./migration-lock";
 
 export interface MigrationArgs {
 	json: boolean;
@@ -30,6 +32,7 @@ export interface MigrationContext {
 	cwd: string;
 	loaded: LoadedConfig;
 	database: Database;
+	query: QueryFn;
 	plan: MigrationPlan;
 	next: string[];
 	rerun: (...extra: string[]) => string;
@@ -172,12 +175,12 @@ export const withMigrationPlan = async <T>(
 	}
 
 	const database = await openDatabase(loaded.instance.options.database, shown);
-	try {
+	const plan = async (query: QueryFn): Promise<T> => {
 		const reading = output.spinner();
 		reading.start("Reading the database");
 		const live = await introspect({
 			dialect: database.dialect,
-			query: database.query,
+			query,
 		}).catch((error: unknown) => {
 			reading.clear();
 			throw new CliError({
@@ -188,7 +191,7 @@ export const withMigrationPlan = async <T>(
 			});
 		});
 		reading.stop("Read the database");
-		const plan = (acceptDataLoss: boolean): MigrationPlan =>
+		const diff = (acceptDataLoss: boolean): MigrationPlan =>
 			diffSchema({
 				schema: loaded.instance.$schema,
 				live,
@@ -196,12 +199,26 @@ export const withMigrationPlan = async <T>(
 				acceptDataLoss,
 			});
 		const acceptDataLoss = args["accept-data-loss"];
-		const planned = plan(acceptDataLoss);
+		const planned = diff(acceptDataLoss);
 		if (planned.refusals.length > 0) {
-			const acceptable = !acceptDataLoss && plan(true).refusals.length === 0;
+			const acceptable = !acceptDataLoss && diff(true).refusals.length === 0;
 			throw refuse(output, planned.refusals, acceptable, shown, rerun);
 		}
-		return await fn({ cwd, loaded, database, plan: planned, next, rerun });
+		return await fn({
+			cwd,
+			loaded,
+			database,
+			query,
+			plan: planned,
+			next,
+			rerun,
+		});
+	};
+	try {
+		if (command !== "migrate") return await plan(database.query);
+		return await database.withConnection((query) =>
+			withMigrationLock(database.dialect, query, rerun(), () => plan(query)),
+		);
 	} finally {
 		await database.close().catch(() => undefined);
 	}

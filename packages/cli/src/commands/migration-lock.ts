@@ -1,0 +1,53 @@
+import type { QueryFn } from "@senly/schema/engine";
+
+import { CliError, EXIT } from "../core/errors";
+import type { SqlDialect } from "./database";
+
+const POSTGRES_KEY = "7260581940251";
+
+const MYSQL_NAME = "senly_migrate";
+
+const STATEMENTS: Record<SqlDialect, { acquire: string; release: string }> = {
+	postgres: {
+		acquire: `select pg_try_advisory_lock(${POSTGRES_KEY}) as locked`,
+		release: `select pg_advisory_unlock(${POSTGRES_KEY}) as released`,
+	},
+	mysql: {
+		acquire: `select get_lock('${MYSQL_NAME}', 0) as locked`,
+		release: `select release_lock('${MYSQL_NAME}') as released`,
+	},
+};
+
+const isTaken = (value: unknown): boolean =>
+	value === true || value === 1 || value === "1" || value === "t";
+
+export const withMigrationLock = async <T>(
+	dialect: SqlDialect,
+	query: QueryFn,
+	rerun: string,
+	fn: () => Promise<T>,
+): Promise<T> => {
+	const statements = STATEMENTS[dialect];
+	const result = await query(statements.acquire).catch((error: unknown) => {
+		throw new CliError({
+			code: "DATABASE_UNREACHABLE",
+			message: "Couldn't lock the database for the migration",
+			why: error instanceof Error ? error.message : String(error),
+			fix: "check the database connection, then run the command again",
+		});
+	});
+	if (!isTaken(result.rows[0]?.locked)) {
+		throw new CliError({
+			code: "MIGRATION_RUNNING",
+			message: "Another migration is running",
+			why: "Another migrate run holds the database lock, so this run changed nothing.",
+			fix: `wait for the other run to finish, then run ${rerun}`,
+			exit: EXIT.refused,
+		});
+	}
+	try {
+		return await fn();
+	} finally {
+		await query(statements.release).catch(() => undefined);
+	}
+};
