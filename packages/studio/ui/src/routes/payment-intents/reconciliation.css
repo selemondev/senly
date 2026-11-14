@@ -1,0 +1,22 @@
+.reconciliation {
+	display: flex;
+	flex-direction: column;
+	gap: 16px;
+	min-width: 0;
+}
+
+.reconciliation__summary {
+	margin: 0;
+	max-width: 40rem;
+	font-size: var(--senly-text-base);
+	line-height: var(--senly-leading-base);
+	text-wrap: pretty;
+	overflow-wrap: anywhere;
+}
+
+.reconciliation__actions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+}

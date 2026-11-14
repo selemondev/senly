@@ -514,6 +514,11 @@ type EventDataMap = {
 	[EventsEnum.PAYMENT_INTENT_CANCELED]: {
 		payment_intent: PaymentIntentResponse;
 	};
+	[EventsEnum.PAYMENT_INTENT_REQUIRES_RECONCILIATION]: {
+		payment_intent_id: string;
+		receipt_number: string;
+		holder_payment_intent_id: string;
+	};
 
 	[EventsEnum.REFUND_CREATED]: { refund: RefundResponse };
 	[EventsEnum.REFUND_PROCESSING]: {
@@ -11815,6 +11820,7 @@ export const createInternalAdapter = (
 				last_error?: PaymentError | null;
 				completed_at?: Date;
 				canceled_at?: Date;
+				reconciliation_required_at?: Date | null;
 			},
 		) => {
 			const result = await update(
@@ -11861,6 +11867,7 @@ export const createInternalAdapter = (
 				| {
 						customer_id?: string;
 						status?: PaymentIntentStatus;
+						reconciliation?: boolean;
 				  }
 				| undefined,
 		) => {
@@ -11868,6 +11875,12 @@ export const createInternalAdapter = (
 
 			if (where?.customer_id)
 				filters.push({ field: "customer_id", value: where.customer_id });
+			if (where?.reconciliation)
+				filters.push({
+					field: "reconciliation_required_at",
+					value: null,
+					operator: "ne",
+				});
 			if (where?.status) filters.push({ field: "status", value: where.status });
 			const { rows: results, hasMore } = await cursorPage(
 				"payment_intents",

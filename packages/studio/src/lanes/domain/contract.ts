@@ -75,6 +75,7 @@ export const domainErrorCodeSchema = z.enum([
 	"receipt_already_applied",
 	"receipt_unverified",
 	"receipt_conflicting",
+	"reconciliation_not_required",
 	"unknown_checkout_session",
 	"checkout_session_not_open",
 	"checkout_create_in_progress",
@@ -1292,6 +1293,7 @@ export const paymentIntentSummarySchema = z.object({
 	receiptNumber: z.string().nullable(),
 	failureCode: z.string().nullable().default(null),
 	failureMessage: z.string().nullable(),
+	needsReconciliation: z.boolean().default(false),
 	description: z.string().nullable(),
 	createdAt: z.string(),
 });
@@ -1672,9 +1674,21 @@ export const refundSummarySchema = z.object({
 });
 export type RefundSummary = z.infer<typeof refundSummarySchema>;
 
+export const paymentIntentReconciliationSchema = z.object({
+	receiptNumber: z.string(),
+	holderPaymentIntentId: z.string(),
+	flaggedAt: z.string(),
+	creditedAt: z.string().nullable(),
+	balanceTransactionId: z.string().nullable(),
+});
+export type PaymentIntentReconciliation = z.infer<
+	typeof paymentIntentReconciliationSchema
+>;
+
 export const paymentIntentFullSchema = paymentIntentSummarySchema.extend({
 	subscriptionId: z.string().nullable(),
 	invoiceId: z.string().nullable(),
+	reconciliation: paymentIntentReconciliationSchema.nullable().default(null),
 	providerTransactionId: z.string().nullable(),
 	providerMetadata: z.unknown(),
 	idempotencyKey: z.string().nullable(),
@@ -1799,6 +1813,7 @@ export const paymentIntentListQuerySchema = z
 		endingBefore: paymentIntentIdSchema.optional(),
 		customer: customerIdSchema.optional(),
 		status: paymentIntentStatusSchema.optional(),
+		reconciliation: z.boolean().optional(),
 	})
 	.refine(
 		(query) =>
@@ -1826,6 +1841,7 @@ export const encodePaymentIntentListQuery = (
 	}
 	if (query.customer !== undefined) params.set("customer", query.customer);
 	if (query.status !== undefined) params.set("status", query.status);
+	if (query.reconciliation === true) params.set("reconciliation", "true");
 	return params.toString();
 };
 
@@ -1839,6 +1855,7 @@ export const decodePaymentIntentListQuery = (
 		endingBefore: params.get("ending_before") ?? undefined,
 		customer: params.get("customer") ?? undefined,
 		status: params.get("status") ?? undefined,
+		reconciliation: params.get("reconciliation") === "true" ? true : undefined,
 	});
 };
 
@@ -3792,6 +3809,7 @@ export const domainOpSchema = z.enum([
 	"customers.balance_transactions.create",
 	"payment_intents.list",
 	"payment_intents.get",
+	"payment_intents.credit_balance",
 	"transactions.list",
 	"transactions.get",
 	"receipts.list",

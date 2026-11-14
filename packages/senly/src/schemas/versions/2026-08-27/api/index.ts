@@ -412,6 +412,7 @@ export {
 	paymentIntentCancelRequestSchema,
 	paymentIntentConfirmRequestSchema,
 	paymentIntentCreateRequestSchema,
+	paymentIntentCreditBalanceRequestSchema,
 	paymentIntentListRequestSchema,
 	paymentIntentListResponseSchema,
 	paymentIntentResponseSchema,

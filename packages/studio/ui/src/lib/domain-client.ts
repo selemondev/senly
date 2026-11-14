@@ -299,6 +299,10 @@ export type DomainClient = {
 		id: string,
 		signal?: AbortSignal,
 	): Promise<PaymentIntentDetail>;
+	creditPaymentIntentBalance(
+		id: string,
+		signal?: AbortSignal,
+	): Promise<PaymentIntentDetail>;
 	listTransactions(
 		query: TransactionListQueryInput,
 		signal?: AbortSignal,
@@ -866,6 +870,13 @@ export const createDomainClient = (
 				receiptDetailSchema,
 				signal,
 				{ method: "POST", body: input },
+			),
+		creditPaymentIntentBalance: (id, signal) =>
+			request(
+				`${DOMAIN_LANE_BASE}/payment-intents/${encodeURIComponent(id)}/credit_balance`,
+				paymentIntentDetailSchema,
+				signal,
+				{ method: "POST" },
 			),
 		listPaymentMethods: (query, signal) => {
 			const encoded = encodePaymentMethodListQuery(query);

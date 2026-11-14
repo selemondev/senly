@@ -67,6 +67,7 @@ export const DOMAIN_ERROR_STATUS: Record<DomainErrorCode, number> = {
 	receipt_already_applied: 409,
 	receipt_unverified: 409,
 	receipt_conflicting: 409,
+	reconciliation_not_required: 409,
 	customer_has_no_external_id: 400,
 	write_failed: 500,
 };
@@ -312,6 +313,19 @@ export const RECEIPT_ERROR_CODES: Readonly<Record<string, DomainErrorCode>> = {
 
 export const toReceiptDomainError = (cause: unknown): StudioDomainError =>
 	recodeBySdkCode(cause, RECEIPT_ERROR_CODES);
+
+export const PAYMENT_INTENT_RECONCILIATION_ERROR_CODES: Readonly<
+	Record<string, DomainErrorCode>
+> = {
+	PAYMENT_INTENT_NOT_FOUND: "unknown_payment_intent",
+	PAYMENT_INTENT_RECONCILIATION_NOT_REQUIRED: "reconciliation_not_required",
+	CUSTOMER_NOT_FOUND: "unknown_customer",
+};
+
+export const toPaymentIntentReconciliationDomainError = (
+	cause: unknown,
+): StudioDomainError =>
+	recodeBySdkCode(cause, PAYMENT_INTENT_RECONCILIATION_ERROR_CODES);
 
 export const CREDIT_NOTE_ERROR_CODES: Readonly<
 	Record<string, DomainErrorCode>
