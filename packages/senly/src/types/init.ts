@@ -2,6 +2,7 @@ import type { EmailAdapter } from "@senly/email";
 import type { LoggerOptions } from "@senly/logger";
 import type { ConnectionOptions } from "bullmq";
 
+import type { EmailWriters } from "../emails/writers";
 import type { SenlyAnyPlugin } from "../plugins/types";
 import type { RetentionOptions } from "../retention";
 import type { SenlyTracingOptions } from "../tracing";
@@ -84,6 +85,9 @@ export type SenlyOptions = {
 	retention?: RetentionOptions | undefined;
 
 	email?: EmailAdapter;
+
+	/** Writers that replace the default subject, HTML and text of customer emails, by email type. */
+	emailWriters?: EmailWriters | undefined;
 
 	/** Bucket that stores FILE_DOWNLOADS benefit files. */
 	storage?: StorageAdapter | undefined;
