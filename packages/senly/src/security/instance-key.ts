@@ -37,6 +37,10 @@ const PURPOSES = {
 		salt: INSTANCE_KEY_SALT,
 		info: "senly:c2b-binding",
 	},
+	"license-key-lookup": {
+		salt: INSTANCE_KEY_SALT,
+		info: "senly:license-key-lookup",
+	},
 } as const satisfies Record<string, { salt: string; info: string }>;
 
 type InstanceKeyPurpose = keyof typeof PURPOSES;

@@ -242,6 +242,15 @@ const startSenly = async <Options extends SenlyOptions>(
 		);
 	}
 
+	try {
+		await ctx.internalAdapter.sealLegacyLicenseKeys();
+	} catch (error) {
+		ctx.logger.error(
+			error instanceof Error ? error : new Error(String(error)),
+			{ details: { operation: "seal_legacy_license_keys" } },
+		);
+	}
+
 	void recordCoreBoot(options, runtimeCtx);
 	return ctx as PaymentContext<Options>;
 };

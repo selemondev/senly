@@ -115,7 +115,9 @@ export const createTestDatabase = async (): Promise<TestDatabase> => {
 		});
 		const options = { version: "2026-08-27" } as unknown as SenlyOptions;
 		const adapter = adapterFactory(options) as DBAdapter<SenlyOptions>;
-		const internalAdapter = createInternalAdapter(adapter);
+		const internalAdapter = createInternalAdapter(adapter, {
+			licenseKeySecret: "pg-harness-instance-secret-0123456789abcdef",
+		});
 
 		const reset = async () => {
 			const { rows: tableRows } = await pool.query<{ tablename: string }>(

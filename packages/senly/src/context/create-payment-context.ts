@@ -255,6 +255,7 @@ export const createPaymentContext = async <Options extends SenlyOptions>(
 			defaultBillingTimeZone: options.billingTimeZone,
 			finalizationGraceMs: resolveFinalizationGraceMs(options.metering),
 			calculateLineTax: lineTaxCalculator(options),
+			licenseKeySecret: options.secret,
 		},
 	);
 
