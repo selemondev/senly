@@ -10,13 +10,14 @@ import { describe, expect, it, vi } from "vitest";
 import CustomerPortal, {
 	type CustomerPortalProps,
 } from "../../src/components/portal/CustomerPortal.svelte";
+import { expectNoAxeViolations } from "../a11y";
 import BoundPortalFixture from "./bound-portal-fixture.svelte";
 import {
 	customer,
 	fullProps,
 	invoices,
 	plans,
-	reactTree,
+	renderReact,
 	renderSvelte,
 	tree,
 } from "./fixtures";
@@ -55,12 +56,14 @@ const ignoredMarkup = {
 
 async function expectParity(props: CustomerPortalProps) {
 	const { class: className, ...rest } = props;
-	const react = await reactTree(
+	const reactHost = await renderReact(
 		createElement(ReactCustomerPortal, { ...rest, className } as ReactProps),
-		ignoredMarkup,
 	);
-	const svelte = tree(await renderSvelte(CustomerPortal, props), ignoredMarkup);
-	expect(svelte).toEqual(react);
+	await expectNoAxeViolations(reactHost);
+	const react = tree(reactHost, ignoredMarkup);
+	const svelteHost = await renderSvelte(CustomerPortal, props);
+	expect(tree(svelteHost, ignoredMarkup)).toEqual(react);
+	await expectNoAxeViolations(svelteHost);
 }
 
 describe("CustomerPortal parity", () => {

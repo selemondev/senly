@@ -11,7 +11,7 @@ import {
 	PricingTable,
 	type PricingTableProps,
 } from "../../src/components/usage";
-import { expectSameDom } from "./dom";
+import { expectSameAccessibleDom } from "./dom";
 
 const plans = [
 	{
@@ -40,7 +40,7 @@ const plans = [
 ];
 
 const compare = (props: ReactPricingTableProps & PricingTableProps) =>
-	expectSameDom(createElement(ReactPricingTable, props), () =>
+	expectSameAccessibleDom(createElement(ReactPricingTable, props), () =>
 		h(PricingTable, props),
 	);
 

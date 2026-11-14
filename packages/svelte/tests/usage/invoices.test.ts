@@ -15,6 +15,7 @@ import InvoiceDetail, {
 import InvoiceList, {
 	type InvoiceListProps,
 } from "../../src/components/usage/InvoiceList.svelte";
+import { expectNoAxeViolations } from "../a11y";
 import { domTree, renderReact, renderSvelte } from "./parity";
 
 type ListCase = Omit<InvoiceListProps, "invoices" | "emptyLabel"> & {
@@ -93,9 +94,11 @@ async function listParity(props: ListCase) {
 	const react = await renderReact(
 		createElement(ReactInvoiceList, { ...rest, className }),
 	);
+	await expectNoAxeViolations(react);
 	const svelte = await renderSvelte(InvoiceList, props);
 	expect(domTree(svelte)).toEqual(domTree(react));
 	expect(svelte.textContent).toBe(react.textContent);
+	await expectNoAxeViolations(svelte);
 }
 
 async function detailParity(props: DetailCase) {
@@ -103,9 +106,11 @@ async function detailParity(props: DetailCase) {
 	const react = await renderReact(
 		createElement(ReactInvoiceDetail, { ...rest, className }),
 	);
+	await expectNoAxeViolations(react);
 	const svelte = await renderSvelte(InvoiceDetail, props);
 	expect(domTree(svelte)).toEqual(domTree(react));
 	expect(svelte.textContent).toBe(react.textContent);
+	await expectNoAxeViolations(svelte);
 }
 
 describe("InvoiceList parity", () => {

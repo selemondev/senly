@@ -16,6 +16,7 @@ import type {
 	CheckoutProps,
 	PrepaidCreditsProps,
 } from "../../src/components/checkout";
+import { expectNoAxeViolations } from "../a11y";
 import { cleanup, domTree, renderReact, renderVue } from "./dom";
 
 afterEach(() => {
@@ -50,17 +51,21 @@ const order: SharedCheckoutProps = {
 async function compareCheckout(props: SharedCheckoutProps) {
 	const react = await renderReact(createElement(ReactCheckout, props));
 	const expected = domTree(react);
+	await expectNoAxeViolations(react);
 	cleanup();
 	const vue = await renderVue(() => h(Checkout, props));
 	expect(domTree(vue)).toEqual(expected);
+	await expectNoAxeViolations(vue);
 }
 
 async function comparePrepaid(props: SharedPrepaidCreditsProps) {
 	const react = await renderReact(createElement(ReactPrepaidCredits, props));
 	const expected = domTree(react);
+	await expectNoAxeViolations(react);
 	cleanup();
 	const vue = await renderVue(() => h(PrepaidCredits, props));
 	expect(domTree(vue)).toEqual(expected);
+	await expectNoAxeViolations(vue);
 }
 
 describe("Checkout DOM parity with @senly/react", () => {
@@ -131,11 +136,13 @@ describe("Checkout DOM parity with @senly/react", () => {
 		const react = await renderReact(createElement(ReactCheckout, order));
 		await act(async () => react.querySelector("form")!.requestSubmit());
 		const expected = domTree(react);
+		await expectNoAxeViolations(react);
 		cleanup();
 		const vue = await renderVue(() => h(Checkout, order));
 		vue.querySelector("form")!.requestSubmit();
 		await flushPromises();
 		expect(domTree(vue)).toEqual(expected);
+		await expectNoAxeViolations(vue);
 	});
 });
 

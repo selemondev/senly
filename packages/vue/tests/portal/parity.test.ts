@@ -14,6 +14,7 @@ import {
 	HoldToConfirm,
 	ScrollFadeList,
 } from "../../src/components/portal";
+import { expectNoAxeViolations } from "../a11y";
 import { renderReact, renderVue, serialize } from "./dom";
 
 const noop = () => {};
@@ -156,6 +157,8 @@ async function comparePortal(props: Record<string, unknown>) {
 		} as never),
 	);
 	expect(serialize(vue, exceptions)).toBe(serialize(react, exceptions));
+	await expectNoAxeViolations(react);
+	await expectNoAxeViolations(vue);
 }
 
 describe("CustomerPortal parity", () => {
@@ -181,6 +184,8 @@ describe("CustomerPortal parity", () => {
 			h(CustomerPortal, { customer, title: "Account" }),
 		);
 		expect(serialize(vue)).toBe(serialize(react));
+		await expectNoAxeViolations(react);
+		await expectNoAxeViolations(vue);
 	});
 
 	it.each([
