@@ -49,7 +49,11 @@ import type {
 } from "@/core/api/utils/event-schema";
 import { buildEventData } from "@/core/api/utils/event-schema";
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
-import { openapi, publicIdOpenApi } from "@/core/api/utils/openapi";
+import {
+	idempotencyKeyParameter,
+	openapi,
+	publicIdOpenApi,
+} from "@/core/api/utils/openapi";
 import {
 	errorSchema,
 	internalErrorResponse,
@@ -60,18 +64,21 @@ import {
 } from "@/core/api/utils/openapi-responses";
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { getDurationMs } from "@/core/api/utils/request-timing";
+import { claimRouteIdempotencyKey } from "@/core/api/utils/route-idempotency";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { expireOpenCheckoutSession } from "@/core/checkout/expire-session";
 import { nowUnix, realClock, runWithClock } from "@/core/context/clock";
 import { stripPrefix } from "@/core/db/utils";
-import { violatesConstraint } from "@/core/idempotency";
+import { readIdempotencyKey, violatesConstraint } from "@/core/idempotency";
 import { refuseAmountNotWholeShillings } from "@/core/payments/money-scale";
 import type {
 	AgentAuthorizationPolicyCreateRequest,
 	AgentAuthorizationPolicyListRequest,
+	AgentAuthorizationPolicyResponse,
 	AgentAuthorizationPolicyUpdateRequest,
 	AgentIdentityCreateRequest,
 	AgentIdentityListRequest,
+	AgentIdentityResponse,
 	AgentIdentityUpdateRequest,
 	AgentOrderApprovalListRequest,
 	AgentOrderApproveRequest,
@@ -81,6 +88,7 @@ import type {
 	AgentOrderRejectRequest,
 	AgentQuoteCreateRequest,
 	AgentQuoteListRequest,
+	AgentQuoteResponse,
 } from "@/core/schemas";
 import {
 	agentAuthorizationPolicyCreateRequestSchema,
@@ -187,6 +195,31 @@ const expireAgentOrder = (ctx: AgentRouteContext, order: AgentOrderRecord) =>
 		user_agent: ctx.request?.headers.get("user-agent") ?? undefined,
 	});
 
+const IDEMPOTENCY_CONFLICT_CODES = [
+	"IDEMPOTENCY_IN_PROGRESS",
+	"IDEMPOTENCY_OWNERSHIP_LOST",
+	"IDEMPOTENCY_RECORD_EXPIRED",
+];
+
+const idempotencyReuseResponse = {
+	description: "Idempotency key reused with a different request",
+	headers: { ...commonHeaders },
+	content: {
+		"application/json": {
+			schema: errorSchema("invalid_request_error", ["IDEMPOTENCY_KEY_REUSE"]),
+		},
+	},
+};
+
+const claimAgentCreateIdempotency = async <TResponse>(
+	ctx: Parameters<typeof claimRouteIdempotencyKey>[0],
+	scope: string,
+	request: unknown,
+) =>
+	readIdempotencyKey(ctx)
+		? await claimRouteIdempotencyKey<TResponse>(ctx, { scope, request })
+		: null;
+
 export const createAgentIdentity = (rateLimiter: RateLimiters) =>
 	createPaymentEndpoint(
 		"/agents/identities",
@@ -201,6 +234,7 @@ export const createAgentIdentity = (rateLimiter: RateLimiters) =>
 					summary: "Create an agent identity",
 					tags: ["Agents"],
 					description: "Create an agent identity.",
+					parameters: [idempotencyKeyParameter(false)],
 					responses: {
 						"201": { description: "Created", headers: { ...commonHeaders } },
 						"400": {
@@ -210,7 +244,11 @@ export const createAgentIdentity = (rateLimiter: RateLimiters) =>
 								"application/json": {
 									schema: errorSchema(
 										"invalid_request_error",
-										["VALIDATION_ERROR", "INVALID_JSON"],
+										[
+											"VALIDATION_ERROR",
+											"INVALID_JSON",
+											"IDEMPOTENCY_KEY_TOO_LONG",
+										],
 										{ includeParam: true },
 									),
 								},
@@ -225,11 +263,13 @@ export const createAgentIdentity = (rateLimiter: RateLimiters) =>
 								"application/json": {
 									schema: errorSchema("invalid_request_error", [
 										"AGENT_IDENTITY_ALREADY_EXISTS",
+										...IDEMPOTENCY_CONFLICT_CODES,
 									]),
 								},
 							},
 						},
 						"415": unsupportedMediaTypeResponse,
+						"422": idempotencyReuseResponse,
 						"429": rateLimitResponse,
 						"500": internalErrorResponse,
 						"503": serviceUnavailableResponse,
@@ -240,54 +280,70 @@ export const createAgentIdentity = (rateLimiter: RateLimiters) =>
 		async (ctx) => {
 			const startedAt = realClock.now().getTime();
 			const route = "/agents/identities";
-			const { result, event } = await atomicStateChange(
-				ctx.context.adapter,
-				ctx.context.internalAdapter,
-				{
-					execute: () =>
-						ctx.context.internalAdapter.createAgentIdentity(ctx.body),
-					event: (agentIdentity) => ({
-						type: EventsEnum.AGENT_IDENTITY_CREATED,
-						data: { agent_identity: agentIdentity },
-						object_type: "agent_identity",
-						object_id: agentIdentity.id,
-						api_version: ctx.context.version,
-						request_id: ctx.context.requestId,
-						idempotency_key: generateEventIdempotencyKey(
-							EventsEnum.AGENT_IDENTITY_CREATED,
-							agentIdentity.id,
-						),
-					}),
-					afterEvent: async ({ result, event }) => {
-						await createAgentAuditLog(ctx, {
-							action: AuditAction.CREATE,
+			const idempotency =
+				await claimAgentCreateIdempotency<AgentIdentityResponse>(
+					ctx,
+					"agent_identity.create",
+					ctx.body,
+				);
+			if (idempotency?.replay) {
+				return ctx.json(idempotency.replay.body, {
+					status: idempotency.replay.status ?? 201,
+				});
+			}
+			try {
+				const { result, event } = await atomicStateChange(
+					ctx.context.adapter,
+					ctx.context.internalAdapter,
+					{
+						execute: () =>
+							ctx.context.internalAdapter.createAgentIdentity(ctx.body),
+						event: (agentIdentity) => ({
+							type: EventsEnum.AGENT_IDENTITY_CREATED,
+							data: { agent_identity: agentIdentity },
 							object_type: "agent_identity",
-							object_id: result.id,
-							changes: { after: result },
-							api_version: event.api_version,
+							object_id: agentIdentity.id,
+							api_version: ctx.context.version,
+							request_id: ctx.context.requestId,
+							idempotency_key: generateEventIdempotencyKey(
+								EventsEnum.AGENT_IDENTITY_CREATED,
+								agentIdentity.id,
+							),
+						}),
+						afterEvent: async ({ result, event }) => {
+							await createAgentAuditLog(ctx, {
+								action: AuditAction.CREATE,
+								object_type: "agent_identity",
+								object_id: result.id,
+								changes: { after: result },
+								api_version: event.api_version,
+							});
+							await idempotency?.complete(result, 201);
+						},
+					},
+				);
+
+				await runPostCommitEffects(ctx, {
+					event,
+					scope: "agent.identity.create",
+					task: async () => {
+						emitEvent(ctx.context, {
+							type: "agent_identity.created",
+							data: buildEventData({
+								domain: "agent_identity",
+								action: "created",
+								resource: result,
+								request: getAgentRequestMeta(ctx, route, startedAt, 201),
+								apiEvent: getAgentApiEventMeta(event),
+							}),
 						});
 					},
-				},
-			);
+				});
 
-			await runPostCommitEffects(ctx, {
-				event,
-				scope: "agent.identity.create",
-				task: async () => {
-					emitEvent(ctx.context, {
-						type: "agent_identity.created",
-						data: buildEventData({
-							domain: "agent_identity",
-							action: "created",
-							resource: result,
-							request: getAgentRequestMeta(ctx, route, startedAt, 201),
-							apiEvent: getAgentApiEventMeta(event),
-						}),
-					});
-				},
-			});
-
-			return ctx.json(result, { status: 201 });
+				return ctx.json(result, { status: 201 });
+			} catch (error) {
+				throw idempotency ? await idempotency.fail(error) : error;
+			}
 		},
 	);
 
@@ -607,6 +663,7 @@ export const createAgentAuthorizationPolicy = (rateLimiter: RateLimiters) =>
 					summary: "Create an authorization policy",
 					tags: ["Agents"],
 					description: "Create an agent authorization policy.",
+					parameters: [idempotencyKeyParameter(false)],
 					responses: {
 						"201": {
 							description: "Agent authorization policy created",
@@ -619,7 +676,11 @@ export const createAgentAuthorizationPolicy = (rateLimiter: RateLimiters) =>
 								"application/json": {
 									schema: errorSchema(
 										"invalid_request_error",
-										["VALIDATION_ERROR", "INVALID_JSON"],
+										[
+											"VALIDATION_ERROR",
+											"INVALID_JSON",
+											"IDEMPOTENCY_KEY_TOO_LONG",
+										],
 										{ includeParam: true },
 									),
 								},
@@ -644,11 +705,13 @@ export const createAgentAuthorizationPolicy = (rateLimiter: RateLimiters) =>
 								"application/json": {
 									schema: errorSchema("invalid_request_error", [
 										"AGENT_IDENTITY_NOT_ACTIVE",
+										...IDEMPOTENCY_CONFLICT_CODES,
 									]),
 								},
 							},
 						},
 						"415": unsupportedMediaTypeResponse,
+						"422": idempotencyReuseResponse,
 						"429": rateLimitResponse,
 						"500": internalErrorResponse,
 						"503": serviceUnavailableResponse,
@@ -659,61 +722,77 @@ export const createAgentAuthorizationPolicy = (rateLimiter: RateLimiters) =>
 		async (ctx) => {
 			const startedAt = realClock.now().getTime();
 			const route = "/agents/policies";
-			await assertActiveAgentIdentity(
-				ctx.context,
-				stripPrefix(ctx.body.agent_identity_id),
-			);
-			const { result, event } = await atomicStateChange(
-				ctx.context.adapter,
-				ctx.context.internalAdapter,
-				{
-					execute: () =>
-						ctx.context.internalAdapter.createAgentAuthorizationPolicy({
-							...ctx.body,
-							agent_identity_id: stripPrefix(ctx.body.agent_identity_id),
-						}),
-					event: (policy) => ({
-						type: EventsEnum.AGENT_AUTHORIZATION_POLICY_CREATED,
-						data: { agent_authorization_policy: policy },
-						object_type: "agent_authorization_policy",
-						object_id: policy.id,
-						api_version: ctx.context.version,
-						request_id: ctx.context.requestId,
-						idempotency_key: generateEventIdempotencyKey(
-							EventsEnum.AGENT_AUTHORIZATION_POLICY_CREATED,
-							policy.id,
-						),
-					}),
-					afterEvent: async ({ result, event }) => {
-						await createAgentAuditLog(ctx, {
-							action: AuditAction.CREATE,
+			const idempotency =
+				await claimAgentCreateIdempotency<AgentAuthorizationPolicyResponse>(
+					ctx,
+					"agent_authorization_policy.create",
+					ctx.body,
+				);
+			if (idempotency?.replay) {
+				return ctx.json(idempotency.replay.body, {
+					status: idempotency.replay.status ?? 201,
+				});
+			}
+			try {
+				await assertActiveAgentIdentity(
+					ctx.context,
+					stripPrefix(ctx.body.agent_identity_id),
+				);
+				const { result, event } = await atomicStateChange(
+					ctx.context.adapter,
+					ctx.context.internalAdapter,
+					{
+						execute: () =>
+							ctx.context.internalAdapter.createAgentAuthorizationPolicy({
+								...ctx.body,
+								agent_identity_id: stripPrefix(ctx.body.agent_identity_id),
+							}),
+						event: (policy) => ({
+							type: EventsEnum.AGENT_AUTHORIZATION_POLICY_CREATED,
+							data: { agent_authorization_policy: policy },
 							object_type: "agent_authorization_policy",
-							object_id: result.id,
-							changes: { after: result },
-							api_version: event.api_version,
+							object_id: policy.id,
+							api_version: ctx.context.version,
+							request_id: ctx.context.requestId,
+							idempotency_key: generateEventIdempotencyKey(
+								EventsEnum.AGENT_AUTHORIZATION_POLICY_CREATED,
+								policy.id,
+							),
+						}),
+						afterEvent: async ({ result, event }) => {
+							await createAgentAuditLog(ctx, {
+								action: AuditAction.CREATE,
+								object_type: "agent_authorization_policy",
+								object_id: result.id,
+								changes: { after: result },
+								api_version: event.api_version,
+							});
+							await idempotency?.complete(result, 201);
+						},
+					},
+				);
+
+				await runPostCommitEffects(ctx, {
+					event,
+					scope: "agent.policy.create",
+					task: async () => {
+						emitEvent(ctx.context, {
+							type: "agent_authorization_policy.created",
+							data: buildEventData({
+								domain: "agent_authorization_policy",
+								action: "created",
+								resource: result,
+								request: getAgentRequestMeta(ctx, route, startedAt, 201),
+								apiEvent: getAgentApiEventMeta(event),
+							}),
 						});
 					},
-				},
-			);
+				});
 
-			await runPostCommitEffects(ctx, {
-				event,
-				scope: "agent.policy.create",
-				task: async () => {
-					emitEvent(ctx.context, {
-						type: "agent_authorization_policy.created",
-						data: buildEventData({
-							domain: "agent_authorization_policy",
-							action: "created",
-							resource: result,
-							request: getAgentRequestMeta(ctx, route, startedAt, 201),
-							apiEvent: getAgentApiEventMeta(event),
-						}),
-					});
-				},
-			});
-
-			return ctx.json(result, { status: 201 });
+				return ctx.json(result, { status: 201 });
+			} catch (error) {
+				throw idempotency ? await idempotency.fail(error) : error;
+			}
 		},
 	);
 
@@ -1021,6 +1100,7 @@ export const createAgentQuote = (rateLimiter: RateLimiters) =>
 					tags: ["Agents"],
 					description:
 						"Create an agent quote for a customer under an authorization policy.",
+					parameters: [idempotencyKeyParameter(false)],
 					responses: {
 						"201": {
 							description: "Agent quote created",
@@ -1037,6 +1117,7 @@ export const createAgentQuote = (rateLimiter: RateLimiters) =>
 										[
 											"VALIDATION_ERROR",
 											"INVALID_JSON",
+											"IDEMPOTENCY_KEY_TOO_LONG",
 											"AGENT_AUTHORIZATION_POLICY_MISMATCH",
 											"AGENT_AUTHORIZATION_POLICY_REQUIRED",
 											"AGENT_COMMERCE_CURRENCY_NOT_SUPPORTED",
@@ -1091,11 +1172,13 @@ export const createAgentQuote = (rateLimiter: RateLimiters) =>
 									schema: errorSchema("invalid_request_error", [
 										"AGENT_AUTHORIZATION_POLICY_INACTIVE",
 										"AGENT_IDENTITY_NOT_ACTIVE",
+										...IDEMPOTENCY_CONFLICT_CODES,
 									]),
 								},
 							},
 						},
 						"415": unsupportedMediaTypeResponse,
+						"422": idempotencyReuseResponse,
 						"429": rateLimitResponse,
 						"500": internalErrorResponse,
 						"503": serviceUnavailableResponse,
@@ -1106,129 +1189,144 @@ export const createAgentQuote = (rateLimiter: RateLimiters) =>
 		async (ctx) => {
 			const startedAt = realClock.now().getTime();
 			const route = "/agents/quotes";
-			await assertActiveAgentIdentity(
-				ctx.context,
-				stripPrefix(ctx.body.agent_identity_id),
+			const idempotency = await claimAgentCreateIdempotency<AgentQuoteResponse>(
+				ctx,
+				"agent_quote.create",
+				ctx.body,
 			);
-
-			const customer = await ctx.context.internalAdapter.findCustomerById(
-				stripPrefix(ctx.body.customer_id),
-			);
-			if (!customer) {
-				throw new ApiError(
-					`Customer ${ctx.body.customer_id} not found`,
-					"CUSTOMER_NOT_FOUND",
-					404,
-				);
+			if (idempotency?.replay) {
+				return ctx.json(idempotency.replay.body, {
+					status: idempotency.replay.status ?? 201,
+				});
 			}
-			return await runWithClock(
-				await resolveRowClock(
-					ctx.context.internalAdapter,
-					customer.test_clock_id,
-				),
-				async () => {
-					const policy =
-						await ctx.context.internalAdapter.findAgentAuthorizationPolicyById(
-							stripPrefix(ctx.body.authorization_policy_id),
-						);
-					if (!policy) {
-						throw new ApiError(
-							`Agent authorization policy ${ctx.body.authorization_policy_id} not found`,
-							"AGENT_AUTHORIZATION_POLICY_NOT_FOUND",
-							404,
-						);
-					}
-					if (
-						stripPrefix(policy.agent_identity_id) !==
-						stripPrefix(ctx.body.agent_identity_id)
-					) {
-						throw new ApiError(
-							`Agent authorization policy ${ctx.body.authorization_policy_id} does not belong to agent identity ${ctx.body.agent_identity_id}`,
-							"AGENT_AUTHORIZATION_POLICY_MISMATCH",
-							400,
-						);
-					}
-					const provider = ctx.body.provider ?? DEFAULT_PAYMENT_PROVIDER;
+			try {
+				await assertActiveAgentIdentity(
+					ctx.context,
+					stripPrefix(ctx.body.agent_identity_id),
+				);
 
-					const snapshot = await buildAgentQuoteSnapshot(
-						ctx.context,
-						ctx.body.line_items,
+				const customer = await ctx.context.internalAdapter.findCustomerById(
+					stripPrefix(ctx.body.customer_id),
+				);
+				if (!customer) {
+					throw new ApiError(
+						`Customer ${ctx.body.customer_id} not found`,
+						"CUSTOMER_NOT_FOUND",
+						404,
 					);
-
-					const policyDecision = evaluateAgentAuthorizationPolicy(
-						{
-							totalAmount: snapshot.totalAmount,
-							currency: snapshot.currency,
-							provider,
-						},
-						policy,
-					);
-
-					const { result, event } = await atomicStateChange(
-						ctx.context.adapter,
+				}
+				return await runWithClock(
+					await resolveRowClock(
 						ctx.context.internalAdapter,
-						{
-							execute: () =>
-								ctx.context.internalAdapter.createAgentQuote({
-									agent_identity_id: stripPrefix(ctx.body.agent_identity_id),
-									authorization_policy_id: stripPrefix(
-										ctx.body.authorization_policy_id,
-									),
-									customer_id: stripPrefix(ctx.body.customer_id),
-									mode: snapshot.mode,
-									currency: snapshot.currency,
-									provider,
-									total_amount: snapshot.totalAmount,
-									approval_required: policyDecision.approvalRequired,
-									line_items: snapshot.lineItems,
-									expires_at:
-										nowUnix() + (ctx.body.expires_in_minutes ?? 30) * 60,
-									metadata: ctx.body.metadata,
-								}),
-							event: (agentQuote) => ({
-								type: EventsEnum.AGENT_QUOTE_CREATED,
-								data: { agent_quote: agentQuote },
-								object_type: "agent_quote",
-								object_id: agentQuote.id,
-								api_version: ctx.context.version,
-								request_id: ctx.context.requestId,
-								idempotency_key: generateEventIdempotencyKey(
-									EventsEnum.AGENT_QUOTE_CREATED,
-									agentQuote.id,
-								),
-							}),
-							afterEvent: async ({ result, event }) => {
-								await createAgentAuditLog(ctx, {
-									action: AuditAction.CREATE,
+						customer.test_clock_id,
+					),
+					async () => {
+						const policy =
+							await ctx.context.internalAdapter.findAgentAuthorizationPolicyById(
+								stripPrefix(ctx.body.authorization_policy_id),
+							);
+						if (!policy) {
+							throw new ApiError(
+								`Agent authorization policy ${ctx.body.authorization_policy_id} not found`,
+								"AGENT_AUTHORIZATION_POLICY_NOT_FOUND",
+								404,
+							);
+						}
+						if (
+							stripPrefix(policy.agent_identity_id) !==
+							stripPrefix(ctx.body.agent_identity_id)
+						) {
+							throw new ApiError(
+								`Agent authorization policy ${ctx.body.authorization_policy_id} does not belong to agent identity ${ctx.body.agent_identity_id}`,
+								"AGENT_AUTHORIZATION_POLICY_MISMATCH",
+								400,
+							);
+						}
+						const provider = ctx.body.provider ?? DEFAULT_PAYMENT_PROVIDER;
+
+						const snapshot = await buildAgentQuoteSnapshot(
+							ctx.context,
+							ctx.body.line_items,
+						);
+
+						const policyDecision = evaluateAgentAuthorizationPolicy(
+							{
+								totalAmount: snapshot.totalAmount,
+								currency: snapshot.currency,
+								provider,
+							},
+							policy,
+						);
+
+						const { result, event } = await atomicStateChange(
+							ctx.context.adapter,
+							ctx.context.internalAdapter,
+							{
+								execute: () =>
+									ctx.context.internalAdapter.createAgentQuote({
+										agent_identity_id: stripPrefix(ctx.body.agent_identity_id),
+										authorization_policy_id: stripPrefix(
+											ctx.body.authorization_policy_id,
+										),
+										customer_id: stripPrefix(ctx.body.customer_id),
+										mode: snapshot.mode,
+										currency: snapshot.currency,
+										provider,
+										total_amount: snapshot.totalAmount,
+										approval_required: policyDecision.approvalRequired,
+										line_items: snapshot.lineItems,
+										expires_at:
+											nowUnix() + (ctx.body.expires_in_minutes ?? 30) * 60,
+										metadata: ctx.body.metadata,
+									}),
+								event: (agentQuote) => ({
+									type: EventsEnum.AGENT_QUOTE_CREATED,
+									data: { agent_quote: agentQuote },
 									object_type: "agent_quote",
-									object_id: result.id,
-									changes: { after: result },
-									api_version: event.api_version,
+									object_id: agentQuote.id,
+									api_version: ctx.context.version,
+									request_id: ctx.context.requestId,
+									idempotency_key: generateEventIdempotencyKey(
+										EventsEnum.AGENT_QUOTE_CREATED,
+										agentQuote.id,
+									),
+								}),
+								afterEvent: async ({ result, event }) => {
+									await createAgentAuditLog(ctx, {
+										action: AuditAction.CREATE,
+										object_type: "agent_quote",
+										object_id: result.id,
+										changes: { after: result },
+										api_version: event.api_version,
+									});
+									await idempotency?.complete(result, 201);
+								},
+							},
+						);
+
+						await runPostCommitEffects(ctx, {
+							event,
+							scope: "agent.quote.create",
+							task: async () => {
+								emitEvent(ctx.context, {
+									type: "agent_quote.created",
+									data: buildEventData({
+										domain: "agent_quote",
+										action: "created",
+										resource: result,
+										request: getAgentRequestMeta(ctx, route, startedAt, 201),
+										apiEvent: getAgentApiEventMeta(event),
+									}),
 								});
 							},
-						},
-					);
+						});
 
-					await runPostCommitEffects(ctx, {
-						event,
-						scope: "agent.quote.create",
-						task: async () => {
-							emitEvent(ctx.context, {
-								type: "agent_quote.created",
-								data: buildEventData({
-									domain: "agent_quote",
-									action: "created",
-									resource: result,
-									request: getAgentRequestMeta(ctx, route, startedAt, 201),
-									apiEvent: getAgentApiEventMeta(event),
-								}),
-							});
-						},
-					});
-
-					return ctx.json(result, { status: 201 });
-				},
-			);
+						return ctx.json(result, { status: 201 });
+					},
+				);
+			} catch (error) {
+				throw idempotency ? await idempotency.fail(error) : error;
+			}
 		},
 	);
 
