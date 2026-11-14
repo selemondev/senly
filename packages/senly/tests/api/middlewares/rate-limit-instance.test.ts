@@ -435,6 +435,48 @@ describe("instance rate limiting", () => {
 		expect(read.headers.get("X-RateLimit-Limit")).toBe("500");
 	});
 
+	it("gives validation its own bucket of 1000 a minute that rateLimit.limits.validate can change", async () => {
+		const routesFor = (options: SenlyOptions) => {
+			const limiters = createRateLimiters(options);
+			return {
+				probe: {
+					validate: createPaymentEndpoint(
+						"/probe-validate",
+						{
+							method: "POST",
+							use: [limiters.validate],
+							metadata: { public: true },
+						},
+						async () => ({ ok: true }),
+					),
+				},
+			};
+		};
+		const defaults = baseOptions({ trustedIpHeaders: [] });
+		const standard = await post(
+			startSenly(defaults, routesFor(defaults)),
+			"/probe-validate",
+		);
+		expect(standard.headers.get("X-RateLimit-Limit")).toBe("1000");
+		expect(consumed[0]).toEqual({
+			key: "rl:validate",
+			maxRequests: 1000,
+			windowSeconds: 60,
+		});
+
+		const tightened = baseOptions({
+			trustedIpHeaders: [],
+			rateLimit: {
+				limits: { validate: { maxRequests: 7, windowSeconds: 10 } },
+			},
+		});
+		const custom = await post(
+			startSenly(tightened, routesFor(tightened)),
+			"/probe-validate",
+		);
+		expect(custom.headers.get("X-RateLimit-Limit")).toBe("7");
+	});
+
 	it("turns the limiter off when rateLimit.enabled is false", async () => {
 		const options = baseOptions({
 			trustedIpHeaders: ["x-real-ip"],

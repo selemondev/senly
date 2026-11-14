@@ -22,6 +22,7 @@ const stubRateLimiters = {
 	create: passthrough,
 	update: passthrough,
 	delete: passthrough,
+	validate: passthrough,
 } as unknown as RateLimiters;
 
 type LicenseRow = {
