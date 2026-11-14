@@ -151,6 +151,70 @@ describe("redactLogValue", () => {
 	});
 });
 
+describe("phone masking defaults", () => {
+	it("masks phone numbers in text when no settings are passed", () => {
+		const masked = redactStringValue("call 0712345678");
+
+		expect(masked).toBe("call ****678");
+		expect(redactStringValue("call +254712345678")).not.toContain(
+			"254712345678",
+		);
+	});
+
+	it("masks phone keys in records when no settings are passed", () => {
+		const masked = redactLogValue({
+			phone: "0712345678",
+			msisdn: "254712345678",
+			note: "ring 0712345678",
+			orderId: "ord_1",
+		});
+
+		expect(masked).toEqual({
+			phone: "[redacted]",
+			msisdn: "[redacted]",
+			note: "ring ****678",
+			orderId: "ord_1",
+		});
+	});
+
+	it("masks phone numbers when other settings leave redactPhoneNumbers unset", () => {
+		expect(redactStringValue("call 0712345678", { enabled: true })).toBe(
+			"call ****678",
+		);
+		expect(redactLogValue({ phone: "0712345678" }, { maxDepth: 4 })).toEqual({
+			phone: "[redacted]",
+		});
+	});
+
+	it("keeps phone numbers and phone keys when redactPhoneNumbers is false", () => {
+		const settings = { redactPhoneNumbers: false };
+
+		expect(redactStringValue("call 0712345678", settings)).toBe(
+			"call 0712345678",
+		);
+		expect(
+			redactLogValue(
+				{ phone: "0712345678", note: "ring 0712345678" },
+				settings,
+			),
+		).toEqual({ phone: "0712345678", note: "ring 0712345678" });
+	});
+
+	it("still masks credentials when phone masking is off", () => {
+		const settings = { redactPhoneNumbers: false };
+
+		expect(redactStringValue("Bearer abcdefghijkl 0712345678", settings)).toBe(
+			"Bearer *** 0712345678",
+		);
+		expect(
+			redactLogValue({ password: "x", phone: "0712345678" }, settings),
+		).toEqual({
+			password: "[redacted]",
+			phone: "0712345678",
+		});
+	});
+});
+
 describe("Kenyan mobile numbers inside log strings", () => {
 	const subscribers = [
 		"712345678",

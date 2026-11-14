@@ -260,6 +260,39 @@ describe("plugin lifecycle bridge", () => {
 		expect(calls).toEqual(["resolved:cus_1:auth_1"]);
 	});
 
+	test("moves on to the next hook after one never finishes", async () => {
+		const calls: string[] = [];
+		const plugin = {
+			id: "tax",
+			hookTimeoutMs: 20,
+			plugin: {
+				id: "tax",
+				hooks: {
+					onCustomerCreated: async ({ customerId }: { customerId: string }) => {
+						calls.push(`started:${customerId}`);
+						if (customerId === "cus_hangs") await new Promise<never>(() => {});
+						calls.push(`finished:${customerId}`);
+					},
+				},
+			},
+			pluginContext: {},
+		} as unknown as ResolvedSenlyPlugin;
+
+		await queuePluginLifecycleHook([plugin], "onCustomerCreated", {
+			customerId: "cus_hangs",
+		});
+		await queuePluginLifecycleHook([plugin], "onCustomerCreated", {
+			customerId: "cus_after",
+		});
+
+		await vi.waitFor(() => expect(calls).toContain("finished:cus_after"));
+		expect(calls).toEqual([
+			"started:cus_hangs",
+			"started:cus_after",
+			"finished:cus_after",
+		]);
+	});
+
 	test("ignores unrelated events and events without an object ID", async () => {
 		const calls: string[] = [];
 		const plugins = [resolvedPlugin(calls)];
