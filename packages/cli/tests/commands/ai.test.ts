@@ -2,7 +2,7 @@ import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
 	agentCommand,
@@ -17,6 +17,7 @@ import {
 import type { LoadedConfig } from "../../src/core/config";
 import { CliError } from "../../src/core/errors";
 import { useNpxRunner } from "../npx-runner";
+import { fakePrompts, runMain } from "../support/cli";
 
 useNpxRunner();
 
@@ -134,9 +135,12 @@ describe("agentLaunch", () => {
 			),
 		).toThrow(
 			expect.objectContaining({
-				code: "AGENT_SHIM_UNSUPPORTED",
+				reason: "agent_shim_unsupported",
 				why: expect.stringContaining("WSL"),
-				fix: `npx @senly/cli ai "add a plan" --agent claude`,
+				fix: {
+					text: "Hand the task to another agent:",
+					command: `npx @senly/cli ai "add a plan" --agent claude`,
+				},
 			}),
 		);
 	});
@@ -148,10 +152,12 @@ describe("ensureInstalled", () => {
 		const error = await captureError(
 			ensureInstalled("claude", { PATH: empty }),
 		);
-		expect(error.code).toBe("AGENT_NOT_INSTALLED");
+		expect(error.reason).toBe("agent_not_installed");
 		expect(error.exit).toBe(1);
-		expect(error.message).toBe("Claude Code isn't installed");
-		expect(error.fix).toBe("curl -fsSL https://claude.ai/install.sh | bash");
+		expect(error.message).toBe("Can't run Claude Code. It isn't installed.");
+		expect(error.fix?.command).toBe(
+			"curl -fsSL https://claude.ai/install.sh | bash",
+		);
 	});
 
 	it.each([
@@ -163,7 +169,7 @@ describe("ensureInstalled", () => {
 		const error = await captureError(
 			ensureInstalled(agent, { PATH: await tempDir() }),
 		);
-		expect(error.fix).toBe(fix);
+		expect(error.fix?.command).toBe(fix);
 	});
 
 	it("resolves to the binary's path when it is on PATH", async () => {
@@ -181,16 +187,20 @@ describe("ensureInstalled", () => {
 		const error = await captureError(
 			ensureInstalled("windsurf", { PATH: await tempDir() }),
 		);
-		expect(error.code).toBe("AGENT_NO_CLI");
+		expect(error.reason).toBe("agent_no_cli");
 		expect(error.exit).toBe(1);
-		expect(error.fix).toBe(`npx @senly/cli ai '<task>' --agent claude`);
+		expect(error.fix?.command).toBe(
+			`npx @senly/cli ai '<task>' --agent claude`,
+		);
 	});
 
 	it("names the task in the windsurf fix when it has one", async () => {
 		const error = await captureError(
 			ensureInstalled("windsurf", { PATH: await tempDir() }, "add a plan"),
 		);
-		expect(error.fix).toBe(`npx @senly/cli ai 'add a plan' --agent claude`);
+		expect(error.fix?.command).toBe(
+			`npx @senly/cli ai 'add a plan' --agent claude`,
+		);
 	});
 });
 
@@ -221,8 +231,11 @@ describe("pickAgent", () => {
 				select,
 			}),
 		);
+		expect(error.reason).toBe("unknown_agent");
 		expect(error.exit).toBe(2);
-		expect(error.why).toContain("claude, codex, cursor, gemini, copilot");
+		expect(error.rows).toEqual([
+			["Agents", "claude, codex, cursor, gemini, copilot"],
+		]);
 	});
 
 	it("uses the single agent saved in senly.json", async () => {
@@ -277,9 +290,12 @@ describe("pickAgent", () => {
 		const error = await captureError(
 			pickAgent({ saved: [], interactive: false, task: "add a plan", select }),
 		);
-		expect(error.code).toBe("NO_AGENT");
+		expect(error.reason).toBe("missing_agent");
 		expect(error.exit).toBe(2);
-		expect(error.fix).toBe(`npx @senly/cli ai 'add a plan' --agent claude`);
+		expect(error.fix).toEqual({
+			text: "Pass an agent, then run:",
+			command: `npx @senly/cli ai 'add a plan' --agent claude`,
+		});
 	});
 });
 
@@ -308,23 +324,20 @@ describe("buildPrompt", () => {
 
 	it("says when the billing file is missing", () => {
 		const missing = new CliError({
-			code: "CONFIG_NOT_FOUND",
-			message: "Billing config not found",
-			why: "Looked for src/billing.ts in /app.",
-			fix: "npx @senly/cli init",
+			reason: "config_not_found",
+			message: "Can't find the billing file.",
 		});
 		expect(summarizeConfig(missing, "/app")).toBe("Billing file: not found");
 	});
 
 	it("says why the billing file fails to load", () => {
 		const broken = new CliError({
-			code: "CONFIG_LOAD_FAILED",
-			message: "Couldn't load src/billing.ts",
-			why: "Unexpected token '}'",
-			fix: "edit src/billing.ts",
+			reason: "invalid_config",
+			message: "Can't load src/billing.ts.",
+			rows: [["Cause", "Unexpected token '}'"]],
 		});
 		expect(summarizeConfig(broken, "/app")).toBe(
-			"Billing file: fails to load (Couldn't load src/billing.ts: Unexpected token '}')",
+			"Billing file: fails to load (Can't load src/billing.ts. Cause: Unexpected token '}')",
 		);
 	});
 
@@ -373,10 +386,8 @@ describe("buildPrompt", () => {
 
 describe("billingPathFor", () => {
 	const notFound = new CliError({
-		code: "CONFIG_NOT_FOUND",
+		reason: "config_not_found",
 		message: "m",
-		why: "w",
-		fix: "f",
 	});
 
 	it("names the loaded billing file relative to the project", async () => {
@@ -434,5 +445,141 @@ describe("typeCheckCommand", () => {
 		const dir = await tempDir();
 		await writeFile(join(dir, "package.json"), "{}");
 		await expect(typeCheckCommand(dir, "npm")).resolves.toBeNull();
+	});
+});
+
+describe("senly ai", () => {
+	const FAKE = (script: string) => `#!/bin/sh\n${script}\n`;
+
+	const withAgent = async (script: string): Promise<string> => {
+		const bin = await tempDir();
+		const file = join(bin, "claude");
+		await writeFile(file, FAKE(script));
+		await chmod(file, 0o755);
+		vi.stubEnv("PATH", `${bin}:${process.env.PATH ?? ""}`);
+		return bin;
+	};
+
+	afterEach(() => {
+		vi.unstubAllEnvs();
+	});
+
+	it("sends the agent's output to stderr and keeps stdout empty on failure", async () => {
+		await withAgent('echo "agent says hi"; echo "agent broke" >&2; exit 3');
+		const cwd = await tempDir();
+		const result = await runMain([
+			"ai",
+			"add a plan",
+			"--agent",
+			"claude",
+			"--cwd",
+			cwd,
+		]);
+		expect(result.code).toBe(1);
+		expect(result.stdout).toBe("");
+		expect(result.stderr).toContain("agent says hi");
+		expect(result.stderr).toContain(
+			"Failed to run Claude Code. It exited with code 3.",
+		);
+		expect(result.stderr).toContain("agent broke");
+	});
+
+	it("reports agent_failed as one JSON line on stderr with --json", async () => {
+		await withAgent("exit 2");
+		const cwd = await tempDir();
+		const result = await runMain([
+			"ai",
+			"add a plan",
+			"--agent",
+			"claude",
+			"--cwd",
+			cwd,
+			"--json",
+		]);
+		expect(result.code).toBe(1);
+		expect(result.stdout).toBe("");
+		const error = JSON.parse(result.stderr.trim().split("\n").at(-1) ?? "");
+		expect(error).toMatchObject({
+			status: "error",
+			reason: "agent_failed",
+			data: { agent: "claude", exitCode: 2 },
+		});
+		expect(error.next[0].command).toContain("ai 'add a plan' --agent claude");
+	});
+
+	it("fails checks after a clean agent run and keeps the agent's text off stdout", async () => {
+		await withAgent('echo "done"');
+		const cwd = await tempDir();
+		const result = await runMain([
+			"ai",
+			"add a plan",
+			"--agent",
+			"claude",
+			"--cwd",
+			cwd,
+		]);
+		expect(result.code).toBe(1);
+		expect(result.stdout).toBe("");
+		expect(result.stderr).toContain("done");
+		expect(result.stderr).toContain("Checks fail after Claude Code finished.");
+	});
+
+	it("names the missing agent binary as agent_not_installed", async () => {
+		vi.stubEnv("PATH", await tempDir());
+		const result = await runMain([
+			"ai",
+			"add a plan",
+			"--agent",
+			"claude",
+			"--json",
+		]);
+		expect(result.code).toBe(1);
+		expect(result.stdout).toBe("");
+		const error = JSON.parse(result.stderr.trim());
+		expect(error.reason).toBe("agent_not_installed");
+		expect(error.next[0].command).toBe(
+			"curl -fsSL https://claude.ai/install.sh | bash",
+		);
+	});
+
+	it("fails a non-interactive run with no saved agent as missing_agent", async () => {
+		const cwd = await tempDir();
+		const result = await runMain(["ai", "add a plan", "--cwd", cwd, "--json"]);
+		expect(result.code).toBe(2);
+		expect(result.stdout).toBe("");
+		expect(JSON.parse(result.stderr.trim())).toMatchObject({
+			status: "action_required",
+			reason: "missing_agent",
+		});
+	});
+
+	it("asks which agent to run in a terminal, naming --agent as the answer", async () => {
+		await withAgent("exit 0");
+		const cwd = await tempDir();
+		await writeFile(
+			join(cwd, "senly.json"),
+			'{ "agents": ["claude", "codex"] }',
+		);
+		const { prompts, asked } = fakePrompts(["claude"]);
+		await runMain(["ai", "add a plan", "--cwd", cwd], {
+			terminal: true,
+			prompts,
+		});
+		expect(asked).toEqual([
+			{ kind: "select", message: "Which agent should do this?" },
+		]);
+	});
+
+	it("exits 2 without a task", async () => {
+		const result = await runMain(["ai"]);
+		expect(result.code).toBe(2);
+		expect(result.stdout).toBe("");
+	});
+
+	it("rejects an unknown option with exit 2 and no stdout", async () => {
+		const result = await runMain(["ai", "add a plan", "--agnet", "claude"]);
+		expect(result.code).toBe(2);
+		expect(result.stdout).toBe("");
+		expect(result.stderr).toContain("--agnet");
 	});
 });

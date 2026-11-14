@@ -14,6 +14,7 @@ import {
 } from "../core/dev-app";
 import { CliError } from "../core/errors";
 import type { Output } from "../core/output";
+import { plain } from "../core/redact";
 import { cli } from "../core/runner";
 
 export const forwardPoll = { intervalMs: 1000 };
@@ -96,12 +97,17 @@ const readPage = async (
 	const page = response.ok ? parsePage(body) : undefined;
 	if (page === undefined) {
 		throw new CliError({
-			code: "EVENTS_FAILED",
-			message: "Couldn't read the app's events",
-			why: response.ok
-				? `${app.apiURL}/events didn't return an event list.`
-				: apiErrorMessage(response, body),
-			fix: cli("doctor"),
+			reason: "events_failed",
+			message: "Couldn't read the app's events.",
+			rows: [
+				[
+					"App said",
+					response.ok
+						? `${app.apiURL}/events didn't return an event list.`
+						: plain(apiErrorMessage(response, body)),
+				],
+			],
+			fix: { text: "Check the setup with:", command: cli("doctor") },
 			agent: response.ok ? undefined : apiErrorAgent(body),
 		});
 	}
@@ -166,21 +172,23 @@ const deliver = async (
 
 const report = (output: Output, event: ApiEvent, delivery: Delivery): void => {
 	if (output.json) {
-		output.result(
-			"status" in delivery
-				? {
-						event: "forwarded",
-						id: event.id,
-						type: event.type,
-						status: delivery.status,
-						latencyMs: delivery.latencyMs,
-					}
-				: {
-						event: "forward_failed",
-						id: event.id,
-						type: event.type,
-						error: delivery.error,
-					},
+		output.print(
+			JSON.stringify(
+				"status" in delivery
+					? {
+							event: "forwarded",
+							id: event.id,
+							type: event.type,
+							status: delivery.status,
+							latencyMs: delivery.latencyMs,
+						}
+					: {
+							event: "forward_failed",
+							id: event.id,
+							type: event.type,
+							error: delivery.error,
+						},
+			),
 		);
 		return;
 	}
@@ -189,7 +197,7 @@ const report = (output: Output, event: ApiEvent, delivery: Delivery): void => {
 	output.info(
 		"status" in delivery
 			? `${head}  ${delivery.status}  ${delivery.latencyMs}ms`
-			: `${head}  failed: ${delivery.error}`,
+			: `${head}  failed: ${plain(delivery.error)}`,
 	);
 };
 
@@ -215,7 +223,8 @@ export const forwardEvents = async (input: {
 	const forwarded = new Set<string>();
 	let unsettled: ApiEvent[] = [];
 	output.info(`Forwarding events to ${target}. Press Ctrl+C to stop.`);
-	if (output.json) output.result({ event: "listening", forwardTo: target });
+	if (output.json)
+		output.print(JSON.stringify({ event: "listening", forwardTo: target }));
 
 	let failures = 0;
 	let after = cursor;
@@ -231,17 +240,17 @@ export const forwardEvents = async (input: {
 			);
 		} catch (error) {
 			if (signal.aborted) return;
-			if (!(error instanceof CliError) || error.code !== "APP_UNREACHABLE")
+			if (!(error instanceof CliError) || error.reason !== "app_unreachable")
 				throw error;
 			if (failures === 0)
 				output.warn("Connection to the app dropped. Reconnecting.");
 			failures += 1;
 			if (failures >= reconnect.attempts) {
 				throw new CliError({
-					code: "STREAM_CLOSED",
-					message: "Lost the connection to the app",
-					why: `The app's event list stayed unreachable through ${reconnect.attempts} attempts. ${error instanceof Error ? error.message : ""}`.trim(),
-					fix: `start the dev server, then run ${app.rerun}`,
+					reason: "stream_closed",
+					message: `Lost the connection to the app. The event list stayed unreachable through ${reconnect.attempts} attempts.`,
+					rows: error.rows,
+					fix: { text: "Start the dev server, then run:", command: app.rerun },
 				});
 			}
 			await sleep(reconnect.delayMs, undefined, { signal }).catch(() => {});

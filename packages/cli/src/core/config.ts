@@ -5,7 +5,7 @@ import { createJiti } from "jiti";
 
 import { CliError } from "./errors";
 import { exists, readEnvFiles } from "./project";
-import { cli, quote } from "./runner";
+import { cli } from "./runner";
 
 export interface LoadedConfig {
 	path: string;
@@ -34,10 +34,10 @@ const findConfig = async (
 		const path = resolve(cwd, config);
 		if (await exists(path, "file")) return path;
 		throw new CliError({
-			code: "CONFIG_NOT_FOUND",
-			message: "Billing config not found",
-			why: `There's no file at ${path}. Pass the billing file with --config, or create one with init.`,
-			fix: cli("init"),
+			reason: "config_not_found",
+			message: `Couldn't find the billing file ${path}.`,
+			fix: { text: "Create a billing file with:", command: cli("init") },
+			data: { path },
 		});
 	}
 	for (const candidate of CANDIDATES) {
@@ -45,10 +45,14 @@ const findConfig = async (
 		if (await exists(path, "file")) return path;
 	}
 	throw new CliError({
-		code: "CONFIG_NOT_FOUND",
-		message: "Billing config not found",
-		why: `Looked for ${CANDIDATES.join(", ")} in ${cwd}.`,
-		fix: cli("init"),
+		reason: "config_not_found",
+		message: `Couldn't find a billing file in ${cwd}.`,
+		rows: [["Looked for", CANDIDATES.join(", ")]],
+		fix: {
+			text: "Create a billing file, or pass its path with --config. To create one, run:",
+			command: cli("init"),
+		},
+		data: { cwd, candidates: [...CANDIDATES] },
 	});
 };
 
@@ -65,7 +69,6 @@ export const discoverConfig = async (opts: {
 	const cwd = resolve(opts.cwd);
 	const path = await findConfig(cwd, opts.config);
 	const shown = relative(cwd, path) || path;
-	const rerun = cli(...process.argv.slice(2).map((arg) => quote(arg)));
 
 	for (const [key, value] of Object.entries(await readEnvFiles(cwd))) {
 		process.env[key] ??= value;
@@ -85,10 +88,10 @@ export const discoverConfig = async (opts: {
 		mod = await jiti.import<Record<string, unknown>>(path);
 	} catch (error) {
 		throw new CliError({
-			code: "CONFIG_LOAD_FAILED",
-			message: `Couldn't load ${shown}`,
+			reason: "invalid_config",
+			message: `Couldn't load ${shown}.`,
 			why: error instanceof Error ? error.message : String(error),
-			fix: `edit ${shown}, then rerun ${rerun}`,
+			data: { path: shown },
 		});
 	} finally {
 		if (introspect === undefined) delete process.env.SENLY_INTROSPECT;
@@ -100,10 +103,15 @@ export const discoverConfig = async (opts: {
 	);
 	if (instance === undefined) {
 		throw new CliError({
-			code: "CONFIG_LOAD_FAILED",
-			message: `${shown} doesn't export a Senly instance`,
-			why: "Expected an export created with createSenly, named billing or default.",
-			fix: `edit ${shown} to add \`export const billing = createSenly({ ... })\`, then rerun ${rerun}`,
+			reason: "invalid_config",
+			message: `${shown} doesn't export a Senly instance.`,
+			rows: [
+				[
+					"Expected",
+					"an export named billing or default, created with createSenly",
+				],
+			],
+			data: { path: shown },
 		});
 	}
 

@@ -1,9 +1,14 @@
-import { defineCommand } from "citty";
-
-import { withSpinner } from "../../core/dev-app";
-import { createOutput } from "../../core/output";
 import { cli } from "../../core/runner";
-import { clockArgs, clockPath, clockRequest, connect, idArg } from "./app";
+import { defineCommand } from "../../framework/command";
+import { t } from "../../framework/schema";
+import {
+	clockArg,
+	clockOptions,
+	clockPath,
+	clockRequest,
+	connect,
+	working,
+} from "./app";
 
 interface Deleted {
 	id: string;
@@ -12,28 +17,39 @@ interface Deleted {
 }
 
 export default defineCommand({
-	meta: {
-		name: "delete",
-		description: "Delete a test clock and the customers on it",
-	},
-	args: { ...clockArgs, id: idArg },
-	run: async ({ args }) => {
-		const output = createOutput({ json: args.json });
-		output.intro("Delete a test clock");
-		const app = await connect(args, cli("clock", "delete", args.id));
-		const deleted = await withSpinner(
+	name: "delete",
+	summary: "Delete a test clock and its customers",
+	args: clockArg,
+	options: clockOptions,
+	examples: ["npx @senly/cli clock delete clock_1"],
+	context: ["billing-file", "app"],
+	result: t.object({
+		clock: t.object({
+			id: t.string("Test clock ID"),
+			object: t.enum(["test_clock"]),
+			deleted: t.boolean(),
+		}),
+		outcome: t.enum(["deleted"]),
+	}),
+	run: async (ctx) => {
+		const { args, output } = ctx;
+		const app = await connect(ctx, cli("clock", "delete", args.clock));
+		const deleted = await working(
 			output,
-			`Deleting ${args.id}`,
+			`Deleting test clock ${args.clock}…`,
 			() =>
 				clockRequest<Deleted>(
 					app,
-					clockPath(args.id),
+					clockPath(args.clock),
 					{ method: "DELETE" },
-					{ test_clock_id: args.id },
+					{ test_clock_id: args.clock },
 				),
-			(result) => `Deleted ${result.id} and its customers`,
 		);
-		output.outro("Done");
-		output.result(deleted);
+		output.receipt("Deleted", deleted.id);
+		output.rows([["Customers", "deleted with the test clock"]]);
+		return {
+			json: { clock: deleted, outcome: "deleted" },
+			text: deleted.id,
+		};
 	},
 });

@@ -1,10 +1,15 @@
-import { defineCommand } from "citty";
-
-import { withSpinner } from "../../core/dev-app";
-import { CliError, EXIT } from "../../core/errors";
-import { createOutput } from "../../core/output";
+import { CliError } from "../../core/errors";
 import { cli } from "../../core/runner";
-import { clockArgs, clockPath, clockRequest, connect, idArg } from "./app";
+import { defineCommand } from "../../framework/command";
+import { t } from "../../framework/schema";
+import {
+	clockArg,
+	clockOptions,
+	clockPath,
+	clockRequest,
+	connect,
+	working,
+} from "./app";
 
 interface PaybillResult {
 	trans_id: string;
@@ -15,91 +20,127 @@ interface PaybillResult {
 }
 
 export default defineCommand({
-	meta: {
-		name: "paybill",
-		description:
-			"Simulate a customer paying to the configured paybill on the clock",
-	},
-	args: {
-		...clockArgs,
-		id: idArg,
+	name: "paybill",
+	summary: "Pay the open bill of a test clock customer",
+	args: clockArg,
+	options: {
+		...clockOptions,
 		account: {
 			type: "string",
-			description:
-				"The account number the customer types, usually an invoice number",
-			valueHint: "account",
+			hint: "<VALUE>",
 			required: true,
+			summary:
+				"Set the account number the customer types, usually an invoice number",
 		},
 		amount: {
 			type: "string",
-			description: "The amount, in the currency's minor unit",
-			valueHint: "amount",
+			hint: "<AMOUNT>",
 			required: true,
+			summary: "Set the amount, in the currency's minor unit",
 		},
 		phone: {
 			type: "string",
-			description: "The paying phone number",
-			valueHint: "2547XXXXXXXX",
+			hint: "<PHONE>",
 			required: true,
+			summary: "Set the paying phone number",
 		},
 	},
-	run: async ({ args }) => {
-		const output = createOutput({ json: args.json });
+	examples: [
+		"npx @senly/cli clock paybill clock_1 --account INV-0001 --amount 2500 --phone 254708000001",
+	],
+	context: ["billing-file", "app"],
+	result: t.object({
+		payment: t.object({
+			trans_id: t.string("Simulated transaction ID"),
+			accepted: t.boolean("Whether validation accepted the payment"),
+			result_code: t.string(),
+			matched: t.boolean("Whether an invoice matched the account"),
+			invoice_id: t.nullable(t.string()),
+		}),
+		outcome: t.enum(["accepted", "rejected"]),
+	}),
+	run: async (ctx) => {
+		const { args, options, output } = ctx;
 		const rerun = cli(
 			"clock",
 			"paybill",
-			args.id,
+			args.clock,
 			"--account",
-			args.account,
+			options.account,
 			"--amount",
-			args.amount,
+			options.amount,
 			"--phone",
-			args.phone,
+			options.phone,
 		);
-		const amount = Number(args.amount);
+		const amount = Number(options.amount);
 		if (!Number.isSafeInteger(amount) || amount < 1) {
 			throw new CliError({
-				code: "INVALID_AMOUNT",
-				message: `Can't use --amount ${args.amount}`,
-				why: "--amount takes a whole number above 0, in the currency's minor unit.",
-				fix: cli(
-					"clock",
-					"paybill",
-					args.id,
-					"--account",
-					args.account,
-					"--amount",
-					"100",
-					"--phone",
-					args.phone,
-				),
-				exit: EXIT.usage,
+				reason: "invalid_amount",
+				message: `Can't use --amount ${options.amount}.`,
+				rows: [
+					["Expected", "a whole number above 0, in the currency's minor unit"],
+				],
+				fix: {
+					text: "Pay 100 with:",
+					command: cli(
+						"clock",
+						"paybill",
+						args.clock,
+						"--account",
+						options.account,
+						"--amount",
+						"100",
+						"--phone",
+						options.phone,
+					),
+				},
+				data: { option: "amount", value: options.amount },
 			});
 		}
-		output.intro("Simulate a paybill payment");
-		const app = await connect(args, rerun);
-		const result = await withSpinner(
+		const app = await connect(ctx, rerun);
+		const result = await working(
 			output,
-			`Paying ${amount} to account ${args.account}`,
+			`Paying ${amount} to account ${options.account}…`,
 			() =>
 				clockRequest<PaybillResult>(
 					app,
-					clockPath(args.id, "paybill"),
+					clockPath(args.clock, "paybill"),
 					{
 						method: "POST",
-						body: { account: args.account, amount, phone: args.phone },
+						body: {
+							account: options.account,
+							amount,
+							phone: options.phone,
+						},
 					},
-					{ test_clock_id: args.id },
+					{ test_clock_id: args.clock },
 				),
-			(paid) => `Sent transaction ${paid.trans_id}`,
 		);
-		output.outro(
-			!result.accepted
-				? `Validation rejected the payment (result code ${result.result_code}), so no confirmation was sent`
-				: result.matched
-					? `Matched invoice ${result.invoice_id ?? ""}`
-					: "No invoice matched the account, so the payment was recorded as unmatched",
-		);
-		output.result(result);
+		output.receipt("Sent", result.trans_id);
+		if (result.accepted) {
+			output.rows([
+				[
+					"Invoice",
+					result.matched
+						? (result.invoice_id ?? "matched")
+						: "no invoice matched the account; recorded as unmatched",
+				],
+			]);
+		}
+		return {
+			json: {
+				payment: result,
+				outcome: result.accepted ? "accepted" : "rejected",
+			},
+			text: result.trans_id,
+			warnings: result.accepted
+				? []
+				: [
+						{
+							reason: "payment_rejected",
+							message: `Validation rejected the payment with result code ${result.result_code}. No confirmation was sent.`,
+						},
+					],
+		};
 	},
 });

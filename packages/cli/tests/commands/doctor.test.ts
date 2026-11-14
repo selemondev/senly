@@ -207,31 +207,58 @@ describe("doctor", () => {
 		const code = await run();
 
 		expect(code).toBe(1);
-		const text = stripVTControlCharacters(stdout.join("") + stderr.join(""));
-		expect(text).toContain("Webhook secret: SENLY_WEBHOOK_SECRET isn't set");
-		expect(text).toContain("fix: add SENLY_WEBHOOK_SECRET to .env");
+		expect(stdout).toEqual([]);
+		const text = stripVTControlCharacters(stderr.join(""));
+		expect(text).toMatch(
+			/[✗x] Webhook secret\s+SENLY_WEBHOOK_SECRET isn't set/,
+		);
+		expect(text).toContain("Fix: add SENLY_WEBHOOK_SECRET to .env");
+		expect(text).toMatch(/[✓+] Runtime\s+/);
+		expect(text).toMatch(/! Routes\s+/);
+		expect(text).toMatch(/\d+ of 11 checks failed\./);
 	});
 
-	it("prints a stable JSON shape", async () => {
+	it("reports failed checks as one JSON document on stderr, nothing on stdout", async () => {
 		await billing(`{ baseURL: "${await closedPort()}" }`);
 
 		const code = await run("--json");
 
 		expect(code).toBe(1);
-		const doc = JSON.parse(stdout[0] ?? "");
-		expect(doc.ok).toBe(true);
-		const checks: Check[] = doc.data.checks;
-		expect(checks.map((check) => check.id)).toEqual(IDS);
+		expect(stdout).toEqual([]);
+		const doc = JSON.parse(stderr.join("").trim().split("\n").at(-1) ?? "");
+		expect(doc).toMatchObject({
+			status: "error",
+			reason: "checks_failed",
+			data: { outcome: "failed" },
+		});
+		expect(doc.message).toMatch(/^\d+ of 11 checks failed\.$/);
+		const checks: {
+			name: string;
+			status: string;
+			message: string;
+			fix?: string;
+		}[] = doc.data.checks;
+		expect(checks.map((check) => check.name)).toEqual(IDS);
 		for (const check of checks) {
 			expect(["pass", "warn", "fail"]).toContain(check.status);
 			expect(check.message).toEqual(expect.any(String));
 			expect(Object.keys(check).sort()).toEqual(
 				check.status === "pass"
-					? ["id", "message", "status"]
-					: ["fix", "id", "message", "status"],
+					? ["message", "name", "status"]
+					: ["fix", "message", "name", "status"],
 			);
 		}
-		expect(byId(checks, "secret")).toMatchObject({ status: "fail" });
+		expect(checks.find((check) => check.name === "secret")).toMatchObject({
+			status: "fail",
+		});
+	});
+
+	it("rejects an unknown option with exit 2 and an empty stdout", async () => {
+		const code = await run("--jsno");
+
+		expect(code).toBe(2);
+		expect(stdout).toEqual([]);
+		expect(stderr.join("")).toContain("Unknown option");
 	});
 
 	it("treats a dev server that isn't running as a warning", async () => {
@@ -363,10 +390,10 @@ describe("doctor", () => {
 					...emptyPostgres(),
 					withConnection: async () => {
 						throw new CliError({
-							code: "POOL_CLOSED",
+							reason: "api_error",
 							message: "The pool is closed",
 							why: "Something ended it early.",
-							fix: "restart",
+							fix: { text: "restart" },
 							agent: {
 								retry: "none",
 								needs_customer: false,
@@ -391,10 +418,10 @@ describe("doctor", () => {
 			deps: {
 				openDatabase: async () => {
 					throw new CliError({
-						code: "DATABASE_UNSUPPORTED",
+						reason: "database_unsupported",
 						message: "Unsupported database",
 						why: "Unknown adapter.",
-						fix: "pass a pg Pool",
+						fix: { text: "pass a pg Pool" },
 					});
 				},
 			},
@@ -662,14 +689,14 @@ describe("doctor", () => {
 		}
 
 		expect(code).toBe(1);
-		expect(stdout).toHaveLength(1);
+		expect(stdout).toEqual([]);
 		expect(sent).toEqual([
 			expect.objectContaining({
 				command: "doctor",
 				flags: ["cwd", "json"],
 				redis: "ioredis",
 				outcome: "failure",
-				errorCode: null,
+				errorCode: "CHECKS_FAILED",
 			}),
 		]);
 	});

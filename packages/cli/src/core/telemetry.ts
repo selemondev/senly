@@ -57,10 +57,15 @@ export const defaultTelemetry: CliTelemetry = {
 	},
 };
 
-export const telemetryNotice = (): string =>
-	[
+export const telemetryNotice = (interactive: boolean): string => {
+	const off = `Turn it off with ${cli("telemetry", "disable")} or SENLY_TELEMETRY=0.`;
+	if (!interactive) {
+		return `Senly collects anonymous usage data, never customer or payment data. ${off} Details: https://senly.app/docs/telemetry`;
+	}
+	return [
 		"Senly collects anonymous usage data: commands, flags, package manager, framework, database and runtime.",
 		"Customer and payment data are never collected.",
-		`Turn it off with ${cli("telemetry", "disable")} or SENLY_TELEMETRY=0.`,
+		off,
 		"Details: https://senly.app/docs/telemetry",
 	].join("\n");
+};

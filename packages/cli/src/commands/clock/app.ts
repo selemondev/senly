@@ -1,7 +1,6 @@
-import { resolve } from "node:path";
+import { relative } from "node:path";
 
-import type { TestClockStatus } from "@senly/shared";
-import type { ArgsDef } from "citty";
+import { TestClockStatus } from "@senly/shared";
 
 import { discoverConfig } from "../../core/config";
 import {
@@ -10,9 +9,11 @@ import {
 	readJson,
 	resolveDevApp,
 } from "../../core/dev-app";
-import { CliError, EXIT } from "../../core/errors";
-import { sharedArgs } from "../../core/flags";
+import { CliError, type Row } from "../../core/errors";
 import type { Output } from "../../core/output";
+import { quote } from "../../core/runner";
+import type { ArgsDef, OptionsDef } from "../../framework/command";
+import { t } from "../../framework/schema";
 import {
 	type ClockErrorContext,
 	type ClockFailure,
@@ -33,45 +34,94 @@ export interface TestClock {
 	updated_at: number;
 }
 
-export const clockArgs = {
-	...sharedArgs,
+export const clockSchema = t.object({
+	id: t.string("Test clock ID"),
+	object: t.enum(["test_clock"]),
+	name: t.string("Label"),
+	frozen_time: t.integer("Current time of the clock, in Unix seconds"),
+	status: t.enum(Object.values(TestClockStatus)),
+	advance_target: t.nullable(t.integer("Time the clock is advancing to")),
+	failure: t.nullable(t.any("Why the last advance stopped")),
+	outcome_queue: t.array(
+		t.object({
+			kind: t.enum(["payment", "refund"]),
+			outcome: t.string(),
+		}),
+		"Queued M-PESA outcomes, in order",
+	),
+	created_at: t.integer(),
+	updated_at: t.integer(),
+});
+
+export const clockOptions = {
 	url: {
 		type: "string",
-		description: "URL of the running app (default: baseURL from the config)",
-		valueHint: "url",
+		hint: "<URL>",
+		summary: "Set the URL of the running app",
 	},
-} as const satisfies ArgsDef;
+} as const satisfies OptionsDef;
 
-export const idArg = {
-	type: "positional",
-	description: "The test clock id (clock_...)",
-	required: true,
-} as const;
+export const clockArg = {
+	clock: { summary: "Test clock ID (clock_...)", required: true },
+} as const satisfies ArgsDef;
 
 export type ClockApp = DevApp & { billingTimeZone: string | undefined };
 
+interface Target {
+	cwd: string;
+	output: Output;
+	options: { config: string | undefined; url: string | undefined };
+}
+
 export const connect = async (
-	args: { cwd?: string; config?: string; url?: string },
+	target: Target,
 	rerun: string,
 ): Promise<ClockApp> => {
 	const loaded = await discoverConfig({
-		cwd: resolve(args.cwd ?? process.cwd()),
-		config: args.config,
+		cwd: target.cwd,
+		config: target.options.config,
 	});
 	const nodeEnv = process.env.NODE_ENV;
 	if (nodeEnv !== "development" && nodeEnv !== "dev") {
 		throw new CliError({
-			code: "PRODUCTION",
-			message: "clock only runs in development",
-			why: `NODE_ENV is ${nodeEnv ?? "unset"}, and Senly runs test clocks only when NODE_ENV is development.`,
-			fix: `NODE_ENV=development ${rerun}`,
-			exit: EXIT.refused,
+			reason: "production_app",
+			message:
+				"Can't use test clocks. They run only when NODE_ENV is development.",
+			rows: [["NODE_ENV", nodeEnv ?? "unset"]],
+			fix: {
+				text: "Run it in development:",
+				command: `NODE_ENV=development ${
+					target.options.url === undefined
+						? rerun
+						: `${rerun} --url ${quote(target.options.url)}`
+				}`,
+			},
+			data: { nodeEnv: nodeEnv ?? null },
 		});
 	}
+	const app = resolveDevApp(loaded, { url: target.options.url, rerun });
+	target.output.rows([
+		["Billing file", relative(target.cwd, loaded.path) || loaded.path],
+		["App", app.origin],
+	]);
 	return {
-		...resolveDevApp(loaded, { url: args.url, rerun }),
+		...app,
 		billingTimeZone: loaded.instance.options.billingTimeZone,
 	};
+};
+
+export const working = async <T>(
+	output: Output,
+	label: string,
+	task: () => Promise<T>,
+): Promise<T> => {
+	const spin = output.spinner();
+	spin.start(label);
+	try {
+		return await task();
+	} finally {
+		spin.clear();
+	}
 };
 
 export const clockRequest = async <T>(
@@ -98,14 +148,11 @@ export const parseIsoDate = (raw: string): number | null => {
 export const clockPath = (id: string, action?: string): string =>
 	`/test_clocks/${encodeURIComponent(id)}${action === undefined ? "" : `/${action}`}`;
 
-export const showClock = (output: Output, clock: TestClock): void => {
-	output.table([
-		["id", clock.id],
-		["name", clock.name],
-		["time", iso(clock.frozen_time)],
-		["status", clock.status],
-		...(clock.advance_target === null
-			? []
-			: [["advancing to", iso(clock.advance_target)]]),
-	]);
-};
+export const clockRows = (clock: TestClock): Row[] => [
+	["Name", clock.name],
+	["Time", iso(clock.frozen_time)],
+	["Status", clock.status],
+	...(clock.advance_target === null
+		? []
+		: [["Advancing to", iso(clock.advance_target)] satisfies Row]),
+];

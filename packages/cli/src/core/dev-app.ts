@@ -3,8 +3,9 @@ import { tunnelEventsToken } from "@senly/core/security";
 import type { TunnelStatus } from "@senly/machines/tunnel/tunnel.machine";
 
 import type { LoadedConfig } from "./config";
-import { CliError, EXIT } from "./errors";
+import { CliError } from "./errors";
 import type { Output } from "./output";
+import { plain } from "./redact";
 import { cli, quote } from "./runner";
 
 export const TUNNEL_KEYS = [
@@ -39,11 +40,13 @@ export const resolveDevApp = (
 		URL_ENV.map((key) => process.env[key]).find(Boolean);
 	if (raw === undefined) {
 		throw new CliError({
-			code: "APP_URL_MISSING",
-			message: "Couldn't tell where the app is running",
-			why: "The billing config has no baseURL and SENLY_URL isn't set.",
-			fix: `${opts.rerun} --url http://localhost:3000`,
-			exit: EXIT.usage,
+			reason: "missing_url",
+			message: "Can't tell where the app is running.",
+			rows: [["Looked in", "--url, baseURL in the billing file, SENLY_URL"]],
+			fix: {
+				text: "Pass the app's address:",
+				command: `${opts.rerun} --url http://localhost:3000`,
+			},
 		});
 	}
 	let url: URL;
@@ -51,11 +54,16 @@ export const resolveDevApp = (
 		url = new URL(raw);
 	} catch {
 		throw new CliError({
-			code: "APP_URL_INVALID",
-			message: `${raw} isn't a valid URL`,
-			why: "The app URL needs a protocol and host, like http://localhost:3000.",
-			fix: `${opts.rerun} --url http://localhost:3000`,
-			exit: EXIT.usage,
+			reason: "invalid_url",
+			message: `Can't use ${raw} as the app URL.`,
+			rows: [
+				["Expected", "a protocol and host, such as http://localhost:3000"],
+			],
+			fix: {
+				text: "Pass the app's address:",
+				command: `${opts.rerun} --url http://localhost:3000`,
+			},
+			data: { url: raw },
 		});
 	}
 	const apiURL =
@@ -115,12 +123,17 @@ export const callApp = async (
 		const cause =
 			error instanceof Error && error.cause !== undefined ? error.cause : error;
 		throw new CliError({
-			code: "APP_UNREACHABLE",
-			message: `Couldn't reach the app at ${app.origin}`,
-			why:
-				connectionFailure(cause) ||
-				"The connection failed without an error message.",
-			fix: `start the dev server, then run ${app.rerun}`,
+			reason: "app_unreachable",
+			message: `Couldn't reach the app at ${app.origin}.`,
+			rows: [
+				[
+					"Cause",
+					plain(connectionFailure(cause)) ||
+						"The connection failed without an error message.",
+				],
+			],
+			fix: { text: "Start the dev server, then run:", command: app.rerun },
+			data: { url: app.origin },
 		});
 	}
 };
@@ -200,29 +213,36 @@ const isTunnelStatus = (value: unknown): value is TunnelStatus => {
 
 export const requireConnectedTunnel = async (
 	app: DevApp,
-	exit: 1 | 3,
 ): Promise<ConnectedTunnel> => {
 	const response = await callApp(app, "/tunnel/status");
 	const body = await readJson(response);
 	if (response.status === 404) {
 		throw new CliError({
-			code: "TUNNEL_DISABLED",
-			message: "The tunnel isn't enabled",
-			why: `The app has no tunnel route at ${app.apiURL}/tunnel/status, so payment callbacks can't reach it.`,
-			fix: cli("init", "--tunnel"),
-			exit,
+			reason: "tunnel_disabled",
+			message: "Can't use the tunnel. The app has no tunnel route.",
+			rows: [["Looked at", `${app.apiURL}/tunnel/status`]],
+			fix: {
+				text: "Turn the tunnel on with:",
+				command: cli("init", "--tunnel"),
+			},
 		});
 	}
 	if (!response.ok || !isTunnelStatus(body)) {
 		throw new CliError({
-			code: "TUNNEL_STATUS_UNKNOWN",
-			message: "Couldn't read the tunnel status",
-			why: response.ok
-				? `${app.apiURL}/tunnel/status didn't return a tunnel status.`
-				: apiErrorMessage(response, body),
-			fix: cli("doctor"),
+			reason: "tunnel_status_unknown",
+			message: "Failed to read the tunnel status.",
+			rows: [
+				[
+					"App said",
+					plain(
+						response.ok
+							? `${app.apiURL}/tunnel/status didn't return a tunnel status.`
+							: apiErrorMessage(response, body),
+					),
+				],
+			],
+			fix: { text: "Check the setup with:", command: cli("doctor") },
 			agent: response.ok ? undefined : apiErrorAgent(body),
-			exit,
 		});
 	}
 	switch (body.state) {
@@ -230,27 +250,26 @@ export const requireConnectedTunnel = async (
 			return body;
 		case "disabled":
 			throw new CliError({
-				code: "TUNNEL_DISABLED",
-				message: "The tunnel isn't enabled",
-				why: "The app reports the tunnel as off. It runs in development once the tunnel settings are in .env.",
-				fix: `set ${TUNNEL_KEYS.join(", ")} in .env, restart the dev server, then run ${app.rerun}`,
-				exit,
+				reason: "tunnel_disabled",
+				message: "Can't use the tunnel. The app reports it as off.",
+				rows: [["Needs", `${TUNNEL_KEYS.join(", ")} in .env`]],
+				fix: {
+					text: "Restart the dev server after setting them, then run:",
+					command: app.rerun,
+				},
 			});
 		case "connecting":
 			throw new CliError({
-				code: "TUNNEL_CONNECTING",
-				message: "The tunnel isn't connected yet",
-				why: "It's still starting, which takes a few seconds after the dev server boots.",
-				fix: `wait a few seconds, then run ${app.rerun}`,
-				exit,
+				reason: "tunnel_connecting",
+				message: "Can't use the tunnel yet. It is still connecting.",
+				fix: { text: "Wait a few seconds, then run:", command: app.rerun },
 			});
 		case "error":
 			throw new CliError({
-				code: "TUNNEL_ERROR",
-				message: "The tunnel failed to connect",
-				why: body.message,
-				fix: cli("doctor"),
-				exit,
+				reason: "tunnel_error",
+				message: "Failed to connect the tunnel.",
+				rows: [["App said", plain(body.message)]],
+				fix: { text: "Check the setup with:", command: cli("doctor") },
 			});
 	}
 };

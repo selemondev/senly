@@ -90,6 +90,18 @@ export default defineConfig({
 			},
 		},
 		{
+			files: ["packages/cli/src/**/*.ts"],
+			rules: {
+				"senly/no-direct-terminal-detection": "error",
+			},
+		},
+		{
+			files: ["packages/cli/src/core/mode.ts"],
+			rules: {
+				"senly/no-direct-terminal-detection": "off",
+			},
+		},
+		{
 			files: ["packages/senly/src/**/*.ts"],
 			rules: {
 				"senly/no-direct-time-read": "error",

@@ -1,12 +1,9 @@
 import type { AgentGuidance } from "@senly/core/errors";
 
 import { apiErrorAgent, apiErrorMessage } from "../../core/dev-app";
-import {
-	CLI_ERROR_AGENT,
-	type CliErrorCode,
-	isCliErrorCode,
-} from "../../core/error-agents";
-import { CliError, EXIT } from "../../core/errors";
+import { CLI_ERROR_AGENT, type Reason } from "../../core/error-agents";
+import { CliError, type CliErrorInput } from "../../core/errors";
+import { plain } from "../../core/redact";
 import { cli } from "../../core/runner";
 
 export interface ClockErrorContext {
@@ -34,85 +31,176 @@ export interface ClockFailure {
 	agent?: AgentGuidance;
 }
 
-interface Mapped {
-	why: string;
-	fix: string;
-	exit: 1 | 2 | 3;
-}
+type ClockReason = Extract<
+	Reason,
+	| "test_clocks_disabled"
+	| "test_clock_not_found"
+	| "test_clock_time_backwards"
+	| "test_clock_advancing"
+	| "test_clock_advance_too_far"
+	| "test_clock_customer_limit"
+	| "test_clock_customer_immutable"
+	| "invalid_test_clock_outcome"
+	| "test_clock_account_not_on_clock"
+	| "test_clock_advance_failed"
+>;
+
+type Mapped = Omit<CliErrorInput, "reason" | "agent">;
+
+const CLOCK_REASONS: readonly ClockReason[] = [
+	"test_clocks_disabled",
+	"test_clock_not_found",
+	"test_clock_time_backwards",
+	"test_clock_advancing",
+	"test_clock_advance_too_far",
+	"test_clock_customer_limit",
+	"test_clock_customer_immutable",
+	"invalid_test_clock_outcome",
+	"test_clock_account_not_on_clock",
+	"test_clock_advance_failed",
+];
 
 export const iso = (unix: number | null | undefined): string =>
 	typeof unix === "number" ? new Date(unix * 1000).toISOString() : "unknown";
 
-const id = (c: ClockErrorContext): string => c.test_clock_id ?? "<id>";
+const text = (value: unknown, fallback = ""): string =>
+	typeof value === "string" ? plain(value) : fallback;
 
-const MAPPINGS: Partial<
-	Record<CliErrorCode, (c: ClockErrorContext, rerun: string) => Mapped>
+const id = (c: ClockErrorContext): string => text(c.test_clock_id, "<clock>");
+
+const MAPPINGS: Record<
+	ClockReason,
+	(c: ClockErrorContext, rerun: string) => Mapped
 > = {
-	TEST_CLOCKS_DISABLED: () => ({
-		why: "testClocks is not set in createSenly.",
-		fix: "Add testClocks: true to createSenly, then restart the app with NODE_ENV=development.",
-		exit: EXIT.refused,
+	test_clocks_disabled: (_c, rerun) => ({
+		message: "Can't use test clocks. The app has them turned off.",
+		rows: [["Missing", "testClocks: true in createSenly"]],
+		fix: {
+			text: "Add it, restart the app with NODE_ENV=development, then run:",
+			command: rerun,
+		},
 	}),
-	TEST_CLOCK_NOT_FOUND: (c) => ({
-		why: `There is no test clock ${id(c)}, or it was deleted.`,
-		fix: cli("clock", "list"),
-		exit: EXIT.failure,
+	test_clock_not_found: (c) => ({
+		message: `Couldn't find test clock ${id(c)}.`,
+		fix: { text: "List the test clocks with:", command: cli("clock", "list") },
+		data: { clock: id(c) },
 	}),
-	TEST_CLOCK_TIME_BACKWARDS: (c) => ({
-		why: `The clock is at ${iso(c.frozen_time)} and the requested time is ${iso(c.requested_to)}.`,
-		fix: cli("clock", "advance", id(c), "--to", "1d"),
-		exit: EXIT.usage,
+	test_clock_time_backwards: (c) => ({
+		message: `Can't advance test clock ${id(c)}. The time is not after the clock's.`,
+		rows: [
+			["Clock time", iso(c.frozen_time)],
+			["Requested", iso(c.requested_to)],
+		],
+		fix: {
+			text: "Advance by one day with:",
+			command: cli("clock", "advance", id(c), "--to", "1d"),
+		},
+		data: {
+			clock: id(c),
+			time: iso(c.frozen_time),
+			requested: iso(c.requested_to),
+		},
 	}),
-	TEST_CLOCK_ADVANCING: (c, rerun) => ({
-		why: `The clock is advancing to ${iso(c.advance_target)}.`,
-		fix: `wait until ${cli("clock", "list")} shows it READY, then run ${rerun}`,
-		exit: EXIT.failure,
+	test_clock_advancing: (c, rerun) => ({
+		message: `Can't change test clock ${id(c)}. It is advancing.`,
+		rows: [
+			["Advancing to", iso(c.advance_target)],
+			["Check with", cli("clock", "list")],
+		],
+		fix: { text: "When the test clock is ready, run:", command: rerun },
+		data: { clock: id(c), advancingTo: iso(c.advance_target) },
 	}),
-	TEST_CLOCK_ADVANCE_TOO_FAR: (c) => ({
-		why: `The latest allowed time is ${iso(c.latest_allowed_to)}.`,
-		fix: cli("clock", "advance", id(c), "--to", iso(c.latest_allowed_to)),
-		exit: EXIT.usage,
+	test_clock_advance_too_far: (c) => ({
+		message: `Can't advance test clock ${id(c)}. The time is more than two billing periods ahead.`,
+		rows: [
+			["Requested", iso(c.requested_to)],
+			["Latest allowed", iso(c.latest_allowed_to)],
+		],
+		fix: {
+			text: "Advance to the latest allowed time with:",
+			command: cli("clock", "advance", id(c), "--to", iso(c.latest_allowed_to)),
+		},
+		data: {
+			clock: id(c),
+			requested: iso(c.requested_to),
+			latestAllowed: iso(c.latest_allowed_to),
+		},
 	}),
-	TEST_CLOCK_CUSTOMER_LIMIT: (c) => ({
-		why: `Clock ${id(c)} already holds ${c.limit ?? 100} customers.`,
-		fix: cli("clock", "create"),
-		exit: EXIT.failure,
+	test_clock_customer_limit: (c) => ({
+		message: `Can't add a customer to test clock ${id(c)}. It holds ${c.limit ?? 100} customers.`,
+		fix: {
+			text: "Create another test clock with:",
+			command: cli("clock", "create"),
+		},
+		data: { clock: id(c), limit: c.limit ?? 100 },
 	}),
-	TEST_CLOCK_CUSTOMER_IMMUTABLE: (c) => ({
-		why: `Customer ${c.customer_id ?? ""} stays on the clock it was created on.`,
-		fix: `create a new customer with test_clock_id ${id(c)}`,
-		exit: EXIT.failure,
+	test_clock_customer_immutable: (c) => ({
+		message: `Can't move customer ${text(c.customer_id)} to another test clock.`,
+		rows: [
+			["Rule", "a customer stays on the test clock it was created on"],
+			["Instead", `create a new customer with test_clock_id ${id(c)}`],
+		],
+		data: { clock: id(c), customer: text(c.customer_id) },
 	}),
-	INVALID_TEST_CLOCK_OUTCOME: (c) => {
-		const allowed = c.allowed ?? [];
+	invalid_test_clock_outcome: (c) => {
+		const allowed = (c.allowed ?? []).map((item) => plain(item));
 		return {
-			why: `${c.outcome ?? ""} isn't one of: ${allowed.join(", ")}.`,
-			fix: cli(
-				"clock",
-				"outcomes",
-				id(c),
-				allowed[0] ?? "success",
-				...(c.kind === "refund" ? ["--kind", "refund"] : []),
-			),
-			exit: EXIT.usage,
+			message: `Can't queue the ${text(c.kind, "payment")} outcome ${text(c.outcome)}.`,
+			rows: [["Allowed", allowed.join(", ")]],
+			fix: {
+				text: "Queue an allowed outcome with:",
+				command: cli(
+					"clock",
+					"outcomes",
+					id(c),
+					allowed[0] ?? "success",
+					...(c.kind === "refund" ? ["--kind", "refund"] : []),
+				),
+			},
+			data: {
+				outcome: text(c.outcome),
+				allowed,
+				kind: text(c.kind, "payment"),
+			},
 		};
 	},
-	TEST_CLOCK_ACCOUNT_NOT_ON_CLOCK: (c) => ({
-		why: `Account ${c.account ?? ""} belongs to customer ${c.customer_id ?? ""}, who isn't on clock ${id(c)}.`,
-		fix: `run ${cli("clock", "paybill", id(c))} with an invoice number from this clock's customers as --account`,
-		exit: EXIT.failure,
+	test_clock_account_not_on_clock: (c) => ({
+		message: `Can't pay account ${text(c.account)} on test clock ${id(c)}.`,
+		rows: [
+			[
+				"Cause",
+				`the account belongs to customer ${text(c.customer_id)}, who isn't on this test clock`,
+			],
+			[
+				"Instead",
+				"pass an invoice number from this test clock's customers as --account",
+			],
+		],
+		data: {
+			clock: id(c),
+			account: text(c.account),
+			customer: text(c.customer_id),
+		},
 	}),
-	TEST_CLOCK_ADVANCE_FAILED: (c, rerun) => ({
-		why: `It stopped at ${c.event?.type ?? "an event"} ${c.event?.id ?? ""} (${iso(c.failed_at)}): ${c.cause?.message ?? ""}`,
-		fix: `fix the cause, then run ${rerun} to resume`,
-		exit: EXIT.failure,
+	test_clock_advance_failed: (c, rerun) => ({
+		message:
+			c.event === undefined
+				? `Failed to advance test clock ${id(c)}. It stopped at an event that failed.`
+				: `Failed to advance test clock ${id(c)}. It stopped at ${text(c.event.type)} ${text(c.event.id)}.`,
+		rows: [
+			["Stopped at", iso(c.failed_at)],
+			["Cause", text(c.cause?.message, "the app reported no cause")],
+		],
+		fix: { text: "Fix the cause, then resume with:", command: rerun },
+		data: { clock: id(c), stoppedAt: iso(c.failed_at) },
 	}),
 };
 
-const mappedCode = (failure: ClockFailure): CliErrorCode | undefined => {
+const clockReason = (failure: ClockFailure): ClockReason | undefined => {
 	if (failure.code === "VALIDATION_ERROR" && failure.location === "path")
-		return "TEST_CLOCK_NOT_FOUND";
-	return isCliErrorCode(failure.code) ? failure.code : undefined;
+		return "test_clock_not_found";
+	const lowered = failure.code.toLowerCase();
+	return CLOCK_REASONS.find((reason) => reason === lowered);
 };
 
 export const clockError = (
@@ -120,14 +208,12 @@ export const clockError = (
 	rerun: string,
 	known: ClockErrorContext = {},
 ): CliError | undefined => {
-	const mapped = mappedCode(failure);
-	const mapping = mapped && MAPPINGS[mapped];
-	if (mapped === undefined || mapping === undefined) return undefined;
+	const reason = clockReason(failure);
+	if (reason === undefined) return undefined;
 	return new CliError({
-		code: failure.code,
-		message: failure.message,
-		agent: failure.agent ?? CLI_ERROR_AGENT[mapped],
-		...mapping({ ...known, ...failure.context }, rerun),
+		reason,
+		agent: failure.agent ?? CLI_ERROR_AGENT[reason],
+		...MAPPINGS[reason]({ ...known, ...failure.context }, rerun),
 	});
 };
 
@@ -174,10 +260,10 @@ export const clockApiError = (
 	return (
 		(failure && clockError(failure, rerun, known)) ??
 		new CliError({
-			code: "API_FAILED",
-			message: "The app couldn't complete the test clock request",
-			why: apiErrorMessage(response, body),
-			fix: cli("doctor"),
+			reason: "api_error",
+			message: "Failed to complete the test clock request.",
+			rows: [["App said", plain(apiErrorMessage(response, body))]],
+			fix: { text: "Check the setup with:", command: cli("doctor") },
 			agent: apiErrorAgent(body),
 		})
 	);

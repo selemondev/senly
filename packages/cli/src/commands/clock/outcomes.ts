@@ -1,16 +1,16 @@
-import { defineCommand } from "citty";
-
-import { withSpinner } from "../../core/dev-app";
-import { CliError, EXIT } from "../../core/errors";
-import { createOutput } from "../../core/output";
+import { CliError } from "../../core/errors";
 import { cli } from "../../core/runner";
+import { defineCommand } from "../../framework/command";
+import { t } from "../../framework/schema";
 import {
-	clockArgs,
+	clockArg,
+	clockOptions,
 	clockPath,
 	clockRequest,
+	clockSchema,
 	connect,
-	idArg,
 	type TestClock,
+	working,
 } from "./app";
 
 const KINDS = ["payment", "refund"] as const;
@@ -20,44 +20,57 @@ const isKind = (value: string): value is Kind =>
 	KINDS.some((kind) => kind === value);
 
 export default defineCommand({
-	meta: {
-		name: "outcomes",
-		description:
-			"Queue the results of the clock's next simulated payments or refunds, in order",
-	},
+	name: "outcomes",
+	summary: "Queue M-PESA payment outcomes",
 	args: {
-		...clockArgs,
-		id: idArg,
+		...clockArg,
 		outcomes: {
-			type: "positional",
-			description:
+			summary:
 				"Comma-separated outcomes: success, insufficient_funds, no_response, cancelled, wrong_pin",
 			required: true,
 		},
+	},
+	options: {
+		...clockOptions,
 		kind: {
 			type: "string",
-			description: "What the outcomes apply to: payment or refund",
-			valueHint: "kind",
+			hint: "<NAME>",
 			default: "payment",
+			summary: "Set what the outcomes apply to: payment or refund",
 		},
 	},
-	run: async ({ args }) => {
-		const output = createOutput({ json: args.json });
-		const kind = args.kind;
+	examples: [
+		"npx @senly/cli clock outcomes clock_1 insufficient_funds,success",
+		"npx @senly/cli clock outcomes clock_1 success --kind refund",
+	],
+	notes: [
+		"The next simulated payments or refunds on the test clock take these outcomes in order.",
+	],
+	context: ["billing-file", "app"],
+	result: t.object({
+		clock: clockSchema,
+		outcome: t.enum(["queued"]),
+	}),
+	run: async (ctx) => {
+		const { args, options, output } = ctx;
+		const kind = options.kind;
 		if (!isKind(kind)) {
 			throw new CliError({
-				code: "INVALID_KIND",
-				message: `Unknown kind: ${kind}`,
-				why: `--kind is one of: ${KINDS.join(", ")}.`,
-				fix: cli(
-					"clock",
-					"outcomes",
-					args.id,
-					args.outcomes,
-					"--kind",
-					"refund",
-				),
-				exit: EXIT.usage,
+				reason: "invalid_kind",
+				message: `Can't use --kind ${kind}.`,
+				rows: [["Expected", KINDS.join(" or ")]],
+				fix: {
+					text: "Queue refund outcomes with:",
+					command: cli(
+						"clock",
+						"outcomes",
+						args.clock,
+						args.outcomes,
+						"--kind",
+						"refund",
+					),
+				},
+				data: { option: "kind", value: kind },
 			});
 		}
 		const outcomes = args.outcomes
@@ -65,26 +78,32 @@ export default defineCommand({
 			.map((outcome) => outcome.trim())
 			.filter(Boolean)
 			.map((outcome) => ({ kind, outcome }));
-		output.intro("Queue simulated outcomes");
-		const rerun = cli("clock", "outcomes", args.id, args.outcomes);
+		const rerun = cli("clock", "outcomes", args.clock, args.outcomes);
 		const app = await connect(
-			args,
+			ctx,
 			kind === "payment" ? rerun : `${rerun} --kind ${kind}`,
 		);
-		const clock = await withSpinner(
-			output,
-			`Queueing ${outcomes.length} ${kind} outcome${outcomes.length === 1 ? "" : "s"}`,
-			() =>
-				clockRequest<TestClock>(
-					app,
-					clockPath(args.id, "outcomes"),
-					{ method: "POST", body: { outcomes } },
-					{ test_clock_id: args.id, kind },
-				),
-			(updated) =>
-				`Queued: ${updated.outcome_queue.map((item) => `${item.kind} ${item.outcome}`).join(", ")}`,
+		const noun = `${outcomes.length} ${kind} ${outcomes.length === 1 ? "outcome" : "outcomes"}`;
+		const clock = await working(output, `Queueing ${noun}…`, () =>
+			clockRequest<TestClock>(
+				app,
+				clockPath(args.clock, "outcomes"),
+				{ method: "POST", body: { outcomes } },
+				{ test_clock_id: args.clock, kind },
+			),
 		);
-		output.outro("The next simulated payments take these outcomes in order");
-		output.result(clock);
+		output.receipt("Queued", noun);
+		output.rows([
+			[
+				"Queue",
+				clock.outcome_queue
+					.map((item) => `${item.kind} ${item.outcome}`)
+					.join(", "),
+			],
+		]);
+		return {
+			json: { clock, outcome: "queued" },
+			text: clock.id,
+		};
 	},
 });

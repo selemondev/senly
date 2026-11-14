@@ -3,8 +3,9 @@ import { readFile } from "node:fs/promises";
 import { join, relative, resolve, sep } from "node:path";
 
 import { CANDIDATES } from "../../core/config";
-import { CliError, EXIT } from "../../core/errors";
+import { CliError } from "../../core/errors";
 import { exists, type PackageManager } from "../../core/project";
+import { plain } from "../../core/redact";
 import { senlyBlock, senlySkill, upsertBlock } from "./block";
 
 export const AGENT_IDS = [
@@ -94,10 +95,13 @@ const readSelection = async (
 	}
 	if (typeof data !== "object" || data === null || Array.isArray(data)) {
 		throw new CliError({
-			code: "INVALID_SENLY_JSON",
-			message: `${SELECTION_FILE} isn't a JSON object`,
-			why,
-			fix: `Fix or delete ${path}`,
+			reason: "invalid_config",
+			message: `Can't read ${SELECTION_FILE}. It isn't a JSON object.`,
+			rows: [
+				["File", path],
+				["Cause", plain(why)],
+			],
+			fix: { text: `Fix or delete ${path}, then run the command again.` },
 		});
 	}
 	// SAFETY: checked above that it's a non-array object.
@@ -138,14 +142,14 @@ export const parseAgentList = (
 	const unknown = ids.filter((id) => !isAgentId(id));
 	if (unknown.length > 0 || (ids.length === 0 && !opts.allowEmpty)) {
 		throw new CliError({
-			code: "UNKNOWN_AGENT",
+			reason: "unknown_agent",
 			message:
 				unknown.length > 0
-					? `Unknown agent: ${unknown.join(", ")}`
-					: "No agent given",
-			why: `Agents are a comma-separated list of: ${AGENT_IDS.join(", ")}.`,
-			fix: opts.fix,
-			exit: EXIT.usage,
+					? `Can't select agent ${unknown.map(plain).join(", ")}. ${unknown.length === 1 ? "It isn't a known agent" : "They aren't known agents"}.`
+					: "Can't select an agent. None was given.",
+			rows: [["Agents", AGENT_IDS.join(", ")]],
+			fix: { text: "Run:", command: opts.fix },
+			data: { agents: unknown },
 		});
 	}
 	return ids.filter(isAgentId);

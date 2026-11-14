@@ -1,8 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { resolve } from "node:path";
 
 import { toKenyanPhoneNumber } from "@senly/shared";
-import { defineCommand } from "citty";
 
 import { discoverConfig } from "../core/config";
 import {
@@ -12,10 +10,10 @@ import {
 	resolveDevApp,
 	withSpinner,
 } from "../core/dev-app";
-import { CliError, EXIT } from "../core/errors";
-import { sharedArgs } from "../core/flags";
-import { createOutput } from "../core/output";
+import { CliError } from "../core/errors";
 import { cli } from "../core/runner";
+import { defineCommand } from "../framework/command";
+import { t } from "../framework/schema";
 import {
 	API_EVENTS,
 	isApiTriggerEvent,
@@ -89,6 +87,19 @@ const findOrCreateTestCustomer = async (app: DevApp): Promise<string> => {
 	return created.id;
 };
 
+const requireProductionSafe = (rerun: string, creates: string): void => {
+	if (isDevelopmentOrTest(process.env.NODE_ENV)) return;
+	throw new CliError({
+		reason: "production_app",
+		message: `Can't run trigger. NODE_ENV is ${process.env.NODE_ENV ?? "unset"}.`,
+		rows: [
+			["Needs", "NODE_ENV=development"],
+			["Why", `trigger creates ${creates} through the app`],
+		],
+		fix: { text: "Run:", command: `NODE_ENV=development ${rerun}` },
+	});
+};
+
 const requireLocalApp = (
 	app: DevApp,
 	rerun: string,
@@ -104,138 +115,149 @@ const requireLocalApp = (
 	)
 		return;
 	throw new CliError({
-		code: "APP_NOT_LOCAL",
-		message: "trigger only runs against an app on this machine",
-		why: `${app.origin} isn't localhost or a loopback address, and trigger writes test records to the app it calls. --allow-remote permits an app on another host.`,
-		fix: `${rerun} --url http://localhost:3000`,
-		exit: EXIT.refused,
+		reason: "app_not_local",
+		message: `Can't run trigger against ${app.origin}. It isn't on this machine.`,
+		rows: [
+			["Why", "trigger writes test records to the app it calls"],
+			["Override", "--allow-remote"],
+		],
+		fix: { text: "Run:", command: `${rerun} --url http://localhost:3000` },
+		data: { origin: app.origin },
 	});
 };
 
 const requireAppSecret = (app: DevApp, rerun: string): void => {
 	if (app.secret !== undefined) return;
 	throw new CliError({
-		code: "APP_SECRET_MISSING",
-		message: "trigger needs the app's secret",
-		why: "The app answers trigger's billing calls only in development, and only with a token derived from its secret. Neither the billing file nor SENLY_WEBHOOK_SECRET sets one.",
-		fix: `set SENLY_WEBHOOK_SECRET in .env to the app's secret, run the app with NODE_ENV=development, then run ${rerun}`,
-		exit: EXIT.refused,
+		reason: "app_secret_missing",
+		message: "Can't call the app. trigger needs the app's secret.",
+		rows: [
+			["Needs", "SENLY_WEBHOOK_SECRET in .env, set to the app's secret"],
+			["Also needs", "the app running with NODE_ENV=development"],
+		],
+		fix: { text: "Set the secret, then run:", command: rerun },
 	});
 };
 
 export default defineCommand({
-	meta: {
-		name: "trigger",
-		description:
-			"Produce a billing event or a test payment through the local app",
-	},
+	name: "trigger",
+	summary: "Send a test event through the running app",
 	args: {
-		...sharedArgs,
 		event: {
-			type: "positional",
-			description: `The event to produce: ${[...API_EVENTS, ...EVENTS].join(", ")}`,
+			summary: "Event to send, such as payment.succeeded",
 			required: true,
 		},
+	},
+	options: {
 		phone: {
 			type: "string",
-			description:
-				"Phone number that gets the payment prompt (payment.succeeded and payment.failed)",
-			valueHint: "07XXXXXXXX",
+			hint: "<PHONE>",
+			summary: "Send the payment prompt to this phone",
 		},
 		url: {
 			type: "string",
-			description: "URL of the running app (default: baseURL from the config)",
-			valueHint: "url",
+			hint: "<URL>",
+			summary: "Use this app URL instead of baseURL from the billing file",
 		},
 		"allow-remote": {
 			type: "boolean",
-			description:
-				"Run against an app that isn't on this machine and write test records to it",
+			summary: "Write test records to an app on another host",
 		},
 	},
-	run: async ({ args }) => {
-		const output = createOutput({ json: args.json });
+	examples: [
+		"npx @senly/cli trigger payment.succeeded --phone 0712345678",
+		"npx @senly/cli trigger payment.cancelled",
+		"npx @senly/cli trigger customer.created --json",
+	],
+	notes: [
+		`Events: ${[...API_EVENTS, ...EVENTS].join(", ")}.`,
+		"payment.succeeded and payment.failed send a payment prompt and need --phone.",
+		"Prints the event id, or the payment id for payment events.",
+	],
+	context: ["billing-file", "app"],
+	result: t.object({
+		event: t.object({
+			type: t.string("Event type"),
+			id: t.optional(t.string("Event id")),
+			objectType: t.optional(
+				t.nullable(t.string("Type of the event's object")),
+			),
+			objectId: t.optional(t.nullable(t.string("Id of the event's object"))),
+			testClockId: t.optional(
+				t.nullable(t.string("Test clock the fixtures ran on")),
+			),
+			paymentIntentId: t.optional(t.string("Test payment id")),
+			customerId: t.optional(t.string("Test customer id")),
+			amount: t.optional(t.integer("Payment amount in minor units")),
+			currency: t.optional(t.string("Payment currency")),
+			status: t.optional(t.string("Payment status")),
+		}),
+		outcome: t.enum(["accepted"], "What the app did with the request"),
+	}),
+	run: async ({ args, options, cwd, output }) => {
 		const event = args.event;
-		if (isApiTriggerEvent(event)) {
-			output.intro(`Trigger ${event}`);
-			const rerun = cli("trigger", event);
-			const loaded = await discoverConfig({
-				cwd: resolve(args.cwd ?? process.cwd()),
-				config: args.config,
-			});
-			if (!isDevelopmentOrTest(process.env.NODE_ENV)) {
-				throw new CliError({
-					code: "PRODUCTION",
-					message: "trigger only runs in development",
-					why: `NODE_ENV is ${process.env.NODE_ENV ?? "unset"}, and trigger creates billing records through the app.`,
-					fix: `NODE_ENV=development ${rerun}`,
-					exit: EXIT.refused,
-				});
-			}
-			const app = resolveDevApp(loaded, { url: args.url, rerun });
-			requireAppSecret(app, rerun);
-			requireLocalApp(app, rerun, args["allow-remote"] === true);
-			await triggerApiEvent({ app, output, event, url: args.url });
-			return;
-		}
-		if (!isTriggerEvent(event)) {
+		if (!isApiTriggerEvent(event) && !isTriggerEvent(event)) {
 			throw new CliError({
-				code: "UNKNOWN_EVENT",
-				message: `Unknown event: ${event}`,
-				why: `trigger produces one of: ${[...API_EVENTS, ...EVENTS].join(", ")}.`,
-				fix: cli("trigger", "payment.cancelled"),
-				exit: EXIT.usage,
+				reason: "unknown_event",
+				message: `Can't trigger ${event}. It isn't a known event.`,
+				rows: [["Known events", [...API_EVENTS, ...EVENTS].join(", ")]],
+				fix: { text: "Run:", command: cli("trigger", "payment.cancelled") },
+				data: { event },
 			});
 		}
 		const rerun = cli("trigger", event);
 
+		if (isApiTriggerEvent(event)) {
+			const loaded = await discoverConfig({ cwd, config: options.config });
+			requireProductionSafe(rerun, "billing records");
+			const app = resolveDevApp(loaded, { url: options.url, rerun });
+			requireAppSecret(app, rerun);
+			requireLocalApp(app, rerun, options["allow-remote"]);
+			return triggerApiEvent({ app, output, event, url: options.url });
+		}
+
 		let phone: string | undefined;
 		if (event !== "payment.cancelled") {
-			if (args.phone === undefined) {
+			if (options.phone === undefined) {
 				throw new CliError({
-					code: "PHONE_REQUIRED",
-					message: `${event} needs --phone`,
-					why: "The payment prompt goes to this phone, and the PIN or Cancel there decides the outcome.",
-					fix: `${rerun} --phone 07XXXXXXXX`,
-					exit: EXIT.usage,
+					reason: "missing_phone",
+					message: `Can't trigger ${event}. It needs --phone.`,
+					rows: [
+						[
+							"Why",
+							"the payment prompt goes to this phone, and the PIN or Cancel there decides the outcome",
+						],
+					],
+					fix: { text: "Run:", command: `${rerun} --phone 07XXXXXXXX` },
 				});
 			}
-			const normalized = toKenyanPhoneNumber(args.phone);
+			const normalized = toKenyanPhoneNumber(options.phone);
 			if (normalized === null) {
 				throw new CliError({
-					code: "INVALID_PHONE",
-					message: `Can't read the phone number ${args.phone}`,
-					why: "Use the local form 07XXXXXXXX or the international form +2547XXXXXXXX.",
-					fix: `${rerun} --phone 07XXXXXXXX`,
-					exit: EXIT.usage,
+					reason: "invalid_phone",
+					message: `Can't read the phone number ${options.phone}.`,
+					rows: [["Expected", "07XXXXXXXX or +2547XXXXXXXX"]],
+					fix: { text: "Run:", command: `${rerun} --phone 07XXXXXXXX` },
+					data: { phone: options.phone },
 				});
 			}
 			phone = normalized;
 		}
 
-		output.intro(`Trigger ${event}`);
-		const loaded = await discoverConfig({
-			cwd: resolve(args.cwd ?? process.cwd()),
-			config: args.config,
-		});
-		if (!isDevelopmentOrTest(process.env.NODE_ENV)) {
-			throw new CliError({
-				code: "PRODUCTION",
-				message: "trigger only runs in development",
-				why: `NODE_ENV is ${process.env.NODE_ENV ?? "unset"}, and trigger creates payments through the app.`,
-				fix: `NODE_ENV=development ${rerun}`,
-				exit: EXIT.refused,
-			});
-		}
+		const loaded = await discoverConfig({ cwd, config: options.config });
+		requireProductionSafe(rerun, "payments");
 		const paymentRerun =
 			phone === undefined ? rerun : `${rerun} --phone ${phone}`;
-		const app = resolveDevApp(loaded, { url: args.url, rerun: paymentRerun });
+		const app = resolveDevApp(loaded, {
+			url: options.url,
+			rerun: paymentRerun,
+		});
 		requireAppSecret(app, paymentRerun);
-		requireLocalApp(app, paymentRerun, args["allow-remote"] === true);
+		requireLocalApp(app, paymentRerun, options["allow-remote"]);
 		await withSpinner(
 			output,
 			"Checking the tunnel",
-			() => requireConnectedTunnel(app, EXIT.refused),
+			() => requireConnectedTunnel(app),
 			() => "Tunnel connected",
 		);
 		output.info(
@@ -307,18 +329,20 @@ export default defineCommand({
 				"On the phone",
 			);
 		}
-		output.outro(
-			event === "payment.cancelled"
-				? "Test payment cancelled"
-				: `Test payment sent to ${phone}`,
-		);
-		output.result({
-			event,
-			paymentIntentId: outcome.id,
-			customerId,
-			amount: outcome.amount,
-			currency: outcome.currency,
-			status: outcome.status,
-		});
+		output.receipt("Triggered", event);
+		return {
+			json: {
+				event: {
+					type: event,
+					paymentIntentId: outcome.id,
+					customerId,
+					amount: outcome.amount,
+					currency: outcome.currency,
+					status: outcome.status,
+				},
+				outcome: "accepted",
+			},
+			text: outcome.id,
+		};
 	},
 });

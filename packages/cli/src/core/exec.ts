@@ -58,10 +58,10 @@ export const run = (
 			reject(
 				error.code === "ENOENT"
 					? new CliError({
-							code: "COMMAND_NOT_FOUND",
-							message: `${cmd} isn't installed`,
-							why: `Couldn't find ${cmd} on the PATH.`,
-							fix: `Install ${cmd}, then run the command again`,
+							reason: "command_not_found",
+							message: `Couldn't find ${cmd} on the PATH.`,
+							fix: { text: `Install ${cmd}, then run the command again.` },
+							data: { command: cmd },
 						})
 					: error,
 			);

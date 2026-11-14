@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { withMigrationLock } from "../../src/commands/migration-lock";
-import { CliError, EXIT } from "../../src/core/errors";
+import { CliError } from "../../src/core/errors";
 
 type Rows = { rows: Record<string, unknown>[] };
 
@@ -80,10 +80,12 @@ describe("withMigrationLock", () => {
 					},
 				),
 			);
-			expect(error.code).toBe("MIGRATION_RUNNING");
-			expect(error.message).toBe("Another migration is running");
-			expect(error.exit).toBe(EXIT.refused);
-			expect(error.fix).toContain("npx @senly/cli migrate");
+			expect(error.reason).toBe("migration_running");
+			expect(error.message).toBe(
+				"Can't migrate. Another migration is running.",
+			);
+			expect(error.exit).toBe(1);
+			expect(error.fix?.command).toBe("npx @senly/cli migrate");
 			expect(worked).toBe(false);
 			expect(log).toHaveLength(1);
 		},
@@ -100,7 +102,7 @@ describe("withMigrationLock", () => {
 				async () => undefined,
 			),
 		);
-		expect(error.code).toBe("DATABASE_UNREACHABLE");
-		expect(error.why).toBe("connection refused");
+		expect(error.reason).toBe("database_unreachable");
+		expect(error.rows).toEqual([["Cause", "connection refused"]]);
 	});
 });

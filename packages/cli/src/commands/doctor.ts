@@ -7,20 +7,21 @@ import {
 	findWebhookSecretProblem,
 } from "@senly/core/security";
 import { diffSchema, introspect, type LiveSchema } from "@senly/schema/engine";
-import { defineCommand } from "citty";
 
 import { type LoadedConfig, discoverConfig } from "../core/config";
 import { resolveDevApp, TUNNEL_KEYS } from "../core/dev-app";
 import { CliError, toCliError } from "../core/errors";
-import { sharedArgs } from "../core/flags";
-import { createOutput, type Output } from "../core/output";
+import type { Output } from "../core/output";
 import {
 	detectFramework,
 	detectPackageManager,
 	readEnvFiles,
 } from "../core/project";
+import { plain } from "../core/redact";
 import { cli } from "../core/runner";
 import { noteRun } from "../core/telemetry";
+import { defineCommand } from "../framework/command";
+import { t } from "../framework/schema";
 import { type Database, openDatabase } from "./database";
 import { detectRedis } from "./init/detect-stack";
 import { readDependencies } from "./init/plan";
@@ -102,9 +103,17 @@ const skipped = (id: CheckId, reason: string, fix: string): Check => ({
 });
 
 const describeError = (error: unknown): string => {
-	if (error instanceof CliError) return `${error.message}: ${error.why}`;
-	return error instanceof Error ? error.message : String(error);
+	if (error instanceof CliError) {
+		const detail = [error.why, ...error.rows.map(([, value]) => value)]
+			.filter((part): part is string => part !== undefined)
+			.join(" ");
+		return plain(detail === "" ? error.message : `${error.message} ${detail}`);
+	}
+	return plain(error instanceof Error ? error.message : String(error));
 };
+
+const fixText = (error: CliError): string | undefined =>
+	error.fix?.command ?? error.fix?.text;
 
 const within = async <T>(
 	work: Promise<T>,
@@ -436,7 +445,7 @@ const checkDatabase = async (
 				message: describeError(error),
 				fix:
 					error instanceof CliError
-						? error.fix
+						? fixText(error)
 						: `edit the database option in ${shown}, then rerun ${rerun()}`,
 			},
 			skipped("schema", "the database isn't connected", notConnected),
@@ -539,9 +548,9 @@ const checkRoute = async (config: LoadedConfig): Promise<Check> => {
 		return {
 			id: "route",
 			status: "warn",
-			message: `${failure.message}: ${failure.why}`,
+			message: describeError(failure),
 			fix:
-				failure.code === "APP_URL_INVALID"
+				failure.reason === "invalid_url"
 					? "fix baseURL in the billing file or SENLY_URL in .env, e.g. http://localhost:3000"
 					: "set baseURL in the billing file, or add SENLY_URL=http://localhost:3000 to .env",
 		};
@@ -600,7 +609,7 @@ export const runChecks = async (opts: {
 			id: "config",
 			status: "fail",
 			message: describeError(error),
-			fix: error instanceof CliError ? error.fix : cli("init"),
+			fix: error instanceof CliError ? fixText(error) : cli("init"),
 		});
 	}
 
@@ -651,48 +660,67 @@ export const runChecks = async (opts: {
 	return checks;
 };
 
+const TONES = { pass: "ok", warn: "warn", fail: "error" } as const;
+
 export const renderChecks = (checks: Check[], output: Output): void => {
-	if (output.json) {
-		output.result({ checks });
-		return;
-	}
 	for (const check of checks) {
-		const text = `${TITLES[check.id]}: ${check.message}${check.fix === undefined ? "" : `\nfix: ${check.fix}`}`;
-		if (check.status === "pass") output.success(text);
-		else if (check.status === "warn") output.warn(text);
-		else output.error(text);
+		output.rows([[TITLES[check.id], check.message]], TONES[check.status]);
+		if (check.fix !== undefined) output.rows([["", `Fix: ${check.fix}`]]);
 	}
 };
 
+export const checkDocument = (
+	checks: Check[],
+): { name: CheckId; status: CheckStatus; message: string; fix?: string }[] =>
+	checks.map(({ id, status, message, fix }) => ({
+		name: id,
+		status,
+		message,
+		...(fix === undefined ? {} : { fix }),
+	}));
+
 export default defineCommand({
-	meta: {
-		name: "doctor",
-		description: "Check the Senly setup and print a fix for each failed check",
-	},
-	args: sharedArgs,
-	run: async ({ args }) => {
-		const output = createOutput({ json: args.json });
-		output.intro("Senly doctor");
-		const spinner = output.spinner();
-		spinner.start("Checking the setup");
-		const checks = await runChecks({
-			cwd: args.cwd ?? process.cwd(),
-			config: args.config,
-		});
-		spinner.stop(`Ran ${checks.length} checks`);
-		renderChecks(checks, output);
+	name: "doctor",
+	summary: "Check the Senly setup",
+	group: "Set up",
+	examples: ["doctor", "doctor --json"],
+	context: ["billing-file", "database", "project"],
+	result: t.object({
+		checks: t.array(
+			t.object({
+				name: t.string("Check name"),
+				status: t.enum(["pass", "warn", "fail"]),
+				message: t.string(),
+				fix: t.optional(t.string("Command or step that fixes the check")),
+			}),
+		),
+		outcome: t.enum(["passed", "warnings"]),
+	}),
+	run: async ({ options, cwd, output }) => {
+		output.progress("Checking the setup…");
+		const checks = await runChecks({ cwd, config: options.config });
 		const failed = checks.filter((check) => check.status === "fail").length;
 		const warned = checks.filter((check) => check.status === "warn").length;
-		output.outro(
-			failed + warned === 0
-				? "All checks passed"
-				: [
-						failed > 0 ? `${failed} failed` : "",
-						warned > 0 ? `${warned} warning${warned === 1 ? "" : "s"}` : "",
-					]
-						.filter(Boolean)
-						.join(", "),
-		);
-		if (failed > 0) noteRun({ outcome: "failure" });
+		if (!output.json) renderChecks(checks, output);
+		if (failed > 0) {
+			noteRun({ outcome: "failure" });
+			throw new CliError({
+				reason: "checks_failed",
+				message: `${failed} of ${checks.length} checks failed.`,
+				fix: {
+					text: "Fix the failed checks, then run:",
+					command: rerun(),
+				},
+				data: { checks: checkDocument(checks), outcome: "failed" },
+			});
+		}
+		if (warned === 0) output.success("All checks passed");
+		else output.warn(`${warned} ${warned === 1 ? "warning" : "warnings"}`);
+		return {
+			json: {
+				checks: checkDocument(checks),
+				outcome: warned === 0 ? "passed" : "warnings",
+			},
+		};
 	},
 });

@@ -2,27 +2,15 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { defineCommand } from "citty";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { createInit, type InitPrompts } from "../../src/commands/init";
-import { runCli } from "../../src/main";
-
-class ExitCalled extends Error {
-	constructor(readonly code: number) {
-		super(`process.exit(${code})`);
-	}
-}
+import type { Prompts } from "../../src/core/prompt";
+import { fakePrompts, runMain } from "../support/cli";
 
 let dir: string;
 
 beforeEach(async () => {
 	dir = await mkdtemp(join(tmpdir(), "senly-init-secret-"));
-	vi.spyOn(process.stdout, "write").mockImplementation(() => true);
-	vi.spyOn(process.stderr, "write").mockImplementation(() => true);
-	vi.spyOn(process, "exit").mockImplementation((code) => {
-		throw new ExitCalled(Number(code));
-	});
 	vi.stubEnv("npm_config_user_agent", undefined);
 	vi.stubEnv("npm_execpath", undefined);
 });
@@ -47,61 +35,41 @@ describe("init secret prompts", () => {
 
 		const echoed: string[] = [];
 		const masked: string[] = [];
-		const prompts: InitPrompts = {
-			confirm: async () => false,
-			text: async ({ message }) => {
-				echoed.push(message);
-				return /secret/i.test(message) ? "consumer-secret-value" : "ck-value";
+		const { prompts: scripted } = fakePrompts([
+			"ck-value",
+			"consumer-secret-value",
+			false,
+			false,
+		]);
+		const prompts: Prompts = {
+			...scripted,
+			text: async (input) => {
+				echoed.push(input.message);
+				return scripted.text(input);
 			},
-			password: async ({ message }) => {
-				masked.push(message);
-				return /secret/i.test(message) ? "consumer-secret-value" : "ck-value";
-			},
-			multiselect: async () => {
-				throw new Error("init asked a question this test passes a flag for");
-			},
-			select: async () => {
-				throw new Error("init asked a question this test passes a flag for");
+			password: async (input) => {
+				masked.push(input.message);
+				return scripted.password(input);
 			},
 		};
 
-		const streams = [process.stdin, process.stdout];
-		const saved = streams.map((stream) =>
-			Object.getOwnPropertyDescriptor(stream, "isTTY"),
+		await runMain(
+			[
+				"init",
+				"--cwd",
+				dir,
+				"--package-manager",
+				"npm",
+				"--database",
+				"postgres",
+				"--redis",
+				"ioredis",
+				"--agents",
+				"claude",
+				"--no-install",
+			],
+			{ terminal: true, prompts },
 		);
-		for (const stream of streams) {
-			Object.defineProperty(stream, "isTTY", {
-				configurable: true,
-				value: true,
-			});
-		}
-		try {
-			await runCli(
-				defineCommand({ subCommands: { init: createInit({ prompts }) } }),
-				[
-					"init",
-					"--cwd",
-					dir,
-					"--package-manager",
-					"npm",
-					"--database",
-					"postgres",
-					"--redis",
-					"ioredis",
-					"--agents",
-					"claude",
-					"--no-install",
-				],
-			);
-		} catch (error) {
-			if (!(error instanceof ExitCalled)) throw error;
-		} finally {
-			streams.forEach((stream, index) => {
-				const descriptor = saved[index];
-				if (descriptor) Object.defineProperty(stream, "isTTY", descriptor);
-				else Reflect.deleteProperty(stream, "isTTY");
-			});
-		}
 
 		expect({
 			echoed: echoed.filter((message) => /consumer secret/i.test(message)),

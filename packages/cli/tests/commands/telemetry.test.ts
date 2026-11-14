@@ -1,32 +1,16 @@
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { main, runCli } from "../../src/main";
 import { useNpxRunner } from "../npx-runner";
-
-class ExitCalled extends Error {
-	constructor(readonly code: number) {
-		super(`process.exit(${code})`);
-	}
-}
+import { type CliRun, runMain } from "../support/cli";
 
 let configHome: string;
-let stdout: string[];
 
 beforeEach(async () => {
 	configHome = await mkdtemp(join(tmpdir(), "senly-telemetry-cmd-"));
-	stdout = [];
-	vi.spyOn(process.stdout, "write").mockImplementation((chunk) => {
-		stdout.push(String(chunk));
-		return true;
-	});
-	vi.spyOn(process.stderr, "write").mockImplementation(() => true);
-	vi.spyOn(process, "exit").mockImplementation((code) => {
-		throw new ExitCalled(Number(code));
-	});
 });
 
 useNpxRunner();
@@ -44,20 +28,15 @@ afterEach(async () => {
 	await rm(configHome, { recursive: true, force: true });
 });
 
-const run = async (...args: string[]): Promise<number> => {
-	stdout = [];
-	try {
-		await runCli(main, ["telemetry", ...args]);
-	} catch (error) {
-		if (error instanceof ExitCalled) return error.code;
-		throw error;
-	}
-	return -1;
-};
+const run = (...args: string[]): Promise<CliRun> =>
+	runMain(["telemetry", ...args], {
+		env: { XDG_CONFIG_HOME: configHome, DO_NOT_TRACK: "", SENLY_TELEMETRY: "" },
+	});
 
 const status = async (): Promise<Record<string, unknown>> => {
-	expect(await run("status", "--json")).toBe(0);
-	return JSON.parse(stdout.join("")).data;
+	const result = await run("status", "--json");
+	expect(result.code).toBe(0);
+	return JSON.parse(result.stdout).telemetry;
 };
 
 describe("telemetry", () => {
@@ -74,7 +53,12 @@ describe("telemetry", () => {
 	});
 
 	it("disable stores the choice, and status reports it", async () => {
-		expect(await run("disable")).toBe(0);
+		const result = await run("disable", "--json");
+		expect(result.code).toBe(0);
+		expect(JSON.parse(result.stdout)).toEqual({
+			telemetry: { enabled: false, reason: "user-disabled" },
+			outcome: "updated",
+		});
 		const settings = JSON.parse(
 			await readFile(join(configHome, "senly", "telemetry.json"), "utf8"),
 		);
@@ -85,17 +69,73 @@ describe("telemetry", () => {
 		});
 	});
 
+	it("reports unchanged when the setting is already stored", async () => {
+		await run("disable");
+		const result = await run("disable", "--json");
+		expect(JSON.parse(result.stdout).outcome).toBe("unchanged");
+	});
+
 	it("enable clears a stored opt-out", async () => {
 		await run("disable");
-		expect(await run("enable")).toBe(0);
+		expect((await run("enable")).code).toBe(0);
 		expect(await status()).toMatchObject({ reason: "test-environment" });
 	});
 
-	it("status says what decided it in plain text", async () => {
-		vi.stubEnv("SENLY_TELEMETRY", "0");
-		expect(await run("status")).toBe(0);
-		const text = stdout.join("");
-		expect(text).toContain("Telemetry is off");
-		expect(text).toContain("SENLY_TELEMETRY");
+	it("status prints the table on stdout and what decided it on stderr", async () => {
+		const result = await runMain(["telemetry", "status"], {
+			env: { XDG_CONFIG_HOME: configHome, SENLY_TELEMETRY: "0" },
+		});
+		expect(result.code).toBe(0);
+		expect(result.stderr).toContain("Telemetry is off");
+		expect(result.stderr).toContain("a test runner is running");
+		expect(result.stdout).toContain("anonymous id");
+		expect(result.stdout).toContain("endpoint");
+		expect(result.stdout).not.toContain("Telemetry is off");
+	});
+
+	it("enable and disable print the state on stderr and nothing on stdout", async () => {
+		const result = await run("disable");
+		expect(result.code).toBe(0);
+		expect(result.stdout).toBe("");
+		expect(result.stderr).toContain("Telemetry is off.");
+	});
+
+	it("warns when the environment overrides enable", async () => {
+		const result = await runMain(["telemetry", "enable", "--json"], {
+			env: { XDG_CONFIG_HOME: configHome, DO_NOT_TRACK: "1" },
+		});
+		expect(result.code).toBe(0);
+		const document = JSON.parse(result.stdout);
+		expect(document.telemetry.enabled).toBe(false);
+		expect(document.warnings[0].reason).toBe("telemetry_overridden");
+	});
+
+	it("fails with settings_not_saved when the settings file can't be written", async () => {
+		await mkdir(join(configHome, "senly"), { recursive: true });
+		await mkdir(join(configHome, "senly", "telemetry.json"));
+		await writeFile(join(configHome, "senly", "keep"), "");
+		const result = await run("disable", "--json");
+		expect(result.code).toBe(1);
+		expect(result.stdout).toBe("");
+		const error = JSON.parse(result.stderr.trim());
+		expect(error).toMatchObject({
+			status: "error",
+			reason: "settings_not_saved",
+			data: { enabled: false },
+		});
+		expect(error.next[0].command).toBe("export SENLY_TELEMETRY=0");
+	});
+
+	it("prints help for the group and exits 0", async () => {
+		const result = await run();
+		expect(result.code).toBe(0);
+		expect(result.stderr + result.stdout).toContain("status");
+	});
+
+	it("rejects an unknown option with exit 2 and no stdout", async () => {
+		const result = await run("status", "--jsno");
+		expect(result.code).toBe(2);
+		expect(result.stdout).toBe("");
+		expect(result.stderr).toContain("--jsno");
 	});
 });

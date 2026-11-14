@@ -5,14 +5,12 @@ import {
 	setTelemetryEnabled,
 	type TelemetryDecision,
 } from "@senly/telemetry";
-import { defineCommand } from "citty";
 
 import { CliError } from "../core/errors";
-import { sharedArgs } from "../core/flags";
-import { createOutput } from "../core/output";
+import { plain } from "../core/redact";
 import { cli } from "../core/runner";
-
-const args = { json: sharedArgs.json };
+import { defineCommand } from "../framework/command";
+import { t } from "../framework/schema";
 
 const REASONS = {
 	"do-not-track": "DO_NOT_TRACK is set",
@@ -27,72 +25,118 @@ const REASONS = {
 const describe = (enabled: boolean, reason: TelemetryDecision): string =>
 	`Telemetry is ${enabled ? "on" : "off"}: ${REASONS[reason]}.`;
 
+const REASON_NAMES = Object.keys(REASONS);
+
+const telemetrySchema = {
+	enabled: t.boolean("Whether telemetry is sent"),
+	reason: t.enum(REASON_NAMES, "What decided it"),
+};
+
 const status = defineCommand({
-	meta: {
-		name: "status",
-		description: "Show whether telemetry is on, and why",
-	},
-	args,
-	run: async ({ args }) => {
-		const output = createOutput({ json: args.json });
+	name: "status",
+	summary: "Show whether telemetry is on, and why",
+	examples: ["npx @senly/cli telemetry status"],
+	result: t.object({
+		telemetry: t.object({
+			...telemetrySchema,
+			anonymousId: t.nullable(t.string("Stored anonymous id")),
+			endpoint: t.string("Where events are sent"),
+		}),
+	}),
+	run: async ({ output }) => {
 		const { enabled, reason, endpoint } = await resolveTelemetryConfig();
-		const anonymousId = await readAnonymousId();
-		if (output.json) {
-			output.result({ enabled, reason, anonymousId, endpoint });
-			return;
-		}
-		output.info(describe(enabled, reason));
-		output.table([
-			["anonymous id", anonymousId ?? "none yet"],
-			["endpoint", endpoint],
-		]);
+		const anonymousId = (await readAnonymousId()) ?? null;
+		output.progress(describe(enabled, reason));
+		output.table(
+			["Setting", "Value"],
+			[
+				["anonymous id", anonymousId ?? "none yet"],
+				["endpoint", plain(endpoint)],
+			],
+		);
+		return { json: { telemetry: { enabled, reason, anonymousId, endpoint } } };
 	},
 });
 
 const toggle = (enabled: boolean) =>
 	defineCommand({
-		meta: {
-			name: enabled ? "enable" : "disable",
-			description: enabled
-				? "Turn anonymous telemetry on for this machine"
-				: "Turn anonymous telemetry off for this machine",
-		},
-		args,
-		run: async ({ args }) => {
-			const output = createOutput({ json: args.json });
+		name: enabled ? "enable" : "disable",
+		summary: enabled
+			? "Turn anonymous telemetry on for this machine"
+			: "Turn anonymous telemetry off for this machine",
+		examples: [`npx @senly/cli telemetry ${enabled ? "enable" : "disable"}`],
+		result: t.object({
+			telemetry: t.object(telemetrySchema),
+			outcome: t.enum(["updated", "unchanged"]),
+		}),
+		run: async ({ output }) => {
+			const before = await resolveTelemetryConfig();
 			if (!(await setTelemetryEnabled(enabled))) {
 				const path = await getTelemetrySettingsPath();
 				throw new CliError({
-					code: "SETTINGS_NOT_SAVED",
-					message: "Couldn't save the telemetry setting",
-					why:
+					reason: "settings_not_saved",
+					message: "Couldn't save the telemetry setting.",
+					rows: [
 						path === null
-							? "This system has no settings folder."
-							: `${path} isn't writable.`,
-					fix: enabled
-						? "unset DO_NOT_TRACK and SENLY_TELEMETRY instead"
-						: "set SENLY_TELEMETRY=0 in the environment instead",
+							? ["Cause", "this system has no settings folder"]
+							: ["File", `${path} isn't writable`],
+					],
+					fix: {
+						text: "Set it in the environment instead:",
+						command: enabled
+							? "unset DO_NOT_TRACK SENLY_TELEMETRY"
+							: "export SENLY_TELEMETRY=0",
+					},
+					data: { enabled },
 				});
 			}
 			const config = await resolveTelemetryConfig();
-			if (output.json) {
-				output.result({ enabled: config.enabled, reason: config.reason });
-				return;
-			}
-			if (config.enabled === enabled)
-				output.success(`Telemetry is ${enabled ? "on" : "off"}.`);
-			else output.warn(describe(config.enabled, config.reason));
+			const matches = config.enabled === enabled;
+			const state = enabled ? "on" : "off";
+			if (matches) output.success(`Telemetry is ${state}.`);
+			return {
+				json: {
+					telemetry: { enabled: config.enabled, reason: config.reason },
+					outcome:
+						before.enabled === config.enabled && before.reason === config.reason
+							? "unchanged"
+							: "updated",
+				},
+				warnings: matches
+					? []
+					: [
+							{
+								reason: "telemetry_overridden",
+								message: describe(config.enabled, config.reason),
+							},
+						],
+			};
 		},
 	});
 
+const enable = toggle(true);
+const disable = toggle(false);
+
 export default defineCommand({
-	meta: {
-		name: "telemetry",
-		description: "Show, turn on or turn off anonymous usage telemetry",
-	},
-	subCommands: {
-		status,
-		enable: toggle(true),
-		disable: toggle(false),
+	name: "telemetry",
+	summary: "Show, turn on or turn off usage telemetry",
+	group: "Settings",
+	examples: [
+		"npx @senly/cli telemetry status",
+		"npx @senly/cli telemetry disable",
+	],
+	commands: {
+		status: {
+			summary: status.summary,
+			load: async () => status,
+		},
+		enable: {
+			summary: enable.summary,
+			load: async () => enable,
+		},
+		disable: {
+			summary: disable.summary,
+			load: async () => disable,
+		},
 	},
 });

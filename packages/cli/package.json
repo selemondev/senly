@@ -49,7 +49,6 @@
     "@senly/shared": "workspace:*",
     "@senly/telemetry": "workspace:*",
     "@senly/webhooks": "workspace:*",
-    "citty": "^0.2.2",
     "jiti": "^2.7.0"
   },
   "devDependencies": {

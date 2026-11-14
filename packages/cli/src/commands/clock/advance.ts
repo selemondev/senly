@@ -1,22 +1,23 @@
 import { TestClockStatus } from "@senly/shared";
-import { defineCommand } from "citty";
 
-import { withSpinner } from "../../core/dev-app";
-import { CliError, EXIT } from "../../core/errors";
-import { createOutput } from "../../core/output";
+import { CliError, nextStep } from "../../core/errors";
 import { cli, quote } from "../../core/runner";
+import { defineCommand } from "../../framework/command";
+import { t } from "../../framework/schema";
 import {
-	clockArgs,
+	clockArg,
+	clockOptions,
 	clockPath,
 	clockRequest,
+	clockRows,
+	clockSchema,
 	connect,
-	idArg,
 	parseIsoDate,
-	showClock,
 	type TestClock,
+	working,
 } from "./app";
 import { iso } from "./errors";
-import { waitForClock } from "./wait";
+import { formatDuration, waitForClock } from "./wait";
 
 const POLL_MS = 1000;
 
@@ -24,6 +25,10 @@ const HOUR = 3600;
 const UNIT_SECONDS = { h: HOUR, d: 24 * HOUR, w: 7 * 24 * HOUR } as const;
 
 const RELATIVE = /^([1-9]\d*)([hdwm])$/;
+
+const TO_EXPECTED =
+	"an ISO date like 2030-01-31, or a time from the clock's: 12h, 30d, 2w, 1m";
+const TIMEOUT_EXPECTED = "a number of seconds above 0";
 
 type Target =
 	| { kind: "absolute"; to: number }
@@ -41,58 +46,108 @@ const parseTarget = (raw: string): Target | null => {
 };
 
 export default defineCommand({
-	meta: {
-		name: "advance",
-		description:
-			"Move a test clock forward and run the billing that falls due on the way",
-	},
-	args: {
-		...clockArgs,
-		id: idArg,
+	name: "advance",
+	summary: "Advance a test clock",
+	args: clockArg,
+	options: {
+		...clockOptions,
 		to: {
 			type: "string",
-			description:
-				"An ISO date, or a time from the clock's current time: 12h, 30d, 2w, 1m",
-			valueHint: "date|30d",
+			hint: "<TIME>",
 			required: true,
+			summary:
+				"Set the target time: an ISO date, or 12h, 30d, 2w, 1m from the clock",
 		},
 		wait: {
 			type: "boolean",
-			description: "Wait until the clock is READY or FAILED",
+			negatable: true,
 			default: false,
+			summary: "Wait until the test clock is ready or failed",
 		},
 		timeout: {
 			type: "string",
-			description: "Seconds --wait waits before giving up",
-			valueHint: "seconds",
+			hint: "<DURATION>",
 			default: "120",
+			summary: "Set the seconds --wait waits before giving up",
 		},
 	},
-	run: async ({ args }) => {
-		const output = createOutput({ json: args.json });
-		const target = parseTarget(args.to);
+	examples: [
+		"npx @senly/cli clock advance clock_1 --to 30d",
+		"npx @senly/cli clock advance clock_1 --to 2030-02-15 --wait --timeout 60",
+	],
+	notes: [
+		"Without --wait the advance is reported as accepted and the command exits 0.",
+		"--to 1m keeps the day of the month on the billing time zone's calendar.",
+	],
+	context: ["billing-file", "app"],
+	result: t.object({
+		clock: clockSchema,
+		outcome: t.enum(["accepted", "advanced"]),
+	}),
+	run: async (ctx) => {
+		const { args, options, output } = ctx;
+		const target = parseTarget(options.to);
+		const timeout = Number(options.timeout);
+		const timeoutValid = Number.isFinite(timeout) && timeout > 0;
+		if (target === null && !timeoutValid) {
+			throw new CliError({
+				reason: "invalid_arguments",
+				message: `Can't advance test clock ${args.clock}. 2 options are invalid.`,
+				rows: [
+					["--to", `${options.to} isn't ${TO_EXPECTED}`],
+					["--timeout", `${options.timeout} isn't ${TIMEOUT_EXPECTED}`],
+				],
+				fix: {
+					text: "Advance by 30 days and wait up to 2 minutes with:",
+					command: cli(
+						"clock",
+						"advance",
+						args.clock,
+						"--to",
+						"30d",
+						"--wait",
+						"--timeout",
+						"120",
+					),
+				},
+				data: { options: ["to", "timeout"] },
+			});
+		}
 		if (target === null) {
 			throw new CliError({
-				code: "INVALID_TIME",
-				message: `Can't read the time ${args.to}`,
-				why: "--to takes an ISO date like 2030-01-31, or a time from the clock's current time: 12h, 30d, 2w or 1m.",
-				fix: cli("clock", "advance", "<id>", "--to", "30d"),
-				exit: EXIT.usage,
+				reason: "invalid_time",
+				message: `Can't read the time ${options.to}.`,
+				rows: [["Expected", TO_EXPECTED]],
+				fix: {
+					text: "Advance by 30 days with:",
+					command: cli("clock", "advance", args.clock, "--to", "30d"),
+				},
+				data: { option: "to", value: options.to },
 			});
 		}
-		const timeout = Number(args.timeout);
-		if (!Number.isFinite(timeout) || timeout <= 0) {
+		if (!timeoutValid) {
 			throw new CliError({
-				code: "INVALID_TIMEOUT",
-				message: `Can't use --timeout ${args.timeout}`,
-				why: "--timeout takes a number of seconds above 0.",
-				fix: cli("clock", "advance", args.id, "--to", args.to, "--wait"),
-				exit: EXIT.usage,
+				reason: "invalid_duration",
+				message: `Can't use --timeout ${options.timeout}.`,
+				rows: [["Expected", TIMEOUT_EXPECTED]],
+				fix: {
+					text: "Wait up to 2 minutes with:",
+					command: cli(
+						"clock",
+						"advance",
+						args.clock,
+						"--to",
+						options.to,
+						"--wait",
+						"--timeout",
+						"120",
+					),
+				},
+				data: { option: "timeout", value: options.timeout },
 			});
 		}
-		output.intro(`Advance ${args.id}`);
-		const typed = cli("clock", "advance", args.id, "--to", args.to);
-		const app = await connect(args, args.wait ? `${typed} --wait` : typed);
+		const typed = cli("clock", "advance", args.clock, "--to", options.to);
+		const app = await connect(ctx, options.wait ? `${typed} --wait` : typed);
 
 		let to: number;
 		if (target.kind === "absolute") {
@@ -100,9 +155,9 @@ export default defineCommand({
 		} else {
 			const current = await clockRequest<TestClock>(
 				app,
-				clockPath(args.id),
+				clockPath(args.clock),
 				{ method: "GET" },
-				{ test_clock_id: args.id },
+				{ test_clock_id: args.clock },
 			);
 			if (target.unit === "m") {
 				const { addZonedMonths, resolveBillingTimeZone } =
@@ -119,45 +174,46 @@ export default defineCommand({
 			}
 		}
 
-		let clock = await withSpinner(
+		let clock = await working(
 			output,
-			`Advancing to ${iso(to)}`,
+			`Advancing test clock ${args.clock} to ${iso(to)}…`,
 			() =>
 				clockRequest<TestClock>(
 					app,
-					clockPath(args.id, "advance"),
+					clockPath(args.clock, "advance"),
 					{ method: "POST", body: { to } },
-					{ test_clock_id: args.id },
+					{ test_clock_id: args.clock },
 				),
-			() => `Advancing to ${iso(to)}`,
 		);
 
-		if (args.wait) {
+		if (options.wait) {
 			const resume = [
-				cli("clock", "advance", args.id, "--to", iso(to), "--wait"),
-				...(args.url === undefined ? [] : ["--url", quote(args.url)]),
+				cli("clock", "advance", args.clock, "--to", iso(to), "--wait"),
+				...(options.url === undefined ? [] : ["--url", quote(options.url)]),
 			].join(" ");
-			clock = await withSpinner(
+			clock = await working(
 				output,
-				"Running the billing that falls due",
+				`Waiting up to ${formatDuration(timeout * 1000)} for the billing that falls due…`,
 				() =>
 					waitForClock({
 						app,
-						id: args.id,
+						id: args.clock,
 						timeoutMs: timeout * 1000,
 						intervalMs: POLL_MS,
 						resume,
 					}),
-				(ready) => `Clock is at ${iso(ready.frozen_time)}`,
 			);
 		}
 
-		showClock(output, clock);
-		output.outro(
-			clock.status === TestClockStatus.READY
-				? "Clock is ready"
-				: `The clock advances in the background. Check it with ${cli("clock", "list")}`,
-		);
-		output.result(clock);
+		const advanced = clock.status === TestClockStatus.READY;
+		output.receipt(advanced ? "Advanced" : "Accepted", clock.id);
+		output.rows(clockRows(clock));
+		return {
+			json: { clock, outcome: advanced ? "advanced" : "accepted" },
+			text: clock.id,
+			next: advanced
+				? []
+				: [nextStep("Check the test clock", cli("clock", "list"))],
+		};
 	},
 });
