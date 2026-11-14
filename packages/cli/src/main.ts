@@ -16,6 +16,11 @@ export const main = defineCommand({
 			group: "Set up",
 			load: () => import("./commands/doctor").then((m) => m.default),
 		},
+		studio: {
+			summary: "Open Studio on the billing file",
+			group: "Set up",
+			load: () => import("./commands/studio").then((m) => m.default),
+		},
 		migrate: {
 			summary: "Apply billing file changes to the database",
 			group: "Database",
