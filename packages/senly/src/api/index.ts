@@ -274,6 +274,7 @@ import {
 	retrieveChurnReport,
 	retrieveMrrReport,
 	retrieveRevenueReport,
+	retrieveUsageRevenueReport,
 } from "./routes/reports";
 import {
 	createSubscriptionItem,
@@ -774,6 +775,7 @@ export const createEndpointTree = (rateLimiters: RateLimiters) => {
 			mrr: retrieveMrrReport(rateLimiters),
 			churn: retrieveChurnReport(rateLimiters),
 			revenue: retrieveRevenueReport(rateLimiters),
+			usageRevenue: retrieveUsageRevenueReport(rateLimiters),
 			exportMrr: exportMrrReport(rateLimiters),
 			exportChurn: exportChurnReport(rateLimiters),
 			exportRevenue: exportRevenueReport(rateLimiters),

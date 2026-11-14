@@ -86,6 +86,19 @@ export const revenueReportResponseSchema = reportEnvelope(
 	revenueReportPeriodSchema,
 );
 
+export const usageRevenueReportPeriodSchema = z.object({
+	...reportPeriodSchema,
+	meter_id: z.string(),
+	meter_name: z.string().nullable(),
+	billed_units: z.number().int(),
+	billed_amount: AmountSchema,
+});
+
+export const usageRevenueReportResponseSchema = reportEnvelope(
+	"usage_revenue_report",
+	usageRevenueReportPeriodSchema,
+);
+
 export type ReportRequest = z.infer<typeof reportRequestSchema>;
 export type MrrReportPeriod = z.infer<typeof mrrReportPeriodSchema>;
 export type MrrReportResponse = z.infer<typeof mrrReportResponseSchema>;
@@ -93,3 +106,9 @@ export type ChurnReportPeriod = z.infer<typeof churnReportPeriodSchema>;
 export type ChurnReportResponse = z.infer<typeof churnReportResponseSchema>;
 export type RevenueReportPeriod = z.infer<typeof revenueReportPeriodSchema>;
 export type RevenueReportResponse = z.infer<typeof revenueReportResponseSchema>;
+export type UsageRevenueReportPeriod = z.infer<
+	typeof usageRevenueReportPeriodSchema
+>;
+export type UsageRevenueReportResponse = z.infer<
+	typeof usageRevenueReportResponseSchema
+>;

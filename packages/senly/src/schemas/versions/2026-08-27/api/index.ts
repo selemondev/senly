@@ -596,6 +596,8 @@ export {
 	type ReportRequest,
 	type RevenueReportPeriod,
 	type RevenueReportResponse,
+	type UsageRevenueReportPeriod,
+	type UsageRevenueReportResponse,
 	churnReportPeriodSchema,
 	churnReportResponseSchema,
 	mrrReportPeriodSchema,
@@ -603,6 +605,8 @@ export {
 	reportRequestSchema,
 	revenueReportPeriodSchema,
 	revenueReportResponseSchema,
+	usageRevenueReportPeriodSchema,
+	usageRevenueReportResponseSchema,
 } from "./report.schema";
 export {
 	type SubscriptionCancelRequest,

@@ -21,6 +21,7 @@ import type {
 	MrrReportResponse,
 	ReportRequest,
 	RevenueReportResponse,
+	UsageRevenueReportResponse,
 } from "@/core/schemas";
 import type { DBAdapter } from "@/core/types/db/adapter";
 import type { Where } from "@/core/types/db/adapter";
@@ -640,6 +641,88 @@ export const buildRevenueReport = async (
 	}
 	return {
 		object: "revenue_report",
+		currency: "KES",
+		interval: range.interval,
+		start: range.start,
+		end: range.end,
+		data,
+	};
+};
+
+const LINE_BATCH = 500;
+
+export const buildUsageRevenueReport = async (
+	adapter: DBAdapter,
+	query: ReportRequest,
+	nowSeconds: number,
+): Promise<UsageRevenueReportResponse> => {
+	const range = resolveRange(query, nowSeconds);
+	const ops = getAdapterOperations(adapter);
+	const data: UsageRevenueReportResponse["data"] = [];
+	for (const period of range.periods) {
+		const invoices = await ops.findAll("invoices", [
+			{ field: "status", value: COUNTED_INVOICE_STATUSES, operator: "in" },
+			{
+				field: "finalized_at",
+				value: new Date(period.start * 1000),
+				operator: "gte",
+			},
+			{
+				field: "finalized_at",
+				value: new Date(period.end * 1000),
+				operator: "lt",
+			},
+		]);
+		const units = new Map<string, number>();
+		const amounts = new Map<string, number>();
+		for (let at = 0; at < invoices.length; at += LINE_BATCH) {
+			const where: Where[] = [
+				{
+					field: "invoice_id",
+					value: invoices.slice(at, at + LINE_BATCH).map(({ id }) => id),
+					operator: "in",
+				},
+				{ field: "meter_id", value: null, operator: "ne" },
+			];
+			for (const [field, totals] of [
+				["quantity", units],
+				["amount", amounts],
+			] as const) {
+				for (const { key, sum } of await ops.sumBy(
+					"invoice_line_items",
+					"meter_id",
+					field,
+					where,
+				)) {
+					totals.set(String(key), (totals.get(String(key)) ?? 0) + Number(sum));
+				}
+			}
+		}
+		const meterIds = [...units.keys()].sort();
+		const names = new Map(
+			meterIds.length === 0
+				? []
+				: (
+						await ops.findMany(
+							"meters",
+							[{ field: "id", value: meterIds, operator: "in" }],
+							{ limit: meterIds.length },
+						)
+					).map((meter) => [meter.id, meter.name]),
+		);
+		for (const meterId of meterIds) {
+			data.push({
+				period_start: period.start,
+				period_end: period.end,
+				meter_id: addPrefix("meters", meterId),
+				meter_name: names.get(meterId) ?? null,
+				billed_units: units.get(meterId) ?? 0,
+				billed_amount: amounts.get(meterId) ?? 0,
+			});
+		}
+	}
+	return {
+		object: "usage_revenue_report",
 		currency: "KES",
 		interval: range.interval,
 		start: range.start,
