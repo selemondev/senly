@@ -60,12 +60,15 @@ describe.skipIf(skip !== null)(
 		let pushes: string[];
 
 		beforeAll(async () => {
+			vi.stubEnv("DARAJA_INITIATOR_NAME", "testapi");
+			vi.stubEnv("DARAJA_SECURITY_CREDENTIAL", "credential");
 			kit = await createTestDatabase();
 			const queue = { add: async () => ({ id: randomUUID() }) };
 			context = {
 				options: {
 					version: DEFAULT_VERSION,
 					redis: {
+						get: async () => null,
 						consumeAll: async (buckets: unknown[]) =>
 							buckets.map(() => ({
 								admitted: true,
@@ -110,6 +113,7 @@ describe.skipIf(skip !== null)(
 
 		afterAll(async () => {
 			vi.restoreAllMocks();
+			vi.unstubAllEnvs();
 			await kit?.teardown();
 		});
 

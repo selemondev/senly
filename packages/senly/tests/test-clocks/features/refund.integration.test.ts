@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { stripPrefix } from "@/core/db/utils";
 import {
@@ -24,10 +24,13 @@ describe.skipIf(unavailable !== null)(
 		let app: TestClockApp;
 
 		beforeAll(async () => {
+			vi.stubEnv("DARAJA_INITIATOR_NAME", "testapi");
+			vi.stubEnv("DARAJA_SECURITY_CREDENTIAL", "credential");
 			app = await createTestClockApp();
 		}, 120_000);
 
 		afterAll(async () => {
+			vi.unstubAllEnvs();
 			await app?.teardown();
 		}, 120_000);
 

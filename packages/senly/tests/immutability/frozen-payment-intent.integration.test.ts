@@ -9,7 +9,7 @@ import {
 	PaymentProviders,
 	RefundStatus,
 } from "@senly/shared";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
 import { createRefund, processRefund } from "@/core/api/routes/refunds/index";
@@ -48,6 +48,8 @@ describe.skipIf(skip !== null)(
 		const enqueuedJobs: string[] = [];
 
 		beforeAll(async () => {
+			vi.stubEnv("DARAJA_INITIATOR_NAME", "testapi");
+			vi.stubEnv("DARAJA_SECURITY_CREDENTIAL", "credential");
 			kit = await createTestDatabase();
 			await kit.pool.query(
 				generateTriggers({ dialect: "postgres", schema: senlySchema }).sql.join(
@@ -55,7 +57,10 @@ describe.skipIf(skip !== null)(
 				),
 			);
 			context = {
-				options: { version: DEFAULT_VERSION },
+				options: {
+					version: DEFAULT_VERSION,
+					redis: { get: async () => null, set: async () => "OK" },
+				},
 				version: DEFAULT_VERSION,
 				appName: "test",
 				baseURL: "https://merchant.example.com",
@@ -84,6 +89,7 @@ describe.skipIf(skip !== null)(
 		}, 120_000);
 
 		afterAll(async () => {
+			vi.unstubAllEnvs();
 			await kit?.teardown();
 		});
 

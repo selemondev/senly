@@ -14,6 +14,7 @@ import {
 	describe,
 	expect,
 	test,
+	vi,
 } from "vitest";
 
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
@@ -60,10 +61,15 @@ describe.skipIf(skip !== null)(
 		let context: PaymentContext;
 
 		beforeAll(async () => {
+			vi.stubEnv("DARAJA_INITIATOR_NAME", "testapi");
+			vi.stubEnv("DARAJA_SECURITY_CREDENTIAL", "credential");
 			kit = await createTestDatabase();
 			// SAFETY: the routes read only these context fields.
 			context = {
-				options: { version: VERSION },
+				options: {
+					version: VERSION,
+					redis: { get: async () => null, set: async () => "OK" },
+				},
 				version: VERSION,
 				appName: "test",
 				baseURL: "https://merchant.example.com",
@@ -87,6 +93,7 @@ describe.skipIf(skip !== null)(
 		}, 180_000);
 
 		afterAll(async () => {
+			vi.unstubAllEnvs();
 			await kit?.teardown();
 		});
 
