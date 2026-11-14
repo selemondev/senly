@@ -355,6 +355,8 @@ export const SENLY_BASE_ERROR_CODES = defineErrorCodes({
 		"Payment intent is not SUCCEEDED and cannot be refunded",
 	REFUND_INITIATOR_NOT_CONFIGURED:
 		"Refunds of M-PESA payments need DARAJA_INITIATOR_NAME and a security credential (DARAJA_SECURITY_CREDENTIAL or DARAJA_INITIATOR_PASSWORD); neither is configured",
+	REFUND_MPESA_BALANCE_INSUFFICIENT:
+		"The M-PESA account that the refund debits held less than the refund amount at the last Account Balance read",
 	REFUND_AMOUNT_EXCEEDS_PAYMENT:
 		"Refund amount exceeds the refundable balance of the payment intent",
 	REFUND_AMOUNT_NOT_WHOLE_SHILLINGS:

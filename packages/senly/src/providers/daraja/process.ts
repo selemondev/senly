@@ -86,6 +86,7 @@ import {
 	DARAJA_PROVIDER_ACCOUNT_ID,
 } from "./idempotency";
 import { findIssuedRequest, type IssuedRequest } from "./issued-requests";
+import { recordLastAccountBalance } from "./last-account-balance";
 import { findReversalRequest } from "./reversal-requests";
 import {
 	c2bConflictEvidence,
@@ -1660,11 +1661,11 @@ const processB2CResult = (
 	};
 };
 
-const processAccountBalanceResult = (
-	context: Pick<PaymentContext, "logger">,
+const processAccountBalanceResult = async (
+	context: Pick<PaymentContext, "logger" | "options">,
 	issued: IssuedRequest,
 	body: unknown,
-): ProcessDarajaCallbackResult => {
+): Promise<ProcessDarajaCallbackResult> => {
 	const result = parseAccountBalanceResult(body);
 	const app = issued.app ?? "primary";
 	if (
@@ -1687,11 +1688,15 @@ const processAccountBalanceResult = (
 		};
 	}
 
+	const interim = result.result_type !== 0;
+	if (result.success && !interim) {
+		await recordLastAccountBalance(context.options.redis, app, result);
+	}
 	return {
 		kind: "account_balance_result",
 		received: true,
 		matched: true,
-		interim: result.result_type !== 0,
+		interim,
 		app,
 		result,
 	};
