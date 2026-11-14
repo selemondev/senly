@@ -794,7 +794,12 @@ export const createInit = ({
 						output,
 						[],
 						async (context) => {
-							const { database: db, plan: migration, rerun: again } = context;
+							const {
+								database: db,
+								query: locked,
+								plan: migration,
+								rerun: again,
+							} = context;
 							if (migration.upToDate) {
 								output.info("The database is up to date.");
 								return {
@@ -807,20 +812,16 @@ export const createInit = ({
 							const changes = `${count} ${count === 1 ? "change" : "changes"}`;
 							const applying = output.spinner();
 							applying.start(`Applying ${changes}`);
-							await db
-								.withConnection((query) =>
-									applyPlan(
-										db.dialect,
-										query,
-										migration.session,
-										migration.statements,
-										again(),
-									),
-								)
-								.catch((error: unknown) => {
-									applying.error("Migration stopped");
-									throw error;
-								});
+							await applyPlan(
+								db.dialect,
+								locked,
+								migration.session,
+								migration.statements,
+								again(),
+							).catch((error: unknown) => {
+								applying.error("Migration stopped");
+								throw error;
+							});
 							applying.stop(`${changes} applied`);
 							return {
 								report: { ran: true, statements: count, upToDate: false },

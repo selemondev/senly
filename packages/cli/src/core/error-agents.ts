@@ -112,6 +112,9 @@ export const CLI_ERROR_AGENT = {
 	MIGRATION_FAILED: none(
 		"Correct the database error named in why, then run migrate again; it continues from the last saved change.",
 	),
+	MIGRATION_RUNNING: none(
+		"Wait until the other migrate run finishes, then run the command again.",
+	),
 	CONFIRM_REQUIRED: none("Run the same command again with --yes."),
 	DATA_LOSS_REFUSED: none(
 		"Undo the billing file change that drops the tables or columns named in why, then run the command again; add --accept-data-loss only when the task is to delete that data.",
