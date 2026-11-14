@@ -76,7 +76,7 @@ export const getSchema = <T extends RegisteredSchemaName>(
 	if (!versionSchemas) {
 		throw new ApiError(
 			"The requested schema version doesn't exist",
-			"invalid_schema_version",
+			"INVALID_SCHEMA_VERSION",
 			400,
 			{ version, requested_schema: String(schemaName) },
 		);
@@ -86,7 +86,7 @@ export const getSchema = <T extends RegisteredSchemaName>(
 	if (!schema) {
 		throw new ApiError(
 			"The requested schema doesn't exist",
-			"invalid_schema",
+			"INVALID_SCHEMA",
 			400,
 			{ version, schema: String(schemaName) },
 		);
