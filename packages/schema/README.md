@@ -17,9 +17,10 @@ The package currently provides:
 - Structural, naming, portability, and dialect-limit validation.
 - PostgreSQL and MySQL SQL generation.
 - Trigger generation for mutation guards and MySQL emulation.
+- Migration planning from a live PostgreSQL or MySQL database, with refusals and the `senly_tables` record.
 - A property, regression, and live-database conformance harness.
 
-It does not provide migrations, runtime queries, or an ORM.
+It does not provide runtime queries or an ORM. It plans migrations and never runs them.
 
 ## How it works
 
@@ -342,7 +343,97 @@ Apply every `generateSQL` statement first. Then apply PostgreSQL guard statement
 
 For MySQL, join the guard fragments as shown above and execute the result with the `mysql` client or another client that supports `DELIMITER`. Do not pass `delimiter $$` or `delimiter ;` to a normal driver query method.
 
-Both artifact groups start with the required session configuration. The package generates SQL but does not connect to a database or run migrations.
+Both artifact groups start with the required session configuration. `generateSQL` and `generateTriggers` do not connect to a database.
+
+### Plan a migration
+
+The engine entry point reads a live database, compares it with the compiled schema, and returns the statements to run. The package never opens a connection. The caller supplies a query function and runs the statements.
+
+Read the live database with `introspect`. `query` runs one catalog query and returns `{ rows }`. PostgreSQL parameters use `$1`. MySQL parameters use `?`.
+
+```ts
+import { introspect } from "@senly/schema/engine";
+import { Client } from "pg";
+
+const client = new Client({ connectionString: process.env.DATABASE_URL });
+await client.connect();
+
+export const live = await introspect({
+	dialect: "postgres",
+	query: (sql, params) => client.query(sql, params),
+});
+```
+
+`introspect` returns the tables, columns, indexes, constraints and enums of the connection's current schema, plus the owners recorded in `senly_tables`.
+
+Compare the result with the compiled schema using `diffSchema`.
+
+```ts
+import { diffSchema } from "@senly/schema/engine";
+
+import { schema } from "./build.js";
+import { live } from "./live.js";
+
+export const plan = diffSchema({
+	dialect: "postgres",
+	schema,
+	live,
+	acceptDataLoss: false,
+});
+```
+
+The plan has four fields:
+
+| Field | Content |
+| --- | --- |
+| `statements` | Ordered `{ sql, table, kind }` entries. Run them in order, one driver call each. `kind` is `create`, `add-column`, `add-index`, `alter`, `drop` or `registry`. |
+| `refusals` | Changes held back, each with `table`, an optional `column` and a `reason` sentence. |
+| `session` | Session settings the statements assume. Run them first on the same connection. Empty when nothing is planned. |
+| `upToDate` | `true` when there are no statements and no refusals. |
+
+```ts
+if (plan.refusals.length > 0) {
+	for (const refusal of plan.refusals) {
+		console.error(refusal.table, refusal.column, refusal.reason);
+	}
+	process.exit(1);
+}
+
+for (const setting of plan.session) await client.query(setting);
+for (const statement of plan.statements) await client.query(statement.sql);
+```
+
+#### Refusals
+
+The planner refuses a change instead of planning it in these cases:
+
+| Refusal | Lifted by `acceptDataLoss: true` |
+| --- | --- |
+| A column in the database that the schema does not declare. Dropping it deletes its data. | Yes |
+| A column type change that can lose or reject values. | Yes |
+| A column that becomes `NOT NULL` while the database allows empty values. | Yes |
+| A default that the planner cannot match to the schema's default. | Yes |
+| An index that becomes a stricter unique key. | Yes |
+| A new required column without a default. | No |
+| A table that looks renamed: the old table is gone from the schema or has the same columns as the new one, so the new table would start empty. Rename it by hand. | No |
+| A name that another table holds: a table, index, constraint, foreign key or trigger name that a different table already uses. | No |
+| A foreign key to a table that the migration creates empty. | No |
+| Enum labels removed or reordered. | No |
+
+`acceptDataLoss` lifts only the data loss refusals above. Every other refusal stays until the schema or the database changes. A column whose name starts with `senly_` is dropped without a refusal.
+
+#### The `senly_tables` record
+
+`registrySQL(dialect, tables)` returns the statements that create `senly_tables` and upsert one row per table. A plan carries them as `registry` statements.
+
+```ts
+import { REGISTRY_TABLE, registrySQL } from "@senly/schema/engine";
+
+export const statements = registrySQL("postgres", schema.tables);
+console.log(REGISTRY_TABLE);
+```
+
+`senly_tables` has two columns: `table_name`, the primary key, and `owner`, which holds `app` or `plugin:<name>`. The planner reads the owners to recognise a table that its owner no longer declares and to refuse a rename that looks like one.
 
 ### Compile once and reuse
 
