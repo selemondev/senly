@@ -14,6 +14,8 @@ export type LedgerEntryFilter = {
 	account?: LedgerAccount | undefined;
 	created_gte?: number | undefined;
 	created_lt?: number | undefined;
+	source_type?: string | undefined;
+	source_id?: string | undefined;
 };
 
 const filterWhere = (filter: LedgerEntryFilter): Where[] => {
@@ -32,6 +34,12 @@ const filterWhere = (filter: LedgerEntryFilter): Where[] => {
 			value: new Date(filter.created_lt * 1000),
 			operator: "lt",
 		});
+	}
+	if (filter.source_type) {
+		where.push({ field: "source_type", value: filter.source_type });
+	}
+	if (filter.source_id) {
+		where.push({ field: "source_id", value: filter.source_id });
 	}
 	return where;
 };

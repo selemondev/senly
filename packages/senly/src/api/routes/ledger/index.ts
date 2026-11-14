@@ -51,6 +51,22 @@ const filterParameters = [
 		schema: { type: "integer" },
 		description: "Only entries created before this unix time.",
 	},
+	{
+		name: "source_type",
+		in: "query",
+		required: false,
+		schema: { type: "string", maxLength: 50 },
+		description:
+			"Only entries posted for this kind of record, such as payment_intent, refund or customer_balance_transaction.",
+	},
+	{
+		name: "source_id",
+		in: "query",
+		required: false,
+		schema: { type: "string", maxLength: 255 },
+		description:
+			"Only entries posted for this record. Requires source_type. A payment intent or refund id may carry its pi_ or ref_ prefix.",
+	},
 ];
 
 export const listLedgerEntries = (rateLimiter: RateLimiters) =>
