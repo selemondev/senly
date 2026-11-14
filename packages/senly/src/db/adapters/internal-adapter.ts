@@ -14316,7 +14316,14 @@ export const createInternalAdapter = (
 				};
 			}),
 
-		...createCustomerPortalSessionMethods({ create, findOne, update }),
+		...createCustomerPortalSessionMethods({
+			create,
+			cursorPage,
+			findMany,
+			findOne,
+			update,
+			updateMany,
+		}),
 		...createDiscountCodeMethods({
 			create,
 			findOne,

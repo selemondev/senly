@@ -39,6 +39,22 @@ export const customerPortalSessionRetrieveRequestSchema = z.object({
 	id: CustomerPortalSessionIdSchema,
 });
 
+export const customerPortalSessionListRequestSchema = z.object({
+	customer_id: CustomerIdSchema,
+	limit: z.coerce.number().int().positive().max(100).default(10),
+	starting_after: CustomerPortalSessionIdSchema.optional(),
+});
+
+export const customerPortalSessionRevokeAllRequestSchema = z.object({
+	customer_id: CustomerIdSchema,
+});
+
+export const customerPortalSessionRevokeAllResponseSchema = z.object({
+	object: z.literal("customer_portal_session_revocation"),
+	customer_id: CustomerIdSchema,
+	revoked: z.number().int().min(0),
+});
+
 export const customerPortalSessionResponseSchema = z.object({
 	id: CustomerPortalSessionIdSchema,
 	object: z.literal("customer_portal_session"),
@@ -196,6 +212,15 @@ const CustomerPortalMeterUsageSchema = z.object({
 export const customerPortalMeterUsageResponseSchema =
 	CustomerPortalMeterUsageSchema;
 
+export type CustomerPortalSessionListRequest = z.infer<
+	typeof customerPortalSessionListRequestSchema
+>;
+export type CustomerPortalSessionRevokeAllRequest = z.infer<
+	typeof customerPortalSessionRevokeAllRequestSchema
+>;
+export type CustomerPortalSessionRevokeAllResponse = z.infer<
+	typeof customerPortalSessionRevokeAllResponseSchema
+>;
 export type CustomerPortalSessionCreateRequest = z.infer<
 	typeof customerPortalSessionCreateRequestSchema
 >;
