@@ -6,6 +6,13 @@ import {
 	InputGroupButton,
 	InputGroupInput,
 } from "@senly/ui/input-group";
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "@senly/ui/select";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { RefreshCw, Search, UserPlus, X } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
@@ -42,6 +49,14 @@ import type { CustomersSearch } from "./search";
 import { CustomerCreateDialog } from "./write";
 
 const route = getRouteApi("/customers/");
+
+const ALL = "__all";
+const HELD = "held";
+
+const BALANCE_ITEMS: Record<string, string> = {
+	[ALL]: "All customers",
+	[HELD]: "Has balance",
+};
 
 const COUNT = new Intl.NumberFormat();
 
@@ -192,12 +207,22 @@ export const CustomersListPage = (): ReactElement => {
 			: { label: "Create customer", run: () => setCreating(true) },
 	});
 
-	const filters: ListFilter[] =
-		committed === ""
-			? []
-			: [{ kind: "term", label: "name, email or phone", value: committed }];
+	const filters: ListFilter[] = [];
+	if (committed !== "") {
+		filters.push({
+			kind: "term",
+			label: "name, email or phone",
+			value: committed,
+		});
+	}
+	if (search.balance === HELD) {
+		filters.push({ kind: "value", label: "balance", value: "above 0" });
+	}
 	const filtered = emptyFilterCopy("customers", filters);
-	const clearFilters = box.clear;
+	const clearFilters = (): void => {
+		box.clear();
+		setSearch({ balance: undefined, ...firstPage });
+	};
 
 	return (
 		<div className="domain-list">
@@ -258,6 +283,27 @@ export const CustomersListPage = (): ReactElement => {
 							</InputGroupAddon>
 						)}
 					</InputGroup>
+					<Select
+						items={BALANCE_ITEMS}
+						value={search.balance ?? ALL}
+						onValueChange={(next: unknown) => {
+							setSearch({
+								balance: next === HELD ? HELD : undefined,
+								...firstPage,
+							});
+						}}
+					>
+						<SelectTrigger
+							className="domain-filter"
+							aria-label="Filter customers by balance"
+						>
+							<SelectValue />
+						</SelectTrigger>
+						<SelectContent>
+							<SelectItem value={ALL}>{BALANCE_ITEMS[ALL]}</SelectItem>
+							<SelectItem value={HELD}>{BALANCE_ITEMS[HELD]}</SelectItem>
+						</SelectContent>
+					</Select>
 					<Button
 						variant="ghost"
 						size="icon"

@@ -69,6 +69,12 @@ export const customerListSchema = z
 		email: z.email("Enter a valid email address").optional(),
 		phone_number: PhoneNumberSchema.optional(),
 		external_id: ExternalIdSchema.optional(),
+		balance_gt: z.coerce
+			.number()
+			.int()
+			.min(0)
+			.max(Number.MAX_SAFE_INTEGER)
+			.optional(),
 	})
 	.refine((data) => !(data.starting_after && data.ending_before), {
 		message: "starting_after and ending_before are mutually exclusive",

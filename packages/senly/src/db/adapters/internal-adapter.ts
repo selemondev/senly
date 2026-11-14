@@ -6461,6 +6461,7 @@ export const createInternalAdapter = (
 				email?: string;
 				phone_number?: string;
 				external_id?: string;
+				balance_gt?: number;
 			},
 		): Promise<AdapterList<CustomerListResponse>> => {
 			const filters: Where[] = [{ field: "deleted", value: false }];
@@ -6473,6 +6474,12 @@ export const createInternalAdapter = (
 				filters.push({ field: "phone_number", value: where.phone_number });
 			if (where?.external_id)
 				filters.push({ field: "external_id", value: where.external_id });
+			if (where?.balance_gt !== undefined)
+				filters.push({
+					field: "balance",
+					value: where.balance_gt,
+					operator: "gt",
+				});
 			const { rows: data, hasMore } = await cursorPage("customers", filters, {
 				limit,
 				startingAfter,

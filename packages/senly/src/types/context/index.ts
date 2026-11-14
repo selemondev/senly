@@ -561,6 +561,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 			email?: string;
 			phone_number?: string;
 			external_id?: string;
+			balance_gt?: number;
 		},
 	): Promise<AdapterList<CustomerListResponse>>;
 

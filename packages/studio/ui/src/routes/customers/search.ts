@@ -8,6 +8,7 @@ export const customersSearchSchema = z.object({
 	limit: pageSizeField,
 	...cursorSearchFields,
 	q: z.string().optional().catch(undefined),
+	balance: z.literal("held").optional().catch(undefined),
 });
 
 export type CustomersSearch = z.infer<typeof customersSearchSchema>;
@@ -26,5 +27,6 @@ export const customerQueryFromSearch = (
 		endingBefore: search.ending_before,
 	};
 	if (term !== "") query.search = term;
+	if (search.balance === "held") query.hasBalance = true;
 	return query;
 };

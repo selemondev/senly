@@ -169,6 +169,42 @@ describe("customer route field forwarding", () => {
 			external_id: "clerk_user_123",
 		});
 	});
+
+	test.each([
+		{ sent: "0", forwarded: 0 },
+		{ sent: "100000", forwarded: 100_000 },
+	])(
+		"forwards balance_gt=$sent as the number $forwarded",
+		async ({ sent, forwarded }) => {
+			let received: { balance_gt?: number } | undefined;
+			const endpoint = listCustomers(rateLimiters);
+			const response = (await endpoint({
+				query: { balance_gt: sent },
+				context: buildContext({
+					listCustomers: async (_limit, _after, _before, where) => {
+						received = where;
+						return { object: "list", data: [], has_more: false };
+					},
+				}),
+				asResponse: true,
+			})) as Response;
+
+			expect(response.status).toBe(200);
+			expect(received?.balance_gt).toBe(forwarded);
+		},
+	);
+
+	test("refuses a negative balance_gt", async () => {
+		const endpoint = listCustomers(rateLimiters);
+
+		await expect(
+			endpoint({
+				query: { balance_gt: "-1" },
+				context: buildContext({}),
+				asResponse: true,
+			}),
+		).rejects.toThrow();
+	});
 });
 
 const subscriptionWith = (status: SubscriptionStatus) =>
