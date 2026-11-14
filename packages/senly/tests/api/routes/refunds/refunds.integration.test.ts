@@ -68,6 +68,8 @@ describe.skipIf(skip !== null)(
 		const enqueuedJobs: Array<{ name: string; data: unknown }> = [];
 
 		beforeAll(async () => {
+			vi.stubEnv("DARAJA_INITIATOR_NAME", "testapi");
+			vi.stubEnv("DARAJA_SECURITY_CREDENTIAL", "credential");
 			kit = await createTestDatabase();
 			context = {
 				options: { version: "2026-08-27" },
@@ -100,6 +102,7 @@ describe.skipIf(skip !== null)(
 		}, 120_000);
 
 		afterAll(async () => {
+			vi.unstubAllEnvs();
 			await kit?.teardown();
 		});
 
@@ -110,6 +113,9 @@ describe.skipIf(skip !== null)(
 
 		afterEach(() => {
 			vi.restoreAllMocks();
+			vi.stubEnv("DARAJA_INITIATOR_NAME", "testapi");
+			vi.stubEnv("DARAJA_SECURITY_CREDENTIAL", "credential");
+			vi.stubEnv("DARAJA_INITIATOR_PASSWORD", "");
 		});
 
 		const create = async (
@@ -455,6 +461,22 @@ describe.skipIf(skip !== null)(
 			expect(reverse).not.toHaveBeenCalled();
 			const refund = await kit.internalAdapter.findRefundById(stale);
 			expect(refund?.status).toBe(RefundStatus.FAILED);
+		});
+
+		test("a refund of an M-PESA payment is refused before any refund row exists when no initiator is configured", async () => {
+			vi.stubEnv("DARAJA_INITIATOR_NAME", "");
+			vi.stubEnv("DARAJA_SECURITY_CREDENTIAL", "");
+			vi.stubEnv("DARAJA_INITIATOR_PASSWORD", "");
+			const { intent } = await seedSucceededIntent(1_000);
+
+			const error = await expectApiError(() =>
+				create({ payment_intent_id: intent.id, amount: 1_000 }),
+			);
+
+			expect(error.errorCode).toBe("REFUND_INITIATOR_NOT_CONFIGURED");
+			expect(Number(error.statusCode)).toBe(409);
+			expect(await consumingSum(intent.id)).toBe(0);
+			expect(enqueuedJobs).toEqual([]);
 		});
 
 		test("partial refunds that are not whole shillings are rejected", async () => {
