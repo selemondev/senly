@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 
-import { EventsEnum, WebHookStatus } from "@senly/shared";
+import { EventsEnum, WebHookStatus, WebHookTrigger } from "@senly/shared";
 import { Redis } from "ioredis";
 import {
 	afterAll,
@@ -197,6 +197,36 @@ describe.skipIf(skip !== null)(
 					[EventsEnum.WEBHOOK_ENDPOINT_DISABLED],
 				)
 			).rows;
+
+		test("a failed test delivery stays out of the endpoint failure count and keeps trigger MANUAL", async () => {
+			respond = () => new Response("nope", { status: 500 });
+			const endpoint = await seedEndpoint();
+
+			const delivery = await database.internalAdapter.createWebhookTestDelivery(
+				endpoint,
+				{ api_version: DEFAULT_VERSION },
+			);
+			await enqueueWebhookDelivery(queues, {
+				delivery_id: delivery.id,
+				endpoint_id: stripPrefix(delivery.endpoint_id),
+			});
+			const row = await settled(
+				() => deliveryOf(delivery.id),
+				(current) => current?.status === WebHookStatus.RETRYING,
+			);
+
+			const health = await endpointRow(endpoint.id);
+			expect(row).toMatchObject({
+				trigger: WebHookTrigger.MANUAL,
+				attempts: 1,
+			});
+			expect(row?.payload).toMatchObject({
+				type: EventsEnum.WEBHOOK_ENDPOINT_TEST,
+			});
+			expect(health.consecutive_failures).toBe(0);
+			expect(health.failing_since).toBeNull();
+			expect(health.is_active).toBe(true);
+		});
 
 		test("a 429 with Retry-After throttles the endpoint for that long and spends the delivery's attempt only once", async () => {
 			respond = () =>

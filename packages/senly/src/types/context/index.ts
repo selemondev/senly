@@ -2279,6 +2279,10 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		headers?: Record<string, string>;
 		trigger?: WebHookTrigger;
 	}): Promise<WebhookDeliveryResponse>;
+	createWebhookTestDelivery(
+		endpoint: WebhookEndpointResponse,
+		input: { api_version: string; request_id?: string },
+	): Promise<WebhookDeliveryResponse>;
 	findWebhookDeliveryById(
 		delivery_id: string,
 	): Promise<WebhookDeliveryResponse | null>;
