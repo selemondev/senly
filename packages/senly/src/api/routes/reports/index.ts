@@ -13,6 +13,7 @@ import {
 	buildMrrReport,
 	buildRevenueReport,
 } from "@/core/reports/build";
+import { REPORT_CSV_COLUMNS, reportCsv } from "@/core/reports/csv";
 import type { ReportRequest } from "@/core/schemas";
 import { reportRequestSchema } from "@/core/schemas";
 import type { RateLimiters } from "@/core/types/redis";
@@ -146,5 +147,108 @@ export const retrieveRevenueReport = reportEndpoint({
 	description:
 		"Payments collected, refunds, net revenue and VAT collected from the ledger, with invoiced and uncollectible totals, for each period. Amounts are KES minor units.",
 	component: "RevenueReport",
+	build: buildRevenueReport,
+});
+
+const reportExportEndpoint =
+	(input: {
+		path: string;
+		operationId: string;
+		summary: string;
+		description: string;
+		filename: string;
+		columns: readonly string[];
+		build:
+			| typeof buildMrrReport
+			| typeof buildChurnReport
+			| typeof buildRevenueReport;
+	}) =>
+	(rateLimiter: RateLimiters) =>
+		createPaymentEndpoint(
+			input.path,
+			{
+				method: "GET",
+				operationId: input.operationId,
+				use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
+				query: reportRequestSchema,
+				metadata: {
+					$Infer: { query: {} as ReportRequest },
+					openapi: openapi({
+						summary: input.summary,
+						description: input.description,
+						tags: ["Reports"],
+						parameters: reportQueryParameters,
+						responses: {
+							"200": {
+								description: "CSV file with one row for each period",
+								headers: { ...commonHeaders },
+								content: { "text/csv": { schema: { type: "string" } } },
+							},
+							"400": {
+								description:
+									"start is not earlier than end, or the range holds more than 366 periods",
+								headers: { ...commonHeaders },
+								content: {
+									"application/json": {
+										schema: errorSchema(
+											"invalid_request_error",
+											["VALIDATION_ERROR", "REPORT_RANGE_TOO_LARGE"],
+											{ includeParam: true },
+										),
+									},
+								},
+							},
+							"429": rateLimitResponse,
+							"500": internalErrorResponse,
+						},
+					}),
+				},
+			},
+			async (ctx) => {
+				const report = await input.build(
+					ctx.context.adapter,
+					ctx.query,
+					Math.floor(now().getTime() / 1000),
+				);
+				return new Response(reportCsv(input.columns, report.data), {
+					status: 200,
+					headers: {
+						"Content-Type": "text/csv; charset=utf-8",
+						"Content-Disposition": `attachment; filename="${input.filename}"`,
+					},
+				});
+			},
+		);
+
+export const exportMrrReport = reportExportEndpoint({
+	path: "/reports/mrr/export",
+	operationId: "exportMrrReport",
+	summary: "Export the MRR report as CSV",
+	description:
+		"The MRR report as a CSV file with a header row and one row for each period. The columns are the fields of each period in the JSON report, in the same order. Amounts are KES minor units; times are unix seconds.",
+	filename: "mrr-report.csv",
+	columns: REPORT_CSV_COLUMNS.mrr,
+	build: buildMrrReport,
+});
+
+export const exportChurnReport = reportExportEndpoint({
+	path: "/reports/churn/export",
+	operationId: "exportChurnReport",
+	summary: "Export the churn report as CSV",
+	description:
+		"The churn report as a CSV file with a header row and one row for each period. The columns are the fields of each period in the JSON report, in the same order. Rates are fractions; times are unix seconds.",
+	filename: "churn-report.csv",
+	columns: REPORT_CSV_COLUMNS.churn,
+	build: buildChurnReport,
+});
+
+export const exportRevenueReport = reportExportEndpoint({
+	path: "/reports/revenue/export",
+	operationId: "exportRevenueReport",
+	summary: "Export the revenue report as CSV",
+	description:
+		"The revenue report as a CSV file with a header row and one row for each period. The columns are the fields of each period in the JSON report, in the same order. Amounts are KES minor units; times are unix seconds.",
+	filename: "revenue-report.csv",
+	columns: REPORT_CSV_COLUMNS.revenue,
 	build: buildRevenueReport,
 });

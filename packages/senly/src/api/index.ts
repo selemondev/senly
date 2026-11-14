@@ -257,6 +257,9 @@ import {
 	retrieveRefund,
 } from "./routes/refunds";
 import {
+	exportChurnReport,
+	exportMrrReport,
+	exportRevenueReport,
 	retrieveChurnReport,
 	retrieveMrrReport,
 	retrieveRevenueReport,
@@ -754,6 +757,9 @@ export const createEndpointTree = (rateLimiters: RateLimiters) => {
 			mrr: retrieveMrrReport(rateLimiters),
 			churn: retrieveChurnReport(rateLimiters),
 			revenue: retrieveRevenueReport(rateLimiters),
+			exportMrr: exportMrrReport(rateLimiters),
+			exportChurn: exportChurnReport(rateLimiters),
+			exportRevenue: exportRevenueReport(rateLimiters),
 		},
 		ledgerEntries: {
 			list: listLedgerEntries(rateLimiters),
