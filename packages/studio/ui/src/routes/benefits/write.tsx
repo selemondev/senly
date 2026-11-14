@@ -91,6 +91,7 @@ const FIELD_ORDER: readonly string[] = [
 	"units",
 	"prefix",
 	"limitActivations",
+	"limitUsage",
 	"expiresDays",
 	"flag",
 	"guildId",
@@ -353,6 +354,9 @@ const PropertyFields = ({
 					: null}
 				{visible.has("limitActivations")
 					? box("limitActivations", { numeric: true, placeholder: "Unlimited" })
+					: null}
+				{visible.has("limitUsage")
+					? box("limitUsage", { numeric: true, placeholder: "Unlimited" })
 					: null}
 				{visible.has("expiresDays")
 					? box("expiresDays", { numeric: true, placeholder: "Never" })

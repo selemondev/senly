@@ -76,6 +76,14 @@ export const licenseKeysBenefitPropertiesSchema = z
 			})
 			.optional(),
 		limit_activations: z.number().int().positive().optional(),
+		limit_usage: z
+			.number()
+			.int()
+			.positive()
+			.describe(
+				"Units of usage each issued key allows. Every key starts with this limit; a key's own limit_usage can change later.",
+			)
+			.optional(),
 		expires_days: z
 			.number()
 			.int()

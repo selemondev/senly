@@ -177,6 +177,7 @@ const runGrantAction = async (
 				(properties.prefix as string | undefined) ?? DEFAULT_LICENSE_KEY_PREFIX;
 			const limitActivations =
 				(properties.limit_activations as number | undefined) ?? null;
+			const limitUsage = (properties.limit_usage as number | undefined) ?? null;
 			const key = generateLicenseKey(prefix);
 			await ctx.internalAdapter.createLicenseKey({
 				benefit_grant_id: grant.id,
@@ -184,6 +185,7 @@ const runGrantAction = async (
 				key,
 				display_key: maskLicenseKey(key),
 				limit_activations: limitActivations,
+				limit_usage: limitUsage,
 				expires_at: expiresAt,
 			});
 			return;
