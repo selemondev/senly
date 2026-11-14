@@ -5412,7 +5412,9 @@ export const toPayoutSummary = (
 	amount: Number(row.amount),
 	currency: row.currency,
 	status: row.status,
-	phoneNumber: row.phone_number,
+	phoneNumber: row.phone_number.startsWith("+")
+		? row.phone_number
+		: `+${row.phone_number}`,
 	receiverName: row.receiver_party_public_name,
 	providerReference: row.provider_reference,
 	description: row.description,
