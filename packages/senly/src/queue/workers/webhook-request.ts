@@ -50,6 +50,10 @@ const httpsAgent = new HttpsAgent({ keepAlive: true, timeout: 5_000 });
 
 const NULL_BODY_STATUSES = new Set([204, 205, 304]);
 const MAX_RESPONSE_BODY_BYTES = 64 * 1024;
+export const WEBHOOK_RESPONSE_BODY_STORED_CHARS = 4096;
+
+export const storedWebhookResponseBody = (answer: string): string | null =>
+	answer === "" ? null : answer.slice(0, WEBHOOK_RESPONSE_BODY_STORED_CHARS);
 
 export const readWebhookResponse = async (
 	message: IncomingMessage,

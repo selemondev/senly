@@ -12,6 +12,7 @@ import {
 } from "vitest";
 
 import { stripPrefix } from "@/core/db/utils";
+import { storedWebhookResponseBody } from "@/core/queue/workers/webhook-request";
 import { settleFailedWebhookDeliveryJob } from "@/core/queue/workers/worker.config";
 import { webhookEndpointCreateRequestSchema } from "@/core/schemas";
 import type { WebhookJobData } from "@/core/types/queues.interface";
@@ -164,6 +165,28 @@ describe.skipIf(skip !== null)(
 				database.internalAdapter.retryWebhookDelivery(stripPrefix(sending.id)),
 			).rejects.toMatchObject({ errorCode: "WEBHOOK_DELIVERY_IN_PROGRESS" });
 			expect(await statusOf(sending.id)).toBe(WebHookStatus.PROCESSING);
+		});
+
+		test("a 10,000-character answer is stored as its first 4,096 characters", async () => {
+			const delivery = await seedDelivery();
+			await setRow(delivery.id, WebHookStatus.PROCESSING, null);
+			const answer = `${"a".repeat(4_096)}${"b".repeat(5_904)}`;
+
+			await database.internalAdapter.updateWebhookDeliveryStatusIfCurrent(
+				stripPrefix(delivery.id),
+				[WebHookStatus.PROCESSING],
+				{
+					status: WebHookStatus.SUCCEEDED,
+					status_code: 200,
+					response_body: storedWebhookResponseBody(answer),
+				},
+			);
+
+			const row = await database.internalAdapter.findWebhookDeliveryById(
+				stripPrefix(delivery.id),
+			);
+			expect(row?.response_body).toHaveLength(4_096);
+			expect(row?.response_body).toBe("a".repeat(4_096));
 		});
 
 		test("disabling an endpoint fails its PENDING and RETRYING deliveries", async () => {
