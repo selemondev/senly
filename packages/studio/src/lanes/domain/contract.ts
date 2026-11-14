@@ -1575,6 +1575,81 @@ export const decodeProviderCallbackListQuery = (
 	});
 };
 
+export const ledgerFindingIdSchema = z
+	.string()
+	.regex(
+		/^lfd_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
+		"Expected a ledger finding id of the form lfd_<uuid>",
+	);
+
+export const ledgerFindingSeveritySchema = z.enum(["CRITICAL", "HIGH"]);
+export type LedgerFindingSeverity = z.infer<typeof ledgerFindingSeveritySchema>;
+
+export const ledgerFindingSummarySchema = z.object({
+	id: z.string(),
+	invariant: z.string(),
+	severity: ledgerFindingSeveritySchema,
+	detail: z.string(),
+	evidence: z.record(z.string(), z.unknown()),
+	detectedAt: z.string(),
+	lastSeenAt: z.string(),
+});
+export type LedgerFindingSummary = z.infer<typeof ledgerFindingSummarySchema>;
+
+export const ledgerFindingListSchema = z.object({
+	data: z.array(ledgerFindingSummarySchema),
+	hasMore: z.boolean(),
+});
+export type LedgerFindingList = z.infer<typeof ledgerFindingListSchema>;
+
+export const ledgerFindingListQuerySchema = z
+	.object({
+		limit: z
+			.number()
+			.int()
+			.min(1)
+			.max(DOMAIN_LIST_LIMIT_MAX)
+			.default(DOMAIN_LIST_LIMIT_DEFAULT),
+		startingAfter: ledgerFindingIdSchema.optional(),
+		endingBefore: ledgerFindingIdSchema.optional(),
+	})
+	.refine(
+		(query) =>
+			query.startingAfter === undefined || query.endingBefore === undefined,
+		{ message: "startingAfter and endingBefore are mutually exclusive" },
+	);
+export type LedgerFindingListQuery = z.infer<
+	typeof ledgerFindingListQuerySchema
+>;
+export type LedgerFindingListQueryInput = z.input<
+	typeof ledgerFindingListQuerySchema
+>;
+
+export const encodeLedgerFindingListQuery = (
+	query: LedgerFindingListQueryInput,
+): string => {
+	const params = new URLSearchParams();
+	if (query.limit !== undefined) params.set("limit", String(query.limit));
+	if (query.startingAfter !== undefined) {
+		params.set("starting_after", query.startingAfter);
+	}
+	if (query.endingBefore !== undefined) {
+		params.set("ending_before", query.endingBefore);
+	}
+	return params.toString();
+};
+
+export const decodeLedgerFindingListQuery = (
+	params: URLSearchParams,
+): z.ZodSafeParseResult<LedgerFindingListQuery> => {
+	const limit = params.get("limit");
+	return ledgerFindingListQuerySchema.safeParse({
+		limit: limit === null ? undefined : Number(limit),
+		startingAfter: params.get("starting_after") ?? undefined,
+		endingBefore: params.get("ending_before") ?? undefined,
+	});
+};
+
 export const eventListSchema = z.object({
 	data: z.array(eventSummarySchema),
 	hasMore: z.boolean(),
@@ -3818,6 +3893,7 @@ export const domainOpSchema = z.enum([
 	"receipts.get",
 	"provider_callbacks.list",
 	"provider_callbacks.get",
+	"ledger_findings.list",
 	"receipts.credit",
 	"payment_methods.list",
 	"payment_methods.get",

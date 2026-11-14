@@ -128,6 +128,8 @@ import type {
 	InvoiceListResponse,
 	InvoicePayRequest,
 	InvoiceResponse as PublicInvoiceResponse,
+	LedgerFindingListResponse,
+	LedgerFindingResponse,
 	LicenseKeyActivationListResponse,
 	LicenseKeyActivationResponse,
 	LicenseKeyListResponse,
@@ -484,6 +486,14 @@ export interface CheckoutSessionLineAmount {
 	tax_rate: number;
 	product_id: string;
 }
+
+export type LedgerFindingInput = {
+	finding_key: string;
+	invariant: string;
+	severity: LedgerFindingResponse["severity"];
+	detail: string;
+	evidence: Record<string, unknown>;
+};
 
 export type UsageAlertTarget =
 	| { customer_id: string; event_name: string }
@@ -2199,6 +2209,17 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 	/** True when one of the target's usage alerts refuses usage past its limit. */
 	hasUsageCap(target: UsageAlertTarget): Promise<boolean>;
 	findUsageLimits(customer_id: string): Promise<CustomerStateUsageLimit[]>;
+
+	recordLedgerFindings(
+		findings: LedgerFindingInput[],
+		options: { at: Date; unchecked: readonly string[] },
+	): Promise<{ detected: LedgerFindingResponse[]; resolved: number }>;
+	listLedgerFindings(
+		limit?: number,
+		starting_after?: string,
+		ending_before?: string,
+	): Promise<AdapterList<LedgerFindingListResponse>>;
+
 	findUsageRecordById(record_id: string): Promise<UsageRecordResponse | null>;
 	findUsageRecordByIdempotencyKey(
 		key: string,

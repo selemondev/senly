@@ -22,6 +22,7 @@ import { LayoutGridIcon } from "../icons/layout-grid";
 import { PhoneIncomingIcon } from "../icons/phone-incoming";
 import { ReceiptIcon } from "../icons/receipt";
 import { RefreshCWIcon } from "../icons/refresh-cw";
+import { ShieldAlertIcon } from "../icons/shield-alert";
 import { TerminalIcon } from "../icons/terminal";
 import { TicketIcon } from "../icons/ticket";
 import { TimerIcon } from "../icons/timer";
@@ -122,6 +123,13 @@ export const NAV_GROUPS: NavGroup[] = [
 				icon: PhoneIncomingIcon,
 				to: "/callbacks",
 				goKey: "Y",
+			},
+			{
+				id: "ledger-findings",
+				label: "Ledger findings",
+				icon: ShieldAlertIcon,
+				to: "/ledger-findings",
+				goKey: "F",
 			},
 			{
 				id: "payment-methods",

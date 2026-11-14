@@ -17,10 +17,12 @@ import { ledgerEntriesCsv, listLedgerEntryPage } from "@/core/ledger/entries";
 import type {
 	LedgerEntryExportRequest,
 	LedgerEntryListRequest,
+	LedgerFindingListRequest,
 } from "@/core/schemas";
 import {
 	ledgerEntryExportRequestSchema,
 	ledgerEntryListRequestSchema,
+	ledgerFindingListRequestSchema,
 } from "@/core/schemas";
 import type { RateLimiters } from "@/core/types/redis";
 
@@ -204,4 +206,89 @@ export const exportLedgerEntries = (rateLimiter: RateLimiters) =>
 					"Content-Disposition": 'attachment; filename="ledger-entries.csv"',
 				},
 			}),
+	);
+
+export const listLedgerFindings = (rateLimiter: RateLimiters) =>
+	createPaymentEndpoint(
+		"/ledger/findings",
+		{
+			method: "GET",
+			operationId: "listLedgerFindings",
+			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
+			query: ledgerFindingListRequestSchema,
+			metadata: {
+				$Infer: { query: {} as LedgerFindingListRequest },
+				openapi: openapi({
+					summary: "List ledger findings",
+					description:
+						"Unresolved findings from the ledger check that runs every 5 minutes, newest first. Each finding names the broken invariant and carries its evidence. A finding leaves the list once a later check no longer reports it. A new finding sends one ledger.finding_detected webhook event.",
+					tags: ["Ledger"],
+					parameters: [
+						{
+							name: "limit",
+							in: "query",
+							required: false,
+							schema: {
+								type: "integer",
+								minimum: 1,
+								maximum: 100,
+								default: 10,
+							},
+							description: "Number of findings to return. Between 1 and 100.",
+						},
+						{
+							name: "starting_after",
+							in: "query",
+							required: false,
+							schema: { type: "string" },
+							description: startingAfterDescription,
+						},
+						{
+							name: "ending_before",
+							in: "query",
+							required: false,
+							schema: { type: "string" },
+							description: endingBeforeDescription,
+						},
+					],
+					responses: {
+						"200": {
+							description: "Ledger findings listed",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: { $ref: "#/components/schemas/LedgerFindingList" },
+								},
+							},
+						},
+						"400": {
+							description: "Invalid query parameters",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema(
+										"invalid_request_error",
+										["VALIDATION_ERROR", "INVALID_CURSOR"],
+										{ includeParam: true },
+									),
+								},
+							},
+						},
+						"429": rateLimitResponse,
+						"500": internalErrorResponse,
+					},
+				}),
+			},
+		},
+		async (ctx) => {
+			const { limit, starting_after, ending_before } = ctx.query;
+			return ctx.json(
+				await ctx.context.internalAdapter.listLedgerFindings(
+					limit,
+					starting_after,
+					ending_before,
+				),
+				{ status: 200 },
+			);
+		},
 	);

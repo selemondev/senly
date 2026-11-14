@@ -73,6 +73,8 @@ import type {
 	DbInvoiceNumberSequenceInsert,
 	DbLedgerEntry,
 	DbLedgerEntryInsert,
+	DbLedgerFinding,
+	DbLedgerFindingInsert,
 	DbLicenseKey,
 	DbLicenseKeyActivation,
 	DbLicenseKeyActivationInsert,
@@ -421,6 +423,11 @@ export type ModelMap = {
 		select: DbLedgerEntry;
 		insert: DbLedgerEntryInsert;
 		update: DefaultUpdate<DbLedgerEntryInsert>;
+	};
+	ledger_findings: {
+		select: DbLedgerFinding;
+		insert: DbLedgerFindingInsert;
+		update: DefaultUpdate<DbLedgerFindingInsert>;
 	};
 	payment_receipts: {
 		select: DbPaymentReceipt;
