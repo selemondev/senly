@@ -5466,17 +5466,57 @@ export const toPayoutSummary = (
 const dateOrNull = (date: Date | null): string | null =>
 	date === null ? null : isoFromUnix(unixFromDate(date));
 
+const PHONE_TERM = /^[+\d\s().-]+$/;
+// A name search reads at most 500 customers; a name shared by more is cut off rather than scanned to the end.
+const NAME_MATCH_LIMIT = 500;
+
+const customerIdsNamed = async (
+	ctx: DomainContext,
+	term: string,
+): Promise<string[]> => {
+	const words = term.toLowerCase().split(/\s+/);
+	const lead = words.reduce((longest, word) =>
+		word.length > longest.length ? word : longest,
+	);
+	const rows = (await ctx.adapter.findMany({
+		model: "customers",
+		where: ["first_name", "last_name"].map((field) => ({
+			field,
+			value: caseFoldedPattern(lead),
+			operator: "contains" as const,
+			connector: "OR" as const,
+		})),
+		limit: NAME_MATCH_LIMIT,
+	})) as Array<Pick<CustomerRow, "id" | "first_name" | "last_name">>;
+	return rows
+		.filter((row) =>
+			words.every(
+				(word) =>
+					includesTerm(row.first_name, word) ||
+					includesTerm(row.last_name, word),
+			),
+		)
+		.map((row) => row.id);
+};
+
 export const readPayouts = async (
 	ctx: DomainContext,
 	query: PayoutListQuery,
 ): Promise<PayoutList> => {
 	const { direction, bound } = cursorWindow(query, PAYOUT_ID_PREFIX);
 	const where: DomainWhere[] = [];
-	if (query.customer !== undefined) {
-		where.push({
-			field: "customer_id",
-			value: query.customer.slice(CUSTOMER_ID_PREFIX.length),
-		});
+	if (query.search !== undefined) {
+		if (PHONE_TERM.test(query.search)) {
+			where.push({
+				field: "phone_number",
+				value: caseFoldedPattern(phoneSearchKey(query.search)),
+				operator: "contains",
+			});
+		} else {
+			const ids = await customerIdsNamed(ctx, query.search);
+			if (ids.length === 0) return { data: [], hasMore: false };
+			where.push({ field: "customer_id", value: ids, operator: "in" });
+		}
 	}
 	if (query.status !== undefined) {
 		where.push({ field: "status", value: query.status });

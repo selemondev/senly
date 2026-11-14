@@ -1,5 +1,11 @@
 import { Button } from "@senly/ui/button";
 import {
+	InputGroup,
+	InputGroupAddon,
+	InputGroupButton,
+	InputGroupInput,
+} from "@senly/ui/input-group";
+import {
 	Select,
 	SelectContent,
 	SelectItem,
@@ -7,14 +13,13 @@ import {
 	SelectValue,
 } from "@senly/ui/select";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import { Plus, RefreshCw, X } from "lucide-react";
-import { useMemo, useState } from "react";
+import { Plus, RefreshCw, Search, X } from "lucide-react";
+import { useMemo, useRef, useState } from "react";
 import type { ReactElement } from "react";
 
 import { payoutStatusSchema } from "../../../../src/lanes/domain/contract";
 import type { PayoutSummary } from "../../../../src/lanes/domain/contract";
-import { CustomerSelect } from "../../components/catalog-pickers";
-import { CustomerCell, useCustomerLabel } from "../../components/customer-cell";
+import { CustomerCell } from "../../components/customer-cell";
 import { idColumn } from "../../components/domain-columns";
 import type { DomainColumn } from "../../components/domain-columns";
 import {
@@ -33,6 +38,7 @@ import {
 import { emptyFilterCopy } from "../../lib/empty-filter-copy";
 import type { ListFilter } from "../../lib/empty-filter-copy";
 import { usePayoutList } from "../../lib/queries";
+import { useSearchTerm } from "../../lib/search-term";
 import { useRefresh } from "../../lib/use-refresh";
 import { useConnection } from "../../shell/connection";
 import { useDomainClient } from "../customers/client";
@@ -143,16 +149,22 @@ export const PayoutsListPage = (): ReactElement => {
 	const query = useMemo(() => payoutQueryFromSearch(search), [search]);
 	const list = usePayoutList(client, query);
 	const { refresh, refreshing } = useRefresh(list.refetch);
-	const customerLabel = useCustomerLabel(search.customer);
 
 	const setSearch = (patch: Partial<PayoutsSearch>): void => {
 		void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
 	};
 
+	const box = useSearchTerm(search.q ?? "", (term) =>
+		setSearch({ q: term === "" ? undefined : term, ...firstPage }),
+	);
+	const searchInput = useRef<HTMLInputElement>(null);
+	const committed = (search.q ?? "").trim();
+
 	const rows = list.data?.data ?? [];
 	const pager = cursorPager(search, search.limit, list.data);
 	const rowsRef = useListHotkeys({
 		resource: "payouts",
+		search: { ref: searchInput, label: "Search payouts" },
 		hasRows: list.error === null && rows.length > 0,
 		create: handshake.readOnly
 			? undefined
@@ -167,12 +179,18 @@ export const PayoutsListPage = (): ReactElement => {
 			value: PAYOUT_STATUS_LABELS[search.status],
 		});
 	}
-	if (customerLabel !== null) {
-		filters.push({ kind: "value", label: "customer", value: customerLabel });
+	if (committed !== "") {
+		filters.push({
+			kind: "term",
+			label: "recipient phone or customer name",
+			value: committed,
+		});
 	}
 	const filtered = emptyFilterCopy("payouts", filters);
-	const clearFilters = (): void =>
-		setSearch({ status: undefined, customer: undefined, ...firstPage });
+	const clearFilters = (): void => {
+		box.clear();
+		setSearch({ status: undefined, ...firstPage });
+	};
 
 	return (
 		<div className="domain-list">
@@ -225,39 +243,46 @@ export const PayoutsListPage = (): ReactElement => {
 							))}
 						</SelectContent>
 					</Select>
-					<div className="domain-list__group">
-						<CustomerSelect
-							name="customer"
-							label="Filter by customer"
-							placeholder="Filter by customer"
-							className="invoice-customer-filter"
-							value={search.customer ?? null}
-							invalid={false}
-							disabled={false}
-							onValueChange={(customer) =>
-								setSearch({ customer: customer ?? undefined, ...firstPage })
-							}
+					<InputGroup className="domain-search">
+						<InputGroupInput
+							ref={searchInput}
+							value={box.term}
+							placeholder="Search phone or customer name"
+							aria-label="Search payouts by recipient phone or customer name"
+							autoComplete="off"
+							spellCheck={false}
+							onChange={(event) => box.change(event.target.value)}
+							onKeyDown={(event) => {
+								if (event.key === "Enter") box.submit();
+							}}
 						/>
-						{search.customer === undefined ? null : (
-							<Button
-								variant="ghost"
-								size="icon-xs"
-								aria-label="Clear customer filter"
-								onClick={() => setSearch({ customer: undefined, ...firstPage })}
-							>
-								<X aria-hidden="true" />
-							</Button>
+						<InputGroupAddon>
+							<Search aria-hidden="true" />
+						</InputGroupAddon>
+						{box.term === "" ? null : (
+							<InputGroupAddon align="inline-end">
+								<InputGroupButton
+									size="icon-xs"
+									aria-label="Clear search"
+									onClick={() => {
+										box.clear();
+										searchInput.current?.focus();
+									}}
+								>
+									<X aria-hidden="true" />
+								</InputGroupButton>
+							</InputGroupAddon>
 						)}
-						<Button
-							variant="ghost"
-							size="icon"
-							aria-label="Refresh payouts"
-							pending={refreshing}
-							onClick={refresh}
-						>
-							<RefreshCw aria-hidden="true" />
-						</Button>
-					</div>
+					</InputGroup>
+					<Button
+						variant="ghost"
+						size="icon"
+						aria-label="Refresh payouts"
+						pending={refreshing}
+						onClick={refresh}
+					>
+						<RefreshCw aria-hidden="true" />
+					</Button>
 				</div>
 			</div>
 

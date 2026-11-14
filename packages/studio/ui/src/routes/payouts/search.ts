@@ -1,7 +1,6 @@
 import * as z from "zod";
 
 import {
-	customerIdSchema,
 	DOMAIN_LIST_LIMIT_DEFAULT,
 	payoutStatusSchema,
 } from "../../../../src/lanes/domain/contract";
@@ -12,7 +11,7 @@ export const payoutsSearchSchema = z.object({
 	limit: pageSizeField,
 	...cursorSearchFields,
 	status: payoutStatusSchema.optional().catch(undefined),
-	customer: customerIdSchema.optional().catch(undefined),
+	q: z.string().optional().catch(undefined),
 });
 
 export type PayoutsSearch = z.infer<typeof payoutsSearchSchema>;
@@ -30,6 +29,7 @@ export const payoutQueryFromSearch = (
 		endingBefore: search.ending_before,
 	};
 	if (search.status !== undefined) query.status = search.status;
-	if (search.customer !== undefined) query.customer = search.customer;
+	const term = (search.q ?? "").trim();
+	if (term !== "") query.search = term;
 	return query;
 };
