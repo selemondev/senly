@@ -397,17 +397,35 @@ create table "discount_customers" (
 
 create unique index "discount_customers_discount_customer_idx" on "discount_customers" ("discount_id", "customer_id");
 
+create table "discount_codes" (
+  "id" uuid not null primary key,
+  "discount_id" uuid not null,
+  "code" varchar(50) collate pg_catalog.ucs_basic not null,
+  "normalized_code" varchar(50) collate pg_catalog.ucs_basic not null,
+  "max_uses" integer not null default 1,
+  "customer_id" uuid,
+  "created_at" timestamp(6) with time zone not null default statement_timestamp(),
+  "updated_at" timestamp(6) with time zone not null default statement_timestamp()
+);
+
+create unique index "discount_codes_normalized_code_idx" on "discount_codes" ("normalized_code");
+
+create index "discount_codes_discount_idx" on "discount_codes" ("discount_id");
+
 create table "discount_redemptions" (
   "id" uuid not null primary key,
   "discount_id" uuid not null,
   "customer_id" uuid not null,
   "invoice_id" uuid,
   "subscription_id" uuid,
+  "discount_code_id" uuid,
   "discount_amount" bigint not null,
   "currency" "currency_type" not null default 'KES',
   "created_at" timestamp(6) with time zone not null default statement_timestamp(),
   constraint "senly_domain_1e095a7f" check ("created_at" is null or (isfinite("created_at") and "created_at" >= '1000-01-01 00:00:00.000000+00' and "created_at" <= '9999-12-31 23:59:59.499999+00'))
 );
+
+create index "discount_redemptions_discount_code_idx" on "discount_redemptions" ("discount_code_id");
 
 create index "discount_redemptions_discount_idx" on "discount_redemptions" ("discount_id");
 
@@ -898,6 +916,7 @@ create table "checkout_sessions" (
   "subscription_id" uuid,
   "payment_link_id" uuid,
   "discount_id" uuid,
+  "discount_code_id" uuid,
   "allow_promotion_codes" boolean not null default false,
   "trial_period_days" integer,
   "expires_at" timestamp(6) with time zone not null,
@@ -1879,6 +1898,12 @@ alter table "discount_customers" add constraint "discount_customers_discount_id_
 
 alter table "discount_customers" add constraint "discount_customers_customer_id_customers_id_fk_1" foreign key ("customer_id") references "customers" ("id") on delete cascade;
 
+alter table "discount_codes" add constraint "discount_codes_discount_fk" foreign key ("discount_id") references "discounts" ("id") on delete restrict;
+
+alter table "discount_codes" add constraint "discount_codes_customer_fk" foreign key ("customer_id") references "customers" ("id") on delete restrict;
+
+alter table "discount_redemptions" add constraint "discount_redemptions_discount_code_fk" foreign key ("discount_code_id") references "discount_codes" ("id") on delete restrict;
+
 alter table "discount_redemptions" add constraint "discount_redemptions_discount_id_discounts_id_fk_0" foreign key ("discount_id") references "discounts" ("id") on delete restrict;
 
 alter table "discount_redemptions" add constraint "discount_redemptions_customer_id_customers_id_fk_1" foreign key ("customer_id") references "customers" ("id") on delete restrict;
@@ -1946,6 +1971,8 @@ alter table "checkout_sessions" add constraint "checkout_sessions_payment_intent
 alter table "checkout_sessions" add constraint "checkout_sessions_subscription_id_subscriptions_id_fk_2" foreign key ("subscription_id") references "subscriptions" ("id") on delete set null;
 
 alter table "checkout_sessions" add constraint "checkout_sessions_payment_link_id_payment_links_id_fk_3" foreign key ("payment_link_id") references "payment_links" ("id") on delete set null;
+
+alter table "checkout_sessions" add constraint "checkout_sessions_discount_code_fk" foreign key ("discount_code_id") references "discount_codes" ("id") on delete set null;
 
 alter table "checkout_sessions" add constraint "checkout_sessions_discount_id_discounts_id_fk_4" foreign key ("discount_id") references "discounts" ("id") on delete restrict;
 

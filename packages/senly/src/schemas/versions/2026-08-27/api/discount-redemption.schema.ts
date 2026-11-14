@@ -4,6 +4,7 @@ import { publicIdSchema } from "@/core/utils/public-id";
 
 const DiscountRedemptionIdSchema = publicIdSchema("dr");
 const DiscountIdSchema = publicIdSchema("di");
+const DiscountCodeIdSchema = publicIdSchema("dc");
 const CustomerIdSchema = publicIdSchema("cus");
 const InvoiceIdSchema = publicIdSchema("in");
 const SubscriptionIdSchema = publicIdSchema("sub");
@@ -19,6 +20,7 @@ export const discountRedemptionListRequestSchema = z
 		customer_id: CustomerIdSchema.optional(),
 		invoice_id: InvoiceIdSchema.optional(),
 		subscription_id: SubscriptionIdSchema.optional(),
+		discount_code_id: DiscountCodeIdSchema.optional(),
 		limit: z.coerce.number().int().positive().max(100).default(10),
 		starting_after: DiscountRedemptionIdSchema.optional(),
 		ending_before: DiscountRedemptionIdSchema.optional(),
@@ -34,6 +36,7 @@ export const discountRedemptionResponseSchema = z.object({
 	customer_id: CustomerIdSchema,
 	invoice_id: InvoiceIdSchema.nullable(),
 	subscription_id: SubscriptionIdSchema.nullable(),
+	discount_code_id: DiscountCodeIdSchema.nullable(),
 	discount_amount: IntegerSchema,
 	created_at: IntegerSchema,
 });

@@ -2181,6 +2181,10 @@ const settlePaymentCallback = async (
 								chargedDiscountAmount > 0
 									? (chargeSnapshot?.discount_id ?? checkoutSession.discount_id)
 									: null;
+							const chargedDiscountCodeId =
+								chargedDiscountId === checkoutSession.discount_id
+									? checkoutSession.discount_code_id
+									: null;
 							if (chargedDiscountId) {
 								await internalAdapter.lockCustomer(
 									stripPrefix(checkoutSession.customer_id),
@@ -2188,6 +2192,7 @@ const settlePaymentCallback = async (
 								const claimed = await claimCheckoutDiscount(adapter, {
 									discount_id: chargedDiscountId,
 									customer_id: checkoutSession.customer_id,
+									discount_code_id: chargedDiscountCodeId,
 								});
 								if (!claimed) {
 									const expired = await internalAdapter.expireCheckoutSession(
@@ -2222,6 +2227,7 @@ const settlePaymentCallback = async (
 									customer_id: completed.customer_id,
 									subscription_id: null,
 									discount_amount: chargedDiscountAmount,
+									discount_code_id: chargedDiscountCodeId,
 								});
 							}
 							return completed;

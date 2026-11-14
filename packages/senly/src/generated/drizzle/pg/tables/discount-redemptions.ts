@@ -14,6 +14,7 @@ import { uuidv7 } from "uuidv7";
 
 import { currencyType } from "../enums";
 import { customerSchema } from "./customers";
+import { discountCodeSchema } from "./discount-codes";
 import { discountSchema } from "./discounts";
 import { invoiceSchema } from "./invoices__payment-intents";
 import { subscriptionSchema } from "./subscriptions";
@@ -29,6 +30,7 @@ export const discountRedemptionSchema: any = pgTable(
 		customerId: uuid("customer_id").notNull(),
 		invoiceId: uuid("invoice_id"),
 		subscriptionId: uuid("subscription_id"),
+		discountCodeId: uuid("discount_code_id"),
 		discountAmount: bigint("discount_amount", { mode: "number" }).notNull(),
 		currency: currencyType("currency").notNull().default("KES"),
 		createdAt: timestamp("created_at", {
@@ -60,6 +62,12 @@ export const discountRedemptionSchema: any = pgTable(
 			foreignColumns: [subscriptionSchema.id],
 			name: "discount_redemptions_subscription_id_subscriptions_id_fk_3",
 		}).onDelete("set null"),
+		foreignKey({
+			columns: [table.discountCodeId],
+			foreignColumns: [discountCodeSchema.id],
+			name: "discount_redemptions_discount_code_fk",
+		}).onDelete("restrict"),
+		index("discount_redemptions_discount_code_idx").on(table.discountCodeId),
 		index("discount_redemptions_discount_idx").on(table.discountId),
 		index("discount_redemptions_customer_idx").on(table.customerId),
 		index("discount_redemptions_discount_customer_idx").on(

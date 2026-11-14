@@ -8,6 +8,7 @@ export const discountRedemptionSchema = defineTable(
 		customerId: column.uuid("customer_id").notNull(),
 		invoiceId: column.uuid("invoice_id"),
 		subscriptionId: column.uuid("subscription_id"),
+		discountCodeId: column.uuid("discount_code_id"),
 		discountAmount: column.bigint("discount_amount").notNull(),
 		currency: column
 			.enum("currency", ["KES"] as const, { enumName: "currency_type" })
@@ -36,6 +37,15 @@ export const discountRedemptionSchema = defineTable(
 		)
 			.columns(table.customerId)
 			.references((schema) => schema.customerSchema!.id!)
+			.onDelete("restrict"),
+		discountRedemptionsDiscountCodeIdxIndex: index(
+			"discount_redemptions_discount_code_idx",
+		).on(table.discountCodeId),
+		discountRedemptionsDiscountCodeFk: foreignKey(
+			"discount_redemptions_discount_code_fk",
+		)
+			.columns(table.discountCodeId)
+			.references((schema) => schema.discountCodeSchema!.id!)
 			.onDelete("restrict"),
 		discountRedemptionsInvoiceIdInvoicesIdFk2ForeignKey: foreignKey(
 			"discount_redemptions_invoice_id_invoices_id_fk_2",

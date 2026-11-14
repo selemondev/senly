@@ -53,6 +53,7 @@ import type {
 } from "@/core/customer-balance";
 import type { BenefitPortalSessionMethods } from "@/core/db/adapters/internal/benefit-portal-sessions";
 import type { CustomerPortalSessionMethods } from "@/core/db/adapters/internal/customer-portal-sessions";
+import type { DiscountCodeMethods } from "@/core/db/adapters/internal/discount-codes";
 import type { GuestCustomerMethods } from "@/core/db/adapters/internal/guest-customers";
 import type { AsyncLocalStorage } from "@/core/hooks";
 import type { PartialPaymentsSetting } from "@/core/invoices/partial-payments";
@@ -516,6 +517,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 	extends
 		CustomerPortalSessionMethods,
 		BenefitPortalSessionMethods,
+		DiscountCodeMethods,
 		GuestCustomerMethods {
 	createAgentIdentity(
 		identity: AgentIdentityCreateRequest,
@@ -638,6 +640,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 			customer_id?: string;
 			invoice_id?: string;
 			subscription_id?: string;
+			discount_code_id?: string;
 		},
 	): Promise<AdapterList<DiscountRedemptionListResponse>>;
 	countDiscountRedemptions(

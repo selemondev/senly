@@ -15,6 +15,7 @@ export default defineTableVersionManifest({
 		"discount_products",
 		"discount_prices",
 		"discount_customers",
+		"discount_codes",
 		"discount_redemptions",
 		"subscriptions",
 		"subscription_items",

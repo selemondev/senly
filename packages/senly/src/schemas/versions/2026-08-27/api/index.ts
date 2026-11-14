@@ -257,6 +257,19 @@ export {
 	discountUpdateRequestSchema,
 } from "./discount.schema";
 export {
+	type DiscountCodeBatchCreateRequest,
+	type DiscountCodeBatchResponse,
+	type DiscountCodeListRequest,
+	type DiscountCodeListResponse,
+	type DiscountCodeResponse,
+	discountCodeBatchCreateRequestSchema,
+	discountCodeBatchParamsSchema,
+	discountCodeBatchResponseSchema,
+	discountCodeListRequestSchema,
+	discountCodeListResponseSchema,
+	discountCodeResponseSchema,
+} from "./discount-code.schema";
+export {
 	type DiscountRedemptionListRequest,
 	type DiscountRedemptionListResponse,
 	type DiscountRedemptionResponse,

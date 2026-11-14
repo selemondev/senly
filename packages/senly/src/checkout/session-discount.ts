@@ -164,7 +164,11 @@ export const resolveCheckoutDiscount = async (
 
 export const claimCheckoutDiscount = async (
 	adapter: DBAdapter | DBTransactionAdapter,
-	input: { discount_id: string; customer_id: string },
+	input: {
+		discount_id: string;
+		customer_id: string;
+		discount_code_id?: string | null;
+	},
 ): Promise<boolean> => {
 	const { findOne, update, count } = getAdapterOperations(adapter);
 	const discountId = stripPrefix(input.discount_id);
@@ -180,6 +184,24 @@ export const claimCheckoutDiscount = async (
 		locked ??
 		(await findOne("discounts", [{ field: "id", value: discountId }]));
 	if (!discount) return false;
+	if (input.discount_code_id) {
+		const codeId = stripPrefix(input.discount_code_id);
+		const code = await update(
+			"discount_codes",
+			[{ field: "id", value: codeId }],
+			{ updated_at: realClock.now() },
+		);
+		if (
+			!code ||
+			code.discount_id !== discountId ||
+			(code.customer_id !== null && code.customer_id !== customerId) ||
+			(await count("discount_redemptions", [
+				{ field: "discount_code_id", value: codeId },
+			])) >= code.max_uses
+		) {
+			return false;
+		}
+	}
 	const at = now();
 	if (discountAvailability(discount, at) !== "available") return false;
 	if (
@@ -210,6 +232,7 @@ export const recordCheckoutDiscountRedemption = async (
 		customer_id: string;
 		subscription_id: string | null;
 		discount_amount: number;
+		discount_code_id?: string | null;
 	},
 ): Promise<void> => {
 	const { create } = getAdapterOperations(adapter);
@@ -221,5 +244,8 @@ export const recordCheckoutDiscountRedemption = async (
 			? stripPrefix(input.subscription_id)
 			: null,
 		discount_amount: input.discount_amount,
+		discount_code_id: input.discount_code_id
+			? stripPrefix(input.discount_code_id)
+			: null,
 	});
 };
