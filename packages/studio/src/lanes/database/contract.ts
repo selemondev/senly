@@ -2,7 +2,7 @@ import * as z from "zod";
 
 export const DATABASE_LANE_BASE = "/api/studio/database";
 
-export const databaseDialectSchema = z.enum(["postgres"]);
+export const databaseDialectSchema = z.enum(["postgres", "mysql"]);
 export type DatabaseDialect = z.infer<typeof databaseDialectSchema>;
 
 export const columnMetaSchema = z.object({

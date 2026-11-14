@@ -16,6 +16,7 @@ import { StudioDatabaseError } from "./errors";
 import { resolveSqlExecutor, STATEMENT_TIMEOUT_MS } from "./executor";
 import type { SqlExecutor } from "./executor";
 import { introspectPostgres } from "./introspect";
+import { introspectMysql } from "./introspect-mysql";
 import { countRows, readRows } from "./read";
 import type { CountQuery } from "./read";
 import { runQuery } from "./run";
@@ -85,7 +86,9 @@ export const createDatabaseLane = (input: {
 		const pending = (async () => {
 			const sql = connect();
 			const dialect = sql.dialect;
-			const tables = await introspectPostgres(sql, senlyTables);
+			const tables = await (dialect === "mysql"
+				? introspectMysql(sql, senlyTables)
+				: introspectPostgres(sql, senlyTables));
 			return {
 				dialect,
 				tables,

@@ -505,9 +505,11 @@ export const useSchemaSnapshot = (
 export const useTableRows = (
 	client: DatabaseClient,
 	query: RowsQuery,
+	enabled = true,
 ): UseQueryResult<RowsPage, Error> =>
 	useQuery({
 		queryKey: studioQueryKeys.database.rows(client.id, query),
+		enabled,
 		queryFn: ({ signal }) => client.fetchRows(query, signal),
 		placeholderData: keepPreviousData,
 		staleTime: 5_000,

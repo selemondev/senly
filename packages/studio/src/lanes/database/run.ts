@@ -1,7 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
 
-import * as z from "zod";
-
 import { cellCost, elapsedSince, encodeCell } from "./cells";
 import {
 	QUERY_BYTES_MAX,
@@ -13,540 +11,51 @@ import {
 } from "./contract";
 import type {
 	CellValue,
+	DatabaseDialect,
 	ExplainNode,
 	QueryRequest,
 	QueryResult,
 	StatementKind,
 	StatementLocation,
 	StatementResult,
-	WriteKind,
 	WritePreview,
 	WritePreviewStatement,
 } from "./contract";
+import { opsFor } from "./dialects";
+import type { DialectOps } from "./dialects";
 import { StudioDatabaseError, toDatabaseError } from "./errors";
-import {
-	inheritedTransaction,
-	isOwnSession,
-	OWN_TRANSACTION_COLUMN,
-} from "./executor";
+import { inheritedTransaction } from "./executor";
 import type { SqlExecutor, SqlStatement, SqlStatementResult } from "./executor";
 import { ExplainNotAPlanError, parseExplainJson } from "./explain";
+import { scannerFor } from "./sql-scan";
+import type {
+	DmlInfo,
+	SplitStatement,
+	SqlScanner,
+	StatementClass,
+} from "./sql-scan";
 
-export type SplitStatement = {
-	sql: string;
-	startLine: number;
-	endLine: number;
-};
+export type { DmlInfo, SplitStatement, StatementClass } from "./sql-scan";
 
-export type StatementClass = StatementKind | "write";
-
-const isSpace = (char: string): boolean =>
-	char === " " ||
-	char === "\n" ||
-	char === "\r" ||
-	char === "\t" ||
-	char === "\f" ||
-	char === "\v";
-
-const isWordStart = (char: string): boolean =>
-	(char >= "a" && char <= "z") ||
-	(char >= "A" && char <= "Z") ||
-	char === "_" ||
-	char >= "\u0080";
-
-const isDigit = (char: string): boolean => char >= "0" && char <= "9";
-
-const isWordChar = (char: string): boolean =>
-	isWordStart(char) || isDigit(char);
-
-const isIdentifierChar = (char: string): boolean =>
-	isWordChar(char) || char === "$";
-
-const skipIdentifier = (sql: string, at: number): number => {
-	let i = at + 1;
-	while (i < sql.length && isIdentifierChar(sql[i] ?? "")) i++;
-	return i;
-};
-
-const isEscapeString = (sql: string, at: number): boolean => {
-	const prefix = sql[at - 1] ?? "";
-	if (prefix !== "E" && prefix !== "e") return false;
-	const before = sql[at - 2];
-	return before === undefined || !isIdentifierChar(before);
-};
-
-const skipQuoted = (
+export const splitStatements = (
 	sql: string,
-	at: number,
-	quote: string,
-	backslash: boolean,
-): number => {
-	let i = at + 1;
-	while (i < sql.length) {
-		const char = sql[i] ?? "";
-		if (backslash && char === "\\") {
-			i += 2;
-			continue;
-		}
-		if (char === quote) {
-			if (sql[i + 1] === quote) {
-				i += 2;
-				continue;
-			}
-			return i + 1;
-		}
-		i++;
-	}
-	return sql.length;
-};
+	dialect: DatabaseDialect = "postgres",
+): SplitStatement[] => scannerFor(dialect).splitStatements(sql);
 
-const skipLineComment = (sql: string, at: number): number => {
-	let i = at + 2;
-	while (i < sql.length && sql[i] !== "\n" && sql[i] !== "\r") i++;
-	return i;
-};
-
-const skipBlockComment = (sql: string, at: number): number => {
-	let depth = 0;
-	let i = at;
-	while (i < sql.length) {
-		if (sql[i] === "/" && sql[i + 1] === "*") {
-			depth++;
-			i += 2;
-			continue;
-		}
-		if (sql[i] === "*" && sql[i + 1] === "/") {
-			depth--;
-			i += 2;
-			if (depth === 0) return i;
-			continue;
-		}
-		i++;
-	}
-	return sql.length;
-};
-
-const skipDollarQuoted = (sql: string, at: number): number => {
-	if (isDigit(sql[at + 1] ?? "")) return -1;
-	let i = at + 1;
-	while (i < sql.length && isWordChar(sql[i] ?? "")) i++;
-	if (sql[i] !== "$") return -1;
-	const tag = sql.slice(at, i + 1);
-	const close = sql.indexOf(tag, i + 1);
-	return close === -1 ? sql.length : close + tag.length;
-};
-
-const skipOpaque = (sql: string, at: number): number => {
-	const char = sql[at] ?? "";
-	if (isWordChar(char)) return skipIdentifier(sql, at);
-	if (char === "'") return skipQuoted(sql, at, "'", isEscapeString(sql, at));
-	if (char === '"') return skipQuoted(sql, at, '"', false);
-	if (char === "-" && sql[at + 1] === "-") return skipLineComment(sql, at);
-	if (char === "/" && sql[at + 1] === "*") return skipBlockComment(sql, at);
-	if (char === "$") return skipDollarQuoted(sql, at);
-	return -1;
-};
-
-export const splitStatements = (sql: string): SplitStatement[] => {
-	const statements: SplitStatement[] = [];
-	let line = 1;
-	let start = -1;
-	let end = -1;
-	let startLine = 1;
-	let endLine = 1;
-	let i = 0;
-
-	const flush = (): void => {
-		if (start !== -1 && end > start) {
-			statements.push({ sql: sql.slice(start, end), startLine, endLine });
-		}
-		start = -1;
-		end = -1;
-	};
-
-	while (i < sql.length) {
-		const char = sql[i] ?? "";
-		if (char === "\n") {
-			line++;
-			i++;
-			continue;
-		}
-		if (isSpace(char)) {
-			i++;
-			continue;
-		}
-		if (char === ";") {
-			flush();
-			i++;
-			continue;
-		}
-
-		const opaque = skipOpaque(sql, i);
-		const next = opaque === -1 ? i + 1 : opaque;
-		if (start === -1) {
-			start = i;
-			startLine = line;
-		}
-		for (let j = i; j < next; j++) {
-			if (sql[j] === "\n") line++;
-		}
-		end = next;
-		endLine = line;
-		i = next;
-	}
-
-	flush();
-	return statements;
-};
-
-type Token = { text: string; start: number; end: number };
-
-const nextToken = (sql: string, at: number): Token | null => {
-	let i = at;
-	while (i < sql.length) {
-		const char = sql[i] ?? "";
-		if (isSpace(char)) {
-			i++;
-			continue;
-		}
-		if (
-			(char === "-" && sql[i + 1] === "-") ||
-			(char === "/" && sql[i + 1] === "*")
-		) {
-			i = skipOpaque(sql, i);
-			continue;
-		}
-		break;
-	}
-	if (i >= sql.length) return null;
-
-	const char = sql[i] ?? "";
-	if (isWordStart(char)) {
-		const end = skipIdentifier(sql, i);
-		return { text: sql.slice(i, end).toUpperCase(), start: i, end };
-	}
-	const opaque = skipOpaque(sql, i);
-	return { text: char, start: i, end: opaque === -1 ? i + 1 : opaque };
-};
-
-const skipParens = (sql: string, at: number): number => {
-	let depth = 0;
-	let i = at;
-	while (i < sql.length) {
-		const opaque = skipOpaque(sql, i);
-		if (opaque !== -1) {
-			i = opaque;
-			continue;
-		}
-		const char = sql[i];
-		if (char === "(") depth++;
-		else if (char === ")") {
-			depth--;
-			i++;
-			if (depth === 0) return i;
-			continue;
-		}
-		i++;
-	}
-	return sql.length;
-};
-
-const READ_KEYWORDS = new Set(["SELECT", "TABLE", "VALUES"]);
-
-const EXPLAIN_WORDS = new Set(["ANALYZE", "ANALYSE", "VERBOSE"]);
-
-const MAIN_KEYWORDS = new Set([
-	"SELECT",
-	"TABLE",
-	"VALUES",
-	"INSERT",
-	"UPDATE",
-	"DELETE",
-	"MERGE",
-	"WITH",
-]);
-
-const LOCKING_WORDS = new Set(["UPDATE", "SHARE", "NO", "KEY"]);
-
-const CLASSIFY_MAX_DEPTH = 8;
-
-const bodyWrites = (sql: string, at: number): boolean => {
-	let cursor = at;
-	for (;;) {
-		const token = nextToken(sql, cursor);
-		if (token === null || token.text === ")") return false;
-		if (token.text === "(") {
-			cursor = skipParens(sql, token.start);
-			continue;
-		}
-		if (token.text === "INTO") return true;
-		if (token.text === "FOR") {
-			const strength = nextToken(sql, token.end);
-			if (strength !== null && LOCKING_WORDS.has(strength.text)) return true;
-		}
-		cursor = token.end;
-	}
-};
-
-const classifyFrom = (
+export const classifyStatement = (
 	sql: string,
-	at: number,
-	depth: number,
-): StatementClass => {
-	const head = nextToken(sql, at);
-	if (head === null) return "empty";
-	if (depth > CLASSIFY_MAX_DEPTH) return "write";
-	if (READ_KEYWORDS.has(head.text)) {
-		return bodyWrites(sql, head.end) ? "write" : "rows";
-	}
-	if (head.text === "EXPLAIN") return classifyExplain(sql, head.end, depth);
-	if (head.text === "WITH") return classifyWith(sql, head.end, depth);
-	if (head.text === "(") {
-		const inner = classifyFrom(sql, head.start + 1, depth + 1);
-		if (inner === "write") return "write";
-		return bodyWrites(sql, skipParens(sql, head.start)) ? "write" : inner;
-	}
-	return "write";
-};
+	dialect: DatabaseDialect = "postgres",
+): StatementClass => scannerFor(dialect).classifyStatement(sql);
 
-const classifyExplain = (
+export const leadingKeyword = (
 	sql: string,
-	at: number,
-	depth: number,
-): StatementClass => {
-	let cursor = at;
-	for (;;) {
-		const token = nextToken(sql, cursor);
-		if (token === null) return "explain";
-		if (token.text === "(") {
-			cursor = skipParens(sql, token.start);
-			continue;
-		}
-		if (EXPLAIN_WORDS.has(token.text)) {
-			cursor = token.end;
-			continue;
-		}
-		break;
-	}
-	return classifyFrom(sql, cursor, depth + 1) === "write" ? "write" : "explain";
-};
+	dialect: DatabaseDialect = "postgres",
+): string => scannerFor(dialect).leadingKeyword(sql);
 
-const classifyWith = (
+export const dmlInfo = (
 	sql: string,
-	at: number,
-	depth: number,
-): StatementClass => {
-	let cursor = at;
-	const recursive = nextToken(sql, cursor);
-	if (recursive !== null && recursive.text === "RECURSIVE") {
-		cursor = recursive.end;
-	}
-
-	for (;;) {
-		const name = nextToken(sql, cursor);
-		if (name === null) return "write";
-		cursor = name.end;
-
-		let head = nextToken(sql, cursor);
-		if (head === null) return "write";
-		if (head.text === "(") {
-			cursor = skipParens(sql, head.start);
-			head = nextToken(sql, cursor);
-			if (head === null) return "write";
-		}
-		if (head.text !== "AS") return "write";
-		cursor = head.end;
-
-		for (;;) {
-			const modifier = nextToken(sql, cursor);
-			if (modifier === null) return "write";
-			if (modifier.text === "NOT" || modifier.text === "MATERIALIZED") {
-				cursor = modifier.end;
-				continue;
-			}
-			if (modifier.text !== "(") return "write";
-			if (classifyFrom(sql, modifier.start + 1, depth + 1) === "write") {
-				return "write";
-			}
-			cursor = skipParens(sql, modifier.start);
-			break;
-		}
-
-		let separated = false;
-		while (!separated) {
-			const token = nextToken(sql, cursor);
-			if (token === null) return "write";
-			if (token.text === ",") {
-				cursor = token.end;
-				separated = true;
-				continue;
-			}
-			if (token.text === "(") {
-				const group = classifyFrom(sql, token.start, depth + 1);
-				if (group !== "write") return group;
-				cursor = skipParens(sql, token.start);
-				continue;
-			}
-			if (MAIN_KEYWORDS.has(token.text)) {
-				return classifyFrom(sql, token.start, depth + 1);
-			}
-			cursor = token.end;
-		}
-	}
-};
-
-export const classifyStatement = (sql: string): StatementClass =>
-	classifyFrom(sql, 0, 0);
-
-export const leadingKeyword = (sql: string): string =>
-	nextToken(sql, 0)?.text ?? "";
-
-type DmlInfo = { kind: WriteKind; tables: string[] };
-
-const identifierOf = (
-	sql: string,
-	token: Token,
-): { name: string; end: number } | null => {
-	if (token.text === '"') {
-		const inner = sql.slice(token.start + 1, token.end - 1);
-		return { name: inner.replaceAll('""', '"'), end: token.end };
-	}
-	if (isWordStart(sql[token.start] ?? "")) {
-		return { name: token.text.toLowerCase(), end: token.end };
-	}
-	return null;
-};
-
-const targetName = (
-	sql: string,
-	at: number,
-): { name: string; end: number } | null => {
-	const head = nextToken(sql, at);
-	if (head === null) return null;
-	const first = identifierOf(sql, head);
-	if (first === null) return null;
-	let name = first.name;
-	let cursor = first.end;
-	for (;;) {
-		const dot = nextToken(sql, cursor);
-		if (dot === null || dot.text !== ".") return { name, end: cursor };
-		const part = nextToken(sql, dot.end);
-		if (part === null) return null;
-		const piece = identifierOf(sql, part);
-		if (piece === null) return null;
-		name = `${name}.${piece.name}`;
-		cursor = piece.end;
-	}
-};
-
-const insertInfo = (sql: string, at: number): DmlInfo | null => {
-	const into = nextToken(sql, at);
-	if (into === null || into.text !== "INTO") return null;
-	const target = targetName(sql, into.end);
-	return target === null ? null : { kind: "insert", tables: [target.name] };
-};
-
-const updateInfo = (sql: string, at: number): DmlInfo | null => {
-	const head = nextToken(sql, at);
-	if (head === null) return null;
-	const target = targetName(sql, head.text === "ONLY" ? head.end : head.start);
-	return target === null ? null : { kind: "update", tables: [target.name] };
-};
-
-const deleteInfo = (sql: string, at: number): DmlInfo | null => {
-	const from = nextToken(sql, at);
-	if (from === null || from.text !== "FROM") return null;
-	const head = nextToken(sql, from.end);
-	if (head === null) return null;
-	const target = targetName(sql, head.text === "ONLY" ? head.end : head.start);
-	return target === null ? null : { kind: "delete", tables: [target.name] };
-};
-
-const dmlInfoWith = (sql: string, at: number): DmlInfo | null => {
-	let cursor = at;
-	const recursive = nextToken(sql, cursor);
-	if (recursive !== null && recursive.text === "RECURSIVE") {
-		cursor = recursive.end;
-	}
-
-	for (;;) {
-		const name = nextToken(sql, cursor);
-		if (name === null) return null;
-		cursor = name.end;
-
-		let head = nextToken(sql, cursor);
-		if (head === null) return null;
-		if (head.text === "(") {
-			cursor = skipParens(sql, head.start);
-			head = nextToken(sql, cursor);
-			if (head === null) return null;
-		}
-		if (head.text !== "AS") return null;
-		cursor = head.end;
-
-		for (;;) {
-			const modifier = nextToken(sql, cursor);
-			if (modifier === null) return null;
-			if (modifier.text === "NOT" || modifier.text === "MATERIALIZED") {
-				cursor = modifier.end;
-				continue;
-			}
-			if (modifier.text !== "(") return null;
-			cursor = skipParens(sql, modifier.start);
-			break;
-		}
-
-		let separated = false;
-		while (!separated) {
-			const token = nextToken(sql, cursor);
-			if (token === null) return null;
-			if (token.text === ",") {
-				cursor = token.end;
-				separated = true;
-				continue;
-			}
-			if (token.text === "(") {
-				cursor = skipParens(sql, token.start);
-				continue;
-			}
-			if (token.text === "INSERT") return insertInfo(sql, token.end);
-			if (token.text === "UPDATE") return updateInfo(sql, token.end);
-			if (token.text === "DELETE") return deleteInfo(sql, token.end);
-			if (MAIN_KEYWORDS.has(token.text)) return null;
-			cursor = token.end;
-		}
-	}
-};
-
-const dmlInfoFrom = (sql: string, at: number): DmlInfo | null => {
-	const head = nextToken(sql, at);
-	if (head === null) return null;
-	if (head.text === "INSERT") return insertInfo(sql, head.end);
-	if (head.text === "UPDATE") return updateInfo(sql, head.end);
-	if (head.text === "DELETE") return deleteInfo(sql, head.end);
-	if (head.text === "WITH") return dmlInfoWith(sql, head.end);
-	return null;
-};
-
-export const dmlInfo = (sql: string): DmlInfo | null => dmlInfoFrom(sql, 0);
-
-const CURSOR = '"senly_studio_cursor"';
-
-const SESSION_PROBE = `select pg_backend_pid() as pid, ${OWN_TRANSACTION_COLUMN}`;
-
-const backendPidSchema = z.object({ pid: z.number().int() });
-
-const probeRow = (result: SqlStatementResult): Record<string, unknown> => {
-	const row = result.rows[0] ?? [];
-	return Object.fromEntries(
-		result.fields.map((field, index) => [field.name, row[index]]),
-	);
-};
-
-const backendPid = (row: Record<string, unknown>): number | null => {
-	const parsed = backendPidSchema.safeParse(row);
-	return parsed.success ? parsed.data.pid : null;
-};
+	dialect: DatabaseDialect = "postgres",
+): DmlInfo | null => scannerFor(dialect).dmlInfo(sql);
 
 type ByteLedger = {
 	take(cost: number): boolean;
@@ -623,38 +132,31 @@ const encodePage = (
 
 const rowsResult = async (input: {
 	statement: SqlStatement;
+	ops: DialectOps;
 	split: SplitStatement;
 	index: number;
 	rowLimit: number;
 	ledger: ByteLedger;
 	started: number;
 }): Promise<StatementResult> => {
-	await input.statement(
-		`declare ${CURSOR} no scroll cursor for ${input.split.sql}`,
-		[],
-	);
-	try {
-		const page = await input.statement(
-			`fetch forward ${input.rowLimit + 1} from ${CURSOR}`,
-			[],
-		);
-		const columns = columnsOf(page);
-		const encoded = encodePage(page.rows, input.ledger, input.rowLimit);
-		return {
-			...locate(input.split, input.index),
-			sql: input.split.sql,
-			kind: "rows",
-			columns,
-			columnTypes: columnTypesOf(page),
-			rows: encoded.rows,
-			rowCount: encoded.rows.length,
-			truncated: encoded.truncatedBy !== undefined,
-			truncatedBy: encoded.truncatedBy,
-			tookMs: elapsedSince(input.started),
-		};
-	} finally {
-		await input.statement(`close ${CURSOR}`, []).catch(() => undefined);
-	}
+	const page = await input.ops.readRows(input.statement, {
+		sql: input.split.sql,
+		rowLimit: input.rowLimit,
+	});
+	const columns = columnsOf(page);
+	const encoded = encodePage(page.rows, input.ledger, input.rowLimit);
+	return {
+		...locate(input.split, input.index),
+		sql: input.split.sql,
+		kind: "rows",
+		columns,
+		columnTypes: columnTypesOf(page),
+		rows: encoded.rows,
+		rowCount: encoded.rows.length,
+		truncated: encoded.truncatedBy !== undefined,
+		truncatedBy: encoded.truncatedBy,
+		tookMs: elapsedSince(input.started),
+	};
 };
 
 const explainResult = async (input: {
@@ -712,6 +214,7 @@ const explainResult = async (input: {
 
 const runStatement = async (input: {
 	statement: SqlStatement;
+	ops: DialectOps;
 	split: SplitStatement;
 	index: number;
 	kind: StatementKind;
@@ -743,6 +246,7 @@ const runStatement = async (input: {
 	}
 	return rowsResult({
 		statement: input.statement,
+		ops: input.ops,
 		split: input.split,
 		index: input.index,
 		rowLimit: input.rowLimit,
@@ -753,6 +257,7 @@ const runStatement = async (input: {
 
 const cancelBackend = async (
 	executor: SqlExecutor,
+	ops: DialectOps,
 	pid: number | null,
 	live: () => boolean,
 ): Promise<void> => {
@@ -760,7 +265,7 @@ const cancelBackend = async (
 	await executor
 		.session(async (statement) => {
 			if (!live()) return;
-			await statement("select pg_cancel_backend($1)", [pid]);
+			await ops.cancel(statement, pid);
 		})
 		.catch(() => undefined);
 };
@@ -797,30 +302,13 @@ const asRunError = (
 const REFUSAL_POLICY =
 	"the console runs reads and confirmed writes; everything else — DDL, transaction control, locking reads, SELECT … INTO — belongs outside it.";
 
-const explainedKeyword = (sql: string): string => {
-	let cursor = nextToken(sql, 0)?.end ?? 0;
-	for (;;) {
-		const token = nextToken(sql, cursor);
-		if (token === null) return "";
-		if (token.text === "(") {
-			cursor = skipParens(sql, token.start);
-			continue;
-		}
-		if (EXPLAIN_WORDS.has(token.text)) {
-			cursor = token.end;
-			continue;
-		}
-		return token.text;
-	}
-};
-
-const refusal = (sql: string, index: number): string => {
-	const head = leadingKeyword(sql);
+const refusal = (scanner: SqlScanner, sql: string, index: number): string => {
+	const head = scanner.leadingKeyword(sql);
 	const explains = head === "EXPLAIN";
-	const keyword = explains ? explainedKeyword(sql) : head;
+	const keyword = explains ? scanner.explainedKeyword(sql) : head;
 	const quotable =
 		/^[A-Z]+$/.test(keyword) &&
-		!READ_KEYWORDS.has(keyword) &&
+		!scanner.readKeywords.has(keyword) &&
 		keyword !== "WITH" &&
 		keyword !== "EXPLAIN";
 	if (!quotable) {
@@ -912,7 +400,10 @@ export const runQuery = async (input: {
 	confirmations?: ConfirmationMap;
 	readOnly?: boolean;
 }): Promise<QueryResult> => {
-	const statements = splitStatements(input.request.sql);
+	const dialect = input.executor.dialect;
+	const scanner = scannerFor(dialect);
+	const ops = opsFor(dialect);
+	const statements = scanner.splitStatements(input.request.sql);
 	if (statements.length > QUERY_STATEMENTS_MAX) {
 		throw new StudioDatabaseError(
 			"too_many_statements",
@@ -920,10 +411,12 @@ export const runQuery = async (input: {
 		);
 	}
 
-	const classes = statements.map((split) => classifyStatement(split.sql));
+	const classes = statements.map((split) =>
+		scanner.classifyStatement(split.sql),
+	);
 	const writes = statements.flatMap((split, index) => {
 		if (classes[index] !== "write") return [];
-		const info = dmlInfo(split.sql);
+		const info = scanner.dmlInfo(split.sql);
 		return info === null ? [] : [{ split, index, info }];
 	});
 	const refused = classes.indexOf("write");
@@ -933,12 +426,12 @@ export const runQuery = async (input: {
 		if (firstWrite === undefined || writes.length !== writeCount) {
 			const offender = statements.findIndex(
 				(split, index) =>
-					classes[index] === "write" && dmlInfo(split.sql) === null,
+					classes[index] === "write" && scanner.dmlInfo(split.sql) === null,
 			);
 			const split = statements[offender];
 			throw new StudioDatabaseError(
 				"write_statement",
-				refusal(split?.sql ?? "", offender),
+				refusal(scanner, split?.sql ?? "", offender),
 				split === undefined ? null : locate(split, offender),
 			);
 		}
@@ -1056,20 +549,16 @@ export const runQuery = async (input: {
 	): Promise<void> => {
 		if (pending.length === 0) return;
 		const own = await input.executor.session(async (statement) => {
-			const probe = await statement(SESSION_PROBE, [], { simple: true });
-			const fence = probeRow(probe);
-			if (!isOwnSession(fence)) return false;
-			const pid = backendPid(fence);
+			const { own: isOwn, pid } = await ops.probe(statement);
+			if (!isOwn) return false;
 
 			try {
-				await statement("set default_transaction_read_only = on", []);
-				await statement("begin read only", []);
 				let timeout = Math.min(budget, runBudget);
-				await statement(`set local statement_timeout = ${timeout}`, []);
+				await ops.beginRead(statement, { timeoutMs: timeout, rowLimit });
 
 				let live = true;
 				const onAbort = (): void => {
-					void cancelBackend(input.executor, pid, () => live);
+					void cancelBackend(input.executor, ops, pid, () => live);
 				};
 				input.signal.addEventListener("abort", onAbort, { once: true });
 
@@ -1082,12 +571,13 @@ export const runQuery = async (input: {
 						if (left <= 0) throw budgetSpent(at);
 						if (kind !== "empty" && Math.min(budget, left) !== timeout) {
 							timeout = Math.min(budget, left);
-							await statement(`set local statement_timeout = ${timeout}`, []);
+							await ops.setReadTimeout(statement, timeout);
 						}
 						try {
 							results.push(
 								await runStatement({
 									statement,
+									ops,
 									split,
 									index,
 									kind,
@@ -1127,10 +617,7 @@ export const runQuery = async (input: {
 				await statement("rollback", []).catch(() => undefined);
 				throw cause;
 			} finally {
-				await statement("reset statement_timeout", []).catch(() => undefined);
-				await statement("reset default_transaction_read_only", []).catch(
-					() => undefined,
-				);
+				await ops.endRead(statement);
 			}
 		});
 		if (!own) throw inheritedTransaction();
@@ -1148,22 +635,24 @@ export const runQuery = async (input: {
 		const timeout = Math.min(budget, left);
 
 		const own = await input.executor.session(async (statement) => {
-			const probe = await statement(SESSION_PROBE, [], { simple: true });
-			const fence = probeRow(probe);
-			if (!isOwnSession(fence)) return false;
-			const pid = backendPid(fence);
+			const { own: isOwn, pid } = await ops.probe(statement);
+			if (!isOwn) return false;
 
 			let live = true;
 			const onAbort = (): void => {
-				void cancelBackend(input.executor, pid, () => live);
+				void cancelBackend(input.executor, ops, pid, () => live);
 			};
 			input.signal.addEventListener("abort", onAbort, { once: true });
+			const timer = ops.serverWriteTimeout
+				? null
+				: setTimeout(onAbort, timeout);
 			try {
 				try {
-					await statement(`set statement_timeout = ${timeout}`, []);
+					await ops.beginWrite(statement, timeout);
 					const started = performance.now();
 					const result = await statement(split.sql, []);
 					live = false;
+					if (timer !== null) clearTimeout(timer);
 					input.signal.removeEventListener("abort", onAbort);
 					const tag = result.affectedCount;
 					const applied = typeof tag === "number" ? tag : 0;
@@ -1193,7 +682,9 @@ export const runQuery = async (input: {
 				}
 				if (index === total - 1) input.onUncancellable?.();
 			} finally {
-				await statement("reset statement_timeout", []).catch(() => undefined);
+				live = false;
+				if (timer !== null) clearTimeout(timer);
+				await ops.endWrite(statement);
 				input.signal.removeEventListener("abort", onAbort);
 			}
 			return true;
@@ -1214,7 +705,7 @@ export const runQuery = async (input: {
 			if (info === undefined) {
 				throw new StudioDatabaseError(
 					"write_statement",
-					refusal(split.sql, index),
+					refusal(scanner, split.sql, index),
 					locate(split, index),
 				);
 			}

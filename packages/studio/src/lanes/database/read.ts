@@ -32,8 +32,56 @@ const TEXTUAL_TYPES: Record<string, true> = {
 	name: true,
 };
 
-const quote = (identifier: string): string =>
-	`"${identifier.replaceAll('"', '""')}"`;
+type Flavor = {
+	quote(identifier: string): string;
+	placeholder(position: number): string;
+	likeEscape: string;
+	contains(target: string, placeholder: string): string;
+	equals(
+		target: string,
+		comparison: string,
+		placeholder: string,
+		column: ColumnMeta,
+	): string;
+	page(limit: number, offset: number, params: unknown[]): string;
+};
+
+const POSTGRES: Flavor = {
+	quote: (identifier) => `"${identifier.replaceAll('"', '""')}"`,
+	placeholder: (position) => `$${position}`,
+	likeEscape: "\\",
+	contains: (target, placeholder) => `${target}::text ilike ${placeholder}`,
+	equals: (target, comparison, placeholder, column) =>
+		TEXTUAL_TYPES[column.dataType] === true
+			? `${target}::text ${comparison} ${placeholder}::text`
+			: `${target} ${comparison} ${placeholder}`,
+	page: (limit, offset, params) => {
+		params.push(limit, offset);
+		return ` limit $${params.length - 1} offset $${params.length}`;
+	},
+};
+
+const MYSQL: Flavor = {
+	quote: (identifier) => `\`${identifier.replaceAll("`", "``")}\``,
+	placeholder: () => "?",
+	likeEscape: "!",
+	contains: (target, placeholder) =>
+		`cast(${target} as char) like ${placeholder} escape '!'`,
+	equals: (target, comparison, placeholder) =>
+		`${target} ${comparison} ${placeholder}`,
+	page: (limit, offset) => {
+		if (!Number.isSafeInteger(limit) || !Number.isSafeInteger(offset)) {
+			throw new StudioDatabaseError(
+				"invalid_query",
+				"the page limit and offset must be whole numbers.",
+			);
+		}
+		return ` limit ${limit} offset ${offset}`;
+	},
+};
+
+const flavorOf = (executor: SqlExecutor): Flavor =>
+	executor.dialect === "mysql" ? MYSQL : POSTGRES;
 
 const findTable = (
 	snapshot: SchemaSnapshot,
@@ -63,10 +111,14 @@ const findColumn = (table: TableMeta, column: string): ColumnMeta => {
 	return found;
 };
 
-const escapeLike = (value: string): string =>
-	value.replaceAll("\\", "\\\\").replaceAll("%", "\\%").replaceAll("_", "\\_");
+const escapeLike = (value: string, escape: string): string =>
+	value
+		.replaceAll(escape, escape + escape)
+		.replaceAll("%", `${escape}%`)
+		.replaceAll("_", `${escape}_`);
 
 const buildWhere = (
+	flavor: Flavor,
 	table: TableMeta,
 	filters: readonly RowFilter[],
 	params: unknown[],
@@ -74,7 +126,7 @@ const buildWhere = (
 	const clauses: string[] = [];
 	for (const filter of filters) {
 		const column = findColumn(table, filter.column);
-		const target = quote(column.name);
+		const target = flavor.quote(column.name);
 
 		if (UNARY_OPERATORS.includes(filter.operator)) {
 			clauses.push(
@@ -91,11 +143,11 @@ const buildWhere = (
 		}
 
 		if (filter.operator === "contains" || filter.operator === "starts_with") {
-			const pattern = escapeLike(filter.value);
+			const pattern = escapeLike(filter.value, flavor.likeEscape);
 			params.push(
 				filter.operator === "contains" ? `%${pattern}%` : `${pattern}%`,
 			);
-			clauses.push(`${target}::text ilike $${params.length}`);
+			clauses.push(flavor.contains(target, flavor.placeholder(params.length)));
 			continue;
 		}
 
@@ -108,24 +160,31 @@ const buildWhere = (
 		}
 		params.push(filter.value);
 		clauses.push(
-			TEXTUAL_TYPES[column.dataType] === true
-				? `${target}::text ${comparison} $${params.length}::text`
-				: `${target} ${comparison} $${params.length}`,
+			flavor.equals(
+				target,
+				comparison,
+				flavor.placeholder(params.length),
+				column,
+			),
 		);
 	}
 	return clauses.length === 0 ? "" : ` where ${clauses.join(" and ")}`;
 };
 
-const buildOrderBy = (table: TableMeta, sort: RowsQuery["sort"]): string => {
+const buildOrderBy = (
+	flavor: Flavor,
+	table: TableMeta,
+	sort: RowsQuery["sort"],
+): string => {
 	const keys: string[] = [];
 	if (sort !== undefined) {
 		const column = findColumn(table, sort.column);
 		keys.push(
-			`${quote(column.name)} ${sort.direction === "desc" ? "desc" : "asc"}`,
+			`${flavor.quote(column.name)} ${sort.direction === "desc" ? "desc" : "asc"}`,
 		);
 	}
 	for (const key of table.primaryKey) {
-		if (key !== sort?.column) keys.push(`${quote(key)} asc`);
+		if (key !== sort?.column) keys.push(`${flavor.quote(key)} asc`);
 	}
 	return keys.length === 0 ? "" : ` order by ${keys.join(", ")}`;
 };
@@ -135,20 +194,20 @@ export const readRows = async (
 	snapshot: SchemaSnapshot,
 	query: RowsQuery,
 ): Promise<RowsPage> => {
+	const flavor = flavorOf(executor);
 	const table = findTable(snapshot, query.schema, query.table);
 	const limit = Math.min(Math.max(Math.floor(query.limit), 1), ROWS_LIMIT_MAX);
 	const offset = Math.max(Math.floor(query.offset), 0);
 
 	const columns = [...table.columns].sort((a, b) => a.ordinal - b.ordinal);
 	const params: unknown[] = [];
-	const where = buildWhere(table, query.filters, params);
-	const orderBy = buildOrderBy(table, query.sort);
-	params.push(limit, offset);
+	const where = buildWhere(flavor, table, query.filters, params);
+	const orderBy = buildOrderBy(flavor, table, query.sort);
 
 	const text =
-		`select ${columns.map((column) => quote(column.name)).join(", ")}` +
-		` from ${quote(table.schema)}.${quote(table.name)}${where}${orderBy}` +
-		` limit $${params.length - 1} offset $${params.length}`;
+		`select ${columns.map((column) => flavor.quote(column.name)).join(", ")}` +
+		` from ${flavor.quote(table.schema)}.${flavor.quote(table.name)}${where}${orderBy}` +
+		flavor.page(limit, offset, params);
 
 	const started = performance.now();
 	const result = await executor.query<Record<string, unknown>>(text, params);
@@ -171,10 +230,11 @@ export const countRows = async (
 	snapshot: SchemaSnapshot,
 	query: CountQuery,
 ): Promise<RowCount> => {
+	const flavor = flavorOf(executor);
 	const table = findTable(snapshot, query.schema, query.table);
 	const params: unknown[] = [];
-	const where = buildWhere(table, query.filters, params);
-	const text = `select count(*) as total from ${quote(table.schema)}.${quote(table.name)}${where}`;
+	const where = buildWhere(flavor, table, query.filters, params);
+	const text = `select count(*) as total from ${flavor.quote(table.schema)}.${flavor.quote(table.name)}${where}`;
 
 	const started = performance.now();
 	const result = await executor.query<{ total: unknown }>(text, params);

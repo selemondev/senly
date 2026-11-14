@@ -448,10 +448,10 @@ describe("studio database lane without a readable driver", () => {
 		);
 	});
 
-	it("reports unsupported_dialect for a mysql2 pool and for junk", () => {
-		expect(() => resolveSqlExecutor({ getConnection: () => ({}) })).toThrow(
-			/mysql2/,
-		);
+	it("recognises a mysql2 pool and reports unsupported_dialect for junk", () => {
+		expect(
+			resolveSqlExecutor({ getConnection: async () => ({}) }).dialect,
+		).toBe("mysql");
 		expect(() => resolveSqlExecutor({ nothing: true })).toThrow(
 			/could not recognize/,
 		);
