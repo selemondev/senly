@@ -1,5 +1,6 @@
 import { ApiError, EndpointError } from "@senly/errors";
 import {
+	AgentIdentityStatus,
 	AgentOrderStatus,
 	AgentQuoteStatus,
 	AuditActor,
@@ -28,6 +29,7 @@ import {
 	listAgentOrderApprovals,
 	rejectAgentOrder,
 	updateAgentAuthorizationPolicy,
+	updateAgentIdentity,
 } from "@/core/api/routes/agents/index";
 import {
 	cancelPaymentIntent,
@@ -1546,6 +1548,95 @@ describe.skipIf(skip !== null)("agent purchase flow (real PostgreSQL)", () => {
 		);
 		expect(expiredCheckoutOrder?.status).toBe(AgentOrderStatus.EXPIRED);
 	}, 30_000);
+
+	describe("an approved order whose agent or policy was switched off", () => {
+		const approve = async (orderId: string) =>
+			agentOrderResponseSchema.parse(
+				await (
+					await invoke(approveAgentOrder(rateLimiters), context, {
+						params: { id: orderId },
+						body: { approved_by_type: "human", approved_by_id: "operator-1" },
+					})
+				).json(),
+			);
+
+		const countRows = async (
+			table: "checkout_sessions" | "payment_intents",
+		) => {
+			const { rows } = await kit.pool.query<{ count: string }>(
+				`select count(*)::text as count from ${table}`,
+			);
+			return Number(rows[0]?.count);
+		};
+
+		const expectNoPaymentCreated = async (orderId: string) => {
+			expect(await countRows("checkout_sessions")).toBe(0);
+			expect(await countRows("payment_intents")).toBe(0);
+			expect(
+				await kit.internalAdapter.findCheckoutSessionByAgentOrderId(orderId),
+			).toBeNull();
+			const order = await kit.internalAdapter.findAgentOrderById(orderId);
+			expect(order?.status).toBe(AgentOrderStatus.APPROVED);
+			expect(order?.checkout_session_id ?? null).toBeNull();
+			expect(order?.payment_intent_id ?? null).toBeNull();
+		};
+
+		test("a revoked agent identity refuses checkout with AGENT_IDENTITY_NOT_ACTIVE and creates no payment", async () => {
+			await kit.reset();
+			const pending = await createPendingOrder();
+			await approve(pending.order.id);
+			const revoked = await invoke(updateAgentIdentity(rateLimiters), context, {
+				method: "POST",
+				params: { id: pending.identity.id },
+				body: { status: AgentIdentityStatus.REVOKED },
+			});
+			expect(revoked.status).toBe(200);
+
+			const error = await expectApiError(() =>
+				invoke(createAgentOrderCheckoutSession(rateLimiters), context, {
+					params: { id: pending.order.id },
+					body: {
+						payment_method_id: pending.paymentMethod.id,
+						success_url: "/success",
+						cancel_url: "/cancel",
+					},
+				}),
+			);
+
+			expect(error.errorCode).toBe("AGENT_IDENTITY_NOT_ACTIVE");
+			await expectNoPaymentCreated(pending.order.id);
+		}, 30_000);
+
+		test("an inactive authorization policy refuses checkout with AGENT_AUTHORIZATION_POLICY_INACTIVE and creates no payment", async () => {
+			await kit.reset();
+			const pending = await createPendingOrder();
+			await approve(pending.order.id);
+			const deactivated = await invoke(
+				updateAgentAuthorizationPolicy(rateLimiters),
+				context,
+				{
+					method: "POST",
+					params: { id: pending.policy.id },
+					body: { active: false },
+				},
+			);
+			expect(deactivated.status).toBe(200);
+
+			const error = await expectApiError(() =>
+				invoke(createAgentOrderCheckoutSession(rateLimiters), context, {
+					params: { id: pending.order.id },
+					body: {
+						payment_method_id: pending.paymentMethod.id,
+						success_url: "/success",
+						cancel_url: "/cancel",
+					},
+				}),
+			);
+
+			expect(error.errorCode).toBe("AGENT_AUTHORIZATION_POLICY_INACTIVE");
+			await expectNoPaymentCreated(pending.order.id);
+		}, 30_000);
+	});
 
 	test("rejects a policy owned by another agent", async () => {
 		await kit.reset();
