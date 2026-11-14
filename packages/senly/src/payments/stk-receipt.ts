@@ -13,6 +13,7 @@ import {
 } from "./linked-payment-receipt";
 import { quantizeToShillingMinorUnits } from "./money-scale";
 import { isClaimableReceipt } from "./payment-receipt-state";
+import { adoptReceiptAsTransactionReference } from "./payment-transaction";
 
 const RECEIPT_WINDOW_BEFORE_SECONDS = 60;
 const RECEIPT_WINDOW_AFTER_SECONDS = 10 * 60;
@@ -100,6 +101,11 @@ const claimPulledReceipt = async (
 					provider_receipt_number: claimed.provider_transaction_id,
 				},
 			});
+			await adoptReceiptAsTransactionReference(
+				internalAdapter,
+				intent.id,
+				claimed.provider_transaction_id,
+			);
 			await announceLinkedPaymentReceipt(context, claimed, writer);
 			return claimed.provider_transaction_id;
 		},

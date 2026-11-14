@@ -13,7 +13,8 @@ type TransactionMethodKeys =
 	| "listTransactions"
 	| "findTransactionsByCustomer"
 	| "findTransactionsByPaymentIntent"
-	| "updateTransactionStatusIfCurrent";
+	| "updateTransactionStatusIfCurrent"
+	| "replaceTransactionProviderReference";
 
 export interface TransactionMethodDeps {
 	ops: Pick<AdapterOperations, "create" | "findOne" | "findMany" | "update">;
@@ -105,6 +106,22 @@ export const createTransactionMethods = (
 					{ field: "status", value: currentStatuses, operator: "in" },
 				],
 				data,
+			);
+			return result ? transactionResponse(result) : null;
+		},
+
+		replaceTransactionProviderReference: async (
+			transactionId,
+			currentReference,
+			reference,
+		) => {
+			const result = await update(
+				"transactions",
+				[
+					{ field: "id", value: transactionId },
+					{ field: "provider_reference", value: currentReference },
+				],
+				{ provider_reference: reference },
 			);
 			return result ? transactionResponse(result) : null;
 		},

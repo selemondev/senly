@@ -152,7 +152,11 @@ import {
 	shillingsToMinorUnits,
 } from "@/core/payments/money-scale";
 import { paymentErrorFromCause } from "@/core/payments/payment-error";
-import { findPaymentTransactionId } from "@/core/payments/payment-transaction";
+import {
+	adoptReceiptAsTransactionReference,
+	findPaymentTransactionId,
+	recordStkPaymentTransaction,
+} from "@/core/payments/payment-transaction";
 import type { PaymentVerificationOutcome } from "@/core/payments/progress-events";
 import {
 	emitPaymentProgress,
@@ -1266,8 +1270,8 @@ const storeVerifiedStkReceipt = async (
 		metadata: null,
 	};
 	const stored = await atomicStateChange(adapter, internalAdapter, {
-		execute: () =>
-			internalAdapter.updatePaymentIntentUnderLock(
+		execute: async () => {
+			const updated = await internalAdapter.updatePaymentIntentUnderLock(
 				paymentIntent.id,
 				(current) => {
 					if (stkReceiptNumber(current)) return null;
@@ -1279,7 +1283,16 @@ const storeVerifiedStkReceipt = async (
 						},
 					};
 				},
-			),
+			);
+			if (updated) {
+				await adoptReceiptAsTransactionReference(
+					internalAdapter,
+					paymentIntent.id,
+					receipt,
+				);
+			}
+			return updated;
+		},
 		event: (updated) =>
 			updated
 				? {
@@ -1857,6 +1870,12 @@ const settlePaymentCallback = async (
 								},
 							);
 						} else {
+							await recordStkPaymentTransaction(
+								internalAdapter,
+								paymentIntent,
+								data.provider_transaction_id,
+								{ apiVersion, requestId: `cb:${data.provider_transaction_id}` },
+							);
 							await postPaymentCapture(
 								adapter,
 								internalAdapter,
@@ -1998,6 +2017,11 @@ const settlePaymentCallback = async (
 							data.payment_intent_id,
 						);
 						if (linked) {
+							await adoptReceiptAsTransactionReference(
+								internalAdapter,
+								data.payment_intent_id,
+								receiptNumber,
+							);
 							await announceLinkedPaymentReceipt(
 								{ internalAdapter, internalQueues: context.internalQueues },
 								linked,
