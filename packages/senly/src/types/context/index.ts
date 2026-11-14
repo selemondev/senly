@@ -185,6 +185,7 @@ import type {
 	UsageAlertDeletedResponse,
 	UsageAlertListResponse,
 	UsageAlertResponse,
+	UsageAlertUpdateRequest,
 	UsageAlertThreshold,
 	UsageEventCreate,
 	UsageEventListResponse,
@@ -2170,6 +2171,10 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 
 	createUsageAlert(input: UsageAlertCreateRequest): Promise<UsageAlertResponse>;
 	findUsageAlertById(alert_id: string): Promise<UsageAlertResponse | null>;
+	updateUsageAlert(
+		alert_id: string,
+		input: UsageAlertUpdateRequest,
+	): Promise<UsageAlertResponse | null>;
 	listUsageAlerts(
 		limit?: number,
 		starting_after?: string,

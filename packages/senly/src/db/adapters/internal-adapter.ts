@@ -3697,7 +3697,7 @@ export const createInternalAdapter = (
 	};
 
 	const usageAlerts = createUsageAlertMethods({
-		ops: { create, findOne, findMany, remove },
+		ops: { create, findOne, findMany, update, remove },
 		measuredMeterUsage,
 		reportedItemUsage: async (price, item, periodStart, periodEnd) =>
 			(

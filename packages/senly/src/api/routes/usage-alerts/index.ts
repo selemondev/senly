@@ -19,11 +19,13 @@ import { stripPrefix } from "@/core/db/utils";
 import type {
 	UsageAlertCreateRequest,
 	UsageAlertListRequest,
+	UsageAlertUpdateRequest,
 } from "@/core/schemas";
 import {
 	usageAlertCreateSchema,
 	usageAlertListSchema,
 	usageAlertRetrieveSchema,
+	usageAlertUpdateSchema,
 } from "@/core/schemas";
 import type { RateLimiters } from "@/core/types/redis";
 
@@ -148,6 +150,82 @@ export const retrieveUsageAlert = (r: RateLimiters) =>
 			);
 			if (!alert) throw alertNotFound(ctx.params.id);
 			return ctx.json(alert);
+		},
+	);
+
+export const updateUsageAlert = (r: RateLimiters) =>
+	createPaymentEndpoint(
+		"/usage_alerts/:id",
+		{
+			method: "PUT",
+			operationId: "updateUsageAlert",
+			use: use(r, "update"),
+			params: usageAlertRetrieveSchema,
+			body: usageAlertUpdateSchema,
+			metadata: {
+				$Infer: { body: {} as UsageAlertUpdateRequest },
+				openapi: openapi({
+					summary: "Update a usage alert",
+					tags: ["Usage alerts"],
+					description:
+						"Change the limit, thresholds, channels, stop_at_limit and metadata of a usage alert. " +
+						"Fields left out keep their value, and the result must pass the checks of creation. " +
+						"A threshold that fired in the period does not fire again after a change that keeps its units.",
+					responses: {
+						...responses("Usage alert updated"),
+						"400": errorResponse("Invalid path parameter or request body", [
+							"VALIDATION_ERROR",
+							"INVALID_JSON",
+						]),
+						"404": errorResponse("Usage alert not found", [
+							"USAGE_ALERT_NOT_FOUND",
+						]),
+						"415": unsupportedMediaTypeResponse,
+					},
+				}),
+			},
+		},
+		async (ctx) => {
+			const { internalAdapter } = ctx.context;
+			const updated = await runWithTransaction(
+				ctx.context.adapter,
+				async () => {
+					const existing = await internalAdapter.findUsageAlertById(
+						ctx.params.id,
+					);
+					if (!existing) throw alertNotFound(ctx.params.id);
+					const result = await internalAdapter.updateUsageAlert(
+						existing.id,
+						ctx.body,
+					);
+					if (!result) throw alertNotFound(ctx.params.id);
+					await internalAdapter.createAuditLog({
+						action: AuditAction.UPDATE,
+						actor_type: AuditActor.API,
+						object_type: "usage_alert",
+						object_id: existing.id,
+						changes: { before: existing, after: result },
+						api_version: ctx.context.version,
+						metadata: { request_id: ctx.context.requestId ?? null },
+					});
+					if (
+						(existing.stop_at_limit || result.stop_at_limit) &&
+						(existing.stop_at_limit !== result.stop_at_limit ||
+							existing.limit !== result.limit)
+					) {
+						await emitCustomerStateChanged(
+							{
+								internalAdapter,
+								version: ctx.context.version,
+								requestId: ctx.context.requestId,
+							},
+							stripPrefix(existing.customer_id),
+						);
+					}
+					return result;
+				},
+			);
+			return ctx.json(updated);
 		},
 	);
 

@@ -702,6 +702,7 @@ export {
 	type UsageAlertListRequest,
 	type UsageAlertListResponse,
 	type UsageAlertResponse,
+	type UsageAlertUpdateRequest,
 	type UsageAlertThreshold,
 	usageAlertChannelSchema,
 	usageAlertCreateSchema,
@@ -710,6 +711,8 @@ export {
 	usageAlertListSchema,
 	usageAlertResponseSchema,
 	usageAlertRetrieveSchema,
+	usageAlertLimitRuleIssues,
+	usageAlertUpdateSchema,
 	usageAlertThresholdSchema,
 } from "./usage-alert.schema";
 export {
