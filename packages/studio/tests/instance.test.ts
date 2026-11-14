@@ -30,7 +30,7 @@ afterEach(async () => {
 describe("resolveInstance", () => {
 	it("resolves a default-exported instance and sets the studio flag on env", async () => {
 		const dir = await makeDir();
-		const path = join(dir, "src", "senly.ts");
+		const path = join(dir, "src", "billing.ts");
 		await mkdir(join(dir, "src"), { recursive: true });
 		await writeFile(
 			path,
@@ -107,22 +107,22 @@ describe("resolveInstance", () => {
 		);
 	}, 30_000);
 
-	it("rejects naming the default path when no instance module exists", async () => {
+	it("rejects listing every billing file it tried when no instance module exists", async () => {
 		const dir = await makeDir();
 		const defaultAttempt = resolveInstance({ cwd: dir, env: {} });
 		await expect(defaultAttempt).rejects.toThrowError(StudioInstanceError);
 		await expect(defaultAttempt).rejects.toThrowError(
-			"no instance path given; tried the default ./src/senly.ts",
+			`No instance path given; tried ${join(dir, "src/billing.ts")}, ${join(dir, "lib/billing.ts")}, ${join(dir, "billing.ts")}`,
 		);
 		await expect(defaultAttempt).rejects.toThrowError(
-			"Pass the senly module, e.g. `npx @senly/studio ./src/app.ts`",
+			"Pass the billing file, e.g. `npx @senly/studio ./src/billing.ts`",
 		);
 		await expect(
 			resolveInstance({
 				cwd: dir,
 				env: { npm_config_user_agent: "bun/1.3.0 npm/? node/v22" },
 			}),
-		).rejects.toThrowError("e.g. `bunx @senly/studio ./src/app.ts`");
+		).rejects.toThrowError("e.g. `bunx @senly/studio ./src/billing.ts`");
 	});
 
 	it("rejects naming an explicit path that does not exist", async () => {

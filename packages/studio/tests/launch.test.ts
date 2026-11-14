@@ -445,7 +445,8 @@ describe("launchStudio", () => {
 		}
 		expect(caught).toBeInstanceOf(StudioInstanceError);
 		expect(
-			caught instanceof Error && caught.message.includes("./src/senly.ts"),
+			caught instanceof Error &&
+				caught.message.includes(join(dir, "src/billing.ts")),
 		).toBe(true);
 	});
 });
