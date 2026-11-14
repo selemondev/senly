@@ -38,12 +38,13 @@ export type CreditNoteDocumentInput = {
 	seller: InvoiceSeller;
 	creditNote: CreditNoteResponse;
 	invoice: InvoiceResponse;
+	timeZone: string;
 };
 
 export const layoutCreditNoteDocument = (
 	input: CreditNoteDocumentInput,
 ): PdfDocument => {
-	const { audience, creditNote, invoice, seller } = input;
+	const { audience, creditNote, invoice, seller, timeZone } = input;
 	const invoiceNumber = finalizedInvoiceNumber(invoice);
 	const title = `Credit note ${creditNote.number}`;
 	const pages: PdfOperation[][] = [];
@@ -106,7 +107,7 @@ export const layoutCreditNoteDocument = (
 	y = headerTop - 32;
 	const meta: [string, string][] = [
 		["Credit note number", creditNote.number],
-		["Date of issue", date(creditNote.created_at)],
+		["Date of issue", date(creditNote.created_at, timeZone)],
 		["Invoice number", invoiceNumber],
 		["Reason", CREDIT_NOTE_REASON_LABEL[creditNote.reason]],
 	];
