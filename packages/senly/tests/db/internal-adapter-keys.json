@@ -359,6 +359,7 @@
   "reactivateLicenseKeyRevokedByGrant",
   "rebuildMeterUsageRollups",
   "reclaimUnreplayableIdempotencyRecord",
+  "recordCheckoutEntitledBenefits",
   "recordInvoiceFailureCode",
   "recordLedgerFindings",
   "recordLicenseKeyValidation",

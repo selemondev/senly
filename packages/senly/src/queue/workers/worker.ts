@@ -75,6 +75,7 @@ import {
 import { syncSubscriptionBenefits } from "@/core/benefits/plan-change";
 import { emitCustomerStateChanged } from "@/core/benefits/state-changed";
 import { readCheckoutChargeSnapshot } from "@/core/checkout/charge-snapshot";
+import { readCheckoutEntitledBenefits } from "@/core/checkout/entitled-benefits";
 import { findProductIdsForLineItems } from "@/core/checkout/line-item-products";
 import {
 	claimCheckoutDiscount,
@@ -2161,7 +2162,6 @@ const settlePaymentCallback = async (
 				checkoutSession.status === CheckoutSessionStatus.COMPLETE
 					? checkoutSession
 					: null;
-			let completedByThisCallback = false;
 			if (checkoutSession.status !== CheckoutSessionStatus.COMPLETE) {
 				const completedAt = getCurrentUnixTimestamp();
 				let discountRefusedEvent: EventResponse | null = null;
@@ -2234,6 +2234,19 @@ const settlePaymentCallback = async (
 										discount_amount: entry.amount,
 										discount_code_id: entry.discount_code_id,
 									});
+								}
+								if (completed.mode === CheckoutSessionMode.PAYMENT) {
+									const entitled =
+										await internalAdapter.findBenefitsForProducts(
+											await findProductIdsForLineItems(
+												internalAdapter,
+												completed.line_items,
+											),
+										);
+									await internalAdapter.recordCheckoutEntitledBenefits(
+										stripPrefix(completed.id),
+										entitled.map((benefit) => benefit.id),
+									);
 								}
 							}
 							return completed;
@@ -2396,7 +2409,6 @@ const settlePaymentCallback = async (
 					}
 				} else {
 					completedCheckoutSession = completedSession;
-					completedByThisCallback = true;
 					await runWorkerPostCommitEffects(
 						context,
 						checkoutSessionCompleted.event,
@@ -2531,23 +2543,18 @@ const settlePaymentCallback = async (
 			}
 
 			if (completedCheckoutSession?.mode === CheckoutSessionMode.PAYMENT) {
-				const replayedGrants = completedByThisCallback
-					? []
-					: await internalAdapter.findBenefitGrantsByPaymentIntent(
-							data.payment_intent_id,
-						);
-				await grantBenefitsForPurchase(context, {
-					customerId: completedCheckoutSession.customer_id,
-					...(replayedGrants.length > 0
-						? { benefitIds: replayedGrants.map((grant) => grant.benefit_id) }
-						: {
-								productIds: await findProductIdsForLineItems(
-									internalAdapter,
-									completedCheckoutSession.line_items,
-								),
-							}),
-					paymentIntentId: data.payment_intent_id,
-				});
+				const entitledBenefitIds = readCheckoutEntitledBenefits(
+					await internalAdapter.findCheckoutSessionInternalMetadata(
+						stripPrefix(completedCheckoutSession.id),
+					),
+				);
+				if (entitledBenefitIds.length > 0) {
+					await grantBenefitsForPurchase(context, {
+						customerId: completedCheckoutSession.customer_id,
+						benefitIds: entitledBenefitIds,
+						paymentIntentId: data.payment_intent_id,
+					});
+				}
 			}
 		} else {
 			await refundPaymentForSupersededCheckoutSession(
