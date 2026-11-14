@@ -1,4 +1,5 @@
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { readFileSync } from "node:fs";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -7,6 +8,8 @@ import { stripVTControlCharacters } from "node:util";
 import { PGlite } from "@electric-sql/pglite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { createUpgradeCommand } from "../../src/commands/upgrade";
+import { type Command, defineCommand } from "../../src/framework/command";
 import { useNpxRunner } from "../npx-runner";
 import { runMain } from "../support/cli";
 import {
@@ -25,6 +28,7 @@ const BILLING = fileURLToPath(
 
 interface Prepared {
 	argv: string[];
+	root?: Command;
 	env?: Record<string, string | undefined>;
 	exists?: (path: string) => Promise<boolean>;
 	unchanged: () => Promise<void>;
@@ -311,7 +315,63 @@ const initCase = (): PromptCase => ({
 	},
 });
 
+const upgradeRewrite = (): PromptCase => ({
+	name: "upgrade with a rewrite",
+	answers: [true],
+	prompts: ["Rewrite 1 file?"],
+	answered: { code: 0, stdout: "" },
+	refused: { code: 2, reason: "confirmation_required" },
+	prepare: async () => {
+		const dir = await temp("upgrade");
+		await mkdir(join(dir, "node_modules/@senly/core"), { recursive: true });
+		await mkdir(join(dir, "src"), { recursive: true });
+		await writeFile(join(dir, "package.json"), "{}");
+		await writeFile(
+			join(dir, "node_modules/@senly/core/package.json"),
+			JSON.stringify({ version: "1.0.0" }),
+		);
+		const file = join(dir, "src/billing.ts");
+		await writeFile(
+			file,
+			'import "@senly/core";\nexport const a = { priceId: "p" };\n',
+		);
+		const root = defineCommand({
+			name: "senly",
+			summary: "test root",
+			commands: {
+				upgrade: {
+					summary: "Upgrade",
+					load: async () =>
+						createUpgradeCommand([
+							{
+								version: "1.1.0",
+								codemods: [
+									{
+										id: "rename-price-id",
+										summary: "Rename priceId to price",
+										transform: (source) =>
+											source.replaceAll("priceId:", "price:"),
+									},
+								],
+							},
+						]),
+				},
+			},
+		});
+		return {
+			argv: ["upgrade", "--to", "2.0.0", "--cwd", dir],
+			root,
+			unchanged: async () =>
+				expect(await readFile(file, "utf8")).toContain("priceId:"),
+			changed: async () =>
+				expect(await readFile(file, "utf8")).toContain("price:"),
+			cleanup: () => rm(dir, { recursive: true, force: true }),
+		};
+	},
+});
+
 const CASES: PromptCase[] = [
+	upgradeRewrite(),
 	agentsAdd(),
 	agentsPick(),
 	agentsRemove(),
@@ -341,6 +401,7 @@ const exercise = async (
 	const run = await runInMode(prepared.argv, mode, {
 		answers,
 		env: prepared.env,
+		root: prepared.root,
 	});
 	return { run, prepared };
 };
@@ -492,5 +553,49 @@ describe("display", () => {
 			expect(run.stderr).not.toMatch(/[✗✓]/);
 			expect(run.stdout).toBe("");
 		});
+	});
+});
+
+const SNAPSHOT = fileURLToPath(
+	new URL("../snapshots/help-all.snapshot", import.meta.url),
+);
+
+const paths: string[][] = JSON.parse(
+	readFileSync(SNAPSHOT, "utf8"),
+).commands.map((command: { path: string[] }) => command.path);
+
+describe("every command in every mode", () => {
+	it("lists the commands the matrix covers", () => {
+		expect(paths.length).toBeGreaterThan(25);
+	});
+
+	describe.each(MODES)("in $name", (mode) => {
+		it.each(paths.map((path) => path.join(" ")))(
+			"`%s --help` prints help, asks nothing and exits 0",
+			async (command) => {
+				const run = await runInMode([...command.split(" "), "--help"], mode);
+
+				expect(run.code).toBe(0);
+				expect(run.prompted).toEqual([]);
+				expect(run.stdout).not.toBe("");
+				expect(run.stderr).toBe("");
+			},
+		);
+
+		it.each(paths.map((path) => path.join(" ")))(
+			"`%s --bogus` fails with unknown_option before any work",
+			async (command) => {
+				const run = await runInMode([...command.split(" "), "--bogus"], mode);
+
+				expect(run.code).toBe(2);
+				expect(run.prompted).toEqual([]);
+				expect(run.stdout).toBe("");
+				if (mode.flags.includes("--json")) {
+					expect(errorLine(run)).toMatchObject({ reason: "unknown_option" });
+				} else {
+					expect(stripVTControlCharacters(run.stderr)).toMatch(/^✗ /m);
+				}
+			},
+		);
 	});
 });
