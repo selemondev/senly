@@ -96,6 +96,7 @@ const HEADER_DELIVERY_LABELS: Record<BenefitFulfillmentStatus, string> = {
 	DELIVERED: "Delivered",
 	PENDING: "Delivery pending",
 	FAILED: "Delivery failed",
+	REVOCATION_REQUIRED: "Remove access by hand",
 };
 
 const failedDeliveryNote = (row: Fulfillment): string => {

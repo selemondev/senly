@@ -45,6 +45,7 @@ export const BENEFIT_DELIVERY_LABELS: Record<BenefitFulfillmentStatus, string> =
 		DELIVERED: "Delivered",
 		PENDING: "Pending",
 		FAILED: "Failed",
+		REVOCATION_REQUIRED: "Removal needed",
 	};
 
 export const BENEFIT_DELIVERY_TONES: Record<
@@ -54,6 +55,7 @@ export const BENEFIT_DELIVERY_TONES: Record<
 	DELIVERED: "positive",
 	PENDING: "info",
 	FAILED: "negative",
+	REVOCATION_REQUIRED: "warning",
 };
 
 export const BENEFIT_TYPE_LABELS: Record<BenefitType, string> = {

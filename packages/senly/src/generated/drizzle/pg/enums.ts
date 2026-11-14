@@ -261,6 +261,7 @@ export const benefitFulfillmentStatus = pgEnum("benefit_fulfillment_status", [
 	"PENDING",
 	"DELIVERED",
 	"FAILED",
+	"REVOCATION_REQUIRED",
 ]);
 
 export const benefitOauthProvider = pgEnum("benefit_oauth_provider", [

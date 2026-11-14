@@ -580,6 +580,10 @@ type EventDataMap = {
 		error: { message: string };
 	};
 	[EventsEnum.BENEFIT_GRANT_REVOKED]: { benefit_grant: BenefitGrantResponse };
+	[EventsEnum.BENEFIT_GRANT_MANUAL_REVOCATION_REQUIRED]: {
+		benefit_grant: BenefitGrantResponse;
+		benefit_fulfillment: BenefitFulfillmentResponse;
+	};
 	[EventsEnum.BENEFIT_FULFILLMENT_DELIVERED]: {
 		benefit_fulfillment: BenefitFulfillmentResponse;
 	};

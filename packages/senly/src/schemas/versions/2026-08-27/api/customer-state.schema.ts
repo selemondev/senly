@@ -97,7 +97,12 @@ const customerStateBenefitSchema = z.discriminatedUnion("type", [
 		fulfillments: z.array(
 			z.object({
 				grant_id: BenefitGrantIdSchema,
-				status: z.enum(["PENDING", "DELIVERED", "FAILED"]),
+				status: z.enum([
+					"PENDING",
+					"DELIVERED",
+					"FAILED",
+					"REVOCATION_REQUIRED",
+				]),
 				linked: z.boolean(),
 			}),
 		),

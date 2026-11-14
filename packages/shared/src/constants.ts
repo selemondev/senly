@@ -284,6 +284,7 @@ export enum EventsEnum {
 	BENEFIT_GRANT_GRANTED = "benefit_grant.granted",
 	BENEFIT_GRANT_FAILED = "benefit_grant.failed",
 	BENEFIT_GRANT_REVOKED = "benefit_grant.revoked",
+	BENEFIT_GRANT_MANUAL_REVOCATION_REQUIRED = "benefit_grant.manual_revocation_required",
 
 	BENEFIT_FULFILLMENT_DELIVERED = "benefit_fulfillment.delivered",
 	BENEFIT_FULFILLMENT_FAILED = "benefit_fulfillment.failed",
@@ -490,6 +491,7 @@ export enum BenefitFulfillmentStatus {
 	PENDING = "PENDING",
 	DELIVERED = "DELIVERED",
 	FAILED = "FAILED",
+	REVOCATION_REQUIRED = "REVOCATION_REQUIRED",
 }
 
 export enum LicenseKeyStatus {

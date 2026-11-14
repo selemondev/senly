@@ -21,9 +21,11 @@ export const benefitFulfillmentSchema = defineTable(
 			)
 			.notNull(),
 		status: column
-			.enum("status", ["PENDING", "DELIVERED", "FAILED"] as const, {
-				enumName: "benefit_fulfillment_status",
-			})
+			.enum(
+				"status",
+				["PENDING", "DELIVERED", "FAILED", "REVOCATION_REQUIRED"] as const,
+				{ enumName: "benefit_fulfillment_status" },
+			)
 			.default("PENDING")
 			.notNull(),
 		externalRef: column.text("external_ref"),

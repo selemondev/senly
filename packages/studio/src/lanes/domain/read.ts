@@ -3239,6 +3239,7 @@ const FULFILLMENT_SEVERITY: Record<BenefitFulfillmentStatus, number> = {
 	DELIVERED: 0,
 	PENDING: 1,
 	FAILED: 2,
+	REVOCATION_REQUIRED: 3,
 };
 
 const worseFulfillment = (

@@ -69,16 +69,6 @@ export const slack = (options: SlackPluginOptions) => {
 					},
 				);
 			},
-
-			onBenefitRevoked: async (event, ctx) => {
-				if (event.benefitType !== BenefitType.SLACK_CONNECT) return;
-
-				await ctx.jobs.enqueue("revoke", {
-					benefitGrantId: event.benefitGrantId,
-					benefitId: event.benefitId,
-					customerId: event.customerId,
-				} satisfies SlackJobPayload);
-			},
 		},
 
 		jobs: () => ({
@@ -201,19 +191,6 @@ export const slack = (options: SlackPluginOptions) => {
 					removeOnComplete: true,
 					removeOnFail: true,
 				},
-			}),
-
-			revoke: defineSenlyJob<SlackJobPayload>({
-				handler: async (payload, jobCtx) => {
-					jobCtx.logger.info(
-						"slack revoke: Slack Connect invites are not API-revocable; manual channel removal may be required",
-						{
-							benefitGrantId: payload.benefitGrantId,
-							customerId: payload.customerId,
-						},
-					);
-				},
-				options: { attempts: 1 },
 			}),
 		}),
 

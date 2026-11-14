@@ -653,6 +653,7 @@ export const benefitFulfillmentStatusSchema = z.enum([
 	"PENDING",
 	"DELIVERED",
 	"FAILED",
+	"REVOCATION_REQUIRED",
 ]);
 export type BenefitFulfillmentStatus = z.infer<
 	typeof benefitFulfillmentStatusSchema

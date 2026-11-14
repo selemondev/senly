@@ -87,7 +87,7 @@ export type CustomerStateBenefit =
 			type: "DISCORD" | "GITHUB_REPOSITORY" | "SLACK_CONNECT";
 			fulfillments: {
 				grant_id: string;
-				status: "PENDING" | "DELIVERED" | "FAILED";
+				status: "PENDING" | "DELIVERED" | "FAILED" | "REVOCATION_REQUIRED";
 				linked: boolean;
 			}[];
 	  })
@@ -110,7 +110,7 @@ export type BrowserCustomerState = {
 		}[];
 		files?: { filename: string; size: number }[];
 		delivery?: {
-			status: "PENDING" | "DELIVERED" | "FAILED";
+			status: "PENDING" | "DELIVERED" | "FAILED" | "REVOCATION_REQUIRED";
 			linked: boolean;
 		}[];
 		limit?: { key: string; limit: number };
