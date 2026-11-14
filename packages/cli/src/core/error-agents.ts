@@ -250,6 +250,9 @@ export const CLI_ERROR_AGENT = {
 	unknown_command: none(
 		"Run the command in fix to list the available commands, then run the command again with a listed one.",
 	),
+	unknown_runtime: none(
+		"Run the command again with --runtime set to node or bun.",
+	),
 	runtime_not_found: none(
 		"Install the runtime named in message, or run the command again with --runtime node.",
 	),

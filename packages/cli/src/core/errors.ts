@@ -64,6 +64,7 @@ export const REASON_CLASS = {
 	unknown_agent: "usage",
 	unknown_framework: "usage",
 	unknown_dialect: "usage",
+	unknown_runtime: "usage",
 	unknown_redis: "usage",
 	unknown_package_manager: "usage",
 	framework_not_scaffolded: "usage",

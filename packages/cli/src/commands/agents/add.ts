@@ -40,7 +40,7 @@ export default defineCommand({
 		"Without --agent, the agents saved in senly.json or found in the project are used.",
 		"Existing text outside the Senly markers is kept.",
 	],
-	context: ["project"],
+	context: ["billing-file", "project"],
 	result: t.object({
 		agents: t.array(t.enum(AGENT_IDS)),
 		files: t.array(t.string("Paths written, relative to the project")),

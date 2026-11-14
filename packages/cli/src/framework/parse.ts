@@ -6,6 +6,8 @@ import {
 	type ArgsDef,
 	type Command,
 	GLOBAL_OPTIONS,
+	RUNTIME_OPTION,
+	usesAppRuntime,
 	type OptionsDef,
 } from "./command";
 
@@ -32,6 +34,7 @@ const VALUE_GLOBALS = new Set(
 
 export const optionsOf = (cmd: Command): OptionsDef => ({
 	...GLOBAL_OPTIONS,
+	...(usesAppRuntime(cmd) ? { runtime: RUNTIME_OPTION } : {}),
 	...cmd.options,
 });
 

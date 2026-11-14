@@ -9,7 +9,7 @@ export default defineCommand({
 	summary:
 		"List coding agents and whether the project has Senly rules for them",
 	examples: ["npx @senly/cli agents list", "npx @senly/cli agents list --json"],
-	context: ["project"],
+	context: ["billing-file", "project"],
 	result: t.object({
 		agents: t.array(
 			t.object({

@@ -2,6 +2,7 @@ import type { NextStep } from "../core/errors";
 import type { Mode } from "../core/mode";
 import type { Output } from "../core/output";
 import type { Prompts } from "../core/prompt";
+import type { ResolvedRuntime } from "../core/runtime";
 import type { JsonSchema } from "./schema";
 
 export interface OptionDef {
@@ -90,6 +91,7 @@ export interface Context<O extends OptionsDef, A extends ArgsDef> {
 	output: Output;
 	mode: Mode;
 	signal: AbortSignal;
+	runtime: ResolvedRuntime | null;
 	prompts: Prompts;
 }
 
@@ -111,6 +113,7 @@ export interface CommandDef<O extends OptionsDef, A extends ArgsDef> {
 	examples?: string[];
 	notes?: string[];
 	context?: ContextKind[];
+	runtimeRow?: boolean;
 	result?: JsonSchema;
 	commands?: Record<string, CommandEntry>;
 	run?(ctx: Context<O, A>): Promise<CommandResult | void>;
@@ -125,6 +128,15 @@ export const defineCommand = <
 	def: CommandDef<O, A>,
 	// SAFETY: run is declared with method syntax, so it accepts the wider context; the framework builds each context from this command's own options and args.
 ): Command => def as unknown as Command;
+
+export const usesAppRuntime = (cmd: Command): boolean =>
+	cmd.context?.includes("billing-file") === true;
+
+export const RUNTIME_OPTION: OptionDef = {
+	type: "string",
+	hint: "<RUNTIME>",
+	summary: "Run in node or bun instead of the app's runtime",
+};
 
 export const GLOBAL_OPTIONS = {
 	help: { type: "boolean", short: "h", summary: "Show help; do no work" },

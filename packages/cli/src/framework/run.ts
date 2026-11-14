@@ -7,18 +7,29 @@ import { detectMode, type ModeInput } from "../core/mode";
 import { createOutput, flushOutput, type Output } from "../core/output";
 import { createPrompts, type Prompts } from "../core/prompt";
 import {
+	currentRuntime,
+	describeRuntime,
+	execInRuntime,
+	REEXEC_ENV,
+	type ResolvedRuntime,
+	resolveRuntime,
+	type RuntimeExec,
+	type RuntimeName,
+} from "../core/runtime";
+import {
 	type CliTelemetry,
 	defaultTelemetry,
 	noteRun,
 	takeRunNote,
 	telemetryNotice,
 } from "../core/telemetry";
-import type {
-	ArgsDef,
-	Command,
-	CommandResult,
-	Context,
-	OptionsDef,
+import {
+	type ArgsDef,
+	type Command,
+	type CommandResult,
+	type Context,
+	type OptionsDef,
+	usesAppRuntime,
 } from "./command";
 import { renderHelp } from "./help";
 import { parseCommand, resolveCommand, unknownCommand } from "./parse";
@@ -101,12 +112,18 @@ export interface RunOptions {
 	telemetry?: CliTelemetry;
 	prompts?: Prompts;
 	mode?: Pick<ModeInput, "env" | "stdin" | "stdout" | "stderr" | "stdinInput">;
+	runtime?: { current: RuntimeName | null; exec: RuntimeExec };
 }
 
 export const runCli = async (
 	root: Command,
 	argv: string[],
-	{ telemetry = defaultTelemetry, prompts, mode: terminal }: RunOptions = {},
+	{
+		telemetry = defaultTelemetry,
+		prompts,
+		mode: terminal,
+		runtime,
+	}: RunOptions = {},
 ): Promise<void> => {
 	const startedAt = performance.now();
 	blockWrites();
@@ -175,6 +192,36 @@ export const runCli = async (
 			await telemetry.markNoticeShown();
 			noticeShown = true;
 		}
+		let appRuntime: ResolvedRuntime | null = null;
+		if (usesAppRuntime(cmd)) {
+			const env = terminal?.env ?? process.env;
+			const here = runtime === undefined ? currentRuntime() : runtime.current;
+			const inherited = env[REEXEC_ENV];
+			if (inherited !== undefined && here !== null) {
+				appRuntime = { name: here, source: inherited };
+			} else {
+				const flag = values.runtime;
+				const target = await resolveRuntime({
+					flag: typeof flag === "string" ? flag : undefined,
+					env,
+					cwd,
+				});
+				if (target.name !== here) {
+					lifecycle.end();
+					return finish(
+						await (runtime?.exec ?? execInRuntime)(
+							target.name,
+							argv,
+							target.source,
+						),
+					);
+				}
+				appRuntime = target;
+			}
+			if (cmd.runtimeRow !== false) {
+				output.rows([["Runtime", describeRuntime(appRuntime)]]);
+			}
+		}
 		const context: Context<OptionsDef, ArgsDef> = {
 			// SAFETY: parseCommand builds options and args from this command's own definitions, so they match the command's declared types.
 			options: values as Context<OptionsDef, ArgsDef>["options"],
@@ -186,6 +233,7 @@ export const runCli = async (
 			output,
 			mode,
 			signal,
+			runtime: appRuntime,
 			prompts: prompts ?? createPrompts(mode, signal),
 		};
 		result = (await Promise.race([cmd.run(context), aborted])) ?? undefined;
