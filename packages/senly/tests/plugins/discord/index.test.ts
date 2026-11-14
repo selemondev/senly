@@ -734,7 +734,11 @@ describe("discord deliver job", () => {
 
 		const delivered = updates.find((u) => u.patch.status === "DELIVERED");
 		expect(delivered).toBeDefined();
-		expect(delivered?.currentStatuses).toEqual(["PENDING", "FAILED"]);
+		expect(delivered?.currentStatuses).toEqual([
+			"PENDING",
+			"REVOCATION_REQUIRED",
+			"FAILED",
+		]);
 		expect(delivered?.patch.external_ref).toBe(DISCORD_USER_ID);
 
 		const deliveredEvent = events.find(
@@ -842,6 +846,162 @@ describe("discord deliver job", () => {
 		expect((failedEvent?.data as any)?.error?.message).toContain(
 			"discord api 500",
 		);
+	});
+
+	describe("expired access token", () => {
+		const expiredLink = (overrides: Record<string, unknown> = {}) => ({
+			id: "bol_0001",
+			customer_id: CUSTOMER_ID,
+			provider: "DISCORD",
+			external_id: DISCORD_USER_ID,
+			external_username: "ada",
+			scopes: "identify guilds.join",
+			access_token: sealSecret("stale-access-token", SECRET),
+			refresh_token: sealSecret("stored-refresh-token", SECRET),
+			expires_at: Math.floor(Date.now() / 1000) - 3600,
+			...overrides,
+		});
+		const payload = {
+			benefitGrantId: GRANT_ID,
+			benefitId: BENEFIT_ID,
+			customerId: CUSTOMER_ID,
+		};
+		const contextFor = (link: Record<string, unknown>) =>
+			buildCtx({
+				findBenefitById: async () =>
+					discordBenefit({ guild_id: "guild-1", role_id: "role-1" }),
+				findBenefitFulfillmentByGrantAndProvider: async () => ({
+					id: FULFILLMENT_ID,
+					benefit_grant_id: GRANT_ID,
+					provider: "DISCORD",
+					status: "PENDING",
+					attempts: 0,
+				}),
+				findBenefitOauthLink: async () => link,
+			});
+
+		it("swaps the stored refresh token for a new access token before adding the member", async () => {
+			const refreshCalls: unknown[] = [];
+			const { client, calls } = makeFakeClient({
+				refreshToken: async (input) => {
+					refreshCalls.push(input);
+					return {
+						access_token: "fresh-access-token",
+						refresh_token: "fresh-refresh-token",
+						expires_in: 604800,
+						scope: "identify guilds.join",
+					};
+				},
+			});
+			const { ctx, updates, upserts } = contextFor(expiredLink());
+
+			const plugin = discord({
+				clientId: "client-id",
+				clientSecret: "client-secret",
+				botToken: "bot-token",
+				client,
+			});
+			await plugin.jobs?.().deliver.handler(payload, ctx);
+
+			expect(refreshCalls).toEqual([
+				{
+					refreshToken: "stored-refresh-token",
+					clientId: "client-id",
+					clientSecret: "client-secret",
+				},
+			]);
+			expect(calls.addGuildMember[0]).toMatchObject({
+				accessToken: "fresh-access-token",
+			});
+			expect(upserts).toHaveLength(1);
+			const saved = upserts[0] as Record<string, string | Date>;
+			expect(isSealed(saved.access_token as string)).toBe(true);
+			expect(isSealed(saved.refresh_token as string)).toBe(true);
+			expect(openSecret(saved.access_token as string, SECRET)).toBe(
+				"fresh-access-token",
+			);
+			expect(openSecret(saved.refresh_token as string, SECRET)).toBe(
+				"fresh-refresh-token",
+			);
+			expect((saved.expires_at as Date).getTime()).toBeGreaterThan(Date.now());
+			expect(updates.find((u) => u.patch.status === "DELIVERED")).toBeDefined();
+		});
+
+		it("leaves a token that is still valid alone", async () => {
+			const refreshCalls: unknown[] = [];
+			const { client, calls } = makeFakeClient({
+				refreshToken: async (input) => {
+					refreshCalls.push(input);
+					throw new Error("must not refresh");
+				},
+			});
+			const { ctx, upserts } = contextFor(
+				expiredLink({
+					access_token: sealSecret("live-access-token", SECRET),
+					expires_at: Math.floor(Date.now() / 1000) + 3600,
+				}),
+			);
+
+			const plugin = discord({
+				clientId: "c",
+				clientSecret: "s",
+				botToken: "b",
+				client,
+			});
+			await plugin.jobs?.().deliver.handler(payload, ctx);
+
+			expect(refreshCalls).toHaveLength(0);
+			expect(upserts).toHaveLength(0);
+			expect(calls.addGuildMember[0]).toMatchObject({
+				accessToken: "live-access-token",
+			});
+		});
+
+		it("marks the fulfillment FAILED naming the expired link when Discord rejects the refresh", async () => {
+			const { client, calls } = makeFakeClient({
+				refreshToken: async () => {
+					throw new Error("invalid_grant");
+				},
+			});
+			const { ctx, updates, upserts } = contextFor(expiredLink());
+
+			const plugin = discord({
+				clientId: "c",
+				clientSecret: "s",
+				botToken: "b",
+				client,
+			});
+
+			await expect(
+				plugin.jobs?.().deliver.handler(payload, ctx),
+			).rejects.toThrow("Discord link expired");
+
+			expect(calls.addGuildMember).toHaveLength(0);
+			expect(upserts).toHaveLength(0);
+			const failed = updates.find((u) => u.patch.status === "FAILED");
+			expect(failed?.patch.last_error).toContain("Discord link expired");
+			expect(failed?.patch.last_error).toContain("invalid_grant");
+		});
+
+		it("marks the fulfillment FAILED when an expired link stores no refresh token", async () => {
+			const { client, calls } = makeFakeClient();
+			const { ctx, updates } = contextFor(expiredLink({ refresh_token: null }));
+
+			const plugin = discord({
+				clientId: "c",
+				clientSecret: "s",
+				botToken: "b",
+				client,
+			});
+
+			await expect(
+				plugin.jobs?.().deliver.handler(payload, ctx),
+			).rejects.toThrow("no refresh token stored");
+
+			expect(calls.addGuildMember).toHaveLength(0);
+			const failed = updates.find((u) => u.patch.status === "FAILED");
+			expect(failed?.patch.last_error).toContain("Discord link expired");
+		});
 	});
 
 	it("is a no-op when the fulfillment is already DELIVERED", async () => {
