@@ -408,7 +408,6 @@ type DarajaEnvironment = keyof typeof DARAJA_HOSTS;
 
 const darajaEnvironments = (env: Env): DarajaEnvironment[] => {
 	const nodeEnv = env.NODE_ENV?.trim();
-	if (nodeEnv === undefined || nodeEnv === "") return ["sandbox", "production"];
 	return nodeEnv === "development" || nodeEnv === "dev" || nodeEnv === "test"
 		? ["sandbox"]
 		: ["production"];
