@@ -9,7 +9,13 @@ import type { HandshakeInfo } from "./handshake";
 import type { RpcJournal } from "./journal";
 import { handleStudioRequest } from "./router";
 import type { StudioRouterContext } from "./router";
-import { createStudioGuard, studioOriginAllowlist } from "./security";
+import {
+	DEFAULT_STUDIO_HOST,
+	createStudioGuard,
+	isWildcardHost,
+	studioOriginAllowlist,
+	studioUrl,
+} from "./security";
 import { renderShellPage } from "./shell";
 import { createShellAssets } from "./shell-bundle";
 import { createReferenceAssets } from "./static";
@@ -20,6 +26,7 @@ export type { HandshakeInfo } from "./handshake";
 
 export const startStudioConnector = async (options: {
 	port: number;
+	host?: string | undefined;
 	token: string;
 	handshake: HandshakeInfo;
 	database?: DatabaseLane | undefined;
@@ -31,9 +38,12 @@ export const startStudioConnector = async (options: {
 	jobs?: JobsRouteHandlers | undefined;
 	journal?: RpcJournal | undefined;
 }): Promise<{ url: string; stop(): Promise<void> }> => {
-	const allowedOrigins = studioOriginAllowlist(options.port);
+	const host = options.host ?? DEFAULT_STUDIO_HOST;
+	const allowedOrigins = studioOriginAllowlist(options.port, host);
 	const ctx: StudioRouterContext = {
-		guard: createStudioGuard(options.token, allowedOrigins),
+		guard: createStudioGuard(options.token, allowedOrigins, {
+			acceptRequestHost: isWildcardHost(host),
+		}),
 		allowedOrigins,
 		handshake: options.handshake,
 		database: options.database ?? null,
@@ -55,7 +65,7 @@ export const startStudioConnector = async (options: {
 
 	await new Promise<void>((resolve, reject) => {
 		server.once("error", reject);
-		server.listen(options.port, "127.0.0.1", () => resolve());
+		server.listen(options.port, host, () => resolve());
 	});
 
 	const address = server.address();
@@ -77,7 +87,7 @@ export const startStudioConnector = async (options: {
 		});
 
 	return {
-		url: `http://127.0.0.1:${boundPort}`,
+		url: studioUrl(host, boundPort),
 		stop: async () => {
 			await closeServer();
 			await options.database?.close();

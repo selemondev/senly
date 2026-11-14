@@ -54,6 +54,14 @@ describe("parseStudioFlags", () => {
 		});
 	});
 
+	it("keeps a --host value and strips IPv6 brackets", () => {
+		expect(parseStudioFlags(["--host", "0.0.0.0"]).host).toBe("0.0.0.0");
+		expect(parseStudioFlags(["--host", "[::1]"]).host).toBe("::1");
+		expect(() => parseStudioFlags(["--host", "[]"])).toThrowError(
+			StudioFlagError,
+		);
+	});
+
 	it("treats --instance like a positional and lets the positional win", () => {
 		expect(parseStudioFlags(["--instance", "x.ts"]).instancePath).toBe("x.ts");
 		expect(
