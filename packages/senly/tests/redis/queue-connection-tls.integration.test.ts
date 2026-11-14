@@ -1,8 +1,17 @@
 import { randomUUID } from "node:crypto";
+import tls from "node:tls";
 
 import { Worker } from "bullmq";
 import { Redis } from "ioredis";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import {
+	afterAll,
+	beforeAll,
+	describe,
+	expect,
+	test,
+	type MockInstance,
+	vi,
+} from "vitest";
 
 import { enqueueInvoiceFinalize } from "@/core/queue/queues/jobs";
 import { createQueues } from "@/core/queue/queues/queue.config";
@@ -19,10 +28,21 @@ describe.skipIf(redisUnavailableReason() !== null)(
 	{ timeout: 120_000 },
 	() => {
 		let redis: TestTlsRedis;
+		let tlsConnect: MockInstance<typeof tls.connect>;
 		const clients: Redis[] = [];
 		const closers: Array<() => Promise<unknown>> = [];
 
 		beforeAll(async () => {
+			const connect = tls.connect;
+			// Trade-off: ioredis listens for a stream's first error only, so the alert Node emits after a failed certificate check would kill the worker; this keeps one listener for the life of every socket.
+			tlsConnect = vi
+				.spyOn(tls, "connect")
+				.mockImplementation((...args: Parameters<typeof tls.connect>) => {
+					// SAFETY: forwards the caller's own arguments to the overload it chose.
+					const socket = connect(...(args as [tls.ConnectionOptions]));
+					socket.on("error", () => {});
+					return socket;
+				});
 			redis = await createTestTlsRedis();
 		}, 120_000);
 
@@ -30,6 +50,7 @@ describe.skipIf(redisUnavailableReason() !== null)(
 			await Promise.allSettled(closers.map((close) => close()));
 			for (const client of clients) client.disconnect();
 			await redis?.teardown();
+			tlsConnect?.mockRestore();
 		}, 60_000);
 
 		const appClient = (tls: { ca?: string; servername?: string }) => {
