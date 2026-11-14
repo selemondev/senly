@@ -43,6 +43,11 @@ export const creditNoteRetrieveRequestSchema = z.object({
 	id: CreditNoteIdSchema,
 });
 
+export const creditNotePdfByTokenRequestSchema = z.object({
+	token: z.string().min(1).max(256),
+	id: CreditNoteIdSchema,
+});
+
 export const creditNoteListRequestSchema = z
 	.object({
 		invoice_id: InvoiceIdSchema.optional(),

@@ -853,6 +853,7 @@ export {
 	creditNoteLineResponseSchema,
 	creditNoteListRequestSchema,
 	creditNoteListResponseSchema,
+	creditNotePdfByTokenRequestSchema,
 	creditNoteResponseSchema,
 	creditNoteRetrieveRequestSchema,
 } from "./credit-note.schema";
