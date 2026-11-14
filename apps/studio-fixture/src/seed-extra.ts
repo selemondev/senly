@@ -904,6 +904,7 @@ interface SeededGrant {
 	updatedAt: number;
 	grantedAt: number | null;
 	revokedAt: number | null;
+	expiresAt: number | null;
 }
 
 type SubscriptionStatus =
@@ -956,6 +957,56 @@ const GRANT_OUTCOMES: {
 	{ slug: "bulk-payouts", nth: 5, status: "PENDING" },
 ];
 
+const MANUAL_GRANTS: {
+	slug: string;
+	customerIndex: number;
+	status: "GRANTED" | "REVOKED";
+	daysAgo: number;
+	expiresInDays: number | null;
+	reason: string;
+}[] = [
+	{
+		slug: "bulk-payouts",
+		customerIndex: 3,
+		status: "GRANTED",
+		daysAgo: 12,
+		expiresInDays: 30,
+		reason: "Pilot of bulk payouts",
+	},
+	{
+		slug: "bulk-payouts",
+		customerIndex: 9,
+		status: "GRANTED",
+		daysAgo: 5,
+		expiresInDays: 90,
+		reason: "Partner trial",
+	},
+	{
+		slug: "onboarding-call",
+		customerIndex: 14,
+		status: "GRANTED",
+		daysAgo: 2,
+		expiresInDays: 7,
+		reason: "Complimentary onboarding session",
+	},
+	{
+		slug: "onboarding-call",
+		customerIndex: 21,
+		status: "GRANTED",
+		daysAgo: 20,
+		expiresInDays: null,
+		reason: "Support goodwill",
+	},
+	{
+		slug: "bulk-payouts",
+		customerIndex: 27,
+		status: "REVOKED",
+		daysAgo: 60,
+		expiresInDays: -10,
+		reason: "Pilot ended",
+	},
+];
+
 const seedBenefitGrants = async (
 	core: Core,
 	productBenefits: Map<string, SeededBenefit[]>,
@@ -969,7 +1020,8 @@ const seedBenefitGrants = async (
 		error: string | null;
 		base: number;
 		revokeAt: number;
-		source: { source: string; plan?: string; order?: string };
+		expiresAt?: number;
+		source: { source: string; plan?: string; order?: string; reason?: string };
 	}
 	const plans: Plan[] = [];
 
@@ -1122,6 +1174,38 @@ const seedBenefitGrants = async (
 			plan.error = outcome.error ?? null;
 		}
 	}
+	const benefitBySlug = new Map<string, SeededBenefit>();
+	for (const benefits of productBenefits.values()) {
+		for (const benefit of benefits) {
+			benefitBySlug.set(benefit.slug, benefit);
+		}
+	}
+	for (const spec of MANUAL_GRANTS) {
+		const benefit = benefitBySlug.get(spec.slug);
+		const customer = core.liveCustomers[spec.customerIndex];
+		if (benefit === undefined || customer === undefined) {
+			throw new Error(
+				`studio fixture: manual grant ${spec.slug} needs its benefit and customer ${spec.customerIndex}`,
+			);
+		}
+		plans.push({
+			benefit,
+			customer,
+			subscriptionId: null,
+			intentId: null,
+			status: spec.status,
+			error: null,
+			base: EPOCH - spec.daysAgo * DAY_MS,
+			revokeAt:
+				spec.expiresInDays === null
+					? EPOCH
+					: EPOCH + spec.expiresInDays * DAY_MS,
+			...(spec.expiresInDays === null
+				? {}
+				: { expiresAt: EPOCH + spec.expiresInDays * DAY_MS }),
+			source: { source: "manual", reason: spec.reason },
+		});
+	}
 	const grants: SeededGrant[] = [];
 	const rows: unknown[][] = [];
 	for (let i = 0; i < plans.length; i += 1) {
@@ -1150,6 +1234,7 @@ const seedBenefitGrants = async (
 			updatedAt,
 			grantedAt,
 			revokedAt,
+			expiresAt: plan.expiresAt ?? null,
 		});
 		rows.push([
 			id,
@@ -1160,6 +1245,7 @@ const seedBenefitGrants = async (
 			plan.status,
 			grantedAt === null ? null : iso(grantedAt),
 			revokedAt === null ? null : iso(revokedAt),
+			plan.expiresAt === undefined ? null : iso(plan.expiresAt),
 			JSON.stringify(plan.benefit.properties),
 			plan.error,
 			JSON.stringify(plan.source),
@@ -1178,6 +1264,7 @@ const seedBenefitGrants = async (
 			"status",
 			"granted_at",
 			"revoked_at",
+			"expires_at",
 			"properties",
 			"error",
 			"metadata",
@@ -1579,7 +1666,7 @@ const MAX_DELIVERY_ATTEMPTS = 10;
 const MAX_DELIVERY_PENDING_MS = 30 * DAY_MS;
 
 interface FulfillmentState {
-	status: "PENDING" | "DELIVERED" | "FAILED";
+	status: "PENDING" | "DELIVERED" | "FAILED" | "REVOCATION_REQUIRED";
 	externalRef: string | null;
 	attempts: number;
 	lastError: string | null;
@@ -1593,7 +1680,10 @@ interface SeededFulfillment extends FulfillmentState {
 	provider: FulfillmentProvider;
 	metadata: JsonObject;
 	createdAt: number;
-	history: { type: "delivered" | "failed"; state: FulfillmentState }[];
+	history: {
+		type: "delivered" | "failed" | "manual_revocation_required";
+		state: FulfillmentState;
+	}[];
 }
 
 const awaitingDelivery = (grants: SeededGrant[]) => {
@@ -1744,7 +1834,18 @@ const seedBenefitDelivery = async (
 				updatedAt: deliveredAt,
 			};
 			history.push({ type: "delivered", state });
-			if (grant.status === "REVOKED" && grant.revokedAt !== null) {
+			if (
+				provider === "SLACK_CONNECT" &&
+				grant.status === "REVOKED" &&
+				grant.revokedAt !== null
+			) {
+				state = {
+					...state,
+					status: "REVOCATION_REQUIRED",
+					updatedAt: grant.revokedAt,
+				};
+				history.push({ type: "manual_revocation_required", state });
+			} else if (grant.status === "REVOKED" && grant.revokedAt !== null) {
 				const sweptAt =
 					grant.revokedAt + SWEEP_INTERVAL_MS + (n % 15) * MINUTE_MS;
 				state =
@@ -1874,6 +1975,7 @@ const grantPayload = (
 		status === "REVOKED" && grant.revokedAt !== null
 			? unixSeconds(grant.revokedAt)
 			: null,
+	expires_at: grant.expiresAt === null ? null : unixSeconds(grant.expiresAt),
 	properties: grant.benefit.properties,
 	error: grant.error,
 	metadata: grant.metadata,
@@ -1998,7 +2100,10 @@ const seedBenefitEvents = async (
 			const payload = fulfillmentPayload(fulfillment, state);
 			events.push({
 				at: state.updatedAt,
-				type: `benefit_fulfillment.${type}`,
+				type:
+					type === "manual_revocation_required"
+						? "benefit_grant.manual_revocation_required"
+						: `benefit_fulfillment.${type}`,
 				objectType: "benefit_fulfillment",
 				objectId: fulfillment.id,
 				data:
@@ -2007,7 +2112,16 @@ const seedBenefitEvents = async (
 								benefit_fulfillment: payload,
 								error: { message: state.lastError ?? "" },
 							}
-						: { benefit_fulfillment: payload },
+						: type === "manual_revocation_required"
+							? {
+									benefit_fulfillment: payload,
+									benefit_grant: grantPayload(
+										fulfillment.grant,
+										"REVOKED",
+										state.updatedAt,
+									),
+								}
+							: { benefit_fulfillment: payload },
 				fromApi: false,
 			});
 		}

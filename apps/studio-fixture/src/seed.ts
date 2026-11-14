@@ -1,5 +1,6 @@
 import { applySchema, pool as fixturePool, type Queryable } from "./database";
 import { SEEDED_EXTRA_TABLES, seedExtra } from "./seed-extra";
+import { SEEDED_OPS_TABLES, seedOps } from "./seed-ops";
 
 const EPOCH = Date.UTC(2026, 0, 5, 9, 0, 0);
 const DAY_MS = 86_400_000;
@@ -118,6 +119,7 @@ export const SEEDED_TABLES = [
 	"webhook_deliveries",
 	"ledger_entries",
 	...SEEDED_EXTRA_TABLES,
+	...SEEDED_OPS_TABLES,
 ];
 
 const insertRows = async (
@@ -3683,6 +3685,7 @@ const seedAll = async (): Promise<void> => {
 	}
 
 	await seedExtra({ pool, mintId, insertRows });
+	await seedOps({ pool, mintId, insertRows });
 
 	for (const table of [
 		"price_tiers",
