@@ -7,8 +7,8 @@ import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
 import { createDiscount } from "@/core/api/routes/discounts/index";
 import { createInvoiceItem } from "@/core/api/routes/invoice-items/index";
 import { createProduct } from "@/core/api/routes/products/index";
-import { calculateDiscountAmount } from "@/core/db/adapters/internal-adapter";
 import { addPrefix } from "@/core/db/utils";
+import { calculateDiscountAmount } from "@/core/discounts/stack";
 import type {
 	DiscountResponse,
 	InvoiceItemsResponse,

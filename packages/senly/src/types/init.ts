@@ -92,6 +92,16 @@ export type SenlyOptions = {
 	/** Bucket that stores FILE_DOWNLOADS benefit files. */
 	storage?: StorageAdapter | undefined;
 
+	/** How many discounts one checkout session or subscription carries and how they combine. */
+	discounts?:
+		| {
+				/** Most discounts a checkout session or subscription can carry; a whole number from 1 to 10. @default 1 */
+				maxStacked?: number;
+				/** `"add"` applies every discount in order, each to what the earlier ones left; `"largest"` applies only the discount that takes the most off. @default "add" */
+				stacking?: "add" | "largest";
+		  }
+		| undefined;
+
 	tax?:
 		| {
 				/** VAT basis from the KRA registration; only `"cash"` is supported. @default "cash" */

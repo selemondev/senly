@@ -14,6 +14,7 @@ import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { grantBenefitsForPurchase } from "@/core/benefits/grant-service";
 import { findProductIdsForLineItems } from "@/core/checkout/line-item-products";
 import {
+	type AppliedCheckoutDiscount,
 	claimCheckoutDiscount,
 	recordCheckoutDiscountRedemption,
 } from "@/core/checkout/session-discount";
@@ -28,7 +29,7 @@ export const completeCheckoutWithoutPayment = async (
 		request?: Request;
 	},
 	session: CheckoutSessionResponse,
-	input: { discountAmount: number },
+	input: { discounts: readonly AppliedCheckoutDiscount[] },
 ): Promise<CheckoutSessionResponse | null> => {
 	const { internalAdapter, adapter } = ctx.context;
 	const requestId = ctx.context.requestId ?? `checkout:${session.id}`;
@@ -39,35 +40,41 @@ export const completeCheckoutWithoutPayment = async (
 		{
 			requireTransaction: true,
 			execute: async () => {
-				if (session.discount_id && input.discountAmount > 0) {
+				if (input.discounts.length > 0) {
 					await internalAdapter.lockCustomer(stripPrefix(session.customer_id));
-					const claimed = await claimCheckoutDiscount(adapter, {
-						discount_id: session.discount_id,
-						customer_id: session.customer_id,
-						discount_code_id: session.discount_code_id,
-					});
-					if (!claimed) {
-						throw new ApiError(
-							"The promotion code on this checkout session reached its redemption limit or is no longer valid.",
-							"DISCOUNT_NOT_APPLICABLE",
-							422,
-							{ reason: "DISCOUNT_MAX_USES_REACHED" },
-						);
+					for (const entry of [...input.discounts].sort((a, b) =>
+						stripPrefix(a.discount_id).localeCompare(
+							stripPrefix(b.discount_id),
+						),
+					)) {
+						const claimed = await claimCheckoutDiscount(adapter, {
+							discount_id: entry.discount_id,
+							customer_id: session.customer_id,
+							discount_code_id: entry.discount_code_id,
+						});
+						if (!claimed) {
+							throw new ApiError(
+								"A promotion code on this checkout session reached its redemption limit or is no longer valid.",
+								"DISCOUNT_NOT_APPLICABLE",
+								422,
+								{ reason: "DISCOUNT_MAX_USES_REACHED" },
+							);
+						}
 					}
 				}
 				const done = await internalAdapter.completeOpenCheckoutSession(
 					stripPrefix(session.id),
 					nowUnix(),
-					session.discount_id,
+					session.discounts.map((entry) => entry.discount_id),
 				);
 				if (!done) return null;
-				if (done.discount_id && input.discountAmount > 0) {
+				for (const entry of input.discounts) {
 					await recordCheckoutDiscountRedemption(adapter, {
-						discount_id: done.discount_id,
+						discount_id: entry.discount_id,
 						customer_id: done.customer_id,
 						subscription_id: null,
-						discount_amount: input.discountAmount,
-						discount_code_id: session.discount_code_id,
+						discount_amount: entry.amount,
+						discount_code_id: entry.discount_code_id,
 					});
 				}
 				return done;

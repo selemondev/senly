@@ -16,6 +16,7 @@ import { getEndpoints, router, toCallError } from "../api";
 import { REQUEST_ID_HEADER, requestIdFor } from "../api/middlewares/request-id";
 import { runWithAdapter } from "../context";
 import { realClock } from "../context/clock";
+import { validateDiscountStacking } from "../discounts/stack";
 import type { ApiErrorEnvelope } from "../errors";
 import { resolveStkPromptLimits } from "../payments/stk-prompt-limit";
 import { pluginIdToNamespace } from "../plugins/runtime";
@@ -280,6 +281,9 @@ export const initSenly = <Options extends SenlyOptions>(
 			`billingTimeZone "${options.billingTimeZone}" is not an IANA time zone. Set it to a name such as Africa/Nairobi or Europe/London, or remove it to use Africa/Nairobi.`,
 		);
 	}
+
+	const discountStackingProblem = validateDiscountStacking(options.discounts);
+	if (discountStackingProblem) throw new SenlyError(discountStackingProblem);
 
 	validateReminderLeadDays(options.subscriptions);
 	resolveDunningConfig(options.dunning);

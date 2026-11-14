@@ -66,6 +66,12 @@ import { stripPrefix } from "@/core/db/utils";
 import { resolveDiscountApplicability } from "@/core/discounts/applicability";
 import { assertDiscountAttachable } from "@/core/discounts/attachable";
 import { discountResponseAvailability } from "@/core/discounts/availability";
+import {
+	refuseDiscountsPastLimit,
+	resolveDiscountStacking,
+} from "@/core/discounts/stack";
+import { MAX_STACKED_DISCOUNTS_LIMIT } from "@/core/discounts/stack-limit";
+import { requestedDiscountIds } from "@/core/discounts/stored-stack";
 import type { FinalizedInvoice } from "@/core/invoices/finalize-invoice";
 import {
 	finalizeSubscriptionDraftsInTransaction,
@@ -94,6 +100,7 @@ import {
 	scheduleSubscriptionRenewal,
 } from "@/core/queue/queues/jobs";
 import type {
+	DiscountResponse,
 	EventResponse,
 	InvoiceResponse,
 	RefundResponse,
@@ -615,6 +622,7 @@ const subscriptionExample = {
 	customer_id: "cus_01923f3a-7c2e-7000-8000-000000000001",
 	payment_method_id: "pm_01923f3a-7c2e-7000-8000-000000000010",
 	discount_id: null,
+	discounts: [],
 	status: "ACTIVE",
 	items: [
 		{
@@ -737,6 +745,21 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 										discount_id: publicIdOpenApi("di", {
 											description: "A discount to apply to this subscription.",
 										}),
+										discounts: {
+											type: "array",
+											maxItems: MAX_STACKED_DISCOUNTS_LIMIT,
+											items: {
+												type: "object",
+												properties: {
+													discount_id: publicIdOpenApi("di", {
+														description: "A discount to apply.",
+													}),
+												},
+												required: ["discount_id"],
+											},
+											description:
+												"Discounts to apply, in the order they apply. Replaces discount_id and cannot be sent with it. The instance option discounts.maxStacked sets how many are accepted (default 1) and discounts.stacking sets whether they add together or only the largest applies.",
+										},
 										trial_period_days: {
 											type: "integer",
 											minimum: 0,
@@ -917,6 +940,7 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 				items,
 				payment_method_id,
 				discount_id,
+				discounts,
 				trial_period_days,
 				trial_end,
 				trial_settings,
@@ -1066,27 +1090,34 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 							}
 						}
 
-						const discount = discount_id
-							? await ctx.context.internalAdapter.findDiscountById(discount_id)
-							: null;
-
-						if (discount_id && !discount) {
-							throw new ApiError(
-								`Discount '${discount_id}' not found`,
-								"DISCOUNT_NOT_FOUND",
-								404,
-							);
-						}
-
-						if (
-							discount &&
-							discountResponseAvailability(discount, now()) === "inactive"
-						) {
-							throw new ApiError(
-								`Discount '${discount_id}' is not active`,
-								"DISCOUNT_NOT_ACTIVE",
-								400,
-							);
+						const requestedIds =
+							requestedDiscountIds({ discount_id, discounts }) ?? [];
+						refuseDiscountsPastLimit(
+							requestedIds,
+							resolveDiscountStacking(ctx.context.options),
+							discounts === undefined ? "discount_id" : "discounts",
+						);
+						const stackedDiscounts: DiscountResponse[] = [];
+						for (const requestedId of requestedIds) {
+							const discount =
+								await ctx.context.internalAdapter.findDiscountById(requestedId);
+							if (!discount) {
+								throw new ApiError(
+									`Discount '${requestedId}' not found`,
+									"DISCOUNT_NOT_FOUND",
+									404,
+								);
+							}
+							if (
+								discountResponseAvailability(discount, now()) === "inactive"
+							) {
+								throw new ApiError(
+									`Discount '${requestedId}' is not active`,
+									"DISCOUNT_NOT_ACTIVE",
+									400,
+								);
+							}
+							stackedDiscounts.push(discount);
 						}
 
 						idempotency = await claimRouteIdempotencyKey<SubscriptionResponse>(
@@ -1100,11 +1131,11 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 						}
 						const claimed = idempotency;
 
-						if (discount_id && discount) {
+						for (const discount of stackedDiscounts) {
 							const applicability = await resolveDiscountApplicability(
 								ctx.context.adapter,
 								{
-									discount_id,
+									discount_id: discount.id,
 									customer_id,
 									items: prices.map((price) => ({
 										price_id: price.id,
@@ -1141,6 +1172,7 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 											items,
 											payment_method_id: effectivePaymentMethodId,
 											discount_id,
+											discounts,
 											trial_period_days,
 											trial_end,
 											trial_settings,
@@ -1387,8 +1419,9 @@ const changesSubscription = (
 	return (
 		(data.payment_method_id !== undefined &&
 			idKey(data.payment_method_id) !== idKey(current.payment_method_id)) ||
-		(data.discount_id !== undefined &&
-			idKey(data.discount_id) !== idKey(current.discount_id)) ||
+		(requestedDiscountIds(data) !== undefined &&
+			requestedDiscountIds(data)?.map(idKey).join(",") !==
+				current.discounts.map((entry) => idKey(entry.discount_id)).join(",")) ||
 		(data.cancel_at_period_end === true &&
 			(!current.cancel_at_period_end || current.canceled_at === null)) ||
 		(data.cancel_at_period_end === false &&
@@ -1465,6 +1498,21 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 											nullable: true,
 											description: "Pass null to remove the discount.",
 										}),
+										discounts: {
+											type: "array",
+											maxItems: MAX_STACKED_DISCOUNTS_LIMIT,
+											items: {
+												type: "object",
+												properties: {
+													discount_id: publicIdOpenApi("di", {
+														description: "A discount to apply.",
+													}),
+												},
+												required: ["discount_id"],
+											},
+											description:
+												"Replaces the subscription's discounts, in the order they apply. Pass an empty array to remove every discount. Cannot be sent with discount_id.",
+										},
 										cancel_at_period_end: {
 											type: "boolean",
 										},
@@ -1638,6 +1686,7 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 				items,
 				payment_method_id,
 				discount_id,
+				discounts,
 				cancel_at_period_end,
 				collection_method,
 				days_until_due,
@@ -1813,8 +1862,10 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 					}
 				}
 
-				if (discount_id !== undefined) {
+				const requestedIds = requestedDiscountIds({ discount_id, discounts });
+				if (requestedIds !== undefined) {
 					previousAttributes.discount_id = existing.discount_id;
+					previousAttributes.discounts = existing.discounts;
 				}
 
 				const customer = await ctx.context.internalAdapter.findCustomerById(
@@ -1834,13 +1885,20 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 						customer.test_clock_id,
 					),
 					async () => {
-						if (discount_id !== undefined && discount_id !== null) {
+						if (requestedIds !== undefined) {
+							refuseDiscountsPastLimit(
+								requestedIds,
+								resolveDiscountStacking(ctx.context.options),
+								discounts === undefined ? "discount_id" : "discounts",
+							);
+						}
+						for (const requestedId of requestedIds ?? []) {
 							const discount =
-								await ctx.context.internalAdapter.findDiscountById(discount_id);
+								await ctx.context.internalAdapter.findDiscountById(requestedId);
 
 							if (!discount) {
 								throw new ApiError(
-									`Discount '${discount_id}' not found`,
+									`Discount '${requestedId}' not found`,
 									"DISCOUNT_NOT_FOUND",
 									404,
 								);
@@ -1850,7 +1908,7 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 								discountResponseAvailability(discount, now()) === "inactive"
 							) {
 								throw new ApiError(
-									`Discount '${discount_id}' is not active`,
+									`Discount '${requestedId}' is not active`,
 									"DISCOUNT_NOT_ACTIVE",
 									400,
 								);
@@ -1859,7 +1917,7 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 							const applicability = await resolveDiscountApplicability(
 								ctx.context.adapter,
 								{
-									discount_id,
+									discount_id: requestedId,
 									customer_id: existing.customer_id,
 									items:
 										items !== undefined
@@ -1883,8 +1941,10 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 							}
 
 							if (
-								stripPrefix(discount_id) !==
-								stripPrefix(existing.discount_id ?? "")
+								!existing.discounts.some(
+									(entry) =>
+										stripPrefix(entry.discount_id) === stripPrefix(requestedId),
+								)
 							) {
 								await assertDiscountAttachable(
 									ctx.context.internalAdapter,
@@ -1990,6 +2050,7 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 										items,
 										payment_method_id: effectivePaymentMethodId,
 										discount_id,
+										discounts,
 										cancel_at_period_end,
 										collection_method,
 										days_until_due,

@@ -458,6 +458,14 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		"Attach a different discount for this customer, or send the request without discount_id.",
 		"Do not resend this discount_id for this customer; send the request without discount_id or with a different discount.",
 	),
+	DISCOUNT_STACK_LIMIT_EXCEEDED: refusal(
+		"Send at most `error.context.max_stacked` discounts, or raise discounts.maxStacked in createSenly.",
+		"Do not resend this list; send at most context.max_stacked discounts.",
+	),
+	DISCOUNT_DUPLICATE: refusal(
+		"List each discount once.",
+		"Send the request again with each discount_id listed once.",
+	),
 	CUSTOMER_BALANCE_INSUFFICIENT: refusal(
 		"Debit at most `error.context.balance`.",
 		"Do not resend this amount; debit at most context.balance minor units, the customer's current balance.",

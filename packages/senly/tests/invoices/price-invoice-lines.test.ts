@@ -1,10 +1,10 @@
 import { describe, expect, test } from "vitest";
 
 import {
-	calculateDiscountAmount,
 	priceInvoiceLines,
 	type InvoicePricingLine,
 } from "@/core/db/adapters/internal-adapter";
+import { calculateDiscountAmount } from "@/core/discounts/stack";
 import type { LineTaxCalculator } from "@/core/ledger/tax-allocation";
 
 const line = (

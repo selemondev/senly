@@ -6,6 +6,7 @@ import defu from "defu";
 import { queueAfterTransactionHook } from "@/core/context/transaction";
 import { createInternalAdapter } from "@/core/db/adapters/internal-adapter";
 import { getTables } from "@/core/db/get-tables";
+import { resolveDiscountStacking } from "@/core/discounts/stack";
 import { enqueueInvoicePaidEmail } from "@/core/invoices/paid-email";
 import { lineTaxCalculator } from "@/core/ledger/tax-allocation";
 import { queuePluginLifecycleHookForEvent } from "@/core/plugins/lifecycle";
@@ -256,6 +257,7 @@ export const createPaymentContext = async <Options extends SenlyOptions>(
 			finalizationGraceMs: resolveFinalizationGraceMs(options.metering),
 			calculateLineTax: lineTaxCalculator(options),
 			licenseKeySecret: options.secret,
+			discountStacking: resolveDiscountStacking(options),
 		},
 	);
 

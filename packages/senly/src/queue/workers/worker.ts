@@ -2178,27 +2178,27 @@ const settlePaymentCallback = async (
 								),
 								data.payment_intent_id,
 							);
-							const chargedDiscountAmount =
+							const chargedDiscounts =
 								checkoutSession.mode === CheckoutSessionMode.PAYMENT
-									? (chargeSnapshot?.discount_amount ?? 0)
-									: 0;
-							const chargedDiscountId =
-								chargedDiscountAmount > 0
-									? (chargeSnapshot?.discount_id ?? checkoutSession.discount_id)
-									: null;
-							const chargedDiscountCodeId =
-								chargedDiscountId === checkoutSession.discount_id
-									? checkoutSession.discount_code_id
-									: null;
-							if (chargedDiscountId) {
+									? (chargeSnapshot?.discounts ?? [])
+									: [];
+							if (chargedDiscounts.length > 0) {
 								await internalAdapter.lockCustomer(
 									stripPrefix(checkoutSession.customer_id),
 								);
-								const claimed = await claimCheckoutDiscount(adapter, {
-									discount_id: chargedDiscountId,
-									customer_id: checkoutSession.customer_id,
-									discount_code_id: chargedDiscountCodeId,
-								});
+								let claimed = true;
+								for (const entry of [...chargedDiscounts].sort((a, b) =>
+									stripPrefix(a.discount_id).localeCompare(
+										stripPrefix(b.discount_id),
+									),
+								)) {
+									claimed = await claimCheckoutDiscount(adapter, {
+										discount_id: entry.discount_id,
+										customer_id: checkoutSession.customer_id,
+										discount_code_id: entry.discount_code_id,
+									});
+									if (!claimed) break;
+								}
 								if (!claimed) {
 									const expired = await internalAdapter.expireCheckoutSession(
 										stripPrefix(checkoutSession.id),
@@ -2226,14 +2226,16 @@ const settlePaymentCallback = async (
 									stripPrefix(checkoutSession.id),
 									completedAt,
 								);
-							if (completed && chargedDiscountId) {
-								await recordCheckoutDiscountRedemption(adapter, {
-									discount_id: chargedDiscountId,
-									customer_id: completed.customer_id,
-									subscription_id: null,
-									discount_amount: chargedDiscountAmount,
-									discount_code_id: chargedDiscountCodeId,
-								});
+							if (completed) {
+								for (const entry of chargedDiscounts) {
+									await recordCheckoutDiscountRedemption(adapter, {
+										discount_id: entry.discount_id,
+										customer_id: completed.customer_id,
+										subscription_id: null,
+										discount_amount: entry.amount,
+										discount_code_id: entry.discount_code_id,
+									});
+								}
 							}
 							return completed;
 						},

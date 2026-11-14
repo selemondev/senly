@@ -5,6 +5,7 @@ import {
 } from "@senly/shared";
 import * as z from "zod";
 
+import { MAX_STACKED_DISCOUNTS_LIMIT } from "@/core/discounts/stack-limit";
 import { metadataSchema } from "@/core/utils/metadata";
 import { publicIdSchema } from "@/core/utils/public-id";
 
@@ -65,7 +66,7 @@ export const CheckoutSessionCreateRequestSchema = z
 		expires_in_minutes: z.number().int().min(5).max(10080).optional(),
 		discounts: z
 			.array(z.object({ discount_id: DiscountIdSchema }))
-			.max(1)
+			.max(MAX_STACKED_DISCOUNTS_LIMIT)
 			.optional(),
 	})
 	.refine(
@@ -115,6 +116,16 @@ export const CheckoutSessionResponseSchema = z.object({
 	payment_link_id: PaymentLinkIdSchema.nullable(),
 	discount_id: DiscountIdSchema.nullable(),
 	discount_code_id: publicIdSchema("dc").nullable(),
+	discounts: z
+		.array(
+			z.object({
+				discount_id: DiscountIdSchema,
+				discount_code_id: publicIdSchema("dc").nullable(),
+			}),
+		)
+		.describe(
+			"Every discount on the session, in the order they apply. The first entry is discount_id.",
+		),
 	allow_promotion_codes: z.boolean(),
 	trial_period_days: z.number().int().nullable(),
 	test_clock_id: TestClockIdSchema.nullable(),
@@ -162,6 +173,7 @@ export const CheckoutSessionPublicResponseSchema =
 		metadata: true,
 		discount_id: true,
 		discount_code_id: true,
+		discounts: true,
 		payment_link_id: true,
 		line_items: true,
 	}).extend({
@@ -192,6 +204,24 @@ export const CheckoutSessionPublicResponseSchema =
 			.describe(
 				"Amount the payment charges: amount_subtotal minus amount_discount plus amount_tax, in minor units.",
 			),
+		discounts: z
+			.array(
+				z.object({
+					code: z.string(),
+					name: z.string().nullable(),
+					type: z.enum(["PERCENTAGE", "FIXED_AMOUNT"]),
+					value: z.number(),
+					amount: z
+						.number()
+						.int()
+						.describe(
+							"What the discount takes off the session, in minor units.",
+						),
+				}),
+			)
+			.describe(
+				"Every discount applied to the session, in the order they apply.",
+			),
 		discount: z
 			.object({
 				code: z.string(),
@@ -200,7 +230,7 @@ export const CheckoutSessionPublicResponseSchema =
 				value: z.number(),
 			})
 			.nullable()
-			.describe("The discount applied to the session, or null."),
+			.describe("The first discount applied to the session, or null."),
 		payment: CheckoutSessionPublicPaymentSchema.nullable(),
 	});
 

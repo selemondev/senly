@@ -49,6 +49,7 @@ export const checkoutSessionSchema: any = pgTable(
 		paymentLinkId: uuid("payment_link_id"),
 		discountId: uuid("discount_id"),
 		discountCodeId: uuid("discount_code_id"),
+		additionalDiscounts: jsonb("additional_discounts").notNull().default([]),
 		allowPromotionCodes: boolean("allow_promotion_codes")
 			.notNull()
 			.default(false),
