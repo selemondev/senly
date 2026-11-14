@@ -86,6 +86,7 @@ import {
 	productDetailSchema,
 	productListSchema,
 	productSummarySchema,
+	ledgerFindingDetailSchema,
 	ledgerFindingListSchema,
 	providerCallbackDetailSchema,
 	providerCallbackListSchema,
@@ -210,6 +211,7 @@ import type {
 	ProductListQueryInput,
 	ProductSummary,
 	ProductUpdateInput,
+	LedgerFindingDetail,
 	LedgerFindingList,
 	LedgerFindingListQueryInput,
 	ProviderCallbackDetail,
@@ -340,6 +342,10 @@ export type DomainClient = {
 		query: LedgerFindingListQueryInput,
 		signal?: AbortSignal,
 	): Promise<LedgerFindingList>;
+	getLedgerFinding(
+		id: string,
+		signal?: AbortSignal,
+	): Promise<LedgerFindingDetail>;
 	creditReceipt(
 		id: string,
 		input: ReceiptCreditInput,
@@ -906,6 +912,12 @@ export const createDomainClient = (
 				signal,
 			);
 		},
+		getLedgerFinding: (id, signal) =>
+			request(
+				`${DOMAIN_LANE_BASE}/ledger-findings/${encodeURIComponent(id)}`,
+				ledgerFindingDetailSchema,
+				signal,
+			),
 		creditReceipt: (id, input, signal) =>
 			request(
 				`${DOMAIN_LANE_BASE}/receipts/${encodeURIComponent(id)}/credit`,

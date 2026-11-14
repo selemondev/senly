@@ -134,6 +134,7 @@ import type {
 	ProductList,
 	ProductListQueryInput,
 	ProductSummary,
+	LedgerFindingDetail,
 	LedgerFindingList,
 	LedgerFindingListQueryInput,
 	ProviderCallbackDetail,
@@ -210,6 +211,7 @@ import {
 	readPrices,
 	readProductDetail,
 	readProducts,
+	readLedgerFindingDetail,
 	readLedgerFindings,
 	readProviderCallbackDetail,
 	readProviderCallbacks,
@@ -377,6 +379,7 @@ export type DomainLane = {
 	listLedgerFindings(
 		query: LedgerFindingListQueryInput,
 	): Promise<LedgerFindingList>;
+	getLedgerFinding(findingId: string): Promise<LedgerFindingDetail>;
 	creditReceipt(receiptId: string, input: unknown): Promise<ReceiptDetail>;
 	creditPaymentIntentBalance(intentId: string): Promise<PaymentIntentDetail>;
 	listPaymentMethods(
@@ -766,6 +769,8 @@ export const createDomainLane = (input: {
 			}
 			return run((ctx) => readLedgerFindings(ctx, parsed.data));
 		},
+		getLedgerFinding: (findingId) =>
+			run((ctx) => readLedgerFindingDetail(ctx, findingId)),
 		creditReceipt: async (receiptId, payload) =>
 			creditReceipt(callables(), receiptId, payload, (id) =>
 				run((ctx) => readReceiptDetail(ctx, id)),
@@ -1222,6 +1227,7 @@ const RECEIPT_DETAIL_PATH = `${RECEIPTS_PATH}/${ID_SEGMENT}`;
 const CALLBACKS_PATH = `${DOMAIN_LANE_BASE}/callbacks`;
 const CALLBACK_DETAIL_PATH = `${CALLBACKS_PATH}/${ID_SEGMENT}`;
 const LEDGER_FINDINGS_PATH = `${DOMAIN_LANE_BASE}/ledger-findings`;
+const LEDGER_FINDING_DETAIL_PATH = `${LEDGER_FINDINGS_PATH}/${ID_SEGMENT}`;
 const RECEIPT_CREDIT_PATH = `${RECEIPT_DETAIL_PATH}/credit`;
 const PAYMENT_METHODS_PATH = `${DOMAIN_LANE_BASE}/payment-methods`;
 const PAYMENT_METHOD_DETAIL_PATH = `${PAYMENT_METHODS_PATH}/${ID_SEGMENT}`;
@@ -1584,6 +1590,15 @@ export const domainRoutes = (lane: DomainLane): DomainRoute[] => [
 				url,
 				"the finding query could not be parsed.",
 				(query) => lane.listLedgerFindings(query),
+			),
+	},
+	{
+		method: "GET",
+		op: "ledger_findings.get",
+		path: LEDGER_FINDING_DETAIL_PATH,
+		handle: (url) =>
+			byId(LEDGER_FINDINGS_PATH, url, "ledger finding", (id) =>
+				lane.getLedgerFinding(id),
 			),
 	},
 	{

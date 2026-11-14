@@ -46,6 +46,7 @@ export const domainErrorCodeSchema = z.enum([
 	"unknown_transaction",
 	"unknown_receipt",
 	"unknown_provider_callback",
+	"unknown_ledger_finding",
 	"unknown_payment_method",
 	"unknown_benefit",
 	"unknown_benefit_grant",
@@ -1624,6 +1625,13 @@ export const ledgerFindingListSchema = z.object({
 	hasMore: z.boolean(),
 });
 export type LedgerFindingList = z.infer<typeof ledgerFindingListSchema>;
+
+export const ledgerFindingDetailSchema = z.object({
+	finding: ledgerFindingSummarySchema.extend({
+		resolvedAt: z.string().nullable(),
+	}),
+});
+export type LedgerFindingDetail = z.infer<typeof ledgerFindingDetailSchema>;
 
 export const ledgerFindingListQuerySchema = z
 	.object({
@@ -4086,6 +4094,7 @@ export const domainOpSchema = z.enum([
 	"provider_callbacks.list",
 	"provider_callbacks.get",
 	"ledger_findings.list",
+	"ledger_findings.get",
 	"receipts.credit",
 	"payment_methods.list",
 	"payment_methods.get",

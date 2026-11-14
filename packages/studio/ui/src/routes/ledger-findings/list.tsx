@@ -1,5 +1,5 @@
 import { Button } from "@senly/ui/button";
-import { getRouteApi } from "@tanstack/react-router";
+import { getRouteApi, Link } from "@tanstack/react-router";
 import { RefreshCw } from "lucide-react";
 import { useMemo } from "react";
 import type { ReactElement } from "react";
@@ -40,7 +40,16 @@ const FINDING_COLUMNS: ReadonlyArray<DomainColumn<LedgerFindingSummary>> = [
 		header: "Detected",
 		kind: "datetime",
 		priority: 1,
-		cell: (finding) => <TimeCell iso={finding.detectedAt} />,
+		cell: (finding) => (
+			<Link
+				to="/ledger-findings/$id"
+				params={{ id: finding.id }}
+				state={{ from: "list" }}
+				className="domain-rows__link"
+			>
+				<TimeCell iso={finding.detectedAt} />
+			</Link>
+		),
 	},
 	{
 		id: "invariant",
