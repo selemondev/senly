@@ -25,6 +25,8 @@ export const paymentLinkCreateRequestSchema = z.object({
 	}),
 	allow_promotion_codes: z.boolean().optional(),
 	trial_period_days: z.number().int().min(1).max(730).optional(),
+	purchase_limit: z.number().int().min(1).max(1_000_000).optional(),
+	ends_at: z.number().int().min(0).max(253_402_300_799).optional(),
 	test_clock_id: publicIdSchema("clock").optional(),
 	metadata: metadataSchema.optional(),
 });
@@ -77,6 +79,8 @@ export const paymentLinkResponseSchema = z.object({
 	cancel_url: RedirectPathSchema,
 	allow_promotion_codes: z.boolean(),
 	trial_period_days: z.number().int().nullable(),
+	purchase_limit: z.number().int().nullable(),
+	ends_at: z.number().int().nullable(),
 	test_clock_id: publicIdSchema("clock").nullable(),
 	metadata: metadataSchema,
 	created_at: z.number().int(),

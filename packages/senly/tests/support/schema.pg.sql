@@ -866,6 +866,8 @@ create table "payment_links" (
   "url" varchar(2048) collate pg_catalog.ucs_basic not null,
   "allow_promotion_codes" boolean not null default false,
   "trial_period_days" integer,
+  "purchase_limit" integer,
+  "ends_at" timestamp(6) with time zone,
   "metadata" jsonb,
   "test_clock_id" uuid,
   "created_at" timestamp(6) with time zone not null default statement_timestamp(),

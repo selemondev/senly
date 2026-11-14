@@ -38,6 +38,12 @@ export const paymentLinkSchema: any = pgTable(
 			.notNull()
 			.default(false),
 		trialPeriodDays: integer("trial_period_days"),
+		purchaseLimit: integer("purchase_limit"),
+		endsAt: timestamp("ends_at", {
+			precision: 6,
+			withTimezone: true,
+			mode: "date",
+		}),
 		metadata: jsonb("metadata"),
 		testClockId: uuid("test_clock_id"),
 		createdAt: timestamp("created_at", {

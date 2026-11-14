@@ -34,6 +34,7 @@ import {
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { replayedBody } from "@/core/api/utils/route-idempotency";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
+import { realClock } from "@/core/context/clock";
 import {
 	claimIdempotencyRecord,
 	completeIdempotencyRecord,
@@ -92,6 +93,8 @@ const paymentLinkExample = {
 	cancel_url: "/checkout/cancel",
 	allow_promotion_codes: false,
 	trial_period_days: null,
+	purchase_limit: null,
+	ends_at: null,
 	test_clock_id: null,
 	metadata: {},
 	created_at: 1756290000,
@@ -160,6 +163,8 @@ const paymentLinkSchemaOpenApi: BetterCallOpenAPISchema = {
 		cancel_url: { type: "string", example: "/checkout/cancel" },
 		allow_promotion_codes: { type: "boolean" },
 		trial_period_days: { type: "integer", nullable: true },
+		purchase_limit: { type: "integer", nullable: true },
+		ends_at: { type: "integer", nullable: true },
 		test_clock_id: publicIdOpenApi("clock", { nullable: true }),
 		metadata: { type: "object" },
 		created_at: { type: "integer" },
@@ -177,6 +182,8 @@ const paymentLinkSchemaOpenApi: BetterCallOpenAPISchema = {
 		"cancel_url",
 		"allow_promotion_codes",
 		"trial_period_days",
+		"purchase_limit",
+		"ends_at",
 		"test_clock_id",
 		"metadata",
 		"created_at",
@@ -314,6 +321,18 @@ export const createPaymentLink = (rateLimiter: RateLimiters) =>
 											description:
 												"Free trial days on subscriptions the link starts. SUBSCRIPTION links only.",
 										},
+										purchase_limit: {
+											type: "integer",
+											minimum: 1,
+											maximum: 1000000,
+											description:
+												"Places the link sells. A session that is complete, or open and unexpired, holds one place. A link with every place held refuses new sessions with 409 PAYMENT_LINK_SOLD_OUT.",
+										},
+										ends_at: {
+											type: "integer",
+											description:
+												"Unix seconds after which the link refuses new sessions with 409 PAYMENT_LINK_ENDED. Must be in the future.",
+										},
 										test_clock_id: publicIdOpenApi("clock"),
 										metadata: {
 											type: "object",
@@ -397,6 +416,8 @@ export const createPaymentLink = (rateLimiter: RateLimiters) =>
 				checkout: body.checkout,
 				allow_promotion_codes: body.allow_promotion_codes ?? false,
 				trial_period_days: body.trial_period_days ?? null,
+				purchase_limit: body.purchase_limit ?? null,
+				ends_at: body.ends_at ?? null,
 				test_clock_id: body.test_clock_id ?? null,
 				metadata: body.metadata ?? null,
 			});
@@ -470,6 +491,18 @@ export const createPaymentLink = (rateLimiter: RateLimiters) =>
 				);
 			}
 
+			if (
+				body.ends_at !== undefined &&
+				body.ends_at * 1000 <= realClock.now().getTime()
+			) {
+				throw new ApiError(
+					"ends_at must be a time in the future.",
+					"VALIDATION_ERROR",
+					400,
+					{ param: "ends_at" },
+				);
+			}
+
 			const token = generatePublicToken(PAYMENT_LINK_TOKEN_PREFIX);
 			const url = buildCheckoutSessionUrl(
 				normalizeCheckoutBaseUrl(body.checkout.base_url),
@@ -513,6 +546,11 @@ export const createPaymentLink = (rateLimiter: RateLimiters) =>
 							url,
 							allow_promotion_codes: body.allow_promotion_codes ?? false,
 							trial_period_days: body.trial_period_days ?? null,
+							purchase_limit: body.purchase_limit ?? null,
+							ends_at:
+								body.ends_at === undefined
+									? null
+									: new Date(body.ends_at * 1000),
 							test_clock_id: body.test_clock_id ?? null,
 							metadata: body.metadata ?? {},
 						}),
@@ -1127,9 +1165,14 @@ export const createPaymentLinkSession = (rateLimiter: RateLimiters) =>
 								"TEST_CLOCKS_DISABLED",
 							],
 						),
-						"409": errorResponse("Payment link is inactive", [
-							"PAYMENT_LINK_INACTIVE",
-						]),
+						"409": errorResponse(
+							"Payment link is inactive, past its end date, or sold out",
+							[
+								"PAYMENT_LINK_INACTIVE",
+								"PAYMENT_LINK_ENDED",
+								"PAYMENT_LINK_SOLD_OUT",
+							],
+						),
 						"415": unsupportedMediaTypeResponse,
 						"429": rateLimitResponse,
 						"500": transactionalInternalErrorResponse,
@@ -1148,6 +1191,13 @@ export const createPaymentLinkSession = (rateLimiter: RateLimiters) =>
 				throw new ApiError(
 					"This payment link is inactive and opens no new checkout sessions.",
 					"PAYMENT_LINK_INACTIVE",
+					409,
+				);
+			}
+			if (link.ends_at && link.ends_at.getTime() <= realClock.now().getTime()) {
+				throw new ApiError(
+					"This payment link is past its end date and opens no new checkout sessions.",
+					"PAYMENT_LINK_ENDED",
 					409,
 				);
 			}
