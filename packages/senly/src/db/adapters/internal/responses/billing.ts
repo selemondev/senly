@@ -1,4 +1,4 @@
-import { SeatStatus } from "@senly/shared";
+import type { SeatStatus } from "@senly/shared";
 
 import { INVOICE_LINE_PAGE } from "@/core/db/adapters/internal/adapter-constants";
 import { testClockRef } from "@/core/db/adapters/internal/adapter-shared";

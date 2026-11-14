@@ -1,9 +1,6 @@
 import { ApiError } from "@senly/errors";
-import {
-	PluginHookDeliveryStatus,
-	WebHookStatus,
-	WebHookTrigger,
-} from "@senly/shared";
+import type { WebHookTrigger } from "@senly/shared";
+import { PluginHookDeliveryStatus, WebHookStatus } from "@senly/shared";
 
 import { realClock } from "@/core/context/clock";
 import type { AdapterContext } from "@/core/db/adapters/internal/adapter-context";
