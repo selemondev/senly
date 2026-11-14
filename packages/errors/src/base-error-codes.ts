@@ -194,6 +194,8 @@ export const SENLY_BASE_ERROR_CODES = defineErrorCodes({
 		"This test clock is already advancing. Wait for test_clock.ready, then advance again.",
 	TEST_CLOCK_ADVANCE_TOO_FAR:
 		"This advance covers more than two billing periods. Advance to the latest allowed time, then advance again.",
+	TEST_CLOCK_NO_NEXT_EVENT:
+		"No billing event is due on this test clock before the latest allowed advance time. Create or change a subscription, or advance to a time.",
 	TEST_CLOCK_CUSTOMER_LIMIT:
 		"A test clock holds at most 100 customers. Create another clock for more.",
 	TEST_CLOCK_CUSTOMER_IMMUTABLE:

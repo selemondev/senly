@@ -61,7 +61,7 @@ export type TestClockAdvanceDeps = Pick<
 
 const STATUS_CHECK_MAX_ATTEMPTS = 3;
 
-const eventRowId = (event: TestClockDueEvent): string => {
+export const eventRowId = (event: TestClockDueEvent): string => {
 	switch (event.type) {
 		case "renewal":
 		case "reminder":

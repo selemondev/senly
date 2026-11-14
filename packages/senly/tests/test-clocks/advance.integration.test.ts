@@ -294,6 +294,42 @@ describe.skipIf(unavailable !== null)(
 			expect(await clockEvents(clock.id, "test_clock.ready")).toHaveLength(1);
 		}, 120_000);
 
+		it("advances to the next renewal and stops, twice in a row", async () => {
+			const { clock, priceId } = await seedClock();
+			const subscription = await subscribe(clock, priceId);
+
+			const first = await senly.testClocks.advanceAndWait(clock.id, {
+				next_event: true,
+				timeoutMs: 90_000,
+			});
+			expect(first).toMatchObject({
+				status: "READY",
+				frozen_time: FEB_1.getTime() / 1000,
+			});
+			expect(
+				(await invoicesFor(subscription.id)).map((row) =>
+					row.period_start.toISOString(),
+				),
+			).not.toContain(MAR_1.toISOString());
+
+			const second = await senly.testClocks.advanceAndWait(clock.id, {
+				next_event: true,
+				timeoutMs: 90_000,
+			});
+			expect(second).toMatchObject({
+				status: "READY",
+				frozen_time: MAR_1.getTime() / 1000,
+			});
+		}, 240_000);
+
+		it("refuses an advance to the next event when nothing is due", async () => {
+			const { clock } = await seedClock();
+
+			await expect(
+				senly.testClocks.advance({ id: clock.id, next_event: true }),
+			).rejects.toMatchObject({ errorCode: "TEST_CLOCK_NO_NEXT_EVENT" });
+		});
+
 		it("runs events in time order across subscriptions", async () => {
 			const { clock, priceId } = await seedClock();
 			const renewing = await subscribe(clock, priceId);

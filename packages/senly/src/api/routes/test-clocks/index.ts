@@ -4,6 +4,7 @@ import {
 	TEST_CLOCK_OUTCOMES,
 	TestClockAccountNotOnClockError,
 	TestClockAdvanceTooFarError,
+	TestClockNoNextEventError,
 	TestClockAdvancingError,
 	TestClockNotFoundError,
 	TestClocksDisabledError,
@@ -72,6 +73,7 @@ import {
 	runTestClockDeletionEffects,
 } from "@/core/test-clocks";
 import { settleTestClock } from "@/core/test-clocks/events";
+import { findNextBillingEvent } from "@/core/test-clocks/next-event";
 import type { PaymentContext, TestClockResponse } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
 
@@ -588,7 +590,7 @@ export const advanceTestClock = (r: RateLimiters) =>
 					summary: "Advance a test clock",
 					tags: ["Test Clocks"],
 					description:
-						"Start moving the clock to `to` (unix seconds). Returns the clock as ADVANCING; `test_clock.ready` fires when the worker finishes. One advance covers at most two billing periods of the shortest subscription on the clock, or two years without subscriptions. An ADVANCING clock that has not changed for 60 seconds and has no advance job queued turns FAILED with cause TEST_CLOCK_ADVANCE_LOST, and the new advance starts from the clock's current time.",
+						"Start moving the clock to `to` (unix seconds), or to its next billing event with `next_event: true`; send one of the two. An advance to the next event moves the clock to the earliest due renewal, trial end, resume, incomplete-subscription expiry, dunning retry or invoice finalization, runs it and stops; reminders and payment status checks run on the way but never end the advance. Returns the clock as ADVANCING; `test_clock.ready` fires when the worker finishes. One advance to a time covers at most two billing periods of the shortest subscription on the clock, or two years without subscriptions; an advance to the next event looks for an event inside the same span. An ADVANCING clock that has not changed for 60 seconds and has no advance job queued turns FAILED with cause TEST_CLOCK_ADVANCE_LOST, and the new advance starts from the clock's current time.",
 					responses: {
 						...responses("Test clock advancing"),
 						"400": {
@@ -631,6 +633,7 @@ export const advanceTestClock = (r: RateLimiters) =>
 								"application/json": {
 									schema: errorSchema("invalid_request_error", [
 										"TEST_CLOCK_ADVANCING",
+										"TEST_CLOCK_NO_NEXT_EVENT",
 									]),
 								},
 							},
@@ -650,7 +653,7 @@ export const advanceTestClock = (r: RateLimiters) =>
 				ctx.context,
 				await requireClock(ctx.context, ctx.params.id),
 			);
-			const { to } = ctx.body;
+			const requested = ctx.body.to;
 			if (clock.status === TestClockStatus.ADVANCING) {
 				throw new TestClockAdvancingError({
 					testClockId: clock.id,
@@ -658,11 +661,11 @@ export const advanceTestClock = (r: RateLimiters) =>
 					advanceTarget: clock.advance_target as number,
 				});
 			}
-			if (to <= clock.frozen_time) {
+			if (requested !== undefined && requested <= clock.frozen_time) {
 				throw new TestClockTimeBackwardsError({
 					testClockId: clock.id,
 					frozenTime: clock.frozen_time,
-					requestedTo: to,
+					requestedTo: requested,
 				});
 			}
 			const allowed = latestAllowedAdvance({
@@ -673,13 +676,34 @@ export const advanceTestClock = (r: RateLimiters) =>
 				}),
 			});
 			const latestAllowedTo = Math.floor(allowed.at.getTime() / 1000);
-			if (to > latestAllowedTo) {
-				throw new TestClockAdvanceTooFarError({
-					testClockId: clock.id,
-					requestedTo: to,
-					latestAllowedTo,
-					limit: allowed.limit,
-				});
+			let to: number;
+			if (requested === undefined) {
+				const next = await findNextBillingEvent(
+					ctx.context,
+					clock.id,
+					new Date(latestAllowedTo * 1000),
+				);
+				if (!next) {
+					throw new TestClockNoNextEventError({
+						testClockId: clock.id,
+						frozenTime: clock.frozen_time,
+						searchedTo: latestAllowedTo,
+					});
+				}
+				to = Math.max(
+					Math.ceil(next.at.getTime() / 1000),
+					clock.frozen_time + 1,
+				);
+			} else {
+				if (requested > latestAllowedTo) {
+					throw new TestClockAdvanceTooFarError({
+						testClockId: clock.id,
+						requestedTo: requested,
+						latestAllowedTo,
+						limit: allowed.limit,
+					});
+				}
+				to = requested;
 			}
 
 			const queues = ctx.context.internalQueues;

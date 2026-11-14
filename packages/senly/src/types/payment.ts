@@ -19,7 +19,7 @@ export type SenlyCallOptions = {
 
 export type TestClockAdvanceAndWait = (
 	id: string,
-	input: { to: number; timeoutMs?: number },
+	input: ({ to: number } | { next_event: true }) & { timeoutMs?: number },
 ) => Promise<TestClockResponse>;
 type FieldInput<I, O> = {
 	[K in keyof I]: unknown extends I[K]
@@ -78,7 +78,7 @@ export type Payment<Options extends SenlyOptions = SenlyOptions> = {
 	close: () => Promise<void>;
 } & FlattenEndpoint<SenlyEndpointTree> & {
 		testClocks: {
-			/** Advances the clock and resolves once it is READY; throws TEST_CLOCK_ADVANCE_FAILED when the advance fails or its job is lost, and TEST_CLOCK_WAIT_TIMEOUT when the clock is still advancing after `timeoutMs`. */
+			/** Advances the clock to `to`, or to its next billing event with `next_event: true`, and resolves once it is READY; throws TEST_CLOCK_ADVANCE_FAILED when the advance fails or its job is lost, and TEST_CLOCK_WAIT_TIMEOUT when the clock is still advancing after `timeoutMs`. */
 			advanceAndWait: TestClockAdvanceAndWait;
 		};
 	} & PluginNamespacesFromPlugins<Options["plugins"]>;

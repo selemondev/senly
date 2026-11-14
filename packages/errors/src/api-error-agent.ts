@@ -1531,6 +1531,10 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		"Advance to context.latest_allowed_to first, then advance again.",
 		"Advance to context.latest_allowed_to, then send another advance to the later time.",
 	),
+	TEST_CLOCK_NO_NEXT_EVENT: refusal(
+		"Create a subscription on the clock, or advance with to set to a time.",
+		"Do not retry as sent; the clock has no renewal, trial end or dunning retry to run before context.searched_to.",
+	),
 	TEST_CLOCK_CUSTOMER_LIMIT: refusal(
 		"Create another test clock with POST /test_clocks for more customers.",
 		"Do not retry; create another test clock with POST /test_clocks.",

@@ -22,6 +22,7 @@ import {
 	TestClockAdvancingError,
 	TestClockCustomerImmutableError,
 	TestClockCustomerLimitError,
+	TestClockNoNextEventError,
 	TestClockNotFoundError,
 	TestClocksDisabledError,
 	TestClocksNotAllowedInProductionError,
@@ -205,6 +206,19 @@ describe("test clock errors", () => {
 				limit: "two_years",
 			},
 			"This advance covers more than two years. Advance to the latest allowed time, then advance again.",
+		],
+		[
+			"TestClockNoNextEventError",
+			() =>
+				new TestClockNoNextEventError({
+					testClockId: "clock_1",
+					frozenTime: 100,
+					searchedTo: 150,
+				}),
+			"TEST_CLOCK_NO_NEXT_EVENT",
+			409,
+			{ test_clock_id: "clock_1", frozen_time: 100, searched_to: 150 },
+			"No billing event is due on this test clock before the latest allowed advance time. Create or change a subscription, or advance to a time.",
 		],
 		[
 			"TestClockCustomerLimitError",

@@ -456,6 +456,51 @@ describe("clock advance", () => {
 		expect(app.requests).toEqual([]);
 	});
 
+	it("sends next_event for --next-event without reading the clock first", async () => {
+		app = await clockApp(() => [
+			200,
+			clock({ status: "ADVANCING", advance_target: FROZEN + 30 * DAY }),
+		]);
+
+		const result = await run(
+			"advance",
+			"clock_1",
+			"--next-event",
+			"--url",
+			app.url,
+			"--json",
+		);
+
+		expect(result.code).toBe(0);
+		expect(routes(app)).toEqual([
+			"POST /api/billing/test_clocks/clock_1/advance",
+		]);
+		expect(app.requests[0]?.body).toEqual({ next_event: true });
+	});
+
+	it.each([[["--next-event", "--to", "30d"]], [[]]])(
+		"rejects %j as a usage error before calling the app",
+		async (flags) => {
+			app = await clockApp(() => [200, clock()]);
+
+			const result = await run(
+				"advance",
+				"clock_1",
+				...flags,
+				"--url",
+				app.url,
+				"--json",
+			);
+
+			expect(result.code).toBe(2);
+			expect(stderrJson(result)).toMatchObject({
+				reason: "invalid_arguments",
+				data: { options: ["to", "next-event"] },
+			});
+			expect(app.requests).toEqual([]);
+		},
+	);
+
 	it("exits 1 with a fix that advances to the latest allowed time when the advance is too far", async () => {
 		const latest = FROZEN + 62 * DAY;
 		app = await clockApp(() => [
@@ -812,14 +857,12 @@ describe("clock advance", () => {
 		expect(app.requests).toEqual([]);
 	});
 
-	it("fails a missing --to with exit 2 naming the option", async () => {
+	it("fails a missing --to and --next-event with exit 2 naming both options", async () => {
 		const result = await run("advance", "clock_1");
 
 		expect(result.code).toBe(2);
 		expect(result.stdout).toBe("");
-		expect(result.stderr).toContain(
-			"Missing --to for npx @senly/cli clock advance.",
-		);
+		expect(result.stderr).toContain("Send --to or --next-event");
 	});
 
 	it("fails a missing clock id with exit 2 naming the argument", async () => {
