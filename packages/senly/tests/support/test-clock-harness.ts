@@ -76,7 +76,7 @@ export interface TestClockApp {
 		method: string,
 		path: string,
 		body?: unknown,
-		idempotencyKey?: string,
+		idempotencyKey?: string | null,
 	) => Promise<ApiResult<T>>;
 	clock: (name?: string, at?: Date) => Promise<TestClockResponse>;
 	customer: (clockId: string, phone: string) => Promise<CustomerResponse>;
@@ -142,14 +142,16 @@ export const createTestClockApp = async ({
 		method: string,
 		path: string,
 		body?: unknown,
-		idempotencyKey?: string,
+		idempotencyKey?: string | null,
 	): Promise<ApiResult<T>> => {
 		const response = await senly.handler(
 			new Request(`${BASE_URL}/api/billing${path}`, {
 				method,
 				headers: {
 					"content-type": "application/json",
-					"idempotency-key": idempotencyKey ?? crypto.randomUUID(),
+					...(idempotencyKey !== null && {
+						"idempotency-key": idempotencyKey ?? crypto.randomUUID(),
+					}),
 					authorization: `Bearer ${tunnelEventsToken(SECRET)}`,
 				},
 				...(body !== undefined && { body: JSON.stringify(body) }),
