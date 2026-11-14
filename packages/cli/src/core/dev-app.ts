@@ -195,7 +195,7 @@ export const apiErrorAgent = (body: unknown): AgentGuidance | undefined => {
 	return agent as AgentGuidance;
 };
 
-const isTunnelStatus = (value: unknown): value is TunnelStatus => {
+export const isTunnelStatus = (value: unknown): value is TunnelStatus => {
 	if (typeof value !== "object" || value === null || !("state" in value))
 		return false;
 	switch (value.state) {

@@ -778,7 +778,7 @@ describe("doctor", () => {
 			);
 		};
 
-		it("passes when the token can edit Workers scripts", async () => {
+		it("tests the token permission before asking the app for the tunnel state", async () => {
 			await withKeys();
 			const calls: unknown[] = [];
 
@@ -796,12 +796,10 @@ describe("doctor", () => {
 			);
 
 			expect(calls).toEqual([{ accountId: "acct1", apiToken: "tok" }]);
-			expect(check).toEqual({
-				id: "tunnel",
-				status: "pass",
-				message:
-					"Tunnel keys are set and the token can edit Workers scripts and read tunnels",
-			});
+			expect(check.status).toBe("warn");
+			expect(check.message).toContain(
+				"The Cloudflare token can edit Workers scripts and read tunnels, but the tunnel state is unknown",
+			);
 		});
 
 		it("fails and names the missing permission", async () => {
@@ -877,6 +875,137 @@ describe("doctor", () => {
 			expect(check.status).toBe("warn");
 			expect(check.message).toContain("status 429");
 			expect(check.fix).not.toContain("reachable");
+		});
+	});
+
+	describe("tunnel state", () => {
+		const tunnelApp = async (
+			body: Record<string, string> | null,
+			status = 200,
+		): Promise<string[]> => {
+			const paths: string[] = [];
+			const server = createServer((req, res) => {
+				paths.push(`${req.method} ${req.url}`);
+				res.statusCode = status;
+				res.setHeader("content-type", "application/json");
+				res.end(body === null ? "" : JSON.stringify(body));
+			});
+			servers.push(server);
+			await once(server.listen(0, "127.0.0.1"), "listening");
+			// SAFETY: listen(port, host) binds TCP, so address() is an AddressInfo.
+			const { port } = server.address() as AddressInfo;
+			await billing(
+				`{ baseURL: "http://127.0.0.1:${port}", plugins: [{ id: "tunnel" }] }`,
+			);
+			await put(
+				".env",
+				[
+					"SENLY_TUNNEL_CLOUDFLARE_ACCOUNT_ID=acct1",
+					"SENLY_TUNNEL_CLOUDFLARE_TOKEN=tok",
+					"SENLY_TUNNEL_CLOUDFLARE_HOSTNAME=dev.acme.com",
+				].join("\n"),
+			);
+			return paths;
+		};
+
+		const tunnelCheck = async (): Promise<Check> =>
+			byId(
+				await runChecks({
+					cwd: dir,
+					deps: { checkTunnelPermission: async () => ({ status: "granted" }) },
+				}),
+				"tunnel",
+			);
+
+		it("passes and shows the public address when the tunnel is connected", async () => {
+			const paths = await tunnelApp({
+				state: "connected",
+				url: "https://dev.acme.com",
+				workerName: "senly-tunnel",
+				hostname: "dev.acme.com",
+			});
+
+			const check = await tunnelCheck();
+
+			expect(check).toEqual({
+				id: "tunnel",
+				status: "pass",
+				message: "Tunnel connected at https://dev.acme.com",
+			});
+			expect(paths.some((path) => path.endsWith("/tunnel/status"))).toBe(true);
+		});
+
+		it("fails with the app's error message when the tunnel is in error", async () => {
+			await tunnelApp({
+				state: "error",
+				message: "Cloudflare refused the Worker upload: script too large",
+			});
+
+			const check = await tunnelCheck();
+
+			expect(check.status).toBe("fail");
+			expect(check.message).toBe(
+				"Tunnel failed to connect: Cloudflare refused the Worker upload: script too large",
+			);
+			expect(check.fix).toContain("restart the dev server");
+		});
+
+		it.each([
+			["connecting", "Tunnel is still connecting"],
+			["disabled", "The app reports the tunnel as off"],
+		])("warns while the app reports %s", async (state, message) => {
+			await tunnelApp({ state });
+
+			const check = await tunnelCheck();
+
+			expect(check).toMatchObject({ status: "warn", message });
+		});
+
+		it("warns with the reason when the app isn't answering", async () => {
+			await tunnelApp({ state: "connected", url: "https://dev.acme.com" });
+			await billing(
+				`{ baseURL: "${await closedPort()}", plugins: [{ id: "tunnel" }] }`,
+			);
+
+			const check = await tunnelCheck();
+
+			expect(check.status).toBe("warn");
+			expect(check.message).toContain(
+				"the app isn't answering at http://127.0.0.1:",
+			);
+			expect(check.fix).toContain("start the dev server");
+		});
+
+		it("warns when the app has no tunnel route", async () => {
+			await tunnelApp(null, 404);
+
+			const check = await tunnelCheck();
+
+			expect(check.status).toBe("warn");
+			expect(check.message).toContain("the app has no /tunnel/status route");
+		});
+
+		it("keeps the Cloudflare permission warning and adds why the app is silent", async () => {
+			await tunnelApp(null, 404);
+
+			const check = byId(
+				await runChecks({
+					cwd: dir,
+					deps: {
+						checkTunnelPermission: async () => ({
+							status: "unknown",
+							httpStatus: 503,
+							message: "Cloudflare answered with status 503.",
+						}),
+					},
+				}),
+				"tunnel",
+			);
+
+			expect(check.status).toBe("warn");
+			expect(check.message).toContain("status 503");
+			expect(check.message).toContain("Tunnel state unknown: the app has no");
+			expect(check.fix).toContain("when Cloudflare is reachable");
 		});
 	});
 

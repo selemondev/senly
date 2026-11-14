@@ -8,6 +8,7 @@ import {
 	checkWebhookEndpointSecrets,
 	findWebhookSecretProblem,
 } from "@senly/core/security";
+import type { TunnelStatus } from "@senly/machines/tunnel/tunnel.machine";
 import { diffSchema, introspect, type LiveSchema } from "@senly/schema/engine";
 
 import { type LoadedConfig, discoverConfig } from "../core/config";
@@ -16,7 +17,14 @@ import {
 	describeTarget,
 	nonLocalWarning,
 } from "../core/database-target";
-import { resolveDevApp, TUNNEL_KEYS } from "../core/dev-app";
+import {
+	callApp,
+	type DevApp,
+	isTunnelStatus,
+	readJson,
+	resolveDevApp,
+	TUNNEL_KEYS,
+} from "../core/dev-app";
 import { CliError, toCliError } from "../core/errors";
 import type { Output } from "../core/output";
 import {
@@ -479,6 +487,88 @@ const checkProviders = async (env: Env, deps: DoctorDeps): Promise<Check> => {
 	};
 };
 
+const TUNNEL_TIMEOUT_MS = 2000;
+
+type TunnelRead =
+	| { kind: "status"; status: TunnelStatus }
+	| { kind: "silent"; why: string };
+
+const readTunnelState = async (config: LoadedConfig): Promise<TunnelRead> => {
+	let app: DevApp;
+	try {
+		app = resolveDevApp(config, { url: undefined, rerun: rerun() });
+	} catch (error) {
+		return { kind: "silent", why: describeError(error) };
+	}
+	let response: Response;
+	try {
+		response = await callApp(app, "/tunnel/status", {
+			signal: AbortSignal.timeout(TUNNEL_TIMEOUT_MS),
+		});
+	} catch (error) {
+		return {
+			kind: "silent",
+			why:
+				error instanceof CliError
+					? `the app isn't answering at ${app.origin}`
+					: `the app at ${app.origin} gave no answer within ${TUNNEL_TIMEOUT_MS / 1000}s`,
+		};
+	}
+	const body = await readJson(response);
+	if (response.status === 404)
+		return { kind: "silent", why: "the app has no /tunnel/status route" };
+	if (!response.ok || !isTunnelStatus(body)) {
+		return {
+			kind: "silent",
+			why: `${app.apiURL}/tunnel/status answered ${response.status} without a tunnel state`,
+		};
+	}
+	return { kind: "status", status: body };
+};
+
+const tunnelFromApp = (read: TunnelRead, before: Check | string): Check => {
+	if (read.kind === "silent") {
+		if (typeof before === "string") {
+			return {
+				id: "tunnel",
+				status: "warn",
+				message: `${before}, but the tunnel state is unknown: ${read.why}`,
+				fix: `start the dev server, then rerun ${rerun()}`,
+			};
+		}
+		return {
+			...before,
+			message: `${before.message}. Tunnel state unknown: ${read.why}`,
+		};
+	}
+	const { status } = read;
+	switch (status.state) {
+		case "connected":
+			return pass("tunnel", `Tunnel connected at ${plain(status.url)}`);
+		case "error":
+			return {
+				id: "tunnel",
+				status: "fail",
+				message: `Tunnel failed to connect: ${plain(status.message)}`,
+				fix: `check the SENLY_TUNNEL_CLOUDFLARE_* keys in .env, restart the dev server, then rerun ${rerun()}`,
+			};
+		case "connecting":
+			return {
+				id: "tunnel",
+				status: "warn",
+				message: "Tunnel is still connecting",
+				fix: `wait a few seconds, then rerun ${rerun()}`,
+			};
+		case "disabled":
+			return {
+				id: "tunnel",
+				status: "warn",
+				message: "The app reports the tunnel as off",
+				fix: `restart the dev server so it reads the tunnel keys, then rerun ${rerun()}`,
+			};
+	}
+};
+
 const checkTunnel = async (
 	env: Env,
 	config: LoadedConfig,
@@ -529,7 +619,7 @@ const checkTunnel = async (
 		}
 		const unreachable =
 			permission.httpStatus === 0 || permission.httpStatus >= 500;
-		return {
+		const permissionWarning: Check = {
 			id: "tunnel",
 			status: "warn",
 			message: `Tunnel keys are set, but the Cloudflare permissions were not tested: ${permission.message}`,
@@ -537,10 +627,11 @@ const checkTunnel = async (
 				? `rerun ${rerun()} when Cloudflare is reachable`
 				: `rerun ${rerun()}. If this repeats, check SENLY_TUNNEL_CLOUDFLARE_TOKEN and SENLY_TUNNEL_CLOUDFLARE_ACCOUNT_ID in .env`,
 		};
+		return tunnelFromApp(await readTunnelState(config), permissionWarning);
 	}
-	return pass(
-		"tunnel",
-		"Tunnel keys are set and the token can edit Workers scripts and read tunnels",
+	return tunnelFromApp(
+		await readTunnelState(config),
+		"The Cloudflare token can edit Workers scripts and read tunnels",
 	);
 };
 
