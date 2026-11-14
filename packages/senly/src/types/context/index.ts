@@ -2041,6 +2041,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 	findAgentQuoteById(quote_id: string): Promise<AgentQuoteRecord | null>;
 	acceptOpenAgentQuote(quote_id: string): Promise<AgentQuoteRecord | null>;
 	expireOpenAgentQuote(quote_id: string): Promise<AgentQuoteRecord | null>;
+	cancelOpenAgentQuote(quote_id: string): Promise<AgentQuoteRecord | null>;
 	listAgentQuotes(
 		limit?: number,
 		starting_after?: string,

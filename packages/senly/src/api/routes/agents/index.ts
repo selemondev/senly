@@ -21,6 +21,7 @@ import {
 import { expireAgentOrder as expireAgentOrderWithAudit } from "@/core/agents/order-expiry";
 import {
 	AGENT_ORDER_APPROVE_SOURCES,
+	AGENT_ORDER_CANCEL_SOURCES,
 	AGENT_ORDER_COMPLETE_SOURCES,
 	AGENT_ORDER_CREATE_CHECKOUT_SOURCES,
 	AGENT_ORDER_EXPIRE_SOURCES,
@@ -28,6 +29,7 @@ import {
 	agentOrderApprovalWindowElapsed,
 	canCreateAgentCheckoutSession,
 	getAgentApprovalUpdate,
+	getCanceledAgentOrderUpdate,
 	getCheckoutCreatedAgentOrderUpdate,
 	getCompletedAgentOrderUpdate,
 	getInitialAgentOrderState,
@@ -59,6 +61,7 @@ import {
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { getDurationMs } from "@/core/api/utils/request-timing";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
+import { expireOpenCheckoutSession } from "@/core/checkout/expire-session";
 import { nowUnix, realClock, runWithClock } from "@/core/context/clock";
 import { stripPrefix } from "@/core/db/utils";
 import { violatesConstraint } from "@/core/idempotency";
@@ -1402,6 +1405,150 @@ export const listAgentQuotes = (rateLimiter: RateLimiters) =>
 		},
 	);
 
+export const cancelAgentQuote = (rateLimiter: RateLimiters) =>
+	createPaymentEndpoint(
+		"/agents/quotes/:id/cancel",
+		{
+			method: "POST",
+			operationId: "cancelAgentQuote",
+			use: [versionMiddleware, requestIdMiddleware, rateLimiter.update],
+			params: agentQuoteRetrieveRequestSchema,
+			metadata: {
+				$Infer: { body: {} },
+				openapi: openapi({
+					summary: "Cancel an agent quote",
+					tags: ["Agents"],
+					description:
+						"Cancel an open agent quote so that no order can be placed from it. A repeated call on a canceled quote returns the quote.",
+					responses: {
+						"200": {
+							description: "Agent quote canceled",
+							headers: { ...commonHeaders },
+						},
+						"400": {
+							description: "Invalid path parameter",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema(
+										"invalid_request_error",
+										["VALIDATION_ERROR"],
+										{ includeParam: true },
+									),
+								},
+							},
+						},
+						"403": originForbiddenResponse,
+						"404": {
+							description: "Agent quote not found",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"AGENT_QUOTE_NOT_FOUND",
+									]),
+								},
+							},
+						},
+						"409": {
+							description: "The quote is no longer open",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"AGENT_QUOTE_NOT_OPEN",
+									]),
+								},
+							},
+						},
+						"429": rateLimitResponse,
+						"500": internalErrorResponse,
+						"503": serviceUnavailableResponse,
+					},
+				}),
+			},
+		},
+		async (ctx) => {
+			const startedAt = realClock.now().getTime();
+			const route = "/agents/quotes/:id/cancel";
+			const quoteId = stripPrefix(ctx.params.id);
+			const existing =
+				await ctx.context.internalAdapter.findAgentQuoteById(quoteId);
+			if (!existing) {
+				throw new ApiError(
+					`Agent quote ${ctx.params.id} not found`,
+					"AGENT_QUOTE_NOT_FOUND",
+					404,
+				);
+			}
+			if (existing.status === AgentQuoteStatus.CANCELED) {
+				return ctx.json(existing, { status: 200 });
+			}
+
+			const { result, event } = await atomicStateChange(
+				ctx.context.adapter,
+				ctx.context.internalAdapter,
+				{
+					execute: async () => {
+						const canceled =
+							await ctx.context.internalAdapter.cancelOpenAgentQuote(quoteId);
+						if (!canceled) {
+							throw new ApiError(
+								`Agent quote ${ctx.params.id} is not open`,
+								"AGENT_QUOTE_NOT_OPEN",
+								409,
+							);
+						}
+						return canceled;
+					},
+					event: (agentQuote) => ({
+						type: EventsEnum.AGENT_QUOTE_UPDATED,
+						data: {
+							agent_quote: agentQuote,
+							previous_attributes: { status: existing.status },
+						},
+						object_type: "agent_quote",
+						object_id: quoteId,
+						api_version: ctx.context.version,
+						request_id: ctx.context.requestId,
+						idempotency_key: generateEventIdempotencyKey(
+							EventsEnum.AGENT_QUOTE_UPDATED,
+							`${quoteId}:canceled`,
+						),
+					}),
+					afterEvent: async ({ result: canceled, event }) => {
+						await createAgentAuditLog(ctx, {
+							action: AuditAction.UPDATE,
+							object_type: "agent_quote",
+							object_id: canceled.id,
+							changes: { before: existing, after: canceled },
+							api_version: event.api_version,
+						});
+					},
+				},
+			);
+
+			await runPostCommitEffects(ctx, {
+				event,
+				scope: "agent.quote.cancel",
+				task: async () => {
+					emitEvent(ctx.context, {
+						type: "agent_quote.updated",
+						data: buildEventData({
+							domain: "agent_quote",
+							action: "updated",
+							resource: result,
+							request: getAgentRequestMeta(ctx, route, startedAt, 200),
+							apiEvent: getAgentApiEventMeta(event),
+						}),
+					});
+				},
+			});
+
+			return ctx.json(result, { status: 200 });
+		},
+	);
+
 export const createAgentOrder = (rateLimiter: RateLimiters) =>
 	createPaymentEndpoint(
 		"/agents/orders",
@@ -2529,6 +2676,255 @@ export const rejectAgentOrder = (rateLimiter: RateLimiters) =>
 					await runPostCommitEffects(ctx, {
 						event,
 						scope: "agent.order.reject",
+						task: async () => {
+							emitEvent(ctx.context, {
+								type: "agent_order.updated",
+								data: buildEventData({
+									domain: "agent_order",
+									action: "updated",
+									resource: result,
+									request: getAgentRequestMeta(ctx, route, startedAt, 200),
+									apiEvent: getAgentApiEventMeta(event),
+								}),
+							});
+						},
+					});
+
+					return ctx.json(result, { status: 200 });
+				},
+			);
+		},
+	);
+
+export const cancelAgentOrder = (rateLimiter: RateLimiters) =>
+	createPaymentEndpoint(
+		"/agents/orders/:id/cancel",
+		{
+			method: "POST",
+			operationId: "cancelAgentOrder",
+			use: [versionMiddleware, requestIdMiddleware, rateLimiter.update],
+			params: agentOrderRetrieveRequestSchema,
+			metadata: {
+				$Infer: { body: {} },
+				openapi: openapi({
+					summary: "Cancel an agent order",
+					tags: ["Agents"],
+					description:
+						"Cancel an approved agent order or an order with an open checkout session before the buyer pays. A canceled order refuses new checkout sessions and its open checkout session expires. A repeated call on a canceled order returns the order.",
+					responses: {
+						"200": {
+							description: "Agent order canceled",
+							headers: { ...commonHeaders },
+						},
+						"400": {
+							description: "Invalid path parameter",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema(
+										"invalid_request_error",
+										["VALIDATION_ERROR"],
+										{ includeParam: true },
+									),
+								},
+							},
+						},
+						"403": originForbiddenResponse,
+						"404": {
+							description: "Agent order not found",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"AGENT_ORDER_NOT_FOUND",
+									]),
+								},
+							},
+						},
+						"409": {
+							description:
+								"The order is not in a cancelable status, its approval expired, or its payment is in progress or complete",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"AGENT_ORDER_APPROVAL_EXPIRED",
+										"AGENT_ORDER_CANCELLATION_NOT_ALLOWED",
+										"AGENT_ORDER_INVALID_STATE_TRANSITION",
+										"AGENT_ORDER_PAYMENT_IN_PROGRESS",
+									]),
+								},
+							},
+						},
+						"429": rateLimitResponse,
+						"500": internalErrorResponse,
+						"503": serviceUnavailableResponse,
+					},
+				}),
+			},
+		},
+		async (ctx) => {
+			const startedAt = realClock.now().getTime();
+			const route = "/agents/orders/:id/cancel";
+			const orderId = stripPrefix(ctx.params.id);
+			const existing =
+				await ctx.context.internalAdapter.findAgentOrderById(orderId);
+			if (!existing) {
+				throw new ApiError(
+					`Agent order ${ctx.params.id} not found`,
+					"AGENT_ORDER_NOT_FOUND",
+					404,
+				);
+			}
+			return await runWithClock(
+				await resolveCustomerClock(
+					ctx.context.internalAdapter,
+					stripPrefix(existing.customer_id),
+				),
+				async () => {
+					if (existing.status === AgentOrderStatus.CANCELED) {
+						return ctx.json(existing, { status: 200 });
+					}
+					if (
+						AGENT_ORDER_EXPIRE_SOURCES.includes(existing.status) &&
+						agentOrderApprovalWindowElapsed(existing)
+					) {
+						await expireAgentOrder(ctx, existing);
+						throw new ApiError(
+							`Agent order ${ctx.params.id} approval window has expired`,
+							"AGENT_ORDER_APPROVAL_EXPIRED",
+							409,
+						);
+					}
+					if (!AGENT_ORDER_CANCEL_SOURCES.includes(existing.status)) {
+						throw new ApiError(
+							`Agent order ${ctx.params.id} cannot be canceled in status ${existing.status}`,
+							"AGENT_ORDER_CANCELLATION_NOT_ALLOWED",
+							409,
+						);
+					}
+
+					const sessionId = existing.checkout_session_id
+						? stripPrefix(existing.checkout_session_id)
+						: null;
+					const openSession = sessionId
+						? await ctx.context.internalAdapter.findCheckoutSessionById(
+								sessionId,
+							)
+						: null;
+					if (openSession?.status === CheckoutSessionStatus.COMPLETE) {
+						throw new ApiError(
+							`Agent order ${ctx.params.id} is already paid`,
+							"AGENT_ORDER_CANCELLATION_NOT_ALLOWED",
+							409,
+						);
+					}
+					if (sessionId && openSession?.status === CheckoutSessionStatus.OPEN) {
+						try {
+							await expireOpenCheckoutSession(
+								ctx.context,
+								sessionId,
+								AuditActor.API,
+							);
+						} catch (error) {
+							if (
+								error instanceof ApiError &&
+								error.errorCode === "PAYMENT_IN_PROGRESS"
+							) {
+								throw new ApiError(
+									`Agent order ${ctx.params.id} has a payment in progress and cannot be canceled`,
+									"AGENT_ORDER_PAYMENT_IN_PROGRESS",
+									409,
+								);
+							}
+							if (
+								!(
+									error instanceof ApiError &&
+									error.errorCode === "SESSION_NOT_OPEN"
+								)
+							) {
+								throw error;
+							}
+						}
+					}
+
+					const { result, event } = await atomicStateChange(
+						ctx.context.adapter,
+						ctx.context.internalAdapter,
+						{
+							execute: async () => {
+								const lockedOrder =
+									await ctx.context.internalAdapter.updateAgentOrderIfStatus(
+										orderId,
+										[existing.status],
+										{ status: existing.status },
+									);
+								if (!lockedOrder) {
+									throw new ApiError(
+										`Agent order ${ctx.params.id} changed before cancellation`,
+										"AGENT_ORDER_CANCELLATION_NOT_ALLOWED",
+										409,
+									);
+								}
+								const currentSession =
+									await ctx.context.internalAdapter.findCheckoutSessionByAgentOrderId(
+										orderId,
+									);
+								if (
+									currentSession &&
+									currentSession.status !== CheckoutSessionStatus.EXPIRED
+								) {
+									throw new ApiError(
+										`Agent order ${ctx.params.id} has a checkout session that is not expired`,
+										"AGENT_ORDER_CANCELLATION_NOT_ALLOWED",
+										409,
+									);
+								}
+								const canceled =
+									await ctx.context.internalAdapter.updateAgentOrderIfStatus(
+										orderId,
+										AGENT_ORDER_CANCEL_SOURCES,
+										getCanceledAgentOrderUpdate(lockedOrder),
+									);
+								if (!canceled) {
+									throw new ApiError(
+										`Agent order ${ctx.params.id} can no longer be canceled`,
+										"AGENT_ORDER_CANCELLATION_NOT_ALLOWED",
+										409,
+									);
+								}
+								return canceled;
+							},
+							event: (canceledOrder) => ({
+								type: EventsEnum.AGENT_ORDER_UPDATED,
+								data: {
+									agent_order: canceledOrder,
+									previous_attributes: { status: existing.status },
+								},
+								object_type: "agent_order",
+								object_id: orderId,
+								api_version: ctx.context.version,
+								request_id: ctx.context.requestId,
+								idempotency_key: generateEventIdempotencyKey(
+									EventsEnum.AGENT_ORDER_UPDATED,
+									`${orderId}:canceled`,
+								),
+							}),
+							afterEvent: async ({ result: canceledOrder, event }) => {
+								await createAgentAuditLog(ctx, {
+									action: AuditAction.UPDATE,
+									object_type: "agent_order",
+									object_id: canceledOrder.id,
+									changes: { before: existing, after: canceledOrder },
+									api_version: event.api_version,
+								});
+							},
+						},
+					);
+
+					await runPostCommitEffects(ctx, {
+						event,
+						scope: "agent.order.cancel",
 						task: async () => {
 							emitEvent(ctx.context, {
 								type: "agent_order.updated",

@@ -46,6 +46,8 @@ import { toPaymentEndpoints } from "./payment-endpoints";
 import { isHiddenFromReference } from "./reference-visibility";
 import {
 	approveAgentOrder,
+	cancelAgentOrder,
+	cancelAgentQuote,
 	createAgentAuthorizationPolicy,
 	createAgentIdentity,
 	createAgentOrder,
@@ -474,6 +476,7 @@ export const createEndpointTree = (rateLimiters: RateLimiters) => {
 				create: createAgentQuote(rateLimiters),
 				retrieve: retrieveAgentQuote(rateLimiters),
 				list: listAgentQuotes(rateLimiters),
+				cancel: cancelAgentQuote(rateLimiters),
 			},
 			orders: {
 				create: createAgentOrder(rateLimiters),
@@ -481,6 +484,7 @@ export const createEndpointTree = (rateLimiters: RateLimiters) => {
 				list: listAgentOrders(rateLimiters),
 				approve: approveAgentOrder(rateLimiters),
 				reject: rejectAgentOrder(rateLimiters),
+				cancel: cancelAgentOrder(rateLimiters),
 				listApprovals: listAgentOrderApprovals(rateLimiters),
 				createCheckoutSession: createAgentOrderCheckoutSession(rateLimiters),
 			},

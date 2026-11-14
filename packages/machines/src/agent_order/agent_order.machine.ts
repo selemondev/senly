@@ -8,6 +8,8 @@ const APPROVAL_RECORDED =
 const REJECTED = "a human reviewer rejects the order with a reason";
 const EXPIRED =
 	"an approve, reject or checkout request arrives after the approval window closes";
+const CANCELED =
+	"the merchant cancels the order before the buyer pays, which expires its open checkout session";
 const CHECKOUT_CREATED =
 	"the agent opens a checkout session and payment intent for the order";
 const CHECKOUT_REPLACED =
@@ -49,6 +51,7 @@ export const agentOrderMachine = setup({
 					description: CHECKOUT_CREATED,
 				},
 				REJECT: { target: AgentOrderStatus.REJECTED, description: REJECTED },
+				CANCEL: { target: AgentOrderStatus.CANCELED, description: CANCELED },
 				EXPIRE: { target: AgentOrderStatus.EXPIRED, description: EXPIRED },
 			},
 		},
@@ -62,6 +65,7 @@ export const agentOrderMachine = setup({
 					target: AgentOrderStatus.COMPLETED,
 					description: COMPLETED,
 				},
+				CANCEL: { target: AgentOrderStatus.CANCELED, description: CANCELED },
 			},
 		},
 		[AgentOrderStatus.COMPLETED]: {
@@ -82,6 +86,7 @@ export const agentOrderMachine = setup({
 export type AgentOrderEvent =
 	| { type: "APPROVE"; quorumReached?: boolean }
 	| { type: "REJECT" }
+	| { type: "CANCEL" }
 	| { type: "EXPIRE" }
 	| { type: "CREATE_CHECKOUT" }
 	| { type: "COMPLETE" };

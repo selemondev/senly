@@ -1443,6 +1443,10 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		"Reject only orders in REQUIRES_APPROVAL or APPROVED.",
 		"/agents/orders/:id",
 	),
+	AGENT_ORDER_CANCELLATION_NOT_ALLOWED: settled(
+		"Cancel only orders in APPROVED or CHECKOUT_CREATED.",
+		"/agents/orders/:id",
+	),
 	AGENT_ORDER_NOT_APPROVED: refusal(
 		"Approve the order with POST /agents/orders/:id/approve before creating its checkout session.",
 		"Do not retry until GET /agents/orders/:id shows status APPROVED.",

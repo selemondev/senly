@@ -41,10 +41,12 @@ describe("transitionAgentQuote", () => {
 		}
 	});
 
-	it("never enters CANCELED", () => {
-		const targets = agentQuoteLifecycle
-			.graph()
-			.states.flatMap((state) => state.on.map((edge) => edge.target));
-		expect(targets).not.toContain(AgentQuoteStatus.CANCELED);
+	it("cancels an open quote", () => {
+		expect(
+			transitionAgentQuote(AgentQuoteStatus.OPEN, { type: "CANCEL" }),
+		).toBe(AgentQuoteStatus.CANCELED);
+		expect(agentQuoteLifecycle.sources({ type: "CANCEL" })).toEqual([
+			AgentQuoteStatus.OPEN,
+		]);
 	});
 });
