@@ -98,6 +98,9 @@ export type DbCreditNote = InferSelectModel<typeof schema.creditNoteSchema>;
 export type DbEmailDelivery = InferSelectModel<
 	typeof schema.emailDeliverySchema
 >;
+export type DbPluginHookDelivery = InferSelectModel<
+	typeof schema.pluginHookDeliverySchema
+>;
 export type DbLimitUsageCounter = InferSelectModel<
 	typeof schema.limitUsageCounterSchema
 >;
@@ -337,6 +340,9 @@ export type DbInvoiceLineItemInsert = InferInsertModel<
 >;
 export type DbEmailDeliveryInsert = InferInsertModel<
 	typeof schema.emailDeliverySchema
+>;
+export type DbPluginHookDeliveryInsert = InferInsertModel<
+	typeof schema.pluginHookDeliverySchema
 >;
 export type DbLimitUsageCounterInsert = InferInsertModel<
 	typeof schema.limitUsageCounterSchema

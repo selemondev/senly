@@ -1,22 +1,110 @@
-import { EventsEnum } from "@senly/shared";
+import { EventsEnum, PluginHookDeliveryStatus } from "@senly/shared";
 import { describe, expect, test, vi } from "vitest";
 
 import { runWithTransaction } from "@/core/context";
 import {
 	queuePluginLifecycleHook,
-	queuePluginLifecycleHookForEvent,
+	queuePluginLifecycleHookForEvent as queueEvent,
+	replayPluginHookDeliveries,
 } from "@/core/plugins/lifecycle";
-import type { LifecycleRecordReader } from "@/core/plugins/lifecycle";
+import type {
+	LifecycleRecordReader,
+	PluginHookDeliveryStore,
+} from "@/core/plugins/lifecycle";
 import type { ResolvedSenlyPlugin } from "@/core/plugins/link";
+import type { PluginHookDeliveryRecord } from "@/core/types/context";
 import type { DBAdapter } from "@/core/types/db/adapter";
 
-// SAFETY: the invoice hooks read only the invoice id and its customer_id.
-const records = {
-	findInvoiceById: async (id: string) => ({ id, customer_id: "cus_1" }),
-	findCustomerById: async (id: string) => ({ id }),
-	findRefundById: async () => null,
-	findPaymentIntentById: async () => null,
-} as unknown as LifecycleRecordReader;
+type StoredDelivery = PluginHookDeliveryRecord & {
+	status: PluginHookDeliveryStatus;
+	error: string | null;
+};
+
+type StoredEvent = Parameters<typeof queueEvent>[2];
+
+interface StoreKit {
+	store: LifecycleRecordReader & PluginHookDeliveryStore;
+	deliveries: StoredDelivery[];
+	events: Map<string, StoredEvent>;
+}
+
+const createStore = (): StoreKit => {
+	const deliveries: StoredDelivery[] = [];
+	const events = new Map<string, StoredEvent>();
+	let sequence = 0;
+	const store = {
+		// SAFETY: the invoice hooks read only the invoice id and its customer_id.
+		findInvoiceById: async (id: string) => ({ id, customer_id: "cus_1" }),
+		findCustomerById: async (id: string) => ({ id }),
+		findRefundById: async () => null,
+		findPaymentIntentById: async () => null,
+		findEventById: async (id: string) => events.get(id) ?? null,
+		createPluginHookDeliveries: async (
+			eventId: string,
+			entries: readonly { plugin_id: string; hook: string }[],
+		) =>
+			entries.map((entry) => {
+				const row: StoredDelivery = {
+					id: `phd_${++sequence}`,
+					event_id: eventId,
+					plugin_id: entry.plugin_id,
+					hook: entry.hook,
+					claimed_at: null,
+					status: PluginHookDeliveryStatus.PENDING,
+					error: null,
+				};
+				deliveries.push(row);
+				return { ...row };
+			}),
+		claimPluginHookDelivery: async ({
+			id,
+			claimed_at,
+		}: Pick<PluginHookDeliveryRecord, "id" | "claimed_at">) => {
+			const row = deliveries.find((entry) => entry.id === id);
+			if (
+				!row ||
+				row.status !== PluginHookDeliveryStatus.PENDING ||
+				row.claimed_at?.getTime() !== claimed_at?.getTime()
+			) {
+				return false;
+			}
+			row.claimed_at = new Date();
+			return true;
+		},
+		settlePluginHookDelivery: async (
+			id: string,
+			outcome: { status: PluginHookDeliveryStatus; error: string | null },
+		) => {
+			const row = deliveries.find((entry) => entry.id === id);
+			if (row) Object.assign(row, outcome);
+		},
+		listPendingPluginHookDeliveries: async ({
+			after,
+			limit,
+		}: {
+			after?: string;
+			limit: number;
+		}) =>
+			deliveries
+				.filter(
+					(entry) =>
+						entry.status === PluginHookDeliveryStatus.PENDING &&
+						(!after || entry.id > after),
+				)
+				.slice(0, limit)
+				.map(({ status: _status, error: _error, ...row }) => ({ ...row })),
+	} as unknown as LifecycleRecordReader & PluginHookDeliveryStore;
+	return { store, deliveries, events };
+};
+
+const records = createStore().store;
+
+let nextEventId = 0;
+const queuePluginLifecycleHookForEvent = (
+	plugins: readonly ResolvedSenlyPlugin[],
+	store: LifecycleRecordReader & PluginHookDeliveryStore,
+	event: Omit<Parameters<typeof queueEvent>[2], "id">,
+) => queueEvent(plugins, store, { ...event, id: `evt_${++nextEventId}` });
 
 const nextTurn = () => {
 	const { promise, resolve } = Promise.withResolvers<void>();
@@ -188,5 +276,174 @@ describe("plugin lifecycle bridge", () => {
 		await nextTurn();
 
 		expect(calls).toEqual([]);
+	});
+
+	describe("durable hook deliveries", () => {
+		const customerEvent = (id: string, objectId: string) => ({
+			id,
+			type: EventsEnum.CUSTOMER_CREATED,
+			object_id: objectId,
+		});
+
+		const commitThenCrash = async (
+			plugins: ResolvedSenlyPlugin[],
+			kit: StoreKit,
+			event: StoredEvent,
+		) => {
+			kit.events.set(event.id, event);
+			const adapter = {} as DBAdapter;
+			adapter.transaction = async (callback) => callback(adapter);
+			const stopped = vi
+				.spyOn(globalThis, "setImmediate")
+				.mockImplementation((() => ({})) as never);
+			try {
+				await runWithTransaction(adapter, () =>
+					queueEvent(plugins, kit.store, event),
+				);
+			} finally {
+				stopped.mockRestore();
+			}
+		};
+
+		test("records a pending delivery for each plugin when the event commits", async () => {
+			const kit = createStore();
+			const calls: string[] = [];
+
+			await commitThenCrash(
+				[resolvedPlugin(calls)],
+				kit,
+				customerEvent("evt_pending", "cus_pending"),
+			);
+
+			expect(calls).toEqual([]);
+			expect(
+				kit.deliveries.map(({ event_id, plugin_id, hook, status }) => ({
+					event_id,
+					plugin_id,
+					hook,
+					status,
+				})),
+			).toEqual([
+				{
+					event_id: "evt_pending",
+					plugin_id: "observer",
+					hook: "onCustomerCreated",
+					status: PluginHookDeliveryStatus.PENDING,
+				},
+			]);
+		});
+
+		test("runs a hook that never started after a restart, and only once", async () => {
+			const kit = createStore();
+			const calls: string[] = [];
+			await commitThenCrash(
+				[resolvedPlugin(calls)],
+				kit,
+				customerEvent("evt_restart", "cus_restart"),
+			);
+			expect(calls).toEqual([]);
+
+			const restarted = [resolvedPlugin(calls)];
+			expect(await replayPluginHookDeliveries(restarted, kit.store)).toBe(1);
+			expect(calls).toEqual(["customer:cus_restart"]);
+			expect(kit.deliveries[0]?.status).toBe(
+				PluginHookDeliveryStatus.COMPLETED,
+			);
+
+			expect(await replayPluginHookDeliveries(restarted, kit.store)).toBe(0);
+			expect(calls).toEqual(["customer:cus_restart"]);
+		});
+
+		test("never runs a hook again once it finished for the event", async () => {
+			const kit = createStore();
+			const calls: string[] = [];
+			const plugins = [resolvedPlugin(calls)];
+			const event = customerEvent("evt_done", "cus_done");
+			kit.events.set(event.id, event);
+
+			await queueEvent(plugins, kit.store, event);
+			await vi.waitFor(() => expect(calls).toEqual(["customer:cus_done"]));
+			await vi.waitFor(() =>
+				expect(kit.deliveries[0]?.status).toBe(
+					PluginHookDeliveryStatus.COMPLETED,
+				),
+			);
+
+			expect(await replayPluginHookDeliveries(plugins, kit.store)).toBe(0);
+			expect(calls).toEqual(["customer:cus_done"]);
+		});
+
+		test("marks a hook that throws as failed and does not replay it", async () => {
+			const kit = createStore();
+			const throwing = {
+				id: "thrower",
+				plugin: {
+					id: "thrower",
+					hooks: {
+						onCustomerCreated: async () => {
+							throw new Error("tax authority unreachable");
+						},
+					},
+				},
+				pluginContext: {},
+			} as unknown as ResolvedSenlyPlugin;
+			const event = customerEvent("evt_fail", "cus_fail");
+			kit.events.set(event.id, event);
+
+			await queueEvent([throwing], kit.store, event);
+			await vi.waitFor(() =>
+				expect(kit.deliveries[0]).toMatchObject({
+					status: PluginHookDeliveryStatus.FAILED,
+					error: "tax authority unreachable",
+				}),
+			);
+
+			expect(await replayPluginHookDeliveries([throwing], kit.store)).toBe(0);
+		});
+
+		test("leaves a delivery that another process claimed a moment ago", async () => {
+			const kit = createStore();
+			const calls: string[] = [];
+			await commitThenCrash(
+				[resolvedPlugin(calls)],
+				kit,
+				customerEvent("evt_leased", "cus_leased"),
+			);
+			kit.deliveries[0]!.claimed_at = new Date();
+
+			expect(
+				await replayPluginHookDeliveries([resolvedPlugin(calls)], kit.store),
+			).toBe(0);
+			expect(calls).toEqual([]);
+		});
+
+		test("replays a delivery whose claim has expired", async () => {
+			const kit = createStore();
+			const calls: string[] = [];
+			await commitThenCrash(
+				[resolvedPlugin(calls)],
+				kit,
+				customerEvent("evt_expired", "cus_expired"),
+			);
+			kit.deliveries[0]!.claimed_at = new Date(Date.now() - 10 * 60_000);
+
+			expect(
+				await replayPluginHookDeliveries([resolvedPlugin(calls)], kit.store),
+			).toBe(1);
+			expect(calls).toEqual(["customer:cus_expired"]);
+		});
+
+		test("settles a delivery as failed when its plugin no longer registers the hook", async () => {
+			const kit = createStore();
+			await commitThenCrash(
+				[resolvedPlugin([])],
+				kit,
+				customerEvent("evt_removed", "cus_removed"),
+			);
+
+			await replayPluginHookDeliveries([], kit.store);
+
+			expect(kit.deliveries[0]?.status).toBe(PluginHookDeliveryStatus.FAILED);
+		});
 	});
 });

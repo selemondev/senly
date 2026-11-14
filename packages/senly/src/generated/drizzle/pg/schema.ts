@@ -49,6 +49,7 @@ export * from "./tables/meters";
 export * from "./tables/meter-usage-rollups";
 export * from "./tables/payment-methods";
 export * from "./tables/payment-receipts";
+export * from "./tables/plugin-hook-deliveries";
 export * from "./tables/price-tiers";
 export * from "./tables/prices__products";
 export * from "./tables/product-benefits";

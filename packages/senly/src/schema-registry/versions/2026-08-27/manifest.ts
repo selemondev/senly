@@ -71,5 +71,6 @@ export default defineTableVersionManifest({
 		"email_deliveries",
 		"limit_usage_counters",
 		"limit_usage_changes",
+		"plugin_hook_deliveries",
 	],
 });

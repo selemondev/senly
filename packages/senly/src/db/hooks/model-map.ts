@@ -31,6 +31,8 @@ import type {
 	DbCreditNoteInsert,
 	DbEmailDelivery,
 	DbEmailDeliveryInsert,
+	DbPluginHookDelivery,
+	DbPluginHookDeliveryInsert,
 	DbLimitUsageChange,
 	DbLimitUsageChangeInsert,
 	DbLimitUsageCounter,
@@ -279,6 +281,11 @@ export type ModelMap = {
 		select: DbEmailDelivery;
 		insert: DbEmailDeliveryInsert;
 		update: DefaultUpdate<DbEmailDeliveryInsert>;
+	};
+	plugin_hook_deliveries: {
+		select: DbPluginHookDelivery;
+		insert: DbPluginHookDeliveryInsert;
+		update: DefaultUpdate<DbPluginHookDeliveryInsert>;
 	};
 	limit_usage_counters: {
 		select: DbLimitUsageCounter;

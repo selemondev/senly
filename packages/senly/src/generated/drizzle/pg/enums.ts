@@ -326,3 +326,9 @@ export const limitUsageOperation = pgEnum("limit_usage_operation", [
 	"add",
 	"set",
 ]);
+
+export const pluginHookDeliveryStatus = pgEnum("plugin_hook_delivery_status", [
+	"pending",
+	"completed",
+	"failed",
+]);

@@ -9,6 +9,7 @@ import { createEndpointTree } from "../api";
 import { toPaymentEndpoints } from "../api/payment-endpoints";
 import { createProviderCircuitBreakers } from "../circuit-breaker";
 import { createDarajaProvider } from "../payments/providers/daraja-provider";
+import { startPluginHookReplay } from "../plugins/lifecycle";
 import { resolveSenlyPlugins } from "../plugins/runtime";
 import { trackTunnelURL } from "../plugins/tunnel/tunnel-url";
 import type { SenlyWrappedEndpointTree } from "../plugins/types";
@@ -222,6 +223,11 @@ const startSenly = async <Options extends SenlyOptions>(
 			tracing,
 		});
 		running.own(() => shutdownWorkers(workers));
+		const stopHookReplay = startPluginHookReplay(
+			resolvedPlugins,
+			ctx.internalAdapter,
+		);
+		running.own(async () => stopHookReplay());
 
 		// Best effort, so a Redis error cannot tear down workers already running.
 		try {

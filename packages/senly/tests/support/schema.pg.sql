@@ -103,6 +103,8 @@ create type "credit_note_reason" as enum ('DUPLICATE', 'FRAUDULENT', 'ORDER_CHAN
 
 create type "email_delivery_status" as enum ('sent', 'failed');
 
+create type "plugin_hook_delivery_status" as enum ('pending', 'completed', 'failed');
+
 create type "limit_usage_operation" as enum ('add', 'set');
 
 create table "customers" (
@@ -2212,3 +2214,26 @@ create unique index "limit_usage_changes_customer_idempotency_idx" on "limit_usa
 alter table "limit_usage_counters" add constraint "limit_usage_counters_customer_id_fk" foreign key ("customer_id") references "customers" ("id") on delete restrict;
 
 alter table "limit_usage_changes" add constraint "limit_usage_changes_customer_id_fk" foreign key ("customer_id") references "customers" ("id") on delete restrict;
+
+create table "plugin_hook_deliveries" (
+  "id" uuid not null primary key,
+  "event_id" uuid not null,
+  "plugin_id" varchar(255) collate pg_catalog.ucs_basic not null,
+  "hook" varchar(64) collate pg_catalog.ucs_basic not null,
+  "status" "plugin_hook_delivery_status" not null default 'pending',
+  "claimed_at" timestamp(6) with time zone,
+  "completed_at" timestamp(6) with time zone,
+  "error" text collate pg_catalog.ucs_basic,
+  "created_at" timestamp(6) with time zone not null default statement_timestamp(),
+  "updated_at" timestamp(6) with time zone not null default statement_timestamp(),
+  constraint "senly_domain_cdecbbaa" check ("claimed_at" is null or (isfinite("claimed_at") and "claimed_at" >= '1000-01-01 00:00:00.000000+00' and "claimed_at" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "senly_domain_47c3c9ee" check ("completed_at" is null or (isfinite("completed_at") and "completed_at" >= '1000-01-01 00:00:00.000000+00' and "completed_at" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "senly_domain_d4df9add" check ("created_at" is null or (isfinite("created_at") and "created_at" >= '1000-01-01 00:00:00.000000+00' and "created_at" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "senly_domain_37551038" check ("updated_at" is null or (isfinite("updated_at") and "updated_at" >= '1000-01-01 00:00:00.000000+00' and "updated_at" <= '9999-12-31 23:59:59.499999+00'))
+);
+
+create index "plugin_hook_deliveries_status_idx" on "plugin_hook_deliveries" ("status", "created_at");
+
+create unique index "plugin_hook_deliveries_event_plugin_idx" on "plugin_hook_deliveries" ("event_id", "plugin_id");
+
+alter table "plugin_hook_deliveries" add constraint "plugin_hook_deliveries_event_fk" foreign key ("event_id") references "events" ("id") on delete restrict;
