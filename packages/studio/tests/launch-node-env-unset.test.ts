@@ -76,23 +76,21 @@ describe("launchStudio without NODE_ENV", () => {
 				'\tappName: "unset-env-real",',
 				"\tdatabase: {},",
 				"\tredis: {},",
+				"\ttrustSocketAddress: true,",
 				'\tsecret: `whsec_${Buffer.alloc(32, 7).toString("base64")}`,',
 				"} as never);",
 				"senly.$context.catch(() => {});",
 				"",
 			].join("\n"),
 		);
-		for (const name of [
-			"NODE_ENV",
-			"SENLY_URL",
-			"SENLY_WEBHOOK_SECRET",
-			"DARAJA_CONSUMER_KEY",
-			"DARAJA_CONSUMER_SECRET",
-			"DARAJA_BUSINESS_SHORT_CODE",
-			"DARAJA_PASS_KEY",
-		]) {
+		for (const name of ["NODE_ENV", "SENLY_WEBHOOK_SECRET"]) {
 			vi.stubEnv(name, undefined);
 		}
+		vi.stubEnv("SENLY_URL", "https://billing.example.test");
+		vi.stubEnv("DARAJA_CONSUMER_KEY", "consumer-key");
+		vi.stubEnv("DARAJA_CONSUMER_SECRET", "consumer-secret");
+		vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "600000");
+		vi.stubEnv("DARAJA_PASS_KEY", "pass-key");
 		const priorStudioEnv = process.env.SENLY_STUDIO;
 		const session = await launchStudio({
 			flags: parseStudioFlags(["app.ts", "--no-open"]),
