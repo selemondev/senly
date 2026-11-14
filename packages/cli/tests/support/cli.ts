@@ -2,6 +2,7 @@ import { vi } from "vitest";
 
 import type { Prompts } from "../../src/core/prompt";
 import type { CliTelemetry } from "../../src/core/telemetry";
+import type { Command } from "../../src/framework/command";
 import { main, runCli } from "../../src/main";
 
 class ExitCalled extends Error {
@@ -45,6 +46,7 @@ export interface RunOptions {
 	prompts?: Prompts;
 	telemetry?: CliTelemetry;
 	stdinInput?: boolean;
+	root?: Command;
 }
 
 export const runMain = async (
@@ -78,7 +80,7 @@ export const runMain = async (
 	const terminal = options.terminal === true;
 	let code = -1;
 	try {
-		await runCli(main, argv, {
+		await runCli(options.root ?? main, argv, {
 			telemetry: options.telemetry ?? silentTelemetry,
 			prompts: options.prompts,
 			mode: {
