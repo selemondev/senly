@@ -144,6 +144,7 @@ export default defineConfig({
 				"packages/senly/src/schema-registry/versions/*/tables/webhook-endpoints.ts",
 				"packages/senly/src/schemas/versions/*/api/webHook.schema.ts",
 				"packages/senly/tests/schemas/versions/*/api/webhook.schema.test.ts",
+				"packages/senly/tests/api/routes/webhook-endpoints/event-shape.integration.test.ts",
 				"apps/studio-fixture/src/seed.ts",
 				"packages/studio/src/lanes/domain/contract.ts",
 				"packages/studio/src/lanes/domain/read.ts",
