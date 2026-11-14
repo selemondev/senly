@@ -1,0 +1,69 @@
+import { ApiError } from "@senly/errors";
+
+import { realClock } from "@/core/context/clock";
+import { MS_PER_DAY } from "@/core/db/adapters/internal/adapter-constants";
+import { addPrefix } from "@/core/db/utils";
+import type { Where } from "@/core/types/db/adapter";
+import type { DbInvoice } from "@/core/types/db/schema/db";
+
+export const testClockRef = (testClockId: string | null | undefined) =>
+	testClockId ? addPrefix("test_clocks", testClockId) : null;
+
+export const periodEndMatches = (periodEnd: Date): Where[] => [
+	{ field: "current_period_end", value: periodEnd, operator: "gte" },
+	{
+		field: "current_period_end",
+		value: new Date(periodEnd.getTime() + 1),
+		operator: "lt",
+	},
+];
+
+export const createTimestampPair = () => {
+	const stamp = realClock.now();
+	return {
+		created_at: stamp,
+		updated_at: stamp,
+	};
+};
+
+export const invoiceIssuedAt = (invoice: DbInvoice): Date | null =>
+	invoice.test_clock_id === null ? invoice.created_at : invoice.period_start;
+
+export const earliestDue = <R extends { id: string; at: Date | null }>(
+	rows: R[],
+	notAfter: Date,
+): (R & { at: Date }) | null => {
+	let best: (R & { at: Date }) | null = null;
+	for (const entry of rows) {
+		const { id, at } = entry;
+		if (!at || at.getTime() > notAfter.getTime()) continue;
+		if (
+			!best ||
+			at.getTime() < best.at.getTime() ||
+			(at.getTime() === best.at.getTime() && id < best.id)
+		) {
+			best = { ...entry, at };
+		}
+	}
+	return best;
+};
+
+export const addDaysToDate = (from: Date, days: number): Date =>
+	new Date(from.getTime() + days * MS_PER_DAY);
+
+export const paymentMethodChanged = (
+	methodId: string,
+	action: "detached" | "deleted",
+) =>
+	new ApiError(
+		`Payment method '${addPrefix("payment_methods", methodId)}' changed before it could be ${action}; retrieve it and try again.`,
+		"PAYMENT_METHOD_CHANGED",
+		409,
+	);
+
+export const subscriptionItemGone = (itemId: string) =>
+	new ApiError(
+		`No subscription item found with id: '${addPrefix("subscription_items", itemId)}'`,
+		"SUBSCRIPTION_ITEM_NOT_FOUND",
+		404,
+	);

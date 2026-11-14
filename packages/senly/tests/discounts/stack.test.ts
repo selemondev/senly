@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 
-import { priceInvoiceLines } from "@/core/db/adapters/internal-adapter";
+import { priceInvoiceLines } from "@/core/db/adapters/internal/invoice-pricing";
 import {
 	refuseDiscountsPastLimit,
 	resolveDiscountStacking,

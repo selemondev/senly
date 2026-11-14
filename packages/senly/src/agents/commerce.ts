@@ -7,7 +7,7 @@ import {
 	Price,
 } from "@senly/shared";
 
-import { priceInvoiceLines } from "@/core/db/adapters/internal-adapter";
+import { priceInvoiceLines } from "@/core/db/adapters/internal/invoice-pricing";
 import { getAdapterOperations } from "@/core/db/hooks";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
 import { calculateLineTax, lineTaxCalculator } from "@/core/ledger";

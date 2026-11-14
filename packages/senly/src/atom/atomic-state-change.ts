@@ -1,5 +1,5 @@
 import { runWithTransaction } from "@/core/context";
-import type { CreateEventInput } from "@/core/db/adapters/internal-adapter";
+import type { CreateEventInput } from "@/core/db/adapters/internal/adapter-event-types";
 import type { InternalAdapter } from "@/core/types/context";
 import type { DBAdapter } from "@/core/types/db/adapter";
 import type { SenlyOptions } from "@/core/types/init";

@@ -1,0 +1,471 @@
+import { SeatStatus } from "@senly/shared";
+
+import { INVOICE_LINE_PAGE } from "@/core/db/adapters/internal/adapter-constants";
+import { testClockRef } from "@/core/db/adapters/internal/adapter-shared";
+import type {
+	InvoiceLineItemFinder,
+	RefundResponse,
+	UnknownRecord,
+} from "@/core/db/adapters/internal/adapter-types";
+import {
+	priceResponse,
+	storedDunning,
+} from "@/core/db/adapters/internal/responses/catalog";
+import { addPrefix, stripPrefix, toUnix } from "@/core/db/utils";
+import {
+	sessionDiscountRefs,
+	subscriptionDiscountIds,
+} from "@/core/discounts/stored-stack";
+import type {
+	InvoiceExternalReference,
+	SubscriptionSeatResponse,
+} from "@/core/schemas";
+import type { Where } from "@/core/types/db/adapter";
+import type {
+	DbCheckoutSession,
+	DbCheckoutSessionLineItem,
+	DbInvoice,
+	DbInvoiceLineItem,
+	DbPaymentIntent,
+	DbPaymentReceipt,
+	DbPrice,
+	DbRefund,
+	DbSubscription,
+	DbSubscriptionItem,
+	DbSubscriptionSeat,
+	DbTransaction,
+} from "@/core/types/db/schema/db";
+import { type Metadata, metadataSchema } from "@/core/utils/metadata";
+
+const subscriptionItemResponse = (
+	result: DbSubscriptionItem,
+	price: DbPrice,
+) => ({
+	id: addPrefix("subscription_items", result.id),
+	object: "subscription_item" as const,
+	subscription_id: addPrefix("subscriptions", result.subscription_id),
+	price: priceResponse(price),
+	meter_id: result.meter_id ? addPrefix("meters", result.meter_id) : null,
+	quantity: result.quantity,
+	metadata: result.metadata as Metadata,
+	created_at: Math.floor(result.created_at.getTime() / 1000),
+	updated_at: toUnix(result.updated_at),
+});
+
+export const subscriptionItemBasicResponse = (result: DbSubscriptionItem) => ({
+	id: addPrefix("subscription_items", result.id),
+	object: "subscription_item" as const,
+	subscription_id: addPrefix("subscriptions", result.subscription_id),
+	price_id: addPrefix("prices", result.price_id),
+	meter_id: result.meter_id ? addPrefix("meters", result.meter_id) : null,
+	quantity: result.quantity,
+	metadata: (result.metadata ?? {}) as Metadata,
+	created_at: Math.floor(result.created_at.getTime() / 1000),
+	updated_at: toUnix(result.updated_at),
+});
+
+export const subscriptionSeatResponse = (
+	result: DbSubscriptionSeat,
+): SubscriptionSeatResponse => ({
+	id: addPrefix("subscription_seats", result.id),
+	object: "subscription_seat" as const,
+	subscription_item_id: addPrefix(
+		"subscription_items",
+		result.subscription_item_id,
+	),
+	external_seat_id: result.external_seat_id,
+	status: result.status as SeatStatus,
+	assigned_at: Math.floor(result.assigned_at.getTime() / 1000),
+	revoked_at: toUnix(result.revoked_at),
+	metadata: (result.metadata ?? {}) as Metadata,
+	created_at: Math.floor(result.created_at.getTime() / 1000),
+	updated_at: toUnix(result.updated_at),
+});
+
+export const subscriptionResponse = (
+	result: DbSubscription,
+	items: DbSubscriptionItem[],
+	prices: DbPrice[],
+) => {
+	const itemResponses = items.flatMap((item) => {
+		const price = prices.find((p) => p.id === item.price_id);
+		return price ? [subscriptionItemResponse(item, price)] : [];
+	});
+
+	return {
+		id: addPrefix("subscriptions", result.id),
+		object: "subscription" as const,
+		customer_id: addPrefix("customers", result.customer_id),
+		payment_method_id: result.payment_method_id
+			? addPrefix("payment_methods", result.payment_method_id)
+			: null,
+		discount_id: result.discount_id
+			? addPrefix("discounts", result.discount_id)
+			: null,
+		discounts: subscriptionDiscountIds(result).map((id) => ({
+			discount_id: addPrefix("discounts", id),
+		})),
+		status: result.status as string,
+		items: itemResponses,
+		current_period_start: Math.floor(
+			result.current_period_start.getTime() / 1000,
+		),
+		current_period_end: Math.floor(result.current_period_end.getTime() / 1000),
+		billing_cycle_anchor: toUnix(result.billing_cycle_anchor),
+		billing_time_zone: result.billing_time_zone,
+		trial_start: toUnix(result.trial_start),
+		trial_end: toUnix(result.trial_end),
+		trial_settings: {
+			end_behavior: {
+				missing_payment_method: result.trial_missing_payment_method,
+			},
+		},
+		cancel_at_period_end: result.cancel_at_period_end,
+		canceled_at: toUnix(result.canceled_at),
+		cancel_at: toUnix(result.cancel_at),
+		collection_method: result.collection_method as string,
+		days_until_due: result.days_until_due,
+		billing_thresholds: result.billing_threshold_amount_gte
+			? { amount_gte: result.billing_threshold_amount_gte }
+			: null,
+		ended_at: toUnix(result.ended_at),
+		metadata: result.metadata as Metadata,
+		dunning: storedDunning(result.dunning),
+		paused_at: toUnix(result.paused_at),
+		resumes_at: toUnix(result.resumes_at),
+		created_at: Math.floor(result.created_at.getTime() / 1000),
+		updated_at: toUnix(result.updated_at),
+		test_clock_id: testClockRef(result.test_clock_id),
+	};
+};
+
+const invoiceResponse = (result: DbInvoice) => ({
+	id: addPrefix("invoices", result.id),
+	object: "invoice" as const,
+	number: result.number,
+	customer_id: addPrefix("customers", result.customer_id),
+	subscription_id: result.subscription_id
+		? addPrefix("subscriptions", result.subscription_id)
+		: null,
+	payment_method_id: result.payment_method_id
+		? addPrefix("payment_methods", result.payment_method_id)
+		: null,
+	payment_intent_id: result.payment_intent_id
+		? addPrefix("payment_intents", result.payment_intent_id)
+		: null,
+	status: result.status,
+	currency: result.currency,
+	subtotal: result.subtotal,
+	tax: result.tax,
+	discount: result.discount,
+	total: result.total,
+	amount_paid: result.amount_paid,
+	balance_applied: result.balance_applied,
+	amount_credited: result.amount_credited,
+	tax_credited: result.tax_credited,
+	amount_due: result.amount_due,
+	amount_remaining: result.amount_due,
+	partial_payments: result.partial_payments ?? null,
+	period_start: toUnix(result.period_start),
+	period_end: toUnix(result.period_end),
+	period: {
+		start: toUnix(result.period_start),
+		end: toUnix(result.period_end),
+	},
+	lines: [],
+	due_date: toUnix(result.due_date),
+	collection_method: result.collection_method,
+	billing_reason: result.billing_reason ?? null,
+	auto_advance: result.auto_advance,
+	attempt_count: result.attempt_count,
+	next_payment_attempt: toUnix(result.next_payment_attempt),
+	customer_name: result.customer_name,
+	customer_email: result.customer_email,
+	customer_phone: result.customer_phone,
+	description: result.description,
+	metadata: result.metadata as Metadata,
+	// SAFETY: setInvoiceExternalReference is the only writer and always stores a namespace-keyed map.
+	external_references: (result.external_references ?? {}) as Record<
+		string,
+		InvoiceExternalReference
+	>,
+	finalized_at: toUnix(result.finalized_at),
+	paid_at: toUnix(result.paid_at),
+	voided_at: toUnix(result.voided_at),
+	marked_uncollectible_at: toUnix(result.marked_uncollectible_at),
+	created_at: Math.floor(result.created_at.getTime() / 1000),
+	updated_at: toUnix(result.updated_at),
+	test_clock_id: testClockRef(result.test_clock_id),
+});
+
+export const isStorableLineItemId = (itemId: string): boolean =>
+	Number.isSafeInteger(Number(stripPrefix(itemId)));
+
+export const lineItemResponse = (result: DbInvoiceLineItem) => ({
+	id: addPrefix("invoice_line_items", result.id.toString()),
+	object: "invoice_item" as const,
+	invoice_id: addPrefix("invoices", result.invoice_id),
+	price_id: result.price_id
+		? addPrefix("prices", result.price_id)
+		: result.price_id,
+	discount_id: result.discount_id
+		? addPrefix("discounts", result.discount_id)
+		: null,
+	description: result.description,
+	quantity: result.quantity,
+	unit_amount: result.unit_amount,
+	amount: result.amount,
+	currency: result.currency,
+	discount_amount: result.discount_amount,
+	tax_amount: result.tax_amount,
+	invoice_period_start: toUnix(result.period_start),
+	invoice_period_end: toUnix(result.period_end),
+	metadata: result.metadata as Metadata,
+	created_at: Math.floor(result.created_at.getTime() / 1000),
+});
+
+const invoiceEmbeddedLineItemResponse = (result: DbInvoiceLineItem) => ({
+	id: addPrefix("invoice_line_items", result.id.toString()),
+	object: "invoice_item" as const,
+	price_id: result.price_id ? addPrefix("prices", result.price_id) : null,
+	description: result.description,
+	quantity: result.quantity,
+	unit_amount: result.unit_amount,
+	amount: result.amount,
+	currency: result.currency,
+	period: {
+		start: toUnix(result.period_start),
+		end: toUnix(result.period_end),
+	},
+	metadata: result.metadata as Metadata,
+	created_at: Math.floor(result.created_at.getTime() / 1000),
+	updated_at: null,
+});
+
+export const findAllInvoiceLines = async (
+	findManyFn: InvoiceLineItemFinder,
+	where: Where[],
+) => {
+	const lines: DbInvoiceLineItem[] = [];
+	for (let offset = 0; ; offset += INVOICE_LINE_PAGE) {
+		const page = await findManyFn("invoice_line_items", where, {
+			limit: INVOICE_LINE_PAGE,
+			offset,
+			sortBy: { field: "id", direction: "asc" },
+		});
+		lines.push(...page);
+		if (page.length < INVOICE_LINE_PAGE) return lines;
+	}
+};
+
+export const buildInvoiceResponseWithLines = async (
+	result: DbInvoice,
+	findManyFn: InvoiceLineItemFinder,
+) => {
+	const invoice = invoiceResponse(result);
+	const lineItems = await findAllInvoiceLines(findManyFn, [
+		{ field: "invoice_id", value: result.id },
+	]);
+
+	return {
+		...invoice,
+		lines: lineItems.map(invoiceEmbeddedLineItemResponse),
+	};
+};
+
+export const buildInvoiceResponsesWithLines = async (
+	results: DbInvoice[],
+	findManyFn: InvoiceLineItemFinder,
+) => {
+	if (results.length === 0) return [];
+
+	const invoiceIds = results.map((invoice) => invoice.id);
+	const lineItems = await findAllInvoiceLines(findManyFn, [
+		{ field: "invoice_id", value: invoiceIds, operator: "in" },
+	]);
+
+	const lineItemsByInvoiceId = new Map<
+		string,
+		Array<ReturnType<typeof invoiceEmbeddedLineItemResponse>>
+	>();
+
+	for (const lineItem of lineItems) {
+		const existing = lineItemsByInvoiceId.get(lineItem.invoice_id) ?? [];
+		existing.push(invoiceEmbeddedLineItemResponse(lineItem));
+		lineItemsByInvoiceId.set(lineItem.invoice_id, existing);
+	}
+
+	return results.map((result) => ({
+		...invoiceResponse(result),
+		lines: lineItemsByInvoiceId.get(result.id) ?? [],
+	}));
+};
+
+export const paymentIntentResponse = (result: DbPaymentIntent) => ({
+	id: addPrefix("payment_intents", result.id),
+	object: "payment_intent" as const,
+	amount: result.amount,
+	currency: result.currency,
+	customer_id: addPrefix("customers", result.customer_id),
+	phone_number: result.phone_number,
+	provider: result.payment_provider,
+	status: result.status,
+	subscription_id: result.subscription_id
+		? addPrefix("subscriptions", result.subscription_id)
+		: null,
+	invoice_id: result.invoice_id
+		? addPrefix("invoices", result.invoice_id)
+		: null,
+	provider_transaction_id: result.provider_transaction_id,
+	provider_metadata: result.provider_metadata,
+	idempotency_key: result.idempotency_key,
+	description: result.description,
+	last_error: result.last_error,
+	metadata: result.metadata as Metadata,
+	completed_at: toUnix(result.completed_at),
+	canceled_at: toUnix(result.canceled_at),
+	created_at: Math.floor(result.created_at.getTime() / 1000),
+	updated_at: toUnix(result.updated_at),
+	test_clock_id: testClockRef(result.test_clock_id),
+});
+
+export const refundResponse = (result: DbRefund): RefundResponse => ({
+	id: addPrefix("refunds", result.id),
+	object: "refund" as const,
+	payment_intent_id: addPrefix("payment_intents", result.payment_intent_id),
+	transaction_id: result.transaction_id
+		? addPrefix("transactions", result.transaction_id)
+		: null,
+	customer_id: addPrefix("customers", result.customer_id),
+	amount: result.amount,
+	from_balance: result.from_balance,
+	currency: result.currency,
+	reason: result.reason,
+	status: result.status,
+	provider: result.payment_provider,
+	provider_reference: result.provider_reference,
+	provider_metadata: result.provider_metadata,
+	idempotency_key: result.idempotency_key,
+	last_error: result.last_error,
+	description: result.description,
+	metadata: (result.metadata ?? {}) as Metadata,
+	succeeded_at: toUnix(result.succeeded_at),
+	failed_at: toUnix(result.failed_at),
+	canceled_at: toUnix(result.canceled_at),
+	created_at: Math.floor(result.created_at.getTime() / 1000),
+	updated_at: toUnix(result.updated_at),
+	test_clock_id: testClockRef(result.test_clock_id),
+});
+
+export const transactionResponse = (result: DbTransaction) => ({
+	id: addPrefix("transactions", result.id),
+	object: "transaction" as const,
+	customer_id: addPrefix("customers", result.customer_id),
+	payment_intent_id: addPrefix("payment_intents", result.payment_intent_id),
+	amount: result.amount,
+	type: result.type,
+	status: result.status,
+	payment_provider: result.payment_provider,
+	provider_reference: result.provider_reference,
+	provider_metadata: result.provider_metadata as UnknownRecord | null,
+	description: result.description,
+	metadata: result.metadata as Metadata,
+	created_at: Math.floor(result.created_at.getTime() / 1000),
+	updated_at: toUnix(result.updated_at),
+});
+
+export const paymentReceiptResponse = (result: DbPaymentReceipt) => ({
+	id: result.id,
+	provider: result.payment_provider,
+	provider_transaction_id: result.provider_transaction_id,
+	payment_reference: result.payment_reference,
+	amount: result.amount,
+	provider_transaction_time: result.provider_transaction_time,
+	provider_recorded_at: toUnix(result.provider_recorded_at)!,
+	receiver_account_id: result.receiver_account_id,
+	receiver_reference: result.receiver_reference,
+	account_balance_snapshot: result.account_balance_snapshot,
+	external_reference: result.external_reference,
+	payer_phone_number: result.payer_phone_number,
+	normalized_payer_phone_number: result.normalized_payer_phone_number,
+	payer_phone_number_is_masked: result.payer_phone_number_is_masked,
+	payer_first_name: result.payer_first_name,
+	payer_middle_name: result.payer_middle_name,
+	payer_last_name: result.payer_last_name,
+	matched_invoice_id: result.matched_invoice_id,
+	payment_intent_id: result.payment_intent_id,
+	transaction_record_id: result.transaction_record_id,
+	raw_payload: result.raw_payload as Record<string, unknown>,
+	created_at: toUnix(result.created_at)!,
+	updated_at: toUnix(result.updated_at)!,
+});
+
+export const checkoutSessionLineItemResponse = (
+	result: DbCheckoutSessionLineItem,
+) => ({
+	id: result.id,
+	object: "checkout_session_line_item" as const,
+	session_id: addPrefix("checkout_sessions", result.session_id),
+	price_id: addPrefix("prices", result.price_id),
+	quantity: result.quantity,
+	created_at: Math.floor(result.created_at.getTime() / 1000),
+});
+
+export const internalMetadataOf = (
+	session: DbCheckoutSession | null,
+): Metadata => {
+	const parsed = metadataSchema.safeParse(session?.internal_metadata ?? {});
+	return parsed.success ? parsed.data : {};
+};
+
+export const checkoutSessionResponse = (
+	result: DbCheckoutSession,
+	lineItems: DbCheckoutSessionLineItem[] = [],
+) => {
+	const checkoutLink = result.public_token
+		? {
+				token: result.public_token,
+				path: result.checkout_path as string,
+				url: result.checkout_url as string,
+			}
+		: null;
+
+	return {
+		id: addPrefix("checkout_sessions", result.id),
+		object: "checkout_session" as const,
+		mode: result.mode,
+		customer_id: addPrefix("customers", result.customer_id),
+		customer_email: result.customer_email,
+		public_token: result.public_token,
+		status: result.status,
+		url: result.checkout_url,
+		checkout_link: checkoutLink,
+		success_url: result.success_url,
+		cancel_url: result.cancel_url,
+		payment_intent_id: result.payment_intent_id
+			? addPrefix("payment_intents", result.payment_intent_id)
+			: null,
+		subscription_id: result.subscription_id
+			? addPrefix("subscriptions", result.subscription_id)
+			: null,
+		payment_link_id: result.payment_link_id
+			? addPrefix("payment_links", result.payment_link_id)
+			: null,
+		discount_id: result.discount_id
+			? addPrefix("discounts", result.discount_id)
+			: null,
+		discount_code_id: result.discount_code_id
+			? addPrefix("discount_codes", result.discount_code_id)
+			: null,
+		discounts: sessionDiscountRefs(result),
+		allow_promotion_codes: result.allow_promotion_codes,
+		trial_period_days: result.trial_period_days,
+		line_items: lineItems.map(checkoutSessionLineItemResponse),
+		expires_at: Math.floor(result.expires_at.getTime() / 1000),
+		completed_at: toUnix(result.completed_at),
+		metadata: result.metadata as Metadata,
+		created_at: Math.floor(result.created_at.getTime() / 1000),
+		updated_at: toUnix(result.updated_at),
+		test_clock_id: testClockRef(result.test_clock_id),
+	};
+};

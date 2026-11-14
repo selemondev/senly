@@ -37,7 +37,7 @@ import {
 	isBalanceFundingIntent,
 	runCustomerBalanceEffects,
 } from "@/core/customer-balance";
-import type { CreateEventInput } from "@/core/db/adapters/internal-adapter";
+import type { CreateEventInput } from "@/core/db/adapters/internal/adapter-event-types";
 import { getAdapterOperations } from "@/core/db/hooks";
 import { stripPrefix } from "@/core/db/utils";
 import { isUniqueConstraintViolation } from "@/core/idempotency";

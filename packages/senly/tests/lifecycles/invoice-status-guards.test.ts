@@ -2,7 +2,7 @@ import { invoiceLifecycle } from "@senly/machines/invoice/invoice.transition.mac
 import { describe, expect, test } from "vitest";
 
 import { CREDITABLE_OPEN_INVOICE_STATUSES } from "@/core/credit-notes/credit-notes";
-import { FINALIZED_SETTLEABLE_INVOICE_STATUSES } from "@/core/db/adapters/internal-adapter";
+import { FINALIZED_SETTLEABLE_INVOICE_STATUSES } from "@/core/db/adapters/internal/adapter-statuses";
 import { BULK_VOIDABLE_INVOICE_STATUSES } from "@/core/invoices/void-invoice";
 
 const expectNarrowerGuard = (
