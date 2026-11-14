@@ -550,10 +550,10 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		"api_version",
 		"an API version Senly ships, such as the latest one listed in the error message",
 	),
-	invalid_schema_version: serverFault(
+	INVALID_SCHEMA_VERSION: serverFault(
 		"Set version in createSenly to a supported API version, then restart the server.",
 	),
-	invalid_schema: serverFault(
+	INVALID_SCHEMA: serverFault(
 		"Find the request_id in the server log and report the missing schema it names to the Senly maintainers.",
 	),
 	DRIZZLE_ADAPTER_DELETE_MANY_INVALID_RESULT: serverFault(

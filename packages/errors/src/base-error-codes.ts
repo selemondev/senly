@@ -208,4 +208,284 @@ export const SENLY_BASE_ERROR_CODES = defineErrorCodes({
 		"The test clock stopped at an event that failed. See the cause, fix it, and advance again to resume.",
 	TEST_CLOCK_WAIT_TIMEOUT:
 		"The test clock was still advancing when the wait ended. Check that a worker processes the test-clock-advance queue, or wait longer.",
+	PRICE_NOT_ACTIVE: "Price is not active",
+	PRICE_NOT_QUOTABLE: "Price cannot be quoted without a fixed unit amount",
+	PRODUCT_TYPE_REQUIRED: "Product is missing a type",
+	PRICE_TYPE_MISMATCH:
+		"Agent commerce does not support mixed one-time and recurring quote items",
+	CURRENCY_MISMATCH: "Agent commerce line items must share the same currency",
+	AGENT_COMMERCE_MODE_NOT_SUPPORTED:
+		"Agent commerce currently supports one-time payment orders only",
+	AGENT_IDENTITY_NOT_FOUND: "Agent identity not found",
+	AGENT_IDENTITY_NOT_ACTIVE: "Agent identity is not active",
+	AGENT_COMMERCE_CURRENCY_NOT_SUPPORTED: "Agent commerce supports KES only",
+	AGENT_AUTHORIZATION_POLICY_REQUIRED:
+		"Agent commerce requires an authorization policy",
+	AGENT_AUTHORIZATION_POLICY_INACTIVE: "Agent authorization policy is inactive",
+	AGENT_POLICY_PROVIDER_NOT_ALLOWED:
+		"Provider is not allowed by the agent authorization policy",
+	AGENT_POLICY_MAX_AMOUNT_EXCEEDED:
+		"Agent authorization policy max amount exceeded",
+	AGENT_ORDER_INVALID_STATE_TRANSITION:
+		"Agent order cannot move to the requested status from its current status",
+	REQUEST_ORIGIN_FORBIDDEN: "Request origin is not allowed",
+	AGENT_AUTHORIZATION_POLICY_NOT_FOUND: "Agent authorization policy not found",
+	AGENT_AUTHORIZATION_POLICY_MISMATCH:
+		"Agent authorization policy does not belong to the agent identity",
+	AGENT_QUOTE_NOT_FOUND: "Agent quote not found",
+	AGENT_QUOTE_NOT_OPEN: "Agent quote is not open",
+	AGENT_QUOTE_EXPIRED: "Agent quote has expired",
+	AGENT_AUTHORIZATION_POLICY_UNAVAILABLE:
+		"Agent authorization policy is unavailable for this agent",
+	AGENT_ORDER_NOT_FOUND: "Agent order not found",
+	AGENT_ORDER_APPROVAL_EXPIRED: "Agent order approval window has expired",
+	AGENT_ORDER_APPROVAL_NOT_REQUIRED: "Agent order does not accept approvals",
+	AGENT_ORDER_REJECTION_NOT_ALLOWED:
+		"Agent order cannot be rejected in its current status",
+	AGENT_ORDER_PAYMENT_METHOD_REQUIRED:
+		"Agent order requires a payment method to create a checkout session",
+	AGENT_ORDER_NOT_APPROVED: "Agent order is not approved",
+	PAYMENT_METHOD_MISMATCH: "Payment method does not belong to the customer",
+	AGENT_ORDER_PROVIDER_MISMATCH:
+		"Payment method provider does not match the agent order provider",
+	AGENT_ORDER_PAYMENT_IN_PROGRESS:
+		"Agent order has an unsettled payment intent",
+	AGENT_ORDER_PAYMENT_ALREADY_SUCCEEDED:
+		"Agent order already has a succeeded payment intent",
+	AGENT_ORDER_PAYMENT_CANCELLATION_UNVERIFIED:
+		"Canceled payment intent may already have reached the provider",
+	AGENT_ORDER_PAYMENT_REQUIRES_CANCELLATION:
+		"Payment intent must be canceled before replacing the expired checkout session",
+	STORAGE_NOT_CONFIGURED:
+		"File downloads are not available: storage is not configured.",
+	BENEFIT_FILE_NOT_FOUND: "This file is not available.",
+	BENEFIT_FILE_FORBIDDEN: "Customer is not entitled to this file.",
+	BENEFIT_NOT_FOUND: "Benefit not found",
+	BENEFIT_NOT_FILE_DOWNLOADS:
+		"Benefit is not a FILE_DOWNLOADS benefit; files attach only to downloadable benefits",
+	UPLOAD_REQUEST_UNREADABLE: "Upload request could not be read.",
+	UNSUPPORTED_MEDIA_TYPE: "Content-Type is not allowed for this endpoint",
+	CONTENT_LENGTH_REQUIRED: "A Content-Length header is required for uploads.",
+	BENEFIT_FILE_TOO_LARGE: "File exceeds the maximum upload size.",
+	INVALID_MULTIPART_BODY:
+		"Expected a multipart/form-data upload with a `file` field.",
+	FILE_FIELD_REQUIRED: "Missing `file` field in the multipart upload.",
+	BENEFIT_SLUG_CONFLICT: "A benefit with this slug already exists",
+	BENEFIT_TYPE_IMMUTABLE: "A benefit's type cannot be changed",
+	BENEFIT_SLUG_IMMUTABLE: "A benefit's slug cannot be changed",
+	BENEFIT_INVALID_PROPERTIES:
+		"Benefit properties are invalid for the benefit type",
+	BENEFIT_HAS_ACTIVE_GRANTS: "Benefit has active grants and cannot be deleted",
+	BENEFIT_ALREADY_ATTACHED: "Benefit is already attached to this product",
+	BENEFIT_NOT_ATTACHED: "Benefit is not attached to this product",
+	CHECKOUT_SESSION_CHANGED:
+		"The checkout session's promotion code changed while the payment was starting; read the session again and pay.",
+	CHECKOUT_SESSION_TRIAL_NOT_ALLOWED:
+		"trial_period_days applies only to SUBSCRIPTION checkout sessions",
+	CHECKOUT_SESSION_CUSTOMER_REQUIRED: "payment_method_id needs customer_id",
+	LINE_ITEMS_REQUIRED: "At least one line item is required",
+	PRICE_BILLING_INTERVAL_MISMATCH:
+		"Every price in a SUBSCRIPTION checkout session needs the same billing interval",
+	CHECKOUT_SESSION_NOT_FOUND: "Checkout session not found",
+	CHECKOUT_SUBSCRIPTION_NOT_STARTABLE:
+		"The subscription this checkout session started has ended unpaid; create a new checkout session.",
+	SESSION_NOT_OPEN: "Checkout session is not open and cannot be expired",
+	DISCOUNT_NOT_APPLICABLE:
+		"This promotion code cannot be used on this checkout session.",
+	PROMOTION_CODES_NOT_ALLOWED:
+		"This checkout session does not accept promotion codes.",
+	PAYMENT_IN_PROGRESS: "A payment for this checkout session is in progress.",
+	CUSTOMER_ALREADY_EXISTS: "Customer with this ID already exists",
+	EXTERNAL_ID_ALREADY_IN_USE:
+		"This external ID is already in use by another customer",
+	CUSTOMER_HAS_ACTIVE_SUBSCRIPTIONS:
+		"Cannot delete a customer with subscriptions that have not ended. Cancel those subscriptions first.",
+	DISCOUNT_CODE_TAKEN: "A discount with this code already exists",
+	INVOICE_ITEM_NOT_FOUND: "Invoice item not found",
+	INVOICE_NOT_FINALIZED: "Invoice is a draft and has no PDF.",
+	SUBSCRIPTION_CUSTOMER_MISMATCH:
+		"Subscription does not belong to the customer",
+	INVOICE_NOT_DRAFT: "Invoice can only be updated in DRAFT status",
+	INVOICE_NO_LINE_ITEMS:
+		"Invoice has no line items. Add at least one before finalizing.",
+	NO_PAYMENT_METHOD: "Invoice has no payment method to charge",
+	PAYMENT_PROVIDER_NOT_SUPPORTED:
+		"Payment provider is not supported for invoice STK push payments",
+	LICENSE_KEY_ACTIVATION_LIMIT: "License key has reached its activation limit",
+	LICENSE_KEY_NOT_FOUND: "License key not found",
+	LICENSE_KEY_REVOKED_IMMUTABLE:
+		"License key is revoked and can no longer be modified",
+	LICENSE_KEY_ACTIVATION_NOT_FOUND: "Activation not found for this license key",
+	PAYMENT_LINK_NOT_FOUND: "This payment link is invalid.",
+	RECEIPT_NOT_AVAILABLE: "This invoice is not paid yet and has no receipt.",
+	PHONE_NUMBER_REQUIRED: "A phone number is required to initiate payment.",
+	INVOICE_CUSTOMER_MISMATCH: "Invoice belongs to another customer",
+	INVOICE_NOT_OPEN: "Invoice is not open and accepts no payments",
+	PAYMENT_AMOUNT_EXCEEDS_INVOICE_BALANCE:
+		"Payment amount exceeds the amount due on the invoice",
+	PAYMENT_INTENT_STATUS_CHANGED:
+		"Payment intent status changed before the cancellation; retry cancellation",
+	DARAJA_CALLBACK_SOURCE_IP_MISSING:
+		"Could not determine the callback source IP. Set trustedIpHeaders in createSenly to the header the proxy or tunnel writes the client IP to, or set trustSocketAddress when the server is reached without a proxy and passes its connection to billing.handler. See https://senly.app/docs/mpesa-callbacks#proxy-only-access",
+	DARAJA_CALLBACK_SOURCE_IP_FORBIDDEN: "Callback source IP is not allowed",
+	DARAJA_CALLBACK_TOKEN_INVALID: "Invalid or missing callback token",
+	PAYMENT_METHOD_ALREADY_EXISTS:
+		"A payment method with this phone number already exists for this customer",
+	PAYMENT_METHOD_DEFAULT_CONFLICT:
+		"This customer already has a default payment method",
+	PAYMENT_METHOD_ALREADY_ATTACHED:
+		"Payment method is already attached to the customer",
+	PAYMENT_METHOD_ALREADY_DETACHED: "Payment method is already detached",
+	PAYMENT_METHOD_IN_USE:
+		"Payment method is the default payment method on an active subscription and cannot be detached",
+	PRODUCT_NOT_ACTIVE: "Product is not active",
+	PRICE_ALREADY_ARCHIVED: "Price is already archived",
+	PRODUCT_NAME_TAKEN: "A product with this name already exists",
+	PRODUCT_HAS_ACTIVE_PRICES:
+		"Cannot delete an active product with active prices. Deactivate the product or all its prices first.",
+	C2B_CONFIRMATION_INVOICE_MISSING:
+		"Matched C2B confirmation is missing an invoice id.",
+	INVALID_PROVIDER_STATE_TRANSITION:
+		"Payment intent cannot be completed from its current state",
+	REFUND_REVERSAL_UNCONFIRMED:
+		"Refund failed after its reversal request reached M-PESA, and M-PESA has not yet confirmed through Transaction Status that the reversal failed",
+	REFUND_PAYMENT_RETURNED_TO_BALANCE:
+		"Payment was returned to the customer balance when its invoice was voided",
+	REFUND_PAYMENT_INTENT_NOT_SUCCEEDED:
+		"Payment intent is not SUCCEEDED and cannot be refunded",
+	REFUND_INITIATOR_NOT_CONFIGURED:
+		"Refunds of M-PESA payments need DARAJA_INITIATOR_NAME and a security credential (DARAJA_SECURITY_CREDENTIAL or DARAJA_INITIATOR_PASSWORD); neither is configured",
+	REFUND_AMOUNT_EXCEEDS_PAYMENT:
+		"Refund amount exceeds the refundable balance of the payment intent",
+	REFUND_AMOUNT_NOT_WHOLE_SHILLINGS:
+		"M-PESA reverses whole shillings only: the refund amount must be a multiple of 100, or the full refundable balance",
+	REFUND_ALREADY_IN_FLIGHT:
+		"A refund is already in flight for this payment intent",
+	REFUND_NOT_FOUND: "Refund not found",
+	REFUND_ALREADY_PROCESSING: "Refund can no longer be processed",
+	PRICE_NOT_RECURRING:
+		"Price has no recurring billing cadence. Subscription items require recurring or metered prices.",
+	SUBSCRIPTION_ITEM_HAS_USAGE:
+		"Subscription item has recorded usage and cannot be deleted",
+	MISSING_SUBSCRIPTION_ID:
+		"subscription_id is required when listing subscription items",
+	SEAT_SUBSCRIPTION_NOT_ACTIVE:
+		"Subscription is not active and cannot have seats assigned",
+	SEAT_ALREADY_ASSIGNED: "Seat is already assigned to this subscription item",
+	SEAT_NOT_FOUND: "Seat not found on this subscription item",
+	SEAT_ALREADY_REVOKED: "Seat is already revoked",
+	VALIDATION_ERROR: "The request failed validation",
+	SUBSCRIPTION_ALREADY_CANCELED: "Cannot update a canceled subscription",
+	PAYMENT_INITIATION_FAILED: "The payment prompt could not be queued.",
+	TRIAL_END_IN_PAST: "trial_end must be in the future",
+	PAYMENT_METHOD_REQUIRED:
+		"payment_method_id is required when collection_method is CHARGE_AUTOMATICALLY, the customer has no default payment method and the subscription starts without a trial",
+	DISCOUNT_NOT_ACTIVE: "Discount is not active",
+	SUBSCRIPTION_NOT_TRIALING:
+		"trial_end changes only while the subscription is TRIALING",
+	DAYS_UNTIL_DUE_REQUIRED:
+		"days_until_due is required when collection_method is SEND_INVOICE",
+	RESUMES_AT_IN_PAST: "resumes_at must be in the future",
+	WEBHOOK_DELIVERY_NOT_FOUND: "Webhook delivery not found",
+	PAYMENT_LINK_PRICE_MIX:
+		"A payment link sells either one-time prices or recurring and metered prices, not both.",
+	PAYMENT_LINK_TRIAL_NOT_ALLOWED:
+		"trial_period_days applies only to payment links with recurring or metered prices.",
+	PAYMENT_LINK_INACTIVE:
+		"This payment link is inactive and opens no new checkout sessions.",
+	USAGE_ALERT_NOT_FOUND: "Usage alert not found",
+	DATABASE_CONSTRAINT_VIOLATION: "The request violates a database constraint",
+	REQUIRED_FIELD_MISSING: "A required field is missing",
+	BENEFIT_GRANT_INVALID_PROPERTIES:
+		"Credits benefit is missing meter_slug or units",
+	BENEFIT_GRANT_METER_NOT_FOUND: "Meter for the credits benefit not found",
+	BENEFIT_PORTAL_SESSION_EXPIRED: "This benefits link has expired.",
+	BENEFIT_PORTAL_NOT_FOUND: "This benefits link is invalid.",
+	BENEFIT_PORTAL_SESSION_NOT_FOUND: "Benefit portal session not found",
+	BILLING_THRESHOLDS_NOT_SUPPORTED:
+		"billing_thresholds cannot be used with a price that uses the VOLUME pricing model",
+	USAGE_LIMIT_REACHED:
+		"A usage alert caps usage for this period and this usage was refused",
+	USAGE_ALERT_ITEM_NOT_METERED:
+		"Subscription item has no meter and takes no usage records",
+	METER_NOT_FOUND: "Meter not found",
+	PAYMENT_METHOD_CHANGED:
+		"Payment method changed before the operation finished; retrieve it and try again.",
+	INVOICE_TOTAL_NEGATIVE: "This change would make the invoice total negative.",
+	PRICE_HAS_ACTIVE_SUBSCRIPTIONS:
+		"Price is used by a subscription, so its tiers cannot change",
+	SEAT_QUANTITY_BELOW_ASSIGNED:
+		"Quantity is below the seats assigned to this subscription item",
+	SUBSCRIPTION_USAGE_INVOICE_PENDING:
+		"The usage of the period before the last billing interval switch is not billed yet; switch the billing interval again after it is billed",
+	SUBSCRIPTION_PERIOD_NOT_PAID:
+		"The current period has an invoice that is not paid; collect, void or mark it uncollectible before switching the billing interval",
+	LAST_ITEM:
+		"Cannot delete the last item on a subscription. Cancel the subscription instead.",
+	SEAT_LIMIT_REACHED:
+		"Seat limit reached: every seat of the subscription item is assigned",
+	METER_IN_USE:
+		"Meter is used by a price, so its event_name, filter, aggregation and aggregation_property cannot change",
+	NO_ACTIVE_METER: "No active meter accepts this event name",
+	INVALID_METER_PROPERTY: "Event property must be a string or an integer",
+	TIMESTAMP_IN_INVOICED_PERIOD:
+		"Event timestamp falls before the open billing period, which is already invoiced",
+	RECORDED_AT_IN_INVOICED_PERIOD:
+		"recorded_at falls before the open billing period, which is already invoiced",
+	LEDGER_GROUP_INVALID: "The ledger entries of a group are invalid",
+	LEDGER_GROUP_UNBALANCED: "The ledger entries of a group do not balance",
+	SEND_STATE_UNREADABLE:
+		"The send state in provider_metadata is unreadable. Senly sent nothing.",
+	PAYMENT_CAPABILITY_UNSUPPORTED:
+		"Payment provider does not support this capability",
+	DISCORD_BENEFIT_MISSING_GUILD_ID: "Discord benefit is missing guild_id",
+	DISCORD_LINK_MISSING_TOKEN: "Discord OAuth link is missing an access token",
+	DISCORD_LINK_EXPIRED:
+		"Discord OAuth link has expired and no refresh token is stored",
+	GITHUB_REPOSITORIES_UNAVAILABLE: "GitHub repositories could not be listed",
+	GITHUB_BENEFIT_MISSING_REPO: "GitHub benefit is missing owner or repository",
+	GITHUB_LINK_MISSING_USERNAME:
+		"GitHub OAuth link is missing the customer login",
+	INVALID_SCHEMA_VERSION: "The requested schema version doesn't exist",
+	INVALID_SCHEMA: "The requested schema doesn't exist",
+	REFUND_IN_PROGRESS:
+		"Invoice has a refund in progress; void it after the refund ends.",
+	CUSTOMER_PORTAL_SESSION_NOT_FOUND: "Customer portal session not found",
+	CUSTOMER_PORTAL_SESSION_EXPIRED: "This customer portal link has expired.",
+	INVOICE_NOT_PAYABLE: "Invoice cannot be paid in its current state",
+	SUBSCRIPTION_NOT_CANCELING: "Subscription is not set to cancel",
+	INVOICE_PAYMENT_AMOUNT_INVALID:
+		"Payment amount is not valid for this invoice",
+	IDEMPOTENCY_KEY_REQUIRED:
+		"An idempotency key is required for this operation.",
+	IDEMPOTENCY_KEY_REUSE:
+		"This idempotency key was already used with a different request.",
+	IDEMPOTENCY_IN_PROGRESS:
+		"A request with this idempotency key is already being processed.",
+	IDEMPOTENCY_REQUEST_FAILED:
+		"The original request with this idempotency key failed. Retry with a new idempotency key.",
+	IDEMPOTENCY_RECORD_EXPIRED:
+		"This idempotency record has expired. Retry with a new idempotency key.",
+	IDEMPOTENCY_OWNERSHIP_LOST:
+		"Idempotency ownership was taken over; this operation can no longer commit its result.",
+	AGENT_COMMERCE_TRIAL_NOT_SUPPORTED:
+		"An agent quote cannot start a price that has a trial period.",
+	AGENT_ORDER_CANCELLATION_NOT_ALLOWED:
+		"This agent order cannot be canceled in its current status.",
+	AGENT_ORDER_TOTAL_CHANGED:
+		"The live prices of this agent order no longer add up to its approved total.",
+	BENEFIT_GRANT_NOT_FOUND: "Benefit grant not found",
+	BENEFIT_GRANT_EXPIRY_IN_PAST: "expires_at must be in the future",
+	BENEFIT_GRANT_ALREADY_GRANTED:
+		"The customer already holds this benefit by hand.",
+	BENEFIT_GRANT_ALREADY_REVOKED: "This benefit grant is already revoked.",
+	BENEFIT_GRANT_NOT_GRANTED: "This benefit grant holds no access to revoke.",
+	DISCOUNT_DUPLICATE: "Each discount can appear only once in the list",
+	DISCOUNT_STACK_LIMIT_EXCEEDED:
+		"More discounts were applied than the stacking limit allows.",
+	INVOICE_ALREADY_PAID: "This invoice is already paid.",
+	PAYMENT_LINK_ENDED:
+		"This payment link is past its end date and opens no new checkout sessions.",
+	PAYMENT_LINK_SOLD_OUT:
+		"This payment link reached its purchase limit and opens no new checkout sessions.",
 });
