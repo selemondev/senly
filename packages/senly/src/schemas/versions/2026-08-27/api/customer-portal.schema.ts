@@ -5,6 +5,7 @@ import { publicIdSchema } from "@/core/utils/public-id";
 const CustomerIdSchema = publicIdSchema("cus");
 const InvoiceIdSchema = publicIdSchema("in");
 const SubscriptionIdSchema = publicIdSchema("sub");
+const PaymentIntentIdSchema = publicIdSchema("pi");
 const SubscriptionItemIdSchema = publicIdSchema("si");
 const PaymentMethodIdSchema = publicIdSchema("pm");
 const PriceIdSchema = publicIdSchema("price");
@@ -95,6 +96,13 @@ const CustomerPortalPaymentMethodSchema = z.object({
 
 export const customerPortalPaymentMethodResponseSchema =
 	CustomerPortalPaymentMethodSchema;
+
+export const customerPortalPaymentMethodConfirmationResponseSchema = z.object({
+	object: z.literal("payment_method_confirmation"),
+	status: z.literal("pending"),
+	phone_number: z.string(),
+	payment_intent_id: PaymentIntentIdSchema,
+});
 
 export const customerPortalSummaryResponseSchema = z.object({
 	object: z.literal("customer_portal"),
@@ -202,6 +210,9 @@ export type CustomerPortalPaymentMethodCreateRequest = z.infer<
 >;
 export type CustomerPortalPaymentMethod = z.infer<
 	typeof customerPortalPaymentMethodResponseSchema
+>;
+export type CustomerPortalPaymentMethodConfirmation = z.infer<
+	typeof customerPortalPaymentMethodConfirmationResponseSchema
 >;
 export type CustomerPortalInvoice = z.infer<
 	typeof customerPortalInvoiceResponseSchema

@@ -167,8 +167,16 @@ describe.skipIf(unavailable !== null)(
 			});
 		}, 120_000);
 
-		it("an added M-PESA number becomes the default, listing shows one default, and making the first number default again moves it back", async () => {
+		it("a saved M-PESA number becomes the default, listing shows one default, and making the first number default again moves it back", async () => {
 			const a = await customer();
+			await created("/payment_methods", {
+				customer_id: a.id,
+				phone_number: "+254714009001",
+			});
+			await created("/payment_methods", {
+				customer_id: a.id,
+				phone_number: "+254714009002",
+			});
 			const portal = await portalFor(a.id);
 			const base = `/customer_portal/${portal.token}/payment_methods`;
 
@@ -208,6 +216,55 @@ describe.skipIf(unavailable !== null)(
 				total: 2,
 				back: 200,
 				backDefault: [first.json.id],
+			});
+		}, 120_000);
+
+		it("a new M-PESA number gets a KES 1 prompt and is not saved and not the default until the prompt is approved", async () => {
+			const a = await customer();
+			const saved = await created<{ id: string }>("/payment_methods", {
+				customer_id: a.id,
+				phone_number: "+254714009011",
+			});
+			const portal = await portalFor(a.id);
+			const base = `/customer_portal/${portal.token}/payment_methods`;
+			await app.request<PortalMethod>("POST", base, {
+				phone_number: "+254714009011",
+			});
+
+			const added = await app.request<{
+				object: string;
+				status: string;
+				phone_number: string;
+				payment_intent_id: string;
+			}>("POST", base, { phone_number: "+254714009012" });
+			const repeated = await app.request<{ payment_intent_id: string }>(
+				"POST",
+				base,
+				{ phone_number: "+254714009012" },
+			);
+			const listed = await app.request<{ data: PortalMethod[] }>("GET", base);
+			const intent = await app.request<{
+				amount: number;
+				status: string;
+				phone_number: string;
+			}>("GET", `/payment_intents/${added.json.payment_intent_id}`);
+
+			expect({
+				added: [added.status, added.json.object, added.json.status],
+				masked: added.json.phone_number.includes("9012"),
+				repeatedSameIntent:
+					repeated.json.payment_intent_id === added.json.payment_intent_id,
+				listed: listed.json.data.map((method) => [
+					method.id,
+					method.is_default,
+				]),
+				intent: [intent.json.amount, intent.json.phone_number],
+			}).toEqual({
+				added: [202, "payment_method_confirmation", "pending"],
+				masked: true,
+				repeatedSameIntent: true,
+				listed: [[saved.id, true]],
+				intent: [100, "+254714009012"],
 			});
 		}, 120_000);
 

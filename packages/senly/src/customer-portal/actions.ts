@@ -42,7 +42,9 @@ import { auditPortalAction } from "./session";
 
 const OPEN_INVOICE_PAGE = 100;
 
-const portalActor = ({ sessionId, customer }: PortalSession) => ({
+export type PortalActor = { sessionId: string; customer: { id: string } };
+
+const portalActor = ({ sessionId, customer }: PortalActor) => ({
 	sessionId,
 	customerId: customer.id,
 });
@@ -533,7 +535,7 @@ const MOVABLE_STATUS_SET = new Set<string>(MOVABLE_SUBSCRIPTION_STATUSES);
 
 const makeDefaultPaymentMethod = async (
 	ctx: PortalRouteContext,
-	portal: PortalSession,
+	portal: PortalActor,
 	methodId: string,
 	options: { phoneNumber?: string; portalAction: string },
 ): Promise<{ method: PaymentMethodResponse; events: EventResponse[] }> => {
@@ -680,9 +682,9 @@ const makeDefaultPaymentMethod = async (
 	});
 };
 
-const commitDefaultChange = async (
+export const commitDefaultChange = async (
 	ctx: PortalRouteContext,
-	portal: PortalSession,
+	portal: PortalActor,
 	methodId: string,
 	options: { phoneNumber?: string; portalAction: string },
 ): Promise<CustomerPortalPaymentMethod> => {
@@ -708,16 +710,6 @@ const commitDefaultChange = async (
 	}
 	return portalPaymentMethodView(method, method.id);
 };
-
-export const addPortalPaymentMethod = (
-	ctx: PortalRouteContext,
-	portal: PortalSession,
-	body: { phone_number?: string },
-) =>
-	commitDefaultChange(ctx, portal, "", {
-		phoneNumber: requirePaymentPhoneNumber(body),
-		portalAction: "payment_method.create",
-	});
 
 export const setPortalDefaultPaymentMethod = (
 	ctx: PortalRouteContext,

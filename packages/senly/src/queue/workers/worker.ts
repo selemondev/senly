@@ -97,6 +97,7 @@ import {
 	type InvoiceFinalizationBalance,
 	runCustomerBalanceEffects,
 } from "@/core/customer-balance";
+import { completePaymentMethodConfirmation } from "@/core/customer-portal/payment-method-confirmation";
 import { stripPrefix } from "@/core/db/utils";
 import { isUniqueConstraintViolation } from "@/core/idempotency";
 import { enqueueInvoiceFinalizedEmail } from "@/core/invoices/finalized-email";
@@ -2147,6 +2148,10 @@ const settlePaymentCallback = async (
 			);
 		}
 		await startStkReceiptVerification(context, internalAdapter, verifier, data);
+		await completePaymentMethodConfirmation(
+			{ context },
+			data.payment_intent_id,
+		);
 
 		const checkoutSession =
 			await internalAdapter.findCheckoutSessionByPaymentIntentId(
