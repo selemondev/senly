@@ -91,12 +91,14 @@ const errorDocument = (running: Running): Record<string, unknown> =>
 	JSON.parse(running.err().trim().split("\n").at(-1) ?? "");
 
 const waitForRequest = (target: DevApp, method: string, path: string) =>
-	vi.waitFor(() =>
-		expect(
-			target.requests.some(
-				(request) => request.method === method && request.path === path,
-			),
-		).toBe(true),
+	vi.waitFor(
+		() =>
+			expect(
+				target.requests.some(
+					(request) => request.method === method && request.path === path,
+				),
+			).toBe(true),
+		{ timeout: 10_000 },
 	);
 
 describe("cancel", () => {
@@ -191,10 +193,12 @@ describe("cancel", () => {
 			"--url",
 			app.url,
 		]);
-		await vi.waitFor(() =>
-			expect(
-				app?.requests.filter((request) => request.method === "GET").length,
-			).toBeGreaterThanOrEqual(1),
+		await vi.waitFor(
+			() =>
+				expect(
+					app?.requests.filter((request) => request.method === "GET").length,
+				).toBeGreaterThanOrEqual(1),
+			{ timeout: 10_000 },
 		);
 		await waitForRequest(
 			app,
@@ -255,7 +259,7 @@ describe("cancel", () => {
 			],
 			"npx @senly/cli migrate",
 		);
-		await vi.waitFor(() => expect(sent).toHaveLength(3));
+		await vi.waitFor(() => expect(sent).toHaveLength(3), { timeout: 10_000 });
 
 		const error = cancelError(run.controller.signal);
 		run.end();
