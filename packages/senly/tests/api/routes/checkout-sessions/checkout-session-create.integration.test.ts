@@ -168,7 +168,7 @@ describe.skipIf(skip !== null)(
 			});
 		});
 
-		test("a PAYMENT session records the product's benefits for the worker", async () => {
+		test("a PAYMENT session keeps the product's benefit ids out of its metadata", async () => {
 			const { customer, product, price } = await seed(Price.ONE_TIME);
 			const benefit = await kit.internalAdapter.createBenefit({
 				type: BenefitType.CUSTOM,
@@ -182,7 +182,7 @@ describe.skipIf(skip !== null)(
 				bodyFor("PAYMENT", customer.id, price.id),
 			);
 
-			expect(session.metadata._senly_benefit_ids).toEqual([benefit.id]);
+			expect(session.metadata).toEqual({});
 		});
 
 		test("a callable create reads the key from headers and replays by it", async () => {
