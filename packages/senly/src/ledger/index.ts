@@ -1,4 +1,14 @@
 export {
+	type DeferredScope,
+	invoiceReceivable,
+	postCreditNoteReduction,
+	postCreditNoteReductionVoided,
+	postInvoiceFinalized,
+	postInvoiceVoided,
+	recognizeDueRevenue,
+	withDeferredFirst,
+} from "./accrual";
+export {
 	LedgerGroupInvalidError,
 	LedgerGroupUnbalancedError,
 } from "./ledger-error";

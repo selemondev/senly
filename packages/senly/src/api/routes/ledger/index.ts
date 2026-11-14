@@ -62,7 +62,7 @@ const filterParameters = [
 		required: false,
 		schema: { type: "string", maxLength: 50 },
 		description:
-			"Only entries posted for this kind of record, such as payment_intent, refund or customer_balance_transaction.",
+			"Only entries posted for this kind of record: payment_intent, refund, customer_balance_transaction, invoice, invoice_void, revenue_recognition or credit_note.",
 	},
 	{
 		name: "source_id",

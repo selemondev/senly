@@ -217,6 +217,7 @@ export const ledgerAccount = pgEnum("ledger_account", [
 	"MPESA_CLEARING",
 	"CUSTOMER_RECEIVABLE",
 	"REVENUE",
+	"DEFERRED_REVENUE",
 	"REFUNDS_PAYABLE",
 	"CREDITS_LIABILITY",
 	"VAT_PAYABLE",

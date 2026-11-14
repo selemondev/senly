@@ -49,6 +49,7 @@ import {
 	writeEmailContent,
 } from "@/core/emails/writers";
 import { purgeExpiredIdempotencyRecords } from "@/core/idempotency";
+import { recognizeDueRevenue } from "@/core/ledger/accrual";
 import { recordLedgerFindings } from "@/core/ledger/ledger-findings";
 import { checkLedgerConservation } from "@/core/ledger/ledger-reconciliation";
 import {
@@ -1201,6 +1202,14 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 						await recordLedgerFindings(deps.context, findings, jobId);
 						return { violations };
 					}
+					case "revenue_recognition_sweep":
+						return {
+							recognized: await recognizeDueRevenue(
+								adapter,
+								realClock.now(),
+								SCHEDULED_CHECK_BATCH_LIMIT,
+							),
+						};
 					case "checkout_session_expiry_sweep":
 						return sweepExpiredCheckoutSessions(
 							deps.context,

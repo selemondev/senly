@@ -113,6 +113,7 @@ export type PaymentJobData =
 	| { type: "refund_status_sweep" }
 	| { type: "pull_recovery_sweep" }
 	| { type: "ledger_conservation_check" }
+	| { type: "revenue_recognition_sweep" }
 	| { type: "checkout_session_expiry_sweep" }
 	| { type: "agent_order_approval_expiry_sweep" }
 	| { type: "idempotency_record_purge" }

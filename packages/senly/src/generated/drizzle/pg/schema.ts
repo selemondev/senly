@@ -56,6 +56,7 @@ export * from "./tables/product-benefits";
 export * from "./tables/provider-callbacks";
 export * from "./tables/provider-event-records";
 export * from "./tables/refunds";
+export * from "./tables/revenue-recognition-slices";
 export * from "./tables/session-events";
 export * from "./tables/subscription-items";
 export * from "./tables/subscription-schedules";

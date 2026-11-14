@@ -124,7 +124,6 @@ import {
 	runVoidedInvoiceEffects,
 	voidSubscriptionInvoicesInTransaction,
 } from "@/core/invoices/void-invoice";
-import { postLedgerGroup, refundSettledPosting } from "@/core/ledger";
 import { isCallbackAmountAcceptable } from "@/core/payments/callback-amount";
 import { postPaymentCapture } from "@/core/payments/capture";
 import {
@@ -155,7 +154,6 @@ import {
 import { paymentErrorFromCause } from "@/core/payments/payment-error";
 import {
 	adoptReceiptAsTransactionReference,
-	findPaymentTransactionId,
 	recordStkPaymentTransaction,
 } from "@/core/payments/payment-transaction";
 import type { PaymentVerificationOutcome } from "@/core/payments/progress-events";
@@ -179,8 +177,7 @@ import {
 	reclaimRefundBalance,
 } from "@/core/payments/refund-balance";
 import {
-	resolveRefundTaxPortion,
-	resolveReturnedSettlementExcess,
+	postSettledRefund,
 	resolveReversalShillings,
 } from "@/core/payments/refund-ledger";
 import {
@@ -4326,15 +4323,6 @@ const applyRefundResult = async (
 						);
 					}
 
-					const refundTax = await resolveRefundTaxPortion(
-						refund,
-						internalAdapter,
-						adapter,
-					);
-					const settlementExcess = await resolveReturnedSettlementExcess(
-						refund,
-						internalAdapter,
-					);
 					const fromBalance = await heldRefundBalance(adapter, refund);
 					if (refund.from_balance && fromBalance === 0) {
 						context.logger.error(
@@ -4350,19 +4338,11 @@ const applyRefundResult = async (
 							},
 						);
 					}
-					await postLedgerGroup(
+					await postSettledRefund(
 						adapter,
-						refundSettledPosting({
-							amount: refund.amount,
-							tax: refundTax,
-							settlementExcess,
-							fromBalance,
-							sourceId: refund.id,
-							transactionId: await findPaymentTransactionId(
-								internalAdapter,
-								refund.payment_intent_id,
-							),
-						}),
+						internalAdapter,
+						refund,
+						fromBalance,
 					);
 					const revokedGrants = await revokeBenefitsForRefundedPayment(
 						context,

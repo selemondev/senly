@@ -44,6 +44,7 @@ export default defineTableVersionManifest({
 		"refunds",
 		"ledger_entries",
 		"ledger_findings",
+		"revenue_recognition_slices",
 		"benefits",
 		"product_benefits",
 		"benefit_grants",

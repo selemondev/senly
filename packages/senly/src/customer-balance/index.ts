@@ -30,6 +30,7 @@ import {
 	postLedgerGroup,
 	prorationCreditedPosting,
 	refundReclaimedPosting,
+	withDeferredFirst,
 } from "@/core/ledger";
 import { quantizeToShillingMinorUnits } from "@/core/payments/money-scale";
 import type {
@@ -439,7 +440,7 @@ const recordMovement = async (
 	adapter: DBAdapter,
 	customer: DbCustomer,
 	movement: MovementInsert,
-	posting: ((sourceId: string) => LedgerGroup) | null,
+	posting: ((sourceId: string) => LedgerGroup | Promise<LedgerGroup>) | null,
 	writer: CustomerBalanceWriter,
 ): Promise<CustomerBalanceMovement & { balance: number }> => {
 	const ops = getAdapterOperations(adapter);
@@ -464,7 +465,7 @@ const recordMovement = async (
 			`Customer ${customer.id} balance moved outside its row lock: expected ${balance + movement.amount}, read ${updated}.`,
 		);
 	}
-	if (posting) await postLedgerGroup(adapter, posting(row.id));
+	if (posting) await postLedgerGroup(adapter, await posting(row.id));
 	return {
 		transaction,
 		event: await internalAdapter.createEvent({
@@ -485,16 +486,23 @@ const recordMovement = async (
 };
 
 const creditPosting = (
+	adapter: DBAdapter,
 	input: CreditBalanceInput,
-): ((sourceId: string) => LedgerGroup) | null => {
+): ((sourceId: string) => LedgerGroup | Promise<LedgerGroup>) | null => {
 	switch (input.type) {
 		case "PRORATION_CREDIT":
 			return (sourceId) =>
-				prorationCreditedPosting({
-					amount: input.amount,
-					tax: input.tax ?? 0,
-					sourceId,
-				});
+				withDeferredFirst(
+					adapter,
+					input.subscriptionId
+						? { subscriptionId: stripPrefix(input.subscriptionId) }
+						: null,
+					prorationCreditedPosting({
+						amount: input.amount,
+						tax: input.tax ?? 0,
+						sourceId,
+					}),
+				);
 		case "PAYMENT_RECEIPT": {
 			const paymentIntentId = requireReference(
 				input.paymentIntentId,
@@ -518,11 +526,15 @@ const creditPosting = (
 			return null;
 		case "CREDIT_NOTE":
 			return (sourceId) =>
-				creditNoteCreditedPosting({
-					amount: input.amount,
-					tax: input.tax ?? 0,
-					sourceId,
-				});
+				withDeferredFirst(
+					adapter,
+					input.invoiceId ? { invoiceId: stripPrefix(input.invoiceId) } : null,
+					creditNoteCreditedPosting({
+						amount: input.amount,
+						tax: input.tax ?? 0,
+						sourceId,
+					}),
+				);
 	}
 };
 
@@ -577,7 +589,7 @@ export const creditBalance = async (
 				description: input.description,
 				metadata: input.metadata,
 			};
-			const posting = creditPosting(input);
+			const posting = creditPosting(adapter, input);
 			const ops = getAdapterOperations(adapter);
 			const customer = await lockCustomer(adapter, input.customerId);
 			if (
@@ -1326,7 +1338,12 @@ export const returnAppliedBalance = async (
 							description,
 							metadata,
 						},
-						(sourceId) => balanceReturnedPosting({ amount, tax, sourceId }),
+						(sourceId) =>
+							withDeferredFirst(
+								adapter,
+								{ invoiceId: invoice.id },
+								balanceReturnedPosting({ amount, tax, sourceId }),
+							),
 						writer,
 					);
 					if (recorded.created) balance = recorded.balance;
