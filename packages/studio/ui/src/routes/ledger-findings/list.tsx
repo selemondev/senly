@@ -153,7 +153,7 @@ export const LedgerFindingsListPage = (): ReactElement => {
 						empty={
 							<DomainEmpty
 								title="No open findings"
-								body="The ledger check runs every 5 minutes. A broken posting appears here with the invariant it breaks and its evidence, and leaves once a later check no longer reports it."
+								body="Each open finding lists the invariant it breaks, its severity and its evidence."
 							/>
 						}
 					/>

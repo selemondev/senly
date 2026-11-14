@@ -639,7 +639,7 @@ export const JobSchedulersPage = (): ReactElement => {
 					empty={
 						<DomainEmpty
 							title="No delayed jobs"
-							body="A job enqueued with a delay waits here until its run time."
+							body="Each delayed job lists its queue, run time and delay."
 						/>
 					}
 				/>
