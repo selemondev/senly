@@ -119,12 +119,14 @@ import {
 	createCustomerPortalSession,
 	listCustomerPortalInvoices,
 	listCustomerPortalPaymentMethods,
+	listCustomerPortalSessions,
 	listCustomerPortalSubscriptions,
 	listCustomerPortalUsage,
 	payCustomerPortalInvoice,
 	resumeCustomerPortalSubscription,
 	retrieveCustomerPortal,
 	retrieveCustomerPortalSession,
+	revokeAllCustomerPortalSessions,
 	revokeCustomerPortalSession,
 	setCustomerPortalDefaultPaymentMethod,
 } from "./routes/customer-portal";
@@ -599,8 +601,10 @@ export const createEndpointTree = (rateLimiters: RateLimiters) => {
 		customerPortal: {
 			sessions: {
 				create: createCustomerPortalSession(rateLimiters),
+				list: listCustomerPortalSessions(rateLimiters),
 				retrieve: retrieveCustomerPortalSession(rateLimiters),
 				revoke: revokeCustomerPortalSession(rateLimiters),
+				revokeAll: revokeAllCustomerPortalSessions(rateLimiters),
 			},
 			retrieve: retrieveCustomerPortal(rateLimiters),
 			invoices: {

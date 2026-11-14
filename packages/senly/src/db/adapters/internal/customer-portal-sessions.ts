@@ -4,7 +4,10 @@ import { realClock } from "@/core/context/clock";
 import type { AdapterOperations } from "@/core/db/hooks";
 import { addPrefix, stripPrefix, toUnix } from "@/core/db/utils";
 import type { CustomerPortalSessionResponse } from "@/core/schemas";
+import type { Where } from "@/core/types/db/adapter";
 import type { DbCustomerPortalSession } from "@/core/types/db/schema/db";
+
+import type { CursorPager } from "./pagination";
 
 export interface CustomerPortalSessionMethods {
 	createCustomerPortalSession(input: {
@@ -14,6 +17,17 @@ export interface CustomerPortalSessionMethods {
 	findCustomerPortalSessionById(
 		session_id: string,
 	): Promise<CustomerPortalSessionResponse | null>;
+	listCustomerPortalSessions(
+		customer_id: string,
+		page: { limit: number; starting_after?: string | undefined },
+	): Promise<{
+		object: "list";
+		data: CustomerPortalSessionResponse[];
+		has_more: boolean;
+	}>;
+	revokeLiveCustomerPortalSessions(
+		customer_id: string,
+	): Promise<CustomerPortalSessionResponse[]>;
 	moveSubscriptionPaymentMethod(
 		subscription_id: string,
 		payment_method_id: string,
@@ -38,12 +52,15 @@ const toResponse = (
 
 export const createCustomerPortalSessionMethods = ({
 	create,
+	findMany,
 	findOne,
 	update,
+	updateMany,
+	cursorPage,
 }: Pick<
 	AdapterOperations,
-	"create" | "findOne" | "update"
->): CustomerPortalSessionMethods => {
+	"create" | "findMany" | "findOne" | "update" | "updateMany"
+> & { cursorPage: CursorPager }): CustomerPortalSessionMethods => {
 	const findById = (sessionId: string) =>
 		findOne("customer_portal_sessions", [
 			{ field: "id", value: stripPrefix(sessionId) },
@@ -65,6 +82,39 @@ export const createCustomerPortalSessionMethods = ({
 		findCustomerPortalSessionById: async (sessionId) => {
 			const row = await findById(sessionId);
 			return row ? toResponse(row) : null;
+		},
+
+		listCustomerPortalSessions: async (customerId, page) => {
+			const { rows, hasMore } = await cursorPage(
+				"customer_portal_sessions",
+				[{ field: "customer_id", value: stripPrefix(customerId) }],
+				{
+					limit: page.limit,
+					startingAfter: page.starting_after,
+					endingBefore: undefined,
+				},
+			);
+			return {
+				object: "list" as const,
+				data: rows.map(toResponse),
+				has_more: hasMore,
+			};
+		},
+
+		revokeLiveCustomerPortalSessions: async (customerId) => {
+			const at = realClock.now();
+			const live: Where[] = [
+				{ field: "customer_id", value: stripPrefix(customerId) },
+				{ field: "revoked_at", value: null },
+				{ field: "expires_at", value: at, operator: "gt" },
+			];
+			const rows = await findMany("customer_portal_sessions", live);
+			if (rows.length === 0) return [];
+			await updateMany("customer_portal_sessions", live, {
+				revoked_at: at,
+				updated_at: at,
+			});
+			return rows.map((row) => toResponse({ ...row, revoked_at: at }));
 		},
 
 		moveSubscriptionPaymentMethod: async (

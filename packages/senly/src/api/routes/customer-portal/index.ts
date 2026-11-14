@@ -29,8 +29,10 @@ import {
 import { addPortalPaymentMethod } from "@/core/customer-portal/payment-method-confirmation";
 import {
 	createPortalSession,
+	listPortalSessions,
 	requirePortalSession,
 	retrievePortalSession,
+	revokeAllPortalSessions,
 	revokePortalSession,
 } from "@/core/customer-portal/session";
 import {
@@ -38,6 +40,8 @@ import {
 	type CustomerPortalInvoicePayRequest,
 	type CustomerPortalPaymentMethodCreateRequest,
 	type CustomerPortalSessionCreateRequest,
+	type CustomerPortalSessionListRequest,
+	type CustomerPortalSessionRevokeAllRequest,
 	customerPortalInvoiceListRequestSchema,
 	customerPortalInvoicePayRequestSchema,
 	customerPortalInvoiceRequestSchema,
@@ -48,7 +52,10 @@ import {
 	customerPortalPaymentMethodResponseSchema,
 	customerPortalSessionCreateRequestSchema,
 	customerPortalSessionCreateResponseSchema,
+	customerPortalSessionListRequestSchema,
 	customerPortalSessionRetrieveRequestSchema,
+	customerPortalSessionRevokeAllRequestSchema,
+	customerPortalSessionRevokeAllResponseSchema,
 	customerPortalSubscriptionRequestSchema,
 	customerPortalTokenRequestSchema,
 } from "@/core/schemas";
@@ -161,6 +168,71 @@ export const createCustomerPortalSession = (rateLimiter: RateLimiters) =>
 const sessionNotFound = errorResponse("Portal session not found", [
 	"CUSTOMER_PORTAL_SESSION_NOT_FOUND",
 ]);
+
+export const listCustomerPortalSessions = (rateLimiter: RateLimiters) =>
+	createPaymentEndpoint(
+		"/customer_portal/sessions",
+		{
+			method: "GET",
+			operationId: "listCustomerPortalSessions",
+			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
+			query: customerPortalSessionListRequestSchema,
+			metadata: {
+				$Infer: { query: {} as CustomerPortalSessionListRequest },
+				openapi: openapi({
+					summary: "List the portal sessions of a customer",
+					tags: [TAG],
+					description:
+						"List the portal sessions of one customer, newest first, without their tokens. Each session shows its expiry and revocation time.",
+					responses: {
+						"200": {
+							description: "Portal sessions listed",
+							headers: { ...commonHeaders },
+							content: listRef("CustomerPortalSession"),
+						},
+						"404": errorResponse("Customer not found", ["CUSTOMER_NOT_FOUND"]),
+						"429": rateLimitResponse,
+						"500": internalErrorResponse,
+						"503": serviceUnavailableResponse,
+					},
+				}),
+			},
+		},
+		async (ctx) => ctx.json(await listPortalSessions(ctx, ctx.query)),
+	);
+
+export const revokeAllCustomerPortalSessions = (rateLimiter: RateLimiters) =>
+	createPaymentEndpoint(
+		"/customer_portal/sessions/revoke_all",
+		{
+			method: "POST",
+			operationId: "revokeAllCustomerPortalSessions",
+			use: [versionMiddleware, requestIdMiddleware, rateLimiter.update],
+			body: customerPortalSessionRevokeAllRequestSchema,
+			metadata: {
+				$Infer: { body: {} as CustomerPortalSessionRevokeAllRequest },
+				openapi: openapi({
+					summary: "Revoke every live portal session of a customer",
+					tags: [TAG],
+					description:
+						"End every portal session of one customer that has not expired or been revoked; each token answers 401 from then on. The response counts the sessions revoked.",
+					responses: {
+						"200": {
+							description: "Live portal sessions revoked",
+							headers: { ...commonHeaders },
+							content: inline(customerPortalSessionRevokeAllResponseSchema),
+						},
+						"404": errorResponse("Customer not found", ["CUSTOMER_NOT_FOUND"]),
+						"429": rateLimitResponse,
+						"500": internalErrorResponse,
+						"503": serviceUnavailableResponse,
+					},
+				}),
+			},
+		},
+		async (ctx) =>
+			ctx.json(await revokeAllPortalSessions(ctx, ctx.body.customer_id)),
+	);
 
 export const retrieveCustomerPortalSession = (rateLimiter: RateLimiters) =>
 	createPaymentEndpoint(

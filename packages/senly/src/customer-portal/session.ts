@@ -5,7 +5,9 @@ import { runWithTransaction } from "@/core/context";
 import { realClock } from "@/core/context/clock";
 import type {
 	CustomerPortalSessionCreateRequest,
+	CustomerPortalSessionListRequest,
 	CustomerPortalSessionResponse,
+	CustomerPortalSessionRevokeAllResponse,
 	CustomerResponse,
 } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
@@ -187,6 +189,57 @@ export const revokePortalSession = async (
 		}
 		return session;
 	});
+
+export const listPortalSessions = async (
+	ctx: PortalRouteContext,
+	query: CustomerPortalSessionListRequest,
+) => {
+	const customer = await ctx.context.internalAdapter.findCustomerById(
+		query.customer_id,
+	);
+	if (!customer) throw customerNotFound(query.customer_id);
+	return ctx.context.internalAdapter.listCustomerPortalSessions(
+		customer.id,
+		query,
+	);
+};
+
+export const revokeAllPortalSessions = async (
+	ctx: PortalRouteContext,
+	customerId: string,
+): Promise<CustomerPortalSessionRevokeAllResponse> => {
+	const customer =
+		await ctx.context.internalAdapter.findCustomerById(customerId);
+	if (!customer) throw customerNotFound(customerId);
+	const revoked = await runWithTransaction(ctx.context.adapter, async () => {
+		const sessions =
+			await ctx.context.internalAdapter.revokeLiveCustomerPortalSessions(
+				customer.id,
+			);
+		for (const session of sessions) {
+			await auditPortalAction(
+				ctx,
+				{ sessionId: session.id, customerId: session.customer_id },
+				{
+					action: AuditAction.UPDATE,
+					object_type: "customer_portal_session",
+					object_id: session.id,
+					changes: {
+						before: { revoked_at: null },
+						after: { revoked_at: session.revoked_at },
+					},
+					portal_action: "session.revoke_all",
+				},
+			);
+		}
+		return sessions.length;
+	});
+	return {
+		object: "customer_portal_session_revocation",
+		customer_id: customer.id,
+		revoked,
+	};
+};
 
 const invalidLink = () =>
 	new ApiError(

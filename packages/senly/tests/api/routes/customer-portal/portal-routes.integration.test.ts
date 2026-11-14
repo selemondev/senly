@@ -295,5 +295,56 @@ describe.skipIf(unavailable !== null)(
 				missing: 404,
 			});
 		}, 120_000);
+
+		it("a merchant lists one customer's sessions without tokens, and one call revokes every live session so each link answers 401", async () => {
+			const a = await customer();
+			const b = await customer();
+			const first = await portalFor(a.id);
+			const second = await portalFor(a.id);
+			const other = await portalFor(b.id);
+			const spent = await portalFor(a.id);
+			await created(`/customer_portal/sessions/${spent.id}/revoke`, {});
+
+			const list = await app.request<{
+				data: Record<string, unknown>[];
+				has_more: boolean;
+			}>("GET", `/customer_portal/sessions?customer_id=${a.id}`);
+			const revoked = await created<{ object: string; revoked: number }>(
+				"/customer_portal/sessions/revoke_all",
+				{ customer_id: a.id },
+			);
+			const answers = await Promise.all(
+				[first, second, other].map((portal) =>
+					app.request<ErrorBody>("GET", `/customer_portal/${portal.token}`),
+				),
+			);
+			const again = await created<{ revoked: number }>(
+				"/customer_portal/sessions/revoke_all",
+				{ customer_id: a.id },
+			);
+			const missing = await app.request<ErrorBody>(
+				"POST",
+				"/customer_portal/sessions/revoke_all",
+				{ customer_id: "cus_01a1d200-291e-71ef-b221-c126ea6c45ff" },
+			);
+
+			expect({
+				listStatus: list.status,
+				ids: list.json.data.map((row) => row.id).toSorted(),
+				hasToken: list.json.data.some((row) => "token" in row || "url" in row),
+				revoked: [revoked.object, revoked.revoked],
+				statuses: answers.map((answer) => answer.status),
+				again: again.revoked,
+				missing: missing.status,
+			}).toEqual({
+				listStatus: 200,
+				ids: [first.id, second.id, spent.id].toSorted(),
+				hasToken: false,
+				revoked: ["customer_portal_session_revocation", 2],
+				statuses: [401, 401, 200],
+				again: 0,
+				missing: 404,
+			});
+		}, 120_000);
 	},
 );
