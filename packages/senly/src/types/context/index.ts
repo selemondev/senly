@@ -1947,6 +1947,12 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		},
 	): Promise<TransactionResponse | null>;
 
+	replaceTransactionProviderReference(
+		transaction_id: string,
+		current_reference: string,
+		reference: string,
+	): Promise<TransactionResponse | null>;
+
 	createPaymentReceipt(data: {
 		provider: Providers;
 		provider_transaction_id: string;
