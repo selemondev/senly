@@ -14,8 +14,14 @@ import {
 import { settleC2BConfirmationBody } from "@/core/api/routes/providers/daraja-c2b";
 import { stripPrefix } from "@/core/db/utils";
 import { checkLedgerConservation } from "@/core/ledger/ledger-reconciliation";
-import { creditPaymentReceipt } from "@/core/payments/credit-payment-receipt";
+import {
+	creditPaymentReceipt,
+	findPaymentReceipt,
+	listPaymentReceipts,
+} from "@/core/payments/credit-payment-receipt";
+import { MASK } from "@/core/payments/progress-events";
 import type { C2BCallbackBody } from "@/core/providers/daraja/types";
+import { paymentReceiptListRequestSchema } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 import type { TestDatabase } from "@/test-support/pg-harness";
@@ -360,6 +366,83 @@ describe.skipIf(skip !== null)(
 				receipt_credits: 1,
 			});
 			expect(await checkLedgerConservation(kit.adapter)).toEqual([]);
+		}, 60_000);
+
+		test("a hashed-MSISDN paybill confirmation puts the full hash in no receipt, credit, event or delivery response", async () => {
+			const invoice = await seedOpenInvoice(10_000);
+			await settle({
+				...paybill("QKHASH0005", invoice.number, "40"),
+				MSISDN: HASHED_MSISDN,
+			});
+			await settle({
+				...paybill("QKHASH0006", "NO-SUCH-REF", "75"),
+				MSISDN: HASHED_MSISDN,
+			});
+			const { rows: stored } = await kit.pool.query<{
+				id: string;
+				provider_transaction_id: string;
+				payer_phone_number: string;
+			}>(
+				"select id, provider_transaction_id, payer_phone_number from payment_receipts order by provider_transaction_id",
+			);
+			const unmatched = stored.find(
+				(row) => row.provider_transaction_id === "QKHASH0006",
+			);
+
+			const credit = await creditPaymentReceipt(
+				kit.internalAdapter,
+				kit.adapter,
+				{ receiptId: unmatched!.id, customerId: invoice.customerId },
+				{ apiVersion: DEFAULT_VERSION, requestId: "req_credit_hash_leak" },
+			);
+			const listed = await listPaymentReceipts(
+				kit.adapter,
+				paymentReceiptListRequestSchema.parse({ limit: 10 }),
+			);
+			const retrieved = await Promise.all(
+				stored.map((row) => findPaymentReceipt(kit.adapter, row.id)),
+			);
+			const { rows: events } = await kit.pool.query<{ body: string }>(
+				"select row_to_json(e)::text as body from events e",
+			);
+			const { rows: deliveries } = await kit.pool.query<{ body: string }>(
+				"select row_to_json(d)::text as body from webhook_deliveries d",
+			);
+
+			expect(stored.map((row) => row.payer_phone_number)).toEqual([
+				HASHED_MSISDN,
+				HASHED_MSISDN,
+			]);
+			expect(listed.data.map((receipt) => receipt.payer_phone_number)).toEqual([
+				MASK,
+				MASK,
+			]);
+			const surfaces = {
+				credit: JSON.stringify({
+					receipt: credit.receipt,
+					paymentIntent: credit.paymentIntent,
+					transaction: credit.transaction,
+					application: credit.application,
+					events: credit.events,
+				}),
+				listed: JSON.stringify(listed),
+				retrieved: JSON.stringify(retrieved),
+				events: events.map((row) => row.body).join("\n"),
+				deliveries: deliveries.map((row) => row.body).join("\n"),
+			};
+			expect(events.length).toBeGreaterThan(0);
+			expect(
+				Object.entries(surfaces).map(([name, body]) => [
+					name,
+					body.includes(HASHED_MSISDN),
+				]),
+			).toEqual([
+				["credit", false],
+				["listed", false],
+				["retrieved", false],
+				["events", false],
+				["deliveries", false],
+			]);
 		}, 60_000);
 	},
 );
