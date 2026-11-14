@@ -203,7 +203,7 @@ export const TestClockDetailPage = (): ReactElement => {
 				columns={HELD_EMAIL_COLUMNS}
 				rows={heldEmails}
 				limit={TEST_CLOCK_HELD_EMAIL_LIMIT}
-				empty="No emails held back yet. Customers on a test clock receive no emails; each one Senly would have sent is listed here with its clock time."
+				empty="No emails held back yet. Each held email lists its type, recipient and clock time."
 			/>
 
 			<TimelineCard
