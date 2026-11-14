@@ -62,12 +62,14 @@ describe("transitionAgentOrder", () => {
 		]);
 	});
 
-	it("never enters CANCELED", () => {
-		const targets = agentOrderLifecycle
-			.graph()
-			.states.flatMap((state) => state.on.map((edge) => edge.target));
-		expect(targets).not.toContain(AgentOrderStatus.CANCELED);
-		expect(agentOrderLifecycle.statuses).toContain(AgentOrderStatus.CANCELED);
+	it("cancels an approved order or an order with an open checkout", () => {
+		expect(agentOrderLifecycle.sources({ type: "CANCEL" })).toEqual([
+			AgentOrderStatus.APPROVED,
+			AgentOrderStatus.CHECKOUT_CREATED,
+		]);
+		expect(
+			transitionAgentOrder(AgentOrderStatus.APPROVED, { type: "CANCEL" }),
+		).toBe(AgentOrderStatus.CANCELED);
 	});
 
 	it("throws INVALID_STATUS_TRANSITION from a final status", () => {

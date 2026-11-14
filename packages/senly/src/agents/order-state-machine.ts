@@ -29,6 +29,10 @@ export const AGENT_ORDER_REJECT_SOURCES = agentOrderLifecycle.sources({
 	type: "REJECT",
 });
 
+export const AGENT_ORDER_CANCEL_SOURCES = agentOrderLifecycle.sources({
+	type: "CANCEL",
+});
+
 export const AGENT_ORDER_EXPIRE_SOURCES = agentOrderLifecycle.sources({
 	type: "EXPIRE",
 });
@@ -123,6 +127,18 @@ export const getRejectedAgentOrderUpdate = (
 		rejected_by_id: input.rejected_by_id,
 		rejection_reason: input.reason,
 	};
+};
+
+export const getCanceledAgentOrderUpdate = (
+	order: AgentOrderRecord,
+): AgentOrderUpdateInput => {
+	assertAgentOrderTransition(
+		order.status,
+		{ type: "CANCEL" },
+		AgentOrderStatus.CANCELED,
+		"agent order cancellation",
+	);
+	return { status: AgentOrderStatus.CANCELED };
 };
 
 export const getExpiredAgentOrderUpdate = (

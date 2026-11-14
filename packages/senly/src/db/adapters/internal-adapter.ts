@@ -1458,6 +1458,10 @@ const AGENT_QUOTE_ACCEPT_SOURCES = agentQuoteLifecycle.sources({
 	type: "ACCEPT",
 });
 
+const AGENT_QUOTE_CANCEL_SOURCES = agentQuoteLifecycle.sources({
+	type: "CANCEL",
+});
+
 const AGENT_QUOTE_EXPIRE_SOURCES = agentQuoteLifecycle.sources({
 	type: "EXPIRE",
 });
@@ -14278,6 +14282,25 @@ export const createInternalAdapter = (
 				],
 				{
 					status: AgentQuoteStatus.EXPIRED,
+				},
+			);
+			if (!result) return null;
+			return agentQuoteResponse(result);
+		},
+
+		cancelOpenAgentQuote: async (quoteId) => {
+			const result = await update(
+				"agent_quotes",
+				[
+					{ field: "id", value: quoteId },
+					{
+						field: "status",
+						value: AGENT_QUOTE_CANCEL_SOURCES,
+						operator: "in",
+					},
+				],
+				{
+					status: AgentQuoteStatus.CANCELED,
 				},
 			);
 			if (!result) return null;

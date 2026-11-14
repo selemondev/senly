@@ -1,6 +1,7 @@
 import { ApiError, EndpointError } from "@senly/errors";
 import {
 	AgentOrderStatus,
+	AgentQuoteStatus,
 	AuditActor,
 	BenefitGrantStatus,
 	BenefitType,
@@ -17,6 +18,8 @@ import * as z from "zod";
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
 import {
 	approveAgentOrder,
+	cancelAgentOrder,
+	cancelAgentQuote,
 	createAgentAuthorizationPolicy,
 	createAgentIdentity,
 	createAgentOrder,
@@ -1086,6 +1089,111 @@ describe.skipIf(skip !== null)("agent purchase flow (real PostgreSQL)", () => {
 		expect(second.checkout_session.status).toBe(CheckoutSessionStatus.OPEN);
 		expect(second.order.status).toBe(AgentOrderStatus.CHECKOUT_CREATED);
 		expect(second.order.checkout_session_id).toBe(second.checkout_session.id);
+	}, 30_000);
+
+	test("cancels an order with an open checkout session and refuses further checkout", async () => {
+		await kit.reset();
+		const pending = await createPendingOrder();
+		await invoke(approveAgentOrder(rateLimiters), context, {
+			params: { id: pending.order.id },
+			body: { approved_by_type: "human", approved_by_id: "operator-1" },
+		});
+		const checkoutInput = {
+			payment_method_id: pending.paymentMethod.id,
+			success_url: "/success",
+			cancel_url: "/cancel",
+		};
+		const checkout = checkoutResultSchema.parse(
+			await (
+				await invoke(createAgentOrderCheckoutSession(rateLimiters), context, {
+					params: { id: pending.order.id },
+					body: checkoutInput,
+				})
+			).json(),
+		);
+
+		const canceled = agentOrderResponseSchema.parse(
+			await (
+				await invoke(cancelAgentOrder(rateLimiters), context, {
+					params: { id: pending.order.id },
+				})
+			).json(),
+		);
+		expect(canceled.status).toBe(AgentOrderStatus.CANCELED);
+		const session = await kit.internalAdapter.findCheckoutSessionById(
+			stripPrefix(checkout.checkout_session.id),
+		);
+		expect(session?.status).toBe(CheckoutSessionStatus.EXPIRED);
+
+		const retry = agentOrderResponseSchema.parse(
+			await (
+				await invoke(cancelAgentOrder(rateLimiters), context, {
+					params: { id: pending.order.id },
+				})
+			).json(),
+		);
+		expect(retry.status).toBe(AgentOrderStatus.CANCELED);
+
+		const checkoutError = await expectApiError(() =>
+			invoke(createAgentOrderCheckoutSession(rateLimiters), context, {
+				params: { id: pending.order.id },
+				body: checkoutInput,
+			}),
+		);
+		expect(checkoutError.errorCode).toBe("AGENT_ORDER_NOT_APPROVED");
+	}, 30_000);
+
+	test("refuses to cancel an order that still awaits approval", async () => {
+		await kit.reset();
+		const pending = await createPendingOrder();
+		const error = await expectApiError(() =>
+			invoke(cancelAgentOrder(rateLimiters), context, {
+				params: { id: pending.order.id },
+			}),
+		);
+		expect(error.errorCode).toBe("AGENT_ORDER_CANCELLATION_NOT_ALLOWED");
+	}, 30_000);
+
+	test("cancels an open quote and refuses to cancel an accepted one", async () => {
+		await kit.reset();
+		const pending = await createPendingOrder();
+		const openQuote = agentQuoteResponseSchema.parse(
+			await (
+				await invoke(createAgentQuote(rateLimiters), context, {
+					body: {
+						agent_identity_id: pending.identity.id,
+						customer_id: pending.customer.id,
+						authorization_policy_id: pending.policy.id,
+						line_items: pending.quote.line_items.map((item) => ({
+							price_id: item.price_id,
+							quantity: item.quantity,
+						})),
+					},
+				})
+			).json(),
+		);
+		const canceled = agentQuoteResponseSchema.parse(
+			await (
+				await invoke(cancelAgentQuote(rateLimiters), context, {
+					params: { id: openQuote.id },
+				})
+			).json(),
+		);
+		expect(canceled.status).toBe(AgentQuoteStatus.CANCELED);
+
+		const orderError = await expectApiError(() =>
+			invoke(createAgentOrder(rateLimiters), context, {
+				body: { quote_id: openQuote.id },
+			}),
+		);
+		expect(orderError.errorCode).toBe("AGENT_QUOTE_NOT_OPEN");
+
+		const acceptedError = await expectApiError(() =>
+			invoke(cancelAgentQuote(rateLimiters), context, {
+				params: { id: pending.quote.id },
+			}),
+		);
+		expect(acceptedError.errorCode).toBe("AGENT_QUOTE_NOT_OPEN");
 	}, 30_000);
 
 	test("rechecks approval deadlines at locked commit points", async () => {

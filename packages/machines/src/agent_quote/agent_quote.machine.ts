@@ -2,6 +2,8 @@ import { AgentQuoteStatus } from "@senly/shared";
 import { setup } from "xstate";
 
 const ACCEPTED = "the agent places an order from the quote before it expires";
+const CANCELED =
+	"the merchant cancels the quote before an order is placed from it";
 const EXPIRED =
 	"the agent tries to place an order from the quote after it expires";
 
@@ -14,6 +16,7 @@ export const agentQuoteMachine = setup({
 		[AgentQuoteStatus.OPEN]: {
 			on: {
 				ACCEPT: { target: AgentQuoteStatus.ACCEPTED, description: ACCEPTED },
+				CANCEL: { target: AgentQuoteStatus.CANCELED, description: CANCELED },
 				EXPIRE: { target: AgentQuoteStatus.EXPIRED, description: EXPIRED },
 			},
 		},
@@ -29,4 +32,7 @@ export const agentQuoteMachine = setup({
 	},
 });
 
-export type AgentQuoteEvent = { type: "ACCEPT" } | { type: "EXPIRE" };
+export type AgentQuoteEvent =
+	| { type: "ACCEPT" }
+	| { type: "CANCEL" }
+	| { type: "EXPIRE" };
