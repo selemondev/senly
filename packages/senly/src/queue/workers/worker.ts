@@ -211,7 +211,7 @@ import {
 	stkReceiptNumber,
 } from "@/core/payments/stk-receipt";
 import { verifyStkReceipt } from "@/core/payments/stk-receipt-verification";
-import { creditStkReconciliation } from "@/core/payments/stk-reconciliation";
+import { flagStkReconciliation } from "@/core/payments/stk-reconciliation";
 import { dispatchPluginLifecycleHook } from "@/core/plugins/runtime";
 import { recordCallbackOutcome } from "@/core/providers/daraja/callback-log";
 import {
@@ -1841,13 +1841,16 @@ const settlePaymentCallback = async (
 										},
 									)
 								: null;
-							const reconciliation = await creditStkReconciliation(
+							const reconciliation = await flagStkReconciliation(
 								internalAdapter,
 								adapter,
 								paymentIntent,
 								{
 									receiptNumber: paybillReceipt.provider_transaction_id,
 									holderPaymentIntentId: receiptHolder,
+									sameMoney:
+										data.provider_receipt_number ===
+										paybillReceipt.provider_transaction_id,
 								},
 								{
 									apiVersion,
@@ -2014,7 +2017,7 @@ const settlePaymentCallback = async (
 				applications: [balanceApplication],
 			});
 		}
-		if (reconciliation) {
+		if (reconciliation?.movement) {
 			await runCustomerBalanceEffects(context, {
 				event: reconciliation.movement.event,
 			});

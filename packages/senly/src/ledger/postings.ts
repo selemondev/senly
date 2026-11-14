@@ -416,6 +416,33 @@ export const creditsGrantedPosting = ({
 		"Customer balance granted",
 	);
 
+export const mpesaCreditedToBalancePosting = ({
+	amount,
+	sourceId,
+}: GrantPostingInput): LedgerGroup => {
+	assertPositiveAmount(amount, {
+		sourceType: CUSTOMER_BALANCE_SOURCE,
+		sourceId,
+	});
+	return {
+		sourceType: CUSTOMER_BALANCE_SOURCE,
+		sourceId,
+		description: "M-PESA prompt payment credited to customer balance",
+		legs: [
+			{
+				account: LedgerAccount.MPESA_CLEARING,
+				direction: LedgerDirection.DEBIT,
+				amount,
+			},
+			{
+				account: LedgerAccount.CUSTOMER_BALANCE,
+				direction: LedgerDirection.CREDIT,
+				amount,
+			},
+		],
+	};
+};
+
 export const creditsDebitedPosting = ({
 	amount,
 	sourceId,

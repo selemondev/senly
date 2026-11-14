@@ -21,6 +21,7 @@ import { invoicePaymentTax } from "@/core/invoices/invoice-vat";
 import {
 	balanceAppliedPosting,
 	balanceFundedPosting,
+	mpesaCreditedToBalancePosting,
 	balanceReturnedPosting,
 	creditNoteCreditedPosting,
 	creditNoteVoidedPosting,
@@ -99,6 +100,7 @@ export interface CreditBalanceInput {
 	idempotencyKey?: string;
 	description?: string;
 	metadata?: Metadata;
+	fundedByMpesa?: boolean;
 }
 
 export interface DebitBalanceInput {
@@ -533,7 +535,9 @@ const creditPosting = (
 		}
 		case "ADJUSTMENT":
 			return (sourceId) =>
-				creditsGrantedPosting({ amount: input.amount, sourceId });
+				input.fundedByMpesa
+					? mpesaCreditedToBalancePosting({ amount: input.amount, sourceId })
+					: creditsGrantedPosting({ amount: input.amount, sourceId });
 		case "REFUND_RETURNED":
 		case "PAYOUT_RETURNED":
 			return null;

@@ -15,6 +15,7 @@ import { recoverPulledC2BTransaction } from "@/core/api/routes/providers/daraja-
 import { stripPrefix } from "@/core/db/utils";
 import { checkLedgerConservation } from "@/core/ledger/ledger-reconciliation";
 import { creditPaymentReceipt } from "@/core/payments/credit-payment-receipt";
+import { stkAccountReference } from "@/core/payments/stk-receipt";
 import { stkReconciliation } from "@/core/payments/stk-reconciliation";
 import { handlePaymentCallbackDurable } from "@/core/queue/workers/worker";
 import type { PaymentContext } from "@/core/types/context";
@@ -109,6 +110,10 @@ describe.skipIf(skip !== null)(
 				"update payment_intents set status = 'PROCESSING', provider_transaction_id = $2 where id = $1",
 				[intentId, `ws_CO_${intentId}`],
 			);
+			await kit.pool.query(
+				"update payment_receipts set payment_reference = $2 where provider_transaction_id = $1",
+				[RECEIPT, stkAccountReference({ id: intentId })],
+			);
 			return {
 				customerId: stripPrefix(customer.id),
 				intentId,
@@ -119,6 +124,7 @@ describe.skipIf(skip !== null)(
 		const lateSuccess = (
 			intentId: string,
 			eventId = `EVT_${intentId}`,
+			receipt?: string,
 		): PaymentCallbackJobData => ({
 			provider: PaymentProviders.DARAJA,
 			provider_account_id: "600000",
@@ -126,7 +132,7 @@ describe.skipIf(skip !== null)(
 			provider_transaction_id: `ws_CO_${intentId}`,
 			provider_event_id: eventId,
 			provider_event_payload_hash: `hash_${eventId}`,
-			provider_receipt_number: RECEIPT,
+			provider_receipt_number: receipt,
 			result_code: 0,
 			result_description: "The service request is processed successfully.",
 			amount: AMOUNT_KES * 100,
@@ -167,6 +173,18 @@ describe.skipIf(skip !== null)(
 				)
 			).rows;
 
+		const clearingLegsFor = async (intentId: string) =>
+			(
+				await kit.pool.query<{
+					account: string;
+					direction: string;
+					amount: string;
+				}>(
+					"select account, direction, amount from ledger_entries where source_type = 'customer_balance_transaction' and source_id in (select id::text from customer_balance_transactions where payment_intent_id = $1) order by account",
+					[intentId],
+				)
+			).rows;
+
 		test("credits the amount to the customer's balance and sends the reconciliation event", async () => {
 			const { customerId, intentId, holderId } = await seedLateStk();
 			const balanceBefore = await balanceOf(customerId);
@@ -198,6 +216,39 @@ describe.skipIf(skip !== null)(
 				receipt_number: RECEIPT,
 				holder_payment_intent_id: holderId,
 			});
+			expect(await clearingLegsFor(intentId)).toEqual([
+				{
+					account: "MPESA_CLEARING",
+					direction: "DEBIT",
+					amount: AMOUNT_KES * 100,
+				},
+				{
+					account: "CUSTOMER_BALANCE",
+					direction: "CREDIT",
+					amount: AMOUNT_KES * 100,
+				},
+			]);
+			expect(await checkLedgerConservation(kit.adapter)).toEqual([]);
+		});
+
+		test("flags without crediting when the callback carries the receipt number already recorded", async () => {
+			const { customerId, intentId, holderId } = await seedLateStk();
+			const balanceBefore = await balanceOf(customerId);
+
+			await callback(lateSuccess(intentId, `EVT_${intentId}`, RECEIPT));
+
+			const intent = await kit.internalAdapter.findPaymentIntentById(intentId);
+			expect(await adjustmentsFor(intentId)).toEqual([]);
+			expect(await balanceOf(customerId)).toBe(balanceBefore);
+			expect(await clearingLegsFor(intentId)).toEqual([]);
+			expect(stkReconciliation(intent!)).toMatchObject({
+				receipt_number: RECEIPT,
+				holder_payment_intent_id: holderId,
+			});
+			expect(stkReconciliation(intent!)?.credited_at).toBeUndefined();
+			expect(
+				await eventsOf("payment_intent.requires_reconciliation", intentId),
+			).toHaveLength(1);
 			expect(await checkLedgerConservation(kit.adapter)).toEqual([]);
 		});
 
@@ -217,21 +268,26 @@ describe.skipIf(skip !== null)(
 			expect(await checkLedgerConservation(kit.adapter)).toEqual([]);
 		});
 
-		test("sends no event when the credit cannot be written", async () => {
-			const { customerId, intentId } = await seedLateStk();
+		test("flags and announces without crediting when the customer is deleted", async () => {
+			const { customerId, intentId, holderId } = await seedLateStk();
 			await kit.pool.query(
 				"update customers set deleted = true where id = $1",
 				[customerId],
 			);
 
-			await expect(callback(lateSuccess(intentId))).rejects.toThrow();
+			await callback(lateSuccess(intentId));
 
 			const intent = await kit.internalAdapter.findPaymentIntentById(intentId);
-			expect(stkReconciliation(intent!)).toBeNull();
+			expect(stkReconciliation(intent!)).toMatchObject({
+				receipt_number: RECEIPT,
+				holder_payment_intent_id: holderId,
+			});
+			expect(stkReconciliation(intent!)?.credited_at).toBeUndefined();
 			expect(await adjustmentsFor(intentId)).toEqual([]);
 			expect(
 				await eventsOf("payment_intent.requires_reconciliation", intentId),
-			).toEqual([]);
+			).toHaveLength(1);
+			expect(await checkLedgerConservation(kit.adapter)).toEqual([]);
 		});
 	},
 );

@@ -123,13 +123,20 @@ The operations tables (`src/seed-ops.ts`) cover the newer screens:
   Five are paid from a customer balance; two processing payouts wait on
   reconciliation (`provider_metadata.reconciliation.pending`). Succeeded payouts
   carry their ledger postings and fees.
-- 4 customers hold a positive balance (380,000, 450,000, 120,000 and 75,000
-  minor units); 15 balance transactions include `PAYOUT` and `PAYOUT_RETURNED`.
+- 6 customers hold a positive balance (75,000, 120,000, 380,000, 450,000,
+  850,000 and 5,850,000 minor units); 17 balance transactions include
+  `PAYOUT`, `PAYOUT_RETURNED` and 2 `ADJUSTMENT` credits from repeated M-PESA
+  receipts.
 - 7 ledger findings: 6 open (4 critical, 2 high) and 1 resolved.
 - 15 email deliveries: 7 sent, 4 failed and 4 held on test clocks.
 - 4 test clocks (ready, advancing, failed and a deleted one) with 4 customers
   attached.
-- 3 payment intents flagged `reconciliation_required_at`.
+- 4 processing payment intents flagged `reconciliation_required_at` after a
+  late M-PESA prompt success repeated a paybill receipt: 2 credited to the
+  customer balance (`credited_at`, `balance_transaction_id`, a Dr
+  `MPESA_CLEARING` / Cr `CUSTOMER_BALANCE` posting), 1 flagged without a credit
+  because the callback carried the receipt number already recorded, and 1
+  flagged without a credit because the customer is deleted.
 - 4 usage-limit counters with 9 changes; 3 entitlement overrides.
 - 12 revenue recognition slices on 3 invoices, 3 already recognized.
 - 36 plugin hook deliveries (pending, claimed, completed and failed).

@@ -4085,7 +4085,6 @@ export const domainOpSchema = z.enum([
 	"customers.balance_transactions.create",
 	"payment_intents.list",
 	"payment_intents.get",
-	"payment_intents.credit_balance",
 	"transactions.list",
 	"transactions.get",
 	"receipts.list",

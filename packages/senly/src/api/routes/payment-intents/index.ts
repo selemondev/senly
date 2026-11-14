@@ -54,10 +54,7 @@ import { replayedBody } from "@/core/api/utils/route-idempotency";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { runWithTransaction } from "@/core/context";
 import { now, realClock, runWithClock } from "@/core/context/clock";
-import {
-	runCustomerBalanceEffects,
-	stalePaymentIntentAmount,
-} from "@/core/customer-balance";
+import { stalePaymentIntentAmount } from "@/core/customer-balance";
 import { stripPrefix } from "@/core/db/utils";
 import {
 	claimIdempotencyRecord,

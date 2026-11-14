@@ -1,3 +1,4 @@
+import { ApiError } from "@senly/errors";
 import * as z from "zod";
 
 import { now, nowUnix } from "@/core/context/clock";
@@ -39,44 +40,61 @@ export const stkReconciliation = (
 	providerMetadataSchema.safeParse(intent.provider_metadata).data
 		?.reconciliation ?? null;
 
-export type StkReconciliationCredit = {
+export type StkReconciliationOutcome = {
 	event: StkReconciliationEventData;
-	movement: CustomerBalanceMovement;
+	movement: CustomerBalanceMovement | null;
 };
 
-export const creditStkReconciliation = async (
+export const flagStkReconciliation = async (
 	internalAdapter: InternalAdapter,
 	adapter: DBAdapter,
 	intent: Pick<
 		PaymentIntentResponse,
 		"id" | "customer_id" | "amount" | "provider_metadata"
 	>,
-	receipt: { receiptNumber: string; holderPaymentIntentId: string },
+	receipt: {
+		receiptNumber: string;
+		holderPaymentIntentId: string;
+		sameMoney: boolean;
+	},
 	writer: { apiVersion: string; requestId?: string | null },
-): Promise<StkReconciliationCredit | null> => {
+): Promise<StkReconciliationOutcome | null> => {
 	if (stkReconciliation(intent)) return null;
 	const holder = addPrefix("payment_intents", receipt.holderPaymentIntentId);
-	const movement = await creditBalance(
-		internalAdapter,
-		adapter,
-		{
-			customerId: intent.customer_id,
-			type: "ADJUSTMENT",
-			amount: quantizeToShillingMinorUnits(intent.amount),
-			paymentIntentId: intent.id,
-			idempotencyKey: `stk_reconciliation:${stripPrefix(intent.id)}`,
-			description: `M-PESA prompt payment that repeated paybill receipt ${receipt.receiptNumber}`,
-		},
-		writer,
-	);
-	const creditedAt = nowUnix();
+	const movement = receipt.sameMoney
+		? null
+		: await creditBalance(
+				internalAdapter,
+				adapter,
+				{
+					customerId: intent.customer_id,
+					type: "ADJUSTMENT",
+					fundedByMpesa: true,
+					amount: quantizeToShillingMinorUnits(intent.amount),
+					paymentIntentId: intent.id,
+					idempotencyKey: `stk_reconciliation:${stripPrefix(intent.id)}`,
+					description: `M-PESA prompt payment that repeated paybill receipt ${receipt.receiptNumber}`,
+				},
+				writer,
+			).catch((error: unknown) => {
+				if (
+					error instanceof ApiError &&
+					error.errorCode === "CUSTOMER_NOT_FOUND"
+				) {
+					return null;
+				}
+				throw error;
+			});
+	const flaggedAt = nowUnix();
 	const reconciliation: StkReconciliation = {
 		receipt_number: receipt.receiptNumber,
 		holder_payment_intent_id: holder,
-		flagged_at: creditedAt,
-		credited_at: creditedAt,
-		balance_transaction_id: movement.transaction.id,
+		flagged_at: flaggedAt,
 	};
+	if (movement) {
+		reconciliation.credited_at = flaggedAt;
+		reconciliation.balance_transaction_id = movement.transaction.id;
+	}
 	await internalAdapter.updatePaymentIntent(intent.id, {
 		provider_metadata: {
 			...providerMetadataSchema.parse(intent.provider_metadata ?? {}),
