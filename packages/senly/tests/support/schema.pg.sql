@@ -1338,6 +1338,29 @@ create index "ledger_entries_source_idx" on "ledger_entries" ("source_type", "so
 
 create unique index "ledger_entries_source_clearing_idx" on "ledger_entries" ("source_type", "source_id") where "account" = 'MPESA_CLEARING';
 
+create table "ledger_findings" (
+  "id" uuid not null primary key,
+  "finding_key" varchar(128) collate pg_catalog.ucs_basic not null,
+  "invariant" varchar(64) collate pg_catalog.ucs_basic not null,
+  "severity" varchar(16) collate pg_catalog.ucs_basic not null,
+  "detail" text collate pg_catalog.ucs_basic not null,
+  "evidence" jsonb not null,
+  "detected_at" timestamp(6) with time zone not null default statement_timestamp(),
+  "last_seen_at" timestamp(6) with time zone not null default statement_timestamp(),
+  "resolved_at" timestamp(6) with time zone,
+  "created_at" timestamp(6) with time zone not null default statement_timestamp(),
+  "updated_at" timestamp(6) with time zone not null default statement_timestamp(),
+  constraint "senly_domain_d987c847" check ("detected_at" is null or (isfinite("detected_at") and "detected_at" >= '1000-01-01 00:00:00.000000+00' and "detected_at" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "senly_domain_0e2e4f99" check ("last_seen_at" is null or (isfinite("last_seen_at") and "last_seen_at" >= '1000-01-01 00:00:00.000000+00' and "last_seen_at" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "senly_domain_67231679" check ("resolved_at" is null or (isfinite("resolved_at") and "resolved_at" >= '1000-01-01 00:00:00.000000+00' and "resolved_at" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "senly_domain_c61009c7" check ("created_at" is null or (isfinite("created_at") and "created_at" >= '1000-01-01 00:00:00.000000+00' and "created_at" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "senly_domain_b8f101ca" check ("updated_at" is null or (isfinite("updated_at") and "updated_at" >= '1000-01-01 00:00:00.000000+00' and "updated_at" <= '9999-12-31 23:59:59.499999+00'))
+);
+
+create index "ledger_findings_resolved_at_idx" on "ledger_findings" ("resolved_at", "detected_at");
+
+create unique index "ledger_findings_finding_key_idx" on "ledger_findings" ("finding_key");
+
 create table "benefits" (
   "id" uuid not null primary key,
   "type" "benefit_type" not null,

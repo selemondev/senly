@@ -158,7 +158,11 @@ import {
 	voidInvoice,
 } from "./routes/invoices";
 import { retrieveInvoicePdf } from "./routes/invoices/documents";
-import { exportLedgerEntries, listLedgerEntries } from "./routes/ledger";
+import {
+	exportLedgerEntries,
+	listLedgerEntries,
+	listLedgerFindings,
+} from "./routes/ledger";
 import {
 	deactivateLicenseKeyActivation,
 	listLicenseKeyActivations,
@@ -758,6 +762,9 @@ export const createEndpointTree = (rateLimiters: RateLimiters) => {
 		ledgerEntries: {
 			list: listLedgerEntries(rateLimiters),
 			export: exportLedgerEntries(rateLimiters),
+		},
+		ledgerFindings: {
+			list: listLedgerFindings(rateLimiters),
 		},
 		usageRecords: {
 			create: createUsageRecord(rateLimiters),

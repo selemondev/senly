@@ -37,6 +37,7 @@ const CORE_NAMESPACE_KEYS = new Set([
 	"testClocks",
 	"reports",
 	"ledgerEntries",
+	"ledgerFindings",
 	"customerPortal",
 	"subscriptionSchedules",
 	"paymentLinks",

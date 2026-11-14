@@ -39,6 +39,7 @@ export * from "./tables/invoice-line-items";
 export * from "./tables/invoice-number-sequences";
 export * from "./tables/invoices__payment-intents";
 export * from "./tables/ledger-entries";
+export * from "./tables/ledger-findings";
 export * from "./tables/license-key-activations";
 export * from "./tables/license-keys";
 export * from "./tables/meters";

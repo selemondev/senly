@@ -43,6 +43,7 @@ import {
 	writeEmailContent,
 } from "@/core/emails/writers";
 import { purgeExpiredIdempotencyRecords } from "@/core/idempotency";
+import { recordLedgerFindings } from "@/core/ledger/ledger-findings";
 import { checkLedgerConservation } from "@/core/ledger/ledger-reconciliation";
 import {
 	recordC2BStatusVerificationOutcome,
@@ -1179,13 +1180,13 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 							},
 						});
 					}
-					case "ledger_conservation_check":
-						return {
-							violations: reportLedgerConservation(
-								await checkLedgerConservation(adapter),
-								job.id ? String(job.id) : null,
-							),
-						};
+					case "ledger_conservation_check": {
+						const jobId = job.id ? String(job.id) : null;
+						const findings = await checkLedgerConservation(adapter);
+						const violations = reportLedgerConservation(findings, jobId);
+						await recordLedgerFindings(deps.context, findings, jobId);
+						return { violations };
+					}
 					case "checkout_session_expiry_sweep":
 						return sweepExpiredCheckoutSessions(
 							deps.context,

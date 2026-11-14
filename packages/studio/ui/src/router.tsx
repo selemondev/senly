@@ -23,6 +23,7 @@ import {
 	jobRunsSearchSchema,
 	jobSchedulersSearchSchema,
 } from "./routes/jobs/search";
+import { ledgerFindingsSearchSchema } from "./routes/ledger-findings/search";
 import { logsSearchSchema } from "./routes/logs/view";
 import { metersSearchSchema } from "./routes/meters/search";
 import { paymentIntentsSearchSchema } from "./routes/payment-intents/search";
@@ -498,6 +499,22 @@ const callbackDetailRoute = createRoute({
 	),
 });
 
+const ledgerFindingsRoute = createRoute({
+	getParentRoute: () => rootRoute,
+	path: "/ledger-findings",
+});
+
+const ledgerFindingsListRoute = createRoute({
+	getParentRoute: () => ledgerFindingsRoute,
+	path: "/",
+	validateSearch: (input: Record<string, unknown>) =>
+		ledgerFindingsSearchSchema.parse(input),
+	component: lazyRoute(
+		() => import("./router-domain.lazy"),
+		"LedgerFindingsListPage",
+	),
+});
+
 const paymentMethodsRoute = createRoute({
 	getParentRoute: () => rootRoute,
 	path: "/payment-methods",
@@ -698,6 +715,7 @@ const routeTree = rootRoute.addChildren([
 	]),
 	receiptsRoute.addChildren([receiptsListRoute, receiptDetailRoute]),
 	callbacksRoute.addChildren([callbacksListRoute, callbackDetailRoute]),
+	ledgerFindingsRoute.addChildren([ledgerFindingsListRoute]),
 	paymentMethodsRoute.addChildren([
 		paymentMethodsListRoute,
 		paymentMethodDetailRoute,

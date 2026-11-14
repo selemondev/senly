@@ -35,6 +35,7 @@ import { invoiceLineItemSchema } from "./invoice-line-items";
 import { invoiceNumberSequenceSchema } from "./invoice-number-sequences";
 import { invoiceSchema } from "./invoices";
 import { ledgerEntrySchema } from "./ledger-entries";
+import { ledgerFindingSchema } from "./ledger-findings";
 import { licenseKeyActivationSchema } from "./license-key-activations";
 import { licenseKeySchema } from "./license-keys";
 import { meterUsageRollupSchema } from "./meter-usage-rollups";
@@ -100,6 +101,7 @@ export { invoiceLineItemSchema } from "./invoice-line-items";
 export { invoiceNumberSequenceSchema } from "./invoice-number-sequences";
 export { invoiceSchema } from "./invoices";
 export { ledgerEntrySchema } from "./ledger-entries";
+export { ledgerFindingSchema } from "./ledger-findings";
 export { licenseKeyActivationSchema } from "./license-key-activations";
 export { licenseKeySchema } from "./license-keys";
 export { meterSchema } from "./meters";
@@ -168,6 +170,7 @@ export const tables_2026_08_27 = {
 	subscriptionScheduleSchema: subscriptionScheduleSchema,
 	refundSchema: refundSchema,
 	ledgerEntrySchema: ledgerEntrySchema,
+	ledgerFindingSchema: ledgerFindingSchema,
 	benefitSchema: benefitSchema,
 	productBenefitSchema: productBenefitSchema,
 	benefitGrantSchema: benefitGrantSchema,

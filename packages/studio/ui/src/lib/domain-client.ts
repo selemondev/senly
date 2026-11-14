@@ -46,6 +46,7 @@ import {
 	encodePaymentMethodListQuery,
 	encodePriceListQuery,
 	encodeProductListQuery,
+	encodeLedgerFindingListQuery,
 	encodeProviderCallbackListQuery,
 	encodeReceiptListQuery,
 	encodeReportsQuery,
@@ -80,6 +81,7 @@ import {
 	productDetailSchema,
 	productListSchema,
 	productSummarySchema,
+	ledgerFindingListSchema,
 	providerCallbackDetailSchema,
 	providerCallbackListSchema,
 	receiptDetailSchema,
@@ -197,6 +199,8 @@ import type {
 	ProductListQueryInput,
 	ProductSummary,
 	ProductUpdateInput,
+	LedgerFindingList,
+	LedgerFindingListQueryInput,
 	ProviderCallbackDetail,
 	ProviderCallbackList,
 	ProviderCallbackListQueryInput,
@@ -321,6 +325,10 @@ export type DomainClient = {
 		id: string,
 		signal?: AbortSignal,
 	): Promise<ProviderCallbackDetail>;
+	listLedgerFindings(
+		query: LedgerFindingListQueryInput,
+		signal?: AbortSignal,
+	): Promise<LedgerFindingList>;
 	creditReceipt(
 		id: string,
 		input: ReceiptCreditInput,
@@ -864,6 +872,14 @@ export const createDomainClient = (
 				providerCallbackDetailSchema,
 				signal,
 			),
+		listLedgerFindings: (query, signal) => {
+			const encoded = encodeLedgerFindingListQuery(query);
+			return request(
+				`${DOMAIN_LANE_BASE}/ledger-findings${encoded === "" ? "" : `?${encoded}`}`,
+				ledgerFindingListSchema,
+				signal,
+			);
+		},
 		creditReceipt: (id, input, signal) =>
 			request(
 				`${DOMAIN_LANE_BASE}/receipts/${encodeURIComponent(id)}/credit`,

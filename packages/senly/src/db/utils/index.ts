@@ -29,6 +29,7 @@ export const PREFIXES = {
 	webhook_deliveries: "whd",
 	transactions: "txn",
 	ledger_entries: "le",
+	ledger_findings: "lfd",
 	discounts: "di",
 	discount_redemptions: "dr",
 	checkout_sessions: "cs",

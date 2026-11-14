@@ -213,6 +213,7 @@ import type {
 	SubscriptionSeatResponse,
 	SubscriptionUpdateRequest,
 	TransactionResponse,
+	LedgerFindingResponse,
 	UsageAlertResponse,
 	UsageAlertThreshold,
 	UsageEventCreate,
@@ -366,6 +367,7 @@ import { createCustomerPortalSessionMethods } from "./internal/customer-portal-s
 import { createEntitlementOverrideMethods } from "./internal/entitlement-overrides";
 import { createGuestCustomerMethods } from "./internal/guest-customers";
 import { createInvoiceExternalReferenceMethods } from "./internal/invoice-external-references";
+import { createLedgerFindingMethods } from "./internal/ledger-findings";
 import { createLicenseKeyVault } from "./internal/license-keys";
 import { createLiveMeterCredits } from "./internal/live-meter-credits";
 import { createCursorPager, createKeysetPager } from "./internal/pagination";
@@ -672,6 +674,10 @@ type EventDataMap = {
 		limit: number | null;
 		period_start: number;
 		blocked: boolean;
+	};
+
+	[EventsEnum.LEDGER_FINDING_DETECTED]: {
+		ledger_finding: LedgerFindingResponse;
 	};
 
 	[EventsEnum.INVOICE_CREATED]: { invoice: InvoiceResponse };
@@ -14138,6 +14144,9 @@ export const createInternalAdapter = (
 		...createGuestCustomerMethods({ update, count }),
 		...createBenefitPortalSessionMethods({ create, findOne, update }),
 		...usageAlerts.methods,
+		...createLedgerFindingMethods({
+			ops: { create, findAll, findMany, findOne, update },
+		}),
 
 		...createTransactionMethods({
 			ops: { create, findOne, findMany, update },

@@ -42,6 +42,7 @@ export default defineTableVersionManifest({
 		"subscription_schedules",
 		"refunds",
 		"ledger_entries",
+		"ledger_findings",
 		"benefits",
 		"product_benefits",
 		"benefit_grants",

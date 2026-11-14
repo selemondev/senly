@@ -220,6 +220,8 @@ export enum EventsEnum {
 
 	METER_THRESHOLD_REACHED = "meter.threshold_reached",
 
+	LEDGER_FINDING_DETECTED = "ledger.finding_detected",
+
 	INVOICE_CREATED = "invoice.created",
 	INVOICE_UPDATED = "invoice.updated",
 	INVOICE_DELETED = "invoice.deleted",
