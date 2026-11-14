@@ -36,7 +36,11 @@ import {
 import { now, realClock } from "@/core/context/clock";
 import { getAdapterOperations } from "@/core/db/hooks";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
-import { applyEmailBrand } from "@/core/emails/brand";
+import { applyEmailBrand, type EmailContent } from "@/core/emails/brand";
+import {
+	EmailWriterOutputError,
+	writeEmailContent,
+} from "@/core/emails/writers";
 import { purgeExpiredIdempotencyRecords } from "@/core/idempotency";
 import { checkLedgerConservation } from "@/core/ledger/ledger-reconciliation";
 import {
@@ -1675,8 +1679,23 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 						);
 						return null;
 					}
+					const timeZone = await dueDateTimeZone(job.data);
+					let written: EmailContent;
+					try {
+						written = await writeEmailContent(
+							deps.context.options.emailWriters,
+							job.data,
+							timeZone,
+							buildEmailContent(type, data, timeZone),
+						);
+					} catch (error) {
+						if (error instanceof EmailWriterOutputError) {
+							throw unrecoverableError(error.message);
+						}
+						throw error;
+					}
 					const { subject, html, text } = applyEmailBrand(
-						buildEmailContent(type, data, await dueDateTimeZone(job.data)),
+						written,
 						emailAdapter.brand,
 					);
 

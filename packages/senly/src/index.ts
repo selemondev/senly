@@ -11,6 +11,14 @@ export const webhooks = webhooksModule;
 export { redactMaskedPayerPhone } from "./payments/receipt-payer-phone";
 export { createSenly, createSenlyEndpoint } from "./init";
 export { DEFAULT_VERSION } from "./utils/version";
+export type { EmailContent } from "./emails/brand";
+export type {
+	EmailData,
+	EmailType,
+	EmailWriter,
+	EmailWriterContext,
+	EmailWriters,
+} from "./emails/writers";
 export type { SenlyOptions } from "./types/init";
 export {
 	DEFAULT_DUNNING_CONFIG,
