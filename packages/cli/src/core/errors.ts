@@ -4,6 +4,7 @@ import { CLI_ERROR_AGENT, type Reason } from "./error-agents";
 import type { Mode } from "./mode";
 import { plain } from "./redact";
 import { cli } from "./runner";
+import { wrapLine, wrapText } from "./wrap";
 
 export const EXIT = {
 	ok: 0,
@@ -264,18 +265,30 @@ export const splitCommand = (command: string): string[] => {
 export const renderError = (error: CliError, mode: Mode): string => {
 	if (mode.json) return `${JSON.stringify(errorDocument(error))}\n`;
 	const { err } = mode;
-	const lines = [`${err.red(mode.glyphs.error)} ${error.message}`];
+	const width = mode.stderr.tty
+		? mode.stderr.columns
+		: Number.POSITIVE_INFINITY;
 	const indent = "  ";
+	const [head = "", ...more] = wrapText(error.message, width - 2);
+	const lines = [
+		`${err.red(mode.glyphs.error)} ${head}`,
+		...more.map((line) => `${indent}${line}`),
+	];
 	if (error.why !== undefined)
-		for (const line of error.why.split("\n")) lines.push(`${indent}${line}`);
-	for (const [label, value] of error.rows)
-		lines.push(
-			`${indent}${label.padEnd(Math.max(16, label.length + 2))}${value}`.trimEnd(),
-		);
+		for (const line of wrapText(error.why, width - indent.length))
+			lines.push(`${indent}${line}`);
+	for (const [label, value] of error.rows) {
+		const padded = label.padEnd(Math.max(16, label.length + 2));
+		const room = width - indent.length - padded.length;
+		const [first = "", ...rest] = room >= 20 ? wrapLine(value, room) : [value];
+		lines.push(`${indent}${padded}${first}`.trimEnd());
+		for (const line of rest)
+			lines.push(`${indent}${" ".repeat(padded.length)}${line}`);
+	}
 	const { fix } = error;
 	if (fix !== undefined) {
 		lines.push("");
-		if (fix.text !== undefined) lines.push(fix.text);
+		if (fix.text !== undefined) lines.push(...wrapText(fix.text, width));
 		if (fix.command !== undefined) lines.push(`    ${err.cyan(fix.command)}`);
 	}
 	return `${lines.join("\n")}\n`;

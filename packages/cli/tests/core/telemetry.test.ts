@@ -351,7 +351,7 @@ describe("cli.command telemetry", () => {
 });
 
 describe("first-run notice", () => {
-	const notice = (): string => stderr.join("");
+	const notice = (): string => stderr.join("").replace(/\s*\n\s*/g, " ");
 
 	it("prints once on stderr, then marks it shown", async () => {
 		const telemetry = fakeTelemetry({ notice: true });
