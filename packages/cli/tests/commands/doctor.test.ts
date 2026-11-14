@@ -16,6 +16,8 @@ import {
 	type Check,
 	type CheckId,
 	checkRuntime,
+	type DoctorDeps,
+	type Fetcher,
 	runChecks,
 } from "../../src/commands/doctor";
 import { CliError } from "../../src/core/errors";
@@ -183,6 +185,10 @@ const IDS: CheckId[] = [
 	"route",
 ];
 
+const reachable = (): Pick<DoctorDeps, "pingRedis" | "fetch"> => ({
+	pingRedis: async () => {},
+	fetch: async () => Response.json({ access_token: "tok", expires_in: "3599" }),
+});
 describe("checkRuntime", () => {
 	it.each(["20.12.0", "21.7.3", "22.3.1", "23.11.0"])(
 		"fails Node %s, which is below the Node 24 minimum",
@@ -322,7 +328,7 @@ describe("doctor", () => {
 
 		const checks = await runChecks({
 			cwd: dir,
-			deps: { openDatabase: async () => emptyPostgres() },
+			deps: { openDatabase: async () => emptyPostgres(), ...reachable() },
 		});
 
 		expect(checks.map((check) => [check.id, check.status])).toEqual(
@@ -478,10 +484,220 @@ describe("doctor", () => {
 		});
 
 		process.env.REDIS_URL = "redis://localhost:6379";
-		const check = byId(await runChecks({ cwd: dir }), "redis");
+		const check = byId(
+			await runChecks({ cwd: dir, deps: reachable() }),
+			"redis",
+		);
 
 		expect(check.status).toBe("pass");
 		expect(check.message).toContain("ioredis");
+	});
+
+	describe("live service checks", () => {
+		const withIoredis = async () => {
+			await put(
+				"package.json",
+				JSON.stringify({ dependencies: { ioredis: "^5.0.0" } }),
+			);
+			await billing(`{}`);
+			process.env.REDIS_URL = "redis://:hunter2secret@localhost:6379";
+		};
+
+		it("fails the redis check with the connection error and hides the password", async () => {
+			await withIoredis();
+			const check = byId(
+				await runChecks({
+					cwd: dir,
+					deps: {
+						pingRedis: async () => {
+							throw new Error(
+								"connect ECONNREFUSED 127.0.0.1:6379 redis://:hunter2secret@localhost:6379",
+							);
+						},
+					},
+				}),
+				"redis",
+			);
+
+			expect(check.status).toBe("fail");
+			expect(check.message).toContain("ECONNREFUSED");
+			expect(`${check.message} ${check.fix}`).not.toContain("hunter2secret");
+		});
+
+		it("opens the redis connection with a 5 second limit", async () => {
+			await withIoredis();
+			const seen: number[] = [];
+
+			const check = byId(
+				await runChecks({
+					cwd: dir,
+					deps: {
+						pingRedis: async ({ timeoutMs }) => {
+							seen.push(timeoutMs);
+						},
+					},
+				}),
+				"redis",
+			);
+
+			expect(check.status).toBe("pass");
+			expect(seen).toEqual([5000]);
+		});
+
+		it("pings Upstash over REST and fails on a rejected token", async () => {
+			await put(
+				"package.json",
+				JSON.stringify({ dependencies: { "@upstash/redis": "^1.0.0" } }),
+			);
+			await put(
+				".env",
+				"UPSTASH_REDIS_REST_URL=https://example.upstash.io\nUPSTASH_REDIS_REST_TOKEN=upstashtoken123\nREDIS_URL=rediss://example.upstash.io:6379\n",
+			);
+			await billing(`{}`);
+			const calls: [string, string | undefined][] = [];
+			const answer =
+				(status: number): Fetcher =>
+				async (input, init) => {
+					calls.push([String(input), String(init?.body)]);
+					return new Response("{}", { status });
+				};
+
+			const good = byId(
+				await runChecks({ cwd: dir, deps: { fetch: answer(200) } }),
+				"redis",
+			);
+			const bad = byId(
+				await runChecks({ cwd: dir, deps: { fetch: answer(401) } }),
+				"redis",
+			);
+
+			expect(good.status).toBe("pass");
+			expect(calls[0]).toEqual(["https://example.upstash.io", '["PING"]']);
+			expect(bad.status).toBe("fail");
+			expect(bad.message).toContain("401");
+			expect(bad.message).not.toContain("upstashtoken123");
+		});
+
+		const darajaEnv = () =>
+			Object.assign(process.env, PROVIDER_ENV, {
+				DARAJA_CONSUMER_SECRET: "revoked-secret-value",
+			});
+
+		it("passes the provider check when Daraja issues a token", async () => {
+			darajaEnv();
+			await billing(`{}`);
+			const requests: { url: string; authorization: string | null }[] = [];
+
+			const check = byId(
+				await runChecks({
+					cwd: dir,
+					deps: {
+						fetch: async (input, init) => {
+							requests.push({
+								url: String(input),
+								authorization: new Headers(init?.headers).get("authorization"),
+							});
+							return Response.json({ access_token: "tok", expires_in: "3599" });
+						},
+					},
+				}),
+				"providers",
+			);
+
+			expect(check.status).toBe("pass");
+			expect(requests).toEqual([
+				{
+					url: "https://sandbox.safaricom.co.ke/oauth/v1/generate?grant_type=client_credentials",
+					authorization: `Basic ${Buffer.from("key:revoked-secret-value").toString("base64")}`,
+				},
+			]);
+		});
+
+		it("fails the provider check when Daraja rejects the keys", async () => {
+			darajaEnv();
+			await billing(`{}`);
+
+			const check = byId(
+				await runChecks({
+					cwd: dir,
+					deps: { fetch: async () => new Response("denied", { status: 400 }) },
+				}),
+				"providers",
+			);
+
+			expect(check.status).toBe("fail");
+			expect(check.message).toContain("rejected");
+			expect(`${check.message} ${check.fix}`).not.toContain(
+				"revoked-secret-value",
+			);
+		});
+
+		it("warns when the Daraja sandbox can't be reached", async () => {
+			darajaEnv();
+			await billing(`{}`);
+
+			const check = byId(
+				await runChecks({
+					cwd: dir,
+					deps: {
+						fetch: async () => {
+							throw new TypeError("fetch failed");
+						},
+					},
+				}),
+				"providers",
+			);
+
+			expect(check.status).toBe("warn");
+			expect(check.message).toContain("sandbox.safaricom.co.ke");
+		});
+
+		it("uses the production host when NODE_ENV is production", async () => {
+			darajaEnv();
+			process.env.NODE_ENV = "production";
+			await billing(`{}`);
+			const urls: string[] = [];
+
+			try {
+				await runChecks({
+					cwd: dir,
+					deps: {
+						fetch: async (input) => {
+							urls.push(String(input));
+							return Response.json({ access_token: "tok" });
+						},
+					},
+				});
+			} finally {
+				process.env.NODE_ENV = "test";
+			}
+
+			expect(urls).toEqual([
+				"https://api.safaricom.co.ke/oauth/v1/generate?grant_type=client_credentials",
+			]);
+		});
+
+		it("makes no network call for a missing provider key", async () => {
+			process.env.DARAJA_CONSUMER_KEY = "key";
+			await billing(`{}`);
+			let called = false;
+
+			const check = byId(
+				await runChecks({
+					cwd: dir,
+					deps: {
+						fetch: async () => {
+							called = true;
+							return Response.json({});
+						},
+					},
+				}),
+				"providers",
+			);
+
+			expect(check.status).toBe("fail");
+			expect(called).toBe(false);
+		});
 	});
 
 	it("names the missing Upstash token in the redis fix", async () => {
