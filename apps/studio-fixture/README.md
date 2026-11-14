@@ -6,7 +6,7 @@ enums, real foreign keys, real `information_schema`.
 
 It runs two containers (`postgres:16-alpine`, `redis:7-alpine`) on deliberately
 non-default host ports, applies the generated Senly DDL
-(`packages/senly/tests/support/schema.pg.sql`, 50 tables), and seeds
+(`packages/senly/tests/support/schema.pg.sql`, 71 tables), and seeds
 deterministic fixture rows.
 
 ## Run it
@@ -68,9 +68,10 @@ away as above, then `up` and `seed` again to get the new DDL.
 the same rows every time (fixed clock, fixed PRNG seed, index-derived UUIDs),
 so explorer screenshots and tests stay stable. Every live customer has a
 subscription, an external ID, a saved M-Pesa line and at least one completed
-payment; every table except `test_clocks` has rows (`src/seed-extra.ts` fills the
-agent, benefit, credit, receipt and audit tables). It prints a per-table
-summary; the core tables read:
+payment; every table has rows except `customer_meter_credit_adjustments`
+(`src/seed-extra.ts` fills the agent, benefit, credit, receipt and audit tables;
+`src/seed-ops.ts` fills the payout, ledger, email, test clock and usage-limit
+tables). It prints a per-table summary; the core tables read:
 
 ```
 seeded rows
@@ -101,17 +102,44 @@ The benefit tables cover every status Studio filters on:
 
 - 10 benefits: 8 active, 1 inactive (`quarterly-account-review`, still on
   Priority Support) and 1 deleted (`legacy-reports`).
-- 153 grants: 122 granted, 22 revoked, 6 pending (six types) and 3 failed
+- 158 grants: 121 granted, 28 revoked, 6 pending (six types) and 3 failed
   (credits, licence keys, feature flag), each failed grant with its `error`.
   Each paid checkout grants the benefits of the products it sold, and a fully
-  refunded checkout's grants are revoked.
+  refunded checkout's grants are revoked. Five grants have no subscription or
+  payment (`manual`): four granted (three expiring in 7, 30 and 90 days) and
+  one revoked after its expiry.
 - 58 Discord, GitHub and Slack deliveries, all on granted or revoked grants:
-  44 delivered, 3 pending and 11 failed. Every provider has a pending and a
-  failed delivery, and each revoked grant's delivery failed with
-  `benefit grant is REVOKED`.
-- 275 events: `benefit.created|updated|deleted`,
-  `benefit_grant.granted|revoked|failed` and
+  42 delivered, 3 pending, 11 failed and 2 `REVOCATION_REQUIRED`. Every
+  provider has a pending and a failed delivery. Each revoked Discord or GitHub
+  grant's delivery failed with `benefit grant is REVOKED`; each revoked Slack
+  grant's delivery is `REVOCATION_REQUIRED`.
+- 288 events: `benefit.created|updated|deleted`,
+  `benefit_grant.granted|revoked|failed|manual_revocation_required` and
   `benefit_fulfillment.delivered|failed`.
+
+The operations tables (`src/seed-ops.ts`) cover the newer screens:
+
+- 12 payouts: 3 succeeded, 2 failed, 2 canceled, 2 pending and 3 processing.
+  Five are paid from a customer balance; two processing payouts wait on
+  reconciliation (`provider_metadata.reconciliation.pending`). Succeeded payouts
+  carry their ledger postings and fees.
+- 4 customers hold a positive balance (380,000, 450,000, 120,000 and 75,000
+  minor units); 15 balance transactions include `PAYOUT` and `PAYOUT_RETURNED`.
+- 7 ledger findings: 6 open (4 critical, 2 high) and 1 resolved.
+- 15 email deliveries: 7 sent, 4 failed and 4 held on test clocks.
+- 4 test clocks (ready, advancing, failed and a deleted one) with 4 customers
+  attached.
+- 3 payment intents flagged `reconciliation_required_at`.
+- 4 usage-limit counters with 9 changes; 3 entitlement overrides.
+- 12 revenue recognition slices on 3 invoices, 3 already recognized.
+- 36 plugin hook deliveries (pending, claimed, completed and failed).
+- 5 discount codes; 3 open checkout sessions and 3 subscriptions carry stacked
+  discounts (`additional_discounts`, `additional_discount_ids`).
+- 2 webhook endpoints with their own signing secret (one mid-rotation) and 2
+  that share the instance secret.
+- 2 credit notes (1 issued, 1 void), 3 payment links, 3 usage alerts, 40
+  provider callbacks, 1,990 meter usage rollups, 3 customer and 3 benefit
+  portal sessions, and the invoice number sequences.
 
 Amounts are integer minor units. Several tables carry populated `jsonb`
 columns with nested objects and arrays (`customers.metadata`,

@@ -4,6 +4,7 @@ import { Redis } from "ioredis";
 
 import { REDIS_URL } from "./containers";
 import { applySchema, pool } from "./database";
+import { DEFAULT_SIGNING_SECRET } from "./signing";
 
 process.env.NODE_ENV ??= "development";
 
@@ -16,8 +17,7 @@ export const senly = createSenly({
 	baseURL: process.env.SENLY_BASE_URL ?? "http://127.0.0.1:3000",
 	secret:
 		process.env.SENLY_WEBHOOK_SECRET === undefined
-			? (process.env.SENLY_FIXTURE_SECRET ??
-				"whsec_c2VubHktc3R1ZGlvLWZpeHR1cmUtc2lnbmluZy1rZXk=")
+			? (process.env.SENLY_FIXTURE_SECRET ?? DEFAULT_SIGNING_SECRET)
 			: undefined,
 	database: pool,
 	redis: ioRedisAdapter({
