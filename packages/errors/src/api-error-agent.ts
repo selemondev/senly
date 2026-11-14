@@ -797,6 +797,10 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		"Set DARAJA_INITIATOR_NAME and DARAJA_SECURITY_CREDENTIAL (or DARAJA_INITIATOR_PASSWORD) on the server, restart it, then send the refund again.",
 		"Do not retry until the server operator sets the Daraja initiator name and a security credential; the refund was not created.",
 	),
+	REFUND_MPESA_BALANCE_INSUFFICIENT: refusal(
+		"Top up the M-PESA account named in the error, then send the refund again.",
+		"Do not retry until the M-PESA business account is topped up; the refund was not created.",
+	),
 	REFUND_ALREADY_SUCCEEDED: refusal(
 		"Show the refund as succeeded; the money is already returned.",
 		"Do not retry; the refund already succeeded.",

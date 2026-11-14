@@ -63,7 +63,10 @@ import {
 	settleIdempotencyFailure,
 	violatesConstraint,
 } from "@/core/idempotency";
-import { isWholeShillingAmount } from "@/core/payments/money-scale";
+import {
+	isWholeShillingAmount,
+	minorUnitsToShillingText,
+} from "@/core/payments/money-scale";
 import { returnRefundBalance } from "@/core/payments/refund-balance";
 import {
 	failUnsentRefund,
@@ -76,6 +79,7 @@ import {
 	requeueStoredReversalResult,
 } from "@/core/payments/refund-reversal-claim";
 import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
+import { findRefundBalanceShortfall } from "@/core/providers/daraja/last-account-balance";
 import {
 	currentReversalRequest,
 	recordRetiredReversalRequest,
@@ -332,7 +336,7 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 						},
 						"409": {
 							description:
-								"A refund is already in flight, M-PESA has not yet confirmed that an earlier refund's reversal failed, the amount exceeds the refundable balance, an M-PESA payment is refunded with no initiator and security credential configured, the customer balance does not cover a balance-funded refund, or a request with this Idempotency-Key is in progress, expired or lost its lock",
+								"A refund is already in flight, M-PESA has not yet confirmed that an earlier refund's reversal failed, the amount exceeds the refundable balance, an M-PESA payment is refunded with no initiator and security credential configured, the last M-PESA account balance that Senly read is lower than the refund amount, the customer balance does not cover a balance-funded refund, or a request with this Idempotency-Key is in progress, expired or lost its lock",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
@@ -346,6 +350,7 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 											"REFUND_ALREADY_IN_FLIGHT",
 											"REFUND_AMOUNT_EXCEEDS_PAYMENT",
 											"REFUND_INITIATOR_NOT_CONFIGURED",
+											"REFUND_MPESA_BALANCE_INSUFFICIENT",
 										],
 										{
 											context: {
@@ -360,6 +365,21 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 														type: "integer",
 														description:
 															"The amount left to refund on the payment intent, in minor units",
+													},
+													account: {
+														type: "string",
+														description:
+															"The M-PESA account that the refund debits",
+													},
+													available_amount: {
+														type: "integer",
+														description:
+															"The available balance of that account at the last read, in minor units",
+													},
+													balance_read_at: {
+														type: "string",
+														description:
+															"The time of the last Account Balance read, as an ISO 8601 timestamp",
 													},
 												},
 											},
@@ -550,6 +570,32 @@ export const createRefund = (rateLimiter: RateLimiters) =>
 											"REFUND_AMOUNT_NOT_WHOLE_SHILLINGS",
 											400,
 										);
+									}
+									if (
+										intent.provider === PaymentProviders.DARAJA &&
+										!intent.test_clock_id
+									) {
+										const shortfall = await findRefundBalanceShortfall(
+											ctx.context.options.redis,
+											{
+												amount: requestedAmount,
+												options: ctx.context.options.daraja,
+											},
+										);
+										if (shortfall) {
+											throw new ApiError(
+												`The M-PESA ${shortfall.account} held KES ${minorUnitsToShillingText(shortfall.available)} when it was last read at ${new Date(shortfall.recorded_at).toISOString()}, which is less than the refund of KES ${minorUnitsToShillingText(requestedAmount)}`,
+												"REFUND_MPESA_BALANCE_INSUFFICIENT",
+												409,
+												{
+													account: shortfall.account,
+													available_amount: shortfall.available,
+													balance_read_at: new Date(
+														shortfall.recorded_at,
+													).toISOString(),
+												},
+											);
+										}
 									}
 									const refund = await ctx.context.internalAdapter.createRefund(
 										{
