@@ -3,6 +3,7 @@ import { constants } from "node:fs";
 import { access, readFile, stat } from "node:fs/promises";
 import { delimiter, dirname, join, relative, sep } from "node:path";
 
+import { runSignal } from "../../core/abort";
 import { discoverConfig, type LoadedConfig } from "../../core/config";
 import { canceled, CliError } from "../../core/errors";
 import { run, type RunResult } from "../../core/exec";
@@ -355,6 +356,7 @@ const forwarded = (
 			"pipe",
 		],
 		shell: opts.shell ?? process.platform === "win32",
+		signal: runSignal(),
 	});
 	if (opts.input !== undefined) {
 		child.stdin?.on("error", () => {});

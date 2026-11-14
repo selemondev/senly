@@ -1,6 +1,7 @@
 import { resolve } from "node:path";
 
 import pkg from "../../package.json" with { type: "json" };
+import { beginRun, cancelError } from "../core/abort";
 import { type CliError, EXIT, toCliError } from "../core/errors";
 import { detectMode, type ModeInput } from "../core/mode";
 import { createOutput, flushOutput, type Output } from "../core/output";
@@ -8,6 +9,7 @@ import { createPrompts, type Prompts } from "../core/prompt";
 import {
 	type CliTelemetry,
 	defaultTelemetry,
+	noteRun,
 	takeRunNote,
 	telemetryNotice,
 } from "../core/telemetry";
@@ -117,6 +119,19 @@ export const runCli = async (
 		...terminal,
 	});
 	const output = createOutput(mode);
+	const lifecycle = beginRun();
+	const { signal } = lifecycle.controller;
+	const aborted = new Promise<never>((_, reject) => {
+		signal.addEventListener(
+			"abort",
+			() => {
+				noteRun({ interrupted: true });
+				reject(cancelError(signal));
+			},
+			{ once: true },
+		);
+	});
+	aborted.catch(() => {});
 	takeRunNote();
 	let ran: { path: string[]; flags: string[]; cwd?: string } | undefined;
 	let failure: CliError | undefined;
@@ -170,9 +185,10 @@ export const runCli = async (
 			root,
 			output,
 			mode,
-			prompts: prompts ?? createPrompts(mode),
+			signal,
+			prompts: prompts ?? createPrompts(mode, signal),
 		};
-		result = (await cmd.run(context)) ?? undefined;
+		result = (await Promise.race([cmd.run(context), aborted])) ?? undefined;
 		if (result !== undefined) emit(output, result);
 	} catch (error) {
 		failure = toCliError(error);
@@ -180,6 +196,8 @@ export const runCli = async (
 			output.debug(error.stack);
 		}
 		output.fail(failure);
+	} finally {
+		lifecycle.end();
 	}
 	await flushOutput();
 	const note = takeRunNote();
@@ -202,7 +220,9 @@ export const runCli = async (
 				outcome:
 					failure === undefined
 						? (note.outcome ?? "success")
-						: failure.reason === "canceled"
+						: failure.class === "canceled" ||
+							  failure.class === "terminated" ||
+							  failure.class === "hangup"
 							? "cancelled"
 							: "failure",
 				errorCode:

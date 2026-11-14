@@ -129,8 +129,15 @@ describe("secrets in error text", () => {
 });
 
 describe("exit codes", () => {
-	it("defines 0, 1, 2 and 130 and no exit 3", () => {
-		expect(EXIT).toEqual({ ok: 0, failure: 1, usage: 2, canceled: 130 });
+	it("defines 0, 1, 2 and the signal codes 129, 130 and 143, and no exit 3", () => {
+		expect(EXIT).toEqual({
+			ok: 0,
+			failure: 1,
+			usage: 2,
+			hangup: 129,
+			canceled: 130,
+			terminated: 143,
+		});
 		expect(Object.values(CLASS_EXIT).toSorted()).not.toContain(3);
 	});
 
@@ -146,6 +153,8 @@ describe("exit codes", () => {
 		expect(exit("checks_failed")).toBe(1);
 		expect(exit("internal_error")).toBe(1);
 		expect(exit("canceled")).toBe(130);
+		expect(exit("terminated")).toBe(143);
+		expect(exit("hangup")).toBe(129);
 	});
 
 	it("wraps an unexpected error as internal_error", () => {

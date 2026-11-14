@@ -1,5 +1,6 @@
 import type { PlannedStatement, QueryFn } from "@senly/schema/engine";
 
+import { reportCancel } from "../core/abort";
 import { CliError, nextStep } from "../core/errors";
 import { plain } from "../core/redact";
 import { defineCommand } from "../framework/command";
@@ -31,12 +32,34 @@ export const applyPlan = async (
 		? statements.filter((statement) => !ADD_ENUM_LABEL.test(statement.sql))
 		: [];
 	let saved = 0;
+	const committed: string[] = [];
+	const autocommitSql = new Set(autocommit.map((statement) => statement.sql));
+	const reportState = (running: boolean): void => {
+		const rows = committed.map((sql): [string, string] => [
+			"Committed",
+			plain(sql).replace(/\s+/g, " ").trim(),
+		]);
+		if (committed.length === 0 && !running) return reportCancel(undefined);
+		const known =
+			committed.length === 0
+				? "No statement was committed."
+				: `${committed.length} of ${statements.length} changes were committed.`;
+		reportCancel({
+			state: running
+				? `${known} The running statement may have committed too, so check with migrate.`
+				: `${known} Run migrate again to continue.`,
+			rows,
+			fix: { text: "Check what remains with:", command: rerun },
+			data: { applied: committed.length, total: statements.length },
+		});
+	};
 	const run = async (
 		sql: string,
 		table: string,
 		inTransaction: boolean,
 	): Promise<void> => {
 		try {
+			reportState(sql === "commit" || autocommitSql.has(sql));
 			await query(sql);
 		} catch (error) {
 			if (inTransaction) {
@@ -70,12 +93,16 @@ export const applyPlan = async (
 	for (const statement of autocommit) {
 		await run(statement.sql, statement.table, false);
 		saved++;
+		committed.push(statement.sql);
+		reportState(false);
 	}
 	if (transaction.length === 0) return;
 	await run("begin", "", false);
 	for (const statement of transaction)
 		await run(statement.sql, statement.table, true);
 	await run("commit", "", true);
+	committed.push(...transaction.map((statement) => statement.sql));
+	reportState(false);
 };
 
 export default defineCommand({

@@ -1,6 +1,12 @@
 import { TestClockStatus } from "@senly/shared";
 
-import { DURATION_FORMS, parseDuration } from "../../core/duration";
+import { reportCancel } from "../../core/abort";
+import {
+	DURATION_FORMS,
+	formatDuration,
+	parseDuration,
+	parseTimeout,
+} from "../../core/duration";
 import { CliError, nextStep } from "../../core/errors";
 import { cli, quote } from "../../core/runner";
 import { defineCommand } from "../../framework/command";
@@ -18,7 +24,7 @@ import {
 	working,
 } from "./app";
 import { iso } from "./errors";
-import { formatDuration, parseTimeout, waitForClock } from "./wait";
+import { waitForClock } from "./wait";
 
 const POLL_MS = 1000;
 
@@ -147,9 +153,9 @@ export default defineCommand({
 				data: { option: "to", value: options.to },
 			});
 		}
-		const waitMs = parseTimeout(
-			options.timeout,
-			cli(
+		const waitMs = parseTimeout(options.timeout, {
+			text: "Wait up to 2 minutes with:",
+			command: cli(
 				"clocks",
 				"advance",
 				args.clock,
@@ -158,7 +164,7 @@ export default defineCommand({
 				"--timeout",
 				"2m",
 			),
-		);
+		});
 		const typed = cli("clocks", "advance", args.clock, ...timeFlags);
 		const app = await connect(ctx, options.wait ? `${typed} --wait` : typed);
 
@@ -199,6 +205,17 @@ export default defineCommand({
 				{ test_clock_id: args.clock },
 			),
 		);
+
+		if (clock.status === TestClockStatus.ADVANCING) {
+			reportCancel({
+				state: `Test clock ${args.clock} continues to advance.`,
+				fix: {
+					text: "Check the test clock with:",
+					command: cli("clocks", "inspect", args.clock),
+				},
+				data: { clock: args.clock },
+			});
+		}
 
 		if (options.wait) {
 			const resume = [

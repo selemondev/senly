@@ -2,24 +2,15 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 import { TestClockStatus } from "@senly/shared";
 
+import { runSignal } from "../../core/abort";
 import type { DevApp } from "../../core/dev-app";
-import { DURATION_FORMS, parseDuration } from "../../core/duration";
+import { formatDuration } from "../../core/duration";
 import { CLI_ERROR_AGENT } from "../../core/error-agents";
 import { CliError } from "../../core/errors";
 import { plain } from "../../core/redact";
 import { cli } from "../../core/runner";
 import { clockPath, clockRequest, type TestClock } from "./app";
 import { clockError, iso } from "./errors";
-
-export const formatDuration = (ms: number): string => {
-	if (ms < 1000) return `${Math.round(ms)}ms`;
-	if (ms < 60_000) return `${(ms / 1000).toFixed(1).replace(/\.0$/, "")}s`;
-	const total = Math.round(ms / 1000);
-	const seconds = total % 60;
-	return seconds === 0
-		? `${Math.floor(total / 60)}m`
-		: `${Math.floor(total / 60)}m ${seconds}s`;
-};
 
 export const waitForClock = async (input: {
 	app: DevApp;
@@ -52,7 +43,9 @@ export const waitForClock = async (input: {
 				data: { clock: id, timeoutMs },
 			});
 		}
-		await sleep(Math.min(intervalMs, left));
+		await sleep(Math.min(intervalMs, left), undefined, {
+			signal: runSignal(),
+		});
 		current = await clockRequest<TestClock>(app, clockPath(id), {
 			method: "GET",
 		});
@@ -79,16 +72,4 @@ export const waitForClock = async (input: {
 		);
 	}
 	return current;
-};
-
-export const parseTimeout = (raw: string, fix: string): number => {
-	const ms = parseDuration(raw);
-	if (ms !== null) return ms;
-	throw new CliError({
-		reason: "invalid_duration",
-		message: `Can't use --timeout ${raw}.`,
-		rows: [["Expected", DURATION_FORMS]],
-		fix: { text: "Wait up to 2 minutes with:", command: fix },
-		data: { option: "timeout", value: raw },
-	});
 };

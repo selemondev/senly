@@ -202,7 +202,18 @@ export const CLI_ERROR_AGENT = {
 	test_clock_account_not_on_clock: none(
 		"Run the command again with --account set to an invoice number from this clock's customers.",
 	),
-	canceled: none("Run the command in fix to start setup again."),
+	timeout_required: none(
+		"Run the command in fix, which sets --timeout, so the command stops by itself.",
+	),
+	canceled: none(
+		"Run the command in fix to check the work that may continue, or run the original command again.",
+	),
+	hangup: none(
+		"Run the command in fix to check the work that may continue, or run the original command again.",
+	),
+	terminated: none(
+		"Run the command in fix to check the work that may continue, or run the original command again.",
+	),
 	unknown_package_manager: none(
 		"Run the command again with --package-manager set to one listed in why.",
 	),

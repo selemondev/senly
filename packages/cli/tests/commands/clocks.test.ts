@@ -1,7 +1,7 @@
 import { tunnelEventsToken } from "@senly/core/security";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { formatDuration } from "../../src/commands/clocks/wait";
+import { formatDuration } from "../../src/core/duration";
 import { CLI_ERROR_AGENT } from "../../src/core/error-agents";
 import { splitCommand } from "../../src/core/errors";
 import { parseCommand, resolveCommand } from "../../src/framework/parse";

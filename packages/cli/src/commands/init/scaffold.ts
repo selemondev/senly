@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { mkdir, readdir, stat, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 
+import { runSignal } from "../../core/abort";
 import { CliError } from "../../core/errors";
 import { run, type RunResult } from "../../core/exec";
 import type { Output } from "../../core/output";
@@ -176,6 +177,7 @@ export const runScaffolder: ScaffoldRun = (cmd, args, opts) => {
 			cwd: opts.cwd,
 			stdio: ["inherit", STDERR_FD, STDERR_FD],
 			shell: process.platform === "win32",
+			signal: runSignal(),
 		});
 		child.on("error", (error: NodeJS.ErrnoException) => {
 			reject(

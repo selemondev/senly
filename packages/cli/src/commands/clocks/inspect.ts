@@ -1,3 +1,4 @@
+import { formatDuration, parseTimeout } from "../../core/duration";
 import { cli, quote } from "../../core/runner";
 import { defineCommand } from "../../framework/command";
 import { t } from "../../framework/schema";
@@ -13,7 +14,7 @@ import {
 	working,
 } from "./app";
 import { iso } from "./errors";
-import { formatDuration, parseTimeout, waitForClock } from "./wait";
+import { waitForClock } from "./wait";
 
 const POLL_MS = 1000;
 
@@ -48,10 +49,10 @@ export default defineCommand({
 	run: async (ctx) => {
 		const { args, options, output } = ctx;
 		const typed = cli("clocks", "inspect", args.clock);
-		const timeoutMs = parseTimeout(
-			options.timeout,
-			`${typed} --wait --timeout 2m`,
-		);
+		const timeoutMs = parseTimeout(options.timeout, {
+			text: "Wait up to 2 minutes with:",
+			command: `${typed} --wait --timeout 2m`,
+		});
 		const app = await connect(ctx, options.wait ? `${typed} --wait` : typed);
 		const resume = [
 			`${typed} --wait`,

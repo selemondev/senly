@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 
+import { requireMatchingCore } from "../core/app-version";
 import { discoverConfig } from "../core/config";
 import {
 	type DevApp,
@@ -210,6 +211,7 @@ export default defineCommand({
 			const loaded = await discoverConfig({ cwd, config: options.config });
 			requireProductionSafe(rerun, "billing records");
 			const app = resolveDevApp(loaded, { url: options.url, rerun });
+			await requireMatchingCore(cwd, rerun);
 			requireAppSecret(app, rerun);
 			requireLocalApp(app, rerun, options["allow-remote"]);
 			return triggerApiEvent({ app, output, event, url: options.url });
@@ -241,6 +243,7 @@ export default defineCommand({
 			url: options.url,
 			rerun: paymentRerun,
 		});
+		await requireMatchingCore(cwd, paymentRerun);
 		requireAppSecret(app, paymentRerun);
 		requireLocalApp(app, paymentRerun, options["allow-remote"]);
 		await withSpinner(

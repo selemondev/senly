@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 
+import { runSignal } from "../core/abort";
 import { discoverConfig } from "../core/config";
 import { CliError } from "../core/errors";
 import { detectProject } from "../core/project";
@@ -66,11 +67,9 @@ export const spawnStudio = (launch: StudioLaunch): Promise<number> => {
 		cwd: launch.cwd,
 		env: process.env,
 		stdio: ["inherit", 2, "inherit"],
+		signal: runSignal(),
 	});
-	const ignore = (): void => {};
-	process.on("SIGINT", ignore);
 	child.on("error", (error: NodeJS.ErrnoException) => {
-		process.off("SIGINT", ignore);
 		reject(
 			new CliError({
 				reason: "spawn_failed",
@@ -81,7 +80,6 @@ export const spawnStudio = (launch: StudioLaunch): Promise<number> => {
 		);
 	});
 	child.on("close", (code) => {
-		process.off("SIGINT", ignore);
 		resolve(code ?? 1);
 	});
 	return promise;
