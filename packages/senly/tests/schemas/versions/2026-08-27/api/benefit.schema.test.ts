@@ -97,6 +97,20 @@ describe("benefit create — per-type properties validation", () => {
 		).toBe(false);
 	});
 
+	test("LICENSE_KEYS accepts a positive whole limit_usage and refuses others", () => {
+		const parse = (limit_usage: unknown) =>
+			benefitCreateSchema.safeParse({
+				type: "LICENSE_KEYS",
+				name: "Desktop license",
+				slug: "desktop-license",
+				properties: { limit_usage },
+			}).success;
+		expect(parse(1000)).toBe(true);
+		expect(parse(0)).toBe(false);
+		expect(parse(1.5)).toBe(false);
+		expect(parse("1000")).toBe(false);
+	});
+
 	test("FEATURE_FLAG requires a flag string", () => {
 		expect(
 			benefitCreateSchema.safeParse({

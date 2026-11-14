@@ -24,6 +24,7 @@ export type BenefitField =
 	| "units"
 	| "prefix"
 	| "limitActivations"
+	| "limitUsage"
 	| "expiresDays"
 	| "flag"
 	| "guildId"
@@ -43,6 +44,7 @@ export const BENEFIT_FIELDS: Readonly<
 	units: { key: "units", label: "Units" },
 	prefix: { key: "prefix", label: "Key prefix" },
 	limitActivations: { key: "limit_activations", label: "Activation limit" },
+	limitUsage: { key: "limit_usage", label: "Usage limit" },
 	expiresDays: { key: "expires_days", label: "Expires after" },
 	flag: { key: "flag", label: "Flag" },
 	guildId: { key: "guild_id", label: "Server ID" },
@@ -60,7 +62,7 @@ export const BENEFIT_TYPE_FIELDS: Readonly<
 > = {
 	CUSTOM: ["note"],
 	CREDITS: ["meterSlug", "units", "expiresDays"],
-	LICENSE_KEYS: ["prefix", "limitActivations", "expiresDays"],
+	LICENSE_KEYS: ["prefix", "limitActivations", "limitUsage", "expiresDays"],
 	FEATURE_FLAG: ["flag"],
 	FILE_DOWNLOADS: [],
 	DISCORD: ["guildId", "roleId"],
@@ -127,6 +129,7 @@ const EMPTY_FIELDS: { [Field in BenefitField]: string } = {
 	units: "",
 	prefix: "",
 	limitActivations: "",
+	limitUsage: "",
 	expiresDays: "",
 	flag: "",
 	guildId: "",
@@ -252,6 +255,7 @@ const NOUNS: Record<TextField, string> = {
 	units: "units",
 	prefix: "prefix",
 	limitActivations: "activation limit",
+	limitUsage: "usage limit",
 	expiresDays: "expiry",
 	flag: "flag",
 	guildId: "server ID",
@@ -268,6 +272,7 @@ const NUMBERS: Partial<Record<TextField, string>> = {
 	units: "Enter a whole number of units, 1 or more",
 	limitActivations:
 		"Enter a whole number of activations, 1 or more, or leave it empty",
+	limitUsage: "Enter a whole number of units, 1 or more, or leave it empty",
 	expiresDays: "Enter a whole number of days, 1 or more, or leave it empty",
 	limitValue: "Enter a whole number from 0 to 2,147,483,647",
 };
@@ -275,6 +280,7 @@ const NUMBERS: Partial<Record<TextField, string>> = {
 const NUMBER_UNITS: Partial<Record<TextField, string>> = {
 	units: "units",
 	limitActivations: "activations",
+	limitUsage: "units",
 	expiresDays: "days",
 };
 

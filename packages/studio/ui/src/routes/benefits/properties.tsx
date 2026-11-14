@@ -25,7 +25,12 @@ const MONO: Partial<Record<BenefitField, true>> = {
 };
 
 const valueOf = (field: BenefitField, value: unknown): ReactNode => {
-	if (field === "limitActivations" && value === undefined) return "Unlimited";
+	if (
+		(field === "limitActivations" || field === "limitUsage") &&
+		value === undefined
+	) {
+		return "Unlimited";
+	}
 	if (field === "expiresDays" && value === undefined) return "Never";
 	if (value === undefined || value === null || value === "") return null;
 	if (typeof value === "number") {

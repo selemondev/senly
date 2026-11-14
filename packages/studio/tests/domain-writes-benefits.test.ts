@@ -562,7 +562,10 @@ describe.skipIf(writeSkip !== null)(
 			const cases: Array<[string, Record<string, unknown>]> = [
 				["CUSTOM", { note: "Priority email support" }],
 				["CREDITS", { meter_slug: "api-calls", units: 1000 }],
-				["LICENSE_KEYS", { prefix: "READER", limit_activations: 3 }],
+				[
+					"LICENSE_KEYS",
+					{ prefix: "READER", limit_activations: 3, limit_usage: 1000 },
+				],
 				["FEATURE_FLAG", { flag: "beta-dashboard" }],
 			];
 

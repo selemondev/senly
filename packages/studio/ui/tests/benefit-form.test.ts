@@ -57,6 +57,7 @@ describe("visibleFields", () => {
 		expect([...visibleFields("LICENSE_KEYS")]).toEqual([
 			"prefix",
 			"limitActivations",
+			"limitUsage",
 			"expiresDays",
 		]);
 		expect([...visibleFields("FEATURE_FLAG")]).toEqual(["flag"]);
@@ -121,13 +122,14 @@ describe("validateBenefitCreate: one body per type", () => {
 				named("LICENSE_KEYS", {
 					prefix: "PRO",
 					limitActivations: "3",
+					limitUsage: "1000",
 					expiresDays: " ",
 				}),
 			),
 		).toEqual({
 			...base,
 			type: "LICENSE_KEYS",
-			properties: { prefix: "PRO", limit_activations: 3 },
+			properties: { prefix: "PRO", limit_activations: 3, limit_usage: 1000 },
 		});
 	});
 
