@@ -204,16 +204,18 @@ describe("benefit display", () => {
 		});
 	});
 
-	it("colours deliveries: delivered green, pending blue, failed red", () => {
+	it("colours deliveries: delivered green, pending blue, failed red, removal needed amber", () => {
 		expect(BENEFIT_DELIVERY_LABELS).toEqual({
 			DELIVERED: "Delivered",
 			PENDING: "Pending",
 			FAILED: "Failed",
+			REVOCATION_REQUIRED: "Removal needed",
 		});
 		expect(BENEFIT_DELIVERY_TONES).toEqual({
 			DELIVERED: "positive",
 			PENDING: "info",
 			FAILED: "negative",
+			REVOCATION_REQUIRED: "warning",
 		});
 	});
 

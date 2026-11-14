@@ -38,7 +38,7 @@ const senlySource = (path: string): string =>
 const queuesInterface = senlySource("types/queues.interface.ts");
 
 const documentedUnion = (alias: string): Map<string, boolean> => {
-	const start = queuesInterface.indexOf(`export type ${alias} =`);
+	const start = queuesInterface.indexOf(`type ${alias} =`);
 	expect(start, `${alias} is declared`).toBeGreaterThan(-1);
 	const block = queuesInterface.slice(
 		start,
@@ -61,7 +61,7 @@ const DISPATCHING_QUEUES = {
 	payment: "PaymentJobData",
 	invoice: "InvoiceJobData",
 	subscription: "SubscriptionJobData",
-	email: "EmailJobData",
+	email: "EmailJobVariant",
 	testClock: "TestClockJobData",
 } as const;
 
@@ -184,7 +184,8 @@ describe("job templates", () => {
 		expect(templateForJob("invoice", "anything", { type: "void" })?.id).toBe(
 			"void",
 		);
-		expect(templateForJob("plugin:slack", "revoke", {})?.id).toBe("revoke");
+		expect(templateForJob("plugin:discord", "revoke", {})?.id).toBe("revoke");
+		expect(templateForJob("plugin:slack", "revoke", {})).toBe(undefined);
 		expect(templateForJob("payment", "status_poll", { type: "nope" })).toBe(
 			undefined,
 		);

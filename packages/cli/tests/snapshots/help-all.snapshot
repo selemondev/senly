@@ -1319,7 +1319,7 @@
         },
         {
           "name": "outcomes",
-          "summary": "Queue M-PESA payment outcomes",
+          "summary": "Queue M-PESA payment, refund and payout outcomes",
           "aliases": []
         },
         {
@@ -1460,7 +1460,8 @@
                     "kind": {
                       "enum": [
                         "payment",
-                        "refund"
+                        "refund",
+                        "payout"
                       ]
                     },
                     "outcome": {
@@ -1623,7 +1624,8 @@
                       "kind": {
                         "enum": [
                           "payment",
-                          "refund"
+                          "refund",
+                          "payout"
                         ]
                       },
                       "outcome": {
@@ -1797,7 +1799,8 @@
                     "kind": {
                       "enum": [
                         "payment",
-                        "refund"
+                        "refund",
+                        "payout"
                       ]
                     },
                     "outcome": {
@@ -1993,7 +1996,8 @@
                     "kind": {
                       "enum": [
                         "payment",
-                        "refund"
+                        "refund",
+                        "payout"
                       ]
                     },
                     "outcome": {
@@ -2048,7 +2052,7 @@
         "clocks",
         "outcomes"
       ],
-      "summary": "Queue M-PESA payment outcomes",
+      "summary": "Queue M-PESA payment, refund and payout outcomes",
       "group": null,
       "aliases": [],
       "usage": "clocks outcomes <command> [options]",
@@ -2057,7 +2061,7 @@
       "commands": [
         {
           "name": "add",
-          "summary": "Queue outcomes for the next payments or refunds",
+          "summary": "Queue outcomes for the next payments, refunds or payouts",
           "aliases": []
         }
       ],
@@ -2071,7 +2075,7 @@
         "outcomes",
         "add"
       ],
-      "summary": "Queue outcomes for the next payments or refunds",
+      "summary": "Queue outcomes for the next payments, refunds or payouts",
       "group": null,
       "aliases": [],
       "usage": "clocks outcomes add <clock> <outcomes> [options]",
@@ -2099,7 +2103,7 @@
           "negatable": false,
           "negated": false,
           "required": false,
-          "summary": "Set what the outcomes apply to: payment or refund"
+          "summary": "Set what the outcomes apply to: payment, refund or payout"
         },
         {
           "name": "runtime",
@@ -2127,10 +2131,11 @@
       "commands": [],
       "examples": [
         "npx @senly/cli clocks outcomes add clock_1 insufficient_funds,success",
-        "npx @senly/cli clocks outcomes add clock_1 success --kind refund"
+        "npx @senly/cli clocks outcomes add clock_1 success --kind refund",
+        "npx @senly/cli clocks outcomes add clock_1 insufficient_funds --kind payout"
       ],
       "notes": [
-        "The next simulated payments or refunds on the test clock take these outcomes in order."
+        "The next simulated payments, refunds or payouts on the test clock take these outcomes in order."
       ],
       "result": {
         "type": "object",
@@ -2191,7 +2196,8 @@
                     "kind": {
                       "enum": [
                         "payment",
-                        "refund"
+                        "refund",
+                        "payout"
                       ]
                     },
                     "outcome": {

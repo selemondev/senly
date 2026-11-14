@@ -102,6 +102,8 @@ describe.skipIf(skip !== null)(
 		let context: PaymentContext;
 
 		beforeAll(async () => {
+			vi.stubEnv("DARAJA_INITIATOR_NAME", "testapi");
+			vi.stubEnv("DARAJA_SECURITY_CREDENTIAL", "credential");
 			kit = await createTestDatabase();
 			await kit.internalAdapter.ensureInvoiceNumberSequence();
 			const queue = { add: async () => ({ id: randomUUID() }) };
@@ -109,6 +111,7 @@ describe.skipIf(skip !== null)(
 				options: {
 					version: DEFAULT_VERSION,
 					redis: {
+						get: async () => null,
 						consumeAll: async (limits: unknown[]) =>
 							limits.map(() => ({ admitted: true, reset: 0 })),
 					},
@@ -153,6 +156,7 @@ describe.skipIf(skip !== null)(
 
 		afterAll(async () => {
 			vi.restoreAllMocks();
+			vi.unstubAllEnvs();
 			await kit?.teardown();
 		});
 

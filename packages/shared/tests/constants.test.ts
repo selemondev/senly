@@ -56,6 +56,7 @@ describe("serialized domain values", () => {
 			"PENDING",
 			"DELIVERED",
 			"FAILED",
+			"REVOCATION_REQUIRED",
 		]);
 	});
 });

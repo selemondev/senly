@@ -85,8 +85,13 @@ describe("validateMobileMoneyPhone", () => {
 		expect(check("0712 345 678", "mpesa")).toBeNull();
 	});
 
+	it("holds Airtel Money numbers to the Kenyan rule with the invalid message", () => {
+		expect(check("+15551234567", "airtel-money")).toBe("invalid");
+		expect(check("0712 345 678", "airtel-money")).toBeNull();
+	});
+
 	it("holds other networks to digits, spaces and +", () => {
-		expect(check("+15551234567", "airtel-money")).toBeNull();
+		expect(check("+15551234567", "t-kash")).toBeNull();
 		expect(check("0712-345-678", null)).toBe("invalid");
 	});
 

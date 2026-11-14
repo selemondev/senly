@@ -1,6 +1,7 @@
 import { Redis } from "ioredis";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { loadBullmq } from "@/core/queue/bullmq";
 import { createQueues } from "@/core/queue/queues/queue.config";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import type { TestRedis } from "@/test-support/redis-harness";
@@ -60,6 +61,7 @@ describe.skipIf(skip !== null)("jobs analytics sampling (real Redis)", () => {
 
 	beforeAll(async () => {
 		redis = await createTestRedis();
+		await loadBullmq();
 		raw = new Redis({ host: redis.host, port: redis.port });
 		queues = createQueues({ connection: redis.connection, prefix: "senly" });
 		webhook = queues.webhook;

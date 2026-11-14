@@ -27,6 +27,7 @@ const INTENT = {
 	failureCode: null,
 	failureMessage: null,
 	description: "third seeded intent",
+	needsReconciliation: false,
 	createdAt: "2026-09-01T09:00:00.000Z",
 };
 

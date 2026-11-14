@@ -17,6 +17,7 @@ import {
 	describe,
 	expect,
 	test,
+	vi,
 } from "vitest";
 
 import { router } from "@/core/api";
@@ -126,6 +127,8 @@ describe.skipIf(skip !== null)(
 		let context: PaymentContext;
 
 		beforeAll(async () => {
+			vi.stubEnv("DARAJA_INITIATOR_NAME", "testapi");
+			vi.stubEnv("DARAJA_SECURITY_CREDENTIAL", "credential");
 			[kit, redis] = await Promise.all([
 				createTestDatabase(),
 				createTestRedis(),
@@ -138,6 +141,7 @@ describe.skipIf(skip !== null)(
 				options: {
 					version: "2026-08-27",
 					redis: {
+						get: async () => null,
 						consumeAll: async (limits: unknown[]) =>
 							limits.map(() => ({ admitted: true, reset: 0 })),
 					},
@@ -165,6 +169,7 @@ describe.skipIf(skip !== null)(
 		}, 180_000);
 
 		afterAll(async () => {
+			vi.unstubAllEnvs();
 			await Promise.allSettled(
 				Object.values(queues ?? {}).map((queue) => queue.close()),
 			);

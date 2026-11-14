@@ -2,6 +2,7 @@ import { createRequire } from "node:module";
 
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
+import { loadBullmq } from "@/core/queue/bullmq";
 import { createQueues } from "@/core/queue/queues/queue.config";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import type { TestRedis } from "@/test-support/redis-harness";
@@ -102,6 +103,7 @@ describe.skipIf(skip !== null)("jobs lane writes", () => {
 
 	beforeAll(async () => {
 		redis = await createTestRedis();
+		await loadBullmq();
 		queues = createQueues({ connection: redis.connection, prefix: "senly" });
 		payment = queues.payment;
 		lane = Object.entries(queues).flatMap(([key, queue]) =>
