@@ -290,7 +290,7 @@ export const PayoutsListPage = (): ReactElement => {
 							filtered === null ? (
 								<DomainEmpty
 									title="No payouts yet"
-									body="Create a payout to send M-PESA money to a customer's phone number. A new payout stays pending until it is processed."
+									body="Each payout lists its amount, status, customer, recipient phone and receipt."
 								/>
 							) : (
 								<DomainEmpty
