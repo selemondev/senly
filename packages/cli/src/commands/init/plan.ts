@@ -227,20 +227,41 @@ const ignores = (line: string, name: string): boolean => {
 	return new RegExp(`^${source}$`).test(name);
 };
 
+const STUDIO_DIR = ".senly";
+
+const ignoresDirectory = (line: string, name: string): boolean => {
+	const pattern = line
+		.trim()
+		.replace(/^\//, "")
+		.replace(/^(\*\*\/)+/, "")
+		.replace(/\/+$/, "");
+	return pattern === name;
+};
+
 const planGitignore = (before: string | null, envPath: string): PlannedFile => {
-	const ignored =
-		before?.split("\n").some((line) => ignores(line, envPath)) ?? false;
+	const lines = before?.split("\n") ?? [];
+	const missing = [
+		...(lines.some((line) => ignores(line, envPath)) ? [] : [envPath]),
+		...(lines.some((line) => ignoresDirectory(line, STUDIO_DIR))
+			? []
+			: [`${STUDIO_DIR}/`]),
+	];
 	const after =
 		before === null
-			? `node_modules\n${envPath}\n`
-			: ignored
+			? `node_modules\n${missing.join("\n")}\n`
+			: missing.length === 0
 				? before
-				: `${before}${before === "" || before.endsWith("\n") ? "" : "\n"}${envPath}\n`;
+				: `${before}${before === "" || before.endsWith("\n") ? "" : "\n"}${missing.join("\n")}\n`;
 	return {
 		path: ".gitignore",
 		before,
 		after,
-		status: before === null ? "create" : ignored ? "unchanged" : "update",
+		status:
+			before === null
+				? "create"
+				: missing.length === 0
+					? "unchanged"
+					: "update",
 		manual: "",
 	};
 };
