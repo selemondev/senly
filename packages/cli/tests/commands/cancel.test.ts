@@ -253,9 +253,9 @@ describe("cancel", () => {
 			query,
 			[],
 			[
-				{ sql: "create table a (id int)", table: "a" },
-				{ sql: "create table b (id int)", table: "b" },
-				{ sql: "create table c (id int)", table: "c" },
+				{ sql: "create table a (id int)", table: "a", kind: "create" },
+				{ sql: "create table b (id int)", table: "b", kind: "create" },
+				{ sql: "create table c (id int)", table: "c", kind: "create" },
 			],
 			"npx @senly/cli migrate",
 		);
