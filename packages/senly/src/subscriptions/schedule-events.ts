@@ -1,7 +1,7 @@
 import { EventsEnum } from "@senly/shared";
 
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
-import type { CreateEventInput } from "@/core/db/adapters/internal-adapter";
+import type { CreateEventInput } from "@/core/db/adapters/internal/adapter-event-types";
 import type {
 	EventResponse,
 	SubscriptionScheduleResponse,

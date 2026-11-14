@@ -1,7 +1,7 @@
 import { ApiError } from "@senly/errors";
 
 import { now, realClock } from "@/core/context/clock";
-import { priceInvoiceLines } from "@/core/db/adapters/internal-adapter";
+import { priceInvoiceLines } from "@/core/db/adapters/internal/invoice-pricing";
 import { getAdapterOperations } from "@/core/db/hooks";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
 import { resolveDiscountApplicability } from "@/core/discounts/applicability";

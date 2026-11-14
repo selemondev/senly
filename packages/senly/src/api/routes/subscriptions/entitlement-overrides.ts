@@ -19,7 +19,7 @@ import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { emitCustomerStateChanged } from "@/core/benefits/state-changed";
 import { realClock } from "@/core/context/clock";
-import type { CreateEventInput } from "@/core/db/adapters/internal-adapter";
+import type { CreateEventInput } from "@/core/db/adapters/internal/adapter-event-types";
 import type {
 	EntitlementOverrideDeletedResponse,
 	EntitlementOverrideListResponse,

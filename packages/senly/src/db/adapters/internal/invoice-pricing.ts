@@ -1,0 +1,303 @@
+import { ApiError } from "@senly/errors";
+
+import { now } from "@/core/context/clock";
+import {
+	INVOICE_TOTAL_LIMIT_MESSAGE,
+	LINE_TAX_LIMIT_MESSAGE,
+} from "@/core/db/adapters/internal/adapter-constants";
+import type {
+	DiscountFirstApplied,
+	InvoiceLineTax,
+	InvoiceLineTaxSubject,
+	InvoicePricing,
+	InvoicePricingLine,
+	InvoiceTotals,
+} from "@/core/db/adapters/internal/adapter-types";
+import { addPrefix } from "@/core/db/utils";
+import { allocateByAmount } from "@/core/discounts/stack";
+import { calculateLineTax, type LineTax } from "@/core/ledger/tax-allocation";
+import { addZonedMonths } from "@/core/subscriptions/zoned-time";
+import type {
+	DbDiscount,
+	DbPrice,
+	DbSubscription,
+} from "@/core/types/db/schema/db";
+import {
+	BASIS_POINTS_DENOMINATOR,
+	percentToBasisPoints,
+} from "@/core/utils/basis-points";
+
+export const calculateRemainingPeriodRatio = (
+	periodStart: Date | null | undefined,
+	periodEnd: Date | null | undefined,
+	at: Date = now(),
+): number => {
+	if (!periodStart || !periodEnd) {
+		return 0;
+	}
+
+	const startMs = periodStart.getTime();
+	const endMs = periodEnd.getTime();
+	const nowMs = at.getTime();
+
+	if (endMs <= startMs || nowMs >= endMs) {
+		return 0;
+	}
+
+	if (nowMs <= startMs) {
+		return 1;
+	}
+
+	return Math.max(0, Math.min(1, (endMs - nowMs) / (endMs - startMs)));
+};
+
+export const invoiceLineTaxSubject = (
+	price: DbPrice,
+): InvoiceLineTaxSubject => ({
+	productId: addPrefix("products", price.product_id),
+	priceId: addPrefix("prices", price.id),
+	currency: price.currency,
+});
+
+export const pluginInvoiceLineTax = (
+	amount: number,
+	taxRate: number,
+	subject: InvoiceLineTaxSubject,
+	lineTax: InvoiceLineTax,
+): LineTax =>
+	calculateLineTax(
+		{ amount, taxRate, ...subject, customerId: lineTax.customerId },
+		lineTax.calculator,
+	);
+
+export const roundHalfAwayFromZero = (value: number): number =>
+	Math.sign(value) * Math.round(Math.abs(value));
+
+export const bodyValidationError = (detail: string): ApiError => {
+	const message = `body: ${detail}.`;
+	return new ApiError(message, "VALIDATION_ERROR", 400, {
+		param: "body",
+		location: "body",
+		errors: [{ param: "body", location: "body", message }],
+	});
+};
+
+export const checkedInvoiceTotals = (totals: InvoiceTotals): InvoiceTotals => {
+	if (!Object.values(totals).every((value) => Number.isSafeInteger(value))) {
+		throw bodyValidationError(INVOICE_TOTAL_LIMIT_MESSAGE);
+	}
+	return totals;
+};
+
+const itemDiscountOf = (line: InvoicePricingLine): number =>
+	Math.max(0, Math.min(line.lineDiscount ?? 0, Math.max(line.amount, 0)));
+
+export const discountableSubtotal = (
+	lines: readonly InvoicePricingLine[],
+): number =>
+	lines.reduce(
+		(sum, line) =>
+			line.discountable && line.amount > 0
+				? sum + line.amount - itemDiscountOf(line)
+				: sum,
+		0,
+	);
+
+export const priceInvoiceLines = (
+	lines: readonly InvoicePricingLine[],
+	discountAmount: number,
+	lineTax?: InvoiceLineTax,
+): InvoicePricing => {
+	const itemDiscounts = lines.map(itemDiscountOf);
+	const invoiceDiscounts = allocateByAmount(
+		lines.map((line, index) =>
+			line.discountable && line.amount > 0
+				? line.amount - (itemDiscounts[index] ?? 0)
+				: 0,
+		),
+		discountAmount,
+	);
+	const allocated = invoiceDiscounts.map(
+		(amount, index) => amount + (itemDiscounts[index] ?? 0),
+	);
+
+	const nets = lines.map(
+		(line, index) => line.amount - (allocated[index] ?? 0),
+	);
+	const taxAmounts = lines.map((line) => line.fixedTax ?? 0);
+	const amountShifts = lines.map((line) => line.fixedShift ?? 0);
+	const pluginTaxed = new Set<number>();
+	if (lineTax) {
+		lines.forEach((line, index) => {
+			if (line.fixedTax !== undefined || !line.taxSubject) return;
+			const net = nets[index] ?? 0;
+			const taxed = pluginInvoiceLineTax(
+				net,
+				line.taxRate,
+				line.taxSubject,
+				lineTax,
+			);
+			taxAmounts[index] = taxed.taxAmount;
+			amountShifts[index] = net - taxed.amount;
+			pluginTaxed.add(index);
+		});
+	}
+	const indexesByRate = new Map<number, number[]>();
+	lines.forEach((line, index) => {
+		if (
+			line.fixedTax !== undefined ||
+			line.taxRate <= 0 ||
+			pluginTaxed.has(index)
+		)
+			return;
+		const basisPoints = percentToBasisPoints(line.taxRate);
+		indexesByRate.set(basisPoints, [
+			...(indexesByRate.get(basisPoints) ?? []),
+			index,
+		]);
+	});
+	const denominator = BigInt(BASIS_POINTS_DENOMINATOR);
+	const half = denominator / 2n;
+	for (const [rate, indexes] of indexesByRate) {
+		const scaled = indexes.map(
+			(index) => BigInt(nets[index] ?? 0) * BigInt(rate),
+		);
+		const floors = scaled.map(
+			(value) => value / denominator - (value % denominator < 0n ? 1n : 0n),
+		);
+		const scaledTotal = scaled.reduce((sum, value) => sum + value, 0n);
+		const magnitude = scaledTotal < 0n ? -scaledTotal : scaledTotal;
+		const rounded =
+			((magnitude + half) / denominator) * (scaledTotal < 0n ? -1n : 1n);
+		let remaining = Number(
+			rounded - floors.reduce((sum, value) => sum + value, 0n),
+		);
+		const byRemainder = scaled
+			.map((value, position) => ({
+				position,
+				remainder: value - (floors[position] ?? 0n) * denominator,
+			}))
+			.sort((a, b) =>
+				a.remainder === b.remainder
+					? a.position - b.position
+					: a.remainder > b.remainder
+						? -1
+						: 1,
+			);
+		indexes.forEach((index, position) => {
+			taxAmounts[index] = Number(floors[position] ?? 0n);
+		});
+		for (const { position, remainder } of byRemainder) {
+			if (remaining <= 0 || remainder === 0n) break;
+			const index = indexes[position]!;
+			taxAmounts[index] = (taxAmounts[index] ?? 0) + 1;
+			remaining -= 1;
+		}
+		if (indexes.some((index) => !Number.isSafeInteger(taxAmounts[index]))) {
+			throw bodyValidationError(LINE_TAX_LIMIT_MESSAGE);
+		}
+	}
+	const priced = lines.map((line, index) => ({
+		amount: line.amount - (amountShifts[index] ?? 0),
+		discount_amount: allocated[index] ?? 0,
+		tax_amount: taxAmounts[index] ?? 0,
+	}));
+	const subtotal = priced.reduce((sum, line) => sum + BigInt(line.amount), 0n);
+	const discount = priced.reduce(
+		(sum, line) => sum + BigInt(line.discount_amount),
+		0n,
+	);
+	const tax = priced.reduce((sum, line) => sum + BigInt(line.tax_amount), 0n);
+	return {
+		lines: priced,
+		subtotal: Number(subtotal),
+		discount: Number(discount),
+		tax: Number(tax),
+		total: Number(subtotal - discount + tax),
+	};
+};
+
+export const priceInvoiceLinesWithoutNegativeTax = (
+	lines: readonly InvoicePricingLine[],
+	discountAmount: number,
+	lineTax?: InvoiceLineTax,
+): { lines: InvoicePricingLine[]; pricing: InvoicePricing } => {
+	const pricing = priceInvoiceLines(lines, discountAmount, lineTax);
+	let shortfall = -pricing.tax;
+	if (shortfall <= 0) return { lines: [...lines], pricing };
+	const adjusted = lines.map((line, index) => {
+		const tax = pricing.lines[index]?.tax_amount ?? 0;
+		const shifted = Math.min(shortfall, Math.max(-tax, 0));
+		shortfall -= shifted;
+		const pluginShift =
+			line.amount - (pricing.lines[index]?.amount ?? line.amount);
+		return {
+			...line,
+			amount: line.amount - shifted,
+			fixedTax: tax + shifted,
+			...(pluginShift !== 0 && { fixedShift: pluginShift }),
+		};
+	});
+	return {
+		lines: adjusted,
+		pricing: priceInvoiceLines(adjusted, discountAmount, lineTax),
+	};
+};
+
+export const netAmountByTaxRate = (
+	lines: readonly InvoicePricingLine[],
+): Map<number, number> => {
+	const pricing = priceInvoiceLines(lines, 0);
+	const net = new Map<number, number>();
+	lines.forEach((line, index) => {
+		net.set(
+			line.taxRate,
+			(net.get(line.taxRate) ?? 0) +
+				line.amount -
+				(pricing.lines[index]?.discount_amount ?? 0),
+		);
+	});
+	return net;
+};
+
+export const netAmountByProduct = (
+	lines: readonly InvoicePricingLine[],
+): Map<string, { net: number; line: InvoicePricingLine }> => {
+	const pricing = priceInvoiceLines(lines, 0);
+	const net = new Map<string, { net: number; line: InvoicePricingLine }>();
+	lines.forEach((line, index) => {
+		const key = line.taxSubject?.productId ?? `rate:${line.taxRate}`;
+		const entry = net.get(key);
+		net.set(key, {
+			net:
+				(entry?.net ?? 0) +
+				line.amount -
+				(pricing.lines[index]?.discount_amount ?? 0),
+			line: entry?.line ?? line,
+		});
+	});
+	return net;
+};
+
+export const discountCoversPeriod = (
+	discount: DbDiscount,
+	firstApplied: DiscountFirstApplied,
+	periodStart: Date,
+	subscription: DbSubscription,
+): boolean => {
+	if (discount.duration === "FOREVER") return true;
+	if (discount.duration === "REPEATING") {
+		return (
+			periodStart.getTime() <
+			addZonedMonths(
+				firstApplied.at,
+				discount.duration_in_months ?? 0,
+				subscription.billing_time_zone,
+				firstApplied.periodStart
+					? (subscription.billing_cycle_anchor ?? firstApplied.at)
+					: firstApplied.at,
+			).getTime()
+		);
+	}
+	return periodStart.getTime() <= firstApplied.at.getTime();
+};

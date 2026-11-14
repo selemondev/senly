@@ -1,0 +1,305 @@
+import type { PaymentError } from "@senly/errors/types";
+import type { Currency, Providers, RefundReason } from "@senly/shared";
+import { RefundStatus } from "@senly/shared";
+
+import { realClock } from "@/core/context/clock";
+import { REFUND_PAGE_SIZE } from "@/core/db/adapters/internal/adapter-constants";
+import type { AdapterContext } from "@/core/db/adapters/internal/adapter-context";
+import { createTimestampPair } from "@/core/db/adapters/internal/adapter-shared";
+import type { RefundResponse } from "@/core/db/adapters/internal/adapter-types";
+import { refundResponse } from "@/core/db/adapters/internal/responses/billing";
+import { getAdapterOperations } from "@/core/db/hooks";
+import { minorUnitsToShillings } from "@/core/payments/money-scale";
+import type { InternalAdapter } from "@/core/types/context";
+import type { Where } from "@/core/types/db/adapter";
+import { type Metadata } from "@/core/utils/metadata";
+
+type RefundsMethodKeys =
+	| "createRefund"
+	| "findRefundById"
+	| "findRefundByIdempotencyKey"
+	| "findRefundByProviderReference"
+	| "findRefundsByPaymentIntent"
+	| "sumRefundAmountByPaymentIntent"
+	| "sumReversedShillingsByPaymentIntent"
+	| "lockRefund"
+	| "findStaleProcessingRefunds"
+	| "touchProcessingRefunds"
+	| "updateRefund"
+	| "updateRefundStatusIfCurrent"
+	| "listRefunds";
+
+export const createRefundsMethods = (
+	ctx: AdapterContext,
+): Pick<InternalAdapter, RefundsMethodKeys> => {
+	const {
+		adapter,
+		countBy,
+		create,
+		cursorPage,
+		customerTestClockId,
+		findMany,
+		findOne,
+		update,
+		updateMany,
+	} = ctx;
+
+	return {
+		createRefund: async (refund: {
+			payment_intent_id: string;
+			customer_id: string;
+			amount: number;
+			currency: Currency.KES;
+			reason?: RefundReason;
+			provider: Providers;
+			description?: string;
+			idempotency_key?: string;
+			metadata?: Metadata;
+			from_balance?: boolean;
+			external_reversal?: { provider_reference: string; reversed_at: Date };
+		}) => {
+			const { currency, provider, reason, external_reversal, ...rest } = refund;
+			const timestamps = createTimestampPair();
+
+			const result = await create("refunds", {
+				...rest,
+				test_clock_id: await customerTestClockId(refund.customer_id),
+				currency,
+				reason: external_reversal ? "EXTERNAL_REVERSAL" : (reason ?? "OTHER"),
+				...(external_reversal
+					? {
+							status: RefundStatus.SUCCEEDED,
+							provider_reference: external_reversal.provider_reference,
+							succeeded_at: external_reversal.reversed_at,
+						}
+					: { status: RefundStatus.PENDING }),
+				payment_provider: provider,
+				metadata: refund.metadata ?? {},
+				...timestamps,
+			});
+			return refundResponse(result);
+		},
+
+		findRefundById: async (refundId: string) => {
+			const result = await findOne("refunds", [
+				{ field: "id", value: refundId },
+			]);
+			if (!result) return null;
+			return refundResponse(result);
+		},
+
+		findRefundByIdempotencyKey: async (key: string) => {
+			const result = await findOne("refunds", [
+				{ field: "idempotency_key", value: key },
+			]);
+			if (!result) return null;
+			return refundResponse(result);
+		},
+
+		findRefundByProviderReference: async (providerReference: string) => {
+			const result = await findOne("refunds", [
+				{ field: "provider_reference", value: providerReference },
+			]);
+			if (!result) return null;
+			return refundResponse(result);
+		},
+
+		findRefundsByPaymentIntent: async (paymentIntentId: string) => {
+			const refunds: RefundResponse[] = [];
+			for (let offset = 0; ; offset += REFUND_PAGE_SIZE) {
+				const page = await findMany(
+					"refunds",
+					[{ field: "payment_intent_id", value: paymentIntentId }],
+					{
+						limit: REFUND_PAGE_SIZE,
+						offset,
+						sortBy: { field: "id", direction: "asc" },
+					},
+				);
+				refunds.push(...page.map(refundResponse));
+				if (page.length < REFUND_PAGE_SIZE) return refunds;
+			}
+		},
+
+		sumRefundAmountByPaymentIntent: async (
+			paymentIntentId,
+			statuses,
+			excludeRefundId,
+		) => {
+			const [group] = await getAdapterOperations(adapter).sumBy(
+				"refunds",
+				"payment_intent_id",
+				"amount",
+				[
+					{ field: "payment_intent_id", value: paymentIntentId },
+					{ field: "status", value: statuses, operator: "in" },
+					...(excludeRefundId
+						? [{ field: "id", value: excludeRefundId, operator: "ne" as const }]
+						: []),
+				],
+			);
+			return group?.sum ?? 0;
+		},
+
+		sumReversedShillingsByPaymentIntent: async (
+			paymentIntentId,
+			excludeRefundId,
+		) => {
+			const groups = await countBy("refunds", "amount", [
+				{ field: "payment_intent_id", value: paymentIntentId },
+				{ field: "status", value: RefundStatus.SUCCEEDED },
+				{ field: "id", value: excludeRefundId, operator: "ne" },
+			]);
+			return groups.reduce(
+				(sum, group) =>
+					sum + group.count * minorUnitsToShillings(Number(group.key)),
+				0,
+			);
+		},
+
+		lockRefund: async (refundId) => {
+			const [row] = await findMany(
+				"refunds",
+				[{ field: "id", value: refundId }],
+				{ limit: 1, lock: "update" },
+			);
+			return row ? refundResponse(row) : null;
+		},
+
+		findStaleProcessingRefunds: async (before, limit) => {
+			const results = await findMany(
+				"refunds",
+				[
+					{ field: "status", value: RefundStatus.PROCESSING },
+					{ field: "updated_at", value: before, operator: "lte" },
+					{ field: "test_clock_id", value: null },
+				],
+				{
+					limit,
+					sortBy: { field: "updated_at", direction: "asc" },
+				},
+			);
+			return results.map(refundResponse);
+		},
+
+		touchProcessingRefunds: async (refundIds) => {
+			if (refundIds.length === 0) return 0;
+			return updateMany(
+				"refunds",
+				[
+					{ field: "id", value: refundIds, operator: "in" },
+					{ field: "status", value: RefundStatus.PROCESSING },
+				],
+				{ updated_at: realClock.now() },
+			);
+		},
+
+		updateRefund: async (
+			refundId: string,
+			data: {
+				transaction_id?: string | null;
+				provider_reference?: string | null;
+				provider_metadata?: Record<string, unknown>;
+				last_error?: PaymentError | null;
+				metadata?: Metadata;
+			},
+		) => {
+			const result = await update(
+				"refunds",
+				[{ field: "id", value: refundId }],
+				data,
+			);
+			if (!result) {
+				throw new Error(`Refund ${refundId} not found`);
+			}
+			return refundResponse(result);
+		},
+
+		updateRefundStatusIfCurrent: async (
+			refundId: string,
+			currentStatuses: RefundStatus[],
+			data: {
+				status: RefundStatus;
+				provider_reference?: string | null;
+				provider_metadata?: Record<string, unknown>;
+				last_error?: PaymentError | null;
+				succeeded_at?: Date | null;
+				failed_at?: Date | null;
+				canceled_at?: Date | null;
+			},
+		) => {
+			const result = await update(
+				"refunds",
+				[
+					{ field: "id", value: refundId },
+					{ field: "status", value: currentStatuses, operator: "in" },
+				],
+				data,
+			);
+			return result ? refundResponse(result) : null;
+		},
+
+		listRefunds: async (
+			limit: number | undefined,
+			starting_after: string | undefined,
+			ending_before: string | undefined,
+			where:
+				| {
+						payment_intent_id?: string;
+						customer_id?: string;
+						status?: RefundStatus;
+						created_gt?: Date;
+						created_gte?: Date;
+						created_lt?: Date;
+						created_lte?: Date;
+				  }
+				| undefined,
+		) => {
+			const filters: Where[] = [];
+
+			if (where?.payment_intent_id)
+				filters.push({
+					field: "payment_intent_id",
+					value: where.payment_intent_id,
+				});
+			if (where?.customer_id)
+				filters.push({ field: "customer_id", value: where.customer_id });
+			if (where?.status) filters.push({ field: "status", value: where.status });
+			if (where?.created_gt)
+				filters.push({
+					field: "created_at",
+					value: where.created_gt,
+					operator: "gt",
+				});
+			if (where?.created_gte)
+				filters.push({
+					field: "created_at",
+					value: where.created_gte,
+					operator: "gte",
+				});
+			if (where?.created_lt)
+				filters.push({
+					field: "created_at",
+					value: where.created_lt,
+					operator: "lt",
+				});
+			if (where?.created_lte)
+				filters.push({
+					field: "created_at",
+					value: where.created_lte,
+					operator: "lte",
+				});
+			const { rows: results, hasMore } = await cursorPage("refunds", filters, {
+				limit,
+				startingAfter: starting_after,
+				endingBefore: ending_before,
+			});
+
+			return {
+				object: "list" as const,
+				data: results.map(refundResponse),
+				has_more: hasMore,
+			};
+		},
+	};
+};

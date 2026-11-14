@@ -1,0 +1,608 @@
+import { CollectionMethod, InvoiceStatus } from "@senly/shared";
+
+import { requireDatabaseTransaction, runWithTransaction } from "@/core/context";
+import { now, realClock } from "@/core/context/clock";
+import {
+	applyBalanceOnFinalize,
+	type CustomerBalanceWriter,
+	type InvoiceFinalizationBalance,
+	returnAppliedBalance,
+} from "@/core/customer-balance";
+import {
+	DEFAULT_DUE_DAYS,
+	MS_PER_DAY,
+} from "@/core/db/adapters/internal/adapter-constants";
+import type { AdapterContext } from "@/core/db/adapters/internal/adapter-context";
+import {
+	addDaysToDate,
+	createTimestampPair,
+	invoiceIssuedAt,
+} from "@/core/db/adapters/internal/adapter-shared";
+import {
+	COLLECTIBLE_INVOICE_STATUSES,
+	FINALIZABLE_INVOICE_STATUSES,
+	FINALIZED_SETTLEABLE_INVOICE_STATUSES,
+	VOIDABLE_INVOICE_STATUSES,
+} from "@/core/db/adapters/internal/adapter-statuses";
+import {
+	buildInvoiceResponsesWithLines,
+	buildInvoiceResponseWithLines,
+	paymentIntentResponse,
+} from "@/core/db/adapters/internal/responses/billing";
+import type { PartialPaymentsSetting } from "@/core/invoices/partial-payments";
+import { postInvoiceFinalized, postInvoiceVoided } from "@/core/ledger/accrual";
+import type { InvoiceCreateRequest } from "@/core/schemas";
+import type { InternalAdapter } from "@/core/types/context";
+import type { Where } from "@/core/types/db/adapter";
+import type { DbInvoice } from "@/core/types/db/schema/db";
+import { generatePublicToken } from "@/core/utils/checkout-links";
+import { type Metadata } from "@/core/utils/metadata";
+import { DEFAULT_VERSION } from "@/core/utils/version";
+
+type InvoicesMethodKeys =
+	| "createInvoice"
+	| "findInvoiceById"
+	| "findInvoiceBillingTimeZone"
+	| "findInvoiceByNumber"
+	| "findInvoicePaymentToken"
+	| "findInvoiceByPaymentToken"
+	| "updateInvoice"
+	| "updateDraftInvoice"
+	| "listInvoices"
+	| "findInvoicesDue"
+	| "findInvoicesDueForAutoFinalize"
+	| "lockInvoice"
+	| "lockInvoiceWithOwners"
+	| "lockDraftInvoiceLineCount"
+	| "finalizeInvoice"
+	| "payInvoiceIfCurrent"
+	| "voidInvoice"
+	| "returnAppliedInvoiceBalance"
+	| "markUncollectible"
+	| "stopOpenInvoiceAutoAdvance"
+	| "ensureInvoicePaymentToken"
+	| "findPaymentIntentsByInvoice";
+
+export const createInvoicesMethods = (
+	ctx: AdapterContext,
+): Pick<InternalAdapter, InvoicesMethodKeys> => {
+	const {
+		adapter,
+		afterSweepCursor,
+		count,
+		create,
+		cursorPage,
+		discountAppliedOnLiveInvoice,
+		findAll,
+		findMany,
+		findOne,
+		internalAdapter,
+		invoiceNumbers,
+		lockCustomer,
+		lockInvoice,
+		lockSubscription,
+		removeMany,
+		restoreMeterCreditsForInvoice,
+		roundInvoiceDownToWholeShilling,
+		sweepPageSize,
+		update,
+		withoutPausedSubscriptions,
+		writeInvoiceFields,
+	} = ctx;
+
+	return {
+		createInvoice: async (invoice: InvoiceCreateRequest) => {
+			const { days_until_due, ...rest } = invoice;
+			const timestamps = createTimestampPair();
+			const dueDate =
+				invoice.collection_method === CollectionMethod.SEND_INVOICE
+					? addDaysToDate(now(), days_until_due ?? DEFAULT_DUE_DAYS)
+					: undefined;
+			const customer = await findOne("customers", [
+				{ field: "id", value: invoice.customer_id },
+			]);
+			const result = await create("invoices", {
+				...rest,
+				test_clock_id: customer?.test_clock_id ?? null,
+				...(customer
+					? {
+							customer_name:
+								`${customer.first_name} ${customer.last_name ?? ""}`.trim(),
+							customer_email: customer.email,
+							customer_phone: customer.phone_number,
+						}
+					: {}),
+				collection_method: invoice.collection_method as CollectionMethod,
+				metadata: invoice.metadata ?? {},
+				...(dueDate ? { due_date: dueDate } : {}),
+				...timestamps,
+			});
+			return buildInvoiceResponseWithLines(result, findMany);
+		},
+
+		findInvoiceById: async (invoiceId) => {
+			const result = await findOne("invoices", [
+				{ field: "id", value: invoiceId },
+			]);
+			if (!result) return null;
+			return buildInvoiceResponseWithLines(result, findMany);
+		},
+
+		findInvoiceBillingTimeZone: async (invoiceId) => {
+			const invoice = await findOne("invoices", [
+				{ field: "id", value: invoiceId },
+			]);
+			if (!invoice) return null;
+			if (invoice.subscription_id) {
+				const subscription = await findOne("subscriptions", [
+					{ field: "id", value: invoice.subscription_id },
+				]);
+				if (subscription) return subscription.billing_time_zone;
+			}
+			const customer = await findOne("customers", [
+				{ field: "id", value: invoice.customer_id },
+			]);
+			return customer?.time_zone ?? null;
+		},
+
+		findInvoiceByNumber: async (number) => {
+			const result = await findOne("invoices", [
+				{ field: "number", value: number },
+			]);
+			if (!result) return null;
+			return buildInvoiceResponseWithLines(result, findMany);
+		},
+
+		findInvoicePaymentToken: async (invoiceId) => {
+			const result = await findOne("invoices", [
+				{ field: "id", value: invoiceId },
+			]);
+			return result?.payment_token ?? null;
+		},
+
+		findInvoiceByPaymentToken: async (token) => {
+			const result = await findOne("invoices", [
+				{ field: "payment_token", value: token },
+			]);
+			if (!result) return null;
+			return buildInvoiceResponseWithLines(result, findMany);
+		},
+
+		updateInvoice: async (
+			invoiceId: string,
+			data: {
+				description?: string;
+				collection_method?: string;
+				days_until_due?: number;
+				auto_advance?: boolean;
+				metadata?: Metadata;
+				payment_method_id?: string;
+				payment_intent_id?: string;
+				partial_payments?: PartialPaymentsSetting | null;
+			},
+		) => {
+			const result = await writeInvoiceFields(invoiceId, data, []);
+			if (!result) throw new Error(`Invoice ${invoiceId} not found`);
+			return buildInvoiceResponseWithLines(result, findMany);
+		},
+
+		updateDraftInvoice: async (
+			invoiceId: string,
+			data: {
+				description?: string;
+				collection_method?: string;
+				days_until_due?: number;
+				auto_advance?: boolean;
+				partial_payments?: PartialPaymentsSetting | null;
+				metadata?: Metadata;
+			},
+		) => {
+			const result = await writeInvoiceFields(invoiceId, data, [
+				{ field: "status", value: InvoiceStatus.DRAFT },
+			]);
+			return result ? buildInvoiceResponseWithLines(result, findMany) : null;
+		},
+
+		listInvoices: async (limit, startingAfter, endingBefore, where) => {
+			const filters: Where[] = [];
+
+			if (where?.customer_id)
+				filters.push({ field: "customer_id", value: where.customer_id });
+			if (where?.subscription_id)
+				filters.push({
+					field: "subscription_id",
+					value: where.subscription_id,
+				});
+			if (where?.status) filters.push({ field: "status", value: where.status });
+			const { rows: results, hasMore } = await cursorPage("invoices", filters, {
+				limit,
+				startingAfter,
+				endingBefore,
+			});
+
+			return {
+				object: "list" as const,
+				data: await buildInvoiceResponsesWithLines(results, findMany),
+				has_more: hasMore,
+			};
+		},
+
+		findInvoicesDue: async (before) => {
+			const results = await findMany("invoices", [
+				{ field: "due_date", value: before, operator: "lte" },
+				{ field: "status", value: "OPEN" },
+			]);
+			return buildInvoiceResponsesWithLines(results, findMany);
+		},
+
+		findInvoicesDueForAutoFinalize: async (before, page) => {
+			const limit = sweepPageSize(page);
+			const due: DbInvoice[] = [];
+			let after = page?.after;
+			while (due.length < limit) {
+				const rows = await findMany(
+					"invoices",
+					[
+						{ field: "status", value: InvoiceStatus.DRAFT },
+						{ field: "auto_advance", value: true },
+						{ field: "test_clock_id", value: null },
+						...afterSweepCursor(after),
+						{
+							field: "next_payment_attempt",
+							value: before,
+							operator: "lte",
+							connector: "OR",
+						},
+						{
+							field: "period_end",
+							value: before,
+							operator: "lte",
+							connector: "OR",
+						},
+					],
+					{ limit, sortBy: { field: "id", direction: "asc" } },
+				);
+				due.push(...(await withoutPausedSubscriptions(rows)));
+				const last = rows.at(-1);
+				if (rows.length < limit || !last) break;
+				after = last.id;
+			}
+
+			return buildInvoiceResponsesWithLines(due.slice(0, limit), findMany);
+		},
+
+		lockInvoice,
+
+		lockInvoiceWithOwners: async (invoiceId: string) => {
+			const invoice = await findOne("invoices", [
+				{ field: "id", value: invoiceId },
+			]);
+			if (!invoice) return;
+			if (invoice.subscription_id) {
+				await lockSubscription(invoice.subscription_id);
+			}
+			await lockCustomer(invoice.customer_id);
+			await lockInvoice(invoice.id);
+		},
+
+		lockDraftInvoiceLineCount: async (invoiceId: string) => {
+			await internalAdapter.lockInvoiceWithOwners(invoiceId);
+			const locked = await update(
+				"invoices",
+				[
+					{ field: "id", value: invoiceId },
+					{ field: "status", value: InvoiceStatus.DRAFT },
+				],
+				{ updated_at: realClock.now() },
+			);
+			if (!locked) return null;
+			return count("invoice_line_items", [
+				{ field: "invoice_id", value: invoiceId },
+			]);
+		},
+
+		finalizeInvoice: async (
+			invoiceId: string,
+			data?: { auto_advance?: boolean },
+			options?: {
+				requireAutoAdvance?: boolean;
+				balance?: InvoiceFinalizationBalance;
+			},
+		) => {
+			const invoice = await findOne("invoices", [
+				{ field: "id", value: invoiceId },
+			]);
+			if (!invoice) return null;
+
+			const finalizedAt = now();
+			const isSendInvoice =
+				invoice.collection_method === CollectionMethod.SEND_INVOICE;
+			const existingDueDate = invoice.due_date
+				? new Date(invoice.due_date)
+				: null;
+			let dueDate: Date | undefined;
+			if (isSendInvoice) {
+				if (!existingDueDate) {
+					dueDate = addDaysToDate(finalizedAt, DEFAULT_DUE_DAYS);
+				} else if (existingDueDate.getTime() <= finalizedAt.getTime()) {
+					const issuedAt = invoiceIssuedAt(invoice);
+					const intervalMs = issuedAt
+						? Math.max(existingDueDate.getTime() - issuedAt.getTime(), 0)
+						: 0;
+					dueDate = new Date(
+						finalizedAt.getTime() +
+							(intervalMs > 0 ? intervalMs : DEFAULT_DUE_DAYS * MS_PER_DAY),
+					);
+				}
+			}
+			const paymentToken =
+				isSendInvoice && !invoice.payment_token
+					? generatePublicToken("pay")
+					: undefined;
+
+			return runWithTransaction(
+				adapter,
+				async () => {
+					await internalAdapter.lockInvoiceWithOwners(invoiceId);
+					const draft = await update(
+						"invoices",
+						[
+							{ field: "id", value: invoiceId },
+							{
+								field: "status",
+								value: FINALIZABLE_INVOICE_STATUSES,
+								operator: "in",
+							},
+							...(options?.requireAutoAdvance
+								? [{ field: "auto_advance", value: true }]
+								: []),
+						],
+						{ updated_at: realClock.now() },
+					);
+					if (!draft) return null;
+					const opened = await update(
+						"invoices",
+						[
+							{ field: "id", value: invoiceId },
+							{
+								field: "status",
+								value: FINALIZABLE_INVOICE_STATUSES,
+								operator: "in",
+							},
+						],
+						{
+							status: InvoiceStatus.OPEN,
+							number: await invoiceNumbers.allocate(),
+							finalized_at: finalizedAt,
+							...(dueDate ? { due_date: dueDate } : {}),
+							...(data?.auto_advance !== undefined
+								? { auto_advance: data.auto_advance }
+								: {}),
+							...(paymentToken ? { payment_token: paymentToken } : {}),
+						},
+					);
+					if (!opened) return null;
+					const application = await applyBalanceOnFinalize(
+						internalAdapter,
+						adapter,
+						{ invoiceId: opened.id },
+						options?.balance ?? { apiVersion: DEFAULT_VERSION },
+					);
+					if (application) options?.balance?.events.push(...application.events);
+					let result = application?.invoice ?? opened;
+					if (
+						result.subscription_id &&
+						result.collection_method === CollectionMethod.CHARGE_AUTOMATICALLY
+					) {
+						result =
+							(await roundInvoiceDownToWholeShilling(invoiceId)) ?? result;
+					}
+					await postInvoiceFinalized(
+						adapter,
+						{ id: result.id, subscription_id: result.subscription_id ?? null },
+						finalizedAt,
+					);
+					if (result.amount_due > 0) {
+						return buildInvoiceResponseWithLines(result, findMany);
+					}
+					const settled = await update(
+						"invoices",
+						[
+							{ field: "id", value: invoiceId },
+							{
+								field: "status",
+								value: FINALIZED_SETTLEABLE_INVOICE_STATUSES,
+								operator: "in",
+							},
+						],
+						{
+							status: InvoiceStatus.PAID,
+							amount_paid: result.total - result.amount_credited,
+							amount_due: 0,
+							paid_at: finalizedAt,
+						},
+					);
+					return buildInvoiceResponseWithLines(settled ?? result, findMany);
+				},
+				{ requireTransaction: true },
+			);
+		},
+
+		payInvoiceIfCurrent: async (
+			invoiceId: string,
+			currentStatuses: InvoiceStatus[],
+			data: {
+				amount_paid: number;
+				payment_method_id?: string;
+				payment_intent_id?: string;
+				paid_at?: number;
+			},
+		) => {
+			const invoice = await update(
+				"invoices",
+				[
+					{ field: "id", value: invoiceId },
+					{ field: "status", value: currentStatuses, operator: "in" },
+				],
+				{ updated_at: realClock.now() },
+			);
+			if (!invoice) return null;
+
+			const payable = invoice.total - invoice.amount_credited;
+			const amountPaid = Math.min(
+				payable,
+				invoice.amount_paid + data.amount_paid,
+			);
+			const amountDue = payable - amountPaid;
+			const result = await update(
+				"invoices",
+				[
+					{ field: "id", value: invoiceId },
+					{ field: "status", value: currentStatuses, operator: "in" },
+				],
+				{
+					...(amountDue === 0 && {
+						status: InvoiceStatus.PAID,
+						paid_at: data.paid_at ? new Date(data.paid_at * 1000) : now(),
+					}),
+					amount_paid: amountPaid,
+					amount_due: amountDue,
+					payment_method_id: data.payment_method_id,
+					payment_intent_id:
+						data.payment_intent_id ?? invoice.payment_intent_id,
+				},
+			);
+			if (!result) return null;
+			return {
+				invoice: await buildInvoiceResponseWithLines(result, findMany),
+				unapplied:
+					data.amount_paid - Math.max(0, amountPaid - invoice.amount_paid),
+			};
+		},
+
+		voidInvoice: async (invoiceId: string) =>
+			runWithTransaction(
+				adapter,
+				async () => {
+					await internalAdapter.lockInvoiceWithOwners(invoiceId);
+					const result = await update(
+						"invoices",
+						[
+							{ field: "id", value: invoiceId },
+							{
+								field: "status",
+								value: VOIDABLE_INVOICE_STATUSES,
+								operator: "in",
+							},
+						],
+						{
+							status: InvoiceStatus.VOID,
+							voided_at: now(),
+						},
+					);
+					if (!result) return null;
+					await postInvoiceVoided(adapter, result.id);
+					const voidedLines = await findAll("invoice_line_items", [
+						{ field: "invoice_id", value: result.id },
+					]);
+					const heldRedemptions = await findMany("discount_redemptions", [
+						{ field: "customer_id", value: result.customer_id },
+						{ field: "invoice_id", value: result.id },
+					]);
+					const discountIds = new Set(
+						[...voidedLines, ...heldRedemptions].flatMap((row) =>
+							row.discount_id ? [row.discount_id] : [],
+						),
+					);
+					for (const discountId of discountIds) {
+						if (!result.subscription_id) {
+							await removeMany("discount_redemptions", [
+								{ field: "discount_id", value: discountId },
+								{ field: "customer_id", value: result.customer_id },
+								{ field: "invoice_id", value: result.id },
+							]);
+							continue;
+						}
+						if (
+							await discountAppliedOnLiveInvoice(
+								result.subscription_id,
+								discountId,
+							)
+						) {
+							continue;
+						}
+						await removeMany("discount_redemptions", [
+							{ field: "discount_id", value: discountId },
+							{ field: "customer_id", value: result.customer_id },
+							{ field: "subscription_id", value: result.subscription_id },
+						]);
+					}
+					await restoreMeterCreditsForInvoice(result.id);
+					return buildInvoiceResponseWithLines(result, findMany);
+				},
+				{ requireTransaction: true },
+			),
+
+		returnAppliedInvoiceBalance: (
+			invoiceId: string,
+			writer: CustomerBalanceWriter,
+		) => returnAppliedBalance(internalAdapter, adapter, { invoiceId }, writer),
+
+		markUncollectible: async (invoiceId: string) => {
+			await requireDatabaseTransaction(adapter);
+			const result = await update(
+				"invoices",
+				[
+					{ field: "id", value: invoiceId },
+					{
+						field: "status",
+						value: COLLECTIBLE_INVOICE_STATUSES,
+						operator: "in",
+					},
+				],
+				{
+					status: InvoiceStatus.UNCOLLECTIBLE,
+					marked_uncollectible_at: now(),
+				},
+			);
+			if (!result) return null;
+			return buildInvoiceResponseWithLines(result, findMany);
+		},
+
+		stopOpenInvoiceAutoAdvance: async (invoiceId: string) => {
+			const result = await update(
+				"invoices",
+				[
+					{ field: "id", value: invoiceId },
+					{ field: "status", value: InvoiceStatus.OPEN },
+					{ field: "auto_advance", value: true },
+				],
+				{ auto_advance: false },
+			);
+			if (!result) return null;
+			return buildInvoiceResponseWithLines(result, findMany);
+		},
+
+		ensureInvoicePaymentToken: async (invoiceId: string) => {
+			await update(
+				"invoices",
+				[
+					{ field: "id", value: invoiceId },
+					{ field: "payment_token", value: null },
+				],
+				{ payment_token: generatePublicToken("pay") },
+			);
+			const result = await findOne("invoices", [
+				{ field: "id", value: invoiceId },
+			]);
+			return result?.payment_token ?? null;
+		},
+
+		findPaymentIntentsByInvoice: async (invoiceId) => {
+			const results = await findAll("payment_intents", [
+				{ field: "invoice_id", value: invoiceId },
+			]);
+			return results.map(paymentIntentResponse);
+		},
+	};
+};
