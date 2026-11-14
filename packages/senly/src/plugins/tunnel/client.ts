@@ -170,7 +170,6 @@ export const startRelay = (options: StartRelayOptions): Relay => {
 		if (connectedOnce) return;
 		const message = `The relay did not connect to ${options.url} within ${readyTimeoutMs}ms.`;
 		options.onFailed?.(message);
-		options.logger?.error(message);
 		ready.reject(new Error(message));
 	}, readyTimeoutMs);
 	ready.promise.catch(() => {});
