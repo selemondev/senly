@@ -741,14 +741,17 @@ const BENEFIT_PAYLOAD = {
 	customerId: CUSTOMER,
 } as const;
 
+const deliverTemplate = (service: string) =>
+	({
+		id: "deliver",
+		label: `Grant ${service} benefit`,
+		name: "deliver",
+		data: BENEFIT_PAYLOAD,
+	}) as const satisfies JobTemplate;
+
 const benefitTemplates = (service: string) =>
 	[
-		{
-			id: "deliver",
-			label: `Grant ${service} benefit`,
-			name: "deliver",
-			data: BENEFIT_PAYLOAD,
-		},
+		deliverTemplate(service),
 		{
 			id: "revoke",
 			label: `Revoke ${service} benefit`,
@@ -759,7 +762,9 @@ const benefitTemplates = (service: string) =>
 
 export const DISCORD_TEMPLATES = benefitTemplates("Discord");
 export const GITHUB_TEMPLATES = benefitTemplates("GitHub");
-export const SLACK_TEMPLATES = benefitTemplates("Slack");
+export const SLACK_TEMPLATES = [
+	deliverTemplate("Slack"),
+] as const satisfies readonly JobTemplate[];
 
 export const BETTER_AUTH_TEMPLATES = [
 	{
