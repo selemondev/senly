@@ -177,6 +177,7 @@ const IDS: CheckId[] = [
 	"redis",
 	"schema",
 	"endpointSecrets",
+	"sharedEndpoints",
 	"providers",
 	"tunnel",
 	"route",

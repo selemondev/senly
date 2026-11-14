@@ -1685,6 +1685,7 @@ export const webhookEndpointListRowSchema = webhookEndpointSummarySchema.extend(
 	{
 		enabledEventCount: z.number().int(),
 		failedDeliveries24h: z.number().int(),
+		sharedSecret: z.boolean(),
 	},
 );
 export type WebhookEndpointListRow = z.infer<

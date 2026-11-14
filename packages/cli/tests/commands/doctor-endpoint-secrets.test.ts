@@ -49,9 +49,11 @@ const databaseWith = (rows: EndpointRow[]): Database => {
 	const query: QueryFn = async (sql) => ({
 		rows: sql.includes("current_schema() as name")
 			? [{ name: "public" }]
-			: sql.includes("FROM webhook_endpoints")
-				? rows
-				: [],
+			: sql.includes("secret_sealed IS NULL")
+				? rows.filter((row) => row.secret_sealed === null)
+				: sql.includes("FROM webhook_endpoints")
+					? rows
+					: [],
 	});
 	return {
 		dialect: "postgres",
@@ -61,15 +63,24 @@ const databaseWith = (rows: EndpointRow[]): Database => {
 	};
 };
 
-const endpointSecretsCheck = async (rows: EndpointRow[]): Promise<Check> => {
+const checkFor = async (
+	id: "endpointSecrets" | "sharedEndpoints",
+	rows: EndpointRow[],
+): Promise<Check> => {
 	const checks = await runChecks({
 		cwd: dir,
 		deps: { openDatabase: async () => databaseWith(rows) },
 	});
-	const check = checks.find((item) => item.id === "endpointSecrets");
-	if (check === undefined) throw new Error("no endpointSecrets check");
+	const check = checks.find((item) => item.id === id);
+	if (check === undefined) throw new Error(`no ${id} check`);
 	return check;
 };
+
+const endpointSecretsCheck = (rows: EndpointRow[]): Promise<Check> =>
+	checkFor("endpointSecrets", rows);
+
+const sharedEndpointsCheck = (rows: EndpointRow[]): Promise<Check> =>
+	checkFor("sharedEndpoints", rows);
 
 const endpoint = (overrides: Partial<EndpointRow>): EndpointRow => ({
 	id: "01a17e77-ad88-7df2-8959-8b82e2ba9e5c",
@@ -159,5 +170,57 @@ describe("doctor endpoint secret check", () => {
 		]);
 
 		expect(check.status).toBe("pass");
+	});
+});
+
+describe("doctor shared endpoint check", () => {
+	it("lists only the endpoint that signs with the instance secret", async () => {
+		const check = await sharedEndpointsCheck([
+			endpoint({
+				id: "11111111-1111-7111-8111-111111111111",
+				secret_sealed: null,
+			}),
+			endpoint({
+				id: "22222222-2222-7222-8222-222222222222",
+				secret_sealed: sealSecret(OWN_SECRET, INSTANCE_SECRET),
+			}),
+		]);
+
+		expect(check.status).toBe("warn");
+		expect(check.message).toContain(
+			"1 endpoint signs with SENLY_WEBHOOK_SECRET",
+		);
+		expect(check.message).toContain("we_11111111-1111-7111-8111-111111111111");
+		expect(check.message).not.toContain("we_22222222");
+		expect(check.fix).toContain("POST /webhook-endpoints/:id/rotate_secret");
+	});
+
+	it("names every shared endpoint", async () => {
+		const check = await sharedEndpointsCheck([
+			endpoint({ id: "11111111-1111-7111-8111-111111111111" }),
+			endpoint({ id: "22222222-2222-7222-8222-222222222222" }),
+		]);
+
+		expect(check.status).toBe("warn");
+		expect(check.message).toContain(
+			"2 endpoints sign with SENLY_WEBHOOK_SECRET",
+		);
+		expect(check.message).toContain("we_11111111-1111-7111-8111-111111111111");
+		expect(check.message).toContain("we_22222222-2222-7222-8222-222222222222");
+	});
+
+	it("passes when every endpoint has its own secret", async () => {
+		const check = await sharedEndpointsCheck([
+			endpoint({ secret_sealed: sealSecret(OWN_SECRET, INSTANCE_SECRET) }),
+		]);
+
+		expect(check).toMatchObject({
+			status: "pass",
+			message: "No endpoint signs with the instance secret",
+		});
+	});
+
+	it("passes with no endpoints", async () => {
+		expect((await sharedEndpointsCheck([])).status).toBe("pass");
 	});
 });

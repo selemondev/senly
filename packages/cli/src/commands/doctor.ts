@@ -37,6 +37,7 @@ export type CheckId =
 	| "redis"
 	| "schema"
 	| "endpointSecrets"
+	| "sharedEndpoints"
 	| "providers"
 	| "tunnel"
 	| "route";
@@ -79,6 +80,7 @@ const TITLES = {
 	redis: "Redis",
 	schema: "Schema",
 	endpointSecrets: "Endpoint secrets",
+	sharedEndpoints: "Shared endpoint secrets",
 	providers: "Provider keys",
 	tunnel: "Tunnel",
 	route: "Routes",
@@ -275,6 +277,38 @@ const checkEndpointSecrets = async (
 	);
 };
 
+const checkSharedEndpoints = async (database: Database): Promise<Check> => {
+	let rows: Record<string, unknown>[];
+	try {
+		({ rows } = await within(
+			database.query(
+				"SELECT id FROM webhook_endpoints WHERE deleted = false AND secret_sealed IS NULL ORDER BY created_at, id",
+			),
+			DATABASE_TIMEOUT_MS,
+			`No answer within ${DATABASE_TIMEOUT_MS / 1000}s`,
+		));
+	} catch (error) {
+		return {
+			id: "sharedEndpoints",
+			status: "fail",
+			message: `Couldn't read webhook endpoints: ${describeError(error)}`,
+			fix: `check the database connection, then rerun ${rerun()}`,
+		};
+	}
+	if (rows.length === 0)
+		return pass(
+			"sharedEndpoints",
+			"No endpoint signs with the instance secret",
+		);
+	const ids = rows.map(({ id }) => `we_${String(id)}`);
+	return {
+		id: "sharedEndpoints",
+		status: "warn",
+		message: `${ids.length} endpoint${ids.length === 1 ? "" : "s"} sign${ids.length === 1 ? "s" : ""} with SENLY_WEBHOOK_SECRET, and the receiver holds that key: ${ids.join(", ")}`,
+		fix: "rotate each one with POST /webhook-endpoints/:id/rotate_secret and an empty body, which gives the endpoint a secret of its own",
+	};
+};
+
 const checkProviders = (env: Env): Check => {
 	const absent = PROVIDER_KEYS.filter((key) => !env[key]?.trim());
 	if (absent.length > 0) {
@@ -386,7 +420,7 @@ const checkDatabase = async (
 	shown: string,
 	secret: string | null,
 	deps: DoctorDeps,
-): Promise<[Check, Check, Check]> => {
+): Promise<[Check, Check, Check, Check]> => {
 	const notConnected = `fix the database check, then rerun ${rerun()}`;
 	let database: Database;
 	try {
@@ -407,6 +441,7 @@ const checkDatabase = async (
 			},
 			skipped("schema", "the database isn't connected", notConnected),
 			skipped("endpointSecrets", "the database isn't connected", notConnected),
+			skipped("sharedEndpoints", "the database isn't connected", notConnected),
 		];
 	}
 	noteRun({ database: database.dialect });
@@ -431,15 +466,16 @@ const checkDatabase = async (
 			},
 			skipped("schema", "the database isn't connected", notConnected),
 			skipped("endpointSecrets", "the database isn't connected", notConnected),
+			skipped("sharedEndpoints", "the database isn't connected", notConnected),
 		];
 	}
 
 	const reached = pass("database", `Connected (${database.dialect})`);
-	const schemaBehind = skipped(
-		"endpointSecrets",
-		"the schema isn't up to date",
-		`fix the schema check, then rerun ${rerun()}`,
-	);
+	const schemaFix = `fix the schema check, then rerun ${rerun()}`;
+	const schemaBehind: [Check, Check] = [
+		skipped("endpointSecrets", "the schema isn't up to date", schemaFix),
+		skipped("sharedEndpoints", "the schema isn't up to date", schemaFix),
+	];
 	try {
 		const plan = diffSchema({
 			schema: config.instance.$schema,
@@ -457,6 +493,7 @@ const checkDatabase = async (
 							`fix the webhook secret check, then rerun ${rerun()}`,
 						)
 					: await checkEndpointSecrets(database, secret),
+				await checkSharedEndpoints(database),
 			];
 		}
 		const pending = countChanges(plan);
@@ -475,7 +512,7 @@ const checkDatabase = async (
 				message: `Schema is behind: ${parts.join(", ")}`,
 				fix: cli("migrate"),
 			},
-			schemaBehind,
+			...schemaBehind,
 		];
 	} catch (error) {
 		return [
@@ -486,7 +523,7 @@ const checkDatabase = async (
 				message: `Couldn't compare the schema: ${describeError(error)}`,
 				fix: cli("migrate", "--dry-run"),
 			},
-			schemaBehind,
+			...schemaBehind,
 		];
 	} finally {
 		await database.close().catch(() => {});
@@ -585,6 +622,7 @@ export const runChecks = async (opts: {
 			redis,
 			skipped("schema", "the config didn't load", fix),
 			skipped("endpointSecrets", "the config didn't load", fix),
+			skipped("sharedEndpoints", "the config didn't load", fix),
 			checkProviders(env),
 			skipped("tunnel", "the config didn't load", fix),
 			skipped("route", "the config didn't load", fix),
@@ -593,17 +631,19 @@ export const runChecks = async (opts: {
 	}
 
 	const shown = relative(opts.cwd, config.path) || config.path;
-	const [database, schema, endpointSecrets] = await checkDatabase(
-		config,
-		shown,
-		instanceSecret(env, config),
-		opts.deps ?? {},
-	);
+	const [database, schema, endpointSecrets, sharedEndpoints] =
+		await checkDatabase(
+			config,
+			shown,
+			instanceSecret(env, config),
+			opts.deps ?? {},
+		);
 	checks.push(
 		database,
 		redis,
 		schema,
 		endpointSecrets,
+		sharedEndpoints,
 		checkProviders(env),
 		await checkTunnel(env, config, opts.deps ?? {}),
 		await checkRoute(config),

@@ -4058,6 +4058,7 @@ export const readWebhookEndpoints = async (
 			...toEndpointSummary(endpoint),
 			enabledEventCount: endpoint.enabled_events.length,
 			failedDeliveries24h: failed.get(endpoint.id) ?? 0,
+			sharedSecret: endpoint.shared_secret ?? true,
 		})),
 		hasMore: page.has_more,
 	};
