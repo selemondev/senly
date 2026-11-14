@@ -62,7 +62,11 @@ export const createTunnelPlugin = ({ provision }: TunnelPluginDependencies) => {
 		}
 		const { origin, pathname: basePath } = new URL(ctx.baseURL);
 		const config = resolveTunnelConfig(ctx.appName);
-		const provisioned = await provision({ config, basePath });
+		const provisioned = await provision({
+			config,
+			basePath,
+			extraAllowedIps: ctx.options.daraja?.callbackSourceIps,
+		});
 		if (provisioned.uploaded) {
 			ctx.logger.info(
 				`Uploaded the relay Worker ${provisioned.workerName} to Cloudflare.`,

@@ -83,6 +83,7 @@ import {
 	recordRepeatedDelivery,
 	redactCallbackBody,
 } from "@/core/providers/daraja/callback-log";
+import { assertAllowedDarajaCallbackSource } from "@/core/providers/daraja/callback-source";
 import { c2bCallbackSchema } from "@/core/providers/daraja/contracts";
 import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
 import {
@@ -115,7 +116,6 @@ import type {
 	ParsedPullTransaction,
 } from "@/core/providers/daraja/types";
 import {
-	isAllowedDarajaCallbackIp,
 	isDarajaPullConfigured,
 	isDarajaTransactionStatusConfigured,
 } from "@/core/providers/daraja/utils";
@@ -289,7 +289,10 @@ const c2bTransactionCreatedEventKey = (providerTransactionId: string) =>
 		`${PaymentProviders.DARAJA}:${providerTransactionId}`,
 	);
 
-const assertDarajaCallbackIp = (clientIp: string | null): string => {
+const assertDarajaCallbackIp = (
+	context: Parameters<typeof assertAllowedDarajaCallbackSource>[0],
+	clientIp: string | null,
+): string => {
 	if (!clientIp) {
 		throw new ApiError(
 			"Could not determine the callback source IP. Set trustedIpHeaders in createSenly to the header the proxy or tunnel writes the client IP to, or set trustSocketAddress when the server is reached without a proxy and passes its connection to billing.handler. See https://senly.app/docs/mpesa-callbacks#proxy-only-access",
@@ -298,13 +301,7 @@ const assertDarajaCallbackIp = (clientIp: string | null): string => {
 		);
 	}
 
-	if (!isAllowedDarajaCallbackIp(clientIp)) {
-		throw new ApiError(
-			`Forbidden callback source IP: ${clientIp}`,
-			"DARAJA_CALLBACK_SOURCE_IP_FORBIDDEN",
-			403,
-		);
-	}
+	assertAllowedDarajaCallbackSource(context, clientIp);
 
 	return clientIp;
 };
@@ -1378,7 +1375,7 @@ export const receiveDarajaC2BValidation = () =>
 					sourceIp,
 					body: ctx.body,
 				});
-				const clientIp = assertDarajaCallbackIp(sourceIp);
+				const clientIp = assertDarajaCallbackIp(ctx.context, sourceIp);
 				const providerLog = createProviderLog({
 					provider: {
 						provider: PaymentProviders.DARAJA,
@@ -1619,7 +1616,7 @@ export const receiveDarajaC2BConfirmation = () =>
 				const providerCallbackField = callbackLog.id
 					? { provider_callback_id: callbackLog.id }
 					: {};
-				const clientIp = assertDarajaCallbackIp(sourceIp);
+				const clientIp = assertDarajaCallbackIp(ctx.context, sourceIp);
 				const providerLog = createProviderLog({
 					provider: {
 						provider: PaymentProviders.DARAJA,

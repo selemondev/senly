@@ -121,6 +121,7 @@ export const relayHash = (input: {
 export const provisionRelay = async (input: {
 	config: TunnelConfig;
 	basePath: string;
+	extraAllowedIps?: readonly string[];
 	client?: CloudflareClient;
 	source?: string;
 }): Promise<RelayProvisionResult> => {
@@ -134,7 +135,9 @@ export const provisionRelay = async (input: {
 	const source = input.source ?? RELAY_WORKER_SOURCE;
 	const key = deriveRelayKey(config.apiToken);
 	const callbackPaths = relayCallbackPaths(input.basePath);
-	const allowedIps = [...DARAJA_CALLBACK_IPS];
+	const allowedIps = [
+		...new Set([...DARAJA_CALLBACK_IPS, ...(input.extraAllowedIps ?? [])]),
+	];
 	const hash = relayHash({ source, callbackPaths, allowedIps, key });
 
 	await client.assertScriptsWritable();
