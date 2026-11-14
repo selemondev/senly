@@ -75,6 +75,6 @@ export const usageRecordSchema: any = pgTable(
 		uniqueIndex("usage_records_idempotency_key_idx")
 			.on(table.idempotencyKey)
 			.where(sql.raw('"idempotency_key" IS NOT NULL')),
-		check("usage_records_quantity_check", sql.raw('"quantity" > 0')),
+		check("usage_records_quantity_check", sql.raw('"quantity" >= 0')),
 	],
 );

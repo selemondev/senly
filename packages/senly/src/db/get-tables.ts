@@ -2790,8 +2790,8 @@ const getLegacyTables = (): SenlyDBSchema => {
 
 			checks: [
 				{
-					name: "usage_records_quantity_gt_0",
-					kind: "gt",
+					name: "usage_records_quantity_gte_0",
+					kind: "gte",
 					field: "quantity",
 					value: 0,
 				},

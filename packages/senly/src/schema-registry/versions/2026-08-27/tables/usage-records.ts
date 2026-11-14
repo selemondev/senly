@@ -3,7 +3,7 @@ import {
 	defineTable,
 	foreignKey,
 	index,
-	positive,
+	nonNegative,
 	unique,
 } from "@senly/schema";
 
@@ -35,7 +35,7 @@ export const usageRecordSchema = defineTable(
 		usageRecordsRecordedAtIdxIndex: index("usage_records_recorded_at_idx").on(
 			table.recordedAt,
 		),
-		usageRecordsQuantityCheck: positive(
+		usageRecordsQuantityCheck: nonNegative(
 			"usage_records_quantity_check",
 			table.quantity,
 		),

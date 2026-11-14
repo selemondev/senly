@@ -204,6 +204,17 @@ describe.skipIf(skip !== null)(
 			{ aggregation: UsageAggregation.MIN, quantities: [8, 3, 12], billed: 3 },
 			{ aggregation: UsageAggregation.AVG, quantities: [3, 4, 10], billed: 6 },
 			{ aggregation: UsageAggregation.AVG, quantities: [1, 2], billed: 2 },
+			{
+				aggregation: UsageAggregation.LAST_DURING_PERIOD,
+				quantities: [0, 5],
+				billed: 0,
+			},
+			{
+				aggregation: UsageAggregation.LAST_EVER,
+				quantities: [0, 5],
+				billed: 0,
+			},
+			{ aggregation: UsageAggregation.MAX, quantities: [0], billed: 0 },
 		])(
 			"usage records $quantities on a $aggregation price bill $billed reported units at renewal",
 			async ({ aggregation, quantities, billed }) => {

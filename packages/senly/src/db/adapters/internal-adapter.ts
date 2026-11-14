@@ -3625,24 +3625,28 @@ export const createInternalAdapter = (
 		periodItems: DbSubscriptionItem[],
 		periodStart: Date,
 		periodEnd: Date,
-	): Promise<number> => {
+	): Promise<{ usage: number; readings: number }> => {
 		const inRecordedOrder = (records: DbUsageRecord[]) =>
 			records.sort(
 				(left, right) =>
 					left.recorded_at.getTime() - right.recorded_at.getTime() ||
 					left.id.localeCompare(right.id),
 			);
-		if (price.usage_aggregation !== "LAST_EVER") {
-			return aggregateUsageRecords(
+		const aggregated = (records: DbUsageRecord[]) => ({
+			usage: aggregateUsageRecords(
 				price.usage_aggregation,
-				inRecordedOrder(
-					await findAllUsageRecords([
-						{ field: "subscription_id", value: subscriptionId },
-						{ field: "price_id", value: price.id },
-						{ field: "recorded_at", value: periodStart, operator: "gte" },
-						{ field: "recorded_at", value: periodEnd, operator: "lt" },
-					]),
-				),
+				inRecordedOrder(records),
+			),
+			readings: records.length,
+		});
+		if (price.usage_aggregation !== "LAST_EVER") {
+			return aggregated(
+				await findAllUsageRecords([
+					{ field: "subscription_id", value: subscriptionId },
+					{ field: "price_id", value: price.id },
+					{ field: "recorded_at", value: periodStart, operator: "gte" },
+					{ field: "recorded_at", value: periodEnd, operator: "lt" },
+				]),
 			);
 		}
 		const readingEnds = new Map<string, Date>();
@@ -3654,7 +3658,7 @@ export const createInternalAdapter = (
 				readingEnds.set(lineage, holder.end);
 			}
 		}
-		if (readingEnds.size === 0) return 0;
+		if (readingEnds.size === 0) return { usage: 0, readings: 0 };
 		const lineageRecords = await findAllUsageRecords([
 			{
 				field: "subscription_item_id",
@@ -3674,23 +3678,22 @@ export const createInternalAdapter = (
 				carriesLastEverReading(recordPrices.get(record.price_id))
 			);
 		});
-		return aggregateUsageRecords(
-			price.usage_aggregation,
-			inRecordedOrder(readings),
-		);
+		return aggregated(readings);
 	};
 
 	const usageAlerts = createUsageAlertMethods({
 		ops: { create, findOne, findMany, remove },
 		measuredMeterUsage,
-		reportedItemUsage: (price, item, periodStart, periodEnd) =>
-			reportedPriceUsage(
-				price,
-				item.subscription_id,
-				[item],
-				periodStart,
-				periodEnd,
-			),
+		reportedItemUsage: async (price, item, periodStart, periodEnd) =>
+			(
+				await reportedPriceUsage(
+					price,
+					item.subscription_id,
+					[item],
+					periodStart,
+					periodEnd,
+				)
+			).usage,
 		readMeterProperty,
 		openUsageBoundary,
 	});
@@ -5392,14 +5395,15 @@ export const createInternalAdapter = (
 						if (price.model !== "TIERED" && price.model !== "VOLUME") continue;
 						if (reportedUsagePrices.has(price.id)) continue;
 						reportedUsagePrices.add(price.id);
-						const reportedUsage = await reportedPriceUsage(
+						const reported = await reportedPriceUsage(
 							price,
 							subscriptionId,
 							usageItems,
 							meterPeriod.start,
 							meterPeriod.end,
 						);
-						if (reportedUsage === 0) continue;
+						if (reported.readings === 0) continue;
+						const reportedUsage = reported.usage;
 						const usageLine = await licensedLineAmount(price, reportedUsage);
 						lineItemsData.push({
 							price_id: price.id,
