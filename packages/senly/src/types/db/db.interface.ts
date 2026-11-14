@@ -3,7 +3,7 @@ import type { ModelMap, ModelName } from "@/core/db/hooks/model-map";
 import type { Awaitable, LiteralString } from "../helper";
 import type { SenlyOptions } from "../init";
 import type { StandardSchemaV1 } from "../standard-schema-spec";
-import type { RequiredWhere, Where } from "./adapter";
+import type { RequiredWhere, SumBucket, Where } from "./adapter";
 export type Primitive =
 	| string
 	| number
@@ -104,6 +104,21 @@ export interface CustomAdapter {
 		field: string;
 	}) => Promise<
 		Array<{ key: string | number; sum: number | string | bigint | null }>
+	>;
+
+	/** `SUM(field)` per `groupBy` value and per fixed-width time bucket of `bucket.field`, counted from `bucket.origin`. */
+	sumByBucket: <M extends ModelName>(data: {
+		model: M;
+		where?: RequiredWhere[];
+		groupBy: string;
+		field: string;
+		bucket: SumBucket;
+	}) => Promise<
+		Array<{
+			key: string | number;
+			bucket: number;
+			sum: number | string | bigint | null;
+		}>
 	>;
 
 	/** `SUM(field)` of each entry, in entry order, read by one statement. */

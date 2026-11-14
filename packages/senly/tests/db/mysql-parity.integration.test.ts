@@ -38,6 +38,7 @@ import { announceLinkedPaymentReceipt } from "@/core/payments/linked-payment-rec
 import { webhookDeliveryJobData } from "@/core/queue/queues/jobs";
 import { createQueues } from "@/core/queue/queues/queue.config";
 import { handlePaymentCallbackDurable } from "@/core/queue/workers/worker";
+import { buildRevenueReport } from "@/core/reports/build";
 import {
 	discountCreateRequestSchema,
 	invoiceItemCreateSchema,
@@ -1194,6 +1195,59 @@ describeLive("billing flows behave the same on MySQL and PostgreSQL", () => {
 			intent: PaymentIntentStatus.SUCCEEDED,
 		});
 		expect(onMysql).toEqual(onPg);
+	}, 60_000);
+
+	it("the day revenue report groups ledger entries at Nairobi midnight the same on both when the MySQL server runs in +03:00", async () => {
+		const entries = [
+			["MPESA_CLEARING", "DEBIT", 1_000, "2031-03-01 20:59:59.000000"],
+			["MPESA_CLEARING", "DEBIT", 2_000, "2031-03-01 21:00:00.000000"],
+			["REVENUE", "CREDIT", 400, "2031-03-01 21:00:00.000000"],
+			["MPESA_CLEARING", "CREDIT", 500, "2031-03-03 20:59:59.999999"],
+		] as const;
+		for (const [index, [account, direction, amount, at]] of entries.entries()) {
+			const id = `00000000-0000-4000-8000-0000000031${String(index).padStart(2, "0")}`;
+			const group = `00000000-0000-4000-8000-0000000032${String(index).padStart(2, "0")}`;
+			await pg.pool.query(
+				`insert into ledger_entries (id, entry_group_id, account, direction, amount, source_type, source_id, created_at)
+				 values ($1, $2, $3, $4, $5, 'parity', $6, $7)`,
+				[id, group, account, direction, amount, id, `${at}+00`],
+			);
+			await mysql.pool.query(
+				`insert into ledger_entries (id, entry_group_id, account, direction, amount, source_type, source_id, created_at)
+				 values (?, ?, ?, ?, ?, 'parity', ?, ?)`,
+				[id, group, account, direction, amount, id, at],
+			);
+		}
+		const start = Date.parse("2031-02-28T21:00:00Z") / 1000;
+		const end = Date.parse("2031-03-05T21:00:00Z") / 1000;
+		const connection = await mysql.pool.getConnection();
+		try {
+			await connection.query("set time_zone = '+03:00'");
+			const runtime = await createMySqlRuntime(
+				connection as unknown as MySqlPool,
+				{ portableSchema: senlySchema },
+			);
+			const options = { version: DEFAULT_VERSION } as unknown as SenlyOptions;
+			const onMysql = await buildRevenueReport(
+				drizzleAdapter(runtime)(options) as DBAdapter<SenlyOptions>,
+				{ start, end, interval: "day" },
+				end,
+			);
+			const onPg = await buildRevenueReport(
+				backends.pg.adapter,
+				{ start, end, interval: "day" },
+				end,
+			);
+			expect(onMysql).toEqual(onPg);
+			expect(onPg.data.map((day) => day.payments_collected)).toEqual([
+				1_000, 2_000, 0, 0, 0,
+			]);
+			expect(onPg.data.map((day) => day.refunded)).toEqual([0, 0, 500, 0, 0]);
+			expect(onPg.data[1]!.net_revenue).toBe(400);
+		} finally {
+			await connection.query("set time_zone = '+00:00'");
+			connection.release();
+		}
 	}, 60_000);
 
 	it("mysql: rows stamped by a column default read back in UTC when the server runs in +03:00", async () => {

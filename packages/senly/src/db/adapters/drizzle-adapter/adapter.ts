@@ -508,6 +508,33 @@ export const drizzleAdapter = (
 					}));
 				},
 
+				async sumByBucket({ model, where, groupBy, field, bucket }) {
+					const schemaModel = getSchema(model);
+					const clause = convertWhereClause(where, model);
+					const col = getColumn(schemaModel, model, groupBy);
+					const summed = getColumn(schemaModel, model, field);
+					const stamped = getColumn(schemaModel, model, bucket.field);
+					const origin = sql.raw(String(Math.trunc(bucket.origin)));
+					const width = sql.raw(String(Math.trunc(bucket.width)));
+					const index =
+						runtime.dialect === "postgres"
+							? sql`floor((extract(epoch from ${stamped}) - ${origin}) / ${width})::bigint`
+							: sql`(timestampdiff(microsecond, '1970-01-01 00:00:00', ${stamped}) - ${origin} * 1000000) div (${width} * 1000000)`;
+
+					const res = await applyWhere(
+						db
+							.select({ key: col, bucket: index, sum: sum(summed) })
+							.from(schemaModel),
+						clause,
+					).groupBy(col, index);
+
+					return res.map((r: DrizzleRow) => ({
+						key: r.key as string | number,
+						bucket: Number(r.bucket),
+						sum: r.sum as number | string | bigint | null,
+					}));
+				},
+
 				async sumEach({ sums }) {
 					const [first, ...rest] = sums;
 					if (!first) return [];

@@ -2,6 +2,7 @@ import { getCurrentAdapter } from "@/core/context";
 import type {
 	DBAdapter,
 	DBTransactionAdapter,
+	SumBucket,
 	Where,
 } from "@/core/types/db/adapter";
 
@@ -198,6 +199,22 @@ export const getAdapterOperations = (
 		});
 	};
 
+	const sumByBucket = async <M extends ModelName>(
+		model: M,
+		groupBy: string,
+		field: string,
+		bucket: SumBucket,
+		where?: Where[],
+	): Promise<Array<{ key: string | number; bucket: number; sum: number }>> => {
+		return (await getCtx()).sumByBucket({
+			model,
+			groupBy,
+			field,
+			bucket,
+			where: getOptionalWhere(model, where),
+		});
+	};
+
 	const sumEach = async (
 		sums: Array<{ model: ModelName; field: string; where?: Where[] }>,
 	): Promise<number[]> => {
@@ -247,6 +264,7 @@ export const getAdapterOperations = (
 		removeMany,
 		countBy,
 		sumBy,
+		sumByBucket,
 		sumEach,
 		increment,
 		transaction,

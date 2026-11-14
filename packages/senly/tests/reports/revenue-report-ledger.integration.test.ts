@@ -16,10 +16,12 @@ import {
 	retrieveRevenueReport,
 } from "@/core/api/routes/reports/index";
 import { runWithTransaction } from "@/core/context";
+import { getAdapterOperations } from "@/core/db/hooks";
 import { stripPrefix } from "@/core/db/utils";
 import { applySucceededPaymentToInvoice } from "@/core/invoices/settle-invoice";
 import { postPaymentCapture } from "@/core/payments/capture";
 import { postSettledRefund } from "@/core/payments/refund-ledger";
+import { reportPeriods } from "@/core/reports/mrr";
 import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
 import type { RevenueReportResponse } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
@@ -451,6 +453,122 @@ describe.skipIf(skip !== null)(
 				}
 				expect(counted).toBeGreaterThan(0);
 			}
+		});
+
+		const perPeriodReference = async (
+			interval: "day" | "week" | "month",
+			start: number,
+			end: number,
+		) => {
+			const ops = getAdapterOperations(kit.adapter);
+			const sums = async (
+				model: "ledger_entries" | "invoices",
+				groupBy: string,
+				field: string,
+				at: string,
+				where: Array<{ field: string; value: string; operator?: "ne" }>,
+				period: { start: number; end: number },
+			) =>
+				Object.fromEntries(
+					(
+						await ops.sumBy(model, groupBy, field, [
+							...where,
+							{
+								field: at,
+								value: new Date(period.start * 1000),
+								operator: "gte",
+							},
+							{ field: at, value: new Date(period.end * 1000), operator: "lt" },
+						])
+					).map(({ key, sum }) => [key, Number(sum)]),
+				);
+			const total = (groups: Record<string, number>) =>
+				Object.values(groups).reduce((sum, value) => sum + value, 0);
+			const rows = [];
+			for (const period of reportPeriods({ start, end, interval })) {
+				const debits = await sums(
+					"ledger_entries",
+					"account",
+					"amount",
+					"created_at",
+					[{ field: "direction", value: "DEBIT" }],
+					period,
+				);
+				const credits = await sums(
+					"ledger_entries",
+					"account",
+					"amount",
+					"created_at",
+					[{ field: "direction", value: "CREDIT" }],
+					period,
+				);
+				rows.push({
+					period_start: period.start,
+					period_end: period.end,
+					payments_collected: debits.MPESA_CLEARING ?? 0,
+					refunded: credits.MPESA_CLEARING ?? 0,
+					net_revenue: (credits.REVENUE ?? 0) - (debits.REVENUE ?? 0),
+					vat_collected: (credits.VAT_PAYABLE ?? 0) - (debits.VAT_PAYABLE ?? 0),
+					invoiced: total(
+						await sums(
+							"invoices",
+							"currency",
+							"total",
+							"finalized_at",
+							[{ field: "status", value: "VOID", operator: "ne" }],
+							period,
+						),
+					),
+					uncollectible: total(
+						await sums(
+							"invoices",
+							"currency",
+							"amount_due",
+							"marked_uncollectible_at",
+							[],
+							period,
+						),
+					),
+				});
+			}
+			return rows;
+		};
+
+		it("matches the one-query-per-period sums for day, week and month periods that start at midnight in Nairobi", async () => {
+			await seedLedger();
+			const price = await seedPrice(100_000, 16);
+			const before = await seedInvoice(price, "2025-03-01T20:59:59Z");
+			await pay(before, 116_000, "2025-03-01T20:59:59Z");
+			const after = await seedInvoice(price, "2025-03-01T21:00:00Z");
+			const afterPayment = await pay(after, 116_000, "2025-03-01T21:00:00Z");
+			await refund(after, afterPayment, 58_000, "2025-03-02T20:59:59Z");
+
+			const nairobiMidnight = utc("2025-02-28T21:00:00Z");
+			for (const [interval, end] of [
+				["day", utc("2025-03-06T21:00:00Z")],
+				["week", utc("2025-04-30T21:00:00Z")],
+				["month", utc("2025-06-28T21:00:00Z")],
+			] as const) {
+				const report = await revenueReport(interval, nairobiMidnight, end);
+				expect(report.data).toEqual(
+					await perPeriodReference(interval, nairobiMidnight, end),
+				);
+			}
+
+			const days = (
+				await revenueReport("day", nairobiMidnight, utc("2025-03-06T21:00:00Z"))
+			).data;
+			expect(days[1]).toMatchObject({
+				period_start: utc("2025-03-01T21:00:00Z"),
+				payments_collected: 116_000,
+				invoiced: 116_000,
+			});
+			expect(days[0]).toMatchObject({
+				period_start: nairobiMidnight,
+				payments_collected: 116_000,
+				invoiced: 116_000,
+			});
+			expect(days.some((day) => day.payments_collected === 0)).toBe(true);
 		});
 
 		it("writes the same four figures in the CSV export as in the JSON report", async () => {
