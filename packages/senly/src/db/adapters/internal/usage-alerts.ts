@@ -9,6 +9,7 @@ import type {
 	UsageAlertResponse,
 	UsageAlertThreshold,
 } from "@/core/schemas";
+import { usageAlertLimitRuleIssues } from "@/core/schemas";
 import { ENTITLED_SUBSCRIPTION_STATUSES } from "@/core/subscriptions/lifecycle";
 import type {
 	InternalAdapter,
@@ -30,6 +31,7 @@ import { createCursorPager } from "./pagination";
 type UsageAlertMethodKeys =
 	| "createUsageAlert"
 	| "findUsageAlertById"
+	| "updateUsageAlert"
 	| "listUsageAlerts"
 	| "deleteUsageAlert"
 	| "evaluateUsageAlerts"
@@ -37,7 +39,10 @@ type UsageAlertMethodKeys =
 	| "findUsageLimits";
 
 export interface UsageAlertMethodDeps {
-	ops: Pick<AdapterOperations, "create" | "findOne" | "findMany" | "remove">;
+	ops: Pick<
+		AdapterOperations,
+		"create" | "findOne" | "findMany" | "update" | "remove"
+	>;
 	measuredMeterUsage: (
 		meter: DbMeter,
 		customerId: string,
@@ -163,7 +168,7 @@ const usageLimitReachedError = (alert: DbUsageAlert, usage: number): ApiError =>
 	);
 
 export const createUsageAlertMethods = (deps: UsageAlertMethodDeps) => {
-	const { create, findOne, findMany, remove } = deps.ops;
+	const { create, findOne, findMany, update, remove } = deps.ops;
 	const cursorPage = createCursorPager(deps.ops);
 
 	const meterSubscriptionsOf = async (
@@ -545,6 +550,45 @@ export const createUsageAlertMethods = (deps: UsageAlertMethodDeps) => {
 		findUsageAlertById: async (alertId) => {
 			const row = await findAlert(alertId);
 			return row ? usageAlertResponse(row) : null;
+		},
+
+		updateUsageAlert: async (alertId, input) => {
+			const row = await findAlert(alertId);
+			if (!row) return null;
+			const limit = input.limit === undefined ? row.usage_limit : input.limit;
+			// SAFETY: thresholds are written only from usageAlertCreateSchema or usageAlertUpdateSchema output.
+			const thresholds =
+				input.thresholds ?? (row.thresholds as UsageAlertThreshold[]);
+			const stopAtLimit = input.stop_at_limit ?? row.stop_at_limit;
+			const [issue] = usageAlertLimitRuleIssues({
+				limit,
+				thresholds,
+				stop_at_limit: stopAtLimit,
+			});
+			if (issue) {
+				throw new ApiError(issue.message, "VALIDATION_ERROR", 400, {
+					param: issue.path,
+					location: "body",
+					errors: [
+						{ param: issue.path, location: "body", message: issue.message },
+					],
+				});
+			}
+			const updated = await update(
+				"usage_alerts",
+				[{ field: "id", value: row.id }],
+				{
+					usage_limit: limit,
+					thresholds,
+					channels: input.channels
+						? [...new Set(input.channels)]
+						: row.channels,
+					stop_at_limit: stopAtLimit,
+					metadata: input.metadata ?? row.metadata ?? {},
+					updated_at: now(),
+				},
+			);
+			return updated ? usageAlertResponse(updated) : null;
 		},
 
 		listUsageAlerts: async (limit, startingAfter, endingBefore, where) => {

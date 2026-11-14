@@ -304,6 +304,7 @@ import {
 	deleteUsageAlert,
 	listUsageAlerts,
 	retrieveUsageAlert,
+	updateUsageAlert,
 } from "./routes/usage-alerts";
 import {
 	createUsageRecord,
@@ -772,6 +773,7 @@ export const createEndpointTree = (rateLimiters: RateLimiters) => {
 		usageAlerts: {
 			create: createUsageAlert(rateLimiters),
 			retrieve: retrieveUsageAlert(rateLimiters),
+			update: updateUsageAlert(rateLimiters),
 			list: listUsageAlerts(rateLimiters),
 			delete: deleteUsageAlert(rateLimiters),
 		},
