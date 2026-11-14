@@ -1029,7 +1029,7 @@ export const createPaymentLinkSession = (rateLimiter: RateLimiters) =>
 					summary: "Open a session from a link",
 					tags: ["Payment Links"],
 					description:
-						"Open a new checkout session from an active payment link for a visitor's email. Each session creates a new customer with the given name, even when another customer already has the email. A merchant that sells to an existing customer creates the session with POST /checkout/sessions and customer_id. The response holds the session's public_token and checkout page url; POST /checkout/sessions/public/{token}/pay charges it.",
+						"Open a new checkout session from an active payment link for a visitor's email. Each session creates a new customer with the given name, even when another customer already has the email. When the session expires, that customer is deleted if it has no payment and no other session. A merchant that sells to an existing customer creates the session with POST /checkout/sessions and customer_id. The response holds the session's public_token and checkout page url; POST /checkout/sessions/public/{token}/pay charges it.",
 					parameters: [tokenParameter],
 					requestBody: {
 						content: {

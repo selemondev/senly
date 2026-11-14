@@ -23,8 +23,14 @@ import {
 	CANCELABLE_PAYMENT_INTENT_STATUSES,
 	cancelUnsentPaymentIntentInTransaction,
 	runCanceledInvoicePaymentIntentEffects,
+	type VoidInvoiceWriter,
 } from "@/core/invoices/void-invoice";
-import type { CheckoutSessionResponse } from "@/core/schemas";
+import type {
+	CheckoutSessionResponse,
+	CustomerDeleteResponse,
+	CustomerResponse,
+	EventResponse,
+} from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 
 export const isCheckoutSessionOpen = (session: {
@@ -33,6 +39,77 @@ export const isCheckoutSessionOpen = (session: {
 }): boolean =>
 	session.status === CheckoutSessionStatus.OPEN &&
 	session.expires_at > nowUnix();
+
+type DeletedGuestCustomer = {
+	customer: CustomerResponse;
+	deletion: CustomerDeleteResponse;
+	event: EventResponse;
+};
+
+const deleteAbandonedGuestCustomer = async (
+	context: PaymentContext & { requestId?: string },
+	session: CheckoutSessionResponse,
+	writer: VoidInvoiceWriter,
+): Promise<DeletedGuestCustomer | null> => {
+	const { internalAdapter } = context;
+	const customerId = stripPrefix(session.customer_id);
+	const customer = await internalAdapter.findCustomerById(customerId);
+	if (!customer) return null;
+	const deletion = await internalAdapter.deleteAbandonedGuestCustomer({
+		customer_id: customerId,
+		session_id: session.id,
+		subscription_id: session.subscription_id ?? null,
+	});
+	if (!deletion) return null;
+	const event = await internalAdapter.createEvent({
+		type: EventsEnum.CUSTOMER_DELETED,
+		data: {
+			customer: { id: deletion.id, object: "customer", deleted: true },
+		},
+		object_type: "customer",
+		object_id: deletion.id,
+		api_version: writer.apiVersion,
+		request_id: writer.requestId ?? undefined,
+		idempotency_key: generateEventIdempotencyKey(
+			EventsEnum.CUSTOMER_DELETED,
+			customerId,
+		),
+	});
+	await internalAdapter.createAuditLog({
+		action: AuditAction.DELETE,
+		object_type: "customer",
+		object_id: customerId,
+		changes: { before: customer },
+		api_version: writer.apiVersion,
+		...writer.audit,
+	});
+	return { customer, deletion, event };
+};
+
+const runDeletedGuestCustomerEffects = async (
+	context: PaymentContext & { requestId?: string },
+	guest: DeletedGuestCustomer,
+) => {
+	await runPostCommitEffects(
+		{ context },
+		{
+			event: guest.event,
+			scope: "checkout.session.expire.guest_customer",
+			task: async () => {
+				emitEvent(context, {
+					type: "customer.deleted",
+					data: buildEventData({
+						domain: "customer",
+						action: "deleted",
+						resource: guest.customer,
+						apiEvent: getApiEventMeta(guest.event),
+						related: { deletion: guest.deletion },
+					}),
+				});
+			},
+		},
+	);
+};
 
 export const expireOpenCheckoutSession = async (
 	context: PaymentContext & { requestId?: string },
@@ -103,20 +180,26 @@ export const expireOpenCheckoutSession = async (
 							)
 						: null;
 				if (abandoned) intent = await readIntent();
-				if (!intent || intent.status === PaymentIntentStatus.CANCELED) {
-					return { session: expired, canceledIntents: [], abandoned };
+				const canceledIntents = [];
+				if (intent && intent.status !== PaymentIntentStatus.CANCELED) {
+					if (!CANCELABLE_PAYMENT_INTENT_STATUSES.includes(intent.status)) {
+						throw paymentInProgress;
+					}
+					const canceled = await cancelUnsentPaymentIntentInTransaction(
+						internalAdapter,
+						intent,
+						writer,
+						"checkout_session_expired",
+					);
+					if (!canceled) throw paymentInProgress;
+					canceledIntents.push(canceled);
 				}
-				if (!CANCELABLE_PAYMENT_INTENT_STATUSES.includes(intent.status)) {
-					throw paymentInProgress;
-				}
-				const canceled = await cancelUnsentPaymentIntentInTransaction(
-					internalAdapter,
-					intent,
+				const guest = await deleteAbandonedGuestCustomer(
+					context,
+					expired,
 					writer,
-					"checkout_session_expired",
 				);
-				if (!canceled) throw paymentInProgress;
-				return { session: expired, canceledIntents: [canceled], abandoned };
+				return { session: expired, canceledIntents, abandoned, guest };
 			},
 
 			event: ({ session }) => ({
@@ -167,6 +250,9 @@ export const expireOpenCheckoutSession = async (
 			},
 		},
 	);
+	if (result.guest) {
+		await runDeletedGuestCustomerEffects(context, result.guest);
+	}
 	await runCanceledInvoicePaymentIntentEffects(
 		context,
 		result.canceledIntents,

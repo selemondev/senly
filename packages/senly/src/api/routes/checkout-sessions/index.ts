@@ -484,7 +484,7 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 											type: "string",
 											format: "email",
 											description:
-												"The buyer's email for a guest checkout. Each session creates a new customer with this email, even when another customer already has it; pass customer_id to buy as an existing customer.",
+												"The buyer's email for a guest checkout. Each session creates a new customer with this email, even when another customer already has it; pass customer_id to buy as an existing customer. When the session expires, the guest customer is deleted if it has no payment and no other session.",
 										},
 										customer_name: {
 											type: "string",
