@@ -13,6 +13,7 @@ export const DARAJA_TOKEN_FETCH_FAILURE_CODE = "[TOKEN_FETCH_FAILURE]";
 
 const DEFINITIVE_SERVER_ERROR_CODES: ReadonlySet<string> = new Set([
 	"500.001.1001",
+	"500.002.1001",
 	"500.003.02",
 	"500.003.03",
 ]);

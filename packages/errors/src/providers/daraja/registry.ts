@@ -1,5 +1,6 @@
 import {
 	GENERIC_CUSTOMER_PAYMENT_MESSAGE,
+	GENERIC_CUSTOMER_PAYOUT_MESSAGE,
 	GENERIC_CUSTOMER_REFUND_MESSAGE,
 	NEW_PAYMENT_INSTRUCTION,
 	SHARED_ERROR_REGISTRY,
@@ -666,6 +667,130 @@ export const DARAJA_ERROR_REGISTRY = {
 		},
 		customerMessage: GENERIC_CUSTOMER_REFUND_MESSAGE,
 		url: "https://senly.app/docs/errors/refund-initiation-failed",
+	},
+
+	payout_insufficient_balance: {
+		code: "payout_insufficient_balance",
+		type: ERROR_TYPE.PAYMENT,
+		statusCode: 402,
+		message:
+			"The M-PESA business account balance was too low to send this payout.",
+		action:
+			"Top up the M-PESA business account that sends payouts, then send the payout again.",
+		agent: {
+			retry: "none",
+			needs_customer: false,
+			instruction:
+				"Do not retry until the M-PESA business account is topped up; then send the payout again.",
+		},
+		customerMessage: GENERIC_CUSTOMER_PAYOUT_MESSAGE,
+		url: "https://senly.app/docs/errors/payout-insufficient-balance",
+	},
+
+	payout_initiator_rejected: {
+		code: "payout_initiator_rejected",
+		type: ERROR_TYPE.AUTHENTICATION,
+		statusCode: 401,
+		message:
+			"M-PESA rejected the initiator name or security credential for the payout.",
+		action:
+			"Check the Daraja B2C initiator name and security credential for this environment, then send the payout again.",
+		agent: {
+			retry: "none",
+			needs_customer: false,
+			instruction:
+				"Do not retry; correct DARAJA_B2C_INITIATOR_NAME and DARAJA_B2C_SECURITY_CREDENTIAL, then send the payout again.",
+		},
+		customerMessage: GENERIC_CUSTOMER_PAYOUT_MESSAGE,
+		url: "https://senly.app/docs/errors/payout-initiator-rejected",
+	},
+
+	payout_credential_locked: {
+		code: "payout_credential_locked",
+		type: ERROR_TYPE.AUTHENTICATION,
+		statusCode: 401,
+		message:
+			"M-PESA has locked the security credential of the payout initiator.",
+		action: "Have Safaricom unlock the initiator, then send the payout again.",
+		agent: {
+			retry: "none",
+			needs_customer: false,
+			instruction:
+				"Do not retry until Safaricom unlocks the initiator; then send the payout again.",
+		},
+		customerMessage: GENERIC_CUSTOMER_PAYOUT_MESSAGE,
+		url: "https://senly.app/docs/errors/payout-credential-locked",
+	},
+
+	payout_not_accepted: {
+		code: "payout_not_accepted",
+		type: ERROR_TYPE.PROVIDER,
+		statusCode: 502,
+		message: "M-PESA did not accept the payout request.",
+		action:
+			"Look up provider_code in the Daraja B2C result codes, fix the cause, then send the payout again.",
+		agent: {
+			retry: "none",
+			needs_customer: false,
+			instruction:
+				"Do not retry until the cause named by provider_code is fixed; then send the payout again.",
+		},
+		customerMessage: GENERIC_CUSTOMER_PAYOUT_MESSAGE,
+		url: "https://senly.app/docs/errors/payout-not-accepted",
+	},
+
+	payout_amount_rejected: {
+		code: "payout_amount_rejected",
+		type: ERROR_TYPE.INVALID_REQUEST,
+		statusCode: 400,
+		message:
+			"The payout amount is outside the range M-PESA accepts for one transfer.",
+		action:
+			"Send the payout again with an amount inside the limits of the M-PESA business account.",
+		agent: {
+			retry: "none",
+			needs_customer: false,
+			instruction:
+				"Do not retry this amount; send a new payout for an amount M-PESA accepts.",
+		},
+		customerMessage: GENERIC_CUSTOMER_PAYOUT_MESSAGE,
+		url: "https://senly.app/docs/errors/payout-amount-rejected",
+	},
+
+	payout_limit_exceeded: {
+		code: "payout_limit_exceeded",
+		type: ERROR_TYPE.PAYMENT,
+		statusCode: 402,
+		message:
+			"The payout would pass a daily or balance limit of the M-PESA business account or the recipient.",
+		action:
+			"Send a smaller payout, or send it again once the limit no longer applies.",
+		agent: {
+			retry: "none",
+			needs_customer: false,
+			instruction:
+				"Do not retry this amount today; send a smaller payout, or send it again on the next day.",
+		},
+		customerMessage: GENERIC_CUSTOMER_PAYOUT_MESSAGE,
+		url: "https://senly.app/docs/errors/payout-limit-exceeded",
+	},
+
+	payout_recipient_rejected: {
+		code: "payout_recipient_rejected",
+		type: ERROR_TYPE.INVALID_REQUEST,
+		statusCode: 400,
+		message: "M-PESA rejected the phone number that should receive the payout.",
+		action:
+			"Check that the recipient phone number belongs to a registered M-PESA customer, then send the payout again.",
+		agent: {
+			retry: "none",
+			needs_customer: true,
+			instruction:
+				"Do not retry this phone number; collect an M-PESA number from the customer, then send a new payout.",
+		},
+		customerMessage:
+			"The payout could not be sent to this phone number. Check the number, then contact the seller.",
+		url: "https://senly.app/docs/errors/payout-recipient-rejected",
 	},
 
 	unknown_error: {

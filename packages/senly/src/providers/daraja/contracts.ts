@@ -5,14 +5,20 @@ import {
 	shillingsToMinorUnits,
 } from "@/core/payments/money-scale";
 
-import { parseDarajaDateTime, parseDarajaTimestamp } from "./time";
+import {
+	parseDarajaDateTime,
+	parseDarajaDottedDateTime,
+	parseDarajaTimestamp,
+} from "./time";
 import type {
+	B2CPaymentRequest,
 	C2BCallbackBody,
 	C2BRegisterUrlsRequest,
 	C2BRegisterUrlsResponse,
 	C2BSimulateRequest,
 	C2BSimulateResponse,
 	C2BValidationResponseBody,
+	ParsedB2CResult,
 	ParsedC2BCallback,
 	ParsedPullTransactions,
 	ParsedSTKCallback,
@@ -205,13 +211,42 @@ export const reversalRequestSchema = z.object({
 	timeout_url: optionalTrimmedString(),
 }) satisfies z.ZodType<ReversalRequest>;
 
+export const B2C_COMMAND_IDS = [
+	"SalaryPayment",
+	"BusinessPayment",
+	"PromotionPayment",
+] as const;
+
+export const b2cPaymentRequestSchema = z.object({
+	originator_conversation_id: z.string().trim().min(1).max(100),
+	phone_number: trimmedString(),
+	amount: z
+		.number()
+		.positive()
+		.refine(isWholeShillingAmount, "B2C amount must be whole shillings"),
+	command_id: z.enum(B2C_COMMAND_IDS),
+	remarks: z.string().trim().min(2).max(100),
+	occasion: optionalTrimmedString(),
+	result_url: optionalTrimmedString(),
+	timeout_url: optionalTrimmedString(),
+}) satisfies z.ZodType<B2CPaymentRequest>;
+
+const resultTypeSchema = z.union([
+	z.number().int(),
+	z
+		.string()
+		.trim()
+		.regex(/^\d+$/)
+		.transform((value) => Number(value)),
+]);
+
 export const transactionStatusResultSchema = z.object({
 	Result: z.object({
 		ConversationID: trimmedString(),
 		OriginatorConversationID: trimmedString(),
 		ResultCode: z.union([z.number().int(), trimmedString()]),
 		ResultDesc: trimmedString(),
-		ResultType: z.number().int(),
+		ResultType: resultTypeSchema,
 		TransactionID: optionalTrimmedString(),
 		ReferenceData: z
 			.object({
@@ -385,6 +420,54 @@ export const parseTransactionStatusResultBody = (
 		transaction_status: resultParameters.TransactionStatus,
 		receipt_no: resultParameters.ReceiptNo,
 		amount: darajaAmountMinorUnits(resultParameters.Amount),
+	};
+};
+
+const SIGNED_AMOUNT_PATTERN = /^-?\d+(\.\d+)?$/;
+
+const signedMinorUnits = (value: string | undefined): number | undefined => {
+	const text = value?.trim();
+	if (text === undefined || !SIGNED_AMOUNT_PATTERN.test(text)) return undefined;
+	const minorUnits = shillingsToMinorUnits(Number(text));
+	return Number.isSafeInteger(minorUnits) ? minorUnits : undefined;
+};
+
+const isSuccessfulResultCode = (resultCode: number | string): boolean =>
+	Number(resultCode) === 0 && String(resultCode).trim() !== "";
+
+export const parseB2CResult = (body: unknown): ParsedB2CResult => {
+	const status = parseTransactionStatusResultBody(body);
+	const parameters = status.result_parameters;
+	const registered =
+		parameters.B2CRecipientIsRegisteredCustomer?.trim().toUpperCase();
+	const completedAt = parameters.TransactionCompletedDateTime
+		? parseDarajaDottedDateTime(parameters.TransactionCompletedDateTime)
+		: null;
+
+	return {
+		conversation_id: status.conversation_id,
+		originator_conversation_id: status.originator_conversation_id,
+		result_code: status.result_code,
+		result_desc: status.result_desc,
+		result_type: status.result_type,
+		success: isSuccessfulResultCode(status.result_code),
+		transaction_id: status.transaction_id,
+		transaction_receipt: parameters.TransactionReceipt ?? status.transaction_id,
+		amount: darajaAmountMinorUnits(parameters.TransactionAmount),
+		recipient_is_registered_customer:
+			registered === "Y" ? true : registered === "N" ? false : undefined,
+		receiver_party_public_name: parameters.ReceiverPartyPublicName,
+		completed_at: completedAt ?? undefined,
+		charges_paid_account_funds: signedMinorUnits(
+			parameters.B2CChargesPaidAccountAvailableFunds,
+		),
+		utility_account_funds: signedMinorUnits(
+			parameters.B2CUtilityAccountAvailableFunds,
+		),
+		working_account_funds: signedMinorUnits(
+			parameters.B2CWorkingAccountAvailableFunds,
+		),
+		result_parameters: parameters,
 	};
 };
 

@@ -91,7 +91,7 @@ create type "benefit_oauth_provider" as enum ('DISCORD', 'GITHUB_REPOSITORY');
 
 create type "test_clock_status" as enum ('READY', 'ADVANCING', 'FAILED');
 
-create type "provider_callback_kind" as enum ('stk', 'transaction_status', 'transaction_status_timeout', 'reversal', 'c2b_validation', 'c2b_confirmation', 'pull', 'unknown');
+create type "provider_callback_kind" as enum ('stk', 'transaction_status', 'transaction_status_timeout', 'reversal', 'b2c_result', 'account_balance_result', 'c2b_validation', 'c2b_confirmation', 'pull', 'unknown');
 
 create type "provider_callback_outcome" as enum ('received', 'processed', 'duplicate', 'unmatched', 'refused', 'dropped', 'failed', 'interim_result');
 

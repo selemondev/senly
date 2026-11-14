@@ -173,7 +173,7 @@ export interface TransactionStatusResultBody {
 		OriginatorConversationID: string;
 		ResultCode: number | string;
 		ResultDesc: string;
-		ResultType: number;
+		ResultType: number | string;
 		TransactionID?: string;
 		ReferenceData?: {
 			ReferenceItem?:
@@ -260,6 +260,48 @@ export interface ParsedPullTransactions {
 	empty: boolean;
 	total_returned: number;
 	transactions: ParsedPullTransaction[];
+}
+
+export type B2CCommandId =
+	| "SalaryPayment"
+	| "BusinessPayment"
+	| "PromotionPayment";
+
+export interface B2CPaymentRequest {
+	originator_conversation_id: string;
+	phone_number: string;
+	amount: number;
+	command_id: B2CCommandId;
+	remarks: string;
+	occasion?: string;
+	result_url?: string;
+	timeout_url?: string;
+}
+
+export interface B2CPaymentResponse {
+	OriginatorConversationID: string;
+	ConversationID: string;
+	ResponseCode: string;
+	ResponseDescription: string;
+}
+
+export interface ParsedB2CResult {
+	conversation_id: string;
+	originator_conversation_id: string;
+	result_code: number | string;
+	result_desc: string;
+	result_type: number;
+	success: boolean;
+	transaction_id?: string;
+	transaction_receipt?: string;
+	amount?: number;
+	recipient_is_registered_customer?: boolean;
+	receiver_party_public_name?: string;
+	completed_at?: number;
+	charges_paid_account_funds?: number;
+	utility_account_funds?: number;
+	working_account_funds?: number;
+	result_parameters: Record<string, string | undefined>;
 }
 
 export type DarajaClient = ReturnType<typeof createDarajaClient>;

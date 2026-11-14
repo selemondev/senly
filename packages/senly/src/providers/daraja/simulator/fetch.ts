@@ -7,10 +7,12 @@ import type { RedisClient } from "@/core/types/redis";
 import type { $fetch as defaultFetch } from "@/core/utils/fetch";
 
 import { c2bValidationResponseSchema } from "../contracts";
+import { findIssuedRequest } from "../issued-requests";
 import { buildC2BConfirmationFromPull } from "../process";
 import { findIssuedTransactionStatusQuery } from "../status-query";
 import { formatDarajaTimestamp } from "../time";
 import type {
+	B2CPaymentResponse,
 	ReversalResponse,
 	STKCallbackBody,
 	STKPushResponse,
@@ -260,6 +262,122 @@ const transactionStatus = async (
 	});
 };
 
+const B2C_FAILURES: Partial<
+	Record<TestClockOutcomeName, { code: number; description: string }>
+> = {
+	insufficient_funds: {
+		code: 1,
+		description: "The balance is insufficient for the transaction.",
+	},
+	cancelled: {
+		code: 11,
+		description: "The DebitParty is in an invalid state.",
+	},
+	wrong_pin: {
+		code: 2001,
+		description: "The initiator information is invalid.",
+	},
+};
+
+const dottedDateTime = (epochMs: number): string => {
+	const stamp = formatDarajaTimestamp(epochMs);
+	return `${stamp.slice(6, 8)}.${stamp.slice(4, 6)}.${stamp.slice(0, 4)} ${stamp.slice(8, 10)}:${stamp.slice(10, 12)}:${stamp.slice(12, 14)}`;
+};
+
+const b2cResultBody = (input: {
+	originatorConversationId: string;
+	conversationId: string;
+	outcome: TestClockOutcomeName;
+	amount: number;
+	phone: string;
+}): TransactionStatusResultBody => {
+	const failure = B2C_FAILURES[input.outcome];
+	const receipt = receiptNumber();
+	return {
+		Result: {
+			ResultType: 0,
+			ResultCode: failure?.code ?? 0,
+			ResultDesc:
+				failure?.description ??
+				"The service request is processed successfully.",
+			OriginatorConversationID: input.originatorConversationId,
+			ConversationID: input.conversationId,
+			TransactionID: receipt,
+			...(failure
+				? {}
+				: {
+						ResultParameters: {
+							ResultParameter: [
+								{ Key: "TransactionAmount", Value: input.amount },
+								{ Key: "TransactionReceipt", Value: receipt },
+								{ Key: "B2CRecipientIsRegisteredCustomer", Value: "Y" },
+								{ Key: "B2CChargesPaidAccountAvailableFunds", Value: 0 },
+								{
+									Key: "ReceiverPartyPublicName",
+									Value: `${input.phone} - Test Customer`,
+								},
+								{
+									Key: "TransactionCompletedDateTime",
+									Value: dottedDateTime(now().getTime() + CALLBACK_DELAY_MS),
+								},
+								{ Key: "B2CUtilityAccountAvailableFunds", Value: 1_000_000 },
+								{ Key: "B2CWorkingAccountAvailableFunds", Value: 1_000_000 },
+							],
+						},
+					}),
+		},
+	};
+};
+
+const b2cPayment = async (
+	deps: SimulatorDeps,
+	payload: {
+		OriginatorConversationID: string;
+		PartyB: string;
+		Amount: number;
+		ResultURL: string;
+	},
+): Promise<SimulatorResult<B2CPaymentResponse>> => {
+	const { testClockId, internalAdapter } = deps;
+	const outcome =
+		(await internalAdapter.takeTestClockOutcome(testClockId, "payout")) ??
+		"success";
+	const originatorConversationId = payload.OriginatorConversationID;
+	const conversationId = `AG_${crypto.randomUUID()}`;
+	await internalAdapter.recordSimulatedResult(
+		testClockId,
+		originatorConversationId,
+		outcome,
+		now(),
+	);
+
+	if (outcome !== "no_response") {
+		await scheduleDelivery({
+			testClockId,
+			queues: deps.queues,
+			deliver: deps.deliver,
+			url: payload.ResultURL,
+			body: b2cResultBody({
+				originatorConversationId,
+				conversationId,
+				outcome,
+				amount: payload.Amount,
+				phone: payload.PartyB,
+			}),
+			ready: async () =>
+				(await findIssuedRequest(deps.redis, originatorConversationId))
+					?.conversation_id === conversationId,
+		});
+	}
+
+	return ok({
+		OriginatorConversationID: originatorConversationId,
+		ConversationID: conversationId,
+		ResponseCode: "0",
+		ResponseDescription: "Accept the service request successfully.",
+	});
+};
+
 export const createSimulatorFetch = (
 	deps: SimulatorDeps,
 ): typeof defaultFetch => {
@@ -276,6 +394,8 @@ export const createSimulatorFetch = (
 				return stkQuery(deps, payload);
 			case "/mpesa/reversal/v1/request":
 				return reversal(deps, payload);
+			case "/mpesa/b2c/v3/paymentrequest":
+				return b2cPayment(deps, payload);
 			case "/mpesa/transactionstatus/v1/query":
 				return transactionStatus(deps, payload);
 			default:

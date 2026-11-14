@@ -52,6 +52,8 @@ export const CALLBACK_KIND_LABELS: Record<ProviderCallbackKind, string> = {
 	transaction_status: "Transaction Status",
 	transaction_status_timeout: "Transaction Status timeout",
 	reversal: "Reversal",
+	b2c_result: "B2C Result",
+	account_balance_result: "Account Balance Result",
 	c2b_validation: "C2B validation",
 	c2b_confirmation: "C2B confirmation",
 	pull: "Pull",

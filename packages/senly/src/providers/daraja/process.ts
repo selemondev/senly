@@ -10,6 +10,7 @@ import {
 	Transaction,
 	TransactionStatus,
 } from "@senly/shared";
+import * as z from "zod";
 
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
@@ -70,6 +71,7 @@ import {
 } from "./callback-log";
 import {
 	buildC2BValidationResponse,
+	parseB2CResult,
 	parseC2BCallbackBody,
 	parseStkCallbackBody,
 	parseTransactionStatusResultBody,
@@ -79,6 +81,7 @@ import {
 	buildDarajaStkEventFingerprint,
 	DARAJA_PROVIDER_ACCOUNT_ID,
 } from "./idempotency";
+import { findIssuedRequest } from "./issued-requests";
 import { findReversalRequest } from "./reversal-requests";
 import {
 	c2bConflictEvidence,
@@ -97,6 +100,7 @@ import {
 import { formatDarajaTimestamp, parseDarajaDateTime } from "./time";
 import type {
 	C2BCallbackBody,
+	ParsedB2CResult,
 	ParsedC2BCallback,
 	ParsedPullTransaction,
 	ParsedSTKCallback,
@@ -140,6 +144,20 @@ export type ProcessDarajaCallbackResult =
 			provider_event_record_id?: string;
 			result: ParsedTransactionStatusResult;
 			rejection?: TransactionStatusResultRejection;
+	  }
+	| {
+			kind: "b2c_result";
+			received: true;
+			matched: boolean;
+			interim: boolean;
+			result: ParsedB2CResult;
+			rejection?: "conversation_mismatch";
+	  }
+	| {
+			kind: "b2c_timeout";
+			received: true;
+			matched: true;
+			originator_conversation_id: string;
 	  }
 	| {
 			kind: "reversal";
@@ -1524,6 +1542,88 @@ const processInterimResult = async (
 	};
 };
 
+const issuedB2CRequest = async (
+	context: Pick<PaymentContext, "options">,
+	originatorConversationId: string,
+) => {
+	if (!originatorConversationId) return null;
+	const issued = await findIssuedRequest(
+		context.options.redis,
+		originatorConversationId,
+	);
+	return issued?.kind === "b2c" ? issued : null;
+};
+
+export const processB2CResult = async (
+	context: Pick<PaymentContext, "options" | "logger">,
+	body: unknown,
+): Promise<ProcessDarajaCallbackResult | null> => {
+	const result = parseB2CResult(body);
+	const issued = await issuedB2CRequest(
+		context,
+		result.originator_conversation_id,
+	);
+	if (!issued) return null;
+
+	if (
+		issued.conversation_id &&
+		issued.conversation_id !== result.conversation_id
+	) {
+		context.logger?.warn(
+			"Ignoring Daraja B2C Result: ConversationID does not match the B2C request",
+			{
+				provider: {
+					provider: PaymentProviders.DARAJA,
+					providerTransactionId: result.originator_conversation_id,
+				},
+			},
+		);
+		return {
+			kind: "b2c_result",
+			received: true,
+			matched: false,
+			interim: false,
+			result,
+			rejection: "conversation_mismatch",
+		};
+	}
+
+	return {
+		kind: "b2c_result",
+		received: true,
+		matched: true,
+		interim: result.result_type !== 0,
+		result,
+	};
+};
+
+const timeoutBodySchema = z.object({
+	OriginatorConversationID: z.string().trim().min(1).optional(),
+	Result: z
+		.object({
+			OriginatorConversationID: z.string().trim().min(1).optional(),
+		})
+		.optional(),
+});
+
+const processB2CTimeout = async (
+	context: Pick<PaymentContext, "options">,
+	body: unknown,
+): Promise<ProcessDarajaCallbackResult | null> => {
+	const parsed = timeoutBodySchema.safeParse(body);
+	const originatorConversationId =
+		parsed.data?.OriginatorConversationID ??
+		parsed.data?.Result?.OriginatorConversationID;
+	if (!originatorConversationId) return null;
+	if (!(await issuedB2CRequest(context, originatorConversationId))) return null;
+	return {
+		kind: "b2c_timeout",
+		received: true,
+		matched: true,
+		originator_conversation_id: originatorConversationId,
+	};
+};
+
 // STRUCTURAL: the router peeks at the raw body's envelope key to choose a decoder.
 export const processDarajaCallback = async (
 	context: PaymentContext & { requestId?: string },
@@ -1539,6 +1639,9 @@ export const processDarajaCallback = async (
 			};
 		}
 		case "result": {
+			const b2c = await processB2CResult(context, body);
+			if (b2c) return b2c;
+
 			const parsed = parseTransactionStatusResultBody(body);
 			if (parsed.result_type !== 0) {
 				return processInterimResult(context, parsed);
@@ -1569,12 +1672,15 @@ export const processDarajaCallback = async (
 				...result,
 			};
 		}
-		case "unknown":
+		case "unknown": {
+			const b2cTimeout = await processB2CTimeout(context, body);
+			if (b2cTimeout) return b2cTimeout;
 			return {
 				kind: "transaction_status_timeout",
 				received: true,
 				timeout: normalizeTransactionStatusTimeout(body),
 			};
+		}
 	}
 };
 

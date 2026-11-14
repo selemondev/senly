@@ -115,6 +115,24 @@ export const ENV = Object.freeze({
 	get DARAJA_INITIATOR_PASSWORD(): string | undefined {
 		return getEnvVar("DARAJA_INITIATOR_PASSWORD");
 	},
+	get DARAJA_B2C_CONSUMER_KEY(): string | undefined {
+		return getEnvVar("DARAJA_B2C_CONSUMER_KEY");
+	},
+	get DARAJA_B2C_CONSUMER_SECRET(): string | undefined {
+		return getEnvVar("DARAJA_B2C_CONSUMER_SECRET");
+	},
+	get DARAJA_B2C_SHORT_CODE(): string | undefined {
+		return getEnvVar("DARAJA_B2C_SHORT_CODE");
+	},
+	get DARAJA_B2C_INITIATOR_NAME(): string | undefined {
+		return getEnvVar("DARAJA_B2C_INITIATOR_NAME");
+	},
+	get DARAJA_B2C_SECURITY_CREDENTIAL(): string | undefined {
+		return getEnvVar("DARAJA_B2C_SECURITY_CREDENTIAL");
+	},
+	get DARAJA_B2C_INITIATOR_PASSWORD(): string | undefined {
+		return getEnvVar("DARAJA_B2C_INITIATOR_PASSWORD");
+	},
 	get RESEND_API_KEY(): string | undefined {
 		return getEnvVar("RESEND_API_KEY");
 	},
