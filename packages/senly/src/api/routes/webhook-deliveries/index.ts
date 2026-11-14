@@ -8,7 +8,11 @@ import {
 } from "@/core/api/constant";
 import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
 import { versionMiddleware } from "@/core/api/middlewares/version";
-import { openapi, publicIdOpenApi } from "@/core/api/utils/openapi";
+import {
+	idempotencyKeyParameter,
+	openapi,
+	publicIdOpenApi,
+} from "@/core/api/utils/openapi";
 import {
 	errorSchema,
 	internalErrorResponse,
@@ -16,7 +20,9 @@ import {
 	rateLimitResponse,
 	serviceUnavailableResponse,
 } from "@/core/api/utils/openapi-responses";
+import { claimRouteIdempotencyKey } from "@/core/api/utils/route-idempotency";
 import { stripPrefix } from "@/core/db/utils";
+import { readIdempotencyKey } from "@/core/idempotency";
 import {
 	replayWebhookDeliveryJob,
 	webhookDeliveryJobData,
@@ -28,7 +34,9 @@ import type {
 import {
 	webhookDeliveryListRequestSchema,
 	webhookDeliveryRetrieveRequestSchema,
+	webhookEndpointRetrieveRequestSchema,
 } from "@/core/schemas";
+import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
 
 import { createPaymentEndpoint } from "../..";
@@ -37,6 +45,39 @@ const base = (operationId: string, method: "GET" | "POST") => ({
 	method,
 	operationId,
 });
+
+const REPLAY_FAILED_PAGE_SIZE = 100;
+const SKIPPED_REPLAY_CODES: ReadonlySet<string> = new Set([
+	"WEBHOOK_DELIVERY_IN_PROGRESS",
+	"WEBHOOK_DELIVERY_NOT_FOUND",
+]);
+
+const queueWebhookDeliveryReplay = async (
+	context: Pick<PaymentContext, "internalAdapter" | "internalQueues">,
+	publicId: string,
+): Promise<WebhookDeliveryResponse> => {
+	let result: WebhookDeliveryResponse;
+	try {
+		result = await context.internalAdapter.retryWebhookDelivery(
+			stripPrefix(publicId),
+		);
+	} catch (error) {
+		if (error instanceof Error && error.message.includes("not found"))
+			throw new ApiError(
+				`Webhook delivery ${publicId} not found`,
+				"WEBHOOK_DELIVERY_NOT_FOUND",
+				404,
+			);
+		throw error;
+	}
+	if (context.internalQueues) {
+		await replayWebhookDeliveryJob(
+			context.internalQueues,
+			webhookDeliveryJobData(result),
+		);
+	}
+	return result;
+};
 
 export const retrieveWebhookDelivery = (rateLimiter: RateLimiters) =>
 	createPaymentEndpoint(
@@ -346,24 +387,182 @@ export const replayWebhookDelivery = (rateLimiter: RateLimiters) =>
 						object_id: delivery.payload.object_id ?? null,
 					},
 				);
-			let result: WebhookDeliveryResponse;
-			try {
-				result = await ctx.context.internalAdapter.retryWebhookDelivery(
-					stripPrefix(ctx.params.id),
-				);
-			} catch (error) {
-				if (error instanceof Error && error.message.includes("not found"))
-					throw new ApiError(
-						`Webhook delivery ${ctx.params.id} not found`,
-						"WEBHOOK_DELIVERY_NOT_FOUND",
-						404,
-					);
-				throw error;
-			}
-			const queues = ctx.context.internalQueues;
-			if (queues) {
-				await replayWebhookDeliveryJob(queues, webhookDeliveryJobData(result));
-			}
+			const result = await queueWebhookDeliveryReplay(
+				ctx.context,
+				ctx.params.id,
+			);
 			return ctx.json(result, { status: 200 });
 		},
 	);
+
+export const replayFailedWebhookDeliveries = (rateLimiter: RateLimiters) =>
+	createPaymentEndpoint(
+		"/webhook-endpoints/:id/replay_failed",
+		{
+			...base("replayFailedWebhookDeliveries", "POST"),
+			use: [versionMiddleware, requestIdMiddleware, rateLimiter.update],
+			params: webhookEndpointRetrieveRequestSchema,
+			metadata: {
+				openapi: openapi({
+					summary: "Replay every failed delivery of a webhook endpoint",
+					tags: ["Webhooks"],
+					description:
+						"Queue each FAILED delivery of the webhook endpoint, starting each at attempt 1, and return the count queued. " +
+						"Deliveries whose payload was removed by retention stay out of the count. " +
+						"A disabled endpoint is refused with WEBHOOK_ENDPOINT_DISABLED. " +
+						"Accepts an Idempotency-Key header; a repeat with the same key returns the first count and queues nothing.",
+					parameters: [idempotencyKeyParameter(false)],
+					responses: {
+						"200": {
+							description: "Failed deliveries queued for replay",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: {
+										type: "object",
+										required: ["object", "endpoint_id", "queued"],
+										properties: {
+											object: {
+												type: "string",
+												enum: ["webhook_delivery_replay"],
+											},
+											endpoint_id: publicIdOpenApi("we"),
+											queued: { type: "integer", minimum: 0 },
+										},
+									},
+								},
+							},
+						},
+						"400": {
+							description: "Invalid path parameter or Idempotency-Key",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema(
+										"invalid_request_error",
+										["VALIDATION_ERROR", "IDEMPOTENCY_KEY_TOO_LONG"],
+										{ includeParam: true },
+									),
+								},
+							},
+						},
+						"403": originForbiddenResponse,
+						"404": {
+							description: "Webhook endpoint not found",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"WEBHOOK_ENDPOINT_NOT_FOUND",
+									]),
+								},
+							},
+						},
+						"409": {
+							description: "Webhook endpoint is disabled",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"WEBHOOK_ENDPOINT_DISABLED",
+									]),
+								},
+							},
+						},
+						"422": {
+							description: "Idempotency key reused with a different request",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"IDEMPOTENCY_KEY_REUSE",
+									]),
+								},
+							},
+						},
+						"429": rateLimitResponse,
+						"500": internalErrorResponse,
+						"503": serviceUnavailableResponse,
+					},
+				}),
+			},
+		},
+		async (ctx) => {
+			const idempotency = readIdempotencyKey(ctx)
+				? await claimRouteIdempotencyKey<WebhookDeliveryReplayResponse>(ctx, {
+						scope: "webhook_endpoint.replay_failed",
+						request: { endpoint_id: ctx.params.id },
+					})
+				: null;
+			if (idempotency?.replay) {
+				return ctx.json(idempotency.replay.body, {
+					status: idempotency.replay.status ?? 200,
+				});
+			}
+			try {
+				const endpoint =
+					await ctx.context.internalAdapter.findWebhookEndpointById(
+						stripPrefix(ctx.params.id),
+					);
+				if (!endpoint)
+					throw new ApiError(
+						`Webhook endpoint ${ctx.params.id} not found`,
+						"WEBHOOK_ENDPOINT_NOT_FOUND",
+						404,
+					);
+				if (!endpoint.is_active)
+					throw new ApiError(
+						`Webhook endpoint ${endpoint.id} is disabled; enable it before replaying its failed deliveries`,
+						"WEBHOOK_ENDPOINT_DISABLED",
+						409,
+					);
+
+				let queued = 0;
+				let cursor: string | undefined;
+				for (;;) {
+					const page = await ctx.context.internalAdapter.listWebhookDeliveries(
+						REPLAY_FAILED_PAGE_SIZE,
+						cursor,
+						undefined,
+						{
+							endpoint_id: stripPrefix(endpoint.id),
+							status: WebHookStatus.FAILED,
+						},
+					);
+					for (const delivery of page.data) {
+						if (delivery.payload_redacted_at !== null) continue;
+						try {
+							await queueWebhookDeliveryReplay(ctx.context, delivery.id);
+							queued += 1;
+						} catch (error) {
+							if (
+								!(error instanceof ApiError) ||
+								!SKIPPED_REPLAY_CODES.has(error.errorCode)
+							)
+								throw error;
+						}
+						await idempotency?.renew();
+					}
+					const last = page.data.at(-1);
+					if (!page.has_more || !last) break;
+					cursor = stripPrefix(last.id);
+				}
+
+				const response: WebhookDeliveryReplayResponse = {
+					object: "webhook_delivery_replay",
+					endpoint_id: endpoint.id,
+					queued,
+				};
+				await idempotency?.complete(response, 200);
+				return ctx.json(response, { status: 200 });
+			} catch (error) {
+				throw idempotency ? await idempotency.fail(error) : error;
+			}
+		},
+	);
+
+type WebhookDeliveryReplayResponse = {
+	object: "webhook_delivery_replay";
+	endpoint_id: string;
+	queued: number;
+};
