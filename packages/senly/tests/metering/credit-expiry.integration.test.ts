@@ -436,7 +436,7 @@ describe.skipIf(skip !== null)("meter credit expiry (real PostgreSQL)", () => {
 		const third = await sweep();
 
 		expect(first).toMatchObject({ expired: 100, failed: 0 });
-		expect(afterFirst).toEqual({ expired: "100", announced: 100 });
+		expect(afterFirst).toEqual({ expired: 100, announced: 100 });
 		expect(second).toMatchObject({ expired: 1, failed: 0 });
 		expect(third).toMatchObject({ expired: 0, failed: 0 });
 		expect(await stateChangedEvents()).toBe(101);
