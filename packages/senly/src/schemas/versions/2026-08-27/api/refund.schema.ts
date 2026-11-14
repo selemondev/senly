@@ -17,6 +17,13 @@ const CustomerIdSchema = publicIdSchema("cus");
 const TestClockIdSchema = publicIdSchema("clock");
 const MetadataSchema = metadataSchema;
 const TimestampSchema = z.number().int();
+const LATEST_UNIX_SECONDS = 253_402_300_799;
+const CreatedFilterSchema = z.coerce
+	.number()
+	.int()
+	.min(0)
+	.max(LATEST_UNIX_SECONDS)
+	.optional();
 
 export const refundCreateRequestSchema = z.object({
 	payment_intent_id: PaymentIntentIdSchema,
@@ -49,6 +56,10 @@ export const refundListRequestSchema = z
 		payment_intent_id: PaymentIntentIdSchema.optional(),
 		customer_id: CustomerIdSchema.optional(),
 		status: RefundStatusSchema.optional(),
+		"created[gt]": CreatedFilterSchema,
+		"created[gte]": CreatedFilterSchema,
+		"created[lt]": CreatedFilterSchema,
+		"created[lte]": CreatedFilterSchema,
 		limit: z.coerce.number().int().positive().max(100).default(10),
 		starting_after: RefundIdSchema.optional(),
 		ending_before: RefundIdSchema.optional(),

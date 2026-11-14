@@ -1332,8 +1332,9 @@ export const listRefunds = (rateLimiter: RateLimiters) =>
 					summary: "List refunds",
 					tags: ["Refunds"],
 					description:
-						"List refunds, optionally filtered by payment intent, customer, or " +
-						"status. Cursor-paginated, newest first.",
+						"List refunds, optionally filtered by payment intent, customer, status, or " +
+						"creation time with created[gt], created[gte], created[lt] and created[lte] " +
+						"in unix seconds. Cursor-paginated, newest first.",
 					responses: {
 						"200": {
 							description: "Refunds retrieved",
@@ -1366,10 +1367,16 @@ export const listRefunds = (rateLimiter: RateLimiters) =>
 				payment_intent_id,
 				customer_id,
 				status,
+				"created[gt]": createdGt,
+				"created[gte]": createdGte,
+				"created[lt]": createdLt,
+				"created[lte]": createdLte,
 				limit,
 				starting_after,
 				ending_before,
 			} = ctx.query;
+			const toDate = (seconds: number | undefined) =>
+				seconds === undefined ? undefined : new Date(seconds * 1000);
 
 			const result = await ctx.context.internalAdapter.listRefunds(
 				limit,
@@ -1379,6 +1386,10 @@ export const listRefunds = (rateLimiter: RateLimiters) =>
 					payment_intent_id,
 					customer_id,
 					status: status as RefundStatus | undefined,
+					created_gt: toDate(createdGt),
+					created_gte: toDate(createdGte),
+					created_lt: toDate(createdLt),
+					created_lte: toDate(createdLte),
 				},
 			);
 
@@ -1393,6 +1404,10 @@ export const listRefunds = (rateLimiter: RateLimiters) =>
 							payment_intent_id: payment_intent_id ?? null,
 							customer_id: customer_id ?? null,
 							status: status ?? null,
+							created_gt: createdGt ?? null,
+							created_gte: createdGte ?? null,
+							created_lt: createdLt ?? null,
+							created_lte: createdLte ?? null,
 							limit,
 						},
 						count: result.data.length,

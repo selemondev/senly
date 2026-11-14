@@ -1258,6 +1258,10 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 			payment_intent_id?: string;
 			customer_id?: string;
 			status?: RefundStatus;
+			created_gt?: Date;
+			created_gte?: Date;
+			created_lt?: Date;
+			created_lte?: Date;
 		},
 	): Promise<AdapterList<RefundListResponse>>;
 
