@@ -5,6 +5,8 @@ import { Redis } from "ioredis";
 import { REDIS_URL } from "./containers";
 import { applySchema, pool } from "./database";
 
+process.env.NODE_ENV ??= "development";
+
 const readingSchemaOnly = process.env.SENLY_INTROSPECT === "1";
 
 if (!readingSchemaOnly) await applySchema();

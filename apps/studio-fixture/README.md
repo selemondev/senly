@@ -151,6 +151,7 @@ again after every `up`.
 | `REDIS_URL`            | `redis://127.0.0.1:56379` | Point the fixture at another Redis    |
 | `SENLY_BASE_URL`       | `http://127.0.0.1:3000`   | `baseURL` passed to `createSenly`     |
 | `SENLY_FIXTURE_SECRET` | a dev constant            | Webhook signing secret                |
+| `NODE_ENV`             | `development`             | Mode the fixture boots in             |
 
 Redis is required even though Studio never enqueues anything: `createSenly`
 builds its BullMQ queues on every boot. Studio mode only skips starting
