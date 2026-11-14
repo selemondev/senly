@@ -1213,12 +1213,32 @@ describe("init", () => {
 	});
 
 	describe(".gitignore", () => {
+		it("appends .senly/ to one that ignores .env but not the Studio folder", async () => {
+			await nextApp();
+			await put(".gitignore", "node_modules\n.env\n");
+
+			expect((await run("--yes", "--no-install")).code).toBe(0);
+
+			expect(await read(".gitignore")).toBe("node_modules\n.env\n.senly/\n");
+		});
+
+		it("leaves one alone that already ignores .env and .senly", async () => {
+			await nextApp();
+			await put(".gitignore", "node_modules\n.env\n/.senly\n");
+
+			const result = await run("--yes", "--no-install", "--json");
+
+			expect(result.code).toBe(0);
+			expect(await read(".gitignore")).toBe("node_modules\n.env\n/.senly\n");
+			expect(document(result).files).not.toContain(".gitignore");
+		});
+
 		it("creates one that ignores node_modules and .env", async () => {
 			await nextApp();
 
 			expect((await run("--yes", "--no-install")).code).toBe(0);
 
-			expect(await read(".gitignore")).toBe("node_modules\n.env\n");
+			expect(await read(".gitignore")).toBe("node_modules\n.env\n.senly/\n");
 		});
 
 		it("appends .env to one that doesn't ignore it, once", async () => {
@@ -1226,22 +1246,26 @@ describe("init", () => {
 			await put(".gitignore", "node_modules\ndist");
 
 			expect((await run("--yes", "--no-install")).code).toBe(0);
-			expect(await read(".gitignore")).toBe("node_modules\ndist\n.env\n");
+			expect(await read(".gitignore")).toBe(
+				"node_modules\ndist\n.env\n.senly/\n",
+			);
 
 			const again = await run("--yes", "--no-install");
 			expect(again.code).toBe(0);
-			expect(await read(".gitignore")).toBe("node_modules\ndist\n.env\n");
+			expect(await read(".gitignore")).toBe(
+				"node_modules\ndist\n.env\n.senly/\n",
+			);
 			expect(printed(again)).toContain("Already set up");
 		});
 
 		it("leaves one alone when a pattern already covers .env", async () => {
 			await nextApp();
-			await put(".gitignore", "node_modules\n.env*\n");
+			await put(".gitignore", "node_modules\n.env*\n.senly/\n");
 
 			const result = await run("--yes", "--no-install", "--json");
 
 			expect(result.code).toBe(0);
-			expect(await read(".gitignore")).toBe("node_modules\n.env*\n");
+			expect(await read(".gitignore")).toBe("node_modules\n.env*\n.senly/\n");
 			expect(document(result).files).not.toContain(".gitignore");
 		});
 	});
