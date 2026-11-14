@@ -12,6 +12,7 @@ import { buildC2BConfirmationFromPull } from "../process";
 import { findIssuedTransactionStatusQuery } from "../status-query";
 import { formatDarajaTimestamp } from "../time";
 import type {
+	AccountBalanceResponse,
 	B2CPaymentResponse,
 	ReversalResponse,
 	STKCallbackBody,
@@ -378,6 +379,58 @@ const b2cPayment = async (
 	});
 };
 
+const SIMULATED_ACCOUNT_BALANCE = [
+	"Working Account|KES|1000000.00|1000000.00|0.00|0.00",
+	"Float Account|KES|0.00|0.00|0.00|0.00",
+	"Utility Account|KES|1000000.00|1000000.00|0.00|0.00",
+	"Charges Paid Account|KES|0.00|0.00|0.00|0.00",
+	"Organization Settlement Account|KES|0.00|0.00|0.00|0.00",
+].join("&");
+
+const accountBalance = async (
+	deps: SimulatorDeps,
+	payload: { ResultURL: string },
+): Promise<SimulatorResult<AccountBalanceResponse>> => {
+	const originatorConversationId = crypto.randomUUID();
+	const conversationId = `AG_${crypto.randomUUID()}`;
+
+	await scheduleDelivery({
+		testClockId: deps.testClockId,
+		queues: deps.queues,
+		deliver: deps.deliver,
+		url: payload.ResultURL,
+		body: {
+			Result: {
+				ResultType: 0,
+				ResultCode: 0,
+				ResultDesc: "The service request is processed successfully.",
+				OriginatorConversationID: originatorConversationId,
+				ConversationID: conversationId,
+				TransactionID: receiptNumber(),
+				ResultParameters: {
+					ResultParameter: [
+						{ Key: "AccountBalance", Value: SIMULATED_ACCOUNT_BALANCE },
+						{
+							Key: "BOCompletedTime",
+							Value: formatDarajaTimestamp(now().getTime() + CALLBACK_DELAY_MS),
+						},
+					],
+				},
+			},
+		},
+		ready: async () =>
+			(await findIssuedRequest(deps.redis, originatorConversationId))
+				?.conversation_id === conversationId,
+	});
+
+	return ok({
+		OriginatorConversationID: originatorConversationId,
+		ConversationID: conversationId,
+		ResponseCode: "0",
+		ResponseDescription: "Accept the service request successfully.",
+	});
+};
+
 export const createSimulatorFetch = (
 	deps: SimulatorDeps,
 ): typeof defaultFetch => {
@@ -396,6 +449,8 @@ export const createSimulatorFetch = (
 				return reversal(deps, payload);
 			case "/mpesa/b2c/v3/paymentrequest":
 				return b2cPayment(deps, payload);
+			case "/mpesa/accountbalance/v1/query":
+				return accountBalance(deps, payload);
 			case "/mpesa/transactionstatus/v1/query":
 				return transactionStatus(deps, payload);
 			default:

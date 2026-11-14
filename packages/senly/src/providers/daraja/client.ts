@@ -1,5 +1,6 @@
 import {
 	ApiError,
+	createAccountBalanceError,
 	createPayoutError,
 	createProviderError,
 	SenlyError,
@@ -25,12 +26,14 @@ import {
 	darajaInitiatorName,
 } from "./apps";
 import {
+	accountBalanceRequestSchema,
 	b2cPaymentRequestSchema,
 	buildC2BValidationResponse,
 	c2bAckResponseSchema,
 	c2bRegisterUrlsRequestSchema,
 	c2bSimulateRequestSchema,
 	conversationAckResponseSchema,
+	parseAccountBalanceResult,
 	parseB2CResult,
 	parseC2BCallbackBody,
 	parsePullTransactionsResponse,
@@ -54,6 +57,8 @@ import {
 import { resolveSecurityCredential } from "./security-credential";
 import { formatDarajaTimestamp } from "./time";
 import type {
+	AccountBalanceRequest,
+	AccountBalanceResponse,
 	B2CPaymentRequest,
 	B2CPaymentResponse,
 	C2BRegisterUrlsRequest,
@@ -106,6 +111,20 @@ const B2C_APP: DarajaApp = "b2c";
 
 const refuseB2CPayment = (resultCode: string): never => {
 	const refusal = createPayoutError(
+		PaymentProviders.DARAJA,
+		resultCode,
+		realClock.now(),
+	);
+	throw new ApiError(refusal.message, refusal.code, 502, {
+		type: refusal.type,
+		action: refusal.action,
+		url: refusal.url,
+		provider_code: refusal.provider_code,
+	});
+};
+
+const refuseAccountBalanceQuery = (resultCode: string): never => {
+	const refusal = createAccountBalanceError(
 		PaymentProviders.DARAJA,
 		resultCode,
 		realClock.now(),
@@ -544,6 +563,48 @@ export const createDarajaClient = (config?: {
 		return ack;
 	};
 
+	const accountBalance = async (
+		request: AccountBalanceRequest = {},
+	): Promise<AccountBalanceResponse> => {
+		const { app, payload } = beforeSend(() => {
+			const input = accountBalanceRequestSchema.parse(request);
+			const app = input.app ?? "primary";
+			const urls = resolveReversalUrls(
+				resolvePublicBaseUrl(baseURL(), config?.getTunnelURL?.()),
+				{ result_url: input.result_url, timeout_url: input.timeout_url },
+			);
+			const built = {
+				Initiator: config?.initiator?.name ?? darajaInitiatorName(app),
+				SecurityCredential: resolveSecurityCredential(
+					config?.initiator?.credential,
+					app,
+				),
+				CommandID: "AccountBalance",
+				PartyA: normalizeShortCode(darajaAppShortCode(app)),
+				IdentifierType: "4",
+				Remarks: input.remarks ?? "Account balance",
+				QueueTimeOutURL: urls.timeout_url,
+				ResultURL: urls.result_url,
+			};
+
+			if (!built.Initiator || !built.SecurityCredential) {
+				throw new Error(
+					"Daraja account balance requires an initiator name and a security credential.",
+				);
+			}
+			return { app, payload: built };
+		});
+
+		const ack = await post(
+			"/mpesa/accountbalance/v1/query",
+			payload,
+			conversationAckResponseSchema,
+			app,
+		);
+		if (ack.ResponseCode !== "0") refuseAccountBalanceQuery(ack.ResponseCode);
+		return ack;
+	};
+
 	return {
 		stkPush,
 		stkQuery,
@@ -554,12 +615,14 @@ export const createDarajaClient = (config?: {
 		transactionStatusQuery,
 		reversalRequest,
 		b2cPayment,
+		accountBalance,
 		parsePullTransactions: parsePullTransactionsResponse,
 		parseCallback: parseStkCallbackBody,
 		parseC2BCallback: parseC2BCallbackBody,
 		buildC2BValidationResponse,
 		parseTransactionStatusResult: parseTransactionStatusResultBody,
 		parseB2CResult,
+		parseAccountBalanceResult,
 		normalizePhoneNumber,
 	};
 };

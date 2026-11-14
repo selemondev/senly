@@ -93,6 +93,19 @@ export const DARAJA_B2C_ERROR_CODES: ReadonlyMap<
 	["500.002.1001", "duplicate_transaction"],
 ]);
 
+export const DARAJA_ACCOUNT_BALANCE_ERROR_CODES: ReadonlyMap<
+	string,
+	CanonicalDarajaErrorCode
+> = new Map<string, CanonicalDarajaErrorCode>([
+	["11", "account_balance_not_accepted"],
+	["21", "account_balance_initiator_rejected"],
+	["2001", "account_balance_initiator_rejected"],
+	["2006", "account_balance_not_accepted"],
+	["2028", "account_balance_not_accepted"],
+	["8006", "account_balance_credential_locked"],
+	["SFC_IC0003", "account_balance_initiator_rejected"],
+]);
+
 export const DARAJA_ERROR_ADAPTER: ProviderAdapter = {
 	id: PaymentProviders.DARAJA,
 	mapErrorCode: (code) =>
@@ -102,5 +115,8 @@ export const DARAJA_ERROR_ADAPTER: ProviderAdapter = {
 		"unknown_error",
 	mapPayoutErrorCode: (code) =>
 		DARAJA_B2C_ERROR_CODES.get(normalizeProviderErrorCode(code)) ??
+		"unknown_error",
+	mapAccountBalanceErrorCode: (code) =>
+		DARAJA_ACCOUNT_BALANCE_ERROR_CODES.get(normalizeProviderErrorCode(code)) ??
 		"unknown_error",
 };

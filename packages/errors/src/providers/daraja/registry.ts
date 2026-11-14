@@ -793,6 +793,59 @@ export const DARAJA_ERROR_REGISTRY = {
 		url: "https://senly.app/docs/errors/payout-recipient-rejected",
 	},
 
+	account_balance_initiator_rejected: {
+		code: "account_balance_initiator_rejected",
+		type: ERROR_TYPE.AUTHENTICATION,
+		statusCode: 401,
+		message:
+			"M-PESA rejected the initiator name or security credential for the account balance query.",
+		action:
+			"Check the Daraja initiator name and security credential for this environment, then query the balance again.",
+		agent: {
+			retry: "none",
+			needs_customer: false,
+			instruction:
+				"Do not retry; correct the Daraja initiator name and security credential, then query the balance again.",
+		},
+		customerMessage: GENERIC_CUSTOMER_PAYMENT_MESSAGE,
+		url: "https://senly.app/docs/errors/account-balance-initiator-rejected",
+	},
+
+	account_balance_credential_locked: {
+		code: "account_balance_credential_locked",
+		type: ERROR_TYPE.AUTHENTICATION,
+		statusCode: 401,
+		message:
+			"M-PESA has locked the security credential of the initiator that queries the account balance.",
+		action:
+			"Have Safaricom unlock the initiator, then query the balance again.",
+		agent: {
+			retry: "none",
+			needs_customer: false,
+			instruction:
+				"Do not retry until Safaricom unlocks the initiator; then query the balance again.",
+		},
+		customerMessage: GENERIC_CUSTOMER_PAYMENT_MESSAGE,
+		url: "https://senly.app/docs/errors/account-balance-credential-locked",
+	},
+
+	account_balance_not_accepted: {
+		code: "account_balance_not_accepted",
+		type: ERROR_TYPE.PROVIDER,
+		statusCode: 502,
+		message: "M-PESA did not accept the account balance query.",
+		action:
+			"Look up provider_code in the Daraja Account Balance result codes, fix the cause, then query the balance again.",
+		agent: {
+			retry: "none",
+			needs_customer: false,
+			instruction:
+				"Do not retry until the cause named by provider_code is fixed; then query the balance again.",
+		},
+		customerMessage: GENERIC_CUSTOMER_PAYMENT_MESSAGE,
+		url: "https://senly.app/docs/errors/account-balance-not-accepted",
+	},
+
 	unknown_error: {
 		code: "unknown_error",
 		type: ERROR_TYPE.API,

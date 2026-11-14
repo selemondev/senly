@@ -1,3 +1,4 @@
+import type { DarajaApp } from "../apps";
 import type { createDarajaClient } from "../client";
 
 export type TokenData = {
@@ -301,6 +302,42 @@ export interface ParsedB2CResult {
 	charges_paid_account_funds?: number;
 	utility_account_funds?: number;
 	working_account_funds?: number;
+	result_parameters: Record<string, string | undefined>;
+}
+
+export interface AccountBalanceRequest {
+	app?: DarajaApp;
+	remarks?: string;
+	result_url?: string;
+	timeout_url?: string;
+}
+
+export interface AccountBalanceResponse {
+	OriginatorConversationID: string;
+	ConversationID: string;
+	ResponseCode: string;
+	ResponseDescription: string;
+}
+
+export interface AccountBalanceAccount {
+	name: string;
+	currency: string;
+	current: number;
+	available: number;
+	reserved: number;
+	uncleared: number;
+}
+
+export interface ParsedAccountBalanceResult {
+	conversation_id: string;
+	originator_conversation_id: string;
+	result_code: number | string;
+	result_desc: string;
+	result_type: number;
+	success: boolean;
+	transaction_id?: string;
+	accounts: AccountBalanceAccount[];
+	completed_at?: number;
 	result_parameters: Record<string, string | undefined>;
 }
 

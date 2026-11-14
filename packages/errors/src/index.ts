@@ -121,6 +121,19 @@ export const createPayoutError = (
 		provider,
 	);
 
+/** The registry's error for a raw Account Balance result code; unmapped codes become `unknown_error`. */
+export const createAccountBalanceError = (
+	provider: ProviderId,
+	providerCode: ProviderErrorCode,
+	at: Date,
+): PaymentError =>
+	paymentErrorFor(
+		getProviderAdapter(provider).mapAccountBalanceErrorCode(providerCode),
+		at,
+		providerCode,
+		provider,
+	);
+
 /** The buyer-facing sentence for a payment error code, or a generic sentence for anything unmapped. */
 export const customerPaymentMessage = (
 	code: string | null,
