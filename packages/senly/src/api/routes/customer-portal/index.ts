@@ -17,6 +17,7 @@ import {
 } from "@/core/api/utils/openapi-responses";
 import {
 	cancelPortalSubscription,
+	findPortalInvoiceForDownload,
 	listPortalInvoices,
 	listPortalPaymentMethods,
 	listPortalSubscriptions,
@@ -62,6 +63,11 @@ import {
 import type { RateLimiters } from "@/core/types/redis";
 
 import { createPaymentEndpoint } from "../..";
+import {
+	pdfOpenApiResponse,
+	pdfResponse,
+	renderDocumentFor,
+} from "../invoices/documents";
 import { paymentPromptLimitResponse } from "../pay/link-payment";
 
 const TAG = "Customer portal";
@@ -361,6 +367,48 @@ export const listCustomerPortalInvoices = (rateLimiter: RateLimiters) =>
 		async (ctx) => {
 			const portal = await requirePortalSession(ctx, ctx.params.token);
 			return ctx.json(await listPortalInvoices(ctx, portal, ctx.query));
+		},
+	);
+
+export const retrieveCustomerPortalInvoicePdf = (rateLimiter: RateLimiters) =>
+	createPaymentEndpoint(
+		"/customer_portal/:token/invoices/:id/pdf",
+		{
+			method: "GET",
+			operationId: "retrieveCustomerPortalInvoicePdf",
+			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
+			params: customerPortalInvoiceRequestSchema,
+			metadata: {
+				public: true,
+				$Infer: { body: {} },
+				openapi: openapi({
+					summary: "Download an invoice PDF from the portal",
+					tags: [TAG],
+					description:
+						"Returns one of the customer's finalized invoices as an A4 PDF. A draft invoice and another customer's invoice answer 404.",
+					parameters: [tokenParameter],
+					responses: {
+						"200": pdfOpenApiResponse("The invoice as a PDF"),
+						...tokenErrors,
+						"404": errorResponse(
+							"No portal session matches this token, or no finalized invoice of this customer has the ID",
+							["CUSTOMER_PORTAL_SESSION_NOT_FOUND", "INVOICE_NOT_FOUND"],
+						),
+					},
+				}),
+			},
+		},
+		async (ctx) => {
+			const portal = await requirePortalSession(ctx, ctx.params.token);
+			const invoice = await findPortalInvoiceForDownload(
+				ctx,
+				portal,
+				ctx.params.id,
+			);
+			return pdfResponse(
+				await renderDocumentFor(ctx.context, invoice, "invoice"),
+				`${invoice.number}.pdf`,
+			);
 		},
 	);
 

@@ -209,6 +209,28 @@ export const listPortalInvoices = async (
 	};
 };
 
+export const findPortalInvoiceForDownload = async (
+	ctx: PortalRouteContext,
+	{ customer }: PortalSession,
+	invoiceId: string,
+) => {
+	const invoice = await ctx.context.internalAdapter.findInvoiceById(invoiceId);
+	if (
+		!invoice ||
+		invoice.customer_id !== customer.id ||
+		invoice.status === InvoiceStatus.DRAFT ||
+		invoice.finalized_at === null ||
+		invoice.number === null
+	) {
+		throw new ApiError(
+			`No invoice found with id: '${invoiceId}'`,
+			"INVOICE_NOT_FOUND",
+			404,
+		);
+	}
+	return invoice;
+};
+
 const UNPAYABLE_REASON = new Map<
 	string,
 	readonly [PayLinkUnavailableReason, string]

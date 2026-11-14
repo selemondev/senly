@@ -49,6 +49,7 @@ const ENV_OVERRIDES: Record<string, string | undefined> = {
 export type ApiResult<T = Record<string, unknown>> = {
 	status: number;
 	json: T;
+	contentType: string | null;
 };
 
 export type CustomerResponse = {
@@ -154,10 +155,11 @@ export const createTestClockApp = async ({
 				...(body !== undefined && { body: JSON.stringify(body) }),
 			}),
 		);
-		const text = await response.text();
+		const contentType = response.headers.get("content-type");
+		const text = contentType?.includes("json") ? await response.text() : "";
 		// SAFETY: callers name the response shape of the route they call.
 		const json = (text ? JSON.parse(text) : null) as T;
-		return { status: response.status, json };
+		return { status: response.status, json, contentType };
 	};
 
 	const clock = async (

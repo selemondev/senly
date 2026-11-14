@@ -22,6 +22,7 @@ const PUBLIC_ROUTES = [
 	"GET /checkout/sessions/public/:token",
 	"GET /customer_portal/:token",
 	"GET /customer_portal/:token/invoices",
+	"GET /customer_portal/:token/invoices/:id/pdf",
 	"GET /customer_portal/:token/payment_methods",
 	"GET /customer_portal/:token/subscriptions",
 	"GET /customer_portal/:token/usage",

@@ -125,6 +125,7 @@ import {
 	payCustomerPortalInvoice,
 	resumeCustomerPortalSubscription,
 	retrieveCustomerPortal,
+	retrieveCustomerPortalInvoicePdf,
 	retrieveCustomerPortalSession,
 	revokeAllCustomerPortalSessions,
 	revokeCustomerPortalSession,
@@ -610,6 +611,7 @@ export const createEndpointTree = (rateLimiters: RateLimiters) => {
 			invoices: {
 				list: listCustomerPortalInvoices(rateLimiters),
 				pay: payCustomerPortalInvoice(rateLimiters),
+				pdf: retrieveCustomerPortalInvoicePdf(rateLimiters),
 			},
 			subscriptions: {
 				list: listCustomerPortalSubscriptions(rateLimiters),
