@@ -7,9 +7,9 @@ import { t } from "../framework/schema";
 import type { SqlDialect } from "./database";
 import {
 	changeCount,
-	confirmChange,
+	confirmDamage,
 	countChanges,
-	effectsOf,
+	renderDamage,
 	renderPlan,
 	withMigrationPlan,
 } from "./migration";
@@ -83,18 +83,25 @@ export default defineCommand({
 	summary: "Apply billing file changes to the database",
 	group: "Database",
 	options: {
-		yes: {
-			type: "boolean",
-			short: "y",
-			summary: "Apply the changes without asking",
-		},
 		"dry-run": {
 			type: "boolean",
 			summary: "Show the changes without making them",
 		},
-		"accept-data-loss": {
+		database: {
+			type: "string",
+			hint: "<DATABASE>",
+			summary:
+				"Confirm changes that drop or rewrite data by naming the database",
+		},
+		yes: {
 			type: "boolean",
-			summary: "Allow changes that delete or rewrite existing data",
+			short: "y",
+			summary: "Confirm changes that drop or rewrite data, with --database",
+		},
+		"effects-digest": {
+			type: "string",
+			hint: "<DIGEST>",
+			summary: "Fail if the changes differ from the ones that were shown",
 		},
 		rename: {
 			type: "string",
@@ -105,10 +112,11 @@ export default defineCommand({
 	examples: [
 		"migrate",
 		"migrate --dry-run",
-		"migrate --yes --accept-data-loss",
+		"migrate --database app --yes --effects-digest 1a2b3c4d5e6f7a8b",
 	],
 	notes: [
-		"Without --yes, a terminal asks before applying; any other mode fails with exit 2 and lists the changes.",
+		"Changes that only add tables, columns or indexes run without a question.",
+		"Changes that drop or rewrite data list each table and column with its row count. A terminal asks for the database name; any other mode needs --database <name> --yes and fails with exit 2 until both are given.",
 	],
 	context: ["billing-file", "database"],
 	result: t.object({
@@ -117,30 +125,42 @@ export default defineCommand({
 			dryRun: t.boolean(),
 			applied: t.integer("Changes applied"),
 			statements: t.array(t.any(), "Planned SQL statements"),
+			damage: t.array(t.any(), "Changes that drop or rewrite data"),
+			effectsDigest: t.string("Digest of the planned statements"),
 		}),
 		outcome: t.enum(["applied", "unchanged", "planned"]),
 	}),
-	run: async ({ options, cwd, output, prompts }) => {
-		const passthrough = options["accept-data-loss"]
-			? ["--accept-data-loss"]
-			: [];
-		return withMigrationPlan(
+	run: async ({ options, cwd, output, prompts }) =>
+		withMigrationPlan(
 			"migrate",
 			{
 				cwd,
 				config: options.config,
 				output,
-				acceptDataLoss: options["accept-data-loss"],
+				dataLoss: "include",
 				rename: options.rename,
+				effectsDigest: options["effects-digest"],
 			},
-			passthrough,
-			async ({ database, query, plan, next, rerun }) => {
+			[],
+			async ({
+				database,
+				query,
+				plan,
+				damage,
+				databaseName,
+				digest,
+				next,
+				rerun,
+				warnings,
+			}) => {
 				const dryRun = options["dry-run"];
 				const document = (applied: number) => ({
 					upToDate: plan.upToDate,
 					dryRun,
 					applied,
 					statements: plan.statements,
+					damage,
+					effectsDigest: digest,
 				});
 				const steps = next.map((command) =>
 					nextStep("Run the Better Auth migration", command),
@@ -150,24 +170,28 @@ export default defineCommand({
 					return {
 						json: { migration: document(0), outcome: "unchanged" },
 						next: steps,
+						warnings,
 					};
 				}
 
 				renderPlan(output, plan);
+				renderDamage(output, damage);
+				output.rows([["Effects digest", digest]]);
 				if (dryRun) {
 					output.progress("Dry run. Nothing was changed.");
 					return {
 						json: { migration: document(0), outcome: "planned" },
 						next: steps,
+						warnings,
 					};
 				}
 				const changes = changeCount(plan);
-				await confirmChange(
-					{ output, prompts, yes: options.yes },
-					`Apply ${changes}?`,
-					rerun("--yes"),
-					effectsOf(plan),
-				);
+				if (damage.length > 0) {
+					await confirmDamage(
+						{ output, prompts, yes: options.yes, database: options.database },
+						{ name: databaseName, damage, digest, changes, rerun },
+					);
+				}
 
 				const applying = output.spinner();
 				applying.start(`Applying ${changes}…`);
@@ -189,8 +213,8 @@ export default defineCommand({
 						outcome: "applied",
 					},
 					next: steps,
+					warnings,
 				};
 			},
-		);
-	},
+		),
 });

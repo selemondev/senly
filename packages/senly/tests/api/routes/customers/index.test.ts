@@ -194,6 +194,32 @@ describe("customer route field forwarding", () => {
 		},
 	);
 
+	test("forwards test_clock_id as a list filter and refuses a malformed one", async () => {
+		const clock = "clock_01923f3a-7c2e-7000-8000-000000000004";
+		let received: { test_clock_id?: string } | undefined;
+		const endpoint = listCustomers(rateLimiters);
+		const response = (await endpoint({
+			query: { test_clock_id: clock },
+			context: buildContext({
+				listCustomers: async (_limit, _after, _before, where) => {
+					received = where;
+					return { object: "list", data: [], has_more: false };
+				},
+			}),
+			asResponse: true,
+		})) as Response;
+
+		expect(response.status).toBe(200);
+		expect(received?.test_clock_id).toBe(clock);
+		await expect(
+			endpoint({
+				query: { test_clock_id: "not-a-clock" },
+				context: buildContext({}),
+				asResponse: true,
+			}),
+		).rejects.toThrow();
+	});
+
 	test("refuses a negative balance_gt", async () => {
 		const endpoint = listCustomers(rateLimiters);
 

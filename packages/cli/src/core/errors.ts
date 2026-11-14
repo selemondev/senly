@@ -2,6 +2,7 @@ import type { AgentGuidance } from "@senly/core/errors";
 
 import { CLI_ERROR_AGENT, type Reason } from "./error-agents";
 import type { Mode } from "./mode";
+import { plain } from "./redact";
 import { cli } from "./runner";
 
 export const EXIT = { ok: 0, failure: 1, usage: 2, canceled: 130 } as const;
@@ -152,11 +153,14 @@ export class CliError extends Error {
 	readonly exit: number;
 
 	constructor(input: CliErrorInput) {
-		super(input.message);
+		super(plain(input.message));
 		this.name = "CliError";
 		this.reason = input.reason;
-		this.why = input.why;
-		this.rows = input.rows ?? [];
+		this.why = input.why === undefined ? undefined : plain(input.why);
+		this.rows = (input.rows ?? []).map(([label, value]) => [
+			label,
+			plain(value),
+		]);
 		this.fix = input.fix;
 		this.data = input.data ?? {};
 		this.agent = input.agent ?? CLI_ERROR_AGENT[input.reason];
@@ -249,7 +253,9 @@ export const renderError = (error: CliError, mode: Mode): string => {
 	if (error.why !== undefined)
 		for (const line of error.why.split("\n")) lines.push(`${indent}${line}`);
 	for (const [label, value] of error.rows)
-		lines.push(`${indent}${label.padEnd(16)}${value}`.trimEnd());
+		lines.push(
+			`${indent}${label.padEnd(Math.max(16, label.length + 2))}${value}`.trimEnd(),
+		);
 	const { fix } = error;
 	if (fix !== undefined) {
 		lines.push("");

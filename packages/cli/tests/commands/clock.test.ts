@@ -7,7 +7,7 @@ import { splitCommand } from "../../src/core/errors";
 import { parseCommand, resolveCommand } from "../../src/framework/parse";
 import { main } from "../../src/main";
 import { useNpxRunner } from "../npx-runner";
-import { type CliRun, runMain } from "../support/cli";
+import { type CliRun, fakePrompts, runMain } from "../support/cli";
 import {
 	type DevApp,
 	type JsonValue,
@@ -1262,27 +1262,124 @@ describe("clock list", () => {
 });
 
 describe("clock delete", () => {
-	it("deletes with DELETE without asking and prints the clock id", async () => {
-		app = await clockApp(() => [
-			200,
-			{ id: "clock_1", object: "test_clock", deleted: true },
-		]);
+	const deletable = (customers: number) =>
+		clockApp((route) => {
+			if (route.startsWith("GET /api/billing/test_clocks/")) {
+				return [200, clock({ name: "acme-renewals" })];
+			}
+			if (route.startsWith("GET /api/billing/customers")) {
+				return [
+					200,
+					{
+						object: "list",
+						data: Array.from({ length: customers }, (_, index) => ({
+							id: `cus_${index}`,
+						})),
+						has_more: false,
+						url: "/api/billing/customers",
+					},
+				];
+			}
+			return [200, { id: "clock_1", object: "test_clock", deleted: true }];
+		});
 
-		const human = await run("delete", "clock_1", "--url", app.url);
-		const asJson = await run("delete", "clock_1", "--url", app.url, "--json");
+	it("deletes with --yes and prints the clock id", async () => {
+		app = await deletable(3);
+
+		const human = await run("delete", "clock_1", "--url", app.url, "--yes");
+		const asJson = await run(
+			"delete",
+			"clock_1",
+			"--url",
+			app.url,
+			"--yes",
+			"--json",
+		);
 
 		expect(human.code).toBe(0);
 		expect(human.stdout).toBe("clock_1\n");
 		expect(human.stderr).toMatch(/Deleted\s+clock_1/);
+		expect(human.stderr).toMatch(/Customers\s+3 customers deleted/);
 		expect(asJson.code).toBe(0);
 		expect(stdoutJson(asJson)).toEqual({
 			clock: { id: "clock_1", object: "test_clock", deleted: true },
 			outcome: "deleted",
 		});
 		expect(routes(app)).toEqual([
+			"GET /api/billing/test_clocks/clock_1",
+			"GET /api/billing/customers?test_clock_id=clock_1&limit=100",
 			"DELETE /api/billing/test_clocks/clock_1",
+			"GET /api/billing/test_clocks/clock_1",
+			"GET /api/billing/customers?test_clock_id=clock_1&limit=100",
 			"DELETE /api/billing/test_clocks/clock_1",
 		]);
+	});
+
+	it("needs --yes without a terminal and deletes nothing", async () => {
+		app = await deletable(2);
+
+		const json = await run("delete", "clock_1", "--url", app.url, "--json");
+
+		expect(json.code).toBe(2);
+		expect(json.stdout).toBe("");
+		const doc = stderrJson(json);
+		expect(doc).toMatchObject({
+			status: "action_required",
+			reason: "confirmation_required",
+			data: {
+				option: "--yes",
+				effects: {
+					clock: { id: "clock_1", name: "acme-renewals" },
+					customers: 2,
+				},
+			},
+		});
+		expect(doc.next[0]?.command).toMatch(
+			/clock delete clock_1 --url \S+ --yes$/,
+		);
+		expect(routes(app).some((route) => route.startsWith("DELETE"))).toBe(false);
+
+		const human = await run("delete", "clock_1", "--url", app.url);
+		expect(human.code).toBe(2);
+		expect(human.stderr).toMatch(/Customers\s+2/);
+		expect(human.stderr).toContain(
+			"Can't delete test clock acme-renewals without --yes in non-interactive mode.",
+		);
+	});
+
+	it("shows the clock and its customer count and asks on a terminal", async () => {
+		app = await deletable(1);
+		const { prompts, asked } = fakePrompts([true]);
+
+		const result = await runMain(
+			["clock", "delete", "clock_1", "--url", app.url, "--cwd", project.dir],
+			{ terminal: true, prompts },
+		);
+
+		expect(result.code).toBe(0);
+		expect(asked).toEqual([
+			{
+				kind: "confirm",
+				message: "Delete test clock acme-renewals and 1 customer?",
+			},
+		]);
+		expect(result.stderr).toMatch(/Name\s+acme-renewals/);
+		expect(result.stderr).toMatch(/Customers\s+1 customer deleted/);
+		expect(routes(app).at(-1)).toBe("DELETE /api/billing/test_clocks/clock_1");
+	});
+
+	it("exits 130 and deletes nothing when the answer is no", async () => {
+		app = await deletable(1);
+		const { prompts } = fakePrompts([false]);
+
+		const result = await runMain(
+			["clock", "delete", "clock_1", "--url", app.url, "--cwd", project.dir],
+			{ terminal: true, prompts },
+		);
+
+		expect(result.code).toBe(130);
+		expect(result.stdout).toBe("");
+		expect(routes(app).some((route) => route.startsWith("DELETE"))).toBe(false);
 	});
 
 	it("maps a missing clock to test_clock_not_found with exit 1", async () => {
@@ -1306,7 +1403,7 @@ describe("clock delete", () => {
 
 		expect(result.code).toBe(1);
 		expect(result.stdout).toBe("");
-		expect(routes(app)).toEqual(["DELETE /api/billing/test_clocks/clock_gone"]);
+		expect(routes(app)).toEqual(["GET /api/billing/test_clocks/clock_gone"]);
 		const doc = stderrJson(result);
 		expect(doc).toMatchObject({
 			status: "error",

@@ -308,6 +308,7 @@ describe("buildPrompt", () => {
 		},
 		basePath: "/api/billing",
 		baseURL: "http://localhost:3000",
+		envOrigins: {},
 	};
 
 	it("summarises the billing config", () => {
@@ -397,6 +398,7 @@ describe("billingPathFor", () => {
 			instance: { $schema: {}, options: {} },
 			basePath: "/api/billing",
 			baseURL: undefined,
+			envOrigins: {},
 		};
 		expect(await billingPathFor(loaded, cwd)).toBe("lib/billing.ts");
 	});

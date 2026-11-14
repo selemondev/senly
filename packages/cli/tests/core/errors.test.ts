@@ -103,6 +103,31 @@ describe("CLI error agent blocks", () => {
 	});
 });
 
+describe("secrets in error text", () => {
+	const driver =
+		"connect ECONNREFUSED postgres://app:s3cret@db.example.com:5432/app, signed with whsec_AbC123xyz+/=";
+
+	it("removes passwords and webhook secrets from the message, cause and rows", () => {
+		const error = new CliError({
+			reason: "database_unreachable",
+			message: `Couldn't reach ${driver}`,
+			why: driver,
+			rows: [["Cause", driver]],
+		});
+		const text = JSON.stringify([error.message, error.why, error.rows]);
+		expect(text).not.toContain("s3cret");
+		expect(text).not.toContain("AbC123xyz");
+		expect(text).toContain("postgres://app@db.example.com:5432/app");
+	});
+
+	it("removes them from an unexpected error's cause", () => {
+		const error = toCliError(new Error(driver));
+		expect(error.reason).toBe("internal_error");
+		expect(error.why).not.toContain("s3cret");
+		expect(error.why).not.toContain("AbC123xyz");
+	});
+});
+
 describe("exit codes", () => {
 	it("defines 0, 1, 2 and 130 and no exit 3", () => {
 		expect(EXIT).toEqual({ ok: 0, failure: 1, usage: 2, canceled: 130 });

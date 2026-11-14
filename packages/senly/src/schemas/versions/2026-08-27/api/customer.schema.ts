@@ -75,6 +75,7 @@ export const customerListSchema = z
 			.min(0)
 			.max(Number.MAX_SAFE_INTEGER)
 			.optional(),
+		test_clock_id: TestClockIdSchema.optional(),
 	})
 	.refine((data) => !(data.starting_after && data.ending_before), {
 		message: "starting_after and ending_before are mutually exclusive",
