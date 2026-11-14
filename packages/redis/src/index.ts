@@ -1,4 +1,9 @@
-export type RateLimitCategory = "read" | "create" | "update" | "delete";
+export type RateLimitCategory =
+	| "read"
+	| "create"
+	| "update"
+	| "delete"
+	| "validate";
 
 export interface RateLimitConsumeResult {
 	admitted: boolean;

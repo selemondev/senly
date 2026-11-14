@@ -14,5 +14,6 @@ export const createRateLimiters = (
 		create: createRateLimitMiddleware(store, "create", rateLimit),
 		update: createRateLimitMiddleware(store, "update", rateLimit),
 		delete: createRateLimitMiddleware(store, "delete", rateLimit),
+		validate: createRateLimitMiddleware(store, "validate", rateLimit),
 	};
 };

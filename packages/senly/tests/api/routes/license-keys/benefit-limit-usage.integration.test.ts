@@ -19,6 +19,7 @@ const rateLimiters = {
 	create: passthrough,
 	update: passthrough,
 	delete: passthrough,
+	validate: passthrough,
 } as unknown as RateLimiters;
 
 type DirectEndpoint = (input: Record<string, unknown>) => Promise<unknown>;

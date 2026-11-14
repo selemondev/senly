@@ -65,7 +65,7 @@ export const validateLicenseKey = (rateLimiter: RateLimiters) =>
 		{
 			method: "POST",
 			operationId: "validateLicenseKey",
-			use: [versionMiddleware, requestIdMiddleware, rateLimiter.read],
+			use: [versionMiddleware, requestIdMiddleware, rateLimiter.validate],
 			body: licenseKeyValidateSchema,
 			metadata: {
 				public: true,

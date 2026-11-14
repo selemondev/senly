@@ -13,4 +13,5 @@ export interface RateLimiters {
 	create: ReturnType<typeof createRateLimitMiddleware>;
 	update: ReturnType<typeof createRateLimitMiddleware>;
 	delete: ReturnType<typeof createRateLimitMiddleware>;
+	validate: ReturnType<typeof createRateLimitMiddleware>;
 }
