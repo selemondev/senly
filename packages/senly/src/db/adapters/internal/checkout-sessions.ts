@@ -3,6 +3,7 @@ import type { CheckoutSessionMode } from "@senly/shared";
 import { CheckoutSessionStatus } from "@senly/shared";
 
 import { withCheckoutChargeSnapshot } from "@/core/checkout/charge-snapshot";
+import { withCheckoutEntitledBenefits } from "@/core/checkout/entitled-benefits";
 import { withSupersededPaymentIntent } from "@/core/checkout/superseded-payment-intents";
 import { now } from "@/core/context/clock";
 import type { AdapterContext } from "@/core/db/adapters/internal/adapter-context";
@@ -58,6 +59,7 @@ type CheckoutSessionsMethodKeys =
 	| "priceCheckoutSessionLineItems"
 	| "expireCheckoutSession"
 	| "completeOpenCheckoutSession"
+	| "recordCheckoutEntitledBenefits"
 	| "listCheckoutSessions"
 	| "findExpiredCheckoutSessions"
 	| "createCheckoutSessionLineItems"
@@ -438,6 +440,19 @@ export const createCheckoutSessionsMethods = (
 			const lineItems = await findCheckoutLineItems([sessionId]);
 
 			return checkoutSessionResponse(result, lineItems);
+		},
+
+		recordCheckoutEntitledBenefits: async (sessionId, benefitIds) => {
+			const current = await findOne("checkout_sessions", [
+				{ field: "id", value: sessionId },
+			]);
+			if (!current) throw new Error(`Checkout session ${sessionId} not found`);
+			await update("checkout_sessions", [{ field: "id", value: sessionId }], {
+				internal_metadata: withCheckoutEntitledBenefits(
+					internalMetadataOf(current),
+					benefitIds,
+				),
+			});
 		},
 
 		listCheckoutSessions: async (

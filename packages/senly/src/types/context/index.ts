@@ -727,6 +727,10 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		completed_at: number,
 		expected_discount_ids?: readonly string[],
 	): Promise<CheckoutSessionResponse | null>;
+	recordCheckoutEntitledBenefits(
+		session_id: string,
+		benefit_ids: readonly string[],
+	): Promise<void>;
 	listCheckoutSessions(
 		limit?: number,
 		starting_after?: string,
