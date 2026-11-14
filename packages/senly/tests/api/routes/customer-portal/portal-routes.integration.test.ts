@@ -1,6 +1,21 @@
-import { BillingInterval, Currency, Price, Product } from "@senly/shared";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import {
+	BillingInterval,
+	Currency,
+	PaymentIntentStatus,
+	Price,
+	Product,
+} from "@senly/shared";
+import {
+	afterAll,
+	afterEach,
+	beforeAll,
+	describe,
+	expect,
+	it,
+	vi,
+} from "vitest";
 
+import { stripPrefix } from "@/core/db/utils";
 import {
 	createTestClockApp,
 	testClockUnavailable,
@@ -8,6 +23,9 @@ import {
 } from "@/test-support/test-clock-harness";
 
 const unavailable = testClockUnavailable();
+const START = new Date("2030-01-01T00:00:00Z");
+const SUCCESS_PHONE = "254708000001";
+const NO_RESPONSE_PHONE = "254708000003";
 
 type Portal = { id: string; token: string };
 type ErrorBody = { error: { code: string } };
@@ -17,6 +35,17 @@ type PortalSubscription = {
 	items: { unit_amount: number }[];
 };
 type PortalMethod = { id: string; is_default: boolean };
+type PortalMeterUsage = {
+	object: string;
+	meter_id: string;
+	meter_name: string;
+	subscription_id: string;
+	period_start: number;
+	period_end: number;
+	measured_usage: number;
+	available_credits: number;
+	billable_usage: number;
+};
 
 describe.skipIf(unavailable !== null)(
 	"customer portal routes show and change one customer's own data (real PostgreSQL + Redis)",
@@ -31,6 +60,10 @@ describe.skipIf(unavailable !== null)(
 		afterAll(async () => {
 			await app?.teardown();
 		}, 120_000);
+
+		afterEach(() => {
+			vi.useRealTimers();
+		});
 
 		const created = async <T>(path: string, body: unknown): Promise<T> => {
 			const result = await app.request<T>("POST", path, body);
@@ -345,6 +378,293 @@ describe.skipIf(unavailable !== null)(
 				again: 0,
 				missing: 404,
 			});
+		}, 120_000);
+
+		const clockedCustomer = async () => {
+			seq += 1;
+			const clock = await app.clock(`portal pay ${seq}`, START);
+			return {
+				clock,
+				customer: await app.customer(
+					clock.id,
+					`25471600${String(seq).padStart(4, "0")}`,
+				),
+			};
+		};
+
+		const promptsOn = async (clockId: string) => {
+			const { rows } = await app.database.pool.query<{ prompts: number }>(
+				"select count(*)::int as prompts from jsonb_object_keys((select simulated_results from test_clocks where id = $1))",
+				[stripPrefix(clockId)],
+			);
+			return rows[0]?.prompts ?? 0;
+		};
+
+		const intentsOfInvoice = async (invoiceId: string) => {
+			const { rows } = await app.database.pool.query<{
+				amount: number;
+				phone_number: string;
+				status: string;
+			}>(
+				"select amount, phone_number, status from payment_intents where invoice_id = $1 order by created_at",
+				[stripPrefix(invoiceId)],
+			);
+			return rows;
+		};
+
+		const openInvoice = async (token: string) => {
+			const invoices = await app.request<{
+				data: { id: string; status: string; amount_due: number }[];
+			}>("GET", `/customer_portal/${token}/invoices`);
+			const [invoice] = invoices.json.data;
+			if (!invoice) throw new Error("the portal lists no invoice");
+			return invoice;
+		};
+
+		it("a customer pays an own open invoice from the portal, exactly one M-PESA prompt goes out and the invoice shows PAID", async () => {
+			const { clock, customer: payer } = await clockedCustomer();
+			await subscribed(payer.id, 12_500);
+			const portal = await portalFor(payer.id);
+			const invoice = await openInvoice(portal.token);
+
+			const paid = await app.request<{
+				object: string;
+				status: string;
+				invoice_id: string;
+				invoice_status: string;
+			}>(
+				"POST",
+				`/customer_portal/${portal.token}/invoices/${invoice.id}/pay`,
+				{ phone_number: SUCCESS_PHONE },
+			);
+			const settled = await app.waitFor(
+				() => openInvoice(portal.token),
+				(row) => row.status === "PAID",
+			);
+			const again = await app.request<ErrorBody>(
+				"POST",
+				`/customer_portal/${portal.token}/invoices/${invoice.id}/pay`,
+				{ phone_number: SUCCESS_PHONE },
+			);
+
+			expect({
+				before: [invoice.status, invoice.amount_due],
+				paid: [paid.status, paid.json],
+				after: [settled.status, settled.amount_due],
+				intents: await intentsOfInvoice(invoice.id),
+				prompts: await promptsOn(clock.id),
+				safaricomCalls: app.safaricomCalls().length,
+				paidAgain: [again.status, again.json.error.code],
+			}).toEqual({
+				before: ["OPEN", 12_500],
+				paid: [
+					202,
+					{
+						object: "payment_attempt",
+						status: "pending",
+						invoice_id: invoice.id,
+						invoice_status: "OPEN",
+					},
+				],
+				after: ["PAID", 0],
+				intents: [
+					{
+						amount: 12_500,
+						phone_number: `+${SUCCESS_PHONE}`,
+						status: PaymentIntentStatus.SUCCEEDED,
+					},
+				],
+				prompts: 1,
+				safaricomCalls: 0,
+				paidAgain: [409, "INVOICE_NOT_PAYABLE"],
+			});
+		}, 120_000);
+
+		it("three simultaneous pay requests for one open invoice send one prompt and make one payment intent", async () => {
+			const { clock, customer: payer } = await clockedCustomer();
+			await subscribed(payer.id, 12_500);
+			const portal = await portalFor(payer.id);
+			const invoice = await openInvoice(portal.token);
+
+			const answers = await Promise.all(
+				Array.from({ length: 3 }, () =>
+					app.request<{ status: string }>(
+						"POST",
+						`/customer_portal/${portal.token}/invoices/${invoice.id}/pay`,
+						{ phone_number: NO_RESPONSE_PHONE },
+					),
+				),
+			);
+			await app.waitFor(
+				() => promptsOn(clock.id),
+				(count) => count >= 1,
+			);
+
+			expect(
+				answers.map((answer) => [answer.status, answer.json.status]),
+			).toEqual([
+				[202, "pending"],
+				[202, "pending"],
+				[202, "pending"],
+			]);
+			expect(await intentsOfInvoice(invoice.id)).toHaveLength(1);
+			expect(await promptsOn(clock.id)).toBe(1);
+		}, 120_000);
+
+		it("a link used after its end time answers 401 CUSTOMER_PORTAL_SESSION_EXPIRED on every route and sends no prompt", async () => {
+			const { clock, customer: payer } = await clockedCustomer();
+			await subscribed(payer.id, 12_500);
+			const portal = await portalFor(payer.id, 300);
+			const invoice = await openInvoice(portal.token);
+			const session = await app.request<{ expires_at: number }>(
+				"GET",
+				`/customer_portal/sessions/${portal.id}`,
+			);
+			const endsAt = session.json.expires_at * 1000;
+			const base = `/customer_portal/${portal.token}`;
+			const read = () =>
+				Promise.all([
+					app.request<ErrorBody>("GET", base),
+					app.request<ErrorBody>("GET", `${base}/invoices`),
+					app.request<ErrorBody>("GET", `${base}/usage`),
+				]);
+			const pay = () =>
+				app.request<ErrorBody>("POST", `${base}/invoices/${invoice.id}/pay`, {
+					phone_number: SUCCESS_PHONE,
+				});
+
+			vi.useFakeTimers({ toFake: ["Date"] });
+			vi.setSystemTime(new Date(endsAt - 1_000));
+			const lastSecond = await read();
+			vi.setSystemTime(new Date(endsAt));
+			const expired = [...(await read()), await pay()];
+			vi.useRealTimers();
+
+			expect(lastSecond.map((answer) => answer.status)).toEqual([
+				200, 200, 200,
+			]);
+			expect(
+				expired.map((answer) => [answer.status, answer.json.error.code]),
+			).toEqual(
+				Array.from({ length: 4 }, () => [
+					401,
+					"CUSTOMER_PORTAL_SESSION_EXPIRED",
+				]),
+			);
+			expect(expired[0]?.json.error).toMatchObject({
+				context: { expires_at: session.json.expires_at },
+			});
+			expect(await intentsOfInvoice(invoice.id)).toEqual([]);
+			expect(await promptsOn(clock.id)).toBe(0);
+		}, 120_000);
+
+		it("a metered subscription with recorded usage and credits shows its measured, available and billable amounts", async () => {
+			seq += 1;
+			const metered = await created<{ id: string; external_id: string }>(
+				"/customers",
+				{
+					email: `portal-usage-${seq}-${crypto.randomUUID().slice(0, 8)}@example.co.ke`,
+					first_name: "Wafula",
+					phone_number: `+25471500${String(seq).padStart(4, "0")}`,
+					external_id: `portal-usage-${crypto.randomUUID()}`,
+				},
+			);
+			const key = crypto.randomUUID().slice(0, 8);
+			const meter = await created<{
+				id: string;
+				name: string;
+				event_name: string;
+			}>("/meters", {
+				name: `Portal calls ${key}`,
+				slug: `portal_calls_${key}`,
+				event_name: `portal.calls.${key}`,
+				aggregation: "SUM",
+				aggregation_property: "quantity",
+			});
+			const product = await created<{ id: string }>("/products", {
+				name: `Portal metered ${key}`,
+				type: Product.SERVICE,
+			});
+			const price = await created<{ id: string }>("/prices", {
+				product_id: product.id,
+				meter_id: meter.id,
+				unit_amount: 100,
+				currency: Currency.KES,
+				type: Price.METERED,
+				pricing_model: "PER_UNIT",
+				usage_aggregation: "SUM",
+				billing_interval: BillingInterval.MONTH,
+				billing_interval_count: 1,
+			});
+			const subscription = await created<{
+				id: string;
+				current_period_start: number;
+				current_period_end: number;
+			}>("/subscriptions", {
+				customer_id: metered.id,
+				items: [{ price_id: price.id, quantity: 1 }],
+				collection_method: "SEND_INVOICE",
+				days_until_due: 30,
+			});
+			const portal = await portalFor(metered.id);
+			const read = () =>
+				app.request<{ data: PortalMeterUsage[] }>(
+					"GET",
+					`/customer_portal/${portal.token}/usage`,
+				);
+
+			const quiet = await read();
+			await Promise.all(
+				[30, 45, 25].map((quantity) =>
+					created("/meter_events", {
+						external_customer_id: metered.external_id,
+						event_name: meter.event_name,
+						properties: { quantity },
+						idempotency_key: `portal-usage-${crypto.randomUUID()}`,
+					}),
+				),
+			);
+			await app.context.internalAdapter.insertCustomerMeterCredit({
+				customer_id: metered.id,
+				meter_id: meter.id,
+				amount: 40,
+			});
+			const partlyCovered = await app.waitFor(
+				read,
+				(answer) => answer.json.data[0]?.measured_usage === 100,
+			);
+
+			const usage = (amounts: {
+				measured: number;
+				available: number;
+				billable: number;
+			}): PortalMeterUsage => ({
+				object: "meter_usage",
+				meter_id: meter.id,
+				meter_name: meter.name,
+				subscription_id: subscription.id,
+				period_start: subscription.current_period_start,
+				period_end: subscription.current_period_end,
+				measured_usage: amounts.measured,
+				available_credits: amounts.available,
+				billable_usage: amounts.billable,
+			});
+			await app.context.internalAdapter.insertCustomerMeterCredit({
+				customer_id: metered.id,
+				meter_id: meter.id,
+				amount: 100,
+			});
+			const covered = await read();
+
+			expect(quiet.json.data).toEqual([
+				usage({ measured: 0, available: 0, billable: 0 }),
+			]);
+			expect(partlyCovered.json.data).toEqual([
+				usage({ measured: 100, available: 0, billable: 60 }),
+			]);
+			expect(covered.json.data).toEqual([
+				usage({ measured: 100, available: 40, billable: 0 }),
+			]);
 		}, 120_000);
 	},
 );
