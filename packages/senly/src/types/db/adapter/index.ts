@@ -59,6 +59,7 @@ export type DBAdapter<Options extends SenlyOptions = SenlyOptions> = {
 		sortBy?: { field: string; direction: "asc" | "desc" };
 		offset?: number;
 		lock?: "share" | "update";
+		select?: string[];
 	}) => Promise<ModelMap[M]["select"][]>;
 
 	update: <M extends ModelName>(data: {

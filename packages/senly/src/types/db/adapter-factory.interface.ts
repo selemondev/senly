@@ -99,7 +99,15 @@ export const createAdapterFactory =
 				});
 			},
 
-			findMany: async ({ model, where, limit = 100, sortBy, offset, lock }) => {
+			findMany: async ({
+				model,
+				where,
+				limit = 100,
+				sortBy,
+				offset,
+				lock,
+				select,
+			}) => {
 				return adapterInstance.findMany({
 					model,
 					where: where ? normalizeWhere(where) : undefined,
@@ -107,6 +115,7 @@ export const createAdapterFactory =
 					sortBy,
 					offset,
 					lock,
+					select,
 				});
 			},
 
