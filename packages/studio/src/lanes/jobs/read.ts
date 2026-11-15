@@ -128,6 +128,28 @@ const typeOf = (data: unknown): string | null =>
 		? data.type
 		: null;
 
+const CLOCK_KEY = /^test_?clock(_?id)?$/i;
+const CLOCK_ID_PREFIX = "clock_";
+const CLOCK_SCAN_DEPTH = 8;
+
+const testClockIdOf = (data: unknown, depth = 0): string | null => {
+	if (typeof data !== "object" || data === null || depth > CLOCK_SCAN_DEPTH) {
+		return null;
+	}
+	for (const [key, value] of Object.entries(data)) {
+		if (CLOCK_KEY.test(key) && typeof value === "string" && value !== "") {
+			return value.startsWith(CLOCK_ID_PREFIX)
+				? value
+				: `${CLOCK_ID_PREFIX}${value}`;
+		}
+	}
+	for (const value of Object.values(data)) {
+		const found = testClockIdOf(value, depth + 1);
+		if (found !== null) return found;
+	}
+	return null;
+};
+
 const toRunRow = (queue: string, job: JobLike, state: JobState): RunRow => ({
 	queue,
 	id: job.id ?? "",
@@ -144,6 +166,10 @@ const toRunRow = (queue: string, job: JobLike, state: JobState): RunRow => ({
 	attemptsMade: job.attemptsMade,
 	failedReason: job.failedReason || null,
 	repeatJobKey: job.repeatJobKey ?? null,
+	maxAttempts: numberOpt(job, "attempts"),
+	runAt: isoOrNull(runAtOf(job) ?? undefined),
+	testClockId: testClockIdOf(job.data),
+	data: job.data,
 });
 
 const numberOpt = (job: JobLike, key: string): number | null => {
@@ -213,7 +239,6 @@ export const readJobDetail = async (
 		jobsQueue.queue.getJobLogs(ref.id, 0, 0),
 	]);
 	const delay = delayOf(job);
-	const runAt = runAtOf(job);
 	const priority = numberOpt(job, "priority");
 	const options: Record<string, unknown> = Object.fromEntries(
 		Object.entries(job.opts),
@@ -231,12 +256,9 @@ export const readJobDetail = async (
 	return {
 		...toRunRow(jobsQueue.queue.name, job, normalizeState(state)),
 		id: job.id ?? ref.id,
-		data: job.data,
 		returnValue: job.returnvalue ?? null,
 		stacktrace: job.stacktrace ?? [],
-		maxAttempts: numberOpt(job, "attempts"),
 		progress: job.progress ?? null,
-		runAt: runAt === null ? null : iso(runAt),
 		waitMs,
 		priority: priority === null || priority === 0 ? null : Math.trunc(priority),
 		delayMs: delay > 0 ? Math.trunc(delay) : null,

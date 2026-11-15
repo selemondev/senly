@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
 	failureMessageOf,
 	paymentErrorOf,
+	providerCodeOf,
 	receiptNumberOf,
 	toPaymentIntentSummary,
 	toRefundSummary,
@@ -63,6 +64,15 @@ describe("receiptNumberOf", () => {
 		expect(receiptNumberOf({ provider_receipt_number: "" })).toBeNull();
 		expect(receiptNumberOf(null)).toBeNull();
 		expect(receiptNumberOf("Q2Z7NH")).toBeNull();
+	});
+});
+
+describe("providerCodeOf", () => {
+	it("reads the Daraja result code stored in last_error.provider_code", () => {
+		expect(providerCodeOf(storedError)).toBe("1");
+		expect(providerCodeOf({ provider_code: "" })).toBeNull();
+		expect(providerCodeOf({ code: "provider_declined" })).toBeNull();
+		expect(providerCodeOf(null)).toBeNull();
 	});
 });
 
@@ -145,11 +155,17 @@ describe("paymentErrorOf", () => {
 
 describe("toPaymentIntentSummary", () => {
 	it("carries the phone, receipt, failure and the customer's name", () => {
-		expect(toPaymentIntentSummary(intent, "Amina Achieng")).toMatchObject({
+		expect(
+			toPaymentIntentSummary(intent, "Amina Achieng", "received"),
+		).toMatchObject({
 			phoneNumber: "+254715343819",
 			receiptNumber: "Q2Z7NH",
+			checkoutRequestId: "ws_CO_2600811",
+			callback: "received",
+			invoiceId: null,
 			failureCode: null,
 			failureMessage: null,
+			providerCode: null,
 			customerName: "Amina Achieng",
 			description: "Payment for order ACME-1001",
 		});
@@ -160,9 +176,11 @@ describe("toPaymentIntentSummary", () => {
 			toPaymentIntentSummary(
 				{ ...intent, status: "FAILED", last_error: storedError },
 				null,
+				"none",
 			),
 		).toMatchObject({
 			failureCode: "insufficient_funds",
+			providerCode: "1",
 			failureMessage: storedError.message,
 		});
 	});
@@ -231,9 +249,23 @@ describe("toTransactionSummary", () => {
 			created_at: 1_767_600_060,
 			updated_at: null,
 		};
-		expect(toTransactionSummary(transaction, null)).toMatchObject({
+		expect(
+			toTransactionSummary(transaction, null, {
+				failureCode: null,
+				failureMessage: null,
+				providerCode: null,
+				channel: "stk_push",
+				phoneNumber: "+254715343819",
+				receiptNumber: "Q2Z7NH",
+				invoiceId: null,
+				invoiceNumber: null,
+				callbackId: null,
+			}),
+		).toMatchObject({
 			providerReference: "DAR700013",
 			customerName: null,
+			channel: "stk_push",
+			receiptNumber: "Q2Z7NH",
 		});
 	});
 });

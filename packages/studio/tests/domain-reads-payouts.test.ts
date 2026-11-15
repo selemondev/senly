@@ -45,12 +45,19 @@ const contextOver = (
 		first_name: string | null;
 		last_name: string | null;
 	}> = [],
+	callbacks: Array<{
+		provider_reference: string | null;
+		outcome_code: string | null;
+	}> = [],
 ) => {
 	const calls: unknown[] = [];
 	const customerReads: string[][] = [];
 	const ctx = {
 		adapter: {
 			findMany: async (data: unknown) => {
+				if ((data as { model: string }).model === "provider_callbacks") {
+					return callbacks;
+				}
 				calls.push(data);
 				if ((data as { model: string }).model === "customers") return customers;
 				const { limit, sortBy } = data as {
@@ -194,6 +201,66 @@ describe("readPayouts", () => {
 		]);
 	});
 
+	it("carries the Daraja result code and text of a failed payout", async () => {
+		const { ctx } = contextOver([
+			row(1, {
+				status: "FAILED",
+				last_error: {
+					code: "provider_declined",
+					message: "The subscriber has insufficient funds.",
+					provider_code: "2001",
+				},
+			}),
+		]);
+
+		const [payout] = (await readPayouts(ctx, { limit: 25 })).data;
+
+		expect(payout).toMatchObject({
+			providerCode: "2001",
+			failureMessage: "The subscriber has insufficient funds.",
+		});
+	});
+
+	it("reports which callback a payout has received", async () => {
+		const { ctx } = contextOver(
+			[
+				row(1, { status: "SUCCEEDED" }),
+				row(2, { status: "PROCESSING" }),
+				row(3, { status: "SUCCEEDED" }),
+			],
+			[],
+			[
+				{ provider_reference: "orig-1", outcome_code: null },
+				{ provider_reference: "orig-2", outcome_code: "timeout" },
+			],
+		);
+
+		const list = await readPayouts(ctx, { limit: 25 });
+
+		expect(
+			Object.fromEntries(
+				list.data.map((payout) => [payout.id, payout.callback]),
+			),
+		).toEqual({
+			[`po_${uuid(1)}`]: "result",
+			[`po_${uuid(2)}`]: "timeout",
+			[`po_${uuid(3)}`]: "none",
+		});
+	});
+
+	it("searches the receipt and conversation ids of a payout", async () => {
+		const { ctx, calls } = contextOver([row(1)]);
+
+		await readPayouts(ctx, { limit: 25, search: "UK12ABC345" });
+
+		const where = (calls[0] as { where: Array<{ field: string }> }).where;
+		expect(where.map((clause) => clause.field)).toEqual([
+			"provider_reference",
+			"conversation_id",
+			"originator_conversation_id",
+		]);
+	});
+
 	it("reports another page when more payouts exist than the limit", async () => {
 		const { ctx } = contextOver([row(1), row(2), row(3)]);
 
@@ -249,6 +316,35 @@ describe("readPayoutDetail", () => {
 			action: "Top up the B2C account",
 		});
 		expect(payout.error?.customerMessage).toBe(null);
+	});
+
+	it("lists the callbacks that carry the payout's originator conversation id", async () => {
+		const received = {
+			id: uuid(601),
+			kind: "b2c_result",
+			outcome: "processed",
+			outcome_code: null,
+			result_code: "0",
+			provider: "DARAJA",
+			amount: 150_000,
+			provider_reference: "orig-5",
+			payment_intent_id: null,
+			created_at: new Date("2026-11-13T12:04:00.000Z"),
+		};
+		const { ctx } = contextOver([row(5)], [], [received]);
+
+		const { callbacks } = await readPayoutDetail(ctx, `po_${uuid(5)}`);
+
+		expect(callbacks).toEqual([
+			expect.objectContaining({
+				id: `pcb_${uuid(601)}`,
+				kind: "b2c_result",
+				outcome: "processed",
+				resultCode: "0",
+				providerReference: "orig-5",
+				createdAt: "2026-11-13T12:04:00.000Z",
+			}),
+		]);
 	});
 
 	it("rejects an id that is not a payout id without reading", async () => {

@@ -26,6 +26,7 @@ import {
 	DOMAIN_LIST_LIMIT_MAX,
 	eventIdSchema,
 	invoiceIdSchema,
+	METER_EVENT_SCAN,
 	meterIdSchema,
 	subscriptionIdSchema,
 	subscriptionStatusSchema,
@@ -44,6 +45,7 @@ import {
 	usageAlertThresholdSchema,
 	webhookDeliveryIdSchema,
 	webhookEndpointIdSchema,
+	refundIdSchema,
 	refundReviewSchema,
 } from "./contract";
 import type {
@@ -66,7 +68,16 @@ import type {
 	CheckoutSessionStatus,
 	CheckoutSessionSummary,
 	CreditNoteDetail,
+	CorrelationField,
+	CorrelationHit,
+	CorrelationSearch,
+	CorrelationSearchQuery,
 	CreditNoteList,
+	CreditNoteListRow,
+	InvoiceListRow,
+	SubscriptionListRow,
+	TestClockRef,
+	PaymentIntentStatus,
 	CreditNoteListQuery,
 	CreditNoteOutcome,
 	CreditNoteReason,
@@ -92,6 +103,7 @@ import type {
 	DiscountDetail,
 	DiscountFull,
 	DiscountList,
+	DiscountListRow,
 	DiscountListQuery,
 	DiscountRedemption,
 	DiscountSummary,
@@ -112,12 +124,16 @@ import type {
 	InvoiceSummary,
 	LedgerEntry,
 	MeterDetail,
+	MeterEvent,
+	MeterEventStatus,
+	MeterRow,
 	MeterList,
 	MeterListQuery,
 	MeterSummary,
 	PaymentError,
 	PaymentErrorAgent,
 	PaymentIntentDetail,
+	PaymentIntentCallback,
 	PaymentIntentList,
 	PaymentIntentListQuery,
 	PaymentIntentReconciliation,
@@ -129,18 +145,22 @@ import type {
 	PaymentMethodSummary,
 	PaymentLinkLineItem,
 	PaymentLinkList,
+	PaymentLinkListRow,
 	PaymentLinkListQuery,
 	PaymentLinkSummary,
 	PayoutDetail,
+	PayoutCallback,
 	PayoutList,
 	PayoutListQuery,
 	PayoutNotice,
 	PayoutStatus,
 	PayoutSummary,
+	PriceCheckoutSession,
 	PriceDetail,
 	PriceFull,
 	PriceList,
 	PriceListQuery,
+	PriceCatalogRow,
 	PriceListRow,
 	PriceSummary,
 	PriceTier,
@@ -154,13 +174,16 @@ import type {
 	ProviderCallbackKind,
 	ProviderCallbackList,
 	ProviderCallbackListQuery,
+	ProviderCallbackListRow,
 	ProviderCallbackOutcome,
 	ProviderCallbackSummary,
 	ReceiptDetail,
 	ReceiptList,
 	ReceiptListQuery,
 	ReceiptMatch,
+	ReceiptMatchReason,
 	ReceiptSummary,
+	RefundDetail,
 	RefundSummary,
 	SeatSummary,
 	SubscriptionDetail,
@@ -175,9 +198,12 @@ import type {
 	TransactionDetail,
 	TransactionList,
 	TransactionListQuery,
+	TransactionChannel,
 	TransactionSummary,
 	UsageEventList,
 	UsageEventListQuery,
+	UsageEventRow,
+	UsageEventStatus,
 	UsageEventSummary,
 	WebhookDeliveryDetail,
 	WebhookEndpointDetail,
@@ -189,6 +215,10 @@ import type {
 	GithubRepositoryList,
 } from "./contract";
 import { StudioDomainError, toGithubRepositoriesDomainError } from "./errors";
+import {
+	clockSubscriptions,
+	readTestClockAdvances,
+} from "./read-clock-schedule";
 
 export type CountableModel =
 	| "customers"
@@ -198,7 +228,13 @@ export type CountableModel =
 	| "subscriptions"
 	| "invoices"
 	| "payment_intents"
-	| "webhook_deliveries";
+	| "webhook_deliveries"
+	| "transactions"
+	| "credit_notes"
+	| "payouts"
+	| "payment_methods"
+	| "benefit_grants"
+	| "events";
 
 export type DomainWhere = {
 	field: string;
@@ -293,6 +329,7 @@ export type SdkUsageEvent = {
 	idempotency_key: string;
 	timestamp: number;
 	created_at: number;
+	canceled_at?: number | null;
 };
 
 export type UsageEventFilter = {
@@ -521,6 +558,8 @@ export type SdkDiscount = {
 type SdkDiscountRedemption = {
 	id: string;
 	customer_id: string;
+	invoice_id: string | null;
+	subscription_id: string | null;
 	discount_amount: number;
 	created_at: number;
 };
@@ -615,6 +654,22 @@ type CustomerRow = {
 	last_name: string | null;
 	external_id: string | null;
 	created_at: Date;
+	metadata?: unknown;
+	test_clock_id?: string | null;
+	account_reference?: string | null;
+};
+
+type InvoiceListExtrasRow = {
+	id: string;
+	number: string | null;
+	status: string;
+	subscription_id: string | null;
+	billing_reason: string | null;
+	attempt_count: number;
+	next_payment_attempt: Date | null;
+	payment_intent_id: string | null;
+	test_clock_id: string | null;
+	created_at: Date;
 };
 
 export type LedgerEntryRow = {
@@ -679,6 +734,30 @@ export type PaymentReceiptRow = {
 	payment_intent_id: string | null;
 	transaction_record_id: string | null;
 	raw_payload: unknown;
+	created_at: Date;
+	updated_at: Date;
+};
+
+export type RefundRow = {
+	id: string;
+	payment_intent_id: string;
+	transaction_id: string | null;
+	customer_id: string;
+	amount: number;
+	from_balance: boolean;
+	currency: string;
+	reason: string;
+	status: string;
+	provider_reference: string | null;
+	provider_metadata: unknown;
+	idempotency_key: string | null;
+	last_error: unknown;
+	description: string | null;
+	metadata: unknown;
+	succeeded_at: Date | null;
+	failed_at: Date | null;
+	canceled_at: Date | null;
+	test_clock_id: string | null;
 	created_at: Date;
 	updated_at: Date;
 };
@@ -756,9 +835,16 @@ type CreditNoteRefundRow = {
 	status: string;
 	amount: number;
 	currency: string;
+	transaction_id?: string | null;
 };
 
 type InvoiceNumberRow = { id: string; number: string | null };
+
+type InvoiceRawRow = {
+	metadata: unknown;
+	test_clock_id: string | null;
+	updated_at: Date | null;
+};
 
 export type InvoiceDunningRow = {
 	id: string;
@@ -897,6 +983,8 @@ type PriceRow = {
 	active: boolean;
 	archived_at: Date | null;
 	created_at: Date;
+	meter_id: string | null;
+	trial_period_days: number | null;
 };
 
 export type PaymentLinkRow = {
@@ -915,12 +1003,28 @@ type SubscriptionSnapshotRow = {
 	id: string;
 	customer_id: string;
 	status: string;
+	current_period_end?: Date | null;
+	trial_end?: Date | null;
 	created_at: Date;
+	test_clock_id?: string | null;
+	updated_at?: Date | null;
+	metadata?: unknown;
+	discount_id?: string | null;
+	additional_discount_ids?: unknown;
+	payment_method_id?: string | null;
+};
+type MeterRollupRow = {
+	event_count: unknown;
+	value_sum: unknown;
+	max_value: unknown;
+	last_value: unknown;
+	last_timestamp: Date | null;
 };
 type SubscriptionItemRow = {
 	id: string;
 	subscription_id: string;
 	price_id: string;
+	quantity: number;
 	created_at: Date;
 };
 
@@ -1015,13 +1119,32 @@ export type DomainContext = {
 			limit?: number;
 			sortBy?: { field: string; direction: "asc" | "desc" };
 		}): Promise<Array<Partial<LicenseKeyRow>>>;
+		findMany(data: {
+			model: "checkout_session_line_items";
+			where?: DomainWhere[];
+			limit?: number;
+			sortBy?: { field: string; direction: "asc" | "desc" };
+		}): Promise<
+			Array<
+				Partial<{
+					id: number;
+					session_id: string;
+					price_id: string;
+					quantity: number;
+				}>
+			>
+		>;
 		countBy(data: {
-			model: "prices" | "webhook_deliveries" | "benefit_grants";
+			model:
+				| "prices"
+				| "webhook_deliveries"
+				| "benefit_grants"
+				| "usage_events";
 			groupBy: string;
 			where?: DomainWhere[];
 		}): Promise<Array<{ key: string | number; count: number }>>;
 		sumBy(data: {
-			model: "transactions";
+			model: "transactions" | "invoices";
 			groupBy: string;
 			field: string;
 			where?: DomainWhere[];
@@ -1033,11 +1156,60 @@ export type DomainContext = {
 			sortBy?: { field: string; direction: "asc" | "desc" };
 		}): Promise<Array<Partial<SubscriptionSnapshotRow>>>;
 		findMany(data: {
+			model: "meter_usage_rollups";
+			where?: DomainWhere[];
+			limit?: number;
+			sortBy?: { field: string; direction: "asc" | "desc" };
+		}): Promise<Array<Partial<MeterRollupRow>>>;
+		findMany(data: {
 			model: "subscription_items";
 			where?: DomainWhere[];
 			limit?: number;
 			sortBy?: { field: string; direction: "asc" | "desc" };
 		}): Promise<Array<Partial<SubscriptionItemRow>>>;
+		findMany(data: {
+			model: "test_clocks";
+			where?: DomainWhere[];
+			limit?: number;
+			sortBy?: { field: string; direction: "asc" | "desc" };
+		}): Promise<Array<Partial<{ id: string; name: string }>>>;
+		findMany(data: {
+			model: "payment_intents";
+			where?: DomainWhere[];
+			limit?: number;
+			sortBy?: { field: string; direction: "asc" | "desc" };
+		}): Promise<
+			Array<Partial<{ id: string; status: string; created_at: Date }>>
+		>;
+		findMany(data: {
+			model: "invoices";
+			where?: DomainWhere[];
+			limit?: number;
+			sortBy?: { field: string; direction: "asc" | "desc" };
+		}): Promise<Array<Partial<InvoiceListExtrasRow>>>;
+		findMany(data: {
+			model: "refunds";
+			where?: DomainWhere[];
+			limit?: number;
+			sortBy?: { field: string; direction: "asc" | "desc" };
+		}): Promise<Array<Partial<RefundRow>>>;
+		findMany(data: {
+			model: "checkout_sessions";
+			where?: DomainWhere[];
+			limit?: number;
+			sortBy?: { field: string; direction: "asc" | "desc" };
+		}): Promise<
+			Array<
+				Partial<{
+					id: string;
+					status: string;
+					payment_link_id: string;
+					customer_id: string;
+					payment_intent_id: string | null;
+					created_at: Date;
+				}>
+			>
+		>;
 		findMany(data: {
 			model:
 				| "invoices"
@@ -1074,6 +1246,22 @@ export type DomainContext = {
 			limit?: number;
 			sortBy?: { field: string; direction: "asc" | "desc" };
 		}): Promise<Array<Partial<{ id: string; name: string }>>>;
+		findMany(data: {
+			model: "usage_events";
+			where?: DomainWhere[];
+			limit?: number;
+			sortBy?: { field: string; direction: "asc" | "desc" };
+		}): Promise<
+			Array<
+				Partial<{
+					id: string;
+					name: string;
+					properties: unknown;
+					created_at: Date;
+					canceled_at: Date | null;
+				}>
+			>
+		>;
 		findMany(data: {
 			model: "email_deliveries";
 			where?: DomainWhere[];
@@ -1133,6 +1321,12 @@ export type DomainContext = {
 		): Promise<SdkPaymentIntentFull | null>;
 		findTransactionById(
 			transactionId: string,
+		): Promise<SdkTransactionFull | null>;
+		findPaymentIntentByProviderTransactionId(
+			providerTransactionId: string,
+		): Promise<SdkPaymentIntentFull | null>;
+		findTransactionByProviderReference(
+			reference: string,
 		): Promise<SdkTransactionFull | null>;
 		listTransactions(
 			limit?: number,
@@ -1266,6 +1460,7 @@ const STATUS = {
 	activeSubscription: "ACTIVE",
 	openInvoice: "OPEN",
 	failedWebhook: "FAILED",
+	retryingWebhook: "RETRYING",
 } as const;
 
 const isoFromUnix = (seconds: number): string =>
@@ -1391,6 +1586,22 @@ const failureCodeOf = (lastError: unknown): string | null => {
 	return parsed.success ? parsed.data.code : null;
 };
 
+const lastErrorProviderCodeSchema = z.object({ provider_code: visibleText });
+
+export const providerCodeOf = (lastError: unknown): string | null => {
+	const parsed = lastErrorProviderCodeSchema.safeParse(lastError);
+	return parsed.success ? parsed.data.provider_code : null;
+};
+
+const checkoutRequestMetadataSchema = z.object({
+	checkout_request_id: visibleText,
+});
+
+const checkoutRequestIdOf = (providerMetadata: unknown): string | null => {
+	const parsed = checkoutRequestMetadataSchema.safeParse(providerMetadata);
+	return parsed.success ? parsed.data.checkout_request_id : null;
+};
+
 const storedReconciliationSchema = z.object({
 	reconciliation: z.object({
 		receipt_number: z.string(),
@@ -1420,6 +1631,7 @@ const reconciliationOf = (
 export const toPaymentIntentSummary = (
 	intent: SdkPaymentIntentFull,
 	customerName: string | null,
+	callback: PaymentIntentCallback,
 ): PaymentIntentSummary => ({
 	id: intent.id,
 	status: intent.status as PaymentIntentSummary["status"],
@@ -1432,14 +1644,35 @@ export const toPaymentIntentSummary = (
 	receiptNumber: receiptNumberOf(intent.provider_metadata),
 	failureCode: failureCodeOf(intent.last_error),
 	failureMessage: failureMessageOf(intent.last_error),
+	providerCode: providerCodeOf(intent.last_error),
+	checkoutRequestId:
+		checkoutRequestIdOf(intent.provider_metadata) ??
+		intent.provider_transaction_id,
+	callback,
+	invoiceId: intent.invoice_id,
+	subscriptionId: intent.subscription_id,
 	needsReconciliation: reconciliationOf(intent.provider_metadata) !== null,
 	description: intent.description,
 	createdAt: isoFromUnix(intent.created_at),
 });
 
+export type TransactionFacts = Pick<
+	TransactionSummary,
+	| "failureCode"
+	| "failureMessage"
+	| "providerCode"
+	| "channel"
+	| "phoneNumber"
+	| "receiptNumber"
+	| "invoiceId"
+	| "invoiceNumber"
+	| "callbackId"
+>;
+
 export const toTransactionSummary = (
 	transaction: SdkTransactionFull,
 	customerName: string | null,
+	facts: TransactionFacts,
 ): TransactionSummary => ({
 	id: transaction.id,
 	type: transaction.type as TransactionSummary["type"],
@@ -1451,6 +1684,7 @@ export const toTransactionSummary = (
 	currency: TRANSACTION_CURRENCY,
 	provider: transaction.payment_provider,
 	providerReference: transaction.provider_reference,
+	...facts,
 	description: transaction.description,
 	createdAt: isoFromUnix(transaction.created_at),
 });
@@ -1676,9 +1910,13 @@ const toDiscountFull = (discount: SdkDiscount, now: Date): DiscountFull => ({
 
 const toDiscountRedemption = (
 	redemption: SdkDiscountRedemption,
+	customerName: string | null,
 ): DiscountRedemption => ({
 	id: redemption.id,
 	customerId: redemption.customer_id,
+	customerName,
+	invoiceId: redemption.invoice_id,
+	subscriptionId: redemption.subscription_id,
 	discountAmount: redemption.discount_amount,
 	createdAt: isoFromUnix(redemption.created_at),
 });
@@ -1902,7 +2140,9 @@ export const customerMatchesTerm = (
 		.split(/\s+/)
 		.filter((word) => word !== "")
 		.every((word) => {
-			const phoneWord = word.startsWith("+") ? word.slice(1) : word;
+			const phoneWord = word.startsWith("+")
+				? word.slice(1)
+				: word.replace(/^0([17]\d{2,})$/, "254$1");
 			return (
 				includesTerm(row.email, word) ||
 				includesTerm(row.phone_number, phoneWord) ||
@@ -2020,6 +2260,9 @@ export const readCustomerDetail = async (
 		paymentMethods,
 		benefitGrants,
 		usageAlerts,
+		figures,
+		creditNotes,
+		payouts,
 	] = await Promise.all([
 		ctx.internalAdapter.listSubscriptions(
 			CUSTOMER_DETAIL_RELATED_LIMIT,
@@ -2063,6 +2306,15 @@ export const readCustomerDetail = async (
 			customer.id.slice(CUSTOMER_ID_PREFIX.length),
 		),
 		readCustomerUsageAlerts(ctx, customer.id.slice(CUSTOMER_ID_PREFIX.length)),
+		readCustomerFigures(ctx, customer.id),
+		readCreditNotes(ctx, {
+			limit: CUSTOMER_DETAIL_RELATED_LIMIT,
+			customer: customer.id,
+		}),
+		readPayouts(ctx, {
+			limit: CUSTOMER_DETAIL_RELATED_LIMIT,
+			customer: customer.id,
+		}),
 	]);
 	const testClock =
 		customer.test_clock_id === null || customer.test_clock_id === undefined
@@ -2084,7 +2336,120 @@ export const readCustomerDetail = async (
 		paymentMethods,
 		benefitGrants,
 		usageAlerts,
+		...figures,
+		creditNotes: creditNotes.data,
+		payouts: payouts.data,
 		testClock,
+	};
+};
+
+const CUSTOMER_LIVE_SUBSCRIPTION_STATUSES = ["ACTIVE", "TRIALING"];
+
+const readCustomerFigures = async (
+	ctx: DomainContext,
+	customerId: string,
+): Promise<Pick<CustomerDetail, "summary" | "counts">> => {
+	const customerUuid = customerId.slice(CUSTOMER_ID_PREFIX.length);
+	const owned: DomainWhere = { field: "customer_id", value: customerUuid };
+	const [
+		paid,
+		owed,
+		lastPayment,
+		activeSubscriptions,
+		subscriptions,
+		invoices,
+		paymentIntents,
+		transactions,
+		creditNotes,
+		payouts,
+		paymentMethods,
+		benefitGrants,
+		events,
+	] = await Promise.all([
+		ctx.adapter.sumBy({
+			model: "transactions",
+			groupBy: "customer_id",
+			field: "amount",
+			where: [
+				owned,
+				{ field: "status", value: PAID_TRANSACTION.status },
+				{ field: "type", value: PAID_TRANSACTION.type },
+			],
+		}),
+		ctx.adapter.sumBy({
+			model: "invoices",
+			groupBy: "customer_id",
+			field: "amount_due",
+			where: [owned, { field: "status", value: "OPEN" }],
+		}),
+		ctx.internalAdapter.listTransactions(1, undefined, undefined, {
+			customer_id: customerId,
+			status: PAID_TRANSACTION.status,
+			type: PAID_TRANSACTION.type,
+		}),
+		ctx.adapter.count({
+			model: "subscriptions",
+			where: [
+				owned,
+				{
+					field: "status",
+					value: CUSTOMER_LIVE_SUBSCRIPTION_STATUSES,
+					operator: "in",
+				},
+			],
+		}),
+		ctx.adapter.count({ model: "subscriptions", where: [owned] }),
+		ctx.adapter.count({ model: "invoices", where: [owned] }),
+		ctx.adapter.count({ model: "payment_intents", where: [owned] }),
+		ctx.adapter.count({ model: "transactions", where: [owned] }),
+		ctx.adapter.count({ model: "credit_notes", where: [owned] }),
+		ctx.adapter.count({ model: "payouts", where: [owned] }),
+		ctx.adapter.count({
+			model: "payment_methods",
+			where: [owned, ...LIVE_PAYMENT_METHODS],
+		}),
+		ctx.adapter.count({ model: "benefit_grants", where: [owned] }),
+		ctx.adapter.count({
+			model: "events",
+			where: [
+				{ field: "object_type", value: "customer" },
+				{ field: "object_id", value: customerUuid },
+			],
+		}),
+	]);
+	const [payment] = lastPayment.data;
+	return {
+		summary: {
+			totalPaid: {
+				amount: Number(paid[0]?.sum ?? 0),
+				currency: TRANSACTION_CURRENCY,
+			},
+			amountOwed: {
+				amount: Number(owed[0]?.sum ?? 0),
+				currency: TRANSACTION_CURRENCY,
+			},
+			activeSubscriptions,
+			lastPayment:
+				payment === undefined
+					? null
+					: {
+							transactionId: payment.id,
+							amount: payment.amount,
+							currency: TRANSACTION_CURRENCY,
+							at: isoFromUnix(payment.created_at),
+						},
+		},
+		counts: {
+			subscriptions,
+			invoices,
+			paymentIntents,
+			transactions,
+			creditNotes,
+			payouts,
+			paymentMethods,
+			benefitGrants,
+			events,
+		},
 	};
 };
 
@@ -2344,10 +2709,21 @@ export const readPaymentIntentDetail = async (
 	const newestTransactions = [...transactions]
 		.sort((a, b) => b.created_at - a.created_at)
 		.slice(0, DETAIL_RELATED_LIMIT);
-	const [[summary], transactionSummaries] = await Promise.all([
-		toPaymentIntentSummaries(ctx, [intent]),
-		toTransactionSummaries(ctx, newestTransactions),
-	]);
+	const [[summary], transactionSummaries, invoice, [session]] =
+		await Promise.all([
+			toPaymentIntentSummaries(ctx, [intent]),
+			toTransactionSummaries(ctx, newestTransactions),
+			intent.invoice_id === null
+				? null
+				: ctx.internalAdapter.findInvoiceById(
+						intent.invoice_id.slice(INVOICE_ID_PREFIX.length),
+					),
+			ctx.adapter.findMany({
+				model: "checkout_sessions",
+				where: [{ field: "payment_intent_id", value: physicalId }],
+				limit: 1,
+			}),
+		]);
 	if (summary === undefined) {
 		throw new Error("a payment intent mapped to no summary");
 	}
@@ -2355,8 +2731,6 @@ export const readPaymentIntentDetail = async (
 	return {
 		intent: {
 			...summary,
-			subscriptionId: intent.subscription_id,
-			invoiceId: intent.invoice_id,
 			reconciliation: reconciliationOf(intent.provider_metadata),
 			providerTransactionId: intent.provider_transaction_id,
 			providerMetadata: intent.provider_metadata,
@@ -2377,6 +2751,87 @@ export const readPaymentIntentDetail = async (
 			.slice(0, DETAIL_RELATED_LIMIT)
 			.map(toRefundSummary),
 		paybillReceiptId,
+		callbacks: (callbackRows as ProviderCallbackRow[]).map(
+			toProviderCallbackSummary,
+		),
+		invoice:
+			invoice === null
+				? null
+				: { status: invoice.status, paidAt: isoOrNull(invoice.paid_at) },
+		checkoutSessionId:
+			session?.id === undefined
+				? null
+				: `${CHECKOUT_SESSION_ID_PREFIX}${session.id}`,
+	};
+};
+
+export const readRefundDetail = async (
+	ctx: DomainContext,
+	refundId: string,
+): Promise<RefundDetail> => {
+	if (!refundIdSchema.safeParse(refundId).success) {
+		throw new StudioDomainError(
+			"unknown_refund",
+			`"${refundId}" is not a refund id.`,
+		);
+	}
+	const physicalId = refundId.slice(REFUND_ID_PREFIX.length);
+	const [found] = await ctx.adapter.findMany({
+		model: "refunds",
+		where: [{ field: "id", value: physicalId }],
+		limit: 1,
+	});
+	if (found === undefined) {
+		throw new StudioDomainError(
+			"unknown_refund",
+			`no refund "${refundId}" on this instance.`,
+		);
+	}
+	const row = found as RefundRow;
+	const customerId = `${CUSTOMER_ID_PREFIX}${row.customer_id}`;
+	const [names, events, callbackRows] = await Promise.all([
+		readCustomerNames(ctx, [customerId]),
+		ctx.internalAdapter.listEvents(DETAIL_RELATED_LIMIT, undefined, undefined, {
+			object_type: "refund",
+			object_id: physicalId,
+		}),
+		ctx.adapter.findMany({
+			model: "provider_callbacks",
+			where: [{ field: "refund_id", value: physicalId }],
+			limit: DETAIL_RELATED_LIMIT,
+			sortBy: { field: "id", direction: "desc" },
+		}),
+	]);
+	return {
+		refund: {
+			id: refundId,
+			paymentIntentId: `${INTENT_ID_PREFIX}${row.payment_intent_id}`,
+			status: row.status,
+			amount: Number(row.amount),
+			currency: row.currency,
+			reason: row.reason,
+			error: paymentErrorOf(row.last_error),
+			review: refundReviewOf(row.provider_metadata),
+			createdAt: isoFromUnix(unixFromDate(row.created_at)),
+			customerId,
+			customerName: names.get(customerId) ?? null,
+			transactionId: prefixedOrNull(TRANSACTION_ID_PREFIX, row.transaction_id),
+			fromBalance: row.from_balance,
+			providerReference: row.provider_reference,
+			providerMetadata: row.provider_metadata ?? null,
+			idempotencyKey: row.idempotency_key,
+			description: row.description,
+			metadata: row.metadata ?? null,
+			testClockId:
+				row.test_clock_id === null
+					? null
+					: `${CLOCK_ID_PREFIX}${row.test_clock_id}`,
+			succeededAt: dateOrNull(row.succeeded_at),
+			failedAt: dateOrNull(row.failed_at),
+			canceledAt: dateOrNull(row.canceled_at),
+			updatedAt: isoFromUnix(unixFromDate(row.updated_at)),
+		},
+		events: events.data.map(toEventSummary),
 		callbacks: (callbackRows as ProviderCallbackRow[]).map(
 			toProviderCallbackSummary,
 		),
@@ -2580,11 +3035,150 @@ const receiptSearchClauses = (term: string): DomainWhere[] => {
 	}));
 };
 
+type ReceiptLinks = Pick<
+	ReceiptSummary,
+	| "customerId"
+	| "customerName"
+	| "matchReason"
+	| "unappliedAmount"
+	| "callbackId"
+>;
+
+const NO_RECEIPT_LINKS: ReceiptLinks = {
+	customerId: null,
+	customerName: null,
+	matchReason: null,
+	unappliedAmount: 0,
+	callbackId: null,
+};
+
+type ReceiptOwnerRow = { id: string; customer_id: string };
+type ReceiptReferenceRow = { number: string | null };
+type ReceiptSurplusRow = { payment_receipt_id: string | null; amount: number };
+
+const receiptMatchReasonOf = (
+	row: PaymentReceiptRow,
+	match: ReceiptMatch,
+	invoiceNumbers: ReadonlySet<string>,
+): ReceiptMatchReason | null => {
+	if (match === "unverified") return "unverified";
+	if (match !== "unmatched") return null;
+	return invoiceNumbers.has(row.payment_reference)
+		? "invoice_not_applied"
+		: "unknown_account";
+};
+
+const readReceiptLinks = async (
+	ctx: DomainContext,
+	rows: PaymentReceiptRow[],
+	fundingIntentIds: ReadonlySet<string>,
+): Promise<Map<string, ReceiptLinks>> => {
+	const invoiceIds = uniqueIds(rows.map((row) => row.matched_invoice_id));
+	const intentIds = uniqueIds(
+		rows.map((row) =>
+			row.matched_invoice_id === null ? row.payment_intent_id : null,
+		),
+	);
+	const references = uniqueIds(
+		rows.map((row) =>
+			row.matched_invoice_id === null && row.payment_intent_id === null
+				? row.payment_reference
+				: null,
+		),
+	);
+	const receiptIds = rows.map((row) => row.id);
+	const [invoices, intents, referenced, surplus, callbackIds] =
+		await Promise.all([
+			invoiceIds.length === 0
+				? []
+				: (ctx.adapter.findMany({
+						model: "invoices",
+						where: [{ field: "id", value: invoiceIds, operator: "in" }],
+						limit: invoiceIds.length,
+					}) as Promise<ReceiptOwnerRow[]>),
+			intentIds.length === 0
+				? []
+				: (ctx.adapter.findMany({
+						model: "payment_intents",
+						where: [{ field: "id", value: intentIds, operator: "in" }],
+						limit: intentIds.length,
+					}) as Promise<ReceiptOwnerRow[]>),
+			references.length === 0
+				? []
+				: (ctx.adapter.findMany({
+						model: "invoices",
+						where: [{ field: "number", value: references, operator: "in" }],
+						limit: references.length,
+					}) as Promise<ReceiptReferenceRow[]>),
+			receiptIds.length === 0
+				? []
+				: (ctx.adapter.findMany({
+						model: "customer_balance_transactions",
+						where: [
+							{
+								field: "payment_receipt_id",
+								value: receiptIds,
+								operator: "in",
+							},
+							{ field: "type", value: "PAYMENT_RECEIPT" },
+						],
+						limit: receiptIds.length * CALLBACK_SCAN_PER_RECORD,
+					}) as Promise<ReceiptSurplusRow[]>),
+			latestCallbackIds(ctx, "payment_receipt_id", receiptIds),
+		]);
+	const ownerIds = new Map<string, string>();
+	for (const owner of [...invoices, ...intents]) {
+		ownerIds.set(owner.id, `${CUSTOMER_ID_PREFIX}${owner.customer_id}`);
+	}
+	const names = await readCustomerNames(ctx, [...new Set(ownerIds.values())]);
+	const knownNumbers = new Set(
+		referenced.flatMap((invoice) =>
+			invoice.number === null ? [] : [invoice.number],
+		),
+	);
+	const surplusByReceipt = new Map<string, number>();
+	for (const entry of surplus) {
+		if (entry.payment_receipt_id === null) continue;
+		surplusByReceipt.set(
+			entry.payment_receipt_id,
+			(surplusByReceipt.get(entry.payment_receipt_id) ?? 0) +
+				Math.abs(entry.amount),
+		);
+	}
+	return new Map(
+		rows.map((row) => {
+			const match = receiptMatchOf(row, fundingIntentIds);
+			const ownerKey = row.matched_invoice_id ?? row.payment_intent_id;
+			const customerId =
+				ownerKey === null ? null : (ownerIds.get(ownerKey) ?? null);
+			const unapplied =
+				match === "unmatched" || match === "unverified"
+					? row.amount
+					: match === "matched"
+						? (surplusByReceipt.get(row.id) ?? 0)
+						: 0;
+			return [
+				row.id,
+				{
+					customerId,
+					customerName:
+						customerId === null ? null : (names.get(customerId) ?? null),
+					matchReason: receiptMatchReasonOf(row, match, knownNumbers),
+					unappliedAmount: unapplied,
+					callbackId: callbackIds.get(row.id) ?? null,
+				},
+			];
+		}),
+	);
+};
+
 const toReceiptSummary = (
 	row: PaymentReceiptRow,
 	invoiceNumber: string | null,
 	fundingIntentIds: ReadonlySet<string>,
+	links: ReceiptLinks,
 ): ReceiptSummary => ({
+	...links,
 	id: row.id,
 	match: receiptMatchOf(row, fundingIntentIds),
 	provider: row.payment_provider,
@@ -2620,10 +3214,13 @@ const toReceiptSummaries = async (
 	rows: PaymentReceiptRow[],
 	fundingIntentIds: ReadonlySet<string>,
 ): Promise<ReceiptSummary[]> => {
-	const numbers = await readInvoiceNumbers(
-		ctx,
-		uniqueIds(rows.map((row) => row.matched_invoice_id)),
-	);
+	const [numbers, links] = await Promise.all([
+		readInvoiceNumbers(
+			ctx,
+			uniqueIds(rows.map((row) => row.matched_invoice_id)),
+		),
+		readReceiptLinks(ctx, rows, fundingIntentIds),
+	]);
 	return rows.map((row) =>
 		toReceiptSummary(
 			row,
@@ -2631,6 +3228,7 @@ const toReceiptSummaries = async (
 				? null
 				: (numbers.get(row.matched_invoice_id) ?? null),
 			fundingIntentIds,
+			links.get(row.id) ?? NO_RECEIPT_LINKS,
 		),
 	);
 };
@@ -2721,9 +3319,6 @@ export const readReceiptDetail = async (
 					`${INTENT_ID_PREFIX}${row.payment_intent_id}`,
 				)
 			: null;
-	const customerId = invoice?.customer_id ?? intent?.customer_id ?? null;
-	const customerName =
-		customerId === null ? null : await readCustomerName(ctx, customerId);
 	const fundingIntentIds = new Set(
 		intent !== null &&
 			row.payment_intent_id !== null &&
@@ -2731,16 +3326,20 @@ export const readReceiptDetail = async (
 			? [row.payment_intent_id]
 			: [],
 	);
+	const links = await readReceiptLinks(ctx, [row], fundingIntentIds);
 
 	return {
 		receipt: {
-			...toReceiptSummary(row, invoice?.number ?? null, fundingIntentIds),
+			...toReceiptSummary(
+				row,
+				invoice?.number ?? null,
+				fundingIntentIds,
+				links.get(row.id) ?? NO_RECEIPT_LINKS,
+			),
 			receiverReference: blankToNull(row.receiver_reference),
 			externalReference: blankToNull(row.external_reference),
 			balanceAfter: blankToNull(row.account_balance_snapshot),
 			providerTime: row.provider_transaction_time,
-			customerId,
-			customerName,
 			updatedAt: isoFromUnix(unixFromDate(row.updated_at)),
 		},
 		rawPayload: row.raw_payload,
@@ -2779,14 +3378,163 @@ const toProviderCallbackSummary = (
 	createdAt: isoFromUnix(unixFromDate(row.created_at)),
 });
 
+const CALLBACK_BODY_SCAN_DEPTH = 6;
+const CALLBACK_PHONE_KEYS = new Set(["phonenumber", "msisdn"]);
+const MASKED_PHONE = /^[+*\d]*\d[+*\d]*$/;
+
+const callbackKey = (key: string): string =>
+	key.toLowerCase().replace(/[^a-z0-9]/g, "");
+
+const callbackResultDescriptionOf = (
+	value: unknown,
+	depth = 0,
+): string | null => {
+	if (depth > CALLBACK_BODY_SCAN_DEPTH) return null;
+	if (typeof value !== "object" || value === null) return null;
+	if (!Array.isArray(value)) {
+		const direct = (value as Record<string, unknown>).ResultDesc;
+		if (typeof direct === "string" && direct.trim() !== "") return direct;
+	}
+	for (const child of Object.values(value)) {
+		const found = callbackResultDescriptionOf(child, depth + 1);
+		if (found !== null) return found;
+	}
+	return null;
+};
+
+const callbackPhoneOf = (value: unknown, depth = 0): string | null => {
+	if (depth > CALLBACK_BODY_SCAN_DEPTH) return null;
+	if (typeof value !== "object" || value === null) return null;
+	if (!Array.isArray(value)) {
+		const record = value as Record<string, unknown>;
+		const label = record.Name ?? record.Key;
+		const candidates: unknown[] = [];
+		if (
+			typeof label === "string" &&
+			CALLBACK_PHONE_KEYS.has(callbackKey(label))
+		) {
+			candidates.push(record.Value);
+		}
+		for (const [key, entry] of Object.entries(record)) {
+			if (CALLBACK_PHONE_KEYS.has(callbackKey(key))) candidates.push(entry);
+		}
+		for (const candidate of candidates) {
+			const text =
+				typeof candidate === "number" ? String(candidate) : candidate;
+			if (typeof text === "string" && MASKED_PHONE.test(text)) return text;
+		}
+	}
+	for (const child of Object.values(value)) {
+		const found = callbackPhoneOf(child, depth + 1);
+		if (found !== null) return found;
+	}
+	return null;
+};
+
+const callbackObjectOf = (
+	row: ProviderCallbackRow,
+	payoutId: string | null,
+): ProviderCallbackListRow["object"] => {
+	if (row.payment_receipt_id !== null) {
+		return { type: "receipt", id: row.payment_receipt_id };
+	}
+	if (row.payment_intent_id !== null) {
+		return {
+			type: "payment_intent",
+			id: `${INTENT_ID_PREFIX}${row.payment_intent_id}`,
+		};
+	}
+	if (payoutId !== null) return { type: "payout", id: payoutId };
+	if (row.refund_id !== null) {
+		return { type: "refund", id: `${REFUND_ID_PREFIX}${row.refund_id}` };
+	}
+	return null;
+};
+
+const toProviderCallbackListRow = (
+	row: ProviderCallbackRow,
+	payoutId: string | null,
+): ProviderCallbackListRow => ({
+	...toProviderCallbackSummary(row),
+	resultDescription: callbackResultDescriptionOf(row.body),
+	phone: callbackPhoneOf(row.body),
+	receiptNumber: row.receipt_number,
+	httpStatus: row.http_status,
+	durationMs: row.duration_ms,
+	object: callbackObjectOf(row, payoutId),
+});
+
+const readCallbackPayoutIds = async (
+	ctx: DomainContext,
+	rows: ProviderCallbackRow[],
+): Promise<Map<string, string>> => {
+	const references = [
+		...new Set(
+			rows.flatMap((row) =>
+				row.kind === "b2c_result" && row.provider_reference !== null
+					? [row.provider_reference]
+					: [],
+			),
+		),
+	];
+	if (references.length === 0) return new Map();
+	const payouts = (await ctx.adapter.findMany({
+		model: "payouts",
+		where: [
+			{
+				field: "originator_conversation_id",
+				value: references,
+				operator: "in",
+			},
+		],
+		limit: references.length,
+	})) as PayoutRow[];
+	return new Map(
+		payouts.map((payout) => [
+			payout.originator_conversation_id,
+			`${PAYOUT_ID_PREFIX}${payout.id}`,
+		]),
+	);
+};
+
+const referenceCases = (term: string): string[] => [
+	...new Set([term, term.toLowerCase(), term.toUpperCase()]),
+];
+
+const readPayoutsByReference = async (
+	ctx: DomainContext,
+	term: string,
+): Promise<PayoutRow[]> => {
+	const cases = referenceCases(term);
+	return (await ctx.adapter.findMany({
+		model: "payouts",
+		where: (
+			[
+				"originator_conversation_id",
+				"conversation_id",
+				"provider_reference",
+			] as const
+		).map((field) => ({
+			field,
+			value: cases,
+			operator: "in" as const,
+			connector: "OR" as const,
+		})),
+		limit: CORRELATION_HIT_CAP,
+		sortBy: { field: "id", direction: "desc" },
+	})) as PayoutRow[];
+};
+
 const callbackMatchesTerm = (
 	row: ProviderCallbackRow,
 	term: string,
+	originators: ReadonlySet<string>,
 ): boolean => {
 	const word = term.trim().toLowerCase();
 	return (
 		includesTerm(row.provider_reference, word) ||
-		includesTerm(row.receipt_number, word)
+		includesTerm(row.receipt_number, word) ||
+		(row.provider_reference !== null && originators.has(row.provider_reference))
 	);
 };
 
@@ -2813,15 +3561,36 @@ export const readProviderCallbacks = async (
 	}
 	const term = query.search;
 	const pattern = term === undefined ? null : caseFoldedPattern(term.trim());
+	const originators = new Set(
+		term === undefined
+			? []
+			: (await readPayoutsByReference(ctx, term.trim())).map(
+					(payout) => payout.originator_conversation_id,
+				),
+	);
 	const or: DomainWhere[] =
 		pattern === null
 			? []
-			: (["provider_reference", "receipt_number"] as const).map((field) => ({
-					field,
-					value: pattern,
-					operator: "contains" as const,
-					connector: "OR" as const,
-				}));
+			: [
+					...(["provider_reference", "receipt_number"] as const).map(
+						(field) => ({
+							field,
+							value: pattern,
+							operator: "contains" as const,
+							connector: "OR" as const,
+						}),
+					),
+					...(originators.size === 0
+						? []
+						: [
+								{
+									field: "provider_reference",
+									value: [...originators],
+									operator: "in" as const,
+									connector: "OR" as const,
+								},
+							]),
+				];
 	const batch = term === undefined ? query.limit + 1 : SEARCH_SCAN_BATCH;
 
 	let bound = start;
@@ -2839,7 +3608,9 @@ export const readProviderCallbacks = async (
 		const rows = page as ProviderCallbackRow[];
 
 		for (const row of rows) {
-			if (term === undefined || callbackMatchesTerm(row, term)) kept.push(row);
+			if (term === undefined || callbackMatchesTerm(row, term, originators)) {
+				kept.push(row);
+			}
 		}
 
 		if (term === undefined || kept.length > query.limit) break;
@@ -2848,8 +3619,16 @@ export const readProviderCallbacks = async (
 	}
 
 	const cut = cursorPage(kept, query.limit, direction);
+	const payoutIds = await readCallbackPayoutIds(ctx, cut.rows);
 	return {
-		data: cut.rows.map(toProviderCallbackSummary),
+		data: cut.rows.map((row) =>
+			toProviderCallbackListRow(
+				row,
+				row.provider_reference === null
+					? null
+					: (payoutIds.get(row.provider_reference) ?? null),
+			),
+		),
 		hasMore: cut.hasMore,
 	};
 };
@@ -2882,19 +3661,34 @@ export const readProviderCallbackDetail = async (
 		);
 	}
 	const row = found as ProviderCallbackRow;
+	const siblings =
+		row.provider_reference === null
+			? []
+			: ((await ctx.adapter.findMany({
+					model: "provider_callbacks",
+					where: [
+						{ field: "provider_reference", value: row.provider_reference },
+					],
+					limit: DETAIL_RELATED_LIMIT + 1,
+					sortBy: { field: "id", direction: "desc" },
+				})) as ProviderCallbackRow[]);
 
 	return {
 		callback: {
-			...toProviderCallbackSummary(row),
+			...toProviderCallbackListRow(
+				row,
+				row.provider_reference === null
+					? null
+					: ((await readCallbackPayoutIds(ctx, [row])).get(
+							row.provider_reference,
+						) ?? null),
+			),
 			route: row.route,
 			sourceIp: row.source_ip,
-			httpStatus: row.http_status,
-			receiptNumber: row.receipt_number,
 			tokenPresent: row.token_present,
 			bodyBytes: row.body_bytes,
 			bodySha256: row.body_sha256,
 			bodyTruncated: row.body_truncated,
-			durationMs: row.duration_ms,
 			refundId:
 				row.refund_id === null ? null : `${REFUND_ID_PREFIX}${row.refund_id}`,
 			paymentReceiptId: row.payment_receipt_id,
@@ -2907,7 +3701,188 @@ export const readProviderCallbackDetail = async (
 		headers: callbackHeaders(row.headers),
 		body: row.body,
 		responseBody: row.response_body,
+		sameReference: siblings
+			.filter((sibling) => sibling.id !== row.id)
+			.slice(0, DETAIL_RELATED_LIMIT)
+			.map(toProviderCallbackSummary),
 	};
+};
+
+const CORRELATION_HIT_CAP = 10;
+
+const callbackCorrelationField = (
+	row: ProviderCallbackRow,
+	cases: readonly string[],
+): CorrelationField => {
+	if (row.receipt_number !== null && cases.includes(row.receipt_number)) {
+		return "mpesa_receipt";
+	}
+	if (row.kind === "stk") return "checkout_request_id";
+	if (row.kind === "c2b_validation" || row.kind === "c2b_confirmation") {
+		return "mpesa_receipt";
+	}
+	return "conversation_id";
+};
+
+const CHECKOUT_REQUEST_ID = /^ws_co_/i;
+
+export const readCorrelationSearch = async (
+	ctx: DomainContext,
+	query: CorrelationSearchQuery,
+): Promise<CorrelationSearch> => {
+	const term = query.q;
+	const cases = referenceCases(term);
+	const [
+		intentMatches,
+		transactionMatches,
+		callbackRows,
+		receiptRows,
+		payouts,
+	] = await Promise.all([
+		Promise.all(
+			cases.map((value) =>
+				ctx.internalAdapter.findPaymentIntentByProviderTransactionId(value),
+			),
+		),
+		Promise.all(
+			cases.map((value) =>
+				ctx.internalAdapter.findTransactionByProviderReference(value),
+			),
+		),
+		ctx.adapter.findMany({
+			model: "provider_callbacks",
+			where: (["provider_reference", "receipt_number"] as const).map(
+				(field) => ({
+					field,
+					value: cases,
+					operator: "in" as const,
+					connector: "OR" as const,
+				}),
+			),
+			limit: CORRELATION_HIT_CAP,
+			sortBy: { field: "id", direction: "desc" },
+		}),
+		ctx.adapter.findMany({
+			model: "payment_receipts",
+			where: [
+				{ field: "provider_transaction_id", value: cases, operator: "in" },
+			],
+			limit: CORRELATION_HIT_CAP,
+		}),
+		readPayoutsByReference(ctx, term),
+	]);
+
+	const hits: CorrelationHit[] = [];
+	const directIntentIds = new Set<string>();
+	const linkedIntentIds = new Set<string>();
+
+	for (const transaction of transactionMatches) {
+		if (transaction === null) continue;
+		hits.push({
+			type: "transaction",
+			id: transaction.id,
+			matchedOn: CHECKOUT_REQUEST_ID.test(transaction.provider_reference)
+				? "checkout_request_id"
+				: "mpesa_receipt",
+			status: transaction.status,
+			createdAt: isoFromUnix(transaction.created_at),
+		});
+		linkedIntentIds.add(transaction.payment_intent_id);
+	}
+
+	for (const intent of intentMatches) {
+		if (intent === null) continue;
+		directIntentIds.add(intent.id);
+		hits.push({
+			type: "payment_intent",
+			id: intent.id,
+			matchedOn: "checkout_request_id",
+			status: intent.status,
+			createdAt: isoFromUnix(intent.created_at),
+		});
+	}
+
+	const callbacks = callbackRows as ProviderCallbackRow[];
+	const originators = payouts.map(
+		(payout) => payout.originator_conversation_id,
+	);
+	const linkedCallbacks =
+		originators.length === 0
+			? []
+			: ((await ctx.adapter.findMany({
+					model: "provider_callbacks",
+					where: [
+						{
+							field: "provider_reference",
+							value: originators,
+							operator: "in",
+						},
+					],
+					limit: CORRELATION_HIT_CAP,
+					sortBy: { field: "id", direction: "desc" },
+				})) as ProviderCallbackRow[]);
+	const directCallbackIds = new Set(callbacks.map((row) => row.id));
+	for (const row of [
+		...callbacks,
+		...linkedCallbacks.filter((linked) => !directCallbackIds.has(linked.id)),
+	]) {
+		hits.push({
+			type: "callback",
+			id: `${PROVIDER_CALLBACK_ID_PREFIX}${row.id}`,
+			matchedOn: directCallbackIds.has(row.id)
+				? callbackCorrelationField(row, cases)
+				: "linked",
+			status: row.outcome,
+			createdAt: isoFromUnix(unixFromDate(row.created_at)),
+		});
+		if (row.payment_intent_id !== null) {
+			linkedIntentIds.add(`${INTENT_ID_PREFIX}${row.payment_intent_id}`);
+		}
+	}
+
+	for (const row of receiptRows as PaymentReceiptRow[]) {
+		hits.push({
+			type: "receipt",
+			id: row.id,
+			matchedOn: "mpesa_receipt",
+			status: null,
+			createdAt: isoFromUnix(unixFromDate(row.created_at)),
+		});
+		if (row.payment_intent_id !== null) {
+			linkedIntentIds.add(`${INTENT_ID_PREFIX}${row.payment_intent_id}`);
+		}
+	}
+
+	for (const payout of payouts) {
+		hits.push({
+			type: "payout",
+			id: `${PAYOUT_ID_PREFIX}${payout.id}`,
+			matchedOn: cases.includes(payout.provider_reference ?? "")
+				? "mpesa_receipt"
+				: "conversation_id",
+			status: payout.status,
+			createdAt: isoFromUnix(unixFromDate(payout.created_at)),
+		});
+	}
+
+	const linkedIntents = await Promise.all(
+		[...linkedIntentIds]
+			.filter((id) => !directIntentIds.has(id))
+			.slice(0, CORRELATION_HIT_CAP)
+			.map((id) => ctx.internalAdapter.findPaymentIntentById(id)),
+	);
+	for (const intent of linkedIntents) {
+		if (intent === null) continue;
+		hits.push({
+			type: "payment_intent",
+			id: intent.id,
+			matchedOn: "linked",
+			status: intent.status,
+			createdAt: isoFromUnix(intent.created_at),
+		});
+	}
+
+	return { term, hits };
 };
 
 const PAYMENT_METHOD_ID_PREFIX = "pm_";
@@ -3315,9 +4290,10 @@ const readBenefitProducts = async (
 	return linked;
 };
 
-const readGrantedCounts = async (
+const readGrantCounts = async (
 	ctx: DomainContext,
 	benefitIds: string[],
+	status: "GRANTED" | "REVOKED",
 ): Promise<Map<string, number>> => {
 	if (benefitIds.length === 0) return new Map();
 	const groups = await ctx.adapter.countBy({
@@ -3325,16 +4301,88 @@ const readGrantedCounts = async (
 		groupBy: "benefit_id",
 		where: [
 			{ field: "benefit_id", value: benefitIds, operator: "in" },
-			{ field: "status", value: "GRANTED" },
+			{ field: "status", value: status },
 		],
 	});
 	return new Map(groups.map((group) => [String(group.key), group.count]));
+};
+
+const configurationText = (parts: Array<string | undefined>): string | null => {
+	const text = parts.filter((part) => part !== undefined).join(" · ");
+	return text === "" ? null : text;
+};
+
+const propertyText = (properties: unknown, key: string): string | undefined => {
+	const value =
+		typeof properties === "object" && properties !== null
+			? (properties as Record<string, unknown>)[key]
+			: undefined;
+	return typeof value === "string" && value !== ""
+		? value
+		: typeof value === "number"
+			? String(value)
+			: undefined;
+};
+
+export const benefitConfiguration = (
+	type: string,
+	properties: unknown,
+): string | null => {
+	const text = (key: string): string | undefined =>
+		propertyText(properties, key);
+	const meter = text("meter_slug");
+	const units = text("units");
+	switch (type) {
+		case "CUSTOM":
+			return text("note") ?? null;
+		case "CREDITS":
+			return configurationText([
+				units === undefined || meter === undefined
+					? undefined
+					: `${units} credits on ${meter}`,
+			]);
+		case "LICENSE_KEYS":
+			return configurationText([
+				text("prefix") === undefined ? undefined : `Prefix ${text("prefix")}`,
+				text("limit_activations") === undefined
+					? undefined
+					: `${text("limit_activations")} activations`,
+				text("expires_days") === undefined
+					? undefined
+					: `Expires after ${text("expires_days")} days`,
+			]);
+		case "FEATURE_FLAG":
+			return text("flag") ?? null;
+		case "DISCORD":
+			return configurationText([
+				text("guild_id") === undefined
+					? undefined
+					: `Server ${text("guild_id")}`,
+				text("role_id") === undefined ? undefined : `Role ${text("role_id")}`,
+			]);
+		case "GITHUB_REPOSITORY":
+			return configurationText([
+				text("owner") === undefined || text("repository") === undefined
+					? undefined
+					: `${text("owner")}/${text("repository")}`,
+				text("permission"),
+			]);
+		case "SLACK_CONNECT":
+			return text("channel_id") ?? null;
+		case "LIMIT":
+			return text("key") === undefined || text("limit") === undefined
+				? null
+				: `${text("key")}: ${text("limit")}`;
+		default:
+			return null;
+	}
 };
 
 const toBenefitSummary = (
 	row: BenefitRow,
 	productCount: number,
 	grantedCount: number,
+	revokedCount: number,
 ): BenefitSummary => ({
 	id: `${BENEFIT_ID_PREFIX}${row.id}`,
 	name: row.name,
@@ -3344,6 +4392,8 @@ const toBenefitSummary = (
 	description: row.description,
 	productCount,
 	grantedCount,
+	revokedCount,
+	configuration: benefitConfiguration(row.type, row.properties),
 	createdAt: isoFromUnix(unixFromDate(row.created_at)),
 });
 
@@ -3352,15 +4402,17 @@ const toBenefitSummaries = async (
 	rows: BenefitRow[],
 ): Promise<BenefitSummary[]> => {
 	const ids = rows.map((row) => row.id);
-	const [products, granted] = await Promise.all([
+	const [products, granted, revoked] = await Promise.all([
 		readBenefitProducts(ctx, ids),
-		readGrantedCounts(ctx, ids),
+		readGrantCounts(ctx, ids, "GRANTED"),
+		readGrantCounts(ctx, ids, "REVOKED"),
 	]);
 	return rows.map((row) =>
 		toBenefitSummary(
 			row,
 			products.get(row.id)?.length ?? 0,
 			granted.get(row.id) ?? 0,
+			revoked.get(row.id) ?? 0,
 		),
 	);
 };
@@ -3490,6 +4542,7 @@ const toBenefitGrantSummary = (
 		),
 		grantedAt: isoFromDate(row.granted_at),
 		revokedAt: isoFromDate(row.revoked_at),
+		error: row.error,
 		createdAt: isoFromUnix(unixFromDate(row.created_at)),
 	};
 };
@@ -3661,7 +4714,12 @@ export const readBenefitDetail = async (
 
 	return {
 		benefit: {
-			...toBenefitSummary(row, linked.length, grantCounts.GRANTED),
+			...toBenefitSummary(
+				row,
+				linked.length,
+				grantCounts.GRANTED,
+				grantCounts.REVOKED,
+			),
 			properties: row.properties,
 			metadata: row.metadata ?? null,
 			updatedAt: isoFromDate(row.updated_at),
@@ -3713,6 +4771,103 @@ const readGrantEvents = async (
 	}));
 };
 
+const readGrantChain = async (
+	ctx: DomainContext,
+	row: BenefitGrantRow,
+): Promise<BenefitGrantDetail["chain"]> => {
+	const [attached, subscription, intent] = await Promise.all([
+		ctx.adapter.findMany({
+			model: "product_benefits",
+			where: [{ field: "benefit_id", value: row.benefit_id }],
+			limit: UNCAPPED,
+		}),
+		row.subscription_id === null
+			? null
+			: ctx.internalAdapter.findSubscriptionById(row.subscription_id),
+		row.payment_intent_id === null
+			? null
+			: ctx.internalAdapter.findPaymentIntentById(row.payment_intent_id),
+	]);
+	const attachedIds = new Set(
+		attached.flatMap((link) =>
+			link.product_id === undefined
+				? []
+				: [`${PRODUCT_ID_PREFIX}${link.product_id}`],
+		),
+	);
+
+	let purchasedIds: string[] = [];
+	if (subscription !== null) {
+		purchasedIds = subscription.items.map((item) => item.price.product_id);
+	} else if (row.payment_intent_id !== null) {
+		const sessions = await ctx.adapter.findMany({
+			model: "checkout_sessions",
+			where: [
+				{
+					field: "payment_intent_id",
+					value: row.payment_intent_id,
+				},
+			],
+			limit: UNCAPPED,
+		});
+		const sessionIds = sessions.flatMap((session) =>
+			session.id === undefined ? [] : [session.id],
+		);
+		const lines =
+			sessionIds.length === 0
+				? []
+				: await ctx.adapter.findMany({
+						model: "checkout_session_line_items",
+						where: [{ field: "session_id", value: sessionIds, operator: "in" }],
+						limit: UNCAPPED,
+					});
+		const prices = await readPricesById(
+			ctx,
+			lines.flatMap((line) =>
+				line.price_id === undefined ? [] : [publicPriceId(line.price_id)],
+			),
+		);
+		purchasedIds = [...prices.values()].map((price) => price.productId);
+	}
+	const grantingProductId =
+		purchasedIds.find((id) => attachedIds.has(id)) ?? null;
+	const [firstItem] = subscription === null ? [] : itemsInOrder(subscription);
+	const names = await readProductNames(ctx, [
+		...(grantingProductId === null ? [] : [grantingProductId]),
+		...(firstItem === undefined ? [] : [firstItem.price.product_id]),
+	]);
+
+	return {
+		product:
+			grantingProductId === null
+				? null
+				: {
+						id: grantingProductId,
+						name: names.get(grantingProductId) ?? grantingProductId,
+					},
+		subscription:
+			subscription === null
+				? null
+				: {
+						id: `${SUBSCRIPTION_ID_PREFIX}${row.subscription_id}`,
+						status: subscription.status as SubscriptionStatus,
+						productName:
+							firstItem === undefined
+								? null
+								: (names.get(firstItem.price.product_id) ?? null),
+					},
+		paymentIntent:
+			intent === null
+				? null
+				: {
+						id: `${INTENT_ID_PREFIX}${row.payment_intent_id}`,
+						status: intent.status,
+						amount: intent.amount,
+						currency: intent.currency,
+					},
+	};
+};
+
 export const readBenefitGrantDetail = async (
 	ctx: DomainContext,
 	grantId: string,
@@ -3755,7 +4910,7 @@ export const readBenefitGrantDetail = async (
 	]);
 	const fulfillments = fulfillmentRows as BenefitFulfillmentRow[];
 
-	const [lookups, events] = await Promise.all([
+	const [lookups, events, chain] = await Promise.all([
 		readGrantLookups(ctx, [row], {
 			fulfillments: new Map([
 				[
@@ -3772,6 +4927,7 @@ export const readBenefitGrantDetail = async (
 			]),
 		}),
 		readGrantEvents(ctx, row.id),
+		readGrantChain(ctx, row),
 	]);
 
 	return {
@@ -3799,6 +4955,7 @@ export const readBenefitGrantDetail = async (
 			expiresAt: isoFromDate(key.expires_at),
 			createdAt: isoFromUnix(unixFromDate(key.created_at)),
 		})),
+		chain,
 		events,
 	};
 };
@@ -3842,7 +4999,7 @@ const readCustomerUsageAlerts = async (
 	const found = (await ctx.adapter.findMany({
 		model: "usage_alerts",
 		where: [{ field: "customer_id", value: customerUuid }],
-		limit: CUSTOMER_DETAIL_RELATED_LIMIT,
+		limit: DETAIL_RELATED_LIMIT,
 		sortBy: { field: "id", direction: "desc" },
 	})) as UsageAlertRow[];
 	const meterIds = uniqueIds(found.map((row) => row.meter_id));
@@ -3931,6 +5088,64 @@ const readProductBenefits = async (
 	});
 };
 
+const asRecord = (value: unknown): Record<string, unknown> | null =>
+	typeof value === "object" && value !== null && !Array.isArray(value)
+		? (value as Record<string, unknown>)
+		: null;
+
+const nonEmptyString = (value: unknown): string | null =>
+	typeof value === "string" && value !== "" ? value : null;
+
+const objectLabelOf = (
+	resource: Record<string, unknown> | null,
+): string | null => {
+	if (resource === null) return null;
+	return (
+		nonEmptyString(resource.number) ??
+		nonEmptyString(resource.name) ??
+		nonEmptyString(resource.email) ??
+		null
+	);
+};
+
+const eventCustomerIdOf = (
+	event: SdkEventFull,
+	resource: Record<string, unknown> | null,
+	related: Record<string, unknown> | null,
+): string | null => {
+	const found =
+		event.object_type === "customer"
+			? event.object_id
+			: (nonEmptyString(resource?.customer_id) ??
+				nonEmptyString(resource?.customer) ??
+				nonEmptyString(related?.customerId));
+	if (found === null) return null;
+	return found.startsWith(CUSTOMER_ID_PREFIX)
+		? found
+		: `${CUSTOMER_ID_PREFIX}${found}`;
+};
+
+const eventCausedByOf = (
+	event: SdkEventFull,
+	data: Record<string, unknown> | null,
+): EventList["data"][number]["causedBy"] => {
+	const request = asRecord(data?.request);
+	if (request !== null) {
+		return {
+			kind: "api",
+			method: nonEmptyString(request.method),
+			route: nonEmptyString(request.route),
+			requestId: nonEmptyString(request.requestId) ?? event.request_id,
+		};
+	}
+	return {
+		kind: data?.domain === "test_clock" ? "test_clock" : "system",
+		method: null,
+		route: null,
+		requestId: event.request_id,
+	};
+};
+
 export const readEvents = async (
 	ctx: DomainContext,
 	query: EventListQuery,
@@ -3951,8 +5166,37 @@ export const readEvents = async (
 		where,
 	);
 
+	const extras = page.data.map((event) => {
+		const data = asRecord(event.data);
+		const resource = asRecord(data?.resource);
+		const related = asRecord(data?.related);
+		return {
+			objectLabel: objectLabelOf(resource),
+			customerId: eventCustomerIdOf(event, resource, related),
+			causedBy: eventCausedByOf(event, data),
+		};
+	});
+	const names = await readCustomerNames(
+		ctx,
+		extras.flatMap((extra) =>
+			extra.customerId === null ? [] : [extra.customerId],
+		),
+	);
+
 	return {
-		data: page.data.map(toEventSummary),
+		data: page.data.map((event, index) => {
+			const extra = extras[index] as (typeof extras)[number];
+			return {
+				...toEventSummary(event),
+				objectLabel: extra.objectLabel,
+				customerId: extra.customerId,
+				customerName:
+					extra.customerId === null
+						? null
+						: (names.get(extra.customerId) ?? null),
+				causedBy: extra.causedBy,
+			};
+		}),
 		hasMore: page.has_more,
 	};
 };
@@ -3979,6 +5223,30 @@ export const readEventDetail = async (
 	const physicalId = event.id.slice(EVENT_ID_PREFIX.length);
 	const deliveries =
 		await ctx.internalAdapter.findWebhookDeliveriesByEvent(physicalId);
+	const deliveredTo = new Set(
+		deliveries.map((delivery) => delivery.endpoint_id),
+	);
+	const endpoints = await ctx.internalAdapter.listWebhookEndpoints(100);
+	const skippedEndpoints = endpoints.data.flatMap((endpoint) => {
+		if (deliveredTo.has(endpoint.id)) return [];
+		const reason = endpoint.enabled_events.includes(event.type)
+			? endpoint.created_at > event.created_at
+				? ("created_after" as const)
+				: endpoint.is_active
+					? null
+					: ("disabled" as const)
+			: ("not_subscribed" as const);
+		return reason === null
+			? []
+			: [
+					{
+						id: endpoint.id,
+						url: endpoint.url,
+						description: endpoint.description,
+						reason,
+					},
+				];
+	});
 
 	return {
 		event: {
@@ -3992,17 +5260,19 @@ export const readEventDetail = async (
 				event.last_delivered_at === null
 					? null
 					: isoFromUnix(event.last_delivered_at),
+			causedBy: eventCausedByOf(event, asRecord(event.data)),
 		},
 		deliveries: [...deliveries]
 			.sort((a, b) => b.created_at - a.created_at)
 			.map(toDeliverySummary),
+		skippedEndpoints,
 	};
 };
 
-const readFailedDeliveryCounts = async (
+const readDeliveryCounts = async (
 	ctx: DomainContext,
 	endpointIds: string[],
-	since: Date,
+	filters: DomainWhere[],
 ): Promise<Map<string, number>> => {
 	if (endpointIds.length === 0) return new Map();
 	const groups = await ctx.adapter.countBy({
@@ -4014,8 +5284,7 @@ const readFailedDeliveryCounts = async (
 				value: endpointIds.map((id) => id.slice(ENDPOINT_ID_PREFIX.length)),
 				operator: "in",
 			},
-			{ field: "status", value: STATUS.failedWebhook },
-			{ field: "created_at", value: since, operator: "gte" },
+			...filters,
 		],
 	});
 	return new Map(
@@ -4023,6 +5292,46 @@ const readFailedDeliveryCounts = async (
 			`${ENDPOINT_ID_PREFIX}${String(group.key)}`,
 			group.count,
 		]),
+	);
+};
+
+const readLastDeliveries = async (
+	ctx: DomainContext,
+	endpointIds: string[],
+): Promise<
+	Map<string, NonNullable<WebhookEndpointList["data"][number]["lastDelivery"]>>
+> => {
+	const latest = await Promise.all(
+		endpointIds.map(async (id) => {
+			const page = await ctx.internalAdapter.listWebhookDeliveries(
+				1,
+				undefined,
+				undefined,
+				{ endpoint_id: id },
+			);
+			return [id, page.data[0]] as const;
+		}),
+	);
+	return new Map(
+		latest.flatMap(([id, delivery]) =>
+			delivery === undefined
+				? []
+				: [
+						[
+							id,
+							{
+								id: delivery.id,
+								status: delivery.status as DeliverySummary["status"],
+								statusCode: delivery.status_code,
+								at: isoFromUnix(
+									delivery.delivered_at ??
+										delivery.updated_at ??
+										delivery.created_at,
+								),
+							},
+						] as const,
+					],
+		),
 	);
 };
 
@@ -4041,16 +5350,31 @@ export const readWebhookEndpoints = async (
 		where,
 	);
 
-	const failed = await readFailedDeliveryCounts(
-		ctx,
-		page.data.map((endpoint) => endpoint.id),
-		new Date(now.getTime() - OVERVIEW_WINDOW_MS),
-	);
+	const ids = page.data.map((endpoint) => endpoint.id);
+	const createdSince: DomainWhere = {
+		field: "created_at",
+		value: new Date(now.getTime() - OVERVIEW_WINDOW_MS),
+		operator: "gte",
+	};
+	const [failed, total, retrying, last] = await Promise.all([
+		readDeliveryCounts(ctx, ids, [
+			{ field: "status", value: STATUS.failedWebhook },
+			createdSince,
+		]),
+		readDeliveryCounts(ctx, ids, [createdSince]),
+		readDeliveryCounts(ctx, ids, [
+			{ field: "status", value: STATUS.retryingWebhook },
+		]),
+		readLastDeliveries(ctx, ids),
+	]);
 	return {
 		data: page.data.map((endpoint) => ({
 			...toEndpointSummary(endpoint),
 			enabledEventCount: endpoint.enabled_events.length,
 			failedDeliveries24h: failed.get(endpoint.id) ?? 0,
+			totalDeliveries24h: total.get(endpoint.id) ?? 0,
+			pendingRetries: retrying.get(endpoint.id) ?? 0,
+			lastDelivery: last.get(endpoint.id) ?? null,
 			sharedSecret: endpoint.shared_secret ?? true,
 		})),
 		hasMore: page.has_more,
@@ -4227,17 +5551,155 @@ const readPriceCounts = async (
 	);
 };
 
+const readLiveSubscribersByPrice = async (
+	ctx: DomainContext,
+	physicalPriceIds: string[],
+): Promise<Map<string, Set<string>>> => {
+	const subscribers = new Map<string, Set<string>>();
+	if (physicalPriceIds.length === 0) return subscribers;
+	const items = await ctx.adapter.findMany({
+		model: "subscription_items",
+		where: [
+			{ field: "price_id", value: physicalPriceIds, operator: "in" },
+			{ field: "ended_at", value: null },
+		],
+		limit: UNCAPPED,
+	});
+	const subscriptionIds = [
+		...new Set(items.flatMap((item) => item.subscription_id ?? [])),
+	];
+	if (subscriptionIds.length === 0) return subscribers;
+	const live = await ctx.adapter.findMany({
+		model: "subscriptions",
+		where: [
+			{ field: "id", value: subscriptionIds, operator: "in" },
+			{ field: "status", value: LIVE_SUBSCRIPTION_STATUSES, operator: "in" },
+		],
+		limit: UNCAPPED,
+	});
+	const liveIds = new Set(live.flatMap((row) => row.id ?? []));
+	for (const item of items) {
+		if (
+			item.price_id === undefined ||
+			item.subscription_id === undefined ||
+			!liveIds.has(item.subscription_id)
+		) {
+			continue;
+		}
+		const set = subscribers.get(item.price_id) ?? new Set<string>();
+		set.add(item.subscription_id);
+		subscribers.set(item.price_id, set);
+	}
+	return subscribers;
+};
+
+const readTierCounts = async (
+	ctx: DomainContext,
+	prices: ReadonlyArray<{ id: string; pricing_model: string }>,
+): Promise<Map<string, number>> => {
+	const tiered = prices.filter(
+		(price) =>
+			price.pricing_model === "TIERED" || price.pricing_model === "VOLUME",
+	);
+	const counts = await Promise.all(
+		tiered.map(
+			async (price) =>
+				[
+					price.id,
+					(
+						await ctx.internalAdapter.findPriceTiersByPrice(
+							price.id.slice(PRICE_ID_PREFIX.length),
+						)
+					).data.length,
+				] as const,
+		),
+	);
+	return new Map(counts);
+};
+
+const readProductSubscriptionCounts = async (
+	ctx: DomainContext,
+	productIds: string[],
+): Promise<Map<string, number>> => {
+	if (productIds.length === 0) return new Map();
+	const prices = (await ctx.adapter.findMany({
+		model: "prices",
+		where: [
+			{
+				field: "product_id",
+				value: productIds.map((id) => id.slice(PRODUCT_ID_PREFIX.length)),
+				operator: "in",
+			},
+		],
+		limit: UNCAPPED,
+	})) as PriceRow[];
+	const subscribers = await readLiveSubscribersByPrice(
+		ctx,
+		prices.map((price) => price.id),
+	);
+	const byProduct = new Map<string, Set<string>>();
+	for (const price of prices) {
+		const set = byProduct.get(price.product_id) ?? new Set<string>();
+		for (const id of subscribers.get(price.id) ?? []) set.add(id);
+		byProduct.set(price.product_id, set);
+	}
+	return new Map(
+		[...byProduct].map(([productId, set]) => [
+			`${PRODUCT_ID_PREFIX}${productId}`,
+			set.size,
+		]),
+	);
+};
+
+const readProductBenefitCounts = async (
+	ctx: DomainContext,
+	productIds: string[],
+): Promise<Map<string, number>> => {
+	if (productIds.length === 0) return new Map();
+	const links = (await ctx.adapter.findMany({
+		model: "product_benefits",
+		where: [
+			{
+				field: "product_id",
+				value: productIds.map((id) => id.slice(PRODUCT_ID_PREFIX.length)),
+				operator: "in",
+			},
+		],
+		limit: UNCAPPED,
+	})) as ProductBenefitRow[];
+	const counts = new Map<string, number>();
+	for (const link of links) {
+		const id = `${PRODUCT_ID_PREFIX}${link.product_id}`;
+		counts.set(id, (counts.get(id) ?? 0) + 1);
+	}
+	return counts;
+};
+
 const withPriceCounts = async (
 	ctx: DomainContext,
-	products: ProductSummary[],
+	products: SdkProduct[],
 ): Promise<ProductListRow[]> => {
-	const counts = await readPriceCounts(
-		ctx,
-		products.map((product) => product.id),
+	const ids = products.map((product) => product.id);
+	const defaults = products.flatMap((product) =>
+		product.default_price === null ? [] : [product.default_price],
 	);
+	const [counts, subscriptions, benefits, tiers] = await Promise.all([
+		readPriceCounts(ctx, ids),
+		readProductSubscriptionCounts(ctx, ids),
+		readProductBenefitCounts(ctx, ids),
+		readTierCounts(ctx, defaults),
+	]);
 	return products.map((product) => ({
-		...product,
+		...toProductSummary(product),
 		priceCount: counts.get(product.id) ?? 0,
+		subscriptionCount: subscriptions.get(product.id) ?? 0,
+		benefitCount: benefits.get(product.id) ?? 0,
+		defaultPriceTierCount:
+			product.default_price === null
+				? null
+				: (tiers.get(product.default_price.id) ?? null),
+		updatedAt:
+			product.updated_at === null ? null : isoFromUnix(product.updated_at),
 	}));
 };
 
@@ -4295,14 +5757,12 @@ const searchProducts = async (
 		data: await withPriceCounts(
 			ctx,
 			pageRows.map((row) =>
-				toProductSummary(
-					productFromRow(
-						row,
-						row.default_price_id === null
-							? null
-							: (defaultById.get(`${PRICE_ID_PREFIX}${row.default_price_id}`) ??
-									null),
-					),
+				productFromRow(
+					row,
+					row.default_price_id === null
+						? null
+						: (defaultById.get(`${PRICE_ID_PREFIX}${row.default_price_id}`) ??
+								null),
 				),
 			),
 		),
@@ -4328,7 +5788,7 @@ export const readProducts = async (
 	);
 
 	return {
-		data: await withPriceCounts(ctx, page.data.map(toProductSummary)),
+		data: await withPriceCounts(ctx, page.data),
 		hasMore: page.has_more,
 	};
 };
@@ -4380,6 +5840,7 @@ export const readProductDetail = async (
 		events,
 		productRows,
 		benefits,
+		subscriptionCounts,
 	] = await Promise.all([
 		ctx.internalAdapter.findPricesByProduct(physicalId),
 		ctx.adapter.findMany({
@@ -4399,6 +5860,7 @@ export const readProductDetail = async (
 			limit: 1,
 		}),
 		readProductBenefits(ctx, physicalId),
+		readProductSubscriptionCounts(ctx, [productId]),
 	]);
 
 	const defaultPriceId = product.default_price?.id ?? null;
@@ -4422,6 +5884,7 @@ export const readProductDetail = async (
 			toPriceSummary(priceFromRow(row), defaultPriceId),
 		),
 		archivedPriceCount,
+		subscriptionCount: subscriptionCounts.get(productId) ?? 0,
 		events: events.data.map(toEventSummary),
 		benefits,
 	};
@@ -4481,6 +5944,56 @@ const toPriceListRows = async (
 	});
 };
 
+const toPriceCatalogRows = async (
+	ctx: DomainContext,
+	prices: SdkPrice[],
+): Promise<PriceCatalogRow[]> => {
+	if (prices.length === 0) return [];
+	const physicalIds = prices.map((price) =>
+		price.id.slice(PRICE_ID_PREFIX.length),
+	);
+	const [base, stored, subscribers, tiers] = await Promise.all([
+		toPriceListRows(ctx, prices),
+		ctx.adapter.findMany({
+			model: "prices",
+			where: [{ field: "id", value: physicalIds, operator: "in" }],
+			limit: physicalIds.length,
+		}) as Promise<PriceRow[]>,
+		readLiveSubscribersByPrice(ctx, physicalIds),
+		readTierCounts(ctx, prices),
+	]);
+	const storedById = new Map(stored.map((row) => [row.id, row]));
+	const meterIds = [...new Set(stored.flatMap((row) => row.meter_id ?? []))];
+	const meters =
+		meterIds.length === 0
+			? []
+			: await ctx.adapter.findMany({
+					model: "meters",
+					where: [{ field: "id", value: meterIds, operator: "in" }],
+					limit: meterIds.length,
+				});
+	const meterNames = new Map(
+		meters.flatMap((meter) =>
+			meter.id === undefined || meter.name === undefined
+				? []
+				: [[meter.id, meter.name] as const],
+		),
+	);
+	return base.map((row) => {
+		const physical = row.id.slice(PRICE_ID_PREFIX.length);
+		const price = storedById.get(physical);
+		const meterId = price?.meter_id ?? null;
+		return {
+			...row,
+			meterId: prefixedOrNull(METER_ID_PREFIX, meterId),
+			meterName: meterId === null ? null : (meterNames.get(meterId) ?? null),
+			subscriptionCount: subscribers.get(physical)?.size ?? 0,
+			trialPeriodDays: price?.trial_period_days ?? null,
+			tierCount: tiers.get(row.id) ?? null,
+		};
+	});
+};
+
 export const readPrices = async (
 	ctx: DomainContext,
 	query: PriceListQuery,
@@ -4504,8 +6017,140 @@ export const readPrices = async (
 	}
 
 	return {
-		data: await toPriceListRows(ctx, page.data),
+		data: await toPriceCatalogRows(ctx, page.data),
 		hasMore: page.has_more,
+	};
+};
+
+const sumByKey = (
+	rows: ReadonlyArray<{
+		key: string | undefined;
+		quantity: number | undefined;
+	}>,
+): Map<string, number> => {
+	const totals = new Map<string, number>();
+	for (const { key, quantity } of rows) {
+		if (key === undefined) continue;
+		totals.set(key, (totals.get(key) ?? 0) + (quantity ?? 0));
+	}
+	return totals;
+};
+
+const readPriceUsage = async (
+	ctx: DomainContext,
+	physicalId: string,
+): Promise<
+	Pick<
+		PriceDetail,
+		| "subscriptions"
+		| "subscriptionCount"
+		| "checkoutSessions"
+		| "checkoutSessionCount"
+	>
+> => {
+	const [items, lines] = await Promise.all([
+		ctx.adapter.findMany({
+			model: "subscription_items",
+			where: [
+				{ field: "price_id", value: physicalId },
+				{ field: "ended_at", value: null },
+			],
+			limit: UNCAPPED,
+		}),
+		ctx.adapter.findMany({
+			model: "checkout_session_line_items",
+			where: [{ field: "price_id", value: physicalId }],
+			limit: UNCAPPED,
+		}),
+	]);
+	const subscriptionQuantities = sumByKey(
+		items.map((item) => ({
+			key: item.subscription_id,
+			quantity: item.quantity,
+		})),
+	);
+	const sessionQuantities = sumByKey(
+		lines.map((line) => ({ key: line.session_id, quantity: line.quantity })),
+	);
+	const [subscriptionRows, sessionRows] = await Promise.all([
+		subscriptionQuantities.size === 0
+			? []
+			: ctx.adapter.findMany({
+					model: "subscriptions",
+					where: [
+						{
+							field: "id",
+							value: [...subscriptionQuantities.keys()],
+							operator: "in",
+						},
+					],
+					limit: DETAIL_RELATED_LIMIT,
+					sortBy: { field: "created_at", direction: "desc" },
+				}),
+		sessionQuantities.size === 0
+			? []
+			: ctx.adapter.findMany({
+					model: "checkout_sessions",
+					where: [
+						{
+							field: "id",
+							value: [...sessionQuantities.keys()],
+							operator: "in",
+						},
+					],
+					limit: DETAIL_RELATED_LIMIT,
+					sortBy: { field: "created_at", direction: "desc" },
+				}),
+	]);
+	const names = await readCustomerNames(
+		ctx,
+		[...subscriptionRows, ...sessionRows].flatMap((row) =>
+			row.customer_id === undefined
+				? []
+				: [`${CUSTOMER_ID_PREFIX}${row.customer_id}`],
+		),
+	);
+	const nameOf = (customerUuid: string): string | null =>
+		names.get(`${CUSTOMER_ID_PREFIX}${customerUuid}`) ?? null;
+
+	return {
+		subscriptions: subscriptionRows.flatMap((row) =>
+			row.id === undefined ||
+			row.customer_id === undefined ||
+			row.status === undefined ||
+			row.created_at === undefined
+				? []
+				: [
+						{
+							id: `${SUBSCRIPTION_ID_PREFIX}${row.id}`,
+							customerId: `${CUSTOMER_ID_PREFIX}${row.customer_id}`,
+							customerName: nameOf(row.customer_id),
+							status: row.status as SubscriptionStatus,
+							quantity: subscriptionQuantities.get(row.id) ?? 0,
+							currentPeriodEnd: isoFromDate(row.current_period_end ?? null),
+							createdAt: isoFromUnix(unixFromDate(row.created_at)),
+						},
+					],
+		),
+		subscriptionCount: subscriptionQuantities.size,
+		checkoutSessions: sessionRows.flatMap((row) =>
+			row.id === undefined ||
+			row.customer_id === undefined ||
+			row.status === undefined ||
+			row.created_at === undefined
+				? []
+				: [
+						{
+							id: `${CHECKOUT_SESSION_ID_PREFIX}${row.id}`,
+							customerId: `${CUSTOMER_ID_PREFIX}${row.customer_id}`,
+							customerName: nameOf(row.customer_id),
+							status: row.status as PriceCheckoutSession["status"],
+							quantity: sessionQuantities.get(row.id) ?? 0,
+							createdAt: isoFromUnix(unixFromDate(row.created_at)),
+						},
+					],
+		),
+		checkoutSessionCount: sessionQuantities.size,
 	};
 };
 
@@ -4531,7 +6176,7 @@ export const readPriceDetail = async (
 		);
 	}
 
-	const [tiers, product, meter, events] = await Promise.all([
+	const [tiers, product, meter, events, usage] = await Promise.all([
 		ctx.internalAdapter.findPriceTiersByPrice(physicalId),
 		ctx.internalAdapter.findProductById(
 			price.product_id.slice(PRODUCT_ID_PREFIX.length),
@@ -4545,6 +6190,7 @@ export const readPriceDetail = async (
 			object_type: "price",
 			object_id: physicalId,
 		}),
+		readPriceUsage(ctx, physicalId),
 	]);
 
 	return {
@@ -4553,12 +6199,101 @@ export const readPriceDetail = async (
 		product: product === null ? null : toProductSummary(product),
 		meter: meter === null ? null : toMeterSummary(meter),
 		events: events.data.map(toEventSummary),
+		...usage,
 	};
+};
+
+const METER_ACTIVITY_SCAN = 1000;
+const MS_PER_DAY = 86_400_000;
+
+const readMeterActivity = async (
+	ctx: DomainContext,
+	meter: SdkMeter,
+	since: Date,
+): Promise<{ events24h: number; lastEventAt: string | null }> => {
+	const named: DomainWhere = { field: "name", value: meter.event_name };
+	const live: DomainWhere[] = [
+		named,
+		{ field: "created_at", value: since, operator: "gte" },
+		{ field: "canceled_at", value: null },
+	];
+	if (meter.filter === null || meter.filter === undefined) {
+		const [groups, latest] = await Promise.all([
+			ctx.adapter.countBy({
+				model: "usage_events",
+				groupBy: "name",
+				where: live,
+			}),
+			ctx.adapter.findMany({
+				model: "usage_events",
+				where: [named],
+				limit: 1,
+				sortBy: { field: "created_at", direction: "desc" },
+			}),
+		]);
+		const created = latest[0]?.created_at;
+		return {
+			events24h: groups[0]?.count ?? 0,
+			lastEventAt: created === undefined ? null : created.toISOString(),
+		};
+	}
+	const recent = await ctx.adapter.findMany({
+		model: "usage_events",
+		where: [named],
+		limit: METER_ACTIVITY_SCAN,
+		sortBy: { field: "created_at", direction: "desc" },
+	});
+	const matching = recent.filter((event) =>
+		jsonContains(meter.filter, event.properties),
+	);
+	const newest = matching[0]?.created_at;
+	return {
+		events24h: matching.filter(
+			(event) =>
+				event.canceled_at === null &&
+				(event.created_at?.getTime() ?? 0) >= since.getTime(),
+		).length,
+		lastEventAt: newest === undefined ? null : newest.toISOString(),
+	};
+};
+
+const toMeterRows = async (
+	ctx: DomainContext,
+	meters: SdkMeter[],
+	now: Date,
+): Promise<MeterRow[]> => {
+	if (meters.length === 0) return [];
+	const since = new Date(now.getTime() - MS_PER_DAY);
+	const [priceGroups, activity] = await Promise.all([
+		ctx.adapter.countBy({
+			model: "prices",
+			groupBy: "meter_id",
+			where: [
+				{
+					field: "meter_id",
+					value: meters.map((meter) => meter.id.slice(METER_ID_PREFIX.length)),
+					operator: "in",
+				},
+				{ field: "archived_at", value: null },
+			],
+		}),
+		Promise.all(meters.map((meter) => readMeterActivity(ctx, meter, since))),
+	]);
+	const priceCounts = new Map(
+		priceGroups.map((group) => [String(group.key), group.count]),
+	);
+	return meters.map((meter, index) => ({
+		...toMeterSummary(meter),
+		priceCount: priceCounts.get(meter.id.slice(METER_ID_PREFIX.length)) ?? 0,
+		events24h: activity[index]?.events24h ?? 0,
+		lastEventAt: activity[index]?.lastEventAt ?? null,
+	}));
 };
 
 export const readMeters = async (
 	ctx: DomainContext,
 	query: MeterListQuery,
+	now: Date,
 ): Promise<MeterList> => {
 	const where: { active?: boolean; event_name?: string } = {};
 	if (query.active !== undefined) where.active = query.active;
@@ -4570,7 +6305,10 @@ export const readMeters = async (
 		query.endingBefore,
 		where,
 	);
-	return { data: page.data.map(toMeterSummary), hasMore: page.has_more };
+	return {
+		data: await toMeterRows(ctx, page.data, now),
+		hasMore: page.has_more,
+	};
 };
 
 const DISCOUNT_ID_PREFIX = "di_";
@@ -4591,10 +6329,31 @@ export const readDiscounts = async (
 		where,
 	);
 
-	return {
-		data: page.data.map((discount) => toDiscountSummary(discount, now)),
-		hasMore: page.has_more,
-	};
+	const data = await Promise.all(
+		page.data.map(async (discount): Promise<DiscountListRow> => {
+			const physicalId = discount.id.slice(DISCOUNT_ID_PREFIX.length);
+			const [productIds, priceIds] = await Promise.all([
+				discount.applies_to_all_products
+					? []
+					: ctx.internalAdapter.findDiscountProductIds(physicalId),
+				discount.applies_to_all_prices
+					? []
+					: ctx.internalAdapter.findDiscountPriceIds(physicalId),
+			]);
+			return {
+				...toDiscountSummary(discount, now),
+				appliesToAllProducts: discount.applies_to_all_products,
+				appliesToAllPrices: discount.applies_to_all_prices,
+				productCount: productIds.length,
+				priceCount: priceIds.length,
+				firstTimeCustomerOnly: discount.first_time_customer_only,
+				minimumAmount: discount.minimum_amount,
+				maxUsesPerCustomer: discount.max_uses_per_customer,
+			};
+		}),
+	);
+
+	return { data, hasMore: page.has_more };
 };
 
 const resolveTargets = async <T extends { id: string }>(
@@ -4674,10 +6433,20 @@ export const readDiscountDetail = async (
 		}),
 	]);
 
+	const redemptionNames = await readCustomerNames(
+		ctx,
+		redemptions.data.map((redemption) => redemption.customer_id),
+	);
+
 	return {
 		discount: toDiscountFull(discount, now),
 		targets,
-		redemptions: redemptions.data.map(toDiscountRedemption),
+		redemptions: redemptions.data.map((redemption) =>
+			toDiscountRedemption(
+				redemption,
+				redemptionNames.get(redemption.customer_id) ?? null,
+			),
+		),
 		events: events.data.map(toEventSummary),
 	};
 };
@@ -4720,7 +6489,44 @@ const PAID_TRANSACTION = { status: "COMPLETED", type: "PAYMENT" } as const;
 
 const UNCAPPED = Number.MAX_SAFE_INTEGER;
 
-type CustomerSnapshot = Pick<CustomerListRow, "subscription" | "totalPaid">;
+type CustomerSnapshot = Pick<
+	CustomerListRow,
+	| "subscription"
+	| "subscriptionCount"
+	| "lastPayment"
+	| "totalPaid"
+	| "testClock"
+	| "metadata"
+>;
+
+const readClockRefs = async (
+	ctx: DomainContext,
+	clockIds: ReadonlyArray<string | null | undefined>,
+): Promise<Map<string, TestClockRef>> => {
+	const bare = [
+		...new Set(
+			clockIds.filter((id): id is string => id !== null && id !== undefined),
+		),
+	];
+	if (bare.length === 0) return new Map();
+	const rows = await ctx.adapter.findMany({
+		model: "test_clocks",
+		where: [{ field: "id", value: bare, operator: "in" }],
+		limit: bare.length,
+	});
+	return new Map(
+		rows.flatMap((row) =>
+			row.id === undefined || row.name === undefined
+				? []
+				: [
+						[
+							row.id,
+							{ id: `${CLOCK_ID_PREFIX}${row.id}`, name: row.name },
+						] as const,
+					],
+		),
+	);
+};
 
 const readPlanNames = async (
 	ctx: DomainContext,
@@ -4801,7 +6607,11 @@ const readCustomerSnapshots = async (
 			id,
 			{
 				subscription: null,
+				subscriptionCount: 0,
+				lastPayment: null,
 				totalPaid: { amount: 0, currency: TRANSACTION_CURRENCY },
+				testClock: null,
+				metadata: null,
 			},
 		]),
 	);
@@ -4813,7 +6623,7 @@ const readCustomerSnapshots = async (
 		operator: "in",
 	};
 
-	const [paid, subscriptions] = await Promise.all([
+	const [paid, subscriptions, owners, lastIntents] = await Promise.all([
 		ctx.adapter.sumBy({
 			model: "transactions",
 			groupBy: "customer_id",
@@ -4830,7 +6640,61 @@ const readCustomerSnapshots = async (
 			limit: UNCAPPED,
 			sortBy: { field: "created_at", direction: "desc" },
 		}),
+		ctx.adapter.findMany({
+			model: "customers",
+			where: [{ field: "id", value: bare, operator: "in" }],
+			limit: bare.length,
+		}),
+		Promise.all(
+			bare.map((id) =>
+				ctx.adapter.findMany({
+					model: "payment_intents",
+					where: [{ field: "customer_id", value: id }],
+					limit: 1,
+					sortBy: { field: "created_at", direction: "desc" },
+				}),
+			),
+		),
 	]);
+	const clockRefs = await readClockRefs(
+		ctx,
+		owners.map((row) => row.test_clock_id),
+	);
+
+	for (const row of owners) {
+		if (row.id === undefined) continue;
+		const snapshot = snapshots.get(`${CUSTOMER_ID_PREFIX}${row.id}`);
+		if (snapshot === undefined) continue;
+		snapshot.metadata = row.metadata ?? null;
+		snapshot.testClock =
+			row.test_clock_id === null || row.test_clock_id === undefined
+				? null
+				: (clockRefs.get(row.test_clock_id) ?? null);
+	}
+	for (const [index, [intent]] of lastIntents.entries()) {
+		const id = bare[index];
+		const snapshot =
+			id === undefined
+				? undefined
+				: snapshots.get(`${CUSTOMER_ID_PREFIX}${id}`);
+		if (
+			snapshot === undefined ||
+			intent === undefined ||
+			intent.status === undefined ||
+			intent.created_at === undefined
+		) {
+			continue;
+		}
+		snapshot.lastPayment = {
+			status: intent.status as PaymentIntentStatus,
+			at: intent.created_at.toISOString(),
+		};
+	}
+	for (const row of subscriptions) {
+		if (row.customer_id === undefined) continue;
+		const snapshot = snapshots.get(`${CUSTOMER_ID_PREFIX}${row.customer_id}`);
+		if (snapshot !== undefined) snapshot.subscriptionCount += 1;
+	}
 
 	for (const { key, sum } of paid) {
 		const snapshot = snapshots.get(`${CUSTOMER_ID_PREFIX}${key}`);
@@ -4873,14 +6737,21 @@ const withSnapshots = async (
 		ctx,
 		customers.map((customer) => customer.id),
 	);
-	return customers.map((customer) => ({
-		...customer,
-		subscription: snapshots.get(customer.id)?.subscription ?? null,
-		totalPaid: snapshots.get(customer.id)?.totalPaid ?? {
-			amount: 0,
-			currency: TRANSACTION_CURRENCY,
-		},
-	}));
+	return customers.map((customer) => {
+		const snapshot = snapshots.get(customer.id);
+		return {
+			...customer,
+			subscription: snapshot?.subscription ?? null,
+			subscriptionCount: snapshot?.subscriptionCount ?? 0,
+			lastPayment: snapshot?.lastPayment ?? null,
+			totalPaid: snapshot?.totalPaid ?? {
+				amount: 0,
+				currency: TRANSACTION_CURRENCY,
+			},
+			testClock: snapshot?.testClock ?? null,
+			metadata: snapshot?.metadata ?? null,
+		};
+	});
 };
 
 const toInvoiceSummaries = async (
@@ -4896,33 +6767,285 @@ const toInvoiceSummaries = async (
 	);
 };
 
+const toInvoiceListRows = async (
+	ctx: DomainContext,
+	invoices: SdkInvoice[],
+): Promise<InvoiceListRow[]> => {
+	const summaries = await toInvoiceSummaries(ctx, invoices);
+	const bare = invoices.map((invoice) =>
+		invoice.id.slice(INVOICE_ID_PREFIX.length),
+	);
+	const customerUuids = uniqueIds(
+		invoices.map((invoice) =>
+			invoice.customer_id.slice(CUSTOMER_ID_PREFIX.length),
+		),
+	);
+	const extras =
+		bare.length === 0
+			? []
+			: await ctx.adapter.findMany({
+					model: "invoices",
+					where: [{ field: "id", value: bare, operator: "in" }],
+					limit: bare.length,
+				});
+	const intentIds = uniqueIds(
+		extras.map((row) => row.payment_intent_id ?? null),
+	);
+	const [intents, customers, clockRefs] = await Promise.all([
+		intentIds.length === 0
+			? Promise.resolve([])
+			: ctx.adapter.findMany({
+					model: "payment_intents",
+					where: [{ field: "id", value: intentIds, operator: "in" }],
+					limit: intentIds.length,
+				}),
+		customerUuids.length === 0
+			? Promise.resolve([])
+			: ctx.adapter.findMany({
+					model: "customers",
+					where: [{ field: "id", value: customerUuids, operator: "in" }],
+					limit: customerUuids.length,
+				}),
+		readClockRefs(
+			ctx,
+			extras.map((row) => row.test_clock_id),
+		),
+	]);
+	const extraOf = new Map(extras.map((row) => [row.id, row] as const));
+	const intentStatus = new Map(
+		intents.map((intent) => [intent.id, intent.status] as const),
+	);
+	const accountOf = new Map(
+		customers.map(
+			(customer) => [customer.id, customer.account_reference] as const,
+		),
+	);
+	return summaries.map((summary, index) => {
+		const extra = extraOf.get(bare[index]);
+		const intentId = extra?.payment_intent_id ?? null;
+		const status = intentId === null ? undefined : intentStatus.get(intentId);
+		return {
+			...summary,
+			subscriptionId: invoices[index]?.subscription_id ?? null,
+			billingReason: extra?.billing_reason ?? null,
+			attemptCount: extra?.attempt_count ?? 0,
+			nextPaymentAttempt: dateOrNull(extra?.next_payment_attempt ?? null),
+			paymentIntent:
+				intentId === null || status === undefined
+					? null
+					: {
+							id: `${INTENT_ID_PREFIX}${intentId}`,
+							status: status as PaymentIntentStatus,
+						},
+			accountNumber:
+				accountOf.get(summary.customerId.slice(CUSTOMER_ID_PREFIX.length)) ??
+				null,
+			testClock:
+				extra?.test_clock_id === null || extra?.test_clock_id === undefined
+					? null
+					: (clockRefs.get(extra.test_clock_id) ?? null),
+		};
+	});
+};
+
+const CALLBACK_SCAN_PER_RECORD = 25;
+const STK_CALLBACK_WAIT_SECONDS = 45;
+const B2C_CALLBACK_WAIT_SECONDS = 120;
+const MPESA_RECEIPT_PATTERN = /^[A-Z0-9]{10}$/;
+
+type CallbackLinkRow = Pick<
+	ProviderCallbackRow,
+	"id" | "payment_intent_id" | "payment_receipt_id"
+>;
+
+// One bounded query per page; a record with more than 25 callbacks can push an older record's newest callback out of the scan.
+const latestCallbackIds = async (
+	ctx: DomainContext,
+	field: "payment_intent_id" | "payment_receipt_id",
+	physicalIds: string[],
+): Promise<Map<string, string>> => {
+	if (physicalIds.length === 0) return new Map();
+	const rows = (await ctx.adapter.findMany({
+		model: "provider_callbacks",
+		where: [{ field, value: physicalIds, operator: "in" }],
+		limit: physicalIds.length * CALLBACK_SCAN_PER_RECORD,
+		sortBy: { field: "id", direction: "desc" },
+	})) as CallbackLinkRow[];
+	const latest = new Map<string, string>();
+	for (const row of rows) {
+		const key = row[field];
+		if (key !== null && !latest.has(key)) {
+			latest.set(key, `${PROVIDER_CALLBACK_ID_PREFIX}${row.id}`);
+		}
+	}
+	return latest;
+};
+
+const intentCallbackOf = (
+	intent: SdkPaymentIntentFull,
+	received: boolean,
+): PaymentIntentCallback => {
+	if (received) return "received";
+	if (intent.status !== "PROCESSING") return "none";
+	const waited = Date.now() / 1000 - (intent.updated_at as number);
+	return waited < STK_CALLBACK_WAIT_SECONDS ? "waiting" : "none";
+};
+
 const toPaymentIntentSummaries = async (
 	ctx: DomainContext,
 	intents: SdkPaymentIntentFull[],
 ): Promise<PaymentIntentSummary[]> => {
-	const names = await readCustomerNames(
-		ctx,
-		intents.map((intent) => intent.customer_id),
-	);
+	const [names, callbackIds] = await Promise.all([
+		readCustomerNames(
+			ctx,
+			intents.map((intent) => intent.customer_id),
+		),
+		latestCallbackIds(
+			ctx,
+			"payment_intent_id",
+			intents.map((intent) => intent.id.slice(INTENT_ID_PREFIX.length)),
+		),
+	]);
 	return intents.map((intent) =>
-		toPaymentIntentSummary(intent, names.get(intent.customer_id) ?? null),
+		toPaymentIntentSummary(
+			intent,
+			names.get(intent.customer_id) ?? null,
+			intentCallbackOf(
+				intent,
+				callbackIds.has(intent.id.slice(INTENT_ID_PREFIX.length)),
+			),
+		),
 	);
+};
+
+type TransactionIntentRow = {
+	id: string;
+	phone_number: string;
+	last_error: unknown;
+	invoice_id: string | null;
+};
+
+type TransactionReceiptRow = {
+	transaction_record_id: string | null;
+	provider_transaction_id: string;
+};
+
+const transactionReceiptMetadataSchema = z.object({
+	receiptNumber: visibleText,
+});
+
+const transactionChannelOf = (
+	transaction: SdkTransactionFull,
+	paybillReceipt: boolean,
+): TransactionChannel => {
+	if (paybillReceipt) return "paybill";
+	return transaction.type === "REFUND" ? "reversal" : "stk_push";
+};
+
+const transactionReceiptNumberOf = (
+	transaction: SdkTransactionFull,
+	paybillReceipt: string | undefined,
+): string | null => {
+	if (paybillReceipt !== undefined) return paybillReceipt;
+	const stored = transactionReceiptMetadataSchema.safeParse(
+		transaction.provider_metadata,
+	);
+	if (stored.success) return stored.data.receiptNumber;
+	return MPESA_RECEIPT_PATTERN.test(transaction.provider_reference)
+		? transaction.provider_reference
+		: null;
 };
 
 const toTransactionSummaries = async (
 	ctx: DomainContext,
 	transactions: SdkTransactionFull[],
 ): Promise<TransactionSummary[]> => {
-	const names = await readCustomerNames(
-		ctx,
-		transactions.map((transaction) => transaction.customer_id),
-	);
-	return transactions.map((transaction) =>
-		toTransactionSummary(
-			transaction,
-			names.get(transaction.customer_id) ?? null,
+	const intentIds = uniqueIds(
+		transactions.map((transaction) =>
+			transaction.payment_intent_id.slice(INTENT_ID_PREFIX.length),
 		),
 	);
+	const transactionIds = transactions.map((transaction) =>
+		transaction.id.slice(TRANSACTION_ID_PREFIX.length),
+	);
+	const [names, intents, receipts, callbackIds] = await Promise.all([
+		readCustomerNames(
+			ctx,
+			transactions.map((transaction) => transaction.customer_id),
+		),
+		intentIds.length === 0
+			? []
+			: (ctx.adapter.findMany({
+					model: "payment_intents",
+					where: [{ field: "id", value: intentIds, operator: "in" }],
+					limit: intentIds.length,
+				}) as Promise<TransactionIntentRow[]>),
+		transactionIds.length === 0
+			? []
+			: (ctx.adapter.findMany({
+					model: "payment_receipts",
+					where: [
+						{
+							field: "transaction_record_id",
+							value: transactionIds,
+							operator: "in",
+						},
+					],
+					limit: transactionIds.length,
+				}) as Promise<TransactionReceiptRow[]>),
+		latestCallbackIds(ctx, "payment_intent_id", intentIds),
+	]);
+	const intentById = new Map(intents.map((intent) => [intent.id, intent]));
+	const receiptByTransaction = new Map(
+		receipts.flatMap((receipt) =>
+			receipt.transaction_record_id === null
+				? []
+				: [[receipt.transaction_record_id, receipt.provider_transaction_id]],
+		),
+	);
+	const invoiceNumbers = await readInvoiceNumbers(
+		ctx,
+		uniqueIds(intents.map((intent) => intent.invoice_id)),
+	);
+	return transactions.map((transaction) => {
+		const intentId = transaction.payment_intent_id.slice(
+			INTENT_ID_PREFIX.length,
+		);
+		const physicalId = transaction.id.slice(TRANSACTION_ID_PREFIX.length);
+		const intent = intentById.get(intentId);
+		const failed = transaction.status === "FAILED" ? intent : undefined;
+		const paybillReceipt = receiptByTransaction.get(physicalId);
+		return toTransactionSummary(
+			transaction,
+			names.get(transaction.customer_id) ?? null,
+			{
+				failureCode:
+					failed === undefined ? null : failureCodeOf(failed.last_error),
+				failureMessage:
+					failed === undefined ? null : failureMessageOf(failed.last_error),
+				providerCode:
+					failed === undefined ? null : providerCodeOf(failed.last_error),
+				channel: transactionChannelOf(
+					transaction,
+					paybillReceipt !== undefined,
+				),
+				phoneNumber:
+					intent === undefined || intent.phone_number === ""
+						? null
+						: intent.phone_number,
+				receiptNumber: transactionReceiptNumberOf(transaction, paybillReceipt),
+				invoiceId: prefixedOrNull(
+					INVOICE_ID_PREFIX,
+					intent?.invoice_id ?? null,
+				),
+				invoiceNumber:
+					intent?.invoice_id == null
+						? null
+						: (invoiceNumbers.get(intent.invoice_id) ?? null),
+				callbackId: callbackIds.get(intentId) ?? null,
+			},
+		);
+	});
 };
 
 const readInvoiceByNumber = async (
@@ -4939,7 +7062,7 @@ const readInvoiceByNumber = async (
 		(query.subscription === undefined ||
 			sameId(invoice.subscription_id, query.subscription));
 	return {
-		data: matches ? await toInvoiceSummaries(ctx, [invoice]) : [],
+		data: matches ? await toInvoiceListRows(ctx, [invoice]) : [],
 		hasMore: false,
 	};
 };
@@ -4967,7 +7090,7 @@ export const readInvoices = async (
 	);
 
 	return {
-		data: await toInvoiceSummaries(ctx, page.data),
+		data: await toInvoiceListRows(ctx, page.data),
 		hasMore: page.has_more,
 	};
 };
@@ -5122,19 +7245,51 @@ export const readInvoiceDetail = async (
 		);
 	}
 
-	const [customerName, lines, intents, events] = await Promise.all([
-		readCustomerName(ctx, invoice.customer_id),
-		ctx.internalAdapter.findInvoiceItemsByInvoice(physicalId),
-		ctx.internalAdapter.findPaymentIntentsByInvoice(physicalId),
-		ctx.internalAdapter.listEvents(DETAIL_RELATED_LIMIT, undefined, undefined, {
-			object_type: "invoice",
-			object_id: physicalId,
-		}),
-	]);
+	const [customerName, lines, intents, events, [row], receiptRows] =
+		await Promise.all([
+			readCustomerName(ctx, invoice.customer_id),
+			ctx.internalAdapter.findInvoiceItemsByInvoice(physicalId),
+			ctx.internalAdapter.findPaymentIntentsByInvoice(physicalId),
+			ctx.internalAdapter.listEvents(
+				DETAIL_RELATED_LIMIT,
+				undefined,
+				undefined,
+				{ object_type: "invoice", object_id: physicalId },
+			),
+			ctx.adapter.findMany({
+				model: "invoices",
+				where: [{ field: "id", value: physicalId }],
+				limit: 1,
+			}),
+			ctx.adapter.findMany({
+				model: "payment_receipts",
+				where: [{ field: "matched_invoice_id", value: physicalId }],
+				limit: DETAIL_RELATED_LIMIT,
+				sortBy: { field: "id", direction: "desc" },
+			}),
+		]);
 
 	const intentsNewestFirst = [...intents].sort(
 		(a, b) => b.created_at - a.created_at,
 	);
+	const transactions = (
+		await Promise.all(
+			intentsNewestFirst.map((intent) =>
+				ctx.internalAdapter.findTransactionsByPaymentIntent(
+					intent.id.slice(INTENT_ID_PREFIX.length),
+				),
+			),
+		)
+	)
+		.flat()
+		.sort((a, b) => b.created_at - a.created_at);
+	const receipts = receiptRows as PaymentReceiptRow[];
+	const invoiceRow = row as InvoiceRawRow | undefined;
+	const clockId = invoiceRow?.test_clock_id ?? null;
+	const testClock =
+		clockId === null
+			? null
+			: ((await readClockRefs(ctx, [clockId])).get(clockId) ?? null);
 
 	return {
 		invoice: toInvoiceFull(invoice, customerName),
@@ -5152,6 +7307,22 @@ export const readInvoiceDetail = async (
 			physicalId,
 			intentsNewestFirst,
 		),
+		transactions: await toTransactionSummaries(
+			ctx,
+			transactions.slice(0, DETAIL_RELATED_LIMIT),
+		),
+		receipts: await toReceiptSummaries(
+			ctx,
+			receipts,
+			await readFundingIntentIds(ctx, receipts),
+		),
+		metadata: invoiceRow?.metadata ?? null,
+		updatedAt:
+			invoiceRow?.updated_at === null || invoiceRow?.updated_at === undefined
+				? null
+				: isoFromUnix(unixFromDate(invoiceRow.updated_at)),
+		testClock,
+		raw: invoiceRow ?? null,
 	};
 };
 
@@ -5218,6 +7389,47 @@ const toCreditNoteSummaries = async (
 	);
 };
 
+const toCreditNoteListRows = async (
+	ctx: DomainContext,
+	rows: CreditNoteRow[],
+): Promise<CreditNoteListRow[]> => {
+	const summaries = await toCreditNoteSummaries(ctx, rows);
+	const refundIds = uniqueIds(rows.map((row) => row.refund_id));
+	const refunds =
+		refundIds.length === 0
+			? []
+			: await ctx.adapter.findMany({
+					model: "refunds",
+					where: [{ field: "id", value: refundIds, operator: "in" }],
+					limit: refundIds.length,
+				});
+	const byId = new Map(
+		refunds.flatMap((refund) =>
+			refund.id === undefined ||
+			refund.status === undefined ||
+			refund.payment_intent_id === undefined
+				? []
+				: [
+						[
+							refund.id,
+							{
+								id: `${REFUND_ID_PREFIX}${refund.id}`,
+								paymentIntentId: `${INTENT_ID_PREFIX}${refund.payment_intent_id}`,
+								status: refund.status,
+							},
+						] as const,
+					],
+		),
+	);
+	return summaries.map((summary, index) => {
+		const refundId = rows[index]?.refund_id ?? null;
+		return {
+			...summary,
+			refund: refundId === null ? null : (byId.get(refundId) ?? null),
+		};
+	});
+};
+
 export const readCreditNotes = async (
 	ctx: DomainContext,
 	query: CreditNoteListQuery,
@@ -5251,7 +7463,7 @@ export const readCreditNotes = async (
 	});
 	const cut = cursorPage(rows as CreditNoteRow[], query.limit, direction);
 	return {
-		data: await toCreditNoteSummaries(ctx, cut.rows),
+		data: await toCreditNoteListRows(ctx, cut.rows),
 		hasMore: cut.hasMore,
 	};
 };
@@ -5291,6 +7503,22 @@ export const readCreditNoteDetail = async (
 				}),
 	]);
 	const refund = (refunds as CreditNoteRefundRow[])[0];
+	const [events, invoiceRows] = await Promise.all([
+		ctx.internalAdapter.listEvents(DETAIL_RELATED_LIMIT, undefined, undefined, {
+			object_type: "credit_note",
+			object_id: row.id,
+		}),
+		ctx.adapter.findMany({
+			model: "invoices",
+			where: [{ field: "id", value: row.invoice_id }],
+			limit: 1,
+		}),
+	]);
+	const clockId = invoiceRows[0]?.test_clock_id ?? null;
+	const testClock =
+		clockId === null
+			? null
+			: ((await readClockRefs(ctx, [clockId])).get(clockId) ?? null);
 	return {
 		creditNote: {
 			...(summary ?? toCreditNoteSummary(row, null, null)),
@@ -5304,10 +7532,18 @@ export const readCreditNoteDetail = async (
 				: {
 						id: `${REFUND_ID_PREFIX}${refund.id}`,
 						paymentIntentId: `${INTENT_ID_PREFIX}${refund.payment_intent_id}`,
+						transactionId:
+							refund.transaction_id === null ||
+							refund.transaction_id === undefined
+								? null
+								: `${TRANSACTION_ID_PREFIX}${refund.transaction_id}`,
 						status: refund.status,
 						amount: Number(refund.amount),
 						currency: refund.currency,
 					},
+		timeline: events.data.map(toEventSummary),
+		testClock,
+		raw: row,
 	};
 };
 
@@ -5341,9 +7577,55 @@ export const payoutNoticesOf = (providerMetadata: unknown): PayoutNotice[] => {
 	return notices;
 };
 
+type PayoutCallbackSeen = "result" | "timeout";
+
+type PayoutCallbackRow = Pick<
+	ProviderCallbackRow,
+	"provider_reference" | "outcome_code"
+>;
+
+const readPayoutCallbacks = async (
+	ctx: DomainContext,
+	rows: PayoutRow[],
+): Promise<Map<string, PayoutCallbackSeen>> => {
+	const references = rows.map((row) => row.originator_conversation_id);
+	if (references.length === 0) return new Map();
+	const found = (await ctx.adapter.findMany({
+		model: "provider_callbacks",
+		where: [
+			{ field: "kind", value: "b2c_result" },
+			{ field: "provider_reference", value: references, operator: "in" },
+		],
+		limit: references.length * CALLBACK_SCAN_PER_RECORD,
+	})) as PayoutCallbackRow[];
+	const seen = new Map<string, PayoutCallbackSeen>();
+	for (const row of found) {
+		if (row.provider_reference === null) continue;
+		if (row.outcome_code === "timeout") {
+			if (!seen.has(row.provider_reference)) {
+				seen.set(row.provider_reference, "timeout");
+			}
+		} else {
+			seen.set(row.provider_reference, "result");
+		}
+	}
+	return seen;
+};
+
+const payoutCallbackOf = (
+	row: PayoutRow,
+	seen: PayoutCallbackSeen | undefined,
+): PayoutCallback => {
+	if (seen !== undefined) return seen;
+	if (row.status !== "PENDING" && row.status !== "PROCESSING") return "none";
+	const waited = Date.now() / 1000 - unixFromDate(row.updated_at);
+	return waited < B2C_CALLBACK_WAIT_SECONDS ? "waiting" : "none";
+};
+
 export const toPayoutSummary = (
 	row: PayoutRow,
 	customerName: string | null,
+	callback: PayoutCallback,
 ): PayoutSummary => ({
 	id: `${PAYOUT_ID_PREFIX}${row.id}`,
 	customerId: `${CUSTOMER_ID_PREFIX}${row.customer_id}`,
@@ -5356,6 +7638,10 @@ export const toPayoutSummary = (
 		: `+${row.phone_number}`,
 	receiverName: row.receiver_party_public_name,
 	providerReference: row.provider_reference,
+	conversationId: row.conversation_id,
+	failureMessage: failureMessageOf(row.last_error),
+	providerCode: providerCodeOf(row.last_error),
+	callback,
 	description: row.description,
 	fromBalance: row.from_balance,
 	needsReconciliation: payoutNoticesOf(row.provider_metadata).length > 0,
@@ -5398,12 +7684,21 @@ const customerIdsNamed = async (
 		.map((row) => row.id);
 };
 
+const PAYOUT_REFERENCE_TERM = /^(?=.*\d)[A-Za-z0-9_-]{8,}$/;
+
+const PAYOUT_REFERENCE_FIELDS = [
+	"provider_reference",
+	"conversation_id",
+	"originator_conversation_id",
+];
+
 export const readPayouts = async (
 	ctx: DomainContext,
 	query: PayoutListQuery,
 ): Promise<PayoutList> => {
 	const { direction, bound } = cursorWindow(query, PAYOUT_ID_PREFIX);
 	const where: DomainWhere[] = [];
+	const or: DomainWhere[] = [];
 	if (query.search !== undefined) {
 		if (PHONE_TERM.test(query.search)) {
 			where.push({
@@ -5411,6 +7706,15 @@ export const readPayouts = async (
 				value: caseFoldedPattern(phoneSearchKey(query.search)),
 				operator: "contains",
 			});
+		} else if (PAYOUT_REFERENCE_TERM.test(query.search)) {
+			for (const field of PAYOUT_REFERENCE_FIELDS) {
+				or.push({
+					field,
+					value: caseFoldedPattern(query.search),
+					operator: "contains",
+					connector: "OR",
+				});
+			}
 		} else {
 			const ids = await customerIdsNamed(ctx, query.search);
 			if (ids.length === 0) return { data: [], hasMore: false };
@@ -5420,23 +7724,33 @@ export const readPayouts = async (
 	if (query.status !== undefined) {
 		where.push({ field: "status", value: query.status });
 	}
+	if (query.customer !== undefined) {
+		where.push({
+			field: "customer_id",
+			value: query.customer.slice(CUSTOMER_ID_PREFIX.length),
+		});
+	}
 	if (bound !== null) where.push(pastBound(direction, bound));
 	const rows = (await ctx.adapter.findMany({
 		model: "payouts",
-		where,
+		where: [...where, ...or],
 		limit: query.limit + 1,
 		sortBy: { field: "id", direction },
 	})) as PayoutRow[];
 	const cut = cursorPage(rows, query.limit, direction);
-	const names = await readCustomerNames(
-		ctx,
-		cut.rows.map((row) => `${CUSTOMER_ID_PREFIX}${row.customer_id}`),
-	);
+	const [names, callbacks] = await Promise.all([
+		readCustomerNames(
+			ctx,
+			cut.rows.map((row) => `${CUSTOMER_ID_PREFIX}${row.customer_id}`),
+		),
+		readPayoutCallbacks(ctx, cut.rows),
+	]);
 	return {
 		data: cut.rows.map((row) =>
 			toPayoutSummary(
 				row,
 				names.get(`${CUSTOMER_ID_PREFIX}${row.customer_id}`) ?? null,
+				payoutCallbackOf(row, callbacks.get(row.originator_conversation_id)),
 			),
 		),
 		hasMore: cut.hasMore,
@@ -5466,13 +7780,27 @@ export const readPayoutDetail = async (
 	}
 	const row = found as PayoutRow;
 	const customerId = `${CUSTOMER_ID_PREFIX}${row.customer_id}`;
-	const names = await readCustomerNames(ctx, [customerId]);
+	const [names, callbacks, callbackRows] = await Promise.all([
+		readCustomerNames(ctx, [customerId]),
+		readPayoutCallbacks(ctx, [row]),
+		ctx.adapter.findMany({
+			model: "provider_callbacks",
+			where: [
+				{ field: "provider_reference", value: row.originator_conversation_id },
+			],
+			limit: DETAIL_RELATED_LIMIT,
+			sortBy: { field: "id", direction: "desc" },
+		}),
+	]);
+	const callback = payoutCallbackOf(
+		row,
+		callbacks.get(row.originator_conversation_id),
+	);
 	const failure = paymentErrorOf(row.last_error);
 	return {
 		payout: {
-			...toPayoutSummary(row, names.get(customerId) ?? null),
+			...toPayoutSummary(row, names.get(customerId) ?? null, callback),
 			originatorConversationId: row.originator_conversation_id,
-			conversationId: row.conversation_id,
 			fee: row.fee === null ? null : Number(row.fee),
 			error: failure === null ? null : { ...failure, customerMessage: null },
 			notices: payoutNoticesOf(row.provider_metadata),
@@ -5487,6 +7815,9 @@ export const readPayoutDetail = async (
 			canceledAt: dateOrNull(row.canceled_at),
 			updatedAt: isoFromUnix(unixFromDate(row.updated_at)),
 		},
+		callbacks: (callbackRows as ProviderCallbackRow[]).map(
+			toProviderCallbackSummary,
+		),
 	};
 };
 
@@ -5622,8 +7953,11 @@ const readProductNames = async (
 const toSubscriptionSummaries = async (
 	ctx: DomainContext,
 	subscriptions: SdkSubscription[],
-): Promise<SubscriptionSummary[]> => {
-	const [names, productNames] = await Promise.all([
+): Promise<SubscriptionListRow[]> => {
+	const bare = subscriptions.map((subscription) =>
+		subscription.id.slice(SUBSCRIPTION_ID_PREFIX.length),
+	);
+	const [names, productNames, owners, latest] = await Promise.all([
 		readCustomerNames(
 			ctx,
 			subscriptions.map((subscription) => subscription.customer_id),
@@ -5635,14 +7969,60 @@ const toSubscriptionSummaries = async (
 				return first === undefined ? [] : [first.price.product_id];
 			}),
 		),
+		bare.length === 0
+			? Promise.resolve([])
+			: ctx.adapter.findMany({
+					model: "subscriptions",
+					where: [{ field: "id", value: bare, operator: "in" }],
+					limit: bare.length,
+				}),
+		Promise.all(
+			bare.map((id) =>
+				ctx.adapter.findMany({
+					model: "invoices",
+					where: [{ field: "subscription_id", value: id }],
+					limit: 1,
+					sortBy: { field: "created_at", direction: "desc" },
+				}),
+			),
+		),
 	]);
-	return subscriptions.map((subscription) =>
-		toSubscriptionSummary(
-			subscription,
-			names.get(subscription.customer_id) ?? null,
-			productNames,
+	const clockRefs = await readClockRefs(
+		ctx,
+		owners.map((row) => row.test_clock_id),
+	);
+	const clockOf = new Map(
+		owners.flatMap((row) =>
+			row.id === undefined ||
+			row.test_clock_id === null ||
+			row.test_clock_id === undefined
+				? []
+				: [[row.id, clockRefs.get(row.test_clock_id) ?? null] as const],
 		),
 	);
+	return subscriptions.map((subscription, index) => {
+		const [invoice] = latest[index] ?? [];
+		return {
+			...toSubscriptionSummary(
+				subscription,
+				names.get(subscription.customer_id) ?? null,
+				productNames,
+			),
+			latestInvoice:
+				invoice === undefined ||
+				invoice.id === undefined ||
+				invoice.status === undefined
+					? null
+					: {
+							id: `${INVOICE_ID_PREFIX}${invoice.id}`,
+							number: invoice.number ?? null,
+							status: invoice.status as InvoiceStatus,
+						},
+			testClock:
+				clockOf.get(subscription.id.slice(SUBSCRIPTION_ID_PREFIX.length)) ??
+				null,
+		};
+	});
 };
 
 export const readSubscriptions = async (
@@ -5779,6 +8159,219 @@ const readPastDue = async (
 	};
 };
 
+const readSubscriptionExtras = async (
+	ctx: DomainContext,
+	subscription: SdkSubscription,
+	physicalId: string,
+	items: ReadonlyArray<SdkSubscriptionItem>,
+	productNames: ReadonlyMap<string, string>,
+): Promise<
+	Pick<
+		SubscriptionDetail,
+		| "metadata"
+		| "updatedAt"
+		| "testClock"
+		| "raw"
+		| "discounts"
+		| "paymentMethod"
+		| "usage"
+		| "benefitGrants"
+		| "upcomingInvoice"
+	>
+> => {
+	const priceIds = items.map((item) =>
+		item.price.id.slice(PRICE_ID_PREFIX.length),
+	);
+	const [[row], priceRows, grants] = await Promise.all([
+		ctx.adapter.findMany({
+			model: "subscriptions",
+			where: [{ field: "id", value: physicalId }],
+			limit: 1,
+		}),
+		priceIds.length === 0
+			? []
+			: ctx.adapter.findMany({
+					model: "prices",
+					where: [{ field: "id", value: priceIds, operator: "in" }],
+					limit: priceIds.length,
+				}),
+		ctx.adapter.findMany({
+			model: "benefit_grants",
+			where: [{ field: "subscription_id", value: physicalId }],
+			limit: DETAIL_RELATED_LIMIT,
+			sortBy: { field: "id", direction: "desc" },
+		}),
+	]);
+	const additional = z
+		.array(z.string())
+		.safeParse(row?.additional_discount_ids);
+	const discountIds = uniqueIds([
+		row?.discount_id ?? null,
+		...(additional.success ? additional.data : []),
+	]);
+	const paymentMethodId = row?.payment_method_id ?? null;
+	const clockId = row?.test_clock_id ?? null;
+	const [discounts, [method], clockRefs, benefitGrants] = await Promise.all([
+		Promise.all(
+			discountIds.map((id) => ctx.internalAdapter.findDiscountById(id)),
+		),
+		paymentMethodId === null
+			? []
+			: ctx.adapter.findMany({
+					model: "payment_methods",
+					where: [{ field: "id", value: paymentMethodId }],
+					limit: 1,
+				}),
+		readClockRefs(ctx, [clockId]),
+		toBenefitGrantSummaries(ctx, grants as BenefitGrantRow[]),
+	]);
+
+	const prices = new Map(
+		(priceRows as PriceRow[]).map((price) => [price.id, price]),
+	);
+	const meterIdOf = (item: SdkSubscriptionItem): string | null =>
+		prices.get(item.price.id.slice(PRICE_ID_PREFIX.length))?.meter_id ?? null;
+	const periodStart = isoFromUnix(subscription.current_period_start);
+	const periodEnd = isoFromUnix(subscription.current_period_end);
+	const usageByMeter = new Map(
+		await Promise.all(
+			uniqueIds(items.map(meterIdOf)).map(async (meterId) => {
+				const [meter, rollups] = await Promise.all([
+					ctx.internalAdapter.findMeterById(meterId),
+					ctx.adapter.findMany({
+						model: "meter_usage_rollups",
+						where: [
+							{ field: "meter_id", value: meterId },
+							{ field: "customer_id", value: subscription.customer_id },
+							{
+								field: "bucket_start",
+								value: new Date(subscription.current_period_start * 1000),
+								operator: "gte",
+							},
+							{
+								field: "bucket_start",
+								value: new Date(subscription.current_period_end * 1000),
+								operator: "lt",
+							},
+						],
+						limit: UNCAPPED,
+					}),
+				]);
+				return [meterId, { meter, rollups }] as const;
+			}),
+		),
+	);
+	const usage: SubscriptionDetail["usage"] = items.flatMap((item) => {
+		const meterId = meterIdOf(item);
+		const found = meterId === null ? undefined : usageByMeter.get(meterId);
+		if (meterId === null || found === undefined || found.meter === null) {
+			return [];
+		}
+		const { meter, rollups } = found;
+		const eventCount = rollups.reduce(
+			(sum, rollup) => sum + Number(rollup.event_count ?? 0),
+			0,
+		);
+		const total = rollups.reduce(
+			(sum, rollup) => sum + Number(rollup.value_sum ?? 0),
+			0,
+		);
+		const maxes = rollups.flatMap((rollup) =>
+			rollup.max_value === null || rollup.max_value === undefined
+				? []
+				: [Number(rollup.max_value)],
+		);
+		const value =
+			meter.aggregation === "COUNT"
+				? eventCount
+				: meter.aggregation === "SUM"
+					? total
+					: meter.aggregation === "MAX"
+						? Math.max(0, ...maxes)
+						: null;
+		return [
+			{
+				itemId: item.id,
+				productName: productNameOf(item.price, productNames),
+				meterId: `${METER_ID_PREFIX}${meterId}`,
+				meterName: meter.name,
+				aggregation: meter.aggregation,
+				aggregationProperty: meter.aggregation_property,
+				eventCount,
+				value,
+				periodStart,
+				periodEnd,
+			},
+		];
+	});
+
+	const reason =
+		subscription.status === "TRIALING" && subscription.trial_end !== null
+			? "trial_end"
+			: "renewal";
+	const renews =
+		(subscription.status === "ACTIVE" || subscription.status === "TRIALING") &&
+		!subscription.cancel_at_period_end &&
+		subscription.ended_at === null &&
+		items.length > 0;
+	const lines = items.map((item) => {
+		const metered = item.price.type === "METERED" || meterIdOf(item) !== null;
+		const flat =
+			!metered &&
+			(item.price.pricing_model === "FLAT" ||
+				item.price.pricing_model === "PER_UNIT") &&
+			item.price.unit_amount !== null;
+		const unitAmount = flat ? item.price.unit_amount : null;
+		return {
+			itemId: item.id,
+			description: productNameOf(item.price, productNames),
+			quantity: item.quantity,
+			unitAmount,
+			amount: unitAmount === null ? null : unitAmount * item.quantity,
+			metered,
+		};
+	});
+	const total = lines.every((line) => line.amount !== null)
+		? lines.reduce((sum, line) => sum + (line.amount ?? 0), 0)
+		: null;
+
+	return {
+		metadata: row?.metadata ?? null,
+		updatedAt:
+			row?.updated_at === null || row?.updated_at === undefined
+				? null
+				: isoFromUnix(unixFromDate(row.updated_at)),
+		testClock: clockId === null ? null : (clockRefs.get(clockId) ?? null),
+		raw: row ?? null,
+		discounts: discounts.flatMap((discount) =>
+			discount === null ? [] : [toDiscountSummary(discount, new Date())],
+		),
+		paymentMethod:
+			method === undefined || method.id === undefined
+				? null
+				: {
+						id: `${PAYMENT_METHOD_ID_PREFIX}${method.id}`,
+						phoneNumber: method.phone_number ?? "",
+						isDefault: method.is_default ?? false,
+						deleted: method.deleted ?? false,
+					},
+		usage,
+		benefitGrants,
+		upcomingInvoice: renews
+			? {
+					at:
+						reason === "trial_end" && subscription.trial_end !== null
+							? isoFromUnix(subscription.trial_end)
+							: periodEnd,
+					reason,
+					currency: items[0]?.price.currency ?? "KES",
+					total,
+					lines,
+				}
+			: null,
+	};
+};
+
 export const readSubscriptionDetail = async (
 	ctx: DomainContext,
 	subscriptionId: string,
@@ -5895,6 +8488,13 @@ export const readSubscriptionDetail = async (
 						currency: prorationCredit.currency,
 						createdAt: isoFromUnix(unixFromDate(prorationCredit.created_at)),
 					},
+		...(await readSubscriptionExtras(
+			ctx,
+			subscription,
+			physicalId,
+			itemsInOrder(subscription),
+			productNames,
+		)),
 	};
 };
 
@@ -5939,6 +8539,19 @@ export const toCheckoutSessionSummary = (
 		expiresAt: isoFromUnix(session.expires_at),
 		completedAt: isoOrNull(session.completed_at),
 		createdAt: isoFromUnix(session.created_at),
+		paymentLinkId:
+			session.payment_link_id === undefined || session.payment_link_id === null
+				? null
+				: session.payment_link_id.startsWith(PAYMENT_LINK_ID_PREFIX)
+					? session.payment_link_id
+					: `${PAYMENT_LINK_ID_PREFIX}${session.payment_link_id}`,
+		metadata: session.metadata ?? null,
+		items: lines.flatMap((line) => {
+			const price = prices.get(line.price_id);
+			return price === undefined
+				? []
+				: [{ productName: price.productName, quantity: line.quantity }];
+		}),
 	};
 };
 
@@ -6076,6 +8689,51 @@ export const readCheckoutSessionSummary = async (
 	return toCheckoutSessionSummary(session, customerName, prices, now);
 };
 
+const resolveRedirect = (
+	path: string | null,
+	linkUrl: string | null,
+): string | null => {
+	if (path === null || linkUrl === null) return null;
+	try {
+		return new URL(path, new URL(linkUrl).origin).toString();
+	} catch {
+		return null;
+	}
+};
+
+const readSessionInvoice = async (
+	ctx: DomainContext,
+	session: SdkCheckoutSession,
+	intent: { invoice_id: string | null } | null,
+): Promise<SdkInvoice | null> => {
+	const fromIntent = intent?.invoice_id ?? null;
+	let physical =
+		fromIntent === null
+			? null
+			: fromIntent.startsWith(INVOICE_ID_PREFIX)
+				? fromIntent.slice(INVOICE_ID_PREFIX.length)
+				: fromIntent;
+	if (physical === null && session.subscription_id !== null) {
+		const [first] = await ctx.adapter.findMany({
+			model: "invoices",
+			where: [
+				{
+					field: "subscription_id",
+					value: session.subscription_id.startsWith(SUBSCRIPTION_ID_PREFIX)
+						? session.subscription_id.slice(SUBSCRIPTION_ID_PREFIX.length)
+						: session.subscription_id,
+				},
+			],
+			limit: 1,
+			sortBy: { field: "created_at", direction: "asc" },
+		});
+		physical = first?.id ?? null;
+	}
+	return physical === null
+		? null
+		: ctx.internalAdapter.findInvoiceById(physical);
+};
+
 export const readCheckoutSessionDetail = async (
 	ctx: DomainContext,
 	sessionId: string,
@@ -6088,33 +8746,38 @@ export const readCheckoutSessionDetail = async (
 	const discountId = session.discount_id ?? null;
 	const paymentLinkId = session.payment_link_id ?? null;
 
-	const [customerName, prices, intent, events, discount] = await Promise.all([
-		readCustomerName(ctx, session.customer_id),
-		readLinePrices(ctx, session.line_items),
-		intentId === null
-			? null
-			: ctx.internalAdapter.findPaymentIntentById(
-					intentId.slice(INTENT_ID_PREFIX.length),
-				),
-		ctx.internalAdapter.listEvents(DETAIL_RELATED_LIMIT, undefined, undefined, {
-			object_type: "checkout_session",
-			object_id: physicalId,
-		}),
-		discountId === null
-			? null
-			: ctx.internalAdapter.findDiscountById(
-					discountId.startsWith(DISCOUNT_ID_PREFIX)
-						? discountId.slice(DISCOUNT_ID_PREFIX.length)
-						: discountId,
-				),
-	]);
+	const [customerName, prices, intent, events, discount, [rawRow]] =
+		await Promise.all([
+			readCustomerName(ctx, session.customer_id),
+			readLinePrices(ctx, session.line_items),
+			intentId === null
+				? null
+				: ctx.internalAdapter.findPaymentIntentById(
+						intentId.slice(INTENT_ID_PREFIX.length),
+					),
+			ctx.internalAdapter.listEvents(
+				DETAIL_RELATED_LIMIT,
+				undefined,
+				undefined,
+				{ object_type: "checkout_session", object_id: physicalId },
+			),
+			discountId === null
+				? null
+				: ctx.internalAdapter.findDiscountById(
+						discountId.startsWith(DISCOUNT_ID_PREFIX)
+							? discountId.slice(DISCOUNT_ID_PREFIX.length)
+							: discountId,
+					),
+			ctx.adapter.findMany({
+				model: "checkout_sessions",
+				where: [{ field: "id", value: physicalId }],
+				limit: 1,
+			}) as Promise<ReadonlyArray<Record<string, unknown>>>,
+		]);
+	const invoice = await readSessionInvoice(ctx, session, intent);
 
-	return {
-		session: toCheckoutSessionSummary(session, customerName, prices, now),
-		successPath: session.success_url,
-		cancelPath: session.cancel_url,
-		metadata: session.metadata ?? null,
-		lineItems: session.line_items.flatMap((line): CheckoutSessionLineItem[] => {
+	const lineItems = session.line_items.flatMap(
+		(line): CheckoutSessionLineItem[] => {
 			const price = prices.get(line.price_id);
 			return price === undefined
 				? []
@@ -6129,7 +8792,25 @@ export const readCheckoutSessionDetail = async (
 							amount: price.unitAmount * line.quantity,
 						},
 					];
-		}),
+		},
+	);
+	const currency = lineItems[0]?.currency;
+	const subtotal = lineItems.reduce((total, line) => total + line.amount, 0);
+	const testClockId =
+		typeof rawRow?.test_clock_id === "string" ? rawRow.test_clock_id : null;
+	const testClock =
+		testClockId === null
+			? null
+			: ((await readClockRefs(ctx, [testClockId])).get(testClockId) ?? null);
+
+	return {
+		session: toCheckoutSessionSummary(session, customerName, prices, now),
+		successPath: session.success_url,
+		cancelPath: session.cancel_url,
+		successUrl: resolveRedirect(session.success_url, session.url),
+		cancelUrl: resolveRedirect(session.cancel_url, session.url),
+		metadata: session.metadata ?? null,
+		lineItems,
 		paymentIntent:
 			intent === null
 				? null
@@ -6148,6 +8829,38 @@ export const readCheckoutSessionDetail = async (
 				? paymentLinkId
 				: `${PAYMENT_LINK_ID_PREFIX}${paymentLinkId}`,
 		timeline: events.data.map(toEventSummary),
+		totals:
+			currency === undefined
+				? null
+				: invoice === null
+					? {
+							subtotal,
+							discount: null,
+							tax: null,
+							total: discountId === null ? subtotal : null,
+							currency,
+							fromInvoice: false,
+						}
+					: {
+							subtotal: invoice.subtotal,
+							discount: invoice.discount,
+							tax: invoice.tax,
+							total: invoice.total,
+							currency,
+							fromInvoice: true,
+						},
+		invoice:
+			invoice === null
+				? null
+				: {
+						id: invoice.id.startsWith(INVOICE_ID_PREFIX)
+							? invoice.id
+							: `${INVOICE_ID_PREFIX}${invoice.id}`,
+						number: invoice.number ?? null,
+						status: invoice.status,
+					},
+		testClock,
+		raw: rawRow ?? null,
 	};
 };
 
@@ -6215,8 +8928,34 @@ export const readPaymentLinks = async (
 			})),
 		),
 	);
+	const physicalIds = page.rows.map((row) => row.id);
+	const sessions =
+		physicalIds.length === 0
+			? []
+			: await ctx.adapter.findMany({
+					model: "checkout_sessions",
+					where: [
+						{ field: "payment_link_id", value: physicalIds, operator: "in" },
+					],
+					limit: UNCAPPED,
+				});
+	const sessionCounts = new Map<string, { total: number; completed: number }>();
+	for (const session of sessions) {
+		if (session.payment_link_id === undefined) continue;
+		const current = sessionCounts.get(session.payment_link_id) ?? {
+			total: 0,
+			completed: 0,
+		};
+		current.total += 1;
+		if (session.status === "COMPLETE") current.completed += 1;
+		sessionCounts.set(session.payment_link_id, current);
+	}
 	return {
-		data: page.rows.map((row) => toPaymentLinkSummary(row, prices)),
+		data: page.rows.map((row): PaymentLinkListRow => ({
+			...toPaymentLinkSummary(row, prices),
+			sessionCount: sessionCounts.get(row.id)?.total ?? 0,
+			completedSessionCount: sessionCounts.get(row.id)?.completed ?? 0,
+		})),
 		hasMore: page.hasMore,
 	};
 };
@@ -6265,6 +9004,79 @@ const toUsageEventSummaries = async (
 	);
 };
 
+const jsonContains = (expected: unknown, actual: unknown): boolean => {
+	if (
+		expected === null ||
+		typeof expected !== "object" ||
+		Array.isArray(expected)
+	) {
+		return Object.is(expected, actual);
+	}
+	if (actual === null || typeof actual !== "object" || Array.isArray(actual)) {
+		return false;
+	}
+	return Object.entries(expected).every(([key, value]) =>
+		jsonContains(value, (actual as Record<string, unknown>)[key]),
+	);
+};
+
+const meterAccepts = (meter: SdkMeter, properties: unknown): boolean =>
+	meter.filter === null ||
+	meter.filter === undefined ||
+	jsonContains(meter.filter, properties);
+
+const usageEventStatus = (
+	event: SdkUsageEvent,
+	meters: readonly unknown[],
+): UsageEventStatus => {
+	if (event.canceled_at !== null && event.canceled_at !== undefined) {
+		return "canceled";
+	}
+	if (event.customer_id === null) return "unknown_customer";
+	return meters.length === 0 ? "no_meter" : "accepted";
+};
+
+const toUsageEventRows = async (
+	ctx: DomainContext,
+	events: SdkUsageEvent[],
+): Promise<UsageEventRow[]> => {
+	const summaries = await toUsageEventSummaries(ctx, events);
+	const eventNames = [...new Set(events.map((event) => event.event_name))];
+	const listed = await Promise.all(
+		eventNames.map((eventName) =>
+			ctx.internalAdapter.listMeters(
+				DOMAIN_LIST_LIMIT_MAX,
+				undefined,
+				undefined,
+				{ event_name: eventName },
+			),
+		),
+	);
+	const metersByName = new Map(
+		eventNames.map((eventName, index) => [
+			eventName,
+			listed[index]?.data ?? [],
+		]),
+	);
+	return summaries.map((summary, index): UsageEventRow => {
+		const event = events[index];
+		if (event === undefined) throw new Error("usage event row lost its event");
+		const meters = (metersByName.get(event.event_name) ?? [])
+			.filter((meter) => meterAccepts(meter, event.properties))
+			.map((meter) => ({
+				id: meter.id,
+				name: meter.name,
+				active: meter.active,
+			}));
+		return {
+			...summary,
+			idempotencyKey: event.idempotency_key,
+			status: usageEventStatus(event, meters),
+			meters,
+		};
+	});
+};
+
 export const readUsageEvents = async (
 	ctx: DomainContext,
 	query: UsageEventListQuery,
@@ -6282,7 +9094,7 @@ export const readUsageEvents = async (
 		where,
 	);
 	return {
-		data: await toUsageEventSummaries(ctx, page.data),
+		data: await toUsageEventRows(ctx, page.data),
 		hasMore: page.has_more,
 	};
 };
@@ -6309,12 +9121,44 @@ const findMeter = async (
 	return meter;
 };
 
+const meterEventStatus = (
+	meter: SdkMeter,
+	event: SdkUsageEvent,
+): MeterEventStatus => {
+	if (event.canceled_at !== null && event.canceled_at !== undefined) {
+		return "canceled";
+	}
+	if (event.customer_id === null) return "unknown_customer";
+	return meterAccepts(meter, event.properties) ? "counted" : "filtered_out";
+};
+
+const scanMeterEvents = async (
+	ctx: DomainContext,
+	meter: SdkMeter,
+): Promise<SdkUsageEvent[]> => {
+	const scanned: SdkUsageEvent[] = [];
+	let cursor: string | undefined;
+	while (scanned.length < METER_EVENT_SCAN) {
+		const page = await ctx.internalAdapter.listUsageEvents(
+			DOMAIN_LIST_LIMIT_MAX,
+			cursor,
+			undefined,
+			{ event_name: meter.event_name },
+		);
+		scanned.push(...page.data);
+		const last = page.data.at(-1);
+		if (!page.has_more || last === undefined) break;
+		cursor = last.id;
+	}
+	return scanned;
+};
+
 export const readMeterDetail = async (
 	ctx: DomainContext,
 	meterId: string,
 ): Promise<MeterDetail> => {
 	const meter = await findMeter(ctx, meterId);
-	const [priceRows, events] = await Promise.all([
+	const [priceRows, scanned] = await Promise.all([
 		ctx.adapter.findMany({
 			model: "prices",
 			where: [
@@ -6323,24 +9167,49 @@ export const readMeterDetail = async (
 			limit: DOMAIN_LIST_LIMIT_MAX,
 			sortBy: { field: "id", direction: "desc" },
 		}),
-		ctx.internalAdapter.listUsageEvents(
-			DETAIL_RELATED_LIMIT,
-			undefined,
-			undefined,
-			{ event_name: meter.event_name },
-		),
+		scanMeterEvents(ctx, meter),
 	]);
 	const prices = (priceRows as PriceRow[]).map(priceFromRow);
-	const [priceList, recentEvents] = await Promise.all([
+	const classified = scanned.map((event) => ({
+		event,
+		status: meterEventStatus(meter, event),
+	}));
+	const recent = classified.slice(0, DETAIL_RELATED_LIMIT);
+	const rejected = classified.filter(({ status }) => status !== "counted");
+	const shown = [
+		...recent,
+		...rejected
+			.slice(0, DETAIL_RELATED_LIMIT)
+			.filter(({ event }) => !recent.some((one) => one.event.id === event.id)),
+	];
+	const [priceList, summaries] = await Promise.all([
 		toPriceListRows(ctx, prices),
-		toUsageEventSummaries(ctx, events.data),
+		toUsageEventSummaries(
+			ctx,
+			shown.map(({ event }) => event),
+		),
 	]);
+	const withStatus = new Map(
+		shown.map(({ status }, index): [string, MeterEvent] => {
+			const summary = summaries[index];
+			if (summary === undefined) throw new Error("meter event lost its row");
+			return [summary.id, { ...summary, status }];
+		}),
+	);
+	const events = (rows: typeof classified): MeterEvent[] =>
+		rows.flatMap(({ event }) => {
+			const found = withStatus.get(event.id);
+			return found === undefined ? [] : [found];
+		});
 	return {
 		meter: toMeterSummary(meter),
 		filter: meter.filter ?? null,
 		updatedAt: isoOrNull(meter.updated_at),
 		prices: priceList,
-		recentEvents,
+		recentEvents: events(recent),
+		rejectedEvents: events(rejected.slice(0, DETAIL_RELATED_LIMIT)),
+		rejectedCount: rejected.length,
+		scannedCount: scanned.length,
 	};
 };
 
@@ -6408,7 +9277,12 @@ export const readTestClockCustomerCounts = (
 export const readTestClockRecords = async (
 	ctx: DomainContext,
 	testClockId: string,
-): Promise<Pick<TestClockDetail, "customers" | "heldEmails" | "timeline">> => {
+): Promise<
+	Pick<
+		TestClockDetail,
+		"customers" | "heldEmails" | "timeline" | "subscriptions" | "advances"
+	>
+> => {
 	const clock = onClock(testClockId);
 	const [
 		customers,
@@ -6480,7 +9354,14 @@ export const readTestClockRecords = async (
 		sortBy: { field: "created_at", direction: "desc" },
 	});
 
+	const subscriptionRows = subscriptions as unknown as Parameters<
+		typeof clockSubscriptions
+	>[0];
+	const advances = await readTestClockAdvances(ctx, testClockId, objectIds);
+
 	return {
+		subscriptions: clockSubscriptions(subscriptionRows),
+		advances,
 		customers: (customers as CustomerRow[]).map(rowToCustomerSummary),
 		heldEmails: (heldEmails as HeldEmailRow[]).map((row) => ({
 			id: `${HELD_EMAIL_ID_PREFIX}${row.id}`,

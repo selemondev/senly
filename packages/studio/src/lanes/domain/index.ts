@@ -25,6 +25,7 @@ import {
 	decodePriceListQuery,
 	decodeProductListQuery,
 	decodeProviderCallbackListQuery,
+	decodeCorrelationSearchQuery,
 	decodeReceiptListQuery,
 	decodeTransactionListQuery,
 	decodeUsageEventListQuery,
@@ -45,6 +46,7 @@ import {
 	priceUpdateInputSchema,
 	productListQuerySchema,
 	providerCallbackListQuerySchema,
+	correlationSearchQuerySchema,
 	receiptListQuerySchema,
 	transactionListQuerySchema,
 	usageEventListQuerySchema,
@@ -132,7 +134,10 @@ import type {
 	ProviderCallbackDetail,
 	ProviderCallbackList,
 	ProviderCallbackListQueryInput,
+	CorrelationSearch,
+	CorrelationSearchQuery,
 	ReceiptDetail,
+	RefundDetail,
 	ReceiptList,
 	ReceiptListQueryInput,
 	SubscriptionCancelResult,
@@ -203,8 +208,10 @@ import {
 	readProductDetail,
 	readProducts,
 	readProviderCallbackDetail,
+	readCorrelationSearch,
 	readProviderCallbacks,
 	readReceiptDetail,
+	readRefundDetail,
 	readReceipts,
 	readSubscriptionDetail,
 	readSubscriptions,
@@ -222,6 +229,10 @@ import {
 } from "./read";
 import type { DomainContext, UsageCustomer } from "./read";
 import {
+	readTestClockSchedules,
+	upcomingClockEvents,
+} from "./read-clock-schedule";
+import {
 	archivePrice,
 	attachBenefitProduct,
 	attachPaymentMethod,
@@ -235,6 +246,7 @@ import {
 	createCustomerBalanceTransaction,
 	creditReceipt,
 	voidCreditNote,
+	creditNotePdf,
 	createPayout,
 	processPayout,
 	cancelPayout,
@@ -276,6 +288,7 @@ import {
 	enableWebhookEndpoint,
 	revealWebhookEndpointSecret,
 	rotateWebhookEndpointSecret,
+	sendWebhookEndpointTest,
 	updateBenefit,
 	updateDiscount,
 	setProductActive,
@@ -358,10 +371,12 @@ export type DomainLane = {
 	getTransaction(transactionId: string): Promise<TransactionDetail>;
 	listReceipts(query: ReceiptListQueryInput): Promise<ReceiptList>;
 	getReceipt(receiptId: string): Promise<ReceiptDetail>;
+	getRefund(refundId: string): Promise<RefundDetail>;
 	listProviderCallbacks(
 		query: ProviderCallbackListQueryInput,
 	): Promise<ProviderCallbackList>;
 	getProviderCallback(callbackId: string): Promise<ProviderCallbackDetail>;
+	searchCorrelation(query: CorrelationSearchQuery): Promise<CorrelationSearch>;
 	creditReceipt(receiptId: string, input: unknown): Promise<ReceiptDetail>;
 	listPaymentMethods(
 		query: PaymentMethodListQueryInput,
@@ -410,6 +425,7 @@ export type DomainLane = {
 		endpointId: string,
 		input: unknown,
 	): Promise<WebhookEndpointSecretRotation>;
+	sendWebhookEndpointTest(endpointId: string): Promise<DeliverySummary>;
 	revealWebhookEndpointSecret(
 		endpointId: string,
 	): Promise<WebhookEndpointSecret>;
@@ -457,6 +473,7 @@ export type DomainLane = {
 	getCreditNote(creditNoteId: string): Promise<CreditNoteDetail>;
 	createCreditNote(input: unknown): Promise<CreditNoteDetail>;
 	voidCreditNote(creditNoteId: string): Promise<CreditNoteDetail>;
+	getCreditNotePdf(creditNoteId: string): Promise<DomainFile>;
 	listPayouts(query: PayoutListQueryInput): Promise<PayoutList>;
 	getPayout(payoutId: string): Promise<PayoutDetail>;
 	createPayout(input: unknown): Promise<PayoutDetail>;
@@ -716,6 +733,7 @@ export const createDomainLane = (input: {
 			return run((ctx) => readReceipts(ctx, parsed.data));
 		},
 		getReceipt: (receiptId) => run((ctx) => readReceiptDetail(ctx, receiptId)),
+		getRefund: (refundId) => run((ctx) => readRefundDetail(ctx, refundId)),
 		listProviderCallbacks: (query) => {
 			const parsed = providerCallbackListQuerySchema.safeParse(query);
 			if (!parsed.success) {
@@ -727,6 +745,15 @@ export const createDomainLane = (input: {
 		},
 		getProviderCallback: (callbackId) =>
 			run((ctx) => readProviderCallbackDetail(ctx, callbackId)),
+		searchCorrelation: (query) => {
+			const parsed = correlationSearchQuerySchema.safeParse(query);
+			if (!parsed.success) {
+				return Promise.reject(
+					invalidQuery(parsed.error, "the search term could not be parsed."),
+				);
+			}
+			return run((ctx) => readCorrelationSearch(ctx, parsed.data));
+		},
 		creditReceipt: async (receiptId, payload) =>
 			creditReceipt(callables(), receiptId, payload, (id) =>
 				run((ctx) => readReceiptDetail(ctx, id)),
@@ -830,6 +857,8 @@ export const createDomainLane = (input: {
 			run((ctx) => readWebhookEndpointDetail(ctx, endpointId)),
 		enableWebhookEndpoint: async (endpointId) =>
 			enableWebhookEndpoint(callables(), endpointId),
+		sendWebhookEndpointTest: async (endpointId) =>
+			sendWebhookEndpointTest(callables(), endpointId),
 		rotateWebhookEndpointSecret: async (endpointId, payload) =>
 			rotateWebhookEndpointSecret(callables(), endpointId, payload),
 		revealWebhookEndpointSecret: async (endpointId) =>
@@ -896,7 +925,7 @@ export const createDomainLane = (input: {
 					invalidQuery(parsed.error, "the meter query could not be parsed."),
 				);
 			}
-			return run((ctx) => readMeters(ctx, parsed.data));
+			return run((ctx) => readMeters(ctx, parsed.data, now()));
 		},
 		getMeter: (meterId) => run((ctx) => readMeterDetail(ctx, meterId)),
 		listDiscounts: (query) => {
@@ -965,6 +994,8 @@ export const createDomainLane = (input: {
 			voidCreditNote(callables(), creditNoteId, (id) =>
 				run((ctx) => readCreditNoteDetail(ctx, id)),
 			),
+		getCreditNotePdf: async (creditNoteId) =>
+			creditNotePdf(callables(), creditNoteId),
 		listPayouts: (query) => {
 			const parsed = payoutListQuerySchema.safeParse(query);
 			if (!parsed.success) {
@@ -1108,16 +1139,21 @@ export const createDomainLane = (input: {
 				);
 			}
 			const page = await listTestClocks(callables(), parsed.data);
-			const counts = await run((ctx) =>
-				readTestClockCustomerCounts(
-					ctx,
-					page.data.map((clock) => clock.id),
+			const [counts, schedules] = await Promise.all([
+				run((ctx) =>
+					readTestClockCustomerCounts(
+						ctx,
+						page.data.map((clock) => clock.id),
+					),
 				),
-			);
+				run((ctx) => readTestClockSchedules(ctx, page.data)),
+			]);
 			return {
 				data: page.data.map((clock, index) => ({
 					...clock,
 					customerCount: counts[index] ?? 0,
+					subscriptionCount: schedules[index]?.subscriptionCount ?? 0,
+					nextEvent: schedules[index]?.nextEvent ?? null,
 				})),
 				hasMore: page.hasMore,
 			};
@@ -1125,7 +1161,11 @@ export const createDomainLane = (input: {
 		getTestClock: async (testClockId) => {
 			const clock = await retrieveTestClock(callables(), testClockId);
 			const records = await run((ctx) => readTestClockRecords(ctx, clock.id));
-			return { clock, ...records };
+			return {
+				clock,
+				...records,
+				upcoming: upcomingClockEvents(records.subscriptions, clock.frozenTime),
+			};
 		},
 		createTestClock: async (payload) => createTestClock(callables(), payload),
 		advanceTestClock: async (testClockId, payload) =>
@@ -1175,8 +1215,11 @@ const TRANSACTIONS_PATH = `${DOMAIN_LANE_BASE}/transactions`;
 const TRANSACTION_DETAIL_PATH = `${TRANSACTIONS_PATH}/${ID_SEGMENT}`;
 const RECEIPTS_PATH = `${DOMAIN_LANE_BASE}/receipts`;
 const RECEIPT_DETAIL_PATH = `${RECEIPTS_PATH}/${ID_SEGMENT}`;
+const REFUNDS_PATH = `${DOMAIN_LANE_BASE}/refunds`;
+const REFUND_DETAIL_PATH = `${REFUNDS_PATH}/${ID_SEGMENT}`;
 const CALLBACKS_PATH = `${DOMAIN_LANE_BASE}/callbacks`;
 const CALLBACK_DETAIL_PATH = `${CALLBACKS_PATH}/${ID_SEGMENT}`;
+const SEARCH_PATH = `${DOMAIN_LANE_BASE}/search`;
 const RECEIPT_CREDIT_PATH = `${RECEIPT_DETAIL_PATH}/credit`;
 const PAYMENT_METHODS_PATH = `${DOMAIN_LANE_BASE}/payment-methods`;
 const PAYMENT_METHOD_DETAIL_PATH = `${PAYMENT_METHODS_PATH}/${ID_SEGMENT}`;
@@ -1197,6 +1240,7 @@ const WEBHOOK_DETAIL_PATH = `${WEBHOOKS_PATH}/${ID_SEGMENT}`;
 const WEBHOOK_ENABLE_PATH = `${WEBHOOK_DETAIL_PATH}/enable`;
 const WEBHOOK_ROTATE_SECRET_PATH = `${WEBHOOK_DETAIL_PATH}/rotate_secret`;
 const WEBHOOK_SECRET_PATH = `${WEBHOOK_DETAIL_PATH}/secret`;
+const WEBHOOK_TEST_PATH = `${WEBHOOK_DETAIL_PATH}/test`;
 const WEBHOOK_DELIVERIES_PATH = `${DOMAIN_LANE_BASE}/webhook-deliveries`;
 const WEBHOOK_DELIVERY_DETAIL_PATH = `${WEBHOOK_DELIVERIES_PATH}/${ID_SEGMENT}`;
 const WEBHOOK_DELIVERY_RETRY_PATH = `${WEBHOOK_DELIVERY_DETAIL_PATH}/retry`;
@@ -1224,6 +1268,7 @@ const INVOICE_LINE_DETAIL_PATH = `${INVOICE_LINES_PATH}/${ID_SEGMENT}`;
 const CREDIT_NOTES_PATH = `${DOMAIN_LANE_BASE}/credit-notes`;
 const CREDIT_NOTE_DETAIL_PATH = `${CREDIT_NOTES_PATH}/${ID_SEGMENT}`;
 const CREDIT_NOTE_VOID_PATH = `${CREDIT_NOTE_DETAIL_PATH}/void`;
+const CREDIT_NOTE_PDF_PATH = `${CREDIT_NOTE_DETAIL_PATH}/pdf`;
 const PAYOUTS_PATH = `${DOMAIN_LANE_BASE}/payouts`;
 const PAYOUTS_BALANCE_PATH = `${PAYOUTS_PATH}/balance`;
 const PAYOUT_DETAIL_PATH = `${PAYOUTS_PATH}/${ID_SEGMENT}`;
@@ -1471,6 +1516,13 @@ export const domainRoutes = (lane: DomainLane): DomainRoute[] => [
 			byId(RECEIPTS_PATH, url, "receipt", (id) => lane.getReceipt(id)),
 	},
 	{
+		method: "GET",
+		op: "refunds.get",
+		path: REFUND_DETAIL_PATH,
+		handle: (url) =>
+			byId(REFUNDS_PATH, url, "refund", (id) => lane.getRefund(id)),
+	},
+	{
 		method: "POST",
 		op: "receipts.credit",
 		path: RECEIPT_CREDIT_PATH,
@@ -1502,6 +1554,18 @@ export const domainRoutes = (lane: DomainLane): DomainRoute[] => [
 		handle: (url) =>
 			byId(CALLBACKS_PATH, url, "callback", (id) =>
 				lane.getProviderCallback(id),
+			),
+	},
+	{
+		method: "GET",
+		op: "search.correlation",
+		path: SEARCH_PATH,
+		handle: (url) =>
+			listing(
+				decodeCorrelationSearchQuery,
+				url,
+				"the search term could not be parsed.",
+				(query) => lane.searchCorrelation(query),
 			),
 	},
 	{
@@ -1757,6 +1821,19 @@ export const domainRoutes = (lane: DomainLane): DomainRoute[] => [
 				"webhook endpoint",
 				(id) => lane.revealWebhookEndpointSecret(id),
 				"secret",
+			),
+	},
+	{
+		method: "POST",
+		op: "webhook_endpoints.send_test",
+		path: WEBHOOK_TEST_PATH,
+		handle: (url) =>
+			byId(
+				WEBHOOKS_PATH,
+				url,
+				"webhook endpoint",
+				(id) => lane.sendWebhookEndpointTest(id),
+				"test",
 			),
 	},
 	{
@@ -2164,6 +2241,19 @@ export const domainRoutes = (lane: DomainLane): DomainRoute[] => [
 				"credit note",
 				(id) => lane.voidCreditNote(id),
 				"void",
+			),
+	},
+	{
+		method: "GET",
+		op: "credit_notes.pdf",
+		path: CREDIT_NOTE_PDF_PATH,
+		handle: (url) =>
+			byId(
+				CREDIT_NOTES_PATH,
+				url,
+				"credit note",
+				(id) => lane.getCreditNotePdf(id),
+				"pdf",
 			),
 	},
 	{

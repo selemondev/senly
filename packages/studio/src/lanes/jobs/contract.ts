@@ -112,6 +112,10 @@ export const runRowSchema = z.object({
 	attemptsMade: z.number().int(),
 	failedReason: z.string().nullable(),
 	repeatJobKey: z.string().nullable(),
+	maxAttempts: z.number().int().nullable(),
+	runAt: z.string().nullable(),
+	testClockId: z.string().nullable(),
+	data: z.unknown(),
 });
 export type RunRow = z.infer<typeof runRowSchema>;
 
@@ -164,12 +168,9 @@ export const runListSchema = z.object({
 export type RunList = z.infer<typeof runListSchema>;
 
 export const jobDetailSchema = runRowSchema.extend({
-	data: z.unknown(),
 	returnValue: z.unknown(),
 	stacktrace: z.array(z.string()),
-	maxAttempts: z.number().int().nullable(),
 	progress: z.unknown(),
-	runAt: z.string().nullable(),
 	waitMs: z.number().nullable(),
 	priority: z.number().int().nullable(),
 	delayMs: z.number().int().nullable(),

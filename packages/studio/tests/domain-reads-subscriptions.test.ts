@@ -472,6 +472,23 @@ describe.skipIf(skip !== null)(
 				intents[0],
 			]);
 			expect(detail.timeline).toEqual([]);
+			expect(detail.upcomingInvoice).toMatchObject({
+				reason: "renewal",
+				currency: "KES",
+				total: 2_500 + 3 * 900,
+				lines: [
+					{ description: "Growth", amount: 2_500, metered: false },
+					{ description: "Seats", amount: 2_700, metered: false },
+				],
+			});
+			expect(detail).toMatchObject({
+				discounts: [],
+				paymentMethod: null,
+				usage: [],
+				benefitGrants: [],
+				testClock: null,
+				raw: { id: rowId(sub("seated")) },
+			});
 		});
 
 		it("names a soft-deleted product and details a paused subscription's timeline", async () => {
@@ -488,6 +505,7 @@ describe.skipIf(skip !== null)(
 			});
 			expect(bare.subscription.pausedAt).toMatch(ISO);
 			expect(bare.items).toEqual([]);
+			expect(bare.upcomingInvoice).toBeNull();
 			expect(bare.timeline.map((event) => event.type)).toEqual([
 				"subscription.paused",
 			]);
@@ -495,8 +513,8 @@ describe.skipIf(skip !== null)(
 
 		it("reads one summary the way the list shows it", async () => {
 			const page = await list({});
-			expect(await readSubscriptionSummary(ctx, sub("trial"))).toEqual(
-				page.data[1],
+			expect(page.data[1]).toMatchObject(
+				await readSubscriptionSummary(ctx, sub("trial")),
 			);
 		});
 
@@ -519,6 +537,12 @@ describe.skipIf(skip !== null)(
 				productName: "Legacy",
 			});
 			expect(bobRow?.totalPaid).toEqual({ amount: 0, currency: "KES" });
+			expect(adaRow?.subscriptionCount).toBeGreaterThanOrEqual(1);
+			expect(bobRow).toMatchObject({
+				subscriptionCount: 1,
+				lastPayment: null,
+				testClock: null,
+			});
 		});
 
 		it("carries the same snapshot on a searched page", async () => {

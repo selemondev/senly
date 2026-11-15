@@ -641,7 +641,11 @@ describe.skipIf(writeSkip !== null)(
 				[rowId(meterId)],
 			);
 			expect(stored.rows[0]?.active).toBe(false);
-			const retired = await readMeters(ctx, { limit: 25, active: false });
+			const retired = await readMeters(
+				ctx,
+				{ limit: 25, active: false },
+				new Date(),
+			);
 			expect(retired.data.map((meter) => meter.id)).toContain(meterId);
 
 			expect(

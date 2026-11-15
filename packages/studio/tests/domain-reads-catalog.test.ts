@@ -353,6 +353,61 @@ describe.skipIf(skip !== null)(
 			expect(count("Travel Kit")).toBe(0);
 		});
 
+		it("reports live subscriptions, benefits, tiers and update time on each product row", async () => {
+			const page = await list({ limit: 100 });
+			const pro = page.data.find((row) => row.id === ids["Pro plan"]);
+			const starter = page.data.find((row) => row.id === ids["Starter kit"]);
+			expect(pro).toMatchObject({
+				subscriptionCount: 0,
+				benefitCount: 0,
+				updatedAt: expect.any(String),
+			});
+			expect(starter?.defaultPriceTierCount).toBeNull();
+		});
+
+		it("adds meter, subscription count and tier count to each price row", async () => {
+			const page = await priceList({ limit: 100 });
+			const row = (id: string | undefined) =>
+				page.data.find((price) => price.id === id);
+			expect(row(prices.metered)).toMatchObject({
+				meterId: meters.active,
+				meterName: "API calls",
+				subscriptionCount: 0,
+				tierCount: null,
+			});
+			const detail = await readPriceDetail(ctx, prices.graduated ?? "");
+			expect(detail.tiers.length).toBeGreaterThan(0);
+			expect(row(prices.graduated)?.tierCount).toBe(detail.tiers.length);
+			expect(row(prices.active)).toMatchObject({
+				meterId: null,
+				meterName: null,
+				trialPeriodDays: null,
+			});
+		});
+
+		it("describes each discount's targets and restrictions on its list row", async () => {
+			const page = await discountList({ limit: 100 });
+			const row = (code: string) =>
+				page.data.find((discount) => discount.id === discounts[code]);
+			expect(row("WORKSHOP10")).toMatchObject({
+				appliesToAllProducts: false,
+				appliesToAllPrices: false,
+				productCount: 2,
+				priceCount: 0,
+			});
+			expect(row("VIP")).toMatchObject({
+				appliesToAllProducts: false,
+				appliesToAllPrices: false,
+				productCount: 0,
+				priceCount: 3,
+			});
+			expect(row("KES500OFF")).toMatchObject({
+				minimumAmount: 200_000,
+				firstTimeCustomerOnly: false,
+			});
+			expect(row("LAUNCH100")?.maxUsesPerCustomer).toBe(3);
+		});
+
 		it("orders a search as the list does, by id rather than created_at", async () => {
 			const newest = [(ids["Kitchen scale"] ?? "").slice("prod_".length)];
 			await kit.pool.query(
@@ -641,7 +696,11 @@ describe.skipIf(skip !== null)(
 		});
 
 		it("lists only the active meters", async () => {
-			const listed = await readMeters(ctx, { limit: 100, active: true });
+			const listed = await readMeters(
+				ctx,
+				{ limit: 100, active: true },
+				new Date(),
+			);
 			expect(listed.data.map((meter) => meter.id)).toEqual([meters.active]);
 		});
 

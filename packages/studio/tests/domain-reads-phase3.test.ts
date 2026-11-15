@@ -470,6 +470,16 @@ describe.skipIf(skip !== null)(
 			expect(active?.enabledEventCount).toBe(1);
 			expect(active?.failedDeliveries24h).toBe(1);
 			expect(inactive?.failedDeliveries24h).toBe(0);
+			expect(active?.totalDeliveries24h).toBe(2);
+			expect(inactive?.totalDeliveries24h).toBe(0);
+			expect(active?.pendingRetries).toBe(0);
+			expect(active?.lastDelivery).toEqual({
+				id: `whd_${WHD[1]}`,
+				status: "FAILED",
+				statusCode: 502,
+				at: at(90 * MINUTE + SECOND).toISOString(),
+			});
+			expect(inactive?.lastDelivery).toBeNull();
 			const later = await readWebhookEndpoints(
 				ctx,
 				webhookEndpointListQuerySchema.parse({}),
@@ -558,6 +568,8 @@ describe.skipIf(skip !== null)(
 			]);
 
 			expect(detail.refunds).toEqual([]);
+			expect(detail.invoice).toBeNull();
+			expect(detail.checkoutSessionId).toBeNull();
 		});
 
 		it("answers the transaction detail with one balanced ledger group", async () => {
@@ -615,6 +627,38 @@ describe.skipIf(skip !== null)(
 				502, 200,
 			]);
 			expect(detail.deliveries.map((row) => row.attempts)).toEqual([2, 1]);
+			expect(detail.event.causedBy.kind).toBe("system");
+		});
+
+		it("lists the endpoints that received no delivery with the reason", async () => {
+			const detail = await readEventDetail(ctx, `evt_${EVT}`);
+			const skipped = Object.fromEntries(
+				detail.skippedEndpoints.map((endpoint) => [
+					endpoint.id,
+					endpoint.reason,
+				]),
+			);
+			expect(skipped[`we_${WE_INACTIVE}`]).toBe("created_after");
+			expect(skipped[`we_${WE_ACTIVE}`]).toBeUndefined();
+		});
+
+		it("derives each event's customer, object label and cause from its stored data", async () => {
+			const page = await readEvents(ctx, eventListQuerySchema.parse({}));
+
+			const customer = page.data.find(
+				(row) => row.id === `evt_${EVT_CUSTOMER}`,
+			);
+			expect(customer?.customerId).toBe(ownerId);
+			expect(customer?.customerName).toBe("Ada Lovelace");
+			expect(customer?.causedBy).toEqual({
+				kind: "system",
+				method: null,
+				route: null,
+				requestId: null,
+			});
+			const intent = page.data.find((row) => row.id === `evt_${EVT}`);
+			expect(intent?.customerId).toBeNull();
+			expect(intent?.objectLabel).toBeNull();
 		});
 
 		it("keeps an object-less event on the list with null object fields", async () => {

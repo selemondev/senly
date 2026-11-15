@@ -156,9 +156,21 @@ describe("toUsageEventSummary", () => {
 });
 
 describe("readMeters", () => {
-	it("hands both filters and the cursor to the finder and keeps its verdict on more", async () => {
+	const NOW = new Date("2023-11-15T00:00:00.000Z");
+	const LAST_EVENT = new Date("2023-11-14T23:00:00.000Z");
+	const meterContext = (events: unknown[]) => {
 		const listed: unknown[][] = [];
+		const counted: unknown[] = [];
 		const ctx = {
+			adapter: {
+				countBy: async (data: { model: string; groupBy: string }) => {
+					counted.push(data);
+					return data.model === "prices"
+						? [{ key: METER.id.slice(4), count: 2 }]
+						: [{ key: "api.call", count: 7 }];
+				},
+				findMany: async () => events,
+			},
 			internalAdapter: {
 				listMeters: async (...args: unknown[]) => {
 					listed.push(args);
@@ -166,19 +178,101 @@ describe("readMeters", () => {
 				},
 			},
 		} as unknown as DomainContext;
+		return { ctx, listed, counted };
+	};
+
+	it("hands both filters and the cursor to the finder and keeps its verdict on more", async () => {
+		const { ctx, listed } = meterContext([{ created_at: LAST_EVENT }]);
 		expect(
-			await readMeters(ctx, {
-				limit: 50,
-				endingBefore: METER.id,
-				active: false,
-				eventName: "api.call",
-			}),
-		).toEqual({ data: [toMeterSummary(METER)], hasMore: true });
-		await readMeters(ctx, { limit: 25 });
+			await readMeters(
+				ctx,
+				{
+					limit: 50,
+					endingBefore: METER.id,
+					active: false,
+					eventName: "api.call",
+				},
+				NOW,
+			),
+		).toEqual({
+			data: [
+				{
+					...toMeterSummary(METER),
+					priceCount: 2,
+					events24h: 7,
+					lastEventAt: LAST_EVENT.toISOString(),
+				},
+			],
+			hasMore: true,
+		});
+		await readMeters(ctx, { limit: 25 }, NOW);
 		expect(listed).toEqual([
 			[50, undefined, METER.id, { active: false, event_name: "api.call" }],
 			[25, undefined, undefined, {}],
 		]);
+	});
+
+	it("counts live events of the last 24 hours and the active prices of each meter", async () => {
+		const { ctx, counted } = meterContext([]);
+		const page = await readMeters(ctx, { limit: 25 }, NOW);
+		expect(page.data[0]).toMatchObject({ lastEventAt: null });
+		expect(counted).toEqual([
+			{
+				model: "prices",
+				groupBy: "meter_id",
+				where: [
+					{ field: "meter_id", value: [METER.id.slice(4)], operator: "in" },
+					{ field: "archived_at", value: null },
+				],
+			},
+			{
+				model: "usage_events",
+				groupBy: "name",
+				where: [
+					{ field: "name", value: "api.call" },
+					{
+						field: "created_at",
+						value: new Date("2023-11-14T00:00:00.000Z"),
+						operator: "gte",
+					},
+					{ field: "canceled_at", value: null },
+				],
+			},
+		]);
+	});
+
+	it("counts only the events a filtered meter accepts", async () => {
+		const filtered = { ...METER, filter: { region: "ke" } };
+		const ctx = {
+			adapter: {
+				countBy: async () => [],
+				findMany: async () => [
+					{
+						properties: { region: "ke" },
+						created_at: LAST_EVENT,
+						canceled_at: null,
+					},
+					{
+						properties: { region: "ug" },
+						created_at: LAST_EVENT,
+						canceled_at: null,
+					},
+					{
+						properties: { region: "ke" },
+						created_at: LAST_EVENT,
+						canceled_at: new Date(LAST_EVENT),
+					},
+				],
+			},
+			internalAdapter: {
+				listMeters: async () => ({ data: [filtered], has_more: false }),
+			},
+		} as unknown as DomainContext;
+		const page = await readMeters(ctx, { limit: 25 }, NOW);
+		expect(page.data[0]).toMatchObject({
+			events24h: 1,
+			lastEventAt: LAST_EVENT.toISOString(),
+		});
 	});
 });
 
@@ -197,6 +291,7 @@ describe("readUsageEvents", () => {
 					listed.push(args);
 					return { data: [EVENT, EVENT, orphan], has_more: false };
 				},
+				listMeters: async () => ({ data: [METER], has_more: false }),
 				findCustomersByIds: async (ids: string[]) => {
 					customerReads.push(ids);
 					return [ADA];
@@ -229,7 +324,70 @@ describe("readUsageEvents", () => {
 			"Ada Lovelace",
 			null,
 		]);
+		expect(page.data.map((row) => row.status)).toEqual([
+			"accepted",
+			"accepted",
+			"unknown_customer",
+		]);
+		expect(page.data[0]).toMatchObject({
+			idempotencyKey: "k1",
+			meters: [{ id: METER.id, name: "API calls", active: true }],
+		});
 		expect(page.hasMore).toBe(false);
+	});
+
+	it("marks canceled events, events no meter accepts, and events whose properties miss a meter filter", async () => {
+		const canceled = {
+			...EVENT,
+			id: "uev_0199a0a0-0000-7000-8000-000000000044",
+			canceled_at: CREATED + 40,
+		};
+		const stray = {
+			...EVENT,
+			id: "uev_0199a0a0-0000-7000-8000-000000000045",
+			event_name: "unmetered",
+		};
+		const filtered = {
+			...EVENT,
+			id: "uev_0199a0a0-0000-7000-8000-000000000046",
+			event_name: "filtered",
+			properties: { region: "ug" },
+		};
+		const ctx = {
+			internalAdapter: {
+				listUsageEvents: async () => ({
+					data: [canceled, stray, filtered],
+					has_more: false,
+				}),
+				listMeters: async (
+					_limit: number,
+					_after: undefined,
+					_before: undefined,
+					where: { event_name: string },
+				) => ({
+					data:
+						where.event_name === "api.call"
+							? [METER]
+							: where.event_name === "filtered"
+								? [
+										{
+											...METER,
+											event_name: "filtered",
+											filter: { region: "ke" },
+										},
+									]
+								: [],
+					has_more: false,
+				}),
+				findCustomersByIds: async () => [ADA],
+			},
+		} as unknown as DomainContext;
+		const page = await readUsageEvents(ctx, { limit: 25 });
+		expect(page.data.map((row) => [row.status, row.meters.length])).toEqual([
+			["canceled", 1],
+			["no_meter", 0],
+			["no_meter", 0],
+		]);
 	});
 });
 
@@ -254,7 +412,7 @@ describe("readMeterDetail", () => {
 				},
 				listUsageEvents: async (...args: unknown[]) => {
 					reads.push(["events", ...args]);
-					return { data: [EVENT], has_more: true };
+					return { data: [EVENT], has_more: false };
 				},
 				findProductsByIds: async (ids: string[]) => {
 					reads.push(["products", ids]);
@@ -280,7 +438,7 @@ describe("readMeterDetail", () => {
 				100,
 				{ field: "id", direction: "desc" },
 			],
-			["events", 10, undefined, undefined, { event_name: "api.call" }],
+			["events", 100, undefined, undefined, { event_name: "api.call" }],
 			["products", [PRODUCT_ID]],
 			["customers", [EVENT.customer_id?.slice(4)]],
 		]);
@@ -305,7 +463,12 @@ describe("readMeterDetail", () => {
 					productName: "API",
 				},
 			],
-			recentEvents: [toUsageEventSummary(EVENT, "Ada Lovelace")],
+			recentEvents: [
+				{ ...toUsageEventSummary(EVENT, "Ada Lovelace"), status: "counted" },
+			],
+			rejectedEvents: [],
+			rejectedCount: 0,
+			scannedCount: 1,
 		});
 	});
 	it("answers unknown_meter for a malformed id before any read, and for a missing one", async () => {
