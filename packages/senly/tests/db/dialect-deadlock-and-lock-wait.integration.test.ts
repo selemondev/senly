@@ -1,0 +1,436 @@
+import { setTimeout as sleep } from "node:timers/promises";
+
+import { generateSQL, generateTriggers } from "@senly/schema/engine";
+import { Product } from "@senly/shared";
+import { createPool } from "mysql2/promise";
+import type { Pool as MySqlPoolHandle } from "mysql2/promise";
+import { uuidv7 } from "uuidv7";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { errorResponse } from "@/core/api/error-response";
+import { runWithTransaction } from "@/core/context/transaction";
+import { drizzleAdapter } from "@/core/db/adapters/drizzle-adapter/adapter";
+import { createInternalAdapter } from "@/core/db/adapters/internal-adapter";
+import { getAdapterOperations } from "@/core/db/hooks";
+import type { MySqlPool } from "@/core/db/runtime";
+import { createMySqlRuntime } from "@/core/db/runtime";
+import { senlySchema } from "@/core/db/schema";
+import { stripPrefix } from "@/core/db/utils";
+import { productCreateRequestSchema } from "@/core/schemas";
+import type { InternalAdapter } from "@/core/types/context";
+import type { DBAdapter } from "@/core/types/db/adapter";
+import type { SenlyOptions } from "@/core/types/init";
+import type { MySQLHarness } from "@/test-support/mysql-harness";
+import {
+	createMySQLHarness,
+	integrationUnavailableReason as mysqlUnavailableReason,
+} from "@/test-support/mysql-harness";
+import type { TestDatabase } from "@/test-support/pg-harness";
+import {
+	createTestDatabase,
+	integrationUnavailableReason as pgUnavailableReason,
+} from "@/test-support/pg-harness";
+
+type DialectName = "pg" | "mysql";
+
+interface Backend {
+	adapter: DBAdapter<SenlyOptions>;
+	internal: InternalAdapter;
+}
+
+interface Adversary {
+	lock(rows: string[]): Promise<void>;
+	request(id: string): Promise<void>;
+	finish(): Promise<void>;
+}
+
+const options = { version: "2026-08-27" } as unknown as SenlyOptions;
+const DEADLOCK_CODES = ["ER_LOCK_DEADLOCK", "40P01"];
+
+const codesOf = (error: unknown): string[] => {
+	const codes: string[] = [];
+	let current: unknown = error;
+	for (
+		let depth = 0;
+		depth < 10 && current && typeof current === "object";
+		depth++
+	) {
+		if ("code" in current && typeof current.code === "string") {
+			codes.push(current.code);
+		}
+		current = "cause" in current ? current.cause : undefined;
+	}
+	return codes;
+};
+
+describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
+	"PostgreSQL and MySQL end deadlocks and lock waits cleanly",
+	() => {
+		let pg: TestDatabase;
+		let mysql: MySQLHarness;
+		let shortWaitPool: MySqlPoolHandle;
+		let shortWait: Backend;
+		const backends = {} as Record<DialectName, Backend>;
+
+		beforeAll(async () => {
+			[pg, mysql] = await Promise.all([
+				createTestDatabase(),
+				createMySQLHarness(),
+			]);
+			await mysql.apply(
+				generateSQL({ dialect: "mysql", schema: senlySchema }).sql,
+			);
+			await mysql.apply(
+				generateTriggers({ dialect: "mysql", schema: senlySchema }).sql,
+			);
+			const bind = async (pool: MySqlPoolHandle): Promise<Backend> => {
+				const runtime = await createMySqlRuntime(pool as unknown as MySqlPool, {
+					portableSchema: senlySchema,
+				});
+				const adapter = drizzleAdapter(runtime)(
+					options,
+				) as DBAdapter<SenlyOptions>;
+				return { adapter, internal: createInternalAdapter(adapter) };
+			};
+			backends.pg = { adapter: pg.adapter, internal: pg.internalAdapter };
+			backends.mysql = await bind(mysql.pool);
+			const { host, port, user, password, database } = mysql.connection.config;
+			shortWaitPool = createPool({
+				host,
+				port,
+				user,
+				password,
+				database,
+				connectionLimit: 5,
+			});
+			shortWaitPool.pool.on("connection", (connection) => {
+				connection.query("set session innodb_lock_wait_timeout = 1");
+			});
+			shortWait = await bind(shortWaitPool);
+		}, 600_000);
+
+		afterAll(async () => {
+			await Promise.allSettled([
+				shortWaitPool?.end(),
+				pg?.teardown(),
+				mysql?.teardown(),
+			]);
+		}, 60_000);
+
+		let seq = 0;
+
+		const seedCustomers = async (internal: InternalAdapter, count: number) => {
+			const created = [];
+			for (let index = 0; index < count; index++) {
+				seq += 1;
+				created.push(
+					await internal.createCustomer({
+						email: `deadlock-${seq}-${uuidv7()}@example.com`,
+						first_name: "Njeri",
+						last_name: "original",
+					}),
+				);
+			}
+			return created.map((customer) => stripPrefix(customer.id));
+		};
+
+		const blockedWaiters = async (dialect: DialectName): Promise<number> => {
+			if (dialect === "pg") {
+				const { rows } = await pg.pool.query<{ n: number }>(
+					"select count(*)::int as n from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'",
+				);
+				return rows[0]?.n ?? 0;
+			}
+			const [rows] = await mysql.pool.query(
+				"select count(*) as n from performance_schema.data_lock_waits",
+			);
+			return Number((rows as Array<{ n: number | string }>)[0]?.n ?? 0);
+		};
+
+		const waitUntilBlocked = async (
+			dialect: DialectName,
+			finished: () => string | null,
+		) => {
+			for (let poll = 0; poll < 400; poll += 1) {
+				if ((await blockedWaiters(dialect)) > 0) return;
+				const early = finished();
+				if (early !== null) {
+					throw new Error(`the update finished without waiting: ${early}`);
+				}
+				await sleep(25);
+			}
+			throw new Error("the transaction never waited on the row lock");
+		};
+
+		const adversary = async (dialect: DialectName): Promise<Adversary> => {
+			let pending: Promise<unknown> = Promise.resolve();
+			if (dialect === "pg") {
+				const client = await pg.pool.connect();
+				await client.query("begin");
+				return {
+					lock: async (rows) => {
+						await client.query(
+							"update customers set last_name = 'adversary' where id = any($1::uuid[])",
+							[rows],
+						);
+					},
+					request: async (id) => {
+						pending = client
+							.query(
+								"update customers set last_name = 'adversary' where id = $1",
+								[id],
+							)
+							.catch(() => undefined);
+					},
+					finish: async () => {
+						await pending;
+						await client.query("rollback").catch(() => undefined);
+						client.release();
+					},
+				};
+			}
+			const connection = await mysql.pool.getConnection();
+			await connection.query(
+				"set session transaction isolation level read committed",
+			);
+			await connection.query("start transaction");
+			return {
+				lock: async (rows) => {
+					await connection.query(
+						"update customers set last_name = 'adversary' where id in (?)",
+						[rows],
+					);
+				},
+				request: async (id) => {
+					pending = connection
+						.query(
+							"update customers set last_name = 'adversary' where id = ?",
+							[id],
+						)
+						.catch(() => undefined);
+				},
+				finish: async () => {
+					await pending;
+					await connection.query("rollback").catch(() => undefined);
+					connection.release();
+				},
+			};
+		};
+
+		const readState = async (
+			{ adapter }: Backend,
+			a: string,
+			b: string,
+			tag: string,
+		) => {
+			const customerA = await adapter.findOne({
+				model: "customers",
+				where: [{ field: "id", value: a }],
+			});
+			const customerB = await adapter.findOne({
+				model: "customers",
+				where: [{ field: "id", value: b }],
+			});
+			return {
+				aFirstName: customerA?.first_name,
+				bLastName: customerB?.last_name,
+				markers: await adapter.count({
+					model: "products",
+					where: [{ field: "name", value: `half-written-${tag}` }],
+				}),
+			};
+		};
+
+		const runWithForcedDeadlocks = async (
+			dialect: DialectName,
+			forced: number,
+		) => {
+			const backend = backends[dialect];
+			const { adapter, internal } = backend;
+			const [a, b, ...heavy] = await seedCustomers(internal, 14);
+			if (!a || !b) throw new Error("customers were not seeded");
+			const tag = uuidv7();
+			const ops = getAdapterOperations(adapter);
+			let attempts = 0;
+			let previous: Adversary | null = null;
+
+			const outcome = await runWithTransaction(adapter, async () => {
+				attempts += 1;
+				await previous?.finish();
+				previous = null;
+				await internal.createProduct(
+					productCreateRequestSchema.parse({
+						name: `half-written-${tag}`,
+						type: Product.SERVICE,
+					}),
+				);
+				await ops.update("customers", [{ field: "id", value: a }], {
+					first_name: `attempt-${attempts}`,
+				});
+				if (attempts <= forced) {
+					const other = await adversary(dialect);
+					await other.lock([b, ...heavy]);
+					const blocked = ops.update("customers", [{ field: "id", value: b }], {
+						last_name: `attempt-${attempts}`,
+					});
+					let early: string | null = null;
+					blocked.then(
+						() => {
+							early = "resolved";
+						},
+						(error: unknown) => {
+							early = String(error);
+						},
+					);
+					await waitUntilBlocked(dialect, () => early);
+					await other.request(a);
+					previous = other;
+					await blocked;
+				} else {
+					await ops.update("customers", [{ field: "id", value: b }], {
+						last_name: `attempt-${attempts}`,
+					});
+				}
+				return "committed" as const;
+			}).then(
+				(value) => ({ value, error: null }),
+				(error: unknown) => ({ value: null, error }),
+			);
+			const trailing = previous as Adversary | null;
+			await trailing?.finish();
+			return {
+				...outcome,
+				attempts,
+				state: await readState(backend, a, b, tag),
+				tag,
+			};
+		};
+
+		it.each(["pg", "mysql"] as const)(
+			"%s: three forced deadlocks in a row end in success with every write stored once",
+			async (dialect) => {
+				const run = await runWithForcedDeadlocks(dialect, 3);
+
+				expect(run.error).toBeNull();
+				expect(run.value).toBe("committed");
+				expect(run.attempts).toBe(4);
+				expect(run.state).toEqual({
+					aFirstName: "attempt-4",
+					bLastName: "attempt-4",
+					markers: 1,
+				});
+			},
+			120_000,
+		);
+
+		it.each(["pg", "mysql"] as const)(
+			"%s: nine forced deadlocks in a row end in a deadlock error with nothing half written",
+			async (dialect) => {
+				const run = await runWithForcedDeadlocks(dialect, 9);
+
+				expect(run.value).toBeNull();
+				expect(
+					codesOf(run.error).filter((code) => DEADLOCK_CODES.includes(code)),
+					`attempts ${run.attempts}: ${String(run.error)}`,
+				).not.toEqual([]);
+				expect(run.attempts).toBeGreaterThan(3);
+				expect(run.state).toEqual({
+					aFirstName: "Njeri",
+					bLastName: "original",
+					markers: 0,
+				});
+			},
+			180_000,
+		);
+
+		it.fails("mysql: an exhausted deadlock reaches the API client as a retryable status, not a 500", async () => {
+			const run = await runWithForcedDeadlocks("mysql", 9);
+
+			const response = errorResponse(run.error, "deadlock-parity");
+
+			expect(response.status).not.toBe(500);
+		}, 180_000);
+
+		it("mysql: a lock wait timeout rolls the whole transaction back, is not retried, and ends in a lock wait error with nothing half written", async () => {
+			const { adapter, internal } = shortWait;
+			const [a] = await seedCustomers(internal, 1);
+			if (!a) throw new Error("customer was not seeded");
+			const tag = uuidv7();
+			const ops = getAdapterOperations(adapter);
+			const holder = await mysql.pool.getConnection();
+			let attempts = 0;
+			try {
+				await holder.query("start transaction");
+				await holder.query(
+					"update customers set last_name = 'holder' where id = ?",
+					[a],
+				);
+
+				const error = await runWithTransaction(adapter, async () => {
+					attempts += 1;
+					await internal.createProduct(
+						productCreateRequestSchema.parse({
+							name: `half-written-${tag}`,
+							type: Product.SERVICE,
+						}),
+					);
+					await ops.update("customers", [{ field: "id", value: a }], {
+						first_name: "waited",
+					});
+				}).then(
+					() => null,
+					(thrown: unknown) => thrown,
+				);
+
+				expect(error).not.toBeNull();
+				expect(codesOf(error)).toContain("ER_LOCK_WAIT_TIMEOUT");
+				expect(attempts).toBe(1);
+			} finally {
+				await holder.query("rollback").catch(() => undefined);
+				holder.release();
+			}
+			const customer = await adapter.findOne({
+				model: "customers",
+				where: [{ field: "id", value: a }],
+			});
+			expect(customer?.first_name).toBe("Njeri");
+			expect(
+				await adapter.count({
+					model: "products",
+					where: [{ field: "name", value: `half-written-${tag}` }],
+				}),
+			).toBe(0);
+		}, 60_000);
+
+		it.fails("mysql: a lock wait timeout reaches the API client as a retryable status (409, 429 or 503), not a 500", async () => {
+			const { adapter, internal } = shortWait;
+			const [a] = await seedCustomers(internal, 1);
+			if (!a) throw new Error("customer was not seeded");
+			const ops = getAdapterOperations(adapter);
+			const holder = await mysql.pool.getConnection();
+			try {
+				await holder.query("start transaction");
+				await holder.query(
+					"update customers set last_name = 'holder' where id = ?",
+					[a],
+				);
+
+				const error = await runWithTransaction(adapter, async () => {
+					await ops.update("customers", [{ field: "id", value: a }], {
+						first_name: "waited",
+					});
+				}).then(
+					() => null,
+					(thrown: unknown) => thrown,
+				);
+
+				expect([409, 429, 503]).toContain(
+					errorResponse(error, "lock-wait-parity").status,
+				);
+			} finally {
+				await holder.query("rollback").catch(() => undefined);
+				holder.release();
+			}
+		}, 60_000);
+	},
+);
