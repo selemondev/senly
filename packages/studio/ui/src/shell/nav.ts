@@ -11,7 +11,6 @@ import { BanknoteArrowUpIcon } from "../icons/banknote-arrow-up";
 import { BookTextIcon } from "../icons/book-text";
 import { BoxIcon } from "../icons/box";
 import { CartIcon } from "../icons/cart";
-import { ChartColumnIncreasingIcon } from "../icons/chart-column-increasing";
 import { ClockIcon } from "../icons/clock";
 import { CreditCardIcon } from "../icons/credit-card";
 import { DollarSignIcon } from "../icons/dollar-sign";
@@ -23,7 +22,6 @@ import { LayoutGridIcon } from "../icons/layout-grid";
 import { PhoneIncomingIcon } from "../icons/phone-incoming";
 import { ReceiptIcon } from "../icons/receipt";
 import { RefreshCWIcon } from "../icons/refresh-cw";
-import { ShieldAlertIcon } from "../icons/shield-alert";
 import { TerminalIcon } from "../icons/terminal";
 import { TicketIcon } from "../icons/ticket";
 import { TimerIcon } from "../icons/timer";
@@ -62,13 +60,6 @@ export const NAV_GROUPS: NavGroup[] = [
 		id: "api",
 		label: "API",
 		items: [
-			{
-				id: "reports",
-				label: "Reports",
-				icon: ChartColumnIncreasingIcon,
-				to: "/reports",
-				goKey: "H",
-			},
 			{
 				id: "customers",
 				label: "Customers",
@@ -124,13 +115,6 @@ export const NAV_GROUPS: NavGroup[] = [
 				icon: PhoneIncomingIcon,
 				to: "/callbacks",
 				goKey: "Y",
-			},
-			{
-				id: "ledger-findings",
-				label: "Ledger findings",
-				icon: ShieldAlertIcon,
-				to: "/ledger-findings",
-				goKey: "F",
 			},
 			{
 				id: "payment-methods",

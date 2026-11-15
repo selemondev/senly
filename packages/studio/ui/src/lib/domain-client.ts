@@ -29,7 +29,6 @@ import {
 	DOMAIN_LANE_BASE,
 	domainErrorSchema,
 	domainOverviewSchema,
-	domainReportsSchema,
 	encodeBenefitGrantListQuery,
 	encodeBenefitListQuery,
 	encodeCheckoutSessionListQuery,
@@ -49,10 +48,8 @@ import {
 	encodePayoutListQuery,
 	encodePriceListQuery,
 	encodeProductListQuery,
-	encodeLedgerFindingListQuery,
 	encodeProviderCallbackListQuery,
 	encodeReceiptListQuery,
-	encodeReportsQuery,
 	encodeSubscriptionListQuery,
 	encodeTransactionListQuery,
 	encodeUsageEventListQuery,
@@ -86,8 +83,6 @@ import {
 	productDetailSchema,
 	productListSchema,
 	productSummarySchema,
-	ledgerFindingDetailSchema,
-	ledgerFindingListSchema,
 	providerCallbackDetailSchema,
 	providerCallbackListSchema,
 	receiptDetailSchema,
@@ -159,7 +154,6 @@ import type {
 	DiscountUpdateInput,
 	DomainErrorCode,
 	DomainOverview,
-	DomainReports,
 	EventDetail,
 	EventList,
 	EventListQueryInput,
@@ -211,9 +205,6 @@ import type {
 	ProductListQueryInput,
 	ProductSummary,
 	ProductUpdateInput,
-	LedgerFindingDetail,
-	LedgerFindingList,
-	LedgerFindingListQueryInput,
 	ProviderCallbackDetail,
 	ProviderCallbackList,
 	ProviderCallbackListQueryInput,
@@ -221,7 +212,6 @@ import type {
 	ReceiptDetail,
 	ReceiptList,
 	ReceiptListQueryInput,
-	ReportsQueryInput,
 	SubscriptionCancelInput,
 	SubscriptionCancelResult,
 	SubscriptionDetail,
@@ -278,10 +268,6 @@ const PDF_FILENAME = /filename="([^"]+)"/;
 export type DomainClient = {
 	id: string;
 	fetchOverview(signal?: AbortSignal): Promise<DomainOverview>;
-	fetchReports(
-		query: ReportsQueryInput,
-		signal?: AbortSignal,
-	): Promise<DomainReports>;
 	fetchCustomers(
 		query: CustomerListQueryInput,
 		signal?: AbortSignal,
@@ -334,14 +320,6 @@ export type DomainClient = {
 		id: string,
 		signal?: AbortSignal,
 	): Promise<ProviderCallbackDetail>;
-	listLedgerFindings(
-		query: LedgerFindingListQueryInput,
-		signal?: AbortSignal,
-	): Promise<LedgerFindingList>;
-	getLedgerFinding(
-		id: string,
-		signal?: AbortSignal,
-	): Promise<LedgerFindingDetail>;
 	creditReceipt(
 		id: string,
 		input: ReceiptCreditInput,
@@ -782,14 +760,6 @@ export const createDomainClient = (
 		id: client.id,
 		fetchOverview: (signal) =>
 			request(`${DOMAIN_LANE_BASE}/overview`, domainOverviewSchema, signal),
-		fetchReports: (query, signal) => {
-			const encoded = encodeReportsQuery(query);
-			return request(
-				`${DOMAIN_LANE_BASE}/reports${encoded === "" ? "" : `?${encoded}`}`,
-				domainReportsSchema,
-				signal,
-			);
-		},
 		fetchCustomers: (query, signal) => {
 			const encoded = encodeCustomerListQuery(query);
 			return request(
@@ -898,20 +868,6 @@ export const createDomainClient = (
 			request(
 				`${DOMAIN_LANE_BASE}/callbacks/${encodeURIComponent(id)}`,
 				providerCallbackDetailSchema,
-				signal,
-			),
-		listLedgerFindings: (query, signal) => {
-			const encoded = encodeLedgerFindingListQuery(query);
-			return request(
-				`${DOMAIN_LANE_BASE}/ledger-findings${encoded === "" ? "" : `?${encoded}`}`,
-				ledgerFindingListSchema,
-				signal,
-			);
-		},
-		getLedgerFinding: (id, signal) =>
-			request(
-				`${DOMAIN_LANE_BASE}/ledger-findings/${encodeURIComponent(id)}`,
-				ledgerFindingDetailSchema,
 				signal,
 			),
 		creditReceipt: (id, input, signal) =>

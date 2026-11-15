@@ -1011,7 +1011,6 @@ describe("domain lane writes without an instance", () => {
 			routes.map((route) => `${route.method} ${route.path} ${route.op}`),
 		).toEqual([
 			`GET ${DOMAIN_LANE_BASE}/overview overview.read`,
-			`GET ${DOMAIN_LANE_BASE}/reports reports.read`,
 			`GET ${DOMAIN_LANE_BASE}/customers customers.list`,
 			`GET ${DOMAIN_LANE_BASE}/customers/:id customers.get`,
 			`GET ${DOMAIN_LANE_BASE}/customers/:id/state customers.state`,
@@ -1029,8 +1028,6 @@ describe("domain lane writes without an instance", () => {
 			`POST ${DOMAIN_LANE_BASE}/receipts/:id/credit receipts.credit`,
 			`GET ${DOMAIN_LANE_BASE}/callbacks provider_callbacks.list`,
 			`GET ${DOMAIN_LANE_BASE}/callbacks/:id provider_callbacks.get`,
-			`GET ${DOMAIN_LANE_BASE}/ledger-findings ledger_findings.list`,
-			`GET ${DOMAIN_LANE_BASE}/ledger-findings/:id ledger_findings.get`,
 			`GET ${DOMAIN_LANE_BASE}/payment-methods payment_methods.list`,
 			`GET ${DOMAIN_LANE_BASE}/payment-methods/:id payment_methods.get`,
 			`POST ${DOMAIN_LANE_BASE}/payment-methods payment_methods.create`,

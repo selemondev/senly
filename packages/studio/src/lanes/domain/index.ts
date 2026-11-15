@@ -24,12 +24,10 @@ import {
 	decodePayoutListQuery,
 	decodePriceListQuery,
 	decodeProductListQuery,
-	decodeLedgerFindingListQuery,
 	decodeProviderCallbackListQuery,
 	decodeReceiptListQuery,
 	decodeTransactionListQuery,
 	decodeUsageEventListQuery,
-	decodeReportsQuery,
 	decodeTestClockListQuery,
 	decodeWebhookEndpointListQuery,
 	discountListQuerySchema,
@@ -45,7 +43,6 @@ import {
 	priceIdSchema,
 	priceListQuerySchema,
 	priceUpdateInputSchema,
-	ledgerFindingListQuerySchema,
 	productListQuerySchema,
 	providerCallbackListQuerySchema,
 	receiptListQuerySchema,
@@ -55,7 +52,6 @@ import {
 	decodeInvoiceListQuery,
 	invoiceListQuerySchema,
 	decodeSubscriptionListQuery,
-	reportsQuerySchema,
 	testClockListQuerySchema,
 	subscriptionListQuerySchema,
 } from "./contract";
@@ -96,7 +92,6 @@ import type {
 	DiscountSummary,
 	DomainOp,
 	DomainOverview,
-	DomainReports,
 	EventDetail,
 	EventList,
 	EventListQueryInput,
@@ -134,16 +129,12 @@ import type {
 	ProductList,
 	ProductListQueryInput,
 	ProductSummary,
-	LedgerFindingDetail,
-	LedgerFindingList,
-	LedgerFindingListQueryInput,
 	ProviderCallbackDetail,
 	ProviderCallbackList,
 	ProviderCallbackListQueryInput,
 	ReceiptDetail,
 	ReceiptList,
 	ReceiptListQueryInput,
-	ReportsQueryInput,
 	SubscriptionCancelResult,
 	SubscriptionDetail,
 	SubscriptionList,
@@ -211,8 +202,6 @@ import {
 	readPrices,
 	readProductDetail,
 	readProducts,
-	readLedgerFindingDetail,
-	readLedgerFindings,
 	readProviderCallbackDetail,
 	readProviderCallbacks,
 	readReceiptDetail,
@@ -232,7 +221,6 @@ import {
 	readTestClockRecords,
 } from "./read";
 import type { DomainContext, UsageCustomer } from "./read";
-import { readReports } from "./reports";
 import {
 	archivePrice,
 	attachBenefitProduct,
@@ -348,7 +336,6 @@ export {
 
 export type DomainLane = {
 	overview(): Promise<DomainOverview>;
-	reports(query: ReportsQueryInput): Promise<DomainReports>;
 	listCustomers(query: CustomerListQueryInput): Promise<CustomerList>;
 	getCustomer(customerId: string): Promise<CustomerDetail>;
 	getCustomerState(customerId: string): Promise<CustomerState>;
@@ -375,10 +362,6 @@ export type DomainLane = {
 		query: ProviderCallbackListQueryInput,
 	): Promise<ProviderCallbackList>;
 	getProviderCallback(callbackId: string): Promise<ProviderCallbackDetail>;
-	listLedgerFindings(
-		query: LedgerFindingListQueryInput,
-	): Promise<LedgerFindingList>;
-	getLedgerFinding(findingId: string): Promise<LedgerFindingDetail>;
 	creditReceipt(receiptId: string, input: unknown): Promise<ReceiptDetail>;
 	listPaymentMethods(
 		query: PaymentMethodListQueryInput,
@@ -661,20 +644,6 @@ export const createDomainLane = (input: {
 				generatedAt: at.toISOString(),
 			};
 		},
-		reports: async (query) => {
-			const parsed = reportsQuerySchema.safeParse(query);
-			if (!parsed.success) {
-				throw invalidQuery(
-					parsed.error,
-					"the report query could not be parsed.",
-				);
-			}
-			return readReports(
-				callables(),
-				parsed.data,
-				Math.floor(now().getTime() / 1000),
-			);
-		},
 		listCustomers: (query) => {
 			const parsed = customerListQuerySchema.safeParse(query);
 			if (!parsed.success) {
@@ -758,17 +727,6 @@ export const createDomainLane = (input: {
 		},
 		getProviderCallback: (callbackId) =>
 			run((ctx) => readProviderCallbackDetail(ctx, callbackId)),
-		listLedgerFindings: (query) => {
-			const parsed = ledgerFindingListQuerySchema.safeParse(query);
-			if (!parsed.success) {
-				return Promise.reject(
-					invalidQuery(parsed.error, "the finding query could not be parsed."),
-				);
-			}
-			return run((ctx) => readLedgerFindings(ctx, parsed.data));
-		},
-		getLedgerFinding: (findingId) =>
-			run((ctx) => readLedgerFindingDetail(ctx, findingId)),
 		creditReceipt: async (receiptId, payload) =>
 			creditReceipt(callables(), receiptId, payload, (id) =>
 				run((ctx) => readReceiptDetail(ctx, id)),
@@ -1219,8 +1177,6 @@ const RECEIPTS_PATH = `${DOMAIN_LANE_BASE}/receipts`;
 const RECEIPT_DETAIL_PATH = `${RECEIPTS_PATH}/${ID_SEGMENT}`;
 const CALLBACKS_PATH = `${DOMAIN_LANE_BASE}/callbacks`;
 const CALLBACK_DETAIL_PATH = `${CALLBACKS_PATH}/${ID_SEGMENT}`;
-const LEDGER_FINDINGS_PATH = `${DOMAIN_LANE_BASE}/ledger-findings`;
-const LEDGER_FINDING_DETAIL_PATH = `${LEDGER_FINDINGS_PATH}/${ID_SEGMENT}`;
 const RECEIPT_CREDIT_PATH = `${RECEIPT_DETAIL_PATH}/credit`;
 const PAYMENT_METHODS_PATH = `${DOMAIN_LANE_BASE}/payment-methods`;
 const PAYMENT_METHOD_DETAIL_PATH = `${PAYMENT_METHODS_PATH}/${ID_SEGMENT}`;
@@ -1357,18 +1313,6 @@ export const domainRoutes = (lane: DomainLane): DomainRoute[] => [
 		op: "overview.read",
 		path: `${DOMAIN_LANE_BASE}/overview`,
 		handle: () => answer(() => lane.overview()),
-	},
-	{
-		method: "GET",
-		op: "reports.read",
-		path: `${DOMAIN_LANE_BASE}/reports`,
-		handle: (url) =>
-			listing(
-				decodeReportsQuery,
-				url,
-				"the report query could not be parsed.",
-				(query) => lane.reports(query),
-			),
 	},
 	{
 		method: "GET",
@@ -1558,27 +1502,6 @@ export const domainRoutes = (lane: DomainLane): DomainRoute[] => [
 		handle: (url) =>
 			byId(CALLBACKS_PATH, url, "callback", (id) =>
 				lane.getProviderCallback(id),
-			),
-	},
-	{
-		method: "GET",
-		op: "ledger_findings.list",
-		path: LEDGER_FINDINGS_PATH,
-		handle: (url) =>
-			listing(
-				decodeLedgerFindingListQuery,
-				url,
-				"the finding query could not be parsed.",
-				(query) => lane.listLedgerFindings(query),
-			),
-	},
-	{
-		method: "GET",
-		op: "ledger_findings.get",
-		path: LEDGER_FINDING_DETAIL_PATH,
-		handle: (url) =>
-			byId(LEDGER_FINDINGS_PATH, url, "ledger finding", (id) =>
-				lane.getLedgerFinding(id),
 			),
 	},
 	{

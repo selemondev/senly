@@ -26,7 +26,6 @@ import {
 	DOMAIN_LIST_LIMIT_MAX,
 	eventIdSchema,
 	invoiceIdSchema,
-	ledgerFindingIdSchema,
 	meterIdSchema,
 	subscriptionIdSchema,
 	subscriptionStatusSchema,
@@ -112,11 +111,6 @@ import type {
 	InvoiceStatus,
 	InvoiceSummary,
 	LedgerEntry,
-	LedgerFindingDetail,
-	LedgerFindingList,
-	LedgerFindingListQuery,
-	LedgerFindingSeverity,
-	LedgerFindingSummary,
 	MeterDetail,
 	MeterList,
 	MeterListQuery,
@@ -637,17 +631,6 @@ export type LedgerEntryRow = {
 	created_at: Date;
 };
 
-export type LedgerFindingRow = {
-	id: string;
-	invariant: string;
-	severity: LedgerFindingSeverity;
-	detail: string;
-	evidence: unknown;
-	detected_at: Date;
-	last_seen_at: Date;
-	resolved_at: Date | null;
-};
-
 export type PayoutRow = {
 	id: string;
 	customer_id: string;
@@ -959,12 +942,6 @@ export type DomainContext = {
 			limit?: number;
 			sortBy?: { field: string; direction: "asc" | "desc" };
 		}): Promise<Array<Partial<LedgerEntryRow>>>;
-		findMany(data: {
-			model: "ledger_findings";
-			where?: DomainWhere[];
-			limit?: number;
-			sortBy?: { field: string; direction: "asc" | "desc" };
-		}): Promise<Array<Partial<LedgerFindingRow>>>;
 		findMany(data: {
 			model: "payouts";
 			where?: DomainWhere[];
@@ -2810,83 +2787,6 @@ const callbackMatchesTerm = (
 		includesTerm(row.provider_reference, word) ||
 		includesTerm(row.receipt_number, word)
 	);
-};
-
-const LEDGER_FINDING_ID_PREFIX = "lfd_";
-
-const toLedgerFindingSummary = (
-	row: LedgerFindingRow,
-): LedgerFindingSummary => ({
-	id: `${LEDGER_FINDING_ID_PREFIX}${row.id}`,
-	invariant: row.invariant,
-	severity: row.severity,
-	detail: row.detail,
-	evidence:
-		typeof row.evidence === "object" &&
-		row.evidence !== null &&
-		!Array.isArray(row.evidence)
-			? Object.fromEntries(Object.entries(row.evidence))
-			: {},
-	detectedAt: isoFromUnix(unixFromDate(row.detected_at)),
-	lastSeenAt: isoFromUnix(unixFromDate(row.last_seen_at)),
-});
-
-export const readLedgerFindings = async (
-	ctx: DomainContext,
-	query: LedgerFindingListQuery,
-): Promise<LedgerFindingList> => {
-	const { direction, bound } = cursorWindow(query, LEDGER_FINDING_ID_PREFIX);
-	const where: DomainWhere[] = [{ field: "resolved_at", value: null }];
-	if (bound !== null) where.push(pastBound(direction, bound));
-	const rows = (await ctx.adapter.findMany({
-		model: "ledger_findings",
-		where,
-		limit: query.limit + 1,
-		sortBy: { field: "id", direction },
-	})) as LedgerFindingRow[];
-	const cut = cursorPage(rows, query.limit, direction);
-	return {
-		data: cut.rows.map(toLedgerFindingSummary),
-		hasMore: cut.hasMore,
-	};
-};
-
-export const readLedgerFindingDetail = async (
-	ctx: DomainContext,
-	findingId: string,
-): Promise<LedgerFindingDetail> => {
-	if (!ledgerFindingIdSchema.safeParse(findingId).success) {
-		throw new StudioDomainError(
-			"unknown_ledger_finding",
-			`"${findingId}" is not a ledger finding id.`,
-		);
-	}
-	const [found] = await ctx.adapter.findMany({
-		model: "ledger_findings",
-		where: [
-			{
-				field: "id",
-				value: findingId.slice(LEDGER_FINDING_ID_PREFIX.length),
-			},
-		],
-		limit: 1,
-	});
-	if (found === undefined) {
-		throw new StudioDomainError(
-			"unknown_ledger_finding",
-			`no ledger finding "${findingId}" on this instance.`,
-		);
-	}
-	const row = found as LedgerFindingRow;
-	return {
-		finding: {
-			...toLedgerFindingSummary(row),
-			resolvedAt:
-				row.resolved_at === null
-					? null
-					: isoFromUnix(unixFromDate(row.resolved_at)),
-		},
-	};
 };
 
 export const readProviderCallbacks = async (

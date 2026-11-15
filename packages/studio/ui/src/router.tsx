@@ -23,7 +23,6 @@ import {
 	jobRunsSearchSchema,
 	jobSchedulersSearchSchema,
 } from "./routes/jobs/search";
-import { ledgerFindingsSearchSchema } from "./routes/ledger-findings/search";
 import { logsSearchSchema } from "./routes/logs/view";
 import { metersSearchSchema } from "./routes/meters/search";
 import { paymentIntentsSearchSchema } from "./routes/payment-intents/search";
@@ -34,7 +33,6 @@ import { pricesSearchSchema } from "./routes/prices/search";
 import { productsSearchSchema } from "./routes/products/search";
 import { promotionCodesSearchSchema } from "./routes/promotion-codes/search";
 import { receiptsSearchSchema } from "./routes/receipts/search";
-import { reportsSearchSchema } from "./routes/reports/search";
 import { subscriptionsSearchSchema } from "./routes/subscriptions/search";
 import { transactionsSearchSchema } from "./routes/transactions/search";
 import { usageEventsSearchSchema } from "./routes/usage-events/search";
@@ -94,14 +92,6 @@ const databaseTableRoute = createRoute({
 		() => import("./router-database.lazy"),
 		"DatabaseTablePage",
 	),
-});
-
-const reportsRoute = createRoute({
-	getParentRoute: () => rootRoute,
-	path: "/reports",
-	validateSearch: (input: Record<string, unknown>) =>
-		reportsSearchSchema.parse(input),
-	component: lazyRoute(() => import("./router-domain.lazy"), "ReportsPage"),
 });
 
 const customersRoute = createRoute({
@@ -522,31 +512,6 @@ const callbackDetailRoute = createRoute({
 	),
 });
 
-const ledgerFindingsRoute = createRoute({
-	getParentRoute: () => rootRoute,
-	path: "/ledger-findings",
-});
-
-const ledgerFindingsListRoute = createRoute({
-	getParentRoute: () => ledgerFindingsRoute,
-	path: "/",
-	validateSearch: (input: Record<string, unknown>) =>
-		ledgerFindingsSearchSchema.parse(input),
-	component: lazyRoute(
-		() => import("./router-domain.lazy"),
-		"LedgerFindingsListPage",
-	),
-});
-
-const ledgerFindingDetailRoute = createRoute({
-	getParentRoute: () => ledgerFindingsRoute,
-	path: "$id",
-	component: lazyRoute(
-		() => import("./router-domain.lazy"),
-		"LedgerFindingDetailPage",
-	),
-});
-
 const paymentMethodsRoute = createRoute({
 	getParentRoute: () => rootRoute,
 	path: "/payment-methods",
@@ -713,7 +678,6 @@ const jobSchedulersRoute = createRoute({
 
 const routeTree = rootRoute.addChildren([
 	indexRoute,
-	reportsRoute,
 	customersRoute.addChildren([customersListRoute, customerDetailRoute]),
 	productsRoute.addChildren([productsListRoute, productDetailRoute]),
 	pricesRoute.addChildren([pricesListRoute, priceDetailRoute]),
@@ -748,10 +712,6 @@ const routeTree = rootRoute.addChildren([
 	]),
 	receiptsRoute.addChildren([receiptsListRoute, receiptDetailRoute]),
 	callbacksRoute.addChildren([callbacksListRoute, callbackDetailRoute]),
-	ledgerFindingsRoute.addChildren([
-		ledgerFindingsListRoute,
-		ledgerFindingDetailRoute,
-	]),
 	paymentMethodsRoute.addChildren([
 		paymentMethodsListRoute,
 		paymentMethodDetailRoute,

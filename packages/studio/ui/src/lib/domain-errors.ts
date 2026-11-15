@@ -31,10 +31,6 @@ const LANE_COPY: Record<DomainErrorCode, LaneCopy> = {
 		title: "No such callback",
 		body: "This instance has no M-Pesa callback with that id; it may belong to another environment. Check the id, or find the callback in the list.",
 	},
-	unknown_ledger_finding: {
-		title: "No such finding",
-		body: "This instance has no ledger finding with that id; it may belong to another environment. Check the id, or find the finding in the list.",
-	},
 	unknown_payment_method: {
 		title: "No such payment method",
 		body: "This instance has no payment method with that id; it may belong to another environment. Check the id, or find the payment method in the list.",
@@ -254,10 +250,6 @@ const LANE_COPY: Record<DomainErrorCode, LaneCopy> = {
 	customer_state_unavailable: {
 		title: "Current benefits are unavailable",
 		body: "Upgrade @senly/core to see current benefits.",
-	},
-	reports_unavailable: {
-		title: "Reports are unavailable",
-		body: "This app's @senly/core has no reports. Upgrade @senly/core to see MRR, churn and revenue.",
 	},
 	domain_unavailable: {
 		title: "Studio cannot read this instance",

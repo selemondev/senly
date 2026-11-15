@@ -46,7 +46,6 @@ export const domainErrorCodeSchema = z.enum([
 	"unknown_transaction",
 	"unknown_receipt",
 	"unknown_provider_callback",
-	"unknown_ledger_finding",
 	"unknown_payment_method",
 	"unknown_benefit",
 	"unknown_benefit_grant",
@@ -102,7 +101,6 @@ export const domainErrorCodeSchema = z.enum([
 	"github_not_configured",
 	"github_repositories_unavailable",
 	"customer_state_unavailable",
-	"reports_unavailable",
 	"domain_unavailable",
 	"invalid_query",
 	"read_only",
@@ -135,144 +133,6 @@ export const domainOverviewSchema = z.object({
 	generatedAt: z.string(),
 });
 export type DomainOverview = z.infer<typeof domainOverviewSchema>;
-
-export const reportIntervalSchema = z.enum(["day", "week", "month"]);
-export type ReportInterval = z.infer<typeof reportIntervalSchema>;
-
-const reportInstantSchema = z.number().int().nonnegative();
-
-export const reportsQuerySchema = z
-	.object({
-		interval: reportIntervalSchema.default("month"),
-		start: reportInstantSchema.optional(),
-		end: reportInstantSchema.optional(),
-	})
-	.refine(
-		(query) =>
-			query.start === undefined ||
-			query.end === undefined ||
-			query.start < query.end,
-		{ message: "start must be earlier than end", path: ["start"] },
-	);
-export type ReportsQuery = z.infer<typeof reportsQuerySchema>;
-export type ReportsQueryInput = z.input<typeof reportsQuerySchema>;
-
-export const encodeReportsQuery = (query: ReportsQueryInput): string => {
-	const params = new URLSearchParams();
-	if (query.interval !== undefined) params.set("interval", query.interval);
-	if (query.start !== undefined) params.set("start", String(query.start));
-	if (query.end !== undefined) params.set("end", String(query.end));
-	return params.toString();
-};
-
-export const decodeReportsQuery = (
-	params: URLSearchParams,
-): z.ZodSafeParseResult<ReportsQuery> => {
-	const start = params.get("start");
-	const end = params.get("end");
-	return reportsQuerySchema.safeParse({
-		interval: params.get("interval") ?? undefined,
-		start: start === null ? undefined : Number(start),
-		end: end === null ? undefined : Number(end),
-	});
-};
-
-const sdkReportEnvelope = <T extends z.ZodType>(object: string, period: T) =>
-	z.object({
-		object: z.literal(object),
-		currency: z.string(),
-		interval: reportIntervalSchema,
-		start: z.number().int(),
-		end: z.number().int(),
-		data: z.array(period),
-	});
-
-const sdkReportPeriod = {
-	period_start: z.number().int(),
-	period_end: z.number().int(),
-};
-
-export const sdkMrrReportSchema = sdkReportEnvelope(
-	"mrr_report",
-	z.object({
-		...sdkReportPeriod,
-		mrr: z.number().int(),
-		arr: z.number().int(),
-		starting_mrr: z.number().int(),
-		new_mrr: z.number().int(),
-		expansion_mrr: z.number().int(),
-		contraction_mrr: z.number().int(),
-		churned_mrr: z.number().int(),
-		net_new_mrr: z.number().int(),
-		active_customers: z.number().int(),
-		new_customers: z.number().int(),
-	}),
-);
-
-export const sdkChurnReportSchema = sdkReportEnvelope(
-	"churn_report",
-	z.object({
-		...sdkReportPeriod,
-		customers_at_start: z.number().int(),
-		churned_customers: z.number().int(),
-		customer_churn_rate: z.number(),
-		starting_mrr: z.number().int(),
-		churned_mrr: z.number().int(),
-		contraction_mrr: z.number().int(),
-		expansion_mrr: z.number().int(),
-		mrr_churn_rate: z.number(),
-		net_mrr_churn_rate: z.number(),
-	}),
-);
-
-export const sdkRevenueReportSchema = sdkReportEnvelope(
-	"revenue_report",
-	z.object({
-		...sdkReportPeriod,
-		payments_collected: z.number().int(),
-		refunded: z.number().int(),
-		net_revenue: z.number().int(),
-		vat_collected: z.number().int(),
-		invoiced: z.number().int(),
-		uncollectible: z.number().int(),
-	}),
-);
-
-export const reportPeriodSchema = z.object({
-	periodStart: z.string(),
-	periodEnd: z.string(),
-	mrr: z.number().int(),
-	arr: z.number().int(),
-	startingMrr: z.number().int(),
-	newMrr: z.number().int(),
-	expansionMrr: z.number().int(),
-	contractionMrr: z.number().int(),
-	churnedMrr: z.number().int(),
-	netNewMrr: z.number().int(),
-	activeCustomers: z.number().int(),
-	newCustomers: z.number().int(),
-	customersAtStart: z.number().int(),
-	churnedCustomers: z.number().int(),
-	customerChurnRate: z.number(),
-	mrrChurnRate: z.number(),
-	netMrrChurnRate: z.number(),
-	paymentsCollected: z.number().int(),
-	refunded: z.number().int(),
-	netRevenue: z.number().int(),
-	vatCollected: z.number().int(),
-	invoiced: z.number().int(),
-	uncollectible: z.number().int(),
-});
-export type ReportPeriod = z.infer<typeof reportPeriodSchema>;
-
-export const domainReportsSchema = z.object({
-	currency: z.string(),
-	interval: reportIntervalSchema,
-	start: z.string(),
-	end: z.string(),
-	periods: z.array(reportPeriodSchema),
-});
-export type DomainReports = z.infer<typeof domainReportsSchema>;
 
 export const customerSummarySchema = z.object({
 	id: z.string(),
@@ -1595,88 +1455,6 @@ export const decodeProviderCallbackListQuery = (
 		kind: params.get("kind") ?? undefined,
 		paymentIntent: params.get("payment_intent") ?? undefined,
 		search: params.get("search") ?? undefined,
-	});
-};
-
-export const ledgerFindingIdSchema = z
-	.string()
-	.regex(
-		/^lfd_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
-		"Expected a ledger finding id of the form lfd_<uuid>",
-	);
-
-export const ledgerFindingSeveritySchema = z.enum(["CRITICAL", "HIGH"]);
-export type LedgerFindingSeverity = z.infer<typeof ledgerFindingSeveritySchema>;
-
-export const ledgerFindingSummarySchema = z.object({
-	id: z.string(),
-	invariant: z.string(),
-	severity: ledgerFindingSeveritySchema,
-	detail: z.string(),
-	evidence: z.record(z.string(), z.unknown()),
-	detectedAt: z.string(),
-	lastSeenAt: z.string(),
-});
-export type LedgerFindingSummary = z.infer<typeof ledgerFindingSummarySchema>;
-
-export const ledgerFindingListSchema = z.object({
-	data: z.array(ledgerFindingSummarySchema),
-	hasMore: z.boolean(),
-});
-export type LedgerFindingList = z.infer<typeof ledgerFindingListSchema>;
-
-export const ledgerFindingDetailSchema = z.object({
-	finding: ledgerFindingSummarySchema.extend({
-		resolvedAt: z.string().nullable(),
-	}),
-});
-export type LedgerFindingDetail = z.infer<typeof ledgerFindingDetailSchema>;
-
-export const ledgerFindingListQuerySchema = z
-	.object({
-		limit: z
-			.number()
-			.int()
-			.min(1)
-			.max(DOMAIN_LIST_LIMIT_MAX)
-			.default(DOMAIN_LIST_LIMIT_DEFAULT),
-		startingAfter: ledgerFindingIdSchema.optional(),
-		endingBefore: ledgerFindingIdSchema.optional(),
-	})
-	.refine(
-		(query) =>
-			query.startingAfter === undefined || query.endingBefore === undefined,
-		{ message: "startingAfter and endingBefore are mutually exclusive" },
-	);
-export type LedgerFindingListQuery = z.infer<
-	typeof ledgerFindingListQuerySchema
->;
-export type LedgerFindingListQueryInput = z.input<
-	typeof ledgerFindingListQuerySchema
->;
-
-export const encodeLedgerFindingListQuery = (
-	query: LedgerFindingListQueryInput,
-): string => {
-	const params = new URLSearchParams();
-	if (query.limit !== undefined) params.set("limit", String(query.limit));
-	if (query.startingAfter !== undefined) {
-		params.set("starting_after", query.startingAfter);
-	}
-	if (query.endingBefore !== undefined) {
-		params.set("ending_before", query.endingBefore);
-	}
-	return params.toString();
-};
-
-export const decodeLedgerFindingListQuery = (
-	params: URLSearchParams,
-): z.ZodSafeParseResult<LedgerFindingListQuery> => {
-	const limit = params.get("limit");
-	return ledgerFindingListQuerySchema.safeParse({
-		limit: limit === null ? undefined : Number(limit),
-		startingAfter: params.get("starting_after") ?? undefined,
-		endingBefore: params.get("ending_before") ?? undefined,
 	});
 };
 
@@ -4074,7 +3852,6 @@ export type TestClockDeleted = z.infer<typeof testClockDeletedSchema>;
 
 export const domainOpSchema = z.enum([
 	"overview.read",
-	"reports.read",
 	"customers.list",
 	"customers.get",
 	"customers.create",
@@ -4091,8 +3868,6 @@ export const domainOpSchema = z.enum([
 	"receipts.get",
 	"provider_callbacks.list",
 	"provider_callbacks.get",
-	"ledger_findings.list",
-	"ledger_findings.get",
 	"receipts.credit",
 	"payment_methods.list",
 	"payment_methods.get",
