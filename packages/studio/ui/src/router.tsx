@@ -34,7 +34,6 @@ import { pricesSearchSchema } from "./routes/prices/search";
 import { productsSearchSchema } from "./routes/products/search";
 import { promotionCodesSearchSchema } from "./routes/promotion-codes/search";
 import { receiptsSearchSchema } from "./routes/receipts/search";
-import { reportsSearchSchema } from "./routes/reports/search";
 import { subscriptionsSearchSchema } from "./routes/subscriptions/search";
 import { transactionsSearchSchema } from "./routes/transactions/search";
 import { usageEventsSearchSchema } from "./routes/usage-events/search";
@@ -94,14 +93,6 @@ const databaseTableRoute = createRoute({
 		() => import("./router-database.lazy"),
 		"DatabaseTablePage",
 	),
-});
-
-const reportsRoute = createRoute({
-	getParentRoute: () => rootRoute,
-	path: "/reports",
-	validateSearch: (input: Record<string, unknown>) =>
-		reportsSearchSchema.parse(input),
-	component: lazyRoute(() => import("./router-domain.lazy"), "ReportsPage"),
 });
 
 const customersRoute = createRoute({
@@ -713,7 +704,6 @@ const jobSchedulersRoute = createRoute({
 
 const routeTree = rootRoute.addChildren([
 	indexRoute,
-	reportsRoute,
 	customersRoute.addChildren([customersListRoute, customerDetailRoute]),
 	productsRoute.addChildren([productsListRoute, productDetailRoute]),
 	pricesRoute.addChildren([pricesListRoute, priceDetailRoute]),

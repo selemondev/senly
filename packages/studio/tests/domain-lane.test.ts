@@ -1011,7 +1011,6 @@ describe("domain lane writes without an instance", () => {
 			routes.map((route) => `${route.method} ${route.path} ${route.op}`),
 		).toEqual([
 			`GET ${DOMAIN_LANE_BASE}/overview overview.read`,
-			`GET ${DOMAIN_LANE_BASE}/reports reports.read`,
 			`GET ${DOMAIN_LANE_BASE}/customers customers.list`,
 			`GET ${DOMAIN_LANE_BASE}/customers/:id customers.get`,
 			`GET ${DOMAIN_LANE_BASE}/customers/:id/state customers.state`,

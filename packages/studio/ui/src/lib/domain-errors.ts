@@ -255,10 +255,6 @@ const LANE_COPY: Record<DomainErrorCode, LaneCopy> = {
 		title: "Current benefits are unavailable",
 		body: "Upgrade @senly/core to see current benefits.",
 	},
-	reports_unavailable: {
-		title: "Reports are unavailable",
-		body: "This app's @senly/core has no reports. Upgrade @senly/core to see MRR, churn and revenue.",
-	},
 	domain_unavailable: {
 		title: "Studio cannot read this instance",
 		body: "The connector reached the app but could not read its Senly context. Check that the instance finished booting, then try again.",

@@ -63,7 +63,6 @@ import type {
 	DiscountSummary,
 	DiscountUpdateInput,
 	DomainOverview,
-	DomainReports,
 	EventDetail,
 	EventList,
 	EventListQueryInput,
@@ -125,7 +124,6 @@ import type {
 	ReceiptDetail,
 	ReceiptList,
 	ReceiptListQueryInput,
-	ReportsQueryInput,
 	SubscriptionCancelInput,
 	SubscriptionCancelResult,
 	SubscriptionDetail,
@@ -216,12 +214,6 @@ export const studioQueryKeys = {
 	domain: {
 		all: (clientId: string): unknown[] => ["domain", clientId],
 		overview: (clientId: string): unknown[] => ["domain", clientId, "overview"],
-		reports: (clientId: string, query: ReportsQueryInput): unknown[] => [
-			"domain",
-			clientId,
-			"reports",
-			query,
-		],
 		customers: (clientId: string, query: CustomerListQueryInput): unknown[] => [
 			"domain",
 			clientId,
@@ -631,17 +623,6 @@ export const useDomainOverview = (
 		queryFn: ({ signal }) => client.fetchOverview(signal),
 		staleTime: 10_000,
 		refetchInterval: 30_000,
-		retry: retryTransportOnly,
-	});
-
-export const useDomainReports = (
-	client: DomainClient,
-	query: ReportsQueryInput,
-): UseQueryResult<DomainReports, Error> =>
-	useQuery({
-		queryKey: studioQueryKeys.domain.reports(client.id, query),
-		queryFn: ({ signal }) => client.fetchReports(query, signal),
-		staleTime: 10_000,
 		retry: retryTransportOnly,
 	});
 
