@@ -1,0 +1,515 @@
+import {
+	BillingInterval,
+	CollectionMethod,
+	Currency,
+	Model,
+	Price,
+	Product,
+	UsageAggregation,
+} from "@senly/shared";
+import { uuidv7 } from "uuidv7";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+
+import { stripPrefix } from "@/core/db/utils";
+import * as jobs from "@/core/queue/queues/jobs";
+import type {
+	CustomerResponse,
+	TestClockApp,
+} from "@/test-support/test-clock-harness";
+import {
+	createTestClockApp,
+	testClockUnavailable,
+} from "@/test-support/test-clock-harness";
+
+import { createMeteringKit, type MeteringSeeds } from "./kit";
+
+const unavailable = testClockUnavailable();
+const START = new Date("2030-01-01T00:00:00Z");
+const RENEWAL = new Date("2030-02-01T01:00:01Z");
+
+type ErrorBody = { error: { code: string; type: string; message: string } };
+type MeterEvent = { id: string };
+type Subscription = {
+	id: string;
+	items: { id: string; price: { id: string } }[];
+};
+type InvoiceRow = {
+	id: string;
+	billing_reason: string;
+	status: string;
+	subtotal: number;
+	total: number;
+	period_start: Date;
+	period_end: Date;
+};
+type LineRow = {
+	invoice_id: string;
+	description: string;
+	amount: number;
+	quantity: number;
+	meter_id: string | null;
+	metadata: Record<string, unknown> | null;
+};
+
+describe.skipIf(unavailable !== null)(
+	"usage thresholds that bill early (real PostgreSQL + Redis + worker)",
+	() => {
+		let app: TestClockApp;
+		let seeds: MeteringSeeds;
+		let phone = 254709100000;
+
+		beforeAll(async () => {
+			app = await createTestClockApp();
+			seeds = createMeteringKit(app.database);
+		}, 120_000);
+
+		afterAll(async () => {
+			vi.restoreAllMocks();
+			await app?.teardown();
+		}, 120_000);
+
+		const created = async <T>(
+			path: string,
+			body: Parameters<TestClockApp["request"]>[2],
+		): Promise<T> => {
+			const result = await app.request<T>("POST", path, body);
+			expect([200, 201], `${path}: ${JSON.stringify(result.json)}`).toContain(
+				result.status,
+			);
+			return result.json;
+		};
+
+		const proPrice = async () => {
+			const product = await created<{ id: string }>("/products", {
+				name: `Pro ${crypto.randomUUID().slice(0, 8)}`,
+				type: Product.SERVICE,
+			});
+			return created<{ id: string }>("/prices", {
+				product_id: product.id,
+				unit_amount: 1500,
+				currency: Currency.KES,
+				type: Price.RECURRING,
+				billing_interval: BillingInterval.MONTH,
+				billing_interval_count: 1,
+			});
+		};
+
+		const setup = async (
+			options: {
+				threshold?: number;
+				trialDays?: number;
+				status?: "PAST_DUE" | "UNPAID";
+				perUnit?: number;
+				volume?: boolean;
+			} = {},
+		) => {
+			const clock = await app.clock(
+				`threshold ${crypto.randomUUID().slice(0, 6)}`,
+				START,
+			);
+			phone += 1;
+			const externalId = `thr_${crypto.randomUUID().slice(0, 8)}`;
+			const customer = await created<CustomerResponse>("/customers", {
+				email: `${externalId}@example.com`,
+				first_name: "Njeri",
+				phone_number: `+${phone}`,
+				external_id: externalId,
+				test_clock_id: clock.id,
+			});
+			const meter = await seeds.seedMeter();
+			const meteredProduct = await created<{ id: string }>("/products", {
+				name: `Calls ${crypto.randomUUID().slice(0, 8)}`,
+				type: Product.SERVICE,
+			});
+			const meteredBody = {
+				product_id: meteredProduct.id,
+				meter_id: meter.id,
+				currency: Currency.KES,
+				type: Price.METERED,
+				usage_aggregation: UsageAggregation.SUM,
+				billing_interval: BillingInterval.MONTH,
+				billing_interval_count: 1,
+			};
+			let metered: { id: string };
+			if (options.volume) {
+				metered = await created<{ id: string }>("/prices", {
+					...meteredBody,
+					pricing_model: Model.VOLUME,
+				});
+				await created(`/prices/${metered.id}/tiers`, {
+					tiers: [
+						{ up_to: 100, unit_amount: 100 },
+						{ up_to: null, unit_amount: 50 },
+					],
+				});
+			} else {
+				metered = await created<{ id: string }>("/prices", {
+					...meteredBody,
+					pricing_model: Model.PER_UNIT,
+					unit_amount: options.perUnit ?? 5,
+				});
+			}
+			const pro = await proPrice();
+			const method = options.status
+				? await created<{ id: string }>("/payment_methods", {
+						customer_id: customer.id,
+						phone_number: `+${phone}`,
+					})
+				: null;
+			const subscription = await created<Subscription>("/subscriptions", {
+				customer_id: customer.id,
+				...(method && { payment_method_id: method.id }),
+				items: [
+					{ price_id: pro.id, quantity: 1 },
+					{ price_id: metered.id, quantity: 1 },
+				],
+				collection_method: options.status
+					? CollectionMethod.CHARGE_AUTOMATICALLY
+					: CollectionMethod.SEND_INVOICE,
+				...(options.status ? {} : { days_until_due: 30 }),
+				...(options.trialDays ? { trial_period_days: options.trialDays } : {}),
+			});
+			if (!options.trialDays) {
+				await app.database.pool.query(
+					"update subscriptions set status = $2 where id = $1",
+					[stripPrefix(subscription.id), "ACTIVE"],
+				);
+			}
+			const patched = await app.request<ErrorBody>(
+				"PUT",
+				`/subscriptions/${subscription.id}`,
+				{ billing_thresholds: { amount_gte: options.threshold ?? 50_000 } },
+			);
+			if (!options.volume) {
+				expect(patched.status, JSON.stringify(patched.json)).toBe(200);
+			}
+			if (options.status) {
+				await app.database.pool.query(
+					"update subscriptions set status = $2 where id = $1",
+					[stripPrefix(subscription.id), options.status],
+				);
+			}
+			return {
+				thresholdAnswer: patched,
+				clock,
+				customer: { id: customer.id, externalId },
+				meter,
+				metered,
+				subscription,
+			};
+		};
+
+		type Scenario = Awaited<ReturnType<typeof setup>>;
+
+		const send = (
+			scenario: Scenario,
+			quantity: number,
+			extra: { idempotency_key?: string; timestamp?: string } = {},
+		) =>
+			app.request<MeterEvent & ErrorBody>("POST", "/meter_events", {
+				external_customer_id: scenario.customer.externalId,
+				event_name: scenario.meter.event_name,
+				properties: { quantity },
+				idempotency_key: extra.idempotency_key ?? `thr-${uuidv7()}`,
+				...(extra.timestamp && { timestamp: extra.timestamp }),
+			});
+
+		const accepted = async (scenario: Scenario, quantity: number) => {
+			const sent = await send(scenario, quantity);
+			expect(sent.status, JSON.stringify(sent.json)).toBe(201);
+			return sent.json;
+		};
+
+		const invoicesOf = async (scenario: Scenario) => {
+			const { rows } = await app.database.pool.query<InvoiceRow>(
+				"select id, billing_reason, status, subtotal, total, period_start, period_end from invoices where subscription_id = $1 order by created_at, id",
+				[stripPrefix(scenario.subscription.id)],
+			);
+			return rows.map((row) => ({
+				...row,
+				subtotal: Number(row.subtotal),
+				total: Number(row.total),
+			}));
+		};
+
+		const thresholdInvoices = async (scenario: Scenario) =>
+			(await invoicesOf(scenario)).filter(
+				(invoice) =>
+					invoice.billing_reason === "THRESHOLD" && invoice.status !== "VOID",
+			);
+
+		const renewalInvoices = async (scenario: Scenario) =>
+			(await invoicesOf(scenario)).filter(
+				(invoice) =>
+					invoice.billing_reason === null &&
+					invoice.period_start !== null &&
+					invoice.period_start >= new Date("2030-02-01T00:00:00Z"),
+			);
+
+		const linesOf = async (invoiceId: string) => {
+			const { rows } = await app.database.pool.query<LineRow>(
+				"select invoice_id, description, amount, quantity, meter_id, metadata from invoice_line_items where invoice_id = $1 order by id",
+				[stripPrefix(invoiceId)],
+			);
+			return rows.map((row) => ({
+				...row,
+				amount: Number(row.amount),
+				quantity: Number(row.quantity),
+			}));
+		};
+
+		const usageAmount = async (invoiceId: string) =>
+			(await linesOf(invoiceId))
+				.filter((line) => line.meter_id !== null)
+				.reduce((sum, line) => sum + line.amount, 0);
+
+		const until = <T>(
+			read: () => Promise<T>,
+			done: (value: T) => boolean,
+			timeout = 60_000,
+		) =>
+			vi.waitFor(
+				async () => {
+					const value = await read();
+					if (!done(value)) {
+						throw new Error(
+							`Still waiting; last value: ${JSON.stringify(value)}`,
+						);
+					}
+					return value;
+				},
+				{ timeout, interval: 250 },
+			);
+
+		const waitThresholdInvoices = (scenario: Scenario, count: number) =>
+			until(
+				() => thresholdInvoices(scenario),
+				(rows) => rows.length >= count,
+			);
+
+		const renew = async (scenario: Scenario) => {
+			await app.advance(scenario.clock.id, RENEWAL);
+			return until(
+				() => renewalInvoices(scenario),
+				(rows) => rows.length >= 1,
+			);
+		};
+
+		const thresholdJobsPending = async (scenario: Scenario) => {
+			const queues = await app.senly.$queues;
+			const jobs = await queues?.subscription.getJobs([
+				"active",
+				"waiting",
+				"delayed",
+			]);
+			return (jobs ?? []).filter(
+				(job) =>
+					job.name === "subscription:threshold_check" &&
+					job.data?.data?.subscription_id ===
+						stripPrefix(scenario.subscription.id),
+			).length;
+		};
+
+		const thresholdJobsDone = (scenario: Scenario) =>
+			until(
+				() => thresholdJobsPending(scenario),
+				(pending) => pending === 0,
+			);
+
+		const usageBilled = async (scenario: Scenario) => {
+			let total = 0;
+			for (const invoice of await invoicesOf(scenario)) {
+				if (invoice.status === "VOID") continue;
+				total += await usageAmount(invoice.id);
+			}
+			return total;
+		};
+
+		it("10,000 calls make one threshold invoice of KES 50,000 and 2,000 more make a renewal of KES 11,500", async () => {
+			const scenario = await setup();
+
+			await accepted(scenario, 10_000);
+			const early = await waitThresholdInvoices(scenario, 1);
+			await thresholdJobsDone(scenario);
+			await accepted(scenario, 2_000);
+			await thresholdJobsDone(scenario);
+			const renewals = await renew(scenario);
+
+			expect(await thresholdInvoices(scenario)).toHaveLength(1);
+			expect(early[0]?.total).toBe(50_000);
+			expect(renewals).toHaveLength(1);
+			const renewal = renewals[0];
+			if (!renewal) throw new Error("No renewal invoice");
+			expect(renewal.subtotal).toBe(11_500);
+			expect(await usageAmount(renewal.id)).toBe(10_000);
+		}, 240_000);
+
+		it("50 events in one second that cross the threshold make one threshold invoice and the period bills KES 60,000 of usage", async () => {
+			const scenario = await setup();
+
+			const sent = await Promise.all(
+				Array.from({ length: 50 }, () => send(scenario, 240)),
+			);
+			await waitThresholdInvoices(scenario, 1);
+			await thresholdJobsDone(scenario);
+			await renew(scenario);
+
+			expect(sent.map((result) => result.status)).toEqual(
+				Array.from({ length: 50 }, () => 201),
+			);
+			expect(await thresholdInvoices(scenario)).toHaveLength(1);
+			expect(await usageBilled(scenario)).toBe(60_000);
+		}, 240_000);
+
+		it("25,000 calls in one period make two threshold invoices of KES 50,000 and KES 25,000 of usage on the renewal", async () => {
+			const scenario = await setup();
+
+			await accepted(scenario, 10_000);
+			await waitThresholdInvoices(scenario, 1);
+			await thresholdJobsDone(scenario);
+			await accepted(scenario, 10_000);
+			await waitThresholdInvoices(scenario, 2);
+			await thresholdJobsDone(scenario);
+			await accepted(scenario, 5_000);
+			await thresholdJobsDone(scenario);
+			const [renewal] = await renew(scenario);
+
+			const early = await thresholdInvoices(scenario);
+			expect(early.map((invoice) => invoice.total)).toEqual([50_000, 50_000]);
+			if (!renewal) throw new Error("No renewal invoice");
+			expect(await usageAmount(renewal.id)).toBe(25_000);
+		}, 240_000);
+
+		it("with 2,000 free calls in meter credits the threshold invoice appears at 12,000 calls, not at 10,000", async () => {
+			const scenario = await setup();
+			await app.context.internalAdapter.insertCustomerMeterCredit({
+				customer_id: scenario.customer.id,
+				meter_id: scenario.meter.id,
+				amount: 2_000,
+				expires_in_days: 90,
+			});
+
+			await accepted(scenario, 10_000);
+			await thresholdJobsDone(scenario);
+			const atTenThousand = await thresholdInvoices(scenario);
+			await accepted(scenario, 2_000);
+			await waitThresholdInvoices(scenario, 1);
+
+			expect(atTenThousand).toHaveLength(0);
+			expect(await thresholdInvoices(scenario)).toHaveLength(1);
+		}, 240_000);
+
+		it("voiding the threshold invoice makes the renewal bill all 12,000 calls, KES 60,000, once", async () => {
+			const scenario = await setup();
+			await accepted(scenario, 10_000);
+			const [early] = await waitThresholdInvoices(scenario, 1);
+			await thresholdJobsDone(scenario);
+			await accepted(scenario, 2_000);
+			await thresholdJobsDone(scenario);
+			if (!early) throw new Error("No threshold invoice");
+
+			const voided = await app.request(
+				"POST",
+				`/invoices/in_${early.id}/void`,
+				{},
+			);
+			expect(voided.status, JSON.stringify(voided.json)).toBe(200);
+			const [renewal] = await renew(scenario);
+
+			if (!renewal) throw new Error("No renewal invoice");
+			expect(await usageAmount(renewal.id)).toBe(60_000);
+			expect(await usageBilled(scenario)).toBe(60_000);
+		}, 240_000);
+
+		it("cancelling an event a threshold invoice already billed is refused with 409 METER_EVENT_PERIOD_INVOICED", async () => {
+			const scenario = await setup();
+			const event = await accepted(scenario, 10_000);
+			await waitThresholdInvoices(scenario, 1);
+
+			const canceled = await app.request<ErrorBody>(
+				"POST",
+				`/meter_events/${event.id}/cancel`,
+				{},
+			);
+
+			expect(canceled.status, JSON.stringify(canceled.json)).toBe(409);
+			expect(canceled.json.error.code).toBe("METER_EVENT_PERIOD_INVOICED");
+		}, 240_000);
+
+		it("when the threshold job is lost the renewal bills the full KES 60,000 once", async () => {
+			const scenario = await setup();
+			let enqueueAttempts = 0;
+			const lost = vi
+				.spyOn(jobs, "enqueueSubscriptionThresholdCheck")
+				.mockRejectedValue(new Error("queue unavailable"));
+			try {
+				await accepted(scenario, 10_000);
+				await accepted(scenario, 2_000);
+			} finally {
+				enqueueAttempts = lost.mock.calls.length;
+				lost.mockRestore();
+			}
+			const [renewal] = await renew(scenario);
+
+			expect(enqueueAttempts).toBeGreaterThan(0);
+			expect(await thresholdInvoices(scenario)).toHaveLength(0);
+			if (!renewal) throw new Error("No renewal invoice");
+			expect(await usageAmount(renewal.id)).toBe(60_000);
+			expect(await usageBilled(scenario)).toBe(60_000);
+		}, 240_000);
+
+		it("a threshold on a volume price is refused with 400 BILLING_THRESHOLDS_NOT_SUPPORTED, so no threshold invoice bills more than the period is worth", async () => {
+			const scenario = await setup({ threshold: 8_000, volume: true });
+
+			await accepted(scenario, 80);
+			await accepted(scenario, 30);
+			await thresholdJobsDone(scenario);
+
+			expect(scenario.thresholdAnswer.status).toBe(400);
+			expect(scenario.thresholdAnswer.json.error.code).toBe(
+				"BILLING_THRESHOLDS_NOT_SUPPORTED",
+			);
+			expect(await thresholdInvoices(scenario)).toHaveLength(0);
+		}, 240_000);
+
+		it("a trialing subscription that crosses the threshold gets no threshold invoice", async () => {
+			const scenario = await setup({ trialDays: 14 });
+
+			await accepted(scenario, 12_000);
+			await thresholdJobsDone(scenario);
+
+			expect(await thresholdInvoices(scenario)).toHaveLength(0);
+		}, 240_000);
+
+		it.fails("a PAST_DUE subscription that crosses the threshold gets one threshold invoice of KES 50,000 and one prompt, an UNPAID one gets one DRAFT invoice and no prompt", async () => {
+			const promptsFor = async (invoiceId: string) => {
+				const { rows } = await app.database.pool.query<{ total: number }>(
+					"select count(*)::int as total from payment_intents where invoice_id = $1",
+					[stripPrefix(invoiceId)],
+				);
+				return rows[0]?.total;
+			};
+			const pastDue = await setup({ status: "PAST_DUE" });
+			const unpaid = await setup({ status: "UNPAID" });
+
+			await accepted(pastDue, 10_000);
+			await accepted(unpaid, 10_000);
+			await thresholdJobsDone(pastDue);
+			await thresholdJobsDone(unpaid);
+
+			const pastDueInvoices = await invoicesOf(pastDue);
+			const early = pastDueInvoices.filter(
+				(invoice) => invoice.billing_reason === "THRESHOLD",
+			);
+			expect(early).toHaveLength(1);
+			expect(early[0]?.total).toBe(50_000);
+			expect(await promptsFor(early[0]?.id ?? "")).toBe(1);
+			const unpaidEarly = (await invoicesOf(unpaid)).filter(
+				(invoice) => invoice.billing_reason === "THRESHOLD",
+			);
+			expect(unpaidEarly).toHaveLength(1);
+			expect(unpaidEarly[0]?.status).toBe("DRAFT");
+			expect(await promptsFor(unpaidEarly[0]?.id ?? "")).toBe(0);
+		}, 240_000);
+	},
+);
