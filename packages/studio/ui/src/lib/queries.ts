@@ -114,9 +114,6 @@ import type {
 	ProductListQueryInput,
 	ProductSummary,
 	ProductUpdateInput,
-	LedgerFindingDetail,
-	LedgerFindingList,
-	LedgerFindingListQueryInput,
 	ProviderCallbackDetail,
 	ProviderCallbackList,
 	ProviderCallbackListQueryInput,
@@ -277,16 +274,6 @@ export const studioQueryKeys = {
 			"domain",
 			clientId,
 			"callback",
-			id,
-		],
-		ledgerFindings: (
-			clientId: string,
-			query: LedgerFindingListQueryInput,
-		): unknown[] => ["domain", clientId, "ledger-findings", query],
-		ledgerFinding: (clientId: string, id: string): unknown[] => [
-			"domain",
-			clientId,
-			"ledger-finding",
 			id,
 		],
 		paymentMethods: (
@@ -824,29 +811,6 @@ export const useProviderCallback = (
 	useQuery({
 		queryKey: studioQueryKeys.domain.callback(client.id, id),
 		queryFn: ({ signal }) => client.getProviderCallback(id, signal),
-		staleTime: 5_000,
-		retry: retryTransportOnly,
-	});
-
-export const useLedgerFindingList = (
-	client: DomainClient,
-	query: LedgerFindingListQueryInput,
-): UseQueryResult<LedgerFindingList, Error> =>
-	useQuery({
-		queryKey: studioQueryKeys.domain.ledgerFindings(client.id, query),
-		queryFn: ({ signal }) => client.listLedgerFindings(query, signal),
-		placeholderData: keepPreviousData,
-		staleTime: 5_000,
-		retry: retryTransportOnly,
-	});
-
-export const useLedgerFinding = (
-	client: DomainClient,
-	id: string,
-): UseQueryResult<LedgerFindingDetail, Error> =>
-	useQuery({
-		queryKey: studioQueryKeys.domain.ledgerFinding(client.id, id),
-		queryFn: ({ signal }) => client.getLedgerFinding(id, signal),
 		staleTime: 5_000,
 		retry: retryTransportOnly,
 	});

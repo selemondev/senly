@@ -24,7 +24,6 @@ import {
 	decodePayoutListQuery,
 	decodePriceListQuery,
 	decodeProductListQuery,
-	decodeLedgerFindingListQuery,
 	decodeProviderCallbackListQuery,
 	decodeReceiptListQuery,
 	decodeTransactionListQuery,
@@ -44,7 +43,6 @@ import {
 	priceIdSchema,
 	priceListQuerySchema,
 	priceUpdateInputSchema,
-	ledgerFindingListQuerySchema,
 	productListQuerySchema,
 	providerCallbackListQuerySchema,
 	receiptListQuerySchema,
@@ -131,9 +129,6 @@ import type {
 	ProductList,
 	ProductListQueryInput,
 	ProductSummary,
-	LedgerFindingDetail,
-	LedgerFindingList,
-	LedgerFindingListQueryInput,
 	ProviderCallbackDetail,
 	ProviderCallbackList,
 	ProviderCallbackListQueryInput,
@@ -207,8 +202,6 @@ import {
 	readPrices,
 	readProductDetail,
 	readProducts,
-	readLedgerFindingDetail,
-	readLedgerFindings,
 	readProviderCallbackDetail,
 	readProviderCallbacks,
 	readReceiptDetail,
@@ -369,10 +362,6 @@ export type DomainLane = {
 		query: ProviderCallbackListQueryInput,
 	): Promise<ProviderCallbackList>;
 	getProviderCallback(callbackId: string): Promise<ProviderCallbackDetail>;
-	listLedgerFindings(
-		query: LedgerFindingListQueryInput,
-	): Promise<LedgerFindingList>;
-	getLedgerFinding(findingId: string): Promise<LedgerFindingDetail>;
 	creditReceipt(receiptId: string, input: unknown): Promise<ReceiptDetail>;
 	listPaymentMethods(
 		query: PaymentMethodListQueryInput,
@@ -738,17 +727,6 @@ export const createDomainLane = (input: {
 		},
 		getProviderCallback: (callbackId) =>
 			run((ctx) => readProviderCallbackDetail(ctx, callbackId)),
-		listLedgerFindings: (query) => {
-			const parsed = ledgerFindingListQuerySchema.safeParse(query);
-			if (!parsed.success) {
-				return Promise.reject(
-					invalidQuery(parsed.error, "the finding query could not be parsed."),
-				);
-			}
-			return run((ctx) => readLedgerFindings(ctx, parsed.data));
-		},
-		getLedgerFinding: (findingId) =>
-			run((ctx) => readLedgerFindingDetail(ctx, findingId)),
 		creditReceipt: async (receiptId, payload) =>
 			creditReceipt(callables(), receiptId, payload, (id) =>
 				run((ctx) => readReceiptDetail(ctx, id)),
@@ -1199,8 +1177,6 @@ const RECEIPTS_PATH = `${DOMAIN_LANE_BASE}/receipts`;
 const RECEIPT_DETAIL_PATH = `${RECEIPTS_PATH}/${ID_SEGMENT}`;
 const CALLBACKS_PATH = `${DOMAIN_LANE_BASE}/callbacks`;
 const CALLBACK_DETAIL_PATH = `${CALLBACKS_PATH}/${ID_SEGMENT}`;
-const LEDGER_FINDINGS_PATH = `${DOMAIN_LANE_BASE}/ledger-findings`;
-const LEDGER_FINDING_DETAIL_PATH = `${LEDGER_FINDINGS_PATH}/${ID_SEGMENT}`;
 const RECEIPT_CREDIT_PATH = `${RECEIPT_DETAIL_PATH}/credit`;
 const PAYMENT_METHODS_PATH = `${DOMAIN_LANE_BASE}/payment-methods`;
 const PAYMENT_METHOD_DETAIL_PATH = `${PAYMENT_METHODS_PATH}/${ID_SEGMENT}`;
@@ -1526,27 +1502,6 @@ export const domainRoutes = (lane: DomainLane): DomainRoute[] => [
 		handle: (url) =>
 			byId(CALLBACKS_PATH, url, "callback", (id) =>
 				lane.getProviderCallback(id),
-			),
-	},
-	{
-		method: "GET",
-		op: "ledger_findings.list",
-		path: LEDGER_FINDINGS_PATH,
-		handle: (url) =>
-			listing(
-				decodeLedgerFindingListQuery,
-				url,
-				"the finding query could not be parsed.",
-				(query) => lane.listLedgerFindings(query),
-			),
-	},
-	{
-		method: "GET",
-		op: "ledger_findings.get",
-		path: LEDGER_FINDING_DETAIL_PATH,
-		handle: (url) =>
-			byId(LEDGER_FINDINGS_PATH, url, "ledger finding", (id) =>
-				lane.getLedgerFinding(id),
 			),
 	},
 	{

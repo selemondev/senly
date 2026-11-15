@@ -16,8 +16,6 @@ export { EventDetailPage } from "./routes/events/detail";
 export { EventsListPage } from "./routes/events/list";
 export { InvoiceDetailPage } from "./routes/invoices/detail";
 export { InvoicesListPage } from "./routes/invoices/list";
-export { LedgerFindingDetailPage } from "./routes/ledger-findings/detail";
-export { LedgerFindingsListPage } from "./routes/ledger-findings/list";
 export { MeterDetailPage } from "./routes/meters/detail";
 export { MetersListPage } from "./routes/meters/list";
 export { PaymentIntentDetailPage } from "./routes/payment-intents/detail";
