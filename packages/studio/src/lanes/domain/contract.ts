@@ -1349,6 +1349,7 @@ export type ProviderCallbackOutcome = z.infer<
 
 export const providerCallbackSummarySchema = z.object({
 	id: z.string(),
+	provider: z.string(),
 	kind: providerCallbackKindSchema,
 	outcome: providerCallbackOutcomeSchema,
 	outcomeCode: z.string().nullable(),
@@ -1371,7 +1372,6 @@ export type ProviderCallbackList = z.infer<typeof providerCallbackListSchema>;
 
 export const providerCallbackDetailSchema = z.object({
 	callback: providerCallbackSummarySchema.extend({
-		provider: z.string(),
 		route: z.string(),
 		sourceIp: z.string().nullable(),
 		httpStatus: z.number().int().nullable(),

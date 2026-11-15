@@ -37,6 +37,7 @@ import { StatusBadge, StatusCell } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
 import { formatMoney, shortId } from "../../lib/domain-format";
+import { providerLabel } from "../../lib/domain-labels";
 import { emptyFilterCopy } from "../../lib/empty-filter-copy";
 import type { ListFilter } from "../../lib/empty-filter-copy";
 import { useProviderCallbackList } from "../../lib/queries";
@@ -104,6 +105,13 @@ const CALLBACK_COLUMNS: ReadonlyArray<DomainColumn<ProviderCallbackSummary>> = [
 				<TimeCell iso={callback.createdAt} />
 			</Link>
 		),
+	},
+	{
+		id: "provider",
+		header: "Provider",
+		kind: "text",
+		priority: 2,
+		cell: (callback) => providerLabel(callback.provider),
 	},
 	{
 		id: "kind",
@@ -253,7 +261,7 @@ export const CallbacksListPage = (): ReactElement => {
 		<div className="domain-list">
 			<div className="domain-list__head">
 				<div className="domain-list__heading">
-					<h1 className="domain-list__title">M-Pesa callbacks</h1>
+					<h1 className="domain-list__title">Callbacks</h1>
 				</div>
 
 				<div className="domain-list__tools">
@@ -402,7 +410,7 @@ export const CallbacksListPage = (): ReactElement => {
 			) : (
 				<>
 					<DomainListTable
-						label="M-Pesa callbacks"
+						label="Callbacks"
 						columns={CALLBACK_COLUMNS}
 						rows={rows}
 						pending={list.isPending}

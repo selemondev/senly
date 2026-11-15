@@ -23,6 +23,7 @@ import {
 	formatSize,
 	shortId,
 } from "../../lib/domain-format";
+import { providerLabel } from "../../lib/domain-labels";
 import { useProviderCallback } from "../../lib/queries";
 import { useRegisterActions } from "../../shell/action-registry";
 import type { StudioAction } from "../../shell/action-registry";
@@ -34,7 +35,7 @@ import { CALLBACK_KIND_LABELS, initialCallbacksSearch } from "./search";
 
 const route = getRouteApi("/callbacks/$id");
 
-const SECTION = "M-Pesa callbacks";
+const SECTION = "Callbacks";
 
 const TABLE = "provider_callbacks";
 
@@ -218,6 +219,7 @@ export const CallbackDetailPage = (): ReactElement => {
 						}
 					/>
 					<Field label="Received" value={timeValue(callback.createdAt)} />
+					<Field label="Provider" value={providerLabel(callback.provider)} />
 					<Field label="Processed" value={timeValue(callback.processedAt)} />
 					<Field
 						label="Duration"

@@ -29,7 +29,7 @@ const LANE_COPY: Record<DomainErrorCode, LaneCopy> = {
 	},
 	unknown_provider_callback: {
 		title: "No such callback",
-		body: "This instance has no M-Pesa callback with that id; it may belong to another environment. Check the id, or find the callback in the list.",
+		body: "This instance has no callback with that id; it may belong to another environment. Check the id, or find the callback in the list.",
 	},
 	unknown_payment_method: {
 		title: "No such payment method",
