@@ -1,0 +1,17 @@
+.product-extras {
+	margin-top: 16px;
+}
+
+.product-extras__summary {
+	cursor: pointer;
+	font-size: var(--senly-text-base);
+	font-weight: 500;
+	margin-bottom: 8px;
+}
+
+.product-extras__note {
+	margin: 16px 0 0;
+	font-size: var(--senly-text-sm);
+	line-height: 1.4;
+	text-wrap: pretty;
+}

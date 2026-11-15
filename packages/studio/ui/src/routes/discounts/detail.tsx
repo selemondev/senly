@@ -1,4 +1,4 @@
-import { Card } from "@senly/ui/card";
+import { CopyButton } from "@senly/ui/copy-button";
 import { toast } from "@senly/ui/toast";
 import type { RawHotkey } from "@tanstack/react-hotkeys";
 import { getRouteApi, Link } from "@tanstack/react-router";
@@ -6,7 +6,6 @@ import { Pencil, Power, PowerOff } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 
-import { DETAIL_RELATED_LIMIT } from "../../../../src/lanes/domain/contract";
 import type {
 	DiscountFull,
 	DiscountRedemption,
@@ -14,15 +13,17 @@ import type {
 	DiscountSummary,
 	DiscountTargets,
 } from "../../../../src/lanes/domain/contract";
+import { CustomerCell } from "../../components/customer-cell";
 import { DetailActions } from "../../components/detail-actions";
+import { Field, FieldGroup, timeValue } from "../../components/detail-fields";
 import {
-	Field,
-	FieldGrid,
-	FieldGroup,
-	timeValue,
-} from "../../components/detail-fields";
+	ActivityCard,
+	KeyFacts,
+	MetadataCard,
+	RawDataCard,
+	RelatedRecords,
+} from "../../components/detail-layout";
 import {
-	CreatedStamp,
 	DetailBackLink,
 	DetailError,
 	DetailHeader,
@@ -32,12 +33,15 @@ import {
 } from "../../components/detail-page";
 import type { SkeletonCard } from "../../components/detail-page";
 import type { DomainColumn } from "../../components/domain-columns";
-import { JsonCard } from "../../components/json-card";
-import { RelatedCard, TimelineCard } from "../../components/related-cards";
+import {
+	openInDatabaseMenuItem,
+	useOpenInDatabaseAction,
+} from "../../components/open-in-database";
 import { StatusBadge } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
+import { eventActivityRow } from "../../lib/detail-activity";
 import { physicalId, READ_ONLY_REASON } from "../../lib/detail-copy";
-import { formatMoney, shortId } from "../../lib/domain-format";
+import { formatListDate, formatMoney, shortId } from "../../lib/domain-format";
 import type { StatusTone } from "../../lib/domain-format";
 import { useDiscount, useUpdateDiscount } from "../../lib/queries";
 import { useRegisterActions } from "../../shell/action-registry";
@@ -58,6 +62,8 @@ import {
 } from "./write-form";
 
 const route = getRouteApi("/discounts/$id");
+
+const TABLE = "discounts";
 
 export const COUNT = new Intl.NumberFormat();
 
@@ -117,69 +123,90 @@ const AppliesTo = ({
 	discount: DiscountFull;
 	targets: DiscountTargets;
 }): ReactElement => (
-	<Card className="domain-card">
-		<h2 className="domain-card__title">Applies to</h2>
-		<FieldGrid>
-			<Field
-				label="Products"
-				value={targetValue(
-					discount.appliesToAllProducts,
-					"All products",
-					targets.productCount,
-					targets.products.map((product) => (
-						<li key={product.id}>
-							<Link
-								to="/products/$id"
-								params={{ id: product.id }}
-								className="domain-field__link"
-							>
-								{product.name}
-							</Link>
-						</li>
-					)),
-				)}
-			/>
-			<Field
-				label="Prices"
-				value={targetValue(
-					discount.appliesToAllPrices,
-					"All prices",
-					targets.priceCount,
-					targets.prices.map((price) => (
-						<li key={price.id}>
-							<Link
-								to="/prices/$id"
-								params={{ id: price.id }}
-								className="domain-field__link"
-							>
-								{`${price.productName ?? "Deleted product"} · ${formatPriceAmount(price)} · ${formatBilling(price)}`}
-							</Link>
-						</li>
-					)),
-				)}
-			/>
-			<Field
-				label="Customers"
-				value={targetValue(
-					discount.appliesToAllCustomers,
-					"All customers",
-					targets.customerCount,
-					targets.customers.map((customer) => (
-						<li key={customer.id}>
-							<Link
-								to="/customers/$id"
-								params={{ id: customer.id }}
-								className="domain-field__link"
-							>
-								{customerName(customer)}
-							</Link>
-						</li>
-					)),
-				)}
-			/>
-		</FieldGrid>
-	</Card>
+	<FieldGroup title="Applies to">
+		<Field
+			label="Products"
+			value={targetValue(
+				discount.appliesToAllProducts,
+				"All products",
+				targets.productCount,
+				targets.products.map((product) => (
+					<li key={product.id}>
+						<Link
+							to="/products/$id"
+							params={{ id: product.id }}
+							className="domain-field__link"
+						>
+							{product.name}
+						</Link>
+					</li>
+				)),
+			)}
+		/>
+		<Field
+			label="Prices"
+			value={targetValue(
+				discount.appliesToAllPrices,
+				"All prices",
+				targets.priceCount,
+				targets.prices.map((price) => (
+					<li key={price.id}>
+						<Link
+							to="/prices/$id"
+							params={{ id: price.id }}
+							className="domain-field__link"
+						>
+							{`${price.productName ?? "Deleted product"} · ${formatPriceAmount(price)} · ${formatBilling(price)}`}
+						</Link>
+					</li>
+				)),
+			)}
+		/>
+		<Field
+			label="Customers"
+			value={targetValue(
+				discount.appliesToAllCustomers,
+				"All customers",
+				targets.customerCount,
+				targets.customers.map((customer) => (
+					<li key={customer.id}>
+						<Link
+							to="/customers/$id"
+							params={{ id: customer.id }}
+							className="domain-field__link"
+						>
+							{customerName(customer)}
+						</Link>
+					</li>
+				)),
+			)}
+		/>
+	</FieldGroup>
 );
+
+const stateReason = (discount: DiscountFull): { text: string } | null => {
+	if (discount.state === "used_up") {
+		return {
+			text: `Used up: ${redemptionsLabel(discount)} redemptions. Checkout rejects this code.`,
+		};
+	}
+	if (discount.state === "expired") {
+		return {
+			text: `Expired ${formatListDate(discount.expiresAt)}. Checkout rejects this code.`,
+		};
+	}
+	if (discount.state === "scheduled") {
+		return {
+			text: `Starts ${formatListDate(discount.startsAt)}. Checkout rejects this code until then.`,
+		};
+	}
+	if (discount.state === "inactive") {
+		return {
+			text: "Deactivated. Checkout rejects this code until it is activated.",
+		};
+	}
+	return null;
+};
 
 const amountOr = (minorUnits: number, none: string): string =>
 	minorUnits === 0 ? none : formatMoney(minorUnits, DISCOUNT_CURRENCY);
@@ -191,24 +218,8 @@ const REDEMPTION_COLUMNS: ReadonlyArray<DomainColumn<DiscountRedemption>> = [
 		kind: "text",
 		priority: 1,
 		cell: (redemption) => (
-			<Link
-				to="/customers/$id"
-				params={{ id: redemption.customerId }}
-				className="domain-row-link"
-				title={redemption.customerId}
-			>
-				<span className="domain-row-link__id" translate="no">
-					{shortId(redemption.customerId)}
-				</span>
-			</Link>
+			<CustomerCell id={redemption.customerId} name={redemption.customerName} />
 		),
-	},
-	{
-		id: "redeemed",
-		header: "Redeemed",
-		kind: "datetime",
-		priority: 2,
-		cell: (redemption) => <TimeCell iso={redemption.createdAt} />,
 	},
 	{
 		id: "discounted",
@@ -218,13 +229,62 @@ const REDEMPTION_COLUMNS: ReadonlyArray<DomainColumn<DiscountRedemption>> = [
 		cell: (redemption) =>
 			formatMoney(redemption.discountAmount, DISCOUNT_CURRENCY),
 	},
+	{
+		id: "invoice",
+		header: "Invoice",
+		kind: "id",
+		priority: 2,
+		cell: (redemption) =>
+			redemption.invoiceId === null ? (
+				<span className="domain-cell--muted">—</span>
+			) : (
+				<Link
+					to="/invoices/$id"
+					params={{ id: redemption.invoiceId }}
+					className="domain-row-link"
+					title={redemption.invoiceId}
+				>
+					<span className="domain-row-link__id" translate="no">
+						{shortId(redemption.invoiceId)}
+					</span>
+				</Link>
+			),
+	},
+	{
+		id: "subscription",
+		header: "Subscription",
+		kind: "id",
+		priority: 2,
+		cell: (redemption) =>
+			redemption.subscriptionId === null ? (
+				<span className="domain-cell--muted">—</span>
+			) : (
+				<Link
+					to="/subscriptions/$id"
+					params={{ id: redemption.subscriptionId }}
+					className="domain-row-link"
+					title={redemption.subscriptionId}
+				>
+					<span className="domain-row-link__id" translate="no">
+						{shortId(redemption.subscriptionId)}
+					</span>
+				</Link>
+			),
+	},
+	{
+		id: "redeemed",
+		header: "Redeemed",
+		kind: "datetime",
+		priority: 2,
+		cell: (redemption) => <TimeCell iso={redemption.createdAt} />,
+	},
 ];
 
 const SKELETON: ReadonlyArray<SkeletonCard> = [
-	{ kind: "fields", title: "Details", count: 13 },
-	{ kind: "fields", title: "Applies to", count: 3 },
+	{ kind: "fields", title: "Details", count: 5 },
 	{ kind: "table", title: "Redemptions", rows: 3 },
-	{ kind: "table", title: "Timeline", rows: 3 },
+	{ kind: "table", title: "Activity", rows: 3 },
+	{ kind: "json", title: "Metadata" },
 ];
 
 export const DiscountDetailPage = (): ReactElement => {
@@ -238,6 +298,11 @@ export const DiscountDetailPage = (): ReactElement => {
 	const [editing, setEditing] = useState(false);
 	const [removing, setRemoving] = useState(false);
 	const heading = useRef<HTMLHeadingElement>(null);
+	useOpenInDatabaseAction({
+		table: TABLE,
+		id,
+		enabled: detail.error === null && detail.data !== undefined,
+	});
 	const writable =
 		detail.error === null && detail.data !== undefined && !handshake.readOnly;
 	const actions = useMemo<StudioAction[]>(
@@ -295,14 +360,23 @@ export const DiscountDetailPage = (): ReactElement => {
 			<DetailHeader
 				back={back}
 				headingRef={heading}
+				recordType="Discount"
 				title={<span translate="no">{discount.code}</span>}
 				status={<DiscountStateBadge state={discount.state} />}
+				statusReason={stateReason(discount)}
 				meta={[
-					<DetailStamp key="terms">
-						{`${discountValueLabel(discount)} off · ${durationLabel(discount)}`}
+					<DetailStamp key="copy">
+						<CopyButton
+							value={discount.code}
+							subject="discount code"
+							aria-label={`Copy discount code ${discount.code}`}
+						>
+							Copy code
+						</CopyButton>
 					</DetailStamp>,
-					<CreatedStamp key="created" iso={discount.createdAt} />,
 				]}
+				createdAt={discount.createdAt}
+				updatedAt={discount.updatedAt}
 				id={discount.id}
 				idSubject="discount ID"
 				actions={
@@ -344,6 +418,7 @@ export const DiscountDetailPage = (): ReactElement => {
 							},
 						]}
 						menu={[
+							openInDatabaseMenuItem({ table: TABLE, id: discount.id }),
 							{
 								id: "delete",
 								label: "Delete discount…",
@@ -356,26 +431,21 @@ export const DiscountDetailPage = (): ReactElement => {
 				}
 			/>
 
-			<Card className="domain-card">
-				<h2 className="domain-card__title">Details</h2>
-				<FieldGroup title="Discount">
-					<Field label="Value" value={discountValueLabel(discount)} />
-					<Field
-						label="Type"
-						value={
-							discount.type === "PERCENTAGE" ? "Percentage" : "Fixed amount"
-						}
-					/>
-					<Field label="Duration" value={durationLabel(discount)} />
-					<Field
-						label="Minimum spend"
-						value={amountOr(discount.minimumAmount, "None")}
-					/>
-					<Field
-						label="Maximum discount"
-						value={amountOr(discount.maximumDiscountAmount, "No cap")}
-					/>
-				</FieldGroup>
+			<KeyFacts
+				facts={[
+					{
+						label: "Discount",
+						value: `${discountValueLabel(discount)} off`,
+					},
+					{ label: "Duration", value: durationLabel(discount) },
+					{
+						label: "Maximum discount",
+						value: amountOr(discount.maximumDiscountAmount, "No cap"),
+					},
+					{ label: "Name", value: discount.name },
+					{ label: "Description", value: discount.description, span: "full" },
+				]}
+			>
 				<FieldGroup title="Availability">
 					<Field
 						label="Starts"
@@ -402,54 +472,51 @@ export const DiscountDetailPage = (): ReactElement => {
 						}
 					/>
 					<Field
-						label="Per-customer limit"
-						value={COUNT.format(discount.maxUsesPerCustomer)}
+						label="Minimum spend"
+						value={amountOr(discount.minimumAmount, "None")}
 					/>
 					<Field
 						label="First-time only"
 						value={discount.firstTimeCustomerOnly ? "Yes" : "No"}
 					/>
+					<Field
+						label="Per-customer limit"
+						value={COUNT.format(discount.maxUsesPerCustomer)}
+					/>
 				</FieldGroup>
-				<FieldGroup title="About">
-					<Field label="Name" value={discount.name} />
-					<Field label="Description" value={discount.description} />
-					<Field label="Updated" value={timeValue(discount.updatedAt)} />
-				</FieldGroup>
-			</Card>
+				<AppliesTo discount={discount} targets={targets} />
+			</KeyFacts>
 
-			<AppliesTo discount={discount} targets={targets} />
-
-			<RelatedCard
+			<RelatedRecords
 				title="Redemptions"
 				columns={REDEMPTION_COLUMNS}
 				rows={redemptions}
-				total={discount.timesRedeemed}
-				limit={DETAIL_RELATED_LIMIT}
-				empty="No one has redeemed this discount yet."
+				count={discount.timesRedeemed}
+				empty="No one has redeemed this discount yet. Each redemption lists the customer, the discounted amount and the invoice or subscription."
 			/>
 
-			<TimelineCard
-				events={events}
+			<ActivityCard
 				record="discount"
-				viewAll={
-					<Link
-						to="/events"
-						search={{
+				rows={events.map((event) => eventActivityRow(event))}
+				viewAll={{
+					link: {
+						to: "/events",
+						search: {
 							...initialEventsSearch,
 							objectType: "discount",
 							objectId: physicalId(discount.id),
-						}}
-						className="domain-field__link"
-						aria-label="View all timeline events"
-					>
-						View all
-					</Link>
-				}
+						},
+					},
+					subject: "timeline events",
+				}}
 			/>
 
-			<JsonCard
-				title="Metadata"
-				sections={[{ label: "Metadata", value: discount.metadata }]}
+			<MetadataCard metadata={discount.metadata} />
+
+			<RawDataCard
+				table={TABLE}
+				id={discount.id}
+				record={{ ...discount, targets }}
 			/>
 
 			<DiscountEditSheet

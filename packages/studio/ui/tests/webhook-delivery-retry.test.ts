@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { canRetryDelivery } from "../src/routes/webhook-deliveries/detail";
+import { canRetryDelivery } from "../src/routes/webhook-deliveries/retry";
 
 describe("canRetryDelivery", () => {
 	it.each(["PENDING", "RETRYING", "SUCCEEDED", "FAILED"] as const)(

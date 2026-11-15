@@ -1,8 +1,6 @@
-import { Alert, AlertDescription, AlertTitle } from "@senly/ui/alert";
 import { Card } from "@senly/ui/card";
-import { getRouteApi, Link } from "@tanstack/react-router";
-import { CircleAlert } from "lucide-react";
-import { useMemo, useRef } from "react";
+import { getRouteApi } from "@tanstack/react-router";
+import { useRef } from "react";
 import type { ReactElement } from "react";
 
 import type {
@@ -11,9 +9,16 @@ import type {
 	BenefitType,
 } from "../../../../src/lanes/domain/contract";
 import { DetailActions } from "../../components/detail-actions";
-import { Field, FieldGrid, timeValue } from "../../components/detail-fields";
+import { timeValue } from "../../components/detail-fields";
 import {
-	CreatedStamp,
+	ActivityCard,
+	AttentionBanner,
+	KeyFacts,
+	RecordLink,
+	RawDataCard,
+	RelatedRecords,
+} from "../../components/detail-layout";
+import {
 	DetailBackLink,
 	DetailError,
 	DetailHeader,
@@ -24,14 +29,16 @@ import {
 import type { SkeletonCard } from "../../components/detail-page";
 import { idColumn } from "../../components/domain-columns";
 import type { DomainColumn } from "../../components/domain-columns";
-import { RelatedCard, TimelineCard } from "../../components/related-cards";
+import {
+	openInDatabaseMenuItem,
+	useOpenInDatabaseAction,
+} from "../../components/open-in-database";
 import { StatusBadge } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
+import { eventActivityRow } from "../../lib/detail-activity";
 import { physicalId } from "../../lib/detail-copy";
-import { shortId } from "../../lib/domain-format";
+import { formatListDate, formatMoney, shortId } from "../../lib/domain-format";
 import { useBenefitGrant } from "../../lib/queries";
-import { useRegisterActions } from "../../shell/action-registry";
-import type { StudioAction } from "../../shell/action-registry";
 import { BenefitPropertiesList } from "../benefits/properties";
 import {
 	BENEFIT_DELIVERY_TONES,
@@ -41,9 +48,8 @@ import {
 	LicenseKeyStatusBadge,
 } from "../benefits/state";
 import { useDomainClient } from "../customers/client";
-import { encodeFilter, initialTableSearch } from "../database/search";
-import type { TableSearch } from "../database/search";
 import { initialEventsSearch } from "../events/search";
+import { SubscriptionStatusBadge } from "../subscriptions/detail";
 import { initialBenefitGrantsSearch } from "./search";
 
 import "../domain.css";
@@ -56,20 +62,103 @@ const SECTION = "Grants";
 const TABLE = "benefit_grants";
 
 const SKELETON: ReadonlyArray<SkeletonCard> = [
-	{ kind: "fields", title: "Details", count: 6 },
+	{ kind: "fields", title: "Details", count: 5 },
+	{ kind: "fields", title: "Why it was granted", count: 3 },
 	{ kind: "table", title: "Deliveries", rows: 1 },
-	{ kind: "fields", title: "Properties", count: 2 },
-	{ kind: "table", title: "Timeline", rows: 3 },
+	{ kind: "fields", title: "Properties at grant time", count: 2 },
+	{ kind: "table", title: "Activity", rows: 3 },
 ];
 
-const databaseSearch = (id: string): TableSearch => ({
-	...initialTableSearch("public"),
-	filter: [
-		encodeFilter({ column: "id", operator: "eq", value: physicalId(id) }),
-	],
-});
-
 const muted = <span className="domain-cell--muted">—</span>;
+
+const statusLabel = (status: string): string =>
+	`${status.charAt(0)}${status.slice(1).toLowerCase().replaceAll("_", " ")}`;
+
+const GrantChain = ({
+	grant,
+	chain,
+}: {
+	grant: BenefitGrantDetail["grant"];
+	chain: BenefitGrantDetail["chain"];
+}): ReactElement => (
+	<Card className="domain-card">
+		<h2 className="domain-card__title">Why it was granted</h2>
+		<ol className="grant-chain">
+			<li className="grant-chain__step">
+				<span className="grant-chain__label">Triggered by</span>
+				<span className="grant-chain__value">
+					{chain.subscription !== null ? (
+						<>
+							<RecordLink
+								link={{
+									to: "/subscriptions/$id",
+									params: { id: chain.subscription.id },
+								}}
+								id={chain.subscription.id}
+								prefix="Subscription"
+							/>
+							<SubscriptionStatusBadge status={chain.subscription.status} />
+						</>
+					) : chain.paymentIntent !== null ? (
+						<>
+							<RecordLink
+								link={{
+									to: "/payment-intents/$id",
+									params: { id: chain.paymentIntent.id },
+								}}
+								id={chain.paymentIntent.id}
+								prefix="Payment intent"
+							/>
+							<span>
+								{formatMoney(
+									chain.paymentIntent.amount,
+									chain.paymentIntent.currency,
+								)}{" "}
+								· {statusLabel(chain.paymentIntent.status)}
+							</span>
+						</>
+					) : (
+						<span className="domain-cell--muted">
+							No subscription or payment intent is recorded for this grant.
+						</span>
+					)}
+				</span>
+			</li>
+			<li className="grant-chain__step">
+				<span className="grant-chain__label">Product</span>
+				<span className="grant-chain__value">
+					{chain.product === null ? (
+						<span className="domain-cell--muted">
+							No product on that purchase includes this benefit now.
+						</span>
+					) : (
+						<RecordLink
+							link={{
+								to: "/products/$id",
+								params: { id: chain.product.id },
+							}}
+							id={chain.product.id}
+							label={chain.product.name}
+						/>
+					)}
+				</span>
+			</li>
+			<li className="grant-chain__step">
+				<span className="grant-chain__label">Benefit</span>
+				<span className="grant-chain__value">
+					<RecordLink
+						link={{
+							to: "/benefits/$id",
+							params: { id: grant.benefitId },
+						}}
+						id={grant.benefitId}
+						label={grant.benefitName}
+					/>
+				</span>
+			</li>
+		</ol>
+	</Card>
+);
 
 type Fulfillment = BenefitGrantDetail["fulfillments"][number];
 type LicenseKey = BenefitGrantDetail["licenseKeys"][number];
@@ -86,11 +175,11 @@ const DELIVERED_TYPES: Record<BenefitType, boolean> = {
 	LIMIT: false,
 };
 
-const PROVIDER_LABELS: Record<string, string> = {
-	DISCORD: "Discord",
-	GITHUB_REPOSITORY: "GitHub",
-	SLACK_CONNECT: "Slack",
-};
+const PROVIDER_LABELS = new Map([
+	["DISCORD", "Discord"],
+	["GITHUB_REPOSITORY", "GitHub"],
+	["SLACK_CONNECT", "Slack"],
+]);
 
 const HEADER_DELIVERY_LABELS: Record<BenefitFulfillmentStatus, string> = {
 	DELIVERED: "Delivered",
@@ -100,7 +189,7 @@ const HEADER_DELIVERY_LABELS: Record<BenefitFulfillmentStatus, string> = {
 };
 
 const failedDeliveryNote = (row: Fulfillment): string => {
-	const provider = PROVIDER_LABELS[row.provider] ?? row.provider;
+	const provider = PROVIDER_LABELS.get(row.provider) ?? row.provider;
 	const attempts =
 		row.attempts === 1 ? "1 attempt" : `${row.attempts} attempts`;
 	const sentence = `${provider} delivery failed after ${attempts}`;
@@ -116,7 +205,7 @@ const FULFILLMENT_COLUMNS: ReadonlyArray<DomainColumn<Fulfillment>> = [
 		header: "Provider",
 		kind: "text",
 		priority: 1,
-		cell: (row) => PROVIDER_LABELS[row.provider] ?? row.provider,
+		cell: (row) => PROVIDER_LABELS.get(row.provider) ?? row.provider,
 	},
 	{
 		id: "status",
@@ -193,33 +282,14 @@ const LICENSE_KEY_COLUMNS: ReadonlyArray<DomainColumn<LicenseKey>> = [
 
 export const BenefitGrantDetailPage = (): ReactElement => {
 	const { id } = route.useParams();
-	const navigate = route.useNavigate();
 	const client = useDomainClient();
 	const detail = useBenefitGrant(client, id);
 	const heading = useRef<HTMLHeadingElement>(null);
-	const loaded = detail.error === null && detail.data !== undefined;
-	const actions = useMemo<StudioAction[]>(
-		() =>
-			loaded
-				? [
-						{
-							id: "benefit-grant.database",
-							label: "Open in database",
-							group: "This page",
-							keywords: ["table", "row", TABLE],
-							run: () => {
-								void navigate({
-									to: "/database/$table",
-									params: { table: TABLE },
-									search: databaseSearch(id),
-								});
-							},
-						},
-					]
-				: [],
-		[loaded, navigate, id],
-	);
-	useRegisterActions(actions);
+	useOpenInDatabaseAction({
+		table: TABLE,
+		id,
+		enabled: detail.error === null && detail.data !== undefined,
+	});
 
 	const back = (
 		<DetailBackLink to="/benefit-grants" search={initialBenefitGrantsSearch}>
@@ -241,49 +311,16 @@ export const BenefitGrantDetailPage = (): ReactElement => {
 		return <DetailSkeleton back={back} cards={SKELETON} />;
 	}
 
-	const { grant, fulfillments, licenseKeys, events } = detail.data;
-	const { customerId, subscriptionId, paymentIntentId } = grant;
+	const { grant, fulfillments, licenseKeys, events, chain } = detail.data;
+	const { customerId } = grant;
 	const customerLabel = grant.customerName ?? shortId(customerId);
 	const customerLink = (
-		<Link
-			className="domain-field__link"
-			to="/customers/$id"
-			params={{ id: customerId }}
-			title={
-				grant.customerName === null
-					? customerId
-					: `${grant.customerName} · ${customerId}`
-			}
-		>
-			{grant.customerName ?? <span translate="no">{shortId(customerId)}</span>}
-		</Link>
+		<RecordLink
+			link={{ to: "/customers/$id", params: { id: customerId } }}
+			id={customerId}
+			label={grant.customerName}
+		/>
 	);
-	const source =
-		subscriptionId !== null ? (
-			<Link
-				className="domain-field__link"
-				to="/subscriptions/$id"
-				params={{ id: subscriptionId }}
-				title={subscriptionId}
-			>
-				Subscription{" "}
-				<span className="domain-row-link__id" translate="no">
-					{shortId(subscriptionId)}
-				</span>
-			</Link>
-		) : paymentIntentId !== null ? (
-			<Link
-				className="domain-field__link"
-				to="/payment-intents/$id"
-				params={{ id: paymentIntentId }}
-				title={paymentIntentId}
-			>
-				Payment intent{" "}
-				<span className="domain-row-link__id" translate="no">
-					{shortId(paymentIntentId)}
-				</span>
-			</Link>
-		) : null;
 	const delivered = DELIVERED_TYPES[grant.benefitType];
 	const issuesKeys = grant.benefitType === "LICENSE_KEYS";
 	const failedDeliveries = fulfillments.filter(
@@ -302,6 +339,7 @@ export const BenefitGrantDetailPage = (): ReactElement => {
 			<DetailHeader
 				back={back}
 				headingRef={heading}
+				recordType="Benefit grant"
 				title={grant.benefitName}
 				status={
 					<>
@@ -315,83 +353,66 @@ export const BenefitGrantDetailPage = (): ReactElement => {
 						)}
 					</>
 				}
-				meta={[
-					<DetailStamp key="customer">{customerLink}</DetailStamp>,
-					<CreatedStamp key="created" iso={grant.createdAt} />,
-				]}
+				statusReason={
+					grant.status === "REVOKED"
+						? {
+								text: `Revoked ${formatListDate(grant.revokedAt)}. The customer no longer holds this benefit.`,
+							}
+						: null
+				}
+				meta={[<DetailStamp key="customer">{customerLink}</DetailStamp>]}
+				createdAt={grant.createdAt}
+				updatedAt={grant.updatedAt}
 				id={grant.id}
 				idSubject="grant ID"
 				actions={
 					<DetailActions
 						menuLabel="More grant actions"
-						menu={[
-							{
-								id: "database",
-								label: "Open in database",
-								render: (
-									<Link
-										to="/database/$table"
-										params={{ table: TABLE }}
-										search={databaseSearch(grant.id)}
-									/>
-								),
-							},
-						]}
+						menu={[openInDatabaseMenuItem({ table: TABLE, id: grant.id })]}
 					/>
 				}
 			/>
 
-			<Card className="domain-card">
-				<h2 className="domain-card__title">Details</h2>
-				{grant.status === "FAILED" ? (
-					<Alert variant="destructive" role="note">
-						<CircleAlert aria-hidden="true" />
-						<AlertTitle>The grant failed</AlertTitle>
-						<AlertDescription className="benefit-grant__error">
-							{grant.error === null || grant.error === ""
-								? "No error message was recorded."
-								: grant.error}
-						</AlertDescription>
-					</Alert>
-				) : null}
-				<FieldGrid>
-					<Field
-						label="Benefit"
-						value={
-							<Link
-								className="domain-field__link"
-								to="/benefits/$id"
-								params={{ id: grant.benefitId }}
-								title={grant.benefitId}
-							>
-								{grant.benefitName}
-							</Link>
-						}
-					/>
-					<Field label="Type" value={benefitTypeLabel(grant.benefitType)} />
-					<Field
-						label="Customer"
-						mono={grant.customerName === null}
-						value={customerLink}
-					/>
-					<Field label="Source" value={source} />
-					<Field label="Granted" value={timeValue(grant.grantedAt)} />
-					<Field
-						label="Revoked"
-						value={timeValue(grant.revokedAt)}
-						hideWhenNull
-					/>
-					<Field label="Created" value={timeValue(grant.createdAt)} />
-					<Field
-						label="Updated"
-						value={timeValue(grant.updatedAt)}
-						hideWhenNull
-					/>
-				</FieldGrid>
-			</Card>
+			{grant.status === "FAILED" ? (
+				<AttentionBanner title="The grant failed">
+					<span className="benefit-grant__error">
+						{grant.error === null || grant.error === ""
+							? "No error message was recorded."
+							: grant.error}
+					</span>
+				</AttentionBanner>
+			) : null}
+
+			<KeyFacts
+				facts={[
+					{
+						label: "Benefit",
+						value: (
+							<RecordLink
+								link={{
+									to: "/benefits/$id",
+									params: { id: grant.benefitId },
+								}}
+								id={grant.benefitId}
+								label={grant.benefitName}
+							/>
+						),
+					},
+					{ label: "Type", value: benefitTypeLabel(grant.benefitType) },
+					{ label: "Customer", value: customerLink },
+					{ label: "Granted at", value: timeValue(grant.grantedAt) },
+					{
+						label: "Revoked",
+						value: timeValue(grant.revokedAt),
+						hideWhenNull: true,
+					},
+				]}
+			/>
+
+			<GrantChain grant={grant} chain={chain} />
 
 			{delivered || fulfillments.length > 0 ? (
-				<RelatedCard
+				<RelatedRecords
 					title="Deliveries"
 					columns={FULFILLMENT_COLUMNS}
 					rows={fulfillments}
@@ -402,12 +423,12 @@ export const BenefitGrantDetailPage = (): ReactElement => {
 							</span>
 						)
 					}
-					empty="No delivery has started for this grant yet."
+					empty="No delivery has started for this grant yet. Each attempt to hand the benefit to its provider appears here."
 				/>
 			) : null}
 
 			{issuesKeys || licenseKeys.length > 0 ? (
-				<RelatedCard
+				<RelatedRecords
 					title="License keys"
 					columns={LICENSE_KEY_COLUMNS}
 					rows={licenseKeys}
@@ -416,30 +437,36 @@ export const BenefitGrantDetailPage = (): ReactElement => {
 			) : null}
 
 			<Card className="domain-card">
-				<h2 className="domain-card__title">Properties</h2>
+				<h2 className="domain-card__title">Properties at grant time</h2>
+				<p className="domain-related__summary">
+					Copied from the benefit when this grant was created.
+				</p>
 				<BenefitPropertiesList
 					type={grant.benefitType}
 					properties={grant.properties}
 				/>
 			</Card>
 
-			<TimelineCard
-				events={events}
+			<ActivityCard
 				record="grant"
-				viewAll={
-					<Link
-						to="/events"
-						search={{
+				rows={events.map((event) => eventActivityRow(event))}
+				viewAll={{
+					link: {
+						to: "/events",
+						search: {
 							...initialEventsSearch,
 							objectType: "benefit_grant",
 							objectId: physicalId(grant.id),
-						}}
-						className="domain-field__link"
-						aria-label="View all timeline events"
-					>
-						View all
-					</Link>
-				}
+						},
+					},
+					subject: "timeline events",
+				}}
+			/>
+
+			<RawDataCard
+				table={TABLE}
+				id={grant.id}
+				record={{ ...grant, fulfillments, licenseKeys }}
 			/>
 		</DetailPage>
 	);

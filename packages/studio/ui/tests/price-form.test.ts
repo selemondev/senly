@@ -84,6 +84,10 @@ const GRADUATED: PriceDetail = {
 	},
 	meter: null,
 	events: [],
+	subscriptions: [],
+	subscriptionCount: 0,
+	checkoutSessions: [],
+	checkoutSessionCount: 0,
 };
 
 describe("PRICING_MODELS", () => {

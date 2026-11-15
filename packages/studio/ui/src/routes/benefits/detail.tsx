@@ -1,5 +1,4 @@
 import { Button } from "@senly/ui/button";
-import { Card } from "@senly/ui/card";
 import { toast } from "@senly/ui/toast";
 import type { RawHotkey } from "@tanstack/react-hotkeys";
 import { getRouteApi, Link } from "@tanstack/react-router";
@@ -7,19 +6,21 @@ import { Pencil, Power, PowerOff, Unlink } from "lucide-react";
 import { useCallback, useMemo, useRef, useState } from "react";
 import type { ReactElement } from "react";
 
-import {
-	benefitGrantStatusSchema,
-	DETAIL_RELATED_LIMIT,
-} from "../../../../src/lanes/domain/contract";
+import { benefitGrantStatusSchema } from "../../../../src/lanes/domain/contract";
 import type { BenefitDetail } from "../../../../src/lanes/domain/contract";
 import { DetailActions } from "../../components/detail-actions";
 import type {
 	DetailAction,
 	DetailMenuItem,
 } from "../../components/detail-actions";
-import { Field, FieldGrid, timeValue } from "../../components/detail-fields";
 import {
-	CreatedStamp,
+	ActivityCard,
+	KeyFacts,
+	MetadataCard,
+	RawDataCard,
+	RelatedRecords,
+} from "../../components/detail-layout";
+import {
 	DetailBackLink,
 	DetailError,
 	DetailHeader,
@@ -29,17 +30,17 @@ import {
 } from "../../components/detail-page";
 import type { SkeletonCard } from "../../components/detail-page";
 import type { DomainColumn } from "../../components/domain-columns";
-import { JsonCard } from "../../components/json-card";
-import { RelatedCard, TimelineCard } from "../../components/related-cards";
+import { RelatedCard } from "../../components/related-cards";
 import { StatusBadge } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
+import { eventActivityRow } from "../../lib/detail-activity";
 import {
 	disabledActionLabel,
 	physicalId,
 	READ_ONLY_REASON,
 } from "../../lib/detail-copy";
 import { explainDomainError } from "../../lib/domain-errors";
-import { formatSize, shortId } from "../../lib/domain-format";
+import { formatListDate, formatSize, shortId } from "../../lib/domain-format";
 import {
 	useAttachBenefitProduct,
 	useBenefit,
@@ -253,7 +254,7 @@ const GRANT_COLUMNS: ReadonlyArray<DomainColumn<RecentGrant>> = [
 	},
 	{
 		id: "granted",
-		header: "Granted",
+		header: "Granted at",
 		kind: "datetime",
 		priority: 2,
 		cell: (grant) =>
@@ -552,6 +553,14 @@ export const BenefitDetailPage = (): ReactElement => {
 				back={back}
 				headingRef={heading}
 				title={current.name}
+				recordType="Benefit"
+				statusReason={
+					current.deletedAt === null
+						? null
+						: {
+								text: `Deleted ${formatListDate(current.deletedAt)}. It is hidden from every list except Deleted.`,
+							}
+				}
 				status={
 					<>
 						<BenefitStateBadge state={current.state} />
@@ -564,8 +573,9 @@ export const BenefitDetailPage = (): ReactElement => {
 							{current.slug}
 						</span>
 					</DetailStamp>,
-					<CreatedStamp key="created" iso={current.createdAt} />,
 				]}
+				createdAt={current.createdAt}
+				updatedAt={current.updatedAt}
 				id={current.id}
 				idSubject="benefit ID"
 				actions={
@@ -577,30 +587,27 @@ export const BenefitDetailPage = (): ReactElement => {
 				}
 			/>
 
-			<Card className="domain-card">
-				<h2 className="domain-card__title">Details</h2>
-				<FieldGrid>
-					<Field label="Type" value={benefitTypeLabel(current.type)} />
-					<Field label="Slug" value={current.slug} mono />
-					<Field label="Description" value={current.description} span="full" />
-					<Field label="Created" value={timeValue(current.createdAt)} />
-					<Field
-						label="Updated"
-						value={timeValue(current.updatedAt)}
-						hideWhenNull
-					/>
-					<Field
-						label="Deleted"
-						value={timeValue(current.deletedAt)}
-						hideWhenNull
-					/>
-				</FieldGrid>
+			<KeyFacts
+				facts={[
+					{ label: "Type", value: benefitTypeLabel(current.type) },
+					{ label: "Slug", value: current.slug, mono: true },
+					{
+						label: "Active grants",
+						value: COUNT.format(grantCounts.GRANTED),
+					},
+					{ label: "Description", value: current.description, span: "full" },
+				]}
+			>
 				<h3 className="domain-card__subtitle">Properties</h3>
 				<BenefitPropertiesList
 					type={current.type}
 					properties={current.properties}
 				/>
-			</Card>
+				<p className="domain-related__summary">
+					Deactivate keeps the benefit and its grants. Delete hides the benefit
+					from every list except Deleted and can't be undone.
+				</p>
+			</KeyFacts>
 
 			<RelatedCard
 				title="Products"
@@ -610,24 +617,20 @@ export const BenefitDetailPage = (): ReactElement => {
 				busy={detach.isPending}
 			/>
 
-			<RelatedCard
+			<RelatedRecords
 				title="Grants"
 				columns={GRANT_COLUMNS}
 				rows={grants}
-				limit={DETAIL_RELATED_LIMIT}
-				total={totalGrants}
+				count={totalGrants}
 				summary={grantSummary}
-				empty={`No customer has received this benefit${yet}.`}
-				viewAll={
-					<Link
-						to="/benefit-grants"
-						search={{ ...initialBenefitGrantsSearch, benefit: current.id }}
-						className="domain-field__link"
-						aria-label="View all grants"
-					>
-						View all
-					</Link>
-				}
+				empty={`No customer has received this benefit${yet}. A grant appears here when a customer buys a product that includes it.`}
+				viewAll={{
+					link: {
+						to: "/benefit-grants",
+						search: { ...initialBenefitGrantsSearch, benefit: current.id },
+					},
+					subject: "grants",
+				}}
 			/>
 
 			{current.type === "FILE_DOWNLOADS" ? (
@@ -639,29 +642,25 @@ export const BenefitDetailPage = (): ReactElement => {
 				/>
 			) : null}
 
-			<TimelineCard
-				events={events}
+			<ActivityCard
 				record="benefit"
-				viewAll={
-					<Link
-						to="/events"
-						search={{
+				rows={events.map((event) => eventActivityRow(event))}
+				viewAll={{
+					link: {
+						to: "/events",
+						search: {
 							...initialEventsSearch,
 							objectType: "benefit",
 							objectId: physicalId(current.id),
-						}}
-						className="domain-field__link"
-						aria-label="View all timeline events"
-					>
-						View all
-					</Link>
-				}
+						},
+					},
+					subject: "timeline events",
+				}}
 			/>
 
-			<JsonCard
-				title="Metadata"
-				sections={[{ label: "Metadata", value: current.metadata }]}
-			/>
+			<MetadataCard metadata={current.metadata} />
+
+			<RawDataCard table={TABLE} id={current.id} record={current} />
 
 			{live ? (
 				<>

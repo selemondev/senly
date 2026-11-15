@@ -2,16 +2,24 @@ import { Badge } from "@senly/ui/badge";
 import { Button } from "@senly/ui/button";
 import { Card } from "@senly/ui/card";
 import { toast } from "@senly/ui/toast";
+import { ToggleGroup, ToggleGroupItem } from "@senly/ui/toggle-group";
 import { getRouteApi } from "@tanstack/react-router";
-import { ChevronLeft, ChevronRight, KeyRound, Power } from "lucide-react";
+import { ChevronLeft, ChevronRight, KeyRound, Power, Send } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import type { ReactElement } from "react";
 
+import type { DeliveryStatus } from "../../../../src/lanes/domain/contract";
 import { deliveryColumns } from "../../components/delivery-columns";
 import { DetailActions } from "../../components/detail-actions";
-import { Field, FieldGrid, timeValue } from "../../components/detail-fields";
+import { timeValue } from "../../components/detail-fields";
 import {
-	CreatedStamp,
+	ActivityCard,
+	AttentionBanner,
+	KeyFacts,
+	MetadataCard,
+	RawDataCard,
+} from "../../components/detail-layout";
+import {
 	DetailBackLink,
 	DetailError,
 	DetailHeader,
@@ -19,14 +27,21 @@ import {
 	DetailSkeleton,
 } from "../../components/detail-page";
 import type { SkeletonCard } from "../../components/detail-page";
-import { JsonCard } from "../../components/json-card";
+import {
+	openInDatabaseMenuItem,
+	useOpenInDatabaseAction,
+} from "../../components/open-in-database";
 import { RelatedCard } from "../../components/related-cards";
+import { TimeCell } from "../../components/time-cell";
 import { cursorPager, showingLabel } from "../../lib/cursor-pager";
+import type { ActivityRow } from "../../lib/detail-activity";
 import { READ_ONLY_REASON } from "../../lib/detail-copy";
-import { sentenceCase } from "../../lib/domain-labels";
+import { formatDate } from "../../lib/domain-format";
+import { deliveryStatusLabel, sentenceCase } from "../../lib/domain-labels";
 import {
 	useDeliveryList,
 	useEnableWebhookEndpoint,
+	useSendWebhookEndpointTest,
 	useWebhookEndpoint,
 } from "../../lib/queries";
 import { useNow } from "../../lib/use-now";
@@ -40,6 +55,7 @@ import {
 	RotateSecretDialog,
 	SigningSecretValue,
 } from "./endpoint";
+import { endpointUrlHint, payloadStyleHint } from "./hints";
 import {
 	DELIVERIES_LIMIT,
 	deliveryQueryFromEndpointSearch,
@@ -51,6 +67,8 @@ import type { EndpointDeliveriesSearch } from "./search";
 const route = getRouteApi("/webhooks/$id");
 
 const DELIVERY_COLUMNS = deliveryColumns("endpoint");
+
+const TABLE = "webhook_endpoints";
 
 const SKELETON: ReadonlyArray<SkeletonCard> = [
 	{ kind: "fields", title: "Details", count: 8 },
@@ -66,6 +84,7 @@ export const WebhookEndpointDetailPage = (): ReactElement => {
 	const { handshake } = useConnection();
 	const detail = useWebhookEndpoint(client, id);
 	const enable = useEnableWebhookEndpoint(client);
+	const sendTest = useSendWebhookEndpointTest(client);
 	const [rotating, setRotating] = useState(false);
 	const heading = useRef<HTMLHeadingElement>(null);
 	const now = useNow();
@@ -93,6 +112,11 @@ export const WebhookEndpointDetailPage = (): ReactElement => {
 		[paletteSecret],
 	);
 	useRegisterActions(actions);
+	useOpenInDatabaseAction({
+		table: TABLE,
+		id,
+		enabled: detail.error === null && detail.data !== undefined,
+	});
 
 	const enableEndpoint = (): void => {
 		if (enable.isPending) return;
@@ -180,17 +204,84 @@ export const WebhookEndpointDetailPage = (): ReactElement => {
 			? endpoint.throttledUntil
 			: null;
 
+	const statusFilters: ReadonlyArray<{
+		value: "ALL" | DeliveryStatus;
+		label: string;
+	}> = [
+		{ value: "ALL", label: "All" },
+		{ value: "FAILED", label: "Failed" },
+		{ value: "RETRYING", label: "Retrying" },
+		{ value: "SUCCEEDED", label: "Succeeded" },
+		{ value: "PENDING", label: "Pending" },
+	];
+	const newestPage =
+		search.deliveriesCursor === undefined &&
+		search.deliveriesStatus === undefined;
+	const succeeded = rows.filter((row) => row.status === "SUCCEEDED").length;
+	const latestDelivery = newestPage ? first : undefined;
+	const urlHint = endpointUrlHint({
+		url: endpoint.url,
+		lastDelivery:
+			latestDelivery === undefined
+				? null
+				: {
+						id: latestDelivery.id,
+						status: latestDelivery.status,
+						statusCode: latestDelivery.statusCode,
+						at: latestDelivery.createdAt,
+					},
+	});
+	const disabledText = {
+		gone: `${host} answered 410 Gone, so Senly disabled this endpoint.`,
+		failing: `Deliveries kept failing, so Senly disabled this endpoint${endpoint.failingSince === null ? "" : ` after ${formatDate(endpoint.failingSince)}`}.`,
+		manual: "This endpoint was disabled and receives no deliveries.",
+	} satisfies Record<"gone" | "failing" | "manual", string>;
+	const activity: ActivityRow[] = [
+		{
+			id: `${endpoint.id}:created`,
+			kind: "timeline",
+			at: endpoint.createdAt,
+			title: "Endpoint created",
+			detail: endpoint.url,
+		},
+		...(endpoint.failingSince === null
+			? []
+			: [
+					{
+						id: `${endpoint.id}:failing`,
+						kind: "timeline" as const,
+						at: endpoint.failingSince,
+						title: "Deliveries started failing",
+						status: { label: "Failing", tone: "warning" as const },
+					},
+				]),
+		...(endpoint.disabledAt === null
+			? []
+			: [
+					{
+						id: `${endpoint.id}:disabled`,
+						kind: "timeline" as const,
+						at: endpoint.disabledAt,
+						title: "Endpoint disabled",
+						detail: disabledText[endpoint.disabledReason ?? "manual"],
+						status: { label: "Disabled", tone: "negative" as const },
+					},
+				]),
+	];
+
 	return (
 		<DetailPage title={host} section="Webhooks">
 			<DetailHeader
 				back={back}
 				headingRef={heading}
+				recordType="Webhook endpoint"
 				title={host}
 				titleHint={endpoint.url}
 				status={
 					<EndpointStatusBadge endpoint={endpoint} form="detail" now={now} />
 				}
-				meta={[<CreatedStamp key="created" iso={endpoint.createdAt} />]}
+				createdAt={endpoint.createdAt}
+				updatedAt={endpoint.updatedAt}
 				id={endpoint.id}
 				idSubject="webhook endpoint ID"
 				actions={
@@ -218,45 +309,89 @@ export const WebhookEndpointDetailPage = (): ReactElement => {
 								disabledReason: readOnly,
 								onSelect: () => setRotating(true),
 							},
+							{
+								id: "send-test",
+								label: "Send test event",
+								icon: <Send aria-hidden="true" data-icon="inline-start" />,
+								disabledReason:
+									readOnly ??
+									(endpoint.isActive
+										? null
+										: "Enable the endpoint to send a test event"),
+								pending: sendTest.isPending,
+								onSelect: () =>
+									sendTest.mutate(endpoint.id, {
+										onSuccess: (delivery) =>
+											toast.success({
+												title: "Test event sent",
+												description: `Delivery ${deliveryStatusLabel(delivery.status)}`,
+											}),
+									}),
+							},
 						]}
+						menu={[openInDatabaseMenuItem({ table: TABLE, id: endpoint.id })]}
 					/>
 				}
 			/>
-			<Card className="domain-card">
-				<h2 className="domain-card__title">Details</h2>
-				<FieldGrid>
-					<Field label="URL" value={endpoint.url} span="full" mono />
-					<Field label="Description" value={endpoint.description} />
-					<Field
-						label="Event shape"
-						value={sentenceCase(endpoint.eventShape)}
-					/>
-					<Field label="API version" value={endpoint.apiVersion} mono />
-					<Field label="Updated" value={timeValue(endpoint.updatedAt)} />
-					<Field
-						label="Signing secret"
-						span="full"
-						value={<SigningSecretValue client={client} endpoint={endpoint} />}
-					/>
-					<Field
-						label="Previous secret expires"
-						value={timeValue(previousSecretExpires)}
-						hideWhenNull
-					/>
-					<Field
-						label="Failing since"
-						value={timeValue(endpoint.failingSince)}
-						hideWhenNull
-					/>
-					<Field
-						label="Throttled until"
-						value={timeValue(throttledUntil)}
-						hideWhenNull
-					/>
-					<Field
-						label="Enabled events"
-						span="full"
-						value={
+			{!endpoint.isActive ? (
+				<AttentionBanner title="This endpoint is disabled">
+					{disabledText[endpoint.disabledReason ?? "manual"]} New events are not
+					delivered here. Use Enable endpoint to resume. Deliveries that failed
+					while it was disabled stay failed.
+				</AttentionBanner>
+			) : throttledUntil === null ? (
+				endpoint.failingSince === null ? null : (
+					<AttentionBanner tone="warning" title="This endpoint is failing">
+						Deliveries to {host} have failed since{" "}
+						{formatDate(endpoint.failingSince)}. Senly disables an endpoint that
+						keeps failing. Check that the server is running and answers with a
+						2xx status, then filter the deliveries below by Failed.
+					</AttentionBanner>
+				)
+			) : (
+				<AttentionBanner tone="warning" title="This endpoint is throttled">
+					{host} asked Senly to slow down. Deliveries resume at{" "}
+					<TimeCell iso={throttledUntil} />.
+				</AttentionBanner>
+			)}
+			<KeyFacts
+				facts={[
+					{ label: "URL", value: endpoint.url, span: "full", mono: true },
+					{
+						label: "Address note",
+						value: urlHint,
+						span: "full",
+						hideWhenNull: true,
+					},
+					{ label: "Description", value: endpoint.description },
+					{
+						label: "Event shape",
+						value: sentenceCase(endpoint.eventShape),
+						title: payloadStyleHint(endpoint.eventShape) ?? undefined,
+					},
+					{
+						label: "Recent deliveries",
+						value:
+							newestPage && rows.length > 0
+								? `${succeeded} of ${rows.length} succeeded`
+								: null,
+						hideWhenNull: true,
+					},
+					{ label: "API version", value: endpoint.apiVersion, mono: true },
+					{
+						label: "Signing secret",
+						span: "full",
+						value: <SigningSecretValue client={client} endpoint={endpoint} />,
+					},
+					{
+						label: "Previous secret expires",
+						value: timeValue(previousSecretExpires),
+						hideWhenNull: true,
+					},
+					{
+						label: "Enabled events",
+						span: "full",
+						value:
 							endpoint.enabledEvents.length === 0 ? (
 								"None, so this endpoint receives no deliveries."
 							) : (
@@ -273,11 +408,10 @@ export const WebhookEndpointDetailPage = (): ReactElement => {
 										</Badge>
 									))}
 								</span>
-							)
-						}
-					/>
-				</FieldGrid>
-			</Card>
+							),
+					},
+				]}
+			/>
 			{deliveries.error !== null ? (
 				<Card className="domain-card">
 					<h2 className="domain-card__title">Deliveries</h2>
@@ -293,7 +427,35 @@ export const WebhookEndpointDetailPage = (): ReactElement => {
 					busy={deliveries.isFetching}
 					columns={DELIVERY_COLUMNS}
 					rows={rows}
-					empty="No deliveries to this endpoint yet."
+					empty={
+						search.deliveriesStatus === undefined
+							? "No deliveries to this endpoint yet. Events it is subscribed to appear here once they are emitted."
+							: `No ${deliveryStatusLabel(search.deliveriesStatus).toLowerCase()} deliveries to this endpoint.`
+					}
+					actions={
+						<ToggleGroup
+							aria-label="Filter deliveries by status"
+							value={[search.deliveriesStatus ?? "ALL"]}
+							onValueChange={(next: unknown[]) => {
+								const chosen = statusFilters.find(
+									(filter) => filter.value === next[0],
+								);
+								if (chosen === undefined) return;
+								setDeliveriesSearch({
+									deliveriesStatus:
+										chosen.value === "ALL" ? undefined : chosen.value,
+									deliveriesCursor: undefined,
+									deliveriesDirection: undefined,
+								});
+							}}
+						>
+							{statusFilters.map((filter) => (
+								<ToggleGroupItem key={filter.value} value={filter.value}>
+									{filter.label}
+								</ToggleGroupItem>
+							))}
+						</ToggleGroup>
+					}
 					footer={
 						canNewer || canOlder ? (
 							<div className="domain-pager">
@@ -337,10 +499,9 @@ export const WebhookEndpointDetailPage = (): ReactElement => {
 					}
 				/>
 			)}
-			<JsonCard
-				title="Metadata"
-				sections={[{ label: "Metadata", value: endpoint.metadata }]}
-			/>
+			<ActivityCard rows={activity} record="endpoint" />
+			<MetadataCard metadata={endpoint.metadata} />
+			<RawDataCard record={endpoint} table={TABLE} id={endpoint.id} />
 			<RotateSecretDialog
 				client={client}
 				endpoint={endpoint}

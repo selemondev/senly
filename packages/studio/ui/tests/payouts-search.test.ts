@@ -13,6 +13,7 @@ import {
 } from "../src/routes/payouts/search";
 
 const PAYOUT = "po_00000000-0000-4000-8000-000000000001";
+const CUSTOMER = "cus_00000000-0000-4000-8000-000000000009";
 
 describe("payoutsSearchSchema", () => {
 	it("heals a hand-edited url to the first unfiltered page", () => {
@@ -59,6 +60,21 @@ describe("payoutsSearchSchema", () => {
 			undefined,
 		);
 	});
+
+	it("keeps a customer filter and drops one that is not a customer id", () => {
+		expect(payoutsSearchSchema.parse({ customer: CUSTOMER }).customer).toBe(
+			CUSTOMER,
+		);
+		expect(payoutsSearchSchema.parse({ customer: "po_1" }).customer).toBe(
+			undefined,
+		);
+		expect(
+			payoutQueryFromSearch({
+				...initialPayoutsSearch,
+				customer: CUSTOMER,
+			}).customer,
+		).toBe(CUSTOMER);
+	});
 });
 
 describe("payoutQueryFromSearch", () => {
@@ -95,6 +111,7 @@ describe("payout list query wire format", () => {
 			startingAfter: PAYOUT,
 			search: "+254712345678",
 			status: "SUCCEEDED" as const,
+			customer: CUSTOMER,
 		};
 
 		const decoded = decodePayoutListQuery(
@@ -102,6 +119,18 @@ describe("payout list query wire format", () => {
 		);
 
 		expect(decoded.success && decoded.data).toEqual(query);
+	});
+
+	it("sends the customer filter as the customer query parameter", () => {
+		expect(
+			new URLSearchParams(encodePayoutListQuery({ customer: CUSTOMER })).get(
+				"customer",
+			),
+		).toBe(CUSTOMER);
+		expect(
+			decodePayoutListQuery(new URLSearchParams({ customer: "cus_nope" }))
+				.success,
+		).toBe(false);
 	});
 
 	it("refuses an id that is not a payout id and both cursors at once", () => {

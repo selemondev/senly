@@ -55,7 +55,7 @@ const COLUMNS: ReadonlyArray<DomainColumn<CreditNoteSummary>> = [
 	},
 	{
 		id: "outcome",
-		header: "Outcome",
+		header: "Settled as",
 		kind: "text",
 		priority: 2,
 		cell: (note) => CREDIT_NOTE_OUTCOME_LABELS[note.outcome],

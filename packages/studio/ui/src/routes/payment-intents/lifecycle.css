@@ -1,0 +1,82 @@
+.lifecycle {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(10.5rem, 1fr));
+	gap: 12px 16px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+	min-width: 0;
+}
+
+.lifecycle__step {
+	display: grid;
+	grid-template-columns: 20px minmax(0, 1fr);
+	column-gap: 8px;
+	row-gap: 2px;
+	align-items: start;
+	min-width: 0;
+	font-size: var(--senly-text-base);
+	line-height: var(--senly-leading-base);
+}
+
+.lifecycle__icon {
+	grid-row: 1;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 20px;
+	height: 20px;
+	border-radius: 50%;
+	border: 1px solid var(--senly-color-border);
+	color: var(--senly-color-muted-foreground);
+}
+
+.lifecycle__label {
+	grid-column: 2;
+	font-weight: 500;
+	overflow-wrap: anywhere;
+}
+
+.lifecycle__state {
+	font-weight: 400;
+	font-size: var(--senly-text-sm);
+	color: var(--senly-color-muted-foreground);
+	white-space: nowrap;
+}
+
+.lifecycle__time,
+.lifecycle__note {
+	grid-column: 2;
+	font-size: var(--senly-text-sm);
+	line-height: var(--senly-leading-sm);
+	color: var(--senly-color-muted-foreground);
+	font-variant-numeric: tabular-nums;
+	overflow-wrap: anywhere;
+	text-wrap: pretty;
+}
+
+.lifecycle__step[data-state="done"] .lifecycle__icon {
+	border-color: color-mix(in srgb, var(--senly-color-success) 24%, transparent);
+	background: var(--senly-color-success-subtle);
+	color: var(--senly-color-success-subtle-foreground);
+}
+
+.lifecycle__step[data-state="current"] .lifecycle__icon {
+	border-color: color-mix(in srgb, var(--senly-color-info) 24%, transparent);
+	background: var(--senly-color-info-subtle);
+	color: var(--senly-color-info-subtle-foreground);
+}
+
+.lifecycle__step[data-state="failed"] .lifecycle__icon {
+	border-color: color-mix(
+		in srgb,
+		var(--senly-color-destructive) 24%,
+		transparent
+	);
+	background: var(--senly-color-destructive-subtle);
+	color: var(--senly-color-destructive-subtle-foreground);
+}
+
+.lifecycle__step[data-state="failed"] .lifecycle__note {
+	color: var(--senly-color-destructive-subtle-foreground);
+}

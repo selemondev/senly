@@ -197,7 +197,7 @@ export const CreditNoteSheet = ({
 						{outcomes.length > 1 ? (
 							<div className="domain-write__choice">
 								<span id={outcomeLabel} className="domain-write__choice-label">
-									Outcome
+									Settled as
 								</span>
 								<RadioGroup
 									aria-labelledby={outcomeLabel}

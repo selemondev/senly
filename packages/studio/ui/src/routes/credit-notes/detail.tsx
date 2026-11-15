@@ -1,14 +1,21 @@
-import { Card } from "@senly/ui/card";
-import { getRouteApi, Link } from "@tanstack/react-router";
+import { getRouteApi } from "@tanstack/react-router";
+import { Download } from "lucide-react";
 import { useRef, useState } from "react";
 import type { ReactElement } from "react";
 
 import type { CreditNoteLine } from "../../../../src/lanes/domain/contract";
 import { DetailActions } from "../../components/detail-actions";
 import type { DetailMenuItem } from "../../components/detail-actions";
-import { Field, FieldGrid, timeValue } from "../../components/detail-fields";
+import { timeValue } from "../../components/detail-fields";
 import {
-	CreatedStamp,
+	ActivityCard,
+	KeyFacts,
+	MetadataCard,
+	RawDataCard,
+	RecordLink,
+	RelatedRecords,
+} from "../../components/detail-layout";
+import {
 	DetailBackLink,
 	DetailError,
 	DetailHeader,
@@ -18,20 +25,23 @@ import {
 } from "../../components/detail-page";
 import type { SkeletonCard } from "../../components/detail-page";
 import type { DomainColumn } from "../../components/domain-columns";
-import { JsonCard } from "../../components/json-card";
-import { RelatedCard } from "../../components/related-cards";
+import {
+	openInDatabaseMenuItem,
+	useOpenInDatabaseAction,
+} from "../../components/open-in-database";
 import { StatusBadge } from "../../components/status-badge";
-import { READ_ONLY_REASON } from "../../lib/detail-copy";
+import { eventActivityRow } from "../../lib/detail-activity";
+import { physicalId, READ_ONLY_REASON } from "../../lib/detail-copy";
 import {
 	formatMoney,
 	REFUND_STATUS_TONES,
-	shortId,
 	toneOf,
 } from "../../lib/domain-format";
 import { sentenceCase } from "../../lib/domain-labels";
-import { useCreditNote } from "../../lib/queries";
+import { useCreditNote, useDownloadCreditNotePdf } from "../../lib/queries";
 import { useConnection } from "../../shell/connection";
 import { useDomainClient } from "../customers/client";
+import { initialEventsSearch } from "../events/search";
 import {
 	CREDIT_NOTE_OUTCOME_LABELS,
 	CREDIT_NOTE_REASON_LABELS,
@@ -46,10 +56,12 @@ import { CreditNoteVoidDialog } from "./write";
 const route = getRouteApi("/credit-notes/$id");
 
 const SECTION = "Credit notes";
+const TABLE = "credit_notes";
 
 const SKELETON: ReadonlyArray<SkeletonCard> = [
 	{ kind: "fields", title: "Details", count: 8 },
 	{ kind: "table", title: "Lines", rows: 2 },
+	{ kind: "table", title: "Activity", rows: 3 },
 ];
 
 type LineRow = CreditNoteLine & { id: string; currency: string };
@@ -93,8 +105,15 @@ export const CreditNoteDetailPage = (): ReactElement => {
 	const client = useDomainClient();
 	const { handshake } = useConnection();
 	const detail = useCreditNote(client, id);
+	const pdf = useDownloadCreditNotePdf(client, id);
+	const downloadPdf = pdf.mutate;
 	const [voiding, setVoiding] = useState(false);
 	const heading = useRef<HTMLHeadingElement>(null);
+	useOpenInDatabaseAction({
+		table: TABLE,
+		id,
+		enabled: detail.error === null && detail.data !== undefined,
+	});
 	const back = (
 		<DetailBackLink to="/credit-notes" search={initialCreditNotesSearch}>
 			{SECTION}
@@ -115,20 +134,19 @@ export const CreditNoteDetailPage = (): ReactElement => {
 		return <DetailSkeleton back={back} cards={SKELETON} />;
 	}
 
-	const { creditNote, refund } = detail.data;
+	const { creditNote, refund, timeline, testClock, raw } = detail.data;
 	const amount = creditNoteAmount(creditNote);
 	const readOnly = handshake.readOnly ? READ_ONLY_REASON : null;
-	const menu: DetailMenuItem[] = canVoidCreditNote(creditNote, undefined)
-		? [
-				{
-					id: "void",
-					label: "Void credit note…",
-					destructive: true,
-					disabledReason: readOnly,
-					onSelect: () => setVoiding(true),
-				},
-			]
-		: [];
+	const menu: DetailMenuItem[] = [openInDatabaseMenuItem({ table: TABLE, id })];
+	if (canVoidCreditNote(creditNote, undefined)) {
+		menu.push({
+			id: "void",
+			label: "Void credit note…",
+			destructive: true,
+			disabledReason: readOnly,
+			onSelect: () => setVoiding(true),
+		});
+	}
 	const lineRows: LineRow[] = creditNote.lines.map((line) => ({
 		...line,
 		id: line.invoiceLineId,
@@ -140,6 +158,7 @@ export const CreditNoteDetailPage = (): ReactElement => {
 			<DetailHeader
 				back={back}
 				headingRef={heading}
+				recordType="Credit note"
 				title={amount}
 				kind="money"
 				status={
@@ -154,124 +173,167 @@ export const CreditNoteDetailPage = (): ReactElement => {
 					<DetailStamp key="outcome">
 						{CREDIT_NOTE_OUTCOME_LABELS[creditNote.outcome]}
 					</DetailStamp>,
-					<CreatedStamp key="created" iso={creditNote.createdAt} />,
 				]}
+				createdAt={creditNote.createdAt}
+				updatedAt={creditNote.updatedAt}
+				testClock={testClock}
 				id={creditNote.id}
 				idSubject="credit note ID"
 				actions={
-					menu.length === 0 ? undefined : (
-						<DetailActions menuLabel="More credit note actions" menu={menu} />
-					)
+					<DetailActions
+						menuLabel="More credit note actions"
+						secondary={[
+							{
+								id: "download_pdf",
+								label: "Download PDF",
+								icon: <Download aria-hidden="true" data-icon="inline-start" />,
+								pending: pdf.isPending,
+								onSelect: () => downloadPdf(),
+							},
+						]}
+						menu={menu}
+					/>
 				}
 			/>
 
-			<Card className="domain-card">
-				<h2 className="domain-card__title">Details</h2>
-				<FieldGrid>
-					<Field
-						label="Invoice"
-						mono
-						value={
-							<Link
-								className="domain-field__link"
-								to="/invoices/$id"
-								params={{ id: creditNote.invoiceId }}
-								title={creditNote.invoiceId}
-							>
-								{creditNote.invoiceNumber ?? shortId(creditNote.invoiceId)}
-							</Link>
-						}
-					/>
-					<Field
-						label="Customer"
-						mono={creditNote.customerName === null}
-						value={
-							<Link
-								className="domain-field__link"
-								to="/customers/$id"
-								params={{ id: creditNote.customerId }}
-								title={creditNote.customerId}
-							>
-								{creditNote.customerName ?? shortId(creditNote.customerId)}
-							</Link>
-						}
-					/>
-					<Field
-						label="Outcome"
-						value={CREDIT_NOTE_OUTCOME_LABELS[creditNote.outcome]}
-					/>
-					<Field
-						label="Reason"
-						value={CREDIT_NOTE_REASON_LABELS[creditNote.reason]}
-					/>
-					<Field
-						label="VAT"
-						value={formatMoney(creditNote.tax, creditNote.currency)}
-					/>
-					<Field
-						label="Refund"
-						mono
-						hideWhenNull
-						value={
+			<KeyFacts
+				facts={[
+					{
+						label: "Invoice",
+						mono: true,
+						value: (
+							<RecordLink
+								link={{
+									to: "/invoices/$id",
+									params: { id: creditNote.invoiceId },
+								}}
+								id={creditNote.invoiceId}
+								label={creditNote.invoiceNumber}
+							/>
+						),
+					},
+					{
+						label: "Customer",
+						mono: creditNote.customerName === null,
+						value: (
+							<RecordLink
+								link={{
+									to: "/customers/$id",
+									params: { id: creditNote.customerId },
+								}}
+								id={creditNote.customerId}
+								label={creditNote.customerName}
+							/>
+						),
+					},
+					{
+						label: "Credited to",
+						value: CREDIT_NOTE_OUTCOME_LABELS[creditNote.outcome],
+					},
+					{
+						label: "Reason",
+						value: CREDIT_NOTE_REASON_LABELS[creditNote.reason],
+					},
+					{
+						label: "VAT",
+						value: formatMoney(creditNote.tax, creditNote.currency),
+					},
+					{
+						label: "Refund",
+						hideWhenNull: true,
+						value:
 							refund === null ? (
 								creditNote.refundId
 							) : (
-								<Link
-									className="domain-field__link"
-									to="/payment-intents/$id"
-									params={{ id: refund.paymentIntentId }}
-									title={`${refund.id} · ${refund.paymentIntentId}`}
-								>
-									{shortId(refund.id)}
-								</Link>
-							)
-						}
-					/>
-					<Field
-						label="Refund status"
-						hideWhenNull
-						value={
+								<span className="domain-field__inline">
+									<span translate="no" title={refund.id}>
+										{refund.id}
+									</span>
+									<StatusBadge
+										tone={toneOf(REFUND_STATUS_TONES, refund.status)}
+									>
+										{sentenceCase(refund.status)}
+									</StatusBadge>
+								</span>
+							),
+						mono: refund === null,
+					},
+					{
+						label: "Payment intent",
+						hideWhenNull: true,
+						value:
 							refund === null ? null : (
-								<StatusBadge tone={toneOf(REFUND_STATUS_TONES, refund.status)}>
-									{sentenceCase(refund.status)}
-								</StatusBadge>
-							)
-						}
-					/>
-					<Field
-						label="Memo"
-						span="full"
-						value={creditNote.memo}
-						hideWhenNull
-					/>
-					<Field
-						label="Voided"
-						value={timeValue(creditNote.voidedAt)}
-						hideWhenNull
-					/>
-					<Field label="Updated" value={timeValue(creditNote.updatedAt)} />
-				</FieldGrid>
-			</Card>
+								<RecordLink
+									link={{
+										to: "/payment-intents/$id",
+										params: { id: refund.paymentIntentId },
+									}}
+									id={refund.paymentIntentId}
+								/>
+							),
+					},
+					{
+						label: "Refund transaction",
+						hideWhenNull: true,
+						value:
+							refund === null || refund.transactionId === null ? null : (
+								<RecordLink
+									link={{
+										to: "/transactions/$id",
+										params: { id: refund.transactionId },
+									}}
+									id={refund.transactionId}
+								/>
+							),
+					},
+					{
+						label: "Voided",
+						value: timeValue(creditNote.voidedAt),
+						hideWhenNull: true,
+					},
+					{
+						label: "Memo",
+						span: "full",
+						value: creditNote.memo,
+						hideWhenNull: true,
+					},
+				]}
+			/>
 
-			<RelatedCard
+			<RelatedRecords
 				title="Lines"
 				columns={LINE_COLUMNS}
 				rows={lineRows}
 				empty={`Credits ${amount} on the invoice as a whole.`}
 			/>
 
-			<JsonCard
-				title="Raw data"
-				sections={[{ label: "Metadata", value: creditNote.metadata }]}
+			<ActivityCard
+				record="credit note"
+				rows={timeline.map((event) => eventActivityRow(event))}
+				viewAll={{
+					link: {
+						to: "/events",
+						search: {
+							...initialEventsSearch,
+							objectType: "credit_note",
+							objectId: physicalId(creditNote.id),
+						},
+					},
+					subject: "timeline events",
+				}}
 			/>
 
-			{menu.length === 0 ? null : (
+			<MetadataCard metadata={creditNote.metadata} />
+
+			<RawDataCard table={TABLE} id={creditNote.id} record={raw} />
+
+			{canVoidCreditNote(creditNote, undefined) ? (
 				<CreditNoteVoidDialog
 					note={creditNote}
 					open={voiding}
 					onOpenChange={setVoiding}
 				/>
-			)}
+			) : null}
 		</DetailPage>
 	);
 };

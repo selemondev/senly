@@ -1,21 +1,25 @@
-import { Card } from "@senly/ui/card";
 import type { RawHotkey } from "@tanstack/react-hotkeys";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { Pencil, Plus } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import type { ReactElement } from "react";
 
-import { DETAIL_RELATED_LIMIT } from "../../../../src/lanes/domain/contract";
+import { METER_EVENT_SCAN } from "../../../../src/lanes/domain/contract";
 import type {
 	MeterDetail,
+	MeterEventStatus,
 	PriceListRow,
 	UsageEventSummary,
 } from "../../../../src/lanes/domain/contract";
 import { CustomerCell } from "../../components/customer-cell";
 import { DetailActions } from "../../components/detail-actions";
-import { Field, FieldGrid, timeValue } from "../../components/detail-fields";
 import {
-	CreatedStamp,
+	KeyFacts,
+	RawDataCard,
+	RelatedRecords,
+} from "../../components/detail-layout";
+import type { KeyFact } from "../../components/detail-layout";
+import {
 	DetailBackLink,
 	DetailError,
 	DetailHeader,
@@ -26,11 +30,17 @@ import {
 import type { SkeletonCard } from "../../components/detail-page";
 import type { DomainColumn } from "../../components/domain-columns";
 import { JsonCode } from "../../components/json-code";
+import {
+	openInDatabaseMenuItem,
+	useOpenInDatabaseAction,
+} from "../../components/open-in-database";
 import { RelatedCard } from "../../components/related-cards";
 import { StatusBadge } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { READ_ONLY_REASON } from "../../lib/detail-copy";
+import { RELATED_ROWS } from "../../lib/detail-vocabulary";
 import { orDash } from "../../lib/domain-format";
+import type { StatusTone } from "../../lib/domain-format";
 import { useMeter } from "../../lib/queries";
 import { useRegisterActions } from "../../shell/action-registry";
 import type { StudioAction } from "../../shell/action-registry";
@@ -47,6 +57,7 @@ import {
 import { splitMetered } from "../usage-events/list";
 import { initialUsageEventsSearch } from "../usage-events/search";
 import { UsageEventRecordSheet } from "../usage-events/write";
+import { MeterCustomerUsage } from "./customer-usage";
 import { meterAggregation } from "./list";
 import { initialMetersSearch } from "./search";
 import { MeterUsagePanel, useUsageSeries } from "./usage-panel";
@@ -55,6 +66,8 @@ import { uniqueValue } from "./usage-series";
 import { MeterActiveDialog, MeterRenameSheet } from "./write";
 
 const route = getRouteApi("/meters/$id");
+
+const TABLE = "meters";
 
 const EDIT_HOTKEY: RawHotkey = { key: "E" };
 
@@ -70,42 +83,37 @@ export const MeterStatusBadge = ({
 	</StatusBadge>
 );
 
-const MeterFields = ({ detail }: { detail: MeterDetail }): ReactElement => {
-	const { meter, filter, updatedAt } = detail;
+const meterFacts = (detail: MeterDetail): KeyFact[] => {
+	const { meter, filter } = detail;
 	const aggregation = meterAggregation(meter);
-	return (
-		<FieldGrid>
-			<Field label="Slug" value={meter.slug} mono />
-			<Field label="Event name" value={meter.eventName} mono />
-			<Field
-				label="Aggregation"
-				value={
-					aggregation.property === null ? (
-						aggregation.label
-					) : (
-						<>
-							{aggregation.label}{" "}
-							<span className="domain-field__value--mono" translate="no">
-								{aggregation.property}
-							</span>
-						</>
-					)
-				}
-			/>
-			<Field
-				label="Filter"
-				hideWhenNull
-				value={
-					filter === null || filter === undefined ? null : (
-						<pre className="domain-metadata__json">
-							<JsonCode value={JSON.stringify(filter, null, 2)} />
-						</pre>
-					)
-				}
-			/>
-			<Field label="Updated" value={timeValue(updatedAt)} />
-		</FieldGrid>
-	);
+	return [
+		{ label: "Slug", value: meter.slug, mono: true },
+		{ label: "Event name", value: meter.eventName, mono: true },
+		{
+			label: "Aggregation",
+			value:
+				aggregation.property === null ? (
+					aggregation.label
+				) : (
+					<>
+						{aggregation.label}{" "}
+						<span className="domain-field__value--mono" translate="no">
+							{aggregation.property}
+						</span>
+					</>
+				),
+		},
+		{
+			label: "Filter",
+			hideWhenNull: true,
+			value:
+				filter === null || filter === undefined ? null : (
+					<pre className="domain-metadata__json">
+						<JsonCode value={JSON.stringify(filter, null, 2)} />
+					</pre>
+				),
+		},
+	];
 };
 
 const PRICE_COLUMNS: ReadonlyArray<DomainColumn<PriceListRow>> = [
@@ -167,10 +175,39 @@ const PRICE_COLUMNS: ReadonlyArray<DomainColumn<PriceListRow>> = [
 	},
 ];
 
+type EventRow = UsageEventSummary & { status?: MeterEventStatus };
+
+const EVENT_STATUS: Record<
+	MeterEventStatus,
+	{ label: string; tone: StatusTone; hint: string }
+> = {
+	counted: {
+		label: "Counted",
+		tone: "positive",
+		hint: "Included in this meter's usage totals",
+	},
+	filtered_out: {
+		label: "Filtered out",
+		tone: "neutral",
+		hint: "Left out because its properties do not match this meter's filter",
+	},
+	unknown_customer: {
+		label: "No customer",
+		tone: "warning",
+		hint: "Left out because no customer matches the event's customer ID",
+	},
+	canceled: {
+		label: "Canceled",
+		tone: "neutral",
+		hint: "Left out because the event was canceled",
+	},
+};
+
 const eventColumns = (
 	property: string | null,
 	unique: boolean,
-): ReadonlyArray<DomainColumn<UsageEventSummary>> => [
+	withStatus: boolean,
+): ReadonlyArray<DomainColumn<EventRow>> => [
 	{
 		id: "customer",
 		header: "Customer",
@@ -235,13 +272,36 @@ const eventColumns = (
 		priority: 1,
 		cell: (event) => <TimeCell iso={event.timestamp} />,
 	},
+	...(withStatus
+		? [
+				{
+					id: "counted",
+					header: "Counted",
+					kind: "status",
+					priority: 1,
+					cell: (event) =>
+						event.status === undefined ? (
+							<span className="domain-cell--muted">—</span>
+						) : (
+							<StatusBadge
+								tone={EVENT_STATUS[event.status].tone}
+								title={EVENT_STATUS[event.status].hint}
+							>
+								{EVENT_STATUS[event.status].label}
+							</StatusBadge>
+						),
+				} satisfies DomainColumn<EventRow>,
+			]
+		: []),
 ];
 
 const SKELETON: ReadonlyArray<SkeletonCard> = [
 	{ kind: "json", title: "Usage" },
-	{ kind: "table", title: "Prices on this meter", rows: 2 },
+	{ kind: "table", title: "Usage per customer", rows: 3 },
 	{ kind: "table", title: "Recent events", rows: 3 },
-	{ kind: "fields", title: "Details", count: 5 },
+	{ kind: "table", title: "Rejected events", rows: 2 },
+	{ kind: "table", title: "Prices on this meter", rows: 2 },
+	{ kind: "fields", title: "Details", count: 4 },
 ];
 
 export const MeterDetailPage = (): ReactElement => {
@@ -255,11 +315,13 @@ export const MeterDetailPage = (): ReactElement => {
 	const [scope, setScope] = useState<UsageScope | null>(null);
 	const live = scope?.meterId === id ? scope : null;
 	const scoped = live !== null && (live.customer !== null || live.datesEdited);
-	const scopedEvents = useUsageSeries(
-		client,
-		scoped ? (live?.query ?? null) : null,
-	);
+	const series = useUsageSeries(client, live?.query ?? null);
 	const heading = useRef<HTMLHeadingElement>(null);
+	useOpenInDatabaseAction({
+		table: TABLE,
+		id,
+		enabled: detail.error === null && detail.data !== undefined,
+	});
 	const loaded =
 		detail.error === null && !handshake.readOnly ? detail.data : undefined;
 	const active = loaded?.meter.active;
@@ -325,7 +387,16 @@ export const MeterDetailPage = (): ReactElement => {
 		return <DetailSkeleton back={back} cards={SKELETON} />;
 	}
 
-	const { meter, prices, recentEvents, filter } = detail.data;
+	const {
+		meter,
+		prices,
+		recentEvents,
+		rejectedEvents,
+		rejectedCount,
+		scannedCount,
+		filter,
+		updatedAt,
+	} = detail.data;
 	const readOnly = handshake.readOnly ? READ_ONLY_REASON : null;
 	const recordReason =
 		readOnly ?? (meter.active ? null : "this meter is inactive");
@@ -339,8 +410,14 @@ export const MeterDetailPage = (): ReactElement => {
 			<DetailHeader
 				back={back}
 				headingRef={heading}
+				recordType="Meter"
 				title={meter.name}
 				status={<MeterStatusBadge active={meter.active} />}
+				statusReason={
+					meter.active
+						? null
+						: { text: "Retired: it stops accepting new usage events." }
+				}
 				meta={[
 					<DetailStamp key="event" title="Event name">
 						<code translate="no">{meter.eventName}</code>
@@ -354,8 +431,9 @@ export const MeterDetailPage = (): ReactElement => {
 							</>
 						)}
 					</DetailStamp>,
-					<CreatedStamp key="created" iso={meter.createdAt} />,
 				]}
+				createdAt={meter.createdAt}
+				updatedAt={updatedAt}
 				id={meter.id}
 				idSubject="meter ID"
 				actions={
@@ -390,18 +468,20 @@ export const MeterDetailPage = (): ReactElement => {
 										},
 									]),
 						]}
-						menu={
-							meter.active
+						menu={[
+							openInDatabaseMenuItem({ table: TABLE, id: meter.id }),
+							...(meter.active
 								? [
 										{
 											id: "retire",
 											label: "Retire meter…",
+											destructive: true,
 											disabledReason: readOnly,
 											onSelect: () => setToggling(true),
 										},
 									]
-								: []
-						}
+								: []),
+						]}
 					/>
 				}
 			/>
@@ -415,34 +495,53 @@ export const MeterDetailPage = (): ReactElement => {
 				onScope={setScope}
 			/>
 
+			{live?.customer === null || live === null ? (
+				<MeterCustomerUsage
+					meter={meter}
+					events={series.data?.events}
+					complete={series.data?.complete !== false}
+					between={live?.between ?? "in the last 30 days"}
+				/>
+			) : null}
+
 			<RelatedCard
 				title="Recent events"
 				columns={eventColumns(
 					meter.aggregation === "COUNT" ? null : meter.aggregationProperty,
 					meter.aggregation === "UNIQUE_COUNT",
+					!scoped,
 				)}
 				rows={
 					scoped
-						? (scopedEvents.data?.events.slice(0, DETAIL_RELATED_LIMIT) ?? [])
-						: recentEvents
+						? (series.data?.events.slice(0, RELATED_ROWS) ?? [])
+						: recentEvents.slice(0, RELATED_ROWS)
 				}
-				limit={DETAIL_RELATED_LIMIT}
+				limit={RELATED_ROWS}
 				total={
-					scoped && scopedEvents.data?.complete === true
-						? scopedEvents.data.events.length
-						: undefined
+					scoped
+						? series.data?.complete === true
+							? series.data.events.length
+							: undefined
+						: scannedCount < METER_EVENT_SCAN
+							? scannedCount
+							: undefined
 				}
-				busy={scoped && scopedEvents.isFetching}
+				busy={scoped && series.isFetching}
 				empty={
 					!scoped || live === null
-						? `No ${meter.eventName} events yet.`
+						? `No ${meter.eventName} events yet. Each event sent through the API with this name appears here.`
 						: live.query === null
 							? "Fix the dates above to list these events."
-							: scopedEvents.data === undefined
+							: series.data === undefined
 								? "Loading events…"
 								: live.customer === null
 									? `No ${meter.eventName} events ${live.between}.`
 									: `No ${meter.eventName} events for ${live.customer.label ?? "this customer"} ${live.between}.`
+				}
+				summary={
+					scoped
+						? undefined
+						: "The Counted column shows whether the meter's usage totals include each event."
 				}
 				viewAll={
 					<Link
@@ -450,13 +549,11 @@ export const MeterDetailPage = (): ReactElement => {
 						search={{
 							...initialUsageEventsSearch,
 							event_name: meter.eventName,
-							...(scoped && live?.query
-								? {
-										customer: live.query.customer ?? undefined,
-										from: live.query.from,
-										to: live.query.to,
-									}
-								: {}),
+							customer: scoped
+								? (live?.query?.customer ?? undefined)
+								: undefined,
+							from: scoped ? live?.query?.from : undefined,
+							to: scoped ? live?.query?.to : undefined,
 						}}
 						className="domain-field__link"
 						aria-label={`View all ${meter.eventName} events`}
@@ -466,6 +563,19 @@ export const MeterDetailPage = (): ReactElement => {
 				}
 			/>
 
+			<RelatedRecords
+				title="Rejected events"
+				columns={eventColumns(
+					meter.aggregation === "COUNT" ? null : meter.aggregationProperty,
+					meter.aggregation === "UNIQUE_COUNT",
+					true,
+				)}
+				rows={rejectedEvents}
+				count={rejectedCount}
+				summary={`Checked the newest ${COUNT.format(scannedCount)} ${meter.eventName} events.`}
+				empty={`No ${meter.eventName} event was rejected. Events that fail the filter, name no known customer or were canceled appear here.`}
+			/>
+
 			<RelatedCard
 				title="Prices on this meter"
 				columns={PRICE_COLUMNS}
@@ -473,10 +583,13 @@ export const MeterDetailPage = (): ReactElement => {
 				empty="No prices bill on this meter yet."
 			/>
 
-			<Card className="domain-card">
-				<h2 className="domain-card__title">Details</h2>
-				<MeterFields detail={detail.data} />
-			</Card>
+			<KeyFacts facts={meterFacts(detail.data)} />
+
+			<RawDataCard
+				table={TABLE}
+				id={meter.id}
+				record={{ ...meter, filter, updatedAt }}
+			/>
 
 			<UsageEventRecordSheet
 				key={`record-${meter.id}`}

@@ -7,8 +7,8 @@ import { Download, Pencil, Plus, Trash2 } from "lucide-react";
 import { Fragment, useMemo, useRef, useState } from "react";
 import type { ReactElement } from "react";
 
+import { DETAIL_RELATED_LIMIT } from "../../../../src/lanes/domain/contract";
 import type {
-	InvoiceCollection,
 	InvoiceFull,
 	InvoiceLine,
 	InvoiceStatus,
@@ -20,7 +20,15 @@ import type {
 } from "../../components/detail-actions";
 import { Field, FieldGrid, timeValue } from "../../components/detail-fields";
 import {
-	CreatedStamp,
+	ActivityCard,
+	AttentionBanner,
+	KeyFacts,
+	MetadataCard,
+	RawDataCard,
+	RecordLink,
+	RelatedRecords,
+} from "../../components/detail-layout";
+import {
 	DetailBackLink,
 	DetailError,
 	DetailHeader,
@@ -31,12 +39,17 @@ import {
 import type { SkeletonCard } from "../../components/detail-page";
 import type { DomainColumn } from "../../components/domain-columns";
 import {
-	PaymentIntentsCard,
+	openInDatabaseMenuItem,
+	useOpenInDatabaseAction,
+} from "../../components/open-in-database";
+import {
+	PAYMENT_INTENT_COLUMNS,
 	RelatedCard,
-	TimelineCard,
+	TRANSACTION_COLUMNS,
 } from "../../components/related-cards";
 import { StatusBadge } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
+import { eventActivityRow } from "../../lib/detail-activity";
 import {
 	disabledActionLabel,
 	physicalId,
@@ -63,14 +76,13 @@ import { invoiceActionsFor, invoiceHasPdf } from "./actions";
 import type { InvoiceAction } from "./actions";
 import { InvoiceCreditNotesCard } from "./credit-notes-card";
 import {
-	attemptOf,
 	dueOrPaid,
-	formatZonedTime,
 	invoiceAwaitsPayment,
 	invoiceNumberLabel,
 	invoicePastDue,
 	invoiceTotalsRows,
 } from "./format";
+import { InvoiceCollectionCard, InvoiceReceiptsCard } from "./related";
 import { initialInvoicesSearch } from "./search";
 import {
 	InvoiceEditSheet,
@@ -131,80 +143,6 @@ const InvoiceDueStamp = ({
 		</DetailStamp>
 	);
 };
-
-export const ZonedTime = ({
-	iso,
-	zone,
-}: {
-	iso: string;
-	zone: string;
-}): ReactElement => (
-	<time dateTime={iso} title={`${zone} · ${iso}`}>
-		{formatZonedTime(iso, zone)}
-	</time>
-);
-
-const nextPromptValue = (
-	collection: InvoiceCollection,
-): ReactElement | string | null => {
-	if (collection.promptsStopped) return "Prompts stopped";
-	if (collection.attemptCount >= collection.maxAttempts) {
-		return "No prompts left";
-	}
-	return collection.nextPromptAt === null ? null : (
-		<ZonedTime iso={collection.nextPromptAt} zone={collection.timeZone} />
-	);
-};
-
-const InvoiceCollectionCard = ({
-	collection,
-}: {
-	collection: InvoiceCollection;
-}): ReactElement => (
-	<Card className="domain-card">
-		<h2 className="domain-card__title">Collection</h2>
-		<FieldGrid>
-			<Field
-				label="Attempts"
-				value={attemptOf(collection.attemptCount, collection.maxAttempts)}
-			/>
-			<Field label="Last failure" mono value={collection.lastFailureCode} />
-			<Field label="Next prompt" value={nextPromptValue(collection)} />
-			<Field
-				label="Ends unpaid by"
-				hideWhenNull
-				value={
-					collection.endsUnpaidBy === null ? null : (
-						<ZonedTime
-							iso={collection.endsUnpaidBy}
-							zone={collection.timeZone}
-						/>
-					)
-				}
-			/>
-			<Field label="Time zone" mono value={collection.timeZone} />
-			<Field
-				label="Planned prompts"
-				span="full"
-				hideWhenNull
-				value={
-					collection.plannedPrompts.length === 0 ? null : (
-						<ol className="domain-field__list">
-							{collection.plannedPrompts.map((iso, index) => (
-								<li key={iso}>
-									{`Attempt ${COUNT.format(
-										collection.attemptCount + index + 1,
-									)} · `}
-									<ZonedTime iso={iso} zone={collection.timeZone} />
-								</li>
-							))}
-						</ol>
-					)
-				}
-			/>
-		</FieldGrid>
-	</Card>
-);
 
 type LineRow = InvoiceLine & { currency: string };
 
@@ -328,7 +266,7 @@ const periodLabel = (
 		? null
 		: `${formatDate(start, timeZone)}–${formatDate(end, timeZone)}`;
 
-const SubscriptionPeriodField = ({
+const SubscriptionPeriodValue = ({
 	subscriptionId,
 	start,
 	end,
@@ -343,26 +281,65 @@ const SubscriptionPeriodField = ({
 	const timeZone =
 		subscription.data?.subscription.billingTimeZone ??
 		(subscription.error === null ? undefined : handshakeTimeZone(handshake));
-	return (
-		<Field
-			label="Period"
-			value={
-				timeZone === undefined ? (
-					<Skeleton className="domain-line" />
-				) : (
-					periodLabel(start, end, timeZone)
-				)
-			}
-			title={timeZone}
-		/>
+	return timeZone === undefined ? (
+		<Skeleton className="domain-line" />
+	) : (
+		<span title={timeZone}>{periodLabel(start, end, timeZone)}</span>
 	);
+};
+
+const invoiceStatusReason = (
+	invoice: InvoiceFull,
+	now: Date,
+): { text: string; tone: StatusTone } | null => {
+	const unpaid = formatMoney(invoice.amountDue, invoice.currency);
+	switch (invoice.status) {
+		case "DRAFT":
+			return {
+				text: "Not finalized; no M-PESA prompt is sent until it is finalized.",
+				tone: "neutral",
+			};
+		case "OPEN":
+			if (invoicePastDue(invoice, now)) {
+				return {
+					text: `Past due since ${formatDate(invoice.dueDate)}; ${unpaid} unpaid.`,
+					tone: "warning",
+				};
+			}
+			return {
+				text:
+					invoice.dueDate === null
+						? `${unpaid} unpaid.`
+						: `Due ${formatDate(invoice.dueDate)}; ${unpaid} unpaid.`,
+				tone: "info",
+			};
+		case "PAID":
+			return {
+				text: `Paid ${formatDate(invoice.paidAt)}.`,
+				tone: "positive",
+			};
+		case "VOID":
+			return {
+				text: `Voided ${formatDate(invoice.voidedAt)}.`,
+				tone: "neutral",
+			};
+		case "UNCOLLECTIBLE":
+			return {
+				text: `Marked uncollectible ${formatDate(invoice.markedUncollectibleAt)}.`,
+				tone: "negative",
+			};
+	}
 };
 
 const SKELETON: ReadonlyArray<SkeletonCard> = [
 	{ kind: "fields", title: "Details", count: 6 },
 	{ kind: "table", title: "Lines", rows: 3 },
 	{ kind: "table", title: "Payment intents", rows: 2 },
+	{ kind: "table", title: "Receipts", rows: 1 },
+	{ kind: "table", title: "Transactions", rows: 2 },
 	{ kind: "table", title: "Timeline", rows: 3 },
+	{ kind: "json", title: "Metadata" },
+	{ kind: "json", title: "Raw data" },
 ];
 
 type LineTarget = { open: boolean; line: InvoiceLine | null };
@@ -463,6 +440,11 @@ export const InvoiceDetailPage = (): ReactElement => {
 		return pageActions;
 	}, [status, lineCount, finalizedAt, handshake.readOnly, downloadPdf]);
 	useRegisterActions(actions);
+	useOpenInDatabaseAction({
+		table: "invoices",
+		id,
+		enabled: status !== undefined,
+	});
 
 	const back = (
 		<DetailBackLink to="/invoices" search={initialInvoicesSearch}>
@@ -485,7 +467,19 @@ export const InvoiceDetailPage = (): ReactElement => {
 		return <DetailSkeleton back={back} cards={SKELETON} />;
 	}
 
-	const { invoice, lines, paymentIntents, timeline, collection } = detail.data;
+	const {
+		invoice,
+		lines,
+		paymentIntents,
+		timeline,
+		collection,
+		transactions,
+		receipts,
+		metadata,
+		updatedAt,
+		testClock,
+		raw,
+	} = detail.data;
 	const readOnly = handshake.readOnly ? READ_ONLY_REASON : null;
 	const offers = invoiceActionsFor(invoice.status, lines.length);
 	const offer = (action: InvoiceAction) =>
@@ -521,6 +515,7 @@ export const InvoiceDetailPage = (): ReactElement => {
 			onSelect: () => setEditing(true),
 		});
 	}
+	menu.push(openInDatabaseMenuItem({ table: "invoices", id: invoice.id }));
 	if (offer("void") !== undefined) {
 		menu.push({
 			id: "void",
@@ -561,6 +556,7 @@ export const InvoiceDetailPage = (): ReactElement => {
 			<DetailHeader
 				back={back}
 				headingRef={heading}
+				recordType="Invoice"
 				title={formatMoney(invoice.total, invoice.currency)}
 				kind="money"
 				status={
@@ -569,12 +565,15 @@ export const InvoiceDetailPage = (): ReactElement => {
 						dueDate={invoice.dueDate}
 					/>
 				}
+				statusReason={invoiceStatusReason(invoice, new Date())}
+				createdAt={invoice.createdAt}
+				updatedAt={updatedAt}
+				testClock={testClock}
 				meta={[
 					<DetailStamp key="number">
 						<span translate="no">{invoiceNumberLabel(invoice)}</span>
 					</DetailStamp>,
 					<InvoiceDueStamp key="due" invoice={invoice} />,
-					<CreatedStamp key="created" iso={invoice.createdAt} />,
 				]}
 				id={invoice.id}
 				idSubject="invoice ID"
@@ -587,125 +586,126 @@ export const InvoiceDetailPage = (): ReactElement => {
 					/>
 				}
 			/>
+			{invoice.status === "OPEN" &&
+			collection !== null &&
+			collection.lastFailureCode !== null ? (
+				<AttentionBanner tone="warning" title="Last M-PESA prompt failed">
+					{`Error ${collection.lastFailureCode}. `}
+					{collection.promptsStopped
+						? "Prompts are stopped."
+						: collection.nextPromptAt === null
+							? "No further prompt is scheduled."
+							: "The next prompt is listed under Collection."}
+				</AttentionBanner>
+			) : null}
 
-			<Card className="domain-card">
-				<h2 className="domain-card__title">Details</h2>
-				<FieldGrid>
-					<Field
-						label="Customer"
-						mono={invoice.customerName === null}
-						value={
-							<Link
-								className="domain-field__link"
-								to="/customers/$id"
-								params={{ id: invoice.customerId }}
-								title={invoice.customerId}
-							>
-								{invoice.customerName ?? shortId(invoice.customerId)}
-							</Link>
-						}
-					/>
-					<Field
-						label="Collection method"
-						value={COLLECTION_METHOD_LABELS[invoice.collectionMethod]}
-					/>
-					<Field
-						label="Due date"
-						value={
+			<KeyFacts
+				facts={[
+					{
+						label: "Customer",
+						mono: invoice.customerName === null,
+						value: (
+							<RecordLink
+								link={{
+									to: "/customers/$id",
+									params: { id: invoice.customerId },
+								}}
+								id={invoice.customerId}
+								label={invoice.customerName}
+							/>
+						),
+					},
+					{
+						label: "Subscription",
+						hideWhenNull: true,
+						value:
+							invoice.subscriptionId === null ? null : (
+								<RecordLink
+									link={{
+										to: "/subscriptions/$id",
+										params: { id: invoice.subscriptionId },
+									}}
+									id={invoice.subscriptionId}
+								/>
+							),
+					},
+					{
+						label: "Collection method",
+						value: COLLECTION_METHOD_LABELS[invoice.collectionMethod],
+					},
+					{
+						label: "Due date",
+						value:
 							invoice.dueDate === null ? null : (
 								<TimeCell iso={invoice.dueDate} format="date" />
-							)
-						}
-					/>
-					<Field
-						label="Days until due"
-						value={
+							),
+					},
+					{
+						label: "Days until due",
+						hideWhenNull: true,
+						value:
 							invoice.daysUntilDue === null
 								? null
-								: COUNT.format(invoice.daysUntilDue)
-						}
-						hideWhenNull
-					/>
-					<Field
-						label="Amount paid"
-						value={
+								: COUNT.format(invoice.daysUntilDue),
+					},
+					{
+						label: "Amount paid",
+						hideWhenNull: true,
+						value:
 							invoice.amountPaid > 0
 								? formatMoney(invoice.amountPaid, invoice.currency)
-								: null
-						}
-						hideWhenNull
-					/>
-					<Field
-						label="Amount remaining"
-						value={
+								: null,
+					},
+					{
+						label: "Amount remaining",
+						hideWhenNull: true,
+						value:
 							invoice.amountPaid > 0 && invoice.amountDue > 0
 								? formatMoney(invoice.amountDue, invoice.currency)
-								: null
-						}
-						hideWhenNull
-					/>
-					{invoice.subscriptionId === null ? (
-						<Field
-							label="Period"
-							value={periodLabel(
-								invoice.periodStart,
-								invoice.periodEnd,
-								undefined,
-							)}
-						/>
-					) : (
-						<SubscriptionPeriodField
-							subscriptionId={invoice.subscriptionId}
-							start={invoice.periodStart}
-							end={invoice.periodEnd}
-						/>
-					)}
-					<Field
-						label="Billing reason"
-						value={
-							invoice.billingReason === "THRESHOLD" ? "Usage threshold" : null
-						}
-						hideWhenNull
-					/>
-					<Field
-						label="Subscription"
-						mono
-						hideWhenNull
-						value={
-							invoice.subscriptionId === null ? null : (
-								<Link
-									className="domain-field__link"
-									to="/subscriptions/$id"
-									params={{ id: invoice.subscriptionId }}
-									title={invoice.subscriptionId}
-								>
-									{shortId(invoice.subscriptionId)}
-								</Link>
-							)
-						}
-					/>
-					<Field label="Description" span="full" value={invoice.description} />
-					<Field
-						label="Finalized"
-						value={timeValue(invoice.finalizedAt)}
-						hideWhenNull
-					/>
-					<Field label="Paid" value={timeValue(invoice.paidAt)} hideWhenNull />
-					<Field
-						label="Voided"
-						value={timeValue(invoice.voidedAt)}
-						hideWhenNull
-					/>
-					<Field
-						label="Marked uncollectible"
-						value={timeValue(invoice.markedUncollectibleAt)}
-						hideWhenNull
-					/>
-				</FieldGrid>
-			</Card>
-			{collection === null ? null : (
-				<InvoiceCollectionCard collection={collection} />
-			)}
+								: null,
+					},
+					{
+						label: "Period",
+						value:
+							invoice.subscriptionId === null ? (
+								periodLabel(invoice.periodStart, invoice.periodEnd, undefined)
+							) : (
+								<SubscriptionPeriodValue
+									subscriptionId={invoice.subscriptionId}
+									start={invoice.periodStart}
+									end={invoice.periodEnd}
+								/>
+							),
+					},
+					{
+						label: "Billing reason",
+						hideWhenNull: true,
+						value:
+							invoice.billingReason === "THRESHOLD" ? "Usage threshold" : null,
+					},
+					{ label: "Description", span: "full", value: invoice.description },
+					{
+						label: "Finalized",
+						hideWhenNull: true,
+						value: timeValue(invoice.finalizedAt),
+					},
+					{
+						label: "Paid at",
+						hideWhenNull: true,
+						value: timeValue(invoice.paidAt),
+					},
+					{
+						label: "Voided",
+						hideWhenNull: true,
+						value: timeValue(invoice.voidedAt),
+					},
+					{
+						label: "Marked uncollectible",
+						hideWhenNull: true,
+						value: timeValue(invoice.markedUncollectibleAt),
+					},
+				]}
+			/>
 			{invoice.externalReferences.length === 0 ? null : (
 				<Card className="domain-card">
 					<h2 className="domain-card__title">External references</h2>
@@ -792,6 +792,31 @@ export const InvoiceDetailPage = (): ReactElement => {
 					)
 				}
 			/>
+			{collection === null ? null : (
+				<InvoiceCollectionCard
+					collection={collection}
+					intents={paymentIntents}
+				/>
+			)}
+			<RelatedRecords
+				title="Payment intents"
+				columns={PAYMENT_INTENT_COLUMNS}
+				rows={paymentIntents}
+				limit={DETAIL_RELATED_LIMIT}
+				empty={
+					settled
+						? "No payment intents for this invoice."
+						: "No M-PESA prompt has been sent for this invoice yet. The first prompt creates a payment intent."
+				}
+			/>
+			<InvoiceReceiptsCard receipts={receipts} />
+			<RelatedRecords
+				title="Transactions"
+				columns={TRANSACTION_COLUMNS}
+				rows={transactions}
+				limit={DETAIL_RELATED_LIMIT}
+				empty="No transactions for this invoice yet. Completed M-PESA payments and refunds appear here."
+			/>
 			{invoice.status === "DRAFT" ? null : (
 				<InvoiceCreditNotesCard
 					invoice={invoice}
@@ -799,29 +824,23 @@ export const InvoiceDetailPage = (): ReactElement => {
 					readOnly={readOnly}
 				/>
 			)}
-			<PaymentIntentsCard
-				intents={paymentIntents}
+			<ActivityCard
 				record="invoice"
-				empty={settled ? "No payment intents for this invoice." : undefined}
-			/>
-			<TimelineCard
-				events={timeline}
-				record="invoice"
-				viewAll={
-					<Link
-						to="/events"
-						search={{
+				rows={timeline.map((event) => eventActivityRow(event))}
+				viewAll={{
+					link: {
+						to: "/events",
+						search: {
 							...initialEventsSearch,
 							objectType: "invoice",
 							objectId: physicalId(invoice.id),
-						}}
-						className="domain-field__link"
-						aria-label="View all timeline events"
-					>
-						View all
-					</Link>
-				}
+						},
+					},
+					subject: "timeline events",
+				}}
 			/>
+			<MetadataCard metadata={metadata} />
+			<RawDataCard record={raw} table="invoices" id={invoice.id} />
 
 			<InvoiceEditSheet
 				invoice={invoice}

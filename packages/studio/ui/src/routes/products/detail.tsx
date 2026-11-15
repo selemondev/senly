@@ -1,5 +1,4 @@
 import { Button } from "@senly/ui/button";
-import { Card } from "@senly/ui/card";
 import { Field as FormField, FieldError, FieldLabel } from "@senly/ui/field";
 import {
 	Sheet,
@@ -29,9 +28,14 @@ import {
 	runMenuMutation,
 } from "../../components/detail-actions";
 import type { MenuMutation } from "../../components/detail-actions";
-import { Field, FieldGrid, timeValue } from "../../components/detail-fields";
+import { Field, FieldGrid } from "../../components/detail-fields";
 import {
-	CreatedStamp,
+	ActivityCard,
+	KeyFacts,
+	MetadataCard,
+	RawDataCard,
+} from "../../components/detail-layout";
+import {
 	DetailBackLink,
 	DetailError,
 	DetailHeader,
@@ -40,12 +44,16 @@ import {
 } from "../../components/detail-page";
 import type { SkeletonCard } from "../../components/detail-page";
 import type { DomainColumn } from "../../components/domain-columns";
-import { JsonCard } from "../../components/json-card";
-import { RelatedCard, TimelineCard } from "../../components/related-cards";
+import {
+	openInDatabaseMenuItem,
+	useOpenInDatabaseAction,
+} from "../../components/open-in-database";
+import { RelatedCard } from "../../components/related-cards";
 import { SheetError } from "../../components/sheet-error";
 import { StatusBadge, StatusCell } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { useWriteDialog } from "../../components/use-write-dialog";
+import { eventActivityRow } from "../../lib/detail-activity";
 import {
 	disabledActionLabel,
 	physicalId,
@@ -70,6 +78,7 @@ import { DiscardGuard } from "../customers/write";
 import { initialEventsSearch } from "../events/search";
 
 import "../domain.css";
+import "./products.css";
 import { duplicatePriceForm } from "../prices/price-form";
 import type { PriceFormValues } from "../prices/price-form";
 import { priceStatus, PriceStatusBadge } from "../prices/status";
@@ -88,6 +97,10 @@ import {
 import { productDeleteBlock } from "./write-form";
 
 const route = getRouteApi("/products/$id");
+
+const TABLE = "products";
+
+const COUNT = new Intl.NumberFormat("en-US");
 
 const EDIT_HOTKEY: RawHotkey = { key: "E" };
 const CREATE_PRICE_HOTKEY: RawHotkey = { key: "P" };
@@ -155,7 +168,7 @@ const SKELETON: ReadonlyArray<SkeletonCard> = [
 	{ kind: "fields", title: "Details", count: 8 },
 	{ kind: "table", title: "Prices", rows: 3 },
 	{ kind: "table", title: "Benefits", rows: 2 },
-	{ kind: "table", title: "Timeline", rows: 3 },
+	{ kind: "table", title: "Activity", rows: 3 },
 	{ kind: "json", title: "Metadata" },
 ];
 
@@ -452,6 +465,11 @@ export const ProductDetailPage = (): ReactElement => {
 	const detail = useProduct(client, id, !deleted);
 	const unarchive = useUnarchiveProduct(client, id);
 	const heading = useRef<HTMLHeadingElement>(null);
+	useOpenInDatabaseAction({
+		table: TABLE,
+		id,
+		enabled: detail.error === null && detail.data !== undefined,
+	});
 	const [editing, setEditing] = useState(false);
 	const [archiving, setArchiving] = useState(false);
 	const [removing, setRemoving] = useState(false);
@@ -679,7 +697,14 @@ export const ProductDetailPage = (): ReactElement => {
 		archivedPriceCount,
 		events,
 		benefits,
+		subscriptionCount,
 	} = detail.data;
+	const hasListing =
+		product.url !== null ||
+		product.marketingFeatures.length > 0 ||
+		product.images.length > 0 ||
+		product.shippable !== null ||
+		product.packageDimensions !== null;
 	const deleteBlock = productDeleteBlock(product, prices);
 	const rows = showArchived ? [...prices, ...archivedPrices] : prices;
 	const good = product.type === "good";
@@ -725,12 +750,21 @@ export const ProductDetailPage = (): ReactElement => {
 				back={back}
 				headingRef={heading}
 				title={product.name}
+				recordType="Product"
+				statusReason={
+					product.active
+						? null
+						: {
+								text: "Archived: its prices stop selling in new checkouts, subscriptions and payment links. Existing subscriptions keep renewing.",
+							}
+				}
 				status={
 					<StatusBadge tone={product.active ? "positive" : "neutral"}>
 						{product.active ? "Active" : "Archived"}
 					</StatusBadge>
 				}
-				meta={[<CreatedStamp key="created" iso={product.createdAt} />]}
+				createdAt={product.createdAt}
+				updatedAt={product.updatedAt}
 				id={product.id}
 				idSubject="product ID"
 				actions={
@@ -767,6 +801,7 @@ export const ProductDetailPage = (): ReactElement => {
 										},
 									]
 								: []),
+							openInDatabaseMenuItem({ table: TABLE, id: product.id }),
 							{
 								id: "delete",
 								label: "Delete product…",
@@ -792,98 +827,115 @@ export const ProductDetailPage = (): ReactElement => {
 				/>
 			)}
 
-			<Card className="domain-card">
-				<h2 className="domain-card__title">Details</h2>
-				<FieldGrid>
-					<Field label="Description" value={product.description} />
-					<Field
-						label="Type"
-						value={product.type === null ? null : good ? "Good" : "Service"}
-					/>
-					<Field
-						label="URL"
-						truncate
-						title={product.url ?? undefined}
-						value={
-							product.url === null ? null : (
-								<a
-									className="domain-field__link"
-									href={product.url}
-									target="_blank"
-									rel="noreferrer"
-								>
-									{product.url}
-								</a>
-							)
-						}
-					/>
-					{good ? (
-						<>
-							<Field
-								label="Shippable"
-								value={
-									product.shippable === null
-										? null
-										: product.shippable
-											? "Yes"
-											: "No"
-								}
-							/>
-							<Field
-								label="Package dimensions"
-								value={
-									product.packageDimensions === null
-										? null
-										: `Height ${product.packageDimensions.height}, length ${product.packageDimensions.length}, width ${product.packageDimensions.width}, weight ${product.packageDimensions.weight}`
-								}
-							/>
-						</>
-					) : null}
-					<Field
-						label="VAT rate"
-						value={
+			<KeyFacts
+				facts={[
+					{ label: "Description", value: product.description, span: "full" },
+					{
+						label: "Type",
+						value: product.type === null ? null : good ? "Good" : "Service",
+					},
+					{
+						label: "Subscriptions",
+						value: COUNT.format(subscriptionCount),
+					},
+					{
+						label: "VAT rate",
+						value:
 							product.tax === null || product.tax === 0
 								? "None"
-								: `${product.tax}%`
-						}
-					/>
-					<Field label="Updated" value={timeValue(product.updatedAt)} />
-					<Field
-						label="Marketing features"
-						value={
-							product.marketingFeatures.length === 0 ? null : (
-								<ul className="domain-field__list">
-									{product.marketingFeatures.map((feature, index) => (
-										<li key={index}>{feature.name}</li>
-									))}
-								</ul>
-							)
-						}
-					/>
-					<Field
-						label="Images"
-						value={
-							product.images.length === 0 ? null : (
-								<ul className="domain-field__list">
-									{product.images.map((image) => (
-										<li key={image} className="domain-field__value--truncate">
-											<a
-												className="domain-field__link"
-												href={image}
-												title={image}
-												target="_blank"
-												rel="noreferrer"
-											>
-												{image}
-											</a>
-										</li>
-									))}
-								</ul>
-							)
-						}
-					/>
-				</FieldGrid>
-			</Card>
+								: `${product.tax}%`,
+					},
+				]}
+			>
+				<details className="product-extras" open={hasListing}>
+					<summary className="product-extras__summary">
+						{hasListing
+							? "Listing and shipping"
+							: "Listing and shipping (empty)"}
+					</summary>
+					<FieldGrid>
+						<Field
+							label="URL"
+							truncate
+							title={product.url ?? undefined}
+							value={
+								product.url === null ? null : (
+									<a
+										className="domain-field__link"
+										href={product.url}
+										target="_blank"
+										rel="noreferrer"
+									>
+										{product.url}
+									</a>
+								)
+							}
+						/>
+						{good ? (
+							<>
+								<Field
+									label="Shippable"
+									value={
+										product.shippable === null
+											? null
+											: product.shippable
+												? "Yes"
+												: "No"
+									}
+								/>
+								<Field
+									label="Package dimensions"
+									value={
+										product.packageDimensions === null
+											? null
+											: `Height ${product.packageDimensions.height}, length ${product.packageDimensions.length}, width ${product.packageDimensions.width}, weight ${product.packageDimensions.weight}`
+									}
+								/>
+							</>
+						) : null}
+						<Field
+							label="Marketing features"
+							value={
+								product.marketingFeatures.length === 0 ? null : (
+									<ul className="domain-field__list">
+										{product.marketingFeatures.map((feature, index) => (
+											<li key={index}>{feature.name}</li>
+										))}
+									</ul>
+								)
+							}
+						/>
+						<Field
+							label="Images"
+							value={
+								product.images.length === 0 ? null : (
+									<ul className="domain-field__list">
+										{product.images.map((image) => (
+											<li key={image} className="domain-field__value--truncate">
+												<a
+													className="domain-field__link"
+													href={image}
+													title={image}
+													target="_blank"
+													rel="noreferrer"
+												>
+													{image}
+												</a>
+											</li>
+										))}
+									</ul>
+								)
+							}
+						/>
+					</FieldGrid>
+				</details>
+				<p className="product-extras__note">
+					Archive stops the product's prices selling in new checkouts,
+					subscriptions and payment links, and existing subscriptions keep
+					renewing. Delete is available once the product is archived or has no
+					active price.
+				</p>
+			</KeyFacts>
 
 			<RelatedCard
 				title="Prices"
@@ -944,29 +996,25 @@ export const ProductDetailPage = (): ReactElement => {
 				}
 			/>
 
-			<TimelineCard
-				events={events}
+			<ActivityCard
 				record="product"
-				viewAll={
-					<Link
-						to="/events"
-						search={{
+				rows={events.map((event) => eventActivityRow(event))}
+				viewAll={{
+					link: {
+						to: "/events",
+						search: {
 							...initialEventsSearch,
 							objectType: "product",
 							objectId: physicalId(product.id),
-						}}
-						className="domain-field__link"
-						aria-label="View all timeline events"
-					>
-						View all
-					</Link>
-				}
+						},
+					},
+					subject: "timeline events",
+				}}
 			/>
 
-			<JsonCard
-				title="Metadata"
-				sections={[{ label: "Metadata", value: product.metadata }]}
-			/>
+			<MetadataCard metadata={product.metadata} />
+
+			<RawDataCard table={TABLE} id={product.id} record={product} />
 
 			<ProductEditDialog
 				product={product}

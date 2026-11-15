@@ -71,6 +71,16 @@ const backToList = (code: DomainErrorCode | null): ReactNode => {
 					Back to receipts
 				</Link>
 			);
+		case "unknown_refund":
+			return (
+				<Link
+					to="/payment-intents"
+					search={initialPaymentIntentsSearch}
+					className={LINK_CLASS}
+				>
+					Back to payment intents
+				</Link>
+			);
 		case "unknown_provider_callback":
 			return (
 				<Link

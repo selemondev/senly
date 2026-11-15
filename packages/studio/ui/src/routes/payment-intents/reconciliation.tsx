@@ -27,7 +27,11 @@ export const ReconciliationCard = ({
 					{`M-PESA confirmed this prompt with receipt ${reconciliation.receiptNumber}, which another payment intent already recorded. Nothing was captured${credited ? `, and ${amount} was credited to the customer's balance` : ""}.`}
 				</p>
 				<FieldGrid>
-					<Field label="Receipt" mono value={reconciliation.receiptNumber} />
+					<Field
+						label="M-PESA receipt"
+						mono
+						value={reconciliation.receiptNumber}
+					/>
 					<Field
 						label="Recorded on"
 						mono

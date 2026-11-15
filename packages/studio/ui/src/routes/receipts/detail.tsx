@@ -1,12 +1,17 @@
 import { Card } from "@senly/ui/card";
-import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
-import { useMemo, useRef } from "react";
+import { getRouteApi, Link } from "@tanstack/react-router";
+import { useRef } from "react";
 import type { ReactElement } from "react";
 
 import { DetailActions } from "../../components/detail-actions";
 import { Field, FieldGrid } from "../../components/detail-fields";
 import {
-	CreatedStamp,
+	AttentionBanner,
+	KeyFacts,
+	RawDataCard,
+	RecordLink,
+} from "../../components/detail-layout";
+import {
 	DetailBackLink,
 	DetailError,
 	DetailHeader,
@@ -15,8 +20,12 @@ import {
 	DetailStamp,
 } from "../../components/detail-page";
 import type { SkeletonCard } from "../../components/detail-page";
-import { JsonCard } from "../../components/json-card";
+import {
+	openInDatabaseMenuItem,
+	useOpenInDatabaseAction,
+} from "../../components/open-in-database";
 import { READ_ONLY_REASON } from "../../lib/detail-copy";
+import { DETAIL_LABELS } from "../../lib/detail-vocabulary";
 import {
 	formatDateTime,
 	formatMoney,
@@ -24,14 +33,11 @@ import {
 	shortId,
 } from "../../lib/domain-format";
 import { useReceipt } from "../../lib/queries";
-import { useRegisterActions } from "../../shell/action-registry";
-import type { StudioAction } from "../../shell/action-registry";
 import { useConnection } from "../../shell/connection";
 import { useDomainClient } from "../customers/client";
-import { encodeFilter, initialTableSearch } from "../database/search";
-import type { TableSearch } from "../database/search";
 import { ReceiptCreditCard } from "./credit";
 import { ReceiptMatchBadge } from "./list";
+import { receiptMatchExplanation, withDarajaField } from "./match";
 import { initialReceiptsSearch } from "./search";
 
 import "./receipts.css";
@@ -43,31 +49,12 @@ const SECTION = "Receipts";
 const TABLE = "payment_receipts";
 
 const SKELETON: ReadonlyArray<SkeletonCard> = [
-	{ kind: "fields", title: "Payment", count: 6 },
+	{ kind: "fields", title: "Paybill payment", count: 8 },
+	{ kind: "fields", title: "How it matched", count: 1 },
 	{ kind: "fields", title: "Payer", count: 3 },
 	{ kind: "fields", title: "Matched to", count: 3 },
-	{ kind: "json", title: "Raw payload" },
+	{ kind: "json", title: "Raw data" },
 ];
-
-const databaseSearch = (id: string): TableSearch => ({
-	...initialTableSearch("public"),
-	filter: [encodeFilter({ column: "id", operator: "eq", value: id })],
-});
-
-const payloadSections = (
-	raw: unknown,
-): ReadonlyArray<{ label: string; value: unknown }> => {
-	if (typeof raw === "object" && raw !== null && !Array.isArray(raw)) {
-		const record = raw as Record<string, unknown>;
-		if ("callback" in record || "payload" in record) {
-			return [
-				{ label: "Callback", value: record.callback },
-				{ label: "Payload", value: record.payload },
-			];
-		}
-	}
-	return [{ label: "Payload", value: raw }];
-};
 
 const formatProviderTime = (raw: string): string => {
 	const parts = /^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})$/.exec(raw);
@@ -91,34 +78,15 @@ const formatBalance = (raw: string, currency: string): string => {
 
 export const ReceiptDetailPage = (): ReactElement => {
 	const { id } = route.useParams();
-	const navigate = useNavigate();
 	const client = useDomainClient();
 	const detail = useReceipt(client, id);
 	const { handshake } = useConnection();
 	const heading = useRef<HTMLHeadingElement>(null);
-	const loaded = detail.error === null && detail.data !== undefined;
-	const actions = useMemo<StudioAction[]>(
-		() =>
-			loaded
-				? [
-						{
-							id: "receipt.database",
-							label: "Open in database",
-							group: "This page",
-							keywords: ["table", "row", "payment_receipts"],
-							run: () => {
-								void navigate({
-									to: "/database/$table",
-									params: { table: TABLE },
-									search: databaseSearch(id),
-								});
-							},
-						},
-					]
-				: [],
-		[loaded, navigate, id],
-	);
-	useRegisterActions(actions);
+	useOpenInDatabaseAction({
+		table: TABLE,
+		id,
+		enabled: detail.error === null && detail.data !== undefined,
+	});
 
 	const back = (
 		<DetailBackLink to="/receipts" search={initialReceiptsSearch}>
@@ -142,13 +110,17 @@ export const ReceiptDetailPage = (): ReactElement => {
 
 	const { receipt, rawPayload } = detail.data;
 	const amount = formatMoney(receipt.amount, receipt.currency);
-	const { customerId, invoiceId, paymentIntentId, transactionId } = receipt;
+	const { customerId, invoiceId, paymentIntentId, transactionId, callbackId } =
+		receipt;
+	const explanation = receiptMatchExplanation(receipt);
+	const open = receipt.match === "unmatched" || receipt.match === "unverified";
 
 	return (
 		<DetailPage title={amount} section={SECTION}>
 			<DetailHeader
 				back={back}
 				headingRef={heading}
+				recordType="Paybill receipt"
 				title={amount}
 				kind="money"
 				status={<ReceiptMatchBadge match={receipt.match} />}
@@ -156,103 +128,124 @@ export const ReceiptDetailPage = (): ReactElement => {
 					<DetailStamp key="number">
 						<span translate="no">{receipt.receiptNumber}</span>
 					</DetailStamp>,
-					<CreatedStamp key="created" iso={receipt.createdAt} />,
 				]}
+				createdAt={receipt.createdAt}
+				updatedAt={receipt.updatedAt}
 				id={receipt.id}
 				idSubject="receipt ID"
 				actions={
 					<DetailActions
 						menuLabel="More receipt actions"
-						menu={[
-							{
-								id: "database",
-								label: "Open in database",
-								render: (
-									<Link
-										to="/database/$table"
-										params={{ table: TABLE }}
-										search={databaseSearch(receipt.id)}
-									/>
-								),
-							},
-						]}
+						menu={[openInDatabaseMenuItem({ table: TABLE, id: receipt.id })]}
 					/>
 				}
 			/>
 
-			<Card className="domain-card">
-				<h2 className="domain-card__title">Payment</h2>
-				<FieldGrid>
-					<Field
-						label="Receipt number"
-						value={receipt.receiptNumber}
-						mono
-						hideWhenNull
-					/>
-					<Field
-						label="Account number"
-						value={receipt.accountReference}
-						title={receipt.accountReference}
-						mono
-						truncate
-						hideWhenNull
-					/>
-					<Field label="Paybill" value={receipt.paybill} mono hideWhenNull />
-					<Field
-						label="Received at"
-						value={
+			{open ? (
+				<AttentionBanner
+					tone="warning"
+					title={
+						receipt.match === "unverified"
+							? "Waiting for Safaricom"
+							: "No invoice matched this payment"
+					}
+				>
+					{receipt.match === "unverified"
+						? "Safaricom has not confirmed this payment. Senly applies it after confirmation."
+						: "Credit the payment below to apply it to an invoice or keep it as customer balance."}
+				</AttentionBanner>
+			) : null}
+
+			<KeyFacts
+				title="Paybill payment"
+				facts={[
+					{
+						label: withDarajaField(DETAIL_LABELS.mpesaReceipt, "receiptNumber"),
+						value: receipt.receiptNumber,
+						mono: true,
+						hideWhenNull: true,
+					},
+					{
+						label: withDarajaField("Account number", "accountReference"),
+						value: receipt.accountReference,
+						title: receipt.accountReference,
+						mono: true,
+						truncate: true,
+						hideWhenNull: true,
+					},
+					{
+						label: withDarajaField("Shortcode", "paybill"),
+						value: receipt.paybill,
+						mono: true,
+						hideWhenNull: true,
+					},
+					{
+						label: "Received at",
+						value: (
 							<time
 								dateTime={receipt.receivedAt}
 								title={listTimeTitle(receipt.receivedAt)}
 							>
 								{formatDateTime(receipt.receivedAt)}
 							</time>
-						}
-					/>
-					<Field
-						label="M-Pesa time"
-						value={formatProviderTime(receipt.providerTime)}
-						title={receipt.providerTime}
-						mono
-						hideWhenNull
-					/>
-					<Field
-						label="Balance after"
-						value={
+						),
+					},
+					{
+						label: withDarajaField("M-PESA time", "providerTime"),
+						value: formatProviderTime(receipt.providerTime),
+						title: receipt.providerTime,
+						mono: true,
+						hideWhenNull: true,
+					},
+					{
+						label: withDarajaField("Balance after", "balanceAfter"),
+						value:
 							receipt.balanceAfter === null
 								? null
-								: formatBalance(receipt.balanceAfter, receipt.currency)
-						}
-						title={receipt.balanceAfter ?? undefined}
-						mono
-						hideWhenNull
-					/>
+								: formatBalance(receipt.balanceAfter, receipt.currency),
+						title: receipt.balanceAfter ?? undefined,
+						mono: true,
+						hideWhenNull: true,
+					},
+					{
+						label: withDarajaField("External reference", "externalReference"),
+						value: receipt.externalReference,
+						title: receipt.externalReference ?? undefined,
+						mono: true,
+						truncate: true,
+						hideWhenNull: true,
+					},
+					{
+						label: withDarajaField("Receiver reference", "receiverReference"),
+						value: receipt.receiverReference,
+						title: receipt.receiverReference ?? undefined,
+						mono: true,
+						truncate: true,
+						hideWhenNull: true,
+					},
+					{
+						label: "Callback",
+						hideWhenNull: true,
+						value:
+							callbackId === null ? null : (
+								<RecordLink
+									link={{ to: "/callbacks/$id", params: { id: callbackId } }}
+									id={callbackId}
+								/>
+							),
+					},
+				]}
+			/>
+
+			<Card className="domain-card">
+				<h2 className="domain-card__title">How it matched</h2>
+				<FieldGrid>
+					<Field label="Match" value={explanation.headline} span="full" />
 					<Field
-						label="External reference"
-						value={receipt.externalReference}
-						title={receipt.externalReference ?? undefined}
-						mono
-						truncate
+						label="Tried"
+						value={explanation.tried}
+						span="full"
 						hideWhenNull
-					/>
-					<Field
-						label="Receiver reference"
-						value={receipt.receiverReference}
-						title={receipt.receiverReference ?? undefined}
-						mono
-						truncate
-						hideWhenNull
-					/>
-					<Field
-						label="Updated"
-						value={
-							<time
-								dateTime={receipt.updatedAt}
-								title={listTimeTitle(receipt.updatedAt)}
-							>
-								{formatDateTime(receipt.updatedAt)}
-							</time>
-						}
 					/>
 				</FieldGrid>
 			</Card>
@@ -260,9 +253,12 @@ export const ReceiptDetailPage = (): ReactElement => {
 			<Card className="domain-card">
 				<h2 className="domain-card__title">Payer</h2>
 				<FieldGrid>
-					<Field label="Name" value={receipt.payerName} />
 					<Field
-						label="Phone"
+						label={withDarajaField("Name", "name")}
+						value={receipt.payerName}
+					/>
+					<Field
+						label={withDarajaField(DETAIL_LABELS.phone, "phone")}
 						mono
 						value={
 							receipt.payerPhoneMasked ? (
@@ -270,7 +266,7 @@ export const ReceiptDetailPage = (): ReactElement => {
 									{receipt.payerPhone}
 									<span
 										className="domain-note"
-										title="M-Pesa hid part of this phone number"
+										title="M-PESA hid part of this phone number"
 									>
 										Masked
 									</span>
@@ -304,7 +300,7 @@ export const ReceiptDetailPage = (): ReactElement => {
 				</FieldGrid>
 			</Card>
 
-			{receipt.match === "unmatched" || receipt.match === "unverified" ? (
+			{open ? (
 				<ReceiptCreditCard
 					key={receipt.id}
 					receipt={receipt}
@@ -318,49 +314,44 @@ export const ReceiptDetailPage = (): ReactElement => {
 					<FieldGrid>
 						<Field
 							label="Invoice"
-							mono
+							hideWhenNull
 							value={
 								invoiceId === null ? null : (
-									<Link
-										className="domain-field__link"
-										to="/invoices/$id"
-										params={{ id: invoiceId }}
-										title={invoiceId}
-									>
-										{receipt.invoiceNumber ?? shortId(invoiceId)}
-									</Link>
+									<RecordLink
+										link={{ to: "/invoices/$id", params: { id: invoiceId } }}
+										id={invoiceId}
+										label={receipt.invoiceNumber}
+									/>
 								)
 							}
 						/>
 						<Field
 							label="Payment intent"
-							mono
+							hideWhenNull
 							value={
 								paymentIntentId === null ? null : (
-									<Link
-										className="domain-field__link"
-										to="/payment-intents/$id"
-										params={{ id: paymentIntentId }}
-										title={paymentIntentId}
-									>
-										{shortId(paymentIntentId)}
-									</Link>
+									<RecordLink
+										link={{
+											to: "/payment-intents/$id",
+											params: { id: paymentIntentId },
+										}}
+										id={paymentIntentId}
+									/>
 								)
 							}
 						/>
 						<Field
 							label="Transaction"
-							mono
+							hideWhenNull
 							value={
 								transactionId === null ? null : (
-									<Link
-										className="domain-field__link"
-										to="/transactions/$id"
-										params={{ id: transactionId }}
-										title={transactionId}
-									>
-										{shortId(transactionId)}
-									</Link>
+									<RecordLink
+										link={{
+											to: "/transactions/$id",
+											params: { id: transactionId },
+										}}
+										id={transactionId}
+									/>
 								)
 							}
 						/>
@@ -368,7 +359,7 @@ export const ReceiptDetailPage = (): ReactElement => {
 				</Card>
 			)}
 
-			<JsonCard title="Raw payload" sections={payloadSections(rawPayload)} />
+			<RawDataCard table={TABLE} id={receipt.id} record={rawPayload} />
 		</DetailPage>
 	);
 };

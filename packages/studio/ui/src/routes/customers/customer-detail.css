@@ -1,0 +1,140 @@
+.customer-detail {
+	container-type: inline-size;
+}
+
+.customer-detail__body {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	grid-template-areas:
+		"details"
+		"main"
+		"usage"
+		"metadata";
+	gap: 24px;
+	align-items: start;
+}
+
+.customer-detail__details {
+	grid-area: details;
+}
+
+.customer-detail__usage {
+	grid-area: usage;
+}
+
+.customer-detail__metadata {
+	grid-area: metadata;
+}
+
+.customer-detail__main {
+	grid-area: main;
+	display: flex;
+	flex-direction: column;
+	gap: 24px;
+	min-width: 0;
+}
+
+@container (width >= 56rem) {
+	.customer-detail__body {
+		grid-template-columns: 18rem minmax(0, 1fr);
+		grid-template-rows: auto auto auto 1fr;
+		grid-template-areas:
+			"details main"
+			"usage main"
+			"metadata main"
+			"rest main";
+	}
+}
+
+.customer-summary {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+	gap: 16px;
+}
+
+.customer-summary__item {
+	display: flex;
+	flex-direction: column;
+	gap: 3px;
+	min-width: 0;
+}
+
+.customer-summary__label {
+	font-size: var(--senly-text-sm);
+	color: var(--senly-color-muted-foreground);
+}
+
+.customer-summary__value {
+	margin: 0;
+	font-size: var(--senly-text-xl);
+	font-variant-numeric: tabular-nums;
+	overflow-wrap: anywhere;
+}
+
+.customer-summary__value--empty {
+	color: var(--senly-color-muted-foreground);
+}
+
+.customer-summary__note {
+	margin: 0;
+	font-size: var(--senly-text-sm);
+	color: var(--senly-color-muted-foreground);
+}
+
+.customer-limits {
+	display: flex;
+	flex-direction: column;
+	gap: 16px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.customer-limits__item {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	min-width: 0;
+}
+
+.customer-limits__item + .customer-limits__item {
+	padding-block-start: 16px;
+	border-block-start: 1px solid var(--senly-color-border);
+}
+
+.customer-limits__head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+	min-width: 0;
+}
+
+.customer-limits__facts {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 8px 16px;
+	margin: 0;
+}
+
+.customer-limits__fact {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	min-width: 0;
+}
+
+.customer-limits__fact dt {
+	font-size: var(--senly-text-sm);
+	color: var(--senly-color-muted-foreground);
+}
+
+.customer-limits__fact dd {
+	margin: 0;
+	font-variant-numeric: tabular-nums;
+	overflow-wrap: anywhere;
+}
+
+.customer-benefits__toggle {
+	flex-wrap: wrap;
+}

@@ -1,13 +1,16 @@
 import { Card } from "@senly/ui/card";
 import { Skeleton } from "@senly/ui/skeleton";
+import { ToggleGroup, ToggleGroupItem } from "@senly/ui/toggle-group";
 import { Link } from "@tanstack/react-router";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import type { ReactElement } from "react";
 
 import type {
+	CustomerDetail,
 	CustomerStateBenefit,
 	CustomerStateLimit,
 } from "../../../../src/lanes/domain/contract";
+import { RelatedRecords } from "../../components/detail-layout";
 import type { DomainColumn } from "../../components/domain-columns";
 import { RelatedCard } from "../../components/related-cards";
 import { StatusBadge } from "../../components/status-badge";
@@ -18,6 +21,7 @@ import { useCustomerState } from "../../lib/queries";
 import { initialBenefitGrantsSearch } from "../benefit-grants/search";
 import {
 	BenefitDeliveryBadge,
+	BenefitGrantStatusBadge,
 	BenefitTypeBadge,
 	LicenseKeyStatusBadge,
 } from "../benefits/state";
@@ -32,9 +36,17 @@ import {
 import type { OverrideLimitView } from "./customer-state-view";
 import { DomainErrorPanel } from "./errors";
 
-const TITLE = "Current benefits";
+const TITLE = "Benefits";
 
-const EMPTY = "No current benefits for this customer.";
+const EMPTY_ACTIVE =
+	"No active benefits for this customer. A benefit appears here while one of its grants is active.";
+
+const EMPTY_ALL =
+	"No benefit grants for this customer yet. Grants appear when a subscription or payment includes a benefit, or when one is granted by hand.";
+
+type BenefitView = "active" | "all";
+
+type GrantRow = CustomerDetail["benefitGrants"][number];
 
 const OVERRIDE_NAME = "Entitlement override";
 
@@ -279,7 +291,7 @@ const COLUMNS: ReadonlyArray<DomainColumn<Row>> = [
 	},
 	{
 		id: "granted",
-		header: "Granted",
+		header: "Granted at",
 		kind: "datetime",
 		priority: 3,
 		cell: (row) => {
@@ -289,15 +301,86 @@ const COLUMNS: ReadonlyArray<DomainColumn<Row>> = [
 	},
 ];
 
-export const CurrentBenefitsCard = ({
+const GRANT_COLUMNS: ReadonlyArray<DomainColumn<GrantRow>> = [
+	{
+		id: "id",
+		header: "Grant",
+		kind: "id",
+		priority: 1,
+		cell: (row) => (
+			<Link
+				to="/benefit-grants/$id"
+				params={{ id: row.id }}
+				className="domain-row-link"
+				title={row.id}
+			>
+				<span className="domain-row-link__id" translate="no">
+					{shortId(row.id)}
+				</span>
+			</Link>
+		),
+	},
+	{
+		id: "benefit",
+		header: "Benefit",
+		kind: "text",
+		priority: 1,
+		cell: (row) => (
+			<Link
+				to="/benefits/$id"
+				params={{ id: row.benefitId }}
+				className="domain-field__link"
+				title={`Open ${row.benefitId}`}
+			>
+				<span className="domain-cell__clip" title={row.benefitName}>
+					{row.benefitName}
+				</span>
+			</Link>
+		),
+	},
+	{
+		id: "status",
+		header: "Status",
+		kind: "status",
+		priority: 1,
+		cell: (row) => <BenefitGrantStatusBadge status={row.status} />,
+	},
+	{
+		id: "delivery",
+		header: "Delivery",
+		kind: "status",
+		priority: 2,
+		cell: (row) =>
+			row.fulfillmentStatus === null ? (
+				muted
+			) : (
+				<BenefitDeliveryBadge status={row.fulfillmentStatus} />
+			),
+	},
+	{
+		id: "granted",
+		header: "Granted at",
+		kind: "datetime",
+		priority: 3,
+		cell: (row) =>
+			row.grantedAt === null ? muted : <TimeCell iso={row.grantedAt} />,
+	},
+];
+
+export const BenefitsCard = ({
 	client,
 	customerId,
+	grants,
+	grantCount,
 	enabled,
 }: {
 	client: DomainClient;
 	customerId: string;
+	grants: ReadonlyArray<GrantRow>;
+	grantCount: number;
 	enabled: boolean;
 }): ReactElement => {
+	const [view, setView] = useState<BenefitView>("active");
 	const state = useCustomerState(client, customerId, enabled);
 	const rows = useMemo<Row[]>(() => {
 		if (state.data === undefined) return [];
@@ -321,10 +404,47 @@ export const CurrentBenefitsCard = ({
 	}, [state.data, customerId]);
 	const note = state.error === null ? null : stateUnavailableNote(state.error);
 
+	const toggle = (
+		<ToggleGroup
+			className="customer-benefits__toggle"
+			aria-label="Show active benefits or all grants"
+			value={[view]}
+			onValueChange={(next: unknown[]) => {
+				if (next[0] === "active" || next[0] === "all") setView(next[0]);
+			}}
+		>
+			<ToggleGroupItem value="active">Active</ToggleGroupItem>
+			<ToggleGroupItem value="all">All</ToggleGroupItem>
+		</ToggleGroup>
+	);
+
+	if (view === "all") {
+		return (
+			<RelatedRecords
+				title={TITLE}
+				columns={GRANT_COLUMNS}
+				rows={grants}
+				count={grantCount}
+				empty={EMPTY_ALL}
+				actions={toggle}
+				viewAll={{
+					link: {
+						to: "/benefit-grants",
+						search: { ...initialBenefitGrantsSearch, customer: customerId },
+					},
+					subject: "benefit grants",
+				}}
+			/>
+		);
+	}
+
 	if (state.data === undefined) {
 		return (
 			<Card className="domain-card" aria-busy={state.error === null}>
-				<h2 className="domain-card__title">{TITLE}</h2>
+				<div className="domain-related__head">
+					<h2 className="domain-card__title">{TITLE}</h2>
+					<div className="domain-related__actions">{toggle}</div>
+				</div>
 				{state.error === null ? (
 					<div className="domain-skeleton-rows" aria-hidden="true">
 						<Skeleton className="domain-line domain-line--row" />
@@ -344,6 +464,12 @@ export const CurrentBenefitsCard = ({
 	}
 
 	return (
-		<RelatedCard title={TITLE} columns={COLUMNS} rows={rows} empty={EMPTY} />
+		<RelatedCard
+			title={TITLE}
+			columns={COLUMNS}
+			rows={rows}
+			empty={EMPTY_ACTIVE}
+			actions={toggle}
+		/>
 	);
 };
