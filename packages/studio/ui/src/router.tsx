@@ -34,6 +34,7 @@ import { productsSearchSchema } from "./routes/products/search";
 import { promotionCodesSearchSchema } from "./routes/promotion-codes/search";
 import { receiptsSearchSchema } from "./routes/receipts/search";
 import { subscriptionsSearchSchema } from "./routes/subscriptions/search";
+import { testClocksSearchSchema } from "./routes/test-clocks/search";
 import { transactionsSearchSchema } from "./routes/transactions/search";
 import { usageEventsSearchSchema } from "./routes/usage-events/search";
 import {
@@ -487,6 +488,20 @@ const receiptDetailRoute = createRoute({
 	),
 });
 
+const refundsRoute = createRoute({
+	getParentRoute: () => rootRoute,
+	path: "/refunds",
+});
+
+const refundDetailRoute = createRoute({
+	getParentRoute: () => refundsRoute,
+	path: "$id",
+	component: lazyRoute(
+		() => import("./router-domain.lazy"),
+		"RefundDetailPage",
+	),
+});
+
 const callbacksRoute = createRoute({
 	getParentRoute: () => rootRoute,
 	path: "/callbacks",
@@ -612,6 +627,8 @@ const testClocksRoute = createRoute({
 
 const testClocksListRoute = createRoute({
 	getParentRoute: () => testClocksRoute,
+	validateSearch: (input: Record<string, unknown>) =>
+		testClocksSearchSchema.parse(input),
 	path: "/",
 	component: lazyRoute(
 		() => import("./router-domain.lazy"),
@@ -711,6 +728,7 @@ const routeTree = rootRoute.addChildren([
 		transactionDetailRoute,
 	]),
 	receiptsRoute.addChildren([receiptsListRoute, receiptDetailRoute]),
+	refundsRoute.addChildren([refundDetailRoute]),
 	callbacksRoute.addChildren([callbacksListRoute, callbackDetailRoute]),
 	paymentMethodsRoute.addChildren([
 		paymentMethodsListRoute,

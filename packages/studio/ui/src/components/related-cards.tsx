@@ -208,7 +208,7 @@ export type RelatedPaymentIntent = Pick<
 	failureMessage?: string | null | undefined;
 };
 
-const PAYMENT_INTENT_COLUMNS: ReadonlyArray<
+export const PAYMENT_INTENT_COLUMNS: ReadonlyArray<
 	DomainColumn<RelatedPaymentIntent>
 > = [
 	{
@@ -290,7 +290,9 @@ export type RelatedTransaction = Pick<
 	"id" | "type" | "status" | "amount" | "currency" | "createdAt"
 >;
 
-const TRANSACTION_COLUMNS: ReadonlyArray<DomainColumn<RelatedTransaction>> = [
+export const TRANSACTION_COLUMNS: ReadonlyArray<
+	DomainColumn<RelatedTransaction>
+> = [
 	{
 		id: "id",
 		header: "Transaction",
@@ -357,7 +359,7 @@ export const TransactionsCard = ({
 	/>
 );
 
-const TIMELINE_COLUMNS: ReadonlyArray<DomainColumn<EventSummary>> = [
+export const TIMELINE_COLUMNS: ReadonlyArray<DomainColumn<EventSummary>> = [
 	{
 		id: "type",
 		header: "Event type",

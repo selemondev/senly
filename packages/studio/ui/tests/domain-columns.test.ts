@@ -3,9 +3,63 @@ import { describe, expect, it } from "vitest";
 import {
 	cellClassName,
 	columnAlign,
+	columnsParam,
 	headerClassName,
+	resolveColumns,
 	skeletonRowCount,
+	visibleColumnIds,
 } from "../src/components/domain-columns";
+import type { DomainColumn } from "../src/components/domain-columns";
+
+const column = (
+	id: string,
+	extra: Partial<DomainColumn<unknown>> = {},
+): DomainColumn<unknown> => ({
+	id,
+	header: id,
+	kind: "text",
+	priority: 1,
+	cell: () => null,
+	...extra,
+});
+
+const COLUMNS = [
+	column("id"),
+	column("name", { required: true }),
+	column("email"),
+	column("metadata", { hiddenByDefault: true }),
+];
+
+describe("column visibility", () => {
+	it("hides hiddenByDefault columns until the URL lists them", () => {
+		expect(visibleColumnIds(COLUMNS, undefined)).toEqual([
+			"id",
+			"name",
+			"email",
+		]);
+		expect(visibleColumnIds(COLUMNS, "id,name,metadata")).toEqual([
+			"id",
+			"name",
+			"metadata",
+		]);
+	});
+	it("keeps required columns and ignores unknown ids", () => {
+		expect(visibleColumnIds(COLUMNS, "email")).toEqual(["name", "email"]);
+		expect(visibleColumnIds(COLUMNS, "nope")).toEqual(["id", "name", "email"]);
+		expect(resolveColumns(COLUMNS, "email").map((c) => c.id)).toEqual([
+			"name",
+			"email",
+		]);
+	});
+	it("writes no param when the choice equals the defaults", () => {
+		expect(columnsParam(COLUMNS, new Set(["id", "name", "email"]))).toBe(
+			undefined,
+		);
+		expect(columnsParam(COLUMNS, new Set(["id", "metadata"]))).toBe(
+			"id,name,metadata",
+		);
+	});
+});
 
 describe("columnAlign", () => {
 	it("puts money and counts on the trailing edge, everything else leading", () => {

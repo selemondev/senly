@@ -12,9 +12,12 @@ import type {
 } from "react";
 
 import { detailDocumentTitle } from "../lib/detail-copy";
+import type { StatusTone } from "../lib/domain-format";
 import { useBackToList } from "../routes/customers/back-to-list";
 import { DomainErrorPanel, isRecordNotFound } from "../routes/customers/errors";
 import { FieldGrid } from "./detail-fields";
+import { TestClockBadge } from "./test-clock-badge";
+import type { TestClockRef } from "./test-clock-badge";
 import { TimeCell } from "./time-cell";
 
 import "../routes/domain.css";
@@ -102,11 +105,16 @@ const IdChip = ({
 export type DetailHeaderProps = {
 	back: ReactNode;
 	title: ReactNode;
+	recordType?: string | undefined;
 	kind?: "name" | "money";
 	titleHint?: string | undefined;
 	status?: ReactNode;
+	statusReason?: { text: string; tone?: StatusTone | undefined } | null;
 	actions?: ReactNode;
 	meta?: ReadonlyArray<ReactNode>;
+	createdAt?: string | null | undefined;
+	updatedAt?: string | null | undefined;
+	testClock?: TestClockRef | null | undefined;
 	id: string;
 	idSubject: string;
 	headingRef: RefObject<HTMLHeadingElement | null>;
@@ -115,11 +123,16 @@ export type DetailHeaderProps = {
 export const DetailHeader = ({
 	back,
 	title,
+	recordType,
 	kind = "name",
 	titleHint,
 	status,
+	statusReason,
 	actions,
 	meta = [],
+	createdAt,
+	updatedAt,
+	testClock,
 	id,
 	idSubject,
 	headingRef,
@@ -132,6 +145,9 @@ export const DetailHeader = ({
 		<div className="domain-detail__header">
 			{back}
 			<div className="domain-detail__heading">
+				{recordType === undefined ? null : (
+					<span className="domain-detail__type">{recordType}</span>
+				)}
 				<div className="domain-detail__head">
 					<div className="domain-detail__title-row">
 						<h1
@@ -151,9 +167,27 @@ export const DetailHeader = ({
 					</div>
 					{actions}
 				</div>
+				{statusReason === null || statusReason === undefined ? null : (
+					<p className="domain-detail__reason" data-tone={statusReason.tone}>
+						{statusReason.text}
+					</p>
+				)}
 				<div className="domain-detail__meta">
 					{meta.filter(
 						(item) => item !== null && item !== undefined && item !== false,
+					)}
+					{createdAt === null || createdAt === undefined ? null : (
+						<CreatedStamp iso={createdAt} />
+					)}
+					{updatedAt === null ||
+					updatedAt === undefined ||
+					updatedAt === createdAt ? null : (
+						<DetailStamp>
+							<TimeCell iso={updatedAt} prefix="Updated" />
+						</DetailStamp>
+					)}
+					{testClock === null || testClock === undefined ? null : (
+						<TestClockBadge {...testClock} />
 					)}
 					<IdChip id={id} subject={idSubject} />
 				</div>

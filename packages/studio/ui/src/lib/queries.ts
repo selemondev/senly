@@ -114,11 +114,13 @@ import type {
 	ProductListQueryInput,
 	ProductSummary,
 	ProductUpdateInput,
+	CorrelationSearch,
 	ProviderCallbackDetail,
 	ProviderCallbackList,
 	ProviderCallbackListQueryInput,
 	ReceiptCreditInput,
 	ReceiptDetail,
+	RefundDetail,
 	ReceiptList,
 	ReceiptListQueryInput,
 	SubscriptionCancelInput,
@@ -266,6 +268,12 @@ export const studioQueryKeys = {
 			"receipt",
 			id,
 		],
+		refund: (clientId: string, id: string): unknown[] => [
+			"domain",
+			clientId,
+			"refund",
+			id,
+		],
 		callbacks: (
 			clientId: string,
 			query: ProviderCallbackListQueryInput,
@@ -275,6 +283,12 @@ export const studioQueryKeys = {
 			clientId,
 			"callback",
 			id,
+		],
+		correlation: (clientId: string, term: string): unknown[] => [
+			"domain",
+			clientId,
+			"correlation",
+			term,
 		],
 		paymentMethods: (
 			clientId: string,
@@ -723,6 +737,8 @@ export const useCreditReceipt = (
 		isStaleReceiptCredit,
 	);
 
+const PAYMENT_INTENT_POLL_MS = 3_000;
+
 export const usePaymentIntentList = (
 	client: DomainClient,
 	query: PaymentIntentListQueryInput,
@@ -733,6 +749,13 @@ export const usePaymentIntentList = (
 		placeholderData: keepPreviousData,
 		staleTime: 5_000,
 		retry: retryTransportOnly,
+		refetchInterval: (current) =>
+			current.state.data?.data.some(
+				(intent) =>
+					intent.status === "PROCESSING" && !intent.needsReconciliation,
+			)
+				? PAYMENT_INTENT_POLL_MS
+				: false,
 	});
 
 export const usePaymentIntent = (
@@ -792,6 +815,17 @@ export const useReceipt = (
 		retry: retryTransportOnly,
 	});
 
+export const useRefund = (
+	client: DomainClient,
+	id: string,
+): UseQueryResult<RefundDetail, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.refund(client.id, id),
+		queryFn: ({ signal }) => client.getRefund(id, signal),
+		staleTime: 5_000,
+		retry: retryTransportOnly,
+	});
+
 export const useProviderCallbackList = (
 	client: DomainClient,
 	query: ProviderCallbackListQueryInput,
@@ -811,6 +845,21 @@ export const useProviderCallback = (
 	useQuery({
 		queryKey: studioQueryKeys.domain.callback(client.id, id),
 		queryFn: ({ signal }) => client.getProviderCallback(id, signal),
+		staleTime: 5_000,
+		retry: retryTransportOnly,
+	});
+
+export const useCorrelationSearch = (
+	client: DomainClient | null,
+	term: string,
+): UseQueryResult<CorrelationSearch, Error> =>
+	useQuery({
+		queryKey: studioQueryKeys.domain.correlation(client?.id ?? "", term),
+		queryFn: ({ signal }) => {
+			if (client === null) throw new Error("studio: no paired session");
+			return client.searchCorrelation(term, signal);
+		},
+		enabled: client !== null && term !== "",
 		staleTime: 5_000,
 		retry: retryTransportOnly,
 	});
@@ -922,6 +971,13 @@ export const useDelivery = (
 		staleTime: 5_000,
 		retry: retryTransportOnly,
 	});
+
+export const useSendWebhookEndpointTest = (
+	client: DomainClient,
+): UseMutationResult<DeliverySummary, Error, string> =>
+	useDomainWrite(client, "toast", (id: string) =>
+		client.sendWebhookEndpointTest(id),
+	);
 
 export const useRetryDelivery = (
 	client: DomainClient,
@@ -1324,6 +1380,10 @@ export const useTestClockList = (
 		queryKey: studioQueryKeys.domain.testClocks(client.id, query),
 		queryFn: ({ signal }) => client.listTestClocks(query, signal),
 		placeholderData: keepPreviousData,
+		refetchInterval: (current) =>
+			current.state.data?.data.some((clock) => clock.status === "ADVANCING")
+				? ADVANCE_POLL_MS
+				: false,
 		staleTime: 5_000,
 		retry: retryTransportOnly,
 	});
@@ -1444,6 +1504,18 @@ export const useDownloadInvoicePdf = (
 		},
 	});
 };
+
+export const useDownloadCreditNotePdf = (
+	client: DomainClient,
+	id: string,
+): UseMutationResult<void, Error, void> =>
+	useMutation({
+		mutationFn: async () => {
+			const pdf = await client.getCreditNotePdf(id);
+			download(pdf.blob, pdf.filename, "application/pdf");
+		},
+		meta: { surface: "toast" },
+	});
 
 export const useCreateInvoice = (
 	client: DomainClient,

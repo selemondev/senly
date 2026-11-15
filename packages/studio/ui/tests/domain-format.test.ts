@@ -6,9 +6,13 @@ import {
 	formatDuration,
 	formatListDate,
 	formatListTime,
+	formatMoneyCompact,
+	formatRecordTime,
+	formatStreamTime,
 	formatRelativeTime,
 	isPastDue,
 	listTimeTitle,
+	moneyTitle,
 	PAYMENT_INTENT_STATUS_TONES,
 	shortId,
 	SUBSCRIPTION_STATUS_TONES,
@@ -47,13 +51,13 @@ const local = (
 	min = 0,
 	s = 0,
 ): string => new Date(y, m, d, h, min, s).toISOString();
-const plain = (text: string): string => text.replace(/\u202f/g, " ");
+const plain = (text: string): string => text.replace(/[\u00a0\u202f]/g, " ");
 const NOW = new Date(2026, 9, 1, 12, 0, 0);
 
 describe("formatListTime", () => {
 	it("shows month, day and time in the current year", () => {
 		expect(plain(formatListTime(local(2026, 0, 4, 17, 2), NOW))).toBe(
-			"Jan 4, 5:02 PM",
+			"Jan 4, 17:02",
 		);
 	});
 	it("shows the date with its year in any other year", () => {
@@ -62,6 +66,54 @@ describe("formatListTime", () => {
 	it("dashes a missing value and keeps an unparseable one", () => {
 		expect(formatListTime(null, NOW)).toBe("—");
 		expect(formatListTime("not a date", NOW)).toBe("not a date");
+	});
+});
+
+describe("formatMoneyCompact", () => {
+	it("drops decimals for whole amounts and keeps them otherwise", () => {
+		expect(plain(formatMoneyCompact(150_000, "KES"))).toBe("KES 1,500");
+		expect(plain(formatMoneyCompact(150_050, "KES"))).toBe("KES 1,500.50");
+		expect(plain(formatMoneyCompact(0, "KES"))).toBe("KES 0");
+		expect(plain(formatMoneyCompact(-150_000, "KES"))).toBe("-KES 1,500");
+	});
+	it("states the raw stored units", () => {
+		expect(moneyTitle(150_000, "kes")).toBe(
+			"Stored as 150000 (KES minor units)",
+		);
+	});
+});
+
+describe("formatRecordTime", () => {
+	it("is relative within a day, in both directions", () => {
+		const now = new Date(2026, 9, 1, 12, 0, 0);
+		expect(plain(formatRecordTime(local(2026, 9, 1, 11, 56), now))).toMatch(
+			/^4\s?(m|min\.?) ago$/,
+		);
+		expect(plain(formatRecordTime(local(2026, 9, 1, 15, 0), now))).toMatch(
+			/^in 3\s?(h|hr\.?)$/,
+		);
+	});
+	it("is absolute from a day onward, with the year in another year", () => {
+		const now = new Date(2026, 9, 1, 12, 0, 0);
+		expect(formatRecordTime(local(2026, 8, 3, 14, 2), now)).toBe(
+			"Sep 3, 14:02",
+		);
+		expect(formatRecordTime(local(2025, 8, 3, 14, 2), now)).toBe("Sep 3, 2025");
+	});
+	it("dashes a missing value", () => {
+		expect(formatRecordTime(null, NOW)).toBe("—");
+	});
+});
+
+describe("formatStreamTime", () => {
+	it("always shows seconds, never relative time", () => {
+		const now = new Date(2026, 9, 1, 12, 0, 0);
+		expect(formatStreamTime(local(2026, 9, 1, 11, 59, 7), now)).toBe(
+			"Oct 1, 11:59:07",
+		);
+		expect(formatStreamTime(local(2025, 0, 4, 17, 2, 30), now)).toBe(
+			"Jan 4, 2025, 17:02:30",
+		);
 	});
 });
 

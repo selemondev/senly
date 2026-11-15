@@ -2,7 +2,7 @@ import { Button } from "@senly/ui/button";
 import { Card } from "@senly/ui/card";
 import { CopyButton } from "@senly/ui/copy-button";
 import { useState } from "react";
-import type { ReactElement } from "react";
+import type { ReactElement, ReactNode } from "react";
 
 import { jsonCollapses, jsonLineCount, jsonText } from "../lib/detail-copy";
 import { JsonCode } from "./json-code";
@@ -13,10 +13,12 @@ const JsonBlock = ({
 	label,
 	text,
 	asCardTitle,
+	actions,
 }: {
 	label: string;
 	text: string;
 	asCardTitle: boolean;
+	actions?: ReactNode;
 }): ReactElement => {
 	const [expanded, setExpanded] = useState(false);
 	const lines = jsonLineCount(text);
@@ -38,6 +40,7 @@ const JsonBlock = ({
 					<h3 className="domain-json-section__title">{label}</h3>
 				)}
 				<div className="domain-json-section__actions">
+					{actions}
 					{collapsible ? (
 						<Button
 							variant="ghost"
@@ -63,9 +66,11 @@ const JsonBlock = ({
 export const JsonCard = ({
 	title,
 	sections,
+	actions,
 }: {
 	title: string;
 	sections: ReadonlyArray<JsonSection>;
+	actions?: ReactNode;
 }): ReactElement | null => {
 	const shown = sections.flatMap((section) => {
 		const text = jsonText(section.value);
@@ -76,13 +81,23 @@ export const JsonCard = ({
 	if (shown.length === 1) {
 		return (
 			<Card className="domain-card">
-				<JsonBlock label={only.label} text={only.text} asCardTitle />
+				<JsonBlock
+					label={only.label}
+					text={only.text}
+					asCardTitle
+					actions={actions}
+				/>
 			</Card>
 		);
 	}
 	return (
 		<Card className="domain-card">
-			<h2 className="domain-card__title">{title}</h2>
+			<div className="domain-related__head">
+				<h2 className="domain-card__title">{title}</h2>
+				{actions === undefined || actions === null ? null : (
+					<div className="domain-related__actions">{actions}</div>
+				)}
+			</div>
 			{shown.map((section) => (
 				<JsonBlock
 					key={section.label}

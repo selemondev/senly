@@ -83,9 +83,11 @@ import {
 	productDetailSchema,
 	productListSchema,
 	productSummarySchema,
+	correlationSearchSchema,
 	providerCallbackDetailSchema,
 	providerCallbackListSchema,
 	receiptDetailSchema,
+	refundDetailSchema,
 	receiptListSchema,
 	subscriptionCancelResultSchema,
 	subscriptionDetailSchema,
@@ -205,11 +207,13 @@ import type {
 	ProductListQueryInput,
 	ProductSummary,
 	ProductUpdateInput,
+	CorrelationSearch,
 	ProviderCallbackDetail,
 	ProviderCallbackList,
 	ProviderCallbackListQueryInput,
 	ReceiptCreditInput,
 	ReceiptDetail,
+	RefundDetail,
 	ReceiptList,
 	ReceiptListQueryInput,
 	SubscriptionCancelInput,
@@ -312,6 +316,7 @@ export type DomainClient = {
 		signal?: AbortSignal,
 	): Promise<ReceiptList>;
 	getReceipt(id: string, signal?: AbortSignal): Promise<ReceiptDetail>;
+	getRefund(id: string, signal?: AbortSignal): Promise<RefundDetail>;
 	listProviderCallbacks(
 		query: ProviderCallbackListQueryInput,
 		signal?: AbortSignal,
@@ -320,6 +325,10 @@ export type DomainClient = {
 		id: string,
 		signal?: AbortSignal,
 	): Promise<ProviderCallbackDetail>;
+	searchCorrelation(
+		term: string,
+		signal?: AbortSignal,
+	): Promise<CorrelationSearch>;
 	creditReceipt(
 		id: string,
 		input: ReceiptCreditInput,
@@ -427,6 +436,10 @@ export type DomainClient = {
 		id: string,
 		signal?: AbortSignal,
 	): Promise<WebhookDeliveryDetail>;
+	sendWebhookEndpointTest(
+		id: string,
+		signal?: AbortSignal,
+	): Promise<DeliverySummary>;
 	retryWebhookDelivery(
 		id: string,
 		signal?: AbortSignal,
@@ -529,6 +542,7 @@ export type DomainClient = {
 		signal?: AbortSignal,
 	): Promise<CreditNoteDetail>;
 	voidCreditNote(id: string, signal?: AbortSignal): Promise<CreditNoteDetail>;
+	getCreditNotePdf(id: string, signal?: AbortSignal): Promise<InvoicePdf>;
 	listPayouts(
 		query: PayoutListQueryInput,
 		signal?: AbortSignal,
@@ -741,6 +755,26 @@ export const createDomainClient = (
 		`${invoicePath(invoiceId)}/lines/${encodeURIComponent(lineId)}`;
 	const creditNotePath = (id: string): string =>
 		`${DOMAIN_LANE_BASE}/credit-notes/${encodeURIComponent(id)}`;
+	const fetchPdf = async (
+		path: string,
+		signal: AbortSignal | undefined,
+	): Promise<InvoicePdf> => {
+		const response = await send(path, signal);
+		const filename = PDF_FILENAME.exec(
+			response.headers.get("content-disposition") ?? "",
+		)?.[1];
+		if (
+			filename === undefined ||
+			response.headers.get("content-type") !== "application/pdf"
+		) {
+			throw new ConnectorError(
+				"protocol",
+				`Connector answered ${path} with something that is not a PDF.`,
+				response.status,
+			);
+		}
+		return { filename, blob: await response.blob() };
+	};
 	const subscriptionPath = (id: string): string =>
 		`${DOMAIN_LANE_BASE}/subscriptions/${encodeURIComponent(id)}`;
 	const checkoutSessionPath = (id: string): string =>
@@ -856,6 +890,12 @@ export const createDomainClient = (
 				receiptDetailSchema,
 				signal,
 			),
+		getRefund: (id, signal) =>
+			request(
+				`${DOMAIN_LANE_BASE}/refunds/${encodeURIComponent(id)}`,
+				refundDetailSchema,
+				signal,
+			),
 		listProviderCallbacks: (query, signal) => {
 			const encoded = encodeProviderCallbackListQuery(query);
 			return request(
@@ -868,6 +908,12 @@ export const createDomainClient = (
 			request(
 				`${DOMAIN_LANE_BASE}/callbacks/${encodeURIComponent(id)}`,
 				providerCallbackDetailSchema,
+				signal,
+			),
+		searchCorrelation: (term, signal) =>
+			request(
+				`${DOMAIN_LANE_BASE}/search?${new URLSearchParams({ q: term })}`,
+				correlationSearchSchema,
 				signal,
 			),
 		creditReceipt: (id, input, signal) =>
@@ -1042,6 +1088,13 @@ export const createDomainClient = (
 				webhookDeliveryDetailSchema,
 				signal,
 			),
+		sendWebhookEndpointTest: (id, signal) =>
+			request(
+				`${DOMAIN_LANE_BASE}/webhooks/${encodeURIComponent(id)}/test`,
+				deliverySummarySchema,
+				signal,
+				{ method: "POST" },
+			),
 		retryWebhookDelivery: (id, signal) =>
 			request(
 				`${DOMAIN_LANE_BASE}/webhook-deliveries/${encodeURIComponent(id)}/retry`,
@@ -1180,24 +1233,9 @@ export const createDomainClient = (
 		},
 		getInvoice: (id, signal) =>
 			request(invoicePath(id), invoiceDetailSchema, signal),
-		getInvoicePdf: async (id, signal) => {
-			const path = `${invoicePath(id)}/pdf`;
-			const response = await send(path, signal);
-			const filename = PDF_FILENAME.exec(
-				response.headers.get("content-disposition") ?? "",
-			)?.[1];
-			if (
-				filename === undefined ||
-				response.headers.get("content-type") !== "application/pdf"
-			) {
-				throw new ConnectorError(
-					"protocol",
-					`Connector answered ${path} with something that is not a PDF.`,
-					response.status,
-				);
-			}
-			return { filename, blob: await response.blob() };
-		},
+		getInvoicePdf: (id, signal) => fetchPdf(`${invoicePath(id)}/pdf`, signal),
+		getCreditNotePdf: (id, signal) =>
+			fetchPdf(`${creditNotePath(id)}/pdf`, signal),
 		createInvoice: (input, signal) =>
 			request(`${DOMAIN_LANE_BASE}/invoices`, invoiceSummarySchema, signal, {
 				method: "POST",

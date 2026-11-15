@@ -1,6 +1,6 @@
 import { createElement, type ReactNode } from "react";
 
-import { shortId } from "../lib/domain-format";
+import { IdCell } from "./cells";
 
 export type ColumnKind =
 	| "id"
@@ -22,6 +22,55 @@ export type DomainColumn<T> = {
 	title?: (row: T) => string | undefined;
 	className?: string;
 	hideHeader?: boolean;
+	hiddenByDefault?: boolean;
+	required?: boolean;
+};
+
+const COLUMN_SEPARATOR = ",";
+
+export const defaultColumnIds = <T>(
+	columns: ReadonlyArray<DomainColumn<T>>,
+): string[] =>
+	columns.flatMap((column) =>
+		column.hiddenByDefault !== true || column.required === true
+			? [column.id]
+			: [],
+	);
+
+export const visibleColumnIds = <T>(
+	columns: ReadonlyArray<DomainColumn<T>>,
+	param: string | undefined,
+): string[] => {
+	if (param === undefined || param === "") return defaultColumnIds(columns);
+	const wanted = new Set(param.split(COLUMN_SEPARATOR));
+	if (!columns.some((column) => wanted.has(column.id))) {
+		return defaultColumnIds(columns);
+	}
+	return columns.flatMap((column) =>
+		wanted.has(column.id) || column.required === true ? [column.id] : [],
+	);
+};
+
+export const resolveColumns = <T>(
+	columns: ReadonlyArray<DomainColumn<T>>,
+	param: string | undefined,
+): ReadonlyArray<DomainColumn<T>> => {
+	const visible = new Set(visibleColumnIds(columns, param));
+	return columns.filter((column) => visible.has(column.id));
+};
+
+export const columnsParam = <T>(
+	columns: ReadonlyArray<DomainColumn<T>>,
+	visible: ReadonlySet<string>,
+): string | undefined => {
+	const chosen = columns.flatMap((column) =>
+		visible.has(column.id) || column.required === true ? [column.id] : [],
+	);
+	const defaults = defaultColumnIds(columns);
+	return chosen.length === defaults.length &&
+		chosen.every((id, index) => id === defaults[index])
+		? undefined
+		: chosen.join(COLUMN_SEPARATOR);
 };
 
 export const SKELETON_ROWS_MAX = 18;
@@ -61,7 +110,5 @@ export const idColumn = <T>(getId: (row: T) => string): DomainColumn<T> => ({
 	kind: "id",
 	priority: 1,
 	className: "domain-cell--muted domain-cell--id",
-	title: getId,
-	cell: (row) =>
-		createElement("span", { translate: "no" }, shortId(getId(row))),
+	cell: (row) => createElement(IdCell, { value: getId(row) }),
 });
