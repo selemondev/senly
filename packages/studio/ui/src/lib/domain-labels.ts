@@ -27,7 +27,7 @@ export const TRANSACTION_TYPE_LABELS: Record<TransactionType, string> = {
 };
 
 export const PROVIDER_LABELS: Record<string, string> = {
-	DARAJA: "M-Pesa (Daraja)",
+	DARAJA: "Daraja",
 };
 
 export const providerLabel = (provider: string): string =>

@@ -111,7 +111,7 @@ export const NAV_GROUPS: NavGroup[] = [
 			},
 			{
 				id: "callbacks",
-				label: "M-Pesa callbacks",
+				label: "Callbacks",
 				icon: PhoneIncomingIcon,
 				to: "/callbacks",
 				goKey: "Y",

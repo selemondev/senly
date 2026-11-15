@@ -2764,6 +2764,7 @@ const toProviderCallbackSummary = (
 	row: ProviderCallbackRow,
 ): ProviderCallbackSummary => ({
 	id: `${PROVIDER_CALLBACK_ID_PREFIX}${row.id}`,
+	provider: row.provider,
 	kind: row.kind,
 	outcome: row.outcome,
 	outcomeCode: row.outcome_code,
@@ -2885,7 +2886,6 @@ export const readProviderCallbackDetail = async (
 	return {
 		callback: {
 			...toProviderCallbackSummary(row),
-			provider: row.provider,
 			route: row.route,
 			sourceIp: row.source_ip,
 			httpStatus: row.http_status,

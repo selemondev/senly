@@ -400,7 +400,7 @@ export const PaymentIntentDetailPage = (): ReactElement => {
 				columns={CALLBACK_COLUMNS}
 				rows={callbacks}
 				limit={DETAIL_RELATED_LIMIT}
-				empty="No M-Pesa callbacks for this payment intent yet."
+				empty="No callbacks for this payment intent yet."
 				viewAll={
 					<Link
 						to="/callbacks"
