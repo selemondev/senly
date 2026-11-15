@@ -23,7 +23,7 @@ const cellTexts = async (rows: Locator, column: number): Promise<string[]> =>
 	);
 
 describe("receipts", { tags: ["receipts"] }, () => {
-	test("the Receipts nav opens the list, led by the ID and Receipt number columns", async ({
+	test("the Receipts nav opens the list, led by the ID and M-PESA receipt columns", async ({
 		app,
 		screen,
 		browser,
@@ -45,7 +45,7 @@ describe("receipts", { tags: ["receipts"] }, () => {
 			.getByRole("table", "Receipts")
 			.getByRole("columnheader");
 		await expect(headers.nth(0)).toHaveText("ID");
-		await expect(headers.nth(1)).toHaveText("Receipt number");
+		await expect(headers.nth(1)).toHaveText("M-PESA receipt");
 	});
 
 	test("the Unmatched filter lists exactly the two fixture strays", async ({

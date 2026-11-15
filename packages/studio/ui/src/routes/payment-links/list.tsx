@@ -8,11 +8,16 @@ import {
 	SelectValue,
 } from "@senly/ui/select";
 import { getRouteApi } from "@tanstack/react-router";
-import { RefreshCw } from "lucide-react";
+import { ExternalLink, RefreshCw } from "lucide-react";
 import { useMemo } from "react";
 import type { ReactElement } from "react";
 
-import type { PaymentLinkSummary } from "../../../../src/lanes/domain/contract";
+import type {
+	PaymentLinkListRow,
+	PaymentLinkSummary,
+} from "../../../../src/lanes/domain/contract";
+import { EmptyCell, MoneyCell, TextCell } from "../../components/cells";
+import { ColumnsMenu } from "../../components/columns-menu";
 import { idColumn } from "../../components/domain-columns";
 import type { DomainColumn } from "../../components/domain-columns";
 import {
@@ -31,7 +36,7 @@ import { emptyFilterCopy } from "../../lib/empty-filter-copy";
 import type { ListFilter } from "../../lib/empty-filter-copy";
 import { usePaymentLinkList } from "../../lib/queries";
 import { useRefresh } from "../../lib/use-refresh";
-import { formatSessionAmount, MODE_LABELS } from "../checkout-sessions/detail";
+import { MODE_LABELS } from "../checkout-sessions/detail";
 import { CheckoutTabs } from "../checkout-sessions/tabs";
 import { useDomainClient } from "../customers/client";
 import { DomainErrorPanel } from "../customers/errors";
@@ -53,64 +58,45 @@ const STATUS_ITEMS = {
 	[INACTIVE]: "Inactive",
 };
 
-export const pricesText = (
-	lineItems: PaymentLinkSummary["lineItems"],
-): string | null =>
-	lineItems.length === 0
-		? null
-		: lineItems
-				.map((line) =>
-					line.quantity > 1
-						? `${line.productName} × ${String(line.quantity)}`
-						: line.productName,
-				)
-				.join(", ");
+export const itemsText = (
+	lineItems: ReadonlyArray<{ productName: string; quantity: number }>,
+): string | null => {
+	const [first] = lineItems;
+	if (first === undefined) return null;
+	const name =
+		first.quantity > 1
+			? `${first.productName} × ${String(first.quantity)}`
+			: first.productName;
+	return lineItems.length === 1 ? name : `${name} +${lineItems.length - 1}`;
+};
 
-const LINK_COLUMNS: ReadonlyArray<DomainColumn<PaymentLinkSummary>> = [
-	idColumn((link) => link.id),
+const COUNT = new Intl.NumberFormat("en-US");
+
+const LINK_COLUMNS: ReadonlyArray<DomainColumn<PaymentLinkListRow>> = [
+	{ ...idColumn((link) => link.id), hiddenByDefault: true },
 	{
 		id: "url",
 		header: "URL",
 		kind: "id",
 		priority: 1,
-		title: (link) => link.url,
+		required: true,
 		cell: (link) => (
 			<span className="payment-link-url">
-				<span className="domain-cell__clip" translate="no">
+				<span className="domain-cell__clip" translate="no" title={link.url}>
 					{link.url}
 				</span>
 				<CopyButton value={link.url} subject="payment link URL" />
+				<Button
+					variant="ghost"
+					size="icon-xs"
+					nativeButton={false}
+					aria-label="Open payment link"
+					render={<a href={link.url} target="_blank" rel="noreferrer" />}
+				>
+					<ExternalLink aria-hidden="true" />
+				</Button>
 			</span>
 		),
-	},
-	{
-		id: "prices",
-		header: "Prices",
-		kind: "text",
-		priority: 2,
-		title: (link) => pricesText(link.lineItems) ?? undefined,
-		cell: (link) => {
-			const text = pricesText(link.lineItems);
-			return text === null ? (
-				<span className="domain-cell__empty">—</span>
-			) : (
-				<span className="domain-cell__clip">{text}</span>
-			);
-		},
-	},
-	{
-		id: "amount",
-		header: "Amount",
-		kind: "money",
-		priority: 1,
-		cell: (link) => formatSessionAmount(link),
-	},
-	{
-		id: "mode",
-		header: "Mode",
-		kind: "text",
-		priority: 3,
-		cell: (link) => MODE_LABELS[link.mode],
 	},
 	{
 		id: "status",
@@ -126,11 +112,58 @@ const LINK_COLUMNS: ReadonlyArray<DomainColumn<PaymentLinkSummary>> = [
 		),
 	},
 	{
-		id: "promotion-codes",
-		header: "Promotion codes",
+		id: "items",
+		header: "Items",
+		kind: "text",
+		priority: 1,
+		title: (link) =>
+			link.lineItems
+				.map((line) =>
+					line.quantity > 1
+						? `${line.productName} × ${String(line.quantity)}`
+						: line.productName,
+				)
+				.join(", "),
+		cell: (link) => <TextCell value={itemsText(link.lineItems)} clip />,
+	},
+	{
+		id: "amount",
+		header: "Amount",
+		kind: "money",
+		priority: 1,
+		cell: (link) =>
+			link.currency === null ? (
+				<EmptyCell />
+			) : (
+				<MoneyCell amount={link.amount} currency={link.currency} />
+			),
+	},
+	{
+		id: "mode",
+		header: "Mode",
 		kind: "text",
 		priority: 3,
-		cell: (link) => (link.allowPromotionCodes ? "Allowed" : "Not allowed"),
+		cell: (link) => MODE_LABELS[link.mode],
+	},
+	{
+		id: "sessions",
+		header: "Sessions",
+		kind: "count",
+		priority: 2,
+		title: () =>
+			"Checkout sessions opened from this link, and how many completed",
+		cell: (link) =>
+			link.sessionCount === 0
+				? "0"
+				: `${COUNT.format(link.sessionCount)} · ${COUNT.format(link.completedSessionCount)} completed`,
+	},
+	{
+		id: "promotion-codes",
+		header: "Allows promo codes",
+		kind: "text",
+		priority: 3,
+		hiddenByDefault: true,
+		cell: (link) => (link.allowPromotionCodes ? "Yes" : "No"),
 	},
 	{
 		id: "created",
@@ -221,6 +254,11 @@ export const PaymentLinksListPage = (): ReactElement => {
 							<RefreshCw aria-hidden="true" />
 						</Button>
 					</div>
+					<ColumnsMenu
+						columns={LINK_COLUMNS}
+						value={search.columns}
+						onChange={(columns) => setSearch({ columns })}
+					/>
 				</div>
 			</div>
 
@@ -242,6 +280,7 @@ export const PaymentLinksListPage = (): ReactElement => {
 					<DomainListTable
 						label="Payment links"
 						columns={LINK_COLUMNS}
+						visibleColumns={search.columns}
 						rows={rows}
 						pending={list.isPending}
 						fetching={list.isFetching}

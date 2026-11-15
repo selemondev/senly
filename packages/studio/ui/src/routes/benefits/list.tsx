@@ -22,6 +22,8 @@ import {
 	benefitTypeSchema,
 } from "../../../../src/lanes/domain/contract";
 import type { BenefitSummary } from "../../../../src/lanes/domain/contract";
+import { CountCell, IdCell, TextCell } from "../../components/cells";
+import { ColumnsMenu } from "../../components/columns-menu";
 import { idColumn } from "../../components/domain-columns";
 import type { DomainColumn } from "../../components/domain-columns";
 import {
@@ -40,6 +42,7 @@ import { useBenefitList } from "../../lib/queries";
 import { useSearchTerm } from "../../lib/search-term";
 import { useRefresh } from "../../lib/use-refresh";
 import { useConnection } from "../../shell/connection";
+import { initialBenefitGrantsSearch } from "../benefit-grants/search";
 import { useDomainClient } from "../customers/client";
 import { DomainErrorPanel } from "../customers/errors";
 import { useListHotkeys } from "../use-list-hotkeys";
@@ -76,8 +79,6 @@ const STATE_ITEMS: Record<string, string> = {
 const CREATE_LABEL = "Create benefit";
 const SEARCH_LABEL = "Search name or slug";
 
-const COUNT = new Intl.NumberFormat("en-US");
-
 const BENEFIT_COLUMNS: ReadonlyArray<DomainColumn<BenefitSummary>> = [
 	idColumn((benefit) => benefit.id),
 	{
@@ -85,6 +86,7 @@ const BENEFIT_COLUMNS: ReadonlyArray<DomainColumn<BenefitSummary>> = [
 		header: "Name",
 		kind: "text",
 		priority: 1,
+		required: true,
 		className: "domain-rows__name",
 		title: (benefit) => benefit.description ?? benefit.name,
 		cell: (benefit) => (
@@ -97,6 +99,13 @@ const BENEFIT_COLUMNS: ReadonlyArray<DomainColumn<BenefitSummary>> = [
 				<span className="domain-cell__clip">{benefit.name}</span>
 			</Link>
 		),
+	},
+	{
+		id: "slug",
+		header: "Slug",
+		kind: "id",
+		priority: 2,
+		cell: (benefit) => <IdCell value={benefit.slug} subject="slug" />,
 	},
 	{
 		id: "type",
@@ -117,15 +126,14 @@ const BENEFIT_COLUMNS: ReadonlyArray<DomainColumn<BenefitSummary>> = [
 		),
 	},
 	{
-		id: "slug",
-		header: "Slug",
-		kind: "id",
+		id: "configuration",
+		header: "Configuration",
+		kind: "text",
 		priority: 3,
-		title: (benefit) => benefit.slug,
+		hiddenByDefault: true,
+		title: (benefit) => benefit.configuration ?? undefined,
 		cell: (benefit) => (
-			<span className="domain-cell__clip" translate="no">
-				{benefit.slug}
-			</span>
+			<TextCell value={benefit.configuration} clip identifier />
 		),
 	},
 	{
@@ -133,14 +141,54 @@ const BENEFIT_COLUMNS: ReadonlyArray<DomainColumn<BenefitSummary>> = [
 		header: "Products",
 		kind: "count",
 		priority: 3,
-		cell: (benefit) => COUNT.format(benefit.productCount),
+		cell: (benefit) => <CountCell value={benefit.productCount} />,
 	},
 	{
-		id: "granted",
-		header: "Granted",
+		id: "activeGrants",
+		header: "Active grants",
 		kind: "count",
 		priority: 2,
-		cell: (benefit) => COUNT.format(benefit.grantedCount),
+		cell: (benefit) =>
+			benefit.grantedCount === 0 ? (
+				<CountCell value={0} />
+			) : (
+				<Link
+					to="/benefit-grants"
+					search={{
+						...initialBenefitGrantsSearch,
+						benefit: benefit.id,
+						status: "GRANTED",
+					}}
+					className="domain-row-link"
+					title="Grants held by customers"
+				>
+					{benefit.grantedCount}
+				</Link>
+			),
+	},
+	{
+		id: "revoked",
+		header: "Revoked grants",
+		kind: "count",
+		priority: 3,
+		hiddenByDefault: true,
+		cell: (benefit) =>
+			benefit.revokedCount === 0 ? (
+				<CountCell value={0} />
+			) : (
+				<Link
+					to="/benefit-grants"
+					search={{
+						...initialBenefitGrantsSearch,
+						benefit: benefit.id,
+						status: "REVOKED",
+					}}
+					className="domain-row-link"
+					title="Grants taken back after a cancellation or removal"
+				>
+					{benefit.revokedCount}
+				</Link>
+			),
 	},
 	{
 		id: "created",
@@ -330,6 +378,11 @@ export const BenefitsListPage = (): ReactElement => {
 							<RefreshCw aria-hidden="true" />
 						</Button>
 					</div>
+					<ColumnsMenu
+						columns={BENEFIT_COLUMNS}
+						value={search.columns}
+						onChange={(columns) => setSearch({ columns })}
+					/>
 				</div>
 			</div>
 
@@ -351,6 +404,7 @@ export const BenefitsListPage = (): ReactElement => {
 					<DomainListTable
 						label="Benefits"
 						columns={BENEFIT_COLUMNS}
+						visibleColumns={search.columns}
 						rows={rows}
 						pending={list.isPending}
 						fetching={list.isFetching}

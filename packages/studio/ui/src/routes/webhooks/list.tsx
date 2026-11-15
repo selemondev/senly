@@ -13,6 +13,8 @@ import { useMemo } from "react";
 import type { ReactElement, ReactNode } from "react";
 
 import type { WebhookEndpointListRow } from "../../../../src/lanes/domain/contract";
+import { CountCell, EmptyCell, IdCell, TextCell } from "../../components/cells";
+import { ColumnsMenu } from "../../components/columns-menu";
 import { idColumn } from "../../components/domain-columns";
 import type { DomainColumn } from "../../components/domain-columns";
 import {
@@ -20,7 +22,6 @@ import {
 	DomainListTable,
 } from "../../components/domain-list-table";
 import { DomainPager } from "../../components/domain-pager";
-import { StatusBadge } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
 import {
@@ -39,6 +40,12 @@ import { useListHotkeys } from "../use-list-hotkeys";
 import { WebhookDeliveries } from "./deliveries";
 import { EndpointStatusBadge } from "./endpoint";
 import {
+	LastDeliveryCell,
+	SendTestEventButton,
+	SigningSecretCell,
+} from "./endpoint-cells";
+import { endpointUrlHint } from "./hints";
+import {
 	hostOf,
 	listeningLabel,
 	webhookEndpointQueryFromSearch,
@@ -47,8 +54,6 @@ import type { WebhooksSearch } from "./search";
 
 const route = getRouteApi("/webhooks/");
 
-const COUNT = new Intl.NumberFormat("en-US");
-
 const ENDPOINT_COLUMNS: ReadonlyArray<DomainColumn<WebhookEndpointListRow>> = [
 	idColumn((endpoint: WebhookEndpointListRow) => endpoint.id),
 	{
@@ -56,18 +61,29 @@ const ENDPOINT_COLUMNS: ReadonlyArray<DomainColumn<WebhookEndpointListRow>> = [
 		header: "Endpoint",
 		kind: "text",
 		priority: 1,
+		required: true,
 		title: (endpoint) => endpoint.url,
-		cell: (endpoint) => (
-			<Link
-				to="/webhooks/$id"
-				params={{ id: endpoint.id }}
-				state={{ from: "list" }}
-				className="domain-rows__link domain-cell__clip"
-				translate="no"
-			>
-				{hostOf(endpoint.url)}
-			</Link>
-		),
+		cell: (endpoint) => {
+			const hint = endpointUrlHint(endpoint);
+			return (
+				<>
+					<Link
+						to="/webhooks/$id"
+						params={{ id: endpoint.id }}
+						state={{ from: "list" }}
+						className="domain-rows__link domain-cell__clip"
+						translate="no"
+					>
+						{hostOf(endpoint.url)}
+					</Link>
+					{hint === null ? null : (
+						<span className="domain-note" title={hint}>
+							{hint.split(",")[0]}
+						</span>
+					)}
+				</>
+			);
+		},
 	},
 	{
 		id: "status",
@@ -77,41 +93,32 @@ const ENDPOINT_COLUMNS: ReadonlyArray<DomainColumn<WebhookEndpointListRow>> = [
 		cell: (endpoint) => <EndpointStatusBadge endpoint={endpoint} form="list" />,
 	},
 	{
-		id: "signingSecret",
-		header: "Signing secret",
+		id: "lastDelivery",
+		header: "Last delivery",
 		kind: "status",
+		priority: 1,
+		cell: (endpoint) => <LastDeliveryCell endpoint={endpoint} />,
+	},
+	{
+		id: "failed24h",
+		header: "Failed (24h)",
+		kind: "count",
+		priority: 1,
+		title: (endpoint) =>
+			`${endpoint.failedDeliveries24h} failed of ${endpoint.totalDeliveries24h} deliveries in the last 24 hours`,
+		cell: (endpoint) =>
+			endpoint.totalDeliveries24h === 0 ? (
+				<EmptyCell />
+			) : (
+				`${endpoint.failedDeliveries24h} / ${endpoint.totalDeliveries24h}`
+			),
+	},
+	{
+		id: "pendingRetries",
+		header: "Pending retries",
+		kind: "count",
 		priority: 2,
-		cell: (endpoint) =>
-			endpoint.sharedSecret ? (
-				<StatusBadge
-					tone="warning"
-					title="Signs with SENLY_WEBHOOK_SECRET. Rotate the secret to give the endpoint its own."
-				>
-					Instance secret
-				</StatusBadge>
-			) : (
-				<span className="domain-cell--muted">Own secret</span>
-			),
-	},
-	{
-		id: "description",
-		header: "Description",
-		kind: "text",
-		priority: 3,
-		title: (endpoint) => endpoint.description ?? undefined,
-		cell: (endpoint) =>
-			endpoint.description === null || endpoint.description === "" ? (
-				<span className="domain-cell__empty">—</span>
-			) : (
-				<span className="domain-cell__clip">{endpoint.description}</span>
-			),
-	},
-	{
-		id: "apiVersion",
-		header: "API version",
-		kind: "id",
-		priority: 3,
-		cell: (endpoint) => <span translate="no">{endpoint.apiVersion}</span>,
+		cell: (endpoint) => <CountCell value={endpoint.pendingRetries} />,
 	},
 	{
 		id: "listening",
@@ -121,16 +128,28 @@ const ENDPOINT_COLUMNS: ReadonlyArray<DomainColumn<WebhookEndpointListRow>> = [
 		cell: (endpoint) => listeningLabel(endpoint.enabledEventCount),
 	},
 	{
-		id: "failed24h",
-		header: "Failed (24h)",
-		kind: "count",
+		id: "description",
+		header: "Description",
+		kind: "text",
+		priority: 3,
+		cell: (endpoint) => <TextCell value={endpoint.description} clip />,
+	},
+	{
+		id: "signingSecret",
+		header: "Signing secret",
+		kind: "status",
 		priority: 2,
-		cell: (endpoint) =>
-			endpoint.failedDeliveries24h > 0 ? (
-				COUNT.format(endpoint.failedDeliveries24h)
-			) : (
-				<span className="domain-cell--muted">0</span>
-			),
+		cell: (endpoint) => <SigningSecretCell endpoint={endpoint} />,
+	},
+	{
+		id: "apiVersion",
+		header: "API version",
+		kind: "id",
+		priority: 3,
+		hiddenByDefault: true,
+		cell: (endpoint) => (
+			<IdCell value={endpoint.apiVersion} subject="API version" />
+		),
 	},
 	{
 		id: "created",
@@ -138,6 +157,15 @@ const ENDPOINT_COLUMNS: ReadonlyArray<DomainColumn<WebhookEndpointListRow>> = [
 		kind: "datetime",
 		priority: 2,
 		cell: (endpoint) => <TimeCell iso={endpoint.createdAt} />,
+	},
+	{
+		id: "actions",
+		header: "Actions",
+		kind: "status",
+		priority: 1,
+		hideHeader: true,
+		required: true,
+		cell: (endpoint) => <SendTestEventButton endpoint={endpoint} />,
 	},
 ];
 
@@ -230,6 +258,11 @@ const EndpointsView = ({ head }: { head: ReactNode }): ReactElement => {
 							<RefreshCw aria-hidden="true" />
 						</Button>
 					</div>
+					<ColumnsMenu
+						columns={ENDPOINT_COLUMNS}
+						value={search.columns}
+						onChange={(columns) => setSearch({ columns })}
+					/>
 				</div>
 			</div>
 
@@ -251,6 +284,7 @@ const EndpointsView = ({ head }: { head: ReactNode }): ReactElement => {
 					<DomainListTable
 						label="Webhook endpoints"
 						columns={ENDPOINT_COLUMNS}
+						visibleColumns={search.columns}
 						rows={rows}
 						pending={list.isPending}
 						fetching={list.isFetching}
@@ -305,7 +339,12 @@ export const WebhooksListPage = (): ReactElement => {
 				value={search.view}
 				onValueChange={(view: WebhooksSearch["view"]) => {
 					void navigate({
-						search: (prev) => ({ ...prev, view, ...firstPage }),
+						search: (prev) => ({
+							...prev,
+							view,
+							columns: undefined,
+							...firstPage,
+						}),
 						replace: true,
 					});
 				}}

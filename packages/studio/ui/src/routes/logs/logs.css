@@ -48,8 +48,8 @@
 .log-row__summary {
 	display: grid;
 	grid-template-columns:
-		9rem 3.5rem minmax(4rem, 8.25rem) minmax(6rem, 11.25rem)
-		minmax(0, 1fr);
+		9rem 3.5rem 4.5rem minmax(8rem, 16rem) 3.5rem 4.5rem minmax(0, 1fr)
+		8rem;
 	align-items: center;
 	gap: 10px;
 	padding: 6px 12px;
@@ -73,10 +73,6 @@
 	background: var(--senly-color-muted);
 }
 
-.log-row__facets {
-	display: contents;
-}
-
 .log-row__time {
 	color: var(--senly-color-muted-foreground);
 	font-variant-numeric: tabular-nums;
@@ -89,27 +85,49 @@
 	justify-self: start;
 }
 
-.log-row__domain {
+.log-row__source,
+.log-row__request-id {
 	color: var(--senly-color-muted-foreground);
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
 
-.log-row__action,
+.log-row__request,
 .log-row__message {
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
 
-@container log-tail (max-width: 40rem) {
+.log-row__number {
+	justify-self: end;
+	font-variant-numeric: tabular-nums;
+}
+
+.log-head {
+	position: sticky;
+	top: 0;
+	z-index: 1;
+	cursor: default;
+	border-bottom: 1px solid var(--senly-color-border);
+	background: var(--senly-color-card);
+	color: var(--senly-color-muted-foreground);
+	font-size: var(--senly-text-sm);
+	font-weight: 500;
+}
+
+@container log-tail (max-width: 60rem) {
 	.log-row__summary {
-		grid-template-columns: 9rem 3.5rem minmax(0, 1fr);
+		grid-template-columns: 9rem 3.5rem 3.5rem minmax(0, 1fr);
 		grid-template-areas:
-			"time level facets"
-			"message message message";
+			"time level status request"
+			"message message message message";
 		row-gap: 2px;
+	}
+
+	.log-head {
+		display: none;
 	}
 
 	.log-row__time {
@@ -120,21 +138,22 @@
 		grid-area: level;
 	}
 
-	.log-row__facets {
-		grid-area: facets;
-		display: flex;
-		gap: 10px;
-		min-width: 0;
+	.log-row__status {
+		grid-area: status;
 	}
 
-	.log-row__domain,
-	.log-row__action {
-		flex: 0 1 auto;
-		min-width: 0;
+	.log-row__request {
+		grid-area: request;
 	}
 
 	.log-row__message {
 		grid-area: message;
+	}
+
+	.log-row__source,
+	.log-row__request-id,
+	.log-row__duration {
+		display: none;
 	}
 }
 

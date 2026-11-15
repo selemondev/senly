@@ -11,7 +11,12 @@ import { Plus, RefreshCw } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { ReactElement } from "react";
 
-import type { MeterSummary } from "../../../../src/lanes/domain/contract";
+import type {
+	MeterRow,
+	MeterSummary,
+} from "../../../../src/lanes/domain/contract";
+import { CountCell, IdCell } from "../../components/cells";
+import { ColumnsMenu } from "../../components/columns-menu";
 import { idColumn } from "../../components/domain-columns";
 import type { DomainColumn } from "../../components/domain-columns";
 import {
@@ -37,6 +42,7 @@ import { useDomainClient } from "../customers/client";
 
 import "../domain.css";
 import { DomainErrorPanel } from "../customers/errors";
+import { initialUsageEventsSearch } from "../usage-events/search";
 import { useListHotkeys } from "../use-list-hotkeys";
 import { MeterStatusBadge } from "./detail";
 import { meterQueryFromSearch } from "./search";
@@ -57,7 +63,7 @@ export const meterAggregation = (
 				property: meter.aggregationProperty,
 			};
 
-const METER_COLUMNS: ReadonlyArray<DomainColumn<MeterSummary>> = [
+const METER_COLUMNS: ReadonlyArray<DomainColumn<MeterRow>> = [
 	idColumn((meter) => meter.id),
 	{
 		id: "name",
@@ -65,6 +71,7 @@ const METER_COLUMNS: ReadonlyArray<DomainColumn<MeterSummary>> = [
 		kind: "text",
 		priority: 1,
 		className: "domain-rows__name",
+		required: true,
 		title: (meter) => meter.name,
 		cell: (meter) => (
 			<Link
@@ -76,6 +83,13 @@ const METER_COLUMNS: ReadonlyArray<DomainColumn<MeterSummary>> = [
 				{meter.name}
 			</Link>
 		),
+	},
+	{
+		id: "slug",
+		header: "Slug",
+		kind: "id",
+		priority: 3,
+		cell: (meter) => <IdCell value={meter.slug} subject="slug" />,
 	},
 	{
 		id: "status",
@@ -93,7 +107,19 @@ const METER_COLUMNS: ReadonlyArray<DomainColumn<MeterSummary>> = [
 		header: "Event name",
 		kind: "id",
 		priority: 2,
-		cell: (meter) => <span translate="no">{meter.eventName}</span>,
+		title: (meter) => meter.eventName,
+		cell: (meter) => (
+			<Link
+				to="/usage-events"
+				search={{ ...initialUsageEventsSearch, event_name: meter.eventName }}
+				className="domain-row-link"
+				title={`Usage events named ${meter.eventName}`}
+			>
+				<span className="domain-row-link__id" translate="no">
+					{meter.eventName}
+				</span>
+			</Link>
+		),
 	},
 	{
 		id: "aggregation",
@@ -123,18 +149,46 @@ const METER_COLUMNS: ReadonlyArray<DomainColumn<MeterSummary>> = [
 		},
 	},
 	{
-		id: "slug",
-		header: "Slug",
-		kind: "id",
+		id: "prices",
+		header: "Prices",
+		kind: "count",
+		priority: 2,
+		title: (meter) =>
+			meter.priceCount === 0
+				? "No price uses this meter, so it bills nothing"
+				: undefined,
+		cell: (meter) =>
+			meter.priceCount === 0 ? (
+				<CountCell value={0} />
+			) : (
+				<Link
+					to="/meters/$id"
+					params={{ id: meter.id }}
+					className="domain-row-link"
+				>
+					{meter.priceCount}
+				</Link>
+			),
+	},
+	{
+		id: "events24h",
+		header: "Events (24h)",
+		kind: "count",
+		priority: 2,
+		cell: (meter) => <CountCell value={meter.events24h} />,
+	},
+	{
+		id: "lastEvent",
+		header: "Last event",
+		kind: "datetime",
 		priority: 3,
-		className: "domain-cell--muted",
-		cell: (meter) => <span translate="no">{meter.slug}</span>,
+		cell: (meter) => <TimeCell iso={meter.lastEventAt} />,
 	},
 	{
 		id: "created",
 		header: "Created",
 		kind: "datetime",
-		priority: 2,
+		priority: 3,
 		cell: (meter) => <TimeCell iso={meter.createdAt} />,
 	},
 ];
@@ -273,6 +327,11 @@ export const MetersListPage = (): ReactElement => {
 							<RefreshCw aria-hidden="true" />
 						</Button>
 					</div>
+					<ColumnsMenu
+						columns={METER_COLUMNS}
+						value={search.columns}
+						onChange={(columns) => setSearch({ columns })}
+					/>
 				</div>
 			</div>
 
@@ -294,6 +353,7 @@ export const MetersListPage = (): ReactElement => {
 					<DomainListTable
 						label="Meters"
 						columns={METER_COLUMNS}
+						visibleColumns={search.columns}
 						rows={rows}
 						pending={list.isPending}
 						fetching={list.isFetching}

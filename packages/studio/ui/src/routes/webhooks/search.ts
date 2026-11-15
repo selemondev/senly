@@ -89,6 +89,7 @@ export const DELIVERIES_LIMIT = 25;
 export const endpointDeliveriesSearchSchema = z.object({
 	deliveriesCursor: webhookDeliveryIdSchema.optional().catch(undefined),
 	deliveriesDirection: z.enum(["newer", "older"]).optional().catch(undefined),
+	deliveriesStatus: deliveryStatusSchema.optional().catch(undefined),
 });
 
 export type EndpointDeliveriesSearch = z.infer<
@@ -105,6 +106,9 @@ export const deliveryQueryFromEndpointSearch = (
 		endpointId,
 		limit: DELIVERIES_LIMIT,
 	};
+	if (search.deliveriesStatus !== undefined) {
+		query.status = search.deliveriesStatus;
+	}
 	if (search.deliveriesCursor !== undefined) {
 		if (search.deliveriesDirection === "newer") {
 			query.endingBefore = search.deliveriesCursor;

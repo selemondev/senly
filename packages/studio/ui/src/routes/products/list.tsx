@@ -6,19 +6,15 @@ import {
 	InputGroupButton,
 	InputGroupInput,
 } from "@senly/ui/input-group";
-import {
-	Select,
-	SelectContent,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
-} from "@senly/ui/select";
+import { Tabs, TabsList, TabsTrigger } from "@senly/ui/tabs";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { PackagePlus, RefreshCw, Search, X } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import type { ReactElement } from "react";
 
 import type { ProductListRow } from "../../../../src/lanes/domain/contract";
+import { CountCell, EmptyCell, TextCell } from "../../components/cells";
+import { ColumnsMenu } from "../../components/columns-menu";
 import { idColumn } from "../../components/domain-columns";
 import type { DomainColumn } from "../../components/domain-columns";
 import {
@@ -30,7 +26,6 @@ import { StatusBadge, StatusCell } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
 import { disabledActionLabel, READ_ONLY_REASON } from "../../lib/detail-copy";
-import { formatMoney } from "../../lib/domain-format";
 import {
 	ALL_STATUSES_LABEL,
 	STATUS_FILTER_LABEL,
@@ -45,9 +40,9 @@ import { useDomainClient } from "../customers/client";
 
 import "../domain.css";
 import { DomainErrorPanel } from "../customers/errors";
-import { priceInterval, priceUsage } from "../prices/list";
+import { initialPricesSearch } from "../prices/search";
 import { useListHotkeys } from "../use-list-hotkeys";
-import { PRICING_MODEL_LABELS } from "./detail";
+import { pricingText, productPricingText } from "./pricing";
 import { productQueryFromSearch } from "./search";
 import type { ProductsSearch, ProductStatusFilter } from "./search";
 import { ProductCreateDialog } from "./write";
@@ -64,8 +59,6 @@ const STATUS_ITEMS: Record<ProductStatusFilter, string> = {
 
 const SEARCH_MAX_LENGTH = 100;
 
-const EMPTY = <span className="domain-cell__empty">—</span>;
-
 const PRODUCT_COLUMNS: ReadonlyArray<DomainColumn<ProductListRow>> = [
 	idColumn((product) => product.id),
 	{
@@ -73,6 +66,7 @@ const PRODUCT_COLUMNS: ReadonlyArray<DomainColumn<ProductListRow>> = [
 		header: "Name",
 		kind: "text",
 		priority: 1,
+		required: true,
 		className: "domain-rows__name",
 		title: (product) => product.description ?? product.name,
 		cell: (product) => (
@@ -100,69 +94,71 @@ const PRODUCT_COLUMNS: ReadonlyArray<DomainColumn<ProductListRow>> = [
 		),
 	},
 	{
-		id: "type",
-		header: "Type",
+		id: "pricing",
+		header: "Pricing",
 		kind: "text",
-		priority: 3,
-		cell: (product) =>
-			product.type === null
-				? EMPTY
-				: product.type === "service"
-					? "Service"
-					: "Good",
-	},
-	{
-		id: "model",
-		header: "Model",
-		kind: "text",
-		priority: 3,
-		className: "domain-cell--muted",
-		cell: (product) =>
-			product.defaultPrice === null
-				? EMPTY
-				: PRICING_MODEL_LABELS[product.defaultPrice.model],
-	},
-	{
-		id: "billing",
-		header: "Billing",
-		kind: "text",
-		priority: 2,
-		className: "domain-cell--muted",
-		cell: (product) =>
-			product.defaultPrice === null
-				? EMPTY
-				: priceInterval(product.defaultPrice),
-	},
-	{
-		id: "usage",
-		header: "Usage",
-		kind: "text",
-		priority: 3,
-		className: "domain-cell--muted",
-		cell: (product) =>
-			product.defaultPrice === null ? EMPTY : priceUsage(product.defaultPrice),
-	},
-	{
-		id: "price",
-		header: "Price",
-		kind: "money",
-		priority: 2,
-		cell: (product) => {
-			const price = product.defaultPrice;
-			return price === null ||
-				price.unitAmount === null ||
-				price.model === "TIERED" ||
-				price.model === "VOLUME"
-				? EMPTY
-				: formatMoney(price.unitAmount, price.currency);
-		},
+		priority: 1,
+		title: (product) =>
+			product.priceCount > 1 && product.defaultPrice !== null
+				? `Default price: ${pricingText(product.defaultPrice, product.defaultPriceTierCount) ?? "—"}`
+				: undefined,
+		cell: (product) => <TextCell value={productPricingText(product)} clip />,
 	},
 	{
 		id: "prices",
 		header: "Prices",
 		kind: "count",
+		priority: 2,
+		cell: (product) =>
+			product.priceCount === 0 ? (
+				<CountCell value={0} />
+			) : (
+				<Link
+					to="/prices"
+					search={{ ...initialPricesSearch, product: product.id }}
+					className="domain-rows__link"
+				>
+					{COUNT.format(product.priceCount)}
+				</Link>
+			),
+	},
+	{
+		id: "subscriptions",
+		header: "Subscriptions",
+		kind: "count",
+		priority: 2,
+		title: () => "Live subscriptions on any price of this product",
+		cell: (product) => <CountCell value={product.subscriptionCount} />,
+	},
+	{
+		id: "benefits",
+		header: "Benefits",
+		kind: "count",
 		priority: 3,
-		cell: (product) => COUNT.format(product.priceCount),
+		cell: (product) => <CountCell value={product.benefitCount} />,
+	},
+	{
+		id: "type",
+		header: "Good or service",
+		kind: "text",
+		priority: 3,
+		hiddenByDefault: true,
+		cell: (product) =>
+			product.type === null ? (
+				<EmptyCell />
+			) : product.type === "service" ? (
+				"Service"
+			) : (
+				"Good"
+			),
+	},
+	{
+		id: "updated",
+		header: "Updated",
+		kind: "datetime",
+		priority: 3,
+		hiddenByDefault: true,
+		cell: (product) => <TimeCell iso={product.updatedAt} />,
 	},
 	{
 		id: "created",
@@ -286,32 +282,20 @@ export const ProductsListPage = (): ReactElement => {
 						)}
 					</InputGroup>
 					<div className="domain-list__group">
-						<Select
-							items={STATUS_ITEMS}
+						<Tabs
 							value={search.status}
-							onValueChange={(next: unknown) => {
-								const value = String(next);
-								setSearch({
-									status:
-										value === "active" || value === "archived" ? value : "all",
-									...firstPage,
-								});
-							}}
+							onValueChange={(next: ProductStatusFilter) =>
+								setSearch({ status: next, ...firstPage })
+							}
 						>
-							<SelectTrigger
-								className="domain-filter"
-								aria-label={STATUS_FILTER_LABEL}
-							>
-								<SelectValue />
-							</SelectTrigger>
-							<SelectContent>
+							<TabsList aria-label={STATUS_FILTER_LABEL}>
 								{Object.entries(STATUS_ITEMS).map(([status, label]) => (
-									<SelectItem key={status} value={status}>
+									<TabsTrigger key={status} value={status}>
 										{label}
-									</SelectItem>
+									</TabsTrigger>
 								))}
-							</SelectContent>
-						</Select>
+							</TabsList>
+						</Tabs>
 						<Button
 							variant="ghost"
 							size="icon"
@@ -322,6 +306,11 @@ export const ProductsListPage = (): ReactElement => {
 							<RefreshCw aria-hidden="true" />
 						</Button>
 					</div>
+					<ColumnsMenu
+						columns={PRODUCT_COLUMNS}
+						value={search.columns}
+						onChange={(columns) => setSearch({ columns })}
+					/>
 				</div>
 			</div>
 
@@ -343,6 +332,7 @@ export const ProductsListPage = (): ReactElement => {
 					<DomainListTable
 						label="Products"
 						columns={PRODUCT_COLUMNS}
+						visibleColumns={search.columns}
 						rows={rows}
 						pending={list.isPending}
 						fetching={list.isFetching}

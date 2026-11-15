@@ -1,4 +1,5 @@
 import { Button } from "@senly/ui/button";
+import { CopyButton } from "@senly/ui/copy-button";
 import {
 	Select,
 	SelectContent,
@@ -7,7 +8,7 @@ import {
 	SelectValue,
 } from "@senly/ui/select";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import { Plus, RefreshCw, X } from "lucide-react";
+import { ExternalLink, Plus, RefreshCw, X } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { ReactElement } from "react";
 
@@ -17,6 +18,14 @@ import type {
 	CheckoutSessionSummary,
 } from "../../../../src/lanes/domain/contract";
 import { CustomerSelect } from "../../components/catalog-pickers";
+import {
+	EmptyCell,
+	IdCell,
+	LinkedRecordCell,
+	MoneyCell,
+	TextCell,
+} from "../../components/cells";
+import { ColumnsMenu } from "../../components/columns-menu";
 import { CustomerCell, useCustomerLabel } from "../../components/customer-cell";
 import { idColumn } from "../../components/domain-columns";
 import type { DomainColumn } from "../../components/domain-columns";
@@ -29,11 +38,7 @@ import { StatusBadge, StatusCell } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
 import { disabledActionLabel, READ_ONLY_REASON } from "../../lib/detail-copy";
-import {
-	formatRelativeTime,
-	listTimeTitle,
-	shortId,
-} from "../../lib/domain-format";
+import { formatRelativeTime, listTimeTitle } from "../../lib/domain-format";
 import {
 	ALL_STATUSES_LABEL,
 	STATUS_FILTER_LABEL,
@@ -47,12 +52,13 @@ import { useConnection } from "../../shell/connection";
 import { useDomainClient } from "../customers/client";
 
 import "../domain.css";
+import "../payment-links/payment-links.css";
 import { DomainErrorPanel } from "../customers/errors";
+import { itemsText } from "../payment-links/list";
 import { useListHotkeys } from "../use-list-hotkeys";
 import {
 	CHECKOUT_SESSION_STATUS_LABELS,
 	CheckoutSessionStatusBadge,
-	formatSessionAmount,
 	MODE_LABELS,
 } from "./detail";
 import { checkoutSessionQueryFromSearch } from "./search";
@@ -90,6 +96,7 @@ const sessionColumns = (
 		header: "Amount",
 		kind: "money",
 		priority: 1,
+		required: true,
 		cell: (session) => (
 			<Link
 				to="/checkout-sessions/$id"
@@ -97,7 +104,11 @@ const sessionColumns = (
 				state={{ from: "list" }}
 				className="domain-rows__link"
 			>
-				{formatSessionAmount(session)}
+				{session.currency === null ? (
+					<EmptyCell />
+				) : (
+					<MoneyCell amount={session.amount} currency={session.currency} />
+				)}
 			</Link>
 		),
 	},
@@ -133,23 +144,85 @@ const sessionColumns = (
 		cell: (session) => MODE_LABELS[session.mode],
 	},
 	{
-		id: "paymentIntent",
-		header: "Payment intent",
+		id: "items",
+		header: "Items",
+		kind: "text",
+		priority: 2,
+		title: (session) =>
+			session.items
+				.map((item) =>
+					item.quantity > 1
+						? `${item.productName} × ${String(item.quantity)}`
+						: item.productName,
+				)
+				.join(", "),
+		cell: (session) => <TextCell value={itemsText(session.items)} clip />,
+	},
+	{
+		id: "result",
+		header: "Result",
+		kind: "id",
+		priority: 2,
+		cell: (session) =>
+			session.subscriptionId === null ? (
+				<LinkedRecordCell
+					link={{
+						to: "/payment-intents/$id",
+						params: { id: session.paymentIntentId ?? "" },
+					}}
+					id={session.paymentIntentId}
+				/>
+			) : (
+				<LinkedRecordCell
+					link={{
+						to: "/subscriptions/$id",
+						params: { id: session.subscriptionId },
+					}}
+					id={session.subscriptionId}
+				/>
+			),
+	},
+	{
+		id: "paymentLink",
+		header: "Payment link",
 		kind: "id",
 		priority: 3,
-		title: (session) => session.paymentIntentId ?? undefined,
+		cell: (session) => (
+			<IdCell value={session.paymentLinkId} subject="payment link ID" />
+		),
+	},
+	{
+		id: "url",
+		header: "URL",
+		kind: "id",
+		priority: 2,
 		cell: (session) =>
-			session.paymentIntentId === null ? (
-				<span className="domain-cell__empty">—</span>
+			session.linkUrl === null ||
+			session.status !== "OPEN" ||
+			session.pastExpiry ? (
+				<EmptyCell />
 			) : (
-				<Link
-					to="/payment-intents/$id"
-					params={{ id: session.paymentIntentId }}
-					className="domain-row-link"
-					translate="no"
-				>
-					{shortId(session.paymentIntentId)}
-				</Link>
+				<span className="payment-link-url">
+					<span
+						className="domain-cell__clip"
+						translate="no"
+						title={session.linkUrl}
+					>
+						{session.linkUrl}
+					</span>
+					<CopyButton value={session.linkUrl} subject="checkout link" />
+					<Button
+						variant="ghost"
+						size="icon-xs"
+						nativeButton={false}
+						aria-label="Open checkout link"
+						render={
+							<a href={session.linkUrl} target="_blank" rel="noreferrer" />
+						}
+					>
+						<ExternalLink aria-hidden="true" />
+					</Button>
+				</span>
 			),
 	},
 	{
@@ -160,7 +233,7 @@ const sessionColumns = (
 		title: (session) => listTimeTitle(session.expiresAt),
 		cell: (session) => {
 			const text = expiresText(session, now);
-			if (text === null) return <span className="domain-cell__empty">—</span>;
+			if (text === null) return <EmptyCell />;
 			return session.pastExpiry ? (
 				<StatusBadge tone="warning">{text}</StatusBadge>
 			) : (
@@ -169,11 +242,38 @@ const sessionColumns = (
 		},
 	},
 	{
+		id: "completed",
+		header: "Completed at",
+		kind: "datetime",
+		priority: 3,
+		cell: (session) => <TimeCell iso={session.completedAt} />,
+	},
+	{
 		id: "created",
 		header: "Created",
 		kind: "datetime",
 		priority: 3,
 		cell: (session) => <TimeCell iso={session.createdAt} />,
+	},
+	{
+		id: "metadata",
+		header: "Metadata",
+		kind: "text",
+		priority: 3,
+		hiddenByDefault: true,
+		cell: (session) => (
+			<TextCell
+				value={
+					session.metadata === null ||
+					(typeof session.metadata === "object" &&
+						Object.keys(session.metadata).length === 0)
+						? null
+						: JSON.stringify(session.metadata)
+				}
+				clip
+				identifier
+			/>
+		),
 	},
 ];
 
@@ -304,6 +404,11 @@ export const CheckoutSessionsListPage = (): ReactElement => {
 							<RefreshCw aria-hidden="true" />
 						</Button>
 					</div>
+					<ColumnsMenu
+						columns={columns}
+						value={search.columns}
+						onChange={(columns) => setSearch({ columns })}
+					/>
 				</div>
 			</div>
 
@@ -325,6 +430,7 @@ export const CheckoutSessionsListPage = (): ReactElement => {
 					<DomainListTable
 						label="Checkout sessions"
 						columns={columns}
+						visibleColumns={search.columns}
 						rows={rows}
 						pending={list.isPending}
 						fetching={list.isFetching}

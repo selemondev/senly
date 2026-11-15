@@ -164,7 +164,7 @@ describe("benefits", { tags: ["benefits"] }, () => {
 			"Customer",
 			"Delivery",
 			"Source",
-			"Granted",
+			"Granted at",
 			"Created",
 		]);
 		const rows = bodyRows(screen, "Grants");
@@ -265,7 +265,7 @@ describe("benefits", { tags: ["benefits"] }, () => {
 			"Status",
 			"Customer",
 			"Delivery",
-			"Granted",
+			"Granted at",
 		]);
 		await expect(
 			bodyRows(screen, "Grants")
@@ -375,21 +375,20 @@ describe("benefits", { tags: ["benefits"] }, () => {
 		expect(overflow).toBeLessThanOrEqual(0);
 	});
 
-	test("a customer page lists Current benefits above Benefit grants, with credits left and linked accounts", async ({
+	test("a customer page lists active Benefits, with credits left and linked accounts", async ({
 		app,
 		screen,
-		browser,
 	}) => {
 		await app.open(`/customers/${STATE_CUSTOMER}${pairingFragment()}`);
-		const title = screen.getByRole("heading", /^Current benefits/, {
+		const title = screen.getByRole("heading", /^Benefits/, {
 			level: 2,
 		});
 		await expect(title).toBeVisible({ timeout: 15_000 });
 		await expect(
-			screen.getByRole("table", "Current benefits").getByRole("columnheader"),
-		).toHaveText(["Benefit", "Type", "Access", "Source", "Granted"]);
+			screen.getByRole("table", "Benefits").getByRole("columnheader"),
+		).toHaveText(["Benefit", "Type", "Access", "Source", "Granted at"]);
 
-		const rows = bodyRows(screen, "Current benefits");
+		const rows = bodyRows(screen, "Benefits");
 		const credits = rows.filter({
 			has: screen.getByRole("link", HELD_BENEFIT),
 		});
@@ -402,19 +401,5 @@ describe("benefits", { tags: ["benefits"] }, () => {
 				.getByRole("cell")
 				.nth(2),
 		).toContainText("Account linked");
-
-		const [benefitsTop, grantsTop] = await Promise.all(
-			[/^Current benefits/, /^Benefit grants/].map(async (name) =>
-				Number(
-					await browser.evaluate((pattern: string) => {
-						const heading = [...document.querySelectorAll("h2")].find((h) =>
-							new RegExp(pattern).test(h.textContent ?? ""),
-						);
-						return heading?.getBoundingClientRect().top ?? Number.NaN;
-					}, name.source),
-				),
-			),
-		);
-		expect(benefitsTop).toBeLessThan(grantsTop);
 	});
 });

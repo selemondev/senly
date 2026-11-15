@@ -10,7 +10,9 @@ import { RefreshCw, Search, X } from "lucide-react";
 import { useMemo, useRef } from "react";
 import type { ReactElement } from "react";
 
-import type { DiscountSummary } from "../../../../src/lanes/domain/contract";
+import type { DiscountListRow } from "../../../../src/lanes/domain/contract";
+import { IdCell, TextCell } from "../../components/cells";
+import { ColumnsMenu } from "../../components/columns-menu";
 import { idColumn } from "../../components/domain-columns";
 import type { DomainColumn } from "../../components/domain-columns";
 import {
@@ -18,7 +20,6 @@ import {
 	DomainListTable,
 } from "../../components/domain-list-table";
 import { DomainPager } from "../../components/domain-pager";
-import { StatusCell } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
 import { emptyFilterCopy } from "../../lib/empty-filter-copy";
@@ -29,7 +30,11 @@ import { useRefresh } from "../../lib/use-refresh";
 import { CheckoutTabs } from "../checkout-sessions/tabs";
 import { useDomainClient } from "../customers/client";
 import { DomainErrorPanel } from "../customers/errors";
-import { DiscountStateBadge } from "../discounts/detail";
+import {
+	DiscountStatusCell,
+	redemptionsText,
+	restrictionsText,
+} from "../discounts/list-cells";
 import { discountValueLabel } from "../discounts/write-form";
 import { useListHotkeys } from "../use-list-hotkeys";
 import { promotionCodeQueryFromSearch } from "./search";
@@ -39,27 +44,18 @@ import "../domain.css";
 
 const route = getRouteApi("/promotion-codes");
 
-const COUNT = new Intl.NumberFormat();
-
 const CODE_MAX_LENGTH = 50;
 
-const PROMOTION_CODE_COLUMNS: ReadonlyArray<DomainColumn<DiscountSummary>> = [
-	idColumn((discount) => discount.id),
+const PROMOTION_CODE_COLUMNS: ReadonlyArray<DomainColumn<DiscountListRow>> = [
+	{ ...idColumn((discount) => discount.id), hiddenByDefault: true },
 	{
 		id: "code",
 		header: "Code",
 		kind: "id",
 		priority: 1,
+		required: true,
 		cell: (discount) => (
-			<Link
-				to="/discounts/$id"
-				params={{ id: discount.id }}
-				state={{ from: "list" }}
-				className="domain-rows__link"
-				translate="no"
-			>
-				{discount.code}
-			</Link>
+			<IdCell value={discount.code} subject="code" shorten={(code) => code} />
 		),
 	},
 	{
@@ -67,24 +63,28 @@ const PROMOTION_CODE_COLUMNS: ReadonlyArray<DomainColumn<DiscountSummary>> = [
 		header: "Status",
 		kind: "status",
 		priority: 1,
-		cell: (discount) => (
-			<StatusCell>
-				<DiscountStateBadge state={discount.state} />
-			</StatusCell>
-		),
+		cell: (discount) => <DiscountStatusCell discount={discount} />,
 	},
 	{
-		id: "name",
-		header: "Name",
+		id: "discount",
+		header: "Discount",
 		kind: "text",
-		priority: 3,
-		title: (discount) => discount.name ?? undefined,
-		cell: (discount) =>
-			discount.name === null || discount.name === "" ? (
-				<span className="domain-cell__empty">—</span>
-			) : (
-				<span className="domain-cell__clip">{discount.name}</span>
-			),
+		priority: 1,
+		title: (discount) => discount.id,
+		cell: (discount) => (
+			<Link
+				to="/discounts/$id"
+				params={{ id: discount.id }}
+				state={{ from: "list" }}
+				className="domain-rows__link"
+			>
+				{discount.name === null || discount.name === "" ? (
+					<span translate="no">{discount.code}</span>
+				) : (
+					discount.name
+				)}
+			</Link>
+		),
 	},
 	{
 		id: "value",
@@ -94,14 +94,20 @@ const PROMOTION_CODE_COLUMNS: ReadonlyArray<DomainColumn<DiscountSummary>> = [
 		cell: (discount) => discountValueLabel(discount),
 	},
 	{
-		id: "redeemed",
-		header: "Redeemed",
+		id: "redemptions",
+		header: "Redemptions",
 		kind: "count",
 		priority: 2,
-		cell: (discount) =>
-			`${COUNT.format(discount.timesRedeemed)} / ${
-				discount.maxUses === null ? "No limit" : COUNT.format(discount.maxUses)
-			}`,
+		title: (discount) =>
+			discount.maxUses === null ? "No redemption limit" : undefined,
+		cell: (discount) => redemptionsText(discount),
+	},
+	{
+		id: "restrictions",
+		header: "Restrictions",
+		kind: "text",
+		priority: 2,
+		cell: (discount) => <TextCell value={restrictionsText(discount)} clip />,
 	},
 	{
 		id: "starts",
@@ -116,6 +122,13 @@ const PROMOTION_CODE_COLUMNS: ReadonlyArray<DomainColumn<DiscountSummary>> = [
 		kind: "date",
 		priority: 2,
 		cell: (discount) => <TimeCell iso={discount.expiresAt} format="date" />,
+	},
+	{
+		id: "created",
+		header: "Created",
+		kind: "datetime",
+		priority: 3,
+		cell: (discount) => <TimeCell iso={discount.createdAt} />,
 	},
 ];
 
@@ -204,6 +217,11 @@ export const PromotionCodesListPage = (): ReactElement => {
 							<RefreshCw aria-hidden="true" />
 						</Button>
 					</div>
+					<ColumnsMenu
+						columns={PROMOTION_CODE_COLUMNS}
+						value={search.columns}
+						onChange={(columns) => setSearch({ columns })}
+					/>
 				</div>
 			</div>
 
@@ -225,6 +243,7 @@ export const PromotionCodesListPage = (): ReactElement => {
 					<DomainListTable
 						label="Promotion codes"
 						columns={PROMOTION_CODE_COLUMNS}
+						visibleColumns={search.columns}
 						rows={rows}
 						pending={list.isPending}
 						fetching={list.isFetching}

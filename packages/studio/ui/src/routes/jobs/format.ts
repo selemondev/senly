@@ -1,5 +1,6 @@
 import { createElement } from "react";
 
+import { IdCell } from "../../components/cells";
 import type { DomainColumn } from "../../components/domain-columns";
 
 const SECOND = 1_000;
@@ -48,9 +49,12 @@ export const jobIdColumn = <T>(getId: (row: T) => string): DomainColumn<T> => ({
 	kind: "id",
 	priority: 1,
 	className: "domain-cell--muted domain-cell--id",
-	title: getId,
 	cell: (row) =>
-		createElement("span", { translate: "no" }, shortJobId(getId(row))),
+		createElement(IdCell, {
+			value: getId(row),
+			shorten: shortJobId,
+			subject: "job ID",
+		}),
 });
 
 const firstLine = (text: string): string =>

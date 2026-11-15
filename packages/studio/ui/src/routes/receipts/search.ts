@@ -7,6 +7,7 @@ import {
 import type {
 	ReceiptListQueryInput,
 	ReceiptMatch,
+	ReceiptMatchReason,
 } from "../../../../src/lanes/domain/contract";
 import { cursorSearchFields, pageSizeField } from "../../lib/cursor-pager";
 import type { StatusTone } from "../../lib/domain-format";
@@ -52,4 +53,10 @@ export const RECEIPT_MATCH_TONES: Record<ReceiptMatch, StatusTone> = {
 	claimed: "info",
 	unmatched: "warning",
 	unverified: "neutral",
+};
+
+export const RECEIPT_MATCH_REASON_LABELS: Record<ReceiptMatchReason, string> = {
+	unverified: "Not verified with M-PESA",
+	unknown_account: "Unknown account number",
+	invoice_not_applied: "Invoice exists, not applied",
 };

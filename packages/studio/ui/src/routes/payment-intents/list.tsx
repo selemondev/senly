@@ -14,6 +14,13 @@ import type { ReactElement } from "react";
 
 import { paymentIntentStatusSchema } from "../../../../src/lanes/domain/contract";
 import type { PaymentIntentSummary } from "../../../../src/lanes/domain/contract";
+import {
+	IdCell,
+	LinkedRecordCell,
+	MoneyCell,
+	TextCell,
+} from "../../components/cells";
+import { ColumnsMenu } from "../../components/columns-menu";
 import { CustomerCell, useCustomerLabel } from "../../components/customer-cell";
 import { idColumn } from "../../components/domain-columns";
 import type { DomainColumn } from "../../components/domain-columns";
@@ -23,13 +30,14 @@ import {
 } from "../../components/domain-list-table";
 import { DomainPager } from "../../components/domain-pager";
 import { failureTitle } from "../../components/payment-error";
+import {
+	FailureReasonCell,
+	IntentCallbackCell,
+} from "../../components/payment-record-cells";
 import { StatusBadge, StatusCell } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
-import {
-	formatMoney,
-	PAYMENT_INTENT_STATUS_TONES,
-} from "../../lib/domain-format";
+import { PAYMENT_INTENT_STATUS_TONES } from "../../lib/domain-format";
 import {
 	ALL_STATUSES_LABEL,
 	STATUS_FILTER_LABEL,
@@ -56,6 +64,33 @@ const STATUS_ITEMS: Record<string, string> = {
 	...PAYMENT_INTENT_STATUS_LABELS,
 };
 
+const SourceCell = ({
+	intent,
+}: {
+	intent: PaymentIntentSummary;
+}): ReactElement => {
+	if (intent.invoiceId !== null) {
+		return (
+			<LinkedRecordCell
+				link={{ to: "/invoices/$id", params: { id: intent.invoiceId } }}
+				id={intent.invoiceId}
+			/>
+		);
+	}
+	if (intent.subscriptionId !== null) {
+		return (
+			<LinkedRecordCell
+				link={{
+					to: "/subscriptions/$id",
+					params: { id: intent.subscriptionId },
+				}}
+				id={intent.subscriptionId}
+			/>
+		);
+	}
+	return <span>Direct API call</span>;
+};
+
 const INTENT_COLUMNS: ReadonlyArray<DomainColumn<PaymentIntentSummary>> = [
 	idColumn((intent) => intent.id),
 	{
@@ -63,6 +98,7 @@ const INTENT_COLUMNS: ReadonlyArray<DomainColumn<PaymentIntentSummary>> = [
 		header: "Amount",
 		kind: "money",
 		priority: 1,
+		required: true,
 		cell: (intent) => (
 			<Link
 				to="/payment-intents/$id"
@@ -70,7 +106,7 @@ const INTENT_COLUMNS: ReadonlyArray<DomainColumn<PaymentIntentSummary>> = [
 				state={{ from: "list" }}
 				className="domain-rows__link"
 			>
-				{formatMoney(intent.amount, intent.currency)}
+				<MoneyCell amount={intent.amount} currency={intent.currency} />
 			</Link>
 		),
 	},
@@ -97,6 +133,19 @@ const INTENT_COLUMNS: ReadonlyArray<DomainColumn<PaymentIntentSummary>> = [
 		),
 	},
 	{
+		id: "failureReason",
+		header: "Failure reason",
+		kind: "text",
+		priority: 2,
+		cell: (intent) => (
+			<FailureReasonCell
+				providerCode={intent.providerCode}
+				message={intent.failureMessage}
+				code={intent.failureCode}
+			/>
+		),
+	},
+	{
 		id: "customer",
 		header: "Customer",
 		kind: "text",
@@ -110,37 +159,53 @@ const INTENT_COLUMNS: ReadonlyArray<DomainColumn<PaymentIntentSummary>> = [
 		header: "Phone",
 		kind: "text",
 		priority: 3,
-		cell: (intent) =>
-			intent.phoneNumber === null || intent.phoneNumber === "" ? (
-				<span className="domain-cell__empty">—</span>
-			) : (
-				<span translate="no">{intent.phoneNumber}</span>
-			),
+		cell: (intent) => <TextCell value={intent.phoneNumber} identifier />,
+	},
+	{
+		id: "callback",
+		header: "Callback",
+		kind: "status",
+		priority: 3,
+		cell: (intent) => (
+			<IntentCallbackCell
+				state={intent.callback}
+				paymentIntentId={intent.id}
+				processing={intent.status === "PROCESSING"}
+			/>
+		),
+	},
+	{
+		id: "receipt",
+		header: "M-PESA receipt",
+		kind: "id",
+		priority: 3,
+		cell: (intent) => (
+			<IdCell value={intent.receiptNumber} subject="M-PESA receipt" />
+		),
+	},
+	{
+		id: "source",
+		header: "Source",
+		kind: "text",
+		priority: 3,
+		cell: (intent) => <SourceCell intent={intent} />,
 	},
 	{
 		id: "description",
 		header: "Description",
 		kind: "text",
 		priority: 3,
-		title: (intent) => intent.description ?? undefined,
-		cell: (intent) =>
-			intent.description === null || intent.description === "" ? (
-				<span className="domain-cell__empty">—</span>
-			) : (
-				<span className="domain-cell__clip">{intent.description}</span>
-			),
+		cell: (intent) => <TextCell value={intent.description} clip />,
 	},
 	{
-		id: "receipt",
-		header: "M-Pesa receipt",
+		id: "checkoutRequestId",
+		header: "Checkout request ID",
 		kind: "id",
 		priority: 3,
-		cell: (intent) =>
-			intent.receiptNumber === null || intent.receiptNumber === "" ? (
-				<span className="domain-cell__empty">—</span>
-			) : (
-				<span translate="no">{intent.receiptNumber}</span>
-			),
+		hiddenByDefault: true,
+		cell: (intent) => (
+			<IdCell value={intent.checkoutRequestId} subject="checkout request ID" />
+		),
 	},
 	{
 		id: "created",
@@ -260,6 +325,11 @@ export const PaymentIntentsListPage = (): ReactElement => {
 							<RefreshCw aria-hidden="true" />
 						</Button>
 					</div>
+					<ColumnsMenu
+						columns={INTENT_COLUMNS}
+						value={search.columns}
+						onChange={(columns) => setSearch({ columns })}
+					/>
 				</div>
 			</div>
 
@@ -303,6 +373,7 @@ export const PaymentIntentsListPage = (): ReactElement => {
 					<DomainListTable
 						label="Payment intents"
 						columns={INTENT_COLUMNS}
+						visibleColumns={search.columns}
 						rows={rows}
 						pending={list.isPending}
 						fetching={list.isFetching}

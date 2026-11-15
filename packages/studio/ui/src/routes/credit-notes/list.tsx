@@ -16,7 +16,9 @@ import {
 	creditNoteOutcomeSchema,
 	creditNoteStatusSchema,
 } from "../../../../src/lanes/domain/contract";
-import type { CreditNoteSummary } from "../../../../src/lanes/domain/contract";
+import type { CreditNoteListRow } from "../../../../src/lanes/domain/contract";
+import { EmptyCell, LinkedRecordCell, MoneyCell } from "../../components/cells";
+import { ColumnsMenu } from "../../components/columns-menu";
 import { CustomerCell, useCustomerLabel } from "../../components/customer-cell";
 import { idColumn } from "../../components/domain-columns";
 import type { DomainColumn } from "../../components/domain-columns";
@@ -28,9 +30,10 @@ import { DomainPager } from "../../components/domain-pager";
 import { StatusBadge, StatusCell } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
-import { shortId } from "../../lib/domain-format";
+import { REFUND_STATUS_TONES, shortId, toneOf } from "../../lib/domain-format";
 import {
 	ALL_STATUSES_LABEL,
+	sentenceCase,
 	STATUS_FILTER_LABEL,
 } from "../../lib/domain-labels";
 import { emptyFilterCopy } from "../../lib/empty-filter-copy";
@@ -44,9 +47,9 @@ import { DomainErrorPanel } from "../customers/errors";
 import { useListHotkeys } from "../use-list-hotkeys";
 import {
 	CREDIT_NOTE_OUTCOME_LABELS,
+	CREDIT_NOTE_REASON_LABELS,
 	CREDIT_NOTE_STATUS_LABELS,
 	CREDIT_NOTE_STATUS_TONES,
-	creditNoteAmount,
 } from "./format";
 import { creditNoteQueryFromSearch } from "./search";
 import type { CreditNotesSearch } from "./search";
@@ -56,7 +59,7 @@ const route = getRouteApi("/credit-notes/");
 const ALL = "__all";
 
 const OUTCOME_ITEMS: Record<string, string> = {
-	[ALL]: "All outcomes",
+	[ALL]: "All settlements",
 	...CREDIT_NOTE_OUTCOME_LABELS,
 };
 
@@ -65,13 +68,14 @@ const STATUS_ITEMS: Record<string, string> = {
 	...CREDIT_NOTE_STATUS_LABELS,
 };
 
-const CREDIT_NOTE_COLUMNS: ReadonlyArray<DomainColumn<CreditNoteSummary>> = [
+const CREDIT_NOTE_COLUMNS: ReadonlyArray<DomainColumn<CreditNoteListRow>> = [
 	idColumn((note) => note.id),
 	{
 		id: "number",
 		header: "Number",
 		kind: "text",
 		priority: 1,
+		required: true,
 		cell: (note) => (
 			<Link
 				to="/credit-notes/$id"
@@ -83,13 +87,6 @@ const CREDIT_NOTE_COLUMNS: ReadonlyArray<DomainColumn<CreditNoteSummary>> = [
 				{note.number}
 			</Link>
 		),
-	},
-	{
-		id: "amount",
-		header: "Amount",
-		kind: "money",
-		priority: 1,
-		cell: creditNoteAmount,
 	},
 	{
 		id: "status",
@@ -105,28 +102,69 @@ const CREDIT_NOTE_COLUMNS: ReadonlyArray<DomainColumn<CreditNoteSummary>> = [
 		),
 	},
 	{
+		id: "amount",
+		header: "Amount",
+		kind: "money",
+		priority: 1,
+		cell: (note) => (
+			<MoneyCell
+				amount={note.amount}
+				currency={note.currency}
+				outgoing={note.outcome === "REFUND"}
+			/>
+		),
+	},
+	{
 		id: "outcome",
-		header: "Outcome",
+		header: "Settled as",
 		kind: "text",
 		priority: 2,
 		cell: (note) => CREDIT_NOTE_OUTCOME_LABELS[note.outcome],
+	},
+	{
+		id: "refund",
+		header: "Refund payout",
+		kind: "status",
+		priority: 2,
+		cell: (note) =>
+			note.refund === null ? (
+				<EmptyCell />
+			) : (
+				<StatusCell
+					note={
+						<LinkedRecordCell
+							link={{
+								to: "/payment-intents/$id",
+								params: { id: note.refund.paymentIntentId },
+							}}
+							id={note.refund.id}
+						/>
+					}
+				>
+					<StatusBadge tone={toneOf(REFUND_STATUS_TONES, note.refund.status)}>
+						{sentenceCase(note.refund.status)}
+					</StatusBadge>
+				</StatusCell>
+			),
+	},
+	{
+		id: "reason",
+		header: "Reason",
+		kind: "text",
+		priority: 3,
+		cell: (note) => CREDIT_NOTE_REASON_LABELS[note.reason],
 	},
 	{
 		id: "invoice",
 		header: "Invoice",
 		kind: "id",
 		priority: 2,
-		title: (note) => note.invoiceId,
 		cell: (note) => (
-			<Link
-				to="/invoices/$id"
-				params={{ id: note.invoiceId }}
-				className="domain-row-link"
-			>
-				<span className="domain-row-link__id" translate="no">
-					{note.invoiceNumber ?? shortId(note.invoiceId)}
-				</span>
-			</Link>
+			<LinkedRecordCell
+				link={{ to: "/invoices/$id", params: { id: note.invoiceId } }}
+				id={note.invoiceId}
+				label={note.invoiceNumber}
+			/>
 		),
 	},
 	{
@@ -179,7 +217,7 @@ export const CreditNotesListPage = (): ReactElement => {
 	if (search.outcome !== undefined) {
 		filters.push({
 			kind: "value",
-			label: "outcome",
+			label: "settled as",
 			value: CREDIT_NOTE_OUTCOME_LABELS[search.outcome],
 		});
 	}
@@ -250,7 +288,7 @@ export const CreditNotesListPage = (): ReactElement => {
 					>
 						<SelectTrigger
 							className="domain-filter"
-							aria-label="Filter by outcome"
+							aria-label="Filter by settled as"
 						>
 							<SelectValue />
 						</SelectTrigger>
@@ -303,6 +341,11 @@ export const CreditNotesListPage = (): ReactElement => {
 							<RefreshCw aria-hidden="true" />
 						</Button>
 					</div>
+					<ColumnsMenu
+						columns={CREDIT_NOTE_COLUMNS}
+						value={search.columns}
+						onChange={(columns) => setSearch({ columns })}
+					/>
 				</div>
 			</div>
 
@@ -345,6 +388,7 @@ export const CreditNotesListPage = (): ReactElement => {
 					<DomainListTable
 						label="Credit notes"
 						columns={CREDIT_NOTE_COLUMNS}
+						visibleColumns={search.columns}
 						rows={rows}
 						pending={list.isPending}
 						fetching={list.isFetching}

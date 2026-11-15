@@ -2,6 +2,7 @@ import * as z from "zod";
 
 import { jobListStateSchema } from "../../../../src/lanes/jobs/contract";
 import type { RunListQueryInput } from "../../../../src/lanes/jobs/contract";
+import { columnsSearchField } from "../../lib/cursor-pager";
 
 const instant = z
 	.string()
@@ -15,6 +16,7 @@ export const jobRunsSearchSchema = z.object({
 	q: z.string().trim().min(1).max(500).optional().catch(undefined),
 	from: instant,
 	to: instant,
+	columns: columnsSearchField,
 });
 
 export type JobRunsSearch = z.infer<typeof jobRunsSearchSchema>;

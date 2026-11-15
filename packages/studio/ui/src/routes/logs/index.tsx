@@ -14,8 +14,14 @@ import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactElement } from "react";
 
 import type { LogStreamQueryInput } from "../../../../src/lanes/system/contract";
+import { responseCodeTone } from "../../components/delivery-columns";
 import { JsonCode } from "../../components/json-code";
-import { formatDateTime, orDash } from "../../lib/domain-format";
+import { StatusBadge } from "../../components/status-badge";
+import {
+	formatDuration,
+	formatStreamTime,
+	orDash,
+} from "../../lib/domain-format";
 import { LOG_ROWS_MAX, useLogStream } from "../../lib/queries";
 import { useSearchTerm } from "../../lib/search-term";
 import type { SearchBox } from "../../lib/search-term";
@@ -48,6 +54,13 @@ const actionText = (row: LogRow): string | null =>
 	[row.action, row.outcome]
 		.filter((part): part is string => part !== null)
 		.join(" · ") || null;
+
+const requestText = (row: LogRow): string | null =>
+	row.route === null
+		? actionText(row)
+		: [row.method, row.route]
+				.filter((part): part is string => part !== null)
+				.join(" ");
 
 const FilterInput = ({
 	label,
@@ -205,48 +218,82 @@ export const LogsPage = (): ReactElement => {
 							)}
 						</div>
 					) : (
-						view.map((row, index) => (
-							<details key={index} className="log-row">
-								<summary className="log-row__summary">
-									<time className="log-row__time" title={row.time ?? undefined}>
-										{formatDateTime(row.time)}
-									</time>
-									<Badge
-										variant="secondary"
-										className="domain-status log-level-badge"
-										data-tone={levelTone(row.level)}
-									>
-										{row.level}
-									</Badge>
-									<span className="log-row__facets">
+						<>
+							<div className="log-row__summary log-head" aria-hidden="true">
+								<span>Time</span>
+								<span>Level</span>
+								<span>Source</span>
+								<span>Request</span>
+								<span className="log-row__number">Status</span>
+								<span className="log-row__number">Duration</span>
+								<span>Message</span>
+								<span>Request ID</span>
+							</div>
+							{view.map((row, index) => (
+								<details key={index} className="log-row">
+									<summary className="log-row__summary">
+										<time
+											className="log-row__time"
+											title={row.time ?? undefined}
+										>
+											{formatStreamTime(row.time)}
+										</time>
+										<Badge
+											variant="secondary"
+											className="domain-status log-level-badge"
+											data-tone={levelTone(row.level)}
+										>
+											{row.level}
+										</Badge>
 										<span
-											className="log-row__domain"
+											className="log-row__source"
 											title={row.domain ?? undefined}
 											translate="no"
 										>
-											{orDash(row.domain)}
+											{orDash(row.source)}
 										</span>
 										<span
-											className="log-row__action"
-											title={actionText(row) ?? undefined}
+											className="log-row__request"
+											title={requestText(row) ?? undefined}
 											translate="no"
 										>
-											{orDash(actionText(row))}
+											{orDash(requestText(row))}
 										</span>
-									</span>
-									<span
-										className="log-row__message"
-										title={row.message ?? undefined}
-									>
-										{orDash(row.message)}
-									</span>
-								</summary>
-								<JsonCode
-									className="log-row__json"
-									value={JSON.stringify(row.rest, null, 2)}
-								/>
-							</details>
-						))
+										<span className="log-row__number log-row__status">
+											{row.statusCode === null ? (
+												"—"
+											) : (
+												<StatusBadge tone={responseCodeTone(row.statusCode)}>
+													{String(row.statusCode)}
+												</StatusBadge>
+											)}
+										</span>
+										<span className="log-row__number log-row__duration">
+											{row.durationMs === null
+												? "—"
+												: formatDuration(row.durationMs)}
+										</span>
+										<span
+											className="log-row__message"
+											title={row.message ?? undefined}
+										>
+											{orDash(row.message)}
+										</span>
+										<span
+											className="log-row__request-id"
+											title={row.requestId ?? undefined}
+											translate="no"
+										>
+											{orDash(row.requestId)}
+										</span>
+									</summary>
+									<JsonCode
+										className="log-row__json"
+										value={JSON.stringify(row.rest, null, 2)}
+									/>
+								</details>
+							))}
+						</>
 					)}
 				</div>
 

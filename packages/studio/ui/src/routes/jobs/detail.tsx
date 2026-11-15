@@ -35,8 +35,8 @@ import type { JobDetail } from "../../../../src/lanes/jobs/contract";
 import { jobActionRefusal } from "../../../../src/lanes/jobs/contract";
 import { DetailActions } from "../../components/detail-actions";
 import { Field, FieldGrid, timeValue } from "../../components/detail-fields";
+import { AttentionBanner, RawDataCard } from "../../components/detail-layout";
 import {
-	CreatedStamp,
 	DetailBackLink,
 	DetailHeader,
 	DetailPage,
@@ -48,6 +48,8 @@ import type { SkeletonCard } from "../../components/detail-page";
 import { JsonCard } from "../../components/json-card";
 import { StatusBadge } from "../../components/status-badge";
 import { jsonText, READ_ONLY_REASON } from "../../lib/detail-copy";
+import { DETAIL_LABELS } from "../../lib/detail-vocabulary";
+import { formatDateTime } from "../../lib/domain-format";
 import type { StatusTone } from "../../lib/domain-format";
 import { download } from "../../lib/download";
 import { JobsLaneError } from "../../lib/jobs-client";
@@ -636,14 +638,34 @@ export const JobDetailPage = (): ReactElement => {
 			{queueLabel(job.queue)}
 		</Link>
 	);
+	const failureText = (() => {
+		const headline = errorHeadline(
+			job.stacktrace.at(-1) ?? null,
+			job.failedReason,
+		);
+		const text = [headline.name, headline.message]
+			.filter((part) => part !== null && part !== "")
+			.join(": ");
+		return text === "" ? "No error message was recorded" : text;
+	})();
 
 	return (
 		<DetailPage title={job.name} section="Jobs">
 			<DetailHeader
 				back={back}
 				headingRef={heading}
+				recordType="Job"
 				title={job.name}
 				status={<JobStateBadge state={job.state} />}
+				statusReason={
+					job.state === "failed"
+						? { text: failureText, tone: "negative" }
+						: delayed && job.runAt !== null
+							? {
+									text: `Runs at ${formatDateTime(job.runAt)}${job.testClockId === null ? "" : " (test clock time)"}.`,
+								}
+							: null
+				}
 				meta={[
 					<DetailStamp key="queue" title={`Queue ${job.queue}`}>
 						<Link
@@ -654,8 +676,9 @@ export const JobDetailPage = (): ReactElement => {
 							{`${queueLabel(job.queue)} queue`}
 						</Link>
 					</DetailStamp>,
-					<CreatedStamp key="created" iso={job.createdAt} />,
 				]}
+				createdAt={job.createdAt}
+				testClock={job.testClockId === null ? null : { id: job.testClockId }}
 				id={job.id}
 				idSubject="job ID"
 				actions={
@@ -715,6 +738,26 @@ export const JobDetailPage = (): ReactElement => {
 					/>
 				}
 			/>
+
+			{job.state === "failed" ? (
+				<AttentionBanner
+					title="The job failed"
+					action={
+						tab === "error" ? undefined : (
+							<Link
+								to="/jobs/runs/$queue/$id"
+								params={{ queue: job.queue, id: job.id }}
+								search={{ tab: "error" }}
+								className="domain-field__link"
+							>
+								Show the error
+							</Link>
+						)
+					}
+				>
+					{`Attempt ${COUNT.format(job.attemptsMade)} of ${COUNT.format(job.maxAttempts ?? 1)} failed: ${failureText}.${retryable ? " Retry the job once the cause is fixed." : ""}`}
+				</AttentionBanner>
+			) : null}
 
 			<Card className="domain-card jobs-details">
 				<h2 className="domain-card__title">Details</h2>
@@ -796,7 +839,7 @@ export const JobDetailPage = (): ReactElement => {
 							hideWhenNull
 						/>
 						<Field
-							label="Finished"
+							label={DETAIL_LABELS.completed}
 							value={timeValue(job.finishedAt)}
 							hideWhenNull
 						/>
@@ -906,6 +949,8 @@ export const JobDetailPage = (): ReactElement => {
 					<LogsPanel job={job} enabled={!removed && !remove.isPending} />
 				</TabsContent>
 			</Tabs>
+
+			<RawDataCard record={job} id={job.id} />
 
 			<RemoveJobDialog
 				job={job}

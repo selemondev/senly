@@ -18,7 +18,9 @@ import { Plus, RefreshCw, Search, X } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import type { ReactElement } from "react";
 
-import type { DiscountSummary } from "../../../../src/lanes/domain/contract";
+import type { DiscountListRow } from "../../../../src/lanes/domain/contract";
+import { IdCell, TextCell } from "../../components/cells";
+import { ColumnsMenu } from "../../components/columns-menu";
 import { idColumn } from "../../components/domain-columns";
 import type { DomainColumn } from "../../components/domain-columns";
 import {
@@ -45,32 +47,42 @@ import { useDomainClient } from "../customers/client";
 import "../domain.css";
 import { DomainErrorPanel } from "../customers/errors";
 import { useListHotkeys } from "../use-list-hotkeys";
-import { DiscountStateBadge, redemptionsLabel } from "./detail";
+import {
+	appliesToText,
+	DiscountStatusCell,
+	redemptionsText,
+	termsText,
+} from "./list-cells";
 import { discountQueryFromSearch } from "./search";
 import type { DiscountActiveFilter, DiscountsSearch } from "./search";
 import { DiscountCreateSheet } from "./write";
-import { discountValueLabel, durationLabel } from "./write-form";
 
 const route = getRouteApi("/discounts/");
 
 const COUNT = new Intl.NumberFormat();
 
-const DISCOUNT_COLUMNS: ReadonlyArray<DomainColumn<DiscountSummary>> = [
+const DISCOUNT_COLUMNS: ReadonlyArray<DomainColumn<DiscountListRow>> = [
 	idColumn((discount) => discount.id),
 	{
-		id: "code",
-		header: "Code",
-		kind: "id",
+		id: "name",
+		header: "Name",
+		kind: "text",
 		priority: 1,
+		required: true,
+		className: "domain-rows__name",
+		title: (discount) => discount.name ?? discount.code,
 		cell: (discount) => (
 			<Link
 				to="/discounts/$id"
 				params={{ id: discount.id }}
 				state={{ from: "list" }}
 				className="domain-rows__link"
-				translate="no"
 			>
-				{discount.code}
+				{discount.name === null || discount.name === "" ? (
+					<span translate="no">{discount.code}</span>
+				) : (
+					discount.name
+				)}
 			</Link>
 		),
 	},
@@ -79,32 +91,39 @@ const DISCOUNT_COLUMNS: ReadonlyArray<DomainColumn<DiscountSummary>> = [
 		header: "Status",
 		kind: "status",
 		priority: 1,
+		cell: (discount) => <DiscountStatusCell discount={discount} />,
+	},
+	{
+		id: "terms",
+		header: "Terms",
+		kind: "text",
+		priority: 1,
+		cell: (discount) => termsText(discount),
+	},
+	{
+		id: "code",
+		header: "Code",
+		kind: "id",
+		priority: 2,
 		cell: (discount) => (
-			<StatusCell>
-				<DiscountStateBadge state={discount.state} />
-			</StatusCell>
+			<IdCell value={discount.code} subject="code" shorten={(code) => code} />
 		),
 	},
 	{
-		id: "name",
-		header: "Name",
+		id: "appliesTo",
+		header: "Applies to",
 		kind: "text",
-		priority: 3,
-		title: (discount) => discount.name ?? undefined,
-		cell: (discount) =>
-			discount.name === null || discount.name === "" ? (
-				<span className="domain-cell__empty">—</span>
-			) : (
-				<span className="domain-cell__clip">{discount.name}</span>
-			),
+		priority: 2,
+		cell: (discount) => <TextCell value={appliesToText(discount)} clip />,
 	},
 	{
-		id: "duration",
-		header: "Duration",
-		kind: "text",
-		priority: 3,
-		className: "domain-cell--muted",
-		cell: (discount) => durationLabel(discount),
+		id: "redemptions",
+		header: "Redemptions",
+		kind: "count",
+		priority: 2,
+		title: (discount) =>
+			discount.maxUses === null ? "No redemption limit" : undefined,
+		cell: (discount) => redemptionsText(discount),
 	},
 	{
 		id: "starts",
@@ -119,20 +138,6 @@ const DISCOUNT_COLUMNS: ReadonlyArray<DomainColumn<DiscountSummary>> = [
 		kind: "date",
 		priority: 2,
 		cell: (discount) => <TimeCell iso={discount.expiresAt} format="date" />,
-	},
-	{
-		id: "value",
-		header: "Value",
-		kind: "money",
-		priority: 2,
-		cell: (discount) => discountValueLabel(discount),
-	},
-	{
-		id: "redemptions",
-		header: "Redemptions",
-		kind: "count",
-		priority: 2,
-		cell: (discount) => redemptionsLabel(discount),
 	},
 	{
 		id: "created",
@@ -300,6 +305,11 @@ export const DiscountsListPage = (): ReactElement => {
 							<RefreshCw aria-hidden="true" />
 						</Button>
 					</div>
+					<ColumnsMenu
+						columns={DISCOUNT_COLUMNS}
+						value={search.columns}
+						onChange={(columns) => setSearch({ columns })}
+					/>
 				</div>
 			</div>
 
@@ -321,6 +331,7 @@ export const DiscountsListPage = (): ReactElement => {
 					<DomainListTable
 						label="Discounts"
 						columns={DISCOUNT_COLUMNS}
+						visibleColumns={search.columns}
 						rows={rows}
 						pending={list.isPending}
 						fetching={list.isFetching}

@@ -16,7 +16,10 @@ import {
 	DOMAIN_LIST_LIMIT_MAX,
 	deliveryStatusSchema,
 } from "../../../../src/lanes/domain/contract";
+import type { DeliverySummary } from "../../../../src/lanes/domain/contract";
+import { ColumnsMenu } from "../../components/columns-menu";
 import { deliveryColumns } from "../../components/delivery-columns";
+import type { DomainColumn } from "../../components/domain-columns";
 import {
 	DomainEmpty,
 	DomainListTable,
@@ -40,6 +43,7 @@ import { useDomainClient } from "../customers/client";
 import { DomainErrorPanel } from "../customers/errors";
 import { LiveControl } from "../live-control";
 import { useListHotkeys } from "../use-list-hotkeys";
+import { DeliveryResponse, ResendDeliveryButton } from "./delivery-actions";
 import { deliveriesQueryFromSearch, hostOf } from "./search";
 import type { WebhooksSearch } from "./search";
 
@@ -49,7 +53,18 @@ const TAIL_REFRESH_MS = 800;
 const ALL_EVENTS = {} as const;
 const ALL = "all";
 
-const COLUMNS = deliveryColumns("all");
+const COLUMNS: ReadonlyArray<DomainColumn<DeliverySummary>> = [
+	...deliveryColumns("all"),
+	{
+		id: "actions",
+		header: "Actions",
+		kind: "status",
+		priority: 1,
+		hideHeader: true,
+		required: true,
+		cell: (delivery) => <ResendDeliveryButton delivery={delivery} />,
+	},
+];
 
 export const WebhookDeliveries = ({
 	head,
@@ -130,6 +145,14 @@ export const WebhookDeliveries = ({
 			window: undefined,
 			...firstPage,
 		});
+	const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
+	const toggleExpanded = (row: DeliverySummary): void => {
+		setExpanded((current) => {
+			const next = new Set(current);
+			if (!next.delete(row.id)) next.add(row.id);
+			return next;
+		});
+	};
 	const rows = list.data?.data ?? [];
 	const pager = cursorPager(search, search.limit, list.data);
 	const rowsRef = useListHotkeys({
@@ -254,6 +277,11 @@ export const WebhookDeliveries = ({
 							<RefreshCw aria-hidden="true" />
 						</Button>
 					</div>
+					<ColumnsMenu
+						columns={COLUMNS}
+						value={search.columns}
+						onChange={(columns) => setSearch({ columns })}
+					/>
 				</div>
 			</div>
 			{list.error !== null ? (
@@ -269,11 +297,19 @@ export const WebhookDeliveries = ({
 					<DomainListTable
 						label="Deliveries"
 						columns={COLUMNS}
+						visibleColumns={search.columns}
 						rows={rows}
 						pending={list.isPending}
 						fetching={list.isFetching}
 						limit={search.limit}
 						rowsRef={rowsRef}
+						expandedRow={{
+							isExpanded: (row) => expanded.has(row.id),
+							onToggle: toggleExpanded,
+							toggleLabel: (row) =>
+								`${expanded.has(row.id) ? "Hide" : "Show"} response of delivery ${row.id}`,
+							render: (row) => <DeliveryResponse id={row.id} />,
+						}}
 						empty={
 							filtered === null ? (
 								<DomainEmpty
