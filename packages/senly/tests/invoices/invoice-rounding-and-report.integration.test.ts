@@ -34,6 +34,7 @@ type RevenuePeriod = {
 	period_start: number;
 	period_end: number;
 	invoiced: number;
+	voided: number;
 };
 
 const unix = (iso: string) => Date.parse(iso) / 1000;
@@ -289,7 +290,7 @@ describeLive(
 			expect(sumOfTax(await lineTotals(manual.id))).toBe(finalized.json.tax);
 		}, 180_000);
 
-		it.fails("a KES 1,740 invoice finalized in January and voided in February still counts in the January invoiced total", async () => {
+		it("a KES 1,740 invoice finalized in January and voided in February still counts in the January invoiced total", async () => {
 			const clock = await clocks().clock(
 				"invoiced report",
 				new Date("2030-01-10T00:00:00Z"),
@@ -323,7 +324,7 @@ describeLive(
 				{},
 			);
 			expect(finalized).toMatchObject({ status: "OPEN", total: 174_000 });
-			const january = async () => {
+			const monthOf = async (iso: string) => {
 				const report = await app.request<{ data: RevenuePeriod[] }>(
 					"GET",
 					`/reports/revenue?start=${unix("2030-01-01T00:00:00Z")}&end=${unix("2030-03-01T00:00:00Z")}&interval=month`,
@@ -331,11 +332,10 @@ describeLive(
 				expect(report.status, JSON.stringify(report.json)).toBe(200);
 				return report.json.data.find(
 					(period) =>
-						period.period_start <= unix("2030-01-10T00:00:00Z") &&
-						unix("2030-01-10T00:00:00Z") < period.period_end,
+						period.period_start <= unix(iso) && unix(iso) < period.period_end,
 				);
 			};
-			expect((await january())?.invoiced).toBe(174_000);
+			expect((await monthOf("2030-01-10T00:00:00Z"))?.invoiced).toBe(174_000);
 
 			await clocks().advance(clock.id, new Date("2030-02-10T00:00:00Z"));
 			const voided = await app.request<Invoice>(
@@ -346,7 +346,14 @@ describeLive(
 			expect(voided.status, JSON.stringify(voided.json)).toBe(200);
 			expect(voided.json.status).toBe("VOID");
 
-			expect((await january())?.invoiced).toBe(174_000);
+			expect(await monthOf("2030-01-10T00:00:00Z")).toMatchObject({
+				invoiced: 174_000,
+				voided: 0,
+			});
+			expect(await monthOf("2030-02-10T00:00:00Z")).toMatchObject({
+				invoiced: 0,
+				voided: 174_000,
+			});
 		}, 180_000);
 	},
 );

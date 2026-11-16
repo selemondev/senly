@@ -276,7 +276,15 @@ describe.skipIf(skip !== null)(
 				() => kit.internalAdapter.voidInvoice(voided.invoice.id),
 				{ requireTransaction: true },
 			);
-			await settleAt("invoice_void", voided.invoice.id, "2025-03-03T00:00:00Z");
+			await settleAt(
+				"invoice_void",
+				voided.invoice.id,
+				"2025-03-03T00:00:00Z",
+				{
+					name: "invoices",
+					column: "voided_at",
+				},
+			);
 
 			const unpaid = await seedInvoice(taxed100k, "2025-04-05T00:00:00Z");
 			await runWithTransaction(
@@ -397,6 +405,9 @@ describe.skipIf(skip !== null)(
 					net_revenue: 350_000,
 					vat_collected: 16_000,
 					invoiced: 366_000,
+					voided: 0,
+					credit_notes: 0,
+					net_invoiced: 366_000,
 					uncollectible: 0,
 				},
 				{
@@ -404,7 +415,10 @@ describe.skipIf(skip !== null)(
 					refunded: 58_000,
 					net_revenue: 150_000,
 					vat_collected: 24_000,
-					invoiced: 232_000,
+					invoiced: 348_000,
+					voided: 116_000,
+					credit_notes: 0,
+					net_invoiced: 232_000,
 					uncollectible: 0,
 				},
 				{
@@ -413,6 +427,9 @@ describe.skipIf(skip !== null)(
 					net_revenue: 0,
 					vat_collected: -16_000,
 					invoiced: 116_000,
+					voided: 0,
+					credit_notes: 0,
+					net_invoiced: 116_000,
 					uncollectible: 116_000,
 				},
 			]);
@@ -462,11 +479,11 @@ describe.skipIf(skip !== null)(
 		) => {
 			const ops = getAdapterOperations(kit.adapter);
 			const sums = async (
-				model: "ledger_entries" | "invoices",
+				model: "ledger_entries" | "invoices" | "credit_notes",
 				groupBy: string,
 				field: string,
 				at: string,
-				where: Array<{ field: string; value: string; operator?: "ne" }>,
+				where: Array<{ field: string; value: string | null; operator?: "ne" }>,
 				period: { start: number; end: number },
 			) =>
 				Object.fromEntries(
@@ -502,6 +519,47 @@ describe.skipIf(skip !== null)(
 					[{ field: "direction", value: "CREDIT" }],
 					period,
 				);
+				const invoiced = total(
+					await sums(
+						"invoices",
+						"currency",
+						"total",
+						"finalized_at",
+						[],
+						period,
+					),
+				);
+				const voided = total(
+					await sums(
+						"invoices",
+						"currency",
+						"total",
+						"voided_at",
+						[{ field: "finalized_at", value: null, operator: "ne" }],
+						period,
+					),
+				);
+				const creditNotes =
+					total(
+						await sums(
+							"credit_notes",
+							"currency",
+							"amount",
+							"created_at",
+							[],
+							period,
+						),
+					) -
+					total(
+						await sums(
+							"credit_notes",
+							"currency",
+							"amount",
+							"voided_at",
+							[],
+							period,
+						),
+					);
 				rows.push({
 					period_start: period.start,
 					period_end: period.end,
@@ -509,16 +567,10 @@ describe.skipIf(skip !== null)(
 					refunded: credits.MPESA_CLEARING ?? 0,
 					net_revenue: (credits.REVENUE ?? 0) - (debits.REVENUE ?? 0),
 					vat_collected: (credits.VAT_PAYABLE ?? 0) - (debits.VAT_PAYABLE ?? 0),
-					invoiced: total(
-						await sums(
-							"invoices",
-							"currency",
-							"total",
-							"finalized_at",
-							[{ field: "status", value: "VOID", operator: "ne" }],
-							period,
-						),
-					),
+					invoiced,
+					voided,
+					credit_notes: creditNotes,
+					net_invoiced: invoiced - voided - creditNotes,
 					uncollectible: total(
 						await sums(
 							"invoices",
@@ -561,7 +613,7 @@ describe.skipIf(skip !== null)(
 			expect(days[1]).toMatchObject({
 				period_start: utc("2025-03-01T21:00:00Z"),
 				payments_collected: 116_000,
-				invoiced: 116_000,
+				invoiced: 232_000,
 			});
 			expect(days[0]).toMatchObject({
 				period_start: nairobiMidnight,
@@ -611,6 +663,9 @@ describe.skipIf(skip !== null)(
 					net_revenue: 0,
 					vat_collected: 0,
 					invoiced: 0,
+					voided: 0,
+					credit_notes: 0,
+					net_invoiced: 0,
 					uncollectible: 0,
 				});
 			}
