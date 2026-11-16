@@ -144,6 +144,24 @@ export const thresholdEventKey = (
 		thresholdUnits(threshold, alert.limit),
 	].join(":");
 
+export const legacyThresholdEventKey = (
+	alert: Pick<
+		UsageAlertResponse,
+		"customer_id" | "meter_id" | "subscription_item_id" | "limit"
+	>,
+	periodStart: number,
+	threshold: UsageAlertThreshold,
+): string =>
+	[
+		EventsEnum.METER_THRESHOLD_REACHED,
+		stripPrefix(alert.customer_id),
+		stripPrefix(alert.subscription_item_id ?? alert.meter_id ?? ""),
+		periodStart,
+		threshold.type,
+		threshold.value,
+		thresholdUnits(threshold, alert.limit),
+	].join(":");
+
 const usageAlertResponse = (row: DbUsageAlert): UsageAlertResponse => ({
 	id: addPrefix("usage_alerts", row.id),
 	object: "usage_alert",
@@ -363,10 +381,15 @@ export const createUsageAlertMethods = (deps: UsageAlertMethodDeps) => {
 		alert: DbUsageAlert,
 		usage: number,
 		period: Period,
+		{ calendar }: AlertSource,
+		at: Date,
 	): UsageAlertEvaluation => ({
 		usage_alert: usageAlertResponse(alert),
 		usage,
 		period_start: unix(period.start),
+		legacy_period_start: calendar
+			? unix(new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), 1)))
+			: unix(period.start),
 		reached: effectiveThresholds(alert).filter(
 			(threshold) => usage >= thresholdUnits(threshold, alert.usage_limit),
 		),
@@ -469,7 +492,7 @@ export const createUsageAlertMethods = (deps: UsageAlertMethodDeps) => {
 						before ?? usage - (contribution ?? 0),
 					);
 				}
-				evaluations.push(evaluationOf(alert, usage, period));
+				evaluations.push(evaluationOf(alert, usage, period, source, at));
 			}
 			return evaluations;
 		};
@@ -477,12 +500,20 @@ export const createUsageAlertMethods = (deps: UsageAlertMethodDeps) => {
 
 	const measureAlert = async (
 		alert: DbUsageAlert,
-	): Promise<{ usage: number; period: Period } | null> => {
-		const source = await sourceOf(alert, now());
+	): Promise<{
+		usage: number;
+		period: Period;
+		source: AlertSource;
+		at: Date;
+	} | null> => {
+		const at = now();
+		const source = await sourceOf(alert, at);
 		if (!source) return null;
 		return {
 			usage: await usageIn(alert, source, source.period),
 			period: source.period,
+			source,
+			at,
 		};
 	};
 
@@ -664,7 +695,13 @@ export const createUsageAlertMethods = (deps: UsageAlertMethodDeps) => {
 				const measurement = await measureAlert(alert);
 				if (!measurement) continue;
 				evaluations.push(
-					evaluationOf(alert, measurement.usage, measurement.period),
+					evaluationOf(
+						alert,
+						measurement.usage,
+						measurement.period,
+						measurement.source,
+						measurement.at,
+					),
 				);
 			}
 			return evaluations;

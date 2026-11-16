@@ -516,6 +516,7 @@ export type UsageAlertEvaluation = {
 	usage_alert: UsageAlertResponse;
 	usage: number;
 	period_start: number;
+	legacy_period_start: number;
 	reached: UsageAlertThreshold[];
 	blocked: boolean;
 };
