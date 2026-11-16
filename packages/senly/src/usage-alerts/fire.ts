@@ -4,7 +4,10 @@ import { EventsEnum } from "@senly/shared";
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { emitCustomerStateChanged } from "@/core/benefits/state-changed";
 import { runWithTransaction } from "@/core/context/transaction";
-import { thresholdEventKey } from "@/core/db/adapters/internal/usage-alerts";
+import {
+	legacyThresholdEventKey,
+	thresholdEventKey,
+} from "@/core/db/adapters/internal/usage-alerts";
 import { stripPrefix } from "@/core/db/utils";
 import { enqueueEmail } from "@/core/queue/queues/jobs";
 import type {
@@ -55,6 +58,19 @@ const fire = async (
 					threshold,
 				);
 				if (await internalAdapter.findEventByIdempotencyKey(idempotencyKey)) {
+					continue;
+				}
+				const legacy = await internalAdapter.findEventByIdempotencyKey(
+					legacyThresholdEventKey(
+						alert,
+						evaluation.legacy_period_start,
+						threshold,
+					),
+				);
+				if (
+					legacy?.object_id &&
+					stripPrefix(legacy.object_id) === stripPrefix(alert.id)
+				) {
 					continue;
 				}
 				const event = await internalAdapter.createEvent({

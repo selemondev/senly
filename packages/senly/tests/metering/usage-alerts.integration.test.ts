@@ -8,6 +8,7 @@ import {
 import { uuidv7 } from "uuidv7";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
+import { legacyThresholdEventKey } from "@/core/db/adapters/internal/usage-alerts";
 import { stripPrefix } from "@/core/db/utils";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 import type {
@@ -701,6 +702,56 @@ describe.skipIf(unavailable !== null)(
 				]);
 				const delivered = await deliveredThresholds(alert.id, 4);
 				expect(delivered).toHaveLength(4);
+			}, 180_000);
+
+			test("a threshold that fired under the key without the alert id does not fire again for that alert, and another alert on it still fires", async () => {
+				const clock = await app.clock(
+					"legacy alert keys",
+					new Date("2030-03-10T08:00:00Z"),
+				);
+				const customer = await buyer(clock.id);
+				const meter = await seeds.seedMeter();
+				const body: UsageAlertInput = {
+					customer_id: customer.id,
+					meter_id: meter.id,
+					limit: 10,
+					thresholds: [{ type: "PERCENT", value: 50 }],
+					channels: ["email"],
+				};
+				const fired = await createAlert(body);
+				const other = await createAlert(body);
+				const threshold = { type: "PERCENT", value: 50 } as const;
+				await app.database.internalAdapter.createEvent({
+					type: EventsEnum.METER_THRESHOLD_REACHED,
+					data: {
+						usage_alert: fired,
+						threshold,
+						usage: 5,
+						limit: 10,
+						period_start: unix("2030-03-01T00:00:00Z"),
+						blocked: false,
+					},
+					object_type: "usage_alert",
+					object_id: fired.id,
+					api_version: DEFAULT_VERSION,
+					request_id: "legacy-alert-key",
+					idempotency_key: legacyThresholdEventKey(
+						fired,
+						unix("2030-03-01T00:00:00Z"),
+						threshold,
+					),
+				});
+
+				await accepted(customer, meter, 5);
+
+				expect(await thresholdEvents(fired.id)).toHaveLength(1);
+				expect(await thresholdEvents(other.id)).toMatchObject([
+					{
+						threshold,
+						usage: 5,
+						period_start: unix("2030-03-01T00:00:00Z"),
+					},
+				]);
 			}, 180_000);
 
 			test("after a subscription renews, the cap resets and each threshold fires again with the new period start", async () => {
