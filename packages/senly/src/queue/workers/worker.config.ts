@@ -226,6 +226,7 @@ import {
 	handleSubscriptionTrialEnd,
 	markRefundInitiationExhausted,
 	markRefundResultExhausted,
+	runOnRowClock,
 	settleExhaustedInvoiceAutoCharge,
 	sweepDueRows,
 } from "./worker";
@@ -1684,67 +1685,80 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 
 		const paymentIntentId = job.data.data.payment_intent_id;
 		const jobAttempt = job.data.data.initiation_attempt;
-		const paymentError = paymentErrorFromCause(
-			job.data.data.provider,
-			err,
-			realClock.now(),
-			"payment_initiation_failed",
-		);
-
+		const { provider } = job.data.data;
 		const live = await internalAdapter.findPaymentIntentById(paymentIntentId);
-		const failed = await atomicStateChange(adapter, internalAdapter, {
-			requireTransaction: true,
-			execute: async () => {
-				if (live?.invoice_id) {
-					await internalAdapter.lockInvoiceWithOwners(live.invoice_id);
-				}
-				await internalAdapter.lockPaymentIntent(paymentIntentId);
-				const locked =
-					await internalAdapter.findPaymentIntentById(paymentIntentId);
-				if (!locked || initiationAttempt(locked) !== jobAttempt) {
-					return { paymentIntent: null, invoiceFailure: null };
-				}
-				const paymentIntent =
-					await internalAdapter.updatePaymentIntentStatusIfCurrent(
-						paymentIntentId,
-						PAYMENT_FAILED_SOURCES,
-						{
-							status: PaymentIntentStatus.FAILED,
-							last_error: paymentError,
-						},
-					);
-				const invoiceFailure = paymentIntent
-					? await recordInvoicePaymentFailure(internalAdapter, paymentIntent, {
-							apiVersion,
-							requestId: `job:${job.id}`,
-							error: { code: paymentError.code, message: paymentError.message },
-							dunning: dunningPolicyOf(deps.context),
-						})
-					: null;
-				return { paymentIntent, invoiceFailure };
-			},
-			event: ({ paymentIntent }) =>
-				paymentIntent
-					? {
-							type: EventsEnum.PAYMENT_INTENT_FAILED,
-							data: {
-								payment_intent: paymentIntent,
-								error: paymentError,
-							},
-							object_type: "payment_intent",
-							object_id: paymentIntentId,
-							api_version: apiVersion,
-							request_id: `job:${job.id}`,
-							idempotency_key: generateEventIdempotencyKey(
-								EventsEnum.PAYMENT_INTENT_FAILED,
-								paymentIntentId,
-							),
+		await runOnRowClock(
+			internalAdapter,
+			live?.test_clock_id ?? null,
+			async () => {
+				const paymentError = paymentErrorFromCause(
+					provider,
+					err,
+					now(),
+					"payment_initiation_failed",
+				);
+				const failed = await atomicStateChange(adapter, internalAdapter, {
+					requireTransaction: true,
+					execute: async () => {
+						if (live?.invoice_id) {
+							await internalAdapter.lockInvoiceWithOwners(live.invoice_id);
 						}
-					: null,
-		});
-		await runInvoicePaymentFailureEffects(
-			deps.context,
-			failed.result.invoiceFailure,
+						await internalAdapter.lockPaymentIntent(paymentIntentId);
+						const locked =
+							await internalAdapter.findPaymentIntentById(paymentIntentId);
+						if (!locked || initiationAttempt(locked) !== jobAttempt) {
+							return { paymentIntent: null, invoiceFailure: null };
+						}
+						const paymentIntent =
+							await internalAdapter.updatePaymentIntentStatusIfCurrent(
+								paymentIntentId,
+								PAYMENT_FAILED_SOURCES,
+								{
+									status: PaymentIntentStatus.FAILED,
+									last_error: paymentError,
+								},
+							);
+						const invoiceFailure = paymentIntent
+							? await recordInvoicePaymentFailure(
+									internalAdapter,
+									paymentIntent,
+									{
+										apiVersion,
+										requestId: `job:${job.id}`,
+										error: {
+											code: paymentError.code,
+											message: paymentError.message,
+										},
+										dunning: dunningPolicyOf(deps.context),
+									},
+								)
+							: null;
+						return { paymentIntent, invoiceFailure };
+					},
+					event: ({ paymentIntent }) =>
+						paymentIntent
+							? {
+									type: EventsEnum.PAYMENT_INTENT_FAILED,
+									data: {
+										payment_intent: paymentIntent,
+										error: paymentError,
+									},
+									object_type: "payment_intent",
+									object_id: paymentIntentId,
+									api_version: apiVersion,
+									request_id: `job:${job.id}`,
+									idempotency_key: generateEventIdempotencyKey(
+										EventsEnum.PAYMENT_INTENT_FAILED,
+										paymentIntentId,
+									),
+								}
+							: null,
+				});
+				await runInvoicePaymentFailureEffects(
+					deps.context,
+					failed.result.invoiceFailure,
+				);
+			},
 		);
 	});
 
