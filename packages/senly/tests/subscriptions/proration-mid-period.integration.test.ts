@@ -508,6 +508,85 @@ describe.skipIf(unavailable !== null)(
 			expect(await pending(subscription.id)).toMatchObject({ net: 0 });
 		}, 480_000);
 
+		it("refuses a refund cancel on 2 May when credit paid the whole May period, and keeps the subscription", async () => {
+			const { customer, subscription } = await withCreditLeftOnTwoMay();
+
+			const refused = await app.request<ApiFailure>(
+				"POST",
+				`/subscriptions/${subscription.id}/cancel`,
+				{ cancel_at_period_end: false, prorate: true, refund: true },
+			);
+			expect(refused.status, JSON.stringify(refused.json)).toBe(409);
+			expect(refused.json.error.code).toBe("PRORATION_REFUND_NOT_AVAILABLE");
+			expect((await getSubscription(subscription.id)).status).toBe("ACTIVE");
+			expect(await balanceOf(customer.id)).toBe(0);
+			expect(await pending(subscription.id)).toMatchObject({ net: -525_000 });
+		}, 480_000);
+
+		it("refunds the cash part of a part-credit May period on a refund cancel on 2 May and moves the rest of the unused share to the balance", async () => {
+			const pro = await price(PRO);
+			const { clock, customer, subscription } = await seed(
+				"2030-04-01T00:00:00Z",
+				2,
+				pro.id,
+			);
+			await advance(clock.id, "2030-04-16T00:00:00Z");
+			await upgradeTo(
+				subscription.id,
+				pro.id,
+				ProrationBehavior.CREATE_PRORATIONS,
+				1,
+			);
+			expect(await pending(subscription.id)).toMatchObject({ net: -75_000 });
+			await advance(clock.id, "2030-05-01T01:00:00Z");
+			const [, renewal] = await app.waitFor(
+				() => invoicesFor(subscription.id),
+				(rows) => rows.length === 2 && rows[1]!.status === "PAID",
+			);
+			expect(renewal).toMatchObject({ total: 75_000, amount_paid: 75_000 });
+			await advance(clock.id, "2030-05-02T00:00:00Z");
+
+			const canceled = await app.request<{
+				proration_refund: { amount: number } | null;
+			}>("POST", `/subscriptions/${subscription.id}/cancel`, {
+				cancel_at_period_end: false,
+				prorate: true,
+				refund: true,
+			});
+			expect(canceled.status, JSON.stringify(canceled.json)).toBe(200);
+
+			const unusedPeriod = Number((2n * BigInt(PRO) * 30n + 31n) / (2n * 31n));
+			expect(canceled.json.proration_refund?.amount).toBe(75_000);
+			expect(await balanceOf(customer.id)).toBe(unusedPeriod - 75_000);
+		}, 480_000);
+
+		it("bills nothing for the rest of April on a Basic to Pro change on 11 Apr with proration NONE and renews at KES 1,500", async () => {
+			const basic = await price(BASIC);
+			const pro = await price(PRO);
+			const { clock, subscription } = await seed(
+				"2030-04-01T00:00:00Z",
+				1,
+				basic.id,
+			);
+			await advance(clock.id, "2030-04-11T00:00:00Z");
+
+			const changed = await upgradeTo(
+				subscription.id,
+				pro.id,
+				ProrationBehavior.NONE,
+			);
+			expect(changed.status, JSON.stringify(changed.json)).toBe(200);
+			expect(await pending(subscription.id)).toMatchObject({ net: 0 });
+			expect(await invoicesFor(subscription.id)).toHaveLength(1);
+
+			await advance(clock.id, "2030-05-01T01:00:00Z");
+			const invoices = await app.waitFor(
+				() => invoicesFor(subscription.id),
+				(rows) => rows.length === 2 && rows[1]!.status === "PAID",
+			);
+			expect(invoices[1]).toMatchObject({ total: PRO, amount_paid: PRO });
+		}, 240_000);
+
 		it("refuses a seat increase whose proration is above KES 250,000 with PAYMENT_AMOUNT_EXCEEDS_LIMIT and keeps the seat count", async () => {
 			const pro = await price(PRO);
 			const { clock, subscription } = await seed(
