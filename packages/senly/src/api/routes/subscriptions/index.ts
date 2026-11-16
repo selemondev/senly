@@ -12,6 +12,7 @@ import {
 	PaymentIntentStatus,
 	SubscriptionStatus,
 } from "@senly/shared";
+import type { Job } from "bullmq";
 
 import {
 	commonHeaders,
@@ -103,6 +104,7 @@ import {
 	enqueueRefundInitiation,
 	scheduleSubscriptionRenewal,
 } from "@/core/queue/queues/jobs";
+import { handleSubscriptionTrialEnd } from "@/core/queue/workers/worker";
 import type {
 	DiscountResponse,
 	EventResponse,
@@ -143,7 +145,10 @@ import type { RecordedScheduleChange } from "@/core/subscriptions/schedule-event
 import { cancelPendingSubscriptionSchedule } from "@/core/subscriptions/schedule-events";
 import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
 import type { PaymentContext } from "@/core/types/context";
-import type { InternalQueues } from "@/core/types/queues.interface";
+import type {
+	InternalQueues,
+	SubscriptionJobData,
+} from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
 import { getAuditIpAddress } from "@/core/utils/request-ip";
 import { longestTrialPeriodDays } from "@/core/utils/trial";
@@ -1580,7 +1585,7 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 												{ type: "string", enum: ["now"] },
 											],
 											description:
-												'Moves the trial end of a TRIALING subscription to this Unix timestamp in seconds, or ends the trial within a minute with "now".',
+												'Moves the trial end of a TRIALING subscription to this Unix timestamp in seconds. "now" ends the trial before the response, which shows the subscription in its post-trial status with the first invoice already created.',
 										},
 										trial_settings: trialSettingsOpenApi,
 										apply_at: {
@@ -2089,6 +2094,8 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 						const periodQueues = switchesInterval
 							? requireSubscriptionQueues(ctx)
 							: null;
+						const trialEndQueues =
+							trial_end === "now" ? requireSubscriptionQueues(ctx) : null;
 						const { result: subscription, event } = await atomicStateChange(
 							ctx.context.adapter,
 							ctx.context.internalAdapter,
@@ -2333,6 +2340,29 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 									},
 								);
 							}
+						}
+
+						if (trialEndQueues) {
+							await handleSubscriptionTrialEnd(
+								ctx.context,
+								// SAFETY: the handler reads only `id` and `data` from the job.
+								{
+									id: ctx.context.requestId,
+									data: {
+										type: "trial_end",
+										data: { subscription_id: subscription.id },
+									},
+								} as Job<SubscriptionJobData>,
+								ctx.context.internalAdapter,
+								trialEndQueues,
+								ctx.context.adapter,
+								ctx.context.version,
+							);
+							const converted =
+								await ctx.context.internalAdapter.findSubscriptionById(
+									subscription.id,
+								);
+							return ctx.json(converted ?? subscription, { status: 200 });
 						}
 
 						return ctx.json(subscription, { status: 200 });
