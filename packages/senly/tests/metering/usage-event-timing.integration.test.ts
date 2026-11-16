@@ -535,7 +535,7 @@ describe.skipIf(unavailable !== null)(
 				expect(await alertEvents(second.id)).toHaveLength(1);
 			}, 120_000);
 
-			it.fails("a customer-level alert for a customer in Nairobi counts an event at 1 Feb 01:00 Nairobi time in February", async () => {
+			it("a customer-level alert for a customer in Nairobi counts an event at 1 Feb 01:00 Nairobi time in February", async () => {
 				const clockId = await flows.makeClock(new Date("2030-02-01T00:00:00Z"));
 				const customer = await flows.makeCustomer(clockId, "Africa/Nairobi");
 				const meter = await seeds.seedMeter();
@@ -554,6 +554,27 @@ describe.skipIf(unavailable !== null)(
 				expect(sent.status, JSON.stringify(sent.json)).toBe(201);
 				const [fired] = await alertEvents(alert.id);
 				expect(fired?.period_start).toBe(unix("2030-01-31T21:00:00Z"));
+			}, 120_000);
+
+			it("a customer-level alert for a customer with no time zone counts an event at 31 Jan 22:00 UTC in January", async () => {
+				const clockId = await flows.makeClock(new Date("2030-02-01T00:00:00Z"));
+				const customer = await flows.makeCustomer(clockId);
+				const meter = await seeds.seedMeter();
+				const alert = await createAlert({
+					customer_id: customer.id,
+					meter_id: meter.id,
+					limit: 10,
+					thresholds: [{ type: "PERCENT", value: 50 }],
+					channels: ["email"],
+				});
+
+				const sent = await sendEvent({ customer, meter }, 5, {
+					timestamp: "2030-01-31T22:00:00Z",
+				});
+
+				expect(sent.status, JSON.stringify(sent.json)).toBe(201);
+				const [fired] = await alertEvents(alert.id);
+				expect(fired?.period_start).toBe(unix("2030-01-01T00:00:00Z"));
 			}, 120_000);
 		});
 
