@@ -543,6 +543,9 @@ function methodIcon(method: CheckoutPaymentMethod): VNodeChild {
 }
 
 function methodLogos(method: CheckoutPaymentMethod) {
+	if (method.id === selectedMethod.value.id && selectedNetwork.value?.logo) {
+		return [selectedNetwork.value];
+	}
 	return method.networks?.filter((option) => option.logo) ?? [];
 }
 

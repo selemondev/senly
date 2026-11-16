@@ -1142,7 +1142,10 @@ export function Checkout({
 											method.icon ??
 											(method.kind === "mobile-money" ? <PhoneIcon /> : null);
 										const logos =
-											method.networks?.filter((option) => option.logo) ?? [];
+											selected && selectedNetwork?.logo
+												? [selectedNetwork]
+												: (method.networks?.filter((option) => option.logo) ??
+													[]);
 										return (
 											<div
 												key={method.id}

@@ -817,7 +817,10 @@
 							>{#each methods as method (method.id)}
 								{@const selected = method.id === selectedMethod.id}
 								{@const icon = method.icon ?? (method.kind === "mobile-money" ? phoneIcon : null)}
-								{@const logos = method.networks?.filter((option) => option.logo) ?? []}
+								{@const logos =
+									selected && selectedNetwork?.logo
+										? [selectedNetwork]
+										: (method.networks?.filter((option) => option.logo) ?? [])}
 								<div class="senly-checkout__method" data-selected={selected ? "" : undefined}
 									><label class="senly-checkout__method-header"
 										><input
