@@ -37,10 +37,7 @@ import { subscriptionsSearchSchema } from "./routes/subscriptions/search";
 import { testClocksSearchSchema } from "./routes/test-clocks/search";
 import { transactionsSearchSchema } from "./routes/transactions/search";
 import { usageEventsSearchSchema } from "./routes/usage-events/search";
-import {
-	endpointDeliveriesSearchSchema,
-	webhooksSearchSchema,
-} from "./routes/webhooks/search";
+import { webhooksSearchSchema } from "./routes/webhooks/search";
 import { NotFoundPage } from "./shell/not-found";
 import { RouteError } from "./shell/route-error";
 
@@ -590,8 +587,6 @@ const webhooksListRoute = createRoute({
 const webhookDetailRoute = createRoute({
 	getParentRoute: () => webhooksRoute,
 	path: "$id",
-	validateSearch: (input: Record<string, unknown>) =>
-		endpointDeliveriesSearchSchema.parse(input),
 	component: lazyRoute(
 		() => import("./router-domain.lazy"),
 		"WebhookEndpointDetailPage",

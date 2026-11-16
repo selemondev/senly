@@ -3,7 +3,6 @@ import * as z from "zod";
 import {
 	DOMAIN_LIST_LIMIT_DEFAULT,
 	deliveryStatusSchema,
-	webhookDeliveryIdSchema,
 	webhookEndpointIdSchema,
 } from "../../../../src/lanes/domain/contract";
 import type {
@@ -82,39 +81,4 @@ export const hostOf = (url: string): string => {
 	} catch {
 		return url;
 	}
-};
-
-export const DELIVERIES_LIMIT = 25;
-
-export const endpointDeliveriesSearchSchema = z.object({
-	deliveriesCursor: webhookDeliveryIdSchema.optional().catch(undefined),
-	deliveriesDirection: z.enum(["newer", "older"]).optional().catch(undefined),
-	deliveriesStatus: deliveryStatusSchema.optional().catch(undefined),
-});
-
-export type EndpointDeliveriesSearch = z.infer<
-	typeof endpointDeliveriesSearchSchema
->;
-
-export const initialEndpointDeliveriesSearch: EndpointDeliveriesSearch = {};
-
-export const deliveryQueryFromEndpointSearch = (
-	endpointId: string,
-	search: EndpointDeliveriesSearch,
-): DeliveryListQueryInput => {
-	const query: DeliveryListQueryInput = {
-		endpointId,
-		limit: DELIVERIES_LIMIT,
-	};
-	if (search.deliveriesStatus !== undefined) {
-		query.status = search.deliveriesStatus;
-	}
-	if (search.deliveriesCursor !== undefined) {
-		if (search.deliveriesDirection === "newer") {
-			query.endingBefore = search.deliveriesCursor;
-		} else {
-			query.startingAfter = search.deliveriesCursor;
-		}
-	}
-	return query;
 };

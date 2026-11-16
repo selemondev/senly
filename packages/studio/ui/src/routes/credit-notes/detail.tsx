@@ -8,7 +8,6 @@ import { DetailActions } from "../../components/detail-actions";
 import type { DetailMenuItem } from "../../components/detail-actions";
 import { timeValue } from "../../components/detail-fields";
 import {
-	ActivityCard,
 	KeyFacts,
 	MetadataCard,
 	RawDataCard,
@@ -29,9 +28,10 @@ import {
 	openInDatabaseMenuItem,
 	useOpenInDatabaseAction,
 } from "../../components/open-in-database";
+import { EVENT_TABLE_COLUMNS } from "../../components/related-cards";
+import { RelatedPagedTable } from "../../components/related-table";
 import { StatusBadge } from "../../components/status-badge";
-import { eventActivityRow } from "../../lib/detail-activity";
-import { physicalId, READ_ONLY_REASON } from "../../lib/detail-copy";
+import { READ_ONLY_REASON } from "../../lib/detail-copy";
 import {
 	formatMoney,
 	REFUND_STATUS_TONES,
@@ -41,7 +41,6 @@ import { sentenceCase } from "../../lib/domain-labels";
 import { useCreditNote, useDownloadCreditNotePdf } from "../../lib/queries";
 import { useConnection } from "../../shell/connection";
 import { useDomainClient } from "../customers/client";
-import { initialEventsSearch } from "../events/search";
 import {
 	CREDIT_NOTE_OUTCOME_LABELS,
 	CREDIT_NOTE_REASON_LABELS,
@@ -61,7 +60,9 @@ const TABLE = "credit_notes";
 const SKELETON: ReadonlyArray<SkeletonCard> = [
 	{ kind: "fields", title: "Details", count: 8 },
 	{ kind: "table", title: "Lines", rows: 2 },
-	{ kind: "table", title: "Activity", rows: 3 },
+	{ kind: "table", title: "Events", rows: 3 },
+	{ kind: "json", title: "Metadata" },
+	{ kind: "json", title: "Raw data" },
 ];
 
 type LineRow = CreditNoteLine & { id: string; currency: string };
@@ -134,7 +135,7 @@ export const CreditNoteDetailPage = (): ReactElement => {
 		return <DetailSkeleton back={back} cards={SKELETON} />;
 	}
 
-	const { creditNote, refund, timeline, testClock, raw } = detail.data;
+	const { creditNote, refund, testClock, raw } = detail.data;
 	const amount = creditNoteAmount(creditNote);
 	const readOnly = handshake.readOnly ? READ_ONLY_REASON : null;
 	const menu: DetailMenuItem[] = [openInDatabaseMenuItem({ table: TABLE, id })];
@@ -293,7 +294,6 @@ export const CreditNoteDetailPage = (): ReactElement => {
 					},
 					{
 						label: "Memo",
-						span: "full",
 						value: creditNote.memo,
 						hideWhenNull: true,
 					},
@@ -304,23 +304,15 @@ export const CreditNoteDetailPage = (): ReactElement => {
 				title="Lines"
 				columns={LINE_COLUMNS}
 				rows={lineRows}
-				empty={`Credits ${amount} on the invoice as a whole.`}
+				empty="No lines."
 			/>
 
-			<ActivityCard
-				record="credit note"
-				rows={timeline.map((event) => eventActivityRow(event))}
-				viewAll={{
-					link: {
-						to: "/events",
-						search: {
-							...initialEventsSearch,
-							objectType: "credit_note",
-							objectId: physicalId(creditNote.id),
-						},
-					},
-					subject: "timeline events",
-				}}
+			<RelatedPagedTable
+				relation="credit-notes.events"
+				parentId={creditNote.id}
+				title="Events"
+				noun="events"
+				columns={EVENT_TABLE_COLUMNS}
 			/>
 
 			<MetadataCard metadata={creditNote.metadata} />

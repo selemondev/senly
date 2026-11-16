@@ -37,8 +37,7 @@ import { useConnection } from "../../shell/connection";
 import { useDomainClient } from "../customers/client";
 import { ReceiptCreditCard } from "./credit";
 import { ReceiptMatchBadge } from "./list";
-import { receiptMatchExplanation, withDarajaField } from "./match";
-import { initialReceiptsSearch } from "./search";
+import { initialReceiptsSearch, RECEIPT_MATCH_REASON_LABELS } from "./search";
 
 import "./receipts.css";
 
@@ -50,7 +49,7 @@ const TABLE = "payment_receipts";
 
 const SKELETON: ReadonlyArray<SkeletonCard> = [
 	{ kind: "fields", title: "Paybill payment", count: 8 },
-	{ kind: "fields", title: "How it matched", count: 1 },
+	{ kind: "fields", title: "Match", count: 2 },
 	{ kind: "fields", title: "Payer", count: 3 },
 	{ kind: "fields", title: "Matched to", count: 3 },
 	{ kind: "json", title: "Raw data" },
@@ -112,7 +111,6 @@ export const ReceiptDetailPage = (): ReactElement => {
 	const amount = formatMoney(receipt.amount, receipt.currency);
 	const { customerId, invoiceId, paymentIntentId, transactionId, callbackId } =
 		receipt;
-	const explanation = receiptMatchExplanation(receipt);
 	const open = receipt.match === "unmatched" || receipt.match === "unverified";
 
 	return (
@@ -150,9 +148,9 @@ export const ReceiptDetailPage = (): ReactElement => {
 							: "No invoice matched this payment"
 					}
 				>
-					{receipt.match === "unverified"
-						? "Safaricom has not confirmed this payment. Senly applies it after confirmation."
-						: "Credit the payment below to apply it to an invoice or keep it as customer balance."}
+					{receipt.matchReason === null
+						? null
+						: RECEIPT_MATCH_REASON_LABELS[receipt.matchReason]}
 				</AttentionBanner>
 			) : null}
 
@@ -160,13 +158,13 @@ export const ReceiptDetailPage = (): ReactElement => {
 				title="Paybill payment"
 				facts={[
 					{
-						label: withDarajaField(DETAIL_LABELS.mpesaReceipt, "receiptNumber"),
+						label: DETAIL_LABELS.mpesaReceipt,
 						value: receipt.receiptNumber,
 						mono: true,
 						hideWhenNull: true,
 					},
 					{
-						label: withDarajaField("Account number", "accountReference"),
+						label: "Account number",
 						value: receipt.accountReference,
 						title: receipt.accountReference,
 						mono: true,
@@ -174,7 +172,7 @@ export const ReceiptDetailPage = (): ReactElement => {
 						hideWhenNull: true,
 					},
 					{
-						label: withDarajaField("Shortcode", "paybill"),
+						label: "Shortcode",
 						value: receipt.paybill,
 						mono: true,
 						hideWhenNull: true,
@@ -191,14 +189,14 @@ export const ReceiptDetailPage = (): ReactElement => {
 						),
 					},
 					{
-						label: withDarajaField("M-PESA time", "providerTime"),
+						label: "M-PESA time",
 						value: formatProviderTime(receipt.providerTime),
 						title: receipt.providerTime,
 						mono: true,
 						hideWhenNull: true,
 					},
 					{
-						label: withDarajaField("Balance after", "balanceAfter"),
+						label: "Balance after",
 						value:
 							receipt.balanceAfter === null
 								? null
@@ -208,7 +206,7 @@ export const ReceiptDetailPage = (): ReactElement => {
 						hideWhenNull: true,
 					},
 					{
-						label: withDarajaField("External reference", "externalReference"),
+						label: "External reference",
 						value: receipt.externalReference,
 						title: receipt.externalReference ?? undefined,
 						mono: true,
@@ -216,7 +214,7 @@ export const ReceiptDetailPage = (): ReactElement => {
 						hideWhenNull: true,
 					},
 					{
-						label: withDarajaField("Receiver reference", "receiverReference"),
+						label: "Receiver reference",
 						value: receipt.receiverReference,
 						title: receipt.receiverReference ?? undefined,
 						mono: true,
@@ -238,14 +236,19 @@ export const ReceiptDetailPage = (): ReactElement => {
 			/>
 
 			<Card className="domain-card">
-				<h2 className="domain-card__title">How it matched</h2>
+				<h2 className="domain-card__title">Match</h2>
 				<FieldGrid>
-					<Field label="Match" value={explanation.headline} span="full" />
 					<Field
-						label="Tried"
-						value={explanation.tried}
-						span="full"
-						hideWhenNull
+						label="Result"
+						value={<ReceiptMatchBadge match={receipt.match} />}
+					/>
+					<Field
+						label="Reason"
+						value={
+							receipt.matchReason === null
+								? null
+								: RECEIPT_MATCH_REASON_LABELS[receipt.matchReason]
+						}
 					/>
 				</FieldGrid>
 			</Card>
@@ -253,23 +256,15 @@ export const ReceiptDetailPage = (): ReactElement => {
 			<Card className="domain-card">
 				<h2 className="domain-card__title">Payer</h2>
 				<FieldGrid>
+					<Field label={"Name"} value={receipt.payerName} />
 					<Field
-						label={withDarajaField("Name", "name")}
-						value={receipt.payerName}
-					/>
-					<Field
-						label={withDarajaField(DETAIL_LABELS.phone, "phone")}
+						label={DETAIL_LABELS.phone}
 						mono
 						value={
 							receipt.payerPhoneMasked ? (
 								<>
 									{receipt.payerPhone}
-									<span
-										className="domain-note"
-										title="M-PESA hid part of this phone number"
-									>
-										Masked
-									</span>
+									<span className="domain-note">Masked</span>
 								</>
 							) : (
 								receipt.payerPhone

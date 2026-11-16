@@ -152,7 +152,9 @@ const ObjectCell = ({
 	}
 };
 
-const CALLBACK_COLUMNS: ReadonlyArray<DomainColumn<ProviderCallbackListRow>> = [
+export const CALLBACK_COLUMNS: ReadonlyArray<
+	DomainColumn<ProviderCallbackListRow>
+> = [
 	{
 		id: "received",
 		header: "Received",

@@ -114,7 +114,7 @@ export const activityEmptyText = (
 	filter: ActivityFilter,
 ): string =>
 	filter === "all"
-		? `Nothing has happened to this ${record} yet. Events, callbacks, jobs and webhook deliveries appear here as they occur.`
+		? `No activity for this ${record} yet.`
 		: `No ${ACTIVITY_FILTER_LABELS[filter].toLowerCase()} for this ${record} yet.`;
 
 export type EventActivitySource = {

@@ -35,6 +35,8 @@ const SUMMARY = {
 	description: "Monthly API credits",
 	productCount: 1,
 	grantedCount: 2,
+	revokedCount: 1,
+	configuration: null,
 	createdAt: "2026-09-01T09:30:00.000Z",
 };
 
@@ -51,6 +53,7 @@ const GRANT = {
 	fulfillmentStatus: null,
 	grantedAt: "2026-09-02T08:00:00.000Z",
 	revokedAt: null,
+	error: null,
 	createdAt: "2026-09-02T08:00:00.000Z",
 };
 
@@ -112,6 +115,7 @@ const GRANT_DETAIL = {
 			createdAt: "2026-09-02T08:00:00.000Z",
 		},
 	],
+	chain: { product: null, subscription: null, paymentIntent: null },
 	events: [
 		{
 			...EVENT,

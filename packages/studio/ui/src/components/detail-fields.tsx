@@ -27,7 +27,6 @@ export type FieldProps = {
 	mono?: boolean;
 	truncate?: boolean;
 	title?: string | undefined;
-	span?: "full";
 	hideWhenNull?: boolean;
 };
 
@@ -37,7 +36,6 @@ export const Field = ({
 	mono = false,
 	truncate = false,
 	title,
-	span,
 	hideWhenNull = false,
 }: FieldProps): ReactElement | null => {
 	const empty = value === null || value === undefined || value === "";
@@ -47,11 +45,7 @@ export const Field = ({
 	if (!empty && mono) classes.push("domain-field__value--mono");
 	if (!empty && truncate) classes.push("domain-field__value--truncate");
 	return (
-		<div
-			className={
-				span === "full" ? "domain-field domain-field--full" : "domain-field"
-			}
-		>
+		<div className="domain-field">
 			<span className="domain-field__label">{label}</span>
 			<div
 				className={classes.join(" ")}

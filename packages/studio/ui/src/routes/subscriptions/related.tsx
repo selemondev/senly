@@ -2,9 +2,7 @@ import { Card } from "@senly/ui/card";
 import { Link } from "@tanstack/react-router";
 import type { ReactElement } from "react";
 
-import { DETAIL_RELATED_LIMIT } from "../../../../src/lanes/domain/contract";
 import type {
-	BenefitGrantSummary,
 	DiscountSummary,
 	PendingSubscriptionChange,
 	SubscriptionFull,
@@ -12,13 +10,17 @@ import type {
 	SubscriptionPastDue,
 	SubscriptionUpcomingInvoice,
 } from "../../../../src/lanes/domain/contract";
+import type { RelatedRow } from "../../../../src/lanes/domain/related/contract";
+import { EmptyCell, TextCell } from "../../components/cells";
+import { Field, FieldGrid } from "../../components/detail-fields";
 import { RelatedRecords } from "../../components/detail-layout";
 import type { DomainColumn } from "../../components/domain-columns";
 import { RelatedTable } from "../../components/related-cards";
+import { withIdColumn, withSortKeys } from "../../components/related-columns";
 import { TimeCell } from "../../components/time-cell";
-import { formatDate, formatMoney, shortId } from "../../lib/domain-format";
-import type { StatusTone } from "../../lib/domain-format";
+import { formatMoney } from "../../lib/domain-format";
 import {
+	BENEFIT_GRANT_STATUS_LABELS,
 	BenefitDeliveryBadge,
 	BenefitGrantStatusBadge,
 } from "../benefits/state";
@@ -29,7 +31,7 @@ import { cancelsAtPeriodEnd } from "./actions";
 
 const COUNT = new Intl.NumberFormat();
 
-type Step = { key: string; at: string | null; label: string };
+type Step = { key: string; at: string | null; label: string; detail?: string };
 
 const nextSteps = ({
 	subscription,
@@ -49,7 +51,8 @@ const nextSteps = ({
 			steps.push({
 				key: "prompt",
 				at: collection.nextPromptAt,
-				label: `M-PESA prompt for invoice ${pastDue.invoiceNumber}, attempt ${attemptOf(
+				label: "Next M-PESA prompt",
+				detail: `Invoice ${pastDue.invoiceNumber} · attempt ${attemptOf(
 					nextAttempt(collection),
 					collection.maxAttempts,
 				)}`,
@@ -59,49 +62,43 @@ const nextSteps = ({
 			steps.push({
 				key: "unpaid",
 				at: collection.endsUnpaidBy,
-				label: `Collection stops and invoice ${pastDue.invoiceNumber} ends unpaid`,
+				label: "Collection stops",
+				detail: `Invoice ${pastDue.invoiceNumber}`,
 			});
 		}
 	}
 	if (subscription.status === "PAUSED") {
-		steps.push({
-			key: "resume",
-			at: subscription.resumesAt,
-			label:
-				subscription.resumesAt === null
-					? "Stays paused until resumed"
-					: "Subscription resumes",
-		});
+		steps.push({ key: "resume", at: subscription.resumesAt, label: "Resumes" });
 	}
 	if (cancelsAtPeriodEnd(subscription)) {
 		steps.push({
 			key: "ends",
 			at: subscription.currentPeriodEnd,
-			label: "Subscription ends; no further invoices",
+			label: "Ends",
 		});
 	} else if (upcoming !== null) {
 		steps.push({
 			key: "upcoming",
 			at: upcoming.at,
-			label:
-				upcoming.reason === "trial_end"
-					? "Trial ends and the first invoice is created"
-					: "Period renews and the next invoice is created",
+			label: upcoming.reason === "trial_end" ? "Trial ends" : "Period renews",
 		});
 	}
 	if (pendingChange !== null) {
+		const target = pendingChange.phases
+			.at(-1)
+			?.items.map(
+				(item) => `${item.productName} × ${COUNT.format(item.quantity)}`,
+			)
+			.join(", ");
 		steps.push({
 			key: "change",
 			at: pendingChange.nextPhaseAt,
-			label: "Scheduled plan change takes effect",
+			label: "Plan change",
+			...(target === undefined || target === "" ? {} : { detail: target }),
 		});
 	}
 	if (subscription.endedAt !== null) {
-		steps.push({
-			key: "ended",
-			at: subscription.endedAt,
-			label: "Subscription ended; no further invoices",
-		});
+		steps.push({ key: "ended", at: subscription.endedAt, label: "Ended" });
 	}
 	return steps.sort((a, b) =>
 		a.at === null ? 1 : b.at === null ? -1 : a.at.localeCompare(b.at),
@@ -118,25 +115,31 @@ export const SubscriptionNextCard = (props: {
 	const zone = props.subscription.billingTimeZone;
 	return (
 		<Card className="domain-card">
-			<h2 className="domain-card__title">What happens next</h2>
+			<h2 className="domain-card__title">Schedule</h2>
 			{steps.length === 0 ? (
-				<p className="domain-related__empty">
-					Nothing is scheduled for this subscription.
-				</p>
+				<p className="domain-related__empty">Nothing scheduled.</p>
 			) : (
-				<ol className="domain-field__list">
+				<FieldGrid>
 					{steps.map((step) => (
-						<li key={step.key}>
-							{step.at === null ? null : (
-								<>
-									<ZonedTime iso={step.at} zone={zone} />
-									{" · "}
-								</>
-							)}
-							{step.label}
-						</li>
+						<Field
+							key={step.key}
+							label={step.label}
+							value={
+								step.at === null && step.detail === undefined ? null : (
+									<>
+										{step.at === null ? null : (
+											<ZonedTime iso={step.at} zone={zone} />
+										)}
+										{step.at === null || step.detail === undefined
+											? null
+											: " · "}
+										{step.detail}
+									</>
+								)
+							}
+						/>
 					))}
-				</ol>
+				</FieldGrid>
 			)}
 		</Card>
 	);
@@ -211,15 +214,12 @@ export const SubscriptionUpcomingCard = ({
 	return (
 		<Card className="domain-card">
 			<h2 className="domain-card__title">Upcoming invoice</h2>
-			<p className="domain-related__summary">
-				{upcoming.reason === "trial_end"
-					? "First invoice, created when the trial ends on "
-					: "Next invoice, created on "}
-				<ZonedTime iso={upcoming.at} zone={zone} />
-				{
-					". Amounts use stored prices and quantities, before discounts and VAT."
-				}
-			</p>
+			<FieldGrid>
+				<Field
+					label="Invoice date"
+					value={<ZonedTime iso={upcoming.at} zone={zone} />}
+				/>
+			</FieldGrid>
 			<RelatedTable
 				label="Upcoming invoice lines"
 				columns={UPCOMING_COLUMNS}
@@ -386,36 +386,21 @@ export const SubscriptionDiscountsCard = ({
 	/>
 );
 
-const GRANT_COLUMNS: ReadonlyArray<DomainColumn<BenefitGrantSummary>> = [
-	{
-		id: "id",
-		header: "Grant",
-		kind: "id",
-		priority: 1,
-		cell: (grant) => (
-			<Link
-				to="/benefit-grants/$id"
-				params={{ id: grant.id }}
-				className="domain-row-link"
-				title={grant.id}
-			>
-				<span className="domain-row-link__id" translate="no">
-					{shortId(grant.id)}
-				</span>
-			</Link>
-		),
-	},
+const GRANT_COLUMNS: ReadonlyArray<
+	DomainColumn<RelatedRow<"subscriptions.benefit-grants">>
+> = [
 	{
 		id: "benefit",
 		header: "Benefit",
 		kind: "text",
 		priority: 1,
+		required: true,
+		title: (grant) => grant.benefitName,
 		cell: (grant) => (
 			<Link
-				to="/benefits/$id"
-				params={{ id: grant.benefitId }}
-				className="domain-field__link"
-				title={grant.benefitId}
+				to="/benefit-grants/$id"
+				params={{ id: grant.id }}
+				className="domain-row-link"
 			>
 				<span className="domain-cell__clip">{grant.benefitName}</span>
 			</Link>
@@ -435,7 +420,7 @@ const GRANT_COLUMNS: ReadonlyArray<DomainColumn<BenefitGrantSummary>> = [
 		priority: 2,
 		cell: (grant) =>
 			grant.fulfillmentStatus === null ? (
-				<span className="domain-cell--muted">—</span>
+				<EmptyCell />
 			) : (
 				<BenefitDeliveryBadge status={grant.fulfillmentStatus} />
 			),
@@ -445,89 +430,44 @@ const GRANT_COLUMNS: ReadonlyArray<DomainColumn<BenefitGrantSummary>> = [
 		header: "Granted at",
 		kind: "datetime",
 		priority: 3,
-		cell: (grant) =>
-			grant.grantedAt === null ? (
-				<span className="domain-cell--muted">—</span>
-			) : (
-				<TimeCell iso={grant.grantedAt} />
-			),
+		cell: (grant) => <TimeCell iso={grant.grantedAt} />,
+	},
+	{
+		id: "revoked",
+		header: "Revoked at",
+		kind: "datetime",
+		priority: 3,
+		hiddenByDefault: true,
+		cell: (grant) => <TimeCell iso={grant.revokedAt} />,
+	},
+	{
+		id: "error",
+		header: "Error",
+		kind: "text",
+		priority: 3,
+		hiddenByDefault: true,
+		title: (grant) => grant.error ?? undefined,
+		cell: (grant) => <TextCell value={grant.error} clip />,
+	},
+	{
+		id: "created",
+		header: "Created",
+		kind: "datetime",
+		priority: 3,
+		hiddenByDefault: true,
+		cell: (grant) => <TimeCell iso={grant.createdAt} />,
 	},
 ];
 
-export const SubscriptionBenefitGrantsCard = ({
-	grants,
-}: {
-	grants: ReadonlyArray<BenefitGrantSummary>;
-}): ReactElement => (
-	<RelatedRecords
-		title="Benefit grants"
-		columns={GRANT_COLUMNS}
-		rows={grants}
-		limit={DETAIL_RELATED_LIMIT}
-		empty="No benefits were granted by this subscription yet."
-	/>
+export const SUBSCRIPTION_BENEFIT_GRANT_COLUMNS = withIdColumn(
+	withSortKeys(GRANT_COLUMNS, {
+		status: "status",
+		granted: "grantedAt",
+		created: "created",
+	}),
+	(grant) => grant.id,
 );
 
-export const subscriptionStatusReason = (
-	subscription: SubscriptionFull,
-	pastDue: SubscriptionPastDue | null,
-): { text: string; tone: StatusTone } | null => {
-	const zone = subscription.billingTimeZone;
-	switch (subscription.status) {
-		case "ACTIVE":
-			return subscription.currentPeriodEnd === null
-				? null
-				: {
-						text: cancelsAtPeriodEnd(subscription)
-							? `Ends ${formatDate(subscription.currentPeriodEnd, zone)}; no further invoices.`
-							: `Renews ${formatDate(subscription.currentPeriodEnd, zone)}.`,
-						tone: "neutral",
-					};
-		case "TRIALING":
-			return subscription.trialEnd === null
-				? null
-				: {
-						text: `Trial ends ${formatDate(subscription.trialEnd, zone)}; the first invoice follows.`,
-						tone: "info",
-					};
-		case "PAST_DUE":
-			return {
-				text:
-					pastDue === null
-						? "Latest invoice is unpaid."
-						: `Invoice ${pastDue.invoiceNumber} is unpaid.`,
-				tone: "warning",
-			};
-		case "PAUSED":
-			return {
-				text:
-					subscription.resumesAt === null
-						? "Paused until resumed."
-						: `Paused; resumes ${formatDate(subscription.resumesAt, zone)}.`,
-				tone: "neutral",
-			};
-		case "CANCELED":
-			return {
-				text:
-					subscription.endedAt === null
-						? "Canceled."
-						: `Canceled ${formatDate(subscription.endedAt, zone)}.`,
-				tone: "neutral",
-			};
-		case "UNPAID":
-			return {
-				text: "Collection stopped with an invoice unpaid.",
-				tone: "negative",
-			};
-		case "INCOMPLETE":
-			return {
-				text: "Waiting for the first payment.",
-				tone: "warning",
-			};
-		case "INCOMPLETE_EXPIRED":
-			return {
-				text: "The first payment never arrived.",
-				tone: "neutral",
-			};
-	}
+export const BENEFIT_GRANT_FILTER_LABELS = {
+	status: BENEFIT_GRANT_STATUS_LABELS,
 };

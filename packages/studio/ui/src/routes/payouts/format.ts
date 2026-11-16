@@ -34,36 +34,10 @@ export const payoutFloatOf = (
 	snapshot.accounts.find((account) => account.name === PAYOUT_FLOAT_ACCOUNT) ??
 	null;
 
-const RECONCILIATION_REASON_COPY: Record<string, string> = {
-	payout_result_not_received:
-		"M-PESA has not reported the final result of this payout.",
-	payout_succeeded_after_cancel:
-		"M-PESA paid this payout after it was canceled. Check the receipt in the M-PESA portal before paying this customer again.",
-	payout_amount_mismatch:
-		"M-PESA reported a different amount than this payout. Compare the receipt in the M-PESA portal with the amount above.",
-	payout_result_unapplied:
-		"M-PESA reported a result that could not be applied to this payout. Check the receipt in the M-PESA portal.",
-};
-
-const RECONCILIATION_FALLBACK_COPY =
-	"This payout needs review before its status can be trusted. Check the receipt in the M-PESA portal.";
-
-const OUTCOME_UNKNOWN_COPY =
-	"M-PESA may or may not have received this payout request. Check the M-PESA portal for a receipt before paying this customer again.";
-
-export const payoutNoticeCopy = (
-	notice: PayoutNotice,
-): { title: string; body: string } =>
+export const payoutNoticeTitle = (notice: PayoutNotice): string =>
 	notice.kind === "outcome_unknown"
-		? { title: "Outcome unknown", body: OUTCOME_UNKNOWN_COPY }
-		: {
-				title: "Reconciliation pending",
-				body:
-					(notice.reason === null
-						? undefined
-						: RECONCILIATION_REASON_COPY[notice.reason]) ??
-					RECONCILIATION_FALLBACK_COPY,
-			};
+		? "Outcome unknown"
+		: "Reconciliation pending";
 
 export type PayoutTimelineEntry = {
 	id: "created" | "succeeded" | "failed" | "canceled";

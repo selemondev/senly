@@ -49,6 +49,9 @@ const EVENT = {
 	properties: { quantity: 3 },
 	timestamp: "2026-09-12T08:00:00.000Z",
 	createdAt: "2026-09-12T08:00:01.000Z",
+	idempotencyKey: "idem_amina_1",
+	status: "accepted",
+	meters: [{ id: METER, name: "API calls", active: true }],
 };
 const USAGE = {
 	meterId: METER,

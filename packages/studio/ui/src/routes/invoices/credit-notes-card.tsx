@@ -1,9 +1,7 @@
 import { Button } from "@senly/ui/button";
-import { Card } from "@senly/ui/card";
-import { Skeleton } from "@senly/ui/skeleton";
 import { Link } from "@tanstack/react-router";
 import { Ban, Plus } from "lucide-react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import type { ReactElement } from "react";
 
 import { DOMAIN_LIST_LIMIT_MAX } from "../../../../src/lanes/domain/contract";
@@ -12,8 +10,11 @@ import type {
 	InvoiceFull,
 	InvoiceLine,
 } from "../../../../src/lanes/domain/contract";
+import type { RelatedRow } from "../../../../src/lanes/domain/related/contract";
 import type { DomainColumn } from "../../components/domain-columns";
-import { RelatedCard } from "../../components/related-cards";
+import { withIdColumn, withSortKeys } from "../../components/related-columns";
+import type { RelatedColumn } from "../../components/related-columns";
+import { RelatedPagedTable } from "../../components/related-table";
 import { StatusBadge, StatusCell } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { disabledActionLabel } from "../../lib/detail-copy";
@@ -27,19 +28,23 @@ import {
 	creditNoteAmount,
 	creditNoteOutcomesFor,
 } from "../credit-notes/format";
-import { initialCreditNotesSearch } from "../credit-notes/search";
 import { CreditNoteSheet, CreditNoteVoidDialog } from "../credit-notes/write";
 import { useDomainClient } from "../customers/client";
-import { DomainErrorPanel } from "../customers/errors";
 
-const TITLE = "Credit notes";
+const FILTER_LABELS = {
+	status: CREDIT_NOTE_STATUS_LABELS,
+	outcome: CREDIT_NOTE_OUTCOME_LABELS,
+};
 
-const COLUMNS: ReadonlyArray<DomainColumn<CreditNoteSummary>> = [
+type Row = RelatedRow<"invoices.credit-notes">;
+
+const COLUMNS: ReadonlyArray<DomainColumn<Row>> = [
 	{
 		id: "number",
 		header: "Number",
 		kind: "id",
 		priority: 1,
+		required: true,
 		title: (note) => note.id,
 		cell: (note) => (
 			<Link
@@ -96,6 +101,15 @@ const COLUMNS: ReadonlyArray<DomainColumn<CreditNoteSummary>> = [
 	},
 ];
 
+const SORTED_COLUMNS = withIdColumn(
+	withSortKeys(COLUMNS, {
+		amount: "amount",
+		status: "status",
+		created: "created",
+	}),
+	(note) => note.id,
+);
+
 export const InvoiceCreditNotesCard = ({
 	invoice,
 	lines,
@@ -136,86 +150,57 @@ export const InvoiceCreditNotesCard = ({
 			</Button>
 		);
 
-	const voidColumn: DomainColumn<CreditNoteSummary> = {
-		id: "actions",
-		header: "Actions",
-		hideHeader: true,
-		kind: "text",
-		priority: 1,
-		className: "domain-cell--actions",
-		cell: (note) => {
-			if (!canVoidCreditNote(note, invoice.status)) return null;
-			const name = `Void ${note.number}`;
-			const label =
-				readOnly === null ? name : disabledActionLabel(name, readOnly);
-			return (
-				<span className="domain-cell__actions">
-					<Button
-						variant="ghost"
-						size="icon-sm"
-						disabled={readOnly !== null}
-						focusableWhenDisabled
-						aria-label={label}
-						title={label}
-						onClick={() => setVoiding({ open: true, note })}
-					>
-						<Ban aria-hidden="true" />
-					</Button>
-				</span>
-			);
-		},
-	};
+	const columns = useMemo<RelatedColumn<Row>[]>(
+		() => [
+			...SORTED_COLUMNS,
+			{
+				id: "actions",
+				header: "Actions",
+				hideHeader: true,
+				kind: "text",
+				priority: 1,
+				required: true,
+				className: "domain-cell--actions",
+				cell: (note) => {
+					if (!canVoidCreditNote(note, invoice.status)) return null;
+					const name = `Void ${note.number}`;
+					const label =
+						readOnly === null ? name : disabledActionLabel(name, readOnly);
+					return (
+						<span className="domain-cell__actions">
+							<Button
+								variant="ghost"
+								size="icon-sm"
+								disabled={readOnly !== null}
+								focusableWhenDisabled
+								aria-label={label}
+								title={label}
+								onClick={() => setVoiding({ open: true, note })}
+							>
+								<Ban aria-hidden="true" />
+							</Button>
+						</span>
+					);
+				},
+			},
+		],
+		[invoice.status, readOnly],
+	);
 
 	const notes = list.data?.data ?? [];
-	const voidable = notes.some((note) =>
-		canVoidCreditNote(note, invoice.status),
-	);
 
 	return (
 		<>
-			{list.data === undefined ? (
-				<Card className="domain-card" aria-busy={list.error === null}>
-					<div className="domain-related__head">
-						<h2 className="domain-card__title">{TITLE}</h2>
-						{issue === null ? null : (
-							<div className="domain-related__actions">{issue}</div>
-						)}
-					</div>
-					{list.error === null ? (
-						<div className="domain-skeleton-rows" aria-hidden="true">
-							<Skeleton className="domain-line domain-line--row" />
-							<Skeleton className="domain-line domain-line--row" />
-						</div>
-					) : (
-						<DomainErrorPanel
-							error={list.error}
-							showBack={false}
-							onRetry={() => void list.refetch()}
-						/>
-					)}
-				</Card>
-			) : (
-				<RelatedCard
-					title={TITLE}
-					columns={voidable ? [...COLUMNS, voidColumn] : COLUMNS}
-					rows={notes}
-					empty="No credit notes for this invoice."
-					limit={DOMAIN_LIST_LIMIT_MAX}
-					busy={list.isFetching}
-					stickyLastColumn={voidable}
-					actions={issue}
-					viewAll={
-						<Link
-							to="/credit-notes"
-							search={{ ...initialCreditNotesSearch, invoice: invoice.id }}
-							className="domain-field__link"
-							aria-label="View all credit notes for this invoice"
-						>
-							View all
-						</Link>
-					}
-				/>
-			)}
+			<RelatedPagedTable
+				relation="invoices.credit-notes"
+				parentId={invoice.id}
+				title="Credit notes"
+				noun="credit notes"
+				columns={columns}
+				filterLabels={FILTER_LABELS}
+				stickyLastColumn
+				actions={issue}
+			/>
 			{outcomes.length === 0 ? null : (
 				<CreditNoteSheet
 					invoice={invoice}

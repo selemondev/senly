@@ -1,10 +1,9 @@
 import { Card } from "@senly/ui/card";
 import { useCopy } from "@senly/ui/copy-button";
-import { getRouteApi, Link } from "@tanstack/react-router";
+import { getRouteApi } from "@tanstack/react-router";
 import { useRef } from "react";
 import type { ReactElement, ReactNode } from "react";
 
-import type { ProviderCallbackSummary } from "../../../../src/lanes/domain/contract";
 import { DetailActions } from "../../components/detail-actions";
 import { Field, FieldGrid, timeValue } from "../../components/detail-fields";
 import {
@@ -21,14 +20,12 @@ import {
 	DetailStamp,
 } from "../../components/detail-page";
 import type { SkeletonCard } from "../../components/detail-page";
-import type { DomainColumn } from "../../components/domain-columns";
 import { JsonCard } from "../../components/json-card";
 import {
 	openInDatabaseMenuItem,
 	useOpenInDatabaseAction,
 } from "../../components/open-in-database";
-import { RelatedCard } from "../../components/related-cards";
-import { StreamTimeCell } from "../../components/time-cell";
+import { RelatedPagedTable } from "../../components/related-table";
 import {
 	callbackResultContext,
 	darajaResultMeaning,
@@ -47,9 +44,12 @@ import { callbackCurl } from "./curl";
 import { callbackHandling } from "./handling";
 import { CallbackOutcomeBadge } from "./list";
 import {
+	CALLBACK_FILTER_LABELS,
+	SAME_REFERENCE_TABLE_COLUMNS,
+} from "./related-columns";
+import {
 	CALLBACK_CORRELATION_LABELS,
 	CALLBACK_KIND_LABELS,
-	CALLBACK_OUTCOME_TONES,
 	callbackResponseOf,
 	initialCallbacksSearch,
 } from "./search";
@@ -64,60 +64,10 @@ const SKELETON: ReadonlyArray<SkeletonCard> = [
 	{ kind: "fields", title: "Summary", count: 6 },
 	{ kind: "fields", title: "M-PESA result", count: 6 },
 	{ kind: "fields", title: "What Senly did", count: 5 },
+	{ kind: "table", title: "Callbacks with the same reference", rows: 1 },
 	{ kind: "json", title: "Request payload" },
 	{ kind: "fields", title: "Request headers", count: 3 },
 	{ kind: "json", title: "Response" },
-];
-
-const SAME_REFERENCE_COLUMNS: ReadonlyArray<
-	DomainColumn<ProviderCallbackSummary>
-> = [
-	{
-		id: "received",
-		header: "Received",
-		kind: "datetime",
-		priority: 1,
-		cell: (callback) => (
-			<Link
-				to="/callbacks/$id"
-				params={{ id: callback.id }}
-				className="domain-row-link"
-			>
-				<StreamTimeCell iso={callback.createdAt} />
-			</Link>
-		),
-	},
-	{
-		id: "kind",
-		header: "Kind",
-		kind: "text",
-		priority: 1,
-		cell: (callback) => CALLBACK_KIND_LABELS[callback.kind],
-	},
-	{
-		id: "handling",
-		header: DETAIL_LABELS.handling,
-		kind: "status",
-		priority: 1,
-		cell: (callback) => (
-			<CallbackOutcomeBadge
-				outcome={callback.outcome}
-				code={callback.outcomeCode}
-			/>
-		),
-	},
-	{
-		id: "result",
-		header: DETAIL_LABELS.mpesaResult,
-		kind: "id",
-		priority: 2,
-		cell: (callback) =>
-			callback.resultCode === null ? (
-				<span className="domain-cell__empty">—</span>
-			) : (
-				<span translate="no">{callback.resultCode}</span>
-			),
-	},
 ];
 
 const PayloadCard = ({
@@ -180,7 +130,7 @@ export const CallbackDetailPage = (): ReactElement => {
 		return <DetailSkeleton back={back} cards={SKELETON} />;
 	}
 
-	const { callback, headers, body, responseBody, sameReference } = detail.data;
+	const { callback, headers, body, responseBody } = detail.data;
 	const title = `${CALLBACK_KIND_LABELS[callback.kind]} callback`;
 	const { paymentIntentId, paymentReceiptId, refundId } = callback;
 	const headerEntries = Object.entries(headers);
@@ -260,10 +210,6 @@ export const CallbackDetailPage = (): ReactElement => {
 						code={callback.outcomeCode}
 					/>
 				}
-				statusReason={{
-					text: handling.reason ?? handling.headline,
-					tone: CALLBACK_OUTCOME_TONES[callback.outcome],
-				}}
 				meta={[
 					<DetailStamp key="route" title={callback.route}>
 						<span translate="no">{callback.route}</span>
@@ -411,35 +357,24 @@ export const CallbackDetailPage = (): ReactElement => {
 						value={timeValue(callback.processedAt)}
 						hideWhenNull
 					/>
-					<Field label="Action taken" span="full" value={handling.headline} />
-					<Field
-						label="Reason"
-						span="full"
-						value={handling.reason}
-						hideWhenNull
-					/>
+					<Field label="Action taken" value={handling.headline} />
+					<Field label="Reason" value={handling.reason} hideWhenNull />
 					{linked.length > 0 ? (
 						linked
 					) : (
-						<Field
-							label="Records changed"
-							span="full"
-							value={
-								handling.nothingChanged
-									? "None. No record is linked to this callback."
-									: "No record is linked to this callback yet."
-							}
-						/>
+						<Field label="Records changed" value="None" />
 					)}
 				</FieldGrid>
 			</Card>
 
-			<RelatedCard
+			<RelatedPagedTable
+				relation="callbacks.same-reference"
+				parentId={callback.id}
 				title="Callbacks with the same reference"
-				columns={SAME_REFERENCE_COLUMNS}
-				rows={sameReference}
-				limit={5}
-				empty="No other callback carries this reference. Retries and later results from Daraja appear here."
+				noun="callbacks"
+				columns={SAME_REFERENCE_TABLE_COLUMNS}
+				filterLabels={CALLBACK_FILTER_LABELS}
+				empty="No other callbacks."
 			/>
 
 			<PayloadCard

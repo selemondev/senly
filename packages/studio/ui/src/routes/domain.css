@@ -526,24 +526,31 @@
 
 .domain-fields {
 	display: grid;
-	grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
-	gap: 16px;
-}
-
-.domain-fields:has(.domain-field__list) {
-	grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+	grid-template-columns: minmax(0, 1fr);
+	gap: 12px;
+	container-type: inline-size;
 }
 
 .domain-field {
-	display: flex;
-	flex-direction: column;
-	gap: 3px;
+	display: grid;
+	grid-template-columns: minmax(7rem, 11rem) minmax(0, 1fr);
+	align-items: start;
+	column-gap: 16px;
 	min-width: 0;
 }
 
+@container (width < 26rem) {
+	.domain-field {
+		grid-template-columns: minmax(0, 1fr);
+		row-gap: 3px;
+	}
+}
+
 .domain-field__label {
+	padding-block: 3px;
 	font-size: var(--senly-text-sm);
 	color: var(--senly-color-muted-foreground);
+	overflow-wrap: anywhere;
 }
 
 .domain-field__value {
@@ -1411,50 +1418,12 @@
 	contain-intrinsic-inline-size: 220px;
 }
 
-.meter-usage__stats {
-	display: grid;
-	grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
-	gap: 16px;
-	margin: 0;
-}
-
-.meter-usage__stat {
-	display: flex;
-	flex-direction: column;
-	gap: 2px;
-	min-width: 0;
-}
-
-.meter-usage__stat-label {
-	display: flex;
-	align-items: center;
-	gap: 6px;
-	min-width: 0;
-	font-size: var(--senly-text-sm);
-	line-height: var(--senly-leading-sm);
-	color: var(--senly-color-muted-foreground);
-}
-
 .meter-usage__swatch {
 	flex-shrink: 0;
 	width: 8px;
 	height: 8px;
 	border-radius: 2px;
 	background-color: var(--senly-color-brand);
-}
-
-.meter-usage__stat-value {
-	display: flex;
-	align-items: center;
-	min-height: var(--senly-leading-lg);
-	margin: 0;
-	overflow: hidden;
-	font-size: var(--senly-text-lg);
-	line-height: var(--senly-leading-lg);
-	font-weight: 500;
-	font-variant-numeric: tabular-nums;
-	text-overflow: ellipsis;
-	white-space: nowrap;
 }
 
 .meter-usage__stat-skeleton {
@@ -1837,10 +1806,6 @@
 
 .domain-card__title + .domain-card__subtitle {
 	margin-block-start: 0;
-}
-
-.domain-field--full {
-	grid-column: 1 / -1;
 }
 
 .domain-card .senly-table__container {

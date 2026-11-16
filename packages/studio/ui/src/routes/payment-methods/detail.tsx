@@ -6,12 +6,6 @@ import { Pencil, Star } from "lucide-react";
 import { useCallback, useMemo, useRef, useState } from "react";
 import type { ReactElement } from "react";
 
-import {
-	DETAIL_RELATED_LIMIT,
-	invoiceStatusSchema,
-	subscriptionStatusSchema,
-} from "../../../../src/lanes/domain/contract";
-import type { PaymentMethodDetail } from "../../../../src/lanes/domain/contract";
 import { DetailActions } from "../../components/detail-actions";
 import type {
 	DetailAction,
@@ -28,13 +22,11 @@ import {
 	DetailStamp,
 } from "../../components/detail-page";
 import type { SkeletonCard } from "../../components/detail-page";
-import type { DomainColumn } from "../../components/domain-columns";
 import { JsonCard } from "../../components/json-card";
-import { RelatedCard, TimelineCard } from "../../components/related-cards";
-import { StatusBadge } from "../../components/status-badge";
-import { TimeCell } from "../../components/time-cell";
+import { EVENT_TABLE_COLUMNS } from "../../components/related-cards";
+import { RelatedPagedTable } from "../../components/related-table";
 import { physicalId, READ_ONLY_REASON } from "../../lib/detail-copy";
-import { formatMoney, shortId } from "../../lib/domain-format";
+import { shortId } from "../../lib/domain-format";
 import {
 	useMakeDefaultPaymentMethod,
 	usePaymentMethod,
@@ -43,12 +35,11 @@ import { useRegisterActions } from "../../shell/action-registry";
 import type { StudioAction } from "../../shell/action-registry";
 import { useConnection } from "../../shell/connection";
 import { useDomainClient } from "../customers/client";
+import { INVOICE_TABLE_COLUMNS } from "../customers/related-columns";
+import { SUBSCRIPTION_LIST_TABLE_COLUMNS } from "../customers/related-table-columns";
 import { encodeFilter, initialTableSearch } from "../database/search";
 import type { TableSearch } from "../database/search";
-import { initialEventsSearch } from "../events/search";
-import { InvoiceStatusBadge } from "../invoices/detail";
-import { invoiceDueDate } from "../invoices/format";
-import { SubscriptionStatusBadge } from "../subscriptions/detail";
+import { SUBSCRIPTION_STATUS_LABELS } from "../subscriptions/format";
 import { initialPaymentMethodsSearch } from "./search";
 import {
 	DefaultBadge,
@@ -73,15 +64,19 @@ const TABLE = "payment_methods";
 
 const EDIT_HOTKEY: RawHotkey = { key: "E" };
 
-const DETACH_FIRST = "delete is available once the method is detached";
+const SUBSCRIPTION_FILTER_LABELS = {
+	status: SUBSCRIPTION_STATUS_LABELS,
+};
+
+const DETACH_FIRST = "Payment method is attached";
 
 const CHARGED_BY_ACTIVE = "An active subscription charges this payment method.";
 
 const SKELETON: ReadonlyArray<SkeletonCard> = [
 	{ kind: "fields", title: "Details", count: 6 },
 	{ kind: "table", title: "Subscriptions", rows: 2 },
-	{ kind: "table", title: "Open invoices", rows: 2 },
-	{ kind: "table", title: "Timeline", rows: 3 },
+	{ kind: "table", title: "Invoices", rows: 2 },
+	{ kind: "table", title: "Events", rows: 3 },
 	{ kind: "json", title: "Metadata" },
 ];
 
@@ -91,119 +86,6 @@ const databaseSearch = (id: string): TableSearch => ({
 		encodeFilter({ column: "id", operator: "eq", value: physicalId(id) }),
 	],
 });
-
-const muted = <span className="domain-cell--muted">—</span>;
-
-type ChargedSubscription = PaymentMethodDetail["subscriptions"][number];
-type ChargedInvoice = PaymentMethodDetail["invoices"][number];
-
-const SUBSCRIPTION_COLUMNS: ReadonlyArray<DomainColumn<ChargedSubscription>> = [
-	{
-		id: "id",
-		header: "Subscription",
-		kind: "id",
-		priority: 1,
-		cell: (row) => (
-			<Link
-				to="/subscriptions/$id"
-				params={{ id: row.id }}
-				className="domain-row-link"
-				title={row.id}
-			>
-				<span className="domain-row-link__id" translate="no">
-					{shortId(row.id)}
-				</span>
-			</Link>
-		),
-	},
-	{
-		id: "status",
-		header: "Status",
-		kind: "status",
-		priority: 1,
-		cell: (row) => {
-			const status = subscriptionStatusSchema.safeParse(row.status);
-			return status.success ? (
-				<SubscriptionStatusBadge status={status.data} />
-			) : (
-				<StatusBadge tone="neutral">{row.status}</StatusBadge>
-			);
-		},
-	},
-	{
-		id: "product",
-		header: "Product",
-		kind: "text",
-		priority: 2,
-		cell: (row) => row.productName ?? muted,
-	},
-	{
-		id: "periodEnd",
-		header: "Period end",
-		kind: "date",
-		priority: 2,
-		cell: (row) => <TimeCell iso={row.currentPeriodEnd} format="date" />,
-	},
-];
-
-const INVOICE_COLUMNS: ReadonlyArray<DomainColumn<ChargedInvoice>> = [
-	{
-		id: "number",
-		header: "Number",
-		kind: "id",
-		priority: 1,
-		cell: (row) => (
-			<Link
-				to="/invoices/$id"
-				params={{ id: row.id }}
-				className="domain-row-link"
-				title={row.id}
-			>
-				<span className="domain-row-link__id" translate="no">
-					{row.number ?? shortId(row.id)}
-				</span>
-			</Link>
-		),
-	},
-	{
-		id: "status",
-		header: "Status",
-		kind: "status",
-		priority: 1,
-		cell: (row) => {
-			const status = invoiceStatusSchema.safeParse(row.status);
-			return status.success ? (
-				<InvoiceStatusBadge status={status.data} dueDate={row.dueDate} />
-			) : (
-				<StatusBadge tone="neutral">{row.status}</StatusBadge>
-			);
-		},
-	},
-	{
-		id: "amountDue",
-		header: "Amount due",
-		kind: "money",
-		priority: 1,
-		cell: (row) => formatMoney(row.amountDue, row.currency),
-	},
-	{
-		id: "due",
-		header: "Due",
-		kind: "date",
-		priority: 2,
-		cell: (row) => {
-			const status = invoiceStatusSchema.safeParse(row.status);
-			const due = status.success
-				? invoiceDueDate({ status: status.data, dueDate: row.dueDate })
-				: row.dueDate;
-			return due === null ? (
-				muted
-			) : (
-				<TimeCell iso={due} format="date" prefix="Due" />
-			);
-		},
-	},
-];
 
 export const PaymentMethodDetailPage = (): ReactElement => {
 	const { id } = route.useParams();
@@ -334,7 +216,7 @@ export const PaymentMethodDetailPage = (): ReactElement => {
 		return <DetailSkeleton back={back} cards={SKELETON} />;
 	}
 
-	const { paymentMethod, subscriptions, invoices, events } = detail.data;
+	const { paymentMethod } = detail.data;
 	const readOnly = handshake.readOnly ? READ_ONLY_REASON : null;
 	const isDefault = paymentMethod.state === "default";
 	const customerLink =
@@ -490,39 +372,29 @@ export const PaymentMethodDetailPage = (): ReactElement => {
 				</FieldGrid>
 			</Card>
 
-			<RelatedCard
+			<RelatedPagedTable
+				relation="payment-methods.subscriptions"
+				parentId={paymentMethod.id}
 				title="Subscriptions"
-				columns={SUBSCRIPTION_COLUMNS}
-				rows={subscriptions}
-				limit={DETAIL_RELATED_LIMIT}
-				empty="No live subscription charges this payment method."
+				noun="subscriptions"
+				columns={SUBSCRIPTION_LIST_TABLE_COLUMNS}
+				filterLabels={SUBSCRIPTION_FILTER_LABELS}
 			/>
 
-			<RelatedCard
-				title="Open invoices"
-				columns={INVOICE_COLUMNS}
-				rows={invoices}
-				limit={DETAIL_RELATED_LIMIT}
-				empty="No open or draft invoice charges this payment method."
+			<RelatedPagedTable
+				relation="payment-methods.invoices"
+				parentId={paymentMethod.id}
+				title="Invoices"
+				noun="invoices"
+				columns={INVOICE_TABLE_COLUMNS}
 			/>
 
-			<TimelineCard
-				events={events}
-				record="payment method"
-				viewAll={
-					<Link
-						to="/events"
-						search={{
-							...initialEventsSearch,
-							objectType: "payment_method",
-							objectId: physicalId(paymentMethod.id),
-						}}
-						className="domain-field__link"
-						aria-label="View all timeline events"
-					>
-						View all
-					</Link>
-				}
+			<RelatedPagedTable
+				relation="payment-methods.events"
+				parentId={paymentMethod.id}
+				title="Events"
+				noun="events"
+				columns={EVENT_TABLE_COLUMNS}
 			/>
 
 			<JsonCard

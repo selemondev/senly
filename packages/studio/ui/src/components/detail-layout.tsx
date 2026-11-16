@@ -180,7 +180,7 @@ export const RelatedRecords = <T extends { id: string }>({
 export const MetadataCard = ({
 	metadata,
 	title = DETAIL_LABELS.metadata,
-	empty = "No metadata set. Keys and values set through the API appear here.",
+	empty = "No metadata.",
 }: {
 	metadata: unknown;
 	title?: string;

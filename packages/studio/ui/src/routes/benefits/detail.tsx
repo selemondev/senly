@@ -6,19 +6,17 @@ import { Pencil, Power, PowerOff, Unlink } from "lucide-react";
 import { useCallback, useMemo, useRef, useState } from "react";
 import type { ReactElement } from "react";
 
-import { benefitGrantStatusSchema } from "../../../../src/lanes/domain/contract";
 import type { BenefitDetail } from "../../../../src/lanes/domain/contract";
+import type { RelatedRow } from "../../../../src/lanes/domain/related/contract";
 import { DetailActions } from "../../components/detail-actions";
 import type {
 	DetailAction,
 	DetailMenuItem,
 } from "../../components/detail-actions";
 import {
-	ActivityCard,
 	KeyFacts,
 	MetadataCard,
 	RawDataCard,
-	RelatedRecords,
 } from "../../components/detail-layout";
 import {
 	DetailBackLink,
@@ -30,17 +28,19 @@ import {
 } from "../../components/detail-page";
 import type { SkeletonCard } from "../../components/detail-page";
 import type { DomainColumn } from "../../components/domain-columns";
-import { RelatedCard } from "../../components/related-cards";
+import { EVENT_TABLE_COLUMNS } from "../../components/related-cards";
+import { withIdColumn, withSortKeys } from "../../components/related-columns";
+import type { RelatedColumn } from "../../components/related-columns";
+import { RelatedPagedTable } from "../../components/related-table";
 import { StatusBadge } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
-import { eventActivityRow } from "../../lib/detail-activity";
 import {
 	disabledActionLabel,
 	physicalId,
 	READ_ONLY_REASON,
 } from "../../lib/detail-copy";
 import { explainDomainError } from "../../lib/domain-errors";
-import { formatListDate, formatSize, shortId } from "../../lib/domain-format";
+import { formatSize, shortId } from "../../lib/domain-format";
 import {
 	useAttachBenefitProduct,
 	useBenefit,
@@ -50,11 +50,9 @@ import {
 import { useRegisterActions } from "../../shell/action-registry";
 import type { StudioAction } from "../../shell/action-registry";
 import { useConnection } from "../../shell/connection";
-import { initialBenefitGrantsSearch } from "../benefit-grants/search";
 import { useDomainClient } from "../customers/client";
 import { encodeFilter, initialTableSearch } from "../database/search";
 import type { TableSearch } from "../database/search";
-import { initialEventsSearch } from "../events/search";
 import { BenefitPropertiesList } from "./properties";
 import { initialBenefitsSearch } from "./search";
 import {
@@ -82,17 +80,15 @@ const TABLE = "benefits";
 
 const EDIT_HOTKEY: RawHotkey = { key: "E" };
 
-const HELD_WHILE_ACTIVE =
-	"Customers still hold this benefit. Deactivate it instead.";
+const HELD_WHILE_ACTIVE = "customers still hold this benefit";
 
-const HELD_WHILE_INACTIVE =
-	"Customers still hold this benefit. It can be deleted once their grants are revoked.";
+const HELD_WHILE_INACTIVE = "customers still hold this benefit";
 
 const SKELETON: ReadonlyArray<SkeletonCard> = [
 	{ kind: "fields", title: "Details", count: 6 },
 	{ kind: "table", title: "Products", rows: 2 },
 	{ kind: "table", title: "Grants", rows: 3 },
-	{ kind: "table", title: "Timeline", rows: 3 },
+	{ kind: "table", title: "Events", rows: 3 },
 	{ kind: "json", title: "Metadata" },
 ];
 
@@ -119,39 +115,55 @@ const fileTypeLabel = (file: BenefitFile): string | null => {
 		: subtype.toUpperCase();
 };
 
-type AttachedProduct = BenefitDetail["products"][number];
-type RecentGrant = BenefitDetail["grants"][number];
+type AttachedProduct = RelatedRow<"benefits.products">;
+type GrantRow = RelatedRow<"benefits.grants">;
+type FileRow = RelatedRow<"benefits.files">;
 type BenefitFile = BenefitDetail["files"][number];
 
-const PRODUCT_COLUMNS: ReadonlyArray<DomainColumn<AttachedProduct>> = [
-	{
-		id: "name",
-		header: "Product",
-		kind: "text",
-		priority: 1,
-		cell: (product) => (
-			<Link
-				to="/products/$id"
-				params={{ id: product.id }}
-				className="domain-row-link"
-				title={product.id}
-			>
-				{product.name}
-			</Link>
+const PRODUCT_COLUMNS: ReadonlyArray<RelatedColumn<AttachedProduct>> =
+	withIdColumn(
+		withSortKeys<AttachedProduct>(
+			[
+				{
+					id: "name",
+					header: "Product",
+					kind: "text",
+					priority: 1,
+					required: true,
+					cell: (product) => (
+						<Link
+							to="/products/$id"
+							params={{ id: product.id }}
+							className="domain-row-link"
+							title={product.id}
+						>
+							{product.name}
+						</Link>
+					),
+				},
+				{
+					id: "status",
+					header: "Status",
+					kind: "status",
+					priority: 1,
+					cell: (product) => (
+						<StatusBadge tone={product.active ? "positive" : "neutral"}>
+							{product.active ? "Active" : "Archived"}
+						</StatusBadge>
+					),
+				},
+				{
+					id: "created",
+					header: "Created",
+					kind: "datetime",
+					priority: 3,
+					cell: (product) => <TimeCell iso={product.createdAt} />,
+				},
+			],
+			{ name: "name", created: "created" },
 		),
-	},
-	{
-		id: "status",
-		header: "Status",
-		kind: "status",
-		priority: 1,
-		cell: (product) => (
-			<StatusBadge tone={product.active ? "positive" : "neutral"}>
-				{product.active ? "Active" : "Archived"}
-			</StatusBadge>
-		),
-	},
-];
+		(product) => product.id,
+	);
 
 const detachColumn = ({
 	pendingId,
@@ -192,111 +204,136 @@ const detachColumn = ({
 	},
 });
 
-const GRANT_COLUMNS: ReadonlyArray<DomainColumn<RecentGrant>> = [
-	{
-		id: "id",
-		header: "Grant",
-		kind: "id",
-		priority: 1,
-		cell: (grant) => (
-			<Link
-				to="/benefit-grants/$id"
-				params={{ id: grant.id }}
-				className="domain-row-link"
-				title={grant.id}
-			>
-				<span className="domain-row-link__id" translate="no">
-					{shortId(grant.id)}
-				</span>
-			</Link>
-		),
-	},
-	{
-		id: "status",
-		header: "Status",
-		kind: "status",
-		priority: 1,
-		cell: (grant) => <BenefitGrantStatusBadge status={grant.status} />,
-	},
-	{
-		id: "customer",
-		header: "Customer",
-		kind: "text",
-		priority: 1,
-		cell: (grant) => (
-			<Link
-				to="/customers/$id"
-				params={{ id: grant.customerId }}
-				className="domain-field__link"
-				title={
-					grant.customerName === null
-						? grant.customerId
-						: `${grant.customerName} · ${grant.customerId}`
-				}
-			>
-				{grant.customerName ?? (
-					<span translate="no">{shortId(grant.customerId)}</span>
-				)}
-			</Link>
-		),
-	},
-	{
-		id: "delivery",
-		header: "Delivery",
-		kind: "status",
-		priority: 2,
-		cell: (grant) =>
-			grant.fulfillmentStatus === null ? (
-				muted
-			) : (
-				<BenefitDeliveryBadge status={grant.fulfillmentStatus} />
-			),
-	},
-	{
-		id: "granted",
-		header: "Granted at",
-		kind: "datetime",
-		priority: 2,
-		cell: (grant) =>
-			grant.grantedAt === null ? muted : <TimeCell iso={grant.grantedAt} />,
-	},
-];
+const GRANT_FILTER_LABELS = { status: BENEFIT_GRANT_STATUS_LABELS };
 
-const FILE_COLUMNS: ReadonlyArray<DomainColumn<BenefitFile>> = [
-	{
-		id: "filename",
-		header: "File",
-		kind: "text",
-		priority: 1,
-		title: (file) => file.filename,
-		cell: (file) => <span translate="no">{file.filename}</span>,
-	},
-	{
-		id: "size",
-		header: "Size",
-		kind: "count",
-		priority: 1,
-		cell: (file) => formatSize(file.size),
-	},
-	{
-		id: "type",
-		header: "Type",
-		kind: "text",
-		priority: 2,
-		title: (file) => file.contentType ?? undefined,
-		cell: (file) => {
-			const label = fileTypeLabel(file);
-			return label === null ? muted : <span translate="no">{label}</span>;
-		},
-	},
-	{
-		id: "created",
-		header: "Created",
-		kind: "date",
-		priority: 2,
-		cell: (file) => <TimeCell iso={file.createdAt} format="date" />,
-	},
-];
+const GRANT_COLUMNS: ReadonlyArray<RelatedColumn<GrantRow>> = withIdColumn(
+	withSortKeys<GrantRow>(
+		[
+			{
+				id: "id",
+				header: "Grant",
+				kind: "id",
+				priority: 1,
+				required: true,
+				cell: (grant) => (
+					<Link
+						to="/benefit-grants/$id"
+						params={{ id: grant.id }}
+						className="domain-row-link"
+						title={grant.id}
+					>
+						<span className="domain-row-link__id" translate="no">
+							{shortId(grant.id)}
+						</span>
+					</Link>
+				),
+			},
+			{
+				id: "status",
+				header: "Status",
+				kind: "status",
+				priority: 1,
+				cell: (grant) => <BenefitGrantStatusBadge status={grant.status} />,
+			},
+			{
+				id: "customer",
+				header: "Customer",
+				kind: "text",
+				priority: 1,
+				cell: (grant) => (
+					<Link
+						to="/customers/$id"
+						params={{ id: grant.customerId }}
+						className="domain-field__link"
+						title={
+							grant.customerName === null
+								? grant.customerId
+								: `${grant.customerName} · ${grant.customerId}`
+						}
+					>
+						{grant.customerName ?? (
+							<span translate="no">{shortId(grant.customerId)}</span>
+						)}
+					</Link>
+				),
+			},
+			{
+				id: "delivery",
+				header: "Delivery",
+				kind: "status",
+				priority: 2,
+				cell: (grant) =>
+					grant.fulfillmentStatus === null ? (
+						muted
+					) : (
+						<BenefitDeliveryBadge status={grant.fulfillmentStatus} />
+					),
+			},
+			{
+				id: "granted",
+				header: "Granted at",
+				kind: "datetime",
+				priority: 2,
+				cell: (grant) =>
+					grant.grantedAt === null ? muted : <TimeCell iso={grant.grantedAt} />,
+			},
+			{
+				id: "created",
+				header: "Created",
+				kind: "datetime",
+				priority: 3,
+				hiddenByDefault: true,
+				cell: (grant) => <TimeCell iso={grant.createdAt} />,
+			},
+		],
+		{ status: "status", granted: "grantedAt", created: "created" },
+	),
+	(grant) => grant.id,
+);
+
+const FILE_COLUMNS: ReadonlyArray<RelatedColumn<FileRow>> = withIdColumn(
+	withSortKeys<FileRow>(
+		[
+			{
+				id: "filename",
+				header: "File",
+				kind: "text",
+				priority: 1,
+				required: true,
+				title: (file) => file.filename,
+				cell: (file) => <span translate="no">{file.filename}</span>,
+			},
+			{
+				id: "size",
+				header: "Size",
+				kind: "count",
+				priority: 1,
+				cell: (file) => formatSize(file.size),
+			},
+			{
+				id: "type",
+				header: "Type",
+				kind: "text",
+				priority: 2,
+				title: (file) => file.contentType ?? undefined,
+				cell: (file) => {
+					const label = fileTypeLabel(file);
+					return label === null ? muted : <span translate="no">{label}</span>;
+				},
+			},
+			{
+				id: "created",
+				header: "Created",
+				kind: "date",
+				priority: 2,
+				cell: (file) => <TimeCell iso={file.createdAt} format="date" />,
+			},
+		],
+		{ filename: "filename", size: "size", created: "created" },
+	),
+	(file) => file.id,
+	false,
+);
 
 export const BenefitDetailPage = (): ReactElement => {
 	const { id } = route.useParams();
@@ -450,19 +487,9 @@ export const BenefitDetailPage = (): ReactElement => {
 		return <DetailSkeleton back={back} cards={SKELETON} />;
 	}
 
-	const { products, grantCounts, grants, files, events } = detail.data;
+	const { products, grantCounts } = detail.data;
 	const current = detail.data.benefit;
 	const readOnly = handshake.readOnly ? READ_ONLY_REASON : null;
-	const totalGrants = benefitGrantStatusSchema.options.reduce(
-		(sum, status) => sum + grantCounts[status],
-		0,
-	);
-	const grantSummary = (["GRANTED", "PENDING", "FAILED", "REVOKED"] as const)
-		.map(
-			(status) =>
-				`${BENEFIT_GRANT_STATUS_LABELS[status]} ${COUNT.format(grantCounts[status])}`,
-		)
-		.join(" · ");
 
 	const secondary: DetailAction[] = [];
 	const menu: DetailMenuItem[] = [];
@@ -554,13 +581,6 @@ export const BenefitDetailPage = (): ReactElement => {
 				headingRef={heading}
 				title={current.name}
 				recordType="Benefit"
-				statusReason={
-					current.deletedAt === null
-						? null
-						: {
-								text: `Deleted ${formatListDate(current.deletedAt)}. It is hidden from every list except Deleted.`,
-							}
-				}
 				status={
 					<>
 						<BenefitStateBadge state={current.state} />
@@ -595,7 +615,7 @@ export const BenefitDetailPage = (): ReactElement => {
 						label: "Active grants",
 						value: COUNT.format(grantCounts.GRANTED),
 					},
-					{ label: "Description", value: current.description, span: "full" },
+					{ label: "Description", value: current.description },
 				]}
 			>
 				<h3 className="domain-card__subtitle">Properties</h3>
@@ -603,59 +623,44 @@ export const BenefitDetailPage = (): ReactElement => {
 					type={current.type}
 					properties={current.properties}
 				/>
-				<p className="domain-related__summary">
-					Deactivate keeps the benefit and its grants. Delete hides the benefit
-					from every list except Deleted and can't be undone.
-				</p>
 			</KeyFacts>
 
-			<RelatedCard
+			<RelatedPagedTable
+				relation="benefits.products"
+				parentId={current.id}
 				title="Products"
+				noun="products"
+				empty={`No products${yet}.`}
 				columns={productColumns}
-				rows={products}
-				empty={`No product includes this benefit${yet}.`}
-				busy={detach.isPending}
 			/>
 
-			<RelatedRecords
+			<RelatedPagedTable
+				relation="benefits.grants"
+				parentId={current.id}
 				title="Grants"
+				noun="grants"
+				empty={`No grants${yet}.`}
+				filterLabels={GRANT_FILTER_LABELS}
 				columns={GRANT_COLUMNS}
-				rows={grants}
-				count={totalGrants}
-				summary={grantSummary}
-				empty={`No customer has received this benefit${yet}. A grant appears here when a customer buys a product that includes it.`}
-				viewAll={{
-					link: {
-						to: "/benefit-grants",
-						search: { ...initialBenefitGrantsSearch, benefit: current.id },
-					},
-					subject: "grants",
-				}}
 			/>
 
 			{current.type === "FILE_DOWNLOADS" ? (
-				<RelatedCard
+				<RelatedPagedTable
+					relation="benefits.files"
+					parentId={current.id}
 					title="Files"
-					columns={FILE_COLUMNS}
-					rows={files}
+					noun="files"
 					empty={`No files uploaded${yet}.`}
+					columns={FILE_COLUMNS}
 				/>
 			) : null}
 
-			<ActivityCard
-				record="benefit"
-				rows={events.map((event) => eventActivityRow(event))}
-				viewAll={{
-					link: {
-						to: "/events",
-						search: {
-							...initialEventsSearch,
-							objectType: "benefit",
-							objectId: physicalId(current.id),
-						},
-					},
-					subject: "timeline events",
-				}}
+			<RelatedPagedTable
+				relation="benefits.events"
+				parentId={current.id}
+				title="Events"
+				noun="events"
+				columns={EVENT_TABLE_COLUMNS}
 			/>
 
 			<MetadataCard metadata={current.metadata} />

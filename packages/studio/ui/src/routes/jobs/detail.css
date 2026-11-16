@@ -22,45 +22,6 @@
 	font-variant-numeric: tabular-nums;
 }
 
-.jobs-details,
-.jobs-detail-loading .domain-detail__header + .domain-card {
-	container-type: inline-size;
-}
-
-.jobs-details__groups,
-.jobs-detail-loading .domain-detail__header + .domain-card .domain-fields {
-	display: grid;
-	grid-template-columns: minmax(0, 1fr);
-	gap: 6px 40px;
-}
-
-.jobs-details .domain-fields {
-	display: flex;
-	flex-direction: column;
-	gap: 6px;
-}
-
-@container (min-width: 42rem) {
-	.jobs-details__groups,
-	.jobs-detail-loading .domain-detail__header + .domain-card .domain-fields {
-		grid-template-columns: repeat(2, minmax(0, 1fr));
-	}
-}
-
-.jobs-details .domain-field,
-.jobs-detail-loading .domain-detail__header + .domain-card .domain-field,
-.jobs-related__row {
-	display: grid;
-	grid-template-columns: 8rem minmax(0, 1fr);
-	align-items: center;
-	column-gap: 12px;
-	min-height: 24px;
-}
-
-.jobs-details .domain-field__value {
-	padding-block: 0;
-}
-
 .jobs-details__progress {
 	display: flex;
 	align-items: center;
@@ -82,7 +43,12 @@
 }
 
 .jobs-related__row {
-	grid-template-columns: 8rem minmax(0, 1fr) auto;
+	display: grid;
+	grid-template-columns: 8rem minmax(0, 1fr);
+	align-items: center;
+	column-gap: 12px;
+	row-gap: 2px;
+	min-height: 24px;
 }
 
 .jobs-related__type {
@@ -98,25 +64,11 @@
 }
 
 .jobs-related__field {
+	grid-column: 2;
 	font-family: var(--senly-font-mono);
 	font-size: var(--senly-text-sm);
 	color: var(--senly-color-muted-foreground);
 	overflow-wrap: anywhere;
-}
-
-@media (max-width: 40rem) {
-	.jobs-related {
-		gap: 12px;
-	}
-
-	.jobs-related__row {
-		grid-template-columns: 8rem minmax(0, 1fr);
-		row-gap: 2px;
-	}
-
-	.jobs-related__field {
-		grid-column: 2;
-	}
 }
 
 @media (max-width: 30rem) {
@@ -126,12 +78,6 @@
 
 	.jobs-related__field {
 		grid-column: 1;
-	}
-}
-
-@container (max-width: 24rem) {
-	.jobs-details .domain-field {
-		grid-template-columns: 6.5rem minmax(0, 1fr);
 	}
 }
 
@@ -362,124 +308,4 @@
 .jobs-logs__line::marker {
 	color: var(--senly-color-muted-foreground);
 	font-variant-numeric: tabular-nums;
-}
-
-.jobs-timeline {
-	container-type: inline-size;
-	font-size: var(--senly-text-sm);
-}
-
-.jobs-timeline__grid {
-	display: grid;
-	grid-template-columns: 8rem minmax(0, 1fr) minmax(4.5rem, auto);
-	align-items: center;
-	gap: 10px 12px;
-}
-
-.jobs-timeline__rows {
-	display: grid;
-	grid-column: 1 / -1;
-	grid-template-columns: subgrid;
-	row-gap: 10px;
-	margin: 0;
-	padding: 0;
-	list-style: none;
-}
-
-.jobs-timeline__row {
-	display: grid;
-	grid-column: 1 / -1;
-	grid-template-columns: subgrid;
-	align-items: center;
-	min-height: 20px;
-}
-
-.jobs-timeline__label {
-	min-width: 0;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-
-.jobs-timeline__track {
-	position: relative;
-	height: 8px;
-	border-radius: var(--senly-radius-small);
-	background: var(--senly-color-muted);
-}
-
-.jobs-timeline__bar {
-	position: absolute;
-	inset-block: 0;
-	min-inline-size: 3px;
-	border-radius: var(--senly-radius-small);
-	background: var(--senly-color-border-strong);
-}
-
-.jobs-timeline__bar[data-tone="positive"] {
-	background: var(--senly-color-success);
-}
-
-.jobs-timeline__bar[data-tone="negative"] {
-	background: var(--senly-color-destructive);
-}
-
-.jobs-timeline__bar[data-tone="warning"] {
-	background: var(--senly-color-warning);
-}
-
-.jobs-timeline__bar[data-tone="info"] {
-	background: var(--senly-color-info);
-}
-
-.jobs-timeline__duration {
-	text-align: end;
-	font-variant-numeric: tabular-nums;
-	white-space: nowrap;
-}
-
-.jobs-timeline__axis {
-	display: grid;
-	grid-column: 1 / -1;
-	grid-template-columns: subgrid;
-	align-items: center;
-	padding-block-start: 10px;
-	border-block-start: 1px solid var(--senly-color-border);
-	font-variant-numeric: tabular-nums;
-	color: var(--senly-color-muted-foreground);
-}
-
-.jobs-timeline__start {
-	grid-column: 2;
-}
-
-.jobs-timeline__total {
-	grid-column: 3;
-	text-align: end;
-	color: var(--senly-color-foreground);
-	font-weight: 500;
-	white-space: nowrap;
-}
-
-@container (max-width: 30rem) {
-	.jobs-timeline__grid {
-		grid-template-columns: minmax(0, 1fr) auto;
-	}
-
-	.jobs-timeline__row {
-		row-gap: 6px;
-	}
-
-	.jobs-timeline__track {
-		grid-column: 1 / -1;
-		grid-row: 2;
-	}
-
-	.jobs-timeline__start {
-		grid-column: 1;
-	}
-
-	.jobs-timeline__total {
-		grid-column: 2;
-	}
 }

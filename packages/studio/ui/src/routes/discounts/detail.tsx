@@ -8,20 +8,19 @@ import type { ReactElement, ReactNode } from "react";
 
 import type {
 	DiscountFull,
-	DiscountRedemption,
 	DiscountState,
 	DiscountSummary,
 	DiscountTargets,
 } from "../../../../src/lanes/domain/contract";
+import type { RelatedRow } from "../../../../src/lanes/domain/related/contract";
+import { EmptyCell, MoneyCell } from "../../components/cells";
 import { CustomerCell } from "../../components/customer-cell";
 import { DetailActions } from "../../components/detail-actions";
 import { Field, FieldGroup, timeValue } from "../../components/detail-fields";
 import {
-	ActivityCard,
 	KeyFacts,
 	MetadataCard,
 	RawDataCard,
-	RelatedRecords,
 } from "../../components/detail-layout";
 import {
 	DetailBackLink,
@@ -32,16 +31,18 @@ import {
 	DetailStamp,
 } from "../../components/detail-page";
 import type { SkeletonCard } from "../../components/detail-page";
-import type { DomainColumn } from "../../components/domain-columns";
 import {
 	openInDatabaseMenuItem,
 	useOpenInDatabaseAction,
 } from "../../components/open-in-database";
+import { EVENT_TABLE_COLUMNS } from "../../components/related-cards";
+import { withIdColumn, withSortKeys } from "../../components/related-columns";
+import type { RelatedColumn } from "../../components/related-columns";
+import { RelatedPagedTable } from "../../components/related-table";
 import { StatusBadge } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
-import { eventActivityRow } from "../../lib/detail-activity";
-import { physicalId, READ_ONLY_REASON } from "../../lib/detail-copy";
-import { formatListDate, formatMoney, shortId } from "../../lib/domain-format";
+import { READ_ONLY_REASON } from "../../lib/detail-copy";
+import { formatMoney, shortId } from "../../lib/domain-format";
 import type { StatusTone } from "../../lib/domain-format";
 import { useDiscount, useUpdateDiscount } from "../../lib/queries";
 import { useRegisterActions } from "../../shell/action-registry";
@@ -51,7 +52,6 @@ import { useDomainClient } from "../customers/client";
 import { customerName } from "../customers/format";
 
 import "../domain.css";
-import { initialEventsSearch } from "../events/search";
 import { formatBilling, formatPriceAmount } from "../products/detail";
 import { initialDiscountsSearch } from "./search";
 import { DiscountDeleteDialog, DiscountEditSheet } from "./write";
@@ -184,106 +184,100 @@ const AppliesTo = ({
 	</FieldGroup>
 );
 
-const stateReason = (discount: DiscountFull): { text: string } | null => {
-	if (discount.state === "used_up") {
-		return {
-			text: `Used up: ${redemptionsLabel(discount)} redemptions. Checkout rejects this code.`,
-		};
-	}
-	if (discount.state === "expired") {
-		return {
-			text: `Expired ${formatListDate(discount.expiresAt)}. Checkout rejects this code.`,
-		};
-	}
-	if (discount.state === "scheduled") {
-		return {
-			text: `Starts ${formatListDate(discount.startsAt)}. Checkout rejects this code until then.`,
-		};
-	}
-	if (discount.state === "inactive") {
-		return {
-			text: "Deactivated. Checkout rejects this code until it is activated.",
-		};
-	}
-	return null;
-};
-
 const amountOr = (minorUnits: number, none: string): string =>
 	minorUnits === 0 ? none : formatMoney(minorUnits, DISCOUNT_CURRENCY);
 
-const REDEMPTION_COLUMNS: ReadonlyArray<DomainColumn<DiscountRedemption>> = [
-	{
-		id: "customer",
-		header: "Customer",
-		kind: "text",
-		priority: 1,
-		cell: (redemption) => (
-			<CustomerCell id={redemption.customerId} name={redemption.customerName} />
+type RedemptionRow = RelatedRow<"discounts.redemptions">;
+
+const REDEMPTION_COLUMNS: ReadonlyArray<RelatedColumn<RedemptionRow>> =
+	withIdColumn(
+		withSortKeys<RedemptionRow>(
+			[
+				{
+					id: "customer",
+					header: "Customer",
+					kind: "text",
+					priority: 1,
+					required: true,
+					cell: (redemption) => (
+						<CustomerCell
+							id={redemption.customerId}
+							name={redemption.customerName}
+						/>
+					),
+				},
+				{
+					id: "discounted",
+					header: "Discounted",
+					kind: "money",
+					priority: 1,
+					cell: (redemption) => (
+						<MoneyCell
+							amount={redemption.discountAmount}
+							currency={DISCOUNT_CURRENCY}
+						/>
+					),
+				},
+				{
+					id: "invoice",
+					header: "Invoice",
+					kind: "id",
+					priority: 2,
+					cell: (redemption) =>
+						redemption.invoiceId === null ? (
+							<EmptyCell />
+						) : (
+							<Link
+								to="/invoices/$id"
+								params={{ id: redemption.invoiceId }}
+								className="domain-row-link"
+								title={redemption.invoiceId}
+							>
+								<span className="domain-row-link__id" translate="no">
+									{shortId(redemption.invoiceId)}
+								</span>
+							</Link>
+						),
+				},
+				{
+					id: "subscription",
+					header: "Subscription",
+					kind: "id",
+					priority: 2,
+					cell: (redemption) =>
+						redemption.subscriptionId === null ? (
+							<EmptyCell />
+						) : (
+							<Link
+								to="/subscriptions/$id"
+								params={{ id: redemption.subscriptionId }}
+								className="domain-row-link"
+								title={redemption.subscriptionId}
+							>
+								<span className="domain-row-link__id" translate="no">
+									{shortId(redemption.subscriptionId)}
+								</span>
+							</Link>
+						),
+				},
+				{
+					id: "redeemed",
+					header: "Redeemed",
+					kind: "datetime",
+					priority: 2,
+					cell: (redemption) => <TimeCell iso={redemption.createdAt} />,
+				},
+			],
+			{ discounted: "amount", redeemed: "created" },
 		),
-	},
-	{
-		id: "discounted",
-		header: "Discounted",
-		kind: "money",
-		priority: 1,
-		cell: (redemption) =>
-			formatMoney(redemption.discountAmount, DISCOUNT_CURRENCY),
-	},
-	{
-		id: "invoice",
-		header: "Invoice",
-		kind: "id",
-		priority: 2,
-		cell: (redemption) =>
-			redemption.invoiceId === null ? (
-				<span className="domain-cell--muted">—</span>
-			) : (
-				<Link
-					to="/invoices/$id"
-					params={{ id: redemption.invoiceId }}
-					className="domain-row-link"
-					title={redemption.invoiceId}
-				>
-					<span className="domain-row-link__id" translate="no">
-						{shortId(redemption.invoiceId)}
-					</span>
-				</Link>
-			),
-	},
-	{
-		id: "subscription",
-		header: "Subscription",
-		kind: "id",
-		priority: 2,
-		cell: (redemption) =>
-			redemption.subscriptionId === null ? (
-				<span className="domain-cell--muted">—</span>
-			) : (
-				<Link
-					to="/subscriptions/$id"
-					params={{ id: redemption.subscriptionId }}
-					className="domain-row-link"
-					title={redemption.subscriptionId}
-				>
-					<span className="domain-row-link__id" translate="no">
-						{shortId(redemption.subscriptionId)}
-					</span>
-				</Link>
-			),
-	},
-	{
-		id: "redeemed",
-		header: "Redeemed",
-		kind: "datetime",
-		priority: 2,
-		cell: (redemption) => <TimeCell iso={redemption.createdAt} />,
-	},
-];
+		(redemption) => redemption.id,
+		false,
+	);
 
 const SKELETON: ReadonlyArray<SkeletonCard> = [
 	{ kind: "fields", title: "Details", count: 5 },
 	{ kind: "table", title: "Redemptions", rows: 3 },
-	{ kind: "table", title: "Activity", rows: 3 },
+	{ kind: "table", title: "Events", rows: 3 },
 	{ kind: "json", title: "Metadata" },
 ];
 
@@ -351,7 +345,7 @@ export const DiscountDetailPage = (): ReactElement => {
 		return <DetailSkeleton back={back} cards={SKELETON} />;
 	}
 
-	const { discount, targets, redemptions, events } = detail.data;
+	const { discount, targets } = detail.data;
 	const readOnly = handshake.readOnly ? READ_ONLY_REASON : null;
 	const toggle = discount.active ? "Deactivate" : "Activate";
 
@@ -363,7 +357,6 @@ export const DiscountDetailPage = (): ReactElement => {
 				recordType="Discount"
 				title={<span translate="no">{discount.code}</span>}
 				status={<DiscountStateBadge state={discount.state} />}
-				statusReason={stateReason(discount)}
 				meta={[
 					<DetailStamp key="copy">
 						<CopyButton
@@ -443,7 +436,7 @@ export const DiscountDetailPage = (): ReactElement => {
 						value: amountOr(discount.maximumDiscountAmount, "No cap"),
 					},
 					{ label: "Name", value: discount.name },
-					{ label: "Description", value: discount.description, span: "full" },
+					{ label: "Description", value: discount.description },
 				]}
 			>
 				<FieldGroup title="Availability">
@@ -487,28 +480,20 @@ export const DiscountDetailPage = (): ReactElement => {
 				<AppliesTo discount={discount} targets={targets} />
 			</KeyFacts>
 
-			<RelatedRecords
+			<RelatedPagedTable
+				relation="discounts.redemptions"
+				parentId={discount.id}
 				title="Redemptions"
+				noun="redemptions"
 				columns={REDEMPTION_COLUMNS}
-				rows={redemptions}
-				count={discount.timesRedeemed}
-				empty="No one has redeemed this discount yet. Each redemption lists the customer, the discounted amount and the invoice or subscription."
 			/>
 
-			<ActivityCard
-				record="discount"
-				rows={events.map((event) => eventActivityRow(event))}
-				viewAll={{
-					link: {
-						to: "/events",
-						search: {
-							...initialEventsSearch,
-							objectType: "discount",
-							objectId: physicalId(discount.id),
-						},
-					},
-					subject: "timeline events",
-				}}
+			<RelatedPagedTable
+				relation="discounts.events"
+				parentId={discount.id}
+				title="Events"
+				noun="events"
+				columns={EVENT_TABLE_COLUMNS}
 			/>
 
 			<MetadataCard metadata={discount.metadata} />

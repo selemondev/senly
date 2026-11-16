@@ -7,7 +7,6 @@ import { Download, Pencil, Plus, Trash2 } from "lucide-react";
 import { Fragment, useMemo, useRef, useState } from "react";
 import type { ReactElement } from "react";
 
-import { DETAIL_RELATED_LIMIT } from "../../../../src/lanes/domain/contract";
 import type {
 	InvoiceFull,
 	InvoiceLine,
@@ -20,13 +19,11 @@ import type {
 } from "../../components/detail-actions";
 import { Field, FieldGrid, timeValue } from "../../components/detail-fields";
 import {
-	ActivityCard,
 	AttentionBanner,
 	KeyFacts,
 	MetadataCard,
 	RawDataCard,
 	RecordLink,
-	RelatedRecords,
 } from "../../components/detail-layout";
 import {
 	DetailBackLink,
@@ -43,18 +40,15 @@ import {
 	useOpenInDatabaseAction,
 } from "../../components/open-in-database";
 import {
-	PAYMENT_INTENT_COLUMNS,
+	EVENT_TABLE_COLUMNS,
+	PAYMENT_INTENT_TABLE_COLUMNS,
 	RelatedCard,
-	TRANSACTION_COLUMNS,
+	TRANSACTION_TABLE_COLUMNS,
 } from "../../components/related-cards";
+import { RelatedPagedTable } from "../../components/related-table";
 import { StatusBadge } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
-import { eventActivityRow } from "../../lib/detail-activity";
-import {
-	disabledActionLabel,
-	physicalId,
-	READ_ONLY_REASON,
-} from "../../lib/detail-copy";
+import { disabledActionLabel, READ_ONLY_REASON } from "../../lib/detail-copy";
 import {
 	formatDate,
 	formatMoney,
@@ -71,18 +65,22 @@ import { useRegisterActions } from "../../shell/action-registry";
 import type { StudioAction } from "../../shell/action-registry";
 import { useConnection } from "../../shell/connection";
 import { useDomainClient } from "../customers/client";
-import { initialEventsSearch } from "../events/search";
 import { invoiceActionsFor, invoiceHasPdf } from "./actions";
 import type { InvoiceAction } from "./actions";
 import { InvoiceCreditNotesCard } from "./credit-notes-card";
 import {
 	dueOrPaid,
-	invoiceAwaitsPayment,
+	INVOICE_STATUS_LABELS,
 	invoiceNumberLabel,
 	invoicePastDue,
 	invoiceTotalsRows,
 } from "./format";
-import { InvoiceCollectionCard, InvoiceReceiptsCard } from "./related";
+import {
+	InvoiceCollectionCard,
+	PAYMENT_INTENT_FILTER_LABELS,
+	RECEIPT_TABLE_COLUMNS,
+	TRANSACTION_FILTER_LABELS,
+} from "./related";
 import { initialInvoicesSearch } from "./search";
 import {
 	InvoiceEditSheet,
@@ -104,11 +102,14 @@ export const INVOICE_STATUSES: Record<
 	InvoiceStatus,
 	{ label: string; tone: StatusTone }
 > = {
-	DRAFT: { label: "Draft", tone: "neutral" },
-	OPEN: { label: "Open", tone: "info" },
-	PAID: { label: "Paid", tone: "positive" },
-	VOID: { label: "Void", tone: "neutral" },
-	UNCOLLECTIBLE: { label: "Uncollectible", tone: "negative" },
+	DRAFT: { label: INVOICE_STATUS_LABELS.DRAFT, tone: "neutral" },
+	OPEN: { label: INVOICE_STATUS_LABELS.OPEN, tone: "info" },
+	PAID: { label: INVOICE_STATUS_LABELS.PAID, tone: "positive" },
+	VOID: { label: INVOICE_STATUS_LABELS.VOID, tone: "neutral" },
+	UNCOLLECTIBLE: {
+		label: INVOICE_STATUS_LABELS.UNCOLLECTIBLE,
+		tone: "negative",
+	},
 };
 
 export const invoiceBadge = (
@@ -288,56 +289,14 @@ const SubscriptionPeriodValue = ({
 	);
 };
 
-const invoiceStatusReason = (
-	invoice: InvoiceFull,
-	now: Date,
-): { text: string; tone: StatusTone } | null => {
-	const unpaid = formatMoney(invoice.amountDue, invoice.currency);
-	switch (invoice.status) {
-		case "DRAFT":
-			return {
-				text: "Not finalized; no M-PESA prompt is sent until it is finalized.",
-				tone: "neutral",
-			};
-		case "OPEN":
-			if (invoicePastDue(invoice, now)) {
-				return {
-					text: `Past due since ${formatDate(invoice.dueDate)}; ${unpaid} unpaid.`,
-					tone: "warning",
-				};
-			}
-			return {
-				text:
-					invoice.dueDate === null
-						? `${unpaid} unpaid.`
-						: `Due ${formatDate(invoice.dueDate)}; ${unpaid} unpaid.`,
-				tone: "info",
-			};
-		case "PAID":
-			return {
-				text: `Paid ${formatDate(invoice.paidAt)}.`,
-				tone: "positive",
-			};
-		case "VOID":
-			return {
-				text: `Voided ${formatDate(invoice.voidedAt)}.`,
-				tone: "neutral",
-			};
-		case "UNCOLLECTIBLE":
-			return {
-				text: `Marked uncollectible ${formatDate(invoice.markedUncollectibleAt)}.`,
-				tone: "negative",
-			};
-	}
-};
-
 const SKELETON: ReadonlyArray<SkeletonCard> = [
 	{ kind: "fields", title: "Details", count: 6 },
 	{ kind: "table", title: "Lines", rows: 3 },
 	{ kind: "table", title: "Payment intents", rows: 2 },
 	{ kind: "table", title: "Receipts", rows: 1 },
 	{ kind: "table", title: "Transactions", rows: 2 },
-	{ kind: "table", title: "Timeline", rows: 3 },
+	{ kind: "table", title: "Credit notes", rows: 1 },
+	{ kind: "table", title: "Events", rows: 3 },
 	{ kind: "json", title: "Metadata" },
 	{ kind: "json", title: "Raw data" },
 ];
@@ -471,10 +430,7 @@ export const InvoiceDetailPage = (): ReactElement => {
 		invoice,
 		lines,
 		paymentIntents,
-		timeline,
 		collection,
-		transactions,
-		receipts,
 		metadata,
 		updatedAt,
 		testClock,
@@ -549,7 +505,6 @@ export const InvoiceDetailPage = (): ReactElement => {
 				}),
 			]
 		: LINE_COLUMNS;
-	const settled = !invoiceAwaitsPayment(invoice.status);
 
 	return (
 		<DetailPage title={invoiceNumberLabel(invoice)} section="Invoices">
@@ -565,7 +520,6 @@ export const InvoiceDetailPage = (): ReactElement => {
 						dueDate={invoice.dueDate}
 					/>
 				}
-				statusReason={invoiceStatusReason(invoice, new Date())}
 				createdAt={invoice.createdAt}
 				updatedAt={updatedAt}
 				testClock={testClock}
@@ -590,12 +544,8 @@ export const InvoiceDetailPage = (): ReactElement => {
 			collection !== null &&
 			collection.lastFailureCode !== null ? (
 				<AttentionBanner tone="warning" title="Last M-PESA prompt failed">
-					{`Error ${collection.lastFailureCode}. `}
-					{collection.promptsStopped
-						? "Prompts are stopped."
-						: collection.nextPromptAt === null
-							? "No further prompt is scheduled."
-							: "The next prompt is listed under Collection."}
+					{`Error ${collection.lastFailureCode}.`}
+					{collection.promptsStopped ? " Prompts stopped." : null}
 				</AttentionBanner>
 			) : null}
 
@@ -683,7 +633,7 @@ export const InvoiceDetailPage = (): ReactElement => {
 						value:
 							invoice.billingReason === "THRESHOLD" ? "Usage threshold" : null,
 					},
-					{ label: "Description", span: "full", value: invoice.description },
+					{ label: "Description", value: invoice.description },
 					{
 						label: "Finalized",
 						hideWhenNull: true,
@@ -714,7 +664,6 @@ export const InvoiceDetailPage = (): ReactElement => {
 							<Field
 								key={reference.key}
 								label={reference.key}
-								span="full"
 								value={
 									<span>
 										{reference.status}
@@ -751,11 +700,7 @@ export const InvoiceDetailPage = (): ReactElement => {
 				columns={lineColumns}
 				rows={lineRows}
 				stickyLastColumn={draft}
-				empty={
-					draft
-						? "No lines yet. A draft needs at least one line before it can be finalized."
-						: "This invoice has no lines."
-				}
+				empty="No lines."
 				actions={
 					draft ? (
 						<Button
@@ -798,24 +743,28 @@ export const InvoiceDetailPage = (): ReactElement => {
 					intents={paymentIntents}
 				/>
 			)}
-			<RelatedRecords
+			<RelatedPagedTable
+				relation="invoices.payment-intents"
+				parentId={invoice.id}
 				title="Payment intents"
-				columns={PAYMENT_INTENT_COLUMNS}
-				rows={paymentIntents}
-				limit={DETAIL_RELATED_LIMIT}
-				empty={
-					settled
-						? "No payment intents for this invoice."
-						: "No M-PESA prompt has been sent for this invoice yet. The first prompt creates a payment intent."
-				}
+				noun="payment intents"
+				columns={PAYMENT_INTENT_TABLE_COLUMNS}
+				filterLabels={PAYMENT_INTENT_FILTER_LABELS}
 			/>
-			<InvoiceReceiptsCard receipts={receipts} />
-			<RelatedRecords
+			<RelatedPagedTable
+				relation="invoices.receipts"
+				parentId={invoice.id}
+				title="Receipts"
+				noun="receipts"
+				columns={RECEIPT_TABLE_COLUMNS}
+			/>
+			<RelatedPagedTable
+				relation="invoices.transactions"
+				parentId={invoice.id}
 				title="Transactions"
-				columns={TRANSACTION_COLUMNS}
-				rows={transactions}
-				limit={DETAIL_RELATED_LIMIT}
-				empty="No transactions for this invoice yet. Completed M-PESA payments and refunds appear here."
+				noun="transactions"
+				columns={TRANSACTION_TABLE_COLUMNS}
+				filterLabels={TRANSACTION_FILTER_LABELS}
 			/>
 			{invoice.status === "DRAFT" ? null : (
 				<InvoiceCreditNotesCard
@@ -824,20 +773,12 @@ export const InvoiceDetailPage = (): ReactElement => {
 					readOnly={readOnly}
 				/>
 			)}
-			<ActivityCard
-				record="invoice"
-				rows={timeline.map((event) => eventActivityRow(event))}
-				viewAll={{
-					link: {
-						to: "/events",
-						search: {
-							...initialEventsSearch,
-							objectType: "invoice",
-							objectId: physicalId(invoice.id),
-						},
-					},
-					subject: "timeline events",
-				}}
+			<RelatedPagedTable
+				relation="invoices.events"
+				parentId={invoice.id}
+				title="Events"
+				noun="events"
+				columns={EVENT_TABLE_COLUMNS}
 			/>
 			<MetadataCard metadata={metadata} />
 			<RawDataCard record={raw} table="invoices" id={invoice.id} />

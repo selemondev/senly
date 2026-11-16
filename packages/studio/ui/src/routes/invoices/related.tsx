@@ -5,25 +5,34 @@ import type { ReactElement } from "react";
 import type {
 	InvoiceCollection,
 	PaymentIntentSummary,
-	ReceiptSummary,
 } from "../../../../src/lanes/domain/contract";
+import type { RelatedRow } from "../../../../src/lanes/domain/related/contract";
+import { IdCell, MoneyCell, TextCell } from "../../components/cells";
 import { Field, FieldGrid } from "../../components/detail-fields";
 import type { DomainColumn } from "../../components/domain-columns";
 import { failureTitle } from "../../components/payment-error";
-import { RelatedCard, RelatedTable } from "../../components/related-cards";
+import { RelatedTable } from "../../components/related-cards";
+import { withIdColumn, withSortKeys } from "../../components/related-columns";
 import { StatusBadge } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import {
-	formatMoney,
 	PAYMENT_INTENT_STATUS_TONES,
 	shortId,
 	toneOf,
 } from "../../lib/domain-format";
-import { paymentIntentStatusLabel } from "../payment-intents/format";
+import { TRANSACTION_STATUS_LABELS } from "../../lib/domain-labels";
+import {
+	PAYMENT_INTENT_STATUS_LABELS,
+	paymentIntentStatusLabel,
+} from "../payment-intents/format";
 import { ReceiptMatchBadge } from "../receipts/list";
-import { attemptOf, formatZonedTime } from "./format";
+import { attemptOf, formatZonedTime, INVOICE_STATUS_LABELS } from "./format";
 
-const COUNT = new Intl.NumberFormat();
+export const INVOICE_FILTER_LABELS = { status: INVOICE_STATUS_LABELS };
+export const PAYMENT_INTENT_FILTER_LABELS = {
+	status: PAYMENT_INTENT_STATUS_LABELS,
+};
+export const TRANSACTION_FILTER_LABELS = { status: TRANSACTION_STATUS_LABELS };
 
 export const ZonedTime = ({
 	iso,
@@ -177,21 +186,19 @@ export const InvoiceCollectionCard = ({
 					rows={rows}
 				/>
 			)}
-			{collection.plannedPrompts.length === 0 && collection.attemptCount > 0 ? (
-				<p className="domain-related__cap">
-					{`${COUNT.format(collection.attemptCount)} of ${COUNT.format(collection.maxAttempts)} attempts used; no further prompts are scheduled.`}
-				</p>
-			) : null}
 		</Card>
 	);
 };
 
-const RECEIPT_COLUMNS: ReadonlyArray<DomainColumn<ReceiptSummary>> = [
+const RECEIPT_COLUMNS: ReadonlyArray<
+	DomainColumn<RelatedRow<"invoices.receipts">>
+> = [
 	{
 		id: "receipt",
 		header: "M-PESA receipt",
 		kind: "id",
 		priority: 1,
+		required: true,
 		cell: (receipt) => (
 			<Link
 				to="/receipts/$id"
@@ -208,8 +215,8 @@ const RECEIPT_COLUMNS: ReadonlyArray<DomainColumn<ReceiptSummary>> = [
 		),
 	},
 	{
-		id: "match",
-		header: "Match",
+		id: "status",
+		header: "Status",
 		kind: "status",
 		priority: 1,
 		cell: (receipt) => <ReceiptMatchBadge match={receipt.match} />,
@@ -219,7 +226,27 @@ const RECEIPT_COLUMNS: ReadonlyArray<DomainColumn<ReceiptSummary>> = [
 		header: "Amount",
 		kind: "money",
 		priority: 1,
-		cell: (receipt) => formatMoney(receipt.amount, receipt.currency),
+		cell: (receipt) => (
+			<MoneyCell amount={receipt.amount} currency={receipt.currency} />
+		),
+	},
+	{
+		id: "phone",
+		header: "Phone",
+		kind: "id",
+		priority: 3,
+		hiddenByDefault: true,
+		cell: (receipt) => <TextCell value={receipt.payerPhone} identifier />,
+	},
+	{
+		id: "accountNumber",
+		header: "Account number",
+		kind: "id",
+		priority: 3,
+		hiddenByDefault: true,
+		cell: (receipt) => (
+			<IdCell value={receipt.accountReference} subject="account number" />
+		),
 	},
 	{
 		id: "received",
@@ -230,16 +257,7 @@ const RECEIPT_COLUMNS: ReadonlyArray<DomainColumn<ReceiptSummary>> = [
 	},
 ];
 
-export const InvoiceReceiptsCard = ({
-	receipts,
-}: {
-	receipts: ReadonlyArray<ReceiptSummary>;
-}): ReactElement => (
-	<RelatedCard
-		title="Receipts"
-		columns={RECEIPT_COLUMNS}
-		rows={receipts}
-		limit={10}
-		empty="No M-PESA paybill receipts matched this invoice yet."
-	/>
+export const RECEIPT_TABLE_COLUMNS = withIdColumn(
+	withSortKeys(RECEIPT_COLUMNS, { amount: "amount", received: "created" }),
+	(receipt) => receipt.id,
 );

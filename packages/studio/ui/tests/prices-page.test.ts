@@ -35,6 +35,16 @@ const PRICE = {
 	createdAt: "2026-09-01T09:00:00.000Z",
 };
 
+const CATALOG = {
+	...PRICE,
+	productName: null,
+	meterId: null,
+	meterName: null,
+	subscriptionCount: 0,
+	trialPeriodDays: null,
+	tierCount: null,
+};
+
 const answer = (body: unknown, status = 200): Response =>
 	new Response(JSON.stringify(body), {
 		status,
@@ -132,13 +142,13 @@ describe("priceQueryFromSearch", () => {
 describe("domain client prices", () => {
 	it("encodes the list's filters into the prices route's query", async () => {
 		const orphan = {
-			...PRICE,
+			...CATALOG,
 			id: "price_40030000-0000-4000-8000-000000000002",
 			productName: null,
 		};
 		const calls = stubFetch(
 			answer({
-				data: [{ ...PRICE, productName: "Usage Credits" }, orphan],
+				data: [{ ...CATALOG, productName: "Usage Credits" }, orphan],
 				hasMore: false,
 			}),
 		);
@@ -231,6 +241,9 @@ describe("domain client prices", () => {
 			aggregationProperty: "quantity",
 			active: true,
 			createdAt: "2026-09-01T09:00:00.000Z",
+			priceCount: 2,
+			events24h: 120,
+			lastEventAt: "2026-09-01T08:30:00.000Z",
 		};
 		const calls = stubFetch(answer({ data: [meter], hasMore: false }));
 		const client = createDomainClient(CONNECTOR, PAIRING);

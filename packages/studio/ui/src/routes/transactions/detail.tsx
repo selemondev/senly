@@ -1,14 +1,12 @@
 import { Badge } from "@senly/ui/badge";
 import { Card } from "@senly/ui/card";
 import { getRouteApi, Link } from "@tanstack/react-router";
-import { useRef } from "react";
+import { Fragment, useRef } from "react";
 import type { ReactElement } from "react";
 
-import type {
-	LedgerEntry,
-	TransactionStatus,
-} from "../../../../src/lanes/domain/contract";
+import type { LedgerEntry } from "../../../../src/lanes/domain/contract";
 import { DetailActions } from "../../components/detail-actions";
+import { Field, FieldGrid } from "../../components/detail-fields";
 import {
 	KeyFacts,
 	MetadataCard,
@@ -63,14 +61,6 @@ const SKELETON: ReadonlyArray<SkeletonCard> = [
 	{ kind: "table", title: "Ledger entries", rows: 2 },
 	{ kind: "json", title: "Raw data" },
 ];
-
-const ledgerEmpty = (status: TransactionStatus): string => {
-	if (status === "PENDING")
-		return "Ledger entries post when the payment completes.";
-	if (status === "FAILED" || status === "REVERSED")
-		return "No ledger entries: this payment never completed.";
-	return "No ledger entries recorded for this transaction.";
-};
 
 const LedgerSource = ({ leg }: { leg: LedgerEntry }): ReactElement => {
 	const intent =
@@ -214,11 +204,6 @@ export const TransactionDetailPage = (): ReactElement => {
 						{TRANSACTION_STATUS_LABELS[transaction.status]}
 					</StatusBadge>
 				}
-				statusReason={
-					transaction.failureMessage === null
-						? null
-						: { text: transaction.failureMessage, tone: "negative" }
-				}
 				meta={[
 					<DetailStamp key="type">
 						{TRANSACTION_TYPE_LABELS[transaction.type]}
@@ -342,25 +327,33 @@ export const TransactionDetailPage = (): ReactElement => {
 					<Badge variant="secondary">{ledger.length}</Badge>
 				</h2>
 				{totals.length === 0 ? null : (
-					<p className="domain-related__summary">
+					<FieldGrid>
 						{totals.map((total) => (
-							<span key={total.currency} className="domain-ledger-check">
-								<StatusBadge tone={total.balanced ? "positive" : "negative"}>
-									{total.balanced
-										? "Debits equal credits"
-										: "Debits differ from credits"}
-								</StatusBadge>
-								<span className="domain-note">
-									{`Debits ${formatMoney(total.debit, total.currency)} · Credits ${formatMoney(total.credit, total.currency)}`}
-								</span>
-							</span>
+							<Fragment key={total.currency}>
+								<Field
+									label={`Debits ${total.currency}`}
+									value={formatMoney(total.debit, total.currency)}
+								/>
+								<Field
+									label={`Credits ${total.currency}`}
+									value={formatMoney(total.credit, total.currency)}
+								/>
+								<Field
+									label={`Balance ${total.currency}`}
+									value={
+										<StatusBadge
+											tone={total.balanced ? "positive" : "negative"}
+										>
+											{total.balanced ? "Balanced" : "Unbalanced"}
+										</StatusBadge>
+									}
+								/>
+							</Fragment>
 						))}
-					</p>
+					</FieldGrid>
 				)}
 				{groups.length === 0 ? (
-					<p className="domain-related__empty">
-						{ledgerEmpty(transaction.status)}
-					</p>
+					<p className="domain-related__empty">No ledger entries.</p>
 				) : (
 					groups.map((group) => (
 						<div key={group.entryGroupId} className="domain-ledger-group">

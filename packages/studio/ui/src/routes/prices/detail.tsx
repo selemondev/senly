@@ -5,21 +5,19 @@ import { useMemo, useRef, useState } from "react";
 import type { ReactElement } from "react";
 
 import type {
-	PriceCheckoutSession,
 	PriceFull,
-	PriceSubscription,
 	PriceTier,
 } from "../../../../src/lanes/domain/contract";
+import type { RelatedRow } from "../../../../src/lanes/domain/related/contract";
+import { CountCell, EmptyCell } from "../../components/cells";
 import { CustomerCell } from "../../components/customer-cell";
 import { DetailActions } from "../../components/detail-actions";
 import { Field, FieldGroup } from "../../components/detail-fields";
 import {
-	ActivityCard,
 	KeyFacts,
 	MetadataCard,
 	RawDataCard,
 	RecordLink,
-	RelatedRecords,
 } from "../../components/detail-layout";
 import {
 	DetailBackLink,
@@ -35,11 +33,16 @@ import {
 	openInDatabaseMenuItem,
 	useOpenInDatabaseAction,
 } from "../../components/open-in-database";
-import { RelatedCard } from "../../components/related-cards";
+import {
+	EVENT_TABLE_COLUMNS,
+	RelatedCard,
+} from "../../components/related-cards";
+import { withIdColumn, withSortKeys } from "../../components/related-columns";
+import type { RelatedColumn } from "../../components/related-columns";
+import { RelatedPagedTable } from "../../components/related-table";
 import { StatusBadge } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
-import { eventActivityRow } from "../../lib/detail-activity";
-import { physicalId, READ_ONLY_REASON } from "../../lib/detail-copy";
+import { READ_ONLY_REASON } from "../../lib/detail-copy";
 import { formatMoney, shortId } from "../../lib/domain-format";
 import { usePrice } from "../../lib/queries";
 import { useRegisterActions } from "../../shell/action-registry";
@@ -47,7 +50,6 @@ import type { StudioAction } from "../../shell/action-registry";
 import { useConnection } from "../../shell/connection";
 import { CheckoutSessionStatusBadge } from "../checkout-sessions/detail";
 import { useDomainClient } from "../customers/client";
-import { initialEventsSearch } from "../events/search";
 
 import "../domain.css";
 import {
@@ -86,7 +88,7 @@ const SKELETON: ReadonlyArray<SkeletonCard> = [
 	{ kind: "fields", title: "Details", count: 6 },
 	{ kind: "table", title: "Subscriptions", rows: 2 },
 	{ kind: "table", title: "Checkout sessions", rows: 2 },
-	{ kind: "table", title: "Activity", rows: 3 },
+	{ kind: "table", title: "Events", rows: 3 },
 	{ kind: "json", title: "Metadata" },
 ];
 
@@ -160,117 +162,138 @@ const TIER_COLUMNS: ReadonlyArray<DomainColumn<TierRow>> = [
 	},
 ];
 
-const muted = <span className="domain-cell--muted">—</span>;
+type PriceSubscriptionRow = RelatedRow<"prices.subscriptions">;
+type PriceCheckoutRow = RelatedRow<"prices.checkout-sessions">;
 
-const SUBSCRIPTION_COLUMNS: ReadonlyArray<DomainColumn<PriceSubscription>> = [
-	{
-		id: "id",
-		header: "Subscription",
-		kind: "id",
-		priority: 1,
-		cell: (row) => (
-			<Link
-				to="/subscriptions/$id"
-				params={{ id: row.id }}
-				className="domain-row-link"
-				title={row.id}
-			>
-				<span className="domain-row-link__id" translate="no">
-					{shortId(row.id)}
-				</span>
-			</Link>
+const SUBSCRIPTION_COLUMNS: ReadonlyArray<RelatedColumn<PriceSubscriptionRow>> =
+	withIdColumn(
+		withSortKeys<PriceSubscriptionRow>(
+			[
+				{
+					id: "id",
+					header: "Subscription",
+					kind: "id",
+					priority: 1,
+					required: true,
+					cell: (row) => (
+						<Link
+							to="/subscriptions/$id"
+							params={{ id: row.id }}
+							className="domain-row-link"
+							title={row.id}
+						>
+							<span className="domain-row-link__id" translate="no">
+								{shortId(row.id)}
+							</span>
+						</Link>
+					),
+				},
+				{
+					id: "customer",
+					header: "Customer",
+					kind: "text",
+					priority: 1,
+					cell: (row) => (
+						<CustomerCell id={row.customerId} name={row.customerName} />
+					),
+				},
+				{
+					id: "status",
+					header: "Status",
+					kind: "status",
+					priority: 1,
+					cell: (row) => <SubscriptionStatusBadge status={row.status} />,
+				},
+				{
+					id: "quantity",
+					header: "Quantity",
+					kind: "count",
+					priority: 2,
+					cell: (row) => <CountCell value={row.quantity} />,
+				},
+				{
+					id: "periodEnd",
+					header: "Period end",
+					kind: "date",
+					priority: 2,
+					cell: (row) =>
+						row.currentPeriodEnd === null ? (
+							<EmptyCell />
+						) : (
+							<TimeCell iso={row.currentPeriodEnd} format="date" />
+						),
+				},
+				{
+					id: "created",
+					header: "Created",
+					kind: "datetime",
+					priority: 3,
+					cell: (row) => <TimeCell iso={row.createdAt} />,
+				},
+			],
+			{ created: "created" },
 		),
-	},
-	{
-		id: "customer",
-		header: "Customer",
-		kind: "text",
-		priority: 1,
-		cell: (row) => <CustomerCell id={row.customerId} name={row.customerName} />,
-	},
-	{
-		id: "status",
-		header: "Status",
-		kind: "status",
-		priority: 1,
-		cell: (row) => <SubscriptionStatusBadge status={row.status} />,
-	},
-	{
-		id: "quantity",
-		header: "Quantity",
-		kind: "count",
-		priority: 2,
-		cell: (row) => COUNT.format(row.quantity),
-	},
-	{
-		id: "periodEnd",
-		header: "Period end",
-		kind: "date",
-		priority: 2,
-		cell: (row) =>
-			row.currentPeriodEnd === null ? (
-				muted
-			) : (
-				<TimeCell iso={row.currentPeriodEnd} format="date" />
-			),
-	},
-	{
-		id: "created",
-		header: "Created",
-		kind: "datetime",
-		priority: 3,
-		cell: (row) => <TimeCell iso={row.createdAt} />,
-	},
-];
+		(row) => row.id,
+	);
 
-const CHECKOUT_COLUMNS: ReadonlyArray<DomainColumn<PriceCheckoutSession>> = [
-	{
-		id: "id",
-		header: "Checkout session",
-		kind: "id",
-		priority: 1,
-		cell: (row) => (
-			<Link
-				to="/checkout-sessions/$id"
-				params={{ id: row.id }}
-				className="domain-row-link"
-				title={row.id}
-			>
-				<span className="domain-row-link__id" translate="no">
-					{shortId(row.id)}
-				</span>
-			</Link>
+const CHECKOUT_COLUMNS: ReadonlyArray<RelatedColumn<PriceCheckoutRow>> =
+	withIdColumn(
+		withSortKeys<PriceCheckoutRow>(
+			[
+				{
+					id: "id",
+					header: "Checkout session",
+					kind: "id",
+					priority: 1,
+					required: true,
+					cell: (row) => (
+						<Link
+							to="/checkout-sessions/$id"
+							params={{ id: row.id }}
+							className="domain-row-link"
+							title={row.id}
+						>
+							<span className="domain-row-link__id" translate="no">
+								{shortId(row.id)}
+							</span>
+						</Link>
+					),
+				},
+				{
+					id: "customer",
+					header: "Customer",
+					kind: "text",
+					priority: 1,
+					cell: (row) => (
+						<CustomerCell id={row.customerId} name={row.customerName} />
+					),
+				},
+				{
+					id: "status",
+					header: "Status",
+					kind: "status",
+					priority: 1,
+					cell: (row) => <CheckoutSessionStatusBadge status={row.status} />,
+				},
+				{
+					id: "quantity",
+					header: "Quantity",
+					kind: "count",
+					priority: 2,
+					cell: (row) => <CountCell value={row.quantity} />,
+				},
+				{
+					id: "created",
+					header: "Created",
+					kind: "datetime",
+					priority: 3,
+					cell: (row) => <TimeCell iso={row.createdAt} />,
+				},
+			],
+			{ created: "created" },
 		),
-	},
-	{
-		id: "customer",
-		header: "Customer",
-		kind: "text",
-		priority: 1,
-		cell: (row) => <CustomerCell id={row.customerId} name={row.customerName} />,
-	},
-	{
-		id: "status",
-		header: "Status",
-		kind: "status",
-		priority: 1,
-		cell: (row) => <CheckoutSessionStatusBadge status={row.status} />,
-	},
-	{
-		id: "quantity",
-		header: "Quantity",
-		kind: "count",
-		priority: 2,
-		cell: (row) => COUNT.format(row.quantity),
-	},
-	{
-		id: "created",
-		header: "Created",
-		kind: "datetime",
-		priority: 3,
-		cell: (row) => <TimeCell iso={row.createdAt} />,
-	},
-];
+		(row) => row.id,
+	);
 
 export const PriceDetailPage = (): ReactElement => {
 	const { id } = route.useParams();
@@ -363,17 +386,7 @@ export const PriceDetailPage = (): ReactElement => {
 	}
 
 	const loaded = detail.data;
-	const {
-		price,
-		tiers,
-		product,
-		meter,
-		events,
-		subscriptions,
-		subscriptionCount,
-		checkoutSessions,
-		checkoutSessionCount,
-	} = loaded;
+	const { price, tiers, product, meter } = loaded;
 	const archived = priceStatus(price) === "archived";
 	const tiered = price.model === "TIERED" || price.model === "VOLUME";
 	const metered = price.type === "METERED";
@@ -401,13 +414,6 @@ export const PriceDetailPage = (): ReactElement => {
 							<StatusBadge tone="neutral">Default</StatusBadge>
 						) : null}
 					</>
-				}
-				statusReason={
-					archived
-						? {
-								text: "Archived prices can't be used for new purchases or subscriptions. Duplicate this price to charge the same amount again.",
-							}
-						: null
 				}
 				meta={[
 					archived && price.archivedAt !== null ? (
@@ -541,7 +547,7 @@ export const PriceDetailPage = (): ReactElement => {
 					title="Tiers"
 					columns={TIER_COLUMNS}
 					rows={tierRows(tiers, price.currency)}
-					empty="This price has no tiers, so it charges nothing until it gets some. Duplicate it with a tier table, then archive this one."
+					empty="No tiers."
 				/>
 			) : null}
 
@@ -549,36 +555,28 @@ export const PriceDetailPage = (): ReactElement => {
 				<PriceWorkedExample key={price.id} price={price} tiers={tiers} />
 			) : null}
 
-			<RelatedRecords
+			<RelatedPagedTable
+				relation="prices.subscriptions"
+				parentId={price.id}
 				title="Subscriptions"
+				noun="subscriptions"
 				columns={SUBSCRIPTION_COLUMNS}
-				rows={subscriptions}
-				count={subscriptionCount}
-				empty="No subscription bills this price yet. A subscription that adds this price appears here."
 			/>
 
-			<RelatedRecords
+			<RelatedPagedTable
+				relation="prices.checkout-sessions"
+				parentId={price.id}
 				title="Checkout sessions"
+				noun="checkout sessions"
 				columns={CHECKOUT_COLUMNS}
-				rows={checkoutSessions}
-				count={checkoutSessionCount}
-				empty="No checkout session sells this price yet. A session that includes this price appears here."
 			/>
 
-			<ActivityCard
-				record="price"
-				rows={events.map((event) => eventActivityRow(event))}
-				viewAll={{
-					link: {
-						to: "/events",
-						search: {
-							...initialEventsSearch,
-							objectType: "price",
-							objectId: physicalId(price.id),
-						},
-					},
-					subject: "timeline events",
-				}}
+			<RelatedPagedTable
+				relation="prices.events"
+				parentId={price.id}
+				title="Events"
+				noun="events"
+				columns={EVENT_TABLE_COLUMNS}
 			/>
 
 			<MetadataCard metadata={price.metadata} />

@@ -5,17 +5,16 @@ import { useRef, useState } from "react";
 import type { ReactElement } from "react";
 
 import {
-	TEST_CLOCK_HELD_EMAIL_LIMIT,
+	subscriptionStatusSchema,
 	TEST_CLOCK_TIMELINE_LIMIT,
 } from "../../../../src/lanes/domain/contract";
 import type {
-	CustomerSummary,
 	HeldEmailSummary,
 	TestClockAdvanceRecord,
-	TestClockSubscription,
 	TestClockUpcoming,
 } from "../../../../src/lanes/domain/contract";
-import { LinkedRecordCell } from "../../components/cells";
+import type { RelatedRow } from "../../../../src/lanes/domain/related/contract";
+import { LinkedRecordCell, MoneyCell, TextCell } from "../../components/cells";
 import { CustomerCell } from "../../components/customer-cell";
 import { DetailActions } from "../../components/detail-actions";
 import {
@@ -39,16 +38,15 @@ import {
 	useOpenInDatabaseAction,
 } from "../../components/open-in-database";
 import { RelatedCard } from "../../components/related-cards";
+import { withIdColumn, withSortKeys } from "../../components/related-columns";
+import type { RelatedColumn } from "../../components/related-columns";
+import { RelatedPagedTable } from "../../components/related-table";
 import { StatusBadge } from "../../components/status-badge";
 import { StreamTimeCell, TimeCell } from "../../components/time-cell";
 import { eventActivityRow } from "../../lib/detail-activity";
 import type { ActivityRow } from "../../lib/detail-activity";
 import { disabledActionLabel } from "../../lib/detail-copy";
-import {
-	formatDateTime,
-	handshakeTimeZone,
-	orDash,
-} from "../../lib/domain-format";
+import { formatDateTime, handshakeTimeZone } from "../../lib/domain-format";
 import { useAdvanceTestClock, useTestClock } from "../../lib/queries";
 import { useNow } from "../../lib/use-now";
 import { useConnection } from "../../shell/connection";
@@ -57,6 +55,8 @@ import { useDomainClient } from "../customers/client";
 import "../domain.css";
 import "./test-clocks.css";
 import { customerName } from "../customers/format";
+import { SubscriptionStatusBadge } from "../subscriptions/detail";
+import { SUBSCRIPTION_STATUS_LABELS } from "../subscriptions/format";
 import {
 	AdvanceCard,
 	AdvanceFailureAlert,
@@ -71,12 +71,17 @@ const route = getRouteApi("/test-clocks/$id");
 
 const TABLE = "test_clocks";
 
+const SUBSCRIPTION_FILTER_LABELS = {
+	status: SUBSCRIPTION_STATUS_LABELS,
+};
+
 const HELD_EMAIL_COLUMNS: ReadonlyArray<DomainColumn<HeldEmailSummary>> = [
 	{
 		id: "type",
 		header: "Email",
 		kind: "id",
 		priority: 1,
+		required: true,
 		cell: (email) => email.type,
 	},
 	{
@@ -104,12 +109,23 @@ const HELD_EMAIL_COLUMNS: ReadonlyArray<DomainColumn<HeldEmailSummary>> = [
 	},
 ];
 
-const CUSTOMER_COLUMNS: ReadonlyArray<DomainColumn<CustomerSummary>> = [
+const HELD_EMAIL_TABLE_COLUMNS: RelatedColumn<
+	RelatedRow<"test-clocks.held-emails">
+>[] = withIdColumn(
+	withSortKeys(HELD_EMAIL_COLUMNS, { type: "type", clockTime: "clockTime" }),
+	(email) => email.id,
+	false,
+);
+
+const CUSTOMER_COLUMNS: ReadonlyArray<
+	DomainColumn<RelatedRow<"test-clocks.customers">>
+> = [
 	{
 		id: "customer",
 		header: "Customer",
 		kind: "text",
 		priority: 1,
+		required: true,
 		cell: (customer) => (
 			<CustomerCell
 				id={customer.id}
@@ -124,8 +140,19 @@ const CUSTOMER_COLUMNS: ReadonlyArray<DomainColumn<CustomerSummary>> = [
 		header: "Phone",
 		kind: "id",
 		priority: 2,
+		cell: (customer) => <TextCell value={customer.phoneNumber} identifier />,
+	},
+	{
+		id: "totalPaid",
+		header: "Total paid",
+		kind: "money",
+		priority: 2,
+		hiddenByDefault: true,
 		cell: (customer) => (
-			<span translate="no">{orDash(customer.phoneNumber)}</span>
+			<MoneyCell
+				amount={customer.totalPaid.amount}
+				currency={customer.totalPaid.currency}
+			/>
 		),
 	},
 	{
@@ -137,14 +164,22 @@ const CUSTOMER_COLUMNS: ReadonlyArray<DomainColumn<CustomerSummary>> = [
 	},
 ];
 
-type SubscriptionRow = TestClockSubscription;
+const CUSTOMER_TABLE_COLUMNS: RelatedColumn<
+	RelatedRow<"test-clocks.customers">
+>[] = withIdColumn(
+	withSortKeys(CUSTOMER_COLUMNS, { created: "created" }),
+	(customer) => customer.id,
+);
 
-const SUBSCRIPTION_COLUMNS: ReadonlyArray<DomainColumn<SubscriptionRow>> = [
+const SUBSCRIPTION_COLUMNS: ReadonlyArray<
+	DomainColumn<RelatedRow<"test-clocks.subscriptions">>
+> = [
 	{
 		id: "id",
 		header: "Subscription",
 		kind: "id",
 		priority: 1,
+		required: true,
 		cell: (subscription) => (
 			<LinkedRecordCell
 				link={{ to: "/subscriptions/$id", params: { id: subscription.id } }}
@@ -157,9 +192,14 @@ const SUBSCRIPTION_COLUMNS: ReadonlyArray<DomainColumn<SubscriptionRow>> = [
 		header: "Status",
 		kind: "status",
 		priority: 1,
-		cell: (subscription) => (
-			<StatusBadge tone="neutral">{subscription.status}</StatusBadge>
-		),
+		cell: (subscription) => {
+			const status = subscriptionStatusSchema.safeParse(subscription.status);
+			return status.success ? (
+				<SubscriptionStatusBadge status={status.data} />
+			) : (
+				<StatusBadge tone="neutral">{subscription.status}</StatusBadge>
+			);
+		},
 	},
 	{
 		id: "customer",
@@ -186,6 +226,13 @@ const SUBSCRIPTION_COLUMNS: ReadonlyArray<DomainColumn<SubscriptionRow>> = [
 		),
 	},
 ];
+
+const SUBSCRIPTION_TABLE_COLUMNS: RelatedColumn<
+	RelatedRow<"test-clocks.subscriptions">
+>[] = withSortKeys(SUBSCRIPTION_COLUMNS, {
+	status: "status",
+	next: "periodEnd",
+});
 
 const OUTCOME = {
 	ready: { label: "Completed", tone: "positive" },
@@ -308,6 +355,8 @@ const SKELETON: ReadonlyArray<SkeletonCard> = [
 	{ kind: "table", title: "Coming up", rows: 2 },
 	{ kind: "table", title: "Advance history", rows: 2 },
 	{ kind: "table", title: "Customers on this clock", rows: 3 },
+	{ kind: "table", title: "Subscriptions on this clock", rows: 3 },
+	{ kind: "table", title: "Emails not sent", rows: 2 },
 	{ kind: "table", title: "Activity", rows: 3 },
 ];
 
@@ -344,15 +393,8 @@ export const TestClockDetailPage = (): ReactElement => {
 		return <DetailSkeleton back={back} cards={SKELETON} />;
 	}
 
-	const {
-		clock,
-		customers,
-		heldEmails,
-		timeline,
-		subscriptions,
-		advances,
-		upcoming,
-	} = detail.data;
+	const { clock, customers, timeline, subscriptions, advances, upcoming } =
+		detail.data;
 	const readOnly = handshake.readOnly;
 	const blocked = testClockBlockReason(clock, readOnly, advance.isPending);
 	const offset = offsetLabel(clock.frozenTime, now.getTime());
@@ -377,18 +419,8 @@ export const TestClockDetailPage = (): ReactElement => {
 				recordType="Test clock"
 				title={clock.name}
 				status={<TestClockStatusBadge status={clock.status} />}
-				statusReason={
-					clock.status === "ADVANCING"
-						? {
-								text: `Advancing to ${formatDateTime(clock.advanceTarget)}.`,
-								tone: "warning",
-							}
-						: offset === "None"
-							? null
-							: { text: `Simulated time is ${offset} from real time.` }
-				}
 				meta={[
-					<DetailStamp key="time" title="The clock's current time">
+					<DetailStamp key="time">
 						<TimeCell iso={clock.frozenTime} prefix="Clock time" />
 					</DetailStamp>,
 				]}
@@ -421,12 +453,10 @@ export const TestClockDetailPage = (): ReactElement => {
 					{
 						label: "Clock time",
 						value: <TimeCell iso={clock.frozenTime} />,
-						title: "The time this clock simulates",
 					},
 					{
 						label: "Real time",
 						value: <TimeCell iso={now.toISOString()} />,
-						title: "The time on this machine",
 					},
 					{ label: "Offset", value: offset },
 					{
@@ -456,36 +486,39 @@ export const TestClockDetailPage = (): ReactElement => {
 					...item,
 					id: `${item.subscriptionId}:${item.kind}`,
 				}))}
-				empty="Nothing is due. Renewals and trial ends of subscriptions on this clock appear here."
+				empty="Nothing is due."
 			/>
 
 			<RelatedCard
 				title="Advance history"
 				columns={ADVANCE_COLUMNS}
 				rows={advances}
-				empty="This clock has not been advanced yet. Each advance lists its range, outcome and the events it caused."
+				empty="No advances yet."
 			/>
 
-			<RelatedCard
+			<RelatedPagedTable
+				relation="test-clocks.customers"
+				parentId={clock.id}
 				title="Customers on this clock"
-				columns={CUSTOMER_COLUMNS}
-				rows={customers}
-				empty="No customers on this clock yet. Create a customer with this clock's id as its test_clock_id."
+				noun="customers"
+				columns={CUSTOMER_TABLE_COLUMNS}
 			/>
 
-			<RelatedCard
+			<RelatedPagedTable
+				relation="test-clocks.subscriptions"
+				parentId={clock.id}
 				title="Subscriptions on this clock"
-				columns={SUBSCRIPTION_COLUMNS}
-				rows={subscriptions}
-				empty="No subscriptions on this clock yet."
+				noun="subscriptions"
+				columns={SUBSCRIPTION_TABLE_COLUMNS}
+				filterLabels={SUBSCRIPTION_FILTER_LABELS}
 			/>
 
-			<RelatedCard
+			<RelatedPagedTable
+				relation="test-clocks.held-emails"
+				parentId={clock.id}
 				title="Emails not sent"
-				columns={HELD_EMAIL_COLUMNS}
-				rows={heldEmails}
-				limit={TEST_CLOCK_HELD_EMAIL_LIMIT}
-				empty="No emails held back yet. Each held email lists its type, recipient, clock time and data."
+				noun="held emails"
+				columns={HELD_EMAIL_TABLE_COLUMNS}
 			/>
 
 			<ActivityCard

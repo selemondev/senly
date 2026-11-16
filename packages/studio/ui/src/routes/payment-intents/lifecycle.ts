@@ -93,9 +93,7 @@ export const lifecycleSteps = (
 					? "skipped"
 					: "current",
 		at: null,
-		note: requestRejected
-			? (intent.failureMessage ?? "Daraja did not accept the request.")
-			: null,
+		note: requestRejected ? intent.failureMessage : null,
 		waitingSince: null,
 	});
 
@@ -121,13 +119,8 @@ export const lifecycleSteps = (
 					? "skipped"
 					: "pending",
 		at: callbackAt,
-		note: callbackReceived
-			? resultFailed
-				? (meaning ?? `Result ${code}`)
-				: null
-			: waiting && intent.callback === "none"
-				? "No callback has arrived."
-				: null,
+		note:
+			callbackReceived && resultFailed ? (meaning ?? `Result ${code}`) : null,
 		waitingSince: waiting ? intent.updatedAt : null,
 	});
 
@@ -160,10 +153,7 @@ export const lifecycleSteps = (
 						? "current"
 						: "pending",
 			at: paid ? (invoice?.paidAt ?? null) : null,
-			note:
-				!paid && succeeded
-					? "Payment succeeded but the invoice is not paid."
-					: null,
+			note: null,
 			waitingSince: null,
 		});
 	}

@@ -37,7 +37,7 @@ describe("deliveryFailure", () => {
 		expect(deliveryFailure({ ...base, status: "PENDING" })).toBeNull();
 	});
 
-	it("explains a refused connection in plain words", () => {
+	it("states a refused connection", () => {
 		expect(
 			deliveryFailure({
 				...base,
@@ -45,12 +45,11 @@ describe("deliveryFailure", () => {
 			}),
 		).toEqual({
 			title: "The delivery failed",
-			reason:
-				"Connection refused: nothing is listening at a.test. Start the server or fix the URL.",
+			reason: "Connection refused: nothing is listening at a.test",
 		});
 	});
 
-	it("explains unknown hosts, timeouts and an unreached server", () => {
+	it("states unknown hosts, timeouts and an unreached server", () => {
 		expect(
 			deliveryFailure({ ...base, error: "getaddrinfo ENOTFOUND a.test" })
 				?.reason,
@@ -63,22 +62,12 @@ describe("deliveryFailure", () => {
 		).toContain("never reached");
 	});
 
-	it("explains HTTP answers by status code", () => {
-		expect(deliveryFailure({ ...base, statusCode: 401 })?.reason).toContain(
-			"signature verification",
-		);
-		expect(deliveryFailure({ ...base, statusCode: 404 })?.reason).toContain(
-			"does not exist",
-		);
-		expect(deliveryFailure({ ...base, statusCode: 429 })?.reason).toContain(
-			"rate limiting",
-		);
-		expect(deliveryFailure({ ...base, statusCode: 503 })?.reason).toContain(
-			"server error",
-		);
-		expect(deliveryFailure({ ...base, statusCode: 302 })?.reason).toContain(
-			"2xx",
-		);
+	it("states the HTTP status code", () => {
+		for (const statusCode of [401, 404, 429, 503, 302]) {
+			expect(deliveryFailure({ ...base, statusCode })?.reason).toBe(
+				`a.test answered ${String(statusCode)}`,
+			);
+		}
 	});
 
 	it("titles a retrying delivery as a failed attempt and falls back to the stored error", () => {
@@ -88,8 +77,6 @@ describe("deliveryFailure", () => {
 			title: "The last attempt failed",
 			reason: "boom",
 		});
-		expect(deliveryFailure(base)?.reason).toBe(
-			"No error message was recorded.",
-		);
+		expect(deliveryFailure(base)?.reason).toBe("No error recorded");
 	});
 });

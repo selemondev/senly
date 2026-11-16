@@ -31,21 +31,6 @@
 	color: var(--senly-color-muted-foreground);
 }
 
-.domain-detail__reason {
-	margin: 0;
-	font-size: var(--senly-text-sm);
-	color: var(--senly-color-muted-foreground);
-	text-wrap: pretty;
-}
-
-.domain-detail__reason[data-tone="negative"] {
-	color: var(--senly-color-destructive-subtle-foreground);
-}
-
-.domain-detail__reason[data-tone="warning"] {
-	color: var(--senly-color-warning-subtle-foreground);
-}
-
 .domain-activity {
 	gap: 12px;
 }

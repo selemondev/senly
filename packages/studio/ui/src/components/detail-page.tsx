@@ -12,7 +12,6 @@ import type {
 } from "react";
 
 import { detailDocumentTitle } from "../lib/detail-copy";
-import type { StatusTone } from "../lib/domain-format";
 import { useBackToList } from "../routes/customers/back-to-list";
 import { DomainErrorPanel, isRecordNotFound } from "../routes/customers/errors";
 import { FieldGrid } from "./detail-fields";
@@ -109,7 +108,6 @@ export type DetailHeaderProps = {
 	kind?: "name" | "money";
 	titleHint?: string | undefined;
 	status?: ReactNode;
-	statusReason?: { text: string; tone?: StatusTone | undefined } | null;
 	actions?: ReactNode;
 	meta?: ReadonlyArray<ReactNode>;
 	createdAt?: string | null | undefined;
@@ -127,7 +125,6 @@ export const DetailHeader = ({
 	kind = "name",
 	titleHint,
 	status,
-	statusReason,
 	actions,
 	meta = [],
 	createdAt,
@@ -167,11 +164,6 @@ export const DetailHeader = ({
 					</div>
 					{actions}
 				</div>
-				{statusReason === null || statusReason === undefined ? null : (
-					<p className="domain-detail__reason" data-tone={statusReason.tone}>
-						{statusReason.text}
-					</p>
-				)}
 				<div className="domain-detail__meta">
 					{meta.filter(
 						(item) => item !== null && item !== undefined && item !== false,

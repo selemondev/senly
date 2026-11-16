@@ -4,14 +4,12 @@ import { getRouteApi, Link } from "@tanstack/react-router";
 import { useMemo, useRef, useState } from "react";
 import type { ReactElement } from "react";
 
-import { DETAIL_RELATED_LIMIT } from "../../../../src/lanes/domain/contract";
 import type {
-	InvoiceSummary,
-	SeatSummary,
 	SubscriptionItem,
 	SubscriptionPastDue,
 	SubscriptionStatus,
 } from "../../../../src/lanes/domain/contract";
+import type { RelatedRow } from "../../../../src/lanes/domain/related/contract";
 import { DetailActions } from "../../components/detail-actions";
 import type {
 	DetailAction,
@@ -19,13 +17,11 @@ import type {
 } from "../../components/detail-actions";
 import { Field, FieldGrid, timeValue } from "../../components/detail-fields";
 import {
-	ActivityCard,
 	AttentionBanner,
 	KeyFacts,
 	MetadataCard,
 	RawDataCard,
 	RecordLink,
-	RelatedRecords,
 } from "../../components/detail-layout";
 import {
 	DetailBackLink,
@@ -42,13 +38,15 @@ import {
 	useOpenInDatabaseAction,
 } from "../../components/open-in-database";
 import {
-	PAYMENT_INTENT_COLUMNS,
+	EVENT_TABLE_COLUMNS,
+	PAYMENT_INTENT_TABLE_COLUMNS,
 	RelatedCard,
 } from "../../components/related-cards";
+import { withIdColumn, withSortKeys } from "../../components/related-columns";
+import { RelatedPagedTable } from "../../components/related-table";
 import { StatusBadge } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
-import { eventActivityRow } from "../../lib/detail-activity";
-import { physicalId, READ_ONLY_REASON } from "../../lib/detail-copy";
+import { READ_ONLY_REASON } from "../../lib/detail-copy";
 import {
 	formatDate,
 	formatDateTime,
@@ -56,6 +54,7 @@ import {
 	shortId,
 	SUBSCRIPTION_STATUS_TONES,
 } from "../../lib/domain-format";
+import type { StatusTone } from "../../lib/domain-format";
 import { useSubscription } from "../../lib/queries";
 import { useRegisterActions } from "../../shell/action-registry";
 import type { StudioAction } from "../../shell/action-registry";
@@ -64,15 +63,13 @@ import { BALANCE_HISTORY_ANCHOR } from "../customers/balance";
 
 import "../domain.css";
 import { useDomainClient } from "../customers/client";
-import { initialEventsSearch } from "../events/search";
-import { InvoiceStatusBadge } from "../invoices/detail";
+import { INVOICE_TABLE_COLUMNS } from "../customers/related-columns";
+import { attemptOf, nextAttempt } from "../invoices/format";
 import {
-	attemptOf,
-	dueOrPaid,
-	invoiceNumberLabel,
-	nextAttempt,
-} from "../invoices/format";
-import { ZonedTime } from "../invoices/related";
+	INVOICE_FILTER_LABELS,
+	PAYMENT_INTENT_FILTER_LABELS,
+	ZonedTime,
+} from "../invoices/related";
 import { COLLECTION_METHOD_LABELS } from "../invoices/write-form";
 import { cancelsAtPeriodEnd, subscriptionActionsFor } from "./actions";
 import type { SubscriptionAction } from "./actions";
@@ -84,12 +81,12 @@ import {
 	SUBSCRIPTION_STATUS_LABELS,
 } from "./format";
 import {
-	SubscriptionBenefitGrantsCard,
+	BENEFIT_GRANT_FILTER_LABELS,
+	SUBSCRIPTION_BENEFIT_GRANT_COLUMNS,
 	SubscriptionDiscountsCard,
 	SubscriptionNextCard,
 	SubscriptionUpcomingCard,
 	SubscriptionUsageCard,
-	subscriptionStatusReason,
 } from "./related";
 import { initialSubscriptionsSearch } from "./search";
 import {
@@ -106,14 +103,14 @@ const route = getRouteApi("/subscriptions/$id");
 const COUNT = new Intl.NumberFormat();
 
 const SKELETON: ReadonlyArray<SkeletonCard> = [
-	{ kind: "fields", title: "What happens next", count: 2 },
 	{ kind: "fields", title: "Details", count: 6 },
+	{ kind: "fields", title: "Schedule", count: 2 },
 	{ kind: "table", title: "Items", rows: 2 },
 	{ kind: "table", title: "Seats", rows: 2 },
 	{ kind: "table", title: "Invoices", rows: 3 },
 	{ kind: "table", title: "Payment intents", rows: 3 },
 	{ kind: "table", title: "Benefit grants", rows: 2 },
-	{ kind: "table", title: "Activity", rows: 3 },
+	{ kind: "table", title: "Events", rows: 3 },
 	{ kind: "json", title: "Metadata" },
 	{ kind: "json", title: "Raw data" },
 ];
@@ -248,57 +245,29 @@ const ITEM_COLUMNS: ReadonlyArray<DomainColumn<SubscriptionItem>> = [
 	},
 ];
 
-type SeatRow = { id: string; seat: SeatSummary; item: SubscriptionItem };
+const SEAT_STATUS_LABELS = {
+	ASSIGNED: "Assigned",
+	REVOKED: "Revoked",
+} as const;
 
-const SEAT_COLUMNS: ReadonlyArray<DomainColumn<SeatRow>> = [
+const SEAT_STATUS_TONES: Record<"ASSIGNED" | "REVOKED", StatusTone> = {
+	ASSIGNED: "positive",
+	REVOKED: "neutral",
+};
+
+const SEAT_COLUMNS: ReadonlyArray<
+	DomainColumn<RelatedRow<"subscriptions.seats">>
+> = [
 	{
 		id: "seat",
 		header: "Seat",
 		kind: "id",
 		priority: 1,
-		cell: ({ seat }) => (
+		required: true,
+		cell: (seat) => (
 			<span className="domain-row-link__id" translate="no">
 				{seat.externalSeatId}
 			</span>
-		),
-	},
-	{
-		id: "product",
-		header: "Product",
-		kind: "text",
-		priority: 1,
-		className: "domain-cell--muted",
-		title: ({ item }) => item.productName,
-		cell: ({ item }) => (
-			<span className="domain-cell__clip">{item.productName}</span>
-		),
-	},
-	{
-		id: "assigned",
-		header: "Assigned",
-		kind: "date",
-		priority: 2,
-		cell: ({ seat }) => <TimeCell iso={seat.assignedAt} format="date" />,
-	},
-];
-
-const INVOICE_COLUMNS: ReadonlyArray<DomainColumn<InvoiceSummary>> = [
-	{
-		id: "number",
-		header: "Number",
-		kind: "id",
-		priority: 1,
-		cell: (invoice) => (
-			<Link
-				to="/invoices/$id"
-				params={{ id: invoice.id }}
-				className="domain-row-link"
-				title={invoice.id}
-			>
-				<span className="domain-row-link__id" translate="no">
-					{invoiceNumberLabel(invoice)}
-				</span>
-			</Link>
 		),
 	},
 	{
@@ -306,39 +275,32 @@ const INVOICE_COLUMNS: ReadonlyArray<DomainColumn<InvoiceSummary>> = [
 		header: "Status",
 		kind: "status",
 		priority: 1,
-		cell: (invoice) => (
-			<InvoiceStatusBadge status={invoice.status} dueDate={invoice.dueDate} />
+		cell: (seat) => (
+			<StatusBadge tone={SEAT_STATUS_TONES[seat.status]}>
+				{SEAT_STATUS_LABELS[seat.status]}
+			</StatusBadge>
 		),
 	},
 	{
-		id: "total",
-		header: "Amount",
-		kind: "money",
-		priority: 1,
-		cell: (invoice) => formatMoney(invoice.total, invoice.currency),
-	},
-	{
-		id: "duePaid",
-		header: "Due / Paid",
+		id: "assigned",
+		header: "Assigned",
 		kind: "date",
 		priority: 2,
-		cell: (invoice) => {
-			const stamp = dueOrPaid(invoice);
-			return stamp === null ? (
-				muted
-			) : (
-				<TimeCell iso={stamp.at} format="date" prefix={stamp.prefix} />
-			);
-		},
+		cell: (seat) => <TimeCell iso={seat.assignedAt} format="date" />,
 	},
 	{
-		id: "created",
-		header: "Created",
-		kind: "datetime",
+		id: "revoked",
+		header: "Revoked",
+		kind: "date",
 		priority: 3,
-		cell: (invoice) => <TimeCell iso={invoice.createdAt} />,
+		cell: (seat) => <TimeCell iso={seat.revokedAt} format="date" />,
 	},
 ];
+
+const SEAT_TABLE_COLUMNS = withIdColumn(
+	withSortKeys(SEAT_COLUMNS, { status: "status", assigned: "assigned" }),
+	(seat) => seat.id,
+);
 
 const pastDueState = (
 	collection: SubscriptionPastDue["collection"],
@@ -439,9 +401,6 @@ export const SubscriptionDetailPage = (): ReactElement => {
 		subscription,
 		items,
 		pendingChange,
-		invoices,
-		paymentIntents,
-		timeline,
 		pastDue,
 		balanceCredit,
 		metadata,
@@ -451,7 +410,6 @@ export const SubscriptionDetailPage = (): ReactElement => {
 		discounts,
 		paymentMethod,
 		usage,
-		benefitGrants,
 		upcomingInvoice,
 	} = detail.data;
 	const readOnly = handshake.readOnly ? READ_ONLY_REASON : null;
@@ -486,10 +444,6 @@ export const SubscriptionDetailPage = (): ReactElement => {
 	);
 
 	const title = `${subscription.customerName ?? shortId(subscription.customerId)} · ${subscription.plan?.productName ?? shortId(subscription.id)}`;
-	const seats = items.flatMap((item) =>
-		item.seats.list.map((seat) => ({ id: seat.id, seat, item })),
-	);
-	const assigned = items.reduce((sum, item) => sum + item.seats.assigned, 0);
 	const dialogProps = {
 		subscription,
 		landing: heading,
@@ -506,7 +460,6 @@ export const SubscriptionDetailPage = (): ReactElement => {
 				recordType="Subscription"
 				title={title}
 				status={<SubscriptionStatusBadge status={subscription.status} />}
-				statusReason={subscriptionStatusReason(subscription, pastDue)}
 				createdAt={subscription.createdAt}
 				updatedAt={updatedAt}
 				testClock={testClock}
@@ -544,19 +497,6 @@ export const SubscriptionDetailPage = (): ReactElement => {
 					<PastDueSummary pastDue={pastDue} />
 				</AttentionBanner>
 			) : null}
-			<SubscriptionNextCard
-				subscription={subscription}
-				pastDue={pastDue}
-				pendingChange={pendingChange}
-				upcoming={upcomingInvoice}
-			/>
-			{upcomingInvoice === null ? null : (
-				<SubscriptionUpcomingCard
-					upcoming={upcomingInvoice}
-					zone={subscription.billingTimeZone}
-				/>
-			)}
-
 			<KeyFacts
 				facts={[
 					{
@@ -683,6 +623,12 @@ export const SubscriptionDetailPage = (): ReactElement => {
 					},
 				]}
 			/>
+			<SubscriptionNextCard
+				subscription={subscription}
+				pastDue={pastDue}
+				pendingChange={pendingChange}
+				upcoming={upcomingInvoice}
+			/>
 
 			{pendingChange === null ? null : (
 				<Card className="domain-card" aria-labelledby="pending-change-title">
@@ -720,51 +666,57 @@ export const SubscriptionDetailPage = (): ReactElement => {
 					</FieldGrid>
 				</Card>
 			)}
-
+			{upcomingInvoice === null ? null : (
+				<SubscriptionUpcomingCard
+					upcoming={upcomingInvoice}
+					zone={subscription.billingTimeZone}
+				/>
+			)}
 			<RelatedCard
 				title="Items"
 				columns={ITEM_COLUMNS}
 				rows={items}
 				empty="No items on this subscription yet."
 			/>
-			<RelatedCard
+			<RelatedPagedTable
+				relation="subscriptions.seats"
+				parentId={subscription.id}
 				title="Seats"
-				columns={SEAT_COLUMNS}
-				rows={seats}
-				total={assigned}
-				empty="No seats for this subscription yet."
+				noun="seats"
+				columns={SEAT_TABLE_COLUMNS}
 			/>
 			{usage.length === 0 ? null : <SubscriptionUsageCard usage={usage} />}
-			<RelatedRecords
+			<RelatedPagedTable
+				relation="subscriptions.invoices"
+				parentId={subscription.id}
 				title="Invoices"
-				columns={INVOICE_COLUMNS}
-				rows={invoices}
-				limit={DETAIL_RELATED_LIMIT}
-				empty="No invoices for this subscription yet. The first invoice is created when the period renews or the trial ends."
+				noun="invoices"
+				columns={INVOICE_TABLE_COLUMNS}
+				filterLabels={INVOICE_FILTER_LABELS}
 			/>
-			<RelatedRecords
+			<RelatedPagedTable
+				relation="subscriptions.payment-intents"
+				parentId={subscription.id}
 				title="Payment intents"
-				columns={PAYMENT_INTENT_COLUMNS}
-				rows={paymentIntents}
-				limit={DETAIL_RELATED_LIMIT}
-				empty="No payment intents for this subscription yet. Each M-PESA prompt creates one."
+				noun="payment intents"
+				columns={PAYMENT_INTENT_TABLE_COLUMNS}
+				filterLabels={PAYMENT_INTENT_FILTER_LABELS}
 			/>
-			<SubscriptionBenefitGrantsCard grants={benefitGrants} />
+			<RelatedPagedTable
+				relation="subscriptions.benefit-grants"
+				parentId={subscription.id}
+				title="Benefit grants"
+				noun="benefit grants"
+				columns={SUBSCRIPTION_BENEFIT_GRANT_COLUMNS}
+				filterLabels={BENEFIT_GRANT_FILTER_LABELS}
+			/>
 			<SubscriptionDiscountsCard discounts={discounts} />
-			<ActivityCard
-				record="subscription"
-				rows={timeline.map((event) => eventActivityRow(event))}
-				viewAll={{
-					link: {
-						to: "/events",
-						search: {
-							...initialEventsSearch,
-							objectType: "subscription",
-							objectId: physicalId(subscription.id),
-						},
-					},
-					subject: "timeline events",
-				}}
+			<RelatedPagedTable
+				relation="subscriptions.events"
+				parentId={subscription.id}
+				title="Events"
+				noun="events"
+				columns={EVENT_TABLE_COLUMNS}
 			/>
 			<MetadataCard metadata={metadata} />
 			<RawDataCard record={raw} table="subscriptions" id={subscription.id} />

@@ -21,8 +21,9 @@ import type {
 	BillingInterval,
 	PriceSummary,
 	PricingModel,
-	ProductDetail,
 } from "../../../../src/lanes/domain/contract";
+import type { RelatedRow } from "../../../../src/lanes/domain/related/contract";
+import { CountCell } from "../../components/cells";
 import {
 	DetailActions,
 	runMenuMutation,
@@ -30,7 +31,6 @@ import {
 import type { MenuMutation } from "../../components/detail-actions";
 import { Field, FieldGrid } from "../../components/detail-fields";
 import {
-	ActivityCard,
 	KeyFacts,
 	MetadataCard,
 	RawDataCard,
@@ -48,17 +48,15 @@ import {
 	openInDatabaseMenuItem,
 	useOpenInDatabaseAction,
 } from "../../components/open-in-database";
-import { RelatedCard } from "../../components/related-cards";
+import { EVENT_TABLE_COLUMNS } from "../../components/related-cards";
+import { withIdColumn, withSortKeys } from "../../components/related-columns";
+import type { RelatedColumn } from "../../components/related-columns";
+import { RelatedPagedTable } from "../../components/related-table";
 import { SheetError } from "../../components/sheet-error";
 import { StatusBadge, StatusCell } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { useWriteDialog } from "../../components/use-write-dialog";
-import { eventActivityRow } from "../../lib/detail-activity";
-import {
-	disabledActionLabel,
-	physicalId,
-	READ_ONLY_REASON,
-} from "../../lib/detail-copy";
+import { disabledActionLabel, READ_ONLY_REASON } from "../../lib/detail-copy";
 import { explainDomainError } from "../../lib/domain-errors";
 import { formatMoney, shortId } from "../../lib/domain-format";
 import {
@@ -75,7 +73,6 @@ import { BenefitPicker } from "../benefits/benefit-picker";
 import { BenefitStateBadge, benefitTypeLabel } from "../benefits/state";
 import { useDomainClient } from "../customers/client";
 import { DiscardGuard } from "../customers/write";
-import { initialEventsSearch } from "../events/search";
 
 import "../domain.css";
 import "./products.css";
@@ -168,11 +165,67 @@ const SKELETON: ReadonlyArray<SkeletonCard> = [
 	{ kind: "fields", title: "Details", count: 8 },
 	{ kind: "table", title: "Prices", rows: 3 },
 	{ kind: "table", title: "Benefits", rows: 2 },
-	{ kind: "table", title: "Activity", rows: 3 },
+	{ kind: "table", title: "Events", rows: 3 },
 	{ kind: "json", title: "Metadata" },
 ];
 
-type ProductBenefit = ProductDetail["benefits"][number];
+type BenefitRow = RelatedRow<"products.benefits">;
+
+const BENEFIT_COLUMNS = withIdColumn(
+	withSortKeys<BenefitRow>(
+		[
+			{
+				id: "name",
+				header: "Name",
+				kind: "text",
+				priority: 1,
+				required: true,
+				cell: (benefit) => (
+					<Link
+						to="/benefits/$id"
+						params={{ id: benefit.id }}
+						className="domain-row-link"
+						title={`Open ${benefit.id}`}
+					>
+						{benefit.name}
+					</Link>
+				),
+			},
+			{
+				id: "type",
+				header: "Type",
+				kind: "text",
+				priority: 2,
+				className: "domain-cell--muted",
+				cell: (benefit) => benefitTypeLabel(benefit.type),
+			},
+			{
+				id: "status",
+				header: "Status",
+				kind: "status",
+				priority: 1,
+				cell: (benefit) => <BenefitStateBadge state={benefit.state} />,
+			},
+			{
+				id: "granted",
+				header: "Granted",
+				kind: "count",
+				priority: 3,
+				hiddenByDefault: true,
+				cell: (benefit) => <CountCell value={benefit.grantedCount} />,
+			},
+			{
+				id: "created",
+				header: "Created",
+				kind: "datetime",
+				priority: 3,
+				cell: (benefit) => <TimeCell iso={benefit.createdAt} />,
+			},
+		],
+		{ name: "name", created: "created" },
+	),
+	(benefit) => benefit.id,
+);
 
 const benefitColumns = ({
 	readOnly,
@@ -181,39 +234,9 @@ const benefitColumns = ({
 }: {
 	readOnly: boolean;
 	detachingId: string | null;
-	onDetach: (benefit: ProductBenefit) => void;
-}): ReadonlyArray<DomainColumn<ProductBenefit>> => [
-	{
-		id: "name",
-		header: "Name",
-		kind: "text",
-		priority: 1,
-		cell: (benefit) => (
-			<Link
-				to="/benefits/$id"
-				params={{ id: benefit.id }}
-				className="domain-row-link"
-				title={`Open ${benefit.id}`}
-			>
-				{benefit.name}
-			</Link>
-		),
-	},
-	{
-		id: "type",
-		header: "Type",
-		kind: "text",
-		priority: 2,
-		className: "domain-cell--muted",
-		cell: (benefit) => benefitTypeLabel(benefit.type),
-	},
-	{
-		id: "status",
-		header: "Status",
-		kind: "status",
-		priority: 1,
-		cell: (benefit) => <BenefitStateBadge state={benefit.state} />,
-	},
+	onDetach: (benefit: BenefitRow) => void;
+}): ReadonlyArray<RelatedColumn<BenefitRow>> => [
+	...BENEFIT_COLUMNS,
 	{
 		id: "actions",
 		header: "Actions",
@@ -349,14 +372,13 @@ type PriceRowActions = {
 	onArchive: (price: PriceSummary) => void;
 };
 
-const priceColumns = (
-	defaultPriceId: string | null,
-): ReadonlyArray<DomainColumn<PriceSummary>> => [
+const PRICE_COLUMNS: ReadonlyArray<DomainColumn<PriceSummary>> = [
 	{
 		id: "price",
 		header: "Price",
 		kind: "money",
 		priority: 1,
+		required: true,
 		cell: (price) => (
 			<Link
 				to="/prices/$id"
@@ -392,7 +414,7 @@ const priceColumns = (
 		cell: (price) => (
 			<StatusCell>
 				<PriceStatusBadge price={price} />
-				{price.id === defaultPriceId ? (
+				{price.isDefault ? (
 					<StatusBadge tone="neutral">Default</StatusBadge>
 				) : null}
 			</StatusCell>
@@ -406,6 +428,15 @@ const priceColumns = (
 		cell: (price) => <TimeCell iso={price.createdAt} />,
 	},
 ];
+
+const PRICE_TABLE_COLUMNS = withIdColumn(
+	withSortKeys(PRICE_COLUMNS, {
+		price: "amount",
+		billing: "type",
+		created: "created",
+	}),
+	(price) => price.id,
+);
 
 const priceActionsColumn = ({
 	readOnly,
@@ -473,7 +504,6 @@ export const ProductDetailPage = (): ReactElement => {
 	const [editing, setEditing] = useState(false);
 	const [archiving, setArchiving] = useState(false);
 	const [removing, setRemoving] = useState(false);
-	const [showArchived, setShowArchived] = useState(false);
 	const [attachingBenefit, setAttachingBenefit] = useState(false);
 	const detach = useDetachBenefitProduct(client);
 	const reattach = useAttachBenefitProduct(client, "caller");
@@ -612,10 +642,9 @@ export const ProductDetailPage = (): ReactElement => {
 			}),
 		[handshake.readOnly, readingId, readFullPrice],
 	);
-	const defaultPriceId = detail.data?.product.defaultPrice?.id ?? null;
 	const columns = useMemo(
-		() => [...priceColumns(defaultPriceId), actionsColumn],
-		[defaultPriceId, actionsColumn],
+		() => [...PRICE_TABLE_COLUMNS, actionsColumn],
+		[actionsColumn],
 	);
 	const detachingId = detach.isPending
 		? (detach.variables?.benefitId ?? null)
@@ -690,15 +719,7 @@ export const ProductDetailPage = (): ReactElement => {
 		return <DetailSkeleton back={back} cards={SKELETON} />;
 	}
 
-	const {
-		product,
-		prices,
-		archivedPrices,
-		archivedPriceCount,
-		events,
-		benefits,
-		subscriptionCount,
-	} = detail.data;
+	const { product, prices, benefits, subscriptionCount } = detail.data;
 	const hasListing =
 		product.url !== null ||
 		product.marketingFeatures.length > 0 ||
@@ -706,7 +727,6 @@ export const ProductDetailPage = (): ReactElement => {
 		product.shippable !== null ||
 		product.packageDimensions !== null;
 	const deleteBlock = productDeleteBlock(product, prices);
-	const rows = showArchived ? [...prices, ...archivedPrices] : prices;
 	const good = product.type === "good";
 	const landingPartial =
 		landing.pricePartial === undefined
@@ -751,13 +771,6 @@ export const ProductDetailPage = (): ReactElement => {
 				headingRef={heading}
 				title={product.name}
 				recordType="Product"
-				statusReason={
-					product.active
-						? null
-						: {
-								text: "Archived: its prices stop selling in new checkouts, subscriptions and payment links. Existing subscriptions keep renewing.",
-							}
-				}
 				status={
 					<StatusBadge tone={product.active ? "positive" : "neutral"}>
 						{product.active ? "Active" : "Archived"}
@@ -829,7 +842,7 @@ export const ProductDetailPage = (): ReactElement => {
 
 			<KeyFacts
 				facts={[
-					{ label: "Description", value: product.description, span: "full" },
+					{ label: "Description", value: product.description },
 					{
 						label: "Type",
 						value: product.type === null ? null : good ? "Good" : "Service",
@@ -929,54 +942,24 @@ export const ProductDetailPage = (): ReactElement => {
 						/>
 					</FieldGrid>
 				</details>
-				<p className="product-extras__note">
-					Archive stops the product's prices selling in new checkouts,
-					subscriptions and payment links, and existing subscriptions keep
-					renewing. Delete is available once the product is archived or has no
-					active price.
-				</p>
 			</KeyFacts>
 
-			<RelatedCard
+			<RelatedPagedTable
+				relation="products.prices"
+				parentId={product.id}
 				title="Prices"
+				noun="prices"
 				columns={columns}
-				rows={rows}
-				empty={
-					archivedPriceCount === 0
-						? "No prices on this product yet."
-						: "Every price on this product is archived."
-				}
 				actions={createPriceButton}
 				stickyLastColumn
-				footer={
-					archivedPriceCount === 0 ? null : (
-						<>
-							{showArchived && archivedPriceCount > archivedPrices.length ? (
-								<p className="domain-related__cap">
-									{`Showing the newest ${archivedPrices.length} of ${archivedPriceCount} archived prices.`}
-								</p>
-							) : null}
-							<Button
-								variant="ghost"
-								size="sm"
-								className="domain-card__toggle"
-								aria-expanded={showArchived}
-								onClick={() => setShowArchived(!showArchived)}
-							>
-								{showArchived
-									? `Hide archived (${archivedPriceCount})`
-									: `Show archived (${archivedPriceCount})`}
-							</Button>
-						</>
-					)
-				}
 			/>
 
-			<RelatedCard
+			<RelatedPagedTable
+				relation="products.benefits"
+				parentId={product.id}
 				title="Benefits"
+				noun="benefits"
 				columns={benefitTableColumns}
-				rows={benefits}
-				empty="No benefits on this product yet."
 				stickyLastColumn
 				actions={
 					<div ref={benefitActions}>
@@ -996,20 +979,12 @@ export const ProductDetailPage = (): ReactElement => {
 				}
 			/>
 
-			<ActivityCard
-				record="product"
-				rows={events.map((event) => eventActivityRow(event))}
-				viewAll={{
-					link: {
-						to: "/events",
-						search: {
-							...initialEventsSearch,
-							objectType: "product",
-							objectId: physicalId(product.id),
-						},
-					},
-					subject: "timeline events",
-				}}
+			<RelatedPagedTable
+				relation="products.events"
+				parentId={product.id}
+				title="Events"
+				noun="events"
+				columns={EVENT_TABLE_COLUMNS}
 			/>
 
 			<MetadataCard metadata={product.metadata} />

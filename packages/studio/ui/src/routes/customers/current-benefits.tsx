@@ -6,20 +6,24 @@ import { useMemo, useState } from "react";
 import type { ReactElement } from "react";
 
 import type {
-	CustomerDetail,
 	CustomerStateBenefit,
 	CustomerStateLimit,
 } from "../../../../src/lanes/domain/contract";
-import { RelatedRecords } from "../../components/detail-layout";
+import type { RelatedRow } from "../../../../src/lanes/domain/related/contract";
+import { EmptyCell, LinkedRecordCell, TextCell } from "../../components/cells";
 import type { DomainColumn } from "../../components/domain-columns";
 import { RelatedCard } from "../../components/related-cards";
-import { StatusBadge } from "../../components/status-badge";
+import { withIdColumn, withSortKeys } from "../../components/related-columns";
+import type { RelatedColumn } from "../../components/related-columns";
+import { RelatedPagedTable } from "../../components/related-table";
+import { StatusBadge, StatusCell } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import type { DomainClient } from "../../lib/domain-client";
 import { shortId } from "../../lib/domain-format";
 import { useCustomerState } from "../../lib/queries";
 import { initialBenefitGrantsSearch } from "../benefit-grants/search";
 import {
+	BENEFIT_GRANT_STATUS_LABELS,
 	BenefitDeliveryBadge,
 	BenefitGrantStatusBadge,
 	BenefitTypeBadge,
@@ -38,15 +42,9 @@ import { DomainErrorPanel } from "./errors";
 
 const TITLE = "Benefits";
 
-const EMPTY_ACTIVE =
-	"No active benefits for this customer. A benefit appears here while one of its grants is active.";
-
-const EMPTY_ALL =
-	"No benefit grants for this customer yet. Grants appear when a subscription or payment includes a benefit, or when one is granted by hand.";
+const EMPTY_ACTIVE = "No active benefits for this customer.";
 
 type BenefitView = "active" | "all";
-
-type GrantRow = CustomerDetail["benefitGrants"][number];
 
 const OVERRIDE_NAME = "Entitlement override";
 
@@ -301,40 +299,28 @@ const COLUMNS: ReadonlyArray<DomainColumn<Row>> = [
 	},
 ];
 
-const GRANT_COLUMNS: ReadonlyArray<DomainColumn<GrantRow>> = [
-	{
-		id: "id",
-		header: "Grant",
-		kind: "id",
-		priority: 1,
-		cell: (row) => (
-			<Link
-				to="/benefit-grants/$id"
-				params={{ id: row.id }}
-				className="domain-row-link"
-				title={row.id}
-			>
-				<span className="domain-row-link__id" translate="no">
-					{shortId(row.id)}
-				</span>
-			</Link>
-		),
-	},
+const GRANT_FILTER_LABELS = {
+	status: BENEFIT_GRANT_STATUS_LABELS,
+};
+
+const GRANT_COLUMNS: ReadonlyArray<
+	DomainColumn<RelatedRow<"customers.benefit-grants">>
+> = [
 	{
 		id: "benefit",
 		header: "Benefit",
 		kind: "text",
 		priority: 1,
-		cell: (row) => (
+		required: true,
+		className: "domain-rows__name",
+		title: (grant) => grant.benefitName,
+		cell: (grant) => (
 			<Link
-				to="/benefits/$id"
-				params={{ id: row.benefitId }}
-				className="domain-field__link"
-				title={`Open ${row.benefitId}`}
+				to="/benefit-grants/$id"
+				params={{ id: grant.id }}
+				className="domain-rows__link"
 			>
-				<span className="domain-cell__clip" title={row.benefitName}>
-					{row.benefitName}
-				</span>
+				<span className="domain-cell__clip">{grant.benefitName}</span>
 			</Link>
 		),
 	},
@@ -343,41 +329,111 @@ const GRANT_COLUMNS: ReadonlyArray<DomainColumn<GrantRow>> = [
 		header: "Status",
 		kind: "status",
 		priority: 1,
-		cell: (row) => <BenefitGrantStatusBadge status={row.status} />,
+		cell: (grant) => (
+			<StatusCell>
+				<BenefitGrantStatusBadge status={grant.status} />
+			</StatusCell>
+		),
 	},
 	{
 		id: "delivery",
 		header: "Delivery",
 		kind: "status",
 		priority: 2,
-		cell: (row) =>
-			row.fulfillmentStatus === null ? (
-				muted
+		cell: (grant) =>
+			grant.fulfillmentStatus === null ? (
+				<EmptyCell />
 			) : (
-				<BenefitDeliveryBadge status={row.fulfillmentStatus} />
+				<StatusCell>
+					<BenefitDeliveryBadge status={grant.fulfillmentStatus} />
+				</StatusCell>
 			),
+	},
+	{
+		id: "source",
+		header: "Source",
+		kind: "id",
+		priority: 3,
+		cell: (grant) => {
+			if (grant.subscriptionId !== null) {
+				return (
+					<LinkedRecordCell
+						link={{
+							to: "/subscriptions/$id",
+							params: { id: grant.subscriptionId },
+						}}
+						id={grant.subscriptionId}
+						label={`Subscription ${shortId(grant.subscriptionId)}`}
+					/>
+				);
+			}
+			if (grant.paymentIntentId !== null) {
+				return (
+					<LinkedRecordCell
+						link={{
+							to: "/payment-intents/$id",
+							params: { id: grant.paymentIntentId },
+						}}
+						id={grant.paymentIntentId}
+						label={`Payment ${shortId(grant.paymentIntentId)}`}
+					/>
+				);
+			}
+			return <EmptyCell />;
+		},
 	},
 	{
 		id: "granted",
 		header: "Granted at",
 		kind: "datetime",
 		priority: 3,
-		cell: (row) =>
-			row.grantedAt === null ? muted : <TimeCell iso={row.grantedAt} />,
+		cell: (grant) => <TimeCell iso={grant.grantedAt} />,
+	},
+	{
+		id: "revoked",
+		header: "Revoked at",
+		kind: "datetime",
+		priority: 3,
+		hiddenByDefault: true,
+		cell: (grant) => <TimeCell iso={grant.revokedAt} />,
+	},
+	{
+		id: "error",
+		header: "Error",
+		kind: "text",
+		priority: 2,
+		hiddenByDefault: true,
+		title: (grant) => grant.error ?? undefined,
+		cell: (grant) => <TextCell value={grant.error} clip />,
+	},
+	{
+		id: "created",
+		header: "Created",
+		kind: "datetime",
+		priority: 3,
+		hiddenByDefault: true,
+		cell: (grant) => <TimeCell iso={grant.createdAt} />,
 	},
 ];
+
+const GRANT_TABLE_COLUMNS: RelatedColumn<
+	RelatedRow<"customers.benefit-grants">
+>[] = withIdColumn(
+	withSortKeys(GRANT_COLUMNS, {
+		status: "status",
+		granted: "grantedAt",
+		created: "created",
+	}),
+	(grant) => grant.id,
+);
 
 export const BenefitsCard = ({
 	client,
 	customerId,
-	grants,
-	grantCount,
 	enabled,
 }: {
 	client: DomainClient;
 	customerId: string;
-	grants: ReadonlyArray<GrantRow>;
-	grantCount: number;
 	enabled: boolean;
 }): ReactElement => {
 	const [view, setView] = useState<BenefitView>("active");
@@ -420,20 +476,14 @@ export const BenefitsCard = ({
 
 	if (view === "all") {
 		return (
-			<RelatedRecords
+			<RelatedPagedTable
+				relation="customers.benefit-grants"
+				parentId={customerId}
 				title={TITLE}
-				columns={GRANT_COLUMNS}
-				rows={grants}
-				count={grantCount}
-				empty={EMPTY_ALL}
+				noun="benefit grants"
+				columns={GRANT_TABLE_COLUMNS}
+				filterLabels={GRANT_FILTER_LABELS}
 				actions={toggle}
-				viewAll={{
-					link: {
-						to: "/benefit-grants",
-						search: { ...initialBenefitGrantsSearch, customer: customerId },
-					},
-					subject: "benefit grants",
-				}}
 			/>
 		);
 	}

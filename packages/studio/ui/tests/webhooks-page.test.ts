@@ -3,8 +3,6 @@ import { describe, expect, it } from "vitest";
 import { DOMAIN_LIST_LIMIT_DEFAULT } from "../../src/lanes/domain/contract";
 import {
 	deliveriesQueryFromSearch,
-	deliveryQueryFromEndpointSearch,
-	endpointDeliveriesSearchSchema,
 	hostOf,
 	initialWebhooksSearch,
 	listeningLabel,
@@ -13,7 +11,6 @@ import {
 } from "../src/routes/webhooks/search";
 
 const CURSOR = "we_40060000-0000-4000-8000-0000000493e0";
-const DELIVERY = "whd_40070000-0000-4000-8000-00000004c4b4";
 
 describe("webhookEndpointQueryFromSearch", () => {
 	it("forwards the page size and the cursor of the page on screen", () => {
@@ -125,43 +122,6 @@ describe("listeningLabel", () => {
 		expect(listeningLabel(0)).toBe("No events");
 		expect(listeningLabel(1)).toBe("1 event");
 		expect(listeningLabel(3)).toBe("3 events");
-	});
-});
-
-describe("endpointDeliveriesSearchSchema", () => {
-	it("keeps a real delivery cursor and its direction", () => {
-		expect(
-			endpointDeliveriesSearchSchema.parse({
-				deliveriesCursor: DELIVERY,
-				deliveriesDirection: "older",
-			}),
-		).toEqual({ deliveriesCursor: DELIVERY, deliveriesDirection: "older" });
-	});
-
-	it("drops a cursor that is not a delivery id", () => {
-		expect(
-			endpointDeliveriesSearchSchema.parse({ deliveriesCursor: "whd_bogus" })
-				.deliveriesCursor,
-		).toBeUndefined();
-	});
-});
-
-describe("deliveryQueryFromEndpointSearch", () => {
-	const ENDPOINT = "we_40060000-0000-4000-8000-0000000493e0";
-
-	it("steps older past the last row and newer before the first", () => {
-		expect(
-			deliveryQueryFromEndpointSearch(ENDPOINT, {
-				deliveriesCursor: DELIVERY,
-				deliveriesDirection: "older",
-			}),
-		).toEqual({ endpointId: ENDPOINT, limit: 25, startingAfter: DELIVERY });
-		expect(
-			deliveryQueryFromEndpointSearch(ENDPOINT, {
-				deliveriesCursor: DELIVERY,
-				deliveriesDirection: "newer",
-			}),
-		).toEqual({ endpointId: ENDPOINT, limit: 25, endingBefore: DELIVERY });
 	});
 });
 

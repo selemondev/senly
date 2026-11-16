@@ -79,17 +79,17 @@ export const PriceWorkedExample = ({
 	const graduated = price.model === "TIERED";
 	const summary =
 		example === null
-			? "Enter a whole number of units, 1 or more."
+			? "Units must be a whole number, 1 or more."
 			: example.kind === "uncovered"
-				? `${COUNT.format(example.quantity)} units fall past the last tier. Add an open-ended tier so every quantity has a price.`
-				: `${COUNT.format(example.quantity)} ${example.quantity === 1 ? "unit" : "units"} cost ${formatMoney(example.total, price.currency)}.`;
+				? `${COUNT.format(example.quantity)} units: past the last tier`
+				: `${COUNT.format(example.quantity)} ${example.quantity === 1 ? "unit" : "units"}: ${formatMoney(example.total, price.currency)}`;
 
 	return (
 		<RelatedCard
 			title="Worked example"
 			columns={stepColumns(price.currency, graduated)}
 			rows={example?.kind === "priced" ? example.steps : []}
-			empty="Enter a quantity to see how this price charges it."
+			empty="No quantity."
 			summary={summary}
 			actions={
 				<label className="price-example__field" htmlFor={inputId}>

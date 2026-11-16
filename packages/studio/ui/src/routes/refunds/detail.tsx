@@ -3,7 +3,6 @@ import { getRouteApi, Link } from "@tanstack/react-router";
 import { useRef } from "react";
 import type { ReactElement } from "react";
 
-import type { ProviderCallbackSummary } from "../../../../src/lanes/domain/contract";
 import { DetailActions } from "../../components/detail-actions";
 import { Field, FieldGrid } from "../../components/detail-fields";
 import {
@@ -22,15 +21,13 @@ import {
 	DetailSkeleton,
 } from "../../components/detail-page";
 import type { SkeletonCard } from "../../components/detail-page";
-import type { DomainColumn } from "../../components/domain-columns";
 import {
 	openInDatabaseMenuItem,
 	useOpenInDatabaseAction,
 } from "../../components/open-in-database";
 import { PaymentErrorFields } from "../../components/payment-error";
-import { RelatedCard } from "../../components/related-cards";
+import { RelatedPagedTable } from "../../components/related-table";
 import { StatusBadge } from "../../components/status-badge";
-import { StreamTimeCell } from "../../components/time-cell";
 import { darajaResultMeaning } from "../../lib/daraja-results";
 import {
 	callbackActivityRow,
@@ -42,7 +39,10 @@ import { formatMoney, shortId } from "../../lib/domain-format";
 import type { StatusTone } from "../../lib/domain-format";
 import { refundReasonLabel, refundReviewLabel } from "../../lib/domain-labels";
 import { useRefund } from "../../lib/queries";
-import { CallbackOutcomeBadge } from "../callbacks/list";
+import {
+	CALLBACK_FILTER_LABELS,
+	CALLBACK_TABLE_COLUMNS,
+} from "../callbacks/related-columns";
 import {
 	CALLBACK_KIND_LABELS,
 	CALLBACK_OUTCOME_LABELS,
@@ -61,6 +61,7 @@ const SKELETON: ReadonlyArray<SkeletonCard> = [
 	{ kind: "fields", title: "Details", count: 8 },
 	{ kind: "table", title: "Callbacks", rows: 1 },
 	{ kind: "table", title: "Activity", rows: 2 },
+	{ kind: "json", title: "Metadata" },
 	{ kind: "json", title: "Raw data" },
 ];
 
@@ -79,55 +80,6 @@ const STATUS_TONES: Readonly<Record<string, StatusTone>> = {
 	FAILED: "negative",
 	CANCELED: "neutral",
 };
-
-const CALLBACK_COLUMNS: ReadonlyArray<DomainColumn<ProviderCallbackSummary>> = [
-	{
-		id: "received",
-		header: "Received",
-		kind: "datetime",
-		priority: 1,
-		cell: (callback) => (
-			<Link
-				to="/callbacks/$id"
-				params={{ id: callback.id }}
-				className="domain-row-link"
-			>
-				<StreamTimeCell iso={callback.createdAt} />
-			</Link>
-		),
-	},
-	{
-		id: "kind",
-		header: "Kind",
-		kind: "text",
-		priority: 1,
-		cell: (callback) => CALLBACK_KIND_LABELS[callback.kind],
-	},
-	{
-		id: "handling",
-		header: DETAIL_LABELS.handling,
-		kind: "status",
-		priority: 1,
-		cell: (callback) => (
-			<CallbackOutcomeBadge
-				outcome={callback.outcome}
-				code={callback.outcomeCode}
-			/>
-		),
-	},
-	{
-		id: "result",
-		header: DETAIL_LABELS.mpesaResult,
-		kind: "id",
-		priority: 2,
-		cell: (callback) =>
-			callback.resultCode === null ? (
-				<span className="domain-cell__empty">—</span>
-			) : (
-				<span translate="no">{callback.resultCode}</span>
-			),
-	},
-];
 
 export const RefundDetailPage = (): ReactElement => {
 	const { id } = route.useParams();
@@ -175,15 +127,6 @@ export const RefundDetailPage = (): ReactElement => {
 		: null;
 	const review =
 		refund.review === null ? null : refundReviewLabel(refund.review.reason);
-	const statusReason =
-		failed && reason !== null
-			? { text: `Failed: ${reason}`, tone: "negative" as const }
-			: refund.status === "PROCESSING"
-				? {
-						text: "Waiting for the M-PESA reversal result.",
-						tone: "warning" as const,
-					}
-				: null;
 	const timelineRows: ActivityRow[] = [
 		{ id: "created", at: refund.createdAt, title: "Refund created" },
 		...(refund.succeededAt === null
@@ -216,7 +159,6 @@ export const RefundDetailPage = (): ReactElement => {
 						{STATUS_LABELS[refund.status] ?? refund.status}
 					</StatusBadge>
 				}
-				statusReason={statusReason}
 				createdAt={refund.createdAt}
 				updatedAt={refund.updatedAt}
 				testClock={
@@ -233,43 +175,13 @@ export const RefundDetailPage = (): ReactElement => {
 			/>
 
 			{failed ? (
-				<AttentionBanner title="Refund failed">
-					{reason}
-					{refund.error?.action === undefined || refund.error.action === null
-						? null
-						: ` ${refund.error.action}`}
-				</AttentionBanner>
+				<AttentionBanner title="Refund failed">{reason}</AttentionBanner>
 			) : null}
 
 			{review === null ? null : (
 				<AttentionBanner tone="warning" title="Needs review">
 					{review}
 				</AttentionBanner>
-			)}
-
-			{refund.error === null && resultCode === null ? null : (
-				<Card className="domain-card">
-					<h2 className="domain-card__title">Outcome</h2>
-					<FieldGrid>
-						<Field
-							label={DETAIL_LABELS.mpesaResult}
-							hideWhenNull
-							value={
-								resultCode === null ? null : (
-									<>
-										<code translate="no">{resultCode}</code>
-										{resultSentence === null ? null : (
-											<span className="domain-note">{resultSentence}</span>
-										)}
-									</>
-								)
-							}
-						/>
-					</FieldGrid>
-					{refund.error === null ? null : (
-						<PaymentErrorFields error={refund.error} />
-					)}
-				</Card>
 			)}
 
 			<KeyFacts
@@ -325,7 +237,7 @@ export const RefundDetailPage = (): ReactElement => {
 						mono: true,
 						hideWhenNull: true,
 					},
-					{ label: "Description", value: refund.description, span: "full" },
+					{ label: "Description", value: refund.description },
 					{
 						label: "Idempotency key",
 						value: refund.idempotencyKey,
@@ -337,12 +249,30 @@ export const RefundDetailPage = (): ReactElement => {
 				]}
 			/>
 
-			<RelatedCard
+			{refund.error === null && resultCode === null ? null : (
+				<Card className="domain-card">
+					<h2 className="domain-card__title">Outcome</h2>
+					<FieldGrid>
+						<Field
+							label={DETAIL_LABELS.mpesaResult}
+							hideWhenNull
+							mono
+							value={resultCode}
+						/>
+					</FieldGrid>
+					{refund.error === null ? null : (
+						<PaymentErrorFields error={refund.error} />
+					)}
+				</Card>
+			)}
+
+			<RelatedPagedTable
+				relation="refunds.callbacks"
+				parentId={refund.id}
 				title="Callbacks"
-				columns={CALLBACK_COLUMNS}
-				rows={callbacks}
-				limit={5}
-				empty="No callbacks for this refund yet. M-PESA reversal results appear here."
+				noun="callbacks"
+				columns={CALLBACK_TABLE_COLUMNS}
+				filterLabels={CALLBACK_FILTER_LABELS}
 			/>
 
 			<ActivityCard

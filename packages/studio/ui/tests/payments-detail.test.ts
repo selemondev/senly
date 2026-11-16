@@ -14,7 +14,6 @@ import {
 	intentResultSentence,
 	lifecycleSteps,
 } from "../src/routes/payment-intents/lifecycle";
-import { receiptMatchExplanation } from "../src/routes/receipts/match";
 import {
 	ledgerTotals,
 	refundSourceId,
@@ -127,13 +126,6 @@ describe("lifecycleSteps", () => {
 		);
 	});
 
-	it("says no callback has arrived once the wait is over", () => {
-		const steps = lifecycleSteps(detail({ callback: "none" }));
-		expect(steps.find((step) => step.id === "callback")?.note).toBe(
-			"No callback has arrived.",
-		);
-	});
-
 	it("stops at a failed receipt step with the customer's reason", () => {
 		const failed = detail(
 			{ status: "FAILED", callback: "received", providerCode: "1032" },
@@ -189,7 +181,7 @@ describe("lifecycleSteps", () => {
 		expect(states(paid).receipt).toBe("done");
 	});
 
-	it("flags a succeeded payment whose invoice is still open", () => {
+	it("leaves a succeeded payment with an open invoice in progress", () => {
 		const open = detail(
 			{
 				status: "SUCCEEDED",
@@ -201,7 +193,7 @@ describe("lifecycleSteps", () => {
 		);
 		expect(lifecycleSteps(open).at(-1)).toMatchObject({
 			state: "current",
-			note: "Payment succeeded but the invoice is not paid.",
+			note: null,
 		});
 	});
 });
@@ -275,53 +267,6 @@ describe("callbackCurl", () => {
 		expect(
 			callbackCurl({ route: "/daraja/b2c", headers: {}, body: null }),
 		).toBe(`curl -X POST "$SENLY_URL/daraja/b2c"`);
-	});
-});
-
-describe("receiptMatchExplanation", () => {
-	const receipt = {
-		match: "matched" as const,
-		matchReason: null,
-		accountReference: "INV-0042",
-		invoiceNumber: "INV-0042",
-		invoiceId: "in_1",
-		paymentIntentId: null,
-		customerName: "Ada Lovelace",
-	};
-
-	it("shows the account number equal to the invoice number", () => {
-		expect(receiptMatchExplanation(receipt).headline).toBe(
-			"Account number INV-0042 equals invoice number INV-0042.",
-		);
-	});
-
-	it("names the invoice without claiming how when the numbers differ", () => {
-		expect(
-			receiptMatchExplanation({ ...receipt, accountReference: "ada" }).headline,
-		).toBe("Applied to invoice INV-0042.");
-	});
-
-	it("shows what was tried for an unmatched receipt", () => {
-		expect(
-			receiptMatchExplanation({
-				...receipt,
-				match: "unmatched",
-				matchReason: "unknown_account",
-				invoiceNumber: null,
-				invoiceId: null,
-			}),
-		).toEqual({
-			headline: "Account number INV-0042 equals no invoice number.",
-			tried: "Compared the account number with invoice numbers.",
-		});
-	});
-
-	it("names the customer whose balance was credited", () => {
-		expect(
-			receiptMatchExplanation({ ...receipt, match: "credited" }).headline,
-		).toBe(
-			"No invoice was applied. The amount was credited to Ada Lovelace's balance.",
-		);
 	});
 });
 

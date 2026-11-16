@@ -19,8 +19,7 @@ import { DomainErrorPanel } from "./errors";
 
 const TITLE = "Usage limits";
 
-const EMPTY =
-	"No usage limits for this customer yet. Each limit appears here with its usage for the current period.";
+const EMPTY = "No usage limits for this customer yet.";
 
 const COUNT = new Intl.NumberFormat("en-US");
 

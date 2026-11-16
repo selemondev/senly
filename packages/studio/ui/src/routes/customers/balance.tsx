@@ -58,8 +58,7 @@ export const BALANCE_HISTORY_ANCHOR = "balance-history";
 
 const TITLE = "Balance";
 
-const EMPTY =
-	"No balance changes for this customer yet. Grants, debits and credit note credits appear here.";
+const EMPTY = "No balance changes for this customer yet.";
 
 const muted = <span className="domain-cell--muted">—</span>;
 

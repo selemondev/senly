@@ -40,59 +40,59 @@ export const deliveryFailure = ({
 	if (/ECONNREFUSED/i.test(text)) {
 		return {
 			title,
-			reason: `Connection refused: nothing is listening at ${host}. Start the server or fix the URL.`,
+			reason: `Connection refused: nothing is listening at ${host}`,
 		};
 	}
 	if (/ENOTFOUND|EAI_AGAIN/i.test(text)) {
 		return {
 			title,
-			reason: `The host name in ${host} could not be found. Check the endpoint URL.`,
+			reason: `The host name in ${host} could not be found`,
 		};
 	}
 	if (/timed? ?out|ETIMEDOUT|UND_ERR_CONNECT_TIMEOUT/i.test(text)) {
 		return {
 			title,
-			reason: `${host} did not answer in time. Check that the endpoint responds quickly.`,
+			reason: `${host} did not answer in time`,
 		};
 	}
 	if (statusCode === 401 || statusCode === 403) {
 		return {
 			title,
-			reason: `${host} answered ${statusCode}. The endpoint rejected the request; check its signature verification and the signing secret.`,
+			reason: `${host} answered ${statusCode}`,
 		};
 	}
 	if (statusCode === 404) {
 		return {
 			title,
-			reason: `${host} answered 404. The path does not exist on that server; check the endpoint URL.`,
+			reason: `${host} answered 404`,
 		};
 	}
 	if (statusCode === 429) {
 		return {
 			title,
-			reason: `${host} answered 429. The endpoint is rate limiting requests.`,
+			reason: `${host} answered 429`,
 		};
 	}
 	if (statusCode !== null && statusCode >= 500) {
 		return {
 			title,
-			reason: `${host} answered ${statusCode}. The endpoint had a server error; check its logs.`,
+			reason: `${host} answered ${statusCode}`,
 		};
 	}
 	if (statusCode !== null) {
 		return {
 			title,
-			reason: `${host} answered ${statusCode}. Any 2xx answer counts as delivered.`,
+			reason: `${host} answered ${statusCode}`,
 		};
 	}
 	if (/fetch failed/i.test(text)) {
 		return {
 			title,
-			reason: `The request never reached ${host}. Check that the server is running and reachable.`,
+			reason: `The request never reached ${host}`,
 		};
 	}
 	return {
 		title,
-		reason: text === "" ? "No error message was recorded." : text,
+		reason: text === "" ? "No error recorded" : text,
 	};
 };

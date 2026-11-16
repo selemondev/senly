@@ -8,10 +8,7 @@ import type {
 	EventFull,
 	EventSkippedEndpoint,
 } from "../../../../src/lanes/domain/contract";
-import {
-	deliveryColumns,
-	DeliveryStatusBadge,
-} from "../../components/delivery-columns";
+import { DeliveryStatusBadge } from "../../components/delivery-columns";
 import { DetailActions } from "../../components/detail-actions";
 import {
 	ActivityCard,
@@ -34,6 +31,7 @@ import {
 	openInDatabaseMenuItem,
 	useOpenInDatabaseAction,
 } from "../../components/open-in-database";
+import { RelatedPagedTable } from "../../components/related-table";
 import { StreamTimeCell } from "../../components/time-cell";
 import {
 	deliveryActivityRow,
@@ -49,27 +47,16 @@ import {
 import { deliveryStatusLabel } from "../../lib/domain-labels";
 import { useEvent, useEventList } from "../../lib/queries";
 import { useDomainClient } from "../customers/client";
-import { ResendDeliveryButton } from "../webhooks/delivery-actions";
+import {
+	DELIVERY_FILTER_LABELS,
+	EVENT_DELIVERY_TABLE_COLUMNS,
+} from "../webhooks/related-columns";
 import { hostOf } from "../webhooks/search";
-import { deliveryAttemptsSummary } from "./format";
 import { initialEventsSearch, objectRoute } from "./search";
 
 const route = getRouteApi("/events/$id");
 
 const TABLE = "events";
-
-const DELIVERY_COLUMNS: ReadonlyArray<DomainColumn<DeliverySummary>> = [
-	...deliveryColumns("event"),
-	{
-		id: "actions",
-		header: "Actions",
-		kind: "status",
-		priority: 1,
-		hideHeader: true,
-		required: true,
-		cell: (delivery) => <ResendDeliveryButton delivery={delivery} />,
-	},
-];
 
 const SKIPPED_REASONS: Record<EventSkippedEndpoint["reason"], string> = {
 	not_subscribed: "Not subscribed to this event type",
@@ -108,6 +95,7 @@ const SKIPPED_COLUMNS: ReadonlyArray<DomainColumn<EventSkippedEndpoint>> = [
 const SKELETON: ReadonlyArray<SkeletonCard> = [
 	{ kind: "fields", title: "Details", count: 6 },
 	{ kind: "table", title: "Deliveries", rows: 2 },
+	{ kind: "table", title: "Endpoints without a delivery", rows: 1 },
 	{ kind: "table", title: "Activity", rows: 3 },
 	{ kind: "json", title: "Payload" },
 ];
@@ -232,7 +220,6 @@ export const EventDetailPage = (): ReactElement => {
 
 	const { event, deliveries, skippedEndpoints } = detail.data;
 	const failedDelivery = deliveries.find((row) => row.status === "FAILED");
-	const attempts = deliveryAttemptsSummary(event);
 	const activity: ActivityRow[] = [
 		{ ...eventActivityRow(event, "event"), title: `${event.type} created` },
 		...deliveries.map((delivery) =>
@@ -253,14 +240,6 @@ export const EventDetailPage = (): ReactElement => {
 					event.lastDeliveryStatus === null ? null : (
 						<DeliveryStatusBadge status={event.lastDeliveryStatus} />
 					)
-				}
-				statusReason={
-					attempts === null
-						? { text: "No endpoint received this event." }
-						: {
-								text: attempts,
-								tone: event.failedDeliveries > 0 ? "negative" : "neutral",
-							}
 				}
 				createdAt={event.createdAt}
 				id={event.id}
@@ -286,15 +265,13 @@ export const EventDetailPage = (): ReactElement => {
 						</Link>
 					}
 				>
-					{failureReason(deliveries)} Resend it from the Deliveries list once
-					the endpoint is reachable.
+					{failureReason(deliveries)}
 				</AttentionBanner>
 			)}
 			<KeyFacts
 				facts={[
 					{
 						label: "Object",
-						span: "full",
 						value: objectValue(event.objectType, event.objectId),
 					},
 					{
@@ -305,7 +282,6 @@ export const EventDetailPage = (): ReactElement => {
 						label: "Request ID",
 						value: event.requestId,
 						mono: true,
-						title: "Identifier of the API request that created this event",
 					},
 					{ label: "API version", value: event.apiVersion, mono: true },
 					{
@@ -325,26 +301,25 @@ export const EventDetailPage = (): ReactElement => {
 						: [
 								{
 									label: "Same object",
-									span: "full" as const,
 									value: <AdjacentEvents event={event} />,
 								},
 							]),
 				]}
 			/>
-			<RelatedRecords
+			<RelatedPagedTable
+				relation="events.deliveries"
+				parentId={event.id}
 				title="Deliveries"
-				columns={DELIVERY_COLUMNS}
-				rows={deliveries}
-				limit={25}
-				summary={attempts ?? undefined}
-				empty="No deliveries yet. An endpoint subscribed to this event type receives one delivery here."
+				noun="deliveries"
+				columns={EVENT_DELIVERY_TABLE_COLUMNS}
+				filterLabels={DELIVERY_FILTER_LABELS}
 			/>
 			<RelatedRecords
 				title="Endpoints without a delivery"
 				columns={SKIPPED_COLUMNS}
 				rows={skippedEndpoints}
 				limit={25}
-				empty="Every enabled endpoint subscribed to this event type received a delivery."
+				empty="No endpoints without a delivery."
 			/>
 			<ActivityCard rows={activity} record="event" />
 			{event.redactedAt === null ? (

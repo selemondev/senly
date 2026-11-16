@@ -94,17 +94,21 @@ export const MeterCustomerUsage = ({
 					<Badge variant="secondary">{COUNT.format(rows.length)}</Badge>
 				</h2>
 			</div>
-			<p className="domain-related__summary">
-				{figureLabel(meter)} per customer {between}
-				{complete ? "" : ", from the newest events only"}.
-				{rows.length > shown.length
-					? ` Showing the top ${COUNT.format(shown.length)} of ${COUNT.format(rows.length)} customers.`
-					: ""}
-			</p>
+			{complete && rows.length <= shown.length ? null : (
+				<p className="domain-related__summary">
+					{[
+						complete ? null : "Newest events only",
+						rows.length > shown.length
+							? `Showing the top ${COUNT.format(shown.length)} of ${COUNT.format(rows.length)} customers`
+							: null,
+					]
+						.filter((part) => part !== null)
+						.join(" · ")}
+				</p>
+			)}
 			{shown.length === 0 ? (
 				<p className="domain-related__empty">
-					No customer has sent <code translate="no">{meter.eventName}</code>{" "}
-					events {between}.
+					No <code translate="no">{meter.eventName}</code> events {between}.
 				</p>
 			) : (
 				<RelatedTable

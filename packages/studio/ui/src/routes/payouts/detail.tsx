@@ -5,7 +5,6 @@ import { TriangleAlert } from "lucide-react";
 import { useRef, useState } from "react";
 import type { ReactElement } from "react";
 
-import type { ProviderCallbackSummary } from "../../../../src/lanes/domain/contract";
 import { DetailActions } from "../../components/detail-actions";
 import type {
 	DetailAction,
@@ -28,15 +27,13 @@ import {
 	DetailStamp,
 } from "../../components/detail-page";
 import type { SkeletonCard } from "../../components/detail-page";
-import type { DomainColumn } from "../../components/domain-columns";
 import {
 	openInDatabaseMenuItem,
 	useOpenInDatabaseAction,
 } from "../../components/open-in-database";
 import { PaymentErrorFields } from "../../components/payment-error";
-import { RelatedCard } from "../../components/related-cards";
+import { RelatedPagedTable } from "../../components/related-table";
 import { StatusBadge } from "../../components/status-badge";
-import { StreamTimeCell } from "../../components/time-cell";
 import { darajaResultMeaning } from "../../lib/daraja-results";
 import { callbackActivityRow } from "../../lib/detail-activity";
 import type { ActivityRow } from "../../lib/detail-activity";
@@ -45,12 +42,14 @@ import { DETAIL_LABELS } from "../../lib/detail-vocabulary";
 import { formatMoney, shortId } from "../../lib/domain-format";
 import { usePayout } from "../../lib/queries";
 import { useConnection } from "../../shell/connection";
-import { CallbackOutcomeBadge } from "../callbacks/list";
+import {
+	CALLBACK_FILTER_LABELS,
+	CALLBACK_TABLE_COLUMNS,
+} from "../callbacks/related-columns";
 import {
 	CALLBACK_KIND_LABELS,
 	CALLBACK_OUTCOME_LABELS,
 	CALLBACK_OUTCOME_TONES,
-	initialCallbacksSearch,
 } from "../callbacks/search";
 import { useDomainClient } from "../customers/client";
 import {
@@ -58,7 +57,7 @@ import {
 	PAYOUT_STATUS_LABELS,
 	PAYOUT_STATUS_TONES,
 	payoutAmount,
-	payoutNoticeCopy,
+	payoutNoticeTitle,
 	payoutTimeline,
 	processDisabledReason,
 } from "./format";
@@ -78,55 +77,6 @@ const SKELETON: ReadonlyArray<SkeletonCard> = [
 	{ kind: "table", title: "Callbacks", rows: 1 },
 	{ kind: "table", title: "Activity", rows: 2 },
 	{ kind: "json", title: "Raw data" },
-];
-
-const CALLBACK_COLUMNS: ReadonlyArray<DomainColumn<ProviderCallbackSummary>> = [
-	{
-		id: "received",
-		header: "Received",
-		kind: "datetime",
-		priority: 1,
-		cell: (callback) => (
-			<Link
-				to="/callbacks/$id"
-				params={{ id: callback.id }}
-				className="domain-row-link"
-			>
-				<StreamTimeCell iso={callback.createdAt} />
-			</Link>
-		),
-	},
-	{
-		id: "kind",
-		header: "Kind",
-		kind: "text",
-		priority: 1,
-		cell: (callback) => CALLBACK_KIND_LABELS[callback.kind],
-	},
-	{
-		id: "handling",
-		header: DETAIL_LABELS.handling,
-		kind: "status",
-		priority: 1,
-		cell: (callback) => (
-			<CallbackOutcomeBadge
-				outcome={callback.outcome}
-				code={callback.outcomeCode}
-			/>
-		),
-	},
-	{
-		id: "result",
-		header: DETAIL_LABELS.mpesaResult,
-		kind: "id",
-		priority: 2,
-		cell: (callback) =>
-			callback.resultCode === null ? (
-				<span className="domain-cell__empty">—</span>
-			) : (
-				<span translate="no">{callback.resultCode}</span>
-			),
-	},
 ];
 
 export const PayoutDetailPage = (): ReactElement => {
@@ -192,20 +142,6 @@ export const PayoutDetailPage = (): ReactElement => {
 	const reason = failed
 		? (resultSentence ?? payout.failureMessage ?? "No reason was recorded.")
 		: null;
-	const statusReason =
-		failed && reason !== null
-			? { text: `Failed: ${reason}`, tone: "negative" as const }
-			: payout.status === "PENDING"
-				? {
-						text: "Pending: Process payout sends it to M-PESA. Cancel it to close it without sending.",
-						tone: "warning" as const,
-					}
-				: payout.status === "PROCESSING"
-					? {
-							text: "Waiting for the M-PESA result.",
-							tone: "warning" as const,
-						}
-					: null;
 
 	const timelineRows: ActivityRow[] = payoutTimeline(payout).map((entry) => ({
 		id: entry.id,
@@ -227,7 +163,6 @@ export const PayoutDetailPage = (): ReactElement => {
 						{PAYOUT_STATUS_LABELS[payout.status]}
 					</StatusBadge>
 				}
-				statusReason={statusReason}
 				meta={[
 					<DetailStamp key="customer">
 						{payout.customerName ?? (
@@ -255,12 +190,7 @@ export const PayoutDetailPage = (): ReactElement => {
 			/>
 
 			{failed ? (
-				<AttentionBanner title="Payout failed">
-					{reason}
-					{payout.error?.action === undefined || payout.error.action === null
-						? null
-						: ` ${payout.error.action}`}
-				</AttentionBanner>
+				<AttentionBanner title="Payout failed">{reason}</AttentionBanner>
 			) : null}
 
 			{payout.notices.length === 0 ? null : (
@@ -268,16 +198,13 @@ export const PayoutDetailPage = (): ReactElement => {
 					{payout.notices.map((notice) => (
 						<Alert key={notice.kind} variant="warning" role="note">
 							<TriangleAlert aria-hidden="true" />
-							<AlertTitle>{payoutNoticeCopy(notice).title}</AlertTitle>
-							<AlertDescription className="payout-notice__body">
-								{payoutNoticeCopy(notice).body}
-								{notice.reason === null ? null : (
-									<>
-										{" Reason: "}
-										<code translate="no">{notice.reason}</code>
-									</>
-								)}
-							</AlertDescription>
+							<AlertTitle>{payoutNoticeTitle(notice)}</AlertTitle>
+							{notice.reason === null ? null : (
+								<AlertDescription>
+									{"Reason: "}
+									<code translate="no">{notice.reason}</code>
+								</AlertDescription>
+							)}
 						</Alert>
 					))}
 				</div>
@@ -352,7 +279,6 @@ export const PayoutDetailPage = (): ReactElement => {
 					},
 					{
 						label: "Description",
-						span: "full",
 						value: payout.description,
 						hideWhenNull: true,
 					},
@@ -370,25 +296,13 @@ export const PayoutDetailPage = (): ReactElement => {
 				]}
 			/>
 
-			<RelatedCard
+			<RelatedPagedTable
+				relation="payouts.callbacks"
+				parentId={payout.id}
 				title="Callbacks"
-				columns={CALLBACK_COLUMNS}
-				rows={callbacks}
-				limit={5}
-				empty="No callbacks for this payout yet. B2C result and timeout callbacks from Daraja appear here."
-				viewAll={
-					<Link
-						to="/callbacks"
-						search={{
-							...initialCallbacksSearch,
-							q: payout.originatorConversationId,
-						}}
-						className="domain-field__link"
-						aria-label="View all callbacks"
-					>
-						View all
-					</Link>
-				}
+				noun="callbacks"
+				columns={CALLBACK_TABLE_COLUMNS}
+				filterLabels={CALLBACK_FILTER_LABELS}
 			/>
 
 			<ActivityCard

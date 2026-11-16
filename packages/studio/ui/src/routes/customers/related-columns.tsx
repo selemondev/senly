@@ -1,12 +1,8 @@
-import { Badge } from "@senly/ui/badge";
 import { Link } from "@tanstack/react-router";
 
 import type {
 	CreditNoteSummary,
-	CustomerDetail,
 	CustomerInvoice,
-	CustomerSubscription,
-	InvoiceCollectionMethod,
 	PayoutSummary,
 } from "../../../../src/lanes/domain/contract";
 import {
@@ -16,130 +12,19 @@ import {
 	TextCell,
 } from "../../components/cells";
 import type { DomainColumn } from "../../components/domain-columns";
+import { withIdColumn, withSortKeys } from "../../components/related-columns";
 import { StatusBadge } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
-import { formatMoney, shortId } from "../../lib/domain-format";
+import { formatMoney } from "../../lib/domain-format";
 import {
 	CREDIT_NOTE_STATUS_LABELS,
 	CREDIT_NOTE_STATUS_TONES,
 } from "../credit-notes/format";
 import { InvoiceStatusBadge } from "../invoices/detail";
 import { invoiceDueDate, invoiceNumberLabel } from "../invoices/format";
-import { COLLECTION_METHOD_LABELS } from "../invoices/write-form";
 import { PAYOUT_STATUS_LABELS, PAYOUT_STATUS_TONES } from "../payouts/format";
-import { SubscriptionStatusBadge } from "../subscriptions/detail";
-import { periodEnd } from "../subscriptions/format";
 
 const muted = <span className="domain-cell--muted">—</span>;
-
-export const PAYMENT_METHOD_COLUMNS: ReadonlyArray<
-	DomainColumn<CustomerDetail["paymentMethods"][number]>
-> = [
-	{
-		id: "phone",
-		header: "Phone",
-		kind: "id",
-		priority: 1,
-		title: (row) =>
-			row.isDefault ? `${row.phoneNumber} · Default` : row.phoneNumber,
-		cell: (row) => (
-			<span className="domain-cell__label">
-				<Link
-					to="/payment-methods/$id"
-					params={{ id: row.id }}
-					className="domain-row-link"
-				>
-					<span className="domain-row-link__id" translate="no">
-						{row.phoneNumber}
-					</span>
-				</Link>
-				{row.isDefault ? <Badge variant="outline">Default</Badge> : null}
-			</span>
-		),
-	},
-	{
-		id: "lastUsed",
-		header: "Last used",
-		kind: "datetime",
-		priority: 2,
-		cell: (row) =>
-			row.lastUsedAt === null ? (
-				<span className="domain-cell__empty">—</span>
-			) : (
-				<TimeCell iso={row.lastUsedAt} />
-			),
-	},
-	{
-		id: "created",
-		header: "Created",
-		kind: "datetime",
-		priority: 3,
-		cell: (row) => <TimeCell iso={row.createdAt} />,
-	},
-];
-
-export const SUBSCRIPTION_COLUMNS: ReadonlyArray<
-	DomainColumn<CustomerSubscription>
-> = [
-	{
-		id: "id",
-		header: "Subscription",
-		kind: "id",
-		priority: 1,
-		cell: (row) => (
-			<Link
-				to="/subscriptions/$id"
-				params={{ id: row.id }}
-				className="domain-row-link"
-				title={row.id}
-			>
-				<span className="domain-row-link__id" translate="no">
-					{shortId(row.id)}
-				</span>
-			</Link>
-		),
-	},
-	{
-		id: "status",
-		header: "Status",
-		kind: "status",
-		priority: 1,
-		cell: (row) => <SubscriptionStatusBadge status={row.status} />,
-	},
-	{
-		id: "periodEnd",
-		header: "Period end",
-		kind: "date",
-		priority: 2,
-		cell: (row) => {
-			const end = periodEnd(row);
-			return end === null ? (
-				muted
-			) : (
-				<TimeCell iso={end.at} format="date" prefix={end.prefix} />
-			);
-		},
-	},
-	{
-		id: "collection",
-		header: "Collection",
-		kind: "text",
-		priority: 3,
-		cell: (row) =>
-			Object.hasOwn(COLLECTION_METHOD_LABELS, row.collectionMethod)
-				? COLLECTION_METHOD_LABELS[
-						row.collectionMethod as InvoiceCollectionMethod
-					]
-				: row.collectionMethod,
-	},
-	{
-		id: "created",
-		header: "Created",
-		kind: "datetime",
-		priority: 3,
-		cell: (row) => <TimeCell iso={row.createdAt} />,
-	},
-];
 
 export const INVOICE_COLUMNS: ReadonlyArray<DomainColumn<CustomerInvoice>> = [
 	{
@@ -318,3 +203,32 @@ export const PAYOUT_COLUMNS: ReadonlyArray<DomainColumn<PayoutSummary>> = [
 		cell: (payout) => <TimeCell iso={payout.createdAt} />,
 	},
 ];
+
+export const INVOICE_TABLE_COLUMNS = withIdColumn(
+	withSortKeys(INVOICE_COLUMNS, {
+		number: "number",
+		status: "status",
+		total: "total",
+		due: "dueDate",
+		created: "created",
+	}),
+	(invoice) => invoice.id,
+);
+
+export const CREDIT_NOTE_TABLE_COLUMNS = withIdColumn(
+	withSortKeys(CREDIT_NOTE_COLUMNS, {
+		status: "status",
+		amount: "amount",
+		created: "created",
+	}),
+	(note) => note.id,
+);
+
+export const PAYOUT_TABLE_COLUMNS = withIdColumn(
+	withSortKeys(PAYOUT_COLUMNS, {
+		status: "status",
+		amount: "amount",
+		created: "created",
+	}),
+	(payout) => payout.id,
+);

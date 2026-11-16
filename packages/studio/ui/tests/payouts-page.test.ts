@@ -7,7 +7,7 @@ import {
 	PAYOUT_STATUS_TONES,
 	payoutAmount,
 	payoutFloatOf,
-	payoutNoticeCopy,
+	payoutNoticeTitle,
 	payoutTimeline,
 	processDisabledReason,
 } from "../src/routes/payouts/format";
@@ -69,42 +69,13 @@ describe("payoutAmount", () => {
 	});
 });
 
-describe("payoutNoticeCopy", () => {
-	it("explains a payout that M-PESA paid after it was canceled", () => {
+describe("payoutNoticeTitle", () => {
+	it("titles each notice kind", () => {
 		expect(
-			payoutNoticeCopy({
-				kind: "reconciliation_pending",
-				reason: "payout_succeeded_after_cancel",
-			}),
-		).toEqual({
-			title: "Reconciliation pending",
-			body: "M-PESA paid this payout after it was canceled. Check the receipt in the M-PESA portal before paying this customer again.",
-		});
-	});
-
-	it("explains a result that never arrived", () => {
-		expect(
-			payoutNoticeCopy({
-				kind: "reconciliation_pending",
-				reason: "payout_result_not_received",
-			}).body,
-		).toMatch(/has not reported the final result/);
-	});
-
-	it("falls back to a review message for a reason it does not know", () => {
-		for (const reason of ["something_new", null]) {
-			expect(
-				payoutNoticeCopy({ kind: "reconciliation_pending", reason }).body,
-			).toMatch(/needs review/);
-		}
-	});
-
-	it("tells an unknown outcome to check the portal before paying again", () => {
-		expect(payoutNoticeCopy({ kind: "outcome_unknown", reason: null })).toEqual(
-			{
-				title: "Outcome unknown",
-				body: "M-PESA may or may not have received this payout request. Check the M-PESA portal for a receipt before paying this customer again.",
-			},
+			payoutNoticeTitle({ kind: "reconciliation_pending", reason: null }),
+		).toBe("Reconciliation pending");
+		expect(payoutNoticeTitle({ kind: "outcome_unknown", reason: null })).toBe(
+			"Outcome unknown",
 		);
 	});
 });

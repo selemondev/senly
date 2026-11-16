@@ -33,8 +33,9 @@ import { DeliveryStatusBadge } from "./delivery-columns";
 import type { DomainColumn } from "./domain-columns";
 import { cellClassName, headerClassName } from "./domain-columns";
 import { failureTitle } from "./payment-error";
+import { withIdColumn, withSortKeys } from "./related-columns";
 import { StatusBadge } from "./status-badge";
-import { TimeCell } from "./time-cell";
+import { StreamTimeCell, TimeCell } from "./time-cell";
 
 const COUNT = new Intl.NumberFormat("en-US");
 
@@ -430,4 +431,41 @@ export const TimelineCard = ({
 		viewAll={viewAll}
 		empty={`No events reference this ${record} yet.`}
 	/>
+);
+
+export const PAYMENT_INTENT_TABLE_COLUMNS = withIdColumn(
+	withSortKeys(PAYMENT_INTENT_COLUMNS, {
+		status: "status",
+		amount: "amount",
+		created: "created",
+	}),
+	(intent) => intent.id,
+);
+
+export const TRANSACTION_TABLE_COLUMNS = withIdColumn(
+	withSortKeys(TRANSACTION_COLUMNS, {
+		status: "status",
+		amount: "amount",
+		created: "created",
+	}),
+	(transaction) => transaction.id,
+);
+
+export const EVENT_TABLE_COLUMNS = withIdColumn(
+	withSortKeys(
+		TIMELINE_COLUMNS.map((column) => {
+			if (column.id === "type") return { ...column, required: true };
+			if (column.id === "created") {
+				return {
+					...column,
+					cell: (event: EventSummary) => (
+						<StreamTimeCell iso={event.createdAt} />
+					),
+				};
+			}
+			return column;
+		}),
+		{ type: "type", created: "created" },
+	),
+	(event) => event.id,
 );

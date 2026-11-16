@@ -16,7 +16,6 @@ import type {
 } from "../../components/detail-actions";
 import { timeValue } from "../../components/detail-fields";
 import {
-	ActivityCard,
 	KeyFacts,
 	MetadataCard,
 	RawDataCard,
@@ -37,23 +36,23 @@ import {
 	openInDatabaseMenuItem,
 	useOpenInDatabaseAction,
 } from "../../components/open-in-database";
-import { PaymentIntentsCard } from "../../components/related-cards";
+import {
+	EVENT_TABLE_COLUMNS,
+	PaymentIntentsCard,
+} from "../../components/related-cards";
+import { RelatedPagedTable } from "../../components/related-table";
 import { StatusBadge } from "../../components/status-badge";
-import { eventActivityRow } from "../../lib/detail-activity";
-import { physicalId, READ_ONLY_REASON } from "../../lib/detail-copy";
+import { READ_ONLY_REASON } from "../../lib/detail-copy";
 import {
 	CHECKOUT_SESSION_STATUS_TONES,
 	formatMoney,
-	formatRelativeTime,
 	shortId,
 } from "../../lib/domain-format";
 import { useCheckoutSession } from "../../lib/queries";
-import { useNow } from "../../lib/use-now";
 import { useRegisterActions } from "../../shell/action-registry";
 import type { StudioAction } from "../../shell/action-registry";
 import { useConnection } from "../../shell/connection";
 import { useDomainClient } from "../customers/client";
-import { initialEventsSearch } from "../events/search";
 import { initialCheckoutSessionsSearch } from "./search";
 import { CheckoutSessionExpireDialog } from "./write";
 
@@ -115,7 +114,6 @@ const CheckoutLinkValue = ({
 				>
 					{linkUrl}
 				</span>
-				<span className="domain-note">No longer works</span>
 			</>
 		);
 	}
@@ -179,38 +177,8 @@ const SKELETON: ReadonlyArray<SkeletonCard> = [
 	{ kind: "table", title: "Line items", rows: 2 },
 	{ kind: "fields", title: "Totals", count: 3 },
 	{ kind: "table", title: "Payment intents", rows: 1 },
-	{ kind: "table", title: "Activity", rows: 3 },
+	{ kind: "table", title: "Events", rows: 3 },
 ];
-
-const statusReasonOf = (
-	session: {
-		status: CheckoutSessionStatus;
-		pastExpiry: boolean;
-		expiresAt: string;
-		completedAt: string | null;
-	},
-	now: Date,
-): { text: string; tone?: "warning" } | null => {
-	switch (session.status) {
-		case "OPEN":
-			return session.pastExpiry
-				? {
-						text: `Expired ${formatRelativeTime(session.expiresAt, now)} but still marked Open`,
-						tone: "warning",
-					}
-				: { text: `Expires ${formatRelativeTime(session.expiresAt, now)}` };
-		case "EXPIRED":
-			return {
-				text: `Expired ${formatRelativeTime(session.expiresAt, now)}`,
-			};
-		case "COMPLETE":
-			return session.completedAt === null
-				? null
-				: {
-						text: `Completed ${formatRelativeTime(session.completedAt, now)}`,
-					};
-	}
-};
 
 export const CheckoutSessionDetailPage = (): ReactElement => {
 	const { id } = route.useParams();
@@ -218,7 +186,6 @@ export const CheckoutSessionDetailPage = (): ReactElement => {
 	const { handshake } = useConnection();
 	const detail = useCheckoutSession(client, id);
 	const copy = useCopy();
-	const now = useNow(10_000);
 	const [expiring, setExpiring] = useState(false);
 	const heading = useRef<HTMLHeadingElement>(null);
 	const loaded =
@@ -274,7 +241,6 @@ export const CheckoutSessionDetailPage = (): ReactElement => {
 		session,
 		lineItems,
 		paymentIntent,
-		timeline,
 		metadata,
 		totals,
 		invoice,
@@ -342,7 +308,6 @@ export const CheckoutSessionDetailPage = (): ReactElement => {
 						) : null}
 					</>
 				}
-				statusReason={statusReasonOf(session, now)}
 				meta={[
 					<DetailStamp key="customer">
 						{session.customerName ?? customerEmail ?? (
@@ -467,7 +432,6 @@ export const CheckoutSessionDetailPage = (): ReactElement => {
 					},
 					{
 						label: "Checkout link",
-						span: "full",
 						value: (
 							<CheckoutLinkValue
 								linkUrl={session.linkUrl}
@@ -500,7 +464,7 @@ export const CheckoutSessionDetailPage = (): ReactElement => {
 								totals.discount !== null && totals.discount > 0
 									? `−${formatMoney(totals.discount, totals.currency)}`
 									: !totals.fromInvoice && discount !== null
-										? `Code ${discount.code ?? shortId(discount.id)}, amount set on the invoice`
+										? `Code ${discount.code ?? shortId(discount.id)}`
 										: null,
 						},
 						{
@@ -513,9 +477,10 @@ export const CheckoutSessionDetailPage = (): ReactElement => {
 						},
 						{
 							label: "Total",
+							hideWhenNull: true,
 							value:
 								totals.total === null
-									? "Set when the invoice is created"
+									? null
 									: formatMoney(totals.total, totals.currency),
 						},
 					]}
@@ -527,20 +492,12 @@ export const CheckoutSessionDetailPage = (): ReactElement => {
 				record="checkout session"
 			/>
 
-			<ActivityCard
-				record="checkout session"
-				rows={timeline.map((event) => eventActivityRow(event))}
-				viewAll={{
-					link: {
-						to: "/events",
-						search: {
-							...initialEventsSearch,
-							objectType: "checkout_session",
-							objectId: physicalId(session.id),
-						},
-					},
-					subject: "timeline events",
-				}}
+			<RelatedPagedTable
+				relation="checkout-sessions.events"
+				parentId={session.id}
+				title="Events"
+				noun="events"
+				columns={EVENT_TABLE_COLUMNS}
 			/>
 
 			<MetadataCard metadata={metadata} />

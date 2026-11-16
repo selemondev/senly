@@ -38,6 +38,9 @@ const SESSION = {
 	expiresAt: "2026-09-29T00:00:00.000Z",
 	completedAt: null,
 	createdAt: "2026-09-28T00:00:00.000Z",
+	paymentLinkId: null,
+	metadata: {},
+	items: [{ productName: "Usage Credits", quantity: 1 }],
 };
 
 const answer = (body: unknown, status = 200): Response =>

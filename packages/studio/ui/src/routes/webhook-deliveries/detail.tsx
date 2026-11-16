@@ -46,7 +46,6 @@ import {
 } from "../../components/open-in-database";
 import { RelatedCard } from "../../components/related-cards";
 import { StatusBadge } from "../../components/status-badge";
-import { TimeCell } from "../../components/time-cell";
 import { eventActivityRow } from "../../lib/detail-activity";
 import type { ActivityRow } from "../../lib/detail-activity";
 import { READ_ONLY_REASON } from "../../lib/detail-copy";
@@ -314,11 +313,6 @@ export const WebhookDeliveryDetailPage = (): ReactElement => {
 						)}
 					</>
 				}
-				statusReason={
-					failure === null
-						? { text: `Sent to ${host}` }
-						: { text: failure.reason, tone: "negative" }
-				}
 				createdAt={delivery.createdAt}
 				updatedAt={delivery.updatedAt}
 				id={delivery.id}
@@ -363,12 +357,6 @@ export const WebhookDeliveryDetailPage = (): ReactElement => {
 			{failure === null ? null : (
 				<AttentionBanner title={failure.title}>
 					{failure.reason}
-					{delivery.status === "RETRYING" && delivery.nextRetryAt !== null ? (
-						<>
-							{" "}
-							Next automatic retry: <TimeCell iso={delivery.nextRetryAt} />.
-						</>
-					) : null}
 				</AttentionBanner>
 			)}
 			<KeyFacts
@@ -425,11 +413,10 @@ export const WebhookDeliveryDetailPage = (): ReactElement => {
 						value: timeValue(delivery.deliveredAt),
 						hideWhenNull: true,
 					},
-					{ label: "URL", value: delivery.url, span: "full", mono: true },
+					{ label: "URL", value: delivery.url, mono: true },
 					{
 						label: DETAIL_LABELS.error,
 						value: delivery.error,
-						span: "full",
 						hideWhenNull: true,
 					},
 				]}
@@ -438,7 +425,7 @@ export const WebhookDeliveryDetailPage = (): ReactElement => {
 				title="Request headers"
 				columns={HEADER_COLUMNS}
 				rows={headers}
-				empty="No headers were recorded for this delivery."
+				empty="No headers recorded."
 			/>
 			<ActivityCard rows={activity} record="delivery" />
 			{removedNote === null ? (

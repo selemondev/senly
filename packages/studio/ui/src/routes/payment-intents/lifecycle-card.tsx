@@ -1,14 +1,14 @@
 import { Card } from "@senly/ui/card";
-import { Check, Circle, CircleDot, Minus, X } from "lucide-react";
 import type { ReactElement } from "react";
 
 import type { PaymentIntentDetail } from "../../../../src/lanes/domain/contract";
+import { Field, FieldGrid } from "../../components/detail-fields";
+import { StatusBadge } from "../../components/status-badge";
 import { StreamTimeCell } from "../../components/time-cell";
+import type { StatusTone } from "../../lib/domain-format";
 import { useNow } from "../../lib/use-now";
 import { lifecycleSteps } from "./lifecycle";
 import type { LifecycleState, LifecycleStep } from "./lifecycle";
-
-import "./lifecycle.css";
 
 const STATE_LABELS: Record<LifecycleState, string> = {
 	done: "Done",
@@ -18,19 +18,12 @@ const STATE_LABELS: Record<LifecycleState, string> = {
 	skipped: "Skipped",
 };
 
-const StateIcon = ({ state }: { state: LifecycleState }): ReactElement => {
-	switch (state) {
-		case "done":
-			return <Check size={14} aria-hidden="true" />;
-		case "current":
-			return <CircleDot size={14} aria-hidden="true" />;
-		case "failed":
-			return <X size={14} aria-hidden="true" />;
-		case "skipped":
-			return <Minus size={14} aria-hidden="true" />;
-		case "pending":
-			return <Circle size={14} aria-hidden="true" />;
-	}
+const STATE_TONES: Record<LifecycleState, StatusTone> = {
+	done: "positive",
+	current: "info",
+	pending: "neutral",
+	failed: "negative",
+	skipped: "neutral",
 };
 
 const waitedText = (since: string, now: Date): string => {
@@ -43,35 +36,28 @@ const waitedText = (since: string, now: Date): string => {
 	return `waiting ${minutes}m ${seconds % 60}s`;
 };
 
-const Step = ({
+const StepValue = ({
 	step,
 	now,
 }: {
 	step: LifecycleStep;
 	now: Date;
 }): ReactElement => (
-	<li className="lifecycle__step" data-state={step.state}>
-		<span className="lifecycle__icon">
-			<StateIcon state={step.state} />
-		</span>
-		<span className="lifecycle__label">
-			{step.label}
-			<span className="lifecycle__state"> · {STATE_LABELS[step.state]}</span>
-		</span>
+	<>
+		<StatusBadge tone={STATE_TONES[step.state]}>
+			{STATE_LABELS[step.state]}
+		</StatusBadge>
 		{step.at === null ? null : (
-			<span className="lifecycle__time">
+			<>
+				{" "}
 				<StreamTimeCell iso={step.at} />
-			</span>
+			</>
 		)}
 		{step.waitingSince === null ? null : (
-			<span className="lifecycle__time" role="status">
-				{waitedText(step.waitingSince, now)}
-			</span>
+			<span role="status"> {waitedText(step.waitingSince, now)}</span>
 		)}
-		{step.note === null ? null : (
-			<span className="lifecycle__note">{step.note}</span>
-		)}
-	</li>
+		{step.note === null ? null : <> {step.note}</>}
+	</>
 );
 
 export const LifecycleCard = ({
@@ -84,11 +70,15 @@ export const LifecycleCard = ({
 	return (
 		<Card className="domain-card">
 			<h2 className="domain-card__title">Lifecycle</h2>
-			<ol className="lifecycle" aria-label="Payment lifecycle">
+			<FieldGrid>
 				{steps.map((step) => (
-					<Step key={step.id} step={step} now={now} />
+					<Field
+						key={step.id}
+						label={step.label}
+						value={<StepValue step={step} now={now} />}
+					/>
 				))}
-			</ol>
+			</FieldGrid>
 		</Card>
 	);
 };

@@ -12,6 +12,14 @@ import {
 
 const COUNT = new Intl.NumberFormat("en-US");
 
+export const INVOICE_STATUS_LABELS: Record<InvoiceStatus, string> = {
+	DRAFT: "Draft",
+	OPEN: "Open",
+	PAID: "Paid",
+	VOID: "Void",
+	UNCOLLECTIBLE: "Uncollectible",
+};
+
 const zonedFormats = new Map<string, Intl.DateTimeFormat | null>();
 
 const zonedFormat = (
