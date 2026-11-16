@@ -270,7 +270,7 @@ export const createSubscriptionItem = (rateLimiter: RateLimiters) =>
 											type: "string",
 											enum: ["CREATE_PRORATIONS", "NONE", "ALWAYS_INVOICE"],
 											description:
-												"How to prorate the added item for the rest of the current period. CREATE_PRORATIONS defers the adjustment to the next renewal invoice. ALWAYS_INVOICE creates and finalizes a proration invoice at once when an additional charge is due. Omitted means no proration.",
+												"How to prorate the added item for the rest of the current period. CREATE_PRORATIONS defers the adjustment to the next renewal invoice. ALWAYS_INVOICE creates and finalizes a proration invoice at once when an additional charge is due. Omitted means CREATE_PRORATIONS.",
 										},
 									},
 									required: ["subscription_id", "price_id"],
@@ -449,7 +449,8 @@ export const createSubscriptionItem = (rateLimiter: RateLimiters) =>
 											price_id,
 											quantity: quantity ?? 1,
 											metadata,
-											proration_behavior,
+											proration_behavior:
+												proration_behavior ?? "CREATE_PRORATIONS",
 										}),
 									event: (item) => ({
 										type: EventsEnum.SUBSCRIPTION_ITEM_CREATED,
@@ -1076,7 +1077,7 @@ export const deleteSubscriptionItem = (rateLimiter: RateLimiters) =>
 					tags: ["Subscription Items"],
 					description:
 						"Remove an item from a subscription. The subscription must have at least one remaining item after deletion. " +
-						"proration_behavior CREATE_PRORATIONS or ALWAYS_INVOICE credits the unused time of the removed item; omitted means no credit. " +
+						"proration_behavior CREATE_PRORATIONS or ALWAYS_INVOICE credits the unused time of the removed item; omitted means CREATE_PRORATIONS. " +
 						"The subscription's next period invoice bills the removed item's metered or reported usage up to the removal.",
 					parameters: [
 						{
@@ -1088,7 +1089,7 @@ export const deleteSubscriptionItem = (rateLimiter: RateLimiters) =>
 								enum: ["CREATE_PRORATIONS", "NONE", "ALWAYS_INVOICE"],
 							},
 							description:
-								"How to credit the removed item's unused time. CREATE_PRORATIONS credits the next renewal invoice. ALWAYS_INVOICE credits the subscription's draft invoice and carries any rest to the next renewal invoice. Omitted means no credit.",
+								"How to credit the removed item's unused time. CREATE_PRORATIONS credits the next renewal invoice. ALWAYS_INVOICE credits the subscription's draft invoice and carries any rest to the next renewal invoice. Omitted means CREATE_PRORATIONS.",
 						},
 					],
 					responses: {
@@ -1210,7 +1211,7 @@ export const deleteSubscriptionItem = (rateLimiter: RateLimiters) =>
 									execute: () =>
 										ctx.context.internalAdapter.deleteSubscriptionItem(
 											id,
-											ctx.query?.proration_behavior,
+											ctx.query?.proration_behavior ?? "CREATE_PRORATIONS",
 										),
 									event: () => ({
 										type: EventsEnum.SUBSCRIPTION_ITEM_DELETED,
