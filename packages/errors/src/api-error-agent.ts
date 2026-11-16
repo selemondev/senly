@@ -238,6 +238,17 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 			"Retry the request after a short wait with the same Idempotency-Key; if it keeps failing, check the database connection.",
 		agent: unavailableAgent,
 	},
+	DATABASE_LOCK_CONFLICT: {
+		action:
+			"Retry the request after 5 seconds with the same Idempotency-Key; if it keeps failing, find the requests or jobs that change the same customer, subscription or invoice at the same time.",
+		agent: {
+			retry: "after_wait",
+			wait_seconds: 5,
+			needs_customer: false,
+			instruction:
+				"Wait 5 seconds, then send the same request again with the same Idempotency-Key.",
+		},
+	},
 	DATABASE_TRANSACTIONS_REQUIRED: refusal(
 		"When context.missing is adapter_transactions, remove transaction: false from the database option in createSenly; when it is async_local_storage, run the server on Node.js 24 or later. Then restart the server.",
 		"Do not retry; report the request_id to the app's engineers.",

@@ -321,6 +321,44 @@ export const createUnavailableApiError = (cause: unknown): ApiError | null => {
 	return null;
 };
 
+const LOCK_CONFLICT_CODES: Partial<Record<string, true>> = {
+	"40P01": true,
+	ER_LOCK_DEADLOCK: true,
+	ER_LOCK_WAIT_TIMEOUT: true,
+};
+
+const createLockConflictApiError = (cause: unknown): ApiError | null => {
+	const { originalError } = getEndpointErrorDetails(cause);
+	if (originalError instanceof ApiError || originalError instanceof APIError) {
+		return null;
+	}
+	const seen = new Set<unknown>();
+	let current = originalError;
+	while (current && typeof current === "object" && !seen.has(current)) {
+		seen.add(current);
+		// SAFETY: pg, PGlite, mysql2 and Drizzle errors are objects whose `code` and `cause` are optional.
+		const record = current as { code?: unknown; cause?: unknown };
+		if (typeof record.code === "string" && LOCK_CONFLICT_CODES[record.code]) {
+			return Object.defineProperty(
+				new ApiError(
+					"Another request held a lock on the same rows, and nothing was written. Send the request again in 5 seconds.",
+					"DATABASE_LOCK_CONFLICT",
+					503,
+				),
+				"cause",
+				{
+					value: current,
+					enumerable: false,
+					writable: true,
+					configurable: true,
+				},
+			);
+		}
+		current = record.cause;
+	}
+	return null;
+};
+
 export const logPersistenceRefusal = (
 	logger: PaymentContext["logger"],
 	request: Request,
@@ -516,6 +554,13 @@ export const errorResponse = (
 					timestamp: realClock.now().getTime(),
 				},
 			},
+		};
+	}
+	const lockConflict = createLockConflictApiError(thrown);
+	if (lockConflict) {
+		return {
+			...apiErrorResponse(lockConflict, requestId),
+			unexpected: error instanceof Error ? error : new Error(String(error)),
 		};
 	}
 	const unavailable = createUnavailableApiError(thrown);

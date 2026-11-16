@@ -167,6 +167,7 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 			if (dialect === "pg") {
 				const client = await pg.pool.connect();
 				await client.query("begin");
+				await client.query("set local deadlock_timeout = '30s'");
 				return {
 					lock: async (rows) => {
 						await client.query(
@@ -270,22 +271,12 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 				if (attempts <= forced) {
 					const other = await adversary(dialect);
 					await other.lock([b, ...heavy]);
-					const blocked = ops.update("customers", [{ field: "id", value: b }], {
-						last_name: `attempt-${attempts}`,
-					});
-					let early: string | null = null;
-					blocked.then(
-						() => {
-							early = "resolved";
-						},
-						(error: unknown) => {
-							early = String(error);
-						},
-					);
-					await waitUntilBlocked(dialect, () => early);
 					await other.request(a);
 					previous = other;
-					await blocked;
+					await waitUntilBlocked(dialect, () => null);
+					await ops.update("customers", [{ field: "id", value: b }], {
+						last_name: `attempt-${attempts}`,
+					});
 				} else {
 					await ops.update("customers", [{ field: "id", value: b }], {
 						last_name: `attempt-${attempts}`,
@@ -343,13 +334,21 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 			180_000,
 		);
 
-		it.fails("mysql: an exhausted deadlock reaches the API client as a retryable status, not a 500", async () => {
-			const run = await runWithForcedDeadlocks("mysql", 9);
+		it.each(["pg", "mysql"] as const)(
+			"%s: an exhausted deadlock reaches the API client as a retryable status, not a 500",
+			async (dialect) => {
+				const run = await runWithForcedDeadlocks(dialect, 9);
 
-			const response = errorResponse(run.error, "deadlock-parity");
+				const response = errorResponse(run.error, "deadlock-parity");
 
-			expect(response.status).not.toBe(500);
-		}, 180_000);
+				expect(response.status).not.toBe(500);
+				expect(response.status).toBe(503);
+				expect(response.body.error.code).toBe("DATABASE_LOCK_CONFLICT");
+				expect(response.body.error.agent?.retry).toBe("after_wait");
+				expect(response.headers?.["Retry-After"]).toBe("5");
+			},
+			180_000,
+		);
 
 		it("mysql: a lock wait timeout rolls the whole transaction back, is not retried, and ends in a lock wait error with nothing half written", async () => {
 			const { adapter, internal } = shortWait;
@@ -402,7 +401,7 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 			).toBe(0);
 		}, 60_000);
 
-		it.fails("mysql: a lock wait timeout reaches the API client as a retryable status (409, 429 or 503), not a 500", async () => {
+		it("mysql: a lock wait timeout reaches the API client as a retryable status (409, 429 or 503), not a 500", async () => {
 			const { adapter, internal } = shortWait;
 			const [a] = await seedCustomers(internal, 1);
 			if (!a) throw new Error("customer was not seeded");
@@ -424,9 +423,11 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 					(thrown: unknown) => thrown,
 				);
 
-				expect([409, 429, 503]).toContain(
-					errorResponse(error, "lock-wait-parity").status,
-				);
+				const response = errorResponse(error, "lock-wait-parity");
+				expect([409, 429, 503]).toContain(response.status);
+				expect(response.status).toBe(503);
+				expect(response.body.error.code).toBe("DATABASE_LOCK_CONFLICT");
+				expect(response.body.error.agent?.retry).toBe("after_wait");
 			} finally {
 				await holder.query("rollback").catch(() => undefined);
 				holder.release();
