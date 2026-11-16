@@ -47,6 +47,7 @@ describe("applyLimitUsageChange", () => {
 			idempotency_key: string;
 			operation: "add" | "set";
 			amount: number;
+			limit: number | null;
 		}> = {},
 	) =>
 		kit.methods.applyLimitUsageChange({
@@ -55,6 +56,7 @@ describe("applyLimitUsageChange", () => {
 			idempotency_key: "k1",
 			operation: "add",
 			amount: 1,
+			limit: null,
 			...overrides,
 		});
 
@@ -122,6 +124,34 @@ describe("applyLimitUsageChange", () => {
 		await expect(
 			change({ idempotency_key: "b", amount: 1 }),
 		).rejects.toMatchObject({ errorCode: "LIMIT_USAGE_OUT_OF_RANGE" });
+	});
+
+	test("accepts an add up to the limit and refuses the add past it, storing nothing", async () => {
+		await change({ idempotency_key: "a", amount: 19, limit: 20 });
+		expect(
+			(await change({ idempotency_key: "b", amount: 1, limit: 20 })).used,
+		).toBe(20);
+		await expect(
+			change({ idempotency_key: "c", amount: 1, limit: 20 }),
+		).rejects.toMatchObject({
+			errorCode: "LIMIT_REACHED",
+			statusCode: 409,
+			context: { key: "seats", used: 20, limit: 20 },
+		});
+		expect(kit.tables.limit_usage_changes).toHaveLength(2);
+		expect(await kit.methods.findLimitUsageByCustomer(CUSTOMER)).toEqual([
+			{ key: "seats", used: 20 },
+		]);
+	});
+
+	test("lets an add lower a count that is past the limit", async () => {
+		await change({ idempotency_key: "a", operation: "set", amount: 25 });
+		expect(
+			(await change({ idempotency_key: "b", amount: -1, limit: 20 })).used,
+		).toBe(24);
+		await expect(
+			change({ idempotency_key: "c", amount: 1, limit: 20 }),
+		).rejects.toMatchObject({ errorCode: "LIMIT_REACHED" });
 	});
 
 	test("keeps counts apart per key", async () => {

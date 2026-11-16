@@ -657,7 +657,7 @@ describe.skipIf(skip !== null)(
 			expect(await usedFor(customer.id, "api_calls")).toBe(1);
 		}, 120_000);
 
-		it.fails("with a limit of 20 and a count of 19, 5 calls at the same time that each add 1 give one success and a count of 20, and the other 4 get a 4xx limit error", async () => {
+		it("with a limit of 20 and a count of 19, 5 calls at the same time that each add 1 give one success and a count of 20, and the other 4 get a 4xx limit error", async () => {
 			const customer = await newCustomerWithoutClock();
 			const benefit = await created<Resource>("/benefits", {
 				type: "LIMIT",

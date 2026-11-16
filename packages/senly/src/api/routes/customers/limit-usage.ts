@@ -80,6 +80,7 @@ export const changeLimitUsage = (rateLimiter: RateLimiters) =>
 						"Adds to or sets the count Senly keeps for one customer and key. " +
 						"`add` takes a negative integer to lower the count; `set` takes a count of 0 or more. " +
 						"The customer state shows the count as `used` and `remaining` next to the limit with the same key. " +
+						"An `add` above 0 that would take the count past that limit answers 409 LIMIT_REACHED and leaves the count as it is. " +
 						"A resend with the same `idempotency_key` and the same change leaves the count as it is; " +
 						"the same `idempotency_key` with another change answers 422 IDEMPOTENCY_KEY_REUSE. " +
 						"`customer.state_changed` fires when `used` reaches the limit and when it falls back under it.",
@@ -165,12 +166,13 @@ export const changeLimitUsage = (rateLimiter: RateLimiters) =>
 						},
 						"409": {
 							description:
-								"The change would take the count below 0 or above 2147483647; nothing changes",
+								"The change would take the count below 0 or above 2147483647, or an add would take it past the customer's limit; nothing changes",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
 									schema: errorSchema("invalid_request_error", [
 										"LIMIT_USAGE_OUT_OF_RANGE",
+										"LIMIT_REACHED",
 									]),
 								},
 							},
@@ -214,15 +216,16 @@ export const changeLimitUsage = (rateLimiter: RateLimiters) =>
 				{
 					execute: async () => {
 						await internalAdapter.lockCustomer(stripPrefix(id));
+						const state = await buildCustomerState(internalAdapter, id);
+						const limit = state?.limits.find((entry) => entry.key === key);
 						const change = await internalAdapter.applyLimitUsageChange({
 							customer_id: id,
 							key,
 							idempotency_key,
 							operation: add === undefined ? "set" : "add",
 							amount: add ?? set ?? 0,
+							limit: limit?.limit ?? null,
 						});
-						const state = await buildCustomerState(internalAdapter, id);
-						const limit = state?.limits.find((entry) => entry.key === key);
 						const reached = limit !== undefined && change.used >= limit.limit;
 						const wasReached =
 							limit !== undefined && change.used_before >= limit.limit;
