@@ -39,7 +39,7 @@ interface MySqlCorePool {
 		get(index: number): MySqlCoreConnection;
 	};
 	on(
-		event: "connection",
+		event: "connection" | "acquire",
 		listener: (connection: MySqlCoreConnection) => void,
 	): void;
 	getConnection(
@@ -158,6 +158,7 @@ export const createMySqlRuntime = async (
 		if (!preparedPools.has(corePool)) {
 			preparedPools.add(corePool);
 			corePool.on("connection", prepareSession);
+			corePool.on("acquire", prepareSession);
 			const existing = corePool._allConnections;
 			for (let index = 0; index < (existing?.length ?? 0); index++) {
 				const connection = existing?.get(index);
