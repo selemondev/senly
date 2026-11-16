@@ -146,6 +146,52 @@ describeLive.each(DIALECTS)("discount redemption limits on %s", (dialect) => {
 		});
 	}, 180_000);
 
+	it("20 trial subscription creates at once on a limit-1 code accept one and refuse the other 19 and every later create", async () => {
+		const product = await created<{ id: string }>("/products", {
+			name: "Pro trial",
+			type: Product.SERVICE,
+		});
+		const trialPrice = await created<{ id: string }>("/prices", {
+			product_id: product.id,
+			unit_amount: PRO_MONTHLY,
+			currency: Currency.KES,
+			type: Price.RECURRING,
+			billing_interval: BillingInterval.MONTH,
+			billing_interval_count: 1,
+			trial_period_days: 14,
+		});
+		const discount = await newDiscount({ max_uses: 1 });
+		const customers = await Promise.all(
+			Array.from({ length: 21 }, () => newCustomer()),
+		);
+		const subscribeTrial = (customerId: string) =>
+			app.request<Subscription & ApiFailure>("POST", "/subscriptions", {
+				customer_id: customerId,
+				items: [{ price_id: trialPrice.id, quantity: 1 }],
+				collection_method: "SEND_INVOICE",
+				days_until_due: 7,
+				discount_id: discount.id,
+			});
+
+		const results = await Promise.all(
+			customers.slice(0, 20).map((customer) => subscribeTrial(customer.id)),
+		);
+		const later = await subscribeTrial(customers[20]!.id);
+
+		const refused = results.filter((result) => result.status !== 201);
+		expect({
+			accepted: results.filter((result) => result.status === 201).length,
+			refusedStatuses: refused.map((result) => result.status),
+			refusedCodes: [...new Set(refused.map((r) => r.json.error?.code))],
+			later: [later.status, later.json.error?.code],
+		}).toEqual({
+			accepted: 1,
+			refusedStatuses: Array.from({ length: 19 }, () => 400),
+			refusedCodes: ["DISCOUNT_MAX_USES_REACHED"],
+			later: [400, "DISCOUNT_MAX_USES_REACHED"],
+		});
+	}, 180_000);
+
 	it("10 requests at once from one customer on a one-use-per-customer code give one redemption", async () => {
 		const discount = await newDiscount();
 		const customer = await newCustomer();

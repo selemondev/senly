@@ -1,4 +1,5 @@
 import { ApiError } from "@senly/errors";
+import { SubscriptionStatus } from "@senly/shared";
 
 import { now, realClock } from "@/core/context/clock";
 import { getAdapterOperations } from "@/core/db/hooks";
@@ -102,5 +103,25 @@ export const lockAttachableDiscount = async (
 			404,
 		);
 	}
-	await assertDiscountAttachable(internalAdapter, discount, customerId);
+	const { count } = getAdapterOperations(adapter);
+	const id = stripPrefix(discountId);
+	const trialing = { field: "status", value: SubscriptionStatus.TRIALING };
+	const heldInTrial =
+		(await count("subscriptions", [
+			{ field: "discount_id", value: id },
+			trialing,
+		])) +
+		(await count("subscriptions", [
+			{
+				field: "additional_discount_ids",
+				value: id,
+				operator: "jsonb_contains",
+			},
+			trialing,
+		]));
+	await assertDiscountAttachable(
+		internalAdapter,
+		{ ...discount, times_redeemed: discount.times_redeemed + heldInTrial },
+		customerId,
+	);
 };
