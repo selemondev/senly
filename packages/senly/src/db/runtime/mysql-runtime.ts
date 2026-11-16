@@ -34,8 +34,12 @@ interface MySqlCoreConnection {
 
 interface MySqlCorePool {
 	config?: { resetOnRelease?: boolean };
+	_allConnections?: {
+		readonly length: number;
+		get(index: number): MySqlCoreConnection;
+	};
 	on(
-		event: "acquire",
+		event: "connection",
 		listener: (connection: MySqlCoreConnection) => void,
 	): void;
 	getConnection(
@@ -153,7 +157,12 @@ export const createMySqlRuntime = async (
 		}
 		if (!preparedPools.has(corePool)) {
 			preparedPools.add(corePool);
-			corePool.on("acquire", prepareSession);
+			corePool.on("connection", prepareSession);
+			const existing = corePool._allConnections;
+			for (let index = 0; index < (existing?.length ?? 0); index++) {
+				const connection = existing?.get(index);
+				if (connection) prepareSession(connection);
+			}
 		}
 		await verifySession(() => readPoolSession(corePool));
 	} else {
