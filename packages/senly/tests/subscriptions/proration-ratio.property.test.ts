@@ -1,10 +1,7 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 
-import {
-	calculateRemainingPeriodRatio,
-	roundHalfAwayFromZero,
-} from "@/core/db/adapters/internal/invoice-pricing";
+import { prorateRemainingPeriod } from "@/core/db/adapters/internal/invoice-pricing";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -22,14 +19,7 @@ const exactProration = ({ start, end, at, delta }: Change): number => {
 };
 
 const prorate = ({ start, end, at, delta }: Change): number =>
-	roundHalfAwayFromZero(
-		delta *
-			calculateRemainingPeriodRatio(
-				new Date(start),
-				new Date(end),
-				new Date(at),
-			),
-	);
+	prorateRemainingPeriod(delta, new Date(start), new Date(end), new Date(at));
 
 const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b));
 
@@ -99,7 +89,7 @@ const exactlyHalfAUnit: fc.Arbitrary<Change> = fc
 	});
 
 describe("proration of the unused share of a period", () => {
-	it.fails("matches an exact integer reference, rounded half away from zero, for 10,000 random periods and change times", () => {
+	it("matches an exact integer reference, rounded half away from zero, for 10,000 random periods and change times", () => {
 		fc.assert(
 			fc.property(fc.oneof(anyInstant, exactlyHalfAUnit), (change) => {
 				expect(prorate(change) + 0).toBe(exactProration(change));
