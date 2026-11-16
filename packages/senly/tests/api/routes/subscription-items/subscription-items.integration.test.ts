@@ -403,12 +403,24 @@ describe.skipIf(skip !== null)("subscription items (real PostgreSQL)", () => {
 			).toHaveLength(1);
 		});
 
-		test("deleting an item without proration_behavior gives no credit", async () => {
+		test("deleting an item without proration_behavior credits its unused time like CREATE_PRORATIONS", async () => {
 			const { subscription, item } = await seedMidPeriodSubscription();
 
 			await invoke(deleteSubscriptionItem(rateLimiters), {
 				method: "DELETE",
 				params: { id: item.id },
+			});
+
+			expect(await pendingProrationOf(subscription.id)).toBe(-15_000);
+		});
+
+		test("deleting an item with proration_behavior NONE gives no credit", async () => {
+			const { subscription, item } = await seedMidPeriodSubscription();
+
+			await invoke(deleteSubscriptionItem(rateLimiters), {
+				method: "DELETE",
+				params: { id: item.id },
+				query: { proration_behavior: "NONE" },
 			});
 
 			expect(await pendingProrationOf(subscription.id)).toBe(0);
