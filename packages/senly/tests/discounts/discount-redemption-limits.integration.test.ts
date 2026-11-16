@@ -121,7 +121,7 @@ describeLive.each(DIALECTS)("discount redemption limits on %s", (dialect) => {
 			)
 		).flat();
 
-	it.fails("20 subscription creates at once on a limit-1 code make one KES 1,350 invoice and refuse the other 19", async () => {
+	it("20 subscription creates at once on a limit-1 code make one KES 1,350 invoice and refuse the other 19", async () => {
 		const discount = await newDiscount({ max_uses: 1 });
 		const customers = await Promise.all(
 			Array.from({ length: 20 }, () => newCustomer()),

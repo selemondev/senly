@@ -65,7 +65,10 @@ import {
 } from "@/core/customer-balance";
 import { stripPrefix } from "@/core/db/utils";
 import { resolveDiscountApplicability } from "@/core/discounts/applicability";
-import { assertDiscountAttachable } from "@/core/discounts/attachable";
+import {
+	assertDiscountAttachable,
+	lockAttachableDiscount,
+} from "@/core/discounts/attachable";
 import { discountResponseAvailability } from "@/core/discounts/availability";
 import {
 	refuseDiscountsPastLimit,
@@ -1175,6 +1178,21 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 							{
 								requireTransaction: true,
 								execute: async () => {
+									if (stackedDiscounts.length > 0) {
+										await ctx.context.internalAdapter.lockCustomer(
+											stripPrefix(customer_id),
+										);
+										for (const discount of [...stackedDiscounts].sort((a, b) =>
+											stripPrefix(a.id).localeCompare(stripPrefix(b.id)),
+										)) {
+											await lockAttachableDiscount(
+												ctx.context.adapter,
+												ctx.context.internalAdapter,
+												discount.id,
+												customer_id,
+											);
+										}
+									}
 									const subscription =
 										await ctx.context.internalAdapter.createSubscription({
 											customer_id,

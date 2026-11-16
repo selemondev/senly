@@ -1,9 +1,12 @@
 import { ApiError } from "@senly/errors";
 
-import { now } from "@/core/context/clock";
+import { now, realClock } from "@/core/context/clock";
+import { getAdapterOperations } from "@/core/db/hooks";
+import { stripPrefix } from "@/core/db/utils";
 import { discountResponseAvailability } from "@/core/discounts/availability";
 import type { DiscountResponse } from "@/core/schemas";
 import type { InternalAdapter } from "@/core/types/context";
+import type { DBAdapter, DBTransactionAdapter } from "@/core/types/db/adapter";
 
 export const assertDiscountAttachable = async (
 	internalAdapter: Pick<
@@ -75,4 +78,29 @@ export const assertDiscountAttachable = async (
 			},
 		);
 	}
+};
+
+export const lockAttachableDiscount = async (
+	adapter: DBAdapter | DBTransactionAdapter,
+	internalAdapter: Pick<
+		InternalAdapter,
+		"findDiscountById" | "countDiscountRedemptions" | "listDiscountRedemptions"
+	>,
+	discountId: string,
+	customerId: string,
+): Promise<void> => {
+	await getAdapterOperations(adapter).update(
+		"discounts",
+		[{ field: "id", value: stripPrefix(discountId) }],
+		{ updated_at: realClock.now() },
+	);
+	const discount = await internalAdapter.findDiscountById(discountId);
+	if (!discount) {
+		throw new ApiError(
+			`Discount '${discountId}' not found`,
+			"DISCOUNT_NOT_FOUND",
+			404,
+		);
+	}
+	await assertDiscountAttachable(internalAdapter, discount, customerId);
 };
