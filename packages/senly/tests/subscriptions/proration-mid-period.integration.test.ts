@@ -360,7 +360,7 @@ describe.skipIf(unavailable !== null)(
 			expect(prompts.slice(before)).toEqual([{ phone, amount: 1_833 }]);
 		}, 240_000);
 
-		it.fails("accepts a Basic to Pro upgrade on 11 Apr on a PAST_DUE subscription, bills KES 333.33 of proration and leaves the overdue invoice OPEN with its retry dates", async () => {
+		it("accepts a Basic to Pro upgrade on 11 Apr on a PAST_DUE subscription, bills KES 333.33 of proration and leaves the overdue invoice OPEN with its retry dates", async () => {
 			const basic = await price(BASIC);
 			const pro = await price(PRO);
 			const { clock, phone, subscription } = await seed(
