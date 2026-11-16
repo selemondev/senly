@@ -244,7 +244,7 @@ describe.skipIf(skip !== null)(
 			]);
 		}, 180_000);
 
-		it.fails("prompts the payment method phone for the 1 Feb renewal", async () => {
+		it("prompts the payment method phone for the 1 Feb renewal", async () => {
 			const clock = await app.clock("renewal phone", START);
 			const { subscription } = await subscribe(clock.id, {
 				record: RECORD_PHONE,
@@ -264,7 +264,7 @@ describe.skipIf(skip !== null)(
 			]);
 		}, 180_000);
 
-		it.fails("prompts the payment method phone for the 2 Feb retry after a failed renewal", async () => {
+		it("prompts the payment method phone for the 2 Feb retry after a failed renewal", async () => {
 			const clock = await app.clock("retry phone", START);
 			const { subscription } = await subscribe(clock.id, {
 				record: RECORD_PHONE,
@@ -291,7 +291,7 @@ describe.skipIf(skip !== null)(
 			]);
 		}, 180_000);
 
-		it.fails("charges KES 1,500 at renewal when the customer record has no phone but the payment method has one", async () => {
+		it("charges KES 1,500 at renewal when the customer record has no phone but the payment method has one", async () => {
 			const clock = await app.clock("no record phone", START);
 			const { subscription } = await subscribe(clock.id, {
 				record: null,
@@ -316,7 +316,7 @@ describe.skipIf(skip !== null)(
 			);
 		}, 180_000);
 
-		it.fails("sends the 1 Feb prompt to the new phone after the payment method changes on 20 Jan", async () => {
+		it("sends the 1 Feb prompt to the new phone after the payment method changes on 20 Jan", async () => {
 			const clock = await app.clock("changed method phone", START);
 			const { subscription, customer } = await subscribe(clock.id, {
 				record: RECORD_PHONE,
@@ -344,7 +344,7 @@ describe.skipIf(skip !== null)(
 			]);
 		}, 180_000);
 
-		it.fails("renews a subscription with no payment method on the customer's default payment method and refuses to prompt a record phone", async () => {
+		it("renews a subscription with no payment method on the customer's default payment method and refuses to prompt a record phone", async () => {
 			const clock = await app.clock("default method renewal", START);
 			const priceId = await seedPro();
 			const trialOn = async (customerId: string) => {
@@ -385,12 +385,18 @@ describe.skipIf(skip !== null)(
 				SubscriptionStatus.ACTIVE,
 			);
 			const { rows } = await app.database.pool.query<{
+				status: string;
 				last_failure_code: string | null;
-			}>("select last_failure_code from invoices where subscription_id = $1", [
-				stripPrefix(refused.id),
-			]);
-			expect(rows.map((row) => row.last_failure_code)).toEqual([
-				"NO_PAYMENT_METHOD",
+			}>(
+				"select status, last_failure_code from invoices where subscription_id = $1 order by period_start",
+				[stripPrefix(refused.id)],
+			);
+			expect(rows).toEqual([
+				{
+					status: InvoiceStatus.UNCOLLECTIBLE,
+					last_failure_code: "NO_PAYMENT_METHOD",
+				},
+				{ status: InvoiceStatus.DRAFT, last_failure_code: null },
 			]);
 			expect(
 				pushes.some((push) => push.phone === digits(withoutMethodPhone)),

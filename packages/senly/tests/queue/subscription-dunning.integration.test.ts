@@ -123,6 +123,11 @@ describe.skipIf(skip !== null)(
 				first_name: "Akinyi",
 				phone_number: `+2547${String(seq).padStart(8, "0")}`,
 			});
+			await kit.internalAdapter.createPaymentMethod({
+				customer_id: customer.id,
+				phone_number: `+2547${String(seq).padStart(8, "0")}`,
+				provider: PaymentProviders.DARAJA,
+			});
 			const product = await kit.internalAdapter.createProduct(
 				productCreateRequestSchema.parse({
 					name: `Dunning plan ${Date.now()}-${seq}`,
@@ -723,15 +728,14 @@ describe.skipIf(skip !== null)(
 
 		test("paying an UNPAID subscription's uncollectible invoice with POST /invoices/:id/pay restores it to ACTIVE", async () => {
 			const seeded = await exhaustDunning();
-			const method = await kit.internalAdapter.createPaymentMethod({
-				customer_id: seeded.customer.id,
-				phone_number: seeded.customer.phone_number!,
-				provider: PaymentProviders.DARAJA,
-			});
+			const method = await kit.internalAdapter.findPaymentMethodByCustomerPhone(
+				seeded.customer.id,
+				seeded.customer.phone_number!,
+			);
 
 			const paid = await callRoute(payInvoice(routeLimiters), {
 				params: { id: addPrefix("invoices", seeded.invoiceId) },
-				body: { payment_method_id: method.id },
+				body: { payment_method_id: method!.id },
 				context: {
 					...context,
 					secret: "dunning-test-instance-secret-0123456789",
