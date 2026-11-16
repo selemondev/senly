@@ -689,12 +689,19 @@ export const restoreSubscriptionAfterPayment = async (
 	const pending = await internalAdapter.findPendingSubscriptionInvoices(
 		stripPrefix(before.id),
 	);
+	const unpaidSince =
+		before.status === SubscriptionStatus.UNPAID
+			? invoice.marked_uncollectible_at
+			: null;
 	if (
 		pending.some(
 			(other) =>
 				other.status === InvoiceStatus.OPEN &&
 				other.collection_method === CollectionMethod.CHARGE_AUTOMATICALLY &&
-				other.amount_due > 0,
+				other.amount_due > 0 &&
+				(unpaidSince === null ||
+					other.finalized_at === null ||
+					other.finalized_at < unpaidSince),
 		)
 	) {
 		return null;

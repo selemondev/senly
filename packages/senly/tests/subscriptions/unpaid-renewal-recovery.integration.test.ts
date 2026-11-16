@@ -413,7 +413,7 @@ describe.skipIf(skip !== null)(
 			expect(pushes.length).toBe(promptsAtUnpaid);
 		}, 300_000);
 
-		it.fails("returns the subscription to ACTIVE when the February invoice is paid on 20 Mar", async () => {
+		it("returns the subscription to ACTIVE when the February invoice is paid on 20 Mar", async () => {
 			const clock = await app.clock("pay after unpaid", START);
 			const { subscription, methodId } = await subscribe(clock.id);
 			await queueOutcomes(clock.id, Array(4).fill("insufficient_funds"));
@@ -435,6 +435,45 @@ describe.skipIf(skip !== null)(
 				(status) => status === SubscriptionStatus.ACTIVE,
 				10_000,
 			);
+		}, 300_000);
+
+		it("returns the subscription to ACTIVE when the February invoice is paid after the merchant finalizes the 1 Mar invoice made while UNPAID", async () => {
+			const clock = await app.clock("finalized draft after unpaid", START);
+			const { subscription, methodId } = await subscribe(clock.id);
+			await queueOutcomes(clock.id, Array(4).fill("insufficient_funds"));
+			await toUnpaid(clock.id, subscription.id);
+			await app.advance(clock.id, new Date("2030-03-01T02:00:00Z"));
+			const march = await renewalInvoice(
+				subscription.id,
+				new Date("2030-03-01T00:00:00Z"),
+			);
+			const finalized = await app.request(
+				"POST",
+				`/invoices/${addPrefix("invoices", march.id)}/finalize`,
+				{},
+			);
+			expect(finalized.status, JSON.stringify(finalized.json)).toBe(200);
+			await queueOutcomes(clock.id, ["success"]);
+			await app.advance(clock.id, new Date("2030-03-20T00:00:00Z"));
+			const promptsBefore = pushes.length;
+
+			const february = await renewalInvoice(subscription.id, FEB_1);
+			await payInvoice(february.id, methodId);
+
+			await app.waitFor(
+				async () => (await getSubscription(subscription.id)).status,
+				(status) => status === SubscriptionStatus.ACTIVE,
+				10_000,
+			);
+			expect(
+				(
+					await renewalInvoice(
+						subscription.id,
+						new Date("2030-03-01T00:00:00Z"),
+					)
+				).status,
+			).toBe(InvoiceStatus.OPEN);
+			expect(pushes.length).toBe(promptsBefore + 1);
 		}, 300_000);
 
 		it("marks the invoice PAID, returns to ACTIVE and grants benefits when a KES 1,500 balance is applied while UNPAID", async () => {
