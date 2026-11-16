@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import type { EventResponse } from "@/core/db/adapters/internal/adapter-event-types";
 import {
-	WEBHOOK_INVOICE_LINE_LIMIT,
+	WEBHOOK_LIST_LIMIT,
 	webhookEventPayload,
 } from "@/core/db/adapters/internal/responses/delivery";
 
@@ -36,13 +36,13 @@ const snapshot = (type: string, data: Record<string, unknown>) =>
 		"snapshot" as Parameters<typeof webhookEventPayload>[1],
 	).data as Record<string, Record<string, unknown>>;
 
-describe("webhook event payload invoice lines", () => {
+describe("webhook event payload nested lists", () => {
 	it("keeps every line and flags no more lines when the invoice has exactly the limit", () => {
 		const data = snapshot(EventsEnum.INVOICE_PAID, {
-			invoice: { id: "in_1", lines: linesOf(WEBHOOK_INVOICE_LINE_LIMIT) },
+			invoice: { id: "in_1", lines: linesOf(WEBHOOK_LIST_LIMIT) },
 		});
 
-		expect(data.invoice?.lines).toEqual(linesOf(WEBHOOK_INVOICE_LINE_LIMIT));
+		expect(data.invoice?.lines).toEqual(linesOf(WEBHOOK_LIST_LIMIT));
 		expect(data.invoice?.has_more_lines).toBe(false);
 	});
 
@@ -62,13 +62,43 @@ describe("webhook event payload invoice lines", () => {
 		}
 	});
 
-	it("leaves data without invoice lines unchanged", () => {
+	it.each([
+		[EventsEnum.CREDIT_NOTE_CREATED, "credit_note", "lines"],
+		[EventsEnum.SUBSCRIPTION_UPDATED, "subscription", "items"],
+		[EventsEnum.CHECKOUT_SESSION_COMPLETED, "checkout_session", "line_items"],
+		[EventsEnum.PAYMENT_LINK_CREATED, "payment_link", "line_items"],
+		[EventsEnum.AGENT_QUOTE_CREATED, "agent_quote", "line_items"],
+		[EventsEnum.AGENT_ORDER_CREATED, "agent_order", "line_items"],
+	])(
+		"%s keeps the first 10 %s %s and sets has_more_%s",
+		(type, object, list) => {
+			const data = snapshot(type, {
+				[object]: { id: `${object}_1`, [list]: linesOf(25) },
+			});
+
+			expect(data[object]).toEqual({
+				id: `${object}_1`,
+				[list]: linesOf(10),
+				[`has_more_${list}`]: true,
+			});
+		},
+	);
+
+	it("leaves data without a capped list unchanged", () => {
 		const deleted = {
 			invoice: { id: "in_1", object: "invoice", deleted: true },
 		};
 		const customer = { customer: { id: "cus_1", lines: linesOf(20) } };
+		const previous = {
+			subscription: { id: "sub_1", items: linesOf(2) },
+			previous_attributes: { items: linesOf(20) },
+		};
 
 		expect(snapshot(EventsEnum.INVOICE_DELETED, deleted)).toEqual(deleted);
 		expect(snapshot(EventsEnum.CUSTOMER_CREATED, customer)).toEqual(customer);
+		expect(snapshot(EventsEnum.SUBSCRIPTION_UPDATED, previous)).toEqual({
+			subscription: { id: "sub_1", items: linesOf(2), has_more_items: false },
+			previous_attributes: { items: linesOf(20) },
+		});
 	});
 });

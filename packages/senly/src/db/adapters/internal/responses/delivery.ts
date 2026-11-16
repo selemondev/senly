@@ -91,24 +91,61 @@ export const eventResponse = <T extends EventType = EventType>(
 	created_at: Math.floor(result.created_at.getTime() / 1000),
 });
 
-export const WEBHOOK_INVOICE_LINE_LIMIT = 10;
+export const WEBHOOK_LIST_LIMIT = 10;
 
-const invoiceEventDataSchema = z.looseObject({
-	invoice: z.looseObject({ lines: z.array(z.unknown()) }),
-});
+const WEBHOOK_CAPPED_LISTS = {
+	invoice: "lines",
+	credit_note: "lines",
+	subscription: "items",
+	checkout_session: "line_items",
+	payment_link: "line_items",
+	agent_quote: "line_items",
+	agent_order: "line_items",
+} as const;
 
-const webhookEventData = (data: unknown): unknown => {
-	const parsed = invoiceEventDataSchema.safeParse(data);
-	if (!parsed.success) return data;
-	const { invoice } = parsed.data;
-	return {
-		...parsed.data,
-		invoice: {
-			...invoice,
-			lines: invoice.lines.slice(0, WEBHOOK_INVOICE_LINE_LIMIT),
-			has_more_lines: invoice.lines.length > WEBHOOK_INVOICE_LINE_LIMIT,
-		},
-	};
+type CappedLists = typeof WEBHOOK_CAPPED_LISTS;
+
+type WithCappedList<O, L extends string> = O extends {
+	[P in L]: readonly unknown[];
+}
+	? O & { [P in `has_more_${L}`]: boolean }
+	: O;
+
+export type WebhookEventData<T extends EventType> = {
+	[K in keyof EventDataFor<T>]: K extends keyof CappedLists
+		? WithCappedList<EventDataFor<T>[K], CappedLists[K]>
+		: EventDataFor<T>[K];
+};
+
+const eventDataSchema = z.record(z.string(), z.unknown());
+
+const cappedListSchemas = Object.entries(WEBHOOK_CAPPED_LISTS).map(
+	([object, list]) => ({
+		object,
+		list,
+		schema: z.looseObject({ [list]: z.array(z.unknown()) }),
+	}),
+);
+
+const webhookEventData = <T extends EventType>(
+	data: EventDataFor<T>,
+): WebhookEventData<T> => {
+	const parsed = eventDataSchema.safeParse(data);
+	// SAFETY: data that is not an object has no nested lists, so it is sent unchanged.
+	if (!parsed.success) return data as WebhookEventData<T>;
+	const capped = { ...parsed.data };
+	for (const { object, list, schema } of cappedListSchemas) {
+		const embedded = schema.safeParse(capped[object]);
+		if (!embedded.success) continue;
+		const items = embedded.data[list] ?? [];
+		capped[object] = {
+			...embedded.data,
+			[list]: items.slice(0, WEBHOOK_LIST_LIMIT),
+			[`has_more_${list}`]: items.length > WEBHOOK_LIST_LIMIT,
+		};
+	}
+	// SAFETY: each object named in WEBHOOK_CAPPED_LISTS gained the has_more flag WebhookEventData adds.
+	return capped as WebhookEventData<T>;
 };
 
 export const webhookEventPayload = <T extends EventType>(
