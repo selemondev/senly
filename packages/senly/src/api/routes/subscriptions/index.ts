@@ -1551,7 +1551,7 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 											type: "string",
 											enum: ["CREATE_PRORATIONS", "NONE", "ALWAYS_INVOICE"],
 											description:
-												"How to handle prorations when items change mid-cycle. CREATE_PRORATIONS defers the adjustment to the next renewal invoice. ALWAYS_INVOICE creates and finalizes a proration invoice at once when an additional charge is due. Items on a different billing interval start a new period now on an ACTIVE subscription and invoice it at once; CREATE_PRORATIONS and ALWAYS_INVOICE credit the unused time of the old period on that invoice, up to the amount paid for it net of refunds, and NONE gives no credit. On a TRIALING subscription the new interval starts when the trial ends.",
+												"How to handle prorations when items change mid-cycle. CREATE_PRORATIONS defers the adjustment to the next renewal invoice. ALWAYS_INVOICE creates and finalizes a proration invoice at once when an additional charge is due. Omitted means CREATE_PRORATIONS when the items add or remove a price, and no proration when only quantities or metadata change. Items on a different billing interval start a new period now on an ACTIVE subscription and invoice it at once; CREATE_PRORATIONS and ALWAYS_INVOICE credit the unused time of the old period on that invoice, up to the amount paid for it net of refunds, and NONE gives no credit. On a TRIALING subscription the new interval starts when the trial ends.",
 										},
 										trial_end: {
 											oneOf: [
@@ -1771,6 +1771,7 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 				}
 				const nextPrices: SubscriptionResponse["items"][number]["price"][] = [];
 				let switchesInterval = false;
+				let prorationBehavior = proration_behavior;
 
 				if (items !== undefined) {
 					previousAttributes.items = existing.items;
@@ -1849,6 +1850,14 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 						(billingInterval !== existingReferencePrice.billing_interval ||
 							billingIntervalCount !==
 								(existingReferencePrice.billing_interval_count ?? 1));
+					const nextPriceIds = new Set(nextPrices.map((price) => price.id));
+					if (
+						prorationBehavior === undefined &&
+						(nextPriceIds.size !== billedPriceIds.size ||
+							[...nextPriceIds].some((priceId) => !billedPriceIds.has(priceId)))
+					) {
+						prorationBehavior = "CREATE_PRORATIONS";
+					}
 				}
 
 				if (payment_method_id !== undefined) {
@@ -2074,7 +2083,7 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 										collection_method,
 										days_until_due,
 										billing_thresholds,
-										proration_behavior,
+										proration_behavior: prorationBehavior,
 										trial_end,
 										trial_settings,
 										metadata,
@@ -2213,7 +2222,7 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 										apiEvent,
 										details: {
 											previousAttributes,
-											prorationBehavior: proration_behavior ?? null,
+											prorationBehavior: prorationBehavior ?? null,
 										},
 										related: {
 											prices:

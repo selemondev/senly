@@ -325,7 +325,7 @@ describe.skipIf(unavailable !== null)(
 			expect(prompts.slice(before)).toEqual([{ phone, amount: 339 }]);
 		}, 240_000);
 
-		it.fails("creates a pending proration of KES 333.33 with no proration behavior, then bills KES 1,500 plus KES 333.33, prompts for KES 1,833 and adds a rounding line of KES -0.33 on 1 May", async () => {
+		it("creates a pending proration of KES 333.33 with no proration behavior, then bills KES 1,500 plus KES 333.33, prompts for KES 1,833 and adds a rounding line of KES -0.33 on 1 May", async () => {
 			const basic = await price(BASIC);
 			const pro = await price(PRO);
 			const { clock, phone, subscription } = await seed(
