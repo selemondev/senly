@@ -376,7 +376,7 @@ describe.skipIf(skip !== null)(
 			expect(paid.status, JSON.stringify(paid.json)).toBe(200);
 		};
 
-		it.fails("creates one DRAFT KES 1,500 invoice for 1 Mar and for 1 Apr, none OPEN, with no prompt or retry", async () => {
+		it("creates one DRAFT KES 1,500 invoice for 1 Mar and for 1 Apr, none OPEN, with no prompt or retry", async () => {
 			const clock = await app.clock("unpaid keeps renewing", START);
 			const { subscription } = await subscribe(clock.id);
 			await queueOutcomes(clock.id, Array(4).fill("insufficient_funds"));
@@ -654,7 +654,7 @@ describe.skipIf(skip !== null)(
 			expect(pushes.filter((push) => !push.busy)).toHaveLength(4);
 		}, 300_000);
 
-		it.fails("keeps the 1 Mar draft DRAFT with no prompt after recovery on 20 Mar, then invoices one KES 1,500 period on 1 Apr and no period twice", async () => {
+		it("keeps the 1 Mar draft DRAFT with no prompt after recovery on 20 Mar, then invoices one KES 1,500 period on 1 Apr and no period twice", async () => {
 			const clock = await app.clock("after recovery", START);
 			const { subscription, methodId } = await subscribe(clock.id);
 			await queueOutcomes(clock.id, Array(4).fill("insufficient_funds"));
