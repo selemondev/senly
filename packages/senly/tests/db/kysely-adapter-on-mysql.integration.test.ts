@@ -133,7 +133,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			return failures;
 		};
 
-		it.fails("either refuses to start with a message naming MySQL and Kysely, or passes the adapter checks", async () => {
+		it("either refuses to start with a message naming MySQL and Kysely, or passes the adapter checks", async () => {
 			const { adapter, refusal } = await startup();
 
 			if (refusal !== null) {
@@ -146,5 +146,26 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 
 			expect(await adapterChecks(adapter!)).toEqual([]);
 		}, 120_000);
+
+		it.each([
+			["a MySQL dialect", () => new MysqlDialect({ pool: callbackPool })],
+			[
+				"a MySQL dialect with a declared type",
+				() => ({
+					dialect: new MysqlDialect({ pool: callbackPool }),
+					type: "mysql",
+				}),
+			],
+		])(
+			"refuses %s at startup with a message naming Kysely and MySQL",
+			async (_name, database) => {
+				await expect(
+					getAdapter({
+						version: "2026-08-27",
+						database: database(),
+					} as unknown as SenlyOptions),
+				).rejects.toThrow(/Kysely adapter on MySQL/);
+			},
+		);
 	},
 );

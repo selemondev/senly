@@ -1,5 +1,6 @@
+import { SenlyError } from "@senly/errors";
 import type { Dialect } from "kysely";
-import { Kysely, PostgresDialect } from "kysely";
+import { Kysely, MysqlDialect, PostgresDialect } from "kysely";
 import type { Pool } from "pg";
 
 import type { KyselyDatabaseType } from "@/core/types/db/adapter";
@@ -27,8 +28,19 @@ export const getKyselyDatabaseType = (
 	return null;
 };
 
+const runsOnMysql = (db: NonNullable<SenlyOptions["database"]>): boolean => {
+	if ("type" in db && String(db.type) === "mysql") return true;
+	return ("dialect" in db ? db.dialect : db) instanceof MysqlDialect;
+};
+
 export const createKyselyAdapter = async (config: SenlyOptions) => {
 	const db = config.database;
+
+	if (db && runsOnMysql(db)) {
+		throw new SenlyError(
+			"Senly does not support the Kysely adapter on MySQL. Pass the mysql2 pool itself as the database option to run on MySQL, or use Kysely with PostgreSQL.",
+		);
+	}
 
 	if (!db) {
 		return {
