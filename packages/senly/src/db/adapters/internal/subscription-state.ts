@@ -180,7 +180,7 @@ export const createSubscriptionStateMethods = (
 			if (
 				requestedCredit > 0 &&
 				!creditDraft &&
-				(periodInvoice?.status !== InvoiceStatus.PAID || paidForPeriod <= 0)
+				periodInvoice?.status !== InvoiceStatus.PAID
 			) {
 				throw new CodedError(
 					PRORATION_CREDIT_NOT_SUPPORTED_MESSAGE,
