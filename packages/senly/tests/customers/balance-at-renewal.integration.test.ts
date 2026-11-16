@@ -230,7 +230,7 @@ describe.skipIf(unavailable !== null)(
 			expect(await balanceOf(customer.id)).toBe(50_000);
 		}, 180_000);
 
-		it.fails("a balance of KES 500.50 at a Pro renewal leaves a whole-shilling amount due of KES 1,000 with a rounding line of KES 0.50, and the invoice can be paid", async () => {
+		it("a balance of KES 500.50 at a Pro renewal leaves a whole-shilling amount due of KES 1,000 with a rounding line of KES 0.50, and the invoice can be paid", async () => {
 			const { clock, customer, method } = await seedCustomer();
 			const price = await proPrice();
 			const subscription = await subscribe(customer.id, method.id, price.id);

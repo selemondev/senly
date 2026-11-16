@@ -361,7 +361,7 @@ export const createInvoicesHelpers = (ctx: BaseHelpers) => {
 		);
 	};
 
-	const roundInvoiceDownToWholeShilling = async (
+	const roundInvoiceToWholeShilling = async (
 		invoiceId: string,
 	): Promise<DbInvoice | null> => {
 		const invoice = await findOne("invoices", [
@@ -372,8 +372,11 @@ export const createInvoicesHelpers = (ctx: BaseHelpers) => {
 		if (invoice.amount_due <= 0 || part === 0) {
 			return invoice;
 		}
-		const netPart = Math.min(part, invoice.subtotal);
-		const taxPart = part - netPart;
+		const roundsUp = part * 2 >= KES_MINOR_UNITS_PER_SHILLING;
+		const netPart = roundsUp
+			? part - KES_MINOR_UNITS_PER_SHILLING
+			: Math.min(part, invoice.subtotal);
+		const taxPart = roundsUp ? 0 : part - netPart;
 		await create("invoice_line_items", {
 			invoice_id: invoice.id,
 			subscription_item_id: null,
@@ -696,7 +699,7 @@ export const createInvoicesHelpers = (ctx: BaseHelpers) => {
 		recalculateInvoiceTotals,
 		refundUnusedPeriod,
 		retaxPricedLines,
-		roundInvoiceDownToWholeShilling,
+		roundInvoiceToWholeShilling,
 		writeInvoiceFields,
 	};
 };

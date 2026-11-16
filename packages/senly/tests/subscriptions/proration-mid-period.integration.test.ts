@@ -297,7 +297,7 @@ describe.skipIf(unavailable !== null)(
 			expect(prompts.slice(before)).toEqual([{ phone, amount: 375 }]);
 		}, 240_000);
 
-		it.fails("bills KES 338.71, prompts for KES 339 and adds a rounding line of KES 0.29 with 21 of 31 days left", async () => {
+		it("bills KES 338.71, prompts for KES 339 and adds a rounding line of KES 0.29 with 21 of 31 days left", async () => {
 			const basic = await price(BASIC);
 			const pro = await price(PRO);
 			const { clock, phone, subscription } = await seed(

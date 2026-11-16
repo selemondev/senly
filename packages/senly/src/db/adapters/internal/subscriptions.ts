@@ -95,7 +95,7 @@ export const createSubscriptionsMethods = (
 		refuseRepeatedPrices,
 		refuseSharedMeterSubscription,
 		resolveInvoiceDiscounts,
-		roundInvoiceDownToWholeShilling,
+		roundInvoiceToWholeShilling,
 		update,
 	} = ctx;
 
@@ -444,8 +444,8 @@ export const createSubscriptionsMethods = (
 					const chargeable =
 						subscription.collection_method === "CHARGE_AUTOMATICALLY" &&
 						total > 0
-							? ((await roundInvoiceDownToWholeShilling(invoice.id))
-									?.amount_due ?? total)
+							? ((await roundInvoiceToWholeShilling(invoice.id))?.amount_due ??
+								total)
 							: total;
 					if (
 						subscription.collection_method === "CHARGE_AUTOMATICALLY" &&

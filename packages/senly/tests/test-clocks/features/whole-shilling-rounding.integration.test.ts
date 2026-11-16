@@ -209,10 +209,10 @@ describe.skipIf(unavailable !== null)(
 			expect(await app.ledgerBalanced()).toBe(true);
 		}, 120_000);
 
-		it("settles a 50-minor-unit proration as paid without an intent or an STK push", async () => {
+		it("settles a 49-minor-unit proration as paid without an intent or an STK push", async () => {
 			const { customer, method } = await seedCustomer();
 			const basic = await monthlyPrice(10_000);
-			const pro = await monthlyPrice(10_050);
+			const pro = await monthlyPrice(10_049);
 			const subscription = await activeSubscription(
 				customer.id,
 				method.id,
@@ -235,16 +235,16 @@ describe.skipIf(unavailable !== null)(
 			});
 			expect(
 				proration.lines.filter((line) => line.description === "Rounding"),
-			).toEqual([expect.objectContaining({ amount: -50 })]);
+			).toEqual([expect.objectContaining({ amount: -49 })]);
 			expect(await intentsFor(customer.id)).toHaveLength(1);
 			expect(stkAmounts.slice(before)).toEqual([]);
 			expect(await creditsPosted()).toBe(0);
 		}, 120_000);
 
-		it("settles a taxed 77-minor-unit proration as paid without an intent or an STK push", async () => {
+		it("settles a taxed 46-minor-unit proration as paid without an intent or an STK push", async () => {
 			const { customer, method } = await seedCustomer();
 			const basic = await monthlyPrice(10_000, 16);
-			const pro = await monthlyPrice(10_066, 16);
+			const pro = await monthlyPrice(10_040, 16);
 			const subscription = await activeSubscription(
 				customer.id,
 				method.id,
@@ -271,7 +271,7 @@ describe.skipIf(unavailable !== null)(
 			expect(stkAmounts.slice(before)).toEqual([]);
 		}, 120_000);
 
-		it("charges a first invoice of 3,477 with VAT as 3,400 with a -77 Rounding line and an STK push of KES 34", async () => {
+		it("charges a first invoice of 3,477 with VAT as 3,500 with a +23 Rounding line and an STK push of KES 35", async () => {
 			const { customer, method } = await seedCustomer();
 			const price = await monthlyPrice(999, 16);
 			const before = stkAmounts.length;
@@ -283,24 +283,24 @@ describe.skipIf(unavailable !== null)(
 			});
 
 			const [intent] = await intentsFor(customer.id);
-			expect(intent).toMatchObject({ amount: 3_400 });
+			expect(intent).toMatchObject({ amount: 3_500 });
 			const [invoice] = await invoicesFor(subscription.id);
 			expect(invoice).toMatchObject({
-				subtotal: 2_920,
+				subtotal: 3_020,
 				tax: 480,
-				total: 3_400,
-				amount_due: 3_400,
+				total: 3_500,
+				amount_due: 3_500,
 			});
 			expect(
 				invoice!.lines.filter((line) => line.description === "Rounding"),
-			).toEqual([expect.objectContaining({ amount: -77 })]);
+			).toEqual([expect.objectContaining({ amount: 23 })]);
 
 			await created(`/payment_intents/${intent!.id}/confirm`, {});
 			await app.waitFor(
 				async () => (await intentsFor(customer.id))[0]!,
 				(row) => row.status === "SUCCEEDED",
 			);
-			expect(stkAmounts.slice(before)).toEqual([34]);
+			expect(stkAmounts.slice(before)).toEqual([35]);
 			expect(await creditsPosted()).toBe(0);
 			expect(await app.ledgerBalanced()).toBe(true);
 		}, 120_000);
