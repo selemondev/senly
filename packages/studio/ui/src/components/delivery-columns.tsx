@@ -11,10 +11,11 @@ import {
 import type { StatusTone } from "../lib/domain-format";
 import { deliveryStatusLabel } from "../lib/domain-labels";
 import { hostOf } from "../routes/webhooks/search";
+import { CountCell, EmptyCell, IdCell } from "./cells";
 import { idColumn } from "./domain-columns";
 import type { DomainColumn } from "./domain-columns";
 import { StatusBadge } from "./status-badge";
-import { TimeCell } from "./time-cell";
+import { StreamTimeCell } from "./time-cell";
 
 export type DeliveryScope = "all" | "endpoint" | "event";
 
@@ -36,10 +37,6 @@ export const DeliveryStatusBadge = ({
 	</StatusBadge>
 );
 
-const COUNT = new Intl.NumberFormat("en-US");
-
-const empty = (): ReactElement => <span className="domain-cell__empty">—</span>;
-
 export const deliveryColumns = (
 	scope: DeliveryScope,
 ): DomainColumn<DeliverySummary>[] => {
@@ -48,6 +45,7 @@ export const deliveryColumns = (
 		header: "Event",
 		kind: "id",
 		priority: 1,
+		required: true,
 		title: (delivery) => delivery.eventType ?? delivery.eventId,
 		cell: (delivery) => (
 			<Link
@@ -68,6 +66,7 @@ export const deliveryColumns = (
 					header: "Endpoint",
 					kind: "text",
 					priority: 1,
+					required: true,
 					title: (delivery) => delivery.url,
 					cell: (delivery) => (
 						<Link
@@ -98,6 +97,13 @@ export const deliveryColumns = (
 						</Link>
 					),
 				};
+	const time: DomainColumn<DeliverySummary> = {
+		id: "created",
+		header: "Time",
+		kind: "datetime",
+		priority: 1,
+		cell: (delivery) => <StreamTimeCell iso={delivery.createdAt} />,
+	};
 	const status: DomainColumn<DeliverySummary>[] = [
 		{
 			id: "status",
@@ -108,20 +114,19 @@ export const deliveryColumns = (
 		},
 		{
 			id: "code",
-			header: "Code",
+			header: "HTTP code",
 			kind: "count",
 			priority: 2,
-			cell: (delivery) =>
-				delivery.statusCode === null ? empty() : String(delivery.statusCode),
+			cell: (delivery) => <CountCell value={delivery.statusCode} />,
 		},
 	];
 	const rest: DomainColumn<DeliverySummary>[] = [
 		{
 			id: "attempts",
-			header: "Attempts",
+			header: "Attempt",
 			kind: "count",
 			priority: 2,
-			cell: (delivery) => COUNT.format(delivery.attempts),
+			cell: (delivery) => <CountCell value={delivery.attempts} />,
 		},
 		{
 			id: "duration",
@@ -129,9 +134,11 @@ export const deliveryColumns = (
 			kind: "count",
 			priority: 3,
 			cell: (delivery) =>
-				delivery.responseTimeMs === null
-					? empty()
-					: formatDuration(delivery.responseTimeMs),
+				delivery.responseTimeMs === null ? (
+					<EmptyCell />
+				) : (
+					formatDuration(delivery.responseTimeMs)
+				),
 		},
 		{
 			id: "next-retry",
@@ -140,21 +147,22 @@ export const deliveryColumns = (
 			priority: 2,
 			cell: (delivery) =>
 				delivery.status === "RETRYING" && delivery.nextRetryAt !== null ? (
-					<TimeCell iso={delivery.nextRetryAt} />
+					<StreamTimeCell iso={delivery.nextRetryAt} />
 				) : (
-					empty()
+					<EmptyCell />
 				),
 		},
-		{
-			id: "created",
-			header: "Created",
-			kind: "datetime",
-			priority: 3,
-			cell: (delivery) => <TimeCell iso={delivery.createdAt} />,
-		},
 	];
+	const eventId: DomainColumn<DeliverySummary> = {
+		id: "event-id",
+		header: "Event ID",
+		kind: "id",
+		priority: 3,
+		hiddenByDefault: true,
+		cell: (delivery) => <IdCell value={delivery.eventId} subject="event ID" />,
+	};
 	const id = idColumn((delivery: DeliverySummary) => delivery.id);
-	if (scope === "endpoint") return [id, event, ...status, ...rest];
-	if (scope === "event") return [id, endpoint, ...status, ...rest];
-	return [id, event, ...status, endpoint, ...rest];
+	if (scope === "endpoint") return [time, ...status, event, ...rest, id];
+	if (scope === "event") return [time, ...status, endpoint, ...rest, id];
+	return [time, ...status, event, endpoint, ...rest, eventId, id];
 };

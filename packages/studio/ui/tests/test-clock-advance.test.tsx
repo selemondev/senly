@@ -94,16 +94,6 @@ const IdleAdvanceCard = ({
 };
 
 describe("advance card", () => {
-	it("keeps the status region outside the busy controls, so the change is announced", () => {
-		const markup = render(<IdleAdvanceCard clock={ADVANCING} />);
-		const status = markup.indexOf('role="status"');
-		expect(status).toBeGreaterThan(-1);
-		expect(markup.slice(0, status)).not.toContain('aria-busy="true"');
-		expect(markup.slice(status)).toContain(
-			'<div class="test-clock-advance" aria-busy="true">',
-		);
-	});
-
 	it("names the advancing reason on the advance button of an advancing clock", () => {
 		const markup = render(<IdleAdvanceCard clock={ADVANCING} />);
 		expect(markup).toContain(

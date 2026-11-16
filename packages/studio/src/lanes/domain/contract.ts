@@ -25,7 +25,7 @@ export const DOMAIN_LANE_BASE = "/api/studio/domain";
 export const CUSTOMERS_LIMIT_DEFAULT = 50;
 export const CUSTOMERS_LIMIT_MAX = 100;
 
-export const CUSTOMER_DETAIL_RELATED_LIMIT = 10;
+export const CUSTOMER_DETAIL_RELATED_LIMIT = 5;
 
 export const OVERVIEW_WINDOW_MS = 24 * 60 * 60 * 1000;
 
@@ -45,6 +45,7 @@ export const domainErrorCodeSchema = z.enum([
 	"unknown_payment_intent",
 	"unknown_transaction",
 	"unknown_receipt",
+	"unknown_refund",
 	"unknown_provider_callback",
 	"unknown_payment_method",
 	"unknown_benefit",
@@ -208,9 +209,22 @@ export type CustomerSubscriptionSnapshot = z.infer<
 	typeof customerSubscriptionSnapshotSchema
 >;
 
+export const testClockRefSchema = z.object({
+	id: z.string(),
+	name: z.string(),
+});
+export type TestClockRef = z.infer<typeof testClockRefSchema>;
+
 export const customerListRowSchema = customerSummarySchema.extend({
 	subscription: customerSubscriptionSnapshotSchema.nullable(),
+	subscriptionCount: z.number().int().default(0),
+	lastPayment: z
+		.object({ status: paymentIntentStatusSchema, at: z.string() })
+		.nullable()
+		.default(null),
 	totalPaid: z.object({ amount: z.number().int(), currency: z.string() }),
+	testClock: testClockRefSchema.nullable().default(null),
+	metadata: z.unknown(),
 });
 export type CustomerListRow = z.infer<typeof customerListRowSchema>;
 
@@ -540,6 +554,8 @@ export const benefitSummarySchema = z.object({
 	description: z.string().nullable(),
 	productCount: z.number().int(),
 	grantedCount: z.number().int(),
+	revokedCount: z.number().int(),
+	configuration: z.string().nullable(),
 	createdAt: z.string(),
 });
 export type BenefitSummary = z.infer<typeof benefitSummarySchema>;
@@ -563,6 +579,7 @@ export const benefitGrantSummarySchema = z.object({
 	fulfillmentStatus: benefitFulfillmentStatusSchema.nullable(),
 	grantedAt: z.string().nullable(),
 	revokedAt: z.string().nullable(),
+	error: z.string().nullable(),
 	createdAt: z.string(),
 });
 export type BenefitGrantSummary = z.infer<typeof benefitGrantSummarySchema>;
@@ -763,6 +780,24 @@ export const benefitGrantDetailSchema = z.object({
 			createdAt: z.string(),
 		}),
 	),
+	chain: z.object({
+		product: z.object({ id: z.string(), name: z.string() }).nullable(),
+		subscription: z
+			.object({
+				id: z.string(),
+				status: subscriptionStatusSchema,
+				productName: z.string().nullable(),
+			})
+			.nullable(),
+		paymentIntent: z
+			.object({
+				id: z.string(),
+				status: z.string(),
+				amount: z.number().int(),
+				currency: z.string(),
+			})
+			.nullable(),
+	}),
 	events: z.array(eventSummarySchema),
 });
 export type BenefitGrantDetail = z.infer<typeof benefitGrantDetailSchema>;
@@ -786,7 +821,35 @@ export const customerUsageAlertSchema = z.object({
 });
 export type CustomerUsageAlert = z.infer<typeof customerUsageAlertSchema>;
 
-export const customerDetailSchema = z.object({
+export const customerDetailSummarySchema = z.object({
+	totalPaid: z.object({ amount: z.number().int(), currency: z.string() }),
+	amountOwed: z.object({ amount: z.number().int(), currency: z.string() }),
+	activeSubscriptions: z.number().int(),
+	lastPayment: z
+		.object({
+			transactionId: z.string(),
+			amount: z.number().int(),
+			currency: z.string(),
+			at: z.string(),
+		})
+		.nullable(),
+});
+export type CustomerDetailSummary = z.infer<typeof customerDetailSummarySchema>;
+
+export const customerDetailCountsSchema = z.object({
+	subscriptions: z.number().int(),
+	invoices: z.number().int(),
+	paymentIntents: z.number().int(),
+	transactions: z.number().int(),
+	creditNotes: z.number().int(),
+	payouts: z.number().int(),
+	paymentMethods: z.number().int(),
+	benefitGrants: z.number().int(),
+	events: z.number().int(),
+});
+export type CustomerDetailCounts = z.infer<typeof customerDetailCountsSchema>;
+
+const customerDetailBaseSchema = z.object({
 	customer: customerSummarySchema.extend({
 		metadata: z.unknown(),
 		timeZone: z.string().nullable().default(null),
@@ -811,12 +874,28 @@ export const customerDetailSchema = z.object({
 		.default([]),
 	benefitGrants: z.array(benefitGrantSummarySchema).default([]),
 	usageAlerts: z.array(customerUsageAlertSchema).default([]),
+	summary: customerDetailSummarySchema.default({
+		totalPaid: { amount: 0, currency: "KES" },
+		amountOwed: { amount: 0, currency: "KES" },
+		activeSubscriptions: 0,
+		lastPayment: null,
+	}),
+	counts: customerDetailCountsSchema.default({
+		subscriptions: 0,
+		invoices: 0,
+		paymentIntents: 0,
+		transactions: 0,
+		creditNotes: 0,
+		payouts: 0,
+		paymentMethods: 0,
+		benefitGrants: 0,
+		events: 0,
+	}),
 	testClock: z
 		.object({ id: z.string(), name: z.string(), frozenTime: z.string() })
 		.nullable()
 		.default(null),
 });
-export type CustomerDetail = z.infer<typeof customerDetailSchema>;
 
 export const CUSTOMER_BALANCE_CURRENCY = "KES";
 
@@ -1164,6 +1243,13 @@ export const paymentErrorSchema = z.object({
 });
 export type PaymentError = z.infer<typeof paymentErrorSchema>;
 
+export const paymentIntentCallbackSchema = z.enum([
+	"received",
+	"waiting",
+	"none",
+]);
+export type PaymentIntentCallback = z.infer<typeof paymentIntentCallbackSchema>;
+
 export const paymentIntentSummarySchema = z.object({
 	id: z.string(),
 	status: paymentIntentStatusSchema,
@@ -1175,6 +1261,11 @@ export const paymentIntentSummarySchema = z.object({
 	phoneNumber: z.string().nullable(),
 	receiptNumber: z.string().nullable(),
 	failureCode: z.string().nullable().default(null),
+	providerCode: z.string().nullable().default(null),
+	checkoutRequestId: z.string().nullable().default(null),
+	callback: paymentIntentCallbackSchema.default("none"),
+	invoiceId: z.string().nullable().default(null),
+	subscriptionId: z.string().nullable().default(null),
 	failureMessage: z.string().nullable(),
 	needsReconciliation: z.boolean().default(false),
 	description: z.string().nullable(),
@@ -1188,6 +1279,13 @@ export const paymentIntentListSchema = z.object({
 });
 export type PaymentIntentList = z.infer<typeof paymentIntentListSchema>;
 
+export const transactionChannelSchema = z.enum([
+	"stk_push",
+	"paybill",
+	"reversal",
+]);
+export type TransactionChannel = z.infer<typeof transactionChannelSchema>;
+
 export const transactionSummarySchema = z.object({
 	id: z.string(),
 	type: transactionTypeSchema,
@@ -1199,6 +1297,15 @@ export const transactionSummarySchema = z.object({
 	currency: z.string(),
 	provider: z.string(),
 	providerReference: z.string(),
+	failureCode: z.string().nullable().default(null),
+	failureMessage: z.string().nullable().default(null),
+	providerCode: z.string().nullable().default(null),
+	channel: transactionChannelSchema.default("stk_push"),
+	phoneNumber: z.string().nullable().default(null),
+	receiptNumber: z.string().nullable().default(null),
+	invoiceId: z.string().nullable().default(null),
+	invoiceNumber: z.string().nullable().default(null),
+	callbackId: z.string().nullable().default(null),
 	description: z.string().nullable(),
 	createdAt: z.string(),
 });
@@ -1209,6 +1316,13 @@ export const transactionListSchema = z.object({
 	hasMore: z.boolean(),
 });
 export type TransactionList = z.infer<typeof transactionListSchema>;
+
+export const receiptMatchReasonSchema = z.enum([
+	"unverified",
+	"unknown_account",
+	"invoice_not_applied",
+]);
+export type ReceiptMatchReason = z.infer<typeof receiptMatchReasonSchema>;
 
 export const receiptMatchSchema = z.enum([
 	"matched",
@@ -1234,6 +1348,11 @@ export const receiptSummarySchema = z.object({
 	invoiceId: z.string().nullable(),
 	invoiceNumber: z.string().nullable(),
 	paymentIntentId: z.string().nullable(),
+	customerId: z.string().nullable().default(null),
+	customerName: z.string().nullable().default(null),
+	matchReason: receiptMatchReasonSchema.nullable().default(null),
+	unappliedAmount: z.number().int().default(0),
+	callbackId: z.string().nullable().default(null),
 	transactionId: z.string().nullable(),
 	receivedAt: z.string(),
 	createdAt: z.string(),
@@ -1252,8 +1371,6 @@ export const receiptDetailSchema = z.object({
 		externalReference: z.string().nullable(),
 		balanceAfter: z.string().nullable(),
 		providerTime: z.string(),
-		customerId: z.string().nullable(),
-		customerName: z.string().nullable(),
 		updatedAt: z.string(),
 	}),
 	rawPayload: z.unknown(),
@@ -1364,23 +1481,45 @@ export type ProviderCallbackSummary = z.infer<
 	typeof providerCallbackSummarySchema
 >;
 
+export const providerCallbackObjectTypeSchema = z.enum([
+	"payment_intent",
+	"receipt",
+	"payout",
+	"refund",
+]);
+export type ProviderCallbackObjectType = z.infer<
+	typeof providerCallbackObjectTypeSchema
+>;
+
+export const providerCallbackListRowSchema =
+	providerCallbackSummarySchema.extend({
+		resultDescription: z.string().nullable(),
+		phone: z.string().nullable(),
+		receiptNumber: z.string().nullable(),
+		httpStatus: z.number().int().nullable(),
+		durationMs: z.number().int().nullable(),
+		object: z
+			.object({ type: providerCallbackObjectTypeSchema, id: z.string() })
+			.nullable(),
+	});
+export type ProviderCallbackListRow = z.infer<
+	typeof providerCallbackListRowSchema
+>;
+
 export const providerCallbackListSchema = z.object({
-	data: z.array(providerCallbackSummarySchema),
+	data: z.array(providerCallbackListRowSchema),
 	hasMore: z.boolean(),
 });
 export type ProviderCallbackList = z.infer<typeof providerCallbackListSchema>;
 
 export const providerCallbackDetailSchema = z.object({
-	callback: providerCallbackSummarySchema.extend({
+	callback: providerCallbackListRowSchema.extend({
 		route: z.string(),
 		sourceIp: z.string().nullable(),
-		httpStatus: z.number().int().nullable(),
-		receiptNumber: z.string().nullable(),
 		tokenPresent: z.boolean(),
 		bodyBytes: z.number().int(),
 		bodySha256: z.string().nullable(),
 		bodyTruncated: z.boolean(),
-		durationMs: z.number().int().nullable(),
 		refundId: z.string().nullable(),
 		paymentReceiptId: z.string().nullable(),
 		processedAt: z.string().nullable(),
@@ -1389,10 +1528,57 @@ export const providerCallbackDetailSchema = z.object({
 	headers: z.record(z.string(), z.string()),
 	body: z.unknown(),
 	responseBody: z.unknown(),
+	sameReference: z.array(providerCallbackSummarySchema).default([]),
 });
 export type ProviderCallbackDetail = z.infer<
 	typeof providerCallbackDetailSchema
 >;
+
+export const correlationFieldSchema = z.enum([
+	"checkout_request_id",
+	"conversation_id",
+	"mpesa_receipt",
+	"linked",
+]);
+export type CorrelationField = z.infer<typeof correlationFieldSchema>;
+
+export const correlationHitTypeSchema = z.enum([
+	"payment_intent",
+	"callback",
+	"transaction",
+	"receipt",
+	"payout",
+]);
+export type CorrelationHitType = z.infer<typeof correlationHitTypeSchema>;
+
+export const correlationHitSchema = z.object({
+	type: correlationHitTypeSchema,
+	id: z.string(),
+	matchedOn: correlationFieldSchema,
+	status: z.string().nullable(),
+	createdAt: z.string(),
+});
+export type CorrelationHit = z.infer<typeof correlationHitSchema>;
+
+export const correlationSearchSchema = z.object({
+	term: z.string(),
+	hits: z.array(correlationHitSchema),
+});
+export type CorrelationSearch = z.infer<typeof correlationSearchSchema>;
+
+export const CORRELATION_TERM_MIN = 6;
+
+export const correlationSearchQuerySchema = z.object({
+	q: z.string().trim().min(CORRELATION_TERM_MIN).max(100),
+});
+export type CorrelationSearchQuery = z.infer<
+	typeof correlationSearchQuerySchema
+>;
+
+export const decodeCorrelationSearchQuery = (
+	params: URLSearchParams,
+): z.ZodSafeParseResult<CorrelationSearchQuery> =>
+	correlationSearchQuerySchema.safeParse({ q: params.get("q") ?? undefined });
 
 export const providerCallbackListQuerySchema = z
 	.object({
@@ -1458,8 +1644,24 @@ export const decodeProviderCallbackListQuery = (
 	});
 };
 
+export const eventCausedBySchema = z.object({
+	kind: z.enum(["api", "test_clock", "system"]),
+	method: z.string().nullable(),
+	route: z.string().nullable(),
+	requestId: z.string().nullable(),
+});
+export type EventCausedBy = z.infer<typeof eventCausedBySchema>;
+
+export const eventListRowSchema = eventSummarySchema.extend({
+	objectLabel: z.string().nullable(),
+	customerId: z.string().nullable(),
+	customerName: z.string().nullable(),
+	causedBy: eventCausedBySchema,
+});
+export type EventListRow = z.infer<typeof eventListRowSchema>;
+
 export const eventListSchema = z.object({
-	data: z.array(eventSummarySchema),
+	data: z.array(eventListRowSchema),
 	hasMore: z.boolean(),
 });
 export type EventList = z.infer<typeof eventListSchema>;
@@ -1489,10 +1691,23 @@ export type WebhookEndpointSummary = z.infer<
 	typeof webhookEndpointSummarySchema
 >;
 
+export const webhookEndpointLastDeliverySchema = z.object({
+	id: z.string(),
+	status: deliveryStatusSchema,
+	statusCode: z.number().int().nullable(),
+	at: z.string(),
+});
+export type WebhookEndpointLastDelivery = z.infer<
+	typeof webhookEndpointLastDeliverySchema
+>;
+
 export const webhookEndpointListRowSchema = webhookEndpointSummarySchema.extend(
 	{
 		enabledEventCount: z.number().int(),
 		failedDeliveries24h: z.number().int(),
+		totalDeliveries24h: z.number().int(),
+		pendingRetries: z.number().int(),
+		lastDelivery: webhookEndpointLastDeliverySchema.nullable(),
 		sharedSecret: z.boolean(),
 	},
 );
@@ -1560,6 +1775,35 @@ export const refundSummarySchema = z.object({
 });
 export type RefundSummary = z.infer<typeof refundSummarySchema>;
 
+export const refundIdSchema = z
+	.string()
+	.regex(
+		/^ref_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
+		"Expected a refund id of the form ref_<uuid>",
+	);
+
+export const refundDetailSchema = z.object({
+	refund: refundSummarySchema.extend({
+		customerId: z.string(),
+		customerName: z.string().nullable(),
+		transactionId: z.string().nullable(),
+		fromBalance: z.boolean(),
+		providerReference: z.string().nullable(),
+		providerMetadata: z.unknown(),
+		idempotencyKey: z.string().nullable(),
+		description: z.string().nullable(),
+		metadata: z.unknown(),
+		testClockId: z.string().nullable(),
+		succeededAt: z.string().nullable(),
+		failedAt: z.string().nullable(),
+		canceledAt: z.string().nullable(),
+		updatedAt: z.string(),
+	}),
+	events: z.array(eventSummarySchema),
+	callbacks: z.array(providerCallbackSummarySchema),
+});
+export type RefundDetail = z.infer<typeof refundDetailSchema>;
+
 export const paymentIntentReconciliationSchema = z.object({
 	receiptNumber: z.string(),
 	holderPaymentIntentId: z.string(),
@@ -1572,8 +1816,6 @@ export type PaymentIntentReconciliation = z.infer<
 >;
 
 export const paymentIntentFullSchema = paymentIntentSummarySchema.extend({
-	subscriptionId: z.string().nullable(),
-	invoiceId: z.string().nullable(),
 	reconciliation: paymentIntentReconciliationSchema.nullable().default(null),
 	providerTransactionId: z.string().nullable(),
 	providerMetadata: z.unknown(),
@@ -1594,6 +1836,11 @@ export const paymentIntentDetailSchema = z.object({
 	refunds: z.array(refundSummarySchema),
 	paybillReceiptId: z.string().nullable().default(null),
 	callbacks: z.array(providerCallbackSummarySchema).default([]),
+	invoice: z
+		.object({ status: z.string(), paidAt: z.string().nullable() })
+		.nullable()
+		.default(null),
+	checkoutSessionId: z.string().nullable().default(null),
 });
 export type PaymentIntentDetail = z.infer<typeof paymentIntentDetailSchema>;
 
@@ -1618,12 +1865,22 @@ export const eventFullSchema = eventSummarySchema.extend({
 	idempotencyKey: z.string().nullable(),
 	requestId: z.string().nullable(),
 	lastDeliveredAt: z.string().nullable(),
+	causedBy: eventCausedBySchema,
 });
 export type EventFull = z.infer<typeof eventFullSchema>;
+
+export const eventSkippedEndpointSchema = z.object({
+	id: z.string(),
+	url: z.string(),
+	description: z.string().nullable(),
+	reason: z.enum(["not_subscribed", "disabled", "created_after"]),
+});
+export type EventSkippedEndpoint = z.infer<typeof eventSkippedEndpointSchema>;
 
 export const eventDetailSchema = z.object({
 	event: eventFullSchema,
 	deliveries: z.array(deliverySummarySchema),
+	skippedEndpoints: z.array(eventSkippedEndpointSchema).default([]),
 });
 export type EventDetail = z.infer<typeof eventDetailSchema>;
 
@@ -2036,6 +2293,10 @@ export type ProductSummary = z.infer<typeof productSummarySchema>;
 
 export const productListRowSchema = productSummarySchema.extend({
 	priceCount: z.number().int(),
+	subscriptionCount: z.number().int(),
+	benefitCount: z.number().int(),
+	defaultPriceTierCount: z.number().int().nullable(),
+	updatedAt: z.string().nullable(),
 });
 export type ProductListRow = z.infer<typeof productListRowSchema>;
 
@@ -2069,6 +2330,7 @@ export const productDetailSchema = z.object({
 	prices: z.array(priceSummarySchema),
 	archivedPrices: z.array(priceSummarySchema),
 	archivedPriceCount: z.number().int(),
+	subscriptionCount: z.number().int(),
 	events: z.array(eventSummarySchema),
 	benefits: z
 		.array(
@@ -2166,8 +2428,15 @@ export const meterSummarySchema = z.object({
 });
 export type MeterSummary = z.infer<typeof meterSummarySchema>;
 
+export const meterRowSchema = meterSummarySchema.extend({
+	priceCount: z.number().int(),
+	events24h: z.number().int(),
+	lastEventAt: z.string().nullable(),
+});
+export type MeterRow = z.infer<typeof meterRowSchema>;
+
 export const meterListSchema = z.object({
-	data: z.array(meterSummarySchema),
+	data: z.array(meterRowSchema),
 	hasMore: z.boolean(),
 });
 export type MeterList = z.infer<typeof meterListSchema>;
@@ -2192,12 +2461,37 @@ export const priceFullSchema = priceSummarySchema.extend({
 });
 export type PriceFull = z.infer<typeof priceFullSchema>;
 
+export const priceSubscriptionSchema = z.object({
+	id: z.string(),
+	customerId: z.string(),
+	customerName: z.string().nullable(),
+	status: subscriptionStatusSchema,
+	quantity: z.number().int(),
+	currentPeriodEnd: z.string().nullable(),
+	createdAt: z.string(),
+});
+export type PriceSubscription = z.infer<typeof priceSubscriptionSchema>;
+
+export const priceCheckoutSessionSchema = z.object({
+	id: z.string(),
+	customerId: z.string(),
+	customerName: z.string().nullable(),
+	status: z.enum(["OPEN", "COMPLETE", "EXPIRED"]),
+	quantity: z.number().int(),
+	createdAt: z.string(),
+});
+export type PriceCheckoutSession = z.infer<typeof priceCheckoutSessionSchema>;
+
 export const priceDetailSchema = z.object({
 	price: priceFullSchema,
 	tiers: z.array(priceTierSchema),
 	product: productSummarySchema.nullable(),
 	meter: meterSummarySchema.nullable(),
 	events: z.array(eventSummarySchema),
+	subscriptions: z.array(priceSubscriptionSchema),
+	subscriptionCount: z.number().int(),
+	checkoutSessions: z.array(priceCheckoutSessionSchema),
+	checkoutSessionCount: z.number().int(),
 });
 export type PriceDetail = z.infer<typeof priceDetailSchema>;
 
@@ -2209,8 +2503,17 @@ export const priceListRowSchema = priceSummarySchema.extend({
 });
 export type PriceListRow = z.infer<typeof priceListRowSchema>;
 
+export const priceCatalogRowSchema = priceListRowSchema.extend({
+	meterId: z.string().nullable(),
+	meterName: z.string().nullable(),
+	subscriptionCount: z.number().int(),
+	trialPeriodDays: z.number().int().nullable(),
+	tierCount: z.number().int().nullable(),
+});
+export type PriceCatalogRow = z.infer<typeof priceCatalogRowSchema>;
+
 export const priceListSchema = z.object({
-	data: z.array(priceListRowSchema),
+	data: z.array(priceCatalogRowSchema),
 	hasMore: z.boolean(),
 });
 export type PriceList = z.infer<typeof priceListSchema>;
@@ -2375,8 +2678,19 @@ export const discountStateFrom = (
 	return "valid";
 };
 
+export const discountListRowSchema = discountSummarySchema.extend({
+	appliesToAllProducts: z.boolean(),
+	appliesToAllPrices: z.boolean(),
+	productCount: z.number().int(),
+	priceCount: z.number().int(),
+	firstTimeCustomerOnly: z.boolean(),
+	minimumAmount: z.number().int(),
+	maxUsesPerCustomer: z.number().int(),
+});
+export type DiscountListRow = z.infer<typeof discountListRowSchema>;
+
 export const discountListSchema = z.object({
-	data: z.array(discountSummarySchema),
+	data: z.array(discountListRowSchema),
 	hasMore: z.boolean(),
 });
 export type DiscountList = z.infer<typeof discountListSchema>;
@@ -2408,6 +2722,9 @@ export type DiscountTargets = z.infer<typeof discountTargetsSchema>;
 export const discountRedemptionSchema = z.object({
 	id: z.string(),
 	customerId: z.string(),
+	customerName: z.string().nullable(),
+	invoiceId: z.string().nullable(),
+	subscriptionId: z.string().nullable(),
 	discountAmount: z.number().int(),
 	createdAt: z.string(),
 });
@@ -2533,8 +2850,21 @@ export const invoiceSummarySchema = z.object({
 });
 export type InvoiceSummary = z.infer<typeof invoiceSummarySchema>;
 
+export const invoiceListRowSchema = invoiceSummarySchema.extend({
+	subscriptionId: z.string().nullable(),
+	billingReason: z.string().nullable(),
+	attemptCount: z.number().int(),
+	nextPaymentAttempt: z.string().nullable(),
+	paymentIntent: z
+		.object({ id: z.string(), status: paymentIntentStatusSchema })
+		.nullable(),
+	accountNumber: z.string().nullable(),
+	testClock: testClockRefSchema.nullable(),
+});
+export type InvoiceListRow = z.infer<typeof invoiceListRowSchema>;
+
 export const invoiceListSchema = z.object({
-	data: z.array(invoiceSummarySchema),
+	data: z.array(invoiceListRowSchema),
 	hasMore: z.boolean(),
 });
 export type InvoiceList = z.infer<typeof invoiceListSchema>;
@@ -2603,6 +2933,12 @@ export const invoiceDetailSchema = z.object({
 	paymentIntents: z.array(paymentIntentSummarySchema),
 	timeline: z.array(eventSummarySchema),
 	collection: invoiceCollectionSchema.nullable().default(null),
+	transactions: z.array(transactionSummarySchema).default([]),
+	receipts: z.array(receiptSummarySchema).default([]),
+	metadata: z.unknown().default(null),
+	updatedAt: z.string().nullable().default(null),
+	testClock: testClockRefSchema.nullable().default(null),
+	raw: z.unknown().default(null),
 });
 export type InvoiceDetail = z.infer<typeof invoiceDetailSchema>;
 
@@ -2722,8 +3058,19 @@ export const creditNoteSummarySchema = z.object({
 export type CreditNoteSummary = z.infer<typeof creditNoteSummarySchema>;
 export type CreditNoteLine = CreditNoteSummary["lines"][number];
 
+export const creditNoteListRowSchema = creditNoteSummarySchema.extend({
+	refund: z
+		.object({
+			id: z.string(),
+			paymentIntentId: z.string(),
+			status: z.string(),
+		})
+		.nullable(),
+});
+export type CreditNoteListRow = z.infer<typeof creditNoteListRowSchema>;
+
 export const creditNoteListSchema = z.object({
-	data: z.array(creditNoteSummarySchema),
+	data: z.array(creditNoteListRowSchema),
 	hasMore: z.boolean(),
 });
 export type CreditNoteList = z.infer<typeof creditNoteListSchema>;
@@ -2738,11 +3085,15 @@ export const creditNoteDetailSchema = z.object({
 		.object({
 			id: z.string(),
 			paymentIntentId: z.string(),
+			transactionId: z.string().nullable().default(null),
 			status: z.string(),
 			amount: z.number().int(),
 			currency: z.string(),
 		})
 		.nullable(),
+	timeline: z.array(eventSummarySchema).default([]),
+	testClock: testClockRefSchema.nullable().default(null),
+	raw: z.unknown().default(null),
 });
 export type CreditNoteDetail = z.infer<typeof creditNoteDetailSchema>;
 
@@ -2850,6 +3201,14 @@ export const PAYOUT_DESCRIPTION_MAX = 100;
 export const PAYOUT_AMOUNT_MAX = 2_147_483_647;
 export const PAYOUT_FLOAT_ACCOUNT = "Utility Account";
 
+export const payoutCallbackSchema = z.enum([
+	"result",
+	"timeout",
+	"waiting",
+	"none",
+]);
+export type PayoutCallback = z.infer<typeof payoutCallbackSchema>;
+
 export const payoutSummarySchema = z.object({
 	id: z.string(),
 	customerId: z.string(),
@@ -2861,11 +3220,21 @@ export const payoutSummarySchema = z.object({
 	receiverName: z.string().nullable(),
 	providerReference: z.string().nullable(),
 	description: z.string().nullable(),
+	failureMessage: z.string().nullable().default(null),
+	providerCode: z.string().nullable().default(null),
+	callback: payoutCallbackSchema.default("none"),
+	conversationId: z.string().nullable().default(null),
 	needsReconciliation: z.boolean().default(false),
 	fromBalance: z.boolean().default(false),
 	createdAt: z.string(),
 });
 export type PayoutSummary = z.infer<typeof payoutSummarySchema>;
+
+export const customerDetailSchema = customerDetailBaseSchema.extend({
+	creditNotes: z.array(creditNoteSummarySchema).default([]),
+	payouts: z.array(payoutSummarySchema).default([]),
+});
+export type CustomerDetail = z.infer<typeof customerDetailSchema>;
 
 export const payoutListSchema = z.object({
 	data: z.array(payoutSummarySchema),
@@ -2888,7 +3257,6 @@ export type PayoutNotice = z.infer<typeof payoutNoticeSchema>;
 export const payoutDetailSchema = z.object({
 	payout: payoutSummarySchema.extend({
 		originatorConversationId: z.string(),
-		conversationId: z.string().nullable(),
 		fee: z.number().int().nullable(),
 		error: paymentErrorSchema.nullable(),
 		notices: z.array(payoutNoticeSchema),
@@ -2900,6 +3268,7 @@ export const payoutDetailSchema = z.object({
 		canceledAt: z.string().nullable(),
 		updatedAt: z.string(),
 	}),
+	callbacks: z.array(providerCallbackSummarySchema).default([]),
 });
 export type PayoutDetail = z.infer<typeof payoutDetailSchema>;
 
@@ -2915,6 +3284,7 @@ export const payoutListQuerySchema = z
 		endingBefore: payoutIdSchema.optional(),
 		search: z.string().trim().min(1).max(100).optional(),
 		status: payoutStatusSchema.optional(),
+		customer: customerIdSchema.optional(),
 	})
 	.refine(
 		(query) =>
@@ -2935,6 +3305,7 @@ export const encodePayoutListQuery = (query: PayoutListQueryInput): string => {
 	}
 	if (query.search !== undefined) params.set("search", query.search);
 	if (query.status !== undefined) params.set("status", query.status);
+	if (query.customer !== undefined) params.set("customer", query.customer);
 	return params.toString();
 };
 
@@ -2948,6 +3319,7 @@ export const decodePayoutListQuery = (
 		endingBefore: params.get("ending_before") ?? undefined,
 		search: params.get("search") ?? undefined,
 		status: params.get("status") ?? undefined,
+		customer: params.get("customer") ?? undefined,
 	});
 };
 
@@ -3120,6 +3492,52 @@ export type SubscriptionCancelChangeInput = z.infer<
 	typeof subscriptionCancelChangeInputSchema
 >;
 
+export const subscriptionPaymentMethodSchema = z.object({
+	id: z.string(),
+	phoneNumber: z.string(),
+	isDefault: z.boolean(),
+	deleted: z.boolean(),
+});
+export type SubscriptionPaymentMethod = z.infer<
+	typeof subscriptionPaymentMethodSchema
+>;
+
+export const subscriptionMeterUsageSchema = z.object({
+	itemId: z.string(),
+	productName: z.string(),
+	meterId: z.string(),
+	meterName: z.string(),
+	aggregation: z.string(),
+	aggregationProperty: z.string().nullable(),
+	eventCount: z.number().int(),
+	value: z.number().nullable(),
+	periodStart: z.string(),
+	periodEnd: z.string(),
+});
+export type SubscriptionMeterUsage = z.infer<
+	typeof subscriptionMeterUsageSchema
+>;
+
+export const subscriptionUpcomingInvoiceSchema = z.object({
+	at: z.string(),
+	reason: z.enum(["renewal", "trial_end"]),
+	currency: z.string(),
+	total: z.number().int().nullable(),
+	lines: z.array(
+		z.object({
+			itemId: z.string(),
+			description: z.string(),
+			quantity: z.number().int(),
+			unitAmount: z.number().int().nullable(),
+			amount: z.number().int().nullable(),
+			metered: z.boolean(),
+		}),
+	),
+});
+export type SubscriptionUpcomingInvoice = z.infer<
+	typeof subscriptionUpcomingInvoiceSchema
+>;
+
 export const subscriptionDetailSchema = z.object({
 	subscription: subscriptionFullSchema,
 	items: z.array(subscriptionItemSchema),
@@ -3136,11 +3554,32 @@ export const subscriptionDetailSchema = z.object({
 			createdAt: z.string(),
 		})
 		.nullable(),
+	metadata: z.unknown().default(null),
+	updatedAt: z.string().nullable().default(null),
+	testClock: testClockRefSchema.nullable().default(null),
+	raw: z.unknown().default(null),
+	discounts: z.array(discountSummarySchema).default([]),
+	paymentMethod: subscriptionPaymentMethodSchema.nullable().default(null),
+	usage: z.array(subscriptionMeterUsageSchema).default([]),
+	benefitGrants: z.array(benefitGrantSummarySchema).default([]),
+	upcomingInvoice: subscriptionUpcomingInvoiceSchema.nullable().default(null),
 });
 export type SubscriptionDetail = z.infer<typeof subscriptionDetailSchema>;
 
+export const subscriptionListRowSchema = subscriptionSummarySchema.extend({
+	latestInvoice: z
+		.object({
+			id: z.string(),
+			number: z.string().nullable(),
+			status: invoiceStatusSchema,
+		})
+		.nullable(),
+	testClock: testClockRefSchema.nullable(),
+});
+export type SubscriptionListRow = z.infer<typeof subscriptionListRowSchema>;
+
 export const subscriptionListSchema = z.object({
-	data: z.array(subscriptionSummarySchema),
+	data: z.array(subscriptionListRowSchema),
 	hasMore: z.boolean(),
 });
 export type SubscriptionList = z.infer<typeof subscriptionListSchema>;
@@ -3286,6 +3725,11 @@ export const checkoutSessionSummarySchema = z.object({
 	expiresAt: z.string(),
 	completedAt: z.string().nullable(),
 	createdAt: z.string(),
+	paymentLinkId: z.string().nullable(),
+	metadata: z.unknown(),
+	items: z.array(
+		z.object({ productName: z.string(), quantity: z.number().int() }),
+	),
 });
 export type CheckoutSessionSummary = z.infer<
 	typeof checkoutSessionSummarySchema
@@ -3312,16 +3756,39 @@ export type CheckoutSessionDiscount = z.infer<
 	typeof checkoutSessionDiscountSchema
 >;
 
+export const checkoutSessionTotalsSchema = z.object({
+	subtotal: z.number().int(),
+	discount: z.number().int().nullable(),
+	tax: z.number().int().nullable(),
+	total: z.number().int().nullable(),
+	currency: z.string(),
+	fromInvoice: z.boolean(),
+});
+export type CheckoutSessionTotals = z.infer<typeof checkoutSessionTotalsSchema>;
+
 export const checkoutSessionDetailSchema = z.object({
 	session: checkoutSessionSummarySchema,
 	successPath: z.string().nullable(),
 	cancelPath: z.string().nullable(),
+	successUrl: z.string().nullable().default(null),
+	cancelUrl: z.string().nullable().default(null),
 	metadata: z.unknown(),
 	lineItems: z.array(checkoutSessionLineItemSchema),
 	paymentIntent: paymentIntentSummarySchema.nullable(),
 	discount: checkoutSessionDiscountSchema.nullable(),
 	paymentLinkId: z.string().nullable(),
 	timeline: z.array(eventSummarySchema),
+	totals: checkoutSessionTotalsSchema.nullable().default(null),
+	invoice: z
+		.object({
+			id: z.string(),
+			number: z.string().nullable(),
+			status: z.string(),
+		})
+		.nullable()
+		.default(null),
+	testClock: testClockRefSchema.nullable().default(null),
+	raw: z.unknown().default(null),
 });
 export type CheckoutSessionDetail = z.infer<typeof checkoutSessionDetailSchema>;
 
@@ -3437,9 +3904,14 @@ export const paymentLinkSummarySchema = z.object({
 	createdAt: z.string(),
 });
 export type PaymentLinkSummary = z.infer<typeof paymentLinkSummarySchema>;
+export const paymentLinkListRowSchema = paymentLinkSummarySchema.extend({
+	sessionCount: z.number().int(),
+	completedSessionCount: z.number().int(),
+});
+export type PaymentLinkListRow = z.infer<typeof paymentLinkListRowSchema>;
 
 export const paymentLinkListSchema = z.object({
-	data: z.array(paymentLinkSummarySchema),
+	data: z.array(paymentLinkListRowSchema),
 	hasMore: z.boolean(),
 });
 export type PaymentLinkList = z.infer<typeof paymentLinkListSchema>;
@@ -3577,8 +4049,25 @@ export const usageEventSummarySchema = z.object({
 });
 export type UsageEventSummary = z.infer<typeof usageEventSummarySchema>;
 
+export const usageEventStatusSchema = z.enum([
+	"accepted",
+	"canceled",
+	"no_meter",
+	"unknown_customer",
+]);
+export type UsageEventStatus = z.infer<typeof usageEventStatusSchema>;
+
+export const usageEventRowSchema = usageEventSummarySchema.extend({
+	idempotencyKey: z.string(),
+	status: usageEventStatusSchema,
+	meters: z.array(
+		z.object({ id: z.string(), name: z.string(), active: z.boolean() }),
+	),
+});
+export type UsageEventRow = z.infer<typeof usageEventRowSchema>;
+
 export const usageEventListSchema = z.object({
-	data: z.array(usageEventSummarySchema),
+	data: z.array(usageEventRowSchema),
 	hasMore: z.boolean(),
 });
 export type UsageEventList = z.infer<typeof usageEventListSchema>;
@@ -3648,12 +4137,30 @@ export const decodeUsageEventListQuery = (
 	});
 };
 
+export const METER_EVENT_SCAN = 500;
+
+export const meterEventStatusSchema = z.enum([
+	"counted",
+	"filtered_out",
+	"unknown_customer",
+	"canceled",
+]);
+export type MeterEventStatus = z.infer<typeof meterEventStatusSchema>;
+
+export const meterEventSchema = usageEventSummarySchema.extend({
+	status: meterEventStatusSchema,
+});
+export type MeterEvent = z.infer<typeof meterEventSchema>;
+
 export const meterDetailSchema = z.object({
 	meter: meterSummarySchema,
 	filter: z.unknown(),
 	updatedAt: z.string().nullable(),
 	prices: z.array(priceListRowSchema),
-	recentEvents: z.array(usageEventSummarySchema),
+	recentEvents: z.array(meterEventSchema),
+	rejectedEvents: z.array(meterEventSchema),
+	rejectedCount: z.number().int(),
+	scannedCount: z.number().int(),
 });
 export type MeterDetail = z.infer<typeof meterDetailSchema>;
 
@@ -3766,8 +4273,16 @@ export const testClockSummarySchema = z.object({
 });
 export type TestClockSummary = z.infer<typeof testClockSummarySchema>;
 
+export const testClockNextEventSchema = z.object({
+	kind: z.enum(["renewal", "trial_end"]),
+	at: z.string(),
+});
+export type TestClockNextEvent = z.infer<typeof testClockNextEventSchema>;
+
 export const testClockListRowSchema = testClockSummarySchema.extend({
 	customerCount: z.number().int(),
+	subscriptionCount: z.number().int(),
+	nextEvent: testClockNextEventSchema.nullable(),
 });
 export type TestClockListRow = z.infer<typeof testClockListRowSchema>;
 
@@ -3819,11 +4334,45 @@ export const heldEmailSummarySchema = z.object({
 });
 export type HeldEmailSummary = z.infer<typeof heldEmailSummarySchema>;
 
+export const testClockAdvanceRecordSchema = z.object({
+	id: z.string(),
+	startedAt: z.string(),
+	from: z.string(),
+	to: z.string(),
+	outcome: z.enum(["ready", "failed", "advancing"]),
+	finishedAt: z.string().nullable(),
+	reachedTime: z.string().nullable(),
+	caused: z.array(z.object({ type: z.string(), count: z.number().int() })),
+});
+export type TestClockAdvanceRecord = z.infer<
+	typeof testClockAdvanceRecordSchema
+>;
+
+export const testClockSubscriptionSchema = z.object({
+	id: z.string(),
+	customerId: z.string(),
+	status: z.string(),
+	currentPeriodEnd: z.string().nullable(),
+	trialEnd: z.string().nullable(),
+});
+export type TestClockSubscription = z.infer<typeof testClockSubscriptionSchema>;
+
+export const testClockUpcomingSchema = z.object({
+	kind: z.enum(["renewal", "trial_end"]),
+	at: z.string(),
+	subscriptionId: z.string(),
+	customerId: z.string(),
+});
+export type TestClockUpcoming = z.infer<typeof testClockUpcomingSchema>;
+
 export const testClockDetailSchema = z.object({
 	clock: testClockSummarySchema,
 	customers: z.array(customerSummarySchema),
 	heldEmails: z.array(heldEmailSummarySchema),
 	timeline: z.array(eventSummarySchema),
+	subscriptions: z.array(testClockSubscriptionSchema).default([]),
+	advances: z.array(testClockAdvanceRecordSchema).default([]),
+	upcoming: z.array(testClockUpcomingSchema).default([]),
 });
 export type TestClockDetail = z.infer<typeof testClockDetailSchema>;
 
@@ -3866,8 +4415,10 @@ export const domainOpSchema = z.enum([
 	"transactions.get",
 	"receipts.list",
 	"receipts.get",
+	"refunds.get",
 	"provider_callbacks.list",
 	"provider_callbacks.get",
+	"search.correlation",
 	"receipts.credit",
 	"payment_methods.list",
 	"payment_methods.get",
@@ -3896,6 +4447,7 @@ export const domainOpSchema = z.enum([
 	"webhook_endpoints.enable",
 	"webhook_endpoints.rotate_secret",
 	"webhook_endpoints.reveal_secret",
+	"webhook_endpoints.send_test",
 	"webhook_deliveries.retry",
 	"products.list",
 	"products.get",
@@ -3935,6 +4487,7 @@ export const domainOpSchema = z.enum([
 	"credit_notes.retrieve",
 	"credit_notes.create",
 	"credit_notes.void",
+	"credit_notes.pdf",
 	"payouts.balance",
 	"payouts.request_balance",
 	"payouts.list",

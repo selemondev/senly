@@ -94,6 +94,7 @@ export const NAV_GROUPS: NavGroup[] = [
 				icon: CreditCardIcon,
 				to: "/payment-intents",
 				goKey: "A",
+				alsoOwns: ["/refunds"],
 			},
 			{
 				id: "transactions",

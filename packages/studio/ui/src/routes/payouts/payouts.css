@@ -65,9 +65,3 @@
 	gap: 8px;
 	min-width: 0;
 }
-
-.payout-notice__body {
-	max-width: 40rem;
-	text-wrap: pretty;
-	overflow-wrap: anywhere;
-}

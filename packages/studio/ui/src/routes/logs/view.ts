@@ -27,6 +27,12 @@ export type LogRow = {
 	action: string | null;
 	outcome: string | null;
 	message: string | null;
+	source: string | null;
+	method: string | null;
+	route: string | null;
+	statusCode: number | null;
+	durationMs: number | null;
+	requestId: string | null;
 	rest: Record<string, unknown>;
 };
 
@@ -42,18 +48,49 @@ const SUMMARY_KEYS: Record<string, true> = {
 const asText = (value: unknown): string | null =>
 	typeof value === "string" && value !== "" ? value : null;
 
+const asNumber = (value: unknown): number | null =>
+	typeof value === "number" && Number.isFinite(value) ? value : null;
+
+const asRecord = (value: unknown): Record<string, unknown> =>
+	typeof value === "object" && value !== null && !Array.isArray(value)
+		? (value as Record<string, unknown>)
+		: {};
+
+const SOURCE_LABELS: Record<string, string> = {
+	provider: "Provider",
+	queue: "Job",
+};
+
+const sourceOf = (
+	domain: string | null,
+	route: string | null,
+): string | null => {
+	if (route !== null) return "API";
+	if (domain === null) return null;
+	return SOURCE_LABELS[domain] ?? domain;
+};
+
 export const logRowFrom = (record: Record<string, unknown>): LogRow => {
 	const rest: Record<string, unknown> = {};
 	for (const key of Object.keys(record)) {
 		if (SUMMARY_KEYS[key] !== true) rest[key] = record[key];
 	}
+	const request = asRecord(record.request);
+	const domain = asText(record.domain);
+	const route = asText(request.route);
 	return {
 		time: asText(record.timestamp),
 		level: asText(record.level) ?? "info",
-		domain: asText(record.domain),
+		domain,
 		action: asText(record.action),
 		outcome: asText(record.outcome),
 		message: asText(record.message),
+		source: sourceOf(domain, route),
+		method: asText(request.method),
+		route,
+		statusCode: asNumber(request.statusCode),
+		durationMs: asNumber(request.durationMs),
+		requestId: asText(request.requestId),
 		rest,
 	};
 };

@@ -29,7 +29,7 @@ const escapeRegExp = (text: string): string =>
 	text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 describe("payment methods", { tags: ["payment-methods"] }, () => {
-	test("the Payment methods nav opens the list, led by ID, Phone number and Status, with Default as an outline badge", async ({
+	test("the Payment methods nav opens the list, led by ID, Phone and Status, with Default as an outline badge", async ({
 		app,
 		screen,
 		browser,
@@ -55,7 +55,7 @@ describe("payment methods", { tags: ["payment-methods"] }, () => {
 			.getByRole("columnheader");
 		await expect(headers).toHaveText([
 			"ID",
-			"Phone number",
+			"Phone",
 			"Status",
 			"Customer",
 			"Provider",
@@ -217,9 +217,7 @@ describe("payment methods", { tags: ["payment-methods"] }, () => {
 		).toBeVisible({ timeout: 15_000 });
 
 		const card = screen.getByRole("table", "Payment methods");
-		await expect(card.getByRole("columnheader").first()).toHaveText(
-			"Phone number",
-		);
+		await expect(card.getByRole("columnheader").first()).toHaveText("Phone");
 		const cardRow = card.getByRole("row", new RegExp(escapeRegExp(phone)));
 		await expect(cardRow.getByText("Default")).toHaveAttribute(
 			"data-variant",
@@ -234,7 +232,7 @@ describe("payment methods", { tags: ["payment-methods"] }, () => {
 		});
 	});
 
-	test("at 390px wide the list keeps ID, Phone number and Status on screen without page overflow", async ({
+	test("at 390px wide the list keeps ID, Phone and Status on screen without page overflow", async ({
 		app,
 		screen,
 		browser,
@@ -249,7 +247,7 @@ describe("payment methods", { tags: ["payment-methods"] }, () => {
 			row.getByRole("cell").nth(PHONE).getByRole("link"),
 		).toBeVisible({ timeout: 15_000 });
 
-		for (const [index, name] of ["ID", "Phone number", "Status"].entries()) {
+		for (const [index, name] of ["ID", "Phone", "Status"].entries()) {
 			await expect(headers.nth(index)).toHaveText(name);
 			await expect(headers.nth(index)).toBeVisible();
 			await expect(row.getByRole("cell").nth(index)).toBeVisible();

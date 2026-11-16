@@ -82,6 +82,12 @@ describe("toCheckoutSessionSummary", () => {
 			expiresAt: "2023-11-15T00:13:20.000Z",
 			completedAt: null,
 			createdAt: "2023-11-14T22:13:20.000Z",
+			paymentLinkId: null,
+			metadata: {},
+			items: [
+				{ productName: "Setup", quantity: 2 },
+				{ productName: "Onboarding", quantity: 1 },
+			],
 		});
 	});
 
@@ -228,6 +234,158 @@ describe("readCheckoutSessionDetail", () => {
 			itemCount: 3,
 			currency: "KES",
 		});
+	});
+
+	it("answers totals and invoice from the session's invoice, the resolved redirect URLs, the raw row and the test clock", async () => {
+		const clockId = "0199a0a0-0000-7000-8000-0000000000c1";
+		const invoiceId = "0199a0a0-0000-7000-8000-0000000000d1";
+		const subscriptionSession: SdkCheckoutSession = {
+			...session,
+			mode: "SUBSCRIPTION",
+			subscription_id: "sub_0199a0a0-0000-7000-8000-0000000000e1",
+			discount_id: "0199a0a0-0000-7000-8000-0000000000f1",
+			line_items: [
+				{ id: 1, price_id: PRICE_A, quantity: 2, created_at: CREATED },
+			],
+		};
+		const lookups: Array<{ model: string; where?: unknown }> = [];
+		const ctx: DomainContext = {
+			adapter: {
+				findMany: async (query: { model: string; where?: unknown }) => {
+					lookups.push(query);
+					switch (query.model) {
+						case "prices":
+							return [
+								{
+									id: PRICE_A.slice(6),
+									product_id: "0199a0a0-0000-7000-8000-00000000000c",
+									unit_amount: 1_500,
+									currency: "KES",
+								},
+							];
+						case "checkout_sessions":
+							return [{ id: session.id.slice(3), test_clock_id: clockId }];
+						case "invoices":
+							return [{ id: invoiceId }];
+						case "test_clocks":
+							return [{ id: clockId, name: "Renewal drill" }];
+						default:
+							return [
+								{ id: "0199a0a0-0000-7000-8000-00000000000c", name: "Setup" },
+							];
+					}
+				},
+			},
+			internalAdapter: {
+				findCheckoutSessionById: async () => ({
+					...subscriptionSession,
+					line_items: [],
+				}),
+				findCheckoutSessionLineItemsBySession: async () => ({
+					data: subscriptionSession.line_items,
+					has_more: false,
+				}),
+				findCustomersByIds: async () => [],
+				listEvents: async () => ({ data: [], has_more: false }),
+				findDiscountById: async () => ({ code: "WELCOME10" }),
+				findInvoiceById: async () => ({
+					id: `in_${invoiceId}`,
+					number: "INV-0001",
+					status: "PAID",
+					subtotal: 3_000,
+					discount: 300,
+					tax: 0,
+					total: 2_700,
+				}),
+			},
+		} as never;
+
+		const detail = await readCheckoutSessionDetail(ctx, session.id, NOW);
+
+		expect(detail.invoice).toEqual({
+			id: `in_${invoiceId}`,
+			number: "INV-0001",
+			status: "PAID",
+		});
+		expect(detail.totals).toEqual({
+			subtotal: 3_000,
+			discount: 300,
+			tax: 0,
+			total: 2_700,
+			currency: "KES",
+			fromInvoice: true,
+		});
+		expect(detail.successUrl).toBe(
+			"https://pay.example.co.ke/checkout/success",
+		);
+		expect(detail.cancelUrl).toBe("https://pay.example.co.ke/checkout/cancel");
+		expect(detail.testClock).toEqual({
+			id: `clock_${clockId}`,
+			name: "Renewal drill",
+		});
+		expect(detail.raw).toEqual({
+			id: session.id.slice(3),
+			test_clock_id: clockId,
+		});
+		expect(
+			lookups.find((lookup) => lookup.model === "invoices")?.where,
+		).toEqual([
+			{
+				field: "subscription_id",
+				value: "0199a0a0-0000-7000-8000-0000000000e1",
+			},
+		]);
+	});
+
+	it("shows the subtotal alone when no invoice exists, and no resolved URL without a link", async () => {
+		const ctx: DomainContext = {
+			adapter: {
+				findMany: async (query: { model: string }) =>
+					query.model === "prices"
+						? [
+								{
+									id: PRICE_A.slice(6),
+									product_id: "0199a0a0-0000-7000-8000-00000000000c",
+									unit_amount: 1_500,
+									currency: "KES",
+								},
+							]
+						: query.model === "checkout_sessions"
+							? []
+							: [{ id: "0199a0a0-0000-7000-8000-00000000000c", name: "Setup" }],
+			},
+			internalAdapter: {
+				findCheckoutSessionById: async () => ({
+					...session,
+					url: null,
+					line_items: [],
+				}),
+				findCheckoutSessionLineItemsBySession: async () => ({
+					data: [
+						{ id: 1, price_id: PRICE_A, quantity: 2, created_at: CREATED },
+					],
+					has_more: false,
+				}),
+				findCustomersByIds: async () => [],
+				listEvents: async () => ({ data: [], has_more: false }),
+			},
+		} as never;
+
+		const detail = await readCheckoutSessionDetail(ctx, session.id, NOW);
+
+		expect(detail.invoice).toBe(null);
+		expect(detail.totals).toEqual({
+			subtotal: 3_000,
+			discount: null,
+			tax: null,
+			total: 3_000,
+			currency: "KES",
+			fromInvoice: false,
+		});
+		expect(detail.successUrl).toBe(null);
+		expect(detail.cancelUrl).toBe(null);
+		expect(detail.testClock).toBe(null);
+		expect(detail.raw).toBe(null);
 	});
 });
 

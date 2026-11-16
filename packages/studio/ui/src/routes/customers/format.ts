@@ -14,3 +14,11 @@ export const customerName = (customer: CustomerSummary): string => {
 
 export const defaultTimeZoneLabel = (zone: string): string =>
 	`Default (${zone})`;
+
+export const metadataText = (metadata: unknown): string | null => {
+	if (metadata === null || metadata === undefined) return null;
+	if (typeof metadata === "object" && Object.keys(metadata).length === 0) {
+		return null;
+	}
+	return JSON.stringify(metadata);
+};

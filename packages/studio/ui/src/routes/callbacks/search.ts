@@ -62,15 +62,56 @@ export const CALLBACK_KIND_LABELS: Record<ProviderCallbackKind, string> = {
 
 export const CALLBACK_OUTCOME_LABELS: Record<ProviderCallbackOutcome, string> =
 	{
-		received: "Received",
+		received: "Awaiting handler",
 		processed: "Processed",
-		duplicate: "Duplicate",
+		duplicate: "Duplicate ignored",
 		unmatched: "Unmatched",
 		refused: "Refused",
 		dropped: "Dropped",
-		failed: "Failed",
+		failed: "Handler error",
 		interim_result: "Interim result",
 	};
+
+export const CALLBACK_CORRELATION_LABELS: Record<ProviderCallbackKind, string> =
+	{
+		stk: "CheckoutRequestID",
+		transaction_status: "OriginatorConversationID",
+		transaction_status_timeout: "OriginatorConversationID",
+		reversal: "OriginatorConversationID",
+		b2c_result: "OriginatorConversationID",
+		account_balance_result: "OriginatorConversationID",
+		c2b_validation: "TransID",
+		c2b_confirmation: "TransID",
+		pull: "Reference",
+		unknown: "Reference",
+	};
+
+export type MpesaResult = { label: "Success" | "Failed"; tone: StatusTone };
+
+export const mpesaResultOf = (
+	kind: ProviderCallbackKind,
+	resultCode: string | null,
+): MpesaResult | null => {
+	if (resultCode === null || kind === "c2b_validation") return null;
+	return resultCode === "0"
+		? { label: "Success", tone: "positive" }
+		: { label: "Failed", tone: "negative" };
+};
+
+export const callbackResponseOf = (callback: {
+	kind: ProviderCallbackKind;
+	resultCode: string | null;
+	httpStatus: number | null;
+}): { status: number; verdict: "Accepted" | "Rejected" | null } | null => {
+	if (callback.httpStatus === null) return null;
+	const verdict =
+		callback.kind === "c2b_validation" && callback.resultCode !== null
+			? callback.resultCode === "0"
+				? "Accepted"
+				: "Rejected"
+			: null;
+	return { status: callback.httpStatus, verdict };
+};
 
 export const CALLBACK_OUTCOME_TONES: Record<
 	ProviderCallbackOutcome,

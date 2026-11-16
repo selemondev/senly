@@ -19,6 +19,8 @@ import { useMemo, useRef, useState } from "react";
 import type { ReactElement } from "react";
 
 import type { CustomerListRow } from "../../../../src/lanes/domain/contract";
+import { EmptyCell, IdCell, MoneyCell, TextCell } from "../../components/cells";
+import { ColumnsMenu } from "../../components/columns-menu";
 import { idColumn } from "../../components/domain-columns";
 import type { DomainColumn } from "../../components/domain-columns";
 import {
@@ -26,24 +28,25 @@ import {
 	DomainListTable,
 } from "../../components/domain-list-table";
 import { DomainPager } from "../../components/domain-pager";
-import { StatusCell } from "../../components/status-badge";
+import { StatusBadge, StatusCell } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
 import { disabledActionLabel, READ_ONLY_REASON } from "../../lib/detail-copy";
-import { formatMoney } from "../../lib/domain-format";
+import { PAYMENT_INTENT_STATUS_TONES } from "../../lib/domain-format";
 import { emptyFilterCopy } from "../../lib/empty-filter-copy";
 import type { ListFilter } from "../../lib/empty-filter-copy";
 import { useCustomerList, useDomainOverview } from "../../lib/queries";
 import { useSearchTerm } from "../../lib/search-term";
 import { useRefresh } from "../../lib/use-refresh";
 import { useConnection } from "../../shell/connection";
+import { PAYMENT_INTENT_STATUS_LABELS } from "../payment-intents/format";
 import { SubscriptionStatusBadge } from "../subscriptions/detail";
 import { useListHotkeys } from "../use-list-hotkeys";
 
 import "../domain.css";
 import { useDomainClient } from "./client";
 import { DomainErrorPanel } from "./errors";
-import { customerName } from "./format";
+import { customerName, metadataText } from "./format";
 import { customerQueryFromSearch } from "./search";
 import type { CustomersSearch } from "./search";
 import { CustomerCreateDialog } from "./write";
@@ -60,8 +63,6 @@ const BALANCE_ITEMS: Record<string, string> = {
 
 const COUNT = new Intl.NumberFormat();
 
-const empty = <span className="domain-cell__empty">—</span>;
-
 const CUSTOMER_COLUMNS: ReadonlyArray<DomainColumn<CustomerListRow>> = [
 	idColumn((customer) => customer.id),
 	{
@@ -69,6 +70,7 @@ const CUSTOMER_COLUMNS: ReadonlyArray<DomainColumn<CustomerListRow>> = [
 		header: "Name",
 		kind: "text",
 		priority: 1,
+		required: true,
 		className: "domain-rows__name",
 		title: (customer) => customerName(customer),
 		cell: (customer) => (
@@ -83,92 +85,108 @@ const CUSTOMER_COLUMNS: ReadonlyArray<DomainColumn<CustomerListRow>> = [
 		),
 	},
 	{
-		id: "subscription",
-		header: "Subscription",
-		kind: "status",
-		priority: 1,
-		cell: (customer) =>
-			customer.subscription === null ? (
-				empty
-			) : (
-				<StatusCell>
-					<SubscriptionStatusBadge status={customer.subscription.status} />
-				</StatusCell>
-			),
+		id: "externalId",
+		header: "External ID",
+		kind: "id",
+		priority: 2,
+		cell: (customer) => (
+			<IdCell value={customer.externalId} subject="external ID" />
+		),
 	},
 	{
-		id: "plan",
-		header: "Plan",
+		id: "phone",
+		header: "Phone",
 		kind: "text",
 		priority: 2,
-		title: (customer) => customer.subscription?.productName ?? undefined,
-		cell: (customer) =>
-			customer.subscription === null ||
-			customer.subscription.productName === null ? (
-				empty
-			) : (
-				<span className="domain-cell__clip">
-					{customer.subscription.productName}
-				</span>
-			),
+		cell: (customer) => <TextCell value={customer.phoneNumber} identifier />,
 	},
 	{
 		id: "email",
 		header: "Email",
 		kind: "text",
 		priority: 2,
-		title: (customer) => customer.email ?? undefined,
+		cell: (customer) => <TextCell value={customer.email} clip />,
+	},
+	{
+		id: "subscription",
+		header: "Subscription",
+		kind: "status",
+		priority: 1,
+		title: (customer) =>
+			customer.subscription === null
+				? undefined
+				: `${customer.subscription.productName ?? "No product"}${
+						customer.subscriptionCount > 1
+							? ` and ${customer.subscriptionCount - 1} more`
+							: ""
+					}`,
 		cell: (customer) =>
-			customer.email === null || customer.email === "" ? (
-				empty
+			customer.subscription === null ? (
+				<EmptyCell />
 			) : (
-				<span className="domain-cell__clip domain-cell__clip--medium">
-					{customer.email}
-				</span>
+				<StatusCell
+					note={
+						<>
+							{customer.subscription.productName}
+							{customer.subscriptionCount > 1
+								? ` +${customer.subscriptionCount - 1}`
+								: null}
+						</>
+					}
+				>
+					<SubscriptionStatusBadge status={customer.subscription.status} />
+				</StatusCell>
 			),
 	},
 	{
-		id: "phone",
-		header: "Phone",
-		kind: "text",
-		priority: 3,
+		id: "lastPayment",
+		header: "Last payment",
+		kind: "status",
+		priority: 2,
 		cell: (customer) =>
-			customer.phoneNumber === null || customer.phoneNumber === "" ? (
-				empty
+			customer.lastPayment === null ? (
+				<EmptyCell />
 			) : (
-				<span translate="no">{customer.phoneNumber}</span>
-			),
-	},
-	{
-		id: "externalId",
-		header: "External ID",
-		kind: "id",
-		priority: 3,
-		className: "domain-cell--muted",
-		title: (customer) => customer.externalId ?? undefined,
-		cell: (customer) =>
-			customer.externalId === null || customer.externalId === "" ? (
-				empty
-			) : (
-				<span translate="no">{customer.externalId}</span>
+				<StatusCell note={<TimeCell iso={customer.lastPayment.at} />}>
+					<StatusBadge
+						tone={PAYMENT_INTENT_STATUS_TONES[customer.lastPayment.status]}
+					>
+						{PAYMENT_INTENT_STATUS_LABELS[customer.lastPayment.status]}
+					</StatusBadge>
+				</StatusCell>
 			),
 	},
 	{
 		id: "totalPaid",
 		header: "Total paid",
 		kind: "money",
-		priority: 2,
-		cell: (customer) =>
-			customer.totalPaid.amount === 0
-				? empty
-				: formatMoney(customer.totalPaid.amount, customer.totalPaid.currency),
+		priority: 3,
+		hiddenByDefault: true,
+		cell: (customer) => (
+			<MoneyCell
+				amount={customer.totalPaid.amount}
+				currency={customer.totalPaid.currency}
+			/>
+		),
+	},
+	{
+		id: "metadata",
+		header: "Metadata",
+		kind: "text",
+		priority: 3,
+		hiddenByDefault: true,
+		cell: (customer) => (
+			<TextCell value={metadataText(customer.metadata)} clip identifier />
+		),
 	},
 	{
 		id: "created",
 		header: "Created",
 		kind: "datetime",
 		priority: 3,
-		cell: (customer) => <TimeCell iso={customer.createdAt} />,
+		cell: (customer) => (
+			<TimeCell iso={customer.createdAt} testClock={customer.testClock} />
+		),
 	},
 ];
 
@@ -313,6 +331,11 @@ export const CustomersListPage = (): ReactElement => {
 					>
 						<RefreshCw aria-hidden="true" />
 					</Button>
+					<ColumnsMenu
+						columns={CUSTOMER_COLUMNS}
+						value={search.columns}
+						onChange={(columns) => setSearch({ columns })}
+					/>
 				</div>
 			</div>
 
@@ -334,6 +357,7 @@ export const CustomersListPage = (): ReactElement => {
 					<DomainListTable
 						label="Customers"
 						columns={CUSTOMER_COLUMNS}
+						visibleColumns={search.columns}
 						rows={rows}
 						pending={list.isPending}
 						fetching={list.isFetching}

@@ -20,6 +20,8 @@ import type { ReactElement } from "react";
 import { paymentMethodStateSchema } from "../../../../src/lanes/domain/contract";
 import type { PaymentMethodSummary } from "../../../../src/lanes/domain/contract";
 import { CustomerSelect } from "../../components/catalog-pickers";
+import { EmptyCell } from "../../components/cells";
+import { ColumnsMenu } from "../../components/columns-menu";
 import { CustomerCell, useCustomerLabel } from "../../components/customer-cell";
 import { idColumn } from "../../components/domain-columns";
 import type { DomainColumn } from "../../components/domain-columns";
@@ -67,36 +69,30 @@ const STATE_ITEMS: Record<string, string> = {
 
 const CREATE_LABEL = "Add payment method";
 
-const empty = <span className="domain-cell__empty">—</span>;
-
 const PAYMENT_METHOD_COLUMNS: ReadonlyArray<
 	DomainColumn<PaymentMethodSummary>
 > = [
 	idColumn((method) => method.id),
 	{
 		id: "phoneNumber",
-		header: "Phone number",
+		header: "Phone",
 		kind: "id",
 		priority: 1,
+		required: true,
 		title: (method) =>
 			method.state === "default"
 				? `${method.phoneNumber} · Default payment method`
 				: method.phoneNumber,
 		cell: (method) => (
-			<span className="domain-cell__label">
-				<Link
-					to="/payment-methods/$id"
-					params={{ id: method.id }}
-					state={{ from: "list" }}
-					className="domain-rows__link"
-					translate="no"
-				>
-					<span className="domain-cell__clip">{method.phoneNumber}</span>
-				</Link>
-				{method.state === "default" ? (
-					<DefaultBadge className="payment-method-default-badge" />
-				) : null}
-			</span>
+			<Link
+				to="/payment-methods/$id"
+				params={{ id: method.id }}
+				state={{ from: "list" }}
+				className="domain-rows__link"
+				translate="no"
+			>
+				<span className="domain-cell__clip">{method.phoneNumber}</span>
+			</Link>
 		),
 	},
 	{
@@ -111,6 +107,14 @@ const PAYMENT_METHOD_COLUMNS: ReadonlyArray<
 		),
 	},
 	{
+		id: "default",
+		header: "Default",
+		kind: "status",
+		priority: 2,
+		cell: (method) =>
+			method.state === "default" ? <DefaultBadge /> : <EmptyCell />,
+	},
+	{
 		id: "customer",
 		header: "Customer",
 		kind: "text",
@@ -120,19 +124,24 @@ const PAYMENT_METHOD_COLUMNS: ReadonlyArray<
 		),
 	},
 	{
-		id: "provider",
-		header: "Provider",
-		kind: "text",
-		priority: 3,
-		cell: (method) => paymentMethodProviderLabel(method.provider),
-	},
-	{
 		id: "lastUsed",
 		header: "Last used",
 		kind: "datetime",
 		priority: 3,
 		cell: (method) =>
-			method.lastUsedAt === null ? empty : <TimeCell iso={method.lastUsedAt} />,
+			method.lastUsedAt === null ? (
+				<EmptyCell />
+			) : (
+				<TimeCell iso={method.lastUsedAt} />
+			),
+	},
+	{
+		id: "provider",
+		header: "Provider",
+		kind: "text",
+		priority: 3,
+		hiddenByDefault: true,
+		cell: (method) => paymentMethodProviderLabel(method.provider),
 	},
 	{
 		id: "created",
@@ -179,7 +188,7 @@ export const PaymentMethodsListPage = (): ReactElement => {
 
 	const filters: ListFilter[] = [];
 	if (committed !== "") {
-		filters.push({ kind: "term", label: "phone number", value: committed });
+		filters.push({ kind: "term", label: "phone", value: committed });
 	}
 	if (search.state !== undefined) {
 		filters.push({
@@ -227,8 +236,8 @@ export const PaymentMethodsListPage = (): ReactElement => {
 						<InputGroupInput
 							ref={searchInput}
 							value={box.term}
-							placeholder="Search phone number"
-							aria-label="Search phone number"
+							placeholder="Search phone"
+							aria-label="Search phone"
 							aria-keyshortcuts="/"
 							autoComplete="off"
 							spellCheck={false}
@@ -317,6 +326,11 @@ export const PaymentMethodsListPage = (): ReactElement => {
 							<RefreshCw aria-hidden="true" />
 						</Button>
 					</div>
+					<ColumnsMenu
+						columns={PAYMENT_METHOD_COLUMNS}
+						value={search.columns}
+						onChange={(columns) => setSearch({ columns })}
+					/>
 				</div>
 			</div>
 
@@ -338,6 +352,7 @@ export const PaymentMethodsListPage = (): ReactElement => {
 					<DomainListTable
 						label="Payment methods"
 						columns={PAYMENT_METHOD_COLUMNS}
+						visibleColumns={search.columns}
 						rows={rows}
 						pending={list.isPending}
 						fetching={list.isFetching}

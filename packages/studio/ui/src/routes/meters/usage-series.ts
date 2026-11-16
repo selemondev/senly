@@ -194,6 +194,47 @@ export const usageFigure = (
 	return total;
 };
 
+export type CustomerUsage = {
+	id: string;
+	customerId: string | null;
+	customerName: string | null;
+	events: number;
+	figure: number;
+	lastAt: string;
+};
+
+export const usageByCustomer = (
+	events: readonly UsageEventSummary[],
+	meter: Meter,
+): CustomerUsage[] => {
+	const byCustomer = new Map<string, UsageEventSummary[]>();
+	for (const event of events) {
+		const own = byCustomer.get(event.externalCustomerId);
+		if (own === undefined) byCustomer.set(event.externalCustomerId, [event]);
+		else own.push(event);
+	}
+	return [...byCustomer]
+		.map(([id, own]) => {
+			const [first] = own;
+			return {
+				id,
+				customerId: first?.customerId ?? null,
+				customerName: first?.customerName ?? null,
+				events: own.length,
+				figure: customerFigure(own, meter),
+				lastAt: own.reduce(
+					(newest, event) =>
+						event.timestamp > newest ? event.timestamp : newest,
+					"",
+				),
+			};
+		})
+		.sort(
+			(a, b) =>
+				b.figure - a.figure || b.events - a.events || a.id.localeCompare(b.id),
+		);
+};
+
 export type UsageDay = { day: string; value: number; events: number };
 
 export const dailyUsage = (

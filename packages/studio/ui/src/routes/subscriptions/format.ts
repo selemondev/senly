@@ -94,3 +94,27 @@ export const periodEnd = (
 		at: row.currentPeriodEnd,
 	};
 };
+
+export const nextBill = (
+	row: Pick<
+		SubscriptionSummary,
+		| "status"
+		| "cancelAtPeriodEnd"
+		| "canceledAt"
+		| "currentPeriodEnd"
+		| "trialEnd"
+		| "plan"
+	>,
+): { at: string; amount: string | null } | null => {
+	const end = periodEnd(row);
+	if (end === null || end.prefix !== "Renews") return null;
+	if (row.status === "PAUSED") return null;
+	const at =
+		row.status === "TRIALING" && row.trialEnd !== null ? row.trialEnd : end.at;
+	const plan = row.plan;
+	const amount =
+		plan === null || plan.usageOnly || plan.amount === null
+			? null
+			: formatMoney(plan.amount, plan.currency);
+	return { at, amount };
+};

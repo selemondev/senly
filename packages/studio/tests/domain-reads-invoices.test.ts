@@ -234,6 +234,34 @@ describe.skipIf(skip !== null)(
 			expect(snapshot.rows).toEqual([{ customer_name: "Stale snapshot" }]);
 		});
 
+		it("lists the subscription, payment attempts and latest payment intent", async () => {
+			await kit.pool.query(
+				`update invoices
+				 set payment_intent_id = $1, attempt_count = 2,
+				     next_payment_attempt = '2026-11-20T14:30:00.000Z'
+				 where id = $2`,
+				[rowId(intents[1] ?? ""), rowId(invoice("open").id)],
+			);
+			const page = await list({});
+			const open = page.data.find((row) => row.id === invoice("open").id);
+			expect(open).toMatchObject({
+				subscriptionId,
+				billingReason: null,
+				attemptCount: 2,
+				nextPaymentAttempt: "2026-11-20T14:30:00.000Z",
+				paymentIntent: { id: intents[1], status: "REQUIRES_CONFIRMATION" },
+				accountNumber: expect.stringMatching(/^ACC-/),
+				testClock: null,
+			});
+			const empty = page.data.find((row) => row.id === invoice("empty").id);
+			expect(empty).toMatchObject({
+				subscriptionId: null,
+				attemptCount: 0,
+				nextPaymentAttempt: null,
+				paymentIntent: null,
+			});
+		});
+
 		it("filters on status, customer and subscription", async () => {
 			expect(ids(await list({ status: "OPEN" }))).toEqual([invoice("open").id]);
 			expect(ids(await list({ status: "DRAFT" }))).toEqual([
@@ -342,6 +370,13 @@ describe.skipIf(skip !== null)(
 			expect(detail.timeline.map((event) => event.type)).toEqual(
 				expect.arrayContaining(["invoice.created", "invoice.finalized"]),
 			);
+			expect(detail).toMatchObject({
+				transactions: [],
+				receipts: [],
+				testClock: null,
+				raw: { id: rowId(invoice("open").id) },
+			});
+			expect(detail.updatedAt).toMatch(ISO);
 		});
 
 		it("rejects a malformed and a missing id as unknown_invoice", async () => {

@@ -237,7 +237,9 @@ const demoFetch = async (
 	return promise;
 };
 
-const CONNECTOR_URL = /^http:\/\/127\.0\.0\.1:(498[3-9]|499[0-3])\//;
+const CONNECTOR_URL = new RegExp(
+	`^http://(127\\.0\\.0\\.1|${RegExp.escape(window.location.hostname)}):(498[3-9]|499[0-3])/`,
+);
 
 const realFetch = window.fetch.bind(window);
 

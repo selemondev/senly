@@ -40,14 +40,18 @@ import {
 	JOB_LIST_STATES,
 	jobListStateSchema,
 } from "../../../../src/lanes/jobs/contract";
+import { EmptyCell } from "../../components/cells";
+import { ColumnsMenu } from "../../components/columns-menu";
 import type { DomainColumn } from "../../components/domain-columns";
 import {
 	cellClassName,
 	headerClassName,
+	resolveColumns,
 	skeletonRowCount,
 } from "../../components/domain-columns";
 import { DomainEmpty } from "../../components/domain-list-table";
-import { TimeCell } from "../../components/time-cell";
+import { TestClockBadge } from "../../components/test-clock-badge";
+import { StreamTimeCell } from "../../components/time-cell";
 import { explainDomainError } from "../../lib/domain-errors";
 import type { ListFilter } from "../../lib/empty-filter-copy";
 import { emptyFilterCopy } from "../../lib/empty-filter-copy";
@@ -72,6 +76,7 @@ import {
 	queueLabel,
 } from "./format";
 import { QueueActionsMenu } from "./queue-actions";
+import { RunActions, RunRelatedCell } from "./run-cells";
 import type { JobRunsSearch } from "./search";
 import { runQueryFromSearch } from "./search";
 import {
@@ -130,12 +135,19 @@ const followRowLink = (event: MouseEvent<HTMLTableRowElement>): void => {
 };
 
 const RUN_COLUMNS: ReadonlyArray<DomainColumn<RunRow>> = [
-	jobIdColumn((run) => run.id),
+	{
+		id: "scheduled",
+		header: "Scheduled for",
+		kind: "datetime",
+		priority: 1,
+		cell: (run) => <StreamTimeCell iso={run.runAt ?? run.createdAt} />,
+	},
 	{
 		id: "job",
-		header: "Job",
+		header: "Job type",
 		kind: "text",
 		priority: 1,
+		required: true,
 		cell: (run) => (
 			<div className="job-runs__job">
 				<Link
@@ -158,7 +170,7 @@ const RUN_COLUMNS: ReadonlyArray<DomainColumn<RunRow>> = [
 	},
 	{
 		id: "state",
-		header: "State",
+		header: "Status",
 		kind: "status",
 		priority: 1,
 		className: "job-runs__state",
@@ -166,17 +178,37 @@ const RUN_COLUMNS: ReadonlyArray<DomainColumn<RunRow>> = [
 		cell: (run) => <JobStateBadge state={run.state} />,
 	},
 	{
-		id: "queue",
-		header: "Queue",
-		kind: "text",
+		id: "attempts",
+		header: "Attempt",
+		kind: "count",
 		priority: 2,
-		className: "job-runs__queue",
-		title: (run) => run.queue,
-		cell: (run) => queueLabel(run.queue),
+		cell: (run) =>
+			run.maxAttempts === null
+				? COUNT.format(run.attemptsMade)
+				: `${COUNT.format(run.attemptsMade)}/${COUNT.format(run.maxAttempts)}`,
+	},
+	{
+		id: "started",
+		header: "Started",
+		kind: "datetime",
+		priority: 2,
+		cell: (run) => <StreamTimeCell iso={run.processedAt} />,
+	},
+	{
+		id: "duration",
+		header: "Duration",
+		kind: "count",
+		priority: 2,
+		cell: (run) =>
+			run.durationMs === null ? (
+				<span className="domain-cell__empty">—</span>
+			) : (
+				formatDurationMs(run.durationMs)
+			),
 	},
 	{
 		id: "reason",
-		header: "Failed reason",
+		header: "Error",
 		kind: "text",
 		priority: 2,
 		cell: (run) =>
@@ -189,35 +221,56 @@ const RUN_COLUMNS: ReadonlyArray<DomainColumn<RunRow>> = [
 			),
 	},
 	{
-		id: "duration",
-		header: "Duration",
-		kind: "count",
+		id: "related",
+		header: "Related object",
+		kind: "text",
+		priority: 3,
+		cell: (run) => <RunRelatedCell run={run} />,
+	},
+	{
+		id: "testClock",
+		header: "Test clock",
+		kind: "status",
 		priority: 3,
 		cell: (run) =>
-			run.durationMs === null ? (
-				<span className="domain-cell__empty">—</span>
+			run.testClockId === null ? (
+				<EmptyCell />
 			) : (
-				formatDurationMs(run.durationMs)
+				<TestClockBadge id={run.testClockId} />
 			),
 	},
 	{
-		id: "attempts",
-		header: "Attempts",
-		kind: "count",
+		id: "queue",
+		header: "Queue",
+		kind: "text",
 		priority: 3,
-		cell: (run) => COUNT.format(run.attemptsMade),
+		className: "job-runs__queue",
+		title: (run) => run.queue,
+		cell: (run) => queueLabel(run.queue),
 	},
 	{
 		id: "created",
 		header: "Created",
 		kind: "datetime",
-		priority: 2,
-		cell: (run) => <TimeCell iso={run.createdAt} />,
+		priority: 3,
+		hiddenByDefault: true,
+		cell: (run) => <StreamTimeCell iso={run.createdAt} />,
+	},
+	jobIdColumn((run) => run.id),
+	{
+		id: "actions",
+		header: "Actions",
+		kind: "status",
+		priority: 1,
+		hideHeader: true,
+		required: true,
+		cell: (run) => <RunActions run={run} />,
 	},
 ];
 
 const RunsTable = ({
 	rows,
+	columns,
 	pending,
 	busy,
 	selected,
@@ -227,6 +280,7 @@ const RunsTable = ({
 	onToggleAll,
 }: {
 	rows: ReadonlyArray<RunRow>;
+	columns: ReadonlyArray<DomainColumn<RunRow>>;
 	pending: boolean;
 	busy: boolean;
 	selected: ReadonlyMap<string, BulkJob>;
@@ -271,13 +325,19 @@ const RunsTable = ({
 								onCheckedChange={(on: boolean) => onToggleAll(on)}
 							/>
 						</TableHead>
-						{RUN_COLUMNS.map((column) => (
+						{columns.map((column) => (
 							<TableHead
 								key={column.id}
 								className={`job-runs__col job-runs__col--${column.id} ${headerClassName(column.kind) ?? ""}`.trim()}
 								data-priority={column.priority}
 							>
-								{column.header}
+								{column.hideHeader === true ? (
+									<span className="studio-visually-hidden">
+										{column.header}
+									</span>
+								) : (
+									column.header
+								)}
 							</TableHead>
 						))}
 					</TableRow>
@@ -291,7 +351,7 @@ const RunsTable = ({
 									aria-hidden="true"
 								>
 									<TableCell className="job-runs__select" />
-									{RUN_COLUMNS.map((column) => (
+									{columns.map((column) => (
 										<TableCell
 											key={column.id}
 											className={cellClassName(column)}
@@ -322,7 +382,7 @@ const RunsTable = ({
 												onCheckedChange={(next: boolean) => onToggle(run, next)}
 											/>
 										</TableCell>
-										{RUN_COLUMNS.map((column) => (
+										{columns.map((column) => (
 											<TableCell
 												key={column.id}
 												className={cellClassName(column)}
@@ -763,6 +823,11 @@ export const JobRunsPage = (): ReactElement => {
 						<RefreshCw aria-hidden="true" />
 					</Button>
 				</div>
+				<ColumnsMenu
+					columns={RUN_COLUMNS}
+					value={search.columns}
+					onChange={(columns) => setSearch({ columns })}
+				/>
 				{queueSummary === undefined ? null : (
 					<div className="job-runs__queue-actions">
 						<QueueActionsMenu queue={queueSummary} size="default" />
@@ -854,6 +919,7 @@ export const JobRunsPage = (): ReactElement => {
 				<>
 					<RunsTable
 						rows={rows}
+						columns={resolveColumns(RUN_COLUMNS, search.columns)}
 						pending={runs.isPending}
 						busy={runs.isPlaceholderData}
 						selected={selected}

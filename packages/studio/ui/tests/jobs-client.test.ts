@@ -53,6 +53,10 @@ const ROW = {
 	attemptsMade: 3,
 	failedReason: "card_declined",
 	repeatJobKey: null,
+	maxAttempts: 3,
+	runAt: null,
+	testClockId: null,
+	data: { type: "payment.capture", paymentIntentId: "pi_1" },
 };
 
 const DETAIL = {

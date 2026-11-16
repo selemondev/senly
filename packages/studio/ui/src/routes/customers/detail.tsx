@@ -1,68 +1,55 @@
-import { Badge } from "@senly/ui/badge";
-import { Card } from "@senly/ui/card";
 import type { RawHotkey } from "@tanstack/react-hotkeys";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { Pencil, Plus, Scale } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import type { ReactElement } from "react";
 
-import { CUSTOMER_DETAIL_RELATED_LIMIT } from "../../../../src/lanes/domain/contract";
-import type {
-	CustomerDetail,
-	CustomerInvoice,
-	CustomerSubscription,
-	InvoiceCollectionMethod,
-} from "../../../../src/lanes/domain/contract";
 import { DetailActions } from "../../components/detail-actions";
-import { Field, FieldGrid } from "../../components/detail-fields";
+import { Field, FieldGroup, timeValue } from "../../components/detail-fields";
 import {
-	CreatedStamp,
-	DetailStamp,
+	KeyFacts,
+	MetadataCard,
+	RawDataCard,
+} from "../../components/detail-layout";
+import {
 	DetailBackLink,
 	DetailError,
 	DetailHeader,
 	DetailPage,
 	DetailSkeleton,
+	DetailStamp,
 } from "../../components/detail-page";
 import type { SkeletonCard } from "../../components/detail-page";
-import type { DomainColumn } from "../../components/domain-columns";
-import { JsonCard } from "../../components/json-card";
 import {
-	PaymentIntentsCard,
-	RelatedCard,
-	TimelineCard,
-	TransactionsCard,
+	openInDatabaseMenuItem,
+	useOpenInDatabaseAction,
+} from "../../components/open-in-database";
+import {
+	EVENT_TABLE_COLUMNS,
+	PAYMENT_INTENT_TABLE_COLUMNS,
+	TRANSACTION_TABLE_COLUMNS,
 } from "../../components/related-cards";
+import { RelatedPagedTable } from "../../components/related-table";
 import { TimeCell } from "../../components/time-cell";
-import { physicalId, READ_ONLY_REASON } from "../../lib/detail-copy";
+import { READ_ONLY_REASON } from "../../lib/detail-copy";
+import { handshakeTimeZone } from "../../lib/domain-format";
 import {
-	formatMoney,
-	handshakeTimeZone,
-	shortId,
-} from "../../lib/domain-format";
+	TRANSACTION_STATUS_LABELS,
+	TRANSACTION_TYPE_LABELS,
+} from "../../lib/domain-labels";
 import { useCustomer } from "../../lib/queries";
 import { useRegisterActions } from "../../shell/action-registry";
 import type { StudioAction } from "../../shell/action-registry";
 import { useConnection } from "../../shell/connection";
-import { initialBenefitGrantsSearch } from "../benefit-grants/search";
-import {
-	BenefitDeliveryBadge,
-	BenefitGrantStatusBadge,
-} from "../benefits/state";
 import { initialCheckoutSessionsSearch } from "../checkout-sessions/search";
-import { encodeFilter, initialTableSearch } from "../database/search";
-import { initialEventsSearch } from "../events/search";
-import { InvoiceStatusBadge } from "../invoices/detail";
-import { invoiceDueDate, invoiceNumberLabel } from "../invoices/format";
-import { initialInvoicesSearch } from "../invoices/search";
-import { COLLECTION_METHOD_LABELS } from "../invoices/write-form";
-import { initialPaymentIntentsSearch } from "../payment-intents/search";
-import { initialPaymentMethodsSearch } from "../payment-methods/search";
+import {
+	CREDIT_NOTE_OUTCOME_LABELS,
+	CREDIT_NOTE_STATUS_LABELS,
+} from "../credit-notes/format";
+import { PAYMENT_INTENT_STATUS_LABELS } from "../payment-intents/format";
 import { PaymentMethodCreateSheet } from "../payment-methods/write";
-import { SubscriptionStatusBadge } from "../subscriptions/detail";
-import { periodEnd } from "../subscriptions/format";
-import { initialSubscriptionsSearch } from "../subscriptions/search";
-import { initialTransactionsSearch } from "../transactions/search";
+import { PAYOUT_STATUS_LABELS } from "../payouts/format";
+import { SUBSCRIPTION_STATUS_LABELS } from "../subscriptions/format";
 import {
 	BalanceAdjustSheet,
 	BalanceHistoryCard,
@@ -71,9 +58,20 @@ import {
 import { useDomainClient } from "./client";
 
 import "../domain.css";
-import { CurrentBenefitsCard } from "./current-benefits";
+import "./customer-detail.css";
+import { BenefitsCard } from "./current-benefits";
 import { customerName, defaultTimeZoneLabel } from "./format";
+import {
+	CREDIT_NOTE_TABLE_COLUMNS,
+	INVOICE_TABLE_COLUMNS,
+	PAYOUT_TABLE_COLUMNS,
+} from "./related-columns";
+import {
+	PAYMENT_METHOD_LIST_TABLE_COLUMNS,
+	SUBSCRIPTION_LIST_TABLE_COLUMNS,
+} from "./related-table-columns";
 import { initialCustomersSearch } from "./search";
+import { summaryFacts } from "./summary";
 import { UsageLimitsCard } from "./usage-limits";
 import { CustomerDeleteDialog, CustomerEditDialog } from "./write";
 
@@ -81,255 +79,42 @@ const route = getRouteApi("/customers/$id");
 
 const EDIT_HOTKEY: RawHotkey = { key: "E" };
 
+const SUBSCRIPTION_FILTER_LABELS = {
+	status: SUBSCRIPTION_STATUS_LABELS,
+};
+
+const CREDIT_NOTE_FILTER_LABELS = {
+	status: CREDIT_NOTE_STATUS_LABELS,
+	outcome: CREDIT_NOTE_OUTCOME_LABELS,
+};
+
+const PAYMENT_INTENT_FILTER_LABELS = {
+	status: PAYMENT_INTENT_STATUS_LABELS,
+};
+
+const TRANSACTION_FILTER_LABELS = {
+	status: TRANSACTION_STATUS_LABELS,
+	type: TRANSACTION_TYPE_LABELS,
+};
+
+const PAYOUT_FILTER_LABELS = {
+	status: PAYOUT_STATUS_LABELS,
+};
+
 const SKELETON: ReadonlyArray<SkeletonCard> = [
-	{ kind: "fields", title: "Details", count: 4 },
-	{ kind: "table", title: "Balance history", rows: 2 },
-	{ kind: "table", title: "Payment methods", rows: 1 },
+	{ kind: "fields", title: "Details", count: 9 },
+	{ kind: "table", title: "Balance", rows: 2 },
+	{ kind: "table", title: "Benefits", rows: 2 },
+	{ kind: "table", title: "Usage limits", rows: 2 },
 	{ kind: "table", title: "Subscriptions", rows: 3 },
 	{ kind: "table", title: "Invoices", rows: 3 },
+	{ kind: "table", title: "Credit notes", rows: 2 },
 	{ kind: "table", title: "Payment intents", rows: 3 },
+	{ kind: "table", title: "Payment methods", rows: 2 },
 	{ kind: "table", title: "Transactions", rows: 3 },
-	{ kind: "table", title: "Current benefits", rows: 2 },
-	{ kind: "table", title: "Usage limits", rows: 2 },
-	{ kind: "table", title: "Benefit grants", rows: 2 },
-	{ kind: "table", title: "Timeline", rows: 3 },
-	{ kind: "json", title: "Metadata" },
-];
-
-const muted = <span className="domain-cell--muted">—</span>;
-
-const PAYMENT_METHOD_COLUMNS: ReadonlyArray<
-	DomainColumn<CustomerDetail["paymentMethods"][number]>
-> = [
-	{
-		id: "phone",
-		header: "Phone number",
-		kind: "id",
-		priority: 1,
-		title: (row) =>
-			row.isDefault ? `${row.phoneNumber} · Default` : row.phoneNumber,
-		cell: (row) => (
-			<span className="domain-cell__label">
-				<Link
-					to="/payment-methods/$id"
-					params={{ id: row.id }}
-					className="domain-row-link"
-				>
-					<span className="domain-row-link__id" translate="no">
-						{row.phoneNumber}
-					</span>
-				</Link>
-				{row.isDefault ? <Badge variant="outline">Default</Badge> : null}
-			</span>
-		),
-	},
-	{
-		id: "lastUsed",
-		header: "Last used",
-		kind: "datetime",
-		priority: 2,
-		cell: (row) =>
-			row.lastUsedAt === null ? (
-				<span className="domain-cell__empty">—</span>
-			) : (
-				<TimeCell iso={row.lastUsedAt} />
-			),
-	},
-	{
-		id: "created",
-		header: "Created",
-		kind: "datetime",
-		priority: 3,
-		cell: (row) => <TimeCell iso={row.createdAt} />,
-	},
-];
-
-const SUBSCRIPTION_COLUMNS: ReadonlyArray<DomainColumn<CustomerSubscription>> =
-	[
-		{
-			id: "id",
-			header: "Subscription",
-			kind: "id",
-			priority: 1,
-			cell: (row) => (
-				<Link
-					to="/subscriptions/$id"
-					params={{ id: row.id }}
-					className="domain-row-link"
-					title={row.id}
-				>
-					<span className="domain-row-link__id" translate="no">
-						{shortId(row.id)}
-					</span>
-				</Link>
-			),
-		},
-		{
-			id: "status",
-			header: "Status",
-			kind: "status",
-			priority: 1,
-			cell: (row) => <SubscriptionStatusBadge status={row.status} />,
-		},
-		{
-			id: "periodEnd",
-			header: "Period end",
-			kind: "date",
-			priority: 2,
-			cell: (row) => {
-				const end = periodEnd(row);
-				return end === null ? (
-					muted
-				) : (
-					<TimeCell iso={end.at} format="date" prefix={end.prefix} />
-				);
-			},
-		},
-		{
-			id: "collection",
-			header: "Collection",
-			kind: "text",
-			priority: 3,
-			cell: (row) =>
-				Object.hasOwn(COLLECTION_METHOD_LABELS, row.collectionMethod)
-					? COLLECTION_METHOD_LABELS[
-							row.collectionMethod as InvoiceCollectionMethod
-						]
-					: row.collectionMethod,
-		},
-		{
-			id: "created",
-			header: "Created",
-			kind: "datetime",
-			priority: 3,
-			cell: (row) => <TimeCell iso={row.createdAt} />,
-		},
-	];
-
-const INVOICE_COLUMNS: ReadonlyArray<DomainColumn<CustomerInvoice>> = [
-	{
-		id: "number",
-		header: "Number",
-		kind: "id",
-		priority: 1,
-		cell: (row) => (
-			<Link
-				to="/invoices/$id"
-				params={{ id: row.id }}
-				className="domain-row-link"
-				title={row.id}
-			>
-				<span className="domain-row-link__id" translate="no">
-					{invoiceNumberLabel(row)}
-				</span>
-			</Link>
-		),
-	},
-	{
-		id: "status",
-		header: "Status",
-		kind: "status",
-		priority: 1,
-		cell: (row) => (
-			<InvoiceStatusBadge status={row.status} dueDate={row.dueDate} />
-		),
-	},
-	{
-		id: "total",
-		header: "Amount",
-		kind: "money",
-		priority: 1,
-		cell: (row) => formatMoney(row.total, row.currency),
-	},
-	{
-		id: "due",
-		header: "Due",
-		kind: "date",
-		priority: 2,
-		cell: (row) => {
-			const due = invoiceDueDate(row);
-			return due === null ? (
-				muted
-			) : (
-				<TimeCell iso={due} format="date" prefix="Due" />
-			);
-		},
-	},
-	{
-		id: "created",
-		header: "Created",
-		kind: "datetime",
-		priority: 3,
-		cell: (row) => <TimeCell iso={row.createdAt} />,
-	},
-];
-
-const BENEFIT_GRANT_COLUMNS: ReadonlyArray<
-	DomainColumn<CustomerDetail["benefitGrants"][number]>
-> = [
-	{
-		id: "id",
-		header: "Grant",
-		kind: "id",
-		priority: 1,
-		cell: (row) => (
-			<Link
-				to="/benefit-grants/$id"
-				params={{ id: row.id }}
-				className="domain-row-link"
-				title={row.id}
-			>
-				<span className="domain-row-link__id" translate="no">
-					{shortId(row.id)}
-				</span>
-			</Link>
-		),
-	},
-	{
-		id: "benefit",
-		header: "Benefit",
-		kind: "text",
-		priority: 1,
-		cell: (row) => (
-			<Link
-				to="/benefits/$id"
-				params={{ id: row.benefitId }}
-				className="domain-field__link"
-				title={`Open ${row.benefitId}`}
-			>
-				<span className="domain-cell__clip" title={row.benefitName}>
-					{row.benefitName}
-				</span>
-			</Link>
-		),
-	},
-	{
-		id: "status",
-		header: "Status",
-		kind: "status",
-		priority: 1,
-		cell: (row) => <BenefitGrantStatusBadge status={row.status} />,
-	},
-	{
-		id: "delivery",
-		header: "Delivery",
-		kind: "status",
-		priority: 2,
-		cell: (row) =>
-			row.fulfillmentStatus === null ? (
-				muted
-			) : (
-				<BenefitDeliveryBadge status={row.fulfillmentStatus} />
-			),
-	},
-	{
-		id: "granted",
-		header: "Granted",
-		kind: "datetime",
-		priority: 3,
-		cell: (row) =>
-			row.grantedAt === null ? muted : <TimeCell iso={row.grantedAt} />,
-	},
+	{ kind: "table", title: "Payouts", rows: 2 },
+	{ kind: "table", title: "Events", rows: 3 },
+	{ kind: "json", title: "Raw data" },
 ];
 
 export const CustomerDetailPage = (): ReactElement => {
@@ -382,6 +167,11 @@ export const CustomerDetailPage = (): ReactElement => {
 		[writable, deletable],
 	);
 	useRegisterActions(actions);
+	useOpenInDatabaseAction({
+		table: "customers",
+		id,
+		enabled: detail.error === null && detail.data !== undefined,
+	});
 
 	const back = (
 		<DetailBackLink to="/customers" search={initialCustomersSearch}>
@@ -403,18 +193,7 @@ export const CustomerDetailPage = (): ReactElement => {
 		return <DetailSkeleton back={back} cards={SKELETON} />;
 	}
 
-	const {
-		customer,
-		subscriptions,
-		paymentIntents,
-		transactions,
-		invoices,
-		events,
-		paymentMethods,
-		benefitGrants,
-		usageAlerts,
-		testClock,
-	} = detail.data;
+	const { customer, usageAlerts, summary, counts, testClock } = detail.data;
 	const readOnly = handshake.readOnly ? READ_ONLY_REASON : null;
 	const name = customerName(customer);
 
@@ -423,28 +202,24 @@ export const CustomerDetailPage = (): ReactElement => {
 			<DetailHeader
 				back={back}
 				headingRef={heading}
+				recordType="Customer"
 				title={name}
-				meta={[
-					<CreatedStamp key="created" iso={customer.createdAt} />,
-					...(testClock === null
+				createdAt={customer.createdAt}
+				testClock={
+					testClock === null ? null : { id: testClock.id, name: testClock.name }
+				}
+				meta={
+					testClock === null
 						? []
 						: [
 								<DetailStamp
 									key="clock"
-									title="This customer bills on a test clock"
+									title="Time on this customer's test clock"
 								>
-									Clock:{" "}
-									<Link
-										to="/test-clocks/$id"
-										params={{ id: testClock.id }}
-										className="domain-field__link"
-									>
-										{testClock.name}
-									</Link>{" "}
-									· <TimeCell iso={testClock.frozenTime} />
+									Clock time <TimeCell iso={testClock.frozenTime} />
 								</DetailStamp>,
-							]),
-				]}
+							]
+				}
 				id={customer.id}
 				idSubject="customer ID"
 				actions={
@@ -461,29 +236,10 @@ export const CustomerDetailPage = (): ReactElement => {
 							},
 						]}
 						menu={[
-							{
-								id: "database",
-								label: "Open in database",
-								render: (
-									<Link
-										to="/database/$table"
-										params={{ table: "customers" }}
-										search={{
-											...initialTableSearch("public"),
-											filter: [
-												encodeFilter({
-													column: "id",
-													operator: "eq",
-													value: physicalId(customer.id),
-												}),
-											],
-										}}
-									/>
-								),
-							},
+							openInDatabaseMenuItem({ table: "customers", id: customer.id }),
 							{
 								id: "checkout",
-								label: "View checkout sessions",
+								label: "View all checkout sessions",
 								render: (
 									<Link
 										to="/checkout-sessions"
@@ -510,12 +266,11 @@ export const CustomerDetailPage = (): ReactElement => {
 				}
 			/>
 
-			<Card className="domain-card">
-				<h2 className="domain-card__title">Details</h2>
-				<FieldGrid>
-					<Field
-						label="Email"
-						value={
+			<KeyFacts
+				facts={[
+					{
+						label: "Email",
+						value:
 							customer.email === null || customer.email === "" ? null : (
 								<a
 									className="domain-field__link"
@@ -523,39 +278,50 @@ export const CustomerDetailPage = (): ReactElement => {
 								>
 									{customer.email}
 								</a>
-							)
-						}
-					/>
-					<Field
-						label="Phone"
-						value={
+							),
+						title: customer.email ?? undefined,
+					},
+					{
+						label: "Phone",
+						value:
 							customer.phoneNumber === null ||
 							customer.phoneNumber === "" ? null : (
 								<a
 									className="domain-field__link"
 									href={`tel:${customer.phoneNumber}`}
+									translate="no"
 								>
 									{customer.phoneNumber}
 								</a>
-							)
-						}
-					/>
-					<Field label="External ID" value={customer.externalId} mono />
-					<Field
-						label="Time zone"
-						value={
+							),
+					},
+					{
+						label: "External ID",
+						value: customer.externalId,
+						mono: true,
+					},
+					{
+						label: "Time zone",
+						value:
 							customer.timeZone ??
-							defaultTimeZoneLabel(handshakeTimeZone(handshake))
-						}
-						mono={customer.timeZone !== null}
-					/>
-					<Field label="Balance" value={formatBalance(customer.balance)} />
-				</FieldGrid>
-			</Card>
-
+							defaultTimeZoneLabel(handshakeTimeZone(handshake)),
+						mono: customer.timeZone !== null,
+					},
+					{ label: "Created", value: timeValue(customer.createdAt) },
+				]}
+			>
+				<FieldGroup title="Billing summary">
+					{summaryFacts(summary, counts.subscriptions).map(
+						({ key, ...fact }) => (
+							<Field key={key} {...fact} />
+						),
+					)}
+				</FieldGroup>
+			</KeyFacts>
 			<BalanceHistoryCard
 				client={client}
 				customerId={customer.id}
+				balance={customer.balance}
 				enabled={!deleted}
 				actions={
 					<DetailActions
@@ -573,23 +339,54 @@ export const CustomerDetailPage = (): ReactElement => {
 					/>
 				}
 			/>
-
-			<RelatedCard
+			<BenefitsCard
+				client={client}
+				customerId={customer.id}
+				enabled={!deleted}
+			/>
+			<UsageLimitsCard
+				client={client}
+				customerId={customer.id}
+				alerts={usageAlerts}
+				enabled={!deleted}
+			/>
+			<RelatedPagedTable
+				relation="customers.subscriptions"
+				parentId={customer.id}
+				title="Subscriptions"
+				noun="subscriptions"
+				columns={SUBSCRIPTION_LIST_TABLE_COLUMNS}
+				filterLabels={SUBSCRIPTION_FILTER_LABELS}
+			/>
+			<RelatedPagedTable
+				relation="customers.invoices"
+				parentId={customer.id}
+				title="Invoices"
+				noun="invoices"
+				columns={INVOICE_TABLE_COLUMNS}
+			/>
+			<RelatedPagedTable
+				relation="customers.credit-notes"
+				parentId={customer.id}
+				title="Credit notes"
+				noun="credit notes"
+				columns={CREDIT_NOTE_TABLE_COLUMNS}
+				filterLabels={CREDIT_NOTE_FILTER_LABELS}
+			/>
+			<RelatedPagedTable
+				relation="customers.payment-intents"
+				parentId={customer.id}
+				title="Payment intents"
+				noun="payment intents"
+				columns={PAYMENT_INTENT_TABLE_COLUMNS}
+				filterLabels={PAYMENT_INTENT_FILTER_LABELS}
+			/>
+			<RelatedPagedTable
+				relation="customers.payment-methods"
+				parentId={customer.id}
 				title="Payment methods"
-				columns={PAYMENT_METHOD_COLUMNS}
-				rows={paymentMethods}
-				empty="No payment methods for this customer yet."
-				limit={CUSTOMER_DETAIL_RELATED_LIMIT}
-				viewAll={
-					<Link
-						to="/payment-methods"
-						search={{ ...initialPaymentMethodsSearch, customer: customer.id }}
-						className="domain-field__link"
-						aria-label="View all payment methods"
-					>
-						View all
-					</Link>
-				}
+				noun="payment methods"
+				columns={PAYMENT_METHOD_LIST_TABLE_COLUMNS}
 				actions={
 					<DetailActions
 						menuLabel="More payment method actions"
@@ -605,121 +402,31 @@ export const CustomerDetailPage = (): ReactElement => {
 					/>
 				}
 			/>
-
-			<RelatedCard
-				title="Subscriptions"
-				columns={SUBSCRIPTION_COLUMNS}
-				rows={subscriptions}
-				empty="No subscriptions for this customer yet."
-				limit={CUSTOMER_DETAIL_RELATED_LIMIT}
-				viewAll={
-					<Link
-						to="/subscriptions"
-						search={{ ...initialSubscriptionsSearch, customer: customer.id }}
-						className="domain-field__link"
-						aria-label="View all subscriptions"
-					>
-						View all
-					</Link>
-				}
+			<RelatedPagedTable
+				relation="customers.transactions"
+				parentId={customer.id}
+				title="Transactions"
+				noun="transactions"
+				columns={TRANSACTION_TABLE_COLUMNS}
+				filterLabels={TRANSACTION_FILTER_LABELS}
 			/>
-			<RelatedCard
-				title="Invoices"
-				columns={INVOICE_COLUMNS}
-				rows={invoices}
-				empty="No invoices for this customer yet."
-				limit={CUSTOMER_DETAIL_RELATED_LIMIT}
-				viewAll={
-					<Link
-						to="/invoices"
-						search={{ ...initialInvoicesSearch, customer: customer.id }}
-						className="domain-field__link"
-						aria-label="View all invoices"
-					>
-						View all
-					</Link>
-				}
+			<RelatedPagedTable
+				relation="customers.payouts"
+				parentId={customer.id}
+				title="Payouts"
+				noun="payouts"
+				columns={PAYOUT_TABLE_COLUMNS}
+				filterLabels={PAYOUT_FILTER_LABELS}
 			/>
-			<PaymentIntentsCard
-				intents={paymentIntents}
-				record="customer"
-				limit={CUSTOMER_DETAIL_RELATED_LIMIT}
-				viewAll={
-					<Link
-						to="/payment-intents"
-						search={{ ...initialPaymentIntentsSearch, customer: customer.id }}
-						className="domain-field__link"
-						aria-label="View all payment intents"
-					>
-						View all
-					</Link>
-				}
+			<RelatedPagedTable
+				relation="customers.events"
+				parentId={customer.id}
+				title="Events"
+				noun="events"
+				columns={EVENT_TABLE_COLUMNS}
 			/>
-			<TransactionsCard
-				transactions={transactions}
-				record="customer"
-				limit={CUSTOMER_DETAIL_RELATED_LIMIT}
-				viewAll={
-					<Link
-						to="/transactions"
-						search={{ ...initialTransactionsSearch, customer: customer.id }}
-						className="domain-field__link"
-						aria-label="View all transactions"
-					>
-						View all
-					</Link>
-				}
-			/>
-			<CurrentBenefitsCard
-				client={client}
-				customerId={customer.id}
-				enabled={!deleted}
-			/>
-			<UsageLimitsCard
-				client={client}
-				customerId={customer.id}
-				alerts={usageAlerts}
-				enabled={!deleted}
-			/>
-			<RelatedCard
-				title="Benefit grants"
-				columns={BENEFIT_GRANT_COLUMNS}
-				rows={benefitGrants}
-				empty="No benefit grants for this customer yet."
-				limit={CUSTOMER_DETAIL_RELATED_LIMIT}
-				viewAll={
-					<Link
-						to="/benefit-grants"
-						search={{ ...initialBenefitGrantsSearch, customer: customer.id }}
-						className="domain-field__link"
-						aria-label="View all benefit grants"
-					>
-						View all
-					</Link>
-				}
-			/>
-			<TimelineCard
-				events={events}
-				record="customer"
-				viewAll={
-					<Link
-						to="/events"
-						search={{
-							...initialEventsSearch,
-							objectType: "customer",
-							objectId: physicalId(customer.id),
-						}}
-						className="domain-field__link"
-						aria-label="View all timeline events"
-					>
-						View all
-					</Link>
-				}
-			/>
-			<JsonCard
-				title="Metadata"
-				sections={[{ label: "Metadata", value: customer.metadata }]}
-			/>
+			<MetadataCard metadata={customer.metadata} />
+			<RawDataCard record={customer} table="customers" id={customer.id} />
 
 			<CustomerEditDialog
 				customer={customer}

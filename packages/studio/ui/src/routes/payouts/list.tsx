@@ -1,3 +1,4 @@
+import { Badge } from "@senly/ui/badge";
 import { Button } from "@senly/ui/button";
 import {
 	InputGroup,
@@ -19,7 +20,9 @@ import type { ReactElement } from "react";
 
 import { payoutStatusSchema } from "../../../../src/lanes/domain/contract";
 import type { PayoutSummary } from "../../../../src/lanes/domain/contract";
-import { CustomerCell } from "../../components/customer-cell";
+import { IdCell, MoneyCell, TextCell } from "../../components/cells";
+import { ColumnsMenu } from "../../components/columns-menu";
+import { CustomerCell, useCustomerLabel } from "../../components/customer-cell";
 import { idColumn } from "../../components/domain-columns";
 import type { DomainColumn } from "../../components/domain-columns";
 import {
@@ -27,6 +30,10 @@ import {
 	DomainListTable,
 } from "../../components/domain-list-table";
 import { DomainPager } from "../../components/domain-pager";
+import {
+	FailureReasonCell,
+	PayoutCallbackCell,
+} from "../../components/payment-record-cells";
 import { StatusBadge, StatusCell } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
@@ -47,11 +54,7 @@ import "../domain.css";
 import { DomainErrorPanel } from "../customers/errors";
 import { useListHotkeys } from "../use-list-hotkeys";
 import { PayoutBalanceStrip } from "./balance";
-import {
-	PAYOUT_STATUS_LABELS,
-	PAYOUT_STATUS_TONES,
-	payoutAmount,
-} from "./format";
+import { PAYOUT_STATUS_LABELS, PAYOUT_STATUS_TONES } from "./format";
 import { payoutQueryFromSearch } from "./search";
 import type { PayoutsSearch } from "./search";
 import { PayoutSheet } from "./write";
@@ -65,8 +68,6 @@ const STATUS_ITEMS: Record<string, string> = {
 	...PAYOUT_STATUS_LABELS,
 };
 
-const muted = <span className="domain-cell--muted">—</span>;
-
 const PAYOUT_COLUMNS: ReadonlyArray<DomainColumn<PayoutSummary>> = [
 	idColumn((payout) => payout.id),
 	{
@@ -74,6 +75,7 @@ const PAYOUT_COLUMNS: ReadonlyArray<DomainColumn<PayoutSummary>> = [
 		header: "Amount",
 		kind: "money",
 		priority: 1,
+		required: true,
 		cell: (payout) => (
 			<Link
 				to="/payouts/$id"
@@ -81,7 +83,7 @@ const PAYOUT_COLUMNS: ReadonlyArray<DomainColumn<PayoutSummary>> = [
 				state={{ from: "list" }}
 				className="domain-rows__link"
 			>
-				{payoutAmount(payout)}
+				<MoneyCell amount={payout.amount} currency={payout.currency} outgoing />
 			</Link>
 		),
 	},
@@ -101,6 +103,18 @@ const PAYOUT_COLUMNS: ReadonlyArray<DomainColumn<PayoutSummary>> = [
 		),
 	},
 	{
+		id: "failureReason",
+		header: "Failure reason",
+		kind: "text",
+		priority: 2,
+		cell: (payout) => (
+			<FailureReasonCell
+				providerCode={payout.providerCode}
+				message={payout.failureMessage}
+			/>
+		),
+	},
+	{
 		id: "customer",
 		header: "Customer",
 		kind: "text",
@@ -111,24 +125,48 @@ const PAYOUT_COLUMNS: ReadonlyArray<DomainColumn<PayoutSummary>> = [
 	},
 	{
 		id: "phone",
-		header: "Recipient phone",
+		header: "Phone",
 		kind: "text",
 		priority: 2,
-		title: (payout) => payout.receiverName ?? undefined,
-		cell: (payout) => <span translate="no">{payout.phoneNumber}</span>,
+		cell: (payout) => <TextCell value={payout.phoneNumber} identifier />,
+	},
+	{
+		id: "recipientName",
+		header: "Recipient name",
+		kind: "text",
+		priority: 3,
+		cell: (payout) => <TextCell value={payout.receiverName} clip />,
+	},
+	{
+		id: "callback",
+		header: "Callback",
+		kind: "status",
+		priority: 3,
+		cell: (payout) => (
+			<PayoutCallbackCell
+				state={payout.callback}
+				pending={payout.status === "PENDING" || payout.status === "PROCESSING"}
+			/>
+		),
 	},
 	{
 		id: "receipt",
-		header: "Receipt",
+		header: "M-PESA receipt",
 		kind: "id",
 		priority: 3,
-		title: (payout) => payout.providerReference ?? undefined,
-		cell: (payout) =>
-			payout.providerReference === null ? (
-				muted
-			) : (
-				<span translate="no">{payout.providerReference}</span>
-			),
+		cell: (payout) => (
+			<IdCell value={payout.providerReference} subject="M-PESA receipt" />
+		),
+	},
+	{
+		id: "conversationId",
+		header: "Conversation ID",
+		kind: "id",
+		priority: 3,
+		hiddenByDefault: true,
+		cell: (payout) => (
+			<IdCell value={payout.conversationId} subject="conversation ID" />
+		),
 	},
 	{
 		id: "created",
@@ -149,6 +187,7 @@ export const PayoutsListPage = (): ReactElement => {
 	const query = useMemo(() => payoutQueryFromSearch(search), [search]);
 	const list = usePayoutList(client, query);
 	const { refresh, refreshing } = useRefresh(list.refetch);
+	const customerLabel = useCustomerLabel(search.customer);
 
 	const setSearch = (patch: Partial<PayoutsSearch>): void => {
 		void navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
@@ -182,14 +221,17 @@ export const PayoutsListPage = (): ReactElement => {
 	if (committed !== "") {
 		filters.push({
 			kind: "term",
-			label: "recipient phone or customer name",
+			label: "phone, customer name or M-PESA receipt",
 			value: committed,
 		});
+	}
+	if (customerLabel !== null) {
+		filters.push({ kind: "value", label: "customer", value: customerLabel });
 	}
 	const filtered = emptyFilterCopy("payouts", filters);
 	const clearFilters = (): void => {
 		box.clear();
-		setSearch({ status: undefined, ...firstPage });
+		setSearch({ status: undefined, customer: undefined, ...firstPage });
 	};
 
 	return (
@@ -247,8 +289,8 @@ export const PayoutsListPage = (): ReactElement => {
 						<InputGroupInput
 							ref={searchInput}
 							value={box.term}
-							placeholder="Search phone or customer name"
-							aria-label="Search payouts by recipient phone or customer name"
+							placeholder="Search phone, name or M-PESA receipt"
+							aria-label="Search payouts by phone, customer name or M-PESA receipt"
 							autoComplete="off"
 							spellCheck={false}
 							onChange={(event) => box.change(event.target.value)}
@@ -283,8 +325,35 @@ export const PayoutsListPage = (): ReactElement => {
 					>
 						<RefreshCw aria-hidden="true" />
 					</Button>
+					<ColumnsMenu
+						columns={PAYOUT_COLUMNS}
+						value={search.columns}
+						onChange={(columns) => setSearch({ columns })}
+					/>
 				</div>
 			</div>
+
+			{search.customer !== undefined && customerLabel !== null ? (
+				<div className="domain-chip-group domain-chip-group--filter">
+					<Badge
+						variant="outline"
+						className="domain-chip"
+						title={search.customer}
+					>
+						<span className="domain-chip__value domain-chip__value--name">
+							customer <span translate="no">{customerLabel}</span>
+						</span>
+					</Badge>
+					<Button
+						variant="ghost"
+						size="icon-xs"
+						aria-label="Clear customer filter"
+						onClick={() => setSearch({ customer: undefined, ...firstPage })}
+					>
+						<X aria-hidden="true" />
+					</Button>
+				</div>
+			) : null}
 
 			<PayoutBalanceStrip />
 
@@ -306,6 +375,7 @@ export const PayoutsListPage = (): ReactElement => {
 					<DomainListTable
 						label="Payouts"
 						columns={PAYOUT_COLUMNS}
+						visibleColumns={search.columns}
 						rows={rows}
 						pending={list.isPending}
 						fetching={list.isFetching}
@@ -315,7 +385,7 @@ export const PayoutsListPage = (): ReactElement => {
 							filtered === null ? (
 								<DomainEmpty
 									title="No payouts yet"
-									body="Each payout lists its amount, status, customer, recipient phone and receipt."
+									body="Each payout lists its amount, status, failure reason, customer, phone and M-PESA receipt."
 								/>
 							) : (
 								<DomainEmpty

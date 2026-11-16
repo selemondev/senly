@@ -1,5 +1,4 @@
 import { Button } from "@senly/ui/button";
-import { Card } from "@senly/ui/card";
 import { Field as FormField, FieldError, FieldLabel } from "@senly/ui/field";
 import {
 	Sheet,
@@ -22,16 +21,21 @@ import type {
 	BillingInterval,
 	PriceSummary,
 	PricingModel,
-	ProductDetail,
 } from "../../../../src/lanes/domain/contract";
+import type { RelatedRow } from "../../../../src/lanes/domain/related/contract";
+import { CountCell } from "../../components/cells";
 import {
 	DetailActions,
 	runMenuMutation,
 } from "../../components/detail-actions";
 import type { MenuMutation } from "../../components/detail-actions";
-import { Field, FieldGrid, timeValue } from "../../components/detail-fields";
+import { Field, FieldGrid } from "../../components/detail-fields";
 import {
-	CreatedStamp,
+	KeyFacts,
+	MetadataCard,
+	RawDataCard,
+} from "../../components/detail-layout";
+import {
 	DetailBackLink,
 	DetailError,
 	DetailHeader,
@@ -40,17 +44,19 @@ import {
 } from "../../components/detail-page";
 import type { SkeletonCard } from "../../components/detail-page";
 import type { DomainColumn } from "../../components/domain-columns";
-import { JsonCard } from "../../components/json-card";
-import { RelatedCard, TimelineCard } from "../../components/related-cards";
+import {
+	openInDatabaseMenuItem,
+	useOpenInDatabaseAction,
+} from "../../components/open-in-database";
+import { EVENT_TABLE_COLUMNS } from "../../components/related-cards";
+import { withIdColumn, withSortKeys } from "../../components/related-columns";
+import type { RelatedColumn } from "../../components/related-columns";
+import { RelatedPagedTable } from "../../components/related-table";
 import { SheetError } from "../../components/sheet-error";
 import { StatusBadge, StatusCell } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { useWriteDialog } from "../../components/use-write-dialog";
-import {
-	disabledActionLabel,
-	physicalId,
-	READ_ONLY_REASON,
-} from "../../lib/detail-copy";
+import { disabledActionLabel, READ_ONLY_REASON } from "../../lib/detail-copy";
 import { explainDomainError } from "../../lib/domain-errors";
 import { formatMoney, shortId } from "../../lib/domain-format";
 import {
@@ -67,9 +73,9 @@ import { BenefitPicker } from "../benefits/benefit-picker";
 import { BenefitStateBadge, benefitTypeLabel } from "../benefits/state";
 import { useDomainClient } from "../customers/client";
 import { DiscardGuard } from "../customers/write";
-import { initialEventsSearch } from "../events/search";
 
 import "../domain.css";
+import "./products.css";
 import { duplicatePriceForm } from "../prices/price-form";
 import type { PriceFormValues } from "../prices/price-form";
 import { priceStatus, PriceStatusBadge } from "../prices/status";
@@ -88,6 +94,10 @@ import {
 import { productDeleteBlock } from "./write-form";
 
 const route = getRouteApi("/products/$id");
+
+const TABLE = "products";
+
+const COUNT = new Intl.NumberFormat("en-US");
 
 const EDIT_HOTKEY: RawHotkey = { key: "E" };
 const CREATE_PRICE_HOTKEY: RawHotkey = { key: "P" };
@@ -155,11 +165,67 @@ const SKELETON: ReadonlyArray<SkeletonCard> = [
 	{ kind: "fields", title: "Details", count: 8 },
 	{ kind: "table", title: "Prices", rows: 3 },
 	{ kind: "table", title: "Benefits", rows: 2 },
-	{ kind: "table", title: "Timeline", rows: 3 },
+	{ kind: "table", title: "Events", rows: 3 },
 	{ kind: "json", title: "Metadata" },
 ];
 
-type ProductBenefit = ProductDetail["benefits"][number];
+type BenefitRow = RelatedRow<"products.benefits">;
+
+const BENEFIT_COLUMNS = withIdColumn(
+	withSortKeys<BenefitRow>(
+		[
+			{
+				id: "name",
+				header: "Name",
+				kind: "text",
+				priority: 1,
+				required: true,
+				cell: (benefit) => (
+					<Link
+						to="/benefits/$id"
+						params={{ id: benefit.id }}
+						className="domain-row-link"
+						title={`Open ${benefit.id}`}
+					>
+						{benefit.name}
+					</Link>
+				),
+			},
+			{
+				id: "type",
+				header: "Type",
+				kind: "text",
+				priority: 2,
+				className: "domain-cell--muted",
+				cell: (benefit) => benefitTypeLabel(benefit.type),
+			},
+			{
+				id: "status",
+				header: "Status",
+				kind: "status",
+				priority: 1,
+				cell: (benefit) => <BenefitStateBadge state={benefit.state} />,
+			},
+			{
+				id: "granted",
+				header: "Granted",
+				kind: "count",
+				priority: 3,
+				hiddenByDefault: true,
+				cell: (benefit) => <CountCell value={benefit.grantedCount} />,
+			},
+			{
+				id: "created",
+				header: "Created",
+				kind: "datetime",
+				priority: 3,
+				cell: (benefit) => <TimeCell iso={benefit.createdAt} />,
+			},
+		],
+		{ name: "name", created: "created" },
+	),
+	(benefit) => benefit.id,
+);
 
 const benefitColumns = ({
 	readOnly,
@@ -168,39 +234,9 @@ const benefitColumns = ({
 }: {
 	readOnly: boolean;
 	detachingId: string | null;
-	onDetach: (benefit: ProductBenefit) => void;
-}): ReadonlyArray<DomainColumn<ProductBenefit>> => [
-	{
-		id: "name",
-		header: "Name",
-		kind: "text",
-		priority: 1,
-		cell: (benefit) => (
-			<Link
-				to="/benefits/$id"
-				params={{ id: benefit.id }}
-				className="domain-row-link"
-				title={`Open ${benefit.id}`}
-			>
-				{benefit.name}
-			</Link>
-		),
-	},
-	{
-		id: "type",
-		header: "Type",
-		kind: "text",
-		priority: 2,
-		className: "domain-cell--muted",
-		cell: (benefit) => benefitTypeLabel(benefit.type),
-	},
-	{
-		id: "status",
-		header: "Status",
-		kind: "status",
-		priority: 1,
-		cell: (benefit) => <BenefitStateBadge state={benefit.state} />,
-	},
+	onDetach: (benefit: BenefitRow) => void;
+}): ReadonlyArray<RelatedColumn<BenefitRow>> => [
+	...BENEFIT_COLUMNS,
 	{
 		id: "actions",
 		header: "Actions",
@@ -336,14 +372,13 @@ type PriceRowActions = {
 	onArchive: (price: PriceSummary) => void;
 };
 
-const priceColumns = (
-	defaultPriceId: string | null,
-): ReadonlyArray<DomainColumn<PriceSummary>> => [
+const PRICE_COLUMNS: ReadonlyArray<DomainColumn<PriceSummary>> = [
 	{
 		id: "price",
 		header: "Price",
 		kind: "money",
 		priority: 1,
+		required: true,
 		cell: (price) => (
 			<Link
 				to="/prices/$id"
@@ -379,7 +414,7 @@ const priceColumns = (
 		cell: (price) => (
 			<StatusCell>
 				<PriceStatusBadge price={price} />
-				{price.id === defaultPriceId ? (
+				{price.isDefault ? (
 					<StatusBadge tone="neutral">Default</StatusBadge>
 				) : null}
 			</StatusCell>
@@ -393,6 +428,15 @@ const priceColumns = (
 		cell: (price) => <TimeCell iso={price.createdAt} />,
 	},
 ];
+
+const PRICE_TABLE_COLUMNS = withIdColumn(
+	withSortKeys(PRICE_COLUMNS, {
+		price: "amount",
+		billing: "type",
+		created: "created",
+	}),
+	(price) => price.id,
+);
 
 const priceActionsColumn = ({
 	readOnly,
@@ -452,10 +496,14 @@ export const ProductDetailPage = (): ReactElement => {
 	const detail = useProduct(client, id, !deleted);
 	const unarchive = useUnarchiveProduct(client, id);
 	const heading = useRef<HTMLHeadingElement>(null);
+	useOpenInDatabaseAction({
+		table: TABLE,
+		id,
+		enabled: detail.error === null && detail.data !== undefined,
+	});
 	const [editing, setEditing] = useState(false);
 	const [archiving, setArchiving] = useState(false);
 	const [removing, setRemoving] = useState(false);
-	const [showArchived, setShowArchived] = useState(false);
 	const [attachingBenefit, setAttachingBenefit] = useState(false);
 	const detach = useDetachBenefitProduct(client);
 	const reattach = useAttachBenefitProduct(client, "caller");
@@ -594,10 +642,9 @@ export const ProductDetailPage = (): ReactElement => {
 			}),
 		[handshake.readOnly, readingId, readFullPrice],
 	);
-	const defaultPriceId = detail.data?.product.defaultPrice?.id ?? null;
 	const columns = useMemo(
-		() => [...priceColumns(defaultPriceId), actionsColumn],
-		[defaultPriceId, actionsColumn],
+		() => [...PRICE_TABLE_COLUMNS, actionsColumn],
+		[actionsColumn],
 	);
 	const detachingId = detach.isPending
 		? (detach.variables?.benefitId ?? null)
@@ -672,16 +719,14 @@ export const ProductDetailPage = (): ReactElement => {
 		return <DetailSkeleton back={back} cards={SKELETON} />;
 	}
 
-	const {
-		product,
-		prices,
-		archivedPrices,
-		archivedPriceCount,
-		events,
-		benefits,
-	} = detail.data;
+	const { product, prices, benefits, subscriptionCount } = detail.data;
+	const hasListing =
+		product.url !== null ||
+		product.marketingFeatures.length > 0 ||
+		product.images.length > 0 ||
+		product.shippable !== null ||
+		product.packageDimensions !== null;
 	const deleteBlock = productDeleteBlock(product, prices);
-	const rows = showArchived ? [...prices, ...archivedPrices] : prices;
 	const good = product.type === "good";
 	const landingPartial =
 		landing.pricePartial === undefined
@@ -725,12 +770,14 @@ export const ProductDetailPage = (): ReactElement => {
 				back={back}
 				headingRef={heading}
 				title={product.name}
+				recordType="Product"
 				status={
 					<StatusBadge tone={product.active ? "positive" : "neutral"}>
 						{product.active ? "Active" : "Archived"}
 					</StatusBadge>
 				}
-				meta={[<CreatedStamp key="created" iso={product.createdAt} />]}
+				createdAt={product.createdAt}
+				updatedAt={product.updatedAt}
 				id={product.id}
 				idSubject="product ID"
 				actions={
@@ -767,6 +814,7 @@ export const ProductDetailPage = (): ReactElement => {
 										},
 									]
 								: []),
+							openInDatabaseMenuItem({ table: TABLE, id: product.id }),
 							{
 								id: "delete",
 								label: "Delete product…",
@@ -792,139 +840,126 @@ export const ProductDetailPage = (): ReactElement => {
 				/>
 			)}
 
-			<Card className="domain-card">
-				<h2 className="domain-card__title">Details</h2>
-				<FieldGrid>
-					<Field label="Description" value={product.description} />
-					<Field
-						label="Type"
-						value={product.type === null ? null : good ? "Good" : "Service"}
-					/>
-					<Field
-						label="URL"
-						truncate
-						title={product.url ?? undefined}
-						value={
-							product.url === null ? null : (
-								<a
-									className="domain-field__link"
-									href={product.url}
-									target="_blank"
-									rel="noreferrer"
-								>
-									{product.url}
-								</a>
-							)
-						}
-					/>
-					{good ? (
-						<>
-							<Field
-								label="Shippable"
-								value={
-									product.shippable === null
-										? null
-										: product.shippable
-											? "Yes"
-											: "No"
-								}
-							/>
-							<Field
-								label="Package dimensions"
-								value={
-									product.packageDimensions === null
-										? null
-										: `Height ${product.packageDimensions.height}, length ${product.packageDimensions.length}, width ${product.packageDimensions.width}, weight ${product.packageDimensions.weight}`
-								}
-							/>
-						</>
-					) : null}
-					<Field
-						label="VAT rate"
-						value={
+			<KeyFacts
+				facts={[
+					{ label: "Description", value: product.description },
+					{
+						label: "Type",
+						value: product.type === null ? null : good ? "Good" : "Service",
+					},
+					{
+						label: "Subscriptions",
+						value: COUNT.format(subscriptionCount),
+					},
+					{
+						label: "VAT rate",
+						value:
 							product.tax === null || product.tax === 0
 								? "None"
-								: `${product.tax}%`
-						}
-					/>
-					<Field label="Updated" value={timeValue(product.updatedAt)} />
-					<Field
-						label="Marketing features"
-						value={
-							product.marketingFeatures.length === 0 ? null : (
-								<ul className="domain-field__list">
-									{product.marketingFeatures.map((feature, index) => (
-										<li key={index}>{feature.name}</li>
-									))}
-								</ul>
-							)
-						}
-					/>
-					<Field
-						label="Images"
-						value={
-							product.images.length === 0 ? null : (
-								<ul className="domain-field__list">
-									{product.images.map((image) => (
-										<li key={image} className="domain-field__value--truncate">
-											<a
-												className="domain-field__link"
-												href={image}
-												title={image}
-												target="_blank"
-												rel="noreferrer"
-											>
-												{image}
-											</a>
-										</li>
-									))}
-								</ul>
-							)
-						}
-					/>
-				</FieldGrid>
-			</Card>
+								: `${product.tax}%`,
+					},
+				]}
+			>
+				<details className="product-extras" open={hasListing}>
+					<summary className="product-extras__summary">
+						{hasListing
+							? "Listing and shipping"
+							: "Listing and shipping (empty)"}
+					</summary>
+					<FieldGrid>
+						<Field
+							label="URL"
+							truncate
+							title={product.url ?? undefined}
+							value={
+								product.url === null ? null : (
+									<a
+										className="domain-field__link"
+										href={product.url}
+										target="_blank"
+										rel="noreferrer"
+									>
+										{product.url}
+									</a>
+								)
+							}
+						/>
+						{good ? (
+							<>
+								<Field
+									label="Shippable"
+									value={
+										product.shippable === null
+											? null
+											: product.shippable
+												? "Yes"
+												: "No"
+									}
+								/>
+								<Field
+									label="Package dimensions"
+									value={
+										product.packageDimensions === null
+											? null
+											: `Height ${product.packageDimensions.height}, length ${product.packageDimensions.length}, width ${product.packageDimensions.width}, weight ${product.packageDimensions.weight}`
+									}
+								/>
+							</>
+						) : null}
+						<Field
+							label="Marketing features"
+							value={
+								product.marketingFeatures.length === 0 ? null : (
+									<ul className="domain-field__list">
+										{product.marketingFeatures.map((feature, index) => (
+											<li key={index}>{feature.name}</li>
+										))}
+									</ul>
+								)
+							}
+						/>
+						<Field
+							label="Images"
+							value={
+								product.images.length === 0 ? null : (
+									<ul className="domain-field__list">
+										{product.images.map((image) => (
+											<li key={image} className="domain-field__value--truncate">
+												<a
+													className="domain-field__link"
+													href={image}
+													title={image}
+													target="_blank"
+													rel="noreferrer"
+												>
+													{image}
+												</a>
+											</li>
+										))}
+									</ul>
+								)
+							}
+						/>
+					</FieldGrid>
+				</details>
+			</KeyFacts>
 
-			<RelatedCard
+			<RelatedPagedTable
+				relation="products.prices"
+				parentId={product.id}
 				title="Prices"
+				noun="prices"
 				columns={columns}
-				rows={rows}
-				empty={
-					archivedPriceCount === 0
-						? "No prices on this product yet."
-						: "Every price on this product is archived."
-				}
 				actions={createPriceButton}
 				stickyLastColumn
-				footer={
-					archivedPriceCount === 0 ? null : (
-						<>
-							{showArchived && archivedPriceCount > archivedPrices.length ? (
-								<p className="domain-related__cap">
-									{`Showing the newest ${archivedPrices.length} of ${archivedPriceCount} archived prices.`}
-								</p>
-							) : null}
-							<Button
-								variant="ghost"
-								size="sm"
-								className="domain-card__toggle"
-								aria-expanded={showArchived}
-								onClick={() => setShowArchived(!showArchived)}
-							>
-								{showArchived
-									? `Hide archived (${archivedPriceCount})`
-									: `Show archived (${archivedPriceCount})`}
-							</Button>
-						</>
-					)
-				}
 			/>
 
-			<RelatedCard
+			<RelatedPagedTable
+				relation="products.benefits"
+				parentId={product.id}
 				title="Benefits"
+				noun="benefits"
 				columns={benefitTableColumns}
-				rows={benefits}
-				empty="No benefits on this product yet."
 				stickyLastColumn
 				actions={
 					<div ref={benefitActions}>
@@ -944,29 +979,17 @@ export const ProductDetailPage = (): ReactElement => {
 				}
 			/>
 
-			<TimelineCard
-				events={events}
-				record="product"
-				viewAll={
-					<Link
-						to="/events"
-						search={{
-							...initialEventsSearch,
-							objectType: "product",
-							objectId: physicalId(product.id),
-						}}
-						className="domain-field__link"
-						aria-label="View all timeline events"
-					>
-						View all
-					</Link>
-				}
+			<RelatedPagedTable
+				relation="products.events"
+				parentId={product.id}
+				title="Events"
+				noun="events"
+				columns={EVENT_TABLE_COLUMNS}
 			/>
 
-			<JsonCard
-				title="Metadata"
-				sections={[{ label: "Metadata", value: product.metadata }]}
-			/>
+			<MetadataCard metadata={product.metadata} />
+
+			<RawDataCard table={TABLE} id={product.id} record={product} />
 
 			<ProductEditDialog
 				product={product}

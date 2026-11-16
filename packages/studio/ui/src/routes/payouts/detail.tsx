@@ -6,10 +6,19 @@ import { useRef, useState } from "react";
 import type { ReactElement } from "react";
 
 import { DetailActions } from "../../components/detail-actions";
-import type { DetailAction } from "../../components/detail-actions";
-import { Field, FieldGrid, timeValue } from "../../components/detail-fields";
+import type {
+	DetailAction,
+	DetailMenuItem,
+} from "../../components/detail-actions";
+import { Field, FieldGrid } from "../../components/detail-fields";
 import {
-	CreatedStamp,
+	ActivityCard,
+	AttentionBanner,
+	KeyFacts,
+	MetadataCard,
+	RawDataCard,
+} from "../../components/detail-layout";
+import {
 	DetailBackLink,
 	DetailError,
 	DetailHeader,
@@ -18,27 +27,40 @@ import {
 	DetailStamp,
 } from "../../components/detail-page";
 import type { SkeletonCard } from "../../components/detail-page";
-import type { DomainColumn } from "../../components/domain-columns";
-import { JsonCard } from "../../components/json-card";
+import {
+	openInDatabaseMenuItem,
+	useOpenInDatabaseAction,
+} from "../../components/open-in-database";
 import { PaymentErrorFields } from "../../components/payment-error";
-import { RelatedCard } from "../../components/related-cards";
+import { RelatedPagedTable } from "../../components/related-table";
 import { StatusBadge } from "../../components/status-badge";
-import { TimeCell } from "../../components/time-cell";
+import { darajaResultMeaning } from "../../lib/daraja-results";
+import { callbackActivityRow } from "../../lib/detail-activity";
+import type { ActivityRow } from "../../lib/detail-activity";
 import { READ_ONLY_REASON } from "../../lib/detail-copy";
+import { DETAIL_LABELS } from "../../lib/detail-vocabulary";
 import { formatMoney, shortId } from "../../lib/domain-format";
 import { usePayout } from "../../lib/queries";
 import { useConnection } from "../../shell/connection";
+import {
+	CALLBACK_FILTER_LABELS,
+	CALLBACK_TABLE_COLUMNS,
+} from "../callbacks/related-columns";
+import {
+	CALLBACK_KIND_LABELS,
+	CALLBACK_OUTCOME_LABELS,
+	CALLBACK_OUTCOME_TONES,
+} from "../callbacks/search";
 import { useDomainClient } from "../customers/client";
 import {
 	cancelDisabledReason,
 	PAYOUT_STATUS_LABELS,
 	PAYOUT_STATUS_TONES,
 	payoutAmount,
-	payoutNoticeCopy,
+	payoutNoticeTitle,
 	payoutTimeline,
 	processDisabledReason,
 } from "./format";
-import type { PayoutTimelineEntry } from "./format";
 import { initialPayoutsSearch } from "./search";
 import { PayoutCancelDialog, PayoutProcessDialog } from "./write";
 
@@ -48,26 +70,13 @@ const route = getRouteApi("/payouts/$id");
 
 const SECTION = "Payouts";
 
+const TABLE = "payouts";
+
 const SKELETON: ReadonlyArray<SkeletonCard> = [
 	{ kind: "fields", title: "Details", count: 8 },
-	{ kind: "table", title: "Timeline", rows: 2 },
-];
-
-const TIMELINE_COLUMNS: ReadonlyArray<DomainColumn<PayoutTimelineEntry>> = [
-	{
-		id: "event",
-		header: "Event",
-		kind: "text",
-		priority: 1,
-		cell: (entry) => entry.label,
-	},
-	{
-		id: "time",
-		header: "Time",
-		kind: "datetime",
-		priority: 1,
-		cell: (entry) => <TimeCell iso={entry.iso} />,
-	},
+	{ kind: "table", title: "Callbacks", rows: 1 },
+	{ kind: "table", title: "Activity", rows: 2 },
+	{ kind: "json", title: "Raw data" },
 ];
 
 export const PayoutDetailPage = (): ReactElement => {
@@ -78,6 +87,11 @@ export const PayoutDetailPage = (): ReactElement => {
 	const [processing, setProcessing] = useState(false);
 	const [canceling, setCanceling] = useState(false);
 	const heading = useRef<HTMLHeadingElement>(null);
+	useOpenInDatabaseAction({
+		table: TABLE,
+		id,
+		enabled: detail.error === null && detail.data !== undefined,
+	});
 	const back = (
 		<DetailBackLink to="/payouts" search={initialPayoutsSearch}>
 			{SECTION}
@@ -98,7 +112,7 @@ export const PayoutDetailPage = (): ReactElement => {
 		return <DetailSkeleton back={back} cards={SKELETON} />;
 	}
 
-	const { payout } = detail.data;
+	const { payout, callbacks } = detail.data;
 	const amount = payoutAmount(payout);
 	const readOnly = handshake.readOnly ? READ_ONLY_REASON : null;
 	const processReason = processDisabledReason(payout.status);
@@ -110,19 +124,38 @@ export const PayoutDetailPage = (): ReactElement => {
 		disabledReason: readOnly ?? processReason,
 		onSelect: () => setProcessing(true),
 	};
-	const cancel: DetailAction = {
+	const cancel: DetailMenuItem = {
 		id: "cancel",
-		label: "Cancel payout",
+		label: "Cancel payout…",
+		destructive: true,
 		disabledReason: readOnly ?? cancelReason,
 		onSelect: () => setCanceling(true),
 	};
 	const customerLabel = payout.customerName ?? shortId(payout.customerId);
+	const resultCallback = callbacks.find(
+		(callback) =>
+			callback.kind === "b2c_result" && callback.resultCode !== null,
+	);
+	const resultCode = resultCallback?.resultCode ?? payout.providerCode;
+	const resultSentence = darajaResultMeaning("b2c", resultCode);
+	const failed = payout.status === "FAILED";
+	const reason = failed
+		? (resultSentence ?? payout.failureMessage ?? "No reason was recorded.")
+		: null;
+
+	const timelineRows: ActivityRow[] = payoutTimeline(payout).map((entry) => ({
+		id: entry.id,
+		kind: "timeline",
+		at: entry.iso,
+		title: `Payout ${entry.label.toLowerCase()}`,
+	}));
 
 	return (
 		<DetailPage title={amount} section={SECTION}>
 			<DetailHeader
 				back={back}
 				headingRef={heading}
+				recordType="Payout"
 				title={amount}
 				kind="money"
 				status={
@@ -139,53 +172,76 @@ export const PayoutDetailPage = (): ReactElement => {
 					<DetailStamp key="phone">
 						<span translate="no">{payout.phoneNumber}</span>
 					</DetailStamp>,
-					<CreatedStamp key="created" iso={payout.createdAt} />,
 				]}
+				createdAt={payout.createdAt}
+				updatedAt={payout.updatedAt}
+				testClock={
+					payout.testClockId === null ? null : { id: payout.testClockId }
+				}
 				id={payout.id}
 				idSubject="payout ID"
 				actions={
 					<DetailActions
 						menuLabel="More payout actions"
 						primary={process}
-						secondary={[cancel]}
+						menu={[cancel, openInDatabaseMenuItem({ table: TABLE, id })]}
 					/>
 				}
 			/>
+
+			{failed ? (
+				<AttentionBanner title="Payout failed">{reason}</AttentionBanner>
+			) : null}
 
 			{payout.notices.length === 0 ? null : (
 				<div className="payout-notices">
 					{payout.notices.map((notice) => (
 						<Alert key={notice.kind} variant="warning" role="note">
 							<TriangleAlert aria-hidden="true" />
-							<AlertTitle>{payoutNoticeCopy(notice).title}</AlertTitle>
-							<AlertDescription className="payout-notice__body">
-								{payoutNoticeCopy(notice).body}
-								{notice.reason === null ? null : (
-									<>
-										{" Reason: "}
-										<code translate="no">{notice.reason}</code>
-									</>
-								)}
-							</AlertDescription>
+							<AlertTitle>{payoutNoticeTitle(notice)}</AlertTitle>
+							{notice.reason === null ? null : (
+								<AlertDescription>
+									{"Reason: "}
+									<code translate="no">{notice.reason}</code>
+								</AlertDescription>
+							)}
 						</Alert>
 					))}
 				</div>
 			)}
 
-			{payout.error === null || payout.status === "SUCCEEDED" ? null : (
+			{(payout.error === null || payout.status === "SUCCEEDED") &&
+			resultCode === null ? null : (
 				<Card className="domain-card">
-					<h2 className="domain-card__title">Failure reason</h2>
-					<PaymentErrorFields error={payout.error} />
+					<h2 className="domain-card__title">Outcome</h2>
+					<FieldGrid>
+						<Field
+							label={DETAIL_LABELS.mpesaResult}
+							hideWhenNull
+							value={
+								resultCode === null ? null : (
+									<>
+										<code translate="no">{resultCode}</code>
+										{resultSentence === null ? null : (
+											<span className="domain-note">{resultSentence}</span>
+										)}
+									</>
+								)
+							}
+						/>
+					</FieldGrid>
+					{payout.error === null || payout.status === "SUCCEEDED" ? null : (
+						<PaymentErrorFields error={payout.error} />
+					)}
 				</Card>
 			)}
 
-			<Card className="domain-card">
-				<h2 className="domain-card__title">Details</h2>
-				<FieldGrid>
-					<Field
-						label="Customer"
-						mono={payout.customerName === null}
-						value={
+			<KeyFacts
+				facts={[
+					{
+						label: "Customer",
+						mono: payout.customerName === null,
+						value: (
 							<Link
 								className="domain-field__link"
 								to="/customers/$id"
@@ -194,74 +250,84 @@ export const PayoutDetailPage = (): ReactElement => {
 							>
 								{customerLabel}
 							</Link>
-						}
-					/>
-					<Field label="Recipient phone" mono value={payout.phoneNumber} />
-					<Field
-						label="Recipient name"
-						value={payout.receiverName}
-						hideWhenNull
-					/>
-					<Field
-						label="Funded from"
-						value={payout.fromBalance ? "Customer balance" : null}
-						hideWhenNull
-					/>
-					<Field
-						label="Receipt"
-						mono
-						value={payout.providerReference}
-						hideWhenNull
-					/>
-					<Field
-						label="Fee"
-						value={
+						),
+					},
+					{ label: DETAIL_LABELS.phone, mono: true, value: payout.phoneNumber },
+					{
+						label: "Recipient name",
+						value: payout.receiverName,
+						hideWhenNull: true,
+					},
+					{
+						label: "Funded from",
+						value: payout.fromBalance ? "Customer balance" : null,
+						hideWhenNull: true,
+					},
+					{
+						label: DETAIL_LABELS.mpesaReceipt,
+						mono: true,
+						value: payout.providerReference,
+						hideWhenNull: true,
+					},
+					{
+						label: "Fee",
+						value:
 							payout.fee === null
 								? null
-								: formatMoney(payout.fee, payout.currency)
-						}
-						hideWhenNull
-					/>
-					<Field
-						label="Description"
-						span="full"
-						value={payout.description}
-						hideWhenNull
-					/>
-					<Field
-						label="Originator conversation ID"
-						mono
-						value={payout.originatorConversationId}
-					/>
-					<Field
-						label="Conversation ID"
-						mono
-						value={payout.conversationId}
-						hideWhenNull
-					/>
-					<Field
-						label="Test clock"
-						mono
-						value={payout.testClockId}
-						hideWhenNull
-					/>
-					<Field label="Updated" value={timeValue(payout.updatedAt)} />
-				</FieldGrid>
-			</Card>
-
-			<RelatedCard
-				title="Timeline"
-				columns={TIMELINE_COLUMNS}
-				rows={payoutTimeline(payout)}
-				empty="No events recorded for this payout."
+								: formatMoney(payout.fee, payout.currency),
+						hideWhenNull: true,
+					},
+					{
+						label: "Description",
+						value: payout.description,
+						hideWhenNull: true,
+					},
+					{
+						label: "Originator conversation ID",
+						mono: true,
+						value: payout.originatorConversationId,
+					},
+					{
+						label: "Conversation ID",
+						mono: true,
+						value: payout.conversationId,
+						hideWhenNull: true,
+					},
+				]}
 			/>
 
-			<JsonCard
-				title="Raw data"
-				sections={[
-					{ label: "Provider metadata", value: payout.providerMetadata },
-					{ label: "Metadata", value: payout.metadata },
+			<RelatedPagedTable
+				relation="payouts.callbacks"
+				parentId={payout.id}
+				title="Callbacks"
+				noun="callbacks"
+				columns={CALLBACK_TABLE_COLUMNS}
+				filterLabels={CALLBACK_FILTER_LABELS}
+			/>
+
+			<ActivityCard
+				record="payout"
+				rows={[
+					...timelineRows,
+					...callbacks.map((callback) =>
+						callbackActivityRow(
+							callback,
+							`${CALLBACK_KIND_LABELS[callback.kind]} callback`,
+							{
+								label: CALLBACK_OUTCOME_LABELS[callback.outcome],
+								tone: CALLBACK_OUTCOME_TONES[callback.outcome],
+							},
+						),
+					),
 				]}
+			/>
+
+			<MetadataCard metadata={payout.metadata} />
+
+			<RawDataCard
+				table={TABLE}
+				id={payout.id}
+				record={{ providerMetadata: payout.providerMetadata }}
 			/>
 
 			{processReason === null ? (

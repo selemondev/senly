@@ -428,6 +428,11 @@ describe.skipIf(skip !== null)(
 				invoiceNumber: "INV-RCPT-0001",
 				paymentIntentId: `pi_${INTENT_PAID}`,
 				transactionId: `txn_${TXN}`,
+				customerId: expect.stringMatching(/^cus_/),
+				customerName: "Ada Lovelace",
+				matchReason: null,
+				unappliedAmount: 0,
+				callbackId: null,
 				receivedAt: recordedAt(0).toISOString(),
 				createdAt: receiptAt(0).toISOString(),
 			});
@@ -441,6 +446,9 @@ describe.skipIf(skip !== null)(
 			expect(nameless?.invoiceNumber).toBeNull();
 			expect(nameless?.paymentIntentId).toBeNull();
 			expect(nameless?.transactionId).toBeNull();
+			expect(nameless?.customerId).toBeNull();
+			expect(nameless?.matchReason).toBe("unknown_account");
+			expect(nameless?.unappliedAmount).toBe(nameless?.amount);
 
 			const masked = page.data.find((row) => row.id === uuid("7001"));
 			expect(masked?.payerPhone).toBe("254712***678");

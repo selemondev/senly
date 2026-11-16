@@ -126,6 +126,7 @@ import {
 	toCustomerSummary,
 	toDiscountSummary,
 	toEndpointFull,
+	benefitConfiguration,
 	toInvoiceLine,
 	toInvoiceSummary,
 	toMeterSummary,
@@ -170,6 +171,7 @@ export type DomainWriteCallables = {
 	creditNotes?: {
 		create: DomainWriteCallable;
 		void: DomainWriteCallable;
+		pdf?: DomainWriteCallable;
 	};
 	payouts?: {
 		create: DomainWriteCallable;
@@ -182,6 +184,7 @@ export type DomainWriteCallables = {
 		update: DomainWriteCallable;
 		rotateSecret?: DomainWriteCallable;
 		retrieveSecret?: DomainWriteCallable;
+		test?: DomainWriteCallable;
 	};
 	webhookDeliveries: {
 		replay: DomainWriteCallable;
@@ -1090,6 +1093,26 @@ const deliveryFrom = (value: unknown): DeliverySummary => {
 	};
 };
 
+export const sendWebhookEndpointTest = async (
+	api: DomainWriteCallables,
+	endpointId: string,
+): Promise<DeliverySummary> => {
+	assertWebhookEndpointId(endpointId);
+	try {
+		return deliveryFrom(
+			await webhookEndpointCallable(
+				api,
+				"test",
+			)({ params: { id: endpointId } }),
+		);
+	} catch (error) {
+		throw recodeNotFound(
+			toDomainError(error, "write_failed"),
+			"unknown_webhook_endpoint",
+		);
+	}
+};
+
 export const retryWebhookDelivery = async (
 	api: DomainWriteCallables,
 	deliveryId: string,
@@ -1127,13 +1150,13 @@ const endpointFrom = (value: unknown): SdkWebhookEndpoint => {
 
 const webhookEndpointCallable = (
 	api: DomainWriteCallables,
-	name: "update" | "rotateSecret" | "retrieveSecret",
+	name: "update" | "rotateSecret" | "retrieveSecret" | "test",
 ): DomainWriteCallable => {
 	const call = api.webhooks?.[name];
 	if (call === undefined) {
 		throw new StudioDomainError(
 			"invalid_input",
-			"This app's @senly/core is too old to manage webhook signing secrets. Upgrade @senly/core.",
+			"This app's @senly/core is too old for this webhook action. Upgrade @senly/core.",
 		);
 	}
 	return call;
@@ -1793,6 +1816,8 @@ const benefitDetailFromAnswer = (answer: unknown): BenefitDetail | null => {
 			description: benefit.description,
 			productCount: 0,
 			grantedCount: 0,
+			revokedCount: 0,
+			configuration: benefitConfiguration(benefit.type, benefit.properties),
 			createdAt: isoFromUnix(benefit.created_at),
 			properties: benefit.properties ?? {},
 			metadata: benefit.metadata ?? null,
@@ -2103,6 +2128,31 @@ export const markInvoiceUncollectible = (
 
 const PDF_FILENAME = /filename="([^"]+)"/;
 
+const pdfFileFrom = async (
+	answer: unknown,
+	noun: string,
+): Promise<DomainFile> => {
+	const filename =
+		answer instanceof Response
+			? PDF_FILENAME.exec(answer.headers.get("content-disposition") ?? "")?.[1]
+			: undefined;
+	if (
+		!(answer instanceof Response) ||
+		answer.headers.get("content-type") !== "application/pdf" ||
+		filename === undefined
+	) {
+		throw new StudioDomainError(
+			"domain_unavailable",
+			`the instance answered ${noun} PDF read with something that is not a PDF.`,
+		);
+	}
+	return new DomainFile(
+		new Uint8Array(await answer.arrayBuffer()),
+		"application/pdf",
+		filename,
+	);
+};
+
 export const invoicePdf = async (
 	api: DomainWriteCallables,
 	invoiceId: string,
@@ -2121,25 +2171,33 @@ export const invoicePdf = async (
 	} catch (error) {
 		throw toInvoiceDomainError(error);
 	}
-	const filename =
-		answer instanceof Response
-			? PDF_FILENAME.exec(answer.headers.get("content-disposition") ?? "")?.[1]
-			: undefined;
-	if (
-		!(answer instanceof Response) ||
-		answer.headers.get("content-type") !== "application/pdf" ||
-		filename === undefined
-	) {
+	return pdfFileFrom(answer, "an invoice");
+};
+
+export const creditNotePdf = async (
+	api: DomainWriteCallables,
+	creditNoteId: string,
+): Promise<DomainFile> => {
+	if (!creditNoteIdSchema.safeParse(creditNoteId).success) {
 		throw new StudioDomainError(
-			"domain_unavailable",
-			"the instance answered an invoice PDF read with something that is not a PDF.",
+			"unknown_credit_note",
+			`"${creditNoteId}" is not a credit note id.`,
 		);
 	}
-	return new DomainFile(
-		new Uint8Array(await answer.arrayBuffer()),
-		"application/pdf",
-		filename,
-	);
+	const pdf = api.creditNotes?.pdf;
+	if (pdf === undefined) {
+		throw new StudioDomainError(
+			"domain_unavailable",
+			"This app's @senly/core is too old to render credit note PDFs. Upgrade @senly/core.",
+		);
+	}
+	let answer: unknown;
+	try {
+		answer = await pdf({ params: { id: creditNoteId } });
+	} catch (error) {
+		throw toCreditNoteDomainError(error);
+	}
+	return pdfFileFrom(answer, "a credit note");
 };
 
 export const createInvoiceLine = async (

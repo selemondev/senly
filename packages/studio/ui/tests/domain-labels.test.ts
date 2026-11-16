@@ -16,9 +16,9 @@ describe("sentenceCase", () => {
 });
 
 describe("providerLabel", () => {
-	it("names M-Pesa and falls back to sentence case for an unknown provider", () => {
-		expect(providerLabel("DARAJA")).toBe("M-Pesa (Daraja)");
-		expect(providerLabel("daraja")).toBe("M-Pesa (Daraja)");
+	it("names Daraja and falls back to sentence case for an unknown provider", () => {
+		expect(providerLabel("DARAJA")).toBe("Daraja");
+		expect(providerLabel("daraja")).toBe("Daraja");
 		expect(providerLabel("CARD_GATEWAY")).toBe("Card gateway");
 	});
 });

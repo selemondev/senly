@@ -13,9 +13,10 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@senly/ui/select";
+import { Tabs, TabsList, TabsTrigger } from "@senly/ui/tabs";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { RefreshCw, Search, X } from "lucide-react";
-import { useMemo, useRef } from "react";
+import { useMemo, useRef, useState } from "react";
 import type { ReactElement } from "react";
 
 import {
@@ -23,9 +24,18 @@ import {
 	providerCallbackOutcomeSchema,
 } from "../../../../src/lanes/domain/contract";
 import type {
+	ProviderCallbackListRow,
+	ProviderCallbackObjectType,
 	ProviderCallbackOutcome,
-	ProviderCallbackSummary,
 } from "../../../../src/lanes/domain/contract";
+import {
+	EmptyCell,
+	IdCell,
+	LinkedRecordCell,
+	MoneyCell,
+	TextCell,
+} from "../../components/cells";
+import { ColumnsMenu } from "../../components/columns-menu";
 import { idColumn } from "../../components/domain-columns";
 import type { DomainColumn } from "../../components/domain-columns";
 import {
@@ -33,26 +43,35 @@ import {
 	DomainListTable,
 } from "../../components/domain-list-table";
 import { DomainPager } from "../../components/domain-pager";
+import { JsonCard } from "../../components/json-card";
 import { StatusBadge, StatusCell } from "../../components/status-badge";
-import { TimeCell } from "../../components/time-cell";
+import { StreamTimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
-import { formatMoney, shortId } from "../../lib/domain-format";
+import { jsonText } from "../../lib/detail-copy";
+import { formatDuration, shortId } from "../../lib/domain-format";
 import { providerLabel } from "../../lib/domain-labels";
 import { emptyFilterCopy } from "../../lib/empty-filter-copy";
 import type { ListFilter } from "../../lib/empty-filter-copy";
-import { useProviderCallbackList } from "../../lib/queries";
+import {
+	useProviderCallback,
+	useProviderCallbackList,
+} from "../../lib/queries";
 import { useSearchTerm } from "../../lib/search-term";
 import { useRefresh } from "../../lib/use-refresh";
 import { useDomainClient } from "../customers/client";
 
 import "../domain.css";
+import "./callbacks.css";
 import { DomainErrorPanel } from "../customers/errors";
 import { useListHotkeys } from "../use-list-hotkeys";
 import {
+	CALLBACK_CORRELATION_LABELS,
 	CALLBACK_KIND_LABELS,
 	CALLBACK_OUTCOME_LABELS,
 	CALLBACK_OUTCOME_TONES,
 	callbackQueryFromSearch,
+	callbackResponseOf,
+	mpesaResultOf,
 } from "./search";
 import type { CallbacksSearch } from "./search";
 
@@ -60,21 +79,29 @@ const route = getRouteApi("/callbacks/");
 
 const ALL = "__all";
 
-const SEARCH_LABEL = "reference or receipt number";
+const SEARCH_LABEL = "receipt, CheckoutRequestID or ConversationID";
 
-const SEARCH_PLACEHOLDER = "Reference or receipt number";
+const SEARCH_PLACEHOLDER = "Receipt, CheckoutRequestID or ConversationID";
 
 const KIND_ITEMS: Record<string, string> = {
 	[ALL]: "All kinds",
 	...CALLBACK_KIND_LABELS,
 };
 
-const OUTCOME_ITEMS: Record<string, string> = {
-	[ALL]: "All outcomes",
+const HANDLED_ITEMS: Record<string, string> = {
+	[ALL]: "All handled",
 	...CALLBACK_OUTCOME_LABELS,
 };
 
-const empty = <span className="domain-cell__empty">—</span>;
+const VIEW_ALL = "all";
+const VIEW_UNMATCHED = "unmatched";
+
+const OBJECT_LABELS: Record<ProviderCallbackObjectType, string> = {
+	payment_intent: "Payment intent",
+	receipt: "Receipt",
+	payout: "Payout",
+	refund: "Refund",
+};
 
 export const CallbackOutcomeBadge = ({
 	outcome,
@@ -88,13 +115,52 @@ export const CallbackOutcomeBadge = ({
 	</StatusBadge>
 );
 
-const CALLBACK_COLUMNS: ReadonlyArray<DomainColumn<ProviderCallbackSummary>> = [
-	idColumn((callback) => callback.id),
+const ObjectCell = ({
+	object,
+}: {
+	object: ProviderCallbackListRow["object"];
+}): ReactElement => {
+	if (object === null) return <EmptyCell />;
+	const label = `${OBJECT_LABELS[object.type]} ${shortId(object.id)}`;
+	switch (object.type) {
+		case "payment_intent":
+			return (
+				<LinkedRecordCell
+					link={{ to: "/payment-intents/$id", params: { id: object.id } }}
+					id={object.id}
+					label={label}
+				/>
+			);
+		case "receipt":
+			return (
+				<LinkedRecordCell
+					link={{ to: "/receipts/$id", params: { id: object.id } }}
+					id={object.id}
+					label={label}
+				/>
+			);
+		case "payout":
+			return (
+				<LinkedRecordCell
+					link={{ to: "/payouts/$id", params: { id: object.id } }}
+					id={object.id}
+					label={label}
+				/>
+			);
+		case "refund":
+			return <IdCell value={object.id} subject="refund" />;
+	}
+};
+
+export const CALLBACK_COLUMNS: ReadonlyArray<
+	DomainColumn<ProviderCallbackListRow>
+> = [
 	{
 		id: "received",
 		header: "Received",
 		kind: "datetime",
 		priority: 1,
+		required: true,
 		cell: (callback) => (
 			<Link
 				to="/callbacks/$id"
@@ -102,27 +168,65 @@ const CALLBACK_COLUMNS: ReadonlyArray<DomainColumn<ProviderCallbackSummary>> = [
 				state={{ from: "list" }}
 				className="domain-rows__link"
 			>
-				<TimeCell iso={callback.createdAt} />
+				<StreamTimeCell iso={callback.createdAt} />
 			</Link>
 		),
-	},
-	{
-		id: "provider",
-		header: "Provider",
-		kind: "text",
-		priority: 2,
-		cell: (callback) => providerLabel(callback.provider),
 	},
 	{
 		id: "kind",
 		header: "Kind",
 		kind: "text",
-		priority: 2,
+		priority: 1,
 		cell: (callback) => CALLBACK_KIND_LABELS[callback.kind],
 	},
 	{
 		id: "outcome",
 		header: "Outcome",
+		kind: "status",
+		priority: 1,
+		cell: (callback) => {
+			const result = mpesaResultOf(callback.kind, callback.resultCode);
+			return result === null ? (
+				<EmptyCell />
+			) : (
+				<StatusCell>
+					<StatusBadge
+						tone={result.tone}
+						title={callback.resultDescription ?? undefined}
+					>
+						{result.label}
+					</StatusBadge>
+				</StatusCell>
+			);
+		},
+	},
+	{
+		id: "result",
+		header: "Result",
+		kind: "text",
+		priority: 2,
+		title: (callback) =>
+			[callback.resultCode, callback.resultDescription]
+				.filter((part) => part !== null)
+				.join(" ") || undefined,
+		cell: (callback) =>
+			callback.resultCode === null && callback.resultDescription === null ? (
+				<EmptyCell />
+			) : (
+				<span className="domain-cell__clip">
+					{callback.resultCode === null ? null : (
+						<span translate="no">{callback.resultCode}</span>
+					)}
+					{callback.resultCode !== null && callback.resultDescription !== null
+						? " "
+						: null}
+					{callback.resultDescription}
+				</span>
+			),
+	},
+	{
+		id: "handled",
+		header: "Handled",
 		kind: "status",
 		priority: 1,
 		cell: (callback) => (
@@ -135,16 +239,21 @@ const CALLBACK_COLUMNS: ReadonlyArray<DomainColumn<ProviderCallbackSummary>> = [
 		),
 	},
 	{
-		id: "resultCode",
-		header: "Result code",
-		kind: "id",
+		id: "response",
+		header: "Response",
+		kind: "text",
 		priority: 3,
-		cell: (callback) =>
-			callback.resultCode === null ? (
-				empty
+		cell: (callback) => {
+			const response = callbackResponseOf(callback);
+			return response === null ? (
+				<EmptyCell />
 			) : (
-				<span translate="no">{callback.resultCode}</span>
-			),
+				<span>
+					{response.status}
+					{response.verdict === null ? null : ` · ${response.verdict}`}
+				</span>
+			);
+		},
 	},
 	{
 		id: "amount",
@@ -152,46 +261,126 @@ const CALLBACK_COLUMNS: ReadonlyArray<DomainColumn<ProviderCallbackSummary>> = [
 		kind: "money",
 		priority: 2,
 		cell: (callback) =>
-			callback.amount === null
-				? empty
-				: formatMoney(callback.amount, callback.currency),
-	},
-	{
-		id: "reference",
-		header: "Reference",
-		kind: "id",
-		priority: 3,
-		title: (callback) => callback.providerReference ?? undefined,
-		cell: (callback) =>
-			callback.providerReference === null ? (
-				empty
+			callback.amount === null ? (
+				<EmptyCell />
 			) : (
-				<span className="domain-cell__clip" translate="no">
-					{callback.providerReference}
-				</span>
+				<MoneyCell amount={callback.amount} currency={callback.currency} />
 			),
 	},
 	{
-		id: "paymentIntent",
-		header: "Payment intent",
+		id: "phone",
+		header: "Phone",
 		kind: "id",
 		priority: 3,
-		title: (callback) => callback.paymentIntentId ?? undefined,
+		title: (callback) =>
+			callback.phone === null
+				? undefined
+				: "Stored masked: only the last 3 digits are kept",
+		cell: (callback) => <TextCell value={callback.phone} identifier />,
+	},
+	{
+		id: "object",
+		header: "Object",
+		kind: "id",
+		priority: 2,
+		cell: (callback) => <ObjectCell object={callback.object} />,
+	},
+	{
+		id: "receipt",
+		header: "M-PESA receipt",
+		kind: "id",
+		priority: 2,
+		cell: (callback) => (
+			<IdCell value={callback.receiptNumber} subject="M-PESA receipt" />
+		),
+	},
+	{
+		id: "correlation",
+		header: "Correlation ID",
+		kind: "id",
+		priority: 3,
+		title: (callback) => CALLBACK_CORRELATION_LABELS[callback.kind],
+		cell: (callback) => (
+			<IdCell
+				value={callback.providerReference}
+				subject={CALLBACK_CORRELATION_LABELS[callback.kind]}
+			/>
+		),
+	},
+	{
+		id: "provider",
+		header: "Provider",
+		kind: "text",
+		priority: 3,
+		cell: (callback) => providerLabel(callback.provider),
+	},
+	{
+		id: "duration",
+		header: "Duration",
+		kind: "count",
+		priority: 3,
+		hiddenByDefault: true,
 		cell: (callback) =>
-			callback.paymentIntentId === null ? (
-				empty
+			callback.durationMs === null ? (
+				<EmptyCell />
 			) : (
-				<Link
-					to="/payment-intents/$id"
-					params={{ id: callback.paymentIntentId }}
-					className="domain-row-link"
-					translate="no"
-				>
-					{shortId(callback.paymentIntentId)}
-				</Link>
+				formatDuration(callback.durationMs)
 			),
+	},
+	{
+		...idColumn((callback: ProviderCallbackListRow) => callback.id),
+		priority: 3,
+		hiddenByDefault: true,
 	},
 ];
+
+const CallbackPayload = ({ id }: { id: string }): ReactElement => {
+	const client = useDomainClient();
+	const detail = useProviderCallback(client, id);
+	if (detail.isPending) {
+		return (
+			<p className="domain-related__empty" role="status">
+				Loading payload…
+			</p>
+		);
+	}
+	if (detail.error !== null) {
+		return (
+			<div className="callback-payload">
+				<p className="domain-related__empty">
+					The payload could not be loaded.
+				</p>
+				<Button
+					variant="outline"
+					size="sm"
+					onClick={() => {
+						void detail.refetch();
+					}}
+				>
+					Retry
+				</Button>
+			</div>
+		);
+	}
+	const { headers, body, responseBody } = detail.data;
+	const sections = [
+		{ label: "Body", value: body },
+		{
+			label: "Headers",
+			value: Object.keys(headers).length === 0 ? null : headers,
+		},
+		{ label: "Response", value: responseBody },
+	].filter((section) => jsonText(section.value) !== null);
+	return (
+		<div className="callback-payload">
+			{sections.length === 0 ? (
+				<p className="domain-related__empty">No payload stored.</p>
+			) : (
+				<JsonCard title="Raw payload" sections={sections} />
+			)}
+		</div>
+	);
+};
 
 export const CallbacksListPage = (): ReactElement => {
 	const search = route.useSearch();
@@ -210,6 +399,7 @@ export const CallbacksListPage = (): ReactElement => {
 		setSearch({ q: term.trim() === "" ? undefined : term, ...firstPage }),
 	);
 	const searchInput = useRef<HTMLInputElement>(null);
+	const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
 
 	const committed = (search.q ?? "").trim();
 
@@ -235,7 +425,7 @@ export const CallbacksListPage = (): ReactElement => {
 	if (search.outcome !== undefined) {
 		filters.push({
 			kind: "value",
-			label: "outcome",
+			label: "handled",
 			value: CALLBACK_OUTCOME_LABELS[search.outcome],
 		});
 	}
@@ -265,6 +455,26 @@ export const CallbacksListPage = (): ReactElement => {
 				</div>
 
 				<div className="domain-list__tools">
+					<Tabs
+						value={
+							search.outcome === undefined
+								? VIEW_ALL
+								: search.outcome === "unmatched"
+									? VIEW_UNMATCHED
+									: ""
+						}
+						onValueChange={(next: unknown) =>
+							setSearch({
+								outcome: next === VIEW_UNMATCHED ? "unmatched" : undefined,
+								...firstPage,
+							})
+						}
+					>
+						<TabsList aria-label="Callback view">
+							<TabsTrigger value={VIEW_ALL}>All</TabsTrigger>
+							<TabsTrigger value={VIEW_UNMATCHED}>Unmatched</TabsTrigger>
+						</TabsList>
+					</Tabs>
 					<InputGroup className="domain-search">
 						<InputGroupInput
 							ref={searchInput}
@@ -328,7 +538,7 @@ export const CallbacksListPage = (): ReactElement => {
 					</Select>
 					<div className="domain-list__group">
 						<Select
-							items={OUTCOME_ITEMS}
+							items={HANDLED_ITEMS}
 							value={search.outcome ?? ALL}
 							onValueChange={(next: unknown) => {
 								const value = String(next);
@@ -343,12 +553,12 @@ export const CallbacksListPage = (): ReactElement => {
 						>
 							<SelectTrigger
 								className="domain-filter"
-								aria-label="Filter by outcome"
+								aria-label="Filter by handled"
 							>
 								<SelectValue />
 							</SelectTrigger>
 							<SelectContent>
-								<SelectItem value={ALL}>{OUTCOME_ITEMS[ALL]}</SelectItem>
+								<SelectItem value={ALL}>{HANDLED_ITEMS[ALL]}</SelectItem>
 								{providerCallbackOutcomeSchema.options.map((outcome) => (
 									<SelectItem key={outcome} value={outcome}>
 										{CALLBACK_OUTCOME_LABELS[outcome]}
@@ -366,6 +576,11 @@ export const CallbacksListPage = (): ReactElement => {
 							<RefreshCw aria-hidden="true" />
 						</Button>
 					</div>
+					<ColumnsMenu
+						columns={CALLBACK_COLUMNS}
+						value={search.columns}
+						onChange={(columns) => setSearch({ columns })}
+					/>
 				</div>
 			</div>
 
@@ -412,16 +627,30 @@ export const CallbacksListPage = (): ReactElement => {
 					<DomainListTable
 						label="Callbacks"
 						columns={CALLBACK_COLUMNS}
+						visibleColumns={search.columns}
 						rows={rows}
 						pending={list.isPending}
 						fetching={list.isFetching}
 						limit={search.limit}
 						rowsRef={rowsRef}
+						expandedRow={{
+							isExpanded: (row) => expanded.has(row.id),
+							onToggle: (row) => {
+								setExpanded((current) => {
+									const next = new Set(current);
+									if (!next.delete(row.id)) next.add(row.id);
+									return next;
+								});
+							},
+							toggleLabel: (row) =>
+								`${expanded.has(row.id) ? "Hide" : "Show"} raw payload of callback ${shortId(row.id)}`,
+							render: (row) => <CallbackPayload id={row.id} />,
+						}}
 						empty={
 							filtered === null ? (
 								<DomainEmpty
 									title="No callbacks yet"
-									body="STK, C2B, Transaction Status and Reversal callbacks from M-Pesa appear here with their outcome."
+									body="STK, C2B, Transaction Status, B2C and Reversal callbacks from M-PESA appear here with their result and how Senly handled them."
 								/>
 							) : (
 								<DomainEmpty

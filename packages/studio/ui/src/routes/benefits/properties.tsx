@@ -58,11 +58,7 @@ export const BenefitPropertiesList = ({
 	const extra = Object.entries(bag).filter(([key]) => !known.has(key));
 
 	if (fields.length === 0 && extra.length === 0) {
-		return (
-			<p className="domain-related__empty">
-				File downloads have no properties.
-			</p>
-		);
+		return <p className="domain-related__empty">No properties.</p>;
 	}
 
 	return (
@@ -73,7 +69,6 @@ export const BenefitPropertiesList = ({
 					label={BENEFIT_FIELDS[field].label}
 					value={valueOf(field, bag[BENEFIT_FIELDS[field].key])}
 					mono={MONO[field] === true}
-					span={field === "note" ? "full" : undefined}
 				/>
 			))}
 			{extra.map(([key, value]) => (

@@ -1,3 +1,5 @@
+import { Badge } from "@senly/ui/badge";
+import { Card } from "@senly/ui/card";
 import { Skeleton } from "@senly/ui/skeleton";
 import { Link } from "@tanstack/react-router";
 import { useMemo } from "react";
@@ -7,8 +9,6 @@ import type {
 	CustomerStateUsageLimit,
 	CustomerUsageAlert,
 } from "../../../../src/lanes/domain/contract";
-import type { DomainColumn } from "../../components/domain-columns";
-import { RelatedCard } from "../../components/related-cards";
 import { StatusBadge } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import type { DomainClient } from "../../lib/domain-client";
@@ -19,7 +19,7 @@ import { DomainErrorPanel } from "./errors";
 
 const TITLE = "Usage limits";
 
-const EMPTY = "No usage limits";
+const EMPTY = "No usage limits for this customer yet.";
 
 const COUNT = new Intl.NumberFormat("en-US");
 
@@ -97,76 +97,6 @@ const UsageCell = ({ usage }: { usage: UsageView }): ReactElement => {
 	}
 };
 
-const COLUMNS: ReadonlyArray<DomainColumn<UsageLimitRow>> = [
-	{
-		id: "alert",
-		header: "Usage alert",
-		kind: "id",
-		priority: 2,
-		cell: (row) => (
-			<span className="domain-row-link__id" translate="no" title={row.id}>
-				{shortId(row.id)}
-			</span>
-		),
-	},
-	{
-		id: "appliesTo",
-		header: "Meter or item",
-		kind: "text",
-		priority: 1,
-		cell: (row) => <AppliesToCell row={row} />,
-	},
-	{
-		id: "limit",
-		header: "Limit",
-		kind: "text",
-		priority: 1,
-		cell: (row) => (row.limit === null ? muted : unitsLabel(row.limit)),
-	},
-	{
-		id: "thresholds",
-		header: "Thresholds",
-		kind: "text",
-		priority: 2,
-		cell: (row) =>
-			row.thresholds.length === 0
-				? muted
-				: row.thresholds
-						.map((threshold) =>
-							threshold.type === "PERCENT"
-								? `${COUNT.format(threshold.value)}%`
-								: unitsLabel(threshold.value),
-						)
-						.join(", "),
-	},
-	{
-		id: "hardCap",
-		header: "Hard cap",
-		kind: "text",
-		priority: 2,
-		cell: (row) => (row.stopAtLimit ? "Yes" : "No"),
-	},
-	{
-		id: "usage",
-		header: "This period",
-		kind: "text",
-		priority: 1,
-		cell: (row) => <UsageCell usage={row.usage} />,
-	},
-	{
-		id: "status",
-		header: "Status",
-		kind: "status",
-		priority: 1,
-		cell: (row) =>
-			row.usage.kind === "known" && row.usage.limit.blocked ? (
-				<StatusBadge tone="negative">Blocked</StatusBadge>
-			) : (
-				muted
-			),
-	},
-];
-
 export const UsageLimitsCard = ({
 	client,
 	customerId,
@@ -198,26 +128,73 @@ export const UsageLimitsCard = ({
 		});
 	}, [alerts, state.data, state.error]);
 	const note = state.error === null ? null : stateUnavailableNote(state.error);
+	const loading =
+		alerts.length > 0 && state.data === undefined && state.error === null;
 
 	return (
-		<RelatedCard
-			title={TITLE}
-			columns={COLUMNS}
-			rows={rows}
-			empty={EMPTY}
-			busy={
-				alerts.length > 0 && state.data === undefined && state.error === null
-			}
-			summary={alerts.length > 0 ? note : null}
-			footer={
-				alerts.length > 0 && state.error !== null && note === null ? (
-					<DomainErrorPanel
-						error={state.error}
-						showBack={false}
-						onRetry={() => void state.refetch()}
-					/>
-				) : null
-			}
-		/>
+		<Card className="domain-card" aria-busy={loading}>
+			<div className="domain-related__head">
+				<h2 className="domain-card__title">
+					{TITLE}
+					<Badge variant="secondary">{COUNT.format(alerts.length)}</Badge>
+				</h2>
+			</div>
+			{alerts.length > 0 && note !== null ? (
+				<p className="domain-related__summary">{note}</p>
+			) : null}
+			{rows.length === 0 ? (
+				<p className="domain-related__empty">{EMPTY}</p>
+			) : (
+				<ul className="customer-limits" aria-label={TITLE}>
+					{rows.map((row) => (
+						<li className="customer-limits__item" key={row.id}>
+							<span className="customer-limits__head" title={row.id}>
+								<AppliesToCell row={row} />
+								{row.usage.kind === "known" && row.usage.limit.blocked ? (
+									<StatusBadge tone="negative">Blocked</StatusBadge>
+								) : null}
+							</span>
+							<dl className="customer-limits__facts">
+								<div className="customer-limits__fact">
+									<dt>Limit</dt>
+									<dd>{row.limit === null ? muted : unitsLabel(row.limit)}</dd>
+								</div>
+								<div className="customer-limits__fact">
+									<dt>This period</dt>
+									<dd>
+										<UsageCell usage={row.usage} />
+									</dd>
+								</div>
+								<div className="customer-limits__fact">
+									<dt>Alerts at</dt>
+									<dd>
+										{row.thresholds.length === 0
+											? muted
+											: row.thresholds
+													.map((threshold) =>
+														threshold.type === "PERCENT"
+															? `${COUNT.format(threshold.value)}%`
+															: unitsLabel(threshold.value),
+													)
+													.join(", ")}
+									</dd>
+								</div>
+								<div className="customer-limits__fact">
+									<dt>Hard cap</dt>
+									<dd>{row.stopAtLimit ? "Yes" : "No"}</dd>
+								</div>
+							</dl>
+						</li>
+					))}
+				</ul>
+			)}
+			{alerts.length > 0 && state.error !== null && note === null ? (
+				<DomainErrorPanel
+					error={state.error}
+					showBack={false}
+					onRetry={() => void state.refetch()}
+				/>
+			) : null}
+		</Card>
 	);
 };

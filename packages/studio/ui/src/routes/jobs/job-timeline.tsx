@@ -3,6 +3,7 @@ import type { ReactElement } from "react";
 
 import type { JobDetail } from "../../../../src/lanes/jobs/contract";
 import { isBacklogState } from "../../../../src/lanes/jobs/contract";
+import { Field, FieldGrid } from "../../components/detail-fields";
 import { TimeCell } from "../../components/time-cell";
 import type { StatusTone } from "../../lib/domain-format";
 import { useNow } from "../../lib/use-now";
@@ -144,56 +145,25 @@ export const JobTimeline = ({ job }: { job: JobDetail }): ReactElement => {
 		<Card className="domain-card">
 			<h2 className="domain-card__title">Timeline</h2>
 			{timeline.spans.length === 0 ? (
-				<p className="domain-panel__empty">
-					No run is recorded for this job yet.
-				</p>
+				<p className="domain-panel__empty">No run recorded.</p>
 			) : (
-				<div className="jobs-timeline">
-					<div className="jobs-timeline__grid">
-						<ol className="jobs-timeline__rows" aria-label="Job timeline">
-							{timeline.spans.map((span) => {
-								const offset = (span.startMs - timeline.startMs) / total;
-								const width = (span.endMs - span.startMs) / total;
-								const duration = formatDurationMs(span.endMs - span.startMs);
-								return (
-									<li key={span.id} className="jobs-timeline__row">
-										<span className="jobs-timeline__label">{span.label}</span>
-										<span className="jobs-timeline__track" aria-hidden="true">
-											<span
-												className="jobs-timeline__bar"
-												data-tone={span.tone}
-												data-open={span.open}
-												style={{
-													insetInlineStart: `${(offset * 100).toFixed(3)}%`,
-													inlineSize: `${(width * 100).toFixed(3)}%`,
-												}}
-											/>
-										</span>
-										<span className="jobs-timeline__duration">
-											{span.outcome ??
-												(span.open ? `${duration} so far` : duration)}
-										</span>
-									</li>
-								);
-							})}
-						</ol>
-						<div className="jobs-timeline__axis">
-							<span className="jobs-timeline__start">
-								<TimeCell iso={job.createdAt} prefix="Created" />
-							</span>
-							<span className="jobs-timeline__total">
-								{`Total ${formatDurationMs(total)}`}
-							</span>
-						</div>
-					</div>
-				</div>
+				<FieldGrid>
+					<Field label="Created" value={<TimeCell iso={job.createdAt} />} />
+					{timeline.spans.map((span) => {
+						const duration = formatDurationMs(span.endMs - span.startMs);
+						return (
+							<Field
+								key={span.id}
+								label={span.label}
+								value={
+									span.outcome ?? (span.open ? `${duration} so far` : duration)
+								}
+							/>
+						);
+					})}
+					<Field label="Total" value={formatDurationMs(total)} />
+				</FieldGrid>
 			)}
-			{timeline.attempt > 1 &&
-			timeline.spans.some((span) => span.id === "queued") ? (
-				<p className="domain-panel__empty">
-					{`Queued time includes attempts 1–${String(timeline.attempt - 1)} and their backoff.`}
-				</p>
-			) : null}
 		</Card>
 	);
 };

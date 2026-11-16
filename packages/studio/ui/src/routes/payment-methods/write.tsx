@@ -121,7 +121,7 @@ const PhoneNumberField = ({
 		: value;
 	return (
 		<Field name="phone_number" invalid={error !== undefined}>
-			<FieldLabel>Phone number</FieldLabel>
+			<FieldLabel>Phone</FieldLabel>
 			<InputGroup>
 				<FieldControl
 					render={<InputGroupInput />}

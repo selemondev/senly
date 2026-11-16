@@ -607,6 +607,8 @@ describe.skipIf(skip !== null)(
 					description: "Faster replies",
 					productCount: 2,
 					grantedCount: 1,
+					revokedCount: 1,
+					configuration: "Reply within 4 hours",
 					createdAt: createdAt(1).toISOString(),
 				});
 
@@ -804,6 +806,7 @@ describe.skipIf(skip !== null)(
 					fulfillmentStatus: null,
 					grantedAt: createdAt(22).toISOString(),
 					revokedAt: createdAt(42).toISOString(),
+					error: null,
 					createdAt: createdAt(22).toISOString(),
 				});
 				expect(all.data.find((row) => row.id === gr(1))).toMatchObject({
@@ -837,6 +840,8 @@ describe.skipIf(skip !== null)(
 					description: "Faster replies",
 					productCount: 2,
 					grantedCount: 1,
+					revokedCount: 1,
+					configuration: "Reply within 4 hours",
 					createdAt: createdAt(1).toISOString(),
 					properties: { note: "Reply within 4 hours" },
 					metadata: { seed: 1 },

@@ -2,10 +2,13 @@ import * as z from "zod";
 
 import { DOMAIN_LIST_LIMIT_DEFAULT } from "../../../src/lanes/domain/contract";
 
+export const columnsSearchField = z.string().min(1).optional().catch(undefined);
+
 export const cursorSearchFields = {
 	starting_after: z.string().min(1).optional().catch(undefined),
 	ending_before: z.string().min(1).optional().catch(undefined),
 	page: z.coerce.number().int().min(2).optional().catch(undefined),
+	columns: columnsSearchField,
 };
 
 export const PAGE_SIZES = [25, 50, 100] as const;

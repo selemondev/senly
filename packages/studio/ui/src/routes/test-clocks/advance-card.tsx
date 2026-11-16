@@ -54,17 +54,6 @@ export const testClockBlockReason = (
 	return null;
 };
 
-const statusLine = (clock: TestClockSummary): string => {
-	switch (clock.status) {
-		case "ADVANCING":
-			return `Advancing to ${formatDateTime(clock.advanceTarget)}. The controls return when it finishes.`;
-		case "FAILED":
-			return "The last advance stopped at an event that failed. Fix the cause, then advance again to resume.";
-		case "READY":
-			return "Moves the clock forward to the chosen time.";
-	}
-};
-
 type AdvanceTrigger = AdvanceStep | "to";
 
 const settledAdvance = (
@@ -146,9 +135,6 @@ export const AdvanceCard = ({
 	return (
 		<Card className="domain-card">
 			<h2 className="domain-card__title">Advance</h2>
-			<p className="domain-panel__empty" role="status">
-				{statusLine(clock)}
-			</p>
 			<div className="test-clock-advance" aria-busy={advancing}>
 				<div className="test-clock-advance__grid">
 					<div

@@ -526,24 +526,31 @@
 
 .domain-fields {
 	display: grid;
-	grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
-	gap: 16px;
-}
-
-.domain-fields:has(.domain-field__list) {
-	grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+	grid-template-columns: minmax(0, 1fr);
+	gap: 12px;
+	container-type: inline-size;
 }
 
 .domain-field {
-	display: flex;
-	flex-direction: column;
-	gap: 3px;
+	display: grid;
+	grid-template-columns: minmax(7rem, 11rem) minmax(0, 1fr);
+	align-items: start;
+	column-gap: 16px;
 	min-width: 0;
 }
 
+@container (width < 26rem) {
+	.domain-field {
+		grid-template-columns: minmax(0, 1fr);
+		row-gap: 3px;
+	}
+}
+
 .domain-field__label {
+	padding-block: 3px;
 	font-size: var(--senly-text-sm);
 	color: var(--senly-color-muted-foreground);
+	overflow-wrap: anywhere;
 }
 
 .domain-field__value {
@@ -983,7 +990,8 @@
 	white-space: nowrap;
 }
 
-.checkout-link {
+.checkout-link,
+.domain-field__inline {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
@@ -1410,50 +1418,12 @@
 	contain-intrinsic-inline-size: 220px;
 }
 
-.meter-usage__stats {
-	display: grid;
-	grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
-	gap: 16px;
-	margin: 0;
-}
-
-.meter-usage__stat {
-	display: flex;
-	flex-direction: column;
-	gap: 2px;
-	min-width: 0;
-}
-
-.meter-usage__stat-label {
-	display: flex;
-	align-items: center;
-	gap: 6px;
-	min-width: 0;
-	font-size: var(--senly-text-sm);
-	line-height: var(--senly-leading-sm);
-	color: var(--senly-color-muted-foreground);
-}
-
 .meter-usage__swatch {
 	flex-shrink: 0;
 	width: 8px;
 	height: 8px;
 	border-radius: 2px;
 	background-color: var(--senly-color-brand);
-}
-
-.meter-usage__stat-value {
-	display: flex;
-	align-items: center;
-	min-height: var(--senly-leading-lg);
-	margin: 0;
-	overflow: hidden;
-	font-size: var(--senly-text-lg);
-	line-height: var(--senly-leading-lg);
-	font-weight: 500;
-	font-variant-numeric: tabular-nums;
-	text-overflow: ellipsis;
-	white-space: nowrap;
 }
 
 .meter-usage__stat-skeleton {
@@ -1570,6 +1540,125 @@
 	color: var(--senly-color-muted-foreground);
 	font-family: var(--senly-font-sans);
 	font-size: var(--senly-text-base);
+}
+
+.domain-id {
+	max-width: 100%;
+	margin-inline: -8px;
+}
+
+@container (width < 40rem) {
+	.domain-id {
+		margin-inline: -6px;
+	}
+}
+
+.domain-id__text {
+	white-space: nowrap;
+	color: var(--senly-color-muted-foreground);
+	font-family: var(--senly-font-mono);
+	font-size: var(--senly-text-sm);
+	font-weight: 400;
+	font-variant-numeric: tabular-nums;
+}
+
+.domain-rows__expand {
+	width: 1%;
+	padding-inline: 4px;
+}
+
+.domain-rows__chevron {
+	width: 14px;
+	height: 14px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	.domain-rows__chevron {
+		transition: rotate 150ms ease-out;
+	}
+}
+
+.domain-rows__chevron[data-expanded="true"] {
+	rotate: 90deg;
+}
+
+.domain-rows__row--expanded td {
+	width: 100%;
+	max-width: 0;
+	height: auto;
+	white-space: normal;
+}
+
+.domain-money {
+	font-variant-numeric: tabular-nums;
+}
+
+.domain-time {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.domain-clock-badge {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 24px;
+	height: 24px;
+	border-radius: var(--senly-radius-small);
+	color: var(--senly-color-muted-foreground);
+}
+
+.domain-clock-badge svg {
+	width: 14px;
+	height: 14px;
+}
+
+@media (hover: hover) {
+	.domain-clock-badge:hover {
+		color: var(--senly-color-foreground);
+	}
+}
+
+.domain-clock-badge:focus-visible {
+	outline: 2px solid var(--senly-color-ring);
+	outline-offset: 2px;
+}
+
+.domain-row-link--deleted {
+	text-decoration: line-through;
+	cursor: default;
+}
+
+.domain-columns {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	min-width: 13rem;
+}
+
+.domain-columns__list {
+	display: flex;
+	flex-direction: column;
+	max-height: 18rem;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+}
+
+.domain-columns__item {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-height: 28px;
+	padding: 0 2px;
+	cursor: pointer;
+}
+
+.domain-columns__name {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 
 .domain-cell--time {
@@ -1717,10 +1806,6 @@
 
 .domain-card__title + .domain-card__subtitle {
 	margin-block-start: 0;
-}
-
-.domain-field--full {
-	grid-column: 1 / -1;
 }
 
 .domain-card .senly-table__container {

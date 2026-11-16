@@ -9,6 +9,7 @@ type QueryConfig = {
 	text: string;
 	values?: unknown[];
 	rowMode?: "array";
+	queryMode?: "extended";
 	types?: TypeParserSource;
 };
 
@@ -85,7 +86,7 @@ export const createPglitePool = (db: PGlite) => {
 		const values = config.values ?? maybeValues ?? [];
 		const parsers = parsersOf(config.types);
 		const rowMode = config.rowMode === "array" ? "array" : "object";
-		if (values.length === 0) {
+		if (values.length === 0 && config.queryMode !== "extended") {
 			const results = await db.exec(config.text, { parsers, rowMode });
 			const last = results.at(-1);
 			return {

@@ -3,19 +3,18 @@ import { getRouteApi, Link } from "@tanstack/react-router";
 import { useRef } from "react";
 import type { ReactElement } from "react";
 
-import { DETAIL_RELATED_LIMIT } from "../../../../src/lanes/domain/contract";
-import type {
-	ProviderCallbackSummary,
-	RefundSummary,
-} from "../../../../src/lanes/domain/contract";
+import { IdCell } from "../../components/cells";
+import { DetailActions } from "../../components/detail-actions";
+import { Field, FieldGrid, FieldGroup } from "../../components/detail-fields";
 import {
-	Field,
-	FieldGrid,
-	FieldGroup,
-	timeValue,
-} from "../../components/detail-fields";
+	ActivityCard,
+	AttentionBanner,
+	KeyFacts,
+	MetadataCard,
+	RawDataCard,
+	RecordLink,
+} from "../../components/detail-layout";
 import {
-	CreatedStamp,
 	DetailBackLink,
 	DetailError,
 	DetailHeader,
@@ -24,161 +23,84 @@ import {
 	DetailStamp,
 } from "../../components/detail-page";
 import type { SkeletonCard } from "../../components/detail-page";
-import type { DomainColumn } from "../../components/domain-columns";
-import { JsonCard } from "../../components/json-card";
+import {
+	openInDatabaseMenuItem,
+	useOpenInDatabaseAction,
+} from "../../components/open-in-database";
 import {
 	failureTitle,
 	PaymentErrorFields,
 } from "../../components/payment-error";
-import {
-	RelatedCard,
-	TimelineCard,
-	TransactionsCard,
-} from "../../components/related-cards";
+import { TRANSACTION_TABLE_COLUMNS } from "../../components/related-cards";
+import { RelatedPagedTable } from "../../components/related-table";
 import { StatusBadge } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
+import {
+	callbackActivityRow,
+	eventActivityRow,
+} from "../../lib/detail-activity";
 import { physicalId } from "../../lib/detail-copy";
+import { DETAIL_LABELS } from "../../lib/detail-vocabulary";
 import {
 	formatMoney,
 	PAYMENT_INTENT_STATUS_TONES,
 	shortId,
 } from "../../lib/domain-format";
-import {
-	providerLabel,
-	refundReasonLabel,
-	refundReviewLabel,
-} from "../../lib/domain-labels";
+import { providerLabel } from "../../lib/domain-labels";
 import { usePaymentIntent } from "../../lib/queries";
-import { CallbackOutcomeBadge } from "../callbacks/list";
+import {
+	CALLBACK_FILTER_LABELS,
+	CALLBACK_TABLE_COLUMNS,
+} from "../callbacks/related-columns";
 import {
 	CALLBACK_KIND_LABELS,
-	initialCallbacksSearch,
+	CALLBACK_OUTCOME_LABELS,
+	CALLBACK_OUTCOME_TONES,
 } from "../callbacks/search";
 import { useDomainClient } from "../customers/client";
 import { initialEventsSearch } from "../events/search";
 import { mpesaFields, PAYMENT_INTENT_STATUS_LABELS } from "./format";
+import { intentResultCode, intentResultSentence } from "./lifecycle";
+import { LifecycleCard } from "./lifecycle-card";
 import { ReconciliationCard } from "./reconciliation";
+import {
+	REFUND_TABLE_COLUMNS,
+	TRANSACTION_FILTER_LABELS,
+} from "./related-columns";
 import { initialPaymentIntentsSearch } from "./search";
 
 const route = getRouteApi("/payment-intents/$id");
 
 const SECTION = "Payment intents";
 
+const TABLE = "payment_intents";
+
 const SKELETON: ReadonlyArray<SkeletonCard> = [
 	{ kind: "fields", title: "Details", count: 8 },
+	{ kind: "fields", title: "Lifecycle", count: 5 },
+	{ kind: "table", title: "Callbacks", rows: 1 },
 	{ kind: "table", title: "Transactions", rows: 1 },
 	{ kind: "table", title: "Refunds", rows: 1 },
-	{ kind: "table", title: "Callbacks", rows: 1 },
-	{ kind: "table", title: "Timeline", rows: 2 },
+	{ kind: "table", title: "Activity", rows: 2 },
 	{ kind: "json", title: "Raw data" },
 ];
 
-const REFUND_COLUMNS: ReadonlyArray<DomainColumn<RefundSummary>> = [
-	{
-		id: "id",
-		header: "Refund",
-		kind: "id",
-		priority: 1,
-		title: (refund) => refund.id,
-		cell: (refund) => <span translate="no">{shortId(refund.id)}</span>,
-	},
-	{
-		id: "amount",
-		header: "Amount",
-		kind: "money",
-		priority: 1,
-		cell: (refund) => `\u2212${formatMoney(refund.amount, refund.currency)}`,
-	},
-	{
-		id: "reason",
-		header: "Reason",
-		kind: "text",
-		priority: 2,
-		cell: (refund) => refundReasonLabel(refund.reason),
-	},
-	{
-		id: "review",
-		header: "Review",
-		kind: "text",
-		priority: 1,
-		cell: (refund) =>
-			refund.review ? refundReviewLabel(refund.review.reason) : "\u2014",
-	},
-	{
-		id: "created",
-		header: "Created",
-		kind: "datetime",
-		priority: 2,
-		cell: (refund) => <TimeCell iso={refund.createdAt} />,
-	},
-];
-
-const CALLBACK_COLUMNS: ReadonlyArray<DomainColumn<ProviderCallbackSummary>> = [
-	{
-		id: "received",
-		header: "Received",
-		kind: "datetime",
-		priority: 1,
-		cell: (callback) => (
-			<Link
-				to="/callbacks/$id"
-				params={{ id: callback.id }}
-				className="domain-row-link"
-			>
-				<TimeCell iso={callback.createdAt} />
-			</Link>
-		),
-	},
-	{
-		id: "kind",
-		header: "Kind",
-		kind: "text",
-		priority: 1,
-		cell: (callback) => CALLBACK_KIND_LABELS[callback.kind],
-	},
-	{
-		id: "outcome",
-		header: "Outcome",
-		kind: "status",
-		priority: 1,
-		cell: (callback) => (
-			<CallbackOutcomeBadge
-				outcome={callback.outcome}
-				code={callback.outcomeCode}
-			/>
-		),
-	},
-	{
-		id: "resultCode",
-		header: "Result code",
-		kind: "id",
-		priority: 2,
-		cell: (callback) =>
-			callback.resultCode === null ? (
-				<span className="domain-cell__empty">—</span>
-			) : (
-				<span translate="no">{callback.resultCode}</span>
-			),
-	},
-];
-
-const RecordLink = ({
-	to,
-	id,
-}: {
-	to: "/subscriptions/$id" | "/invoices/$id";
-	id: string;
-}): ReactElement => (
-	<Link className="domain-field__link" to={to} params={{ id }} title={id}>
-		{shortId(id)}
-	</Link>
-);
+const mpesaReference = (
+	value: string | null,
+	subject: string,
+): ReactElement | null =>
+	value === null ? null : <IdCell value={value} subject={subject} />;
 
 export const PaymentIntentDetailPage = (): ReactElement => {
 	const { id } = route.useParams();
 	const client = useDomainClient();
 	const detail = usePaymentIntent(client, id);
 	const heading = useRef<HTMLHeadingElement>(null);
+	useOpenInDatabaseAction({
+		table: TABLE,
+		id,
+		enabled: detail.error === null && detail.data !== undefined,
+	});
 	const back = (
 		<DetailBackLink to="/payment-intents" search={initialPaymentIntentsSearch}>
 			{SECTION}
@@ -199,18 +121,24 @@ export const PaymentIntentDetailPage = (): ReactElement => {
 		return <DetailSkeleton back={back} cards={SKELETON} />;
 	}
 
-	const { intent, events, transactions, refunds, paybillReceiptId, callbacks } =
+	const { intent, events, paybillReceiptId, callbacks, checkoutSessionId } =
 		detail.data;
 	const amount = formatMoney(intent.amount, intent.currency);
 	const mpesa = mpesaFields(intent.providerMetadata);
 	const customerId = intent.customerId;
 	const customerLabel =
 		customerId === null ? null : (intent.customerName ?? shortId(customerId));
+	const resultCode = intentResultCode(detail.data);
+	const resultSentence = intentResultSentence(detail.data);
+	const failureReason =
+		resultSentence ?? intent.failureMessage ?? "No reason was recorded.";
+
 	return (
 		<DetailPage title={amount} section={SECTION}>
 			<DetailHeader
 				back={back}
 				headingRef={heading}
+				recordType="Payment intent"
 				title={amount}
 				kind="money"
 				status={
@@ -222,11 +150,6 @@ export const PaymentIntentDetailPage = (): ReactElement => {
 					</StatusBadge>
 				}
 				meta={[
-					intent.status === "FAILED" && intent.failureMessage !== null ? (
-						<span key="failure" className="domain-detail__failure">
-							{intent.failureMessage}
-						</span>
-					) : null,
 					customerId === null ? null : (
 						<DetailStamp key="customer">
 							{intent.customerName ?? (
@@ -234,26 +157,31 @@ export const PaymentIntentDetailPage = (): ReactElement => {
 							)}
 						</DetailStamp>
 					),
-					<CreatedStamp key="created" iso={intent.createdAt} />,
 				]}
+				createdAt={intent.createdAt}
+				updatedAt={intent.updatedAt}
 				id={intent.id}
 				idSubject="payment intent ID"
+				actions={
+					<DetailActions
+						menuLabel="More payment intent actions"
+						menu={[openInDatabaseMenuItem({ table: TABLE, id })]}
+					/>
+				}
 			/>
 
-			{intent.error === null ? null : (
-				<Card className="domain-card">
-					<h2 className="domain-card__title">Last error</h2>
-					<PaymentErrorFields error={intent.error} />
-				</Card>
-			)}
+			{intent.status === "FAILED" ? (
+				<AttentionBanner title="Payment failed">
+					{failureReason}
+				</AttentionBanner>
+			) : null}
 
-			<Card className="domain-card">
-				<h2 className="domain-card__title">Details</h2>
-				<FieldGrid>
-					<Field
-						label="Customer"
-						mono={intent.customerName === null}
-						value={
+			<KeyFacts
+				facts={[
+					{
+						label: "Customer",
+						mono: intent.customerName === null,
+						value:
 							customerId === null ? null : (
 								<Link
 									className="domain-field__link"
@@ -267,57 +195,81 @@ export const PaymentIntentDetailPage = (): ReactElement => {
 								>
 									{customerLabel}
 								</Link>
-							)
-						}
-					/>
-					<Field
-						label="Subscription"
-						mono
-						hideWhenNull
-						value={
+							),
+					},
+					{
+						label: "Subscription",
+						hideWhenNull: true,
+						value:
 							intent.subscriptionId === null ? null : (
 								<RecordLink
-									to="/subscriptions/$id"
+									link={{
+										to: "/subscriptions/$id",
+										params: { id: intent.subscriptionId },
+									}}
 									id={intent.subscriptionId}
 								/>
-							)
-						}
-					/>
-					<Field
-						label="Invoice"
-						mono
-						hideWhenNull
-						value={
+							),
+					},
+					{
+						label: "Invoice",
+						hideWhenNull: true,
+						value:
 							intent.invoiceId === null ? null : (
-								<RecordLink to="/invoices/$id" id={intent.invoiceId} />
-							)
-						}
-					/>
-					<Field label="Provider" value={providerLabel(intent.provider)} />
-					<Field label="Description" value={intent.description} />
+								<RecordLink
+									link={{
+										to: "/invoices/$id",
+										params: { id: intent.invoiceId },
+									}}
+									id={intent.invoiceId}
+								/>
+							),
+					},
+					{
+						label: "Checkout session",
+						hideWhenNull: true,
+						value:
+							checkoutSessionId === null ? null : (
+								<RecordLink
+									link={{
+										to: "/checkout-sessions/$id",
+										params: { id: checkoutSessionId },
+									}}
+									id={checkoutSessionId}
+								/>
+							),
+					},
+					{ label: "Provider", value: providerLabel(intent.provider) },
+					{ label: "Description", value: intent.description },
+					{
+						label: DETAIL_LABELS.completed,
+						value:
+							intent.completedAt === null ? null : (
+								<TimeCell iso={intent.completedAt} />
+							),
+						hideWhenNull: true,
+					},
+					{
+						label: "Canceled",
+						value:
+							intent.canceledAt === null ? null : (
+								<TimeCell iso={intent.canceledAt} />
+							),
+						hideWhenNull: true,
+					},
+					{
+						label: "Idempotency key",
+						value: intent.idempotencyKey,
+						title: intent.idempotencyKey ?? undefined,
+						mono: true,
+						truncate: true,
+						hideWhenNull: true,
+					},
+				]}
+			>
+				<FieldGroup title="M-PESA references">
 					<Field
-						label="Completed"
-						value={timeValue(intent.completedAt)}
-						hideWhenNull
-					/>
-					<Field
-						label="Canceled"
-						value={timeValue(intent.canceledAt)}
-						hideWhenNull
-					/>
-					<Field label="Updated" value={timeValue(intent.updatedAt)} />
-					<Field
-						label="Idempotency key"
-						value={intent.idempotencyKey}
-						title={intent.idempotencyKey ?? undefined}
-						mono
-						truncate
-						hideWhenNull
-					/>
-				</FieldGrid>
-				<FieldGroup title="M-Pesa">
-					<Field
-						label="Phone"
+						label={DETAIL_LABELS.phone}
 						value={
 							intent.phoneNumber === null ? null : (
 								<span translate="no">{intent.phoneNumber}</span>
@@ -325,11 +277,11 @@ export const PaymentIntentDetailPage = (): ReactElement => {
 						}
 					/>
 					<Field
-						label="Receipt"
+						label={DETAIL_LABELS.mpesaReceipt}
 						mono
 						value={
 							paybillReceiptId === null ? (
-								mpesa.receipt
+								mpesaReference(mpesa.receipt, "M-PESA receipt")
 							) : (
 								<Link
 									className="domain-field__link"
@@ -344,101 +296,130 @@ export const PaymentIntentDetailPage = (): ReactElement => {
 					/>
 					<Field
 						label="Checkout request ID"
-						value={mpesa.checkoutRequestId}
-						title={mpesa.checkoutRequestId ?? undefined}
-						mono
-						truncate
+						value={mpesaReference(
+							mpesa.checkoutRequestId,
+							"checkout request ID",
+						)}
 					/>
 					<Field
 						label="Merchant request ID"
-						value={mpesa.merchantRequestId}
-						title={mpesa.merchantRequestId ?? undefined}
-						mono
-						truncate
+						value={mpesaReference(
+							mpesa.merchantRequestId,
+							"merchant request ID",
+						)}
 					/>
-					<Field label="Result" value={mpesa.result} />
 					{intent.providerTransactionId === mpesa.checkoutRequestId ? null : (
 						<Field
 							label="Provider transaction ID"
-							value={intent.providerTransactionId}
-							title={intent.providerTransactionId ?? undefined}
-							mono
-							truncate
 							hideWhenNull
+							value={mpesaReference(
+								intent.providerTransactionId,
+								"provider transaction ID",
+							)}
 						/>
 					)}
 				</FieldGroup>
-			</Card>
+			</KeyFacts>
+
+			<LifecycleCard detail={detail.data} />
+
+			{intent.error === null &&
+			resultCode === null &&
+			mpesa.result === null ? null : (
+				<Card className="domain-card">
+					<h2 className="domain-card__title">Outcome</h2>
+					<FieldGrid>
+						<Field
+							label={DETAIL_LABELS.mpesaResult}
+							hideWhenNull
+							value={
+								resultCode === null ? null : (
+									<>
+										<code translate="no">{resultCode}</code>
+										{resultSentence === null ? null : (
+											<span className="domain-note">{resultSentence}</span>
+										)}
+									</>
+								)
+							}
+						/>
+						<Field
+							label="Daraja description"
+							value={mpesa.result}
+							hideWhenNull
+						/>
+					</FieldGrid>
+					{intent.error === null ? null : (
+						<PaymentErrorFields error={intent.error} />
+					)}
+				</Card>
+			)}
 
 			<ReconciliationCard key={intent.id} intent={intent} />
 
-			<TransactionsCard transactions={transactions} record="payment intent" />
-
-			<RelatedCard
-				title="Refunds"
-				columns={REFUND_COLUMNS}
-				rows={refunds}
-				limit={DETAIL_RELATED_LIMIT}
-				empty="No refunds for this payment intent yet."
-				footer={refunds.map((refund) =>
-					refund.error === null ? null : (
-						<div key={refund.id}>
-							<h3 className="domain-card__subtitle">
-								Last error on refund{" "}
-								<span translate="no" title={refund.id}>
-									{shortId(refund.id)}
-								</span>
-							</h3>
-							<PaymentErrorFields error={refund.error} />
-						</div>
-					),
-				)}
-			/>
-
-			<RelatedCard
+			<RelatedPagedTable
+				relation="payment-intents.callbacks"
+				parentId={intent.id}
 				title="Callbacks"
-				columns={CALLBACK_COLUMNS}
-				rows={callbacks}
-				limit={DETAIL_RELATED_LIMIT}
-				empty="No callbacks for this payment intent yet."
-				viewAll={
-					<Link
-						to="/callbacks"
-						search={{ ...initialCallbacksSearch, paymentIntent: intent.id }}
-						className="domain-field__link"
-						aria-label="View all callbacks"
-					>
-						View all
-					</Link>
-				}
+				noun="callbacks"
+				columns={CALLBACK_TABLE_COLUMNS}
+				filterLabels={CALLBACK_FILTER_LABELS}
 			/>
 
-			<TimelineCard
-				events={events}
+			<RelatedPagedTable
+				relation="payment-intents.transactions"
+				parentId={intent.id}
+				title="Transactions"
+				noun="transactions"
+				columns={TRANSACTION_TABLE_COLUMNS}
+				filterLabels={TRANSACTION_FILTER_LABELS}
+			/>
+
+			<RelatedPagedTable
+				relation="payment-intents.refunds"
+				parentId={intent.id}
+				title="Refunds"
+				noun="refunds"
+				columns={REFUND_TABLE_COLUMNS}
+			/>
+
+			<ActivityCard
 				record="payment intent"
-				viewAll={
-					<Link
-						to="/events"
-						search={{
+				rows={[
+					...events.map((event) => eventActivityRow(event)),
+					...callbacks.map((callback) =>
+						callbackActivityRow(
+							callback,
+							`${CALLBACK_KIND_LABELS[callback.kind]} callback`,
+							{
+								label: CALLBACK_OUTCOME_LABELS[callback.outcome],
+								tone: CALLBACK_OUTCOME_TONES[callback.outcome],
+							},
+						),
+					),
+				]}
+				viewAll={{
+					link: {
+						to: "/events",
+						search: {
 							...initialEventsSearch,
 							objectType: "payment_intent",
 							objectId: physicalId(intent.id),
-						}}
-						className="domain-field__link"
-						aria-label="View all timeline events"
-					>
-						View all
-					</Link>
-				}
+						},
+					},
+					subject: "timeline events",
+				}}
 			/>
 
-			<JsonCard
-				title="Raw data"
-				sections={[
-					{ label: "Provider metadata", value: intent.providerMetadata },
-					{ label: "Last error", value: intent.lastError },
-					{ label: "Metadata", value: intent.metadata },
-				]}
+			<MetadataCard metadata={intent.metadata} />
+
+			<RawDataCard
+				table={TABLE}
+				id={intent.id}
+				record={{
+					providerMetadata: intent.providerMetadata,
+					lastError: intent.lastError,
+				}}
 			/>
 		</DetailPage>
 	);

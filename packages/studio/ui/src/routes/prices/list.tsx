@@ -21,11 +21,17 @@ import { useMemo, useRef, useState } from "react";
 import type { ReactElement, RefObject } from "react";
 
 import type {
-	PriceListRow,
-	PriceSummary,
+	PriceCatalogRow,
 	PriceType,
 	PricingModel,
 } from "../../../../src/lanes/domain/contract";
+import {
+	CountCell,
+	EmptyCell,
+	LinkedRecordCell,
+	TextCell,
+} from "../../components/cells";
+import { ColumnsMenu } from "../../components/columns-menu";
 import { idColumn } from "../../components/domain-columns";
 import type { DomainColumn } from "../../components/domain-columns";
 import {
@@ -36,7 +42,7 @@ import { DomainPager } from "../../components/domain-pager";
 import { StatusCell } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
-import { formatMoney, shortId } from "../../lib/domain-format";
+import { moneyTitle, shortId } from "../../lib/domain-format";
 import { STATUS_FILTER_LABEL } from "../../lib/domain-labels";
 import { emptyFilterCopy } from "../../lib/empty-filter-copy";
 import type { ListFilter } from "../../lib/empty-filter-copy";
@@ -52,7 +58,8 @@ import { useDomainClient } from "../customers/client";
 
 import "../domain.css";
 import { DomainErrorPanel } from "../customers/errors";
-import { formatBilling, PRICING_MODEL_LABELS } from "../products/detail";
+import { PRICING_MODEL_LABELS } from "../products/detail";
+import { intervalText, pricingText } from "../products/pricing";
 import { useListHotkeys } from "../use-list-hotkeys";
 import { priceQueryFromSearch } from "./search";
 import type {
@@ -175,28 +182,29 @@ const ProductPicker = ({
 	);
 };
 
-const priceAmount = (price: PriceListRow): ReactElement | string =>
-	price.model === "TIERED" ||
-	price.model === "VOLUME" ||
-	price.unitAmount === null ? (
-		<span className="domain-cell__empty">—</span>
-	) : (
-		formatMoney(price.unitAmount, price.currency)
-	);
-
-export const priceInterval = (price: PriceSummary): string =>
-	formatBilling(
-		price.type === "METERED" ? { ...price, type: "RECURRING" } : price,
-	);
-
-export const priceUsage = (price: PriceSummary): ReactElement | string => {
-	if (price.type === "METERED") return "Metered";
-	if (price.type === "RECURRING") return "Licensed";
-	return <span className="domain-cell__empty">—</span>;
-};
-
-const PRICE_COLUMNS: ReadonlyArray<DomainColumn<PriceListRow>> = [
+const PRICE_COLUMNS: ReadonlyArray<DomainColumn<PriceCatalogRow>> = [
 	idColumn((price) => price.id),
+	{
+		id: "amount",
+		header: "Amount",
+		kind: "money",
+		priority: 1,
+		required: true,
+		title: (price) =>
+			price.unitAmount === null
+				? undefined
+				: moneyTitle(price.unitAmount, price.currency),
+		cell: (price) => (
+			<Link
+				to="/prices/$id"
+				params={{ id: price.id }}
+				state={{ from: "list" }}
+				className="domain-rows__link"
+			>
+				{pricingText(price, price.tierCount) ?? <EmptyCell />}
+			</Link>
+		),
+	},
 	{
 		id: "product",
 		header: "Product",
@@ -208,18 +216,15 @@ const PRICE_COLUMNS: ReadonlyArray<DomainColumn<PriceListRow>> = [
 				: (price.productName ?? undefined),
 		cell: (price) => (
 			<span className="domain-cell__label">
-				<Link
-					to="/prices/$id"
-					params={{ id: price.id }}
-					state={{ from: "list" }}
-					className="domain-rows__link"
-				>
-					{price.productName === null ? (
-						<span className="domain-cell--muted">Deleted product</span>
-					) : (
-						<span className="domain-cell__clip">{price.productName}</span>
-					)}
-				</Link>
+				<LinkedRecordCell
+					link={{
+						to: "/products/$id",
+						params: { id: price.productId },
+					}}
+					id={price.productId}
+					label={price.productName}
+					deleted={price.productName === null}
+				/>
 				{price.isDefault ? (
 					<Badge variant="outline" className="price-default-badge">
 						Default
@@ -240,32 +245,54 @@ const PRICE_COLUMNS: ReadonlyArray<DomainColumn<PriceListRow>> = [
 		),
 	},
 	{
-		id: "billing",
-		header: "Billing",
+		id: "interval",
+		header: "Interval",
 		kind: "text",
 		priority: 2,
-		cell: priceInterval,
-	},
-	{
-		id: "usage",
-		header: "Usage",
-		kind: "text",
-		priority: 3,
-		cell: priceUsage,
+		cell: (price) => <TextCell value={intervalText(price)} />,
 	},
 	{
 		id: "model",
-		header: "Model",
+		header: "Pricing model",
 		kind: "text",
 		priority: 3,
 		cell: (price) => PRICING_MODEL_LABELS[price.model],
 	},
 	{
-		id: "amount",
-		header: "Amount",
-		kind: "money",
+		id: "meter",
+		header: "Meter",
+		kind: "text",
 		priority: 2,
-		cell: priceAmount,
+		cell: (price) => (
+			<LinkedRecordCell
+				link={{ to: "/meters/$id", params: { id: price.meterId ?? "" } }}
+				id={price.meterId}
+				label={price.meterName}
+			/>
+		),
+	},
+	{
+		id: "subscriptions",
+		header: "Subscriptions",
+		kind: "count",
+		priority: 2,
+		title: () => "Live subscriptions on this price",
+		cell: (price) => <CountCell value={price.subscriptionCount} />,
+	},
+	{
+		id: "trial",
+		header: "Trial",
+		kind: "count",
+		priority: 3,
+		hiddenByDefault: true,
+		title: (price) =>
+			price.trialPeriodDays === null ? undefined : "Trial period in days",
+		cell: (price) =>
+			price.trialPeriodDays === null ? (
+				<EmptyCell />
+			) : (
+				`${price.trialPeriodDays} ${price.trialPeriodDays === 1 ? "day" : "days"}`
+			),
 	},
 	{
 		id: "created",
@@ -447,6 +474,11 @@ export const PricesListPage = (): ReactElement => {
 							<RefreshCw aria-hidden="true" />
 						</Button>
 					</div>
+					<ColumnsMenu
+						columns={PRICE_COLUMNS}
+						value={search.columns}
+						onChange={(columns) => setSearch({ columns })}
+					/>
 				</div>
 			</div>
 
@@ -468,6 +500,7 @@ export const PricesListPage = (): ReactElement => {
 					<DomainListTable
 						label="Prices"
 						columns={PRICE_COLUMNS}
+						visibleColumns={search.columns}
 						rows={rows}
 						pending={list.isPending}
 						fetching={list.isFetching}

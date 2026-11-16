@@ -15,6 +15,7 @@ import type {
 	UsageEventSummary,
 } from "../../../../src/lanes/domain/contract";
 import { CustomerSelect } from "../../components/catalog-pickers";
+import { Field, FieldGrid } from "../../components/detail-fields";
 import type { DomainClient } from "../../lib/domain-client";
 import { handshakeTimeZone } from "../../lib/domain-format";
 import { useCustomer, useMeterUsage } from "../../lib/queries";
@@ -23,6 +24,8 @@ import { useDomainClient } from "../customers/client";
 import { DomainErrorPanel } from "../customers/errors";
 import { DateFilter } from "../usage-events/list";
 import { initialUsageEventsSearch } from "../usage-events/search";
+
+import "./meters.css";
 import { dayEndIso, dayStartIso, usagePeriodQuery } from "./search";
 import {
 	busiestDay,
@@ -100,21 +103,21 @@ const Stat = ({
 	value: ReactNode;
 	series?: boolean;
 }): ReactElement => (
-	<div className="meter-usage__stat">
-		<dt className="meter-usage__stat-label">
-			{series ? (
-				<span className="meter-usage__swatch" aria-hidden="true" />
-			) : null}
-			{label}
-		</dt>
-		<dd className="meter-usage__stat-value">
-			{value === undefined ? (
+	<Field
+		label={label}
+		value={
+			value === undefined ? (
 				<Skeleton className="domain-line meter-usage__stat-skeleton" />
+			) : series ? (
+				<span className="meter-usage__series">
+					<span className="meter-usage__swatch" aria-hidden="true" />
+					{value}
+				</span>
 			) : (
 				value
-			)}
-		</dd>
-	</div>
+			)
+		}
+	/>
 );
 
 const count = (value: number | undefined): string | undefined =>
@@ -138,7 +141,6 @@ export type UsageScope = {
 export type MeterUsagePanelProps = {
 	meter: MeterSummary;
 	newestEvent: string | null;
-	filtered: boolean;
 	onRecord: (() => void) | null;
 	onScope: (scope: UsageScope) => void;
 };
@@ -146,7 +148,6 @@ export type MeterUsagePanelProps = {
 export const MeterUsagePanel = ({
 	meter,
 	newestEvent,
-	filtered,
 	onRecord,
 	onScope,
 }: MeterUsagePanelProps): ReactElement => {
@@ -305,9 +306,7 @@ export const MeterUsagePanel = ({
 
 	const body =
 		periodError !== undefined ? (
-			<p className="meter-usage__empty">
-				Fix the dates above to chart this meter's usage.
-			</p>
+			<p className="meter-usage__empty">Invalid dates.</p>
 		) : owner.error !== null && customer !== null ? (
 			<DomainErrorPanel
 				error={owner.error}
@@ -423,16 +422,10 @@ export const MeterUsagePanel = ({
 					{periodError}
 				</p>
 			)}
-			{filtered ? (
-				<p className="domain-related__summary">
-					The chart counts every <code translate="no">{meter.eventName}</code>{" "}
-					event, including ones this meter's filter leaves out of billing.
-				</p>
-			) : null}
 			{periodError === undefined && !(neverUsed && events?.length === 0) ? (
-				<dl className="meter-usage__stats" aria-busy={series.isPending}>
-					{stats}
-				</dl>
+				<div aria-busy={series.isPending}>
+					<FieldGrid>{stats}</FieldGrid>
+				</div>
 			) : null}
 			{body}
 			{events === undefined || events.length === 0 ? null : (

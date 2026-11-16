@@ -429,7 +429,14 @@ describe("test clock reads through the lane", () => {
 		});
 		const lane = createDomainLane({ ctxPromise: Promise.resolve(ctx), api });
 		expect(await lane.listTestClocks({ limit: 1 })).toEqual({
-			data: [{ ...CLOCK_SUMMARY, customerCount: 2 }],
+			data: [
+				{
+					...CLOCK_SUMMARY,
+					customerCount: 2,
+					subscriptionCount: 0,
+					nextEvent: null,
+				},
+			],
 			hasMore: true,
 		});
 		expect(calls[0]?.context).toEqual({ query: { limit: 1 } });
@@ -498,7 +505,12 @@ describe("test clock reads through the lane", () => {
 	it("shows a clocked customer's clock on the customer detail", async () => {
 		const { api, calls } = clockApi({ retrieve: async () => CLOCK_ANSWER });
 		const customerCtx: DomainContext = {
-			adapter: { findMany: async () => [] },
+			adapter: {
+				findMany: async () => [],
+				sumBy: async () => [],
+				count: async () => 0,
+				countBy: async () => [],
+			},
 			internalAdapter: {
 				findCustomerById: async () => ({
 					id: `cus_${CUSTOMER_UUID}`,
@@ -528,5 +540,111 @@ describe("test clock reads through the lane", () => {
 			frozenTime: "2026-01-01T00:00:00.000Z",
 		});
 		expect(calls[0]?.context).toEqual({ params: { id: CLOCK_ID } });
+	});
+});
+
+describe("test clock advance history and schedule", () => {
+	const ADVANCING_UUID = "0199a0a0-0000-7000-8000-000000000081";
+	const READY_UUID = "0199a0a0-0000-7000-8000-000000000082";
+	const SUB_UUID = "0199a0a0-0000-7000-8000-000000000083";
+	const clockData = (frozen: number, target: number | null) => ({
+		id: CLOCK_ID,
+		frozen_time: frozen,
+		advance_target: target,
+	});
+	const ctx: DomainContext = {
+		adapter: {
+			sumBy: async () => [],
+			findMany: async (query: {
+				model: string;
+				where: Array<{ field: string; value: unknown }>;
+			}) => {
+				if (query.model === "subscriptions") {
+					return [
+						{
+							id: SUB_UUID,
+							customer_id: CUSTOMER_UUID,
+							status: "ACTIVE",
+							current_period_end: new Date((FROZEN + 86_400) * 1000),
+							trial_end: null,
+						},
+						{
+							id: "ended",
+							customer_id: CUSTOMER_UUID,
+							status: "CANCELED",
+							current_period_end: new Date((FROZEN + 172_800) * 1000),
+							trial_end: null,
+						},
+					];
+				}
+				if (query.model !== "events") return [];
+				const types = query.where.find((clause) => clause.field === "type");
+				if (types !== undefined) {
+					return [
+						{
+							id: READY_UUID,
+							type: "test_clock.ready",
+							data: clockData(TARGET, null),
+							created_at: new Date("2026-09-02T00:00:05Z"),
+						},
+						{
+							id: ADVANCING_UUID,
+							type: "test_clock.advancing",
+							data: clockData(FROZEN, TARGET),
+							created_at: new Date("2026-09-02T00:00:00Z"),
+						},
+					];
+				}
+				return [
+					{
+						id: EVENT_UUID,
+						type: "invoice.paid",
+						object_type: "invoice",
+						object_id: INVOICE_UUID,
+						delivery_count: 0,
+						last_delivery_status: null,
+						successful_deliveries: 0,
+						failed_deliveries: 0,
+						created_at: new Date("2026-09-02T00:00:03Z"),
+					},
+				];
+			},
+		},
+	} as never;
+
+	it("pairs each advancing event with the event that settled it and counts what it caused", async () => {
+		const { api } = clockApi({ retrieve: async () => CLOCK_ANSWER });
+		const lane = createDomainLane({ ctxPromise: Promise.resolve(ctx), api });
+		const detail = await lane.getTestClock(CLOCK_ID);
+		expect(detail.advances).toEqual([
+			{
+				id: `evt_${ADVANCING_UUID}`,
+				startedAt: "2026-09-02T00:00:00.000Z",
+				from: new Date(FROZEN * 1000).toISOString(),
+				to: new Date(TARGET * 1000).toISOString(),
+				outcome: "ready",
+				finishedAt: "2026-09-02T00:00:05.000Z",
+				reachedTime: new Date(TARGET * 1000).toISOString(),
+				caused: [{ type: "invoice.paid", count: 1 }],
+			},
+		]);
+	});
+
+	it("lists live subscriptions and what is due after the clock's time", async () => {
+		const { api } = clockApi({ retrieve: async () => CLOCK_ANSWER });
+		const lane = createDomainLane({ ctxPromise: Promise.resolve(ctx), api });
+		const detail = await lane.getTestClock(CLOCK_ID);
+		expect(detail.subscriptions.map((row) => row.id)).toEqual([
+			`sub_${SUB_UUID}`,
+			"sub_ended",
+		]);
+		expect(detail.upcoming).toEqual([
+			{
+				kind: "renewal",
+				at: new Date((FROZEN + 86_400) * 1000).toISOString(),
+				subscriptionId: `sub_${SUB_UUID}`,
+				customerId: `cus_${CUSTOMER_UUID}`,
+			},
+		]);
 	});
 });

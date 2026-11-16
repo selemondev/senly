@@ -15,6 +15,7 @@ export default defineConfig({
 	base: WORKER_BASE,
 	logLevel: "warn",
 	plugins: [nodeBuiltinStubs()],
+	environments: { client: { keepProcessEnv: true } },
 	define: workerDefines(),
 	resolve: {
 		alias: workerAliases,

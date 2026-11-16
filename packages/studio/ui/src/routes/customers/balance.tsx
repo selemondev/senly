@@ -56,7 +56,7 @@ import { DiscardGuard } from "./write";
 
 export const BALANCE_HISTORY_ANCHOR = "balance-history";
 
-const TITLE = "Balance history";
+const TITLE = "Balance";
 
 const EMPTY = "No balance changes for this customer yet.";
 
@@ -213,11 +213,13 @@ const COLUMNS: ReadonlyArray<DomainColumn<CustomerBalanceTransaction>> = [
 export const BalanceHistoryCard = ({
 	client,
 	customerId,
+	balance,
 	enabled,
 	actions,
 }: {
 	client: DomainClient;
 	customerId: string;
+	balance: number;
 	enabled: boolean;
 	actions: ReactNode;
 }): ReactElement => {
@@ -245,6 +247,9 @@ export const BalanceHistoryCard = ({
 					<h2 className="domain-card__title">{TITLE}</h2>
 					<div className="domain-related__actions">{actions}</div>
 				</div>
+				<p className="domain-related__summary">
+					Current balance {formatBalance(balance)}
+				</p>
 				{history.error === null ? (
 					<div className="domain-skeleton-rows" aria-hidden="true">
 						<Skeleton className="domain-line domain-line--row" />
@@ -269,6 +274,7 @@ export const BalanceHistoryCard = ({
 			rows={history.data.data}
 			empty={EMPTY}
 			actions={actions}
+			summary={`Current balance ${formatBalance(balance)}`}
 			busy={history.isFetching}
 			footer={
 				<>

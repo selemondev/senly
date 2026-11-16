@@ -55,18 +55,14 @@ describe("PaymentErrorFields", () => {
 			"Agent retry",
 			"Docs",
 			"Message",
-			"Action",
 			"Shown to the buyer",
-			"Agent instruction",
 		]);
 		expect(html).toContain(
 			'class="domain-field__value domain-field__value--mono" translate="no">insufficient_funds<',
 		);
 		expect(html).toContain(REGISTRY_ERROR.message);
-		expect(html).toContain(REGISTRY_ERROR.action);
 		expect(html).toContain(REGISTRY_ERROR.customerMessage);
 		expect(html).toContain("Start a new payment");
-		expect(html).toContain(REGISTRY_ERROR.agent?.instruction);
 		expect(html).toContain(
 			'href="https://senly.app/docs/errors/insufficient-funds"',
 		);

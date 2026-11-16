@@ -1,5 +1,5 @@
 import { Button } from "@senly/ui/button";
-import { Link } from "@tanstack/react-router";
+import { getRouteApi, Link } from "@tanstack/react-router";
 import { Plus, RefreshCw } from "lucide-react";
 import { useState } from "react";
 import type { ReactElement } from "react";
@@ -9,6 +9,8 @@ import type {
 	TestClockListRow,
 	TestClockStatus,
 } from "../../../../src/lanes/domain/contract";
+import { CountCell } from "../../components/cells";
+import { ColumnsMenu } from "../../components/columns-menu";
 import { idColumn } from "../../components/domain-columns";
 import type { DomainColumn } from "../../components/domain-columns";
 import {
@@ -16,9 +18,10 @@ import {
 	DomainListTable,
 } from "../../components/domain-list-table";
 import { StatusBadge, StatusCell } from "../../components/status-badge";
-import { TimeCell } from "../../components/time-cell";
+import { StreamTimeCell, TimeCell } from "../../components/time-cell";
 import { disabledActionLabel, READ_ONLY_REASON } from "../../lib/detail-copy";
 import { DomainLaneError } from "../../lib/domain-client";
+import { formatDateTime } from "../../lib/domain-format";
 import type { StatusTone } from "../../lib/domain-format";
 import { useTestClockList } from "../../lib/queries";
 import { useRefresh } from "../../lib/use-refresh";
@@ -28,7 +31,11 @@ import { useDomainClient } from "../customers/client";
 import "../domain.css";
 import { DomainErrorPanel } from "../customers/errors";
 import { useListHotkeys } from "../use-list-hotkeys";
+import { ClockRowActions, NextEventCell } from "./list-cells";
+import { offsetLabel } from "./offset";
 import { TestClockCreateSheet } from "./write";
+
+const route = getRouteApi("/test-clocks/");
 
 const COUNT = new Intl.NumberFormat();
 
@@ -47,12 +54,12 @@ export const TestClockStatusBadge = ({
 );
 
 const COLUMNS: ReadonlyArray<DomainColumn<TestClockListRow>> = [
-	idColumn((clock) => clock.id),
 	{
 		id: "name",
 		header: "Name",
 		kind: "text",
 		priority: 1,
+		required: true,
 		className: "domain-rows__name",
 		cell: (clock) => (
 			<Link
@@ -71,7 +78,13 @@ const COLUMNS: ReadonlyArray<DomainColumn<TestClockListRow>> = [
 		kind: "status",
 		priority: 1,
 		cell: (clock) => (
-			<StatusCell>
+			<StatusCell
+				note={
+					clock.status === "ADVANCING" && clock.advanceTarget !== null
+						? `to ${formatDateTime(clock.advanceTarget)}`
+						: undefined
+				}
+			>
 				<TestClockStatusBadge status={clock.status} />
 			</StatusCell>
 		),
@@ -80,15 +93,43 @@ const COLUMNS: ReadonlyArray<DomainColumn<TestClockListRow>> = [
 		id: "time",
 		header: "Clock time",
 		kind: "datetime",
+		priority: 1,
+		cell: (clock) => (
+			<StreamTimeCell
+				iso={clock.frozenTime}
+				testClock={{ id: clock.id, name: clock.name }}
+			/>
+		),
+	},
+	{
+		id: "offset",
+		header: "Offset",
+		kind: "text",
 		priority: 2,
-		cell: (clock) => <TimeCell iso={clock.frozenTime} />,
+		title: (clock) =>
+			`Clock time ${formatDateTime(clock.frozenTime)} against now`,
+		cell: (clock) => offsetLabel(clock.frozenTime, Date.now()),
+	},
+	{
+		id: "nextEvent",
+		header: "Next event",
+		kind: "text",
+		priority: 2,
+		cell: (clock) => <NextEventCell event={clock.nextEvent} />,
 	},
 	{
 		id: "customers",
 		header: "Customers",
 		kind: "count",
 		priority: 2,
-		cell: (clock) => COUNT.format(clock.customerCount),
+		cell: (clock) => <CountCell value={clock.customerCount} />,
+	},
+	{
+		id: "subscriptions",
+		header: "Subscriptions",
+		kind: "count",
+		priority: 2,
+		cell: (clock) => <CountCell value={clock.subscriptionCount} />,
 	},
 	{
 		id: "created",
@@ -97,6 +138,16 @@ const COLUMNS: ReadonlyArray<DomainColumn<TestClockListRow>> = [
 		priority: 3,
 		cell: (clock) => <TimeCell iso={clock.createdAt} />,
 	},
+	idColumn((clock) => clock.id),
+	{
+		id: "actions",
+		header: "Actions",
+		kind: "status",
+		priority: 1,
+		hideHeader: true,
+		required: true,
+		cell: (clock) => <ClockRowActions clock={clock} />,
+	},
 ];
 
 const QUERY = { limit: DOMAIN_LIST_LIMIT_MAX };
@@ -104,6 +155,8 @@ const QUERY = { limit: DOMAIN_LIST_LIMIT_MAX };
 const OFF_REASON = "test clocks are off";
 
 export const TestClocksListPage = (): ReactElement => {
+	const search = route.useSearch();
+	const navigate = route.useNavigate();
 	const client = useDomainClient();
 	const { handshake } = useConnection();
 	const [creating, setCreating] = useState(false);
@@ -166,6 +219,16 @@ export const TestClocksListPage = (): ReactElement => {
 								<RefreshCw aria-hidden="true" />
 							</Button>
 						</div>
+						<ColumnsMenu
+							columns={COLUMNS}
+							value={search.columns}
+							onChange={(columns) => {
+								void navigate({
+									search: (prev) => ({ ...prev, columns }),
+									replace: true,
+								});
+							}}
+						/>
 					</div>
 				)}
 			</div>
@@ -187,6 +250,7 @@ export const TestClocksListPage = (): ReactElement => {
 					<DomainListTable
 						label="Test clocks"
 						columns={COLUMNS}
+						visibleColumns={search.columns}
 						rows={rows}
 						pending={list.isPending}
 						fetching={list.isFetching}

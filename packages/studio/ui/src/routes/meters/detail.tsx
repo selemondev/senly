@@ -1,21 +1,23 @@
-import { Card } from "@senly/ui/card";
 import type { RawHotkey } from "@tanstack/react-hotkeys";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { Pencil, Plus } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import type { ReactElement } from "react";
 
-import { DETAIL_RELATED_LIMIT } from "../../../../src/lanes/domain/contract";
 import type {
 	MeterDetail,
-	PriceListRow,
+	MeterEventStatus,
 	UsageEventSummary,
 } from "../../../../src/lanes/domain/contract";
-import { CustomerCell } from "../../components/customer-cell";
+import type { RelatedRow } from "../../../../src/lanes/domain/related/contract";
 import { DetailActions } from "../../components/detail-actions";
-import { Field, FieldGrid, timeValue } from "../../components/detail-fields";
 import {
-	CreatedStamp,
+	KeyFacts,
+	RawDataCard,
+	RelatedRecords,
+} from "../../components/detail-layout";
+import type { KeyFact } from "../../components/detail-layout";
+import {
 	DetailBackLink,
 	DetailError,
 	DetailHeader,
@@ -26,11 +28,17 @@ import {
 import type { SkeletonCard } from "../../components/detail-page";
 import type { DomainColumn } from "../../components/domain-columns";
 import { JsonCode } from "../../components/json-code";
-import { RelatedCard } from "../../components/related-cards";
+import {
+	openInDatabaseMenuItem,
+	useOpenInDatabaseAction,
+} from "../../components/open-in-database";
+import { withIdColumn, withSortKeys } from "../../components/related-columns";
+import type { RelatedColumn } from "../../components/related-columns";
+import { RelatedPagedTable } from "../../components/related-table";
 import { StatusBadge } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { READ_ONLY_REASON } from "../../lib/detail-copy";
-import { orDash } from "../../lib/domain-format";
+import type { StatusTone } from "../../lib/domain-format";
 import { useMeter } from "../../lib/queries";
 import { useRegisterActions } from "../../shell/action-registry";
 import type { StudioAction } from "../../shell/action-registry";
@@ -44,17 +52,18 @@ import {
 	formatPriceAmount,
 	PRICING_MODEL_LABELS,
 } from "../products/detail";
-import { splitMetered } from "../usage-events/list";
-import { initialUsageEventsSearch } from "../usage-events/search";
 import { UsageEventRecordSheet } from "../usage-events/write";
+import { MeterCustomerUsage } from "./customer-usage";
+import { eventColumns, MeterEventsTable } from "./event-columns";
 import { meterAggregation } from "./list";
 import { initialMetersSearch } from "./search";
 import { MeterUsagePanel, useUsageSeries } from "./usage-panel";
 import type { UsageScope } from "./usage-panel";
-import { uniqueValue } from "./usage-series";
 import { MeterActiveDialog, MeterRenameSheet } from "./write";
 
 const route = getRouteApi("/meters/$id");
+
+const TABLE = "meters";
 
 const EDIT_HOTKEY: RawHotkey = { key: "E" };
 
@@ -70,178 +79,166 @@ export const MeterStatusBadge = ({
 	</StatusBadge>
 );
 
-const MeterFields = ({ detail }: { detail: MeterDetail }): ReactElement => {
-	const { meter, filter, updatedAt } = detail;
+const meterFacts = (detail: MeterDetail): KeyFact[] => {
+	const { meter, filter } = detail;
 	const aggregation = meterAggregation(meter);
-	return (
-		<FieldGrid>
-			<Field label="Slug" value={meter.slug} mono />
-			<Field label="Event name" value={meter.eventName} mono />
-			<Field
-				label="Aggregation"
-				value={
-					aggregation.property === null ? (
-						aggregation.label
-					) : (
-						<>
-							{aggregation.label}{" "}
-							<span className="domain-field__value--mono" translate="no">
-								{aggregation.property}
-							</span>
-						</>
-					)
-				}
-			/>
-			<Field
-				label="Filter"
-				hideWhenNull
-				value={
-					filter === null || filter === undefined ? null : (
-						<pre className="domain-metadata__json">
-							<JsonCode value={JSON.stringify(filter, null, 2)} />
-						</pre>
-					)
-				}
-			/>
-			<Field label="Updated" value={timeValue(updatedAt)} />
-		</FieldGrid>
-	);
+	return [
+		{ label: "Slug", value: meter.slug, mono: true },
+		{ label: "Event name", value: meter.eventName, mono: true },
+		{
+			label: "Aggregation",
+			value:
+				aggregation.property === null ? (
+					aggregation.label
+				) : (
+					<>
+						{aggregation.label}{" "}
+						<span className="domain-field__value--mono" translate="no">
+							{aggregation.property}
+						</span>
+					</>
+				),
+		},
+		{
+			label: "Filter",
+			hideWhenNull: true,
+			value:
+				filter === null || filter === undefined ? null : (
+					<pre className="domain-metadata__json">
+						<JsonCode value={JSON.stringify(filter, null, 2)} />
+					</pre>
+				),
+		},
+	];
 };
 
-const PRICE_COLUMNS: ReadonlyArray<DomainColumn<PriceListRow>> = [
-	{
-		id: "price",
-		header: "Price",
-		kind: "money",
-		priority: 1,
-		cell: (price) => (
-			<Link
-				to="/prices/$id"
-				params={{ id: price.id }}
-				className="domain-row-link"
-				title={price.id}
-			>
-				{formatPriceAmount(price)}
-			</Link>
-		),
-	},
-	{
-		id: "product",
-		header: "Product",
-		kind: "text",
-		priority: 1,
-		cell: (price) =>
-			price.productName === null ? (
-				<span className="domain-cell--muted">Deleted product</span>
-			) : (
-				<Link
-					to="/products/$id"
-					params={{ id: price.productId }}
-					className="domain-row-link"
-					title={price.productName}
-				>
-					<span className="domain-cell__clip">{price.productName}</span>
-				</Link>
-			),
-	},
-	{
-		id: "billing",
-		header: "Billing",
-		kind: "text",
-		priority: 2,
-		cell: (price) => formatBilling(price),
-	},
-	{
-		id: "model",
-		header: "Model",
-		kind: "text",
-		priority: 3,
-		cell: (price) => PRICING_MODEL_LABELS[price.model],
-	},
-	{
-		id: "status",
-		header: "Status",
-		kind: "status",
-		priority: 2,
-		cell: (price) => <PriceStatusBadge price={price} />,
-	},
-];
+type MeterPriceRow = RelatedRow<"meters.prices">;
 
-const eventColumns = (
+const PRICE_COLUMNS: ReadonlyArray<RelatedColumn<MeterPriceRow>> = withIdColumn(
+	withSortKeys<MeterPriceRow>(
+		[
+			{
+				id: "price",
+				header: "Price",
+				kind: "money",
+				priority: 1,
+				required: true,
+				cell: (price) => (
+					<Link
+						to="/prices/$id"
+						params={{ id: price.id }}
+						className="domain-row-link"
+						title={price.id}
+					>
+						{formatPriceAmount(price)}
+					</Link>
+				),
+			},
+			{
+				id: "product",
+				header: "Product",
+				kind: "text",
+				priority: 1,
+				cell: (price) =>
+					price.productName === null ? (
+						<span className="domain-cell--muted">Deleted product</span>
+					) : (
+						<Link
+							to="/products/$id"
+							params={{ id: price.productId }}
+							className="domain-row-link"
+							title={price.productName}
+						>
+							<span className="domain-cell__clip">{price.productName}</span>
+						</Link>
+					),
+			},
+			{
+				id: "billing",
+				header: "Billing",
+				kind: "text",
+				priority: 2,
+				cell: (price) => formatBilling(price),
+			},
+			{
+				id: "model",
+				header: "Model",
+				kind: "text",
+				priority: 3,
+				cell: (price) => PRICING_MODEL_LABELS[price.model],
+			},
+			{
+				id: "status",
+				header: "Status",
+				kind: "status",
+				priority: 2,
+				cell: (price) => <PriceStatusBadge price={price} />,
+			},
+			{
+				id: "created",
+				header: "Created",
+				kind: "datetime",
+				priority: 3,
+				cell: (price) => <TimeCell iso={price.createdAt} />,
+			},
+		],
+		{ price: "amount", created: "created" },
+	),
+	(price) => price.id,
+);
+
+type EventRow = UsageEventSummary & { status?: MeterEventStatus };
+
+const EVENT_STATUS: Record<
+	MeterEventStatus,
+	{ label: string; tone: StatusTone }
+> = {
+	counted: {
+		label: "Counted",
+		tone: "positive",
+	},
+	filtered_out: {
+		label: "Filtered out",
+		tone: "neutral",
+	},
+	unknown_customer: {
+		label: "No customer",
+		tone: "warning",
+	},
+	canceled: {
+		label: "Canceled",
+		tone: "neutral",
+	},
+};
+
+const rejectedColumns = (
 	property: string | null,
 	unique: boolean,
-): ReadonlyArray<DomainColumn<UsageEventSummary>> => [
+): ReadonlyArray<DomainColumn<EventRow>> => [
+	...eventColumns(property, unique),
 	{
-		id: "customer",
-		header: "Customer",
-		kind: "text",
+		id: "counted",
+		header: "Counted",
+		kind: "status",
 		priority: 1,
 		cell: (event) =>
-			event.customerId === null ? (
-				<span className="domain-row-link__id" translate="no">
-					{event.externalCustomerId}
-				</span>
+			event.status === undefined ? (
+				<span className="domain-cell--muted">—</span>
 			) : (
-				<CustomerCell
-					id={event.customerId}
-					name={event.customerName}
-					email={event.externalCustomerId}
-				/>
+				<StatusBadge tone={EVENT_STATUS[event.status].tone}>
+					{EVENT_STATUS[event.status].label}
+				</StatusBadge>
 			),
-	},
-	...(property === null
-		? []
-		: [
-				{
-					id: "value",
-					header: property.charAt(0).toUpperCase() + property.slice(1),
-					kind: unique ? "id" : "count",
-					priority: 1,
-					cell: (event) => {
-						if (unique) {
-							const value = uniqueValue(event.properties, property);
-							return value === null ? (
-								<span className="domain-cell--muted">—</span>
-							) : (
-								<span translate="no">{value}</span>
-							);
-						}
-						const { value } = splitMetered(event.properties, property);
-						return value === null ? (
-							<span className="domain-cell--muted">—</span>
-						) : (
-							COUNT.format(value)
-						);
-					},
-				} satisfies DomainColumn<UsageEventSummary>,
-			]),
-	{
-		id: "properties",
-		header: property === null ? "Properties" : "Other properties",
-		kind: "text",
-		priority: 3,
-		title: (event) =>
-			splitMetered(event.properties, property).rest || undefined,
-		cell: (event) => (
-			<span className="domain-cell__clip" translate="no">
-				{orDash(splitMetered(event.properties, property).rest)}
-			</span>
-		),
-	},
-	{
-		id: "timestamp",
-		header: "Timestamp",
-		kind: "datetime",
-		priority: 1,
-		cell: (event) => <TimeCell iso={event.timestamp} />,
 	},
 ];
 
 const SKELETON: ReadonlyArray<SkeletonCard> = [
+	{ kind: "fields", title: "Details", count: 4 },
 	{ kind: "json", title: "Usage" },
+	{ kind: "table", title: "Usage per customer", rows: 3 },
+	{ kind: "table", title: "Usage events", rows: 3 },
+	{ kind: "table", title: "Rejected events", rows: 2 },
 	{ kind: "table", title: "Prices on this meter", rows: 2 },
-	{ kind: "table", title: "Recent events", rows: 3 },
-	{ kind: "fields", title: "Details", count: 5 },
 ];
 
 export const MeterDetailPage = (): ReactElement => {
@@ -254,12 +251,13 @@ export const MeterDetailPage = (): ReactElement => {
 	const [recording, setRecording] = useState(false);
 	const [scope, setScope] = useState<UsageScope | null>(null);
 	const live = scope?.meterId === id ? scope : null;
-	const scoped = live !== null && (live.customer !== null || live.datesEdited);
-	const scopedEvents = useUsageSeries(
-		client,
-		scoped ? (live?.query ?? null) : null,
-	);
+	const series = useUsageSeries(client, live?.query ?? null);
 	const heading = useRef<HTMLHeadingElement>(null);
+	useOpenInDatabaseAction({
+		table: TABLE,
+		id,
+		enabled: detail.error === null && detail.data !== undefined,
+	});
 	const loaded =
 		detail.error === null && !handshake.readOnly ? detail.data : undefined;
 	const active = loaded?.meter.active;
@@ -325,7 +323,16 @@ export const MeterDetailPage = (): ReactElement => {
 		return <DetailSkeleton back={back} cards={SKELETON} />;
 	}
 
-	const { meter, prices, recentEvents, filter } = detail.data;
+	const {
+		meter,
+		prices,
+		recentEvents,
+		rejectedEvents,
+		rejectedCount,
+		scannedCount,
+		filter,
+		updatedAt,
+	} = detail.data;
 	const readOnly = handshake.readOnly ? READ_ONLY_REASON : null;
 	const recordReason =
 		readOnly ?? (meter.active ? null : "this meter is inactive");
@@ -339,6 +346,7 @@ export const MeterDetailPage = (): ReactElement => {
 			<DetailHeader
 				back={back}
 				headingRef={heading}
+				recordType="Meter"
 				title={meter.name}
 				status={<MeterStatusBadge active={meter.active} />}
 				meta={[
@@ -354,8 +362,9 @@ export const MeterDetailPage = (): ReactElement => {
 							</>
 						)}
 					</DetailStamp>,
-					<CreatedStamp key="created" iso={meter.createdAt} />,
 				]}
+				createdAt={meter.createdAt}
+				updatedAt={updatedAt}
 				id={meter.id}
 				idSubject="meter ID"
 				actions={
@@ -390,93 +399,70 @@ export const MeterDetailPage = (): ReactElement => {
 										},
 									]),
 						]}
-						menu={
-							meter.active
+						menu={[
+							openInDatabaseMenuItem({ table: TABLE, id: meter.id }),
+							...(meter.active
 								? [
 										{
 											id: "retire",
 											label: "Retire meter…",
+											destructive: true,
 											disabledReason: readOnly,
 											onSelect: () => setToggling(true),
 										},
 									]
-								: []
-						}
+								: []),
+						]}
 					/>
 				}
 			/>
+
+			<KeyFacts facts={meterFacts(detail.data)} />
 
 			<MeterUsagePanel
 				key={`usage-${meter.id}`}
 				meter={meter}
 				newestEvent={recentEvents[0]?.timestamp ?? null}
-				filtered={filter !== null && filter !== undefined}
 				onRecord={recordReason === null ? () => setRecording(true) : null}
 				onScope={setScope}
 			/>
 
-			<RelatedCard
-				title="Recent events"
-				columns={eventColumns(
+			{live?.customer === null || live === null ? (
+				<MeterCustomerUsage
+					meter={meter}
+					events={series.data?.events}
+					complete={series.data?.complete !== false}
+					between={live?.between ?? "in the last 30 days"}
+				/>
+			) : null}
+
+			<MeterEventsTable meter={meter} />
+
+			<RelatedRecords
+				title="Rejected events"
+				columns={rejectedColumns(
 					meter.aggregation === "COUNT" ? null : meter.aggregationProperty,
 					meter.aggregation === "UNIQUE_COUNT",
 				)}
-				rows={
-					scoped
-						? (scopedEvents.data?.events.slice(0, DETAIL_RELATED_LIMIT) ?? [])
-						: recentEvents
-				}
-				limit={DETAIL_RELATED_LIMIT}
-				total={
-					scoped && scopedEvents.data?.complete === true
-						? scopedEvents.data.events.length
-						: undefined
-				}
-				busy={scoped && scopedEvents.isFetching}
-				empty={
-					!scoped || live === null
-						? `No ${meter.eventName} events yet.`
-						: live.query === null
-							? "Fix the dates above to list these events."
-							: scopedEvents.data === undefined
-								? "Loading events…"
-								: live.customer === null
-									? `No ${meter.eventName} events ${live.between}.`
-									: `No ${meter.eventName} events for ${live.customer.label ?? "this customer"} ${live.between}.`
-				}
-				viewAll={
-					<Link
-						to="/usage-events"
-						search={{
-							...initialUsageEventsSearch,
-							event_name: meter.eventName,
-							...(scoped && live?.query
-								? {
-										customer: live.query.customer ?? undefined,
-										from: live.query.from,
-										to: live.query.to,
-									}
-								: {}),
-						}}
-						className="domain-field__link"
-						aria-label={`View all ${meter.eventName} events`}
-					>
-						View all
-					</Link>
-				}
+				rows={rejectedEvents}
+				count={rejectedCount}
+				summary={`Checked the newest ${COUNT.format(scannedCount)} ${meter.eventName} events.`}
+				empty={`No rejected ${meter.eventName} events.`}
 			/>
 
-			<RelatedCard
+			<RelatedPagedTable
+				relation="meters.prices"
+				parentId={meter.id}
 				title="Prices on this meter"
+				noun="prices"
 				columns={PRICE_COLUMNS}
-				rows={prices}
-				empty="No prices bill on this meter yet."
 			/>
 
-			<Card className="domain-card">
-				<h2 className="domain-card__title">Details</h2>
-				<MeterFields detail={detail.data} />
-			</Card>
+			<RawDataCard
+				table={TABLE}
+				id={meter.id}
+				record={{ ...meter, filter, updatedAt }}
+			/>
 
 			<UsageEventRecordSheet
 				key={`record-${meter.id}`}

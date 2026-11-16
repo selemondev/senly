@@ -40,6 +40,17 @@ const DISCOUNT = {
 	createdAt: "2026-09-01T09:00:00.000Z",
 };
 
+const DISCOUNT_ROW = {
+	...DISCOUNT,
+	appliesToAllProducts: true,
+	appliesToAllPrices: true,
+	productCount: 0,
+	priceCount: 0,
+	firstTimeCustomerOnly: false,
+	minimumAmount: 0,
+	maxUsesPerCustomer: 0,
+};
+
 const answer = (body: unknown, status = 200): Response =>
 	new Response(JSON.stringify(body), {
 		status,
@@ -127,7 +138,7 @@ describe("discountQueryFromSearch", () => {
 
 describe("domain client discounts", () => {
 	it("lists through the discounts route with the filters encoded", async () => {
-		const calls = stubFetch(answer({ data: [DISCOUNT], hasMore: false }));
+		const calls = stubFetch(answer({ data: [DISCOUNT_ROW], hasMore: false }));
 		const client = createDomainClient(CONNECTOR, PAIRING);
 
 		await expect(

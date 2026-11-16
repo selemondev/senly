@@ -1,0 +1,14 @@
+.meter-usage__head {
+	flex-direction: column;
+	align-items: stretch;
+}
+
+.meter-usage__filters {
+	justify-content: flex-start;
+}
+
+.meter-usage__series {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+}

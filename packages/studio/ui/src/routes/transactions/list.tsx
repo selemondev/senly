@@ -17,6 +17,13 @@ import {
 	transactionTypeSchema,
 } from "../../../../src/lanes/domain/contract";
 import type { TransactionSummary } from "../../../../src/lanes/domain/contract";
+import {
+	IdCell,
+	LinkedRecordCell,
+	MoneyCell,
+	TextCell,
+} from "../../components/cells";
+import { ColumnsMenu } from "../../components/columns-menu";
 import { CustomerCell, useCustomerLabel } from "../../components/customer-cell";
 import { idColumn } from "../../components/domain-columns";
 import type { DomainColumn } from "../../components/domain-columns";
@@ -25,14 +32,11 @@ import {
 	DomainListTable,
 } from "../../components/domain-list-table";
 import { DomainPager } from "../../components/domain-pager";
+import { FailureReasonCell } from "../../components/payment-record-cells";
 import { StatusBadge, StatusCell } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
-import {
-	formatMoney,
-	shortId,
-	TRANSACTION_STATUS_TONES,
-} from "../../lib/domain-format";
+import { TRANSACTION_STATUS_TONES, formatMoney } from "../../lib/domain-format";
 import {
 	ALL_STATUSES_LABEL,
 	STATUS_FILTER_LABEL,
@@ -48,6 +52,7 @@ import { useDomainClient } from "../customers/client";
 import "../domain.css";
 import { DomainErrorPanel } from "../customers/errors";
 import { useListHotkeys } from "../use-list-hotkeys";
+import { TRANSACTION_CHANNEL_LABELS } from "./channel";
 import { transactionQueryFromSearch } from "./search";
 import type { TransactionsSearch } from "./search";
 
@@ -65,18 +70,6 @@ const STATUS_ITEMS: Record<string, string> = {
 	...TRANSACTION_STATUS_LABELS,
 };
 
-const MPESA_RECEIPT = /^[A-Z0-9]{10}$/;
-
-const referenceLabel = (
-	txn: Pick<TransactionSummary, "provider" | "providerReference">,
-): string => {
-	if (txn.provider.toUpperCase() !== "DARAJA") return "Provider reference";
-	if (MPESA_RECEIPT.test(txn.providerReference)) return "M-Pesa receipt";
-	if (txn.providerReference.startsWith("ws_CO_"))
-		return "M-Pesa checkout request";
-	return "Provider reference";
-};
-
 export const signedAmount = (
 	transaction: Pick<TransactionSummary, "type" | "amount" | "currency">,
 ): string => {
@@ -91,6 +84,7 @@ const TRANSACTION_COLUMNS: ReadonlyArray<DomainColumn<TransactionSummary>> = [
 		header: "Amount",
 		kind: "money",
 		priority: 1,
+		required: true,
 		cell: (txn) => (
 			<Link
 				to="/transactions/$id"
@@ -98,7 +92,11 @@ const TRANSACTION_COLUMNS: ReadonlyArray<DomainColumn<TransactionSummary>> = [
 				state={{ from: "list" }}
 				className="domain-rows__link"
 			>
-				{signedAmount(txn)}
+				<MoneyCell
+					amount={txn.amount}
+					currency={txn.currency}
+					outgoing={txn.type === "REFUND"}
+				/>
 			</Link>
 		),
 	},
@@ -116,11 +114,31 @@ const TRANSACTION_COLUMNS: ReadonlyArray<DomainColumn<TransactionSummary>> = [
 		),
 	},
 	{
+		id: "failureReason",
+		header: "Failure reason",
+		kind: "text",
+		priority: 2,
+		cell: (txn) => (
+			<FailureReasonCell
+				providerCode={txn.providerCode}
+				message={txn.failureMessage}
+				code={txn.failureCode}
+			/>
+		),
+	},
+	{
 		id: "type",
 		header: "Type",
 		kind: "text",
 		priority: 2,
 		cell: (txn) => TRANSACTION_TYPE_LABELS[txn.type],
+	},
+	{
+		id: "channel",
+		header: "Channel",
+		kind: "text",
+		priority: 3,
+		cell: (txn) => TRANSACTION_CHANNEL_LABELS[txn.channel],
 	},
 	{
 		id: "customer",
@@ -130,28 +148,70 @@ const TRANSACTION_COLUMNS: ReadonlyArray<DomainColumn<TransactionSummary>> = [
 		cell: (txn) => <CustomerCell id={txn.customerId} name={txn.customerName} />,
 	},
 	{
-		id: "reference",
-		header: "Reference",
+		id: "phone",
+		header: "Phone",
+		kind: "text",
+		priority: 3,
+		cell: (txn) => <TextCell value={txn.phoneNumber} identifier />,
+	},
+	{
+		id: "receipt",
+		header: "M-PESA receipt",
 		kind: "id",
 		priority: 3,
-		title: (txn) => `${referenceLabel(txn)} ${txn.providerReference}`,
-		cell: (txn) => <span translate="no">{txn.providerReference}</span>,
+		cell: (txn) => (
+			<IdCell value={txn.receiptNumber} subject="M-PESA receipt" />
+		),
 	},
 	{
 		id: "paymentIntent",
 		header: "Payment intent",
 		kind: "id",
 		priority: 3,
-		title: (txn) => txn.paymentIntentId,
 		cell: (txn) => (
-			<Link
-				to="/payment-intents/$id"
-				params={{ id: txn.paymentIntentId }}
-				className="domain-row-link"
-				translate="no"
-			>
-				{shortId(txn.paymentIntentId)}
-			</Link>
+			<LinkedRecordCell
+				link={{
+					to: "/payment-intents/$id",
+					params: { id: txn.paymentIntentId },
+				}}
+				id={txn.paymentIntentId}
+			/>
+		),
+	},
+	{
+		id: "invoice",
+		header: "Invoice",
+		kind: "text",
+		priority: 3,
+		cell: (txn) => (
+			<LinkedRecordCell
+				link={{ to: "/invoices/$id", params: { id: txn.invoiceId ?? "" } }}
+				id={txn.invoiceId}
+				label={txn.invoiceNumber}
+			/>
+		),
+	},
+	{
+		id: "callback",
+		header: "Callback",
+		kind: "id",
+		priority: 3,
+		hiddenByDefault: true,
+		cell: (txn) => (
+			<LinkedRecordCell
+				link={{ to: "/callbacks/$id", params: { id: txn.callbackId ?? "" } }}
+				id={txn.callbackId}
+			/>
+		),
+	},
+	{
+		id: "providerReference",
+		header: "Provider reference",
+		kind: "id",
+		priority: 3,
+		hiddenByDefault: true,
+		cell: (txn) => (
+			<IdCell value={txn.providerReference} subject="provider reference" />
 		),
 	},
 	{
@@ -288,6 +348,11 @@ export const TransactionsListPage = (): ReactElement => {
 							<RefreshCw aria-hidden="true" />
 						</Button>
 					</div>
+					<ColumnsMenu
+						columns={TRANSACTION_COLUMNS}
+						value={search.columns}
+						onChange={(columns) => setSearch({ columns })}
+					/>
 				</div>
 			</div>
 
@@ -331,6 +396,7 @@ export const TransactionsListPage = (): ReactElement => {
 					<DomainListTable
 						label="Transactions"
 						columns={TRANSACTION_COLUMNS}
+						visibleColumns={search.columns}
 						rows={rows}
 						pending={list.isPending}
 						fetching={list.isFetching}

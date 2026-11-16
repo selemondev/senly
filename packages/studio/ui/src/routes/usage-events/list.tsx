@@ -1,13 +1,19 @@
 import { Button } from "@senly/ui/button";
 import { DateTimePicker } from "@senly/ui/date-time-picker";
-import { getRouteApi, Link } from "@tanstack/react-router";
+import { getRouteApi } from "@tanstack/react-router";
 import { Plus, RefreshCw, X } from "lucide-react";
-import { useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import type { ReactElement } from "react";
 
-import type { UsageEventSummary } from "../../../../src/lanes/domain/contract";
+import type {
+	UsageEventRow,
+	UsageEventStatus,
+} from "../../../../src/lanes/domain/contract";
 import { CustomerSelect } from "../../components/catalog-pickers";
-import { useCustomerLabel } from "../../components/customer-cell";
+import { CellValueView } from "../../components/cell-value";
+import { EmptyCell, IdCell, LinkedRecordCell } from "../../components/cells";
+import { ColumnsMenu } from "../../components/columns-menu";
+import { CustomerCell, useCustomerLabel } from "../../components/customer-cell";
 import { idColumn } from "../../components/domain-columns";
 import type { DomainColumn } from "../../components/domain-columns";
 import {
@@ -16,14 +22,12 @@ import {
 } from "../../components/domain-list-table";
 import { DomainPager } from "../../components/domain-pager";
 import { ALL_METERS, EventNameFilter } from "../../components/meter-picker";
-import { TimeCell } from "../../components/time-cell";
+import { StatusBadge, StatusCell } from "../../components/status-badge";
+import { StreamTimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
 import { disabledActionLabel, READ_ONLY_REASON } from "../../lib/detail-copy";
-import {
-	formatListDate,
-	handshakeTimeZone,
-	shortId,
-} from "../../lib/domain-format";
+import { formatListDate, handshakeTimeZone } from "../../lib/domain-format";
+import type { StatusTone } from "../../lib/domain-format";
 import { emptyFilterCopy } from "../../lib/empty-filter-copy";
 import type { ListFilter } from "../../lib/empty-filter-copy";
 import {
@@ -36,7 +40,9 @@ import { useConnection } from "../../shell/connection";
 import { useDomainClient } from "../customers/client";
 
 import "../domain.css";
+import "../../components/cell-value.css";
 import { DomainErrorPanel } from "../customers/errors";
+import { LiveControl } from "../live-control";
 import { meteredValue, uniqueValue } from "../meters/usage-series";
 import { UsageHead } from "../meters/usage-tabs";
 import { useListHotkeys } from "../use-list-hotkeys";
@@ -47,6 +53,8 @@ import { UsageEventRecordSheet } from "./write";
 const route = getRouteApi("/usage-events");
 
 const COUNT = new Intl.NumberFormat();
+
+const LIVE_POLL_MS = 3_000;
 
 export const splitMetered = (
 	properties: Record<string, string | number>,
@@ -65,7 +73,7 @@ type MeteredBy = ReadonlyMap<
 >;
 
 const meteredText = (
-	properties: UsageEventSummary["properties"],
+	properties: UsageEventRow["properties"],
 	metered: { property: string | null; unique: boolean } | undefined,
 ): string | null => {
 	if (metered === undefined) return null;
@@ -75,68 +83,103 @@ const meteredText = (
 	return value === null ? null : COUNT.format(value);
 };
 
+const STATUS_NOTES: Record<
+	UsageEventStatus,
+	{ label: string; tone: StatusTone; note: string }
+> = {
+	accepted: {
+		label: "Accepted",
+		tone: "positive",
+		note: "A meter accepts this event and counts it",
+	},
+	canceled: {
+		label: "Canceled",
+		tone: "neutral",
+		note: "The event was canceled and no meter counts it",
+	},
+	no_meter: {
+		label: "No matching meter",
+		tone: "negative",
+		note: "No meter matches this event name and these properties",
+	},
+	unknown_customer: {
+		label: "Unknown customer",
+		tone: "warning",
+		note: "The customer on this event no longer exists",
+	},
+};
+
 const usageColumns = (
 	meteredBy: MeteredBy,
-): ReadonlyArray<DomainColumn<UsageEventSummary>> => [
-	idColumn((event) => event.id),
+): ReadonlyArray<DomainColumn<UsageEventRow>> => [
 	{
-		id: "customer",
-		header: "Customer",
-		kind: "text",
+		id: "timestamp",
+		header: "Timestamp",
+		kind: "datetime",
 		priority: 1,
-		className: "domain-rows__name",
-		title: (event) => event.customerName ?? event.externalCustomerId,
-		cell: (event) =>
-			event.customerId === null ? (
-				<span className="domain-row-link__id" translate="no">
-					{event.externalCustomerId}
-				</span>
-			) : (
-				<Link
-					to="/customers/$id"
-					params={{ id: event.customerId }}
-					className="domain-rows__link"
-				>
-					{event.customerName ?? shortId(event.customerId)}
-				</Link>
-			),
-	},
-	{
-		id: "externalCustomerId",
-		header: "External ID",
-		kind: "id",
-		priority: 3,
-		className: "domain-cell--muted",
-		cell: (event) => <span translate="no">{event.externalCustomerId}</span>,
+		required: true,
+		cell: (event) => <StreamTimeCell iso={event.timestamp} />,
 	},
 	{
 		id: "eventName",
 		header: "Event name",
 		kind: "id",
 		priority: 2,
-		cell: (event) => <span translate="no">{event.eventName}</span>,
+		cell: (event) => <IdCell value={event.eventName} subject="event name" />,
 	},
 	{
-		id: "properties",
-		header: "Properties",
+		id: "status",
+		header: "Status",
+		kind: "status",
+		priority: 1,
+		cell: (event) => (
+			<StatusCell>
+				<StatusBadge
+					tone={STATUS_NOTES[event.status].tone}
+					title={STATUS_NOTES[event.status].note}
+				>
+					{STATUS_NOTES[event.status].label}
+				</StatusBadge>
+			</StatusCell>
+		),
+	},
+	{
+		id: "customer",
+		header: "Customer",
 		kind: "text",
-		priority: 3,
-		title: (event) =>
-			splitMetered(
-				event.properties,
-				meteredBy.get(event.eventName)?.property ?? null,
-			).rest || undefined,
-		cell: (event) => {
-			const { rest } = splitMetered(
-				event.properties,
-				meteredBy.get(event.eventName)?.property ?? null,
-			);
-			return rest === "" ? (
-				<span className="domain-cell__empty">—</span>
+		priority: 1,
+		title: (event) => event.customerName ?? event.externalCustomerId,
+		cell: (event) =>
+			event.customerId === null ? (
+				<LinkedRecordCell
+					link={{ to: "/customers" }}
+					id={event.externalCustomerId}
+					deleted
+				/>
 			) : (
-				<span className="domain-cell__clip" translate="no">
-					{rest}
-				</span>
+				<CustomerCell id={event.customerId} name={event.customerName} />
+			),
+	},
+	{
+		id: "meter",
+		header: "Meter",
+		kind: "text",
+		priority: 2,
+		title: (event) => event.meters.map((meter) => meter.name).join(", "),
+		cell: (event) => {
+			const [first] = event.meters;
+			if (first === undefined) return <EmptyCell />;
+			return (
+				<>
+					<LinkedRecordCell
+						link={{ to: "/meters/$id", params: { id: first.id } }}
+						id={first.id}
+						label={first.name}
+					/>
+					{event.meters.length > 1 ? (
+						<span className="domain-note">{` +${event.meters.length - 1}`}</span>
+					) : null}
+				</>
 			);
 		},
 	},
@@ -158,20 +201,56 @@ const usageColumns = (
 				event.properties,
 				meteredBy.get(event.eventName),
 			);
-			return value === null ? (
-				<span className="domain-cell__empty">—</span>
+			return value === null ? <EmptyCell /> : value;
+		},
+	},
+	{
+		id: "properties",
+		header: "Properties",
+		kind: "text",
+		priority: 3,
+		title: (event) =>
+			splitMetered(
+				event.properties,
+				meteredBy.get(event.eventName)?.property ?? null,
+			).rest || undefined,
+		cell: (event) => {
+			const property = meteredBy.get(event.eventName)?.property ?? null;
+			const rest = Object.fromEntries(
+				Object.entries(event.properties).filter(([key]) => key !== property),
+			);
+			return Object.keys(rest).length === 0 ? (
+				<EmptyCell />
 			) : (
-				value
+				<CellValueView value={rest} dataType={null} />
 			);
 		},
 	},
 	{
-		id: "timestamp",
-		header: "Timestamp",
-		kind: "datetime",
-		priority: 1,
-		cell: (event) => <TimeCell iso={event.timestamp} />,
+		id: "idempotencyKey",
+		header: "Event ID",
+		kind: "id",
+		priority: 3,
+		cell: (event) => <IdCell value={event.idempotencyKey} subject="event ID" />,
 	},
+	{
+		id: "received",
+		header: "Received",
+		kind: "datetime",
+		priority: 3,
+		cell: (event) => <StreamTimeCell iso={event.createdAt} />,
+	},
+	{
+		id: "externalCustomerId",
+		header: "Customer external ID",
+		kind: "id",
+		priority: 3,
+		hiddenByDefault: true,
+		cell: (event) => (
+			<IdCell value={event.externalCustomerId} subject="customer external ID" />
+		),
+	},
+	{ ...idColumn((event) => event.id), hiddenByDefault: true },
 ];
 
 const draftOf = (bounds: DateBounds): DateDraft => ({
@@ -270,6 +349,17 @@ export const UsageEventsListPage = (): ReactElement => {
 		timeZone !== null || (search.from === undefined && search.to === undefined),
 	);
 	const { refresh, refreshing } = useRefresh(list.refetch);
+	const [live, setLive] = useState(false);
+	const onFirstPage =
+		search.starting_after === undefined && search.ending_before === undefined;
+	const refetch = list.refetch;
+	useEffect(() => {
+		if (!live || !onFirstPage) return;
+		const timer = window.setInterval(() => {
+			void refetch();
+		}, LIVE_POLL_MS);
+		return () => window.clearInterval(timer);
+	}, [live, onFirstPage, refetch]);
 	const meters = useMeterList(client, ALL_METERS).data?.data;
 	const columns = useMemo(
 		() =>
@@ -363,6 +453,12 @@ export const UsageEventsListPage = (): ReactElement => {
 						<Plus aria-hidden="true" data-icon="inline-start" />
 						Record usage
 					</Button>
+					<LiveControl
+						live={live && onFirstPage}
+						state="open"
+						subject="usage events"
+						onToggle={() => setLive((on) => !on)}
+					/>
 				</div>
 
 				<div className="domain-list__tools">
@@ -420,6 +516,11 @@ export const UsageEventsListPage = (): ReactElement => {
 							<RefreshCw aria-hidden="true" />
 						</Button>
 					</div>
+					<ColumnsMenu
+						columns={columns}
+						value={search.columns}
+						onChange={(next) => setSearch({ columns: next })}
+					/>
 				</div>
 			</div>
 			{(dates.draft.from === "" && dates.draft.to === "") ||
@@ -452,6 +553,7 @@ export const UsageEventsListPage = (): ReactElement => {
 					<DomainListTable
 						label="Usage events"
 						columns={columns}
+						visibleColumns={search.columns}
 						rows={rows}
 						pending={list.isPending}
 						fetching={list.isFetching}

@@ -3,6 +3,15 @@
 	text-wrap: pretty;
 }
 
+.grant-chain__value {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
 @media (width > 40rem) {
 	@container domain-list (width < 40rem) {
 		.benefit-grants__tools .domain-list__group:has(> .invoice-customer-filter) {

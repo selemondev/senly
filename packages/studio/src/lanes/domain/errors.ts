@@ -16,6 +16,7 @@ export const DOMAIN_ERROR_STATUS: Record<DomainErrorCode, number> = {
 	unknown_payment_intent: 404,
 	unknown_transaction: 404,
 	unknown_receipt: 404,
+	unknown_refund: 404,
 	unknown_provider_callback: 404,
 	unknown_payment_method: 404,
 	unknown_benefit: 404,

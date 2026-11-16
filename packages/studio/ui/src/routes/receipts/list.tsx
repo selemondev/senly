@@ -22,6 +22,14 @@ import type {
 	ReceiptMatch,
 	ReceiptSummary,
 } from "../../../../src/lanes/domain/contract";
+import {
+	EmptyCell,
+	IdCell,
+	LinkedRecordCell,
+	MoneyCell,
+} from "../../components/cells";
+import { ColumnsMenu } from "../../components/columns-menu";
+import { CustomerCell } from "../../components/customer-cell";
 import { idColumn } from "../../components/domain-columns";
 import type { DomainColumn } from "../../components/domain-columns";
 import {
@@ -32,7 +40,6 @@ import { DomainPager } from "../../components/domain-pager";
 import { StatusBadge, StatusCell } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
-import { formatMoney, shortId } from "../../lib/domain-format";
 import {
 	ALL_STATUSES_LABEL,
 	STATUS_FILTER_LABEL,
@@ -49,6 +56,7 @@ import { DomainErrorPanel } from "../customers/errors";
 import { useListHotkeys } from "../use-list-hotkeys";
 import {
 	RECEIPT_MATCH_LABELS,
+	RECEIPT_MATCH_REASON_LABELS,
 	RECEIPT_MATCH_TONES,
 	receiptQueryFromSearch,
 } from "./search";
@@ -69,8 +77,6 @@ const SEARCH_LABEL = "receipt number, account, phone or name";
 
 const SEARCH_PLACEHOLDER = "Receipt, account, phone or name";
 
-const empty = <span className="domain-cell__empty">—</span>;
-
 export const ReceiptMatchBadge = ({
 	match,
 }: {
@@ -89,20 +95,18 @@ const MaskedNote = (): ReactElement => (
 
 const PayerCell = ({ receipt }: { receipt: ReceiptSummary }): ReactElement => {
 	const masked = receipt.payerPhoneMasked ? <MaskedNote /> : null;
-	if (receipt.payerName !== null) {
-		return (
-			<span className="receipt-payer">
-				<span className="domain-cell__clip">{receipt.payerName}</span>
-				{masked}
-			</span>
-		);
-	}
-	if (receipt.payerPhone === "") return empty;
+	const hasPhone = receipt.payerPhone !== "";
+	if (receipt.payerName === null && !hasPhone) return <EmptyCell />;
 	return (
 		<span className="receipt-payer">
-			<span className="domain-cell__clip" translate="no">
-				{receipt.payerPhone}
-			</span>
+			{receipt.payerName === null ? null : (
+				<span className="domain-cell__clip">{receipt.payerName}</span>
+			)}
+			{hasPhone ? (
+				<span className="domain-cell__clip" translate="no">
+					{receipt.payerPhone}
+				</span>
+			) : null}
 			{masked}
 		</span>
 	);
@@ -112,9 +116,10 @@ const RECEIPT_COLUMNS: ReadonlyArray<DomainColumn<ReceiptSummary>> = [
 	idColumn((receipt) => receipt.id),
 	{
 		id: "receiptNumber",
-		header: "Receipt number",
+		header: "M-PESA receipt",
 		kind: "id",
 		priority: 1,
+		required: true,
 		title: (receipt) => receipt.receiptNumber,
 		cell: (receipt) => (
 			<Link
@@ -134,9 +139,33 @@ const RECEIPT_COLUMNS: ReadonlyArray<DomainColumn<ReceiptSummary>> = [
 		kind: "status",
 		priority: 1,
 		cell: (receipt) => (
-			<StatusCell>
+			<StatusCell
+				note={
+					receipt.matchReason === null
+						? undefined
+						: RECEIPT_MATCH_REASON_LABELS[receipt.matchReason]
+				}
+			>
 				<ReceiptMatchBadge match={receipt.match} />
 			</StatusCell>
+		),
+	},
+	{
+		id: "amount",
+		header: "Amount",
+		kind: "money",
+		priority: 2,
+		cell: (receipt) => (
+			<MoneyCell amount={receipt.amount} currency={receipt.currency} />
+		),
+	},
+	{
+		id: "unapplied",
+		header: "Unapplied",
+		kind: "money",
+		priority: 3,
+		cell: (receipt) => (
+			<MoneyCell amount={receipt.unappliedAmount} currency={receipt.currency} />
 		),
 	},
 	{
@@ -144,10 +173,6 @@ const RECEIPT_COLUMNS: ReadonlyArray<DomainColumn<ReceiptSummary>> = [
 		header: "Payer",
 		kind: "text",
 		priority: 2,
-		title: (receipt) =>
-			[receipt.payerName, receipt.payerPhone]
-				.filter((part) => part !== null && part !== "")
-				.join(", ") || undefined,
 		cell: (receipt) => <PayerCell receipt={receipt} />,
 	},
 	{
@@ -155,50 +180,59 @@ const RECEIPT_COLUMNS: ReadonlyArray<DomainColumn<ReceiptSummary>> = [
 		header: "Account number",
 		kind: "id",
 		priority: 3,
-		title: (receipt) => receipt.accountReference,
-		cell: (receipt) =>
-			receipt.accountReference === "" ? (
-				empty
-			) : (
-				<span className="domain-cell__clip" translate="no">
-					{receipt.accountReference}
-				</span>
-			),
+		title: (receipt) =>
+			`BillRefNumber, as typed by the payer: ${receipt.accountReference}`,
+		cell: (receipt) => (
+			<IdCell value={receipt.accountReference} subject="account number" />
+		),
+	},
+	{
+		id: "customer",
+		header: "Customer",
+		kind: "text",
+		priority: 2,
+		cell: (receipt) => (
+			<CustomerCell id={receipt.customerId} name={receipt.customerName} />
+		),
 	},
 	{
 		id: "invoice",
 		header: "Invoice",
 		kind: "text",
 		priority: 3,
-		title: (receipt) => receipt.invoiceId ?? undefined,
 		cell: (receipt) =>
 			receipt.invoiceId === null ? (
-				empty
+				<EmptyCell />
 			) : (
-				<Link
-					to="/invoices/$id"
-					params={{ id: receipt.invoiceId }}
-					className="domain-row-link"
-				>
-					<span className="domain-row-link__id" translate="no">
-						{receipt.invoiceNumber ?? shortId(receipt.invoiceId)}
-					</span>
-				</Link>
+				<LinkedRecordCell
+					link={{ to: "/invoices/$id", params: { id: receipt.invoiceId } }}
+					id={receipt.invoiceId}
+					label={receipt.invoiceNumber ?? undefined}
+				/>
 			),
 	},
 	{
-		id: "paybill",
-		header: "Paybill",
+		id: "callback",
+		header: "Callback",
 		kind: "id",
 		priority: 3,
-		cell: (receipt) => <span translate="no">{receipt.paybill}</span>,
+		hiddenByDefault: true,
+		cell: (receipt) => (
+			<LinkedRecordCell
+				link={{
+					to: "/callbacks/$id",
+					params: { id: receipt.callbackId ?? "" },
+				}}
+				id={receipt.callbackId}
+			/>
+		),
 	},
 	{
-		id: "amount",
-		header: "Amount",
-		kind: "money",
-		priority: 2,
-		cell: (receipt) => formatMoney(receipt.amount, receipt.currency),
+		id: "shortcode",
+		header: "Shortcode",
+		kind: "id",
+		priority: 3,
+		cell: (receipt) => <IdCell value={receipt.paybill} subject="shortcode" />,
 	},
 	{
 		id: "received",
@@ -323,6 +357,18 @@ export const ReceiptsListPage = (): ReactElement => {
 							</SelectContent>
 						</Select>
 						<Button
+							variant={search.match === "unmatched" ? "secondary" : "outline"}
+							aria-pressed={search.match === "unmatched"}
+							onClick={() =>
+								setSearch({
+									match: search.match === "unmatched" ? undefined : "unmatched",
+									...firstPage,
+								})
+							}
+						>
+							Unmatched
+						</Button>
+						<Button
 							variant="ghost"
 							size="icon"
 							aria-label="Refresh receipts"
@@ -332,6 +378,11 @@ export const ReceiptsListPage = (): ReactElement => {
 							<RefreshCw aria-hidden="true" />
 						</Button>
 					</div>
+					<ColumnsMenu
+						columns={RECEIPT_COLUMNS}
+						value={search.columns}
+						onChange={(columns) => setSearch({ columns })}
+					/>
 				</div>
 			</div>
 
@@ -353,6 +404,7 @@ export const ReceiptsListPage = (): ReactElement => {
 					<DomainListTable
 						label="Receipts"
 						columns={RECEIPT_COLUMNS}
+						visibleColumns={search.columns}
 						rows={rows}
 						pending={list.isPending}
 						fetching={list.isFetching}

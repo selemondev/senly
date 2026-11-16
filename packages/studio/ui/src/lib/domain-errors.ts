@@ -27,6 +27,10 @@ const LANE_COPY: Record<DomainErrorCode, LaneCopy> = {
 		title: "No such receipt",
 		body: "This instance has no paybill receipt with that id; it may belong to another environment. Check the id, or find the receipt in the list.",
 	},
+	unknown_refund: {
+		title: "No such refund",
+		body: "This instance has no refund with that id; it may belong to another environment. Check the id, or open the refund from its payment intent.",
+	},
 	unknown_provider_callback: {
 		title: "No such callback",
 		body: "This instance has no callback with that id; it may belong to another environment. Check the id, or find the callback in the list.",

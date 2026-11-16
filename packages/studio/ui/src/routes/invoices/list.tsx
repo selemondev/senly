@@ -5,24 +5,22 @@ import {
 	InputGroupButton,
 	InputGroupInput,
 } from "@senly/ui/input-group";
-import {
-	Select,
-	SelectContent,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
-} from "@senly/ui/select";
+import { Tabs, TabsList, TabsTrigger } from "@senly/ui/tabs";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { Plus, RefreshCw, Search, X } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import type { ReactElement } from "react";
 
 import { invoiceStatusSchema } from "../../../../src/lanes/domain/contract";
-import type {
-	InvoiceStatus,
-	InvoiceSummary,
-} from "../../../../src/lanes/domain/contract";
+import type { InvoiceListRow } from "../../../../src/lanes/domain/contract";
 import { CustomerSelect } from "../../components/catalog-pickers";
+import {
+	EmptyCell,
+	LinkedRecordCell,
+	MoneyCell,
+	TextCell,
+} from "../../components/cells";
+import { ColumnsMenu } from "../../components/columns-menu";
 import { CustomerCell, useCustomerLabel } from "../../components/customer-cell";
 import { idColumn } from "../../components/domain-columns";
 import type { DomainColumn } from "../../components/domain-columns";
@@ -31,12 +29,14 @@ import {
 	DomainListTable,
 } from "../../components/domain-list-table";
 import { DomainPager } from "../../components/domain-pager";
+import { StatusBadge, StatusCell } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
 import { disabledActionLabel, READ_ONLY_REASON } from "../../lib/detail-copy";
-import { formatMoney } from "../../lib/domain-format";
+import { PAYMENT_INTENT_STATUS_TONES } from "../../lib/domain-format";
 import {
 	ALL_STATUSES_LABEL,
+	sentenceCase,
 	STATUS_FILTER_LABEL,
 } from "../../lib/domain-labels";
 import { emptyFilterCopy } from "../../lib/empty-filter-copy";
@@ -49,6 +49,7 @@ import { useDomainClient } from "../customers/client";
 
 import "../domain.css";
 import { DomainErrorPanel } from "../customers/errors";
+import { PAYMENT_INTENT_STATUS_LABELS } from "../payment-intents/format";
 import { useListHotkeys } from "../use-list-hotkeys";
 import { INVOICE_STATUSES, InvoiceStatusBadge } from "./detail";
 import { invoiceDueDate, invoiceNumberLabel, showsAmountDue } from "./format";
@@ -58,16 +59,9 @@ import { InvoiceCreateSheet } from "./write";
 
 const route = getRouteApi("/invoices/");
 
-const STATUS_ITEMS: Record<"all" | InvoiceStatus, string> = {
-	all: ALL_STATUSES_LABEL,
-	DRAFT: INVOICE_STATUSES.DRAFT.label,
-	OPEN: INVOICE_STATUSES.OPEN.label,
-	PAID: INVOICE_STATUSES.PAID.label,
-	VOID: INVOICE_STATUSES.VOID.label,
-	UNCOLLECTIBLE: INVOICE_STATUSES.UNCOLLECTIBLE.label,
-};
+const COUNT = new Intl.NumberFormat();
 
-const INVOICE_COLUMNS: ReadonlyArray<DomainColumn<InvoiceSummary>> = [
+const INVOICE_COLUMNS: ReadonlyArray<DomainColumn<InvoiceListRow>> = [
 	idColumn((invoice) => invoice.id),
 	{
 		id: "number",
@@ -75,6 +69,7 @@ const INVOICE_COLUMNS: ReadonlyArray<DomainColumn<InvoiceSummary>> = [
 		kind: "text",
 		priority: 1,
 		className: "domain-rows__name",
+		required: true,
 		title: (invoice) => invoiceNumberLabel(invoice),
 		cell: (invoice) => (
 			<Link
@@ -98,6 +93,27 @@ const INVOICE_COLUMNS: ReadonlyArray<DomainColumn<InvoiceSummary>> = [
 		),
 	},
 	{
+		id: "total",
+		header: "Amount",
+		kind: "money",
+		priority: 1,
+		cell: (invoice) => (
+			<MoneyCell amount={invoice.total} currency={invoice.currency} />
+		),
+	},
+	{
+		id: "amountDue",
+		header: "Amount due",
+		kind: "money",
+		priority: 2,
+		cell: (invoice) =>
+			showsAmountDue(invoice.status) ? (
+				<MoneyCell amount={invoice.amountDue} currency={invoice.currency} />
+			) : (
+				<EmptyCell />
+			),
+	},
+	{
 		id: "customer",
 		header: "Customer",
 		kind: "text",
@@ -107,56 +123,111 @@ const INVOICE_COLUMNS: ReadonlyArray<DomainColumn<InvoiceSummary>> = [
 		),
 	},
 	{
+		id: "subscription",
+		header: "Subscription",
+		kind: "id",
+		priority: 3,
+		cell: (invoice) => (
+			<LinkedRecordCell
+				link={{
+					to: "/subscriptions/$id",
+					params: { id: invoice.subscriptionId ?? "" },
+				}}
+				id={invoice.subscriptionId}
+			/>
+		),
+	},
+	{
+		id: "billingReason",
+		header: "Billing reason",
+		kind: "text",
+		priority: 3,
+		cell: (invoice) => (
+			<TextCell
+				value={
+					invoice.billingReason === null
+						? null
+						: sentenceCase(invoice.billingReason)
+				}
+			/>
+		),
+	},
+	{
+		id: "attempts",
+		header: "Payment attempts",
+		kind: "status",
+		priority: 2,
+		cell: (invoice) => (
+			<StatusCell
+				note={
+					invoice.nextPaymentAttempt === null ? null : (
+						<TimeCell iso={invoice.nextPaymentAttempt} prefix="next" />
+					)
+				}
+			>
+				{COUNT.format(invoice.attemptCount)}
+			</StatusCell>
+		),
+	},
+	{
+		id: "paymentIntent",
+		header: "Payment intent",
+		kind: "status",
+		priority: 2,
+		cell: (invoice) =>
+			invoice.paymentIntent === null ? (
+				<EmptyCell />
+			) : (
+				<StatusCell
+					note={
+						<LinkedRecordCell
+							link={{
+								to: "/payment-intents/$id",
+								params: { id: invoice.paymentIntent.id },
+							}}
+							id={invoice.paymentIntent.id}
+						/>
+					}
+				>
+					<StatusBadge
+						tone={PAYMENT_INTENT_STATUS_TONES[invoice.paymentIntent.status]}
+					>
+						{PAYMENT_INTENT_STATUS_LABELS[invoice.paymentIntent.status]}
+					</StatusBadge>
+				</StatusCell>
+			),
+	},
+	{
+		id: "accountNumber",
+		header: "Account number",
+		kind: "text",
+		priority: 3,
+		hiddenByDefault: true,
+		title: () => "BillRefNumber the payer types for paybill payments",
+		cell: (invoice) => <TextCell value={invoice.accountNumber} identifier />,
+	},
+	{
 		id: "due",
 		header: "Due",
 		kind: "date",
 		priority: 2,
-		cell: (invoice) => {
-			const due = invoiceDueDate(invoice);
-			return due === null ? (
-				<span className="domain-cell__empty">—</span>
-			) : (
-				<TimeCell iso={due} format="date" />
-			);
-		},
+		cell: (invoice) => <TimeCell iso={invoiceDueDate(invoice)} format="date" />,
 	},
 	{
 		id: "paid",
-		header: "Paid",
+		header: "Paid at",
 		kind: "date",
 		priority: 3,
-		cell: (invoice) =>
-			invoice.paidAt === null ? (
-				<span className="domain-cell__empty">—</span>
-			) : (
-				<TimeCell iso={invoice.paidAt} format="date" />
-			),
-	},
-	{
-		id: "total",
-		header: "Amount",
-		kind: "money",
-		priority: 2,
-		cell: (invoice) => formatMoney(invoice.total, invoice.currency),
-	},
-	{
-		id: "amountDue",
-		header: "Amount due",
-		kind: "money",
-		priority: 3,
-		cell: (invoice) =>
-			showsAmountDue(invoice.status) ? (
-				formatMoney(invoice.amountDue, invoice.currency)
-			) : (
-				<span className="domain-cell__empty">—</span>
-			),
+		cell: (invoice) => <TimeCell iso={invoice.paidAt} format="date" />,
 	},
 	{
 		id: "created",
 		header: "Created",
 		kind: "datetime",
 		priority: 3,
-		cell: (invoice) => <TimeCell iso={invoice.createdAt} />,
+		cell: (invoice) => (
+			<TimeCell iso={invoice.createdAt} testClock={invoice.testClock} />
+		),
 	},
 ];
 
@@ -273,8 +344,7 @@ export const InvoicesListPage = (): ReactElement => {
 							</InputGroupAddon>
 						)}
 					</InputGroup>
-					<Select
-						items={STATUS_ITEMS}
+					<Tabs
 						value={search.status ?? "all"}
 						onValueChange={(next: unknown) => {
 							const parsed = invoiceStatusSchema.safeParse(next);
@@ -284,21 +354,15 @@ export const InvoicesListPage = (): ReactElement => {
 							});
 						}}
 					>
-						<SelectTrigger
-							className="domain-filter"
-							aria-label={STATUS_FILTER_LABEL}
-						>
-							<SelectValue />
-						</SelectTrigger>
-						<SelectContent>
-							<SelectItem value="all">{ALL_STATUSES_LABEL}</SelectItem>
+						<TabsList aria-label={STATUS_FILTER_LABEL}>
+							<TabsTrigger value="all">{ALL_STATUSES_LABEL}</TabsTrigger>
 							{invoiceStatusSchema.options.map((option) => (
-								<SelectItem key={option} value={option}>
+								<TabsTrigger key={option} value={option}>
 									{INVOICE_STATUSES[option].label}
-								</SelectItem>
+								</TabsTrigger>
 							))}
-						</SelectContent>
-					</Select>
+						</TabsList>
+					</Tabs>
 					<div className="domain-list__group">
 						<CustomerSelect
 							name="customer"
@@ -332,6 +396,11 @@ export const InvoicesListPage = (): ReactElement => {
 							<RefreshCw aria-hidden="true" />
 						</Button>
 					</div>
+					<ColumnsMenu
+						columns={INVOICE_COLUMNS}
+						value={search.columns}
+						onChange={(columns) => setSearch({ columns })}
+					/>
 				</div>
 			</div>
 
@@ -353,6 +422,7 @@ export const InvoicesListPage = (): ReactElement => {
 					<DomainListTable
 						label="Invoices"
 						columns={INVOICE_COLUMNS}
+						visibleColumns={search.columns}
 						rows={rows}
 						pending={list.isPending}
 						fetching={list.isFetching}

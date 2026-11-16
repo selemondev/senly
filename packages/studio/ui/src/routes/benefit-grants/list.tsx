@@ -17,6 +17,8 @@ import {
 } from "../../../../src/lanes/domain/contract";
 import type { BenefitGrantSummary } from "../../../../src/lanes/domain/contract";
 import { CustomerSelect } from "../../components/catalog-pickers";
+import { EmptyCell, LinkedRecordCell, TextCell } from "../../components/cells";
+import { ColumnsMenu } from "../../components/columns-menu";
 import { CustomerCell, useCustomerLabel } from "../../components/customer-cell";
 import { idColumn } from "../../components/domain-columns";
 import type { DomainColumn } from "../../components/domain-columns";
@@ -70,15 +72,22 @@ const DELIVERY_ITEMS: Record<string, string> = {
 	...BENEFIT_DELIVERY_LABELS,
 };
 
-const empty = <span className="domain-cell__empty">—</span>;
-
 const GRANT_COLUMNS: ReadonlyArray<DomainColumn<BenefitGrantSummary>> = [
-	idColumn((grant) => grant.id),
+	{
+		id: "customer",
+		header: "Customer",
+		kind: "text",
+		priority: 1,
+		cell: (grant) => (
+			<CustomerCell id={grant.customerId} name={grant.customerName} lead />
+		),
+	},
 	{
 		id: "benefit",
 		header: "Benefit",
 		kind: "text",
 		priority: 1,
+		required: true,
 		className: "domain-rows__name",
 		title: (grant) => grant.benefitName,
 		cell: (grant) => (
@@ -104,13 +113,45 @@ const GRANT_COLUMNS: ReadonlyArray<DomainColumn<BenefitGrantSummary>> = [
 		),
 	},
 	{
-		id: "customer",
-		header: "Customer",
+		id: "error",
+		header: "Error",
 		kind: "text",
 		priority: 2,
-		cell: (grant) => (
-			<CustomerCell id={grant.customerId} name={grant.customerName} />
-		),
+		title: (grant) => grant.error ?? undefined,
+		cell: (grant) => <TextCell value={grant.error} clip />,
+	},
+	{
+		id: "source",
+		header: "Source",
+		kind: "id",
+		priority: 3,
+		cell: (grant) => {
+			if (grant.subscriptionId !== null) {
+				return (
+					<LinkedRecordCell
+						link={{
+							to: "/subscriptions/$id",
+							params: { id: grant.subscriptionId },
+						}}
+						id={grant.subscriptionId}
+						label={`Subscription ${shortId(grant.subscriptionId)}`}
+					/>
+				);
+			}
+			if (grant.paymentIntentId !== null) {
+				return (
+					<LinkedRecordCell
+						link={{
+							to: "/payment-intents/$id",
+							params: { id: grant.paymentIntentId },
+						}}
+						id={grant.paymentIntentId}
+						label={`Payment ${shortId(grant.paymentIntentId)}`}
+					/>
+				);
+			}
+			return <EmptyCell />;
+		},
 	},
 	{
 		id: "delivery",
@@ -119,7 +160,7 @@ const GRANT_COLUMNS: ReadonlyArray<DomainColumn<BenefitGrantSummary>> = [
 		priority: 3,
 		cell: (grant) =>
 			grant.fulfillmentStatus === null ? (
-				empty
+				<EmptyCell />
 			) : (
 				<StatusCell>
 					<BenefitDeliveryBadge status={grant.fulfillmentStatus} />
@@ -127,55 +168,28 @@ const GRANT_COLUMNS: ReadonlyArray<DomainColumn<BenefitGrantSummary>> = [
 			),
 	},
 	{
-		id: "source",
-		header: "Source",
-		kind: "id",
-		priority: 3,
-		title: (grant) =>
-			grant.subscriptionId ?? grant.paymentIntentId ?? undefined,
-		cell: (grant) => {
-			if (grant.subscriptionId !== null) {
-				return (
-					<Link
-						to="/subscriptions/$id"
-						params={{ id: grant.subscriptionId }}
-						className="domain-row-link"
-						translate="no"
-					>
-						{shortId(grant.subscriptionId)}
-					</Link>
-				);
-			}
-			if (grant.paymentIntentId !== null) {
-				return (
-					<Link
-						to="/payment-intents/$id"
-						params={{ id: grant.paymentIntentId }}
-						className="domain-row-link"
-						translate="no"
-					>
-						{shortId(grant.paymentIntentId)}
-					</Link>
-				);
-			}
-			return empty;
-		},
-	},
-	{
 		id: "granted",
-		header: "Granted",
+		header: "Granted at",
 		kind: "datetime",
 		priority: 3,
-		cell: (grant) =>
-			grant.grantedAt === null ? empty : <TimeCell iso={grant.grantedAt} />,
+		cell: (grant) => <TimeCell iso={grant.grantedAt} />,
+	},
+	{
+		id: "revoked",
+		header: "Revoked at",
+		kind: "datetime",
+		priority: 3,
+		cell: (grant) => <TimeCell iso={grant.revokedAt} />,
 	},
 	{
 		id: "created",
 		header: "Created",
 		kind: "datetime",
-		priority: 2,
+		priority: 3,
+		hiddenByDefault: true,
 		cell: (grant) => <TimeCell iso={grant.createdAt} />,
 	},
+	{ ...idColumn((grant) => grant.id), hiddenByDefault: true },
 ];
 
 export const BenefitGrantsListPage = (): ReactElement => {
@@ -360,6 +374,11 @@ export const BenefitGrantsListPage = (): ReactElement => {
 							<RefreshCw aria-hidden="true" />
 						</Button>
 					</div>
+					<ColumnsMenu
+						columns={GRANT_COLUMNS}
+						value={search.columns}
+						onChange={(columns) => setSearch({ columns })}
+					/>
 				</div>
 			</div>
 
@@ -381,6 +400,7 @@ export const BenefitGrantsListPage = (): ReactElement => {
 					<DomainListTable
 						label="Grants"
 						columns={GRANT_COLUMNS}
+						visibleColumns={search.columns}
 						rows={rows}
 						pending={list.isPending}
 						fetching={list.isFetching}

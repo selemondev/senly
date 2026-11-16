@@ -36,6 +36,29 @@ export const formatMoney = (minorUnits: number, currency: string): string => {
 	}
 };
 
+export const formatMoneyCompact = (
+	minorUnits: number,
+	currency: string,
+): string => {
+	const code = currency.toUpperCase();
+	const digits = minorUnitDigits(code);
+	const factor = 10 ** digits;
+	const whole = minorUnits % factor === 0;
+	try {
+		return new Intl.NumberFormat("en-US", {
+			style: "currency",
+			currency: code,
+			minimumFractionDigits: whole ? 0 : digits,
+			maximumFractionDigits: whole ? 0 : digits,
+		}).format(minorUnits / factor);
+	} catch {
+		return `${(minorUnits / factor).toFixed(whole ? 0 : digits)} ${code}`;
+	}
+};
+
+export const moneyTitle = (minorUnits: number, currency: string): string =>
+	`Stored as ${minorUnits} (${currency.toUpperCase()} minor units)`;
+
 const DATE_TIME = new Intl.DateTimeFormat("en-US", {
 	dateStyle: "medium",
 	timeStyle: "short",
@@ -50,8 +73,33 @@ const DATE = new Intl.DateTimeFormat("en-US", {
 const LIST_TIME = new Intl.DateTimeFormat("en-US", {
 	month: "short",
 	day: "numeric",
-	hour: "numeric",
+	hour: "2-digit",
 	minute: "2-digit",
+	hourCycle: "h23",
+});
+
+const STREAM_TIME = new Intl.DateTimeFormat("en-US", {
+	month: "short",
+	day: "numeric",
+	hour: "2-digit",
+	minute: "2-digit",
+	second: "2-digit",
+	hourCycle: "h23",
+});
+
+const STREAM_TIME_YEAR = new Intl.DateTimeFormat("en-US", {
+	month: "short",
+	day: "numeric",
+	year: "numeric",
+	hour: "2-digit",
+	minute: "2-digit",
+	second: "2-digit",
+	hourCycle: "h23",
+});
+
+const NARROW_RELATIVE = new Intl.RelativeTimeFormat("en-US", {
+	numeric: "auto",
+	style: "narrow",
 });
 
 const LIST_DAY = new Intl.DateTimeFormat("en-US", {
@@ -115,6 +163,41 @@ export const formatListDate = (
 export const listTimeTitle = (iso: string): string => {
 	const at = parseInstant(iso);
 	return at === null ? iso : `${FULL.format(at)} · ${at.toISOString()}`;
+};
+
+const DAY_MS = 86_400_000;
+
+export const formatRecordTime = (
+	iso: string | null,
+	now: Date = new Date(),
+): string => {
+	if (iso === null) return "—";
+	const at = parseInstant(iso);
+	if (at === null) return iso;
+	const delta = at.getTime() - now.getTime();
+	if (Math.abs(delta) < DAY_MS) {
+		for (const [unit, size] of RELATIVE_UNITS) {
+			if (unit === "day" || unit === "month" || unit === "year") continue;
+			if (Math.abs(delta) >= size)
+				return NARROW_RELATIVE.format(Math.trunc(delta / size), unit);
+		}
+		return NARROW_RELATIVE.format(0, "second");
+	}
+	return at.getFullYear() === now.getFullYear()
+		? LIST_TIME.format(at)
+		: DATE.format(at);
+};
+
+export const formatStreamTime = (
+	iso: string | null,
+	now: Date = new Date(),
+): string => {
+	if (iso === null) return "—";
+	const at = parseInstant(iso);
+	if (at === null) return iso;
+	return at.getFullYear() === now.getFullYear()
+		? STREAM_TIME.format(at)
+		: STREAM_TIME_YEAR.format(at);
 };
 
 export const formatRelativeTime = (

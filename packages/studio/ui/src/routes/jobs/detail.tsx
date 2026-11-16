@@ -34,9 +34,9 @@ import * as z from "zod";
 import type { JobDetail } from "../../../../src/lanes/jobs/contract";
 import { jobActionRefusal } from "../../../../src/lanes/jobs/contract";
 import { DetailActions } from "../../components/detail-actions";
-import { Field, FieldGrid, timeValue } from "../../components/detail-fields";
+import { Field, FieldGroup, timeValue } from "../../components/detail-fields";
+import { AttentionBanner, RawDataCard } from "../../components/detail-layout";
 import {
-	CreatedStamp,
 	DetailBackLink,
 	DetailHeader,
 	DetailPage,
@@ -48,6 +48,7 @@ import type { SkeletonCard } from "../../components/detail-page";
 import { JsonCard } from "../../components/json-card";
 import { StatusBadge } from "../../components/status-badge";
 import { jsonText, READ_ONLY_REASON } from "../../lib/detail-copy";
+import { DETAIL_LABELS } from "../../lib/detail-vocabulary";
 import type { StatusTone } from "../../lib/domain-format";
 import { download } from "../../lib/download";
 import { JobsLaneError } from "../../lib/jobs-client";
@@ -163,9 +164,7 @@ const ErrorPanel = ({
 }): ReactElement => {
 	const latest = job.stacktrace.at(-1) ?? null;
 	if (latest === null && job.failedReason === null) {
-		return (
-			<EmptyCard title="Error">The job has no recorded failure.</EmptyCard>
-		);
+		return <EmptyCard title="Error">No failure recorded.</EmptyCard>;
 	}
 	const headline = errorHeadline(latest, job.failedReason);
 	const copySubject = latest === null ? "error message" : "stack trace";
@@ -226,11 +225,7 @@ const AttemptsPanel = ({
 	onEditor: (next: EditorId) => void;
 }): ReactElement => {
 	if (attempts.length === 0) {
-		return (
-			<EmptyCard title="Attempts">
-				The job has not run yet, so it has no attempts.
-			</EmptyCard>
-		);
+		return <EmptyCard title="Attempts">No attempts yet.</EmptyCard>;
 	}
 	const max = job.maxAttempts ?? 1;
 	const traced = attempts.some((attempt) => attempt.stack !== null);
@@ -277,10 +272,10 @@ const AttemptsPanel = ({
 									{attempt.stack === null ? (
 										<p className="domain-panel__empty">
 											{attempt.outcome === "failed"
-												? "The queue kept no stack trace for this attempt."
+												? "No stack trace."
 												: attempt.outcome === "running"
-													? "This attempt is still running."
-													: "This attempt finished without an error."}
+													? "Running."
+													: "No error."}
 										</p>
 									) : (
 										<>
@@ -375,7 +370,7 @@ const LogsPanel = ({
 				</div>
 			) : lines.length === 0 ? (
 				<p className="domain-panel__empty">
-					{active ? "No log lines yet." : "This job has no log lines."}
+					{active ? "No log lines yet." : "No log lines."}
 				</p>
 			) : (
 				<>
@@ -611,11 +606,7 @@ export const JobDetailPage = (): ReactElement => {
 		);
 	}
 	if (job === undefined) {
-		return (
-			<div className="jobs-detail-loading">
-				<DetailSkeleton back={back} cards={SKELETON} />
-			</div>
-		);
+		return <DetailSkeleton back={back} cards={SKELETON} />;
 	}
 
 	const runAction = (actionId: string): void => {
@@ -636,12 +627,23 @@ export const JobDetailPage = (): ReactElement => {
 			{queueLabel(job.queue)}
 		</Link>
 	);
+	const failureText = (() => {
+		const headline = errorHeadline(
+			job.stacktrace.at(-1) ?? null,
+			job.failedReason,
+		);
+		const text = [headline.name, headline.message]
+			.filter((part) => part !== null && part !== "")
+			.join(": ");
+		return text === "" ? "No error message was recorded" : text;
+	})();
 
 	return (
 		<DetailPage title={job.name} section="Jobs">
 			<DetailHeader
 				back={back}
 				headingRef={heading}
+				recordType="Job"
 				title={job.name}
 				status={<JobStateBadge state={job.state} />}
 				meta={[
@@ -654,8 +656,9 @@ export const JobDetailPage = (): ReactElement => {
 							{`${queueLabel(job.queue)} queue`}
 						</Link>
 					</DetailStamp>,
-					<CreatedStamp key="created" iso={job.createdAt} />,
 				]}
+				createdAt={job.createdAt}
+				testClock={job.testClockId === null ? null : { id: job.testClockId }}
 				id={job.id}
 				idSubject="job ID"
 				actions={
@@ -716,115 +719,131 @@ export const JobDetailPage = (): ReactElement => {
 				}
 			/>
 
-			<Card className="domain-card jobs-details">
+			{job.state === "failed" ? (
+				<AttentionBanner
+					title="The job failed"
+					action={
+						tab === "error" ? undefined : (
+							<Link
+								to="/jobs/runs/$queue/$id"
+								params={{ queue: job.queue, id: job.id }}
+								search={{ tab: "error" }}
+								className="domain-field__link"
+							>
+								Show the error
+							</Link>
+						)
+					}
+				>
+					{`Attempt ${COUNT.format(job.attemptsMade)} of ${COUNT.format(job.maxAttempts ?? 1)} failed: ${failureText}`}
+				</AttentionBanner>
+			) : null}
+
+			<Card className="domain-card">
 				<h2 className="domain-card__title">Details</h2>
-				<div className="jobs-details__groups">
-					<FieldGrid>
-						<Field label="Queue" value={queueLink} title={job.queue} />
-						<Field label="Type" value={job.type} mono hideWhenNull />
-						<Field
-							label="Attempts"
-							value={`${COUNT.format(job.attemptsMade)} of ${COUNT.format(job.maxAttempts ?? 1)}`}
-						/>
-						<Field
-							label="Progress"
-							value={
-								job.state === "active" && typeof job.progress === "number" ? (
-									<span className="jobs-details__progress">
-										<Progress
-											value={Math.min(Math.max(job.progress, 0), 100)}
-											aria-label="Job progress"
-										/>
-										{`${String(Math.round(job.progress))}%`}
-									</span>
-								) : null
-							}
-							hideWhenNull
-						/>
-						<Field
-							label="Priority"
-							value={
-								job.priority === null || job.priority === 0
-									? null
-									: COUNT.format(job.priority)
-							}
-							hideWhenNull
-						/>
-						<Field
-							label="Scheduler"
-							mono
-							truncate
-							title={job.repeatJobKey ?? undefined}
-							value={
-								job.repeatJobKey === null ? null : (
-									<Link to="/jobs/schedulers" className="domain-field__link">
-										{job.repeatJobKey}
-									</Link>
-								)
-							}
-							hideWhenNull
-						/>
-						<Field
-							label="Parent job"
-							mono
-							truncate
-							title={job.parent?.id}
-							value={
-								job.parent === null ? null : (
-									<Link
-										to="/jobs/runs/$queue/$id"
-										params={{ queue: job.parent.queue, id: job.parent.id }}
-										className="domain-field__link"
-									>
-										{job.parent.id}
-									</Link>
-								)
-							}
-							hideWhenNull
-						/>
-					</FieldGrid>
-					<FieldGrid>
-						<Field label="Created" value={timeValue(job.createdAt)} />
-						<Field
-							label="Runs at"
-							value={delayed ? timeValue(job.runAt) : null}
-							hideWhenNull
-						/>
-						<Field
-							label="Started"
-							value={timeValue(job.processedAt)}
-							hideWhenNull
-						/>
-						<Field
-							label="Finished"
-							value={timeValue(job.finishedAt)}
-							hideWhenNull
-						/>
-						<Field
-							label="Delay"
-							value={
-								delayed && job.delayMs !== null
-									? formatDurationMs(job.delayMs)
-									: null
-							}
-							hideWhenNull
-						/>
-						<Field
-							label="Queue wait"
-							value={job.waitMs === null ? null : formatDurationMs(job.waitMs)}
-							hideWhenNull
-						/>
-						<Field
-							label="Duration"
-							value={
-								job.durationMs === null
-									? null
-									: formatDurationMs(job.durationMs)
-							}
-							hideWhenNull
-						/>
-					</FieldGrid>
-				</div>
+				<FieldGroup title="Job">
+					<Field label="Queue" value={queueLink} title={job.queue} />
+					<Field label="Type" value={job.type} mono hideWhenNull />
+					<Field
+						label="Attempts"
+						value={`${COUNT.format(job.attemptsMade)} of ${COUNT.format(job.maxAttempts ?? 1)}`}
+					/>
+					<Field
+						label="Progress"
+						value={
+							job.state === "active" && typeof job.progress === "number" ? (
+								<span className="jobs-details__progress">
+									<Progress
+										value={Math.min(Math.max(job.progress, 0), 100)}
+										aria-label="Job progress"
+									/>
+									{`${String(Math.round(job.progress))}%`}
+								</span>
+							) : null
+						}
+						hideWhenNull
+					/>
+					<Field
+						label="Priority"
+						value={
+							job.priority === null || job.priority === 0
+								? null
+								: COUNT.format(job.priority)
+						}
+						hideWhenNull
+					/>
+					<Field
+						label="Scheduler"
+						mono
+						truncate
+						title={job.repeatJobKey ?? undefined}
+						value={
+							job.repeatJobKey === null ? null : (
+								<Link to="/jobs/schedulers" className="domain-field__link">
+									{job.repeatJobKey}
+								</Link>
+							)
+						}
+						hideWhenNull
+					/>
+					<Field
+						label="Parent job"
+						mono
+						truncate
+						title={job.parent?.id}
+						value={
+							job.parent === null ? null : (
+								<Link
+									to="/jobs/runs/$queue/$id"
+									params={{ queue: job.parent.queue, id: job.parent.id }}
+									className="domain-field__link"
+								>
+									{job.parent.id}
+								</Link>
+							)
+						}
+						hideWhenNull
+					/>
+				</FieldGroup>
+				<FieldGroup title="Timing">
+					<Field label="Created" value={timeValue(job.createdAt)} />
+					<Field
+						label="Runs at"
+						value={delayed ? timeValue(job.runAt) : null}
+						hideWhenNull
+					/>
+					<Field
+						label="Started"
+						value={timeValue(job.processedAt)}
+						hideWhenNull
+					/>
+					<Field
+						label={DETAIL_LABELS.completed}
+						value={timeValue(job.finishedAt)}
+						hideWhenNull
+					/>
+					<Field
+						label="Delay"
+						value={
+							delayed && job.delayMs !== null
+								? formatDurationMs(job.delayMs)
+								: null
+						}
+						hideWhenNull
+					/>
+					<Field
+						label="Queue wait"
+						value={job.waitMs === null ? null : formatDurationMs(job.waitMs)}
+						hideWhenNull
+					/>
+					<Field
+						label="Duration"
+						value={
+							job.durationMs === null ? null : formatDurationMs(job.durationMs)
+						}
+						hideWhenNull
+					/>
+				</FieldGroup>
 			</Card>
 
 			<RelatedRecords data={job.data} />
@@ -864,7 +883,7 @@ export const JobDetailPage = (): ReactElement => {
 				</TabsList>
 				<TabsContent value="payload">
 					{jsonText(job.data) === null ? (
-						<EmptyCard title="Payload">The job carries no payload.</EmptyCard>
+						<EmptyCard title="Payload">No payload.</EmptyCard>
 					) : (
 						<JsonCard
 							title="Payload"
@@ -874,13 +893,7 @@ export const JobDetailPage = (): ReactElement => {
 				</TabsContent>
 				<TabsContent value="output">
 					{jsonText(job.returnValue) === null ? (
-						<EmptyCard title="Output">
-							{job.state === "completed"
-								? "The job finished without a return value."
-								: job.state === "failed"
-									? "The job failed, so it has no return value."
-									: "The job's return value appears here once it completes."}
-						</EmptyCard>
+						<EmptyCard title="Output">No return value.</EmptyCard>
 					) : (
 						<JsonCard
 							title="Output"
@@ -906,6 +919,8 @@ export const JobDetailPage = (): ReactElement => {
 					<LogsPanel job={job} enabled={!removed && !remove.isPending} />
 				</TabsContent>
 			</Tabs>
+
+			<RawDataCard record={job} id={job.id} />
 
 			<RemoveJobDialog
 				job={job}

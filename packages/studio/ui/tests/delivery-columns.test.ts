@@ -1,6 +1,7 @@
 import type { ReactElement } from "react";
 import { describe, expect, it } from "vitest";
 
+import { CountCell, EmptyCell } from "../src/components/cells";
 import {
 	deliveryColumns,
 	responseCodeTone,
@@ -23,26 +24,27 @@ const ROW = {
 } as const;
 
 describe("deliveryColumns", () => {
-	it("leads with the ID, drops the column that equals the page's scope and keeps a P1 primary link", () => {
+	it("leads with the time, drops the column that equals the page's scope and keeps a P1 primary link", () => {
 		expect(deliveryColumns("all").map((c) => c.id)).toEqual([
-			"id",
-			"event",
+			"created",
 			"status",
 			"code",
+			"event",
 			"endpoint",
 			"attempts",
 			"duration",
 			"next-retry",
-			"created",
+			"event-id",
+			"id",
 		]);
 		expect(deliveryColumns("endpoint").map((c) => c.id)).not.toContain(
 			"endpoint",
 		);
 		const event = deliveryColumns("event");
 		expect(event.map((c) => c.id)).not.toContain("event");
-		expect(event[0]?.id).toBe("id");
-		expect(event[1]?.id).toBe("endpoint");
-		expect(event[1]?.priority).toBe(1);
+		expect(event[0]?.id).toBe("created");
+		const endpoint = event.find((c) => c.id === "endpoint");
+		expect(endpoint?.priority).toBe(1);
 	});
 
 	it("shows the next retry time only while retrying, so a delivered row never repeats a timestamp", () => {
@@ -52,15 +54,15 @@ describe("deliveryColumns", () => {
 			...ROW,
 			status: "RETRYING",
 			nextRetryAt: "2026-01-05T09:03:00.000Z",
-		}) as ReactElement<{ iso?: string; className?: string }>;
+		}) as ReactElement<{ iso?: string }>;
 		expect(retrying.props.iso).toBe("2026-01-05T09:03:00.000Z");
 		const delivered = nextRetry?.cell({
 			...ROW,
 			status: "SUCCEEDED",
 			statusCode: 200,
 			deliveredAt: "2026-01-05T09:00:00.000Z",
-		}) as ReactElement<{ iso?: string; className?: string }>;
-		expect(delivered.props.className).toBe("domain-cell__empty");
+		}) as ReactElement;
+		expect(delivered.type).toBe(EmptyCell);
 	});
 
 	it("hides Endpoint before Attempts on the all-deliveries list, so P1 and P2 fit a 1024 window", () => {
@@ -70,29 +72,34 @@ describe("deliveryColumns", () => {
 		expect(priority("attempts")).toBe(2);
 	});
 
-	it("keeps the ID, the label and the status at P1 in every scope, so a phone fits", () => {
+	it("keeps the time, the label and the status at P1 in every scope, so a phone fits", () => {
 		const p1 = (scope: "all" | "endpoint" | "event"): string[] =>
 			deliveryColumns(scope)
 				.filter((c) => c.priority === 1)
 				.map((c) => c.id);
-		expect(p1("all")).toEqual(["id", "event", "status"]);
-		expect(p1("endpoint")).toEqual(["id", "event", "status"]);
-		expect(p1("event")).toEqual(["id", "endpoint", "status"]);
+		expect(p1("all")).toEqual(["created", "status", "event", "id"]);
+		expect(p1("endpoint")).toEqual(["created", "status", "event", "id"]);
+		expect(p1("event")).toEqual(["created", "status", "endpoint", "id"]);
 	});
 
 	it("shows the response code as a plain number, a dash when no response came back", () => {
 		const code = deliveryColumns("all").find((c) => c.id === "code");
 		expect(code?.kind).toBe("count");
-		expect(code?.cell(ROW)).toBe("502");
+		const shown = code?.cell(ROW) as ReactElement<{ value: number | null }>;
+		expect(shown.type).toBe(CountCell);
+		expect(shown.props.value).toBe(502);
 		const none = code?.cell({ ...ROW, statusCode: null }) as ReactElement<{
-			className?: string;
+			value: number | null;
 		}>;
-		expect(none.props.className).toBe("domain-cell__empty");
+		expect(none.props.value).toBeNull();
 	});
 
 	it("marks a delivery link as opened from the list only on the Deliveries list", () => {
 		const linkState = (scope: "all" | "endpoint" | "event"): unknown => {
-			const cell = deliveryColumns(scope)[1]?.cell(ROW) as ReactElement<{
+			const link = scope === "event" ? "endpoint" : "event";
+			const cell = deliveryColumns(scope)
+				.find((c) => c.id === link)
+				?.cell(ROW) as ReactElement<{
 				state?: unknown;
 			}>;
 			return cell.props.state;

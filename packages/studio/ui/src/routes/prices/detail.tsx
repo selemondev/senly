@@ -1,4 +1,3 @@
-import { Card } from "@senly/ui/card";
 import type { RawHotkey } from "@tanstack/react-hotkeys";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { CopyPlus, Pencil } from "lucide-react";
@@ -7,13 +6,20 @@ import type { ReactElement } from "react";
 
 import type {
 	PriceFull,
-	PriceSummary,
 	PriceTier,
 } from "../../../../src/lanes/domain/contract";
+import type { RelatedRow } from "../../../../src/lanes/domain/related/contract";
+import { CountCell, EmptyCell } from "../../components/cells";
+import { CustomerCell } from "../../components/customer-cell";
 import { DetailActions } from "../../components/detail-actions";
-import { Field, FieldGrid, timeValue } from "../../components/detail-fields";
+import { Field, FieldGroup } from "../../components/detail-fields";
 import {
-	CreatedStamp,
+	KeyFacts,
+	MetadataCard,
+	RawDataCard,
+	RecordLink,
+} from "../../components/detail-layout";
+import {
 	DetailBackLink,
 	DetailError,
 	DetailHeader,
@@ -23,18 +29,27 @@ import {
 } from "../../components/detail-page";
 import type { SkeletonCard } from "../../components/detail-page";
 import type { DomainColumn } from "../../components/domain-columns";
-import { JsonCard } from "../../components/json-card";
-import { RelatedCard, TimelineCard } from "../../components/related-cards";
+import {
+	openInDatabaseMenuItem,
+	useOpenInDatabaseAction,
+} from "../../components/open-in-database";
+import {
+	EVENT_TABLE_COLUMNS,
+	RelatedCard,
+} from "../../components/related-cards";
+import { withIdColumn, withSortKeys } from "../../components/related-columns";
+import type { RelatedColumn } from "../../components/related-columns";
+import { RelatedPagedTable } from "../../components/related-table";
 import { StatusBadge } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
-import { physicalId, READ_ONLY_REASON } from "../../lib/detail-copy";
-import { formatMoney } from "../../lib/domain-format";
+import { READ_ONLY_REASON } from "../../lib/detail-copy";
+import { formatMoney, shortId } from "../../lib/domain-format";
 import { usePrice } from "../../lib/queries";
 import { useRegisterActions } from "../../shell/action-registry";
 import type { StudioAction } from "../../shell/action-registry";
 import { useConnection } from "../../shell/connection";
+import { CheckoutSessionStatusBadge } from "../checkout-sessions/detail";
 import { useDomainClient } from "../customers/client";
-import { initialEventsSearch } from "../events/search";
 
 import "../domain.css";
 import {
@@ -42,6 +57,7 @@ import {
 	PRICING_MODEL_LABELS,
 	priceHeadline,
 } from "../products/detail";
+import { SubscriptionStatusBadge } from "../subscriptions/detail";
 import {
 	duplicatePriceForm,
 	QUANTITY_ROUNDINGS,
@@ -50,6 +66,8 @@ import {
 import type { PriceFormValues } from "./price-form";
 import { initialPricesSearch } from "./search";
 import { priceStatus, PriceStatusBadge } from "./status";
+import { exampleSupported } from "./worked-example";
+import { PriceWorkedExample } from "./worked-example-card";
 import {
 	PartialPriceAlert,
 	PriceArchiveDialog,
@@ -60,13 +78,17 @@ import type { PartialPrice } from "./write";
 
 const route = getRouteApi("/prices/$id");
 
+const TABLE = "prices";
+
 const COUNT = new Intl.NumberFormat("en-US");
 
 const EDIT_HOTKEY: RawHotkey = { key: "E" };
 
 const SKELETON: ReadonlyArray<SkeletonCard> = [
 	{ kind: "fields", title: "Details", count: 6 },
-	{ kind: "table", title: "Timeline", rows: 3 },
+	{ kind: "table", title: "Subscriptions", rows: 2 },
+	{ kind: "table", title: "Checkout sessions", rows: 2 },
+	{ kind: "table", title: "Events", rows: 3 },
 	{ kind: "json", title: "Metadata" },
 ];
 
@@ -140,6 +162,139 @@ const TIER_COLUMNS: ReadonlyArray<DomainColumn<TierRow>> = [
 	},
 ];
 
+type PriceSubscriptionRow = RelatedRow<"prices.subscriptions">;
+type PriceCheckoutRow = RelatedRow<"prices.checkout-sessions">;
+
+const SUBSCRIPTION_COLUMNS: ReadonlyArray<RelatedColumn<PriceSubscriptionRow>> =
+	withIdColumn(
+		withSortKeys<PriceSubscriptionRow>(
+			[
+				{
+					id: "id",
+					header: "Subscription",
+					kind: "id",
+					priority: 1,
+					required: true,
+					cell: (row) => (
+						<Link
+							to="/subscriptions/$id"
+							params={{ id: row.id }}
+							className="domain-row-link"
+							title={row.id}
+						>
+							<span className="domain-row-link__id" translate="no">
+								{shortId(row.id)}
+							</span>
+						</Link>
+					),
+				},
+				{
+					id: "customer",
+					header: "Customer",
+					kind: "text",
+					priority: 1,
+					cell: (row) => (
+						<CustomerCell id={row.customerId} name={row.customerName} />
+					),
+				},
+				{
+					id: "status",
+					header: "Status",
+					kind: "status",
+					priority: 1,
+					cell: (row) => <SubscriptionStatusBadge status={row.status} />,
+				},
+				{
+					id: "quantity",
+					header: "Quantity",
+					kind: "count",
+					priority: 2,
+					cell: (row) => <CountCell value={row.quantity} />,
+				},
+				{
+					id: "periodEnd",
+					header: "Period end",
+					kind: "date",
+					priority: 2,
+					cell: (row) =>
+						row.currentPeriodEnd === null ? (
+							<EmptyCell />
+						) : (
+							<TimeCell iso={row.currentPeriodEnd} format="date" />
+						),
+				},
+				{
+					id: "created",
+					header: "Created",
+					kind: "datetime",
+					priority: 3,
+					cell: (row) => <TimeCell iso={row.createdAt} />,
+				},
+			],
+			{ created: "created" },
+		),
+		(row) => row.id,
+	);
+
+const CHECKOUT_COLUMNS: ReadonlyArray<RelatedColumn<PriceCheckoutRow>> =
+	withIdColumn(
+		withSortKeys<PriceCheckoutRow>(
+			[
+				{
+					id: "id",
+					header: "Checkout session",
+					kind: "id",
+					priority: 1,
+					required: true,
+					cell: (row) => (
+						<Link
+							to="/checkout-sessions/$id"
+							params={{ id: row.id }}
+							className="domain-row-link"
+							title={row.id}
+						>
+							<span className="domain-row-link__id" translate="no">
+								{shortId(row.id)}
+							</span>
+						</Link>
+					),
+				},
+				{
+					id: "customer",
+					header: "Customer",
+					kind: "text",
+					priority: 1,
+					cell: (row) => (
+						<CustomerCell id={row.customerId} name={row.customerName} />
+					),
+				},
+				{
+					id: "status",
+					header: "Status",
+					kind: "status",
+					priority: 1,
+					cell: (row) => <CheckoutSessionStatusBadge status={row.status} />,
+				},
+				{
+					id: "quantity",
+					header: "Quantity",
+					kind: "count",
+					priority: 2,
+					cell: (row) => <CountCell value={row.quantity} />,
+				},
+				{
+					id: "created",
+					header: "Created",
+					kind: "datetime",
+					priority: 3,
+					cell: (row) => <TimeCell iso={row.createdAt} />,
+				},
+			],
+			{ created: "created" },
+		),
+		(row) => row.id,
+	);
+
 export const PriceDetailPage = (): ReactElement => {
 	const { id } = route.useParams();
 	const navigate = route.useNavigate();
@@ -147,6 +302,11 @@ export const PriceDetailPage = (): ReactElement => {
 	const { handshake } = useConnection();
 	const detail = usePrice(client, id);
 	const heading = useRef<HTMLHeadingElement>(null);
+	useOpenInDatabaseAction({
+		table: TABLE,
+		id,
+		enabled: detail.error === null && detail.data !== undefined,
+	});
 	const [editing, setEditing] = useState(false);
 	const [archiving, setArchiving] = useState(false);
 	const [duplicating, setDuplicating] = useState(false);
@@ -226,7 +386,7 @@ export const PriceDetailPage = (): ReactElement => {
 	}
 
 	const loaded = detail.data;
-	const { price, tiers, product, meter, events } = loaded;
+	const { price, tiers, product, meter } = loaded;
 	const archived = priceStatus(price) === "archived";
 	const tiered = price.model === "TIERED" || price.model === "VOLUME";
 	const metered = price.type === "METERED";
@@ -244,6 +404,7 @@ export const PriceDetailPage = (): ReactElement => {
 			<DetailHeader
 				back={back}
 				headingRef={heading}
+				recordType="Price"
 				title={headline}
 				kind="money"
 				status={
@@ -255,22 +416,7 @@ export const PriceDetailPage = (): ReactElement => {
 					</>
 				}
 				meta={[
-					product === null ? (
-						<span key="product" className="domain-cell--muted">
-							Deleted product
-						</span>
-					) : (
-						<Link
-							key="product"
-							className="domain-field__link"
-							to="/products/$id"
-							params={{ id: product.id }}
-						>
-							{product.name}
-						</Link>
-					),
-					<CreatedStamp key="created" iso={price.createdAt} />,
-					price.archivedAt === null ? null : (
+					archived && price.archivedAt !== null ? (
 						<DetailStamp key="archived">
 							<TimeCell
 								iso={price.archivedAt}
@@ -278,8 +424,10 @@ export const PriceDetailPage = (): ReactElement => {
 								prefix="Archived"
 							/>
 						</DetailStamp>
-					),
+					) : null,
 				]}
+				createdAt={price.createdAt}
+				updatedAt={price.updatedAt}
 				id={price.id}
 				idSubject="price ID"
 				actions={
@@ -310,18 +458,20 @@ export const PriceDetailPage = (): ReactElement => {
 								},
 							},
 						]}
-						menu={
-							archived
+						menu={[
+							...(archived
 								? []
 								: [
 										{
 											id: "archive",
 											label: "Archive price…",
+											destructive: true,
 											disabledReason: readOnly,
 											onSelect: () => setArchiving(true),
 										},
-									]
-						}
+									]),
+							openInDatabaseMenuItem({ table: TABLE, id: price.id }),
+						]}
 					/>
 				}
 			/>
@@ -336,86 +486,102 @@ export const PriceDetailPage = (): ReactElement => {
 				/>
 			)}
 
+			<KeyFacts
+				facts={[
+					{
+						label: "Product",
+						value:
+							product === null ? null : (
+								<RecordLink
+									link={{ to: "/products/$id", params: { id: product.id } }}
+									id={product.id}
+									label={product.name}
+								/>
+							),
+					},
+					{ label: "Pricing model", value: PRICING_MODEL_LABELS[price.model] },
+					{ label: "Billing interval", value: formatBilling(price) },
+					{
+						label: "Currency",
+						value: <span translate="no">{price.currency.toUpperCase()}</span>,
+					},
+					{
+						label: "Trial",
+						hideWhenNull: true,
+						value:
+							price.trialPeriodDays === null
+								? null
+								: `${COUNT.format(price.trialPeriodDays)} ${price.trialPeriodDays === 1 ? "day" : "days"}`,
+					},
+					{
+						label: "Package",
+						hideWhenNull: true,
+						value: price.model === "PACKAGE" ? packageRule(price) : null,
+					},
+				]}
+			>
+				{metered ? (
+					<FieldGroup title="Meter">
+						<Field
+							label="Meter"
+							mono={meter === null}
+							value={
+								meter === null ? (
+									price.meterId
+								) : (
+									<RecordLink
+										link={{ to: "/meters/$id", params: { id: meter.id } }}
+										id={meter.id}
+										label={meter.name}
+									/>
+								)
+							}
+						/>
+						<Field label="Usage aggregation" value={aggregation} />
+					</FieldGroup>
+				) : null}
+			</KeyFacts>
+
 			{tiered ? (
 				<RelatedCard
 					title="Tiers"
 					columns={TIER_COLUMNS}
 					rows={tierRows(tiers, price.currency)}
-					empty="This price has no tiers, so it charges nothing until it gets some. Duplicate it with a tier table, then archive this one."
+					empty="No tiers."
 				/>
 			) : null}
 
-			<Card className="domain-card">
-				<h2 className="domain-card__title">Details</h2>
-				<FieldGrid>
-					<Field label="Model" value={PRICING_MODEL_LABELS[price.model]} />
-					<Field label="Billing" value={formatBilling(price)} />
-					<Field
-						label="Currency"
-						value={<span translate="no">{price.currency.toUpperCase()}</span>}
-					/>
-					<Field
-						label="Trial"
-						hideWhenNull
-						value={
-							price.trialPeriodDays === null
-								? null
-								: `${COUNT.format(price.trialPeriodDays)} ${price.trialPeriodDays === 1 ? "day" : "days"}`
-						}
-					/>
-					{metered ? (
-						<>
-							<Field label="Usage aggregation" value={aggregation} />
-							<Field
-								label="Meter"
-								mono={meter === null}
-								value={
-									meter === null ? (
-										price.meterId
-									) : (
-										<Link
-											to="/meters/$id"
-											params={{ id: meter.id }}
-											className="domain-field__link"
-											title={`Open ${meter.id}`}
-										>
-											{meter.name}
-										</Link>
-									)
-								}
-							/>
-						</>
-					) : null}
-					{price.model === "PACKAGE" ? (
-						<Field label="Package" value={packageRule(price)} />
-					) : null}
-					<Field label="Updated" value={timeValue(price.updatedAt)} />
-				</FieldGrid>
-			</Card>
+			{exampleSupported(price) ? (
+				<PriceWorkedExample key={price.id} price={price} tiers={tiers} />
+			) : null}
 
-			<TimelineCard
-				events={events}
-				record="price"
-				viewAll={
-					<Link
-						to="/events"
-						search={{
-							...initialEventsSearch,
-							objectType: "price",
-							objectId: physicalId(price.id),
-						}}
-						className="domain-field__link"
-						aria-label="View all timeline events"
-					>
-						View all
-					</Link>
-				}
+			<RelatedPagedTable
+				relation="prices.subscriptions"
+				parentId={price.id}
+				title="Subscriptions"
+				noun="subscriptions"
+				columns={SUBSCRIPTION_COLUMNS}
 			/>
 
-			<JsonCard
-				title="Metadata"
-				sections={[{ label: "Metadata", value: price.metadata }]}
+			<RelatedPagedTable
+				relation="prices.checkout-sessions"
+				parentId={price.id}
+				title="Checkout sessions"
+				noun="checkout sessions"
+				columns={CHECKOUT_COLUMNS}
 			/>
+
+			<RelatedPagedTable
+				relation="prices.events"
+				parentId={price.id}
+				title="Events"
+				noun="events"
+				columns={EVENT_TABLE_COLUMNS}
+			/>
+
+			<MetadataCard metadata={price.metadata} />
+
+			<RawDataCard table={TABLE} id={price.id} record={{ ...price, tiers }} />
 
 			<PriceEditSheet price={price} open={editing} onOpenChange={setEditing} />
 			<PriceArchiveDialog

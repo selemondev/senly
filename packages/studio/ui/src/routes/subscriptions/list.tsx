@@ -1,23 +1,16 @@
 import { Button } from "@senly/ui/button";
-import {
-	Select,
-	SelectContent,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
-} from "@senly/ui/select";
+import { Tabs, TabsList, TabsTrigger } from "@senly/ui/tabs";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { RefreshCw, X } from "lucide-react";
 import { useMemo } from "react";
 import type { ReactElement } from "react";
 
 import { subscriptionStatusSchema } from "../../../../src/lanes/domain/contract";
-import type {
-	SubscriptionStatus,
-	SubscriptionSummary,
-} from "../../../../src/lanes/domain/contract";
+import type { SubscriptionListRow } from "../../../../src/lanes/domain/contract";
 import { CustomerSelect } from "../../components/catalog-pickers";
-import { CustomerCell, useCustomerLabel } from "../../components/customer-cell";
+import { EmptyCell, LinkedRecordCell, TextCell } from "../../components/cells";
+import { ColumnsMenu } from "../../components/columns-menu";
+import { useCustomerLabel } from "../../components/customer-cell";
 import { idColumn } from "../../components/domain-columns";
 import type { DomainColumn } from "../../components/domain-columns";
 import {
@@ -25,9 +18,10 @@ import {
 	DomainListTable,
 } from "../../components/domain-list-table";
 import { DomainPager } from "../../components/domain-pager";
-import { StatusCell } from "../../components/status-badge";
+import { StatusBadge, StatusCell } from "../../components/status-badge";
 import { TimeCell } from "../../components/time-cell";
 import { cursorPager, firstPage } from "../../lib/cursor-pager";
+import { formatListDate, shortId } from "../../lib/domain-format";
 import {
 	ALL_STATUSES_LABEL,
 	STATUS_FILTER_LABEL,
@@ -40,13 +34,14 @@ import { useDomainClient } from "../customers/client";
 
 import "../domain.css";
 import { DomainErrorPanel } from "../customers/errors";
+import { INVOICE_STATUSES } from "../invoices/detail";
 import { COLLECTION_METHOD_LABELS } from "../invoices/write-form";
 import { useListHotkeys } from "../use-list-hotkeys";
 import { cancelsAtPeriodEnd } from "./actions";
 import { SubscriptionStatusBadge } from "./detail";
 import {
 	formatPlanAmount,
-	periodEnd,
+	nextBill,
 	planAmountTitle,
 	SUBSCRIPTION_STATUS_LABELS,
 } from "./format";
@@ -55,19 +50,14 @@ import type { SubscriptionsSearch } from "./search";
 
 const route = getRouteApi("/subscriptions/");
 
-const STATUS_ITEMS: Record<"all" | SubscriptionStatus, string> = {
-	all: ALL_STATUSES_LABEL,
-	...SUBSCRIPTION_STATUS_LABELS,
-};
-
-const hasFixedAmount = (plan: SubscriptionSummary["plan"]): boolean =>
+const hasFixedAmount = (plan: SubscriptionListRow["plan"]): boolean =>
 	plan !== null &&
 	!plan.usageOnly &&
 	plan.amount !== null &&
 	plan.amount !== undefined;
 
 const planAmountHint = (
-	plan: SubscriptionSummary["plan"],
+	plan: SubscriptionListRow["plan"],
 ): string | undefined => {
 	if (plan === null) return undefined;
 	if (plan.usageOnly) return "Usage-based";
@@ -75,26 +65,24 @@ const planAmountHint = (
 	return planAmountTitle(plan);
 };
 
-const SUBSCRIPTION_COLUMNS: ReadonlyArray<DomainColumn<SubscriptionSummary>> = [
+const SUBSCRIPTION_COLUMNS: ReadonlyArray<DomainColumn<SubscriptionListRow>> = [
 	idColumn((row) => row.id),
 	{
-		id: "product",
-		header: "Product",
+		id: "customer",
+		header: "Customer",
 		kind: "text",
 		priority: 1,
-		title: (row) => row.plan?.productName,
+		required: true,
+		title: (row) => row.customerName ?? row.customerId,
 		cell: (row) => (
 			<Link
 				to="/subscriptions/$id"
 				params={{ id: row.id }}
 				state={{ from: "list" }}
 				className="domain-rows__link domain-cell__clip"
+				translate="no"
 			>
-				{row.plan === null ? (
-					<span className="domain-cell--muted">No product</span>
-				) : (
-					row.plan.productName
-				)}
+				{row.customerName ?? shortId(row.customerId)}
 			</Link>
 		),
 	},
@@ -104,50 +92,25 @@ const SUBSCRIPTION_COLUMNS: ReadonlyArray<DomainColumn<SubscriptionSummary>> = [
 		kind: "status",
 		priority: 1,
 		cell: (row) => (
-			<StatusCell>
+			<StatusCell
+				note={
+					cancelsAtPeriodEnd(row) && row.currentPeriodEnd !== null
+						? `cancels ${formatListDate(row.currentPeriodEnd)}`
+						: null
+				}
+			>
 				<SubscriptionStatusBadge status={row.status} />
 			</StatusCell>
 		),
 	},
 	{
-		id: "customer",
-		header: "Customer",
+		id: "product",
+		header: "Product",
 		kind: "text",
 		priority: 2,
-		cell: (row) => <CustomerCell id={row.customerId} name={row.customerName} />,
-	},
-	{
-		id: "collection",
-		header: "Collection",
-		kind: "text",
-		priority: 3,
-		cell: (row) => COLLECTION_METHOD_LABELS[row.collectionMethod],
-	},
-	{
-		id: "periodEnd",
-		header: "Period end",
-		kind: "date",
-		priority: 3,
-		cell: (row) => {
-			const end = periodEnd(row);
-			return end === null ? (
-				<span className="domain-cell__empty">—</span>
-			) : (
-				<TimeCell iso={end.at} format="date" />
-			);
-		},
-	},
-	{
-		id: "cancels",
-		header: "Cancels",
-		kind: "date",
-		priority: 3,
-		cell: (row) =>
-			cancelsAtPeriodEnd(row) && row.currentPeriodEnd !== null ? (
-				<TimeCell iso={row.currentPeriodEnd} format="date" />
-			) : (
-				<span className="domain-cell__empty">—</span>
-			),
+		cell: (row) => (
+			<TextCell value={row.plan === null ? null : row.plan.productName} clip />
+		),
 	},
 	{
 		id: "amount",
@@ -156,18 +119,88 @@ const SUBSCRIPTION_COLUMNS: ReadonlyArray<DomainColumn<SubscriptionSummary>> = [
 		priority: 2,
 		title: (row) => planAmountHint(row.plan),
 		cell: (row) =>
-			hasFixedAmount(row.plan) ? (
-				formatPlanAmount(row.plan)
+			hasFixedAmount(row.plan) ? formatPlanAmount(row.plan) : <EmptyCell />,
+	},
+	{
+		id: "collection",
+		header: "Collection method",
+		kind: "text",
+		priority: 3,
+		cell: (row) => COLLECTION_METHOD_LABELS[row.collectionMethod],
+	},
+	{
+		id: "currentPeriod",
+		header: "Current period",
+		kind: "date",
+		priority: 3,
+		cell: (row) =>
+			row.currentPeriodStart === null || row.currentPeriodEnd === null ? (
+				<EmptyCell />
 			) : (
-				<span className="domain-cell__empty">—</span>
+				<span className="domain-time">
+					<TimeCell iso={row.currentPeriodStart} format="date" />
+					<span aria-hidden="true">–</span>
+					<TimeCell iso={row.currentPeriodEnd} format="date" />
+				</span>
 			),
+	},
+	{
+		id: "nextBill",
+		header: "Next bill",
+		kind: "date",
+		priority: 2,
+		cell: (row) => {
+			const next = nextBill(row);
+			return next === null ? (
+				<EmptyCell />
+			) : (
+				<StatusCell note={next.amount}>
+					<TimeCell iso={next.at} format="date" />
+				</StatusCell>
+			);
+		},
+	},
+	{
+		id: "latestInvoice",
+		header: "Latest invoice",
+		kind: "status",
+		priority: 2,
+		cell: (row) =>
+			row.latestInvoice === null ? (
+				<EmptyCell />
+			) : (
+				<StatusCell
+					note={
+						<LinkedRecordCell
+							link={{
+								to: "/invoices/$id",
+								params: { id: row.latestInvoice.id },
+							}}
+							id={row.latestInvoice.id}
+							label={row.latestInvoice.number ?? "Draft"}
+						/>
+					}
+				>
+					<StatusBadge tone={INVOICE_STATUSES[row.latestInvoice.status].tone}>
+						{INVOICE_STATUSES[row.latestInvoice.status].label}
+					</StatusBadge>
+				</StatusCell>
+			),
+	},
+	{
+		id: "trialEnd",
+		header: "Trial ends",
+		kind: "date",
+		priority: 3,
+		hiddenByDefault: true,
+		cell: (row) => <TimeCell iso={row.trialEnd} format="date" />,
 	},
 	{
 		id: "created",
 		header: "Created",
 		kind: "datetime",
 		priority: 3,
-		cell: (row) => <TimeCell iso={row.createdAt} />,
+		cell: (row) => <TimeCell iso={row.createdAt} testClock={row.testClock} />,
 	},
 ];
 
@@ -218,8 +251,7 @@ export const SubscriptionsListPage = (): ReactElement => {
 				</div>
 
 				<div className="domain-list__tools">
-					<Select
-						items={STATUS_ITEMS}
+					<Tabs
 						value={search.status ?? "all"}
 						onValueChange={(next: unknown) => {
 							const parsed = subscriptionStatusSchema.safeParse(next);
@@ -229,21 +261,15 @@ export const SubscriptionsListPage = (): ReactElement => {
 							});
 						}}
 					>
-						<SelectTrigger
-							className="domain-filter"
-							aria-label={STATUS_FILTER_LABEL}
-						>
-							<SelectValue />
-						</SelectTrigger>
-						<SelectContent>
-							<SelectItem value="all">{ALL_STATUSES_LABEL}</SelectItem>
+						<TabsList aria-label={STATUS_FILTER_LABEL}>
+							<TabsTrigger value="all">{ALL_STATUSES_LABEL}</TabsTrigger>
 							{subscriptionStatusSchema.options.map((option) => (
-								<SelectItem key={option} value={option}>
+								<TabsTrigger key={option} value={option}>
 									{SUBSCRIPTION_STATUS_LABELS[option]}
-								</SelectItem>
+								</TabsTrigger>
 							))}
-						</SelectContent>
-					</Select>
+						</TabsList>
+					</Tabs>
 					<div className="domain-list__group">
 						<CustomerSelect
 							name="customer"
@@ -277,6 +303,11 @@ export const SubscriptionsListPage = (): ReactElement => {
 							<RefreshCw aria-hidden="true" />
 						</Button>
 					</div>
+					<ColumnsMenu
+						columns={SUBSCRIPTION_COLUMNS}
+						value={search.columns}
+						onChange={(columns) => setSearch({ columns })}
+					/>
 				</div>
 			</div>
 
@@ -298,6 +329,7 @@ export const SubscriptionsListPage = (): ReactElement => {
 					<DomainListTable
 						label="Subscriptions"
 						columns={SUBSCRIPTION_COLUMNS}
+						visibleColumns={search.columns}
 						rows={rows}
 						pending={list.isPending}
 						fetching={list.isFetching}

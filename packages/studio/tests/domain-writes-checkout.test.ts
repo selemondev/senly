@@ -60,6 +60,9 @@ const summary: CheckoutSessionSummary = {
 	expiresAt: "2023-11-15T00:13:20.000Z",
 	completedAt: null,
 	createdAt: "2023-11-14T22:13:20.000Z",
+	paymentLinkId: null,
+	metadata: null,
+	items: [{ productName: "Pro Monthly", quantity: 2 }],
 };
 
 const refuse: DomainWriteCallable = async () => {

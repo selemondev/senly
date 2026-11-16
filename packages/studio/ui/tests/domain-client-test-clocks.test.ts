@@ -63,7 +63,12 @@ afterEach(() => {
 
 describe("domain client test clocks", () => {
 	it("lists clocks with their customer counts", async () => {
-		const page = { data: [{ ...CLOCK, customerCount: 3 }], hasMore: false };
+		const page = {
+			data: [
+				{ ...CLOCK, customerCount: 3, subscriptionCount: 2, nextEvent: null },
+			],
+			hasMore: false,
+		};
 		const calls = stubFetch(answer(page));
 		const client = createDomainClient(CONNECTOR, PAIRING);
 
@@ -78,6 +83,9 @@ describe("domain client test clocks", () => {
 			customers: [],
 			heldEmails: [],
 			timeline: [],
+			subscriptions: [],
+			advances: [],
+			upcoming: [],
 		};
 		const calls = stubFetch(answer(detail));
 		const client = createDomainClient(CONNECTOR, PAIRING);

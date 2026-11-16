@@ -13,6 +13,8 @@ import {
 
 import { useActions } from "./action-registry";
 import type { StudioAction } from "./action-registry";
+import { useRecordActions } from "./use-record-actions";
+import type { RecordSearchStatus } from "./use-record-actions";
 
 const matches = (action: StudioAction, query: string): boolean => {
 	if (query === "") return true;
@@ -33,6 +35,16 @@ const groupOrder = (actions: StudioAction[]): string[] => {
 	return seen;
 };
 
+const recordNoteFor = (
+	status: RecordSearchStatus,
+	term: string,
+): string | null => {
+	if (status === "loading") return "Searching M-PESA records…";
+	if (status === "empty") return `No M-PESA record matches “${term}”.`;
+	if (status === "error") return "M-PESA record search failed.";
+	return null;
+};
+
 export const CommandPalette = ({
 	open,
 	onOpenChange,
@@ -46,11 +58,14 @@ export const CommandPalette = ({
 	const listId = useId();
 	const inputRef = useRef<HTMLInputElement>(null);
 
-	const visible: StudioAction[] = [];
+	const records = useRecordActions(query, open);
+	const matched: StudioAction[] = [];
 	for (const action of actions) {
-		if (matches(action, query)) visible.push(action);
+		if (matches(action, query)) matched.push(action);
 	}
+	const visible = [...matched, ...records.actions];
 	const active = visible[Math.min(activeIndex, visible.length - 1)];
+	const recordNote = recordNoteFor(records.status, query.trim());
 
 	const chosen = useRef<StudioAction | null>(null);
 
@@ -105,7 +120,7 @@ export const CommandPalette = ({
 				</DialogTitle>
 				<Input
 					ref={inputRef}
-					placeholder="Search actions…"
+					placeholder="Search actions or M-PESA IDs…"
 					value={query}
 					onChange={(event) => {
 						setQuery(event.target.value);
@@ -136,11 +151,15 @@ export const CommandPalette = ({
 					aria-activedescendant={
 						active === undefined ? undefined : `${listId}-${active.id}`
 					}
-					aria-label="Search actions"
+					aria-label="Search actions and M-PESA IDs"
 				/>
 				<div className="studio-palette__list" id={listId} role="listbox">
 					{visible.length === 0 ? (
-						<p className="studio-palette__empty">No actions match “{query}”.</p>
+						recordNote === null ? (
+							<p className="studio-palette__empty">
+								No actions match “{query}”.
+							</p>
+						) : null
 					) : (
 						groupOrder(visible).map((group) => (
 							<div className="studio-palette__group" key={group}>
@@ -183,6 +202,11 @@ export const CommandPalette = ({
 								)}
 							</div>
 						))
+					)}
+					{recordNote === null ? null : (
+						<p className="studio-palette__empty" role="status">
+							{recordNote}
+						</p>
 					)}
 				</div>
 			</DialogContent>

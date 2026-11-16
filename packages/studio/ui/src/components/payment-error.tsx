@@ -62,18 +62,10 @@ export const PaymentErrorFields = ({
 				)
 			}
 		/>
-		<Field label="Message" value={error.message} span="full" hideWhenNull />
-		<Field label="Action" value={error.action} span="full" hideWhenNull />
+		<Field label="Message" value={error.message} hideWhenNull />
 		<Field
 			label="Shown to the buyer"
 			value={error.customerMessage}
-			span="full"
-			hideWhenNull
-		/>
-		<Field
-			label="Agent instruction"
-			value={error.agent?.instruction ?? null}
-			span="full"
 			hideWhenNull
 		/>
 	</FieldGrid>
