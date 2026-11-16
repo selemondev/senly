@@ -71,6 +71,7 @@ export const buildCustomerState = async (
 		internalAdapter,
 		customer.test_clock_id ?? null,
 	);
+	const now = clock.now();
 
 	const granted = await internalAdapter.findGrantedBenefitGrantsByCustomer(
 		customer.id,
@@ -101,6 +102,8 @@ export const buildCustomerState = async (
 
 	const live: LiveGrant[] = [];
 	for (const grant of granted) {
+		if (grant.expires_at !== null && grant.expires_at * 1000 <= now.getTime())
+			continue;
 		const benefit = benefitById.get(grant.benefit_id);
 		if (!benefit) continue;
 		let source: CustomerStateGrant["source"];
@@ -180,7 +183,6 @@ export const buildCustomerState = async (
 	const meters = await internalAdapter.findMetersBySlugs([
 		...new Set([...meterSlugByBenefit.values()].filter(Boolean)),
 	]);
-	const now = clock.now();
 	const balances = await internalAdapter.findMeterCreditBalances(
 		customer.id,
 		meters.map((meter) => meter.id),
