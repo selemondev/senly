@@ -391,7 +391,7 @@ export const createSubscriptionStateMethods = (
 					data?.defer_final_invoice === true &&
 					creditedOnClosing === 0 &&
 					finalInvoiceDueAt > now() &&
-					(await subscriptionsBillingUsage([current])).has(subscriptionId);
+					(await subscriptionsBillingUsage([current])).has(current.id);
 				if (deferred) {
 					result =
 						(await update(
