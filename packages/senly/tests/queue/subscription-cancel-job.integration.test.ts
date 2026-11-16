@@ -370,5 +370,62 @@ describe.skipIf(skip !== null)(
 					.toSorted(),
 			).toEqual(["subscription.cancel_scheduled", "subscription.canceled"]);
 		});
+
+		test("an UNPAID subscription with a scheduled cancel ends CANCELED at the period end with no new invoice", async () => {
+			const subscription = await seedSubscription(
+				CollectionMethod.SEND_INVOICE,
+			);
+			const periodEnd = new Date(
+				Math.floor((Date.now() - 24 * 60 * 60 * 1000) / 1000) * 1000,
+			);
+			await kit.pool.query(
+				"update subscriptions set current_period_start = $2::timestamptz - interval '30 days', current_period_end = $2 where id = $1",
+				[stripPrefix(subscription.id), periodEnd],
+			);
+			await runCancel(subscription.id, true);
+			await kit.pool.query(
+				"update subscriptions set status = 'UNPAID' where id = $1",
+				[stripPrefix(subscription.id)],
+			);
+			const invoicesBefore = await kit.pool.query(
+				"select id from invoices where subscription_id = $1",
+				[stripPrefix(subscription.id)],
+			);
+
+			await handleSubscriptionRenewal(
+				context,
+				// SAFETY: the handler reads only `id` and `data` from the job.
+				{
+					id: "renewal-unpaid-scheduled-cancel",
+					data: {
+						type: "renewal",
+						data: {
+							subscription_id: subscription.id,
+							period_end: periodEnd.toISOString(),
+						},
+					},
+				} as Job<SubscriptionJobData>,
+				kit.internalAdapter,
+				queues,
+				kit.adapter,
+				DEFAULT_VERSION,
+			);
+
+			const { rows } = await kit.pool.query<{
+				status: string;
+				ended_at: Date | null;
+			}>("select status, ended_at from subscriptions where id = $1", [
+				stripPrefix(subscription.id),
+			]);
+			expect(rows[0]).toEqual({
+				status: SubscriptionStatus.CANCELED,
+				ended_at: periodEnd,
+			});
+			const invoicesAfter = await kit.pool.query(
+				"select id from invoices where subscription_id = $1",
+				[stripPrefix(subscription.id)],
+			);
+			expect(invoicesAfter.rows).toHaveLength(invoicesBefore.rows.length);
+		});
 	},
 );
