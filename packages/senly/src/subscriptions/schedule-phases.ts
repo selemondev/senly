@@ -44,6 +44,7 @@ export type SchedulePriceProblem = {
 export const schedulePriceProblem = (
 	requested: { price_id: string; price: SchedulablePrice | null }[],
 	current: BillingCadence | null,
+	billedPriceIds: ReadonlySet<string>,
 ): SchedulePriceProblem | null => {
 	for (const { price_id, price } of requested) {
 		if (!price) {
@@ -53,7 +54,11 @@ export const schedulePriceProblem = (
 				status: 404,
 			};
 		}
-		if (priceAvailability(price) !== "available") {
+		const availability = priceAvailability(price);
+		if (
+			availability === "inactive" ||
+			(availability === "archived" && !billedPriceIds.has(price.id))
+		) {
 			return {
 				code: "PRICE_NOT_ACTIVE",
 				message: `Price '${price_id}' is not active`,

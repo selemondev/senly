@@ -191,6 +191,7 @@ const refuseUnschedulablePrices = async (
 	const problem = schedulePriceProblem(
 		prices,
 		subscription.items[0]?.price ?? null,
+		new Set(subscription.items.map((item) => item.price.id)),
 	);
 	if (problem)
 		throw new ApiError(problem.message, problem.code, problem.status);
