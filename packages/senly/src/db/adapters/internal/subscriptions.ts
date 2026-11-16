@@ -790,7 +790,9 @@ export const createSubscriptionsMethods = (
 				}
 
 				const startsNewPeriod =
-					intervalChanged && current.status === SubscriptionStatus.ACTIVE;
+					intervalChanged &&
+					(current.status === SubscriptionStatus.ACTIVE ||
+						current.status === SubscriptionStatus.PAST_DUE);
 				if (
 					intervalChanged &&
 					((current.cancel_at && data.cancel_at_period_end !== false) ||
@@ -997,7 +999,8 @@ export const createSubscriptionsMethods = (
 				if (
 					data.items &&
 					!intervalChanged &&
-					current.status === SubscriptionStatus.ACTIVE &&
+					(current.status === SubscriptionStatus.ACTIVE ||
+						current.status === SubscriptionStatus.PAST_DUE) &&
 					data.proration_behavior &&
 					data.proration_behavior !== ProrationBehavior.NONE
 				) {

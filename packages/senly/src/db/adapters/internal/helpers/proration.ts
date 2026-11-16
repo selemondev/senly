@@ -1100,7 +1100,13 @@ export const createProrationHelpers = (
 		const current = await findOne("subscriptions", [
 			{ field: "id", value: subscriptionId },
 		]);
-		if (current?.status !== SubscriptionStatus.ACTIVE) return;
+		if (
+			!current ||
+			(current.status !== SubscriptionStatus.ACTIVE &&
+				current.status !== SubscriptionStatus.PAST_DUE)
+		) {
+			return;
+		}
 		const priceIds = [
 			...new Set([...previousItems, ...nextItems].map((item) => item.price_id)),
 		];
