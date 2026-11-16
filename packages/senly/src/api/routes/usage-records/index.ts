@@ -241,6 +241,8 @@ export const createUsageRecord = (rateLimiter: RateLimiters) =>
 										},
 										recorded_at: {
 											type: "integer",
+											minimum: 0,
+											maximum: 253_402_300_799,
 											description:
 												"Unix timestamp of when the usage occurred. Defaults to the current time. " +
 												"Must be at most 5 minutes after the current time and not before the subscription's open billing period.",
@@ -873,7 +875,7 @@ export const listUsageRecords = (rateLimiter: RateLimiters) =>
 							name: "recorded_at_gte",
 							in: "query",
 							required: false,
-							schema: { type: "integer" },
+							schema: { type: "integer", minimum: 0, maximum: 253_402_300_799 },
 							description:
 								"Only return usage records recorded at or after this Unix timestamp",
 						},
@@ -881,7 +883,7 @@ export const listUsageRecords = (rateLimiter: RateLimiters) =>
 							name: "recorded_at_lte",
 							in: "query",
 							required: false,
-							schema: { type: "integer" },
+							schema: { type: "integer", minimum: 0, maximum: 253_402_300_799 },
 							description:
 								"Only return usage records recorded at or before this Unix timestamp",
 						},
