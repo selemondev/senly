@@ -169,6 +169,7 @@ export const serviceUnavailableResponse: SenlyOpenAPIResponse = {
 			schema: errorSchema("api_error", [
 				"SERVICE_UNAVAILABLE",
 				"DATABASE_UNAVAILABLE",
+				"DATABASE_LOCK_CONFLICT",
 			]),
 		},
 	},
