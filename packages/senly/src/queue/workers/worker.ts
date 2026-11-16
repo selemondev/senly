@@ -5393,8 +5393,22 @@ export const settleExhaustedInvoiceAutoCharge = async (
 	job: Job<InvoiceJobData>,
 ) => {
 	const { data } = job.data as Extract<InvoiceJobData, { type: "auto_charge" }>;
+	const invoice = await internalAdapter.findInvoiceById(data.invoice_id);
+	if (!invoice) return;
+	return runOnRowClock(internalAdapter, invoice.test_clock_id, () =>
+		settleExhaustedAutoCharge(context, internalAdapter, adapter, job),
+	);
+};
+
+const settleExhaustedAutoCharge = async (
+	context: PaymentContext,
+	internalAdapter: InternalAdapter,
+	adapter: DBAdapter,
+	job: Job<InvoiceJobData>,
+) => {
+	const { data } = job.data as Extract<InvoiceJobData, { type: "auto_charge" }>;
 	const requestId = `job:${job.id}`;
-	const error = paymentErrorFor("payment_initiation_failed", realClock.now());
+	const error = paymentErrorFor("payment_initiation_failed", now());
 	const failureOptions = {
 		apiVersion: context.version,
 		requestId,
