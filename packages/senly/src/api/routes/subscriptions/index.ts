@@ -126,6 +126,7 @@ import {
 	subscriptionRetrieveRequestSchema,
 	subscriptionUpdateRequestSchema,
 } from "@/core/schemas";
+import { promptOverdueInvoiceOnNewPaymentMethod } from "@/core/subscriptions/dunning";
 import { SCHEDULED_CANCEL_SOURCES } from "@/core/subscriptions/lifecycle";
 import {
 	SUBSCRIPTION_PRORATION_PURPOSE_KEY,
@@ -360,7 +361,8 @@ export const ensureSubscriptionModifiable = (
 	}
 	if (
 		subscription.status !== SubscriptionStatus.ACTIVE &&
-		subscription.status !== SubscriptionStatus.TRIALING
+		subscription.status !== SubscriptionStatus.TRIALING &&
+		subscription.status !== SubscriptionStatus.PAST_DUE
 	) {
 		throw new ApiError(
 			`Subscription '${subscription.id}' is '${subscription.status}' and cannot be modified`,
@@ -2303,6 +2305,29 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 									{
 										details: {
 											operation: "benefit_sync_after_plan_change_failed",
+											subscriptionId: subscription.id,
+										},
+									},
+								);
+							}
+						}
+
+						if (
+							idKey(subscription.payment_method_id) !==
+							idKey(existing.payment_method_id)
+						) {
+							try {
+								await promptOverdueInvoiceOnNewPaymentMethod(
+									ctx.context,
+									subscription,
+								);
+							} catch (error) {
+								ctx.context.logger.error(
+									error instanceof Error ? error : new Error(String(error)),
+									{
+										details: {
+											operation:
+												"overdue_prompt_after_payment_method_change_failed",
 											subscriptionId: subscription.id,
 										},
 									},

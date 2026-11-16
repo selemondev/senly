@@ -34,6 +34,7 @@ import type {
 	PaymentMethodResponse,
 	SubscriptionResponse,
 } from "@/core/schemas";
+import { promptOverdueInvoiceOnNewPaymentMethod } from "@/core/subscriptions/dunning";
 import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
 import { buildInvoicePaymentUrl } from "@/core/utils/checkout-links";
 
@@ -560,7 +561,11 @@ const makeDefaultPaymentMethod = async (
 	portal: PortalActor,
 	methodId: string,
 	options: { phoneNumber?: string; portalAction: string },
-): Promise<{ method: PaymentMethodResponse; events: EventResponse[] }> => {
+): Promise<{
+	method: PaymentMethodResponse;
+	events: EventResponse[];
+	moved: SubscriptionResponse[];
+}> => {
 	const { internalAdapter } = ctx.context;
 	const customerId = portal.customer.id;
 	const actor = portalActor(portal);
@@ -582,6 +587,7 @@ const makeDefaultPaymentMethod = async (
 
 	return runWithTransaction(ctx.context.adapter, async () => {
 		const events: EventResponse[] = [];
+		const movedSubscriptions: SubscriptionResponse[] = [];
 		const movable = (
 			await internalAdapter.findSubscriptionsByCustomer(customerId)
 		)
@@ -680,6 +686,7 @@ const makeDefaultPaymentMethod = async (
 			if (!changed) continue;
 			const moved = await internalAdapter.findSubscriptionById(subscription.id);
 			if (!moved) continue;
+			movedSubscriptions.push(moved);
 			events.push(
 				await event(EventsEnum.SUBSCRIPTION_UPDATED, "subscription", moved.id, {
 					subscription: moved,
@@ -700,7 +707,7 @@ const makeDefaultPaymentMethod = async (
 			});
 		}
 
-		return { method, events };
+		return { method, events, moved: movedSubscriptions };
 	});
 };
 
@@ -710,7 +717,7 @@ export const commitDefaultChange = async (
 	methodId: string,
 	options: { phoneNumber?: string; portalAction: string },
 ): Promise<CustomerPortalPaymentMethod> => {
-	const { method, events } = await makeDefaultPaymentMethod(
+	const { method, events, moved } = await makeDefaultPaymentMethod(
 		ctx,
 		portal,
 		methodId,
@@ -729,6 +736,21 @@ export const commitDefaultChange = async (
 			event,
 			scope: `customer_portal.${options.portalAction}`,
 		});
+	}
+	for (const subscription of moved) {
+		try {
+			await promptOverdueInvoiceOnNewPaymentMethod(ctx.context, subscription);
+		} catch (error) {
+			ctx.context.logger.error(
+				error instanceof Error ? error : new Error(String(error)),
+				{
+					details: {
+						operation: "overdue_prompt_after_payment_method_change_failed",
+						subscriptionId: subscription.id,
+					},
+				},
+			);
+		}
 	}
 	return portalPaymentMethodView(method, method.id);
 };

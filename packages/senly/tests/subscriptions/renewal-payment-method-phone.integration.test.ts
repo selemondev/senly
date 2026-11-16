@@ -403,7 +403,7 @@ describe.skipIf(skip !== null)(
 			).toBe(false);
 		}, 180_000);
 
-		it.fails("prompts the new 003 phone once at once on 3 Feb while PAST_DUE without counting a dunning attempt", async () => {
+		it("prompts the new 003 phone once at once on 3 Feb while PAST_DUE without counting a dunning attempt", async () => {
 			const clock = await app.clock("new method during dunning", START);
 			const { subscription, customer } = await subscribe(clock.id, {
 				record: RECORD_PHONE,

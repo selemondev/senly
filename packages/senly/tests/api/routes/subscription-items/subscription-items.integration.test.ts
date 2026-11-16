@@ -197,8 +197,8 @@ describe.skipIf(skip !== null)("subscription items (real PostgreSQL)", () => {
 			code: "SUBSCRIPTION_ALREADY_CANCELED",
 		},
 		{
-			label: "past-due",
-			fields: { status: SubscriptionStatus.PAST_DUE },
+			label: "unpaid",
+			fields: { status: SubscriptionStatus.UNPAID },
 			code: "SUBSCRIPTION_NOT_ACTIVE",
 		},
 	] as const;

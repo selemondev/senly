@@ -169,7 +169,8 @@ export const createBaseHelpers = (
 		if (!status) throw new Error(`Subscription ${subscriptionId} not found`);
 		if (
 			status !== SubscriptionStatus.ACTIVE &&
-			status !== SubscriptionStatus.TRIALING
+			status !== SubscriptionStatus.TRIALING &&
+			status !== SubscriptionStatus.PAST_DUE
 		) {
 			throw new ApiError(
 				`Subscription '${addPrefix("subscriptions", subscriptionId)}' is '${status}' and cannot be modified`,
