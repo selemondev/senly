@@ -160,7 +160,7 @@ export const createInternalAdapter = (
 		}),
 		...createGuestCustomerMethods({ update, count }),
 		...createBenefitPortalSessionMethods({ create, findOne, update }),
-		...createLimitUsageMethods({ create, findOne, findMany, update }),
+		...createLimitUsageMethods({ create, findAll, findOne, update }),
 		...usageAlerts.methods,
 		...createLedgerFindingMethods({
 			ops: { create, findAll, findMany, findOne, update },
@@ -185,6 +185,7 @@ export const createInternalAdapter = (
 		}),
 		...createEntitlementOverrideMethods({
 			create,
+			findAll,
 			findOne,
 			findMany,
 			update,

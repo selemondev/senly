@@ -20,7 +20,7 @@ const makeOps = () => {
 		},
 		findOne: async (table: string, where: readonly Where[]) =>
 			tables[table]?.find((row) => matches(row, where)) ?? null,
-		findMany: async (table: string, where: readonly Where[]) =>
+		findAll: async (table: string, where: readonly Where[]) =>
 			tables[table]?.filter((row) => matches(row, where)) ?? [],
 		update: async (table: string, where: readonly Where[], data: Row) => {
 			const row = tables[table]?.find((candidate) => matches(candidate, where));

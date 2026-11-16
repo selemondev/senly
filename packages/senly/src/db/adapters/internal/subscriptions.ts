@@ -1125,9 +1125,11 @@ export const createSubscriptionsMethods = (
 
 		findSubscriptionPeriodsByIds: async (subscriptionIds) => {
 			if (subscriptionIds.length === 0) return [];
-			const subscriptions = await findMany("subscriptions", [
-				{ field: "id", value: subscriptionIds, operator: "in" },
-			]);
+			const subscriptions = await findMany(
+				"subscriptions",
+				[{ field: "id", value: subscriptionIds, operator: "in" }],
+				{ limit: subscriptionIds.length },
+			);
 			return subscriptions.map((subscription) => ({
 				id: addPrefix("subscriptions", subscription.id),
 				status: subscription.status as SubscriptionStatus,

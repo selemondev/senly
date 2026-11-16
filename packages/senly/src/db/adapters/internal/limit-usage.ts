@@ -32,15 +32,15 @@ export interface LimitUsageMethods {
 
 export const createLimitUsageMethods = ({
 	create,
+	findAll,
 	findOne,
-	findMany,
 	update,
 }: Pick<
 	AdapterOperations,
-	"create" | "findOne" | "findMany" | "update"
+	"create" | "findAll" | "findOne" | "update"
 >): LimitUsageMethods => ({
 	findLimitUsageByCustomer: async (customerId) => {
-		const rows = await findMany("limit_usage_counters", [
+		const rows = await findAll("limit_usage_counters", [
 			{ field: "customer_id", value: stripPrefix(customerId) },
 		]);
 		return rows.map((row) => ({ key: row.counter_key, used: row.used }));
