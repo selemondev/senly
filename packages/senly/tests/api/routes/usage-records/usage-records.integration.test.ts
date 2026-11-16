@@ -165,6 +165,34 @@ describe.skipIf(skip !== null)("POST /usage_records (real PostgreSQL)", () => {
 		expect(await storedQuantities(itemId)).toEqual([5]);
 	});
 
+	test("a recorded_at_lte of 0 lists no records and a recorded_at_gte of 0 lists them all", async () => {
+		const { subscription, itemId } = await seedUsageSubscription(
+			SubscriptionStatus.ACTIVE,
+		);
+		const reported = await report({
+			subscription_item_id: itemId,
+			quantity: 5,
+			idempotency_key: uuidv7(),
+		});
+		expect(reported.status, JSON.stringify(reported.body)).toBe(201);
+
+		const upToZero = await kit.internalAdapter.listUsageRecords(
+			10,
+			undefined,
+			undefined,
+			{ subscription_id: subscription.id, recorded_at_lte: 0 },
+		);
+		const fromZero = await kit.internalAdapter.listUsageRecords(
+			10,
+			undefined,
+			undefined,
+			{ subscription_id: subscription.id, recorded_at_gte: 0 },
+		);
+
+		expect(upToZero.data).toHaveLength(0);
+		expect(fromZero.data).toHaveLength(1);
+	});
+
 	test.for([
 		SubscriptionStatus.CANCELED,
 		SubscriptionStatus.UNPAID,

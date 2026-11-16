@@ -233,13 +233,13 @@ export const createUsageRecordsMethods = (
 					field: "subscription_item_id",
 					value: where.subscription_item_id,
 				});
-			if (where?.recorded_at_gte)
+			if (where?.recorded_at_gte !== undefined)
 				filters.push({
 					field: "recorded_at",
 					value: new Date(where.recorded_at_gte * 1000),
 					operator: "gte",
 				});
-			if (where?.recorded_at_lte)
+			if (where?.recorded_at_lte !== undefined)
 				filters.push({
 					field: "recorded_at",
 					value: new Date(where.recorded_at_lte * 1000),

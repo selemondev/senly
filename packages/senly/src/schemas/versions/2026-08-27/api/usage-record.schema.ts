@@ -8,12 +8,14 @@ const UsageRecordIdSchema = publicIdSchema("mbur");
 const SubscriptionIdSchema = publicIdSchema("sub");
 const SubscriptionItemIdSchema = publicIdSchema("si");
 const TimestampSchema = z.number().int();
+const LATEST_UNIX_SECONDS = 253_402_300_799;
+const RecordedAtSchema = TimestampSchema.min(0).max(LATEST_UNIX_SECONDS);
 const QuantitySchema = z.number().int();
 
 export const usageRecordCreateSchema = z.object({
 	subscription_item_id: SubscriptionItemIdSchema,
 	quantity: QuantitySchema.min(0).max(2_147_483_647),
-	recorded_at: TimestampSchema.optional(),
+	recorded_at: RecordedAtSchema.optional(),
 	idempotency_key: z.uuid({
 		version: "v7",
 		error: "idempotency_key must be a version 7 UUID",
@@ -32,8 +34,8 @@ export const usageRecordListSchema = z
 		limit: z.coerce.number().int().positive().max(100).default(10),
 		starting_after: UsageRecordIdSchema.optional(),
 		ending_before: UsageRecordIdSchema.optional(),
-		recorded_at_gte: TimestampSchema.optional(),
-		recorded_at_lte: TimestampSchema.optional(),
+		recorded_at_gte: RecordedAtSchema.optional(),
+		recorded_at_lte: RecordedAtSchema.optional(),
 	})
 	.refine((data) => !(data.starting_after && data.ending_before), {
 		message: "starting_after and ending_before are mutually exclusive",

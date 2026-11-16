@@ -3,11 +3,18 @@ import { describe, expect, test } from "vitest";
 import {
 	usageEventCreateSchema,
 	usageRecordCreateSchema,
+	usageRecordListSchema,
 } from "@/core/schemas/versions/2026-08-27/api/index";
 
 const UUID = "01923f3a-7c2e-7000-8000-000000000001";
 
-const record = (over: Partial<{ quantity: number; idempotency_key: string }>) =>
+const record = (
+	over: Partial<{
+		quantity: number;
+		idempotency_key: string;
+		recorded_at: number;
+	}>,
+) =>
 	usageRecordCreateSchema.safeParse({
 		subscription_item_id: `si_${UUID}`,
 		quantity: 1,
@@ -30,6 +37,22 @@ describe("usage record quantity", () => {
 
 	test.each([-1, 2_147_483_648, 1.5])("refuses %s", (quantity) => {
 		expect(record({ quantity }).success).toBe(false);
+	});
+});
+
+describe("usage record recorded_at", () => {
+	test.each([0, 1_893_456_000, 253_402_300_799])(
+		"accepts %i",
+		(recorded_at) => {
+			expect(record({ recorded_at }).success).toBe(true);
+		},
+	);
+
+	test.each([-1, -9e12, 253_402_300_800, 1.5])("refuses %s", (recorded_at) => {
+		expect(record({ recorded_at }).success).toBe(false);
+		expect(
+			usageRecordListSchema.safeParse({ recorded_at_lte: recorded_at }).success,
+		).toBe(false);
 	});
 });
 
