@@ -611,15 +611,20 @@ describe("studio domain catalog discount routes", () => {
 
 	it("answers a discount action as an unknown route: discounts have none", () => {
 		const routes = domainRoutes(recordingLane().lane);
-		for (const path of [
-			`/discounts/${DISCOUNT_ID}/archive`,
-			`/discounts/${DISCOUNT_ID}/redemptions`,
-		]) {
-			expect(matchDomainRoute(routes, domainUrl(path), "POST"), path).toEqual({
-				ok: false,
-				reason: "unknown_route",
-			});
-		}
+		expect(
+			matchDomainRoute(
+				routes,
+				domainUrl(`/discounts/${DISCOUNT_ID}/archive`),
+				"POST",
+			),
+		).toEqual({ ok: false, reason: "unknown_route" });
+		expect(
+			matchDomainRoute(
+				routes,
+				domainUrl(`/discounts/${DISCOUNT_ID}/redemptions`),
+				"POST",
+			),
+		).toEqual({ ok: false, reason: "method_not_allowed", allow: ["GET"] });
 	});
 
 	it("passes the discount list's own query through, and refuses a bad one first", async () => {

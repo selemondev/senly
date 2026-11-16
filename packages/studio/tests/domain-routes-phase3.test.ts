@@ -375,9 +375,13 @@ describe("studio domain benefit routes", () => {
 			matchDomainRoute(
 				routes,
 				domainUrl(`/benefits/${BEN_ID}/products`),
-				"GET",
+				"PUT",
 			),
-		).toEqual({ ok: false, reason: "method_not_allowed", allow: ["POST"] });
+		).toEqual({
+			ok: false,
+			reason: "method_not_allowed",
+			allow: expect.arrayContaining(["GET", "POST"]),
+		});
 		expect(
 			matchDomainRoute(
 				routes,
