@@ -11,6 +11,7 @@ import type {
 } from "@/core/schemas";
 import { usageAlertLimitRuleIssues } from "@/core/schemas";
 import { ENTITLED_SUBSCRIPTION_STATUSES } from "@/core/subscriptions/lifecycle";
+import { fromZonedParts, zonedParts } from "@/core/subscriptions/zoned-time";
 import type {
 	InternalAdapter,
 	UsageAlertEvaluation,
@@ -76,15 +77,24 @@ const ALERT_PAGE = 100;
 
 const unix = (date: Date) => Math.floor(date.getTime() / 1000);
 
-const calendarMonth = (at: Date): Period => ({
-	start: new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), 1)),
-	end: new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth() + 1, 1)),
-});
+const calendarMonth = (at: Date, zone: string): Period => {
+	const { year, month } = zonedParts(at, zone);
+	const midnight = { hour: 0, minute: 0, second: 0, millisecond: 0 };
+	return {
+		start: fromZonedParts({ year, month, day: 1, ...midnight }, zone),
+		end: fromZonedParts(
+			month === 12
+				? { year: year + 1, month: 1, day: 1, ...midnight }
+				: { year, month: month + 1, day: 1, ...midnight },
+			zone,
+		),
+	};
+};
 
 const OPEN_PERIOD_END = new Date("9999-12-31T00:00:00.000Z");
 
 const usagePeriod = ({ period, calendar }: AlertSource, at: Date): Period => {
-	if (calendar) return calendarMonth(at);
+	if (calendar) return period;
 	return at >= period.end
 		? { start: period.end, end: OPEN_PERIOD_END }
 		: period;
@@ -287,16 +297,24 @@ export const createUsageAlertMethods = (deps: UsageAlertMethodDeps) => {
 			candidates.find(
 				(subscription) => subscription.current_period_start <= at,
 			) ?? candidates[0];
-		return live
-			? {
-					period: {
-						start: live.current_period_start,
-						end: live.current_period_end,
-					},
-					calendar: false,
-					source: { meter },
-				}
-			: { period: calendarMonth(at), calendar: true, source: { meter } };
+		if (live) {
+			return {
+				period: {
+					start: live.current_period_start,
+					end: live.current_period_end,
+				},
+				calendar: false,
+				source: { meter },
+			};
+		}
+		const customer = await findOne("customers", [
+			{ field: "id", value: alert.customer_id },
+		]);
+		return {
+			period: calendarMonth(at, customer?.time_zone ?? "UTC"),
+			calendar: true,
+			source: { meter },
+		};
 	};
 
 	const usageIn = (
