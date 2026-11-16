@@ -417,7 +417,7 @@ describe.skipIf(unavailable !== null)(
 			});
 		}, 240_000);
 
-		it.fails("an undo that answers 200 while the period-end job runs leaves the subscription ACTIVE", async () => {
+		it("an undo that answers 200 while the period-end job runs leaves the subscription ACTIVE", async () => {
 			const { after } = await racedUndo();
 
 			expect(after).toMatchObject({ status: "ACTIVE", ended_at: null });
