@@ -206,6 +206,28 @@ describe("agent authorization policy", () => {
 				]),
 			).toBe("SUBSCRIPTION_ITEM_DUPLICATE_PRICE");
 		});
+
+		test("refuses an archived price with PRICE_NOT_ACTIVE, not PRICE_NOT_FOUND", async () => {
+			const archived = recurringPrice("archived", {
+				archived_at: new Date("2030-01-10T00:00:00Z"),
+			});
+			const context = {
+				...contextFor({}),
+				internalAdapter: {
+					findPriceById: async (
+						id: string,
+						options?: { includeArchived?: boolean },
+					) =>
+						id === "archived" && options?.includeArchived ? archived : null,
+				},
+			} as unknown as PaymentContext;
+			expect(
+				await refusal(context, [{ price_id: "archived", quantity: 1 }]),
+			).toBe("PRICE_NOT_ACTIVE");
+			expect(
+				await refusal(context, [{ price_id: "missing", quantity: 1 }]),
+			).toBe("PRICE_NOT_FOUND");
+		});
 	});
 
 	test("requires a policy and always requires human approval", () => {
