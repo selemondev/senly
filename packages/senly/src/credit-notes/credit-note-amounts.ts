@@ -1,5 +1,6 @@
 import { ApiError } from "@senly/errors";
 
+import { INVOICE_ROUNDING_DESCRIPTION } from "@/core/db/adapters/internal/adapter-constants";
 import { refundTaxPortion } from "@/core/ledger";
 import type { CreditNoteLineResponse } from "@/core/schemas";
 
@@ -75,6 +76,12 @@ export const resolveCreditNoteAmounts = ({
 			throw new CreditNoteAmountError(
 				`Invoice item ${requested.invoice_item_id} is not on this invoice.`,
 				"CREDIT_NOTE_LINE_NOT_FOUND",
+			);
+		}
+		if (line.description === INVOICE_ROUNDING_DESCRIPTION) {
+			throw new CreditNoteAmountError(
+				`Invoice item ${line.id} is the invoice's rounding line and cannot be credited.`,
+				"CREDIT_NOTE_AMOUNT_EXCEEDS_INVOICE",
 			);
 		}
 		const credited = priorLines.filter(

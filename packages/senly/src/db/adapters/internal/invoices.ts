@@ -391,7 +391,6 @@ export const createInvoicesMethods = (
 					if (application) options?.balance?.events.push(...application.events);
 					let result = application?.invoice ?? opened;
 					if (
-						result.subscription_id &&
 						result.collection_method === CollectionMethod.CHARGE_AUTOMATICALLY
 					) {
 						result = (await roundInvoiceToWholeShilling(invoiceId)) ?? result;
