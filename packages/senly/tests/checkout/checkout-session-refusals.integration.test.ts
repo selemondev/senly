@@ -137,7 +137,7 @@ describe.skipIf(skip !== null)(
 			expect(await sessionCount()).toBe(before);
 		}, 120_000);
 
-		test("a subscription that cannot start returns 409 and leaves no subscription, no invoice, no payment and no M-PESA prompt", async () => {
+		test("a subscription session whose price was archived returns 400 PRICE_NOT_ACTIVE and leaves no subscription, no invoice, no payment and no M-PESA prompt", async () => {
 			const clock = await app.clock("unstartable subscription");
 			const customer = await app.customer(clock.id, "254708000011");
 			const price = await newMonthlyPrice();
@@ -190,7 +190,7 @@ describe.skipIf(skip !== null)(
 			expect({
 				status: refused.status,
 				code: refused.json.error?.code,
-			}).toEqual({ status: 409, code: "CHECKOUT_SUBSCRIPTION_NOT_STARTABLE" });
+			}).toEqual({ status: 400, code: "PRICE_NOT_ACTIVE" });
 
 			expect(await rows()).toEqual({
 				subscriptions: 0,

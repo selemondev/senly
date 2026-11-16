@@ -34,6 +34,9 @@ export const productNotActiveError = (productId: string): ApiError =>
 		400,
 	);
 
+export const priceNotActiveError = (priceId: string): ApiError =>
+	new ApiError(`Price '${priceId}' is not active`, "PRICE_NOT_ACTIVE", 400);
+
 export const refuseUnsellablePrice = async (
 	internalAdapter: {
 		findProductById(product_id: string): Promise<{ active: boolean } | null>;
@@ -49,11 +52,7 @@ export const refuseUnsellablePrice = async (
 	if (availability === "product_inactive") {
 		throw productNotActiveError(price.product_id);
 	}
-	throw new ApiError(
-		`Price '${priceId}' is not active`,
-		"PRICE_NOT_ACTIVE",
-		400,
-	);
+	throw priceNotActiveError(priceId);
 };
 
 export const availablePriceWhere: readonly Where[] = [

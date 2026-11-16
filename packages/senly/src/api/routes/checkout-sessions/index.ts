@@ -91,7 +91,11 @@ import { initiateProviderPaymentOrFail } from "@/core/payments/initiate-provider
 import { refuseAmountNotWholeShillings } from "@/core/payments/money-scale";
 import { consumeStkPromptAllowance } from "@/core/payments/stk-prompt-limit";
 import { hasStkStatusCheckEnded } from "@/core/payments/stk-status-check";
-import { refuseUnsellablePrice } from "@/core/prices/availability";
+import {
+	priceAvailability,
+	priceNotActiveError,
+	refuseUnsellablePrice,
+} from "@/core/prices/availability";
 import type {
 	CheckoutSessionApplyDiscountRequest,
 	CheckoutSessionCreateRequest,
@@ -324,7 +328,10 @@ const linesChargedAtCheckout = async (
 ): Promise<CheckoutSessionLineAmount[]> => {
 	const subscriptionMode = session.mode === CheckoutSessionMode.SUBSCRIPTION;
 	const firstPrice = subscriptionMode
-		? await internalAdapter.findPriceById(session.line_items[0]?.price_id ?? "")
+		? await internalAdapter.findPriceById(
+				session.line_items[0]?.price_id ?? "",
+				{ includeArchived: true },
+			)
 		: null;
 	const trialDays =
 		session.trial_period_days ?? firstPrice?.trial_period_days ?? 0;
@@ -1182,7 +1189,7 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 					summary: "Pay a session by token",
 					tags: ["Checkout Sessions"],
 					description:
-						"Send an M-PESA STK push for an open checkout session by its public token. A PAYMENT session charges its one-time prices; a SUBSCRIPTION session charges the first period of its recurring prices, starts the subscription when the payment succeeds and pays its first invoice with it. The amount is the line totals minus the session discount plus product tax. A session that a discount or a trial brings to KES 0 completes at once without a payment. The phone number is used for this payment and, for a SUBSCRIPTION session, saved as the subscription's payment method.",
+						"Send an M-PESA STK push for an open checkout session by its public token. A PAYMENT session charges its one-time prices; a SUBSCRIPTION session charges the first period of its recurring prices, starts the subscription when the payment succeeds and pays its first invoice with it. The amount is the line totals minus the session discount plus product tax. A session with a price that was archived or deactivated after it opened answers 400 PRICE_NOT_ACTIVE and sends no prompt. A session that a discount or a trial brings to KES 0 completes at once without a payment. The phone number is used for this payment and, for a SUBSCRIPTION session, saved as the subscription's payment method.",
 					parameters: [
 						{
 							name: "token",
@@ -1246,10 +1253,11 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 							},
 						},
 						"400": checkoutSessionErrorResponse(
-							"Invalid phone number, a price the session mode cannot charge, nothing to pay, or an amount not in whole shillings or above the M-PESA limit",
+							"Invalid phone number, a price no longer on sale, a price the session mode cannot charge, nothing to pay, or an amount not in whole shillings or above the M-PESA limit",
 							[
 								"PHONE_NUMBER_REQUIRED",
 								"INVALID_PHONE_NUMBER",
+								"PRICE_NOT_ACTIVE",
 								"CHECKOUT_SESSION_NOT_PAYABLE",
 								"INVALID_AMOUNT",
 								"PAYMENT_AMOUNT_EXCEEDS_LIMIT",
@@ -1321,6 +1329,14 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 
 					const pricedLines =
 						await internalAdapter.priceCheckoutSessionLineItems(session.id);
+					for (const line of pricedLines) {
+						const price = await internalAdapter.findPriceById(line.price_id, {
+							includeArchived: true,
+						});
+						if (price && priceAvailability(price) !== "available") {
+							throw priceNotActiveError(line.price_id);
+						}
+					}
 					const subscriptionMode =
 						session.mode === CheckoutSessionMode.SUBSCRIPTION;
 					if (
