@@ -422,6 +422,7 @@ export const createUsageRecord = (rateLimiter: RateLimiters) =>
 
 						const price = await ctx.context.internalAdapter.findPriceById(
 							subscriptionItem.price_id,
+							{ includeArchived: true },
 						);
 						if (price?.type === "METERED") {
 							throw new ApiError(

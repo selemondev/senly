@@ -158,22 +158,22 @@ const ensureRecurringActivePrice = async (
 	subscription: SubscriptionResponse,
 	priceId: string,
 ) => {
-	const price = await ctx.context.internalAdapter.findPriceById(priceId);
+	const price = await ctx.context.internalAdapter.findPriceById(priceId, {
+		includeArchived: true,
+	});
 
 	if (!price) {
 		throw new ApiError(`Price '${priceId}' not found`, "PRICE_NOT_FOUND", 404);
 	}
 
-	if (priceAvailability(price) !== "available") {
+	if (!subscription.items.some((item) => item.price.id === price.id)) {
+		await refuseUnsellablePrice(ctx.context.internalAdapter, priceId, price);
+	} else if (priceAvailability(price) === "inactive") {
 		throw new ApiError(
 			`Price '${priceId}' is not active`,
 			"PRICE_NOT_ACTIVE",
 			400,
 		);
-	}
-
-	if (!subscription.items.some((item) => item.price.id === price.id)) {
-		await refuseUnsellablePrice(ctx.context.internalAdapter, priceId, price);
 	}
 
 	if (!["RECURRING", "METERED"].includes(price.type)) {

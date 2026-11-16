@@ -998,6 +998,7 @@ export const createSubscription = (rateLimiter: RateLimiters) =>
 						for (const item of items) {
 							const price = await ctx.context.internalAdapter.findPriceById(
 								item.price_id,
+								{ includeArchived: true },
 							);
 
 							if (!price) {
@@ -1786,6 +1787,7 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 					for (const item of items) {
 						const price = await ctx.context.internalAdapter.findPriceById(
 							item.price_id,
+							{ includeArchived: true },
 						);
 
 						if (!price) {
@@ -1796,19 +1798,17 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 							);
 						}
 
-						if (priceAvailability(price) !== "available") {
-							throw new ApiError(
-								`Price '${item.price_id}' is not active`,
-								"PRICE_NOT_ACTIVE",
-								400,
-							);
-						}
-
 						if (!billedPriceIds.has(price.id)) {
 							await refuseUnsellablePrice(
 								ctx.context.internalAdapter,
 								item.price_id,
 								price,
+							);
+						} else if (priceAvailability(price) === "inactive") {
+							throw new ApiError(
+								`Price '${item.price_id}' is not active`,
+								"PRICE_NOT_ACTIVE",
+								400,
 							);
 						}
 

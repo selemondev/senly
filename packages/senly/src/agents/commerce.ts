@@ -38,6 +38,7 @@ export const buildAgentQuoteSnapshot = async (
 	for (const lineItem of lineItems) {
 		const price = await context.internalAdapter.findPriceById(
 			lineItem.price_id,
+			{ includeArchived: true },
 		);
 		if (!price) {
 			throw new ApiError(

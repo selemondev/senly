@@ -435,7 +435,9 @@ export const createPaymentLink = (rateLimiter: RateLimiters) =>
 			const types = new Set<"ONE_TIME" | "RECURRING">();
 			const cadences = new Set<string>();
 			for (const item of body.line_items) {
-				const price = await internalAdapter.findPriceById(item.price_id);
+				const price = await internalAdapter.findPriceById(item.price_id, {
+					includeArchived: true,
+				});
 				if (!price) {
 					throw new ApiError(
 						`Price '${item.price_id}' not found`,
@@ -996,6 +998,9 @@ export const retrievePaymentLinkByPublicToken = (rateLimiter: RateLimiters) =>
 								},
 							},
 						},
+						"400": errorResponse("The link sells an archived price", [
+							"PRICE_NOT_ACTIVE",
+						]),
 						"403": originForbiddenResponse,
 						"404": errorResponse("Payment link not found", [
 							"PAYMENT_LINK_NOT_FOUND",
@@ -1018,10 +1023,19 @@ export const retrievePaymentLinkByPublicToken = (rateLimiter: RateLimiters) =>
 			const lineItems: PaymentLinkPublicResponse["line_items"] = [];
 			const currencies = new Set<string>();
 			for (const item of paymentLinkLineItems(link)) {
-				const price = await internalAdapter.findPriceById(item.price_id);
+				const price = await internalAdapter.findPriceById(item.price_id, {
+					includeArchived: true,
+				});
 				if (!price) {
 					throw new Error(
 						`Payment link ${link.id} names missing price ${item.price_id}`,
+					);
+				}
+				if (priceAvailability(price) === "archived") {
+					throw new ApiError(
+						`Price '${item.price_id}' is not active`,
+						"PRICE_NOT_ACTIVE",
+						400,
 					);
 				}
 				const product = await internalAdapter.findProductById(price.product_id);

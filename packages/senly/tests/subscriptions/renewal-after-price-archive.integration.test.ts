@@ -260,7 +260,7 @@ describe.skipIf(unavailable !== null)(
 			});
 		}, 240_000);
 
-		it.fails("refuses a new subscription on the archived Pro price with 400 PRICE_NOT_ACTIVE", async () => {
+		it("refuses a new subscription on the archived Pro price with 400 PRICE_NOT_ACTIVE", async () => {
 			const pro = await price(PRO);
 			await archive(pro.id);
 			const setup = await customerOnClock("2030-02-01T00:00:00Z");
@@ -275,7 +275,7 @@ describe.skipIf(unavailable !== null)(
 			expect(refused.json.error.code).toBe("PRICE_NOT_ACTIVE");
 		}, 240_000);
 
-		it.fails("accepts a seat change from 3 to 5 on the archived Pro price and renews at KES 7,500", async () => {
+		it("accepts a seat change from 3 to 5 on the archived Pro price and renews at KES 7,500", async () => {
 			const pro = await price(PRO);
 			const setup = await customerOnClock("2030-01-01T00:00:00Z");
 			const subscription = await subscribe(setup, [
@@ -320,6 +320,111 @@ describe.skipIf(unavailable !== null)(
 			await advance(setup.clock.id, "2030-02-01T01:00:00Z");
 			const invoices = await renewalInvoices(subscription.id, 2);
 			expect(invoices[1]).toMatchObject({ total: 750_000 });
+		}, 240_000);
+
+		it("refuses a plan change, an added item, an item price swap, a schedule, a checkout session, a payment link, a payment link visit and an invoice item on an archived price with 400 PRICE_NOT_ACTIVE", async () => {
+			const basic = await price(BASIC);
+			const pro = await price(PRO);
+			const setupFee = await created<{ id: string }>("/prices", {
+				product_id: pro.product_id,
+				unit_amount: 50_000,
+				currency: Currency.KES,
+				type: Price.ONE_TIME,
+			});
+			const setup = await customerOnClock("2030-01-01T00:00:00Z");
+			const subscription = await subscribe(setup, [
+				{ price_id: basic.id, quantity: 1 },
+			]);
+			const link = await created<{ token: string }>("/payment_links", {
+				mode: "SUBSCRIPTION",
+				line_items: [{ price_id: pro.id, quantity: 1 }],
+				success_url: "/thanks",
+				cancel_url: "/plans",
+				checkout: { base_url: "https://duka.example.co.ke" },
+			});
+			const draft = await created<{ id: string }>("/invoices", {
+				customer_id: setup.customer.id,
+				collection_method: "SEND_INVOICE",
+				days_until_due: 30,
+			});
+			await advance(setup.clock.id, "2030-01-10T00:00:00Z");
+			await archive(pro.id);
+			await archive(setupFee.id);
+
+			for (const [method, path, body] of [
+				[
+					"PUT",
+					`/subscriptions/${subscription.id}`,
+					{ items: [{ price_id: pro.id, quantity: 1 }] },
+				],
+				[
+					"POST",
+					"/subscription_items",
+					{ subscription_id: subscription.id, price_id: pro.id, quantity: 1 },
+				],
+				[
+					"PUT",
+					`/subscription_items/${subscription.items[0]!.id}`,
+					{ price_id: pro.id },
+				],
+				[
+					"POST",
+					"/subscription_schedules",
+					{
+						subscription_id: subscription.id,
+						phases: [{ items: [{ price_id: pro.id, quantity: 1 }] }],
+					},
+				],
+				[
+					"POST",
+					"/checkout/sessions",
+					{
+						mode: "SUBSCRIPTION",
+						customer_id: setup.customer.id,
+						success_url: "/thanks",
+						cancel_url: "/plans",
+						line_items: [{ price_id: pro.id, quantity: 1 }],
+					},
+				],
+				[
+					"POST",
+					"/payment_links",
+					{
+						mode: "SUBSCRIPTION",
+						line_items: [{ price_id: pro.id, quantity: 1 }],
+						success_url: "/thanks",
+						cancel_url: "/plans",
+						checkout: { base_url: "https://duka.example.co.ke" },
+					},
+				],
+				["GET", `/payment_links/public/${link.token}`, undefined],
+				[
+					"POST",
+					`/payment_links/public/${link.token}/sessions`,
+					{ email: "achieng@example.co.ke", name: "Achieng Otieno" },
+				],
+				[
+					"POST",
+					"/invoice_line_items",
+					{
+						invoice_id: draft.id,
+						price_id: setupFee.id,
+						description: "Setup",
+						unit_amount: 50_000,
+					},
+				],
+			] as const) {
+				const refused = await app.request<ApiFailure>(method, path, body);
+				expect(refused.status, `${method} ${path}`).toBe(400);
+				expect(refused.json.error.code, `${method} ${path}`).toBe(
+					"PRICE_NOT_ACTIVE",
+				);
+			}
+			expect(
+				(await getSubscription(subscription.id)).items.map(
+					(item) => item.price.id,
+				),
+			).toEqual([basic.id]);
 		}, 240_000);
 
 		it("bills the usage of an archived metered price at renewal: 100 calls at KES 5 bill KES 500", async () => {

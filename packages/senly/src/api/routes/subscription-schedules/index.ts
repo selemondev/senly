@@ -183,7 +183,9 @@ const refuseUnschedulablePrices = async (
 	const prices = await Promise.all(
 		priceIds.map(async (price_id) => ({
 			price_id,
-			price: await internalAdapter.findPriceById(price_id),
+			price: await internalAdapter.findPriceById(price_id, {
+				includeArchived: true,
+			}),
 		})),
 	);
 	const problem = schedulePriceProblem(
