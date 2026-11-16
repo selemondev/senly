@@ -476,6 +476,22 @@
 	flex-shrink: 0;
 }
 
+:where(.senly-customer-portal__actions button) {
+	position: relative;
+}
+
+:where(.senly-customer-portal__actions button)::after {
+	content: "";
+	position: absolute;
+	top: 50%;
+	left: 50%;
+	min-width: 100%;
+	min-height: 100%;
+	width: 2.75rem;
+	height: 2.75rem;
+	transform: translate(-50%, -50%);
+}
+
 :where(.senly-customer-portal) .senly-customer-portal__danger {
 	--senly-hold-ink: var(--senly-color-destructive-subtle-foreground, #c12633);
 }
