@@ -54,7 +54,7 @@ import {
 	runCustomerBalanceEffects,
 	stalePaymentIntentAmount,
 } from "@/core/customer-balance";
-import { violatesConstraint } from "@/core/idempotency";
+import { readIdempotencyKey, violatesConstraint } from "@/core/idempotency";
 import { requireInvoicePaymentAmount } from "@/core/invoices/partial-payments";
 import {
 	applySucceededPaymentToInvoice,
@@ -290,7 +290,8 @@ export const createInvoice = (rateLimiter: RateLimiters) =>
 					summary: "Create an invoice",
 					tags: ["Invoices"],
 					description:
-						"Create a new invoice in DRAFT status. Add line items before finalizing.",
+						"Create a new invoice in DRAFT status. Add line items before finalizing. A retry with the same Idempotency-Key and body returns the first invoice; the same key with a different body returns 422 IDEMPOTENCY_KEY_REUSE.",
+					parameters: [idempotencyKeyParameter(false)],
 					requestBody: {
 						content: {
 							"application/json": {
@@ -381,6 +382,17 @@ export const createInvoice = (rateLimiter: RateLimiters) =>
 							},
 						},
 						"415": unsupportedMediaTypeResponse,
+						"422": {
+							description: "The Idempotency-Key was used with a different body",
+							headers: { ...commonHeaders },
+							content: {
+								"application/json": {
+									schema: errorSchema("invalid_request_error", [
+										"IDEMPOTENCY_KEY_REUSE",
+									]),
+								},
+							},
+						},
 						"429": rateLimitResponse,
 						"500": internalErrorResponse,
 						"503": serviceUnavailableResponse,
@@ -399,8 +411,22 @@ export const createInvoice = (rateLimiter: RateLimiters) =>
 				partial_payments,
 				metadata,
 			} = ctx.body;
+			let idempotency: RouteIdempotency<InvoiceResponse> | undefined;
 
 			try {
+				const idempotencyRequest = readIdempotencyKey(ctx)
+					? { scope: `invoice.create:${customer_id}`, request: ctx.body }
+					: null;
+				if (idempotencyRequest) {
+					const replay = await findIdempotencyReplayForRoute<InvoiceResponse>(
+						ctx,
+						idempotencyRequest,
+					);
+					if (replay) {
+						return ctx.json(replay.body, { status: replay.status ?? 201 });
+					}
+				}
+
 				const customer =
 					await ctx.context.internalAdapter.findCustomerById(customer_id);
 
@@ -437,6 +463,18 @@ export const createInvoice = (rateLimiter: RateLimiters) =>
 									"SUBSCRIPTION_CUSTOMER_MISMATCH",
 									400,
 								);
+							}
+						}
+
+						if (idempotencyRequest) {
+							idempotency = await claimRouteIdempotencyKey<InvoiceResponse>(
+								ctx,
+								idempotencyRequest,
+							);
+							if (idempotency.replay) {
+								return ctx.json(idempotency.replay.body, {
+									status: idempotency.replay.status ?? 201,
+								});
 							}
 						}
 
@@ -515,10 +553,12 @@ export const createInvoice = (rateLimiter: RateLimiters) =>
 							},
 						});
 
+						await idempotency?.complete(result, 201);
 						return ctx.json(result, { status: 201 });
 					},
 				);
 			} catch (error) {
+				const refusal = idempotency ? await idempotency.fail(error) : error;
 				emitInvoiceFailure(ctx, {
 					type: "invoice.create_failed",
 					route: "/invoices",
@@ -531,7 +571,7 @@ export const createInvoice = (rateLimiter: RateLimiters) =>
 						days_until_due: days_until_due ?? null,
 					},
 				});
-				throw error;
+				throw refusal;
 			}
 		},
 	);

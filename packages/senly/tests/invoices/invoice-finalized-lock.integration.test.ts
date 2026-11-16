@@ -211,7 +211,7 @@ describeLive("a finalized invoice stays as it was (PostgreSQL)", () => {
 		expect(await retrieve(paid!.id)).toEqual(before);
 	}, 180_000);
 
-	it.fails("an invoice create request sent twice with the same key makes one invoice", async () => {
+	it("an invoice create request sent twice with the same key makes one invoice", async () => {
 		const customer = await newCustomer();
 		const key = crypto.randomUUID();
 		const body = {
@@ -232,5 +232,40 @@ describeLive("a finalized invoice stays as it was (PostgreSQL)", () => {
 			sameInvoice: second.json.id === first.json.id,
 			invoices: listed.json.data.length,
 		}).toEqual({ statuses: [201, 201], sameInvoice: true, invoices: 1 });
+	}, 120_000);
+
+	it("an invoice create request with a used key and a different body returns 422 IDEMPOTENCY_KEY_REUSE", async () => {
+		const customer = await newCustomer();
+		const key = crypto.randomUUID();
+		const first = await app.request<Invoice>(
+			"POST",
+			"/invoices",
+			{
+				customer_id: customer.id,
+				collection_method: "SEND_INVOICE",
+				days_until_due: 7,
+			},
+			key,
+		);
+		const second = await app.request<ApiFailure>(
+			"POST",
+			"/invoices",
+			{
+				customer_id: customer.id,
+				collection_method: "SEND_INVOICE",
+				days_until_due: 14,
+			},
+			key,
+		);
+
+		const listed = await app.request<{ data: Invoice[] }>(
+			"GET",
+			`/invoices?customer_id=${customer.id}&limit=100`,
+		);
+		expect({
+			statuses: [first.status, second.status],
+			invoices: listed.json.data.length,
+		}).toEqual({ statuses: [201, 422], invoices: 1 });
+		expect(JSON.stringify(second.json)).toContain("IDEMPOTENCY_KEY_REUSE");
 	}, 120_000);
 });
