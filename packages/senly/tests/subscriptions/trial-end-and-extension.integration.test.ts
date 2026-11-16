@@ -1,7 +1,11 @@
 import { BillingInterval, Currency, Price, Product } from "@senly/shared";
+import type { Job } from "bullmq";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { stripPrefix } from "@/core/db/utils";
+import { handleSubscriptionTrialEnd } from "@/core/queue/workers/worker";
+import type { SubscriptionJobData } from "@/core/types/queues.interface";
+import { DEFAULT_VERSION } from "@/core/utils/version";
 import type { TestClockApp } from "@/test-support/test-clock-harness";
 import {
 	createTestClockApp,
@@ -205,6 +209,39 @@ describe.skipIf(unavailable !== null)(
 			expect(ended.json.status).toBe("ACTIVE");
 			const invoices = await invoicesOf(subscription.id);
 			expect(invoices.map((invoice) => invoice.total)).toEqual([PRICE]);
+		}, 240_000);
+
+		it("makes no second invoice when the trial job runs twice at once and the clock passes the old trial end after ending the trial now", async () => {
+			const { clock, subscription } = await startTrial();
+			await app.advance(clock.id, at("2030-01-05T10:00:00Z"));
+			expect((await setTrialEnd(subscription.id, "now")).status).toBe(200);
+			const queues = await app.senly.$queues;
+			if (!queues) throw new Error("the worker queues are not configured");
+
+			await Promise.all(
+				["first", "second"].map((run) =>
+					handleSubscriptionTrialEnd(
+						app.context,
+						// SAFETY: the handler reads only `id` and `data` from the job.
+						{
+							id: `trial-end-rerun-${run}`,
+							data: {
+								type: "trial_end",
+								data: { subscription_id: subscription.id },
+							},
+						} as Job<SubscriptionJobData>,
+						app.context.internalAdapter,
+						queues,
+						app.context.adapter,
+						DEFAULT_VERSION,
+					),
+				),
+			);
+			await app.advance(clock.id, at("2030-01-15T11:00:00Z"));
+
+			expect(
+				(await invoicesOf(subscription.id)).map((invoice) => invoice.total),
+			).toEqual([PRICE]);
 		}, 240_000);
 
 		it("gives one result when an update races the trial-end job: TRIALING with no invoice, or ACTIVE with one invoice and the update refused with 409", async () => {
