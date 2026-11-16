@@ -461,7 +461,7 @@ describe.skipIf(unavailable !== null)(
 				expect(await storedRecords(second.itemId)).toBe(0);
 			}, 120_000);
 
-			it.fails("on a test clock a usage record dated 5 minutes after the clock's time is accepted, 6 minutes after is refused with 400, and one in the clock's past is accepted", async () => {
+			it("on a test clock a usage record dated 5 minutes after the clock's time is accepted, 6 minutes after is refused with 400, and one in the clock's past is accepted", async () => {
 				const clockId = await flows.makeClock(START);
 				const { itemId } = await tieredSubscription(clockId);
 				await app.advance(clockId, new Date("2030-01-10T00:00:00Z"));

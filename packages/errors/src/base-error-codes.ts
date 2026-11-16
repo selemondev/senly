@@ -34,7 +34,8 @@ export const SENLY_BASE_ERROR_CODES = defineErrorCodes({
 	INVALID_EVENT_TYPE: "Invalid or unrecognized event type",
 	INVALID_QUANTITY: "Quantity must be a positive integer",
 	INVALID_RECORDED_AT: "Invalid recorded_at timestamp",
-	RECORDED_AT_IN_FUTURE: "recorded_at cannot be in the future",
+	RECORDED_AT_IN_FUTURE:
+		"recorded_at is more than 5 minutes after the current time",
 	TIMESTAMP_IN_FUTURE:
 		"Meter event timestamp is more than 5 minutes after the current time",
 	TIMESTAMP_TOO_OLD:
