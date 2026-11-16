@@ -6048,7 +6048,7 @@ const endScheduledCancellation = async (options: {
 	).catch(unlessLostSubscriptionUpdate);
 
 	const canceledSubscription = subscriptionCanceled.result;
-	if (!canceledSubscription) return;
+	if (!canceledSubscription) return false;
 
 	await runWorkerResourceTransitionEffects({
 		context,
@@ -6088,6 +6088,7 @@ const endScheduledCancellation = async (options: {
 			meterCredits: finalInvoicePending ? "keep" : undefined,
 		});
 	}
+	return true;
 };
 
 export const handleSubscriptionRenewal = async (
@@ -6308,7 +6309,7 @@ const renewSubscription = async (
 	if (subscription.current_period_end !== jobPeriodEnd) return;
 
 	if (subscription.cancel_at_period_end) {
-		await endScheduledCancellation({
+		const ended = await endScheduledCancellation({
 			context,
 			job,
 			internalAdapter,
@@ -6317,8 +6318,17 @@ const renewSubscription = async (
 			subscriptionId: data.subscription_id,
 			subscription,
 			scope: "subscription.canceled.renewal",
+			stillDue: async () => {
+				const locked = await internalAdapter.findSubscriptionById(
+					data.subscription_id,
+				);
+				return (
+					locked?.cancel_at_period_end === true &&
+					locked.current_period_end === jobPeriodEnd
+				);
+			},
 		});
-		return;
+		if (ended) return;
 	}
 
 	let renewedPeriodEnd: number | null = null;
