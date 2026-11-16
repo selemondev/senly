@@ -369,14 +369,64 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 			60_000,
 		);
 
-		it("mysql without strict mode: the test connection really runs with an empty sql_mode", async () => {
-			const [rows] = await nonStrictPool.query(
-				"select @@session.sql_mode as mode",
+		const sessionOf = async (pool: MySqlPoolHandle) => {
+			const [rows] = await pool.query(
+				"select @@session.sql_mode as mode, @@session.time_zone as zone",
 			);
-			expect((rows as Array<{ mode: string }>)[0]?.mode).toBe("");
+			return (rows as Array<{ mode: string; zone: string }>)[0];
+		};
+
+		it("mysql: a pool Senly does not use keeps the test's empty sql_mode and New York time zone", async () => {
+			const unboundNonStrict = sessionPool(["set session sql_mode = ''"]);
+			const unboundNewYork = sessionPool([
+				`set session time_zone = '${MYSQL_TIME_ZONE}'`,
+			]);
+			try {
+				expect((await sessionOf(unboundNonStrict))?.mode).toBe("");
+				expect((await sessionOf(unboundNewYork))?.zone).toBe(MYSQL_TIME_ZONE);
+			} finally {
+				await Promise.all([unboundNonStrict.end(), unboundNewYork.end()]);
+			}
 		});
 
-		it.fails("mysql without strict mode: an out-of-range price amount is refused, not cut down to 2,147,483,647", async () => {
+		it("mysql: Senly sets strict mode and UTC on every connection of the non-strict and New York pools", async () => {
+			expect((await sessionOf(nonStrictPool))?.mode).toContain(
+				"STRICT_ALL_TABLES",
+			);
+			const connection = await newYorkPool.getConnection();
+			try {
+				const [rows] = await connection.query(
+					"select @@session.time_zone as zone",
+				);
+				expect((rows as Array<{ zone: string }>)[0]?.zone).toBe("+00:00");
+			} finally {
+				connection.release();
+			}
+		});
+
+		it("mysql: a pool with resetOnRelease is refused at startup with a message naming the option", async () => {
+			const { host, port, user, password, database } = mysql.connection.config;
+			const resetting = createPool({
+				host,
+				port,
+				user,
+				password,
+				database,
+				connectionLimit: 2,
+				resetOnRelease: true,
+			});
+			try {
+				await expect(
+					createMySqlRuntime(resetting as unknown as MySqlPool, {
+						portableSchema: senlySchema,
+					}),
+				).rejects.toThrow(/resetOnRelease/);
+			} finally {
+				await resetting.end();
+			}
+		});
+
+		it("mysql without strict mode: an out-of-range price amount is refused, not cut down to 2,147,483,647", async () => {
 			const { overflowing } = await overflowingPrice(nonStrict);
 
 			const refusal = await nonStrict.internal.createPrice(overflowing).then(
@@ -390,7 +440,7 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 			).not.toContain(INT32_MAX);
 		}, 60_000);
 
-		it.fails("mysql without strict mode: raising a price amount out of range is refused, not cut down to 2,147,483,647", async () => {
+		it("mysql without strict mode: raising a price amount out of range is refused, not cut down to 2,147,483,647", async () => {
 			const { valid } = await overflowingPrice(nonStrict);
 			const price = await nonStrict.internal.createPrice(valid);
 
@@ -501,7 +551,7 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 				const [zone] = await newYorkPool
 					.query("select @@session.time_zone as zone")
 					.then(([rows]) => rows as Array<{ zone: string }>);
-				expect(zone?.zone).toBe(MYSQL_TIME_ZONE);
+				expect(zone?.zone).toBe("+00:00");
 
 				const onPg = await readTimes(backends.pg, instant);
 				const onMysql = await readTimes(newYork, instant);
@@ -580,7 +630,7 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 			expect(await insertDefaultStamped("pg")).toBeLessThan(60_000);
 		}, 60_000);
 
-		it.fails("mysql: a ledger row stamped by the column default reads back within a minute of now under a New York session", async () => {
+		it("mysql: a ledger row stamped by the column default reads back within a minute of now under a New York session", async () => {
 			expect(await insertDefaultStamped("mysql")).toBeLessThan(60_000);
 		}, 60_000);
 
