@@ -655,9 +655,7 @@ export const createProrationHelpers = (
 							: null,
 					collection_method:
 						subscription.collection_method ?? "CHARGE_AUTOMATICALLY",
-					auto_advance: !(
-						threshold && subscription.status === SubscriptionStatus.UNPAID
-					),
+					auto_advance: subscription.status !== SubscriptionStatus.UNPAID,
 					customer_name:
 						`${customer.first_name} ${customer.last_name ?? ""}`.trim(),
 					customer_email: customer.email,
