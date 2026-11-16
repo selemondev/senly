@@ -91,6 +91,26 @@ export const eventResponse = <T extends EventType = EventType>(
 	created_at: Math.floor(result.created_at.getTime() / 1000),
 });
 
+export const WEBHOOK_INVOICE_LINE_LIMIT = 10;
+
+const invoiceEventDataSchema = z.looseObject({
+	invoice: z.looseObject({ lines: z.array(z.unknown()) }),
+});
+
+const webhookEventData = (data: unknown): unknown => {
+	const parsed = invoiceEventDataSchema.safeParse(data);
+	if (!parsed.success) return data;
+	const { invoice } = parsed.data;
+	return {
+		...parsed.data,
+		invoice: {
+			...invoice,
+			lines: invoice.lines.slice(0, WEBHOOK_INVOICE_LINE_LIMIT),
+			has_more_lines: invoice.lines.length > WEBHOOK_INVOICE_LINE_LIMIT,
+		},
+	};
+};
+
 export const webhookEventPayload = <T extends EventType>(
 	event: EventResponse<T>,
 	shape: WebhookEventShape,
@@ -105,7 +125,7 @@ export const webhookEventPayload = <T extends EventType>(
 		object: event.object,
 		type: event.type,
 		...(effectiveShape === WebhookEventShape.SNAPSHOT
-			? { data: event.data }
+			? { data: webhookEventData(event.data) }
 			: {}),
 		object_type: event.object_type,
 		object_id: event.object_id,

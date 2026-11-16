@@ -274,7 +274,7 @@ describe.skipIf(skip !== null)(
 			);
 		}, 90_000);
 
-		it.fails("an invoice.paid event for an invoice with 500 lines sends the first 10 lines and a flag that more exist", async () => {
+		it("an invoice.paid event for an invoice with 500 lines sends the first 10 lines and a flag that more exist", async () => {
 			await seedEndpoint(database);
 			const scenario = await seedPayableInvoice(database, 150_000);
 			await database.pool.query(
