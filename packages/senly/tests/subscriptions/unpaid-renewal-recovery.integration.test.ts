@@ -228,7 +228,10 @@ describe.skipIf(skip !== null)(
 			return rows.map((row) => row.status);
 		};
 
-		const subscribe = async (clockId: string) => {
+		const subscribe = async (
+			clockId: string,
+			dunning?: { endAction: "CANCEL" | "PAST_DUE" },
+		) => {
 			phoneSeq += 1;
 			const phone = `+2547110${String(phoneSeq).padStart(5, "0")}`;
 			const priceId = await seedPro();
@@ -251,6 +254,7 @@ describe.skipIf(skip !== null)(
 					payment_method_id: method.json.id,
 					items: [{ price_id: priceId, quantity: 1 }],
 					collection_method: CollectionMethod.CHARGE_AUTOMATICALLY,
+					...(dunning && { dunning }),
 				},
 			);
 			expect(created.status, JSON.stringify(created.json)).toBeLessThan(300);
@@ -511,6 +515,156 @@ describe.skipIf(skip !== null)(
 				() => grantStatuses(subscription.id),
 				(statuses) => statuses.includes(BenefitGrantStatus.GRANTED),
 			);
+		}, 300_000);
+
+		it("returns to ACTIVE and sends no prompt for an OPEN auto-advancing invoice finalized after UNPAID when the February invoice is paid", async () => {
+			const clock = await app.clock("legacy open invoice after unpaid", START);
+			const { subscription, methodId } = await subscribe(clock.id);
+			await queueOutcomes(clock.id, Array(4).fill("insufficient_funds"));
+			await toUnpaid(clock.id, subscription.id);
+			await app.advance(clock.id, new Date("2030-03-01T02:00:00Z"));
+			const march = await renewalInvoice(
+				subscription.id,
+				new Date("2030-03-01T00:00:00Z"),
+			);
+			await app.database.pool.query(
+				`update invoices
+				    set status = 'OPEN', auto_advance = true, amount_due = total,
+				        finalized_at = '2030-03-01T02:00:00Z',
+				        number = 'L-' || right(replace(id::text, '-', ''), 16)
+				  where id = $1`,
+				[march.id],
+			);
+			await queueOutcomes(clock.id, ["success"]);
+			await app.advance(clock.id, new Date("2030-03-20T00:00:00Z"));
+			const promptsBefore = pushes.length;
+
+			await payInvoice(
+				(await renewalInvoice(subscription.id, FEB_1)).id,
+				methodId,
+			);
+			await app.waitFor(
+				async () => (await getSubscription(subscription.id)).status,
+				(status) => status === SubscriptionStatus.ACTIVE,
+				10_000,
+			);
+			await app.advance(clock.id, new Date("2030-03-31T00:00:00Z"));
+
+			expect(pushes.length).toBe(promptsBefore + 1);
+			expect(await intentsOf(march.id)).toEqual([]);
+		}, 300_000);
+
+		it("cancels the subscription and marks the February invoice uncollectible after 4 failed prompts when the end action is CANCEL", async () => {
+			const clock = await app.clock("end action cancel", START);
+			const { subscription } = await subscribe(clock.id, {
+				endAction: "CANCEL",
+			});
+			await queueOutcomes(clock.id, Array(4).fill("insufficient_funds"));
+			await failFirstRenewal(clock.id, subscription.id);
+			await advanceRetries(
+				clock.id,
+				subscription.id,
+				new Date("2030-02-17T00:00:00Z"),
+			);
+			await app.advance(clock.id, new Date("2030-02-17T00:00:01Z"));
+
+			expect((await getSubscription(subscription.id)).status).toBe(
+				SubscriptionStatus.CANCELED,
+			);
+			expect((await renewalInvoice(subscription.id, FEB_1)).status).toBe(
+				InvoiceStatus.UNCOLLECTIBLE,
+			);
+			expect(pushes).toHaveLength(4);
+			await app.advance(clock.id, new Date("2030-03-01T02:00:00Z"));
+			expect(pushes).toHaveLength(4);
+			expect(
+				(await invoicesOf(subscription.id)).filter(
+					(row) => row.period_start.getTime() > FEB_1.getTime(),
+				),
+			).toEqual([]);
+		}, 300_000);
+
+		it("keeps the subscription PAST_DUE with the February invoice OPEN and no fifth prompt after 4 failed prompts when the end action is PAST_DUE", async () => {
+			const clock = await app.clock("end action past due", START);
+			const { subscription } = await subscribe(clock.id, {
+				endAction: "PAST_DUE",
+			});
+			await queueOutcomes(clock.id, Array(5).fill("insufficient_funds"));
+			await failFirstRenewal(clock.id, subscription.id);
+			await advanceRetries(
+				clock.id,
+				subscription.id,
+				new Date("2030-02-17T00:00:00Z"),
+			);
+			await app.advance(clock.id, new Date("2030-02-17T00:00:01Z"));
+			await app.advance(clock.id, new Date("2030-02-28T00:00:00Z"));
+
+			expect((await getSubscription(subscription.id)).status).toBe(
+				SubscriptionStatus.PAST_DUE,
+			);
+			expect(await renewalInvoice(subscription.id, FEB_1)).toMatchObject({
+				status: InvoiceStatus.OPEN,
+				next_payment_attempt: null,
+			});
+			expect(pushes).toHaveLength(4);
+		}, 300_000);
+
+		it("captures a late paid result for the 10 Feb prompt once after the CANCEL end action and leaves the subscription CANCELED", async () => {
+			const clock = await app.clock("late paid after cancel", START);
+			const { subscription } = await subscribe(clock.id, {
+				endAction: "CANCEL",
+			});
+			await queueOutcomes(clock.id, [
+				"insufficient_funds",
+				"insufficient_funds",
+				"insufficient_funds",
+				"success",
+			]);
+			await failFirstRenewal(clock.id, subscription.id);
+			await advanceRetries(
+				clock.id,
+				subscription.id,
+				new Date("2030-02-09T23:59:00Z"),
+			);
+			holdNext = true;
+			await advanceRetries(
+				clock.id,
+				subscription.id,
+				new Date("2030-02-11T00:00:00Z"),
+			);
+			const heldCheckout = [...heldIds][0];
+			expect(heldCheckout).toBeDefined();
+			await advanceRetries(
+				clock.id,
+				subscription.id,
+				new Date("2030-02-17T00:00:00Z"),
+			);
+			await app.advance(clock.id, new Date("2030-02-17T00:00:01Z"));
+			expect((await getSubscription(subscription.id)).status).toBe(
+				SubscriptionStatus.CANCELED,
+			);
+			await app.advance(clock.id, new Date("2030-02-18T00:00:00Z"));
+			const promptsBefore = pushes.length;
+
+			heldIds.delete(heldCheckout!);
+			await heldDeliveries.get(heldCheckout!)!();
+			await app.advance(clock.id, new Date("2030-02-18T01:00:00Z"));
+
+			const february = await app.waitFor(
+				() => renewalInvoice(subscription.id, FEB_1),
+				(invoice) => invoice.status === InvoiceStatus.PAID,
+			);
+			expect(february).toMatchObject({ amount_paid: PRO, amount_due: 0 });
+			expect(
+				(await intentsOf(february.id))
+					.filter((intent) => intent.status === PaymentIntentStatus.SUCCEEDED)
+					.map((intent) => intent.amount),
+			).toEqual([PRO]);
+			expect((await getSubscription(subscription.id)).status).toBe(
+				SubscriptionStatus.CANCELED,
+			);
+			expect(pushes.length).toBe(promptsBefore);
+			expect(await app.ledgerViolations()).toEqual([]);
 		}, 300_000);
 
 		it("captures KES 1,500 once and recovers when the 10 Feb prompt is paid on 18 Feb", async () => {
