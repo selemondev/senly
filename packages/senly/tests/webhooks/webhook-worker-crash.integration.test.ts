@@ -174,6 +174,42 @@ describe.skipIf(skip !== null)(
 			});
 		}, 90_000);
 
+		it("a worker whose attempt count is stale when it claims sends nothing", async () => {
+			const stale: InternalAdapter = {
+				...database.internalAdapter,
+				findWebhookDeliveryForSend: async (deliveryId) => {
+					const found =
+						await database.internalAdapter.findWebhookDeliveryForSend(
+							deliveryId,
+						);
+					await database.pool.query(
+						"update webhook_deliveries set attempts = attempts + 1 where id = $1",
+						[stripPrefix(deliveryId)],
+					);
+					return found;
+				},
+			};
+			const { prefix, queues } = newQueues("stale");
+			await newWorkers(prefix, queues, stale);
+
+			await seedEndpoint(database);
+			const { deliveries } = await emitInvoicePaid(database);
+			const delivery = deliveries[0];
+			if (!delivery) throw new Error("the event created no delivery");
+			await enqueueWebhookDelivery(queues, webhookDeliveryJobData(delivery));
+			await waitFor(
+				() => queues.webhook.getJobState(`wh-${delivery.id}`),
+				(state) => state === "completed",
+				{ timeoutMs: 30_000, label: "the job to finish" },
+			);
+
+			expect(receiver.requests).toHaveLength(0);
+			expect(await deliveryRow(database, delivery.id)).toMatchObject({
+				status: WebHookStatus.PENDING,
+				attempts: 1,
+			});
+		}, 90_000);
+
 		describe("a worker that stops after the receiver answered 200 and before the result is saved", () => {
 			const outcome = {
 				requests: [] as Receiver["requests"],

@@ -535,6 +535,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 				url: endpoint.url,
 				attempts: attempt,
 			},
+			delivery.attempts,
 		);
 		if (!claimed) {
 			createWorkerLog({ queue: queueLog, outcome: "ignored" }).info(
