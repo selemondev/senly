@@ -195,7 +195,7 @@ describe.skipIf(unavailable !== null)(
 			expect(await invoicesOf(subscription.id)).toHaveLength(2);
 		}, 300_000);
 
-		it.fails("answers ending the trial now on 5 Jan with the subscription ACTIVE and one KES 1,500 invoice already created, with no wait for a job", async () => {
+		it("answers ending the trial now on 5 Jan with the subscription ACTIVE and one KES 1,500 invoice already created, with no wait for a job", async () => {
 			const { clock, subscription } = await startTrial();
 			await app.advance(clock.id, at("2030-01-05T10:00:00Z"));
 
