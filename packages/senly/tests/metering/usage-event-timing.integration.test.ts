@@ -481,7 +481,7 @@ describe.skipIf(unavailable !== null)(
 				expect(behind.status, JSON.stringify(behind.json)).toBe(201);
 			}, 240_000);
 
-			it.fails("a usage record with a timestamp of 0 is refused or stored as 1 January 1970, never as the current time", async () => {
+			it("a usage record with a timestamp of 0 is refused or stored as 1 January 1970, never as the current time", async () => {
 				const clockId = await flows.makeClock(START);
 				const { itemId } = await tieredSubscription(clockId);
 

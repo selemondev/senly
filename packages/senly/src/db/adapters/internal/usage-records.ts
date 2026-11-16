@@ -98,9 +98,10 @@ export const createUsageRecordsMethods = (
 						{ price_id: priceId, meter_id: meterId },
 					);
 				}
-				const recordedAt = record.recorded_at
-					? new Date(record.recorded_at * 1000)
-					: now();
+				const recordedAt =
+					record.recorded_at === undefined
+						? now()
+						: new Date(record.recorded_at * 1000);
 				if (subscription && recordedAt < openUsageBoundary(subscription)) {
 					throw new ApiError(
 						`recorded_at ${recordedAt.toISOString()} falls before the open billing period of subscription ${addPrefix("subscriptions", subscription.id)}, which is already invoiced`,
