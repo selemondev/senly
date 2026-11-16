@@ -286,6 +286,44 @@ describe.skipIf(skip !== null)("meter events (real PostgreSQL)", () => {
 		expect(replay).toEqual(first);
 	});
 
+	test.each([
+		["omitted properties", undefined],
+		["empty properties", {}],
+		["extra keys in any order", { region: "eu", quantity: 3, tier: "b" }],
+		["a string next to the property", { quantity: 3, note: "5" }],
+		["nested values and null", { quantity: 3, meta: { a: null, b: [1, "x"] } }],
+	])(
+		"a first send with %s answers 201 and a replay answers the stored event",
+		async (_, properties) => {
+			const eventName = `api.call.${randomUUID()}`;
+			await seedMeter(eventName, true);
+			const externalId = await seedCustomer();
+			const body: Record<string, unknown> = {
+				...eventBody(externalId, eventName),
+				properties,
+			};
+			if (properties === undefined) delete body.properties;
+			if (properties === undefined || !("quantity" in properties)) {
+				await kit.pool.query(
+					"update meters set aggregation = 'COUNT', aggregation_property = null where event_name = $1",
+					[eventName],
+				);
+			}
+
+			const first = (await (
+				createMeterEvent(rateLimiters) as unknown as DirectEndpoint
+			)({ body, context, asResponse: true })) as Response;
+			const firstBody = (await first.json()) as UsageEventResponse;
+			const replay = await recordEvent(body);
+
+			expect(first.status, JSON.stringify(firstBody)).toBe(201);
+			expect(replay).toEqual(firstBody);
+			await expect(
+				storedEventCount(body.idempotency_key as string),
+			).resolves.toBe(1);
+		},
+	);
+
 	const usageOverHttp = async (meterId: string, customerId: string) => {
 		const response = (await (
 			getMeterUsage(rateLimiters) as unknown as DirectEndpoint
