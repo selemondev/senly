@@ -2354,6 +2354,19 @@ export const buildEmailContent = (
 				text: line,
 			};
 		}
+		case "subscription.cancel_scheduled": {
+			const payload = data as Extract<
+				EmailJobData,
+				{ type: "subscription.cancel_scheduled" }
+			>["data"];
+			const endsOn = formatDueDate(payload.cancel_at, payload.time_zone);
+			const line = `The subscription ends on ${endsOn}.${payload.reason ? ` Reason: ${payload.reason}` : ""}`;
+			return {
+				subject: `Subscription ends on ${endsOn}`,
+				html: `<p>${line}</p>`,
+				text: line,
+			};
+		}
 		case "subscription.canceled": {
 			const payload = data as Extract<
 				EmailJobData,

@@ -700,6 +700,22 @@ export const EMAIL_TEMPLATES = [
 		},
 	},
 	{
+		id: "subscription.cancel_scheduled",
+		label: "Scheduled cancel email",
+		name: "email:subscription.cancel_scheduled",
+		data: {
+			type: "subscription.cancel_scheduled",
+			to: EMAIL,
+			customer_id: CUSTOMER,
+			data: {
+				subscription_id: SUBSCRIPTION,
+				cancel_at: 1792886400,
+				time_zone: "Africa/Nairobi",
+				reason: "Requested by customer",
+			},
+		},
+	},
+	{
 		id: "subscription.canceled",
 		label: "Subscription canceled email",
 		name: "email:subscription.canceled",
