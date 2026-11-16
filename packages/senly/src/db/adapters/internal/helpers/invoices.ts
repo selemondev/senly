@@ -532,6 +532,20 @@ export const createInvoicesHelpers = (ctx: BaseHelpers) => {
 		);
 	};
 
+	const prorationCreditOnInvoice = async (invoice: DbInvoice) => {
+		if (invoice.status !== InvoiceStatus.PAID) return 0;
+		const lines = await findAll("invoice_line_items", [
+			{ field: "invoice_id", value: invoice.id },
+			{ field: "price_id", value: null },
+			{ field: "subscription_item_id", value: null },
+			{ field: "description", value: "Proration credit" },
+		]);
+		return -lines.reduce(
+			(sum, line) => sum + Math.min(0, line.amount + line.tax_amount),
+			0,
+		);
+	};
+
 	const refundUnusedPeriod = async (
 		subscription: DbSubscription,
 		paidInvoices: DbInvoice[],
@@ -696,6 +710,7 @@ export const createInvoicesHelpers = (ctx: BaseHelpers) => {
 		lineTaxAmount,
 		netPaidOnInvoice,
 		productTaxRates,
+		prorationCreditOnInvoice,
 		recalculateInvoiceTotals,
 		refundUnusedPeriod,
 		retaxPricedLines,

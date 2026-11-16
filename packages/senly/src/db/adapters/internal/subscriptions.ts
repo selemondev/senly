@@ -91,6 +91,7 @@ export const createSubscriptionsMethods = (
 		lockSubscription,
 		netPaidOnInvoice,
 		prorateSubscriptionItems,
+		prorationCreditOnInvoice,
 		refuseIncompleteTierSets,
 		refuseRepeatedPrices,
 		refuseSharedMeterSubscription,
@@ -871,7 +872,9 @@ export const createSubscriptionsMethods = (
 						const credit = unused.total < 0 ? -unused.total : 0;
 						let paidForPeriod = 0;
 						for (const invoice of credit > 0 ? periodInvoiceList : []) {
-							paidForPeriod += await netPaidOnInvoice(invoice);
+							paidForPeriod +=
+								(await netPaidOnInvoice(invoice)) +
+								(await prorationCreditOnInvoice(invoice));
 						}
 						const credited = Math.min(credit, paidForPeriod);
 						if (credited > 0) {

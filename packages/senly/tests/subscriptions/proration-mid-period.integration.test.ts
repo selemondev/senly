@@ -472,7 +472,7 @@ describe.skipIf(unavailable !== null)(
 			return { customer, subscription };
 		};
 
-		it("moves exactly KES 5,250 of the unused credit to the customer balance when the subscription is canceled at once on 2 May", async () => {
+		it("moves the unused KES 5,250 plus the unused 30 of 31 days of the credit-paid May period to the customer balance when the subscription is canceled at once on 2 May", async () => {
 			const { customer, subscription } = await withCreditLeftOnTwoMay();
 
 			const canceled = await app.request(
@@ -483,7 +483,13 @@ describe.skipIf(unavailable !== null)(
 			expect(canceled.status, JSON.stringify(canceled.json)).toBe(200);
 
 			expect((await getSubscription(subscription.id)).status).toBe("CANCELED");
-			expect(await balanceOf(customer.id)).toBe(525_000);
+			const periodDays = 31n;
+			const unusedDays = 30n;
+			const unusedPeriod = Number(
+				(2n * BigInt(PRO) * unusedDays + periodDays) / (2n * periodDays),
+			);
+			expect(unusedPeriod).toBe(145_161);
+			expect(await balanceOf(customer.id)).toBe(525_000 + unusedPeriod);
 			expect(await pending(subscription.id)).toMatchObject({ net: 0 });
 		}, 480_000);
 
