@@ -5,7 +5,7 @@ export const SENLY_BASE_ERROR_CODES = defineErrorCodes({
 	SERVICE_UNAVAILABLE: "Service is temporarily unavailable",
 	DATABASE_UNAVAILABLE: "Database connection is unavailable",
 	DATABASE_LOCK_CONFLICT:
-		"Another request held a lock on the same rows; nothing was written",
+		"Another request held a lock on the same rows; the request can be retried",
 	DATABASE_TRANSACTIONS_REQUIRED:
 		"The operation needs a database transaction that this server cannot open",
 	RATE_LIMIT_EXCEEDED: "Rate limit exceeded. Retry after the indicated time",
