@@ -366,7 +366,7 @@ describe.skipIf(unavailable !== null)(
 			expect(await meterLineTotal(renewal.id)).toBe(500);
 		}, 240_000);
 
-		it.fails("for a subscription that cancels at period end, 100 calls dated 31 Jan and sent at 1 Feb 00:30 are billed KES 500 on the final invoice", async () => {
+		it("for a subscription that cancels at period end, 100 calls dated 31 Jan and sent at 1 Feb 00:30 are billed KES 500 on the final invoice", async () => {
 			const scenario = await meteredSubscription({ cancelAtPeriodEnd: true });
 			await app.advance(scenario.clockId, new Date("2030-02-01T00:30:00Z"));
 
