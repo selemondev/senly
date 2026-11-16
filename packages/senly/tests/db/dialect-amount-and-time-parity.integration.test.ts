@@ -426,6 +426,45 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 			}
 		});
 
+		it("mysql: a connection checked out before startup and handed straight to waiting callers runs their queries with strict mode and UTC", async () => {
+			const { host, port, user, password, database } = mysql.connection.config;
+			const single = createPool({
+				host,
+				port,
+				user,
+				password,
+				database,
+				connectionLimit: 1,
+			});
+			single.pool.on("connection", (connection) => {
+				connection.query("set session sql_mode = ''");
+				connection.query(`set session time_zone = '${MYSQL_TIME_ZONE}'`);
+			});
+			try {
+				const held = await single.getConnection();
+				const queued = Promise.withResolvers<void>();
+				let waiters = 0;
+				single.pool.on("enqueue", () => {
+					waiters += 1;
+					if (waiters === 3) queued.resolve();
+				});
+				const startup = createMySqlRuntime(single as unknown as MySqlPool, {
+					portableSchema: senlySchema,
+				});
+				const callers = [sessionOf(single), sessionOf(single)];
+				await queued.promise;
+				held.release();
+
+				await startup;
+				for (const session of await Promise.all(callers)) {
+					expect(session?.mode).toContain("STRICT_ALL_TABLES");
+					expect(session?.zone).toBe("+00:00");
+				}
+			} finally {
+				await single.end();
+			}
+		}, 60_000);
+
 		it("mysql without strict mode: an out-of-range price amount is refused, not cut down to 2,147,483,647", async () => {
 			const { overflowing } = await overflowingPrice(nonStrict);
 
