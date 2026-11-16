@@ -162,7 +162,7 @@ describeLive(
 			return { subscription, invoice: invoice!, stkBefore };
 		};
 
-		it.fails("a subscription invoice with KES 0.49 due finalizes as PAID with a rounding line of KES -0.49 and sends no prompt, and one with KES 0.99 due prompts for KES 1 with a rounding line of KES 0.01", async () => {
+		it("a subscription invoice with KES 0.49 due finalizes as PAID with a rounding line of KES -0.49 and sends no prompt, and one with KES 0.99 due prompts for KES 1 with a rounding line of KES 0.01", async () => {
 			const low = await customerWithMethod("2030-01-01T00:00:00Z");
 			const lowPrice = await monthlyPrice(49);
 
@@ -293,7 +293,7 @@ describeLive(
 		it("a KES 1,740 invoice finalized in January and voided in February still counts in the January invoiced total", async () => {
 			const clock = await clocks().clock(
 				"invoiced report",
-				new Date("2030-01-10T00:00:00Z"),
+				new Date("2031-01-10T00:00:00Z"),
 			);
 			const customer = await clocks().customer(clock.id, "254708000881");
 			const product = await created<{ id: string }>("/products", {
@@ -327,7 +327,7 @@ describeLive(
 			const monthOf = async (iso: string) => {
 				const report = await app.request<{ data: RevenuePeriod[] }>(
 					"GET",
-					`/reports/revenue?start=${unix("2030-01-01T00:00:00Z")}&end=${unix("2030-03-01T00:00:00Z")}&interval=month`,
+					`/reports/revenue?start=${unix("2031-01-01T00:00:00Z")}&end=${unix("2031-03-01T00:00:00Z")}&interval=month`,
 				);
 				expect(report.status, JSON.stringify(report.json)).toBe(200);
 				return report.json.data.find(
@@ -335,9 +335,9 @@ describeLive(
 						period.period_start <= unix(iso) && unix(iso) < period.period_end,
 				);
 			};
-			expect((await monthOf("2030-01-10T00:00:00Z"))?.invoiced).toBe(174_000);
+			expect((await monthOf("2031-01-10T00:00:00Z"))?.invoiced).toBe(174_000);
 
-			await clocks().advance(clock.id, new Date("2030-02-10T00:00:00Z"));
+			await clocks().advance(clock.id, new Date("2031-02-10T00:00:00Z"));
 			const voided = await app.request<Invoice>(
 				"POST",
 				`/invoices/${invoice.id}/void`,
@@ -346,11 +346,11 @@ describeLive(
 			expect(voided.status, JSON.stringify(voided.json)).toBe(200);
 			expect(voided.json.status).toBe("VOID");
 
-			expect(await monthOf("2030-01-10T00:00:00Z")).toMatchObject({
+			expect(await monthOf("2031-01-10T00:00:00Z")).toMatchObject({
 				invoiced: 174_000,
 				voided: 0,
 			});
-			expect(await monthOf("2030-02-10T00:00:00Z")).toMatchObject({
+			expect(await monthOf("2031-02-10T00:00:00Z")).toMatchObject({
 				invoiced: 0,
 				voided: 174_000,
 			});

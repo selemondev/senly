@@ -84,7 +84,7 @@ export const createSubscriptionStateMethods = (
 		prorateSubscriptionItems,
 		recordProrationRedemption,
 		refundUnusedPeriod,
-		roundInvoiceDownToWholeShilling,
+		roundInvoiceToWholeShilling,
 		subscriptionsBillingUsage,
 		update,
 		updateMany,
@@ -727,8 +727,8 @@ export const createSubscriptionStateMethods = (
 
 							if (paymentMethod) {
 								const chargeable =
-									(await roundInvoiceDownToWholeShilling(invoice.id))
-										?.amount_due ?? prorationAmount;
+									(await roundInvoiceToWholeShilling(invoice.id))?.amount_due ??
+									prorationAmount;
 								refuseAmountAboveMpesaLimit(chargeable);
 								if (chargeable > 0) {
 									const paymentIntentTimestamps = createTimestampPair();

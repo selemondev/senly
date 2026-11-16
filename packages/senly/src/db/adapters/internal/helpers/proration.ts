@@ -91,7 +91,7 @@ export const createProrationHelpers = (
 		recordProrationRedemption,
 		reportedPriceUsage,
 		resolveInvoiceDiscounts,
-		roundInvoiceDownToWholeShilling,
+		roundInvoiceToWholeShilling,
 		update,
 	} = ctx;
 
@@ -1029,7 +1029,7 @@ export const createProrationHelpers = (
 
 				if (paymentMethod) {
 					const chargeable =
-						(await roundInvoiceDownToWholeShilling(invoice.id))?.amount_due ??
+						(await roundInvoiceToWholeShilling(invoice.id))?.amount_due ??
 						prorationAmount;
 					refuseAmountAboveMpesaLimit(chargeable);
 					if (chargeable > 0) {

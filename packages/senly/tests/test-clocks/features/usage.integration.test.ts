@@ -197,7 +197,7 @@ describe.skipIf(unavailable !== null)(
 				}),
 			);
 			const renewalGross = BASE_PRICE + opening + usageAmount;
-			const renewalCharge = Math.floor(renewalGross / 100) * 100;
+			const renewalCharge = Math.floor((renewalGross + 50) / 100) * 100;
 			expect(renewal).toMatchObject({
 				total: renewalCharge,
 				amount_paid: renewalCharge,

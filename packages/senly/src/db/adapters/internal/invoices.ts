@@ -83,7 +83,7 @@ export const createInvoicesMethods = (
 		lockSubscription,
 		removeMany,
 		restoreMeterCreditsForInvoice,
-		roundInvoiceDownToWholeShilling,
+		roundInvoiceToWholeShilling,
 		sweepPageSize,
 		update,
 		withoutPausedSubscriptions,
@@ -394,8 +394,7 @@ export const createInvoicesMethods = (
 						result.subscription_id &&
 						result.collection_method === CollectionMethod.CHARGE_AUTOMATICALLY
 					) {
-						result =
-							(await roundInvoiceDownToWholeShilling(invoiceId)) ?? result;
+						result = (await roundInvoiceToWholeShilling(invoiceId)) ?? result;
 					}
 					await postInvoiceFinalized(
 						adapter,
