@@ -20,6 +20,7 @@ import { createQueues } from "@/core/queue/queues/queue.config";
 import { registerScheduledJobs } from "@/core/queue/scheduler";
 import type { WorkerInstances } from "@/core/queue/workers/worker.config";
 import { resetRedis } from "@/core/redis";
+import { RATE_LIMIT_REDIS_RETRY_MS } from "@/core/redis/store";
 import type { SenlyOptions } from "@/core/types/init";
 import type { Payment } from "@/core/types/payment";
 import type { InternalQueues } from "@/core/types/queues.interface";
@@ -309,6 +310,7 @@ describe.skipIf(skip !== null)(
 						label: "the application's Redis client to reconnect",
 					},
 				);
+				await delay(RATE_LIMIT_REDIS_RETRY_MS);
 
 				const first = await validate();
 				const second = await validate();
