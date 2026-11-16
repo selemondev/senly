@@ -255,16 +255,35 @@ describe.skipIf(skip !== null)("meter events (real PostgreSQL)", () => {
 		expect(error.errorCode).toBe("INVALID_METER_PROPERTY");
 	});
 
-	test("a replay with a bad meter property answers the stored event", async () => {
+	test("a replay with a different meter property is a coded 422 and keeps the stored event", async () => {
 		const eventName = `api.call.${randomUUID()}`;
 		await seedMeter(eventName, true);
 		const externalId = await seedCustomer();
 		const body = eventBody(externalId, eventName);
 
-		const first = await recordEvent(body);
-		const replay = await recordEvent({ ...body, properties: { quantity: -1 } });
+		await recordEvent(body);
+		const error = await expectApiError(() =>
+			recordEvent({ ...body, properties: { quantity: -1 } }),
+		);
 
-		expect(replay.id).toBe(first.id);
+		expect(error.errorCode).toBe("IDEMPOTENCY_KEY_REUSE");
+		expect(error.statusCode).toBe(422);
+		await expect(storedEventCount(body.idempotency_key)).resolves.toBe(1);
+	});
+
+	test("a replay with the same body and timestamp answers the stored event", async () => {
+		const eventName = `api.call.${randomUUID()}`;
+		await seedMeter(eventName, true);
+		const externalId = await seedCustomer();
+		const body = {
+			...eventBody(externalId, eventName),
+			timestamp: new Date(Date.now() - 60_000).toISOString(),
+		};
+
+		const first = await recordEvent(body);
+		const replay = await recordEvent(body);
+
+		expect(replay).toEqual(first);
 	});
 
 	const usageOverHttp = async (meterId: string, customerId: string) => {
