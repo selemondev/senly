@@ -5981,6 +5981,7 @@ const endScheduledCancellation = async (options: {
 	job: Job<SubscriptionJobData>;
 	internalAdapter: InternalAdapter;
 	adapter: DBAdapter;
+	queues: InternalQueues;
 	apiVersion: ApiVersion;
 	subscriptionId: string;
 	subscription: SubscriptionResponse;
@@ -6087,6 +6088,25 @@ const endScheduledCancellation = async (options: {
 			subscriptionId,
 			meterCredits: finalInvoicePending ? "keep" : undefined,
 		});
+		if (subscription.cancel_at_period_end) {
+			const customer = await internalAdapter.findCustomerById(
+				subscription.customer_id,
+			);
+			if (customer?.email) {
+				await enqueueEmail(
+					options.queues,
+					{
+						type: "subscription.canceled",
+						to: customer.email,
+						customer_id: subscription.customer_id,
+						data: { subscription_id: subscriptionId },
+					},
+					{
+						jobId: `email-sub-canceled-${stripPrefix(subscriptionId)}-${canceledSubscription.ended_at}`,
+					},
+				);
+			}
+		}
 	}
 	return true;
 };
@@ -6314,6 +6334,7 @@ const renewSubscription = async (
 			job,
 			internalAdapter,
 			adapter,
+			queues,
 			apiVersion,
 			subscriptionId: data.subscription_id,
 			subscription,
@@ -6546,6 +6567,7 @@ const endSubscriptionTrial = async (
 			job,
 			internalAdapter,
 			adapter,
+			queues,
 			apiVersion,
 			subscriptionId: data.subscription_id,
 			subscription,
@@ -6566,6 +6588,7 @@ const endSubscriptionTrial = async (
 			job,
 			internalAdapter,
 			adapter,
+			queues,
 			apiVersion,
 			subscriptionId: data.subscription_id,
 			subscription,
