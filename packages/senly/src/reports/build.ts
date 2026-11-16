@@ -772,10 +772,17 @@ export const buildRevenueReport = async (
 		at: "finalized_at",
 		where: [],
 	});
-	const voided = await sumsByPeriod(ops, range, {
+	const voidedTotals = await sumsByPeriod(ops, range, {
 		model: "invoices",
 		groupBy: "currency",
 		field: "total",
+		at: "voided_at",
+		where: [{ field: "finalized_at", value: null, operator: "ne" }],
+	});
+	const voidedCredited = await sumsByPeriod(ops, range, {
+		model: "invoices",
+		groupBy: "currency",
+		field: "amount_credited",
 		at: "voided_at",
 		where: [{ field: "finalized_at", value: null, operator: "ne" }],
 	});
@@ -808,7 +815,8 @@ export const buildRevenueReport = async (
 				credits[index]?.get(account) ?? 0;
 			const net = (account: LedgerAccount) => credit(account) - debit(account);
 			const periodInvoiced = total(invoiced[index]);
-			const periodVoided = total(voided[index]);
+			const periodVoided =
+				total(voidedTotals[index]) - total(voidedCredited[index]);
 			const creditNotes =
 				total(creditNotesIssued[index]) - total(creditNotesVoided[index]);
 			return {

@@ -147,7 +147,7 @@ export const retrieveRevenueReport = reportEndpoint({
 	operationId: "retrieveRevenueReport",
 	summary: "Retrieve the revenue report",
 	description:
-		"Payments collected, refunds, net revenue and VAT collected from the ledger for each period. invoiced is the total of invoices finalized in the period, voided the total of finalized invoices voided in the period, credit_notes the credit notes issued in the period less those voided in it, net_invoiced is invoiced less voided and credit_notes, and uncollectible is the amount due of invoices marked uncollectible in the period. Amounts are KES minor units.",
+		"Payments collected, refunds, net revenue and VAT collected from the ledger for each period. invoiced is the total of invoices finalized in the period, voided the uncredited total of finalized invoices voided in the period, credit_notes the credit notes issued in the period less those voided in it, net_invoiced is invoiced less voided and credit_notes, and uncollectible is the amount due of invoices marked uncollectible in the period. Amounts are KES minor units.",
 	component: "RevenueReport",
 	build: buildRevenueReport,
 });
