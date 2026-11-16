@@ -13,6 +13,7 @@ export type LimitUsageChangeInput = {
 	idempotency_key: string;
 	operation: "add" | "set";
 	amount: number;
+	limit: number | null;
 };
 
 export type LimitUsageChangeResult = {
@@ -86,6 +87,19 @@ export const createLimitUsageMethods = ({
 				"LIMIT_USAGE_OUT_OF_RANGE",
 				409,
 				{ key: input.key, used: before },
+			);
+		}
+		if (
+			input.operation === "add" &&
+			input.amount > 0 &&
+			input.limit !== null &&
+			used > input.limit
+		) {
+			throw new ApiError(
+				`The count for '${input.key}' is ${before} of a limit of ${input.limit}, and the add would take it to ${used}`,
+				"LIMIT_REACHED",
+				409,
+				{ key: input.key, used: before, limit: input.limit },
 			);
 		}
 

@@ -93,6 +93,7 @@ export const SENLY_BASE_ERROR_CODES = defineErrorCodes({
 		"The subscription has no override for this key",
 	LIMIT_USAGE_OUT_OF_RANGE:
 		"The add would take the count below 0 or above 2147483647",
+	LIMIT_REACHED: "The add would take the count past the customer's limit",
 	METER_ALREADY_SUBSCRIBED:
 		"The customer already has a live subscription that bills this meter",
 	METER_INACTIVE: "The price bills a meter that is inactive",
