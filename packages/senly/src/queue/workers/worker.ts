@@ -6786,6 +6786,31 @@ const retrySubscriptionPayment = async (
 		attempt > data.max_attempts ||
 		(episodeEnd !== null && startedAt.getTime() >= episodeEnd.getTime())
 	) {
+		const { endAction } = dunningState.config;
+		if (endAction === "PAST_DUE") {
+			if (
+				invoice.next_payment_attempt === null &&
+				invoice.attempt_count >= data.max_attempts
+			) {
+				return;
+			}
+			await internalAdapter.updateInvoicePaymentAttempt(data.invoice_id, {
+				attempt_count: Math.max(invoice.attempt_count, data.max_attempts),
+				next_payment_attempt: null,
+			});
+			return;
+		}
+		if (endAction === "CANCEL") {
+			await cancelSubscriptionAfterDunning(
+				context,
+				job,
+				internalAdapter,
+				adapter,
+				apiVersion,
+				subscription,
+			);
+			return;
+		}
 		const requestId = `job:${job.id}`;
 		const unpaidStatus = transitionSubscription(
 			subscription.status,
@@ -6865,30 +6890,7 @@ const retrySubscriptionPayment = async (
 			before: subscription,
 		});
 
-		for (const marked of uncollectible) {
-			await runWorkerPostCommitEffects(
-				context,
-				marked.event,
-				"invoice.marked_uncollectible.dunning",
-				async () => {
-					emitEvent(context, {
-						type: "invoice.marked_uncollectible",
-						data: buildEventData({
-							domain: "invoice",
-							action: "marked_uncollectible",
-							resource: marked.invoice,
-							apiEvent: getWorkerApiEventMeta(marked.event),
-							details: { previousStatus: marked.previousStatus },
-						}),
-					});
-				},
-			);
-			await runCanceledInvoicePaymentIntentEffects(
-				context,
-				marked.paymentIntents,
-				"invoice_marked_uncollectible",
-			);
-		}
+		await runDunningUncollectibleEffects(context, uncollectible);
 
 		await revokeBenefitsForScope(context, {
 			customerId: subscription.customer_id,
@@ -7012,6 +7014,158 @@ const retrySubscriptionPayment = async (
 		},
 		data.attempt,
 	);
+};
+
+const runDunningUncollectibleEffects = async (
+	context: PaymentContext,
+	uncollectible: UncollectibleInvoice[],
+) => {
+	for (const marked of uncollectible) {
+		await runWorkerPostCommitEffects(
+			context,
+			marked.event,
+			"invoice.marked_uncollectible.dunning",
+			async () => {
+				emitEvent(context, {
+					type: "invoice.marked_uncollectible",
+					data: buildEventData({
+						domain: "invoice",
+						action: "marked_uncollectible",
+						resource: marked.invoice,
+						apiEvent: getWorkerApiEventMeta(marked.event),
+						details: { previousStatus: marked.previousStatus },
+					}),
+				});
+			},
+		);
+		await runCanceledInvoicePaymentIntentEffects(
+			context,
+			marked.paymentIntents,
+			"invoice_marked_uncollectible",
+		);
+	}
+};
+
+const cancelSubscriptionAfterDunning = async (
+	context: PaymentContext,
+	job: Job<SubscriptionJobData>,
+	internalAdapter: InternalAdapter,
+	adapter: DBAdapter,
+	apiVersion: ApiVersion,
+	subscription: SubscriptionResponse,
+) => {
+	const { data } = job.data as Extract<
+		SubscriptionJobData,
+		{ type: "dunning" }
+	>;
+	const requestId = `job:${job.id}`;
+	const uncollectible: UncollectibleInvoice[] = [];
+	let balanceEffects: CustomerBalanceEffectsInput[] = [];
+	let canceledSchedule: RecordedScheduleChange | null = null;
+
+	const subscriptionCanceled = await atomicStateChange(
+		adapter,
+		internalAdapter,
+		{
+			requireTransaction: true,
+			execute: async () => {
+				await lockSubscriptionAndEmitStateChanged(
+					internalAdapter,
+					apiVersion,
+					job,
+					subscription,
+				);
+				const locked = await internalAdapter.findSubscriptionById(
+					data.subscription_id,
+				);
+				if (locked?.status !== SubscriptionStatus.PAST_DUE) {
+					throw new LostSubscriptionUpdate();
+				}
+				const canceled = await internalAdapter.cancelSubscription(
+					data.subscription_id,
+					{ cancel_at_period_end: false, prorate: false },
+					{ apiVersion, requestId },
+				);
+				if (!canceled) throw new LostSubscriptionUpdate();
+				const {
+					proration_credit: _prorationCredit,
+					balance_effects,
+					...sub
+				} = canceled;
+				balanceEffects = balance_effects ? [balance_effects] : [];
+				canceledSchedule = await cancelPendingSubscriptionSchedule(
+					internalAdapter,
+					data.subscription_id,
+					{ apiVersion, requestId },
+				);
+				const marked = await markInvoiceUncollectibleInTransaction(
+					internalAdapter,
+					data.invoice_id,
+					{
+						apiVersion,
+						requestId,
+						audit: {
+							actor_type: AuditActor.SYSTEM,
+							...getWorkerAuditMetadata(requestId),
+						},
+					},
+				);
+				if (marked) uncollectible.push(marked);
+				return sub;
+			},
+			event: (sub) => ({
+				type: EventsEnum.SUBSCRIPTION_CANCELED,
+				data: { subscription: sub },
+				object_type: "subscription",
+				object_id: data.subscription_id,
+				api_version: apiVersion,
+				request_id: requestId,
+				idempotency_key: generateEventIdempotencyKey(
+					EventsEnum.SUBSCRIPTION_CANCELED,
+					data.subscription_id,
+				),
+			}),
+		},
+	).catch(unlessLostSubscriptionUpdate);
+
+	const canceledSubscription = subscriptionCanceled.result;
+	if (!canceledSubscription) return;
+
+	await runWorkerResourceTransitionEffects({
+		context,
+		internalAdapter,
+		change: {
+			result: canceledSubscription,
+			event: subscriptionCanceled.event,
+		},
+		scope: "subscription.canceled.dunning",
+		runtimeType: "subscription.canceled",
+		domain: "subscription",
+		action: "canceled",
+		objectType: "subscription",
+		objectId: data.subscription_id,
+		before: subscription,
+	});
+
+	for (const effects of balanceEffects) {
+		await runCustomerBalanceEffects(context, effects);
+	}
+
+	if (canceledSchedule) {
+		await runScheduleTransitionEffects(context, internalAdapter, {
+			change: canceledSchedule,
+			customerId: subscription.customer_id,
+			subscriptionId: data.subscription_id,
+			scope: "subscription_schedule.canceled.subscription_ended",
+		});
+	}
+
+	await runDunningUncollectibleEffects(context, uncollectible);
+
+	await revokeBenefitsForScope(context, {
+		customerId: subscription.customer_id,
+		subscriptionId: data.subscription_id,
+	});
 };
 
 export const enqueueDueSubscriptionDunning = async (

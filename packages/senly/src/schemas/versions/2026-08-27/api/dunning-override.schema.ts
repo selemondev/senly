@@ -28,6 +28,7 @@ export const dunningOverrideSchema = z
 				uncollectibleAfterDays: z.number(),
 			})
 			.optional(),
+		endAction: z.enum(["UNPAID", "CANCEL", "PAST_DUE"]).optional(),
 	})
 	.strict();
 
