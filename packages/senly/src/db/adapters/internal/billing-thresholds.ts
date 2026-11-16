@@ -1,11 +1,8 @@
 import { ApiError } from "@senly/errors";
-import {
-	InvoiceBillingReason,
-	InvoiceStatus,
-	SubscriptionStatus,
-} from "@senly/shared";
+import { InvoiceBillingReason, InvoiceStatus } from "@senly/shared";
 
 import type { AdapterOperations } from "@/core/db/hooks";
+import { RENEWING_SUBSCRIPTION_STATUSES } from "@/core/subscriptions/billing-period";
 import type { Where } from "@/core/types/db/adapter";
 import type {
 	DbInvoice,
@@ -398,7 +395,11 @@ export const createBillingThresholds = (
 				"subscriptions",
 				[
 					{ field: "customer_id", value: customerId },
-					{ field: "status", value: SubscriptionStatus.ACTIVE },
+					{
+						field: "status",
+						value: RENEWING_SUBSCRIPTION_STATUSES,
+						operator: "in",
+					},
 				],
 				{ limit, offset, sortBy: { field: "id", direction: "asc" } },
 			),

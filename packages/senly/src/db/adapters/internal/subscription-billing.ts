@@ -93,7 +93,12 @@ export const createSubscriptionBillingMethods = (
 						[{ field: "id", value: subscriptionId }],
 						{ limit: 1, lock: "update" },
 					);
-					if (subscription?.status !== SubscriptionStatus.ACTIVE) return null;
+					if (
+						!subscription ||
+						!RENEWING_SUBSCRIPTION_STATUSES.includes(subscription.status)
+					) {
+						return null;
+					}
 					const amountGte =
 						await billingThresholds.subscriptionThreshold(subscription);
 					if (!amountGte) return null;

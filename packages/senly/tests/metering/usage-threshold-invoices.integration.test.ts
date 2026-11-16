@@ -529,7 +529,7 @@ describe.skipIf(unavailable !== null)(
 			240_000,
 		);
 
-		it.fails("a PAST_DUE subscription that crosses the threshold gets one threshold invoice of KES 50,000 and one prompt, an UNPAID one gets one DRAFT invoice and no prompt", async () => {
+		it("a PAST_DUE subscription that crosses the threshold gets one threshold invoice of KES 50,000 and one prompt, an UNPAID one gets one DRAFT invoice and no prompt", async () => {
 			const promptsFor = async (invoiceId: string) => {
 				const { rows } = await app.database.pool.query<{ total: number }>(
 					"select count(*)::int as total from payment_intents where invoice_id = $1",

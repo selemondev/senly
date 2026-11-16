@@ -1,4 +1,4 @@
-import { AuditAction, EventsEnum } from "@senly/shared";
+import { AuditAction, EventsEnum, SubscriptionStatus } from "@senly/shared";
 import type { Job } from "bullmq";
 
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
@@ -71,6 +71,10 @@ export const handleSubscriptionThresholdCheck = async (
 				auditAction: AuditAction.CREATE,
 			});
 		}
+		const current = await internalAdapter.findSubscriptionById(
+			data.subscription_id,
+		);
+		if (!current || current.status === SubscriptionStatus.UNPAID) return;
 		for (const invoiceId of await internalAdapter.findDraftThresholdInvoiceIds(
 			data.subscription_id,
 		)) {
