@@ -193,6 +193,30 @@ describe.skipIf(skip !== null)("POST /usage_records (real PostgreSQL)", () => {
 		expect(fromZero.data).toHaveLength(1);
 	});
 
+	test("a recorded_at of 0 is refused as before the first billing period and stores nothing", async () => {
+		const { itemId } = await seedUsageSubscription(SubscriptionStatus.ACTIVE);
+
+		const refused = await kit.internalAdapter
+			.createUsageRecord({
+				subscription_item_id: itemId,
+				quantity: 5,
+				recorded_at: 0,
+				idempotency_key: uuidv7(),
+			})
+			.then(
+				() => null,
+				(error: unknown) => error,
+			);
+
+		expect(refused).toBeInstanceOf(ApiError);
+		expect(refused).toMatchObject({
+			errorCode: "RECORDED_AT_IN_INVOICED_PERIOD",
+			statusCode: 400,
+			message: expect.stringContaining("falls before the first billing period"),
+		});
+		expect(await storedQuantities(itemId)).toEqual([]);
+	});
+
 	test.for([
 		SubscriptionStatus.CANCELED,
 		SubscriptionStatus.UNPAID,
