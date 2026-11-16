@@ -2694,18 +2694,39 @@ export const cancelSubscription = (rateLimiter: RateLimiters) =>
 									return subscription;
 								},
 
-								event: (subscription) => ({
-									type: EventsEnum.SUBSCRIPTION_CANCELED,
-									data: { subscription },
-									object_type: "subscription",
-									object_id: id,
-									api_version: ctx.context.version,
-									request_id: ctx.context.requestId,
-									idempotency_key: generateEventIdempotencyKey(
-										EventsEnum.SUBSCRIPTION_CANCELED,
-										id,
-									),
-								}),
+								event: (subscription) =>
+									subscription.status === SubscriptionStatus.CANCELED
+										? {
+												type: EventsEnum.SUBSCRIPTION_CANCELED,
+												data: { subscription },
+												object_type: "subscription",
+												object_id: id,
+												api_version: ctx.context.version,
+												request_id: ctx.context.requestId,
+												idempotency_key: generateEventIdempotencyKey(
+													EventsEnum.SUBSCRIPTION_CANCELED,
+													`${stripPrefix(id)}:ended:${subscription.ended_at}`,
+												),
+											}
+										: {
+												type: EventsEnum.SUBSCRIPTION_UPDATED,
+												data: {
+													subscription,
+													previous_attributes: {
+														cancel_at_period_end: existing.cancel_at_period_end,
+														canceled_at: existing.canceled_at,
+														cancel_at: existing.cancel_at,
+													},
+												},
+												object_type: "subscription",
+												object_id: id,
+												api_version: ctx.context.version,
+												request_id: ctx.context.requestId,
+												idempotency_key: generateEventIdempotencyKey(
+													EventsEnum.SUBSCRIPTION_UPDATED,
+													id,
+												),
+											},
 								afterEvent: async ({ result: subscription, event }) => {
 									await ctx.context.internalAdapter.createAuditLog({
 										action: AuditAction.UPDATE,
@@ -2770,11 +2791,14 @@ export const cancelSubscription = (rateLimiter: RateLimiters) =>
 							event,
 							scope: "subscription.cancel",
 							task: async () => {
+								const ended = result.status === SubscriptionStatus.CANCELED;
 								emitEvent(ctx.context, {
-									type: "subscription.canceled",
+									type: ended
+										? "subscription.canceled"
+										: "subscription.updated",
 									data: buildEventData({
 										domain: "subscription",
-										action: "canceled",
+										action: ended ? "canceled" : "updated",
 										resource: result,
 										request: getSubscriptionRequestMeta(
 											ctx,

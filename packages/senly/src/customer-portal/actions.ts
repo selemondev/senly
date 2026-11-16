@@ -401,14 +401,21 @@ export const cancelPortalSubscription = async (
 				return subscription;
 			},
 			event: (subscription) => ({
-				type: EventsEnum.SUBSCRIPTION_CANCELED,
-				data: { subscription },
+				type: EventsEnum.SUBSCRIPTION_UPDATED,
+				data: {
+					subscription,
+					previous_attributes: {
+						cancel_at_period_end: existing.cancel_at_period_end,
+						canceled_at: existing.canceled_at,
+						cancel_at: existing.cancel_at,
+					},
+				},
 				object_type: "subscription",
 				object_id: subscription.id,
 				api_version: ctx.context.version,
 				request_id: ctx.context.requestId,
 				idempotency_key: generateEventIdempotencyKey(
-					EventsEnum.SUBSCRIPTION_CANCELED,
+					EventsEnum.SUBSCRIPTION_UPDATED,
 					subscription.id,
 				),
 			}),
