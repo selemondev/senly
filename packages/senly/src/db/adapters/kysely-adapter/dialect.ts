@@ -30,7 +30,20 @@ export const getKyselyDatabaseType = (
 
 const runsOnMysql = (db: NonNullable<SenlyOptions["database"]>): boolean => {
 	if ("type" in db && String(db.type) === "mysql") return true;
-	return ("dialect" in db ? db.dialect : db) instanceof MysqlDialect;
+	if ("db" in db) {
+		// SAFETY: the `db` option holds a Kysely instance, whose executor exposes its dialect adapter.
+		const kysely = db.db as unknown as Partial<
+			Pick<Kysely<DynamicKyselySchema>, "getExecutor">
+		>;
+		return kysely.getExecutor?.().adapter.supportsReturning === false;
+	}
+	const dialect = "dialect" in db ? db.dialect : db;
+	if (dialect instanceof MysqlDialect) return true;
+	return (
+		"createAdapter" in dialect &&
+		typeof dialect.createAdapter === "function" &&
+		(dialect as Dialect).createAdapter().supportsReturning === false
+	);
 };
 
 export const createKyselyAdapter = async (config: SenlyOptions) => {
