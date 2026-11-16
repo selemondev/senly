@@ -23,7 +23,10 @@ import {
 
 import { stripPrefix } from "@/core/db/utils";
 import { createQueues } from "@/core/queue/queues/queue.config";
-import { handleSubscriptionCancel } from "@/core/queue/workers/worker";
+import {
+	handleSubscriptionCancel,
+	handleSubscriptionRenewal,
+} from "@/core/queue/workers/worker";
 import { buildEmailContent } from "@/core/queue/workers/worker.config";
 import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
@@ -320,6 +323,52 @@ describe.skipIf(skip !== null)(
 			expect(
 				(await emailsFor(subscription.id)).map((email) => email.type),
 			).toEqual(["subscription.canceled"]);
+		});
+
+		test("the period end of a scheduled cancel sends one canceled email, also when the renewal job runs again", async () => {
+			const subscription = await seedSubscription(
+				CollectionMethod.SEND_INVOICE,
+			);
+			const periodEnd = new Date(
+				Math.floor((Date.now() - 24 * 60 * 60 * 1000) / 1000) * 1000,
+			);
+			await kit.pool.query(
+				"update subscriptions set current_period_start = $2::timestamptz - interval '30 days', current_period_end = $2 where id = $1",
+				[stripPrefix(subscription.id), periodEnd],
+			);
+			await runCancel(subscription.id, true);
+
+			for (const attempt of [1, 2]) {
+				await handleSubscriptionRenewal(
+					context,
+					// SAFETY: the handler reads only `id` and `data` from the job.
+					{
+						id: `renewal-scheduled-cancel-${attempt}`,
+						data: {
+							type: "renewal",
+							data: {
+								subscription_id: subscription.id,
+								period_end: periodEnd.toISOString(),
+							},
+						},
+					} as Job<SubscriptionJobData>,
+					kit.internalAdapter,
+					queues,
+					kit.adapter,
+					DEFAULT_VERSION,
+				);
+			}
+
+			const { rows } = await kit.pool.query<{ status: string }>(
+				"select status from subscriptions where id = $1",
+				[stripPrefix(subscription.id)],
+			);
+			expect(rows[0]?.status).toBe(SubscriptionStatus.CANCELED);
+			expect(
+				(await emailsFor(subscription.id))
+					.map((email) => email.type)
+					.toSorted(),
+			).toEqual(["subscription.cancel_scheduled", "subscription.canceled"]);
 		});
 	},
 );
