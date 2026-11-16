@@ -74,6 +74,7 @@ export const createBenefitsMethods = (
 		count,
 		create,
 		cursorPage,
+		findAll,
 		findMany,
 		findOne,
 		remove,
@@ -107,10 +108,14 @@ export const createBenefitsMethods = (
 
 		findBenefitsByIds: async (benefitIds) => {
 			if (benefitIds.length === 0) return [];
-			const results = await findMany("benefits", [
-				{ field: "id", value: benefitIds, operator: "in" },
-				{ field: "deleted", value: false },
-			]);
+			const results = await findMany(
+				"benefits",
+				[
+					{ field: "id", value: benefitIds, operator: "in" },
+					{ field: "deleted", value: false },
+				],
+				{ limit: benefitIds.length },
+			);
 			return results.map(benefitResponse);
 		},
 
@@ -491,7 +496,7 @@ export const createBenefitsMethods = (
 		},
 
 		findGrantedBenefitGrantsByCustomer: async (customerId) => {
-			const results = await findMany("benefit_grants", [
+			const results = await findAll("benefit_grants", [
 				{ field: "customer_id", value: customerId },
 				{ field: "status", value: "GRANTED" },
 			]);
@@ -547,7 +552,7 @@ export const createBenefitsMethods = (
 
 		findBenefitFulfillmentsByGrants: async (grantIds) => {
 			if (grantIds.length === 0) return [];
-			const results = await findMany("benefit_fulfillments", [
+			const results = await findAll("benefit_fulfillments", [
 				{ field: "benefit_grant_id", value: grantIds, operator: "in" },
 			]);
 			return results.map(benefitFulfillmentResponse);
@@ -717,7 +722,7 @@ export const createBenefitsMethods = (
 
 		findBenefitFilesByBenefits: async (benefitIds) => {
 			if (benefitIds.length === 0) return [];
-			const results = await findMany("benefit_files", [
+			const results = await findAll("benefit_files", [
 				{ field: "benefit_id", value: benefitIds, operator: "in" },
 			]);
 			return results.map(benefitFileResponse);

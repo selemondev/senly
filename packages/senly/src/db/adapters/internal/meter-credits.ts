@@ -24,6 +24,7 @@ export const createMeterCreditsMethods = (
 		create,
 		customerNow,
 		expireMeterCreditUnlessHeld,
+		findAll,
 		findLiveMeterCreditRemainders,
 		findMany,
 		findMeterCreditAdjustment,
@@ -54,9 +55,11 @@ export const createMeterCreditsMethods = (
 			}
 			const meters = new Map(
 				(
-					await findMany("meters", [
-						{ field: "id", value: ids, operator: "in" },
-					])
+					await findMany(
+						"meters",
+						[{ field: "id", value: ids, operator: "in" }],
+						{ limit: ids.length },
+					)
 				).map((meter) => [meter.id, meter]),
 			);
 			const balances: { meter_id: string; available: number }[] = [];
@@ -74,7 +77,7 @@ export const createMeterCreditsMethods = (
 
 		findMeterCreditsByGrants: async (benefitGrantIds, at) => {
 			if (benefitGrantIds.length === 0) return [];
-			const credits = await findMany("customer_meter_credits", [
+			const credits = await findAll("customer_meter_credits", [
 				{
 					field: "benefit_grant_id",
 					value: benefitGrantIds.map(stripPrefix),
@@ -84,7 +87,7 @@ export const createMeterCreditsMethods = (
 			if (credits.length === 0) return [];
 			const remainders = new Map(
 				(
-					await findMany("customer_meter_credit_remainders", [
+					await findAll("customer_meter_credit_remainders", [
 						{
 							field: "customer_meter_credit_id",
 							value: credits.map((credit) => credit.id),

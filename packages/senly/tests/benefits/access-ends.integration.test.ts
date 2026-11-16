@@ -698,7 +698,7 @@ describe.skipIf(skip !== null)(
 			expect(await usedFor(customer.id, "quota")).toBe(20);
 		}, 120_000);
 
-		it.fails("a customer with 150 live grants sees all 150 in customer state", async () => {
+		it("a customer with 150 live grants sees all 150 in customer state", async () => {
 			const customer = await newCustomerWithoutClock();
 			const benefitIds: string[] = [];
 			for (let index = 0; index < 150; index++) {

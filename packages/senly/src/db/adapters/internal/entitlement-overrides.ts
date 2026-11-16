@@ -36,10 +36,10 @@ const byKey = (a: DbEntitlementOverride, b: DbEntitlementOverride) =>
 export const createEntitlementOverrideMethods = (
 	ops: Pick<
 		AdapterOperations,
-		"create" | "findOne" | "findMany" | "update" | "remove"
+		"create" | "findAll" | "findOne" | "findMany" | "update" | "remove"
 	>,
 ): Pick<InternalAdapter, EntitlementOverrideMethodKeys> => {
-	const { create, findOne, findMany, update, remove } = ops;
+	const { create, findAll, findOne, findMany, update, remove } = ops;
 
 	return {
 		findEntitlementOverride: async (subscriptionId, key) => {
@@ -58,7 +58,7 @@ export const createEntitlementOverrideMethods = (
 		},
 
 		findEntitlementOverridesByCustomer: async (customerId) => {
-			const rows = await findMany("entitlement_overrides", [
+			const rows = await findAll("entitlement_overrides", [
 				{ field: "customer_id", value: customerId },
 			]);
 			return [...rows].sort(byKey).map(entitlementOverrideResponse);

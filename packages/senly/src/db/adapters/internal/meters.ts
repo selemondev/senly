@@ -80,9 +80,11 @@ export const createMetersMethods = (
 
 		findMetersBySlugs: async (slugs: string[]) => {
 			if (slugs.length === 0) return [];
-			const results = await findMany("meters", [
-				{ field: "slug", value: slugs, operator: "in" },
-			]);
+			const results = await findMany(
+				"meters",
+				[{ field: "slug", value: slugs, operator: "in" }],
+				{ limit: slugs.length },
+			);
 			return results.map(meterResponse);
 		},
 
