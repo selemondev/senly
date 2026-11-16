@@ -525,10 +525,15 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 			throw delayedError();
 		}
 
+		const attempt = Math.max(job.attemptsMade, delivery.attempts) + 1;
 		const claimed = await internalAdapter.updateWebhookDeliveryStatusIfCurrent(
 			delivery_id,
 			CLAIM_SOURCES,
-			{ status: WebHookStatus.PROCESSING, url: endpoint.url },
+			{
+				status: WebHookStatus.PROCESSING,
+				url: endpoint.url,
+				attempts: attempt,
+			},
 		);
 		if (!claimed) {
 			createWorkerLog({ queue: queueLog, outcome: "ignored" }).info(
@@ -537,7 +542,6 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 			return;
 		}
 
-		const attempt = Math.max(job.attemptsMade, delivery.attempts) + 1;
 		const attemptsExhausted = attempt >= MAX_WEBHOOK_ATTEMPTS;
 		const eventId = stripPrefix(delivery.event_id);
 		const payload = delivery.payload;

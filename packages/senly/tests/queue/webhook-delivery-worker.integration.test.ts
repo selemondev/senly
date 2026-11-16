@@ -212,6 +212,7 @@ describe.skipIf(skip !== null)(
 				(write) => write.attempts === MAX_WEBHOOK_ATTEMPTS,
 			);
 			expect(lastAttemptWrites.map((write) => write.status)).toEqual([
+				WebHookStatus.PROCESSING,
 				WebHookStatus.FAILED,
 			]);
 		});
