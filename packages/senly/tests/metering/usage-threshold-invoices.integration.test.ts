@@ -571,5 +571,145 @@ describe.skipIf(unavailable !== null)(
 			expect(unpaidLater.map((invoice) => invoice.status)).toEqual(["DRAFT"]);
 			expect(await promptsFor(unpaidEarly[0]?.id ?? "")).toBe(0);
 		}, 240_000);
+
+		it("an UNPAID subscription with 25,000 calls gets two DRAFT threshold invoices of KES 50,000 and a renewal with KES 25,000 of usage, billing each call once", async () => {
+			const scenario = await setup({ status: "UNPAID" });
+
+			await accepted(scenario, 10_000);
+			await waitThresholdInvoices(scenario, 1);
+			await thresholdJobsDone(scenario);
+			await accepted(scenario, 10_000);
+			await waitThresholdInvoices(scenario, 2);
+			await thresholdJobsDone(scenario);
+			await accepted(scenario, 5_000);
+			await thresholdJobsDone(scenario);
+			const [renewal] = await renew(scenario);
+
+			const early = await thresholdInvoices(scenario);
+			expect(early.map((invoice) => [invoice.status, invoice.total])).toEqual([
+				["DRAFT", 50_000],
+				["DRAFT", 50_000],
+			]);
+			if (!renewal) throw new Error("No renewal invoice");
+			expect(await usageAmount(renewal.id)).toBe(25_000);
+			expect(await usageBilled(scenario)).toBe(125_000);
+		}, 240_000);
+
+		describe("a threshold the billed prices cannot support", () => {
+			const refusedMeteredPrice = async (refusal: "VOLUME" | "MIN") => {
+				const meter = await seeds.seedMeter(
+					refusal === "MIN" ? UsageAggregation.MIN : UsageAggregation.SUM,
+				);
+				const product = await created<{ id: string }>("/products", {
+					name: `Calls ${crypto.randomUUID().slice(0, 8)}`,
+					type: Product.SERVICE,
+				});
+				return {
+					product,
+					body: {
+						product_id: product.id,
+						meter_id: meter.id,
+						currency: Currency.KES,
+						type: Price.METERED,
+						billing_interval: BillingInterval.MONTH,
+						billing_interval_count: 1,
+						...(refusal === "VOLUME"
+							? {
+									pricing_model: Model.VOLUME,
+									usage_aggregation: UsageAggregation.SUM,
+								}
+							: {
+									pricing_model: Model.PER_UNIT,
+									unit_amount: 5,
+									usage_aggregation: UsageAggregation.MIN,
+								}),
+					},
+				};
+			};
+
+			const countRows = async (sql: string, id: string) => {
+				const { rows } = await app.database.pool.query<{ total: number }>(sql, [
+					stripPrefix(id),
+				]);
+				return rows[0]?.total;
+			};
+
+			it.for(["VOLUME", "MIN"] as const)(
+				"POST /prices with a KES 500 threshold on a %s metered price is refused with 400 BILLING_THRESHOLDS_NOT_SUPPORTED and stores no price",
+				async (refusal) => {
+					const { product, body } = await refusedMeteredPrice(refusal);
+
+					const answer = await app.request<ErrorBody>("POST", "/prices", {
+						...body,
+						billing_thresholds: { amount_gte: 500 },
+					});
+
+					expect(answer.status, JSON.stringify(answer.json)).toBe(400);
+					expect(answer.json.error.code).toBe(
+						"BILLING_THRESHOLDS_NOT_SUPPORTED",
+					);
+					expect(
+						await countRows(
+							"select count(*)::int as total from prices where product_id = $1",
+							product.id,
+						),
+					).toBe(0);
+				},
+				120_000,
+			);
+
+			it.for(["VOLUME", "MIN"] as const)(
+				"POST /subscriptions with a KES 500 threshold on a %s metered price is refused with 400 BILLING_THRESHOLDS_NOT_SUPPORTED and stores no subscription",
+				async (refusal) => {
+					const { body } = await refusedMeteredPrice(refusal);
+					const price = await created<{ id: string }>("/prices", body);
+					if (refusal === "VOLUME") {
+						await created(`/prices/${price.id}/tiers`, {
+							tiers: [
+								{ up_to: 100, unit_amount: 100 },
+								{ up_to: null, unit_amount: 50 },
+							],
+						});
+					}
+					const clock = await app.clock(
+						`refused ${crypto.randomUUID().slice(0, 6)}`,
+						START,
+					);
+					phone += 1;
+					const externalId = `thr_${crypto.randomUUID().slice(0, 8)}`;
+					const customer = await created<CustomerResponse>("/customers", {
+						email: `${externalId}@example.com`,
+						first_name: "Njeri",
+						phone_number: `+${phone}`,
+						external_id: externalId,
+						test_clock_id: clock.id,
+					});
+
+					const answer = await app.request<ErrorBody>(
+						"POST",
+						"/subscriptions",
+						{
+							customer_id: customer.id,
+							items: [{ price_id: price.id, quantity: 1 }],
+							collection_method: CollectionMethod.SEND_INVOICE,
+							days_until_due: 30,
+							billing_thresholds: { amount_gte: 500 },
+						},
+					);
+
+					expect(answer.status, JSON.stringify(answer.json)).toBe(400);
+					expect(answer.json.error.code).toBe(
+						"BILLING_THRESHOLDS_NOT_SUPPORTED",
+					);
+					expect(
+						await countRows(
+							"select count(*)::int as total from subscriptions where customer_id = $1",
+							customer.id,
+						),
+					).toBe(0);
+				},
+				120_000,
+			);
+		});
 	},
 );
