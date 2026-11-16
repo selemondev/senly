@@ -197,6 +197,7 @@ export const createBillingThresholds = (
 				{ field: "subscription_id", value: subscriptionId },
 				{ field: "billing_reason", value: InvoiceBillingReason.THRESHOLD },
 				{ field: "status", value: InvoiceStatus.DRAFT },
+				{ field: "auto_advance", value: true },
 			])
 		).map((invoice) => invoice.id);
 

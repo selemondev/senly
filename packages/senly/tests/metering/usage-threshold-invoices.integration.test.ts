@@ -551,12 +551,24 @@ describe.skipIf(unavailable !== null)(
 			);
 			expect(early).toHaveLength(1);
 			expect(early[0]?.total).toBe(50_000);
-			expect(await promptsFor(early[0]?.id ?? "")).toBe(1);
+			expect(
+				await app.waitFor(
+					() => promptsFor(early[0]?.id ?? ""),
+					(count) => (count ?? 0) >= 1,
+				),
+			).toBe(1);
 			const unpaidEarly = (await invoicesOf(unpaid)).filter(
 				(invoice) => invoice.billing_reason === "THRESHOLD",
 			);
 			expect(unpaidEarly).toHaveLength(1);
 			expect(unpaidEarly[0]?.status).toBe("DRAFT");
+			expect(await promptsFor(unpaidEarly[0]?.id ?? "")).toBe(0);
+
+			await app.advance(unpaid.clock.id, new Date("2030-01-01T02:00:00Z"));
+			const unpaidLater = (await invoicesOf(unpaid)).filter(
+				(invoice) => invoice.billing_reason === "THRESHOLD",
+			);
+			expect(unpaidLater.map((invoice) => invoice.status)).toEqual(["DRAFT"]);
 			expect(await promptsFor(unpaidEarly[0]?.id ?? "")).toBe(0);
 		}, 240_000);
 	},
