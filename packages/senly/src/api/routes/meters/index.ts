@@ -1,4 +1,4 @@
-import { ApiError } from "@senly/errors";
+import { ApiError, IdempotencyKeyReuseError } from "@senly/errors";
 
 import { commonHeaders } from "@/core/api/constant";
 import { requestIdMiddleware } from "@/core/api/middlewares/request-id";
@@ -14,6 +14,7 @@ import {
 } from "@/core/api/utils/openapi-responses";
 import { now, runWithClock } from "@/core/context/clock";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
+import { stableStringify } from "@/core/idempotency";
 import { enqueueMeterUsageRebuild } from "@/core/queue/queues/jobs";
 import type {
 	MeterCreate,
@@ -99,6 +100,20 @@ type MeterEventContext = {
 	request?: Request;
 };
 
+const assertSameMeterEvent = (
+	stored: UsageEventResponse,
+	request: UsageEventCreateRequest,
+) => {
+	if (
+		stableStringify(stored.properties) !==
+			stableStringify(request.properties) ||
+		(request.timestamp !== undefined &&
+			stored.timestamp !== Math.floor(request.timestamp.getTime() / 1000))
+	) {
+		throw new IdempotencyKeyReuseError("meter_event.create");
+	}
+};
+
 const recordMeterEvent = async (
 	ctx: MeterEventContext,
 	body: UsageEventCreateRequest,
@@ -165,6 +180,7 @@ const recordMeterEvent = async (
 			throw error;
 		}
 	});
+	assertSameMeterEvent(event, body);
 	const customerId = event.customer_id;
 	if (measured && customerId) {
 		const evaluations = measured;
@@ -205,6 +221,17 @@ const usageLimitResponse = {
 	content: {
 		"application/json": {
 			schema: errorSchema("invalid_request_error", ["USAGE_LIMIT_REACHED"]),
+		},
+	},
+};
+
+const idempotencyKeyReuseResponse = {
+	description:
+		"The idempotency key was already used for this customer and event name with different properties or timestamp",
+	headers: { ...commonHeaders },
+	content: {
+		"application/json": {
+			schema: errorSchema("invalid_request_error", ["IDEMPOTENCY_KEY_REUSE"]),
 		},
 	},
 };
@@ -547,7 +574,9 @@ export const createMeterEvent = (r: RateLimiters) =>
 					tags: ["Meters"],
 					description:
 						"Record an idempotent meter event. The idempotency key is scoped to the " +
-						"customer and event name, so one request id can record several event names. A timestamp more than " +
+						"customer and event name, so one request id can record several event names. Sending the same key again " +
+						"with the same properties and timestamp returns the stored event; different properties or a different " +
+						"timestamp are refused (422 IDEMPOTENCY_KEY_REUSE). A timestamp more than " +
 						"5 minutes after the current time is refused (400 TIMESTAMP_IN_FUTURE), and one more than 35 days before it " +
 						"is refused (400 TIMESTAMP_TOO_OLD). An event dated before the open billing period of a " +
 						"subscription that bills it is refused (400 TIMESTAMP_IN_INVOICED_PERIOD). A subscription with a metered, " +
@@ -593,6 +622,7 @@ export const createMeterEvent = (r: RateLimiters) =>
 						},
 						"409": usageLimitResponse,
 						"415": unsupportedMediaTypeResponse,
+						"422": idempotencyKeyReuseResponse,
 						"429": rateLimitResponse,
 						"500": internalErrorResponse,
 						"503": serviceUnavailableResponse,
@@ -666,6 +696,7 @@ export const createMeterEventBatch = (r: RateLimiters) =>
 						},
 						"409": usageLimitResponse,
 						"415": unsupportedMediaTypeResponse,
+						"422": idempotencyKeyReuseResponse,
 						"429": rateLimitResponse,
 						"500": internalErrorResponse,
 						"503": serviceUnavailableResponse,

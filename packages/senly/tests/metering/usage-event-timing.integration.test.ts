@@ -333,7 +333,7 @@ describe.skipIf(unavailable !== null)(
 			);
 		};
 
-		it.fails("a meter event resent with the same key and a different quantity returns 422 and the total keeps the first quantity", async () => {
+		it("a meter event resent with the same key and a different quantity returns 422 and the total keeps the first quantity", async () => {
 			const scenario = await meteredSubscription();
 			const key = `dup-${uuidv7()}`;
 

@@ -95,7 +95,10 @@ describe("meter routes", () => {
 				({ object: "list", data: [], has_more: false }) as never,
 			createUsageEvent: async (input) => {
 				eventInput = input;
-				return {} as never;
+				return {
+					properties: input.properties,
+					timestamp: Math.floor(input.timestamp.getTime() / 1000),
+				} as never;
 			},
 			listUsageEvents: async (...args) => {
 				filters = args;
