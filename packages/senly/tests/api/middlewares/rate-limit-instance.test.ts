@@ -4,6 +4,7 @@ import { subscribeToLogs } from "@senly/logger/stream";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createPaymentEndpoint } from "@/core/api";
+import { RATE_LIMIT_REDIS_TIMEOUT_MS } from "@/core/api/middlewares/rate-limit";
 import { toPaymentEndpoints } from "@/core/api/payment-endpoints";
 import { createPaymentContext } from "@/core/context/create-payment-context";
 import { createSenlyEndpoint } from "@/core/init";
@@ -236,6 +237,84 @@ describe("instance rate limiting", () => {
 		const other = startSenly(options, probeRoutes(options));
 		await post(other, "/probe");
 		expect(warnings).toEqual(["rate_limit.client_ip_missing"]);
+	});
+
+	describe("while Redis does not answer", () => {
+		const installUnreliableRedis = () => {
+			const redis = {
+				mode: "hang" as "hang" | "refuse" | "answer",
+				count: 0,
+			};
+			resetRedis();
+			initializeRedis({
+				async consume(
+					_key: string,
+					maxRequests: number,
+					windowSeconds: number,
+				) {
+					if (redis.mode === "hang") return new Promise<never>(() => {});
+					if (redis.mode === "refuse") {
+						throw new Error("Connection is closed.");
+					}
+					redis.count += 1;
+					return {
+						admitted: redis.count <= maxRequests,
+						count: Math.min(redis.count, maxRequests),
+						remaining: Math.max(0, maxRequests - redis.count),
+						reset: Date.now() + windowSeconds * 1000,
+					};
+				},
+			} as unknown as RedisClient);
+			return redis;
+		};
+
+		it("lets a request through after the time limit and limits requests again once Redis answers", async () => {
+			const redis = installUnreliableRedis();
+			const options = baseOptions({
+				trustedIpHeaders: ["x-real-ip"],
+				rateLimit: ONE_CREATE_PER_MINUTE,
+			});
+			const senly = startSenly(options, probeRoutes(options));
+
+			const started = performance.now();
+			const passed = await post(senly, "/probe", CLIENT_A);
+			const elapsedMs = performance.now() - started;
+			expect(passed.status).toBe(200);
+			expect(passed.headers.get("x-ratelimit-limit")).toBeNull();
+			expect(elapsedMs).toBeGreaterThanOrEqual(
+				RATE_LIMIT_REDIS_TIMEOUT_MS - 50,
+			);
+			expect(elapsedMs).toBeLessThan(2_000);
+			expect((await post(senly, "/probe", CLIENT_A)).status).toBe(200);
+
+			redis.mode = "answer";
+			const limited = await post(senly, "/probe", CLIENT_A);
+			expect(limited.status).toBe(200);
+			expect(limited.headers.get("x-ratelimit-limit")).toBe("1");
+			expect((await post(senly, "/probe", CLIENT_A)).status).toBe(429);
+			expect(warnings).toEqual(["rate_limit.redis_unavailable"]);
+		});
+
+		it("lets a request through when Redis refuses the command and warns again on the next outage", async () => {
+			const redis = installUnreliableRedis();
+			redis.mode = "refuse";
+			const options = baseOptions({
+				trustedIpHeaders: ["x-real-ip"],
+				rateLimit: ONE_CREATE_PER_MINUTE,
+			});
+			const senly = startSenly(options, probeRoutes(options));
+
+			expect((await post(senly, "/probe", CLIENT_A)).status).toBe(200);
+			expect((await post(senly, "/probe", CLIENT_A)).status).toBe(200);
+			redis.mode = "answer";
+			expect((await post(senly, "/probe", CLIENT_A)).status).toBe(200);
+			redis.mode = "refuse";
+			expect((await post(senly, "/probe", CLIENT_A)).status).toBe(200);
+			expect(warnings).toEqual([
+				"rate_limit.redis_unavailable",
+				"rate_limit.redis_unavailable",
+			]);
+		});
 	});
 
 	describe("socket address fallback", () => {

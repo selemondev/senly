@@ -254,7 +254,7 @@ describe.skipIf(skip !== null)(
 					}),
 				);
 
-			it.fails("is let through and gets its normal answer within 2 seconds while Redis is down, never a hang or an unhandled error", async () => {
+			it("is let through and gets its normal answer within 2 seconds while Redis is down, never a hang or an unhandled error", async () => {
 				await redis.start().catch(() => {});
 				const warmUp = await validate();
 				expect(warmUp.headers.get("x-ratelimit-limit")).toBe("1000");
@@ -297,6 +297,26 @@ describe.skipIf(skip !== null)(
 						code: normal.code,
 					});
 				}
+			}, 120_000);
+
+			it("applies rate limits again once Redis returns, with no restart", async () => {
+				await redis.start();
+				await waitFor(
+					() => client.status,
+					(status) => status === "ready",
+					{
+						timeoutMs: 30_000,
+						label: "the application's Redis client to reconnect",
+					},
+				);
+
+				const first = await validate();
+				const second = await validate();
+				expect(first.headers.get("x-ratelimit-limit")).toBe("1000");
+				expect(second.headers.get("x-ratelimit-limit")).toBe("1000");
+				expect(Number(second.headers.get("x-ratelimit-remaining"))).toBe(
+					Number(first.headers.get("x-ratelimit-remaining")) - 1,
+				);
 			}, 120_000);
 		});
 	},
