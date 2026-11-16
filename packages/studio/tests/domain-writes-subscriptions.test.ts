@@ -984,7 +984,7 @@ describe.skipIf(writeSkip !== null)(
 			const canceled = await seed("CANCELED");
 			const active = await seed("ACTIVE");
 			const trialing = await seed("TRIALING");
-			const pastDue = await seed("PAST_DUE");
+			const unpaid = await seed("UNPAID");
 			const underpaid = await seed("ACTIVE");
 			await openInvoice(underpaid, 1_000);
 
@@ -1043,7 +1043,7 @@ describe.skipIf(writeSkip !== null)(
 					() =>
 						cancelSubscription(
 							senly.$api,
-							pastDue,
+							unpaid,
 							{ atPeriodEnd: true, prorate: false },
 							summaryOf,
 						),
@@ -1068,7 +1068,7 @@ describe.skipIf(writeSkip !== null)(
 				const error = await rejection(run);
 				expect(error.code, `case ${index}: ${error.message}`).toBe(code);
 			}
-			expect((await row(pastDue))?.cancel_at_period_end).toBe(false);
+			expect((await row(unpaid))?.cancel_at_period_end).toBe(false);
 			expect((await row(underpaid))?.status).toBe("ACTIVE");
 			expect((await row(canceled))?.status).toBe("CANCELED");
 			expect((await row(trialing))?.status).toBe("TRIALING");

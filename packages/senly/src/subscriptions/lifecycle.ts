@@ -32,6 +32,7 @@ export const SUBSCRIPTION_MARK_UNPAID_SOURCES = subscriptionLifecycle.sources({
 export const SCHEDULED_CANCEL_SOURCES = [
 	SubscriptionStatus.ACTIVE,
 	SubscriptionStatus.TRIALING,
+	SubscriptionStatus.PAST_DUE,
 ];
 
 export const DUNNING_EXHAUSTED_UNPAID_SOURCES = [SubscriptionStatus.PAST_DUE];
