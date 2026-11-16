@@ -6041,7 +6041,7 @@ const endScheduledCancellation = async (options: {
 				request_id: requestId,
 				idempotency_key: generateEventIdempotencyKey(
 					EventsEnum.SUBSCRIPTION_CANCELED,
-					subscriptionId,
+					`${stripPrefix(subscriptionId)}:ended:${sub.ended_at}`,
 				),
 			}),
 		},
@@ -7462,18 +7462,39 @@ const cancelSubscriptionJob = async (
 				}
 				return sub;
 			},
-			event: (sub) => ({
-				type: EventsEnum.SUBSCRIPTION_CANCELED,
-				data: { subscription: sub },
-				object_type: "subscription",
-				object_id: data.subscription_id,
-				api_version: apiVersion,
-				request_id: requestId,
-				idempotency_key: generateEventIdempotencyKey(
-					EventsEnum.SUBSCRIPTION_CANCELED,
-					data.subscription_id,
-				),
-			}),
+			event: (sub) =>
+				sub.status === SubscriptionStatus.CANCELED
+					? {
+							type: EventsEnum.SUBSCRIPTION_CANCELED,
+							data: { subscription: sub },
+							object_type: "subscription",
+							object_id: data.subscription_id,
+							api_version: apiVersion,
+							request_id: requestId,
+							idempotency_key: generateEventIdempotencyKey(
+								EventsEnum.SUBSCRIPTION_CANCELED,
+								`${stripPrefix(data.subscription_id)}:ended:${sub.ended_at}`,
+							),
+						}
+					: {
+							type: EventsEnum.SUBSCRIPTION_UPDATED,
+							data: {
+								subscription: sub,
+								previous_attributes: {
+									cancel_at_period_end: subscription.cancel_at_period_end,
+									canceled_at: subscription.canceled_at,
+									cancel_at: subscription.cancel_at,
+								},
+							},
+							object_type: "subscription",
+							object_id: data.subscription_id,
+							api_version: apiVersion,
+							request_id: requestId,
+							idempotency_key: generateEventIdempotencyKey(
+								EventsEnum.SUBSCRIPTION_UPDATED,
+								data.subscription_id,
+							),
+						},
 		},
 	).catch(unlessLostSubscriptionUpdate);
 
@@ -7513,9 +7534,15 @@ const cancelSubscriptionJob = async (
 		internalAdapter,
 		change: { result: canceledSubscription, event: subscriptionCanceled.event },
 		scope: "subscription.canceled",
-		runtimeType: "subscription.canceled",
+		runtimeType:
+			canceledSubscription.status === SubscriptionStatus.CANCELED
+				? "subscription.canceled"
+				: "subscription.updated",
 		domain: "subscription",
-		action: "canceled",
+		action:
+			canceledSubscription.status === SubscriptionStatus.CANCELED
+				? "canceled"
+				: "updated",
 		objectType: "subscription",
 		objectId: data.subscription_id,
 		before: subscription,

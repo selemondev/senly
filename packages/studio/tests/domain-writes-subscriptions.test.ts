@@ -846,7 +846,7 @@ describe.skipIf(writeSkip !== null)(
 				status: "ACTIVE",
 				cancel_at_period_end: true,
 			});
-			expect(await events(id)).toEqual(["subscription.canceled"]);
+			expect(await events(id)).toEqual(["subscription.updated"]);
 		});
 
 		it("cancels now without a credit", async () => {

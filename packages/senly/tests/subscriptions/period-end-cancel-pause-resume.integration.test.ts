@@ -294,7 +294,7 @@ describe.skipIf(unavailable !== null)(
 			);
 		}, 240_000);
 
-		it.fails("an undone cancel sends no cancel event at any point, including when it was scheduled", async () => {
+		it("an undone cancel sends no cancel event at any point, including when it was scheduled", async () => {
 			const { clock, subscription } = await subscribePro("undo cancel events");
 
 			await advanceTo(clock.id, "2030-01-10T00:00:00Z");
@@ -306,6 +306,50 @@ describe.skipIf(unavailable !== null)(
 
 			expect(await canceledEventsFor(subscription.id)).toHaveLength(0);
 			expect(canceledWebhooksFor(subscription.id)).toHaveLength(0);
+		}, 240_000);
+
+		it("a scheduled cancel sends subscription.updated with cancel_at_period_end true, then exactly one subscription.canceled when the period ends", async () => {
+			const { clock, subscription } = await subscribePro("cancel events");
+			const updatesOf = async () =>
+				(await app.events(EventsEnum.SUBSCRIPTION_UPDATED)).filter(
+					(event) => event.object_id === stripPrefix(subscription.id),
+				);
+
+			await advanceTo(clock.id, "2030-01-10T00:00:00Z");
+			const before = (await updatesOf()).length;
+			await scheduleCancel(subscription.id);
+
+			const updates = (await updatesOf()).slice(before);
+			expect(updates.map((event) => event.data)).toEqual([
+				expect.objectContaining({
+					subscription: expect.objectContaining({
+						status: "ACTIVE",
+						cancel_at_period_end: true,
+					}),
+					previous_attributes: expect.objectContaining({
+						cancel_at_period_end: false,
+					}),
+				}),
+			]);
+			expect(await canceledEventsFor(subscription.id)).toHaveLength(0);
+
+			await advanceTo(clock.id, "2030-02-01T01:00:00Z");
+
+			expect(await getSubscription(subscription.id)).toMatchObject({
+				status: "CANCELED",
+				ended_at: unix("2030-02-01T00:00:00Z"),
+			});
+			const canceled = await canceledEventsFor(subscription.id);
+			expect(canceled.map((event) => event.data)).toEqual([
+				expect.objectContaining({
+					subscription: expect.objectContaining({ status: "CANCELED" }),
+				}),
+			]);
+			await app.waitFor(
+				async () => canceledWebhooksFor(subscription.id).length,
+				(hooks) => hooks >= 1,
+			);
+			expect(canceledWebhooksFor(subscription.id)).toHaveLength(1);
 		}, 240_000);
 
 		let racedUndoRun: Promise<{
