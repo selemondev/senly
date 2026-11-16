@@ -17,6 +17,9 @@ describe("report CSV columns", () => {
 			"net_revenue",
 			"vat_collected",
 			"invoiced",
+			"voided",
+			"credit_notes",
+			"net_invoiced",
 			"uncollectible",
 		]);
 	});
@@ -77,6 +80,9 @@ describe("reportCsv", () => {
 			net_revenue: 116_379,
 			vat_collected: 18_621,
 			invoiced: 150_000,
+			voided: 0,
+			credit_notes: 15_000,
+			net_invoiced: 135_000,
 			uncollectible: 0,
 		},
 		{
@@ -87,6 +93,9 @@ describe("reportCsv", () => {
 			net_revenue: 0,
 			vat_collected: 0,
 			invoiced: 0,
+			voided: 0,
+			credit_notes: 0,
+			net_invoiced: 0,
 			uncollectible: 0,
 		},
 	];
@@ -97,9 +106,9 @@ describe("reportCsv", () => {
 			.split("\r\n");
 
 		expect(lines).toEqual([
-			"period_start,period_end,payments_collected,refunded,net_revenue,vat_collected,invoiced,uncollectible",
-			"1767225600,1769904000,150000,15000,116379,18621,150000,0",
-			"1769904000,1772323200,0,0,0,0,0,0",
+			"period_start,period_end,payments_collected,refunded,net_revenue,vat_collected,invoiced,voided,credit_notes,net_invoiced,uncollectible",
+			"1767225600,1769904000,150000,15000,116379,18621,150000,0,15000,135000,0",
+			"1769904000,1772323200,0,0,0,0,0,0,0,0,0",
 		]);
 	});
 

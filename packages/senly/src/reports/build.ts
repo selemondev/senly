@@ -702,7 +702,7 @@ const sumsByPeriod = async (
 	ops: AdapterOperations,
 	range: ReportRange,
 	input: {
-		model: "ledger_entries" | "invoices";
+		model: "ledger_entries" | "invoices" | "credit_notes";
 		groupBy: string;
 		field: string;
 		at: string;
@@ -770,7 +770,28 @@ export const buildRevenueReport = async (
 		groupBy: "currency",
 		field: "total",
 		at: "finalized_at",
-		where: [{ field: "status", value: InvoiceStatus.VOID, operator: "ne" }],
+		where: [],
+	});
+	const voided = await sumsByPeriod(ops, range, {
+		model: "invoices",
+		groupBy: "currency",
+		field: "total",
+		at: "voided_at",
+		where: [{ field: "finalized_at", value: null, operator: "ne" }],
+	});
+	const creditNotesIssued = await sumsByPeriod(ops, range, {
+		model: "credit_notes",
+		groupBy: "currency",
+		field: "amount",
+		at: "created_at",
+		where: [],
+	});
+	const creditNotesVoided = await sumsByPeriod(ops, range, {
+		model: "credit_notes",
+		groupBy: "currency",
+		field: "amount",
+		at: "voided_at",
+		where: [],
 	});
 	const uncollectible = await sumsByPeriod(ops, range, {
 		model: "invoices",
@@ -786,6 +807,10 @@ export const buildRevenueReport = async (
 			const credit = (account: LedgerAccount) =>
 				credits[index]?.get(account) ?? 0;
 			const net = (account: LedgerAccount) => credit(account) - debit(account);
+			const periodInvoiced = total(invoiced[index]);
+			const periodVoided = total(voided[index]);
+			const creditNotes =
+				total(creditNotesIssued[index]) - total(creditNotesVoided[index]);
 			return {
 				period_start: period.start,
 				period_end: period.end,
@@ -793,7 +818,10 @@ export const buildRevenueReport = async (
 				refunded: credit(LedgerAccount.MPESA_CLEARING),
 				net_revenue: net(LedgerAccount.REVENUE),
 				vat_collected: net(LedgerAccount.VAT_PAYABLE),
-				invoiced: total(invoiced[index]),
+				invoiced: periodInvoiced,
+				voided: periodVoided,
+				credit_notes: creditNotes,
+				net_invoiced: periodInvoiced - periodVoided - creditNotes,
 				uncollectible: total(uncollectible[index]),
 			};
 		},

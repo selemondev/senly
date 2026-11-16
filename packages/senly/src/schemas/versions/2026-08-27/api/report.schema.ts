@@ -78,6 +78,9 @@ export const revenueReportPeriodSchema = z.object({
 	net_revenue: AmountSchema,
 	vat_collected: AmountSchema,
 	invoiced: AmountSchema,
+	voided: AmountSchema,
+	credit_notes: AmountSchema,
+	net_invoiced: AmountSchema,
 	uncollectible: AmountSchema,
 });
 

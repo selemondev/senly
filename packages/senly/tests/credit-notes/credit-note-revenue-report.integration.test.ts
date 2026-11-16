@@ -172,7 +172,7 @@ describe.skipIf(skip !== null)(
 			});
 		});
 
-		it.fails("shows KES 1,740 of credit notes and KES 0 net invoiced", () => {
+		it("shows KES 1,740 of credit notes and KES 0 net invoiced", () => {
 			expect(figures.credit_notes).toBe(PRO_TOTAL);
 			expect(figures.net_invoiced).toBe(0);
 		});
