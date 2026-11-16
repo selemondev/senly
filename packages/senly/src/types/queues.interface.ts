@@ -178,6 +178,7 @@ export interface InvoiceAutoChargeJobData {
 	invoice_id: string;
 	payment_intent_id?: string;
 	dunning_attempt?: number;
+	payment_method_changed?: boolean;
 }
 
 export interface InvoiceVoidJobData {

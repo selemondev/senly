@@ -5259,7 +5259,9 @@ const autoChargeInvoice = async (
 					undefined,
 					{
 						require_auto_advance: true,
-						dunning_attempt: data.dunning_attempt ?? 1,
+						dunning_attempt: data.payment_method_changed
+							? undefined
+							: (data.dunning_attempt ?? 1),
 					},
 				);
 				if (!confirmed && shouldCreatePaymentIntent) {
@@ -5441,6 +5443,7 @@ export const settleExhaustedInvoiceAutoCharge = async (
 				return { canceled, failure };
 			}
 			if (
+				data.payment_method_changed ||
 				open.length > 0 ||
 				!invoice.auto_advance ||
 				invoice.collection_method !== CollectionMethod.CHARGE_AUTOMATICALLY ||

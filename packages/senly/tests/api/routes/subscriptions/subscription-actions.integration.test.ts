@@ -626,7 +626,7 @@ describe.skipIf(skip !== null)("subscription actions (real PostgreSQL)", () => {
 
 		test("the route still refuses other inactive statuses as not active", async () => {
 			const subscription = await seedSubscription();
-			await setRow(subscription.id, { status: SubscriptionStatus.PAST_DUE });
+			await setRow(subscription.id, { status: SubscriptionStatus.UNPAID });
 
 			const error = await expectApiError(() =>
 				invoke(updateSubscription(rateLimiters), {
