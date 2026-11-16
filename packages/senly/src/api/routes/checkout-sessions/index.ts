@@ -859,6 +859,7 @@ export const createCheckoutSession = (rateLimiter: RateLimiters) =>
 					for (const item of line_items) {
 						const price = await ctx.context.internalAdapter.findPriceById(
 							item.price_id,
+							{ includeArchived: true },
 						);
 
 						if (!price) {

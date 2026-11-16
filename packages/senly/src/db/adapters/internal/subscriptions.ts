@@ -640,7 +640,10 @@ export const createSubscriptionsMethods = (
 						}
 
 						const availability = priceAvailability(price);
-						if (availability === "archived") {
+						if (
+							availability === "archived" &&
+							!existingPriceMap.has(price.id)
+						) {
 							throw new Error(`Price ${item.price_id} is archived`);
 						}
 

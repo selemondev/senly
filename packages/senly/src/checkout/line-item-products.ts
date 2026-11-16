@@ -6,7 +6,9 @@ export const findProductIdsForLineItems = async (
 ): Promise<string[]> => {
 	const productIds = new Set<string>();
 	for (const lineItem of lineItems) {
-		const price = await internalAdapter.findPriceById(lineItem.price_id);
+		const price = await internalAdapter.findPriceById(lineItem.price_id, {
+			includeArchived: true,
+		});
 		if (price) productIds.add(price.product_id);
 	}
 	return [...productIds];
