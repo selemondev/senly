@@ -712,7 +712,7 @@ export const updateSubscriptionItem = (rateLimiter: RateLimiters) =>
 											type: "string",
 											enum: ["CREATE_PRORATIONS", "NONE", "ALWAYS_INVOICE"],
 											description:
-												"How to prorate a price or quantity change for the rest of the current period. CREATE_PRORATIONS defers the adjustment to the next renewal invoice. ALWAYS_INVOICE creates and finalizes a proration invoice at once when an additional charge is due. Omitted means no proration.",
+												"How to prorate a price or quantity change for the rest of the current period. CREATE_PRORATIONS defers the adjustment to the next renewal invoice. ALWAYS_INVOICE creates and finalizes a proration invoice at once when an additional charge is due. Omitted means CREATE_PRORATIONS when the price changes, and no proration when only the quantity or metadata changes.",
 										},
 									},
 								},
@@ -848,6 +848,13 @@ export const updateSubscriptionItem = (rateLimiter: RateLimiters) =>
 								existing.id,
 							);
 						}
+						const prorationBehavior =
+							proration_behavior ??
+							(nextPrice &&
+							stripPrefix(nextPrice.id).toLowerCase() !==
+								stripPrefix(existing.price_id).toLowerCase()
+								? "CREATE_PRORATIONS"
+								: undefined);
 
 						const previousAttributes: Record<string, unknown> = {};
 						if (price_id !== undefined) {
@@ -892,7 +899,7 @@ export const updateSubscriptionItem = (rateLimiter: RateLimiters) =>
 												price_id,
 												quantity,
 												metadata,
-												proration_behavior,
+												proration_behavior: prorationBehavior,
 											},
 										);
 									},
