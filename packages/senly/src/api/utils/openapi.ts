@@ -156,6 +156,12 @@ export const dunningOverrideOpenApi = (
 				},
 			},
 		},
+		endAction: {
+			type: "string" as const,
+			enum: ["UNPAID", "CANCEL", "PAST_DUE"],
+			description:
+				"What happens after the last retry fails: UNPAID marks the subscription UNPAID, CANCEL cancels it and marks its open invoice uncollectible, PAST_DUE leaves it PAST_DUE with no further retries.",
+		},
 	},
 	...options,
 });

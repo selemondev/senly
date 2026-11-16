@@ -78,6 +78,18 @@ describe("applyDunningOverride", () => {
 			narrowed,
 		);
 	});
+
+	test("keeps UNPAID as the end action unless the instance or the override sets one", () => {
+		expect(base.endAction).toBe("UNPAID");
+		expect(applyDunningOverride(base, { endAction: "CANCEL" }).endAction).toBe(
+			"CANCEL",
+		);
+		const leavesPastDue = resolveDunningConfig({ endAction: "PAST_DUE" });
+		expect(
+			applyDunningOverride(leavesPastDue, { retryDelaysDays: [2, 4] })
+				.endAction,
+		).toBe("PAST_DUE");
+	});
 });
 
 describe("validateDunningOverride", () => {
@@ -136,6 +148,15 @@ describe("dunningOverrideSchema", () => {
 
 	test("rejects an unknown field", () => {
 		expect(dunningOverrideSchema.safeParse({ retries: [1] }).success).toBe(
+			false,
+		);
+	});
+
+	test("accepts the three end actions and rejects any other", () => {
+		for (const endAction of ["UNPAID", "CANCEL", "PAST_DUE"]) {
+			expect(dunningOverrideSchema.safeParse({ endAction }).success).toBe(true);
+		}
+		expect(dunningOverrideSchema.safeParse({ endAction: "VOID" }).success).toBe(
 			false,
 		);
 	});

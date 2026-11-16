@@ -16,6 +16,14 @@ export type RetryClass =
 	| "provider"
 	| "stop";
 
+export type DunningEndAction = "UNPAID" | "CANCEL" | "PAST_DUE";
+
+const DUNNING_END_ACTIONS: readonly DunningEndAction[] = [
+	"UNPAID",
+	"CANCEL",
+	"PAST_DUE",
+];
+
 export type ResolvedDunningConfig = {
 	retryDelaysDays: readonly number[];
 	retryHours: { start: number; end: number };
@@ -30,6 +38,7 @@ export type ResolvedDunningConfig = {
 		offsetsDays: readonly number[];
 		uncollectibleAfterDays: number;
 	};
+	endAction: DunningEndAction;
 };
 
 export const DEFAULT_DUNNING_CONFIG: ResolvedDunningConfig = {
@@ -46,6 +55,7 @@ export const DEFAULT_DUNNING_CONFIG: ResolvedDunningConfig = {
 		offsetsDays: [-3, 0, 3],
 		uncollectibleAfterDays: 7,
 	},
+	endAction: "UNPAID",
 };
 
 const MS_PER_MINUTE = 60 * 1000;
@@ -518,6 +528,11 @@ export const resolveDunningConfig = (
 		);
 	}
 
+	const endAction = input.endAction ?? DEFAULT_DUNNING_CONFIG.endAction;
+	if (!DUNNING_END_ACTIONS.includes(endAction)) {
+		throw invalidConfig("endAction", "UNPAID, CANCEL or PAST_DUE");
+	}
+
 	return {
 		retryDelaysDays,
 		retryHours,
@@ -529,6 +544,7 @@ export const resolveDunningConfig = (
 			unpaid: input.emails?.unpaid ?? true,
 		},
 		invoiceReminders: { offsetsDays, uncollectibleAfterDays },
+		endAction,
 	};
 };
 
@@ -563,6 +579,7 @@ const mergeDunningOverride = (
 					offsetsDays: [...base.invoiceReminders.offsetsDays],
 					uncollectibleAfterDays: base.invoiceReminders.uncollectibleAfterDays,
 				},
+		endAction: override.endAction ?? base.endAction,
 	});
 
 export const validateDunningOverride = (

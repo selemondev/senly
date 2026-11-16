@@ -240,7 +240,11 @@ describe.skipIf(skip !== null)(
 					stripPrefix(job.data.data.invoice_id) === invoiceId,
 			);
 
-		const runQueuedDunning = async (invoiceId: string, attempt: number) => {
+		const runQueuedDunning = async (
+			invoiceId: string,
+			attempt: number,
+			runContext: PaymentContext = context,
+		) => {
 			const jobs = await dunningJobsOf(invoiceId);
 			expect(
 				jobs.map((job) =>
@@ -249,7 +253,7 @@ describe.skipIf(skip !== null)(
 			).toEqual([attempt]);
 			const [job] = jobs;
 			await handleSubscriptionDunning(
-				context,
+				runContext,
 				job as Job<SubscriptionJobData>,
 				kit.internalAdapter,
 				queues,
@@ -414,6 +418,99 @@ describe.skipIf(skip !== null)(
 				InvoiceStatus.UNCOLLECTIBLE,
 			);
 			expect(await dunningJobsOf(seeded.invoiceId)).toEqual([]);
+			expect(await intentCount(seeded.invoiceId)).toBe(0);
+		});
+
+		const endingWith = (endAction: "UNPAID" | "CANCEL" | "PAST_DUE") =>
+			({
+				...context,
+				dunning: resolveDunningConfig({
+					retryHours: { start: 0, end: 24 },
+					spreadMinutes: 0,
+					endAction,
+				}),
+			}) as PaymentContext;
+
+		const exhaustRetries = async (
+			endAction: "UNPAID" | "CANCEL" | "PAST_DUE",
+		) => {
+			const seeded = await seedSubscription(SubscriptionStatus.ACTIVE, {
+				phone: false,
+			});
+			await autoCharge(seeded.invoiceId);
+			expect(await subscriptionStatus(seeded.subscriptionId)).toBe(
+				SubscriptionStatus.PAST_DUE,
+			);
+			await runQueuedDunning(
+				seeded.invoiceId,
+				MAX_ATTEMPTS + 1,
+				endingWith(endAction),
+			);
+			return seeded;
+		};
+
+		test("with the end action set to CANCEL, the last failed retry cancels the subscription and marks its open invoice uncollectible", async () => {
+			const seeded = await exhaustRetries("CANCEL");
+
+			expect(await subscriptionStatus(seeded.subscriptionId)).toBe(
+				SubscriptionStatus.CANCELED,
+			);
+			expect((await invoiceRow(seeded.invoiceId))?.status).toBe(
+				InvoiceStatus.UNCOLLECTIBLE,
+			);
+			expect(
+				await events(seeded.subscriptionId, "subscription.canceled"),
+			).toHaveLength(1);
+			expect(await dunningJobsOf(seeded.invoiceId)).toEqual([]);
+		});
+
+		test("with the end action set to UNPAID, the last failed retry marks the subscription UNPAID and its invoice uncollectible", async () => {
+			const seeded = await exhaustRetries("UNPAID");
+
+			expect(await subscriptionStatus(seeded.subscriptionId)).toBe(
+				SubscriptionStatus.UNPAID,
+			);
+			expect((await invoiceRow(seeded.invoiceId))?.status).toBe(
+				InvoiceStatus.UNCOLLECTIBLE,
+			);
+			expect(
+				await events(seeded.subscriptionId, "subscription.canceled"),
+			).toEqual([]);
+		});
+
+		test("with the end action set to PAST_DUE, the last failed retry leaves the subscription PAST_DUE with its invoice OPEN and no further retry", async () => {
+			const seeded = await exhaustRetries("PAST_DUE");
+			const pastDue = endingWith("PAST_DUE");
+
+			expect(await subscriptionStatus(seeded.subscriptionId)).toBe(
+				SubscriptionStatus.PAST_DUE,
+			);
+			const { rows } = await kit.pool.query<{
+				status: string;
+				next_payment_attempt: Date | null;
+			}>("select status, next_payment_attempt from invoices where id = $1", [
+				seeded.invoiceId,
+			]);
+			expect(rows).toEqual([
+				{ status: InvoiceStatus.OPEN, next_payment_attempt: null },
+			]);
+			expect(await dunningJobsOf(seeded.invoiceId)).toEqual([]);
+
+			await enqueueDueSubscriptionDunning(
+				kit.internalAdapter,
+				queues,
+				10,
+				pastDue.dunning,
+			);
+			await runQueuedDunning(seeded.invoiceId, MAX_ATTEMPTS + 1, pastDue);
+
+			expect(await subscriptionStatus(seeded.subscriptionId)).toBe(
+				SubscriptionStatus.PAST_DUE,
+			);
+			expect((await invoiceRow(seeded.invoiceId))?.status).toBe(
+				InvoiceStatus.OPEN,
+			);
+			expect(await autoChargeJobsOf(seeded.invoiceId)).toEqual([]);
 			expect(await intentCount(seeded.invoiceId)).toBe(0);
 		});
 

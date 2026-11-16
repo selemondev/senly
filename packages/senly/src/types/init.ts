@@ -203,6 +203,8 @@ export type SenlyOptions = {
 					offsetsDays: number[];
 					uncollectibleAfterDays: number;
 				};
+				/** What happens after the last retry fails: `UNPAID` marks the subscription UNPAID, `CANCEL` cancels it and marks its open invoice uncollectible, `PAST_DUE` leaves it PAST_DUE with no further retries; defaults to `UNPAID`. */
+				endAction?: "UNPAID" | "CANCEL" | "PAST_DUE";
 		  }
 		| undefined;
 
