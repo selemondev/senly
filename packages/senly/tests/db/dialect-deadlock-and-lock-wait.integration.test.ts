@@ -4,6 +4,7 @@ import { generateSQL, generateTriggers } from "@senly/schema/engine";
 import { Product } from "@senly/shared";
 import { createPool } from "mysql2/promise";
 import type { Pool as MySqlPoolHandle } from "mysql2/promise";
+import { Pool as PgPool } from "pg";
 import { uuidv7 } from "uuidv7";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -13,7 +14,7 @@ import { drizzleAdapter } from "@/core/db/adapters/drizzle-adapter/adapter";
 import { createInternalAdapter } from "@/core/db/adapters/internal-adapter";
 import { getAdapterOperations } from "@/core/db/hooks";
 import type { MySqlPool } from "@/core/db/runtime";
-import { createMySqlRuntime } from "@/core/db/runtime";
+import { createMySqlRuntime, createPostgresRuntime } from "@/core/db/runtime";
 import { senlySchema } from "@/core/db/schema";
 import { stripPrefix } from "@/core/db/utils";
 import { productCreateRequestSchema } from "@/core/schemas";
@@ -70,6 +71,8 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 		let mysql: MySQLHarness;
 		let shortWaitPool: MySqlPoolHandle;
 		let shortWait: Backend;
+		let pgShortWaitPool: PgPool;
+		let pgShortWait: Backend;
 		const backends = {} as Record<DialectName, Backend>;
 
 		beforeAll(async () => {
@@ -107,11 +110,26 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 				connection.query("set session innodb_lock_wait_timeout = 1");
 			});
 			shortWait = await bind(shortWaitPool);
+			pgShortWaitPool = new PgPool({
+				connectionString: pg.connectionString,
+				max: 5,
+				options: "-c lock_timeout=1000",
+			});
+			const pgAdapter = drizzleAdapter(
+				await createPostgresRuntime(pgShortWaitPool, {
+					portableSchema: senlySchema,
+				}),
+			)(options) as DBAdapter<SenlyOptions>;
+			pgShortWait = {
+				adapter: pgAdapter,
+				internal: createInternalAdapter(pgAdapter),
+			};
 		}, 600_000);
 
 		afterAll(async () => {
 			await Promise.allSettled([
 				shortWaitPool?.end(),
+				pgShortWaitPool?.end(),
 				pg?.teardown(),
 				mysql?.teardown(),
 			]);
@@ -432,6 +450,59 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 				await holder.query("rollback").catch(() => undefined);
 				holder.release();
 			}
+		}, 60_000);
+		it("pg: a lock timeout (55P03) rolls the whole transaction back, is not retried, and answers 503 DATABASE_LOCK_CONFLICT", async () => {
+			const { adapter, internal } = pgShortWait;
+			const [a] = await seedCustomers(internal, 1);
+			if (!a) throw new Error("customer was not seeded");
+			const tag = uuidv7();
+			const ops = getAdapterOperations(adapter);
+			const holder = await pg.pool.connect();
+			let attempts = 0;
+			try {
+				await holder.query("begin");
+				await holder.query(
+					"update customers set last_name = 'holder' where id = $1",
+					[a],
+				);
+
+				const error = await runWithTransaction(adapter, async () => {
+					attempts += 1;
+					await internal.createProduct(
+						productCreateRequestSchema.parse({
+							name: `half-written-${tag}`,
+							type: Product.SERVICE,
+						}),
+					);
+					await ops.update("customers", [{ field: "id", value: a }], {
+						first_name: "waited",
+					});
+				}).then(
+					() => null,
+					(thrown: unknown) => thrown,
+				);
+
+				expect(codesOf(error)).toContain("55P03");
+				expect(attempts).toBe(1);
+				const response = errorResponse(error, "pg-lock-timeout");
+				expect(response.status).toBe(503);
+				expect(response.body.error.code).toBe("DATABASE_LOCK_CONFLICT");
+				expect(response.headers?.["Retry-After"]).toBe("5");
+			} finally {
+				await holder.query("rollback").catch(() => undefined);
+				holder.release();
+			}
+			const customer = await adapter.findOne({
+				model: "customers",
+				where: [{ field: "id", value: a }],
+			});
+			expect(customer?.first_name).toBe("Njeri");
+			expect(
+				await adapter.count({
+					model: "products",
+					where: [{ field: "name", value: `half-written-${tag}` }],
+				}),
+			).toBe(0);
 		}, 60_000);
 	},
 );
