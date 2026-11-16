@@ -274,6 +274,9 @@ const WEBHOOK_SECRET_UNREADABLE_ERROR =
 
 const WEBHOOK_ENDPOINT_INACTIVE_ERROR =
 	"Webhook endpoint disabled before delivery";
+
+const WEBHOOK_LAST_ATTEMPT_UNFINISHED_ERROR =
+	"The worker stopped during the last attempt before its result was saved";
 const PAYMENT_STATUS_POLL_STALE_MS = 5 * 60_000;
 
 const STALE_PROCESSING_WEBHOOK_MS = 10 * 60_000;
@@ -382,6 +385,29 @@ export const reconcileWebhookDeliveries = async (
 
 	await Promise.all(
 		stale.map(async (delivery) => {
+			if (delivery.attempts >= MAX_WEBHOOK_ATTEMPTS) {
+				const failed =
+					await internalAdapter.updateWebhookDeliveryStatusIfCurrent(
+						delivery.id,
+						RECOVER_STALE_SOURCES,
+						{
+							status: transitionWebhookDelivery(WebHookStatus.PROCESSING, {
+								type: "JOB_FAILED",
+								attemptsExhausted: true,
+							}),
+							error: WEBHOOK_LAST_ATTEMPT_UNFINISHED_ERROR,
+							next_retry_at: null,
+						},
+						delivery.attempts,
+					);
+				if (failed) {
+					await internalAdapter.updateEventDelivery(
+						stripPrefix(failed.event_id),
+						{ last_delivery_status: "FAILED" },
+					);
+				}
+				return;
+			}
 			const reclaimed =
 				await internalAdapter.updateWebhookDeliveryStatusIfCurrent(
 					delivery.id,
