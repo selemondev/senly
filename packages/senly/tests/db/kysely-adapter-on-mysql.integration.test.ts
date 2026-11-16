@@ -156,6 +156,15 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 					type: "mysql",
 				}),
 			],
+			[
+				"a Kysely instance on a MySQL dialect declared as postgres",
+				() => ({
+					db: new Kysely<Record<string, never>>({
+						dialect: new MysqlDialect({ pool: callbackPool }),
+					}),
+					type: "postgres",
+				}),
+			],
 		])(
 			"refuses %s at startup with a message naming Kysely and MySQL",
 			async (_name, database) => {
