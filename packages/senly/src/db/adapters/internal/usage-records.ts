@@ -103,8 +103,24 @@ export const createUsageRecordsMethods = (
 						? now()
 						: new Date(record.recorded_at * 1000);
 				if (subscription && recordedAt < openUsageBoundary(subscription)) {
+					const subscriptionId = addPrefix("subscriptions", subscription.id);
+					const [first] = await findMany(
+						"invoices",
+						[
+							{ field: "subscription_id", value: subscription.id },
+							{ field: "period_start", value: null, operator: "ne" },
+						],
+						{ limit: 1, sortBy: { field: "period_start", direction: "asc" } },
+					);
+					const firstPeriodStart =
+						first?.period_start &&
+						first.period_start < subscription.current_period_start
+							? first.period_start
+							: subscription.current_period_start;
 					throw new ApiError(
-						`recorded_at ${recordedAt.toISOString()} falls before the open billing period of subscription ${addPrefix("subscriptions", subscription.id)}, which is already invoiced`,
+						recordedAt < firstPeriodStart
+							? `recorded_at ${recordedAt.toISOString()} falls before the first billing period of subscription ${subscriptionId}, which starts at ${firstPeriodStart.toISOString()}`
+							: `recorded_at ${recordedAt.toISOString()} falls before the open billing period of subscription ${subscriptionId}, which is already invoiced`,
 						"RECORDED_AT_IN_INVOICED_PERIOD",
 						400,
 					);
