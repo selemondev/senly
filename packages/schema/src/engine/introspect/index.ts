@@ -77,9 +77,7 @@ export interface IntrospectInput {
 }
 
 /** Reads the connection's current schema: base tables with their columns, indexes, constraints and triggers. */
-export const introspect = async (
-	input: IntrospectInput,
-): Promise<LiveSchema> =>
+export const introspect = async (input: IntrospectInput): Promise<LiveSchema> =>
 	input.dialect === "postgres"
 		? introspectPostgres(input.query)
 		: introspectMysql(input.query);
