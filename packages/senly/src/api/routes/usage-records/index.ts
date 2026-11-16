@@ -31,6 +31,7 @@ import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { realClock, runWithClock } from "@/core/context/clock";
 import { stripPrefix } from "@/core/db/utils";
 import { stableStringify, violatesConstraint } from "@/core/idempotency";
+import { USAGE_MAX_FUTURE_MS } from "@/core/metering/usage-time";
 import type {
 	UsageRecordCreateRequest,
 	UsageRecordListRequest,
@@ -242,7 +243,7 @@ export const createUsageRecord = (rateLimiter: RateLimiters) =>
 											type: "integer",
 											description:
 												"Unix timestamp of when the usage occurred. Defaults to the current time. " +
-												"Must not be in the future or before the subscription's open billing period.",
+												"Must be at most 5 minutes after the current time and not before the subscription's open billing period.",
 										},
 										idempotency_key: {
 											type: "string",
@@ -447,10 +448,11 @@ export const createUsageRecord = (rateLimiter: RateLimiters) =>
 
 						if (
 							recorded_at !== undefined &&
-							recorded_at > getCurrentUnixTimestamp() + 60
+							recorded_at >
+								getCurrentUnixTimestamp() + USAGE_MAX_FUTURE_MS / 1000
 						) {
 							throw new ApiError(
-								"recorded_at cannot be in the future",
+								"recorded_at is more than 5 minutes after the current time",
 								"RECORDED_AT_IN_FUTURE",
 								400,
 							);

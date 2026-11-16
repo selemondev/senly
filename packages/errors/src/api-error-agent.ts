@@ -1055,7 +1055,7 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 	),
 	RECORDED_AT_IN_FUTURE: invalidValue(
 		"recorded_at",
-		"the time the usage happened, no later than now",
+		"the time the usage happened, at most 5 minutes after the server's current time",
 	),
 	RECORDED_AT_IN_INVOICED_PERIOD: refusal(
 		"Record usage inside the subscription's open billing period; bill usage from an invoiced period as an invoice item with POST /invoice_line_items.",

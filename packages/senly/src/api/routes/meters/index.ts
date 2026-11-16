@@ -15,6 +15,7 @@ import {
 import { now, runWithClock } from "@/core/context/clock";
 import { addPrefix, stripPrefix } from "@/core/db/utils";
 import { stableStringify } from "@/core/idempotency";
+import { USAGE_MAX_FUTURE_MS } from "@/core/metering/usage-time";
 import { enqueueMeterUsageRebuild } from "@/core/queue/queues/jobs";
 import type {
 	MeterCreate,
@@ -55,7 +56,6 @@ import {
 import { createPaymentEndpoint } from "../..";
 import { resolveCustomerClock } from "../customer-clock";
 
-const METER_EVENT_MAX_FUTURE_MS = 5 * 60 * 1000;
 const METER_EVENT_MAX_AGE_MS = 35 * 24 * 60 * 60 * 1000;
 
 const use = (rateLimiter: RateLimiters, limiter: keyof RateLimiters) => [
@@ -141,7 +141,7 @@ const recordMeterEvent = async (
 		const current = now();
 		const timestamp = body.timestamp ?? current;
 		const offset = timestamp.getTime() - current.getTime();
-		if (offset > METER_EVENT_MAX_FUTURE_MS) {
+		if (offset > USAGE_MAX_FUTURE_MS) {
 			throw new ApiError(
 				`Event timestamp ${timestamp.toISOString()} is more than 5 minutes after the current time ${current.toISOString()}`,
 				"TIMESTAMP_IN_FUTURE",
