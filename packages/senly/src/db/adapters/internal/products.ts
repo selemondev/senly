@@ -419,6 +419,8 @@ export const createProductsMethods = (
 				transform_quantity_divide_by:
 					price.transform_quantity?.divide_by ?? null,
 				transform_quantity_round: price.transform_quantity?.round ?? null,
+				billing_threshold_amount_gte:
+					price.billing_thresholds?.amount_gte ?? null,
 				metadata: price.metadata ?? {},
 				...timestamps,
 			});

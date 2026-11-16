@@ -310,6 +310,8 @@ export const createSubscriptionsMethods = (
 					cancel_at: subscription.cancel_at_period_end ? periodEnd : null,
 					collection_method: subscription.collection_method as CollectionMethod,
 					days_until_due: subscription.days_until_due ?? null,
+					billing_threshold_amount_gte:
+						subscription.billing_thresholds?.amount_gte ?? null,
 					trial_missing_payment_method:
 						(subscription.trial_settings?.end_behavior
 							.missing_payment_method as TrialMissingPaymentMethod) ??
