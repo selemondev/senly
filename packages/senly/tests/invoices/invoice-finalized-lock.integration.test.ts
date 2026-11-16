@@ -268,4 +268,32 @@ describeLive("a finalized invoice stays as it was (PostgreSQL)", () => {
 		}).toEqual({ statuses: [201, 422], invoices: 1 });
 		expect(JSON.stringify(second.json)).toContain("IDEMPOTENCY_KEY_REUSE");
 	}, 120_000);
+
+	it("an invoice create key reused for another customer returns 422 IDEMPOTENCY_KEY_REUSE", async () => {
+		const first = await newCustomer();
+		const second = await newCustomer();
+		const key = crypto.randomUUID();
+		const body = { collection_method: "SEND_INVOICE", days_until_due: 7 };
+		const created = await app.request<Invoice>(
+			"POST",
+			"/invoices",
+			{ ...body, customer_id: first.id },
+			key,
+		);
+		const reused = await app.request<ApiFailure>(
+			"POST",
+			"/invoices",
+			{ ...body, customer_id: second.id },
+			key,
+		);
+
+		const listed = await app.request<{ data: Invoice[] }>(
+			"GET",
+			`/invoices?customer_id=${second.id}&limit=100`,
+		);
+		expect({
+			statuses: [created.status, reused.status],
+			secondCustomerInvoices: listed.json.data.length,
+		}).toEqual({ statuses: [201, 422], secondCustomerInvoices: 0 });
+	}, 120_000);
 });

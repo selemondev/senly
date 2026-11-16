@@ -415,7 +415,7 @@ export const createInvoice = (rateLimiter: RateLimiters) =>
 
 			try {
 				const idempotencyRequest = readIdempotencyKey(ctx)
-					? { scope: `invoice.create:${customer_id}`, request: ctx.body }
+					? { scope: "invoice.create", request: ctx.body }
 					: null;
 				if (idempotencyRequest) {
 					const replay = await findIdempotencyReplayForRoute<InvoiceResponse>(
