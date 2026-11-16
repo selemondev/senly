@@ -440,6 +440,7 @@ export const createSubscriptionScheduleMethods = (
 					};
 				}),
 				reference,
+				new Set(existing.map((item) => item.price_id)),
 			);
 			if (problem) {
 				return fail(row, { code: problem.code, message: problem.message });

@@ -322,6 +322,28 @@ describe.skipIf(unavailable !== null)(
 			expect(invoices[1]).toMatchObject({ total: 750_000 });
 		}, 240_000);
 
+		it("accepts a seat change from 3 to 5 on the archived Pro price scheduled for period end, completes the schedule and renews at KES 7,500", async () => {
+			const pro = await price(PRO);
+			const setup = await customerOnClock("2030-01-01T00:00:00Z");
+			const subscription = await subscribe(setup, [
+				{ price_id: pro.id, quantity: 3 },
+			]);
+			await advance(setup.clock.id, "2030-01-10T00:00:00Z");
+			await archive(pro.id);
+
+			const pending = await scheduleChange(subscription.id, pro.id, 5);
+
+			await advance(setup.clock.id, "2030-02-01T01:00:00Z");
+			const invoices = await renewalInvoices(subscription.id, 2);
+			expect(invoices[1]).toMatchObject({ total: 750_000 });
+			expect((await schedule(pending.id)).status).toBe("COMPLETED");
+			expect(
+				(await getSubscription(subscription.id)).items.map(
+					(item) => item.quantity,
+				),
+			).toEqual([5]);
+		}, 240_000);
+
 		it("refuses a plan change, an added item, an item price swap, a schedule, a checkout session, a payment link, a payment link visit and an invoice item on an archived price with 400 PRICE_NOT_ACTIVE", async () => {
 			const basic = await price(BASIC);
 			const pro = await price(PRO);
