@@ -334,6 +334,19 @@ export const createPrice = (rateLimiter: RateLimiters) =>
 											},
 											required: ["divide_by"],
 										},
+										billing_thresholds: {
+											type: "object",
+											required: ["amount_gte"],
+											properties: {
+												amount_gte: {
+													type: "integer",
+													minimum: 1,
+													maximum: 2147483647,
+												},
+											},
+											description:
+												"Finalizes an interim invoice for a subscription on this METERED price when the unbilled usage amount in the current period reaches amount_gte.",
+										},
 										metadata: {
 											type: "object",
 											additionalProperties: {

@@ -29,10 +29,13 @@ const RENEWAL = new Date("2030-02-01T01:00:01Z");
 
 type ErrorBody = { error: { code: string; type: string; message: string } };
 type MeterEvent = { id: string };
+type Thresholds = { amount_gte: number } | null;
 type Subscription = {
 	id: string;
 	items: { id: string; price: { id: string } }[];
+	billing_thresholds: Thresholds;
 };
+type MeteredPrice = { id: string; billing_thresholds: Thresholds };
 type InvoiceRow = {
 	id: string;
 	billing_reason: string;
@@ -101,6 +104,7 @@ describe.skipIf(unavailable !== null)(
 				status?: "PAST_DUE" | "UNPAID";
 				perUnit?: number;
 				volume?: boolean;
+				thresholdAt?: "subscription" | "price";
 			} = {},
 		) => {
 			const clock = await app.clock(
@@ -130,9 +134,10 @@ describe.skipIf(unavailable !== null)(
 				billing_interval: BillingInterval.MONTH,
 				billing_interval_count: 1,
 			};
-			let metered: { id: string };
+			const threshold = { amount_gte: options.threshold ?? 50_000 };
+			let metered: MeteredPrice;
 			if (options.volume) {
-				metered = await created<{ id: string }>("/prices", {
+				metered = await created<MeteredPrice>("/prices", {
 					...meteredBody,
 					pricing_model: Model.VOLUME,
 				});
@@ -143,10 +148,13 @@ describe.skipIf(unavailable !== null)(
 					],
 				});
 			} else {
-				metered = await created<{ id: string }>("/prices", {
+				metered = await created<MeteredPrice>("/prices", {
 					...meteredBody,
 					pricing_model: Model.PER_UNIT,
 					unit_amount: options.perUnit ?? 5,
+					...(options.thresholdAt === "price" && {
+						billing_thresholds: threshold,
+					}),
 				});
 			}
 			const pro = await proPrice();
@@ -168,6 +176,9 @@ describe.skipIf(unavailable !== null)(
 					: CollectionMethod.SEND_INVOICE,
 				...(options.status ? {} : { days_until_due: 30 }),
 				...(options.trialDays ? { trial_period_days: options.trialDays } : {}),
+				...(options.thresholdAt === "subscription" && {
+					billing_thresholds: threshold,
+				}),
 			});
 			if (!options.trialDays) {
 				await app.database.pool.query(
@@ -175,12 +186,14 @@ describe.skipIf(unavailable !== null)(
 					[stripPrefix(subscription.id), "ACTIVE"],
 				);
 			}
-			const patched = await app.request<ErrorBody>(
-				"PUT",
-				`/subscriptions/${subscription.id}`,
-				{ billing_thresholds: { amount_gte: options.threshold ?? 50_000 } },
-			);
-			if (!options.volume) {
+			const patched = options.thresholdAt
+				? null
+				: await app.request<ErrorBody>(
+						"PUT",
+						`/subscriptions/${subscription.id}`,
+						{ billing_thresholds: threshold },
+					);
+			if (patched && !options.volume) {
 				expect(patched.status, JSON.stringify(patched.json)).toBe(200);
 			}
 			if (options.status) {
@@ -480,6 +493,41 @@ describe.skipIf(unavailable !== null)(
 
 			expect(await thresholdInvoices(scenario)).toHaveLength(0);
 		}, 240_000);
+
+		it.for(["subscription", "price"] as const)(
+			"a %s created with a KES 500 threshold stores and returns it, and 120 calls make one threshold invoice of KES 600",
+			async (thresholdAt) => {
+				const scenario = await setup({ threshold: 500, thresholdAt });
+				const [table, id, returned] =
+					thresholdAt === "subscription"
+						? [
+								"subscriptions",
+								scenario.subscription.id,
+								scenario.subscription.billing_thresholds,
+							]
+						: [
+								"prices",
+								scenario.metered.id,
+								scenario.metered.billing_thresholds,
+							];
+				const { rows } = await app.database.pool.query<{
+					amount_gte: number | null;
+				}>(
+					`select billing_threshold_amount_gte as amount_gte from ${table} where id = $1`,
+					[stripPrefix(id)],
+				);
+
+				await accepted(scenario, 120);
+				await waitThresholdInvoices(scenario, 1);
+				await thresholdJobsDone(scenario);
+
+				expect(returned).toEqual({ amount_gte: 500 });
+				expect(rows[0]?.amount_gte).toBe(500);
+				const early = await thresholdInvoices(scenario);
+				expect(early.map((invoice) => invoice.total)).toEqual([600]);
+			},
+			240_000,
+		);
 
 		it.fails("a PAST_DUE subscription that crosses the threshold gets one threshold invoice of KES 50,000 and one prompt, an UNPAID one gets one DRAFT invoice and no prompt", async () => {
 			const promptsFor = async (invoiceId: string) => {
