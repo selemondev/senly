@@ -249,9 +249,19 @@ import type {
 	WebhookEndpointSecret,
 	WebhookEndpointSecretRotation,
 } from "../../../src/lanes/domain/contract";
+import {
+	relatedPageSchemaFor,
+	relatedPath,
+} from "../../../src/lanes/domain/related/contract";
+import type {
+	RelatedKey,
+	RelatedPage,
+} from "../../../src/lanes/domain/related/contract";
 import { ConnectorError, readConnectorBody } from "./connector";
 import type { ConnectorClient } from "./connector";
 import type { Pairing } from "./pairing";
+import { encodeRelatedWireQuery } from "./related-table-state";
+import type { RelatedWireQuery } from "./related-table-state";
 
 export class DomainLaneError extends Error {
 	readonly code: DomainErrorCode;
@@ -651,6 +661,12 @@ export type DomainClient = {
 		signal?: AbortSignal,
 	): Promise<TestClockSummary>;
 	deleteTestClock(id: string, signal?: AbortSignal): Promise<TestClockDeleted>;
+	fetchRelated<K extends RelatedKey>(
+		key: K,
+		parentId: string,
+		query: RelatedWireQuery,
+		signal?: AbortSignal,
+	): Promise<RelatedPage<K>>;
 };
 
 export const createDomainClient = (
@@ -1480,5 +1496,14 @@ export const createDomainClient = (
 			request(testClockPath(id), testClockDeletedSchema, signal, {
 				method: "DELETE",
 			}),
+		fetchRelated: (key, parentId, query, signal) =>
+			request(
+				`${relatedPath(key, parentId)}?${encodeRelatedWireQuery(query)}`,
+				// SAFETY: relatedPageSchemaFor(key) parses exactly the row schema registered for key.
+				relatedPageSchemaFor(key) as unknown as z.ZodType<
+					RelatedPage<typeof key>
+				>,
+				signal,
+			),
 	};
 };
