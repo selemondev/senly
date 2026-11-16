@@ -308,7 +308,7 @@ describe.skipIf(skip !== null)(
 			});
 		};
 
-		it.fails("a manual grant that expired 1 minute ago is missing from customer state before any job runs", async () => {
+		it("a manual grant that expired 1 minute ago is missing from customer state before any job runs", async () => {
 			const customer = await newCustomerWithoutClock();
 			const grant = await created<Resource>("/benefit_grants", {
 				benefit_id: benefits["basic-access"]!.id,
