@@ -244,6 +244,7 @@ import { withDuplicateWorkGuard } from "@/core/redis";
 import type {
 	BenefitGrantResponse,
 	BenefitResponse,
+	CustomerResponse,
 	EventResponse,
 	InvoiceResponse,
 	PaymentIntentResponse,
@@ -689,6 +690,25 @@ const requireCustomer = async (
 	}
 
 	return customer;
+};
+
+const findChargePhone = async (
+	internalAdapter: InternalAdapter,
+	invoice: InvoiceResponse,
+	customer: CustomerResponse,
+) => {
+	const ownMethodId = invoice.subscription_id
+		? ((await internalAdapter.findSubscriptionById(invoice.subscription_id))
+				?.payment_method_id ?? null)
+		: invoice.payment_method_id;
+	for (const methodId of [ownMethodId, customer.default_payment_method]) {
+		if (!methodId) continue;
+		const method = await internalAdapter.findPaymentMethodById(methodId);
+		if (method && method.customer_id === customer.id) {
+			return method.phone_number;
+		}
+	}
+	return null;
 };
 
 const isCollectionSuspended = async (
@@ -4912,30 +4932,6 @@ const autoChargeInvoice = async (
 		return;
 	}
 
-	const customer = await requireCustomer(internalAdapter, invoice.customer_id);
-	if (!customer.phone_number) {
-		context.logger.warn("Auto-charge refused: customer has no phone number", {
-			code: "NO_PAYMENT_METHOD",
-			invoice_id: invoice.id,
-			customer_id: invoice.customer_id,
-		});
-		const refusal = await runWithTransaction(
-			adapter,
-			() =>
-				recordInvoiceAutoChargeRefusal(internalAdapter, invoice.id, {
-					apiVersion: context.version,
-					requestId: `job:${job.id}`,
-					error: {
-						code: "NO_PAYMENT_METHOD",
-						message: `Customer ${invoice.customer_id} has no phone number to charge for invoice ${invoice.id}`,
-					},
-					dunning: dunningPolicyOf(context),
-				}),
-			{ requireTransaction: true },
-		);
-		await runInvoicePaymentFailureEffects(context, refusal);
-		return;
-	}
 	const paymentIntentId = data.payment_intent_id ?? invoice.payment_intent_id;
 	let paymentIntent = paymentIntentId
 		? await internalAdapter.findPaymentIntentById(paymentIntentId)
@@ -5035,7 +5031,38 @@ const autoChargeInvoice = async (
 		].includes(paymentIntent.status as PaymentIntentStatus);
 
 	if (shouldCreatePaymentIntent) {
-		const phoneNumber = customer.phone_number;
+		const customer = await requireCustomer(
+			internalAdapter,
+			invoice.customer_id,
+		);
+		const phoneNumber = await findChargePhone(
+			internalAdapter,
+			invoice,
+			customer,
+		);
+		if (!phoneNumber) {
+			context.logger.warn("Auto-charge refused: no payment method to charge", {
+				code: "NO_PAYMENT_METHOD",
+				invoice_id: invoice.id,
+				customer_id: invoice.customer_id,
+			});
+			const refusal = await runWithTransaction(
+				adapter,
+				() =>
+					recordInvoiceAutoChargeRefusal(internalAdapter, invoice.id, {
+						apiVersion: context.version,
+						requestId: `job:${job.id}`,
+						error: {
+							code: "NO_PAYMENT_METHOD",
+							message: `Customer ${invoice.customer_id} has no payment method to charge for invoice ${invoice.id}`,
+						},
+						dunning: dunningPolicyOf(context),
+					}),
+				{ requireTransaction: true },
+			);
+			await runInvoicePaymentFailureEffects(context, refusal);
+			return;
+		}
 		const requestId = `job:${job.id}`;
 		const linked = await atomicStateChange(adapter, internalAdapter, {
 			requireTransaction: true,

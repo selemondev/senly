@@ -263,7 +263,7 @@ describe.skipIf(unavailable !== null)(
 			expect(await invoicesOf(subscription.id)).toEqual([]);
 		}, 240_000);
 
-		it.fails("converts a trial under the cancel setting and prompts for KES 1,500 when a phone is added on 10 Jan", async () => {
+		it("converts a trial under the cancel setting and prompts for KES 1,500 when a phone is added on 10 Jan", async () => {
 			const { clock, customer, subscription, phone } = await startTrial({
 				withPhone: false,
 				cancelWithoutPaymentMethod: true,

@@ -144,6 +144,11 @@ describe.skipIf(skip !== null)(
 				first_name: "Akinyi",
 				phone_number: "+254700000321",
 			});
+			await kit.internalAdapter.createPaymentMethod({
+				customer_id: customer.id,
+				phone_number: "+254700000321",
+				provider: PaymentProviders.DARAJA,
+			});
 			const product = await kit.internalAdapter.createProduct(
 				productCreateRequestSchema.parse({
 					name: "Prompt cap plan",

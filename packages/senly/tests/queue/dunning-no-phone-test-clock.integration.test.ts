@@ -27,7 +27,7 @@ const FEB_1 = new Date("2030-02-01T00:00:00Z");
 type Subscription = { id: string; status: string };
 
 describe.skipIf(skip !== null)(
-	"a customer without a phone number on a test clock (real PostgreSQL + Redis + worker)",
+	"a subscription whose payment method is removed on a test clock (real PostgreSQL + Redis + worker)",
 	() => {
 		let app: TestClockApp;
 
@@ -110,7 +110,13 @@ describe.skipIf(skip !== null)(
 			const callsBefore = app.safaricomCalls().length;
 
 			await app.database.pool.query(
-				"update customers set phone_number = null where id = $1",
+				`update payment_methods
+				    set deleted = true, deleted_at = now(), customer_id = null, is_default = false
+				  where id = $1`,
+				[stripPrefix(method.json.id)],
+			);
+			await app.database.pool.query(
+				"update customers set payment_method_id = null where id = $1",
 				[stripPrefix(customer.id)],
 			);
 
