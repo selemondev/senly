@@ -7587,15 +7587,32 @@ const cancelSubscriptionJob = async (
 		subscription.customer_id,
 	);
 
-	await enqueueEmail(queues, {
-		type: "subscription.canceled",
-		to: customer.email,
-		customer_id: subscription.customer_id,
-		data: {
-			subscription_id: data.subscription_id,
-			reason: data.reason,
-		},
-	});
+	await enqueueEmail(
+		queues,
+		canceledSubscription.status === SubscriptionStatus.CANCELED
+			? {
+					type: "subscription.canceled",
+					to: customer.email,
+					customer_id: subscription.customer_id,
+					data: {
+						subscription_id: data.subscription_id,
+						reason: data.reason,
+					},
+				}
+			: {
+					type: "subscription.cancel_scheduled",
+					to: customer.email,
+					customer_id: subscription.customer_id,
+					data: {
+						subscription_id: data.subscription_id,
+						cancel_at:
+							canceledSubscription.cancel_at ??
+							canceledSubscription.current_period_end,
+						time_zone: canceledSubscription.billing_time_zone,
+						reason: data.reason,
+					},
+				},
+	);
 };
 
 export const enqueueDueIncompleteExpiries = async (

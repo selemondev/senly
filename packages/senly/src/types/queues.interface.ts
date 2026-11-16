@@ -401,6 +401,17 @@ type EmailJobVariant =
 			};
 	  }
 	| {
+			type: "subscription.cancel_scheduled";
+			to: string;
+			customer_id: string;
+			data: {
+				subscription_id: string;
+				cancel_at: number;
+				time_zone: string;
+				reason?: string;
+			};
+	  }
+	| {
 			type: "subscription.canceled";
 			to: string;
 			customer_id: string;

@@ -24,9 +24,11 @@ import {
 import { stripPrefix } from "@/core/db/utils";
 import { createQueues } from "@/core/queue/queues/queue.config";
 import { handleSubscriptionCancel } from "@/core/queue/workers/worker";
+import { buildEmailContent } from "@/core/queue/workers/worker.config";
 import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import type {
+	EmailJobData,
 	InternalQueues,
 	SubscriptionJobData,
 } from "@/core/types/queues.interface";
@@ -261,6 +263,63 @@ describe.skipIf(skip !== null)(
 					metadata: { request_id: "job:cancel-job-test" },
 				},
 			]);
+		});
+
+		const emailsFor = async (subscriptionId: string) =>
+			((await queues.email?.getJobs(["waiting", "delayed"])) ?? []).flatMap(
+				(job) => {
+					// SAFETY: the email queue only carries jobs built by `enqueueEmail` from `EmailJobData`.
+					const email = job.data as EmailJobData;
+					return "subscription_id" in email.data &&
+						email.data.subscription_id === subscriptionId
+						? [email]
+						: [];
+				},
+			);
+
+		test("a period-end cancel emails the end date and sends no canceled email", async () => {
+			const subscription = await seedSubscription(
+				CollectionMethod.SEND_INVOICE,
+			);
+			expect(subscription.status).toBe(SubscriptionStatus.ACTIVE);
+			await kit.pool.query(
+				"update subscriptions set current_period_end = $2 where id = $1",
+				[stripPrefix(subscription.id), new Date("2030-02-01T00:00:00Z")],
+			);
+
+			await runCancel(subscription.id, true);
+
+			const emails = await emailsFor(subscription.id);
+			expect(emails.map((email) => email.type)).toEqual([
+				"subscription.cancel_scheduled",
+			]);
+			const [scheduled] = emails;
+			if (!scheduled) throw new Error("no scheduled-cancel email was queued");
+			expect(scheduled.data).toMatchObject({
+				cancel_at: Date.parse("2030-02-01T00:00:00Z") / 1000,
+				reason: "requested",
+			});
+			const content = buildEmailContent(
+				scheduled.type,
+				scheduled.data,
+				"Africa/Nairobi",
+			);
+			expect(content.subject).toBe("Subscription ends on 1 February 2030");
+			expect(content.text).toBe(
+				"The subscription ends on 1 February 2030. Reason: requested",
+			);
+		});
+
+		test("a cancel now sends the canceled email", async () => {
+			const subscription = await seedSubscription(
+				CollectionMethod.SEND_INVOICE,
+			);
+
+			await runCancel(subscription.id, false);
+
+			expect(
+				(await emailsFor(subscription.id)).map((email) => email.type),
+			).toEqual(["subscription.canceled"]);
 		});
 	},
 );
