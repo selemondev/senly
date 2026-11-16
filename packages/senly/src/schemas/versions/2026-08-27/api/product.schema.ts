@@ -15,7 +15,7 @@ import { publicIdSchema } from "@/core/utils/public-id";
 import { queryBooleanSchema } from "@/core/utils/query-boolean";
 
 import { dunningOverrideSchema } from "./dunning-override.schema";
-import { priceResponseSchema } from "./price.schema";
+import { billingThresholdsSchema, priceResponseSchema } from "./price.schema";
 
 const MetadataSchema = metadataSchema;
 const ColumnIntegerSchema = z.number().int().max(2_147_483_647);
@@ -69,6 +69,7 @@ export const defaultPriceDataSchema = z
 		trial_period_days: ColumnIntegerSchema.min(0).max(730).optional(),
 		usage_aggregation: UsageAggregationSchema.optional(),
 		transform_quantity: TransformQuantitySchema.optional(),
+		billing_thresholds: billingThresholdsSchema.optional(),
 		metadata: MetadataSchema.optional(),
 	})
 	.refine(

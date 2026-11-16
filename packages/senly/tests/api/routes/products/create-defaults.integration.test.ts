@@ -4,7 +4,8 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
 import { createPrice } from "@/core/api/routes/prices/index";
-import { createProduct } from "@/core/api/routes/products/index";
+import { createProduct, updateProduct } from "@/core/api/routes/products/index";
+import { stripPrefix } from "@/core/db/utils";
 import type { PriceResponse, ProductResponse } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
@@ -13,6 +14,8 @@ import {
 	createTestDatabase,
 	integrationUnavailableReason,
 } from "@/test-support/pg-harness";
+
+import { createMeteringKit } from "../../../metering/kit";
 
 const skip = integrationUnavailableReason();
 const passthrough = createPaymentMiddleware(async () => ({}));
@@ -164,6 +167,103 @@ describe.skipIf(skip !== null)(
 					response instanceof Response ? response.status : response.statusCode;
 				expect(status).toBe(400);
 			}
+		});
+
+		describe("default_price_data.billing_thresholds", () => {
+			const send = async (
+				endpoint: unknown,
+				input: Record<string, unknown>,
+			): Promise<{
+				status: number | undefined;
+				json: ProductResponse & { error?: { code: string } };
+			}> => {
+				const response = (await (endpoint as DirectEndpoint)({
+					...input,
+					context,
+					asResponse: true,
+				}).catch((error: unknown) => error)) as
+					| Response
+					| { cause?: { statusCode?: number; errorCode?: string } };
+				return response instanceof Response
+					? { status: response.status, json: await response.json() }
+					: {
+							status: response.cause?.statusCode,
+							json: {
+								error: { code: response.cause?.errorCode ?? "" },
+							} as ProductResponse & { error: { code: string } },
+						};
+			};
+
+			const meteredPriceData = async (pricingModel: string) => {
+				const meter = await createMeteringKit(kit).seedMeter();
+				return {
+					unit_amount: 5,
+					type: "METERED",
+					pricing_model: pricingModel,
+					meter_id: meter.id,
+					usage_aggregation: "SUM",
+					billing_interval: "MONTH",
+					billing_interval_count: 1,
+					billing_thresholds: { amount_gte: 500 },
+				};
+			};
+
+			const storedThreshold = async (priceId: string | undefined) => {
+				const { rows } = await kit.pool.query<{ amount_gte: number | null }>(
+					"select billing_threshold_amount_gte as amount_gte from prices where id = $1",
+					[stripPrefix(priceId ?? "")],
+				);
+				return rows[0]?.amount_gte;
+			};
+
+			test("a product created with a KES 500 threshold on its default price stores and returns it", async () => {
+				const created = await send(createProduct(rateLimiters), {
+					body: {
+						name: `Calls ${randomUUID()}`,
+						default_price_data: await meteredPriceData("PER_UNIT"),
+					},
+				});
+
+				expect(created.status, JSON.stringify(created.json)).toBe(201);
+				expect(created.json.default_price?.billing_thresholds).toEqual({
+					amount_gte: 500,
+				});
+				expect(await storedThreshold(created.json.default_price?.id)).toBe(500);
+			});
+
+			test("a product updated with a KES 500 threshold on a new default price stores and returns it", async () => {
+				const product = await post<ProductResponse>(
+					createProduct(rateLimiters),
+					{
+						name: `Calls ${randomUUID()}`,
+					},
+				);
+
+				const updated = await send(updateProduct(rateLimiters), {
+					params: { id: product.id },
+					body: { default_price_data: await meteredPriceData("PER_UNIT") },
+				});
+
+				expect(updated.status, JSON.stringify(updated.json)).toBe(200);
+				expect(updated.json.default_price?.billing_thresholds).toEqual({
+					amount_gte: 500,
+				});
+				expect(await storedThreshold(updated.json.default_price?.id)).toBe(500);
+			});
+
+			test("a threshold on a VOLUME default price is refused with 400 BILLING_THRESHOLDS_NOT_SUPPORTED", async () => {
+				const refused = await send(createProduct(rateLimiters), {
+					body: {
+						name: `Calls ${randomUUID()}`,
+						default_price_data: await meteredPriceData("VOLUME"),
+					},
+				});
+
+				expect(refused.status, JSON.stringify(refused.json)).toBe(400);
+				expect(refused.json.error?.code).toBe(
+					"BILLING_THRESHOLDS_NOT_SUPPORTED",
+				);
+			});
 		});
 	},
 );

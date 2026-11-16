@@ -298,6 +298,19 @@ export const createProduct = (rateLimiter: RateLimiters) =>
 													},
 													required: ["divide_by"],
 												},
+												billing_thresholds: {
+													type: "object",
+													required: ["amount_gte"],
+													properties: {
+														amount_gte: {
+															type: "integer",
+															minimum: 1,
+															maximum: 2147483647,
+														},
+													},
+													description:
+														"Finalizes an interim invoice for a subscription on this METERED price when the unbilled usage amount in the current period reaches amount_gte.",
+												},
 												metadata: {
 													type: "object",
 													additionalProperties: { type: "string" },
@@ -343,6 +356,7 @@ export const createProduct = (rateLimiter: RateLimiters) =>
 											"INVALID_JSON",
 											"USAGE_AGGREGATION_NEEDS_METER",
 											"INVALID_DUNNING_OVERRIDE",
+											"BILLING_THRESHOLDS_NOT_SUPPORTED",
 										],
 										{ includeParam: true },
 									),
@@ -687,6 +701,19 @@ export const updateProduct = (rateLimiter: RateLimiters) =>
 													},
 													required: ["divide_by"],
 												},
+												billing_thresholds: {
+													type: "object",
+													required: ["amount_gte"],
+													properties: {
+														amount_gte: {
+															type: "integer",
+															minimum: 1,
+															maximum: 2147483647,
+														},
+													},
+													description:
+														"Finalizes an interim invoice for a subscription on this METERED price when the unbilled usage amount in the current period reaches amount_gte.",
+												},
 												metadata: {
 													type: "object",
 													additionalProperties: { type: "string" },
@@ -729,6 +756,7 @@ export const updateProduct = (rateLimiter: RateLimiters) =>
 											"INVALID_JSON",
 											"USAGE_AGGREGATION_NEEDS_METER",
 											"INVALID_DUNNING_OVERRIDE",
+											"BILLING_THRESHOLDS_NOT_SUPPORTED",
 										],
 										{ includeParam: true },
 									),

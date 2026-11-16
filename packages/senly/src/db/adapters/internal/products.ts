@@ -111,6 +111,16 @@ export const createProductsMethods = (
 						product.default_price_data.usage_aggregation,
 						"default_price_data.usage_aggregation",
 					);
+					if (product.default_price_data.billing_thresholds) {
+						await billingThresholds.refuseUnsupportedPrice(
+							{
+								type: product.default_price_data.type,
+								model: product.default_price_data.pricing_model,
+								meter_id: product.default_price_data.meter_id ?? null,
+							},
+							"default_price_data",
+						);
+					}
 					const createdPrice = await create("prices", {
 						product_id: createProduct.id,
 						meter_id: product.default_price_data.meter_id ?? null,
@@ -130,6 +140,8 @@ export const createProductsMethods = (
 							product.default_price_data.transform_quantity?.divide_by ?? null,
 						transform_quantity_round:
 							product.default_price_data.transform_quantity?.round ?? null,
+						billing_threshold_amount_gte:
+							product.default_price_data.billing_thresholds?.amount_gte ?? null,
 						active: true,
 						metadata: product.default_price_data.metadata ?? {},
 						...priceTimestamps,
@@ -237,6 +249,16 @@ export const createProductsMethods = (
 						data.default_price_data.usage_aggregation,
 						"default_price_data.usage_aggregation",
 					);
+					if (data.default_price_data.billing_thresholds) {
+						await billingThresholds.refuseUnsupportedPrice(
+							{
+								type: data.default_price_data.type,
+								model: data.default_price_data.pricing_model,
+								meter_id: data.default_price_data.meter_id ?? null,
+							},
+							"default_price_data",
+						);
+					}
 					const createdPrice = await create("prices", {
 						product_id: productId,
 						meter_id: data.default_price_data.meter_id ?? null,
@@ -256,6 +278,8 @@ export const createProductsMethods = (
 							data.default_price_data.transform_quantity?.divide_by ?? null,
 						transform_quantity_round:
 							data.default_price_data.transform_quantity?.round ?? null,
+						billing_threshold_amount_gte:
+							data.default_price_data.billing_thresholds?.amount_gte ?? null,
 						active: true,
 						metadata: data.default_price_data.metadata ?? {},
 						...priceTimestamps,
