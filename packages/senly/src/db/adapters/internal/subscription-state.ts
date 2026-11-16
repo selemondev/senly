@@ -82,6 +82,7 @@ export const createSubscriptionStateMethods = (
 		internalAdapter,
 		netPaidOnInvoice,
 		prorateSubscriptionItems,
+		prorationCreditOnInvoice,
 		recordProrationRedemption,
 		refundUnusedPeriod,
 		roundInvoiceToWholeShilling,
@@ -174,7 +175,9 @@ export const createSubscriptionStateMethods = (
 						: []),
 					...periodInvoices.prorations,
 				]) {
-					paidForPeriod += await netPaidOnInvoice(invoice);
+					paidForPeriod +=
+						(await netPaidOnInvoice(invoice)) +
+						(await prorationCreditOnInvoice(invoice));
 				}
 			}
 			if (
