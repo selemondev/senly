@@ -423,6 +423,49 @@ describe.skipIf(unavailable !== null)(
 			expect(after).toMatchObject({ status: "ACTIVE", ended_at: null });
 		}, 240_000);
 
+		it("an undo saved between the period-end job's read and its lock renews with one KES 1,500 invoice and sends no cancel event", async () => {
+			const { after } = await racedUndo();
+
+			const invoices = await app.waitFor(
+				() => invoicesFor(after.id),
+				(rows) => rows.length >= 2,
+			);
+			expect(invoices).toHaveLength(2);
+			expect(
+				invoices
+					.filter((row) => row.period.start === unix("2030-02-01T00:00:00Z"))
+					.map((row) => row.total),
+			).toEqual([PRO]);
+			expect(await canceledEventsFor(after.id)).toHaveLength(0);
+		}, 240_000);
+
+		it("schedule, undo and schedule again send three subscription.updated events and no cancel event", async () => {
+			const { clock, subscription } = await subscribePro(
+				"schedule undo schedule",
+			);
+			const updatesOf = async () =>
+				(await app.events(EventsEnum.SUBSCRIPTION_UPDATED)).filter(
+					(event) => event.object_id === stripPrefix(subscription.id),
+				);
+			await advanceTo(clock.id, "2030-01-10T00:00:00Z");
+			const before = (await updatesOf()).length;
+
+			await scheduleCancel(subscription.id);
+			expect((await undoCancel(subscription.id)).status).toBe(200);
+			await scheduleCancel(subscription.id);
+
+			const flagAfter = (cancelAtPeriodEnd: boolean) =>
+				expect.objectContaining({
+					subscription: expect.objectContaining({
+						cancel_at_period_end: cancelAtPeriodEnd,
+					}),
+				});
+			expect(
+				(await updatesOf()).slice(before).map((event) => event.data),
+			).toEqual([flagAfter(true), flagAfter(false), flagAfter(true)]);
+			expect(await canceledEventsFor(subscription.id)).toHaveLength(0);
+		}, 240_000);
+
 		it("a cancel at once at 1 Feb 00:00:30, before the renewal runs, ends the subscription at 1 Feb 00:00 with no February invoice", async () => {
 			const { clock, customer, subscription } =
 				await subscribePro("cancel in grace");
