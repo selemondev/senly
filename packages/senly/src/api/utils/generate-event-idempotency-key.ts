@@ -73,3 +73,9 @@ export const generateEventIdempotencyKey = (
 	const nonce = randomBytes(8).toString("hex");
 	return `${eventType}:${canonicalObjectId}:${nonce}`;
 };
+
+export const subscriptionEndedEventIdempotencyKey = (
+	subscriptionId: string,
+	endedAt: number | null,
+): string =>
+	`${EventsEnum.SUBSCRIPTION_CANCELED}:${stripPrefix(subscriptionId)}:ended:${endedAt}`;
