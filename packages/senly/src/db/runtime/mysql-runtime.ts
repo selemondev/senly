@@ -1,3 +1,4 @@
+import { SenlyError } from "@senly/errors";
 import type { SchemaInput } from "@senly/schema/engine";
 
 import { importOptionalPackage } from "../../utils/optional-package";
@@ -17,6 +18,117 @@ export interface MySqlRuntimeOptions {
 	portableSchema?: SchemaIR | SchemaInput;
 }
 
+interface MySqlSessionRow {
+	sql_mode?: string;
+	time_zone?: string;
+}
+
+interface MySqlCoreConnection {
+	query(
+		sql: string,
+		callback: (error: Error | null, rows?: MySqlSessionRow[]) => void,
+	): void;
+	release(): void;
+	stream: { destroy(error: Error): void };
+}
+
+interface MySqlCorePool {
+	config?: { resetOnRelease?: boolean };
+	on(
+		event: "acquire",
+		listener: (connection: MySqlCoreConnection) => void,
+	): void;
+	getConnection(
+		callback: (
+			error: Error | null,
+			connection: MySqlCoreConnection | undefined,
+		) => void,
+	): void;
+}
+
+const MYSQL_SQL_MODES = [
+	"ONLY_FULL_GROUP_BY",
+	"STRICT_ALL_TABLES",
+	"NO_ZERO_IN_DATE",
+	"NO_ZERO_DATE",
+	"ERROR_FOR_DIVISION_BY_ZERO",
+	"NO_ENGINE_SUBSTITUTION",
+];
+const MYSQL_TIME_ZONE = "+00:00";
+// Leaving out NO_BACKSLASH_ESCAPES, which the migration session sets, keeps mysql2's backslash parameter escaping safe at the cost of a second sql_mode list.
+const MYSQL_SESSION_SQL = `set session sql_mode = '${MYSQL_SQL_MODES.join(",")}', session time_zone = '${MYSQL_TIME_ZONE}'`;
+
+const preparedConnections = new WeakSet<MySqlCoreConnection>();
+const preparedPools = new WeakSet<MySqlCorePool>();
+
+const applySession = (connection: MySqlCoreConnection): void => {
+	connection.query(MYSQL_SESSION_SQL, (error) => {
+		if (error) connection.stream.destroy(error);
+	});
+};
+
+const prepareSession = (connection: MySqlCoreConnection): void => {
+	if (preparedConnections.has(connection)) return;
+	preparedConnections.add(connection);
+	applySession(connection);
+};
+
+const readSession = (
+	connection: MySqlCoreConnection,
+): Promise<MySqlSessionRow> => {
+	const { promise, resolve, reject } = Promise.withResolvers<MySqlSessionRow>();
+	connection.query(
+		"select @@session.sql_mode as sql_mode, @@session.time_zone as time_zone",
+		(error, rows) => {
+			if (error) reject(error);
+			else resolve(rows?.[0] ?? {});
+		},
+	);
+	return promise;
+};
+
+const readPoolSession = (pool: MySqlCorePool): Promise<MySqlSessionRow> => {
+	const { promise, resolve, reject } = Promise.withResolvers<MySqlSessionRow>();
+	pool.getConnection((acquireError, connection) => {
+		if (acquireError || !connection) {
+			reject(acquireError ?? new Error("mysql2 returned no connection"));
+			return;
+		}
+		readSession(connection)
+			.then(resolve, reject)
+			.finally(() => connection.release());
+	});
+	return promise;
+};
+
+const refuseSession = (reason: string, cause?: Error): SenlyError =>
+	new SenlyError(
+		`Senly needs strict SQL mode and the UTC time zone on every MySQL connection, and ${reason}. Senly did not start.`,
+		{ cause },
+	);
+
+const verifySession = async (
+	read: () => Promise<MySqlSessionRow>,
+): Promise<void> => {
+	let session: MySqlSessionRow;
+	try {
+		session = await read();
+	} catch (error) {
+		const failure = error instanceof Error ? error : new Error(String(error));
+		throw refuseSession(
+			`reading the session settings back failed: ${failure.message}`,
+			failure,
+		);
+	}
+	const modes = new Set((session.sql_mode ?? "").split(","));
+	const missingModes = MYSQL_SQL_MODES.filter((mode) => !modes.has(mode));
+	if (missingModes.length > 0 || session.time_zone !== MYSQL_TIME_ZONE) {
+		throw refuseSession(
+			`the connection reads back sql_mode '${session.sql_mode ?? ""}' and time_zone '${session.time_zone ?? ""}' after Senly set sql_mode '${MYSQL_SQL_MODES.join(",")}' and time_zone '${MYSQL_TIME_ZONE}'; check that the database server or proxy keeps session variables`,
+		);
+	}
+};
+
 export const createMySqlRuntime = async (
 	pool: MySqlPool,
 	options: MySqlRuntimeOptions = {},
@@ -26,6 +138,31 @@ export const createMySqlRuntime = async (
 		"The MySQL database runtime",
 		() => import("drizzle-orm/mysql2"),
 	);
+	// SAFETY: mysql2 pools and connections are read only through the optional wrapper fields named here.
+	const client = pool as MySqlPool & {
+		pool?: MySqlCorePool;
+		connection?: MySqlCoreConnection;
+	};
+	if (typeof client.getConnection === "function") {
+		// SAFETY: a mysql2/promise pool wraps its callback pool in `pool`; a mysql2 callback pool is that callback pool itself.
+		const corePool = client.pool ?? (pool as unknown as MySqlCorePool);
+		if (corePool.config?.resetOnRelease) {
+			throw refuseSession(
+				"the mysql2 pool option resetOnRelease clears both settings after each query; remove resetOnRelease from createPool",
+			);
+		}
+		if (!preparedPools.has(corePool)) {
+			preparedPools.add(corePool);
+			corePool.on("acquire", prepareSession);
+		}
+		await verifySession(() => readPoolSession(corePool));
+	} else {
+		// SAFETY: a mysql2/promise connection wraps its callback connection in `connection`; a mysql2 callback connection is that connection itself.
+		const connection =
+			client.connection ?? (pool as unknown as MySqlCoreConnection);
+		applySession(connection);
+		await verifySession(() => readSession(connection));
+	}
 	const db = drizzle({ client: pool as never });
 	return createDrizzleRuntime(db, {
 		provider: "mysql",
