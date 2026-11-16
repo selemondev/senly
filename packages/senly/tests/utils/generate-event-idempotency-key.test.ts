@@ -1,7 +1,10 @@
 import { EventsEnum } from "@senly/shared";
 import { describe, expect, it } from "vitest";
 
-import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
+import {
+	generateEventIdempotencyKey,
+	subscriptionEndedEventIdempotencyKey,
+} from "@/core/api/utils/generate-event-idempotency-key";
 
 describe("generateEventIdempotencyKey", () => {
 	it.each([
@@ -20,6 +23,19 @@ describe("generateEventIdempotencyKey", () => {
 			generateEventIdempotencyKey(EventsEnum.PAYMENT_METHOD_DELETED, "pm_123"),
 		).toBe(
 			generateEventIdempotencyKey(EventsEnum.PAYMENT_METHOD_DELETED, "pm_123"),
+		);
+	});
+});
+
+describe("subscriptionEndedEventIdempotencyKey", () => {
+	it("gives the end of a subscription one key with no random part", () => {
+		expect(
+			subscriptionEndedEventIdempotencyKey(
+				"sub_01a1e563-1178-78d7-aa95-af73558e89cf",
+				1_896_134_400,
+			),
+		).toBe(
+			"subscription.canceled:01a1e563-1178-78d7-aa95-af73558e89cf:ended:1896134400",
 		);
 	});
 });

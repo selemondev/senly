@@ -27,7 +27,10 @@ import type {
 	SenlyRequestEventMeta,
 } from "@/core/api/utils/event-schema";
 import { buildEventData, getErrorMeta } from "@/core/api/utils/event-schema";
-import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
+import {
+	generateEventIdempotencyKey,
+	subscriptionEndedEventIdempotencyKey,
+} from "@/core/api/utils/generate-event-idempotency-key";
 import {
 	dunningOverrideOpenApi,
 	idempotencyKeyParameter,
@@ -2733,9 +2736,9 @@ export const cancelSubscription = (rateLimiter: RateLimiters) =>
 												object_id: id,
 												api_version: ctx.context.version,
 												request_id: ctx.context.requestId,
-												idempotency_key: generateEventIdempotencyKey(
-													EventsEnum.SUBSCRIPTION_CANCELED,
-													`${stripPrefix(id)}:ended:${subscription.ended_at}`,
+												idempotency_key: subscriptionEndedEventIdempotencyKey(
+													id,
+													subscription.ended_at,
 												),
 											}
 										: {

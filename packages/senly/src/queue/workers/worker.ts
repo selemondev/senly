@@ -56,7 +56,10 @@ import {
 } from "@/core/agents/order-state-machine";
 import { emitEvent } from "@/core/api/utils/emit-events";
 import { buildEventData, getErrorMeta } from "@/core/api/utils/event-schema";
-import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
+import {
+	generateEventIdempotencyKey,
+	subscriptionEndedEventIdempotencyKey,
+} from "@/core/api/utils/generate-event-idempotency-key";
 import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { expireMeterCreditWithState } from "@/core/benefits/credit-expiry";
@@ -6040,9 +6043,9 @@ const endScheduledCancellation = async (options: {
 				object_id: subscriptionId,
 				api_version: options.apiVersion,
 				request_id: requestId,
-				idempotency_key: generateEventIdempotencyKey(
-					EventsEnum.SUBSCRIPTION_CANCELED,
-					`${stripPrefix(subscriptionId)}:ended:${sub.ended_at}`,
+				idempotency_key: subscriptionEndedEventIdempotencyKey(
+					subscriptionId,
+					sub.ended_at,
 				),
 			}),
 		},
@@ -7504,9 +7507,9 @@ const cancelSubscriptionJob = async (
 							object_id: data.subscription_id,
 							api_version: apiVersion,
 							request_id: requestId,
-							idempotency_key: generateEventIdempotencyKey(
-								EventsEnum.SUBSCRIPTION_CANCELED,
-								`${stripPrefix(data.subscription_id)}:ended:${sub.ended_at}`,
+							idempotency_key: subscriptionEndedEventIdempotencyKey(
+								data.subscription_id,
+								sub.ended_at,
 							),
 						}
 					: {
