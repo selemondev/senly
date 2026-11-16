@@ -118,7 +118,7 @@ const effectiveThresholds = (alert: DbUsageAlert): UsageAlertThreshold[] => {
 export const thresholdEventKey = (
 	alert: Pick<
 		UsageAlertResponse,
-		"customer_id" | "meter_id" | "subscription_item_id" | "limit"
+		"id" | "customer_id" | "meter_id" | "subscription_item_id" | "limit"
 	>,
 	periodStart: number,
 	threshold: UsageAlertThreshold,
@@ -126,6 +126,7 @@ export const thresholdEventKey = (
 	[
 		EventsEnum.METER_THRESHOLD_REACHED,
 		stripPrefix(alert.customer_id),
+		stripPrefix(alert.id),
 		stripPrefix(alert.subscription_item_id ?? alert.meter_id ?? ""),
 		periodStart,
 		threshold.type,

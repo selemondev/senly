@@ -132,8 +132,8 @@ const fire = async (
 };
 
 /**
- * Fires `meter.threshold_reached` once per customer, meter or item, period and threshold the
- * target's usage alerts reached, and reports a newly blocked meter as a customer state change.
+ * Fires `meter.threshold_reached` once per usage alert, period and threshold the target's
+ * usage alerts reached, and reports a newly blocked meter as a customer state change.
  * A failure is logged, never thrown: the usage it follows is already stored.
  */
 export const fireUsageAlerts = async (

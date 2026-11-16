@@ -7,6 +7,7 @@ import {
 } from "@/core/schemas";
 
 const alert = {
+	id: "ua_0190a000-0000-7000-8000-000000000003",
 	customer_id: "cus_0190a000-0000-7000-8000-000000000001",
 	meter_id: "mtr_0190a000-0000-7000-8000-000000000002",
 	subscription_item_id: null,
@@ -37,6 +38,19 @@ describe("threshold event key across an alert edit", () => {
 		expect(
 			thresholdEventKey({ ...alert, limit: 12_000 }, 1_700_000_000, threshold),
 		).not.toBe(before);
+	});
+});
+
+describe("threshold event key across alerts", () => {
+	test("two alerts on the same customer, meter and threshold get their own keys", () => {
+		const threshold = { type: "PERCENT", value: 50 } as const;
+		const other = { ...alert, id: "ua_0190a000-0000-7000-8000-000000000004" };
+
+		expect(
+			thresholdEventKey({ ...alert, limit: 10 }, 1_700_000_000, threshold),
+		).not.toBe(
+			thresholdEventKey({ ...other, limit: 10 }, 1_700_000_000, threshold),
+		);
 	});
 });
 
