@@ -59,6 +59,7 @@ describe.skipIf(skip !== null)(
 		let emailSeq = 0;
 		let testSeq = 0;
 		const pushes: Push[] = [];
+		let refusedPhone: string | null = null;
 
 		beforeAll(async () => {
 			app = await createTestClockApp();
@@ -73,6 +74,17 @@ describe.skipIf(skip !== null)(
 								phone: String(payload.PhoneNumber),
 								shillings: Number(payload.Amount),
 							});
+							if (String(payload.PhoneNumber) === refusedPhone) {
+								return {
+									data: null,
+									error: {
+										status: 400,
+										statusText: "Bad Request",
+										errorCode: "400.008.01",
+										errorMessage: "Invalid credentials",
+									},
+								};
+							}
 						}
 						return inner(path, init);
 					};
@@ -95,6 +107,7 @@ describe.skipIf(skip !== null)(
 
 		afterEach(() => {
 			pushes.length = 0;
+			refusedPhone = null;
 		});
 
 		const seedPro = async () => {
@@ -461,6 +474,61 @@ describe.skipIf(skip !== null)(
 				phone: digits(CHANGED_PHONE),
 				shillings: PRO / 100,
 			});
+			expect((await dunningState(subscription.id)).attempt_count).toBe(
+				before.attempt_count + 1,
+			);
+		}, 180_000);
+
+		it("keeps the attempt count and the next retry when the new phone's prompt fails to start on 3 Feb while PAST_DUE", async () => {
+			const clock = await app.clock("new method fails to start", START);
+			const { subscription, customer } = await subscribe(clock.id, {
+				record: RECORD_PHONE,
+				method: METHOD_PHONE,
+			});
+			await payFirstInvoice(subscription.id);
+			pushes.length = 0;
+			await queueOutcomes(clock.id, Array(4).fill("insufficient_funds"));
+			await app.advance(clock.id, new Date("2030-02-01T00:00:01Z"));
+			await app.advance(clock.id, new Date("2030-02-03T00:00:00Z"));
+			expect((await getSubscription(subscription.id)).status).toBe(
+				SubscriptionStatus.PAST_DUE,
+			);
+			const before = await dunningState(subscription.id);
+			refusedPhone = digits(CHANGED_PHONE);
+			const changedId = await createMethod(customer.id, CHANGED_PHONE);
+
+			const updated = await app.request<Subscription>(
+				"PUT",
+				`/subscriptions/${subscription.id}`,
+				{ payment_method_id: changedId },
+			);
+			expect(updated.status, JSON.stringify(updated.json)).toBe(200);
+
+			await app.waitFor(
+				() => dunningState(subscription.id),
+				(state) => state.failedIntents === before.failedIntents + 1,
+				15_000,
+			);
+			expect(await dunningState(subscription.id)).toMatchObject({
+				attempt_count: before.attempt_count,
+				next_payment_attempt: before.next_payment_attempt,
+			});
+			expect((await getSubscription(subscription.id)).status).toBe(
+				SubscriptionStatus.PAST_DUE,
+			);
+			const promptsBefore = pushes.length;
+
+			refusedPhone = null;
+			await app.advance(
+				clock.id,
+				new Date(before.next_payment_attempt!.getTime() + SECOND_MS),
+			);
+			await app.waitFor(
+				async () => pushes.length,
+				(count) => count > promptsBefore,
+				10_000,
+			);
+			expect(pushes[promptsBefore]?.phone).toBe(digits(CHANGED_PHONE));
 			expect((await dunningState(subscription.id)).attempt_count).toBe(
 				before.attempt_count + 1,
 			);
