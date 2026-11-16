@@ -323,6 +323,7 @@ export const createUnavailableApiError = (cause: unknown): ApiError | null => {
 
 const LOCK_CONFLICT_CODES: Partial<Record<string, true>> = {
 	"40P01": true,
+	"55P03": true,
 	ER_LOCK_DEADLOCK: true,
 	ER_LOCK_WAIT_TIMEOUT: true,
 };
@@ -341,7 +342,7 @@ const createLockConflictApiError = (cause: unknown): ApiError | null => {
 		if (typeof record.code === "string" && LOCK_CONFLICT_CODES[record.code]) {
 			return Object.defineProperty(
 				new ApiError(
-					"Another request held a lock on the same rows, and nothing was written. Send the request again in 5 seconds.",
+					"Another request held a lock on the same rows. Send the request again in 5 seconds with the same Idempotency-Key.",
 					"DATABASE_LOCK_CONFLICT",
 					503,
 				),
