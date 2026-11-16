@@ -1,4 +1,5 @@
 import { ApiError, rateLimitGuidance } from "@senly/errors";
+import type { PublicLogger } from "@senly/logger";
 
 import {
 	computeRateLimitRetryAfter,
@@ -16,15 +17,18 @@ export const consumePromotionCodeAttempt = async (input: {
 	sessionId: string;
 	enabled: boolean;
 	requestId: string;
+	logger: Pick<PublicLogger, "logWarning">;
 }): Promise<void> => {
 	if (!input.enabled) return;
 
-	const { admitted, reset } = await store.consume(
+	const consumed = await store.consumeUnlessRedisDown(
 		`promotion-code:${input.sessionId}`,
 		PROMOTION_CODE_ATTEMPT_LIMIT,
 		PROMOTION_CODE_ATTEMPT_WINDOW_SECONDS,
+		input.logger,
 	);
-	if (admitted) return;
+	if (!consumed || consumed.admitted) return;
+	const { reset } = consumed;
 
 	const resetSeconds = Math.ceil(reset / 1000);
 	const retryAfter = computeRateLimitRetryAfter(

@@ -2428,6 +2428,7 @@ export const applyCheckoutSessionDiscountByPublicToken = (
 						sessionId: session.id,
 						enabled: ctx.context.options.rateLimit?.enabled !== false,
 						requestId: ctx.context.requestId,
+						logger: ctx.context.logger,
 					});
 					let discount = await internalAdapter.findDiscountByCode(
 						ctx.body.code,
