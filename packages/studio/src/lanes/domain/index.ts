@@ -232,6 +232,9 @@ import {
 	readTestClockSchedules,
 	upcomingClockEvents,
 } from "./read-clock-schedule";
+import { relatedKeys, decodeRelatedQuery, RELATED } from "./related/contract";
+import type { RelatedKey, RelatedPage, RelatedQuery } from "./related/contract";
+import { readRelated } from "./related/read";
 import {
 	archivePrice,
 	attachBenefitProduct,
@@ -526,13 +529,18 @@ export type DomainLane = {
 		input: unknown,
 	): Promise<TestClockSummary>;
 	deleteTestClock(testClockId: string): Promise<TestClockDeleted>;
+	listRelated<K extends RelatedKey>(
+		key: K,
+		parentId: string,
+		query: RelatedQuery<K>,
+	): Promise<RelatedPage<K>>;
 };
 
 export type DomainRouteResult = { status: number; body: unknown };
 
 export type DomainRoute = {
 	method: "GET" | "POST" | "PUT" | "DELETE";
-	op: DomainOp;
+	op: DomainOp | `related.${RelatedKey}`;
 	path: string;
 	handle(url: URL, body?: unknown): Promise<DomainRouteResult>;
 };
@@ -1172,6 +1180,8 @@ export const createDomainLane = (input: {
 			advanceTestClock(callables(), testClockId, payload),
 		deleteTestClock: async (testClockId) =>
 			deleteTestClock(callables(), testClockId),
+		listRelated: (key, parentId, query) =>
+			run((ctx) => readRelated(ctx, key, parentId, query, now())),
 	};
 };
 
@@ -1350,6 +1360,36 @@ const byNested = (
 		);
 	}
 	return answer(() => read(ids.parentId, ids.childId));
+};
+
+const relatedRoute = (lane: DomainLane, key: RelatedKey): DomainRoute => {
+	const { parent, segment } = RELATED[key];
+	const base = `${DOMAIN_LANE_BASE}/${parent}`;
+	return {
+		method: "GET",
+		op: `related.${key}`,
+		path: `${base}/${ID_SEGMENT}/${segment}`,
+		handle: (url) => {
+			const decoded = decodeRelatedQuery(key, url.searchParams);
+			if (!decoded.ok) {
+				return Promise.resolve(
+					failure(
+						new StudioDomainError(
+							"invalid_query",
+							`${decoded.issue.param}: ${decoded.issue.message}`,
+						),
+					),
+				);
+			}
+			return byId(
+				base,
+				url,
+				parent,
+				(id) => lane.listRelated(key, id, decoded.query),
+				segment,
+			);
+		},
+	};
 };
 
 export const domainRoutes = (lane: DomainLane): DomainRoute[] => [
@@ -2517,6 +2557,7 @@ export const domainRoutes = (lane: DomainLane): DomainRoute[] => [
 				lane.deleteTestClock(id),
 			),
 	},
+	...relatedKeys.map((key) => relatedRoute(lane, key)),
 ];
 
 const idFrom = (

@@ -555,7 +555,7 @@ export type SdkDiscount = {
 	updated_at: number | null;
 };
 
-type SdkDiscountRedemption = {
+export type SdkDiscountRedemption = {
 	id: string;
 	customer_id: string;
 	invoice_id: string | null;
@@ -646,7 +646,7 @@ export type PriceFilter = {
 	pricing_model?: string;
 };
 
-type CustomerRow = {
+export type CustomerRow = {
 	id: string;
 	email: string | null;
 	phone_number: string | null;
@@ -886,7 +886,7 @@ type SubscriptionChargeRow = {
 	current_period_end: Date;
 };
 
-type BenefitRow = {
+export type BenefitRow = {
 	id: string;
 	type: string;
 	name: string;
@@ -908,7 +908,7 @@ type ProductBenefitRow = {
 	created_at: Date;
 };
 
-type BenefitGrantRow = {
+export type BenefitGrantRow = {
 	id: string;
 	benefit_id: string;
 	customer_id: string;
@@ -923,7 +923,7 @@ type BenefitGrantRow = {
 	updated_at: Date | null;
 };
 
-type BenefitFulfillmentRow = {
+export type BenefitFulfillmentRow = {
 	id: string;
 	benefit_grant_id: string;
 	provider: string;
@@ -936,7 +936,7 @@ type BenefitFulfillmentRow = {
 	updated_at: Date | null;
 };
 
-type BenefitFileRow = {
+export type BenefitFileRow = {
 	id: string;
 	benefit_id: string;
 	filename: string;
@@ -945,7 +945,7 @@ type BenefitFileRow = {
 	created_at: Date;
 };
 
-type LicenseKeyRow = {
+export type LicenseKeyRow = {
 	id: string;
 	display_key: string;
 	status: string;
@@ -971,7 +971,7 @@ type ProductRow = {
 	updated_at: Date;
 };
 
-type PriceRow = {
+export type PriceRow = {
 	id: string;
 	product_id: string;
 	unit_amount: number;
@@ -1463,7 +1463,7 @@ const STATUS = {
 	retryingWebhook: "RETRYING",
 } as const;
 
-const isoFromUnix = (seconds: number): string =>
+export const isoFromUnix = (seconds: number): string =>
 	new Date(seconds * 1000).toISOString();
 
 const isoOrNull = (seconds: number | null): string | null =>
@@ -1908,7 +1908,7 @@ const toDiscountFull = (discount: SdkDiscount, now: Date): DiscountFull => ({
 		discount.updated_at === null ? null : isoFromUnix(discount.updated_at),
 });
 
-const toDiscountRedemption = (
+export const toDiscountRedemption = (
 	redemption: SdkDiscountRedemption,
 	customerName: string | null,
 ): DiscountRedemption => ({
@@ -2060,7 +2060,7 @@ export const readCounters = async (
 	};
 };
 
-const CUSTOMER_ID_PREFIX = "cus_";
+export const CUSTOMER_ID_PREFIX = "cus_";
 
 const SEARCH_SCAN_BATCH = 200;
 
@@ -2121,7 +2121,7 @@ const caseFoldedPattern = (term: string): string => {
 const includesTerm = (value: string | null, term: string): boolean =>
 	value !== null && value.toLowerCase().includes(term);
 
-const rowToCustomerSummary = (row: CustomerRow): CustomerSummary => ({
+export const rowToCustomerSummary = (row: CustomerRow): CustomerSummary => ({
 	id: `${CUSTOMER_ID_PREFIX}${row.id}`,
 	email: row.email,
 	phoneNumber: row.phone_number,
@@ -2952,7 +2952,7 @@ const receiptMatchOf = (
 	return isUnverifiedReceipt(row) ? "unverified" : "unmatched";
 };
 
-const readFundingIntentIds = async (
+export const readFundingIntentIds = async (
 	ctx: DomainContext,
 	rows: ReadonlyArray<PaymentReceiptRow>,
 ): Promise<Set<string>> => {
@@ -3209,7 +3209,7 @@ const toReceiptSummary = (
 	createdAt: isoFromUnix(unixFromDate(row.created_at)),
 });
 
-const toReceiptSummaries = async (
+export const toReceiptSummaries = async (
 	ctx: DomainContext,
 	rows: PaymentReceiptRow[],
 	fundingIntentIds: ReadonlySet<string>,
@@ -3451,7 +3451,7 @@ const callbackObjectOf = (
 	return null;
 };
 
-const toProviderCallbackListRow = (
+export const toProviderCallbackListRow = (
 	row: ProviderCallbackRow,
 	payoutId: string | null,
 ): ProviderCallbackListRow => ({
@@ -3464,7 +3464,7 @@ const toProviderCallbackListRow = (
 	object: callbackObjectOf(row, payoutId),
 });
 
-const readCallbackPayoutIds = async (
+export const readCallbackPayoutIds = async (
 	ctx: DomainContext,
 	rows: ProviderCallbackRow[],
 ): Promise<Map<string, string>> => {
@@ -3903,7 +3903,7 @@ const PAYMENT_METHOD_STATE_WHERE: Record<PaymentMethodState, DomainWhere[]> = {
 	deleted: [{ field: "deleted", value: true }],
 };
 
-const LIVE_PAYMENT_METHODS: DomainWhere[] = [
+export const LIVE_PAYMENT_METHODS: DomainWhere[] = [
 	{ field: "deleted", value: false },
 ];
 
@@ -3926,7 +3926,7 @@ const phoneSearchKey = (term: string): string => {
 	return local === "" ? digits : local;
 };
 
-const isoFromDate = (date: Date | null): string | null =>
+export const isoFromDate = (date: Date | null): string | null =>
 	date === null ? null : isoFromUnix(unixFromDate(date));
 
 const toPaymentMethodSummary = (
@@ -3944,7 +3944,7 @@ const toPaymentMethodSummary = (
 	createdAt: isoFromUnix(unixFromDate(row.created_at)),
 });
 
-const toPaymentMethodSummaries = async (
+export const toPaymentMethodSummaries = async (
 	ctx: DomainContext,
 	rows: PaymentMethodRow[],
 ): Promise<PaymentMethodSummary[]> => {
@@ -4167,11 +4167,11 @@ const readCustomerPaymentMethods = async (
 	}));
 };
 
-const BENEFIT_ID_PREFIX = "ben_";
+export const BENEFIT_ID_PREFIX = "ben_";
 const BENEFIT_GRANT_ID_PREFIX = "bgr_";
-const BENEFIT_FULFILLMENT_ID_PREFIX = "bfl_";
-const BENEFIT_FILE_ID_PREFIX = "bfi_";
-const LICENSE_KEY_ID_PREFIX = "lk_";
+export const BENEFIT_FULFILLMENT_ID_PREFIX = "bfl_";
+export const BENEFIT_FILE_ID_PREFIX = "bfi_";
+export const LICENSE_KEY_ID_PREFIX = "lk_";
 
 const LIVE_BENEFITS: DomainWhere[] = [{ field: "deleted", value: false }];
 
@@ -4397,7 +4397,7 @@ const toBenefitSummary = (
 	createdAt: isoFromUnix(unixFromDate(row.created_at)),
 });
 
-const toBenefitSummaries = async (
+export const toBenefitSummaries = async (
 	ctx: DomainContext,
 	rows: BenefitRow[],
 ): Promise<BenefitSummary[]> => {
@@ -4547,7 +4547,7 @@ const toBenefitGrantSummary = (
 	};
 };
 
-const toBenefitGrantSummaries = async (
+export const toBenefitGrantSummaries = async (
 	ctx: DomainContext,
 	rows: BenefitGrantRow[],
 	known: Partial<Pick<GrantLookups, "benefits" | "fulfillments">> = {},
@@ -5146,6 +5146,42 @@ const eventCausedByOf = (
 	};
 };
 
+export const toEventListRows = async (
+	ctx: DomainContext,
+	events: SdkEventFull[],
+): Promise<EventList["data"]> => {
+	const extras = events.map((event) => {
+		const data = asRecord(event.data);
+		const resource = asRecord(data?.resource);
+		const related = asRecord(data?.related);
+		return {
+			objectLabel: objectLabelOf(resource),
+			customerId: eventCustomerIdOf(event, resource, related),
+			causedBy: eventCausedByOf(event, data),
+		};
+	});
+	const names = await readCustomerNames(
+		ctx,
+		extras.flatMap((extra) =>
+			extra.customerId === null ? [] : [extra.customerId],
+		),
+	);
+
+	return events.map((event, index) => {
+		const extra = extras[index] as (typeof extras)[number];
+		return {
+			...toEventSummary(event),
+			objectLabel: extra.objectLabel,
+			customerId: extra.customerId,
+			customerName:
+				extra.customerId === null
+					? null
+					: (names.get(extra.customerId) ?? null),
+			causedBy: extra.causedBy,
+		};
+	});
+};
+
 export const readEvents = async (
 	ctx: DomainContext,
 	query: EventListQuery,
@@ -5166,37 +5202,8 @@ export const readEvents = async (
 		where,
 	);
 
-	const extras = page.data.map((event) => {
-		const data = asRecord(event.data);
-		const resource = asRecord(data?.resource);
-		const related = asRecord(data?.related);
-		return {
-			objectLabel: objectLabelOf(resource),
-			customerId: eventCustomerIdOf(event, resource, related),
-			causedBy: eventCausedByOf(event, data),
-		};
-	});
-	const names = await readCustomerNames(
-		ctx,
-		extras.flatMap((extra) =>
-			extra.customerId === null ? [] : [extra.customerId],
-		),
-	);
-
 	return {
-		data: page.data.map((event, index) => {
-			const extra = extras[index] as (typeof extras)[number];
-			return {
-				...toEventSummary(event),
-				objectLabel: extra.objectLabel,
-				customerId: extra.customerId,
-				customerName:
-					extra.customerId === null
-						? null
-						: (names.get(extra.customerId) ?? null),
-				causedBy: extra.causedBy,
-			};
-		}),
+		data: await toEventListRows(ctx, page.data),
 		hasMore: page.has_more,
 	};
 };
@@ -5484,13 +5491,14 @@ const METER_ID_PREFIX = "mtr_";
 
 const ARCHIVED_PRICES_LIMIT = 25;
 
-const ARCHIVED_PRICE: DomainWhere = {
+export const ARCHIVED_PRICE: DomainWhere = {
 	field: "archived_at",
 	value: new Date(0),
 	operator: "gt",
 };
 
-const unixFromDate = (date: Date): number => Math.floor(date.getTime() / 1000);
+export const unixFromDate = (date: Date): number =>
+	Math.floor(date.getTime() / 1000);
 
 const productFromRow = (
 	row: ProductRow,
@@ -5512,7 +5520,7 @@ const productFromRow = (
 	updated_at: unixFromDate(row.updated_at),
 });
 
-const priceFromRow = (row: PriceRow): SdkPrice => ({
+export const priceFromRow = (row: PriceRow): SdkPrice => ({
 	id: `${PRICE_ID_PREFIX}${row.id}`,
 	product_id: `${PRODUCT_ID_PREFIX}${row.product_id}`,
 	unit_amount: row.unit_amount,
@@ -5924,7 +5932,7 @@ const readArchivedPrices = async (
 	};
 };
 
-const toPriceListRows = async (
+export const toPriceListRows = async (
 	ctx: DomainContext,
 	prices: SdkPrice[],
 ): Promise<PriceListRow[]> => {
@@ -6451,7 +6459,7 @@ export const readDiscountDetail = async (
 	};
 };
 
-const INVOICE_ID_PREFIX = "in_";
+export const INVOICE_ID_PREFIX = "in_";
 
 const lineNumber = (lineId: string): number =>
 	Number(lineId.slice("il_".length));
@@ -6469,7 +6477,7 @@ export const readCustomerName = async (
 	return customer === undefined ? null : customerDisplayName(customer);
 };
 
-const readCustomerNames = async (
+export const readCustomerNames = async (
 	ctx: DomainContext,
 	customerIds: string[],
 ): Promise<Map<string, string | null>> => {
@@ -6729,7 +6737,7 @@ const readCustomerSnapshots = async (
 	return snapshots;
 };
 
-const withSnapshots = async (
+export const withSnapshots = async (
 	ctx: DomainContext,
 	customers: CustomerSummary[],
 ): Promise<CustomerListRow[]> => {
@@ -6767,7 +6775,7 @@ const toInvoiceSummaries = async (
 	);
 };
 
-const toInvoiceListRows = async (
+export const toInvoiceListRows = async (
 	ctx: DomainContext,
 	invoices: SdkInvoice[],
 ): Promise<InvoiceListRow[]> => {
@@ -6891,7 +6899,7 @@ const intentCallbackOf = (
 	return waited < STK_CALLBACK_WAIT_SECONDS ? "waiting" : "none";
 };
 
-const toPaymentIntentSummaries = async (
+export const toPaymentIntentSummaries = async (
 	ctx: DomainContext,
 	intents: SdkPaymentIntentFull[],
 ): Promise<PaymentIntentSummary[]> => {
@@ -6956,7 +6964,7 @@ const transactionReceiptNumberOf = (
 		: null;
 };
 
-const toTransactionSummaries = async (
+export const toTransactionSummaries = async (
 	ctx: DomainContext,
 	transactions: SdkTransactionFull[],
 ): Promise<TransactionSummary[]> => {
@@ -7389,7 +7397,7 @@ const toCreditNoteSummaries = async (
 	);
 };
 
-const toCreditNoteListRows = async (
+export const toCreditNoteListRows = async (
 	ctx: DomainContext,
 	rows: CreditNoteRow[],
 ): Promise<CreditNoteListRow[]> => {
@@ -7738,23 +7746,30 @@ export const readPayouts = async (
 		sortBy: { field: "id", direction },
 	})) as PayoutRow[];
 	const cut = cursorPage(rows, query.limit, direction);
+	return {
+		data: await toPayoutRows(ctx, cut.rows),
+		hasMore: cut.hasMore,
+	};
+};
+
+export const toPayoutRows = async (
+	ctx: DomainContext,
+	rows: PayoutRow[],
+): Promise<PayoutList["data"]> => {
 	const [names, callbacks] = await Promise.all([
 		readCustomerNames(
 			ctx,
-			cut.rows.map((row) => `${CUSTOMER_ID_PREFIX}${row.customer_id}`),
+			rows.map((row) => `${CUSTOMER_ID_PREFIX}${row.customer_id}`),
 		),
-		readPayoutCallbacks(ctx, cut.rows),
+		readPayoutCallbacks(ctx, rows),
 	]);
-	return {
-		data: cut.rows.map((row) =>
-			toPayoutSummary(
-				row,
-				names.get(`${CUSTOMER_ID_PREFIX}${row.customer_id}`) ?? null,
-				payoutCallbackOf(row, callbacks.get(row.originator_conversation_id)),
-			),
+	return rows.map((row) =>
+		toPayoutSummary(
+			row,
+			names.get(`${CUSTOMER_ID_PREFIX}${row.customer_id}`) ?? null,
+			payoutCallbackOf(row, callbacks.get(row.originator_conversation_id)),
 		),
-		hasMore: cut.hasMore,
-	};
+	);
 };
 
 export const readPayoutDetail = async (
@@ -7821,7 +7836,7 @@ export const readPayoutDetail = async (
 	};
 };
 
-const SUBSCRIPTION_ID_PREFIX = "sub_";
+export const SUBSCRIPTION_ID_PREFIX = "sub_";
 const SUBSCRIPTION_ITEM_ID_PREFIX = "si_";
 
 const itemsInOrder = <
@@ -7950,7 +7965,7 @@ const readProductNames = async (
 	);
 };
 
-const toSubscriptionSummaries = async (
+export const toSubscriptionSummaries = async (
 	ctx: DomainContext,
 	subscriptions: SdkSubscription[],
 ): Promise<SubscriptionListRow[]> => {
@@ -8498,7 +8513,7 @@ export const readSubscriptionDetail = async (
 	};
 };
 
-const CHECKOUT_SESSION_ID_PREFIX = "cs_";
+export const CHECKOUT_SESSION_ID_PREFIX = "cs_";
 const PAYMENT_LINK_ID_PREFIX = "plink_";
 
 const linesInOrder = (session: {
@@ -8602,6 +8617,31 @@ const readPricesById = async (
 	);
 };
 
+export const toCheckoutSessionRows = async (
+	ctx: DomainContext,
+	sessions: SdkCheckoutSession[],
+	now: Date,
+): Promise<CheckoutSessionList["data"]> => {
+	const [names, prices] = await Promise.all([
+		readCustomerNames(
+			ctx,
+			sessions.map((session) => session.customer_id),
+		),
+		readLinePrices(
+			ctx,
+			sessions.flatMap((session) => session.line_items),
+		),
+	]);
+	return sessions.map((session) =>
+		toCheckoutSessionSummary(
+			session,
+			names.get(session.customer_id) ?? null,
+			prices,
+			now,
+		),
+	);
+};
+
 export const readCheckoutSessions = async (
 	ctx: DomainContext,
 	query: CheckoutSessionListQuery,
@@ -8617,26 +8657,9 @@ export const readCheckoutSessions = async (
 		query.endingBefore,
 		where,
 	);
-	const [names, prices] = await Promise.all([
-		readCustomerNames(
-			ctx,
-			page.data.map((session) => session.customer_id),
-		),
-		readLinePrices(
-			ctx,
-			page.data.flatMap((session) => session.line_items),
-		),
-	]);
 
 	return {
-		data: page.data.map((session) =>
-			toCheckoutSessionSummary(
-				session,
-				names.get(session.customer_id) ?? null,
-				prices,
-				now,
-			),
-		),
+		data: await toCheckoutSessionRows(ctx, page.data, now),
 		hasMore: page.has_more,
 	};
 };
@@ -9036,7 +9059,7 @@ const usageEventStatus = (
 	return meters.length === 0 ? "no_meter" : "accepted";
 };
 
-const toUsageEventRows = async (
+export const toUsageEventRows = async (
 	ctx: DomainContext,
 	events: SdkUsageEvent[],
 ): Promise<UsageEventRow[]> => {
@@ -9230,7 +9253,7 @@ const TEST_CLOCK_ID_PREFIX = "clock_";
 
 const TEST_CLOCK_CUSTOMER_LIMIT = 100;
 
-const HELD_EMAIL_ID_PREFIX = "emd_";
+export const HELD_EMAIL_ID_PREFIX = "emd_";
 
 const onClock = (testClockId: string): DomainWhere => ({
 	field: "test_clock_id",

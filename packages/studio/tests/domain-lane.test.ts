@@ -1008,7 +1008,9 @@ describe("domain lane writes without an instance", () => {
 	it("mounts a route per write, each carrying its op", async () => {
 		const routes = domainRoutes(laneWith(recorder().api));
 		expect(
-			routes.map((route) => `${route.method} ${route.path} ${route.op}`),
+			routes
+				.filter((route) => !route.op.startsWith("related."))
+				.map((route) => `${route.method} ${route.path} ${route.op}`),
 		).toEqual([
 			`GET ${DOMAIN_LANE_BASE}/overview overview.read`,
 			`GET ${DOMAIN_LANE_BASE}/customers customers.list`,
