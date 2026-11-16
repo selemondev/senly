@@ -472,7 +472,7 @@ describe.skipIf(unavailable !== null)(
 			return { customer, subscription };
 		};
 
-		it.fails("moves exactly KES 5,250 of the unused credit to the customer balance when the subscription is canceled at once on 2 May", async () => {
+		it("moves exactly KES 5,250 of the unused credit to the customer balance when the subscription is canceled at once on 2 May", async () => {
 			const { customer, subscription } = await withCreditLeftOnTwoMay();
 
 			const canceled = await app.request(
