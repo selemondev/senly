@@ -206,7 +206,7 @@ describe.skipIf(unavailable !== null)(
 			return opened;
 		};
 
-		it.fails("refuses to pay a session whose price was archived and sends no prompt", async () => {
+		it("refuses to pay a session whose price was archived and sends no prompt", async () => {
 			const { clock, price, session } = await openSession();
 			const archived = await app.request("DELETE", `/prices/${price.id}`);
 			expect(archived.status, JSON.stringify(archived.json)).toBe(200);
@@ -215,15 +215,55 @@ describe.skipIf(unavailable !== null)(
 
 			expect({
 				refused: paid.status >= 400 && paid.status < 500,
+				status: paid.status,
+				code: paid.json.error?.code,
 				intents: await intentsOf(session.id),
 				prompts: await pushesOn(clock.id),
 				session: (await privateSession(session.id)).status,
 			}).toEqual({
 				refused: true,
+				status: 400,
+				code: "PRICE_NOT_ACTIVE",
 				intents: [],
 				prompts: 0,
 				session: CheckoutSessionStatus.OPEN,
 			});
+		}, 120_000);
+
+		it("keeps a price's 14-day trial in a subscription session's total after the price is archived", async () => {
+			seq += 1;
+			const clock = await app.clock(`archived trial ${seq}`, START);
+			const customer = await app.customer(
+				clock.id,
+				`25471300${String(seq).padStart(4, "0")}`,
+			);
+			const product = await created<{ id: string }>("/products", {
+				name: `Trial ${seq}`,
+				type: Product.SERVICE,
+			});
+			const price = await created<{ id: string }>("/prices", {
+				product_id: product.id,
+				unit_amount: PRICE,
+				type: "RECURRING",
+				billing_interval: "MONTH",
+				billing_interval_count: 1,
+				trial_period_days: 14,
+			});
+			const session = await created<Session>("/checkout/sessions", {
+				mode: "SUBSCRIPTION",
+				customer_id: customer.id,
+				success_url: "/thanks",
+				cancel_url: "/cancel",
+				line_items: [{ price_id: price.id, quantity: 1 }],
+				checkout: { base_url: "https://shop.example.co.ke" },
+			});
+			const before = (await publicSession(session.public_token)).amount_total;
+			const archived = await app.request("DELETE", `/prices/${price.id}`);
+			expect(archived.status, JSON.stringify(archived.json)).toBe(200);
+
+			const after = (await publicSession(session.public_token)).amount_total;
+
+			expect({ before, after }).toEqual({ before: 0, after: 0 });
 		}, 120_000);
 
 		it("refunds a one-time KES 1,500 payment that succeeds after its session expired, in full and once", async () => {
