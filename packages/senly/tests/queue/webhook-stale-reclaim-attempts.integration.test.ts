@@ -138,5 +138,44 @@ describe.skipIf(skip !== null)(
 				attempts: MAX_WEBHOOK_ATTEMPTS,
 			});
 		});
+
+		test("a delivery stuck PROCESSING on its last attempt ends FAILED at attempt 9 and is not sent again", async () => {
+			const endpoint = await database.internalAdapter.createWebhookEndpoint(
+				webhookEndpointCreateRequestSchema.parse({
+					url: `https://${randomUUID()}.invalid/hooks`,
+					enabled_events: [EventsEnum.INVOICE_PAID],
+					api_version: DEFAULT_VERSION,
+				}),
+			);
+			await database.internalAdapter.createEvent({
+				type: EventsEnum.INVOICE_PAID,
+				data: {},
+				object_type: "invoice",
+				object_id: `in_${randomUUID()}`,
+				api_version: DEFAULT_VERSION,
+			});
+			const { rows } = await database.pool.query<{ id: string }>(
+				`update webhook_deliveries
+				    set status = 'PROCESSING', attempts = $2,
+				        updated_at = now() - interval '11 minutes'
+				  where endpoint_id = $1
+				  returning id::text as id`,
+				[stripPrefix(endpoint.id), MAX_WEBHOOK_ATTEMPTS],
+			);
+			const deliveryId = rows[0]!.id;
+
+			await reconcileWebhookDeliveries(database.internalAdapter, queues);
+			await delay(2_000);
+
+			const row =
+				await database.internalAdapter.findWebhookDeliveryById(deliveryId);
+			expect(row).toMatchObject({
+				status: WebHookStatus.FAILED,
+				attempts: MAX_WEBHOOK_ATTEMPTS,
+				error:
+					"The worker stopped during the last attempt before its result was saved",
+			});
+			expect(await queues.webhook.getJob(`wh-${row?.id}`)).toBeUndefined();
+		});
 	},
 );
