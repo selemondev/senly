@@ -529,16 +529,27 @@ describe.skipIf(skip !== null)(
 						period,
 					),
 				);
-				const voided = total(
-					await sums(
-						"invoices",
-						"currency",
-						"total",
-						"voided_at",
-						[{ field: "finalized_at", value: null, operator: "ne" }],
-						period,
-					),
-				);
+				const voided =
+					total(
+						await sums(
+							"invoices",
+							"currency",
+							"total",
+							"voided_at",
+							[{ field: "finalized_at", value: null, operator: "ne" }],
+							period,
+						),
+					) -
+					total(
+						await sums(
+							"invoices",
+							"currency",
+							"amount_credited",
+							"voided_at",
+							[{ field: "finalized_at", value: null, operator: "ne" }],
+							period,
+						),
+					);
 				const creditNotes =
 					total(
 						await sums(

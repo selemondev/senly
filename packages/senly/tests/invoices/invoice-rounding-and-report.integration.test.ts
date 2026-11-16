@@ -35,6 +35,8 @@ type RevenuePeriod = {
 	period_end: number;
 	invoiced: number;
 	voided: number;
+	credit_notes: number;
+	net_invoiced: number;
 };
 
 const unix = (iso: string) => Date.parse(iso) / 1000;
@@ -290,14 +292,14 @@ describeLive(
 			expect(sumOfTax(await lineTotals(manual.id))).toBe(finalized.json.tax);
 		}, 180_000);
 
-		it("a KES 1,740 invoice finalized in January and voided in February still counts in the January invoiced total", async () => {
+		const finalizeJanuaryInvoice = async (year: number, phone: string) => {
 			const clock = await clocks().clock(
-				"invoiced report",
-				new Date("2031-01-10T00:00:00Z"),
+				`invoiced report ${year}`,
+				new Date(`${year}-01-10T00:00:00Z`),
 			);
-			const customer = await clocks().customer(clock.id, "254708000881");
+			const customer = await clocks().customer(clock.id, phone);
 			const product = await created<{ id: string }>("/products", {
-				name: "Consulting",
+				name: `Consulting ${year}`,
 				type: Product.SERVICE,
 				tax: 16,
 			});
@@ -324,36 +326,83 @@ describeLive(
 				{},
 			);
 			expect(finalized).toMatchObject({ status: "OPEN", total: 174_000 });
-			const monthOf = async (iso: string) => {
-				const report = await app.request<{ data: RevenuePeriod[] }>(
-					"GET",
-					`/reports/revenue?start=${unix("2031-01-01T00:00:00Z")}&end=${unix("2031-03-01T00:00:00Z")}&interval=month`,
-				);
-				expect(report.status, JSON.stringify(report.json)).toBe(200);
-				return report.json.data.find(
-					(period) =>
-						period.period_start <= unix(iso) && unix(iso) < period.period_end,
-				);
-			};
-			expect((await monthOf("2031-01-10T00:00:00Z"))?.invoiced).toBe(174_000);
+			return { clock, invoice };
+		};
 
-			await clocks().advance(clock.id, new Date("2031-02-10T00:00:00Z"));
+		const monthOf = async (year: number, month: "01" | "02") => {
+			const report = await app.request<{ data: RevenuePeriod[] }>(
+				"GET",
+				`/reports/revenue?start=${unix(`${year}-01-01T00:00:00Z`)}&end=${unix(`${year}-03-01T00:00:00Z`)}&interval=month`,
+			);
+			expect(report.status, JSON.stringify(report.json)).toBe(200);
+			const at = unix(`${year}-${month}-10T00:00:00Z`);
+			return report.json.data.find(
+				(period) => period.period_start <= at && at < period.period_end,
+			);
+		};
+
+		const voidInFebruary = async (
+			year: number,
+			clockId: string,
+			invoiceId: string,
+		) => {
+			await clocks().advance(clockId, new Date(`${year}-02-10T00:00:00Z`));
 			const voided = await app.request<Invoice>(
 				"POST",
-				`/invoices/${invoice.id}/void`,
+				`/invoices/${invoiceId}/void`,
 				{},
 			);
 			expect(voided.status, JSON.stringify(voided.json)).toBe(200);
 			expect(voided.json.status).toBe("VOID");
+		};
 
-			expect(await monthOf("2031-01-10T00:00:00Z")).toMatchObject({
+		it("a KES 1,740 invoice finalized in January and voided in February still counts in the January invoiced total", async () => {
+			const { clock, invoice } = await finalizeJanuaryInvoice(
+				2031,
+				"254708000881",
+			);
+			expect((await monthOf(2031, "01"))?.invoiced).toBe(174_000);
+
+			await voidInFebruary(2031, clock.id, invoice.id);
+
+			expect(await monthOf(2031, "01")).toMatchObject({
 				invoiced: 174_000,
 				voided: 0,
 			});
-			expect(await monthOf("2031-02-10T00:00:00Z")).toMatchObject({
+			expect(await monthOf(2031, "02")).toMatchObject({
 				invoiced: 0,
 				voided: 174_000,
 			});
+		}, 180_000);
+
+		it("a KES 870 credit note in January and a void in February net the invoice to zero across both months", async () => {
+			const { clock, invoice } = await finalizeJanuaryInvoice(
+				2032,
+				"254708000882",
+			);
+			await created("/credit_notes", {
+				invoice_id: invoice.id,
+				amount: 87_000,
+				outcome: "REDUCE_AMOUNT_DUE",
+			});
+
+			await voidInFebruary(2032, clock.id, invoice.id);
+
+			const january = await monthOf(2032, "01");
+			const february = await monthOf(2032, "02");
+			expect(january).toMatchObject({
+				invoiced: 174_000,
+				credit_notes: 87_000,
+				voided: 0,
+				net_invoiced: 87_000,
+			});
+			expect(february).toMatchObject({
+				invoiced: 0,
+				credit_notes: 0,
+				voided: 87_000,
+				net_invoiced: -87_000,
+			});
+			expect(january!.net_invoiced + february!.net_invoiced).toBe(0);
 		}, 180_000);
 	},
 );
