@@ -514,7 +514,7 @@ describe.skipIf(unavailable !== null)(
 			const createAlert = async (body: Record<string, unknown>) =>
 				flows.created<UsageAlert>("/usage_alerts", body);
 
-			it.fails("two alerts on the same customer, meter and 50% threshold each send one event to their own channel", async () => {
+			it("two alerts on the same customer, meter and 50% threshold each send one event to their own channel", async () => {
 				const clockId = await flows.makeClock(START);
 				const customer = await flows.makeCustomer(clockId);
 				const meter = await seeds.seedMeter();
