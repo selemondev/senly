@@ -27,12 +27,13 @@ import {
 	percentToBasisPoints,
 } from "@/core/utils/basis-points";
 
-export const calculateRemainingPeriodRatio = (
+export const prorateRemainingPeriod = (
+	amount: number,
 	periodStart: Date | null | undefined,
 	periodEnd: Date | null | undefined,
 	at: Date = now(),
 ): number => {
-	if (!periodStart || !periodEnd) {
+	if (!periodStart || !periodEnd || amount === 0) {
 		return 0;
 	}
 
@@ -45,10 +46,14 @@ export const calculateRemainingPeriodRatio = (
 	}
 
 	if (nowMs <= startMs) {
-		return 1;
+		return amount;
 	}
 
-	return Math.max(0, Math.min(1, (endMs - nowMs) / (endMs - startMs)));
+	const length = BigInt(endMs - startMs);
+	const scaled = BigInt(amount) * BigInt(endMs - nowMs);
+	const magnitude = scaled < 0n ? -scaled : scaled;
+	const rounded = (2n * magnitude + length) / (2n * length);
+	return Number(scaled < 0n ? -rounded : rounded);
 };
 
 export const invoiceLineTaxSubject = (

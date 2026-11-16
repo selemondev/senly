@@ -28,13 +28,13 @@ import type { MeterCreditsHelpers } from "@/core/db/adapters/internal/helpers/me
 import type { SubscriptionsHelpers } from "@/core/db/adapters/internal/helpers/subscriptions";
 import type { UsageHelpers } from "@/core/db/adapters/internal/helpers/usage";
 import {
-	calculateRemainingPeriodRatio,
 	checkedInvoiceTotals,
 	invoiceLineTaxSubject,
 	netAmountByProduct,
 	netAmountByTaxRate,
 	priceInvoiceLines,
 	priceInvoiceLinesWithoutNegativeTax,
+	prorateRemainingPeriod,
 	roundHalfAwayFromZero,
 } from "@/core/db/adapters/internal/invoice-pricing";
 import { buildInvoiceResponseWithLines } from "@/core/db/adapters/internal/responses/billing";
@@ -185,10 +185,14 @@ export const createProrationHelpers = (
 
 		const billed = await billedBasis();
 		const { firstApplied, lines: upcomingLines } = await upcomingBasis();
-		const ratio = calculateRemainingPeriodRatio(
-			subscription.current_period_start,
-			subscription.current_period_end,
-		);
+		const prorationAt = now();
+		const prorate = (amount: number) =>
+			prorateRemainingPeriod(
+				amount,
+				subscription.current_period_start,
+				subscription.current_period_end,
+				prorationAt,
+			);
 		const lines: InvoicePricingLine[] = [];
 		if (lineTax) {
 			const before = netAmountByProduct(billed);
@@ -197,8 +201,8 @@ export const createProrationHelpers = (
 				...new Set([...before.keys(), ...after.keys()]),
 			].sort()) {
 				const basis = after.get(key)?.line ?? before.get(key)?.line;
-				const amount = roundHalfAwayFromZero(
-					((after.get(key)?.net ?? 0) - (before.get(key)?.net ?? 0)) * ratio,
+				const amount = prorate(
+					(after.get(key)?.net ?? 0) - (before.get(key)?.net ?? 0),
 				);
 				if (!basis || amount === 0) continue;
 				lines.push({
@@ -214,8 +218,8 @@ export const createProrationHelpers = (
 			for (const taxRate of [
 				...new Set([...before.keys(), ...after.keys()]),
 			].sort((a, b) => a - b)) {
-				const amount = roundHalfAwayFromZero(
-					((after.get(taxRate) ?? 0) - (before.get(taxRate) ?? 0)) * ratio,
+				const amount = prorate(
+					(after.get(taxRate) ?? 0) - (before.get(taxRate) ?? 0),
 				);
 				if (amount !== 0) lines.push({ amount, taxRate, discountable: false });
 			}
@@ -224,7 +228,7 @@ export const createProrationHelpers = (
 			lines,
 			pricing: priceInvoiceLines(lines, 0, lineTax),
 			redemptions: firstApplied.flatMap(({ discount, amount }) => {
-				const redeemedAmount = Math.round(amount * ratio);
+				const redeemedAmount = prorate(amount);
 				return redeemedAmount > 0
 					? [{ discount_id: discount.id, amount: redeemedAmount }]
 					: [];
