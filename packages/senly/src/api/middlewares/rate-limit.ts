@@ -31,6 +31,10 @@ export const RATE_LIMIT_CATEGORIES: ReadonlySet<string> = new Set(
 // Fetch handlers get no socket address, so development skips this warning rather than telling loopback callers apart.
 let warnedMissingClientIp = false;
 
+let warnedRedisUnavailable = false;
+
+export const RATE_LIMIT_REDIS_TIMEOUT_MS = 500;
+
 export const describeWindow = (seconds: number): string => {
 	if (seconds % 3600 === 0) {
 		const hours = seconds / 3600;
@@ -107,11 +111,43 @@ export const createSlidingWindowRateLimitMiddleware = (
 		}
 
 		const { maxRequests, windowSeconds } = config;
-		const { admitted, remaining, reset } = await store.consume(
-			clientId ? `${key}:${clientId}` : key,
-			maxRequests,
-			windowSeconds,
+		const timeLimit = Promise.withResolvers<string>();
+		const timer = setTimeout(
+			() =>
+				timeLimit.resolve(
+					`Redis did not answer within ${RATE_LIMIT_REDIS_TIMEOUT_MS} ms.`,
+				),
+			RATE_LIMIT_REDIS_TIMEOUT_MS,
 		);
+		const consumed = await Promise.race([
+			store.consume(
+				clientId ? `${key}:${clientId}` : key,
+				maxRequests,
+				windowSeconds,
+			),
+			timeLimit.promise,
+		])
+			.catch((error: unknown) =>
+				error instanceof Error ? error.message : String(error),
+			)
+			.finally(() => clearTimeout(timer));
+		if (typeof consumed === "string") {
+			if (!warnedRedisUnavailable) {
+				warnedRedisUnavailable = true;
+				ctx.context.logger.logWarning(
+					"Requests pass without rate limits until Redis answers the rate limiter again.",
+					{
+						domain: "runtime",
+						action: "rate_limit.redis_unavailable",
+						outcome: "degraded",
+						error: { message: consumed },
+					},
+				);
+			}
+			return {};
+		}
+		warnedRedisUnavailable = false;
+		const { admitted, remaining, reset } = consumed;
 		const resetSeconds = Math.ceil(reset / 1000);
 
 		const headers = {
