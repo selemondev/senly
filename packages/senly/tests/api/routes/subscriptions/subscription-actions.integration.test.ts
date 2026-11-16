@@ -368,7 +368,7 @@ describe.skipIf(skip !== null)("subscription actions (real PostgreSQL)", () => {
 			["an empty body", {}],
 		])("refuses %s on a status that no job would ever end", async (_, body) => {
 			const subscription = await seedSubscription();
-			await setRow(subscription.id, { status: SubscriptionStatus.PAST_DUE });
+			await setRow(subscription.id, { status: SubscriptionStatus.UNPAID });
 			const before = await rowOf(subscription.id);
 
 			const error = await expectApiError(() => cancel(subscription.id, body));

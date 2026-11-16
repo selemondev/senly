@@ -176,7 +176,7 @@ describe.skipIf(skip !== null)(
 				CollectionMethod.SEND_INVOICE,
 			);
 			await kit.pool.query(
-				"update subscriptions set status = 'PAST_DUE' where id = $1",
+				"update subscriptions set status = 'UNPAID' where id = $1",
 				[stripPrefix(subscription.id)],
 			);
 
@@ -203,7 +203,7 @@ describe.skipIf(skip !== null)(
 				[stripPrefix(subscription.id)],
 			);
 			expect(rows[0]).toEqual({
-				status: SubscriptionStatus.PAST_DUE,
+				status: SubscriptionStatus.UNPAID,
 				cancel_at_period_end: false,
 				canceled_at: null,
 			});

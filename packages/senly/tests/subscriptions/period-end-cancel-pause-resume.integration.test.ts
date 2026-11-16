@@ -609,7 +609,7 @@ describe.skipIf(unavailable !== null)(
 			expect((await febInvoiceRow(subscriptionId)).status).toBe("OPEN");
 		}, 240_000);
 
-		it.fails("a PAST_DUE subscription accepts a cancel at period end, keeps the overdue invoice OPEN, keeps retrying and ends CANCELED at the period end with no new invoice", async () => {
+		it("a PAST_DUE subscription accepts a cancel at period end, keeps the overdue invoice OPEN, keeps retrying and ends CANCELED at the period end with no new invoice", async () => {
 			const { clockId, subscriptionId, attemptsBefore } = await overdue();
 
 			const scheduled = await app.request<Subscription>(
