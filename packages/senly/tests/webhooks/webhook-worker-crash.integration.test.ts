@@ -262,12 +262,13 @@ describe.skipIf(skip !== null)(
 				expect(outcome.finalStatus).toBe(WebHookStatus.SUCCEEDED);
 			});
 
-			it.fails("the resend carries a higher attempt number than the first send", () => {
+			it("the resend carries a higher attempt number than the first send", () => {
 				const attempts = outcome.requests.map((request) =>
 					Number(request.headers["senly-attempt"]),
 				);
 				expect(attempts).toHaveLength(2);
 				expect(attempts[1]).toBeGreaterThan(attempts[0] ?? Number.NaN);
+				expect(attempts).toEqual([1, 2]);
 			});
 		});
 	},
