@@ -72,3 +72,14 @@ export function maskPhone(value: string): string {
 	if (compact.length < 8) return compact;
 	return `${compact.slice(0, 4)} ···${compact.slice(-3)}`;
 }
+
+/** True when a link target is an `http:` or `https:` URL or a path starting with a single `/`. */
+export function isSafeHref(href: string): boolean {
+	// oxlint-disable-next-line no-control-regex
+	if (href !== href.trim() || /[\u0000-\u001f\u007f\\]/.test(href)) {
+		return false;
+	}
+	if (href.startsWith("/")) return !href.startsWith("//");
+	if (!/^https?:/i.test(href)) return false;
+	return URL.canParse(href);
+}

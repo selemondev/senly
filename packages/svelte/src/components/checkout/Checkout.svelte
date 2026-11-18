@@ -13,6 +13,7 @@
 		NO_CHECKOUT_FIELD_ERRORS,
 		PAYMENT_FLOW_STATUS_EVENT,
 		paymentFlowView,
+		isSafeHref,
 		selectCheckoutOption,
 		validateCheckoutFields,
 	} from "@senly/billing-core";
@@ -788,9 +789,11 @@
 								><p class="senly-checkout__notice-title"><RenderNode node={notice.title} /></p
 								>{#if notice.description}<p class="senly-checkout__notice-text"
 										><RenderNode node={notice.description} /></p
-									>{/if}{#if notice.action}<a
+									>{/if}{#if notice.action && isSafeHref(notice.action.href)}<a
 										class="senly-checkout__link"
 										href={notice.action.href}><RenderNode node={notice.action.label} /></a
+									>{:else if notice.action}<span class="senly-checkout__notice-text"
+										><RenderNode node={notice.action.label} /></span
 									>{/if}</div
 							></div
 						>{/if}<fieldset class="senly-checkout__section"
