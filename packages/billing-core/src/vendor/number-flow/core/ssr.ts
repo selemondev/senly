@@ -1,5 +1,5 @@
 import type { Data, KeyedNumberPart } from './formatter'
-import { css, html } from './util/string'
+import { css, escapeHTML, html } from './util/string'
 import { halfMaskHeight, maskHeight } from './styles'
 import { BROWSER } from './util/env'
 
@@ -35,7 +35,7 @@ export const styles = css`
 `
 
 const renderPart = (part: KeyedNumberPart) =>
-	`<span class="${part.type === 'integer' || part.type === 'fraction' ? 'digit' : 'symbol'}" part="${part.type === 'integer' || part.type === 'fraction' ? `digit ${part.type}-digit` : `symbol ${part.type}`}">${part.value}</span>`
+	`<span class="${part.type === 'integer' || part.type === 'fraction' ? 'digit' : 'symbol'}" part="${part.type === 'integer' || part.type === 'fraction' ? `digit ${part.type}-digit` : `symbol ${escapeHTML(part.type)}`}">${escapeHTML(part.value)}</span>`
 
 const renderSection = (section: KeyedNumberPart[], part: string) =>
 	`<span part="${part}">${section.reduce((str, p) => str + renderPart(p), '')}</span>`
@@ -57,11 +57,11 @@ export const renderInnerHTML = (
 	{ nonce, elementSuffix }: { nonce?: string; elementSuffix?: string } = {}
 ) =>
 	html`<template shadowroot="open" shadowrootmode="open"
-			><style${nonce ? ` nonce="${nonce}"` : ''}>${styles}</style
-			><span role="img" aria-label="${data.valueAsString}"
+			><style${nonce ? ` nonce="${escapeHTML(nonce)}"` : ''}>${styles}</style
+			><span role="img" aria-label="${escapeHTML(data.valueAsString)}"
 				>${renderSection(data.pre, 'left')}<span part="number" class="number"
 					>${renderSection(data.integer, 'integer')}${renderSection(data.fraction, 'fraction')}</span
 				>${renderSection(data.post, 'right')}</span
 			></template
-		><style${nonce ? ` nonce="${nonce}"` : ''}>${renderFallbackStyles(elementSuffix)}</style
-		><span>${data.valueAsString}</span>`
+		><style${nonce ? ` nonce="${escapeHTML(nonce)}"` : ''}>${renderFallbackStyles(elementSuffix)}</style
+		><span>${escapeHTML(data.valueAsString)}</span>`
