@@ -41,6 +41,7 @@ import {
 	createPaymentMiddleware,
 	optionsMiddleware,
 } from "./middlewares/middleware";
+import { withPublicNoStore } from "./middlewares/public-no-store";
 import { requestIdFor, withRequestIdHeader } from "./middlewares/request-id";
 import { toPaymentEndpoints } from "./payment-endpoints";
 import { isHiddenFromReference } from "./reference-visibility";
@@ -1044,10 +1045,14 @@ export const router = <O extends SenlyOptions>(
 		routerMiddleware: [],
 		allowedMediaTypes: ["application/json"],
 		onResponse: (response, request) =>
-			withRequestIdHeader(
-				methodNotAllowedResponse(endpoints, basePath, request, response) ??
-					response,
-				requestIdFor(request),
+			withPublicNoStore(
+				withRequestIdHeader(
+					methodNotAllowedResponse(endpoints, basePath, request, response) ??
+						response,
+					requestIdFor(request),
+				),
+				request,
+				basePath,
 			),
 		onError: (thrown, request) => {
 			const requestId = requestIdFor(request);
@@ -1065,10 +1070,14 @@ export const router = <O extends SenlyOptions>(
 					// A failing logger must not replace the 500 envelope with a thrown error.
 				}
 			}
-			return Response.json(response.body, {
-				status: response.status,
-				headers: response.headers,
-			});
+			return withPublicNoStore(
+				Response.json(response.body, {
+					status: response.status,
+					headers: response.headers,
+				}),
+				request,
+				basePath,
+			);
 		},
 	});
 };
