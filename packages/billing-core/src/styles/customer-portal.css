@@ -1239,60 +1239,112 @@
 
 :where(.senly-customer-portal__matrix) {
 	width: 100%;
-	margin-top: 0.5rem;
-	border-collapse: collapse;
+	margin-top: 0.75rem;
+	border-collapse: separate;
+	border-spacing: 0;
 	table-layout: auto;
 }
 
 :where(.senly-customer-portal__matrix th, .senly-customer-portal__matrix td) {
-	height: 2rem;
+	height: 2.5rem;
 	padding: 0 0.5rem;
 	overflow: hidden;
-	box-shadow: inset 0 1px 0 var(--senly-color-border, rgb(19 19 22 / 8%));
+	box-shadow: inset 0 -1px 0 var(--senly-color-border, rgb(19 19 22 / 8%));
 	text-align: center;
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
 
-:where(.senly-customer-portal__matrix thead th) {
+:where(
+	.senly-customer-portal__matrix thead th,
+	.senly-customer-portal__matrix tbody tr:last-child > *
+) {
 	box-shadow: none;
-	color: var(--senly-color-muted-foreground, #5f5f6f);
-	font-size: var(--senly-text-sm, 0.75rem);
-	font-weight: 500;
+}
+
+:where(
+	.senly-customer-portal__matrix thead th:first-child,
+	.senly-customer-portal__matrix tbody th
+) {
+	position: sticky;
+	left: 0;
+	z-index: 1;
+	background-color: var(--senly-color-card, #ffffff);
+}
+
+:where(
+	.senly-customer-portal__matrix th[data-current],
+	.senly-customer-portal__matrix td[data-current]
+) {
+	background-color: var(--senly-color-background, #f7f7f8);
+}
+
+:where(.dark, [data-senly-theme="dark"])
+	:where(
+		.senly-customer-portal__matrix th[data-current],
+		.senly-customer-portal__matrix td[data-current]
+	) {
+	background-color: rgb(255 255 255 / 3%);
+}
+
+:where(.senly-customer-portal__matrix thead th[data-current]) {
+	border-radius: var(--senly-radius-large, 0.5rem)
+		var(--senly-radius-large, 0.5rem) 0 0;
+}
+
+:where(.senly-customer-portal__matrix tbody tr:last-child td[data-current]) {
+	border-radius: 0 0 var(--senly-radius-large, 0.5rem)
+		var(--senly-radius-large, 0.5rem);
 }
 
 :where(.senly-customer-portal__matrix thead th:not(:first-child)) {
 	width: 5.5rem;
 	min-width: 5.5rem;
+	padding-top: 0.75rem;
+	padding-bottom: 0.625rem;
+	vertical-align: top;
 }
 
 :where(
 	.senly-customer-portal__matrix thead th:not(:first-child),
 	.senly-customer-portal__matrix tbody th
 ) {
-	padding-block: 0.4375rem;
 	line-height: 1.0625rem;
 	white-space: normal;
 	overflow-wrap: anywhere;
 	text-wrap: balance;
 }
 
-:where(.senly-customer-portal__matrix thead th[data-current]) {
+:where(.senly-customer-portal__matrix-plan) {
+	display: block;
 	color: var(--senly-color-foreground, #131316);
+	font-weight: 600;
+}
+
+:where(.senly-customer-portal__matrix-current) {
+	display: block;
+	margin-top: 0.125rem;
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+	font-size: var(--senly-text-sm, 0.75rem);
+	font-weight: 400;
+	line-height: var(--senly-leading-sm, 1rem);
 }
 
 :where(.senly-customer-portal__matrix tbody th) {
 	min-width: 7rem;
+	padding-block: 0.4375rem;
 	padding-left: 0;
+	color: var(--senly-color-foreground, #131316);
 	font-weight: 400;
 	text-align: left;
 	text-wrap: pretty;
 }
 
 :where(.senly-customer-portal__matrix td > svg) {
-	width: 0.875rem;
-	height: 0.875rem;
-	vertical-align: middle;
+	display: block;
+	width: 1rem;
+	height: 1rem;
+	margin-inline: auto;
 	color: var(--senly-color-border-strong, #82828a);
 }
 

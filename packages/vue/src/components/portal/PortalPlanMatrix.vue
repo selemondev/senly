@@ -54,7 +54,14 @@ const features = computed(() => portalPlanFeatures(props.plans));
 								scope="col"
 								:data-current="plan.id === currentId ? '' : undefined"
 							>
-								{{ plan.name }}
+								<span class="senly-customer-portal__matrix-plan">{{
+									plan.name
+								}}</span>
+								<span
+									v-if="plan.id === currentId"
+									class="senly-customer-portal__matrix-current"
+									>{{ labels.currentPlanBadge }}</span
+								>
 							</th>
 						</tr>
 					</thead>
@@ -67,6 +74,7 @@ const features = computed(() => portalPlanFeatures(props.plans));
 								:data-included="
 									plan.features.includes(feature) ? '' : undefined
 								"
+								:data-current="plan.id === currentId ? '' : undefined"
 							>
 								<CheckIcon v-if="plan.features.includes(feature)" />
 								<MinusIcon v-else />
