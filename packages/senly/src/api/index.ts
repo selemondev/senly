@@ -961,13 +961,7 @@ const routeMatches = (routePath: string, segments: string[]) => {
 
 type RouterEndpoints = Parameters<typeof createRouter>[0];
 
-const methodNotAllowedResponse = (
-	endpoints: RouterEndpoints,
-	basePath: string,
-	request: Request,
-	response: Response,
-): Response | null => {
-	if (response.status !== 404 || response.body !== null) return null;
+const requestSegments = (basePath: string, request: Request) => {
 	const pathname = new URL(request.url).pathname;
 	const base = basePath === "/" ? "" : basePath.replace(/\/+$/, "");
 	if (base && !pathname.startsWith(`${base}/`)) return null;
@@ -975,7 +969,46 @@ const methodNotAllowedResponse = (
 	if (path.length === 0 || /\/{2,}/.test(path) || path.endsWith("/")) {
 		return null;
 	}
-	const segments = path.split("/").slice(1);
+	return { path, segments: path.split("/").slice(1) };
+};
+
+const loggedRoute = (
+	endpoints: RouterEndpoints,
+	basePath: string,
+	request: Request,
+): string => {
+	const unmatched = `${request.method} (unmatched route)`;
+	const target = requestSegments(basePath, request);
+	if (!target) return unmatched;
+	let best: { path: string; literals: number } | null = null;
+	for (const endpoint of Object.values(endpoints)) {
+		if (!endpoint.path || !routeMatches(endpoint.path, target.segments)) {
+			continue;
+		}
+		const served = [endpoint.options.method]
+			.flat()
+			.some((method) => method === request.method || method === "*");
+		if (!served) continue;
+		const literals = endpoint.path
+			.split("/")
+			.filter((segment) => segment && !segment.startsWith(":")).length;
+		if (!best || literals > best.literals) {
+			best = { path: endpoint.path, literals };
+		}
+	}
+	return best ? `${request.method} ${best.path}` : unmatched;
+};
+
+const methodNotAllowedResponse = (
+	endpoints: RouterEndpoints,
+	basePath: string,
+	request: Request,
+	response: Response,
+): Response | null => {
+	if (response.status !== 404 || response.body !== null) return null;
+	const target = requestSegments(basePath, request);
+	if (!target) return null;
+	const { path, segments } = target;
 	const allowed = new Set<string>();
 	for (const endpoint of Object.values(endpoints)) {
 		if (!endpoint.path || endpoint.options.metadata?.SERVER_ONLY) continue;
@@ -1057,14 +1090,15 @@ export const router = <O extends SenlyOptions>(
 		onError: (thrown, request) => {
 			const requestId = requestIdFor(request);
 			const response = errorResponse(thrown, requestId);
+			const route = loggedRoute(endpoints, basePath, request);
 			if (response.refusal) {
-				logPersistenceRefusal(ctx.logger, request, requestId, response.refusal);
+				logPersistenceRefusal(ctx.logger, route, requestId, response.refusal);
 			}
 			if (response.unexpected) {
 				try {
 					ctx.logger.error(response.unexpected, {
 						request_id: requestId,
-						route: `${request.method} ${new URL(request.url).pathname}`,
+						route,
 					});
 				} catch {
 					// A failing logger must not replace the 500 envelope with a thrown error.
