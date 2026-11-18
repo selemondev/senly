@@ -1,0 +1,249 @@
+import type { NetworkLogo } from "./networks";
+
+const ETHEREUM_MARK: NetworkLogo = {
+	viewBox: "420 80 1080 1760",
+	paths: [
+		{
+			fill: "#8a92b2",
+			d: "M959.8 80.7 420.1 976.3 959.8 731z",
+		},
+		{
+			fill: "#62688f",
+			d: "M959.8 731 420.1 976.3l539.7 319.1z",
+		},
+		{
+			fill: "#62688f",
+			d: "M1499.6 976.3 959.8 80.7V731z",
+		},
+		{
+			fill: "#454a75",
+			d: "m959.8 1295.4 539.8-319.1L959.8 731z",
+		},
+		{
+			fill: "#8a92b2",
+			d: "m420.1 1078.7 539.7 760.6v-441.7z",
+		},
+		{
+			fill: "#62688f",
+			d: "M959.8 1397.6v441.7l540.1-760.6z",
+		},
+	],
+};
+
+const BASE_MARK: NetworkLogo = {
+	viewBox: "0 0 1280 1280",
+	paths: [
+		{
+			fill: "#0000ff",
+			d: "M0 101.1c0-34.6 0-52 6.5-65.3A64 64 0 0 1 36 6.5C49.2 0 66.5 0 101 0H1179c34.6 0 52 0 65.3 6.5a64 64 0 0 1 29.3 29.4c6.5 13.3 6.5 30.6 6.5 65.2V1179c0 34.6 0 52-6.5 65.3a64 64 0 0 1-29.3 29.3c-13.4 6.5-30.7 6.5-65.3 6.5H101c-34.6 0-52 0-65.3-6.5a64 64 0 0 1-29.3-29.3C0 1230.8 0 1213.5 0 1178.9z",
+		},
+	],
+};
+
+const ARBITRUM_MARK: NetworkLogo = {
+	viewBox: "0 0 1080 1218.5",
+	paths: [
+		{
+			fill: "#213147",
+			d: "M41 370.4v477.7A85 85 0 0 0 83.7 922l413.7 238.9a86 86 0 0 0 85.3 0L996.4 922a85 85 0 0 0 42.7-73.9V370.4a85 85 0 0 0-42.7-73.9L582.7 57.6a86 86 0 0 0-85.3 0L83.6 296.5A85 85 0 0 0 41 370.4",
+		},
+		{
+			fill: "#12aaff",
+			d: "m630.3 701.9-59 161.8a21 21 0 0 0 0 13.9L672.8 1156l117.4-67.8-140.9-386.3a10.1 10.1 0 0 0-19 0",
+		},
+		{
+			fill: "#12aaff",
+			d: "M748.6 429.8a10.1 10.1 0 0 0-19 0l-59 161.8a21 21 0 0 0 0 13.9l166.3 455.8 117.4-67.8z",
+		},
+		{
+			fill: "#9dcced",
+			d: "M540 75.5q4.4 0 8.4 2.2l447.7 258.5c5.2 3 8.4 8.6 8.4 14.5v516.9c0 6-3.2 11.5-8.4 14.5l-447.7 258.5a17 17 0 0 1-8.4 2.2q-4.4 0-8.4-2.2L83.9 882.3c-5.2-3-8.4-8.6-8.4-14.5v-517c0-6 3.2-11.5 8.4-14.5L531.6 77.8q4-2.3 8.4-2.3M540 0a92 92 0 0 0-46.2 12.4L46.2 270.8a92 92 0 0 0-46.2 80v516.9c0 33 17.6 63.5 46.2 80l447.7 258.5a93 93 0 0 0 92.4 0L1034 947.7a92 92 0 0 0 46.2-80V350.8c0-33-17.6-63.5-46.2-80L586.2 12.4A92 92 0 0 0 540 0",
+		},
+		{
+			fill: "#213147",
+			d: "m243.9 1061.9 41.2-112.8L368 1018l-77.5 70.8z",
+		},
+		{
+			fill: "#ffffff",
+			d: "M502.3 313.8H388.8c-8.5 0-16.1 5.3-19 13.3l-243.3 667 117.4 67.8 267.9-734.5a10 10 0 0 0-9.5-13.6",
+		},
+		{
+			fill: "#ffffff",
+			d: "M700.9 313.8H587.4c-8.5 0-16.1 5.3-19 13.3l-277.8 761.6 117.4 67.8 302.4-829.1a10 10 0 0 0-9.5-13.6",
+		},
+	],
+};
+
+const OPTIMISM_MARK: NetworkLogo = {
+	viewBox: "841 529 817 817",
+	paths: [
+		{
+			fill: "#ff0421",
+			d: "M1249.5 529a408.5 408.5 0 1 0 0 817 408.5 408.5 0 1 0 0-817",
+		},
+		{
+			fill: "#fafaf9",
+			d: "M1441.2 816.8H1295l-34.4 244h70l8.3-59.2h79.6c71.9 0 107.7-28.8 115.8-90.5 8.4-63.6-21.7-94.3-93.1-94.3m22.2 90c-2.9 26.2-18 37.7-48 37.7H1347l9.9-70.5h71.6c27.3 0 37.5 9.2 34.9 32.8m-340.8-95.7c-95.3 0-145.2 40-157 125.7-11.9 87.7 29.2 129.6 126.9 129.6s145-40 156.7-125.7c12-87.7-29-129.6-126.6-129.6m55.4 125.7c-6.4 48.4-30.8 70-81.7 70-47.7 0-65.6-19-59.4-66.1 6.4-48.6 31.3-70 81.6-70 50.4 0 65.7 19.2 59.5 66.1",
+		},
+	],
+};
+
+const POLYGON_MARK: NetworkLogo = {
+	viewBox: "15 40 470 420",
+	paths: [
+		{
+			fill: "#7b3fe4",
+			d: "m364 335 111.6-64.3c5.9-3.4 9.5-9.8 9.5-16.6V125.3c0-6.8-3.6-13.2-9.5-16.6L364 44.3a19 19 0 0 0-19.1 0l-111.6 64.4a19 19 0 0 0-9.5 16.6v230.2l-78.3 45.1-78.2-45.1V265l78.2-45.1 51.6 29.8v-60.6l-42-24.3a19 19 0 0 0-19.1 0L24.4 229.3A19 19 0 0 0 15 246v128.8c0 6.8 3.6 13.2 9.5 16.6L136 455.7a19 19 0 0 0 19.1 0l111.6-64.4c5.9-3.4 9.5-9.8 9.5-16.6V144.5l1.4-.8 76.9-44.3 78.2 45.2v90.3L354.5 280l-51.6-29.7v60.6l42 24.2a19 19 0 0 0 19.1 0Z",
+		},
+	],
+};
+
+const USDC_MARK: NetworkLogo = {
+	viewBox: "1 1 94 94",
+	paths: [
+		{
+			fill: "#0b53bf",
+			d: "M48 95a47 47 0 1 0 0-94 47 47 0 0 0 0 94",
+		},
+		{
+			fill: "#ffffff",
+			d: "M56.5 13.8v6a29.4 29.4 0 0 1 0 56.4v6a35.2 35.2 0 0 0 0-68.4",
+		},
+		{
+			fill: "#ffffff",
+			d: "M18.6 48c0-13.3 8.9-24.5 21-28.2v-6a35.2 35.2 0 0 0 0 68.4v-6c-12.1-3.6-21-14.9-21-28.2",
+		},
+		{
+			fill: "#ffffff",
+			d: "M60.6 54.6c0-12-18.8-7.1-18.8-13.8 0-2.3 2-3.9 5.6-3.9 4.3 0 5.8 2.1 6.3 5h6q-1-8.2-8.8-9.7v-4.8h-5.8V32c-5.6.7-9.2 4-9.2 8.8C36 53 54.8 48.4 54.8 55c0 2.5-2.4 4.1-6.4 4.1-5.3 0-7-2.3-7.7-5.5H35q.8 9 10.2 10.4v4.7h5.8V64c6-.8 9.7-4.3 9.7-9.4",
+		},
+	],
+};
+
+const USDT_MARK: NetworkLogo = {
+	viewBox: "0 0 800 800",
+	paths: [
+		{
+			fill: "#009393",
+			d: "M400 0a400 400 0 1 0 0 800 400 400 0 1 0 0-800",
+		},
+		{
+			fill: "#ffffff",
+			fillRule: "evenodd",
+			d: "M400.5 428.6c68.8 0 126.3-11.6 140.3-27.2-12-13.2-55-23.5-109.9-26.4v32.8a589 589 0 0 1-60.9 0V375c-54.8 2.9-98 13.2-109.9 26.4 14 15.6 71.6 27.2 140.4 27.2M522.7 274v45.2H431v31.3c64.5 3.4 112.9 17.1 113.2 33.6v34.4c-.3 16.5-48.7 30.3-113.2 33.6v77H370v-77c-64.4-3.3-112.8-17-113.2-33.6v-34.4c.4-16.4 48.8-30.2 113.2-33.6v-31.3h-91.8V274zm-280.6-72h322.2c7.7 0 14.8 4 18.6 10.6L676.8 374a21 21 0 0 1-3.5 25.7L414.9 651.8a21.7 21.7 0 0 1-30.2 0l-258-251.9a21 21 0 0 1-3.2-26.2l100.3-161.5c4-6.2 10.9-10 18.4-10",
+		},
+	],
+};
+
+export const WALLETCONNECT_LOGO: NetworkLogo = {
+	viewBox: "0 0 400 400",
+	paths: [
+		{
+			fill: "#3396ff",
+			stroke: "#66b1ff",
+			strokeWidth: "1",
+			d: "M200 .5a199.5 199.5 0 1 0 0 399 199.5 199.5 0 1 0 0-399z",
+		},
+		{
+			fill: "#ffffff",
+			d: "M122.5 149a111.6 111.6 0 0 1 155 0l5.1 5c2.2 2 2.2 5.5 0 7.5L265 178.7c-1 1-2.8 1-3.9 0l-7-6.9a78 78 0 0 0-108.2 0l-7.5 7.4c-1.1 1-2.8 1-4 0L117 162a5 5 0 0 1 0-7.5zM314 184.5l15.7 15.3c2.1 2 2.1 5.5 0 7.5l-70.7 69c-2.1 2-5.6 2-7.8 0l-50.1-49q-1-.8-2 0l-50.1 49c-2.2 2-5.7 2-7.8 0l-70.7-69a5 5 0 0 1 0-7.5l15.7-15.3c2.1-2 5.6-2 7.7 0l50.2 49q1 .6 2 0l50.1-49c2.2-2 5.6-2 7.8 0l50.2 49c.5.4 1.4.4 1.9 0l50.2-49c2.1-2 5.6-2 7.7 0",
+		},
+	],
+};
+
+/** Network ids that have a stablecoin network mark. */
+export type StablecoinNetworkLogoId =
+	| "ethereum"
+	| "base"
+	| "arbitrum"
+	| "optimism"
+	| "polygon"
+	| "ethereum-sepolia"
+	| "base-sepolia"
+	| "arbitrum-sepolia"
+	| "optimism-sepolia"
+	| "polygon-amoy";
+
+/** Brand marks for each stablecoin network; testnets share their mainnet mark. */
+export const STABLECOIN_NETWORK_LOGOS: Record<
+	StablecoinNetworkLogoId,
+	NetworkLogo
+> = {
+	ethereum: ETHEREUM_MARK,
+	base: BASE_MARK,
+	arbitrum: ARBITRUM_MARK,
+	optimism: OPTIMISM_MARK,
+	polygon: POLYGON_MARK,
+	"ethereum-sepolia": ETHEREUM_MARK,
+	"base-sepolia": BASE_MARK,
+	"arbitrum-sepolia": ARBITRUM_MARK,
+	"optimism-sepolia": OPTIMISM_MARK,
+	"polygon-amoy": POLYGON_MARK,
+};
+
+/** Token marks for each supported stablecoin. */
+export const STABLECOIN_ASSET_LOGOS: Record<"USDC" | "USDT", NetworkLogo> = {
+	USDC: USDC_MARK,
+	USDT: USDT_MARK,
+};
+
+const NETWORK_LOGO_BY_ID = new Map(Object.entries(STABLECOIN_NETWORK_LOGOS));
+const ASSET_LOGO_BY_SYMBOL = new Map(Object.entries(STABLECOIN_ASSET_LOGOS));
+
+/** Returns the network mark for a stablecoin network id, or null when unknown. */
+export function stablecoinNetworkLogo(id: string): NetworkLogo | null {
+	return NETWORK_LOGO_BY_ID.get(id) ?? null;
+}
+
+/** Returns the token mark for a stablecoin symbol, or null when unknown. */
+export function stablecoinAssetLogo(symbol: string): NetworkLogo | null {
+	return ASSET_LOGO_BY_SYMBOL.get(symbol) ?? null;
+}
+
+/** Download source for each brand mark. */
+export const STABLECOIN_LOGO_SOURCES: readonly {
+	mark: string;
+	url: string;
+	checked: "2026-11-18";
+}[] = [
+	{
+		mark: "ethereum",
+		url: "https://ethereum.org/images/assets/svgs/eth-diamond-purple.svg",
+		checked: "2026-11-18",
+	},
+	{
+		mark: "base",
+		url: "https://raw.githubusercontent.com/base/brand-kit/main/logo/TheSquare/Digital/Base_square_blue.svg",
+		checked: "2026-11-18",
+	},
+	{
+		mark: "arbitrum",
+		url: "https://raw.githubusercontent.com/OffchainLabs/arbitrum-docs/master/public/img/logo.svg",
+		checked: "2026-11-18",
+	},
+	{
+		mark: "optimism",
+		url: "https://cdn.sanity.io/images/y6ka751a/production/f1133ac9c16e91a384121b8e590a584fa824d91c-2500x1875.svg",
+		checked: "2026-11-18",
+	},
+	{
+		mark: "polygon",
+		url: "https://raw.githubusercontent.com/0xPolygon/polygon-token-assets/main/assets/brandAssets/polygon_icon_gradient_on_transparent.svg",
+		checked: "2026-11-18",
+	},
+	{
+		mark: "USDC",
+		url: "https://raw.githubusercontent.com/circlefin/arc-commerce/master/public/usdc-logo.svg",
+		checked: "2026-11-18",
+	},
+	{
+		mark: "USDT",
+		url: "https://tether.to/images/logoCircle.svg",
+		checked: "2026-11-18",
+	},
+	{
+		mark: "WalletConnect",
+		url: "https://raw.githubusercontent.com/WalletConnect/walletconnect-assets/master/Icon/Blue%20(Default)/Icon.svg",
+		checked: "2026-11-18",
+	},
+];

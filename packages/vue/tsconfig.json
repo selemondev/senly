@@ -2,6 +2,11 @@
   "extends": "../../tsconfig.base.json",
   "include": ["./src", "./tests", "./scripts", "./*.ts"],
   "compilerOptions": {
-    "jsx": "preserve"
+    "jsx": "preserve",
+    "paths": {
+      "@senly/billing-core/test-support": [
+        "../billing-core/tests/support/wallet-simulation.ts"
+      ]
+    }
   }
 }

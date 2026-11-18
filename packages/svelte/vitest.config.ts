@@ -10,6 +10,14 @@ export default defineProject({
 	plugins: [svelte(), svelteTesting()],
 	resolve: {
 		conditions: ["dev-source", ...defaultClientConditions],
+		alias: {
+			"@senly/billing-core/test-support": fileURLToPath(
+				new URL(
+					"../billing-core/tests/support/wallet-simulation.ts",
+					import.meta.url,
+				),
+			),
+		},
 	},
 	test: {
 		name: "svelte",
