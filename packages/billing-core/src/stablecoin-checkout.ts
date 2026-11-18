@@ -82,6 +82,8 @@ export const STABLECOIN_CHECKOUT_DEFAULTS = {
 
 	connectionDeclinedNote: "The wallet declined the connection.",
 	transferDeclinedNote: "The wallet declined the transfer. Nothing was sent.",
+	connectionFailedNote: "The wallet could not connect.",
+	reserveFailedNote: "The amount could not be reserved.",
 	fundsNote:
 		"The wallet does not hold enough {asset} on {network}. Nothing was sent.",
 

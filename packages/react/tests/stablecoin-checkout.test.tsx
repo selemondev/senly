@@ -1,0 +1,455 @@
+// @vitest-environment happy-dom
+import {
+	CHECKOUT_DEFAULTS,
+	type CheckoutClient,
+	type CheckoutPaymentOption,
+	type CheckoutTransport,
+	createCheckoutClient,
+	encodeQr,
+	HANDHELD_MEDIA_QUERY,
+	isQrFinderModule,
+	STABLECOIN_CHECKOUT_DEFAULTS as C,
+	type StablecoinNetworkOption,
+	WalletConnectorError,
+} from "@senly/billing-core";
+import {
+	SIMULATED_INJECTED_WALLET,
+	SIMULATED_NETWORKS,
+	SIMULATED_RECIPIENT,
+	type SimulatedTransport,
+	simulatedConnector,
+	simulatedFamilyClient,
+	simulatedTransport,
+	simulatedWalletConnect,
+} from "@senly/billing-core/test-support";
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { Checkout, type CheckoutProps } from "../src/components/checkout";
+
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+
+const BASE = SIMULATED_NETWORKS[0]!;
+const POLYGON = SIMULATED_NETWORKS[2]!;
+const PAYMENT_URI = `ethereum:${BASE.assets[0]!.assetId}@8453/transfer?address=${SIMULATED_RECIPIENT}&uint256=10354213`;
+
+const TWO_CURRENCIES: readonly CheckoutPaymentOption[] = [
+	{
+		type: "mobile_money",
+		currency: "KES",
+		networks: [{ id: "mpesa", name: "M-Pesa" }],
+	},
+	{ type: "stablecoin", currency: "USD", networks: SIMULATED_NETWORKS },
+];
+
+let root: Root | null = null;
+let client: CheckoutClient | null = null;
+const originalMatchMedia = window.matchMedia;
+
+beforeEach(() => {
+	vi.useFakeTimers();
+});
+
+afterEach(() => {
+	act(() => root?.unmount());
+	client?.destroy();
+	root = null;
+	client = null;
+	window.matchMedia = originalMatchMedia;
+	vi.useRealTimers();
+	document.body.innerHTML = "";
+});
+
+async function flush(ms = 0) {
+	await act(async () => {
+		await vi.advanceTimersByTimeAsync(ms);
+	});
+}
+
+function recordingTransport(transport: SimulatedTransport, order: string[]) {
+	const recorded: CheckoutTransport = {
+		paymentOptions: (signal) => transport.paymentOptions(signal),
+		switchCurrency: (currency, signal) => {
+			order.push(`switch:${currency}`);
+			return transport.switchCurrency(currency, signal);
+		},
+		pay: (input, signal) => {
+			order.push(`pay:${input.selection.type}`);
+			return transport.pay(input, signal);
+		},
+		attempt: (signal) => transport.attempt(signal),
+		reportTransaction: (input, signal) =>
+			transport.reportTransaction(input, signal),
+	};
+	return recorded;
+}
+
+async function renderCheckout(
+	transport: CheckoutTransport,
+	props: Partial<CheckoutProps> = {},
+) {
+	const host = document.createElement("div");
+	document.body.append(host);
+	root = createRoot(host);
+	client = createCheckoutClient({ transport });
+	const base: CheckoutProps = {
+		merchant: { name: "Senly Hono" },
+		product: { name: "Pro" },
+		price: "USD 10.35",
+		total: "USD 10.35",
+		defaultEmail: "ada@example.com",
+		defaultFirstName: "Ada",
+		defaultLastName: "Lovelace",
+		client,
+	};
+	act(() => root?.render(<Checkout {...base} {...props} />));
+	await flush();
+	return host;
+}
+
+function control(host: HTMLElement, name: string) {
+	const match = [...host.querySelectorAll<HTMLElement>("button, a")].find(
+		(element) =>
+			(
+				element.getAttribute("aria-label") ??
+				element.textContent ??
+				""
+			).trim() === name,
+	);
+	if (!match) throw new Error(`no control named "${name}"`);
+	return match;
+}
+
+async function press(host: HTMLElement, name: string) {
+	act(() => control(host, name).click());
+	await flush();
+}
+
+function methodRadio(host: HTMLElement, label: string) {
+	const header = [
+		...host.querySelectorAll<HTMLLabelElement>(
+			".senly-checkout__method-header",
+		),
+	].find(
+		(element) =>
+			element.querySelector(".senly-checkout__method-label")?.textContent ===
+			label,
+	);
+	const radio = header?.querySelector<HTMLInputElement>("input[type=radio]");
+	if (!radio) throw new Error(`no method row "${label}"`);
+	return radio;
+}
+
+function title(host: HTMLElement) {
+	return host.querySelector(".senly-checkout__stablecoin-title")?.textContent;
+}
+
+function payButton(host: HTMLElement) {
+	return host.querySelector(".senly-checkout__pay");
+}
+
+describe("Checkout method rows from a client", () => {
+	it("labels each row with its currency when the options span two currencies", async () => {
+		const host = await renderCheckout(
+			simulatedTransport({ options: TWO_CURRENCIES }),
+		);
+		const labels = [
+			...host.querySelectorAll(".senly-checkout__method-label"),
+		].map((element) => element.textContent);
+		expect(labels).toEqual(["Mobile money (KES)", "Stablecoins (USD)"]);
+		expect(methodRadio(host, "Mobile money (KES)").checked).toBe(true);
+		expect(host.querySelector('input[autocomplete="tel"]')).not.toBeNull();
+		expect(payButton(host)).not.toBeNull();
+	});
+
+	it("leaves the currency off the labels when every option shares one", async () => {
+		const host = await renderCheckout(
+			simulatedTransport({
+				options: [
+					{
+						type: "mobile_money",
+						currency: "USD",
+						networks: [{ id: "mpesa", name: "M-Pesa" }],
+					},
+					{ type: "stablecoin", currency: "USD", networks: SIMULATED_NETWORKS },
+				],
+			}),
+		);
+		const labels = [
+			...host.querySelectorAll(".senly-checkout__method-label"),
+		].map((element) => element.textContent);
+		expect(labels).toEqual(["Mobile money", "Stablecoins"]);
+	});
+
+	it("shows the unavailable message and no Pay button when the server returns no options", async () => {
+		const host = await renderCheckout(simulatedTransport({ options: [] }));
+		expect(host.textContent).toContain(
+			CHECKOUT_DEFAULTS.paymentUnavailableMessage,
+		);
+		expect(payButton(host)).toBeNull();
+		expect(host.querySelector(".senly-checkout__method")).toBeNull();
+	});
+
+	it("switches the currency before paying and hides the phone field and the Pay button", async () => {
+		const order: string[] = [];
+		const onCurrencyChange = vi.fn();
+		const transport = simulatedTransport({ options: TWO_CURRENCIES });
+		const host = await renderCheckout(recordingTransport(transport, order), {
+			onCurrencyChange,
+		});
+		act(() => methodRadio(host, "Stablecoins (USD)").click());
+		await flush();
+		expect(onCurrencyChange).toHaveBeenCalledWith("USD");
+		expect(methodRadio(host, "Stablecoins (USD)").checked).toBe(true);
+		expect(host.querySelector('input[autocomplete="tel"]')).toBeNull();
+		expect(payButton(host)).toBeNull();
+		expect(host.textContent).not.toContain("Approve the payment on your phone");
+		expect(title(host)).toBe(C.chooseAssetTitle);
+		await press(host, C.continueLabel);
+		expect(order).toEqual(["switch:USD", "pay:stablecoin"]);
+	});
+
+	it("keeps the previous row and shows an inline error when the switch is refused", async () => {
+		const onCurrencyChange = vi.fn();
+		const transport = simulatedTransport({ options: TWO_CURRENCIES });
+		transport.gates.switchCurrency.failNext(
+			new Error("transaction_in_progress"),
+		);
+		const host = await renderCheckout(transport, { onCurrencyChange });
+		act(() => methodRadio(host, "Stablecoins (USD)").click());
+		await flush();
+		expect(onCurrencyChange).not.toHaveBeenCalled();
+		expect(methodRadio(host, "Mobile money (KES)").checked).toBe(true);
+		expect(
+			host.querySelector('.senly-checkout__field-error[role="alert"]')
+				?.textContent,
+		).toBe(CHECKOUT_DEFAULTS.currencySwitchFailedMessage);
+		expect(host.querySelector('input[autocomplete="tel"]')).not.toBeNull();
+	});
+
+	it("validates the contact fields on the panel's first action and focuses the first invalid one", async () => {
+		const transport = simulatedTransport();
+		const host = await renderCheckout(transport, { defaultEmail: "" });
+		await press(host, C.continueLabel);
+		const email = host.querySelector<HTMLInputElement>('input[type="email"]');
+		expect(email?.getAttribute("aria-invalid")).toBe("true");
+		expect(document.activeElement).toBe(email);
+		expect(transport.gates.pay.calls).toHaveLength(0);
+		expect(title(host)).toBe(C.chooseAssetTitle);
+	});
+});
+
+describe("Checkout stablecoin wallet path", () => {
+	function walletSetup() {
+		const transport = simulatedTransport();
+		const connector = simulatedConnector({
+			wallets: [SIMULATED_INJECTED_WALLET],
+		});
+		const accessed: string[] = [];
+		const watched = new Proxy(connector, {
+			get(target, property) {
+				accessed.push(String(property));
+				// SAFETY: every property the panel reads is recorded first; unknown names read as undefined.
+				return target[property as keyof typeof target];
+			},
+		});
+		return {
+			transport,
+			connector,
+			accessed,
+			family: simulatedFamilyClient(watched),
+		};
+	}
+
+	it("walks from the token choice to the receipt with only a transfer approval", async () => {
+		const { transport, connector, accessed, family } = walletSetup();
+		const host = await renderCheckout(transport, { wallets: [family] });
+		await press(host, C.continueLabel);
+		expect(title(host)).toBe("Pay 10.354213 USDC");
+		expect(document.activeElement).toBe(
+			host.querySelector(".senly-checkout__stablecoin-title"),
+		);
+		await press(host, "Pay with MetaMask");
+		await flush();
+		expect(title(host)).toBe(C.reviewTitle);
+		expect(host.textContent).toContain(
+			"The wallet shows a separate network fee, paid in ETH.",
+		);
+		await press(host, "Pay with MetaMask");
+		await flush();
+		expect(title(host)).toBe(C.sentTitle);
+		expect(connector.gates.send.calls).toHaveLength(1);
+		expect(connector.gates.send.calls[0]!.args[0]).toMatchObject({
+			to: SIMULATED_RECIPIENT,
+			amount: "10354213",
+		});
+		const txId = `0x${"1".padStart(64, "0")}`;
+		transport.update({ stage: "detected", txId });
+		await flush(3000);
+		expect(title(host)).toBe(C.transferSeenTitle);
+		transport.update({ stage: "confirming" });
+		await flush(3000);
+		expect(title(host)).toBe(C.confirmingTitle);
+		transport.update({ stage: "succeeded" });
+		await flush(3000);
+		expect(title(host)).toBe(C.paidTitle);
+		const explorer = control(host, "View on Basescan");
+		expect(explorer.tagName).toBe("A");
+		expect(explorer.getAttribute("href")).toBe(
+			`https://basescan.org/tx/${txId}`,
+		);
+		expect(accessed.filter((property) => /sign/i.test(property))).toEqual([]);
+	});
+
+	it("renders no Pay or send control after a send whose outcome is unknown", async () => {
+		const { transport, connector, family } = walletSetup();
+		connector.gates.send.failNext(new WalletConnectorError("outcome_unknown"));
+		const host = await renderCheckout(transport, { wallets: [family] });
+		await press(host, C.continueLabel);
+		await press(host, "Pay with MetaMask");
+		await flush();
+		await press(host, "Pay with MetaMask");
+		await flush();
+		expect(title(host)).toBe(C.sentTitle);
+		const panel = host.querySelector(".senly-checkout__stablecoin")!;
+		expect(
+			panel.querySelector(".senly-checkout__stablecoin-primary"),
+		).toBeNull();
+		expect(
+			panel.querySelectorAll("button:not(.senly-checkout__stablecoin-back)"),
+		).toHaveLength(0);
+		expect(payButton(host)).toBeNull();
+		expect(connector.gates.send.calls).toHaveLength(1);
+	});
+});
+
+function renderedModules(svg: SVGSVGElement) {
+	const [, , extent] = (svg.getAttribute("viewBox") ?? "")
+		.split(" ")
+		.map(Number);
+	const size = extent! - 8;
+	const dark = Array.from({ length: size }, () =>
+		Array.from({ length: size }, () => false),
+	);
+	const dots = svg.querySelector("path")?.getAttribute("d") ?? "";
+	for (const match of dots.matchAll(/M([\d.]+) ([\d.]+)/g)) {
+		dark[Math.floor(Number(match[2]))]![Math.floor(Number(match[1]))] = true;
+	}
+	const alignments = [...svg.querySelectorAll('rect[width="1"]')].map(
+		(rect) => [Number(rect.getAttribute("x")), Number(rect.getAttribute("y"))],
+	);
+	return { size, dark, alignments };
+}
+
+function matchesOutsideCentre(
+	rendered: { size: number; dark: boolean[][]; alignments: number[][] },
+	value: string,
+) {
+	const code = encodeQr(value, { ecc: "H" });
+	if (code.size !== rendered.size) return false;
+	const centre = Math.round(code.size * 0.3);
+	const start = (code.size - centre) / 2;
+	return code.modules.every((row, y) =>
+		row.every((dark, x) => {
+			if (isQrFinderModule(code.size, x, y)) return true;
+			if (
+				x >= start - 1 &&
+				x < start + centre + 1 &&
+				y >= start - 1 &&
+				y < start + centre + 1
+			)
+				return true;
+			if (
+				rendered.alignments.some(
+					([ax, ay]) => Math.abs(x - ax!) <= 2 && Math.abs(y - ay!) <= 2,
+				)
+			)
+				return true;
+			return rendered.dark[y]![x] === dark;
+		}),
+	);
+}
+
+describe("Checkout stablecoin manual path", () => {
+	it("encodes the bare address in the QR on a network whose payment link is unverified", async () => {
+		const networks: readonly StablecoinNetworkOption[] = [POLYGON];
+		const transport = simulatedTransport({
+			networks,
+			attempt: { paymentUri: PAYMENT_URI },
+		});
+		const host = await renderCheckout(transport);
+		await press(host, C.continueLabel);
+		expect(title(host)).toBe("Send 10.354213 USDC");
+		const svg = host.querySelector<SVGSVGElement>('svg[role="img"]');
+		expect(svg?.getAttribute("aria-label")).toBe(
+			"QR code for the Polygon address",
+		);
+		const rendered = renderedModules(svg!);
+		const dots = rendered.dark.flat().filter(Boolean).length;
+		expect(dots).toBeGreaterThan(100);
+		expect(matchesOutsideCentre(rendered, SIMULATED_RECIPIENT)).toBe(true);
+		expect(matchesOutsideCentre(rendered, PAYMENT_URI)).toBe(false);
+		expect(host.textContent).toContain(C.lookAlikeWarning);
+		expect(host.textContent).toContain("10.354213");
+	});
+});
+
+describe("Checkout stablecoin on a phone", () => {
+	beforeEach(() => {
+		// SAFETY: Checkout reads only `matches` from the returned media query list.
+		window.matchMedia = ((query: string) => ({
+			matches: query === HANDHELD_MEDIA_QUERY,
+			media: query,
+			onchange: null,
+			addEventListener: () => undefined,
+			removeEventListener: () => undefined,
+			addListener: () => undefined,
+			removeListener: () => undefined,
+			dispatchEvent: () => false,
+		})) as typeof window.matchMedia;
+	});
+
+	it("lists the phone rows in the fixed order as app links and shows no QR until asked", async () => {
+		const transport = simulatedTransport({
+			attempt: { paymentUri: PAYMENT_URI },
+		});
+		const connector = simulatedConnector({
+			wallets: [],
+			walletConnect: simulatedWalletConnect(),
+		});
+		const family = simulatedFamilyClient(connector, () => [
+			{
+				walletId: "io.metamask",
+				name: "MetaMask",
+				href: "metamask://dapp/checkout.senly.dev",
+			},
+		]);
+		const host = await renderCheckout(transport, { wallets: [family] });
+		await press(host, C.continueLabel);
+		await flush(400);
+		expect(title(host)).toBe("Pay 10.354213 USDC");
+		const rows = [
+			...host.querySelectorAll<HTMLElement>(".senly-checkout__wallet-row"),
+		];
+		expect(rows.map((row) => row.getAttribute("aria-label"))).toEqual([
+			"Open in MetaMask",
+			C.sendFromPhoneWalletLabel,
+			C.anotherWalletName,
+			C.copyAmountAndAddressLabel,
+			C.payFromAnotherDeviceLabel,
+		]);
+		expect(rows[0]!.tagName).toBe("A");
+		expect(rows[0]!.getAttribute("href")).toBe(
+			"metamask://dapp/checkout.senly.dev",
+		);
+		expect(rows[1]!.tagName).toBe("A");
+		expect(rows[1]!.getAttribute("href")).toBe(PAYMENT_URI);
+		expect(host.querySelector('svg[role="img"]')).toBeNull();
+		await press(host, C.copyAmountAndAddressLabel);
+		expect(title(host)).toBe("Send 10.354213 USDC");
+		expect(host.querySelector('svg[role="img"]')).toBeNull();
+		await press(host, C.payFromAnotherDeviceLabel);
+		expect(host.querySelector('svg[role="img"]')).not.toBeNull();
+	});
+});

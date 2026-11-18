@@ -1740,3 +1740,899 @@
 		height: 2.75rem;
 	}
 }
+
+:where(.senly-checkout__stablecoin) {
+	box-sizing: content-box;
+	min-width: 0;
+	margin: -0.25rem;
+	padding: 0.25rem;
+	overflow: hidden;
+}
+
+:where(.senly-checkout__stablecoin[data-animating]) {
+	transition: height 260ms var(--senly-checkout-ease-out);
+}
+
+:where(.senly-checkout__stablecoin-step) {
+	display: flex;
+	flex-direction: column;
+	gap: 0.875rem;
+	min-width: 0;
+	animation: senly-checkout-fade 200ms var(--senly-checkout-ease-out) both;
+}
+
+:where(.senly-checkout__stablecoin-head) {
+	position: relative;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	min-height: 2rem;
+	padding-inline: 2.25rem;
+}
+
+:where(.senly-checkout__stablecoin-title) {
+	min-width: 0;
+	margin: 0;
+	overflow: hidden;
+	color: var(--senly-color-foreground, #131316);
+	font-size: var(--senly-text-base, 0.8125rem);
+	font-weight: 600;
+	line-height: var(--senly-leading-base, 1.125rem);
+	text-align: center;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	outline: none;
+}
+
+:where(.senly-checkout__stablecoin-back) {
+	position: absolute;
+	top: 50%;
+	left: 0;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 2rem;
+	height: 2rem;
+	padding: 0;
+	border: 0;
+	border-radius: 9999px;
+	background: none;
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+	cursor: pointer;
+	transform: translateY(-50%);
+	transition:
+		color 150ms var(--senly-checkout-ease-out),
+		background-color 150ms var(--senly-checkout-ease-out);
+}
+
+:where(.senly-checkout__stablecoin-body) {
+	display: flex;
+	flex-direction: column;
+	gap: 0.875rem;
+	min-width: 0;
+}
+
+:where(.senly-checkout__stablecoin-text) {
+	margin: 0;
+	color: var(--senly-color-foreground, #131316);
+	text-align: center;
+	text-wrap: pretty;
+}
+
+:where(.senly-checkout__stablecoin-actions) {
+	display: flex;
+	flex-direction: column;
+	gap: 0.5rem;
+	min-width: 0;
+}
+
+:where(
+	.senly-checkout__stablecoin-primary,
+	.senly-checkout__stablecoin-secondary
+) {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 0.5rem;
+	width: 100%;
+	min-width: 0;
+	height: 2.5rem;
+	padding: 0 1rem;
+	overflow: hidden;
+	border: 0;
+	border-radius: var(--senly-radius-control, 0.375rem);
+	font: inherit;
+	font-size: var(--senly-text-base, 0.8125rem);
+	font-weight: 500;
+	text-decoration: none;
+	white-space: nowrap;
+	cursor: pointer;
+	transition:
+		background-color 200ms var(--senly-checkout-ease-out),
+		box-shadow 150ms var(--senly-checkout-ease-out),
+		transform 150ms var(--senly-checkout-ease-out);
+}
+
+:where(.senly-checkout__stablecoin-primary) {
+	background-color: var(--senly-color-primary, #d14800);
+	box-shadow: var(--senly-checkout-pay-shadow);
+	color: var(--senly-color-primary-foreground, #ffffff);
+}
+
+:where(.senly-checkout__stablecoin-secondary) {
+	background-color: var(--senly-checkout-panel);
+	box-shadow: var(--senly-checkout-control-shadow);
+	color: var(--senly-color-foreground, #131316);
+}
+
+:where(
+		.senly-checkout__stablecoin-primary,
+		.senly-checkout__stablecoin-secondary
+	)
+	> img {
+	flex-shrink: 0;
+	width: 1.25rem;
+	height: 1.25rem;
+	border-radius: 0.3125rem;
+}
+
+:where(
+	.senly-checkout__stablecoin-primary:disabled,
+	.senly-checkout__stablecoin-primary[aria-disabled="true"],
+	.senly-checkout__stablecoin-secondary:disabled,
+	.senly-checkout__stablecoin-secondary[aria-disabled="true"]
+) {
+	opacity: 0.55;
+	cursor: not-allowed;
+}
+
+:where(.senly-checkout__stablecoin-link) {
+	align-self: center;
+	min-height: 2rem;
+	padding: 0 0.25rem;
+	border: 0;
+	border-radius: var(--senly-radius-small, 0.25rem);
+	background: none;
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+	font: inherit;
+	font-size: var(--senly-text-sm, 0.75rem);
+	text-decoration: underline;
+	text-underline-offset: 2px;
+	cursor: pointer;
+}
+
+:where(.senly-checkout__stablecoin-note) {
+	margin: 0;
+	padding: 0.625rem 0.75rem;
+	border-radius: var(--senly-radius-control, 0.375rem);
+	background-color: var(--senly-checkout-field);
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+	font-size: var(--senly-text-sm, 0.75rem);
+	line-height: var(--senly-leading-sm, 1rem);
+	text-wrap: pretty;
+}
+
+:where(.senly-checkout__stablecoin-note[data-tone="error"]) {
+	background-color: var(--senly-color-destructive-subtle, #fdecee);
+	color: var(--senly-color-destructive-subtle-foreground, #c12633);
+}
+
+:where(.senly-checkout__stablecoin-note[data-tone="warning"]) {
+	background-color: var(--senly-color-warning-subtle, #fdf3e1);
+	color: var(--senly-color-warning-subtle-foreground, #8a5300);
+}
+
+:where(.senly-checkout__stablecoin-note[data-tone="info"]) {
+	background-color: var(--senly-color-info-subtle, #e9f1fd);
+	color: var(--senly-color-info-subtle-foreground, #1d4f9a);
+}
+
+:where(.senly-checkout__stablecoin-list) {
+	display: flex;
+	flex-direction: column;
+	gap: 0.5rem;
+	min-width: 0;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+:where(.senly-checkout__stablecoin-fieldset) {
+	display: flex;
+	flex-direction: column;
+	gap: 0.5rem;
+	min-width: 0;
+	margin: 0;
+	padding: 0;
+	border: 0;
+}
+
+:where(.senly-checkout__stablecoin-fieldset > legend) {
+	display: block;
+	margin-bottom: 0.5rem;
+	padding: 0;
+}
+
+:where(.senly-checkout__stablecoin-choices) {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(min(100%, 7rem), 1fr));
+	gap: 0.5rem;
+	min-width: 0;
+}
+
+:where(.senly-checkout__stablecoin-choice) {
+	position: relative;
+	display: flex;
+	align-items: center;
+	gap: 0.5rem;
+	min-width: 0;
+	min-height: 2.75rem;
+	padding: 0 0.75rem;
+	border-radius: var(--senly-radius-large, 0.5rem);
+	background-color: var(--senly-checkout-panel);
+	box-shadow: inset 0 0 0 1px var(--senly-color-input, rgb(19 19 22 / 12%));
+	color: var(--senly-color-foreground, #131316);
+	font-weight: 500;
+	cursor: pointer;
+	transition: box-shadow 150ms var(--senly-checkout-ease-out);
+}
+
+:where(.senly-checkout__stablecoin-choice[data-selected]) {
+	box-shadow: inset 0 0 0 1.5px var(--senly-color-primary, #d14800);
+}
+
+:where(
+	.senly-checkout__stablecoin-choice:has(
+		.senly-checkout__stablecoin-choice-radio:focus-visible
+	)
+) {
+	outline: 2px solid var(--senly-color-ring, #c94600);
+	outline-offset: 2px;
+}
+
+:where(.senly-checkout__stablecoin-choice:has(:disabled)) {
+	opacity: 0.55;
+	cursor: not-allowed;
+}
+
+:where(.senly-checkout__stablecoin-choice-radio) {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	margin: 0;
+	overflow: hidden;
+	clip-path: inset(50%);
+	opacity: 0;
+}
+
+:where(.senly-checkout__stablecoin-choice-logo) {
+	display: inline-flex;
+	flex-shrink: 0;
+	width: 1.25rem;
+	height: 1.25rem;
+}
+
+:where(.senly-checkout__stablecoin-choice-logo > svg) {
+	display: block;
+	width: 100%;
+	height: 100%;
+}
+
+:where(.senly-checkout__stablecoin-choice-label) {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+:where(.senly-checkout__stablecoin-divider) {
+	display: flex;
+	align-items: center;
+	gap: 0.75rem;
+	margin: 0;
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+	font-size: var(--senly-text-sm, 0.75rem);
+	line-height: var(--senly-leading-sm, 1rem);
+}
+
+:where(.senly-checkout__stablecoin-divider)::before,
+:where(.senly-checkout__stablecoin-divider)::after {
+	content: "";
+	flex: 1;
+	height: 1px;
+	background-color: var(--senly-color-input, rgb(19 19 22 / 12%));
+}
+
+:where(.senly-checkout__stablecoin-rows) {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+	margin: 0;
+	border-radius: var(--senly-radius-large, 0.5rem);
+	box-shadow: inset 0 0 0 1px var(--senly-color-input, rgb(19 19 22 / 12%));
+}
+
+:where(.senly-checkout__stablecoin-row) {
+	display: grid;
+	grid-template-columns: minmax(3.5rem, auto) minmax(0, 1fr);
+	align-items: center;
+	gap: 0.75rem;
+	min-height: 2.75rem;
+	padding: 0.375rem 0.375rem 0.375rem 0.75rem;
+}
+
+:where(.senly-checkout__stablecoin-row + .senly-checkout__stablecoin-row) {
+	border-top: 1px solid var(--senly-color-input, rgb(19 19 22 / 12%));
+}
+
+:where(.senly-checkout__stablecoin-row > dt) {
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+	font-size: var(--senly-text-sm, 0.75rem);
+}
+
+:where(.senly-checkout__stablecoin-row > dd) {
+	display: flex;
+	align-items: center;
+	justify-content: flex-end;
+	gap: 0.375rem;
+	min-width: 0;
+	margin: 0;
+	color: var(--senly-color-foreground, #131316);
+	font-weight: 500;
+	text-align: right;
+}
+
+:where(.senly-checkout__stablecoin-row > dd > svg) {
+	flex-shrink: 0;
+	width: 1rem;
+	height: 1rem;
+}
+
+:where(.senly-checkout__stablecoin-value) {
+	min-width: 0;
+	overflow: hidden;
+	font-variant-numeric: tabular-nums;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+:where(.senly-checkout__stablecoin-status) {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 0.625rem;
+	padding: 0.5rem 0;
+	text-align: center;
+}
+
+:where(.senly-checkout__stablecoin-status-icon) {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 2.5rem;
+	height: 2.5rem;
+	border-radius: 9999px;
+	background-color: var(--senly-checkout-pill);
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+}
+
+:where(.senly-checkout__stablecoin-status-icon > svg) {
+	width: 1.25rem;
+	height: 1.25rem;
+}
+
+:where(
+	.senly-checkout__stablecoin-status[data-tone="success"]
+		.senly-checkout__stablecoin-status-icon
+) {
+	background-color: var(--senly-color-success-subtle, #e6f4ea);
+	color: var(--senly-color-success-subtle-foreground, #1d7d3e);
+}
+
+:where(
+	.senly-checkout__stablecoin-status[data-tone="error"]
+		.senly-checkout__stablecoin-status-icon
+) {
+	background-color: var(--senly-color-destructive-subtle, #fdecee);
+	color: var(--senly-color-destructive-subtle-foreground, #c12633);
+}
+
+:where(.senly-checkout__stablecoin-status-body) {
+	margin: 0;
+	color: var(--senly-color-foreground, #131316);
+	text-wrap: pretty;
+}
+
+:where(.senly-checkout__stablecoin-spinner) {
+	width: 1.5rem;
+	height: 1.5rem;
+	border: 2px solid var(--senly-color-input, rgb(19 19 22 / 12%));
+	border-top-color: var(--senly-color-foreground, #131316);
+	border-radius: 9999px;
+	animation: senly-checkout-spin 800ms linear infinite;
+}
+
+:where(.senly-checkout__stablecoin-txid) {
+	display: flex;
+	flex-direction: column;
+	gap: 0.375rem;
+	min-width: 0;
+}
+
+:where(.senly-checkout__stablecoin-txid-field) {
+	display: flex;
+	gap: 0.5rem;
+	min-width: 0;
+}
+
+:where(.senly-checkout__stablecoin-txid-field > .senly-checkout__input) {
+	flex: 1;
+	font-family: var(--senly-font-mono, ui-monospace, monospace);
+}
+
+:where(
+	.senly-checkout__stablecoin-txid-field > .senly-checkout__stablecoin-secondary
+) {
+	flex-shrink: 0;
+	width: auto;
+	height: 2.25rem;
+}
+
+:where(.senly-checkout__wallet-row) {
+	display: flex;
+	align-items: center;
+	gap: 0.75rem;
+	width: 100%;
+	min-width: 0;
+	min-height: 3rem;
+	padding: 0.5rem 0.625rem 0.5rem 0.875rem;
+	border: 0;
+	border-radius: var(--senly-radius-large, 0.5rem);
+	background-color: var(--senly-checkout-field);
+	color: var(--senly-color-foreground, #131316);
+	font: inherit;
+	text-align: left;
+	text-decoration: none;
+	cursor: pointer;
+	transition:
+		background-color 150ms var(--senly-checkout-ease-out),
+		transform 150ms var(--senly-checkout-ease-out);
+}
+
+:where(.senly-checkout__wallet-row:disabled) {
+	opacity: 0.55;
+	cursor: not-allowed;
+}
+
+:where(.senly-checkout__wallet-row-text) {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	gap: 0.125rem;
+	min-width: 0;
+}
+
+:where(.senly-checkout__wallet-row-name, .senly-checkout__wallet-row-detail) {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+:where(.senly-checkout__wallet-row-name) {
+	font-weight: 500;
+}
+
+:where(.senly-checkout__wallet-row-detail) {
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+	font-size: var(--senly-text-sm, 0.75rem);
+	line-height: var(--senly-leading-sm, 1rem);
+}
+
+:where(.senly-checkout__wallet-icon) {
+	display: inline-flex;
+	flex-shrink: 0;
+	align-items: center;
+	justify-content: center;
+	width: 2rem;
+	height: 2rem;
+	overflow: hidden;
+	border-radius: 0.5rem;
+	object-fit: cover;
+}
+
+:where(.senly-checkout__wallet-icon > svg) {
+	display: block;
+	width: 100%;
+	height: 100%;
+}
+
+:where(.senly-checkout__wallet-initial) {
+	background-color: var(--senly-checkout-pill);
+	box-shadow: inset 0 0 0 1px var(--senly-color-input, rgb(19 19 22 / 12%));
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+	font-weight: 600;
+}
+
+:where(.senly-checkout__connecting) {
+	position: relative;
+	display: grid;
+	place-items: center;
+	align-self: center;
+	width: 5.5rem;
+	height: 5.5rem;
+}
+
+:where(.senly-checkout__connecting-ring) {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	animation: senly-checkout-spin 900ms linear infinite;
+}
+
+:where(.senly-checkout__connecting-track) {
+	stroke: var(--senly-color-input, rgb(19 19 22 / 12%));
+}
+
+:where(.senly-checkout__connecting-arc) {
+	stroke: var(--senly-color-foreground, #131316);
+}
+
+:where(.senly-checkout__connecting-icon) {
+	display: inline-flex;
+}
+
+:where(.senly-checkout__connecting-icon > .senly-checkout__wallet-icon) {
+	width: 3rem;
+	height: 3rem;
+	border-radius: 0.75rem;
+}
+
+:where(.senly-checkout__qr) {
+	display: block;
+	align-self: center;
+	width: 100%;
+	max-width: 13.5rem;
+	height: auto;
+	border-radius: var(--senly-radius-large, 0.5rem);
+	box-shadow: 0 0 0 1px var(--senly-color-input, rgb(19 19 22 / 12%));
+}
+
+:where(.senly-checkout__copy) {
+	flex-shrink: 0;
+}
+
+:where(.senly-checkout__copy--icon) {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 2rem;
+	height: 2rem;
+	padding: 0;
+	border: 0;
+	border-radius: var(--senly-radius-control, 0.375rem);
+	background: none;
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+	cursor: pointer;
+	transition:
+		color 150ms var(--senly-checkout-ease-out),
+		background-color 150ms var(--senly-checkout-ease-out);
+}
+
+:where(.senly-checkout__copy[data-copied]) {
+	color: var(--senly-color-success, #1d7d3e);
+}
+
+:where(.senly-checkout__copy-icon) {
+	flex-shrink: 0;
+}
+
+:where(.senly-checkout__address) {
+	min-width: 0;
+	font-family: var(--senly-font-mono, ui-monospace, monospace);
+	font-size: 0.75rem;
+	font-weight: 400;
+	overflow-wrap: anywhere;
+	word-break: break-all;
+}
+
+:where(.senly-checkout__address-edge) {
+	color: var(--senly-color-foreground, #131316);
+	font-weight: 600;
+}
+
+:where(.senly-checkout__address-middle) {
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+}
+
+:where(.senly-checkout__amount-card) {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 0.25rem;
+	padding: 1rem 0.75rem;
+	border-radius: var(--senly-radius-large, 0.5rem);
+	background-color: var(--senly-checkout-field);
+	text-align: center;
+}
+
+:where(.senly-checkout__amount-card-token) {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: 0.5rem;
+	max-width: 100%;
+	margin: 0;
+	color: var(--senly-color-foreground, #131316);
+	font-size: 1.375rem;
+	font-weight: 600;
+	line-height: 1.75rem;
+	font-variant-numeric: tabular-nums;
+	letter-spacing: -0.01em;
+}
+
+:where(.senly-checkout__amount-card-logo) {
+	flex-shrink: 0;
+	width: 1.375rem;
+	height: 1.375rem;
+}
+
+:where(.senly-checkout__amount-card-value) {
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+:where(.senly-checkout__amount-card-fiat) {
+	margin: 0;
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+	font-size: var(--senly-text-sm, 0.75rem);
+	line-height: var(--senly-leading-sm, 1rem);
+	font-variant-numeric: tabular-nums;
+}
+
+:where(.senly-checkout__amount-card-countdown) {
+	margin: 0.375rem 0 0;
+	font-variant-numeric: tabular-nums;
+}
+
+:where(.senly-checkout__amount-card-countdown[data-paused]) {
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+}
+
+:where(.senly-checkout__progress) {
+	display: grid;
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+:where(.senly-checkout__progress-stop) {
+	position: relative;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 0.375rem;
+	min-width: 0;
+	color: var(--senly-color-muted-foreground, #5f5f6f);
+	font-size: var(--senly-text-sm, 0.75rem);
+	line-height: var(--senly-leading-sm, 1rem);
+}
+
+:where(
+	.senly-checkout__progress-stop + .senly-checkout__progress-stop
+)::before {
+	content: "";
+	position: absolute;
+	top: 0.3125rem;
+	right: calc(50% + 0.625rem);
+	left: calc(-50% + 0.625rem);
+	height: 1.5px;
+	background-color: var(--senly-color-input, rgb(19 19 22 / 12%));
+	transition: background-color 200ms var(--senly-checkout-ease-out);
+}
+
+:where(
+	.senly-checkout__progress-stop[data-state="done"]
+		+ .senly-checkout__progress-stop
+)::before {
+	background-color: var(--senly-color-foreground, #131316);
+}
+
+:where(.senly-checkout__progress-dot) {
+	width: 0.75rem;
+	height: 0.75rem;
+	border-radius: 9999px;
+	background-color: var(--senly-checkout-panel);
+	box-shadow: inset 0 0 0 1.5px var(--senly-color-border-strong, #82828a);
+	transition:
+		background-color 200ms var(--senly-checkout-ease-out),
+		box-shadow 200ms var(--senly-checkout-ease-out);
+}
+
+:where(
+	.senly-checkout__progress-stop[data-state="done"]
+		.senly-checkout__progress-dot
+) {
+	background-color: var(--senly-color-foreground, #131316);
+	box-shadow: none;
+}
+
+:where(
+	.senly-checkout__progress-stop[data-state="current"]
+		.senly-checkout__progress-dot
+) {
+	box-shadow: inset 0 0 0 1.5px var(--senly-color-foreground, #131316);
+	animation: senly-checkout-progress-pulse 1.4s ease-in-out infinite;
+}
+
+:where(
+	.senly-checkout__progress-stop:is([data-state="done"], [data-state="current"])
+) {
+	color: var(--senly-color-foreground, #131316);
+}
+
+:where(.senly-checkout__progress-label) {
+	max-width: 100%;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+@keyframes senly-checkout-progress-pulse {
+	50% {
+		opacity: 0.4;
+	}
+}
+
+:where(
+	.senly-checkout__stablecoin-primary:active:not(
+			:disabled,
+			[aria-disabled="true"]
+		),
+	.senly-checkout__stablecoin-secondary:active:not(
+			:disabled,
+			[aria-disabled="true"]
+		),
+	.senly-checkout__wallet-row:active:not(:disabled)
+) {
+	transform: scale(0.99);
+}
+
+@media (hover: hover) and (pointer: fine) {
+	:where(
+		.senly-checkout__stablecoin-primary:hover:not(
+				:disabled,
+				[aria-disabled="true"]
+			)
+	) {
+		background-color: var(--senly-color-primary-hover, #bc4100);
+		box-shadow: var(--senly-checkout-pay-shadow-hover);
+	}
+
+	:where(
+		.senly-checkout__stablecoin-secondary:hover:not(
+				:disabled,
+				[aria-disabled="true"]
+			),
+		.senly-checkout__wallet-row:hover:not(:disabled)
+	) {
+		background-color: var(--senly-checkout-pill-hover);
+	}
+
+	:where(
+		.senly-checkout__stablecoin-back:hover,
+		.senly-checkout__copy--icon:hover
+	) {
+		background-color: var(--senly-checkout-pill-hover);
+		color: var(--senly-color-foreground, #131316);
+	}
+
+	:where(.senly-checkout__stablecoin-link:hover) {
+		color: var(--senly-color-foreground, #131316);
+	}
+
+	:where(
+		.senly-checkout__stablecoin-choice:not([data-selected]):hover:not(
+				:has(:disabled)
+			)
+	) {
+		box-shadow: inset 0 0 0 1px
+			color-mix(
+				in srgb,
+				var(--senly-color-foreground, #131316) 28%,
+				transparent
+			);
+	}
+}
+
+@media (pointer: coarse) {
+	:where(
+		.senly-checkout__stablecoin-back,
+		.senly-checkout__copy--icon,
+		.senly-checkout__stablecoin-link
+	) {
+		min-width: 2.75rem;
+		min-height: 2.75rem;
+	}
+
+	:where(.senly-checkout__wallet-row) {
+		min-height: 3.5rem;
+	}
+
+	:where(
+		.senly-checkout__stablecoin-primary,
+		.senly-checkout__stablecoin-secondary
+	) {
+		height: 2.75rem;
+	}
+
+	:where(
+		.senly-checkout__stablecoin-txid-field
+			> .senly-checkout__stablecoin-secondary
+	) {
+		height: 2.75rem;
+	}
+}
+
+:where(
+	.senly-checkout__stablecoin-primary:focus-visible,
+	.senly-checkout__stablecoin-secondary:focus-visible,
+	.senly-checkout__stablecoin-back:focus-visible,
+	.senly-checkout__stablecoin-link:focus-visible,
+	.senly-checkout__wallet-row:focus-visible,
+	.senly-checkout__copy--icon:focus-visible
+) {
+	outline: 2px solid var(--senly-color-ring, #c94600);
+	outline-offset: 2px;
+}
+
+:where(.senly-checkout__stablecoin-title:focus-visible) {
+	border-radius: var(--senly-radius-small, 0.25rem);
+	outline: 2px solid var(--senly-color-ring, #c94600);
+	outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	:where(.senly-checkout__stablecoin[data-animating]) {
+		transition: none;
+	}
+
+	:where(
+		.senly-checkout__stablecoin-primary,
+		.senly-checkout__stablecoin-secondary,
+		.senly-checkout__wallet-row
+	) {
+		transform: none !important;
+	}
+
+	:where(
+		.senly-checkout__connecting-ring,
+		.senly-checkout__progress-stop[data-state="current"]
+			.senly-checkout__progress-dot
+	) {
+		animation: none;
+	}
+
+	:where(.senly-checkout__stablecoin-spinner) {
+		animation-duration: 2.4s;
+	}
+}
+
+@media (forced-colors: active) {
+	:where(.senly-checkout__stablecoin-choice[data-selected]) {
+		outline: 2px solid Highlight;
+		outline-offset: -2px;
+	}
+
+	:where(
+		.senly-checkout__progress-stop[data-state="done"]
+			.senly-checkout__progress-dot
+	) {
+		background-color: CanvasText;
+	}
+
+	:where(.senly-checkout__qr) {
+		forced-color-adjust: none;
+	}
+}
