@@ -1,0 +1,165 @@
+---
+title: Quickstart
+description: Add billing to your app with two commands, then open your first checkout.
+---
+
+import { Step, Steps } from "fumadocs-ui/components/steps";
+
+By the end of this page your app takes subscriptions, checks its own setup, and shows every row in Studio. You need a PostgreSQL or MySQL database and a Redis server, local or Upstash. To wire each file yourself, or to add Better Auth sign-in, follow [Manual setup](/docs/manual-setup).
+
+<Steps>
+<Step>
+
+### Set up billing
+
+Run this in your app's root folder, or in an empty folder to start a new app.
+
+```bash tab="npm" tab-group="senly-pm"
+npx @senly/cli init
+```
+
+```bash tab="pnpm"
+pnpm dlx @senly/cli init
+```
+
+```bash tab="yarn"
+yarn dlx @senly/cli init
+```
+
+```bash tab="bun"
+bunx @senly/cli init
+```
+
+`init` lists what it found in your project, such as your framework, package manager, database and Redis client, and asks only for what's missing, such as your database URL, your payment provider sandbox keys and which coding agents to set up. Then it shows every change before it writes anything:
+
+- a billing file that creates your Senly instance
+- a route that mounts every billing endpoint at `/api/billing`
+- the keys your app needs in `.env`, with a freshly generated webhook secret and `SENLY_URL` set to your framework's dev server address
+- the Senly packages, installed with your package manager
+
+Leave a prompt empty to fill it in later. `init` lists any key still empty when it finishes. Every question has a flag, listed in [`init`](/docs/cli#init).
+
+</Step>
+<Step>
+
+### Create the tables
+
+When your database URL is set, `init` asks **Run the database migration now?** Say yes and your tables are ready. To skip it, or if you filled in the URL later, run:
+
+```bash tab="npm" tab-group="senly-pm"
+npx @senly/cli migrate
+```
+
+```bash tab="pnpm"
+pnpm dlx @senly/cli migrate
+```
+
+```bash tab="yarn"
+yarn dlx @senly/cli migrate
+```
+
+```bash tab="bun"
+bunx @senly/cli migrate
+```
+
+`migrate` reads your database, compares it with your billing file, and lists each table it will create. Confirm to apply. Run it again whenever you change the billing file: it only applies what changed.
+
+</Step>
+<Step>
+
+### Check your setup
+
+Doctor finds your running app through `baseURL` in the billing file or `SENLY_URL`. `init` set `SENLY_URL` to your framework's default dev server address, such as `http://localhost:3000` for Next.js. If your dev server prints a different URL, change it in `.env`:
+
+```bash title=".env"
+SENLY_URL=http://localhost:3000
+```
+
+Start your dev server, then run:
+
+```bash tab="npm" tab-group="senly-pm"
+npx @senly/cli doctor
+```
+
+```bash tab="pnpm"
+pnpm dlx @senly/cli doctor
+```
+
+```bash tab="yarn"
+yarn dlx @senly/cli doctor
+```
+
+```bash tab="bun"
+bunx @senly/cli doctor
+```
+
+Each check prints a pass, a warning or a failure. Anything that fails comes with the exact command or edit that fixes it.
+
+```txt
+┌  Senly doctor
+│
+◆  Ran 10 checks
+│
+◆  Runtime: Node 26.8.1
+│
+◆  Config: Loaded src/billing.ts
+│
+◆  Webhook secret: SENLY_WEBHOOK_SECRET is set
+│
+◆  Database: Connected (postgres)
+│
+◆  Redis: ioredis keys are set
+│
+◆  Schema: Schema is up to date
+│
+◆  Endpoint secrets: No endpoint has its own secret
+│
+◆  Provider keys: Provider keys are set
+│
+◆  Tunnel: Tunnel plugin isn't enabled
+│
+◆  Routes: Mounted at http://localhost:3000/api/billing
+│
+└  All checks passed
+```
+
+</Step>
+<Step>
+
+### Start a checkout
+
+Import `billing` from the file `init` wrote and call it from your server code. Redirect the user to the URL it returns.
+
+<include meta='twoslash title="src/checkout.ts"'>
+	../../snippets/checkout.ts
+</include>
+
+</Step>
+<Step>
+
+### Open Studio
+
+Pass the path of your billing file.
+
+```bash tab="npm" tab-group="senly-pm"
+npx @senly/studio ./src/billing.ts
+```
+
+```bash tab="pnpm"
+pnpm dlx @senly/studio ./src/billing.ts
+```
+
+```bash tab="yarn"
+yarn dlx @senly/studio ./src/billing.ts
+```
+
+```bash tab="bun"
+bunx @senly/studio ./src/billing.ts
+```
+
+Studio opens in your browser with your customers, subscriptions, and checkouts, read straight from your database.
+
+</Step>
+</Steps>
+
+Next, test a payment end to end with [`listen` and `trigger`](/docs/cli#listen), or teach your coding agents about Senly with [`agents`](/docs/cli#agents).

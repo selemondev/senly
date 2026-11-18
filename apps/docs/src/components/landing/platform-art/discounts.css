@@ -1,0 +1,224 @@
+.pf-discounts__coupon,
+.pf-discounts__refund,
+.pf-discounts__ring,
+.pf-discounts__tick,
+.pf-discounts__price,
+.pf-discounts__was,
+.pf-discounts__strike,
+.pf-discounts__now {
+	animation-duration: var(--pf-cycle);
+	animation-delay: calc(var(--pf-delay) * 1s);
+	animation-iteration-count: infinite;
+	animation-fill-mode: both;
+	animation-timing-function: linear;
+}
+
+.pf-discounts__coupon {
+	animation-name: pf-discounts-coupon;
+}
+
+.pf-discounts__refund {
+	animation-name: pf-discounts-refund;
+}
+
+.pf-discounts__ring,
+.pf-discounts__tick {
+	stroke-dasharray: 1;
+	stroke-dashoffset: 0;
+}
+
+.pf-discounts__ring {
+	animation-name: pf-discounts-ring;
+}
+
+.pf-discounts__tick {
+	animation-name: pf-discounts-tick;
+}
+
+.pf-discounts__price {
+	opacity: 0;
+	animation-name: pf-discounts-price;
+}
+
+.pf-discounts__was {
+	color: var(--color-fd-foreground);
+	transform: translateX(calc(50% + 0.25rem));
+	animation-name: pf-discounts-was;
+}
+
+.pf-discounts__strike {
+	transform: scaleX(0);
+	transform-origin: left center;
+	animation-name: pf-discounts-strike;
+}
+
+.pf-discounts__now {
+	opacity: 0;
+	animation-name: pf-discounts-now;
+}
+
+@keyframes pf-discounts-coupon {
+	0% {
+		opacity: 1;
+		transform: none;
+		animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1);
+	}
+	2.1% {
+		opacity: 0;
+		transform: translateY(2px) scale(0.98);
+		filter: none;
+	}
+	2.2% {
+		opacity: 0;
+		transform: translate(-14px, 8px) rotate(-7deg);
+		filter: blur(3px);
+		animation-timing-function: cubic-bezier(0.23, 1, 0.32, 1);
+	}
+	5.8% {
+		opacity: 1;
+		transform: none;
+		filter: none;
+	}
+	100% {
+		opacity: 1;
+		transform: none;
+	}
+}
+
+@keyframes pf-discounts-price {
+	0%,
+	3.2% {
+		opacity: 0;
+		transform: translateY(4px);
+		animation-timing-function: cubic-bezier(0.23, 1, 0.32, 1);
+	}
+	6% {
+		opacity: 1;
+		transform: none;
+	}
+	28.6% {
+		opacity: 1;
+		transform: none;
+		animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1);
+	}
+	30.7% {
+		opacity: 0;
+		transform: translateY(-4px);
+	}
+	30.8%,
+	100% {
+		opacity: 0;
+		transform: translateY(4px);
+	}
+}
+
+@keyframes pf-discounts-was {
+	0%,
+	14.6% {
+		color: var(--color-fd-foreground);
+		transform: translateX(calc(50% + 0.25rem));
+		animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1);
+	}
+	17.5%,
+	30.8% {
+		color: var(--color-fd-muted-foreground);
+		transform: none;
+	}
+	30.9%,
+	100% {
+		color: var(--color-fd-foreground);
+		transform: translateX(calc(50% + 0.25rem));
+	}
+}
+
+@keyframes pf-discounts-strike {
+	0%,
+	14.6% {
+		transform: scaleX(0);
+		animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1);
+	}
+	17.5%,
+	30.8% {
+		transform: scaleX(1);
+	}
+	30.9%,
+	100% {
+		transform: scaleX(0);
+	}
+}
+
+@keyframes pf-discounts-now {
+	0%,
+	16.4% {
+		opacity: 0;
+		transform: translateX(6px);
+		filter: blur(3px);
+		animation-timing-function: cubic-bezier(0.23, 1, 0.32, 1);
+	}
+	19.3%,
+	30.8% {
+		opacity: 1;
+		transform: none;
+		filter: blur(0);
+	}
+	30.9%,
+	100% {
+		opacity: 0;
+		transform: none;
+	}
+}
+
+@keyframes pf-discounts-refund {
+	0% {
+		opacity: 1;
+		transform: none;
+		animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1);
+	}
+	2.1% {
+		opacity: 0;
+		transform: none;
+	}
+	2.2%,
+	30% {
+		opacity: 0;
+		transform: translateY(4px);
+		animation-timing-function: cubic-bezier(0.23, 1, 0.32, 1);
+	}
+	32.9%,
+	100% {
+		opacity: 1;
+		transform: none;
+	}
+}
+
+@keyframes pf-discounts-ring {
+	0%,
+	2.1% {
+		stroke-dashoffset: 0;
+	}
+	2.2%,
+	31.1% {
+		stroke-dashoffset: 1;
+		animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1);
+	}
+	34.3%,
+	100% {
+		stroke-dashoffset: 0;
+	}
+}
+
+@keyframes pf-discounts-tick {
+	0%,
+	2.1% {
+		stroke-dashoffset: 0;
+	}
+	2.2%,
+	32.9% {
+		stroke-dashoffset: 1;
+		animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1);
+	}
+	35.7%,
+	100% {
+		stroke-dashoffset: 0;
+	}
+}

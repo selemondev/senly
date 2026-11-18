@@ -1,0 +1,97 @@
+.pf-database__indicator {
+	animation: pf-database-indicator var(--pf-cycle) var(--pf-ease-in-out)
+		calc(var(--pf-delay) * 1s) infinite both;
+}
+
+.pf-database__segment-postgres {
+	animation: pf-database-postgres var(--pf-cycle) var(--pf-ease-in-out)
+		calc(var(--pf-delay) * 1s) infinite both;
+}
+
+.pf-database__segment-mysql {
+	animation: pf-database-mysql var(--pf-cycle) var(--pf-ease-in-out)
+		calc(var(--pf-delay) * 1s) infinite both;
+}
+
+.pf-database__type-postgres {
+	animation: pf-database-type-postgres var(--pf-cycle) var(--pf-ease)
+		calc((var(--pf-delay) + var(--pf-database-row) * 0.07) * 1s) infinite both;
+}
+
+.pf-database__type-mysql {
+	opacity: 0;
+	transform: translateY(4px);
+	filter: blur(3px);
+	animation: pf-database-type-mysql var(--pf-cycle) var(--pf-ease)
+		calc((var(--pf-delay) + var(--pf-database-row) * 0.07) * 1s) infinite both;
+}
+
+@keyframes pf-database-indicator {
+	0%,
+	53.571%,
+	100% {
+		transform: translateX(0);
+	}
+	3.571%,
+	50% {
+		transform: translateX(100%);
+	}
+}
+
+@keyframes pf-database-postgres {
+	0%,
+	53.571%,
+	100% {
+		color: var(--color-fd-foreground);
+	}
+	3.571%,
+	50% {
+		color: var(--color-fd-muted-foreground);
+	}
+}
+
+@keyframes pf-database-mysql {
+	0%,
+	53.571%,
+	100% {
+		color: var(--color-fd-muted-foreground);
+	}
+	3.571%,
+	50% {
+		color: var(--color-fd-foreground);
+	}
+}
+
+@keyframes pf-database-type-postgres {
+	0%,
+	0.714%,
+	53.571%,
+	100% {
+		opacity: 1;
+		transform: translateY(0);
+		filter: blur(0);
+	}
+	2.857%,
+	50.714% {
+		opacity: 0;
+		transform: translateY(-4px);
+		filter: blur(3px);
+	}
+}
+
+@keyframes pf-database-type-mysql {
+	0%,
+	1.429%,
+	52.143%,
+	100% {
+		opacity: 0;
+		transform: translateY(4px);
+		filter: blur(3px);
+	}
+	4.286%,
+	50% {
+		opacity: 1;
+		transform: translateY(0);
+		filter: blur(0);
+	}
+}

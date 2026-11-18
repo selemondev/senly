@@ -1,0 +1,270 @@
+---
+title: Reports
+description: MRR, churn and revenue reports, ledger entry lists and CSV export, and the Studio Reports screen.
+---
+
+import { Callout } from "fumadocs-ui/components/callout";
+
+Three reports turn invoices, subscriptions and the ledger into MRR, churn and revenue figures for each day, week or month. The ledger lists every entry and exports them as CSV.
+
+Every amount is in KES minor units: `100000` is KES 1,000.00. Every time in a request or a JSON response is a unix time in seconds.
+
+## Reports screen
+
+Studio's Reports screen shows the three reports side by side for the last 12 months, 12 weeks or 30 days.
+
+- Shows MRR, ARR, net new MRR, customer churn rate, net revenue and VAT collected for the latest period.
+- Lists each period with MRR movements, payments collected, refunds, uncollectible amounts and net revenue.
+- Switches between month, week and day periods.
+
+## Report requests
+
+The three reports share one set of query parameters and one response shape.
+
+| Query      | Default                                                                 | Description                                    |
+| ---------- | ----------------------------------------------------------------------- | ---------------------------------------------- |
+| `start`    | 12 months, 12 weeks or 30 days before `end`, for `month`, `week`, `day` | When the first period starts, in unix seconds. |
+| `end`      | Now                                                                     | When the last period ends, in unix seconds.    |
+| `interval` | `month`                                                                 | `day`, `week` or `month`.                      |
+
+- `start` must be earlier than `end`. Otherwise the request fails with `VALIDATION_ERROR` (400).
+- Month periods start on the same day and time as `start` each month. A day the month lacks, such as the 31st in April, moves to the month's last day.
+- The last period ends at `end`, so it can be shorter than the others.
+- A report holds at most 366 periods. A longer range fails with `REPORT_RANGE_TOO_LARGE` (400). Its `context` holds `interval`, `start`, `end` and `limit`.
+
+Every report response has the same envelope:
+
+| Field      | Description                                       |
+| ---------- | ------------------------------------------------- |
+| `object`   | `mrr_report`, `churn_report` or `revenue_report`. |
+| `currency` | Always `KES`.                                     |
+| `interval` | The interval of the request.                      |
+| `start`    | The resolved start, in unix seconds.              |
+| `end`      | The resolved end, in unix seconds.                |
+| `data`     | One object per period, oldest first.              |
+
+Each object in `data` carries `period_start` and `period_end`, then the report's own fields.
+
+## MRR report
+
+`GET /reports/mrr` returns monthly recurring revenue at the end of each period and the movements inside it.
+
+```ts title="scripts/reports.ts"
+import { billing } from "../src/billing";
+
+const report = await billing.reports.mrr({
+	start: 1767225600,
+	end: 1769904000,
+	interval: "month",
+});
+```
+
+```json title="Response"
+{
+	"object": "mrr_report",
+	"currency": "KES",
+	"interval": "month",
+	"start": 1767225600,
+	"end": 1769904000,
+	"data": [
+		{
+			"period_start": 1767225600,
+			"period_end": 1769904000,
+			"mrr": 540000,
+			"arr": 6480000,
+			"starting_mrr": 450000,
+			"new_mrr": 100000,
+			"expansion_mrr": 40000,
+			"contraction_mrr": 20000,
+			"churned_mrr": 30000,
+			"net_new_mrr": 90000,
+			"active_customers": 10,
+			"new_customers": 2
+		}
+	]
+}
+```
+
+| Field              | Description                                                       |
+| ------------------ | ----------------------------------------------------------------- |
+| `mrr`              | MRR at `period_end`.                                              |
+| `arr`              | `mrr` × 12.                                                       |
+| `starting_mrr`     | MRR at `period_start`.                                            |
+| `new_mrr`          | MRR of customers who had none at `period_start`.                  |
+| `expansion_mrr`    | Growth in MRR of customers who had MRR at both ends.              |
+| `contraction_mrr`  | Drop in MRR of customers who had MRR at both ends.                |
+| `churned_mrr`      | MRR at `period_start` of customers who have none at `period_end`. |
+| `net_new_mrr`      | `mrr` − `starting_mrr`.                                           |
+| `active_customers` | Customers with MRR at `period_end`.                               |
+| `new_customers`    | Customers with MRR at `period_end` and none at `period_start`.    |
+
+### How MRR is counted
+
+At a given moment, a subscription's MRR comes from its latest invoice whose period started at or before that moment.
+
+- **Counted invoices.** Only `OPEN`, `PAID` and `UNCOLLECTIBLE` invoices count. `DRAFT` and `VOID` invoices do not.
+- **Counted lines.** Only lines with a `RECURRING` price count, at the line amount minus its discount. One-time lines, metered lines and proration lines are left out.
+- **Monthly amount.** Each line is scaled to one month: a yearly price of `1200000` counts as `100000`, and a price billed every 3 months counts a third of its amount. Daily prices count 365 ÷ 12 days per month; weekly prices count 52 ÷ 12 weeks.
+- **Per customer.** A customer's MRR is the sum over their subscriptions, rounded to a whole minor unit. New, expansion, contraction and churn compare each customer's MRR at `period_start` with their MRR at `period_end`.
+
+A subscription stops counting:
+
+- at `ended_at`, once it has ended.
+- from each `subscription.paused` or `UNPAID` status event until the next active status event.
+- never, while it is `INCOMPLETE` or `INCOMPLETE_EXPIRED`.
+
+## Churn report
+
+`GET /reports/churn` returns customer churn and MRR churn for each period, from the same MRR figures as the MRR report.
+
+```ts title="scripts/reports.ts"
+const churn = await billing.reports.churn({
+	start: 1767225600,
+	end: 1769904000,
+});
+```
+
+```json title="Response"
+{
+	"object": "churn_report",
+	"currency": "KES",
+	"interval": "month",
+	"start": 1767225600,
+	"end": 1769904000,
+	"data": [
+		{
+			"period_start": 1767225600,
+			"period_end": 1769904000,
+			"customers_at_start": 9,
+			"churned_customers": 1,
+			"customer_churn_rate": 0.1111111111111111,
+			"starting_mrr": 450000,
+			"churned_mrr": 30000,
+			"contraction_mrr": 20000,
+			"expansion_mrr": 40000,
+			"mrr_churn_rate": 0.06666666666666667,
+			"net_mrr_churn_rate": 0.022222222222222223
+		}
+	]
+}
+```
+
+| Field                 | Description                                                             |
+| --------------------- | ----------------------------------------------------------------------- |
+| `customers_at_start`  | Customers with MRR at `period_start`.                                   |
+| `churned_customers`   | Customers with MRR at `period_start` and none at `period_end`.          |
+| `customer_churn_rate` | `churned_customers` ÷ `customers_at_start`.                             |
+| `starting_mrr`        | MRR at `period_start`.                                                  |
+| `churned_mrr`         | MRR at `period_start` of the churned customers.                         |
+| `contraction_mrr`     | Drop in MRR of customers who kept some MRR.                             |
+| `expansion_mrr`       | Growth in MRR of customers who had MRR at both ends.                    |
+| `mrr_churn_rate`      | `churned_mrr` ÷ `starting_mrr`.                                         |
+| `net_mrr_churn_rate`  | (`churned_mrr` + `contraction_mrr` − `expansion_mrr`) ÷ `starting_mrr`. |
+
+Rates are fractions, not percentages: `0.05` is 5%. A rate is `0` when its divisor is `0`. `net_mrr_churn_rate` is negative when expansion outgrows churn and contraction.
+
+## Revenue report
+
+`GET /reports/revenue` returns money collected and invoiced in each period, from the ledger and from invoices.
+
+```ts title="scripts/reports.ts"
+const revenue = await billing.reports.revenue({
+	start: 1767225600,
+	end: 1769904000,
+});
+```
+
+```json title="Response"
+{
+	"object": "revenue_report",
+	"currency": "KES",
+	"interval": "month",
+	"start": 1767225600,
+	"end": 1769904000,
+	"data": [
+		{
+			"period_start": 1767225600,
+			"period_end": 1769904000,
+			"payments_collected": 116000,
+			"refunded": 11600,
+			"net_revenue": 90000,
+			"vat_collected": 14400,
+			"invoiced": 232000,
+			"uncollectible": 58000
+		}
+	]
+}
+```
+
+| Field                | Description                                                                 |
+| -------------------- | --------------------------------------------------------------------------- |
+| `payments_collected` | Debits to the `MPESA_CLEARING` account: M-PESA payments received.           |
+| `refunded`           | Credits to the `MPESA_CLEARING` account: M-PESA refunds paid out.           |
+| `net_revenue`        | Credits minus debits on the `REVENUE` account.                              |
+| `vat_collected`      | Credits minus debits on the `VAT_PAYABLE` account.                          |
+| `invoiced`           | Sum of `total` on invoices finalized in the period, except `VOID` invoices. |
+| `uncollectible`      | Sum of `amount_due` on invoices marked uncollectible in the period.         |
+
+Ledger figures count entries created at or after `period_start` and before `period_end`. Invoice figures use the invoice's `finalized_at` and `marked_uncollectible_at` in the same way.
+
+## Ledger entries
+
+Every money movement posts a balanced group of ledger entries that share an `entry_group_id`. `GET /ledger/entries` lists them, newest first.
+
+```ts title="scripts/ledger.ts"
+const page = await billing.ledgerEntries.list({
+	account: "REVENUE",
+	created_gte: 1767225600,
+	created_lt: 1769904000,
+	limit: 100,
+});
+```
+
+| Query            | Description                                                                                                                                                    |
+| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `account`        | Only entries on this account: `MPESA_CLEARING`, `CUSTOMER_RECEIVABLE`, `REVENUE`, `REFUNDS_PAYABLE`, `CREDITS_LIABILITY`, `VAT_PAYABLE` or `CUSTOMER_BALANCE`. |
+| `created_gte`    | Only entries created at or after this unix time.                                                                                                               |
+| `created_lt`     | Only entries created before this unix time.                                                                                                                    |
+| `limit`          | Entries per page, from 1 to 100. Defaults to `10`.                                                                                                             |
+| `starting_after` | An entry id. Returns the page of older entries after it.                                                                                                       |
+| `ending_before`  | An entry id. Returns the page of newer entries before it.                                                                                                      |
+
+The response is a list: `{ object: "list", data, has_more, url }`. `has_more` is `true` when another page follows. A request with both `starting_after` and `ending_before` fails with `VALIDATION_ERROR` (400).
+
+| Field            | Description                                                    |
+| ---------------- | -------------------------------------------------------------- |
+| `id`             | Prefixed with `le_`.                                           |
+| `object`         | Always `ledger_entry`.                                         |
+| `entry_group_id` | Shared by every entry posted for the same money movement.      |
+| `account`        | The ledger account the entry posts to.                         |
+| `direction`      | `DEBIT` or `CREDIT`.                                           |
+| `amount`         | A positive amount in KES minor units.                          |
+| `currency`       | Always `KES`.                                                  |
+| `source_type`    | The kind of record behind the entry, such as `payment_intent`. |
+| `source_id`      | The id of that record.                                         |
+| `transaction_id` | Prefixed with `txn_`, or `null`.                               |
+| `description`    | A label for the entry, or `null`.                              |
+| `created_at`     | When the entry was posted, in unix seconds.                    |
+
+### CSV export
+
+`GET /ledger/entries/export` returns every entry that matches `account`, `created_gte` and `created_lt` as a CSV file named `ledger-entries.csv`. It takes no paging parameters.
+
+```ts title="scripts/ledger.ts"
+const csv: Response = await billing.ledgerEntries.export({
+	created_gte: 1767225600,
+	created_lt: 1769904000,
+});
+```
+
+- The first row is the header. Columns come in this order: `id,created_at,entry_group_id,account,direction,amount,currency,source_type,source_id,transaction_id,description`.
+- Rows run oldest first.
+- `created_at` is an ISO 8601 time in UTC, such as `2026-01-05T00:00:00.000Z`.
+- `amount` is in KES minor units.
+- An empty `transaction_id` or `description` is an empty field.
+
+<Callout title="Same ledger, same totals">
+	The revenue report's `payments_collected` for a period equals the sum of
+	`DEBIT` amounts on `MPESA_CLEARING` in an export with the same `created_gte`
+	and `created_lt`.
+</Callout>

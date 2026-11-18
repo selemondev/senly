@@ -1,0 +1,227 @@
+---
+title: Plugins
+description: Plugin invoice and refund hooks, external references on invoices, retried plugin jobs and a tax-authority recipe.
+---
+
+import { Callout } from "fumadocs-ui/components/callout";
+
+A plugin adds behaviour to Senly without changes to core. It reacts to billing hooks, runs background jobs with retries and stores its own reference on each invoice. A tax-authority integration, such as KRA eTIMS, is a plugin built from these three parts.
+
+## Invoice and refund hooks
+
+| Hook                 | Runs when                      | Payload                                     |
+| -------------------- | ------------------------------ | ------------------------------------------- |
+| `onInvoiceFinalized` | A draft invoice becomes `OPEN` | `invoiceId`, `invoice`, `customer`          |
+| `onInvoicePaid`      | An invoice becomes `PAID`      | `invoiceId`, `invoice`, `customer`          |
+| `onInvoiceVoided`    | An invoice becomes `VOID`      | `invoiceId`, `invoice`, `customer`          |
+| `onRefundSucceeded`  | M-PESA confirms a refund       | `refundId`, `refund`, `invoice`, `customer` |
+
+- `invoiceId` and `refundId` are the stored IDs, the same `id` the API returns for the invoice or refund.
+- `invoice` is the stored invoice with its `lines`, `subtotal`, `tax`, `discount`, `total` and `external_references`.
+- `customer` is the invoice's customer, or `null` when the customer no longer exists.
+- In `onInvoiceFinalized`, `invoice` is the invoice at finalization. A zero-total invoice, or one the customer balance covers in full, is paid at finalization: it arrives with `status: "PAID"`, and `onInvoicePaid` runs after it.
+- In `onRefundSucceeded`, `invoice` is `null` when the refunded payment has no invoice, for example a one-time checkout.
+- Every finalization runs `onInvoiceFinalized`: `POST /invoices/:id/finalize`, the scheduled finalize job, and a subscription create, change, resume or renewal that opens an invoice.
+- Hooks run once per transition, one at a time, in the order the transitions committed in that process.
+- A slow hook never delays the `invoice.*` and `refund.*` webhooks or the M-PESA auto-charge.
+- A hook that throws is logged and skipped. Senly does not run it again.
+
+<Callout type="warn" title="Hooks run once">
+	A hook runs in the process that committed the change. When that process stops
+	between the commit and the hook, the hook does not run. Work that must happen,
+	such as a submission to a tax authority, goes into a plugin job from the hook.
+	A periodic check for `OPEN` invoices without the plugin's reference covers the
+	rare missed hook.
+</Callout>
+
+## External references
+
+`ctx.invoices.setExternalReference(invoiceId, reference)` stores the plugin's reference on the invoice under the plugin's namespace. The namespace comes from the plugin `id`: `fake-tax` becomes `fakeTax`, and `@acme/etims` becomes `etims`.
+
+| Field      | Type                     | Rule                                                                                  |
+| ---------- | ------------------------ | ------------------------------------------------------------------------------------- |
+| `status`   | `string`                 | Required, 1 to 64 characters                                                          |
+| `id`       | `string \| null`         | Optional, up to 255 characters; omitted keeps the stored value                        |
+| `url`      | `string \| null`         | Optional `http` or `https` URL, up to 2048 characters; omitted keeps the stored value |
+| `metadata` | `Record<string, string>` | Optional, up to 20 keys; omitted keeps the stored value                               |
+
+- Each plugin writes only its own namespace. References from other plugins stay as they are.
+- A change emits `invoice.updated` with `previous_attributes.external_references`, sends it to webhook endpoints and writes an audit log entry.
+- A call that changes nothing emits no event.
+- Every invoice response and every invoice webhook carries `external_references`; an invoice with no references has `{}`.
+- Studio shows each reference on the invoice detail screen with its status, ID, verification link and last change.
+
+```json title="GET /invoices/in_01a1..."
+{
+	"id": "in_01a1...",
+	"object": "invoice",
+	"status": "OPEN",
+	"total": 25000,
+	"tax": 3448,
+	"external_references": {
+		"etims": {
+			"id": "CU-INV-04007395",
+			"url": "https://tax.example.com/verify/INV-04007395",
+			"status": "accepted",
+			"metadata": { "signature": "SIG-25000" },
+			"updated_at": 1893456000
+		}
+	}
+}
+```
+
+## Retried jobs
+
+A plugin declares jobs in `jobs`. `options` takes BullMQ job options, so `attempts` and `backoff` set the retry schedule. `onFailed` runs once, after the last attempt fails or after the handler throws `UnrecoverableError` from `bullmq`.
+
+```ts title="src/etims/jobs.ts"
+import { defineSenlyJob } from "@senly/core";
+
+export const submitInvoice = defineSenlyJob<{ invoiceId: string }>({
+	options: { attempts: 8, backoff: { type: "exponential", delay: 30_000 } },
+	async handler({ invoiceId }, ctx) {
+		// The submission runs here; a throw schedules the next attempt.
+	},
+	async onFailed({ invoiceId }, error, ctx) {
+		await ctx.invoices.setExternalReference(invoiceId, {
+			status: "failed",
+			metadata: { error: error.message },
+		});
+	},
+});
+```
+
+- `onFailed` receives the job payload, the error from the last attempt and the plugin context.
+- An `onFailed` that throws is logged. Senly does not run it again.
+- Jobs need Redis. Without a queue connection, `ctx.jobs.enqueue` logs a warning and returns `null`.
+
+## Recipe: tax-authority plugin
+
+The plugin below registers each finalized invoice with a tax authority, retries while the authority is down and records the authority's receipt on the invoice. `authority` stands for the app's own client for the tax authority's API.
+
+### 1. Mark the invoice as pending
+
+`onInvoiceFinalized` records a `pending` reference and queues the submission. The job ID makes a second enqueue for the same invoice a no-op.
+
+```ts title="src/etims/plugin.ts"
+import { defineSenlyPlugin } from "@senly/core";
+
+import { cancelInvoice, submitCreditNote, submitInvoice } from "./jobs";
+
+export const etims = defineSenlyPlugin({
+	id: "etims",
+	hooks: {
+		async onInvoiceFinalized({ invoiceId }, ctx) {
+			await ctx.invoices.setExternalReference(invoiceId, {
+				status: "pending",
+			});
+			await ctx.jobs.enqueue(
+				"submitInvoice",
+				{ invoiceId },
+				{ jobId: `submit-${invoiceId}` },
+			);
+		},
+		async onInvoiceVoided({ invoiceId }, ctx) {
+			await ctx.jobs.enqueue(
+				"cancelInvoice",
+				{ invoiceId },
+				{ jobId: `cancel-${invoiceId}` },
+			);
+		},
+		async onRefundSucceeded({ refund, invoice }, ctx) {
+			if (!invoice) return;
+			await ctx.jobs.enqueue(
+				"submitCreditNote",
+				{ invoiceId: invoice.id, refundId: refund.id, amount: refund.amount },
+				{ jobId: `credit-${refund.id}` },
+			);
+		},
+	},
+	jobs: () => ({ submitInvoice, cancelInvoice, submitCreditNote }),
+});
+```
+
+### 2. Submit and store the receipt
+
+The job reads the invoice again, so it sends the current lines and tax. A thrown error retries the job on the backoff schedule. `cancelInvoice` and `submitCreditNote` follow the same shape and store `canceled` or a credit-note reference.
+
+```ts title="src/etims/jobs.ts"
+import { defineSenlyJob } from "@senly/core";
+
+import { authority } from "./authority";
+
+export const submitInvoice = defineSenlyJob<{ invoiceId: string }>({
+	options: { attempts: 8, backoff: { type: "exponential", delay: 30_000 } },
+	async handler({ invoiceId }, ctx) {
+		const invoice = await ctx.internalAdapter.findInvoiceById(invoiceId);
+		if (
+			!invoice ||
+			invoice.status === "VOID" ||
+			["accepted", "canceled"].includes(
+				invoice.external_references.etims?.status ?? "",
+			)
+		) {
+			return;
+		}
+		const receipt = await authority.submit({
+			number: invoice.number,
+			buyerPhone: invoice.customer_phone,
+			lines: invoice.lines.map((line) => ({
+				description: line.description,
+				quantity: line.quantity,
+				unitAmount: line.unit_amount,
+				amount: line.amount,
+			})),
+			tax: invoice.tax,
+			total: invoice.total,
+		});
+		await ctx.invoices.setExternalReference(invoiceId, {
+			id: receipt.controlUnitInvoiceNumber,
+			url: receipt.verificationUrl,
+			status: "accepted",
+			metadata: { signature: receipt.signature },
+		});
+	},
+	async onFailed({ invoiceId }, error, ctx) {
+		await ctx.invoices.setExternalReference(invoiceId, {
+			status: "failed",
+			metadata: { error: error.message },
+		});
+	},
+});
+```
+
+### 3. Register the plugin
+
+```ts title="src/billing.ts"
+import { createSenly } from "@senly/core";
+
+import { etims } from "./etims/plugin";
+
+export const billing = createSenly({
+	appName: "Acme",
+	database: pool,
+	redis: ioRedisAdapter({ client: redis }),
+	plugins: [etims],
+});
+```
+
+### 4. Read the result
+
+The invoice response shows the receipt under `external_references.etims`. A webhook endpoint subscribed to `invoice.updated` receives each status change, from `pending` to `accepted` or `failed`. Studio shows the same reference on the invoice detail screen.
+
+## Better Auth customers
+
+- Customers can share an email, so the email alone does not identify one customer.
+- A subject with a verified email links to a customer by that email only when exactly one customer with the email has no Better Auth link.
+- When no customer, or more than one unlinked customer, has the email, the subject gets a new customer.
+- A customer that already has a Better Auth link is never reused for another subject.
+- A subject with an unverified email returns `403 BETTER_AUTH_EMAIL_NOT_VERIFIED`.
+
+## Better Auth webhooks
+
+The `subject-updated` webhook changes the linked customer's email only when its body carries `email_verified: true`. A body without `email_verified`, or with `false`, leaves the email unchanged.
+
+## Test the plugin
+
+A test clock runs the whole flow with a fake authority: finalize an invoice, let the fake authority fail twice, then check that `external_references.etims.status` becomes `accepted` after the third attempt. [Test clocks](/docs/test-clocks) covers clock setup.

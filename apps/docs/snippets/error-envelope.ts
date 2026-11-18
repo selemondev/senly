@@ -1,0 +1,12 @@
+import type { ApiErrorEnvelope } from "@senly/core/errors";
+
+export async function readPaymentPage(token: string) {
+	const response = await fetch(`/api/billing/pay/${token}`);
+	if (response.ok) return response.json();
+
+	const { error } = (await response.json()) as ApiErrorEnvelope;
+	if (error.code === "VALIDATION_ERROR") {
+		throw new Error(`${error.location}.${error.param}: ${error.message}`);
+	}
+	throw new Error(`${error.code} (${error.status}): ${error.message}`);
+}

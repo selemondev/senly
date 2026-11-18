@@ -1,0 +1,269 @@
+{
+  "dialect": "postgres",
+  "schema": "public",
+  "tables": [
+    {
+      "name": "customers",
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "email",
+          "type": "character varying(320)",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "name",
+          "type": "character varying(120)",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "created_at",
+          "type": "timestamp(6) with time zone",
+          "nullable": false,
+          "default": "statement_timestamp()"
+        }
+      ],
+      "indexes": [
+        {
+          "name": "customers_email_key",
+          "columns": ["email"],
+          "unique": true
+        },
+        {
+          "name": "customers_pkey",
+          "columns": ["id"],
+          "unique": true
+        }
+      ],
+      "constraints": [
+        {
+          "name": "customers_pkey",
+          "kind": "primary-key",
+          "definition": null,
+          "foreignKey": null
+        },
+        {
+          "name": "senly_domain_6ed987a8",
+          "kind": "check",
+          "definition": "CHECK (((created_at IS NULL) OR (isfinite(created_at) AND (created_at >= '1000-01-01 00:00:00+00'::timestamp with time zone) AND (created_at <= '9999-12-31 23:59:59.499999+00'::timestamp with time zone))))",
+          "foreignKey": null
+        }
+      ],
+      "triggers": []
+    },
+    {
+      "name": "invoices",
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "subscription_id",
+          "type": "uuid",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "number",
+          "type": "character varying(32)",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "amount_due",
+          "type": "integer",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "currency",
+          "type": "character varying(3)",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "paid",
+          "type": "boolean",
+          "nullable": false,
+          "default": "false"
+        },
+        {
+          "name": "due_on",
+          "type": "date",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "created_at",
+          "type": "timestamp(6) with time zone",
+          "nullable": false,
+          "default": "statement_timestamp()"
+        }
+      ],
+      "indexes": [
+        {
+          "name": "invoices_number_key",
+          "columns": ["number"],
+          "unique": true
+        },
+        {
+          "name": "invoices_pkey",
+          "columns": ["id"],
+          "unique": true
+        }
+      ],
+      "constraints": [
+        {
+          "name": "invoices_amount_due_positive",
+          "kind": "check",
+          "definition": "CHECK ((amount_due > 0))",
+          "foreignKey": null
+        },
+        {
+          "name": "invoices_pkey",
+          "kind": "primary-key",
+          "definition": null,
+          "foreignKey": null
+        },
+        {
+          "name": "invoices_subscription_fk",
+          "kind": "foreign-key",
+          "definition": null,
+          "foreignKey": {
+            "columns": ["subscription_id"],
+            "referencedTable": "subscriptions",
+            "referencedColumns": ["id"],
+            "onDelete": "restrict",
+            "onUpdate": "no_action"
+          }
+        },
+        {
+          "name": "senly_domain_26c365bd",
+          "kind": "check",
+          "definition": "CHECK (((created_at IS NULL) OR (isfinite(created_at) AND (created_at >= '1000-01-01 00:00:00+00'::timestamp with time zone) AND (created_at <= '9999-12-31 23:59:59.499999+00'::timestamp with time zone))))",
+          "foreignKey": null
+        },
+        {
+          "name": "senly_domain_682a315f",
+          "kind": "check",
+          "definition": "CHECK (((due_on IS NULL) OR (isfinite(due_on) AND (due_on >= '1000-01-01'::date) AND (due_on <= '9999-12-31'::date))))",
+          "foreignKey": null
+        }
+      ],
+      "triggers": []
+    },
+    {
+      "name": "subscriptions",
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "customer_id",
+          "type": "uuid",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "plan",
+          "type": "character varying(64)",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "status",
+          "type": "subscription_status",
+          "nullable": false,
+          "default": "'trialing'::subscription_status"
+        },
+        {
+          "name": "quantity",
+          "type": "integer",
+          "nullable": false,
+          "default": "1"
+        },
+        {
+          "name": "current_period_end",
+          "type": "timestamp(6) with time zone",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "created_at",
+          "type": "timestamp(6) with time zone",
+          "nullable": false,
+          "default": "statement_timestamp()"
+        }
+      ],
+      "indexes": [
+        {
+          "name": "subscriptions_customer_idx",
+          "columns": ["customer_id"],
+          "unique": false
+        },
+        {
+          "name": "subscriptions_pkey",
+          "columns": ["id"],
+          "unique": true
+        }
+      ],
+      "constraints": [
+        {
+          "name": "senly_domain_720e63e1",
+          "kind": "check",
+          "definition": "CHECK (((created_at IS NULL) OR (isfinite(created_at) AND (created_at >= '1000-01-01 00:00:00+00'::timestamp with time zone) AND (created_at <= '9999-12-31 23:59:59.499999+00'::timestamp with time zone))))",
+          "foreignKey": null
+        },
+        {
+          "name": "senly_domain_acbc831c",
+          "kind": "check",
+          "definition": "CHECK (((current_period_end IS NULL) OR (isfinite(current_period_end) AND (current_period_end >= '1000-01-01 00:00:00+00'::timestamp with time zone) AND (current_period_end <= '9999-12-31 23:59:59.499999+00'::timestamp with time zone))))",
+          "foreignKey": null
+        },
+        {
+          "name": "subscriptions_customer_fk",
+          "kind": "foreign-key",
+          "definition": null,
+          "foreignKey": {
+            "columns": ["customer_id"],
+            "referencedTable": "customers",
+            "referencedColumns": ["id"],
+            "onDelete": "cascade",
+            "onUpdate": "no_action"
+          }
+        },
+        {
+          "name": "subscriptions_pkey",
+          "kind": "primary-key",
+          "definition": null,
+          "foreignKey": null
+        }
+      ],
+      "triggers": []
+    }
+  ],
+  "enums": [
+    {
+      "name": "subscription_status",
+      "labels": ["trialing", "active", "past_due", "canceled"]
+    }
+  ],
+  "owners": {
+    "customers": "app",
+    "invoices": "app",
+    "subscriptions": "app"
+  }
+}
