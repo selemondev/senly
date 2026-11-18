@@ -197,7 +197,7 @@ describe("launchStudio", () => {
 			expect(process.env.SENLY_STUDIO).toBe("1");
 			expect(session.handshake.appName).toBe("launch-test");
 			expect(
-				session.pairingUrl.startsWith("https://studio.senly.app/#token="),
+				session.pairingUrl.startsWith("https://studio.senly.dev/#token="),
 			).toBe(true);
 			const token = new URLSearchParams(
 				session.pairingUrl.slice(session.pairingUrl.indexOf("#") + 1),

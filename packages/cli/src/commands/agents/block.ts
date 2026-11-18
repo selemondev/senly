@@ -30,7 +30,7 @@ This project bills through Senly. The instance is exported as \`billing\` from \
 - Amounts are integers in the currency's minor unit (cents).
 - After changing the billing file, run \`${CLI} migrate\`.
 - Verify the setup with \`${CLI} doctor\`.
-- Docs: https://senly.app/docs`,
+- Docs: https://senly.dev/docs`,
 		pm,
 	);
 

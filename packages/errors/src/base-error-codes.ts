@@ -330,7 +330,7 @@ export const SENLY_BASE_ERROR_CODES = defineErrorCodes({
 	PAYMENT_INTENT_STATUS_CHANGED:
 		"Payment intent status changed before the cancellation; retry cancellation",
 	DARAJA_CALLBACK_SOURCE_IP_MISSING:
-		"Could not determine the callback source IP. Set trustedIpHeaders in createSenly to the header the proxy or tunnel writes the client IP to, or set trustSocketAddress when the server is reached without a proxy and passes its connection to billing.handler. See https://senly.app/docs/mpesa-callbacks#proxy-only-access",
+		"Could not determine the callback source IP. Set trustedIpHeaders in createSenly to the header the proxy or tunnel writes the client IP to, or set trustSocketAddress when the server is reached without a proxy and passes its connection to billing.handler. See https://senly.dev/docs/mpesa-callbacks#proxy-only-access",
 	DARAJA_CALLBACK_SOURCE_IP_FORBIDDEN: "Callback source IP is not allowed",
 	DARAJA_CALLBACK_TOKEN_INVALID: "Invalid or missing callback token",
 	PAYMENT_METHOD_ALREADY_EXISTS:

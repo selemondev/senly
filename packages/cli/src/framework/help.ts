@@ -12,7 +12,7 @@ import {
 	usesAppRuntime,
 } from "./command";
 
-export const DOCS_URL = "https://senly.app/docs/cli";
+export const DOCS_URL = "https://senly.dev/docs/cli";
 
 const INDENT = "  ";
 const GAP = 3;

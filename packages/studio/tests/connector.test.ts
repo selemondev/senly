@@ -102,14 +102,14 @@ describe("studio connector", () => {
 		const preflight = await fetch(`${url}/api/studio/handshake`, {
 			method: "OPTIONS",
 			headers: {
-				origin: "https://studio.senly.app",
+				origin: "https://studio.senly.dev",
 				"access-control-request-method": "GET",
 				"access-control-request-headers": "x-studio-token",
 			},
 		});
 		expect(preflight.status).toBe(204);
 		expect(preflight.headers.get("access-control-allow-origin")).toBe(
-			"https://studio.senly.app",
+			"https://studio.senly.dev",
 		);
 		expect(preflight.headers.get("access-control-allow-private-network")).toBe(
 			"true",
@@ -367,7 +367,7 @@ describe("studio connector domain dispatch", () => {
 		const preflight = await fetch(`${url}${DOMAIN_LANE_BASE}/customers`, {
 			method: "OPTIONS",
 			headers: {
-				origin: "https://studio.senly.app",
+				origin: "https://studio.senly.dev",
 				"access-control-request-method": "PUT",
 				"access-control-request-headers": "x-studio-token, content-type",
 			},

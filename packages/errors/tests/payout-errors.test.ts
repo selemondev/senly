@@ -103,7 +103,7 @@ describe("payout registry entries", () => {
 		expect(entry.action).toMatch(/^[A-Z].*\.$/);
 		expect(entry.agent.instruction).toMatch(/^[A-Z].*\.$/);
 		expect(entry.url).toBe(
-			`https://senly.app/docs/errors/${code.replaceAll("_", "-")}`,
+			`https://senly.dev/docs/errors/${code.replaceAll("_", "-")}`,
 		);
 		expect(["same_request", "new_payment", "after_wait", "none"]).toContain(
 			entry.agent.retry,

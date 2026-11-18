@@ -34,7 +34,7 @@ describe("provider error normalization", () => {
 					instruction:
 						"Do not confirm this payment intent again; create a new payment intent with POST /payment_intents when the buyer asks to pay again.",
 				},
-				url: "https://senly.app/docs/errors/insufficient-funds",
+				url: "https://senly.dev/docs/errors/insufficient-funds",
 				provider_code: "1",
 			},
 		});

@@ -10,7 +10,7 @@ import { DARAJA_ERROR_REGISTRY } from "../../../packages/errors/src/providers/da
 import { buildErrorReference } from "../scripts/error-reference";
 
 const CONTENT_DIR = fileURLToPath(new URL("../content", import.meta.url));
-const SITE = "https://senly.app";
+const SITE = "https://senly.dev";
 const entries = Object.values(DARAJA_ERROR_REGISTRY);
 const reference = buildErrorReference();
 const fileAt = (path: string) => reference.find((file) => file.path === path);

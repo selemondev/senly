@@ -2,7 +2,7 @@ import { ENV, getEnvVar } from "@senly/std-env";
 
 import { readTelemetrySettings } from "./store.js";
 
-export const DEFAULT_TELEMETRY_ENDPOINT = "https://telemetry.senly.app";
+export const DEFAULT_TELEMETRY_ENDPOINT = "https://telemetry.senly.dev";
 
 export type TelemetryDecision =
 	| "do-not-track"

@@ -311,13 +311,13 @@ describe("studio database routes", () => {
 		const response = await fetch(`${served.url}${DATABASE_LANE_BASE}/schema`, {
 			headers: {
 				"x-studio-token": served.token,
-				origin: "https://studio.senly.app",
+				origin: "https://studio.senly.dev",
 			},
 		});
 
 		expect(response.status).toBe(200);
 		expect(response.headers.get("access-control-allow-origin")).toBe(
-			"https://studio.senly.app",
+			"https://studio.senly.dev",
 		);
 		const snapshot = await response.json();
 		expect(snapshot).toEqual(SNAPSHOT);
@@ -595,12 +595,12 @@ describe("studio sql console routes", () => {
 		const response = await post(
 			"/query",
 			{ sql: "select 1 as n;\nselect 2 as n", runId: "run-abcdef12" },
-			{ headers: { origin: "https://studio.senly.app" } },
+			{ headers: { origin: "https://studio.senly.dev" } },
 		);
 
 		expect(response.status).toBe(200);
 		expect(response.headers.get("access-control-allow-origin")).toBe(
-			"https://studio.senly.app",
+			"https://studio.senly.dev",
 		);
 		const body = queryResultSchema.parse(await response.json());
 		expect(body.statements).toHaveLength(2);

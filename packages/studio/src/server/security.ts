@@ -1,6 +1,6 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
 
-export const HOSTED_STUDIO_ORIGIN = "https://studio.senly.app";
+export const HOSTED_STUDIO_ORIGIN = "https://studio.senly.dev";
 
 export const generatePairingToken = (): string =>
 	randomBytes(32).toString("base64url");

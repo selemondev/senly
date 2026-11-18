@@ -112,7 +112,7 @@ afterEach(() => {
 
 function post(body: string, headers: Record<string, string> = {}) {
 	return worker.fetch(
-		new Request("https://telemetry.senly.app/v1/events", {
+		new Request("https://telemetry.senly.dev/v1/events", {
 			method: "POST",
 			headers: { "content-type": "application/json", ...headers },
 			body,
@@ -293,7 +293,7 @@ describe("POST /v1/events", () => {
 
 	it("answers 405 for other methods on the events route", async () => {
 		const response = await worker.fetch(
-			new Request("https://telemetry.senly.app/v1/events"),
+			new Request("https://telemetry.senly.dev/v1/events"),
 			env,
 		);
 
@@ -327,7 +327,7 @@ describe("POST /v1/events", () => {
 
 function summary(query = "", authorization?: string) {
 	return worker.fetch(
-		new Request(`https://telemetry.senly.app/v1/summary${query}`, {
+		new Request(`https://telemetry.senly.dev/v1/summary${query}`, {
 			headers: authorization ? { authorization } : {},
 		}),
 		env,
@@ -452,7 +452,7 @@ describe("GET /v1/summary", () => {
 describe("GET /health", () => {
 	it("answers 200", async () => {
 		const response = await worker.fetch(
-			new Request("https://telemetry.senly.app/health"),
+			new Request("https://telemetry.senly.dev/health"),
 			env,
 		);
 

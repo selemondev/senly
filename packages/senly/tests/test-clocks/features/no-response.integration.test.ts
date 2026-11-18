@@ -113,7 +113,7 @@ describe.skipIf(skip !== null)(
 						needs_customer: true,
 						instruction: expect.stringContaining("POST /payment_intents"),
 					},
-					url: "https://senly.app/docs/errors/customer-unreachable",
+					url: "https://senly.dev/docs/errors/customer-unreachable",
 					provider_code: "1037",
 					timestamp: expect.any(String),
 				},

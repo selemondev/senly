@@ -28,7 +28,7 @@ export const SHARED_ERROR_REGISTRY = {
 		},
 		customerMessage:
 			"This payment request was already sent. Check the phone for the earlier prompt.",
-		url: "https://senly.app/docs/errors/duplicate-transaction",
+		url: "https://senly.dev/docs/errors/duplicate-transaction",
 	},
 	invalid_phone_number: {
 		code: "invalid_phone_number",
@@ -45,7 +45,7 @@ export const SHARED_ERROR_REGISTRY = {
 		},
 		customerMessage:
 			"This phone number cannot receive M-PESA payments. Check the number, then try again.",
-		url: "https://senly.app/docs/errors/invalid-phone-number",
+		url: "https://senly.dev/docs/errors/invalid-phone-number",
 	},
 	invalid_request_payload: {
 		code: "invalid_request_payload",
@@ -62,7 +62,7 @@ export const SHARED_ERROR_REGISTRY = {
 		},
 		customerMessage:
 			"The payment could not be started. Contact the seller to finish the payment.",
-		url: "https://senly.app/docs/errors/invalid-request-payload",
+		url: "https://senly.dev/docs/errors/invalid-request-payload",
 	},
 	resource_not_found: {
 		code: "resource_not_found",
@@ -79,7 +79,7 @@ export const SHARED_ERROR_REGISTRY = {
 		},
 		customerMessage:
 			"The payment could not be started. Contact the seller to finish the payment.",
-		url: "https://senly.app/docs/errors/resource-not-found",
+		url: "https://senly.dev/docs/errors/resource-not-found",
 	},
 	payment_initiation_failed: {
 		code: "payment_initiation_failed",
@@ -95,7 +95,7 @@ export const SHARED_ERROR_REGISTRY = {
 				"Confirm the same payment intent again with POST /payment_intents/:id/confirm.",
 		},
 		customerMessage: "The payment could not be started. Try again.",
-		url: "https://senly.app/docs/errors/payment-initiation-failed",
+		url: "https://senly.dev/docs/errors/payment-initiation-failed",
 	},
 	test_clocks_disabled: {
 		code: "test_clocks_disabled",
@@ -112,6 +112,6 @@ export const SHARED_ERROR_REGISTRY = {
 				"Do not retry; set testClocks: true in createSenly and NODE_ENV=development, then start the payment again.",
 		},
 		customerMessage: "The payment could not be started. Try again.",
-		url: "https://senly.app/docs/errors/test-clocks-disabled",
+		url: "https://senly.dev/docs/errors/test-clocks-disabled",
 	},
 } as const;
