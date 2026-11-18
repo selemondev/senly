@@ -1,0 +1,14 @@
+.ui-usage-demo__chart .senly-usage-chart__plot {
+	flex: 1;
+	height: auto;
+	min-height: 14rem;
+}
+
+.ui-usage-demo__meters .senly-usage-meters__list {
+	flex: 1;
+}
+
+.ui-usage-demo__meters .senly-usage-meters__item {
+	flex: 1;
+	justify-content: center;
+}

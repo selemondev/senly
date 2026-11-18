@@ -1,0 +1,200 @@
+---
+title: Webhooks
+description: Webhook payload fields, signing secrets, secret rotation, disabled endpoints, throttling and payload retention.
+---
+
+Senly signs every webhook delivery, stops sending to endpoints that fail or go away, and removes stored payload data after a set number of days.
+
+The `webhooks` and `retention` options set when an endpoint is disabled and how long stored delivery data is kept. Both values shown are the defaults.
+
+```ts title="src/billing.ts"
+import { createSenly } from "@senly/core";
+
+export const billing = createSenly({
+	appName: "Acme",
+	database: pool,
+	redis: ioRedisAdapter({ client: redis }),
+	webhooks: {
+		autoDisable: { afterHours: 120, minFailures: 10 },
+	},
+	retention: {
+		webhookPayloadDays: 30,
+		webhookDeliveryDays: 90,
+	},
+});
+```
+
+## Payload
+
+A delivery body holds the event fields `id`, `object`, `type`, `timestamp`, `object_type`, `object_id`, `api_version`, `request_id` and `created_at`, plus `data` on a snapshot endpoint.
+
+- `timestamp` is the event's creation time in ISO 8601 UTC, such as `"2026-11-08T09:14:03.000Z"`.
+- `created_at` is the same time in unix seconds.
+- Every retry and replay of a delivery sends the same `timestamp`.
+
+## Signing secrets
+
+Every new endpoint signs its deliveries with a secret of its own, and a receiver verifies deliveries with that secret. The create response shows `shared_secret: false` and returns the secret once.
+
+An endpoint created before this default has no secret of its own. It keeps signing with `SENLY_WEBHOOK_SECRET` from `.env` and shows `shared_secret: true` until `POST /webhook-endpoints/:id/rotate_secret` gives it one. Receivers of such an endpoint verify with `SENLY_WEBHOOK_SECRET`; the rotation signs with both secrets for the overlap window.
+
+`SENLY_WEBHOOK_SECRET`, or the `secret` option in `createSenly`, is base64 or base64url of 24 to 64 bytes, with or without the `whsec_` prefix. Any other value stops the server at startup with `500 INVALID_INSTANCE_WEBHOOK_SECRET`; the error details name the source in `details.source`.
+
+The secret of an endpoint comes from one of three sources:
+
+- No `secret` field, or `secret: "generate"`, has Senly generate the secret: 32 random bytes as `whsec_` plus base64.
+- A `"whsec_…"` value imports an existing secret. It must be `whsec_` plus base64 of 24 to 64 bytes; any other value returns `400 INVALID_WEBHOOK_SECRET`.
+- The create response includes `secret` once.
+- `GET /webhook-endpoints/:id/secret` returns the endpoint's current secret. A shared endpoint answers `409 WEBHOOK_ENDPOINT_SECRET_SHARED`; the instance secret is never returned.
+- An endpoint secret sealed under an earlier `SENLY_WEBHOOK_SECRET` answers `409 WEBHOOK_ENDPOINT_SECRET_UNREADABLE`. Its deliveries retry on the normal schedule and do not count toward the disable rule.
+
+```ts title="src/webhooks.ts"
+const endpoint = await billing.webhooks.create({
+	url: "https://hooks.acme.co.ke/senly",
+	enabled_events: ["invoice.paid"],
+	api_version: "2026-08-27",
+	secret: "generate",
+});
+```
+
+`GET /webhook-endpoints/:id/secret` and the rotate response return the same object:
+
+```json title="Response"
+{
+	"object": "webhook_endpoint_secret",
+	"endpoint_id": "we_01923f3a-7c2e-7000-8000-000000000001",
+	"shared": false,
+	"secret": "whsec_…",
+	"previous_secret_expires_at": null
+}
+```
+
+## Secret rotation
+
+`POST /webhook-endpoints/:id/rotate_secret` moves an endpoint to a new secret and keeps the previous secret valid for an overlap window.
+
+| Body field         | Value                                                                                    |
+| ------------------ | ---------------------------------------------------------------------------------------- |
+| `expires_in_hours` | Hours the previous secret stays valid, from `0` to `168`. Default `24`.                  |
+| `secret`           | A `whsec_` plus base64 secret to rotate to. Default: a generated secret.                 |
+| `shared`           | `true` returns the endpoint to `SENLY_WEBHOOK_SECRET`. Mutually exclusive with `secret`. |
+
+- During the window every delivery carries two signatures, and a receiver that verifies either one accepts the delivery.
+- `expires_in_hours: 0` ends the previous secret at once.
+- A previous secret sealed under an earlier `SENLY_WEBHOOK_SECRET` ends at once, regardless of `expires_in_hours`.
+- A second rotation inside the window keeps only the newest previous secret.
+- The call accepts an `Idempotency-Key` header and returns the secret object with `previous_secret_expires_at` set to the end of the window.
+- `{ shared: true }` on an endpoint already on the instance secret changes nothing and returns the current state. A previous secret sealed under an earlier `SENLY_WEBHOOK_SECRET` is dropped.
+
+```ts title="src/webhooks.ts"
+const rotated = await billing.webhooks.rotateSecret(
+	{ id: "we_01923f3a-7c2e-7000-8000-000000000001", expires_in_hours: 24 },
+	{ idempotencyKey: "rotate-2026-11" },
+);
+```
+
+## Delivery verification
+
+Every delivery is a `POST` with a JSON event body and the three [Standard Webhooks](https://www.standardwebhooks.com/) headers.
+
+| Header              | Value                                                                                                                                                                                                       |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `webhook-id`        | The delivery id, prefixed `whd_`. One delivery keeps its id through every attempt and replay.                                                                                                               |
+| `webhook-timestamp` | Unix seconds at which the attempt was signed.                                                                                                                                                               |
+| `webhook-signature` | `v1,` plus the base64 HMAC-SHA256 of `<webhook-id>.<webhook-timestamp>.<body>`, keyed with the base64-decoded part of the secret after `whsec_`. Two signatures, space-separated, during a rotation window. |
+
+Each delivery also carries `senly-event-type`, `senly-version`, `senly-trigger`, `senly-attempt` (`1` to `9`) and `senly-endpoint-id`.
+
+`webhooks.verifyWebhookFromRequest` from `@senly/core` checks the three headers and the body against one secret:
+
+<include meta='twoslash title="src/webhooks.ts"'>
+	../../snippets/verify-webhook.ts
+</include>
+
+- `secret` is the endpoint's own secret, or `SENLY_WEBHOOK_SECRET` for an endpoint with `shared_secret: true`.
+- A `webhook-timestamp` more than 300 seconds before or after the receiver's clock fails the check. The `tolerance` option sets another limit, in seconds.
+- A passed check returns `ok: true` with the parsed `event`, the raw `body`, and the `id`, `timestamp` and `signature` header values.
+- A failed check returns `ok: false` with a `WebhookVerificationError` whose `code` is `MISSING_HEADERS`, `INVALID_TIMESTAMP`, `TIMESTAMP_TOO_OLD`, `TIMESTAMP_TOO_NEW`, `SIGNATURE_MISMATCH` or `INVALID_SECRET`.
+- `webhooks.verify(body, headers, secret, tolerance?)` runs the same check on a raw body string and a header object, and throws the same error.
+
+## Duplicates and ordering
+
+A receiver can get one event more than once, and events in a different order than they happened.
+
+- A retry after a lost response, a replay, and a second endpoint at the same receiver each send an event again.
+- The body's `id`, prefixed `evt_`, is the same in every delivery of one event. A receiver stores each processed `id` and answers a repeat with `2xx` without processing it again.
+- `webhook-id` is the same in every attempt and replay of one delivery to one endpoint.
+- A retry of an earlier event can arrive after a later event.
+- The body's `created_at`, in Unix seconds, orders events. Events created in the same second share a value.
+- `GET` on the body's `object_type` and `object_id` returns the object's current state.
+
+## Retry schedule
+
+A `2xx` response within 10 seconds completes a delivery. Any other response, a timeout or a connection error schedules the next attempt, up to 9 attempts over about 72 hours:
+
+| Attempt | Sent after the previous attempt |
+| ------- | ------------------------------- |
+| 1       | At once                         |
+| 2       | 5 minutes                       |
+| 3       | 30 minutes                      |
+| 4       | 2 hours                         |
+| 5       | 5 hours                         |
+| 6       | 10 hours                        |
+| 7       | 18 hours                        |
+| 8       | 18 hours                        |
+| 9       | 18 hours                        |
+
+- Each wait varies by up to 25% either way around its listed length; the listed waits add up to 71 hours 35 minutes.
+- A `Retry-After` header on a `429` or `5xx` response lengthens the wait to its value, at most 24 hours.
+- A `3xx` response counts as a failed attempt; redirects are not followed.
+- A `410` response fails the delivery at once and disables the endpoint.
+- The ninth failed attempt leaves the delivery `FAILED`. `POST /webhook-deliveries/:id/replay` sends it again, starting at attempt 1.
+
+[Webhook delivery statuses](/docs/lifecycles/webhook-delivery) lists each status and the moves allowed from it.
+
+## Disabled endpoints
+
+A disabled endpoint receives no deliveries. The endpoint response carries `disabled_reason`, `disabled_at` and `failing_since`.
+
+- The first `410 Gone` response disables the endpoint at once, with `disabled_reason: "gone"`.
+- Failure for 120 hours in a row with at least 10 failed attempts disables the endpoint, with `disabled_reason: "failing"`.
+- `PUT /webhook-endpoints/:id` with `is_active: false` disables it, with `disabled_reason: "manual"`.
+- Queued deliveries turn `FAILED` the moment the endpoint is disabled.
+- A `410` response or the failure rule sends a `webhook_endpoint.disabled` event whose `data` holds `webhook_endpoint`, `reason`, `failing_since` and `last_status_code`, and writes the `webhook.endpoint_disabled` error log.
+- `PUT /webhook-endpoints/:id` with `is_active: true` enables the endpoint again and clears `disabled_reason`, `disabled_at`, `failing_since` and `throttled_until`.
+- Deliveries missed while the endpoint was disabled are never sent later.
+- A replay request for a delivery whose endpoint is disabled returns `409 WEBHOOK_ENDPOINT_DISABLED`.
+- A replay request for a delivery whose endpoint was deleted returns `404 WEBHOOK_ENDPOINT_NOT_FOUND`.
+
+| Option                 | Value                                                                                                                   |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `webhooks.autoDisable` | `{ afterHours, minFailures }`, or `false` to turn the failure rule off. Default `{ afterHours: 120, minFailures: 10 }`. |
+| `afterHours`           | Hours of failure in a row before the endpoint can be disabled. Default `120`.                                           |
+| `minFailures`          | Failed attempts needed before the endpoint can be disabled. Default `10`.                                               |
+
+## Throttling
+
+A `429`, `502`, `503` or `504` response throttles every delivery to the endpoint until a fixed time.
+
+- A `Retry-After` header sets the length: seconds or an HTTP date, at most 24 hours.
+- Without the header, the throttle lasts 60 seconds.
+- Every delivery to the endpoint, queued or new, waits until the throttle ends. A delivery queued more than 96 hours earlier sends anyway.
+- A throttled response counts as one failed attempt for the delivery and does not count toward the failure rule.
+- The endpoint response carries `throttled_until`, and the delivery's `error` reads, for example, `HTTP 429: throttled until 14:05 UTC (Retry-After 300 s)`.
+
+## Payload retention
+
+Senly removes stored payload and delivery data after a set number of days.
+
+- After `webhookPayloadDays`, the delivery's `payload` keeps only the envelope fields `id`, `object`, `type`, `timestamp`, `object_type`, `object_id`, `api_version`, `request_id` and `created_at`, and `response_body` is removed.
+- Event `data` becomes `{}` on the same window, and the event response carries `redacted_at` with the removal time.
+- The delivery response carries `payload_redacted_at` with the removal time.
+- After `webhookDeliveryDays`, the delivery row is deleted.
+- Each window counts from its record's `created_at`, the delivery's or the event's, and the purge runs once an hour.
+- A replay of a delivery whose payload was removed returns `409 WEBHOOK_DELIVERY_PAYLOAD_REDACTED`.
+
+| Option                          | Value                                                                                     |
+| ------------------------------- | ----------------------------------------------------------------------------------------- |
+| `retention.webhookPayloadDays`  | Days a finished delivery keeps its payload, response body and event data. Default `30`.   |
+| `retention.webhookDeliveryDays` | Days a finished delivery row is kept. Default `90`.                                       |
+| `retention.callbackLogDays`     | Days an [M-PESA callback](/docs/mpesa-callbacks#retention) log row is kept. Default `90`. |

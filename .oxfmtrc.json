@@ -22,6 +22,7 @@
     "packages/billing-core/src/vendor/**",
     "packages/senly/src/plugins/tunnel/relay-worker.generated.ts",
     ".agents/skills/**",
+    "apps/docs/content/docs/ui.mdx",
     "**/node_modules/**"
   ],
   "overrides": [

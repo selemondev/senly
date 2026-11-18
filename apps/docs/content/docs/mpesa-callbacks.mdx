@@ -1,0 +1,203 @@
+---
+title: M-PESA callbacks
+description: What the provider callback log stores, its redaction rules, outcomes, retention and API.
+---
+
+The callback log stores one row for every request Daraja sends to the STK, Transaction Status, Reversal, queue timeout and C2B validation and confirmation routes, and one row for every Pull row recovered from Pull Transactions or left unmatched.
+
+## What is stored
+
+Each row holds the full life of one callback, from the request that arrived to the response that went back:
+
+| Field                      | Description                                                                                                                       |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `id`                       | Prefixed with `pcb_`.                                                                                                             |
+| `provider`                 | `DARAJA`.                                                                                                                         |
+| `kind`                     | `stk`, `transaction_status`, `transaction_status_timeout`, `reversal`, `c2b_validation`, `c2b_confirmation`, `pull` or `unknown`. |
+| `route`                    | The request path without its query string; `pull` for rows recovered from Pull Transactions.                                      |
+| `source_ip`                | The IP the request came from.                                                                                                     |
+| `headers`                  | `content-type`, `content-length` and `user-agent` only.                                                                           |
+| `token_present`            | Whether the request carried a callback token.                                                                                     |
+| `body`                     | The redacted request body.                                                                                                        |
+| `body_bytes`               | The size of the request body as JSON, in bytes.                                                                                   |
+| `body_sha256`              | The SHA-256 of the redacted body as JSON.                                                                                         |
+| `body_truncated`           | `true` when the redacted body was above 64 KiB and was not stored.                                                                |
+| `http_status`              | The HTTP status answered to Daraja.                                                                                               |
+| `response_body`            | The response sent back to Daraja.                                                                                                 |
+| `outcome`                  | Where the callback ended; see [Outcomes](#outcomes).                                                                              |
+| `outcome_code`             | The reason for a `refused`, `dropped` or `failed` outcome.                                                                        |
+| `result_code`              | The Daraja `ResultCode`, when the body carries one.                                                                               |
+| `provider_reference`       | The `CheckoutRequestID`, `TransID` or `OriginatorConversationID`.                                                                 |
+| `receipt_number`           | The M-PESA receipt number, when the body carries one.                                                                             |
+| `amount`                   | The amount in the body, in minor units.                                                                                           |
+| `payment_intent_id`        | The matched payment intent, prefixed `pi_`.                                                                                       |
+| `refund_id`                | The matched refund, prefixed `ref_`.                                                                                              |
+| `payment_receipt_id`       | The payment receipt the callback settled, prefixed `rcpt_`.                                                                       |
+| `provider_event_record_id` | The provider event record the callback was matched to, when one exists.                                                           |
+| `duration_ms`              | How long handling the callback took.                                                                                              |
+| `created_at`               | When the request arrived, in unix seconds.                                                                                        |
+| `processed_at`             | When the final outcome was recorded, in unix seconds.                                                                             |
+
+## Redaction
+
+Stored bodies keep the fields that identify a transaction and lose the fields that identify a person:
+
+- Phone numbers are masked to the last three digits, as `****001`.
+- Payer and party names are replaced with `[redacted]`.
+- The callback token is never stored; `token_present` records whether the request carried one.
+- A body above 64 KiB is not stored; the row keeps the body's size in `body_bytes` and sets `body_truncated` to `true`.
+- Callback bodies never appear in log lines.
+
+## Outcomes
+
+| Outcome          | Meaning                                                                                                                                                                                               |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `received`       | Stored, with the decision pending, such as an STK callback waiting on the STK Query check.                                                                                                            |
+| `processed`      | Applied: the STK payment settled after the query agreed, a C2B confirmation settled, a Transaction Status or Reversal result was applied, a C2B validation was accepted, or a Pull row was recovered. |
+| `duplicate`      | A repeat of a provider event already handled, such as the same `TransID` twice, or a repeat delivery whose job was already queued.                                                                    |
+| `unmatched`      | Nothing matched: an unknown `CheckoutRequestID`, an `OriginatorConversationID` the server never issued, or a Pull row with no invoice.                                                                |
+| `refused`        | Rejected; `outcome_code` names the reason.                                                                                                                                                            |
+| `dropped`        | The callback was not acted on; `outcome_code` is `verification_exhausted` or `queue_unavailable`.                                                                                                     |
+| `failed`         | An unexpected error; `outcome_code` names the error code, or `internal_error` when none applies.                                                                                                      |
+| `interim_result` | A Transaction Status or Reversal result with a `ResultType` other than `0`; nothing changes, and `outcome_code` is `result_type_` plus the `ResultType`.                                              |
+
+[Provider callback outcome statuses](/docs/lifecycles/provider-callback-outcome) lists each outcome and the moves allowed from it.
+
+Common `outcome_code` values:
+
+| `outcome_code`                        | Outcome                  | Reason                                                                                   |
+| ------------------------------------- | ------------------------ | ---------------------------------------------------------------------------------------- |
+| `DARAJA_CALLBACK_SOURCE_IP_MISSING`   | `refused`                | No client IP reached the route.                                                          |
+| `DARAJA_CALLBACK_SOURCE_IP_FORBIDDEN` | `refused`                | The source IP is outside the Safaricom list.                                             |
+| `DARAJA_CALLBACK_TOKEN_INVALID`       | `refused`                | The callback token did not match.                                                        |
+| `amount_mismatch`                     | `refused`                | The amount in the body differs from the payment intent.                                  |
+| `short_code_mismatch`                 | `refused`                | The shortcode in the body differs from the configured one.                               |
+| `provider_disagrees`                  | `refused`                | STK Query returned a different result than the callback.                                 |
+| `conflicting_confirmations`           | `refused` or `unmatched` | Confirmations for one `TransID` name different accounts, amounts or payers.              |
+| `reversal_claimed_by_another_refund`  | `refused`                | Another refund on the same payment already claims the reversal.                          |
+| `reversal_late_success`               | `refused`                | A reversal succeeded for a refund that was canceled or sent again.                       |
+| `reversal_amount_mismatch`            | `refused`                | The reversal amount differs from the amount requested.                                   |
+| `transaction_status_not_allowed`      | `refused`                | A status query reports a status that a completed or reversed payment cannot take.        |
+| `C2B00011` to `C2B00016`              | `refused`                | A rejected C2B validation carries its C2B reject code.                                   |
+| `verification_exhausted`              | `dropped`                | Provider verification ran out of attempts, or STK Query stayed unavailable for 24 hours. |
+| `queue_unavailable`                   | `dropped`                | No job queue was configured to take the callback.                                        |
+| `verification_failed`                 | `failed`                 | A C2B Pull or Transaction Status check job ran out of attempts with an error.            |
+| `internal_error`                      | `failed`                 | No more specific error code applied.                                                     |
+
+## Refused and rate-limited requests
+
+- A request refused for its source IP or callback token is stored with outcome `refused` and no body.
+- A request answered `429` by the callback failure lockout is not stored.
+
+## Source IP and callback token
+
+The STK and C2B callback routes accept only Safaricom source IPs. The source IP is the first usable value from `trustedIpHeaders`, then the connection's remote address when `trustSocketAddress` is `true`. The [Client IP](/docs/manual-setup#client-ip) section lists both options.
+
+A header other than `x-forwarded-for` is read as written, so only a proxy that overwrites that header on every request can set it. A server reachable without the proxy lets any caller send `cf-connecting-ip: 196.201.214.200` and pass the Safaricom check. `x-forwarded-for` is read from its last entry, the address the nearest proxy appended.
+
+`DARAJA_CALLBACK_TOKEN_SECRET` adds a second check for STK callbacks. With the variable set, each STK prompt carries a token in the callback URL's `t` query parameter, and an STK callback without a valid token for its payment intent is refused with `DARAJA_CALLBACK_TOKEN_INVALID`. The variable is unset by default, and the token check is off.
+
+A token expires 24 hours after it is issued, and an expired token is refused like a missing one. Tokens issued before expiry existed carry no expiry and are refused.
+
+## Retention
+
+Rows are kept for 90 days by default. `retention.callbackLogDays` changes the window; the minimum is 1 day. An hourly job deletes rows older than the window.
+
+```ts title="src/billing.ts"
+import { createSenly } from "@senly/core";
+
+export const billing = createSenly({
+	appName: "Acme",
+	database: pool,
+	redis: ioRedisAdapter({ client: redis }),
+	retention: { callbackLogDays: 90 },
+});
+```
+
+## API
+
+Server code reads the log through `billing.providerCallbacks`:
+
+| Route                         | Query                                                                                                                              | Returns                                    |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------ |
+| `GET /provider_callbacks`     | `limit` (1–100, default 10), `starting_after`, `ending_before`, `outcome`, `kind`, `payment_intent`, `created[gte]`, `created[lt]` | A list of provider callbacks, newest first |
+| `GET /provider_callbacks/:id` |                                                                                                                                    | The provider callback                      |
+
+- `starting_after` and `ending_before` take `pcb_` ids and cannot be combined.
+- `payment_intent` takes a `pi_` id.
+- `created[gte]` and `created[lt]` take unix seconds from 0 to 253402300799 (the end of year 9999).
+
+```ts title="src/provider-callbacks.ts"
+const callbacks = await billing.providerCallbacks.list({
+	kind: "stk",
+	outcome: "processed",
+	limit: 20,
+});
+```
+
+The list response is `{ "object": "list", "data": […], "has_more": true, "url": "/api/billing/provider_callbacks" }`. Each item in `data` is a provider callback:
+
+```json title="Response"
+{
+	"id": "pcb_0190a5c8-3f1e-7b2a-9c4d-1e2f3a4b5c6d",
+	"object": "provider_callback",
+	"provider": "DARAJA",
+	"route": "/api/billing/payment_intents/callback",
+	"kind": "stk",
+	"source_ip": "196.201.214.200",
+	"headers": {
+		"content-type": "application/json",
+		"content-length": "512",
+		"user-agent": "Daraja-Gateway/3.0"
+	},
+	"token_present": true,
+	"body": {
+		"Body": {
+			"stkCallback": {
+				"MerchantRequestID": "29115-34620561-1",
+				"CheckoutRequestID": "ws_CO_191220191020363925",
+				"ResultCode": 0,
+				"ResultDesc": "The service request is processed successfully.",
+				"CallbackMetadata": {
+					"Item": [
+						{ "Name": "Amount", "Value": 25 },
+						{ "Name": "MpesaReceiptNumber", "Value": "NLJ7RT61SV" },
+						{ "Name": "PhoneNumber", "Value": "****001" }
+					]
+				}
+			}
+		}
+	},
+	"body_bytes": 512,
+	"body_sha256": "c4a5f9e13b8d72a6e0f94c1d8b3a7e25f0d6c8e14b2a9d7f3e5c1a8b4d6e2f90",
+	"body_truncated": false,
+	"http_status": 200,
+	"response_body": { "ResultCode": 0, "ResultDesc": "Accepted" },
+	"outcome": "processed",
+	"outcome_code": null,
+	"result_code": "0",
+	"provider_reference": "ws_CO_191220191020363925",
+	"receipt_number": "NLJ7RT61SV",
+	"amount": 2500,
+	"payment_intent_id": "pi_0190a5c8-11aa-7b2a-9c4d-1e2f3a4b5c6d",
+	"refund_id": null,
+	"payment_receipt_id": "rcpt_0190a5c8-22bb-7b2a-9c4d-1e2f3a4b5c6d",
+	"provider_event_record_id": null,
+	"duration_ms": 214,
+	"created_at": 1790096841,
+	"processed_at": 1790096844,
+	"updated_at": 1790096844
+}
+```
+
+## Studio
+
+The **M-Pesa callbacks** page in Studio lists stored callbacks, newest first, and each callback's page shows its redacted body, the response sent to Daraja, the result code and the linked payment intent, refund and payment receipt. The list filters by kind and outcome and searches by reference or receipt number. The payment intent page shows a **Callbacks** card with the newest callbacks linked to the intent.
+
+## Errors
+
+Errors use the standard Senly error body.
+
+| Code                          | Status | Meaning                           | Fix                                                                    |
+| ----------------------------- | ------ | --------------------------------- | ---------------------------------------------------------------------- |
+| `PROVIDER_CALLBACK_NOT_FOUND` | 404    | No provider callback has this id. | List provider callbacks with `GET /provider_callbacks` to find the id. |

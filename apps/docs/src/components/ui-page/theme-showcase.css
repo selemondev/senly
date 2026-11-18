@@ -1,0 +1,140 @@
+@property --theme-showcase-color-brand {
+	syntax: "<color>";
+	inherits: false;
+	initial-value: transparent;
+}
+
+@property --theme-showcase-color-brand-emphasis {
+	syntax: "<color>";
+	inherits: false;
+	initial-value: transparent;
+}
+
+@property --theme-showcase-color-primary {
+	syntax: "<color>";
+	inherits: false;
+	initial-value: transparent;
+}
+
+@property --theme-showcase-color-primary-hover {
+	syntax: "<color>";
+	inherits: false;
+	initial-value: transparent;
+}
+
+@property --theme-showcase-color-primary-border {
+	syntax: "<color>";
+	inherits: false;
+	initial-value: transparent;
+}
+
+@property --theme-showcase-color-ring {
+	syntax: "<color>";
+	inherits: false;
+	initial-value: transparent;
+}
+
+@property --theme-showcase-radius-small {
+	syntax: "<length>";
+	inherits: false;
+	initial-value: 0px;
+}
+
+@property --theme-showcase-radius-control {
+	syntax: "<length>";
+	inherits: false;
+	initial-value: 0px;
+}
+
+@property --theme-showcase-radius-large {
+	syntax: "<length>";
+	inherits: false;
+	initial-value: 0px;
+}
+
+.theme-showcase__page[data-senly-theme] {
+	--senly-color-brand: var(--theme-showcase-color-brand);
+	--senly-color-brand-emphasis: var(--theme-showcase-color-brand-emphasis);
+	--senly-color-primary: var(--theme-showcase-color-primary);
+	--senly-color-primary-hover: var(--theme-showcase-color-primary-hover);
+	--senly-color-primary-border: var(--theme-showcase-color-primary-border);
+	--senly-color-ring: var(--theme-showcase-color-ring);
+	--senly-radius-small: var(--theme-showcase-radius-small);
+	--senly-radius-control: var(--theme-showcase-radius-control);
+	--senly-radius-large: var(--theme-showcase-radius-large);
+	--senly-font-sans: var(--theme-showcase-font-sans);
+
+	container-type: inline-size;
+	background-color: var(--senly-color-background);
+	color: var(--senly-color-foreground);
+	font-family: var(--senly-font-sans);
+}
+
+.theme-showcase__page :is(h1, h2, h3) {
+	font-family: inherit;
+}
+
+.theme-showcase__nav {
+	display: flex;
+	align-items: center;
+	min-height: 3rem;
+	padding-inline: 1rem;
+	border-bottom: 1px solid var(--senly-color-border);
+	background-color: var(--senly-color-card);
+	white-space: nowrap;
+}
+
+.theme-showcase__brand {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.5rem;
+	color: var(--senly-color-foreground);
+	font-size: 0.9375rem;
+	font-weight: 600;
+}
+
+.theme-showcase__mark {
+	width: 1.25rem;
+	height: 1.25rem;
+	color: var(--senly-color-brand);
+}
+
+@container (min-width: 40rem) {
+	.theme-showcase__nav {
+		padding-inline: 2rem;
+	}
+}
+
+.theme-showcase__progress {
+	transform-origin: left;
+	animation: theme-showcase-progress 4s linear forwards;
+}
+
+@keyframes theme-showcase-progress {
+	from {
+		transform: scaleX(0);
+	}
+	to {
+		transform: scaleX(1);
+	}
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	.theme-showcase__page {
+		transition-property:
+			--theme-showcase-color-brand, --theme-showcase-color-brand-emphasis,
+			--theme-showcase-color-primary, --theme-showcase-color-primary-hover,
+			--theme-showcase-color-primary-border, --theme-showcase-color-ring,
+			--theme-showcase-radius-small, --theme-showcase-radius-control,
+			--theme-showcase-radius-large;
+		transition-duration: 400ms;
+		transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+	}
+}
+
+.theme-showcase__page[data-switching],
+.theme-showcase__page[data-switching] *,
+.theme-showcase__page[data-switching] *::before,
+.theme-showcase__page[data-switching] *::after {
+	transition: none !important;
+}

@@ -1,0 +1,77 @@
+---
+title: Promotion codes
+description: Discount codes entered at checkout, their limits, redemptions and errors.
+---
+
+A promotion code is a discount's `code`, entered by the buyer on the checkout page of a session that allows codes.
+
+## Code entry
+
+`allow_promotion_codes: true` on a [checkout session](/docs/checkout) or a [payment link](/docs/payment-links) turns on code entry. The checkout page sends the code to `POST /checkout/sessions/public/{token}/discount`.
+
+```bash title="Terminal"
+curl -X POST http://localhost:3000/api/billing/checkout/sessions/public/cs_pub_9Vk2sQ7pXn4TzL8mCbR1dHwYqF3jN0aE/discount \
+  -H "content-type: application/json" \
+  -d '{ "code": "KARIBU10" }'
+```
+
+The response is the public session with the code applied:
+
+```json title="Response"
+{
+	"object": "checkout_session",
+	"status": "OPEN",
+	"currency": "KES",
+	"amount_subtotal": 300000,
+	"amount_discount": 30000,
+	"amount_total": 270000,
+	"discount": {
+		"code": "KARIBU10",
+		"name": "Karibu 10%",
+		"type": "PERCENTAGE",
+		"value": 10
+	}
+}
+```
+
+- The session must be `OPEN`.
+- A new code replaces the code applied before it.
+- `POST /checkout/sessions/public/{token}/pay` checks the code again and charges the reduced `amount_total`.
+
+## Code limits
+
+A code applies only when its discount passes every check:
+
+| Discount field            | Check                                                        |
+| ------------------------- | ------------------------------------------------------------ |
+| `active`                  | The discount is active.                                      |
+| `starts_at`, `expires_at` | The current time falls between the two.                      |
+| `max_uses`                | The discount's redemptions stay below the limit.             |
+| `max_uses_per_customer`   | The customer's redemptions stay below the limit.             |
+| Minimum amount            | The session subtotal reaches the discount's minimum.         |
+| Customer restrictions     | The session's customer is one the discount allows.           |
+| Product restrictions      | The session's prices belong to products the discount allows. |
+
+## Redemptions
+
+- A session records one redemption of its discount when it completes.
+- An `OPEN`, expired or canceled session records none.
+- A preset discount, set with `discounts: [{ "discount_id": "di_…" }]` at creation, is redeemed the same way.
+
+## Public session fields
+
+| Field             | Value                                                             |
+| ----------------- | ----------------------------------------------------------------- |
+| `amount_discount` | The reduction in minor units. `0` with no discount.               |
+| `discount`        | `{ code, name, type, value }` of the applied discount, or `null`. |
+
+## Code errors
+
+| Code                          | Status | Returned when                                                                                           |
+| ----------------------------- | ------ | ------------------------------------------------------------------------------------------------------- |
+| `PROMOTION_CODES_NOT_ALLOWED` | `409`  | The session has `allow_promotion_codes` set to `false`.                                                 |
+| `PAYMENT_IN_PROGRESS`         | `409`  | A payment prompt for the session is still open.                                                         |
+| `DISCOUNT_NOT_APPLICABLE`     | `422`  | No discount has the code, or the discount fails a [code limit](#code-limits) for the session.           |
+| `RATE_LIMIT_EXCEEDED`         | `429`  | The session has had 10 code attempts in 10 minutes; `Retry-After` gives the seconds until the next one. |
+
+An unknown code and a code that fails a limit return the same `422` response, so the response never confirms that a code exists. Every attempt counts toward the limit of 10 per session in 10 minutes, whether it succeeds or not.

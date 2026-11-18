@@ -1,0 +1,273 @@
+.pf-ent__pill {
+	animation: pf-ent-pill var(--pf-cycle) linear calc(var(--pf-delay) * 1s)
+		infinite both;
+}
+
+.pf-ent__check {
+	animation: pf-ent-check var(--pf-cycle) linear calc(var(--pf-delay) * 1s)
+		infinite both;
+}
+
+.pf-ent__line {
+	stroke: var(--color-brand);
+	stroke-dasharray: 1 1;
+	stroke-dashoffset: 1;
+	opacity: 0;
+	animation-duration: var(--pf-cycle);
+	animation-timing-function: linear;
+	animation-delay: calc(var(--pf-delay) * 1s);
+	animation-iteration-count: infinite;
+	animation-fill-mode: both;
+}
+
+.pf-ent__line--trunk {
+	animation-name: pf-ent-line-trunk;
+}
+.pf-ent__line--features {
+	animation-name: pf-ent-line-features;
+}
+.pf-ent__line--credits {
+	animation-name: pf-ent-line-credits;
+}
+.pf-ent__line--license {
+	animation-name: pf-ent-line-license;
+}
+
+.pf-ent__chip {
+	animation-duration: var(--pf-cycle);
+	animation-timing-function: linear;
+	animation-delay: calc(var(--pf-delay) * 1s);
+	animation-iteration-count: infinite;
+	animation-fill-mode: both;
+}
+.pf-ent__chip--features {
+	animation-name: pf-ent-chip-features;
+}
+.pf-ent__chip--credits {
+	animation-name: pf-ent-chip-credits;
+}
+.pf-ent__chip--license {
+	animation-name: pf-ent-chip-license;
+}
+
+@keyframes pf-ent-pill {
+	0% {
+		opacity: 1;
+		transform: scale(1);
+		filter: blur(0);
+		animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1);
+	}
+	2.143% {
+		opacity: 0;
+		transform: scale(0.92);
+		filter: blur(0);
+	}
+	3.214% {
+		opacity: 0;
+		transform: scale(0.92);
+		filter: blur(3px);
+		animation-timing-function: cubic-bezier(0.23, 1, 0.32, 1);
+	}
+	6.071%,
+	100% {
+		opacity: 1;
+		transform: scale(1);
+		filter: blur(0);
+	}
+}
+
+@keyframes pf-ent-check {
+	0%,
+	3.214% {
+		stroke-dasharray: 8 10;
+		stroke-dashoffset: 0;
+	}
+	3.215%,
+	5.357% {
+		stroke-dasharray: 8 10;
+		stroke-dashoffset: 9;
+		animation-timing-function: cubic-bezier(0.23, 1, 0.32, 1);
+	}
+	8.214%,
+	100% {
+		stroke-dasharray: 8 10;
+		stroke-dashoffset: 0;
+	}
+}
+
+@keyframes pf-ent-line-trunk {
+	0%,
+	8.213% {
+		opacity: 0;
+		stroke-dashoffset: 1;
+	}
+	8.214% {
+		opacity: 1;
+		stroke-dashoffset: 1;
+		animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1);
+	}
+	10%,
+	32.857% {
+		opacity: 1;
+		stroke-dashoffset: 0;
+	}
+	36.429% {
+		opacity: 0;
+		stroke-dashoffset: 0;
+	}
+	36.43%,
+	100% {
+		opacity: 0;
+		stroke-dashoffset: 1;
+	}
+}
+
+@keyframes pf-ent-line-features {
+	0%,
+	9.999% {
+		opacity: 0;
+		stroke-dashoffset: 1;
+	}
+	10% {
+		opacity: 1;
+		stroke-dashoffset: 1;
+		animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1);
+	}
+	13.571%,
+	32.857% {
+		opacity: 1;
+		stroke-dashoffset: 0;
+	}
+	36.429% {
+		opacity: 0;
+		stroke-dashoffset: 0;
+	}
+	36.43%,
+	100% {
+		opacity: 0;
+		stroke-dashoffset: 1;
+	}
+}
+
+@keyframes pf-ent-line-credits {
+	0%,
+	14.285% {
+		opacity: 0;
+		stroke-dashoffset: 1;
+	}
+	14.286% {
+		opacity: 1;
+		stroke-dashoffset: 1;
+		animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1);
+	}
+	16.429%,
+	32.857% {
+		opacity: 1;
+		stroke-dashoffset: 0;
+	}
+	36.429% {
+		opacity: 0;
+		stroke-dashoffset: 0;
+	}
+	36.43%,
+	100% {
+		opacity: 0;
+		stroke-dashoffset: 1;
+	}
+}
+
+@keyframes pf-ent-line-license {
+	0%,
+	17.142% {
+		opacity: 0;
+		stroke-dashoffset: 1;
+	}
+	17.143% {
+		opacity: 1;
+		stroke-dashoffset: 1;
+		animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1);
+	}
+	20.714%,
+	32.857% {
+		opacity: 1;
+		stroke-dashoffset: 0;
+	}
+	36.429% {
+		opacity: 0;
+		stroke-dashoffset: 0;
+	}
+	36.43%,
+	100% {
+		opacity: 0;
+		stroke-dashoffset: 1;
+	}
+}
+
+@keyframes pf-ent-chip-features {
+	0%,
+	12.857% {
+		border-color: var(--color-fd-border);
+		color: var(--color-fd-muted-foreground);
+		transform: translateY(0);
+		animation-timing-function: cubic-bezier(0.23, 1, 0.32, 1);
+	}
+	15%,
+	32.857% {
+		border-color: var(--color-brand);
+		color: var(--color-fd-foreground);
+		transform: translateY(-2px);
+		animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1);
+	}
+	36.429%,
+	100% {
+		border-color: var(--color-fd-border);
+		color: var(--color-fd-muted-foreground);
+		transform: translateY(0);
+	}
+}
+
+@keyframes pf-ent-chip-credits {
+	0%,
+	16.071% {
+		border-color: var(--color-fd-border);
+		color: var(--color-fd-muted-foreground);
+		transform: translateY(0);
+		animation-timing-function: cubic-bezier(0.23, 1, 0.32, 1);
+	}
+	18.214%,
+	32.857% {
+		border-color: var(--color-brand);
+		color: var(--color-fd-foreground);
+		transform: translateY(-2px);
+		animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1);
+	}
+	36.429%,
+	100% {
+		border-color: var(--color-fd-border);
+		color: var(--color-fd-muted-foreground);
+		transform: translateY(0);
+	}
+}
+
+@keyframes pf-ent-chip-license {
+	0%,
+	20% {
+		border-color: var(--color-fd-border);
+		color: var(--color-fd-muted-foreground);
+		transform: translateY(0);
+		animation-timing-function: cubic-bezier(0.23, 1, 0.32, 1);
+	}
+	22.143%,
+	32.857% {
+		border-color: var(--color-brand);
+		color: var(--color-fd-foreground);
+		transform: translateY(-2px);
+		animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1);
+	}
+	36.429%,
+	100% {
+		border-color: var(--color-fd-border);
+		color: var(--color-fd-muted-foreground);
+		transform: translateY(0);
+	}
+}
