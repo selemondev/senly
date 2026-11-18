@@ -362,7 +362,7 @@ const createLockConflictApiError = (cause: unknown): ApiError | null => {
 
 export const logPersistenceRefusal = (
 	logger: PaymentContext["logger"],
-	request: Request,
+	route: string,
 	requestId: string,
 	refusal: ApiError,
 ) => {
@@ -372,7 +372,7 @@ export const logPersistenceRefusal = (
 			`The database refused the write with ${driver.code}; answered ${refusal.statusCode} ${refusal.errorCode}.`,
 			{
 				request_id: requestId,
-				route: `${request.method} ${new URL(request.url).pathname}`,
+				route,
 				outcome: "failed",
 				error: { code: refusal.errorCode, statusCode: refusal.statusCode },
 				details: {

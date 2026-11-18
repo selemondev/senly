@@ -387,7 +387,7 @@ describe("error envelope", () => {
 		);
 		expect(fields).toEqual({
 			request_id: error.request_id,
-			route: "GET /api/billing/probe/23505",
+			route: "GET /probe/23505",
 			outcome: "failed",
 			error: { code: "CUSTOMER_ALREADY_EXISTS", statusCode: 409 },
 			details: {
@@ -449,7 +449,7 @@ describe("error envelope", () => {
 		expect((thrown as Error).message).toBe("database went away");
 		expect(fields).toEqual({
 			request_id: error.request_id,
-			route: "GET /api/billing/probe/500",
+			route: "GET /probe/500",
 		});
 	});
 

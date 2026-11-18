@@ -1161,7 +1161,7 @@ export const retrieveCheckoutSessionByPublicToken = (
 
 			if (!session) {
 				throw new ApiError(
-					`No checkout session found with token: '${token}'`,
+					"No checkout session found for this link.",
 					"CHECKOUT_SESSION_NOT_FOUND",
 					404,
 				);
@@ -1306,7 +1306,7 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 
 			if (!session) {
 				throw new ApiError(
-					`No checkout session found with token: '${token}'`,
+					"No checkout session found for this link.",
 					"CHECKOUT_SESSION_NOT_FOUND",
 					404,
 				);
@@ -2392,7 +2392,7 @@ export const applyCheckoutSessionDiscountByPublicToken = (
 				await internalAdapter.findCheckoutSessionByPublicToken(token);
 			if (!session) {
 				throw new ApiError(
-					`No checkout session found with token: '${token}'`,
+					"No checkout session found for this link.",
 					"CHECKOUT_SESSION_NOT_FOUND",
 					404,
 				);
