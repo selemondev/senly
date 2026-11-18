@@ -5,10 +5,4 @@
 		"directory": "./ui/dist",
 		"not_found_handling": "single-page-application",
 	},
-	"routes": [
-		{
-			"pattern": "studio.senly.app",
-			"custom_domain": true,
-		},
-	],
 }

@@ -1,8 +1,6 @@
 name: Deploy Docs
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -15,7 +13,7 @@ concurrency:
 
 jobs:
   deploy:
-    name: Deploy senly.app
+    name: Deploy docs
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
