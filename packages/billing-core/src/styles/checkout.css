@@ -2051,17 +2051,45 @@
 	flex-wrap: wrap;
 	gap: 0.5rem;
 	min-width: 0;
+	container: senly-stablecoin-choices / inline-size;
 }
 
 :where(
 	.senly-checkout__stablecoin-choices > .senly-checkout__stablecoin-choice
 ) {
-	flex: 1 1 calc((100% - 1rem) / 3);
+	flex: 1 1 100%;
+	min-width: 0;
 }
 
-@container senly-checkout (max-width: 420px) {
+@container senly-stablecoin-choices (min-width: 15rem) {
 	:where(
 		.senly-checkout__stablecoin-choices > .senly-checkout__stablecoin-choice
+	) {
+		flex-basis: calc((100% - 0.5rem) / 2);
+	}
+
+	:where(
+		.senly-checkout__stablecoin-choices:has(
+				> .senly-checkout__stablecoin-choice:first-child:nth-last-child(2n + 3)
+			)
+			> .senly-checkout__stablecoin-choice
+	) {
+		flex-basis: 100%;
+	}
+}
+
+@container senly-stablecoin-choices (min-width: 24rem) {
+	:where(
+		.senly-checkout__stablecoin-choices > .senly-checkout__stablecoin-choice
+	) {
+		flex-basis: calc((100% - 1rem) / 3);
+	}
+
+	:where(
+		.senly-checkout__stablecoin-choices:has(
+				> .senly-checkout__stablecoin-choice:first-child:nth-last-child(3n + 4)
+			)
+			> .senly-checkout__stablecoin-choice:nth-last-child(-n + 4)
 	) {
 		flex-basis: calc((100% - 0.5rem) / 2);
 	}

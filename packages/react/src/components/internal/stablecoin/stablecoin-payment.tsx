@@ -1180,7 +1180,10 @@ function AssetChoice({ id, networks, note, onContinue }: AssetChoiceProps) {
 										<LogoMark logo={logo} size={20} />
 									</span>
 								) : null}
-								<span className="senly-checkout__stablecoin-choice-label">
+								<span
+									className="senly-checkout__stablecoin-choice-label"
+									title={symbol}
+								>
 									{symbol}
 								</span>
 							</label>
@@ -1213,7 +1216,10 @@ function AssetChoice({ id, networks, note, onContinue }: AssetChoiceProps) {
 										<LogoMark logo={logo} size={20} />
 									</span>
 								) : null}
-								<span className="senly-checkout__stablecoin-choice-label">
+								<span
+									className="senly-checkout__stablecoin-choice-label"
+									title={entry.name}
+								>
 									{entry.name}
 								</span>
 							</label>
