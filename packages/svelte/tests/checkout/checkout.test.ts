@@ -7,7 +7,7 @@ import {
 	Checkout as ReactCheckout,
 	type CheckoutProps as ReactCheckoutProps,
 } from "@senly/react";
-import { fireEvent, render, screen } from "@testing-library/svelte";
+import { fireEvent, render, screen, within } from "@testing-library/svelte";
 import userEvent from "@testing-library/user-event";
 import { createElement } from "react";
 import { tick } from "svelte";
@@ -599,9 +599,12 @@ describe("controlled and uncontrolled pairs", () => {
 
 		await rerender({ paymentMethod: "two", network: "a" });
 		expect(screen.getByLabelText<HTMLInputElement>("Two").checked).toBe(true);
-		expect(screen.getByRole("combobox", { name: "Network" }).textContent).toBe(
-			"Alpha",
-		);
+		const selected = screen
+			.getByLabelText("Two")
+			.closest<HTMLElement>(".senly-checkout__method")!;
+		expect(
+			within(selected).getByRole("combobox", { name: "Network" }).textContent,
+		).toBe("Alpha");
 	});
 
 	it("follows a controlled discountOpen", async () => {
