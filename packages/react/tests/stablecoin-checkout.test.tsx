@@ -10,6 +10,7 @@ import {
 	HANDHELD_MEDIA_QUERY,
 	isQrFinderModule,
 	STABLECOIN_CHECKOUT_DEFAULTS as C,
+	type MobileMoneyAttemptView,
 	type StablecoinNetworkOption,
 	WalletConnectorError,
 } from "@senly/billing-core";
@@ -258,6 +259,79 @@ describe("Checkout method rows from a client", () => {
 		expect(document.activeElement).toBe(email);
 		expect(transport.gates.pay.calls).toHaveLength(0);
 		expect(title(host)).toBe(C.chooseAssetTitle);
+	});
+});
+
+describe("Checkout mobile money through a client", () => {
+	const APPROVING: MobileMoneyAttemptView = {
+		type: "mobile_money",
+		id: "att_mm_1",
+		stage: "awaiting_approval",
+		network: "mpesa",
+		reference: null,
+	};
+
+	function mobileMoneyTransport() {
+		const transport = simulatedTransport({ options: TWO_CURRENCIES });
+		let view: MobileMoneyAttemptView | null = null;
+		const polls: number[] = [];
+		const wrapped: CheckoutTransport = {
+			...inCurrency(transport, "KES"),
+			attempt: async () => {
+				polls.push(Date.now());
+				return view;
+			},
+		};
+		return {
+			transport,
+			wrapped,
+			polls,
+			set: (next: MobileMoneyAttemptView) => {
+				view = next;
+			},
+		};
+	}
+
+	async function payByPhone(host: HTMLElement) {
+		act(() => (payButton(host) as HTMLButtonElement).click());
+		await flush();
+	}
+
+	it("shows Checkout's receipt with the reference once the attempt succeeds", async () => {
+		const mm = mobileMoneyTransport();
+		const host = await renderCheckout(mm.wrapped, {
+			defaultPhoneNumber: "0712 345 678",
+		});
+		await payByPhone(host);
+		expect(mm.transport.gates.pay.calls[0]?.args[0].selection).toMatchObject({
+			type: "mobile_money",
+			network: "mpesa",
+			channel: "prompt",
+		});
+		mm.set(APPROVING);
+		await flush(3_000);
+		expect(host.textContent).not.toContain("SKI7F3K2QX");
+		mm.set({ ...APPROVING, stage: "succeeded", reference: "SKI7F3K2QX" });
+		await flush(3_000 + 1_400);
+		expect(host.querySelector(".senly-checkout__mono")?.textContent).toBe(
+			"SKI7F3K2QX",
+		);
+	});
+
+	it("shows the failure and stops polling once the attempt fails", async () => {
+		const mm = mobileMoneyTransport();
+		const host = await renderCheckout(mm.wrapped, {
+			defaultPhoneNumber: "0712 345 678",
+		});
+		await payByPhone(host);
+		mm.set({ ...APPROVING, stage: "failed" });
+		await flush(3_000);
+		expect(host.querySelector('[role="alert"]')?.textContent).toBe(
+			CHECKOUT_DEFAULTS.failureMessage,
+		);
+		const polled = mm.polls.length;
+		await flush(30_000);
+		expect(mm.polls).toHaveLength(polled);
 	});
 });
 

@@ -68,6 +68,7 @@ import {
 
 export { createCheckoutClient } from "@senly/billing-core";
 export type {
+	CheckoutAttemptView,
 	CheckoutClient,
 	CheckoutClientSnapshot,
 	CheckoutNextAction,
@@ -76,6 +77,8 @@ export type {
 	CheckoutPaymentOption,
 	CheckoutPaymentSelection,
 	CheckoutTransport,
+	MobileMoneyAttemptStage,
+	MobileMoneyAttemptView,
 	MobileMoneyNetworkOption,
 	StablecoinAssetOption,
 	StablecoinAttemptStage,
@@ -694,6 +697,9 @@ export function Checkout({
 		key: string;
 		input: Omit<CheckoutPayInput, "idempotencyKey">;
 	} | null>(null);
+	const stopClientPoll = useRef<(() => void) | null>(null);
+	const [clientReference, setClientReference] = useState<string | null>(null);
+	useEffect(() => () => stopClientPoll.current?.(), []);
 	const submitClientPay = (attempt: {
 		key: string;
 		input: Omit<CheckoutPayInput, "idempotencyKey">;
@@ -706,7 +712,10 @@ export function Checkout({
 				new AbortController().signal,
 			)
 			.then(
-				() => undefined,
+				() => {
+					stopClientPoll.current?.();
+					stopClientPoll.current = client.pollAttempt();
+				},
 				() => sendFlow({ type: "HOST_FAILED" }),
 			);
 	};
@@ -749,6 +758,22 @@ export function Checkout({
 	useLayoutEffect(() => {
 		sendFlow(PAYMENT_FLOW_STATUS_EVENT[status]);
 	}, [status, sendFlow]);
+	const mobileAttempt =
+		clientSnapshot?.attempt?.type === "mobile_money"
+			? clientSnapshot.attempt
+			: null;
+	useEffect(() => {
+		if (!mobileAttempt || !clientPay.current) return;
+		if (mobileAttempt.stage === "awaiting_approval") return;
+		stopClientPoll.current?.();
+		stopClientPoll.current = null;
+		if (mobileAttempt.stage === "succeeded") {
+			setClientReference(mobileAttempt.reference);
+			sendFlow({ type: "HOST_SUCCEEDED" });
+		} else {
+			sendFlow({ type: "HOST_FAILED" });
+		}
+	}, [mobileAttempt, sendFlow]);
 	const flow = paymentFlowView(flowSnapshot);
 	const failed = flow.status === "failed";
 	const showFailure = flow.failureShown;
@@ -1761,11 +1786,15 @@ export function Checkout({
 												selectedMethod.label}
 										</dd>
 									</div>
-									{reference || stablecoinReceipt?.reference ? (
+									{reference ||
+									clientReference ||
+									stablecoinReceipt?.reference ? (
 										<div className="senly-checkout__detail">
 											<dt>{CHECKOUT_DEFAULTS.referenceLabel}</dt>
 											<dd className="senly-checkout__mono" translate="no">
-												{reference ?? stablecoinReceipt?.reference}
+												{reference ??
+													clientReference ??
+													stablecoinReceipt?.reference}
 											</dd>
 										</div>
 									) : null}

@@ -21,6 +21,7 @@ const OPTIONS: readonly CheckoutPaymentOption[] = [
 ];
 
 const ATTEMPT: StablecoinAttemptView = {
+	type: "stablecoin",
 	id: "att_1",
 	stage: "awaiting_transfer",
 	network: "base",

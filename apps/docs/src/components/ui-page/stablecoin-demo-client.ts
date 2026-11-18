@@ -3,6 +3,7 @@ import {
 	type CheckoutClient,
 	type CheckoutPaymentOption,
 	type CheckoutTransport,
+	type MobileMoneyAttemptView,
 	type StablecoinAttemptStage,
 	type StablecoinAttemptView,
 	type StablecoinFamilyClient,
@@ -31,6 +32,7 @@ const CONFIRMING_MS = 3_000;
 const CONNECT_MS = 900;
 const SEND_MS = 1_200;
 const MOBILE_MONEY_MS = 2_500;
+const MOBILE_MONEY_RECEIPT = "SKI7F3K2QX";
 
 const WALLETCONNECT_ICON =
 	"data:image/svg+xml;base64,PHN2ZyBmaWxsPSJub25lIiBoZWlnaHQ9IjMzMiIgdmlld0JveD0iMCAwIDQ4MCAzMzIiIHdpZHRoPSI0ODAiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+PHBhdGggZD0ibTEyNi42MTMgOTMuOTg0MmM2Mi42MjItNjEuMzEyMyAxNjQuMTUyLTYxLjMxMjMgMjI2Ljc3NSAwbDcuNTM2IDcuMzc4OGMzLjEzMSAzLjA2NiAzLjEzMSA4LjAzNiAwIDExLjEwMmwtMjUuNzgxIDI1LjI0MmMtMS41NjYgMS41MzMtNC4xMDQgMS41MzMtNS42NyAwbC0xMC4zNzEtMTAuMTU0Yy00My42ODctNDIuNzczNC0xMTQuNTE3LTQyLjc3MzQtMTU4LjIwNCAwbC0xMS4xMDcgMTAuODc0Yy0xLjU2NSAxLjUzMy00LjEwMyAxLjUzMy01LjY2OSAwbC0yNS43ODEtMjUuMjQyYy0zLjEzMi0zLjA2Ni0zLjEzMi04LjAzNiAwLTExLjEwMnptMjgwLjA5MyA1Mi4yMDM4IDIyLjk0NiAyMi40NjVjMy4xMzEgMy4wNjYgMy4xMzEgOC4wMzYgMCAxMS4xMDJsLTEwMy40NjMgMTAxLjMwMWMtMy4xMzEgMy4wNjUtOC4yMDggMy4wNjUtMTEuMzM5IDBsLTczLjQzMi03MS44OTZjLS43ODMtLjc2Ny0yLjA1Mi0uNzY3LTIuODM1IDBsLTczLjQzIDcxLjg5NmMtMy4xMzEgMy4wNjUtOC4yMDggMy4wNjUtMTEuMzM5IDBsLTEwMy40NjU3LTEwMS4zMDJjLTMuMTMxMS0zLjA2Ni0zLjEzMTEtOC4wMzYgMC0xMS4xMDJsMjIuOTQ1Ni0yMi40NjZjMy4xMzExLTMuMDY1IDguMjA3Ny0zLjA2NSAxMS4zMzg4IDBsNzMuNDMzMyA3MS44OTdjLjc4Mi43NjcgMi4wNTEuNzY3IDIuODM0IDBsNzMuNDI5LTcxLjg5N2MzLjEzMS0zLjA2NSA4LjIwOC0zLjA2NSAxMS4zMzkgMGw3My40MzMgNzEuODk3Yy43ODMuNzY3IDIuMDUyLjc2NyAyLjgzNSAwbDczLjQzMS03MS44OTVjMy4xMzItMy4wNjYgOC4yMDgtMy4wNjYgMTEuMzM5IDB6IiBmaWxsPSIjMzM5NmZmIi8+PC9zdmc+";
@@ -159,18 +161,16 @@ function delay(ms: number, signal?: AbortSignal): Promise<void> {
 	});
 }
 
-export function createDemoCheckout(
-	getAmountCents: () => number = () => 1150,
-	onMobileMoneySucceeded: () => void = () => {},
-): {
+export function createDemoCheckout(getAmountCents: () => number = () => 1150): {
 	client: CheckoutClient;
 	wallets: readonly StablecoinFamilyClient[];
 } {
 	let attempt: StablecoinAttemptView | null = null;
+	let mobileMoney: { view: MobileMoneyAttemptView; startedAt: number } | null =
+		null;
 	let sentAt: number | null = null;
 	let manualTimer: number | undefined;
 	let currency = "KES";
-	let mobileMoneyTimer: number | undefined;
 
 	function markSent(txId: string) {
 		if (!attempt || sentAt !== null) return;
@@ -197,19 +197,27 @@ export function createDemoCheckout(
 		},
 		async pay({ selection }) {
 			if (selection.type === "mobile_money") {
-				clearTimeout(mobileMoneyTimer);
-				mobileMoneyTimer = window.setTimeout(
-					onMobileMoneySucceeded,
-					MOBILE_MONEY_MS,
-				);
+				attempt = null;
+				mobileMoney = {
+					view: {
+						type: "mobile_money",
+						id: `att_demo_${Date.now()}`,
+						stage: "awaiting_approval",
+						network: selection.network,
+						reference: null,
+					},
+					startedAt: Date.now(),
+				};
 				return { nextAction: { type: "approve_on_phone" } };
 			}
 			const solana = selection.network === SOLANA_NETWORK.id;
 			const now = Date.now();
 			const amount = String(getAmountCents() * 10_000 + RESERVATION);
 			sentAt = null;
+			mobileMoney = null;
 			clearTimeout(manualTimer);
 			attempt = {
+				type: "stablecoin",
 				id: `att_demo_${now}`,
 				stage: "awaiting_transfer",
 				network: selection.network,
@@ -233,6 +241,15 @@ export function createDemoCheckout(
 			return { nextAction: { type: "send_transfer", attempt } };
 		},
 		async attempt() {
+			if (mobileMoney) {
+				return Date.now() - mobileMoney.startedAt < MOBILE_MONEY_MS
+					? mobileMoney.view
+					: {
+							...mobileMoney.view,
+							stage: "succeeded",
+							reference: MOBILE_MONEY_RECEIPT,
+						};
+			}
 			if (!attempt) return null;
 			const now = Date.now();
 			const stage = stageAt(now);

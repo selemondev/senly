@@ -360,8 +360,8 @@ export const walletFlowMachine = setup({
 				input.networks.length > 0
 					? input.networks
 					: await loadStablecoinNetworks(input.transport, signal);
-			const attempt = await input.transport.attempt(signal);
-			return { networks, attempt };
+			const view = await input.transport.attempt(signal);
+			return { networks, attempt: view?.type === "stablecoin" ? view : null };
 		}),
 		discoverWallets: fromCallback<
 			WalletFlowConnectorEvent,

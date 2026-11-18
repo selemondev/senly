@@ -1,6 +1,8 @@
 import type {
+	CheckoutAttemptView,
 	CheckoutPaymentOption,
 	CheckoutTransport,
+	MobileMoneyAttemptView,
 	StablecoinAttemptView,
 } from "./checkout-client";
 
@@ -12,7 +14,7 @@ export type CheckoutClientSnapshot = {
 		value: readonly CheckoutPaymentOption[];
 	};
 	currency: string | null;
-	attempt: StablecoinAttemptView | null;
+	attempt: CheckoutAttemptView | null;
 };
 
 /** The store behind Checkout's `client` prop: payment options, the session currency and the polled attempt view. */
@@ -37,11 +39,13 @@ function pageHidden(): boolean {
 	return typeof document !== "undefined" && document.hidden;
 }
 
-type AttemptField = StablecoinAttemptView[keyof StablecoinAttemptView];
+type AttemptField =
+	| StablecoinAttemptView[keyof StablecoinAttemptView]
+	| MobileMoneyAttemptView[keyof MobileMoneyAttemptView];
 
 function sameAttempt(
-	left: StablecoinAttemptView | null,
-	right: StablecoinAttemptView | null,
+	left: CheckoutAttemptView | null,
+	right: CheckoutAttemptView | null,
 ): boolean {
 	if (left === right) return true;
 	if (!left || !right) return false;

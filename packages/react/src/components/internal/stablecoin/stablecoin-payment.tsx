@@ -302,7 +302,10 @@ export function StablecoinPayment({
 		[],
 	);
 
-	const polledAttempt = clientSnapshot.attempt;
+	const polledAttempt =
+		clientSnapshot.attempt?.type === "stablecoin"
+			? clientSnapshot.attempt
+			: null;
 	useEffect(() => {
 		if (!polledAttempt) return;
 		const state = walletFlowState(snapshotRef.current);

@@ -59,6 +59,7 @@ export type StablecoinAttemptStage =
 	| "under_review";
 
 export type StablecoinAttemptView = {
+	type: "stablecoin";
 	id: string;
 	stage: StablecoinAttemptStage;
 	network: string;
@@ -73,6 +74,24 @@ export type StablecoinAttemptView = {
 	txId: string | null;
 	networkDelayed: boolean;
 };
+
+export type MobileMoneyAttemptStage =
+	| "awaiting_approval"
+	| "succeeded"
+	| "failed"
+	| "expired";
+
+export type MobileMoneyAttemptView = {
+	type: "mobile_money";
+	id: string;
+	stage: MobileMoneyAttemptStage;
+	network: string;
+	reference: string | null;
+};
+
+export type CheckoutAttemptView =
+	| StablecoinAttemptView
+	| MobileMoneyAttemptView;
 
 export type CheckoutNextAction =
 	| { type: "approve_on_phone" }
@@ -95,7 +114,7 @@ export interface CheckoutTransport {
 	}>;
 	switchCurrency(currency: string, signal: AbortSignal): Promise<void>;
 	pay(input: CheckoutPayInput, signal: AbortSignal): Promise<CheckoutPayResult>;
-	attempt(signal: AbortSignal): Promise<StablecoinAttemptView | null>;
+	attempt(signal: AbortSignal): Promise<CheckoutAttemptView | null>;
 	reportTransaction(
 		input: { attemptId: string; txId: string },
 		signal: AbortSignal,

@@ -1,10 +1,6 @@
 "use client";
 
-import {
-	Checkout,
-	type AnimatedNumberFormat,
-	type CheckoutStatus,
-} from "@senly/react";
+import { Checkout, type AnimatedNumberFormat } from "@senly/react";
 import { useRef, useState } from "react";
 
 import "./checkout-demo.css";
@@ -170,7 +166,7 @@ function ExtraSeatArt() {
 export function CheckoutDemo() {
 	const [discounted, setDiscounted] = useState(true);
 	const [discountError, setDiscountError] = useState<string>();
-	const [status, setStatus] = useState<CheckoutStatus>("idle");
+	const [run, setRun] = useState(0);
 	const [currency, setCurrency] = useState<DemoCurrency>("KES");
 	const prices = PRICES[currency];
 	const total =
@@ -183,16 +179,14 @@ export function CheckoutDemo() {
 			? PRICES.USD.subtotal + PRICES.USD.discount
 			: PRICES.USD.subtotal) * 100,
 	);
-	const [demo] = useState(() =>
-		createDemoCheckout(
-			() => usdCentsRef.current,
-			() => setStatus("succeeded"),
-		),
+	const [demo, setDemo] = useState(() =>
+		createDemoCheckout(() => usdCentsRef.current),
 	);
 
 	return (
 		<div className="flex w-full min-w-0 justify-center">
 			<Checkout
+				key={run}
 				className="ui-checkout-demo"
 				merchant={{ name: "Acme" }}
 				product={{ name: "Acme Pro" }}
@@ -244,15 +238,17 @@ export function CheckoutDemo() {
 				total={total}
 				format={prices.format}
 				locales="en-KE"
-				status={status}
 				defaultEmail="ada@acme.dev"
 				defaultFirstName="Amani"
 				defaultLastName="Otieno"
 				defaultPhoneNumber="0712 345 678"
 				allowBusiness
-				onPay={() => setStatus("processing")}
-				reference="ACME-7F3K2Q"
-				onContinue={() => setStatus("idle")}
+				onContinue={() => {
+					demo.client.destroy();
+					setDemo(createDemoCheckout(() => usdCentsRef.current));
+					setCurrency("KES");
+					setRun((count) => count + 1);
+				}}
 			/>
 		</div>
 	);
