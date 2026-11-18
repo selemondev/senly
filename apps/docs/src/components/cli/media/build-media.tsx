@@ -39,7 +39,14 @@ async function terminal(
 	label: string,
 ): Promise<ReactNode> {
 	const runs = await Promise.all(transcripts.map(sessionRun));
-	return <SessionTerminal runs={runs} colors={colors} label={label} />;
+	return (
+		<SessionTerminal
+			runs={runs}
+			colors={colors}
+			label={label}
+			title="~/projects/acme-billing"
+		/>
+	);
 }
 
 const indented = (run: JsonRun): string =>

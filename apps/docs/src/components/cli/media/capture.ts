@@ -332,6 +332,7 @@ async function startStandInApp(): Promise<{ url: string; server: Server }> {
 		email: "senly-cli-trigger@example.com",
 		external_id: "senly-cli-trigger",
 		time_zone: null,
+		account_reference: null,
 		default_payment_method: null,
 		balance: 0,
 		deleted: false,
@@ -382,7 +383,7 @@ async function startStandInApp(): Promise<{ url: string; server: Server }> {
 	const status: TunnelStatus = {
 		state: "connected",
 		url: `https://${TUNNEL_HOST}`,
-		tunnelId: uuidv7(now - 60_000),
+		workerName: "senly-acme-billing",
 		hostname: TUNNEL_HOST,
 	};
 	const events: [TunnelEventType, TunnelEventData][] = [

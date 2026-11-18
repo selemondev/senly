@@ -226,7 +226,12 @@ async function typedQueriesWindow(): Promise<ReactNode> {
 		lang: "ts",
 		theme: "github-dark",
 		meta: { __raw: "twoslash" },
-		components: { Popup, PopupContent: DarkPopupContent, PopupTrigger },
+		// SAFETY: hast-to-jsx renders any tag name present in components; twoslash emits Popup, PopupContent and PopupTrigger tags that the intrinsic-only Components type omits.
+		components: {
+			Popup,
+			PopupContent: DarkPopupContent,
+			PopupTrigger,
+		} as NonNullable<Parameters<typeof highlight>[1]["components"]>,
 		transformers: [
 			transformerTwoslash({
 				twoslashOptions: { extraFiles: { "schema.ts": schemaSource } },

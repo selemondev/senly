@@ -31,14 +31,10 @@ const rows = (run: Transcript): string[] =>
 		return [entry.text.trim()];
 	});
 
-const expectOutro = (run: Transcript): void => {
-	const last = run.entries.at(-1);
-	expect(last !== undefined && "mark" in last ? last.mark[1] : undefined).toBe(
-		"└",
-	);
-	expect(
-		run.entries.some((entry) => "mark" in entry && entry.mark[1] === "■"),
-	).toBe(false);
+const expectFinished = (run: Transcript): void => {
+	const shown = rows(run);
+	expect(shown.at(-1)).toBeTruthy();
+	expect(shown.some((row) => row.startsWith("✗ "))).toBe(false);
 };
 
 let captures: CliCaptures;
@@ -55,86 +51,84 @@ describe("captureCli", () => {
 		const labels = [...(titles?.[1] ?? "").matchAll(/: "([^"]+)"/g)].map(
 			(match) => match[1] ?? "",
 		);
-		expect(labels).toHaveLength(10);
+		expect(labels).toHaveLength(11);
 		const shown = rows(captures.doctor);
 		for (const label of labels)
-			expect(shown.some((row) => row.startsWith(`${label}: `))).toBe(true);
-		const marks = new Set(
-			captures.doctor.entries.flatMap((entry) =>
-				"mark" in entry ? [entry.mark[1]] : [],
-			),
-		);
-		expect([...marks]).toEqual(expect.arrayContaining(["◆", "▲", "■"]));
+			expect(
+				shown.some((row) => new RegExp(`^[✓✗!] ${label}  `).test(row)),
+			).toBe(true);
+		const marks = new Set(shown.map((row) => row.charAt(0)));
+		expect([...marks]).toEqual(expect.arrayContaining(["✓", "!", "✗"]));
 	});
 
-	it("shows migrate's refusals with the messages from migration.ts", () => {
-		const migration = source("commands/migration.ts");
-		const message = (code: string): string => {
-			const found = new RegExp(`code: "${code}",\\s*message: "([^"]+)"`).exec(
-				migration,
-			)?.[1];
-			expect(found).toBeTruthy();
-			return found ?? "";
-		};
-		const outros = [
-			...source("commands/migrate.ts").matchAll(/output\.outro\("([^"]+)"\)/g),
-		].map((match) => match[1]);
+	it("shows migrate's dry run, refusals and apply with the messages from the CLI source", () => {
+		const migrate = source("commands/migrate.ts");
+		const blocked = /reason: "migration_blocked",\s*message: "([^"]+)"/.exec(
+			source("commands/migration.ts"),
+		)?.[1];
+		expect(blocked).toBeTruthy();
 		const [preview, loss, clash, apply] = captures.migrate;
 		if (!preview || !loss || !clash || !apply)
 			throw new Error("expected four migrate runs");
-		for (const run of [preview, apply]) {
-			expectOutro(run);
-			expect(outros).toContain(rows(run).at(-1));
-		}
-		expect(rows(preview).at(-1)).not.toBe(rows(apply).at(-1));
-		expect(rows(loss)).toContain(message("DATA_LOSS_REFUSED"));
-		expect(rows(clash)).toContain(message("MIGRATION_BLOCKED"));
+		const dryRun = /output\.progress\("(Dry run[^"]+)"\)/.exec(migrate)?.[1];
+		expect(dryRun).toBeTruthy();
+		expect(rows(preview).at(-1)).toBe(dryRun);
+		expect(migrate).toContain('output.receipt("Applied", changes)');
+		expect(
+			rows(apply).some((row) => /^✓ Applied\s+\d+ changes$/.test(row)),
+		).toBe(true);
+		expect(
+			rows(loss).some((row) => row.includes("drops or rewrites existing data")),
+		).toBe(true);
+		expect(rows(loss).some((row) => row.startsWith("✗ "))).toBe(true);
+		expect(rows(clash)).toContain(`✗ ${blocked}`);
 		expect(
 			rows(clash).some((row) => row.includes("already names an index")),
 		).toBe(true);
 	});
 
-	it("prints one JSON document per run, ok only when the exit code is 0, with exit codes from errors.ts", () => {
+	it("prints one JSON document per run, with a status and reason only on failure and exit codes from errors.ts", () => {
 		const documents = captures.json.map((run) => {
-			const document: { ok: boolean; error?: { code: string } } = JSON.parse(
+			const document: { status?: string; reason?: string } = JSON.parse(
 				run.stdout,
 			);
 			return { ...run, document };
 		});
 		for (const run of documents)
-			expect(run.document.ok).toBe(run.exitCode === 0);
-		expect(
-			documents.map((run) => [run.exitCode, run.document.error?.code]),
-		).toEqual([
-			[EXIT.ok, undefined],
-			[EXIT.failure, "CONFIRM_REQUIRED"],
-			[EXIT.failure, "DATA_LOSS_REFUSED"],
-			[EXIT.failure, "APP_UNREACHABLE"],
-		]);
+			expect(run.document.status === undefined).toBe(run.exitCode === 0);
+		expect(documents.map((run) => [run.exitCode, run.document.reason])).toEqual(
+			[
+				[EXIT.ok, undefined],
+				[EXIT.ok, undefined],
+				[EXIT.usage, "confirmation_required"],
+				[EXIT.failure, "app_unreachable"],
+			],
+		);
 	});
 
 	it("lists a written rule file for every agent the agents --json run names", async () => {
-		const document: { data: { agents: AgentId[]; written: string[] } } =
-			JSON.parse(captures.json[0]?.stdout ?? "");
-		const { agents, written } = document.data;
-		expect(agents).toEqual(["claude", "codex", "cursor"]);
+		const document: { agents: AgentId[]; files: string[] } = JSON.parse(
+			captures.json[0]?.stdout ?? "",
+		);
+		expect(document.agents).toEqual(["claude", "codex", "cursor"]);
 		const planned = await planAgentFiles(
 			new URL("./no-such-app", import.meta.url).pathname,
-			agents,
+			document.agents,
 			"npm",
 		);
-		expect(written).toEqual(planned.map((change) => change.path));
+		expect(document.files).toEqual(
+			expect.arrayContaining(planned.map((change) => change.path)),
+		);
 	});
 
-	it("runs init, generate, agents, trigger and listen for real, each ending on its outro", () => {
+	it("runs init, generate, agents, trigger and listen for real, each ending on its next step", () => {
 		for (const run of [
 			captures.init,
 			captures.generate,
 			captures.agents,
 			captures.trigger,
-			captures.listen,
 		])
-			expectOutro(run);
+			expectFinished(run);
 		expect(rows(captures.init).at(-1)).toMatch(/\bmigrate$/);
 		expect(captures.initFiles.map((file) => file.name)).toEqual([
 			"src/billing.ts",
@@ -142,11 +136,16 @@ describe("captureCli", () => {
 			"CLAUDE.md",
 		]);
 		expect(captures.initFiles[1]?.code).toMatch(/^DATABASE_URL=$/m);
-		expect(rows(captures.generate).at(-1)).toMatch(
-			/ senly\/migrations\/\d{14}_create_benefit_files\.sql$/,
-		);
-		for (const label of [AGENT_LABELS.claude, AGENT_LABELS.codex])
-			expect(rows(captures.agents).at(-1)).toContain(label);
+		expect(
+			rows(captures.generate).some((row) =>
+				/^✓ Created\s+senly\/migrations\/\d{14}_create_benefit_files\.sql$/.test(
+					row,
+				),
+			),
+		).toBe(true);
+		expect(rows(captures.generate).at(-1)).toMatch(/\bmigrate$/);
+		expect(rows(captures.agents)).toContain("✓ Created         AGENTS.md");
+		expect(rows(captures.agents).at(-1)).toMatch(/\bagents run\b/);
 		expect(
 			rows(captures.trigger).some((row) => row.endsWith("+254712345678")),
 		).toBe(true);
@@ -156,6 +155,7 @@ describe("captureCli", () => {
 		expect(
 			rows(captures.listen).some((row) => row.includes("Payment succeeded")),
 		).toBe(true);
+		expect(rows(captures.listen).at(-1)).toContain("Stopped listening");
 	});
 
 	it("composes ai from the CLI's own labels", () => {
