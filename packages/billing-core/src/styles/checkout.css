@@ -2894,6 +2894,12 @@
 	animation: senly-stablecoin-icon-in 260ms var(--senly-checkout-ease-out) both;
 }
 
+@media (prefers-reduced-motion: no-preference) {
+	:where(.senly-checkout__connecting-icon[data-carried]) {
+		animation: none;
+	}
+}
+
 :where(.senly-checkout__stablecoin-account) {
 	animation: senly-checkout-enter 220ms var(--senly-checkout-ease-out) 80ms both;
 }

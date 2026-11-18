@@ -7,6 +7,7 @@ import {
 	fill,
 	formatCountdown,
 	formatTokenAmount,
+	type IconRect,
 	type NetworkLogo,
 	isOpenableHref,
 	readEnvironment,
@@ -279,6 +280,7 @@ export function StablecoinPayment({
 	const buyerStarted = useRef(false);
 	const resumed = useRef(false);
 	const direction = useRef<"forward" | "back">("forward");
+	const chosenIcon = useRef<IconRect | null>(null);
 	const buyer = (event: WalletFlowEvent) => {
 		buyerStarted.current = true;
 		buyerActed.current = true;
@@ -572,7 +574,10 @@ export function StablecoinPayment({
 					accessibleName={phone ? C.anotherWalletName : C.otherWalletsLabel}
 					icon={null}
 					logo={WALLETCONNECT_LOGO}
-					onSelect={() => buyer({ type: "CHOOSE_WALLET", walletId: entry.id })}
+					onSelect={(rect) => {
+						chosenIcon.current = rect;
+						buyer({ type: "CHOOSE_WALLET", walletId: entry.id });
+					}}
 				/>
 			);
 		const injected = entry.via === "injected";
@@ -586,7 +591,10 @@ export function StablecoinPayment({
 					{ wallet: entry.name },
 				)}
 				icon={entry.icon}
-				onSelect={() => buyer({ type: "CHOOSE_WALLET", walletId: entry.id })}
+				onSelect={(rect) => {
+					chosenIcon.current = rect;
+					buyer({ type: "CHOOSE_WALLET", walletId: entry.id });
+				}}
 			/>
 		);
 	};
@@ -872,6 +880,7 @@ export function StablecoinPayment({
 							icon={walletConnecting ? null : (wallet?.icon ?? null)}
 							logo={walletConnecting ? WALLETCONNECT_LOGO : null}
 							name={walletName}
+							from={chosenIcon.current}
 						/>
 						<p className="senly-checkout__stablecoin-text">
 							{fill(stepCopy.connectBody, { wallet: walletName })}

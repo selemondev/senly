@@ -1,3 +1,4 @@
+export * from "./carry-icon";
 export * from "./checkout";
 export * from "./checkout-client";
 export * from "./checkout-client-store";

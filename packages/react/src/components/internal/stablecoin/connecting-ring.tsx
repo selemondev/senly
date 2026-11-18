@@ -1,4 +1,9 @@
-import type { NetworkLogo } from "@senly/billing-core";
+import {
+	carryIcon,
+	type IconRect,
+	type NetworkLogo,
+} from "@senly/billing-core";
+import { useLayoutEffect, useRef } from "react";
 
 import { WalletIcon } from "./wallet-row";
 
@@ -6,11 +11,20 @@ export function ConnectingRing({
 	icon,
 	name,
 	logo,
+	from = null,
 }: {
 	icon: string | null;
 	name: string;
 	logo?: NetworkLogo | null;
+	from?: IconRect | null;
 }) {
+	const iconRef = useRef<HTMLSpanElement>(null);
+	const carried = useRef(from);
+	useLayoutEffect(() => {
+		if (!iconRef.current) return;
+		const animation = carryIcon(iconRef.current, carried.current);
+		return () => animation?.cancel();
+	}, []);
 	return (
 		<div className="senly-checkout__connecting" aria-hidden="true">
 			<svg
@@ -37,7 +51,11 @@ export function ConnectingRing({
 					strokeDasharray="22 78"
 				/>
 			</svg>
-			<span className="senly-checkout__connecting-icon">
+			<span
+				ref={iconRef}
+				className="senly-checkout__connecting-icon"
+				data-carried={from ? "" : undefined}
+			>
 				<WalletIcon icon={icon} name={name} logo={logo} />
 			</span>
 		</div>

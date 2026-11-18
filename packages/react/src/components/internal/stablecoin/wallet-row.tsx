@@ -1,5 +1,9 @@
-import { type NetworkLogo, walletIcon } from "@senly/billing-core";
-import type { ReactNode } from "react";
+import {
+	type IconRect,
+	type NetworkLogo,
+	walletIcon,
+} from "@senly/billing-core";
+import type { MouseEvent, ReactNode } from "react";
 
 import { LogoMark } from "./logo";
 
@@ -47,7 +51,7 @@ type WalletRowProps = {
 	detail?: ReactNode;
 	accessibleName: string;
 	href?: string;
-	onSelect?: () => void;
+	onSelect?: (iconRect: IconRect | null) => void;
 	disabled?: boolean;
 };
 
@@ -61,6 +65,14 @@ export function WalletRow({
 	onSelect,
 	disabled = false,
 }: WalletRowProps) {
+	const select = onSelect
+		? (event: MouseEvent<HTMLElement>) =>
+				onSelect(
+					event.currentTarget
+						.querySelector(".senly-checkout__wallet-icon")
+						?.getBoundingClientRect() ?? null,
+				)
+		: undefined;
 	const content = (
 		<>
 			<span className="senly-checkout__wallet-row-text">
@@ -78,7 +90,7 @@ export function WalletRow({
 				className="senly-checkout__wallet-row"
 				href={href}
 				aria-label={accessibleName}
-				onClick={onSelect}
+				onClick={select}
 			>
 				{content}
 			</a>
@@ -89,7 +101,7 @@ export function WalletRow({
 			className="senly-checkout__wallet-row"
 			aria-label={accessibleName}
 			disabled={disabled}
-			onClick={onSelect}
+			onClick={select}
 		>
 			{content}
 		</button>
