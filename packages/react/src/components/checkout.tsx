@@ -26,6 +26,7 @@ import {
 	NO_CHECKOUT_FIELD_ERRORS,
 	PAYMENT_FLOW_STATUS_EVENT,
 	paymentFlowView,
+	isSafeHref,
 	selectCheckoutOption,
 	validateCheckoutFields,
 } from "@senly/billing-core";
@@ -1095,13 +1096,17 @@ export function Checkout({
 												{notice.description}
 											</p>
 										) : null}
-										{notice.action ? (
+										{notice.action && isSafeHref(notice.action.href) ? (
 											<a
 												className="senly-checkout__link"
 												href={notice.action.href}
 											>
 												{notice.action.label}
 											</a>
+										) : notice.action ? (
+											<span className="senly-checkout__notice-text">
+												{notice.action.label}
+											</span>
 										) : null}
 									</div>
 								</div>

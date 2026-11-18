@@ -13,6 +13,7 @@ import {
 	NO_CHECKOUT_FIELD_ERRORS,
 	PAYMENT_FLOW_STATUS_EVENT,
 	paymentFlowView,
+	isSafeHref,
 	selectCheckoutOption,
 	validateCheckoutFields,
 } from "@senly/billing-core";
@@ -894,12 +895,18 @@ function onPayBlur(event: FocusEvent) {
 									<RenderNode :node="notice.description" />
 								</p>
 								<a
-									v-if="notice.action"
+									v-if="notice.action && isSafeHref(notice.action.href)"
 									class="senly-checkout__link"
 									:href="notice.action.href"
 								>
 									<RenderNode :node="notice.action.label" />
 								</a>
+								<span
+									v-else-if="notice.action"
+									class="senly-checkout__notice-text"
+								>
+									<RenderNode :node="notice.action.label" />
+								</span>
 							</div>
 						</div>
 
