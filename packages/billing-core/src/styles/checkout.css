@@ -2360,6 +2360,7 @@
 	cursor: pointer;
 	transition:
 		background-color 150ms var(--senly-checkout-ease-out),
+		box-shadow 150ms var(--senly-checkout-ease-out),
 		transform 150ms var(--senly-checkout-ease-out);
 }
 
@@ -2680,6 +2681,15 @@
 	transform: scale(0.99);
 }
 
+:where(.senly-checkout__wallet-row:active:not(:disabled)) {
+	background-color: color-mix(
+		in srgb,
+		var(--senly-stablecoin-accent) 14%,
+		var(--senly-checkout-field)
+	);
+	box-shadow: inset 0 0 0 1px var(--senly-stablecoin-accent);
+}
+
 @media (hover: hover) and (pointer: fine) {
 	:where(
 		.senly-checkout__stablecoin-primary:hover:not(
@@ -2695,10 +2705,19 @@
 		.senly-checkout__stablecoin-secondary:hover:not(
 				:disabled,
 				[aria-disabled="true"]
-			),
-		.senly-checkout__wallet-row:hover:not(:disabled)
+			)
 	) {
 		background-color: var(--senly-checkout-pill-hover);
+	}
+
+	:where(.senly-checkout__wallet-row:hover:not(:disabled, :active)) {
+		background-color: color-mix(
+			in srgb,
+			var(--senly-stablecoin-accent) 8%,
+			var(--senly-checkout-field)
+		);
+		box-shadow: inset 0 0 0 1px
+			color-mix(in srgb, var(--senly-stablecoin-accent) 40%, transparent);
 	}
 
 	:where(
