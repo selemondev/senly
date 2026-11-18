@@ -27,7 +27,6 @@ export const STABLECOIN_CHECKOUT_DEFAULTS = {
 	networkLabel: "Network",
 	networkFeeNote: "Network fee paid in {fee_asset}.",
 	continueLabel: "Continue",
-	changeAssetLabel: "Change token or network",
 	changeNetworkLabel: "Change token or network",
 	reservingLabel: "Reserving the amount",
 
@@ -35,19 +34,14 @@ export const STABLECOIN_CHECKOUT_DEFAULTS = {
 	fiatAmount: "{currency} {amount}",
 	reservedFor: "Amount reserved for {time}",
 	remainingNote: "{amount} {asset} left to send.",
+	paidWithTemplate: "{asset} on {network}",
 
 	payTitle: "Pay {amount} {asset}",
-	payWithWalletLabel: "Pay with wallet",
-	payWithNamedWalletLabel: "Pay with {wallet}",
 	payBySendingLabel: "Pay by sending",
 
-	walletListTitle: "Choose a wallet",
 	installedLabel: "Installed",
 	onThisPhoneLabel: "On this phone",
 	walletConnectLabel: "WalletConnect",
-	walletOnPhoneLabel: "Wallet on a phone",
-	walletListFooter:
-		"This checkout never asks for a recovery phrase or a private key.",
 
 	openInWalletLabel: "Open in {wallet}",
 	sendFromPhoneWalletLabel: "Send from a wallet on this phone",
@@ -76,7 +70,6 @@ export const STABLECOIN_CHECKOUT_DEFAULTS = {
 	reviewTitle: "Review and pay",
 	amountLabel: "Amount",
 	toLabel: "To",
-	fromLabel: "From",
 	reviewFeeNote:
 		"The wallet shows a separate network fee, paid in {fee_asset}.",
 
@@ -128,7 +121,6 @@ export const STABLECOIN_CHECKOUT_DEFAULTS = {
 	phoneWalletName: "{wallet}, on this phone",
 	openInWalletName: "Open in {wallet}",
 	anotherWalletName: "Another wallet, through WalletConnect",
-	walletOnPhoneName: "Wallet on a phone, through WalletConnect",
 	pairingQrName: "QR code for connecting a wallet on a phone",
 	sendQrName: "QR code for the {network} address",
 	copyAmountName: "Copy amount",

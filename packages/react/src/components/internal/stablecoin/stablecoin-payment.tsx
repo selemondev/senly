@@ -487,7 +487,9 @@ export function StablecoinPayment({
 	paidRef.current =
 		step === "succeeded"
 			? {
-					paidWith: networkName ? `${asset} on ${networkName}` : asset,
+					paidWith: networkName
+						? fill(C.paidWithTemplate, { asset, network: networkName })
+						: asset,
 					reference: paidTxId ? shortId(paidTxId) : null,
 					explorerHref:
 						network && paidTxId
