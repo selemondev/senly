@@ -2,6 +2,9 @@
 import {
 	CHECKOUT_DEFAULTS,
 	type CheckoutFieldErrors,
+	type CheckoutPayInput,
+	type CheckoutPaymentOption,
+	checkoutMethodLabel,
 	checkoutApproveText,
 	checkoutDiscountRowIndex,
 	checkoutFlowMachine,
@@ -15,6 +18,7 @@ import {
 	paymentFlowView,
 	isSafeHref,
 	selectCheckoutOption,
+	stablecoinAssetLogo,
 	validateCheckoutFields,
 } from "@senly/billing-core";
 import type { AcceptableValue } from "reka-ui";
@@ -43,15 +47,21 @@ import CheckoutField from "./CheckoutField.vue";
 import { resyncInput, useControllable } from "./controllable";
 import {
 	BackIcon,
-	CheckIcon,
 	CloseIcon,
+	CoinIcon,
 	InfoIcon,
+	PaidCheckIcon as CheckIcon,
 	PhoneIcon,
 	progressIcons,
 	TagIcon,
 } from "./icons";
-import { defaultNetworks } from "./NetworkLogos";
+import MethodCollapse from "./MethodCollapse";
+import { defaultNetworks, LogoMark } from "./NetworkLogos";
 import NetworkOption from "./NetworkOption";
+import StablecoinPayment, {
+	type StablecoinReceipt,
+} from "./stablecoin/StablecoinPayment";
+import { tintStyle } from "./stablecoin/tint";
 import type {
 	CheckoutNetwork,
 	CheckoutPayment,
@@ -124,6 +134,10 @@ const props = withDefaults(defineProps<CheckoutProps>(), {
 	format: undefined,
 	locales: undefined,
 	discountOpen: undefined,
+	client: undefined,
+	wallets: () => [],
+	onCurrencyChange: undefined,
+	currencySwitchErrorMessage: CHECKOUT_DEFAULTS.currencySwitchFailedMessage,
 });
 
 const emit = defineEmits<{
@@ -210,8 +224,79 @@ const phone = useControllable(
 	},
 );
 const fallbackMethods = defaultCheckoutPaymentMethods(defaultNetworks());
+
+function clientPaymentMethods(
+	options: readonly CheckoutPaymentOption[],
+): CheckoutPaymentMethod[] {
+	const known = defaultNetworks();
+	const result: CheckoutPaymentMethod[] = [];
+	for (const option of options) {
+		const kind = option.type === "mobile_money" ? "mobile-money" : "stablecoin";
+		if (result.some((method) => method.kind === kind)) continue;
+		const label = checkoutMethodLabel(
+			{
+				label:
+					kind === "mobile-money"
+						? CHECKOUT_DEFAULTS.mobileMoneyLabel
+						: CHECKOUT_DEFAULTS.stablecoinLabel,
+				currency: option.currency,
+			},
+			options,
+		);
+		result.push(
+			option.type === "mobile_money"
+				? {
+						id: kind,
+						kind,
+						label,
+						currency: option.currency,
+						networks: option.networks.map((network) => ({
+							id: network.id,
+							label: network.name,
+							logo: known.find((entry) => entry.id === network.id)?.logo,
+						})),
+					}
+				: { id: kind, kind, label, currency: option.currency },
+		);
+	}
+	return result;
+}
+
+const clientSnapshot = shallowRef(props.client?.getSnapshot() ?? null);
+watch(
+	() => props.client,
+	(client, _, onCleanup) => {
+		clientSnapshot.value = client?.getSnapshot() ?? null;
+		if (!client) return;
+		onCleanup(
+			client.subscribe(() => {
+				clientSnapshot.value = client.getSnapshot();
+			}),
+		);
+	},
+	{ immediate: true },
+);
+const clientOptions = computed(() => clientSnapshot.value?.options);
+const clientMethods = computed(() =>
+	clientOptions.value?.status === "ready"
+		? clientPaymentMethods(clientOptions.value.value)
+		: null,
+);
+const optionsLoading = computed(
+	() => props.client !== undefined && clientOptions.value?.status === "loading",
+);
+const optionsUnavailable = computed(
+	() =>
+		props.client !== undefined &&
+		!optionsLoading.value &&
+		!clientMethods.value?.length,
+);
 const methods = computed<CheckoutPaymentMethod[]>(() =>
-	props.paymentMethods?.length ? props.paymentMethods : fallbackMethods,
+	clientMethods.value?.length
+		? clientMethods.value
+		: props.paymentMethods?.length
+			? props.paymentMethods
+			: fallbackMethods,
 );
 const methodId = useControllable(
 	() => props.paymentMethod,
@@ -221,9 +306,40 @@ const methodId = useControllable(
 		emit("payment-method-change", next);
 	},
 );
-const selectedMethod = computed(() =>
-	selectCheckoutOption(methods.value, methodId.value)!,
+const sessionCurrency = computed(() => clientSnapshot.value?.currency ?? null);
+const selectedMethod = computed(() => {
+	const currency = sessionCurrency.value;
+	const currencyMethods = currency
+		? methods.value.filter(
+				(method) => !method.currency || method.currency === currency,
+			)
+		: methods.value;
+	return selectCheckoutOption(
+		currencyMethods.length ? currencyMethods : methods.value,
+		methodId.value,
+	)!;
+});
+const switchingTo = ref<string | null>(null);
+const switchFailed = ref(false);
+const stablecoinLocked = ref(false);
+const stablecoinSelected = computed(
+	() =>
+		selectedMethod.value.kind === "stablecoin" && switchingTo.value === null,
 );
+const assetLogos = computed(() => {
+	const option = clientOptions.value?.value.find(
+		(entry) => entry.type === "stablecoin",
+	);
+	const symbols = new Set(
+		option?.networks.flatMap((network) =>
+			network.assets.map((asset) => asset.symbol),
+		) ?? [],
+	);
+	return [...symbols].flatMap((symbol) => {
+		const logo = stablecoinAssetLogo(symbol);
+		return logo ? [{ symbol, logo }] : [];
+	});
+});
 const networks = computed<CheckoutNetwork[]>(
 	() => selectedMethod.value.networks ?? [],
 );
@@ -240,6 +356,7 @@ const selectedNetwork = computed(() =>
 );
 const business = ref(false);
 const paidWith = shallowRef<VNodeChild>(null);
+const stablecoinReceipt = shallowRef<StablecoinReceipt | null>(null);
 const errors = ref<CheckoutFieldErrors>(NO_CHECKOUT_FIELD_ERRORS);
 const discountOpenValue = useControllable(
 	() => props.discountOpen,
@@ -260,16 +377,71 @@ const discountCodeValue = useControllable(
 );
 const shownDiscount = shallowRef(props.discount);
 const shownError = shallowRef<VNodeChild>(props.discountError);
+type ClientPayAttempt = {
+	key: string;
+	input: Omit<CheckoutPayInput, "idempotencyKey">;
+};
+let clientPay: ClientPayAttempt | null = null;
+let stopClientPoll: (() => void) | null = null;
+const clientReference = ref<string | null>(null);
+onBeforeUnmount(() => stopClientPoll?.());
+
+function newIdempotencyKey(): string {
+	return globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`;
+}
+
+function submitClientPay(attempt: ClientPayAttempt) {
+	const client = props.client;
+	if (!client) return;
+	flowActor.send({ type: "HOST_PROCESSING" });
+	client.transport
+		.pay(
+			{ ...attempt.input, idempotencyKey: attempt.key },
+			new AbortController().signal,
+		)
+		.then(
+			() => {
+				stopClientPoll?.();
+				stopClientPoll = client.pollAttempt();
+			},
+			() => flowActor.send({ type: "HOST_FAILED" }),
+		);
+}
+
 const flowActor = useMachineActor(
 	checkoutFlowMachine,
 	{ status: props.status },
 	(event) => {
 		if (event.type === "retry") {
+			if (props.client && clientPay) {
+				submitClientPay(clientPay);
+				return;
+			}
 			props.onRetry?.();
 			return;
 		}
-		emit("pay", event.request);
 		paidWith.value = selectedNetwork.value?.label ?? selectedMethod.value.label;
+		if (props.client && event.request.network) {
+			clientPay = {
+				key: newIdempotencyKey(),
+				input: {
+					selection: {
+						type: "mobile_money",
+						network: event.request.network,
+						channel: "prompt",
+						phone: event.request.phoneNumber,
+					},
+					customer: {
+						email: event.request.email,
+						firstName: event.request.firstName,
+						lastName: event.request.lastName,
+					},
+				},
+			};
+			submitClientPay(clientPay);
+			return;
+		}
+		emit("pay", event.request);
 	},
 );
 watch(
@@ -277,6 +449,23 @@ watch(
 	(status) => flowActor.send(PAYMENT_FLOW_STATUS_EVENT[status]),
 	{ flush: "sync" },
 );
+const mobileAttempt = computed(() =>
+	clientSnapshot.value?.attempt?.type === "mobile_money"
+		? clientSnapshot.value.attempt
+		: null,
+);
+watch(mobileAttempt, (attempt) => {
+	if (!attempt || !clientPay) return;
+	if (attempt.stage === "awaiting_approval") return;
+	stopClientPoll?.();
+	stopClientPoll = null;
+	if (attempt.stage === "succeeded") {
+		clientReference.value = attempt.reference;
+		flowActor.send({ type: "HOST_SUCCEEDED" });
+	} else {
+		flowActor.send({ type: "HOST_FAILED" });
+	}
+});
 const flow = computed(() => paymentFlowView(flowActor.snapshot.value));
 const failed = computed(() => flow.value.status === "failed");
 const showFailure = computed(() => flow.value.failureShown);
@@ -422,7 +611,8 @@ const successText = computed(
 
 function handleSubmit(event: Event) {
 	event.preventDefault();
-	if (locked.value) return;
+	if (locked.value || stablecoinSelected.value || switchingTo.value !== null)
+		return;
 	const values = {
 		email: emailValue.value,
 		firstName: firstNameValue.value,
@@ -447,13 +637,7 @@ function handleSubmit(event: Event) {
 	errors.value = next;
 	if (invalid) {
 		flowActor.send({ type: "SUBMIT_INVALID" });
-		void nextTick(() =>
-			formRef.value
-				?.querySelector<HTMLInputElement>(
-					'.senly-checkout__input[aria-invalid="true"]',
-				)
-				?.focus(),
-		);
+		focusFirstError();
 		return;
 	}
 	flowActor.send({
@@ -464,6 +648,56 @@ function handleSubmit(event: Event) {
 			network: selectedNetwork.value?.id ?? null,
 		}),
 	});
+}
+
+function focusFirstError() {
+	void nextTick(() =>
+		formRef.value
+			?.querySelector<HTMLInputElement>(
+				'.senly-checkout__input[aria-invalid="true"]',
+			)
+			?.focus(),
+	);
+}
+
+function validateContact(): CheckoutPayInput["customer"] | null {
+	const next = validateCheckoutFields(
+		{
+			email: emailValue.value,
+			firstName: firstNameValue.value,
+			lastName: lastNameValue.value,
+			phoneNumber: phone.value,
+		},
+		{
+			emailRequiredMessage: props.emailRequiredMessage,
+			emailInvalidMessage: props.emailInvalidMessage,
+			firstNameRequiredMessage: props.firstNameRequiredMessage,
+			lastNameRequiredMessage: props.lastNameRequiredMessage,
+			requiredMessage: props.requiredMessage,
+			invalidMessage: props.invalidMessage,
+			kenyanPhoneMessage: props.kenyanPhoneMessage,
+		},
+		"stablecoin",
+		null,
+	);
+	errors.value = next;
+	if (!hasCheckoutFieldErrors(next))
+		return {
+			email: emailValue.value,
+			firstName: firstNameValue.value,
+			lastName: lastNameValue.value,
+		};
+	focusFirstError();
+	return null;
+}
+
+function onStablecoinLock(lockedNow: boolean) {
+	stablecoinLocked.value = lockedNow;
+}
+
+function onStablecoinPaid(paid: StablecoinReceipt) {
+	stablecoinReceipt.value = paid;
+	flowActor.send({ type: "HOST_SUCCEEDED" });
 }
 
 function retry() {
@@ -493,15 +727,42 @@ function onDiscountInput(event: Event) {
 	void resyncInput(event.target, () => discountCodeValue.value);
 }
 
-async function selectMethod(event: Event, id: string) {
-	methodId.value = id;
+const checkedMethodId = computed(
+	() => switchingTo.value ?? selectedMethod.value.id,
+);
+
+async function syncMethodRadios() {
 	await nextTick();
-	const group =
-		event.target instanceof HTMLInputElement ? event.target.form : null;
-	for (const radio of group?.querySelectorAll<HTMLInputElement>(
+	for (const radio of formRef.value?.querySelectorAll<HTMLInputElement>(
 		".senly-checkout__method-radio",
 	) ?? [])
-		radio.checked = radio.value === selectedMethod.value.id;
+		radio.checked = radio.value === checkedMethodId.value;
+}
+
+function chooseMethod(method: CheckoutPaymentMethod) {
+	switchFailed.value = false;
+	const currency = method.currency;
+	const client = props.client;
+	if (!client || !currency || currency === sessionCurrency.value) {
+		methodId.value = method.id;
+		void syncMethodRadios();
+		return;
+	}
+	switchingTo.value = method.id;
+	void syncMethodRadios();
+	client.switchCurrency(currency).then(
+		() => {
+			switchingTo.value = null;
+			methodId.value = method.id;
+			props.onCurrencyChange?.(currency);
+			void syncMethodRadios();
+		},
+		() => {
+			switchingTo.value = null;
+			switchFailed.value = true;
+			void syncMethodRadios();
+		},
+	);
 }
 
 function onDiscountKeydown(event: KeyboardEvent) {
@@ -540,13 +801,26 @@ function updateField(key: keyof CheckoutFieldErrors, value: string) {
 }
 
 function methodIcon(method: CheckoutPaymentMethod): VNodeChild {
-	return method.icon ?? (method.kind === "mobile-money" ? h(PhoneIcon) : null);
+	return (
+		method.icon ??
+		(method.kind === "mobile-money"
+			? h(PhoneIcon)
+			: method.kind === "stablecoin"
+				? h(CoinIcon)
+				: null)
+	);
 }
 
-function methodLogos(method: CheckoutPaymentMethod) {
-	if (method.id === selectedMethod.value.id && selectedNetwork.value?.logo) {
+function methodLogos(
+	method: CheckoutPaymentMethod,
+): { id: string; logo?: VNodeChild }[] {
+	if (method.kind === "stablecoin")
+		return assetLogos.value.map(({ symbol, logo }) => ({
+			id: symbol,
+			logo: h(LogoMark, { logo, size: 18 }),
+		}));
+	if (checkedMethodId.value === method.id && selectedNetwork.value?.logo)
 		return [selectedNetwork.value];
-	}
 	return method.networks?.filter((option) => option.logo) ?? [];
 }
 
@@ -922,7 +1196,7 @@ function onPayBlur(event: FocusEvent) {
 								input-mode="email"
 								auto-complete="email"
 								:placeholder="emailPlaceholder"
-								:disabled="locked"
+								:disabled="locked || stablecoinLocked"
 								:message="errors.email"
 								@input="updateField('email', $event)"
 							/>
@@ -931,7 +1205,7 @@ function onPayBlur(event: FocusEvent) {
 								:label="firstNameLabel"
 								:value="firstNameValue"
 								auto-complete="given-name"
-								:disabled="locked"
+								:disabled="locked || stablecoinLocked"
 								:message="errors.firstName"
 								@input="updateField('firstName', $event)"
 							/>
@@ -940,7 +1214,7 @@ function onPayBlur(event: FocusEvent) {
 								:label="lastNameLabel"
 								:value="lastNameValue"
 								auto-complete="family-name"
-								:disabled="locked"
+								:disabled="locked || stablecoinLocked"
 								:message="errors.lastName"
 								@input="updateField('lastName', $event)"
 							/>
@@ -950,14 +1224,38 @@ function onPayBlur(event: FocusEvent) {
 							<legend class="senly-checkout__heading">
 								<RenderNode :node="paymentHeading" />
 							</legend>
-							<div class="senly-checkout__methods">
+							<div
+								v-if="optionsLoading"
+								class="senly-checkout__methods"
+								aria-busy="true"
+							>
+								<div class="senly-checkout__method">
+									<span class="senly-checkout__method-header">
+										<span class="senly-checkout__spinner" aria-hidden="true" />
+									</span>
+								</div>
+							</div>
+							<div
+								v-else-if="optionsUnavailable"
+								class="senly-checkout__notice"
+								role="status"
+							>
+								<InfoIcon />
+								<div class="senly-checkout__notice-body">
+									<p class="senly-checkout__notice-title">
+										{{ CHECKOUT_DEFAULTS.paymentUnavailableMessage }}
+									</p>
+								</div>
+							</div>
+							<div v-else class="senly-checkout__methods">
 								<div
 									v-for="method in methods"
 									:key="method.id"
 									class="senly-checkout__method"
 									:data-selected="
-										method.id === selectedMethod.id ? '' : undefined
+										method.id === checkedMethodId ? '' : undefined
 									"
+									:aria-busy="switchingTo === method.id || undefined"
 								>
 									<label class="senly-checkout__method-header">
 										<input
@@ -965,9 +1263,11 @@ function onPayBlur(event: FocusEvent) {
 											class="senly-checkout__method-radio"
 											:name="`${id}-method`"
 											:value="method.id"
-											:checked="method.id === selectedMethod.id"
-											:disabled="locked"
-											@change="selectMethod($event, method.id)"
+											:checked="method.id === checkedMethodId"
+											:disabled="
+												locked || stablecoinLocked || switchingTo !== null
+											"
+											@change="chooseMethod(method)"
 										/>
 										<span
 											v-if="methodIcon(method)"
@@ -979,7 +1279,12 @@ function onPayBlur(event: FocusEvent) {
 											<RenderNode :node="method.label" />
 										</span>
 										<span
-											v-if="methodLogos(method).length > 0"
+											v-if="switchingTo === method.id"
+											class="senly-checkout__spinner"
+											aria-hidden="true"
+										/>
+										<span
+											v-else-if="methodLogos(method).length > 0"
 											class="senly-checkout__method-logos"
 											aria-hidden="true"
 										>
@@ -992,69 +1297,103 @@ function onPayBlur(event: FocusEvent) {
 											</span>
 										</span>
 									</label>
-									<div
-										v-if="method.id === selectedMethod.id"
-										class="senly-checkout__method-body"
+									<template v-if="method.kind === 'stablecoin'">
+										<MethodCollapse
+											v-if="client"
+											:open="
+												switchingTo === null && method.id === selectedMethod.id
+											"
+										>
+											<div class="senly-checkout__method-body">
+												<StablecoinPayment
+													:client="client"
+													:wallets="wallets"
+													:customer="{
+														email: emailValue,
+														firstName: firstNameValue,
+														lastName: lastNameValue,
+													}"
+													:validate-contact="validateContact"
+													:on-lock-change="onStablecoinLock"
+													:on-paid="onStablecoinPaid"
+												/>
+											</div>
+										</MethodCollapse>
+									</template>
+									<MethodCollapse
+										v-else
+										:open="
+											switchingTo === null && method.id === selectedMethod.id
+										"
 									>
-										<div v-if="selectedNetwork" class="senly-checkout__field">
-											<label
-												:id="networkLabelId"
-												:for="networkTriggerId"
-												class="senly-checkout__label"
-											>
-												<RenderNode :node="networkLabel" />
-											</label>
-											<SelectRoot
-												:model-value="selectedNetwork.id"
-												:disabled="locked"
-												@update:model-value="onNetworkSelect"
-											>
-												<SelectTrigger
-													:id="networkTriggerId"
-													:aria-labelledby="networkLabelId"
-													class="senly-checkout__select"
+										<div class="senly-checkout__method-body">
+											<div v-if="selectedNetwork" class="senly-checkout__field">
+												<label
+													:id="networkLabelId"
+													:for="networkTriggerId"
+													class="senly-checkout__label"
 												>
-													<SelectValue
-														v-slot="{ modelValue }"
-														class="senly-checkout__select-value"
+													<RenderNode :node="networkLabel" />
+												</label>
+												<SelectRoot
+													:model-value="selectedNetwork.id"
+													:disabled="locked"
+													@update:model-value="onNetworkSelect"
+												>
+													<SelectTrigger
+														:id="networkTriggerId"
+														:aria-labelledby="networkLabelId"
+														class="senly-checkout__select"
 													>
-														<NetworkOption
-															v-if="networkById(modelValue)"
-															:network="networkById(modelValue)!"
-															block="senly-checkout"
-														/>
-													</SelectValue>
-												</SelectTrigger>
-												<SelectContent>
-													<SelectItem
-														v-for="option in networks"
-														:key="option.id"
-														:value="option.id"
-														class="senly-checkout__select-item"
-													>
-														<NetworkOption
-															:network="option"
-															block="senly-checkout"
-														/>
-													</SelectItem>
-												</SelectContent>
-											</SelectRoot>
+														<SelectValue
+															v-slot="{ modelValue }"
+															class="senly-checkout__select-value"
+														>
+															<NetworkOption
+																v-if="networkById(modelValue)"
+																:network="networkById(modelValue)!"
+																block="senly-checkout"
+															/>
+														</SelectValue>
+													</SelectTrigger>
+													<SelectContent>
+														<SelectItem
+															v-for="option in networks"
+															:key="option.id"
+															:value="option.id"
+															class="senly-checkout__select-item"
+														>
+															<NetworkOption
+																:network="option"
+																block="senly-checkout"
+															/>
+														</SelectItem>
+													</SelectContent>
+												</SelectRoot>
+											</div>
+											<CheckoutField
+												:input-id="`${id}-phone`"
+												:label="phoneLabel"
+												:value="phone"
+												type="tel"
+												input-mode="tel"
+												auto-complete="tel"
+												:placeholder="phonePlaceholder"
+												:disabled="locked || stablecoinLocked"
+												:message="errors.phone"
+												@input="updateField('phone', $event)"
+											/>
 										</div>
-										<CheckoutField
-											:input-id="`${id}-phone`"
-											:label="phoneLabel"
-											:value="phone"
-											type="tel"
-											input-mode="tel"
-											auto-complete="tel"
-											:placeholder="phonePlaceholder"
-											:disabled="locked"
-											:message="errors.phone"
-											@input="updateField('phone', $event)"
-										/>
-									</div>
+									</MethodCollapse>
 								</div>
 							</div>
+							<p
+								v-if="switchFailed"
+								class="senly-checkout__field-error"
+								role="alert"
+							>
+								{{ currencySwitchErrorMessage }}
+							</p>
 							<label v-if="allowBusiness" class="senly-checkout__check">
 								<input
 									type="checkbox"
@@ -1068,7 +1407,12 @@ function onPayBlur(event: FocusEvent) {
 							</label>
 						</fieldset>
 
-						<div class="senly-checkout__submit">
+						<div
+							v-if="
+								!(stablecoinSelected || optionsLoading || optionsUnavailable)
+							"
+							class="senly-checkout__submit"
+						>
 							<button
 								type="submit"
 								class="senly-checkout__pay"
@@ -1170,6 +1514,8 @@ function onPayBlur(event: FocusEvent) {
 						class="senly-checkout__success"
 						:aria-hidden="receipt ? undefined : true"
 						:data-hidden="receipt ? undefined : ''"
+						:data-tinted="stablecoinReceipt?.tint ? '' : undefined"
+						:style="tintStyle(stablecoinReceipt?.tint ?? null)"
 						:inert="!receipt"
 					>
 						<span class="senly-checkout__badge" aria-hidden="true">
@@ -1200,18 +1546,41 @@ function onPayBlur(event: FocusEvent) {
 								<dd>
 									<RenderNode
 										:node="
-											paymentMethodLabel ?? paidWith ?? selectedMethod.label
+											paymentMethodLabel ??
+											stablecoinReceipt?.paidWith ??
+											paidWith ??
+											selectedMethod.label
 										"
 									/>
 								</dd>
 							</div>
-							<div v-if="reference" class="senly-checkout__detail">
+							<div
+								v-if="
+									reference || clientReference || stablecoinReceipt?.reference
+								"
+								class="senly-checkout__detail"
+							>
 								<dt>{{ CHECKOUT_DEFAULTS.referenceLabel }}</dt>
 								<dd class="senly-checkout__mono" translate="no">
-									<RenderNode :node="reference" />
+									<RenderNode
+										:node="
+											reference ??
+											clientReference ??
+											stablecoinReceipt?.reference
+										"
+									/>
 								</dd>
 							</div>
 						</dl>
+						<a
+							v-if="stablecoinReceipt?.explorerHref"
+							class="senly-checkout__success-link"
+							:href="stablecoinReceipt.explorerHref"
+							target="_blank"
+							rel="noopener noreferrer"
+						>
+							{{ stablecoinReceipt.explorerLabel }}
+						</a>
 						<button
 							type="button"
 							class="senly-checkout__continue"

@@ -1,3 +1,38 @@
+export { createCheckoutClient } from "@senly/billing-core";
+export type {
+	CheckoutAttemptView,
+	CheckoutClient,
+	CheckoutClientSnapshot,
+	CheckoutNextAction,
+	CheckoutPayInput,
+	CheckoutPayResult,
+	CheckoutPaymentOption,
+	CheckoutPaymentSelection,
+	CheckoutTransport,
+	MobileMoneyAttemptStage,
+	MobileMoneyAttemptView,
+	MobileMoneyNetworkOption,
+	StablecoinAssetOption,
+	StablecoinAttemptStage,
+	StablecoinAttemptView,
+	StablecoinFamilyClient,
+	StablecoinNetworkOption,
+	WalletAppLinkInput,
+	WalletConnectInput,
+	WalletConnector,
+	WalletConnectorErrorCode,
+	WalletDeepLink,
+	WalletEnsureNetworkInput,
+	WalletInfo,
+	WalletNetwork,
+	WalletPairing,
+	WalletSendInput,
+	WalletSendResult,
+	WalletSession,
+	WalletStepCopy,
+	WalletVia,
+	WalletWatchEvent,
+} from "@senly/billing-core";
 export { default as Checkout } from "./Checkout.vue";
 export { MpesaLogo, NETWORK_LOGO_COMPONENTS } from "./NetworkLogos";
 export { default as PrepaidCredits } from "./PrepaidCredits.vue";
