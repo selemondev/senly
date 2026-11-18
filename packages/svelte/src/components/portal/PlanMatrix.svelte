@@ -45,7 +45,12 @@
 							</th>
 							{#each plans as plan (plan.id)}
 								<th scope="col" data-current={plan.id === currentId ? "" : undefined}>
-									{plan.name}
+									<span class="senly-customer-portal__matrix-plan">{plan.name}</span>
+									{#if plan.id === currentId}
+										<span class="senly-customer-portal__matrix-current">
+											{labels.currentPlanBadge}
+										</span>
+									{/if}
 								</th>
 							{/each}
 						</tr>
@@ -56,7 +61,10 @@
 								<th scope="row">{feature}</th>
 								{#each plans as plan (plan.id)}
 									{@const has = plan.features.includes(feature)}
-									<td data-included={has ? "" : undefined}>
+									<td
+										data-included={has ? "" : undefined}
+										data-current={plan.id === currentId ? "" : undefined}
+									>
 										<PortalIcon name={has ? "check" : "minus"} />
 										<span class="senly-customer-portal__sr-only">
 											{has ? labels.included : labels.notIncluded}

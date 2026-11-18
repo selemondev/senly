@@ -458,15 +458,25 @@ function PlanMatrix({
 										{labels.feature}
 									</span>
 								</th>
-								{plans.map((plan) => (
-									<th
-										key={plan.id}
-										scope="col"
-										data-current={plan.id === currentId ? "" : undefined}
-									>
-										{plan.name}
-									</th>
-								))}
+								{plans.map((plan) => {
+									const current = plan.id === currentId;
+									return (
+										<th
+											key={plan.id}
+											scope="col"
+											data-current={current ? "" : undefined}
+										>
+											<span className="senly-customer-portal__matrix-plan">
+												{plan.name}
+											</span>
+											{current ? (
+												<span className="senly-customer-portal__matrix-current">
+													{labels.currentPlanBadge}
+												</span>
+											) : null}
+										</th>
+									);
+								})}
 							</tr>
 						</thead>
 						<tbody>
@@ -476,7 +486,11 @@ function PlanMatrix({
 									{plans.map((plan) => {
 										const has = plan.features.includes(feature);
 										return (
-											<td key={plan.id} data-included={has ? "" : undefined}>
+											<td
+												key={plan.id}
+												data-included={has ? "" : undefined}
+												data-current={plan.id === currentId ? "" : undefined}
+											>
 												{has ? <CheckIcon /> : <MinusIcon />}
 												<span className="senly-customer-portal__sr-only">
 													{has ? labels.included : labels.notIncluded}
