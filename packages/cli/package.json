@@ -43,7 +43,7 @@
     "prepack": "bun run build"
   },
   "dependencies": {
-    "@clack/prompts": "^1.8.1",
+    "@clack/prompts": "^1.9.0",
     "@senly/core": "workspace:*",
     "@senly/machines": "workspace:*",
     "@senly/schema": "workspace:*",
