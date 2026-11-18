@@ -6,10 +6,40 @@ export type NetworkLogoPath = {
 	strokeWidth?: string;
 };
 
+export type NetworkLogoGradient = {
+	id: string;
+	x1: string;
+	y1: string;
+	x2: string;
+	y2: string;
+	stops: readonly { offset: string; color: string }[];
+};
+
 export type NetworkLogo = {
 	viewBox: string;
 	paths: readonly NetworkLogoPath[];
+	gradients?: readonly NetworkLogoGradient[];
 };
+
+/** Copies a logo with its gradient ids and the fills that reference them prefixed by `scope`, so copies on one page never share an id. */
+export function scopeNetworkLogo(
+	logo: NetworkLogo,
+	scope: string,
+): NetworkLogo {
+	if (!logo.gradients?.length) return logo;
+	const prefix = scope.replace(/[^\w-]/g, "");
+	return {
+		...logo,
+		gradients: logo.gradients.map((gradient) => ({
+			...gradient,
+			id: `${prefix}-${gradient.id}`,
+		})),
+		paths: logo.paths.map((path) => ({
+			...path,
+			fill: path.fill.replace(/^url\(#(.+)\)$/, `url(#${prefix}-$1)`),
+		})),
+	};
+}
 
 export const MPESA_LOGO: NetworkLogo = {
 	viewBox: "8 72 488 180",
