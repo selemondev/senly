@@ -355,7 +355,10 @@ describe.skipIf(skip !== null)("draft invoices (real PostgreSQL)", () => {
 	});
 
 	test("refuses line writes on an open invoice and leaves its totals alone", async () => {
-		const invoice = await seedDraft();
+		const invoice = await seedDraft({
+			collection_method: CollectionMethod.SEND_INVOICE,
+			days_until_due: 30,
+		});
 		const price = await seedPrice(16, 1_000);
 		const line = await createLine({
 			invoice_id: invoice.id,
