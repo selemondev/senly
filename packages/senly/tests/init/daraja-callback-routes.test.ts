@@ -404,7 +404,7 @@ describe("Daraja callback routes over HTTP", () => {
 			const body = JSON.stringify(await response.json());
 			expect(body).toContain("DARAJA_CALLBACK_SOURCE_IP_MISSING");
 			expect(body).toContain(
-				"https://senly.app/docs/mpesa-callbacks#proxy-only-access",
+				"https://senly.dev/docs/mpesa-callbacks#proxy-only-access",
 			);
 		}
 		expect(withoutCallbackLog(calls)).toEqual([]);

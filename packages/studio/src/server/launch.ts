@@ -163,7 +163,7 @@ export const launchStudio = async (input: {
 	const url = server.url;
 	const fragment = `#token=${token}&port=${port}`;
 	const localPairingUrl = `${url}/${fragment}`;
-	const pairingUrl = `https://studio.senly.app/${fragment}`;
+	const pairingUrl = `https://studio.senly.dev/${fragment}`;
 	const devPairingUrl =
 		input.flags.devUiPort === undefined
 			? undefined

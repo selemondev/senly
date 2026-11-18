@@ -45,7 +45,7 @@ describe("telemetry", () => {
 			enabled: false,
 			reason: "test-environment",
 			anonymousId: null,
-			endpoint: "https://telemetry.senly.app",
+			endpoint: "https://telemetry.senly.dev",
 		});
 		await expect(
 			readFile(join(configHome, "senly", "telemetry.json"), "utf8"),

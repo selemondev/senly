@@ -35,7 +35,7 @@ describe("studio guard", () => {
 		const result = guard.authorize(
 			stubRequest({
 				"x-studio-token": token,
-				origin: "https://studio.senly.app",
+				origin: "https://studio.senly.dev",
 			}),
 		);
 		expect(result.ok).toBe(true);
@@ -100,7 +100,7 @@ describe("studio host", () => {
 
 	it("adds the bound host origin to the allowlist", () => {
 		expect(studioOriginAllowlist(4983)).toEqual([
-			"https://studio.senly.app",
+			"https://studio.senly.dev",
 			"http://127.0.0.1:4983",
 			"http://localhost:4983",
 		]);

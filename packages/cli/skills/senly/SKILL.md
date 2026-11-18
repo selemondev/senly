@@ -13,7 +13,7 @@ database tables, the payment provider calls, webhooks and emails. The HTTP handl
 - Call the flat SDK from server code: `billing.<resource>.<action>(params)`. Never call it from the browser.
 - Never read from or write to Senly tables with SQL, an ORM or a migration you wrote by hand. The SDK keeps the
   ledger, events, invoices and webhooks consistent; a direct write breaks them.
-- https://senly.app/docs/lifecycles lists each resource's statuses and the moves allowed from each. A status changes
+- https://senly.dev/docs/lifecycles lists each resource's statuses and the moves allowed from each. A status changes
   only through the SDK action, a provider result or a scheduled job that performs the move.
 - Amounts are integers in the currency's minor unit (cents). `2500` is 25.00.
 - Pass an `idempotency_key` for anything that can be retried, such as meter events from a request handler.
@@ -115,4 +115,4 @@ document, and `--help --json`, which prints its arguments, options and result.
 
 - `bunx @senly/studio ./src/billing.ts` opens Studio to inspect the data.
 
-Docs: https://senly.app/docs
+Docs: https://senly.dev/docs

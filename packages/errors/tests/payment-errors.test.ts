@@ -73,7 +73,7 @@ describe("payment errors from Daraja result codes", () => {
 		for (const [key, entry] of Object.entries(DARAJA_ERROR_REGISTRY)) {
 			expect(entry.code).toBe(key);
 			expect(entry.url).toBe(
-				`https://senly.app/docs/errors/${key.replaceAll("_", "-")}`,
+				`https://senly.dev/docs/errors/${key.replaceAll("_", "-")}`,
 			);
 		}
 	});
@@ -94,7 +94,7 @@ describe("payment errors from Daraja result codes", () => {
 				instruction:
 					"Do not confirm this payment intent again; create a new payment intent with POST /payment_intents when the buyer asks to pay again.",
 			},
-			url: "https://senly.app/docs/errors/customer-unreachable",
+			url: "https://senly.dev/docs/errors/customer-unreachable",
 			provider_code: "1037",
 			timestamp: AT.toISOString(),
 		});
@@ -194,7 +194,7 @@ describe("payment errors without a provider code", () => {
 				instruction:
 					"Check GET /payment_intents/:id until it reaches a final state; never charge again while PROCESSING.",
 			},
-			url: "https://senly.app/docs/errors/payment-status-unknown",
+			url: "https://senly.dev/docs/errors/payment-status-unknown",
 			provider_code: null,
 			timestamp: AT.toISOString(),
 		});

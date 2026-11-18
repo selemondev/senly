@@ -3,7 +3,7 @@ title: Telemetry
 description: Telemetry events and fields, excluded data, anonymous ids, opt-out settings, payload preview and the collector.
 ---
 
-The [CLI](/docs/cli), `createSenly` and Studio send anonymous usage events to Senly's collector at `telemetry.senly.app`.
+The [CLI](/docs/cli), `createSenly` and Studio send anonymous usage events to Senly's collector at `telemetry.senly.dev`.
 
 The events never appear in Studio, and never appear in the app's logs unless [payload preview](#payload-preview) is on. Each event records command and flag names, built-in ids, versions and on-off settings. Customer data, payment data and values from the app's configuration never appear in an event.
 
@@ -152,7 +152,7 @@ The first CLI command on a machine prints this notice to stderr, once. That comm
 Senly collects anonymous usage data: commands, flags, package manager, framework, database and runtime.
 Customer and payment data are never collected.
 Turn it off with npx @senly/cli telemetry disable or SENLY_TELEMETRY=0.
-Details: https://senly.app/docs/telemetry
+Details: https://senly.dev/docs/telemetry
 ```
 
 The CLI skips the notice with `--json`, when telemetry is off, and for the `telemetry` command.
@@ -180,7 +180,7 @@ bunx @senly/cli telemetry status
 ```txt
 │  Telemetry is off: turned off with npx @senly/cli telemetry disable.
 │  anonymous id  be746a99-23e4-496d-9b44-2d351be0a9bd
-│  endpoint      https://telemetry.senly.app
+│  endpoint      https://telemetry.senly.dev
 ```
 
 With `--json`, `data` holds `enabled`, `reason`, `anonymousId` and `endpoint`. `anonymousId` is `null` until the first event is sent. `reason` is one of `do-not-track`, `env-disabled`, `user-disabled`, `env-enabled`, `test-environment` or `default`.

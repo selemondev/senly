@@ -28,7 +28,7 @@ Studio opens and prints its local pairing URL, then a hosted-UI pairing URL:
 
 ```
 Senly Studio running at http://127.0.0.1:4984/#token=…&port=4984
-Hosted UI pairing: https://studio.senly.app/#token=…&port=4984
+Hosted UI pairing: https://studio.senly.dev/#token=…&port=4984
 ```
 
 Add `--no-open` to skip launching a browser.

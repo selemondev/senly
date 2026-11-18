@@ -127,7 +127,7 @@ export default defineConfig({
 	content: docs.toFumadocsSource(),
 	site: {
 		name: SITE_NAME,
-		baseUrl: "https://senly.app",
+		baseUrl: "https://senly.dev",
 	},
 	meta: {
 		root() {

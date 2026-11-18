@@ -202,7 +202,7 @@ describe("resolveTelemetryConfig debug and endpoint", () => {
 			debug: false,
 			endpoint: DEFAULT_TELEMETRY_ENDPOINT,
 		});
-		expect(DEFAULT_TELEMETRY_ENDPOINT).toBe("https://telemetry.senly.app");
+		expect(DEFAULT_TELEMETRY_ENDPOINT).toBe("https://telemetry.senly.dev");
 	});
 
 	it("turns on debug from the option or SENLY_TELEMETRY_DEBUG=1", async () => {

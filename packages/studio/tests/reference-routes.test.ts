@@ -145,14 +145,14 @@ describe("studio reference api routes", () => {
 			{
 				headers: {
 					"x-studio-token": served.token,
-					origin: "https://studio.senly.app",
+					origin: "https://studio.senly.dev",
 				},
 			},
 		);
 
 		expect(response.status).toBe(200);
 		expect(response.headers.get("access-control-allow-origin")).toBe(
-			"https://studio.senly.app",
+			"https://studio.senly.dev",
 		);
 		const body = (await response.json()) as ApiVersionList;
 		expect(body.versions).toContain("2026-08-27");

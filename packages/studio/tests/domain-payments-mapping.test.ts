@@ -26,7 +26,7 @@ const storedError = {
 		needs_customer: true,
 		instruction: "Create a new payment intent once the buyer is ready.",
 	},
-	url: "https://senly.app/docs/errors/insufficient-funds",
+	url: "https://senly.dev/docs/errors/insufficient-funds",
 	provider_code: "1",
 	timestamp: "2026-10-30T09:00:00.000Z",
 };
@@ -97,7 +97,7 @@ describe("paymentErrorOf", () => {
 			action: storedError.action,
 			customerMessage: customerPaymentMessage("insufficient_funds"),
 			providerCode: "1",
-			url: "https://senly.app/docs/errors/insufficient-funds",
+			url: "https://senly.dev/docs/errors/insufficient-funds",
 			agent: {
 				retry: "new_payment",
 				waitSeconds: null,

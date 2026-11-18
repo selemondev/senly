@@ -46,7 +46,7 @@ describe("refund errors from Daraja reversal result codes", () => {
 				instruction:
 					"Do not retry until the M-PESA business account is topped up; then retry the refund with POST /refunds/:id/process.",
 			},
-			url: "https://senly.app/docs/errors/reversal-insufficient-balance",
+			url: "https://senly.dev/docs/errors/reversal-insufficient-balance",
 			provider_code: "1",
 			timestamp: AT.toISOString(),
 		});
@@ -82,7 +82,7 @@ describe("refund errors from Daraja reversal result codes", () => {
 		expect(error.message).toMatch(/^[A-Z].*\.$/);
 		expect(error.action).toMatch(/^[A-Z].*\.$/);
 		expect(error.url).toBe(
-			`https://senly.app/docs/errors/${code.replaceAll("_", "-")}`,
+			`https://senly.dev/docs/errors/${code.replaceAll("_", "-")}`,
 		);
 	});
 });

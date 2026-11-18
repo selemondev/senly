@@ -366,7 +366,7 @@ describe("tunnel events stream", () => {
 							needs_customer: true,
 							instruction: "Start a new payment once the buyer is ready.",
 						},
-						url: "https://senly.app/docs/errors/transaction-expired",
+						url: "https://senly.dev/docs/errors/transaction-expired",
 						provider_code: "1037",
 						timestamp: "2026-10-31T16:22:01.000Z",
 					},
@@ -419,7 +419,7 @@ describe("tunnel events stream", () => {
 					needs_customer: true,
 					instruction: "Start a new payment once the buyer is ready.",
 				},
-				url: "https://senly.app/docs/errors/transaction-expired",
+				url: "https://senly.dev/docs/errors/transaction-expired",
 			},
 		});
 		expect(text).not.toMatch(FULL_PHONE);

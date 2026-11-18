@@ -15,7 +15,7 @@ const REGISTRY_ERROR: PaymentError = {
 	customerMessage:
 		"The M-PESA balance is too low for this payment. Top up M-PESA, then try again.",
 	providerCode: "1",
-	url: "https://senly.app/docs/errors/insufficient-funds",
+	url: "https://senly.dev/docs/errors/insufficient-funds",
 	agent: {
 		retry: "new_payment",
 		waitSeconds: null,
@@ -64,7 +64,7 @@ describe("PaymentErrorFields", () => {
 		expect(html).toContain(REGISTRY_ERROR.customerMessage);
 		expect(html).toContain("Start a new payment");
 		expect(html).toContain(
-			'href="https://senly.app/docs/errors/insufficient-funds"',
+			'href="https://senly.dev/docs/errors/insufficient-funds"',
 		);
 		expect(html).toContain("Read the insufficient_funds docs");
 	});

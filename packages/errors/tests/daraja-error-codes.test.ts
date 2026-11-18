@@ -12,7 +12,7 @@ describe("Daraja result code mapping", () => {
 		expect(error.error.action).toBe(
 			"Show the customer message and offer a new payment.",
 		);
-		expect(error.error.url).toBe("https://senly.app/docs/errors/invalid-pin");
+		expect(error.error.url).toBe("https://senly.dev/docs/errors/invalid-pin");
 	});
 
 	it("maps the Daraja invalid phone code 400.002.02 to invalid_phone_number", () => {
