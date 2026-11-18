@@ -2,6 +2,7 @@ import {
 	encodeQr,
 	isQrFinderModule,
 	type NetworkLogo,
+	qrAlignmentCentres,
 	qrFinderRegions,
 } from "@senly/billing-core";
 import { useMemo } from "react";
@@ -28,27 +29,6 @@ function plateSpan(size: number): number {
 	return span % 2 === size % 2 ? span : span + 1;
 }
 
-function alignmentCentres(size: number): readonly [number, number][] {
-	const version = (size - 17) / 4;
-	if (version < 2) return [];
-	const count = Math.floor(version / 7) + 2;
-	const step =
-		version === 32 ? 26 : Math.ceil((version * 4 + 4) / (count * 2 - 2)) * 2;
-	const axis = [6];
-	for (let position = size - 7; axis.length < count; position -= step)
-		axis.splice(1, 0, position);
-	const last = axis.length - 1;
-	return axis.flatMap((y, row) =>
-		axis.flatMap((x, column): [number, number][] =>
-			(row === 0 && column === 0) ||
-			(row === 0 && column === last) ||
-			(row === last && column === 0)
-				? []
-				: [[x, y]],
-		),
-	);
-}
-
 function inSquare(x: number, y: number, start: number, span: number): boolean {
 	return x >= start && x < start + span && y >= start && y < start + span;
 }
@@ -59,8 +39,8 @@ export function QrCode({ value, mark, label, describedBy, size }: QrCodeProps) {
 		const code = encodeQr(value, { ecc: marked ? "H" : "M" });
 		const span = marked ? plateSpan(code.size) : 0;
 		const start = (code.size - span) / 2;
-		const alignments = alignmentCentres(code.size).filter(
-			([x, y]) =>
+		const alignments = qrAlignmentCentres(code.size).filter(
+			({ x, y }) =>
 				span === 0 ||
 				x + 2 < start ||
 				x - 2 >= start + span ||
@@ -75,7 +55,8 @@ export function QrCode({ value, mark, label, describedBy, size }: QrCodeProps) {
 				if (span > 0 && inSquare(x, y, start, span)) return;
 				if (
 					alignments.some(
-						([ax, ay]) => Math.abs(x - ax) <= 2 && Math.abs(y - ay) <= 2,
+						({ x: ax, y: ay }) =>
+							Math.abs(x - ax) <= 2 && Math.abs(y - ay) <= 2,
 					)
 				)
 					return;
@@ -135,7 +116,7 @@ export function QrCode({ value, mark, label, describedBy, size }: QrCodeProps) {
 					/>
 				</g>
 			))}
-			{drawing.alignments.map(([x, y]) => (
+			{drawing.alignments.map(({ x, y }) => (
 				<g key={`${x}-${y}`}>
 					<rect
 						x={x - 1.5}

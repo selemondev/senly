@@ -8,7 +8,7 @@ import type {
 } from "./wallet";
 
 /** Address families that billing-core pays from a wallet; every other family pays by sending only. */
-export const STABLECOIN_WALLET_FAMILIES: readonly string[] = ["evm"];
+export const STABLECOIN_WALLET_FAMILIES: readonly string[] = ["evm", "solana"];
 
 export type StablecoinPaymentPath = "wallet" | "manual";
 

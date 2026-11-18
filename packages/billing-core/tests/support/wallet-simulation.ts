@@ -100,7 +100,6 @@ export const SIMULATED_NETWORKS: readonly StablecoinNetworkOption[] = [
 	},
 ];
 
-/** A network whose family billing-core has no wallet entry for, so it pays by sending only. */
 export const SIMULATED_TRON_NETWORK: StablecoinNetworkOption = {
 	id: "tron",
 	family: "tron",
@@ -184,7 +183,6 @@ type PendingCall<TArgs extends readonly unknown[], TResult> = {
 	reject: (error: unknown) => void;
 };
 
-/** One simulated call site: answers at once by default, or holds calls until a test settles them. */
 export class SimulatedGate<TArgs extends readonly unknown[], TResult> {
 	readonly calls: SimulatedCall<TArgs>[] = [];
 	#held = false;
@@ -273,7 +271,7 @@ export type SimulatedTransport = CheckoutTransport & {
 	readonly gates: {
 		readonly paymentOptions: SimulatedGate<
 			[],
-			readonly CheckoutPaymentOption[]
+			{ currency: string; options: readonly CheckoutPaymentOption[] }
 		>;
 		readonly switchCurrency: SimulatedGate<[string], void>;
 		readonly pay: SimulatedGate<[CheckoutPayInput], CheckoutPayResult>;
@@ -290,7 +288,6 @@ export type SimulatedTransport = CheckoutTransport & {
 	advanceServerTime(ms: number): StablecoinAttemptView;
 };
 
-/** A checkout transport backed by an in-memory server: one attempt per idempotency key, views patched by tests. */
 export function simulatedTransport(
 	options: SimulatedTransportOptions = {},
 ): SimulatedTransport {
@@ -324,9 +321,10 @@ export function simulatedTransport(
 	};
 
 	const gates = {
-		paymentOptions: new SimulatedGate<[], readonly CheckoutPaymentOption[]>(
-			() => paymentOptions,
-		),
+		paymentOptions: new SimulatedGate<
+			[],
+			{ currency: string; options: readonly CheckoutPaymentOption[] }
+		>(() => ({ currency: "USD", options: paymentOptions })),
 		switchCurrency: new SimulatedGate<[string], void>(() => undefined),
 		pay: new SimulatedGate<[CheckoutPayInput], CheckoutPayResult>(pay),
 		attempt: new SimulatedGate<[], StablecoinAttemptView | null>(() => current),
@@ -380,7 +378,6 @@ export type SimulatedWalletConnect = WalletConnectTransport & {
 	readonly pairings: readonly WalletPairing[];
 };
 
-/** A WalletConnect transport that hands out a fixed pairing link and approves on the attempt's chain. */
 export function simulatedWalletConnect(
 	options: SimulatedWalletConnectOptions = {},
 ): SimulatedWalletConnect {
@@ -436,7 +433,6 @@ export type SimulatedConnector = WalletConnector & {
 	switchChain(chainId: string): void;
 };
 
-/** A wallet connector for one family with scripted wallets; `send` re-asserts the chain like a real entry. */
 export function simulatedConnector(
 	options: SimulatedConnectorOptions = {},
 ): SimulatedConnector {
@@ -572,7 +568,6 @@ export type SimulatedStablecoin = {
 	input: WalletFlowInput;
 };
 
-/** A transport, an EVM connector with WalletConnect, and the wallet-flow input that joins them. */
 export function simulatedStablecoin(
 	options: SimulatedStablecoinOptions = {},
 ): SimulatedStablecoin {
@@ -598,6 +593,11 @@ export function simulatedStablecoin(
 			networks,
 			families: options.withClient === false ? [] : [client],
 			handheld: options.handheld ?? false,
+			customer: {
+				email: "ada@example.com",
+				firstName: "Ada",
+				lastName: "Lovelace",
+			},
 			createIdempotencyKey: () => {
 				keys += 1;
 				return `key_${keys}`;

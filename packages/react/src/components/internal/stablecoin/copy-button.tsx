@@ -62,14 +62,13 @@ export function CopyButton({
 					aria-hidden="true"
 					focusable="false"
 				>
-					{copied ? (
+					<g className="senly-checkout__copy-glyph" data-glyph="copy">
+						<rect x="5.5" y="5.5" width="8" height="8" rx="1.75" />
+						<path d="M10.5 3.5v-.25A1.25 1.25 0 0 0 9.25 2h-5A1.25 1.25 0 0 0 3 3.25v5a1.25 1.25 0 0 0 1.25 1.25h.25" />
+					</g>
+					<g className="senly-checkout__copy-glyph" data-glyph="check">
 						<path d="m3.5 8.5 3 3 6-7" />
-					) : (
-						<>
-							<rect x="5.5" y="5.5" width="8" height="8" rx="1.75" />
-							<path d="M10.5 3.5v-.25A1.25 1.25 0 0 0 9.25 2h-5A1.25 1.25 0 0 0 3 3.25v5a1.25 1.25 0 0 0 1.25 1.25h.25" />
-						</>
-					)}
+					</g>
 				</svg>
 				{variant === "block" ? <span>{text}</span> : null}
 			</button>

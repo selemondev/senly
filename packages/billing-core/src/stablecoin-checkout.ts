@@ -28,6 +28,7 @@ export const STABLECOIN_CHECKOUT_DEFAULTS = {
 	networkFeeNote: "Network fee paid in {fee_asset}.",
 	continueLabel: "Continue",
 	changeAssetLabel: "Change token or network",
+	changeNetworkLabel: "Change token or network",
 	reservingLabel: "Reserving the amount",
 
 	tokenAmount: "{amount} {asset}",
@@ -60,6 +61,11 @@ export const STABLECOIN_CHECKOUT_DEFAULTS = {
 
 	connectingTitle: "Requesting connection",
 	connectWalletTitle: "Connect a wallet",
+	connectWalletLabel: "Connect wallet",
+	otherWalletsLabel: "Other wallets",
+	noWalletLinkLabel: "I don't have a wallet",
+	disconnectLabel: "Disconnect",
+	payAmountLabel: "Pay {amount} {asset}",
 	connectPhoneWalletTitle: "Connect a wallet on a phone",
 	openWalletLabel: "Open {wallet}",
 	otherWalletLabel: "Other wallet",
@@ -79,6 +85,9 @@ export const STABLECOIN_CHECKOUT_DEFAULTS = {
 	sentTitle: "Transfer sent",
 	sentBody:
 		"Checking {network} for the transfer. Nothing needs to be sent again.",
+	sentUnknownTitle: "Waiting for the network",
+	sentUnknownBody:
+		"The wallet may have sent the transfer. Checkout updates as soon as {network} shows it. Nothing needs to be sent again.",
 
 	connectionDeclinedNote: "The wallet declined the connection.",
 	transferDeclinedNote: "The wallet declined the transfer. Nothing was sent.",

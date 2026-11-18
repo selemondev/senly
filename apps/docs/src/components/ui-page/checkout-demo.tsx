@@ -5,7 +5,7 @@ import {
 	type AnimatedNumberFormat,
 	type CheckoutStatus,
 } from "@senly/react";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 
 import "./checkout-demo.css";
 import { createDemoCheckout } from "./stablecoin-demo-client";
@@ -45,7 +45,6 @@ const PRICES = {
 type DemoCurrency = keyof typeof PRICES;
 
 const DISCOUNT_CODE = "LAUNCH20";
-const PROMPT_MS = 1800;
 const REJECTED = "This code isn't valid";
 
 function AcmeProArt() {
@@ -184,12 +183,12 @@ export function CheckoutDemo() {
 			? PRICES.USD.subtotal + PRICES.USD.discount
 			: PRICES.USD.subtotal) * 100,
 	);
-	const [demo] = useState(() => createDemoCheckout(() => usdCentsRef.current));
-	useEffect(() => {
-		if (status !== "processing") return;
-		const timer = window.setTimeout(() => setStatus("succeeded"), PROMPT_MS);
-		return () => window.clearTimeout(timer);
-	}, [status]);
+	const [demo] = useState(() =>
+		createDemoCheckout(
+			() => usdCentsRef.current,
+			() => setStatus("succeeded"),
+		),
+	);
 
 	return (
 		<div className="flex w-full min-w-0 justify-center">

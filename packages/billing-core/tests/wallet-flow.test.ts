@@ -675,13 +675,63 @@ describe("wallet flow", () => {
 		},
 	);
 
-	it("returns any other send failure to ready with the could-not-send note", async () => {
+	it("treats an unclassified send failure as a possibly sent transfer", async () => {
 		const flow = startFlow({}, (sim) =>
 			sim.connector.gates.send.failNext(new Error("wallet crashed")),
 		);
 		await toSent(flow);
+		expect(flow.state()).toBe("submitted");
+		expect(flow.context().txId).toBeNull();
+	});
+
+	it("returns wallet_unavailable to ready with the could-not-send note", async () => {
+		const flow = startFlow({}, (sim) =>
+			sim.connector.gates.send.failNext(
+				new WalletConnectorError("wallet_unavailable"),
+			),
+		);
+		await toSent(flow);
 		expect(flow.state()).toBe("ready");
 		expect(flow.context().note).toBe("send_failed");
+	});
+
+	it("switches the network again when the wallet changed chain without a watch event", async () => {
+		const flow = startFlow({}, (sim) =>
+			sim.connector.gates.send.failNext(
+				new WalletConnectorError("network_not_supported"),
+			),
+		);
+		await toReady(flow);
+		const before = flow.connector.gates.ensureNetwork.calls.length;
+		flow.connector.gates.ensureNetwork.hold();
+		flow.send({ type: "CONFIRM_PAY" });
+		await flush();
+		expect(flow.state()).toBe("switching_network");
+		expect(flow.context().note).toBe("switch_unavailable");
+		expect(flow.connector.gates.ensureNetwork.calls.length).toBe(before + 1);
+	});
+
+	it("keeps the flow alive when reporting the transaction fails offline", async () => {
+		const flow = startFlow({}, (sim) =>
+			sim.transport.gates.reportTransaction.failNext(new TypeError("offline")),
+		);
+		await toSent(flow);
+		await flush();
+		expect(flow.actor.getSnapshot().status).toBe("active");
+		flow.send(viewEvent(flow, { stage: "detected", ...LATER }));
+		expect(flow.state()).toBe("detected");
+	});
+
+	it("keeps the flow alive when a manual report fails offline", async () => {
+		const flow = startFlow({}, (sim) =>
+			sim.transport.gates.reportTransaction.failNext(new TypeError("offline")),
+		);
+		await toInstructions(flow);
+		flow.send({ type: "REPORT_TRANSACTION", txId: "0xfeed" });
+		await flush();
+		expect(flow.actor.getSnapshot().status).toBe("active");
+		flow.send(viewEvent(flow, { stage: "detected", ...LATER }));
+		expect(flow.state()).toBe("detected");
 	});
 
 	it("returns a declined connection to the wallet list with the connection note", async () => {
@@ -910,14 +960,19 @@ describe("wallet flow", () => {
 			]);
 		});
 
-		it("skips the list and connects the one injected wallet", async () => {
+		it("shows the wallet list even when one injected wallet is found", async () => {
 			const flow = startFlow({ wallets: [SIMULATED_INJECTED_WALLET] });
 			await choose(flow);
 			flow.send({ type: "PAY_WITH_WALLET" });
+			await settleDiscovery();
+			expect(flow.state()).toBe("choosing_wallet");
+			flow.send({
+				type: "CHOOSE_WALLET",
+				walletId: SIMULATED_INJECTED_WALLET.id,
+			});
 			expect(flow.state()).toBe("connecting");
-			expect(flow.context().wallet?.id).toBe(SIMULATED_INJECTED_WALLET.id);
-			await flush();
-			expect(flow.state()).toBe("ready");
+			flow.send({ type: "BACK" });
+			expect(flow.state()).toBe("choosing_wallet");
 		});
 
 		it("opens discovery on entry to choosing_method and closes it on leaving the wallet steps", async () => {

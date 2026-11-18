@@ -3,14 +3,15 @@ type ProgressStage = "sent" | "seen" | "final";
 const STAGES: readonly ProgressStage[] = ["sent", "seen", "final"];
 
 type ProgressTrackProps = {
-	stage: ProgressStage;
+	stage: ProgressStage | null;
 	labels: Record<ProgressStage, string>;
+	name: string;
 };
 
-export function ProgressTrack({ stage, labels }: ProgressTrackProps) {
-	const done = STAGES.indexOf(stage);
+export function ProgressTrack({ stage, labels, name }: ProgressTrackProps) {
+	const done = stage === null ? -1 : STAGES.indexOf(stage);
 	return (
-		<ol className="senly-checkout__progress">
+		<ol className="senly-checkout__progress" aria-label={name}>
 			{STAGES.map((stop, index) => {
 				const state =
 					index <= done ? "done" : index === done + 1 ? "current" : "todo";

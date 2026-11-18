@@ -21,7 +21,7 @@ export interface CheckoutClient {
 	subscribe(listener: () => void): () => void;
 	getSnapshot(): CheckoutClientSnapshot;
 	switchCurrency(currency: string): Promise<void>;
-	pollAttempt(): void;
+	pollAttempt(): () => void;
 	destroy(): void;
 }
 
@@ -68,6 +68,7 @@ export function createCheckoutClient({
 	let pollStartedAt: number | null = null;
 	let pollTimer: ReturnType<typeof setTimeout> | undefined;
 	let polling = false;
+	let pollActive = false;
 
 	const update = (next: Partial<CheckoutClientSnapshot>) => {
 		snapshot = { ...snapshot, ...next };
@@ -93,8 +94,8 @@ export function createCheckoutClient({
 
 	const schedulePoll = () => {
 		clearPollTimer();
-		if (destroyed || pollStartedAt === null || pageHidden()) return;
-		const elapsed = Date.now() - pollStartedAt;
+		if (destroyed || !pollActive || pageHidden()) return;
+		const elapsed = pollStartedAt === null ? 0 : Date.now() - pollStartedAt;
 		pollTimer = setTimeout(
 			() => {
 				pollTimer = undefined;
@@ -107,17 +108,28 @@ export function createCheckoutClient({
 	};
 
 	const poll = async () => {
-		if (destroyed || polling || pageHidden()) return;
+		if (destroyed || !pollActive || polling || pageHidden()) return;
 		polling = true;
 		const result = await call((signal) => transport.attempt(signal)).then(
 			(view) => ({ view }),
 			() => null,
 		);
 		polling = false;
+		if (!pollActive) return;
+		if (result?.view && pollStartedAt === null) pollStartedAt = Date.now();
 		if (result && !destroyed && !sameAttempt(snapshot.attempt, result.view)) {
 			update({ attempt: result.view });
 		}
 		schedulePoll();
+	};
+
+	const stopPolling = () => {
+		pollActive = false;
+		pollStartedAt = null;
+		clearPollTimer();
+		if (typeof document !== "undefined") {
+			document.removeEventListener("visibilitychange", onVisibilityChange);
+		}
 	};
 
 	const onVisibilityChange = () => {
@@ -126,11 +138,11 @@ export function createCheckoutClient({
 	};
 
 	void call((signal) => transport.paymentOptions(signal)).then(
-		(options) => {
+		(result) => {
 			if (destroyed) return;
 			update({
-				options: { status: "ready", value: options },
-				currency: snapshot.currency ?? options[0]?.currency ?? null,
+				options: { status: "ready", value: result.options },
+				currency: result.currency,
 			});
 		},
 		() => {
@@ -156,20 +168,18 @@ export function createCheckoutClient({
 			if (!destroyed) update({ currency, attempt: null });
 		},
 		pollAttempt() {
-			if (destroyed || pollStartedAt !== null) return;
-			pollStartedAt = Date.now();
+			if (destroyed || pollActive) return stopPolling;
+			pollActive = true;
 			if (typeof document !== "undefined") {
 				document.addEventListener("visibilitychange", onVisibilityChange);
 			}
 			void poll();
+			return stopPolling;
 		},
 		destroy() {
 			if (destroyed) return;
 			destroyed = true;
-			clearPollTimer();
-			if (typeof document !== "undefined") {
-				document.removeEventListener("visibilitychange", onVisibilityChange);
-			}
+			stopPolling();
 			for (const controller of controllers) controller.abort();
 			controllers.clear();
 			listeners.clear();

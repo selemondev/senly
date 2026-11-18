@@ -529,6 +529,25 @@ export function qrFinderRegions(size: number): readonly QrFinderRegion[] {
 	];
 }
 
+/** Centre modules of the alignment patterns in a code of this size, excluding the ones the finders cover. */
+export function qrAlignmentCentres(
+	size: number,
+): readonly { x: number; y: number }[] {
+	const positions = alignmentPositions((size - 17) / 4);
+	const last = positions.length - 1;
+	const centres: { x: number; y: number }[] = [];
+	for (const [row, y] of positions.entries()) {
+		for (const [column, x] of positions.entries()) {
+			const finder =
+				(row === 0 && column === 0) ||
+				(row === 0 && column === last) ||
+				(row === last && column === 0);
+			if (!finder) centres.push({ x, y });
+		}
+	}
+	return centres;
+}
+
 /** Whether the module at (x, y) belongs to one of the finder patterns. */
 export function isQrFinderModule(size: number, x: number, y: number): boolean {
 	return qrFinderRegions(size).some(

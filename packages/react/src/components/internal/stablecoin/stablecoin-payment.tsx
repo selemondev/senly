@@ -1,19 +1,23 @@
 import {
 	CHECKOUT_DEFAULTS,
 	type CheckoutClient,
+	type CheckoutPayInput,
 	explorerTxUrl,
+	disconnectWalletFlow,
 	fill,
 	formatCountdown,
 	formatTokenAmount,
 	type NetworkLogo,
+	isOpenableHref,
 	readEnvironment,
-	soleInjectedWallet,
 	splitAddress,
 	STABLECOIN_CHECKOUT_DEFAULTS,
 	type StablecoinAttemptView,
 	type StablecoinFamilyClient,
 	type StablecoinNetworkOption,
+	stablecoinAssetColor,
 	stablecoinAssetLogo,
+	stablecoinNetworkColor,
 	stablecoinNetworkLogo,
 	WALLETCONNECT_LOGO,
 	type WalletFlowEvent,
@@ -25,6 +29,7 @@ import {
 	walletFlowStep,
 } from "@senly/billing-core";
 import {
+	type CSSProperties,
 	type ReactNode,
 	useEffect,
 	useId,
@@ -44,9 +49,16 @@ import { LogoMark } from "./logo";
 import { ProgressTrack } from "./progress-track";
 import { QrCode } from "./qr-code";
 import { StepHeader } from "./step-header";
-import { WalletRow } from "./wallet-row";
+import { WalletIcon, WalletRow } from "./wallet-row";
 
 const C = STABLECOIN_CHECKOUT_DEFAULTS;
+const STEP_EXIT_MS = 220;
+
+const PROGRESS_STEPS: Partial<Record<WalletFlowStep, true>> = {
+	submitted: true,
+	detected: true,
+	confirming: true,
+};
 const APP_LINK_FALLBACK_MS = 1500;
 const HEIGHT_SETTLE_MS = 320;
 
@@ -67,14 +79,39 @@ const LOADING_STEPS: Partial<Record<WalletFlowStep, true>> = {
 	discovering: true,
 };
 
+export type StablecoinReceipt = {
+	paidWith: string;
+	reference: string | null;
+	explorerHref: string | null;
+	explorerLabel: string | null;
+	tint: string | null;
+};
+
 export type StablecoinPaymentProps = {
 	client: CheckoutClient;
 	wallets: readonly StablecoinFamilyClient[];
-	validateContact: () => boolean;
+	customer: CheckoutPayInput["customer"];
+	validateContact: () => CheckoutPayInput["customer"] | null;
 	onLockChange: (locked: boolean) => void;
-	onContinue?: () => void;
-	continueLabel: ReactNode;
+	onPaid: (receipt: StablecoinReceipt) => void;
 };
+
+function shortId(value: string): string {
+	const { start, end } = splitAddress(value);
+	return value.length > start.length + end.length ? `${start}…${end}` : value;
+}
+
+function shortAccount(account: string): string {
+	return account.length > 12
+		? `${account.slice(0, 6)}…${account.slice(-4)}`
+		: account;
+}
+
+function tintStyle(tint: string | null): CSSProperties | undefined {
+	return tint
+		? ({ "--senly-stablecoin-tint": tint } as CSSProperties)
+		: undefined;
+}
 
 function idempotencyKey(): string {
 	return globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`;
@@ -83,10 +120,6 @@ function idempotencyKey(): string {
 function fiatAmount(tokenAmount: string): string {
 	const [whole, fraction = ""] = tokenAmount.split(".");
 	return `${whole}.${fraction.padEnd(2, "0").slice(0, 2)}`;
-}
-
-function openableHref(href: string): string | null {
-	return /^\s*(javascript|data|vbscript|file):/i.test(href) ? null : href;
 }
 
 function useReservedTime(
@@ -124,14 +157,18 @@ function useAppLinkFallback() {
 			window.removeEventListener("pagehide", cancel);
 		};
 	}, []);
-	const opened = (href: string) => {
-		if (/^https?:/i.test(href)) return;
+	const reset = () => {
 		window.clearTimeout(timer.current);
+		setShown(false);
+	};
+	const opened = (href: string) => {
+		reset();
+		if (/^https?:/i.test(href)) return;
 		timer.current = window.setTimeout(() => {
 			if (document.visibilityState === "visible") setShown(true);
 		}, APP_LINK_FALLBACK_MS);
 	};
-	return { shown, opened };
+	return { shown, opened, reset };
 }
 
 function StatusIcon({ tone }: { tone: "success" | "error" | "neutral" }) {
@@ -206,10 +243,10 @@ function Spinner() {
 export function StablecoinPayment({
 	client,
 	wallets,
+	customer,
 	validateContact,
 	onLockChange,
-	onContinue,
-	continueLabel,
+	onPaid,
 }: StablecoinPaymentProps) {
 	const id = useId();
 	const clientSnapshot = useSyncExternalStore(
@@ -232,6 +269,7 @@ export function StablecoinPayment({
 			families: wallets,
 			handheld: environment.handheld,
 			createIdempotencyKey: idempotencyKey,
+			customer,
 		};
 	});
 	const snapshotRef = useRef(snapshot);
@@ -240,9 +278,14 @@ export function StablecoinPayment({
 	const buyerActed = useRef(false);
 	const buyerStarted = useRef(false);
 	const resumed = useRef(false);
+	const direction = useRef<"forward" | "back">("forward");
 	const buyer = (event: WalletFlowEvent) => {
 		buyerStarted.current = true;
 		buyerActed.current = true;
+		direction.current =
+			event.type === "BACK" || event.type === "CHANGE_ASSET"
+				? "back"
+				: "forward";
 		send(event);
 		window.setTimeout(() => {
 			buyerActed.current = false;
@@ -250,6 +293,12 @@ export function StablecoinPayment({
 	};
 
 	useEffect(() => client.pollAttempt(), [client]);
+	useEffect(
+		() => () => {
+			disconnectWalletFlow(snapshotRef.current).catch(() => undefined);
+		},
+		[],
+	);
 
 	const polledAttempt = clientSnapshot.attempt;
 	useEffect(() => {
@@ -286,6 +335,10 @@ export function StablecoinPayment({
 		onLockChange(LOCKED_STEPS[step] === true);
 	}, [step, onLockChange]);
 	useEffect(() => () => onLockChange(false), [onLockChange]);
+	const resetFallback = fallback.reset;
+	useEffect(() => {
+		resetFallback();
+	}, [step]);
 
 	const payTitle = fill(C.payTitle, { amount, asset });
 	const titles: Record<WalletFlowStep, string> = {
@@ -295,8 +348,8 @@ export function StablecoinPayment({
 		choosing_asset: C.chooseAssetTitle,
 		reserving: C.reservingLabel,
 		choosing_method: payTitle,
-		discovering: handheld ? payTitle : C.walletListTitle,
-		choosing_wallet: C.walletListTitle,
+		discovering: handheld ? payTitle : C.connectWalletTitle,
+		choosing_wallet: C.connectWalletTitle,
 		phone_list: payTitle,
 		no_wallet: C.noWalletTitle,
 		connecting:
@@ -308,7 +361,10 @@ export function StablecoinPayment({
 		switching_network: fill(C.switchNetworkTitle, { network: networkName }),
 		ready: C.reviewTitle,
 		awaiting_signature: fill(C.approveTitle, { wallet: walletName }),
-		submitted: C.sentTitle,
+		submitted:
+			(attempt?.txId ?? context.txId ?? null) === null
+				? C.sentUnknownTitle
+				: C.sentTitle,
 		showing_instructions: fill(C.sendTitle, { amount, asset }),
 		detected: C.transferSeenTitle,
 		confirming: C.confirmingTitle,
@@ -337,6 +393,14 @@ export function StablecoinPayment({
 			focusInside.current && (active === null || active === document.body);
 		if (buyerActed.current || lost) headingRef.current?.focus();
 	}, [viewKey]);
+	useLayoutEffect(() => {
+		const active = document.activeElement;
+		if (
+			(buyerActed.current || focusInside.current) &&
+			(active === null || active === document.body)
+		)
+			headingRef.current?.focus();
+	});
 
 	const [height, setHeight] = useState<number | null>(null);
 	const [animating, setAnimating] = useState(false);
@@ -362,11 +426,83 @@ export function StablecoinPayment({
 		};
 	}, []);
 
-	const backEvent: WalletFlowEvent | null = snapshot.can({ type: "BACK" })
-		? { type: "BACK" }
-		: step === "switching_network" || step === "ready"
-			? { type: "CHANGE_ASSET" }
+	const bodyKey = PROGRESS_STEPS[step] ? "progress" : step;
+	const bodyRef = useRef<HTMLDivElement>(null);
+	const lastBody = useRef<{ key: string; node: HTMLElement; top: number }>(
+		null,
+	);
+	useLayoutEffect(() => {
+		const element = bodyRef.current;
+		const container = stepRef.current;
+		if (!element || !container) return;
+		const previous = lastBody.current;
+		if (previous && previous.key !== bodyKey) {
+			const way = direction.current;
+			element.dataset.enter = way;
+			const ghost = previous.node;
+			ghost.classList.add("senly-checkout__stablecoin-body--leaving");
+			ghost.dataset.leave = way;
+			if (
+				previous.key === "connecting" &&
+				(bodyKey === "ready" || bodyKey === "switching_network")
+			)
+				ghost.dataset.connected = "";
+			ghost.setAttribute("aria-hidden", "true");
+			ghost.inert = true;
+			ghost.style.top = `${previous.top}px`;
+			for (const node of ghost.querySelectorAll("[id], [role]")) {
+				node.removeAttribute("id");
+				node.removeAttribute("role");
+			}
+			container.appendChild(ghost);
+			window.setTimeout(() => ghost.remove(), STEP_EXIT_MS);
+		}
+		direction.current = "forward";
+		lastBody.current = {
+			key: bodyKey,
+			// SAFETY: cloneNode(true) on an HTMLElement returns an HTMLElement.
+			node: element.cloneNode(true) as HTMLElement,
+			top: element.offsetTop,
+		};
+	});
+
+	const backEvent: WalletFlowEvent | null =
+		step !== "ready" &&
+		step !== "switching_network" &&
+		snapshot.can({ type: "BACK" })
+			? { type: "BACK" }
 			: null;
+	const backLabel =
+		step === "choosing_method" ? C.changeNetworkLabel : C.backLabel;
+	const tint = network
+		? stablecoinNetworkColor(network.id)
+		: asset
+			? stablecoinAssetColor(asset)
+			: null;
+
+	const paidTxId = attempt?.txId ?? context.txId ?? null;
+	const paidRef = useRef<StablecoinReceipt | null>(null);
+	paidRef.current =
+		step === "succeeded"
+			? {
+					paidWith: networkName ? `${asset} on ${networkName}` : asset,
+					reference: paidTxId ? shortId(paidTxId) : null,
+					explorerHref:
+						network && paidTxId
+							? explorerTxUrl(network.explorerTxUrl, paidTxId)
+							: null,
+					explorerLabel: network
+						? fill(C.viewOnExplorerLabel, { explorer: network.explorerName })
+						: null,
+					tint,
+				}
+			: null;
+	const onPaidRef = useRef(onPaid);
+	onPaidRef.current = onPaid;
+	useEffect(() => {
+		if (step === "succeeded" && paidRef.current)
+			onPaidRef.current(paidRef.current);
+	}, [step]);
 
 	const noteText = (note: WalletFlowNote): string | null => {
 		switch (note) {
@@ -431,9 +567,9 @@ export function StablecoinPayment({
 			return (
 				<WalletRow
 					key={entry.id}
-					name={phone ? C.anotherWalletLabel : C.walletOnPhoneLabel}
+					name={phone ? C.anotherWalletLabel : C.otherWalletsLabel}
 					detail={C.walletConnectLabel}
-					accessibleName={phone ? C.anotherWalletName : C.walletOnPhoneName}
+					accessibleName={phone ? C.anotherWalletName : C.otherWalletsLabel}
 					icon={null}
 					logo={WALLETCONNECT_LOGO}
 					onSelect={() => buyer({ type: "CHOOSE_WALLET", walletId: entry.id })}
@@ -454,6 +590,30 @@ export function StablecoinPayment({
 			/>
 		);
 	};
+
+	const account = context.session ? (
+		<div className="senly-checkout__stablecoin-account">
+			<WalletIcon
+				icon={walletConnecting ? null : (wallet?.icon ?? null)}
+				name={walletName}
+				logo={walletConnecting ? WALLETCONNECT_LOGO : null}
+			/>
+			<span
+				className="senly-checkout__stablecoin-account-address"
+				title={context.session.account}
+				translate="no"
+			>
+				{shortAccount(context.session.account)}
+			</span>
+			<button
+				type="button"
+				className="senly-checkout__stablecoin-link"
+				onClick={() => buyer({ type: "CHANGE_ASSET" })}
+			>
+				{C.disconnectLabel}
+			</button>
+		</div>
+	) : null;
 
 	let body: ReactNode;
 	switch (step) {
@@ -488,14 +648,14 @@ export function StablecoinPayment({
 					networks={context.networks}
 					note={note}
 					onContinue={(choice) => {
-						if (!validateContact()) return;
-						buyer({ type: "CHOOSE_ASSET", ...choice });
+						const contact = validateContact();
+						if (!contact) return;
+						buyer({ type: "CHOOSE_ASSET", ...choice, customer: contact });
 					}}
 				/>
 			);
 			break;
-		case "choosing_method": {
-			const sole = soleInjectedWallet(context.wallets);
+		case "choosing_method":
 			body = (
 				<>
 					{amountCard}
@@ -506,12 +666,7 @@ export function StablecoinPayment({
 							className="senly-checkout__stablecoin-primary"
 							onClick={() => buyer({ type: "PAY_WITH_WALLET" })}
 						>
-							{sole?.icon?.startsWith("data:image/") ? (
-								<img src={sole.icon} alt="" width={20} height={20} />
-							) : null}
-							{sole
-								? fill(C.payWithNamedWalletLabel, { wallet: sole.name })
-								: C.payWithWalletLabel}
+							{C.connectWalletLabel}
 						</button>
 						<button
 							type="button"
@@ -524,20 +679,33 @@ export function StablecoinPayment({
 				</>
 			);
 			break;
-		}
-		case "choosing_wallet":
+		case "choosing_wallet": {
+			const installed = context.wallets.filter(
+				(entry) => entry.via !== "walletconnect",
+			);
+			const others = context.wallets.filter(
+				(entry) => entry.via === "walletconnect",
+			);
 			body = (
 				<>
 					<div className="senly-checkout__stablecoin-list">
-						{context.wallets.map((entry) => walletRow(entry, false))}
+						{installed.map((entry) => walletRow(entry, false))}
+						{others.map((entry) => walletRow(entry, false))}
 					</div>
 					{note}
-					<p className="senly-checkout__stablecoin-note" data-tone="info">
-						{C.walletListFooter}
-					</p>
+					<div className="senly-checkout__stablecoin-footer">
+						<button
+							type="button"
+							className="senly-checkout__stablecoin-link"
+							onClick={() => buyer({ type: "PAY_BY_SENDING" })}
+						>
+							{C.noWalletLinkLabel}
+						</button>
+					</div>
 				</>
 			);
 			break;
+		}
 		case "phone_list": {
 			const links =
 				typeof window !== "undefined"
@@ -545,7 +713,9 @@ export function StablecoinPayment({
 					: [];
 			const uri =
 				attempt?.paymentUri && network?.paymentUriVerified
-					? openableHref(attempt.paymentUri)
+					? isOpenableHref(attempt.paymentUri)
+						? attempt.paymentUri
+						: null
 					: null;
 			const local = context.wallets.filter(
 				(entry) => entry.via !== "walletconnect",
@@ -559,8 +729,8 @@ export function StablecoinPayment({
 					<div className="senly-checkout__stablecoin-list">
 						{local.map((entry) => walletRow(entry, true))}
 						{links.flatMap((link) => {
-							const href = openableHref(link.href);
-							if (href === null) return [];
+							const href = link.href;
+							if (!isOpenableHref(href)) return [];
 							return [
 								<WalletRow
 									key={`link-${link.walletId}`}
@@ -631,13 +801,13 @@ export function StablecoinPayment({
 		case "connecting": {
 			const copyId = `${id}-connection-link`;
 			if (walletConnecting && pairing && handheld) {
-				const other = openableHref(pairing.uri);
+				const other = isOpenableHref(pairing.uri) ? pairing.uri : null;
 				body = (
 					<>
 						<div className="senly-checkout__stablecoin-list">
 							{pairing.links.flatMap((link) => {
-								const href = openableHref(link.href);
-								if (href === null) return [];
+								const href = link.href;
+								if (!isOpenableHref(href)) return [];
 								return [
 									<WalletRow
 										key={link.walletId}
@@ -715,6 +885,7 @@ export function StablecoinPayment({
 			const waiting = snapshot.matches({ switching_network: "waiting" });
 			body = (
 				<>
+					{account}
 					<ConnectingRing
 						icon={walletConnecting ? null : (wallet?.icon ?? null)}
 						logo={walletConnecting ? WALLETCONNECT_LOGO : networkLogo}
@@ -746,6 +917,7 @@ export function StablecoinPayment({
 		case "ready":
 			body = (
 				<>
+					{account}
 					<dl className="senly-checkout__stablecoin-rows">
 						<div className="senly-checkout__stablecoin-row">
 							<dt>{C.amountLabel}</dt>
@@ -771,22 +943,14 @@ export function StablecoinPayment({
 							<div className="senly-checkout__stablecoin-row">
 								<dt>{C.toLabel}</dt>
 								<dd>
-									<AddressText address={attempt.address} />
-								</dd>
-							</div>
-						) : null}
-						{context.session ? (
-							<div className="senly-checkout__stablecoin-row">
-								<dt>{C.fromLabel}</dt>
-								<dd>
-									<AddressText address={context.session.account} />
+									<AddressText address={attempt.address} short />
 								</dd>
 							</div>
 						) : null}
 					</dl>
-					<Note tone="info">
+					<p className="senly-checkout__stablecoin-fee">
 						{fill(C.reviewFeeNote, { fee_asset: network?.feeAsset ?? "" })}
-					</Note>
+					</p>
 					{note}
 					<div className="senly-checkout__stablecoin-actions">
 						<button
@@ -794,9 +958,7 @@ export function StablecoinPayment({
 							className="senly-checkout__stablecoin-primary"
 							onClick={() => buyer({ type: "CONFIRM_PAY" })}
 						>
-							{walletConnecting
-								? C.payWithWalletLabel
-								: fill(C.payWithNamedWalletLabel, { wallet: walletName })}
+							{fill(C.payAmountLabel, { amount, asset })}
 						</button>
 					</div>
 				</>
@@ -805,7 +967,9 @@ export function StablecoinPayment({
 		case "awaiting_signature": {
 			const address = attempt ? splitAddress(attempt.address) : null;
 			const appLink =
-				handheld && context.appLink ? openableHref(context.appLink) : null;
+				handheld && context.appLink && isOpenableHref(context.appLink)
+					? context.appLink
+					: null;
 			body = (
 				<>
 					<ConnectingRing
@@ -838,17 +1002,25 @@ export function StablecoinPayment({
 			);
 			break;
 		}
-		case "submitted":
+		case "submitted": {
+			const known = (attempt?.txId ?? context.txId ?? null) !== null;
 			body = (
 				<>
-					<ProgressTrack stage="sent" labels={TRACK_LABELS} />
+					<ProgressTrack
+						stage={known ? "sent" : null}
+						labels={TRACK_LABELS}
+						name={C.progressName}
+					/>
 					<p className="senly-checkout__stablecoin-text">
-						{fill(C.sentBody, { network: networkName })}
+						{known
+							? fill(C.sentBody, { network: networkName })
+							: fill(C.sentUnknownBody, { network: networkName })}
 					</p>
 					{delayedNote}
 				</>
 			);
 			break;
+		}
 		case "showing_instructions":
 			body = attempt ? (
 				<SendStep
@@ -878,62 +1050,18 @@ export function StablecoinPayment({
 		case "confirming":
 			body = (
 				<>
-					<ProgressTrack stage="seen" labels={TRACK_LABELS} />
+					<ProgressTrack
+						stage="seen"
+						labels={TRACK_LABELS}
+						name={C.progressName}
+					/>
 					{delayedNote}
 				</>
 			);
 			break;
-		case "succeeded": {
-			const txId = attempt?.txId ?? context.txId;
-			const explorer =
-				network && txId ? explorerTxUrl(network.explorerTxUrl, txId) : null;
-			const paid = attempt
-				? formatTokenAmount(attempt.amount, attempt.decimals)
-				: amount;
-			body = (
-				<>
-					<Status tone="success">
-						{fill(C.tokenAmount, { amount: paid, asset })}
-					</Status>
-					<ProgressTrack stage="final" labels={TRACK_LABELS} />
-					<dl className="senly-checkout__stablecoin-rows">
-						<div className="senly-checkout__stablecoin-row">
-							<dt>{C.networkLabel}</dt>
-							<dd>
-								{networkLogo ? <LogoMark logo={networkLogo} size={16} /> : null}
-								<span className="senly-checkout__stablecoin-value">
-									{networkName}
-								</span>
-							</dd>
-						</div>
-					</dl>
-					<div className="senly-checkout__stablecoin-actions">
-						{onContinue ? (
-							<button
-								type="button"
-								className="senly-checkout__stablecoin-primary"
-								onClick={onContinue}
-							>
-								{continueLabel}
-							</button>
-						) : null}
-						{explorer && network ? (
-							<a
-								className="senly-checkout__stablecoin-secondary"
-								href={explorer}
-								target="_blank"
-								rel="noopener noreferrer"
-							>
-								{fill(C.viewOnExplorerLabel, {
-									explorer: network.explorerName,
-								})}
-							</a>
-						) : null}
-					</div>
-				</>
-			);
+		case "succeeded":
+			body = <Spinner />;
 			break;
-		}
 		case "expired":
 		case "failed":
 			body = (
@@ -965,7 +1093,10 @@ export function StablecoinPayment({
 			data-step={step}
 			data-animating={animating ? "" : undefined}
 			aria-busy={LOADING_STEPS[step] || undefined}
-			style={height === null ? undefined : { height }}
+			style={{
+				...tintStyle(tint),
+				...(height === null ? undefined : { height }),
+			}}
 			onFocus={() => {
 				focusInside.current = true;
 			}}
@@ -978,11 +1109,15 @@ export function StablecoinPayment({
 			<div ref={stepRef} className="senly-checkout__stablecoin-step">
 				<StepHeader
 					title={title}
-					backLabel={C.backLabel}
+					backLabel={backLabel}
 					titleRef={headingRef}
 					onBack={backEvent ? () => buyer(backEvent) : undefined}
 				/>
-				<div key={step} className="senly-checkout__stablecoin-body">
+				<div
+					key={bodyKey}
+					ref={bodyRef}
+					className="senly-checkout__stablecoin-body"
+				>
 					{body}
 				</div>
 			</div>
@@ -1030,6 +1165,7 @@ function AssetChoice({ id, networks, note, onContinue }: AssetChoiceProps) {
 								key={symbol}
 								className="senly-checkout__stablecoin-choice"
 								data-selected={symbol === token ? "" : undefined}
+								style={tintStyle(stablecoinAssetColor(symbol))}
 							>
 								<input
 									type="radio"
@@ -1062,6 +1198,7 @@ function AssetChoice({ id, networks, note, onContinue }: AssetChoiceProps) {
 								key={entry.id}
 								className="senly-checkout__stablecoin-choice"
 								data-selected={entry.id === chosen?.id ? "" : undefined}
+								style={tintStyle(stablecoinNetworkColor(entry.id))}
 							>
 								<input
 									type="radio"
@@ -1085,9 +1222,9 @@ function AssetChoice({ id, networks, note, onContinue }: AssetChoiceProps) {
 				</div>
 			</fieldset>
 			{chosen ? (
-				<Note tone="info">
+				<p className="senly-checkout__stablecoin-fee">
 					{fill(C.networkFeeNote, { fee_asset: chosen.feeAsset })}
-				</Note>
+				</p>
 			) : null}
 			{note}
 			<div className="senly-checkout__stablecoin-actions">
@@ -1137,6 +1274,16 @@ function SendStep({
 }: SendStepProps) {
 	const [reporting, setReporting] = useState(false);
 	const [txId, setTxId] = useState("");
+	const inputRef = useRef<HTMLInputElement>(null);
+	const toggleRef = useRef<HTMLButtonElement>(null);
+	const returnFocus = useRef(false);
+	useEffect(() => {
+		if (reporting) inputRef.current?.focus();
+		else if (returnFocus.current) {
+			returnFocus.current = false;
+			toggleRef.current?.focus();
+		}
+	}, [reporting]);
 	const inputId = `${id}-txid`;
 	const qrValue =
 		paymentUriVerified && attempt.paymentUri
@@ -1146,6 +1293,7 @@ function SendStep({
 		if (!txId.trim()) return;
 		onReport(txId);
 		setTxId("");
+		returnFocus.current = true;
 		setReporting(false);
 	};
 	return (
@@ -1192,7 +1340,7 @@ function SendStep({
 				<div className="senly-checkout__stablecoin-row">
 					<dt>{C.addressLabel}</dt>
 					<dd>
-						<AddressText address={attempt.address} />
+						<AddressText address={attempt.address} short />
 						<CopyButton
 							value={attempt.address}
 							label={C.copyLabel}
@@ -1219,6 +1367,9 @@ function SendStep({
 					</dd>
 				</div>
 			</dl>
+			<p className="senly-checkout__stablecoin-address-block">
+				<AddressText address={attempt.address} />
+			</p>
 			<Note tone="warning">{C.lookAlikeWarning}</Note>
 			{attempt.stage === "partially_paid" ? (
 				<Note tone="info">{fill(C.remainingNote, { amount, asset })}</Note>
@@ -1231,6 +1382,7 @@ function SendStep({
 					</label>
 					<div className="senly-checkout__stablecoin-txid-field">
 						<input
+							ref={inputRef}
 							id={inputId}
 							className="senly-checkout__input"
 							value={txId}
@@ -1255,6 +1407,7 @@ function SendStep({
 				</div>
 			) : (
 				<button
+					ref={toggleRef}
 					type="button"
 					className="senly-checkout__stablecoin-link"
 					aria-expanded={false}

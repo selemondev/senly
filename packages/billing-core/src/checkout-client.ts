@@ -85,12 +85,14 @@ export type CheckoutPayResult = {
 export type CheckoutPayInput = {
 	selection: CheckoutPaymentSelection;
 	idempotencyKey: string;
+	customer: { email: string; firstName: string; lastName: string };
 };
 
 export interface CheckoutTransport {
-	paymentOptions(
-		signal: AbortSignal,
-	): Promise<readonly CheckoutPaymentOption[]>;
+	paymentOptions(signal: AbortSignal): Promise<{
+		currency: string;
+		options: readonly CheckoutPaymentOption[];
+	}>;
 	switchCurrency(currency: string, signal: AbortSignal): Promise<void>;
 	pay(input: CheckoutPayInput, signal: AbortSignal): Promise<CheckoutPayResult>;
 	attempt(signal: AbortSignal): Promise<StablecoinAttemptView | null>;

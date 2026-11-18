@@ -34,7 +34,6 @@ import {
 import {
 	listWallets,
 	resolveStablecoinFamilies,
-	soleInjectedWallet,
 	walletConnectInput,
 	walletNetwork,
 } from "./wallet-resolve";
@@ -49,6 +48,7 @@ export type WalletFlowInput = {
 	families: readonly StablecoinFamilyClient[];
 	handheld: boolean;
 	createIdempotencyKey: () => string;
+	customer: CheckoutPayInput["customer"];
 };
 
 /** The inline note a step shows after a wallet or transport refusal. */
@@ -67,6 +67,7 @@ export type WalletFlowPath = "wallet" | "manual";
 
 export type WalletFlowContext = {
 	transport: CheckoutTransport;
+	customer: CheckoutPayInput["customer"];
 	families: readonly StablecoinFamilyClient[];
 	createIdempotencyKey: () => string;
 	handheld: boolean;
@@ -93,7 +94,12 @@ export type WalletFlowContext = {
 
 /** Events the stablecoin views send; `ATTEMPT_VIEW` forwards each attempt view the checkout client polls. */
 export type WalletFlowEvent =
-	| { type: "CHOOSE_ASSET"; network: string; asset: string }
+	| {
+			type: "CHOOSE_ASSET";
+			network: string;
+			asset: string;
+			customer?: CheckoutPayInput["customer"];
+	  }
 	| { type: "PAY_WITH_WALLET" }
 	| { type: "PAY_BY_SENDING" }
 	| { type: "CHOOSE_WALLET"; walletId: string }
@@ -268,7 +274,7 @@ async function loadStablecoinNetworks(
 	transport: CheckoutTransport,
 	signal: AbortSignal,
 ): Promise<readonly StablecoinNetworkOption[]> {
-	const options = await transport.paymentOptions(signal);
+	const { options } = await transport.paymentOptions(signal);
 	return options.flatMap((option) =>
 		option.type === "stablecoin" ? option.networks : [],
 	);
@@ -360,11 +366,15 @@ export const walletFlowMachine = setup({
 		discoverWallets: fromCallback<
 			WalletFlowConnectorEvent,
 			{ connector: WalletConnector | null }
-		>(({ input, sendBack }) =>
-			input.connector?.discover((wallets) =>
-				sendBack({ type: "wallet.discovered", wallets }),
-			),
-		),
+		>(({ input, sendBack }) => {
+			try {
+				return input.connector?.discover((wallets) =>
+					sendBack({ type: "wallet.discovered", wallets }),
+				);
+			} catch {
+				return undefined;
+			}
+		}),
 		connectWallet: fromPromise<
 			WalletSession,
 			{ connector: WalletConnector; connect: WalletConnectInput }
@@ -383,11 +393,15 @@ export const walletFlowMachine = setup({
 		watchSession: fromCallback<
 			WalletFlowConnectorEvent,
 			{ connector: WalletConnector; session: WalletSession }
-		>(({ input, sendBack }) =>
-			input.connector.watch(input.session, (event) =>
-				sendBack({ type: "wallet.watch", event }),
-			),
-		),
+		>(({ input, sendBack }) => {
+			try {
+				return input.connector.watch(input.session, (event) =>
+					sendBack({ type: "wallet.watch", event }),
+				);
+			} catch {
+				return undefined;
+			}
+		}),
 		ensureNetwork: fromPromise<
 			void,
 			{
@@ -410,10 +424,14 @@ export const walletFlowMachine = setup({
 			{ transport: CheckoutTransport; attemptId: string; txId: string | null }
 		>(async ({ input, signal }) => {
 			if (input.txId === null) return;
-			await input.transport.reportTransaction(
-				{ attemptId: input.attemptId, txId: input.txId },
-				signal,
-			);
+			try {
+				await input.transport.reportTransaction(
+					{ attemptId: input.attemptId, txId: input.txId },
+					signal,
+				);
+			} catch {
+				return;
+			}
 		}),
 	},
 	guards: {
@@ -448,7 +466,6 @@ export const walletFlowMachine = setup({
 		phoneListReplacesPay: ({ context }) =>
 			context.handheld &&
 			!context.wallets.some((wallet) => wallet.via === "injected"),
-		soleInjected: ({ context }) => soleInjectedWallet(context.wallets) !== null,
 		knownWallet: ({ context, event }) =>
 			event.type === "CHOOSE_WALLET" &&
 			context.wallets.some((wallet) => wallet.id === event.walletId),
@@ -484,6 +501,7 @@ export const walletFlowMachine = setup({
 			);
 			const key = `${selection.network.id}/${selection.asset.symbol}`;
 			return {
+				customer: event.customer ?? context.customer,
 				network: selection.network,
 				asset: selection.asset,
 				client,
@@ -541,10 +559,6 @@ export const walletFlowMachine = setup({
 					? (context.wallets.find((wallet) => wallet.id === event.walletId) ??
 						null)
 					: null,
-		})),
-		chooseSoleWallet: assign(({ context }) => ({
-			path: "wallet" as const,
-			wallet: soleInjectedWallet(context.wallets),
 		})),
 		assignPairing: assign({
 			pairing: ({ context, event }) =>
@@ -622,6 +636,7 @@ export const walletFlowMachine = setup({
 	id: "walletFlow",
 	context: ({ input }) => ({
 		transport: input.transport,
+		customer: input.customer,
 		families: input.families,
 		createIdempotencyKey: input.createIdempotencyKey,
 		handheld: input.handheld,
@@ -707,6 +722,7 @@ export const walletFlowMachine = setup({
 								context.idempotencyKey,
 								"idempotency key",
 							),
+							customer: context.customer,
 						},
 					};
 				},
@@ -766,14 +782,7 @@ export const walletFlowMachine = setup({
 						target: "choosing_wallet",
 					},
 					on: {
-						PAY_WITH_WALLET: [
-							{
-								guard: "soleInjected",
-								target: "connecting",
-								actions: "chooseSoleWallet",
-							},
-							{ target: "discovering" },
-						],
+						PAY_WITH_WALLET: "discovering",
 						PAY_BY_SENDING: "#walletFlow.showing_instructions",
 						BACK: changeAsset,
 					},
@@ -835,10 +844,7 @@ export const walletFlowMachine = setup({
 					},
 					on: {
 						"wallet.pairing": { actions: "assignPairing" },
-						BACK: [
-							{ guard: "soleInjected", target: "choosing_method" },
-							{ target: "choosing_wallet" },
-						],
+						BACK: "choosing_wallet",
 					},
 				},
 			},
@@ -920,38 +926,49 @@ export const walletFlowMachine = setup({
 				onError: [
 					{
 						guard: ({ event }) =>
-							connectorErrorCode(event.error) === "outcome_unknown",
-						target: "submitted",
-					},
-					{
-						guard: ({ event }) =>
-							connectorErrorCode(event.error) === "user_rejected",
+							isWalletConnectorError(event.error) &&
+							event.error.code === "user_rejected",
 						target: "ready",
 						actions: note("transfer_declined"),
 					},
 					{
 						guard: ({ event }) =>
-							connectorErrorCode(event.error) === "insufficient_fee_funds",
+							isWalletConnectorError(event.error) &&
+							event.error.code === "insufficient_fee_funds",
 						target: "ready",
 						actions: note("insufficient_fee_funds"),
 					},
 					{
 						guard: ({ event }) =>
-							connectorErrorCode(event.error) === "insufficient_funds",
+							isWalletConnectorError(event.error) &&
+							event.error.code === "insufficient_funds",
 						target: "ready",
 						actions: note("insufficient_funds"),
 					},
 					{
-						guard: ({ event }) => {
-							const code = connectorErrorCode(event.error);
-							return (
-								code === "network_not_supported" ||
-								code === "network_switch_unavailable"
-							);
-						},
+						guard: ({ event }) =>
+							isWalletConnectorError(event.error) &&
+							(event.error.code === "network_not_supported" ||
+								event.error.code === "network_switch_unavailable"),
 						target: "switching_network",
+						actions: [
+							assign({
+								session: ({ context }) =>
+									context.session === null
+										? null
+										: { ...context.session, chainId: "" },
+							}),
+							note("switch_unavailable"),
+						],
 					},
-					{ target: "ready", actions: note("send_failed") },
+					{
+						guard: ({ event }) =>
+							isWalletConnectorError(event.error) &&
+							event.error.code === "wallet_unavailable",
+						target: "ready",
+						actions: note("send_failed"),
+					},
+					{ target: "submitted", actions: assign({ txId: null }) },
 				],
 			},
 			on: { ATTEMPT_VIEW: ownView },
@@ -1070,6 +1087,19 @@ export type WalletFlowSnapshot = Pick<
 	SnapshotFrom<typeof walletFlowMachine>,
 	"value" | "context"
 >;
+
+/** Disconnects the wallet session a flow holds, if any; never throws. */
+export async function disconnectWalletFlow(
+	snapshot: WalletFlowSnapshot,
+): Promise<void> {
+	const { session, client } = snapshot.context;
+	if (session === null || client === null) return;
+	try {
+		await client.connector.disconnect(session);
+	} catch {
+		return;
+	}
+}
 
 /** The flow's state as one flat name, whichever compound state holds it. */
 export function walletFlowState(snapshot: WalletFlowSnapshot): WalletFlowState {

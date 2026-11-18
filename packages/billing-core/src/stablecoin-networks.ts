@@ -35,7 +35,25 @@ const BASE_MARK: NetworkLogo = {
 	paths: [
 		{
 			fill: "#0000ff",
-			d: "M0 101.1c0-34.6 0-52 6.5-65.3A64 64 0 0 1 36 6.5C49.2 0 66.5 0 101 0H1179c34.6 0 52 0 65.3 6.5a64 64 0 0 1 29.3 29.4c6.5 13.3 6.5 30.6 6.5 65.2V1179c0 34.6 0 52-6.5 65.3a64 64 0 0 1-29.3 29.3c-13.4 6.5-30.7 6.5-65.3 6.5H101c-34.6 0-52 0-65.3-6.5a64 64 0 0 1-29.3-29.3C0 1230.8 0 1213.5 0 1178.9z",
+			d: "M256 0h768a256 256 0 0 1 256 256v768a256 256 0 0 1-256 256H256A256 256 0 0 1 0 1024V256A256 256 0 0 1 256 0z",
+		},
+	],
+};
+
+const SOLANA_MARK: NetworkLogo = {
+	viewBox: "0 -0.1 101 88.1",
+	paths: [
+		{
+			fill: "#9945ff",
+			d: "M100.48 69.38 83.81 86.8a3.87 3.87 0 0 1-2.84 1.2H1.94a1.94 1.94 0 0 1-1.42-3.27l16.68-17.42a3.87 3.87 0 0 1 2.83-1.2h79.03a1.94 1.94 0 0 1 1.42 3.27z",
+		},
+		{
+			fill: "#5497d5",
+			d: "M83.8 34.3a3.87 3.87 0 0 0-2.83-1.2H1.94a1.94 1.94 0 0 0-1.42 3.27l16.68 17.42a3.87 3.87 0 0 0 2.83 1.2h79.03a1.94 1.94 0 0 0 1.42-3.27z",
+		},
+		{
+			fill: "#19fb9b",
+			d: "M1.94 21.79h79.03a3.87 3.87 0 0 0 2.84-1.2L100.48 3.17A1.94 1.94 0 0 0 99.06-.1H20.03a3.87 3.87 0 0 0-2.83 1.2L.52 18.52a1.94 1.94 0 0 0 1.42 3.27z",
 		},
 	],
 };
@@ -162,7 +180,8 @@ export type StablecoinNetworkLogoId =
 	| "base-sepolia"
 	| "arbitrum-sepolia"
 	| "optimism-sepolia"
-	| "polygon-amoy";
+	| "polygon-amoy"
+	| "solana";
 
 /** Brand marks for each stablecoin network; testnets share their mainnet mark. */
 export const STABLECOIN_NETWORK_LOGOS: Record<
@@ -179,6 +198,7 @@ export const STABLECOIN_NETWORK_LOGOS: Record<
 	"arbitrum-sepolia": ARBITRUM_MARK,
 	"optimism-sepolia": OPTIMISM_MARK,
 	"polygon-amoy": POLYGON_MARK,
+	solana: SOLANA_MARK,
 };
 
 /** Token marks for each supported stablecoin. */
@@ -200,6 +220,37 @@ export function stablecoinAssetLogo(symbol: string): NetworkLogo | null {
 	return ASSET_LOGO_BY_SYMBOL.get(symbol) ?? null;
 }
 
+const NEUTRAL_BRAND_COLOR = "#71717A";
+
+const NETWORK_COLOR_BY_ID = new Map<string, string>([
+	["ethereum", "#627EEA"],
+	["base", "#0052FF"],
+	["arbitrum", "#28A0F0"],
+	["optimism", "#FF0420"],
+	["polygon", "#7B3FE4"],
+	["solana", "#9945FF"],
+	["ethereum-sepolia", "#627EEA"],
+	["base-sepolia", "#0052FF"],
+	["arbitrum-sepolia", "#28A0F0"],
+	["optimism-sepolia", "#FF0420"],
+	["polygon-amoy", "#7B3FE4"],
+]);
+
+const ASSET_COLOR_BY_SYMBOL = new Map<string, string>([
+	["USDC", "#2775CA"],
+	["USDT", "#26A17B"],
+]);
+
+/** Returns the brand colour for a stablecoin network id, or a neutral grey when unknown. */
+export function stablecoinNetworkColor(id: string): string {
+	return NETWORK_COLOR_BY_ID.get(id) ?? NEUTRAL_BRAND_COLOR;
+}
+
+/** Returns the brand colour for a stablecoin symbol, or a neutral grey when unknown. */
+export function stablecoinAssetColor(symbol: string): string {
+	return ASSET_COLOR_BY_SYMBOL.get(symbol) ?? NEUTRAL_BRAND_COLOR;
+}
+
 /** Download source for each brand mark. */
 export const STABLECOIN_LOGO_SOURCES: readonly {
 	mark: string;
@@ -214,6 +265,11 @@ export const STABLECOIN_LOGO_SOURCES: readonly {
 	{
 		mark: "base",
 		url: "https://raw.githubusercontent.com/base/brand-kit/main/logo/TheSquare/Digital/Base_square_blue.svg",
+		checked: "2026-11-18",
+	},
+	{
+		mark: "solana",
+		url: "https://solana.com/src/img/branding/solanaLogoMark.svg",
 		checked: "2026-11-18",
 	},
 	{

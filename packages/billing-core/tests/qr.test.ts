@@ -6,6 +6,7 @@ import {
 	isQrFinderModule,
 	type QrCode,
 	type QrErrorCorrection,
+	qrAlignmentCentres,
 	qrFinderRegions,
 } from "../src/qr";
 
@@ -167,5 +168,19 @@ describe("qrFinderRegions", () => {
 				expect(code.modules[region.y + 6]?.[region.x + offset]).toBe(true);
 			}
 		}
+	});
+});
+
+describe("qrAlignmentCentres", () => {
+	it("returns no centres for version 1", () => {
+		expect(qrAlignmentCentres(21)).toEqual([]);
+	});
+
+	it("returns the single centre for version 2", () => {
+		expect(qrAlignmentCentres(25)).toEqual([{ x: 18, y: 18 }]);
+	});
+
+	it("skips the finder corners for version 7", () => {
+		expect(qrAlignmentCentres(45)).toHaveLength(6);
 	});
 });

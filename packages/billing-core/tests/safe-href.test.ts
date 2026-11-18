@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { isSafeHref } from "../src/validation";
+import { isOpenableHref, isSafeHref } from "../src/validation";
 
 describe("isSafeHref", () => {
 	it.each([
@@ -30,5 +30,32 @@ describe("isSafeHref", () => {
 		"https://",
 	])("refuses %j", (href) => {
 		expect(isSafeHref(href)).toBe(false);
+	});
+});
+
+describe("isOpenableHref", () => {
+	it.each([
+		"https://wallet.example/pay",
+		"wc:abc@2?relay-protocol=irn",
+		"metamask://send/0x52bF",
+		"phantom://browse/x",
+	])("allows %s", (href) => {
+		expect(isOpenableHref(href)).toBe(true);
+	});
+
+	it.each([
+		"\u0001javascript:alert(1)",
+		"java\nscript:alert(1)",
+		"javascript:alert(1)",
+		"JavaScript:alert(1)",
+		"data:text/html,x",
+		"vbscript:msgbox",
+		"file:///etc/passwd",
+		" https://wallet.example",
+		"https://wallet.example\\x",
+		"/relative",
+		"",
+	])("rejects %j", (href) => {
+		expect(isOpenableHref(href)).toBe(false);
 	});
 });

@@ -44,7 +44,7 @@ function abortable(signal: AbortSignal): Promise<never> {
 
 function transport(overrides: Partial<CheckoutTransport> = {}) {
 	return {
-		paymentOptions: vi.fn(async () => OPTIONS),
+		paymentOptions: vi.fn(async () => ({ currency: "KES", options: OPTIONS })),
 		switchCurrency: vi.fn(async () => {}),
 		pay: vi.fn(async () => ({
 			nextAction: { type: "approve_on_phone" as const },
@@ -65,7 +65,7 @@ afterEach(() => {
 });
 
 describe("createCheckoutClient options", () => {
-	it("loads the payment options and takes the first currency", async () => {
+	it("loads the payment options and takes the session currency", async () => {
 		const fake = transport();
 		const client = createCheckoutClient({ transport: fake });
 		expect(client.getSnapshot()).toEqual({
@@ -99,13 +99,29 @@ describe("createCheckoutClient options", () => {
 
 	it("keeps an empty option list ready", async () => {
 		const client = createCheckoutClient({
-			transport: transport({ paymentOptions: vi.fn(async () => []) }),
+			transport: transport({
+				paymentOptions: vi.fn(async () => ({ currency: "USD", options: [] })),
+			}),
 		});
 		await vi.advanceTimersByTimeAsync(0);
 		expect(client.getSnapshot()).toMatchObject({
 			options: { status: "ready", value: [] },
-			currency: null,
+			currency: "USD",
 		});
+	});
+
+	it("stops polling through the function pollAttempt returns", async () => {
+		const attempt = vi.fn(
+			async (): Promise<StablecoinAttemptView | null> => ATTEMPT,
+		);
+		const fake = transport({ attempt });
+		const client = createCheckoutClient({ transport: fake });
+		const stop = client.pollAttempt();
+		await vi.advanceTimersByTimeAsync(0);
+		const calls = attempt.mock.calls.length;
+		stop();
+		await vi.advanceTimersByTimeAsync(60_000);
+		expect(attempt.mock.calls.length).toBe(calls);
 	});
 });
 

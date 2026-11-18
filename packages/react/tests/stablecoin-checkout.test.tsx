@@ -6,6 +6,7 @@ import {
 	type CheckoutTransport,
 	createCheckoutClient,
 	encodeQr,
+	fill,
 	HANDHELD_MEDIA_QUERY,
 	isQrFinderModule,
 	STABLECOIN_CHECKOUT_DEFAULTS as C,
@@ -85,6 +86,23 @@ function recordingTransport(transport: SimulatedTransport, order: string[]) {
 	return recorded;
 }
 
+function inCurrency(
+	transport: CheckoutTransport,
+	currency: string,
+): CheckoutTransport {
+	return {
+		paymentOptions: (signal) =>
+			transport
+				.paymentOptions(signal)
+				.then((result) => ({ ...result, currency })),
+		switchCurrency: (next, signal) => transport.switchCurrency(next, signal),
+		pay: (input, signal) => transport.pay(input, signal),
+		attempt: (signal) => transport.attempt(signal),
+		reportTransaction: (input, signal) =>
+			transport.reportTransaction(input, signal),
+	};
+}
+
 async function renderCheckout(
 	transport: CheckoutTransport,
 	props: Partial<CheckoutProps> = {},
@@ -152,7 +170,7 @@ function payButton(host: HTMLElement) {
 describe("Checkout method rows from a client", () => {
 	it("labels each row with its currency when the options span two currencies", async () => {
 		const host = await renderCheckout(
-			simulatedTransport({ options: TWO_CURRENCIES }),
+			inCurrency(simulatedTransport({ options: TWO_CURRENCIES }), "KES"),
 		);
 		const labels = [
 			...host.querySelectorAll(".senly-checkout__method-label"),
@@ -195,11 +213,12 @@ describe("Checkout method rows from a client", () => {
 		const order: string[] = [];
 		const onCurrencyChange = vi.fn();
 		const transport = simulatedTransport({ options: TWO_CURRENCIES });
-		const host = await renderCheckout(recordingTransport(transport, order), {
-			onCurrencyChange,
-		});
+		const host = await renderCheckout(
+			inCurrency(recordingTransport(transport, order), "KES"),
+			{ onCurrencyChange },
+		);
 		act(() => methodRadio(host, "Stablecoins (USD)").click());
-		await flush();
+		await flush(400);
 		expect(onCurrencyChange).toHaveBeenCalledWith("USD");
 		expect(methodRadio(host, "Stablecoins (USD)").checked).toBe(true);
 		expect(host.querySelector('input[autocomplete="tel"]')).toBeNull();
@@ -216,7 +235,9 @@ describe("Checkout method rows from a client", () => {
 		transport.gates.switchCurrency.failNext(
 			new Error("transaction_in_progress"),
 		);
-		const host = await renderCheckout(transport, { onCurrencyChange });
+		const host = await renderCheckout(inCurrency(transport, "KES"), {
+			onCurrencyChange,
+		});
 		act(() => methodRadio(host, "Stablecoins (USD)").click());
 		await flush();
 		expect(onCurrencyChange).not.toHaveBeenCalled();
@@ -270,13 +291,21 @@ describe("Checkout stablecoin wallet path", () => {
 		expect(document.activeElement).toBe(
 			host.querySelector(".senly-checkout__stablecoin-title"),
 		);
-		await press(host, "Pay with MetaMask");
+		await press(host, C.connectWalletLabel);
+		await flush(500);
+		expect(title(host)).toBe(C.connectWalletTitle);
+		expect(control(host, C.noWalletLinkLabel)).toBeTruthy();
+		await press(host, fill(C.installedWalletName, { wallet: "MetaMask" }));
 		await flush();
 		expect(title(host)).toBe(C.reviewTitle);
+		expect(host.querySelector(".senly-checkout__stablecoin-back")).toBeNull();
+		expect(
+			host.querySelector(".senly-checkout__stablecoin-account")?.textContent,
+		).toContain(C.disconnectLabel);
 		expect(host.textContent).toContain(
 			"The wallet shows a separate network fee, paid in ETH.",
 		);
-		await press(host, "Pay with MetaMask");
+		await press(host, "Pay 10.354213 USDC");
 		await flush();
 		expect(title(host)).toBe(C.sentTitle);
 		expect(connector.gates.send.calls).toHaveLength(1);
@@ -293,7 +322,11 @@ describe("Checkout stablecoin wallet path", () => {
 		expect(title(host)).toBe(C.confirmingTitle);
 		transport.update({ stage: "succeeded" });
 		await flush(3000);
-		expect(title(host)).toBe(C.paidTitle);
+		await flush(3000);
+		const success = host.querySelector(".senly-checkout__success")!;
+		expect(success).not.toBeNull();
+		expect(success.textContent).toContain("USDC on Base");
+		expect(success.textContent).toContain("0x0000…000001");
 		const explorer = control(host, "View on Basescan");
 		expect(explorer.tagName).toBe("A");
 		expect(explorer.getAttribute("href")).toBe(
@@ -307,11 +340,18 @@ describe("Checkout stablecoin wallet path", () => {
 		connector.gates.send.failNext(new WalletConnectorError("outcome_unknown"));
 		const host = await renderCheckout(transport, { wallets: [family] });
 		await press(host, C.continueLabel);
-		await press(host, "Pay with MetaMask");
+		await press(host, C.connectWalletLabel);
+		await flush(500);
+		await press(host, fill(C.installedWalletName, { wallet: "MetaMask" }));
 		await flush();
-		await press(host, "Pay with MetaMask");
-		await flush();
-		expect(title(host)).toBe(C.sentTitle);
+		await press(host, "Pay 10.354213 USDC");
+		await flush(300);
+		expect(title(host)).toBe(C.sentUnknownTitle);
+		expect(
+			host.querySelectorAll(
+				'.senly-checkout__progress-stop[data-state="done"]',
+			),
+		).toHaveLength(0);
 		const panel = host.querySelector(".senly-checkout__stablecoin")!;
 		expect(
 			panel.querySelector(".senly-checkout__stablecoin-primary"),
@@ -451,5 +491,67 @@ describe("Checkout stablecoin on a phone", () => {
 		expect(host.querySelector('svg[role="img"]')).toBeNull();
 		await press(host, C.payFromAnotherDeviceLabel);
 		expect(host.querySelector('svg[role="img"]')).not.toBeNull();
+	});
+});
+
+describe("Checkout stablecoin panel lifecycle", () => {
+	it("resumes the stablecoin panel when the server session is in its currency", async () => {
+		const host = await renderCheckout(
+			simulatedTransport({ options: TWO_CURRENCIES }),
+		);
+		expect(methodRadio(host, "Stablecoins (USD)").checked).toBe(true);
+		expect(title(host)).toBe(C.chooseAssetTitle);
+		expect(payButton(host)).toBeNull();
+	});
+
+	it("disconnects the wallet when Checkout unmounts", async () => {
+		const transport = simulatedTransport();
+		const connector = simulatedConnector({
+			wallets: [SIMULATED_INJECTED_WALLET],
+		});
+		const host = await renderCheckout(transport, {
+			wallets: [simulatedFamilyClient(connector)],
+		});
+		await press(host, C.continueLabel);
+		await press(host, C.connectWalletLabel);
+		await flush(500);
+		await press(host, fill(C.installedWalletName, { wallet: "MetaMask" }));
+		await flush();
+		expect(title(host)).toBe(C.reviewTitle);
+		act(() => root?.unmount());
+		root = null;
+		await flush();
+		expect(connector.gates.disconnect.calls).toHaveLength(1);
+	});
+
+	it("stops polling the attempt when the panel unmounts", async () => {
+		const transport = simulatedTransport();
+		await renderCheckout(transport);
+		await flush(10_000);
+		act(() => root?.unmount());
+		root = null;
+		const calls = transport.gates.attempt.calls.length;
+		await flush(30_000);
+		expect(transport.gates.attempt.calls).toHaveLength(calls);
+	});
+
+	it("focuses the transaction ID field and returns focus to its toggle after submit", async () => {
+		const transport = simulatedTransport({ networks: [POLYGON] });
+		const host = await renderCheckout(transport);
+		await press(host, C.continueLabel);
+		await press(host, C.transactionIdLabel);
+		const input = host.querySelector<HTMLInputElement>(
+			".senly-checkout__stablecoin-txid input",
+		);
+		expect(document.activeElement).toBe(input);
+		act(() => {
+			Object.getOwnPropertyDescriptor(
+				HTMLInputElement.prototype,
+				"value",
+			)?.set?.call(input, `0x${"2".repeat(64)}`);
+			input!.dispatchEvent(new Event("input", { bubbles: true }));
+		});
+		await press(host, C.transactionIdSubmitLabel);
+		expect(document.activeElement?.textContent).toBe(C.transactionIdLabel);
 	});
 });

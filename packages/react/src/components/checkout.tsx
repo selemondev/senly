@@ -6,6 +6,7 @@ import {
 	type CheckoutDiscountStatus,
 	type CheckoutClient,
 	type CheckoutClientSnapshot,
+	type CheckoutPayInput,
 	checkoutMethodLabel,
 	type CheckoutPaymentOption,
 	checkoutApproveText,
@@ -44,7 +45,7 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@senly/ui/select";
-import type { FormEvent, ReactNode } from "react";
+import type { CSSProperties, FormEvent, ReactNode } from "react";
 import {
 	useEffect,
 	useId,
@@ -60,7 +61,10 @@ import { useControllable } from "./internal/controllable";
 import { useMachineActor } from "./internal/machine-actor";
 import { DEFAULT_NETWORKS } from "./internal/mobile-money";
 import { LogoMark } from "./internal/stablecoin/logo";
-import { StablecoinPayment } from "./internal/stablecoin/stablecoin-payment";
+import {
+	StablecoinPayment,
+	type StablecoinReceipt,
+} from "./internal/stablecoin/stablecoin-payment";
 
 export { createCheckoutClient } from "@senly/billing-core";
 export type {
@@ -207,6 +211,46 @@ export type CheckoutProps = {
 	currencySwitchErrorMessage?: string;
 };
 
+function newIdempotencyKey(): string {
+	return globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`;
+}
+
+const METHOD_COLLAPSE_MS = 400;
+
+function MethodCollapse({
+	open,
+	children,
+}: {
+	open: boolean;
+	children: ReactNode;
+}) {
+	const [mounted, setMounted] = useState(open);
+	const [expanded, setExpanded] = useState(open);
+	useEffect(() => {
+		if (open) {
+			setMounted(true);
+			const frame = requestAnimationFrame(() => setExpanded(true));
+			return () => cancelAnimationFrame(frame);
+		}
+		setExpanded(false);
+		const timer = window.setTimeout(
+			() => setMounted(false),
+			METHOD_COLLAPSE_MS,
+		);
+		return () => window.clearTimeout(timer);
+	}, [open]);
+	if (!open && !mounted) return null;
+	return (
+		<div
+			className="senly-checkout__collapse"
+			data-open={expanded ? "" : undefined}
+			inert={!open}
+		>
+			<div className="senly-checkout__collapse-inner">{children}</div>
+		</div>
+	);
+}
+
 function CheckIcon() {
 	return (
 		<svg
@@ -219,7 +263,7 @@ function CheckIcon() {
 			aria-hidden="true"
 			focusable="false"
 		>
-			<path d="M3.75 8.25l2.75 2.75 5.75-6" />
+			<path d="M3.75 8.25l2.75 2.75 5.75-6" pathLength={1} />
 		</svg>
 	);
 }
@@ -628,6 +672,8 @@ export function Checkout({
 	const selectedNetwork = selectCheckoutOption(networks, networkId);
 	const [business, setBusiness] = useState(false);
 	const [paidWith, setPaidWith] = useState<ReactNode>(null);
+	const [stablecoinReceipt, setStablecoinReceipt] =
+		useState<StablecoinReceipt | null>(null);
 	const [errors, setErrors] = useState<CheckoutFieldErrors>(
 		NO_CHECKOUT_FIELD_ERRORS,
 	);
@@ -644,16 +690,60 @@ export function Checkout({
 	);
 	const [shownDiscount, setShownDiscount] = useState(discount);
 	const [shownError, setShownError] = useState(discountError);
+	const clientPay = useRef<{
+		key: string;
+		input: Omit<CheckoutPayInput, "idempotencyKey">;
+	} | null>(null);
+	const submitClientPay = (attempt: {
+		key: string;
+		input: Omit<CheckoutPayInput, "idempotencyKey">;
+	}) => {
+		if (!client) return;
+		sendFlow({ type: "HOST_PROCESSING" });
+		client.transport
+			.pay(
+				{ ...attempt.input, idempotencyKey: attempt.key },
+				new AbortController().signal,
+			)
+			.then(
+				() => undefined,
+				() => sendFlow({ type: "HOST_FAILED" }),
+			);
+	};
 	const [flowSnapshot, sendFlow] = useMachineActor(
 		checkoutFlowMachine,
 		(previous) => ({ status, request: previous?.context.request }),
 		(event) => {
 			if (event.type === "retry") {
+				if (client && clientPay.current) {
+					submitClientPay(clientPay.current);
+					return;
+				}
 				onRetry?.();
 				return;
 			}
-			onPay?.(event.request);
 			setPaidWith(selectedNetwork?.label ?? selectedMethod.label);
+			if (client && event.request.network) {
+				clientPay.current = {
+					key: newIdempotencyKey(),
+					input: {
+						selection: {
+							type: "mobile_money",
+							network: event.request.network,
+							channel: "prompt",
+							phone: event.request.phoneNumber,
+						},
+						customer: {
+							email: event.request.email,
+							firstName: event.request.firstName,
+							lastName: event.request.lastName,
+						},
+					},
+				};
+				submitClientPay(clientPay.current);
+				return;
+			}
+			onPay?.(event.request);
 		},
 	);
 	useLayoutEffect(() => {
@@ -817,7 +907,7 @@ export function Checkout({
 		});
 	}
 
-	function validateContact() {
+	function validateContact(): CheckoutPayInput["customer"] | null {
 		const next = validateCheckoutFields(
 			{
 				email: emailValue,
@@ -838,9 +928,14 @@ export function Checkout({
 			null,
 		);
 		setErrors(next);
-		if (!hasCheckoutFieldErrors(next)) return true;
+		if (!hasCheckoutFieldErrors(next))
+			return {
+				email: emailValue,
+				firstName: firstNameValue,
+				lastName: lastNameValue,
+			};
 		focusFirstError.current = true;
-		return false;
+		return null;
 	}
 
 	function chooseMethod(method: CheckoutPaymentMethod) {
@@ -1453,30 +1548,43 @@ export function Checkout({
 															</span>
 														) : null}
 													</label>
-													{open && method.kind === "stablecoin" && client ? (
-														<div className="senly-checkout__method-body">
-															<StablecoinPayment
-																client={client}
-																wallets={wallets}
-																validateContact={validateContact}
-																onLockChange={setStablecoinLocked}
-																onContinue={onContinue}
-																continueLabel={continueLabel}
-															/>
-														</div>
-													) : open ? (
-														<div className="senly-checkout__method-body">
-															{networkField}
-															{field("phone", phoneLabel, {
-																value: phone,
-																onChange: setPhone,
-																type: "tel",
-																inputMode: "tel",
-																autoComplete: "tel",
-																placeholder: phonePlaceholder,
-															})}
-														</div>
-													) : null}
+													{method.kind === "stablecoin" ? (
+														client ? (
+															<MethodCollapse open={open}>
+																<div className="senly-checkout__method-body">
+																	<StablecoinPayment
+																		client={client}
+																		wallets={wallets}
+																		customer={{
+																			email: emailValue,
+																			firstName: firstNameValue,
+																			lastName: lastNameValue,
+																		}}
+																		validateContact={validateContact}
+																		onLockChange={setStablecoinLocked}
+																		onPaid={(paid) => {
+																			setStablecoinReceipt(paid);
+																			sendFlow({ type: "HOST_SUCCEEDED" });
+																		}}
+																	/>
+																</div>
+															</MethodCollapse>
+														) : null
+													) : (
+														<MethodCollapse open={open}>
+															<div className="senly-checkout__method-body">
+																{networkField}
+																{field("phone", phoneLabel, {
+																	value: phone,
+																	onChange: setPhone,
+																	type: "tel",
+																	inputMode: "tel",
+																	autoComplete: "tel",
+																	placeholder: phonePlaceholder,
+																})}
+															</div>
+														</MethodCollapse>
+													)}
 												</div>
 											);
 										})}
@@ -1612,6 +1720,14 @@ export function Checkout({
 								className="senly-checkout__success"
 								aria-hidden={receipt ? undefined : true}
 								data-hidden={receipt ? undefined : ""}
+								data-tinted={stablecoinReceipt?.tint ? "" : undefined}
+								style={
+									stablecoinReceipt?.tint
+										? ({
+												"--senly-stablecoin-tint": stablecoinReceipt.tint,
+											} as CSSProperties)
+										: undefined
+								}
 								inert={!receipt}
 							>
 								<span className="senly-checkout__badge" aria-hidden="true">
@@ -1639,18 +1755,31 @@ export function Checkout({
 									<div className="senly-checkout__detail">
 										<dt>{CHECKOUT_DEFAULTS.paidWithLabel}</dt>
 										<dd>
-											{paymentMethodLabel ?? paidWith ?? selectedMethod.label}
+											{paymentMethodLabel ??
+												stablecoinReceipt?.paidWith ??
+												paidWith ??
+												selectedMethod.label}
 										</dd>
 									</div>
-									{reference ? (
+									{reference || stablecoinReceipt?.reference ? (
 										<div className="senly-checkout__detail">
 											<dt>{CHECKOUT_DEFAULTS.referenceLabel}</dt>
 											<dd className="senly-checkout__mono" translate="no">
-												{reference}
+												{reference ?? stablecoinReceipt?.reference}
 											</dd>
 										</div>
 									) : null}
 								</dl>
+								{stablecoinReceipt?.explorerHref ? (
+									<a
+										className="senly-checkout__success-link"
+										href={stablecoinReceipt.explorerHref}
+										target="_blank"
+										rel="noopener noreferrer"
+									>
+										{stablecoinReceipt.explorerLabel}
+									</a>
+								) : null}
 								<button
 									type="button"
 									className="senly-checkout__continue"
