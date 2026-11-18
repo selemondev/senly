@@ -1,5 +1,8 @@
 // @vitest-environment happy-dom
-import { defaultPrepaidCreditsLabels } from "@senly/billing-core";
+import {
+	DEFAULT_NETWORKS,
+	defaultPrepaidCreditsLabels,
+} from "@senly/billing-core";
 import { Activity, act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -74,17 +77,18 @@ describe("PrepaidCredits phone rule", () => {
 		expect(onTopUp).not.toHaveBeenCalled();
 	});
 
-	it("tops up on Airtel Money with the trimmed number as typed", () => {
+	it("tops up on T-Kash with the trimmed number as typed", () => {
 		const onTopUp = vi.fn();
 		const { submit } = renderPrepaid({
-			defaultNetwork: "airtel-money",
+			networks: [...DEFAULT_NETWORKS, { id: "t-kash", label: "T-Kash" }],
+			defaultNetwork: "t-kash",
 			defaultPhoneNumber: " 0712 345 678 ",
 			onTopUp,
 		});
 		submit();
 		expect(onTopUp).toHaveBeenCalledWith({
 			amount: 1000,
-			network: "airtel-money",
+			network: "t-kash",
 			phoneNumber: "0712 345 678",
 		});
 	});

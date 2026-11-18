@@ -1,5 +1,4 @@
 import {
-	AIRTEL_MONEY_LOGO,
 	DEFAULT_NETWORKS as NETWORK_OPTIONS,
 	type DefaultNetworkId,
 	MPESA_LOGO,
@@ -32,13 +31,10 @@ function logoComponent(logo: NetworkLogo): FunctionalComponent<SVGAttributes> {
 
 export const MpesaLogo = logoComponent(MPESA_LOGO);
 
-export const AirtelMoneyLogo = logoComponent(AIRTEL_MONEY_LOGO);
-
 export const NETWORK_LOGO_COMPONENTS: Record<
 	DefaultNetworkId,
 	FunctionalComponent<SVGAttributes>
 > = {
-	"airtel-money": AirtelMoneyLogo,
 	mpesa: MpesaLogo,
 };
 

@@ -1,4 +1,5 @@
 import {
+	DEFAULT_NETWORKS,
 	defaultPrepaidCreditsLabels as labels,
 	fill,
 	PREPAID_RECEIPT_DELAY_MS,
@@ -134,15 +135,16 @@ describe("PrepaidCredits", () => {
 		expect(wrapper.emitted("top-up")).toBeUndefined();
 	});
 
-	it("emits top-up on Airtel Money with the trimmed number as typed", async () => {
+	it("emits top-up on T-Kash with the trimmed number as typed", async () => {
 		const wrapper = render({
+			networks: [...DEFAULT_NETWORKS, { id: "t-kash", label: "T-Kash" }],
 			defaultAmount: 1000,
 			defaultPhoneNumber: " 0712 345 678 ",
-			defaultNetwork: "airtel-money",
+			defaultNetwork: "t-kash",
 		});
 		await wrapper.find("form").trigger("submit");
 		expect(wrapper.emitted("top-up")).toEqual([
-			[{ amount: 1000, network: "airtel-money", phoneNumber: "0712 345 678" }],
+			[{ amount: 1000, network: "t-kash", phoneNumber: "0712 345 678" }],
 		]);
 	});
 

@@ -1,4 +1,5 @@
 import {
+	DEFAULT_NETWORKS,
 	defaultPrepaidCreditsLabels,
 	PREPAID_RECEIPT_DELAY_MS,
 } from "@senly/billing-core";
@@ -22,6 +23,8 @@ const base = {
 	format: { style: "currency", currency: "KES", maximumFractionDigits: 0 },
 	locales: "en-KE",
 } satisfies PrepaidCreditsProps;
+
+const networks = [...DEFAULT_NETWORKS, { id: "t-kash", label: "T-Kash" }];
 
 async function expectParity(
 	props: PrepaidCreditsProps & Omit<ReactPrepaidCreditsProps, "className">,
@@ -64,7 +67,7 @@ describe("PrepaidCredits parity with @senly/react", () => {
 					id: "3",
 					date: "8 Oct",
 					amount: 2500,
-					network: "airtel-money",
+					network: "t-kash",
 					status: "failed",
 				},
 			],
@@ -211,19 +214,20 @@ describe("PrepaidCredits behaviour", () => {
 		expect(onTopUp).not.toHaveBeenCalled();
 	});
 
-	it("tops up on Airtel Money with the trimmed number as typed", async () => {
+	it("tops up on T-Kash with the trimmed number as typed", async () => {
 		const onTopUp = vi.fn();
 		render(PrepaidCredits, {
 			...base,
+			networks,
 			defaultAmount: 1000,
-			defaultNetwork: "airtel-money",
+			defaultNetwork: "t-kash",
 			phoneNumber: " 0712 345 678 ",
 			onTopUp,
 		});
 		await fireEvent.click(submitButton());
 		expect(onTopUp).toHaveBeenCalledWith({
 			amount: 1000,
-			network: "airtel-money",
+			network: "t-kash",
 			phoneNumber: "0712 345 678",
 		});
 	});
@@ -249,6 +253,7 @@ describe("PrepaidCredits behaviour", () => {
 		const onTopUp = vi.fn();
 		render(PrepaidCredits, {
 			...base,
+			networks,
 			phoneNumber: "0712345678",
 			onNetworkChange,
 			onTopUp,
@@ -256,14 +261,14 @@ describe("PrepaidCredits behaviour", () => {
 		const trigger = screen.getByRole("combobox", { name: "Network" });
 		await userEvent.click(trigger);
 		await userEvent.click(
-			await screen.findByRole("option", { name: "M-Pesa" }),
+			await screen.findByRole("option", { name: "T-Kash" }),
 		);
-		expect(onNetworkChange).toHaveBeenCalledWith("mpesa");
-		expect(trigger.textContent).toBe("M-Pesa");
+		expect(onNetworkChange).toHaveBeenCalledWith("t-kash");
+		expect(trigger.textContent).toBe("T-Kash");
 
 		await fireEvent.click(submitButton());
 		expect(onTopUp).toHaveBeenCalledWith(
-			expect.objectContaining({ network: "mpesa" }),
+			expect.objectContaining({ network: "t-kash" }),
 		);
 	});
 
@@ -295,8 +300,9 @@ describe("PrepaidCredits behaviour", () => {
 		const onDone = vi.fn();
 		const { rerender } = render(PrepaidCredits, {
 			...base,
+			networks,
 			defaultAmount: 1000,
-			defaultNetwork: "airtel-money",
+			defaultNetwork: "t-kash",
 			phoneNumber: "0712345678",
 			onDone,
 		});
@@ -316,7 +322,7 @@ describe("PrepaidCredits behaviour", () => {
 		expect(details).toEqual(["Amount added", "New balance", "Paid with"]);
 		expect(
 			document.querySelector(".senly-prepaid-credits__details")?.textContent,
-		).toContain("Airtel Money");
+		).toContain("T-Kash");
 		await fireEvent.click(screen.getByRole("button", { name: "Done" }));
 		expect(onDone).toHaveBeenCalledTimes(1);
 
@@ -362,11 +368,12 @@ describe("PrepaidCredits controlled and uncontrolled pairs", () => {
 	it("starts the network from defaultNetwork and follows the host's network", async () => {
 		const { rerender } = render(PrepaidCredits, {
 			...base,
+			networks,
 			defaultNetwork: "mpesa",
 		});
 		const trigger = screen.getByRole("combobox", { name: "Network" });
 		expect(trigger.textContent).toBe("M-Pesa");
-		await rerender({ network: "airtel-money" });
-		expect(trigger.textContent).toBe("Airtel Money");
+		await rerender({ network: "t-kash" });
+		expect(trigger.textContent).toBe("T-Kash");
 	});
 });

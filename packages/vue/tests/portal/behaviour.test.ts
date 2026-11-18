@@ -273,7 +273,7 @@ const basePortal = {
 	},
 	paymentMethods: [
 		{ id: "pm_1", label: "M-Pesa", isDefault: true },
-		{ id: "pm_2", label: "Airtel Money" },
+		{ id: "pm_2", label: "T-Kash" },
 	],
 	plans,
 	invoices,

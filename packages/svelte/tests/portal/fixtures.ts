@@ -93,7 +93,7 @@ export const invoices = [
 
 export const paymentMethods = [
 	{ id: "pm_1", label: "M-Pesa", detail: "+254 •••• 678", isDefault: true },
-	{ id: "pm_2", network: { label: "Airtel Money" }, detail: "+254 •••• 111" },
+	{ id: "pm_2", network: { label: "T-Kash" }, detail: "+254 •••• 111" },
 ] satisfies NonNullable<CustomerPortalProps["paymentMethods"]>;
 
 export const fullProps = {

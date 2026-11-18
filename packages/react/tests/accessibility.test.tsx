@@ -278,7 +278,7 @@ const portalData = {
 			detail: "+254 7•• ••• 123",
 			isDefault: true,
 		},
-		{ id: "pm_2", label: "Airtel Money", detail: "+254 7•• ••• 456" },
+		{ id: "pm_2", label: "T-Kash", detail: "+254 7•• ••• 456" },
 	],
 	invoices: [
 		{

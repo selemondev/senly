@@ -1,10 +1,9 @@
 import { DEFAULT_NETWORKS as NETWORK_OPTIONS } from "@senly/billing-core";
 
 import type { CheckoutNetwork } from "../checkout";
-import { AirtelMoneyLogo, MpesaLogo } from "../network-logos";
+import { MpesaLogo } from "../network-logos";
 
 const LOGOS = {
-	"airtel-money": <AirtelMoneyLogo />,
 	mpesa: <MpesaLogo />,
 };
 

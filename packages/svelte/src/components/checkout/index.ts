@@ -1,4 +1,3 @@
-export { default as AirtelMoneyLogo } from "./AirtelMoneyLogo.svelte";
 export { default as Checkout } from "./Checkout.svelte";
 export { DEFAULT_NETWORKS } from "./DefaultNetworks.svelte";
 export { default as MpesaLogo } from "./MpesaLogo.svelte";

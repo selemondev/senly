@@ -1,9 +1,5 @@
 export { default as Checkout } from "./Checkout.vue";
-export {
-	AirtelMoneyLogo,
-	MpesaLogo,
-	NETWORK_LOGO_COMPONENTS,
-} from "./NetworkLogos";
+export { MpesaLogo, NETWORK_LOGO_COMPONENTS } from "./NetworkLogos";
 export { default as PrepaidCredits } from "./PrepaidCredits.vue";
 export type {
 	CheckoutDiscount,

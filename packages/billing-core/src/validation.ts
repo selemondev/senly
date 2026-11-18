@@ -40,7 +40,6 @@ export function validateKenyanPhone(
 }
 
 const MPESA_NETWORK: DefaultNetworkId = "mpesa";
-const AIRTEL_NETWORK: DefaultNetworkId = "airtel-money";
 
 export function validateMobileMoneyPhone(
 	value: string,
@@ -51,8 +50,6 @@ export function validateMobileMoneyPhone(
 ): string | null {
 	if (network === MPESA_NETWORK)
 		return validateKenyanPhone(value, requiredMessage, kenyanPhoneMessage);
-	if (network === AIRTEL_NETWORK)
-		return validateKenyanPhone(value, requiredMessage, invalidMessage);
 	return validatePhone(value, requiredMessage, invalidMessage);
 }
 
