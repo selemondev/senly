@@ -2,12 +2,6 @@
 	"name": "senly-telemetry",
 	"main": "./src/index.ts",
 	"compatibility_date": "2026-10-12",
-	"routes": [
-		{
-			"pattern": "telemetry.senly.app",
-			"custom_domain": true,
-		},
-	],
 	"d1_databases": [
 		{
 			"binding": "DB",

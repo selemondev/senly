@@ -1,8 +1,6 @@
 name: Deploy Studio UI
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -15,7 +13,7 @@ concurrency:
 
 jobs:
   deploy:
-    name: Deploy studio.senly.app
+    name: Deploy Studio UI
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
