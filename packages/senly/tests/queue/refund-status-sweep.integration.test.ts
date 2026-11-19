@@ -6,7 +6,7 @@ import {
 	PaymentProviders,
 	RefundStatus,
 } from "@senly/shared";
-import { QueueEvents } from "bullmq";
+import { QueueEvents, Worker } from "bullmq";
 import {
 	afterAll,
 	afterEach,
@@ -169,6 +169,105 @@ describe.skipIf(skip !== null)(
 					provider: PaymentProviders.DARAJA,
 					provider_account_id: expect.any(String),
 				},
+			});
+		});
+
+		test("queues a lost receipt lookup again for a refund that waits for its payment receipt", async () => {
+			const refundId = await staleProcessingRefund({
+				awaiting_receipt: true,
+				receipt_lookup_attempts: 2,
+			});
+
+			const result = await runSweep();
+			const job = await queues.payment.getJob(
+				`refund-init-${refundId}-receipt-2`,
+			);
+
+			expect(result).toMatchObject({ receiptRequeued: 1, reenqueued: 0 });
+			expect(job?.data).toEqual({
+				type: "refund_initiation",
+				data: {
+					refund_id: refundId,
+					provider: PaymentProviders.DARAJA,
+					provider_account_id: expect.any(String),
+				},
+			});
+		});
+
+		test("leaves a waiting receipt lookup that is still queued untouched", async () => {
+			const refundId = await staleProcessingRefund({
+				awaiting_receipt: true,
+				receipt_lookup_attempts: 1,
+			});
+			const jobId = `refund-init-${refundId}-receipt-1`;
+			await queues.payment.add(
+				"refund:initiate:DARAJA",
+				{
+					type: "refund_initiation",
+					data: {
+						refund_id: refundId,
+						provider: PaymentProviders.DARAJA,
+						provider_account_id: "600000",
+					},
+				},
+				{ jobId, delay: 15 * 60_000 },
+			);
+
+			await runSweep();
+
+			expect(await queues.payment.getJobState(jobId)).toBe("delayed");
+			expect(
+				(await queues.payment.getJobs(["waiting", "delayed"])).filter(
+					(job) => job.data?.data?.refund_id === refundId,
+				),
+			).toHaveLength(1);
+		});
+
+		test("replaces a receipt lookup that failed during an outage", async () => {
+			const refundId = await staleProcessingRefund({
+				awaiting_receipt: true,
+				receipt_lookup_attempts: 1,
+			});
+			const jobId = `refund-init-${refundId}-receipt-1`;
+			await queues.payment.drain(true);
+			await queues.payment.add(
+				"refund:initiate:DARAJA",
+				{
+					type: "refund_initiation",
+					data: {
+						refund_id: refundId,
+						provider: PaymentProviders.DARAJA,
+						provider_account_id: "600000",
+					},
+				},
+				{ jobId, attempts: 1 },
+			);
+			const outage = new Worker(queues.payment.name, undefined, {
+				connection: redis.connection,
+				prefix: queues.payment.opts.prefix,
+			});
+			try {
+				const token = randomUUID();
+				const claimed = await outage.getNextJob(token);
+				await claimed!.moveToFailed(new Error("database down"), token, false);
+			} finally {
+				await outage.close();
+			}
+			const failed = await queues.payment.getJob(jobId);
+
+			const result = await runSweep();
+			const replaced = await queues.payment.getJob(jobId);
+
+			expect({
+				before: failed?.failedReason,
+				swept: result,
+				after: replaced?.failedReason ?? null,
+				newer: (replaced?.timestamp ?? 0) > (failed?.timestamp ?? 0),
+			}).toEqual({
+				before: "database down",
+				swept: expect.objectContaining({ receiptRequeued: 1 }),
+				after: null,
+				newer: true,
 			});
 		});
 
