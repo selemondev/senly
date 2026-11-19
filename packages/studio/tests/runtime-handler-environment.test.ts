@@ -4,6 +4,7 @@ import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { createStudioHandler } from "../src/runtime";
+import { StudioEnvironmentError } from "../src/server/handshake";
 
 afterEach(() => {
 	vi.unstubAllEnvs();
@@ -52,20 +53,37 @@ const handshakeOf = async (readOnlyOption?: boolean) => {
 };
 
 describe("createStudioHandler", () => {
-	it("serves a read-only production Studio when the process runs with NODE_ENV=production and no readOnly option", async () => {
-		vi.stubEnv("NODE_ENV", "production");
-		expect(await handshakeOf()).toMatchObject({
-			environment: "production",
-			readOnly: true,
-		});
-	});
+	it("refuses to create a handler unless NODE_ENV is development or dev", () => {
+		const refusals = ["production", "test", "staging", undefined].map(
+			(nodeEnv) => {
+				vi.stubEnv("NODE_ENV", nodeEnv);
+				try {
+					createStudioHandler({
+						instance: {
+							options: {
+								appName: "runtime-env",
+								version: "2026-08-27",
+								database: {},
+							},
+							handler: () => {},
+						},
+						token: "runtime-token-0123456789",
+					});
+					return "created";
+				} catch (error) {
+					return error instanceof StudioEnvironmentError
+						? error.message
+						: "other";
+				}
+			},
+		);
 
-	it("serves a read-only production Studio when NODE_ENV is unset", async () => {
-		vi.stubEnv("NODE_ENV", undefined);
-		expect(await handshakeOf()).toMatchObject({
-			environment: "production",
-			readOnly: true,
-		});
+		expect(refusals).toEqual([
+			"Senly Studio runs only in development. NODE_ENV is 'production'; set NODE_ENV=development to start Studio.",
+			"Senly Studio runs only in development. NODE_ENV is 'test'; set NODE_ENV=development to start Studio.",
+			"Senly Studio runs only in development. NODE_ENV is 'staging'; set NODE_ENV=development to start Studio.",
+			"Senly Studio runs only in development. NODE_ENV is unset; set NODE_ENV=development to start Studio.",
+		]);
 	});
 
 	it("serves a writable development Studio when NODE_ENV=development", async () => {
@@ -81,14 +99,6 @@ describe("createStudioHandler", () => {
 		vi.stubEnv("NODE_ENV", "development");
 		expect(await handshakeOf(true)).toMatchObject({
 			environment: "development",
-			readOnly: true,
-		});
-	});
-
-	it("keeps a production Studio read-only when readOnly is false", async () => {
-		vi.stubEnv("NODE_ENV", "production");
-		expect(await handshakeOf(false)).toMatchObject({
-			environment: "production",
 			readOnly: true,
 		});
 	});

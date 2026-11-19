@@ -45,7 +45,11 @@ export const buildHandshake = (input: {
 	};
 };
 
-export const resolveReadOnly = (input: {
-	flag: boolean;
-	environment: StudioEnvironment | "unknown";
-}): boolean => input.flag || input.environment !== "development";
+export class StudioEnvironmentError extends Error {}
+
+export const refuseOutsideDevelopment = (nodeEnv: string | undefined): void => {
+	if (resolveEnvironment(nodeEnv) === "development") return;
+	throw new StudioEnvironmentError(
+		`Senly Studio runs only in development. NODE_ENV is ${nodeEnv === undefined ? "unset" : `'${nodeEnv}'`}; set NODE_ENV=development to start Studio.`,
+	);
+};

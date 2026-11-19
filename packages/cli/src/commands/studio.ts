@@ -159,6 +159,7 @@ export default defineCommand({
 		"npx @senly/cli studio --config src/billing.ts",
 	],
 	notes: [
+		"Studio runs only when NODE_ENV is development or dev. Any other value, or none, stops it at start.",
 		"Studio runs until it is stopped with Ctrl-C. Its output goes to stderr.",
 	],
 	context: ["billing-file"],

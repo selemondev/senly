@@ -113,6 +113,6 @@ document, and `--help --json`, which prints its arguments, options and result.
 
 <!-- commands:end -->
 
-- `bunx @senly/studio ./src/billing.ts` opens Studio to inspect the data.
+- `NODE_ENV=development bunx @senly/studio ./src/billing.ts` opens Studio to inspect the data. Studio refuses to start with any other `NODE_ENV`.
 
 Docs: https://senly.dev/docs

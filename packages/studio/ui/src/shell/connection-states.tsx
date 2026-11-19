@@ -10,7 +10,7 @@ import {
 	RECONNECT_INSTRUCTION,
 	UNEXPLAINED_FAILURE_COPY,
 } from "../lib/domain-errors";
-import { DEV_INSTALLERS } from "../lib/package-manager";
+import { DEV_INSTALLERS, STUDIO_RUNNERS } from "../lib/package-manager";
 import { useConnectionCheck } from "./use-connection-check";
 
 export const STUDIO_ARGS = "@senly/studio ./src/billing.ts";
@@ -67,7 +67,7 @@ export const NotPairedState = () => {
 		<div className="studio-state">
 			<h1 className="studio-state__title">Pair with a local connector</h1>
 			<p className="studio-state__body">{RECONNECT_INSTRUCTION}</p>
-			<CommandHint args={STUDIO_ARGS} />
+			<CommandHint args={STUDIO_ARGS} prefixes={STUDIO_RUNNERS} />
 			<p className="studio-state__hint">
 				The pairing token never leaves this machine and changes on every
 				connector run.
@@ -119,7 +119,7 @@ export const ConnectorErrorState = ({
 			<div className="studio-state">
 				<h1 className="studio-state__title">{heading}</h1>
 				<p className="studio-state__body">{copy.body}</p>
-				<CommandHint args={STUDIO_ARGS} />
+				<CommandHint args={STUDIO_ARGS} prefixes={STUDIO_RUNNERS} />
 				<p className="studio-state__hint">
 					If the connector is running, allow local network access when Chrome
 					asks, then retry.

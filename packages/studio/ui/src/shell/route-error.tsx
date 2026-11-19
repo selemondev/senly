@@ -5,6 +5,7 @@ import type { ReactElement } from "react";
 
 import { CommandHint } from "../components/command-hint";
 import { CONNECTOR_COPY } from "../lib/domain-errors";
+import { STUDIO_RUNNERS } from "../lib/package-manager";
 import { failedImport } from "../lib/route-chunks";
 import { ConnectionContext } from "./connection";
 import { STUDIO_ARGS } from "./connection-states";
@@ -79,7 +80,7 @@ const ChunkError = ({ failure }: { failure: string }): ReactElement | null => {
 					{CONNECTOR_COPY.unreachable.title}
 				</h1>
 				<p className="studio-state__body">{CONNECTOR_COPY.unreachable.body}</p>
-				<CommandHint args={STUDIO_ARGS} />
+				<CommandHint args={STUDIO_ARGS} prefixes={STUDIO_RUNNERS} />
 			</div>
 		);
 	}

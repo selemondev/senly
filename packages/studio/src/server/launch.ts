@@ -1,7 +1,7 @@
 import { CONNECTOR_VERSION } from "../version";
 import { buildHandshake, startStudioConnector } from "./connector";
 import type { HandshakeInfo } from "./connector";
-import { resolveEnvironment, resolveReadOnly } from "./handshake";
+import { refuseOutsideDevelopment } from "./handshake";
 import { resolveInstance } from "./instance";
 import { createRpcJournal } from "./journal";
 import {
@@ -116,6 +116,7 @@ export const launchStudio = async (input: {
 	openBrowser(url: string): Promise<void>;
 	recordLaunch?(record: StudioLaunchRecord): Promise<void>;
 }): Promise<StudioSession> => {
+	refuseOutsideDevelopment(input.env.NODE_ENV);
 	process.env.SENLY_STUDIO = "1";
 	const resolved = await resolveInstance({
 		cwd: input.cwd,
@@ -128,11 +129,7 @@ export const launchStudio = async (input: {
 	const port = await input.pickPort(input.flags.port, host);
 	const token = generatePairingToken();
 	const apiVersion = resolveApiVersion(instance);
-	const environment = resolveEnvironment(input.env.NODE_ENV);
-	const readOnly = resolveReadOnly({
-		flag: input.flags.readOnly,
-		environment,
-	});
+	const readOnly = input.flags.readOnly;
 	const handshake = buildHandshake({
 		connectorVersion: CONNECTOR_VERSION,
 		apiVersion,
