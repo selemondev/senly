@@ -2,8 +2,6 @@ import { TEST_CLOCK_OUTCOMES } from "@senly/errors";
 import { EventsEnum, WebhookEndpointDisabledReason } from "@senly/shared";
 import * as z from "zod";
 
-import type { EventDataMap } from "@/core/db/adapters/internal/adapter-event-types";
-
 import { auditLogResponseSchema } from "../audit-log.schema";
 import { CheckoutSessionResponseSchema } from "../checkout-session.schema";
 import { EventResponseSchema } from "../event.schema";
@@ -144,4 +142,4 @@ export const billingEventDataSchemas = {
 	[EventsEnum.TEST_CLOCK_READY]: testClockDataSchema,
 	[EventsEnum.TEST_CLOCK_FAILED]: testClockDataSchema,
 	[EventsEnum.TEST_CLOCK_DELETED]: deletedStub("test_clock"),
-} satisfies { [K in EventsEnum]?: z.ZodType<EventDataMap[K]> };
+} satisfies { [K in EventsEnum]?: z.ZodType };

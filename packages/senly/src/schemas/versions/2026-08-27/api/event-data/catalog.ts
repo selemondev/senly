@@ -1,8 +1,6 @@
 import { EventsEnum } from "@senly/shared";
 import * as z from "zod";
 
-import type { EventDataMap } from "@/core/db/adapters/internal/adapter-event-types";
-
 import { benefitFulfillmentResponseSchema } from "../benefit-fulfillment.schema";
 import {
 	benefitGrantResponseSchema,
@@ -188,4 +186,4 @@ export const catalogEventDataSchemas = {
 		period_start: z.number(),
 		blocked: z.boolean(),
 	}),
-} satisfies { [K in EventsEnum]?: z.ZodType<EventDataMap[K]> };
+} satisfies { [K in EventsEnum]?: z.ZodType };
