@@ -174,6 +174,8 @@ export const invoiceResponseSchema = z.object({
 	customer_phone: z.string().nullable(),
 	lines: z.array(invoiceItemResponseSchema),
 	period: InvoicePeriodSchema,
+	period_start: z.number().int().nullable(),
+	period_end: z.number().int().nullable(),
 	due_date: z.number().nullable(),
 	collection_method: CollectionMethodSchema,
 	billing_reason: InvoiceBillingReasonSchema.nullable(),

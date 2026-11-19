@@ -14597,6 +14597,30 @@
 								],
 								"type": "object"
 							},
+							"period_end": {
+								"anyOf": [
+									{
+										"maximum": 9007199254740991,
+										"minimum": -9007199254740991,
+										"type": "integer"
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"period_start": {
+								"anyOf": [
+									{
+										"maximum": 9007199254740991,
+										"minimum": -9007199254740991,
+										"type": "integer"
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
 							"status": {
 								"enum": [
 									"DRAFT",
@@ -14700,6 +14724,8 @@
 							"customer_phone",
 							"lines",
 							"period",
+							"period_start",
+							"period_end",
 							"due_date",
 							"collection_method",
 							"billing_reason",
@@ -15300,6 +15326,30 @@
 								],
 								"type": "object"
 							},
+							"period_end": {
+								"anyOf": [
+									{
+										"maximum": 9007199254740991,
+										"minimum": -9007199254740991,
+										"type": "integer"
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"period_start": {
+								"anyOf": [
+									{
+										"maximum": 9007199254740991,
+										"minimum": -9007199254740991,
+										"type": "integer"
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
 							"status": {
 								"enum": [
 									"DRAFT",
@@ -15403,6 +15453,8 @@
 							"customer_phone",
 							"lines",
 							"period",
+							"period_start",
+							"period_end",
 							"due_date",
 							"collection_method",
 							"billing_reason",
@@ -17723,6 +17775,30 @@
 								],
 								"type": "object"
 							},
+							"period_end": {
+								"anyOf": [
+									{
+										"maximum": 9007199254740991,
+										"minimum": -9007199254740991,
+										"type": "integer"
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"period_start": {
+								"anyOf": [
+									{
+										"maximum": 9007199254740991,
+										"minimum": -9007199254740991,
+										"type": "integer"
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
 							"status": {
 								"enum": [
 									"DRAFT",
@@ -17826,6 +17902,8 @@
 							"customer_phone",
 							"lines",
 							"period",
+							"period_start",
+							"period_end",
 							"due_date",
 							"collection_method",
 							"billing_reason",
@@ -18283,6 +18361,30 @@
 								],
 								"type": "object"
 							},
+							"period_end": {
+								"anyOf": [
+									{
+										"maximum": 9007199254740991,
+										"minimum": -9007199254740991,
+										"type": "integer"
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"period_start": {
+								"anyOf": [
+									{
+										"maximum": 9007199254740991,
+										"minimum": -9007199254740991,
+										"type": "integer"
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
 							"status": {
 								"enum": [
 									"DRAFT",
@@ -18386,6 +18488,8 @@
 							"customer_phone",
 							"lines",
 							"period",
+							"period_start",
+							"period_end",
 							"due_date",
 							"collection_method",
 							"billing_reason",
@@ -18812,6 +18916,30 @@
 								],
 								"type": "object"
 							},
+							"period_end": {
+								"anyOf": [
+									{
+										"maximum": 9007199254740991,
+										"minimum": -9007199254740991,
+										"type": "integer"
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"period_start": {
+								"anyOf": [
+									{
+										"maximum": 9007199254740991,
+										"minimum": -9007199254740991,
+										"type": "integer"
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
 							"status": {
 								"enum": [
 									"DRAFT",
@@ -18915,6 +19043,8 @@
 							"customer_phone",
 							"lines",
 							"period",
+							"period_start",
+							"period_end",
 							"due_date",
 							"collection_method",
 							"billing_reason",
@@ -19341,6 +19471,30 @@
 								],
 								"type": "object"
 							},
+							"period_end": {
+								"anyOf": [
+									{
+										"maximum": 9007199254740991,
+										"minimum": -9007199254740991,
+										"type": "integer"
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"period_start": {
+								"anyOf": [
+									{
+										"maximum": 9007199254740991,
+										"minimum": -9007199254740991,
+										"type": "integer"
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
 							"status": {
 								"enum": [
 									"DRAFT",
@@ -19444,6 +19598,8 @@
 							"customer_phone",
 							"lines",
 							"period",
+							"period_start",
+							"period_end",
 							"due_date",
 							"collection_method",
 							"billing_reason",
@@ -19886,6 +20042,30 @@
 								],
 								"type": "object"
 							},
+							"period_end": {
+								"anyOf": [
+									{
+										"maximum": 9007199254740991,
+										"minimum": -9007199254740991,
+										"type": "integer"
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"period_start": {
+								"anyOf": [
+									{
+										"maximum": 9007199254740991,
+										"minimum": -9007199254740991,
+										"type": "integer"
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
 							"status": {
 								"enum": [
 									"DRAFT",
@@ -19989,6 +20169,8 @@
 							"customer_phone",
 							"lines",
 							"period",
+							"period_start",
+							"period_end",
 							"due_date",
 							"collection_method",
 							"billing_reason",
@@ -20422,6 +20604,30 @@
 								],
 								"type": "object"
 							},
+							"period_end": {
+								"anyOf": [
+									{
+										"maximum": 9007199254740991,
+										"minimum": -9007199254740991,
+										"type": "integer"
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"period_start": {
+								"anyOf": [
+									{
+										"maximum": 9007199254740991,
+										"minimum": -9007199254740991,
+										"type": "integer"
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
 							"status": {
 								"enum": [
 									"DRAFT",
@@ -20525,6 +20731,8 @@
 							"customer_phone",
 							"lines",
 							"period",
+							"period_start",
+							"period_end",
 							"due_date",
 							"collection_method",
 							"billing_reason",
@@ -20961,6 +21169,30 @@
 								],
 								"type": "object"
 							},
+							"period_end": {
+								"anyOf": [
+									{
+										"maximum": 9007199254740991,
+										"minimum": -9007199254740991,
+										"type": "integer"
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"period_start": {
+								"anyOf": [
+									{
+										"maximum": 9007199254740991,
+										"minimum": -9007199254740991,
+										"type": "integer"
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
 							"status": {
 								"enum": [
 									"DRAFT",
@@ -21064,6 +21296,8 @@
 							"customer_phone",
 							"lines",
 							"period",
+							"period_start",
+							"period_end",
 							"due_date",
 							"collection_method",
 							"billing_reason",
@@ -21511,6 +21745,30 @@
 								],
 								"type": "object"
 							},
+							"period_end": {
+								"anyOf": [
+									{
+										"maximum": 9007199254740991,
+										"minimum": -9007199254740991,
+										"type": "integer"
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"period_start": {
+								"anyOf": [
+									{
+										"maximum": 9007199254740991,
+										"minimum": -9007199254740991,
+										"type": "integer"
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
 							"status": {
 								"enum": [
 									"DRAFT",
@@ -21614,6 +21872,8 @@
 							"customer_phone",
 							"lines",
 							"period",
+							"period_start",
+							"period_end",
 							"due_date",
 							"collection_method",
 							"billing_reason",
@@ -22056,6 +22316,16 @@
 														}
 													]
 												},
+												"model": {
+													"enum": [
+														"FLAT",
+														"PER_UNIT",
+														"TIERED",
+														"VOLUME",
+														"PACKAGE"
+													],
+													"type": "string"
+												},
 												"object": {
 													"const": "price",
 													"type": "string"
@@ -22184,6 +22454,7 @@
 												"currency",
 												"type",
 												"pricing_model",
+												"model",
 												"billing_interval",
 												"billing_interval_count",
 												"trial_period_days",
@@ -22813,6 +23084,30 @@
 								],
 								"type": "object"
 							},
+							"period_end": {
+								"anyOf": [
+									{
+										"maximum": 9007199254740991,
+										"minimum": -9007199254740991,
+										"type": "integer"
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"period_start": {
+								"anyOf": [
+									{
+										"maximum": 9007199254740991,
+										"minimum": -9007199254740991,
+										"type": "integer"
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
 							"status": {
 								"enum": [
 									"DRAFT",
@@ -22916,6 +23211,8 @@
 							"customer_phone",
 							"lines",
 							"period",
+							"period_start",
+							"period_end",
 							"due_date",
 							"collection_method",
 							"billing_reason",
@@ -23350,6 +23647,30 @@
 								],
 								"type": "object"
 							},
+							"period_end": {
+								"anyOf": [
+									{
+										"maximum": 9007199254740991,
+										"minimum": -9007199254740991,
+										"type": "integer"
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"period_start": {
+								"anyOf": [
+									{
+										"maximum": 9007199254740991,
+										"minimum": -9007199254740991,
+										"type": "integer"
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
 							"status": {
 								"enum": [
 									"DRAFT",
@@ -23453,6 +23774,8 @@
 							"customer_phone",
 							"lines",
 							"period",
+							"period_start",
+							"period_end",
 							"due_date",
 							"collection_method",
 							"billing_reason",
@@ -28946,6 +29269,16 @@
 									}
 								]
 							},
+							"model": {
+								"enum": [
+									"FLAT",
+									"PER_UNIT",
+									"TIERED",
+									"VOLUME",
+									"PACKAGE"
+								],
+								"type": "string"
+							},
 							"object": {
 								"const": "price",
 								"type": "string"
@@ -29074,6 +29407,7 @@
 							"currency",
 							"type",
 							"pricing_model",
+							"model",
 							"billing_interval",
 							"billing_interval_count",
 							"trial_period_days",
@@ -29304,6 +29638,16 @@
 									}
 								]
 							},
+							"model": {
+								"enum": [
+									"FLAT",
+									"PER_UNIT",
+									"TIERED",
+									"VOLUME",
+									"PACKAGE"
+								],
+								"type": "string"
+							},
 							"object": {
 								"const": "price",
 								"type": "string"
@@ -29432,6 +29776,7 @@
 							"currency",
 							"type",
 							"pricing_model",
+							"model",
 							"billing_interval",
 							"billing_interval_count",
 							"trial_period_days",
@@ -29571,6 +29916,16 @@
 													}
 												]
 											},
+											"model": {
+												"enum": [
+													"FLAT",
+													"PER_UNIT",
+													"TIERED",
+													"VOLUME",
+													"PACKAGE"
+												],
+												"type": "string"
+											},
 											"object": {
 												"const": "price",
 												"type": "string"
@@ -29699,6 +30054,7 @@
 											"currency",
 											"type",
 											"pricing_model",
+											"model",
 											"billing_interval",
 											"billing_interval_count",
 											"trial_period_days",
@@ -30162,6 +30518,16 @@
 													}
 												]
 											},
+											"model": {
+												"enum": [
+													"FLAT",
+													"PER_UNIT",
+													"TIERED",
+													"VOLUME",
+													"PACKAGE"
+												],
+												"type": "string"
+											},
 											"object": {
 												"const": "price",
 												"type": "string"
@@ -30290,6 +30656,7 @@
 											"currency",
 											"type",
 											"pricing_model",
+											"model",
 											"billing_interval",
 											"billing_interval_count",
 											"trial_period_days",
@@ -32838,6 +33205,16 @@
 														}
 													]
 												},
+												"model": {
+													"enum": [
+														"FLAT",
+														"PER_UNIT",
+														"TIERED",
+														"VOLUME",
+														"PACKAGE"
+													],
+													"type": "string"
+												},
 												"object": {
 													"const": "price",
 													"type": "string"
@@ -32966,6 +33343,7 @@
 												"currency",
 												"type",
 												"pricing_model",
+												"model",
 												"billing_interval",
 												"billing_interval_count",
 												"trial_period_days",
@@ -33599,6 +33977,16 @@
 														}
 													]
 												},
+												"model": {
+													"enum": [
+														"FLAT",
+														"PER_UNIT",
+														"TIERED",
+														"VOLUME",
+														"PACKAGE"
+													],
+													"type": "string"
+												},
 												"object": {
 													"const": "price",
 													"type": "string"
@@ -33727,6 +34115,7 @@
 												"currency",
 												"type",
 												"pricing_model",
+												"model",
 												"billing_interval",
 												"billing_interval_count",
 												"trial_period_days",
@@ -34391,6 +34780,16 @@
 														}
 													]
 												},
+												"model": {
+													"enum": [
+														"FLAT",
+														"PER_UNIT",
+														"TIERED",
+														"VOLUME",
+														"PACKAGE"
+													],
+													"type": "string"
+												},
 												"object": {
 													"const": "price",
 													"type": "string"
@@ -34519,6 +34918,7 @@
 												"currency",
 												"type",
 												"pricing_model",
+												"model",
 												"billing_interval",
 												"billing_interval_count",
 												"trial_period_days",
@@ -35152,6 +35552,16 @@
 														}
 													]
 												},
+												"model": {
+													"enum": [
+														"FLAT",
+														"PER_UNIT",
+														"TIERED",
+														"VOLUME",
+														"PACKAGE"
+													],
+													"type": "string"
+												},
 												"object": {
 													"const": "price",
 													"type": "string"
@@ -35280,6 +35690,7 @@
 												"currency",
 												"type",
 												"pricing_model",
+												"model",
 												"billing_interval",
 												"billing_interval_count",
 												"trial_period_days",
@@ -35925,6 +36336,16 @@
 														}
 													]
 												},
+												"model": {
+													"enum": [
+														"FLAT",
+														"PER_UNIT",
+														"TIERED",
+														"VOLUME",
+														"PACKAGE"
+													],
+													"type": "string"
+												},
 												"object": {
 													"const": "price",
 													"type": "string"
@@ -36053,6 +36474,7 @@
 												"currency",
 												"type",
 												"pricing_model",
+												"model",
 												"billing_interval",
 												"billing_interval_count",
 												"trial_period_days",
@@ -36697,6 +37119,16 @@
 														}
 													]
 												},
+												"model": {
+													"enum": [
+														"FLAT",
+														"PER_UNIT",
+														"TIERED",
+														"VOLUME",
+														"PACKAGE"
+													],
+													"type": "string"
+												},
 												"object": {
 													"const": "price",
 													"type": "string"
@@ -36825,6 +37257,7 @@
 												"currency",
 												"type",
 												"pricing_model",
+												"model",
 												"billing_interval",
 												"billing_interval_count",
 												"trial_period_days",
@@ -42347,6 +42780,30 @@
 							],
 							"type": "object"
 						},
+						"period_end": {
+							"anyOf": [
+								{
+									"maximum": 9007199254740991,
+									"minimum": -9007199254740991,
+									"type": "integer"
+								},
+								{
+									"type": "null"
+								}
+							]
+						},
+						"period_start": {
+							"anyOf": [
+								{
+									"maximum": 9007199254740991,
+									"minimum": -9007199254740991,
+									"type": "integer"
+								},
+								{
+									"type": "null"
+								}
+							]
+						},
 						"status": {
 							"enum": [
 								"DRAFT",
@@ -42450,6 +42907,8 @@
 						"customer_phone",
 						"lines",
 						"period",
+						"period_start",
+						"period_end",
 						"due_date",
 						"collection_method",
 						"billing_reason",
@@ -42921,6 +43380,30 @@
 				],
 				"type": "object"
 			},
+			"period_end": {
+				"anyOf": [
+					{
+						"maximum": 9007199254740991,
+						"minimum": -9007199254740991,
+						"type": "integer"
+					},
+					{
+						"type": "null"
+					}
+				]
+			},
+			"period_start": {
+				"anyOf": [
+					{
+						"maximum": 9007199254740991,
+						"minimum": -9007199254740991,
+						"type": "integer"
+					},
+					{
+						"type": "null"
+					}
+				]
+			},
 			"status": {
 				"enum": [
 					"DRAFT",
@@ -43024,6 +43507,8 @@
 			"customer_phone",
 			"lines",
 			"period",
+			"period_start",
+			"period_end",
 			"due_date",
 			"collection_method",
 			"billing_reason",
@@ -47282,6 +47767,16 @@
 								}
 							]
 						},
+						"model": {
+							"enum": [
+								"FLAT",
+								"PER_UNIT",
+								"TIERED",
+								"VOLUME",
+								"PACKAGE"
+							],
+							"type": "string"
+						},
 						"object": {
 							"const": "price",
 							"type": "string"
@@ -47410,6 +47905,7 @@
 						"currency",
 						"type",
 						"pricing_model",
+						"model",
 						"billing_interval",
 						"billing_interval_count",
 						"trial_period_days",
@@ -47580,6 +48076,16 @@
 					}
 				]
 			},
+			"model": {
+				"enum": [
+					"FLAT",
+					"PER_UNIT",
+					"TIERED",
+					"VOLUME",
+					"PACKAGE"
+				],
+				"type": "string"
+			},
 			"object": {
 				"const": "price",
 				"type": "string"
@@ -47708,6 +48214,7 @@
 			"currency",
 			"type",
 			"pricing_model",
+			"model",
 			"billing_interval",
 			"billing_interval_count",
 			"trial_period_days",
@@ -48376,6 +48883,16 @@
 												}
 											]
 										},
+										"model": {
+											"enum": [
+												"FLAT",
+												"PER_UNIT",
+												"TIERED",
+												"VOLUME",
+												"PACKAGE"
+											],
+											"type": "string"
+										},
 										"object": {
 											"const": "price",
 											"type": "string"
@@ -48504,6 +49021,7 @@
 										"currency",
 										"type",
 										"pricing_model",
+										"model",
 										"billing_interval",
 										"billing_interval_count",
 										"trial_period_days",
@@ -48974,6 +49492,16 @@
 									}
 								]
 							},
+							"model": {
+								"enum": [
+									"FLAT",
+									"PER_UNIT",
+									"TIERED",
+									"VOLUME",
+									"PACKAGE"
+								],
+								"type": "string"
+							},
 							"object": {
 								"const": "price",
 								"type": "string"
@@ -49102,6 +49630,7 @@
 							"currency",
 							"type",
 							"pricing_model",
+							"model",
 							"billing_interval",
 							"billing_interval_count",
 							"trial_period_days",
@@ -51159,6 +51688,16 @@
 										}
 									]
 								},
+								"model": {
+									"enum": [
+										"FLAT",
+										"PER_UNIT",
+										"TIERED",
+										"VOLUME",
+										"PACKAGE"
+									],
+									"type": "string"
+								},
 								"object": {
 									"const": "price",
 									"type": "string"
@@ -51287,6 +51826,7 @@
 								"currency",
 								"type",
 								"pricing_model",
+								"model",
 								"billing_interval",
 								"billing_interval_count",
 								"trial_period_days",
@@ -51928,6 +52468,16 @@
 							}
 						]
 					},
+					"model": {
+						"enum": [
+							"FLAT",
+							"PER_UNIT",
+							"TIERED",
+							"VOLUME",
+							"PACKAGE"
+						],
+						"type": "string"
+					},
 					"object": {
 						"const": "price",
 						"type": "string"
@@ -52056,6 +52606,7 @@
 					"currency",
 					"type",
 					"pricing_model",
+					"model",
 					"billing_interval",
 					"billing_interval_count",
 					"trial_period_days",
@@ -52656,6 +53207,16 @@
 													}
 												]
 											},
+											"model": {
+												"enum": [
+													"FLAT",
+													"PER_UNIT",
+													"TIERED",
+													"VOLUME",
+													"PACKAGE"
+												],
+												"type": "string"
+											},
 											"object": {
 												"const": "price",
 												"type": "string"
@@ -52784,6 +53345,7 @@
 											"currency",
 											"type",
 											"pricing_model",
+											"model",
 											"billing_interval",
 											"billing_interval_count",
 											"trial_period_days",
@@ -53462,6 +54024,16 @@
 										}
 									]
 								},
+								"model": {
+									"enum": [
+										"FLAT",
+										"PER_UNIT",
+										"TIERED",
+										"VOLUME",
+										"PACKAGE"
+									],
+									"type": "string"
+								},
 								"object": {
 									"const": "price",
 									"type": "string"
@@ -53590,6 +54162,7 @@
 								"currency",
 								"type",
 								"pricing_model",
+								"model",
 								"billing_interval",
 								"billing_interval_count",
 								"trial_period_days",
@@ -54860,6 +55433,16 @@
 										}
 									]
 								},
+								"model": {
+									"enum": [
+										"FLAT",
+										"PER_UNIT",
+										"TIERED",
+										"VOLUME",
+										"PACKAGE"
+									],
+									"type": "string"
+								},
 								"object": {
 									"const": "price",
 									"type": "string"
@@ -54988,6 +55571,7 @@
 								"currency",
 								"type",
 								"pricing_model",
+								"model",
 								"billing_interval",
 								"billing_interval_count",
 								"trial_period_days",

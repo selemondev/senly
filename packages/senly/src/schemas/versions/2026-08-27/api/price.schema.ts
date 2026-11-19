@@ -151,6 +151,7 @@ export const priceResponseSchema = z.object({
 	currency: CurrencySchema,
 	type: PriceTypeSchema,
 	pricing_model: PricingModelSchema,
+	model: PricingModelSchema,
 	billing_interval: BillingIntervalSchema.nullable(),
 	billing_interval_count: z.number().int().nullable(),
 	trial_period_days: z.number().int().nullable(),
