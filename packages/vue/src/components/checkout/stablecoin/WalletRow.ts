@@ -1,10 +1,12 @@
 import {
 	type IconRect,
+	logoAccent,
 	type NetworkLogo,
+	walletAccent,
 	walletIcon,
 } from "@senly/billing-core";
 import type { PropType } from "vue";
-import { defineComponent, h } from "vue";
+import { computed, defineComponent, h, ref, watch } from "vue";
 
 import { LogoMark } from "../NetworkLogos";
 
@@ -71,6 +73,32 @@ export const WalletRow = defineComponent({
 					: null,
 			);
 		};
+		const sampled = ref<{ source: string; accent: string | null } | null>(null);
+		watch(
+			() => walletIcon(props.icon),
+			(source, _previous, onCleanup) => {
+				if (!source) return;
+				let live = true;
+				onCleanup(() => {
+					live = false;
+				});
+				walletAccent(source).then((accent) => {
+					if (live) sampled.value = { source, accent };
+				});
+			},
+			{ immediate: true },
+		);
+		const style = computed(() => {
+			const source = walletIcon(props.icon);
+			const accent = source
+				? sampled.value?.source === source
+					? sampled.value.accent
+					: null
+				: props.logo
+					? logoAccent(props.logo)
+					: null;
+			return accent ? { "--senly-wallet-accent": accent } : undefined;
+		});
 		return () => {
 			const content = [
 				h("span", { class: "senly-checkout__wallet-row-text" }, [
@@ -93,6 +121,7 @@ export const WalletRow = defineComponent({
 						class: "senly-checkout__wallet-row",
 						href: props.href,
 						"aria-label": props.accessibleName,
+						style: style.value,
 						onClick,
 					},
 					content,
@@ -103,6 +132,7 @@ export const WalletRow = defineComponent({
 					type: "button",
 					class: "senly-checkout__wallet-row",
 					"aria-label": props.accessibleName,
+					style: style.value,
 					disabled: props.disabled,
 					onClick,
 				},

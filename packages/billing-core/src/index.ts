@@ -26,6 +26,7 @@ export * from "./usage-meters";
 export * from "./usage-summary";
 export * from "./validation";
 export * from "./wallet";
+export * from "./wallet-accent";
 export * from "./wallet-flow";
 export * from "./wallet-resolve";
 export {

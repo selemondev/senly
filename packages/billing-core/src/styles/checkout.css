@@ -2681,13 +2681,20 @@
 	transform: scale(0.99);
 }
 
+:where(.senly-checkout__wallet-row) {
+	--senly-wallet-row-accent: var(
+		--senly-wallet-accent,
+		var(--senly-stablecoin-accent)
+	);
+}
+
 :where(.senly-checkout__wallet-row:active:not(:disabled)) {
 	background-color: color-mix(
 		in srgb,
-		var(--senly-stablecoin-accent) 14%,
+		var(--senly-wallet-row-accent) 14%,
 		var(--senly-checkout-field)
 	);
-	box-shadow: inset 0 0 0 1px var(--senly-stablecoin-accent);
+	box-shadow: inset 0 0 0 1px var(--senly-wallet-row-accent);
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -2713,11 +2720,11 @@
 	:where(.senly-checkout__wallet-row:hover:not(:disabled, :active)) {
 		background-color: color-mix(
 			in srgb,
-			var(--senly-stablecoin-accent) 8%,
+			var(--senly-wallet-row-accent) 8%,
 			var(--senly-checkout-field)
 		);
 		box-shadow: inset 0 0 0 1px
-			color-mix(in srgb, var(--senly-stablecoin-accent) 40%, transparent);
+			color-mix(in srgb, var(--senly-wallet-row-accent) 40%, transparent);
 	}
 
 	:where(

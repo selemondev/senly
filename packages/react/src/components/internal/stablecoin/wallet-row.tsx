@@ -1,11 +1,50 @@
 import {
 	type IconRect,
+	logoAccent,
 	type NetworkLogo,
+	walletAccent,
 	walletIcon,
 } from "@senly/billing-core";
-import type { MouseEvent, ReactNode } from "react";
+import {
+	type CSSProperties,
+	type MouseEvent,
+	type ReactNode,
+	useEffect,
+	useState,
+} from "react";
 
 import { LogoMark } from "./logo";
+
+function useWalletAccent(
+	icon: string | null,
+	logo: NetworkLogo | null | undefined,
+): CSSProperties | undefined {
+	const source = walletIcon(icon);
+	const [sampled, setSampled] = useState<{
+		source: string;
+		accent: string | null;
+	} | null>(null);
+	useEffect(() => {
+		if (!source) return;
+		let live = true;
+		walletAccent(source).then((accent) => {
+			if (live) setSampled({ source, accent });
+		});
+		return () => {
+			live = false;
+		};
+	}, [source]);
+	const accent = source
+		? sampled?.source === source
+			? sampled.accent
+			: null
+		: logo
+			? logoAccent(logo)
+			: null;
+	return accent
+		? ({ "--senly-wallet-accent": accent } as CSSProperties)
+		: undefined;
+}
 
 export function WalletIcon({
 	icon,
@@ -73,6 +112,7 @@ export function WalletRow({
 						?.getBoundingClientRect() ?? null,
 				)
 		: undefined;
+	const style = useWalletAccent(icon, logo);
 	const content = (
 		<>
 			<span className="senly-checkout__wallet-row-text">
@@ -90,6 +130,7 @@ export function WalletRow({
 				className="senly-checkout__wallet-row"
 				href={href}
 				aria-label={accessibleName}
+				style={style}
 				onClick={select}
 			>
 				{content}
@@ -100,6 +141,7 @@ export function WalletRow({
 			type="button"
 			className="senly-checkout__wallet-row"
 			aria-label={accessibleName}
+			style={style}
 			disabled={disabled}
 			onClick={select}
 		>
