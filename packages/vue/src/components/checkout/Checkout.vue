@@ -1229,9 +1229,23 @@ function onPayBlur(event: FocusEvent) {
 								class="senly-checkout__methods"
 								aria-busy="true"
 							>
-								<div class="senly-checkout__method">
+								<p class="senly-checkout__sr-only" role="status">
+									{{ CHECKOUT_DEFAULTS.paymentMethodsLoadingMessage }}
+								</p>
+								<div
+									v-for="row in [0, 1]"
+									:key="row"
+									class="senly-checkout__method"
+									data-skeleton=""
+									aria-hidden="true"
+								>
 									<span class="senly-checkout__method-header">
-										<span class="senly-checkout__spinner" aria-hidden="true" />
+										<span
+											class="senly-checkout__skeleton senly-checkout__skeleton--radio"
+										/>
+										<span
+											class="senly-checkout__skeleton senly-checkout__skeleton--label"
+										/>
 									</span>
 								</div>
 							</div>
