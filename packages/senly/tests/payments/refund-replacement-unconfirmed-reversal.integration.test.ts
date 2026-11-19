@@ -86,6 +86,7 @@ describe.skipIf(skip !== null)(
 		let kit: TestDatabase;
 		let context: PaymentContext;
 		const jobs: Array<{ data: { type: string; data: never } }> = [];
+		let refuseStatusCheck = false;
 
 		beforeAll(async () => {
 			vi.stubEnv("DARAJA_INITIATOR_NAME", "testapi");
@@ -106,6 +107,13 @@ describe.skipIf(skip !== null)(
 				internalQueues: {
 					payment: {
 						add: async (name: string, data: never) => {
+							if (
+								refuseStatusCheck &&
+								name === "refund:reversal_status_check"
+							) {
+								refuseStatusCheck = false;
+								throw new Error("Redis refused the job");
+							}
 							jobs.push({ data });
 							return { id: name };
 						},
@@ -133,6 +141,7 @@ describe.skipIf(skip !== null)(
 		beforeEach(async () => {
 			await kit.reset();
 			jobs.length = 0;
+			refuseStatusCheck = false;
 		});
 
 		afterEach(() => {
@@ -327,6 +336,62 @@ describe.skipIf(skip !== null)(
 				status: replacement.status,
 				code: replacement.code,
 			}).toEqual({ status: 409, code: "REFUND_REVERSAL_UNCONFIRMED" });
+		});
+
+		test("a refund result job that could not queue the reversal check queues it on its retry", async () => {
+			acceptReversals();
+			const intent = await seedSucceededIntent(1_000);
+			const refund = await create({
+				payment_intent_id: intent.id,
+				amount: 1_000,
+			});
+			await process(refund.body!.id);
+			await initiate(refund.body!.id);
+			const originator = (await kit.internalAdapter.findRefundById(
+				refund.body!.id,
+			))!.provider_reference!;
+			await processDarajaCallback(context as never, {
+				Result: {
+					ResultType: 0,
+					ResultCode: 1,
+					ResultDesc: "The balance is insufficient for the transaction.",
+					OriginatorConversationID: originator,
+					ConversationID: `AG_${originator}`,
+					TransactionID: `RVS_${originator.slice(3, 11)}`,
+				},
+			});
+			const [resultJob] = jobs
+				.splice(0)
+				.filter((queued) => queued.data.type === "refund_result");
+			const runResultJob = () =>
+				handleRefundResult(
+					resultJob!.data.data,
+					context,
+					kit.internalAdapter,
+					kit.adapter,
+					VERSION as never,
+				);
+
+			refuseStatusCheck = true;
+			const firstRun = await runResultJob().then(
+				() => "completed",
+				(error: Error) => error.message,
+			);
+			const afterFirstRun = jobs.map((queued) => queued.data.type);
+			await runResultJob();
+
+			expect({
+				firstRun,
+				afterFirstRun,
+				afterRetry: jobs.map((queued) => queued.data.type),
+				status: (await kit.internalAdapter.findRefundById(refund.body!.id))
+					?.status,
+			}).toEqual({
+				firstRun: "Redis refused the job",
+				afterFirstRun: [],
+				afterRetry: ["refund_reversal_status_check"],
+				status: RefundStatus.FAILED,
+			});
 		});
 
 		test("the refundable amount is free again once M-PESA confirms the earlier reversal failed", async () => {
