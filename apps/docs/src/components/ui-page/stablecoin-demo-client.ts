@@ -334,7 +334,10 @@ export function createDemoCheckout(getAmountCents: () => number = () => 1150): {
 	);
 
 	return {
-		client: createCheckoutClient({ transport }),
+		client: createCheckoutClient({
+			transport,
+			initialPaymentOptions: { currency, options: OPTIONS },
+		}),
 		wallets: [
 			{ family: "evm", connector: evm },
 			{ family: "solana", connector: solanaConnector },
