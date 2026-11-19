@@ -12,6 +12,7 @@ import type {
 } from "@/core/db/adapters/internal/adapter-types";
 import type {
 	AgentAuthorizationPolicyResponse,
+	AgentOrderApprovalResponse,
 	PaymentLinkResponse,
 	AgentIdentityResponse,
 	AgentOrderResponse,
@@ -30,8 +31,9 @@ import type {
 	PaymentMethodResponse,
 	PaymentReceiptResponse,
 	PriceResponse,
+	PriceTierResponse,
 	ProductResponse,
-	SubscriptionItemResponse,
+	SubscriptionItemsResponse,
 	SubscriptionScheduleResponse,
 	SubscriptionSeatResponse,
 	TransactionResponse,
@@ -44,7 +46,7 @@ import type {
 } from "@/core/schemas";
 import type { PayoutRecord, TestClockResponse } from "@/core/types/context";
 
-type EventDataMap = {
+export type EventDataMap = {
 	[EventsEnum.AGENT_IDENTITY_CREATED]: {
 		agent_identity: AgentIdentityResponse;
 	};
@@ -71,6 +73,7 @@ type EventDataMap = {
 	};
 	[EventsEnum.AGENT_ORDER_UPDATED]: {
 		agent_order: AgentOrderResponse;
+		approval?: AgentOrderApprovalResponse;
 		previous_attributes: UnknownRecord;
 	};
 
@@ -122,7 +125,6 @@ type EventDataMap = {
 	};
 	[EventsEnum.PAYMENT_METHOD_ATTACHED]: {
 		payment_method: PaymentMethodResponse;
-		customer_id: string;
 	};
 	[EventsEnum.PAYMENT_METHOD_DETACHED]: {
 		payment_method: PaymentMethodResponse;
@@ -265,6 +267,7 @@ type EventDataMap = {
 	[EventsEnum.PRICE_UPDATED]: {
 		price: PriceResponse;
 		previous_attributes: UnknownRecord;
+		current_attributes?: { tiers: PriceTierResponse[] };
 	};
 	[EventsEnum.PRICE_DELETED]: {
 		price: { id: string; object: "price"; deleted: true };
@@ -282,16 +285,20 @@ type EventDataMap = {
 	[EventsEnum.SUBSCRIPTION_RESUMED]: { subscription: SubscriptionResponse };
 	[EventsEnum.SUBSCRIPTION_TRIAL_WILL_END]: {
 		subscription: SubscriptionResponse;
+		cancels_at_trial_end: boolean;
+		amount_due: number;
+		currency: string;
+		renews_at: number;
 	};
 	[EventsEnum.SUBSCRIPTION_CANCELED]: {
 		subscription: SubscriptionResponse;
 	};
 
 	[EventsEnum.SUBSCRIPTION_ITEM_CREATED]: {
-		subscription_item: SubscriptionItemResponse;
+		subscription_item: SubscriptionItemsResponse;
 	};
 	[EventsEnum.SUBSCRIPTION_ITEM_UPDATED]: {
-		subscription_item: SubscriptionItemResponse;
+		subscription_item: SubscriptionItemsResponse;
 		previous_attributes: UnknownRecord;
 	};
 	[EventsEnum.SUBSCRIPTION_ITEM_DELETED]: {
@@ -334,7 +341,10 @@ type EventDataMap = {
 		subscription_schedule: SubscriptionScheduleResponse;
 	};
 
-	[EventsEnum.USAGE_RECORD_CREATED]: { usage_record: UsageRecordResponse };
+	[EventsEnum.USAGE_RECORD_CREATED]: {
+		usage_record: UsageRecordResponse;
+		subscription_item: SubscriptionItemsResponse;
+	};
 
 	[EventsEnum.METER_THRESHOLD_REACHED]: {
 		usage_alert: UsageAlertResponse;
@@ -426,7 +436,7 @@ type EventDataMap = {
 		previous_attributes: UnknownRecord;
 	};
 	[EventsEnum.WEBHOOK_ENDPOINT_DELETED]: {
-		webhook_endpoint: { id: string; object: "webhook_endpoint"; deleted: true };
+		webhook_endpoint: WebhookEndpointResponse;
 	};
 	[EventsEnum.WEBHOOK_ENDPOINT_DISABLED]: {
 		webhook_endpoint: WebhookEndpointResponse;

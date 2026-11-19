@@ -1,3 +1,4 @@
+import { EventsEnum } from "@senly/shared";
 import { describe, expect, it } from "vitest";
 
 import type { RegisteredSchemaVersion } from "@/core/schemas/registry";
@@ -49,6 +50,24 @@ describe("response schema snapshots", () => {
 			expect(snapshotResponseSchemas(version)).toEqual(
 				readResponseSnapshot(version),
 			);
+		},
+	);
+
+	it.each(registeredVersions)(
+		"%s describes the data of every event type",
+		(version) => {
+			const events = snapshotResponseSchemas(version).eventDataResponseSchema;
+			const described =
+				typeof events === "object" &&
+				events !== null &&
+				!Array.isArray(events) &&
+				typeof events.properties === "object" &&
+				events.properties !== null
+					? Object.keys(events.properties)
+					: [];
+			expect(
+				Object.values(EventsEnum).filter((type) => !described.includes(type)),
+			).toEqual([]);
 		},
 	);
 });
