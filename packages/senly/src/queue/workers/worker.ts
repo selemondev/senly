@@ -4436,29 +4436,34 @@ const applyRefundResult = async (
 						unapplied: null,
 					};
 				},
-				event: (result) =>
-					result.refund
+				event: (result) => {
+					if (!result.refund) return null;
+					const fields = {
+						object_type: "refund",
+						object_id: refund.id,
+						api_version: apiVersion,
+						request_id: `cb:${data.provider_event_id}`,
+					};
+					return result.lastError === null
 						? {
-								type:
-									result.lastError === null
-										? EventsEnum.REFUND_SUCCEEDED
-										: EventsEnum.REFUND_FAILED,
-								data:
-									result.lastError === null
-										? { refund: result.refund }
-										: { refund: result.refund, error: result.lastError },
-								object_type: "refund",
-								object_id: refund.id,
-								api_version: apiVersion,
-								request_id: `cb:${data.provider_event_id}`,
+								type: EventsEnum.REFUND_SUCCEEDED,
+								data: { refund: result.refund },
+								...fields,
 								idempotency_key: generateEventIdempotencyKey(
-									result.lastError === null
-										? EventsEnum.REFUND_SUCCEEDED
-										: EventsEnum.REFUND_FAILED,
+									EventsEnum.REFUND_SUCCEEDED,
 									refund.id,
 								),
 							}
-						: null,
+						: {
+								type: EventsEnum.REFUND_FAILED,
+								data: { refund: result.refund, error: result.lastError },
+								...fields,
+								idempotency_key: generateEventIdempotencyKey(
+									EventsEnum.REFUND_FAILED,
+									refund.id,
+								),
+							};
+				},
 				afterEvent: async ({ result }) => {
 					if (!result.refund) return;
 					await internalAdapter.updateProviderEventRecord(

@@ -37,7 +37,10 @@ import {
 	isBalanceFundingIntent,
 	runCustomerBalanceEffects,
 } from "@/core/customer-balance";
-import type { CreateEventInput } from "@/core/db/adapters/internal/adapter-event-types";
+import type {
+	CoreEventInput,
+	CreateEventInput,
+} from "@/core/db/adapters/internal/adapter-event-types";
 import { getAdapterOperations } from "@/core/db/hooks";
 import { stripPrefix } from "@/core/db/utils";
 import { isUniqueConstraintViolation } from "@/core/idempotency";
@@ -269,7 +272,7 @@ export const ensureInvoicePaymentIntent = async (
 
 const createEventIfMissing = async (
 	internalAdapter: InternalAdapter,
-	eventInput: CreateEventInput,
+	eventInput: CoreEventInput,
 ) => {
 	if (
 		eventInput.idempotency_key &&
@@ -314,7 +317,7 @@ type C2BConfirmationAtomicResult = {
 	transaction: TransactionResponse | null;
 	invoice: InvoiceResponse | null;
 	duplicate: boolean;
-	events: CreateEventInput[];
+	events: CoreEventInput[];
 	invoicePayment: InvoicePaymentOutcome;
 	balanceCredit: PaymentReceiptCredit | null;
 	storedUnmatched?: boolean;
@@ -375,7 +378,7 @@ const confirmedPayerFields = (
 	payer_last_name: input.payer_last_name ?? null,
 });
 
-const primaryC2BEvent = (events: CreateEventInput[]) =>
+const primaryC2BEvent = (events: CoreEventInput[]) =>
 	events.find((event) => event.type === EventsEnum.PAYMENT_INTENT_SUCCEEDED) ??
 	events.find((event) => event.type === EventsEnum.PAYMENT_INTENT_CREATED) ??
 	events[0] ??
@@ -634,7 +637,7 @@ const confirmMatchedDarajaC2BPaymentOnce = async (
 							);
 
 				let paymentIntent = ensureResult.paymentIntent;
-				const events: CreateEventInput[] = [];
+				const events: CoreEventInput[] = [];
 
 				if (ensureResult.canceledPaymentIntent) {
 					events.push({
@@ -738,18 +741,19 @@ const confirmMatchedDarajaC2BPaymentOnce = async (
 					}
 				}
 
-				const succeededEvent = (): CreateEventInput => ({
-					type: EventsEnum.PAYMENT_INTENT_SUCCEEDED,
-					data: { payment_intent: paymentIntent },
-					object_type: "payment_intent",
-					object_id: paymentIntent.id,
-					api_version: ctx.context.version,
-					request_id: ctx.context.requestId,
-					idempotency_key: generateEventIdempotencyKey(
-						EventsEnum.PAYMENT_INTENT_SUCCEEDED,
-						paymentIntent.id,
-					),
-				});
+				const succeededEvent =
+					(): CreateEventInput<EventsEnum.PAYMENT_INTENT_SUCCEEDED> => ({
+						type: EventsEnum.PAYMENT_INTENT_SUCCEEDED,
+						data: { payment_intent: paymentIntent },
+						object_type: "payment_intent",
+						object_id: paymentIntent.id,
+						api_version: ctx.context.version,
+						request_id: ctx.context.requestId,
+						idempotency_key: generateEventIdempotencyKey(
+							EventsEnum.PAYMENT_INTENT_SUCCEEDED,
+							paymentIntent.id,
+						),
+					});
 				if (paymentIntentSucceeded) {
 					events.push(succeededEvent());
 				} else if (
@@ -1012,7 +1016,7 @@ export const confirmMatchedDarajaC2BPayment = async (
 const unmatchedC2BReceiptEvent = (
 	ctx: GenericEndpointContext,
 	receipt: PaymentReceiptRecord,
-): CreateEventInput => {
+): CreateEventInput<EventsEnum.PAYMENT_RECEIPT_UNMATCHED> => {
 	const paymentReceipt = toPaymentReceiptResponse(receipt, {
 		fundsBalance: false,
 		customerId: null,

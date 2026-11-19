@@ -19,7 +19,7 @@ import { runPostCommitEffects } from "@/core/api/utils/post-commit-effects";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { emitCustomerStateChanged } from "@/core/benefits/state-changed";
 import { realClock } from "@/core/context/clock";
-import type { CreateEventInput } from "@/core/db/adapters/internal/adapter-event-types";
+import type { CoreEventInput } from "@/core/db/adapters/internal/adapter-event-types";
 import type {
 	EntitlementOverrideDeletedResponse,
 	EntitlementOverrideListResponse,
@@ -136,21 +136,25 @@ const overrideEvent = (
 		| EventsEnum.ENTITLEMENT_OVERRIDE_DELETED,
 	override: EntitlementOverrideResponse,
 	previousLimit?: number,
-): CreateEventInput => ({
-	type,
-	data:
-		type === EventsEnum.ENTITLEMENT_OVERRIDE_UPDATED
-			? {
+): CoreEventInput => {
+	const meta = {
+		object_type: "entitlement_override",
+		object_id: override.id,
+		api_version: ctx.context.version,
+		request_id: ctx.context.requestId,
+		idempotency_key: generateEventIdempotencyKey(type, override.id),
+	};
+	return type === EventsEnum.ENTITLEMENT_OVERRIDE_UPDATED
+		? {
+				type,
+				data: {
 					entitlement_override: override,
 					previous_attributes: { limit: previousLimit },
-				}
-			: { entitlement_override: override },
-	object_type: "entitlement_override",
-	object_id: override.id,
-	api_version: ctx.context.version,
-	request_id: ctx.context.requestId,
-	idempotency_key: generateEventIdempotencyKey(type, override.id),
-});
+				},
+				...meta,
+			}
+		: { type, data: { entitlement_override: override }, ...meta };
+};
 
 export const setEntitlementOverride = (rateLimiter: RateLimiters) =>
 	createPaymentEndpoint(

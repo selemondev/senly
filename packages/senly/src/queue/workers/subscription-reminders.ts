@@ -113,35 +113,41 @@ export const handleSubscriptionReminder = async (
 					))
 						? internalAdapter.findSubscriptionById(subscription.id)
 						: null,
-				event: (reminded) =>
-					reminded
+				event: (reminded) => {
+					if (!reminded) return null;
+					const fields = {
+						object_type: "subscription",
+						object_id: subscriptionId,
+						api_version: apiVersion,
+						request_id: requestId,
+						idempotency_key: generateEventIdempotencyKey(
+							eventType,
+							`${subscriptionId}:${periodEndUnix}`,
+						),
+					};
+					return kind === "trial"
 						? {
-								type: eventType,
-								data:
-									kind === "trial"
-										? {
-												subscription: reminded,
-												cancels_at_trial_end: cancelsAtEnd,
-												amount_due: amountDue,
-												currency: Currency.KES,
-												renews_at: periodEndUnix,
-											}
-										: {
-												subscription: reminded,
-												amount_due: amountDue,
-												currency: Currency.KES,
-												renews_at: periodEndUnix,
-											},
-								object_type: "subscription",
-								object_id: subscriptionId,
-								api_version: apiVersion,
-								request_id: requestId,
-								idempotency_key: generateEventIdempotencyKey(
-									eventType,
-									`${subscriptionId}:${periodEndUnix}`,
-								),
+								type: EventsEnum.SUBSCRIPTION_TRIAL_WILL_END,
+								data: {
+									subscription: reminded,
+									cancels_at_trial_end: cancelsAtEnd,
+									amount_due: amountDue,
+									currency: Currency.KES,
+									renews_at: periodEndUnix,
+								},
+								...fields,
 							}
-						: null,
+						: {
+								type: EventsEnum.INVOICE_UPCOMING,
+								data: {
+									subscription: reminded,
+									amount_due: amountDue,
+									currency: Currency.KES,
+									renews_at: periodEndUnix,
+								},
+								...fields,
+							};
+				},
 			});
 			const reminded = claimed.result;
 			if (!reminded) return;

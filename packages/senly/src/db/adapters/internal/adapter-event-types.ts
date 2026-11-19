@@ -25,6 +25,10 @@ export type CreateEventInput<T extends EventType = EventType> = {
 	failed_deliveries?: number;
 };
 
+export type CoreEventInput = {
+	[K in CoreEventType]: CreateEventInput<K>;
+}[CoreEventType];
+
 export type EventResponse<T extends EventType = EventType> = {
 	id: string;
 	object: "event";
