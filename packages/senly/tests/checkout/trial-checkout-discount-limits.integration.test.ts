@@ -292,5 +292,83 @@ describe.skipIf(skip !== null)(
 				redemptionCodes: [stripPrefix(codeId)],
 			});
 		}, 240_000);
+
+		it("answers a double-submitted trial pay with a limit-1 code the way a later pay on the same session answers, with one trial", async () => {
+			const { clock, price, discount } = await setUp({ max_uses: 1 });
+			const [{ code }] = await rows<{ code: string }>(
+				"select code from discounts where id = $1",
+				[stripPrefix(discount.id)],
+			);
+			const phone = "254711000501";
+			const customer = await app.customer(clock.id, phone);
+			const session = await created<Session>("/checkout/sessions", {
+				mode: "SUBSCRIPTION",
+				customer_id: customer.id,
+				trial_period_days: 14,
+				success_url: "/thanks",
+				cancel_url: "/cancel",
+				line_items: [{ price_id: price.id, quantity: 1 }],
+				checkout: { base_url: "https://shop.example.co.ke" },
+				allow_promotion_codes: true,
+			});
+			await created(
+				`/checkout/sessions/public/${session.public_token}/discount`,
+				{ code },
+			);
+			const pay = () =>
+				app.request<PayResult>(
+					"POST",
+					`/checkout/sessions/public/${session.public_token}/pay`,
+					{ phone_number: phone },
+				);
+			const answer = (result: { status: number; json: PayResult }) => ({
+				status: result.status,
+				outcome: result.json.error?.code ?? result.json.status,
+			});
+
+			const internal = app.context.internalAdapter;
+			const createSubscription = internal.createSubscription;
+			const lockCustomer = internal.lockCustomer;
+			const firstInside = Promise.withResolvers<void>();
+			const firstHeld = Promise.withResolvers<void>();
+			internal.createSubscription = async (...args) => {
+				internal.createSubscription = createSubscription;
+				firstInside.resolve();
+				await firstHeld.promise;
+				return createSubscription(...args);
+			};
+			const firstPay = pay();
+			const [first, second] = await (async () => {
+				try {
+					await firstInside.promise;
+					internal.lockCustomer = async (...args) => {
+						internal.lockCustomer = lockCustomer;
+						firstHeld.resolve();
+						await firstPay;
+						return lockCustomer(...args);
+					};
+					return await Promise.all([firstPay, pay()]);
+				} finally {
+					internal.createSubscription = createSubscription;
+					internal.lockCustomer = lockCustomer;
+				}
+			})();
+			const later = await pay();
+			const subscriptions = await rows<{ id: string }>(
+				"select id from subscriptions where customer_id = $1",
+				[stripPrefix(customer.id)],
+			);
+
+			expect({
+				first: answer(first),
+				second: answer(second),
+				subscriptions: subscriptions.length,
+			}).toEqual({
+				first: { status: 200, outcome: "not_required" },
+				second: answer(later),
+				subscriptions: 1,
+			});
+			expect(second.status).not.toBe(422);
+		}, 180_000);
 	},
 );

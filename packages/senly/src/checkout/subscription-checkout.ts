@@ -87,6 +87,11 @@ export const startCheckoutSubscription = async (
 	const events: EventResponse[] = [];
 
 	await internalAdapter.lockCustomer(stripPrefix(session.customer_id));
+	if (
+		(await internalAdapter.findCheckoutSessionById(session.id))?.subscription_id
+	) {
+		throw new CheckoutSubscriptionSuperseded();
+	}
 	for (const entry of [...session.discounts].sort((a, b) =>
 		stripPrefix(a.discount_id).localeCompare(stripPrefix(b.discount_id)),
 	)) {
