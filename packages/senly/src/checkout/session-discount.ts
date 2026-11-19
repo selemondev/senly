@@ -136,6 +136,7 @@ export const resolveCheckoutDiscounts = async (
 	input: {
 		discounts: readonly CheckoutDiscountInput[];
 		customer_id: string;
+		subscription_id?: string | null;
 		lines: readonly CheckoutSessionLineAmount[];
 		lineTax?: LineTaxCalculator;
 		stacking: DiscountStackingConfig;
@@ -158,14 +159,56 @@ export const resolveCheckoutDiscounts = async (
 		try {
 			await assertDiscountAttachable(
 				internalAdapter,
-				discount,
+				{
+					...discount,
+					times_redeemed:
+						discount.times_redeemed +
+						(await countDiscountTrialHolders(adapter, discount.id, {
+							exceptSubscriptionId: input.subscription_id,
+						})),
+				},
 				input.customer_id,
+				{
+					customerTrialHolds: await countDiscountTrialHolders(
+						adapter,
+						discount.id,
+						{
+							customerId: input.customer_id,
+							exceptSubscriptionId: input.subscription_id,
+						},
+					),
+				},
 			);
 		} catch (error) {
 			if (error instanceof ApiError) {
 				throw notApplicable(error.message, error.errorCode);
 			}
 			throw error;
+		}
+		if (entry.discount_code_id) {
+			const { count, findOne } = getAdapterOperations(adapter);
+			const codeId = stripPrefix(entry.discount_code_id);
+			const code = await findOne("discount_codes", [
+				{ field: "id", value: codeId },
+			]);
+			if (
+				!code ||
+				(await count("discount_redemptions", [
+					{ field: "discount_code_id", value: codeId },
+				])) +
+					(await countCodeTrialHolders(
+						adapter,
+						discount.id,
+						codeId,
+						input.subscription_id,
+					)) >=
+					code.max_uses
+			) {
+				throw notApplicable(
+					`Discount code for '${discount.code}' has reached its maximum uses`,
+					"DISCOUNT_MAX_USES_REACHED",
+				);
+			}
 		}
 		const applicability = await resolveDiscountApplicability(adapter, {
 			discount_id: discount.id,
@@ -263,7 +306,7 @@ export const claimCheckoutDiscount = async (
 			{ field: "discount_id", value: discountId },
 			{ field: "customer_id", value: customerId },
 		])) +
-			(await countDiscountTrialHolders(adapter, discountId, customerId)) >=
+			(await countDiscountTrialHolders(adapter, discountId, { customerId })) >=
 			discount.max_uses_per_customer
 	);
 };

@@ -1380,6 +1380,7 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 								{
 									discounts: sessionDiscounts,
 									customer_id: session.customer_id,
+									subscription_id: session.subscription_id,
 									lines,
 									lineTax: lineTaxCalculator(ctx.context.options),
 									stacking,
@@ -2472,6 +2473,7 @@ export const applyCheckoutSessionDiscountByPublicToken = (
 							{
 								discounts: nextDiscounts,
 								customer_id: session.customer_id,
+								subscription_id: session.subscription_id,
 								lines,
 								stacking,
 							},

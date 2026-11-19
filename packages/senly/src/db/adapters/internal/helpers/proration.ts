@@ -892,7 +892,7 @@ export const createProrationHelpers = (
 						invoice_id: invoice.id,
 						discount_code_id: await checkoutCodeForSubscriptionDiscount(
 							adapter,
-							subscriptionId,
+							{ id: subscription.id, metadata: subscription.metadata },
 							applied.discount.id,
 						),
 						discount_amount: applied.amount,

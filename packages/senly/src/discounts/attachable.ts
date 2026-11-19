@@ -16,7 +16,7 @@ export const assertDiscountAttachable = async (
 	>,
 	discount: DiscountResponse,
 	customerId: string,
-	subscriptionId?: string,
+	held: { subscriptionId?: string; customerTrialHolds?: number } = {},
 ): Promise<void> => {
 	const availability = discountResponseAvailability(discount, now());
 	if (availability === "inactive") {
@@ -43,18 +43,18 @@ export const assertDiscountAttachable = async (
 			{ param: "discount_id", expires_at: discount.expires_at },
 		);
 	}
-	if (subscriptionId) {
-		const held = await internalAdapter.listDiscountRedemptions(
+	if (held.subscriptionId) {
+		const redeemed = await internalAdapter.listDiscountRedemptions(
 			1,
 			undefined,
 			undefined,
 			{
 				discount_id: discount.id,
 				customer_id: customerId,
-				subscription_id: subscriptionId,
+				subscription_id: held.subscriptionId,
 			},
 		);
-		if (held.data.length > 0) return;
+		if (redeemed.data.length > 0) return;
 	}
 	if (availability === "used_up") {
 		throw new ApiError(
@@ -68,7 +68,10 @@ export const assertDiscountAttachable = async (
 		discount.id,
 		customerId,
 	);
-	if (customerRedemptions >= discount.max_uses_per_customer) {
+	if (
+		customerRedemptions + (held.customerTrialHolds ?? 0) >=
+		discount.max_uses_per_customer
+	) {
 		throw new ApiError(
 			`Customer '${customerId}' has reached the maximum of ${discount.max_uses_per_customer} redemptions of discount '${discount.id}'`,
 			"DISCOUNT_CUSTOMER_LIMIT_REACHED",
@@ -108,5 +111,10 @@ export const lockAttachableDiscount = async (
 		internalAdapter,
 		{ ...discount, times_redeemed: discount.times_redeemed + heldInTrial },
 		customerId,
+		{
+			customerTrialHolds: await countDiscountTrialHolders(adapter, discountId, {
+				customerId,
+			}),
+		},
 	);
 };

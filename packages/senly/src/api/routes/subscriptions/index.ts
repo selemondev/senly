@@ -2003,7 +2003,7 @@ export const updateSubscription = (rateLimiter: RateLimiters) =>
 									ctx.context.internalAdapter,
 									discount,
 									existing.customer_id,
-									existing.id,
+									{ subscriptionId: existing.id },
 								);
 							}
 						}

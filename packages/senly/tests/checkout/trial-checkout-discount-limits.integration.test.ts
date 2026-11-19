@@ -100,23 +100,25 @@ describe.skipIf(skip !== null)(
 				`/checkout/sessions/public/${session.public_token}/discount`,
 				{ code },
 			);
-			const paid = await app.request<PayResult>(
-				"POST",
-				`/checkout/sessions/public/${session.public_token}/pay`,
-				{ phone_number: phone },
-			);
+			const paid =
+				applied.status === 200
+					? await app.request<PayResult>(
+							"POST",
+							`/checkout/sessions/public/${session.public_token}/pay`,
+							{ phone_number: phone },
+						)
+					: null;
 			const subscriptions = await rows<{ id: string; status: string }>(
 				"select id, status from subscriptions where customer_id = $1 order by created_at",
 				[stripPrefix(customer.id)],
 			);
 			return {
 				customerId: customer.id,
-				outcome:
-					applied.status !== 200
-						? `refused ${applied.json.error?.code}`
-						: paid.status === 200
-							? `paid ${paid.json.status}`
-							: `refused ${paid.json.error?.code}`,
+				outcome: !paid
+					? `refused ${applied.json.error?.code}`
+					: paid.status === 200
+						? `paid ${paid.json.status}`
+						: `refused ${paid.json.error?.code}`,
 				subscriptions,
 			};
 		};
@@ -161,6 +163,59 @@ describe.skipIf(skip !== null)(
 				second: "refused DISCOUNT_NOT_APPLICABLE",
 				secondSubscriptions: 0,
 				third: "paid not_required",
+			});
+		}, 180_000);
+
+		it("refuses a one-time payment checkout before any charge when a trial holds the last use of the discount", async () => {
+			const { clock, price, discount } = await setUp({ max_uses: 1 });
+			const [{ code }] = await rows<{ code: string }>(
+				"select code from discounts where id = $1",
+				[stripPrefix(discount.id)],
+			);
+			const product = await created<{ id: string }>("/products", {
+				name: `Setup fee ${seq}`,
+				type: Product.SERVICE,
+			});
+			const fee = await created<{ id: string }>("/prices", {
+				product_id: product.id,
+				unit_amount: PRO_MONTHLY,
+				type: "ONE_TIME",
+			});
+
+			const trial = await trialCheckout(
+				clock.id,
+				price.id,
+				"254711000401",
+				code,
+			);
+			const buyer = await app.customer(clock.id, "254711000402");
+			const session = await created<Session>("/checkout/sessions", {
+				mode: "PAYMENT",
+				customer_id: buyer.id,
+				success_url: "/thanks",
+				cancel_url: "/cancel",
+				line_items: [{ price_id: fee.id, quantity: 1 }],
+				checkout: { base_url: "https://shop.example.co.ke" },
+				allow_promotion_codes: true,
+			});
+			const applied = await app.request<PayResult>(
+				"POST",
+				`/checkout/sessions/public/${session.public_token}/discount`,
+				{ code },
+			);
+			const paymentIntents = await rows<{ id: string }>(
+				"select id from payment_intents where customer_id = $1",
+				[stripPrefix(buyer.id)],
+			);
+
+			expect({
+				trial: trial.outcome,
+				applied: [applied.status, applied.json.error?.code],
+				paymentIntents: paymentIntents.length,
+			}).toEqual({
+				trial: "paid not_required",
+				applied: [422, "DISCOUNT_NOT_APPLICABLE"],
+				paymentIntents: 0,
 			});
 		}, 180_000);
 
