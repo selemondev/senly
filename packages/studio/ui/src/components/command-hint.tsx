@@ -21,7 +21,11 @@ export const CommandHint = ({
 }) => {
 	const [manager, setManager] = usePackageManager();
 	const command = `${prefixes[manager]} ${args}`;
-	const space = command.indexOf(" ");
+	const words = command.split(" ");
+	const envCount = words.findIndex((word) => !/^[A-Z_][A-Z0-9_]*=/.test(word));
+	const env = words.slice(0, envCount).join(" ");
+	const bin = words[envCount];
+	const rest = words.slice(envCount + 1).join(" ");
 
 	return (
 		<Tabs
@@ -43,12 +47,11 @@ export const CommandHint = ({
 				<div key={manager} className="studio-command__box">
 					<pre className="studio-command__code" translate="no">
 						<code>
-							<span className="studio-command__bin">
-								{command.slice(0, space)}
-							</span>
-							<span className="studio-command__args">
-								{command.slice(space)}
-							</span>
+							{env !== "" && (
+								<span className="studio-command__args">{`${env} `}</span>
+							)}
+							<span className="studio-command__bin">{bin}</span>
+							<span className="studio-command__args">{` ${rest}`}</span>
 						</code>
 					</pre>
 					<CopyButton value={command} subject="command" />

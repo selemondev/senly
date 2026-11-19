@@ -25,7 +25,7 @@
 	margin: 0;
 	padding: 6px 0;
 	font-family: var(--senly-font-mono);
-	overflow-x: auto;
+	white-space: pre-wrap;
 }
 
 .studio-command__bin {
