@@ -110,6 +110,21 @@ describe("createCheckoutClient options", () => {
 		});
 	});
 
+	it("starts ready with options the server already returned and never fetches them", async () => {
+		const fake = transport();
+		const client = createCheckoutClient({
+			transport: fake,
+			initialPaymentOptions: { currency: "KES", options: OPTIONS },
+		});
+		expect(client.getSnapshot()).toEqual({
+			options: { status: "ready", value: OPTIONS },
+			currency: "KES",
+			attempt: null,
+		});
+		await vi.advanceTimersByTimeAsync(0);
+		expect(fake.paymentOptions).not.toHaveBeenCalled();
+	});
+
 	it("stops polling through the function pollAttempt returns", async () => {
 		const attempt = vi.fn(
 			async (): Promise<StablecoinAttemptView | null> => ATTEMPT,
