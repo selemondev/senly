@@ -193,6 +193,16 @@ const constValues = (node: JsonObject): Set<string> =>
 		),
 	);
 
+const keywordValues = (node: JsonObject, keyword: string): string[] =>
+	[
+		...new Set(
+			flatten(node).flatMap((part) => {
+				const value = part[keyword];
+				return typeof value === "string" ? [value] : [];
+			}),
+		),
+	].sort();
+
 const coveredBy = (kind: string, before: Set<string>) => {
 	if (before.has(kind)) return true;
 	if (kind === "integer") return before.has("number");
@@ -343,6 +353,20 @@ const compareNode = (
 			path,
 			change: `enum value removed: ${removedEnum.join(", ")}`,
 		});
+	}
+
+	for (const keyword of ["pattern", "format"]) {
+		const beforeValues = keywordValues(before, keyword);
+		const afterValues = keywordValues(after, keyword);
+		if (beforeValues.join("\n") !== afterValues.join("\n")) {
+			const list = (values: string[]) =>
+				values.length === 0 ? "none" : values.join(" | ");
+			changes.push({
+				schema,
+				path,
+				change: `${keyword} changed from ${list(beforeValues)} to ${list(afterValues)}`,
+			});
+		}
 	}
 
 	const beforeObjects = objectBranches(before);
