@@ -395,6 +395,7 @@ export const cancelPortalSubscription = async (
 				if (!canceled) throw concurrentChange(existing.id);
 				const {
 					proration_credit: _credit,
+					proration_refund: _refund,
 					balance_effects: _balance,
 					...subscription
 				} = canceled;

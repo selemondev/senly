@@ -315,6 +315,10 @@ export {
 	EventTypeValues,
 } from "./event.schema";
 export {
+	eventDataResponseSchema,
+	eventDataSchemaByType,
+} from "./event-data.schema";
+export {
 	type IdempotencyKeyCreateRequest,
 	type IdempotencyKeyDeleteRequest,
 	type IdempotencyKeyDeleteResponse,
