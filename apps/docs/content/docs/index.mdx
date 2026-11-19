@@ -139,22 +139,22 @@ Import `billing` from the file `init` wrote and call it from your server code. R
 
 ### Open Studio
 
-Pass the path of your billing file.
+Pass the path of your billing file. Studio runs only when `NODE_ENV` is `development` or `dev`.
 
 ```bash tab="npm" tab-group="senly-pm"
-npx @senly/studio ./src/billing.ts
+NODE_ENV=development npx @senly/studio ./src/billing.ts
 ```
 
 ```bash tab="pnpm"
-pnpm dlx @senly/studio ./src/billing.ts
+NODE_ENV=development pnpm dlx @senly/studio ./src/billing.ts
 ```
 
 ```bash tab="yarn"
-yarn dlx @senly/studio ./src/billing.ts
+NODE_ENV=development yarn dlx @senly/studio ./src/billing.ts
 ```
 
 ```bash tab="bun"
-bunx @senly/studio ./src/billing.ts
+NODE_ENV=development bunx @senly/studio ./src/billing.ts
 ```
 
 Studio opens in your browser with your customers, subscriptions, and checkouts, read straight from your database.

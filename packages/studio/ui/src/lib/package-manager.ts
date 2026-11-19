@@ -12,6 +12,13 @@ export const RUNNERS: Record<PackageManager, string> = {
 	bun: "bunx",
 };
 
+export const STUDIO_RUNNERS: Record<PackageManager, string> = {
+	npm: "NODE_ENV=development npx",
+	pnpm: "NODE_ENV=development pnpm dlx",
+	yarn: "NODE_ENV=development yarn dlx",
+	bun: "NODE_ENV=development bunx",
+};
+
 export const DEV_INSTALLERS: Record<PackageManager, string> = {
 	npm: "npm install -D",
 	pnpm: "pnpm add -D",

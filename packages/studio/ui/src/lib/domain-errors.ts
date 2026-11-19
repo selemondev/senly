@@ -265,7 +265,7 @@ const LANE_COPY: Record<DomainErrorCode, LaneCopy> = {
 	},
 	read_only: {
 		title: "Studio is read-only",
-		body: "Studio runs read-only outside development or when started with --read-only, so it reads data and refuses every change. Run it in development without the flag to make changes.",
+		body: "Studio was started with --read-only, so it reads data and refuses every change. Start it again without the flag to make changes.",
 	},
 	invalid_time_zone: {
 		title: "Unknown time zone",
