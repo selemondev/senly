@@ -4,6 +4,7 @@ import { ApiError, EndpointError } from "@senly/errors";
 import {
 	CollectionMethod,
 	Currency,
+	EventsEnum,
 	Model,
 	Price,
 	Product,
@@ -17,6 +18,7 @@ import {
 	describe,
 	expect,
 	test,
+	vi,
 } from "vitest";
 
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
@@ -278,5 +280,42 @@ describe.skipIf(skip !== null)(
 				[null, 50],
 			]);
 		});
+
+		test.for(["create", "replace", "delete"] as const)(
+			"%s of the tiers sends price.updated with the price as stored after the change",
+			async (operation) => {
+				const price = await seedTieredPrice();
+				if (operation === "create") {
+					await kit.internalAdapter.deletePriceTiersByPrice(price.id);
+				}
+				const lock = kit.internalAdapter.lockPriceTiersForChange;
+				const spy = vi
+					.spyOn(kit.internalAdapter, "lockPriceTiersForChange")
+					.mockImplementation(async (priceId) => {
+						await kit.internalAdapter.updatePrice(priceId, {
+							metadata: { plan: "gold" },
+						});
+						return lock(priceId);
+					});
+
+				const outcome =
+					operation === "create"
+						? await call(createPriceTiers(rateLimiters), price.id, {
+								tiers: NEW_TIERS,
+							})
+						: await operations[operation](price.id);
+				spy.mockRestore();
+
+				expect(outcome.status).toBe(operation === "create" ? 201 : 200);
+				const { rows } = await kit.pool.query<{
+					data: { price: { metadata: Record<string, string> } };
+				}>("select data from events where type = $1", [
+					EventsEnum.PRICE_UPDATED,
+				]);
+				expect(rows.map((row) => row.data.price.metadata)).toEqual([
+					{ plan: "gold" },
+				]);
+			},
+		);
 	},
 );
