@@ -6025,6 +6025,7 @@ const endScheduledCancellation = async (options: {
 				if (!canceled) throw new LostSubscriptionUpdate();
 				const {
 					proration_credit: _prorationCredit,
+					proration_refund: _prorationRefund,
 					balance_effects,
 					...sub
 				} = canceled;
@@ -7125,6 +7126,7 @@ const cancelSubscriptionAfterDunning = async (
 				if (!canceled) throw new LostSubscriptionUpdate();
 				const {
 					proration_credit: _prorationCredit,
+					proration_refund: _prorationRefund,
 					balance_effects,
 					...sub
 				} = canceled;
@@ -7471,6 +7473,7 @@ const cancelSubscriptionJob = async (
 				if (!canceled) throw new LostSubscriptionUpdate();
 				const {
 					proration_credit: _prorationCredit,
+					proration_refund: _prorationRefund,
 					balance_effects,
 					...sub
 				} = canceled;
