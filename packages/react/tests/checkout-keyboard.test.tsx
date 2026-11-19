@@ -19,7 +19,7 @@ const MOBILE_MONEY: CheckoutPaymentMethod[] = [
 		label: "Mobile money",
 		networks: [
 			{ id: "mpesa", label: "M-Pesa" },
-			{ id: "airtel", label: "Airtel Money" },
+			{ id: "t-kash", label: "T-Kash" },
 		],
 	},
 ];
@@ -163,7 +163,7 @@ describe("Checkout with the keyboard only", () => {
 		await keys("{Enter}");
 
 		expect(payments).toHaveLength(1);
-		expect(payments[0]).toMatchObject({ network: "airtel" });
+		expect(payments[0]).toMatchObject({ network: "t-kash" });
 	});
 
 	it("lands on the first invalid field after Enter on Pay with an empty form and shows its message", async () => {

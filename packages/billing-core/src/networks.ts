@@ -6,10 +6,40 @@ export type NetworkLogoPath = {
 	strokeWidth?: string;
 };
 
+export type NetworkLogoGradient = {
+	id: string;
+	x1: string;
+	y1: string;
+	x2: string;
+	y2: string;
+	stops: readonly { offset: string; color: string }[];
+};
+
 export type NetworkLogo = {
 	viewBox: string;
 	paths: readonly NetworkLogoPath[];
+	gradients?: readonly NetworkLogoGradient[];
 };
+
+/** Copies a logo with its gradient ids and the fills that reference them prefixed by `scope`, so copies on one page never share an id. */
+export function scopeNetworkLogo(
+	logo: NetworkLogo,
+	scope: string,
+): NetworkLogo {
+	if (!logo.gradients?.length) return logo;
+	const prefix = scope.replace(/[^\w-]/g, "");
+	return {
+		...logo,
+		gradients: logo.gradients.map((gradient) => ({
+			...gradient,
+			id: `${prefix}-${gradient.id}`,
+		})),
+		paths: logo.paths.map((path) => ({
+			...path,
+			fill: path.fill.replace(/^url\(#(.+)\)$/, `url(#${prefix}-$1)`),
+		})),
+	};
+}
 
 export const MPESA_LOGO: NetworkLogo = {
 	viewBox: "8 72 488 180",
@@ -38,17 +68,7 @@ export const MPESA_LOGO: NetworkLogo = {
 	],
 };
 
-export const AIRTEL_MONEY_LOGO: NetworkLogo = {
-	viewBox: "24.5 -0.5 54 58.5",
-	paths: [
-		{
-			fill: "#ed1d24",
-			d: "M46.8 56.1c3.43-1.31 6.15-3.13 8.76-4.9l.71-.46a67 67 0 0 0 8.29-6.6c6.17-5.72 9.88-11.34 12-18.18.87-2.79 2.08-8.2.6-13.28a17 17 0 0 0-6.3-9.05C70.5 3.3 66.66.06 59.4.06c-6.63 0-13.9 2.7-21.6 8.05l-.24.17-.04.02-.69.47q-.25.2-.6.43a44 44 0 0 0-4.47 3.67c-3.25 3.34-6.96 8.9-6.74 13.64.1 2 .9 3.65 2.36 4.86a7.5 7.5 0 0 0 4.89 1.64c3.94 0 8.27-2.27 11.22-4.19l.57-.4 1.54-1.1.5-.36c4.21-2.98 8.54-6.07 13.46-7.87a10 10 0 0 1 3.4-.68q.77 0 1.48.17a4.6 4.6 0 0 1 3.24 2.66c1.13 2.46.86 6.35-.69 9.88-2.1 4.81-5.73 9.57-10.76 14.13a43 43 0 0 1-7.04 5.32l-.2.11c-.98.58-2.09 1.23-3.26 1.68l-.16.07-.92.36c-4.92 1.4-1.92-3.2-1.92-3.2A38 38 0 0 1 46.1 46l2.04-2.08.16-.17c.85-.91 2.03-2.15 1.97-3.94-.1-2.38-2.37-3.86-4.52-3.93h-.15c-2.06 0-4 1.29-5.28 2.35a18 18 0 0 0-3.53 4.23c-1.3 2.2-4.07 7.81-1.38 12.3q1.62 2.69 5.33 2.7 2.6 0 6.04-1.33",
-		},
-	],
-};
-
-export type DefaultNetworkId = "airtel-money" | "mpesa";
+export type DefaultNetworkId = "mpesa";
 
 export type NetworkOption = {
 	id: DefaultNetworkId;
@@ -57,11 +77,9 @@ export type NetworkOption = {
 
 /** Built-in mobile money networks for the network select. */
 export const DEFAULT_NETWORKS: readonly NetworkOption[] = [
-	{ id: "airtel-money", label: "Airtel Money" },
 	{ id: "mpesa", label: "M-Pesa" },
 ];
 
 export const NETWORK_LOGOS: Record<DefaultNetworkId, NetworkLogo> = {
-	"airtel-money": AIRTEL_MONEY_LOGO,
 	mpesa: MPESA_LOGO,
 };

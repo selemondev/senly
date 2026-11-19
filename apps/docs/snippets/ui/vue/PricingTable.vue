@@ -10,7 +10,7 @@ const plans: PricingPlan[] = [
 		id: "starter",
 		name: "Starter",
 		price: { monthly: 1000, yearly: 10000 },
-		features: ["Hosted checkout", "M-PESA and Airtel Money", "Email support"],
+		features: ["Hosted checkout", "M-PESA payments", "Email support"],
 	},
 	{
 		id: "pro",

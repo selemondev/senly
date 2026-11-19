@@ -20,8 +20,6 @@ export const SCRIPTS: Record<ScreenId, readonly AutopilotStep[]> = {
 		},
 		{ target: "Discount code", action: "type", text: "LAUNCH20", after: 300 },
 		{ target: "Apply", action: "click", after: 1200 },
-		{ target: "Airtel Money", action: "click", after: 500 },
-		{ target: "M-Pesa", action: "click", option: true, after: 800 },
 		{
 			target: "07XX XXX XXX",
 			action: "type",

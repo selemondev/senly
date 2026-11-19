@@ -13,7 +13,7 @@
 
 	const items = [
 		{ value: "mpesa", label: "M-Pesa" },
-		{ value: "airtel", label: "Airtel Money" },
+		{ value: "t-kash", label: "T-Kash" },
 	];
 </script>
 

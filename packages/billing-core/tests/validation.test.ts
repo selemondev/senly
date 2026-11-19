@@ -85,21 +85,6 @@ describe("validateMobileMoneyPhone", () => {
 		expect(check("0712 345 678", "mpesa")).toBeNull();
 	});
 
-	it("holds Airtel Money numbers to the Kenyan rule with the invalid message", () => {
-		for (const value of ["1", "+", "+1+1", "0 0", "+15551234567"]) {
-			expect(check(value, "airtel-money")).toBe("invalid");
-		}
-		for (const value of [
-			"0733123456",
-			"0733 123 456",
-			"+254733123456",
-			"254733123456",
-			"0112345678",
-		]) {
-			expect(check(value, "airtel-money")).toBeNull();
-		}
-	});
-
 	it("holds other networks to digits, spaces and +", () => {
 		expect(check("+15551234567", "t-kash")).toBeNull();
 		expect(check("0712-345-678", null)).toBe("invalid");
@@ -107,7 +92,7 @@ describe("validateMobileMoneyPhone", () => {
 
 	it("asks for a value when empty on any network", () => {
 		expect(check(" ", "mpesa")).toBe("required");
-		expect(check(" ", "airtel-money")).toBe("required");
+		expect(check(" ", "t-kash")).toBe("required");
 	});
 });
 
@@ -119,7 +104,7 @@ describe("mobileMoneyPhoneNumber", () => {
 	});
 
 	it("hands over other numbers trimmed", () => {
-		expect(mobileMoneyPhoneNumber(" 0712 345 678 ", "airtel-money")).toBe(
+		expect(mobileMoneyPhoneNumber(" 0712 345 678 ", "t-kash")).toBe(
 			"0712 345 678",
 		);
 	});

@@ -1,13 +1,10 @@
 "use client";
 
-import {
-	Checkout,
-	type AnimatedNumberFormat,
-	type CheckoutStatus,
-} from "@senly/react";
-import { useEffect, useState } from "react";
+import { Checkout, type AnimatedNumberFormat } from "@senly/react";
+import { useRef, useState } from "react";
 
 import "./checkout-demo.css";
+import { createDemoCheckout } from "./stablecoin-demo-client";
 
 const KES_FORMAT: AnimatedNumberFormat = {
 	style: "currency",
@@ -16,10 +13,34 @@ const KES_FORMAT: AnimatedNumberFormat = {
 	maximumFractionDigits: 0,
 };
 
+const USD_FORMAT: AnimatedNumberFormat = {
+	style: "currency",
+	currency: "USD",
+	currencyDisplay: "code",
+	minimumFractionDigits: 2,
+	maximumFractionDigits: 2,
+};
+
+const PRICES = {
+	KES: {
+		format: KES_FORMAT,
+		plan: 2500,
+		seat: 1000,
+		subtotal: 3500,
+		discount: -700,
+	},
+	USD: {
+		format: USD_FORMAT,
+		plan: 19.25,
+		seat: 7.7,
+		subtotal: 26.95,
+		discount: -5.39,
+	},
+} as const;
+
+type DemoCurrency = keyof typeof PRICES;
+
 const DISCOUNT_CODE = "LAUNCH20";
-const SUBTOTAL = 3500;
-const DISCOUNT_AMOUNT = -700;
-const PROMPT_MS = 1800;
 const REJECTED = "This code isn't valid";
 
 function AcmeProArt() {
@@ -145,47 +166,61 @@ function ExtraSeatArt() {
 export function CheckoutDemo() {
 	const [discounted, setDiscounted] = useState(true);
 	const [discountError, setDiscountError] = useState<string>();
-	const [status, setStatus] = useState<CheckoutStatus>("idle");
-	const total = discounted ? SUBTOTAL + DISCOUNT_AMOUNT : SUBTOTAL;
-
-	useEffect(() => {
-		if (status !== "processing") return;
-		const timer = window.setTimeout(() => setStatus("succeeded"), PROMPT_MS);
-		return () => window.clearTimeout(timer);
-	}, [status]);
+	const [run, setRun] = useState(0);
+	const [currency, setCurrency] = useState<DemoCurrency>("KES");
+	const prices = PRICES[currency];
+	const total =
+		Math.round(
+			(discounted ? prices.subtotal + prices.discount : prices.subtotal) * 100,
+		) / 100;
+	const usdCentsRef = useRef(0);
+	usdCentsRef.current = Math.round(
+		(discounted
+			? PRICES.USD.subtotal + PRICES.USD.discount
+			: PRICES.USD.subtotal) * 100,
+	);
+	const [demo, setDemo] = useState(() =>
+		createDemoCheckout(() => usdCentsRef.current),
+	);
 
 	return (
 		<div className="flex w-full min-w-0 justify-center">
 			<Checkout
+				key={run}
 				className="ui-checkout-demo"
 				merchant={{ name: "Acme" }}
 				product={{ name: "Acme Pro" }}
 				mode="subscription"
-				price={2500}
+				client={demo.client}
+				wallets={demo.wallets}
+				onCurrencyChange={(next) => {
+					if (next === "KES" || next === "USD") setCurrency(next);
+				}}
+				price={prices.plan}
 				priceNote="per month"
 				items={[
 					{
 						name: "Acme Pro",
 						description: "Billed monthly",
 						image: <AcmeProArt />,
-						amount: 2500,
+						amount: prices.plan,
 					},
 					{
 						name: "Extra seat",
 						description: "Billed monthly",
 						quantity: 2,
 						image: <ExtraSeatArt />,
-						amount: 1000,
+						amount: prices.seat,
 					},
 				]}
 				summary={[
-					{ label: "Subtotal", value: SUBTOTAL },
+					{ label: "Subtotal", value: prices.subtotal },
 					{ label: "Taxes", value: 0 },
 					{ label: "Total due today", value: total, emphasis: true },
 				]}
 				discount={
 					discounted
-						? { code: DISCOUNT_CODE, label: "20% off", amount: DISCOUNT_AMOUNT }
+						? { code: DISCOUNT_CODE, label: "20% off", amount: prices.discount }
 						: undefined
 				}
 				defaultDiscountCode={DISCOUNT_CODE}
@@ -201,17 +236,19 @@ export function CheckoutDemo() {
 				}}
 				onRemoveDiscount={() => setDiscounted(false)}
 				total={total}
-				format={KES_FORMAT}
+				format={prices.format}
 				locales="en-KE"
-				status={status}
 				defaultEmail="ada@acme.dev"
 				defaultFirstName="Amani"
 				defaultLastName="Otieno"
 				defaultPhoneNumber="0712 345 678"
 				allowBusiness
-				onPay={() => setStatus("processing")}
-				reference="ACME-7F3K2Q"
-				onContinue={() => setStatus("idle")}
+				onContinue={() => {
+					demo.client.destroy();
+					setDemo(createDemoCheckout(() => usdCentsRef.current));
+					setCurrency("KES");
+					setRun((count) => count + 1);
+				}}
 			/>
 		</div>
 	);

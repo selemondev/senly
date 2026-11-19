@@ -22,6 +22,25 @@ export const CheckIcon = icon({ "stroke-width": "1.5", ...ROUND }, () => [
 	h("path", { d: "M3.75 8.25l2.75 2.75 5.75-6" }),
 ]);
 
+export const PaidCheckIcon = icon({ "stroke-width": "1.5", ...ROUND }, () => [
+	h("path", { d: "M3.75 8.25l2.75 2.75 5.75-6", pathLength: "1" }),
+]);
+
+export const CoinIcon = icon(
+	{
+		width: "16",
+		height: "16",
+		"stroke-width": "1.5",
+		"stroke-linecap": "round",
+	},
+	() => [
+		h("circle", { cx: "8", cy: "8", r: "6.25" }),
+		h("path", {
+			d: "M9.75 6.1c-.3-.5-.95-.85-1.75-.85-1 0-1.75.55-1.75 1.3 0 1.7 3.5.9 3.5 2.75 0 .75-.75 1.4-1.75 1.4-.85 0-1.5-.4-1.8-.95M8 4.25v1M8 10.75v1",
+		}),
+	],
+);
+
 export const BackIcon = icon(
 	{ width: "16", height: "16", "stroke-width": "1.5", ...ROUND },
 	() => [h("path", { d: "M12.75 8H3.5M7.5 4 3.5 8l4 4" })],

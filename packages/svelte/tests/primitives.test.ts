@@ -169,7 +169,7 @@ describe("ToggleGroup", () => {
 
 describe("Select", () => {
 	it("renders a combobox trigger with the selected label", () => {
-		render(SelectFixture, { value: "airtel" });
+		render(SelectFixture, { value: "t-kash" });
 		const trigger = screen.getByRole("combobox", { name: "Network" });
 
 		expect(trigger.className).toBe("senly-select-trigger consumer-class");
@@ -180,7 +180,7 @@ describe("Select", () => {
 		expect(trigger.hasAttribute("data-popup-open")).toBe(false);
 		expect(
 			trigger.querySelector('[data-slot="select-value"]')?.textContent,
-		).toBe("Airtel Money");
+		).toBe("T-Kash");
 		expect(trigger.querySelector(".senly-select-trigger__icon")).not.toBeNull();
 	});
 
@@ -215,11 +215,11 @@ describe("Select", () => {
 			selected.querySelector(".senly-select__item-indicator"),
 		).not.toBeNull();
 
-		const other = screen.getByRole("option", { name: "Airtel Money" });
+		const other = screen.getByRole("option", { name: "T-Kash" });
 		expect(other.querySelector(".senly-select__item-indicator")).toBeNull();
 
 		await userEvent.click(other);
-		expect(screen.getByTestId("selected").textContent).toBe("airtel");
+		expect(screen.getByTestId("selected").textContent).toBe("t-kash");
 	});
 
 	it("marks every option's aria-selected like Base UI", async () => {
@@ -227,7 +227,7 @@ describe("Select", () => {
 		await userEvent.click(screen.getByRole("combobox", { name: "Network" }));
 
 		const selected = await screen.findByRole("option", { name: "M-Pesa" });
-		const other = screen.getByRole("option", { name: "Airtel Money" });
+		const other = screen.getByRole("option", { name: "T-Kash" });
 		expect(selected.getAttribute("aria-selected")).toBe("true");
 		expect(other.getAttribute("aria-selected")).toBe("false");
 	});
@@ -244,7 +244,7 @@ describe("Select", () => {
 		const listbox = await screen.findByRole("listbox");
 		await userEvent.keyboard("{ArrowDown}");
 
-		const second = screen.getByRole("option", { name: "Airtel Money" });
+		const second = screen.getByRole("option", { name: "T-Kash" });
 		expect(second.hasAttribute("data-highlighted")).toBe(true);
 		expect(trigger.getAttribute("aria-activedescendant")).toBe(second.id);
 		expect(listbox.hasAttribute("data-keyboard-nav")).toBe(true);

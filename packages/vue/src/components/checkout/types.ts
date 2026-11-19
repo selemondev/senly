@@ -1,5 +1,6 @@
 import type {
 	AnimatedNumberFormat,
+	CheckoutClient,
 	CheckoutDiscount as CoreCheckoutDiscount,
 	CheckoutDiscountStatus,
 	CheckoutLineItem as CoreCheckoutLineItem,
@@ -17,6 +18,7 @@ import type {
 	PrepaidCreditsTopUp as CorePrepaidCreditsTopUp,
 	PrepaidCreditsTopUpRequest,
 	PrepaidCreditsTopUpStatus,
+	StablecoinFamilyClient,
 } from "@senly/billing-core";
 import type { VNodeChild } from "vue";
 
@@ -119,6 +121,13 @@ export interface CheckoutProps {
 	paymentHeading?: VNodeChild;
 	format?: AnimatedNumberFormat;
 	locales?: string;
+	/** Reads payment methods and the stablecoin attempt from the server; without it Checkout uses `paymentMethods`. */
+	client?: CheckoutClient;
+	/** Wallet entries per address family; without them stablecoins are paid by sending only. */
+	wallets?: readonly StablecoinFamilyClient[];
+	/** Called after the session currency changes, so the host can show totals in it. */
+	onCurrencyChange?: (currency: string) => void;
+	currencySwitchErrorMessage?: string;
 }
 
 export type PrepaidCreditsTopUp = CorePrepaidCreditsTopUp<VNodeChild>;

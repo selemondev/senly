@@ -1,3 +1,4 @@
+import { DEFAULT_NETWORKS } from "@senly/billing-core";
 import type { VueWrapper } from "@vue/test-utils";
 import { flushPromises, mount } from "@vue/test-utils";
 import { SelectRoot } from "reka-ui";
@@ -11,6 +12,8 @@ import type {
 	CheckoutProps,
 	PrepaidCreditsProps,
 } from "../../src/components/checkout";
+
+const networks = [...DEFAULT_NETWORKS, { id: "t-kash", label: "T-Kash" }];
 
 const base: CheckoutProps = {
 	merchant: { name: "Acme" },
@@ -158,33 +161,39 @@ describe("Checkout controlled choices", () => {
 			wrapper.findComponent(SelectRoot).vm.$emit("update:modelValue", id);
 			await flushPromises();
 		};
+		const withNetworks: CheckoutProps = {
+			...base,
+			paymentMethods: [
+				{ id: "phone", kind: "mobile-money", label: "Mobile money", networks },
+			],
+		};
 
 		const fixed = mount(Checkout, {
-			props: { ...base, network: "airtel-money" },
+			props: { ...withNetworks, network: "t-kash" },
 			attachTo: document.body,
 		});
 		await choose(fixed, "mpesa");
 		expect(fixed.emitted("update:network")).toEqual([["mpesa"]]);
 		expect(fixed.emitted("network-change")).toEqual([["mpesa"]]);
-		expect(value(fixed)).toBe("Airtel Money");
+		expect(value(fixed)).toBe("T-Kash");
 
 		const { wrapper, model } = mountWithModel(
 			Checkout,
-			base,
+			withNetworks,
 			"network",
-			"airtel-money",
+			"t-kash",
 		);
 		await choose(wrapper, "mpesa");
 		expect(model.value).toBe("mpesa");
 		expect(value(wrapper)).toBe("M-Pesa");
 
 		const free = mount(Checkout, {
-			props: { ...base, defaultNetwork: "mpesa" },
+			props: { ...withNetworks, defaultNetwork: "mpesa" },
 			attachTo: document.body,
 		});
 		expect(value(free)).toBe("M-Pesa");
-		await choose(free, "airtel-money");
-		expect(value(free)).toBe("Airtel Money");
+		await choose(free, "t-kash");
+		expect(value(free)).toBe("T-Kash");
 	});
 
 	it("discountOpen", async () => {
@@ -220,7 +229,7 @@ describe("Checkout controlled choices", () => {
 });
 
 describe("PrepaidCredits controlled props", () => {
-	const prepaid = { balance: 1200 };
+	const prepaid = { balance: 1200, networks };
 
 	it("phoneNumber", async () => {
 		const fixed = mount(PrepaidCredits, {
@@ -269,9 +278,9 @@ describe("PrepaidCredits controlled props", () => {
 			props: { ...prepaid, network: "mpesa" },
 			attachTo: document.body,
 		});
-		await choose(fixed, "airtel-money");
-		expect(fixed.emitted("update:network")).toEqual([["airtel-money"]]);
-		expect(fixed.emitted("network-change")).toEqual([["airtel-money"]]);
+		await choose(fixed, "t-kash");
+		expect(fixed.emitted("update:network")).toEqual([["t-kash"]]);
+		expect(fixed.emitted("network-change")).toEqual([["t-kash"]]);
 		expect(value(fixed)).toBe("M-Pesa");
 
 		const { wrapper, model } = mountWithModel(
@@ -280,16 +289,16 @@ describe("PrepaidCredits controlled props", () => {
 			"network",
 			"mpesa",
 		);
-		await choose(wrapper, "airtel-money");
-		expect(model.value).toBe("airtel-money");
-		expect(value(wrapper)).toBe("Airtel Money");
+		await choose(wrapper, "t-kash");
+		expect(model.value).toBe("t-kash");
+		expect(value(wrapper)).toBe("T-Kash");
 
 		const free = mount(PrepaidCredits, {
 			props: { ...prepaid, defaultNetwork: "mpesa" },
 			attachTo: document.body,
 		});
 		expect(value(free)).toBe("M-Pesa");
-		await choose(free, "airtel-money");
-		expect(value(free)).toBe("Airtel Money");
+		await choose(free, "t-kash");
+		expect(value(free)).toBe("T-Kash");
 	});
 });

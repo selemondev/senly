@@ -1,7 +1,6 @@
 "use client";
 
 import {
-	AirtelMoneyLogo,
 	CustomerPortal,
 	MpesaLogo,
 	type AnimatedNumberFormat,
@@ -134,8 +133,8 @@ const USAGE = [
 const INITIAL_METHODS: CustomerPortalPaymentMethod[] = [
 	{
 		id: "pm_1",
-		network: { label: "Airtel Money", logo: <AirtelMoneyLogo /> },
-		detail: "0733 ••• 214",
+		network: { label: "M-Pesa", logo: <MpesaLogo /> },
+		detail: "0722 ••• 214",
 		isDefault: true,
 	},
 	{

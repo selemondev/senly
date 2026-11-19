@@ -7,13 +7,14 @@ import {
 	Checkout as ReactCheckout,
 	type CheckoutProps as ReactCheckoutProps,
 } from "@senly/react";
-import { fireEvent, render, screen } from "@testing-library/svelte";
+import { fireEvent, render, screen, within } from "@testing-library/svelte";
 import userEvent from "@testing-library/user-event";
 import { createElement } from "react";
 import { tick } from "svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import Checkout from "../../src/components/checkout/Checkout.svelte";
+import { DEFAULT_NETWORKS } from "../../src/components/checkout/index.js";
 import type { CheckoutProps } from "../../src/components/checkout/types.js";
 import { expectNoAxeViolations } from "../a11y";
 import BindFixture from "./bind-fixture.svelte";
@@ -250,20 +251,31 @@ describe("Checkout behaviour", () => {
 
 	it("changes the network through the select and shows its logo in the trigger", async () => {
 		const onNetworkChange = vi.fn();
-		render(Checkout, { ...base, onNetworkChange });
+		render(Checkout, {
+			...base,
+			onNetworkChange,
+			paymentMethods: [
+				{
+					id: "phone",
+					kind: "mobile-money",
+					label: "Mobile money",
+					networks: [...DEFAULT_NETWORKS, { id: "t-kash", label: "T-Kash" }],
+				},
+			],
+		});
 		const trigger = screen.getByRole("combobox", { name: "Network" });
-		expect(trigger.textContent).toBe("Airtel Money");
+		expect(trigger.textContent).toBe("M-Pesa");
 		expect(
 			trigger.querySelector(".senly-checkout__network-logo svg"),
 		).not.toBeNull();
 
 		await userEvent.click(trigger);
 		await userEvent.click(
-			await screen.findByRole("option", { name: "M-Pesa" }),
+			await screen.findByRole("option", { name: "T-Kash" }),
 		);
 
-		expect(onNetworkChange).toHaveBeenCalledWith("mpesa");
-		expect(trigger.textContent).toBe("M-Pesa");
+		expect(onNetworkChange).toHaveBeenCalledWith("t-kash");
+		expect(trigger.textContent).toBe("T-Kash");
 	});
 
 	it("opens the discount field, applies on Enter and closes on Escape", async () => {
@@ -587,9 +599,12 @@ describe("controlled and uncontrolled pairs", () => {
 
 		await rerender({ paymentMethod: "two", network: "a" });
 		expect(screen.getByLabelText<HTMLInputElement>("Two").checked).toBe(true);
-		expect(screen.getByRole("combobox", { name: "Network" }).textContent).toBe(
-			"Alpha",
-		);
+		const selected = screen
+			.getByLabelText("Two")
+			.closest<HTMLElement>(".senly-checkout__method")!;
+		expect(
+			within(selected).getByRole("combobox", { name: "Network" }).textContent,
+		).toBe("Alpha");
 	});
 
 	it("follows a controlled discountOpen", async () => {

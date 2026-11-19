@@ -2,6 +2,8 @@ import type {
 	AnimatedNumberFormat,
 	CheckoutDiscount as CoreCheckoutDiscount,
 	CheckoutDiscountStatus,
+	CheckoutClient,
+	StablecoinFamilyClient,
 	CheckoutLineItem as CoreCheckoutLineItem,
 	CheckoutMerchant as CoreCheckoutMerchant,
 	CheckoutMode,
@@ -127,6 +129,13 @@ export type CheckoutProps = {
 	format?: AnimatedNumberFormat;
 	locales?: string;
 	class?: string;
+	/** Reads payment methods and the stablecoin attempt from the server; without it Checkout uses `paymentMethods`. */
+	client?: CheckoutClient;
+	/** Wallet entries per address family; without them stablecoins are paid by sending only. */
+	wallets?: readonly StablecoinFamilyClient[];
+	/** Called after the session currency changes, so the host can show totals in it. */
+	onCurrencyChange?: (currency: string) => void;
+	currencySwitchErrorMessage?: string;
 };
 
 export type PrepaidCreditsTopUp = CorePrepaidCreditsTopUp<RenderableNode>;

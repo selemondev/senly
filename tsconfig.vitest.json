@@ -9,6 +9,9 @@
     "paths": {
       "@/core/*": ["./packages/senly/src/*"],
       "@/test-support/*": ["./packages/senly/tests/support/*"],
+      "@senly/billing-core/test-support": [
+        "./packages/billing-core/tests/support/wallet-simulation.ts"
+      ],
       "@/*": ["./packages/schema/src/*"]
     },
     "types": ["node", "bun", "vitest/globals"]

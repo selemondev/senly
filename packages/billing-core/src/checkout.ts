@@ -55,7 +55,7 @@ export type CheckoutNetwork<Node = string> = {
 	logo?: Node;
 };
 
-export type CheckoutPaymentMethodKind = "mobile-money";
+export type CheckoutPaymentMethodKind = "mobile-money" | "stablecoin";
 
 export type CheckoutPaymentMethod<Node = string> = {
 	id: string;
@@ -63,6 +63,7 @@ export type CheckoutPaymentMethod<Node = string> = {
 	label: Node;
 	icon?: Node;
 	networks?: CheckoutNetwork<Node>[];
+	currency?: string;
 };
 
 export type CheckoutPayment = {
@@ -141,6 +142,9 @@ export const CHECKOUT_DEFAULTS = {
 	subscriptionSuccessTitle: "Subscription started",
 	removeDiscountLabel: "Remove discount {code}",
 	quantityLabel: "Qty {quantity}",
+	stablecoinLabel: "Stablecoins",
+	paymentUnavailableMessage: "Payment is not available right now.",
+	currencySwitchFailedMessage: "The payment method could not be changed.",
 } as const;
 
 export const NO_CHECKOUT_FIELD_ERRORS: CheckoutFieldErrors = {
@@ -202,6 +206,19 @@ export function validateCheckoutFields(
 					)
 				: null,
 	};
+}
+
+/** The method's label, followed by its currency code when the methods span two or more currencies. */
+export function checkoutMethodLabel(
+	method: { label: string; currency?: string },
+	methods: readonly { currency?: string }[],
+): string {
+	const currencies = new Set(
+		methods.flatMap((entry) => (entry.currency ? [entry.currency] : [])),
+	);
+	return currencies.size >= 2 && method.currency
+		? `${method.label} (${method.currency})`
+		: method.label;
 }
 
 export function hasCheckoutFieldErrors(errors: CheckoutFieldErrors): boolean {

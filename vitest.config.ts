@@ -29,6 +29,12 @@ const packedProjects =
 export default defineConfig({
 	resolve: {
 		alias: {
+			"@senly/billing-core/test-support": fileURLToPath(
+				new URL(
+					"./packages/billing-core/tests/support/wallet-simulation.ts",
+					import.meta.url,
+				),
+			),
 			"@/core": fileURLToPath(new URL("./packages/senly/src", import.meta.url)),
 			"@/test-support": fileURLToPath(
 				new URL("./packages/senly/tests/support", import.meta.url),

@@ -40,7 +40,6 @@ export function validateKenyanPhone(
 }
 
 const MPESA_NETWORK: DefaultNetworkId = "mpesa";
-const AIRTEL_NETWORK: DefaultNetworkId = "airtel-money";
 
 export function validateMobileMoneyPhone(
 	value: string,
@@ -51,8 +50,6 @@ export function validateMobileMoneyPhone(
 ): string | null {
 	if (network === MPESA_NETWORK)
 		return validateKenyanPhone(value, requiredMessage, kenyanPhoneMessage);
-	if (network === AIRTEL_NETWORK)
-		return validateKenyanPhone(value, requiredMessage, invalidMessage);
 	return validatePhone(value, requiredMessage, invalidMessage);
 }
 
@@ -82,4 +79,25 @@ export function isSafeHref(href: string): boolean {
 	if (href.startsWith("/")) return !href.startsWith("//");
 	if (!/^https?:/i.test(href)) return false;
 	return URL.canParse(href);
+}
+
+const BLOCKED_SCHEMES = new Set([
+	"javascript",
+	"data",
+	"vbscript",
+	"file",
+	"http",
+	"blob",
+	"about",
+]);
+
+/** True when a wallet link is an `https:` URL or a custom app scheme such as `wc:` or `metamask:`. */
+export function isOpenableHref(href: string): boolean {
+	// oxlint-disable-next-line no-control-regex
+	if (/[\u0000-\u0020\u007f-\u009f\\]/.test(href)) return false;
+	const match = /^([a-z][a-z0-9+.-]*):/i.exec(href);
+	if (match === null) return false;
+	const scheme = (match[1] ?? "").toLowerCase();
+	if (scheme === "https") return URL.canParse(href);
+	return !BLOCKED_SCHEMES.has(scheme);
 }
