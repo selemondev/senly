@@ -7,6 +7,7 @@ import {
 	checkoutMethodLabel,
 	checkoutApproveText,
 	checkoutDiscountRowIndex,
+	checkoutFocusLost,
 	checkoutFlowMachine,
 	checkoutPayment,
 	checkoutTermsText,
@@ -561,14 +562,11 @@ const phase = computed(() => flow.value.phase);
 const locked = computed(() => flow.value.locked);
 const receipt = computed(() => flow.value.receipt);
 const receiptMounted = computed(() => flow.value.receiptMounted);
-let payFocused = false;
 watch(
 	receipt,
 	(shown) => {
-		if (shown && payFocused) {
-			payFocused = false;
+		if (shown && checkoutFocusLost(formRef.value))
 			successTitleRef.value?.focus();
-		}
 	},
 	{ flush: "post" },
 );
@@ -839,14 +837,6 @@ const discountAt = computed(() => checkoutDiscountRowIndex(props.summary));
 const rowsBefore = computed(() => props.summary.slice(0, discountAt.value));
 const rowsAfter = computed(() => props.summary.slice(discountAt.value));
 const hasThumbs = computed(() => props.items.some((item) => item.image));
-
-function onPayFocus() {
-	payFocused = true;
-}
-
-function onPayBlur(event: FocusEvent) {
-	if (event.relatedTarget) payFocused = false;
-}
 </script>
 
 <template>
@@ -1419,8 +1409,6 @@ function onPayBlur(event: FocusEvent) {
 								:data-phase="phase"
 								:aria-disabled="locked ? true : undefined"
 								:aria-describedby="statusId"
-								@focus="onPayFocus"
-								@blur="onPayBlur"
 							>
 								<span
 									class="senly-checkout__pay-label"
