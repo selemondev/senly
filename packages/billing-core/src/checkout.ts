@@ -144,6 +144,7 @@ export const CHECKOUT_DEFAULTS = {
 	quantityLabel: "Qty {quantity}",
 	stablecoinLabel: "Stablecoins",
 	paymentUnavailableMessage: "Payment is not available right now.",
+	paymentMethodsLoadingMessage: "Loading payment methods.",
 	currencySwitchFailedMessage: "The payment method could not be changed.",
 } as const;
 

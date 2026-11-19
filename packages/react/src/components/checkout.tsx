@@ -1476,14 +1476,22 @@ export function Checkout({
 								</legend>
 								{optionsLoading ? (
 									<div className="senly-checkout__methods" aria-busy="true">
-										<div className="senly-checkout__method">
-											<span className="senly-checkout__method-header">
-												<span
-													className="senly-checkout__spinner"
-													aria-hidden="true"
-												/>
-											</span>
-										</div>
+										<p className="senly-checkout__sr-only" role="status">
+											{CHECKOUT_DEFAULTS.paymentMethodsLoadingMessage}
+										</p>
+										{[0, 1].map((row) => (
+											<div
+												key={row}
+												className="senly-checkout__method"
+												data-skeleton=""
+												aria-hidden="true"
+											>
+												<span className="senly-checkout__method-header">
+													<span className="senly-checkout__skeleton senly-checkout__skeleton--radio" />
+													<span className="senly-checkout__skeleton senly-checkout__skeleton--label" />
+												</span>
+											</div>
+										))}
 									</div>
 								) : optionsUnavailable ? (
 									<div className="senly-checkout__notice" role="status">

@@ -1029,11 +1029,19 @@
 					><fieldset class="senly-checkout__section"
 						><legend class="senly-checkout__heading"><RenderNode node={paymentHeading} /></legend
 						>{#if optionsLoading}<div class="senly-checkout__methods" aria-busy="true"
-								><div class="senly-checkout__method"
-									><span class="senly-checkout__method-header"
-										><span class="senly-checkout__spinner" aria-hidden="true"></span></span
-									></div
-								></div
+								><p class="senly-checkout__sr-only" role="status"
+									>{CHECKOUT_DEFAULTS.paymentMethodsLoadingMessage}</p
+								>{#each [0, 1] as row (row)}<div
+										class="senly-checkout__method"
+										data-skeleton=""
+										aria-hidden="true"
+										><span class="senly-checkout__method-header"
+											><span class="senly-checkout__skeleton senly-checkout__skeleton--radio"
+											></span><span
+												class="senly-checkout__skeleton senly-checkout__skeleton--label"
+											></span></span
+										></div
+									>{/each}</div
 							>{:else if optionsUnavailable}<div class="senly-checkout__notice" role="status"
 								>{@render infoIcon()}<div class="senly-checkout__notice-body"
 									><p class="senly-checkout__notice-title"

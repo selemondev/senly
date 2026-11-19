@@ -29,6 +29,11 @@ export interface CheckoutClient {
 
 export type CreateCheckoutClientInput = {
 	transport: CheckoutTransport;
+	/** Payment options the server already returned for this session; Checkout renders them at once and skips the first fetch. */
+	initialPaymentOptions?: {
+		currency: string;
+		options: readonly CheckoutPaymentOption[];
+	};
 };
 
 export const CHECKOUT_POLL_FAST_MS = 3_000;
@@ -60,14 +65,21 @@ function sameAttempt(
 
 export function createCheckoutClient({
 	transport,
+	initialPaymentOptions,
 }: CreateCheckoutClientInput): CheckoutClient {
 	const listeners = new Set<() => void>();
 	const controllers = new Set<AbortController>();
-	let snapshot: CheckoutClientSnapshot = {
-		options: { status: "loading", value: [] },
-		currency: null,
-		attempt: null,
-	};
+	let snapshot: CheckoutClientSnapshot = initialPaymentOptions
+		? {
+				options: { status: "ready", value: initialPaymentOptions.options },
+				currency: initialPaymentOptions.currency,
+				attempt: null,
+			}
+		: {
+				options: { status: "loading", value: [] },
+				currency: null,
+				attempt: null,
+			};
 	let destroyed = false;
 	let pollStartedAt: number | null = null;
 	let pollTimer: ReturnType<typeof setTimeout> | undefined;
@@ -141,19 +153,20 @@ export function createCheckoutClient({
 		else if (pollTimer === undefined) void poll();
 	};
 
-	void call((signal) => transport.paymentOptions(signal)).then(
-		(result) => {
-			if (destroyed) return;
-			update({
-				options: { status: "ready", value: result.options },
-				currency: result.currency,
-			});
-		},
-		() => {
-			if (destroyed) return;
-			update({ options: { status: "error", value: [] } });
-		},
-	);
+	if (!initialPaymentOptions)
+		void call((signal) => transport.paymentOptions(signal)).then(
+			(result) => {
+				if (destroyed) return;
+				update({
+					options: { status: "ready", value: result.options },
+					currency: result.currency,
+				});
+			},
+			() => {
+				if (destroyed) return;
+				update({ options: { status: "error", value: [] } });
+			},
+		);
 
 	return {
 		transport,
