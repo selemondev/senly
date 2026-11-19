@@ -41,10 +41,6 @@
 		return value.length > start.length + end.length ? `${start}…${end}` : value;
 	}
 
-	function shortAccount(account: string): string {
-		return account.length > 12 ? `${account.slice(0, 6)}…${account.slice(-4)}` : account;
-	}
-
 	function idempotencyKey(): string {
 		return globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`;
 	}
@@ -561,7 +557,7 @@
 			/><span
 				class="senly-checkout__stablecoin-account-address"
 				title={context.session.account}
-				translate="no">{shortAccount(context.session.account)}</span
+				translate="no">{shortId(context.session.account)}</span
 			><button
 				type="button"
 				class="senly-checkout__stablecoin-link"
