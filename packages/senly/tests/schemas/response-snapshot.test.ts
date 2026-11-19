@@ -5,6 +5,7 @@ import { SCHEMA_VERSION_REGISTRY } from "@/core/schemas/registry";
 import {
 	describeBreakingChanges,
 	findBreakingChanges,
+	type JsonValue,
 	readResponseSnapshot,
 	type ResponseSnapshot,
 	snapshotResponseSchemas,
@@ -116,6 +117,49 @@ describe("findBreakingChanges", () => {
 				),
 			).map((change) => change.change),
 		).toEqual(['enum value removed: "open"']);
+	});
+
+	it("refuses a changed or added pattern and accepts an unchanged one", () => {
+		const customer = (id: JsonValue, email: JsonValue): ResponseSnapshot => ({
+			customerResponseSchema: {
+				type: "object",
+				properties: { id, email },
+				required: ["id", "email"],
+			},
+		});
+		const nullableEmail = (format: string) => ({
+			anyOf: [{ type: "string", format }, { type: "null" }],
+		});
+		const id = { type: "string", pattern: "^cus_" };
+		const original = customer(id, nullableEmail("email"));
+		expect(
+			describeBreakingChanges(
+				"2026-08-27",
+				findBreakingChanges(
+					original,
+					customer(
+						{ type: "string", pattern: "^cust_" },
+						nullableEmail("email"),
+					),
+				),
+			),
+		).toEqual([
+			"2026-08-27 customerResponseSchema.id: pattern changed from ^cus_ to ^cust_",
+		]);
+		expect(
+			findBreakingChanges(
+				customer({ type: "string" }, nullableEmail("email")),
+				original,
+			).map((change) => `${change.path}: ${change.change}`),
+		).toEqual(["id: pattern changed from none to ^cus_"]);
+		expect(
+			findBreakingChanges(original, customer(id, nullableEmail("uri"))).map(
+				(change) => `${change.path}: ${change.change}`,
+			),
+		).toEqual(["email: format changed from email to uri"]);
+		expect(
+			findBreakingChanges(original, customer(id, nullableEmail("email"))),
+		).toEqual([]);
 	});
 
 	it("accepts an added optional field", () => {
