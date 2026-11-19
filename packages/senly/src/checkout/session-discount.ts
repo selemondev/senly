@@ -16,6 +16,10 @@ import {
 	refuseDiscountsPastLimit,
 	stackDiscounts,
 } from "@/core/discounts/stack";
+import {
+	countCodeTrialHolders,
+	countDiscountTrialHolders,
+} from "@/core/discounts/trial-holds";
 import type { LineTaxCalculator } from "@/core/ledger/tax-allocation";
 import type { CheckoutSessionResponse, DiscountResponse } from "@/core/schemas";
 import type {
@@ -132,6 +136,7 @@ export const resolveCheckoutDiscounts = async (
 	input: {
 		discounts: readonly CheckoutDiscountInput[];
 		customer_id: string;
+		subscription_id?: string | null;
 		lines: readonly CheckoutSessionLineAmount[];
 		lineTax?: LineTaxCalculator;
 		stacking: DiscountStackingConfig;
@@ -154,14 +159,56 @@ export const resolveCheckoutDiscounts = async (
 		try {
 			await assertDiscountAttachable(
 				internalAdapter,
-				discount,
+				{
+					...discount,
+					times_redeemed:
+						discount.times_redeemed +
+						(await countDiscountTrialHolders(adapter, discount.id, {
+							exceptSubscriptionId: input.subscription_id,
+						})),
+				},
 				input.customer_id,
+				{
+					customerTrialHolds: await countDiscountTrialHolders(
+						adapter,
+						discount.id,
+						{
+							customerId: input.customer_id,
+							exceptSubscriptionId: input.subscription_id,
+						},
+					),
+				},
 			);
 		} catch (error) {
 			if (error instanceof ApiError) {
 				throw notApplicable(error.message, error.errorCode);
 			}
 			throw error;
+		}
+		if (entry.discount_code_id) {
+			const { count, findOne } = getAdapterOperations(adapter);
+			const codeId = stripPrefix(entry.discount_code_id);
+			const code = await findOne("discount_codes", [
+				{ field: "id", value: codeId },
+			]);
+			if (
+				!code ||
+				(await count("discount_redemptions", [
+					{ field: "discount_code_id", value: codeId },
+				])) +
+					(await countCodeTrialHolders(
+						adapter,
+						discount.id,
+						codeId,
+						input.subscription_id,
+					)) >=
+					code.max_uses
+			) {
+				throw notApplicable(
+					`Discount code for '${discount.code}' has reached its maximum uses`,
+					"DISCOUNT_MAX_USES_REACHED",
+				);
+			}
 		}
 		const applicability = await resolveDiscountApplicability(adapter, {
 			discount_id: discount.id,
@@ -232,7 +279,9 @@ export const claimCheckoutDiscount = async (
 			(code.customer_id !== null && code.customer_id !== customerId) ||
 			(await count("discount_redemptions", [
 				{ field: "discount_code_id", value: codeId },
-			])) >= code.max_uses
+			])) +
+				(await countCodeTrialHolders(adapter, discountId, codeId)) >=
+				code.max_uses
 		) {
 			return false;
 		}
@@ -244,9 +293,9 @@ export const claimCheckoutDiscount = async (
 		discountAvailability(
 			discount,
 			at,
-			await count("discount_redemptions", [
+			(await count("discount_redemptions", [
 				{ field: "discount_id", value: discountId },
-			]),
+			])) + (await countDiscountTrialHolders(adapter, discountId)),
 		) === "used_up"
 	) {
 		return false;
@@ -256,7 +305,9 @@ export const claimCheckoutDiscount = async (
 		(await count("discount_redemptions", [
 			{ field: "discount_id", value: discountId },
 			{ field: "customer_id", value: customerId },
-		])) >= discount.max_uses_per_customer
+		])) +
+			(await countDiscountTrialHolders(adapter, discountId, { customerId })) >=
+			discount.max_uses_per_customer
 	);
 };
 

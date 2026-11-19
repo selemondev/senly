@@ -43,6 +43,7 @@ import {
 	type DiscountStackCandidate,
 	stackDiscounts,
 } from "@/core/discounts/stack";
+import { checkoutCodeForSubscriptionDiscount } from "@/core/discounts/trial-holds";
 import { refuseAmountAboveMpesaLimit } from "@/core/payments/money-scale";
 import {
 	SUBSCRIPTION_PRORATION_PURPOSE_KEY,
@@ -889,6 +890,11 @@ export const createProrationHelpers = (
 						customer_id: subscription.customer_id,
 						subscription_id: subscriptionId,
 						invoice_id: invoice.id,
+						discount_code_id: await checkoutCodeForSubscriptionDiscount(
+							adapter,
+							{ id: subscription.id, metadata: subscription.metadata },
+							applied.discount.id,
+						),
 						discount_amount: applied.amount,
 					});
 				}
