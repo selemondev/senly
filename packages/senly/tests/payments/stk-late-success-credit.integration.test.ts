@@ -82,7 +82,7 @@ describe.skipIf(skip !== null)(
 			await recoverPulledC2BTransaction({ context } as never, {
 				transaction_id: RECEIPT,
 				trx_date: "",
-				transaction_at: Date.now() - 60_000,
+				transaction_at: Date.now(),
 				msisdn: PHONE,
 				transaction_type: "Pay Bill",
 				bill_ref_number: "NOMATCH",
