@@ -293,6 +293,34 @@ describe.skipIf(skip !== null)(
 			]);
 		});
 
+		test("a paid invoice whose amount paid is edited by hand gives a finding with both amounts", async () => {
+			const seeded = await seedInvoice(150_000);
+			await pay(seeded, 150_000);
+			await kit.pool.query(
+				"update invoices set amount_paid = 100000 where id = $1",
+				[stripPrefix(seeded.invoice.id)],
+			);
+
+			expect(
+				(await checkLedgerConservation(kit.adapter)).map((violation) => ({
+					detail: violation.detail,
+					evidence: violation.evidence,
+				})),
+			).toEqual([
+				{
+					detail:
+						"a paid invoice's amount paid differs from its total less credit notes",
+					evidence: {
+						invoiceId: stripPrefix(seeded.invoice.id),
+						status: "PAID",
+						amountPaid: 100_000,
+						payable: 150_000,
+						ledgerReceivable: 0,
+					},
+				},
+			]);
+		});
+
 		test("a prepaid plan of KES 120,000 for 12 months earns KES 10,000 a month and defers the rest", async () => {
 			const start = new Date(Date.now() - 3_600_000);
 			const end = new Date(start);

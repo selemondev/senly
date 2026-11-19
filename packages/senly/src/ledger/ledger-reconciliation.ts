@@ -647,6 +647,26 @@ const checkInvoiceReceivables = async (
 					},
 				});
 			}
+			const payable =
+				Number(invoice.total) - Number(invoice.amount_credited ?? 0);
+			if (
+				invoice.status === InvoiceStatus.PAID &&
+				Number(invoice.amount_paid) !== payable
+			) {
+				violations.push({
+					invariant: "I17_INVOICE_RECEIVABLE_MATCHES",
+					severity: "CRITICAL",
+					detail:
+						"a paid invoice's amount paid differs from its total less credit notes",
+					evidence: {
+						invoiceId: String(invoice.id),
+						status: invoice.status,
+						amountPaid: Number(invoice.amount_paid),
+						payable,
+						ledgerReceivable: remaining,
+					},
+				});
+			}
 		}
 	}
 	return violations;
