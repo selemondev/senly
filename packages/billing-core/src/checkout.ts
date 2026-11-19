@@ -274,3 +274,14 @@ export function checkoutDiscountRowIndex<Node>(
 	const totalIndex = summary.findIndex((row) => row.emphasis);
 	return totalIndex === -1 ? summary.length : totalIndex;
 }
+
+/** True when keyboard focus is on nothing, on `<body>`, or inside `form`, so the receipt heading should take it. */
+export function checkoutFocusLost(form: Element | null): boolean {
+	if (typeof document === "undefined") return false;
+	const active = document.activeElement;
+	return (
+		active === null ||
+		active === document.body ||
+		(form?.contains(active) ?? false)
+	);
+}

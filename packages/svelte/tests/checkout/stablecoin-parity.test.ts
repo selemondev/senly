@@ -384,6 +384,29 @@ const SCENARIOS: Scenario[] = [
 		},
 	},
 	{
+		name: "connecting a WalletConnect wallet on a phone",
+		step: "connecting",
+		handheld: true,
+		setup: () => {
+			const walletConnect = simulatedWalletConnect({
+				links: [
+					{
+						walletId: "io.metamask",
+						name: "MetaMask",
+						href: "metamask://wc?uri=wc%3A7f6e",
+					},
+				],
+			});
+			walletConnect.gate.hold();
+			return withWallet({ wallets: [] }, walletConnect);
+		},
+		walk: async (driver) => {
+			await driver.press(C.continueLabel);
+			await driver.flush(400);
+			await driver.press(C.anotherWalletName);
+		},
+	},
+	{
 		name: "switching the network",
 		step: "switching_network",
 		setup: () => {

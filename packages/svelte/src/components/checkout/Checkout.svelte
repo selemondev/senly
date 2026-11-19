@@ -6,6 +6,7 @@
 		checkoutMethodLabel,
 		checkoutApproveText,
 		checkoutDiscountRowIndex,
+		checkoutFocusLost,
 		type CheckoutFieldErrors,
 		checkoutFlowMachine,
 		checkoutPayment,
@@ -481,12 +482,9 @@
 	const processing = $derived(flow.status === "processing");
 	const succeeded = $derived(flow.status === "succeeded");
 	const { phase, locked, receipt, receiptMounted } = $derived(flow);
-	let payFocused = false;
 	$effect(() => {
-		if (receipt && payFocused) {
-			payFocused = false;
+		if (receipt && untrack(() => checkoutFocusLost(formElement ?? null)))
 			untrack(() => successTitleElement)?.focus();
-		}
 	});
 
 	const applying = $derived(discountStatus === "applying");
@@ -1162,12 +1160,6 @@
 							class="senly-checkout__pay"
 							data-phase={phase}
 							aria-disabled={locked ? true : undefined}
-							onfocus={() => {
-								payFocused = true;
-							}}
-							onblur={(event) => {
-								if (event.relatedTarget) payFocused = false;
-							}}
 							aria-describedby={statusId}
 							><span
 								class="senly-checkout__pay-label"

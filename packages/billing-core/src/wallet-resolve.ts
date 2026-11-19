@@ -93,16 +93,3 @@ export function listWallets(
 			VIA_ORDER[a.via] - VIA_ORDER[b.via] || a.name.localeCompare(b.name, "en"),
 	);
 }
-
-/** The injected wallet when exactly one was found, otherwise null. */
-export function soleInjectedWallet(
-	wallets: readonly WalletInfo[],
-): WalletInfo | null {
-	let sole: WalletInfo | null = null;
-	for (const wallet of wallets) {
-		if (wallet.via !== "injected") continue;
-		if (sole !== null) return null;
-		sole = wallet;
-	}
-	return sole;
-}

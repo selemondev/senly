@@ -11,10 +11,12 @@ import {
 	type MobileMoneyAttemptView,
 	type StablecoinNetworkOption,
 	WalletConnectorError,
+	type WalletInfo,
 } from "@senly/billing-core";
 import {
 	SIMULATED_INJECTED_WALLET,
 	SIMULATED_NETWORKS,
+	SIMULATED_PAIRING_URI,
 	SIMULATED_RECIPIENT,
 	type SimulatedTransport,
 	simulatedConnector,
@@ -161,6 +163,12 @@ function title(host: HTMLElement) {
 
 function payButton(host: HTMLElement) {
 	return host.querySelector(".senly-checkout__pay");
+}
+
+function rowNames(host: HTMLElement) {
+	return [
+		...host.querySelectorAll<HTMLElement>(".senly-checkout__wallet-row"),
+	].map((row) => row.getAttribute("aria-label"));
 }
 
 describe("Checkout method rows from a client", () => {
@@ -343,6 +351,14 @@ describe("Checkout stablecoin wallet path", () => {
 		};
 	}
 
+	async function toReview(host: HTMLElement) {
+		await press(host, C.continueLabel);
+		await press(host, C.connectWalletLabel);
+		await flush(500);
+		await press(host, fill(C.installedWalletName, { wallet: "MetaMask" }));
+		await flush();
+	}
+
 	it("walks from the token choice to the receipt", async () => {
 		const { transport, connector, family } = walletSetup();
 		const host = await renderCheckout(transport, { wallets: [family] });
@@ -355,6 +371,7 @@ describe("Checkout stablecoin wallet path", () => {
 		await flush(500);
 		expect(title(host)).toBe(C.connectWalletTitle);
 		expect(control(host, C.noWalletLinkLabel)).toBeTruthy();
+		expect(rowNames(host)).toEqual(["MetaMask, installed"]);
 		await press(host, fill(C.installedWalletName, { wallet: "MetaMask" }));
 		await flush();
 		expect(title(host)).toBe(C.reviewTitle);
@@ -362,10 +379,20 @@ describe("Checkout stablecoin wallet path", () => {
 		expect(
 			host.querySelector(".senly-checkout__stablecoin-account")?.textContent,
 		).toContain(C.disconnectLabel);
+		const chip = host.querySelector(
+			".senly-checkout__stablecoin-account-address",
+		)!;
+		expect(chip.textContent).toBe("0x71C7…d8976F");
+		expect(chip.getAttribute("title")).toBe(
+			"0x71C7656EC7ab88b098defB751B7401B5f6d8976F",
+		);
 		expect(host.textContent).toContain(
 			"The wallet shows a separate network fee, paid in ETH.",
 		);
-		await press(host, "Pay 10.354213 USDC");
+		const pay = control(host, "Pay 10.354213 USDC");
+		pay.focus();
+		pay.click();
+		await flush();
 		await flush();
 		expect(title(host)).toBe(C.sentTitle);
 		expect(connector.gates.send.calls).toHaveLength(1);
@@ -392,17 +419,37 @@ describe("Checkout stablecoin wallet path", () => {
 		expect(explorer.getAttribute("href")).toBe(
 			`https://basescan.org/tx/${txId}`,
 		);
+		const heading = host.querySelector("h3.senly-checkout__success-title");
+		expect(heading?.textContent).toBe("Payment successful");
+		expect(document.activeElement).toBe(heading);
 	});
 
-	it("renders no Pay or send control after a send whose outcome is unknown", async () => {
+	it("leaves focus on an element outside Checkout when the receipt appears", async () => {
+		const { transport, family } = walletSetup();
+		const outside = document.createElement("button");
+		document.body.append(outside);
+		const host = await renderCheckout(transport, { wallets: [family] });
+		await toReview(host);
+		await press(host, "Pay 10.354213 USDC");
+		await flush();
+		outside.focus();
+		transport.update({
+			stage: "succeeded",
+			txId: `0x${"1".padStart(64, "0")}`,
+		});
+		await flush(3000);
+		await flush(3000);
+		expect(
+			host.querySelector("h3.senly-checkout__success-title")?.textContent,
+		).toBe("Payment successful");
+		expect(document.activeElement).toBe(outside);
+	});
+
+	it("moves on to Transfer seen after a send whose outcome is unknown, with no Pay or send control meanwhile", async () => {
 		const { transport, connector, family } = walletSetup();
 		connector.gates.send.failNext(new WalletConnectorError("outcome_unknown"));
 		const host = await renderCheckout(transport, { wallets: [family] });
-		await press(host, C.continueLabel);
-		await press(host, C.connectWalletLabel);
-		await flush(500);
-		await press(host, fill(C.installedWalletName, { wallet: "MetaMask" }));
-		await flush();
+		await toReview(host);
 		await press(host, "Pay 10.354213 USDC");
 		await flush(300);
 		expect(title(host)).toBe(C.sentUnknownTitle);
@@ -420,6 +467,9 @@ describe("Checkout stablecoin wallet path", () => {
 		).toHaveLength(0);
 		expect(payButton(host)).toBeNull();
 		expect(connector.gates.send.calls).toHaveLength(1);
+		transport.update({ stage: "detected", txId: `0x${"1".padStart(64, "0")}` });
+		await flush(3000);
+		expect(title(host)).toBe("Transfer seen");
 	});
 });
 
@@ -499,6 +549,143 @@ describe("Checkout stablecoin on a phone", () => {
 		expect(host.querySelector('svg[role="img"]')).toBeNull();
 		await press(host, C.payFromAnotherDeviceLabel);
 		expect(host.querySelector('svg[role="img"]')).not.toBeNull();
+	});
+
+	const PHANTOM: WalletInfo = {
+		id: "app.phantom",
+		name: "Phantom",
+		icon: null,
+		via: "mobile_wallet_adapter",
+	};
+	const METAMASK_LINK = {
+		walletId: "io.metamask",
+		name: "MetaMask",
+		href: "metamask://dapp/checkout.senly.dev",
+	};
+
+	async function phoneCheckout(options: {
+		wallets: readonly WalletInfo[];
+		walletConnect: boolean;
+		deepLinks: boolean;
+		paymentUri: string | null;
+	}) {
+		const transport = simulatedTransport({
+			attempt: { paymentUri: options.paymentUri },
+		});
+		const connector = simulatedConnector({
+			wallets: options.wallets,
+			walletConnect: options.walletConnect ? simulatedWalletConnect() : null,
+		});
+		const family = simulatedFamilyClient(
+			connector,
+			options.deepLinks ? () => [METAMASK_LINK] : undefined,
+		);
+		const host = await renderCheckout(transport, { wallets: [family] });
+		await press(host, C.continueLabel);
+		await flush(400);
+		return host;
+	}
+
+	it("lists an installed wallet first on the phone list", async () => {
+		const host = await phoneCheckout({
+			wallets: [SIMULATED_INJECTED_WALLET],
+			walletConnect: true,
+			deepLinks: true,
+			paymentUri: PAYMENT_URI,
+		});
+		await press(host, C.connectWalletLabel);
+		await flush(500);
+		expect(rowNames(host)).toEqual([
+			"MetaMask, installed",
+			"Open in MetaMask",
+			"Send from a wallet on this phone",
+			"Another wallet, through WalletConnect",
+			"Copy amount and address",
+			"Pay from another device",
+		]);
+	});
+
+	it("lists an on-phone wallet before the app links", async () => {
+		const host = await phoneCheckout({
+			wallets: [PHANTOM],
+			walletConnect: true,
+			deepLinks: true,
+			paymentUri: PAYMENT_URI,
+		});
+		expect(rowNames(host)).toEqual([
+			"Phantom, on this phone",
+			"Open in MetaMask",
+			"Send from a wallet on this phone",
+			"Another wallet, through WalletConnect",
+			"Copy amount and address",
+			"Pay from another device",
+		]);
+	});
+
+	it("leaves out the rows without deep links, a payment URI or WalletConnect", async () => {
+		const host = await phoneCheckout({
+			wallets: [PHANTOM],
+			walletConnect: false,
+			deepLinks: false,
+			paymentUri: null,
+		});
+		expect(rowNames(host)).toEqual([
+			"Phantom, on this phone",
+			"Copy amount and address",
+			"Pay from another device",
+		]);
+	});
+
+	it("opens the wallet apps through links while WalletConnect pairs", async () => {
+		const walletConnect = simulatedWalletConnect({
+			links: [
+				{
+					walletId: "io.metamask",
+					name: "MetaMask",
+					href: "metamask://wc?uri=pairing",
+				},
+			],
+		});
+		walletConnect.gate.hold();
+		const connector = simulatedConnector({ wallets: [], walletConnect });
+		const host = await renderCheckout(simulatedTransport(), {
+			wallets: [simulatedFamilyClient(connector)],
+		});
+		await press(host, C.continueLabel);
+		await flush(400);
+		await press(host, "Another wallet, through WalletConnect");
+		await flush(300);
+		expect(rowNames(host)).toEqual(["Open MetaMask", "Other wallet"]);
+		const open = control(host, "Open MetaMask");
+		expect(open.tagName).toBe("A");
+		expect(open.getAttribute("href")).toBe("metamask://wc?uri=pairing");
+		const other = control(host, "Other wallet");
+		expect(other.tagName).toBe("A");
+		expect(other.getAttribute("href")).toBe(SIMULATED_PAIRING_URI);
+	});
+
+	it("links to the wallet app from the Approve step", async () => {
+		const connector = simulatedConnector({
+			wallets: [SIMULATED_INJECTED_WALLET],
+			appLink: "metamask://dapp/checkout.senly.dev",
+		});
+		connector.gates.send.hold();
+		const host = await renderCheckout(simulatedTransport(), {
+			wallets: [simulatedFamilyClient(connector)],
+		});
+		await press(host, C.continueLabel);
+		await press(host, C.connectWalletLabel);
+		await flush(500);
+		await press(host, "MetaMask, installed");
+		await flush();
+		await press(host, "Pay 10.354213 USDC");
+		await flush(300);
+		expect(title(host)).toBe("Approve in MetaMask");
+		const open = control(host, "Open MetaMask");
+		expect(open.tagName).toBe("A");
+		expect(open.getAttribute("href")).toBe(
+			"metamask://dapp/checkout.senly.dev",
+		);
 	});
 });
 

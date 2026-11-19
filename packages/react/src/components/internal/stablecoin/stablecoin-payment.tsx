@@ -102,12 +102,6 @@ function shortId(value: string): string {
 	return value.length > start.length + end.length ? `${start}…${end}` : value;
 }
 
-function shortAccount(account: string): string {
-	return account.length > 12
-		? `${account.slice(0, 6)}…${account.slice(-4)}`
-		: account;
-}
-
 function tintStyle(tint: string | null): CSSProperties | undefined {
 	return tint
 		? ({ "--senly-stablecoin-tint": tint } as CSSProperties)
@@ -616,7 +610,7 @@ export function StablecoinPayment({
 				title={context.session.account}
 				translate="no"
 			>
-				{shortAccount(context.session.account)}
+				{shortId(context.session.account)}
 			</span>
 			<button
 				type="button"

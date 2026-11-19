@@ -11,6 +11,7 @@ import {
 	type CheckoutPaymentOption,
 	checkoutApproveText,
 	checkoutDiscountRowIndex,
+	checkoutFocusLost,
 	type CheckoutFieldErrors,
 	type CheckoutLineItem as CoreCheckoutLineItem,
 	type CheckoutMerchant as CoreCheckoutMerchant,
@@ -855,7 +856,6 @@ export function Checkout({
 	const processing = flow.status === "processing";
 	const succeeded = flow.status === "succeeded";
 	const { phase, locked, receipt, receiptMounted } = flow;
-	const payFocused = useRef(false);
 	const formRef = useRef<HTMLFormElement>(null);
 	const focusFirstError = useRef(false);
 	useLayoutEffect(() => {
@@ -869,10 +869,8 @@ export function Checkout({
 	}, [errors]);
 	const successTitleRef = useRef<HTMLHeadingElement>(null);
 	useLayoutEffect(() => {
-		if (receipt && payFocused.current) {
-			payFocused.current = false;
+		if (receipt && checkoutFocusLost(formRef.current))
 			successTitleRef.current?.focus();
-		}
 	}, [receipt]);
 
 	const applying = discountStatus === "applying";
@@ -1642,12 +1640,6 @@ export function Checkout({
 										className="senly-checkout__pay"
 										data-phase={phase}
 										aria-disabled={locked ? true : undefined}
-										onFocus={() => {
-											payFocused.current = true;
-										}}
-										onBlur={(event) => {
-											if (event.relatedTarget) payFocused.current = false;
-										}}
 										aria-describedby={statusId}
 									>
 										<span
