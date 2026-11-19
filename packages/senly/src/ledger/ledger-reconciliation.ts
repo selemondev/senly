@@ -672,6 +672,83 @@ const checkInvoiceReceivables = async (
 	return violations;
 };
 
+const checkMeterCreditBalances = async (
+	adapter: DBAdapter | DBTransactionAdapter,
+): Promise<Violation[]> => {
+	const { findAll } = getAdapterOperations(adapter);
+	const keyOf = (row: { customer_id?: unknown; meter_id?: unknown }) =>
+		`${row.customer_id}:${row.meter_id}`;
+	const remaining = new Map<
+		string,
+		{ customerId: string; meterId: string; left: number }
+	>();
+	for (const row of await findAll("customer_meter_credit_remainders", [
+		{ field: "remaining", value: 0, operator: "gt" },
+	])) {
+		const key = keyOf(row);
+		const entry = remaining.get(key) ?? {
+			customerId: String(row.customer_id),
+			meterId: String(row.meter_id),
+			left: 0,
+		};
+		entry.left += Number(row.remaining);
+		remaining.set(key, entry);
+	}
+	const candidates: { customerId: string; meterId: string }[] = [];
+	for (const balance of await findAll("customer_meter_credit_balances")) {
+		const key = keyOf(balance);
+		if (Number(balance.available) !== (remaining.get(key)?.left ?? 0)) {
+			candidates.push({
+				customerId: String(balance.customer_id),
+				meterId: String(balance.meter_id),
+			});
+		}
+		remaining.delete(key);
+	}
+	for (const { customerId, meterId } of remaining.values()) {
+		candidates.push({ customerId, meterId });
+	}
+
+	const violations: Violation[] = [];
+	for (const { customerId, meterId } of candidates) {
+		const owner = [
+			{ field: "customer_id", value: customerId },
+			{ field: "meter_id", value: meterId },
+		];
+		const confirmed = await readBetweenEqualReads(
+			async () =>
+				Number(
+					(await findAll("customer_meter_credit_balances", owner))[0]
+						?.available ?? 0,
+				),
+			async () =>
+				(
+					await findAll("customer_meter_credit_remainders", [
+						...owner,
+						{ field: "remaining", value: 0, operator: "gt" },
+					])
+				).reduce((sum, row) => sum + Number(row.remaining), 0),
+		);
+		if (!confirmed) {
+			violations.push(unstableReads("I18_METER_CREDITS_MATCH_GRANTS"));
+		} else if (confirmed.operational !== confirmed.posted) {
+			violations.push({
+				invariant: "I18_METER_CREDITS_MATCH_GRANTS",
+				severity: "CRITICAL",
+				detail:
+					"a customer's meter credit total differs from what remains on their credit grants",
+				evidence: {
+					customerId,
+					meterId,
+					available: confirmed.operational,
+					remaining: confirmed.posted,
+				},
+			});
+		}
+	}
+	return violations;
+};
+
 export const checkLedgerConservation = async (
 	adapter: DBAdapter | DBTransactionAdapter,
 ): Promise<Violation[]> => {
@@ -693,5 +770,6 @@ export const checkLedgerConservation = async (
 		...(await checkDeferredRevenue(adapter)),
 		...(await checkPayoutPostings(adapter)),
 		...(await checkInvoiceReceivables(adapter)),
+		...(await checkMeterCreditBalances(adapter)),
 	];
 };
