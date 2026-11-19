@@ -22,7 +22,6 @@ import {
 import {
 	listWallets,
 	resolveStablecoinFamilies,
-	soleInjectedWallet,
 	walletConnectInput,
 	walletIcon,
 } from "../src/wallet-resolve";
@@ -1499,10 +1498,6 @@ describe("resolveStablecoinFamilies", () => {
 			onPhone.id,
 			SIMULATED_WALLETCONNECT_WALLET.id,
 		]);
-		expect(soleInjectedWallet(listed)).toBeNull();
-		expect(soleInjectedWallet([SIMULATED_INJECTED_WALLET, onPhone])).toBe(
-			SIMULATED_INJECTED_WALLET,
-		);
 	});
 });
 
