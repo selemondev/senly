@@ -1,10 +1,10 @@
 import { ApiError } from "@senly/errors";
-import { SubscriptionStatus } from "@senly/shared";
 
 import { now, realClock } from "@/core/context/clock";
 import { getAdapterOperations } from "@/core/db/hooks";
 import { stripPrefix } from "@/core/db/utils";
 import { discountResponseAvailability } from "@/core/discounts/availability";
+import { countDiscountTrialHolders } from "@/core/discounts/trial-holds";
 import type { DiscountResponse } from "@/core/schemas";
 import type { InternalAdapter } from "@/core/types/context";
 import type { DBAdapter, DBTransactionAdapter } from "@/core/types/db/adapter";
@@ -103,22 +103,7 @@ export const lockAttachableDiscount = async (
 			404,
 		);
 	}
-	const { count } = getAdapterOperations(adapter);
-	const id = stripPrefix(discountId);
-	const trialing = { field: "status", value: SubscriptionStatus.TRIALING };
-	const heldInTrial =
-		(await count("subscriptions", [
-			{ field: "discount_id", value: id },
-			trialing,
-		])) +
-		(await count("subscriptions", [
-			{
-				field: "additional_discount_ids",
-				value: id,
-				operator: "jsonb_contains",
-			},
-			trialing,
-		]));
+	const heldInTrial = await countDiscountTrialHolders(adapter, discountId);
 	await assertDiscountAttachable(
 		internalAdapter,
 		{ ...discount, times_redeemed: discount.times_redeemed + heldInTrial },
