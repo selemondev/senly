@@ -49,7 +49,7 @@ function inRoundedRect(u: number, v: number, box: Box): boolean {
 }
 
 function rasterize(svg: SVGSVGElement, scale = 8): string | null {
-	const [minX, minY, extent] = (svg.getAttribute("viewBox") ?? "")
+	const [minX = 0, minY = 0, extent = 0] = (svg.getAttribute("viewBox") ?? "")
 		.split(" ")
 		.map(Number);
 	const width = Math.round(extent * scale);
@@ -215,6 +215,7 @@ describe("ProgressTrack", () => {
 	] as const)("marks the stops for stage %s", (stage, states) => {
 		const host = render(
 			<ProgressTrack
+				name="Payment progress"
 				stage={stage}
 				labels={{ sent: "Sent", seen: "Seen", final: "Final" }}
 			/>,
