@@ -1,4 +1,5 @@
 import {
+	InvoiceStatus,
 	LedgerAccount,
 	LedgerDirection,
 	PaymentIntentStatus,
@@ -521,6 +522,156 @@ const checkPayoutPostings = async (
 	return violations;
 };
 
+const receivableBySource = async (
+	adapter: DBAdapter | DBTransactionAdapter,
+	sourceType: string,
+): Promise<Map<string, number>> => {
+	const { sumBy } = getAdapterOperations(adapter);
+	const net = new Map<string, number>();
+	for (const direction of [LedgerDirection.DEBIT, LedgerDirection.CREDIT]) {
+		const sums = await sumBy("ledger_entries", "source_id", "amount", [
+			{ field: "account", value: LedgerAccount.CUSTOMER_RECEIVABLE },
+			{ field: "source_type", value: sourceType },
+			{ field: "direction", value: direction },
+		]);
+		for (const { key, sum } of sums) {
+			const id = String(key);
+			const signed =
+				direction === LedgerDirection.DEBIT ? Number(sum) : -Number(sum);
+			net.set(id, (net.get(id) ?? 0) + signed);
+		}
+	}
+	return net;
+};
+
+const invoiceOwners = async (
+	adapter: DBAdapter | DBTransactionAdapter,
+	model: "payment_intents" | "customer_balance_transactions" | "credit_notes",
+	ids: readonly string[],
+): Promise<Map<string, string>> => {
+	const { findMany } = getAdapterOperations(adapter);
+	const owners = new Map<string, string>();
+	const lookups = [...new Set(ids)].filter((id) => UUID_PATTERN.test(id));
+	for (let start = 0; start < lookups.length; start += PAYMENT_LOOKUP_BATCH) {
+		const batch = lookups.slice(start, start + PAYMENT_LOOKUP_BATCH);
+		const rows = await findMany(
+			model,
+			[{ field: "id", value: batch, operator: "in" }],
+			{ limit: batch.length },
+		);
+		for (const row of rows) {
+			if (row.invoice_id) owners.set(String(row.id), String(row.invoice_id));
+		}
+	}
+	return owners;
+};
+
+const CREDIT_NOTE_VOID_SUFFIX = ":void";
+
+const checkInvoiceReceivables = async (
+	adapter: DBAdapter | DBTransactionAdapter,
+): Promise<Violation[]> => {
+	const receivable = await receivableBySource(adapter, "invoice");
+	const addToInvoices = async (
+		sourceType: string,
+		model: "payment_intents" | "customer_balance_transactions" | "credit_notes",
+		ownerIdOf: (sourceId: string) => string,
+	) => {
+		const bySource = await receivableBySource(adapter, sourceType);
+		const owners = await invoiceOwners(
+			adapter,
+			model,
+			[...bySource.keys()].map(ownerIdOf),
+		);
+		for (const [sourceId, amount] of bySource) {
+			const invoiceId = owners.get(ownerIdOf(sourceId));
+			if (invoiceId && receivable.has(invoiceId)) {
+				receivable.set(invoiceId, (receivable.get(invoiceId) ?? 0) + amount);
+			}
+		}
+	};
+	await addToInvoices("payment_intent", "payment_intents", (id) => id);
+	await addToInvoices(
+		"customer_balance_transaction",
+		"customer_balance_transactions",
+		(id) => id,
+	);
+	await addToInvoices("credit_note", "credit_notes", (id) =>
+		id.endsWith(CREDIT_NOTE_VOID_SUFFIX)
+			? id.slice(0, -CREDIT_NOTE_VOID_SUFFIX.length)
+			: id,
+	);
+
+	const { findMany } = getAdapterOperations(adapter);
+	const violations: Violation[] = [];
+	const invoiceIds = [...receivable.keys()].filter((id) =>
+		UUID_PATTERN.test(id),
+	);
+	for (
+		let start = 0;
+		start < invoiceIds.length;
+		start += PAYMENT_LOOKUP_BATCH
+	) {
+		const batch = invoiceIds.slice(start, start + PAYMENT_LOOKUP_BATCH);
+		const invoices = await findMany(
+			"invoices",
+			[
+				{ field: "id", value: batch, operator: "in" },
+				{
+					field: "status",
+					value: [InvoiceStatus.OPEN, InvoiceStatus.PAID],
+					operator: "in",
+				},
+			],
+			{ limit: batch.length },
+		);
+		for (const invoice of invoices) {
+			const remaining = receivable.get(String(invoice.id)) ?? 0;
+			const amountDue = Number(invoice.amount_due);
+			if (remaining < 0 || (amountDue === 0) !== (remaining === 0)) {
+				violations.push({
+					invariant: "I17_INVOICE_RECEIVABLE_MATCHES",
+					severity: "CRITICAL",
+					detail:
+						remaining < 0
+							? "the ledger holds more payments for an invoice than it was finalized for"
+							: amountDue === 0
+								? "an invoice is marked paid but the ledger still holds part of it unpaid"
+								: "the ledger holds an invoice as paid but the invoice still shows an amount due",
+					evidence: {
+						invoiceId: String(invoice.id),
+						status: invoice.status,
+						amountPaid: Number(invoice.amount_paid),
+						amountDue,
+						ledgerReceivable: remaining,
+					},
+				});
+			}
+			const payable =
+				Number(invoice.total) - Number(invoice.amount_credited ?? 0);
+			if (
+				invoice.status === InvoiceStatus.PAID &&
+				Number(invoice.amount_paid) !== payable
+			) {
+				violations.push({
+					invariant: "I17_INVOICE_RECEIVABLE_MATCHES",
+					severity: "CRITICAL",
+					detail:
+						"a paid invoice's amount paid differs from its total less credit notes",
+					evidence: {
+						invoiceId: String(invoice.id),
+						status: invoice.status,
+						amountPaid: Number(invoice.amount_paid),
+						payable,
+						ledgerReceivable: remaining,
+					},
+				});
+			}
+		}
+	}
+	return violations;
+};
+
 export const checkLedgerConservation = async (
 	adapter: DBAdapter | DBTransactionAdapter,
 ): Promise<Violation[]> => {
@@ -541,5 +692,6 @@ export const checkLedgerConservation = async (
 		...(await checkCustomerBalancePostings(adapter)),
 		...(await checkDeferredRevenue(adapter)),
 		...(await checkPayoutPostings(adapter)),
+		...(await checkInvoiceReceivables(adapter)),
 	];
 };

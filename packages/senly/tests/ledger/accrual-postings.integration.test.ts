@@ -245,6 +245,82 @@ describe.skipIf(skip !== null)(
 			await expectCleanLedger();
 		});
 
+		test("an invoice marked paid while the ledger still holds part of it unpaid gives one finding naming the invoice", async () => {
+			const seeded = await seedInvoice(150_000);
+			await pay(seeded, 100_000);
+			await kit.pool.query(
+				"update invoices set status = 'PAID', amount_paid = 150000, amount_due = 0 where id = $1",
+				[stripPrefix(seeded.invoice.id)],
+			);
+
+			expect(await checkLedgerConservation(kit.adapter)).toEqual([
+				{
+					invariant: "I17_INVOICE_RECEIVABLE_MATCHES",
+					severity: "CRITICAL",
+					detail:
+						"an invoice is marked paid but the ledger still holds part of it unpaid",
+					evidence: {
+						invoiceId: stripPrefix(seeded.invoice.id),
+						status: "PAID",
+						amountPaid: 150_000,
+						amountDue: 0,
+						ledgerReceivable: 50_000,
+					},
+				},
+			]);
+
+			await kit.pool.query(
+				"update invoices set status = 'OPEN', amount_paid = 100000, amount_due = 50000 where id = $1",
+				[stripPrefix(seeded.invoice.id)],
+			);
+			await expectCleanLedger();
+		});
+
+		test("an invoice that still shows an amount due after the ledger was paid in full gives a finding", async () => {
+			const seeded = await seedInvoice(150_000);
+			await pay(seeded, 150_000);
+			await kit.pool.query(
+				"update invoices set status = 'OPEN', amount_paid = 100000, amount_due = 50000 where id = $1",
+				[stripPrefix(seeded.invoice.id)],
+			);
+
+			expect(
+				(await checkLedgerConservation(kit.adapter)).map(
+					(violation) => violation.detail,
+				),
+			).toEqual([
+				"the ledger holds an invoice as paid but the invoice still shows an amount due",
+			]);
+		});
+
+		test("a paid invoice whose amount paid is edited by hand gives a finding with both amounts", async () => {
+			const seeded = await seedInvoice(150_000);
+			await pay(seeded, 150_000);
+			await kit.pool.query(
+				"update invoices set amount_paid = 100000 where id = $1",
+				[stripPrefix(seeded.invoice.id)],
+			);
+
+			expect(
+				(await checkLedgerConservation(kit.adapter)).map((violation) => ({
+					detail: violation.detail,
+					evidence: violation.evidence,
+				})),
+			).toEqual([
+				{
+					detail:
+						"a paid invoice's amount paid differs from its total less credit notes",
+					evidence: {
+						invoiceId: stripPrefix(seeded.invoice.id),
+						status: "PAID",
+						amountPaid: 100_000,
+						payable: 150_000,
+						ledgerReceivable: 0,
+					},
+				},
+			]);
+		});
+
 		test("a prepaid plan of KES 120,000 for 12 months earns KES 10,000 a month and defers the rest", async () => {
 			const start = new Date(Date.now() - 3_600_000);
 			const end = new Date(start);
