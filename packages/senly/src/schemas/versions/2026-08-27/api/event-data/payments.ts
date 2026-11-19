@@ -3,8 +3,6 @@ import { ENVELOPE_ERROR_TYPES } from "@senly/errors/types";
 import { EventsEnum } from "@senly/shared";
 import * as z from "zod";
 
-import type { EventDataMap } from "@/core/db/adapters/internal/adapter-event-types";
-
 import {
 	agentAuthorizationPolicyResponseSchema,
 	agentIdentityResponseSchema,
@@ -214,4 +212,4 @@ export const paymentsEventDataSchemas = {
 	[EventsEnum.ACCOUNT_BALANCE_UPDATED]: z.object({
 		account_balance: accountBalanceSchema,
 	}),
-} satisfies { [K in EventsEnum]?: z.ZodType<EventDataMap[K]> };
+} satisfies { [K in EventsEnum]?: z.ZodType };
