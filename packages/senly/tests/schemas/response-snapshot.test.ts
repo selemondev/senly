@@ -1,0 +1,276 @@
+import { describe, expect, it } from "vitest";
+
+import type { RegisteredSchemaVersion } from "@/core/schemas/registry";
+import { SCHEMA_VERSION_REGISTRY } from "@/core/schemas/registry";
+import {
+	describeBreakingChanges,
+	findBreakingChanges,
+	readResponseSnapshot,
+	type ResponseSnapshot,
+	snapshotResponseSchemas,
+} from "@/core/schemas/response-snapshot";
+
+const registeredVersions = Object.keys(
+	SCHEMA_VERSION_REGISTRY,
+) as RegisteredSchemaVersion[];
+
+const invoice = (
+	properties: ResponseSnapshot,
+	required: string[],
+): ResponseSnapshot => ({
+	invoiceResponseSchema: { type: "object", properties, required },
+});
+
+const amountPaid = { type: "integer" };
+const status = { type: "string", enum: ["draft", "open", "paid"] };
+
+describe("response schema snapshots", () => {
+	it.each(registeredVersions)(
+		"%s keeps every response field of its committed snapshot",
+		(version) => {
+			const committed = readResponseSnapshot(version);
+			expect(committed, `no snapshot for ${version}`).not.toBeNull();
+			expect(
+				describeBreakingChanges(
+					version,
+					findBreakingChanges(
+						committed ?? {},
+						snapshotResponseSchemas(version),
+					),
+				),
+			).toEqual([]);
+		},
+	);
+
+	it.each(registeredVersions)(
+		"%s matches its committed snapshot; run `bun run schemas:snapshot` in packages/senly after adding a field",
+		(version) => {
+			expect(snapshotResponseSchemas(version)).toEqual(
+				readResponseSnapshot(version),
+			);
+		},
+	);
+});
+
+describe("findBreakingChanges", () => {
+	const before = invoice({ amount_paid: amountPaid, status }, [
+		"amount_paid",
+		"status",
+	]);
+
+	it("names the version, schema and field of a removed field", () => {
+		expect(
+			describeBreakingChanges(
+				"2026-08-27",
+				findBreakingChanges(before, invoice({ status }, ["status"])),
+			),
+		).toEqual(["2026-08-27 invoiceResponseSchema.amount_paid: field removed"]);
+	});
+
+	it("refuses a field that changes from integer to string", () => {
+		expect(
+			findBreakingChanges(
+				before,
+				invoice({ amount_paid: { type: "string" }, status }, [
+					"amount_paid",
+					"status",
+				]),
+			),
+		).toEqual([
+			{
+				schema: "invoiceResponseSchema",
+				path: "amount_paid",
+				change: "type changed from integer to string",
+			},
+		]);
+	});
+
+	it("refuses a field that becomes nullable or stops being always present", () => {
+		expect(
+			findBreakingChanges(
+				before,
+				invoice(
+					{
+						amount_paid: { anyOf: [amountPaid, { type: "null" }] },
+						status,
+					},
+					["amount_paid"],
+				),
+			).map((change) => `${change.path}: ${change.change}`),
+		).toEqual([
+			"amount_paid: type changed from integer to integer | null",
+			"status: field is no longer always present",
+		]);
+	});
+
+	it("refuses a removed enum value and accepts an added one", () => {
+		expect(
+			findBreakingChanges(
+				before,
+				invoice(
+					{
+						amount_paid: amountPaid,
+						status: { type: "string", enum: ["draft", "paid", "void"] },
+					},
+					["amount_paid", "status"],
+				),
+			).map((change) => change.change),
+		).toEqual(['enum value removed: "open"']);
+	});
+
+	it("accepts an added optional field", () => {
+		expect(
+			findBreakingChanges(
+				before,
+				invoice(
+					{
+						amount_paid: amountPaid,
+						status,
+						amount_remaining: { type: "integer" },
+					},
+					["amount_paid", "status"],
+				),
+			),
+		).toEqual([]);
+	});
+
+	it("follows fields inside arrays of objects", () => {
+		const lines = (line: ResponseSnapshot): ResponseSnapshot =>
+			invoice(
+				{
+					lines: { type: "array", items: { type: "object", properties: line } },
+				},
+				["lines"],
+			);
+		expect(
+			describeBreakingChanges(
+				"2026-08-27",
+				findBreakingChanges(
+					lines({ amount: { type: "integer" }, price_id: { type: "string" } }),
+					lines({ amount: { type: "integer" } }),
+				),
+			),
+		).toEqual([
+			"2026-08-27 invoiceResponseSchema.lines[].price_id: field removed",
+		]);
+	});
+
+	it("compares each branch of a union by its type tag", () => {
+		const threshold = (unit: string, value: ResponseSnapshot) => ({
+			type: "object",
+			properties: { type: { type: "string", const: unit }, ...value },
+			required: ["type", ...Object.keys(value)],
+		});
+		const alerts = (percent: ResponseSnapshot): ResponseSnapshot => ({
+			usageAlertResponseSchema: {
+				type: "object",
+				properties: {
+					thresholds: {
+						type: "array",
+						items: {
+							oneOf: [
+								threshold("PERCENT", percent),
+								threshold("UNITS", { value: { type: "integer" } }),
+							],
+						},
+					},
+				},
+				required: ["thresholds"],
+			},
+		});
+		expect(
+			describeBreakingChanges(
+				"2026-08-27",
+				findBreakingChanges(alerts({ value: { type: "number" } }), alerts({})),
+			),
+		).toEqual([
+			'2026-08-27 usageAlertResponseSchema.thresholds[]<type="PERCENT">.value: field removed',
+		]);
+	});
+
+	it("follows fields inside a nullable object and inside record values", () => {
+		const refund = (reference: ResponseSnapshot): ResponseSnapshot =>
+			invoice(
+				{
+					refund: {
+						anyOf: [
+							{ type: "object", properties: reference, required: [] },
+							{ type: "null" },
+						],
+					},
+					external_references: {
+						type: "object",
+						additionalProperties: {
+							type: "object",
+							properties: reference,
+							required: [],
+						},
+					},
+				},
+				["refund", "external_references"],
+			);
+		expect(
+			findBreakingChanges(refund({ id: { type: "string" } }), refund({})).map(
+				(change) => `${change.path}: ${change.change}`,
+			),
+		).toEqual([
+			"refund.id: field removed",
+			"external_references.*.id: field removed",
+		]);
+	});
+
+	it("refuses a removed response schema, an untyped field and an enum that becomes free text", () => {
+		expect(
+			findBreakingChanges(
+				{
+					...before,
+					payoutResponseSchema: { type: "object", properties: {} },
+				},
+				invoice({ amount_paid: {}, status: { type: "string" } }, [
+					"amount_paid",
+					"status",
+				]),
+			).map((change) => `${change.schema}.${change.path}: ${change.change}`),
+		).toEqual([
+			"invoiceResponseSchema.amount_paid: type changed from integer to any value",
+			"invoiceResponseSchema.status: enum is no longer limited to its values",
+			"payoutResponseSchema.: response schema removed",
+		]);
+	});
+
+	it("accepts narrowing a number to an integer and free text to one value", () => {
+		expect(
+			findBreakingChanges(
+				invoice(
+					{ amount_paid: { type: "number" }, status: { type: "string" } },
+					["amount_paid", "status"],
+				),
+				invoice(
+					{
+						amount_paid: { type: "integer" },
+						status: { type: "string", const: "paid" },
+					},
+					["amount_paid", "status"],
+				),
+			),
+		).toEqual([]);
+	});
+});
+
+describe("snapshotResponseSchemas", () => {
+	it("keeps a response field named description and covers the customer state response", () => {
+		const snapshot = snapshotResponseSchemas("2026-08-27");
+		const product = snapshot.productResponseSchema;
+		expect({
+			productDescription:
+				typeof product === "object" &&
+				product !== null &&
+				!Array.isArray(product) &&
+				typeof product.properties === "object" &&
+				product.properties !== null &&
+				!Array.isArray(product.properties) &&
+				"description" in product.properties,
+			customerState: "customerStateSchema" in snapshot,
+		}).toEqual({ productDescription: true, customerState: true });
+	});
+});
