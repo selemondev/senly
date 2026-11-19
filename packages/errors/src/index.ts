@@ -168,6 +168,7 @@ export {
 	paymentPromptLimitGuidance,
 	rateLimitGuidance,
 } from "./api-error-agent";
+export { DARAJA_ERROR_CODES } from "./providers/daraja/registry";
 
 export class ApiError extends Error {
 	errorCode: string;

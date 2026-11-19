@@ -970,3 +970,9 @@ export const DARAJA_ERROR_REGISTRY = {
 } as const;
 
 export type CanonicalDarajaErrorCode = keyof typeof DARAJA_ERROR_REGISTRY;
+
+// SAFETY: Object.keys of this const object literal returns exactly its own keys, and the registry is never empty.
+export const DARAJA_ERROR_CODES = Object.keys(DARAJA_ERROR_REGISTRY) as [
+	CanonicalDarajaErrorCode,
+	...CanonicalDarajaErrorCode[],
+];
