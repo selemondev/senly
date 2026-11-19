@@ -53,7 +53,10 @@ import {
 	isCheckoutSessionOpen,
 } from "@/core/checkout/expire-session";
 import { completeCheckoutWithoutPayment } from "@/core/checkout/free-checkout";
-import { consumePromotionCodeAttempt } from "@/core/checkout/promotion-code-attempts";
+import {
+	consumePromotionCodeAttempt,
+	releasePromotionCodeAttempt,
+} from "@/core/checkout/promotion-code-attempts";
 import {
 	type CheckoutDiscountInput,
 	findSessionDiscounts,
@@ -2425,9 +2428,11 @@ export const applyCheckoutSessionDiscountByPublicToken = (
 						);
 					}
 
-					await consumePromotionCodeAttempt({
+					const attempt = await consumePromotionCodeAttempt({
 						sessionId: session.id,
-						enabled: ctx.context.options.rateLimit?.enabled !== false,
+						paymentLinkId: session.payment_link_id,
+						request: ctx.request,
+						options: ctx.context.options,
 						requestId: ctx.context.requestId,
 						logger: ctx.context.logger,
 					});
@@ -2573,6 +2578,7 @@ export const applyCheckoutSessionDiscountByPublicToken = (
 							},
 						},
 					);
+					await releasePromotionCodeAttempt(attempt, ctx.context.logger);
 
 					await runPostCommitEffects(ctx, {
 						event,

@@ -7,6 +7,7 @@ import type {
 import {
 	parseRateLimitScriptResults,
 	RATE_LIMIT_CONSUME_SCRIPT,
+	RATE_LIMIT_RELEASE_SCRIPT,
 } from "./rate-limit-script.js";
 
 interface IORedisClient {
@@ -39,19 +40,20 @@ export const ioRedisAdapter = (
 		buckets: readonly RateLimitBucket[],
 	): Promise<RateLimitConsumeResult[]> => {
 		const now = Date.now();
+		const member = `${now}:${Math.random().toString(36).slice(2, 11)}`;
 		// SAFETY: RATE_LIMIT_CONSUME_SCRIPT replies with four integers per key.
 		const reply = (await client.eval(
 			RATE_LIMIT_CONSUME_SCRIPT,
 			buckets.length,
 			...buckets.map(({ key }) => prefixKey(key)),
 			String(now),
-			`${now}:${Math.random().toString(36).slice(2, 11)}`,
+			member,
 			...buckets.flatMap(({ maxRequests, windowSeconds }) => [
 				String(windowSeconds * 1000),
 				String(maxRequests),
 			]),
 		)) as number[];
-		return parseRateLimitScriptResults(reply);
+		return parseRateLimitScriptResults(reply, member);
 	};
 
 	return {
@@ -113,6 +115,9 @@ export const ioRedisAdapter = (
 			return result as RateLimitConsumeResult;
 		},
 		consumeAll,
+		async release(key: string, member: string): Promise<void> {
+			await client.eval(RATE_LIMIT_RELEASE_SCRIPT, 1, prefixKey(key), member);
+		},
 		getRawClient: () => client,
 	};
 };

@@ -7,6 +7,7 @@ import type {
 import {
 	parseRateLimitScriptResults,
 	RATE_LIMIT_CONSUME_SCRIPT,
+	RATE_LIMIT_RELEASE_SCRIPT,
 } from "./rate-limit-script.js";
 
 interface UpstashRedisClient {
@@ -35,19 +36,20 @@ export const upstashAdapter = (
 		buckets: readonly RateLimitBucket[],
 	): Promise<RateLimitConsumeResult[]> => {
 		const now = Date.now();
+		const member = `${now}:${Math.random().toString(36).slice(2, 11)}`;
 		const reply = await client.eval<number[]>(
 			RATE_LIMIT_CONSUME_SCRIPT,
 			buckets.map(({ key }) => prefixKey(key)),
 			[
 				now,
-				`${now}:${Math.random().toString(36).slice(2, 11)}`,
+				member,
 				...buckets.flatMap(({ maxRequests, windowSeconds }) => [
 					windowSeconds * 1000,
 					maxRequests,
 				]),
 			],
 		);
-		return parseRateLimitScriptResults(reply);
+		return parseRateLimitScriptResults(reply, member);
 	};
 
 	return {
@@ -105,6 +107,9 @@ export const upstashAdapter = (
 			return result as RateLimitConsumeResult;
 		},
 		consumeAll,
+		async release(key: string, member: string): Promise<void> {
+			await client.eval(RATE_LIMIT_RELEASE_SCRIPT, [prefixKey(key)], [member]);
+		},
 		getRawClient: () => client,
 	};
 };

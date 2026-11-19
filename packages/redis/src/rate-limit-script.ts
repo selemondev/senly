@@ -53,8 +53,11 @@ end
 return results
 `;
 
+export const RATE_LIMIT_RELEASE_SCRIPT = `return redis.call('ZREM', KEYS[1], ARGV[1])`;
+
 export const parseRateLimitScriptResults = (
 	reply: readonly number[],
+	member: string,
 ): RateLimitConsumeResult[] => {
 	const results: RateLimitConsumeResult[] = [];
 	for (let index = 0; index < reply.length; index += 4) {
@@ -64,5 +67,7 @@ export const parseRateLimitScriptResults = (
 		);
 		results.push({ admitted: admitted === 1, count, remaining, reset });
 	}
-	return results;
+	return results.every((result) => result.admitted)
+		? results.map((result) => ({ ...result, member }))
+		: results;
 };
