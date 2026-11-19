@@ -1289,6 +1289,29 @@ describe.skipIf(skip !== null)("agent purchase flow (real PostgreSQL)", () => {
 		expect(acceptedError.errorCode).toBe("AGENT_QUOTE_NOT_OPEN");
 	}, 30_000);
 
+	test("sends agent_quote.updated with the accepted quote when an order is created", async () => {
+		await kit.reset();
+		const pending = await createPendingOrder();
+
+		const { rows } = await kit.pool.query<{
+			data: {
+				agent_quote: { status: string; accepted_at: number | null };
+				previous_attributes: { status: string };
+			};
+		}>("select data from events where type = $1 and object_id = $2", [
+			"agent_quote.updated",
+			stripPrefix(pending.quote.id),
+		]);
+		expect(rows).toHaveLength(1);
+		expect(rows[0]!.data.agent_quote).toMatchObject({
+			status: AgentQuoteStatus.ACCEPTED,
+			accepted_at: expect.any(Number),
+		});
+		expect(rows[0]!.data.previous_attributes.status).toBe(
+			AgentQuoteStatus.OPEN,
+		);
+	}, 30_000);
+
 	test("answers a repeated create call with the first response and one row", async () => {
 		await kit.reset();
 		const pending = await createPendingOrder();

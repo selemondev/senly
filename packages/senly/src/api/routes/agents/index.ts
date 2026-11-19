@@ -119,7 +119,11 @@ import {
 	agentQuoteRetrieveRequestSchema,
 } from "@/core/schemas";
 import { resolveRowClock } from "@/core/test-clocks/resolve-clock";
-import type { AgentOrderRecord, PaymentContext } from "@/core/types/context";
+import type {
+	AgentOrderRecord,
+	AgentQuoteRecord,
+	PaymentContext,
+} from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
 import { getAuditIpAddress } from "@/core/utils/request-ip";
 
@@ -1873,6 +1877,7 @@ export const createAgentOrder = (rateLimiter: RateLimiters) =>
 							ReturnType<typeof ctx.context.internalAdapter.createAgentOrder>
 						>;
 						created: boolean;
+						acceptedQuote: AgentQuoteRecord | null;
 					}>(ctx.context.adapter, ctx.context.internalAdapter, {
 						execute: async () => {
 							await assertActiveAgentIdentity(
@@ -1924,6 +1929,7 @@ export const createAgentOrder = (rateLimiter: RateLimiters) =>
 									return {
 										order: existingOrder,
 										created: false,
+										acceptedQuote: null,
 									};
 								}
 
@@ -1957,6 +1963,7 @@ export const createAgentOrder = (rateLimiter: RateLimiters) =>
 									metadata: ctx.body.metadata,
 								}),
 								created: true,
+								acceptedQuote,
 							};
 						},
 
@@ -1978,17 +1985,14 @@ export const createAgentOrder = (rateLimiter: RateLimiters) =>
 						},
 
 						afterEvent: async ({ result, event }) => {
-							const { order, created } = result;
+							const { order, created, acceptedQuote } = result;
 
-							if (!created) return;
+							if (!created || !acceptedQuote) return;
 
 							const quoteEvent = await ctx.context.internalAdapter.createEvent({
 								type: EventsEnum.AGENT_QUOTE_UPDATED,
 								data: {
-									agent_quote: {
-										...quote,
-										status: AgentQuoteStatus.ACCEPTED,
-									},
+									agent_quote: acceptedQuote,
 									previous_attributes: {
 										status: quote.status,
 									},
@@ -2009,10 +2013,7 @@ export const createAgentOrder = (rateLimiter: RateLimiters) =>
 								object_id: quote.id,
 								changes: {
 									before: quote,
-									after: {
-										...quote,
-										status: AgentQuoteStatus.ACCEPTED,
-									},
+									after: acceptedQuote,
 								},
 								api_version: quoteEvent.api_version,
 							});
