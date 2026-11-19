@@ -22,6 +22,7 @@ import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import { emitCustomerStateChanged } from "@/core/benefits/state-changed";
 import { runWithTransaction } from "@/core/context";
 import { runWithClock } from "@/core/context/clock";
+import type { EventDataFor } from "@/core/db/adapters/internal/adapter-event-types";
 import { violatesConstraint } from "@/core/idempotency";
 import { maskPhoneNumber } from "@/core/payments/progress-events";
 import type {
@@ -577,11 +578,11 @@ const makeDefaultPaymentMethod = async (
 	const { internalAdapter } = ctx.context;
 	const customerId = portal.customer.id;
 	const actor = portalActor(portal);
-	const event = (
-		type: EventsEnum,
+	const event = <T extends EventsEnum>(
+		type: T,
 		objectType: string,
 		objectId: string,
-		data: Parameters<typeof internalAdapter.createEvent>[0]["data"],
+		data: EventDataFor<T>,
 	) =>
 		internalAdapter.createEvent({
 			type,

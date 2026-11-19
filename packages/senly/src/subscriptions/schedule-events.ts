@@ -1,7 +1,7 @@
 import { EventsEnum } from "@senly/shared";
 
 import { generateEventIdempotencyKey } from "@/core/api/utils/generate-event-idempotency-key";
-import type { CreateEventInput } from "@/core/db/adapters/internal/adapter-event-types";
+import type { CoreEventInput } from "@/core/db/adapters/internal/adapter-event-types";
 import type {
 	EventResponse,
 	SubscriptionScheduleResponse,
@@ -36,11 +36,17 @@ export const subscriptionScheduleEvent = (
 	schedule: SubscriptionScheduleResponse,
 	meta: EventMeta,
 	previous?: SubscriptionScheduleResponse,
-): CreateEventInput => ({
-	type,
-	data:
-		type === EventsEnum.SUBSCRIPTION_SCHEDULE_UPDATED
-			? {
+): CoreEventInput => {
+	const fields = {
+		object_type: "subscription_schedule",
+		object_id: schedule.id,
+		api_version: meta.apiVersion,
+		request_id: meta.requestId,
+	};
+	return type === EventsEnum.SUBSCRIPTION_SCHEDULE_UPDATED
+		? {
+				type,
+				data: {
 					subscription_schedule: schedule,
 					previous_attributes: previous
 						? {
@@ -49,26 +55,27 @@ export const subscriptionScheduleEvent = (
 								next_phase_at: previous.next_phase_at,
 							}
 						: {},
-				}
-			: { subscription_schedule: schedule },
-	object_type: "subscription_schedule",
-	object_id: schedule.id,
-	api_version: meta.apiVersion,
-	request_id: meta.requestId,
-	idempotency_key: generateEventIdempotencyKey(
-		type,
-		type === EventsEnum.SUBSCRIPTION_SCHEDULE_UPDATED
-			? `${schedule.id}:${schedule.phases.filter((phase) => phase.applied_at !== null).length}:${schedule.status}`
-			: schedule.id,
-	),
-});
+				},
+				...fields,
+				idempotency_key: generateEventIdempotencyKey(
+					type,
+					`${schedule.id}:${schedule.phases.filter((phase) => phase.applied_at !== null).length}:${schedule.status}`,
+				),
+			}
+		: {
+				type,
+				data: { subscription_schedule: schedule },
+				...fields,
+				idempotency_key: generateEventIdempotencyKey(type, schedule.id),
+			};
+};
 
 /** Trade-off: an edit leaves status and applied phases unchanged, so its key is built from the request id instead of the applied-phase count that keys a phase application. */
 export const subscriptionScheduleEditedEvent = (
 	schedule: SubscriptionScheduleResponse,
 	previous: SubscriptionScheduleResponse,
 	meta: EventMeta,
-): CreateEventInput => ({
+): CoreEventInput => ({
 	...subscriptionScheduleEvent(
 		EventsEnum.SUBSCRIPTION_SCHEDULE_UPDATED,
 		schedule,

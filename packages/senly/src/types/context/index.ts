@@ -53,6 +53,10 @@ import type {
 	CustomerBalanceWriter,
 	InvoiceFinalizationBalance,
 } from "@/core/customer-balance";
+import type {
+	EventDataFor,
+	EventType as CoreEventTypeArg,
+} from "@/core/db/adapters/internal/adapter-event-types";
 import type { BenefitPortalSessionMethods } from "@/core/db/adapters/internal/benefit-portal-sessions";
 import type { CustomerPortalSessionMethods } from "@/core/db/adapters/internal/customer-portal-sessions";
 import type { DiscountCodeMethods } from "@/core/db/adapters/internal/discount-codes";
@@ -755,9 +759,9 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 	): Promise<AdapterList<CheckoutSessionLineItemListResponse>>;
 	deleteCheckoutSessionLineItemsBySession(session_id: string): Promise<void>;
 
-	createEvent(event: {
-		type: EventType;
-		data: Record<string, unknown>;
+	createEvent<T extends CoreEventTypeArg>(event: {
+		type: T;
+		data: EventDataFor<T>;
 		object_type?: string;
 		object_id?: string;
 		api_version: string;
