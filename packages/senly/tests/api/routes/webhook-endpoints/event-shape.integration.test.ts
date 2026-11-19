@@ -125,5 +125,36 @@ describe.skipIf(skip !== null)(
 			const [payload] = await payloadsOf(endpoint.id);
 			expect(payload).toMatchObject({ data: { amount_paid: 1000 } });
 		}, 60_000);
+
+		test("deleting an endpoint sends webhook_endpoint.deleted with the endpoint marked deleted", async () => {
+			const endpoint = await createEndpoint();
+
+			const deleted = await app.request(
+				"DELETE",
+				`/webhook-endpoints/${endpoint.id}`,
+			);
+			expect(deleted.status, JSON.stringify(deleted.json)).toBe(200);
+
+			const { rows } = await app.database.pool.query<{
+				data: {
+					webhook_endpoint: {
+						id: string;
+						deleted: boolean;
+						deleted_at: number | null;
+						event_shape: string;
+					};
+				};
+			}>("select data from events where type = $1 and object_id = $2", [
+				EventsEnum.WEBHOOK_ENDPOINT_DELETED,
+				stripPrefix(endpoint.id),
+			]);
+			expect(rows).toHaveLength(1);
+			expect(rows[0]!.data.webhook_endpoint).toMatchObject({
+				id: endpoint.id,
+				deleted: true,
+				deleted_at: expect.any(Number),
+				event_shape: "snapshot",
+			});
+		}, 60_000);
 	},
 );

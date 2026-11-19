@@ -34,6 +34,7 @@ import type {
 	PriceTierCreateRequest,
 	PriceTierListRequest,
 	PriceTierListResponse,
+	PriceResponse,
 	PriceTierResponse,
 } from "@/core/schemas";
 import {
@@ -258,16 +259,19 @@ const buildPriceTiersResult = (
 type CreatePriceTiersAtomicResult = {
 	response: PriceTierListResponse;
 	previousTiers: PriceTierResponse[];
+	price: PriceResponse;
 };
 
 type ReplacePriceTiersAtomicResult = {
 	response: PriceTierListResponse;
 	previousTiers: PriceTierResponse[];
+	price: PriceResponse;
 };
 
 type DeletePriceTiersAtomicResult = {
 	response: PriceTierDeleteResponse;
 	previousTiers: PriceTierResponse[];
+	price: PriceResponse;
 };
 
 class UnchangedPriceTiers extends Error {
@@ -530,9 +534,13 @@ export const createPriceTiers = (rateLimiter: RateLimiters) =>
 								return {
 									response: buildPriceTiersResult(price_id, created),
 									previousTiers: existing.data,
+									price:
+										(await ctx.context.internalAdapter.findPriceById(price_id, {
+											includeArchived: true,
+										})) ?? price,
 								};
 							},
-							event: ({ response, previousTiers }) => ({
+							event: ({ response, previousTiers, price }) => ({
 								type: EventsEnum.PRICE_UPDATED,
 								data: {
 									price,
@@ -784,9 +792,13 @@ export const replacePriceTiers = (rateLimiter: RateLimiters) =>
 								return {
 									response: buildPriceTiersResult(price_id, created),
 									previousTiers: previousTiers.data,
+									price:
+										(await ctx.context.internalAdapter.findPriceById(price_id, {
+											includeArchived: true,
+										})) ?? price,
 								};
 							},
-							event: ({ response, previousTiers }) => ({
+							event: ({ response, previousTiers, price }) => ({
 								type: EventsEnum.PRICE_UPDATED,
 								data: {
 									price,
@@ -1124,9 +1136,13 @@ export const deletePriceTiers = (rateLimiter: RateLimiters) =>
 										deleted: true,
 									},
 									previousTiers: previousTiers.data,
+									price:
+										(await ctx.context.internalAdapter.findPriceById(price_id, {
+											includeArchived: true,
+										})) ?? price,
 								};
 							},
-							event: ({ previousTiers }) => ({
+							event: ({ previousTiers, price }) => ({
 								type: EventsEnum.PRICE_UPDATED,
 								data: {
 									price,

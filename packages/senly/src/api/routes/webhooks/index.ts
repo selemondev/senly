@@ -1449,7 +1449,13 @@ export const deleteWebhookEndpoint = (rateLimiter: RateLimiters) =>
 					},
 					event: () => ({
 						type: EventsEnum.WEBHOOK_ENDPOINT_DELETED,
-						data: { webhook_endpoint: existing },
+						data: {
+							webhook_endpoint: {
+								...existing,
+								deleted: true,
+								deleted_at: toUnix(realClock.now()),
+							},
+						},
 						object_type: "webhook_endpoint",
 						object_id: id,
 						api_version: ctx.context.version,
