@@ -40,6 +40,7 @@ describe("ioRedisAdapter", () => {
 			count: 2,
 			remaining: 3,
 			reset: 4_000,
+			member: expect.any(String),
 		});
 
 		expect(setCalls).toEqual([
@@ -99,6 +100,34 @@ describe("ioRedisAdapter", () => {
 			],
 		]);
 	});
+
+	it("returns the member an admitted attempt added to every bucket and releases it from one bucket", async () => {
+		const evalCalls: unknown[][] = [];
+		// SAFETY: consumeAll and release call only eval on the raw client.
+		const rawClient = {
+			async eval(script: string, numberOfKeys: number, ...args: string[]) {
+				evalCalls.push([script, numberOfKeys, ...args]);
+				return numberOfKeys === 2 ? [1, 1, 4, 9_000, 1, 2, 1, 8_000] : 1;
+			},
+		} as unknown as Parameters<typeof ioRedisAdapter>[0]["client"];
+		const redis = ioRedisAdapter({ client: rawClient, keyPrefix: "app:" });
+
+		const results = await redis.consumeAll([
+			{ key: "link", maxRequests: 5, windowSeconds: 3_600 },
+			{ key: "phone", maxRequests: 3, windowSeconds: 60 },
+		]);
+		const added = evalCalls[0]?.[5];
+		await redis.release?.("link", String(added));
+
+		expect(added).toEqual(expect.any(String));
+		expect(results.map((result) => result.member)).toEqual([added, added]);
+		expect(evalCalls[1]).toEqual([
+			expect.stringContaining("ZREM"),
+			1,
+			"app:link",
+			added,
+		]);
+	});
 });
 
 describe("upstashAdapter", () => {
@@ -138,6 +167,7 @@ describe("upstashAdapter", () => {
 			count: 2,
 			remaining: 3,
 			reset: 4_000,
+			member: expect.any(String),
 		});
 
 		expect(setCalls).toEqual([
@@ -183,6 +213,33 @@ describe("upstashAdapter", () => {
 				["senly:link", "senly:phone"],
 				[expect.any(Number), expect.any(String), 3_600_000, 5, 60_000, 3],
 			],
+		]);
+	});
+
+	it("returns the member an admitted attempt added to every bucket and releases it from one bucket", async () => {
+		const evalCalls: [string, string[], unknown[]][] = [];
+		// SAFETY: consumeAll and release call only eval on the raw client.
+		const rawClient = {
+			async eval(script: string, keys: string[], args: unknown[]) {
+				evalCalls.push([script, keys, args]);
+				return keys.length === 2 ? [1, 1, 4, 9_000, 1, 2, 1, 8_000] : 1;
+			},
+		} as unknown as Parameters<typeof upstashAdapter>[0]["client"];
+		const redis = upstashAdapter({ client: rawClient });
+
+		const results = await redis.consumeAll([
+			{ key: "link", maxRequests: 5, windowSeconds: 3_600 },
+			{ key: "phone", maxRequests: 3, windowSeconds: 60 },
+		]);
+		const added = evalCalls[0]?.[2][1];
+		await redis.release?.("phone", String(added));
+
+		expect(added).toEqual(expect.any(String));
+		expect(results.map((result) => result.member)).toEqual([added, added]);
+		expect(evalCalls[1]).toEqual([
+			expect.stringContaining("ZREM"),
+			["senly:phone"],
+			[added],
 		]);
 	});
 });
