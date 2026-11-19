@@ -292,6 +292,33 @@ const scenarios: Scenario[] = [
 		run: (host) => press(host, C.continueLabel, 400),
 	},
 	{
+		name: "pairing a wallet through WalletConnect on a phone",
+		step: "connecting",
+		handheld: true,
+		setup: () => {
+			const walletConnect = simulatedWalletConnect({
+				links: [
+					{
+						walletId: "io.metamask",
+						name: "MetaMask",
+						href: "metamask://wc?uri=pairing",
+					},
+				],
+			});
+			walletConnect.gate.hold();
+			return wallet({ wallets: [], walletConnect })();
+		},
+		run: async (host) => {
+			await press(host, C.continueLabel, 400);
+			await press(host, C.anotherWalletName, 300);
+			expect(
+				[...host.querySelectorAll(".senly-checkout__wallet-row")].map((row) =>
+					row.getAttribute("aria-label"),
+				),
+			).toEqual(["Open MetaMask", "Other wallet"]);
+		},
+	},
+	{
 		name: "connecting with the ring and the carried icon",
 		step: "connecting",
 		setup: () => {
