@@ -12,11 +12,11 @@ import {
 	type WalletInfo,
 } from "@senly/react";
 
-import COINBASE_ICON from "../../../public/logos/wallets/coinbase-wallet.svg?inline";
-import METAMASK_ICON from "../../../public/logos/wallets/metamask.svg?inline";
-import PHANTOM_ICON from "../../../public/logos/wallets/phantom.svg?inline";
-import RABBY_ICON from "../../../public/logos/wallets/rabby.svg?inline";
-import SOLFLARE_ICON from "../../../public/logos/wallets/solflare.svg?inline";
+import COINBASE_ICON from "./wallet-icons/coinbase-wallet.svg?inline";
+import METAMASK_ICON from "./wallet-icons/metamask.svg?inline";
+import PHANTOM_ICON from "./wallet-icons/phantom.svg?inline";
+import RABBY_ICON from "./wallet-icons/rabby.svg?inline";
+import SOLFLARE_ICON from "./wallet-icons/solflare.svg?inline";
 
 const DEMO_ADDRESS = "0x7A3f9C2e5B8d41E6a0F4c9D2b7E15a8C3d6F0b94";
 const DEMO_SOLANA_ADDRESS = "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU";
