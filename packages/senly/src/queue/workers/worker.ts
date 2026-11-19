@@ -3951,6 +3951,16 @@ const findLateSuccessOverrun = async (
 		: null;
 };
 
+const queueUnconfirmedReversalCheck = async (
+	context: PaymentContext,
+	refund: RefundResponse,
+) => {
+	if (!context.internalQueues || !isReversalFailureUnconfirmed(refund)) return;
+	await enqueueRefundReversalStatusCheck(context.internalQueues, {
+		refund_id: refund.id,
+	});
+};
+
 const applyRefundResult = async (
 	data: RefundResultJobData,
 	context: PaymentContext,
@@ -4556,6 +4566,8 @@ const applyRefundResult = async (
 			outcome: ProviderCallbackOutcome.DUPLICATE,
 			refund_id: data.refund_id,
 		});
+		const stored = await internalAdapter.findRefundById(data.refund_id);
+		if (stored) await queueUnconfirmedReversalCheck(context, stored);
 		return;
 	}
 	await recordCallbackOutcome(context, data.provider_callback_id, {
@@ -4588,21 +4600,6 @@ const applyRefundResult = async (
 						},
 		},
 	);
-
-	if (
-		!success &&
-		context.internalQueues &&
-		isReversalFailureUnconfirmed(change.result.refund)
-	) {
-		const queues = context.internalQueues;
-		const refundId = change.result.refund.id;
-		await runWorkerPostCommitEffects(
-			context,
-			null,
-			"refund.reversal_status_check",
-			() => enqueueRefundReversalStatusCheck(queues, { refund_id: refundId }),
-		);
-	}
 
 	for (const released of change.result.releasedRefunds) {
 		await emitRefundLifecycle(
@@ -4641,6 +4638,8 @@ const applyRefundResult = async (
 			);
 		}
 	}
+
+	await queueUnconfirmedReversalCheck(context, change.result.refund);
 };
 
 export const handleRefundResult = async (
