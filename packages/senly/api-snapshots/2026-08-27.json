@@ -578,6 +578,9 @@
 							"minimum": -9007199254740991,
 							"type": "integer"
 						},
+						"description": {
+							"type": "string"
+						},
 						"discount_amount": {
 							"maximum": 9007199254740991,
 							"minimum": -9007199254740991,
@@ -4318,6 +4321,12 @@
 							"minimum": -9007199254740991,
 							"type": "integer"
 						},
+						"description": {
+							"type": [
+								"string",
+								"null"
+							]
+						},
 						"id": {
 							"pattern": "^ben_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
 							"type": "string"
@@ -4785,6 +4794,12 @@
 				"minimum": -9007199254740991,
 				"type": "integer"
 			},
+			"description": {
+				"type": [
+					"string",
+					"null"
+				]
+			},
 			"id": {
 				"pattern": "^ben_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
 				"type": "string"
@@ -5097,6 +5112,9 @@
 				"minimum": -9007199254740991,
 				"type": "integer"
 			},
+			"description": {
+				"type": "string"
+			},
 			"invoice_item_id": {
 				"pattern": "^il_.+$",
 				"type": "string"
@@ -5191,6 +5209,9 @@
 										"maximum": 9007199254740991,
 										"minimum": -9007199254740991,
 										"type": "integer"
+									},
+									"description": {
+										"type": "string"
 									},
 									"invoice_item_id": {
 										"pattern": "^il_.+$",
@@ -5416,6 +5437,9 @@
 							"minimum": -9007199254740991,
 							"type": "integer"
 						},
+						"description": {
+							"type": "string"
+						},
 						"invoice_item_id": {
 							"pattern": "^il_.+$",
 							"type": "string"
@@ -5605,6 +5629,12 @@
 						"customer_id": {
 							"pattern": "^cus_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
 							"type": "string"
+						},
+						"description": {
+							"type": [
+								"string",
+								"null"
+							]
 						},
 						"ending_balance": {
 							"maximum": 9007199254740991,
@@ -5809,6 +5839,12 @@
 			"customer_id": {
 				"pattern": "^cus_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
 				"type": "string"
+			},
+			"description": {
+				"type": [
+					"string",
+					"null"
+				]
 			},
 			"ending_balance": {
 				"maximum": 9007199254740991,
@@ -7017,6 +7053,1371 @@
 		],
 		"type": "object"
 	},
+	"customerStateSchema": {
+		"additionalProperties": false,
+		"properties": {
+			"benefits": {
+				"items": {
+					"oneOf": [
+						{
+							"additionalProperties": false,
+							"properties": {
+								"benefit_id": {
+									"pattern": "^ben_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+									"type": "string"
+								},
+								"grants": {
+									"items": {
+										"additionalProperties": false,
+										"properties": {
+											"granted_at": {
+												"maximum": 9007199254740991,
+												"minimum": -9007199254740991,
+												"type": "integer"
+											},
+											"id": {
+												"pattern": "^bgr_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+												"type": "string"
+											},
+											"properties": {
+												"additionalProperties": {},
+												"propertyNames": {
+													"type": "string"
+												},
+												"type": "object"
+											},
+											"source": {
+												"oneOf": [
+													{
+														"additionalProperties": false,
+														"properties": {
+															"cancel_at_period_end": {
+																"type": "boolean"
+															},
+															"current_period_end": {
+																"maximum": 9007199254740991,
+																"minimum": -9007199254740991,
+																"type": "integer"
+															},
+															"kind": {
+																"const": "subscription",
+																"type": "string"
+															},
+															"status": {
+																"enum": [
+																	"ACTIVE",
+																	"TRIALING",
+																	"PAST_DUE"
+																],
+																"type": "string"
+															},
+															"subscription_id": {
+																"pattern": "^sub_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+																"type": "string"
+															}
+														},
+														"required": [
+															"kind",
+															"subscription_id",
+															"status",
+															"current_period_end",
+															"cancel_at_period_end"
+														],
+														"type": "object"
+													},
+													{
+														"additionalProperties": false,
+														"properties": {
+															"kind": {
+																"const": "payment",
+																"type": "string"
+															},
+															"payment_intent_id": {
+																"pattern": "^pi_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+																"type": "string"
+															}
+														},
+														"required": [
+															"kind",
+															"payment_intent_id"
+														],
+														"type": "object"
+													},
+													{
+														"additionalProperties": false,
+														"properties": {
+															"expires_at": {
+																"anyOf": [
+																	{
+																		"maximum": 9007199254740991,
+																		"minimum": -9007199254740991,
+																		"type": "integer"
+																	},
+																	{
+																		"type": "null"
+																	}
+																]
+															},
+															"kind": {
+																"const": "manual",
+																"type": "string"
+															}
+														},
+														"required": [
+															"kind",
+															"expires_at"
+														],
+														"type": "object"
+													}
+												]
+											}
+										},
+										"required": [
+											"id",
+											"granted_at",
+											"properties",
+											"source"
+										],
+										"type": "object"
+									},
+									"type": "array"
+								},
+								"name": {
+									"type": "string"
+								},
+								"slug": {
+									"type": "string"
+								},
+								"type": {
+									"const": "CUSTOM",
+									"type": "string"
+								}
+							},
+							"required": [
+								"benefit_id",
+								"slug",
+								"name",
+								"grants",
+								"type"
+							],
+							"type": "object"
+						},
+						{
+							"additionalProperties": false,
+							"properties": {
+								"benefit_id": {
+									"pattern": "^ben_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+									"type": "string"
+								},
+								"flag": {
+									"type": "string"
+								},
+								"grants": {
+									"items": {
+										"additionalProperties": false,
+										"properties": {
+											"granted_at": {
+												"maximum": 9007199254740991,
+												"minimum": -9007199254740991,
+												"type": "integer"
+											},
+											"id": {
+												"pattern": "^bgr_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+												"type": "string"
+											},
+											"properties": {
+												"additionalProperties": {},
+												"propertyNames": {
+													"type": "string"
+												},
+												"type": "object"
+											},
+											"source": {
+												"oneOf": [
+													{
+														"additionalProperties": false,
+														"properties": {
+															"cancel_at_period_end": {
+																"type": "boolean"
+															},
+															"current_period_end": {
+																"maximum": 9007199254740991,
+																"minimum": -9007199254740991,
+																"type": "integer"
+															},
+															"kind": {
+																"const": "subscription",
+																"type": "string"
+															},
+															"status": {
+																"enum": [
+																	"ACTIVE",
+																	"TRIALING",
+																	"PAST_DUE"
+																],
+																"type": "string"
+															},
+															"subscription_id": {
+																"pattern": "^sub_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+																"type": "string"
+															}
+														},
+														"required": [
+															"kind",
+															"subscription_id",
+															"status",
+															"current_period_end",
+															"cancel_at_period_end"
+														],
+														"type": "object"
+													},
+													{
+														"additionalProperties": false,
+														"properties": {
+															"kind": {
+																"const": "payment",
+																"type": "string"
+															},
+															"payment_intent_id": {
+																"pattern": "^pi_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+																"type": "string"
+															}
+														},
+														"required": [
+															"kind",
+															"payment_intent_id"
+														],
+														"type": "object"
+													},
+													{
+														"additionalProperties": false,
+														"properties": {
+															"expires_at": {
+																"anyOf": [
+																	{
+																		"maximum": 9007199254740991,
+																		"minimum": -9007199254740991,
+																		"type": "integer"
+																	},
+																	{
+																		"type": "null"
+																	}
+																]
+															},
+															"kind": {
+																"const": "manual",
+																"type": "string"
+															}
+														},
+														"required": [
+															"kind",
+															"expires_at"
+														],
+														"type": "object"
+													}
+												]
+											}
+										},
+										"required": [
+											"id",
+											"granted_at",
+											"properties",
+											"source"
+										],
+										"type": "object"
+									},
+									"type": "array"
+								},
+								"name": {
+									"type": "string"
+								},
+								"slug": {
+									"type": "string"
+								},
+								"type": {
+									"const": "FEATURE_FLAG",
+									"type": "string"
+								}
+							},
+							"required": [
+								"benefit_id",
+								"slug",
+								"name",
+								"grants",
+								"type",
+								"flag"
+							],
+							"type": "object"
+						},
+						{
+							"additionalProperties": false,
+							"properties": {
+								"available": {
+									"maximum": 9007199254740991,
+									"minimum": -9007199254740991,
+									"type": "integer"
+								},
+								"benefit_id": {
+									"pattern": "^ben_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+									"type": "string"
+								},
+								"credits": {
+									"items": {
+										"additionalProperties": false,
+										"properties": {
+											"expires_at": {
+												"anyOf": [
+													{
+														"maximum": 9007199254740991,
+														"minimum": -9007199254740991,
+														"type": "integer"
+													},
+													{
+														"type": "null"
+													}
+												]
+											},
+											"grant_id": {
+												"pattern": "^bgr_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+												"type": "string"
+											},
+											"remaining": {
+												"maximum": 9007199254740991,
+												"minimum": -9007199254740991,
+												"type": "integer"
+											}
+										},
+										"required": [
+											"grant_id",
+											"remaining",
+											"expires_at"
+										],
+										"type": "object"
+									},
+									"type": "array"
+								},
+								"grants": {
+									"items": {
+										"additionalProperties": false,
+										"properties": {
+											"granted_at": {
+												"maximum": 9007199254740991,
+												"minimum": -9007199254740991,
+												"type": "integer"
+											},
+											"id": {
+												"pattern": "^bgr_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+												"type": "string"
+											},
+											"properties": {
+												"additionalProperties": {},
+												"propertyNames": {
+													"type": "string"
+												},
+												"type": "object"
+											},
+											"source": {
+												"oneOf": [
+													{
+														"additionalProperties": false,
+														"properties": {
+															"cancel_at_period_end": {
+																"type": "boolean"
+															},
+															"current_period_end": {
+																"maximum": 9007199254740991,
+																"minimum": -9007199254740991,
+																"type": "integer"
+															},
+															"kind": {
+																"const": "subscription",
+																"type": "string"
+															},
+															"status": {
+																"enum": [
+																	"ACTIVE",
+																	"TRIALING",
+																	"PAST_DUE"
+																],
+																"type": "string"
+															},
+															"subscription_id": {
+																"pattern": "^sub_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+																"type": "string"
+															}
+														},
+														"required": [
+															"kind",
+															"subscription_id",
+															"status",
+															"current_period_end",
+															"cancel_at_period_end"
+														],
+														"type": "object"
+													},
+													{
+														"additionalProperties": false,
+														"properties": {
+															"kind": {
+																"const": "payment",
+																"type": "string"
+															},
+															"payment_intent_id": {
+																"pattern": "^pi_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+																"type": "string"
+															}
+														},
+														"required": [
+															"kind",
+															"payment_intent_id"
+														],
+														"type": "object"
+													},
+													{
+														"additionalProperties": false,
+														"properties": {
+															"expires_at": {
+																"anyOf": [
+																	{
+																		"maximum": 9007199254740991,
+																		"minimum": -9007199254740991,
+																		"type": "integer"
+																	},
+																	{
+																		"type": "null"
+																	}
+																]
+															},
+															"kind": {
+																"const": "manual",
+																"type": "string"
+															}
+														},
+														"required": [
+															"kind",
+															"expires_at"
+														],
+														"type": "object"
+													}
+												]
+											}
+										},
+										"required": [
+											"id",
+											"granted_at",
+											"properties",
+											"source"
+										],
+										"type": "object"
+									},
+									"type": "array"
+								},
+								"meter_slug": {
+									"type": "string"
+								},
+								"name": {
+									"type": "string"
+								},
+								"slug": {
+									"type": "string"
+								},
+								"type": {
+									"const": "CREDITS",
+									"type": "string"
+								},
+								"units": {
+									"maximum": 9007199254740991,
+									"minimum": -9007199254740991,
+									"type": "integer"
+								}
+							},
+							"required": [
+								"benefit_id",
+								"slug",
+								"name",
+								"grants",
+								"type",
+								"meter_slug",
+								"units",
+								"available",
+								"credits"
+							],
+							"type": "object"
+						},
+						{
+							"additionalProperties": false,
+							"properties": {
+								"benefit_id": {
+									"pattern": "^ben_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+									"type": "string"
+								},
+								"grants": {
+									"items": {
+										"additionalProperties": false,
+										"properties": {
+											"granted_at": {
+												"maximum": 9007199254740991,
+												"minimum": -9007199254740991,
+												"type": "integer"
+											},
+											"id": {
+												"pattern": "^bgr_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+												"type": "string"
+											},
+											"properties": {
+												"additionalProperties": {},
+												"propertyNames": {
+													"type": "string"
+												},
+												"type": "object"
+											},
+											"source": {
+												"oneOf": [
+													{
+														"additionalProperties": false,
+														"properties": {
+															"cancel_at_period_end": {
+																"type": "boolean"
+															},
+															"current_period_end": {
+																"maximum": 9007199254740991,
+																"minimum": -9007199254740991,
+																"type": "integer"
+															},
+															"kind": {
+																"const": "subscription",
+																"type": "string"
+															},
+															"status": {
+																"enum": [
+																	"ACTIVE",
+																	"TRIALING",
+																	"PAST_DUE"
+																],
+																"type": "string"
+															},
+															"subscription_id": {
+																"pattern": "^sub_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+																"type": "string"
+															}
+														},
+														"required": [
+															"kind",
+															"subscription_id",
+															"status",
+															"current_period_end",
+															"cancel_at_period_end"
+														],
+														"type": "object"
+													},
+													{
+														"additionalProperties": false,
+														"properties": {
+															"kind": {
+																"const": "payment",
+																"type": "string"
+															},
+															"payment_intent_id": {
+																"pattern": "^pi_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+																"type": "string"
+															}
+														},
+														"required": [
+															"kind",
+															"payment_intent_id"
+														],
+														"type": "object"
+													},
+													{
+														"additionalProperties": false,
+														"properties": {
+															"expires_at": {
+																"anyOf": [
+																	{
+																		"maximum": 9007199254740991,
+																		"minimum": -9007199254740991,
+																		"type": "integer"
+																	},
+																	{
+																		"type": "null"
+																	}
+																]
+															},
+															"kind": {
+																"const": "manual",
+																"type": "string"
+															}
+														},
+														"required": [
+															"kind",
+															"expires_at"
+														],
+														"type": "object"
+													}
+												]
+											}
+										},
+										"required": [
+											"id",
+											"granted_at",
+											"properties",
+											"source"
+										],
+										"type": "object"
+									},
+									"type": "array"
+								},
+								"license_keys": {
+									"items": {
+										"additionalProperties": false,
+										"properties": {
+											"display_key": {
+												"type": "string"
+											},
+											"expires_at": {
+												"anyOf": [
+													{
+														"maximum": 9007199254740991,
+														"minimum": -9007199254740991,
+														"type": "integer"
+													},
+													{
+														"type": "null"
+													}
+												]
+											},
+											"grant_id": {
+												"pattern": "^bgr_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+												"type": "string"
+											},
+											"id": {
+												"pattern": "^lk_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+												"type": "string"
+											},
+											"status": {
+												"enum": [
+													"GRANTED",
+													"REVOKED",
+													"DISABLED"
+												],
+												"type": "string"
+											}
+										},
+										"required": [
+											"id",
+											"grant_id",
+											"display_key",
+											"status",
+											"expires_at"
+										],
+										"type": "object"
+									},
+									"type": "array"
+								},
+								"name": {
+									"type": "string"
+								},
+								"slug": {
+									"type": "string"
+								},
+								"type": {
+									"const": "LICENSE_KEYS",
+									"type": "string"
+								}
+							},
+							"required": [
+								"benefit_id",
+								"slug",
+								"name",
+								"grants",
+								"type",
+								"license_keys"
+							],
+							"type": "object"
+						},
+						{
+							"additionalProperties": false,
+							"properties": {
+								"benefit_id": {
+									"pattern": "^ben_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+									"type": "string"
+								},
+								"files": {
+									"items": {
+										"additionalProperties": false,
+										"properties": {
+											"filename": {
+												"type": "string"
+											},
+											"id": {
+												"pattern": "^bfi_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+												"type": "string"
+											},
+											"size": {
+												"maximum": 9007199254740991,
+												"minimum": -9007199254740991,
+												"type": "integer"
+											}
+										},
+										"required": [
+											"id",
+											"filename",
+											"size"
+										],
+										"type": "object"
+									},
+									"type": "array"
+								},
+								"grants": {
+									"items": {
+										"additionalProperties": false,
+										"properties": {
+											"granted_at": {
+												"maximum": 9007199254740991,
+												"minimum": -9007199254740991,
+												"type": "integer"
+											},
+											"id": {
+												"pattern": "^bgr_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+												"type": "string"
+											},
+											"properties": {
+												"additionalProperties": {},
+												"propertyNames": {
+													"type": "string"
+												},
+												"type": "object"
+											},
+											"source": {
+												"oneOf": [
+													{
+														"additionalProperties": false,
+														"properties": {
+															"cancel_at_period_end": {
+																"type": "boolean"
+															},
+															"current_period_end": {
+																"maximum": 9007199254740991,
+																"minimum": -9007199254740991,
+																"type": "integer"
+															},
+															"kind": {
+																"const": "subscription",
+																"type": "string"
+															},
+															"status": {
+																"enum": [
+																	"ACTIVE",
+																	"TRIALING",
+																	"PAST_DUE"
+																],
+																"type": "string"
+															},
+															"subscription_id": {
+																"pattern": "^sub_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+																"type": "string"
+															}
+														},
+														"required": [
+															"kind",
+															"subscription_id",
+															"status",
+															"current_period_end",
+															"cancel_at_period_end"
+														],
+														"type": "object"
+													},
+													{
+														"additionalProperties": false,
+														"properties": {
+															"kind": {
+																"const": "payment",
+																"type": "string"
+															},
+															"payment_intent_id": {
+																"pattern": "^pi_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+																"type": "string"
+															}
+														},
+														"required": [
+															"kind",
+															"payment_intent_id"
+														],
+														"type": "object"
+													},
+													{
+														"additionalProperties": false,
+														"properties": {
+															"expires_at": {
+																"anyOf": [
+																	{
+																		"maximum": 9007199254740991,
+																		"minimum": -9007199254740991,
+																		"type": "integer"
+																	},
+																	{
+																		"type": "null"
+																	}
+																]
+															},
+															"kind": {
+																"const": "manual",
+																"type": "string"
+															}
+														},
+														"required": [
+															"kind",
+															"expires_at"
+														],
+														"type": "object"
+													}
+												]
+											}
+										},
+										"required": [
+											"id",
+											"granted_at",
+											"properties",
+											"source"
+										],
+										"type": "object"
+									},
+									"type": "array"
+								},
+								"name": {
+									"type": "string"
+								},
+								"slug": {
+									"type": "string"
+								},
+								"type": {
+									"const": "FILE_DOWNLOADS",
+									"type": "string"
+								}
+							},
+							"required": [
+								"benefit_id",
+								"slug",
+								"name",
+								"grants",
+								"type",
+								"files"
+							],
+							"type": "object"
+						},
+						{
+							"additionalProperties": false,
+							"properties": {
+								"benefit_id": {
+									"pattern": "^ben_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+									"type": "string"
+								},
+								"fulfillments": {
+									"items": {
+										"additionalProperties": false,
+										"properties": {
+											"grant_id": {
+												"pattern": "^bgr_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+												"type": "string"
+											},
+											"linked": {
+												"type": "boolean"
+											},
+											"status": {
+												"enum": [
+													"PENDING",
+													"DELIVERED",
+													"FAILED",
+													"REVOCATION_REQUIRED"
+												],
+												"type": "string"
+											}
+										},
+										"required": [
+											"grant_id",
+											"status",
+											"linked"
+										],
+										"type": "object"
+									},
+									"type": "array"
+								},
+								"grants": {
+									"items": {
+										"additionalProperties": false,
+										"properties": {
+											"granted_at": {
+												"maximum": 9007199254740991,
+												"minimum": -9007199254740991,
+												"type": "integer"
+											},
+											"id": {
+												"pattern": "^bgr_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+												"type": "string"
+											},
+											"properties": {
+												"additionalProperties": {},
+												"propertyNames": {
+													"type": "string"
+												},
+												"type": "object"
+											},
+											"source": {
+												"oneOf": [
+													{
+														"additionalProperties": false,
+														"properties": {
+															"cancel_at_period_end": {
+																"type": "boolean"
+															},
+															"current_period_end": {
+																"maximum": 9007199254740991,
+																"minimum": -9007199254740991,
+																"type": "integer"
+															},
+															"kind": {
+																"const": "subscription",
+																"type": "string"
+															},
+															"status": {
+																"enum": [
+																	"ACTIVE",
+																	"TRIALING",
+																	"PAST_DUE"
+																],
+																"type": "string"
+															},
+															"subscription_id": {
+																"pattern": "^sub_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+																"type": "string"
+															}
+														},
+														"required": [
+															"kind",
+															"subscription_id",
+															"status",
+															"current_period_end",
+															"cancel_at_period_end"
+														],
+														"type": "object"
+													},
+													{
+														"additionalProperties": false,
+														"properties": {
+															"kind": {
+																"const": "payment",
+																"type": "string"
+															},
+															"payment_intent_id": {
+																"pattern": "^pi_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+																"type": "string"
+															}
+														},
+														"required": [
+															"kind",
+															"payment_intent_id"
+														],
+														"type": "object"
+													},
+													{
+														"additionalProperties": false,
+														"properties": {
+															"expires_at": {
+																"anyOf": [
+																	{
+																		"maximum": 9007199254740991,
+																		"minimum": -9007199254740991,
+																		"type": "integer"
+																	},
+																	{
+																		"type": "null"
+																	}
+																]
+															},
+															"kind": {
+																"const": "manual",
+																"type": "string"
+															}
+														},
+														"required": [
+															"kind",
+															"expires_at"
+														],
+														"type": "object"
+													}
+												]
+											}
+										},
+										"required": [
+											"id",
+											"granted_at",
+											"properties",
+											"source"
+										],
+										"type": "object"
+									},
+									"type": "array"
+								},
+								"name": {
+									"type": "string"
+								},
+								"slug": {
+									"type": "string"
+								},
+								"type": {
+									"enum": [
+										"DISCORD",
+										"GITHUB_REPOSITORY",
+										"SLACK_CONNECT"
+									],
+									"type": "string"
+								}
+							},
+							"required": [
+								"benefit_id",
+								"slug",
+								"name",
+								"grants",
+								"type",
+								"fulfillments"
+							],
+							"type": "object"
+						},
+						{
+							"additionalProperties": false,
+							"properties": {
+								"benefit_id": {
+									"pattern": "^ben_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+									"type": "string"
+								},
+								"grants": {
+									"items": {
+										"additionalProperties": false,
+										"properties": {
+											"granted_at": {
+												"maximum": 9007199254740991,
+												"minimum": -9007199254740991,
+												"type": "integer"
+											},
+											"id": {
+												"pattern": "^bgr_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+												"type": "string"
+											},
+											"properties": {
+												"additionalProperties": {},
+												"propertyNames": {
+													"type": "string"
+												},
+												"type": "object"
+											},
+											"source": {
+												"oneOf": [
+													{
+														"additionalProperties": false,
+														"properties": {
+															"cancel_at_period_end": {
+																"type": "boolean"
+															},
+															"current_period_end": {
+																"maximum": 9007199254740991,
+																"minimum": -9007199254740991,
+																"type": "integer"
+															},
+															"kind": {
+																"const": "subscription",
+																"type": "string"
+															},
+															"status": {
+																"enum": [
+																	"ACTIVE",
+																	"TRIALING",
+																	"PAST_DUE"
+																],
+																"type": "string"
+															},
+															"subscription_id": {
+																"pattern": "^sub_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+																"type": "string"
+															}
+														},
+														"required": [
+															"kind",
+															"subscription_id",
+															"status",
+															"current_period_end",
+															"cancel_at_period_end"
+														],
+														"type": "object"
+													},
+													{
+														"additionalProperties": false,
+														"properties": {
+															"kind": {
+																"const": "payment",
+																"type": "string"
+															},
+															"payment_intent_id": {
+																"pattern": "^pi_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+																"type": "string"
+															}
+														},
+														"required": [
+															"kind",
+															"payment_intent_id"
+														],
+														"type": "object"
+													},
+													{
+														"additionalProperties": false,
+														"properties": {
+															"expires_at": {
+																"anyOf": [
+																	{
+																		"maximum": 9007199254740991,
+																		"minimum": -9007199254740991,
+																		"type": "integer"
+																	},
+																	{
+																		"type": "null"
+																	}
+																]
+															},
+															"kind": {
+																"const": "manual",
+																"type": "string"
+															}
+														},
+														"required": [
+															"kind",
+															"expires_at"
+														],
+														"type": "object"
+													}
+												]
+											}
+										},
+										"required": [
+											"id",
+											"granted_at",
+											"properties",
+											"source"
+										],
+										"type": "object"
+									},
+									"type": "array"
+								},
+								"key": {
+									"type": "string"
+								},
+								"limit": {
+									"maximum": 9007199254740991,
+									"minimum": -9007199254740991,
+									"type": "integer"
+								},
+								"name": {
+									"type": "string"
+								},
+								"slug": {
+									"type": "string"
+								},
+								"type": {
+									"const": "LIMIT",
+									"type": "string"
+								}
+							},
+							"required": [
+								"benefit_id",
+								"slug",
+								"name",
+								"grants",
+								"type",
+								"key",
+								"limit"
+							],
+							"type": "object"
+						}
+					]
+				},
+				"type": "array"
+			},
+			"customer_id": {
+				"pattern": "^cus_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+				"type": "string"
+			},
+			"generated_at": {
+				"maximum": 9007199254740991,
+				"minimum": -9007199254740991,
+				"type": "integer"
+			},
+			"limits": {
+				"items": {
+					"additionalProperties": false,
+					"properties": {
+						"key": {
+							"type": "string"
+						},
+						"limit": {
+							"maximum": 9007199254740991,
+							"minimum": -9007199254740991,
+							"type": "integer"
+						},
+						"remaining": {
+							"maximum": 9007199254740991,
+							"minimum": -9007199254740991,
+							"type": "integer"
+						},
+						"source": {
+							"oneOf": [
+								{
+									"additionalProperties": false,
+									"properties": {
+										"benefit_id": {
+											"pattern": "^ben_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+											"type": "string"
+										},
+										"kind": {
+											"const": "benefit",
+											"type": "string"
+										}
+									},
+									"required": [
+										"kind",
+										"benefit_id"
+									],
+									"type": "object"
+								},
+								{
+									"additionalProperties": false,
+									"properties": {
+										"kind": {
+											"const": "override",
+											"type": "string"
+										},
+										"override_id": {
+											"pattern": "^eov_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+											"type": "string"
+										},
+										"subscription_id": {
+											"pattern": "^sub_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+											"type": "string"
+										}
+									},
+									"required": [
+										"kind",
+										"subscription_id",
+										"override_id"
+									],
+									"type": "object"
+								}
+							]
+						},
+						"used": {
+							"maximum": 9007199254740991,
+							"minimum": 0,
+							"type": "integer"
+						}
+					},
+					"required": [
+						"key",
+						"limit",
+						"used",
+						"remaining",
+						"source"
+					],
+					"type": "object"
+				},
+				"type": "array"
+			},
+			"object": {
+				"const": "customer_state",
+				"type": "string"
+			},
+			"usage_limits": {
+				"items": {
+					"additionalProperties": false,
+					"properties": {
+						"blocked": {
+							"type": "boolean"
+						},
+						"limit": {
+							"maximum": 9007199254740991,
+							"minimum": -9007199254740991,
+							"type": "integer"
+						},
+						"meter_id": {
+							"anyOf": [
+								{
+									"pattern": "^mtr_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+									"type": "string"
+								},
+								{
+									"type": "null"
+								}
+							]
+						},
+						"meter_slug": {
+							"type": [
+								"string",
+								"null"
+							]
+						},
+						"period_start": {
+							"maximum": 9007199254740991,
+							"minimum": -9007199254740991,
+							"type": "integer"
+						},
+						"subscription_item_id": {
+							"anyOf": [
+								{
+									"pattern": "^si_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+									"type": "string"
+								},
+								{
+									"type": "null"
+								}
+							]
+						},
+						"usage": {
+							"maximum": 9007199254740991,
+							"minimum": -9007199254740991,
+							"type": "integer"
+						},
+						"usage_alert_id": {
+							"pattern": "^ua_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+							"type": "string"
+						}
+					},
+					"required": [
+						"usage_alert_id",
+						"meter_id",
+						"meter_slug",
+						"subscription_item_id",
+						"limit",
+						"usage",
+						"period_start",
+						"blocked"
+					],
+					"type": "object"
+				},
+				"type": "array"
+			},
+			"version": {
+				"maximum": 9007199254740991,
+				"minimum": -9007199254740991,
+				"type": "integer"
+			}
+		},
+		"required": [
+			"object",
+			"customer_id",
+			"version",
+			"generated_at",
+			"benefits",
+			"limits",
+			"usage_limits"
+		],
+		"type": "object"
+	},
 	"discountCodeBatchResponseSchema": {
 		"additionalProperties": false,
 		"properties": {
@@ -7321,6 +8722,12 @@
 							"maximum": 9007199254740991,
 							"minimum": -9007199254740991,
 							"type": "integer"
+						},
+						"description": {
+							"type": [
+								"string",
+								"null"
+							]
 						},
 						"duration": {
 							"enum": [
@@ -7732,6 +9139,12 @@
 				"maximum": 9007199254740991,
 				"minimum": -9007199254740991,
 				"type": "integer"
+			},
+			"description": {
+				"type": [
+					"string",
+					"null"
+				]
 			},
 			"duration": {
 				"enum": [
@@ -8659,6 +10072,9 @@
 							],
 							"type": "string"
 						},
+						"description": {
+							"type": "string"
+						},
 						"discount_amount": {
 							"maximum": 9007199254740991,
 							"minimum": 0,
@@ -8839,6 +10255,9 @@
 				],
 				"type": "string"
 			},
+			"description": {
+				"type": "string"
+			},
 			"id": {
 				"pattern": "^il_.+$",
 				"type": "string"
@@ -8977,6 +10396,9 @@
 				"enum": [
 					"KES"
 				],
+				"type": "string"
+			},
+			"description": {
 				"type": "string"
 			},
 			"discount_amount": {
@@ -9218,6 +10640,12 @@
 								"null"
 							]
 						},
+						"description": {
+							"type": [
+								"string",
+								"null"
+							]
+						},
 						"discount": {
 							"maximum": 9007199254740991,
 							"minimum": -9007199254740991,
@@ -9314,6 +10742,9 @@
 										"enum": [
 											"KES"
 										],
+										"type": "string"
+									},
+									"description": {
 										"type": "string"
 									},
 									"id": {
@@ -9783,6 +11214,12 @@
 					"null"
 				]
 			},
+			"description": {
+				"type": [
+					"string",
+					"null"
+				]
+			},
 			"discount": {
 				"maximum": 9007199254740991,
 				"minimum": -9007199254740991,
@@ -9879,6 +11316,9 @@
 							"enum": [
 								"KES"
 							],
+							"type": "string"
+						},
+						"description": {
 							"type": "string"
 						},
 						"id": {
@@ -10400,6 +11840,12 @@
 							"const": "KES",
 							"type": "string"
 						},
+						"description": {
+							"type": [
+								"string",
+								"null"
+							]
+						},
 						"direction": {
 							"enum": [
 								"DEBIT",
@@ -10505,6 +11951,12 @@
 			"currency": {
 				"const": "KES",
 				"type": "string"
+			},
+			"description": {
+				"type": [
+					"string",
+					"null"
+				]
 			},
 			"direction": {
 				"enum": [
@@ -11972,6 +13424,12 @@
 							"pattern": "^cus_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
 							"type": "string"
 						},
+						"description": {
+							"type": [
+								"string",
+								"null"
+							]
+						},
 						"id": {
 							"pattern": "^pi_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
 							"type": "string"
@@ -12281,6 +13739,12 @@
 			"customer_id": {
 				"pattern": "^cus_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
 				"type": "string"
+			},
+			"description": {
+				"type": [
+					"string",
+					"null"
+				]
 			},
 			"id": {
 				"pattern": "^pi_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
@@ -12760,6 +14224,9 @@
 									"type": "null"
 								}
 							]
+						},
+						"description": {
+							"type": "string"
 						},
 						"price_id": {
 							"pattern": "^price_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
@@ -13667,6 +15134,12 @@
 							"pattern": "^cus_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
 							"type": "string"
 						},
+						"description": {
+							"type": [
+								"string",
+								"null"
+							]
+						},
 						"failed_at": {
 							"anyOf": [
 								{
@@ -13999,6 +15472,12 @@
 			"customer_id": {
 				"pattern": "^cus_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
 				"type": "string"
+			},
+			"description": {
+				"type": [
+					"string",
+					"null"
+				]
 			},
 			"failed_at": {
 				"anyOf": [
@@ -15027,6 +16506,12 @@
 									"minimum": -9007199254740991,
 									"type": "integer"
 								},
+								"description": {
+									"type": [
+										"string",
+										"null"
+									]
+								},
 								"id": {
 									"pattern": "^ben_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
 									"type": "string"
@@ -15200,6 +16685,12 @@
 						"maximum": 9007199254740991,
 						"minimum": -9007199254740991,
 						"type": "integer"
+					},
+					"description": {
+						"type": [
+							"string",
+							"null"
+						]
 					},
 					"id": {
 						"pattern": "^ben_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
@@ -15642,6 +17133,12 @@
 								{
 									"type": "null"
 								}
+							]
+						},
+						"description": {
+							"type": [
+								"string",
+								"null"
 							]
 						},
 						"dunning": {
@@ -16234,6 +17731,12 @@
 					{
 						"type": "null"
 					}
+				]
+			},
+			"description": {
+				"type": [
+					"string",
+					"null"
 				]
 			},
 			"dunning": {
@@ -17122,6 +18625,12 @@
 							"pattern": "^cus_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
 							"type": "string"
 						},
+						"description": {
+							"type": [
+								"string",
+								"null"
+							]
+						},
 						"failed_at": {
 							"anyOf": [
 								{
@@ -17447,6 +18956,12 @@
 			"customer_id": {
 				"pattern": "^cus_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
 				"type": "string"
+			},
+			"description": {
+				"type": [
+					"string",
+					"null"
+				]
 			},
 			"failed_at": {
 				"anyOf": [
@@ -23119,6 +24634,12 @@
 							"pattern": "^cus_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
 							"type": "string"
 						},
+						"description": {
+							"type": [
+								"string",
+								"null"
+							]
+						},
 						"id": {
 							"pattern": "^txn_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
 							"type": "string"
@@ -23280,6 +24801,12 @@
 			"customer_id": {
 				"pattern": "^cus_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
 				"type": "string"
+			},
+			"description": {
+				"type": [
+					"string",
+					"null"
+				]
 			},
 			"id": {
 				"pattern": "^txn_[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
@@ -24784,6 +26311,12 @@
 					}
 				]
 			},
+			"description": {
+				"type": [
+					"string",
+					"null"
+				]
+			},
 			"disabled_at": {
 				"anyOf": [
 					{
@@ -25012,6 +26545,12 @@
 								}
 							]
 						},
+						"description": {
+							"type": [
+								"string",
+								"null"
+							]
+						},
 						"disabled_at": {
 							"anyOf": [
 								{
@@ -25229,6 +26768,12 @@
 					{
 						"type": "null"
 					}
+				]
+			},
+			"description": {
+				"type": [
+					"string",
+					"null"
 				]
 			},
 			"disabled_at": {
