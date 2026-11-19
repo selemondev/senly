@@ -189,6 +189,21 @@ export const requeueRefundInitiation = async (
 	return enqueueRefundInitiation(queues, data, { jobId });
 };
 
+export const refundReceiptLookupJobId = (
+	refundId: string,
+	lookupAttempt: number,
+) => `refund-init-${refundId}-receipt-${lookupAttempt}`;
+
+export const requeueRefundReceiptLookup = async (
+	queues: InternalQueues,
+	data: RefundInitiationJobData,
+	lookupAttempt: number,
+) => {
+	const jobId = refundReceiptLookupJobId(data.refund_id, lookupAttempt);
+	await releaseJobId(queues.payment, jobId, { replaceDelayed: false });
+	return enqueueRefundInitiation(queues, data, { jobId });
+};
+
 export const refundStatusResultJobId = (
 	providerEventId: string,
 	queryOriginatorConversationId: string,

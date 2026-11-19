@@ -346,6 +346,7 @@ import {
 	enqueuePaymentCallback,
 	enqueueRefundInitiation,
 	enqueueRefundReversalStatusCheck,
+	refundReceiptLookupJobId,
 	enqueueSubscriptionIncompleteExpiry,
 	requeueSubscriptionDunning,
 	requeueSubscriptionResume,
@@ -3483,7 +3484,7 @@ const reverseRefund = async (
 		if (!waiting) return;
 		await enqueueRefundInitiation(context.internalQueues, data, {
 			delay: STK_RECEIPT_RETRY_DELAY_MS,
-			jobId: `refund-init-${refund.id}-receipt-${lookupAttempt}`,
+			jobId: refundReceiptLookupJobId(refund.id, lookupAttempt),
 		});
 		return;
 	}

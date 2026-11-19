@@ -301,6 +301,16 @@ export const refundProcessingAttempt = (refund: {
 	provider_metadata: unknown;
 }) => sendState(refund).processing_attempt ?? 1;
 
+const receiptLookupSchema = z.object({
+	receipt_lookup_attempts: z.number().int().positive().catch(1).default(1),
+});
+
+export const refundReceiptLookupAttempt = (refund: {
+	provider_metadata: unknown;
+}) =>
+	receiptLookupSchema.safeParse(refund.provider_metadata ?? {}).data
+		?.receipt_lookup_attempts ?? 1;
+
 export const nextProcessingAttempt = (refund: RefundResponse) => {
 	const stored = sendState(refund).processing_attempt;
 	if (stored !== undefined) return stored + 1;

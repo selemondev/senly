@@ -74,6 +74,7 @@ import {
 	isReversalRecheckDue,
 	markReversalResultNotReceived,
 	refundProcessingAttempt,
+	refundReceiptLookupAttempt,
 	REFUND_STATUS_STALE_AFTER_MS,
 	requeueStoredReversalResult,
 } from "@/core/payments/refund-reversal-claim";
@@ -171,6 +172,7 @@ import {
 	enqueueC2BConfirmationVerification,
 	enqueueC2BTransactionStatusVerification,
 	requeueRefundInitiation,
+	requeueRefundReceiptLookup,
 	enqueueInvoiceFinalize,
 	enqueueSubscriptionRenewal,
 	enqueueSubscriptionTrialEnd,
@@ -1367,6 +1369,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 						let reenqueued = 0;
 						let unconfirmed = 0;
 						let rechecked = 0;
+						let receiptRequeued = 0;
 						const written = new Set<string>();
 						for (const refund of candidates) {
 							if (!staleIds.has(refund.id)) continue;
@@ -1379,8 +1382,20 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 								);
 								continue;
 							}
-							if (isAwaitingReceipt(refund)) continue;
 							try {
+								if (isAwaitingReceipt(refund)) {
+									await requeueRefundReceiptLookup(
+										queues,
+										{
+											refund_id: refund.id,
+											provider: refund.provider,
+											provider_account_id: DARAJA_PROVIDER_ACCOUNT_ID,
+										},
+										refundReceiptLookupAttempt(refund),
+									);
+									receiptRequeued++;
+									continue;
+								}
 								const claimantId = conflictingRefundId(refund);
 								const claimant = claimantId
 									? await internalAdapter.findRefundById(claimantId)
@@ -1493,6 +1508,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 							reenqueued,
 							unconfirmed,
 							rechecked,
+							receiptRequeued,
 						};
 					}
 					case "pull_recovery_sweep": {
