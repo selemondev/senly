@@ -172,6 +172,57 @@ describe.skipIf(skip !== null)(
 			});
 		});
 
+		test("queues a lost receipt lookup again for a refund that waits for its payment receipt", async () => {
+			const refundId = await staleProcessingRefund({
+				awaiting_receipt: true,
+				receipt_lookup_attempts: 2,
+			});
+
+			const result = await runSweep();
+			const job = await queues.payment.getJob(
+				`refund-init-${refundId}-receipt-2`,
+			);
+
+			expect(result).toMatchObject({ receiptRequeued: 1, reenqueued: 0 });
+			expect(job?.data).toEqual({
+				type: "refund_initiation",
+				data: {
+					refund_id: refundId,
+					provider: PaymentProviders.DARAJA,
+					provider_account_id: expect.any(String),
+				},
+			});
+		});
+
+		test("leaves a waiting receipt lookup that is still queued untouched", async () => {
+			const refundId = await staleProcessingRefund({
+				awaiting_receipt: true,
+				receipt_lookup_attempts: 1,
+			});
+			const jobId = `refund-init-${refundId}-receipt-1`;
+			await queues.payment.add(
+				"refund:initiate:DARAJA",
+				{
+					type: "refund_initiation",
+					data: {
+						refund_id: refundId,
+						provider: PaymentProviders.DARAJA,
+						provider_account_id: "600000",
+					},
+				},
+				{ jobId, delay: 15 * 60_000 },
+			);
+
+			await runSweep();
+
+			expect(await queues.payment.getJobState(jobId)).toBe("delayed");
+			expect(
+				(await queues.payment.getJobs(["waiting", "delayed"])).filter(
+					(job) => job.data?.data?.refund_id === refundId,
+				),
+			).toHaveLength(1);
+		});
+
 		test("never re-queues a refund whose reversal request was recorded", async () => {
 			const refundId = await staleProcessingRefund({
 				reversal_requested_at_ms: Date.now() - 2 * 60 * 60_000,
