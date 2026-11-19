@@ -6,7 +6,7 @@ import {
 	PaymentProviders,
 	RefundStatus,
 } from "@senly/shared";
-import { QueueEvents } from "bullmq";
+import { QueueEvents, Worker } from "bullmq";
 import {
 	afterAll,
 	afterEach,
@@ -221,6 +221,54 @@ describe.skipIf(skip !== null)(
 					(job) => job.data?.data?.refund_id === refundId,
 				),
 			).toHaveLength(1);
+		});
+
+		test("replaces a receipt lookup that failed during an outage", async () => {
+			const refundId = await staleProcessingRefund({
+				awaiting_receipt: true,
+				receipt_lookup_attempts: 1,
+			});
+			const jobId = `refund-init-${refundId}-receipt-1`;
+			await queues.payment.drain(true);
+			await queues.payment.add(
+				"refund:initiate:DARAJA",
+				{
+					type: "refund_initiation",
+					data: {
+						refund_id: refundId,
+						provider: PaymentProviders.DARAJA,
+						provider_account_id: "600000",
+					},
+				},
+				{ jobId, attempts: 1 },
+			);
+			const outage = new Worker(queues.payment.name, undefined, {
+				connection: redis.connection,
+				prefix: queues.payment.opts.prefix,
+			});
+			try {
+				const token = randomUUID();
+				const claimed = await outage.getNextJob(token);
+				await claimed!.moveToFailed(new Error("database down"), token, false);
+			} finally {
+				await outage.close();
+			}
+			const failed = await queues.payment.getJob(jobId);
+
+			const result = await runSweep();
+			const replaced = await queues.payment.getJob(jobId);
+
+			expect({
+				before: failed?.failedReason,
+				swept: result,
+				after: replaced?.failedReason ?? null,
+				newer: (replaced?.timestamp ?? 0) > (failed?.timestamp ?? 0),
+			}).toEqual({
+				before: "database down",
+				swept: expect.objectContaining({ receiptRequeued: 1 }),
+				after: null,
+				newer: true,
+			});
 		});
 
 		test("never re-queues a refund whose reversal request was recorded", async () => {

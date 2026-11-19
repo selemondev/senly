@@ -1384,16 +1384,19 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 							}
 							try {
 								if (isAwaitingReceipt(refund)) {
-									await requeueRefundReceiptLookup(
-										queues,
-										{
-											refund_id: refund.id,
-											provider: refund.provider,
-											provider_account_id: DARAJA_PROVIDER_ACCOUNT_ID,
-										},
-										refundReceiptLookupAttempt(refund),
-									);
-									receiptRequeued++;
+									const fresh = await internalAdapter.findRefundById(refund.id);
+									if (fresh && isAwaitingReceipt(fresh)) {
+										await requeueRefundReceiptLookup(
+											queues,
+											{
+												refund_id: fresh.id,
+												provider: fresh.provider,
+												provider_account_id: DARAJA_PROVIDER_ACCOUNT_ID,
+											},
+											refundReceiptLookupAttempt(fresh),
+										);
+										receiptRequeued++;
+									}
 									continue;
 								}
 								const claimantId = conflictingRefundId(refund);
