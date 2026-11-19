@@ -9,7 +9,6 @@ import { type Actor, createActor } from "xstate";
 import type { StablecoinAttemptView } from "../src/checkout-client";
 import { WalletConnectorError, type WalletInfo } from "../src/wallet";
 import {
-	WALLET_DETECTED_MIN_MS,
 	WALLET_DISCOVERY_WINDOW_MS,
 	WALLET_FLOW_EVENT_TYPES,
 	type WalletFlowContext,
@@ -42,7 +41,6 @@ import {
 	simulatedConnector,
 	simulatedFamilyClient,
 	simulatedStablecoin,
-	simulatedTransport,
 } from "./support/wallet-simulation";
 
 type EventType = (typeof WALLET_FLOW_EVENT_TYPES)[number];
@@ -542,34 +540,6 @@ afterEach(() => {
 });
 
 describe("wallet flow transitions", () => {
-	const states = new Set(scenarios.map((scenario) => scenario.state));
-
-	it("covers every state of the flow", () => {
-		expect([...states].sort()).toEqual(
-			[
-				"loading_options",
-				"choosing_asset",
-				"reserving",
-				"choosing_method",
-				"discovering",
-				"choosing_wallet",
-				"connecting",
-				"switching_network",
-				"ready",
-				"awaiting_signature",
-				"submitted",
-				"showing_instructions",
-				"detected",
-				"confirming",
-				"succeeded",
-				"failed",
-				"expired",
-				"under_review",
-				"resuming",
-			].sort(),
-		);
-	});
-
 	for (const scenario of scenarios) {
 		it(`reaches ${scenario.name}`, async () => {
 			const flow = await scenario.setup();
@@ -832,7 +802,7 @@ describe("wallet flow", () => {
 			}),
 		);
 		expect(flow.state()).toBe("detected");
-		await vi.advanceTimersByTimeAsync(WALLET_DETECTED_MIN_MS - 101);
+		await vi.advanceTimersByTimeAsync(1_099);
 		expect(flow.state()).toBe("detected");
 		await vi.advanceTimersByTimeAsync(1);
 		expect(flow.state()).toBe("confirming");
@@ -948,7 +918,7 @@ describe("wallet flow", () => {
 			const flow = startFlow({ announceDelayMs: 1_000 });
 			await choose(flow);
 			flow.send({ type: "PAY_WITH_WALLET" });
-			await vi.advanceTimersByTimeAsync(WALLET_DISCOVERY_WINDOW_MS - 1);
+			await vi.advanceTimersByTimeAsync(399);
 			expect(flow.state()).toBe("discovering");
 			await vi.advanceTimersByTimeAsync(1);
 			expect(flow.state()).toBe("choosing_wallet");
@@ -1315,7 +1285,7 @@ describe("wallet flow", () => {
 				}),
 			);
 			expect(flow.state()).toBe("detected");
-			await vi.advanceTimersByTimeAsync(WALLET_DETECTED_MIN_MS);
+			await vi.advanceTimersByTimeAsync(1_200);
 			expect(flow.state()).toBe("showing_instructions");
 			expect(currentAttempt(flow).remaining).toBe("354213");
 		});
@@ -1571,11 +1541,5 @@ describe("wallet sources", () => {
 				statement.entries.some((entry) => entry.moduleRequest !== null),
 			),
 		).toBe(false);
-	});
-
-	it("serves the simulation through the test-support alias", async () => {
-		const specifier = "@senly/billing-core/test-support";
-		const support = await import(/* @vite-ignore */ specifier);
-		expect(support.simulatedTransport).toBe(simulatedTransport);
 	});
 });

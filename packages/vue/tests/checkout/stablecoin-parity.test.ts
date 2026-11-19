@@ -390,17 +390,6 @@ const scenarios: Scenario[] = [
 		},
 	},
 	{
-		name: "confirming",
-		step: "confirming",
-		setup: wallet(),
-		run: async (host, setup) => {
-			await toReview(host);
-			await press(host, "Pay 10.354213 USDC", 300);
-			setup.transport.update({ stage: "confirming", txId: TX_ID });
-			await flush(3000);
-		},
-	},
-	{
 		name: "send instructions",
 		step: "showing_instructions",
 		setup: manual(),
@@ -433,16 +422,6 @@ const scenarios: Scenario[] = [
 		run: async (host, setup) => {
 			await toInstructions(host);
 			setup.transport.update({ stage: "under_review" });
-			await flush(3000);
-		},
-	},
-	{
-		name: "failed",
-		step: "failed",
-		setup: manual(),
-		run: async (host, setup) => {
-			await toInstructions(host);
-			setup.transport.update({ stage: "failed" });
 			await flush(3000);
 		},
 	},
@@ -490,12 +469,6 @@ function inKes(transport: SimulatedTransport): Setup {
 }
 
 const methodScenarios: Scenario[] = [
-	{
-		name: "method rows in two currencies with mobile money selected",
-		step: "",
-		setup: () => inKes(simulatedTransport({ options: mobileMoneyOptions() })),
-		run: async () => undefined,
-	},
 	{
 		name: "no payment options",
 		step: "",

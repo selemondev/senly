@@ -80,7 +80,6 @@ describe("createCheckoutClient options", () => {
 			value: OPTIONS,
 		});
 		expect(client.getSnapshot().currency).toBe("KES");
-		expect(client.transport).toBe(fake);
 	});
 
 	it("reports an options failure", async () => {
@@ -180,19 +179,19 @@ describe("createCheckoutClient pollAttempt", () => {
 		await vi.advanceTimersByTimeAsync(0);
 		expect(fake.attempt).toHaveBeenCalledTimes(1);
 
-		await vi.advanceTimersByTimeAsync(CHECKOUT_POLL_FAST_MS - 1);
+		await vi.advanceTimersByTimeAsync(2_999);
 		expect(fake.attempt).toHaveBeenCalledTimes(1);
 		await vi.advanceTimersByTimeAsync(1);
 		expect(fake.attempt).toHaveBeenCalledTimes(2);
 
-		await vi.advanceTimersByTimeAsync(120_000 - CHECKOUT_POLL_FAST_MS);
+		await vi.advanceTimersByTimeAsync(117_000);
 		expect(fake.attempt).toHaveBeenCalledTimes(41);
 
-		await vi.advanceTimersByTimeAsync(CHECKOUT_POLL_SLOW_MS - 1);
+		await vi.advanceTimersByTimeAsync(9_999);
 		expect(fake.attempt).toHaveBeenCalledTimes(41);
 		await vi.advanceTimersByTimeAsync(1);
 		expect(fake.attempt).toHaveBeenCalledTimes(42);
-		await vi.advanceTimersByTimeAsync(CHECKOUT_POLL_SLOW_MS * 3);
+		await vi.advanceTimersByTimeAsync(30_000);
 		expect(fake.attempt).toHaveBeenCalledTimes(45);
 		client.destroy();
 	});

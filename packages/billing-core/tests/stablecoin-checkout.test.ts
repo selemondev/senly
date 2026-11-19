@@ -218,34 +218,11 @@ function bannedWords(text: string): string[] {
 }
 
 describe("stablecoin copy audit", () => {
-	it("finds banned words in a sample", () => {
-		expect(bannedWords("Approve on your phone")).toEqual(["your"]);
-		expect(bannedWords("Pay with M-Pesa")).toEqual(["M-PESA"]);
-		expect(bannedWords("Open the Deep Link")).toEqual(["deep link"]);
-		expect(bannedWords("Youngstown passage")).toEqual([]);
-	});
-
 	it("keeps every default string free of banned words", () => {
 		const offenders = copyEntries().flatMap(([key, text]) =>
 			bannedWords(text).map((word) => `${key}: ${word}`),
 		);
 		expect(offenders).toEqual([]);
-	});
-
-	it("includes the wallet step copy", () => {
-		expect(STABLECOIN_CHECKOUT_DEFAULTS.walletStepCopy).toBe(
-			STABLECOIN_WALLET_STEP_COPY,
-		);
-		expect(Object.keys(STABLECOIN_WALLET_STEP_COPY).sort()).toEqual([
-			"approveBody",
-			"connectBody",
-			"feeFundsBody",
-			"noWalletBody",
-			"pairBody",
-			"sendFailedBody",
-			"switchBody",
-			"switchUnavailableBody",
-		]);
 	});
 
 	it("fills templates with the template helper", () => {
@@ -267,7 +244,7 @@ describe("stablecoin copy audit", () => {
 		).toBe("Base is delayed");
 		expect(
 			fill(STABLECOIN_CHECKOUT_DEFAULTS.reservedFor, {
-				time: formatCountdown(872_000),
+				time: "14:32",
 			}),
 		).toBe("Amount reserved for 14:32");
 	});

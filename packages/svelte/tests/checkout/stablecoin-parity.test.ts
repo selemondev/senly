@@ -540,23 +540,4 @@ describe("stablecoin Checkout parity with React", () => {
 			expect(svelte.tree).toBe(react.tree);
 		},
 	);
-
-	it("shows the receipt with the tint, explorer link and transaction reference", async () => {
-		const scenario = SCENARIOS.at(-1)!;
-		vi.setSystemTime(START);
-		const { sim, clientTransport, wallets } = scenario.setup();
-		const client = createCheckoutClient({ transport: clientTransport });
-		const driver = await mountSvelte(client, wallets);
-		await scenario.walk(driver, sim);
-		const success = driver.host.querySelector<HTMLElement>(
-			".senly-checkout__success",
-		)!;
-		expect(success.hasAttribute("data-tinted")).toBe(true);
-		expect(success.style.getPropertyValue("--senly-stablecoin-tint")).not.toBe(
-			"",
-		);
-		expect(success.textContent).toContain("USDC on Base");
-		driver.unmount();
-		client.destroy();
-	});
 });

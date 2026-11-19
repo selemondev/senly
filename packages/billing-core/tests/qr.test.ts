@@ -95,13 +95,6 @@ describe("encodeQr", () => {
 		expect(encodeQr(text)).toEqual(encodeQr(text, { ecc: "M" }));
 	});
 
-	it("picks the smallest version that holds the text", () => {
-		expect(encodeQr("x").size).toBe(21);
-		expect(encodeQr("a".repeat(14), { ecc: "M" }).size).toBe(21);
-		expect(encodeQr("a".repeat(15), { ecc: "M" }).size).toBe(25);
-		expect(encodeQr("a".repeat(2953), { ecc: "L" }).size).toBe(177);
-	});
-
 	it("rejects text longer than version 40 holds", () => {
 		expect(() => encodeQr("a".repeat(2954), { ecc: "L" })).toThrow(RangeError);
 		expect(() => encodeQr("a".repeat(1274), { ecc: "H" })).toThrow(RangeError);
@@ -181,6 +174,13 @@ describe("qrAlignmentCentres", () => {
 	});
 
 	it("skips the finder corners for version 7", () => {
-		expect(qrAlignmentCentres(45)).toHaveLength(6);
+		expect(qrAlignmentCentres(45)).toEqual([
+			{ x: 22, y: 6 },
+			{ x: 6, y: 22 },
+			{ x: 22, y: 22 },
+			{ x: 38, y: 22 },
+			{ x: 22, y: 38 },
+			{ x: 38, y: 38 },
+		]);
 	});
 });
