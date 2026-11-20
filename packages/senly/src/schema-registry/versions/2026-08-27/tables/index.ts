@@ -43,6 +43,7 @@ import { limitUsageChangeSchema } from "./limit-usage-changes";
 import { limitUsageCounterSchema } from "./limit-usage-counters";
 import { meterUsageRollupSchema } from "./meter-usage-rollups";
 import { meterSchema } from "./meters";
+import { paymentAttemptSchema } from "./payment-attempts";
 import { paymentIntentSchema } from "./payment-intents";
 import { paymentLinkSchema } from "./payment-links";
 import { paymentMethodSchema } from "./payment-methods";
@@ -115,6 +116,7 @@ export { limitUsageChangeSchema } from "./limit-usage-changes";
 export { limitUsageCounterSchema } from "./limit-usage-counters";
 export { meterSchema } from "./meters";
 export { meterUsageRollupSchema } from "./meter-usage-rollups";
+export { paymentAttemptSchema } from "./payment-attempts";
 export { paymentIntentSchema } from "./payment-intents";
 export { paymentMethodSchema } from "./payment-methods";
 export { paymentReceiptSchema } from "./payment-receipts";
@@ -173,6 +175,7 @@ export const tables_2026_08_27 = {
 	checkoutSessionLineItemSchema: checkoutSessionLineItemSchema,
 	sessionEventSchema: sessionEventSchema,
 	paymentIntentSchema: paymentIntentSchema,
+	paymentAttemptSchema: paymentAttemptSchema,
 	transactionSchema: transactionSchema,
 	paymentReceiptSchema: paymentReceiptSchema,
 	providerEventRecordSchema: providerEventRecordSchema,

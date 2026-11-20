@@ -366,6 +366,85 @@ export interface PaymentReceiptRecord {
 	updated_at: number;
 }
 
+export type PaymentAttemptFlow =
+	| "PUSH_PROMPT"
+	| "PAYER_TRANSFER"
+	| "UNSOLICITED";
+
+export type PaymentAttemptStatus =
+	| "STARTED"
+	| "PENDING"
+	| "OUTCOME_UNKNOWN"
+	| "SUCCEEDED"
+	| "SUCCEEDED_LATE"
+	| "FAILED"
+	| "SUPERSEDED";
+
+export interface PaymentAttemptRecord {
+	id: string;
+	payment_intent_id: string;
+	provider: string;
+	network: string;
+	account: string;
+	flow: PaymentAttemptFlow;
+	status: PaymentAttemptStatus;
+	reference: string | null;
+	provider_reference: string | null;
+	link_reference: string | null;
+	payer_type: string | null;
+	payer_identifier: string | null;
+	payer_hash: string | null;
+	amount: number;
+	currency: string;
+	asset_id: string;
+	asset_symbol: string;
+	asset_decimals: number;
+	asset_unit: string;
+	asset_amount: bigint;
+	asset_offset: bigint;
+	asset_amount_received: bigint;
+	next_action: unknown;
+	last_error: unknown;
+	raw: unknown;
+	receipt_id: string | null;
+	hint_reference: string | null;
+	hint_checked_at: Date | null;
+	dunning_attempt: number | null;
+	sent_at: Date | null;
+	checked_at: Date | null;
+	reconciliation_required_at: Date | null;
+	expires_at: Date | null;
+	watch_until: Date | null;
+	next_check_at: Date | null;
+	created_at: Date;
+	updated_at: Date;
+}
+
+type PaymentAttemptRequiredField =
+	| "payment_intent_id"
+	| "provider"
+	| "network"
+	| "account"
+	| "flow"
+	| "amount"
+	| "currency"
+	| "asset_id"
+	| "asset_symbol"
+	| "asset_decimals"
+	| "asset_unit"
+	| "asset_amount";
+
+export type PaymentAttemptInsert = Pick<
+	PaymentAttemptRecord,
+	PaymentAttemptRequiredField
+> &
+	Partial<
+		Omit<
+			PaymentAttemptRecord,
+			PaymentAttemptRequiredField | "id" | "created_at" | "updated_at"
+		>
+	>;
+
 export type ProviderCallbackInsert = {
 	route: string;
 	kind: ProviderCallbackKind;
@@ -2133,6 +2212,17 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		provider: Providers,
 		provider_transaction_id: string,
 	): Promise<PaymentReceiptRecord | null>;
+	createPaymentAttempt(
+		data: PaymentAttemptInsert,
+	): Promise<PaymentAttemptRecord>;
+	findPaymentAttempt(attempt_id: string): Promise<PaymentAttemptRecord | null>;
+	findPaymentAttemptByProviderReference(
+		provider: string,
+		provider_reference: string,
+	): Promise<PaymentAttemptRecord | null>;
+	listPaymentAttemptsForIntent(
+		payment_intent_id: string,
+	): Promise<PaymentAttemptRecord[]>;
 	updatePaymentReceipt(
 		receipt_id: string,
 		data: {

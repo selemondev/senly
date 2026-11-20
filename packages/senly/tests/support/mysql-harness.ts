@@ -34,7 +34,9 @@ export interface MySQLHarness {
 	teardown(): Promise<void>;
 }
 
-export const createMySQLHarness = async (): Promise<MySQLHarness> => {
+export const createMySQLHarness = async (
+	image: string = MYSQL_IMAGE,
+): Promise<MySQLHarness> => {
 	if (!isDockerAvailable()) {
 		throw new Error("Docker is not available; cannot start a test database.");
 	}
@@ -47,7 +49,7 @@ export const createMySQLHarness = async (): Promise<MySQLHarness> => {
 		remove: removeContainer,
 	} = startTestContainer({
 		prefix: "senly-test-mysql",
-		image: MYSQL_IMAGE,
+		image,
 		containerPort: 3306,
 		env: { MYSQL_ROOT_PASSWORD: password, MYSQL_DATABASE: database },
 	});
