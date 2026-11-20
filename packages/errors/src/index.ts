@@ -731,6 +731,22 @@ export class OptionalPackageMissingError extends SenlyError {
 	}
 }
 
+/** The only error a payment provider adapter may throw: the call could not run. */
+export class ProviderUnavailableError extends SenlyError {
+	readonly code = "PROVIDER_UNAVAILABLE";
+	readonly source: number | null;
+	readonly retryAfterMs: number | null;
+
+	constructor(
+		options: { source?: number | null; retryAfterMs?: number | null } = {},
+	) {
+		super("The payment provider could not be reached.");
+		this.name = "ProviderUnavailableError";
+		this.source = options.source ?? null;
+		this.retryAfterMs = options.retryAfterMs ?? null;
+	}
+}
+
 export class WebhookVerificationError extends Error {
 	constructor(
 		message: string,

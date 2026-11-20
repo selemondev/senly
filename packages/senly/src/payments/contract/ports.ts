@@ -1,0 +1,284 @@
+import type { ErrorDefinition } from "@senly/errors/types";
+
+import type {
+	ProviderFact,
+	ProviderResult,
+	StartResult,
+	StoredFacts,
+	StreamPosition,
+	TransferFact,
+} from "./facts";
+import type { ProviderDescription } from "./network";
+
+type DistributiveOmit<T, K extends PropertyKey> = T extends unknown
+	? Omit<T, K>
+	: never;
+
+export type NextAction =
+	| { type: "approve_on_phone"; expiresAt: Date }
+	| {
+			type: "pay_with_reference";
+			network: string;
+			account: string;
+			reference: string;
+			expiresAt: Date;
+	  }
+	| {
+			type: "send_transfer";
+			network: string;
+			assetId: string;
+			recipient: string;
+			amount: bigint;
+			paymentUri: string | null;
+			reference: string | null;
+			expiresAt: Date;
+	  };
+
+export type NextActionBody = DistributiveOmit<NextAction, "expiresAt">;
+
+export interface PrepareInput {
+	reference: string;
+	network: string;
+	assetId: string;
+	payer: string | null;
+	expectedAmount: bigint;
+	offset: bigint;
+	entropy: Uint8Array;
+}
+
+export type PrepareResult =
+	| {
+			kind: "prepared";
+			amount: bigint;
+			account: string;
+			matchKeys: readonly string[];
+			nextAction: NextActionBody;
+	  }
+	| { kind: "refused"; code: string };
+
+export interface SendInput {
+	reference: string;
+	network: string;
+	assetId: string;
+	payer: string;
+	amount: bigint;
+	now: Date;
+}
+
+export type SendResult = StartResult<{
+	kind: "started";
+	providerReference: string;
+}>;
+
+export interface QueryInput {
+	reference: string;
+	network: string;
+	providerReference: string | null;
+	events: readonly StoredFacts[];
+	now: Date;
+}
+
+export interface LookupInput {
+	network: string;
+	transaction: string;
+	purpose: "hint" | "settle" | "refund" | "recheck";
+	prior: { source: number; blockId: string } | null;
+	events: readonly StoredFacts[];
+	now: Date;
+}
+
+export type LookupResult =
+	| { status: "final"; transfers: readonly TransferFact[] }
+	| {
+			status: "pending";
+			transfers: readonly (TransferFact & { trust: "seen" })[];
+	  }
+	| { status: "failed"; providerCode: string }
+	| { status: "not_found" };
+
+export interface CollectPort {
+	normalizePayer(network: string, value: string): string | null;
+	prepare(input: PrepareInput): PrepareResult;
+	send?(input: SendInput, signal: AbortSignal): Promise<SendResult>;
+	query?(input: QueryInput, signal: AbortSignal): Promise<ProviderResult>;
+	lookup(input: LookupInput, signal: AbortSignal): Promise<LookupResult>;
+}
+
+export interface InboundRequest {
+	route: string;
+	method: "GET" | "POST";
+	sourceIp: string | null;
+	headers: Readonly<Record<string, string>>;
+	query: Readonly<Record<string, string>>;
+	body: Uint8Array;
+}
+
+export interface InboundResponse {
+	status: number;
+	headers: Readonly<Record<string, string>>;
+	body: string;
+}
+
+export interface InboundHandled {
+	eventId: string | null;
+	providerCode: string | null;
+	facts: readonly ProviderFact[];
+	redactedBody: unknown;
+	response?: InboundResponse;
+}
+
+export interface InboundPort {
+	routes: readonly { name: string; method: "GET" | "POST"; path: string }[];
+	verify(
+		request: InboundRequest,
+		signal: AbortSignal,
+	): Promise<"trusted" | "untrusted">;
+	handle(request: InboundRequest, signal: AbortSignal): Promise<InboundHandled>;
+}
+
+export interface ObserveStream {
+	id: string;
+	network: string;
+	activeEveryMs: number;
+	idleEveryMs: number;
+	historyMs: number | null;
+}
+
+export interface StreamHead {
+	position: StreamPosition;
+	headTime: Date;
+	latestTime: Date | null;
+}
+
+export interface ScanInput {
+	stream: string;
+	after: StreamPosition;
+	upTo: StreamPosition;
+	now: Date;
+	pending: readonly { receipt: string }[];
+}
+
+export interface ScanResult {
+	facts: readonly ProviderFact[];
+	dropped: readonly string[];
+	next: StreamPosition;
+	nextTime: Date | null;
+}
+
+export interface ObservePort {
+	streams(): readonly ObserveStream[];
+	head(stream: string, now: Date, signal: AbortSignal): Promise<StreamHead>;
+	scan(input: ScanInput, signal: AbortSignal): Promise<ScanResult>;
+}
+
+export interface RefundStartInput {
+	reference: string;
+	network: string;
+	receipt: string;
+	assetId: string;
+	amount: bigint;
+	payer: string | null;
+}
+
+export type RefundStartResult = StartResult<{
+	kind: "started";
+	providerRefundReference: string | null;
+}>;
+
+export interface RefundQueryInput {
+	reference: string;
+	network: string;
+	providerRefundReference: string | null;
+	events: readonly StoredFacts[];
+}
+
+export interface RefundPort {
+	start(
+		input: RefundStartInput,
+		signal: AbortSignal,
+	): Promise<RefundStartResult>;
+	query(input: RefundQueryInput, signal: AbortSignal): Promise<ProviderResult>;
+}
+
+export interface PayoutStartInput {
+	reference: string;
+	network: string;
+	assetId: string;
+	amount: bigint;
+	recipient: string;
+}
+
+export type PayoutStartResult = StartResult<{
+	kind: "started";
+	providerPayoutReference: string | null;
+}>;
+
+export interface PayoutQueryInput {
+	reference: string;
+	network: string;
+	providerPayoutReference: string | null;
+	events: readonly StoredFacts[];
+}
+
+export interface PayoutPort {
+	start(
+		input: PayoutStartInput,
+		signal: AbortSignal,
+	): Promise<PayoutStartResult>;
+	query(input: PayoutQueryInput, signal: AbortSignal): Promise<ProviderResult>;
+}
+
+export interface BalanceRequestInput {
+	reference: string;
+	network: string;
+	purpose: "collect" | "payout";
+}
+
+export type BalanceRequestResult = StartResult<{ kind: "started" }>;
+
+export interface BalancePort {
+	accounts(
+		network: string,
+	): readonly { account: string; purpose: "collect" | "payout" }[];
+	request(
+		input: BalanceRequestInput,
+		signal: AbortSignal,
+	): Promise<BalanceRequestResult>;
+}
+
+export interface ProviderErrors {
+	map(
+		providerCode: string,
+		context: "collect" | "refund" | "payout" | "balance",
+	): string;
+	definitions?: Record<string, ErrorDefinition>;
+	wording?: Readonly<
+		Record<string, { action?: string; agentInstruction?: string }>
+	>;
+}
+
+export interface DoctorResult {
+	id: string;
+	status: "pass" | "warn" | "fail";
+	code: string | null;
+}
+
+export interface NetworkCheck {
+	outcome: "passed" | "failed" | "inconclusive";
+	code: string | null;
+	results: readonly DoctorResult[];
+	latestTime: Date | null;
+}
+
+export interface PaymentProviderAdapter<Id extends string = string> {
+	id: Id;
+	describe(): ProviderDescription;
+	collect?: CollectPort;
+	inbound?: InboundPort;
+	observe?: ObservePort;
+	refund?: RefundPort;
+	payout?: PayoutPort;
+	balance?: BalancePort;
+	errors: ProviderErrors;
+	check(input: { network: string }, signal: AbortSignal): Promise<NetworkCheck>;
+}
