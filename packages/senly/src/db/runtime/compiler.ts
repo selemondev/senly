@@ -7,7 +7,12 @@ import { uuidv7 } from "uuidv7";
 
 import { realClock } from "@/core/context/clock";
 
-import { mysqlStringDecimal, pgStringNumeric } from "./decimal";
+import {
+	DECIMAL_COLUMN_SOURCE,
+	decimalDataType,
+	mysqlStringDecimal,
+	pgStringNumeric,
+} from "./decimal";
 import type {
 	ColumnIR,
 	JsonDefault,
@@ -371,9 +376,19 @@ const literalCode = (value: PortableDefault | JsonDefault): string => {
 
 const columnTypeCode = (
 	dialect: Dialect,
+	tableName: string,
 	col: ColumnIR,
 ): { fn: string; code: string } => {
 	const n = JSON.stringify(col.name);
+	const decimal = () => ({
+		fn: "customType",
+		code: `senlyDecimal(${JSON.stringify(tableName)}, ${n}, ${JSON.stringify(
+			decimalDataType(dialect, {
+				precision: requireNumber(col.precision, col, "precision"),
+				scale: requireNumber(col.scale, col, "scale"),
+			}),
+		)})`,
+	});
 	if (col.array && dialect === "mysql")
 		return { fn: "json", code: `json(${n})` };
 	const pgMap: Record<string, () => { fn: string; code: string }> = {
@@ -392,10 +407,7 @@ const columnTypeCode = (
 			col.autoIncrement
 				? { fn: "bigserial", code: `bigserial(${n}, { mode: "number" })` }
 				: { fn: "bigint", code: `bigint(${n}, { mode: "number" })` },
-		decimal: () => ({
-			fn: "numeric",
-			code: `numeric(${n}, { precision: ${col.precision}, scale: ${col.scale} })`,
-		}),
+		decimal,
 		float: () => ({ fn: "real", code: `real(${n})` }),
 		timestamp: () => ({
 			fn: "timestamp",
@@ -422,10 +434,7 @@ const columnTypeCode = (
 		boolean: () => ({ fn: "boolean", code: `boolean(${n})` }),
 		integer: () => ({ fn: "int", code: `int(${n})` }),
 		bigint: () => ({ fn: "bigint", code: `bigint(${n}, { mode: "number" })` }),
-		decimal: () => ({
-			fn: "decimal",
-			code: `decimal(${n}, { precision: ${col.precision}, scale: ${col.scale} })`,
-		}),
+		decimal,
 		float: () => ({ fn: "float", code: `float(${n})` }),
 		timestamp: () => ({
 			fn: "datetime",
@@ -463,11 +472,12 @@ const referenceActionsCode = (col: ColumnIR): string => {
 
 const columnCode = (
 	dialect: Dialect,
+	tableName: string,
 	col: ColumnIR,
 	exportNames: Map<string, string>,
 	propsByTable: Map<string, Map<string, string>>,
 ): string => {
-	const { code } = columnTypeCode(dialect, col);
+	const { code } = columnTypeCode(dialect, tableName, col);
 	const modifiers: string[] = [];
 	if (col.array && dialect === "postgres") modifiers.push("array()");
 	if (col.primaryKey) modifiers.push("primaryKey()");
@@ -556,7 +566,7 @@ const importNames = (
 	let usesUuidv7 = false;
 	for (const table of Object.values(ir.tables)) {
 		for (const col of table.columns) {
-			core.add(columnTypeCode(dialect, col).fn);
+			core.add(columnTypeCode(dialect, table.tableName, col).fn);
 			if (col.type === "enum" || col.checks.length > 0) {
 				core.add("check");
 				orm.add("sql");
@@ -620,7 +630,7 @@ export const generateDrizzleSchemaSource = (
 		const columnLines = table.columns
 			.map(
 				(col) =>
-					`  ${requiredMapValue(props, col.name)}: ${columnCode(dialect, col, exportNames, propsByTable)},`,
+					`  ${requiredMapValue(props, col.name)}: ${columnCode(dialect, table.tableName, col, exportNames, propsByTable)},`,
 			)
 			.join("\n");
 		const extras = tableExtrasCode(dialect, table, propsByTable);
@@ -631,7 +641,11 @@ export const generateDrizzleSchemaSource = (
 		return `export const ${exportName} = ${factory}(${JSON.stringify(table.tableName)}, {\n${columnLines}\n}, (table) => [\n  ${extras.join(",\n  ")},\n])`;
 	});
 
-	const blocks = [`${ormLine}${uuidv7Line}${coreLine}`, ...tableBlocks];
+	const blocks = [
+		`${ormLine}${uuidv7Line}${coreLine}`,
+		...(core.includes("customType") ? [DECIMAL_COLUMN_SOURCE] : []),
+		...tableBlocks,
+	];
 	if (relationsSource) blocks.push(relationsSource);
 	return `${blocks.join("\n\n")}\n`;
 };

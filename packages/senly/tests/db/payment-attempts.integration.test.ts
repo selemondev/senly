@@ -1,3 +1,7 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+
 import { generateSQL, generateTriggers } from "@senly/schema/engine";
 import type { RowDataPacket } from "mysql2/promise";
 import { createPool } from "mysql2/promise";
@@ -9,7 +13,12 @@ import { drizzleAdapter } from "@/core/db/adapters/drizzle-adapter/adapter";
 import { createInternalAdapter } from "@/core/db/adapters/internal-adapter";
 import { paymentAttemptRecord } from "@/core/db/adapters/internal/payment-attempts";
 import type { DatabaseRuntime, MySqlPool } from "@/core/db/runtime";
-import { createMySqlRuntime, createPostgresRuntime } from "@/core/db/runtime";
+import {
+	createMySqlRuntime,
+	createPostgresRuntime,
+	generateDrizzleSchemaSource,
+} from "@/core/db/runtime";
+import { toDrizzleIR } from "@/core/db/runtime/drizzle-ir";
 import { senlySchema } from "@/core/db/schema";
 import type {
 	InternalAdapter,
@@ -292,15 +301,15 @@ describe.skipIf(pgUnavailableReason() !== null)(
 			);
 		});
 
-		it("refuses to read an asset amount a NUMERIC type parser turned into a number", async () => {
-			const created = await internal.createPaymentAttempt(
+		const expectNumericParserRefusal = async (adapter: InternalAdapter) => {
+			const created = await adapter.createPaymentAttempt(
 				attemptInsert(await createIntent()),
 			);
 			const original = pgTypes.getTypeParser(PG_NUMERIC_OID, "text");
 			pgTypes.setTypeParser(PG_NUMERIC_OID, Number.parseFloat);
 			try {
 				await expect(
-					internal.findPaymentAttempt(created.id),
+					adapter.findPaymentAttempt(created.id),
 				).rejects.toMatchObject({
 					code: "DECIMAL_NOT_STRING",
 					message: expect.stringContaining(
@@ -310,9 +319,33 @@ describe.skipIf(pgUnavailableReason() !== null)(
 			} finally {
 				pgTypes.setTypeParser(PG_NUMERIC_OID, original);
 			}
-			expect(
-				(await internal.findPaymentAttempt(created.id))?.asset_amount,
-			).toBe(150_000n);
+			expect((await adapter.findPaymentAttempt(created.id))?.asset_amount).toBe(
+				150_000n,
+			);
+		};
+
+		it("refuses to read an asset amount a NUMERIC type parser turned into a number", async () => {
+			await expectNumericParserRefusal(internal);
+		});
+
+		it("refuses the same read through the generated Drizzle schema source", async () => {
+			const source = generateDrizzleSchemaSource(
+				"pg",
+				toDrizzleIR(senlySchema, { dialect: "postgres" }),
+			);
+			const directory = mkdtempSync(
+				join(fileURLToPath(new URL(".", import.meta.url)), ".generated-"),
+			);
+			try {
+				const file = join(directory, "schema.ts");
+				writeFileSync(file, source);
+				const schema: Record<string, unknown> = await import(file);
+				await expectNumericParserRefusal(
+					internalAdapterFor(await createPostgresRuntime(db.pool, { schema })),
+				);
+			} finally {
+				rmSync(directory, { recursive: true, force: true });
+			}
 		});
 
 		it("keeps every key column at its full length and still enforces each unique key", async () => {
