@@ -437,11 +437,12 @@ export const payCustomerPortalInvoice = (rateLimiter: RateLimiters) =>
 							content: inline(customerPortalPaymentAttemptResponseSchema),
 						},
 						"400": errorResponse(
-							"No usable phone number, or the invoice has nothing due",
+							"No usable phone number, the invoice has nothing due, or M-PESA is inactive on this server",
 							[
 								"PHONE_NUMBER_REQUIRED",
 								"INVALID_PHONE_NUMBER",
 								"INVOICE_NOT_PAYABLE",
+								"PAYMENT_METHOD_INACTIVE",
 							],
 						),
 						...tokenErrors,
@@ -666,10 +667,14 @@ export const createCustomerPortalPaymentMethod = (rateLimiter: RateLimiters) =>
 								customerPortalPaymentMethodConfirmationResponseSchema,
 							),
 						},
-						"400": errorResponse("The phone number is missing or invalid", [
-							"PHONE_NUMBER_REQUIRED",
-							"INVALID_PHONE_NUMBER",
-						]),
+						"400": errorResponse(
+							"The phone number is missing or invalid, or M-PESA is inactive on this server",
+							[
+								"PHONE_NUMBER_REQUIRED",
+								"INVALID_PHONE_NUMBER",
+								"PAYMENT_METHOD_INACTIVE",
+							],
+						),
 						...tokenErrors,
 						"429": paymentPromptLimitResponse,
 					},

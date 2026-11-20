@@ -1,3 +1,4 @@
+import { ApiError } from "@senly/errors";
 import { createLogContext } from "@senly/logger";
 import { PaymentProviders } from "@senly/shared";
 import CircuitBreaker from "opossum";
@@ -38,7 +39,10 @@ export const createProviderCircuitBreakers = () => {
 		rollingCountBuckets: 6,
 		volumeThreshold: 5,
 		errorFilter: (cause: unknown) =>
-			isFinalProviderRefusal(cause) || isSubscriberBusyRefusal(cause),
+			isFinalProviderRefusal(cause) ||
+			isSubscriberBusyRefusal(cause) ||
+			(cause instanceof ApiError &&
+				cause.errorCode === "PAYMENT_METHOD_INACTIVE"),
 	});
 
 	for (const breaker of [darajaFn]) {

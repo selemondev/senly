@@ -737,6 +737,39 @@ describe("doctor", () => {
 			]);
 		});
 
+		it.each([
+			["sandbox", "production", "https://sandbox.safaricom.co.ke"],
+			["production", "staging", "https://api.safaricom.co.ke"],
+		])(
+			"uses the host DARAJA_ENVIRONMENT=%s selects over NODE_ENV=%s",
+			async (darajaEnvironment, nodeEnv, host) => {
+				darajaEnv();
+				process.env.NODE_ENV = nodeEnv;
+				process.env.DARAJA_ENVIRONMENT = darajaEnvironment;
+				await billing(`{}`);
+				const urls: string[] = [];
+
+				try {
+					await runChecks({
+						cwd: dir,
+						deps: {
+							fetch: async (input) => {
+								urls.push(String(input));
+								return Response.json({ access_token: "tok" });
+							},
+						},
+					});
+				} finally {
+					process.env.NODE_ENV = "test";
+					delete process.env.DARAJA_ENVIRONMENT;
+				}
+
+				expect(urls).toEqual([
+					`${host}/oauth/v1/generate?grant_type=client_credentials`,
+				]);
+			},
+		);
+
 		it("makes no network call for a missing provider key", async () => {
 			process.env.DARAJA_CONSUMER_KEY = "key";
 			await billing(`{}`);

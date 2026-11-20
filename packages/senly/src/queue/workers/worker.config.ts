@@ -100,6 +100,7 @@ import {
 	recordPulledTransaction,
 } from "@/core/providers/daraja/callback-log";
 import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
+import { darajaSettings } from "@/core/providers/daraja/settings";
 import {
 	isC2BConfirmationConflicting,
 	isC2BContradicted,
@@ -1521,7 +1522,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 
 						const lookbackHours = Math.min(
 							48,
-							Math.max(1, Number(process.env.DARAJA_PULL_LOOKBACK_HOURS) || 2),
+							Math.max(1, Number(darajaSettings().pullLookbackHours) || 2),
 						);
 						const endAt = realClock.now().getTime();
 						const startAt = endAt - lookbackHours * 60 * 60_000;
@@ -1820,6 +1821,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 			internalAdapter,
 			adapter,
 			job,
+			err,
 		);
 	});
 

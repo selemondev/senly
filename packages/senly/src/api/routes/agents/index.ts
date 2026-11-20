@@ -3179,7 +3179,7 @@ export const createAgentOrderCheckoutSession = (rateLimiter: RateLimiters) =>
 						},
 						"400": {
 							description:
-								"Invalid request, the authorization policy refuses the payment, a payment method or provider mismatch, or an order total not in whole shillings or above the M-PESA limit",
+								"Invalid request, the authorization policy refuses the payment, a payment method or provider mismatch, a payment method inactive on this server, or an order total not in whole shillings or above the M-PESA limit",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
@@ -3196,6 +3196,7 @@ export const createAgentOrderCheckoutSession = (rateLimiter: RateLimiters) =>
 											"INVALID_AMOUNT",
 											"PAYMENT_AMOUNT_EXCEEDS_LIMIT",
 											"PAYMENT_METHOD_MISMATCH",
+											"PAYMENT_METHOD_INACTIVE",
 										],
 										{ includeParam: true },
 									),
@@ -3345,6 +3346,7 @@ export const createAgentOrderCheckoutSession = (rateLimiter: RateLimiters) =>
 							400,
 						);
 					}
+					ctx.context.paymentRegistry.assertActive(order.provider as Providers);
 
 					const customerId = stripPrefix(order.customer_id);
 

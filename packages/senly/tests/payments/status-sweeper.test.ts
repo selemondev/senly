@@ -19,6 +19,8 @@ const providerWithStatus = (
 	status: TransactionStatus | null,
 ): PaymentProvider => ({
 	id: "DARAJA" as PaymentProvider["id"],
+	networks: [],
+	routes: [],
 	capabilities: () => [],
 	supports: () => true,
 	initiate: async () => {},

@@ -44,6 +44,24 @@ export const createDarajaProvider = (client: DarajaClient): PaymentProvider => {
 
 	return {
 		id: PaymentProviders.DARAJA,
+		networks: [{ id: "mpesa", flow: "PUSH_PROMPT" }],
+		routes: [
+			{
+				name: "stk_callback",
+				method: "POST",
+				path: "/payment_intents/callback",
+			},
+			{
+				name: "c2b_validation",
+				method: "POST",
+				path: "/providers/daraja/c2b/validation",
+			},
+			{
+				name: "c2b_confirmation",
+				method: "POST",
+				path: "/providers/daraja/c2b/confirmation",
+			},
+		],
 		capabilities: () => capabilities,
 		supports: (capability) => capabilitySet.has(capability),
 		queryStatus: async ({ providerTransactionId }) => {

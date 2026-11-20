@@ -204,6 +204,19 @@ export const payLinkUnavailableGuidance = (
 	reason: PayLinkUnavailableReason,
 ): ErrorGuidance => PAY_LINK_UNAVAILABLE_GUIDANCE[reason];
 
+const PAYMENT_METHOD_INACTIVE_INSTRUCTION =
+	"Do not retry; this payment method stays unavailable until the merchant fixes the provider settings and restarts the server.";
+
+/** The guidance for a `PAYMENT_METHOD_INACTIVE` refusal; each reason names a code and the variable or package it concerns, never a value. */
+export const paymentMethodInactiveGuidance = (
+	provider: string,
+	reasons: readonly string[],
+): ErrorGuidance =>
+	customerRefusal(
+		`${provider} is inactive on this server: ${reasons.join(" | ")}. Set or fix each named setting, then restart the server.`,
+		PAYMENT_METHOD_INACTIVE_INSTRUCTION,
+	);
+
 const PROMPT_PENDING_ACTION =
 	"Wait for the payment on the other phone to finish, then start a new payment only if that one failed.";
 
@@ -667,6 +680,10 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 	PAYMENT_CAPABILITY_UNSUPPORTED: refusal(
 		"Use a provider that supports the operation named in the message.",
 		"Do not retry; this payment provider does not support the operation.",
+	),
+	PAYMENT_METHOD_INACTIVE: customerRefusal(
+		"Set the payment provider variables that inspectProviders() reports as missing or invalid, then restart the server.",
+		PAYMENT_METHOD_INACTIVE_INSTRUCTION,
 	),
 	STK_PUSH_FAILED: refusal(
 		"Check GET /payment_intents/:id for the outcome before starting a new payment.",

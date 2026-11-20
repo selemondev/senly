@@ -1,18 +1,21 @@
 import type { EmailAdapter } from "@senly/email";
 import { SenlyError, TestClocksDisabledError } from "@senly/errors";
 import { flushRuntimeLogs } from "@senly/logger";
-import { isStudioRun } from "@senly/std-env";
+import { PaymentProviders } from "@senly/shared";
+import { isProductionEnv, isStudioRun } from "@senly/std-env";
 
 import { getAdapter } from "@/core/db/adapters/get-adapter";
 
 import { createEndpointTree } from "../api";
 import { toPaymentEndpoints } from "../api/payment-endpoints";
 import { createProviderCircuitBreakers } from "../circuit-breaker";
+import { ProviderRegistry } from "../payments/provider-registry";
 import { createDarajaProvider } from "../payments/providers/daraja-provider";
 import { startPluginHookReplay } from "../plugins/lifecycle";
 import { resolveSenlyPlugins } from "../plugins/runtime";
 import { trackTunnelURL } from "../plugins/tunnel/tunnel-url";
 import type { SenlyWrappedEndpointTree } from "../plugins/types";
+import { mpesaOptions } from "../providers/catalog";
 import { resolveMpesaEnvironment } from "../providers/daraja/certificates";
 import {
 	BASE_URLS,
@@ -20,10 +23,15 @@ import {
 	invalidateToken,
 	shareDarajaTokenThrough,
 } from "../providers/daraja/constant";
+import { refuseDarajaRequests } from "../providers/daraja/inactive-client";
+import { installDarajaSettings } from "../providers/daraja/settings";
 import {
 	createSimulatedDarajaClient,
 	deliverToSenly,
 } from "../providers/daraja/simulator";
+import { loadProviders } from "../providers/load";
+import { logProvidersStartupLine } from "../providers/startup-line";
+import type { EnvSnapshot } from "../providers/types";
 import { loadBullmq } from "../queue/bullmq";
 import { createQueues } from "../queue/queues/queue.config";
 import { registerScheduledJobs } from "../queue/scheduler";
@@ -91,9 +99,14 @@ const collectRouteSignatures = (
 
 const startSenly = async <Options extends SenlyOptions>(
 	options: Options,
+	providerEnvironment: EnvSnapshot,
 	running: RunningSenly,
 ): Promise<PaymentContext<Options>> => {
 	running.own(flushRuntimeLogs);
+	const uninstallDarajaSettings = installDarajaSettings(
+		Object.freeze(mpesaOptions(providerEnvironment)),
+	);
+	running.own(async () => uninstallDarajaSettings());
 	await loadBullmq();
 	await options.storage?.preload?.();
 	resetRedis();
@@ -104,6 +117,17 @@ const startSenly = async <Options extends SenlyOptions>(
 	const ctx = await createPaymentContext(adapter, options);
 	ctx.close = running.close;
 	const runtimeCtx = ctx as unknown as PaymentContext;
+
+	const providers = await loadProviders({
+		env: providerEnvironment,
+		baseURL: options.baseURL ?? null,
+		storedMode: null,
+	});
+	ctx.paymentRegistry = new ProviderRegistry(providers);
+	logProvidersStartupLine(ctx.logger, providers, {
+		production: isProductionEnv(),
+		studio: isStudioRun(),
+	});
 	const tracing = await createTracing(options.tracing);
 	ctx.tracing = tracing;
 
@@ -181,13 +205,25 @@ const startSenly = async <Options extends SenlyOptions>(
 	);
 
 	const { createDarajaClient } = await import("../providers/daraja/client");
-	const darajaClient = createDarajaClient({
+	const mpesaActive = providers.providers.some(
+		(provider) =>
+			provider.adapterId === PaymentProviders.DARAJA &&
+			provider.status === "active",
+	);
+	const liveDarajaClient = createDarajaClient({
 		getBaseURL: () => ctx.baseURL,
 		getTunnelURL: () => ctx.tunnelURL,
 		tracing,
 		stk: options.daraja,
 	});
-	ctx.paymentRegistry.register(createDarajaProvider(darajaClient));
+	const darajaClient = mpesaActive
+		? liveDarajaClient
+		: refuseDarajaRequests(liveDarajaClient, () =>
+				ctx.paymentRegistry.refusal(PaymentProviders.DARAJA, "operator"),
+			);
+	if (mpesaActive) {
+		ctx.paymentRegistry.register(createDarajaProvider(darajaClient));
+	}
 	const deliverSimulated = deliverToSenly(runtimeCtx);
 	const darajaClientFor = (testClockId: string | null) => {
 		if (!testClockId) return darajaClient;
@@ -263,10 +299,11 @@ const startSenly = async <Options extends SenlyOptions>(
 
 export const init = async <Options extends SenlyOptions>(
 	options: Options,
+	providerEnvironment: EnvSnapshot,
 ): Promise<PaymentContext<Options>> => {
 	const running = await replaceRunningSenly();
 	try {
-		return await startSenly(options, running);
+		return await startSenly(options, providerEnvironment, running);
 	} catch (error) {
 		await running.close();
 		throw error;

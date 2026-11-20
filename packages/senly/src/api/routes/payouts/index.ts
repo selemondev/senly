@@ -8,7 +8,9 @@ import {
 	AuditActor,
 	Currency,
 	EventsEnum,
+	PaymentProviders,
 	PayoutStatus,
+	type Providers,
 } from "@senly/shared";
 
 import { commonHeaders } from "@/core/api/constant";
@@ -578,7 +580,7 @@ export const processPayout = (rateLimiter: RateLimiters) =>
 						},
 						"400": {
 							description:
-								"Invalid request, or the payout status does not allow processing",
+								"Invalid request, the payout status does not allow processing, or its provider is inactive on this server",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
@@ -588,6 +590,7 @@ export const processPayout = (rateLimiter: RateLimiters) =>
 											"VALIDATION_ERROR",
 											"INVALID_JSON",
 											...lifecycleRefusalCodes,
+											"PAYMENT_METHOD_INACTIVE",
 										],
 										{ includeParam: true },
 									),
@@ -651,6 +654,10 @@ export const processPayout = (rateLimiter: RateLimiters) =>
 			if (!existing) throw payoutNotFound(id);
 
 			transitionPayout(existing.status as PayoutStatus, { type: "PROCESS" });
+			ctx.context.paymentRegistry.assertActive(
+				existing.provider as Providers,
+				"operator",
+			);
 			const queues = requirePayoutQueues(ctx);
 
 			if (!existing.test_clock_id) {
@@ -1190,13 +1197,18 @@ export const requestAccountBalance = (rateLimiter: RateLimiters) =>
 							},
 						},
 						"400": {
-							description: "Invalid request",
+							description:
+								"Invalid request, or M-PESA is inactive on this server",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
 									schema: errorSchema(
 										"invalid_request_error",
-										["VALIDATION_ERROR", "INVALID_JSON"],
+										[
+											"VALIDATION_ERROR",
+											"INVALID_JSON",
+											"PAYMENT_METHOD_INACTIVE",
+										],
 										{ includeParam: true },
 									),
 								},
@@ -1223,6 +1235,10 @@ export const requestAccountBalance = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
+			ctx.context.paymentRegistry.assertActive(
+				PaymentProviders.DARAJA,
+				"operator",
+			);
 			const app = ctx.body?.app ?? "b2c";
 			if (!isDarajaInitiatorConfigured(app)) {
 				throw new ApiError(

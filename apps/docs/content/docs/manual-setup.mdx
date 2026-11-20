@@ -229,6 +229,27 @@ A proxy must overwrite the header named in `trustedIpHeaders` on every request. 
 
 The second argument takes the Bun server, the `{ incoming }` object that `@hono/node-server` passes, or `{ remoteAddress }`. Next.js route handlers expose no connection, so they use `trustedIpHeaders`.
 
+## M-PESA variables
+
+M-PESA is active when the environment holds all four collect variables with valid values. A missing or invalid variable leaves M-PESA inactive, and the server still starts. At startup the server logs one `Payment providers:` line that names each missing or invalid variable with its fix.
+
+| Variable                                                                                                                                                                         | Enables                                                                                                                                                                 |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DARAJA_CONSUMER_KEY`, `DARAJA_CONSUMER_SECRET`, `DARAJA_BUSINESS_SHORT_CODE`, `DARAJA_PASS_KEY`                                                                                 | STK prompts and paybill payments. All four are required.                                                                                                                |
+| `DARAJA_INITIATOR_NAME`, plus `DARAJA_SECURITY_CREDENTIAL` or `DARAJA_INITIATOR_PASSWORD`                                                                                        | Refunds, STK receipt checks and balance queries.                                                                                                                        |
+| `DARAJA_B2C_CONSUMER_KEY`, `DARAJA_B2C_CONSUMER_SECRET`, `DARAJA_B2C_SHORT_CODE`, `DARAJA_B2C_INITIATOR_NAME`, `DARAJA_B2C_SECURITY_CREDENTIAL`, `DARAJA_B2C_INITIATOR_PASSWORD` | Payouts from a second Daraja app. Each one falls back to the primary app's value.                                                                                       |
+| `DARAJA_ENVIRONMENT`                                                                                                                                                             | The Daraja host: `sandbox` or `production`. Unset, it follows `NODE_ENV`: `development`, `dev` and `test` select the sandbox, and every other value selects production. |
+
+With `NODE_ENV=production`, the callback base URL must be `https://`: the `baseURL` option when it is set, otherwise `SENLY_URL`.
+
+| Code                                       | Variable                     | Fix                                                                                                               |
+| ------------------------------------------ | ---------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `MPESA_ENVIRONMENT_UNKNOWN`                | `DARAJA_ENVIRONMENT`         | Set it to `sandbox` or `production`, or remove it to follow `NODE_ENV`.                                           |
+| `MPESA_PRODUCTION_HOST_OUTSIDE_PRODUCTION` | `DARAJA_ENVIRONMENT`         | Set `NODE_ENV=production` to use the production host, or set `DARAJA_ENVIRONMENT=sandbox`.                        |
+| `MPESA_SANDBOX_SHORT_CODE_IN_PRODUCTION`   | `DARAJA_BUSINESS_SHORT_CODE` | Set the paybill or till number issued for the app, or set `DARAJA_ENVIRONMENT=sandbox` or `NODE_ENV=development`. |
+| `MPESA_SANDBOX_PASS_KEY_IN_PRODUCTION`     | `DARAJA_PASS_KEY`            | Set the passkey issued for the app, or set `DARAJA_ENVIRONMENT=sandbox` or `NODE_ENV=development`.                |
+| `CALLBACK_URL_NOT_HTTPS`                   | `baseURL` or `SENLY_URL`     | Set an `https://` URL.                                                                                            |
+
 ## Paybill payments
 
 A paybill payment names its invoice in the account reference. With C2B validation on, M-PESA refuses a payment that does not match an open invoice's exact amount due.

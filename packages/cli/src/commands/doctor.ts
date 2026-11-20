@@ -407,6 +407,10 @@ const checkProviderKeys = (env: Env): Check => {
 type DarajaEnvironment = keyof typeof DARAJA_HOSTS;
 
 const darajaEnvironments = (env: Env): DarajaEnvironment[] => {
+	const configured = env.DARAJA_ENVIRONMENT?.trim();
+	if (configured === "sandbox" || configured === "production") {
+		return [configured];
+	}
 	const nodeEnv = env.NODE_ENV?.trim();
 	return nodeEnv === "development" || nodeEnv === "dev" || nodeEnv === "test"
 		? ["sandbox"]

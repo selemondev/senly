@@ -1,4 +1,4 @@
-import { isProductionEnv } from "@senly/std-env";
+import { darajaSettings } from "../settings";
 
 export const SANDBOX_CERTIFICATE = `-----BEGIN CERTIFICATE-----
 MIIGgDCCBWigAwIBAgIKMvrulAAAAARG5DANBgkqhkiG9w0BAQsFADBbMRMwEQYK
@@ -80,7 +80,7 @@ gYoPHrJ92ToadnFCCpOlLKWc0xVxANofy6fqreOVboPO0qTAYpoXakmgeRNLUiar
 export type MpesaEnvironment = "sandbox" | "production";
 
 export const resolveMpesaEnvironment = (): MpesaEnvironment =>
-	isProductionEnv() ? "production" : "sandbox";
+	darajaSettings().environment;
 
 export const getMpesaCertificate = (environment?: MpesaEnvironment): string =>
 	(environment ?? resolveMpesaEnvironment()) === "sandbox"

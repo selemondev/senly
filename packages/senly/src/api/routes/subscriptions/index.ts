@@ -516,6 +516,7 @@ const chargeProrationInvoice = async (
 	) {
 		return;
 	}
+	ctx.context.paymentRegistry.assertActive(paymentIntent.provider, "operator");
 
 	const delayMs = paymentIntent.test_clock_id
 		? 0

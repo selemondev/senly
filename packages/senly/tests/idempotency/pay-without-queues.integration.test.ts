@@ -31,6 +31,10 @@ import { priceCreateSchema, productCreateRequestSchema } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
+import {
+	createInactivePaymentRegistry,
+	inactiveRefusal,
+} from "@/test-support/inactive-payment-registry";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -399,6 +403,146 @@ describe.skipIf(skip !== null)(
 				expect(retried.status, JSON.stringify(retried.json)).toBe(202);
 				expect(allowanceCalls).toBe(1);
 			}, 60_000);
+		});
+
+		describe("with M-PESA inactive", () => {
+			const invoiceToken = async (invoiceId: string) =>
+				(
+					(await kit.adapter.findOne({
+						model: "invoices",
+						where: [{ field: "id", value: stripPrefix(invoiceId) }],
+					})) as { payment_token: string } | null
+				)?.payment_token ?? "";
+
+			const checkoutToken = async () => {
+				const customer = await seedCustomer();
+				seq += 1;
+				const product = await kit.internalAdapter.createProduct(
+					productCreateRequestSchema.parse({
+						name: `Inactive course ${seq}`,
+						type: Product.SERVICE,
+					}),
+				);
+				const price = await kit.internalAdapter.createPrice(
+					priceCreateSchema.parse({
+						product_id: product.id,
+						unit_amount: 30_000,
+						currency: Currency.KES,
+						type: Price.ONE_TIME,
+					}),
+				);
+				const created = await call(
+					createCheckoutSession(rateLimiters),
+					{
+						body: {
+							mode: CheckoutSessionMode.PAYMENT,
+							customer_id: customer.id,
+							success_url: "/billing/success",
+							cancel_url: "/billing/cancel",
+							line_items: [{ price_id: price.id, quantity: 1 }],
+							checkout: { base_url: "https://shop.example.com" },
+						},
+						context: withQueues,
+					},
+					`checkout-inactive-${seq}`,
+				);
+				const { rows } = await kit.pool.query<{ public_token: string }>(
+					"select public_token from checkout_sessions where id = $1",
+					[stripPrefix((created.json as { id: string }).id)],
+				);
+				return { customerId: customer.id, token: rows[0]?.public_token ?? "" };
+			};
+
+			const gates = [
+				{
+					name: "POST /invoices/:id/pay",
+					audience: "operator",
+					start: async (context: PaymentContext) => {
+						const seed = await seedOpenInvoice();
+						return {
+							customerId: seed.customer.id,
+							run: () =>
+								(payInvoice(rateLimiters) as DirectEndpoint)({
+									params: { id: seed.invoice.id },
+									body: { payment_method_id: seed.method.id },
+									context,
+									request: new Request("https://merchant.example.com", {
+										method: "POST",
+										headers: { "idempotency-key": `inactive-${seq}` },
+									}),
+								}),
+						};
+					},
+				},
+				{
+					name: "POST /pay/:token",
+					audience: "buyer",
+					start: async (context: PaymentContext) => {
+						const seed = await seedOpenInvoice();
+						const token = await invoiceToken(seed.invoice.id);
+						return {
+							customerId: seed.customer.id,
+							run: () =>
+								(initiatePaymentByToken(rateLimiters) as DirectEndpoint)({
+									params: { token },
+									body: { phone_number: "0711222333" },
+									context,
+									request: new Request("https://merchant.example.com", {
+										method: "POST",
+									}),
+								}),
+						};
+					},
+				},
+				{
+					name: "POST /checkout/sessions/public/:token/pay",
+					audience: "buyer",
+					start: async (context: PaymentContext) => {
+						const { customerId, token } = await checkoutToken();
+						return {
+							customerId,
+							run: () =>
+								(
+									payCheckoutSessionByPublicToken(
+										rateLimiters,
+									) as DirectEndpoint
+								)({
+									params: { token },
+									body: { phone_number: "0711222333" },
+									context,
+									request: new Request("https://merchant.example.com", {
+										method: "POST",
+									}),
+								}),
+						};
+					},
+				},
+			] as const;
+
+			test.each(gates)(
+				"$name answers PAYMENT_METHOD_INACTIVE to the $audience, creates no payment intent and spends no prompt allowance",
+				async ({ start, audience }) => {
+					const inactive = {
+						...withQueues,
+						paymentRegistry: createInactivePaymentRegistry(),
+					} as PaymentContext;
+					const { customerId, run } = await start(inactive);
+					const intentsBefore = await intentRows("customer_id", customerId);
+
+					const refusal = await inactiveRefusal(run);
+
+					expect(refusal).toEqual({
+						status: 400,
+						code: "PAYMENT_METHOD_INACTIVE",
+						audience,
+					});
+					expect(await intentRows("customer_id", customerId)).toBe(
+						intentsBefore,
+					);
+					expect(allowanceCalls).toBe(0);
+				},
+				60_000,
+			);
 		});
 	},
 );

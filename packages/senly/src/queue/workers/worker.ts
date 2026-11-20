@@ -5029,6 +5029,16 @@ const autoChargeInvoice = async (
 			throw delayedError();
 		}
 	}
+	if (!context.paymentRegistry.has(PaymentProviders.DARAJA)) {
+		const refusal = context.paymentRegistry.refusal(
+			PaymentProviders.DARAJA,
+			"operator",
+		);
+		throw Object.assign(unrecoverableError(refusal.message), {
+			cause: refusal,
+			errorCode: refusal.errorCode,
+		});
+	}
 
 	const shouldCreatePaymentIntent =
 		!paymentIntent ||
@@ -5399,12 +5409,13 @@ export const settleExhaustedInvoiceAutoCharge = async (
 	internalAdapter: InternalAdapter,
 	adapter: DBAdapter,
 	job: Job<InvoiceJobData>,
+	cause: unknown,
 ) => {
 	const { data } = job.data as Extract<InvoiceJobData, { type: "auto_charge" }>;
 	const invoice = await internalAdapter.findInvoiceById(data.invoice_id);
 	if (!invoice) return;
 	return runOnRowClock(internalAdapter, invoice.test_clock_id, () =>
-		settleExhaustedAutoCharge(context, internalAdapter, adapter, job),
+		settleExhaustedAutoCharge(context, internalAdapter, adapter, job, cause),
 	);
 };
 
@@ -5413,10 +5424,16 @@ const settleExhaustedAutoCharge = async (
 	internalAdapter: InternalAdapter,
 	adapter: DBAdapter,
 	job: Job<InvoiceJobData>,
+	cause: unknown,
 ) => {
 	const { data } = job.data as Extract<InvoiceJobData, { type: "auto_charge" }>;
 	const requestId = `job:${job.id}`;
-	const error = paymentErrorFor("payment_initiation_failed", now());
+	const error = paymentErrorFromCause(
+		PaymentProviders.DARAJA,
+		cause,
+		now(),
+		"payment_initiation_failed",
+	);
 	const failureOptions = {
 		apiVersion: context.version,
 		requestId,

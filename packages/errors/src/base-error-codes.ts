@@ -465,6 +465,8 @@ export const SENLY_BASE_ERROR_CODES = defineErrorCodes({
 		"The send state in provider_metadata is unreadable. Senly sent nothing.",
 	PAYMENT_CAPABILITY_UNSUPPORTED:
 		"Payment provider does not support this capability",
+	PAYMENT_METHOD_INACTIVE:
+		"This payment method is not available for this merchant right now. Another method can be chosen.",
 	DISCORD_BENEFIT_MISSING_GUILD_ID: "Discord benefit is missing guild_id",
 	DISCORD_LINK_MISSING_TOKEN: "Discord OAuth link is missing an access token",
 	DISCORD_LINK_EXPIRED:

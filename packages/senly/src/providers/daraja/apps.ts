@@ -1,53 +1,50 @@
-import { ENV } from "@senly/std-env";
+import { darajaSettings } from "./settings";
 
 export const DARAJA_APPS = ["primary", "b2c"] as const;
 
 export type DarajaApp = (typeof DARAJA_APPS)[number];
 
-const text = (value: string | undefined): string | undefined =>
-	value?.trim() || undefined;
-
 const hasOwnB2CApp = (): boolean =>
-	text(ENV.DARAJA_B2C_CONSUMER_KEY) !== undefined;
+	darajaSettings().b2cConsumerKey !== undefined;
 
 const hasOwnB2CInitiator = (): boolean =>
-	text(ENV.DARAJA_B2C_INITIATOR_NAME) !== undefined;
+	darajaSettings().b2cInitiatorName !== undefined;
 
 export const darajaTokenApp = (app: DarajaApp): DarajaApp =>
 	app === "b2c" && hasOwnB2CApp() ? "b2c" : "primary";
 
 export const darajaConsumerCredentials = (
 	app: DarajaApp,
-): { key: string | undefined; secret: string | undefined } =>
-	app === "b2c" && hasOwnB2CApp()
-		? {
-				key: text(ENV.DARAJA_B2C_CONSUMER_KEY),
-				secret: text(ENV.DARAJA_B2C_CONSUMER_SECRET),
-			}
-		: {
-				key: text(ENV.DARAJA_CONSUMER_KEY),
-				secret: text(ENV.DARAJA_CONSUMER_SECRET),
-			};
+): { key: string | undefined; secret: string | undefined } => {
+	const settings = darajaSettings();
+	return app === "b2c" && hasOwnB2CApp()
+		? { key: settings.b2cConsumerKey, secret: settings.b2cConsumerSecret }
+		: { key: settings.consumerKey, secret: settings.consumerSecret };
+};
 
-export const darajaAppShortCode = (app: DarajaApp): string | undefined =>
-	app === "b2c"
-		? (text(ENV.DARAJA_B2C_SHORT_CODE) ?? text(ENV.DARAJA_BUSINESS_SHORT_CODE))
-		: text(ENV.DARAJA_BUSINESS_SHORT_CODE);
+export const darajaAppShortCode = (app: DarajaApp): string | undefined => {
+	const settings = darajaSettings();
+	return app === "b2c"
+		? (settings.b2cShortCode ?? settings.businessShortCode)
+		: settings.businessShortCode;
+};
 
 export const darajaInitiatorName = (app: DarajaApp): string | undefined =>
 	app === "b2c" && hasOwnB2CInitiator()
-		? text(ENV.DARAJA_B2C_INITIATOR_NAME)
-		: text(ENV.DARAJA_INITIATOR_NAME);
+		? darajaSettings().b2cInitiatorName
+		: darajaSettings().initiatorName;
 
 export const darajaCredentialSources = (
 	app: DarajaApp,
-): { securityCredential: string | undefined; password: string | undefined } =>
-	app === "b2c" && hasOwnB2CInitiator()
+): { securityCredential: string | undefined; password: string | undefined } => {
+	const settings = darajaSettings();
+	return app === "b2c" && hasOwnB2CInitiator()
 		? {
-				securityCredential: text(ENV.DARAJA_B2C_SECURITY_CREDENTIAL),
-				password: text(ENV.DARAJA_B2C_INITIATOR_PASSWORD),
+				securityCredential: settings.b2cSecurityCredential,
+				password: settings.b2cInitiatorPassword,
 			}
 		: {
-				securityCredential: text(ENV.DARAJA_SECURITY_CREDENTIAL),
-				password: text(ENV.DARAJA_INITIATOR_PASSWORD),
+				securityCredential: settings.securityCredential,
+				password: settings.initiatorPassword,
 			};
+};

@@ -14,7 +14,8 @@ const _getEnv = (useShim?: boolean) =>
 export const env = new Proxy<EnvObject>(_envShim, {
 	get(_, prop) {
 		const env = _getEnv();
-		return env[prop as string] ?? _envShim[prop as string];
+		const own = Object.hasOwn(env, prop) ? env[prop as string] : undefined;
+		return own ?? _envShim[prop as string];
 	},
 	has(_, prop) {
 		const env = _getEnv();
@@ -94,45 +95,6 @@ export const getBooleanEnvVar = (key: string, fallback = true): boolean => {
 };
 
 export const ENV = Object.freeze({
-	get DARAJA_CONSUMER_KEY() {
-		return getEnvVar("DARAJA_CONSUMER_KEY");
-	},
-	get DARAJA_CONSUMER_SECRET() {
-		return getEnvVar("DARAJA_CONSUMER_SECRET");
-	},
-	get DARAJA_BUSINESS_SHORT_CODE() {
-		return getEnvVar("DARAJA_BUSINESS_SHORT_CODE");
-	},
-	get DARAJA_PASS_KEY() {
-		return getEnvVar("DARAJA_PASS_KEY");
-	},
-	get DARAJA_INITIATOR_NAME() {
-		return getEnvVar("DARAJA_INITIATOR_NAME");
-	},
-	get DARAJA_SECURITY_CREDENTIAL() {
-		return getEnvVar("DARAJA_SECURITY_CREDENTIAL");
-	},
-	get DARAJA_INITIATOR_PASSWORD(): string | undefined {
-		return getEnvVar("DARAJA_INITIATOR_PASSWORD");
-	},
-	get DARAJA_B2C_CONSUMER_KEY(): string | undefined {
-		return getEnvVar("DARAJA_B2C_CONSUMER_KEY");
-	},
-	get DARAJA_B2C_CONSUMER_SECRET(): string | undefined {
-		return getEnvVar("DARAJA_B2C_CONSUMER_SECRET");
-	},
-	get DARAJA_B2C_SHORT_CODE(): string | undefined {
-		return getEnvVar("DARAJA_B2C_SHORT_CODE");
-	},
-	get DARAJA_B2C_INITIATOR_NAME(): string | undefined {
-		return getEnvVar("DARAJA_B2C_INITIATOR_NAME");
-	},
-	get DARAJA_B2C_SECURITY_CREDENTIAL(): string | undefined {
-		return getEnvVar("DARAJA_B2C_SECURITY_CREDENTIAL");
-	},
-	get DARAJA_B2C_INITIATOR_PASSWORD(): string | undefined {
-		return getEnvVar("DARAJA_B2C_INITIATOR_PASSWORD");
-	},
 	get RESEND_API_KEY(): string | undefined {
 		return getEnvVar("RESEND_API_KEY");
 	},

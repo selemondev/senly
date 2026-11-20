@@ -9,6 +9,9 @@ export const shared = sharedModule;
 export const webhooks = webhooksModule;
 
 export { redactMaskedPayerPhone } from "./payments/receipt-payer-phone";
+export { describeProviders } from "./providers/catalog";
+export { inspectProviders } from "./providers/load";
+export type { ProvidersReport } from "./providers/types";
 export { createSenly, createSenlyEndpoint } from "./init";
 export { DEFAULT_VERSION } from "./utils/version";
 export type { EmailContent } from "./emails/brand";

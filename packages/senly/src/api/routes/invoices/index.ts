@@ -1335,7 +1335,7 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 						},
 						"400": {
 							description:
-								"Invalid request or Idempotency-Key, the invoice is a draft, paid or void, the payment method is missing or mismatched, the amount is not in whole shillings or is above the M-PESA limit, or amount is not a positive integer (INVOICE_PAYMENT_AMOUNT_INVALID with reason not_positive_integer)",
+								"Invalid request or Idempotency-Key, the invoice is a draft, paid or void, the payment method is missing, mismatched or inactive on this server, the amount is not in whole shillings or is above the M-PESA limit, or amount is not a positive integer (INVOICE_PAYMENT_AMOUNT_INVALID with reason not_positive_integer)",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
@@ -1354,6 +1354,7 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 											"INVOICE_PAYMENT_AMOUNT_INVALID",
 											"PAYMENT_AMOUNT_EXCEEDS_LIMIT",
 											"PAYMENT_METHOD_MISMATCH",
+											"PAYMENT_METHOD_INACTIVE",
 										],
 										{ includeParam: true },
 									),
@@ -1505,6 +1506,10 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 								400,
 							);
 						}
+						ctx.context.paymentRegistry.assertActive(
+							paymentMethod.provider,
+							"operator",
+						);
 
 						idempotency = await claimRouteIdempotencyKey<InvoiceResponse>(
 							ctx,
