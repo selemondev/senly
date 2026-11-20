@@ -41,6 +41,9 @@ export const paymentErrorFromCause = (
 	if (errorCode === "TEST_CLOCKS_DISABLED") {
 		return paymentErrorFor("test_clocks_disabled", at, null, provider);
 	}
+	if (errorCode === "PAYMENT_METHOD_INACTIVE") {
+		return paymentErrorFor("payment_method_inactive", at, null, provider);
+	}
 	if (isBreakerRefusal(cause)) {
 		return paymentErrorFor("provider_unavailable", at, null, provider);
 	}

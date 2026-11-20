@@ -669,6 +669,25 @@ export const DARAJA_ERROR_REGISTRY = {
 		url: "https://senly.dev/docs/errors/refund-initiation-failed",
 	},
 
+	payment_method_inactive: {
+		code: "payment_method_inactive",
+		type: ERROR_TYPE.INVALID_REQUEST,
+		statusCode: 400,
+		message:
+			"The payment provider is inactive on this server, so Senly sent nothing to it.",
+		action:
+			"Set the provider variables that inspectProviders() reports as missing or invalid, restart the server, then retry the operation.",
+		agent: {
+			retry: "none",
+			needs_customer: false,
+			instruction:
+				"Do not retry until the merchant fixes the provider settings and restarts the server.",
+		},
+		customerMessage:
+			"This payment method is not available for this merchant right now. Another method can be chosen.",
+		url: "https://senly.dev/docs/errors/payment-method-inactive",
+	},
+
 	payout_insufficient_balance: {
 		code: "payout_insufficient_balance",
 		type: ERROR_TYPE.PAYMENT,

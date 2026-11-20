@@ -213,7 +213,7 @@ export const paymentMethodInactiveGuidance = (
 	reasons: readonly string[],
 ): ErrorGuidance =>
 	customerRefusal(
-		`${provider} is inactive on this server (${reasons.join(", ")}). Set or fix each named setting, then restart the server.`,
+		`${provider} is inactive on this server: ${reasons.join(" | ")}. Set or fix each named setting, then restart the server.`,
 		PAYMENT_METHOD_INACTIVE_INSTRUCTION,
 	);
 

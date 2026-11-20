@@ -13,12 +13,16 @@ import {
 
 import { addPrefix, stripPrefix } from "@/core/db/utils";
 import { violatesConstraint } from "@/core/idempotency";
+import { ProviderRegistry } from "@/core/payments/provider-registry";
 import {
 	handlePayoutInitiation,
 	markPayoutInitiationExhausted,
 } from "@/core/payouts/initiation";
 import { handlePayoutResult } from "@/core/payouts/result";
+import { activate } from "@/core/providers/activation";
+import { PROVIDER_CATALOG } from "@/core/providers/catalog";
 import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
+import { refuseDarajaRequests } from "@/core/providers/daraja/inactive-client";
 import { markRequestNotSent } from "@/core/providers/daraja/initiation-outcome";
 import { issuedRequestKey } from "@/core/providers/daraja/issued-requests";
 import type { PayoutRecord } from "@/core/types/context";
@@ -551,6 +555,51 @@ describe.skipIf(skip !== null)(
 					code: "payout_initiator_rejected",
 					provider_code: "2001",
 				});
+			});
+
+			test("fails a payout queued while M-PESA is inactive with payment_method_inactive and sends nothing", async () => {
+				const payout = await h.seedPayout();
+				const inactive = new ProviderRegistry(
+					activate({
+						catalog: PROVIDER_CATALOG,
+						env: { NODE_ENV: "test" },
+						baseURL: null,
+						storedMode: null,
+						peers: {},
+						pins: {},
+					}),
+				);
+				// SAFETY: the harness client mocks only the methods the payout path calls, and the wrapper replaces b2cPayment before any call.
+				const refusing = refuseDarajaRequests(h.client as never, () =>
+					inactive.refusal(PaymentProviders.DARAJA, "operator"),
+				);
+				h.breakers.darajaFn.fire = async (fn: () => Promise<unknown>) => fn();
+
+				let cause: unknown = null;
+				for (let attempt = 1; attempt <= 3; attempt += 1) {
+					await handlePayoutInitiation(
+						{
+							payout_id: payout.id,
+							provider: PaymentProviders.DARAJA,
+							provider_account_id: DARAJA_PROVIDER_ACCOUNT_ID,
+						},
+						h.context,
+						h.kit.internalAdapter,
+						h.kit.adapter,
+						API_VERSION,
+						h.breakers,
+						() => refusing,
+					).catch((error: unknown) => {
+						cause = error;
+					});
+				}
+				await exhaust(payout.id, cause);
+
+				const failed = await h.reload(payout.id);
+				expect(cause).toMatchObject({ errorCode: "PAYMENT_METHOD_INACTIVE" });
+				expect(failed.status).toBe(PayoutStatus.FAILED);
+				expect(failed.last_error?.code).toBe("payment_method_inactive");
+				expect(h.client.b2cPayment).not.toHaveBeenCalled();
 			});
 
 			test("leaves an acknowledged payout untouched", async () => {

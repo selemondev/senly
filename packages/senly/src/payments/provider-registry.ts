@@ -9,13 +9,10 @@ import type {
 	TransactionStatus,
 } from "@senly/shared";
 
-import { PROVIDER_CATALOG } from "@/core/providers/catalog";
 import type {
-	NetworkReport,
 	ProviderReport,
 	ProvidersReport,
 	Reason,
-	Requirement,
 } from "@/core/providers/types";
 import type { PaymentIntentResponse } from "@/core/schemas";
 import type { InternalQueues } from "@/core/types/queues.interface";
@@ -179,9 +176,9 @@ const publicReason = (reason: Reason): PublicReason =>
 const reasonPhrase = (reason: PublicReason): string => {
 	switch (reason.kind) {
 		case "missing_variable":
-			return `missing_variable ${reason.variable}`;
+			return `missing_variable ${[reason.variable, ...(reason.alternatives ?? [])].join(" or ")}`;
 		case "invalid_variable":
-			return `invalid_variable ${reason.variable} (${reason.code})`;
+			return `invalid_variable ${reason.variable} (${reason.code}): ${reason.fix.replace(/\.$/, "")}`;
 		case "missing_package":
 		case "package_load_failed":
 			return `${reason.kind} ${reason.package}`;
@@ -193,32 +190,13 @@ const reasonPhrase = (reason: PublicReason): string => {
 	}
 };
 
-const requirementNames = (requirement: Requirement): string[] => {
-	if (requirement.kind === "all") return [...requirement.variables];
-	if (requirement.kind === "one_of") return requirement.variables.slice(0, 1);
-	return requirement.otherwise.flatMap(requirementNames);
-};
-
-const networkReasons = (
-	provider: ProviderReport,
-	network: NetworkReport,
-): readonly PublicReason[] => {
-	if (network.state !== "unset") return network.reasons.map(publicReason);
-	const required = PROVIDER_CATALOG.find(
-		({ key }) => key === provider.key,
-	)?.networks.find(({ id }) => id === network.id)?.required;
-	return (required?.requirements ?? [])
-		.flatMap(requirementNames)
-		.map((variable) => ({ kind: "missing_variable" as const, variable }));
-};
-
 const inactiveNetworks = (provider: ProviderReport) =>
 	provider.networks
 		.filter((network) => network.state !== "active")
 		.map((network) => ({
 			id: network.id,
 			state: network.state,
-			reasons: networkReasons(provider, network),
+			reasons: network.reasons.map(publicReason),
 		}));
 
 const inactiveReasonPhrases = (provider: ProviderReport): string[] =>
@@ -236,7 +214,7 @@ const paymentMethodInactiveError = (
 	const error = new ApiError(
 		audience === "buyer"
 			? SENLY_BASE_ERROR_CODES.PAYMENT_METHOD_INACTIVE.message
-			: `${provider.name} is inactive on this server (${reasons.join(", ")}); Senly sent nothing to the provider.`,
+			: `${provider.name} is inactive on this server: ${reasons.join(" | ")}. Senly sent nothing to the provider.`,
 		"PAYMENT_METHOD_INACTIVE",
 		400,
 		{ provider: provider.key, networks: inactiveNetworks(provider) },

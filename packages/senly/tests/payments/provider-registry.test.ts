@@ -338,7 +338,7 @@ describe("PAYMENT_METHOD_INACTIVE", () => {
 			],
 		});
 		expect(error.guidance?.action).toBe(
-			"M-PESA is inactive on this server (missing_variable DARAJA_CONSUMER_KEY, missing_variable DARAJA_CONSUMER_SECRET, missing_variable DARAJA_BUSINESS_SHORT_CODE, missing_variable DARAJA_PASS_KEY). Set or fix each named setting, then restart the server.",
+			"M-PESA is inactive on this server: missing_variable DARAJA_CONSUMER_KEY | missing_variable DARAJA_CONSUMER_SECRET | missing_variable DARAJA_BUSINESS_SHORT_CODE | missing_variable DARAJA_PASS_KEY. Set or fix each named setting, then restart the server.",
 		);
 		expect(error.guidance?.agent).toMatchObject({
 			retry: "none",
@@ -356,7 +356,7 @@ describe("PAYMENT_METHOD_INACTIVE", () => {
 		});
 
 		expect(error.guidance?.action).toContain(
-			"invalid_variable DARAJA_ENVIRONMENT (MPESA_ENVIRONMENT_UNKNOWN)",
+			"invalid_variable DARAJA_ENVIRONMENT (MPESA_ENVIRONMENT_UNKNOWN): Set DARAJA_ENVIRONMENT to sandbox or production, or remove it to follow NODE_ENV",
 		);
 		for (const value of Object.values(env)) {
 			expect(serialized).not.toContain(value);
@@ -424,7 +424,7 @@ describe("refuseDarajaRequests", () => {
 			expect(error).toMatchObject({
 				errorCode: "PAYMENT_METHOD_INACTIVE",
 				message: expect.stringContaining(
-					"M-PESA is inactive on this server (missing_variable DARAJA_CONSUMER_KEY",
+					"M-PESA is inactive on this server: missing_variable DARAJA_CONSUMER_KEY | ",
 				),
 			});
 			expect(classifyProviderInitiationFailure(error).kind).toBe(

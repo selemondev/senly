@@ -32,8 +32,12 @@ import { checkLedgerConservation } from "@/core/ledger/ledger-reconciliation";
 import { postLedgerGroup } from "@/core/ledger/ledger-writer";
 import { paymentCapturedPosting } from "@/core/ledger/postings";
 import { recordExternalReversal } from "@/core/payments/external-reversal";
+import { ProviderRegistry } from "@/core/payments/provider-registry";
 import { markReversalResultNotReceived } from "@/core/payments/refund-reversal-claim";
+import { activate } from "@/core/providers/activation";
+import { PROVIDER_CATALOG } from "@/core/providers/catalog";
 import { DarajaProviderError } from "@/core/providers/daraja/client";
+import { DARAJA_TOKEN_FETCH_FAILURE_CODE } from "@/core/providers/daraja/initiation-outcome";
 import { processDarajaCallback } from "@/core/providers/daraja/process";
 import { issuedTransactionStatusQueryKey } from "@/core/providers/daraja/status-query";
 import {
@@ -528,6 +532,63 @@ describe.skipIf(skip !== null)(
 				"reversal_outcome_unknown",
 			);
 			expect(second.status).not.toBe(201);
+		});
+
+		const retryUntilExhausted = async (refundId: string) => {
+			let cause: unknown = null;
+			for (let attempt = 1; attempt <= 3; attempt += 1) {
+				await initiate(refundId).catch((error: unknown) => {
+					cause = error;
+				});
+			}
+			await exhaust(refundId, cause);
+			return cause;
+		};
+
+		test("a reversal queued while M-PESA is inactive ends FAILED with payment_method_inactive and sends nothing", async () => {
+			const { refundId } = await processedRefund(1_000);
+			const inactive = new ProviderRegistry(
+				activate({
+					catalog: PROVIDER_CATALOG,
+					env: { NODE_ENV: "test" },
+					baseURL: null,
+					storedMode: null,
+					peers: {},
+					pins: {},
+				}),
+			);
+			vi.spyOn(paymentRegistry, "assertSupports").mockImplementation(() => {
+				throw inactive.refusal(PaymentProviders.DARAJA, "operator");
+			});
+
+			const cause = await retryUntilExhausted(refundId);
+			const refund = await kit.internalAdapter.findRefundById(refundId);
+
+			expect(cause).toMatchObject({ errorCode: "PAYMENT_METHOD_INACTIVE" });
+			expect(refund?.status).toBe(RefundStatus.FAILED);
+			expect(refund?.last_error).toMatchObject({
+				code: "payment_method_inactive",
+			});
+		});
+
+		test("a token failure on a reversal keeps its outcome after retries run out", async () => {
+			const { refundId } = await processedRefund(1_000);
+			const reverse = stubReverse(async () => {
+				throw new ApiError(
+					"Could not get a Daraja access token.",
+					DARAJA_TOKEN_FETCH_FAILURE_CODE,
+					503,
+				);
+			});
+
+			await retryUntilExhausted(refundId);
+			const refund = await kit.internalAdapter.findRefundById(refundId);
+
+			expect(reverse).toHaveBeenCalledTimes(3);
+			expect(refund?.status).toBe(RefundStatus.FAILED);
+			expect(refund?.last_error).toMatchObject({
+				code: "refund_initiation_failed",
+			});
 		});
 
 		test("a re-delivered initiation job never re-sends a reversal whose ack was lost", async () => {
