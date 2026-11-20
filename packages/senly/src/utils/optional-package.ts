@@ -1,4 +1,4 @@
-import { SenlyError } from "@senly/errors";
+import { OptionalPackageMissingError } from "@senly/errors";
 
 const NOT_FOUND_CODES = new Set(["ERR_MODULE_NOT_FOUND", "MODULE_NOT_FOUND"]);
 
@@ -26,9 +26,6 @@ export const importOptionalPackage = async <Module>(
 		return await load();
 	} catch (error) {
 		if (!isMissingPackage(error, name)) throw error;
-		throw new SenlyError(
-			`${purpose} needs the package "${name}". The package is not installed. Install it with npm install ${name}, pnpm add ${name}, yarn add ${name}, or bun add ${name}.`,
-			{ cause: error },
-		);
+		throw new OptionalPackageMissingError(name, purpose, { cause: error });
 	}
 };

@@ -1,3 +1,4 @@
+import { OptionalPackageMissingError } from "@senly/errors";
 import { describe, expect, it } from "vitest";
 
 import { importOptionalPackage } from "@/core/utils/optional-package";
@@ -28,11 +29,22 @@ describe("importOptionalPackage", () => {
 			"background queues",
 			() => Promise.reject(notFound("bullmq")),
 		).catch((error: Error) => error);
-		expect(failure).toBeInstanceOf(Error);
+		expect(failure).toBeInstanceOf(OptionalPackageMissingError);
 		expect((failure as Error).message).toContain("bullmq");
 		expect((failure as Error).message).toContain("background queues");
 		expect((failure as Error).message).toContain("npm install bullmq");
 		expect((failure as Error).message).toContain("bun add bullmq");
+	});
+
+	it("names the package when the runtime cannot find it", async () => {
+		const missing = "@senly/package-that-is-never-installed";
+		const failure = await importOptionalPackage(
+			missing,
+			"a missing feature",
+			() => import(missing),
+		).catch((error: Error) => error);
+		expect(failure).toBeInstanceOf(OptionalPackageMissingError);
+		expect((failure as OptionalPackageMissingError).packageName).toBe(missing);
 	});
 
 	it("recognises the Bun and CommonJS not-found wordings", async () => {

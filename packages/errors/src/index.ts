@@ -689,6 +689,48 @@ export class SenlyError extends Error {
 	}
 }
 
+/** Install commands for one package, keyed by package manager. */
+export type PackageInstallCommands = {
+	npm: string;
+	pnpm: string;
+	yarn: string;
+	bun: string;
+};
+
+/** Thrown when a feature needs an optional package that is not installed. */
+export class OptionalPackageMissingError extends SenlyError {
+	readonly packageName: string;
+	readonly purpose: string;
+	readonly installCommands: PackageInstallCommands;
+
+	constructor(
+		packageName: string,
+		purpose: string,
+		opts?: { cause?: unknown | undefined },
+	) {
+		const installCommands: PackageInstallCommands = {
+			npm: `npm install ${packageName}`,
+			pnpm: `pnpm add ${packageName}`,
+			yarn: `yarn add ${packageName}`,
+			bun: `bun add ${packageName}`,
+		};
+		super(
+			[
+				`${purpose} needs the package "${packageName}". The package is not installed. Install it with one of:`,
+				`  ${installCommands.npm}`,
+				`  ${installCommands.pnpm}`,
+				`  ${installCommands.yarn}`,
+				`  ${installCommands.bun}`,
+			].join("\n"),
+			opts,
+		);
+		initializeError(this, "OptionalPackageMissingError", opts?.cause);
+		this.packageName = packageName;
+		this.purpose = purpose;
+		this.installCommands = installCommands;
+	}
+}
+
 export class WebhookVerificationError extends Error {
 	constructor(
 		message: string,
