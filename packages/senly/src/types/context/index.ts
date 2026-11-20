@@ -2275,6 +2275,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 	): Promise<PaymentReceiptRecord | null>;
 	createPaymentAttempt(
 		data: PaymentAttemptInsert,
+		options?: { firstForIntent?: boolean },
 	): Promise<PaymentAttemptRecord>;
 	findPaymentAttempt(attempt_id: string): Promise<PaymentAttemptRecord | null>;
 	findPaymentAttemptByProviderReference(
@@ -2284,6 +2285,12 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 	listPaymentAttemptsForIntent(
 		payment_intent_id: string,
 	): Promise<PaymentAttemptRecord[]>;
+	lockPaymentAttemptsForIntent(
+		payment_intent_id: string,
+	): Promise<PaymentAttemptRecord[]>;
+	findLatestPaymentAttempts(
+		payment_intent_ids: string[],
+	): Promise<Map<string, PaymentAttemptRecord>>;
 	createPaymentAttemptMatchKey(
 		data: PaymentAttemptMatchKeyInsert,
 	): Promise<PaymentAttemptMatchKeyRecord>;
@@ -2312,6 +2319,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 	upsertPaymentIntentProgress(
 		payment_intent_id: string,
 		change: PaymentIntentProgressChange,
+		options?: { insertFirst?: boolean },
 	): Promise<PaymentIntentProgressRecord>;
 	updatePaymentAttemptStatusIfCurrent(
 		attempt_id: string,

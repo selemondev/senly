@@ -263,6 +263,7 @@ export const createPaymentContext = async <Options extends SenlyOptions>(
 			calculateLineTax: lineTaxCalculator(options),
 			licenseKeySecret: options.secret,
 			discountStacking: resolveDiscountStacking(options),
+			stk: options.daraja,
 		},
 	);
 

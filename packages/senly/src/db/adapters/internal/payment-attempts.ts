@@ -18,7 +18,13 @@ type PaymentAttemptsMethodKeys =
 	| "findPaymentAttempt"
 	| "findPaymentAttemptByProviderReference"
 	| "listPaymentAttemptsForIntent"
+	| "lockPaymentAttemptsForIntent"
+	| "findLatestPaymentAttempts"
 	| "updatePaymentAttemptStatusIfCurrent";
+
+const byCreation = (a: PaymentAttemptRecord, b: PaymentAttemptRecord) =>
+	a.created_at.getTime() - b.created_at.getTime() ||
+	(a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
 type AssetAmountColumn =
 	| "asset_amount"
@@ -78,10 +84,18 @@ export const paymentAttemptRecord = (
 export const createPaymentAttemptsMethods = (
 	ctx: AdapterContext,
 ): Pick<InternalAdapter, PaymentAttemptsMethodKeys> => {
-	const { adapter, create, findAll, findOne, internalAdapter, update } = ctx;
+	const {
+		adapter,
+		create,
+		findAll,
+		findMany,
+		findOne,
+		internalAdapter,
+		update,
+	} = ctx;
 
 	return {
-		createPaymentAttempt: async (data) => {
+		createPaymentAttempt: async (data, options) => {
 			const { asset_amount, asset_offset, asset_amount_received, ...rest } =
 				data;
 			return runWithTransaction(
@@ -99,6 +113,7 @@ export const createPaymentAttemptsMethods = (
 					await internalAdapter.upsertPaymentIntentProgress(
 						attempt.payment_intent_id,
 						{ latest_attempt_id: attempt.id },
+						{ insertFirst: options?.firstForIntent === true },
 					);
 					return attempt;
 				},
@@ -128,7 +143,36 @@ export const createPaymentAttemptsMethods = (
 			const rows = await findAll("payment_attempts", [
 				{ field: "payment_intent_id", value: paymentIntentId },
 			]);
-			return rows.map(paymentAttemptRecord);
+			return rows.map(paymentAttemptRecord).sort(byCreation);
+		},
+
+		lockPaymentAttemptsForIntent: async (paymentIntentId) => {
+			const rows = await findAll(
+				"payment_attempts",
+				[{ field: "payment_intent_id", value: paymentIntentId }],
+				{ lock: "update" },
+			);
+			return rows.map(paymentAttemptRecord).sort(byCreation);
+		},
+
+		findLatestPaymentAttempts: async (paymentIntentIds) => {
+			const latest = new Map<string, PaymentAttemptRecord>();
+			if (paymentIntentIds.length === 0) return latest;
+			const progress = await findMany("payment_intent_progress", [
+				{ field: "payment_intent_id", value: paymentIntentIds, operator: "in" },
+			]);
+			const attemptIds = progress.flatMap((row) =>
+				row.latest_attempt_id === null ? [] : [row.latest_attempt_id],
+			);
+			if (attemptIds.length === 0) return latest;
+			const attempts = await findMany("payment_attempts", [
+				{ field: "id", value: attemptIds, operator: "in" },
+			]);
+			for (const row of attempts) {
+				const attempt = paymentAttemptRecord(row);
+				latest.set(attempt.payment_intent_id, attempt);
+			}
+			return latest;
 		},
 
 		updatePaymentAttemptStatusIfCurrent: async (

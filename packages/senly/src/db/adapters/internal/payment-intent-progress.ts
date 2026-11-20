@@ -40,7 +40,7 @@ export const createPaymentIntentProgressMethods = (
 			return row ? paymentIntentProgressRecord(row) : null;
 		},
 
-		upsertPaymentIntentProgress: async (paymentIntentId, change) =>
+		upsertPaymentIntentProgress: async (paymentIntentId, change, options) =>
 			runWithTransaction(
 				adapter,
 				async () => {
@@ -48,12 +48,14 @@ export const createPaymentIntentProgressMethods = (
 						{ field: "payment_intent_id", value: paymentIntentId },
 					];
 					const values = { ...change, updated_at: realClock.now() };
-					const updated = await update(
-						"payment_intent_progress",
-						where,
-						values,
-					);
-					if (updated) return paymentIntentProgressRecord(updated);
+					if (!options?.insertFirst) {
+						const updated = await update(
+							"payment_intent_progress",
+							where,
+							values,
+						);
+						if (updated) return paymentIntentProgressRecord(updated);
+					}
 					try {
 						return paymentIntentProgressRecord(
 							await runWithTransaction(

@@ -13,6 +13,10 @@ import {
 } from "@/core/db/adapters/internal/adapter-statuses";
 import { paymentIntentResponse } from "@/core/db/adapters/internal/responses/billing";
 import {
+	stkAttemptAccount,
+	syncStkAttempts,
+} from "@/core/payments/attempts/stk-attempts";
+import {
 	claimedInitiationMetadata,
 	initiationNotBefore,
 	withNewInitiationAttempt,
@@ -60,9 +64,38 @@ export const createPaymentIntentsMethods = (
 		findAll,
 		findMany,
 		findOne,
+		internalAdapter,
+		options,
 		update,
 		updateMany,
 	} = ctx;
+
+	const syncAttempts = (row: DbPaymentIntent) =>
+		syncStkAttempts(
+			{ adapter, internalAdapter },
+			{
+				id: row.id,
+				status: row.status,
+				amount: row.amount,
+				currency: row.currency,
+				phone_number: row.phone_number,
+				provider_transaction_id: row.provider_transaction_id,
+				provider_metadata: row.provider_metadata,
+				last_error: row.last_error,
+				dunning_attempt: row.dunning_attempt,
+				status_checked_at: row.status_checked_at,
+				reconciliation_required_at: row.reconciliation_required_at,
+				metadata: row.metadata,
+			},
+			stkAttemptAccount(options.stk),
+		);
+
+	const writeIntent = (write: () => Promise<DbPaymentIntent | null>) =>
+		runWithTransaction(adapter, async () => {
+			const row = await write();
+			if (row) await syncAttempts(row);
+			return row;
+		});
 
 	return {
 		createPaymentIntent: async (
@@ -142,10 +175,8 @@ export const createPaymentIntentsMethods = (
 				reconciliation_required_at?: Date | null;
 			},
 		) => {
-			const result = await update(
-				"payment_intents",
-				[{ field: "id", value: intentId }],
-				data,
+			const result = await writeIntent(() =>
+				update("payment_intents", [{ field: "id", value: intentId }], data),
 			);
 			if (!result) {
 				throw new Error(`Payment intent ${intentId} not found`);
@@ -163,17 +194,19 @@ export const createPaymentIntentsMethods = (
 				provider_metadata?: Record<string, unknown>;
 			},
 		) => {
-			const result = await update(
-				"payment_intents",
-				[
-					{ field: "id", value: intentId },
-					{
-						field: "status",
-						value: UPDATABLE_PAYMENT_INTENT_STATUSES,
-						operator: "in",
-					},
-				],
-				data,
+			const result = await writeIntent(() =>
+				update(
+					"payment_intents",
+					[
+						{ field: "id", value: intentId },
+						{
+							field: "status",
+							value: UPDATABLE_PAYMENT_INTENT_STATUSES,
+							operator: "in",
+						},
+					],
+					data,
+				),
 			);
 			return result ? paymentIntentResponse(result) : null;
 		},
@@ -258,23 +291,25 @@ export const createPaymentIntentsMethods = (
 					return null;
 				}
 			}
-			const result = await update(
-				"payment_intents",
-				[
-					{ field: "id", value: paymentIntentId },
+			const result = await writeIntent(() =>
+				update(
+					"payment_intents",
+					[
+						{ field: "id", value: paymentIntentId },
+						{
+							field: "status",
+							value: CONFIRMABLE_PAYMENT_INTENT_STATUSES,
+							operator: "in",
+						},
+					],
 					{
-						field: "status",
-						value: CONFIRMABLE_PAYMENT_INTENT_STATUSES,
-						operator: "in",
+						status: PaymentIntentStatus.PROCESSING,
+						dunning_attempt: options?.dunning_attempt ?? null,
+						provider_metadata: withNewInitiationAttempt({
+							provider_metadata: intent.provider_metadata,
+						}),
 					},
-				],
-				{
-					status: PaymentIntentStatus.PROCESSING,
-					dunning_attempt: options?.dunning_attempt ?? null,
-					provider_metadata: withNewInitiationAttempt({
-						provider_metadata: intent.provider_metadata,
-					}),
-				},
+				),
 			);
 			return result ? paymentIntentResponse(result) : null;
 		},
@@ -373,28 +408,34 @@ export const createPaymentIntentsMethods = (
 			]);
 			let marked = 0;
 			for (const row of rows) {
-				// Writing updated_at back keeps the row's own time: the column stamps itself on every update.
-				marked += await updateMany(
-					"payment_intents",
-					[
-						{ field: "id", value: row.id },
-						{
-							field: "status",
-							value: [
-								PaymentIntentStatus.PROCESSING,
-								PaymentIntentStatus.REQUIRES_ACTION,
-								PaymentIntentStatus.CANCELED,
-							],
-							operator: "in",
-						},
-						{
-							field: "updated_at",
-							value: new Date(row.updated_at.getTime() + 1),
-							operator: "lte",
-						},
-					],
-					{ status_checked_at: checkedAt, updated_at: row.updated_at },
-				);
+				marked += await runWithTransaction(adapter, async () => {
+					// Writing updated_at back keeps the row's own time: the column stamps itself on every update.
+					const changed = await updateMany(
+						"payment_intents",
+						[
+							{ field: "id", value: row.id },
+							{
+								field: "status",
+								value: [
+									PaymentIntentStatus.PROCESSING,
+									PaymentIntentStatus.REQUIRES_ACTION,
+									PaymentIntentStatus.CANCELED,
+								],
+								operator: "in",
+							},
+							{
+								field: "updated_at",
+								value: new Date(row.updated_at.getTime() + 1),
+								operator: "lte",
+							},
+						],
+						{ status_checked_at: checkedAt, updated_at: row.updated_at },
+					);
+					if (changed > 0) {
+						await syncAttempts({ ...row, status_checked_at: checkedAt });
+					}
+					return changed;
+				});
 			}
 			return marked;
 		},
@@ -480,13 +521,15 @@ export const createPaymentIntentsMethods = (
 				updated_at?: Date;
 			},
 		) => {
-			const result = await update(
-				"payment_intents",
-				[
-					{ field: "id", value: intentId },
-					{ field: "status", value: currentStatuses, operator: "in" },
-				],
-				data,
+			const result = await writeIntent(() =>
+				update(
+					"payment_intents",
+					[
+						{ field: "id", value: intentId },
+						{ field: "status", value: currentStatuses, operator: "in" },
+					],
+					data,
+				),
 			);
 			return result ? paymentIntentResponse(result) : null;
 		},
@@ -514,6 +557,9 @@ export const createPaymentIntentsMethods = (
 					[{ field: "id", value: paymentIntentId }],
 					data,
 				);
+				if (updated && row.status !== PaymentIntentStatus.SUCCEEDED) {
+					await syncAttempts(updated);
+				}
 				return updated ? paymentIntentResponse(updated) : null;
 			}),
 
@@ -540,6 +586,7 @@ export const createPaymentIntentsMethods = (
 					[{ field: "id", value: paymentIntentId }],
 					{ provider_metadata: metadata },
 				);
+				await syncAttempts(claimed!);
 				return {
 					claimed: true as const,
 					paymentIntent: paymentIntentResponse(claimed!),
