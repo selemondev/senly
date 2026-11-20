@@ -414,7 +414,7 @@ export const initiatePaymentByToken = (rateLimiter: RateLimiters) =>
 							},
 						},
 						"400": payLinkErrorResponse(
-							"Invalid phone number, the invoice has nothing due, the amount is not in whole shillings or is above the M-PESA limit, or amount is not a positive integer (INVOICE_PAYMENT_AMOUNT_INVALID with reason not_positive_integer)",
+							"Invalid phone number, the invoice has nothing due, the amount is not in whole shillings or is above the M-PESA limit, amount is not a positive integer (INVOICE_PAYMENT_AMOUNT_INVALID with reason not_positive_integer), or the payment method is inactive on this server",
 							[
 								"PHONE_NUMBER_REQUIRED",
 								"INVALID_PHONE_NUMBER",
@@ -422,6 +422,7 @@ export const initiatePaymentByToken = (rateLimiter: RateLimiters) =>
 								"INVALID_AMOUNT",
 								"INVOICE_PAYMENT_AMOUNT_INVALID",
 								"PAYMENT_AMOUNT_EXCEEDS_LIMIT",
+								"PAYMENT_METHOD_INACTIVE",
 							],
 							{ refusal: true },
 						),
@@ -472,6 +473,7 @@ export const startInvoiceTokenPayment = async (
 	if (invoice.amount_due <= 0) {
 		throw payLinkRefusal("nothing_due", "INVOICE_NOT_PAYABLE", 400);
 	}
+	ctx.context.paymentRegistry.assertActive(PaymentProviders.DARAJA);
 
 	const promptPending = {
 		noun: "invoice",

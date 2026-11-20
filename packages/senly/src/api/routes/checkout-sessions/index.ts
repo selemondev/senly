@@ -1256,7 +1256,7 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 							},
 						},
 						"400": checkoutSessionErrorResponse(
-							"Invalid phone number, a price no longer on sale, a price the session mode cannot charge, nothing to pay, or an amount not in whole shillings or above the M-PESA limit",
+							"Invalid phone number, a price no longer on sale, a price the session mode cannot charge, nothing to pay, an amount not in whole shillings or above the M-PESA limit, or a payment method inactive on this server",
 							[
 								"PHONE_NUMBER_REQUIRED",
 								"INVALID_PHONE_NUMBER",
@@ -1264,6 +1264,7 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 								"CHECKOUT_SESSION_NOT_PAYABLE",
 								"INVALID_AMOUNT",
 								"PAYMENT_AMOUNT_EXCEEDS_LIMIT",
+								"PAYMENT_METHOD_INACTIVE",
 							],
 							checkoutRefusalContextOpenApi,
 						),
@@ -1430,6 +1431,7 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 					}
 
 					if (!subscriptionMode) refuseAmountNotWholeShillings(amount);
+					ctx.context.paymentRegistry.assertActive(PaymentProviders.DARAJA);
 
 					const pendingResponse = () =>
 						ctx.json(

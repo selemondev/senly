@@ -1,6 +1,7 @@
 import type { EmailAdapter } from "@senly/email";
 import { SenlyError, TestClocksDisabledError } from "@senly/errors";
 import { flushRuntimeLogs } from "@senly/logger";
+import { PaymentProviders } from "@senly/shared";
 import { isProductionEnv, isStudioRun } from "@senly/std-env";
 
 import { getAdapter } from "@/core/db/adapters/get-adapter";
@@ -8,6 +9,7 @@ import { getAdapter } from "@/core/db/adapters/get-adapter";
 import { createEndpointTree } from "../api";
 import { toPaymentEndpoints } from "../api/payment-endpoints";
 import { createProviderCircuitBreakers } from "../circuit-breaker";
+import { ProviderRegistry } from "../payments/provider-registry";
 import { createDarajaProvider } from "../payments/providers/daraja-provider";
 import { startPluginHookReplay } from "../plugins/lifecycle";
 import { resolveSenlyPlugins } from "../plugins/runtime";
@@ -21,6 +23,7 @@ import {
 	invalidateToken,
 	shareDarajaTokenThrough,
 } from "../providers/daraja/constant";
+import { refuseDarajaRequests } from "../providers/daraja/inactive-client";
 import { installDarajaSettings } from "../providers/daraja/settings";
 import {
 	createSimulatedDarajaClient,
@@ -120,6 +123,7 @@ const startSenly = async <Options extends SenlyOptions>(
 		baseURL: options.baseURL ?? null,
 		storedMode: null,
 	});
+	ctx.paymentRegistry = new ProviderRegistry(providers);
 	logProvidersStartupLine(ctx.logger, providers, {
 		production: isProductionEnv(),
 		studio: isStudioRun(),
@@ -201,13 +205,25 @@ const startSenly = async <Options extends SenlyOptions>(
 	);
 
 	const { createDarajaClient } = await import("../providers/daraja/client");
-	const darajaClient = createDarajaClient({
+	const mpesaActive = providers.providers.some(
+		(provider) =>
+			provider.adapterId === PaymentProviders.DARAJA &&
+			provider.status === "active",
+	);
+	const liveDarajaClient = createDarajaClient({
 		getBaseURL: () => ctx.baseURL,
 		getTunnelURL: () => ctx.tunnelURL,
 		tracing,
 		stk: options.daraja,
 	});
-	ctx.paymentRegistry.register(createDarajaProvider(darajaClient));
+	const darajaClient = mpesaActive
+		? liveDarajaClient
+		: refuseDarajaRequests(liveDarajaClient, () =>
+				ctx.paymentRegistry.refusal(PaymentProviders.DARAJA, "operator"),
+			);
+	if (mpesaActive) {
+		ctx.paymentRegistry.register(createDarajaProvider(darajaClient));
+	}
 	const deliverSimulated = deliverToSenly(runtimeCtx);
 	const darajaClientFor = (testClockId: string | null) => {
 		if (!testClockId) return darajaClient;

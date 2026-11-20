@@ -1627,7 +1627,7 @@ export const confirmPaymentIntent = (rateLimiter: RateLimiters) =>
 						},
 						"400": {
 							description:
-								"Invalid request or Idempotency-Key, the payment intent already succeeded or was canceled, its amount is not in whole shillings, or its amount or customer does not match the linked invoice",
+								"Invalid request or Idempotency-Key, the payment intent already succeeded or was canceled, its amount is not in whole shillings, its amount or customer does not match the linked invoice, or its payment method is inactive on this server",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
@@ -1643,6 +1643,7 @@ export const confirmPaymentIntent = (rateLimiter: RateLimiters) =>
 											"PAYMENT_AMOUNT_EXCEEDS_INVOICE_BALANCE",
 											"PAYMENT_INTENT_ALREADY_CANCELED",
 											"PAYMENT_INTENT_ALREADY_SUCCEEDED",
+											"PAYMENT_METHOD_INACTIVE",
 										],
 										{ includeParam: true },
 									),
@@ -1762,6 +1763,7 @@ export const confirmPaymentIntent = (rateLimiter: RateLimiters) =>
 						amount: existing.amount,
 					});
 				}
+				ctx.context.paymentRegistry.assertActive(existing.provider);
 
 				const idempotency = await claimIdempotencyRecord(ctx.context, {
 					scope: idempotencyScope,

@@ -165,6 +165,7 @@ export {
 	PAY_LINK_UNAVAILABLE_REASONS,
 	type PayLinkUnavailableReason,
 	payLinkUnavailableGuidance,
+	paymentMethodInactiveGuidance,
 	paymentPromptLimitGuidance,
 	rateLimitGuidance,
 } from "./api-error-agent";

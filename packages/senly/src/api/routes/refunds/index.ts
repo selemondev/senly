@@ -777,7 +777,7 @@ export const processRefund = (rateLimiter: RateLimiters) =>
 						},
 						"400": {
 							description:
-								"Invalid request, or the refund status does not allow processing",
+								"Invalid request, the refund status does not allow processing, or its provider is inactive on this server",
 							headers: { ...commonHeaders },
 							content: {
 								"application/json": {
@@ -790,6 +790,7 @@ export const processRefund = (rateLimiter: RateLimiters) =>
 											"REFUND_ALREADY_FAILED",
 											"REFUND_ALREADY_SUCCEEDED",
 											"REFUND_NOT_FAILED",
+											"PAYMENT_METHOD_INACTIVE",
 										],
 										{ includeParam: true },
 									),
@@ -846,6 +847,7 @@ export const processRefund = (rateLimiter: RateLimiters) =>
 					? ({ type: "RETRY" } as const)
 					: ({ type: "PROCESS" } as const);
 			transitionRefund(existing.status as RefundStatus, event);
+			ctx.context.paymentRegistry.assertActive(existing.provider as Providers);
 			if (isReversalFailureUnconfirmed(existing)) {
 				await refuseUnconfirmedReversal(ctx.context, existing);
 			}

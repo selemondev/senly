@@ -24,6 +24,7 @@ import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters, RedisClient } from "@/core/types/redis";
 import { initFetch } from "@/core/utils/fetch";
 import type { DirectEndpoint } from "@/test-support/direct-endpoint";
+import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 
 const passthrough = createPaymentMiddleware(async () => ({}));
 const rateLimiters = {
@@ -102,6 +103,7 @@ describe("account balance routes", () => {
 			baseURL: "https://merchant.example.com",
 			tunnelURL: "",
 			runtimeEvents: { emit: <T>(value: T) => value },
+			paymentRegistry: createTestPaymentRegistry(),
 			requestId: "account-balance-test",
 			plugins: [],
 			pluginEvents: {},

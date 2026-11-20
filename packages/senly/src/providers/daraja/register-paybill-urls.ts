@@ -1,5 +1,8 @@
 import { ApiError } from "@senly/errors";
+import { PaymentProviders } from "@senly/shared";
 
+import { ProviderRegistry } from "@/core/payments/provider-registry";
+import { inspectProviders } from "@/core/providers/load";
 import { getBaseURL } from "@/core/utils/url";
 
 import { createDarajaClient } from "./client";
@@ -72,6 +75,20 @@ export const registerPaybillUrls = async (input: {
 	client?: RegisterClient;
 }): Promise<PaybillRegistration> => {
 	const urls = resolveC2BUrls(publicHttpsBase(input.options));
+	if (!input.client) {
+		const registry = new ProviderRegistry(
+			await inspectProviders({ baseURL: input.options.baseURL ?? null }),
+		);
+		if (
+			registry.activation?.providers.some(
+				(provider) =>
+					provider.adapterId === PaymentProviders.DARAJA &&
+					provider.status !== "active",
+			)
+		) {
+			throw registry.refusal(PaymentProviders.DARAJA, "operator");
+		}
+	}
 	const client = input.client ?? createDarajaClient();
 	const registration = {
 		short_code: normalizeShortCode(),

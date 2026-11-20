@@ -5029,6 +5029,7 @@ const autoChargeInvoice = async (
 			throw delayedError();
 		}
 	}
+	context.paymentRegistry.assertActive(PaymentProviders.DARAJA, "operator");
 
 	const shouldCreatePaymentIntent =
 		!paymentIntent ||
