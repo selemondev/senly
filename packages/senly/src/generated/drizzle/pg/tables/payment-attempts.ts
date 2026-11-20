@@ -9,7 +9,6 @@ import {
 	index,
 	integer,
 	jsonb,
-	numeric,
 	pgTable,
 	timestamp,
 	uniqueIndex,
@@ -17,6 +16,8 @@ import {
 	varchar,
 } from "drizzle-orm/pg-core";
 import { uuidv7 } from "uuidv7";
+
+import { pgStringNumeric } from "@/core/db/runtime/decimal";
 
 import { paymentAttemptFlow, paymentAttemptStatus } from "../enums";
 import { paymentIntentSchema } from "./invoices__payment-intents";
@@ -47,14 +48,21 @@ export const paymentAttemptSchema: any = pgTable(
 		assetSymbol: varchar("asset_symbol", { length: 32 }).notNull(),
 		assetDecimals: integer("asset_decimals").notNull(),
 		assetUnit: varchar("asset_unit", { length: 3 }).notNull(),
-		assetAmount: numeric("asset_amount", { precision: 38, scale: 0 }).notNull(),
-		assetOffset: numeric("asset_offset", { precision: 38, scale: 0 })
-			.notNull()
-			.default("0"),
-		assetAmountReceived: numeric("asset_amount_received", {
+		assetAmount: pgStringNumeric("payment_attempts", "asset_amount", {
+			precision: 38,
+			scale: 0,
+		}).notNull(),
+		assetOffset: pgStringNumeric("payment_attempts", "asset_offset", {
 			precision: 38,
 			scale: 0,
 		})
+			.notNull()
+			.default("0"),
+		assetAmountReceived: pgStringNumeric(
+			"payment_attempts",
+			"asset_amount_received",
+			{ precision: 38, scale: 0 },
+		)
 			.notNull()
 			.default("0"),
 		nextAction: jsonb("next_action"),

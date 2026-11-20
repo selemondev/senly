@@ -7,6 +7,7 @@ import { uuidv7 } from "uuidv7";
 
 import { realClock } from "@/core/context/clock";
 
+import { mysqlStringDecimal, pgStringNumeric } from "./decimal";
 import type {
 	ColumnIR,
 	JsonDefault,
@@ -138,6 +139,7 @@ const coreApi = (dialect: Dialect): CoreApi =>
 
 const runtimeColumn = (
 	dialect: Dialect,
+	tableName: string,
 	col: ColumnIR,
 ): DrizzleColumnBuilder => {
 	const name = col.name;
@@ -163,7 +165,7 @@ const runtimeColumn = (
 						? pg.bigserial(name, { mode: "number" })
 						: pg.bigint(name, { mode: "number" });
 				case "decimal":
-					return pg.numeric(name, {
+					return pgStringNumeric(tableName, name, {
 						precision: requireNumber(col.precision, col, "precision"),
 						scale: requireNumber(col.scale, col, "scale"),
 					});
@@ -205,7 +207,7 @@ const runtimeColumn = (
 				case "bigint":
 					return mysql.bigint(name, { mode: "number" });
 				case "decimal":
-					return mysql.decimal(name, {
+					return mysqlStringDecimal(tableName, name, {
 						precision: requireNumber(col.precision, col, "precision"),
 						scale: requireNumber(col.scale, col, "scale"),
 					});
@@ -258,7 +260,7 @@ const compileRuntime = (
 		const props = requiredMapValue(propsByTable, table.tableName);
 		const columns: Record<string, unknown> = {};
 		for (const col of table.columns) {
-			let builder = runtimeColumn(dialect, col);
+			let builder = runtimeColumn(dialect, table.tableName, col);
 			if (col.primaryKey) builder = builder.primaryKey?.() ?? builder;
 			else if (col.notNull) builder = builder.notNull?.() ?? builder;
 			if (col.autoIncrement && dialect === "mysql")

@@ -38,7 +38,8 @@ export type DrizzleAdapterErrorCode =
 	| "IR_MISSING_DECIMAL_SCALE"
 	| "IR_MISSING_ENUM_VALUES"
 	| "IR_MISSING_STRING_LENGTH"
-	| "IR_UNSAFE_OPERATOR";
+	| "IR_UNSAFE_OPERATOR"
+	| "DECIMAL_NOT_STRING";
 
 export type ValidationErrorCode =
 	| "COLUMN_STRING_MISSING_LENGTH"

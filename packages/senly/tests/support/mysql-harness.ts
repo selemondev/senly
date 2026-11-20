@@ -1,4 +1,9 @@
-import type { Connection, Pool, RowDataPacket } from "mysql2/promise";
+import type {
+	Connection,
+	ConnectionOptions,
+	Pool,
+	RowDataPacket,
+} from "mysql2/promise";
 import { createConnection, createPool } from "mysql2/promise";
 
 import { isDockerAvailable, startTestContainer } from "./docker-container";
@@ -29,6 +34,7 @@ export const expandMysqlStatements = (
 
 export interface MySQLHarness {
 	connection: Connection;
+	connectionOptions: ConnectionOptions;
 	pool: Pool;
 	apply(statements: readonly string[]): Promise<void>;
 	teardown(): Promise<void>;
@@ -109,17 +115,18 @@ export const createMySQLHarness = async (
 			}
 		};
 
-		const pool = createPool({
+		const connectionOptions: ConnectionOptions = {
 			host,
 			port,
 			user: "root",
 			password,
 			database,
-			connectionLimit: 20,
-		});
+		};
+		const pool = createPool({ ...connectionOptions, connectionLimit: 20 });
 
 		return {
 			connection: readyConnection,
+			connectionOptions,
 			pool,
 			apply,
 			teardown: async () => {

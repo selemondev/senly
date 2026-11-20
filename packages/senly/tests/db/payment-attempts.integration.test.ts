@@ -1,11 +1,23 @@
 import { generateSQL, generateTriggers } from "@senly/schema/engine";
 import type { RowDataPacket } from "mysql2/promise";
+import { createPool } from "mysql2/promise";
+import { types as pgTypes } from "pg";
 import { uuidv7 } from "uuidv7";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { drizzleAdapter } from "@/core/db/adapters/drizzle-adapter/adapter";
+import { createInternalAdapter } from "@/core/db/adapters/internal-adapter";
 import { paymentAttemptRecord } from "@/core/db/adapters/internal/payment-attempts";
+import type { DatabaseRuntime, MySqlPool } from "@/core/db/runtime";
+import { createMySqlRuntime, createPostgresRuntime } from "@/core/db/runtime";
 import { senlySchema } from "@/core/db/schema";
+import type {
+	InternalAdapter,
+	PaymentAttemptInsert,
+} from "@/core/types/context";
+import type { DBAdapter } from "@/core/types/db/adapter";
 import type { DbPaymentAttempt } from "@/core/types/db/schema/db";
+import type { SenlyOptions } from "@/core/types/init";
 import type { MySQLHarness } from "@/test-support/mysql-harness";
 import {
 	createMySQLHarness,
@@ -20,6 +32,7 @@ import {
 const TWO_POW_60 = 2n ** 60n;
 const MAX_38_DIGITS = "9".repeat(38);
 const FOUR_BYTE_CHAR = "𝔸";
+const PG_NUMERIC_OID = 1700;
 
 const fullLength = (length: number) => FOUR_BYTE_CHAR.repeat(length);
 
@@ -41,6 +54,25 @@ const attemptRow = (
 	asset_decimals: 2,
 	asset_unit: "KES",
 	asset_amount: "150000",
+	...fields,
+});
+
+const attemptInsert = (
+	paymentIntentId: string,
+	fields: Partial<PaymentAttemptInsert> = {},
+): PaymentAttemptInsert => ({
+	payment_intent_id: `pi_${paymentIntentId}`,
+	provider: "DARAJA",
+	network: "mpesa",
+	account: "174379",
+	flow: "PAYER_TRANSFER",
+	amount: 150_000,
+	currency: "KES",
+	asset_id: "KES",
+	asset_symbol: "KES",
+	asset_decimals: 2,
+	asset_unit: "KES",
+	asset_amount: 150_000n,
 	...fields,
 });
 
@@ -66,6 +98,61 @@ const settledCodes = (results: PromiseSettledResult<unknown>[]) => ({
 	),
 });
 
+const internalAdapterFor = (runtime: DatabaseRuntime): InternalAdapter => {
+	// SAFETY: these tests call only payment attempt methods, which read no other option.
+	const options = { version: "2026-08-27" } as unknown as SenlyOptions;
+	return createInternalAdapter(
+		drizzleAdapter(runtime)(options) as DBAdapter<SenlyOptions>,
+	);
+};
+
+const expectRoundTrips = async (
+	internal: InternalAdapter,
+	paymentIntentId: string,
+	secondIntentId: string,
+) => {
+	const large = await internal.createPaymentAttempt(
+		attemptInsert(paymentIntentId, {
+			asset_amount: TWO_POW_60,
+			asset_offset: 7n,
+			provider_reference: `ws_CO_${paymentIntentId}`,
+		}),
+	);
+	expect(large.id).toMatch(/^pat_[0-9a-f-]{36}$/);
+	expect(large.asset_amount).toBe(TWO_POW_60);
+	const readLarge = await internal.findPaymentAttempt(large.id);
+	expect(readLarge?.asset_amount).toBe(TWO_POW_60);
+	expect(readLarge?.asset_offset).toBe(7n);
+	expect(readLarge?.asset_amount_received).toBe(0n);
+	expect(readLarge?.status).toBe("STARTED");
+	expect(
+		(
+			await internal.findPaymentAttemptByProviderReference(
+				"DARAJA",
+				`ws_CO_${paymentIntentId}`,
+			)
+		)?.id,
+	).toBe(large.id);
+	expect(
+		(await internal.listPaymentAttemptsForIntent(`pi_${paymentIntentId}`)).map(
+			(attempt) => attempt.id,
+		),
+	).toEqual([large.id]);
+
+	const widest = await internal.createPaymentAttempt(
+		attemptInsert(secondIntentId, {
+			asset_amount: BigInt(MAX_38_DIGITS),
+			asset_offset: BigInt(MAX_38_DIGITS),
+			asset_amount_received: BigInt(MAX_38_DIGITS),
+		}),
+	);
+	const readWidest = await internal.findPaymentAttempt(widest.id);
+	expect(readWidest?.asset_amount.toString()).toBe(MAX_38_DIGITS);
+	expect(readWidest?.asset_offset.toString()).toBe(MAX_38_DIGITS);
+	expect(readWidest?.asset_amount_received.toString()).toBe(MAX_38_DIGITS);
+	return large.id;
+};
+
 describe("payment attempt row mapper", () => {
 	// SAFETY: attemptRow plus these fields fills every column the mapper reads.
 	const row = attemptRow(uuidv7(), {
@@ -87,26 +174,19 @@ describe("payment attempt row mapper", () => {
 			`payment_attempts.${column} arrived as`,
 		);
 	});
-
-	it("reads each decimal(38, 0) string as a bigint", () => {
-		const record = paymentAttemptRecord({
-			...row,
-			asset_amount: MAX_38_DIGITS,
-		});
-		expect(record.asset_amount).toBe(BigInt(MAX_38_DIGITS));
-		expect(record.asset_offset).toBe(0n);
-		expect(record.id).toBe(`pat_${row.id}`);
-		expect(record.payment_intent_id).toBe(`pi_${row.payment_intent_id}`);
-	});
 });
 
 describe.skipIf(pgUnavailableReason() !== null)(
 	"payment_attempts on PostgreSQL 16",
 	() => {
 		let db: TestDatabase;
+		let internal: InternalAdapter;
 
 		beforeAll(async () => {
 			db = await createTestDatabase();
+			internal = internalAdapterFor(
+				await createPostgresRuntime(db.pool, { portableSchema: senlySchema }),
+			);
 		}, 240_000);
 
 		afterAll(async () => {
@@ -177,71 +257,62 @@ describe.skipIf(pgUnavailableReason() !== null)(
 			});
 		});
 
-		it("writes and reads back an asset_amount of 2^60 as the same bigint", async () => {
+		it("refuses a dunning_attempt below 1", async () => {
 			const intentId = await createIntent();
-			const created = await db.internalAdapter.createPaymentAttempt({
-				payment_intent_id: `pi_${intentId}`,
-				provider: "DARAJA",
-				network: "mpesa",
-				account: "174379",
-				flow: "PAYER_TRANSFER",
-				amount: 150_000,
-				currency: "KES",
-				asset_id: "KES",
-				asset_symbol: "KES",
-				asset_decimals: 2,
-				asset_unit: "KES",
-				asset_amount: TWO_POW_60,
-				asset_offset: 7n,
-				provider_reference: "ws_CO_191120261030001234",
+			await expect(
+				insert(attemptRow(intentId, { dunning_attempt: 0 })),
+			).rejects.toMatchObject({
+				code: "23514",
+				constraint: "payment_attempt_dunning_attempt_check",
 			});
-			expect(created.id).toMatch(/^pat_[0-9a-f-]{36}$/);
-			expect(created.asset_amount).toBe(TWO_POW_60);
-
-			const read = await db.internalAdapter.findPaymentAttempt(created.id);
-			expect(read?.asset_amount).toBe(TWO_POW_60);
-			expect(read?.asset_offset).toBe(7n);
-			expect(read?.asset_amount_received).toBe(0n);
-			expect(read?.status).toBe("STARTED");
-			expect(
-				(
-					await db.internalAdapter.findPaymentAttemptByProviderReference(
-						"DARAJA",
-						"ws_CO_191120261030001234",
-					)
-				)?.id,
-			).toBe(created.id);
-			expect(
-				(
-					await db.internalAdapter.listPaymentAttemptsForIntent(
-						`pi_${intentId}`,
-					)
-				).map((attempt) => attempt.id),
-			).toEqual([created.id]);
+			await expect(
+				insert(attemptRow(intentId, { dunning_attempt: 1 })),
+			).resolves.toBeUndefined();
 		});
 
-		it("round-trips a 38-digit asset_amount literal unchanged", async () => {
-			const intentId = await createIntent();
-			const row = attemptRow(intentId, {
-				asset_amount: MAX_38_DIGITS,
-				asset_amount_received: MAX_38_DIGITS,
+		it("refuses an attempt whose intent or receipt does not exist", async () => {
+			await expect(insert(attemptRow(uuidv7()))).rejects.toMatchObject({
+				code: "23503",
+				constraint:
+					"payment_attempts_payment_intent_id_payment_intents_id_fk_0",
 			});
-			await insert(row);
-			const { rows } = await db.pool.query<{
-				asset_amount: string;
-				asset_amount_received: string;
-			}>(
-				"select asset_amount, asset_amount_received from payment_attempts where id = $1",
-				[row.id],
-			);
-			expect(rows[0]).toEqual({
-				asset_amount: MAX_38_DIGITS,
-				asset_amount_received: MAX_38_DIGITS,
+			await expect(
+				insert(attemptRow(await createIntent(), { receipt_id: uuidv7() })),
+			).rejects.toMatchObject({
+				code: "23503",
+				constraint: "payment_attempts_receipt_id_payment_receipts_id_fk_1",
 			});
-			const read = await db.internalAdapter.findPaymentAttempt(
-				`pat_${String(row.id)}`,
+		});
+
+		it("writes and reads 2^60 and a 38-digit asset_amount through the runtime adapter unchanged", async () => {
+			await expectRoundTrips(
+				internal,
+				await createIntent(),
+				await createIntent(),
 			);
-			expect(read?.asset_amount.toString()).toBe(MAX_38_DIGITS);
+		});
+
+		it("refuses to read an asset amount a NUMERIC type parser turned into a number", async () => {
+			const created = await internal.createPaymentAttempt(
+				attemptInsert(await createIntent()),
+			);
+			const original = pgTypes.getTypeParser(PG_NUMERIC_OID, "text");
+			pgTypes.setTypeParser(PG_NUMERIC_OID, Number.parseFloat);
+			try {
+				await expect(
+					internal.findPaymentAttempt(created.id),
+				).rejects.toMatchObject({
+					code: "DECIMAL_NOT_STRING",
+					message: expect.stringContaining(
+						"payment_attempts.asset_amount arrived as number",
+					),
+				});
+			} finally {
+				pgTypes.setTypeParser(PG_NUMERIC_OID, original);
+			}
+			expect(
+				(await internal.findPaymentAttempt(created.id))?.asset_amount,
+			).toBe(150_000n);
 		});
 
 		it("keeps every key column at its full length and still enforces each unique key", async () => {
@@ -270,6 +341,7 @@ describe
 	"payment_attempts on %s",
 	(image) => {
 		let mysql: MySQLHarness;
+		let internal: InternalAdapter;
 
 		beforeAll(async () => {
 			mysql = await createMySQLHarness(image);
@@ -279,18 +351,43 @@ describe
 			await mysql.apply(
 				generateTriggers({ dialect: "mysql", schema: senlySchema }).sql,
 			);
+			internal = internalAdapterFor(
+				await createMySqlRuntime(mysql.pool as unknown as MySqlPool, {
+					portableSchema: senlySchema,
+				}),
+			);
 		}, 300_000);
 
 		afterAll(async () => {
 			await mysql?.teardown();
 		}, 60_000);
 
-		const insert = async (row: Record<string, unknown>): Promise<void> => {
+		const createIntent = async (): Promise<string> => {
+			const customerId = uuidv7();
+			const intentId = uuidv7();
+			await mysql.pool.query(
+				"insert into `customers` (id, first_name, email) values (?, 'Amina', ?)",
+				[customerId, `${customerId}@example.com`],
+			);
+			await mysql.pool.query(
+				"insert into `payment_intents` (id, customer_id, amount, phone_number) values (?, ?, 150000, '254708374149')",
+				[intentId, customerId],
+			);
+			return intentId;
+		};
+
+		const insert = async (
+			row: Record<string, unknown>,
+			{ foreignKeys }: { foreignKeys: boolean } = { foreignKeys: false },
+		): Promise<void> => {
 			const connection = await mysql.pool.getConnection();
 			try {
-				await connection.query("set foreign_key_checks = 0");
+				await connection.query(
+					`set foreign_key_checks = ${foreignKeys ? 1 : 0}`,
+				);
 				await connection.query("insert into `payment_attempts` set ?", [row]);
 			} finally {
+				await connection.query("set foreign_key_checks = 1");
 				connection.release();
 			}
 		};
@@ -338,31 +435,80 @@ describe
 		it("refuses an asset_unit that differs from currency", async () => {
 			await expect(
 				insert(attemptRow(uuidv7(), { asset_unit: "USD", currency: "KES" })),
-			).rejects.toMatchObject({ code: "ER_CHECK_CONSTRAINT_VIOLATED" });
+			).rejects.toMatchObject({
+				code: "ER_CHECK_CONSTRAINT_VIOLATED",
+				sqlMessage: expect.stringContaining("payment_attempt_asset_unit_check"),
+			});
 		});
 
-		it("reads back an asset_amount of 2^60 as the same bigint", async () => {
-			const row = attemptRow(uuidv7(), { asset_amount: TWO_POW_60.toString() });
-			await insert(row);
-			// SAFETY: `select *` returns every payment_attempts column the mapper reads.
-			const record = paymentAttemptRecord(
-				(await select(row.id)) as DbPaymentAttempt,
+		it("refuses a dunning_attempt below 1", async () => {
+			await expect(
+				insert(attemptRow(uuidv7(), { dunning_attempt: 0 })),
+			).rejects.toMatchObject({
+				code: "ER_CHECK_CONSTRAINT_VIOLATED",
+				sqlMessage: expect.stringContaining(
+					"payment_attempt_dunning_attempt_check",
+				),
+			});
+		});
+
+		it("refuses an attempt whose intent or receipt does not exist", async () => {
+			await expect(
+				insert(attemptRow(uuidv7()), { foreignKeys: true }),
+			).rejects.toMatchObject({
+				code: "ER_NO_REFERENCED_ROW_2",
+				sqlMessage: expect.stringContaining(
+					"payment_attempts_payment_intent_id_payment_intents_id_fk_0",
+				),
+			});
+			await expect(
+				insert(attemptRow(await createIntent(), { receipt_id: uuidv7() }), {
+					foreignKeys: true,
+				}),
+			).rejects.toMatchObject({
+				code: "ER_NO_REFERENCED_ROW_2",
+				sqlMessage: expect.stringContaining(
+					"payment_attempts_receipt_id_payment_receipts_id_fk_1",
+				),
+			});
+		});
+
+		it("writes and reads 2^60 and a 38-digit asset_amount through the runtime adapter unchanged", async () => {
+			const id = await expectRoundTrips(
+				internal,
+				await createIntent(),
+				await createIntent(),
 			);
-			expect(record.asset_amount).toBe(TWO_POW_60);
+			expect(await select(id.slice("pat_".length))).toMatchObject({
+				asset_amount: TWO_POW_60.toString(),
+			});
 		});
 
-		it("round-trips a 38-digit asset_amount literal unchanged", async () => {
-			const row = attemptRow(uuidv7(), {
-				asset_amount: MAX_38_DIGITS,
-				asset_offset: MAX_38_DIGITS,
-				asset_amount_received: MAX_38_DIGITS,
+		it("refuses to read an asset amount the mysql2 decimalNumbers option turned into a number", async () => {
+			const created = await internal.createPaymentAttempt(
+				attemptInsert(await createIntent()),
+			);
+			const numberPool = createPool({
+				...mysql.connectionOptions,
+				decimalNumbers: true,
 			});
-			await insert(row);
-			expect(await select(row.id)).toMatchObject({
-				asset_amount: MAX_38_DIGITS,
-				asset_offset: MAX_38_DIGITS,
-				asset_amount_received: MAX_38_DIGITS,
-			});
+			try {
+				const numbers = internalAdapterFor(
+					await createMySqlRuntime(numberPool as unknown as MySqlPool, {
+						portableSchema: senlySchema,
+					}),
+				);
+				await expect(
+					numbers.findPaymentAttempt(created.id),
+				).rejects.toMatchObject({
+					code: "DECIMAL_NOT_STRING",
+					message: expect.stringContaining(
+						"payment_attempts.asset_amount arrived as number",
+					),
+				});
+			} finally {
+				await numberPool.end();
+			}
 		});
 
 		it("builds every unique key with each column at full length", async () => {
