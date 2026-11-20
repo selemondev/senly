@@ -66,6 +66,7 @@ import {
 	createMySQLHarness,
 	integrationUnavailableReason as mysqlUnavailableReason,
 } from "@/test-support/mysql-harness";
+import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -139,6 +140,7 @@ const bind = (runtime: DatabaseRuntime, queues: InternalQueues): Backend => {
 		plugins: [],
 		pluginEvents: {},
 		logger: silent,
+		paymentRegistry: createTestPaymentRegistry(),
 	} as unknown as PaymentContext;
 	return { adapter, internal, context };
 };
