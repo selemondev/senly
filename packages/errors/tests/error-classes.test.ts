@@ -13,6 +13,7 @@ import {
 	IdempotencyRecordExpiredError,
 	IdempotencyRequestFailedError,
 	InvalidTestClockOutcomeError,
+	OptionalPackageMissingError,
 	SchemaValidationError,
 	SenlyError,
 	TEST_CLOCK_OUTCOMES,
@@ -410,5 +411,31 @@ describe("schema and persistence errors", () => {
 			name: "CodedError",
 			code: "DUPLICATE",
 		});
+	});
+});
+
+describe("OptionalPackageMissingError", () => {
+	it("prints the install command for npm, pnpm, yarn and bun", () => {
+		const cause = new Error("Cannot find package 'bullmq'");
+		const error = new OptionalPackageMissingError(
+			"bullmq",
+			"Senly background queues",
+			{
+				cause,
+			},
+		);
+
+		expect(error).toBeInstanceOf(SenlyError);
+		expect(error.name).toBe("OptionalPackageMissingError");
+		expect(error.cause).toBe(cause);
+		expect(error.message).toBe(
+			[
+				'Senly background queues needs the package "bullmq". The package is not installed. Install it with one of:',
+				"  npm install bullmq",
+				"  pnpm add bullmq",
+				"  yarn add bullmq",
+				"  bun add bullmq",
+			].join("\n"),
+		);
 	});
 });
