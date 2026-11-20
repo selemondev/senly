@@ -1,7 +1,9 @@
-import { SenlyError } from "@senly/errors";
-
+import { runWithTransaction } from "@/core/context";
 import type { AdapterContext } from "@/core/db/adapters/internal/adapter-context";
-import { createTimestampPair } from "@/core/db/adapters/internal/adapter-shared";
+import {
+	createTimestampPair,
+	integerDecimal,
+} from "@/core/db/adapters/internal/adapter-shared";
 import { addPrefix } from "@/core/db/utils";
 import type {
 	InternalAdapter,
@@ -22,19 +24,8 @@ type AssetAmountColumn =
 	| "asset_offset"
 	| "asset_amount_received";
 
-const INTEGER_STRING = /^-?\d+$/;
-
-const assetAmount = (row: DbPaymentAttempt, column: AssetAmountColumn) => {
-	const value: unknown = row[column];
-	if (typeof value === "string" && INTEGER_STRING.test(value)) {
-		return BigInt(value);
-	}
-	const received =
-		typeof value === "string" ? "a non-integer string" : typeof value;
-	throw new SenlyError(
-		`payment_attempts.${column} arrived as ${received}; decimal(38, 0) columns must reach Senly as integer strings. Remove any custom pg NUMERIC type parser and the mysql2 \`decimalNumbers\` option.`,
-	);
-};
+const assetAmount = (row: DbPaymentAttempt, column: AssetAmountColumn) =>
+	integerDecimal("payment_attempts", column, row[column]);
 
 export const paymentAttemptRecord = (
 	row: DbPaymentAttempt,
@@ -86,20 +77,32 @@ export const paymentAttemptRecord = (
 export const createPaymentAttemptsMethods = (
 	ctx: AdapterContext,
 ): Pick<InternalAdapter, PaymentAttemptsMethodKeys> => {
-	const { create, findAll, findOne } = ctx;
+	const { adapter, create, findAll, findOne, internalAdapter } = ctx;
 
 	return {
 		createPaymentAttempt: async (data) => {
 			const { asset_amount, asset_offset, asset_amount_received, ...rest } =
 				data;
-			const row = await create("payment_attempts", {
-				...rest,
-				asset_amount: asset_amount.toString(),
-				asset_offset: asset_offset?.toString(),
-				asset_amount_received: asset_amount_received?.toString(),
-				...createTimestampPair(),
-			});
-			return paymentAttemptRecord(row);
+			return runWithTransaction(
+				adapter,
+				async () => {
+					const attempt = paymentAttemptRecord(
+						await create("payment_attempts", {
+							...rest,
+							asset_amount: asset_amount.toString(),
+							asset_offset: asset_offset?.toString(),
+							asset_amount_received: asset_amount_received?.toString(),
+							...createTimestampPair(),
+						}),
+					);
+					await internalAdapter.upsertPaymentIntentProgress(
+						attempt.payment_intent_id,
+						{ latest_attempt_id: attempt.id },
+					);
+					return attempt;
+				},
+				{ requireTransaction: true },
+			);
 		},
 
 		findPaymentAttempt: async (attemptId) => {

@@ -445,6 +445,52 @@ export type PaymentAttemptInsert = Pick<
 		>
 	>;
 
+export interface PaymentAttemptMatchKeyRecord {
+	id: string;
+	attempt_id: string;
+	provider: string;
+	network: string;
+	match_key: string;
+	group_id: string | null;
+	offset: bigint | null;
+	active: boolean;
+	reserved: boolean;
+	released_at: Date | null;
+	quarantine_until: Date | null;
+	created_at: Date;
+	updated_at: Date;
+}
+
+export type PaymentAttemptMatchKeyInsert = Pick<
+	PaymentAttemptMatchKeyRecord,
+	"attempt_id" | "provider" | "network" | "match_key"
+> &
+	({ group_id?: null; offset?: null } | { group_id: string; offset: bigint });
+
+export interface PaymentReservationGroupKey {
+	provider: string;
+	network: string;
+	account: string;
+	asset_id: string;
+	step_amount: bigint;
+}
+
+export interface PaymentReservationGroupRecord extends PaymentReservationGroupKey {
+	id: string;
+	created_at: Date;
+}
+
+export interface PaymentIntentProgressRecord {
+	payment_intent_id: string;
+	latest_attempt_id: string | null;
+	amount_received: number;
+	updated_at: Date;
+}
+
+export type PaymentIntentProgressChange =
+	| { latest_attempt_id: string; amount_received?: number }
+	| { latest_attempt_id?: string; amount_received: number };
+
 export type ProviderCallbackInsert = {
 	route: string;
 	kind: ProviderCallbackKind;
@@ -2223,6 +2269,35 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 	listPaymentAttemptsForIntent(
 		payment_intent_id: string,
 	): Promise<PaymentAttemptRecord[]>;
+	createPaymentAttemptMatchKey(
+		data: PaymentAttemptMatchKeyInsert,
+	): Promise<PaymentAttemptMatchKeyRecord>;
+	findHeldPaymentAttemptMatchKey(
+		provider: string,
+		network: string,
+		match_key: string,
+	): Promise<PaymentAttemptMatchKeyRecord | null>;
+	listPaymentAttemptMatchKeysForAttempt(
+		attempt_id: string,
+	): Promise<PaymentAttemptMatchKeyRecord[]>;
+	listReservedPaymentAttemptMatchKeysForGroup(
+		group_id: string,
+	): Promise<PaymentAttemptMatchKeyRecord[]>;
+	releasePaymentAttemptMatchKeys(
+		attempt_id: string,
+		release: { released_at: Date; quarantine_until: Date },
+	): Promise<number>;
+	freePaymentAttemptMatchKeys(group_id: string, now: Date): Promise<number>;
+	lockPaymentReservationGroup(
+		group: PaymentReservationGroupKey,
+	): Promise<PaymentReservationGroupRecord>;
+	findPaymentIntentProgress(
+		payment_intent_id: string,
+	): Promise<PaymentIntentProgressRecord | null>;
+	upsertPaymentIntentProgress(
+		payment_intent_id: string,
+		change: PaymentIntentProgressChange,
+	): Promise<PaymentIntentProgressRecord>;
 	updatePaymentReceipt(
 		receipt_id: string,
 		data: {
