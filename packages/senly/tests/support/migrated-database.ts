@@ -32,6 +32,7 @@ export type Refusal = {
 export interface MigratedDatabase {
 	adapter: DBAdapter<SenlyOptions>;
 	internal: InternalAdapter;
+	query: QueryFn;
 	plan(): Promise<MigrationPlan>;
 	apply(migration: MigrationPlan): Promise<void>;
 	insert(table: string, row: Record<string, unknown>): Promise<void>;
@@ -172,6 +173,7 @@ const startPostgres = async (before: SchemaIR): Promise<MigratedDatabase> => {
 		...(await internalAdapterOn(
 			await createPostgresRuntime(pool, { portableSchema: senlySchema }),
 		)),
+		query,
 		plan: () => plan(),
 		apply,
 		insert: async (table, row) => {
@@ -237,6 +239,7 @@ const startMySql = async (
 				portableSchema: senlySchema,
 			}),
 		)),
+		query,
 		plan: () => plan(),
 		apply,
 		insert: async (table, row) => {

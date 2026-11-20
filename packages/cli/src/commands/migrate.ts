@@ -1,10 +1,23 @@
-import type { PlannedStatement, QueryFn } from "@senly/schema/engine";
+import {
+	type PlannedStatement,
+	type QueryFn,
+	type SchemaInput,
+	toSchemaIR,
+} from "@senly/schema/engine";
 
 import { reportCancel } from "../core/abort";
+import type { LoadedConfig } from "../core/config";
 import { CliError, nextStep } from "../core/errors";
 import { plain } from "../core/redact";
 import { defineCommand } from "../framework/command";
 import { t } from "../framework/schema";
+import {
+	pendingSteps,
+	refusePendingSteps,
+	runPendingSteps,
+	type StepRun,
+} from "../migrations/run-steps";
+import { MIGRATION_STEPS } from "../migrations/steps";
 import type { SqlDialect } from "./database";
 import {
 	changeCount,
@@ -16,6 +29,32 @@ import {
 } from "./migration";
 
 const ADD_ENUM_LABEL = /^alter\s+type\b.*\badd\s+value\b/is;
+
+const mpesaAccount = (loaded: LoadedConfig): string | null => {
+	const daraja = loaded.instance.options.daraja;
+	const till =
+		daraja?.transactionType === "till" ? daraja.tillNumber?.trim() : undefined;
+	return till || process.env.DARAJA_BUSINESS_SHORT_CODE?.trim() || null;
+};
+
+export const stepRunFor = (
+	query: QueryFn,
+	dialect: SqlDialect,
+	loaded: LoadedConfig,
+	rerun: string,
+): StepRun => ({
+	query,
+	dialect,
+	steps: MIGRATION_STEPS,
+	// SAFETY: diffSchema reads the same value as a schema; toSchemaIR throws on anything that is not one.
+	schemaTables: new Set(
+		toSchemaIR(loaded.instance.$schema as SchemaInput).tables.map(
+			(table) => table.name,
+		),
+	),
+	settings: { mpesaAccount: mpesaAccount(loaded) },
+	rerun,
+});
 
 export const applyPlan = async (
 	dialect: SqlDialect,
@@ -154,11 +193,17 @@ export default defineCommand({
 			statements: t.array(t.any(), "Planned SQL statements"),
 			damage: t.array(t.any(), "Changes that drop or rewrite data"),
 			effectsDigest: t.string("Digest of the planned statements"),
+			steps: t.array(
+				t.string(),
+				"Ids of the migration steps run, or pending on a dry run",
+			),
 		}),
 		outcome: t.enum(["applied", "unchanged", "planned"]),
 	}),
-	run: async ({ options, cwd, output, prompts }) =>
-		withMigrationPlan(
+	run: async ({ options, cwd, output, prompts }) => {
+		const dryRun = options["dry-run"];
+		const ran: string[] = [];
+		return withMigrationPlan(
 			"migrate",
 			{
 				cwd,
@@ -167,10 +212,16 @@ export default defineCommand({
 				dataLoss: "include",
 				rename: options.rename,
 				effectsDigest: options["effects-digest"],
+				beforeDiff: async ({ query, dialect, loaded, rerun }) => {
+					const run = stepRunFor(query, dialect, loaded, rerun);
+					await refusePendingSteps(run);
+					if (!dryRun) ran.push(...(await runPendingSteps(run, "before_diff")));
+				},
 			},
 			[],
 			async ({
 				database,
+				loaded,
 				query,
 				plan,
 				damage,
@@ -180,7 +231,10 @@ export default defineCommand({
 				rerun,
 				warnings,
 			}) => {
-				const dryRun = options["dry-run"];
+				const run = stepRunFor(query, database.dialect, loaded, rerun());
+				const pending = dryRun
+					? (await pendingSteps(run)).map((step) => step.id)
+					: [];
 				const document = (applied: number) => ({
 					upToDate: plan.upToDate,
 					dryRun,
@@ -188,23 +242,36 @@ export default defineCommand({
 					statements: plan.statements,
 					damage,
 					effectsDigest: digest,
+					steps: dryRun ? pending : ran,
 				});
 				const steps = next.map((command) =>
 					nextStep("Run the Better Auth migration", command),
 				);
-				if (plan.upToDate) {
-					output.success("Database is up to date");
+				const runAfterDiff = async () => {
+					ran.push(...(await runPendingSteps(run, "after_diff")));
+					for (const id of ran) output.receipt("Ran step", id);
+				};
+				if (plan.upToDate && !(dryRun && pending.length > 0)) {
+					if (!dryRun) await runAfterDiff();
+					if (ran.length === 0) output.success("Database is up to date");
 					return {
-						json: { migration: document(0), outcome: "unchanged" },
+						json: {
+							migration: document(0),
+							outcome: ran.length === 0 ? "unchanged" : "applied",
+						},
 						next: steps,
 						warnings,
 					};
 				}
 
-				renderPlan(output, plan);
-				renderDamage(output, damage);
-				output.rows([["Effects digest", digest]]);
+				if (!plan.upToDate) {
+					renderPlan(output, plan);
+					renderDamage(output, damage);
+					output.rows([["Effects digest", digest]]);
+				}
 				if (dryRun) {
+					if (pending.length > 0)
+						output.rows([["Pending steps", pending.join(", ")]]);
 					output.progress("Dry run. Nothing was changed.");
 					return {
 						json: { migration: document(0), outcome: "planned" },
@@ -234,6 +301,7 @@ export default defineCommand({
 				});
 				applying.clear();
 				output.receipt("Applied", changes);
+				await runAfterDiff();
 				return {
 					json: {
 						migration: document(countChanges(plan)),
@@ -243,5 +311,6 @@ export default defineCommand({
 					warnings,
 				};
 			},
-		),
+		);
+	},
 });
