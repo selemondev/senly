@@ -1,0 +1,30 @@
+import type { InvalidVariableCode, VariableIssue } from "./types";
+
+const FIXES: Record<InvalidVariableCode, (variable: string) => string> = {
+	MPESA_ENVIRONMENT_UNKNOWN: (variable) =>
+		`Set ${variable} to sandbox or production, or remove it to follow NODE_ENV.`,
+	MPESA_PRODUCTION_HOST_OUTSIDE_PRODUCTION: (variable) =>
+		`Set NODE_ENV to production to use the production Daraja host, or set ${variable} to sandbox.`,
+	MPESA_SANDBOX_SHORT_CODE_IN_PRODUCTION: (variable) =>
+		`Set ${variable} to the paybill or till number issued for the app, or set DARAJA_ENVIRONMENT to sandbox (or NODE_ENV to development) to use the sandbox.`,
+	MPESA_SANDBOX_PASS_KEY_IN_PRODUCTION: (variable) =>
+		`Set ${variable} to the passkey issued for the app, or set DARAJA_ENVIRONMENT to sandbox (or NODE_ENV to development) to use the sandbox.`,
+	CALLBACK_URL_NOT_HTTPS: (variable) =>
+		`Set ${variable} to an https:// URL. NODE_ENV production accepts only https callback URLs.`,
+	ASSETS_EMPTY: (variable) =>
+		`Set ${variable} to the asset symbols to accept, or remove it to accept every asset of the network.`,
+	ASSETS_ENTRY_EMPTY: (variable) => `Remove the empty entry from ${variable}.`,
+	ASSETS_DUPLICATE: (variable) => `List each symbol in ${variable} once.`,
+	ASSETS_UNKNOWN: (variable) =>
+		`List in ${variable} only symbols the network issues.`,
+};
+
+export const invalidVariable = (
+	variable: string,
+	code: InvalidVariableCode,
+): VariableIssue => ({
+	kind: "invalid_variable",
+	variable,
+	code,
+	fix: FIXES[code](variable),
+});

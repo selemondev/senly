@@ -1,11 +1,16 @@
+import type { PublicLogger } from "@senly/logger";
+import { createLogger } from "@senly/std-env";
+
 import type { ProvidersReport, Reason } from "./types";
+
+const terminal = createLogger({ level: "info" });
 
 const reasonText = (reason: Reason): string => {
 	switch (reason.kind) {
 		case "missing_variable":
-			return `missing_variable ${reason.variable}`;
+			return `missing_variable ${[reason.variable, ...(reason.alternatives ?? [])].join(" or ")}`;
 		case "invalid_variable":
-			return `invalid_variable ${reason.variable} (${reason.code})`;
+			return `invalid_variable ${reason.variable} (${reason.code}): ${reason.fix}`;
 		case "missing_package":
 			return `missing_package ${reason.package} (install with one of: ${reason.install.npm} | ${reason.install.pnpm} | ${reason.install.yarn} | ${reason.install.bun})`;
 		case "package_load_failed":
@@ -21,7 +26,7 @@ const reasonText = (reason: Reason): string => {
 
 export const providersStartupLine = (
 	report: ProvidersReport,
-	production: boolean,
+	run: { production: boolean; studio: boolean },
 ): { level: "info" | "warn" | "error"; message: string } => {
 	let anyActive = false;
 	let anyReason = false;
@@ -37,20 +42,45 @@ export const providersStartupLine = (
 				const ports = `ports ${network.ports.join(", ")}`;
 				if (network.warnings.length === 0) return `${label} active (${ports})`;
 				anyWarning = true;
-				return `${label} active (${ports}; ${network.warnings.map(reasonText).join(", ")})`;
+				return `${label} active (${ports}; warnings: ${network.warnings.map(reasonText).join(" | ")})`;
 			}
-			if (network.reasons.length === 0) {
-				return `${label} inactive (no variables set)`;
-			}
-			anyReason = true;
-			return `${label} inactive: ${network.reasons.map(reasonText).join(", ")}`;
+			anyReason ||= network.reasons.length > 0;
+			const state =
+				network.state === "unset"
+					? `${label} inactive (no variables set)`
+					: `${label} inactive`;
+			return network.reasons.length === 0
+				? state
+				: `${state}: ${network.reasons.map(reasonText).join(" | ")}`;
 		}),
 	);
+	const message = `Payment providers: ${parts.join("; ")}.`;
+	if (run.studio && !run.production) return { level: "info", message };
 	const level =
-		!anyActive || (production && anyReason)
+		!anyActive || (run.production && anyReason)
 			? "error"
 			: anyReason || anyWarning
 				? "warn"
 				: "info";
-	return { level, message: `Payment providers: ${parts.join("; ")}.` };
+	return { level, message };
+};
+
+export const logProvidersStartupLine = (
+	logger: PublicLogger,
+	report: ProvidersReport,
+	run: { production: boolean; studio: boolean },
+): void => {
+	const line = providersStartupLine(report, run);
+	const fields = {
+		domain: "runtime",
+		action: "providers.activation",
+		outcome: line.level === "info" ? "success" : "degraded",
+	} as const;
+	if (line.level === "warn") {
+		logger.logWarning(line.message, fields);
+		return;
+	}
+	if (line.level === "error") logger.error(line.message, fields);
+	else logger.info(line.message, fields);
+	terminal[line.level](line.message);
 };

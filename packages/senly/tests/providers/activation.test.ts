@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { activate } from "@/core/providers/activation";
 import { PROVIDER_CATALOG } from "@/core/providers/catalog";
 import { loadProviders, readProviderEnvironment } from "@/core/providers/load";
+import { providersStartupLine } from "@/core/providers/startup-line";
 import type {
 	Catalog,
 	CatalogEntry,
@@ -71,6 +72,7 @@ const coinEntry = (peers: CatalogEntry["peers"] = []): CatalogEntry => ({
 			required: {
 				name: "collect",
 				port: "collect",
+				warnWhenUnset: false,
 				requirements: [{ kind: "all", variables: ["SENLY_COIN_ADDRESS"] }],
 			},
 			optional: [],
@@ -80,15 +82,34 @@ const coinEntry = (peers: CatalogEntry["peers"] = []): CatalogEntry => ({
 });
 
 describe("M-PESA activation", () => {
-	it("leaves M-PESA unset with no reasons when no variable is set", () => {
+	it("leaves M-PESA unset and names the four collect variables when none is set", () => {
 		const report = run({ NODE_ENV: "test" });
 
 		expect(report.mode).toBe("none");
 		expect(report.providers[0]?.status).toBe("inactive");
 		expect(report.providers[0]?.networks[0]).toMatchObject({
 			state: "unset",
-			reasons: [],
+			reasons: [
+				{ kind: "missing_variable", variable: "DARAJA_CONSUMER_KEY" },
+				{ kind: "missing_variable", variable: "DARAJA_CONSUMER_SECRET" },
+				{ kind: "missing_variable", variable: "DARAJA_BUSINESS_SHORT_CODE" },
+				{ kind: "missing_variable", variable: "DARAJA_PASS_KEY" },
+			],
 		});
+	});
+
+	it("keeps collection active and warns with every refund variable when none is set", () => {
+		const network = mpesa(COLLECT);
+
+		expect(network.ports).toEqual(["collect"]);
+		expect(network.warnings).toEqual([
+			{ kind: "missing_variable", variable: "DARAJA_INITIATOR_NAME" },
+			{
+				kind: "missing_variable",
+				variable: "DARAJA_SECURITY_CREDENTIAL",
+				alternatives: ["DARAJA_INITIATOR_PASSWORD"],
+			},
+		]);
 	});
 
 	it("names DARAJA_PASS_KEY as missing_variable when only it is missing", () => {
@@ -122,8 +143,18 @@ describe("M-PESA activation", () => {
 	});
 
 	it.each([
-		[{ DARAJA_INITIATOR_NAME: "acme_api" }, "DARAJA_SECURITY_CREDENTIAL"],
-		[{ DARAJA_INITIATOR_PASSWORD: "init_pw_55" }, "DARAJA_INITIATOR_NAME"],
+		[
+			{ DARAJA_INITIATOR_NAME: "acme_api" },
+			{
+				kind: "missing_variable",
+				variable: "DARAJA_SECURITY_CREDENTIAL",
+				alternatives: ["DARAJA_INITIATOR_PASSWORD"],
+			},
+		],
+		[
+			{ DARAJA_INITIATOR_PASSWORD: "init_pw_55" },
+			{ kind: "missing_variable", variable: "DARAJA_INITIATOR_NAME" },
+		],
 	])(
 		"keeps collection active and warns when the refund pair is half set (%o)",
 		(extra, missing) => {
@@ -131,9 +162,7 @@ describe("M-PESA activation", () => {
 
 			expect(network.state).toBe("active");
 			expect(network.ports).toEqual(["collect"]);
-			expect(network.warnings).toEqual([
-				{ kind: "missing_variable", variable: missing },
-			]);
+			expect(network.warnings).toEqual([missing]);
 		},
 	);
 
@@ -162,16 +191,53 @@ describe("M-PESA activation", () => {
 		(variable, value) => {
 			const network = mpesa({
 				...COLLECT,
+				NODE_ENV: "staging",
+				SENLY_URL: "https://billing.acme.co.ke",
 				DARAJA_ENVIRONMENT: "production",
 				[variable]: value,
 			});
 
 			expect(network.state).toBe("invalid");
 			expect(network.reasons).toEqual([
-				expect.objectContaining({ kind: "invalid_variable", variable }),
+				expect.objectContaining({
+					kind: "invalid_variable",
+					variable,
+					fix: expect.stringContaining("NODE_ENV"),
+				}),
 			]);
 		},
 	);
+
+	it.each(["development", "dev", "test"])(
+		"refuses DARAJA_ENVIRONMENT=production under NODE_ENV=%s",
+		(nodeEnv) => {
+			expect(
+				mpesa({
+					...COLLECT,
+					NODE_ENV: nodeEnv,
+					DARAJA_ENVIRONMENT: "production",
+				}).reasons,
+			).toEqual([
+				{
+					kind: "invalid_variable",
+					variable: "DARAJA_ENVIRONMENT",
+					code: "MPESA_PRODUCTION_HOST_OUTSIDE_PRODUCTION",
+					fix: "Set NODE_ENV to production to use the production Daraja host, or set DARAJA_ENVIRONMENT to sandbox.",
+				},
+			]);
+		},
+	);
+
+	it("lists sandbox and production in the fix for an unknown DARAJA_ENVIRONMENT", () => {
+		expect(mpesa({ ...COLLECT, DARAJA_ENVIRONMENT: "live" }).reasons).toEqual([
+			{
+				kind: "invalid_variable",
+				variable: "DARAJA_ENVIRONMENT",
+				code: "MPESA_ENVIRONMENT_UNKNOWN",
+				fix: "Set DARAJA_ENVIRONMENT to sandbox or production, or remove it to follow NODE_ENV.",
+			},
+		]);
+	});
 
 	it("accepts the sandbox shortcode on the sandbox host", () => {
 		expect(
@@ -216,11 +282,11 @@ describe("callback base URL in production", () => {
 				"http://billing.acme.co.ke",
 			).reasons,
 		).toEqual([
-			{
+			expect.objectContaining({
 				kind: "invalid_variable",
 				variable: "baseURL",
 				code: "CALLBACK_URL_NOT_HTTPS",
-			},
+			}),
 		]);
 	});
 
@@ -235,11 +301,11 @@ describe("callback base URL in production", () => {
 		expect(
 			mpesa({ ...PRODUCTION, SENLY_URL: "http://billing.acme.co.ke" }).reasons,
 		).toEqual([
-			{
+			expect.objectContaining({
 				kind: "invalid_variable",
 				variable: "SENLY_URL",
 				code: "CALLBACK_URL_NOT_HTTPS",
-			},
+			}),
 		]);
 	});
 
@@ -399,18 +465,38 @@ describe("provider loader", () => {
 			SENLY_COIN_ASSETS: "USDC,DAI",
 		};
 
-		const serialised = JSON.stringify(
-			await loadProviders({
-				catalog: [...PROVIDER_CATALOG, coinEntry()],
-				env,
-				baseURL: null,
-				storedMode: null,
-			}),
-		);
+		const report = await loadProviders({
+			catalog: [...PROVIDER_CATALOG, coinEntry()],
+			env,
+			baseURL: null,
+			storedMode: null,
+		});
+		const serialised = JSON.stringify(report);
+		const line = providersStartupLine(report, {
+			production: true,
+			studio: false,
+		}).message;
 
 		for (const [name, value] of Object.entries(env)) {
 			if (name === "NODE_ENV") continue;
 			expect(serialised).not.toContain(value);
+			expect(line).not.toContain(value);
+		}
+	});
+
+	it("ignores package results inherited from a polluted Object.prototype", () => {
+		const prototype = Object.prototype as Record<string, unknown>;
+		prototype.mpesa = {
+			kind: "package_load_failed",
+			package: "polluted",
+			message: "polluted",
+		};
+		try {
+			const network = run(COLLECT, { peers: {} }).providers[0]?.networks[0];
+
+			expect(network?.state).toBe("active");
+		} finally {
+			delete prototype.mpesa;
 		}
 	});
 

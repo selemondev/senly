@@ -21,6 +21,7 @@ export type Requirement =
 export interface VariableGroup {
 	name: string;
 	port: ProviderPort;
+	warnWhenUnset: boolean;
 	requirements: readonly Requirement[];
 }
 
@@ -73,9 +74,29 @@ export interface CatalogEntry {
 
 export type Catalog = readonly CatalogEntry[];
 
+export type InvalidVariableCode =
+	| "MPESA_ENVIRONMENT_UNKNOWN"
+	| "MPESA_PRODUCTION_HOST_OUTSIDE_PRODUCTION"
+	| "MPESA_SANDBOX_SHORT_CODE_IN_PRODUCTION"
+	| "MPESA_SANDBOX_PASS_KEY_IN_PRODUCTION"
+	| "CALLBACK_URL_NOT_HTTPS"
+	| "ASSETS_EMPTY"
+	| "ASSETS_ENTRY_EMPTY"
+	| "ASSETS_DUPLICATE"
+	| "ASSETS_UNKNOWN";
+
 export type Reason =
-	| { kind: "missing_variable"; variable: string }
-	| { kind: "invalid_variable"; variable: string; code: string }
+	| {
+			kind: "missing_variable";
+			variable: string;
+			alternatives?: readonly string[];
+	  }
+	| {
+			kind: "invalid_variable";
+			variable: string;
+			code: InvalidVariableCode;
+			fix: string;
+	  }
 	| {
 			kind: "missing_package";
 			package: string;

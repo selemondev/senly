@@ -1,9 +1,10 @@
+import { invalidVariable } from "./reasons";
 import type {
 	Catalog,
 	CatalogNetwork,
 	EnvSnapshot,
 	InstanceMode,
-	VariableIssue,
+	InvalidVariableCode,
 	NetworkReport,
 	NetworkState,
 	PeerResult,
@@ -11,7 +12,10 @@ import type {
 	ProvidersReport,
 	Reason,
 	Requirement,
+	VariableIssue,
 } from "./types";
+
+type MissingVariable = Extract<Reason, { kind: "missing_variable" }>;
 
 interface ActivationInput {
 	catalog: Catalog;
@@ -22,7 +26,7 @@ interface ActivationInput {
 
 interface RequirementResult {
 	touched: boolean;
-	missing: readonly string[];
+	missing: readonly MissingVariable[];
 }
 
 const isSet = (env: EnvSnapshot, name: string): boolean =>
@@ -41,7 +45,7 @@ const evaluate = (
 	requirements: readonly Requirement[],
 ): RequirementResult => {
 	let touched = false;
-	const missing: string[] = [];
+	const missing: MissingVariable[] = [];
 	for (const requirement of requirements) {
 		if (requirement.kind === "fallback") {
 			const preferred = evaluate(env, requirement.prefer);
@@ -55,11 +59,16 @@ const evaluate = (
 		const set = requirement.variables.filter((name) => isSet(env, name));
 		touched ||= set.length > 0;
 		if (requirement.kind === "all") {
-			missing.push(
-				...requirement.variables.filter((name) => !isSet(env, name)),
-			);
-		} else if (set.length === 0 && requirement.variables[0] !== undefined) {
-			missing.push(requirement.variables[0]);
+			for (const variable of requirement.variables) {
+				if (!isSet(env, variable)) {
+					missing.push({ kind: "missing_variable", variable });
+				}
+			}
+			continue;
+		}
+		const [variable, ...alternatives] = requirement.variables;
+		if (set.length === 0 && variable !== undefined) {
+			missing.push({ kind: "missing_variable", variable, alternatives });
 		}
 	}
 	return { touched, missing };
@@ -101,9 +110,9 @@ const selectAssets = (
 		return { assets: symbols, invalid: null };
 	}
 	const raw = env[variable] ?? "";
-	const invalid = (code: string) => ({
+	const invalid = (code: InvalidVariableCode) => ({
 		assets: [],
-		invalid: { kind: "invalid_variable" as const, variable, code },
+		invalid: invalidVariable(variable, code),
 	});
 	if (raw.trim() === "") return invalid("ASSETS_EMPTY");
 	const entries = raw.split(",").map((entry) => entry.trim());
@@ -138,9 +147,7 @@ const readNetwork = (
 	return {
 		set,
 		issues: [
-			...evaluate(env, network.required.requirements).missing.map(
-				(variable): VariableIssue => ({ kind: "missing_variable", variable }),
-			),
+			...evaluate(env, network.required.requirements).missing,
 			...network.validate(env, { baseURL: input.baseURL }),
 			...(selection.invalid ? [selection.invalid] : []),
 		],
@@ -229,7 +236,12 @@ const networkReport = (
 		warnings: [],
 	});
 
-	if (!variables.set) return inactive("unset", []);
+	if (!variables.set) {
+		return inactive(
+			"unset",
+			evaluate(env, network.required.requirements).missing,
+		);
+	}
 	const blocked = modeBlock(input, mode, network);
 	if (blocked) return inactive("mode_blocked", [blocked]);
 	if (variables.issues.length > 0) {
@@ -240,7 +252,9 @@ const networkReport = (
 			variables.issues,
 		);
 	}
-	const peer = input.peers[providerKey];
+	const peer = Object.hasOwn(input.peers, providerKey)
+		? input.peers[providerKey]
+		: undefined;
 	if (peer !== undefined && peer.kind !== "loaded") {
 		return inactive("peer_missing", [peer]);
 	}
@@ -260,13 +274,8 @@ const networkReport = (
 	for (const group of network.optional) {
 		const result = evaluate(env, group.requirements);
 		if (result.missing.length === 0) ports.push(group.port);
-		else if (result.touched) {
-			warnings.push(
-				...result.missing.map((variable): Reason => ({
-					kind: "missing_variable",
-					variable,
-				})),
-			);
+		else if (result.touched || group.warnWhenUnset) {
+			warnings.push(...result.missing);
 		}
 	}
 	return { ...base, state: "active", ports, reasons: [], warnings };
@@ -281,7 +290,9 @@ export const activate = (
 	const mode = instanceMode(input);
 	const currencies = new Set<string>();
 	const providers = input.catalog.map((entry) => {
-		const peer = input.peers[entry.key];
+		const peer = Object.hasOwn(input.peers, entry.key)
+			? input.peers[entry.key]
+			: undefined;
 		const networks = entry.networks.map((network) => {
 			const report = networkReport(input, mode, entry.key, network);
 			if (report.state === "active") {

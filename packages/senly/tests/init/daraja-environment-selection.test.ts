@@ -68,11 +68,11 @@ describe("Daraja environment selection at startup", () => {
 			expect(() => initSenly(options, neverInit)).not.toThrow();
 			const [mpesa] = (await inspectProviders()).providers;
 			expect(mpesa?.networks[0]?.reasons).toEqual([
-				{
+				expect.objectContaining({
 					kind: "invalid_variable",
 					variable: "SENLY_URL",
 					code: "CALLBACK_URL_NOT_HTTPS",
-				},
+				}),
 			]);
 		},
 	);
@@ -124,21 +124,41 @@ describe("Daraja environment selection at startup", () => {
 		},
 	);
 
-	test("DARAJA_ENVIRONMENT=production selects the production host and refuses shortcode 174379 under NODE_ENV=development", async () => {
-		vi.stubEnv("NODE_ENV", "development");
+	test("DARAJA_ENVIRONMENT=production selects the production host and refuses shortcode 174379 under NODE_ENV=staging", async () => {
+		vi.stubEnv("NODE_ENV", "staging");
+		vi.stubEnv("SENLY_URL", "https://billing.acme.test");
 		vi.stubEnv("DARAJA_ENVIRONMENT", "production");
 		vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "174379");
 
 		expect(resolveMpesaEnvironment()).toBe("production");
 		const [mpesa] = (await inspectProviders()).providers;
 		expect(mpesa?.networks[0]?.reasons).toEqual([
-			{
+			expect.objectContaining({
 				kind: "invalid_variable",
 				variable: "DARAJA_BUSINESS_SHORT_CODE",
 				code: "MPESA_SANDBOX_SHORT_CODE_IN_PRODUCTION",
-			},
+			}),
 		]);
 	});
+
+	test.each(["development", "dev", "test"])(
+		"DARAJA_ENVIRONMENT=production under NODE_ENV=%s leaves M-PESA inactive and starts",
+		async (nodeEnv) => {
+			vi.stubEnv("NODE_ENV", nodeEnv);
+			vi.stubEnv("DARAJA_ENVIRONMENT", "production");
+
+			expect(() => initSenly(options, neverInit)).not.toThrow();
+			const [mpesa] = (await inspectProviders()).providers;
+			expect(mpesa?.networks[0]?.reasons).toEqual([
+				expect.objectContaining({
+					kind: "invalid_variable",
+					variable: "DARAJA_ENVIRONMENT",
+					code: "MPESA_PRODUCTION_HOST_OUTSIDE_PRODUCTION",
+					fix: expect.stringContaining("NODE_ENV to production"),
+				}),
+			]);
+		},
+	);
 
 	test("DARAJA_ENVIRONMENT=sandbox selects the sandbox host under NODE_ENV=production", async () => {
 		vi.stubEnv("NODE_ENV", "production");
@@ -158,11 +178,12 @@ describe("Daraja environment selection at startup", () => {
 
 		const [mpesa] = (await inspectProviders()).providers;
 		expect(mpesa?.networks[0]?.reasons).toEqual([
-			{
+			expect.objectContaining({
 				kind: "invalid_variable",
 				variable: "DARAJA_ENVIRONMENT",
 				code: "MPESA_ENVIRONMENT_UNKNOWN",
-			},
+				fix: expect.stringContaining("sandbox or production"),
+			}),
 		]);
 	});
 

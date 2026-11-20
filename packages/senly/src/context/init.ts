@@ -27,7 +27,7 @@ import {
 	deliverToSenly,
 } from "../providers/daraja/simulator";
 import { loadProviders } from "../providers/load";
-import { providersStartupLine } from "../providers/startup-line";
+import { logProvidersStartupLine } from "../providers/startup-line";
 import type { EnvSnapshot } from "../providers/types";
 import { loadBullmq } from "../queue/bullmq";
 import { createQueues } from "../queue/queues/queue.config";
@@ -120,19 +120,10 @@ const startSenly = async <Options extends SenlyOptions>(
 		baseURL: options.baseURL ?? null,
 		storedMode: null,
 	});
-	const startupLine = providersStartupLine(providers, isProductionEnv());
-	const lineFields = {
-		domain: "runtime",
-		action: "providers.activation",
-		outcome: startupLine.level === "info" ? "success" : "degraded",
-	} as const;
-	if (startupLine.level === "error") {
-		ctx.logger.error(startupLine.message, lineFields);
-	} else if (startupLine.level === "warn") {
-		ctx.logger.logWarning(startupLine.message, lineFields);
-	} else {
-		ctx.logger.info(startupLine.message, lineFields);
-	}
+	logProvidersStartupLine(ctx.logger, providers, {
+		production: isProductionEnv(),
+		studio: isStudioRun(),
+	});
 	const tracing = await createTracing(options.tracing);
 	ctx.tracing = tracing;
 

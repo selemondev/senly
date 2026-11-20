@@ -15,8 +15,13 @@ import {
 
 import { createSenly } from "@/core/init";
 import { describeProviders } from "@/core/providers/catalog";
+import { darajaConsumerCredentials } from "@/core/providers/daraja/apps";
+import { getCallbackTokenSecret } from "@/core/providers/daraja/callback-token";
 import { resolveMpesaEnvironment } from "@/core/providers/daraja/certificates";
-import { darajaSettings } from "@/core/providers/daraja/settings";
+import {
+	generatePassword,
+	normalizeShortCode,
+} from "@/core/providers/daraja/utils";
 import { closeRunningSenly } from "@/core/runtime/instance";
 import type { SenlyOptions } from "@/core/types/init";
 import type { Payment } from "@/core/types/payment";
@@ -106,6 +111,7 @@ describeRedis("provider activation at startup", { timeout: 30_000 }, () => {
 	afterEach(async () => {
 		await closeRunningSenly();
 		vi.unstubAllEnvs();
+		vi.restoreAllMocks();
 	});
 
 	afterAll(async () => {
@@ -113,15 +119,17 @@ describeRedis("provider activation at startup", { timeout: 30_000 }, () => {
 		await redis?.teardown();
 	});
 
-	it("starts with only SENLY_WEBHOOK_SECRET and logs M-PESA inactive at error", async () => {
+	it("starts with only SENLY_WEBHOOK_SECRET and prints M-PESA inactive at error with the four collect variables", async () => {
+		const printed = vi.spyOn(console, "error").mockImplementation(() => {});
+		const message =
+			"Payment providers: M-PESA inactive (no variables set): missing_variable DARAJA_CONSUMER_KEY | missing_variable DARAJA_CONSUMER_SECRET | missing_variable DARAJA_BUSINESS_SHORT_CODE | missing_variable DARAJA_PASS_KEY.";
+
 		const { lines } = await start();
 
-		expect(lines).toEqual([
-			{
-				level: "error",
-				message: "Payment providers: M-PESA inactive (no variables set).",
-			},
-		]);
+		expect(lines).toEqual([{ level: "error", message }]);
+		expect(
+			printed.mock.calls.some(([text]) => String(text).includes(message)),
+		).toBe(true);
 	});
 
 	it("starts without DARAJA_PASS_KEY and names it as missing_variable", async () => {
@@ -141,18 +149,32 @@ describeRedis("provider activation at startup", { timeout: 30_000 }, () => {
 		vi.stubEnv("DARAJA_CONSUMER_SECRET", "cs_acme_91bd");
 		vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "600123");
 		vi.stubEnv("DARAJA_PASS_KEY", "pk_acme_c42e");
-		const before = { ...darajaSettings() };
+		vi.stubEnv("DARAJA_CALLBACK_TOKEN_SECRET", "cbt_acme_5d");
+		const printed = vi.spyOn(console, "warn").mockImplementation(() => {});
 
 		const { lines } = await start(() => {
+			process.env.DARAJA_CONSUMER_KEY = "ck_changed";
 			process.env.DARAJA_PASS_KEY = "pk_changed";
 			process.env.DARAJA_BUSINESS_SHORT_CODE = "600999";
+			process.env.DARAJA_CALLBACK_TOKEN_SECRET = "cbt_changed";
 			process.env.DARAJA_ENVIRONMENT = "production";
 		});
 
-		expect(darajaSettings()).toEqual(before);
+		expect(generatePassword("20261119120000")).toBe(
+			Buffer.from("600123pk_acme_c42e20261119120000").toString("base64"),
+		);
+		expect(darajaConsumerCredentials("primary")).toEqual({
+			key: "ck_acme_7f3a",
+			secret: "cs_acme_91bd",
+		});
+		expect(getCallbackTokenSecret()).toBe("cbt_acme_5d");
+		expect(normalizeShortCode()).toBe("600123");
 		expect(resolveMpesaEnvironment()).toBe("sandbox");
-		expect(lines.map((line) => line.message)).toEqual([
-			"Payment providers: M-PESA active (ports collect).",
-		]);
+		const message =
+			"Payment providers: M-PESA active (ports collect; warnings: missing_variable DARAJA_INITIATOR_NAME | missing_variable DARAJA_SECURITY_CREDENTIAL or DARAJA_INITIATOR_PASSWORD).";
+		expect(lines).toEqual([{ level: "warn", message }]);
+		expect(
+			printed.mock.calls.some(([text]) => String(text).includes(message)),
+		).toBe(true);
 	});
 });

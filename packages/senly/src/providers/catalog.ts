@@ -1,6 +1,7 @@
 import type { DarajaSettings } from "@/core/providers/daraja/settings";
 
 import { networkVariables } from "./activation";
+import { invalidVariable } from "./reasons";
 import type {
 	Catalog,
 	CatalogEntry,
@@ -62,11 +63,7 @@ const callbackBaseIssue = (
 	if (baseURL) {
 		return HTTPS_URL.test(baseURL)
 			? null
-			: {
-					kind: "invalid_variable",
-					variable: "baseURL",
-					code: "CALLBACK_URL_NOT_HTTPS",
-				};
+			: invalidVariable("baseURL", "CALLBACK_URL_NOT_HTTPS");
 	}
 	const senlyURL = text(env, "SENLY_URL");
 	if (senlyURL === undefined) {
@@ -74,11 +71,7 @@ const callbackBaseIssue = (
 	}
 	return HTTPS_URL.test(senlyURL)
 		? null
-		: {
-				kind: "invalid_variable",
-				variable: "SENLY_URL",
-				code: "CALLBACK_URL_NOT_HTTPS",
-			};
+		: invalidVariable("SENLY_URL", "CALLBACK_URL_NOT_HTTPS");
 };
 
 const validateMpesa = (
@@ -86,30 +79,36 @@ const validateMpesa = (
 	context: ValidationContext,
 ): VariableIssue[] => {
 	const issues: VariableIssue[] = [];
-	if (
-		text(env, "DARAJA_ENVIRONMENT") !== undefined &&
-		configuredEnvironment(env) === undefined
-	) {
-		issues.push({
-			kind: "invalid_variable",
-			variable: "DARAJA_ENVIRONMENT",
-			code: "MPESA_ENVIRONMENT_UNKNOWN",
-		});
+	const environment = configuredEnvironment(env);
+	if (text(env, "DARAJA_ENVIRONMENT") !== undefined && !environment) {
+		issues.push(
+			invalidVariable("DARAJA_ENVIRONMENT", "MPESA_ENVIRONMENT_UNKNOWN"),
+		);
+	}
+	if (environment === "production" && nodeEnvMode(env) === "test") {
+		issues.push(
+			invalidVariable(
+				"DARAJA_ENVIRONMENT",
+				"MPESA_PRODUCTION_HOST_OUTSIDE_PRODUCTION",
+			),
+		);
 	}
 	if (mpesaMode(env) === "live") {
 		if (text(env, "DARAJA_BUSINESS_SHORT_CODE") === SANDBOX_SHORT_CODE) {
-			issues.push({
-				kind: "invalid_variable",
-				variable: "DARAJA_BUSINESS_SHORT_CODE",
-				code: "MPESA_SANDBOX_SHORT_CODE_IN_PRODUCTION",
-			});
+			issues.push(
+				invalidVariable(
+					"DARAJA_BUSINESS_SHORT_CODE",
+					"MPESA_SANDBOX_SHORT_CODE_IN_PRODUCTION",
+				),
+			);
 		}
 		if (text(env, "DARAJA_PASS_KEY") === SANDBOX_PASS_KEY) {
-			issues.push({
-				kind: "invalid_variable",
-				variable: "DARAJA_PASS_KEY",
-				code: "MPESA_SANDBOX_PASS_KEY_IN_PRODUCTION",
-			});
+			issues.push(
+				invalidVariable(
+					"DARAJA_PASS_KEY",
+					"MPESA_SANDBOX_PASS_KEY_IN_PRODUCTION",
+				),
+			);
 		}
 	}
 	const callbackBase = callbackBaseIssue(env, context);
@@ -163,6 +162,7 @@ const mpesaCatalogEntry: CatalogEntry = {
 			required: {
 				name: "collect",
 				port: "collect",
+				warnWhenUnset: false,
 				requirements: [
 					all(
 						"DARAJA_CONSUMER_KEY",
@@ -176,6 +176,7 @@ const mpesaCatalogEntry: CatalogEntry = {
 				{
 					name: "refund",
 					port: "refund",
+					warnWhenUnset: true,
 					requirements: [
 						all("DARAJA_INITIATOR_NAME"),
 						oneOf("DARAJA_SECURITY_CREDENTIAL", "DARAJA_INITIATOR_PASSWORD"),
@@ -184,6 +185,7 @@ const mpesaCatalogEntry: CatalogEntry = {
 				{
 					name: "payout",
 					port: "payout",
+					warnWhenUnset: false,
 					requirements: [
 						{
 							kind: "fallback",
