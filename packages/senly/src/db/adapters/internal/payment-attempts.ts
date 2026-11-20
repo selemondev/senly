@@ -15,7 +15,8 @@ type PaymentAttemptsMethodKeys =
 	| "createPaymentAttempt"
 	| "findPaymentAttempt"
 	| "findPaymentAttemptByProviderReference"
-	| "listPaymentAttemptsForIntent";
+	| "listPaymentAttemptsForIntent"
+	| "updatePaymentAttemptStatusIfCurrent";
 
 type AssetAmountColumn =
 	| "asset_amount"
@@ -86,7 +87,7 @@ export const paymentAttemptRecord = (
 export const createPaymentAttemptsMethods = (
 	ctx: AdapterContext,
 ): Pick<InternalAdapter, PaymentAttemptsMethodKeys> => {
-	const { create, findAll, findOne } = ctx;
+	const { create, findAll, findOne, update } = ctx;
 
 	return {
 		createPaymentAttempt: async (data) => {
@@ -125,6 +126,22 @@ export const createPaymentAttemptsMethods = (
 				{ field: "payment_intent_id", value: paymentIntentId },
 			]);
 			return rows.map(paymentAttemptRecord);
+		},
+
+		updatePaymentAttemptStatusIfCurrent: async (
+			attemptId,
+			currentStatuses,
+			data,
+		) => {
+			const row = await update(
+				"payment_attempts",
+				[
+					{ field: "id", value: attemptId },
+					{ field: "status", value: currentStatuses, operator: "in" },
+				],
+				data,
+			);
+			return row ? paymentAttemptRecord(row) : null;
 		},
 	};
 };

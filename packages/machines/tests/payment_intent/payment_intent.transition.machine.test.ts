@@ -172,3 +172,81 @@ describe("canTransitionPaymentIntent", () => {
 		).toEqual([PaymentIntentStatus.SUCCEEDED]);
 	});
 });
+
+describe("every payment intent (status, event) pair", () => {
+	const S = PaymentIntentStatus;
+	const events = [
+		"CONFIRM",
+		"CANCEL",
+		"UPDATE",
+		"PAYMENT_SUCCEEDED",
+		"PAYMENT_FAILED",
+		"INITIATION_UNSENT",
+		"TRANSFER_INSTRUCTIONS_ISSUED",
+		"TRANSFER_DROPPED",
+		"TRANSFER_FAILED",
+	] as const;
+	const moves: Record<
+		PaymentIntentStatus,
+		Partial<Record<(typeof events)[number], PaymentIntentStatus>>
+	> = {
+		[S.REQUIRES_CONFIRMATION]: {
+			CONFIRM: S.PROCESSING,
+			CANCEL: S.CANCELED,
+			UPDATE: S.REQUIRES_CONFIRMATION,
+			PAYMENT_SUCCEEDED: S.SUCCEEDED,
+			PAYMENT_FAILED: S.FAILED,
+			TRANSFER_INSTRUCTIONS_ISSUED: S.REQUIRES_ACTION,
+		},
+		[S.PROCESSING]: {
+			CANCEL: S.CANCELED,
+			PAYMENT_SUCCEEDED: S.SUCCEEDED,
+			PAYMENT_FAILED: S.FAILED,
+			INITIATION_UNSENT: S.REQUIRES_CONFIRMATION,
+			TRANSFER_DROPPED: S.REQUIRES_ACTION,
+		},
+		[S.REQUIRES_ACTION]: {
+			CONFIRM: S.PROCESSING,
+			CANCEL: S.CANCELED,
+			UPDATE: S.REQUIRES_ACTION,
+			PAYMENT_SUCCEEDED: S.SUCCEEDED,
+			PAYMENT_FAILED: S.FAILED,
+			TRANSFER_FAILED: S.REQUIRES_CONFIRMATION,
+		},
+		[S.SUCCEEDED]: {},
+		[S.FAILED]: {
+			CONFIRM: S.PROCESSING,
+			CANCEL: S.CANCELED,
+			UPDATE: S.FAILED,
+			PAYMENT_SUCCEEDED: S.SUCCEEDED,
+		},
+		[S.CANCELED]: { PAYMENT_SUCCEEDED: S.SUCCEEDED },
+	};
+	const pairs = Object.values(S).flatMap((status) =>
+		events.map((type) => [status, type, moves[status][type] ?? null] as const),
+	);
+
+	it("has exactly the moves in the table", () => {
+		expect(
+			Object.fromEntries(
+				paymentIntentLifecycle
+					.graph()
+					.states.map((state) => [
+						state.status,
+						Object.fromEntries(
+							state.on.map((edge) => [edge.event, edge.target]),
+						),
+					]),
+			),
+		).toEqual(moves);
+	});
+
+	it.each(pairs)("%s on %s gives %s", (status, type, expected) => {
+		if (expected === null) {
+			expect(canTransitionPaymentIntent(status, { type })).toBe(false);
+			expect(() => transitionPaymentIntent(status, { type })).toThrow(ApiError);
+		} else {
+			expect(transitionPaymentIntent(status, { type })).toBe(expected);
+		}
+	});
+});

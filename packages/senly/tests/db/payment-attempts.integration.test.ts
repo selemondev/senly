@@ -9,6 +9,7 @@ import { types as pgTypes } from "pg";
 import { uuidv7 } from "uuidv7";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { runWithTransaction } from "@/core/context";
 import { drizzleAdapter } from "@/core/db/adapters/drizzle-adapter/adapter";
 import { createInternalAdapter } from "@/core/db/adapters/internal-adapter";
 import { paymentAttemptRecord } from "@/core/db/adapters/internal/payment-attempts";
@@ -20,6 +21,7 @@ import {
 } from "@/core/db/runtime";
 import { toDrizzleIR } from "@/core/db/runtime/drizzle-ir";
 import { senlySchema } from "@/core/db/schema";
+import { movePaymentAttempt } from "@/core/payments/attempts/status";
 import type {
 	InternalAdapter,
 	PaymentAttemptInsert,
@@ -107,12 +109,63 @@ const settledCodes = (results: PromiseSettledResult<unknown>[]) => ({
 	),
 });
 
-const internalAdapterFor = (runtime: DatabaseRuntime): InternalAdapter => {
-	// SAFETY: these tests call only payment attempt methods, which read no other option.
+type Stores = { adapter: DBAdapter; internalAdapter: InternalAdapter };
+
+const storesFor = (runtime: DatabaseRuntime): Stores => {
+	// SAFETY: these tests call only payment attempt methods and transactions, which read no other option.
 	const options = { version: "2026-08-27" } as unknown as SenlyOptions;
-	return createInternalAdapter(
-		drizzleAdapter(runtime)(options) as DBAdapter<SenlyOptions>,
+	const adapter = drizzleAdapter(runtime)(options) as DBAdapter<SenlyOptions>;
+	return { adapter, internalAdapter: createInternalAdapter(adapter) };
+};
+
+const internalAdapterFor = (runtime: DatabaseRuntime): InternalAdapter =>
+	storesFor(runtime).internalAdapter;
+
+const expectStaleMoveChangesNoRow = async (
+	stores: Stores,
+	createIntent: () => Promise<string>,
+) => {
+	const internal = stores.internalAdapter;
+	const stale = await internal.createPaymentAttempt(
+		attemptInsert(await createIntent()),
 	);
+	const sibling = await internal.createPaymentAttempt(
+		attemptInsert(await createIntent()),
+	);
+	const issued = await movePaymentAttempt(
+		stores,
+		stale,
+		{ type: "ISSUE" },
+		{
+			next_action: { type: "send_transfer" },
+		},
+	);
+	expect(issued.status).toBe("PENDING");
+
+	await expect(
+		runWithTransaction(stores.adapter, async () => {
+			await movePaymentAttempt(stores, sibling, { type: "ISSUE" });
+			await movePaymentAttempt(
+				stores,
+				stale,
+				{ type: "SEND_UNKNOWN" },
+				{ last_error: { code: "send_timeout" } },
+			);
+		}),
+	).rejects.toMatchObject({
+		errorCode: "INVALID_STATUS_TRANSITION",
+		statusCode: 409,
+	});
+
+	expect(await internal.findPaymentAttempt(stale.id)).toMatchObject({
+		status: "PENDING",
+		next_action: { type: "send_transfer" },
+		last_error: null,
+	});
+	expect(await internal.findPaymentAttempt(sibling.id)).toMatchObject({
+		status: "STARTED",
+		next_action: null,
+	});
 };
 
 const expectRoundTrips = async (
@@ -189,13 +242,15 @@ describe.skipIf(pgUnavailableReason() !== null)(
 	"payment_attempts on PostgreSQL 16",
 	() => {
 		let db: TestDatabase;
+		let stores: Stores;
 		let internal: InternalAdapter;
 
 		beforeAll(async () => {
 			db = await createTestDatabase();
-			internal = internalAdapterFor(
+			stores = storesFor(
 				await createPostgresRuntime(db.pool, { portableSchema: senlySchema }),
 			);
+			internal = stores.internalAdapter;
 		}, 240_000);
 
 		afterAll(async () => {
@@ -365,6 +420,10 @@ describe.skipIf(pgUnavailableReason() !== null)(
 				constraint: "payment_attempt_provider_reference_idx",
 			});
 		});
+
+		it("changes no row when an attempt moves from a status it already left", async () => {
+			await expectStaleMoveChangesNoRow(stores, createIntent);
+		});
 	},
 );
 
@@ -374,6 +433,7 @@ describe
 	"payment_attempts on %s",
 	(image) => {
 		let mysql: MySQLHarness;
+		let stores: Stores;
 		let internal: InternalAdapter;
 
 		beforeAll(async () => {
@@ -384,11 +444,12 @@ describe
 			await mysql.apply(
 				generateTriggers({ dialect: "mysql", schema: senlySchema }).sql,
 			);
-			internal = internalAdapterFor(
+			stores = storesFor(
 				await createMySqlRuntime(mysql.pool as unknown as MySqlPool, {
 					portableSchema: senlySchema,
 				}),
 			);
+			internal = stores.internalAdapter;
 		}, 300_000);
 
 		afterAll(async () => {
@@ -569,6 +630,10 @@ describe
 				code: "ER_DUP_ENTRY",
 				sqlMessage: expect.stringContaining("payment_attempt_live_idx"),
 			});
+		});
+
+		it("changes no row when an attempt moves from a status it already left", async () => {
+			await expectStaleMoveChangesNoRow(stores, createIntent);
 		});
 	},
 );
