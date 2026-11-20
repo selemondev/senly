@@ -253,6 +253,18 @@ export const createPaymentContext = async <Options extends SenlyOptions>(
 		);
 	}
 
+	if (options.rateLimit?.enabled !== false && !options.redis.release) {
+		logStartupWarning(
+			appLogger,
+			"The Redis client has no release(key, member) method: a promotion code that applies still counts toward the failed-attempt limits of 15 per client IP and 50 per payment link. Add release to the client, or use ioRedisAdapter or upstashAdapter from @senly/redis.",
+			{
+				domain: "runtime",
+				action: "rate_limit.release_missing",
+				outcome: "degraded",
+			},
+		);
+	}
+
 	const rawInternalAdapter = createInternalAdapter(
 		adapter as unknown as DBAdapter<SenlyOptions>,
 		{

@@ -684,7 +684,7 @@ describe("instance rate limiting", () => {
 });
 
 describe("rate limit startup checks", () => {
-	const sharedBucketWarnings = async (options: SenlyOptions) => {
+	const startupWarnings = async (options: SenlyOptions, action: string) => {
 		await initRuntimeLogger("rate-limit-test", { silent: true });
 		const actions: string[] = [];
 		const unsubscribe = subscribeToLogs((event) => {
@@ -696,22 +696,43 @@ describe("rate limit startup checks", () => {
 		} finally {
 			unsubscribe();
 		}
-		return actions.filter((action) => action === "rate_limit.shared_bucket");
+		return actions.filter((entry) => entry === action);
 	};
 
+	it("warns once when the Redis client has no release and stays quiet when it has one", async () => {
+		Reflect.deleteProperty(globalThis, Symbol.for("senly.runtime"));
+		const trusted = { trustedIpHeaders: ["x-real-ip"] };
+		const withRelease = baseOptions({
+			...trusted,
+			// SAFETY: the startup checks only read whether the Redis client has release.
+			redis: { release: async () => {} } as unknown as SenlyOptions["redis"],
+		});
+
+		expect(
+			await startupWarnings(withRelease, "rate_limit.release_missing"),
+		).toHaveLength(0);
+		expect(
+			await startupWarnings(baseOptions(trusted), "rate_limit.release_missing"),
+		).toHaveLength(1);
+	});
+
 	it("warns once per process when no client IP header is trusted", async () => {
-		expect(await sharedBucketWarnings(baseOptions({}))).toHaveLength(1);
+		expect(
+			await startupWarnings(baseOptions({}), "rate_limit.shared_bucket"),
+		).toHaveLength(1);
 	});
 
 	it("stays quiet when a client IP header is trusted or limiting is off", async () => {
 		expect(
-			await sharedBucketWarnings(
+			await startupWarnings(
 				baseOptions({ trustedIpHeaders: ["x-real-ip"] }),
+				"rate_limit.shared_bucket",
 			),
 		).toHaveLength(0);
 		expect(
-			await sharedBucketWarnings(
+			await startupWarnings(
 				baseOptions({ rateLimit: { enabled: false } }),
+				"rate_limit.shared_bucket",
 			),
 		).toHaveLength(0);
 	});

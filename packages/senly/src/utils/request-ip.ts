@@ -184,3 +184,15 @@ export const toRateLimitClientId = (ip: string): string | null => {
 		.map((group) => group.toString(16))
 		.join(":")}::/64`;
 };
+
+export const getRateLimitClientId = (
+	request: Request,
+	options?: TrustedIpOptions,
+): string | null => {
+	const trustedIp = getTrustedRequestIp(request.headers, options);
+	const socketAddress = getTrustedSocketAddress(request, options);
+	return (
+		(trustedIp ? toRateLimitClientId(trustedIp) : null) ??
+		(socketAddress ? toRateLimitClientId(socketAddress) : null)
+	);
+};

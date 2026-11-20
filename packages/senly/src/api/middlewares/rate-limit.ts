@@ -7,10 +7,8 @@ import type { RateLimitStore } from "@/core/redis/store";
 import type { RateLimitOptions } from "@/core/types/init";
 import type { RateLimitCategory, RateLimitConfig } from "@/core/types/redis";
 import {
-	getTrustedRequestIp,
-	getTrustedSocketAddress,
+	getRateLimitClientId,
 	resolveTrustedIpHeaders,
-	toRateLimitClientId,
 } from "@/core/utils/request-ip";
 import { getCurrentUnixTimestamp } from "@/core/utils/time";
 
@@ -77,17 +75,7 @@ export const createSlidingWindowRateLimitMiddleware = (
 			return {};
 		}
 
-		const trustedIp = getTrustedRequestIp(
-			ctx.request.headers,
-			ctx.context.options,
-		);
-		const socketAddress = getTrustedSocketAddress(
-			ctx.request,
-			ctx.context.options,
-		);
-		const clientId =
-			(trustedIp ? toRateLimitClientId(trustedIp) : null) ??
-			(socketAddress ? toRateLimitClientId(socketAddress) : null);
+		const clientId = getRateLimitClientId(ctx.request, ctx.context.options);
 		if (
 			!clientId &&
 			!warnedMissingClientIp &&

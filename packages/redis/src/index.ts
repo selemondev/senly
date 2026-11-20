@@ -13,6 +13,8 @@ export interface RateLimitConsumeResult {
 	remaining: number;
 	/** Earliest epoch millisecond a retry can pass if no new requests arrive. */
 	reset: number;
+	/** Entry the attempt added to every bucket; pass it to `release` to uncount the attempt. Absent when any bucket was full. */
+	member?: string;
 }
 
 export interface RateLimitBucket {
@@ -37,6 +39,8 @@ export interface RedisClient<TRaw = unknown> {
 	consumeAll(
 		buckets: readonly RateLimitBucket[],
 	): Promise<RateLimitConsumeResult[]>;
+	/** Removes the attempt `member` names from the bucket at `key`, freeing its slot. */
+	release?(key: string, member: string): Promise<void>;
 	getRawClient(): TRaw;
 }
 

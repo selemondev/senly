@@ -7,7 +7,7 @@ type Entry = { value: unknown; expiresAt: number | null };
 
 export const createMemoryRedis = (keyPrefix = "senly:"): RedisClient => {
 	const entries = new Map<string, Entry>();
-	const windows = new Map<string, number[]>();
+	const windows = new Map<string, { at: number; member: string }[]>();
 
 	const read = (key: string): Entry | undefined => {
 		const entry = entries.get(key);
@@ -28,8 +28,11 @@ export const createMemoryRedis = (keyPrefix = "senly:"): RedisClient => {
 
 	const consumeAll: RedisClient["consumeAll"] = async (buckets) => {
 		const now = Date.now();
+		const member = `${now}:${Math.random().toString(36).slice(2, 11)}`;
 		const windowHits = buckets.map(({ key, windowSeconds }) =>
-			(windows.get(key) ?? []).filter((at) => at > now - windowSeconds * 1000),
+			(windows.get(key) ?? []).filter(
+				({ at }) => at > now - windowSeconds * 1000,
+			),
 		);
 		const admitted = buckets.every(
 			({ maxRequests }, index) =>
@@ -38,13 +41,14 @@ export const createMemoryRedis = (keyPrefix = "senly:"): RedisClient => {
 		return buckets.map(({ key, maxRequests, windowSeconds }, index) => {
 			const hits = windowHits[index] ?? [];
 			const hasRoom = hits.length < maxRequests;
-			if (admitted) hits.push(now);
+			if (admitted) hits.push({ at: now, member });
 			windows.set(key, hits);
 			return {
 				admitted: hasRoom,
 				count: hits.length,
 				remaining: Math.max(0, maxRequests - hits.length),
-				reset: (hits[0] ?? now) + windowSeconds * 1000,
+				reset: (hits[0]?.at ?? now) + windowSeconds * 1000,
+				...(admitted && { member }),
 			};
 		});
 	};
@@ -72,6 +76,12 @@ export const createMemoryRedis = (keyPrefix = "senly:"): RedisClient => {
 			return result as RateLimitConsumeResult;
 		},
 		consumeAll,
+		release: async (key, member) => {
+			windows.set(
+				key,
+				(windows.get(key) ?? []).filter((hit) => hit.member !== member),
+			);
+		},
 		getRawClient: () => null,
 	};
 };
