@@ -728,7 +728,7 @@ describe("generate", () => {
 		expect(await run(["migrate", "--yes"])).toBe(0);
 		expect(await run(["generate", "--yes", "--json"])).toBe(0);
 		expect(stdoutJson()).toEqual({
-			migration: { path: null, statements: [] },
+			migration: { path: null, statements: [], steps: [] },
 			outcome: "unchanged",
 		});
 		expect(await readdir(cwd)).toEqual([]);

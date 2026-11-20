@@ -701,6 +701,7 @@
         "npx @senly/cli studio --config src/billing.ts"
       ],
       "notes": [
+        "Studio runs only when NODE_ENV is development or dev. Any other value, or none, stops it at start.",
         "Studio runs until it is stopped with Ctrl-C. Its output goes to stderr."
       ],
       "result": {
@@ -854,6 +855,13 @@
               "effectsDigest": {
                 "type": "string",
                 "description": "Digest of the planned statements"
+              },
+              "steps": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Ids of the migration steps run, or pending on a dry run"
               }
             },
             "required": [
@@ -862,7 +870,8 @@
               "applied",
               "statements",
               "damage",
-              "effectsDigest"
+              "effectsDigest",
+              "steps"
             ],
             "additionalProperties": false
           },
@@ -978,11 +987,19 @@
                 "type": "array",
                 "items": {},
                 "description": "Planned SQL statements"
+              },
+              "steps": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Ids of the migration steps left out of the file; migrate runs them"
               }
             },
             "required": [
               "path",
-              "statements"
+              "statements",
+              "steps"
             ],
             "additionalProperties": false
           },

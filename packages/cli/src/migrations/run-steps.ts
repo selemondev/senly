@@ -1,0 +1,201 @@
+import type { QueryFn } from "@senly/schema/engine";
+
+import type { SqlDialect } from "../commands/database";
+import { CliError } from "../core/errors";
+import { plain } from "../core/redact";
+import type {
+	MigrationStep,
+	StepPosition,
+	StepSettings,
+	StepWindow,
+} from "./step";
+import { tableExists } from "./tables";
+
+export const MIGRATIONS_TABLE = "senly_migrations";
+
+const CREATE_MIGRATIONS_TABLE: Record<SqlDialect, string> = {
+	postgres: `create table if not exists ${MIGRATIONS_TABLE} (id varchar(64) primary key, applied_at timestamp(6) with time zone not null default now())`,
+	mysql: `create table if not exists ${MIGRATIONS_TABLE} (id varchar(64) character set ascii collate ascii_bin not null primary key, applied_at datetime(6) not null default current_timestamp(6))`,
+};
+
+const NIL_UUID = "00000000-0000-0000-0000-000000000000";
+
+const MYSQL_ISOLATION_LEVELS: Record<string, string> = {
+	"READ-UNCOMMITTED": "read uncommitted",
+	"READ-COMMITTED": "read committed",
+	"REPEATABLE-READ": "repeatable read",
+	SERIALIZABLE: "serializable",
+};
+
+export interface StepRun {
+	query: QueryFn;
+	dialect: SqlDialect;
+	steps: readonly MigrationStep[];
+	schemaTables: ReadonlySet<string>;
+	settings: StepSettings;
+	rerun: string;
+}
+
+const unrecordedSteps = async ({
+	query,
+	dialect,
+	steps,
+}: StepRun): Promise<MigrationStep[]> => {
+	if (!(await tableExists(query, dialect, MIGRATIONS_TABLE))) return [...steps];
+	const applied = new Set(
+		(await query(`select id from ${MIGRATIONS_TABLE}`)).rows.map((row) =>
+			String(row.id),
+		),
+	);
+	return steps.filter((step) => !applied.has(step.id));
+};
+
+export const pendingSteps = async (run: StepRun): Promise<MigrationStep[]> => {
+	const pending: MigrationStep[] = [];
+	for (const step of await unrecordedSteps(run)) {
+		const undeclared = step.tables.filter(
+			(table) => !run.schemaTables.has(table),
+		);
+		if (undeclared.length === step.tables.length) continue;
+		if (undeclared.length > 0) {
+			throw new CliError({
+				reason: "internal_error",
+				message: `Can't run the migration step ${step.id}. It names tables the billing file does not declare.`,
+				rows: [
+					["Undeclared", undeclared.join(", ")],
+					["State", "Nothing was changed."],
+				],
+				data: { step: step.id, tables: undeclared },
+			});
+		}
+		pending.push(step);
+	}
+	return pending;
+};
+
+export const refusePendingSteps = async (run: StepRun): Promise<void> => {
+	for (const step of await pendingSteps(run)) {
+		const refusal = await step.refusal?.(run.query, run.dialect, run.settings);
+		if (!refusal) continue;
+		throw new CliError({
+			reason: refusal.reason,
+			message: refusal.message,
+			rows: [...refusal.rows, ["State", "Nothing was changed."]],
+			fix: { text: refusal.fix, command: run.rerun },
+			data: { step: step.id },
+		});
+	}
+};
+
+const windowEnd = async (
+	{ query, dialect }: StepRun,
+	{ table, size }: { table: string; size: number },
+	after: string,
+): Promise<string | null> => {
+	const param = dialect === "postgres" ? "$1" : "?";
+	const full = await query(
+		`select id from ${table} where id > ${param} order by id limit 1 offset ${size - 1}`,
+		[after],
+	);
+	if (full.rows[0]) return String(full.rows[0].id);
+	const last = await query(
+		`select id from ${table} where id > ${param} order by id desc limit 1`,
+		[after],
+	);
+	return last.rows[0] ? String(last.rows[0].id) : null;
+};
+
+const windowsOf = async function* (
+	run: StepRun,
+	step: MigrationStep,
+): AsyncGenerator<StepWindow | null> {
+	if (step.window === undefined) {
+		yield null;
+		return;
+	}
+	let after = NIL_UUID;
+	for (;;) {
+		const upTo = await windowEnd(run, step.window, after);
+		if (upTo === null) return;
+		yield { after, upTo };
+		after = upTo;
+	}
+};
+
+const withReadCommitted = async <T>(
+	{ query, dialect }: StepRun,
+	fn: () => Promise<T>,
+): Promise<T> => {
+	if (dialect !== "mysql") return fn();
+	const level = String(
+		(await query("select @@session.transaction_isolation as level")).rows[0]
+			?.level ?? "",
+	);
+	await query("set session transaction isolation level read committed");
+	try {
+		return await fn();
+	} finally {
+		const restore = MYSQL_ISOLATION_LEVELS[level];
+		if (restore !== undefined) {
+			await query(`set session transaction isolation level ${restore}`);
+		}
+	}
+};
+
+const runStatements = async (
+	run: StepRun,
+	step: MigrationStep,
+): Promise<void> => {
+	for await (const window of windowsOf(run, step)) {
+		for (const statement of step.statements(
+			run.dialect,
+			run.settings,
+			window,
+		)) {
+			try {
+				await run.query(statement.sql, statement.params ?? []);
+			} catch (error) {
+				throw new CliError({
+					reason: "migration_failed",
+					message: `Failed to run the migration step ${step.id}.`,
+					rows: [
+						[
+							"Cause",
+							plain(error instanceof Error ? error.message : String(error)),
+						],
+						[
+							"State",
+							"The schema changes and the finished statements of this step are saved; running migrate again finishes the step.",
+						],
+					],
+					fix: { text: "Fix the error above, then run:", command: run.rerun },
+					data: { step: step.id },
+				});
+			}
+		}
+	}
+};
+
+export const runPendingSteps = async (
+	run: StepRun,
+	position: StepPosition,
+): Promise<string[]> => {
+	const { query, dialect } = run;
+	const applied: string[] = [];
+	for (const step of await pendingSteps(run)) {
+		if (step.position !== position) continue;
+		const present = await Promise.all(
+			step.tables.map((table) => tableExists(query, dialect, table)),
+		);
+		if (present.includes(false)) continue;
+		await query(CREATE_MIGRATIONS_TABLE[dialect]);
+		if (!(await step.isApplied(query, dialect))) {
+			await withReadCommitted(run, () => runStatements(run, step));
+		}
+		await query(
+			`insert into ${MIGRATIONS_TABLE} (id) select '${step.id}' from (select 1 as one) as pending where not exists (select 1 from ${MIGRATIONS_TABLE} where id = '${step.id}')`,
+		);
+		applied.push(step.id);
+	}
+	return applied;
+};
