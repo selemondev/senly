@@ -6,7 +6,6 @@ import {
 	SenlyError,
 } from "@senly/errors";
 import { PaymentProviders } from "@senly/shared";
-import { ENV } from "@senly/std-env";
 import type { Status } from "better-call";
 import * as z from "zod";
 
@@ -55,6 +54,7 @@ import {
 	markRequestNotSent,
 } from "./initiation-outcome";
 import { resolveSecurityCredential } from "./security-credential";
+import { darajaSettings } from "./settings";
 import { formatDarajaTimestamp } from "./time";
 import type {
 	AccountBalanceRequest,
@@ -325,13 +325,13 @@ export const createDarajaClient = (config?: {
 				: baseCallbackUrl;
 
 			return {
-				BusinessShortCode: ENV.DARAJA_BUSINESS_SHORT_CODE,
+				BusinessShortCode: darajaSettings().businessShortCode,
 				Password: password,
 				Timestamp: timestamp,
 				TransactionType: target.transactionType,
 				Amount: minorUnitsToWholeShillings(request.amount),
 				PartyA: phoneNumber,
-				PartyB: target.tillNumber ?? ENV.DARAJA_BUSINESS_SHORT_CODE,
+				PartyB: target.tillNumber ?? darajaSettings().businessShortCode,
 				PhoneNumber: phoneNumber,
 				CallBackURL: callbackUrl,
 				AccountReference: clipToCodePoints(input.account_reference, 12),
@@ -361,7 +361,7 @@ export const createDarajaClient = (config?: {
 		const password = generatePassword(timestamp);
 
 		const payload = {
-			BusinessShortCode: ENV.DARAJA_BUSINESS_SHORT_CODE,
+			BusinessShortCode: darajaSettings().businessShortCode,
 			Password: password,
 			Timestamp: timestamp,
 			CheckoutRequestID: input.checkout_request_id,
@@ -453,7 +453,9 @@ export const createDarajaClient = (config?: {
 		);
 		const payload = {
 			Initiator:
-				input.initiator ?? config?.initiator?.name ?? ENV.DARAJA_INITIATOR_NAME,
+				input.initiator ??
+				config?.initiator?.name ??
+				darajaSettings().initiatorName,
 			SecurityCredential: resolveSecurityCredential(
 				input.security_credential ?? config?.initiator?.credential,
 			),
@@ -502,7 +504,7 @@ export const createDarajaClient = (config?: {
 			const receiverParty = normalizeShortCode(input.receiver_party);
 
 			const built = {
-				Initiator: config?.initiator?.name ?? ENV.DARAJA_INITIATOR_NAME,
+				Initiator: config?.initiator?.name ?? darajaSettings().initiatorName,
 				SecurityCredential: resolveSecurityCredential(
 					config?.initiator?.credential,
 				),

@@ -101,27 +101,21 @@ describeRedis("studio-mode boot", () => {
 	});
 
 	it.each(["staging", undefined])(
-		"validates the environment when NODE_ENV is %s",
+		"applies the production startup checks when NODE_ENV is %s",
 		async (nodeEnv) => {
 			if (nodeEnv === undefined) delete process.env.NODE_ENV;
 			else process.env.NODE_ENV = nodeEnv;
-			const saved = process.env.DARAJA_CONSUMER_KEY;
-			delete process.env.DARAJA_CONSUMER_KEY;
-			try {
-				expect(() =>
-					// SAFETY: the stub adapter implements only the factory shape; validation refuses before it is used.
-					createSenly<SenlyOptions>({
-						appName: "studio-boot-test",
-						baseURL: "https://billing.example.co.ke",
-						secret:
-							"5f0c2a9e7b1d4c3a8e6f9b2d1c0a7e4f3b5d8c6a9e2f1b0d4c7a3e6f9b8d2c1a",
-						database: studioAdapterFactory,
-						redis: ioRedisAdapter({ client: client as never }),
-					} as never),
-				).toThrow(/DARAJA_CONSUMER_KEY/);
-			} finally {
-				if (saved !== undefined) process.env.DARAJA_CONSUMER_KEY = saved;
-			}
+			expect(() =>
+				// SAFETY: the stub adapter implements only the factory shape; validation refuses before it is used.
+				createSenly<SenlyOptions>({
+					appName: "studio-boot-test",
+					baseURL: "https://billing.example.co.ke",
+					secret:
+						"5f0c2a9e7b1d4c3a8e6f9b2d1c0a7e4f3b5d8c6a9e2f1b0d4c7a3e6f9b8d2c1a",
+					database: studioAdapterFactory,
+					redis: ioRedisAdapter({ client: client as never }),
+				} as never),
+			).toThrow(/No client IP source is configured/);
 		},
 	);
 });

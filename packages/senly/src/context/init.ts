@@ -1,7 +1,7 @@
 import type { EmailAdapter } from "@senly/email";
 import { SenlyError, TestClocksDisabledError } from "@senly/errors";
 import { flushRuntimeLogs } from "@senly/logger";
-import { isStudioRun } from "@senly/std-env";
+import { isProductionEnv, isStudioRun } from "@senly/std-env";
 
 import { getAdapter } from "@/core/db/adapters/get-adapter";
 
@@ -13,6 +13,7 @@ import { startPluginHookReplay } from "../plugins/lifecycle";
 import { resolveSenlyPlugins } from "../plugins/runtime";
 import { trackTunnelURL } from "../plugins/tunnel/tunnel-url";
 import type { SenlyWrappedEndpointTree } from "../plugins/types";
+import { mpesaOptions } from "../providers/catalog";
 import { resolveMpesaEnvironment } from "../providers/daraja/certificates";
 import {
 	BASE_URLS,
@@ -20,10 +21,14 @@ import {
 	invalidateToken,
 	shareDarajaTokenThrough,
 } from "../providers/daraja/constant";
+import { installDarajaSettings } from "../providers/daraja/settings";
 import {
 	createSimulatedDarajaClient,
 	deliverToSenly,
 } from "../providers/daraja/simulator";
+import { loadProviders } from "../providers/load";
+import { providersStartupLine } from "../providers/startup-line";
+import type { EnvSnapshot } from "../providers/types";
 import { loadBullmq } from "../queue/bullmq";
 import { createQueues } from "../queue/queues/queue.config";
 import { registerScheduledJobs } from "../queue/scheduler";
@@ -91,9 +96,14 @@ const collectRouteSignatures = (
 
 const startSenly = async <Options extends SenlyOptions>(
 	options: Options,
+	providerEnvironment: EnvSnapshot,
 	running: RunningSenly,
 ): Promise<PaymentContext<Options>> => {
 	running.own(flushRuntimeLogs);
+	const uninstallDarajaSettings = installDarajaSettings(
+		Object.freeze(mpesaOptions(providerEnvironment)),
+	);
+	running.own(async () => uninstallDarajaSettings());
 	await loadBullmq();
 	await options.storage?.preload?.();
 	resetRedis();
@@ -104,6 +114,25 @@ const startSenly = async <Options extends SenlyOptions>(
 	const ctx = await createPaymentContext(adapter, options);
 	ctx.close = running.close;
 	const runtimeCtx = ctx as unknown as PaymentContext;
+
+	const providers = await loadProviders({
+		env: providerEnvironment,
+		baseURL: options.baseURL ?? null,
+		storedMode: null,
+	});
+	const startupLine = providersStartupLine(providers, isProductionEnv());
+	const lineFields = {
+		domain: "runtime",
+		action: "providers.activation",
+		outcome: startupLine.level === "info" ? "success" : "degraded",
+	} as const;
+	if (startupLine.level === "error") {
+		ctx.logger.error(startupLine.message, lineFields);
+	} else if (startupLine.level === "warn") {
+		ctx.logger.logWarning(startupLine.message, lineFields);
+	} else {
+		ctx.logger.info(startupLine.message, lineFields);
+	}
 	const tracing = await createTracing(options.tracing);
 	ctx.tracing = tracing;
 
@@ -263,10 +292,11 @@ const startSenly = async <Options extends SenlyOptions>(
 
 export const init = async <Options extends SenlyOptions>(
 	options: Options,
+	providerEnvironment: EnvSnapshot,
 ): Promise<PaymentContext<Options>> => {
 	const running = await replaceRunningSenly();
 	try {
-		return await startSenly(options, running);
+		return await startSenly(options, providerEnvironment, running);
 	} catch (error) {
 		await running.close();
 		throw error;

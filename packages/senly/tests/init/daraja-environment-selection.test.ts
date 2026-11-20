@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { initSenly } from "@/core/init/base";
 import { resolveMpesaEnvironment } from "@/core/providers/daraja/certificates";
+import { inspectProviders } from "@/core/providers/load";
 import type { SenlyOptions } from "@/core/types/init";
 
 const RUNTIME = Symbol.for("senly.runtime");
@@ -45,6 +46,7 @@ describe("Daraja environment selection at startup", () => {
 			"PUBLIC_SENLY_URL",
 			"NUXT_PUBLIC_SENLY_URL",
 			"BASE_URL",
+			"DARAJA_ENVIRONMENT",
 		]) {
 			vi.stubEnv(name, undefined);
 		}
@@ -57,15 +59,21 @@ describe("Daraja environment selection at startup", () => {
 	});
 
 	test.each([undefined, "staging"])(
-		"with NODE_ENV=%s the production Daraja host is used, so an http:// SENLY_URL is refused as in production",
-		(nodeEnv) => {
+		"with NODE_ENV=%s the production Daraja host is used, and an http:// SENLY_URL leaves M-PESA inactive without stopping startup",
+		async (nodeEnv) => {
 			vi.stubEnv("NODE_ENV", nodeEnv);
 			vi.stubEnv("SENLY_URL", "http://billing.acme.test");
 
 			expect(resolveMpesaEnvironment()).toBe("production");
-			expect(() => initSenly(options, neverInit)).toThrow(
-				/SENLY_URL: must be an https:\/\/ URL/,
-			);
+			expect(() => initSenly(options, neverInit)).not.toThrow();
+			const [mpesa] = (await inspectProviders()).providers;
+			expect(mpesa?.networks[0]?.reasons).toEqual([
+				{
+					kind: "invalid_variable",
+					variable: "SENLY_URL",
+					code: "CALLBACK_URL_NOT_HTTPS",
+				},
+			]);
 		},
 	);
 
@@ -101,17 +109,62 @@ describe("Daraja environment selection at startup", () => {
 			"bfb279f9aa9bdbcf158e97dd71a467cd2e0c893059b10f78e6b72ada1ed2c919",
 		],
 	])(
-		"refuses the public sandbox %s when the production Daraja host is selected",
-		(variable, value) => {
+		"starts with the public sandbox %s on the production host and leaves M-PESA inactive",
+		async (variable, value) => {
 			vi.stubEnv("NODE_ENV", "production");
 			vi.stubEnv("SENLY_URL", "https://billing.acme.test");
 			vi.stubEnv(variable, value);
 
-			expect(() => initSenly(options, neverInit)).toThrow(
-				new RegExp(`${variable}: .*public Daraja sandbox`),
-			);
+			expect(() => initSenly(options, neverInit)).not.toThrow();
+			const [mpesa] = (await inspectProviders()).providers;
+			expect(mpesa?.status).toBe("inactive");
+			expect(mpesa?.networks[0]?.reasons).toEqual([
+				expect.objectContaining({ kind: "invalid_variable", variable }),
+			]);
 		},
 	);
+
+	test("DARAJA_ENVIRONMENT=production selects the production host and refuses shortcode 174379 under NODE_ENV=development", async () => {
+		vi.stubEnv("NODE_ENV", "development");
+		vi.stubEnv("DARAJA_ENVIRONMENT", "production");
+		vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "174379");
+
+		expect(resolveMpesaEnvironment()).toBe("production");
+		const [mpesa] = (await inspectProviders()).providers;
+		expect(mpesa?.networks[0]?.reasons).toEqual([
+			{
+				kind: "invalid_variable",
+				variable: "DARAJA_BUSINESS_SHORT_CODE",
+				code: "MPESA_SANDBOX_SHORT_CODE_IN_PRODUCTION",
+			},
+		]);
+	});
+
+	test("DARAJA_ENVIRONMENT=sandbox selects the sandbox host under NODE_ENV=production", async () => {
+		vi.stubEnv("NODE_ENV", "production");
+		vi.stubEnv("DARAJA_ENVIRONMENT", "sandbox");
+		vi.stubEnv("DARAJA_BUSINESS_SHORT_CODE", "174379");
+		vi.stubEnv("SENLY_URL", "https://billing.acme.test");
+
+		expect(resolveMpesaEnvironment()).toBe("sandbox");
+		const report = await inspectProviders();
+		expect(report.mode).toBe("test");
+		expect(report.providers[0]?.status).toBe("active");
+	});
+
+	test("an unknown DARAJA_ENVIRONMENT leaves M-PESA inactive", async () => {
+		vi.stubEnv("NODE_ENV", "development");
+		vi.stubEnv("DARAJA_ENVIRONMENT", "live");
+
+		const [mpesa] = (await inspectProviders()).providers;
+		expect(mpesa?.networks[0]?.reasons).toEqual([
+			{
+				kind: "invalid_variable",
+				variable: "DARAJA_ENVIRONMENT",
+				code: "MPESA_ENVIRONMENT_UNKNOWN",
+			},
+		]);
+	});
 
 	test("accepts the public sandbox shortcode and passkey on the sandbox host", () => {
 		vi.stubEnv("NODE_ENV", "development");

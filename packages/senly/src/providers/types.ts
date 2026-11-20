@@ -1,0 +1,145 @@
+export type EnvSnapshot = Readonly<Record<string, string>>;
+
+export type InstanceMode = "live" | "test";
+
+export type ProviderPort = "collect" | "refund" | "payout";
+
+export interface CatalogVariable {
+	name: string;
+	secret: boolean;
+}
+
+export type Requirement =
+	| { kind: "all"; variables: readonly string[] }
+	| { kind: "one_of"; variables: readonly string[] }
+	| {
+			kind: "fallback";
+			prefer: readonly Requirement[];
+			otherwise: readonly Requirement[];
+	  };
+
+export interface VariableGroup {
+	name: string;
+	port: ProviderPort;
+	requirements: readonly Requirement[];
+}
+
+export interface ValidationContext {
+	baseURL: string | null;
+}
+
+export type VariableIssue = Extract<
+	Reason,
+	{ kind: "missing_variable" | "invalid_variable" }
+>;
+
+export interface CatalogAsset {
+	symbol: string;
+	unit: string;
+}
+
+export interface CatalogNetwork {
+	id: string;
+	slug: string;
+	name: string;
+	assets: readonly CatalogAsset[];
+	assetSelection: boolean;
+	receivingAccountVariable: string | null;
+	mode: (env: EnvSnapshot) => InstanceMode;
+	required: VariableGroup;
+	optional: readonly VariableGroup[];
+	validate: (
+		env: EnvSnapshot,
+		context: ValidationContext,
+	) => readonly VariableIssue[];
+}
+
+export interface CatalogPeer {
+	name: string;
+	range: string;
+	purpose: string;
+	load: () => Promise<unknown>;
+}
+
+export interface CatalogEntry {
+	key: string;
+	name: string;
+	adapterId: string;
+	browserTransports: readonly "walletconnect"[];
+	variables: readonly CatalogVariable[];
+	peers: readonly CatalogPeer[];
+	networks: readonly CatalogNetwork[];
+}
+
+export type Catalog = readonly CatalogEntry[];
+
+export type Reason =
+	| { kind: "missing_variable"; variable: string }
+	| { kind: "invalid_variable"; variable: string; code: string }
+	| {
+			kind: "missing_package";
+			package: string;
+			install: { npm: string; pnpm: string; yarn: string; bun: string };
+	  }
+	| { kind: "package_load_failed"; package: string; message: string }
+	| { kind: "test_network_on_live_instance" }
+	| { kind: "instance_mode_changed"; stored: InstanceMode }
+	| { kind: "receiving_account_changed" };
+
+export type PeerResult =
+	| { kind: "loaded" }
+	| Extract<Reason, { kind: "missing_package" | "package_load_failed" }>;
+
+export type NetworkState =
+	| "unset"
+	| "mode_blocked"
+	| "incomplete"
+	| "invalid"
+	| "peer_missing"
+	| "account_pending"
+	| "active";
+
+export interface NetworkReport {
+	id: string;
+	slug: string;
+	name: string;
+	mode: InstanceMode;
+	assets: readonly string[];
+	state: NetworkState;
+	ports: readonly ProviderPort[];
+	reasons: readonly Reason[];
+	warnings: readonly Reason[];
+}
+
+export interface ProviderReport {
+	key: string;
+	name: string;
+	adapterId: string;
+	status: "active" | "inactive";
+	packages: readonly { name: string; range: string; loaded: boolean }[];
+	networks: readonly NetworkReport[];
+}
+
+/** Which payment providers this instance's environment activates; holds variable names, never their values. */
+export interface ProvidersReport {
+	mode: InstanceMode | "none";
+	storedMode: InstanceMode | null;
+	currencies: readonly string[];
+	providers: readonly ProviderReport[];
+}
+
+export interface ProviderDescription {
+	key: string;
+	name: string;
+	adapterId: string;
+	browserTransports: readonly "walletconnect"[];
+	variables: readonly CatalogVariable[];
+	packages: readonly { name: string; range: string }[];
+	networks: readonly {
+		id: string;
+		slug: string;
+		name: string;
+		assets: readonly CatalogAsset[];
+		variables: readonly string[];
+	}[];
+}

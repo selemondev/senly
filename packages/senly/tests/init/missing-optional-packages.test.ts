@@ -9,6 +9,8 @@ const bullmqMissing = () =>
 		{ code: "ERR_MODULE_NOT_FOUND" },
 	);
 
+const NO_ENVIRONMENT = Object.freeze(Object.create(null));
+
 afterEach(() => {
 	vi.doUnmock("bullmq");
 	vi.resetModules();
@@ -24,7 +26,9 @@ describe("init without optional packages", { timeout: 60_000 }, () => {
 		const { init } = await import("@/core/context/init");
 		const errors = await import("@senly/errors");
 
-		const failure = await init({} as never).catch((error: unknown) => error);
+		const failure = await init({} as never, NO_ENVIRONMENT).catch(
+			(error: unknown) => error,
+		);
 
 		expect(failure).toBeInstanceOf(errors.OptionalPackageMissingError);
 		const error = failure as OptionalPackageMissingError;
@@ -53,6 +57,8 @@ describe("init without optional packages", { timeout: 60_000 }, () => {
 			},
 		};
 
-		await expect(init({ storage } as never)).rejects.toBe(failure);
+		await expect(init({ storage } as never, NO_ENVIRONMENT)).rejects.toBe(
+			failure,
+		);
 	});
 });

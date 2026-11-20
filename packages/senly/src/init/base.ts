@@ -24,6 +24,8 @@ import { pluginSchemasToSchemaPlugins } from "../plugins/schema-bridge";
 import type { SenlyWrappedEndpoint } from "../plugins/types";
 import { resolveDarajaCallbackSourceIps } from "../providers/daraja/callback-source";
 import { isSimulatorRequest } from "../providers/daraja/simulator/deliver";
+import { readProviderEnvironment } from "../providers/load";
+import type { EnvSnapshot } from "../providers/types";
 import { createRateLimiters } from "../redis/rate-limit";
 import { resolveRetentionOptions } from "../retention";
 import { logStartupWarning } from "../runtime/instance";
@@ -47,7 +49,6 @@ import {
 	rememberSocketAddress,
 } from "../utils/request-ip";
 import { getBaseURL, getOrigin } from "../utils/url";
-import { formatEnvironmentIssues, validateEnvironment } from "./environment";
 import { assessPerimeterExposure } from "./perimeter";
 
 // STRUCTURAL: `getEndpoints` erases per-route types, so no single payload or result type exists here.
@@ -268,7 +269,10 @@ const boundRequestBody = async (request: Request): Promise<Request | null> => {
 
 export const initSenly = <Options extends SenlyOptions>(
 	options: Options,
-	initFn: (options: Options) => Promise<PaymentContext<Options>>,
+	initFn: (
+		options: Options,
+		providerEnvironment: EnvSnapshot,
+	) => Promise<PaymentContext<Options>>,
 ): Payment<Options> => {
 	if (options.testClocks && !isDevelopment()) {
 		throw new TestClocksNotAllowedInProductionError(env.NODE_ENV ?? "unset");
@@ -336,16 +340,6 @@ export const initSenly = <Options extends SenlyOptions>(
 
 	const isStudioRun = process.env.SENLY_STUDIO === "1";
 	if (!isSchemaIntrospectionRun() && !(isStudioRun && !isProductionEnv())) {
-		const environment = validateEnvironment(process.env, {
-			production: isProductionEnv(),
-			baseURL: options.baseURL,
-		});
-		if (!environment.ok) {
-			throw new SenlyError(
-				`Invalid environment configuration — the server cannot start:\n${formatEnvironmentIssues(environment.issues)}`,
-			);
-		}
-
 		if (
 			!mayDeriveBaseURLFromRequest() &&
 			!getBaseURL(options.baseURL, options.basePath)
@@ -381,9 +375,10 @@ export const initSenly = <Options extends SenlyOptions>(
 		plugins: pluginSchemasToSchemaPlugins(options.plugins ?? []),
 	});
 
+	const providerEnvironment = readProviderEnvironment();
 	const senlyContext = isSchemaIntrospectionRun()
 		? (new Promise<never>(() => {}) as Promise<PaymentContext<Options>>)
-		: loggingConfigured.then(() => initFn(options));
+		: loggingConfigured.then(() => initFn(options, providerEnvironment));
 
 	const rateLimiters = createRateLimiters(options);
 	const { api } = getEndpoints<Options>(senlyContext, rateLimiters);

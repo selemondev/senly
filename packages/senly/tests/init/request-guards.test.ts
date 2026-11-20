@@ -141,7 +141,7 @@ describe("callback base URL outside development and test", () => {
 		(nodeEnv) => {
 			vi.stubEnv("NODE_ENV", nodeEnv);
 			expect(() => initSenly(options, neverInit)).toThrow(
-				"SENLY_URL: is required in production",
+				"Set baseURL in createSenly options or the SENLY_URL environment variable",
 			);
 		},
 	);
@@ -150,7 +150,7 @@ describe("callback base URL outside development and test", () => {
 		vi.stubEnv("NODE_ENV", "staging");
 		vi.stubEnv("TEST", "1");
 		expect(() => initSenly(options, neverInit)).toThrow(
-			"SENLY_URL: is required in production",
+			"Set baseURL in createSenly options or the SENLY_URL environment variable",
 		);
 	});
 

@@ -1,5 +1,6 @@
 import { createHmac } from "node:crypto";
 
+import { darajaSettings } from "@/core/providers/daraja/settings";
 import { constantTimeEqual } from "@/core/security/constant-time";
 
 const SEPARATOR = ".";
@@ -44,7 +45,7 @@ export const verifyCallbackToken = (
 
 // Off by default: only a live callback proves Daraja preserves the `?t=` query param.
 export const getCallbackTokenSecret = (): string =>
-	process.env.DARAJA_CALLBACK_TOKEN_SECRET?.trim() ?? "";
+	darajaSettings().callbackTokenSecret ?? "";
 
 // STRUCTURAL: this peek decides whether the raw posted body is STK-shaped, so it runs before decoding.
 const stkCallbackNode = (body: unknown): Record<string, unknown> | null => {

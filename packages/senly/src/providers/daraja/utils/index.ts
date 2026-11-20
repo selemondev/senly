@@ -10,6 +10,7 @@ import {
 	C2B_VALIDATION_PATH,
 	PAYMENT_INTENT_CALLBACK_PATH,
 } from "@/core/providers/daraja/callback-paths";
+import { darajaSettings } from "@/core/providers/daraja/settings";
 
 export const DARAJA_CALLBACK_IPS: ReadonlySet<string> = new Set([
 	"196.201.214.200",
@@ -27,8 +28,9 @@ export const DARAJA_CALLBACK_IPS: ReadonlySet<string> = new Set([
 ]);
 
 export const generatePassword = (timestamp: string): string => {
+	const { businessShortCode, passKey } = darajaSettings();
 	return Buffer.from(
-		`${ENV.DARAJA_BUSINESS_SHORT_CODE}${ENV.DARAJA_PASS_KEY}${timestamp}`,
+		`${businessShortCode ?? ""}${passKey ?? ""}${timestamp}`,
 	).toString("base64");
 };
 
@@ -219,7 +221,7 @@ export const resolveReversalUrls = (
 
 export const normalizeShortCode = (value?: string | number) => {
 	const shortCode = String(
-		value ?? ENV.DARAJA_BUSINESS_SHORT_CODE ?? "",
+		value ?? darajaSettings().businessShortCode ?? "",
 	).trim();
 
 	if (!/^\d{5,9}$/.test(shortCode)) {
@@ -232,14 +234,16 @@ export const normalizeShortCode = (value?: string | number) => {
 };
 
 export const isDarajaPullConfigured = (): boolean =>
-	Boolean(process.env.DARAJA_PULL_NOMINATED_NUMBER?.trim());
+	darajaSettings().pullNominatedNumber !== undefined;
 
-export const isDarajaTransactionStatusConfigured = (): boolean =>
-	Boolean(process.env.DARAJA_INITIATOR_NAME?.trim()) &&
-	Boolean(
-		process.env.DARAJA_SECURITY_CREDENTIAL?.trim() ||
-		process.env.DARAJA_INITIATOR_PASSWORD?.trim(),
+export const isDarajaTransactionStatusConfigured = (): boolean => {
+	const settings = darajaSettings();
+	return (
+		settings.initiatorName !== undefined &&
+		(settings.securityCredential !== undefined ||
+			settings.initiatorPassword !== undefined)
 	);
+};
 
 const MAPPED_DOTTED = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/i;
 const MAPPED_HEX = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/i;
