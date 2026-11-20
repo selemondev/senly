@@ -7,13 +7,15 @@ import { createInternalAdapter } from "@/core/db/adapters/internal-adapter";
 import type { MySqlPool } from "@/core/db/runtime";
 import { createMySqlRuntime, createPostgresRuntime } from "@/core/db/runtime";
 import { SENLY_SCHEMA_VERSION, senlySchema } from "@/core/db/schema";
+import { readAttemptIntentParity } from "@/core/payments/attempts/parity-snapshot";
 import { resolveSenlyTablesAtVersion } from "@/core/schema-registry";
 import type { InternalAdapter } from "@/core/types/context";
 import type { DBAdapter } from "@/core/types/db/adapter";
 import type { SenlyOptions } from "@/core/types/init";
 
+import { checkAtEveryCaseEnd } from "./case-invariants";
 import { createMySQLHarness } from "./mysql-harness";
-import { createTestDatabase } from "./pg-harness";
+import { assertAttemptParityAfterCase, createTestDatabase } from "./pg-harness";
 
 export const MIGRATED_ENGINES = [
 	"postgres:16",
@@ -145,7 +147,7 @@ const migrateWith = (dialect: "postgres" | "mysql", query: QueryFn) => {
 };
 
 const startPostgres = async (before: SchemaIR): Promise<MigratedDatabase> => {
-	const database = await createTestDatabase();
+	const database = await createTestDatabase({ caseInvariants: false });
 	await database.pool.query("create database senly_migrated");
 	const pool = new Pool({
 		connectionString: database.connectionString.replace(
@@ -267,8 +269,27 @@ const startMySql = async (
 	};
 };
 
-export const startMigratedDatabase = (
+export const startMigratedDatabase = async (
 	engine: MigratedEngine,
 	before: SchemaIR,
-): Promise<MigratedDatabase> =>
-	engine === "postgres:16" ? startPostgres(before) : startMySql(engine, before);
+	{ caseInvariants = true }: { caseInvariants?: boolean } = {},
+): Promise<MigratedDatabase> => {
+	const database =
+		engine === "postgres:16"
+			? await startPostgres(before)
+			: await startMySql(engine, before);
+	if (!caseInvariants) return database;
+	const stopCaseInvariants = checkAtEveryCaseEnd(async (testName) =>
+		assertAttemptParityAfterCase(
+			testName,
+			await readAttemptIntentParity(database.adapter),
+		),
+	);
+	return {
+		...database,
+		teardown: async () => {
+			stopCaseInvariants();
+			await database.teardown();
+		},
+	};
+};

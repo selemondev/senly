@@ -82,7 +82,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			openDatabase(dialect === "postgres" ? postgres.pool : mysql.pool);
 
 		beforeAll(async () => {
-			postgres = await createTestDatabase();
+			postgres = await createTestDatabase({ caseInvariants: false });
 			await postgres.pool.query("drop schema public cascade");
 			await postgres.pool.query("create schema public");
 			mysql = await createMySQLHarness();
