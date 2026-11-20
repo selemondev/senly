@@ -437,6 +437,7 @@
   "updateLicenseKey",
   "updateLicenseKeyStatusIfCurrent",
   "updateMeter",
+  "updatePaymentAttemptStatusIfCurrent",
   "updatePaymentIntent",
   "updatePaymentIntentIfUpdatable",
   "updatePaymentIntentStatusIfCurrent",

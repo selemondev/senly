@@ -491,6 +491,21 @@ export type PaymentIntentProgressChange =
 	| { latest_attempt_id: string; amount_received?: number }
 	| { latest_attempt_id?: string; amount_received: number };
 
+export type PaymentAttemptStatusChange = Pick<PaymentAttemptRecord, "status"> &
+	Partial<
+		Pick<
+			PaymentAttemptRecord,
+			| "provider_reference"
+			| "next_action"
+			| "last_error"
+			| "raw"
+			| "sent_at"
+			| "checked_at"
+			| "reconciliation_required_at"
+			| "next_check_at"
+		>
+	>;
+
 export type ProviderCallbackInsert = {
 	route: string;
 	kind: ProviderCallbackKind;
@@ -2298,6 +2313,11 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		payment_intent_id: string,
 		change: PaymentIntentProgressChange,
 	): Promise<PaymentIntentProgressRecord>;
+	updatePaymentAttemptStatusIfCurrent(
+		attempt_id: string,
+		current_statuses: PaymentAttemptStatus[],
+		data: PaymentAttemptStatusChange,
+	): Promise<PaymentAttemptRecord | null>;
 	updatePaymentReceipt(
 		receipt_id: string,
 		data: {

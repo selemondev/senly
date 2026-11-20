@@ -7,7 +7,9 @@ import { checkoutSessionLifecycle } from "./checkout_session/checkout_session.tr
 import { creditNoteLifecycle } from "./credit_note/credit_note.transition.machine";
 import { invoiceLifecycle } from "./invoice/invoice.transition.machine";
 import { licenseKeyLifecycle } from "./license_key/license_key.transition.machine";
+import { paymentAttemptLifecycle } from "./payment_attempt/payment_attempt.transition.machine";
 import { paymentIntentLifecycle } from "./payment_intent/payment_intent.transition.machine";
+import { paymentMatchKeyLifecycle } from "./payment_match_key/payment_match_key.transition.machine";
 import { payoutLifecycle } from "./payout/payout.transition.machine";
 import { providerCallbackOutcomeLifecycle } from "./provider_callback_outcome/provider_callback_outcome.transition.machine";
 import { refundLifecycle } from "./refund/refund.transition.machine";
@@ -39,4 +41,10 @@ export const lifecycles = {
 	agent_order: agentOrderLifecycle,
 	test_clock: testClockLifecycle,
 	webhook_delivery: webhookDeliveryLifecycle,
+} as const;
+
+/** Every lifecycle of an internal record that the API does not serve, keyed by record. */
+export const internalLifecycles = {
+	payment_attempt: paymentAttemptLifecycle,
+	payment_match_key: paymentMatchKeyLifecycle,
 } as const;
