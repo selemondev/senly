@@ -246,7 +246,7 @@ describe.skipIf(pgUnavailableReason() !== null)(
 		let internal: InternalAdapter;
 
 		beforeAll(async () => {
-			db = await createTestDatabase();
+			db = await createTestDatabase({ caseInvariants: false });
 			stores = storesFor(
 				await createPostgresRuntime(db.pool, { portableSchema: senlySchema }),
 			);

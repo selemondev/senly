@@ -56,6 +56,12 @@ export default defineConfig({
 								import.meta.url,
 							),
 						),
+						fileURLToPath(
+							new URL(
+								"./packages/senly/tests/support/case-invariants-hook.ts",
+								import.meta.url,
+							),
+						),
 					],
 					exclude: [
 						...configDefaults.exclude,

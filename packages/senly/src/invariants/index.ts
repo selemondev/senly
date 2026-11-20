@@ -1,6 +1,7 @@
 export {
 	ALL_INVARIANTS,
 	assertInvariants,
+	attemptIntentParity,
 	benefitNonDoubleIssue,
 	checkInvariants,
 	conservation,
@@ -19,10 +20,13 @@ export type {
 	InvoiceRow,
 	LedgerLeg,
 	MonotonicObjectType,
+	PaymentAttemptParityRow,
+	PaymentIntentAttemptsRow,
 	PaymentIntentRow,
 	SettlementRow,
 	Snapshot,
 	StatusTransition,
+	StkSendPhase,
 	Violation,
 } from "./types";
 export { TERMINAL_STATES } from "./types";
