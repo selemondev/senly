@@ -14,8 +14,12 @@ import type { Job } from "bullmq";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
 import { stripPrefix } from "@/core/db/utils";
+import { isUnrecoverableError } from "@/core/queue/bullmq";
 import { createQueues } from "@/core/queue/queues/queue.config";
-import { handleInvoiceAutoCharge } from "@/core/queue/workers/worker";
+import {
+	handleInvoiceAutoCharge,
+	settleExhaustedInvoiceAutoCharge,
+} from "@/core/queue/workers/worker";
 import {
 	priceCreateSchema,
 	productCreateRequestSchema,
@@ -31,6 +35,7 @@ import type {
 	InvoiceJobData,
 } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import { createInactivePaymentRegistry } from "@/test-support/inactive-payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -255,6 +260,45 @@ describe.skipIf(skip !== null)(
 					amount_due: VAT_TOTAL,
 				}),
 			});
+		});
+
+		test("an auto-charge while M-PESA is inactive fails unrecoverably on the first run, creates no payment intent and records payment_method_inactive", async () => {
+			const { invoiceId } = await seedOpenInvoice(10_000);
+			const inactive = {
+				...context,
+				paymentRegistry: createInactivePaymentRegistry(),
+			} as PaymentContext;
+			// SAFETY: the handler and the exhaustion settler read only the job id and data.
+			const job = {
+				id: `inactive-${randomUUID()}`,
+				data: { type: "auto_charge", data: { invoice_id: invoiceId } },
+			} as Job<InvoiceJobData>;
+
+			const thrown = await handleInvoiceAutoCharge(
+				inactive,
+				job,
+				kit.internalAdapter,
+				queues,
+				kit.adapter,
+				undefined,
+			).then(
+				() => null,
+				(error: unknown) => error,
+			);
+			await settleExhaustedInvoiceAutoCharge(
+				inactive,
+				kit.internalAdapter,
+				kit.adapter,
+				job,
+				thrown,
+			);
+
+			expect(isUnrecoverableError(thrown)).toBe(true);
+			expect(thrown).toMatchObject({ errorCode: "PAYMENT_METHOD_INACTIVE" });
+			expect(await intents(invoiceId)).toEqual([]);
+			expect(
+				(await failures(invoiceId)).map((row) => row.data.error?.code),
+			).toEqual(["payment_method_inactive"]);
 		});
 	},
 );

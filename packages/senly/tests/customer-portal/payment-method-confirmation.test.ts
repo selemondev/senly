@@ -16,6 +16,10 @@ import type {
 } from "@/core/customer-portal/session";
 import type { PaymentContext } from "@/core/types/context";
 import type { RedisClient } from "@/core/types/redis";
+import {
+	createInactivePaymentRegistry,
+	inactiveRefusal,
+} from "@/test-support/inactive-payment-registry";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 
 type Row = Record<string, unknown>;
@@ -273,6 +277,28 @@ describe("adding a number in the customer portal", () => {
 		expect(again.body).toMatchObject({ payment_intent_id: "pi_1" });
 		expect(internalAdapter.paymentIntents.size).toBe(1);
 		expect(initiated).toHaveLength(1);
+	});
+
+	test("a new number answers the buyer PAYMENT_METHOD_INACTIVE while M-PESA is inactive and sends no prompt", async () => {
+		const inactive: PortalRouteContext = {
+			...ctx,
+			context: {
+				...ctx.context,
+				paymentRegistry: createInactivePaymentRegistry(),
+			},
+		};
+
+		const refusal = await inactiveRefusal(() =>
+			addPortalPaymentMethod(inactive, portal, { phone_number: NEW_NUMBER }),
+		);
+
+		expect(refusal).toEqual({
+			status: 400,
+			code: "PAYMENT_METHOD_INACTIVE",
+			audience: "buyer",
+		});
+		expect(internalAdapter.paymentIntents.size).toBe(0);
+		expect(initiated).toHaveLength(0);
 	});
 });
 

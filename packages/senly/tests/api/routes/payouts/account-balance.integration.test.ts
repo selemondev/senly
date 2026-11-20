@@ -24,6 +24,10 @@ import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters, RedisClient } from "@/core/types/redis";
 import { initFetch } from "@/core/utils/fetch";
 import type { DirectEndpoint } from "@/test-support/direct-endpoint";
+import {
+	createInactivePaymentRegistry,
+	inactiveRefusal,
+} from "@/test-support/inactive-payment-registry";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 
 const passthrough = createPaymentMiddleware(async () => ({}));
@@ -229,6 +233,28 @@ describe("account balance routes", () => {
 			conversation_id: ACK.ConversationID,
 			app: "b2c",
 		});
+	});
+
+	test("answers the operator PAYMENT_METHOD_INACTIVE while M-PESA is inactive and sends nothing", async () => {
+		const refusal = await inactiveRefusal(() =>
+			(requestAccountBalance(rateLimiters) as DirectEndpoint)({
+				body: { app: "primary" },
+				context: {
+					...context,
+					paymentRegistry: createInactivePaymentRegistry(),
+				},
+				request: new Request("https://merchant.example.com", {
+					method: "POST",
+				}),
+			}),
+		);
+
+		expect(refusal).toEqual({
+			status: 400,
+			code: "PAYMENT_METHOD_INACTIVE",
+			audience: "operator",
+		});
+		expect(sent).toHaveLength(0);
 	});
 
 	test("refuses with ACCOUNT_BALANCE_INITIATOR_NOT_CONFIGURED when no initiator is set and sends nothing", async () => {

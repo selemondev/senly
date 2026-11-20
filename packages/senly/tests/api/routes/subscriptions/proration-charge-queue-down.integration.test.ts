@@ -23,6 +23,10 @@ import {
 import { SUBSCRIPTION_PRORATION_UPDATE_PURPOSE } from "@/core/subscriptions/proration";
 import type { PaymentContext } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
+import {
+	createInactivePaymentRegistry,
+	inactiveRefusal,
+} from "@/test-support/inactive-payment-registry";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -193,6 +197,47 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			expect(fields).toMatchObject({
 				details: { operation: "subscription_proration_auto_charge" },
 			});
+			expect(await prorationIntents(subscription.id)).toMatchObject([
+				{ status: PaymentIntentStatus.REQUIRES_CONFIRMATION },
+			]);
+		});
+
+		it("refuses with the operator PAYMENT_METHOD_INACTIVE while M-PESA is inactive and leaves the proration intent unconfirmed", async () => {
+			const subscription = await seedProrationInvoice();
+			const added = vi.fn();
+			const noop = () => {};
+			// SAFETY: the auto-charge reads only these context fields and calls only payment.add.
+			const context = {
+				options: { version: "2026-08-27" },
+				version: "2026-08-27",
+				appName: "test",
+				baseURL: "https://merchant.example.com",
+				tunnelURL: "",
+				adapter: kit.adapter,
+				internalAdapter: kit.internalAdapter,
+				internalQueues: { payment: { add: added } },
+				paymentRegistry: createInactivePaymentRegistry(),
+				runtimeEvents: { emit: <T>(value: T) => value },
+				requestId: "proration-inactive-test",
+				plugins: [],
+				pluginEvents: {},
+				logger: { debug: noop, info: noop, warn: noop, error: noop },
+			} as unknown as PaymentContext;
+
+			const refusal = await inactiveRefusal(() =>
+				startSubscriptionProrationAutoCharge(
+					{ context },
+					subscription.id,
+					new Set([SUBSCRIPTION_PRORATION_UPDATE_PURPOSE]),
+				),
+			);
+
+			expect(refusal).toEqual({
+				status: 400,
+				code: "PAYMENT_METHOD_INACTIVE",
+				audience: "operator",
+			});
+			expect(added).not.toHaveBeenCalled();
 			expect(await prorationIntents(subscription.id)).toMatchObject([
 				{ status: PaymentIntentStatus.REQUIRES_CONFIRMATION },
 			]);

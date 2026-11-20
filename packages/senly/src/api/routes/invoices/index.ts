@@ -1506,7 +1506,10 @@ export const payInvoice = (rateLimiter: RateLimiters) =>
 								400,
 							);
 						}
-						ctx.context.paymentRegistry.assertActive(paymentMethod.provider);
+						ctx.context.paymentRegistry.assertActive(
+							paymentMethod.provider,
+							"operator",
+						);
 
 						idempotency = await claimRouteIdempotencyKey<InvoiceResponse>(
 							ctx,

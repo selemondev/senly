@@ -29,6 +29,10 @@ import type { PaymentContext } from "@/core/types/context";
 import type { SenlyOptions } from "@/core/types/init";
 import type { RateLimiters, RedisClient } from "@/core/types/redis";
 import type { DirectEndpoint } from "@/test-support/direct-endpoint";
+import {
+	createInactivePaymentRegistry,
+	inactiveRefusal,
+} from "@/test-support/inactive-payment-registry";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -680,6 +684,32 @@ describe.skipIf(skip !== null)(
 				const created = await create({ customer_id: customer.id, amount });
 				return { customer, payout: created.body };
 			};
+
+			test("answers the operator PAYMENT_METHOD_INACTIVE while M-PESA is inactive and leaves the payout PENDING with no job", async () => {
+				const { payout } = await pending();
+
+				const refusal = await inactiveRefusal(() =>
+					(processPayout(rateLimiters) as DirectEndpoint)({
+						body: {},
+						params: { id: payout.id },
+						context: {
+							...context,
+							paymentRegistry: createInactivePaymentRegistry(),
+						},
+						request: new Request("https://merchant.example.com", {
+							method: "POST",
+						}),
+					}),
+				);
+
+				expect(refusal).toEqual({
+					status: 400,
+					code: "PAYMENT_METHOD_INACTIVE",
+					audience: "operator",
+				});
+				expect(await payoutStatus(payout.id)).toBe(PayoutStatus.PENDING);
+				expect(initiationJobs()).toHaveLength(0);
+			});
 
 			test("moves a PENDING payout to PROCESSING with one event and one initiation job", async () => {
 				const { payout } = await pending();

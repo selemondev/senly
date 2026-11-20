@@ -1,7 +1,9 @@
-import type { ApiError } from "@senly/errors";
+import { API_ERROR_GUIDANCE, type ApiError } from "@senly/errors";
 import { PaymentProviders } from "@senly/shared";
 import { describe, expect, test, vi } from "vitest";
 
+import { errorResponse } from "@/core/api/error-response";
+import { createProviderCircuitBreakers } from "@/core/circuit-breaker";
 import type { PaymentProviderAdapter } from "@/core/payments/contract";
 import { initiateProviderPayment } from "@/core/payments/initiate-provider-payment";
 import type {
@@ -202,6 +204,13 @@ describe("ProviderRegistry registration asserts", () => {
 			"a PAYER_TRANSFER network without observe",
 			fakeAdapter("ACME", [{ id: "acme-usdc", flow: "PAYER_TRANSFER" }], {}),
 		],
+		[
+			"a PUSH_PROMPT network without collect.send",
+			fakeAdapter("ACME", [{ id: "acme", flow: "PUSH_PROMPT" }], {
+				query: true,
+				routes: [callback("/acme/callback")],
+			}),
+		],
 	])("refuses %s", (_name, adapter) => {
 		expect(
 			registrationCode(() => new ProviderRegistry().registerAdapter(adapter)),
@@ -305,17 +314,45 @@ describe("ProviderRegistry registration asserts", () => {
 });
 
 describe("PAYMENT_METHOD_INACTIVE", () => {
-	const refusalOf = (registry: ProviderRegistry): ApiError => {
+	const refusalOf = (
+		registry: ProviderRegistry,
+		audience: "buyer" | "operator",
+	): ApiError => {
 		try {
-			registry.assertActive(PaymentProviders.DARAJA);
+			registry.assertActive(PaymentProviders.DARAJA, audience);
 		} catch (error) {
 			return error as ApiError;
 		}
 		throw new Error("expected assertActive to throw");
 	};
 
-	test("names each missing variable of an unset network", () => {
-		const error = refusalOf(new ProviderRegistry(mpesaReport({})));
+	test("a buyer refusal carries the buyer message and no configuration detail", () => {
+		const env = { ...MPESA_COLLECT, DARAJA_ENVIRONMENT: "staging-7f3a" };
+		const error = refusalOf(new ProviderRegistry(mpesaReport(env)), "buyer");
+		const body = JSON.stringify(errorResponse(error, "req_buyer").body);
+
+		expect(error.context).toEqual({ provider: "mpesa" });
+		expect(error.guidance).toBeUndefined();
+		expect(JSON.parse(body).error).toMatchObject({
+			code: "PAYMENT_METHOD_INACTIVE",
+			message:
+				"This payment method is not available for this merchant right now. Another method can be chosen.",
+			action: API_ERROR_GUIDANCE.PAYMENT_METHOD_INACTIVE?.action,
+		});
+		for (const detail of [
+			"DARAJA_",
+			"SENLY_URL",
+			"missing_variable",
+			"invalid_variable",
+			"MPESA_ENVIRONMENT_UNKNOWN",
+			"staging-7f3a",
+		]) {
+			expect(body).not.toContain(detail);
+		}
+	});
+
+	test("an operator refusal names each missing variable of an unset network", () => {
+		const error = refusalOf(new ProviderRegistry(mpesaReport({})), "operator");
 
 		expect(error.errorCode).toBe("PAYMENT_METHOD_INACTIVE");
 		expect(error.statusCode).toBe(400);
@@ -346,9 +383,9 @@ describe("PAYMENT_METHOD_INACTIVE", () => {
 		});
 	});
 
-	test("names the reason code and variable and never a value", () => {
+	test("an operator refusal names the reason code, variable and fix and never a value", () => {
 		const env = { ...MPESA_COLLECT, DARAJA_ENVIRONMENT: "staging-7f3a" };
-		const error = refusalOf(new ProviderRegistry(mpesaReport(env)));
+		const error = refusalOf(new ProviderRegistry(mpesaReport(env)), "operator");
 		const serialized = JSON.stringify({
 			message: error.message,
 			context: error.context,
@@ -415,6 +452,17 @@ describe("refuseDarajaRequests", () => {
 					validation_url: "https://shop.example.co.ke/v",
 				}),
 			() => client.pullTransactions({ start_date: "", end_date: "" }),
+			() =>
+				client.simulateC2B({
+					command_id: "CustomerPayBillOnline",
+					amount: 1000,
+					msisdn: "254700000000",
+				}),
+			() =>
+				client.registerPullUrls({
+					nominated_number: "254700000000",
+					callback_url: "https://shop.example.co.ke/pull",
+				}),
 		] as const;
 
 		for (const send of sends) {
@@ -431,7 +479,29 @@ describe("refuseDarajaRequests", () => {
 				"definitive_rejection",
 			);
 		}
+		expect(sends).toHaveLength(10);
 		expect(fetch).not.toHaveBeenCalled();
+	});
+
+	test("ten refused calls through the provider:daraja breaker leave it closed", async () => {
+		const registry = new ProviderRegistry(mpesaReport({}));
+		const client = refuseDarajaRequests(createDarajaClient(), () =>
+			registry.refusal(PaymentProviders.DARAJA, "operator"),
+		);
+		const breakers = createProviderCircuitBreakers();
+
+		for (let call = 0; call < 10; call += 1) {
+			await expect(
+				breakers.darajaFn.fire(() =>
+					client.stkQuery({ checkout_request_id: "ws_CO_1" }),
+				),
+			).rejects.toMatchObject({ errorCode: "PAYMENT_METHOD_INACTIVE" });
+		}
+		const { opened, closed } = breakers.darajaFn;
+		breakers.darajaFn.shutdown();
+		breakers.webhook.shutdown();
+
+		expect({ opened, closed }).toEqual({ opened: false, closed: true });
 	});
 });
 

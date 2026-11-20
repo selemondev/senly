@@ -1821,6 +1821,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 			internalAdapter,
 			adapter,
 			job,
+			err,
 		);
 	});
 

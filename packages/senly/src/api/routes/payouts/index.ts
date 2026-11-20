@@ -654,7 +654,10 @@ export const processPayout = (rateLimiter: RateLimiters) =>
 			if (!existing) throw payoutNotFound(id);
 
 			transitionPayout(existing.status as PayoutStatus, { type: "PROCESS" });
-			ctx.context.paymentRegistry.assertActive(existing.provider as Providers);
+			ctx.context.paymentRegistry.assertActive(
+				existing.provider as Providers,
+				"operator",
+			);
 			const queues = requirePayoutQueues(ctx);
 
 			if (!existing.test_clock_id) {
@@ -1232,7 +1235,10 @@ export const requestAccountBalance = (rateLimiter: RateLimiters) =>
 			},
 		},
 		async (ctx) => {
-			ctx.context.paymentRegistry.assertActive(PaymentProviders.DARAJA);
+			ctx.context.paymentRegistry.assertActive(
+				PaymentProviders.DARAJA,
+				"operator",
+			);
 			const app = ctx.body?.app ?? "b2c";
 			if (!isDarajaInitiatorConfigured(app)) {
 				throw new ApiError(

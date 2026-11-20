@@ -210,11 +210,17 @@ const paymentMethodInactiveError = (
 	provider: ProviderReport,
 	audience: RefusalAudience,
 ): ApiError => {
+	if (audience === "buyer") {
+		return new ApiError(
+			SENLY_BASE_ERROR_CODES.PAYMENT_METHOD_INACTIVE.message,
+			"PAYMENT_METHOD_INACTIVE",
+			400,
+			{ provider: provider.key },
+		);
+	}
 	const reasons = inactiveReasonPhrases(provider);
 	const error = new ApiError(
-		audience === "buyer"
-			? SENLY_BASE_ERROR_CODES.PAYMENT_METHOD_INACTIVE.message
-			: `${provider.name} is inactive on this server: ${reasons.join(" | ")}. Senly sent nothing to the provider.`,
+		`${provider.name} is inactive on this server: ${reasons.join(" | ")}. Senly sent nothing to the provider.`,
 		"PAYMENT_METHOD_INACTIVE",
 		400,
 		{ provider: provider.key, networks: inactiveNetworks(provider) },

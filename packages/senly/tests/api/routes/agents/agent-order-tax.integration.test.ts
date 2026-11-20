@@ -39,6 +39,10 @@ import type { PaymentContext } from "@/core/types/context";
 import type { PaymentCallbackJobData } from "@/core/types/queues.interface";
 import type { RateLimiters } from "@/core/types/redis";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import {
+	createInactivePaymentRegistry,
+	inactiveRefusal,
+} from "@/test-support/inactive-payment-registry";
 import { createTestPaymentRegistry } from "@/test-support/payment-registry";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
@@ -268,6 +272,38 @@ describe.skipIf(skip !== null)(
 			expect(refusal).toMatchObject({
 				errorCode: "INVALID_AMOUNT",
 				statusCode: 400,
+			});
+			const intentsAfter = await kit.pool.query<{ n: number }>(
+				"select count(*)::int as n from payment_intents",
+			);
+			expect(intentsAfter.rows[0]!.n).toBe(intentsBefore.rows[0]!.n);
+		});
+
+		test("an agent order checkout answers the buyer PAYMENT_METHOD_INACTIVE while M-PESA is inactive and creates no payment intent", async () => {
+			const { order, paymentMethod } = await seedApprovedOrder(2_500, 8_700);
+			const intentsBefore = await kit.pool.query<{ n: number }>(
+				"select count(*)::int as n from payment_intents",
+			);
+
+			const refusal = await inactiveRefusal(() =>
+				invoke(
+					createAgentOrderCheckoutSession(rateLimiters),
+					{ ...context, paymentRegistry: createInactivePaymentRegistry() },
+					{
+						params: { id: order.id },
+						body: {
+							payment_method_id: paymentMethod.id,
+							success_url: "/success",
+							cancel_url: "/cancel",
+						},
+					},
+				),
+			);
+
+			expect(refusal).toEqual({
+				status: 400,
+				code: "PAYMENT_METHOD_INACTIVE",
+				audience: "buyer",
 			});
 			const intentsAfter = await kit.pool.query<{ n: number }>(
 				"select count(*)::int as n from payment_intents",

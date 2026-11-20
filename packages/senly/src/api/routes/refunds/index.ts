@@ -847,7 +847,10 @@ export const processRefund = (rateLimiter: RateLimiters) =>
 					? ({ type: "RETRY" } as const)
 					: ({ type: "PROCESS" } as const);
 			transitionRefund(existing.status as RefundStatus, event);
-			ctx.context.paymentRegistry.assertActive(existing.provider as Providers);
+			ctx.context.paymentRegistry.assertActive(
+				existing.provider as Providers,
+				"operator",
+			);
 			if (isReversalFailureUnconfirmed(existing)) {
 				await refuseUnconfirmedReversal(ctx.context, existing);
 			}

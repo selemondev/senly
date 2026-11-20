@@ -1,6 +1,7 @@
 import { ApiError, EndpointError } from "@senly/errors";
 import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
 import { PaymentIntentStatus, PaymentProviders } from "@senly/shared";
+import { QueueEvents } from "bullmq";
 import { Redis } from "ioredis";
 import {
 	afterAll,
@@ -16,7 +17,10 @@ import {
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
 import { confirmPaymentIntent } from "@/core/api/routes/payment-intents/index";
 import { createSenly } from "@/core/init";
+import { initiationAttempt } from "@/core/payments/initiation-attempt";
 import { describeProviders } from "@/core/providers/catalog";
+import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
+import { enqueuePaymentInitiation } from "@/core/queue/queues/jobs";
 import { closeRunningSenly } from "@/core/runtime/instance";
 import type { SenlyOptions } from "@/core/types/init";
 import type { Payment } from "@/core/types/payment";
@@ -98,7 +102,14 @@ describe.skipIf(skip !== null)(
 			fetchCalls.length = 0;
 		});
 
-		it("starts with only SENLY_WEBHOOK_SECRET and refuses a confirm with PAYMENT_METHOD_INACTIVE, saving and queueing nothing", async () => {
+		const rowCount = async (table: "events" | "idempotency_records") =>
+			(
+				await kit.pool.query<{ n: number }>(
+					`select count(*)::int as n from ${table}`,
+				)
+			).rows[0]?.n ?? 0;
+
+		const start = async () => {
 			// SAFETY: ioredis' overloads don't fit the adapter's structural client type.
 			const senly = createSenly({
 				appName: "inactive-provider-confirm",
@@ -107,8 +118,11 @@ describe.skipIf(skip !== null)(
 				redis: ioRedisAdapter({ client: client as never }),
 				telemetry: { enabled: false },
 			} as never) as Payment<SenlyOptions>;
-			const context = await senly.$context;
-			const queues = await senly.$queues;
+			return { context: await senly.$context, queues: await senly.$queues };
+		};
+
+		it("starts with only SENLY_WEBHOOK_SECRET and refuses a confirm with PAYMENT_METHOD_INACTIVE, saving and queueing nothing", async () => {
+			const { context, queues } = await start();
 
 			expect(context.paymentRegistry.has(PaymentProviders.DARAJA)).toBe(false);
 
@@ -125,6 +139,8 @@ describe.skipIf(skip !== null)(
 				provider: PaymentProviders.DARAJA,
 			});
 			const waitingBefore = await queues?.payment.count();
+			const idempotencyBefore = await rowCount("idempotency_records");
+			const eventsBefore = await rowCount("events");
 
 			const refusal = await (
 				confirmPaymentIntent(rateLimiters) as DirectEndpoint
@@ -156,9 +172,67 @@ describe.skipIf(skip !== null)(
 				"missing_variable DARAJA_PASS_KEY",
 			);
 			const after = await kit.internalAdapter.findPaymentIntentById(created.id);
+			expect(await rowCount("idempotency_records")).toBe(idempotencyBefore);
+			expect(await rowCount("events")).toBe(eventsBefore);
 			expect(after?.status).toBe(PaymentIntentStatus.REQUIRES_CONFIRMATION);
 			expect(after?.updated_at).toEqual(created.updated_at);
 			expect(await queues?.payment.count()).toBe(waitingBefore);
+			expect(fetchCalls.filter((url) => url.includes("safaricom"))).toEqual([]);
+		});
+
+		it("hands workers the inactive client: a queued STK job sends nothing and records payment_method_inactive", async () => {
+			const { queues } = await start();
+			if (!queues) throw new Error("the instance started without queues");
+			const customer = await kit.internalAdapter.createCustomer({
+				email: "achieng@example.com",
+				first_name: "Achieng",
+				phone_number: "+254712345679",
+			});
+			const created = await kit.internalAdapter.createPaymentIntent({
+				amount: 100_000,
+				currency: "KES",
+				phone_number: "+254712345679",
+				customer_id: customer.id,
+				provider: PaymentProviders.DARAJA,
+			});
+			const confirmed = await kit.internalAdapter.confirmPaymentIntent(
+				created.id,
+			);
+			if (!confirmed) throw new Error("the intent could not be confirmed");
+
+			const events = new QueueEvents(queues.payment.name, {
+				connection: { host: redis.host, port: redis.port },
+				prefix: queues.payment.opts.prefix,
+			});
+			await events.waitUntilReady();
+			const job = await enqueuePaymentInitiation(
+				queues,
+				{
+					payment_intent_id: confirmed.id,
+					provider: PaymentProviders.DARAJA,
+					provider_account_id: DARAJA_PROVIDER_ACCOUNT_ID,
+					amount: confirmed.amount,
+					currency: confirmed.currency,
+					account_reference: "INV-INACTIVE",
+					initiation_attempt: initiationAttempt(confirmed),
+				},
+				{ attempts: 1 },
+			);
+			const failure = await job.waitUntilFinished(events, 20_000).then(
+				() => null,
+				(error: unknown) => error,
+			);
+			await events.close();
+			const after = await kit.internalAdapter.findPaymentIntentById(
+				confirmed.id,
+			);
+
+			expect(failure).toMatchObject({
+				message: expect.stringContaining("M-PESA is inactive on this server:"),
+			});
+			expect(after?.last_error).toMatchObject({
+				code: "payment_method_inactive",
+			});
 			expect(fetchCalls.filter((url) => url.includes("safaricom"))).toEqual([]);
 		});
 	},
