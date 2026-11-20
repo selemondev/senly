@@ -111,6 +111,9 @@ export type DbLimitUsageChange = InferSelectModel<
 export type DbInvoiceNumberSequence = InferSelectModel<
 	typeof schema.invoiceNumberSequenceSchema
 >;
+export type DbPaymentAttempt = InferSelectModel<
+	typeof schema.paymentAttemptSchema
+>;
 export type DbPaymentIntent = InferSelectModel<
 	typeof schema.paymentIntentSchema
 >;
@@ -360,6 +363,9 @@ export type DbCreditNoteInsert = InferInsertModel<
 >;
 export type DbInvoiceNumberSequenceInsert = InferInsertModel<
 	typeof schema.invoiceNumberSequenceSchema
+>;
+export type DbPaymentAttemptInsert = InferInsertModel<
+	typeof schema.paymentAttemptSchema
 >;
 export type DbPaymentIntentInsert = InferInsertModel<
 	typeof schema.paymentIntentSchema

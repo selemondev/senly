@@ -1,4 +1,9 @@
-import type { Connection, Pool, RowDataPacket } from "mysql2/promise";
+import type {
+	Connection,
+	ConnectionOptions,
+	Pool,
+	RowDataPacket,
+} from "mysql2/promise";
 import { createConnection, createPool } from "mysql2/promise";
 
 import { isDockerAvailable, startTestContainer } from "./docker-container";
@@ -29,12 +34,15 @@ export const expandMysqlStatements = (
 
 export interface MySQLHarness {
 	connection: Connection;
+	connectionOptions: ConnectionOptions;
 	pool: Pool;
 	apply(statements: readonly string[]): Promise<void>;
 	teardown(): Promise<void>;
 }
 
-export const createMySQLHarness = async (): Promise<MySQLHarness> => {
+export const createMySQLHarness = async (
+	image: string = MYSQL_IMAGE,
+): Promise<MySQLHarness> => {
 	if (!isDockerAvailable()) {
 		throw new Error("Docker is not available; cannot start a test database.");
 	}
@@ -47,7 +55,7 @@ export const createMySQLHarness = async (): Promise<MySQLHarness> => {
 		remove: removeContainer,
 	} = startTestContainer({
 		prefix: "senly-test-mysql",
-		image: MYSQL_IMAGE,
+		image,
 		containerPort: 3306,
 		env: { MYSQL_ROOT_PASSWORD: password, MYSQL_DATABASE: database },
 	});
@@ -107,17 +115,18 @@ export const createMySQLHarness = async (): Promise<MySQLHarness> => {
 			}
 		};
 
-		const pool = createPool({
+		const connectionOptions: ConnectionOptions = {
 			host,
 			port,
 			user: "root",
 			password,
 			database,
-			connectionLimit: 20,
-		});
+		};
+		const pool = createPool({ ...connectionOptions, connectionLimit: 20 });
 
 		return {
 			connection: readyConnection,
+			connectionOptions,
 			pool,
 			apply,
 			teardown: async () => {

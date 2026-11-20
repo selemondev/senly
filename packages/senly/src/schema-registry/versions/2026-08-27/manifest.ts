@@ -74,5 +74,6 @@ export default defineTableVersionManifest({
 		"limit_usage_counters",
 		"limit_usage_changes",
 		"plugin_hook_deliveries",
+		"payment_attempts",
 	],
 });

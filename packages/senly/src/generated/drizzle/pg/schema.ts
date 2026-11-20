@@ -47,6 +47,7 @@ export * from "./tables/limit-usage-changes";
 export * from "./tables/limit-usage-counters";
 export * from "./tables/meters";
 export * from "./tables/meter-usage-rollups";
+export * from "./tables/payment-attempts";
 export * from "./tables/payment-methods";
 export * from "./tables/payment-receipts";
 export * from "./tables/payouts";

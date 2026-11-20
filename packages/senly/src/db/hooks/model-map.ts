@@ -91,6 +91,8 @@ import type {
 	DbMeterInsert,
 	DbMeterUsageRollup,
 	DbMeterUsageRollupInsert,
+	DbPaymentAttempt,
+	DbPaymentAttemptInsert,
 	DbPaymentIntent,
 	DbPaymentIntentInsert,
 	DbPaymentMethod,
@@ -350,6 +352,11 @@ export type ModelMap = {
 		select: DbPaymentIntent;
 		insert: DbPaymentIntentInsert;
 		update: DefaultUpdate<DbPaymentIntentInsert>;
+	};
+	payment_attempts: {
+		select: DbPaymentAttempt;
+		insert: DbPaymentAttemptInsert;
+		update: DefaultUpdate<DbPaymentAttemptInsert>;
 	};
 	refunds: {
 		select: DbRefund;

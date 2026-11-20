@@ -109,6 +109,10 @@ create type "plugin_hook_delivery_status" as enum ('pending', 'completed', 'fail
 
 create type "limit_usage_operation" as enum ('add', 'set');
 
+create type "payment_attempt_flow" as enum ('PUSH_PROMPT', 'PAYER_TRANSFER', 'UNSOLICITED');
+
+create type "payment_attempt_status" as enum ('STARTED', 'PENDING', 'OUTCOME_UNKNOWN', 'SUCCEEDED', 'SUCCEEDED_LATE', 'FAILED', 'SUPERSEDED');
+
 create table "customers" (
   "id" uuid not null primary key,
   "payment_method_id" text collate pg_catalog.ucs_basic,
@@ -2338,3 +2342,66 @@ create index "plugin_hook_deliveries_status_idx" on "plugin_hook_deliveries" ("s
 create unique index "plugin_hook_deliveries_event_plugin_idx" on "plugin_hook_deliveries" ("event_id", "plugin_id");
 
 alter table "plugin_hook_deliveries" add constraint "plugin_hook_deliveries_event_fk" foreign key ("event_id") references "events" ("id") on delete restrict;
+
+create table "payment_attempts" (
+  "id" uuid not null primary key,
+  "payment_intent_id" uuid not null,
+  "provider" varchar(64) collate pg_catalog.ucs_basic not null,
+  "network" varchar(64) collate pg_catalog.ucs_basic not null,
+  "account" varchar(128) collate pg_catalog.ucs_basic not null,
+  "flow" "payment_attempt_flow" not null,
+  "status" "payment_attempt_status" not null default 'STARTED',
+  "reference" varchar(255) collate pg_catalog.ucs_basic,
+  "provider_reference" varchar(255) collate pg_catalog.ucs_basic,
+  "link_reference" varchar(255) collate pg_catalog.ucs_basic,
+  "payer_type" varchar(32) collate pg_catalog.ucs_basic,
+  "payer_identifier" varchar(255) collate pg_catalog.ucs_basic,
+  "payer_hash" varchar(64) collate pg_catalog.ucs_basic,
+  "amount" bigint not null,
+  "currency" varchar(3) collate pg_catalog.ucs_basic not null,
+  "asset_id" varchar(128) collate pg_catalog.ucs_basic not null,
+  "asset_symbol" varchar(32) collate pg_catalog.ucs_basic not null,
+  "asset_decimals" integer not null,
+  "asset_unit" varchar(3) collate pg_catalog.ucs_basic not null,
+  "asset_amount" decimal(38, 0) not null,
+  "asset_offset" decimal(38, 0) not null default '0',
+  "asset_amount_received" decimal(38, 0) not null default '0',
+  "next_action" jsonb,
+  "last_error" jsonb,
+  "raw" jsonb,
+  "receipt_id" uuid,
+  "hint_reference" varchar(255) collate pg_catalog.ucs_basic,
+  "hint_checked_at" timestamp(6) with time zone,
+  "dunning_attempt" integer,
+  "sent_at" timestamp(6) with time zone,
+  "checked_at" timestamp(6) with time zone,
+  "reconciliation_required_at" timestamp(6) with time zone,
+  "expires_at" timestamp(6) with time zone,
+  "watch_until" timestamp(6) with time zone,
+  "next_check_at" timestamp(6) with time zone,
+  "created_at" timestamp(6) with time zone not null default statement_timestamp(),
+  "updated_at" timestamp(6) with time zone not null default statement_timestamp(),
+  constraint "payment_attempt_asset_unit_check" check ("asset_unit" = "currency"),
+  constraint "payment_attempt_dunning_attempt_check" check ("dunning_attempt" > 0),
+  constraint "senly_domain_d18870ab" check ("hint_checked_at" is null or (isfinite("hint_checked_at") and "hint_checked_at" >= '1000-01-01 00:00:00.000000+00' and "hint_checked_at" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "senly_domain_c2cead74" check ("sent_at" is null or (isfinite("sent_at") and "sent_at" >= '1000-01-01 00:00:00.000000+00' and "sent_at" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "senly_domain_a04ef249" check ("checked_at" is null or (isfinite("checked_at") and "checked_at" >= '1000-01-01 00:00:00.000000+00' and "checked_at" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "senly_domain_53203427" check ("reconciliation_required_at" is null or (isfinite("reconciliation_required_at") and "reconciliation_required_at" >= '1000-01-01 00:00:00.000000+00' and "reconciliation_required_at" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "senly_domain_8df2133a" check ("expires_at" is null or (isfinite("expires_at") and "expires_at" >= '1000-01-01 00:00:00.000000+00' and "expires_at" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "senly_domain_686cc0a2" check ("watch_until" is null or (isfinite("watch_until") and "watch_until" >= '1000-01-01 00:00:00.000000+00' and "watch_until" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "senly_domain_1318f4bc" check ("next_check_at" is null or (isfinite("next_check_at") and "next_check_at" >= '1000-01-01 00:00:00.000000+00' and "next_check_at" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "senly_domain_f32333ee" check ("created_at" is null or (isfinite("created_at") and "created_at" >= '1000-01-01 00:00:00.000000+00' and "created_at" <= '9999-12-31 23:59:59.499999+00')),
+  constraint "senly_domain_d2ccaf9f" check ("updated_at" is null or (isfinite("updated_at") and "updated_at" >= '1000-01-01 00:00:00.000000+00' and "updated_at" <= '9999-12-31 23:59:59.499999+00'))
+);
+
+create index "payment_attempt_intent_idx" on "payment_attempts" ("payment_intent_id", "created_at");
+
+create unique index "payment_attempt_provider_reference_idx" on "payment_attempts" ("provider", "provider_reference") where "provider_reference" is not null;
+
+create unique index "payment_attempt_live_idx" on "payment_attempts" ("payment_intent_id") where "status" in ('STARTED', 'PENDING', 'OUTCOME_UNKNOWN');
+
+create unique index "payment_attempt_succeeded_idx" on "payment_attempts" ("payment_intent_id") where "status" = 'SUCCEEDED';
+
+alter table "payment_attempts" add constraint "payment_attempts_payment_intent_id_payment_intents_id_fk_0" foreign key ("payment_intent_id") references "payment_intents" ("id") on delete restrict;
+
+alter table "payment_attempts" add constraint "payment_attempts_receipt_id_payment_receipts_id_fk_1" foreign key ("receipt_id") references "payment_receipts" ("id") on delete restrict;

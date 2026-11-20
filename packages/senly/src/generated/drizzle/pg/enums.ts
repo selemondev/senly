@@ -349,3 +349,19 @@ export const pluginHookDeliveryStatus = pgEnum("plugin_hook_delivery_status", [
 	"completed",
 	"failed",
 ]);
+
+export const paymentAttemptFlow = pgEnum("payment_attempt_flow", [
+	"PUSH_PROMPT",
+	"PAYER_TRANSFER",
+	"UNSOLICITED",
+]);
+
+export const paymentAttemptStatus = pgEnum("payment_attempt_status", [
+	"STARTED",
+	"PENDING",
+	"OUTCOME_UNKNOWN",
+	"SUCCEEDED",
+	"SUCCEEDED_LATE",
+	"FAILED",
+	"SUPERSEDED",
+]);
