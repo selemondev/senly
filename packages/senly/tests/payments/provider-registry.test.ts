@@ -412,6 +412,35 @@ describe("PAYMENT_METHOD_INACTIVE", () => {
 		).rejects.toMatchObject({ errorCode: "PAYMENT_METHOD_INACTIVE" });
 		expect(added).toHaveLength(0);
 	});
+
+	test("a test-clock provider serves only rows on a test clock while M-PESA is inactive", () => {
+		const provider = createDarajaProvider(createDarajaClient());
+		const registry = new ProviderRegistry(mpesaReport({})).registerTestClock(
+			provider,
+		);
+
+		expect(registry.has(PaymentProviders.DARAJA)).toBe(false);
+		expect(registry.has(PaymentProviders.DARAJA, "clock_1")).toBe(true);
+		expect(
+			registry.assertSupports(
+				PaymentProviders.DARAJA,
+				ProviderCapability.INITIATE_PUSH,
+				"clock_1",
+			),
+		).toBe(provider);
+		expect(() => registry.resolve(PaymentProviders.DARAJA)).toThrow(
+			expect.objectContaining({ errorCode: "PAYMENT_METHOD_INACTIVE" }),
+		);
+		expect(() =>
+			registry.assertSupports(
+				PaymentProviders.DARAJA,
+				ProviderCapability.INITIATE_PUSH,
+				"",
+			),
+		).toThrow(
+			expect.objectContaining({ errorCode: "PAYMENT_METHOD_INACTIVE" }),
+		);
+	});
 });
 
 describe("refuseDarajaRequests", () => {

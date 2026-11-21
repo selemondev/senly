@@ -12,7 +12,6 @@ import {
 	Transaction,
 	TransactionStatus,
 } from "@senly/shared";
-import { isDevelopment } from "@senly/std-env";
 import * as z from "zod";
 
 import { commonHeaders } from "@/core/api/constant";
@@ -122,6 +121,10 @@ import {
 	isDarajaPullConfigured,
 	isDarajaTransactionStatusConfigured,
 } from "@/core/providers/daraja/utils";
+import {
+	isDevelopmentEnvironment,
+	providerEnvironment,
+} from "@/core/providers/load";
 import {
 	enqueueC2BConfirmationVerification,
 	enqueueC2BTransactionStatusVerification,
@@ -1112,6 +1115,16 @@ const resolveC2BPaymentPhoneNumber = async (
 	);
 };
 
+export const c2bConfirmationVerification = (
+	simulated: boolean,
+): "pull" | "transaction_status" | "none" => {
+	if (simulated) return "none";
+	if (isDarajaPullConfigured()) return "pull";
+	return isDevelopmentEnvironment(providerEnvironment())
+		? "none"
+		: "transaction_status";
+};
+
 export const settleC2BConfirmationBody = async (
 	ctx: GenericEndpointContext,
 	body: C2BCallbackBody,
@@ -1678,14 +1691,12 @@ export const receiveDarajaC2BConfirmation = () =>
 					}),
 				});
 
-				const simulated = Boolean(
-					ctx.request && isSimulatorRequest(ctx.request),
+				const verification = c2bConfirmationVerification(
+					Boolean(ctx.request && isSimulatorRequest(ctx.request)),
 				);
-				const verifyWithPull = !simulated && isDarajaPullConfigured();
-				const verifyWithTransactionStatus =
-					!simulated && !verifyWithPull && !isDevelopment();
+				const verifyWithPull = verification === "pull";
 				const result = await processC2BConfirmation(ctx.context, ctx.body, {
-					holdForVerification: verifyWithPull || verifyWithTransactionStatus,
+					holdForVerification: verification !== "none",
 				});
 				providerLog.set({
 					provider: {

@@ -25,6 +25,7 @@ export const initiateProviderPayment = async (
 	const provider = paymentRegistry.assertSupports(
 		paymentIntent.provider,
 		ProviderCapability.INITIATE_PUSH,
+		paymentIntent.test_clock_id,
 	);
 	await provider.initiate({ queues, delayMs: options.delayMs }, paymentIntent);
 };

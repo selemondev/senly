@@ -24,7 +24,10 @@ import { pluginSchemasToSchemaPlugins } from "../plugins/schema-bridge";
 import type { SenlyWrappedEndpoint } from "../plugins/types";
 import { resolveDarajaCallbackSourceIps } from "../providers/daraja/callback-source";
 import { isSimulatorRequest } from "../providers/daraja/simulator/deliver";
-import { readProviderEnvironment } from "../providers/load";
+import {
+	isDevelopmentEnvironment,
+	readProviderEnvironment,
+} from "../providers/load";
 import type { EnvSnapshot } from "../providers/types";
 import { createRateLimiters } from "../redis/rate-limit";
 import { resolveRetentionOptions } from "../retention";
@@ -48,7 +51,7 @@ import {
 	clientIpSourceProblem,
 	rememberSocketAddress,
 } from "../utils/request-ip";
-import { getBaseURL, getOrigin } from "../utils/url";
+import { baseURLFromEnvironment, getBaseURL, getOrigin } from "../utils/url";
 import { assessPerimeterExposure } from "./perimeter";
 
 // STRUCTURAL: `getEndpoints` erases per-route types, so no single payload or result type exists here.
@@ -219,12 +222,12 @@ const createAdvanceAndWait =
 const isSchemaIntrospectionRun = (): boolean =>
 	process.env.SENLY_INTROSPECT === "1";
 
-const mayDeriveBaseURLFromRequest = (): boolean =>
-	isDevelopment() || env.NODE_ENV === "test";
+const mayDeriveBaseURLFromRequest = (environment: EnvSnapshot): boolean =>
+	isDevelopmentEnvironment(environment) || environment.NODE_ENV === "test";
 
-const baseURLRequiredError = () =>
+const baseURLRequiredError = (environment: EnvSnapshot) =>
 	new SenlyError(
-		`Set baseURL in createSenly options or the SENLY_URL environment variable. Only NODE_ENV=development or NODE_ENV=test derives it from the request (NODE_ENV is "${env.NODE_ENV ?? "unset"}").`,
+		`Set baseURL in createSenly options or the SENLY_URL environment variable. Only NODE_ENV=development or NODE_ENV=test derives it from the request (NODE_ENV is "${environment.NODE_ENV ?? "unset"}").`,
 	);
 
 const MAX_REQUEST_BODY_BYTES = 1024 * 1024;
@@ -338,13 +341,19 @@ export const initSenly = <Options extends SenlyOptions>(
 		);
 	}
 
+	const providerEnvironment = readProviderEnvironment();
 	const isStudioRun = process.env.SENLY_STUDIO === "1";
 	if (!isSchemaIntrospectionRun() && !(isStudioRun && !isProductionEnv())) {
 		if (
-			!mayDeriveBaseURLFromRequest() &&
-			!getBaseURL(options.baseURL, options.basePath)
+			!mayDeriveBaseURLFromRequest(providerEnvironment) &&
+			!getBaseURL(
+				options.baseURL || baseURLFromEnvironment(providerEnvironment),
+				options.basePath,
+				undefined,
+				false,
+			)
 		) {
-			throw baseURLRequiredError();
+			throw baseURLRequiredError(providerEnvironment);
 		}
 
 		const clientIpProblem = isProductionEnv()
@@ -375,7 +384,6 @@ export const initSenly = <Options extends SenlyOptions>(
 		plugins: pluginSchemasToSchemaPlugins(options.plugins ?? []),
 	});
 
-	const providerEnvironment = readProviderEnvironment();
 	const senlyContext = isSchemaIntrospectionRun()
 		? (new Promise<never>(() => {}) as Promise<PaymentContext<Options>>)
 		: loggingConfigured.then(() => initFn(options, providerEnvironment));
@@ -439,8 +447,10 @@ export const initSenly = <Options extends SenlyOptions>(
 			}
 			const basePath = ctx.options.basePath || "/api/billing";
 			if (!ctx.options.baseURL) {
-				if (!mayDeriveBaseURLFromRequest()) throw baseURLRequiredError();
-				const baseURL = getBaseURL(undefined, basePath, request, undefined);
+				if (!mayDeriveBaseURLFromRequest(providerEnvironment)) {
+					throw baseURLRequiredError(providerEnvironment);
+				}
+				const baseURL = getBaseURL(undefined, basePath, request, false);
 				if (baseURL) {
 					ctx.baseURL = baseURL;
 					ctx.options.baseURL = getOrigin(ctx.baseURL) || undefined;

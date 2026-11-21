@@ -171,29 +171,23 @@ describe("callback base URL outside development and test", () => {
 		},
 	);
 
-	test("never takes the callback base URL from a spoofed Host outside development and test", async () => {
+	test("keeps the start-time NODE_ENV decision when NODE_ENV changes after start", async () => {
 		vi.stubEnv("NODE_ENV", "test");
 		const { senly, ctx } = startSenly(
 			{ baseURL: undefined },
-			{ baseURL: "", options: { baseURL: undefined } as SenlyOptions },
+			{
+				baseURL: "",
+				options: {
+					baseURL: undefined,
+					basePath: "/api/billing",
+				} as SenlyOptions,
+			},
 		);
 		vi.stubEnv("NODE_ENV", "staging");
 		vi.stubEnv("TEST", "1");
 
-		await expect(
-			senly.handler(
-				new Request(
-					"https://attacker.example/api/billing/payment_intents/callback",
-					{
-						method: "POST",
-						headers: { "content-type": "application/json" },
-						body: "{}",
-					},
-				),
-			),
-		).rejects.toThrow("Set baseURL in createSenly options or the SENLY_URL");
-		expect(ctx.baseURL).toBe("");
-		expect(ctx.options.baseURL).toBeUndefined();
+		await senly.handler(new Request("http://localhost:3000/api/billing/ok"));
+		expect(ctx.baseURL).toBe("http://localhost:3000/api/billing");
 	});
 
 	test("derives the base URL from the request with NODE_ENV=test", async () => {

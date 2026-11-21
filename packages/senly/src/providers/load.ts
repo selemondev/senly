@@ -2,6 +2,7 @@ import { OptionalPackageMissingError } from "@senly/errors";
 import { getEnvVar } from "@senly/std-env";
 
 import { importOptionalPackage } from "@/core/utils/optional-package";
+import { BASE_URL_VARIABLES } from "@/core/utils/url";
 
 import { activate, catalogVariableNames, peersToLoad } from "./activation";
 import { PROVIDER_CATALOG } from "./catalog";
@@ -22,12 +23,32 @@ export const readProviderEnvironment = (
 	catalog: Catalog = PROVIDER_CATALOG,
 ): EnvSnapshot => {
 	const snapshot: Record<string, string> = Object.create(null);
-	for (const name of catalogVariableNames(catalog)) {
+	for (const name of [
+		...catalogVariableNames(catalog),
+		...BASE_URL_VARIABLES,
+	]) {
 		const value = getEnvVar(name);
 		if (typeof value === "string") snapshot[name] = value;
 	}
 	return Object.freeze(snapshot);
 };
+
+let installed: EnvSnapshot | undefined;
+
+export const providerEnvironment = (): EnvSnapshot =>
+	installed ?? readProviderEnvironment();
+
+export const installProviderEnvironment = (
+	snapshot: EnvSnapshot,
+): (() => void) => {
+	installed = snapshot;
+	return () => {
+		if (installed === snapshot) installed = undefined;
+	};
+};
+
+export const isDevelopmentEnvironment = (env: EnvSnapshot): boolean =>
+	env.NODE_ENV === "development" || env.NODE_ENV === "dev";
 
 const loadPeers = async (entry: CatalogEntry): Promise<PeerResult> => {
 	for (const peer of entry.peers) {
@@ -44,7 +65,10 @@ const loadPeers = async (entry: CatalogEntry): Promise<PeerResult> => {
 			return {
 				kind: "package_load_failed",
 				package: peer.name,
-				message: error instanceof Error ? error.message : String(error),
+				errorClass:
+					error instanceof Error
+						? error.constructor.name || "Error"
+						: typeof error,
 			};
 		}
 	}

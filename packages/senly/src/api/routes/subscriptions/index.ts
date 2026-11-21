@@ -112,6 +112,7 @@ import type {
 	DiscountResponse,
 	EventResponse,
 	InvoiceResponse,
+	PaymentIntentResponse,
 	RefundResponse,
 	SubscriptionCancelRequest,
 	SubscriptionCreateRequest,
@@ -429,6 +430,31 @@ const recoverSubscriptionPaymentIntentInitiationFailure = (
 		{ requireTransaction: true },
 	);
 
+const recordProrationChargeRefusal = (
+	ctx: SubscriptionRouteContext,
+	paymentIntent: PaymentIntentResponse,
+) =>
+	runWithTransaction(
+		ctx.context.adapter,
+		async () => {
+			await ctx.context.internalAdapter.lockPaymentIntent(paymentIntent.id);
+			await ctx.context.internalAdapter.updatePaymentIntentStatusIfCurrent(
+				paymentIntent.id,
+				[PaymentIntentStatus.REQUIRES_CONFIRMATION],
+				{
+					status: PaymentIntentStatus.REQUIRES_CONFIRMATION,
+					last_error: paymentErrorFor(
+						"payment_method_inactive",
+						realClock.now(),
+						null,
+						paymentIntent.provider,
+					),
+				},
+			);
+		},
+		{ requireTransaction: true },
+	);
+
 const pendingProrationInvoices = async (
 	ctx: SubscriptionRouteContext,
 	subscriptionId: string,
@@ -516,7 +542,16 @@ const chargeProrationInvoice = async (
 	) {
 		return;
 	}
-	ctx.context.paymentRegistry.assertActive(paymentIntent.provider, "operator");
+	try {
+		ctx.context.paymentRegistry.assertActive(
+			paymentIntent.provider,
+			"operator",
+			paymentIntent.test_clock_id,
+		);
+	} catch (error) {
+		await recordProrationChargeRefusal(ctx, paymentIntent);
+		throw error;
+	}
 
 	const delayMs = paymentIntent.test_clock_id
 		? 0
