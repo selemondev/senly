@@ -181,6 +181,16 @@ const runStatements = async (
 	}
 };
 
+const allTablesExist = async (
+	{ query, dialect }: StepRun,
+	tables: readonly string[],
+): Promise<boolean> => {
+	for (const table of tables) {
+		if (!(await tableExists(query, dialect, table))) return false;
+	}
+	return true;
+};
+
 export const runPendingSteps = async (
 	run: StepRun,
 	position: StepPosition,
@@ -190,10 +200,7 @@ export const runPendingSteps = async (
 	const left: string[] = [];
 	for (const step of await pendingSteps(run)) {
 		if (step.position !== position) continue;
-		const present = await Promise.all(
-			step.tables.map((table) => tableExists(query, dialect, table)),
-		);
-		if (present.includes(false)) {
+		if (!(await allTablesExist(run, step.tables))) {
 			left.push(step.id);
 			continue;
 		}
