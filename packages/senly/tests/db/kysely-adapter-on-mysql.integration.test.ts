@@ -55,7 +55,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				version: "2026-08-27",
 				database: { db: kysely, type: "mysql" },
 			} as unknown as SenlyOptions).then(
-				(adapter) => ({ adapter, refusal: null }),
+				({ adapter }) => ({ adapter, refusal: null }),
 				(error: unknown) => ({ adapter: null, refusal: error }),
 			);
 
