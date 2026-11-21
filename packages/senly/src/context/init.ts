@@ -1,5 +1,10 @@
 import type { EmailAdapter } from "@senly/email";
-import { SenlyError, TestClocksDisabledError } from "@senly/errors";
+import {
+	SchemaMigratingError,
+	SchemaVersionMismatchError,
+	SenlyError,
+	TestClocksDisabledError,
+} from "@senly/errors";
 import { flushRuntimeLogs } from "@senly/logger";
 import { PaymentProviders } from "@senly/shared";
 import { isProductionEnv, isStudioRun } from "@senly/std-env";
@@ -44,6 +49,7 @@ import {
 	replaceRunningSenly,
 	type RunningSenly,
 } from "../runtime/instance";
+import { isIntakeRun, logIntakeStart } from "../runtime/intake";
 import { recordCoreBoot } from "../telemetry/boot";
 import { createTracing } from "../tracing";
 import type { PaymentContext } from "../types/context";
@@ -51,6 +57,7 @@ import type { SenlyOptions } from "../types/init";
 import { initFetch } from "../utils/fetch";
 import type { ApiVersion } from "../utils/version";
 import { createPaymentContext } from "./create-payment-context";
+import { refuseUnservableSchema, watchSchemaVersion } from "./schema-guard";
 
 const wrapPluginRoutes = (
 	routes: NonNullable<PaymentContext["plugins"][number]["rpcEndpoints"]>,
@@ -115,10 +122,40 @@ const startSenly = async <Options extends SenlyOptions>(
 	resetRedis();
 	const redisConnection = initializeRedis(options.redis);
 
-	const adapter = await getAdapter(options);
+	const intake = isIntakeRun();
+	const { adapter, reader } = await getAdapter(options);
 
 	const ctx = await createPaymentContext(adapter, options);
 	ctx.close = running.close;
+	ctx.serving = intake ? { status: "intake" } : { status: "ready" };
+	if (intake) logIntakeStart(ctx.logger);
+	if (!reader && !intake) {
+		logStartupWarning(
+			ctx.logger,
+			"The database option is an adapter factory, so Senly cannot read the stored schema version and starts without the schema version guard. Pass the pg Pool, mysql2 pool or Kysely instance as database to turn the guard on.",
+			{ domain: "runtime", action: "schema.guard_off", outcome: "degraded" },
+		);
+	}
+	if (reader && !intake) {
+		await refuseUnservableSchema(reader).catch((error: unknown) => {
+			if (
+				error instanceof SchemaMigratingError ||
+				error instanceof SchemaVersionMismatchError
+			) {
+				throw error;
+			}
+			const unreadable = new SenlyError(
+				`Senly could not read the schema version from the database: ${error instanceof Error ? error.message : String(error)}. Check the database connection, then restart the server.`,
+				{ cause: error },
+			);
+			ctx.logger.error(unreadable, {
+				domain: "runtime",
+				action: "schema.start_refused",
+				outcome: "failed",
+			});
+			throw unreadable;
+		});
+	}
 	const runtimeCtx = ctx as unknown as PaymentContext;
 
 	const providers = await loadProviders({
@@ -190,7 +227,9 @@ const startSenly = async <Options extends SenlyOptions>(
 		"core",
 		routeSignatures,
 	);
-	const resolvedPlugins = await resolveSenlyPlugins(ctx, routeSignatures);
+	const resolvedPlugins = intake
+		? []
+		: await resolveSenlyPlugins(ctx, routeSignatures);
 	running.own(async () => {
 		for (const plugin of resolvedPlugins) {
 			await plugin.jobWorker?.close();
@@ -242,7 +281,7 @@ const startSenly = async <Options extends SenlyOptions>(
 			getBaseURL: () => ctx.baseURL,
 		});
 	};
-	if (!isStudioRun()) {
+	if (!isStudioRun() && !intake) {
 		const breakers = createProviderCircuitBreakers();
 		running.own(async () => {
 			breakers.darajaFn.shutdown();
@@ -280,22 +319,37 @@ const startSenly = async <Options extends SenlyOptions>(
 			);
 		}
 	}
-	try {
-		await ctx.internalAdapter.ensureInvoiceNumberSequence();
-	} catch (error) {
-		ctx.logger.error(
-			error instanceof Error ? error : new Error(String(error)),
-			{ details: { operation: "ensure_invoice_number_sequence" } },
-		);
+	if (!intake) {
+		try {
+			await ctx.internalAdapter.ensureInvoiceNumberSequence();
+		} catch (error) {
+			ctx.logger.error(
+				error instanceof Error ? error : new Error(String(error)),
+				{ details: { operation: "ensure_invoice_number_sequence" } },
+			);
+		}
+
+		try {
+			await ctx.internalAdapter.sealLegacyLicenseKeys();
+		} catch (error) {
+			ctx.logger.error(
+				error instanceof Error ? error : new Error(String(error)),
+				{ details: { operation: "seal_legacy_license_keys" } },
+			);
+		}
 	}
 
-	try {
-		await ctx.internalAdapter.sealLegacyLicenseKeys();
-	} catch (error) {
-		ctx.logger.error(
-			error instanceof Error ? error : new Error(String(error)),
-			{ details: { operation: "seal_legacy_license_keys" } },
-		);
+	if (reader && !intake) {
+		const stopWatching = watchSchemaVersion(reader, (mismatch) => {
+			ctx.serving = { status: "not_ready", reason: "schema_version_mismatch" };
+			ctx.logger.error(mismatch, {
+				domain: "runtime",
+				action: "schema.version_mismatch",
+				outcome: "failed",
+			});
+			void running.close();
+		});
+		running.own(async () => stopWatching());
 	}
 
 	void recordCoreBoot(options, runtimeCtx);

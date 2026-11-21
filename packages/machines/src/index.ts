@@ -19,6 +19,8 @@ export * from "./invoice/invoice.transition.machine";
 export * from "./license_key/license_key.machine";
 export * from "./license_key/license_key.transition.machine";
 export * from "./lifecycle";
+export * from "./migration_step/migration_step.machine";
+export * from "./migration_step/migration_step.transition.machine";
 export * from "./payment_attempt/payment_attempt.machine";
 export * from "./payment_attempt/payment_attempt.transition.machine";
 export * from "./payment_intent/payment_intent.machine";

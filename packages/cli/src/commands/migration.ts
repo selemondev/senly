@@ -26,6 +26,7 @@ import type { Prompts } from "../core/prompt";
 import { plain } from "../core/redact";
 import { cli, quote } from "../core/runner";
 import type { Warning } from "../framework/command";
+import { type MigratingRun, withMigratingRow } from "../migrations/state";
 import { type Database, openDatabase, type SqlDialect } from "./database";
 import { withMigrationLock } from "./migration-lock";
 
@@ -37,6 +38,7 @@ export interface MigrationInput {
 	rename?: string | undefined;
 	effectsDigest?: string | undefined;
 	beforeDiff?: (context: BeforeDiff) => Promise<void>;
+	migrating?: MigratingRun | undefined;
 }
 
 export interface BeforeDiff {
@@ -493,7 +495,15 @@ export const withMigrationPlan = async <T>(
 			return await database.withConnection((query) => {
 				connected = true;
 				return withMigrationLock(database.dialect, query, rerun(), () =>
-					plan(query),
+					input.migrating
+						? withMigratingRow(
+								database.dialect,
+								query,
+								input.migrating,
+								rerun(),
+								() => plan(query),
+							)
+						: plan(query),
 				);
 			});
 		} catch (error) {

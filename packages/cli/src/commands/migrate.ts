@@ -62,6 +62,7 @@ export const applyPlan = async (
 	session: string[],
 	statements: PlannedStatement[],
 	rerun: string,
+	onCommit: () => void = () => {},
 ): Promise<void> => {
 	const postgres = dialect === "postgres";
 	const autocommit = postgres
@@ -131,6 +132,7 @@ export const applyPlan = async (
 	for (const sql of session) await run(sql, "", false);
 	for (const statement of autocommit) {
 		await run(statement.sql, statement.table, false);
+		onCommit();
 		saved++;
 		committed.push(statement.sql);
 		reportState(false);
@@ -139,6 +141,7 @@ export const applyPlan = async (
 	await run("begin", "", false);
 	for (const statement of transaction)
 		await run(statement.sql, statement.table, true);
+	onCommit();
 	await run("commit", "", true);
 	committed.push(...transaction.map((statement) => statement.sql));
 	reportState(false);
@@ -203,6 +206,10 @@ export default defineCommand({
 	run: async ({ options, cwd, output, prompts }) => {
 		const dryRun = options["dry-run"];
 		const ran: string[] = [];
+		let changed = false;
+		const markChanged = (): void => {
+			changed = true;
+		};
 		return withMigrationPlan(
 			"migrate",
 			{
@@ -212,8 +219,17 @@ export default defineCommand({
 				dataLoss: "include",
 				rename: options.rename,
 				effectsDigest: options["effects-digest"],
+				migrating: dryRun
+					? undefined
+					: {
+							target: MIGRATION_STEPS.at(-1)?.id ?? null,
+							changed: () => changed,
+						},
 				beforeDiff: async ({ query, dialect, loaded, rerun }) => {
-					const run = stepRunFor(query, dialect, loaded, rerun);
+					const run = {
+						...stepRunFor(query, dialect, loaded, rerun),
+						onWrite: markChanged,
+					};
 					await refusePendingSteps(run);
 					if (!dryRun) ran.push(...(await runPendingSteps(run, "before_diff")));
 				},
@@ -231,7 +247,10 @@ export default defineCommand({
 				rerun,
 				warnings,
 			}) => {
-				const run = stepRunFor(query, database.dialect, loaded, rerun());
+				const run = {
+					...stepRunFor(query, database.dialect, loaded, rerun()),
+					onWrite: markChanged,
+				};
 				const pending = dryRun
 					? (await pendingSteps(run)).map((step) => step.id)
 					: [];
@@ -295,6 +314,7 @@ export default defineCommand({
 					plan.session,
 					plan.statements,
 					rerun(),
+					markChanged,
 				).catch((error: unknown) => {
 					applying.error("Migration stopped");
 					throw error;

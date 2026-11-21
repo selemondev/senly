@@ -8,8 +8,15 @@ import {
 	checkWebhookEndpointSecrets,
 	findWebhookSecretProblem,
 } from "@senly/core/security";
+import { stateOfMigrationStep } from "@senly/machines";
 import type { TunnelStatus } from "@senly/machines/tunnel/tunnel.machine";
-import { diffSchema, introspect, type LiveSchema } from "@senly/schema/engine";
+import {
+	diffSchema,
+	introspect,
+	type LiveSchema,
+	type SchemaInput,
+	toSchemaIR,
+} from "@senly/schema/engine";
 
 import { type LoadedConfig, discoverConfig } from "../core/config";
 import {
@@ -38,6 +45,9 @@ import type { ResolvedRuntime } from "../core/runtime";
 import { noteRun } from "../core/telemetry";
 import { defineCommand } from "../framework/command";
 import { t } from "../framework/schema";
+import { pendingSteps } from "../migrations/run-steps";
+import { readMigrationState } from "../migrations/state";
+import { MIGRATION_STEPS } from "../migrations/steps";
 import { type Database, openDatabase } from "./database";
 import { detectRedis } from "./init/detect-stack";
 import { readDependencies } from "./init/plan";
@@ -53,6 +63,7 @@ export type CheckId =
 	| "database"
 	| "redis"
 	| "schema"
+	| "migration"
 	| "endpointSecrets"
 	| "sharedEndpoints"
 	| "providers"
@@ -125,6 +136,7 @@ const TITLES = {
 	database: "Database",
 	redis: "Redis",
 	schema: "Schema",
+	migration: "Migration",
 	endpointSecrets: "Endpoint secrets",
 	sharedEndpoints: "Shared endpoint secrets",
 	providers: "Provider keys",
@@ -760,12 +772,90 @@ const checkRedis = async (
 	return pass("redis", `${REDIS_LABELS[client]} answered a PING`);
 };
 
+const declaredTables = (config: LoadedConfig): ReadonlySet<string> => {
+	try {
+		// SAFETY: toSchemaIR throws on a value that is not a schema, which the catch reads as no tables.
+		const schema = toSchemaIR(config.instance.$schema as SchemaInput);
+		return new Set(schema.tables.map((table) => table.name));
+	} catch {
+		return new Set();
+	}
+};
+
+const checkMigration = async (
+	database: Database,
+	config: LoadedConfig,
+): Promise<Check> => {
+	const fix = cli("migrate");
+	try {
+		const { state, pending } = await within(
+			database.withConnection(async (query) => ({
+				state: await readMigrationState(query, database.dialect),
+				pending: (
+					await pendingSteps({
+						query,
+						dialect: database.dialect,
+						steps: MIGRATION_STEPS,
+						schemaTables: declaredTables(config),
+						settings: { mpesaAccount: null },
+						rerun: fix,
+					})
+				).map((step) => step.id),
+			})),
+			DATABASE_TIMEOUT_MS,
+			`No answer within ${DATABASE_TIMEOUT_MS / 1000}s`,
+		);
+		const steps = MIGRATION_STEPS.flatMap((step) => {
+			const recorded = state.recorded.includes(step.id);
+			if (!recorded && !pending.includes(step.id)) return [];
+			return [
+				`${step.id} ${stateOfMigrationStep({ recorded, running: false })}`,
+			];
+		});
+		const detail = steps.length === 0 ? {} : { detail: steps.join(", ") };
+		if (state.migrating !== null) {
+			return {
+				id: "migration",
+				status: "fail",
+				message: `${fix} hasn't finished: the database has been migrating since ${state.migrating.since}${state.migrating.target === null ? "" : ` to ${state.migrating.target}`}, and Senly refuses to start until a run ends`,
+				...detail,
+				fix,
+			};
+		}
+		if (pending.length > 0) {
+			return {
+				id: "migration",
+				status: "fail",
+				message: `${pending.length} migration ${pending.length === 1 ? "step is" : "steps are"} pending; the database is at ${state.version ?? "no step"}`,
+				...detail,
+				fix,
+			};
+		}
+		return {
+			...pass(
+				"migration",
+				state.version === null
+					? "No migration step is recorded"
+					: `The database is at ${state.version}`,
+			),
+			...detail,
+		};
+	} catch (error) {
+		return {
+			id: "migration",
+			status: "fail",
+			message: `Couldn't read the migration state: ${describeError(error)}`,
+			fix: `fix the database check, then rerun ${rerun()}`,
+		};
+	}
+};
+
 const checkDatabase = async (
 	config: LoadedConfig,
 	shown: string,
 	secret: string | null,
 	deps: DoctorDeps,
-): Promise<[Check, Check, Check, Check]> => {
+): Promise<[Check, Check, Check, Check, Check]> => {
 	const notConnected = `fix the database check, then rerun ${rerun()}`;
 	let database: Database;
 	try {
@@ -785,6 +875,7 @@ const checkDatabase = async (
 						: `edit the database option in ${shown}, then rerun ${rerun()}`,
 			},
 			skipped("schema", "the database isn't connected", notConnected),
+			skipped("migration", "the database isn't connected", notConnected),
 			skipped("endpointSecrets", "the database isn't connected", notConnected),
 			skipped("sharedEndpoints", "the database isn't connected", notConnected),
 		];
@@ -818,6 +909,7 @@ const checkDatabase = async (
 				target,
 			),
 			skipped("schema", "the database isn't connected", notConnected),
+			skipped("migration", "the database isn't connected", notConnected),
 			skipped("endpointSecrets", "the database isn't connected", notConnected),
 			skipped("sharedEndpoints", "the database isn't connected", notConnected),
 		];
@@ -827,6 +919,7 @@ const checkDatabase = async (
 		pass("database", `Connected (${database.dialect})`),
 		target,
 	);
+	const migration = await checkMigration(database, config);
 	const schemaFix = `fix the schema check, then rerun ${rerun()}`;
 	const schemaBehind: [Check, Check] = [
 		skipped("endpointSecrets", "the schema isn't up to date", schemaFix),
@@ -842,6 +935,7 @@ const checkDatabase = async (
 			return [
 				reached,
 				pass("schema", "Schema is up to date"),
+				migration,
 				secret === null
 					? skipped(
 							"endpointSecrets",
@@ -868,6 +962,7 @@ const checkDatabase = async (
 				message: `Schema is behind: ${parts.join(", ")}`,
 				fix: cli("migrate"),
 			},
+			migration,
 			...schemaBehind,
 		];
 	} catch (error) {
@@ -879,6 +974,7 @@ const checkDatabase = async (
 				message: `Couldn't compare the schema: ${describeError(error)}`,
 				fix: cli("migrate", "--dry-run"),
 			},
+			migration,
 			...schemaBehind,
 		];
 	} finally {
@@ -985,6 +1081,7 @@ export const runChecks = async (opts: {
 			skipped("database", "the config didn't load", fix),
 			redis,
 			skipped("schema", "the config didn't load", fix),
+			skipped("migration", "the config didn't load", fix),
 			skipped("endpointSecrets", "the config didn't load", fix),
 			skipped("sharedEndpoints", "the config didn't load", fix),
 			await checkProviders(env, opts.deps ?? {}),
@@ -995,7 +1092,7 @@ export const runChecks = async (opts: {
 	}
 
 	const shown = relative(opts.cwd, config.path) || config.path;
-	const [database, schema, endpointSecrets, sharedEndpoints] =
+	const [database, schema, migration, endpointSecrets, sharedEndpoints] =
 		await checkDatabase(
 			config,
 			shown,
@@ -1006,6 +1103,7 @@ export const runChecks = async (opts: {
 		database,
 		redis,
 		schema,
+		migration,
 		endpointSecrets,
 		sharedEndpoints,
 		await checkProviders(env, opts.deps ?? {}),

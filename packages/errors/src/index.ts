@@ -459,6 +459,34 @@ export class InvalidInstanceWebhookSecretError extends ApiError {
 	}
 }
 
+/** Thrown at start, and logged by a running process, when the stored schema version is not the one the build needs. */
+export class SchemaVersionMismatchError extends ApiError {
+	constructor(input: { stored: string | null; expected: string }) {
+		super(
+			input.stored === null
+				? `The database has no schema version (senly_migrations is missing or empty) and this build needs ${input.expected}. Run senly migrate with this build, then start it again.`
+				: `The database is at schema version ${input.stored} and this build needs ${input.expected}. Run senly migrate with this build, or deploy the build that needs ${input.stored}.`,
+			"SCHEMA_VERSION_MISMATCH",
+			503 as Status,
+			{ stored_version: input.stored, expected_version: input.expected },
+		);
+		initializeError(this, "SchemaVersionMismatchError");
+	}
+}
+
+/** Thrown at start while a `senly migrate` run has not cleared the migrating row. */
+export class SchemaMigratingError extends ApiError {
+	constructor(input: { since: string; target: string | null }) {
+		super(
+			`senly migrate has not finished: the database has been migrating since ${input.since}${input.target === null ? "" : ` to ${input.target}`}. Start Senly after the run ends; if the run stopped, run senly migrate again.`,
+			"SCHEMA_MIGRATING",
+			503 as Status,
+			{ migrating_since: input.since, target: input.target },
+		);
+		initializeError(this, "SchemaMigratingError");
+	}
+}
+
 export class TestClockTimeBackwardsError extends ApiError {
 	constructor(input: {
 		testClockId: string;

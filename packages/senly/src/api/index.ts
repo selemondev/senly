@@ -900,13 +900,16 @@ const flattenEndpoints = (
 };
 
 export const getEndpoints = <O extends SenlyOptions>(
-	ctx: Awaitable<PaymentContext<O>>,
+	ctx: Awaitable<PaymentContext<O>> | (() => Promise<PaymentContext<O>>),
 	rateLimiters: RateLimiters,
 ) => {
 	const endpoints = createEndpointTree(rateLimiters);
 	const api = toPaymentEndpoints(
 		endpoints,
-		ctx as unknown as Awaitable<PaymentContext>,
+		// SAFETY: Options only narrows the caller's option types, which the wrapped endpoints never read.
+		ctx as unknown as
+			| Awaitable<PaymentContext>
+			| (() => Promise<PaymentContext>),
 	);
 
 	return { api: api as typeof endpoints, flat: flattenEndpoints(endpoints) };

@@ -179,6 +179,7 @@ const IDS: CheckId[] = [
 	"database",
 	"redis",
 	"schema",
+	"migration",
 	"endpointSecrets",
 	"sharedEndpoints",
 	"providers",
@@ -222,7 +223,7 @@ describe("doctor", () => {
 		expect(text).toContain("Fix: add SENLY_WEBHOOK_SECRET to .env");
 		expect(text).toMatch(/[✓+] Runtime\s+/);
 		expect(text).toMatch(/! Routes\s+/);
-		expect(text).toMatch(/\d+ of 11 checks failed\./);
+		expect(text).toMatch(/\d+ of 12 checks failed\./);
 	});
 
 	it("reports failed checks as one JSON document on stderr, nothing on stdout", async () => {
@@ -238,7 +239,7 @@ describe("doctor", () => {
 			reason: "checks_failed",
 			data: { outcome: "failed" },
 		});
-		expect(doc.message).toMatch(/^\d+ of 11 checks failed\.$/);
+		expect(doc.message).toMatch(/^\d+ of 12 checks failed\.$/);
 		const checks: {
 			name: string;
 			status: string;

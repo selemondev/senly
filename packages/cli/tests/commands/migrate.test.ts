@@ -484,8 +484,15 @@ describe("migrate", () => {
 		expect(await tables()).toEqual([
 			"clients",
 			"ledger_entries",
+			"senly_migration_state",
 			"senly_tables",
 		]);
+		expect(
+			await withDb(
+				async (db) =>
+					(await db.query("select * from senly_migration_state")).rows,
+			),
+		).toEqual([]);
 	}, 60_000);
 
 	describe("--rename", () => {
@@ -525,6 +532,7 @@ describe("migrate", () => {
 			expect(await tables()).toEqual([
 				"customers",
 				"ledger_entries",
+				"senly_migration_state",
 				"senly_tables",
 			]);
 			const rows = await withDb(
@@ -565,6 +573,7 @@ describe("migrate", () => {
 			expect(await tables()).toEqual([
 				"clients",
 				"ledger_entries",
+				"senly_migration_state",
 				"senly_tables",
 			]);
 		}, 60_000);
@@ -592,6 +601,7 @@ describe("migrate", () => {
 			expect(await tables()).toEqual([
 				"clients",
 				"ledger_entries",
+				"senly_migration_state",
 				"senly_tables",
 			]);
 		}, 60_000);
@@ -621,6 +631,7 @@ describe("migrate", () => {
 		expect(await tables()).toEqual([
 			"customers",
 			"ledger_entries",
+			"senly_migration_state",
 			"senly_tables",
 		]);
 	}, 60_000);
@@ -848,6 +859,31 @@ describe("applyPlan", () => {
 			if (failing === "commit") expect(log.at(-1)).toBe("rollback");
 		},
 	);
+
+	it("reports no commit when a PostgreSQL plan rolls back, and one when it commits", async () => {
+		const commits: string[] = [];
+		await capture(
+			applyPlan(
+				"postgres",
+				failOn(statement.sql, []),
+				[],
+				[statement],
+				"npx @senly/cli migrate",
+				() => commits.push("rolled back plan"),
+			),
+		);
+		expect(commits).toEqual([]);
+
+		await applyPlan(
+			"postgres",
+			failOn("never", []),
+			[],
+			[statement],
+			"npx @senly/cli migrate",
+			() => commits.push("committed plan"),
+		);
+		expect(commits).toEqual(["committed plan"]);
+	});
 
 	it("tells MySQL users how many changes are in place", async () => {
 		const second = { ...statement, sql: 'create table "b" ("id" int);' };

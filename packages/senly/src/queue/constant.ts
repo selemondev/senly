@@ -8,6 +8,7 @@ export const QUEUES = [
 	{ key: "payment", id: "QUEUE_PAYMENT" },
 	{ key: "invoice", id: "QUEUE_INVOICE" },
 	{ key: "subscription", id: "QUEUE_SUBSCRIPTION" },
+	{ key: "callbackIntake", id: "QUEUE_CALLBACK_INTAKE" },
 ] as const;
 
 export const QUEUE_IDS = {
@@ -17,6 +18,7 @@ export const QUEUE_IDS = {
 	QUEUE_SUBSCRIPTION: "subscription-process",
 	QUEUE_EMAIL: "email-delivery",
 	QUEUE_TEST_CLOCK: "test-clock-advance",
+	QUEUE_CALLBACK_INTAKE: "callback-intake",
 } as const;
 
 export const DEFAULT_QUEUE_JOB_RETENTION = {
@@ -54,6 +56,10 @@ export const DEFAULT_WORKER_OPTIONS: Record<string, WorkerMechanicOpts> = {
 	testClock: {
 		concurrency: 10,
 		limiter: { max: 50, duration: 1000 },
+	},
+	callbackIntake: {
+		concurrency: 5,
+		limiter: { max: 200, duration: 1000 },
 	},
 };
 
@@ -124,5 +130,10 @@ export const DEFAULT_QUEUE_JOB_OPTIONS: Record<string, QueueMechanicOpts> = {
 		attempts: 1,
 		backoffDelay: 0,
 		jitter: 0,
+	},
+	callbackIntake: {
+		attempts: 5,
+		backoffDelay: 10_000,
+		jitter: 0.5,
 	},
 };

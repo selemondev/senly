@@ -49,6 +49,7 @@ import type { ConnectionOptions } from "bullmq";
 
 import type { CheckoutChargeSnapshot } from "@/core/checkout/charge-snapshot";
 import type { Clock } from "@/core/context/clock";
+import type { ServingState } from "@/core/context/serving-gate";
 import type {
 	CustomerBalanceEffectsInput,
 	CustomerBalanceWriter,
@@ -2868,6 +2869,7 @@ export type PaymentContext<Options extends SenlyOptions = SenlyOptions> =
 		queueConnection?: ConnectionOptions;
 		close?: () => Promise<void>;
 		tracing?: Tracing;
+		serving?: ServingState;
 	};
 
 /** `requestId` is present once `requestIdMiddleware` has run for the request. */

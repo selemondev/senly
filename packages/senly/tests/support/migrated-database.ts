@@ -12,7 +12,7 @@ import { drizzleAdapter } from "@/core/db/adapters/drizzle-adapter/adapter";
 import { createInternalAdapter } from "@/core/db/adapters/internal-adapter";
 import type { MySqlPool } from "@/core/db/runtime";
 import { createMySqlRuntime, createPostgresRuntime } from "@/core/db/runtime";
-import { SENLY_SCHEMA_VERSION, senlySchema } from "@/core/db/schema";
+import { SENLY_TABLES_VERSION, senlySchema } from "@/core/db/schema";
 import { readAttemptIntentParity } from "@/core/payments/attempts/parity-snapshot";
 import { resolveSenlyTablesAtVersion } from "@/core/schema-registry";
 import type { InternalAdapter } from "@/core/types/context";
@@ -41,6 +41,7 @@ export interface MigratedDatabase {
 	adapter: DBAdapter<SenlyOptions>;
 	internal: InternalAdapter;
 	dialect: Dialect;
+	pool: Pool | MySqlPool;
 	query: QueryFn;
 	withConnection<T>(fn: (query: QueryFn) => Promise<T>): Promise<T>;
 	plan(): Promise<MigrationPlan>;
@@ -108,9 +109,9 @@ export const refusalOf = async (statement: Promise<unknown>) => {
 };
 
 export const schemaWithout = (tables: readonly string[]) => {
-	const resolved = resolveSenlyTablesAtVersion(SENLY_SCHEMA_VERSION).tables;
+	const resolved = resolveSenlyTablesAtVersion(SENLY_TABLES_VERSION).tables;
 	return buildSchema({
-		schemaVersion: SENLY_SCHEMA_VERSION,
+		schemaVersion: SENLY_TABLES_VERSION,
 		tables: Object.fromEntries(
 			Object.entries(resolved).filter(
 				([, table]) => !tables.includes(table.name),
@@ -121,8 +122,8 @@ export const schemaWithout = (tables: readonly string[]) => {
 };
 
 const fullSchema = buildSchema({
-	schemaVersion: SENLY_SCHEMA_VERSION,
-	tables: resolveSenlyTablesAtVersion(SENLY_SCHEMA_VERSION).tables,
+	schemaVersion: SENLY_TABLES_VERSION,
+	tables: resolveSenlyTablesAtVersion(SENLY_TABLES_VERSION).tables,
 	plugins: [],
 });
 
@@ -184,6 +185,7 @@ const startPostgres = async (before: SchemaIR): Promise<MigratedDatabase> => {
 			await createPostgresRuntime(pool, { portableSchema: senlySchema }),
 		)),
 		dialect: "postgres",
+		pool,
 		query,
 		withConnection: async (fn) => {
 			const client = await pool.connect();
@@ -265,6 +267,8 @@ const startMySql = async (
 			}),
 		)),
 		dialect: "mysql",
+		// SAFETY: mysql2's promise pool has the shape MySqlPool describes.
+		pool: harness.pool as unknown as MySqlPool,
 		query,
 		withConnection: async (fn) => {
 			const connection = await harness.pool.getConnection();

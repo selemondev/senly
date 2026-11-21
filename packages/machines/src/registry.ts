@@ -7,6 +7,7 @@ import { checkoutSessionLifecycle } from "./checkout_session/checkout_session.tr
 import { creditNoteLifecycle } from "./credit_note/credit_note.transition.machine";
 import { invoiceLifecycle } from "./invoice/invoice.transition.machine";
 import { licenseKeyLifecycle } from "./license_key/license_key.transition.machine";
+import { migrationStepLifecycle } from "./migration_step/migration_step.transition.machine";
 import { paymentAttemptLifecycle } from "./payment_attempt/payment_attempt.transition.machine";
 import { paymentIntentLifecycle } from "./payment_intent/payment_intent.transition.machine";
 import { paymentMatchKeyLifecycle } from "./payment_match_key/payment_match_key.transition.machine";
@@ -47,4 +48,5 @@ export const lifecycles = {
 export const internalLifecycles = {
 	payment_attempt: paymentAttemptLifecycle,
 	payment_match_key: paymentMatchKeyLifecycle,
+	migration_step: migrationStepLifecycle,
 } as const;

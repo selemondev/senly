@@ -1,5 +1,6 @@
 import { isIPv4, isIPv6 } from "node:net";
 
+import { replayedCallbackSourceIp } from "@/core/providers/daraja/callback-replay";
 import {
 	isSimulatorRequest,
 	SIMULATOR_SOURCE_IP,
@@ -122,6 +123,7 @@ export const getCallbackSourceIp = (
 	if (!request) return null;
 	if (isSimulatorRequest(request)) return SIMULATOR_SOURCE_IP;
 	return (
+		replayedCallbackSourceIp(request) ??
 		getTrustedRequestIp(request.headers, options) ??
 		getTrustedSocketAddress(request, options)
 	);
