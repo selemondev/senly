@@ -145,9 +145,12 @@ describe.skipIf(skip !== null)(
 		};
 
 		const seedInvoice = async (
-			price: { id: string; unit_amount: number },
+			price: { id: string; unit_amount: number | null },
 			finalizedAt: string,
 		) => {
+			if (price.unit_amount === null) {
+				throw new Error(`price ${price.id} has no unit_amount`);
+			}
 			const key = next();
 			const customer = await kit.internalAdapter.createCustomer({
 				email: `revenue-${key}@example.com`,

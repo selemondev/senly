@@ -25,6 +25,7 @@ import { webhookEndpointCreateRequestSchema } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import type { InternalQueues } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import { INVOICE_PAID_DATA } from "@/test-support/event-data";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -141,7 +142,7 @@ describe.skipIf(skip !== null)(
 		const seedDelivery = async (endpoint: { id: string; url: string }) => {
 			const event = await database.internalAdapter.createEvent({
 				type: EventsEnum.INVOICE_PAID,
-				data: {},
+				data: INVOICE_PAID_DATA,
 				object_type: "invoice",
 				object_id: `in_${randomUUID()}`,
 				api_version: DEFAULT_VERSION,

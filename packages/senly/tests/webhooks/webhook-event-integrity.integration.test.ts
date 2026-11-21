@@ -18,6 +18,7 @@ import type { WorkerInstances } from "@/core/queue/workers/worker.config";
 import { reconcileWebhookDeliveries } from "@/core/queue/workers/worker.config";
 import { resolveRetentionOptions, runRetentionPurge } from "@/core/retention";
 import type { InternalQueues } from "@/core/types/queues.interface";
+import { INVOICE_PAID_DATA } from "@/test-support/event-data";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -33,7 +34,6 @@ import {
 	closeWorkers,
 	deliveryRow,
 	emitInvoicePaid,
-	INVOICE_PAID_DATA,
 	invoicePaidDeliveryCounts,
 	invoicePaidEventCount,
 	invoiceRow,

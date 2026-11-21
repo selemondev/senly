@@ -12,6 +12,7 @@ import {
 import type { SubscriptionResponse } from "@/core/schemas";
 import type { PaymentContext } from "@/core/types/context";
 import type { RateLimiters } from "@/core/types/redis";
+import type { DirectEndpoint } from "@/test-support/direct-endpoint";
 
 const CUSTOMER_UUID = "01923f3a-7c2e-7000-8000-000000000001";
 const CUSTOMER_ID = `cus_${CUSTOMER_UUID}`;
@@ -35,6 +36,7 @@ const customer = (externalId: string | null = "clerk_user_123") => ({
 	email: "customer@example.com",
 	external_id: externalId,
 	time_zone: null,
+	account_reference: null,
 	default_payment_method: null,
 	test_clock_id: null,
 	balance: 0,
@@ -178,7 +180,7 @@ describe("customer route field forwarding", () => {
 		async ({ sent, forwarded }) => {
 			let received: { balance_gt?: number } | undefined;
 			const endpoint = listCustomers(rateLimiters);
-			const response = (await endpoint({
+			const response = (await (endpoint as DirectEndpoint)({
 				query: { balance_gt: sent },
 				context: buildContext({
 					listCustomers: async (_limit, _after, _before, where) => {
@@ -224,7 +226,7 @@ describe("customer route field forwarding", () => {
 		const endpoint = listCustomers(rateLimiters);
 
 		await expect(
-			endpoint({
+			(endpoint as DirectEndpoint)({
 				query: { balance_gt: "-1" },
 				context: buildContext({}),
 				asResponse: true,

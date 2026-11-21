@@ -442,6 +442,7 @@ describe("refuseDarajaRequests", () => {
 					phone_number: "+254700000000",
 					amount: 1000,
 					command_id: "BusinessPayment",
+					remarks: "Refund",
 				}),
 			() => client.accountBalance({}),
 			() => client.transactionStatusQuery({ transaction_id: "QKA1" }),

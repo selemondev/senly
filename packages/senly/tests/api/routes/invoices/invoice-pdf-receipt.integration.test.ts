@@ -1,5 +1,5 @@
 import { ioRedisAdapter } from "@senly/redis/ioredis-adapter";
-import { CollectionMethod } from "@senly/shared";
+import { CollectionMethod, Currency } from "@senly/shared";
 import { Redis } from "ioredis";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
@@ -126,7 +126,7 @@ describe.skipIf(skip !== null)(
 					description: `Line ${index + 1}`,
 					quantity: 1,
 					unit_amount: unitAmount,
-					currency: "KES",
+					currency: Currency.KES,
 				});
 			}
 			return invoice.id;

@@ -61,17 +61,20 @@ describe.skipIf(skip !== null)(
 				billing_interval: "MONTH",
 				billing_interval_count: 1,
 			});
-			const discount = await created<{ id: string }>("/discounts", {
-				code: `SAVE10T${seq}${crypto.randomUUID().slice(0, 6).toUpperCase()}`,
-				type: "PERCENTAGE",
-				value: 10,
-				duration: "FOREVER",
-				minimum_amount: 0,
-				maximum_discount_amount: 0,
-				applies_to_all_products: true,
-				applies_to_all_prices: true,
-				...limits,
-			});
+			const discount = await created<{ id: string; code: string }>(
+				"/discounts",
+				{
+					code: `SAVE10T${seq}${crypto.randomUUID().slice(0, 6).toUpperCase()}`,
+					type: "PERCENTAGE",
+					value: 10,
+					duration: "FOREVER",
+					minimum_amount: 0,
+					maximum_discount_amount: 0,
+					applies_to_all_products: true,
+					applies_to_all_prices: true,
+					...limits,
+				},
+			);
 			return { clock, price, discount };
 		};
 
@@ -125,10 +128,7 @@ describe.skipIf(skip !== null)(
 
 		it("refuses a second trial on a limit-1 discount while the first trial runs, and accepts one after the first trial is canceled", async () => {
 			const { clock, price, discount } = await setUp({ max_uses: 1 });
-			const [{ code }] = await rows<{ code: string }>(
-				"select code from discounts where id = $1",
-				[stripPrefix(discount.id)],
-			);
+			const { code } = discount;
 
 			const first = await trialCheckout(
 				clock.id,
@@ -168,10 +168,7 @@ describe.skipIf(skip !== null)(
 
 		it("refuses a one-time payment checkout before any charge when a trial holds the last use of the discount", async () => {
 			const { clock, price, discount } = await setUp({ max_uses: 1 });
-			const [{ code }] = await rows<{ code: string }>(
-				"select code from discounts where id = $1",
-				[stripPrefix(discount.id)],
-			);
+			const { code } = discount;
 			const product = await created<{ id: string }>("/products", {
 				name: `Setup fee ${seq}`,
 				type: Product.SERVICE,
@@ -223,10 +220,7 @@ describe.skipIf(skip !== null)(
 			const { clock, price, discount } = await setUp({
 				max_uses_per_customer: 1,
 			});
-			const [{ code }] = await rows<{ code: string }>(
-				"select code from discounts where id = $1",
-				[stripPrefix(discount.id)],
-			);
+			const { code } = discount;
 
 			const first = await trialCheckout(
 				clock.id,
@@ -295,10 +289,7 @@ describe.skipIf(skip !== null)(
 
 		it("answers a double-submitted trial pay with a limit-1 code the way a later pay on the same session answers, with one trial", async () => {
 			const { clock, price, discount } = await setUp({ max_uses: 1 });
-			const [{ code }] = await rows<{ code: string }>(
-				"select code from discounts where id = $1",
-				[stripPrefix(discount.id)],
-			);
+			const { code } = discount;
 			const phone = "254711000501";
 			const customer = await app.customer(clock.id, phone);
 			const session = await created<Session>("/checkout/sessions", {

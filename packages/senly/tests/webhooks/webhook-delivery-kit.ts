@@ -31,6 +31,7 @@ import type {
 } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 import { isDockerAvailable } from "@/test-support/docker-container";
+import { INVOICE_PAID_DATA } from "@/test-support/event-data";
 import type { TestDatabase } from "@/test-support/pg-harness";
 
 export interface ReceivedRequest {
@@ -207,26 +208,13 @@ export const seedEndpoint = (database: TestDatabase) => {
 	);
 };
 
-export const INVOICE_PAID_DATA = {
-	invoice: {
-		id: "in_0194f0a0-0000-7000-8000-000000000001",
-		number: "INV-0001",
-		status: "PAID",
-		currency: "KES",
-		total: 150_000,
-		amount_paid: 150_000,
-		customer_email: "wanjiru@example.com",
-		lines: [{ description: "Pro plan, monthly", amount: 150_000 }],
-	},
-};
-
 export const emitInvoicePaid = async (
 	database: TestDatabase,
 	queues?: InternalQueues,
 ) => {
 	const event = await database.internalAdapter.createEvent({
 		type: EventsEnum.INVOICE_PAID,
-		data: INVOICE_PAID_DATA as never,
+		data: INVOICE_PAID_DATA,
 		object_type: "invoice",
 		object_id: `in_${randomUUID()}`,
 		api_version: DEFAULT_VERSION,

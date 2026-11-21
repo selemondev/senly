@@ -18,13 +18,19 @@ import {
 	getRecentLogs,
 	subscribeToLogs,
 } from "@senly/logger/stream";
-import { EventsEnum, PaymentProviders } from "@senly/shared";
+import {
+	Currency,
+	EventsEnum,
+	PaymentIntentStatus,
+	PaymentProviders,
+} from "@senly/shared";
 import { describe, expect, test } from "vitest";
 
 import { emitEvent } from "@/core/api/utils/emit-events";
 import { atomicStateChange } from "@/core/atom/atomic-state-change";
 import type { SenlyPluginLogger } from "@/core/plugins";
 import { initRuntimeLogging } from "@/core/runtime/logging";
+import type { PaymentIntentResponse } from "@/core/schemas";
 import type { SenlyOptions } from "@/core/types/init";
 import {
 	getDrainDropTotalForTests,
@@ -690,7 +696,29 @@ describe("runtime logging", () => {
 		};
 
 		await atomicStateChange(adapter as any, internalAdapter as any, {
-			execute: async () => ({ id: "pi_1" }),
+			execute: async (): Promise<PaymentIntentResponse> => ({
+				id: "pi_0194f0a0-0000-7000-8000-000000000001",
+				object: "payment_intent",
+				amount: 100_000,
+				currency: Currency.KES,
+				customer_id: "cus_0194f0a0-0000-7000-8000-000000000002",
+				phone_number: "+254712345678",
+				provider: PaymentProviders.DARAJA,
+				status: PaymentIntentStatus.REQUIRES_CONFIRMATION,
+				provider_transaction_id: null,
+				provider_metadata: null,
+				idempotency_key: null,
+				description: null,
+				subscription_id: null,
+				invoice_id: null,
+				last_error: null,
+				test_clock_id: null,
+				metadata: {},
+				created_at: 1_700_000_000,
+				updated_at: null,
+				completed_at: null,
+				canceled_at: null,
+			}),
 			event: (paymentIntent) => ({
 				type: EventsEnum.PAYMENT_INTENT_CREATED,
 				data: { payment_intent: paymentIntent },
