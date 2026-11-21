@@ -445,6 +445,11 @@ export type EmailJobData = EmailJobVariant & {
 	clock_time?: number;
 };
 
+export interface CallbackIntakeJobData {
+	sealed: string;
+	size: number;
+}
+
 export interface InternalQueues {
 	webhook: Queue;
 	payment: Queue;
@@ -453,6 +458,7 @@ export interface InternalQueues {
 	email?: Queue;
 	/** Present only with `testClocks: true`. */
 	testClock?: Queue;
+	callbackIntake: Queue;
 }
 
 export interface ConnectionConfig {
@@ -474,6 +480,7 @@ export interface SenlyQueueOptions {
 	subscription?: QueueRetentionConfig;
 	email?: QueueRetentionConfig;
 	testClock?: QueueRetentionConfig;
+	callbackIntake?: QueueRetentionConfig;
 }
 
 export interface WorkerMechanicOpts {

@@ -52,6 +52,7 @@ describe.skipIf(skip !== null)(
 		let kit: TestDatabase;
 		let redis: TestRedis;
 		let queues: InternalQueues;
+		let emailQueue: NonNullable<InternalQueues["email"]>;
 		let context: PaymentContext;
 
 		beforeAll(async () => {
@@ -62,6 +63,9 @@ describe.skipIf(skip !== null)(
 				prefix: `test-reminder-${Math.trunc(process.hrtime()[1]).toString(36)}`,
 				email: true,
 			});
+			if (!queues.email)
+				throw new Error("createQueues returned no email queue");
+			emailQueue = queues.email;
 			// SAFETY: the handlers under test read only the adapter, queues, options and logger.
 			context = {
 				options: { version: DEFAULT_VERSION },
@@ -95,7 +99,7 @@ describe.skipIf(skip !== null)(
 		beforeEach(async () => {
 			await kit.reset();
 			await queues.subscription.obliterate({ force: true });
-			await queues.email.obliterate({ force: true });
+			await emailQueue.obliterate({ force: true });
 		}, 60_000);
 
 		let seq = 0;
@@ -189,7 +193,7 @@ describe.skipIf(skip !== null)(
 				);
 			}
 			await queues.subscription.obliterate({ force: true });
-			await queues.email.obliterate({ force: true });
+			await emailQueue.obliterate({ force: true });
 			return { customer, subscription, key, periodEnd };
 		};
 
@@ -233,7 +237,7 @@ describe.skipIf(skip !== null)(
 		};
 
 		const emailTypes = async () => {
-			const jobs = await queues.email.getJobs([
+			const jobs = await emailQueue.getJobs([
 				"waiting",
 				"delayed",
 				"active",

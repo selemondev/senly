@@ -140,9 +140,12 @@ describe.skipIf(skip !== null)(
 		const rebill = async (
 			subscriptionId: string,
 			customerId: string,
-			price: { id: string; unit_amount: number },
+			price: { id: string; unit_amount: number | null },
 			at: string,
 		) => {
+			if (price.unit_amount === null) {
+				throw new Error(`price ${price.id} has no unit_amount`);
+			}
 			const invoice = await kit.internalAdapter.createInvoice({
 				customer_id: customerId,
 				subscription_id: subscriptionId,

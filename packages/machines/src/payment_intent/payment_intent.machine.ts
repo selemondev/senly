@@ -36,6 +36,11 @@ export const paymentIntentMachine = setup({
 					target: PaymentIntentStatus.FAILED,
 					description: FAILED,
 				},
+				TRANSFER_INSTRUCTIONS_ISSUED: {
+					target: PaymentIntentStatus.REQUIRES_ACTION,
+					description:
+						"the payment intent is confirmed and the payer is given transfer instructions",
+				},
 			},
 		},
 		[PaymentIntentStatus.PROCESSING]: {
@@ -58,6 +63,11 @@ export const paymentIntentMachine = setup({
 					description:
 						"the payment intent is canceled, or its invoice is paid by paybill",
 				},
+				TRANSFER_DROPPED: {
+					target: PaymentIntentStatus.REQUIRES_ACTION,
+					description:
+						"a transfer seen for the payment intent is dropped before it is final",
+				},
 			},
 		},
 		[PaymentIntentStatus.REQUIRES_ACTION]: {
@@ -78,6 +88,11 @@ export const paymentIntentMachine = setup({
 				PAYMENT_FAILED: {
 					target: PaymentIntentStatus.FAILED,
 					description: FAILED,
+				},
+				TRANSFER_FAILED: {
+					target: PaymentIntentStatus.REQUIRES_CONFIRMATION,
+					description:
+						"the payer's transfer attempt fails, so the payment intent can be confirmed again",
 				},
 			},
 		},
@@ -116,4 +131,7 @@ export type PaymentIntentEvent =
 	| { type: "UPDATE" }
 	| { type: "PAYMENT_SUCCEEDED" }
 	| { type: "PAYMENT_FAILED" }
-	| { type: "INITIATION_UNSENT" };
+	| { type: "INITIATION_UNSENT" }
+	| { type: "TRANSFER_INSTRUCTIONS_ISSUED" }
+	| { type: "TRANSFER_DROPPED" }
+	| { type: "TRANSFER_FAILED" };

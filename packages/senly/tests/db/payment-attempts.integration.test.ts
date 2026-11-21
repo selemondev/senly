@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import type { SchemaIR } from "@senly/schema/engine";
 import { generateSQL, generateTriggers } from "@senly/schema/engine";
 import type { RowDataPacket } from "mysql2/promise";
 import { createPool } from "mysql2/promise";
@@ -9,6 +10,7 @@ import { types as pgTypes } from "pg";
 import { uuidv7 } from "uuidv7";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { runWithTransaction } from "@/core/context";
 import { drizzleAdapter } from "@/core/db/adapters/drizzle-adapter/adapter";
 import { createInternalAdapter } from "@/core/db/adapters/internal-adapter";
 import { paymentAttemptRecord } from "@/core/db/adapters/internal/payment-attempts";
@@ -20,6 +22,7 @@ import {
 } from "@/core/db/runtime";
 import { toDrizzleIR } from "@/core/db/runtime/drizzle-ir";
 import { senlySchema } from "@/core/db/schema";
+import { movePaymentAttempt } from "@/core/payments/attempts/status";
 import type {
 	InternalAdapter,
 	PaymentAttemptInsert,
@@ -27,6 +30,12 @@ import type {
 import type { DBAdapter } from "@/core/types/db/adapter";
 import type { DbPaymentAttempt } from "@/core/types/db/schema/db";
 import type { SenlyOptions } from "@/core/types/init";
+import type { MigratedDatabase } from "@/test-support/migrated-database";
+import {
+	MIGRATED_ENGINES,
+	refusalOf,
+	startMigratedDatabase,
+} from "@/test-support/migrated-database";
 import type { MySQLHarness } from "@/test-support/mysql-harness";
 import {
 	createMySQLHarness,
@@ -107,12 +116,63 @@ const settledCodes = (results: PromiseSettledResult<unknown>[]) => ({
 	),
 });
 
-const internalAdapterFor = (runtime: DatabaseRuntime): InternalAdapter => {
-	// SAFETY: these tests call only payment attempt methods, which read no other option.
+type Stores = { adapter: DBAdapter; internalAdapter: InternalAdapter };
+
+const storesFor = (runtime: DatabaseRuntime): Stores => {
+	// SAFETY: these tests call only payment attempt methods and transactions, which read no other option.
 	const options = { version: "2026-08-27" } as unknown as SenlyOptions;
-	return createInternalAdapter(
-		drizzleAdapter(runtime)(options) as DBAdapter<SenlyOptions>,
+	const adapter = drizzleAdapter(runtime)(options) as DBAdapter<SenlyOptions>;
+	return { adapter, internalAdapter: createInternalAdapter(adapter) };
+};
+
+const internalAdapterFor = (runtime: DatabaseRuntime): InternalAdapter =>
+	storesFor(runtime).internalAdapter;
+
+const expectStaleMoveChangesNoRow = async (
+	stores: Stores,
+	createIntent: () => Promise<string>,
+) => {
+	const internal = stores.internalAdapter;
+	const stale = await internal.createPaymentAttempt(
+		attemptInsert(await createIntent()),
 	);
+	const sibling = await internal.createPaymentAttempt(
+		attemptInsert(await createIntent()),
+	);
+	const issued = await movePaymentAttempt(
+		stores,
+		stale,
+		{ type: "ISSUE" },
+		{
+			next_action: { type: "send_transfer" },
+		},
+	);
+	expect(issued.status).toBe("PENDING");
+
+	await expect(
+		runWithTransaction(stores.adapter, async () => {
+			await movePaymentAttempt(stores, sibling, { type: "ISSUE" });
+			await movePaymentAttempt(
+				stores,
+				stale,
+				{ type: "SEND_UNKNOWN" },
+				{ last_error: { code: "send_timeout" } },
+			);
+		}),
+	).rejects.toMatchObject({
+		errorCode: "INVALID_STATUS_TRANSITION",
+		statusCode: 409,
+	});
+
+	expect(await internal.findPaymentAttempt(stale.id)).toMatchObject({
+		status: "PENDING",
+		next_action: { type: "send_transfer" },
+		last_error: null,
+	});
+	expect(await internal.findPaymentAttempt(sibling.id)).toMatchObject({
+		status: "STARTED",
+		next_action: null,
+	});
 };
 
 const expectRoundTrips = async (
@@ -189,13 +249,15 @@ describe.skipIf(pgUnavailableReason() !== null)(
 	"payment_attempts on PostgreSQL 16",
 	() => {
 		let db: TestDatabase;
+		let stores: Stores;
 		let internal: InternalAdapter;
 
 		beforeAll(async () => {
-			db = await createTestDatabase();
-			internal = internalAdapterFor(
+			db = await createTestDatabase({ caseInvariants: false });
+			stores = storesFor(
 				await createPostgresRuntime(db.pool, { portableSchema: senlySchema }),
 			);
+			internal = stores.internalAdapter;
 		}, 240_000);
 
 		afterAll(async () => {
@@ -365,6 +427,10 @@ describe.skipIf(pgUnavailableReason() !== null)(
 				constraint: "payment_attempt_provider_reference_idx",
 			});
 		});
+
+		it("changes no row when an attempt moves from a status it already left", async () => {
+			await expectStaleMoveChangesNoRow(stores, createIntent);
+		});
 	},
 );
 
@@ -374,6 +440,7 @@ describe
 	"payment_attempts on %s",
 	(image) => {
 		let mysql: MySQLHarness;
+		let stores: Stores;
 		let internal: InternalAdapter;
 
 		beforeAll(async () => {
@@ -384,11 +451,12 @@ describe
 			await mysql.apply(
 				generateTriggers({ dialect: "mysql", schema: senlySchema }).sql,
 			);
-			internal = internalAdapterFor(
+			stores = storesFor(
 				await createMySqlRuntime(mysql.pool as unknown as MySqlPool, {
 					portableSchema: senlySchema,
 				}),
 			);
+			internal = stores.internalAdapter;
 		}, 300_000);
 
 		afterAll(async () => {
@@ -568,6 +636,126 @@ describe
 			).rejects.toMatchObject({
 				code: "ER_DUP_ENTRY",
 				sqlMessage: expect.stringContaining("payment_attempt_live_idx"),
+			});
+		});
+
+		it("changes no row when an attempt moves from a status it already left", async () => {
+			await expectStaleMoveChangesNoRow(stores, createIntent);
+		});
+	},
+);
+
+const FORMAT_CHECKS = [
+	"payment_attempt_currency_format_check",
+	"payment_attempt_asset_unit_format_check",
+];
+
+const schemaWithoutFormatChecks = (): SchemaIR => ({
+	...senlySchema,
+	tables: senlySchema.tables.map((table) => {
+		if (table.name !== "payment_attempts") return table;
+		const stripped = {
+			...table,
+			checks: table.checks.filter(
+				(check) => !FORMAT_CHECKS.includes(check.name),
+			),
+		};
+		if (table.ownership) {
+			stripped.ownership = {
+				...table.ownership,
+				checks: Object.fromEntries(
+					Object.entries(table.ownership.checks).filter(
+						([name]) => !FORMAT_CHECKS.includes(name),
+					),
+				),
+			};
+		}
+		return stripped;
+	}),
+});
+
+describe.skipIf(mysqlUnavailableReason() !== null).each(MIGRATED_ENGINES)(
+	"payment_attempts currency format on %s",
+	(engine) => {
+		let db: MigratedDatabase;
+		let upgradeSql: string[];
+
+		beforeAll(async () => {
+			db = await startMigratedDatabase(engine, schemaWithoutFormatChecks(), {
+				caseInvariants: false,
+			});
+			const upgrade = await db.plan();
+			upgradeSql = upgrade.statements
+				.filter((entry) => entry.kind !== "registry")
+				.map((entry) => entry.sql);
+			await db.apply(upgrade);
+		}, 300_000);
+
+		afterAll(async () => {
+			await db?.teardown();
+		}, 60_000);
+
+		const insertWithCurrency = async (currency: string) => {
+			const customerId = uuidv7();
+			const intentId = uuidv7();
+			await db.insert("customers", {
+				id: customerId,
+				first_name: "Amina",
+				email: `${customerId}@example.com`,
+			});
+			await db.insert("payment_intents", {
+				id: intentId,
+				customer_id: customerId,
+				amount: 150_000,
+				phone_number: "254708374149",
+			});
+			await db.insert(
+				"payment_attempts",
+				attemptRow(intentId, { currency, asset_unit: currency }),
+			);
+		};
+
+		const postgres = engine === "postgres:16";
+
+		it("adds both checks to an existing database, and a second migrate run plans nothing", async () => {
+			expect(upgradeSql).toEqual(
+				postgres
+					? [
+							'alter table "payment_attempts" add constraint "payment_attempt_currency_format_check" check ("currency" ~ \'^[A-Z]{3}$\');',
+							'alter table "payment_attempts" add constraint "payment_attempt_asset_unit_format_check" check ("asset_unit" ~ \'^[A-Z]{3}$\');',
+						]
+					: [
+							"alter table `payment_attempts` add constraint `payment_attempt_currency_format_check` check (regexp_like(`currency`, '^[A-Z]{3}(?!(?s:.))', 'c'));",
+							"alter table `payment_attempts` add constraint `payment_attempt_asset_unit_format_check` check (regexp_like(`asset_unit`, '^[A-Z]{3}(?!(?s:.))', 'c'));",
+						],
+			);
+			const second = await db.plan();
+			expect(second.refusals).toEqual([]);
+			expect(second.statements.map((entry) => entry.sql)).toEqual([]);
+		});
+
+		it.each(["KES", "USD"])("accepts %s", async (currency) => {
+			await expect(insertWithCurrency(currency)).resolves.toBeUndefined();
+		});
+
+		it.each(["kes", "", "KE", "K3S", "kES", "ÉUR"])(
+			"refuses %j in currency and asset_unit",
+			async (currency) => {
+				expect(await refusalOf(insertWithCurrency(currency))).toEqual({
+					kind: "check",
+					text: postgres
+						? "payment_attempt_asset_unit_format_check"
+						: "Check constraint 'payment_attempt_asset_unit_format_check' is violated.",
+				});
+			},
+		);
+
+		it("refuses a four-letter code", async () => {
+			expect(await refusalOf(insertWithCurrency("KESX"))).toEqual({
+				kind: "other",
+				text: postgres
+					? "value too long for type character varying(3)"
+					: "Data too long for column 'currency' at row 1",
 			});
 		});
 	},

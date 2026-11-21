@@ -214,17 +214,23 @@ export const drizzleAdapter = (
 			const primaryKeyOf = (
 				schemaModel: SchemaModel,
 				model: string,
-			): readonly [string, Column] => {
-				const entry = Object.entries(schemaModel).find(
+			): ReadonlyArray<readonly [string, Column]> => {
+				const entries = Object.entries(schemaModel).filter(
 					([, column]) => column?.primary,
 				);
-				if (!entry) {
+				if (entries.length === 0) {
 					throw new SenlyError(
 						`The model "${model}" has no primary key column to read the written row back.`,
 					);
 				}
-				return entry;
+				return entries;
 			};
+
+			const keyMatch = (
+				keys: ReadonlyArray<readonly [string, Column]>,
+				row: DrizzleRow,
+			): SQL | undefined =>
+				and(...keys.map(([field, column]) => eq(column, row[field])));
 
 			const updateReturning = async (
 				model: string,
@@ -241,23 +247,31 @@ export const drizzleAdapter = (
 						.execute();
 					return toPhysicalRow(schemaModel, res[0] ?? null);
 				}
-				const [keyField, keyColumn] = primaryKeyOf(schemaModel, model);
+				const keys = primaryKeyOf(schemaModel, model);
 				return runtime.transaction(async (tx) => {
-					const locked = await applyWhere(
+					const locked: DrizzleRow[] = await applyWhere(
 						tx.client.select().from(schemaModel),
 						clause,
 					).for("update");
-					const keys = locked.map((row) => row[keyField]);
-					if (keys.length === 0) return null;
+					const [first] = locked;
+					if (!first) return null;
+					const [onlyKey] = keys;
 					await tx.client
 						.update(schemaModel)
 						.set(values)
-						.where(inArray(keyColumn, keys))
+						.where(
+							keys.length === 1 && onlyKey
+								? inArray(
+										onlyKey[1],
+										locked.map((row) => row[onlyKey[0]]),
+									)
+								: or(...locked.map((row) => keyMatch(keys, row))),
+						)
 						.execute();
 					const res = await tx.client
 						.select()
 						.from(schemaModel)
-						.where(eq(keyColumn, keys[0]))
+						.where(keyMatch(keys, first))
 						.limit(1)
 						.execute();
 					return toPhysicalRow(schemaModel, res[0] ?? null);
@@ -356,17 +370,24 @@ export const drizzleAdapter = (
 							.execute();
 						return asModel(toPhysicalRow(schemaModel, res[0] ?? null));
 					}
-					const [keyField, keyColumn] = primaryKeyOf(schemaModel, model);
-					if (schemaValues[keyField] === undefined && keyColumn.defaultFn) {
-						schemaValues[keyField] = keyColumn.defaultFn();
+					const keys = primaryKeyOf(schemaModel, model);
+					for (const [field, column] of keys) {
+						if (schemaValues[field] === undefined && column.defaultFn) {
+							schemaValues[field] = column.defaultFn();
+						}
 					}
 					const header = resultHeader(
 						await db.insert(schemaModel).values(schemaValues).execute(),
 					);
+					const [onlyKey] = keys;
 					const res = await db
 						.select()
 						.from(schemaModel)
-						.where(eq(keyColumn, schemaValues[keyField] ?? header.insertId))
+						.where(
+							keys.length === 1 && onlyKey
+								? eq(onlyKey[1], schemaValues[onlyKey[0]] ?? header.insertId)
+								: keyMatch(keys, schemaValues),
+						)
 						.limit(1)
 						.execute();
 					return asModel(toPhysicalRow(schemaModel, res[0] ?? null));

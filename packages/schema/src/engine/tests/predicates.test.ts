@@ -59,6 +59,31 @@ describe("predicateTerms", () => {
 		);
 	});
 
+	it("reads a case-sensitive class-run regex back as the generated one on both engines", () => {
+		postgres(
+			"((currency)::text ~ '^[A-Z]{3}$'::text)",
+			`"currency" ~ '^[A-Z]{3}$'`,
+		);
+		mysql(
+			"regexp_like(`currency`,_utf8mb4\\'^[A-Z]{3}(?!(?s:.))\\',_utf8mb4\\'c\\')",
+			"regexp_like(`currency`, '^[A-Z]{3}(?!(?s:.))', 'c')",
+		);
+		expect(
+			samePredicate(
+				predicateTerms(
+					"mysql",
+					"regexp_like(`currency`,_utf8mb4\\'^[A-Z]{3}(?!(?s:.))\\',_utf8mb4\\'i\\')",
+					true,
+				),
+				predicateTerms(
+					"mysql",
+					"regexp_like(`currency`, '^[A-Z]{3}(?!(?s:.))', 'c')",
+					false,
+				),
+			),
+		).toBe(false);
+	});
+
 	it("ignores the order and nesting of AND terms", () => {
 		postgres(
 			"((a IS NULL) AND ((b IS NULL) AND (c IS NULL)))",

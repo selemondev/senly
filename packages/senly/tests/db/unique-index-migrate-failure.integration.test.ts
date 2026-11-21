@@ -3,7 +3,7 @@ import { buildSchema, diffSchema, introspect } from "@senly/schema/engine";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { SENLY_SCHEMA_VERSION } from "@/core/db/schema";
+import { SENLY_TABLES_VERSION } from "@/core/db/schema";
 import { resolveSenlyTablesAtVersion } from "@/core/schema-registry";
 import type { MySQLHarness } from "@/test-support/mysql-harness";
 import {
@@ -22,8 +22,8 @@ import { CliError } from "../../../cli/src/core/errors";
 type DialectName = "postgres" | "mysql";
 
 const schema = buildSchema({
-	schemaVersion: SENLY_SCHEMA_VERSION,
-	tables: resolveSenlyTablesAtVersion(SENLY_SCHEMA_VERSION).tables,
+	schemaVersion: SENLY_TABLES_VERSION,
+	tables: resolveSenlyTablesAtVersion(SENLY_TABLES_VERSION).tables,
 	plugins: [],
 });
 

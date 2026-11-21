@@ -125,6 +125,7 @@ describeRedis(
 			await expect(senly.$queues).rejects.toBe(startupError);
 
 			expect(closedQueues.sort()).toEqual([
+				"senly-callback-intake",
 				"senly-invoice-process",
 				"senly-payment-process",
 				"senly-subscription-process",

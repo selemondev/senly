@@ -11,6 +11,7 @@ import type { MigrationPlan } from "@/engine/diff/plan";
 import { generateSQL } from "@/engine/generators/sql";
 import { introspect } from "@/engine/introspect/index";
 import type { LiveSchema, QueryFn } from "@/engine/introspect/index";
+import type { SchemaInput } from "@/engine/ir";
 
 const quotes = (modes: string[] | null) =>
 	buildSchema({
@@ -23,13 +24,8 @@ const quotes = (modes: string[] | null) =>
 				},
 				(table) =>
 					modes === null
-						? {}
-						: {
-								modeCheck: check(
-									"quotes_mode_check",
-									inArray(table.mode, modes),
-								),
-							},
+						? []
+						: [check("quotes_mode_check", inArray(table.mode, modes))],
 			),
 		},
 	});
@@ -51,7 +47,7 @@ afterAll(async () => {
 	await db.close();
 });
 
-const plan = async (target: unknown): Promise<MigrationPlan> =>
+const plan = async (target: SchemaInput): Promise<MigrationPlan> =>
 	diffSchema({
 		schema: target,
 		live: await introspect({ dialect: "postgres", query }),
@@ -67,7 +63,7 @@ const apply = async (migration: MigrationPlan): Promise<void> => {
 	}
 };
 
-const create = async (target: unknown): Promise<void> => {
+const create = async (target: SchemaInput): Promise<void> => {
 	for (const statement of generateSQL({
 		dialect: "postgres",
 		schema: target,

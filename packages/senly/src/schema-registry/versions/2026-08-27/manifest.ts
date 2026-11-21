@@ -75,5 +75,8 @@ export default defineTableVersionManifest({
 		"limit_usage_changes",
 		"plugin_hook_deliveries",
 		"payment_attempts",
+		"payment_reservation_groups",
+		"payment_attempt_match_keys",
+		"payment_intent_progress",
 	],
 });

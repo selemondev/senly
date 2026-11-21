@@ -10,6 +10,7 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
 import { legacyThresholdEventKey } from "@/core/db/adapters/internal/usage-alerts";
 import { stripPrefix } from "@/core/db/utils";
+import type { UsageAlertResponse } from "@/core/schemas";
 import { DEFAULT_VERSION } from "@/core/utils/version";
 import type {
 	CustomerResponse,
@@ -56,20 +57,7 @@ type ErrorBody = {
 		};
 	};
 };
-type UsageAlert = {
-	id: string;
-	object: string;
-	customer_id: string;
-	meter_id: string | null;
-	subscription_item_id: string | null;
-	limit: number | null;
-	thresholds: { type: string; value: number }[];
-	channels: string[];
-	stop_at_limit: boolean;
-	metadata: Record<string, string>;
-	created_at: number;
-	updated_at: number;
-};
+type UsageAlert = UsageAlertResponse;
 type AlertList = { object: string; data: UsageAlert[]; has_more: boolean };
 type Subscription = { id: string; items: { id: string }[] };
 type MeterEvent = { id: string };

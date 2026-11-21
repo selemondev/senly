@@ -15,6 +15,7 @@ import {
 import { stripPrefix } from "@/core/db/utils";
 import { webhookEndpointCreateRequestSchema } from "@/core/schemas";
 import { tunnelEventsToken } from "@/core/security";
+import { INVOICE_PAID_DATA } from "@/test-support/event-data";
 import type { TestClockApp } from "@/test-support/test-clock-harness";
 import {
 	BASE_URL,
@@ -86,7 +87,7 @@ describe.skipIf(skip !== null)(
 		) => {
 			const event = await app.context.internalAdapter.createEvent({
 				type: EventsEnum.INVOICE_PAID,
-				data: {},
+				data: INVOICE_PAID_DATA,
 				object_type: "invoice",
 				object_id: `in_${crypto.randomUUID()}`,
 				api_version: "2026-08-27",

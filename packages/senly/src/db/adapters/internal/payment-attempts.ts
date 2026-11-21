@@ -1,7 +1,9 @@
-import { SenlyError } from "@senly/errors";
-
+import { runWithTransaction } from "@/core/context";
 import type { AdapterContext } from "@/core/db/adapters/internal/adapter-context";
-import { createTimestampPair } from "@/core/db/adapters/internal/adapter-shared";
+import {
+	createTimestampPair,
+	integerDecimal,
+} from "@/core/db/adapters/internal/adapter-shared";
 import { addPrefix } from "@/core/db/utils";
 import type {
 	InternalAdapter,
@@ -15,26 +17,22 @@ type PaymentAttemptsMethodKeys =
 	| "createPaymentAttempt"
 	| "findPaymentAttempt"
 	| "findPaymentAttemptByProviderReference"
-	| "listPaymentAttemptsForIntent";
+	| "listPaymentAttemptsForIntent"
+	| "lockPaymentAttemptsForIntent"
+	| "findLatestPaymentAttempts"
+	| "updatePaymentAttemptStatusIfCurrent";
+
+const byCreation = (a: PaymentAttemptRecord, b: PaymentAttemptRecord) =>
+	a.created_at.getTime() - b.created_at.getTime() ||
+	(a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
 type AssetAmountColumn =
 	| "asset_amount"
 	| "asset_offset"
 	| "asset_amount_received";
 
-const INTEGER_STRING = /^-?\d+$/;
-
-const assetAmount = (row: DbPaymentAttempt, column: AssetAmountColumn) => {
-	const value: unknown = row[column];
-	if (typeof value === "string" && INTEGER_STRING.test(value)) {
-		return BigInt(value);
-	}
-	const received =
-		typeof value === "string" ? "a non-integer string" : typeof value;
-	throw new SenlyError(
-		`payment_attempts.${column} arrived as ${received}; decimal(38, 0) columns must reach Senly as integer strings. Remove any custom pg NUMERIC type parser and the mysql2 \`decimalNumbers\` option.`,
-	);
-};
+const assetAmount = (row: DbPaymentAttempt, column: AssetAmountColumn) =>
+	integerDecimal("payment_attempts", column, row[column]);
 
 export const paymentAttemptRecord = (
 	row: DbPaymentAttempt,
@@ -86,20 +84,41 @@ export const paymentAttemptRecord = (
 export const createPaymentAttemptsMethods = (
 	ctx: AdapterContext,
 ): Pick<InternalAdapter, PaymentAttemptsMethodKeys> => {
-	const { create, findAll, findOne } = ctx;
+	const {
+		adapter,
+		create,
+		findAll,
+		findMany,
+		findOne,
+		internalAdapter,
+		update,
+	} = ctx;
 
 	return {
-		createPaymentAttempt: async (data) => {
+		createPaymentAttempt: async (data, options) => {
 			const { asset_amount, asset_offset, asset_amount_received, ...rest } =
 				data;
-			const row = await create("payment_attempts", {
-				...rest,
-				asset_amount: asset_amount.toString(),
-				asset_offset: asset_offset?.toString(),
-				asset_amount_received: asset_amount_received?.toString(),
-				...createTimestampPair(),
-			});
-			return paymentAttemptRecord(row);
+			return runWithTransaction(
+				adapter,
+				async () => {
+					const attempt = paymentAttemptRecord(
+						await create("payment_attempts", {
+							...rest,
+							asset_amount: asset_amount.toString(),
+							asset_offset: asset_offset?.toString(),
+							asset_amount_received: asset_amount_received?.toString(),
+							...createTimestampPair(),
+						}),
+					);
+					await internalAdapter.upsertPaymentIntentProgress(
+						attempt.payment_intent_id,
+						{ latest_attempt_id: attempt.id },
+						{ insertFirst: options?.firstForIntent === true },
+					);
+					return attempt;
+				},
+				{ requireTransaction: true },
+			);
 		},
 
 		findPaymentAttempt: async (attemptId) => {
@@ -124,7 +143,52 @@ export const createPaymentAttemptsMethods = (
 			const rows = await findAll("payment_attempts", [
 				{ field: "payment_intent_id", value: paymentIntentId },
 			]);
-			return rows.map(paymentAttemptRecord);
+			return rows.map(paymentAttemptRecord).sort(byCreation);
+		},
+
+		lockPaymentAttemptsForIntent: async (paymentIntentId) => {
+			const rows = await findAll(
+				"payment_attempts",
+				[{ field: "payment_intent_id", value: paymentIntentId }],
+				{ lock: "update" },
+			);
+			return rows.map(paymentAttemptRecord).sort(byCreation);
+		},
+
+		findLatestPaymentAttempts: async (paymentIntentIds) => {
+			const latest = new Map<string, PaymentAttemptRecord>();
+			if (paymentIntentIds.length === 0) return latest;
+			const progress = await findMany("payment_intent_progress", [
+				{ field: "payment_intent_id", value: paymentIntentIds, operator: "in" },
+			]);
+			const attemptIds = progress.flatMap((row) =>
+				row.latest_attempt_id === null ? [] : [row.latest_attempt_id],
+			);
+			if (attemptIds.length === 0) return latest;
+			const attempts = await findMany("payment_attempts", [
+				{ field: "id", value: attemptIds, operator: "in" },
+			]);
+			for (const row of attempts) {
+				const attempt = paymentAttemptRecord(row);
+				latest.set(attempt.payment_intent_id, attempt);
+			}
+			return latest;
+		},
+
+		updatePaymentAttemptStatusIfCurrent: async (
+			attemptId,
+			currentStatuses,
+			data,
+		) => {
+			const row = await update(
+				"payment_attempts",
+				[
+					{ field: "id", value: attemptId },
+					{ field: "status", value: currentStatuses, operator: "in" },
+				],
+				data,
+			);
+			return row ? paymentAttemptRecord(row) : null;
 		},
 	};
 };

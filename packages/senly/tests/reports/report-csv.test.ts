@@ -113,7 +113,7 @@ describe("reportCsv", () => {
 	});
 
 	it("writes the same number text as the JSON report for a rate", () => {
-		const row = {
+		const row: Record<string, number> = {
 			...Object.fromEntries(REPORT_CSV_COLUMNS.churn.map((name) => [name, 0])),
 			customer_churn_rate: 0.125,
 			net_mrr_churn_rate: -0.05,

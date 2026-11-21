@@ -1,9 +1,7 @@
 import { describe, expect, test } from "vitest";
 
-import {
-	priceInvoiceLines,
-	type InvoicePricingLine,
-} from "@/core/db/adapters/internal/invoice-pricing";
+import type { InvoicePricingLine } from "@/core/db/adapters/internal/adapter-types";
+import { priceInvoiceLines } from "@/core/db/adapters/internal/invoice-pricing";
 import { calculateDiscountAmount } from "@/core/discounts/stack";
 import type { LineTaxCalculator } from "@/core/ledger/tax-allocation";
 

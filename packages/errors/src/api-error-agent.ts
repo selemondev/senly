@@ -266,6 +266,16 @@ export const API_ERROR_GUIDANCE: Readonly<Record<string, ErrorGuidance>> = {
 		"When context.missing is adapter_transactions, remove transaction: false from the database option in createSenly; when it is async_local_storage, run the server on Node.js 24 or later. Then restart the server.",
 		"Do not retry; report the request_id to the app's engineers.",
 	),
+	SCHEMA_VERSION_MISMATCH: waitThen(
+		"Run senly migrate with this build, or deploy the build whose schema version matches the database, then send the request again.",
+		30,
+		"send the same request again with the same Idempotency-Key.",
+	),
+	SCHEMA_MIGRATING: waitThen(
+		"Let senly migrate finish, or run it again if it stopped, then send the request again.",
+		30,
+		"send the same request again with the same Idempotency-Key.",
+	),
 	INTERNAL_SERVER_ERROR: refusal(
 		"Find the request_id in the server log and fix the error recorded there.",
 		"Do not repeat the request; report its request_id to the app's engineers.",

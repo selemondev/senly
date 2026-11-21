@@ -43,11 +43,14 @@ import { limitUsageChangeSchema } from "./limit-usage-changes";
 import { limitUsageCounterSchema } from "./limit-usage-counters";
 import { meterUsageRollupSchema } from "./meter-usage-rollups";
 import { meterSchema } from "./meters";
+import { paymentAttemptMatchKeySchema } from "./payment-attempt-match-keys";
 import { paymentAttemptSchema } from "./payment-attempts";
+import { paymentIntentProgressSchema } from "./payment-intent-progress";
 import { paymentIntentSchema } from "./payment-intents";
 import { paymentLinkSchema } from "./payment-links";
 import { paymentMethodSchema } from "./payment-methods";
 import { paymentReceiptSchema } from "./payment-receipts";
+import { paymentReservationGroupSchema } from "./payment-reservation-groups";
 import { payoutSchema } from "./payouts";
 import { pluginHookDeliverySchema } from "./plugin-hook-deliveries";
 import { priceTierSchema } from "./price-tiers";
@@ -116,10 +119,13 @@ export { limitUsageChangeSchema } from "./limit-usage-changes";
 export { limitUsageCounterSchema } from "./limit-usage-counters";
 export { meterSchema } from "./meters";
 export { meterUsageRollupSchema } from "./meter-usage-rollups";
+export { paymentAttemptMatchKeySchema } from "./payment-attempt-match-keys";
 export { paymentAttemptSchema } from "./payment-attempts";
+export { paymentIntentProgressSchema } from "./payment-intent-progress";
 export { paymentIntentSchema } from "./payment-intents";
 export { paymentMethodSchema } from "./payment-methods";
 export { paymentReceiptSchema } from "./payment-receipts";
+export { paymentReservationGroupSchema } from "./payment-reservation-groups";
 export { payoutSchema } from "./payouts";
 export { pluginHookDeliverySchema } from "./plugin-hook-deliveries";
 export { priceTierSchema } from "./price-tiers";
@@ -176,6 +182,9 @@ export const tables_2026_08_27 = {
 	sessionEventSchema: sessionEventSchema,
 	paymentIntentSchema: paymentIntentSchema,
 	paymentAttemptSchema: paymentAttemptSchema,
+	paymentReservationGroupSchema: paymentReservationGroupSchema,
+	paymentAttemptMatchKeySchema: paymentAttemptMatchKeySchema,
+	paymentIntentProgressSchema: paymentIntentProgressSchema,
 	transactionSchema: transactionSchema,
 	paymentReceiptSchema: paymentReceiptSchema,
 	providerEventRecordSchema: providerEventRecordSchema,

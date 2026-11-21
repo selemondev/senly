@@ -478,8 +478,8 @@ describe.skipIf(unavailable !== null)(
 			await accepted(scenario, 30);
 			await thresholdJobsDone(scenario);
 
-			expect(scenario.thresholdAnswer.status).toBe(400);
-			expect(scenario.thresholdAnswer.json.error.code).toBe(
+			expect(scenario.thresholdAnswer?.status).toBe(400);
+			expect(scenario.thresholdAnswer?.json.error.code).toBe(
 				"BILLING_THRESHOLDS_NOT_SUPPORTED",
 			);
 			expect(await thresholdInvoices(scenario)).toHaveLength(0);
@@ -526,7 +526,7 @@ describe.skipIf(unavailable !== null)(
 				const early = await thresholdInvoices(scenario);
 				expect(early.map((invoice) => invoice.total)).toEqual([600]);
 			},
-			240_000,
+			{ timeout: 240_000 },
 		);
 
 		it("a PAST_DUE subscription that crosses the threshold gets one threshold invoice of KES 50,000 and one prompt, an UNPAID one gets one DRAFT invoice and no prompt", async () => {
@@ -655,7 +655,7 @@ describe.skipIf(unavailable !== null)(
 						),
 					).toBe(0);
 				},
-				120_000,
+				{ timeout: 120_000 },
 			);
 
 			it.for(["VOLUME", "MIN"] as const)(
@@ -708,7 +708,7 @@ describe.skipIf(unavailable !== null)(
 						),
 					).toBe(0);
 				},
-				120_000,
+				{ timeout: 120_000 },
 			);
 		});
 	},

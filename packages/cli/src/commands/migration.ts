@@ -26,6 +26,7 @@ import type { Prompts } from "../core/prompt";
 import { plain } from "../core/redact";
 import { cli, quote } from "../core/runner";
 import type { Warning } from "../framework/command";
+import { type MigratingRun, withMigratingRow } from "../migrations/state";
 import { type Database, openDatabase, type SqlDialect } from "./database";
 import { withMigrationLock } from "./migration-lock";
 
@@ -36,6 +37,15 @@ export interface MigrationInput {
 	dataLoss: "hold" | "include";
 	rename?: string | undefined;
 	effectsDigest?: string | undefined;
+	beforeDiff?: (context: BeforeDiff) => Promise<void>;
+	migrating?: MigratingRun | undefined;
+}
+
+export interface BeforeDiff {
+	query: QueryFn;
+	dialect: SqlDialect;
+	loaded: LoadedConfig;
+	rerun: string;
 }
 
 export interface TableRename {
@@ -363,6 +373,12 @@ export const withMigrationPlan = async <T>(
 	}
 
 	const plan = async (query: QueryFn): Promise<T> => {
+		await input.beforeDiff?.({
+			query,
+			dialect: database.dialect,
+			loaded,
+			rerun: rerun(),
+		});
 		const reading = output.spinner();
 		reading.start("Reading the database…");
 		const live = await introspect({
@@ -479,7 +495,15 @@ export const withMigrationPlan = async <T>(
 			return await database.withConnection((query) => {
 				connected = true;
 				return withMigrationLock(database.dialect, query, rerun(), () =>
-					plan(query),
+					input.migrating
+						? withMigratingRow(
+								database.dialect,
+								query,
+								input.migrating,
+								rerun(),
+								() => plan(query),
+							)
+						: plan(query),
 				);
 			});
 		} catch (error) {

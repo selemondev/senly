@@ -37,7 +37,7 @@ import type {
 	DbInvoiceLineItem,
 	DbPrice,
 } from "@/core/types/db/schema/db";
-import type { SenlyOptions } from "@/core/types/init";
+import type { DarajaOptions, SenlyOptions } from "@/core/types/init";
 
 export type InternalAdapterOptions = {
 	invoiceNumberPrefix?: string;
@@ -47,6 +47,7 @@ export type InternalAdapterOptions = {
 	calculateLineTax?: LineTaxCalculator | undefined;
 	licenseKeySecret?: string | undefined;
 	discountStacking?: DiscountStackingConfig | undefined;
+	stk?: DarajaOptions | undefined;
 };
 
 export const createBaseHelpers = (

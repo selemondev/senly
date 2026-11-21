@@ -11,6 +11,7 @@ import {
 	runWithEndpointContext,
 	runWithRequestState,
 } from "../context";
+import { notServingError } from "../context/serving-gate";
 import type { PaymentContext, RequestStateWeakMap } from "../types/context";
 import { isAPIErrorWithHeaders } from "../utils/is-api-error";
 
@@ -68,7 +69,10 @@ type UserInputContext = Partial<
 
 export const toPaymentEndpoints = <E extends EndpointTree>(
 	endpoints: E,
-	ctx: PaymentContext | Promise<PaymentContext>,
+	ctx:
+		| PaymentContext
+		| Promise<PaymentContext>
+		| (() => Promise<PaymentContext>),
 ): WrappedPaymentEndpoints<E> => {
 	const api = {} as WrappedPaymentEndpoints<E>;
 
@@ -87,7 +91,13 @@ export const toPaymentEndpoints = <E extends EndpointTree>(
 			context?: UserInputContext,
 		) => {
 			const run = async () => {
-				const paymentContext = await ctx;
+				const paymentContext = await (typeof ctx === "function" ? ctx() : ctx);
+				const serving = paymentContext.serving;
+				if (serving && serving.status !== "ready") {
+					throw notServingError(
+						serving.status === "intake" ? "intake" : serving.reason,
+					);
+				}
 
 				const internalContext: InternalContext = {
 					...context,

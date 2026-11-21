@@ -3,7 +3,6 @@ import { createHash } from "node:crypto";
 
 import { ApiError, createProviderError } from "@senly/errors";
 import { PaymentProviders } from "@senly/shared";
-import { ENV, isDevelopment } from "@senly/std-env";
 
 import {
 	C2B_CONFIRMATION_PATH,
@@ -11,6 +10,10 @@ import {
 	PAYMENT_INTENT_CALLBACK_PATH,
 } from "@/core/providers/daraja/callback-paths";
 import { darajaSettings } from "@/core/providers/daraja/settings";
+import {
+	isDevelopmentEnvironment,
+	providerEnvironment,
+} from "@/core/providers/load";
 
 export const DARAJA_CALLBACK_IPS: ReadonlySet<string> = new Set([
 	"196.201.214.200",
@@ -117,16 +120,9 @@ const resolveDarajaPathUrl = (
 		return explicitUrl;
 	}
 
-	if (baseUrl) {
-		const normalizedBaseUrl = baseUrl.endsWith("/") ? baseUrl : `${baseUrl}/`;
-		return new URL(path, normalizedBaseUrl).toString();
-	}
-
-	if (ENV.SENLY_URL) {
-		const normalizedBaseUrl = ENV.SENLY_URL.endsWith("/")
-			? ENV.SENLY_URL
-			: `${ENV.SENLY_URL}/`;
-		return new URL(path, normalizedBaseUrl).toString();
+	const base = baseUrl || providerEnvironment().SENLY_URL;
+	if (base) {
+		return new URL(path, base.endsWith("/") ? base : `${base}/`).toString();
 	}
 
 	throw new Error(
@@ -135,7 +131,7 @@ const resolveDarajaPathUrl = (
 };
 
 export const resolvePublicBaseUrl = (baseUrl?: string, tunnelURL?: string) => {
-	if (!isDevelopment() || !tunnelURL) {
+	if (!isDevelopmentEnvironment(providerEnvironment()) || !tunnelURL) {
 		return baseUrl;
 	}
 
@@ -144,7 +140,7 @@ export const resolvePublicBaseUrl = (baseUrl?: string, tunnelURL?: string) => {
 };
 
 export const resolveCallbackUrl = (baseUrl?: string, tunnelURL?: string) => {
-	if (isDevelopment() && !tunnelURL) {
+	if (isDevelopmentEnvironment(providerEnvironment()) && !tunnelURL) {
 		throw new Error(
 			"Unable to resolve Daraja callback URL: the development tunnel is not connected. Check the tunnel status at GET /tunnel/status.",
 		);

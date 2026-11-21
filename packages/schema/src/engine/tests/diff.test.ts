@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { column } from "@/builder/column";
-import { foreignKey, index, unique } from "@/builder/constraints";
+import { check, foreignKey, index, unique } from "@/builder/constraints";
 import { defineTable } from "@/builder/table";
 import { buildSchema } from "@/engine/compiler";
 import { diffSchema, RenameError } from "@/engine/diff/plan";
@@ -1343,6 +1343,67 @@ describe("diffSchema", () => {
 				expect(ddl(plan)).toEqual([]);
 				expect(plan.refusals).toEqual([
 					expect.objectContaining({ table: "subscriptions", column: "status" }),
+				]);
+			});
+		});
+
+		describe("class-run pattern checks", () => {
+			const codes = buildSchema({
+				tables: {
+					codes: defineTable(
+						"codes",
+						{
+							id: column.id(),
+							code: column.string("code", { length: 8 }).notNull(),
+						},
+						(table) => [
+							check("codes_format", table.code.matches("^[A-Z]{2}[0-9]{1,3}$")),
+						],
+					),
+				},
+			});
+			const codesIR = codes.tables[0]!;
+			const live = (clause: string): LiveTable => {
+				const objects = catalogObjects("mysql", codesIR);
+				return {
+					...bare("codes", [col("id", "bigint"), col("code", "varchar(8)")]),
+					indexes: [{ name: "PRIMARY", columns: ["id"], unique: true }],
+					triggers: objects.triggers,
+					constraints: objects.constraints.map((entry) =>
+						entry.name === "codes_format"
+							? { ...entry, definition: clause }
+							: entry,
+					),
+				};
+			};
+
+			it("reads MySQL's catalog spelling of the end-of-text lookahead back as the generated check", () => {
+				const plan = diffSchema({
+					schema: codes,
+					live: mysql(
+						live(
+							"regexp_like(`code`,_utf8mb4\\'^[A-Z]{2}[0-9]{1,3}(?!(?s:.))\\',_utf8mb4\\'c\\')",
+						),
+					),
+					dialect: "mysql",
+				});
+				expect(plan.refusals).toEqual([]);
+				expect(ddl(plan)).toEqual([]);
+			});
+
+			it("replaces a check whose class run changed", () => {
+				const plan = diffSchema({
+					schema: codes,
+					live: mysql(
+						live(
+							"regexp_like(`code`,_utf8mb4\\'^[A-Z]{3}[0-9]{1,3}(?!(?s:.))\\',_utf8mb4\\'c\\')",
+						),
+					),
+					dialect: "mysql",
+				});
+				expect(ddl(plan).map((entry) => entry.sql)).toEqual([
+					"alter table `codes` drop check `codes_format`;",
+					"alter table `codes` add constraint `codes_format` check (regexp_like(`code`, '^[A-Z]{2}[0-9]{1,3}(?!(?s:.))', 'c'));",
 				]);
 			});
 		});

@@ -134,6 +134,7 @@ import type {
 } from "@/core/types/context";
 import type { DBAdapter } from "@/core/types/db/adapter";
 import type {
+	CallbackIntakeJobData,
 	EmailJobData,
 	InternalQueues,
 	InvoiceJobData,
@@ -180,6 +181,7 @@ import {
 	requeueWebhookDelivery,
 	webhookDeliveryJobData,
 } from "../queues/jobs";
+import { replayCallbackIntake } from "./callback-intake";
 import { sendEmailOnce } from "./email-send-guard";
 import { reportLedgerConservation } from "./ledger-conservation-log";
 import {
@@ -261,6 +263,7 @@ export interface WorkerInstances {
 	subscription: Worker;
 	email?: Worker;
 	testClock?: Worker;
+	callbackIntake: Worker;
 }
 const SCHEDULED_CHECK_BATCH_LIMIT = 100;
 
@@ -1959,6 +1962,11 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 			);
 		}
 	});
+	const callbackIntakeWorker = new BullWorker<CallbackIntakeJobData>(
+		getQueueName("QUEUE_CALLBACK_INTAKE", prefix),
+		traceJob(tracing, "callback_intake", replayCallbackIntake(deps.context)),
+		workerOpts(connection, "callbackIntake"),
+	);
 	for (const [name, worker] of Object.entries({
 		webhook: webhookWorker,
 		payment: paymentWorker,
@@ -1966,6 +1974,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 		subscription: subscriptionWorker,
 		...(emailWorker ? { email: emailWorker } : {}),
 		...(testClockWorker ? { testClock: testClockWorker } : {}),
+		callbackIntake: callbackIntakeWorker,
 	})) {
 		worker.on("failed", (job, err) => {
 			if (isWebhookDeliveryFailureLogged(err)) return;
@@ -2011,6 +2020,7 @@ export const createWorkers = (deps: WorkerDependencies): WorkerInstances => {
 		subscription: subscriptionWorker,
 		...(emailWorker ? { email: emailWorker } : {}),
 		...(testClockWorker ? { testClock: testClockWorker } : {}),
+		callbackIntake: callbackIntakeWorker,
 	};
 };
 
@@ -2024,6 +2034,7 @@ export const shutdownWorkers = async (
 		workers.subscription,
 		...(workers.email ? [workers.email] : []),
 		...(workers.testClock ? [workers.testClock] : []),
+		workers.callbackIntake,
 	];
 
 	await Promise.allSettled(all.map((w) => w.close()));

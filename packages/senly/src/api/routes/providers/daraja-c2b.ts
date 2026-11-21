@@ -12,7 +12,6 @@ import {
 	Transaction,
 	TransactionStatus,
 } from "@senly/shared";
-import { isDevelopment } from "@senly/std-env";
 import * as z from "zod";
 
 import { commonHeaders } from "@/core/api/constant";
@@ -86,7 +85,7 @@ import {
 	recordRepeatedDelivery,
 	redactCallbackBody,
 } from "@/core/providers/daraja/callback-log";
-import { assertAllowedDarajaCallbackSource } from "@/core/providers/daraja/callback-source";
+import { assertDarajaCallbackIp } from "@/core/providers/daraja/callback-source";
 import { c2bCallbackSchema } from "@/core/providers/daraja/contracts";
 import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
 import {
@@ -122,6 +121,10 @@ import {
 	isDarajaPullConfigured,
 	isDarajaTransactionStatusConfigured,
 } from "@/core/providers/daraja/utils";
+import {
+	isDevelopmentEnvironment,
+	providerEnvironment,
+} from "@/core/providers/load";
 import {
 	enqueueC2BConfirmationVerification,
 	enqueueC2BTransactionStatusVerification,
@@ -291,23 +294,6 @@ const c2bTransactionCreatedEventKey = (providerTransactionId: string) =>
 		EventsEnum.TRANSACTION_CREATED,
 		`${PaymentProviders.DARAJA}:${providerTransactionId}`,
 	);
-
-const assertDarajaCallbackIp = (
-	context: Parameters<typeof assertAllowedDarajaCallbackSource>[0],
-	clientIp: string | null,
-): string => {
-	if (!clientIp) {
-		throw new ApiError(
-			"Could not determine the callback source IP. Set trustedIpHeaders in createSenly to the header the proxy or tunnel writes the client IP to, or set trustSocketAddress when the server is reached without a proxy and passes its connection to billing.handler. See https://senly.dev/docs/mpesa-callbacks#proxy-only-access",
-			"DARAJA_CALLBACK_SOURCE_IP_MISSING",
-			403,
-		);
-	}
-
-	assertAllowedDarajaCallbackSource(context, clientIp);
-
-	return clientIp;
-};
 
 type C2BProcessResult = Awaited<ReturnType<typeof processC2BConfirmation>>;
 
@@ -1112,6 +1098,16 @@ const resolveC2BPaymentPhoneNumber = async (
 	);
 };
 
+export const c2bConfirmationVerification = (
+	simulated: boolean,
+): "pull" | "transaction_status" | "none" => {
+	if (simulated) return "none";
+	if (isDarajaPullConfigured()) return "pull";
+	return isDevelopmentEnvironment(providerEnvironment())
+		? "none"
+		: "transaction_status";
+};
+
 export const settleC2BConfirmationBody = async (
 	ctx: GenericEndpointContext,
 	body: C2BCallbackBody,
@@ -1678,14 +1674,12 @@ export const receiveDarajaC2BConfirmation = () =>
 					}),
 				});
 
-				const simulated = Boolean(
-					ctx.request && isSimulatorRequest(ctx.request),
+				const verification = c2bConfirmationVerification(
+					Boolean(ctx.request && isSimulatorRequest(ctx.request)),
 				);
-				const verifyWithPull = !simulated && isDarajaPullConfigured();
-				const verifyWithTransactionStatus =
-					!simulated && !verifyWithPull && !isDevelopment();
+				const verifyWithPull = verification === "pull";
 				const result = await processC2BConfirmation(ctx.context, ctx.body, {
-					holdForVerification: verifyWithPull || verifyWithTransactionStatus,
+					holdForVerification: verification !== "none",
 				});
 				providerLog.set({
 					provider: {

@@ -8,6 +8,7 @@ import type {
 	TableIR,
 	UniqueIR,
 } from "@/engine/ir";
+import { parsePortableRegexClassPattern } from "@/engine/patterns";
 import { quoteIdentifier } from "@/engine/validators/identifiers";
 
 export type SqlValue = string | number | boolean | null | { raw: string };
@@ -158,6 +159,7 @@ const violatingMatchesWitness = (
 	column: ColumnIR,
 	pattern: string,
 ): SqlValue | undefined => {
+	if (parsePortableRegexClassPattern(pattern)) return "!";
 	if (!pattern.startsWith("^")) return undefined;
 	// Escaped letters and digits introduce classes or backreferences, so only escaped punctuation is literal.
 	let literal = "";

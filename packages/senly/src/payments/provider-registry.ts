@@ -231,6 +231,7 @@ const paymentMethodInactiveError = (
 
 export class ProviderRegistry {
 	private readonly providers = new Map<ProviderId, PaymentProvider>();
+	private readonly testClockProviders = new Map<ProviderId, PaymentProvider>();
 	private readonly adapters = new Map<string, PaymentProviderAdapter>();
 	private readonly served: Served[] = [];
 
@@ -242,14 +243,19 @@ export class ProviderRegistry {
 		return this;
 	}
 
+	registerTestClock(provider: PaymentProvider): this {
+		this.testClockProviders.set(provider.id, provider);
+		return this;
+	}
+
 	registerAdapter(adapter: PaymentProviderAdapter): this {
 		this.admit(servedByAdapter(adapter));
 		this.adapters.set(adapter.id, adapter);
 		return this;
 	}
 
-	has(id: ProviderId): boolean {
-		return this.providers.has(id);
+	has(id: ProviderId, testClockId: string | null = null): boolean {
+		return this.find(id, testClockId) !== undefined;
 	}
 
 	list(): readonly PaymentProvider[] {
@@ -262,14 +268,18 @@ export class ProviderRegistry {
 		return adapter;
 	}
 
-	resolve(id: ProviderId): PaymentProvider {
-		const provider = this.providers.get(id);
+	resolve(id: ProviderId, testClockId: string | null = null): PaymentProvider {
+		const provider = this.find(id, testClockId);
 		if (!provider) throw this.refusal(id, "operator");
 		return provider;
 	}
 
-	assertActive(id: ProviderId, audience: RefusalAudience = "buyer"): void {
-		if (!this.providers.has(id)) throw this.refusal(id, audience);
+	assertActive(
+		id: ProviderId,
+		audience: RefusalAudience = "buyer",
+		testClockId: string | null = null,
+	): void {
+		if (!this.has(id, testClockId)) throw this.refusal(id, audience);
 	}
 
 	capabilities(id: ProviderId): readonly ProviderCapability[] {
@@ -279,8 +289,9 @@ export class ProviderRegistry {
 	assertSupports(
 		id: ProviderId,
 		capability: ProviderCapability,
+		testClockId: string | null = null,
 	): PaymentProvider {
-		const provider = this.resolve(id);
+		const provider = this.resolve(id, testClockId);
 		if (!provider.supports(capability)) {
 			throw new ApiError(
 				`Provider ${id} does not support ${capability}`,
@@ -289,6 +300,16 @@ export class ProviderRegistry {
 			);
 		}
 		return provider;
+	}
+
+	private find(
+		id: ProviderId,
+		testClockId: string | null,
+	): PaymentProvider | undefined {
+		return (
+			this.providers.get(id) ??
+			(testClockId ? this.testClockProviders.get(id) : undefined)
+		);
 	}
 
 	refusal(id: string, audience: RefusalAudience = "buyer"): ApiError {

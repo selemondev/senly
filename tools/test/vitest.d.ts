@@ -104,6 +104,7 @@ declare module "bun:test" {
 		};
 		objectContaining<T = unknown>(expected: Partial<T>): AsymmetricMatcher;
 		toSatisfy<T>(predicate: (value: T) => boolean): AsymmetricMatcher;
+		getState(): { currentTestName: string | undefined };
 	}
 
 	interface Test<T extends ReadonlyArray<unknown>> {

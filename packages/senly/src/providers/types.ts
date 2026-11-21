@@ -102,7 +102,7 @@ export type Reason =
 			package: string;
 			install: { npm: string; pnpm: string; yarn: string; bun: string };
 	  }
-	| { kind: "package_load_failed"; package: string; message: string }
+	| { kind: "package_load_failed"; package: string; errorClass: string }
 	| { kind: "test_network_on_live_instance" }
 	| { kind: "instance_mode_changed"; stored: InstanceMode }
 	| { kind: "receiving_account_changed" };

@@ -41,9 +41,13 @@ const PURPOSES = {
 		salt: INSTANCE_KEY_SALT,
 		info: "senly:license-key-lookup",
 	},
+	"callback-intake": {
+		salt: INSTANCE_KEY_SALT,
+		info: "senly:callback-intake:aes-256-gcm",
+	},
 } as const satisfies Record<string, { salt: string; info: string }>;
 
-type InstanceKeyPurpose = keyof typeof PURPOSES;
+export type InstanceKeyPurpose = keyof typeof PURPOSES;
 
 export const deriveInstanceKey = (
 	instanceSecret: string,

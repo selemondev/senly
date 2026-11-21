@@ -18,6 +18,7 @@ import { settleFailedWebhookDeliveryJob } from "@/core/queue/workers/worker.conf
 import { webhookEndpointCreateRequestSchema } from "@/core/schemas";
 import type { WebhookJobData } from "@/core/types/queues.interface";
 import { DEFAULT_VERSION } from "@/core/utils/version";
+import { INVOICE_PAID_DATA } from "@/test-support/event-data";
 import type { TestDatabase } from "@/test-support/pg-harness";
 import {
 	createTestDatabase,
@@ -52,7 +53,7 @@ describe.skipIf(skip !== null)("webhook delivery statuses (Postgres)", () => {
 		);
 		const event = await database.internalAdapter.createEvent({
 			type: EventsEnum.INVOICE_PAID,
-			data: {},
+			data: INVOICE_PAID_DATA,
 			object_type: "invoice",
 			object_id: `in_${randomUUID()}`,
 			api_version: DEFAULT_VERSION,
