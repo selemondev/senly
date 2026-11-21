@@ -7,6 +7,14 @@ import {
 	vi,
 	setDefaultTimeout,
 } from "vitest";
+import * as z from "zod";
+
+const recordedUpdate = z.looseObject({
+	provider_metadata: z
+		.looseObject({ initiation_outcome: z.string().optional() })
+		.optional(),
+	last_error: z.looseObject({ code: z.string().optional() }).nullish(),
+});
 
 const stalledOAuthFetch = (requests: string[]) =>
 	vi.fn((input: string | URL | Request, init?: RequestInit) => {
@@ -81,7 +89,7 @@ describe("a token stall under the real Daraja breaker", () => {
 		const darajaClient = client.createDarajaClient({
 			baseURL: "https://acme.test/api/billing",
 		});
-		const updates: Array<Record<string, unknown>> = [];
+		const updates: Array<z.infer<typeof recordedUpdate>> = [];
 		const intent = {
 			id: "pi_1",
 			status: "PROCESSING",
@@ -96,7 +104,7 @@ describe("a token stall under the real Daraja breaker", () => {
 				_id: string,
 				data: Record<string, unknown>,
 			) => {
-				updates.push(data);
+				updates.push(recordedUpdate.parse(data));
 				Object.assign(intent, data);
 			},
 		});
@@ -132,12 +140,8 @@ describe("a token stall under the real Daraja breaker", () => {
 		expect(oauthRequests.length).toBeGreaterThan(0);
 		expect(cause).toMatchObject({ errorCode: "[TOKEN_FETCH_FAILURE]" });
 		for (const update of updates) {
-			expect(update.provider_metadata).not.toMatchObject({
-				initiation_outcome: "unknown",
-			});
-			expect(update.last_error).not.toMatchObject({
-				code: "provider_outcome_unknown",
-			});
+			expect(update.provider_metadata?.initiation_outcome).not.toBe("unknown");
+			expect(update.last_error?.code).not.toBe("provider_outcome_unknown");
 		}
 	});
 
@@ -158,7 +162,7 @@ describe("a token stall under the real Daraja breaker", () => {
 		const paymentRegistry = new registry.ProviderRegistry().register(
 			provider.createDarajaProvider(darajaClient),
 		);
-		const refundUpdates: Array<Record<string, unknown>> = [];
+		const refundUpdates: Array<z.infer<typeof recordedUpdate>> = [];
 		const refund = {
 			id: "ref_1",
 			status: "PROCESSING",
@@ -179,7 +183,7 @@ describe("a token stall under the real Daraja breaker", () => {
 			findRefundsByPaymentIntent: async () => [],
 			sumReversedShillingsByPaymentIntent: async () => 0,
 			updateRefund: async (_id: string, data: Record<string, unknown>) => {
-				refundUpdates.push(data);
+				refundUpdates.push(recordedUpdate.parse(data));
 				Object.assign(refund, data);
 				return structuredClone(refund);
 			},
@@ -210,12 +214,8 @@ describe("a token stall under the real Daraja breaker", () => {
 
 		expect(cause).toMatchObject({ errorCode: "[TOKEN_FETCH_FAILURE]" });
 		for (const update of refundUpdates) {
-			expect(update.provider_metadata).not.toMatchObject({
-				initiation_outcome: "unknown",
-			});
-			expect(update.last_error).not.toMatchObject({
-				code: "reversal_outcome_unknown",
-			});
+			expect(update.provider_metadata?.initiation_outcome).not.toBe("unknown");
+			expect(update.last_error?.code).not.toBe("reversal_outcome_unknown");
 		}
 		expect(refundUpdates.length).toBeGreaterThan(0);
 	});
