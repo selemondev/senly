@@ -5029,7 +5029,9 @@ const autoChargeInvoice = async (
 			throw delayedError();
 		}
 	}
-	if (!context.paymentRegistry.has(PaymentProviders.DARAJA)) {
+	if (
+		!context.paymentRegistry.has(PaymentProviders.DARAJA, invoice.test_clock_id)
+	) {
 		const refusal = context.paymentRegistry.refusal(
 			PaymentProviders.DARAJA,
 			"operator",

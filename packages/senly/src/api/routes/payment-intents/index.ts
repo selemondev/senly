@@ -1763,7 +1763,11 @@ export const confirmPaymentIntent = (rateLimiter: RateLimiters) =>
 						amount: existing.amount,
 					});
 				}
-				ctx.context.paymentRegistry.assertActive(existing.provider, "operator");
+				ctx.context.paymentRegistry.assertActive(
+					existing.provider,
+					"operator",
+					existing.test_clock_id,
+				);
 
 				const idempotency = await claimIdempotencyRecord(ctx.context, {
 					scope: idempotencyScope,

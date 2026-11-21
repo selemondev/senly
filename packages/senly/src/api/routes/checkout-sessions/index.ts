@@ -1431,7 +1431,13 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 					}
 
 					if (!subscriptionMode) refuseAmountNotWholeShillings(amount);
-					ctx.context.paymentRegistry.assertActive(PaymentProviders.DARAJA);
+					const assertDarajaActive = () =>
+						ctx.context.paymentRegistry.assertActive(
+							PaymentProviders.DARAJA,
+							"buyer",
+							session.test_clock_id,
+						);
+					if (!subscriptionMode || amount > 0) assertDarajaActive();
 
 					const pendingResponse = () =>
 						ctx.json(
@@ -1487,13 +1493,27 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 									internalAdapter,
 									{
 										requireTransaction: true,
-										execute: () =>
-											startCheckoutSubscription(
+										execute: async () => {
+											const start = await startCheckoutSubscription(
 												ctx.context.adapter,
 												internalAdapter,
 												session,
 												{ phoneNumber, writer },
-											),
+											);
+											if (
+												!ctx.context.paymentRegistry.has(
+													PaymentProviders.DARAJA,
+													session.test_clock_id,
+												) &&
+												(await findCheckoutSubscriptionInvoiceDue(
+													internalAdapter,
+													start.subscription.id,
+												))
+											) {
+												assertDarajaActive();
+											}
+											return start;
+										},
 										event: () => null,
 									},
 								);
@@ -1559,6 +1579,7 @@ export const payCheckoutSessionByPublicToken = (rateLimiter: RateLimiters) =>
 											};
 										}
 										refuseAmountNotWholeShillings(invoice.amount_due);
+										assertDarajaActive();
 										const paymentIntent =
 											await internalAdapter.createPaymentIntent({
 												amount: invoice.amount_due,

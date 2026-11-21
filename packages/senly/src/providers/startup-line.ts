@@ -14,7 +14,7 @@ const reasonText = (reason: Reason): string => {
 		case "missing_package":
 			return `missing_package ${reason.package} (install with one of: ${reason.install.npm} | ${reason.install.pnpm} | ${reason.install.yarn} | ${reason.install.bun})`;
 		case "package_load_failed":
-			return `package_load_failed ${reason.package}: ${reason.message}`;
+			return `package_load_failed ${reason.package} (${reason.errorClass})`;
 		case "test_network_on_live_instance":
 			return "test_network_on_live_instance";
 		case "instance_mode_changed":

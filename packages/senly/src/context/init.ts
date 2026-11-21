@@ -29,7 +29,7 @@ import {
 	createSimulatedDarajaClient,
 	deliverToSenly,
 } from "../providers/daraja/simulator";
-import { loadProviders } from "../providers/load";
+import { installProviderEnvironment, loadProviders } from "../providers/load";
 import { logProvidersStartupLine } from "../providers/startup-line";
 import type { EnvSnapshot } from "../providers/types";
 import { loadBullmq } from "../queue/bullmq";
@@ -107,6 +107,9 @@ const startSenly = async <Options extends SenlyOptions>(
 		Object.freeze(mpesaOptions(providerEnvironment)),
 	);
 	running.own(async () => uninstallDarajaSettings());
+	const uninstallProviderEnvironment =
+		installProviderEnvironment(providerEnvironment);
+	running.own(async () => uninstallProviderEnvironment());
 	await loadBullmq();
 	await options.storage?.preload?.();
 	resetRedis();
@@ -223,6 +226,8 @@ const startSenly = async <Options extends SenlyOptions>(
 			);
 	if (mpesaActive) {
 		ctx.paymentRegistry.register(createDarajaProvider(darajaClient));
+	} else if (options.testClocks === true) {
+		ctx.paymentRegistry.registerTestClock(createDarajaProvider(darajaClient));
 	}
 	const deliverSimulated = deliverToSenly(runtimeCtx);
 	const darajaClientFor = (testClockId: string | null) => {

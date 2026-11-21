@@ -202,9 +202,10 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			]);
 		});
 
-		it("refuses with the operator PAYMENT_METHOD_INACTIVE while M-PESA is inactive and leaves the proration intent unconfirmed", async () => {
+		it("refuses with the operator PAYMENT_METHOD_INACTIVE while M-PESA is inactive, keeps the proration intent unconfirmed with last_error payment_method_inactive and sends nothing to Daraja", async () => {
 			const subscription = await seedProrationInvoice();
 			const added = vi.fn();
+			const fetchSpy = vi.spyOn(globalThis, "fetch");
 			const noop = () => {};
 			// SAFETY: the auto-charge reads only these context fields and calls only payment.add.
 			const context = {
@@ -238,8 +239,16 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				audience: "operator",
 			});
 			expect(added).not.toHaveBeenCalled();
+			expect(fetchSpy).not.toHaveBeenCalled();
+			fetchSpy.mockRestore();
 			expect(await prorationIntents(subscription.id)).toMatchObject([
-				{ status: PaymentIntentStatus.REQUIRES_CONFIRMATION },
+				{
+					status: PaymentIntentStatus.REQUIRES_CONFIRMATION,
+					last_error: {
+						type: "invalid_request_error",
+						code: "payment_method_inactive",
+					},
+				},
 			]);
 		});
 

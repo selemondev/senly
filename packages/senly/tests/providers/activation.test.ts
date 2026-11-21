@@ -396,7 +396,7 @@ describe("provider loader", () => {
 		});
 	});
 
-	it("reports package_load_failed when the package throws while loading", async () => {
+	it("reports a package load failure by package name and error class, never the message", async () => {
 		const report = await loadProviders({
 			catalog: [
 				coinEntry([
@@ -405,7 +405,7 @@ describe("provider loader", () => {
 						range: "^1.0.0",
 						purpose: "Coin payments",
 						load: async () => {
-							throw new Error("coin-lib needs Node 22");
+							throw new TypeError("coin-lib read key sk_live_51Hx");
 						},
 					},
 				]),
@@ -414,14 +414,22 @@ describe("provider loader", () => {
 			baseURL: null,
 			storedMode: null,
 		});
+		const line = providersStartupLine(report, {
+			production: true,
+			studio: false,
+		}).message;
 
 		expect(report.providers[0]?.networks[0]?.reasons).toEqual([
 			{
 				kind: "package_load_failed",
 				package: "coin-lib",
-				message: "coin-lib needs Node 22",
+				errorClass: "TypeError",
 			},
 		]);
+		expect(line).toBe(
+			"Payment providers: Coin inactive: package_load_failed coin-lib (TypeError).",
+		);
+		expect(JSON.stringify(report)).not.toContain("sk_live_51Hx");
 	});
 
 	it("never loads the package of a provider without complete variables", async () => {
@@ -484,17 +492,19 @@ describe("provider loader", () => {
 		}
 	});
 
-	it("ignores package results inherited from a polluted Object.prototype", () => {
+	it("gives the same report for plain peers with a polluted Object.prototype", () => {
+		const clean = run(COLLECT, { peers: {} });
 		const prototype = Object.prototype as Record<string, unknown>;
 		prototype.mpesa = {
 			kind: "package_load_failed",
 			package: "polluted",
-			message: "polluted",
+			errorClass: "Error",
 		};
 		try {
-			const network = run(COLLECT, { peers: {} }).providers[0]?.networks[0];
+			const polluted = run(COLLECT, { peers: {} });
 
-			expect(network?.state).toBe("active");
+			expect(polluted.providers[0]?.networks[0]?.state).toBe("active");
+			expect(polluted).toEqual(clean);
 		} finally {
 			delete prototype.mpesa;
 		}
