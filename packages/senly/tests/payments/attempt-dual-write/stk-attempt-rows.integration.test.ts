@@ -76,6 +76,18 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			return id;
 		};
 
+		test("an STK attempt row expires 5 minutes and stops being watched 24 hours after its creation", async () => {
+			const id = await promptedIntent("ws_CO_WINDOW_1");
+			const [row] = await h.attemptsOf(id);
+
+			expect({
+				expiresAfterMs:
+					(row?.expires_at?.getTime() ?? 0) - (row?.created_at.getTime() ?? 0),
+				watchAfterMs:
+					(row?.watch_until?.getTime() ?? 0) - (row?.created_at.getTime() ?? 0),
+			}).toEqual({ expiresAfterMs: 300_000, watchAfterMs: 86_400_000 });
+		});
+
 		test("each STK confirm writes one attempt row whose initiation key and prompt match provider_metadata", async () => {
 			const id = await h.createIntent(PHONE);
 

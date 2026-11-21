@@ -5,6 +5,7 @@ import {
 	integerDecimal,
 } from "@/core/db/adapters/internal/adapter-shared";
 import { addPrefix } from "@/core/db/utils";
+import { attemptWindowAt } from "@/core/payments/attempts/windows";
 import type {
 	InternalAdapter,
 	PaymentAttemptFlow,
@@ -98,16 +99,20 @@ export const createPaymentAttemptsMethods = (
 		createPaymentAttempt: async (data, options) => {
 			const { asset_amount, asset_offset, asset_amount_received, ...rest } =
 				data;
+			const stamps = createTimestampPair();
 			return runWithTransaction(
 				adapter,
 				async () => {
 					const attempt = paymentAttemptRecord(
 						await create("payment_attempts", {
 							...rest,
+							...(options?.window
+								? attemptWindowAt(stamps.created_at, options.window)
+								: {}),
 							asset_amount: asset_amount.toString(),
 							asset_offset: asset_offset?.toString(),
 							asset_amount_received: asset_amount_received?.toString(),
-							...createTimestampPair(),
+							...stamps,
 						}),
 					);
 					await internalAdapter.upsertPaymentIntentProgress(

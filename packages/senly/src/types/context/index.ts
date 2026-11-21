@@ -67,6 +67,7 @@ import type { LimitUsageMethods } from "@/core/db/adapters/internal/limit-usage"
 import type { AsyncLocalStorage } from "@/core/hooks";
 import type { PartialPaymentsSetting } from "@/core/invoices/partial-payments";
 import type { MeterRollupRebuild } from "@/core/metering/rollups";
+import type { AttemptWindowMs } from "@/core/payments/attempts/windows";
 import type { ResolvedSenlyPlugin } from "@/core/plugins/runtime";
 import type {
 	SenlyEndpointRegistry,
@@ -2271,7 +2272,7 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 	): Promise<PaymentReceiptRecord | null>;
 	createPaymentAttempt(
 		data: PaymentAttemptInsert,
-		options?: { firstForIntent?: boolean },
+		options?: { firstForIntent?: boolean; window?: AttemptWindowMs },
 	): Promise<PaymentAttemptRecord>;
 	findPaymentAttempt(attempt_id: string): Promise<PaymentAttemptRecord | null>;
 	findPaymentAttemptByProviderReference(
