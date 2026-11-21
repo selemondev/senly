@@ -7,7 +7,15 @@ import {
 	PaymentProviders,
 	RefundStatus,
 } from "@senly/shared";
-import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
+import {
+	afterAll,
+	beforeAll,
+	describe,
+	expect,
+	test,
+	vi,
+	setDefaultTimeout,
+} from "vitest";
 
 import {
 	createProviderCircuitBreakers,
@@ -45,8 +53,8 @@ import { createTestRedis } from "@/test-support/redis-harness";
 
 describe.skipIf(integrationUnavailableReason() !== null)(
 	"Daraja jobs refused by an open breaker (real PostgreSQL + BullMQ)",
-	{ timeout: 60_000 },
 	() => {
+		setDefaultTimeout(60_000);
 		let kit: TestDatabase;
 		let redis: TestRedis;
 		let queues: InternalQueues;

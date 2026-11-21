@@ -1,3 +1,4 @@
+import { createHash, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -18,6 +19,7 @@ import type { SenlyOptions } from "@/core/types/init";
 import { isDockerAvailable, startTestContainer } from "./docker-container";
 
 const POSTGRES_IMAGE = "postgres:16-alpine";
+const SHARED_SERVER_ENV = "SENLY_TEST_POSTGRES_URL";
 const READY_TIMEOUT_MS = 60_000;
 const READY_POLL_MS = 500;
 
@@ -64,10 +66,29 @@ const waitForReady = async (connectionString: string): Promise<void> => {
 	);
 };
 
-export const integrationUnavailableReason = (): string | null =>
-	isDockerAvailable() ? null : "Docker is not available";
+interface ProvisionedDatabase {
+	connectionString: string;
+	release: () => Promise<void>;
+}
 
-export const createTestDatabase = async (): Promise<TestDatabase> => {
+const schemaStatements = (): string[] => [
+	readFileSync(SCHEMA_SQL_PATH, "utf8"),
+	generateTriggers({ dialect: "postgres", schema: senlySchema }).sql.join("\n"),
+];
+
+const applySchema = async (
+	connectionString: string,
+	statements: readonly string[],
+): Promise<void> => {
+	const pool = new Pool({ connectionString, max: 1 });
+	try {
+		for (const statement of statements) await pool.query(statement);
+	} finally {
+		await pool.end();
+	}
+};
+
+const startContainerDatabase = async (): Promise<ProvisionedDatabase> => {
 	if (!isDockerAvailable()) {
 		throw new Error("Docker is not available; cannot start a test database.");
 	}
@@ -80,13 +101,100 @@ export const createTestDatabase = async (): Promise<TestDatabase> => {
 		containerPort: 5432,
 		env: { POSTGRES_PASSWORD: password, POSTGRES_DB: database },
 	});
-
 	const connectionString = `postgres://postgres:${password}@${container.host}:${container.port}/${database}`;
-	const removeContainer = container.remove;
 
 	try {
 		await waitForReady(connectionString);
+		await applySchema(connectionString, schemaStatements());
+	} catch (error) {
+		container.remove();
+		throw error;
+	}
+	return { connectionString, release: async () => container.remove() };
+};
 
+const databaseUrl = (serverUrl: string, database: string): string => {
+	const url = new URL(serverUrl);
+	url.pathname = `/${database}`;
+	return url.toString();
+};
+
+const ensureSchemaTemplate = async (
+	admin: Pool,
+	serverUrl: string,
+): Promise<string> => {
+	const statements = schemaStatements();
+	const digest = createHash("sha256")
+		.update(statements.join("\n"))
+		.digest("hex")
+		.slice(0, 16);
+	const template = `senly_template_${digest}`;
+	const client = await admin.connect();
+	try {
+		await client.query("select pg_advisory_lock(hashtext($1))", [template]);
+		const existing = await client.query(
+			"select 1 from pg_database where datname = $1",
+			[template],
+		);
+		if (existing.rowCount === 0) {
+			const building = `${template}_${randomBytes(4).toString("hex")}`;
+			await client.query(`create database "${building}"`);
+			try {
+				await applySchema(databaseUrl(serverUrl, building), statements);
+				await client.query(
+					`alter database "${building}" rename to "${template}"`,
+				);
+			} catch (error) {
+				await client
+					.query(`drop database if exists "${building}" with (force)`)
+					.catch(() => {});
+				throw error;
+			}
+		}
+	} finally {
+		await client
+			.query("select pg_advisory_unlock(hashtext($1))", [template])
+			.catch(() => {});
+		client.release();
+	}
+	return template;
+};
+
+const createSharedServerDatabase = async (
+	serverUrl: string,
+): Promise<ProvisionedDatabase> => {
+	const admin = new Pool({ connectionString: serverUrl, max: 2 });
+	try {
+		const template = await ensureSchemaTemplate(admin, serverUrl);
+		const database = `senly_test_${process.pid}_${randomBytes(4).toString("hex")}`;
+		await admin.query(`create database "${database}" template "${template}"`);
+		return {
+			connectionString: databaseUrl(serverUrl, database),
+			release: async () => {
+				await admin
+					.query(`drop database if exists "${database}" with (force)`)
+					.catch(() => {});
+				await admin.end().catch(() => {});
+			},
+		};
+	} catch (error) {
+		await admin.end().catch(() => {});
+		throw error;
+	}
+};
+
+export const integrationUnavailableReason = (): string | null =>
+	process.env[SHARED_SERVER_ENV] || isDockerAvailable()
+		? null
+		: "Docker is not available";
+
+export const createTestDatabase = async (): Promise<TestDatabase> => {
+	const sharedServerUrl = process.env[SHARED_SERVER_ENV];
+	const { connectionString, release } = sharedServerUrl
+		? await createSharedServerDatabase(sharedServerUrl)
+		: await startContainerDatabase();
+
+	try {
 		const pool = new Pool({
 			connectionString,
 			max: 10,
@@ -100,14 +208,6 @@ export const createTestDatabase = async (): Promise<TestDatabase> => {
 							)) as typeof pgTypes.getTypeParser,
 			},
 		});
-		const schemaSql = readFileSync(SCHEMA_SQL_PATH, "utf8");
-		await pool.query(schemaSql);
-		const guardsSql = generateTriggers({
-			dialect: "postgres",
-			schema: senlySchema,
-		}).sql.join("\n");
-		await pool.query(guardsSql);
-
 		const db = drizzle(pool, { schema });
 		const adapterFactory = drizzleAdapter(db, {
 			provider: "pg",
@@ -202,7 +302,7 @@ export const createTestDatabase = async (): Promise<TestDatabase> => {
 				stockPools.map((created) => created.end().catch(() => {})),
 			);
 			await pool.end().catch(() => {});
-			removeContainer();
+			await release();
 		};
 
 		return {
@@ -216,7 +316,7 @@ export const createTestDatabase = async (): Promise<TestDatabase> => {
 			teardown,
 		};
 	} catch (error) {
-		removeContainer();
+		await release();
 		throw error;
 	}
 };

@@ -1125,7 +1125,7 @@ describe.skipIf(skip !== null)(
 						settled,
 						kit.pool
 							.query<{ waiting: string }>(
-								"select count(*) as waiting from pg_stat_activity where wait_event_type = 'Lock'",
+								"select count(*) as waiting from pg_stat_activity where wait_event_type = 'Lock' and datname = current_database()",
 							)
 							.then((result) => Number(result.rows[0]!.waiting) > 0),
 					]);

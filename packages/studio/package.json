@@ -46,7 +46,7 @@
     "dev:ui": "vite ui",
     "build:ui": "vite build ui",
     "check-types": "tsc --noEmit --emitDeclarationOnly false --project tsconfig.json && tsc --noEmit --project tsconfig.tests.json && tsc --noEmit --project ui/tsconfig.json",
-    "test": "vitest run --config ../../vitest.config.ts tests",
+    "test": "bun --cwd=../.. test --parallel ./packages/studio/tests",
     "test:e2e": "e2e run",
     "pack:dry-run": "bun pm pack --dry-run",
     "prepack": "bun run --cwd reference build && bun run build"
@@ -92,7 +92,6 @@
     "recharts": "^3.10.1",
     "typescript": "7.0.2",
     "vite": "^8.3.4",
-    "vitest": "^5.1.0",
     "wrangler": "^4.158.0"
   },
   "engines": {

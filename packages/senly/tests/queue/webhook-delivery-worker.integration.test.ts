@@ -10,6 +10,7 @@ import {
 	describe,
 	expect,
 	test,
+	setDefaultTimeout,
 } from "vitest";
 
 import { createProviderCircuitBreakers } from "@/core/circuit-breaker";
@@ -35,8 +36,8 @@ const skip = integrationUnavailableReason();
 
 describe.skipIf(skip !== null)(
 	"webhook delivery worker statuses (real BullMQ + Postgres)",
-	{ timeout: 60_000 },
 	() => {
+		setDefaultTimeout(60_000);
 		let database: TestDatabase;
 		let redis: TestRedis;
 		let queues: InternalQueues;

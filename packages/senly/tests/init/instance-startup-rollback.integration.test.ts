@@ -10,6 +10,7 @@ import {
 	expect,
 	it,
 	vi,
+	setDefaultTimeout,
 } from "vitest";
 
 import { createSenly } from "@/core/init";
@@ -53,8 +54,8 @@ const emptyAdapterFactory = () => ({
 
 describeRedis(
 	"a Senly instance whose startup fails after it registered",
-	{ timeout: 30_000 },
 	() => {
+		setDefaultTimeout(30_000);
 		let redis: TestRedis;
 		let client: Redis;
 

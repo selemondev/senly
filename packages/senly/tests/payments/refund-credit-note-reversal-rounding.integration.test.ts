@@ -17,6 +17,7 @@ import {
 	expect,
 	test,
 	vi,
+	setDefaultTimeout,
 } from "vitest";
 
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
@@ -66,8 +67,8 @@ const call = async (operation: () => Promise<unknown>) => {
 
 describe.skipIf(skip !== null)(
 	"refund after a balance credit note (real PostgreSQL)",
-	{ timeout: 120_000 },
 	() => {
+		setDefaultTimeout(120_000);
 		let kit: TestDatabase;
 		let context: PaymentContext;
 

@@ -1,6 +1,14 @@
 // Runs introspect + diffSchema against a real MySQL, whose catalog spellings fakes can only guess at.
 // Skips with a stated reason without docker, like the other oracle suites.
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import {
+	afterAll,
+	beforeAll,
+	beforeEach,
+	describe,
+	expect,
+	it,
+	setDefaultTimeout,
+} from "vitest";
 
 import { column } from "@/builder/column";
 import {
@@ -167,8 +175,8 @@ const upToDate = {
 
 describe.skipIf(skip !== undefined)(
 	"introspect + diffSchema against MySQL",
-	{ timeout: 60_000 },
 	() => {
+		setDefaultTimeout(60_000);
 		it("applies the plan to an empty database, then reports up to date", async () => {
 			const first = await plan();
 			expect(first.refusals).toEqual([]);

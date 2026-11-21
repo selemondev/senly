@@ -16,6 +16,7 @@ import {
 	expect,
 	test,
 	vi,
+	setDefaultTimeout,
 } from "vitest";
 
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
@@ -61,8 +62,8 @@ const expectApiError = async (operation: () => Promise<unknown>) => {
 
 describe.skipIf(skip !== null)(
 	"refunds without Daraja initiator credentials (real PostgreSQL)",
-	{ timeout: 60_000 },
 	() => {
+		setDefaultTimeout(60_000);
 		let kit: TestDatabase;
 		let context: PaymentContext;
 		const enqueuedJobs: Array<{ name: string; data: unknown }> = [];

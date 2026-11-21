@@ -9,7 +9,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "test:e2e": "e2e run",
-    "lint": "oxlint ."
+    "lint": "oxlint .",
+    "check-types": "tsc --noEmit --project tsconfig.json"
   },
   "dependencies": {
     "@senly/ui": "workspace:*",

@@ -15,6 +15,7 @@ import {
 	expect,
 	test,
 	vi,
+	setDefaultTimeout,
 } from "vitest";
 
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
@@ -78,8 +79,8 @@ const settle = async (operation: () => Promise<Response>): Promise<Outcome> => {
 
 describe.skipIf(skip !== null)(
 	"process and cancel of one pending refund sent together (real PostgreSQL)",
-	{ timeout: 180_000 },
 	() => {
+		setDefaultTimeout(180_000);
 		let kit: TestDatabase;
 		let context: PaymentContext;
 		const jobs: QueuedJob[] = [];

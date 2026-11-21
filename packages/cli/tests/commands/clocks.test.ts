@@ -132,7 +132,7 @@ describe("clocks group", () => {
 		expect(flag.stdout).toBe(word.stdout);
 	});
 
-	it.each([
+	it.each<string[]>([
 		["create"],
 		["list"],
 		["inspect"],

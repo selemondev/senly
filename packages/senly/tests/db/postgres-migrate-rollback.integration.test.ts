@@ -48,7 +48,7 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			await pg.pool.query("create database senly_rollback");
 			client = new Client({
 				connectionString: pg.connectionString.replace(
-					/\/senly_test$/,
+					/\/[^/]+$/,
 					"/senly_rollback",
 				),
 			});

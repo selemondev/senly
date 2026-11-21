@@ -747,7 +747,7 @@ describe.skipIf(skip !== null)("draft invoices (real PostgreSQL)", () => {
 			await vi.waitFor(
 				async () => {
 					const { rows } = await kit.pool.query<{ waiting: number }>(
-						"select count(*)::int as waiting from pg_locks where not granted",
+						"select count(*)::int as waiting from pg_locks l join pg_database d on d.oid = l.database where not l.granted and d.datname = current_database()",
 					);
 					expect(rows[0]?.waiting).toBeGreaterThan(0);
 				},

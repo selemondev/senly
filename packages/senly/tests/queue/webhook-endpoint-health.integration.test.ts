@@ -12,6 +12,7 @@ import {
 	expect,
 	test,
 	vi,
+	setDefaultTimeout,
 } from "vitest";
 
 import { createProviderCircuitBreakers } from "@/core/circuit-breaker";
@@ -38,8 +39,8 @@ const HOUR_MS = 60 * 60_000;
 
 describe.skipIf(skip !== null)(
 	"webhook endpoint health (real BullMQ + Postgres)",
-	{ timeout: 60_000 },
 	() => {
+		setDefaultTimeout(60_000);
 		let database: TestDatabase;
 		let redis: TestRedis;
 		let queues: InternalQueues;

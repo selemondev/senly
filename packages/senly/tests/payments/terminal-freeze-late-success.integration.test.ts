@@ -14,6 +14,7 @@ import {
 	describe,
 	expect,
 	test,
+	setDefaultTimeout,
 } from "vitest";
 
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
@@ -49,8 +50,8 @@ const rateLimiters = {
 
 describe.skipIf(skip !== null)(
 	"late M-PESA results on a database migrated with the terminal-freeze trigger (real PostgreSQL)",
-	{ timeout: 60_000 },
 	() => {
+		setDefaultTimeout(60_000);
 		let kit: TestDatabase;
 		let redis: TestRedis;
 		let queues: InternalQueues;

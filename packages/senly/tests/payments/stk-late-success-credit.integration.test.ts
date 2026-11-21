@@ -9,6 +9,7 @@ import {
 	expect,
 	test,
 	vi,
+	setDefaultTimeout,
 } from "vitest";
 
 import { recoverPulledC2BTransaction } from "@/core/api/routes/providers/daraja-c2b";
@@ -34,8 +35,8 @@ const PHONE = "254712345678";
 
 describe.skipIf(skip !== null)(
 	"a late STK success whose receipt number is already recorded (real PostgreSQL)",
-	{ timeout: 60_000 },
 	() => {
+		setDefaultTimeout(60_000);
 		let kit: TestDatabase;
 		let context: PaymentContext;
 

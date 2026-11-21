@@ -6,7 +6,15 @@ import {
 	Product,
 	SubscriptionStatus,
 } from "@senly/shared";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import {
+	afterAll,
+	beforeAll,
+	beforeEach,
+	describe,
+	expect,
+	it,
+	setDefaultTimeout,
+} from "vitest";
 
 import { stripPrefix } from "@/core/db/utils";
 import {
@@ -28,8 +36,8 @@ type Cadence = { interval: "DAY" | "WEEK" | "MONTH" | "YEAR"; count?: number };
 
 describe.skipIf(skip !== null)(
 	"MRR and churn reports over real subscription invoices (real PostgreSQL)",
-	{ timeout: 120_000 },
 	() => {
+		setDefaultTimeout(120_000);
 		let kit: TestDatabase;
 
 		beforeAll(async () => {

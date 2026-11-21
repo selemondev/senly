@@ -10,6 +10,7 @@ import {
 	describe,
 	expect,
 	test,
+	setDefaultTimeout,
 } from "vitest";
 
 import { createPaymentMiddleware } from "@/core/api/middlewares/middleware";
@@ -50,8 +51,8 @@ const rateLimiters = {
 
 describe.skipIf(skip !== null)(
 	"webhook delivery replay (real BullMQ + Postgres)",
-	{ timeout: 60_000 },
 	() => {
+		setDefaultTimeout(60_000);
 		let database: TestDatabase;
 		let redis: TestRedis;
 		let queues: InternalQueues;

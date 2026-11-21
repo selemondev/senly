@@ -46,7 +46,7 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 			await pg.pool.query("create database senly_duplicates");
 			pgClient = new Client({
 				connectionString: pg.connectionString.replace(
-					/\/senly_test$/,
+					/\/[^/]+$/,
 					"/senly_duplicates",
 				),
 			});

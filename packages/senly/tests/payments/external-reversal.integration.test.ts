@@ -15,6 +15,7 @@ import {
 	describe,
 	expect,
 	test,
+	setDefaultTimeout,
 } from "vitest";
 
 import { stripPrefix } from "@/core/db/utils";
@@ -32,8 +33,8 @@ const writer = { apiVersion: "2026-08-27", requestId: "external-reversal" };
 
 describe.skipIf(skip !== null)(
 	"recordExternalReversal (real PostgreSQL)",
-	{ timeout: 60_000 },
 	() => {
+		setDefaultTimeout(60_000);
 		let kit: TestDatabase;
 
 		beforeAll(async () => {

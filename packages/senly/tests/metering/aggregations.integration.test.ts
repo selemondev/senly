@@ -85,7 +85,7 @@ describe.skipIf(skip !== null)(
 
 		const meterWith = async (
 			aggregation: UsageAggregation,
-			values: unknown[],
+			values: readonly unknown[],
 			property = "value",
 		) => {
 			const meter = await seeds.seedMeter(aggregation, property);

@@ -6,6 +6,7 @@ import {
 	describe,
 	expect,
 	test,
+	setDefaultTimeout,
 } from "vitest";
 
 import { stripPrefix } from "@/core/db/utils";
@@ -50,8 +51,8 @@ const stkSuccess = (checkoutRequestId: string, phone = 254712345678) => ({
 
 describe.skipIf(skip !== null)(
 	"a successful STK callback for a prompt Senly never recorded (real PostgreSQL)",
-	{ timeout: 120_000 },
 	() => {
+		setDefaultTimeout(120_000);
 		let kit: TestDatabase;
 		let customerId: string;
 		const queued: Array<{ type: string; data: Record<string, unknown> }> = [];

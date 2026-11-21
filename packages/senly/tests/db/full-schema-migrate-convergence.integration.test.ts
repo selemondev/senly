@@ -38,7 +38,7 @@ describe.skipIf((pgUnavailableReason() ?? mysqlUnavailableReason()) !== null)(
 			await pg.pool.query("create database senly_empty");
 			emptyPg = new Pool({
 				connectionString: pg.connectionString.replace(
-					/\/senly_test$/,
+					/\/[^/]+$/,
 					"/senly_empty",
 				),
 			});

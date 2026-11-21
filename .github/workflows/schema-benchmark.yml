@@ -41,7 +41,7 @@ jobs:
 
       - name: Type-check benchmark tools
         working-directory: packages/schema
-        run: bun run typecheck
+        run: bun run check-types
 
       - name: Run scaling benchmark
         working-directory: packages/schema

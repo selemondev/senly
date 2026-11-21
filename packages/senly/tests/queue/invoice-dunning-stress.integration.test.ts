@@ -8,6 +8,7 @@ import {
 	expect,
 	test,
 	vi,
+	setDefaultTimeout,
 } from "vitest";
 
 import { stripPrefix } from "@/core/db/utils";
@@ -45,8 +46,8 @@ const seededRandom = (seed: number) => {
 
 describe.skipIf(skip !== null)(
 	"invoice dunning sweep under volume (real PostgreSQL)",
-	{ timeout: 60_000 },
 	() => {
+		setDefaultTimeout(60_000);
 		let kit: TestDatabase;
 		let context: PaymentContext;
 		let reminders: SentReminder[];

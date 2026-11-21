@@ -1,14 +1,18 @@
 name: CI
 
 on:
+  pull_request:
+    branches: [dev, main]
+  push:
+    branches: [dev, main]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   HUSKY: "0"
@@ -33,9 +37,9 @@ jobs:
         run: bun run lint
 
       - name: Check formatting
-        run: bun run format:check
+        run: bun run fmt:check
 
-  typecheck:
+  check:
     name: Type-check
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -48,17 +52,11 @@ jobs:
       - name: Set up workspace
         uses: ./.github/actions/setup
 
-      - name: Type-check root
-        run: bun run typecheck
+      - name: Type-check packages, root files and tests
+        run: bun run check
 
-      - name: Type-check packages
-        run: bun run check-types
-
-      - name: Type-check tests
-        run: bun run typecheck:test
-
-  build:
-    name: Build
+  build-packages:
+    name: Build packages
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -71,19 +69,134 @@ jobs:
         uses: ./.github/actions/setup
 
       - name: Build packages
-        run: bun run build
+        run: bunx turbo build --filter='./packages/*'
 
-      - name: Typecheck published declarations
-        run: bun run typecheck:dist
+      - name: Upload package builds
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packages-dist
+          path: |
+            packages/**/dist/
+            !packages/**/node_modules/**
+          if-no-files-found: error
+          retention-days: 1
+
+  build:
+    name: Build docs and published types
+    needs: build-packages
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up workspace
+        uses: ./.github/actions/setup
+
+      - name: Download package builds
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packages-dist
+          path: packages
+
+      - name: Build Studio demo
+        run: bunx turbo build --only --filter=@senly/studio-demo
+
+      - name: Build docs
+        run: bunx turbo build --only --filter=@senly/docs
+
+      - name: Type-check published declarations
+        run: bun run check:dist
 
   test:
     name: Test (${{ matrix.shard }}/4)
+    needs: build-packages
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
         shard: [1, 2, 3, 4]
+    env:
+      SENLY_TEST_POSTGRES_URL: postgres://postgres:senly@127.0.0.1:5432/postgres
+      SENLY_TEST_MYSQL_URL_8_0: mysql://root:senly@127.0.0.1:3380
+      SENLY_TEST_MYSQL_URL_8_4: mysql://root:senly@127.0.0.1:3384
+      SENLY_TEST_MYSQL_URL_9_7: mysql://root:senly@127.0.0.1:3397
+    steps:
+      - name: Start databases
+        run: |
+          docker run -d --name senly-postgres -p 127.0.0.1:5432:5432 \
+            -e POSTGRES_PASSWORD=senly --tmpfs /var/lib/postgresql/data \
+            postgres:16-alpine \
+            -c max_connections=400 -c fsync=off -c synchronous_commit=off -c full_page_writes=off
+          for version in 8.0 8.4 9.7; do
+            docker run -d --name "senly-mysql-${version}" -p "127.0.0.1:33${version//./}:3306" \
+              -e MYSQL_ROOT_PASSWORD=senly --tmpfs /var/lib/mysql \
+              "mysql:${version}" --max-connections=500
+          done
+          (docker pull --quiet redis:7-alpine; docker pull --quiet postgres:18-alpine) >/dev/null &
+
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Set up workspace
+        uses: ./.github/actions/setup
+        with:
+          turbo-cache: "false"
+
+      - name: Download package builds
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packages-dist
+          path: packages
+
+      - name: Wait for databases
+        run: |
+          deadline=$((SECONDS + 180))
+          until docker exec senly-postgres pg_isready -h 127.0.0.1 -U postgres >/dev/null; do
+            [ "$SECONDS" -lt "$deadline" ] || { docker logs senly-postgres; exit 1; }
+            sleep 1
+          done
+          for version in 8.0 8.4 9.7; do
+            until docker exec "senly-mysql-${version}" mysql -h127.0.0.1 -uroot -psenly -e "select 1" >/dev/null 2>&1; do
+              [ "$SECONDS" -lt "$deadline" ] || { docker logs "senly-mysql-${version}"; exit 1; }
+              sleep 1
+            done
+          done
+
+      - name: Test packages
+        env:
+          SHARD: ${{ matrix.shard }}
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+        run: |
+          timings="$RUNNER_TEMP/test-timings-shard-${SHARD}.json"
+          cp .github/test-timings.json "$timings"
+          args=(--parallel --shard="${SHARD}/4" --timings="$timings")
+          if [ "$EVENT" = push ] && [ "$REF" = refs/heads/dev ]; then
+            args+=(--update-timings)
+          fi
+          bun test "${args[@]}"
+
+      - name: Upload recorded test durations
+        if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-timings-shard-${{ matrix.shard }}
+          path: ${{ runner.temp }}/test-timings-shard-${{ matrix.shard }}.json
+          if-no-files-found: error
+          retention-days: 7
+
+  test-frameworks:
+    name: Test Vue and Svelte
+    needs: build-packages
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -92,16 +205,59 @@ jobs:
 
       - name: Set up workspace
         uses: ./.github/actions/setup
+        with:
+          turbo-cache: "false"
 
-      # Building from the turbo cache here beats waiting on the build job's artifact.
-      - name: Build packages
-        run: bunx turbo build --filter='./packages/*'
+      - name: Download package builds
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packages-dist
+          path: packages
 
-      - name: Test packages
-        run: bunx vitest run --shard=${{ matrix.shard }}/4
+      - name: Test Vue
+        run: bun run --cwd packages/vue test
+
+      - name: Test Svelte
+        run: bun run --cwd packages/svelte test
+
+  timings:
+    name: Merge recorded test durations
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.3
+
+      - name: Download shard durations
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: test-timings-shard-*
+          path: ${{ runner.temp }}/shards
+          merge-multiple: true
+
+      - name: Merge into the recorded durations
+        run: bun tools/ci/test-timings.ts .github/test-timings.json "$RUNNER_TEMP"/shards/*.json
+
+      - name: Upload merged durations
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-timings
+          path: .github/test-timings.json
+          if-no-files-found: error
+          retention-days: 7
 
   cli-runtimes:
     name: CLI on ${{ matrix.name }}
+    needs: build-packages
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
@@ -124,9 +280,14 @@ jobs:
 
       - name: Set up workspace
         uses: ./.github/actions/setup
+        with:
+          turbo-cache: "false"
 
-      - name: Build packages
-        run: bunx turbo build --filter='./packages/*'
+      - name: Download package builds
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packages-dist
+          path: packages
 
       - name: Set up Node
         if: matrix.runtime == 'node'
@@ -163,7 +324,18 @@ jobs:
   ci:
     name: CI
     if: always()
-    needs: [lint, typecheck, build, test, cli-runtimes, commitlint]
+    needs:
+      [
+        lint,
+        check,
+        build-packages,
+        build,
+        test,
+        test-frameworks,
+        timings,
+        cli-runtimes,
+        commitlint,
+      ]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

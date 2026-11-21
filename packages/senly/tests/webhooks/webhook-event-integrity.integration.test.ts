@@ -10,6 +10,7 @@ import {
 	expect,
 	it,
 	vi,
+	setDefaultTimeout,
 } from "vitest";
 
 import { stripPrefix } from "@/core/db/utils";
@@ -53,8 +54,8 @@ const retention = resolveRetentionOptions(undefined);
 
 describe.skipIf(skip !== null)(
 	"webhook events survive transaction retries, retention purges and late notices (real PostgreSQL + Redis)",
-	{ timeout: 120_000 },
 	() => {
+		setDefaultTimeout(120_000);
 		let database: TestDatabase;
 		let redis: TestRedis;
 		let receiver: Receiver;
