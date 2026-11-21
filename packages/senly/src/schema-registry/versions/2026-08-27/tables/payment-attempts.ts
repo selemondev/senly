@@ -106,6 +106,14 @@ export const paymentAttemptSchema = defineTable(
 			"payment_attempt_asset_unit_check",
 			table.assetUnit.eq(table.currency),
 		),
+		paymentAttemptCurrencyFormatCheck: check(
+			"payment_attempt_currency_format_check",
+			table.currency.matches("^[A-Z]{3}$"),
+		),
+		paymentAttemptAssetUnitFormatCheck: check(
+			"payment_attempt_asset_unit_format_check",
+			table.assetUnit.matches("^[A-Z]{3}$"),
+		),
 		paymentAttemptDunningAttemptCheck: positive(
 			"payment_attempt_dunning_attempt_check",
 			table.dunningAttempt,

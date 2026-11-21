@@ -2382,6 +2382,8 @@ create table "payment_attempts" (
   "created_at" timestamp(6) with time zone not null default statement_timestamp(),
   "updated_at" timestamp(6) with time zone not null default statement_timestamp(),
   constraint "payment_attempt_asset_unit_check" check ("asset_unit" = "currency"),
+  constraint "payment_attempt_currency_format_check" check ("currency" ~ '^[A-Z]{3}$'),
+  constraint "payment_attempt_asset_unit_format_check" check ("asset_unit" ~ '^[A-Z]{3}$'),
   constraint "payment_attempt_dunning_attempt_check" check ("dunning_attempt" > 0),
   constraint "senly_domain_d18870ab" check ("hint_checked_at" is null or (isfinite("hint_checked_at") and "hint_checked_at" >= '1000-01-01 00:00:00.000000+00' and "hint_checked_at" <= '9999-12-31 23:59:59.499999+00')),
   constraint "senly_domain_c2cead74" check ("sent_at" is null or (isfinite("sent_at") and "sent_at" >= '1000-01-01 00:00:00.000000+00' and "sent_at" <= '9999-12-31 23:59:59.499999+00')),

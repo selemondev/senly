@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { runWithTransaction } from "@/core/context/transaction";
+import { planStkAttemptSync } from "@/core/payments/attempts/stk-attempts";
 import type { MigratedDatabase } from "@/test-support/migrated-database";
 import {
 	MIGRATED_ENGINES,
@@ -158,6 +159,22 @@ const INTENTS: Record<string, Record<string, unknown>> = {
 			earlier_checkout_request_ids: ["ws_CO_EARLY_1"],
 		},
 	},
+	reconfirmed_prompted: {
+		status: "PROCESSING",
+		provider_transaction_id: "ws_CO_NEW",
+		provider_metadata: {
+			initiation_attempt: "att-18b",
+			initiation_sent_attempt: "att-18b",
+			initiation_sent_at: "2026-11-20T08:18:00.000Z",
+			prompt_attempt: "att-18b",
+			prompt_sent_at: "2026-11-20T08:18:30.000Z",
+			merchant_request_id: "mr-18b",
+			checkout_request_id: "ws_CO_NEW",
+			result_code: 1032,
+			result_desc: "Request cancelled by user",
+			provider_callback_id: "pcb-18a",
+		},
+	},
 };
 
 const NAMES = Object.keys(INTENTS);
@@ -260,6 +277,8 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 					network: "mpesa",
 					account: "174379",
 					flow: "PUSH_PROMPT",
+					payer_type: "phone",
+					payer_identifier: PHONE,
 					amount: 150_000,
 					currency: "KES",
 					asset_id: "KES",
@@ -280,7 +299,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			await expect(refusePendingSteps(stepRun(null))).rejects.toMatchObject({
 				reason: "mpesa_account_missing",
 				rows: expect.arrayContaining([
-					["Payments", "12 payment intents need an attempt row"],
+					["Payments", "13 payment intents need an attempt row"],
 					["State", "Nothing was changed."],
 				]),
 			});
@@ -424,6 +443,15 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 					sentAt: "2026-11-20T08:06:00.000Z",
 				}),
 				attempt({
+					intent: "reconfirmed_prompted",
+					flow: "PUSH_PROMPT",
+					status: "PENDING",
+					reference: `pi_${intentId(18)}`,
+					providerReference: "ws_CO_NEW",
+					raw: { initiation_attempt: "att-18b", merchant_request_id: "mr-18b" },
+					sentAt: "2026-11-20T08:18:00.000Z",
+				}),
+				attempt({
 					intent: "reconfirmed",
 					flow: "PUSH_PROMPT",
 					status: "STARTED",
@@ -527,6 +555,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				["app_written", 0, "STARTED", null],
 				["not_paid_balance_funding", 0, null, null],
 				["shares_checkout", 0, "STARTED", null],
+				["reconfirmed_prompted", 0, "PENDING", "ws_CO_NEW"],
 			]);
 			expect(
 				(
@@ -547,6 +576,44 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 					)
 				).map((row) => String(row.id)),
 			).toEqual(["f2617ba8-6426-8a4a-8439-688fff9f94aa"]);
+		});
+
+		it("writes a re-confirmed prompt's attempt as the dual-write plans it", async () => {
+			const fixture = INTENTS.reconfirmed_prompted!;
+			const [planned] = planStkAttemptSync(
+				{
+					id: `pi_${intentId(18)}`,
+					status: String(fixture.status),
+					amount: 150_000,
+					currency: "KES",
+					phone_number: PHONE,
+					provider_transaction_id: String(fixture.provider_transaction_id),
+					provider_metadata: fixture.provider_metadata,
+					last_error: null,
+					dunning_attempt: null,
+					status_checked_at: null,
+					reconciliation_required_at: null,
+					metadata: {},
+				},
+				[],
+				"174379",
+			);
+			const [row] = await rows(
+				`select status, provider_reference, payer_identifier, raw, last_error, ${sentAtText} as sent_at from payment_attempts where payment_intent_id = '${intentId(18)}'`,
+			);
+			expect(planned).toEqual(
+				expect.objectContaining({
+					kind: "create",
+					to: row?.status,
+					insert: expect.objectContaining({
+						provider_reference: row?.provider_reference,
+						payer_identifier: row?.payer_identifier,
+						raw: asJson(row?.raw),
+						last_error: asJson(row?.last_error),
+						sent_at: new Date(String(row?.sent_at)),
+					}),
+				}),
+			);
 		});
 
 		it("inserts nothing on a second run", async () => {

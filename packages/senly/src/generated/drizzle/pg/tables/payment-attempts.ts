@@ -152,6 +152,14 @@ export const paymentAttemptSchema: any = pgTable(
 			sql.raw('"asset_unit" = "currency"'),
 		),
 		check(
+			"payment_attempt_currency_format_check",
+			sql.raw("\"currency\" ~ '^[A-Z]{3}$'"),
+		),
+		check(
+			"payment_attempt_asset_unit_format_check",
+			sql.raw("\"asset_unit\" ~ '^[A-Z]{3}$'"),
+		),
+		check(
 			"payment_attempt_dunning_attempt_check",
 			sql.raw('"dunning_attempt" > 0'),
 		),

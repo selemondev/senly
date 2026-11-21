@@ -235,7 +235,11 @@ const parse = (source: string): Node => {
 				const name = token.value.toLowerCase();
 				const args = list(")");
 				node =
-					name === "regexp_like" && args.length === 2
+					name === "regexp_like" &&
+					(args.length === 2 ||
+						(args.length === 3 &&
+							args[2]?.kind === "text" &&
+							args[2].value === "c"))
 						? {
 								kind: "compare",
 								operator: "~",

@@ -82,8 +82,10 @@ const LIVE_INTENT_STATUSES: Record<string, true> = {
 	[PaymentIntentStatus.REQUIRES_ACTION]: true,
 };
 
+const STK_PROMPT_KEYS = ["merchant_request_id"] as const;
+
 const STK_RESULT_KEYS = [
-	"merchant_request_id",
+	...STK_PROMPT_KEYS,
 	"result_code",
 	"result_desc",
 	"provider_callback_id",
@@ -147,10 +149,13 @@ const parsedDate = (value: string | undefined) => {
 const stkInitiationKey = (attempt: Pick<PaymentAttemptRecord, "raw">) =>
 	initiationKeySchema.parse(attempt.raw).initiation_attempt ?? null;
 
-const stkResultFields = (providerMetadata: unknown) => {
+const stkMetadataFields = (
+	providerMetadata: unknown,
+	keys: readonly string[],
+) => {
 	const metadata = recordSchema.parse(providerMetadata);
 	return Object.fromEntries(
-		STK_RESULT_KEYS.flatMap((key) =>
+		keys.flatMap((key) =>
 			metadata[key] === undefined ? [] : [[key, metadata[key]]],
 		),
 	);
@@ -264,6 +269,7 @@ export const planStkAttemptSync = (
 	const closeLive = (
 		to: PaymentAttemptStatus,
 		except?: PaymentAttemptRecord,
+		wanted: (attempt: PaymentAttemptRecord) => StkAttemptFields = () => ({}),
 	) => {
 		for (const attempt of attempts) {
 			if (
@@ -271,7 +277,7 @@ export const planStkAttemptSync = (
 				!settled.has(attempt.id) &&
 				isLivePaymentAttempt(attempt)
 			) {
-				move(attempt, to);
+				move(attempt, to, wanted(attempt));
 			}
 		}
 	};
@@ -298,9 +304,11 @@ export const planStkAttemptSync = (
 		dunning_attempt: intent.dunning_attempt,
 		...fields,
 	});
+	const rawOf = (attempt: PaymentAttemptRecord | undefined) =>
+		recordSchema.parse(attempt?.raw);
 	const withResult = (attempt: PaymentAttemptRecord | undefined) => ({
-		...recordSchema.parse(attempt?.raw),
-		...stkResultFields(intent.provider_metadata),
+		...rawOf(attempt),
+		...stkMetadataFields(intent.provider_metadata, STK_RESULT_KEYS),
 	});
 
 	const earlier = metadata.earlier_checkout_request_ids ?? [];
@@ -365,6 +373,12 @@ export const planStkAttemptSync = (
 			return steps;
 		}
 		const to = STK_PHASE_ATTEMPT_STATUS[phase];
+		const restart =
+			current !== undefined &&
+			!settled.has(current.id) &&
+			to === "STARTED" &&
+			current.status !== "STARTED";
+		const base = restart ? undefined : current;
 		const reference =
 			phase === "prompt_stored"
 				? nonEmptyText(intent.provider_transaction_id)
@@ -372,8 +386,11 @@ export const planStkAttemptSync = (
 		const raw =
 			reference !== null &&
 			reference === nonEmptyText(metadata.checkout_request_id)
-				? withResult(current)
-				: recordSchema.parse(current?.raw);
+				? {
+						...rawOf(base),
+						...stkMetadataFields(intent.provider_metadata, STK_PROMPT_KEYS),
+					}
+				: rawOf(base);
 		if (currentKey !== null) raw.initiation_attempt = currentKey;
 		const wanted: StkAttemptFields = {
 			...schedule,
@@ -383,10 +400,14 @@ export const planStkAttemptSync = (
 		if (reference !== null) wanted.provider_reference = reference;
 		if (current && !settled.has(current.id)) {
 			closeLive("SUPERSEDED", current);
-			move(current, to, wanted);
-			return steps;
+			if (!restart) {
+				move(current, to, wanted);
+				return steps;
+			}
+			if (isLivePaymentAttempt(current)) move(current, "FAILED");
+		} else {
+			closeLive("SUPERSEDED");
 		}
-		closeLive("SUPERSEDED");
 		steps.push({
 			kind: "create",
 			insert: insert("STARTED", wanted),
@@ -426,7 +447,16 @@ export const planStkAttemptSync = (
 			}
 			return steps;
 		}
-		const subject = byReference(reference) ?? live;
+		const unnamedClosed = attempts.findLast(
+			(attempt) =>
+				attempt.flow === "PUSH_PROMPT" &&
+				(attempt.status === "FAILED" || attempt.status === "SUPERSEDED") &&
+				attempt.provider_reference === null &&
+				heldReference(attempt) === undefined &&
+				!settled.has(attempt.id) &&
+				(currentKey === null || stkInitiationKey(attempt) === currentKey),
+		);
+		const subject = byReference(reference) ?? live ?? unnamedClosed;
 		const wanted: StkAttemptFields = { raw: withResult(subject) };
 		if (subject?.provider_reference === null) {
 			wanted.provider_reference = reference;
@@ -461,23 +491,30 @@ export const planStkAttemptSync = (
 			nonEmptyText(metadata.checkout_request_id) ??
 			nonEmptyText(intent.provider_transaction_id);
 		const subject = byReference(reference) ?? live ?? current;
+		const failed = (attempt: PaymentAttemptRecord, named: boolean) => ({
+			...failure,
+			raw:
+				named ||
+				(reference !== null &&
+					(attempt.provider_reference === reference ||
+						heldReference(attempt) === reference))
+					? withResult(attempt)
+					: rawOf(attempt),
+		});
 		if (subject && !settled.has(subject.id)) {
 			const nameable =
 				subject.provider_reference === null &&
 				reference !== null &&
 				!byReference(reference);
 			if (isLivePaymentAttempt(subject)) {
-				const change: StkAttemptFields = {
-					...failure,
-					raw: withResult(subject),
-				};
+				const change: StkAttemptFields = failed(subject, nameable);
 				if (nameable) change.provider_reference = reference;
 				move(subject, "FAILED", change);
 			} else if (nameable) {
 				move(subject, subject.status, { provider_reference: reference });
 			}
 		}
-		closeLive("FAILED");
+		closeLive("FAILED", undefined, (attempt) => failed(attempt, false));
 		return steps;
 	}
 

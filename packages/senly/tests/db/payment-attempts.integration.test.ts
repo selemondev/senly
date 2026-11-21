@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import type { SchemaIR } from "@senly/schema/engine";
 import { generateSQL, generateTriggers } from "@senly/schema/engine";
 import type { RowDataPacket } from "mysql2/promise";
 import { createPool } from "mysql2/promise";
@@ -29,6 +30,12 @@ import type {
 import type { DBAdapter } from "@/core/types/db/adapter";
 import type { DbPaymentAttempt } from "@/core/types/db/schema/db";
 import type { SenlyOptions } from "@/core/types/init";
+import type { MigratedDatabase } from "@/test-support/migrated-database";
+import {
+	MIGRATED_ENGINES,
+	refusalOf,
+	startMigratedDatabase,
+} from "@/test-support/migrated-database";
 import type { MySQLHarness } from "@/test-support/mysql-harness";
 import {
 	createMySQLHarness,
@@ -634,6 +641,122 @@ describe
 
 		it("changes no row when an attempt moves from a status it already left", async () => {
 			await expectStaleMoveChangesNoRow(stores, createIntent);
+		});
+	},
+);
+
+const FORMAT_CHECKS = [
+	"payment_attempt_currency_format_check",
+	"payment_attempt_asset_unit_format_check",
+];
+
+const schemaWithoutFormatChecks = (): SchemaIR => ({
+	...senlySchema,
+	tables: senlySchema.tables.map((table) => {
+		if (table.name !== "payment_attempts") return table;
+		const stripped = {
+			...table,
+			checks: table.checks.filter(
+				(check) => !FORMAT_CHECKS.includes(check.name),
+			),
+		};
+		if (table.ownership) {
+			stripped.ownership = {
+				...table.ownership,
+				checks: Object.fromEntries(
+					Object.entries(table.ownership.checks).filter(
+						([name]) => !FORMAT_CHECKS.includes(name),
+					),
+				),
+			};
+		}
+		return stripped;
+	}),
+});
+
+describe.skipIf(mysqlUnavailableReason() !== null).each(MIGRATED_ENGINES)(
+	"payment_attempts currency format on %s",
+	(engine) => {
+		let db: MigratedDatabase;
+		let upgradeSql: string[];
+
+		beforeAll(async () => {
+			db = await startMigratedDatabase(engine, schemaWithoutFormatChecks(), {
+				caseInvariants: false,
+			});
+			const upgrade = await db.plan();
+			upgradeSql = upgrade.statements
+				.filter((entry) => entry.kind !== "registry")
+				.map((entry) => entry.sql);
+			await db.apply(upgrade);
+		}, 300_000);
+
+		afterAll(async () => {
+			await db?.teardown();
+		}, 60_000);
+
+		const insertWithCurrency = async (currency: string) => {
+			const customerId = uuidv7();
+			const intentId = uuidv7();
+			await db.insert("customers", {
+				id: customerId,
+				first_name: "Amina",
+				email: `${customerId}@example.com`,
+			});
+			await db.insert("payment_intents", {
+				id: intentId,
+				customer_id: customerId,
+				amount: 150_000,
+				phone_number: "254708374149",
+			});
+			await db.insert(
+				"payment_attempts",
+				attemptRow(intentId, { currency, asset_unit: currency }),
+			);
+		};
+
+		const postgres = engine === "postgres:16";
+
+		it("adds both checks to an existing database, and a second migrate run plans nothing", async () => {
+			expect(upgradeSql).toEqual(
+				postgres
+					? [
+							'alter table "payment_attempts" add constraint "payment_attempt_currency_format_check" check ("currency" ~ \'^[A-Z]{3}$\');',
+							'alter table "payment_attempts" add constraint "payment_attempt_asset_unit_format_check" check ("asset_unit" ~ \'^[A-Z]{3}$\');',
+						]
+					: [
+							"alter table `payment_attempts` add constraint `payment_attempt_currency_format_check` check (regexp_like(`currency`, '^[A-Z]{3}(?!(?s:.))', 'c'));",
+							"alter table `payment_attempts` add constraint `payment_attempt_asset_unit_format_check` check (regexp_like(`asset_unit`, '^[A-Z]{3}(?!(?s:.))', 'c'));",
+						],
+			);
+			const second = await db.plan();
+			expect(second.refusals).toEqual([]);
+			expect(second.statements.map((entry) => entry.sql)).toEqual([]);
+		});
+
+		it.each(["KES", "USD"])("accepts %s", async (currency) => {
+			await expect(insertWithCurrency(currency)).resolves.toBeUndefined();
+		});
+
+		it.each(["kes", "", "KE", "K3S", "kES", "ÉUR"])(
+			"refuses %j in currency and asset_unit",
+			async (currency) => {
+				expect(await refusalOf(insertWithCurrency(currency))).toEqual({
+					kind: "check",
+					text: postgres
+						? "payment_attempt_asset_unit_format_check"
+						: "Check constraint 'payment_attempt_asset_unit_format_check' is violated.",
+				});
+			},
+		);
+
+		it("refuses a four-letter code", async () => {
+			expect(await refusalOf(insertWithCurrency("KESX"))).toEqual({
+				kind: "other",
+				text: postgres
+					? "value too long for type character varying(3)"
+					: "Data too long for column 'currency' at row 1",
+			});
 		});
 	},
 );

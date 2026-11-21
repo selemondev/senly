@@ -30,7 +30,7 @@ const paymentIntentProgressRecord = (
 export const createPaymentIntentProgressMethods = (
 	ctx: AdapterContext,
 ): Pick<InternalAdapter, PaymentIntentProgressMethodKeys> => {
-	const { adapter, create, findOne, update } = ctx;
+	const { adapter, create, findOne, increment, update } = ctx;
 
 	return {
 		findPaymentIntentProgress: async (paymentIntentId) => {
@@ -47,37 +47,49 @@ export const createPaymentIntentProgressMethods = (
 					const where = [
 						{ field: "payment_intent_id", value: paymentIntentId },
 					];
-					const values = { ...change, updated_at: realClock.now() };
+					const { amount_received_delta: delta, ...touched } = change;
+					const values = { ...touched, updated_at: realClock.now() };
+					const write = async () => {
+						if (
+							delta !== undefined &&
+							(await increment(
+								"payment_intent_progress",
+								where,
+								"amount_received",
+								delta,
+							)) === null
+						) {
+							return null;
+						}
+						return update("payment_intent_progress", where, values);
+					};
 					if (!options?.insertFirst) {
-						const updated = await update(
-							"payment_intent_progress",
-							where,
-							values,
-						);
+						const updated = await write();
 						if (updated) return paymentIntentProgressRecord(updated);
 					}
 					try {
-						return paymentIntentProgressRecord(
-							await runWithTransaction(
-								adapter,
-								() =>
-									create("payment_intent_progress", {
-										payment_intent_id: paymentIntentId,
-										...values,
-									}),
-								{ nested: "savepoint", requireTransaction: true },
-							),
+						const created = await runWithTransaction(
+							adapter,
+							() =>
+								create("payment_intent_progress", {
+									payment_intent_id: paymentIntentId,
+									...values,
+								}),
+							{ nested: "savepoint", requireTransaction: true },
 						);
+						if (delta === undefined) {
+							return paymentIntentProgressRecord(created);
+						}
 					} catch (error) {
 						if (!isUniqueConstraintViolation(error)) throw error;
 					}
-					const raced = await update("payment_intent_progress", where, values);
-					if (!raced) {
+					const written = await write();
+					if (!written) {
 						throw new SenlyError(
 							`payment_intent_progress has no row for ${paymentIntentId} after inserting it; check that nothing deletes payment_intent_progress rows.`,
 						);
 					}
-					return paymentIntentProgressRecord(raced);
+					return paymentIntentProgressRecord(written);
 				},
 				{ requireTransaction: true },
 			),

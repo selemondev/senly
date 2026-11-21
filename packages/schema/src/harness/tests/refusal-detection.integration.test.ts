@@ -57,4 +57,38 @@ describe.skipIf(skip !== undefined)("DES-01 detection queries run live", () => {
 			).resolves.toBeGreaterThanOrEqual(0);
 		}
 	}, 300_000);
+
+	it("flags a non-portable regex check and passes an anchored class run", async () => {
+		const rule = REFUSAL_RULES.find(
+			(candidate) => candidate.code === "unportable_regex_pattern",
+		);
+		if (rule?.detection.kind !== "query") {
+			throw new Error("unportable_regex_pattern has no detection query");
+		}
+		await postgres.reset();
+		await mysql.reset();
+		const client = await postgres.pool.connect();
+		try {
+			await client.query("set search_path to harness");
+			await client.query(
+				`create table codes (code varchar(8) collate pg_catalog.ucs_basic constraint codes_format check (code ~ '^[A-Z]{2}[0-9]{1,3}$'))`,
+			);
+			expect(await pgRows(rule.detection.postgres)).toBe(0);
+			await client.query(
+				`alter table codes add constraint codes_loose check (code ~ '[a-z]+')`,
+			);
+		} finally {
+			client.release();
+		}
+		expect(await pgRows(rule.detection.postgres)).toBe(1);
+
+		await mysql.connection.query(
+			"create table codes (code varchar(8) character set utf8mb4 collate utf8mb4_0900_bin, constraint codes_format check (regexp_like(code, '^[A-Z]{2}[0-9]{1,3}(?!(?s:.))', 'c')))",
+		);
+		expect(await myRows(rule.detection.mysql)).toBe(0);
+		await mysql.connection.query(
+			"alter table codes add constraint codes_loose check (code regexp '[a-z]+')",
+		);
+		expect(await myRows(rule.detection.mysql)).toBe(1);
+	}, 300_000);
 });
