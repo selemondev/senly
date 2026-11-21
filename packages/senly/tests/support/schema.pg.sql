@@ -113,6 +113,8 @@ create type "payment_attempt_flow" as enum ('PUSH_PROMPT', 'PAYER_TRANSFER', 'UN
 
 create type "payment_attempt_status" as enum ('STARTED', 'PENDING', 'OUTCOME_UNKNOWN', 'SUCCEEDED', 'SUCCEEDED_LATE', 'FAILED', 'SUPERSEDED');
 
+create type "payment_instance_mode" as enum ('live', 'test');
+
 create table "customers" (
   "id" uuid not null primary key,
   "payment_method_id" text collate pg_catalog.ucs_basic,
@@ -2466,3 +2468,11 @@ create index "payment_intent_progress_latest_attempt_idx" on "payment_intent_pro
 alter table "payment_intent_progress" add constraint "payment_intent_progress_payment_intent_fk" foreign key ("payment_intent_id") references "payment_intents" ("id") on delete restrict;
 
 alter table "payment_intent_progress" add constraint "payment_intent_progress_latest_attempt_fk" foreign key ("latest_attempt_id") references "payment_attempts" ("id") on delete restrict;
+
+create table "payment_instance_state" (
+  "singleton" boolean not null default true primary key,
+  "mode" "payment_instance_mode" not null,
+  "set_at" timestamp(6) with time zone not null default statement_timestamp(),
+  constraint "payment_instance_state_singleton_check" check ("singleton" = true),
+  constraint "senly_domain_b00ce14b" check ("set_at" is null or (isfinite("set_at") and "set_at" >= '1000-01-01 00:00:00.000000+00' and "set_at" <= '9999-12-31 23:59:59.499999+00'))
+);

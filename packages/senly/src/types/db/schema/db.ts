@@ -120,6 +120,9 @@ export type DbPaymentAttemptMatchKey = InferSelectModel<
 export type DbPaymentReservationGroup = InferSelectModel<
 	typeof schema.paymentReservationGroupSchema
 >;
+export type DbPaymentInstanceState = InferSelectModel<
+	typeof schema.paymentInstanceStateSchema
+>;
 export type DbPaymentIntentProgress = InferSelectModel<
 	typeof schema.paymentIntentProgressSchema
 >;
@@ -381,6 +384,9 @@ export type DbPaymentAttemptMatchKeyInsert = InferInsertModel<
 >;
 export type DbPaymentReservationGroupInsert = InferInsertModel<
 	typeof schema.paymentReservationGroupSchema
+>;
+export type DbPaymentInstanceStateInsert = InferInsertModel<
+	typeof schema.paymentInstanceStateSchema
 >;
 export type DbPaymentIntentProgressInsert = InferInsertModel<
 	typeof schema.paymentIntentProgressSchema

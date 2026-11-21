@@ -11,6 +11,7 @@ import {
 	withRequestIdHeader,
 } from "@/core/api/middlewares/request-id";
 import { realClock } from "@/core/context/clock";
+import { SchemaTableMissingError } from "@/core/context/schema-guard";
 
 export type NotReadyReason = "schema_version_mismatch" | "migrating";
 
@@ -27,7 +28,10 @@ export const servingStateOfStartFailure = (
 	if (error instanceof SchemaMigratingError) {
 		return { status: "not_ready", reason: "migrating" };
 	}
-	if (error instanceof SchemaVersionMismatchError) {
+	if (
+		error instanceof SchemaVersionMismatchError ||
+		error instanceof SchemaTableMissingError
+	) {
 		return { status: "not_ready", reason: "schema_version_mismatch" };
 	}
 	return null;

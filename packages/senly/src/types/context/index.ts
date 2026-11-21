@@ -487,6 +487,11 @@ export type PaymentIntentProgressChange =
 	| { latest_attempt_id: string; amount_received_delta?: number }
 	| { latest_attempt_id?: string; amount_received_delta: number };
 
+export interface PaymentInstanceStateRecord {
+	mode: "live" | "test";
+	set_at: Date;
+}
+
 export type PaymentAttemptStatusChange = Pick<PaymentAttemptRecord, "status"> &
 	Partial<
 		Pick<
@@ -2318,6 +2323,11 @@ export interface InternalAdapter<_Options extends SenlyOptions = SenlyOptions>
 		change: PaymentIntentProgressChange,
 		options?: { insertFirst?: boolean },
 	): Promise<PaymentIntentProgressRecord>;
+	findPaymentInstanceState(): Promise<PaymentInstanceStateRecord | null>;
+	stampPaymentInstanceMode(
+		mode: PaymentInstanceStateRecord["mode"],
+	): Promise<PaymentInstanceStateRecord>;
+	holdsPaymentsOffTestClock(): Promise<boolean>;
 	updatePaymentAttemptStatusIfCurrent(
 		attempt_id: string,
 		current_statuses: PaymentAttemptStatus[],

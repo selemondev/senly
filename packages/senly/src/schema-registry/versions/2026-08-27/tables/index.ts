@@ -45,6 +45,7 @@ import { meterUsageRollupSchema } from "./meter-usage-rollups";
 import { meterSchema } from "./meters";
 import { paymentAttemptMatchKeySchema } from "./payment-attempt-match-keys";
 import { paymentAttemptSchema } from "./payment-attempts";
+import { paymentInstanceStateSchema } from "./payment-instance-state";
 import { paymentIntentProgressSchema } from "./payment-intent-progress";
 import { paymentIntentSchema } from "./payment-intents";
 import { paymentLinkSchema } from "./payment-links";
@@ -121,6 +122,7 @@ export { meterSchema } from "./meters";
 export { meterUsageRollupSchema } from "./meter-usage-rollups";
 export { paymentAttemptMatchKeySchema } from "./payment-attempt-match-keys";
 export { paymentAttemptSchema } from "./payment-attempts";
+export { paymentInstanceStateSchema } from "./payment-instance-state";
 export { paymentIntentProgressSchema } from "./payment-intent-progress";
 export { paymentIntentSchema } from "./payment-intents";
 export { paymentMethodSchema } from "./payment-methods";
@@ -185,6 +187,7 @@ export const tables_2026_08_27 = {
 	paymentReservationGroupSchema: paymentReservationGroupSchema,
 	paymentAttemptMatchKeySchema: paymentAttemptMatchKeySchema,
 	paymentIntentProgressSchema: paymentIntentProgressSchema,
+	paymentInstanceStateSchema: paymentInstanceStateSchema,
 	transactionSchema: transactionSchema,
 	paymentReceiptSchema: paymentReceiptSchema,
 	providerEventRecordSchema: providerEventRecordSchema,

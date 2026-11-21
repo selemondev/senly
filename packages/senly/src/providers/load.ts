@@ -1,6 +1,8 @@
 import { OptionalPackageMissingError } from "@senly/errors";
+import { stateOfPaymentInstanceMode } from "@senly/machines";
 import { getEnvVar } from "@senly/std-env";
 
+import type { InternalAdapter } from "@/core/types/context";
 import { importOptionalPackage } from "@/core/utils/optional-package";
 import { BASE_URL_VARIABLES } from "@/core/utils/url";
 
@@ -94,6 +96,29 @@ export const loadProviders = async (input: {
 		if (keys.includes(entry.key)) peers[entry.key] = await loadPeers(entry);
 	}
 	return activate({ ...base, peers, pins: NO_PINS });
+};
+
+export const readStoredMode = async (
+	store: Pick<InternalAdapter, "findPaymentInstanceState">,
+): Promise<InstanceMode | null> => {
+	const state = stateOfPaymentInstanceMode(
+		await store.findPaymentInstanceState(),
+	);
+	return state === "unset" ? null : state;
+};
+
+export const stampModeOnFirstFullStart = async (
+	store: Pick<
+		InternalAdapter,
+		"stampPaymentInstanceMode" | "holdsPaymentsOffTestClock"
+	>,
+	input: Parameters<typeof loadProviders>[0],
+	report: ProvidersReport,
+): Promise<ProvidersReport> => {
+	if (report.storedMode !== null || report.mode === "none") return report;
+	if (!(await store.holdsPaymentsOffTestClock())) return report;
+	const stored = await store.stampPaymentInstanceMode(report.mode);
+	return loadProviders({ ...input, storedMode: stored.mode });
 };
 
 /** Reports which payment providers the current environment activates, without starting an instance; holds variable names, never their values. */

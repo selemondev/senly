@@ -1,4 +1,5 @@
 import {
+	ApiError,
 	SchemaMigratingError,
 	SchemaVersionMismatchError,
 } from "@senly/errors";
@@ -15,6 +16,31 @@ const CURRENT_SCHEMA: Record<SqlReader["dialect"], string> = {
 	postgres: "current_schema()",
 	mysql: "database()",
 };
+
+export class SchemaTableMissingError extends ApiError {
+	readonly table: string;
+
+	constructor(table: string) {
+		super(
+			`The database has no ${table} table, which this build needs. Run senly migrate with this build; Senly finishes starting once the table exists.`,
+			"SCHEMA_VERSION_MISMATCH",
+			503,
+			{ table },
+		);
+		this.name = "SchemaTableMissingError";
+		this.table = table;
+	}
+}
+
+export const hasTable = async (
+	reader: SqlReader,
+	table: string,
+): Promise<boolean> =>
+	(
+		await reader.rows(
+			`select table_name as name from information_schema.tables where table_schema = ${CURRENT_SCHEMA[reader.dialect]} and table_name = '${table}'`,
+		)
+	).length > 0;
 
 const MIGRATING_SINCE: Record<SqlReader["dialect"], string> = {
 	postgres: `to_char(migrating_since at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`,
