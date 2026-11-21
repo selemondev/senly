@@ -239,6 +239,14 @@ const ATTEMPT_COLUMNS = [
 const resultPairs = (d: Dialect, doc: string): [string, string][] =>
 	RESULT_KEYS.map((key) => [key, d.value(doc, key)]);
 
+const currentResultPairs = (d: Dialect, doc: string): [string, string][] =>
+	RESULT_KEYS.map((key) => [
+		key,
+		key === "merchant_request_id"
+			? d.value(doc, key)
+			: `case when r.status not in ('PROCESSING', 'REQUIRES_ACTION') then ${d.value(doc, key)} end`,
+	]);
+
 const noProgress = (intentId: string) =>
 	`not exists (select 1 from payment_intent_progress p where p.payment_intent_id = ${intentId})`;
 
@@ -280,7 +288,7 @@ const currentAttempts = (
 				[HELD, "case when r.held then r.current_ref end"],
 			],
 			"r.current_ref is not null and r.current_ref = r.checkout_id",
-			resultPairs(d, "r.m"),
+			currentResultPairs(d, "r.m"),
 		)},
 		case when r.unsolicited then null else r.last_error end,
 		case when r.balance then (select p.id from payment_receipts p where p.id = ${d.receiptId("r.receipt_ref")}) end,

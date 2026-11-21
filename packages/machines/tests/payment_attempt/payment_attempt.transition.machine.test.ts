@@ -5,7 +5,6 @@ import type {
 	PaymentAttemptStatus,
 } from "../../src/payment_attempt/payment_attempt.machine.js";
 import {
-	paymentAttemptInsertStatus,
 	paymentAttemptLifecycle,
 	transitionPaymentAttempt,
 } from "../../src/payment_attempt/payment_attempt.transition.machine.js";
@@ -83,11 +82,7 @@ describe("paymentAttemptLifecycle", () => {
 		}
 	});
 
-	it("inserts a created attempt as STARTED and a settled one as SUCCEEDED", () => {
-		expect(paymentAttemptInsertStatus).toEqual({
-			CREATE: "STARTED",
-			CREATE_SETTLED: "SUCCEEDED",
-		});
+	it("creates an attempt in STARTED or SUCCEEDED", () => {
 		expect(paymentAttemptLifecycle.graph().createdIn).toEqual([
 			"STARTED",
 			"SUCCEEDED",

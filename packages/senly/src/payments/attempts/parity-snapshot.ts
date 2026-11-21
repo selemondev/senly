@@ -1,6 +1,6 @@
+import type { Dialect, QueryFn } from "@senly/schema/engine";
 import * as z from "zod";
 
-import { getAdapterOperations } from "@/core/db/hooks";
 import { addPrefix } from "@/core/db/utils";
 import type { PaymentIntentAttemptsRow } from "@/core/invariants";
 import {
@@ -10,37 +10,54 @@ import {
 	stkAttemptPhase,
 } from "@/core/payments/initiation-attempt";
 import { whenSendStateUnreadable } from "@/core/payments/send-state";
-import type { DBAdapter, DBTransactionAdapter } from "@/core/types/db/adapter";
 
-type Timestamp = Date | string | null;
+const timestamp = z.union([z.date(), z.string()]).nullable();
 
-export type ParityIntentSource = {
-	id: string;
-	status: string;
-	payment_provider: string;
-	phone_number: string;
-	provider_transaction_id: string | null;
-	provider_metadata: unknown;
-	last_error: unknown;
-	dunning_attempt: number | null;
-	status_checked_at: Timestamp;
-	reconciliation_required_at: Timestamp;
+const parityIntentSourceSchema = z.object({
+	id: z.string(),
+	status: z.string(),
+	payment_provider: z.string(),
+	phone_number: z.string(),
+	provider_transaction_id: z.string().nullable(),
+	provider_metadata: z.unknown(),
+	last_error: z.unknown(),
+	dunning_attempt: z.number().nullable(),
+	status_checked_at: timestamp,
+	reconciliation_required_at: timestamp,
+});
+
+const parityAttemptSourceSchema = z.object({
+	id: z.string(),
+	status: z.string(),
+	provider: z.string(),
+	provider_reference: z.string().nullable(),
+	payer_identifier: z.string().nullable(),
+	last_error: z.unknown(),
+	dunning_attempt: z.number().nullable(),
+	checked_at: timestamp,
+	reconciliation_required_at: timestamp,
+	raw: z.unknown(),
+});
+
+const attemptRowSchema = parityAttemptSourceSchema.extend({
+	payment_intent_id: z.string(),
+});
+
+const progressRowSchema = z.object({
+	payment_intent_id: z.string(),
+	latest_attempt_id: z.string().nullable(),
+});
+
+export type ParityIntentSource = z.infer<typeof parityIntentSourceSchema>;
+
+export type ParityAttemptSource = z.infer<typeof parityAttemptSourceSchema>;
+
+export type ParityDatabase = {
+	dialect: Dialect;
+	withConnection<T>(fn: (query: QueryFn) => Promise<T>): Promise<T>;
 };
 
-export type ParityAttemptSource = {
-	id: string;
-	status: string;
-	provider: string;
-	provider_reference: string | null;
-	payer_identifier: string | null;
-	last_error: unknown;
-	dunning_attempt: number | null;
-	checked_at: Timestamp;
-	reconciliation_required_at: Timestamp;
-	raw: unknown;
-};
-
-const millis = (value: Timestamp) =>
+const millis = (value: Date | string | null) =>
 	value === null ? null : new Date(value).getTime();
 
 const heldReferenceSchema = z
@@ -87,54 +104,117 @@ export const paymentIntentAttemptsRow = (
 		})),
 });
 
-export const readAttemptIntentParity = async (
-	adapter: DBAdapter | DBTransactionAdapter,
-): Promise<PaymentIntentAttemptsRow[]> => {
-	const { findAll, findMany } = getAdapterOperations(adapter);
-	const attempts = await findAll("payment_attempts");
-	const byIntent = Map.groupBy(attempts, (attempt) =>
-		String(attempt.payment_intent_id),
-	);
-	if (byIntent.size === 0) return [];
-	const intentIds = [...byIntent.keys()];
-	const intents = await findAll("payment_intents", [
-		{ field: "id", value: intentIds, operator: "in" },
-	]);
-	const progress = await findMany(
-		"payment_intent_progress",
-		[{ field: "payment_intent_id", value: intentIds, operator: "in" }],
-		{ limit: intentIds.length },
+const DEFAULT_PAGE_SIZE = 1000;
+
+const START_SNAPSHOT: Record<Dialect, readonly string[]> = {
+	postgres: ["start transaction isolation level repeatable read, read only"],
+	mysql: [
+		"set transaction isolation level repeatable read",
+		"start transaction with consistent snapshot, read only",
+	],
+};
+
+const INTENT_COLUMNS =
+	"id, status, payment_provider, phone_number, provider_transaction_id, provider_metadata, last_error, dunning_attempt, status_checked_at, reconciliation_required_at";
+
+const ATTEMPT_COLUMNS =
+	"id, payment_intent_id, status, provider, provider_reference, payer_identifier, last_error, dunning_attempt, checked_at, reconciliation_required_at, raw";
+
+const placeholder = (dialect: Dialect, index: number) =>
+	dialect === "postgres" ? `$${index}` : "?";
+
+const readPage = async (
+	query: QueryFn,
+	dialect: Dialect,
+	after: string | null,
+	pageSize: number,
+) => {
+	const intents = (
+		await query(
+			`select ${INTENT_COLUMNS} from payment_intents${
+				after === null ? "" : ` where id > ${placeholder(dialect, 1)}`
+			} order by id limit ${pageSize}`,
+			after === null ? [] : [after],
+		)
+	).rows.map((row) => parityIntentSourceSchema.parse(row));
+	const first = intents[0];
+	const last = intents.at(-1);
+	if (first === undefined || last === undefined) {
+		return { intents, rows: [] };
+	}
+	const range = `payment_intent_id >= ${placeholder(dialect, 1)} and payment_intent_id <= ${placeholder(dialect, 2)}`;
+	const attempts = (
+		await query(
+			`select ${ATTEMPT_COLUMNS} from payment_attempts where ${range}`,
+			[first.id, last.id],
+		)
+	).rows.map((row) => attemptRowSchema.parse(row));
+	const progress = (
+		await query(
+			`select payment_intent_id, latest_attempt_id from payment_intent_progress where ${range}`,
+			[first.id, last.id],
+		)
+	).rows.map((row) => progressRowSchema.parse(row));
+	const byIntent = Map.groupBy(
+		attempts,
+		(attempt) => attempt.payment_intent_id,
 	);
 	const latest = new Map(
 		progress.map((row) => [row.payment_intent_id, row.latest_attempt_id]),
 	);
-	return intents.map((intent) =>
-		paymentIntentAttemptsRow(
-			{
-				id: intent.id,
-				status: intent.status,
-				payment_provider: intent.payment_provider,
-				phone_number: intent.phone_number,
-				provider_transaction_id: intent.provider_transaction_id,
-				provider_metadata: intent.provider_metadata,
-				last_error: intent.last_error,
-				dunning_attempt: intent.dunning_attempt,
-				status_checked_at: intent.status_checked_at,
-				reconciliation_required_at: intent.reconciliation_required_at,
-			},
-			latest.get(intent.id) ?? null,
-			(byIntent.get(intent.id) ?? []).map((attempt) => ({
-				id: attempt.id,
-				status: attempt.status,
-				provider: attempt.provider,
-				provider_reference: attempt.provider_reference,
-				payer_identifier: attempt.payer_identifier,
-				last_error: attempt.last_error,
-				dunning_attempt: attempt.dunning_attempt,
-				checked_at: attempt.checked_at,
-				reconciliation_required_at: attempt.reconciliation_required_at,
-				raw: attempt.raw,
-			})),
-		),
-	);
+	return {
+		intents,
+		rows: intents.flatMap((intent) => {
+			const owned = byIntent.get(intent.id);
+			return owned === undefined
+				? []
+				: [
+						paymentIntentAttemptsRow(
+							intent,
+							latest.get(intent.id) ?? null,
+							owned,
+						),
+					];
+		}),
+	};
+};
+
+const readPages = async (
+	query: QueryFn,
+	dialect: Dialect,
+	pageSize: number,
+): Promise<PaymentIntentAttemptsRow[]> => {
+	const rows: PaymentIntentAttemptsRow[] = [];
+	let after: string | null = null;
+	for (;;) {
+		const page = await readPage(query, dialect, after, pageSize);
+		rows.push(...page.rows);
+		const last = page.intents.at(-1);
+		if (last === undefined || page.intents.length < pageSize) return rows;
+		after = last.id;
+	}
+};
+
+export const readAttemptIntentParity = (
+	database: ParityDatabase,
+	{ pageSize = DEFAULT_PAGE_SIZE }: { pageSize?: number } = {},
+): Promise<PaymentIntentAttemptsRow[]> => {
+	if (!Number.isSafeInteger(pageSize) || pageSize < 1) {
+		throw new RangeError(
+			`readAttemptIntentParity: pageSize must be a positive integer; got ${String(pageSize)}.`,
+		);
+	}
+	return database.withConnection(async (query) => {
+		for (const statement of START_SNAPSHOT[database.dialect]) {
+			await query(statement);
+		}
+		try {
+			const rows = await readPages(query, database.dialect, pageSize);
+			await query("commit");
+			return rows;
+		} catch (error) {
+			await query("rollback").catch(() => undefined);
+			throw error;
+		}
+	});
 };

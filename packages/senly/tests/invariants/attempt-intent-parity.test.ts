@@ -5,6 +5,7 @@ import type {
 	PaymentAttemptParityRow,
 	PaymentIntentAttemptsRow,
 } from "@/core/invariants";
+import { paymentIntentAttemptsRow } from "@/core/payments/attempts/parity-snapshot";
 
 const PHONE = "254708374149";
 const CHECKED = Date.parse("2026-11-20T09:00:00.000Z");
@@ -207,4 +208,69 @@ describe("attemptIntentParity", () => {
 			["pi_c", "provider_metadata"],
 		]);
 	});
+
+	it("finds nothing for a retried intent whose new STARTED attempt has no reference yet", () => {
+		expect(
+			findings({
+				...livePending,
+				sendPhase: "not_sent",
+				earlierCheckoutRequestIds: ["ws_CO_0", "ws_CO_1"],
+				latestAttemptId: "pat_03",
+				attempts: [
+					superseded,
+					{ ...pending, status: "SUPERSEDED" },
+					{
+						...pending,
+						id: "pat_03",
+						status: "STARTED",
+						providerReference: null,
+					},
+				],
+			}),
+		).toEqual([]);
+	});
+
+	it.each([
+		["a live STARTED attempt", "STARTED"],
+		["no live attempt", "FAILED"],
+	])(
+		"finds nothing when the intent's send state is unreadable and it has %s",
+		(_, status) => {
+			const intent = paymentIntentAttemptsRow(
+				{
+					id: "0001",
+					status: "PROCESSING",
+					payment_provider: "DARAJA",
+					phone_number: PHONE,
+					provider_transaction_id: null,
+					provider_metadata: {
+						initiation_attempt: "k2",
+						initiation_sent_attempt: 7,
+					},
+					last_error: null,
+					dunning_attempt: null,
+					status_checked_at: null,
+					reconciliation_required_at: null,
+				},
+				"0003",
+				[
+					{
+						id: "0003",
+						status,
+						provider: "DARAJA",
+						provider_reference: null,
+						payer_identifier: PHONE,
+						last_error: null,
+						dunning_attempt: null,
+						checked_at: null,
+						reconciliation_required_at: null,
+						raw: null,
+					},
+				],
+			);
+
+			expect(intent.sendPhase).toBeNull();
+			expect(findings(intent)).toEqual([]);
+		},
+	);
 });

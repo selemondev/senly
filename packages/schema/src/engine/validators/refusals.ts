@@ -556,24 +556,32 @@ export const REFUSAL_RULES: readonly RefusalRule[] = [
 		code: "unportable_regex_pattern",
 		spec: "2026-08-17 portability review",
 		since: MINIMUM_SCHEMA_VERSION,
-		summary: "a regular expression outside the shared literal-substring subset",
+		summary:
+			"a regular expression outside the shared subset: a literal substring with an optional start anchor, or a fully anchored run of ASCII letter/digit classes with fixed repeats",
 		detection: {
 			kind: "query",
 			postgres: `select conrelid::regclass::text as table_name, conname
                    from pg_constraint
-                  where contype = 'c' and pg_get_constraintdef(oid) like '% ~ %'`,
+                  where contype = 'c'
+                    and regexp_replace(
+                          pg_get_constraintdef(oid),
+                          $pattern$ ~ '\\^(\\[[A-Za-z0-9-]+\\]\\{[0-9]+(,[0-9]+)?\\})+\\$'$pattern$,
+                          '', 'g') like '% ~ %'`,
 			mysql: `select tc.TABLE_NAME as table_name, tc.CONSTRAINT_NAME
                 from information_schema.table_constraints tc
                 join information_schema.check_constraints cc
                   on cc.CONSTRAINT_SCHEMA = tc.CONSTRAINT_SCHEMA
                  and cc.CONSTRAINT_NAME = tc.CONSTRAINT_NAME
                where tc.CONSTRAINT_SCHEMA = database()
-                 and lower(cc.CHECK_CLAUSE) like '%regexp%'`,
+                 and lower(regexp_replace(
+                       cc.CHECK_CLAUSE,
+                       'regexp_like[(]\`[^\`]+\`,(_[a-z0-9]+)?.?''[$^][^'']*[(][?]![(][?]s:[.][)][)].?'',(_[a-z0-9]+)?.?''c.?''[)]',
+                       '')) like '%regexp%'`,
 		},
 		repair: {
 			statement:
-				"Use a literal substring with an optional start anchor, or enforce the richer pattern in application code.",
-			cost: "The portable subset does not support classes, repetition, alternation, or end anchors. Application enforcement is not a database constraint.",
+				'Use a literal substring with an optional start anchor or an anchored class run such as "^[A-Z]{3}$", or enforce the richer pattern in application code.',
+			cost: "The portable subset does not support negated classes, open repetition, alternation, or escapes inside classes. Application enforcement is not a database constraint.",
 		},
 	},
 	{

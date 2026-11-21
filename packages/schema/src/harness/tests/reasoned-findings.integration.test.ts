@@ -5,7 +5,10 @@ import { column } from "@/builder/column";
 import { check } from "@/builder/constraints";
 import { defineTable } from "@/builder/table";
 import { buildSchema } from "@/engine/compiler";
+import { diffSchema } from "@/engine/diff/plan";
 import { generateSQL } from "@/engine/generators/sql";
+import type { QueryFn } from "@/engine/introspect/index";
+import { introspect } from "@/engine/introspect/index";
 import type { SchemaIR, TableIR } from "@/engine/ir";
 import { oracleUnavailableReason } from "@/harness/oracle/docker";
 import type { MysqlOracle } from "@/harness/oracle/mysql";
@@ -266,6 +269,118 @@ describe.skipIf(skip !== undefined)(
 				"insert into portable_patterns (value) values ('xABCxyzb');";
 			expect((await runPostgres(postgres, unanchored)).ok).toBe(false);
 			expect((await runMysql(mysql, unanchored)).ok).toBe(false);
+		}, 300_000);
+
+		it("accepts and refuses the same values for an anchored class run on both targets", async () => {
+			const classRuns = defineTable(
+				"class_runs",
+				{
+					id: column.id(),
+					currency: column.string("currency", { length: 8 }),
+					code: column.string("code", { length: 8 }),
+				},
+				(table) => [
+					check("class_runs_currency", table.currency.matches("^[A-Z]{3}$")),
+					check("class_runs_code", table.code.matches("^[A-Z]{2}[0-9]{1,3}$")),
+				],
+			);
+			const { pg, my } = await applyBoth(
+				buildSchema({ tables: { classRuns } }),
+			);
+			expect(
+				pg.error,
+				`postgres rejected: ${pg.error?.message}`,
+			).toBeUndefined();
+			expect(my.error, `mysql rejected: ${my.error?.message}`).toBeUndefined();
+
+			const outcome = async (field: string, value: string) => {
+				const hex = Buffer.from(value, "utf8").toString("hex");
+				return {
+					postgres: (
+						await runPostgres(
+							postgres,
+							`insert into class_runs (${field}) values (convert_from(decode('${hex}', 'hex'), 'UTF8'));`,
+						)
+					).ok,
+					mysql: (
+						await runMysql(
+							mysql,
+							`insert into class_runs (${field}) values (convert(x'${hex}' using utf8mb4));`,
+						)
+					).ok,
+				};
+			};
+			const cases: [string, string, boolean][] = [
+				["currency", "KES", true],
+				["currency", "USD", true],
+				["code", "AB1", true],
+				["code", "AB123", true],
+				["currency", "kes", false],
+				["currency", "", false],
+				["currency", "KE", false],
+				["currency", "KESX", false],
+				["currency", "K3S", false],
+				["currency", "ÉUR", false],
+				["currency", "KES\n", false],
+				["currency", "KES\r", false],
+				["currency", "KES\u2028", false],
+				["code", "AB1\n", false],
+				["code", "ab1", false],
+				["code", "AB1234", false],
+			];
+			for (const [field, value, accepted] of cases) {
+				expect(
+					await outcome(field, value),
+					`${field} ${JSON.stringify(value)}`,
+				).toEqual({
+					postgres: accepted,
+					mysql: accepted,
+				});
+			}
+		}, 300_000);
+
+		it("migrates an anchored class-run check on MySQL, and a second migrate plans nothing", async () => {
+			const schema = buildSchema({
+				tables: {
+					classRuns: defineTable(
+						"class_runs",
+						{
+							id: column.id(),
+							currency: column.string("currency", { length: 8 }),
+						},
+						(table) => [
+							check(
+								"class_runs_currency",
+								table.currency.matches("^[A-Z]{3}$"),
+							),
+						],
+					),
+				},
+			});
+			const query: QueryFn = async (sql, params) => {
+				const [rows] = await mysql.connection.query(sql, params);
+				return {
+					rows: Array.isArray(rows) ? (rows as Record<string, unknown>[]) : [],
+				};
+			};
+			const plan = async () =>
+				diffSchema({
+					schema,
+					live: await introspect({ dialect: "mysql", query }),
+					dialect: "mysql",
+				});
+			await mysql.reset();
+			const first = await plan();
+			expect(first.refusals).toEqual([]);
+			for (const statement of [
+				...first.session,
+				...first.statements.map((entry) => entry.sql),
+			]) {
+				await mysql.connection.query(statement);
+			}
+			const second = await plan();
+			expect(second.refusals).toEqual([]);
+			expect(second.statements.map((entry) => entry.sql)).toEqual([]);
 		}, 300_000);
 	},
 );

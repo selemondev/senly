@@ -1,7 +1,9 @@
+import { paymentAttemptLifecycle } from "@senly/machines/payment_attempt/payment_attempt.transition.machine";
 import { describe, expect, test } from "vitest";
 
 import {
 	planStkAttemptSync,
+	STK_PHASE_ATTEMPT_STATUS,
 	type StkAttemptIntent,
 	type StkAttemptStep,
 } from "@/core/payments/attempts/stk-attempts";
@@ -72,12 +74,23 @@ const attempt = (
 	...fields,
 });
 
+const ATTEMPT_GRAPH = paymentAttemptLifecycle.graph();
+
 const outcome = (steps: StkAttemptStep[]) =>
-	steps.map((step) =>
-		step.kind === "move"
-			? `${step.attempt.id} ${step.attempt.status}→${step.to}`
-			: `new ${step.insert.flow} ${step.insert.status}→${step.to}`,
-	);
+	steps.map((step) => {
+		const from =
+			step.kind === "move" ? step.attempt.status : step.insert.status;
+		const legal =
+			(step.kind === "move" || ATTEMPT_GRAPH.createdIn.includes(from)) &&
+			(from === step.to ||
+				ATTEMPT_GRAPH.states
+					.find((state) => state.status === from)
+					?.on.some((edge) => edge.target === step.to) === true);
+		const move = `${from}→${step.to}${legal ? "" : " (illegal)"}`;
+		return step.kind === "move"
+			? `${step.attempt.id} ${move}`
+			: `new ${step.insert.flow} ${move}`;
+	});
 
 const SENT = {
 	initiation_attempt: "a1",
@@ -268,10 +281,169 @@ describe("planning payment attempt rows from the STK send state", () => {
 			],
 			[],
 		],
+		[
+			"REQUIRES_ACTION with a stored prompt moves it to PENDING",
+			{
+				status: "REQUIRES_ACTION",
+				provider_transaction_id: "ws_CO_1",
+				provider_metadata: PROMPTED,
+			},
+			[attempt("pat_1", { sent_at: new Date(SENT_AT) })],
+			["pat_1 STARTED→PENDING"],
+		],
+		[
+			"a release after outcome_unknown fails that attempt and starts a new one",
+			{
+				provider_metadata: {
+					initiation_attempt: "a1",
+					initiation_outcome: "unknown",
+				},
+			},
+			[
+				attempt("pat_1", {
+					status: "OUTCOME_UNKNOWN",
+					sent_at: new Date(SENT_AT),
+				}),
+			],
+			["pat_1 OUTCOME_UNKNOWN→FAILED", "new PUSH_PROMPT STARTED→STARTED"],
+		],
+		[
+			"a successful STK result with no attempt row inserts a settled one",
+			{
+				status: "SUCCEEDED",
+				provider_transaction_id: "ws_CO_1",
+				provider_metadata: { checkout_request_id: "ws_CO_1", result_code: 0 },
+			},
+			[],
+			["new PUSH_PROMPT SUCCEEDED→SUCCEEDED"],
+		],
+		[
+			"a failed STK result names and fails the unnamed live attempt",
+			{
+				status: "FAILED",
+				provider_transaction_id: "ws_CO_1",
+				provider_metadata: {
+					initiation_attempt: "a1",
+					checkout_request_id: "ws_CO_1",
+					result_code: 1032,
+				},
+			},
+			[attempt("pat_1", { status: "OUTCOME_UNKNOWN" })],
+			["pat_1 OUTCOME_UNKNOWN→FAILED"],
+		],
+		[
+			"a late success for a failed attempt whose prompt was never recorded settles it late",
+			{
+				status: "SUCCEEDED",
+				provider_transaction_id: "ws_CO_1",
+				provider_metadata: {
+					initiation_attempt: "a1",
+					checkout_request_id: "ws_CO_1",
+					result_code: 0,
+				},
+			},
+			[attempt("pat_1", { status: "FAILED" })],
+			["pat_1 FAILED→SUCCEEDED_LATE"],
+		],
 	])("%s", (_, fields, attempts, expected) => {
 		expect(
 			outcome(planStkAttemptSync(intent(fields), attempts, "174379")),
 		).toEqual(expected);
+	});
+
+	test("each STK send phase maps to one payment attempt status", () => {
+		expect(STK_PHASE_ATTEMPT_STATUS).toEqual({
+			not_sent: "STARTED",
+			sent_without_prompt: "STARTED",
+			outcome_unknown: "OUTCOME_UNKNOWN",
+			prompt_stored: "PENDING",
+			superseded: "SUPERSEDED",
+		});
+	});
+
+	test("a late success whose result replaced the send state names the failed attempt with the CheckoutRequestID and result", () => {
+		const [step] = planStkAttemptSync(
+			intent({
+				status: "SUCCEEDED",
+				provider_transaction_id: "ws_CO_1",
+				provider_metadata: {
+					checkout_request_id: "ws_CO_1",
+					merchant_request_id: "m1",
+					result_code: 0,
+				},
+			}),
+			[attempt("pat_1", { status: "FAILED" })],
+			"174379",
+		);
+		expect(step).toMatchObject({
+			kind: "move",
+			to: "SUCCEEDED_LATE",
+			change: {
+				provider_reference: "ws_CO_1",
+				raw: {
+					initiation_attempt: "a1",
+					merchant_request_id: "m1",
+					result_code: 0,
+				},
+			},
+		});
+	});
+
+	test("a failed intent gives every live attempt its last_error and keeps another prompt's result off it", () => {
+		const lastError = { code: "payment_expired", provider: "daraja" };
+		const steps = planStkAttemptSync(
+			intent({
+				status: "FAILED",
+				provider_transaction_id: "ws_CO_1",
+				last_error: lastError,
+				provider_metadata: {
+					initiation_attempt: "a2",
+					checkout_request_id: "ws_CO_1",
+					result_code: 1032,
+					result_desc: "Request cancelled by user",
+				},
+			}),
+			[
+				attempt("pat_1", { status: "FAILED", provider_reference: "ws_CO_1" }),
+				attempt("pat_2", {
+					status: "OUTCOME_UNKNOWN",
+					raw: { initiation_attempt: "a2" },
+				}),
+			],
+			"174379",
+		);
+		expect(outcome(steps)).toEqual(["pat_2 OUTCOME_UNKNOWN→FAILED"]);
+		expect(steps[0]?.change).toEqual({ last_error: lastError });
+	});
+
+	test("a re-confirmed attempt's stored prompt keeps the earlier failure's result out of raw", () => {
+		const [step] = planStkAttemptSync(
+			intent({
+				provider_transaction_id: "ws_CO_2",
+				provider_metadata: {
+					initiation_attempt: "a2",
+					initiation_sent_attempt: "a2",
+					initiation_sent_at: SENT_AT,
+					prompt_attempt: "a2",
+					prompt_sent_at: PROMPTED_AT,
+					checkout_request_id: "ws_CO_2",
+					merchant_request_id: "m2",
+					result_code: 1032,
+					result_desc: "Request cancelled by user",
+					provider_callback_id: "pcb_1",
+				},
+			}),
+			[
+				attempt("pat_1", { status: "FAILED", provider_reference: "ws_CO_1" }),
+				attempt("pat_2", { raw: { initiation_attempt: "a2" } }),
+			],
+			"174379",
+		);
+		expect(step).toMatchObject({ kind: "move", to: "PENDING" });
+		expect(step?.change.raw).toEqual({
+			initiation_attempt: "a2",
+			merchant_request_id: "m2",
+		});
 	});
 
 	test("a stored prompt gives the attempt its CheckoutRequestID, sent time and MerchantRequestID", () => {

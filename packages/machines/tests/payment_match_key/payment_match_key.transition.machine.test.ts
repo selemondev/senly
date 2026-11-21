@@ -5,7 +5,6 @@ import type {
 	PaymentMatchKeyState,
 } from "../../src/payment_match_key/payment_match_key.machine.js";
 import {
-	paymentMatchKeyInsertState,
 	stateOfPaymentMatchKey,
 	transitionPaymentMatchKey,
 } from "../../src/payment_match_key/payment_match_key.transition.machine.js";
@@ -56,10 +55,6 @@ describe("stateOfPaymentMatchKey", () => {
 });
 
 describe("paymentMatchKeyLifecycle", () => {
-	it("inserts a reserved key as held", () => {
-		expect(paymentMatchKeyInsertState).toEqual({ RESERVE: "held" });
-	});
-
 	it.each([
 		["held", "RELEASE", release, "quarantined"],
 		["held", "FREE after quarantine", freeAfterQuarantine, null],

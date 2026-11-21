@@ -10,6 +10,7 @@ const constraintLine = (
 	name: string,
 	kind: "like" | "matches",
 	pattern: string,
+	dialect: "postgres" | "mysql" = "postgres",
 ): string => {
 	const patterns = defineTable(
 		"patterns",
@@ -24,13 +25,16 @@ const constraintLine = (
 		],
 	);
 	const { sql } = generateSQL({
-		dialect: "postgres",
+		dialect,
 		schema: buildSchema({ tables: { patterns } }),
 	});
 	const line = sql
 		.join("\n")
 		.split("\n")
-		.find((candidate) => candidate.includes(`"${name}"`));
+		.find(
+			(candidate) =>
+				candidate.includes(`"${name}"`) || candidate.includes(`\`${name}\``),
+		);
 	if (line === undefined) {
 		throw new Error(`constraint ${name} is missing from the generated DDL`);
 	}
@@ -57,6 +61,39 @@ describe("pattern predicate emission", () => {
 		// Regex `%` and `_` match themselves, so they are escaped; the start anchor becomes a prefix LIKE.
 		expect(line).toBe(
 			`constraint "code_prefix" check ("value" like '100!%!_off%' escape '!')`,
+		);
+	});
+
+	it("lowers an anchored class run to a case-sensitive regex on each engine", () => {
+		expect(constraintLine("code", "matches", "^[A-Z]{2}[0-9]{1,3}$")).toBe(
+			`constraint "code" check ("value" ~ '^[A-Z]{2}[0-9]{1,3}$')`,
+		);
+		expect(
+			constraintLine("code", "matches", "^[A-Z]{2}[0-9]{1,3}$", "mysql"),
+		).toBe(
+			"constraint `code` check (regexp_like(`value`, '^[A-Z]{2}[0-9]{1,3}(?!(?s:.))', 'c')),",
+		);
+	});
+
+	it.each([
+		"[A-Z]{3}",
+		"^[A-Z]{3}",
+		"[A-Z]{3}$",
+		"^[A-Z]+$",
+		"^[A-Z]{3,}$",
+		"^[^A-Z]{3}$",
+		"^[A-z]{3}$",
+		"^[Z-A]{3}$",
+		"^[A-ZÉ]{3}$",
+		"^[\\w]{3}$",
+		"^[A-Z]{0}$",
+		"^[A-Z]{3,2}$",
+		"^[A-Z]{256}$",
+		"^([A-Z]{3}|[0-9]{3})$",
+		"^[A-Z]{3}.$",
+	])("refuses the non-portable pattern %j by name", (pattern) => {
+		expect(() => constraintLine("code", "matches", pattern)).toThrow(
+			`uses the regular expression ${JSON.stringify(pattern)}, outside the portable subset`,
 		);
 	});
 });

@@ -125,7 +125,7 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			).toBe(kept.id);
 		});
 
-		it("updates progress for a SUCCEEDED intent and leaves the intent row unchanged", async () => {
+		it("adds each received amount to progress for a SUCCEEDED intent and leaves the intent row unchanged", async () => {
 			const intentId = await createIntent({ succeeded: true });
 			const paid = await db.internal.createPaymentAttempt(
 				attemptInsert(intentId, { status: "SUCCEEDED" }),
@@ -134,15 +134,20 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 
 			expect(
 				await db.internal.upsertPaymentIntentProgress(`pi_${intentId}`, {
-					amount_received: 300_000,
+					amount_received_delta: 300_000,
 				}),
 			).toMatchObject({ latest_attempt_id: paid.id, amount_received: 300_000 });
 			const late = await db.internal.createPaymentAttempt(
 				attemptInsert(intentId, { status: "SUCCEEDED_LATE" }),
 			);
 			expect(
+				await db.internal.upsertPaymentIntentProgress(`pi_${intentId}`, {
+					amount_received_delta: 50_000,
+				}),
+			).toMatchObject({ latest_attempt_id: late.id, amount_received: 350_000 });
+			expect(
 				await db.internal.findPaymentIntentProgress(`pi_${intentId}`),
-			).toMatchObject({ latest_attempt_id: late.id, amount_received: 300_000 });
+			).toMatchObject({ latest_attempt_id: late.id, amount_received: 350_000 });
 			expect(await db.select("payment_intents", { id: intentId })).toEqual(
 				intentBefore,
 			);
@@ -160,33 +165,33 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			});
 		});
 
-		it("keeps one progress row when five writers create it at once", async () => {
+		it("keeps one progress row holding every amount when five writers create it at once", async () => {
 			const intentId = await createIntent();
 			const written = await Promise.all(
 				[100, 200, 300, 400, 500].map((amount) =>
 					db.internal.upsertPaymentIntentProgress(`pi_${intentId}`, {
-						amount_received: amount,
+						amount_received_delta: amount,
 					}),
 				),
 			);
 			expect(
-				written.map((progress) => progress.amount_received).sort(),
-			).toEqual([100, 200, 300, 400, 500]);
+				Math.max(...written.map((progress) => progress.amount_received)),
+			).toBe(1500);
 			const rows = await db.select("payment_intent_progress", {
 				payment_intent_id: intentId,
 			});
-			expect(rows).toHaveLength(1);
-			expect([100, 200, 300, 400, 500]).toContain(
-				Number(rows[0]?.amount_received),
-			);
+			expect(rows.map((row) => Number(row.amount_received))).toEqual([1500]);
 		});
 
-		it("refuses a negative amount_received", async () => {
+		it("refuses an amount_received below zero and keeps the stored amount", async () => {
 			const intentId = await createIntent();
+			await db.internal.upsertPaymentIntentProgress(`pi_${intentId}`, {
+				amount_received_delta: 100,
+			});
 			expect(
 				await refusalOf(
 					db.internal.upsertPaymentIntentProgress(`pi_${intentId}`, {
-						amount_received: -1,
+						amount_received_delta: -101,
 					}),
 				),
 			).toMatchObject({
@@ -195,6 +200,9 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 					"payment_intent_progress_amount_received_check",
 				),
 			});
+			expect(
+				await db.internal.findPaymentIntentProgress(`pi_${intentId}`),
+			).toMatchObject({ amount_received: 100 });
 		});
 	},
 );

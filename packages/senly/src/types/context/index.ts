@@ -2,6 +2,7 @@ import type { TestClockOutcomeName } from "@senly/errors";
 import type { PaymentError } from "@senly/errors/types";
 import type { PublicLogger } from "@senly/logger";
 import type {
+	PaymentAttemptStatus,
 	IdempotencyRecordStatus as WrittenIdempotencyRecordStatus,
 	ProviderEventRecordStatus as WrittenProviderEventRecordStatus,
 } from "@senly/machines";
@@ -371,14 +372,7 @@ export type PaymentAttemptFlow =
 	| "PAYER_TRANSFER"
 	| "UNSOLICITED";
 
-export type PaymentAttemptStatus =
-	| "STARTED"
-	| "PENDING"
-	| "OUTCOME_UNKNOWN"
-	| "SUCCEEDED"
-	| "SUCCEEDED_LATE"
-	| "FAILED"
-	| "SUPERSEDED";
+export type { PaymentAttemptStatus };
 
 export interface PaymentAttemptRecord {
 	id: string;
@@ -488,8 +482,8 @@ export interface PaymentIntentProgressRecord {
 }
 
 export type PaymentIntentProgressChange =
-	| { latest_attempt_id: string; amount_received?: number }
-	| { latest_attempt_id?: string; amount_received: number };
+	| { latest_attempt_id: string; amount_received_delta?: number }
+	| { latest_attempt_id?: string; amount_received_delta: number };
 
 export type PaymentAttemptStatusChange = Pick<PaymentAttemptRecord, "status"> &
 	Partial<

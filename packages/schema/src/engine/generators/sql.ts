@@ -225,8 +225,10 @@ export const renderExpression = (
 			const pattern = parsed.anchoredAtStart ? `${literal}%` : `%${literal}%`;
 			return `${operand(expression.expression)} like ${stringLiteral(dialect, pattern)} escape ${stringLiteral(dialect, "!")}`;
 		}
-		const operator = dialect === "postgres" ? "~" : "regexp";
-		return `${operand(expression.expression)} ${operator} ${renderExpression(dialect, { kind: "value", value: expression.pattern })}`;
+		const subject = operand(expression.expression);
+		return dialect === "postgres"
+			? `${subject} ~ ${stringLiteral(dialect, expression.pattern)}`
+			: `regexp_like(${subject}, ${stringLiteral(dialect, `${expression.pattern.slice(0, -1)}(?!(?s:.))`)}, 'c')`;
 	}
 
 	return `${operand(expression.left)} ${expression.operator} ${operand(expression.right)}`;

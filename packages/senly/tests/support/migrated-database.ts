@@ -1,5 +1,11 @@
-import type { MigrationPlan, QueryFn, SchemaIR } from "@senly/schema/engine";
+import type {
+	Dialect,
+	MigrationPlan,
+	QueryFn,
+	SchemaIR,
+} from "@senly/schema/engine";
 import { buildSchema, diffSchema, introspect } from "@senly/schema/engine";
+import type { Connection } from "mysql2/promise";
 import { Pool } from "pg";
 
 import { drizzleAdapter } from "@/core/db/adapters/drizzle-adapter/adapter";
@@ -34,7 +40,9 @@ export type Refusal = {
 export interface MigratedDatabase {
 	adapter: DBAdapter<SenlyOptions>;
 	internal: InternalAdapter;
+	dialect: Dialect;
 	query: QueryFn;
+	withConnection<T>(fn: (query: QueryFn) => Promise<T>): Promise<T>;
 	plan(): Promise<MigrationPlan>;
 	apply(migration: MigrationPlan): Promise<void>;
 	insert(table: string, row: Record<string, unknown>): Promise<void>;
@@ -175,7 +183,19 @@ const startPostgres = async (before: SchemaIR): Promise<MigratedDatabase> => {
 		...(await internalAdapterOn(
 			await createPostgresRuntime(pool, { portableSchema: senlySchema }),
 		)),
+		dialect: "postgres",
 		query,
+		withConnection: async (fn) => {
+			const client = await pool.connect();
+			try {
+				return await fn(async (sql, params) => ({
+					// SAFETY: QueryFn params are positional values pg accepts as an array.
+					rows: (await client.query(sql, params as unknown[])).rows ?? [],
+				}));
+			} finally {
+				client.release();
+			}
+		},
 		plan: () => plan(),
 		apply,
 		insert: async (table, row) => {
@@ -221,13 +241,16 @@ const startMySql = async (
 	before: SchemaIR,
 ): Promise<MigratedDatabase> => {
 	const harness = await createMySQLHarness(image);
-	const query: QueryFn = async (sql, params) => {
-		const [rows] = await harness.connection.query(sql, params);
-		// SAFETY: a select resolves to row objects; DDL resolves to a result header.
-		return {
-			rows: Array.isArray(rows) ? (rows as Record<string, unknown>[]) : [],
+	const queryOn =
+		(target: Connection): QueryFn =>
+		async (sql, params) => {
+			const [rows] = await target.query(sql, params);
+			// SAFETY: a select resolves to row objects; DDL resolves to a result header.
+			return {
+				rows: Array.isArray(rows) ? (rows as Record<string, unknown>[]) : [],
+			};
 		};
-	};
+	const query = queryOn(harness.connection);
 	const { plan, apply } = migrateWith("mysql", query);
 	await apply(await plan(before));
 	const conditions = (where: Record<string, unknown>) =>
@@ -241,7 +264,16 @@ const startMySql = async (
 				portableSchema: senlySchema,
 			}),
 		)),
+		dialect: "mysql",
 		query,
+		withConnection: async (fn) => {
+			const connection = await harness.pool.getConnection();
+			try {
+				return await fn(queryOn(connection));
+			} finally {
+				connection.release();
+			}
+		},
 		plan: () => plan(),
 		apply,
 		insert: async (table, row) => {
@@ -285,7 +317,7 @@ export const startMigratedDatabase = async (
 	const stopCaseInvariants = checkAtEveryCaseEnd(async (testName) =>
 		assertAttemptParityAfterCase(
 			testName,
-			await readAttemptIntentParity(database.adapter),
+			await readAttemptIntentParity(database),
 		),
 	);
 	return {

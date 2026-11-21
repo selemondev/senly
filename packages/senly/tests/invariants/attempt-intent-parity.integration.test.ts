@@ -3,6 +3,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { getAdapterOperations } from "@/core/db/hooks";
 import { attemptIntentParity, checkInvariants } from "@/core/invariants";
+import type { PaymentIntentAttemptsRow } from "@/core/invariants";
+import type { ParityDatabase } from "@/core/payments/attempts/parity-snapshot";
 import { readAttemptIntentParity } from "@/core/payments/attempts/parity-snapshot";
 import { runCaseEndChecks } from "@/test-support/case-invariants";
 import type { MigratedDatabase } from "@/test-support/migrated-database";
@@ -38,6 +40,7 @@ const sentWithoutPrompt = (checkoutRequestId: string) => ({
 type Rows = {
 	customer: Record<string, unknown>;
 	intent: Record<string, unknown>;
+	earlierAttempts: Record<string, unknown>[];
 	attempt: Record<string, unknown>;
 	progress: Record<string, unknown>;
 };
@@ -65,6 +68,7 @@ const pendingIntentRows = (
 			provider_metadata: JSON.stringify(metadata(checkoutRequestId)),
 			status_checked_at: CHECKED,
 		},
+		earlierAttempts: [],
 		attempt: {
 			id: attemptId,
 			payment_intent_id: intentId,
@@ -90,8 +94,31 @@ const pendingIntentRows = (
 	};
 };
 
+const retriedIntentRows = (): Rows => {
+	const earlierCheckoutRequestId = `ws_CO_${uuidv7()}`;
+	const rows = pendingIntentRows((checkoutRequestId) => ({
+		...promptStored(checkoutRequestId),
+		earlier_checkout_request_ids: [earlierCheckoutRequestId],
+		prompt_phone_numbers: {
+			[earlierCheckoutRequestId]: PHONE,
+			[checkoutRequestId]: PHONE,
+		},
+	}));
+	return {
+		...rows,
+		earlierAttempts: [
+			{
+				...rows.attempt,
+				id: uuidv7(),
+				status: "SUPERSEDED",
+				provider_reference: earlierCheckoutRequestId,
+			},
+		],
+	};
+};
+
 describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
-	"attemptIntentParity reads payment intents and attempts on %s",
+	"readAttemptIntentParity on %s",
 	(engine) => {
 		let db: MigratedDatabase;
 
@@ -106,16 +133,28 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 		const insert = async (rows: Rows) => {
 			await db.insert("customers", rows.customer);
 			await db.insert("payment_intents", rows.intent);
-			await db.insert("payment_attempts", rows.attempt);
+			for (const attempt of [...rows.earlierAttempts, rows.attempt]) {
+				await db.insert("payment_attempts", attempt);
+			}
 			await db.insert("payment_intent_progress", rows.progress);
 			return `pi_${String(rows.intent.id)}`;
 		};
 
-		const parityFindings = async () =>
-			checkInvariants(
-				{ paymentIntentAttempts: await readAttemptIntentParity(db.adapter) },
-				[attemptIntentParity],
-			);
+		const own = (
+			rows: readonly PaymentIntentAttemptsRow[],
+			ids: readonly string[],
+		) => rows.filter((row) => ids.includes(row.id));
+
+		const findingsFor = (
+			rows: readonly PaymentIntentAttemptsRow[],
+			ids: readonly string[],
+		) =>
+			checkInvariants({ paymentIntentAttempts: own(rows, ids) }, [
+				attemptIntentParity,
+			]);
+
+		const parityFindings = async (...ids: string[]) =>
+			findingsFor(await readAttemptIntentParity(db), ids);
 
 		const allRows = async () => {
 			const { findAll, findMany } = getAdapterOperations(db.adapter);
@@ -123,30 +162,11 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 				intents: await findAll("payment_intents"),
 				attempts: await findAll("payment_attempts"),
 				progress: await findMany("payment_intent_progress", [], {
-					limit: 100,
+					limit: 1000,
 					sortBy: { field: "payment_intent_id", direction: "asc" },
 				}),
 			};
 		};
-
-		it("finds nothing when the intent columns match its attempts, a held reference included", async () => {
-			await insert(pendingIntentRows(promptStored));
-			const held = pendingIntentRows(promptStored);
-			await insert({
-				...held,
-				intent: { ...held.intent, status: "SUCCEEDED", completed_at: CHECKED },
-				attempt: {
-					...held.attempt,
-					status: "SUCCEEDED",
-					provider_reference: null,
-					raw: JSON.stringify({
-						held_provider_reference: held.intent.provider_transaction_id,
-					}),
-				},
-			});
-
-			expect(await parityFindings()).toEqual([]);
-		});
 
 		const insertDrifted = async () => {
 			const rows = pendingIntentRows(sentWithoutPrompt);
@@ -164,10 +184,29 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			return { id, repair };
 		};
 
+		it("finds nothing when the intent columns match its attempts, a held reference included", async () => {
+			const pending = await insert(pendingIntentRows(promptStored));
+			const held = pendingIntentRows(promptStored);
+			const heldId = await insert({
+				...held,
+				intent: { ...held.intent, status: "SUCCEEDED", completed_at: CHECKED },
+				attempt: {
+					...held.attempt,
+					status: "SUCCEEDED",
+					provider_reference: null,
+					raw: JSON.stringify({
+						held_provider_reference: held.intent.provider_transaction_id,
+					}),
+				},
+			});
+
+			expect(await parityFindings(pending, heldId)).toEqual([]);
+		});
+
 		it("names the one intent whose provider_metadata differs from its attempt", async () => {
 			const drifted = await insertDrifted();
 
-			const findings = await parityFindings();
+			const findings = await parityFindings(drifted.id);
 
 			expect(
 				findings.map((finding) => [
@@ -178,8 +217,12 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			expect(findings[0]!.detail).toBe(
 				`payment intent ${drifted.id} column provider_metadata differs from its payment attempts`,
 			);
-			await expect(runCaseEndChecks("drifted case")).rejects.toThrow(
-				`Payment attempt parity failed after "drifted case":\n  - payment intent ${drifted.id} column provider_metadata differs from its payment attempts`,
+			const caseEnd = runCaseEndChecks("drifted case");
+			await expect(caseEnd).rejects.toThrow(
+				'Payment attempt parity failed after "drifted case":\n',
+			);
+			await expect(caseEnd).rejects.toThrow(
+				`  - payment intent ${drifted.id} column provider_metadata differs from its payment attempts`,
 			);
 			await drifted.repair();
 		});
@@ -188,13 +231,125 @@ describe.skipIf(integrationUnavailableReason() !== null).each(MIGRATED_ENGINES)(
 			const drifted = await insertDrifted();
 			const before = await allRows();
 
-			const first = await parityFindings();
-			const second = await parityFindings();
+			const first = await parityFindings(drifted.id);
+			const second = await parityFindings(drifted.id);
 
 			expect(second).toEqual(first);
 			expect(first).toHaveLength(1);
 			expect(await allRows()).toEqual(before);
 			await drifted.repair();
+		});
+
+		it("reads every intent and its attempts in pages, no query naming more than one page of intents", async () => {
+			const inserted = [
+				pendingIntentRows(promptStored),
+				pendingIntentRows(promptStored),
+				retriedIntentRows(),
+				pendingIntentRows(promptStored),
+				pendingIntentRows(promptStored),
+			];
+			const retried = inserted[2]!;
+			const ids: string[] = [];
+			for (const rows of inserted) ids.push(await insert(rows));
+			const intentsPerQuery: number[] = [];
+			const paramsPerQuery: number[] = [];
+			const recording: ParityDatabase = {
+				dialect: db.dialect,
+				withConnection: (fn) =>
+					db.withConnection((query) =>
+						fn(async (sql, params) => {
+							const result = await query(sql, params);
+							intentsPerQuery.push(
+								new Set(
+									result.rows.map((row) =>
+										String(row.payment_intent_id ?? row.id),
+									),
+								).size,
+							);
+							paramsPerQuery.push(params?.length ?? 0);
+							return result;
+						}),
+					),
+			};
+
+			const rows = await readAttemptIntentParity(recording, { pageSize: 2 });
+
+			expect(
+				own(rows, ids).map((row) => [
+					row.id,
+					row.attempts.map((attempt) => attempt.id),
+				]),
+			).toEqual(
+				inserted.map((entry) => [
+					`pi_${String(entry.intent.id)}`,
+					entry === retried
+						? [
+								`pat_${String(retried.attempt.id)}`,
+								`pat_${String(retried.earlierAttempts[0]!.id)}`,
+							]
+						: [`pat_${String(entry.attempt.id)}`],
+				]),
+			);
+			expect(findingsFor(rows, ids)).toEqual([]);
+			expect(Math.max(...intentsPerQuery)).toBe(2);
+			expect(Math.max(...paramsPerQuery)).toBe(2);
+		});
+
+		it("finds nothing when payments succeed on another connection between the reader's pages", async () => {
+			const first = pendingIntentRows(promptStored);
+			const second = pendingIntentRows(promptStored);
+			const ids = [await insert(first), await insert(second)];
+			const succeed = async (rows: Rows) => {
+				await db.update(
+					"payment_intents",
+					{ status: "SUCCEEDED", completed_at: CHECKED },
+					{ id: rows.intent.id },
+				);
+				await db.update(
+					"payment_attempts",
+					{ status: "SUCCEEDED" },
+					{ id: rows.attempt.id },
+				);
+			};
+			let written = false;
+			const interleaved: ParityDatabase = {
+				dialect: db.dialect,
+				withConnection: (fn) =>
+					db.withConnection((query) =>
+						fn(async (sql, params) => {
+							const result = await query(sql, params);
+							if (
+								!written &&
+								result.rows.some((row) => row.id === first.intent.id)
+							) {
+								written = true;
+								await succeed(first);
+								await succeed(second);
+							}
+							return result;
+						}),
+					),
+			};
+			const statuses = (rows: readonly PaymentIntentAttemptsRow[]) =>
+				own(rows, ids).map((row) => [
+					row.status,
+					row.attempts.map((attempt) => attempt.status),
+				]);
+
+			const rows = await readAttemptIntentParity(interleaved, {
+				pageSize: 1,
+			});
+
+			expect(written).toBe(true);
+			expect(statuses(rows)).toEqual([
+				["PROCESSING", ["PENDING"]],
+				["PROCESSING", ["PENDING"]],
+			]);
+			expect(findingsFor(rows, ids)).toEqual([]);
+			expect(statuses(await readAttemptIntentParity(db))).toEqual([
+				["SUCCEEDED", ["SUCCEEDED"]],
+				["SUCCEEDED", ["SUCCEEDED"]],
+			]);
 		});
 	},
 );
