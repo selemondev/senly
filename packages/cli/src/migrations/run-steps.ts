@@ -1,3 +1,7 @@
+import {
+	canTransitionMigrationStep,
+	transitionMigrationStep,
+} from "@senly/machines";
 import type { QueryFn } from "@senly/schema/engine";
 
 import type { SqlDialect } from "../commands/database";
@@ -34,6 +38,7 @@ export interface StepRun {
 	schemaTables: ReadonlySet<string>;
 	settings: StepSettings;
 	rerun: string;
+	onWrite?: () => void;
 }
 
 const unrecordedSteps = async ({
@@ -182,16 +187,47 @@ export const runPendingSteps = async (
 ): Promise<string[]> => {
 	const { query, dialect } = run;
 	const applied: string[] = [];
+	const left: string[] = [];
 	for (const step of await pendingSteps(run)) {
 		if (step.position !== position) continue;
 		const present = await Promise.all(
 			step.tables.map((table) => tableExists(query, dialect, table)),
 		);
-		if (present.includes(false)) continue;
-		await query(CREATE_MIGRATIONS_TABLE[dialect]);
-		if (!(await step.isApplied(query, dialect))) {
-			await withReadCommitted(run, () => runStatements(run, step));
+		if (present.includes(false)) {
+			left.push(step.id);
+			continue;
 		}
+		const start = { type: "START", earlierPending: left.length } as const;
+		if (await step.isApplied(query, dialect)) {
+			transitionMigrationStep("pending", { type: "ALREADY_APPLIED" });
+		} else if (!canTransitionMigrationStep("pending", start)) {
+			throw new CliError({
+				reason: "migration_step_out_of_order",
+				message: `Can't run the migration step ${step.id} before ${left.join(", ")}.`,
+				rows: [
+					["Pending", left.join(", ")],
+					["Cause", "The tables of the earlier steps don't exist yet."],
+					["State", "This step changed nothing."],
+				],
+				fix: {
+					text: "Create the missing tables, then run:",
+					command: run.rerun,
+				},
+				data: { step: step.id, pending: left },
+			});
+		} else {
+			const running = transitionMigrationStep("pending", start);
+			run.onWrite?.();
+			try {
+				await withReadCommitted(run, () => runStatements(run, step));
+			} catch (error) {
+				transitionMigrationStep(running, { type: "INTERRUPT" });
+				throw error;
+			}
+			transitionMigrationStep(running, { type: "FINISH" });
+		}
+		run.onWrite?.();
+		await query(CREATE_MIGRATIONS_TABLE[dialect]);
 		await query(
 			`insert into ${MIGRATIONS_TABLE} (id) select '${step.id}' from (select 1 as one) as pending where not exists (select 1 from ${MIGRATIONS_TABLE} where id = '${step.id}')`,
 		);

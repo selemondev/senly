@@ -92,6 +92,7 @@ export const REASON_CLASS = {
 	skill_missing: "notFound",
 	migration_blocked: "conflict",
 	migration_running: "conflict",
+	migration_step_out_of_order: "conflict",
 	invalid_rename: "usage",
 	rename_not_matched: "usage",
 	file_exists: "conflict",

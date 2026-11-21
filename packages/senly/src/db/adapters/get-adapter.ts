@@ -1,5 +1,6 @@
 import { SenlyError } from "@senly/errors";
-import type { Kysely } from "kysely";
+import { sql as drizzleSql } from "drizzle-orm";
+import { type Kysely, sql as kyselySql } from "kysely";
 import type { Pool } from "pg";
 
 import type { MySqlPool } from "@/core/db/runtime";
@@ -11,10 +12,33 @@ import { getBaseAdapter } from "./get-base-adapter";
 
 type DynamicKyselyDatabase = Kysely<Record<string, Record<string, unknown>>>;
 
+export type SqlRow = Record<string, unknown>;
+
+export interface SqlReader {
+	dialect: "postgres" | "mysql";
+	rows(statement: string): Promise<SqlRow[]>;
+}
+
+export interface OpenedDatabase {
+	adapter: DBAdapter<SenlyOptions>;
+	reader: SqlReader | null;
+}
+
+const rowsOf = (result: unknown): SqlRow[] => {
+	const rows = Array.isArray(result)
+		? result[0]
+		: typeof result === "object" && result !== null && "rows" in result
+			? result.rows
+			: undefined;
+	// SAFETY: pg and Kysely resolve to { rows } and mysql2 to [rows, fields]; each row is a plain column-to-value object.
+	return Array.isArray(rows) ? (rows as SqlRow[]) : [];
+};
+
 export const getAdapter = async (
 	options: SenlyOptions,
-): Promise<DBAdapter<SenlyOptions>> => {
-	return getBaseAdapter(options, async (opts) => {
+): Promise<OpenedDatabase> => {
+	let reader: SqlReader | null = null;
+	const adapter = await getBaseAdapter(options, async (opts) => {
 		const db = opts.database;
 		if (!db) {
 			throw new SenlyError("Failed to initialize database adapter");
@@ -27,7 +51,14 @@ export const getAdapter = async (
 			if (!kysely) {
 				throw new SenlyError("Failed to initialize database adapter");
 			}
-			return kyselyAdapter(kysely as unknown as DynamicKyselyDatabase, {
+			// SAFETY: createKyselyAdapter returns a Kysely instance for every input this branch accepts; its table map is the dynamic one.
+			const dynamic = kysely as unknown as DynamicKyselyDatabase;
+			reader = {
+				dialect: "postgres",
+				rows: async (statement) =>
+					rowsOf(await kyselySql.raw(statement).execute(dynamic)),
+			};
+			return kyselyAdapter(dynamic, {
 				transaction,
 			})(opts);
 		}
@@ -39,6 +70,11 @@ export const getAdapter = async (
 			const runtime = await createPostgresRuntime(db as unknown as Pool, {
 				portableSchema: senlySchema,
 			});
+			reader = {
+				dialect: "postgres",
+				rows: async (statement) =>
+					rowsOf(await runtime.client.execute(drizzleSql.raw(statement))),
+			};
 			return drizzleAdapter(runtime)(opts);
 		}
 
@@ -47,6 +83,11 @@ export const getAdapter = async (
 			const runtime = await createMySqlRuntime(db as unknown as MySqlPool, {
 				portableSchema: senlySchema,
 			});
+			reader = {
+				dialect: "mysql",
+				rows: async (statement) =>
+					rowsOf(await runtime.client.execute(drizzleSql.raw(statement))),
+			};
 			return drizzleAdapter(runtime)(opts);
 		}
 
@@ -55,4 +96,5 @@ export const getAdapter = async (
 				"Pass an adapter factory, a Kysely dialect, or a native pg/mysql2 pool.",
 		);
 	});
+	return { adapter, reader };
 };

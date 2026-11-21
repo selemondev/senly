@@ -124,6 +124,9 @@ export const CLI_ERROR_AGENT = {
 	migration_running: none(
 		"Wait until the other migrate run finishes, then run the command again.",
 	),
+	migration_step_out_of_order: none(
+		"Create the tables of the steps named in rows, or restore them from a backup, then run migrate again.",
+	),
 	mpesa_account_missing: none(
 		'Set DARAJA_BUSINESS_SHORT_CODE in .env to the shortcode the existing payments went to, or set daraja.tillNumber with daraja.transactionType "till" in createSenly, then run migrate again.',
 	),

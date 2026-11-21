@@ -86,7 +86,7 @@ import {
 	recordRepeatedDelivery,
 	redactCallbackBody,
 } from "@/core/providers/daraja/callback-log";
-import { assertAllowedDarajaCallbackSource } from "@/core/providers/daraja/callback-source";
+import { assertDarajaCallbackIp } from "@/core/providers/daraja/callback-source";
 import { c2bCallbackSchema } from "@/core/providers/daraja/contracts";
 import { DARAJA_PROVIDER_ACCOUNT_ID } from "@/core/providers/daraja/idempotency";
 import {
@@ -291,23 +291,6 @@ const c2bTransactionCreatedEventKey = (providerTransactionId: string) =>
 		EventsEnum.TRANSACTION_CREATED,
 		`${PaymentProviders.DARAJA}:${providerTransactionId}`,
 	);
-
-const assertDarajaCallbackIp = (
-	context: Parameters<typeof assertAllowedDarajaCallbackSource>[0],
-	clientIp: string | null,
-): string => {
-	if (!clientIp) {
-		throw new ApiError(
-			"Could not determine the callback source IP. Set trustedIpHeaders in createSenly to the header the proxy or tunnel writes the client IP to, or set trustSocketAddress when the server is reached without a proxy and passes its connection to billing.handler. See https://senly.dev/docs/mpesa-callbacks#proxy-only-access",
-			"DARAJA_CALLBACK_SOURCE_IP_MISSING",
-			403,
-		);
-	}
-
-	assertAllowedDarajaCallbackSource(context, clientIp);
-
-	return clientIp;
-};
 
 type C2BProcessResult = Awaited<ReturnType<typeof processC2BConfirmation>>;
 

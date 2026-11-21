@@ -9,7 +9,7 @@ import type { QueryResult, QueryResultRow } from "pg";
 
 import { drizzleAdapter } from "@/core/db/adapters/drizzle-adapter/adapter";
 import { createInternalAdapter } from "@/core/db/adapters/internal-adapter";
-import { senlySchema } from "@/core/db/schema";
+import { SENLY_SCHEMA_VERSION, senlySchema } from "@/core/db/schema";
 import * as schema from "@/core/generated/drizzle/pg/schema";
 import { attemptIntentParity, checkInvariants } from "@/core/invariants";
 import type { PaymentIntentAttemptsRow } from "@/core/invariants";
@@ -169,6 +169,12 @@ export const createTestDatabase = async ({
 			schema: senlySchema,
 		}).sql.join("\n");
 		await pool.query(guardsSql);
+		await pool.query(
+			"create table senly_migrations (id varchar(64) primary key, applied_at timestamp(6) with time zone not null default now())",
+		);
+		await pool.query("insert into senly_migrations (id) values ($1)", [
+			SENLY_SCHEMA_VERSION,
+		]);
 
 		const db = drizzle(pool, { schema });
 		const adapterFactory = drizzleAdapter(db, {
@@ -184,7 +190,7 @@ export const createTestDatabase = async ({
 
 		const reset = async () => {
 			const { rows: tableRows } = await pool.query<{ tablename: string }>(
-				"select tablename from pg_tables where schemaname = 'public'",
+				"select tablename from pg_tables where schemaname = 'public' and tablename <> 'senly_migrations'",
 			);
 			if (tableRows.length === 0) return;
 			const { rows: triggerRows } = await pool.query<{

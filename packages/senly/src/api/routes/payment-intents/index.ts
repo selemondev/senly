@@ -107,6 +107,7 @@ import {
 	openCallbackLog,
 	PULLED_RECOVERY_OUTCOMES,
 } from "@/core/providers/daraja/callback-log";
+import { callbackReceivedAt } from "@/core/providers/daraja/callback-replay";
 import { assertAllowedDarajaCallbackSource } from "@/core/providers/daraja/callback-source";
 import {
 	checkStkCallbackToken,
@@ -2661,6 +2662,7 @@ export const receiveDarajaCallback = () =>
 				assertAllowedDarajaCallbackSource(ctx.context, clientIp);
 
 				const callbackTokenSecret = getCallbackTokenSecret();
+				const receivedAt = callbackReceivedAt(ctx.request);
 				let attestedIntentId: string | undefined;
 				if (callbackTokenSecret && isStkCallbackBody(ctx.body)) {
 					const rawUrl = ctx.request?.url;
@@ -2676,7 +2678,7 @@ export const receiveDarajaCallback = () =>
 					const tokenIntentId = verifyCallbackToken(
 						callbackToken,
 						callbackTokenSecret,
-						realClock.now(),
+						receivedAt,
 					);
 					const attestedIntent =
 						!boundIntent && tokenIntentId && checkoutRequestId
@@ -2697,7 +2699,7 @@ export const receiveDarajaCallback = () =>
 							callbackToken,
 							callbackTokenSecret,
 							expectedIntent?.id ?? null,
-							realClock.now(),
+							receivedAt,
 						)
 					) {
 						throw new ApiError(

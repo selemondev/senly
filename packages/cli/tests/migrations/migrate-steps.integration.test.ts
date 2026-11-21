@@ -112,11 +112,19 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 				[INTENT, CUSTOMER],
 			);
 			await pool.query("delete from senly_migrations");
+			await pool.query(
+				"insert into senly_migration_state (id, migrating_since, target) values (1, '2026-11-20 08:00:00+00', 'left-by-a-failed-run')",
+			);
 
 			expect(await run(["migrate", "--yes", "--json"], undefined)).not.toBe(0);
 			expect(failure().reason).toBe("mpesa_account_missing");
 			expect(await ids("select id from senly_migrations")).toEqual([]);
 			expect(await ids("select id from payment_attempts")).toEqual([]);
+			expect(
+				await ids(
+					"select to_char(migrating_since at time zone 'UTC', 'YYYY-MM-DD HH24:MI:SS') as id from senly_migration_state",
+				),
+			).toEqual(["2026-11-20 08:00:00"]);
 		}, 120_000);
 
 		it("lists pending steps on --dry-run and changes nothing", async () => {
@@ -143,6 +151,9 @@ describe.skipIf(integrationUnavailableReason() !== null)(
 			expect(
 				await ids("select payment_intent_id as id from payment_attempts"),
 			).toEqual([INTENT]);
+			expect(
+				await ids("select target as id from senly_migration_state"),
+			).toEqual([]);
 		}, 120_000);
 	},
 );

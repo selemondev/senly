@@ -8,6 +8,10 @@ export const SENLY_BASE_ERROR_CODES = defineErrorCodes({
 		"Another request held a lock on the same rows; the request can be retried",
 	DATABASE_TRANSACTIONS_REQUIRED:
 		"The operation needs a database transaction that this server cannot open",
+	SCHEMA_VERSION_MISMATCH:
+		"The database schema version differs from the version this build needs",
+	SCHEMA_MIGRATING: "A senly migrate run on the database has not finished",
+	REQUEST_BODY_TOO_LARGE: "Request body is larger than the route accepts",
 	RATE_LIMIT_EXCEEDED: "Rate limit exceeded. Retry after the indicated time",
 	INVALID_JSON: "Request body contains invalid JSON",
 	METHOD_NOT_ALLOWED: "The path does not support this HTTP method",
